@@ -66,3 +66,24 @@ export function shellTabNeedsAdminMessage(status: number, body: string): string 
   const message = typeof r.error === 'string' && r.error.trim() ? r.error.trim() : null
   return message ?? 'Opening a shell tab needs an Admin or Owner login on this server.'
 }
+
+/**
+ * 0.47.1: a `k2 terminal spawn` tab whose command already ran (it runs
+ * once, ever). The daemon refuses the reopened or restored tab with 409
+ * `spawn_already_ran`; the pane shows that closed state in words and never
+ * starts anything. `null` for any other body.
+ */
+export function spawnAlreadyRanMessage(status: number, body: string): string | null {
+  if (status !== 409) return null
+  let v: unknown
+  try {
+    v = JSON.parse(body)
+  } catch {
+    return null
+  }
+  if (!v || typeof v !== 'object') return null
+  const r = v as { error?: unknown; message?: unknown }
+  if (r.error !== 'spawn_already_ran') return null
+  const message = typeof r.message === 'string' && r.message.trim() ? r.message.trim() : null
+  return message ?? "This command already ran, and it won't run again."
+}

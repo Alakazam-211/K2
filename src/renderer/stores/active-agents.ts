@@ -38,6 +38,7 @@ import {
   type ActivityRow,
 } from './activity'
 import { CLI_NAME, PRODUCT_NAME } from '@/lib/brand'
+import { trackListeners, type TrackedListeners } from './tracked-listeners'
 
 // prd-daemon-activity-and-thread-working-v1 S5 (RL9): this store no longer
 // decides what an agent is doing. The daemon does (`stores/activity.ts`
@@ -394,6 +395,9 @@ let hooksInstallFailedUnsub: (() => void) | null = null
 // S5 — the window server's activity feed and its toasts.
 let activityRelease: (() => void) | null = null
 let activityNotifyRelease: (() => void) | null = null
+// 0.47.1: this start's Tauri listeners (and its projects subscription),
+// released by stopAgentPolling so an App remount never stacks a second set.
+let tauriListeners: TrackedListeners<typeof import('@tauri-apps/api/event').listen> | null = null
 
 // #688 — map a session's canonical key (`agent_name`, the v2_session_map
 // key, stable across its add/remove pair) → the cwd it reported. Lets a
@@ -424,6 +428,8 @@ function trackSessionRemoved(agentName: string, cwdHint: string): void {
   }
   useActiveAgentsStore.getState().removeLiveSessionCwd(cwd)
 }
+
+let tauriListenerGen = 0
 
 export function startAgentPolling(): void {
   if (pollInterval || agentHelloUnsub || activityRelease) return
@@ -533,7 +539,13 @@ export function startAgentPolling(): void {
   // CLI-triggered launches and spawns from this computer's daemon. (The
   // Tauri `agent:lifecycle` hook event is gone: the daemon owns activity,
   // prd-daemon-activity-and-thread-working-v1 RL9/A35.)
-  import('@tauri-apps/api/event').then(({ listen }) => {
+  const gen = ++tauriListenerGen
+  import('@tauri-apps/api/event').then(({ listen: rawListen }) => {
+    // Stopped (or restarted) before the import resolved: wire nothing.
+    if (gen !== tauriListenerGen) return
+    const tracked = trackListeners(rawListen)
+    tauriListeners = tracked
+    const listen = tracked.listen
     // Listen for CLI-triggered agent launch requests
     listen<{ command: string; args: string[]; cwd: string; agentName: string; worktreePath?: string }>('cli:agent-launch', async (event) => {
       const { command, args, cwd, agentName, worktreePath } = event.payload
@@ -632,37 +644,12 @@ export function startAgentPolling(): void {
       }
     })
 
-    // Listen for CLI-triggered sub-terminal spawn requests (multi-terminal execution)
-    listen<{ agentName: string; command: string; cwd: string; title: string; wait: boolean; projectPath: string }>(
-      'cli:terminal-spawn', (event) => {
-        const { agentName, command, cwd, title } = event.payload
-        const tabsStore = useTabsStore.getState()
-
-        // Find the agent's existing tab (look for "Agent: <name>" title).
-        // A legacy `paneGroups.…value?.panes?.some(p => p.title === …)`
-        // probe was removed here: PaneGroup has `items` (which carry no
-        // `title`), so the probe always evaluated to undefined/falsy.
-        const agentTab = tabsStore.tabs.find((t) => t.title === `Agent: ${agentName}`)
-
-        if (agentTab) {
-          // Split within the existing agent tab
-          const activeGroup = tabsStore.activeGroupIndex
-          tabsStore.addTabToGroup(activeGroup, cwd, {
-            title: `${agentName}: ${title}`,
-            command: command.split(' ')[0],
-            args: command.split(' ').slice(1),
-          })
-        } else {
-          // No agent tab found — create new tab
-          const activeGroup = tabsStore.activeGroupIndex
-          tabsStore.addTabToGroup(activeGroup, cwd, {
-            title: `${agentName}: ${title}`,
-            command: command.split(' ')[0],
-            args: command.split(' ').slice(1),
-          })
-        }
-      }
-    )
+    // `cli:terminal-spawn` (`k2 terminal spawn`): no listener (0.47.1). The
+    // daemon runs the command once and writes its one attach-only tab into
+    // the session's workspace layout, which every window refetches. Before,
+    // this handler made a tab per window (per leaked listener set, too) in
+    // whatever workspace the window showed, each holding the command, and
+    // each tab ran it again: 3 PTYs for one spawn, re-runs on reopen.
 
     // Companion background terminal spawn — queue for tab creation.
     // If the target workspace is active, create the tab immediately.
@@ -890,7 +877,7 @@ export function startAgentPolling(): void {
     )
 
     // Watch for workspace switches — flush any pending companion terminals
-    useProjectsStore.subscribe((state, prevState) => {
+    tracked.add(useProjectsStore.subscribe((state, prevState) => {
       if (state.activeProjectId && state.activeProjectId !== prevState.activeProjectId) {
         const project = state.projects.find((p) => p.id === state.activeProjectId)
         if (!project) return
@@ -908,7 +895,7 @@ export function startAgentPolling(): void {
           }
         }
       }
-    })
+    }))
 
     // Listen for CLI-triggered AI Commit requests
     listen<{
@@ -1014,6 +1001,11 @@ export function startAgentPolling(): void {
 }
 
 export function stopAgentPolling(): void {
+  tauriListenerGen += 1
+  if (tauriListeners) {
+    tauriListeners.release()
+    tauriListeners = null
+  }
   if (pollInterval) {
     clearInterval(pollInterval)
     pollInterval = null

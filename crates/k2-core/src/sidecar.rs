@@ -1073,11 +1073,23 @@ pub fn ensure_layout_tab(
     command: Option<&str>,
     conversation_id: Option<&str>,
 ) -> Result<LayoutWrite, String> {
+    let tab = layout_tab_json(pane_group_id, title, command, conversation_id);
+    ensure_layout_tab_json(project_id, pane_group_id, tab)
+}
+
+/// [`ensure_layout_tab`] for a tab the caller built (`k2 terminal spawn`'s
+/// attach tab, 0.47.1): adds `tab` to the main strip when no tab in the
+/// main strip or a split column holds `pane_group_id`.
+pub fn ensure_layout_tab_json(
+    project_id: &str,
+    pane_group_id: &str,
+    tab: serde_json::Value,
+) -> Result<LayoutWrite, String> {
     edit_layout(project_id, |layout| {
         if layout_holds_pane(layout, pane_group_id) {
             return false;
         }
-        let tab = layout_tab_json(pane_group_id, title, command, conversation_id);
+        let tab = tab.clone();
         match layout.get_mut("tabs").and_then(|v| v.as_array_mut()) {
             Some(tabs) => tabs.push(tab),
             None => {

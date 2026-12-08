@@ -77,7 +77,7 @@ import { useSettingsStore } from '@/stores/settings'
 import { useRoom } from '@/components/Room/RoomContext'
 import { scopeMayWrite } from '@/kessel/server-scope'
 import { planRoomSpawn } from '@/lib/room-spawn'
-import { duplicateConversationMessage, folderTrustMessage, shellTabNeedsAdminMessage } from './folderTrustMessage'
+import { duplicateConversationMessage, folderTrustMessage, shellTabNeedsAdminMessage, spawnAlreadyRanMessage } from './folderTrustMessage'
 import { openTerminalUrl } from '@/lib/terminal-link-open'
 import { paneRoomMode } from '@/stores/room'
 import { LEGACY_SCREEN_ROWS } from '@/stores/activity-legacy'
@@ -187,6 +187,7 @@ import {
   isTerminalMenuGesture,
   isTerminalMenuTarget,
   terminalMenuItems,
+  TERMINAL_MENU_CLEAR,
   TERMINAL_MENU_COPY,
   TERMINAL_MENU_PASTE,
   TERMINAL_MENU_SELECT_ALL,
@@ -1435,7 +1436,7 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
             // tab) says so the same way.
             const trustMessage =
               folderTrustMessage(spawnRes.status, body) ??
-              duplicateConversationMessage(spawnRes.status, body) ?? shellTabNeedsAdminMessage(spawnRes.status, body)
+              duplicateConversationMessage(spawnRes.status, body) ?? shellTabNeedsAdminMessage(spawnRes.status, body) ?? spawnAlreadyRanMessage(spawnRes.status, body)
             if (trustMessage) {
               if (!cancelled) setPhase({ kind: 'error', message: trustMessage })
               return
@@ -4626,7 +4627,8 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
   // ── Right-click menu (terminalContextMenu.ts) ──────────────────
   // Copy writes the text the keyboard copy builds, taken when the menu
   // opens; Paste is the keyboard paste path (pasteClipboardRef →
-  // pasteText → sendInput). A pane that may not type shows Paste off.
+  // pasteText → sendInput); Clear is Ctrl+L to the program, as Terminal's
+  // Clear Screen. A pane that may not type shows Paste and Clear off.
   const handleContextMenu = (e: React.MouseEvent): void => {
     if (!isTerminalMenuTarget(e.target, shadowInputRef.current)) return
     e.preventDefault()
@@ -4650,6 +4652,8 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
           shadowInputRef.current?.focus({ preventScroll: true })
         } else if (picked === TERMINAL_MENU_SELECT_ALL) {
           selectAll()
+        } else if (picked === TERMINAL_MENU_CLEAR && canPaste) {
+          sendInput('\x0c')
         }
       })
   }
@@ -5489,14 +5493,7 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
       onMouseLeave={handleMouseLeave}
       onMouseDown={handleMouseDown}
       onMouseUp={() => {
-        // 0.37.11 — drag ended. Clear the mousedown flag first so
-        // the next focus check (or any global handler) sees the
-        // user is no longer dragging. Then re-focus the shadow
-        // textarea ONLY if there's no live selection — leaving
-        // focus on the container preserves the highlighted range.
-        // (The container's onFocus handler also guards against
-        // mid-drag interruptions so dictation re-engagement
-        // doesn't race against selection.)
+        // 0.37.11 — drag ended: clear the flag, refocus the shadow input only with no live selection.
         mouseDownInPaneRef.current = false
         const sel = window.getSelection()
         const hasSelection =
@@ -5513,8 +5510,7 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
       onContextMenu={handleContextMenu}
       onCopy={handleCopy}
       onKeyDown={(e) => {
-        // Windows Ctrl+Shift+C / V while a DOM selection holds focus on
-        // the pane (the shadow textarea handles them itself otherwise).
+        // Windows Ctrl+Shift+C / V with a DOM selection focused (else the shadow textarea handles them).
         if (e.defaultPrevented) return
         const chord = terminalClipboardChord(e.nativeEvent, desktopOsFromNavigator(navigator))
         if (!chord) return

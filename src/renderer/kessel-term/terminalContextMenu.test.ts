@@ -36,11 +36,13 @@ describe('isTerminalMenuTarget', () => {
 })
 
 describe('terminalMenuItems', () => {
-  it('plain labels; Copy and Paste follow the pane', () => {
+  it('plain labels; Copy, Paste and Clear follow the pane', () => {
     const items = terminalMenuItems({ canCopy: false, canPaste: true })
-    expect(items.map((i) => i.label)).toEqual(['Copy', 'Paste', '', 'Select All'])
+    expect(items.map((i) => i.label)).toEqual(['Copy', 'Paste', '', 'Select All', 'Clear'])
     expect(items[0].enabled).toBe(false)
     expect(items[1].enabled).toBe(true)
+    expect(items[4].enabled).toBe(true)
+    expect(terminalMenuItems({ canCopy: true, canPaste: false }).map((i) => i.enabled)).toEqual([true, false, undefined, undefined, false])
   })
 })
 

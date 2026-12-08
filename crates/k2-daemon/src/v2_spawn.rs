@@ -997,6 +997,13 @@ fn spawn_session_locked(req: SpawnRequest) -> HandlerResult {
         return attach_only_session(&req);
     }
 
+    // 0.47.1: a `k2 terminal spawn` key runs once. Any later door may only
+    // attach to its live process (`terminal_spawn_once`).
+    let run_once = crate::terminal_spawn_once::gate(&req.agent_name);
+    if run_once == crate::terminal_spawn_once::Gate::AlreadyRan {
+        return crate::terminal_spawn_once::already_ran(&req.agent_name);
+    }
+
     // Canonical chat key = bare project_id. Empty-command attach on that
     // key is a NEED (R5/R16), not leftover-argv recovery. `tab-*` visits
     // recover via `recovered_launch` only when the tab-session row is a
@@ -1032,6 +1039,15 @@ fn spawn_session_locked(req: SpawnRequest) -> HandlerResult {
     let mut canonical_resolved: Option<ResumeChatArgs> = None;
     // k2 sidecar: fire-once first turn for a fresh restart (never durable).
     let mut recovered_prompt: Option<String> = None;
+    // Run-once attach: the live process's own program (never the client's
+    // command, never the saved row's), so the reuse below never evicts it.
+    let run_once_attach = match &run_once {
+        crate::terminal_spawn_once::Gate::AttachLive(program) => {
+            command = program.clone();
+            true
+        }
+        _ => false,
+    };
     if command.is_none() && is_canonical {
         match resolve_resume_chat_args_ex(&req.cwd, false) {
             Ok(resolved) => {
@@ -1064,7 +1080,7 @@ fn spawn_session_locked(req: SpawnRequest) -> HandlerResult {
                 };
             }
         }
-    } else if command.is_none() {
+    } else if command.is_none() && !run_once_attach {
         if let Some(recovered) = recovered_launch_ex(&req.agent_name, &req.cwd) {
             command = Some(recovered.command);
             args = recovered.args;
@@ -1240,6 +1256,14 @@ fn spawn_session_locked(req: SpawnRequest) -> HandlerResult {
             })
             .to_string(),
         };
+    }
+    // Run-once: past the reuse above, only the spawn route's first run
+    // starts a process under a spawn key (its live child may have just
+    // ended between the gate and the reuse).
+    if crate::terminal_spawn_once::is_spawn_key(&req.agent_name)
+        && run_once != crate::terminal_spawn_once::Gate::FirstRun
+    {
+        return crate::terminal_spawn_once::already_ran(&req.agent_name);
     }
 
     // 0.38.8 — Cmd+T session continuity, Slice-3b generalized to every
@@ -2290,6 +2314,11 @@ pub fn handle_v2_refresh(body: &[u8]) -> HandlerResult {
             status: "400 Bad Request",
             body: r#"{"error":"agent_name required"}"#.into(),
         };
+    }
+
+    // 0.47.1: a `k2 terminal spawn` key is never killed and re-run.
+    if crate::terminal_spawn_once::is_spawn_key(&req.agent_name) {
+        return crate::terminal_spawn_once::already_ran(&req.agent_name);
     }
 
     let spawn_lock = canonical_spawn_lock(&req.agent_name);

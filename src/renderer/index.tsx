@@ -12,6 +12,7 @@ import { installExternalLinkHandler } from './lib/external-link-handler'
 import { installRandomUUIDPolyfill } from './lib/random-uuid'
 import { desktopOsFromNavigator } from './lib/desktop-chrome'
 import { installDocHiddenAttr } from './lib/doc-hidden'
+import { installNativeContextMenuGuard } from './lib/native-context-menu'
 import { bootWebHostIfNeeded } from './web/boot-host'
 import { WebBundleBar } from './web/WebBundleBar'
 import { isWebClient } from './lib/is-web'
@@ -36,6 +37,10 @@ document.documentElement.setAttribute('data-os', desktopOsFromNavigator(navigato
 // `data-doc-hidden` on <html> while the window is hidden: globals.css
 // pauses the always-on spinners under it (lib/doc-hidden.ts).
 installDocHiddenAttr()
+
+// Release builds: no webview menu (Inspect Element) on a right-click the app
+// doesn't handle; text fields keep theirs (lib/native-context-menu.ts).
+installNativeContextMenuGuard(window, import.meta.env.DEV)
 
 // Dev-only frame-gap logger (lib/perf/frame-log.ts, window.__k2Frames). It
 // starts only with `localStorage['k2.perf.frames'] = '1'`; a production

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { duplicateConversationMessage, folderTrustMessage, shellTabNeedsAdminMessage } from './folderTrustMessage'
+import { duplicateConversationMessage, folderTrustMessage, shellTabNeedsAdminMessage, spawnAlreadyRanMessage } from './folderTrustMessage'
 
 describe('folderTrustMessage', () => {
   it('shows the refusal sentence for a held folder', () => {
@@ -70,5 +70,21 @@ describe('shellTabNeedsAdminMessage', () => {
     expect(shellTabNeedsAdminMessage(403, JSON.stringify({ error: 'invalid or missing token' }))).toBeNull()
     expect(shellTabNeedsAdminMessage(409, JSON.stringify({ code: 'shell_tab_needs_admin', error: 'x' }))).toBeNull()
     expect(shellTabNeedsAdminMessage(403, 'not json')).toBeNull()
+  })
+})
+
+describe('spawnAlreadyRanMessage (0.47.1)', () => {
+  it("shows the daemon's sentence for a spawn whose command already ran", () => {
+    const body = JSON.stringify({ error: 'spawn_already_ran', agent_name: 'terminal-k2-deadbeef', message: 'Already ran.' })
+    expect(spawnAlreadyRanMessage(409, body)).toBe('Already ran.')
+    expect(spawnAlreadyRanMessage(409, JSON.stringify({ error: 'spawn_already_ran' }))).toBe(
+      "This command already ran, and it won't run again.",
+    )
+  })
+
+  it('is null for any other answer', () => {
+    expect(spawnAlreadyRanMessage(409, JSON.stringify({ error: 'tab_closed' }))).toBeNull()
+    expect(spawnAlreadyRanMessage(404, JSON.stringify({ error: 'spawn_already_ran' }))).toBeNull()
+    expect(spawnAlreadyRanMessage(409, 'not json')).toBeNull()
   })
 })

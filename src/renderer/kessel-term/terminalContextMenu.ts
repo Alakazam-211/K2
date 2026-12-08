@@ -1,4 +1,5 @@
-// The terminal's own right-click menu (Copy / Paste / Select All).
+// The terminal's own right-click menu (Copy / Paste / Select All /
+// Clear).
 //
 // Without it a right-click (or ⌃-click on macOS) inside a terminal pane
 // fell through to the webview's page menu, which can neither copy the
@@ -6,7 +7,7 @@
 // menu instead and runs each row through the pane's existing paths: Copy
 // writes the same text the keyboard copy builds (selectionCopyText), and
 // Paste is the same clipboard-read → pasteText → sendInput path as
-// Windows' Ctrl+Shift+V.
+// Windows' Ctrl+Shift+V. Clear sends Ctrl+L to the program.
 //
 // Mouse reporting: a right-click (and macOS ⌃-click) is never forwarded
 // to a mouse-reporting app (tmux, vim with mouse=a): it always opens this
@@ -18,6 +19,7 @@ import type { ContextMenuItemDef } from '@/stores/context-menu'
 export const TERMINAL_MENU_COPY = 'terminal-copy'
 export const TERMINAL_MENU_PASTE = 'terminal-paste'
 export const TERMINAL_MENU_SELECT_ALL = 'terminal-select-all'
+export const TERMINAL_MENU_CLEAR = 'terminal-clear'
 
 export function terminalMenuItems(opts: {
   /** The pane has a selection to copy. */
@@ -31,6 +33,7 @@ export function terminalMenuItems(opts: {
     { id: TERMINAL_MENU_PASTE, label: 'Paste', enabled: opts.canPaste },
     { id: 'terminal-sep', label: '', type: 'separator' },
     { id: TERMINAL_MENU_SELECT_ALL, label: 'Select All' },
+    { id: TERMINAL_MENU_CLEAR, label: 'Clear', enabled: opts.canPaste },
   ]
 }
 

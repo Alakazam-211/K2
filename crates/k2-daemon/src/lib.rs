@@ -666,6 +666,8 @@ pub mod spawn;
 pub mod terminal_event_sink;
 pub mod terminal_lifecycle_routes;
 pub mod terminal_routes;
+// 0.47.1: `k2 terminal spawn` runs its command once; one tab, in its workspace.
+pub mod terminal_spawn_once;
 pub mod themes_routes;
 pub mod triage;
 pub mod tunnel_tls_listener;

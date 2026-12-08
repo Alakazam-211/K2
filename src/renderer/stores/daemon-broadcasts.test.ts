@@ -1123,3 +1123,43 @@ describe('heartbeat-sessions — heartbeat-live cutover (#677.1)', () => {
     }
   })
 })
+
+// 0.47.1 — this computer's app events (Tauri `listen`). `cli:terminal-spawn`
+// made a tab holding the command in each window (and in each listener set an
+// App remount leaked), and each such tab ran the command again: one spawn,
+// three PTYs. Now no listener makes that tab (the daemon writes the one
+// tab), and stop releases every listener the start made, so a restart (App
+// remount) has exactly one set.
+describe('active-agents — app event listeners (0.47.1)', () => {
+  it('no cli:terminal-spawn tab maker; stop releases them all; a restart makes one set', async () => {
+    vi.useRealTimers()
+    const { listen } = await import('@tauri-apps/api/event')
+    const made: Array<{ event: string; unlisten: ReturnType<typeof vi.fn> }> = []
+    vi.mocked(listen).mockImplementation((async (event: string) => {
+      const unlisten = vi.fn()
+      made.push({ event, unlisten })
+      return unlisten
+    }) as never)
+    const { startAgentPolling, stopAgentPolling, useActiveAgentsStore } = await import('./active-agents')
+    vi.spyOn(useActiveAgentsStore.getState(), 'pollOnce').mockResolvedValue(undefined)
+    const appEvents = () => made.filter((m) => m.event.startsWith('cli:') || m.event.startsWith('session:'))
+
+    startAgentPolling()
+    await vi.waitFor(() => expect(appEvents().map((m) => m.event)).toContain('cli:agent-launch'))
+    await new Promise((r) => setTimeout(r, 0))
+    const first = appEvents()
+    expect(first.map((m) => m.event)).not.toContain('cli:terminal-spawn')
+
+    stopAgentPolling()
+    await new Promise((r) => setTimeout(r, 0))
+    for (const m of first) expect(m.unlisten, m.event).toHaveBeenCalledTimes(1)
+
+    made.length = 0
+    startAgentPolling()
+    await vi.waitFor(() => expect(appEvents().map((m) => m.event)).toContain('cli:agent-launch'))
+    await new Promise((r) => setTimeout(r, 0))
+    expect(appEvents().map((m) => m.event).sort()).toEqual(first.map((m) => m.event).sort())
+    stopAgentPolling()
+    vi.mocked(listen).mockImplementation((async () => () => undefined) as never)
+  })
+})

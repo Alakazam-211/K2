@@ -1127,6 +1127,10 @@ fn spawn_terminal_impl(
     // and ran in its place; with the same `--agent` twice it reused the
     // first terminal. `agent_name` stays the session's agent identity.
     let slot_key = terminal_slot_key(&agent_name);
+    // 0.47.1: this key's one run (spent by the sandbox door's find-or-spawn;
+    // dropped, unspent, when this handler returns). Nothing else ever runs
+    // a process under it (`terminal_spawn_once`).
+    let _first_run = crate::terminal_spawn_once::FirstRunPermit::grant(&slot_key);
 
     // The workspace the session belongs to (its label, passport and vault
     // scope). It never picks the map slot: `slot_key` does (0.46.18).
@@ -1136,6 +1140,7 @@ fn spawn_terminal_impl(
         k2_core::workspace::agent_identity::resolve_project_id(&conn, &cwd)
             .or_else(|| k2_core::workspace::agent_identity::resolve_project_id(&conn, project_path))
     };
+    let program_hint = spawn_program.clone();
     let (terminal_id, pending_drained, sandbox_in_force) = if sandbox_requested {
         // The same door as `/cli/sessions/v2/spawn {"sandbox":true}`: a
         // microVM cell, or that door's own 409 with nothing spawned.
@@ -1174,7 +1179,7 @@ fn spawn_terminal_impl(
     } else {
         let outcome = match spawn_agent_session_v2_blocking(SpawnWorkspaceSessionRequest {
             agent_name: agent_name.clone(),
-            project_id,
+            project_id: project_id.clone(),
             cwd: cwd.clone(),
             command: spawn_program,
             args: spawn_args,
@@ -1203,9 +1208,24 @@ fn spawn_terminal_impl(
         .get("wait")
         .map(|v| matches!(v.as_str(), "1" | "true"))
         .unwrap_or(false);
+    // 0.47.1: ONE tab, in the session's own workspace, in the saved layout
+    // every window and a headless daemon share. It attaches by `slot_key`
+    // and carries no command, so reopening or restoring it never runs the
+    // command again. (Before, each window's renderer made its own tab from
+    // the event below, holding the command, in whatever workspace that
+    // window showed, and each of those tabs started the command again.)
+    let tab = crate::terminal_spawn_once::place_tab(
+        project_id.as_deref(),
+        &terminal_id,
+        &slot_key,
+        title.as_deref(),
+        command.as_deref(),
+        program_hint.as_deref(),
+    );
     let payload = serde_json::json!({
         "terminalId": &terminal_id,
         "agentName": &agent_name,
+        "slotKey": &slot_key,
         "command": command,
         "cwd": cwd,
         "title": title,
@@ -1213,12 +1233,23 @@ fn spawn_terminal_impl(
         "projectPath": project_path,
     });
     k2_core::agent_hooks::emit(event, payload);
+    let tab_json = match &tab {
+        crate::terminal_spawn_once::TabPlaced::Added { project_id }
+        | crate::terminal_spawn_once::TabPlaced::AlreadyThere { project_id } => {
+            serde_json::json!({ "workspace": project_id })
+        }
+        crate::terminal_spawn_once::TabPlaced::None(why) => serde_json::json!({ "workspace": null, "why": why }),
+    };
 
     CliResponse::ok_json(
         serde_json::json!({
             "success": true,
             "terminalId": terminal_id,
             "agentName": agent_name,
+            // 0.47.1: the spawn's id (its map key). It runs once; a tab
+            // attaches by it.
+            "slotKey": slot_key,
+            "tab": tab_json,
             "pendingDrained": pending_drained,
             // What is in force: "microvm" for a sandbox, "none" for a plain
             // PTY that runs as the daemon's user (0.46.17).

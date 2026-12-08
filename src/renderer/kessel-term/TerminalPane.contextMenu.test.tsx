@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // The terminal's right-click menu (terminalContextMenu.ts): a right-click
-// over a Kessel terminal opens K2's Copy / Paste / Select All menu and the
+// over a Kessel terminal opens K2's Copy / Paste / Select All / Clear menu and the
 // webview's page menu is prevented. Copy is off with no selection and
 // copies the selection otherwise; Paste runs the keyboard paste path (the
 // clipboard read → sendInput, seen here as the socket's input frame); a
@@ -237,7 +237,7 @@ describe('terminal right-click menu', () => {
     const ev = rightClick(pane.querySelector('[data-abs-row="0"]') as Element)
     expect(ev.defaultPrevented).toBe(true)
     expect(useContextMenuStore.getState().isOpen).toBe(true)
-    expect(useContextMenuStore.getState().items.map((i) => i.label)).toEqual(['Copy', 'Paste', '', 'Select All'])
+    expect(useContextMenuStore.getState().items.map((i) => i.label)).toEqual(['Copy', 'Paste', '', 'Select All', 'Clear'])
   })
 
   it('opens even while the app reports the mouse, and forwards nothing', async () => {
@@ -288,17 +288,26 @@ describe('terminal right-click menu', () => {
     expect(readText).toHaveBeenCalledTimes(1)
   })
 
-  it('a pane in view mode shows Paste off and sends nothing', async () => {
+  it('Clear sends Ctrl+L to the program', async () => {
+    const pane = await readyPane(['hello world'])
+    rightClick(pane)
+    fireEvent.click(row('terminal-clear'))
+    await waitFor(() => expect(typed()).toEqual(['\x0c']))
+  })
+
+  it('a pane in view mode shows Paste and Clear off and sends nothing', async () => {
     const pane = await readyPane(['hello world'])
     act(() => useWindowModeStore.setState({ mode: 'viewer', resolved: true }))
     rightClick(pane)
     expect(row('terminal-paste').getAttribute('aria-disabled')).toBe('true')
     fireEvent.click(row('terminal-paste'))
+    expect(row('terminal-clear').getAttribute('aria-disabled')).toBe('true')
+    fireEvent.click(row('terminal-clear'))
     await act(async () => {
       await new Promise((r) => setTimeout(r, 0))
     })
     expect(readText).not.toHaveBeenCalled()
-    expect(typed()).not.toContain('echo pasted')
+    expect(typed()).toEqual([])
   })
 
   it('Select All then Copy copies the whole buffer', async () => {

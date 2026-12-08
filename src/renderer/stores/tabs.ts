@@ -83,6 +83,7 @@ import {
   tabIsDropCandidateForApiSessionRemoval,
   tabMatchesApiSession,
 } from './tabs-api-sessions'
+import { isTerminalSpawnKey } from './terminal-spawn-key'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { createPinnedEnsures, resolveSessionResumeLaunch } from './tabs-launch'
 import { normalizeFsPath, findProjectForPathIn, primaryDeps } from './tabs-room-deps'
@@ -954,6 +955,12 @@ export function createTabsStore(binding: TabsRoomBinding): TabsStore {
         data.attachAgentName ?? '(none)',
         data.terminalId,
       )
+      return
+    }
+    // 0.47.1: a `k2 terminal spawn` tab attaches by the spawn's key; closing
+    // it stops that process (it never runs again: a run-once key).
+    if (isTerminalSpawnKey(data.attachAgentName)) {
+      closeV2Session(scope, data.attachAgentName, closeReason)
       return
     }
     if (data.heartbeatName && data.projectPath && data.surfacedAgentName) {
@@ -5273,7 +5280,8 @@ export function createTabsStore(binding: TabsRoomBinding): TabsStore {
     const backend = event.sandbox_backend
     if (!backend) return false
     const agentName = event.agent_name
-    if (!agentName) return false
+    // 0.47.1: a `k2 terminal spawn --sandbox` cell's one tab is the daemon's.
+    if (!agentName || isTerminalSpawnKey(agentName)) return false
     // Workspace "hide sessions": do not auto-surface onto the strip.
     // Explicit Chat-history clicks call openApiHostSessionTab (force).
     if (!event.forceAdopt) {

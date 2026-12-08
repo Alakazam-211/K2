@@ -81,7 +81,7 @@ pub const TICK: std::time::Duration = std::time::Duration::from_secs(60);
 /// The largest tag array (pty numbers) the helper makes.
 pub const MAX_NUM_TAGS: u32 = 1 << 20;
 /// `SCOPE_AGENT`'s slots, shared by enforcing and record scopes (protocol
-/// 27): a full map is a fault that unloads the checks for everyone.
+/// 26): a full map is a fault that unloads the checks for everyone.
 pub const SCOPE_AGENT_MAX: u32 = 65_536;
 pub const ALLOW_SOCK_MAX: u32 = 16_384;
 /// How many extra socket paths one `allow` takes (on its stdin, one a line).

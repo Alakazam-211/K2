@@ -278,3 +278,73 @@ fn record_on_parses_and_the_root_entries_are_not_verbs() {
     assert!(Verb::parse(&[ROOT_UNLOAD_ARG]).is_err());
     assert_eq!((RECORD_MIN_PROTOCOL, RECORD_NAMESPACE), (26, "agentbadge-record"));
 }
+
+/// A jump to the next instruction: the split (or a miss) forced to fall
+/// through, so the walk follows only the other side.
+fn fall_through(p: &mut Program, at: usize) {
+    p.insns[at] = Insn { code: JA, regs: 0, off: 0, imm: 0 };
+}
+
+/// The complement (the scientist's note 7): with every record split forced
+/// to take the record side, the socket programs reach no refusing exit from
+/// the start at all, and `k2b_dev` reaches one only through its
+/// "not enrolled" miss in each record block (so it never refuses while the
+/// record scope's entry is present: why the helper attaches after the entry
+/// and detaches before it goes).
+#[test]
+fn with_the_record_bit_set_no_refusal_is_reachable_but_a_missing_entry() {
+    for hook in [UnixHook::StreamConnect, UnixHook::MaySend] {
+        let mut p = progs::unix(hook);
+        for e in progs::record_entries(&p.clone()) {
+            fall_through(&mut p, e - 1);
+        }
+        assert_eq!(verify::exit_values(&p.insns, 0).unwrap(), [0].into(), "{}: no refusal with the record bit set", p.name);
+    }
+    let mut p = progs::dev();
+    let entries = progs::record_entries(&p.clone());
+    for e in &entries {
+        fall_through(&mut p, e - 1);
+    }
+    assert!(verify::exit_values(&p.insns, 0).unwrap().contains(&0), "k2b_dev: a refusal is still reachable (a missing entry)");
+    for e in &entries {
+        // split - 3: the miss of the record block's own lookup.
+        let miss = e - 1 - 3;
+        assert_eq!(p.comments[miss], "the opener's scope is not enrolled: refuse", "k2b_dev at {miss}");
+        assert_eq!(p.insns[miss].code, JEQ_K);
+        fall_through(&mut p, miss);
+    }
+    assert_eq!(verify::exit_values(&p.insns, 0).unwrap(), [1].into(), "k2b_dev: with its entry present, a record scope is never refused");
+}
+
+/// The own-id rule (the scientist's finding 2), on the programs: a
+/// workspace's record scopes carry their own id, so its fenced session (the
+/// enforcing id) is refused the sockets made in, and the ptys tagged for,
+/// its open session, as any other agent's. (Why the helper never gives a
+/// record scope the enforcing id: an equal id is allowed.)
+#[test]
+fn a_fenced_scope_is_refused_its_own_agents_record_scope_under_its_own_id() {
+    const A_RECORD: u32 = 40;
+    for hook in [UnixHook::StreamConnect, UnixHook::MaySend] {
+        let p = patched(&progs::unix(hook));
+        let mut w = world(4);
+        w.enrol_record(SCOPE_R, A_RECORD);
+        let made_in_open = peer(&mut w, 0, &[1, SLICE1, SLICE2, SCOPE_R], None);
+        caller(&mut w, SCOPE_A1, &[]);
+        assert_eq!(connect(&p, hook, &mut w, &made_in_open), ECONNREFUSED_NEG as i64, "{hook:?}: the fenced session to its own agent's open session");
+        // The bite: had the record scope the enforcing id, the fenced
+        // session would reach it.
+        let mut w = world(4);
+        w.enrol_record(SCOPE_R, AGENT_A);
+        let made_in_open = peer(&mut w, 0, &[1, SLICE1, SLICE2, SCOPE_R], None);
+        caller(&mut w, SCOPE_A1, &[]);
+        assert_eq!(connect(&p, hook, &mut w, &made_in_open), 0, "{hook:?}: bite: a shared id would let it through");
+    }
+    let d = patched(&progs::dev());
+    let mut w = world(64);
+    w.enrol_record(SCOPE_R, A_RECORD);
+    w.set_tag(12, A_RECORD);
+    caller(&mut w, SCOPE_A1, &[]);
+    assert!(!open(&d, &mut w, 136, 12), "the fenced session to its own agent's open session's pty");
+    w.set_tag(12, AGENT_A);
+    assert!(open(&d, &mut w, 136, 12), "bite: a shared id would let it through");
+}

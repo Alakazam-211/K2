@@ -70,6 +70,7 @@
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 
+use k2_root_proto::agent_badge::objects;
 use k2_root_proto::agent_badge::{self as badge, kernel_dev, sock_key, BadgeVerb, Reason, Status, ALLOW_FS, MARKER, STATE_FILE};
 use k2_root_proto::agent_cgroup::AgentWs;
 use k2_root_proto::agent_scope::{scope_cgroup, Kind, ScopeId};
@@ -113,7 +114,22 @@ pub struct Loaded {
     /// Counters after the load-time test: (past end, disagreements, inbound).
     pub baseline: (u64, u64, u64),
     pub test_passed_at: u64,
+    /// Protocol 26: object name -> the SHA-256 pin of the program this load
+    /// loaded (this build's [`objects::SHA256`]). A record written by a
+    /// 23-26 helper has none: its programs and maps predate record mode
+    /// (4-byte `SCOPE_AGENT` values, no record branch), so a record
+    /// enrolment answers off over them ([`enrol_record`]).
+    #[serde(default)]
+    pub objects: BTreeMap<String, String>,
 }
+
+/// This build's object pins, as a load records them.
+pub fn this_build_objects() -> BTreeMap<String, String> {
+    objects::SHA256.iter().map(|(n, h)| (n.to_string(), h.to_string())).collect()
+}
+
+/// The words when a record enrolment finds programs an earlier helper loaded.
+pub const LOADED_BY_EARLIER_HELPER: &str = "loaded by an earlier helper (record mode needs this helper's programs; they load at the next load)";
 
 /// What the health read found now.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -292,6 +308,11 @@ pub struct State {
     pub hook_checks_passed: u64,
     #[serde(default)]
     pub hook_checks_missing: u64,
+    /// Protocol 26: `<ws>:<sid>` of sessions enrolled in record mode with
+    /// their session id: `allow` lists their sockets under the workspace's
+    /// record id, never its enforcing one.
+    #[serde(default)]
+    pub record_sessions: std::collections::BTreeSet<String>,
 }
 
 fn now() -> u64 {
@@ -451,6 +472,7 @@ fn unload_as_off(ctx: &Ctx, s: &mut State, why: Option<&Off>) -> Unloaded {
     s.session_hooks.clear();
     s.scopes.clear();
     s.record_scopes.clear();
+    s.record_sessions.clear();
     s.hook_checks_passed = 0;
     s.hook_checks_missing = 0;
     s.unknown_copies = u.unknown;
@@ -537,6 +559,7 @@ fn release(ctx: &Ctx, mut s: State, ws: &AgentWs, sid: &str) -> HResult<J> {
     }
     s.sessions.remove(&session);
     s.session_hooks.remove(&session);
+    s.record_sessions.remove(&session);
     write_state(ctx, &s)?;
     Ok(answer(ctx, &s, json!({ "release": "dropped", "removed": keys.len() })))
 }
@@ -587,7 +610,10 @@ fn load(ctx: &Ctx, mut s: State) -> HResult<J> {
     }
     let res = if scopes_on(ctx) { ctx.badge.preflight(ctx).and_then(|plan| ctx.badge.load(ctx, &plan)) } else { Err(Off::new(Reason::ScopesOff, "")) };
     match res {
-        Ok(l) => {
+        Ok(mut l) => {
+            // What was loaded: this build's objects (the loader takes only
+            // the embedded, hash-checked ones).
+            l.objects = this_build_objects();
             if !s.dev_tags.contains(&l.dev_tag) {
                 s.dev_tags.push(l.dev_tag.clone());
             }
@@ -597,6 +623,7 @@ fn load(ctx: &Ctx, mut s: State) -> HResult<J> {
             s.sessions.clear();
             s.scopes.clear();
             s.record_scopes.clear();
+            s.record_sessions.clear();
             s.reason = None;
             s.at = Some(now());
             ctx.audit.line(&json!({ "ns": "agents", "verb": "agents badge load", "event": "kernel_checks_loaded" }).to_string());
@@ -740,20 +767,40 @@ fn drop_ended_sessions(ctx: &Ctx, s: &mut State) -> u64 {
         if ctx.badge.set_allow(ctx, &keys, &[]).is_ok() {
             s.sessions.remove(&session);
             s.session_hooks.remove(&session);
+            s.record_sessions.remove(&session);
             n += 1;
         }
     }
     n
 }
 
+/// The workspace's enforcing id (its fenced scopes).
 fn agent_of(s: &mut State, ws: &str) -> u32 {
-    if let Some(a) = s.agents.get(ws) {
+    id_for(s, ws.to_string())
+}
+
+/// Protocol 26: the workspace's record id, its own and never the enforcing
+/// one, so a fenced session never matches the sockets made in, or the ptys
+/// tagged for, an open session of the same agent (the programs allow only
+/// on an equal id). Kept under `<ws>:record` (a workspace id has no `:`).
+fn record_agent_of(s: &mut State, ws: &str) -> u32 {
+    id_for(s, format!("{ws}:record"))
+}
+
+fn id_for(s: &mut State, key: String) -> u32 {
+    if let Some(a) = s.agents.get(&key) {
         return *a;
     }
     let a = s.next_agent.max(badge::progs::FIRST_AGENT_ID);
     s.next_agent = a + 1;
-    s.agents.insert(ws.to_string(), a);
+    s.agents.insert(key, a);
     a
+}
+
+/// A listed socket's key for another agent id (the first four bytes).
+fn rekey(mut k: [u8; 16], agent: u32) -> [u8; 16] {
+    k[..4].copy_from_slice(&agent.to_le_bytes());
+    k
 }
 
 /// A socket at `dir/name`: opened without following a link, a socket,
@@ -793,7 +840,8 @@ fn allow(ctx: &Ctx, who: &Caller, mut s: State, ws: &AgentWs, sid: &str, paths: 
     let mut hook_path = String::new();
     let res = (|| -> Result<Vec<[u8; 16]>, String> {
         let home = ctx.badge.home_of(&entry.user).ok_or("the server's service user's home is unknown")?;
-        let agent = agent_of(&mut s, ws.as_str());
+        // A record session's sockets go under the record id only.
+        let agent = if s.record_sessions.contains(&format!("{}:{sid}", ws.as_str())) { record_agent_of(&mut s, ws.as_str()) } else { agent_of(&mut s, ws.as_str()) };
         let cells = format!("{}/.k2/run/cells", home.trim_end_matches('/'));
         hook_path = format!("{cells}/{sid}.sock");
         let mut keys = vec![socket_key(ctx, &cells, &format!("{sid}.sock"), agent, Some(uid)).map_err(|e| format!("the hook socket: {e}"))?];
@@ -1004,6 +1052,14 @@ pub fn enrol_record(
     let Some(l) = s.loaded.clone() else {
         return off(s.reason.as_deref().and_then(Reason::from_key).map_or("not loaded", |r| r.text()));
     };
+    // Programs and maps an earlier helper loaded (a self-update swaps the
+    // file, not the load): their `SCOPE_AGENT` values are 4 bytes, so the
+    // record flag would be dropped without an error and the open scope
+    // enforced. Off for this scope only; no unload (fenced sessions keep
+    // their checks), and the next load brings this build's programs.
+    if l.objects != this_build_objects() {
+        return off(LOADED_BY_EARLIER_HELPER);
+    }
     let fault_found = match ctx.badge.health(ctx) {
         Ok(h) => fault(&l, &h),
         Err(o) => Some(o),
@@ -1034,7 +1090,7 @@ pub fn enrol_record(
     }
     let Ok(scope_st) = cgroup.stat_self() else { return off("the scope's cgroup can't be read") };
     let scope = scope_st.st_ino as u64;
-    let agent = agent_of(&mut s, ws.as_str());
+    let agent = record_agent_of(&mut s, ws.as_str());
     let flags = badge::progs::FLAG_RECORD as u32;
     if let Err(why) = ctx.badge.enrol(ctx, cgroup, scope, agent, flags, pty) {
         // Detach before the entry goes (an entry-less k2b_dev refuses).
@@ -1046,6 +1102,22 @@ pub fn enrol_record(
         return off(if why.contains("full") { Reason::MapFull.text() } else { Reason::AttachFailed.text() });
     }
     s.record_scopes.insert(format!("{}:{}", ws.as_str(), id.as_str()), scope);
+    // The session's listed sockets move to the record id (listed under the
+    // enforcing one before the mode was known); later `allow`s for it list
+    // under the record id. A failed move leaves them as they were: the hook
+    // check then says missing, and the session's own calls only count.
+    if let Some(sid) = sid {
+        let session = format!("{}:{sid}", ws.as_str());
+        let old: Vec<[u8; 16]> = s.sessions.get(&session).map(|v| v.iter().filter_map(|h| unhex16(h)).collect()).unwrap_or_default();
+        let new: Vec<[u8; 16]> = old.iter().map(|k| rekey(*k, agent)).collect();
+        let remove: Vec<[u8; 16]> = old.iter().filter(|k| !new.contains(k)).copied().collect();
+        if old.is_empty() || ctx.badge.set_allow(ctx, &remove, &new).is_ok() {
+            if !old.is_empty() {
+                s.sessions.insert(session.clone(), new.iter().map(|k| hex(k)).collect());
+            }
+            s.record_sessions.insert(session);
+        }
+    }
     let hook = sid.map(|sid| hook_check(ctx, &mut s, ws, sid, owner, agent));
     if write_state(ctx, &s).is_err() {
         // No record of it, so nothing would take it off later: take it off
@@ -1059,16 +1131,37 @@ pub fn enrol_record(
 }
 
 /// `agents stop` / `agents empty`: drop the scope's entry. Best effort.
+///
+/// A record entry (an open scope) goes only once its `k2b_dev` is off the
+/// scope (an entry-less `k2b_dev` refuses): the scope's cgroup gone, or the
+/// program detached from it. A detach that fails keeps the entry (the next
+/// `check` drops it once the scope is gone). So `agents empty` naming an open
+/// scope (it looks under the fenced slice only and answers gone) never
+/// leaves a live open scope with a refusing program.
 pub fn forget_scope(ctx: &Ctx, ws: &AgentWs, id: &ScopeId) {
     let mut s = read_state(ctx);
     let key = format!("{}:{}", ws.as_str(), id.as_str());
-    let scope = s.scopes.remove(&key).map(|(scope, _)| scope).or_else(|| s.record_scopes.remove(&key));
-    if let Some(scope) = scope {
+    if let Some((scope, _)) = s.scopes.remove(&key) {
         if s.loaded.is_some() {
             ctx.badge.unenrol(ctx, scope, None);
         }
         let _ = write_state(ctx, &s);
+        return;
     }
+    let Some(scope) = s.record_scopes.get(&key).copied() else { return };
+    if s.loaded.is_some() {
+        let abs = format!("{}{}", crate::agents::CGROUP_FS, scope_cgroup(Kind::Open, ws, id));
+        let off_scope = match ctx.dir(&abs) {
+            Ok(d) => ctx.badge.detach_dev(ctx, &d).is_ok(),
+            Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+        };
+        if !off_scope {
+            return;
+        }
+        ctx.badge.unenrol(ctx, scope, None);
+    }
+    s.record_scopes.remove(&key);
+    let _ = write_state(ctx, &s);
 }
 
 /// The scope's cgroup path (for callers that have only the names).

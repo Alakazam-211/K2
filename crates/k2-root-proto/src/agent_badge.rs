@@ -80,6 +80,8 @@ pub const SELFTEST_Z: u32 = 3;
 pub const TICK: std::time::Duration = std::time::Duration::from_secs(60);
 /// The largest tag array (pty numbers) the helper makes.
 pub const MAX_NUM_TAGS: u32 = 1 << 20;
+/// `SCOPE_AGENT`'s slots, shared by enforcing and record scopes (protocol
+/// 27): a full map is a fault that unloads the checks for everyone.
 pub const SCOPE_AGENT_MAX: u32 = 65_536;
 pub const ALLOW_SOCK_MAX: u32 = 16_384;
 /// How many extra socket paths one `allow` takes (on its stdin, one a line).
@@ -410,6 +412,11 @@ pub struct Status {
     pub enrolled: u64,
     /// Counts since the baseline taken after the load-time test.
     pub disagreements: u64,
+    /// Connects into an enforcing (fenced) scope from outside its agent, by
+    /// callers in no enrolled scope. From protocol 26 a caller in a record
+    /// (open) scope is an enrolled caller: its connect into a fenced session
+    /// is counted under `recorded.unix_conn` (or `unix_send`), not here, and
+    /// a connect into a record scope is counted nowhere.
     pub inbound: u64,
     pub past_end: u64,
     /// At the last unload: `k2b_dev` copies on agent scopes with a tag this

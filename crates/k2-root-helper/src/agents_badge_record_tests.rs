@@ -180,7 +180,7 @@ fn an_enforcing_enrolment_is_unchanged_beside_a_record_one() {
     ok(&o);
     assert_eq!(json_of(&o)["badge"], "added");
     let c = calls(&t);
-    assert!(c.iter().any(|x| x == "session rows") && c.iter().any(|x| x == "own terminal 9") && c.iter().any(|x| x == "enrol 16 9"), "{c:?}");
+    assert!(c.iter().any(|x| x == "session rows") && c.iter().any(|x| x == "own terminal 9") && c.iter().any(|x| x == "enrol 17 9"), "{c:?}");
     let b = badge(&t);
     let flags: Vec<u32> = b.scope_flags.values().copied().collect();
     assert_eq!(flags.iter().filter(|f| **f == 0).count(), 1, "the enforcing entry: no flag ({flags:?})");
@@ -363,4 +363,124 @@ fn version_announces_record_mode_at_protocol_26() {
     assert_eq!(v["namespaces"][k2_root_proto::version::AGENTSCOPE_RECORD_NAMESPACE], true, "{v}");
     assert_eq!(v["namespaces"][k2_root_proto::agent_badge::NAMESPACE], true, "additive");
     assert!(crate::BUILD_MARKER.contains(" proto=26 "), "{}", crate::BUILD_MARKER);
+}
+
+// ── review round (scientist, a52d697d84) ───────────────────────────────
+
+/// MUST (the update path): a protocol-26 helper over programs and maps a
+/// 23-26 helper loaded (a self-update swaps the file, not the load). The
+/// load record has no object pins (or other ones): a record enrolment
+/// answers off with the words, adds nothing, writes no 8-byte value into
+/// the old 4-byte map, and unloads nothing (a fenced session keeps its
+/// checks). The next load brings this build's programs and record mode.
+#[test]
+fn a_record_enrolment_over_programs_an_earlier_helper_loaded_answers_off_and_unloads_nothing() {
+    for (what, objects) in [
+        ("a record from a 23-26 helper (no pins)", BTreeMap::new()),
+        ("other pins", BTreeMap::from([("k2b_dev".to_string(), "00".repeat(32))])),
+    ] {
+        let t = loaded_box();
+        let mut s = read_state(&t.ctx);
+        s.loaded.as_mut().unwrap().objects = objects;
+        write_state(&t.ctx, &s).unwrap();
+        tty(&t, 136, 7, HOST_PTS);
+        let v = place_record(&t, &["sid=s1"]);
+        assert_eq!(v["badge"], format!("off: {}", crate::agents_badge::LOADED_BY_EARLIER_HELPER), "{what}: {v}");
+        let c = calls(&t);
+        assert!(!c.iter().any(|x| x.starts_with("enrol") || x.starts_with("unload") || x.starts_with("unenrol")), "{what}: nothing enrolled or unloaded: {c:?}");
+        let b = badge(&t);
+        assert!(b.pinned && b.scope_agent.is_empty() && b.dev_on.is_empty(), "{what}");
+        drop(b);
+        let s = read_state(&t.ctx);
+        assert!(s.loaded.is_some() && s.reason.is_none() && s.record_scopes.is_empty(), "{what}: still loaded, no record scope");
+        // The enforcing path is untouched: a fenced session still enrols.
+        back_in_unit(&t);
+        let o = call_v(&t, &scope_argv("fenced", &["devices", "badge"]));
+        ok(&o);
+        assert_eq!(json_of(&o)["badge"], "added", "{what}: a fenced session keeps its checks");
+    }
+    // The next load records this build's pins, and record mode enrols.
+    let t = loaded_box();
+    assert_eq!(read_state(&t.ctx).loaded.unwrap().objects, crate::agents_badge::this_build_objects());
+    assert_eq!(place_record(&t, &[])["badge"], "added");
+    // An older state file (no "objects" key) reads as no pins.
+    let mut j = serde_json::to_value(read_state(&t.ctx)).unwrap();
+    j["loaded"].as_object_mut().unwrap().remove("objects");
+    let older: State = serde_json::from_value(j).unwrap();
+    assert!(older.loaded.unwrap().objects.is_empty());
+}
+
+/// SHOULD (own id): a workspace's record scopes carry their own id, never
+/// its enforcing one, so a fenced session never matches what an open
+/// session of the same agent makes (sockets made in its scope, ptys tagged
+/// for it). Its listed sockets move to the record id with the session id.
+#[test]
+fn a_workspaces_record_scopes_get_their_own_id_never_the_fenced_one() {
+    let t = hook_box();
+    let _l1 = bind(&t, "/home/k2/.k2/run/cells/s1.sock");
+    let _l2 = bind(&t, "/home/k2/.k2/run/cells/s2.sock");
+    ok(&call_v(&t, &badge_argv(&["allow", WS, "s1"])));
+    ok(&call_v(&t, &badge_argv(&["allow", WS, "s2"])));
+    // A fenced session (enforcing id), then an open one (record id).
+    tty(&t, 136, 7, HOST_PTS);
+    back_in_unit(&t);
+    let o = call_v(&t, &scope_argv("fenced", &["devices", "badge", "sid=s1"]));
+    ok(&o);
+    assert_eq!(json_of(&o)["badge"], "added");
+    let fenced_id = *badge(&t).scope_agent.values().next().unwrap();
+    tty(&t, 136, 8, HOST_PTS);
+    let v = place_record(&t, &["sid=s2"]);
+    assert_eq!((v["badge"].clone(), v["hook"].clone()), ("added".into(), "listed".into()), "{v}");
+    let ino = scope_ino(&t);
+    let record_id = badge(&t).scope_agent[&ino];
+    assert_ne!(record_id, fenced_id, "the record scope's id is its own");
+    assert_eq!(badge(&t).tags.get(&8), Some(&record_id), "the open session's pty is tagged for the record id");
+    assert_eq!(badge(&t).tags.get(&7), Some(&fenced_id));
+    // s2's listed hook socket moved to the record id; s1's stays enforcing.
+    let allow = badge(&t).allow.clone();
+    assert!(allow.contains(&key_of(&t, "/home/k2/.k2/run/cells/s2.sock", record_id)), "s2 under the record id");
+    assert!(!allow.contains(&key_of(&t, "/home/k2/.k2/run/cells/s2.sock", fenced_id)), "s2 no longer under the fenced id");
+    assert!(allow.contains(&key_of(&t, "/home/k2/.k2/run/cells/s1.sock", fenced_id)));
+    // A rebind of the record session lists it under the record id again.
+    std::fs::rename(t.p("/home/k2/.k2/run/cells/s2.sock"), t.p("/home/k2/keep2")).unwrap();
+    let _l3 = bind(&t, "/home/k2/.k2/run/cells/s2.sock");
+    ok(&call_v(&t, &badge_argv(&["allow", WS, "s2"])));
+    let allow = badge(&t).allow.clone();
+    assert!(allow.contains(&key_of(&t, "/home/k2/.k2/run/cells/s2.sock", record_id)));
+    assert!(!allow.contains(&key_of(&t, "/home/k2/.k2/run/cells/s2.sock", fenced_id)));
+    // The same workspace's later scopes keep their mode's id.
+    tty(&t, 136, 9, HOST_PTS);
+    assert_eq!(place_record(&t, &[])["badge"], "added");
+    assert_eq!(badge(&t).tags.get(&9), Some(&record_id));
+    // Release drops the record session's keys and its mark.
+    ok(&call_v(&t, &badge_argv(&["release", WS, "s2"])));
+    let s = read_state(&t.ctx);
+    assert!(!s.record_sessions.contains(&format!("{WS}:s2")) && !s.sessions.contains_key(&format!("{WS}:s2")));
+}
+
+/// Note 3: `agents empty` naming a live open (record) scope: `empty` looks
+/// under the fenced slice and answers gone, and the record entry goes only
+/// after its k2b_dev is off the scope; if the detach fails, the entry stays.
+#[test]
+fn agents_empty_on_a_record_scopes_name_detaches_before_the_entry_goes() {
+    let t = loaded_box();
+    assert_eq!(place_record(&t, &[])["badge"], "added");
+    let ino = scope_ino(&t);
+    badge(&t).detach_fail = Some("EBUSY".into());
+    let v = json_of(&t.call(&["agents", "empty", WS, SID]));
+    assert_eq!(v["empty"], true, "{v}");
+    {
+        let b = badge(&t);
+        assert!(b.scope_agent.contains_key(&ino) && b.dev_on.contains(&ino), "a failed detach keeps the entry");
+        assert!(b.entry_dropped_under_dev.is_empty());
+    }
+    assert_eq!(read_state(&t.ctx).record_scopes.len(), 1);
+    badge(&t).detach_fail = None;
+    let v = json_of(&t.call(&["agents", "empty", WS, SID]));
+    assert_eq!(v["empty"], true, "{v}");
+    let b = badge(&t);
+    assert!(!b.scope_agent.contains_key(&ino) && !b.dev_on.contains(&ino), "detached, then the entry went");
+    assert!(b.entry_dropped_under_dev.is_empty(), "never an entry-less k2b_dev");
+    drop(b);
+    assert!(read_state(&t.ctx).record_scopes.is_empty());
 }

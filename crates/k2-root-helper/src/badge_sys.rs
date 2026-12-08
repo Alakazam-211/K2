@@ -749,7 +749,9 @@ impl Badge for RealBadge {
         let ids = prog_query(cgroup.raw()).map_err(|e| format!("listing the scope's device programs: {e}"))?;
         let mut n = 0;
         for id in ids {
-            let Ok(fd) = prog_by_id(id) else { continue };
+            // One that can't be opened can't be told apart or detached: an
+            // error, so the caller keeps the scope's entry.
+            let fd = prog_by_id(id).map_err(|e| format!("device program {id}: {e}"))?;
             let info = prog_info(&fd, false).map_err(|e| format!("device program {id}: {e}"))?;
             if info.name == "k2b_dev" {
                 prog_detach(cgroup.raw(), &fd).map_err(|e| format!("detach k2b_dev {id}: {e}"))?;

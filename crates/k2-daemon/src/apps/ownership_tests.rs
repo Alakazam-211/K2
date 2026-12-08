@@ -422,8 +422,10 @@ fn the_boot_sweep_parks_orphans_and_tells_the_owner_once() {
     let notes = || -> Vec<(String, String)> {
         let h = k2_core::db::shared();
         let conn = h.lock();
-        let mut st = conn.prepare("SELECT title, COALESCE(body, '') FROM feedback WHERE kind = 'fyi' AND agent_name = 'k2-apps'").unwrap();
-        st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().collect::<Result<_, _>>().unwrap()
+        // The Apps notices' sender (0.47.2: "Apps", no brand; was `k2-apps`).
+        assert_eq!(super::runtime_notes::AGENT_NAME, "Apps");
+        let mut st = conn.prepare("SELECT title, COALESCE(body, '') FROM feedback WHERE kind = 'fyi' AND agent_name = ?1").unwrap();
+        st.query_map([super::runtime_notes::AGENT_NAME], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().collect::<Result<_, _>>().unwrap()
     };
     let n = notes();
     assert_eq!(n.len(), 1, "one note: {n:?}");

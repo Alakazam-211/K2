@@ -162,15 +162,12 @@ fn hosted_domain_zone(domain: &str) -> Result<(String, String, String), CliRespo
 
 fn zonefile_for(domain: &str, stw_id: &str) -> Result<String, CliResponse> {
     let (engine, _) = hosted::engine()?;
+    // No fallback to the stored table: the engine was required above, so
+    // a failure here fails loud.
+    let _ = domain;
     engine
         .domain_dns_zonefile(stw_id)
         .map_err(|e| err_json("502 Bad Gateway", "engine", e))
-        .or_else(|e| {
-            // Fall back to the stored table only if the engine is down
-            // after we already required it — still fail loud.
-            let _ = domain;
-            Err(e)
-        })
 }
 
 /// The account zone `domain`'s rows go in: its own zone, else (a sending

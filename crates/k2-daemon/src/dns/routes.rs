@@ -93,7 +93,7 @@ fn merge_json_params(params: &mut HashMap<String, String>, body: &[u8]) {
         "token",
     ];
     for (k, val) in obj {
-        if IDENTITY_KEYS.iter().any(|ik| *ik == k.as_str()) {
+        if IDENTITY_KEYS.contains(&k.as_str()) {
             continue;
         }
         let s = match val {

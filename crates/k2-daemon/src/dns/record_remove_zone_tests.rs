@@ -33,7 +33,7 @@ fn fake_k2dev(zones: Vec<Zone>, unreadable: &'static [&'static str]) -> FakeDnsA
         }
         if method == "GET" {
             if let Some(id) = path.strip_prefix("/api/dns/zones/") {
-                if unreadable.iter().any(|u| *u == id) {
+                if unreadable.contains(&id) {
                     return Ok(DnsHttpResponse { status: 500, body: "{}".into() });
                 }
                 if let Some(z) = zones.iter().find(|z| z.id == id) {

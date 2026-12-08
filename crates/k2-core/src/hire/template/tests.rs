@@ -811,6 +811,28 @@ fn a_new_hire_starts_fenced_from_someone_elses_template_or_a_fenced_hirer() {
     assert!(!hirer_fenced(&HireCaller::Owner) && !hirer_fenced(&sam), "a person: their template decides");
 }
 
+/// Coordinator ruling (S6): someone else's template applied to a workspace
+/// that already exists leaves its fence exactly as it is (no write to
+/// `isolation_mode`), on every platform.
+#[test]
+fn an_outside_template_on_an_existing_workspace_keeps_its_fence() {
+    let home = setup();
+    let id = uniq("s6ex").to_lowercase();
+    library_template(&home, &id, 1, &[("template.toml", &manifest(&id, 1, "")), ("ROLE.md", "You are {{name}}.\n")]);
+    let path = ws(&home, "s6existing");
+    let made = hire_json(serde_json::json!({ "path": path })).expect("the workspace, made unfenced");
+    assert!(made.created);
+    assert_eq!(isolation_mode(&made.id), "off");
+    let bob = HireCaller::Login { username: "bob".into() };
+    let t = resolve(&id).expect("the library template");
+    assert!(is_outside(&t, &bob), "sam's template is outside to bob");
+    let req: crate::hire::converge::ConvergeRequest = serde_json::from_value(serde_json::json!({ "path": path, "template": id })).expect("a converge body");
+    let out = crate::hire::converge::converge(&req, &bob, &crate::hire::converge::ConvergeAuthority::unrestricted()).expect("the template applied");
+    assert!(!out.created, "the workspace was already there");
+    assert_eq!(out.id, made.id);
+    assert_eq!(isolation_mode(&made.id), "off", "its fence is unchanged");
+}
+
 /// Steward S6: an imported template's author is the installer, whatever
 /// its `template.toml` says, so a template can't claim the owner's name
 /// through `add` (and hire unfenced).

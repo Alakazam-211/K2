@@ -8,6 +8,7 @@
 #   k2n<N>        a K2 compute node number (k2n<N>-<suffix> included)
 #   <x>-vin       the -vin host suffix
 #   k2-<os>       a K2 host named after its OS
+#   k2e-<N>       an edge box (k2e-<N> and a k2e-* glob)
 # A real name that fits none of these: add a shape here, never the name.
 #
 # It also refuses a public IPv4 address: examples use the documentation
@@ -52,7 +53,8 @@ def public_ip(line):
 shapes = re.compile(
     r"\bk2n[0-9]+"
     r"|[a-z0-9]-vin\b"
-    r"|\bk2-(?:arch|win|mac|macos|linux|ubuntu|debian|fedora)\b",
+    r"|\bk2-(?:arch|win|mac|macos|linux|ubuntu|debian|fedora)\b"
+    r"|\bk2e-(?:[0-9]+|\*)",
     re.IGNORECASE,
 )
 files = sorted(glob.glob(os.path.join(root, "cli", "src", "*.sh")))
@@ -85,12 +87,14 @@ cat >"$tmp/cli/src/planted.sh" <<'EOF'
   allowlist add 203.0.113.10; 10.0.0.2; 192.168.1.5; 127.0.0.1; v1.2.3.4.5
 EOF
 printf '%s\n' 'the built file: K2N12-M4 in capitals' 'k2-core and linux-2 are fine' >"$tmp/cli/k2"
-printf '%s\n' 'a page: k2 compute run linux-1' 'placed on k2n7-m1 (a page file)' >"$tmp/cli/text/study/planted.txt"
+printf '%s\n' 'a page: k2 compute run linux-1' 'placed on k2n7-m1 (a page file)' 'ssh ubuntu@k2e-03 uptime' 'a host name glob (k2e-*); k2e-cli and build-* are fine' >"$tmp/cli/text/study/planted.txt"
 want='cli/src/planted.sh:1: names a machine (k2n99): k2 compute run k2n99 -- make test
 cli/src/planted.sh:2: names a machine (7-vin): placed on build7-vin (auto)
 cli/src/planted.sh:4: names a machine (K2-WIN): # a comment about K2-WIN-TEST
 cli/src/planted.sh:6: names a public IP (93.184.216.34): allowlist add 93.184.216.34 (a public address)
 cli/text/study/planted.txt:2: names a machine (k2n7): placed on k2n7-m1 (a page file)
+cli/text/study/planted.txt:3: names a machine (k2e-03): ssh ubuntu@k2e-03 uptime
+cli/text/study/planted.txt:4: names a machine (k2e-*): a host name glob (k2e-*); k2e-cli and build-* are fine
 cli/k2:1: names a machine (K2N12): the built file: K2N12-M4 in capitals'
 got="$(scan "$tmp")"
 if [ "$got" != "$want" ]; then

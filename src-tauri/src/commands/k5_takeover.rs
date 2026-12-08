@@ -46,7 +46,7 @@ fn answer(o: &k2_client::takeover::Outcome) -> TakeoverAnswer {
 /// (k2_client::bundled_script).
 #[cfg(not(target_os = "linux"))]
 fn parts_missing(why: &str) -> String {
-    format!("Get the latest {} from {} and try again. ({why})", k2_client::brand::PRODUCT_NAME, k2_brand::links::SITE_HOST)
+    format!("Get the latest {} from {} and try again. ({why})", k2_client::brand::PRODUCT_NAME, k2_client::brand::PUBLIC_SITE.trim_start_matches("https://"))
 }
 
 /// This app's own programs: the app, its daemon, its command (the shell

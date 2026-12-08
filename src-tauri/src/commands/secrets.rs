@@ -122,7 +122,7 @@ pub fn k2_account_session_set(refresh_token: String, email: String) -> Result<()
             return Err(format!("couldn't save the {} sign-in to the Keychain", k2_client::brand::LOGIN_NAME));
         }
         log_debug!(
-            "[secrets] stored {} account session ({}-only access list)",
+            "[secrets] stored {} account session (access list: {} only)",
             k2_client::brand::LOGIN_NAME,
             k2_client::brand::PRODUCT_NAME
         );

@@ -703,7 +703,12 @@ fn inspect_jail(params: &HashMap<String, String>, caller: &Caller) -> Option<Cli
         )))
     };
     let Ok((ws, _)) = passport_workspace(caller) else { return refused() };
-    let Some(root) = crate::workspace_msg::resolve_workspace(&ws) else { return refused() };
+    let root = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        k2_core::db::schema::Project::get(&conn, &ws).ok().map(|p| p.path).filter(|p| !p.is_empty())
+    };
+    let Some(root) = root else { return refused() };
     // No path: the handler's own 400.
     let target = param(params, "path")?;
     match (std::fs::canonicalize(target), std::fs::canonicalize(&root)) {

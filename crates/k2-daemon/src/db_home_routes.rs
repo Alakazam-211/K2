@@ -282,11 +282,13 @@ mod tests {
         assert_eq!(r.status, "409 Conflict", "{}", r.body);
     }
 
-    /// The status read: Admin and up; an agent is refused.
+    /// The status read: Admin and up, and (0.47.1, C-112) an agent; a
+    /// Member is refused.
     #[test]
     fn status_route_is_admin_and_up() {
         let dir = scratch();
-        let r = handle_at(&dir, "/cli/db-home", false, &Who::Agent { project_id: "p".into(), session_id: "s".into() }, &Default::default());
+        let member = Who::Login { username: "m".into(), role: k2_core::connect_users::Role::Member };
+        let r = handle_at(&dir, "/cli/db-home", false, &member, &Default::default());
         assert_eq!(r.status, "403 Forbidden");
         let r = handle_at(&dir, "/cli/db-home", false, &Who::Owner, &Default::default());
         assert_eq!(r.status, "200 OK", "{}", r.body);

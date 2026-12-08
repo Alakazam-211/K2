@@ -140,6 +140,8 @@ pub const POST_ROUTES: &[&str] = &[
 /// Passport-reachable (also in `session_token::is_agent_verb`). approve,
 /// deny, alerts and approval-key are NOT here.
 pub const AGENT_VERBS: &[&str] = &[
+    // 0.47.1 (C-194): the approval key's public half, a read.
+    APPROVAL_KEY,
     PROPOSE,
     REQUESTS,
     WITHDRAW,

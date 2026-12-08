@@ -40,7 +40,6 @@
 4275 crates/k2-root-proto/src/sew.rs
 4219 crates/k2-core/src/chat_history.rs
 4164 crates/k2-daemon/src/mail/supervisor.rs
-4131 crates/k2-daemon/src/subscription_usage.rs
 4206 crates/k2-core/src/workspace/skill_regen.rs
 4303 crates/k2-daemon/src/update_routes.rs
 4088 crates/k2-daemon/src/routes/http.rs

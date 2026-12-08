@@ -1,7 +1,7 @@
 // Chip parity: the daemon owns the top-bar chip number (`maxPercent`), and
 // the phone's chat header (`GET /cli/llm/accounts/for`) shows that same
 // number. This test reads the SAME fixture the daemon test reads
-// (crates/k2-daemon/src/subscription_usage.rs
+// (crates/k2-daemon/src/subscription_usage_tests.rs
 // `chip_parity_fixture_matches_the_renderer`). The daemon test proves the
 // fixture's `served` doc is what the daemon serves for its rows; here the
 // chip shows the daemon's number, and the renderer's legacy calculation for

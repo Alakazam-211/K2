@@ -1,5 +1,5 @@
 {
-  "about": "One fixture, two readers: the daemon (crates/k2-daemon/src/subscription_usage.rs chip_parity_fixture_*) and the renderer (src/renderer/lib/subscription-usage.parity.test.ts) must turn the same cached rows into the same top-bar chip numbers (maxPercent). `rows` is the cache form; `served` is what GET /cli/usage/subscriptions serves for them at `now` (only the chip-relevant fields); `expected` is the chip per tool (null = no chip); `later` re-reads the same served doc at a later clock, before the next poll.",
+  "about": "One fixture, two readers: the daemon (crates/k2-daemon/src/subscription_usage_tests.rs chip_parity_fixture_*) and the renderer (src/renderer/lib/subscription-usage.parity.test.ts) must turn the same cached rows into the same top-bar chip numbers (maxPercent). `rows` is the cache form; `served` is what GET /cli/usage/subscriptions serves for them at `now` (only the chip-relevant fields); `expected` is the chip per tool (null = no chip); `later` re-reads the same served doc at a later clock, before the next poll.",
   "cases": [
     {
       "name": "two-decimal rounding, model-scoped Claude window, a passed reset, clamp",

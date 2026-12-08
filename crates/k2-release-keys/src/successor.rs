@@ -190,6 +190,13 @@ pub fn this_target() -> String {
 }
 
 /// The outcome of checking a manifest's successor block.
+///
+/// `Verified` is much bigger than the other two (clippy's
+/// `large_enum_variant`). Kept unboxed on purpose: one value per update
+/// check, never stored in bulk, and boxing it would change the match in
+/// every reader (the daemon's successor route, the app's updater and K5
+/// download) for no gain.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SuccessorCheck {
     /// No `successor` key: behave exactly as before.

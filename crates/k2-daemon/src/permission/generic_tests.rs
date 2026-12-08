@@ -270,7 +270,7 @@ fn generic_card_never_list_rows_give_their_reason_and_no_settings() {
         ("POST", "/cli/ci/signer/add", None, owner_only(), "C-175"),
         ("POST", "/cli/compute/run", None, json!({"error": {"code": "package_denied"}}), "C-72"),
         ("POST", "/cli/app/box-service", None, json!({"error": {"code": "box_service_refused"}}), "C-218"),
-        ("POST", "/cli/zen/garden/lock", None, owner_only(), "C-89"),
+        ("POST", "/cli/zen/garden/lock", Some(json!({"garden": "garden-2", "locked": false})), owner_only(), "C-89"),
         ("POST", "/cli/approve/answer", None, owner_only(), "C-152"),
         ("POST", "/cli/daemon/hook-revoke-all", None, owner_only(), "C-108"),
         ("POST", "/cli/thread/answer", None, json!({"error": {"code": "action_card_person_only"}}), "C-154"),
@@ -295,6 +295,9 @@ fn generic_card_never_list_rows_give_their_reason_and_no_settings() {
         assert_eq!(row.audit, audit, "{path}: {hint}");
         assert!(!hint.contains("Settings") && !hint.contains("can't be requested") && !hint.contains('\n'), "{path}: {hint}");
     }
+    // Locking a Garden is a card (Steward 12-07); only lifting it is never.
+    let p = wire(&ws, "POST", "/cli/zen/garden/lock", &[], Some(json!({"garden": "garden-2", "locked": true})), owner_only());
+    assert_eq!(p["action"], request_once::ACTION, "{p}");
     // Showing a minted key is never; the default vault delivery is a card.
     let p = wire(&ws, "POST", "/cli/app/key/mint", &[], Some(json!({"app": "jobs"})), owner_only());
     assert_eq!(p["action"], request_once::ACTION, "{p}");

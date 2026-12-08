@@ -223,7 +223,14 @@ pub(crate) const NEVER: &[Never] = &[
     code("C-72", DenyList, "package_denied", "This package changes how a machine boots, signs in or starts services, so it is never installed remotely."),
     code("C-218", DenyList, "box_service_refused", "This port can never be opened as a box service: it is the server's own or a database's."),
     // ── a person's own tools, and a person's half of a card ────────
-    route("C-89", PersonsOwn, "/cli/zen/garden/lock", ANY, "The Garden lock is a person's own guard against agents; an agent asking to lift it would defeat it."),
+    // Steward 12-07: locking a Garden is a card (the owner); lifting the lock
+    // stays C-89's "can't be a card".
+    Never {
+        audit: "C-89",
+        kind: PersonsOwn,
+        matches: NeverMatch::RouteWith { prefix: "/cli/zen/garden/lock", method: POST, key: "locked", value: "false" },
+        reason: "The Garden lock is a person's own guard against agents; an agent asking to lift it would defeat it.",
+    },
     route("C-152", PersonsOwn, "/cli/approve/answer", ANY, "A signed approval is answered from the asked person's own device; an agent never answers one."),
     route("C-152", PersonsOwn, "/cli/approve/rule", ANY, "Approval rules are a person's own; an agent never sets them."),
     route("C-152", PersonsOwn, "/cli/approve/keys/", ANY, "Approver keys live on a person's own phone; an agent never enrols or removes one."),

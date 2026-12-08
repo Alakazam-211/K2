@@ -922,7 +922,7 @@ pub(crate) fn event_scope_path(event: &SessionEvent) -> Option<&str> {
         SessionEvent::HomesChanged { .. } | SessionEvent::HomesDeviceRemoved { .. } => None,
         // stash-sync-v1: person-scoped like the Homes frames.
         SessionEvent::StashChanged { .. } => None,
-        // Agent live docs (0.47.1): person-scoped like the Homes frames.
+        // Agent live docs (0.47.2): person-scoped like the Homes frames.
         SessionEvent::OpenDoc { .. } => None,
         // 0.46.6 pair success: person-scoped to the code's minter like the
         // Homes frames.

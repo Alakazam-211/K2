@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `k2 doc <edit> --wait[=SECS]` (0.47.1): on 429 rate_limited the CLI waits
+# `k2 doc <edit> --wait[=SECS]` (0.47.2): on 429 rate_limited the CLI waits
 # the daemon's retryAfterMs and sends again (`_doc_call`'s loop through
 # `_doc_wait_retry`); past --wait's budget it gives up loudly (exit 2,
 # code rate_limited); without --wait a 429 is answered once.

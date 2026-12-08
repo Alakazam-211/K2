@@ -32,8 +32,8 @@
 //! | `/cli/docs/cad/draw`, `/cli/docs/cad/read` | GET | read | none: the CAD packs' reads of the current version, no join ([`super::cad`]) | CAD core |
 //! | `/cli/docs/av/read` | GET | read (each drawing and the configuration) | none: the AV reading of a set ([`super::cad`]) | CAD core |
 //! | `/cli/docs/erase` | POST | owner | tier 0: `erase_participant` | K-PURGE-7 |
-//! | `/cli/docs/new`, `/cli/docs/open-for` | POST | edit / read (an agent: own workspace, own person) | `open_file` / `join_shared` ([`super::agent_live`]) | 0.47.1 |
-//! | `/cli/docs/render` | GET | read (an agent: own workspace) | the core's `render` hook ([`super::core_hooks`]) | 0.47.1 |
+//! | `/cli/docs/new`, `/cli/docs/open-for` | POST | edit / read (an agent: own workspace, own person) | `open_file` / `join_shared` ([`super::agent_live`]) | 0.47.2 |
+//! | `/cli/docs/render` | GET | read (an agent: own workspace) | the core's `render` hook ([`super::core_hooks`]) | 0.47.2 |
 //!
 //! Comments and claims by layer ride `/cli/docs/tool` (POST): every verb
 //! the file's registry runs through `BlobSession::run_tool` (`comment`,
@@ -353,7 +353,7 @@ pub fn handle(method: &str, path: &str, params: &HashMap<String, String>, body: 
     if super::export::JOB_ROUTES.contains(&path) {
         return super::export::job_route(path, caller, &input);
     }
-    // Agent live docs (0.47.1): new, open --for, view --out. The agent's
+    // Agent live docs (0.47.2): new, open --for, view --out. The agent's
     // workspace is pinned there from the query and the body each.
     if super::agent_live::ROUTES.contains(&path) {
         return super::agent_live::handle(path, caller, params, &input);

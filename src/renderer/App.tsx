@@ -523,7 +523,7 @@ function AppRoot(): React.JSX.Element {
     // prd-remote-desktop-tab-v1 §5 `k2 desktop open`: the client it names
     // opens (or focuses) its Desktop tab.
     const offOpenDesktop = initOpenDesktopTabs()
-    // 0.47.1 `k5 doc open --for`: an agent opened a doc for this person: a
+    // 0.47.2 `k5 doc open --for`: an agent opened a doc for this person: a
     // background tab, never focused.
     const offOpenDoc = initOpenDocTabs()
     const offHostChange = onActiveHostChange(() => {

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// 0.47.1 agent live docs: the DXF tab publishes what the person sees as the
+// 0.47.2 agent live docs: the DXF tab publishes what the person sees as the
 // doc's presence region (`POST /cli/docs/view {path, region}`), in model
 // units, while the drawing is a doc on its server (the CAD core, or the
 // any-file core) and the tab is shown. A zoom sends the new view (at most

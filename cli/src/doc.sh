@@ -15,7 +15,7 @@ _DOC_FENCE=""
 _DOC_TEXT=""
 _DOC_TEXT_SET=0
 _DOC_FILE=""
-# --wait[=SECS] (0.47.1): on 429 rate_limited, wait the daemon's retryAfterMs
+# --wait[=SECS] (0.47.2): on 429 rate_limited, wait the daemon's retryAfterMs
 # and send again, for at most SECS in all (default 60, at most 600).
 _DOC_WAIT=0
 _DOC_WAITED_MS=0
@@ -589,7 +589,7 @@ _doc_blob_tool() {
     _doc_print_tool
 }
 
-# ── agent live docs (0.47.1): new, open --for, view --out ─────────────
+# ── agent live docs (0.47.2): new, open --for, view --out ─────────────
 
 # _doc_new_path P → absolute when P's folder is here and no --workspace /
 # --host names where it lives (the file itself doesn't exist yet).
@@ -1657,7 +1657,7 @@ cmd_doc() {
     fi
     case "$verb" in
         new)
-            # Agent live docs (0.47.1): the file and its live doc, together.
+            # Agent live docs (0.47.2): the file and its live doc, together.
             _doc_new "$@" ;;
         cores)
             # Settings → Cores → Multiplayer: which kinds of file are live
@@ -1691,7 +1691,7 @@ cmd_doc() {
         view)
             # `view --region "page 3"`: what you look at in an any-file doc
             # (tier 0); otherwise the text tool (`view --lines a,b`).
-            # `view --out view.png`: the doc drawn by its core (0.47.1).
+            # `view --out view.png`: the doc drawn by its core (0.47.2).
             local a reg="" has_reg=0
             for a in "$@"; do
                 case "$a" in --out|--out=*) _doc_view_out "$@"; return $? ;; esac
@@ -2088,7 +2088,7 @@ if v.get("declined"):
     print("live editing is off: %s" % v["declined"])
 ' ;;
         flush|open|leave)
-            # `open --for <person>` (0.47.1): a tab in that person's app.
+            # `open --for <person>` (0.47.2): a tab in that person's app.
             if [ "$verb" = open ]; then
                 local a
                 for a in "$@"; do

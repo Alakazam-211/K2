@@ -108,7 +108,7 @@ fn apply_share(ctx: &Ctx, who: &Answerer, _confirm: Option<&str>) -> Applied {
     applied(&r, format!("Shared {path} in {from} with {}.", ctx.workspace_handle))
 }
 
-/// `docs.open-for` (0.47.1, agent live docs): open one of the agent's own
+/// `docs.open-for` (0.47.2, agent live docs): open one of the agent's own
 /// docs as a background tab in another person's app, with a Thread line.
 /// An agent opens docs for its own person (v1: the server's owner) without
 /// asking; anyone else's app takes this card.
@@ -177,7 +177,7 @@ fn apply_open_for(ctx: &Ctx, _who: &Answerer, _confirm: Option<&str>) -> Applied
     applied(&r, format!("Opened {} in {key}'s app.", t.rel))
 }
 
-/// `docs.core-on` (0.47.1, agent live docs): turn one multiplayer core on
+/// `docs.core-on` (0.47.2, agent live docs): turn one multiplayer core on
 /// for the whole server. A file whose core is off is refused
 /// (`403 core_off`): its reads and edits, and `doc new` / `doc view` when the
 /// type's hooks belong to a core that is off (a `.dxf` with the CAD core

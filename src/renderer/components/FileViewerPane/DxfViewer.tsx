@@ -168,7 +168,7 @@ export function DxfViewer({ text, filePath, view, changes, model, edits }: {
   const refitRef = useRef<() => void>(() => {})
   const frameRef = useRef<(b: Bounds) => void>(() => {})
   const gestureRef = useRef<Gesture>({ el: null, drag: null, space: false, gesturing: false, lastScale: 1 })
-  // 0.47.1: what this person sees goes to the doc's presence (`k5 doc who`,
+  // 0.47.2: what this person sees goes to the doc's presence (`k5 doc who`,
   // `k5 doc view --as`), throttled, only while this tab is shown.
   const publishView = useViewportPresence(filePath)
   const publishRef = useRef(publishView)

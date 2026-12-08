@@ -5698,7 +5698,7 @@ export function createTabsStore(binding: TabsRoomBinding): TabsStore {
     })
   }
 
-  /** 0.47.1 `k5 doc open --for`: an agent opened a doc for this person.
+  /** 0.47.2 `k5 doc open --for`: an agent opened a doc for this person.
    *  The tab opens in the background in the doc's own workspace (parked in
    *  its layout when another workspace is showing): never activated, never
    *  focused, no switch. `openFileInBackground` says so in a short toast.

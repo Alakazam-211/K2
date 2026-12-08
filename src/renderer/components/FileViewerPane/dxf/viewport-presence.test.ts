@@ -1,4 +1,4 @@
-// The DXF tab's viewport in presence (0.47.1), fail loud: the region is the
+// The DXF tab's viewport in presence (0.47.2), fail loud: the region is the
 // on-screen part of the drawing in model units, rounded; posts are at most
 // one a second, trailing, never repeated, never while hidden, and the
 // current region goes at once when the tab shows again.

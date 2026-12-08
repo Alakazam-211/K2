@@ -1,4 +1,4 @@
-// 0.47.1 `k5 doc open --for` in the tabs store, fail loud: the daemon's
+// 0.47.2 `k5 doc open --for` in the tabs store, fail loud: the daemon's
 // person-scoped `open_doc` opens `${workspace}/${rel}` as a file tab in the
 // background (the active tab never changes, nothing is focused), with the
 // short toast `openFileInBackground` shows; an event missing its workspace

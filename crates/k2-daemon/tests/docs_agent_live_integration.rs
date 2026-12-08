@@ -1,4 +1,4 @@
-//! Agent live docs (0.47.1), headless: the real dispatcher (`test_harness`)
+//! Agent live docs (0.47.2), headless: the real dispatcher (`test_harness`)
 //! and the real docs runtime (temp `~/.k2`), an agent's passport over
 //! loopback TCP and the owner's token. A core of this test's own (`.skp`,
 //! an any-file doc by its name) is registered through the public hook point

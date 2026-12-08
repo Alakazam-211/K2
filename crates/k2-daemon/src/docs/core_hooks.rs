@@ -1,4 +1,4 @@
-//! Pack hooks for agent live docs (0.47.1, `prd-agent-live-docs-v1`): what a
+//! Pack hooks for agent live docs (0.47.2, `prd-agent-live-docs-v1`): what a
 //! multiplayer core gives `k5 doc new` and `k5 doc view`.
 //!
 //! A core that wants either verb implements [`CoreHooks`] and is listed in

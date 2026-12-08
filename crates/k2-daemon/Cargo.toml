@@ -55,7 +55,7 @@ sandbox-microvm = ["k2-core/sandbox-microvm", "dep:nix", "dep:seccompiler"]
 # out of this crate (see update_routes).
 airgap = ["k2-core/airgap"]
 
-# 0.47.1 agent live docs: the CAD core's `doc new` / `doc view` hooks
+# 0.47.2 agent live docs: the CAD core's `doc new` / `doc view` hooks
 # (`docs/core_hooks/cad.rs`) against K2 Cores' `k2_mpc_dxf::hooks`. Off until
 # the vendored CAD pack carries them (k2-mpc-cad v0.5.0); then on by default.
 cad-hooks = []

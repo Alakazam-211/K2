@@ -1,4 +1,4 @@
-//! Agent live docs (0.47.1): `doc new`, `doc open --for`, `doc view --out`,
+//! Agent live docs (0.47.2): `doc new`, `doc open --for`, `doc view --out`,
 //! as `_doc_new`, `_doc_open_for` and `_doc_view_out` (`cli/src/doc.sh`)
 //! answer them.
 

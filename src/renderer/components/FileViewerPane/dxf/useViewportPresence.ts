@@ -1,4 +1,4 @@
-// The DXF tab's viewport in presence (0.47.1): wires `viewport-presence.ts`
+// The DXF tab's viewport in presence (0.47.2): wires `viewport-presence.ts`
 // to the room's server. On only while the file is a doc there (its CAD core
 // or the any-file core is on, `GET /cli/docs/cores?path=`), and publishing
 // only while this tab is the one shown and the window is visible.

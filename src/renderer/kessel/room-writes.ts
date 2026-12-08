@@ -101,7 +101,7 @@ export const ROOM_WRITES: Readonly<Record<string, string>> = Object.freeze({
   'docs/restore': 'Restore on a version in the file tab’s panel makes it current again on B, as a new version',
   'docs/approve': 'Approve / Decline on a change made for you, in the file tab’s panel on B',
   'docs/lease': 'Take the lock, its renewal while the tab is open, and Release, from the file tab’s panel on B',
-  // 0.47.1: what a drawing tab on B shows (its viewport, as a presence
+  // 0.47.2: what a drawing tab on B shows (its viewport, as a presence
   // region), so B's agent can draw exactly that (`doc view --as`). B's kit
   // records it for this login only.
   'docs/view': 'where a drawing tab on B is looking (its viewport in presence), so B’s agent sees what the person sees',

@@ -509,7 +509,7 @@ pub(super) const ROWS: &[Route] = &[
     get("/cli/docs/log", Member),
     post("/cli/docs/mv", Member),
     post("/cli/docs/name", Member),
-    // Agent live docs (0.47.1, `docs/agent_live.rs`): make a doc, open it
+    // Agent live docs (0.47.2, `docs/agent_live.rs`): make a doc, open it
     // in a person's app (a login for itself; the owner for anyone), draw it.
     post("/cli/docs/new", Member),
     post("/cli/docs/open", Member),

@@ -875,7 +875,7 @@ export interface OpenDesktopEvent {
   owners?: string[]
 }
 
-/** PERSON-SCOPED (0.47.1, `k5 doc open --for`) — an agent opened a doc for
+/** PERSON-SCOPED (0.47.2, `k5 doc open --for`) — an agent opened a doc for
  *  this client's person: the file `${workspace}/${rel}` opens as a tab in
  *  the background (never focused, no workspace switch). The daemon sends it
  *  only to that person's sockets. `focus` is always false. */
@@ -2211,7 +2211,7 @@ export function onOpenDesktop(scope: ServerScope, fn: OpenDesktopHandler): Unsub
   return addHandler(busFor(scope).handlers.openDesktop, fn)
 }
 
-/** 0.47.1 `k5 doc open --for` — subscribe to the PERSON-SCOPED `open_doc`
+/** 0.47.2 `k5 doc open --for` — subscribe to the PERSON-SCOPED `open_doc`
  *  on `scope`'s server (an agent opened a doc for this client's person). */
 export function onOpenDoc(scope: ServerScope, fn: OpenDocHandler): UnsubscribeFn {
   return addHandler(busFor(scope).handlers.openDoc, fn)

@@ -1,4 +1,4 @@
-// What a person sees in a drawing, in presence (0.47.1, agent live docs).
+// What a person sees in a drawing, in presence (0.47.2, agent live docs).
 //
 // The DXF tab publishes its viewport as the doc's `region` (`POST
 // /cli/docs/view`), so `k5 doc who` shows it and `k5 doc view --as <person>`

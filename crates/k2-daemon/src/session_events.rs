@@ -1169,7 +1169,7 @@ pub enum SessionEvent {
         cursor: i64,
     },
 
-    /// Agent live docs (0.47.1, `k5 doc open <file> --for <person>`): open
+    /// Agent live docs (0.47.2, `k5 doc open <file> --for <person>`): open
     /// a doc as a tab in that person's app, in the background (never
     /// focus, never a workspace switch). PERSON-SCOPED like
     /// `homes_changed`: only that person's sockets get it.

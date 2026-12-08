@@ -178,7 +178,7 @@ export const SESSION_EVENT_ROUTES = {
   // open` (the named client opens a Desktop tab). Carried like open_mobile.
   desktop_state: { class: 'app', app: true, carried: true },
   open_desktop: { class: 'app', app: true, carried: true },
-  // 0.47.1 `k5 doc open --for`: an agent opened a doc for this person; the
+  // 0.47.2 `k5 doc open --for`: an agent opened a doc for this person; the
   // tab opens in the background (person-scoped by the daemon). Carried
   // like open_desktop.
   open_doc: { class: 'app', app: true, carried: true },

@@ -1,4 +1,4 @@
-//! The CAD core's hooks (`.dxf`, 0.47.1): K2's adapter over K2 Cores'
+//! The CAD core's hooks (`.dxf`, 0.47.2): K2's adapter over K2 Cores'
 //! std-only functions, `k2_mpc_dxf::hooks::{empty_doc, render_within}`
 //! (k2-mpc-cad main 3ee27ed, to be vendored as v0.5.0).
 //!

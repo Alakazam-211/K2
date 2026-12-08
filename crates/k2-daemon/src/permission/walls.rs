@@ -299,7 +299,7 @@ pub(crate) const V1_ACTIONS: &[&str] = &[
     // Markdown multiplayer v1 (MI25): share a file or folder with another
     // workspace as live docs.
     "docs.share",
-    // 0.47.1 agent live docs: open a doc in another person's app, and turn
+    // 0.47.2 agent live docs: open a doc in another person's app, and turn
     // on the multiplayer core a file needs.
     "docs.open-for",
     "docs.core-on",
@@ -1348,7 +1348,7 @@ pub(crate) const ROWS: &[Row] = &[
         ],
         ..row(ask("docs.share", Floor::Admin), code(403, "doc_not_shared"), "/cli/docs/", ANY)
     },
-    // 0.47.1: a doc opened in another person's app (`k5 doc open --for`);
+    // 0.47.2: a doc opened in another person's app (`k5 doc open --for`);
     // the refusal names the person and the workspace-relative path.
     Row {
         params: &[
@@ -1357,7 +1357,7 @@ pub(crate) const ROWS: &[Row] = &[
         ],
         ..row(ask("docs.open-for", Floor::Admin), code(403, "doc_open_for_other_person"), "/cli/docs/open-for", POST)
     },
-    // 0.47.1: a file whose multiplayer core is off (any docs verb, and
+    // 0.47.2: a file whose multiplayer core is off (any docs verb, and
     // `doc new` / `doc view` when the type's hooks belong to a core that is off).
     Row {
         params: &[("core", &[ParamFrom::Response("/error/core")])],
@@ -2221,9 +2221,9 @@ mod tests {
             (403, "POST", "/cli/skin/users/reset-link", vec![], Some(json!({"username":"adam","app":"agents.acme","code":true})), json!({"ok":false,"error":{"code":"owner_only","hint":"x"}}), "apps.user-password-reset"),
             (403, "POST", "/cli/skin/users/password", vec![], Some(json!({"username":"adam","password":"hunter2-not-real"})), json!({"ok":false,"error":{"code":"owner_only","hint":"'adam' has a box login"}}), "apps.user-password-reset"),
             (403, "GET", "/cli/docs/read", vec![("workspace", "alpha"), ("path", "/abs/alpha/notes/plan.md")], None, json!({"ok":false,"error":{"code":"doc_not_shared","hint":"x","workspace":"alpha","path":"notes/plan.md"}}), "docs.share"),
-            // 0.47.1: an agent opens a doc in another person's app.
+            // 0.47.2: an agent opens a doc in another person's app.
             (403, "POST", "/cli/docs/open-for", vec![], Some(json!({"path":"plan.dxf","for":"alice"})), json!({"ok":false,"error":{"code":"doc_open_for_other_person","hint":"x","person":"alice","path":"plan.dxf","workspace":"/abs/alpha"}}), "docs.open-for"),
-            // 0.47.1: a file whose core is off.
+            // 0.47.2: a file whose core is off.
             (403, "POST", "/cli/docs/new", vec![], Some(json!({"path":"plan.dxf"})), json!({"ok":false,"error":{"code":"core_off","hint":"x","core":"cad","path":"plan.dxf","exit":3}}), "docs.core-on"),
             // 0.46.8: a job aimed at a node off the workspace's node list, and an agent clearing its list.
             (403, "POST", "/cli/compute/run", vec![], Some(json!({"node":"rig2"})), json!({"error":{"code":"node_not_allowed","hint":"x","node":"rig2-mac","nodes":"rig2-mac"}}), "compute.allow-nodes"),

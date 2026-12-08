@@ -1,4 +1,4 @@
-//! Agent live docs (0.47.1, `.k2/prds/prd-agent-live-docs-v1.md`): an agent
+//! Agent live docs (0.47.2, `.k2/prds/prd-agent-live-docs-v1.md`): an agent
 //! makes a doc, opens it in its person's app while it works, and looks at
 //! what it built.
 //!

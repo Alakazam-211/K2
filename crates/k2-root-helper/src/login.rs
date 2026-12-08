@@ -189,7 +189,9 @@ fn outside_grants(ctx: &Ctx, user: &str) -> HResult<Vec<String>> {
     Ok(out)
 }
 
-fn status(ctx: &Ctx, user: &str) -> HResult<lg::Status> {
+/// `login status` for `user` (the caller has checked it: [`run`]). Public for
+/// the root e2e, which reads it for a throwaway user.
+pub fn status(ctx: &Ctx, user: &str) -> HResult<lg::Status> {
     // `passwd -S <user>`: "<user> P …" when a usable password is set.
     let password_set = ctx
         .exec

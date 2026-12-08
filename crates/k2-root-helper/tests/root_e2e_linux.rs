@@ -8,6 +8,15 @@
 //! - `RealExec::run_root`: a `systemd-run` scope, an environment that is
 //!   exactly the request's, a timeout that kills the whole scope (a
 //!   background child included), and `exec stop`;
+//! - the working folder: the command starts in the checked folder (`pwd`
+//!   is it); a folder that is a link, or is swapped for one after the
+//!   check, is refused and nothing runs;
+//! - a timeout or a stop: SIGTERM first (a command that traps it writes a
+//!   marker and keeps going), then SIGKILL for the whole scope (a child
+//!   that ignores SIGTERM included): both gone, the scope inactive;
+//! - `login status` through `sudo -n -l -U <user>` as root: the user's own
+//!   NOPASSWD rule and a `%group` NOPASSWD rule both read as on (set
+//!   outside K5), and the group rule only through sudo itself;
 //! - the sudoers writer with the real `visudo`: a good rule lands 0440
 //!   root:root, a bad one leaves no file, `visudo -c` stays clean;
 //! - the real `chpasswd` on a throwaway user this test creates;
@@ -17,10 +26,13 @@
 //!
 //! Safety (binding): every name it creates is unique to this run and
 //! recorded before it is made (`k2e2e-<run>-…` in /etc/sudoers.d, user
-//! `k2e2e<run>` with its uid, scopes `k2-root-run-rr_<run>…`). Cleanup
-//! removes exactly those recorded names (the user only when its uid still
-//! matches), never by glob. Every file already in /etc/sudoers.d, and
-//! /etc/sudoers, is hashed before and after and must be byte-identical.
+//! `k2e2e<run>` with its uid, group `k2e2eg<run>` with its gid, folders,
+//! links and markers `/tmp/k2e2e-<run>-…`, scopes `k2-root-run-rr_<run>…`).
+//! Cleanup removes exactly those recorded names (the user only when its uid
+//! still matches, the group only when its gid does), never by glob. Every
+//! file already in /etc/sudoers.d, /etc/sudoers, /etc/passwd, /etc/group,
+//! /etc/shadow and /etc/gshadow is hashed before and after and must be
+//! byte-identical.
 //! A failed cleanup or check fails the test. It refuses a box that runs
 //! k2-node or has a provisioned K2 daemon, with no override.
 #![cfg(target_os = "linux")]
@@ -47,9 +59,18 @@ struct Made {
     files: Vec<String>,
     user: Option<String>,
     uid: Option<u32>,
+    group: Option<String>,
+    gid: Option<u32>,
     units: Vec<String>,
     markers: Vec<String>,
+    /// Symlinks this run made (removed only while they are links).
+    links: Vec<String>,
+    /// Folders this run made (removed only while they are empty folders).
+    dirs: Vec<String>,
 }
+
+/// The account files a user and a group touch: byte-identical after.
+const ACCOUNT_FILES: &[&str] = &["/etc/passwd", "/etc/group", "/etc/shadow", "/etc/gshadow"];
 
 fn sh(prog: &str, args: &[&str]) -> std::process::Output {
     Command::new(prog).args(args).output().unwrap_or_else(|e| panic!("{prog}: {e}"))
@@ -65,6 +86,9 @@ fn sha(path: &std::path::Path) -> String {
 fn snapshot() -> BTreeMap<String, String> {
     let mut m = BTreeMap::new();
     m.insert("/etc/sudoers".into(), sha(std::path::Path::new("/etc/sudoers")));
+    for f in ACCOUNT_FILES {
+        m.insert(f.to_string(), sha(std::path::Path::new(f)));
+    }
     for e in std::fs::read_dir(lg::SUDOERS_D).expect("read /etc/sudoers.d") {
         let e = e.expect("entry");
         let p = e.path();
@@ -91,7 +115,18 @@ fn preflight() {
     for p in ["/usr/local/bin/k2-node", "/usr/bin/k2-node", DAEMON_TOML] {
         assert!(!std::path::Path::new(p).exists(), "refused: {p} exists: this is a compute node or a provisioned server, not a throwaway box");
     }
-    for p in [k2_root_proto::paths::VISUDO, lg::CHPASSWD, "/usr/bin/sudo", "/usr/bin/systemd-run", "/usr/sbin/useradd", "/usr/sbin/userdel"] {
+    for p in [
+        k2_root_proto::paths::VISUDO,
+        lg::CHPASSWD,
+        "/usr/bin/sudo",
+        "/usr/bin/systemd-run",
+        "/usr/sbin/useradd",
+        "/usr/sbin/userdel",
+        "/usr/sbin/groupadd",
+        "/usr/sbin/groupdel",
+        "/usr/sbin/usermod",
+        "/usr/bin/pwd",
+    ] {
         assert!(std::path::Path::new(p).exists(), "{p} is missing on this box");
     }
 }
@@ -102,6 +137,15 @@ fn uid_of(name: &str) -> Option<u32> {
     text.lines().find_map(|l| {
         let f: Vec<&str> = l.split(':').collect();
         (f.first() == Some(&name)).then(|| f.get(2).and_then(|u| u.parse().ok())).flatten()
+    })
+}
+
+/// The gid /etc/group gives `name` now.
+fn gid_of(name: &str) -> Option<u32> {
+    let text = std::fs::read_to_string("/etc/group").expect("read /etc/group");
+    text.lines().find_map(|l| {
+        let f: Vec<&str> = l.split(':').collect();
+        (f.first() == Some(&name)).then(|| f.get(2).and_then(|g| g.parse().ok())).flatten()
     })
 }
 
@@ -131,6 +175,34 @@ fn cleanup(ctx: &Ctx, made: &Made) -> Vec<String> {
             Err(_) => {}
         }
     }
+    for l in &made.links {
+        let p = std::path::Path::new(l);
+        match std::fs::symlink_metadata(p) {
+            Ok(md) if md.file_type().is_symlink() => {
+                if let Err(e) = std::fs::remove_file(p) {
+                    problems.push(format!("remove link {l}: {e}"));
+                }
+            }
+            // A name recorded both ways (the swap: a folder, then a link in
+            // its place) that is still the folder goes in the folder pass.
+            Ok(md) if md.file_type().is_dir() && made.dirs.contains(l) => {}
+            Ok(_) => problems.push(format!("{l} is not a link: left in place")),
+            Err(_) => {}
+        }
+    }
+    // Deepest first; only an empty real folder (remove_dir never recurses).
+    for d in made.dirs.iter().rev() {
+        let p = std::path::Path::new(d);
+        match std::fs::symlink_metadata(p) {
+            Ok(md) if md.file_type().is_dir() => {
+                if let Err(e) = std::fs::remove_dir(p) {
+                    problems.push(format!("remove folder {d}: {e}"));
+                }
+            }
+            Ok(_) => problems.push(format!("{d} is not a folder: left in place")),
+            Err(_) => {}
+        }
+    }
     if let (Some(user), Some(uid)) = (&made.user, made.uid) {
         match uid_of(user) {
             Some(now) if now == uid => {
@@ -145,6 +217,24 @@ fn cleanup(ctx: &Ctx, made: &Made) -> Vec<String> {
     } else if let Some(user) = &made.user {
         if uid_of(user).is_some() {
             problems.push(format!("user {user} exists but its uid was never recorded: left in place"));
+        }
+    }
+    // The group after the user (a member never blocks groupdel, but its
+    // user goes first anyway), only while its gid is the recorded one.
+    if let (Some(group), Some(gid)) = (&made.group, made.gid) {
+        match gid_of(group) {
+            Some(now) if now == gid => {
+                let o = sh("/usr/sbin/groupdel", &[group]);
+                if !o.status.success() {
+                    problems.push(format!("groupdel {group}: {}", String::from_utf8_lossy(&o.stderr)));
+                }
+            }
+            Some(now) => problems.push(format!("group {group} has gid {now}, not the recorded {gid}: left in place")),
+            None => {}
+        }
+    } else if let Some(group) = &made.group {
+        if gid_of(group).is_some() {
+            problems.push(format!("group {group} exists but its gid was never recorded: left in place"));
         }
     }
     if let Some(ctx_err) = check_visudo(ctx) {
@@ -247,6 +337,132 @@ fn steps(ctx: &Ctx, made: &Mutex<Made>, rid: &str) {
     let v = k2_root_helper::root_exec::stop(ctx, &unknown).expect("stop unknown");
     assert_eq!(v["running"], false, "{v}");
 
+    let record_dir = |d: &str| made.lock().unwrap().dirs.push(d.to_string());
+    let record_link = |l: &str| made.lock().unwrap().links.push(l.to_string());
+    let record_marker = |m: &str| made.lock().unwrap().markers.push(m.to_string());
+
+    // ── the working folder ──────────────────────────────────────────────
+    eprintln!("== run_root: the command starts in the checked folder; a link is refused");
+    let dir = format!("/tmp/k2e2e-{rid}-cwd");
+    record_dir(&dir);
+    std::fs::create_dir(&dir).expect("make the folder");
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).expect("0755");
+    let md = std::fs::metadata(&dir).expect("folder");
+    assert_eq!((md.uid(), md.mode() & 0o7777), (0, 0o755), "root's 0755");
+    let u5 = unit_of(5);
+    record_unit(&u5);
+    let mut r = root_run(&u5, &["/usr/bin/pwd"], Duration::from_secs(60));
+    r.cwd = dir.clone();
+    let out = RealExec.run_root(&r).expect("run in the folder");
+    assert_eq!((out.status, out.stdout.head.as_str()), (Some(0), format!("{dir}\n").as_str()), "{out:?}");
+    // A folder that is a link: refused, nothing runs.
+    let touched = format!("{dir}/touched-{rid}");
+    record_marker(&touched);
+    let link = format!("/tmp/k2e2e-{rid}-link");
+    record_link(&link);
+    std::os::unix::fs::symlink(&dir, &link).expect("link");
+    let u6 = unit_of(6);
+    record_unit(&u6);
+    let mut r = root_run(&u6, &["/usr/bin/touch", &touched], Duration::from_secs(60));
+    r.cwd = link.clone();
+    assert!(RealExec.run_root(&r).is_err(), "a folder that is a link is refused");
+    assert!(!unit_active(&u6) && !std::path::Path::new(&touched).exists(), "nothing ran");
+    // The helper's own check answers bad_cwd before anything (the nonce
+    // included) is spent.
+    let now = (ctx.now)();
+    let req = rx::RunRequest {
+        v: rx::WIRE_V,
+        id: format!("rr_{rid}000000b0"),
+        argv: vec!["/usr/bin/touch".into(), touched.clone()],
+        cwd: link.clone(),
+        env: vec![],
+        stdin: String::new(),
+        timeout_secs: 60,
+        workspace: format!("e2e-{rid}"),
+        nonce: format!("{rid}{rid}{rid}{rid}"),
+        issued_at: now,
+        expires_at: now + 300,
+        approval: rx::Approval::Card,
+        approval_ref: "pr_e2e".into(),
+    };
+    let body = serde_json::to_vec(&req).expect("json");
+    let e = k2_root_helper::root_exec::run(ctx, &rx::ExecVerb::Run, &body).expect_err("bad_cwd");
+    assert_eq!(e.msg, rx::BAD_CWD, "{e:?}");
+    assert!(!std::path::Path::new(&touched).exists(), "nothing ran");
+    // Checked, then swapped for a link before the run opens it: refused.
+    let swap = format!("/tmp/k2e2e-{rid}-swap");
+    let moved = format!("/tmp/k2e2e-{rid}-swap-real");
+    record_dir(&swap);
+    record_dir(&moved);
+    record_link(&swap);
+    std::fs::create_dir(&swap).expect("make the folder");
+    assert!(ctx.dir(&swap).is_ok(), "it passes the check");
+    std::fs::rename(&swap, &moved).expect("move it away");
+    std::os::unix::fs::symlink(&dir, &swap).expect("a link in its place");
+    let u7 = unit_of(7);
+    record_unit(&u7);
+    let mut r = root_run(&u7, &["/usr/bin/touch", &touched], Duration::from_secs(60));
+    r.cwd = swap.clone();
+    assert!(RealExec.run_root(&r).is_err(), "a folder swapped for a link after the check is refused");
+    assert!(!unit_active(&u7) && !std::path::Path::new(&touched).exists(), "nothing ran");
+    // By design a folder the agent can write is fine (its workspace usually
+    // is): the command starts in the folder opened without a link, so a
+    // swap after the open can't move it.
+    let open = format!("/tmp/k2e2e-{rid}-open");
+    record_dir(&open);
+    std::fs::create_dir(&open).expect("make the folder");
+    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o777)).expect("0777");
+    let u12 = unit_of(12);
+    record_unit(&u12);
+    let mut r = root_run(&u12, &["/usr/bin/pwd"], Duration::from_secs(60));
+    r.cwd = open.clone();
+    let out = RealExec.run_root(&r).expect("run in a writable folder");
+    assert_eq!(out.stdout.head, format!("{open}\n"), "{out:?}");
+
+    // ── SIGTERM first, then SIGKILL for the whole scope ─────────────────
+    eprintln!("== timeout and stop: SIGTERM first (trapped: a marker), then SIGKILL for what is left");
+    let base = 40_000 + u32::from_str_radix(&rid[..4], 16).unwrap_or(0);
+    let term_script = |marker: &str, ign: &str| {
+        format!("trap 'echo term > {marker}' TERM; (trap '' TERM; exec /usr/bin/sleep {ign}) & while :; do /usr/bin/sleep 1; done")
+    };
+    let (m8, ign8) = (format!("{dir}/term-timeout-{rid}"), format!("{}", base + 1));
+    record_marker(&m8);
+    let u8_ = unit_of(8);
+    record_unit(&u8_);
+    let script8 = term_script(&m8, &ign8);
+    let out = RealExec.run_root(&root_run(&u8_, &["/usr/bin/sh", "-c", &script8], Duration::from_secs(2))).expect("run_root timeout");
+    assert!(out.timed_out && out.status.is_none(), "{out:?}");
+    assert!(out.millis >= 2_000 + (rx::STOP_GRACE_SECS - 1) * 1_000, "SIGTERM, then the grace while the trap kept it alive: {} ms", out.millis);
+    assert_eq!(std::fs::read_to_string(&m8).expect("the TERM trap ran").trim(), "term");
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(!unit_active(&u8_), "the scope is gone");
+    assert!(!proc_with_arg(&ign8), "the child that ignored SIGTERM went with SIGKILL");
+    let (m9, ign9) = (format!("{dir}/term-stop-{rid}"), format!("{}", base + 2));
+    record_marker(&m9);
+    let u9 = unit_of(9);
+    record_unit(&u9);
+    let id9 = u9.trim_start_matches(rx::SCOPE_PREFIX).trim_end_matches(".scope").to_string();
+    record_marker(&format!("/run/k2-root-helper.exec-{id9}.stopped"));
+    let script9 = term_script(&m9, &ign9);
+    let r9 = root_run(&u9, &["/usr/bin/sh", "-c", &script9], Duration::from_secs(120));
+    let th = std::thread::spawn(move || RealExec.run_root(&r9));
+    let mut waited = 0;
+    while !(unit_active(&u9) && proc_with_arg(&ign9)) && waited < 100 {
+        std::thread::sleep(Duration::from_millis(100));
+        waited += 1;
+    }
+    assert!(proc_with_arg(&ign9), "the scope and its child started");
+    std::thread::sleep(Duration::from_millis(300));
+    let v = k2_root_helper::root_exec::stop(ctx, &id9).expect("stop");
+    assert_eq!(v["running"], true, "{v}");
+    let out = th.join().expect("thread").expect("run_root stop");
+    assert!(out.status.is_none() && !out.timed_out, "stopped, not timed out: {out:?}");
+    assert!(k2_root_helper::root_exec::take_stop_marker(ctx, &id9), "the run sees the stop");
+    assert_eq!(std::fs::read_to_string(&m9).expect("the TERM trap ran").trim(), "term");
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(!unit_active(&u9), "the scope is gone");
+    assert!(!proc_with_arg(&ign9), "the child that ignored SIGTERM went with SIGKILL");
+
     // ── a throwaway user, chpasswd ──────────────────────────────────────
     eprintln!("== chpasswd on a throwaway user");
     let user = format!("k2e2e{rid}");
@@ -261,6 +477,8 @@ fn steps(ctx: &Ctx, made: &Mutex<Made>, rid: &str) {
     assert_eq!(v["passwordSet"], true);
     let o = sh("/usr/bin/passwd", &["-S", &user]);
     assert_eq!(String::from_utf8_lossy(&o.stdout).split_whitespace().nth(1), Some("P"), "passwd -S: {}", String::from_utf8_lossy(&o.stdout));
+    let st = k2_root_helper::login::status(ctx, &user).expect("status");
+    assert_eq!((st.sudo_l_nopasswd_all, word(&st)), (Some(false), "off"), "no rule yet: {st:?}");
 
     // ── the real visudo path ────────────────────────────────────────────
     eprintln!("== sudoers: a good rule, a bad rule, visudo -c");
@@ -321,10 +539,51 @@ fn steps(ctx: &Ctx, made: &Mutex<Made>, rid: &str) {
     eprintln!("   under NNP sudo said: {}", String::from_utf8_lossy(&fenced.stderr).trim());
     assert!(!fenced.status.success(), "no_new_privs must stop sudo even with NOPASSWD:ALL");
 
+    // ── login status: what sudo itself says (sudo -n -l -U, as root) ────
+    eprintln!("== login status: the user's own NOPASSWD rule reads as on (set outside K5)");
+    let st = k2_root_helper::login::status(ctx, &user).expect("status");
+    assert_eq!((st.sudo_l_nopasswd_all, word(&st)), (Some(true), "on-outside"), "{st:?}");
+    assert!(st.nopasswd_outside.contains(&nopw), "the file is named too: {st:?}");
+
     // ── off removes only the named file ─────────────────────────────────
     assert!(k2_root_helper::login::set_file(ctx, &nopw, OnOff::Off, "").expect("off"));
     assert!(!std::path::Path::new(&nopw).exists());
     assert!(std::path::Path::new(&owner).exists(), "the other file stays");
+    let st = k2_root_helper::login::status(ctx, &user).expect("status");
+    assert_eq!((st.sudo_l_nopasswd_all, word(&st)), (Some(false), "off"), "only the password rule now: {st:?}");
+
+    // ── a %group NOPASSWD rule: only sudo itself shows it ───────────────
+    eprintln!("== login status: a %group NOPASSWD rule reads as on (set outside K5), through sudo -l");
+    let group = format!("k2e2eg{rid}");
+    assert!(gid_of(&group).is_none(), "{group} already exists: refusing to touch it");
+    made.lock().unwrap().group = Some(group.clone());
+    let o = sh("/usr/sbin/groupadd", &[&group]);
+    assert!(o.status.success(), "groupadd: {}", String::from_utf8_lossy(&o.stderr));
+    let gid_g = gid_of(&group).expect("the new group's gid");
+    made.lock().unwrap().gid = Some(gid_g);
+    let o = sh("/usr/sbin/usermod", &["-a", "-G", &group, &user]);
+    assert!(o.status.success(), "usermod: {}", String::from_utf8_lossy(&o.stderr));
+    let grp = format!("{}/k2e2e-{rid}-2-group", lg::SUDOERS_D);
+    made.lock().unwrap().files.push(grp.clone());
+    let rule = format!("%{group} ALL=(ALL:ALL) NOPASSWD:ALL\n");
+    assert!(k2_root_helper::login::set_file(ctx, &grp, OnOff::On, &rule).expect("group rule"));
+    let st = k2_root_helper::login::status(ctx, &user).expect("status");
+    assert_eq!((st.sudo_l_nopasswd_all, word(&st)), (Some(true), "on-outside"), "{st:?}");
+    assert!(!st.nopasswd_outside.contains(&grp), "the file reading can't see a group rule; sudo -l does: {st:?}");
+    assert!(k2_root_helper::login::set_file(ctx, &grp, OnOff::Off, "").expect("group rule off"));
+    let st = k2_root_helper::login::status(ctx, &user).expect("status");
+    assert_eq!(st.sudo_l_nopasswd_all, Some(false), "{st:?}");
+}
+
+/// The daemon's switch word for a status (`agent_sudo::nopasswd_word`).
+fn word(st: &lg::Status) -> &'static str {
+    if st.nopasswd {
+        "on"
+    } else if !st.nopasswd_outside.is_empty() || st.sudo_l_nopasswd_all == Some(true) {
+        "on-outside"
+    } else {
+        "off"
+    }
 }
 
 #[test]
@@ -339,8 +598,8 @@ fn sudo_root_e2e() {
     let result = catch_unwind(AssertUnwindSafe(|| steps(&ctx, &made, &rid)));
     let made = made.into_inner().unwrap_or_else(|p| p.into_inner());
     eprintln!(
-        "recorded: files {:?}, user {:?} uid {:?}, units {:?}, markers {:?}",
-        made.files, made.user, made.uid, made.units, made.markers
+        "recorded: files {:?}, user {:?} uid {:?}, group {:?} gid {:?}, units {:?}, markers {:?}, links {:?}, folders {:?}",
+        made.files, made.user, made.uid, made.group, made.gid, made.units, made.markers, made.links, made.dirs
     );
     let problems = cleanup(&ctx, &made);
     let after = snapshot();
@@ -360,9 +619,19 @@ fn sudo_root_e2e() {
             changed.push(format!("user {user} is still there"));
         }
     }
-    assert!(problems.is_empty() && changed.is_empty(), "cleanup: {problems:?}; sudoers check: {changed:?}");
+    if let Some(group) = &made.group {
+        if gid_of(group).is_some() {
+            changed.push(format!("group {group} is still there"));
+        }
+    }
+    for p in made.dirs.iter().chain(&made.links).chain(&made.markers) {
+        if std::fs::symlink_metadata(p).is_ok() {
+            changed.push(format!("{p} is still there"));
+        }
+    }
+    assert!(problems.is_empty() && changed.is_empty(), "cleanup: {problems:?}; sudoers and account files check: {changed:?}");
     if let Err(p) = result {
         std::panic::resume_unwind(p);
     }
-    eprintln!("== clean: every pre-existing sudoers file byte-identical, nothing of this run left");
+    eprintln!("== clean: every pre-existing sudoers and account file byte-identical, nothing of this run left");
 }

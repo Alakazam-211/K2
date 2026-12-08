@@ -27,6 +27,7 @@ import { useConfirmDialogStore } from '@/stores/confirm-dialog'
 import { useToastStore } from '@/stores/toast'
 import { httpStatusOf } from '@/lib/daemon-http-error'
 import { isMacPlatform } from '@/lib/desktop-chrome'
+import { useTip } from '@/lib/tip'
 import { ActionError, CopyBox, OK_INK, andList, failureFor, osLine, type ActionFailure, type CopyState } from './ComputeBits'
 import {
   approveComputeNodes,
@@ -437,6 +438,7 @@ function LiveLinkRow({
   onRevoke: () => void
   first: boolean
 }): React.JSX.Element {
+  const tip = useTip()
   const left = Math.max(0, link.uses - link.used)
   const notes = (link.refused ?? []).map((r) => turnedAwayWords(r, link, now)).filter((n): n is string => !!n)
   return (
@@ -448,7 +450,7 @@ function LiveLinkRow({
             {link.preApprove ? <Tag tone="warn">Auto-approve</Tag> : null}
           </div>
           <p className={SETTING_ROW_HINT}>
-            {left} of {link.uses} left · <span title={`Ends ${dayTimeWords(link.expiresAt)}`}>{endsInWords(link.expiresAt, now)}</span>
+            {left} of {link.uses} left · <span title={tip(`Ends ${dayTimeWords(link.expiresAt)}`)}>{endsInWords(link.expiresAt, now)}</span>
             {link.os === 'linux' ? ' · Linux only' : link.os === 'macos' ? ' · macOS only' : ''}
             {link.home === 'leave' ? ' · home folders left as they are' : ' · home folders private'}
           </p>
@@ -1173,6 +1175,7 @@ function JoinRow({
   /** After a rename here (the owner picks the name before approving). */
   onRenamed: () => void
 }): React.JSX.Element {
+  const tip = useTip()
   const [naming, setNaming] = useState<string | null>(null)
   const [nameBusy, setNameBusy] = useState(false)
   const [nameError, setNameError] = useState<string | null>(null)
@@ -1273,7 +1276,7 @@ function JoinRow({
           {isNew ? <Tag tone="accent">New</Tag> : null}
           <span id={seenId} className="type-hint text-[var(--color-text-secondary)]" data-testid="compute-join-seen">
             {seenParts.join(' · ')} · key{' '}
-            <span className="tabular-nums" title={m.fingerprint}>
+            <span className="tabular-nums" title={tip(m.fingerprint)}>
               {fingerprintShort(m.fingerprint)}
             </span>
             {m.sas ? (

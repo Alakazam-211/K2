@@ -107,7 +107,9 @@ pub(crate) const ROUTES: &[Route] = &[
     // skipping and restarting it stay the person's.
     get("/cli/first-run/status", View::Shared, "C-109"),
     get("/cli/hooks/status", View::Shared, "C-135"),
-    // Whether a handover to K5 is armed (arming it stays the owner's).
+    // Whether a handover to K5 is armed (arming it stays the owner's). Only
+    // a build with the bridge serves the handover (brand k2).
+    #[cfg(k2_bridge_serve)]
     get("/cli/k5-handover/status", View::Shared, "C-252"),
     // Whether the Google / Microsoft OAuth clients are set (never the secret).
     get("/cli/mail/oauth-config", View::Shared, "C-240"),
@@ -307,6 +309,7 @@ fn answer(route: &Route, params: &HashMap<String, String>, principal: &HookPrinc
             &crate::notify_routes::Actor::owner_token(),
             params.get("format").is_some_and(|f| f == "text"),
         ),
+        #[cfg(k2_bridge_serve)]
         "/cli/k5-handover/status" => crate::k5_handover::arm::route(crate::k5_handover::arm::STATUS_ROUTE, false, b""),
         "/cli/power/status" => crate::power::keep_awake::handle_status(crate::power::HelperCaller { local: false, admin: false }),
         "/cli/presence/roster" => crate::presence::handle_roster(),

@@ -196,7 +196,6 @@ fn own_workspace_reads_answer_200() {
         "/cli/daemon/update/latest",
         "/cli/federation/pubkey",
         "/cli/hooks/status",
-        "/cli/k5-handover/status",
         "/cli/mail/oauth-config",
         "/cli/presence/roster",
         "/cli/push/e2e",
@@ -210,6 +209,12 @@ fn own_workspace_reads_answer_200() {
     ] {
         let r = serve_request(path, false, own_q(), HashMap::new(), &p);
         assert_eq!(r.status, "200 OK", "{path}: {}", r.body);
+    }
+    // The handover's status: only a build with the bridge serves it (brand k2).
+    #[cfg(k2_bridge_serve)]
+    {
+        let r = serve_request("/cli/k5-handover/status", false, own_q(), HashMap::new(), &p);
+        assert_eq!(r.status, "200 OK", "/cli/k5-handover/status: {}", r.body);
     }
     // These read the box as they are (a temp home has no tunnel, no
     // subscriptions, no Claude login): the handler answers, never the gate.

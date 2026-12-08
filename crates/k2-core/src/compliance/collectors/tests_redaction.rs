@@ -173,7 +173,7 @@ fn planted_canaries_never_reach_the_compliance_store() {
     answer.approver_name = Some("alex".into());
     answer.answer_sha256 = Some(c.clone());
     answer.shown_sha256 = c.clone();
-    crate::card_answers::append(&adb, &answer).expect("card answer");
+    super::tests_agents::ca_append(&adb, &answer);
     adb.execute(
         "INSERT INTO apps (app_id, service_id, owner_workspace, created_by, live_deployment, config_json) VALUES ('app-1', 'svc-1', 'ws_sales', 'agent:sales/s1', 'dep-1', ?1)",
         [c.as_str()],

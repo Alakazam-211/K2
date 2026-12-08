@@ -891,7 +891,19 @@ pub(super) fn ca_row(event: &str, action: &str, ws: &str, kind: &str, id: &str, 
 }
 
 fn ca(c: &Connection, _row: &str, event: &str, action: &str, ws: &str, kind: &str, id: &str, role: Option<&str>, decision: &str, at_s: i64) {
-    crate::card_answers::append(c, &ca_row(event, action, ws, kind, id, role, decision, at_s)).expect("card answer");
+    ca_append(c, &ca_row(event, action, ws, kind, id, role, decision, at_s));
+}
+
+/// One answer-record row on this rig's own database. `append` anchors the
+/// head into the process's one anchor sink, and under plain `cargo test`
+/// another test (card_answers_tests' fixture) may have its test vault
+/// installed there: a row of this table landing in it breaks that test's
+/// chain check. So: no sink while it appends, under the env lock every
+/// sink-installing test holds (and no forced failure another test armed
+/// is spent here).
+pub(super) fn ca_append(c: &Connection, row: &crate::card_answers::NewRow) {
+    let _no_sink = crate::card_answers::AnchorSinkGuard::set(None);
+    crate::card_answers::append(c, row).expect("card answer");
 }
 
 /// B3 prefers K2's `card_answers` record when the table is there

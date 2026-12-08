@@ -133,6 +133,10 @@ const VERB_LIST_K_N: &[(&str, Probe)] = &[
     ("ISO-1", Probe::Req(403, "POST", "/cli/fs/read", "", "path_out_of_reach")),
     ("VU-2", Probe::Req(403, "POST", "/cli/vault/backup/recipient", "", "owner_only")),
     ("GC-1", Probe::CardsOff),
+    // §4 K (0.47.2, fed-peer-revoke): unblocking a server is never a card
+    // (it trusts a server's key again without a pairing).
+    ("FP-3", Probe::Req(403, "POST", "/cli/federation/peers/unblock", r#"{"peer":"atlas.k2.dev"}"#, "owner_only")),
+    ("FP-3", Probe::NotCardable("federation.peer-unblock")),
 ];
 
 /// A refusal of `ws`'s on the wire, and whether the never-list, a wall row
@@ -162,8 +166,9 @@ fn generic_card_verb_list_k_and_n_rows_never_reach_request_once() {
     let mut ids: Vec<&str> = VERB_LIST_K_N.iter().map(|(id, _)| *id).collect();
     ids.sort_unstable();
     ids.dedup();
-    // 56 N rows, the N/C roster key, C-125 (K) and §4's 8 K and N rows.
-    assert_eq!(ids.len(), 66, "{ids:?}");
+    // 56 N rows, the N/C roster key, C-125 (K) and §4's 9 K and N rows
+    // (FP-3 since 0.47.2).
+    assert_eq!(ids.len(), 67, "{ids:?}");
     for (id, probe) in VERB_LIST_K_N {
         match probe {
             Probe::Req(status, method, path, body, code) => {

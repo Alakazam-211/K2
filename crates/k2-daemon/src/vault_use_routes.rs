@@ -533,11 +533,17 @@ fn env_file(vault: &Arc<LocalVault>, c: &VaultCaller, body: &[u8]) -> Result<Val
         return Err(VaultError::bad_request("secret_required", "name the secrets: --secret NAME"));
     }
     let who = c.requester()?;
+    // Once per ask, before any --wait: a wait that polls must not write
+    // another refused-use row each time it looks (another scope's name is
+    // never something a card for this session can bring in reach).
+    for n in &b.secrets {
+        let sel = use_selector(vault, c, &Sel { name: Some(n.clone()), scope: b.scope.clone(), workspace: b.workspace.clone(), ..Default::default() })?;
+        refuse_unreachable(vault, c, &sel, n, k2_vault::Delivery::Env, Use::Env.action(), &who, None)?;
+    }
     with_wait(vault, c, b.wait.as_ref(), b.wait_card.as_deref(), &b.secrets, || {
         let mut lines = String::new();
         for n in &b.secrets {
             let sel = use_selector(vault, c, &Sel { name: Some(n.clone()), scope: b.scope.clone(), workspace: b.workspace.clone(), ..Default::default() })?;
-            refuse_unreachable(vault, c, &sel, n, k2_vault::Delivery::Env, Use::Env.action(), &who, None)?;
             let r = vault
                 .resolve(&sel, Use::Env, &who)
                 .map_err(|e| out_of_reach(vault, c, &sel, n, k2_vault::Delivery::Env, use_refusal(vault, c, &sel, &who, n, e, k2_vault::Delivery::Env)))?;
@@ -1028,9 +1034,11 @@ fn use_file(vault: &Arc<LocalVault>, c: &VaultCaller, body: &[u8]) -> Result<Val
         });
         Ok(json!({ "ok": true, "path": p.display().to_string(), "name": r.meta.name, "ttlSecs": ttl }))
     };
+    // Once per ask, before any --wait (as env-file).
+    let asked = use_selector(vault, c, &Sel { name: Some(n.to_string()), scope: b.scope.clone(), workspace: b.workspace.clone(), ..Default::default() })?;
+    refuse_unreachable(vault, c, &asked, n, k2_vault::Delivery::File, Use::File.action(), &who, None)?;
     with_wait(vault, c, b.wait.as_ref(), b.wait_card.as_deref(), &names, || {
         let sel = use_selector(vault, c, &Sel { name: Some(n.to_string()), scope: b.scope.clone(), workspace: b.workspace.clone(), ..Default::default() })?;
-        refuse_unreachable(vault, c, &sel, n, k2_vault::Delivery::File, Use::File.action(), &who, None)?;
         if vault.meta(&sel, &c.actor).is_ok_and(|m| vault.is_once(&m.id)) {
             return vault.take_once(&sel, &who, &write).map_err(|e| use_refusal(vault, c, &sel, &who, n, e, k2_vault::Delivery::File));
         }

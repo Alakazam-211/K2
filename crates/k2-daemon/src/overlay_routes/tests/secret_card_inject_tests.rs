@@ -1268,6 +1268,46 @@ fn wait_with_no_card_is_not_found_at_once() {
     crate::vault::spawn::session_ended(&s.sid);
 }
 
+/// 0.47.1: a `--wait` that names another workspace's secret is checked once
+/// for the whole ask, before the wait: one refused-use row and the one
+/// answer, even with a card in this session asking for the same name (the
+/// wait would otherwise look again, and write a row each time it looked).
+#[test]
+fn another_workspaces_name_with_wait_is_checked_once_before_the_wait() {
+    let _home = crate::test_support::TempHome::new();
+    let vault = crate::vault::ensure_test_vault();
+    let (handle, project_id) = ws("ovlxw");
+    let (other, _) = ws("ovlxo");
+    let s = live_session("sess-xwait", &project_id);
+    let me = agent_of(&project_id, &s.sid);
+    let actor = format!("session:{project_id}/{}", s.sid);
+    let refused = || -> usize {
+        vault.flush_rollups();
+        vault
+            .audit(&k2_vault::AuditQuery::default(), &k2_vault::Actor::Owner)
+            .expect("audit")
+            .into_iter()
+            .filter(|r| r.actor == actor && r.outcome == "deny:secret_out_of_reach")
+            .count()
+    };
+    for (path, name) in [(crate::vault_use_routes::FILE, "XWAIT_FILE"), (crate::vault_use_routes::ENV_FILE, "XWAIT_ENV")] {
+        // A card in this session asks for the same name, so a wait that
+        // polled would keep looking until its time ran out.
+        let posted = post_as(&s.sid, &handle, name, "session", "file");
+        assert_eq!(posted.status, "200 OK", "{}", posted.body);
+        let body = if path == crate::vault_use_routes::FILE {
+            serde_json::json!({ "secret": name, "scope": "workspace", "workspace": other, "wait": "2s" })
+        } else {
+            serde_json::json!({ "secrets": [name], "scope": "workspace", "workspace": other, "wait": "2s" })
+        };
+        let before = refused();
+        let r = crate::vault_routes::handle_on(&vault, path, Ok(me.clone()), body.to_string().as_bytes(), &HashMap::new(), "test", None);
+        assert_error_code(&r, "403 Forbidden", crate::vault_use_routes::OUT_OF_REACH);
+        assert_eq!(refused() - before, 1, "{path}: one refused-use row for the ask, however long it would have waited");
+    }
+    crate::vault::spawn::session_ended(&s.sid);
+}
+
 /// §3.4: a person dismisses the card (exit 3); a call that follows a card
 /// the person already dismissed hears that too; the time-out answer names
 /// the card; a ninth waiter is refused.

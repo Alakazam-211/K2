@@ -166,7 +166,7 @@ pub enum TabPlaced {
     AlreadyThere { project_id: String },
     /// The session belongs to no registered workspace, or the workspace
     /// has no layout row: no tab (the session still runs).
-    None(String),
+    NotPlaced(String),
 }
 
 /// Put the spawn's one tab in workspace `project_id`'s saved layout and
@@ -181,7 +181,7 @@ pub fn place_tab(
     program: Option<&str>,
 ) -> TabPlaced {
     let Some(project_id) = project_id.filter(|p| !p.is_empty()) else {
-        return TabPlaced::None("the session's folder is no registered workspace".into());
+        return TabPlaced::NotPlaced("the session's folder is no registered workspace".into());
     };
     let (title, locked) = tab_title(title, command);
     let tab = layout_tab(pane_group_id, spawn_key, &title, locked, program);
@@ -198,11 +198,11 @@ pub fn place_tab(
         }
         Ok(k2_core::sidecar::LayoutWrite::Unchanged { .. }) => TabPlaced::AlreadyThere { project_id: project_id.to_string() },
         Ok(k2_core::sidecar::LayoutWrite::NoWorkspace) => {
-            return TabPlaced::None("the workspace has no layout row".into());
+            return TabPlaced::NotPlaced("the workspace has no layout row".into());
         }
         Err(e) => {
             k2_core::log_debug!("[terminal-spawn] layout write failed pg={pane_group_id}: {e}");
-            return TabPlaced::None(format!("layout write failed: {e}"));
+            return TabPlaced::NotPlaced(format!("layout write failed: {e}"));
         }
     };
     let tab_id = k2_core::sidecar::adopted_tab_id(pane_group_id);

@@ -220,7 +220,7 @@ async fn one_spawn_is_one_pty_and_one_tab_with_three_clients() {
     for i in 0..3 {
         let key = key.clone();
         let cwd = ws.path.to_string_lossy().into_owned();
-        handles.push(std::thread::spawn(move || {
+        handles.push(tokio::task::spawn_blocking(move || {
             let command = if i == 2 { Some("/bin/sh") } else { None };
             let body = serde_json::json!({ "agent_name": key, "cwd": cwd, "command": command, "cols": 90, "rows": 30 });
             let r = handle_v2_spawn(body.to_string().as_bytes());
@@ -228,7 +228,7 @@ async fn one_spawn_is_one_pty_and_one_tab_with_three_clients() {
         }));
     }
     for h in handles {
-        let (status, body) = h.join().expect("client thread");
+        let (status, body) = h.await.expect("client task");
         assert_eq!(status, "200 OK", "a client attaches: {body}");
         let v = json(&body);
         assert_eq!(v["reused"], true, "attached, not spawned: {body}");

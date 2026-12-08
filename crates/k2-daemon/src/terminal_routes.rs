@@ -1238,7 +1238,7 @@ fn spawn_terminal_impl(
         | crate::terminal_spawn_once::TabPlaced::AlreadyThere { project_id } => {
             serde_json::json!({ "workspace": project_id })
         }
-        crate::terminal_spawn_once::TabPlaced::None(why) => serde_json::json!({ "workspace": null, "why": why }),
+        crate::terminal_spawn_once::TabPlaced::NotPlaced(why) => serde_json::json!({ "workspace": null, "why": why }),
     };
 
     CliResponse::ok_json(

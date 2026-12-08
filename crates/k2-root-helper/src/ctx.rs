@@ -440,7 +440,10 @@ impl Exec for RealExec {
                     let signal = |s: &str| ["kill".to_string(), format!("--signal={s}"), "--".into(), run.unit.clone()];
                     let _ = self.run(SYSTEMCTL, &signal("TERM"), None);
                     let grace_end = Instant::now() + Duration::from_secs(STOP_GRACE_SECS);
-                    while Instant::now() < grace_end && matches!(child.try_wait(), Ok(None)) {
+                    loop {
+                        if Instant::now() >= grace_end || !matches!(child.try_wait(), Ok(None)) {
+                            break;
+                        }
                         std::thread::sleep(Duration::from_millis(100));
                     }
                     let _ = self.run(SYSTEMCTL, &signal("KILL"), None);

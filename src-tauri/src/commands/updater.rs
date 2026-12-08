@@ -19,8 +19,12 @@ const LATEST_JSON_URL: Option<&str> = k2_client::brand::APP_FEED_URL;
 /// feed (`[package] update_feed = ""`, brand/k5-preview). brand/k2 has one.
 const NO_UPDATE_FEED: &str = "This build doesn't update itself. Install a newer build by hand.";
 /// The update check's User-Agent (the feed check and the K5 GitHub
-/// fallback's manifests send the same word).
-const CHECKER_USER_AGENT: &str = "K2-UpdateChecker";
+/// fallback's manifests send the same word): `<names.short without
+/// spaces>-UpdateChecker` from the brand file. "K2-UpdateChecker" in brand
+/// k2, "K5-UpdateChecker" in brand k5, a partner's own name on its own feed.
+fn checker_user_agent() -> String {
+    format!("{}-UpdateChecker", k2_client::brand::SHORT_NAME.replace(' ', ""))
+}
 
 #[derive(Serialize)]
 pub struct UpdateInfo {
@@ -55,7 +59,7 @@ fn is_newer(current: &str, latest: &str) -> bool {
 
 fn update_http_client() -> Result<reqwest::blocking::Client, String> {
     reqwest::blocking::Client::builder()
-        .user_agent(CHECKER_USER_AGENT)
+        .user_agent(checker_user_agent())
         .timeout(std::time::Duration::from_secs(10))
         .build()
         .map_err(|e: reqwest::Error| e.to_string())
@@ -292,7 +296,7 @@ fn get_manifest(client: &reqwest::blocking::Client, url: &str) -> Result<String,
 /// The client for the K5 GitHub fallback's manifests.
 fn fallback_http_client() -> Result<reqwest::blocking::Client, String> {
     reqwest::blocking::Client::builder()
-        .user_agent(CHECKER_USER_AGENT)
+        .user_agent(checker_user_agent())
         .timeout(std::time::Duration::from_secs(10))
         .https_only(true)
         .redirect(fallback_redirects())
@@ -950,6 +954,21 @@ pub fn broadcast_sync(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The update check names the brand: brand k2 keeps "K2-UpdateChecker",
+    /// brand k5 says K5, a partner its own short name (no spaces).
+    #[test]
+    fn the_update_check_user_agent_names_the_brand() {
+        let ua = checker_user_agent();
+        assert_eq!(ua, format!("{}-UpdateChecker", k2_client::brand::SHORT_NAME.replace(' ', "")));
+        assert!(!ua.contains(' '), "{ua}");
+        match k2_client::brand::BRAND_ID {
+            "k2" => assert_eq!(ua, "K2-UpdateChecker"),
+            "k5" => assert_eq!(ua, "K5-UpdateChecker"),
+            _ => assert!(!ua.starts_with("K2-") && !ua.starts_with("K5-"), "{ua}"),
+        }
+        reqwest::header::HeaderValue::from_str(&ua).expect("a valid header value");
+    }
 
     /// The fallback: the plugin's check falls back only when the feed gave no
     /// answer; a feed that answered with something unreadable is an answer.

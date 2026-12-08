@@ -15,7 +15,10 @@
 //!    and signature and sends **those bytes** to the helper (A26), and
 //!    signals the supervisor (R43);
 //! 5. re-check `version`: wrong → `failed`, one owner notice, backoff 1 h
-//!    doubling to 24 h.
+//!    doubling to 24 h. One notice per failure streak (0.47.1): the next
+//!    failed runs only log, until a run comes back `ok` or `installed` (or
+//!    the daemon wants another version); a failure after that is a new
+//!    streak and a new notice.
 //!
 //! Status lives in `~/.k2/apps-engine-heal.json`; `/boot-status`, `k2 app
 //! engine status` and `GET /cli/app/box` show [`app_engine_json`] (R7).
@@ -102,6 +105,10 @@ pub trait HealOps {
     /// `engine_install::install_core(from)`: `Err((code, hint))`.
     fn install(&self, from: Option<&Path>) -> Result<J, (String, String)>;
     fn note_owner(&self, title: &str, body: &str);
+    /// The version this failure streak's notice went out for (`None`: no
+    /// notice in this streak).
+    fn streak_noticed(&self) -> Option<String>;
+    fn set_streak_noticed(&self, want: Option<&str>);
 }
 
 /// The inputs that aren't side effects.
@@ -130,8 +137,17 @@ fn matches(b: &Option<Build>, want: &str) -> bool {
     b.as_ref().is_some_and(|b| b.version == want && b.protocol == ENGINE_PROTOCOL as u64)
 }
 
-/// One heal. `seen` gets what it read (even when it then skips).
+/// One heal. `seen` gets what it read (even when it then skips). A heal
+/// that ends with the engine matching ends the failure streak.
 pub fn heal_once(ops: &dyn HealOps, plan: &Plan, seen: &mut Seen) -> Outcome {
+    let out = heal_steps(ops, plan, seen);
+    if matches!(out, Outcome::Ok | Outcome::Installed { .. }) && ops.streak_noticed().is_some() {
+        ops.set_streak_noticed(None);
+    }
+    out
+}
+
+fn heal_steps(ops: &dyn HealOps, plan: &Plan, seen: &mut Seen) -> Outcome {
     if !ops.linux() {
         return Outcome::Skipped { code: "not_linux".into() };
     }
@@ -233,8 +249,13 @@ fn install_step(ops: &dyn HealOps, plan: &Plan, seen: &mut Seen) -> Outcome {
     Outcome::Installed { source: source.into() }
 }
 
+/// Every failed run logs; the owner hears once per failure streak.
 fn note_failed(ops: &dyn HealOps, plan: &Plan, why: &str) {
     super::runtime_notes::error(&format!("engine heal to v{} failed: {why}", plan.want));
+    if ops.streak_noticed().as_deref() == Some(plan.want.as_str()) {
+        return;
+    }
+    ops.set_streak_noticed(Some(&plan.want));
     ops.note_owner(
         concat!(product_name!(), " couldn't update its App engine"),
         &format!(
@@ -278,6 +299,10 @@ pub struct Status {
     /// The marker cache: the file's size and mtime when it was read.
     pub marker_size: Option<u64>,
     pub marker_mtime: Option<i64>,
+    /// The version the current failure streak's owner notice went out for
+    /// (`None`: no notice since the engine last matched).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure_noticed: Option<String>,
 }
 
 fn status_path() -> PathBuf {
@@ -474,6 +499,14 @@ impl HealOps for LiveHeal {
     fn note_owner(&self, title: &str, body: &str) {
         super::runtime_notes::owner_notice(title, body);
     }
+    fn streak_noticed(&self) -> Option<String> {
+        load_status().failure_noticed
+    }
+    fn set_streak_noticed(&self, want: Option<&str>) {
+        let mut st = load_status();
+        st.failure_noticed = want.map(str::to_string);
+        save_status(&st);
+    }
 }
 
 pub fn live_plan() -> Plan {
@@ -533,6 +566,7 @@ mod tests {
         /// What a successful install makes the engine report.
         after: Build,
         notes: RefCell<Vec<String>>,
+        noticed: RefCell<Option<String>>,
         busy_free: Cell<bool>,
     }
 
@@ -549,6 +583,7 @@ mod tests {
                 install_err: None,
                 after: Build { version: "0.46.4".into(), protocol: ENGINE_PROTOCOL as u64 },
                 notes: RefCell::new(vec![]),
+                noticed: RefCell::new(None),
                 busy_free: Cell::new(true),
             }
         }
@@ -598,6 +633,12 @@ mod tests {
         }
         fn note_owner(&self, title: &str, _body: &str) {
             self.notes.borrow_mut().push(title.into());
+        }
+        fn streak_noticed(&self) -> Option<String> {
+            self.noticed.borrow().clone()
+        }
+        fn set_streak_noticed(&self, want: Option<&str>) {
+            *self.noticed.borrow_mut() = want.map(str::to_string);
         }
     }
 
@@ -678,6 +719,64 @@ mod tests {
         let mut back = 3600;
         assert_eq!((next_wait(&Outcome::Failed { why: String::new() }, &mut back), back), (3600, 7200));
         std::fs::remove_dir_all(&p.staged).unwrap();
+    }
+
+    /// 0.47.1 (Kessel Steward 12-07): one owner notice per failure streak,
+    /// not one per run. Failed runs after the first only log; a run that
+    /// matches ends the streak, and the next failure notices again. A new
+    /// wanted version (the daemon updated mid-streak) is a new notice.
+    #[test]
+    fn one_engine_notice_per_failure_streak() {
+        let p = plan("streak");
+        let title = format!("{PRODUCT_NAME} couldn't update its App engine");
+        let mut f = Fake::new(("0.46.3", 3), ("0.46.3", 3));
+        f.install_err = Some(("engine_refused".into(), "the signed engine is v0.46.2".into()));
+        let mut s = Seen::default();
+        for run in 0..4 {
+            assert!(matches!(heal_once(&f, &p, &mut s), Outcome::Failed { .. }), "run {run}");
+        }
+        assert_eq!(*f.notes.borrow(), vec![title.clone()], "four failed runs, one notice");
+        assert_eq!(f.noticed.borrow().as_deref(), Some("0.46.4"));
+        // Recovered: the engine matches, the streak ends.
+        let ok = Fake { noticed: RefCell::new(f.noticed.borrow().clone()), ..Fake::new(("0.46.4", 3), ("0.46.4", 3)) };
+        assert_eq!(heal_once(&ok, &p, &mut s), Outcome::Ok);
+        assert_eq!(*ok.noticed.borrow(), None, "a matching engine ends the streak");
+        // Fails again: a new streak, a new notice.
+        *f.noticed.borrow_mut() = ok.noticed.borrow().clone();
+        assert!(matches!(heal_once(&f, &p, &mut s), Outcome::Failed { .. }));
+        assert!(matches!(heal_once(&f, &p, &mut s), Outcome::Failed { .. }));
+        assert_eq!(f.notes.borrow().len(), 2, "{:?}", f.notes.borrow());
+        // An install that works also ends a streak.
+        let mut healed = Fake::new(("0.46.3", 3), ("0.46.3", 3));
+        healed.noticed = RefCell::new(Some("0.46.4".into()));
+        assert_eq!(heal_once(&healed, &p, &mut s), Outcome::Installed { source: "release".into() });
+        assert_eq!(*healed.noticed.borrow(), None);
+        // The daemon now wants another version while still failing: notice.
+        let p2 = Plan { want: "0.46.5".into(), ..plan("streak-next") };
+        assert!(matches!(heal_once(&f, &p2, &mut s), Outcome::Failed { .. }));
+        assert_eq!(f.notes.borrow().len(), 3);
+        assert_eq!(f.noticed.borrow().as_deref(), Some("0.46.5"));
+        // Retry/needs-owner runs neither end the streak nor notice.
+        let mut air = Fake::new(("0.46.3", 3), ("0.46.3", 3));
+        air.airgap = true;
+        air.noticed = RefCell::new(Some("0.46.4".into()));
+        assert!(matches!(heal_once(&air, &p, &mut s), Outcome::NeedsOwner { .. }));
+        assert_eq!(air.noticed.borrow().as_deref(), Some("0.46.4"));
+        assert!(air.notes.borrow().is_empty());
+    }
+
+    /// The streak survives a daemon restart: it lives in the status file,
+    /// and a file from before 0.47.1 (no field) reads as no streak.
+    #[test]
+    fn the_streak_rides_the_status_file() {
+        let old: Status = serde_json::from_str(r#"{"lastRun":1,"want":"0.46.4"}"#).expect("old file");
+        assert_eq!(old.failure_noticed, None);
+        let st = Status { failure_noticed: Some("0.46.4".into()), ..Default::default() };
+        let v = serde_json::to_value(&st).expect("json");
+        assert_eq!(v["failureNoticed"], "0.46.4");
+        let back: Status = serde_json::from_value(v).expect("back");
+        assert_eq!(back.failure_noticed.as_deref(), Some("0.46.4"));
+        assert!(serde_json::to_value(Status::default()).expect("json").get("failureNoticed").is_none());
     }
 
     /// T33 (A17), the heal half: a staged engine with no signature fetches

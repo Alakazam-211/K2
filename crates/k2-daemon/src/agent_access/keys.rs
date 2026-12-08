@@ -400,7 +400,7 @@ fn notify_owner_enrolled(username: &str, phone: &str, replaced: bool) {
         "**{username}** {what} \"{name}\". It can now ask to turn agents' permissions on, approved with Face ID on that phone.\n\n\
          Not expected? Remove its keys (`{CLI_NAME} approve keys list`, then `remove`) and unpair the phone."
     );
-    if let Err(e) = crate::feedback_routes::file_owners_only_notice(k2_core::db::AUDIT_SENTINEL_IDS[0], "k2-security", &title, &body) {
+    if let Err(e) = crate::feedback_routes::file_owners_only_notice(k2_core::db::AUDIT_SENTINEL_IDS[0], crate::feedback_routes::SECURITY_NOTICE_FROM, &title, &body) {
         k2_core::log_debug!("[approver-keys] owner notice: {e}");
     }
 }

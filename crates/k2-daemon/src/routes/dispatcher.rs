@@ -15967,11 +15967,13 @@ async fn handle_one_request(
             } else {
                 None
             };
+            // The daemon's own notices count for whoever list-all shows them to.
+            let sees_notices = super::http::token_is_owner_or_admin(&query, state.token.as_str());
             let resp = crate::rt::spawn_blocking(move || {
                 let names = me.map(|(owner, username)| {
                     crate::feedback_routes::my_assignee_names_now(owner, username.as_deref())
                 });
-                crate::feedback_routes::handle_waiting_count(names)
+                crate::feedback_routes::handle_waiting_count(names, sees_notices)
             })
             .await
             .unwrap_or_else(|e| {

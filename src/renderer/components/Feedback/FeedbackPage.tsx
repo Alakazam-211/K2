@@ -29,7 +29,7 @@ import DesktopChromeRight from '@/components/TopBar/DesktopChromeRight'
 import K2MarkButton from '@/components/TopBar/K2MarkButton'
 import TopBarUtilities from '@/components/TopBar/TopBarUtilities'
 import { Surface } from '@/components/ui'
-import { fetchAllFeedback, isUnlinked, type FeedbackListRow } from './feedback-api'
+import { fetchAllFeedback, isWorkspaceRemoved, type FeedbackListRow } from './feedback-api'
 import {
   parseProjectFilter,
   rowsForWorkspaceFilter,
@@ -146,7 +146,7 @@ export function useTicketsPageData(active: boolean): TicketsPageData {
 
   // "Workspace removed" is offered only while such rows exist; once the
   // last one is gone, an active unlinked filter falls back to All.
-  const hasUnlinked = useMemo(() => (rows ?? []).some(isUnlinked), [rows])
+  const hasUnlinked = useMemo(() => (rows ?? []).some(isWorkspaceRemoved), [rows])
   useEffect(() => {
     if (rows !== null && workspaceFilter === UNLINKED_FILTER_VALUE && !hasUnlinked) {
       setWorkspaceFilter('all')

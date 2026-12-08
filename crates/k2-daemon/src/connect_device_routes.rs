@@ -548,7 +548,7 @@ pub fn review_at_boot_0_46_20() {
     );
     let phones = connect_users::device_sessions(None).unwrap_or_default();
     if let Some((title, body)) = review_notice(&review, &phones, &extras) {
-        if let Err(e) = crate::feedback_routes::file_owners_only_notice(k2_core::db::AUDIT_SENTINEL_IDS[0], "k2-security", &title, &body) {
+        if let Err(e) = crate::feedback_routes::file_owners_only_notice(k2_core::db::AUDIT_SENTINEL_IDS[0], crate::feedback_routes::SECURITY_NOTICE_FROM, &title, &body) {
             k2_core::log_debug!("[pairing] phone review notice: {e}");
         }
     }
@@ -1013,7 +1013,7 @@ pub fn notify_paired(username: &str, device_name: &str, minted_by: &str) {
     );
     if let Err(e) = crate::feedback_routes::file_people_notice(
         k2_core::db::AUDIT_SENTINEL_IDS[0],
-        "k2-security",
+        crate::feedback_routes::SECURITY_NOTICE_FROM,
         &title,
         &body,
         &[username.to_string()],

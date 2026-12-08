@@ -298,7 +298,7 @@ fn notify_owner(login: &str, on: &OnRequest, device: Option<&str>) {
         crate::connect_device_routes::notice_safe(&ws.handle),
         k2_core::brand::CLI_NAME
     );
-    if let Err(e) = crate::feedback_routes::file_owners_only_notice(k2_core::db::AUDIT_SENTINEL_IDS[0], "k2-security", &title, &body) {
+    if let Err(e) = crate::feedback_routes::file_owners_only_notice(k2_core::db::AUDIT_SENTINEL_IDS[0], crate::feedback_routes::SECURITY_NOTICE_FROM, &title, &body) {
         k2_core::log_debug!("[agent-access] owner notice: {e}");
     }
 }

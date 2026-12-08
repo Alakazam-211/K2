@@ -79,6 +79,11 @@ export interface FeedbackListRow extends FeedbackItem {
   projectPath: string | null
   projectName: string | null
   linked: boolean
+  /** One of the server's own notices for its Owner (disk, Apps, security;
+   *  0.47.1): `linked` is false (no workspace owns it), but it is listed
+   *  and counted with the tickets waiting on the Owner (`isNotice`). An
+   *  older server never sends it. */
+  notice?: boolean
 }
 
 /** `list-all` wire row: the item plus where it lives (k2-core
@@ -87,6 +92,7 @@ interface HostFeedbackWireRow extends FeedbackItem {
   projectPath: string | null
   projectName: string | null
   linked: boolean
+  notice?: boolean
 }
 
 export interface FeedbackComment {
@@ -153,6 +159,7 @@ function hostListRow(item: HostFeedbackWireRow): FeedbackListRow {
     projectPath: item.linked ? item.projectPath : null,
     projectName: item.linked ? item.projectName : null,
     linked: item.linked === true,
+    notice: item.notice === true,
   }
 }
 
@@ -528,19 +535,27 @@ export function isWaitingOnSomeone(status: FeedbackStatus): boolean {
   return status === 'waiting' || status === 'needs_discussion'
 }
 
-/** Mine = assigned to me; Waiting on you = assigned to me AND waiting for
- *  an answer or needing discussion (`isWaitingOnSomeone`), on a workspace
- *  that's still on this server: exactly what the Tickets badge counts
+/** Whose one of the server's notices is (k2-core `notice_is_mine`, the
+ *  rule the badge counts by): assigned to me, or to nobody (a server with
+ *  no Owner login files them unassigned), or I am the owner person (`me`
+ *  holds the wire `owner`: the owner token or a login the owner linked). */
+export function isNoticeMine(row: { assignees?: string[] | null }, me: readonly string[]): boolean {
+  const assignees = row.assignees ?? []
+  return me.includes('owner') || assignees.length === 0 || isAssignedToMe(row, me)
+}
+
+/** Mine = assigned to me (a server notice: `isNoticeMine`); Waiting on you
+ *  = mine AND waiting for an answer or needing discussion
+ *  (`isWaitingOnSomeone`), on a workspace that's still on this server or a
+ *  server notice: exactly what the Tickets badge counts
  *  (`waiting-count?me=1`), so the tab and the badge show one number.
  *  All = everything. */
-export function filterByScope<T extends { status: FeedbackStatus; assignees?: string[] | null; linked?: boolean }>(
-  rows: T[],
-  scope: TicketScope,
-  me: readonly string[],
-): T[] {
+export function filterByScope<
+  T extends { status: FeedbackStatus; assignees?: string[] | null; linked?: boolean; notice?: boolean },
+>(rows: T[], scope: TicketScope, me: readonly string[]): T[] {
   if (scope === 'all') return rows
-  const mine = rows.filter((r) => isAssignedToMe(r, me))
-  return scope === 'waiting' ? mine.filter((r) => isWaitingOnSomeone(r.status) && !isUnlinked(r)) : mine
+  const mine = rows.filter((r) => (isNotice(r) ? isNoticeMine(r, me) : isAssignedToMe(r, me)))
+  return scope === 'waiting' ? mine.filter((r) => isWaitingOnSomeone(r.status) && !isWorkspaceRemoved(r)) : mine
 }
 
 /** Up to two initials for an assignee chip: "julie" → "J",
@@ -632,9 +647,10 @@ export function sortNewestFirst<T extends { createdAt: number }>(rows: T[]): T[]
 
 /** Page grouping: waiting / needs discussion are open sections; answered
  *  and closed (resolved/dismissed) stay accessible below. An OPEN ticket
- *  whose workspace is gone (`linked === false`) goes in `unlinked`, never
- *  `waiting`, so "Waiting on you" still matches the badge; a closed one
- *  goes in `closed`. */
+ *  whose workspace is gone (`isWorkspaceRemoved`) goes in `unlinked`,
+ *  never `waiting`, so "Waiting on you" still matches the badge; a closed
+ *  one goes in `closed`. A server notice goes by its status, like a
+ *  workspace ticket: the badge counts it. */
 export interface GroupedFeedback<T> {
   waiting: T[]
   needs_discussion: T[]
@@ -644,12 +660,24 @@ export interface GroupedFeedback<T> {
   closed: T[]
 }
 
-/** True for a row whose workspace was removed (only `list-all` sets it). */
+/** True for a row no workspace on this server owns (only `list-all` sets
+ *  it): its workspace was removed, or it is a server notice. Either way no
+ *  agent can take a reply, so the ticket view is read-only. */
 export function isUnlinked(row: { linked?: boolean }): boolean {
   return row.linked === false
 }
 
-export function groupByStatus<T extends { status: FeedbackStatus; linked?: boolean }>(
+/** One of the server's own notices for its Owner (disk, Apps, security). */
+export function isNotice(row: { notice?: boolean }): boolean {
+  return row.notice === true
+}
+
+/** An unlinked row that isn't a server notice: its workspace was removed. */
+export function isWorkspaceRemoved(row: { linked?: boolean; notice?: boolean }): boolean {
+  return isUnlinked(row) && !isNotice(row)
+}
+
+export function groupByStatus<T extends { status: FeedbackStatus; linked?: boolean; notice?: boolean }>(
   rows: T[],
 ): GroupedFeedback<T> {
   const grouped: GroupedFeedback<T> = {
@@ -662,7 +690,7 @@ export function groupByStatus<T extends { status: FeedbackStatus; linked?: boole
   }
   for (const row of rows) {
     const closed = row.status === 'resolved' || row.status === 'dismissed'
-    if (isUnlinked(row) && !closed) grouped.unlinked.push(row)
+    if (isWorkspaceRemoved(row) && !closed) grouped.unlinked.push(row)
     else if (row.status === 'waiting') grouped.waiting.push(row)
     else if (row.status === 'needs_discussion') grouped.needs_discussion.push(row)
     else if (row.status === 'answered') grouped.answered.push(row)
@@ -728,6 +756,14 @@ export function filterBySearch<
 
 /** The label an unlinked ticket's workspace shows. */
 export const UNLINKED_WORKSPACE_LABEL = 'Workspace removed'
+
+/** Where a server notice says it's from, in place of a workspace. */
+export const NOTICE_WORKSPACE_LABEL = `${PRODUCT_NAME} notice`
+
+/** The workspace label of a row no workspace owns. */
+export function unlinkedLabel(row: { notice?: boolean }): string {
+  return isNotice(row) ? NOTICE_WORKSPACE_LABEL : UNLINKED_WORKSPACE_LABEL
+}
 
 /** The statuses a card's menu offers. An unlinked ticket gets only
  *  Resolve and Dismiss (TB18): no agent is left to discuss or plan with,

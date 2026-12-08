@@ -23,6 +23,7 @@ import { SETTING_LIST_ROW_HOVER } from '@/components/Settings/controls/SettingCo
 import {
   assigneeInitials,
   cardSummary,
+  isNotice,
   isUnlinked,
   menuStatusesFor,
   statusLabel,
@@ -340,7 +341,7 @@ export const FeedbackCard = memo(function FeedbackCard({
         <div
           data-testid="unlinked-details"
           className="mt-0.5 flex flex-wrap items-center gap-x-1.5 type-hint text-[var(--color-text-muted)] selectable-copy"
-          title={tip('This ticket’s workspace was removed from this server')}
+          title={tip(isNotice(row) ? 'A notice from this server for its owner' : 'This ticket’s workspace was removed from this server')}
         >
           <span>Filed by {details.agent}</span>
           <span aria-hidden>·</span>

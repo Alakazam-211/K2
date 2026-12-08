@@ -82,7 +82,7 @@ pub fn owner_notice(title: &str, body: &str) {
     #[cfg(not(test))]
     {
         if let Err(e) = crate::feedback_routes::file_owner_notice(k2_core::db::AUDIT_SENTINEL_IDS[0], AGENT_NAME, title, body) {
-            k2_core::log_debug!("[apps] owner notice '{title}': {e}");
+            k2_core::log_debug!("[apps] WARN owner notice '{title}' not filed: {e}");
         }
     }
 }

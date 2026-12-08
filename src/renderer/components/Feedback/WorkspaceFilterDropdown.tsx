@@ -116,13 +116,14 @@ export const UNLINKED_FILTER_LABEL = 'Workspace removed'
  *  value keeps rows whose host workspace is a MEMBER of that project (null
  *  membership = still resolving → empty); anything else is a single
  *  workspace id (an unlinked row never matches one). */
-export function rowsForWorkspaceFilter<T extends { projectId: string; linked?: boolean }>(
+export function rowsForWorkspaceFilter<T extends { projectId: string; linked?: boolean; notice?: boolean }>(
   rows: T[],
   value: string,
   projectMemberIds: ReadonlySet<string> | null,
 ): T[] {
   if (value === 'all') return rows
-  if (value === UNLINKED_FILTER_VALUE) return rows.filter((r) => r.linked === false)
+  // A server notice is no removed workspace's: it isn't listed here.
+  if (value === UNLINKED_FILTER_VALUE) return rows.filter((r) => r.linked === false && r.notice !== true)
   if (parseProjectFilter(value) !== null) {
     return rows.filter((r) => projectMemberIds?.has(r.projectId) ?? false)
   }

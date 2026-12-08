@@ -38,12 +38,15 @@ import { ChevronDownIcon, ExpandIcon, PopOutIcon } from '@/components/icons/K2Ic
 import { focusMenuStart, onMenuKeyDown, TICKET_MENU_BOX, TICKET_MENU_ROW } from './ticket-menu'
 import { MenuCheck, TICKET_FLOAT, TicketStatusMenu } from './TicketStatusMenu'
 import { isWebClient } from '@/lib/is-web'
+import { PRODUCT_NAME } from '@/lib/brand'
 import {
   formatFiledDate,
+  isNotice,
   isUnlinked,
   quickAnswerOptions,
   TICKET_STATUSES,
   UNLINKED_WORKSPACE_LABEL,
+  unlinkedLabel,
   type FeedbackBrief,
   type FeedbackListRow,
   type FeedbackShow,
@@ -315,9 +318,10 @@ export function FeedbackItemView({
   }, [hasBrief, id, briefKey, calls, briefTry])
 
   const unlinked = isUnlinked(listRow)
+  const notice = isNotice(listRow)
   const projectPath = unlinked ? null : item?.projectPath ?? listRow.projectPath
   const workspaceName = unlinked
-    ? UNLINKED_WORKSPACE_LABEL
+    ? unlinkedLabel(listRow)
     : item?.workspace ?? listRow.projectName ?? UNLINKED_WORKSPACE_LABEL
   const view = item ?? listRow
   const assigneeNames = cardAssigneeNames(view.assignees)
@@ -562,6 +566,7 @@ export function FeedbackItemView({
           error={error}
           ticketId={id}
           unlinked={unlinked}
+          notice={notice}
           hasBrief={hasBrief}
           brief={brief}
           briefError={briefError}
@@ -641,6 +646,7 @@ function TicketBody({
   error,
   ticketId,
   unlinked,
+  notice,
   hasBrief,
   brief,
   briefError,
@@ -656,6 +662,8 @@ function TicketBody({
   error: string | null
   ticketId: string
   unlinked: boolean
+  /** A server notice for the Owner (unlinked, but no workspace was removed). */
+  notice: boolean
   hasBrief: boolean
   brief: FeedbackBrief | null
   briefError: string | null
@@ -781,8 +789,9 @@ function TicketBody({
         <div data-testid="unlinked-thread-footer" className="border-t border-[var(--color-border)] px-4 py-3 flex-shrink-0">
           {actionError && <div className="mb-2 type-hint text-[var(--color-status-error-text)] selectable-copy">{actionError}</div>}
           <p className="mb-2 type-hint text-[var(--color-text-muted)]">
-            This ticket’s workspace was removed from this server, so no agent can receive a reply. Resolve or
-            Dismiss it here.
+            {notice
+              ? `A notice from ${PRODUCT_NAME} for this server’s owner: no agent receives a reply. Resolve or Dismiss it once you’ve read it.`
+              : 'This ticket’s workspace was removed from this server, so no agent can receive a reply. Resolve or Dismiss it here.'}
           </p>
           {open && (
             <div className="flex items-center gap-2">

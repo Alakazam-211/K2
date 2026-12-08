@@ -578,6 +578,59 @@ pub fn count_waiting_for_with(conn: &rusqlite::Connection, me: &[String]) -> Res
     Ok(mine.len() as i64)
 }
 
+/// The daemon's own notices the Tickets badge counts (0.47.1, Kessel
+/// Steward 12-07): tickets filed on an audit sentinel (`file_owner_notice`
+/// and its siblings: disk, Apps, security) that are `waiting` or
+/// `needs_discussion`. [`count_waiting_with`] and [`count_waiting_for_with`]
+/// leave them out (no workspace owns them); the badge adds this number only
+/// for a caller who may see them (the owner token, an Owner or Admin login).
+///
+/// `me = None`: every such notice (the host-wide badge). `me = Some(names)`:
+/// [`notice_is_mine`]. Same matching rules as [`count_waiting_for_with`].
+pub fn count_waiting_notices_with(conn: &rusqlite::Connection, me: Option<&[String]>) -> Result<i64, String> {
+    let sql = format!(
+        "SELECT f.id, a.username FROM feedback f \
+         LEFT JOIN feedback_assignees a ON a.feedback_id = f.id \
+         WHERE f.status IN {BADGE_STATUSES_SQL} AND f.project_id IN ({})",
+        sentinel_sql_list()
+    );
+    let mut stmt = conn.prepare(&sql).map_err(|e| format!("count waiting notices: {e}"))?;
+    let rows = stmt
+        .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)))
+        .map_err(|e| format!("count waiting notices: {e}"))?;
+    // notice id → its assignees (none: one row with a NULL name)
+    let mut notices: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+    for row in rows {
+        let (id, username) = row.map_err(|e| format!("count waiting notices: {e}"))?;
+        notices.entry(id).or_default().extend(username);
+    }
+    let n = match me {
+        None => notices.len(),
+        Some(me) => notices.values().filter(|assignees| notice_is_mine(assignees.as_slice(), me)).count(),
+    };
+    Ok(n as i64)
+}
+
+/// Whose a notice is, for "Waiting on me" (the board's `isNoticeMine`
+/// says the same): it is assigned to one of `me`, or to nobody (a server
+/// with no Owner login files them unassigned, for everyone who sees
+/// notices), or `me` is the owner person (`me` holds the wire `owner`:
+/// the owner token, or a login the owner linked). A notice is for the
+/// server's owner, whichever Owner login it was assigned to.
+pub fn notice_is_mine(assignees: &[String], me: &[String]) -> bool {
+    let me: Vec<String> = me.iter().map(|n| n.trim().to_lowercase()).filter(|n| !n.is_empty()).collect();
+    me.iter().any(|n| n == crate::notify_prefs::OWNER)
+        || assignees.is_empty()
+        || assignees.iter().any(|a| me.contains(&a.trim().to_lowercase()))
+}
+
+/// [`count_waiting_notices_with`] on the shared database.
+pub fn count_waiting_notices(me: Option<&[String]>) -> Result<i64, String> {
+    let db = crate::db::shared();
+    let conn = db.lock();
+    count_waiting_notices_with(&conn, me)
+}
+
 /// One workspace's Tickets badge numbers (agent-unread-tickets-v1, 0.46.4):
 /// `waiting` = its tickets that are `waiting` or `needs_discussion` (the
 /// host badge's set, per workspace); `mine` = those of them with an
@@ -649,6 +702,11 @@ pub struct HostFeedbackItem {
     pub project_name: Option<String>,
     pub project_path: Option<String>,
     pub linked: bool,
+    /// One of the daemon's own notices (filed on an audit sentinel for the
+    /// Owner, and Admins): `linked` stays false (no workspace owns it, and
+    /// older clients read it as unlinked), but the board shows it with the
+    /// tickets waiting on the Owner and the badge counts it (0.47.1).
+    pub notice: bool,
 }
 
 /// Every ticket on the host, newest first, under the same status filter
@@ -677,7 +735,8 @@ pub fn list_host_with(
          (SELECT b.bytes FROM feedback_briefs b WHERE b.feedback_id = f.id), \
          f.file_count, \
          p.name, p.path, \
-         (p.id IS NOT NULL AND p.id NOT IN ({sentinels})) \
+         (p.id IS NOT NULL AND p.id NOT IN ({sentinels})), \
+         (f.project_id IN ({sentinels})) \
          FROM feedback f LEFT JOIN projects p ON p.id = f.project_id\
          {where_clause} ORDER BY f.created_at DESC, f.rowid DESC",
         sentinels = sentinel_sql_list(),
@@ -686,12 +745,13 @@ pub fn list_host_with(
     let map = |row: &rusqlite::Row| -> rusqlite::Result<HostFeedbackItem> {
         let item = row_to_item(row)?;
         let linked: bool = row.get(20)?;
+        let notice: bool = row.get(21)?;
         let (project_name, project_path) = if linked {
             (row.get::<_, Option<String>>(18)?, row.get::<_, Option<String>>(19)?)
         } else {
             (None, None)
         };
-        Ok(HostFeedbackItem { item, project_name, project_path, linked })
+        Ok(HostFeedbackItem { item, project_name, project_path, linked, notice })
     };
     let rows = match status_param {
         Some(s) => stmt.query_map(params![s], map),
@@ -1580,6 +1640,76 @@ mod tests {
             alice.values().map(|w| w.mine).sum::<i64>(),
             count_waiting_for_with(&conn, &["ALICE".to_string()]).expect("alice host")
         );
+    }
+
+    /// 0.47.1 (Kessel Steward 12-07): the daemon's own notices on an audit
+    /// sentinel were never counted. They count now, through their own
+    /// number: host-wide every open one; for "me" the ones assigned to me
+    /// plus unassigned ones. Closed and answered ones, tickets from removed
+    /// workspaces and workspace tickets stay out of it.
+    #[test]
+    fn t1e_count_waiting_notices_counts_the_sentinel_notices() {
+        let conn = crate::db::isolated_test_connection();
+        insert_project(&conn, "proj-p", "Alpha", "/tmp/tb-alpha");
+        let assign = |id: &str, who: &str| {
+            conn.execute(
+                "INSERT INTO feedback_assignees (feedback_id, username, assigned_at) VALUES (?1, ?2, 1)",
+                params![id, who],
+            )
+            .expect("assign");
+        };
+        let mine = insert_ticket(&conn, "_orphan", "waiting", "phone turned a switch on", 100);
+        assign(&mine, "alex");
+        assign(&mine, "ana");
+        let anas = insert_ticket(&conn, "_orphan", "needs_discussion", "Ana's only", 101);
+        assign(&anas, "ana");
+        insert_ticket(&conn, "_orphan", "waiting", "unassigned: no Owner login", 102);
+        insert_ticket(&conn, "_broadcast", "waiting", "on the other sentinel", 103);
+        for (i, status) in ["answered", "resolved", "dismissed", "planned"].iter().enumerate() {
+            let id = insert_ticket(&conn, "_orphan", status, "closed notice", 110 + i as i64);
+            assign(&id, "alex");
+        }
+        insert_ticket(&conn, "proj-p", "waiting", "a workspace ticket", 120);
+        insert_ticket(&conn, "gone-workspace", "waiting", "removed", 121);
+
+        assert_eq!(count_waiting_notices_with(&conn, None).expect("host"), 4);
+        let me = vec![" Alex ".to_string()];
+        assert_eq!(count_waiting_notices_with(&conn, Some(me.as_slice())).expect("me"), 3, "mine + the two unassigned");
+        assert_eq!(count_waiting_notices_with(&conn, Some(&["ANA".to_string()][..])).expect("ana"), 4);
+        assert_eq!(count_waiting_notices_with(&conn, Some(&["mo".to_string()][..])).expect("mo"), 2, "only the unassigned");
+        // The owner person (names hold the wire `owner`): every notice,
+        // whichever Owner login it was assigned to.
+        let owner = vec!["owner".to_string(), "zoe".to_string()];
+        assert_eq!(count_waiting_notices_with(&conn, Some(owner.as_slice())).expect("owner"), 4);
+        assert!(notice_is_mine(&["olga".to_string()], &[" Owner ".to_string()]));
+        assert!(notice_is_mine(&[], &["mo".to_string()]));
+        assert!(notice_is_mine(&["OLGA ".to_string()], &["olga".to_string()]));
+        assert!(!notice_is_mine(&["olga".to_string()], &["mo".to_string()]));
+        assert!(!notice_is_mine(&["olga".to_string()], &[]));
+        // The workspace counts are unchanged: notices ride their own number.
+        assert_eq!(count_waiting_with(&conn).expect("host"), 1);
+        assert_eq!(count_waiting_for_with(&conn, &me).expect("me"), 0);
+    }
+
+    /// The host list marks the daemon's notices (`notice`), apart from
+    /// tickets whose workspace was removed; neither is `linked`.
+    #[test]
+    fn t2e_list_host_marks_notices_apart_from_removed_workspaces() {
+        let conn = crate::db::isolated_test_connection();
+        insert_project(&conn, "proj-p", "Alpha", "/tmp/tb-alpha");
+        let on_p = insert_ticket(&conn, "proj-p", "waiting", "on P", 100);
+        let notice = insert_ticket(&conn, "_orphan", "waiting", "a notice", 101);
+        let gone = insert_ticket(&conn, "gone-workspace", "waiting", "removed", 102);
+        let rows = list_host_with(&conn, &ListFilter::Open).expect("list");
+        let flags = |id: &str| {
+            let r = rows.iter().find(|r| r.item.id == id).unwrap_or_else(|| panic!("{id} not listed"));
+            (r.linked, r.notice)
+        };
+        assert_eq!(flags(&on_p), (true, false));
+        assert_eq!(flags(&notice), (false, true));
+        assert_eq!(flags(&gone), (false, false));
+        let wire = serde_json::to_value(rows.iter().find(|r| r.item.id == notice).expect("notice")).expect("json");
+        assert_eq!((wire["linked"].as_bool(), wire["notice"].as_bool()), (Some(false), Some(true)), "{wire}");
     }
 
     #[test]

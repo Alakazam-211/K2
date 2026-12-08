@@ -63,7 +63,8 @@ pub fn dispatch(path: &str, params: &HashMap<String, String>) -> Option<CliRespo
         // workspace (not an audit sentinel). The HTTP dispatcher claims
         // this path first so `me=1` can be scoped to the calling login
         // (`handle_waiting_count`); this arm is the identity-less form.
-        "/cli/feedback/waiting-count" => handle_waiting_count(None),
+        // No caller here, so none of the daemon's own notices.
+        "/cli/feedback/waiting-count" => handle_waiting_count(None, false),
 
         // GET /cli/feedback/list?project=<path>[&all=1][&status=<s>]
         // ONE workspace. `all=1` = every STATUS in that workspace, never
@@ -336,18 +337,31 @@ pub fn my_assignee_names_now(owner: bool, username: Option<&str>) -> Vec<String>
 /// `me = None`: host-wide (`scope: "host"`). `me = Some(names)`: only
 /// tickets assigned to one of `names` (`scope: "me"`), the board's
 /// "Waiting on me" count. Both count `waiting` + `needs_discussion`.
-pub fn handle_waiting_count(me: Option<Vec<String>>) -> CliResponse {
-    let (counted, scope) = match me {
-        Some(names) => (feedback::count_waiting_for(&names), "me"),
-        None => (feedback::count_waiting(), "host"),
+///
+/// `sees_notices` ([`sees_owner_notices`]): the caller may see the
+/// daemon's own notices (on an audit sentinel), so the count adds the
+/// open ones (`feedback::count_waiting_notices`: host-wide all of them,
+/// "me" `feedback::notice_is_mine`). A Member's count
+/// never includes them, as its list never shows them (0.47.1, Kessel
+/// Steward 12-07: a security notice nobody counted was a blind spot).
+pub fn handle_waiting_count(me: Option<Vec<String>>, sees_notices: bool) -> CliResponse {
+    let (workspaces, notices, scope) = match &me {
+        Some(names) => (feedback::count_waiting_for(names), sees_notices.then(|| feedback::count_waiting_notices(Some(names.as_slice()))), "me"),
+        None => (feedback::count_waiting(), sees_notices.then(|| feedback::count_waiting_notices(None)), "host"),
     };
+    let counted = workspaces.and_then(|w| notices.transpose().map(|n| (w, n.unwrap_or(0))));
     match counted {
-        Ok(count) => CliResponse::ok_json(
-            serde_json::json!({ "ok": true, "count": count, "scope": scope }).to_string(),
+        // `notices`: how many of `count` are the daemon's own notices.
+        Ok((w, n)) => CliResponse::ok_json(
+            serde_json::json!({ "ok": true, "count": w + n, "notices": n, "scope": scope }).to_string(),
         ),
         Err(e) => usage_error(e),
     }
 }
+
+#[cfg(test)]
+#[path = "feedback_notice_tests.rs"]
+mod notice_tests;
 
 #[cfg(test)]
 mod badge_me_tests {
@@ -756,7 +770,54 @@ pub(crate) fn file_person_ask(
     Ok(item)
 }
 
+/// Who the daemon's security notices are from (phone approvals, approver
+/// keys, phone review, pairing). No brand in it, so a partner box never
+/// shows ours (it was `k2-security`).
+pub(crate) const SECURITY_NOTICE_FROM: &str = "Security";
+
+/// Every notice the daemon files goes through here: a notice that could not
+/// be filed is one WARN line (0.47.1, Kessel Steward 12-07: it was a debug
+/// line at some callers and nothing at others). The recipients are this
+/// server's own Owner (and Admin) logins and `extra`, on every brand: there
+/// is no fallback recipient outside the server.
 fn file_notice_for(
+    project_id: &str,
+    agent_name: &str,
+    title: &str,
+    body: &str,
+    admins_too: bool,
+    extra: &[String],
+) -> Result<feedback::FeedbackItem, String> {
+    let filed = file_notice_now(project_id, agent_name, title, body, admins_too, extra);
+    if let Err(e) = &filed {
+        warn_notice_not_filed(project_id, title, e);
+    }
+    filed
+}
+
+/// The WARN line for a notice that could not be filed (one line: no
+/// newlines from the title or the error).
+pub(crate) fn notice_not_filed_line(project_id: &str, title: &str, err: &str) -> String {
+    let flat = |s: &str| s.replace(['\n', '\r'], " ");
+    format!("[notices] WARN couldn't file the owner notice \"{}\" on {project_id}: {}", flat(title), flat(err))
+}
+
+fn warn_notice_not_filed(project_id: &str, title: &str, err: &str) {
+    let line = notice_not_filed_line(project_id, title, err);
+    k2_core::log_debug!("{line}");
+    #[cfg(test)]
+    notice_warnings().lock().unwrap_or_else(|e| e.into_inner()).push(line);
+}
+
+/// The WARN lines a test build wrote (process-wide; tests filter by their
+/// own titles).
+#[cfg(test)]
+pub(crate) fn notice_warnings() -> &'static std::sync::Mutex<Vec<String>> {
+    static W: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    &W
+}
+
+fn file_notice_now(
     project_id: &str,
     agent_name: &str,
     title: &str,
@@ -773,8 +834,13 @@ fn file_notice_for(
         priority: 2,
         ..Default::default()
     })?;
-    let people: Vec<String> = k2_core::connect_users::list_users()
-        .unwrap_or_default()
+    // No logins read: the notice stays unassigned, which every Owner and
+    // Admin sees and counts (`count_waiting_notices`).
+    let users = k2_core::connect_users::list_users().unwrap_or_else(|e| {
+        k2_core::log_debug!("[notices] WARN notice \"{}\" filed unassigned: logins unreadable: {e}", title.replace(['\n', '\r'], " "));
+        Vec::new()
+    });
+    let people: Vec<String> = users
         .into_iter()
         .filter(|u| {
             !u.disabled

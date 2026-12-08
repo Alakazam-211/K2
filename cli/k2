@@ -47305,7 +47305,7 @@ there (k2 vault ssh-config).
             (when, for which session or job, the host key when known)
   public    the .pub line, for authorized_keys or a deploy key
   bind      the hosts a key signs for; --any (the default) lifts it.
-            A pattern is a host name glob (k2e-*), an IP or CIDR
+            A pattern is a host name glob (build-*), an IP or CIDR
             (203.0.113.0/24), or a host key (SHA256:…). K2 checks the server's
             host key that ssh reports (OpenSSH 8.9 or newer) against it; a
             name or IP counts through known_hosts (a hashed entry only for an

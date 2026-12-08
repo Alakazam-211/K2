@@ -6,13 +6,13 @@
 #   curl -fsSL --proto '=https' '@@SERVER@@/cli/compute/join.sh' | sudo sh [-s -- --leave-homes]
 #
 # The join code is never on a command line (sh's argv is world-readable in
-# /proc, sudo logs its COMMAND=, shells keep history). It comes from, in
-# order:
+# /proc, sudo logs its COMMAND=, shells keep history) or in the environment
+# (`sudo VAR=… sh` puts it in sudo's argv and log). It comes from one of two
+# places:
 #   - K2_JOIN_CODE_FILE: a file only its owner can read (chmod 600), for
 #     headless installs: sudo K2_JOIN_CODE_FILE=/root/join-code sh
-#   - K2_JOIN_CODE, kept through sudo by name:
-#     sudo --preserve-env=K2_JOIN_CODE sh
 #   - otherwise the terminal (/dev/tty), with echo off: stdin is this script.
+# K2_JOIN_CODE (the code itself in the environment) is refused, never read.
 #
 # --leave-homes (the link's "home folders: leave as they are") answers the
 # setup's home question with --no-private-home; without it, --private-home
@@ -52,25 +52,30 @@ case "${1:-}" in
 esac
 [ "$#" -le 1 ] || die "Unknown option: $2. Copy the line again from the Compute page."
 CODE=""
+# The code itself in the environment is refused, never read: set on sudo's
+# command line it sits in argv and sudo's log.
+[ -z "${K2_JOIN_CODE+set}" ] || die "K2_JOIN_CODE isn't read: the code doesn't go in the environment. Run the line as it is (it asks for the code), or put the code in a file only root can read and run: sudo K2_JOIN_CODE_FILE=/root/join-code sh"
 if [ -n "${K2_JOIN_CODE_FILE:-}" ]; then
     [ -f "$K2_JOIN_CODE_FILE" ] || die "K2_JOIN_CODE_FILE names no file: $K2_JOIN_CODE_FILE"
     # Group or others may read it: refused (chmod 600 first).
     [ -z "$(find "$K2_JOIN_CODE_FILE" -prune \( -perm -040 -o -perm -004 \) 2>/dev/null)" ] \
         || die "Others can read $K2_JOIN_CODE_FILE: chmod 600 it first."
     CODE="$(head -n 1 "$K2_JOIN_CODE_FILE" | tr -d ' \r\n')"
-elif [ -n "${K2_JOIN_CODE:-}" ]; then
-    CODE="$(printf '%s' "$K2_JOIN_CODE" | tr -d ' \r\n')"
 elif (: < /dev/tty) 2>/dev/null; then
     printf 'Join code (from the Compute page; it stays hidden as you paste): ' > /dev/tty
+    # Echo comes back however the prompt ends: Ctrl-C, a kill, a hang-up or
+    # a normal read (else the terminal stays silent after an interrupt).
+    trap 'stty echo < /dev/tty 2>/dev/null' EXIT
+    trap 'stty echo < /dev/tty 2>/dev/null; printf "\n" > /dev/tty; exit 130' INT TERM HUP
     stty -echo < /dev/tty 2>/dev/null || true
     IFS= read -r CODE < /dev/tty || CODE=""
     stty echo < /dev/tty 2>/dev/null || true
+    trap - EXIT INT TERM HUP
     printf '\n' > /dev/tty
     CODE="$(printf '%s' "$CODE" | tr -d ' \r\n')"
 else
     die "No terminal to ask for the join code. Put it in a file only root can read and run: sudo K2_JOIN_CODE_FILE=/root/join-code sh"
 fi
-unset K2_JOIN_CODE
 [ -n "$CODE" ] || die "That isn't a whole join code. Copy it again from the Compute page."
 case "$CODE" in
     [0-9A-Za-z][0-9A-Za-z][0-9A-Za-z][0-9A-Za-z][0-9A-Za-z]-[0-9A-Za-z][0-9A-Za-z][0-9A-Za-z][0-9A-Za-z][0-9A-Za-z].[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;

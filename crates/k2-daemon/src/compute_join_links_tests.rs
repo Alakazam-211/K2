@@ -57,8 +57,10 @@ fn run_script(env: &[(&str, &str)], args: &[&str]) -> (bool, String) {
     (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
 }
 
-/// The script takes the code from a private file or a named env var,
-/// never from its arguments; a file others can read is refused.
+/// The script takes the code from a private file or the hidden prompt,
+/// never from its arguments or the environment (Steward r2 Q3:
+/// `sudo K2_JOIN_CODE=… sh` would put it in sudo's argv and log); a file
+/// others can read is refused.
 #[test]
 fn the_script_never_takes_the_code_from_argv() {
     assert!(!is_root(), "these checks need a non-root test user (the script stops at the root check)");
@@ -67,11 +69,12 @@ fn the_script_never_takes_the_code_from_argv() {
     assert!(!ok && err.contains("doesn't go on the command line"), "{err}");
     let (ok, err) = run_script(&[], &["--leave-homes", code]);
     assert!(!ok && err.contains("Unknown option"), "{err}");
-    // A named env var: accepted (stops at the root check, past the code).
-    let (ok, err) = run_script(&[("K2_JOIN_CODE", code)], &[]);
-    assert!(!ok && err.contains("Run it with sudo"), "{err}");
-    let (ok, err) = run_script(&[("K2_JOIN_CODE", "nope")], &[]);
-    assert!(!ok && err.contains("isn't a whole join code"), "{err}");
+    // The code in the environment: refused outright, even set but empty,
+    // and even beside a good file.
+    for v in [code, "nope", ""] {
+        let (ok, err) = run_script(&[("K2_JOIN_CODE", v)], &[]);
+        assert!(!ok && err.contains("K2_JOIN_CODE isn't read"), "K2_JOIN_CODE={v:?}: {err}");
+    }
     // A file: 0600 accepted, readable by others refused.
     let dir = std::env::temp_dir().join(format!("k2-join-code-{}", uuid::Uuid::new_v4().simple()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -87,7 +90,92 @@ fn the_script_never_takes_the_code_from_argv() {
     std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600)).unwrap();
     let (ok, err) = run_script(&[("K2_JOIN_CODE_FILE", f.to_str().unwrap())], &[]);
     assert!(!ok && err.contains("Run it with sudo"), "{err}");
+    let (ok, err) = run_script(&[("K2_JOIN_CODE_FILE", f.to_str().unwrap()), ("K2_JOIN_CODE", code)], &[]);
+    assert!(!ok && err.contains("K2_JOIN_CODE isn't read"), "the env var is refused even beside a good file: {err}");
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Ctrl-C at the hidden prompt gives the terminal its echo back (Steward
+/// r2 nit): the script runs on a real pty, turns echo off for the code,
+/// takes SIGINT from the terminal and must leave echo on as it exits.
+#[cfg(unix)]
+#[test]
+fn an_interrupted_prompt_gives_the_echo_back() {
+    use std::ffi::CStr;
+    use std::os::unix::process::CommandExt;
+    use std::time::{Duration, Instant};
+    fn echo_on(fd: libc::c_int) -> bool {
+        let mut t: libc::termios = unsafe { std::mem::zeroed() };
+        assert_eq!(unsafe { libc::tcgetattr(fd, &mut t) }, 0, "tcgetattr on the pty");
+        t.c_lflag & libc::ECHO != 0
+    }
+    fn read_some(fd: libc::c_int, into: &mut Vec<u8>) -> bool {
+        let mut p = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
+        if unsafe { libc::poll(&mut p, 1, 50) } <= 0 {
+            return true;
+        }
+        let mut b = [0u8; 1024];
+        let n = unsafe { libc::read(fd, b.as_mut_ptr().cast(), b.len()) };
+        if n <= 0 {
+            return false;
+        }
+        into.extend_from_slice(&b[..n as usize]);
+        true
+    }
+    let master = unsafe { libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY) };
+    assert!(master >= 0, "posix_openpt");
+    assert_eq!(unsafe { libc::grantpt(master) }, 0, "grantpt");
+    assert_eq!(unsafe { libc::unlockpt(master) }, 0, "unlockpt");
+    let slave_name = unsafe { CStr::from_ptr(libc::ptsname(master)) }.to_owned();
+    let script = script_for("https://acme.k2.dev");
+    let mut cmd = std::process::Command::new("sh");
+    cmd.arg("-c").arg(&script).arg("sh");
+    cmd.env_remove("K2_JOIN_CODE").env_remove("K2_JOIN_CODE_FILE");
+    cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    let name = slave_name.clone();
+    unsafe {
+        cmd.pre_exec(move || {
+            // A session of its own with the pty as its controlling terminal,
+            // so /dev/tty is the pty and ^C reaches the script.
+            if libc::setsid() < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            let fd = libc::open(name.as_ptr(), libc::O_RDWR);
+            if fd < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            if libc::ioctl(fd, libc::TIOCSCTTY as _, 0) < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let mut child = cmd.spawn().expect("run the script on a pty");
+    let mut out = Vec::new();
+    let start = Instant::now();
+    while !String::from_utf8_lossy(&out).contains("Join code") {
+        assert!(start.elapsed() < Duration::from_secs(20), "no prompt on the pty: {:?}", String::from_utf8_lossy(&out));
+        assert!(read_some(master, &mut out), "the pty closed before the prompt: {:?}", String::from_utf8_lossy(&out));
+    }
+    // The prompt is printed just before `stty -echo`: wait for echo to go off.
+    let start = Instant::now();
+    while echo_on(master) {
+        assert!(start.elapsed() < Duration::from_secs(10), "echo never went off at the prompt");
+        read_some(master, &mut out);
+    }
+    assert_eq!(unsafe { libc::write(master, b"\x03".as_ptr().cast(), 1) }, 1, "send ^C");
+    let start = Instant::now();
+    let status = loop {
+        // Keep reading: an exiting process waits for its pty output to drain.
+        let _ = read_some(master, &mut out);
+        if let Some(st) = child.try_wait().expect("try_wait") {
+            break st;
+        }
+        assert!(start.elapsed() < Duration::from_secs(20), "the script didn't end after ^C: {:?}", String::from_utf8_lossy(&out));
+    };
+    assert_eq!(status.code(), Some(130), "the interrupt ends the script (130): {status:?}");
+    assert!(echo_on(master), "echo is back on after ^C at the hidden prompt");
+    unsafe { libc::close(master) };
 }
 
 fn is_root() -> bool {

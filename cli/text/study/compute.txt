@@ -1394,7 +1394,8 @@ ADDING MACHINES WITH A JOIN LINK (0.47.1; making a link: the owner only)
   is never on a command line (ps, sudo's log, shell history). Headless:
   put the code in a file only root can read (chmod 600) and run
     curl … | sudo K2_JOIN_CODE_FILE=/root/join-code sh
-  (or K2_JOIN_CODE already in root's environment). The script downloads
+  The code itself in the environment (K2_JOIN_CODE) is refused: on sudo's
+  command line it would sit in argv and sudo's log. The script downloads
   the k2-node build this server checked, compares its SHA-256, and runs
   k2-node setup with the code on stdin. Add -s -- --leave-homes after sh
   to keep the human's home folder as it is. Each machine takes one use

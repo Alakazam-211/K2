@@ -81,7 +81,7 @@ pub(crate) fn ask_of(ctx: &Ctx) -> Result<(Vec<String>, String), String> {
     let line = text(ctx, "argv").ok_or("argv= is the command, quoted as the refusal printed it")?;
     // A card shows printable ASCII only (12-08): what the person reads is
     // byte for byte what runs (no look-alike, invisible or reordering
-    // character). Checked at the ask (`routes`) and again here.
+    // character). The ask runs this check too, so it refuses at both.
     if !k2_root_proto::sudo::card_text_ok(line) {
         return Err("argv= holds a character outside plain ASCII, so it can't go on a card".into());
     }

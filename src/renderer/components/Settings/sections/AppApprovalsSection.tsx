@@ -10,8 +10,10 @@
 //     on the Mac, the Connect or vault password elsewhere), then
 //     POST /cli/app/approve with the one-use token.
 //   - Deny = POST /cli/app/deny with an optional note the requester reads.
-// AR43: with no vault password and no Owner Connect login the daemon can't
-// take a confirm, so Approve is off and the daemon's hint shows.
+// Who may approve is the role alone: the daemon's `canApprove` (an owner or
+// admin; a Member reads and denies). 0.47.0: an older server's
+// `ownerConfirm.available: false` no longer turns Approve off; that
+// server's own refusal shows on the card.
 // Thin client: no polling; it reloads on open, after a gesture, when the
 // window regains focus, and on the daemon's `app_approvals_changed` push
 // (0.46.4: a request an agent files while this is open shows at once).

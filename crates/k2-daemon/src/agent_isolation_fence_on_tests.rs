@@ -81,6 +81,8 @@ fn wait_dead(s: &k2_core::terminal::DaemonPtySession) -> bool {
 /// activity observer.)
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn end_unfenced_ends_live_sessions_and_stops_job_runs() {
+    // A temp home: the passport store is read for each session's workspace.
+    let _home = crate::test_support::TempHome::new();
     let _db = k2_core::db::scoped_for_test();
     let base = std::env::temp_dir().join(format!("k2-fence-on-{}", uuid::Uuid::new_v4().simple()));
     let (folder, other) = (base.join("agent"), base.join("other"));

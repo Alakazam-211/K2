@@ -192,7 +192,8 @@ fn generic_card_changed_body_replay_and_late_allow_are_refused() {
     let ws = seed("gcb");
     // A body longer than the card's preview: the change sits past what the
     // card shows, so only the request's hash can catch it.
-    let long = "a".repeat(600);
+    // Words, not one long token: a 40+ character token reads as a secret.
+    let long = "pad ".repeat(150);
     let body = json!({"team": "design", "note": format!("{long}-first")});
     let p = wire(&ws, "POST", "/cli/agent-templates/add", &[], Some(body), owner_only());
     let r = p["params"]["ref"].as_str().expect("ref").to_string();

@@ -242,6 +242,12 @@ pub const K2_UNIT_FAMILIES: &[(&str, Option<&str>)] = &[
     // with systemd-run and its own test credential, to check a fenced
     // process can't read it; the helper never binds a credential to one.
     ("k2-fence-cred-", None),
+    // A compute node's pool microVM units (crates/k2-node/src/admin/vm.rs:
+    // k2vm-<key>.service, the VM, and k2vmw-<key>.service, its frame
+    // worker): the node's own root starts them with systemd-run, never
+    // the helper, so no credential is ever bound to one.
+    ("k2vm-", None),
+    ("k2vmw-", None),
 ];
 
 /// Core system units, by exact name or `prefix*`. The allow list is the

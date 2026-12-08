@@ -756,3 +756,75 @@ fn only_someone_elses_library_template_is_outside() {
     lib.meta.author = "agent:scout".into();
     assert!(is_outside(&lib, &alice), "an agent's template, hired by a person");
 }
+
+fn isolation_mode(ws_id: &str) -> String {
+    let db = crate::db::shared();
+    let conn = db.lock();
+    conn.query_row("SELECT isolation_mode FROM projects WHERE id = ?1", rusqlite::params![ws_id], |r| r.get(0)).expect("the hire's row")
+}
+
+/// Steward S6: every hire path fences what it must, before the first
+/// session. Through converge (`k5 agent hire`, `--template`, `/v1/w`):
+/// someone else's library template, and any hire by a fenced agent
+/// (template or not), start fenced; the hirer's own template and a
+/// built-in hired by an unfenced agent or a person don't. Linux only: no
+/// fence exists elsewhere (and no root path).
+#[test]
+fn a_new_hire_starts_fenced_from_someone_elses_template_or_a_fenced_hirer() {
+    let home = setup();
+    let fence = if cfg!(target_os = "linux") { "fence" } else { "off" };
+    let id = uniq("s6").to_lowercase();
+    library_template(&home, &id, 1, &[("template.toml", &manifest(&id, 1, "")), ("ROLE.md", "You are {{name}}.\n")]);
+    let unrestricted = crate::hire::converge::ConvergeAuthority::unrestricted();
+    let hire = |caller: &HireCaller, template: Option<&str>| {
+        let mut body = serde_json::json!({ "path": ws(&home, "s6hire") });
+        if let Some(t) = template {
+            body["template"] = serde_json::json!(t);
+        }
+        let req: crate::hire::converge::ConvergeRequest = serde_json::from_value(body).expect("a converge body");
+        let out = crate::hire::converge::converge(&req, caller, &unrestricted).unwrap_or_else(|e| panic!("hire {template:?}: {e}"));
+        assert!(out.created, "a new workspace");
+        isolation_mode(&out.id)
+    };
+    let sam = HireCaller::Login { username: "sam".into() };
+    let bob = HireCaller::Login { username: "bob".into() };
+    assert_eq!(hire(&sam, Some(&id)), "off", "the hirer's own template");
+    assert_eq!(hire(&bob, Some(&id)), fence, "someone else's template");
+    assert_eq!(hire(&bob, Some("writer")), "off", "a built-in");
+    assert_eq!(hire(&bob, None), "off", "a person's plain hire");
+    // An agent hiring: by its own fence.
+    let hirer = |mode: &str| {
+        let out = hire_json(serde_json::json!({ "path": ws(&home, "s6hirer") })).expect("the hiring agent");
+        let db = crate::db::shared();
+        let conn = db.lock();
+        conn.execute("UPDATE projects SET isolation_mode = ?2 WHERE id = ?1", rusqlite::params![out.id, mode]).expect("its fence");
+        HireCaller::Agent { workspace_id: out.id }
+    };
+    let open = hirer("off");
+    assert_eq!(hire(&open, Some("writer")), "off", "an unfenced agent, a built-in");
+    assert_eq!(hire(&open, None), "off", "an unfenced agent, a plain hire");
+    let fenced = hirer("fence");
+    assert_eq!(hire(&fenced, Some("writer")), fence, "a fenced agent, a built-in");
+    assert_eq!(hire(&fenced, None), fence, "a fenced agent, a plain hire");
+    // A hirer whose workspace is gone counts as fenced.
+    assert_eq!(starts_fenced(None, &HireCaller::Agent { workspace_id: uniq("gone") }), cfg!(target_os = "linux"));
+    assert!(!hirer_fenced(&HireCaller::Owner) && !hirer_fenced(&sam), "a person: their template decides");
+}
+
+/// Steward S6: an imported template's author is the installer, whatever
+/// its `template.toml` says, so a template can't claim the owner's name
+/// through `add` (and hire unfenced).
+#[test]
+fn an_added_template_is_stamped_with_its_installer() {
+    let home = setup();
+    let id = uniq("s6add").to_lowercase();
+    let src = home.path().join(uniq("src"));
+    fs::create_dir_all(&src).unwrap();
+    fs::write(src.join("template.toml"), manifest(&id, 1, "").replace("user:sam", "user:owner")).unwrap();
+    fs::write(src.join("ROLE.md"), "You are {{name}}.\n").unwrap();
+    let out = save::add(&src, "agent:scout", false).expect("add");
+    assert_eq!(out.author, "agent:scout");
+    let t = resolve(&id).expect("the library copy");
+    assert_eq!(t.meta.author, "agent:scout", "the installer, not what the file claimed");
+    assert!(is_outside(&t, &HireCaller::Login { username: "owner".into() }), "the owner's hire of it is outside");
+}

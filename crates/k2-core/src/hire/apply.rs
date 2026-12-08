@@ -293,6 +293,11 @@ fn apply_plan(plan: &Plan, instance_id: &str, caller: &HireCaller, undo: &mut Ve
             ledger::add_member(&conn, instance_id, &ws_id, &m.role, &m.handle, &path_s, m.lead)?;
         }
         let r = &m.recipe;
+        // Agent sudo (0.47.1, Steward S6): a fenced hiring agent's member
+        // starts fenced (no root by proxy), template or not.
+        if r.template.as_deref().map(str::trim).filter(|s| !s.is_empty()).is_none() && super::template::starts_fenced(None, caller) {
+            super::template::fence_new_workspace(&ws_id)?;
+        }
         // A template member: the template's own steps (persona, starters,
         // catalog, layers, lock) instead of the bare persona (AT11).
         let mut hello = None;
@@ -301,12 +306,10 @@ fn apply_plan(plan: &Plan, instance_id: &str, caller: &HireCaller, undo: &mut Ve
                 let tpl = super::template::resolve(t)?;
                 super::template::check_caller(&tpl, caller)?;
                 // Agent sudo (0.47.1): someone else's template makes an
-                // outside agent, fenced from its first session (no root).
-                if super::template::is_outside(&tpl, caller) {
-                    let db = crate::db::shared();
-                    let conn = db.lock();
-                    conn.execute("UPDATE projects SET isolation_mode = 'fence' WHERE id = ?1", rusqlite::params![ws_id])
-                        .map_err(|e| HireError::internal(format!("fence {}: {e}", m.handle)))?;
+                // outside agent, fenced from its first session (no root);
+                // so does a fenced hiring agent.
+                if super::template::starts_fenced(Some(&tpl), caller) {
+                    super::template::fence_new_workspace(&ws_id)?;
                 }
                 let vars = super::template::bind_params(&tpl, &r.params.clone().unwrap_or_default(), caller)?;
                 let answers = super::template::bind_answers(&tpl, &r.answers.clone().unwrap_or_default())?;

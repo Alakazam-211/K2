@@ -323,6 +323,41 @@ pub fn is_outside(t: &Template, caller: &HireCaller) -> bool {
     !t.meta.author.trim().eq_ignore_ascii_case(me.trim())
 }
 
+/// Is the hiring agent itself fenced (Steward S6)? An agent with no root
+/// never makes one with root: its hires start fenced too. Anything but
+/// `off`, an unreadable mode and a hirer whose workspace is gone count as
+/// fenced. A person and an API key: `false` (their template decides).
+pub fn hirer_fenced(caller: &HireCaller) -> bool {
+    let HireCaller::Agent { workspace_id } = caller else { return false };
+    let db = crate::db::shared();
+    let conn = db.lock();
+    conn.query_row("SELECT isolation_mode FROM projects WHERE id = ?1", rusqlite::params![workspace_id], |r| r.get::<_, String>(0))
+        .map_or(true, |m| m.trim() != "off")
+}
+
+/// Does a new workspace hired by `caller` (from `t`, if any) start fenced?
+/// Someone else's template ([`is_outside`]) or a fenced hiring agent
+/// ([`hirer_fenced`]). Only where the fence exists (Linux): elsewhere a
+/// fenced agent could never start, and there is no root path to keep it
+/// from.
+pub fn starts_fenced(t: Option<&Template>, caller: &HireCaller) -> bool {
+    cfg!(target_os = "linux") && (t.is_some_and(|t| is_outside(t, caller)) || hirer_fenced(caller))
+}
+
+/// Turn the new workspace `ws_id`'s folder fence on, before its first
+/// session (the hire's launch comes after).
+pub fn fence_new_workspace(ws_id: &str) -> Result<(), HireError> {
+    let db = crate::db::shared();
+    let conn = db.lock();
+    let n = conn
+        .execute("UPDATE projects SET isolation_mode = 'fence' WHERE id = ?1", rusqlite::params![ws_id])
+        .map_err(|e| HireError::internal(format!("fence {ws_id}: {e}")))?;
+    if n == 0 {
+        return Err(HireError::internal(format!("fence {ws_id}: no such workspace")));
+    }
+    Ok(())
+}
+
 /// The hirer's display name: the `{{person}}` placeholder. Agents and API
 /// keys hire for the server's owner.
 pub fn person_for(caller: &HireCaller) -> String {

@@ -860,6 +860,12 @@ pub fn converge(
     let row = lookup_project_row(&path)
         .map(|(_, r)| r)
         .ok_or_else(|| HireError::usage("workspace did not register"))?;
+    // Agent sudo (0.47.1, Steward S6): a new workspace from someone else's
+    // template, or hired by a fenced agent, starts fenced (no root), before
+    // the hire's launch. A workspace that was already there keeps its own.
+    if created && super::template::starts_fenced(tpl.as_ref().map(|t| &t.0), caller) {
+        super::template::fence_new_workspace(&row.id)?;
+    }
     let basename = Path::new(&path)
         .file_name()
         .map(|s| s.to_string_lossy().into_owned())

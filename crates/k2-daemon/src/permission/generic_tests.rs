@@ -105,7 +105,7 @@ fn generic_card_unmapped_refusal_asks_and_allow_runs_it_once() {
     let _reset = NoRunner;
     let ws = seed("gca");
     let body = json!({"team": "design", "with": "onboarding"});
-    let p = wire(&ws, "POST", "/cli/agent-teams/link", &[("dryRun", "0")], Some(body.clone()), owner_only());
+    let p = wire(&ws, "POST", "/cli/agent-templates/add", &[("dryRun", "0")], Some(body.clone()), owner_only());
     assert_eq!(p["action"], request_once::ACTION, "{p}");
     assert_eq!(p["approvers"], "owner or admin", "an Admin-floor route asks an Owner or Admin: {p}");
     let r = p["params"]["ref"].as_str().unwrap_or_else(|| panic!("no ref: {p}")).to_string();
@@ -113,10 +113,10 @@ fn generic_card_unmapped_refusal_asks_and_allow_runs_it_once() {
     assert!(r.starts_with("rq_") && hash.len() == 64, "{p}");
     assert!(p["tail"].as_str().is_some_and(|t| t.starts_with("permission request request.once ") && t.contains(&r) && t.contains(&hash)), "{p}");
     // The same refusal again keeps the same ref (one card, not two).
-    let again = wire(&ws, "POST", "/cli/agent-teams/link", &[("dryRun", "0")], Some(body.clone()), owner_only());
+    let again = wire(&ws, "POST", "/cli/agent-templates/add", &[("dryRun", "0")], Some(body.clone()), owner_only());
     assert_eq!(again["params"], p["params"], "{again}");
     // The token is never part of the exact request.
-    let with_token = wire(&ws, "POST", "/cli/agent-teams/link", &[("dryRun", "0"), ("token", "sess.secret")], Some(body.clone()), owner_only());
+    let with_token = wire(&ws, "POST", "/cli/agent-templates/add", &[("dryRun", "0"), ("token", "sess.secret")], Some(body.clone()), owner_only());
     assert_eq!(with_token["params"], p["params"], "the passport is not the request: {with_token}");
 
     let (s, v) = ask(&ws, &p);
@@ -126,7 +126,7 @@ fn generic_card_unmapped_refusal_asks_and_allow_runs_it_once() {
     let expires = v["expiresAt"].as_i64().expect("expiresAt") - overlay::now_secs();
     assert!((request_once::TTL_SECS - 5..=request_once::TTL_SECS).contains(&expires), "a 15-minute card: {expires}");
     let text = v["text"].as_str().expect("text");
-    assert!(text.contains("POST /cli/agent-teams/link") && text.contains("link or unlink agent teams"), "the card names the exact request: {text}");
+    assert!(text.contains("POST /cli/agent-templates/add") && text.contains("read or change agent templates"), "the card names the exact request: {text}");
     let consequences = v["consequences"].as_str().expect("consequences");
     assert!(consequences.contains("\"team\":\"design\"") && consequences.contains("dryRun=0") && consequences.contains(&hash[..12]), "{consequences}");
     let id = v["id"].as_str().expect("id").to_string();
@@ -137,7 +137,7 @@ fn generic_card_unmapped_refusal_asks_and_allow_runs_it_once() {
     assert_eq!(s, "200 OK", "{a}");
     assert_eq!(runs.borrow().len(), 1, "it ran exactly once");
     let run = runs.borrow()[0].clone();
-    assert_eq!((run.method.as_str(), run.path.as_str()), ("POST", "/cli/agent-teams/link"));
+    assert_eq!((run.method.as_str(), run.path.as_str()), ("POST", "/cli/agent-templates/add"));
     assert_eq!(run.body, Some(body.clone()), "the exact body");
     assert_eq!(run.query.get("dryRun").map(String::as_str), Some("0"), "the exact query");
     assert!(!run.query.contains_key("token"), "never the agent's passport");
@@ -163,8 +163,8 @@ fn generic_card_owner_route_asks_the_owner_and_an_admin_cant_answer() {
     let _reset = NoRunner;
     let ws = seed("gco");
     assert_eq!(approver_floor("/cli/api-keys/disable", "POST"), Floor::Owner);
-    assert_eq!(approver_floor("/cli/agent-teams/link", "POST"), Floor::Admin);
-    assert_eq!(approver_floor("/cli/agent-teams/links", "GET"), Floor::Admin, "a Member route still asks an Owner or Admin: Admin tier");
+    assert_eq!(approver_floor("/cli/agent-templates/add", "POST"), Floor::Admin);
+    assert_eq!(approver_floor("/cli/agent-templates/show", "GET"), Floor::Admin, "a Member route still asks an Owner or Admin: Admin tier");
     assert_eq!(approver_floor("/cli/no/such/route", "POST"), Floor::Owner, "unclassified: the owner");
     let p = wire(&ws, "POST", "/cli/api-keys/disable", &[], Some(json!({"id": "key_1"})), owner_only());
     assert_eq!((p["action"].as_str(), p["approvers"].as_str()), (Some(request_once::ACTION), Some("owner")), "{p}");
@@ -194,7 +194,7 @@ fn generic_card_changed_body_replay_and_late_allow_are_refused() {
     // card shows, so only the request's hash can catch it.
     let long = "a".repeat(600);
     let body = json!({"team": "design", "note": format!("{long}-first")});
-    let p = wire(&ws, "POST", "/cli/agent-teams/link", &[], Some(body), owner_only());
+    let p = wire(&ws, "POST", "/cli/agent-templates/add", &[], Some(body), owner_only());
     let r = p["params"]["ref"].as_str().expect("ref").to_string();
     let (_, v) = ask(&ws, &p);
     let card = v["card"].as_str().expect("card").to_string();
@@ -208,7 +208,7 @@ fn generic_card_changed_body_replay_and_late_allow_are_refused() {
     assert!(done.result_message.unwrap_or_default().contains("changed after it was asked"), "{a}");
 
     // A replay: the first one runs, a second ask with the same ref is refused.
-    let p = wire(&ws, "POST", "/cli/agent-teams/unlink", &[], Some(json!({"team": "design"})), owner_only());
+    let p = wire(&ws, "POST", "/cli/agent-templates/remove", &[], Some(json!({"team": "design"})), owner_only());
     let (_, v) = ask(&ws, &p);
     let (s, a) = answer_as("owner", &ws, v["card"].as_str().expect("card"), "Allow");
     assert_eq!(s, "200 OK", "{a}");
@@ -226,11 +226,11 @@ fn generic_card_changed_body_replay_and_late_allow_are_refused() {
     assert!(matches!(reg.apply_named(&ctx, &crate::permission::actions::Answerer::OwnerToken, None), crate::permission::actions::Applied::Refused { .. }));
     assert_eq!(runs.borrow().len(), 1, "never twice");
     // The same request refused again is a new card.
-    let fresh = wire(&ws, "POST", "/cli/agent-teams/unlink", &[], Some(json!({"team": "design"})), owner_only());
+    let fresh = wire(&ws, "POST", "/cli/agent-templates/remove", &[], Some(json!({"team": "design"})), owner_only());
     assert_ne!(fresh["params"]["ref"], p["params"]["ref"], "{fresh}");
 
     // A late Allow: past its 15 minutes, refused.
-    let p = wire(&ws, "POST", "/cli/agent-teams/link", &[], Some(json!({"team": "late"})), owner_only());
+    let p = wire(&ws, "POST", "/cli/agent-templates/add", &[], Some(json!({"team": "late"})), owner_only());
     let (_, v) = ask(&ws, &p);
     request_once::set_expires_at(p["params"]["ref"].as_str().expect("ref"), overlay::now_secs() - 1);
     let (_, a) = answer_as("owner", &ws, v["card"].as_str().expect("card"), "Allow");
@@ -275,7 +275,15 @@ fn generic_card_never_list_rows_give_their_reason_and_no_settings() {
         ("POST", "/cli/daemon/hook-revoke-all", None, owner_only(), "C-108"),
         ("POST", "/cli/thread/answer", None, json!({"error": {"code": "action_card_person_only"}}), "C-154"),
         ("POST", "/cli/agent-access/set", Some(json!({"toggle": "permission_cards", "value": true})), owner_only(), "C-89"),
-        ("POST", "/cli/agent-teams/link", Some(json!({"workspace": other.handle})), owner_only(), "C-35"),
+        ("POST", "/cli/agent-templates/add", Some(json!({"workspace": other.handle})), owner_only(), "C-35"),
+        // The Steward's no-card list (owner-card sweep, 12-03).
+        ("POST", "/cli/users/set-role", Some(json!({"username": "dana", "role": "admin"})), owner_only(), "S-1"),
+        ("POST", "/cli/agent-isolation/layout", Some(json!({"op": "off"})), owner_only(), "S-2"),
+        ("POST", "/cli/settings/update", Some(json!({"cardTiers": false})), owner_only(), "S-3"),
+        ("POST", "/cli/api-keys/create", Some(json!({"label": "ci"})), owner_only(), "S-4"),
+        ("POST", "/cli/vault/rekey", None, owner_only(), "S-5"),
+        ("POST", "/cli/app/compat/set", Some(json!({"app": "jobs", "key": "anon", "value": "on"})), owner_only(), "S-P"),
+        ("POST", "/cli/vault/grant", Some(json!({"name": "PIN", "to": "ws:sales"})), json!({"error": {"code": "vault_owner_confirm_required"}}), "S-P"),
     ];
     for (method, path, body, response, audit) in cases {
         let p = wire(&ws, method, path, &[], body.clone(), response);
@@ -291,13 +299,13 @@ fn generic_card_never_list_rows_give_their_reason_and_no_settings() {
     let p = wire(&ws, "POST", "/cli/app/key/mint", &[], Some(json!({"app": "jobs"})), owner_only());
     assert_eq!(p["action"], request_once::ACTION, "{p}");
     // The asker's own workspace named: a card, not "another workspace".
-    let p = wire(&ws, "POST", "/cli/agent-teams/link", &[], Some(json!({"workspace": ws.handle})), owner_only());
+    let p = wire(&ws, "POST", "/cli/agent-templates/add", &[], Some(json!({"workspace": ws.handle})), owner_only());
     assert_eq!(p["action"], request_once::ACTION, "{p}");
     // Every reason: one plain line, no Settings.
     for n in NEVER {
         assert!(!n.reason.is_empty() && n.reason.chars().count() <= 200 && n.reason.ends_with('.'), "{}: {}", n.audit, n.reason);
         assert!(!n.reason.contains("Settings") && !n.reason.contains("can't be requested"), "{}: {}", n.audit, n.reason);
-        assert!(n.audit.starts_with("C-"), "{}", n.audit);
+        assert!(n.audit.starts_with("C-") || n.audit.starts_with("S-"), "{}", n.audit);
     }
 }
 
@@ -313,7 +321,7 @@ fn generic_card_secret_body_makes_no_card() {
         (vec![], Some(json!({"nested": {"apiKey": "abcdef123456"}}))),
         (vec![("secret", "s3cr3t-value")], None),
     ] {
-        let p = wire(&ws, "POST", "/cli/agent-teams/link", &q, body.clone(), owner_only());
+        let p = wire(&ws, "POST", "/cli/agent-templates/add", &q, body.clone(), owner_only());
         assert_eq!(p["requestable"], false, "{body:?}: {p}");
         assert_eq!(p["hint"], SECRET_REASON, "{body:?}: {p}");
         assert!(p.get("action").is_none(), "{p}");
@@ -334,7 +342,7 @@ fn generic_card_self_approval_is_refused() {
     let _home = crate::test_support::TempHome::new();
     let _reset = NoRunner;
     let ws = seed("gcx");
-    let p = wire(&ws, "POST", "/cli/agent-teams/link", &[], Some(json!({"team": "self"})), owner_only());
+    let p = wire(&ws, "POST", "/cli/agent-templates/add", &[], Some(json!({"team": "self"})), owner_only());
     let (_, v) = ask(&ws, &p);
     let card = v["card"].as_str().expect("card").to_string();
     let action = overlay::card_action(&ws.conv, &card).expect("db").expect("the card's action");
@@ -400,19 +408,19 @@ fn generic_card_admin_off_asks_to_turn_admin_cards_on() {
         let v: Value = serde_json::from_str(&out).expect("json");
         Some(v["permission"].clone())
     };
-    let p = teach("/cli/agent-teams/link", json!({"team": "design"})).expect("an answer");
+    let p = teach("/cli/agent-templates/add", json!({"team": "design"})).expect("an answer");
     assert_eq!(p["adminCardsOff"], true, "{p}");
     assert!(p.get("action").is_none(), "no card was raised: {p}");
     let hint = p["hint"].as_str().expect("hint");
     assert!(hint.contains("Admin permission cards are off") && !hint.contains("Settings"), "{hint}");
     let tail = p["tail"].as_str().expect("tail");
-    assert!(tail.starts_with("tickets ask ") && tail.contains("admin on") && tail.contains("POST /cli/agent-teams/link"), "{tail}");
+    assert!(tail.starts_with("tickets ask ") && tail.contains("admin on") && tail.contains("POST /cli/agent-templates/add"), "{tail}");
     assert!(p["command"].as_str().is_some_and(|c| c.ends_with(tail)), "{p}");
     assert!(teach("/cli/vault/reveal", json!({"name": "PIN"})).is_none(), "a never row: today's admin-off answer");
     assert!(teach("/cli/llm/accounts/refresh", json!({"id": "acc_1"})).is_none(), "a specific wall: today's admin-off answer");
     // Admin cards on: the generic card itself.
     k2_core::workspace::settings::set_agents_can_request_permissions(&ws.id, true).expect("admin cards on");
-    let p = teach("/cli/agent-teams/link", json!({"team": "design"})).expect("an answer");
+    let p = teach("/cli/agent-templates/add", json!({"team": "design"})).expect("an answer");
     assert_eq!(p["action"], request_once::ACTION, "{p}");
 }
 
@@ -462,6 +470,6 @@ fn generic_card_every_route_is_allowed_specific_generic_or_never() {
         assert!(routes.iter().any(|r| r.path.starts_with(prefix)), "description {prefix} names no route");
         assert!(!words.is_empty() && !words.contains("Settings"), "{prefix}");
     }
-    assert_eq!(describe("/cli/agent-teams/link"), "link or unlink agent teams");
+    assert_eq!(describe("/cli/agent-templates/add"), "read or change agent templates");
     assert_eq!(describe("/cli/zzz/none"), format!("{} action /cli/zzz/none", k2_core::product_name!()));
 }

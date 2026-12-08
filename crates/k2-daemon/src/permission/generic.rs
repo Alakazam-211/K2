@@ -152,6 +152,9 @@ pub(crate) enum NeverMatch {
     /// As [`NeverMatch::Route`], and the query, form or top-level JSON body
     /// has `key` = `value` (a boolean spelled `true` / `false`).
     RouteWith { prefix: &'static str, method: WallMethod, key: &'static str, value: &'static str },
+    /// As [`NeverMatch::Route`], and the query, form or top-level JSON body
+    /// has any of `keys`, whatever its value (a setting a card never moves).
+    RouteAnyKey { prefix: &'static str, method: WallMethod, keys: &'static [&'static str] },
     /// The refusal's code, on any route.
     Code(&'static str),
     /// The request's `workspace` names another workspace than the asker's.
@@ -233,17 +236,74 @@ pub(crate) const NEVER: &[Never] = &[
     code("C-154", PersonsOwn, "action_card_person_only", "Answering a card is a person's half of it; an agent never answers one."),
     route("C-89", PersonsOwn, "/cli/agent-access/", ANY, "An agent's switches and its card switches are a person's own to set; each switch an agent may ask for has its own card."),
     Never {
-        audit: "C-89",
+        audit: "S-3",
         kind: PersonsOwn,
-        matches: NeverMatch::RouteWith { prefix: "/cli/settings/update", method: POST, key: "permissionCards", value: "true" },
-        reason: "The permission card switches are a person's own; agents never ask for them.",
+        matches: NeverMatch::RouteAnyKey {
+            prefix: "/cli/settings/update",
+            method: POST,
+            keys: &["permissionCards", "cardTiers", "cardTiersDefaultApplied", "generalCards", "cardForPreview"],
+        },
+        reason: "The card switches are the card system itself, a person's own; agents never ask for them.",
     },
+    route("S-3", PersonsOwn, "/cli/cards/agents", POST, "Which agents may ask for cards is the card system itself, a person's own."),
     route("C-151", PersonsOwn, "/cli/clone-proposal/approve", ANY, "Approving a clone is a person's half of the proposal."),
     route("C-151", PersonsOwn, "/cli/clone-proposal/deny", ANY, "Denying a clone is a person's half of the proposal."),
     route("C-151", PersonsOwn, "/cli/clone-proposal/finish", ANY, "Finishing a clone is a person's half of the proposal."),
     route("C-163", PersonsOwn, "/cli/feedback/answer", ANY, "Answering a ticket is the person's half; an agent comments on it or resolves it."),
     route("C-258", PersonsOwn, "/cli/postal/code", ANY, "The pairing code is a person's own check, never an agent's."),
     code("C-277", PersonsOwn, "approvals_people_only", "Chat approvals are a person's decisions."),
+    // ── the Steward's no-card list (owner-card sweep, 12-03) ────────
+    // S-1 people and roles.
+    route("S-1", PersonsOwn, "/cli/users/add", ANY, "Adding a login decides who can reach this server: a person does it, never on an agent's card."),
+    route("S-1", PersonsOwn, "/cli/users/set-role", ANY, "Changing anyone's role decides who runs this server: a person does it, never on an agent's card."),
+    route("S-1", PersonsOwn, "/cli/users/claim-first-owner", ANY, "Who owns this server is a person's own step, never an agent's card."),
+    // S-2 turning off a guard against agents.
+    route("S-2", PersonsOwn, "/cli/agent-isolation/", POST, "Agent isolation is a guard against agents; an agent never asks to change it."),
+    route("S-2", PersonsOwn, "/cli/compliance/settings", POST, "Compliance is a guard over agents; an agent never asks to change it."),
+    route("S-2", PersonsOwn, "/cli/compliance/ledger", POST, "The compliance ledger is a guard over agents; an agent never asks to reset or restart it."),
+    route("S-2", PersonsOwn, "/cli/compliance/purge", ANY, "Deleting compliance records removes a guard over agents; an agent never asks for it."),
+    route("S-2", PersonsOwn, "/cli/compliance/evidence", POST, "The evidence ledger is a guard over agents; an agent never asks to change it."),
+    // S-4 trust roots.
+    route("S-4", Secret, "/cli/api-keys/create", ANY, "It mints an API key, a trust root an agent never holds or asks for."),
+    route("S-4", Secret, "/cli/app/updates/key/set", ANY, "An update-signing key is a trust root: a person adds it, never on an agent's card."),
+    route("S-4", AtMachine, "/cli/federation/pair/", ANY, "Trusting another server's key takes a pairing a person checks at both ends."),
+    // S-5 whole-vault operations.
+    route("S-5", Secret, "/cli/vault/destroy", ANY, "It acts on the whole vault, a person's own step; single secrets have their own cards."),
+    route("S-5", Secret, "/cli/vault/disable", ANY, "It acts on the whole vault, a person's own step; single secrets have their own cards."),
+    route("S-5", Secret, "/cli/vault/enable", ANY, "Setting up the vault is the owner's own step, with their own password."),
+    route("S-5", Secret, "/cli/vault/kek/rotate", ANY, "It acts on the whole vault, a person's own step; single secrets have their own cards."),
+    route("S-5", Secret, "/cli/vault/rekey", ANY, "It acts on the whole vault, a person's own step; single secrets have their own cards."),
+    route("S-5", Secret, "/cli/vault/rollback", ANY, "It acts on the whole vault, a person's own step; single secrets have their own cards."),
+    route("S-5", Secret, "/cli/vault/carry/", ANY, "Exporting or importing the whole vault is a person's own step; single secrets have their own cards."),
+    // Card + presence on approval (Touch ID, Hello or a password): this card
+    // can't take a person's presence, so only a card made for it may ask.
+    code("S-P", PersonsOwn, "vault_owner_confirm_required", "It needs a person present to confirm it, which only its own card can carry, never this one."),
+    code("S-P", PersonsOwn, "vault_confirm_required", "It needs a person present to confirm it, which only its own card can carry, never this one."),
+    route("S-P", PersonsOwn, "/cli/app/identity/issuer/add", ANY, "Trusting a token issuer widens who reaches the App and needs a person present to confirm it."),
+    Never {
+        audit: "S-P",
+        kind: PersonsOwn,
+        matches: NeverMatch::RouteWith { prefix: "/cli/app/compat/set", method: POST, key: "key", value: "service-key-public" },
+        reason: "Turning this on widens who reaches the App, and needs a person present to confirm it.",
+    },
+    Never {
+        audit: "S-P",
+        kind: PersonsOwn,
+        matches: NeverMatch::RouteWith { prefix: "/cli/app/compat/set", method: POST, key: "key", value: "anon" },
+        reason: "Turning this on widens who reaches the App, and needs a person present to confirm it.",
+    },
+    Never {
+        audit: "S-P",
+        kind: PersonsOwn,
+        matches: NeverMatch::RouteWith { prefix: "/cli/app/compat/set", method: POST, key: "key", value: "unknown-email" },
+        reason: "Turning this on widens who reaches the App, and needs a person present to confirm it.",
+    },
+    Never {
+        audit: "S-P",
+        kind: PersonsOwn,
+        matches: NeverMatch::RouteWith { prefix: "/cli/app/compat/set", method: POST, key: "key", value: "origins" },
+        reason: "Turning this on widens who reaches the App, and needs a person present to confirm it.",
+    },
     // Reports to the product team: the person's own say over what agents
     // send (`send-feedback`, 0.46.18).
     code("C-310", PersonsOwn, "agents_off", "Your person turned off reports from agents to the product team; that is their own choice."),
@@ -360,6 +420,9 @@ pub(crate) fn never_for(req: &Refused<'_>) -> Option<&'static Never> {
             req.path.starts_with(prefix)
                 && method_ok(method, req.method)
                 && request_value(req, key).is_some_and(|v| v.eq_ignore_ascii_case(value))
+        }
+        NeverMatch::RouteAnyKey { prefix, method, keys } => {
+            req.path.starts_with(prefix) && method_ok(method, req.method) && keys.iter().any(|k| request_value(req, k).is_some())
         }
         NeverMatch::Code(c) => code == Some(c),
         NeverMatch::OtherWorkspace => other_workspace(req),

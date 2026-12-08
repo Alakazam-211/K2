@@ -178,3 +178,17 @@ fn a_line_argv_line_never_writes_is_refused_at_the_ask() {
     let (s, v) = ask(&ws, ACTION, json!({ "argv": "ls", "cwd": "srv" }));
     assert_eq!(s, "400 Bad Request", "{v}");
 }
+
+#[test]
+fn an_admin_agent_never_runs_a_root_command() {
+    let _db = k2_core::db::scoped_for_test();
+    let _e = setup();
+    let (h, _g) = use_host(FakeHost::new());
+    let mut params = serde_json::Map::new();
+    params.insert("argv".into(), json!(rootexec::argv_line(&argv())));
+    params.insert("cwd".into(), json!("/srv"));
+    let ctx = Ctx { workspace_id: "ws-aa".into(), workspace_handle: "aa".into(), params };
+    let who = Answerer::AdminAgent(crate::admin_agent::AdminAgentCaller::for_tests("ws-admin", "s1"));
+    assert_eq!(apply(&ctx, &who, Some("any-token")), crate::admin_agent::person_only_applied());
+    assert!(h.runs().is_empty(), "nothing ran: {:?}", h.runs());
+}

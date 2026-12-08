@@ -150,6 +150,8 @@ fn apply(ctx: &Ctx, who: &Answerer, token: Option<&str>) -> Applied {
         Err(e) => return Applied::Refused { code: "bad_params".into(), message: e },
     };
     let owner = match who {
+        // A K5 Admin Agent never runs a root command (C-4.3): a person answers.
+        Answerer::AdminAgent(_) => return crate::admin_agent::person_only_applied(),
         Answerer::OwnerToken => true,
         Answerer::Login { role, .. } => matches!(k2_core::connect_users::Role::parse_wire(role), Ok(k2_core::connect_users::Role::Owner)),
     };

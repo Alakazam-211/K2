@@ -3,6 +3,12 @@
 User-facing highlights of recent updates. Developer-facing per-version notes
 live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
+## 0.47.2 — Switching from K2 finishes
+
+### Switching from K2
+- **Switching an existing K2 to K5 now finishes.** In 0.47.1 the switch started, then put everything back the way it was and K2 stayed in charge, because K5 couldn't find its handover helper, the part that receives K2's handover. K5 now finds it, and the release checks every K5 it builds for it.
+- If a switch ever doesn't finish, K5 now saves the reason in a file, `last-switch-error.json` in K5's support folder (on a Mac, `~/Library/Application Support/dev.k5.app`), so it can be read even when K5 was opened from Finder.
+
 ## 0.47.1 — Switching from K2 works
 
 ### Switching from K2

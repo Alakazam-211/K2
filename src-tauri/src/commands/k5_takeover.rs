@@ -14,6 +14,9 @@
 
 use std::path::PathBuf;
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use k2_client::takeover::switch_error::SwitchError;
+
 use serde::Serialize;
 
 #[derive(Debug, Clone, Serialize)]
@@ -49,10 +52,31 @@ fn parts_missing(why: &str) -> String {
     format!("Get the latest {} from {} and try again. ({why})", k2_client::brand::PRODUCT_NAME, k2_client::brand::PUBLIC_SITE.trim_start_matches("https://"))
 }
 
-/// This app's own programs: the app, its daemon, its command (the shell
-/// CLI's file, `cli/k2` in every brand: k2_client::bundled_script; 0.47.0
-/// looked for `cli/k5`, which no bundle has).
-#[cfg(not(target_os = "linux"))]
+/// A Mac app's own parts: the bundle (`/Applications/K5.app`, never its
+/// program: 0.47.1 passed `Contents/MacOS/k2`, so the handover helper's
+/// path never existed and every switch rolled back), its daemon, its
+/// command (the shell CLI's file, `cli/k2` in every brand:
+/// k2_client::bundled_script; 0.47.0 looked for `cli/k5`, which no bundle
+/// has). k2_client::takeover::entry::mac_parts_for_exe.
+#[cfg(target_os = "macos")]
+fn this_mac_parts() -> Result<k2_client::takeover::entry::MacParts, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    if k2_client::daemon_lifecycle::is_transient_exe_location(&exe) {
+        return Err("this app runs from a temporary place; install it first".into());
+    }
+    k2_client::takeover::entry::mac_parts_for_exe(&exe).map_err(|why| parts_missing(&why))
+}
+
+/// This app's own parts as the takeover takes them: the app (the bundle on
+/// a Mac), its daemon, its command.
+#[cfg(target_os = "macos")]
+fn this_install() -> Result<(PathBuf, PathBuf, PathBuf), String> {
+    let p = this_mac_parts()?;
+    Ok((p.app, p.daemon, p.cli))
+}
+
+/// Another Unix (no takeover there): the program, as before.
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn this_install() -> Result<(PathBuf, PathBuf, PathBuf), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let daemon = k2_client::daemon_lifecycle::bundled_daemon_path(&exe)
@@ -82,15 +106,32 @@ pub const SWITCH_PARTS_FLAG: &str = "--check-switch-parts";
 /// `<app's program> --check-switch-parts`: this app's own parts, found the
 /// way the switch finds them ([`this_install`]), one `<part>\t<path>` line
 /// each, exit 0; or the reason, exit 1. `None` without the flag. Runs before
-/// anything starts (as `--version`), reads only.
+/// anything starts (as `--version`), reads only. On a Mac `app` is the
+/// bundle and `helper` the handover helper's program at the path the
+/// takeover derives from it, which must be there (0.47.2).
 pub fn switch_parts_output(args: &[String]) -> Option<(String, i32)> {
     if !args.iter().skip(1).any(|a| a == SWITCH_PARTS_FLAG) {
         return None;
     }
-    Some(match this_install() {
-        Ok((app, daemon, cli)) => (format!("app\t{}\ndaemon\t{}\ncli\t{}", app.display(), daemon.display(), cli.display()), 0),
+    #[cfg(target_os = "macos")]
+    let found = this_mac_parts().and_then(|p| {
+        let helper = p.handover_helper().map_err(|why| parts_missing(&why))?;
+        Ok(switch_parts_lines(&p.app, &p.daemon, &p.cli, Some(&helper)))
+    });
+    #[cfg(not(target_os = "macos"))]
+    let found = this_install().map(|(app, daemon, cli)| switch_parts_lines(&app, &daemon, &cli, None));
+    Some(match found {
+        Ok(lines) => (lines, 0),
         Err(why) => (format!("refused\t{why}"), 1),
     })
+}
+
+fn switch_parts_lines(app: &std::path::Path, daemon: &std::path::Path, cli: &std::path::Path, helper: Option<&std::path::Path>) -> String {
+    let mut s = format!("app\t{}\ndaemon\t{}\ncli\t{}", app.display(), daemon.display(), cli.display());
+    if let Some(h) = helper {
+        s.push_str(&format!("\nhelper\t{}", h.display()));
+    }
+    s
 }
 
 #[cfg(target_os = "linux")]
@@ -98,13 +139,14 @@ fn start_blocking(password: Option<&[u8]>) -> Result<TakeoverAnswer, String> {
     // An AppImage (its mount `/tmp/.mount_*` goes away with the app) is
     // refused in this_install: K5's daemon unit must name a program that
     // stays.
-    let (app, daemon, cli) = this_install()?;
+    let (app, daemon, cli) = this_install().inspect_err(|why| record_failure(Some(SwitchError::before_the_engine(why))))?;
     let ctx = k2_client::takeover::entry::FirstLaunch { this_app: &app, this_daemon: &daemon, this_cli: &cli, version: env!("CARGO_PKG_VERSION") };
     let unit = format!("{}-daemon.service", k2_client::brand::machine::UNIT_PREFIX);
     // The one prompt: the person's login password, before anything changes.
     let report = k2_client::takeover::entry::confirmed(password, &k2_client::k5_bridge::person::check_login_password, || {
         k2_client::takeover::entry::run_on_linux(&ctx, &unit)
     })?;
+    record_failure(SwitchError::from_outcome(&report.outcome));
     Ok(answer(&report.outcome))
 }
 
@@ -112,8 +154,12 @@ fn start_blocking(password: Option<&[u8]>) -> Result<TakeoverAnswer, String> {
 /// asks nothing more here.
 #[cfg(target_os = "macos")]
 fn start_blocking(_password: Option<&[u8]>) -> Result<TakeoverAnswer, String> {
-    let (app, daemon, cli) = this_install()?;
-    let ctx = k2_client::takeover::entry::FirstLaunch { this_app: &app, this_daemon: &daemon, this_cli: &cli, version: env!("CARGO_PKG_VERSION") };
+    // The bundle, never its program (0.47.2), and the handover helper at
+    // the path the takeover derives from it, before anything changes.
+    let parts = this_mac_parts()
+        .and_then(|p| p.handover_helper().map(|_| p).map_err(|why| parts_missing(&why)))
+        .inspect_err(|why| record_failure(Some(SwitchError::before_the_engine(why))))?;
+    let ctx = parts.first_launch(env!("CARGO_PKG_VERSION"));
     // PRD 4.3: only once K2 0.46.20 has armed the handover (its socket is
     // there, in the user record's home); else the person finishes it in K2.
     let home = k2_client::k5_bridge::real_home::real_user_home().ok_or("this user has no home in the user record")?;
@@ -121,7 +167,23 @@ fn start_blocking(_password: Option<&[u8]>) -> Result<TakeoverAnswer, String> {
         return Ok(TakeoverAnswer { outcome: "nothing", detail: "Finish the switch in K2: open K2, then Download K5. It uses this copy.".into() });
     }
     // The receiver's two steps on K5 Handover.app (the receiver lane).
-    Ok(answer(&k2_client::takeover::entry::run_on_mac_with_handover(&ctx).outcome))
+    let report = k2_client::takeover::entry::run_on_mac_with_handover(&ctx);
+    record_failure(SwitchError::from_outcome(&report.outcome));
+    Ok(answer(&report.outcome))
+}
+
+/// A switch that didn't finish: its step and error on stderr and in K5's
+/// support folder (`last-switch-error.json`, 0600; 0.47.2), so a K5 opened
+/// from Finder, whose stderr goes nowhere, leaves a readable reason. Step
+/// names and the engine's error text only.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn record_failure(e: Option<SwitchError>) {
+    let Some(e) = e else { return };
+    eprintln!("[k5-takeover] the switch didn't finish: {} at {}: {}", e.outcome, e.step.as_deref().unwrap_or("the start"), e.error);
+    match k2_client::takeover::switch_error::write(&e, env!("CARGO_PKG_VERSION")) {
+        Ok(path) => eprintln!("[k5-takeover] written to {}", path.display()),
+        Err(why) => eprintln!("[k5-takeover] the reason couldn't be written: {why}"),
+    }
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
@@ -198,6 +260,8 @@ pub fn recover_at_launch() {
     if let Some(r) = &report {
         let a = answer(&r.outcome);
         eprintln!("[boot] an interrupted switch to K5 was recovered: {} {}", a.outcome, a.detail);
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        record_failure(SwitchError::from_outcome(&r.outcome));
     }
     let flag = match k2_client::k5_bridge::real_home::real_user_home() {
         Some(home) => k2_client::k5_bridge::pending::pending_in(&home),

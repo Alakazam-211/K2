@@ -10,7 +10,7 @@
 //! 12.3.7 MUST 4): the user home from the user record
 //! (`k5_bridge::real_home`), never `HOME` or `XDG_STATE_HOME`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::hooks::HandStep;
 use super::plan::OwnIds;
@@ -36,6 +36,77 @@ pub struct FirstLaunch<'a> {
     pub this_cli: &'a Path,
     /// This app's version (`0.47.0`).
     pub version: &'a str,
+}
+
+/// The handover helper's program file (`scripts/macos-handover-helper-app.sh`).
+pub const HANDOVER_EXE: &str = "k5-handover";
+
+/// The handover helper's program inside the Mac app bundle `app`:
+/// `<app>/Contents/Helpers/K5 Handover.app/Contents/MacOS/k5-handover`.
+pub fn handover_helper_in(app: &Path) -> PathBuf {
+    app.join("Contents").join("Helpers").join(crate::k5_bridge::peer::RECEIVER_BUNDLE).join("Contents").join("MacOS").join(HANDOVER_EXE)
+}
+
+/// A Mac app's bundle from its own program (0.47.2): `<X>.app` for
+/// `<X>.app/Contents/MacOS/<program>`, what [`FirstLaunch::this_app`] must
+/// be on a Mac. 0.47.1 passed the program itself, so the helper's path
+/// ([`handover_helper_in`]) never existed and every switch rolled back.
+/// Any other shape is refused: a guess would name the wrong bundle.
+pub fn mac_app_bundle(exe: &Path) -> Result<PathBuf, String> {
+    crate::daemon_lifecycle::app_contents_of_bundle_exe(exe)
+        .and_then(Path::parent)
+        .map(Path::to_path_buf)
+        .ok_or_else(|| format!("{} isn't an app's program (<name>.app/Contents/MacOS/<program>)", exe.display()))
+}
+
+impl FirstLaunch<'_> {
+    /// The handover helper the Mac takeover starts, inside [`Self::this_app`].
+    pub fn handover_helper(&self) -> PathBuf {
+        handover_helper_in(self.this_app)
+    }
+}
+
+/// A Mac app's own parts, found from its program as the switch uses them
+/// (0.47.2): the bundle (never the program), the daemon nested in it and
+/// the shell CLI (`k2_client::bundled_script`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MacParts {
+    /// `<X>.app` ([`mac_app_bundle`]).
+    pub app: PathBuf,
+    /// `<X>.app/Contents/Helpers/<daemon app>/Contents/MacOS/k2-daemon`.
+    pub daemon: PathBuf,
+    /// `<X>.app/Contents/Resources/_up_/cli/k2`.
+    pub cli: PathBuf,
+}
+
+impl MacParts {
+    /// The takeover's view of this app.
+    pub fn first_launch<'a>(&'a self, version: &'a str) -> FirstLaunch<'a> {
+        FirstLaunch { this_app: &self.app, this_daemon: &self.daemon, this_cli: &self.cli, version }
+    }
+
+    /// The handover helper's program at the path the takeover derives
+    /// ([`FirstLaunch::handover_helper`]), or why it isn't there.
+    pub fn handover_helper(&self) -> Result<PathBuf, String> {
+        let helper = self.first_launch("").handover_helper();
+        if helper.is_file() {
+            Ok(helper)
+        } else {
+            Err(format!("this app's handover helper isn't in it ({})", helper.display()))
+        }
+    }
+}
+
+/// [`MacParts`] for the app whose program is `exe`; a part that isn't
+/// there is refused with which one.
+pub fn mac_parts_for_exe(exe: &Path) -> Result<MacParts, String> {
+    let app = mac_app_bundle(exe)?;
+    let daemon = crate::daemon_lifecycle::nested_daemon_path(&app.join("Contents"));
+    if !daemon.is_file() {
+        return Err("this app's daemon isn't beside it".into());
+    }
+    let cli = crate::bundled_script::bundled_script_for_exe(exe).ok_or("this app's command isn't beside it")?;
+    Ok(MacParts { app, daemon, cli })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -170,14 +241,7 @@ pub fn run_on_mac_with_handover(ctx: &FirstLaunch<'_>) -> Report {
 #[cfg(target_os = "macos")]
 fn with_mac_handover<R>(ctx: &FirstLaunch<'_>, f: impl FnOnce(Vec<&dyn HandStep>) -> R) -> R {
     use super::handover_hooks::{Handover, HelperPipe};
-    let exe = ctx
-        .this_app
-        .join("Contents")
-        .join("Helpers")
-        .join(crate::k5_bridge::peer::RECEIVER_BUNDLE)
-        .join("Contents")
-        .join("MacOS")
-        .join("k5-handover");
+    let exe = ctx.handover_helper();
     let spawn = move || -> Result<Box<dyn HelperPipe>, String> {
         crate::k5_bridge::receive::control::HelperClient::spawn(&exe)
             .map(|c| Box::new(c) as Box<dyn HelperPipe>)

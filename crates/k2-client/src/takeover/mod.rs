@@ -43,6 +43,7 @@ pub mod plan;
 pub mod reads;
 #[cfg(unix)]
 pub mod real_os;
+pub mod switch_error;
 
 // Unix paths throughout (`/Users/p/.k2`).
 #[cfg(all(test, unix))]
@@ -51,6 +52,8 @@ mod fake;
 mod tests;
 #[cfg(all(test, unix))]
 mod real_os_tests;
+#[cfg(all(test, unix))]
+mod bundle_tests;
 
 use std::path::{Path, PathBuf};
 

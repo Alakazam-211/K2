@@ -16,7 +16,9 @@
 # 2. scripts/lib/bundled-script-check.sh, release.sh's Step 3 check, on fake
 #    apps: a good one passes; the 0.47.0 mismatch the other way round (the
 #    script only at _up_/cli/k5), another release's script, a link, and in
-#    brand k5 a switch lookup that refuses or names another file, each fail.
+#    brand k5 a switch lookup that refuses or names another file, each fail;
+#    0.47.2: a K5 app without its handover helper, and a lookup naming the
+#    program as the app or no helper (0.47.1), each fail.
 #
 # Hermetic: temp folders, no network, each brand named here (a
 # K2_BRAND_DIR in the caller's environment is not read). Needs node and
@@ -78,26 +80,39 @@ done
 
 echo "── 2. the release check on fake apps ──"
 VERSION="$(grep -m1 '"version"' src-tauri/tauri.conf.json | sed 's/.*: *"\([^"]*\)".*/\1/')"
-# make_app <dir> <brand-id>: an app as tauri builds it, the script at PLACE.
+RECEIVER_BUNDLE="$(sed -n 's/^pub const RECEIVER_BUNDLE: &str = "\(.*\)";$/\1/p' crates/k2-client/src/k5_bridge/peer.rs)"
+HANDOVER_EXE="$(sed -n 's/^pub const HANDOVER_EXE: &str = "\(.*\)";$/\1/p' crates/k2-client/src/takeover/entry.rs)"
+[ "$RECEIVER_BUNDLE" = "K5 Handover.app" ] && [ "$HANDOVER_EXE" = k5-handover ] || { echo "can't read RECEIVER_BUNDLE / HANDOVER_EXE" >&2; exit 1; }
+HELPER_PLACE="Contents/Helpers/$RECEIVER_BUNDLE/Contents/MacOS/$HANDOVER_EXE"
+# make_app <dir> <brand-id>: an app as tauri builds it, the script at PLACE
+# and K5's handover helper at HELPER_PLACE.
 make_app() {
     local app="$1"
-    mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/${PLACE%/*}" "$app/Contents/Helpers/X Daemon.app/Contents/MacOS"
+    mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/${PLACE%/*}" "$app/Contents/Helpers/X Daemon.app/Contents/MacOS" "$app/${HELPER_PLACE%/*}"
     printf '#!/bin/bash\n# CLI\nK2_CLI_VERSION="%s"\n' "$VERSION" > "$app/Contents/Resources/$PLACE"
     chmod 755 "$app/Contents/Resources/$PLACE"
     printf 'daemon\n' > "$app/Contents/Helpers/X Daemon.app/Contents/MacOS/k2-daemon"
+    printf '#!/bin/bash\n' > "$app/$HELPER_PLACE"
+    chmod 755 "$app/$HELPER_PLACE"
 }
 # fake_lookup <app> <mode>: the app's program, answering --check-switch-parts
-# as the switch's lookup would (good), refusing (refused), or naming another
-# file (elsewhere).
+# as the switch's lookup does (good: the bundle as the app, and the helper),
+# refusing (refused), naming another file (elsewhere), naming the program
+# as the app (exe-app: 0.47.1), or naming no helper (no-helper: 0.47.1).
 fake_lookup() {
     local app="$1" mode="$2"
     cat > "$app/Contents/MacOS/k2" <<EOF
 #!/bin/bash
 [ "\$1" = --check-switch-parts ] || exit 9
 here="\$(cd "\$(dirname "\$0")/.." && pwd -P)"
+bundle="\$(cd "\$here/.." && pwd -P)"
+d="\$here/Helpers/X Daemon.app/Contents/MacOS/k2-daemon"
+h="\$bundle/$HELPER_PLACE"
 case "$mode" in
-    good) printf 'app\t%s\ndaemon\t%s\ncli\t%s\n' "\$here/MacOS/k2" "\$here/Helpers/X Daemon.app/Contents/MacOS/k2-daemon" "\$here/Resources/$PLACE" ;;
-    elsewhere) printf 'app\t%s\ndaemon\t%s\ncli\t%s\n' "\$here/MacOS/k2" "\$here/Helpers/X Daemon.app/Contents/MacOS/k2-daemon" "\$here/Resources/_up_/cli/k5" ;;
+    good) printf 'app\t%s\ndaemon\t%s\ncli\t%s\nhelper\t%s\n' "\$bundle" "\$d" "\$here/Resources/$PLACE" "\$h" ;;
+    elsewhere) printf 'app\t%s\ndaemon\t%s\ncli\t%s\nhelper\t%s\n' "\$bundle" "\$d" "\$here/Resources/_up_/cli/k5" "\$h" ;;
+    exe-app) printf 'app\t%s\ndaemon\t%s\ncli\t%s\nhelper\t%s\n' "\$here/MacOS/k2" "\$d" "\$here/Resources/$PLACE" "\$here/MacOS/k2/$HELPER_PLACE" ;;
+    no-helper) printf 'app\t%s\ndaemon\t%s\ncli\t%s\n' "\$bundle" "\$d" "\$here/Resources/$PLACE" ;;
     refused) printf "refused\tGet the latest K5 from k5.dev and try again. (this app's command isn't beside it)\n"; exit 1 ;;
 esac
 EOF
@@ -118,7 +133,32 @@ for b in k2 k5; do
     fake_lookup "$WORK/good-$b.app" good
     check "$b" "$WORK/good-$b.app" && ok "brand $b: a good app passes" || bad "brand $b: a good app fails: $(cat "$WORK/check.out")"
 done
-grep -q "its switch finds it and its daemon" "$WORK/check.out" && ok "brand k5's check ran the switch's lookup" || bad "brand k5's check didn't run the lookup: $(cat "$WORK/check.out")"
+grep -q "its switch finds it, its daemon and its handover helper, with the bundle as the app" "$WORK/check.out" && ok "brand k5's check ran the switch's lookup" || bad "brand k5's check didn't run the lookup: $(cat "$WORK/check.out")"
+
+# 0.47.2: the handover helper where the takeover derives it from the bundle.
+make_app "$WORK/nohelper.app"
+fake_lookup "$WORK/nohelper.app" good
+rm "$WORK/nohelper.app/$HELPER_PLACE"
+for mode in "" --static; do
+    if check k5 "$WORK/nohelper.app" $mode; then bad "brand k5: an app without its handover helper passes ($mode)"; else
+        grep -q "has no handover helper at $HELPER_PLACE" "$WORK/check.out" && ok "brand k5: an app without its handover helper fails ${mode:-(lookup)}" || bad "wrong reason: $(cat "$WORK/check.out")"
+    fi
+done
+check k2 "$WORK/nohelper.app" && ok "brand k2's app needs no handover helper" || bad "brand k2's app without the helper fails: $(cat "$WORK/check.out")"
+make_app "$WORK/helperdir.app"
+fake_lookup "$WORK/helperdir.app" good
+chmod 644 "$WORK/helperdir.app/$HELPER_PLACE"
+check k5 "$WORK/helperdir.app" --static && bad "a handover helper that isn't executable passes" || ok "a handover helper that isn't executable fails"
+make_app "$WORK/exeapp.app"
+fake_lookup "$WORK/exeapp.app" exe-app
+if check k5 "$WORK/exeapp.app"; then bad "a lookup naming the program as the app (0.47.1) passes"; else
+    grep -q "not the bundle" "$WORK/check.out" && ok "a lookup naming the program as the app (0.47.1) fails" || bad "wrong reason: $(cat "$WORK/check.out")"
+fi
+make_app "$WORK/nohelperline.app"
+fake_lookup "$WORK/nohelperline.app" no-helper
+if check k5 "$WORK/nohelperline.app"; then bad "a lookup naming no handover helper passes"; else
+    grep -q "the switch's handover helper is ''" "$WORK/check.out" && ok "a lookup naming no handover helper fails" || bad "wrong reason: $(cat "$WORK/check.out")"
+fi
 
 # 0.47.0 the other way round: the script only under the command's name.
 make_app "$WORK/k5name.app"

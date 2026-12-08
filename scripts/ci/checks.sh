@@ -83,6 +83,8 @@ part_web() {
     step "Linux build gate on K2 Compute (stubbed)"; bash tests/packaging/linux-gate.sh
     step "Release gates on K2 Compute (stubbed)";  bash tests/packaging/release-gates.sh
     step "release.sh refuses K5_REHEARSAL";         bash tests/packaging/release-refuses-rehearsal.sh
+    step "brand k5's root-helper installer: dl.k5.dev first, GitHub fallback"; bash tests/packaging/root-helper-k5-fallback.sh
+    step "brand k5's install-mail-helper.sh: dl.k5.dev first, GitHub fallback"; bash tests/packaging/mail-helper-k5-fallback.sh
     step "release.sh waits + Step 0.5 env (stubbed)"; bash tests/packaging/release-wait-and-preflight.sh
     step "macOS sidecars build once (stubbed)";    bash tests/packaging/build-once.sh
     step "Release path maps and build-path gate";  bash tests/packaging/build-paths.sh

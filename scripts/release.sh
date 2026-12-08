@@ -3222,6 +3222,12 @@ if [ "$RELEASE_BRAND_ID" = k5 ]; then
     bash "$PROJECT_DIR/scripts/brand/root-helper-copy.sh" "$DIST_DIR/install-root-helper.sh" \
         || { echo "FATAL: brand k5's install-root-helper.sh could not be made (above)" >&2; exit 1; }
     ASSETS+=("$DIST_DIR/install-root-helper.sh")
+    # ...and the one-train wrapper around it, install-mail-helper.sh, with the
+    # same rule (scripts/brand/mail-helper-copy.sh; 0.47.0's still fetched the
+    # installer from GitHub). daemon-binaries.yml uploads the same bytes.
+    bash "$PROJECT_DIR/scripts/brand/mail-helper-copy.sh" "$DIST_DIR/install-mail-helper.sh" \
+        || { echo "FATAL: brand k5's install-mail-helper.sh could not be made (above)" >&2; exit 1; }
+    ASSETS+=("$DIST_DIR/install-mail-helper.sh")
 fi
 # Compute mode: every staged file (node, root helper and engine with their
 # .sha256, x86_64 and, unless it fell back, aarch64; deb/rpm/AppImage,

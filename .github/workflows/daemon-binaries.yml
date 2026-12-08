@@ -421,7 +421,13 @@ jobs:
             K5_RH="$RUNNER_TEMP/k5-root-helper/install-root-helper.sh"
             K2_BRAND_DIR=brand/k5 bash scripts/brand/root-helper-copy.sh "$K5_RH"
             bash -n "$K5_RH"
-            gh release upload "$TAG" scripts/install-mail-helper.sh "$K5_RH" --clobber
+            # The wrapper too: brand k5's copy fetches the installer from
+            # dl.k5.dev first (scripts/brand/mail-helper-copy.sh), the bytes
+            # release.sh attached at Step 9.
+            K5_MH="$RUNNER_TEMP/k5-root-helper/install-mail-helper.sh"
+            K2_BRAND_DIR=brand/k5 bash scripts/brand/mail-helper-copy.sh "$K5_MH"
+            bash -n "$K5_MH"
+            gh release upload "$TAG" "$K5_MH" "$K5_RH" --clobber
             exit 0
           fi
           gh release upload "$TAG" scripts/install-mail-helper.sh scripts/install-root-helper.sh --clobber

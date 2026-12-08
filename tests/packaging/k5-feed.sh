@@ -45,7 +45,7 @@ cp -R "$ROOT/brand/k2" "$ROOT/brand/k5" "$R/brand/"
 # with the copy this checkout makes): the real maker and its source.
 mkdir -p "$R/scripts/brand"
 cp "$ROOT/scripts/install-root-helper.sh" "$R/scripts/"
-cp "$ROOT/scripts/brand/root-helper-copy.sh" "$R/scripts/brand/"
+cp "$ROOT/scripts/brand/root-helper-copy.sh" "$ROOT/scripts/brand/release-fallback.block" "$R/scripts/brand/"
 K2_BRAND_DIR=brand/k5 bash "$ROOT/scripts/brand/root-helper-copy.sh" "$WORK/k5-rh/install-root-helper.sh" >/dev/null
 minisign -G -W -p "$WORK/u2.pub" -s "$WORK/u2.key" >/dev/null 2>&1
 PUB="$(sed -n 2p "$WORK/u2.pub")"

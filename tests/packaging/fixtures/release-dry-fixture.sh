@@ -430,10 +430,11 @@ mkdir -p brand crates/k2-release-keys/src
 cp "$ROOT/scripts/k2-feed.sh" "$ROOT/scripts/brand-values.mjs" "$ROOT/scripts/install-daemon.sh" "$ROOT/scripts/provision-k2-server.sh" scripts/
 cp -R "$ROOT/brand/k2" "$ROOT/brand/k5" brand/
 # Brand k5's copy of the root helper's installer (Step 9 attaches it): the
-# real maker and the script it is made from.
+# real maker and the script it is made from; the same for the
+# install-mail-helper.sh wrapper (0.47.1), and the fetch block both share.
 mkdir -p scripts/brand
-cp "$ROOT/scripts/install-root-helper.sh" scripts/
-cp "$ROOT/scripts/brand/root-helper-copy.sh" scripts/brand/
+cp "$ROOT/scripts/install-root-helper.sh" "$ROOT/scripts/install-mail-helper.sh" scripts/
+cp "$ROOT/scripts/brand/root-helper-copy.sh" "$ROOT/scripts/brand/mail-helper-copy.sh" "$ROOT/scripts/brand/release-fallback.block" scripts/brand/
 cp "$ROOT/crates/k2-release-keys/src/lib.rs" crates/k2-release-keys/src/
 cat > scripts/ci/compute_release.py <<'EOF'
 import os, sys

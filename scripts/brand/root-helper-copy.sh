@@ -27,7 +27,9 @@
 #
 # The copy is made by exact replacements, each of which must match the
 # source exactly once (else this fails, writes nothing): the header's curl
-# line, the RELEASE_BASE default, the block after `fetch() { … }`, the three
+# line, the RELEASE_BASE default, the block after `fetch() { … }` (the text
+# of scripts/brand/release-fallback.block, which brand k5's
+# install-mail-helper.sh carries too: scripts/brand/mail-helper-copy.sh), the three
 # release fetches (fetch → fetch_release), and the provenance line. The
 # output depends only on the tree, so release.sh (Step 9) and
 # daemon-binaries.yml (the tag's upload job) make the same bytes, and
@@ -70,7 +72,7 @@ case "$BRAND_ID:$DOWNLOADS" in
         TMP_OUT="$(mktemp "$(dirname "$OUT")/.root-helper-copy.XXXXXX")"
         trap 'rm -f "$TMP_OUT"' EXIT
         python3 -I - "$SRC" "$TMP_OUT" "$DOWNLOADS" "$K2_RELEASE_REPO_DEFAULT" "$K2_RELEASE_REPO_NAMES" <<'PY'
-import re, sys
+import os, re, sys
 src, out, dl, repo, names = sys.argv[1:]
 text = open(src, encoding="utf-8").read()
 
@@ -94,156 +96,10 @@ if len(m) != 1:
 once(m[0], 'RELEASE_BASE="${K2_RELEASE_BASE:-%s}"' % dl)
 
 FETCH = 'fetch() { curl -fsSL --retry 3 --retry-delay 2 -o "$2" "$1"; }\n'
-BLOCK = r'''
-# ── Brand k5: the download host first, the GitHub release as the fallback ──
-# This copy was made by scripts/brand/root-helper-copy.sh for brand k5
-# (brand k2's is scripts/install-root-helper.sh as committed). A release
-# file is fetched from RELEASE_BASE (@DL@), <base>/v<version>/<file>.
-# Only when that host gives no answer (no connection, TLS or timeout error,
-# a body that broke off, HTTP 404 or 5xx) is the same file fetched from the
-# GitHub release, https://github.com/@REPO@/releases/download/v<version>/<file>.
-# Any other answer is refused, and so is a payload that fails the minisign
-# or sha256 check below: neither ever asks GitHub. The GitHub fetch follows
-# redirects one hop at a time, https only, and only to the release repo's
-# download paths (any of its names) or GitHub's asset hosts. The rule of the
-# app's and daemon's updaters (crates/k2-client/src/update_fallback.rs).
-# K2_RELEASE_BASE, when set, wins: no fallback for a base the person named.
-K2_FALLBACK_REPO="@REPO@"
-K2_FALLBACK_REPO_NAMES="@NAMES@"
-K2_FALLBACK_ORIGIN="https://github.com"
-K2_FALLBACK_ASSET_ORIGINS="https://objects.githubusercontent.com https://release-assets.githubusercontent.com"
-K2_FALLBACK_MAX_REDIRS=5
-K2_FETCH_PROTO="=https"
-K2_FALLBACK_BASE=""
-FB_DL_N=0
-FB_GH_N=0
-FB_SOURCES=""
-if [ -z "${K2_RELEASE_BASE:-}" ]; then
-	# Hermetic tests only (ignored unless K2_INSTALL_ROOT is set): local
-	# stand-ins for the download host, GitHub and its asset host, on http.
-	if [ -n "$DEST_ROOT" ] && [ -n "${K2_TEST_DL_BASE:-}${K2_TEST_GITHUB_ORIGIN:-}${K2_TEST_GITHUB_ASSET_ORIGIN:-}" ]; then
-		RELEASE_BASE="${K2_TEST_DL_BASE:-$RELEASE_BASE}"
-		K2_FALLBACK_ORIGIN="${K2_TEST_GITHUB_ORIGIN:-$K2_FALLBACK_ORIGIN}"
-		K2_FALLBACK_ASSET_ORIGINS="${K2_TEST_GITHUB_ASSET_ORIGIN:-$K2_FALLBACK_ASSET_ORIGINS}"
-		K2_FETCH_PROTO="=http,https"
-	fi
-	K2_FALLBACK_BASE="$K2_FALLBACK_ORIGIN/$K2_FALLBACK_REPO/releases/download"
-fi
-
-# fb_tag_ok <tag>: a release tag, v<digit>… (never latest or a feed tag).
-fb_tag_ok() { [[ "$1" =~ ^v[0-9][A-Za-z0-9.-]*$ ]]; }
-# fb_segment_ok <name>: one path segment with nothing to resolve.
-fb_segment_ok() { [[ "$1" =~ ^[A-Za-z0-9._+-]+$ ]] && [ "$1" != . ] && [ "$1" != .. ]; }
-
-# fb_url_ok <url>: one the fallback fetches or follows a redirect to: on
-# GitHub's asset hosts, or <origin>/<a repo name>/releases/download/<tag>/<file>
-# with <tag> a release tag or k5-feed, and no query or fragment. Each origin
-# ends at its host, so a port, a name before an @, http or another host
-# never matches.
-fb_url_ok() {
-	local u="$1" o r rest tail tag file
-	for o in $K2_FALLBACK_ASSET_ORIGINS; do
-		case "$u" in "$o"/*) return 0 ;; esac
-	done
-	case "$u" in "$K2_FALLBACK_ORIGIN"/*) ;; *) return 1 ;; esac
-	rest="${u#"$K2_FALLBACK_ORIGIN"/}"
-	case "$rest" in *[?#]*) return 1 ;; esac
-	for r in $K2_FALLBACK_REPO_NAMES; do
-		case "$rest" in "$r/releases/download/"*) ;; *) continue ;; esac
-		tail="${rest#"$r/releases/download/"}"
-		tag="${tail%%/*}"
-		file="${tail#*/}"
-		[ "$tag/$file" = "$tail" ] || continue
-		{ fb_tag_ok "$tag" || [ "$tag" = k5-feed ]; } && fb_segment_ok "$file" && return 0
-	done
-	return 1
-}
-
-# fb_where <url>: its scheme and host, printable characters only.
-fb_where() {
-	local w
-	case "$1" in
-		*://*) w="${1#*://}"; w="${1%%://*}://${w%%[/?#]*}" ;;
-		*) w="${1%%[/?#]*}" ;;
-	esac
-	printf '%s' "$w" | LC_ALL=C tr -cd '[:graph:]'
-}
-
-# fb_dl_fetch <url> <file>: GET from the download host. 0: an answer to
-# take (2xx; the checks below still decide); 1: no answer (a curl failure,
-# HTTP 404 or 5xx); 2: an answer, refused (any other status). FB_WHY says
-# which.
-fb_dl_fetch() {
-	local code rc=0
-	code="$(curl -q -sS -L --proto "$K2_FETCH_PROTO" --proto-redir "$K2_FETCH_PROTO" --max-redirs 10 \
-		--retry 3 --retry-delay 2 --connect-timeout 20 -o "$2" -w '%{http_code}' "$1" 2>"$TMP/fb.err")" || rc=$?
-	if [ "$rc" != 0 ]; then
-		FB_WHY="no answer (curl exit $rc: $(head -c 200 "$TMP/fb.err" | tr '\n' ' '))"
-		return 1
-	fi
-	case "$code" in
-		2[0-9][0-9]) return 0 ;;
-		404|5[0-9][0-9]) FB_WHY="HTTP $code"; return 1 ;;
-		*) FB_WHY="HTTP $code"; return 2 ;;
-	esac
-}
-
-# fb_github_fetch <url> <file>: GET from the GitHub release, each redirect
-# followed only after fb_url_ok, at most K2_FALLBACK_MAX_REDIRS. 1: curl
-# failed (its line on stderr); 2: refused (nothing was sent there).
-fb_github_fetch() {
-	local u="$1" f="$2" n=0 next
-	fb_url_ok "$u" || { log "ERROR: $(fb_where "$u") is not the release repo's GitHub release; nothing was sent there"; return 2; }
-	while :; do
-		next="$(curl -q --no-location --proto "$K2_FETCH_PROTO" -fsS --retry 3 --retry-delay 2 --connect-timeout 20 \
-			-o "$f" -w '%{redirect_url}' "$u")" || return 1
-		[ -n "$next" ] || return 0
-		n=$((n + 1))
-		if [ "$n" -gt "$K2_FALLBACK_MAX_REDIRS" ]; then
-			log "ERROR: GitHub redirected more than $K2_FALLBACK_MAX_REDIRS times (the last to $(fb_where "$next")); stopped there"
-			return 2
-		fi
-		if ! fb_url_ok "$next"; then
-			log "ERROR: GitHub redirected to $(fb_where "$next"), which is not the release repo or GitHub's asset hosts; nothing was sent there"
-			return 2
-		fi
-		u="$next"
-	done
-}
-
-# fetch_release <url> <file>: a release file. With K2_RELEASE_BASE set,
-# exactly fetch. Else the download host, and only when it gives no answer,
-# the same file from the GitHub release. A refused answer stops the install.
-fetch_release() {
-	local url="$1" f="$2" rest tag file gh rc=0
-	if [ -z "$K2_FALLBACK_BASE" ]; then
-		fetch "$url" "$f"
-		return
-	fi
-	fb_dl_fetch "$url" "$f" || rc=$?
-	case "$rc" in
-		0)
-			FB_DL_N=$((FB_DL_N + 1))
-			log "fetched ${url##*/} from $(fb_where "$url")"
-			return 0 ;;
-		2)
-			die "$url answered $FB_WHY: refused. Only no answer (no connection, HTTP 404 or 5xx) falls back to the GitHub release; nothing was installed." ;;
-	esac
-	rest="${url#"$RELEASE_BASE"/}"
-	tag="${rest%%/*}"
-	file="${rest#*/}"
-	if [ "$rest" = "$url" ] || [ "$tag/$file" != "$rest" ] || ! fb_tag_ok "$tag" || ! fb_segment_ok "$file"; then
-		log "$url: $FB_WHY, and it is not a release file this can fetch from GitHub"
-		return 1
-	fi
-	gh="$K2_FALLBACK_BASE/$tag/$file"
-	log "$(fb_where "$url") gave no answer for $file ($FB_WHY); fetching the same file from the GitHub release: $gh"
-	rm -f "$f"
-	fb_github_fetch "$gh" "$f" || { log "the GitHub fallback failed too: $gh"; return 1; }
-	FB_GH_N=$((FB_GH_N + 1))
-	log "fetched $file from the GitHub release (fallback)"
-}
-'''
+with open(os.path.join(os.path.dirname(src), "brand", "release-fallback.block"), encoding="utf-8") as f:
+    BLOCK = "\n" + f.read().split("# ---- block ----\n", 1)[1]
+BLOCK = BLOCK.replace("@MAKER@", "scripts/brand/root-helper-copy.sh").replace("@SOURCE@", "scripts/install-root-helper.sh").replace(
+    "@CHECKS@", "# Any other answer is refused, and so is a payload that fails the minisign\n# or sha256 check below: neither ever asks GitHub. ")
 BLOCK = BLOCK.replace("@DL@", dl).replace("@REPO@", repo).replace("@NAMES@", names)
 once(FETCH, FETCH + BLOCK)
 

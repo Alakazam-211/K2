@@ -22,8 +22,7 @@
 //! matches), never by glob. Every file already in /etc/sudoers.d, and
 //! /etc/sudoers, is hashed before and after and must be byte-identical.
 //! A failed cleanup or check fails the test. It refuses a box that runs
-//! k2-node, or has a provisioned K2 daemon unless
-//! `K2_SUDO_ROOT_E2E_ALLOW_DAEMON_HOST` names that very host.
+//! k2-node or has a provisioned K2 daemon, with no override.
 #![cfg(target_os = "linux")]
 
 use std::collections::BTreeMap;
@@ -41,8 +40,6 @@ use k2_root_proto::rootexec as rx;
 use sha2::{Digest, Sha256};
 
 const ENV_GATE: &str = "K2_SUDO_ROOT_E2E";
-/// One of our own boxes that runs a test daemon, named exactly (its hostname).
-const ALLOW_DAEMON_HOST: &str = "K2_SUDO_ROOT_E2E_ALLOW_DAEMON_HOST";
 
 /// Everything this run creates, recorded before it is created.
 #[derive(Default)]
@@ -89,21 +86,10 @@ fn preflight() {
     assert_eq!(std::env::var(ENV_GATE).as_deref(), Ok("1"), "set {ENV_GATE}=1: this test makes a real user, sudoers files and scopes");
     // SAFETY: geteuid has no preconditions.
     assert_eq!(unsafe { libc::geteuid() }, 0, "run as root (sudo env {ENV_GATE}=1 …)");
-    for p in ["/usr/local/bin/k2-node", "/usr/bin/k2-node"] {
-        assert!(!std::path::Path::new(p).exists(), "refused: {p} exists: this is a compute node, not a throwaway box");
-    }
-    // A provisioned server is refused unless the run names this very host
-    // as one of ours with a test daemon (`--allow-daemon-host`): the test
-    // touches nothing of the daemon's (its own user, sudoers names and
-    // scopes only), but the name must match exactly.
-    if std::path::Path::new(DAEMON_TOML).exists() {
-        let host = std::fs::read_to_string("/proc/sys/kernel/hostname").expect("read the hostname");
-        let allowed = std::env::var(ALLOW_DAEMON_HOST).ok();
-        assert_eq!(
-            allowed.as_deref(),
-            Some(host.trim()),
-            "refused: {DAEMON_TOML} exists: a provisioned server, not a throwaway box (only a run that names this host in {ALLOW_DAEMON_HOST} goes on)"
-        );
+    // Never a compute node or a box with a K2 daemon (its root helper's
+    // state and sudoers are not ours to touch). No override.
+    for p in ["/usr/local/bin/k2-node", "/usr/bin/k2-node", DAEMON_TOML] {
+        assert!(!std::path::Path::new(p).exists(), "refused: {p} exists: this is a compute node or a provisioned server, not a throwaway box");
     }
     for p in [k2_root_proto::paths::VISUDO, lg::CHPASSWD, "/usr/bin/sudo", "/usr/bin/systemd-run", "/usr/sbin/useradd", "/usr/sbin/userdel"] {
         assert!(std::path::Path::new(p).exists(), "{p} is missing on this box");

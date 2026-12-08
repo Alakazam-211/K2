@@ -490,8 +490,15 @@ cmd_server_login() {
             raw="$(_sidecar_send POST /cli/server-login/agents-nopasswd "$body")"
             # The owner's own check, when the route asks for one and this is
             # the owner's own shell, outside any agent's session (as k2 desktop enable).
+            # A K2 shell tab acts as the login that opened it: the daemon
+            # asks for a check only in an Owner login's tab, and that check
+            # is the login's own sign-in password, which Settings takes. The
+            # vault socket refuses a K2 tab, and its
+            # check is the owner token's, never a login's, so say where.
             confirm="$(_server_login_confirm "${raw%$'\n'*}")"
-            if [ -n "$confirm" ] && ! _envn_any HOOK_SOCK HOOK_TOKEN && [ -S "$(_vault_sock)" ]; then
+            if [ -n "$confirm" ] && _envn_any HOOK_SOCK HOOK_TOKEN; then
+                echo "This tab acts as the Owner login that opened it, and turning this on needs that login's own sign-in password, which a ${_K2_PRODUCT_NAME} tab can't ask for. Turn it on in Settings → General: ${_K2_PRODUCT_NAME} asks for your password there. Nothing changed." >&2
+            elif [ -n "$confirm" ] && [ -S "$(_vault_sock)" ]; then
                 action="${confirm%% *}"
                 sid="${confirm#* }"
                 tok="$(_vault_confirm_token "$action" "$sid" "")" || exit 3

@@ -34,4 +34,11 @@ The agents' switch
   file K2 didn't write that gives the same is reported, never changed.
   Turning it on takes your own check, as other Settings that loosen do.
 
+Who can change it
+  The owner: with the owner token, or signed in as an Owner login. A K2
+  shell tab acts as the login that opened it: only an Owner's tab changes
+  setup, rotate or the agents' switch; an Admin's or a Member's tab only
+  reads status. In an Owner login's tab, turn the agents' switch on in
+  Settings → General, where K2 asks for your sign-in password.
+
 More: k2 study sudo

@@ -145,6 +145,11 @@ class H(BaseHTTPRequestHandler):
         if path == "/cli/sudo/cancel":
             return self._reply(200, {"ok": True, "id": b.get("id")})
         if path == "/cli/server-login/agents-nopasswd":
+            if b.get("on") and self.headers.get("Authorization") == "Bearer passport-owner-tab":
+                return self._reply(403, {"ok": False, "code": "vault_presence_required",
+                                         "message": "letting agents use sudo without a password needs a user check first",
+                                         "warning": "Agents will have full control of this server.",
+                                         "confirm": {"action": "agents-nopasswd", "secretId": "agents-nopasswd:on"}})
             if b.get("on"):
                 return self._reply(200, {"user": "k2", "passwordSet": True, "inVault": True, "sudoRule": False, "nopasswd": "on", "helper": True})
             return self._reply(200, {"user": "k2", "passwordSet": True, "inVault": True, "sudoRule": False, "nopasswd": "on-outside",
@@ -358,6 +363,18 @@ set +e
 k2s server-login setup >/dev/null 2>&1
 set -e
 [ "$(last_tok)" = "Bearer passport-9f1" ] && pass "server-login in a session sends the passport (the daemon refuses an agent)" || bad "server-login credential: $(last_tok)"
+# A K2 shell tab an Owner login opened: the daemon asks for that login's
+# own check, which a K2 tab can't give (the vault socket refuses it): one
+# request, the refusal, and where to turn it on instead.
+before="$(nreq)"
+set +e
+env -i PATH="$PATH" HOME="$WORK/home" K2_PORT="$PORT" K2_HOOK_SOCK="$WORK/no.sock" K2_HOOK_TOKEN=passport-owner-tab "$K2_CLI" server-login agents-nopasswd on --yes >/dev/null 2>"$WORK/err"; rc=$?
+set -e
+[ "$rc" = 3 ] && pass "an Owner login's tab: exit 3, nothing changed" || bad "owner tab exit $rc: $(cat "$WORK/err")"
+sent="$(tail -n +"$((before + 1))" "$WORK/requests.log" | grep -c 'POST /cli/server-login/agents-nopasswd' || true)"
+[ "$sent" = 1 ] && grep -qx 'Bearer passport-owner-tab' "$WORK/tokens.log" && pass "an Owner login's tab: one change request, with the tab's passport (no confirm retry)" || bad "owner tab requests: $(tail -n +"$((before + 1))" "$WORK/requests.log")"
+case "$(cat "$WORK/err")" in *"acts as the Owner login that opened it"*"Settings → General"*) pass "an Owner login's tab is told where to turn it on" ;; *) bad "owner tab note: $(cat "$WORK/err")" ;; esac
+case "$(cat "$WORK/err")" in *"needs a user check first"*) pass "an Owner login's tab: the daemon's refusal is shown" ;; *) bad "owner tab refusal: $(cat "$WORK/err")" ;; esac
 
 DONE=1
 if [ "$fail" != 0 ]; then

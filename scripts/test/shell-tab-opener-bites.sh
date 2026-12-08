@@ -30,11 +30,16 @@ PY
     if [ -n "${BITE_DRY:-}" ]; then
         echo "BITE $name: applies"; pass=$((pass + 1)); cp /tmp/bite.bak "$file"; return
     fi
-    if cargo nextest run -p k2-daemon --lib --profile ci -E "test(/$filter/)" >/tmp/bite.log 2>&1; then
+    if cargo nextest --version >/dev/null 2>&1; then
+        cargo nextest run -p k2-daemon --lib --profile ci -E "test(/$filter/)" >/tmp/bite.log 2>&1
+    else
+        cargo test -p k2-daemon --lib -- "$filter" >/tmp/bite.log 2>&1
+    fi
+    if [ $? -eq 0 ]; then
         echo "BITE $name: NOT caught (the test still passes)"; fail=$((fail + 1))
     elif grep -q "error\[E" /tmp/bite.log; then
         echo "BITE $name: didn't compile"; grep -E -A6 "error\[E" /tmp/bite.log | head -20; fail=$((fail + 1))
-    elif ! grep -qE "FAIL .*$filter" /tmp/bite.log; then
+    elif ! grep -qE "FAIL .*$filter|$filter \.\.\. FAILED" /tmp/bite.log; then
         echo "BITE $name: failed, but not in $filter"; tail -20 /tmp/bite.log; fail=$((fail + 1))
     else
         echo "BITE $name: caught"; pass=$((pass + 1))

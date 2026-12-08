@@ -145,6 +145,11 @@ export const K2_NOUN_GROUPS: K2NounGroup[] = [
         example: `${CLI_NAME} focus-group list`,
       },
       {
+        noun: 'home-group',
+        blurb: 'Your Home groups and their agents; an agent puts the agents it hired in one.',
+        example: `${CLI_NAME} home-group list`,
+      },
+      {
         noun: 'organization',
         blurb: "The Org Chart: orgs, heads and the daily bulletin; reach a department's head.",
         example: `${CLI_NAME} organization bulletin`,

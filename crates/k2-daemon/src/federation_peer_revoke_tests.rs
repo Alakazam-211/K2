@@ -98,7 +98,9 @@ fn unpair_removes_the_server_and_its_next_request_is_refused() {
         let lines = audit("federation-peer-unpair");
         assert_eq!(lines.len(), 1, "{lines:?}");
         assert_eq!(lines[0]["user"], "owner-token", "{lines:?}");
-        assert!(lines[0]["outcome"].as_str().unwrap().starts_with(&format!("ok peer=peer fp={}", &fp[..16])), "{lines:?}");
+        let host = v["peer"]["host"].as_str().expect("the host").to_string();
+        assert!(host.starts_with("peer"), "{v}");
+        assert!(lines[0]["outcome"].as_str().unwrap().starts_with(&format!("ok peer={host} fp={}", &fp[..16])), "{lines:?}");
 
         // Asked again: nothing to unpair.
         let r = handle(Verb::Unpair, Some("owner-token"), &body("peer"));
@@ -162,7 +164,9 @@ fn queued_messages_to_the_server_are_refused_at_once() {
         assert!(outbox::list_for_peer_ordered(&fp).is_empty(), "nothing stays queued");
         let dead = outbox::list_dead_for_peer(&fp);
         assert_eq!(dead.len(), 2);
-        assert!(dead.iter().all(|d| d.reason.starts_with("refused_here: peer was blocked by owner-token")), "{dead:?}");
+        let host = v["peer"]["host"].as_str().expect("the host");
+        let want = format!("refused_here: {host} was blocked by owner-token");
+        assert!(dead.iter().all(|d| d.reason == want), "{dead:?}");
         assert!(audit("federation-peer-block")[0]["outcome"].as_str().unwrap().contains("queuedRefused=2"));
     });
 }
@@ -236,6 +240,14 @@ fn a_send_in_flight_makes_no_further_try_once_blocked() {
         let err = crate::federation_routes::post_with_retries("http://127.0.0.1:9", &bytes, &local, &fp, deadline).expect_err("refused");
         assert!(err.failed.last.contains("peer_blocked"), "{err:?}");
         assert!(!err.may_have_arrived, "{err:?}");
+        // Unpaired while sending: the same.
+        let k2 = key();
+        let fp2 = pin_trusted(&k2, "other");
+        handle(Verb::Unpair, Some("owner-token"), &body("other"));
+        let err = crate::federation_routes::post_with_retries("http://127.0.0.1:9", &bytes, &local, &fp2, deadline).expect_err("refused");
+        assert!(err.failed.last.contains("peer_not_paired"), "{err:?}");
+        // A key this server never pinned is not cut here (the caller's own gate decides).
+        assert!(send_cut("never-pinned").is_none());
     });
 }
 

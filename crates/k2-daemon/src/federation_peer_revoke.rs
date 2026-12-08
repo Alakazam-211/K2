@@ -244,6 +244,9 @@ pub(crate) fn run_as(verb: Verb, actor: &str, asked_by: Option<&str>, sel: &str,
             Verb::Unpair => format!("refused_here: {host} was unpaired by {by}"),
             _ => format!("refused_here: {host} was blocked by {by}"),
         };
+        if verb == Verb::Unpair {
+            unpaired().lock().unwrap_or_else(|p| p.into_inner()).insert(fp.clone());
+        }
         let n = if drain_running { 0 } else { refuse_queued(&fp, &why) };
         let p = federation::pairing_v2::forget_peer(&fp);
         crate::federation_retry::set_peer_dedupes(&fp, false);
@@ -309,6 +312,16 @@ pub(crate) fn refuse_queued(fp: &str, why: &str) -> usize {
     n
 }
 
+/// The servers this daemon unpaired since it started ([`send_cut`]).
+fn unpaired() -> &'static std::sync::Mutex<std::collections::HashSet<String>> {
+    static SET: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> = std::sync::OnceLock::new();
+    SET.get_or_init(Default::default)
+}
+
+fn unpaired_here(fp: &str) -> bool {
+    unpaired().lock().unwrap_or_else(|p| p.into_inner()).contains(fp)
+}
+
 /// Why `fp` may not be dealt with now, when the store says it is blocked
 /// or not paired: `peer_blocked` / `peer_not_paired`. `None` for a
 /// trusted peer, a pending one (pairing in progress) and a store that
@@ -341,6 +354,12 @@ pub(crate) fn inbound_cut(fp: &str) -> Option<CliResponse> {
 /// A send's next try to `fp` after an unpair or block: the line that ends
 /// the run.
 pub(crate) fn send_cut(fp: &str) -> Option<String> {
+    // A send dials a server it found paired; one missing from the store now
+    // was unpaired here while it ran. A dial to a key this server never
+    // pinned (a test's stub) is not this cut's business.
+    if cut_reason(fp) == Some("peer_not_paired") && !unpaired_here(fp) {
+        return None;
+    }
     cut_reason(fp).map(|code| format!("refused here: {code} (the server was unpaired or blocked while sending)"))
 }
 

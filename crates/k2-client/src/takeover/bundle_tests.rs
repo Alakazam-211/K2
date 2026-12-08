@@ -199,4 +199,9 @@ fn the_apps_mac_sites_take_the_bundle() {
     let mac_start = &mac_start[..mac_start.find("\n}\n").expect("its end")];
     assert!(mac_start.contains("this_mac_parts()") && mac_start.contains("handover_helper()") && mac_start.contains("parts.first_launch("), "{mac_start}");
     assert!(!app.contains("this_app: &exe"), "the program is never this_app");
+    // The helper the Mac takeover starts is FirstLaunch's own derivation.
+    let entry = include_str!("entry.rs");
+    let hand = &entry[entry.find("fn with_mac_handover<R>(").expect("with_mac_handover")..];
+    let hand = &hand[..hand.find("\n}\n").expect("its end")];
+    assert!(hand.contains("let exe = ctx.handover_helper();"), "{hand}");
 }

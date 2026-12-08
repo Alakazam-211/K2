@@ -240,5 +240,40 @@ K2_BRAND_DIR="$PWD/brand/k2" bite "1205: Windows' prompt drops the password" cra
     "                WindowsStep::AskPassword => credentials(reason)," "                WindowsStep::AskPassword => Answer::Declined(\"no\".into())," \
     k2-daemon --lib -- rosson_1205_confirm_the_switch_is_the_one_prompt
 
+# 0.47.2: on a Mac this_app is the .app bundle, never its program.
+E=crates/k2-client/src/takeover/entry.rs
+B=takeover::bundle_tests
+bite "0472: this_app is the program again (0.47.1)" "$E" \
+    "pub fn mac_app_bundle(exe: &Path) -> Result<PathBuf, String> {
+" "pub fn mac_app_bundle(exe: &Path) -> Result<PathBuf, String> {
+    if !exe.as_os_str().is_empty() {
+        return Ok(exe.to_path_buf());
+    }
+" \
+    k2-client --lib -- $B
+bite "0472: the helper is derived from somewhere else" "$E" \
+    "    let exe = ctx.handover_helper();" "    let exe = handover_helper_in(ctx.this_daemon);" \
+    k2-client --lib -- $B::the_apps_mac_sites_take_the_bundle
+bite "0472: a bundle without the helper passes" "$E" \
+    "        if helper.is_file() {" "        if true {" \
+    k2-client --lib -- $B::a_bundle_without_the_helper_is_refused
+bite "0472: the relink guard ignores this bundle" crates/k2-client/src/takeover/mod.rs \
+    "        !abs.starts_with(&self.plan.new_app) && crate::cli_install::is_k2_cli_target(&abs)" "        crate::cli_install::is_k2_cli_target(&abs)" \
+    k2-client --lib -- $B::the_relink_guard_leaves_links_into_this_bundle
+bite "0472: no same-bundle check" crates/k2-client/src/takeover/mod.rs \
+    "        if p.old_app.as_deref() == Some(p.new_app.as_path()) {" "        if p.old_app.is_none() && p.old_app.as_deref() == Some(p.new_app.as_path()) {" \
+    k2-client --lib -- $B::preflight_refuses_when_this_app_is_k2s_bundle
+bite "0472: the app's Mac this_install takes the program" src-tauri/src/commands/k5_takeover.rs \
+    "    Ok((p.app, p.daemon, p.cli))" "    Ok((std::env::current_exe().map_err(|e| e.to_string())?, p.daemon, p.cli))" \
+    k2-client --lib -- $B::the_apps_mac_sites_take_the_bundle
+bite "0472: the switch's error file is readable by others" crates/k2-client/src/takeover/switch_error.rs \
+    ".mode(0o600).custom_flags" ".mode(0o644).custom_flags" \
+    k2-client --lib -- takeover::switch_error::tests::a_rollback_is_written_to_the_support_folder
+bite "0472: a rollback writes no error file" crates/k2-client/src/takeover/switch_error.rs \
+    "            Outcome::RolledBack { step, why } => SwitchError {" "            Outcome::RolledBack { .. } => return None,
+            #[allow(unreachable_patterns)]
+            Outcome::RolledBack { step, why } => SwitchError {" \
+    k2-client --lib -- takeover::switch_error::tests::a_rollback_is_written_to_the_support_folder
+
 echo "k5-takeover-bites: $pass caught, $fail not"
 [ "$fail" -eq 0 ]

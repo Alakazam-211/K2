@@ -63,12 +63,13 @@ pub const WORDS: &[&str] = &["connections"];
 /// The binary's, the whole row: every action of `cmd_connections`, and
 /// `connections` alone.
 pub const OWNER: crate::route::Owner = crate::route::Owner::Native;
-/// The shell's: a server paired with this one (0.47.2,
-/// `cli/src/connections-peer.sh`).
-pub const VERBS: &[crate::route::Verb] = &[crate::route::Verb {
-    words: &["unpair", "block", "unblock"],
-    owner: crate::route::Owner::Bash,
-}];
+/// None: the row is native whole. Its verbs the binary doesn't take go
+/// to the shell from [`run`] ([`SHELL_VERBS`]).
+pub const VERBS: &[crate::route::Verb] = &[];
+
+/// The shell's verbs of this row: a server paired with this one (0.47.2,
+/// `cli/src/connections-peer.sh`). [`run`] hands them back.
+pub const SHELL_VERBS: &[&str] = &["unpair", "block", "unblock"];
 
 /// The route.
 pub const ENDPOINT: &str = "/cli/connections";
@@ -174,6 +175,9 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
         .skip(1)
         .map(|a| a.to_str())
         .collect::<Option<_>>()?;
+    if words.first().is_some_and(|w| SHELL_VERBS.contains(w)) {
+        return None;
+    }
     let form = match words.first().and_then(|w| write::Verb::of(w)) {
         _ if words.first() == Some(&"help") => Form::Help,
         Some(verb) => Form::Write(verb, words[1..].to_vec()),

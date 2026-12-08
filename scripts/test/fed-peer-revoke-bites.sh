@@ -6,7 +6,7 @@
 # ingress code, the card's floor, the agent's card line), runs the test that
 # pins it, and expects it to FAIL; then the file is put back from a copy.
 # Run on a compute node from a clean checkout of the branch:
-#   bash scripts/test/fed-peer-revoke-bites.sh   (BITES=<words>: only the
+#   bash scripts/test/fed-peer-revoke-bites.sh   (BITES=<regex>: only the
 # bites whose name holds them.)
 set -uo pipefail
 cd "$(dirname "$0")/../.."
@@ -17,7 +17,7 @@ bak="$(mktemp)"; log="$(mktemp)"
 # bite <name> <file> <old> <new> <package:target: daemon:lib | core:lib | daemon:test:NAME> <nextest filter>
 bite() {
     local name="$1" file="$2" old="$3" new="$4" target="$5" filter="$6"
-    case "$name" in *"${BITES:-}"*) ;; *) return ;; esac
+    if [ -n "${BITES:-}" ] && ! [[ "$name" =~ $BITES ]]; then return; fi
     cp "$file" "$bak"
     if ! python3 - "$file" "$old" "$new" <<'PY'
 import sys

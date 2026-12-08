@@ -88,7 +88,8 @@ fn enc(s: &str) -> String {
 }
 
 async fn call(port: u16, method: &'static str, path: &str, token: &str, body: Option<Value>) -> Resp {
-    let pq = format!("{path}?token={}", enc(token));
+    let sep = if path.contains('?') { '&' } else { '?' };
+    let pq = format!("{path}{sep}token={}", enc(token));
     tokio::task::spawn_blocking(move || tcp_blocking(port, method, &pq, body.map(|b| b.to_string()))).await.unwrap()
 }
 

@@ -43,7 +43,7 @@ fn the_shell_s_lines() {
 
 /// `cmd_connections`'s case has exactly the arms `run` knows (`list`,
 /// `add`, `remove`, `*`) and the shell's own (`unpair|block|unblock`,
-/// [`VERBS`]), and its `*` arm prints [`UNKNOWN`] and exits 1.
+/// [`SHELL_VERBS`]), and its `*` arm prints [`UNKNOWN`] and exits 1.
 #[test]
 fn the_shell_s_arms() {
     let text = source("usage.sh");
@@ -61,9 +61,11 @@ fn the_shell_s_arms() {
         })
         .collect();
     assert_eq!(arms, ["list)", "add)", "remove)", "unpair|block|unblock)", "*)"]);
-    let shells: Vec<&str> = VERBS.iter().flat_map(|v| v.words.iter().copied()).collect();
-    assert_eq!(shells, ["unpair", "block", "unblock"]);
-    assert!(VERBS.iter().all(|v| v.owner == crate::route::Owner::Bash));
+    assert_eq!(SHELL_VERBS, ["unpair", "block", "unblock"]);
+    for w in SHELL_VERBS {
+        let args: Vec<std::ffi::OsString> = ["connections", w, "peer.example"].iter().map(Into::into).collect();
+        assert!(super::run(&args).is_none(), "{w} is the shell's");
+    }
     let star = &body[body.find("\n        *)\n").expect("the * arm")..];
     let echoes: Vec<&str> = star
         .lines()

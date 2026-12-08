@@ -233,7 +233,7 @@ for _f in k2_daemon_helper_verify k2_daemon_helper_verify_signed k2_screen_helpe
     k2_daemon_helper_verify_tarball_export k2_daemon_helper_verify_tarball_deckrender k2_daemon_helper_verify_tarball_scenerender \
     k2_screen_helper_verify_tarball k2_standalone_macos_daemon_poll k2_standalone_macos_daemon_wait k2_standalone_macos_daemon_kill \
     k2_mac_k5_cli_targets_check k2_k5_cli_sign k2_k5_cli_verify_signed k2_k5_cli_verify_shipped k2_k5_cli_verify_tarball \
-    k2_bridge_strings_check k2_assert_mac_app_arch \
+    k2_bridge_strings_check k2_bundled_script_check k2_assert_mac_app_arch \
     k5_handover_sign k5_handover_verify k5_handover_verify_signed k5_handover_verify_absent; do
     eval "$_f() { :; }"
 done

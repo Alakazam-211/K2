@@ -776,6 +776,23 @@ fn d4_an_unused_k5_folder_is_set_aside_and_the_move_goes_on() {
     fs::remove_dir_all(&home).unwrap();
 }
 
+/// The scientist's 0.47.1 ask: what an undecided K5 0.47.0 makes at launch
+/// in its home (the voice plugin's `create_dir_all` of `voice-device`, an
+/// empty folder; 0.47.1 puts it in a folder of the process's own under the
+/// temp folder while the first screen waits) never stops the move.
+#[test]
+fn d4_the_voice_plugins_empty_folder_never_stops_the_move() {
+    let home = tmp_home("voicedev");
+    seed_old_home(&home);
+    fs::create_dir_all(home.join(".k5/voice-device")).unwrap();
+    assert!(is_unused_leftover(&home.join(".k5")));
+    let run = run_move_at(&home, &k5(), &TestEnv::ok(), "K5 test").expect("the move runs");
+    assert!(matches!(run.outcome, MoveOutcome::Moved(_)), "{:?}", run.outcome);
+    drop(run);
+    assert_moved(&home);
+    fs::remove_dir_all(&home).unwrap();
+}
+
 /// D4's bite: a byte of content (a database, a vault, a link) and it is a
 /// home: not a leftover, so both real stays a refusal.
 #[test]

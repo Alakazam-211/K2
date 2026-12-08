@@ -40,25 +40,65 @@ fn answer(o: &k2_client::takeover::Outcome) -> TakeoverAnswer {
     TakeoverAnswer { outcome, detail }
 }
 
-/// This app's own programs: the app, its daemon, its command.
+/// What the person reads when this app can't name its own parts (the
+/// scientist's ask, 0.47.1): what to do, then why (for the log and
+/// support). Linux names the package to install instead
+/// (k2_client::bundled_script).
+#[cfg(not(target_os = "linux"))]
+fn parts_missing(why: &str) -> String {
+    format!("Get the latest {} from {} and try again. ({why})", k2_client::brand::PRODUCT_NAME, k2_brand::links::SITE_HOST)
+}
+
+/// This app's own programs: the app, its daemon, its command (the shell
+/// CLI's file, `cli/k2` in every brand: k2_client::bundled_script; 0.47.0
+/// looked for `cli/k5`, which no bundle has).
+#[cfg(not(target_os = "linux"))]
 fn this_install() -> Result<(PathBuf, PathBuf, PathBuf), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let daemon = k2_client::daemon_lifecycle::bundled_daemon_path(&exe).ok_or("this app's daemon isn't beside it")?;
+    let daemon = k2_client::daemon_lifecycle::bundled_daemon_path(&exe)
+        .filter(|d| d.is_file())
+        .ok_or_else(|| parts_missing("this app's daemon isn't beside it"))?;
     if k2_client::daemon_lifecycle::is_transient_exe_location(&daemon) {
         return Err("this app runs from a temporary place; install it first".into());
     }
-    let cli = k2_client::cli_install::packaged_cli_for_exe(&exe, k2_client::brand::CLI_NAME).ok_or("this app's command isn't beside it")?;
+    let cli = k2_client::bundled_script::bundled_script_for_exe(&exe).ok_or_else(|| parts_missing("this app's command isn't beside it"))?;
     Ok((exe, daemon, cli))
+}
+
+/// Linux: what the installed package put down (deb, rpm or Arch); an
+/// AppImage is refused with what to do (k2_client::bundled_script).
+#[cfg(target_os = "linux")]
+fn this_install() -> Result<(PathBuf, PathBuf, PathBuf), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let appimage_env = std::env::var_os("APPIMAGE").is_some();
+    let found = k2_client::bundled_script::linux_install_for_exe(&exe, k2_client::brand::PRODUCT_NAME, appimage_env)?;
+    Ok((exe, found.daemon, found.script))
+}
+
+/// The flag the release's check runs on a built app
+/// (scripts/lib/bundled-script-check.sh, 0.47.1).
+pub const SWITCH_PARTS_FLAG: &str = "--check-switch-parts";
+
+/// `<app's program> --check-switch-parts`: this app's own parts, found the
+/// way the switch finds them ([`this_install`]), one `<part>\t<path>` line
+/// each, exit 0; or the reason, exit 1. `None` without the flag. Runs before
+/// anything starts (as `--version`), reads only.
+pub fn switch_parts_output(args: &[String]) -> Option<(String, i32)> {
+    if !args.iter().skip(1).any(|a| a == SWITCH_PARTS_FLAG) {
+        return None;
+    }
+    Some(match this_install() {
+        Ok((app, daemon, cli)) => (format!("app\t{}\ndaemon\t{}\ncli\t{}", app.display(), daemon.display(), cli.display()), 0),
+        Err(why) => (format!("refused\t{why}"), 1),
+    })
 }
 
 #[cfg(target_os = "linux")]
 fn start_blocking(password: Option<&[u8]>) -> Result<TakeoverAnswer, String> {
+    // An AppImage (its mount `/tmp/.mount_*` goes away with the app) is
+    // refused in this_install: K5's daemon unit must name a program that
+    // stays.
     let (app, daemon, cli) = this_install()?;
-    // An AppImage's mount (`/tmp/.mount_*`) goes away with the app: K5's
-    // daemon unit must name a program that stays.
-    if daemon.starts_with("/tmp") {
-        return Err("this app's daemon is inside the AppImage's temporary mount; it must be installed first".into());
-    }
     let ctx = k2_client::takeover::entry::FirstLaunch { this_app: &app, this_daemon: &daemon, this_cli: &cli, version: env!("CARGO_PKG_VERSION") };
     let unit = format!("{}-daemon.service", k2_client::brand::machine::UNIT_PREFIX);
     // The one prompt: the person's login password, before anything changes.

@@ -1003,3 +1003,14 @@ fn the_provider_skips_the_proxy_for_loopback_and_http_only() {
         assert!(std::ptr::eq(p.http_for(base), &p.proxied), "{base}: the client with the person's proxy settings");
     }
 }
+
+/// 0.47.1 (the scientist's ask): K5 waiting on its first screen writes
+/// nothing to any home, so the voice plugin's folders go to a folder of the
+/// process's own under the temp folder; the home isn't even read.
+#[test]
+fn an_undecided_k5_puts_its_voice_folders_outside_every_home() {
+    let tmp = Path::new("/tmp/voice-test");
+    let held = super::voice_base(true, || panic!("the home is read while K5 waits"), tmp, 42);
+    assert_eq!(held, tmp.join("k5-voice-held-42"));
+    assert_eq!(super::voice_base(false, || PathBuf::from("/h/.k5"), tmp, 42), PathBuf::from("/h/.k5"));
+}

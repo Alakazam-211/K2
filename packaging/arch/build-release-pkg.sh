@@ -179,6 +179,14 @@ EOF
         return 1
     fi
 
+    # The shell CLI where the switch from K2 looks, and in brand k5 the
+    # switch's own lookup run in the unpacked package (0.47.1).
+    local unpacked
+    unpacked="$(mktemp -d)"
+    tar -C "$unpacked" -xf "$pkg_path" usr || { rm -rf "$unpacked"; echo "FATAL: can't unpack ${pkg_path}" >&2; return 1; }
+    bash "${root}/scripts/lib/linux-switch-parts-check.sh" arch "$unpacked" || { rm -rf "$unpacked"; return 1; }
+    rm -rf "$unpacked"
+
     mkdir -p "${root}/dist"
     cp -f "$pkg_path" "${root}/dist/${K2LN_ARCH}"
     echo "Wrote dist/${K2LN_ARCH}"

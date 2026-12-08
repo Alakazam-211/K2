@@ -85,6 +85,10 @@ k2_mac_sign_app() {
     # k2-deskd's marker; in a partner build (K2_BRAND_DIR), none of the
     # switch's words either (T23). Reads only.
     k2_bridge_strings_check "$app" || return 1
+    # The shell CLI where the switch and the command links look (0.47.1);
+    # the switch's own lookup runs in k2_intel_launch_check, where this Mac
+    # can run x86_64 programs.
+    k2_bundled_script_check "$app" --static || return 1
 }
 
 # k2_mac_launch_check <program> [runner...]
@@ -217,9 +221,11 @@ k2_intel_launch_check() {
     if k2_intel_rosetta_ready; then
         if [ "$(uname -m)" = x86_64 ]; then
             k2_mac_launch_check "$app/Contents/MacOS/k2" || return 1
+            k2_bundled_script_check "$app" || return 1
         else
             echo "  (under Rosetta)"
             k2_mac_launch_check "$app/Contents/MacOS/k2" /usr/bin/arch -x86_64 || return 1
+            k2_bundled_script_check "$app" /usr/bin/arch -x86_64 || return 1
         fi
         return 0
     fi

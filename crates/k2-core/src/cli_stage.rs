@@ -418,7 +418,7 @@ pub fn current_choice() -> Choice {
     if cfg!(target_os = "macos") {
         if let Some(script) = exe
             .as_deref()
-            .and_then(|e| ci::packaged_cli_for_exe(e, ci::CLI_NAME))
+            .and_then(k2_client::bundled_script::bundled_script_for_exe)
         {
             return ci::choice_for_script(on, &script);
         }

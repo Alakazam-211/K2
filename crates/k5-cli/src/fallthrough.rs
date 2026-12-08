@@ -504,7 +504,7 @@ fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
 /// `target/` or anything not in an app.
 #[cfg(unix)]
 pub fn bundled_place_for(exe: &Path) -> Option<PathBuf> {
-    k2_client::cli_install::packaged_cli_for_exe(exe, k2_client::cli_install::CLI_NAME)
+    k2_client::bundled_script::bundled_script_for_exe(exe)
 }
 
 /// This process's executable, links resolved.
@@ -1288,12 +1288,12 @@ mod tests {
     }
 
     /// cli_install's layout: an executable in an app's `Contents/MacOS`
-    /// finds `Contents/Resources/_up_/cli/<the brand's command>`; a build
-    /// in `target/` none.
+    /// finds `Contents/Resources/_up_/cli/k2`, the script's own file in
+    /// every brand (k2_client::bundled_script); a build in `target/` none.
     #[cfg(unix)]
     #[test]
     fn the_bundled_place_is_cli_install_s_layout() {
-        let name = k2_client::cli_install::CLI_NAME;
+        let name = k2_client::bundled_script::SCRIPT_FILE;
         let dir = scratch("app");
         let contents = dir.join("K2.app/Contents");
         fs::create_dir_all(contents.join("MacOS")).unwrap();

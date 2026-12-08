@@ -553,3 +553,12 @@ k2_assert_mac_app_arch() {
 k2_bridge_strings_check() {
     bash "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/tests/packaging/bridge-release-strings.sh" "$@"
 }
+
+# The app's shell CLI where the code looks (0.47.1: K5 0.47.0's switch looked
+# for _up_/cli/k5, which no bundle has), and in brand k5 the switch's own
+# lookup run in the built app: k2_bundled_script_check <app> [--static]
+# [runner...]. Reads only; release.sh calls it at Step 3 and the Intel leg
+# at its sign and launch checks. scripts/lib/bundled-script-check.sh.
+k2_bundled_script_check() {
+    bash "$(dirname "${BASH_SOURCE[0]}")/bundled-script-check.sh" "$@"
+}

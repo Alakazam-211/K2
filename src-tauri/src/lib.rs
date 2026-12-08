@@ -940,6 +940,13 @@ pub(crate) fn k5_home_held() -> bool {
     }
 }
 
+/// The release's check of a built app: its switch parts
+/// (`--check-switch-parts`, [`commands::k5_takeover::switch_parts_output`]),
+/// for `main`.
+pub fn switch_parts_flag(args: &[String]) -> Option<(String, i32)> {
+    commands::k5_takeover::switch_parts_output(args)
+}
+
 /// The switch to K5: the app binary's headless retire mode, for `main`.
 pub fn k5_bridge_headless(args: &[String]) -> Option<i32> {
     commands::k5_bridge::headless_mode(args)

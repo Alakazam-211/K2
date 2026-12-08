@@ -62,6 +62,9 @@ pub mod cli_copy;
 /// are Unix only (Windows keeps its Install CLI, `k2.cmd` in
 /// `%LOCALAPPDATA%\K2\bin`).
 pub mod cli_install;
+/// Where an installed app's shell CLI is (`cli/k2` in every brand), and a
+/// Linux package's programs (0.47.1).
+pub mod bundled_script;
 pub mod daemon_lifecycle;
 pub mod download_file;
 pub mod editors;

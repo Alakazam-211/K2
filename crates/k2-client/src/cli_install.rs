@@ -158,6 +158,10 @@ pub struct Names {
     /// every brand but a side-by-side preview). Off, a heal makes, changes
     /// and removes no link and writes no PATH block.
     pub path_links: bool,
+    /// The build carries the shell CLI (`[cli] no_bash` off), whose file in
+    /// an app is [`crate::bundled_script::SCRIPT_FILE`] in every brand, so
+    /// a link to a `cli/k2` is this build's whatever the command's name.
+    pub ships_script: bool,
 }
 
 impl Names {
@@ -172,6 +176,7 @@ impl Names {
             earlier: BLOCK_EARLIER,
             fish_conf: FISH_CONF,
             path_links: PATH_LINKS,
+            ships_script: !crate::brand::CLI_NO_BASH,
         }
     }
 
@@ -200,12 +205,15 @@ impl Names {
     /// file named as the command or one of its aliases in a folder named
     /// `cli` (a bundle's `…/_up_/cli/k2`, or a checkout's `cli/k2`). Shape
     /// only, so a link to a deleted old bundle still counts and gets
-    /// re-pointed. Another brand's command is never this build's. K2's k5
-    /// binary by its name is ([`is_binary_target`]).
+    /// re-pointed. Another brand's command is never this build's. A build
+    /// with the shell CLI also owns the script's own file there
+    /// ([`Names::ships_script`]). K2's k5 binary by its name is
+    /// ([`is_binary_target`]).
     pub fn is_cli_target(&self, target: &Path) -> bool {
         let name = target.file_name().and_then(|n| n.to_str());
         let dir = target.parent().and_then(|p| p.file_name()).and_then(|n| n.to_str());
-        (name.is_some_and(|n| self.owns_file_name(n)) && dir == Some("cli")) || is_binary_target(target)
+        let ours = |n: &str| self.owns_file_name(n) || (self.ships_script && n == crate::bundled_script::SCRIPT_FILE);
+        (name.is_some_and(ours) && dir == Some("cli")) || is_binary_target(target)
     }
 }
 
@@ -1506,7 +1514,9 @@ pub fn boot_heal(exe: &Path) -> Option<Result<HealReport, String>> {
         return None;
     }
     let names = Names::compiled();
-    let cli = packaged_cli_for_exe(exe, names.name)?;
+    // The script's own file (`cli/k2` in every brand), not the command's
+    // name: K5 0.47.0 looked for `cli/k5`, which no bundle has.
+    let cli = crate::bundled_script::bundled_script_for_exe(exe)?;
     if crate::daemon_lifecycle::is_transient_exe_location(&cli) {
         return None;
     }

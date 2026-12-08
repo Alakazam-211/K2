@@ -25,8 +25,21 @@ use provider::{K2Provider, SavedLogins};
 /// The most quitting waits for Sew's leave (vs-live V36).
 pub const QUIT_LEAVE_BOUND: Duration = Duration::from_secs(1);
 
+/// Where the voice folders go: the home, or, while K5 waits on its first
+/// screen ([`crate::k5_home_held`]: nothing is written to any home until
+/// the person chooses), a folder of this process's own under the temp
+/// folder. The plugin makes its data folder at launch; the choice restarts
+/// the app, which then uses the home (0.47.1, the scientist's ask).
 fn k2_dir() -> PathBuf {
-    k2_client::paths::k2_home()
+    voice_base(crate::k5_home_held(), k2_client::paths::k2_home, &std::env::temp_dir(), std::process::id())
+}
+
+pub(crate) fn voice_base(held: bool, home: impl FnOnce() -> PathBuf, tmp: &std::path::Path, pid: u32) -> PathBuf {
+    if held {
+        tmp.join(format!("k5-voice-held-{pid}"))
+    } else {
+        home()
+    }
 }
 
 /// The engine's data folder. With K2's store it holds only the server's pins.

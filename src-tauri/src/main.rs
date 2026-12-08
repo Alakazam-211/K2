@@ -10,6 +10,13 @@ fn main() {
         std::process::exit(code);
     }
 
+    // The release's check of a built app (0.47.1): the parts the switch to
+    // K5 finds, printed, then exit. Before anything starts, as --version.
+    if let Some((out, code)) = k2_lib::switch_parts_flag(&args) {
+        println!("{out}");
+        std::process::exit(code);
+    }
+
     // `k2 --version`: print and exit before anything starts. dev-build.sh /
     // release.sh exec an uninstalled bundle this way (AMFI check); a full
     // app start from there kickstarted the user's running daemon.

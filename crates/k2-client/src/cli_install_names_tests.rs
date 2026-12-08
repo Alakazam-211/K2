@@ -22,6 +22,8 @@ const XY: Names = Names {
     earlier: &[],
     fish_conf: "xy-cli.fish",
     path_links: true,
+    // Brand xy is the no-bash test brand.
+    ships_script: false,
 };
 
 const K2_RETIRED: RetiredName = RetiredName {
@@ -42,6 +44,7 @@ const K5: Names = Names {
     earlier: &[],
     fish_conf: "k5-cli.fish",
     path_links: true,
+    ships_script: true,
 };
 
 /// The default brand's names as a value: what brand k2 compiles (pinned
@@ -55,6 +58,7 @@ const K2_NAMES: Names = Names {
     earlier: &[],
     fish_conf: "k2-cli.fish",
     path_links: true,
+    ships_script: true,
 };
 
 /// The table the default-brand tests run: brand k2's compiled names (as
@@ -190,6 +194,7 @@ fn k2_names_are_todays_bytes() {
             earlier: &[],
             fish_conf: "k2-cli.fish",
             path_links: true,
+            ships_script: true,
         }
     );
     assert_eq!(BLOCK_EARLIER, &[] as &[(&str, &str)], "the default brand's markers have one form");
@@ -219,6 +224,10 @@ fn a_cli_target_is_ours_only_by_this_builds_names() {
     for name in ["k2", "k2so", "k5"] {
         assert!(!XY.is_cli_target(&cli(name)), "{name} is not an xy build's");
     }
+    // A brand with the shell CLI and no `k2` alias: the script's own file
+    // in an app is `cli/k2` (crate::bundled_script), so it is GD's too.
+    assert!(GD.is_cli_target(&cli(crate::bundled_script::SCRIPT_FILE)));
+    assert!(!GD.is_cli_target(&cli("k2so")));
 }
 
 /// An `xy` build on a machine with another brand's install: its links, its
@@ -403,6 +412,7 @@ const GD: Names = Names {
     earlier: &[("# >>> GD CLI >>>", "# <<< GD CLI <<<")],
     fish_conf: "gd-cli.fish",
     path_links: true,
+    ships_script: true,
 };
 
 const GD_ZSH: &str =

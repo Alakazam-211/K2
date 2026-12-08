@@ -36,3 +36,9 @@ pub fn k5_home_choose(_choice: String) -> Result<(), String> {
 
 /// No takeover in this build: nothing to recover at launch.
 pub fn recover_at_launch() {}
+
+/// `--check-switch-parts` (the release's check of a built app): no switch
+/// in this build, so `off`, exit 3.
+pub fn switch_parts_output(args: &[String]) -> Option<(String, i32)> {
+    args.iter().skip(1).any(|a| a == "--check-switch-parts").then(|| ("off\tthe switch is not in this build".to_string(), 3))
+}

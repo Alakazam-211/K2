@@ -1659,6 +1659,10 @@ fi
 # marker; in a partner build (K2_BRAND_DIR), none of the switch's words
 # either (T23). Reads only. The DMG is made from this same bundle (Step 6).
 k2_bridge_strings_check "target/release/bundle/macos/${K2RN_APP}" || exit 1
+# The shell CLI where the switch and the command links look, and in brand
+# k5 the switch's own lookup run in this signed app (0.47.1: K5 0.47.0's
+# switch looked for _up_/cli/k5, which no bundle had). Reads only.
+k2_bundled_script_check "target/release/bundle/macos/${K2RN_APP}" || exit 1
 
 # ── Step 3.5: Launch smoke-test — catch AMFI exec rejections (0.40.6 regression) ──
 k2dry_step 3.5 "Launch smoke-test (AMFI)"

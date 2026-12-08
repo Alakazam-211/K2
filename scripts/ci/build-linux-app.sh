@@ -187,6 +187,8 @@ if [ "$K2LN_BRAND_ID" != k2 ]; then
     python3 -I "$ROOT/scripts/lib/rpm-read.py" --extract "$PK/rpm" "$B/rpm/${K2LN_RPM}" \
         || { echo "FATAL: can't unpack the ${BRAND_PRODUCT} rpm" >&2; rm -rf "$PK"; exit 1; }
     brand_pkg_check rpm "$PK/rpm" || { rm -rf "$PK"; exit 1; }
+    # The shell CLI where the switch from K2 looks (0.47.1).
+    bash "$ROOT/scripts/lib/linux-switch-parts-check.sh" rpm "$PK/rpm" || { rm -rf "$PK"; exit 1; }
     mkdir -p "$PK/ai"
     (cd "$PK/ai" && "$B/appimage/${K2LN_APPIMAGE}" --appimage-extract >/dev/null) \
         || { echo "FATAL: can't unpack the ${BRAND_PRODUCT} AppImage" >&2; rm -rf "$PK"; exit 1; }
@@ -216,6 +218,8 @@ if ! bash "$ROOT/scripts/check-third-party-notices.sh" --app "$DEB_X/${NOTICES_I
     rm -rf "$DEB_X"
     exit 1
 fi
+# The shell CLI where the switch from K2 looks (0.47.1; every brand's deb).
+bash "$ROOT/scripts/lib/linux-switch-parts-check.sh" deb "$DEB_X" || { rm -rf "$DEB_X"; exit 1; }
 rm -rf "$DEB_X"
 
 rm -rf "$OUT"

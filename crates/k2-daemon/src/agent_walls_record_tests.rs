@@ -31,7 +31,7 @@ fn record_mode_by_default_only_with_the_marker_and_nothing_else_deciding() {
         ("held back in this release", Facts { switch: false, ..facts() }, "not in this release"),
         ("the owner's on", Facts { owner: OwnerChoice::On, ..facts() }, "turned agent scopes on"),
         ("the owner's off", Facts { owner: OwnerChoice::Off, ..facts() }, "turned agent scopes off"),
-        ("old helper", Facts { helper: helper_why(true, None), ..facts() }, "below protocol 27"),
+        ("old helper", Facts { helper: helper_why(true, None), ..facts() }, "below protocol 26"),
         ("no status", Facts { badge_status: Err("timeout".into()), ..facts() }, "couldn't be read"),
         ("no marker (self-hosted)", Facts { badge_status: Ok(status(false, Some(false))), ..facts() }, "marker"),
         ("root's off", Facts { badge_status: Ok(status(true, Some(true))), ..facts() }, "root shell"),
@@ -65,7 +65,7 @@ fn the_helper_needs_the_protocol_and_its_flag() {
     assert_eq!(helper_why(true, Some(true)), Ok(()));
     for (p, f) in [(false, Some(true)), (true, Some(false)), (true, None), (false, None)] {
         let e = helper_why(p, f).expect_err("not served");
-        assert!(e.contains("protocol 27") && e.contains(NAMESPACE), "{e}");
+        assert!(e.contains("protocol 26") && e.contains(NAMESPACE), "{e}");
     }
 }
 

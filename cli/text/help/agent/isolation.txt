@@ -20,7 +20,7 @@ WHAT IT DOES
 
 LAYOUT (the whole server; off, or record mode, until the owner decides)
   Record mode: on a server our provisioning set up (it has the marker) with
-  root helper protocol 27, and before the owner turns the layout on or off,
+  root helper protocol 26, and before the owner turns the layout on or off,
   every agent session, job run and service gets its own scope and nothing
   is refused: what the walls would refuse (a session's passport used from
   elsewhere, the owner token used from inside an agent's session, a session

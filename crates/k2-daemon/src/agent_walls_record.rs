@@ -34,7 +34,7 @@ use k2_core::log_debug;
 use serde_json::Value;
 
 /// The first root-helper protocol with record scopes.
-pub const MIN_PROTOCOL: u32 = 27;
+pub const MIN_PROTOCOL: u32 = k2_root_proto::version::AGENT_RECORD_MIN_PROTOCOL;
 /// Record mode is held back in this release (K2 12-08: nothing is sent to
 /// the root helper for record mode until its root rows run again at W-B2's
 /// cleared tip). This daemon-environment switch turns it on for a test box

@@ -26009,7 +26009,7 @@ WHAT IT DOES
 
 LAYOUT (the whole server; off, or record mode, until the owner decides)
   Record mode: on a server our provisioning set up (it has the marker) with
-  root helper protocol 27, and before the owner turns the layout on or off,
+  root helper protocol 26, and before the owner turns the layout on or off,
   every agent session, job run and service gets its own scope and nothing
   is refused: what the walls would refuse (a session's passport used from
   elsewhere, the owner token used from inside an agent's session, a session
@@ -26188,7 +26188,7 @@ LABELLED BY AGENT (on wherever the server can have it)
   The owner still has to run `layout on` themselves for the owner check.
 
   Record mode (before the owner decides; only on servers our provisioning
-  set up, with root helper protocol 27; not on in this release, where
+  set up, with root helper protocol 26; not on in this release, where
   K2_AGENT_WALLS_RECORD=1 in the daemon's environment turns it on for a
   test server): every agent session, job run and
   service gets its own scope, and nothing is refused. Where a wall would

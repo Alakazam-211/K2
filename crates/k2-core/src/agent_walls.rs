@@ -181,7 +181,7 @@ pub fn recording() -> bool {
     mode() == Mode::Record
 }
 
-// ── the kernel checks' record enrolment (protocol 27) ──────────────────
+// ── the kernel checks' record enrolment (protocol 26) ──────────────────
 
 /// The owner's status line when the root helper answers that its record
 /// programs were loaded by an earlier helper (they load at the next load).

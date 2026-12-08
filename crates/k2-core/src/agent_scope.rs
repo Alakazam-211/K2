@@ -416,7 +416,7 @@ fn place_with(call: Option<Shared>, ws: &str, plan: &ScopePlan, pid: u32, start:
     if plan.badge == BadgeMode::Enforce {
         crate::agent_kernel_checks::note_placement(ws, &plan.id, &v);
     }
-    // Protocol 27: a record enrolment's answer (incl. "off: loaded by an
+    // Protocol 26: a record enrolment's answer (incl. "off: loaded by an
     // earlier helper") is noted for the owner's status line, never an error.
     if plan.badge == BadgeMode::Record && !plan.fenced {
         crate::agent_walls::note_record_answer(v["badge"].as_str());
@@ -675,7 +675,7 @@ mod tests {
         assert!(place_with(None, WS, &plan, 4242, 99).is_err());
     }
 
-    /// Protocol 27 (walls W-B1): a record enrolment the helper answers off
+    /// Protocol 26 (walls W-B1): a record enrolment the helper answers off
     /// (programs an earlier helper loaded) is no error: the scope is placed
     /// and the owner's status line says so.
     #[test]

@@ -84217,7 +84217,7 @@ EXAMPLES
   k2 agent hire ~/agents/ops --context wiki:hygiene --context connections:roster \
       --context skills:roster
   k2 agent hire ~/agents/ops --focus-group Ops --color "#22c55e"
-  k2 agent hire --template general --name "Scout" --focus-group "Alakazam Labs" \
+  k2 agent hire --template general --name "Scout" --focus-group "Research" \
       --home-group Work --connect Kessel
 EOF
 }
@@ -87148,7 +87148,7 @@ WHO
 EXAMPLES
   k2 home-group
   k2 home-group add Work scout
-  k2 home-group add "Alakazam Labs" ~/k2-agents/scout --dry-run
+  k2 home-group add "Research" ~/k2-agents/scout --dry-run
 
 EXIT CODES
   0 ok (or nothing to change) · 1 error · 2 bad usage · 3 refused ·

@@ -278,5 +278,5 @@ EXAMPLES
   k2 agent hire ~/agents/ops --context wiki:hygiene --context connections:roster \
       --context skills:roster
   k2 agent hire ~/agents/ops --focus-group Ops --color "#22c55e"
-  k2 agent hire --template general --name "Scout" --focus-group "Alakazam Labs" \
+  k2 agent hire --template general --name "Scout" --focus-group "Research" \
       --home-group Work --connect Kessel

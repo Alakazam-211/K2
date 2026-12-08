@@ -29,7 +29,7 @@ WHO
 EXAMPLES
   k2 home-group
   k2 home-group add Work scout
-  k2 home-group add "Alakazam Labs" ~/k2-agents/scout --dry-run
+  k2 home-group add "Research" ~/k2-agents/scout --dry-run
 
 EXIT CODES
   0 ok (or nothing to change) · 1 error · 2 bad usage · 3 refused ·

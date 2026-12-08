@@ -348,11 +348,14 @@ pub const QUIET_GPU_BUSY_PCT: u32 = 5;
 /// Why a host isn't quiet (GPU jobs S2), or `None` when it is: no other
 /// K2 job, no foreign lock held, the 1-minute load under 0.25 × its CPUs,
 /// and its GPU (when known) under 5% busy. Load outside K2 counts too,
-/// which is the point: a benchmark wants to know.
-pub fn quiet_why(load1_milli: u64, cpus: u32, other_jobs: u32, foreign_lock: bool, gpu_busy_pct: Option<u32>) -> Option<String> {
+/// which is the point: a benchmark wants to know. `product` names the
+/// jobs in the reader's brand (`K2`, `K5`): this crate has no brand of its
+/// own, and the node's log line and the controller's `quietWhy` must say
+/// the same words.
+pub fn quiet_why(product: &str, load1_milli: u64, cpus: u32, other_jobs: u32, foreign_lock: bool, gpu_busy_pct: Option<u32>) -> Option<String> {
     let mut why = Vec::new();
     if other_jobs > 0 {
-        why.push(if other_jobs == 1 { "1 other K2 job".to_string() } else { format!("{other_jobs} other K2 jobs") });
+        why.push(if other_jobs == 1 { format!("1 other {product} job") } else { format!("{other_jobs} other {product} jobs") });
     }
     if foreign_lock {
         why.push("a foreign lock is held".into());

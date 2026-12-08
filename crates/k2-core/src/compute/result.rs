@@ -117,6 +117,7 @@ fn host_sample(s: Option<&Value>) -> Value {
         if !q {
             let n = |k: &str| s.get(k).and_then(Value::as_u64);
             let why = super::proto::results::quiet_why(
+                crate::brand::PRODUCT_NAME,
                 n("load1_milli").unwrap_or(0),
                 n("cpus").unwrap_or(0) as u32,
                 n("other_jobs").unwrap_or(0) as u32,
@@ -497,7 +498,7 @@ mod tests {
         assert_eq!((h["end"]["quiet"].as_bool(), h["end"].get("gpuBusy")), (Some(false), None));
         // 0.46.13: a not-quiet stamp says why, in the log line's words; a
         // quiet one and an older node's have no quietWhy.
-        assert_eq!(h["end"]["quietWhy"], json!("1 other K2 job, load 5.10 ≥ 4.00"));
+        assert_eq!(h["end"]["quietWhy"], json!(format!("1 other {} job, load 5.10 ≥ 4.00", crate::brand::PRODUCT_NAME)), "the brand's product names the jobs");
         assert_eq!(h["start"].get("quietWhy"), None);
         j.summary_json = Some(json!({"host": {"end": {"at": 2, "load1_milli": 100, "cpus": 16, "other_jobs": 0, "foreign_lock": true, "gpu_busy_pct": 7, "quiet": false}}}).to_string());
         assert_eq!(host(&j)["end"]["quietWhy"], json!("a foreign lock is held, GPU 7% busy"));

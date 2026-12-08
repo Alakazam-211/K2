@@ -760,7 +760,7 @@ pub fn host_now(at: i64, cpus: u32, other_jobs: u32, extra: &HostExtra) -> HostS
     let sysfs = Path::new(crate::gpu::SYS);
     let gpu = extra.gpu_pcis.iter().filter_map(|p| gpu_busy_pct(sysfs, p)).max();
     let load = load1_milli();
-    let quiet = k2_node_proto::results::quiet_why(load, cpus, other_jobs, extra.foreign_lock, gpu).is_none();
+    let quiet = k2_node_proto::results::quiet_why(PRODUCT_NAME, load, cpus, other_jobs, extra.foreign_lock, gpu).is_none();
     HostSample { at, load1_milli: load, cpus, steal_permille: None, other_jobs, foreign_lock: extra.foreign_lock, gpu_busy_pct: gpu, quiet: Some(quiet) }
 }
 
@@ -775,7 +775,7 @@ pub fn host_sample(at: i64, cpus: u32, other_jobs: u32, extra: &HostExtra, windo
 /// line ([`host_line`]) and the job's env ([`quiet_env`]).
 pub fn quiet_verdict(h: &HostSample) -> Option<Result<(), String>> {
     h.quiet?;
-    match k2_node_proto::results::quiet_why(h.load1_milli, h.cpus, h.other_jobs, h.foreign_lock, h.gpu_busy_pct) {
+    match k2_node_proto::results::quiet_why(PRODUCT_NAME, h.load1_milli, h.cpus, h.other_jobs, h.foreign_lock, h.gpu_busy_pct) {
         None => Some(Ok(())),
         Some(why) => Some(Err(why)),
     }
@@ -845,7 +845,7 @@ pub async fn wait_quiet(mut read: impl FnMut() -> (u64, Vec<u32>), cpus: u32, ma
     loop {
         let (load, gpus) = read();
         let busiest = gpus.iter().copied().max();
-        let why = k2_node_proto::results::quiet_why(load, cpus, 0, false, busiest);
+        let why = k2_node_proto::results::quiet_why(PRODUCT_NAME, load, cpus, 0, false, busiest);
         let waited = t0.elapsed();
         if why.is_none() || waited >= max {
             return QuietWait { not_quiet: why, waited };

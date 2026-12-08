@@ -3849,8 +3849,9 @@ pub(super) mod tests {
         assert_eq!(env, vec![("A".to_string(), "1".to_string()), ("K2_QUIET_HOST".to_string(), "yes".to_string())]);
         let loud = HostSample { other_jobs: 3, quiet: Some(false), ..quiet };
         let env = with_quiet_env(vec![("K2_QUIET_HOST".into(), "yes".into())], &loud);
-        assert_eq!(env, vec![("K2_QUIET_HOST".to_string(), "no".to_string()), ("K2_QUIET_HOST_WHY".to_string(), "3 other K2 jobs".to_string())]);
-        assert!(crate::jobstat::host_line("start", &loud).ends_with(", quiet host: no (3 other K2 jobs)"));
+        let why = format!("3 other {} jobs", k2_brand::PRODUCT_NAME);
+        assert_eq!(env, vec![("K2_QUIET_HOST".to_string(), "no".to_string()), ("K2_QUIET_HOST_WHY".to_string(), why.clone())]);
+        assert!(crate::jobstat::host_line("start", &loud).ends_with(&format!(", quiet host: no ({why})")));
     }
 
     /// CE-15 + ports: the hints fill only what the plan's env doesn't set;

@@ -157,6 +157,28 @@ fn branded(text: &str) -> String {
     k2_brand::brand_text::this_build(text, NODE_VERBS)
 }
 
+/// Marks an error already in this build's names that carries data a person
+/// must read as it is: a server's label is that server's name in every
+/// brand (`zoe.k2.dev` stays `zoe.k2.dev` in a K5 build). [`shown`] prints
+/// it unchanged.
+const AS_IS: char = '\u{1}';
+
+/// k2-node's own `template` in this build's names, with each `{name}` slot
+/// then filled from `data` untouched, marked [`AS_IS`].
+fn branded_with(template: &str, data: &[(&str, &str)]) -> String {
+    let mut text = branded(template);
+    for (slot, value) in data {
+        text = text.replace(&format!("{{{slot}}}"), value);
+    }
+    format!("{AS_IS}{text}")
+}
+
+/// An error as printed: k2-node's own words in this build's names; one
+/// [`branded_with`] made as it is.
+fn shown(e: &str) -> String {
+    e.strip_prefix(AS_IS).map_or_else(|| branded(e), str::to_string)
+}
+
 struct Args {
     flags: BTreeMap<String, Vec<String>>,
     switches: Vec<String>,
@@ -441,10 +463,9 @@ async fn cmd_enroll(a: &Args) -> Result<(), String> {
     layout.ensure()?;
     if let Some(p) = k2_node::identity::read_pin(&layout.pin())? {
         if !p.revoked && !a.has("--force") {
-            return Err(format!(
-                "already enrolled as {} with {}; remove it on the controller first (or --force to replace)",
-                p.name,
-                p.controller_label()
+            return Err(branded_with(
+                "already enrolled as {name} with {controller}; remove it on the controller first (or --force to replace)",
+                &[("name", &p.name), ("controller", &p.controller_label())],
             ));
         }
         // MT37: on a shared node, `--force` would quietly stop serving every
@@ -452,11 +473,12 @@ async fn cmd_enroll(a: &Args) -> Result<(), String> {
         // owner is `servers owner`; dropping them is a choice said out loud.
         if !p.revoked && a.has("--force") && !a.has("--drop-servers") {
             if let Some(others) = other_servers(&layout.config)? {
-                return Err(format!(
+                return Err(branded_with(
                     "this node also serves {others}. A re-enrol with --force would stop serving them until they're added again.\n\
                      To make another of your servers this node's owner and keep the rest: sudo k2-node servers owner <server> \
                      (or k2 compute node servers <node> owner <server> from the owner server).\n\
-                     To re-enrol anyway and drop them: add --drop-servers."
+                     To re-enrol anyway and drop them: add --drop-servers.",
+                    &[("others", &others)],
                 ));
             }
         }
@@ -1526,7 +1548,7 @@ async fn main_async(raw: Vec<String>) -> ExitCode {
     let a = match parse(&raw) {
         Ok(a) => a,
         Err(e) => {
-            eprintln!("k2-node: {}\n\n{}", branded(&e), usage());
+            eprintln!("k2-node: {}\n\n{}", shown(&e), usage());
             return ExitCode::from(2);
         }
     };
@@ -1596,7 +1618,7 @@ async fn main_async(raw: Vec<String>) -> ExitCode {
     match r {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("k2-node: {}", branded(&e));
+            eprintln!("k2-node: {}", shown(&e));
             ExitCode::from(1)
         }
     }
@@ -1627,6 +1649,20 @@ mod tests {
         let m = branded(msg);
         assert!(m.contains(&format!("{} compute node confirm", k2_brand::CLI_NAME)), "{m}");
         assert!(!m.contains("k2.dev"), "{m}");
+    }
+
+    /// A server's label is data, kept as it is in every brand; the words
+    /// around it are this build's (0.47.0 final run: a K5 build said
+    /// zoe.k5.dev for a server named zoe.k2.dev).
+    #[test]
+    fn an_error_naming_a_server_keeps_its_label() {
+        let e = branded_with("this node also serves {others}: k2 compute node servers n1", &[("others", "zoe.k2.dev, ann.k5.dev")]);
+        let s = shown(&e);
+        assert!(s.starts_with("this node also serves zoe.k2.dev, ann.k5.dev: "), "{s}");
+        assert!(s.ends_with(&format!("{} compute node servers n1", k2_brand::CLI_NAME)), "{s}");
+        assert!(!s.contains(AS_IS), "{s:?}");
+        let plain = "pass --enroll <code>: k2 compute node confirm n1";
+        assert_eq!(shown(plain), branded(plain), "k2-node's own words go through the brand as before");
     }
 
     /// 2026-10-28: the enroll code from stdin (`-`), the flag, or the env.

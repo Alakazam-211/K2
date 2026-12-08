@@ -39,6 +39,7 @@ import {
 } from './activity'
 import { CLI_NAME, PRODUCT_NAME } from '@/lib/brand'
 import { trackListeners, type TrackedListeners } from './tracked-listeners'
+import { isTerminalSpawnKey } from './terminal-spawn-key'
 
 // prd-daemon-activity-and-thread-working-v1 S5 (RL9): this store no longer
 // decides what an agent is doing. The daemon does (`stores/activity.ts`
@@ -673,9 +674,15 @@ export function startAgentPolling(): void {
        *  and awareness-bus wakes leave this null/undefined and always
        *  surface a tab as before. */
       heartbeatName?: string | null
+      /** 0.47.1: `k2 terminal spawn-background`'s run-once key. */
+      slotKey?: string | null
     }>(
       'cli:terminal-spawn-background', async (event) => {
         const { terminalId, command, cwd, projectPath, heartbeatName } = event.payload
+        // 0.47.1: a terminal-spawn session's one tab is the daemon's (in its
+        // workspace layout). A tab made here would hold the command and run
+        // it again under its own key.
+        if (isTerminalSpawnKey(event.payload.slotKey)) return
 
         // Heartbeat-driven spawn: check the workspace's preference before
         // creating a tab. Default OFF means silent autonomous mode —

@@ -174,6 +174,17 @@ pub fn as_this_brand(text: &str) -> String {
     out
 }
 
+/// The shell's text with a newer Python's wording of an error put back to
+/// the reference Python's (3.12, the nodes' Ubuntu 24.04), which is what
+/// the binary says: the same error and exit, worded by the version that
+/// ran. Python 3.14 says a failed `in` on a value with no `in` (`'k' in 5`)
+/// "argument of type 'int' is not a container or iterable" where 3.13 and
+/// before say "… is not iterable" (seen on k2-arch, 12-03). Only that
+/// exact phrase changes; anything else the shell says stays as it is.
+pub fn python_words(text: &str) -> String {
+    text.replace("' is not a container or iterable", "' is not iterable")
+}
+
 /// Brand k2's `feeds.downloads` (`brand/k2/brand.toml`), the value the
 /// shell's join fills its `{downloads}` slot with.
 pub fn k2_downloads() -> String {
@@ -1113,6 +1124,10 @@ impl Rig {
             r.stdout = as_this_brand(&r.stdout);
             r.stderr = as_this_brand(&r.stderr);
         }
+        // The shell's Python words some errors by its version; the binary
+        // says what the reference Python says.
+        b.stdout = python_words(&b.stdout);
+        b.stderr = python_words(&b.stderr);
         let r = &r;
         let (mut bl, rl) = (logs[0].clone(), logs[1].clone());
         assert_eq!(

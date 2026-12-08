@@ -127,8 +127,11 @@ pub trait Exec {
     /// Run an agent's root command (protocol 25) in its own transient scope
     /// (`systemd-run --scope --unit=<unit>`), with exactly `env`, in `cwd`,
     /// stdin from `stdin`; stdout and stderr kept head + tail
-    /// ([`k2_root_proto::rootexec::Captured`]) with bounded memory; at the
-    /// timeout the whole scope is killed. Default: unsupported.
+    /// ([`k2_root_proto::rootexec::Captured`]) with bounded memory; `cwd` is
+    /// opened without following a link and entered by `fchdir`; at the
+    /// timeout the whole scope gets SIGTERM, a short grace
+    /// ([`k2_root_proto::rootexec::STOP_GRACE_SECS`]), then SIGKILL for
+    /// whatever is left. Default: unsupported.
     fn run_root(&self, run: &RootRun) -> io::Result<RootRunOut> {
         let _ = run;
         Err(io::Error::new(io::ErrorKind::Unsupported, "root commands are not supported here"))
@@ -367,23 +370,36 @@ impl Exec for RealExec {
 
     fn run_root(&self, run: &RootRun) -> io::Result<RootRunOut> {
         use k2_root_proto::paths::{SYSTEMCTL, SYSTEMD_RUN};
-        use k2_root_proto::rootexec::{OUTPUT_HEAD, OUTPUT_TAIL};
+        use k2_root_proto::rootexec::{OUTPUT_HEAD, OUTPUT_TAIL, STOP_GRACE_SECS};
         use std::io::{Read, Write};
+        use std::os::unix::process::CommandExt;
         use std::process::{Command, Stdio};
         if !run.argv.first().is_some_and(|p| p.starts_with('/')) {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "program must be absolute"));
         }
+        // The working folder, opened one component at a time from `/`
+        // without following a link; the command starts in this open folder
+        // (`fchdir` in the child), never by name, so a link swapped in after
+        // the check can't move it.
+        let cwd = Dir::open_beneath(Path::new("/"), &run.cwd)?;
+        let cwd_fd = cwd.raw();
         let started = Instant::now();
-        let mut child = Command::new(SYSTEMD_RUN)
-            .args(["--scope", "--quiet", "--collect", &format!("--unit={}", run.unit), "--"])
+        let mut cmd = Command::new(SYSTEMD_RUN);
+        cmd.args(["--scope", "--quiet", "--collect", &format!("--unit={}", run.unit), "--"])
             .args(&run.argv)
             .env_clear()
             .envs(run.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
-            .current_dir(&run.cwd)
             .stdin(if run.stdin.is_empty() { Stdio::null() } else { Stdio::piped() })
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
+            .stderr(Stdio::piped());
+        // SAFETY: fchdir is async-signal-safe and touches no memory; `cwd`
+        // (the fd's owner) lives until after spawn returns.
+        unsafe {
+            cmd.pre_exec(move || if libc::fchdir(cwd_fd) == 0 { Ok(()) } else { Err(io::Error::last_os_error()) });
+        }
+        let spawned = cmd.spawn();
+        drop(cwd);
+        let mut child = spawned?;
         let writer = child.stdin.take().map(|mut sin| {
             let bytes = run.stdin.clone();
             // A command that never reads its stdin closes the pipe: its answer.
@@ -419,9 +435,15 @@ impl Exec for RealExec {
                 Some(st) => break st.code(),
                 None if Instant::now() >= deadline => {
                     timed_out = true;
-                    // The whole scope: whatever the command started too.
-                    let kill = ["kill".to_string(), "--signal=KILL".into(), "--".into(), run.unit.clone()];
-                    let _ = self.run(SYSTEMCTL, &kill, None);
+                    // The whole scope, whatever the command started too:
+                    // SIGTERM, a short grace, then SIGKILL for what is left.
+                    let signal = |s: &str| ["kill".to_string(), format!("--signal={s}"), "--".into(), run.unit.clone()];
+                    let _ = self.run(SYSTEMCTL, &signal("TERM"), None);
+                    let grace_end = Instant::now() + Duration::from_secs(STOP_GRACE_SECS);
+                    while Instant::now() < grace_end && matches!(child.try_wait(), Ok(None)) {
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                    let _ = self.run(SYSTEMCTL, &signal("KILL"), None);
                     let _ = child.kill();
                     let _ = child.wait();
                     break None;

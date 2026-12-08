@@ -13,11 +13,14 @@
 //! -q`); a failed check removes what was written, so no file is left.
 //! Off removes only K5's own file: a drop-in K5 didn't write is never
 //! touched, and is reported (`nopasswd_outside`, `still_granted_by`).
+//! `status` also asks sudo itself, as root (`sudo -n -l -U <user>`), which
+//! sees a group's rule, an include and the rules' order
+//! (`sudo_l_nopasswd_all`).
 
 use std::ffi::OsStr;
 
 use k2_root_proto::login::{self as lg, LoginVerb, OnOff};
-use k2_root_proto::paths::{SUDOERS_PATH, VISUDO};
+use k2_root_proto::paths::{SUDOERS_PATH, SUDO_PATH, VISUDO};
 
 use crate::caller::{self, Caller};
 use crate::ctx::{Ctx, Fail, HResult};
@@ -196,11 +199,20 @@ fn status(ctx: &Ctx, user: &str) -> HResult<lg::Status> {
         .is_some_and(|o| String::from_utf8_lossy(&o.stdout).split_whitespace().nth(1) == Some("P"));
     let d = sudoers_dir(ctx)?;
     let is_file = |abs: &str| d.kind(leaf(abs)).is_ok_and(|k| k == Kind::File);
+    // What sudo itself says, as root (no password asked, `-n`): rules the
+    // file reading can't see (a group's, an include outside sudoers.d) and
+    // their order. The files still name where an outside grant lives.
+    let sudo_l = ctx
+        .exec
+        .run(SUDO_PATH, &["-n".into(), "-l".into(), "-U".into(), user.into()], None)
+        .ok()
+        .and_then(|o| lg::sudo_l_nopasswd_all(&String::from_utf8_lossy(&o.stdout)));
     Ok(lg::Status {
         user: user.to_string(),
         password_set,
         sudo_rule: is_file(lg::OWNER_RULE_PATH),
         nopasswd: is_file(lg::NOPASSWD_PATH),
         nopasswd_outside: outside_grants(ctx, user)?,
+        sudo_l_nopasswd_all: sudo_l,
     })
 }

@@ -223,6 +223,14 @@ fn value_max(action: &str, key: &str) -> usize {
     }
 }
 
+/// An action whose every value is printable ASCII only (0x20..=0x7E):
+/// `sudo.run`, whose card shows the exact root command (the Steward's
+/// ruling, 12-08), so no look-alike, invisible or reordering character can
+/// make the card read as another command.
+fn ascii_only(action: &str) -> bool {
+    action == super::actions::sudo_run::ACTION
+}
+
 fn check_value_max(key: &str, s: &str, max: usize) -> Result<String, CliResponse> {
     let t = s.trim();
     if t.is_empty() || t.chars().count() > max || t.chars().any(char::is_control) {
@@ -266,6 +274,9 @@ fn check_params(spec: &ActionSpec, raw: Option<&Value>) -> Result<Map<String, Va
         let mut vals = Vec::new();
         for t in &texts {
             let t = check_value_max(k, t, value_max(spec.id, k))?;
+            if ascii_only(spec.id) && !k2_root_proto::sudo::card_text_ok(&t) {
+                return Err(err(400, code::BAD_PARAMS, format!("{k}= holds a character outside plain ASCII; this card shows printable ASCII only")));
+            }
             if p.kind == ParamKind::Choice && !p.choices.contains(&t.as_str()) {
                 return Err(err(400, code::BAD_PARAMS, format!("{k}= is one of {}", p.choices.join(", "))));
             }

@@ -559,6 +559,40 @@ describe('A3’s real projection details', () => {
   })
 })
 
+describe('PermissionCard: a root command (sudo.run) shows its argv as text', () => {
+  it('markdown and HTML in the command are drawn word for word, never as markup', () => {
+    // The daemon's sudo.run words carry the exact argv line (printable
+    // ASCII only, 12-08); a card must never turn it into bold, a link or an image.
+    const line = "tee '**/etc/motd**' '<img src=x onerror=alert(1)>' '[ok](javascript:alert(1))' '`id`' _x_"
+    const what = `Run this command as root on this server, once: ${line}.`
+    draw(
+      permissionDoc({
+        view: {
+          action: 'sudo.run',
+          setting: 'A root command',
+          whatChanges: what,
+          consequences: 'In /srv/<b>x</b>, for billing.',
+          values: [
+            { key: 'argv', value: line },
+            { key: 'cwd', value: '/srv/<b>x</b>' },
+          ],
+        },
+      }),
+    )
+    const headline = screen.getByTestId('permission-headline')
+    const consequences = screen.getByTestId('permission-consequences')
+    const values = screen.getByTestId('permission-values')
+    expect(headline.textContent).toBe(what)
+    expect(consequences.textContent).toBe('In /srv/<b>x</b>, for billing.')
+    expect(values.textContent).toContain(`argv: ${line}`)
+    // Text only: no element made from the argv's words.
+    expect(headline.children.length).toBe(0)
+    expect(consequences.children.length).toBe(0)
+    for (const chip of Array.from(values.children)) expect(chip.children.length).toBe(0)
+    expect(screen.getByTestId('permission-card').querySelector('img')).toBeNull()
+  })
+})
+
 describe('routing and the wire', () => {
   it('the fallback (no view) stays an ordinary choice card', () => {
     const c = choiceOf(FALLBACK_CHOICE)

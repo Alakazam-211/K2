@@ -355,7 +355,8 @@ fn no_refusal_tells_an_agent_to_use_a_terminal_or_type_sudo() {
     assert_eq!((s, &v["code"]), (409, &json!(NO_ROOT_HELPER)), "{v}");
     texts.push(v["message"].as_str().unwrap().to_string());
     texts.extend([FENCED_MESSAGE, TEACH_MESSAGE, CARDS_OFF_MESSAGE].map(str::to_string));
-    texts.extend(["x".repeat(CARD_ARGV_MAX + 1), "a\nb".into(), "k2skn_abcdefghijklmnop".into()].iter().map(|l| not_cardable_why(l).expect("not cardable").to_string()));
+    texts.extend(["x".repeat(CARD_ARGV_MAX + 1), "a\nb".into(), "caf\u{e9}".into(), "k2skn_abcdefghijklmnop".into()].iter().map(|l| not_cardable_why(l, "/").expect("not cardable").to_string()));
+    texts.push(FENCED_FOLDER_MESSAGE.to_string());
     texts.push(whoami_text(&json!({ "root": "none", "fenced": false })));
     texts.push(helper_failure("busy").1.to_string());
     texts.push(whoami_text(&json!({ "root": "installs+cards", "fenced": false })));
@@ -551,4 +552,180 @@ fn a_person_reads_any_workspaces_fence_and_an_agent_only_its_own() {
     // An agent names another workspace: it reads its own, never that one.
     let (_, v) = get(&agent(&open), WHOAMI, &[("workspace", &fenced.id)]);
     assert_eq!((v.get("workspace"), &v["fenced"]), (None, &json!(false)), "{v}");
+}
+
+// ── steward fixes (12-08): the narrowed install class, cards, paths ──
+
+fn temp_dir(tag: &str) -> std::path::PathBuf {
+    let d = std::env::temp_dir().join(format!("k2-sudo-{tag}-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir_all(&d).expect("dir");
+    std::fs::canonicalize(&d).expect("canonical")
+}
+
+#[test]
+fn only_repository_installs_by_name_run_with_no_card() {
+    let _db = k2_core::db::scoped_for_test();
+    let _e = env();
+    let (h, _g) = use_host(FakeHost::new());
+    let ws = seed("sn");
+    for args in [
+        &["dpkg", "-i", "./x.deb"][..],
+        &["apt-get", "install", "-y", "./x.deb"],
+        &["npm", "i", "-g", "--unsafe-perm", "x"],
+        &["pip", "install", "-r", "requirements.txt"],
+        &["cargo", "install", "ripgrep"],
+        &["tee", "/etc/apt/sources.list.d/x.list"],
+        &["add-apt-repository", "-y", "ppa:a/b"],
+        &["snap", "install", "code"],
+    ] {
+        let (s, v) = sudo(&agent(&ws), args);
+        assert_eq!((s, &v["code"]), (403, &json!(NEEDS_PERSON)), "{args:?} is a card now: {v}");
+    }
+    assert!(h.runs().is_empty(), "nothing ran without a card");
+    // An install with any env word but DEBIAN_FRONTEND is a card too, the
+    // words shown on it.
+    let (s, v) = sudo(&agent(&ws), &["http_proxy=http://p:3128", "apt-get", "install", "-y", "jq"]);
+    assert_eq!((s, &v["code"], &v["argv"]), (403, &json!(NEEDS_PERSON), &json!("env http_proxy=http://p:3128 apt-get install -y jq")), "{v}");
+    for w in ["OPENSSL_CONF=/tmp/x.cnf", "PIP_INDEX_URL=https://x", "CC=/tmp/cc", "SSL_CERT_FILE=/tmp/c.pem", "HTTPS_PROXY=http://p"] {
+        assert_eq!(sudo(&agent(&ws), &[w, "apt-get", "install", "-y", "jq"]).1["code"], json!(NEEDS_PERSON), "{w}");
+    }
+    assert!(h.runs().is_empty());
+    // DEBIAN_FRONTEND alone: still an install, the word passed on.
+    let (s, v) = sudo(&agent(&ws), &["DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", "jq"]);
+    assert_eq!((s, &v["approval"]), (200, &json!("install")), "{v}");
+    let runs = h.runs();
+    assert_eq!(runs[0].env, vec![("DEBIAN_FRONTEND".to_string(), "noninteractive".to_string())]);
+    assert!(runs[0].check().is_ok(), "the helper takes it: {:?}", runs[0].check());
+}
+
+#[test]
+fn a_character_outside_printable_ascii_never_goes_on_a_card() {
+    let _db = k2_core::db::scoped_for_test();
+    let _e = env();
+    let (h, _g) = use_host(FakeHost::new());
+    let ws = seed("sx");
+    // Right-to-left override, zero-width space, an accent, a full-width
+    // slash, an emoji: none a control character, so a card took them
+    // before. An escape and a tab too.
+    for word in ["/etc/\u{202e}fdsa", "rm\u{200b}", "caf\u{e9}", "\u{ff0f}etc", "\u{1f600}", "a\u{1b}[8m", "a\tb"] {
+        let body = json!({ "args": ["tee", word], "cwd": "/" });
+        let (s, v) = post(&agent(&ws), RUN, body.clone());
+        assert_eq!((s, &v["code"]), (403, &json!(NOT_CARDABLE)), "{word:?}: {v}");
+        assert!(v.get("argv").is_none(), "no line to copy: {v}");
+        let p = ask_line(&ws, &body, &v);
+        assert!(p.get("command").is_none(), "no Ask-with line for {word:?}: {p}");
+    }
+    // A folder outside plain ASCII: the same.
+    let (_, v) = post(&agent(&ws), RUN, json!({ "args": ["systemctl", "restart", "x"], "cwd": "/srv/caf\u{e9}" }));
+    assert_eq!(v["code"], json!(NOT_CARDABLE), "{v}");
+    assert!(h.runs().is_empty());
+    // Markdown and HTML are printable ASCII: they go on the card word for
+    // word (every surface draws them as text: sudo_run_tests).
+    let args = ["tee", "**/etc/motd**", "<img src=x onerror=alert(1)>", "[ok](javascript:alert(1))", "`id`"];
+    let (s, v) = sudo(&agent(&ws), &args);
+    assert_eq!((s, &v["code"]), (403, &json!(NEEDS_PERSON)), "{v}");
+    let line = v["argv"].as_str().expect("argv");
+    assert_eq!(rootexec::parse_argv_line(line), Some(args.iter().map(|s| s.to_string()).collect()), "{line}");
+}
+
+#[test]
+fn a_path_in_the_argv_inside_a_fenced_folder_is_refused_like_the_cwd() {
+    let _db = k2_core::db::scoped_for_test();
+    let _e = env();
+    let (h, _g) = use_host(FakeHost::new());
+    let (me, fenced) = (seed("sa"), seed("sb"));
+    let dir = temp_dir("fenced");
+    std::fs::create_dir_all(dir.join("keys")).expect("dir");
+    set_path(&fenced, dir.to_str().unwrap());
+    set_fence(&fenced, "fence");
+    let outside = temp_dir("outside");
+    let link = outside.join("into");
+    k2_core::test_env::symlink(&dir, &link).expect("link");
+    let d = dir.to_str().unwrap().to_string();
+    let name = dir.file_name().unwrap().to_str().unwrap().to_string();
+    let cases: Vec<(Vec<String>, String)> = vec![
+        (vec!["cat".into(), format!("{d}/keys/id")], "/".into()),
+        (vec!["cp".into(), "/etc/shadow".into(), format!("{d}/x")], "/".into()),
+        (vec!["dd".into(), "if=/dev/zero".into(), format!("of={d}/x")], "/".into()),
+        (vec!["tool".into(), format!("--out={d}/x")], "/".into()),
+        (vec![format!("CONF={d}/c"), "systemctl".into(), "restart".into(), "x".into()], "/".into()),
+        // Through a link, and relative from the cwd.
+        (vec!["cat".into(), format!("{}/keys/id", link.display())], "/".into()),
+        (vec!["cat".into(), format!("../{name}/keys/id")], outside.to_str().unwrap().to_string()),
+    ];
+    for (args, cwd) in &cases {
+        let (s, v) = post(&agent(&me), RUN, json!({ "args": args, "cwd": cwd }));
+        assert_eq!((s, &v["code"]), (403, &json!(CWD_IN_FENCED)), "{args:?}: {v}");
+    }
+    assert!(h.runs().is_empty(), "nothing ran");
+    // At the click too (a folder fenced after the ask).
+    let argv: Vec<String> = vec!["cat".into(), format!("{d}/keys/id")];
+    assert!(card_blocked(&me.id, &argv, "/").is_some());
+    // Off the fence: the same command is a card again.
+    set_fence(&fenced, "off");
+    assert!(card_blocked(&me.id, &argv, "/").is_none());
+    let (_, v) = post(&agent(&me), RUN, json!({ "args": argv, "cwd": "/" }));
+    assert_eq!(v["code"], json!(NEEDS_PERSON), "{v}");
+    std::fs::remove_file(&link).expect("cleanup link");
+    std::fs::remove_dir_all(&dir).expect("cleanup");
+    std::fs::remove_dir_all(&outside).expect("cleanup");
+}
+
+#[test]
+fn a_fenced_workspace_with_no_folder_fails_closed() {
+    let _db = k2_core::db::scoped_for_test();
+    let _e = env();
+    let (h, _g) = use_host(FakeHost::new());
+    let (me, odd) = (seed("se"), seed("sf"));
+    set_fence(&odd, "fence");
+    for path in ["", "  ", "relative/x"] {
+        set_path(&odd, path);
+        let (s, v) = sudo(&agent(&me), INSTALL);
+        assert_eq!((s, &v["code"]), (403, &json!(CWD_IN_FENCED)), "{path:?}: {v}");
+        let refused: Vec<Value> = rows(AUDIT_EVENT).into_iter().filter(|r| r["detail"]["code"] == json!(CWD_IN_FENCED)).collect();
+        assert_eq!(refused.last().expect("row")["detail"]["fencedWorkspace"], json!(odd.id), "the row names it");
+    }
+    assert!(h.runs().is_empty());
+    // Its fence off: nothing to place, root works again.
+    set_fence(&odd, "off");
+    assert_eq!(sudo(&agent(&me), INSTALL).0, 200);
+}
+
+#[test]
+fn the_helper_gets_the_real_folder_not_the_link() {
+    let _db = k2_core::db::scoped_for_test();
+    let _e = env();
+    let (h, _g) = use_host(FakeHost::new());
+    let ws = seed("sl");
+    let real = temp_dir("real");
+    let outside = temp_dir("links");
+    let link = outside.join("here");
+    k2_core::test_env::symlink(&real, &link).expect("link");
+    let (s, v) = post(&agent(&ws), RUN, json!({ "args": INSTALL, "cwd": link }));
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(h.runs()[0].cwd, real.to_str().unwrap(), "resolved before the helper opens it (never following a link)");
+    // A card's refusal names the real folder too: what the person approves.
+    let (_, v) = post(&agent(&ws), RUN, json!({ "args": ["systemctl", "restart", "x"], "cwd": link }));
+    assert_eq!(v["cwd"], json!(real.to_str().unwrap()), "{v}");
+    std::fs::remove_file(&link).expect("cleanup link");
+    std::fs::remove_dir_all(&real).expect("cleanup");
+    std::fs::remove_dir_all(&outside).expect("cleanup");
+}
+
+#[test]
+fn a_nopasswd_rule_only_sudo_itself_shows_counts_as_on() {
+    let _db = k2_core::db::scoped_for_test();
+    let _e = env();
+    let (h, _g) = use_host(FakeHost::new());
+    let ws = seed("su");
+    h.status.lock().unwrap().sudo_l_nopasswd_all = Some(true);
+    let (s, v) = sudo(&agent(&ws), &["systemctl", "restart", "nginx"]);
+    assert_eq!((s, &v["status"]), (200, &json!("passthrough")), "{v}");
+    let st = h.status.lock().unwrap().clone();
+    assert_eq!(nopasswd_word(Some(&st)), "on-outside");
+    h.status.lock().unwrap().sudo_l_nopasswd_all = Some(false);
+    assert_eq!(sudo(&agent(&ws), &["systemctl", "restart", "nginx"]).1["code"], json!(NEEDS_PERSON));
+    h.status.lock().unwrap().sudo_l_nopasswd_all = None;
+    let st = h.status.lock().unwrap().clone();
+    assert_eq!(nopasswd_word(Some(&st)), "off");
 }

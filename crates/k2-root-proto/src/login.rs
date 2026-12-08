@@ -228,6 +228,73 @@ pub struct Status {
     /// NOPASSWD for everything: "on (set outside K5)".
     #[serde(default)]
     pub nopasswd_outside: Vec<String>,
+    /// What sudo itself says (`sudo -n -l -U <user>`, run as root): the
+    /// last rule letting the user run ALL as root has NOPASSWD
+    /// ([`sudo_l_nopasswd_all`]). Catches what the file reading can't (a
+    /// group rule, `/etc/sudoers` includes, rule order). `None`: sudo's
+    /// answer couldn't be read (an older helper sends none).
+    #[serde(default)]
+    pub sudo_l_nopasswd_all: Option<bool>,
+}
+
+/// `sudo -l -U <user>`'s text → may the user run ALL as root without a
+/// password? `Some(false)` when sudo lists no such rule (or the user may
+/// not run sudo), `None` when the text isn't sudo's list. sudo uses the
+/// last matching rule, and lists rules in that order, so the LAST rule
+/// whose commands include `ALL` (run as `ALL` or `root`) decides; a
+/// `NOPASSWD:` / `PASSWD:` tag carries on to the commands after it on its
+/// line, as in sudoers.
+pub fn sudo_l_nopasswd_all(text: &str) -> Option<bool> {
+    if text.lines().any(|l| l.contains("is not allowed to run sudo")) {
+        return Some(false);
+    }
+    let mut lines = text.lines();
+    lines.by_ref().find(|l| l.contains("may run the following commands"))?;
+    let mut last: Option<bool> = None;
+    for l in lines {
+        if !l.starts_with(char::is_whitespace) || l.trim().is_empty() {
+            break;
+        }
+        let mut rest = l.trim();
+        // `(runas[ : group])`: the commands run as root only for ALL or root.
+        let mut as_root = true;
+        if let Some(r) = rest.strip_prefix('(') {
+            let Some((runas, after)) = r.split_once(')') else { continue };
+            let user = runas.split(':').next().unwrap_or("").trim();
+            as_root = matches!(user, "ALL" | "root" | "");
+            rest = after.trim();
+        }
+        let mut nopasswd = false;
+        for item in rest.split(',') {
+            let mut words: Vec<&str> = item.split_whitespace().collect();
+            // Leading tags: `NOPASSWD:`, `PASSWD:`, `SETENV:`, … (a tag may
+            // be glued to the command: `NOPASSWD:ALL`).
+            let mut cmd = String::new();
+            while let Some(w) = words.first().copied() {
+                match w.split_once(':') {
+                    Some((tag, after)) if !tag.is_empty() && tag.chars().all(|c| c.is_ascii_uppercase() || c == '_') => {
+                        match tag {
+                            "NOPASSWD" => nopasswd = true,
+                            "PASSWD" => nopasswd = false,
+                            _ => {}
+                        }
+                        words.remove(0);
+                        if !after.is_empty() {
+                            words.insert(0, after);
+                        }
+                    }
+                    _ => {
+                        cmd = words.join(" ");
+                        break;
+                    }
+                }
+            }
+            if as_root && cmd == "ALL" {
+                last = Some(nopasswd);
+            }
+        }
+    }
+    Some(last.unwrap_or(false))
 }
 
 #[cfg(test)]
@@ -281,6 +348,40 @@ mod tests {
         assert!(!grants_nopasswd_all("k2 ALL=(root) NOPASSWD: /usr/local/libexec/k2-root-helper\n", "k2"));
         assert!(!grants_nopasswd_all("bob ALL=(ALL) NOPASSWD:ALL\n", "k2"));
         assert!(!grants_nopasswd_all("k22 ALL=(ALL) NOPASSWD:ALL\n", "k2"));
+    }
+
+    const SUDO_L_HEAD: &str = "Matching Defaults entries for k2 on box:\n    env_reset, mail_badpass, secure_path=/usr/local/sbin\\:/usr/bin\n\nUser k2 may run the following commands on box:\n";
+
+    fn l(rules: &str) -> Option<bool> {
+        sudo_l_nopasswd_all(&format!("{SUDO_L_HEAD}{rules}"))
+    }
+
+    #[test]
+    fn sudo_l_is_read_as_sudo_decides() {
+        // K5's own order: the password rule, then the switch, then the helper.
+        assert_eq!(l("    (ALL : ALL) ALL\n    (ALL : ALL) NOPASSWD: ALL\n    (root) NOPASSWD: /usr/local/libexec/k2-root-helper\n"), Some(true));
+        // A group rule (no file names the user): only sudo -l sees it.
+        assert_eq!(l("    (ALL) NOPASSWD:ALL\n"), Some(true));
+        // The last ALL rule wins: a later password rule takes it back.
+        assert_eq!(l("    (ALL : ALL) NOPASSWD: ALL\n    (ALL : ALL) ALL\n"), Some(false));
+        // A tag carries on along its line; PASSWD: turns it off again.
+        assert_eq!(l("    (root) NOPASSWD: /bin/ls, ALL\n"), Some(true));
+        assert_eq!(l("    (root) NOPASSWD: /bin/ls, PASSWD: ALL\n"), Some(false));
+        assert_eq!(l("    (ALL) SETENV: NOPASSWD: ALL\n"), Some(true));
+        // Only the helper, or ALL as someone else: not root for everything.
+        assert_eq!(l("    (root) NOPASSWD: /usr/local/libexec/k2-root-helper\n"), Some(false));
+        assert_eq!(l("    (postgres) NOPASSWD: ALL\n"), Some(false));
+        // Rules after a blank line are another section.
+        assert_eq!(l("    (ALL) ALL\n\nSomething else:\n    (ALL) NOPASSWD: ALL\n"), Some(false));
+        assert_eq!(sudo_l_nopasswd_all("User k2 is not allowed to run sudo on box.\n"), Some(false));
+        assert_eq!(sudo_l_nopasswd_all(""), None);
+        assert_eq!(sudo_l_nopasswd_all("sudo: unknown user k2\n"), None);
+    }
+
+    #[test]
+    fn a_status_without_sudo_l_still_reads() {
+        let s: Status = serde_json::from_str(r#"{"user":"k2","password_set":true,"sudo_rule":false,"nopasswd":false}"#).expect("old helper's status");
+        assert_eq!(s.sudo_l_nopasswd_all, None);
     }
 
     #[test]

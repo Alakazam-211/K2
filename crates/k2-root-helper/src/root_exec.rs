@@ -5,15 +5,21 @@
 //! The daemon decided whether (the agent's fence, the install class, a
 //! person's card). Here, again and on the helper's own: the request's
 //! bounds and an install approval's class ([`RunRequest::parse`]), the
-//! validity window against this box's clock, the single-use nonce, and a
-//! program that resolves to a regular file owned by root, in a folder owned
-//! by root, neither writable by group or others. Then it runs in its own
-//! transient scope with a fixed environment, killed at its timeout.
+//! validity window against this box's clock, the single-use nonce, a
+//! program that resolves to a regular file owned by root through folders
+//! (and links) that are all root's, none writable by group or others
+//! ([`resolve_program`]), and a working folder opened one component at a
+//! time without following a link. Then it runs in its own transient scope
+//! with a fixed environment, started in that open folder; at its timeout
+//! (or `exec stop`) the scope gets SIGTERM, a short grace, then SIGKILL for
+//! whatever is left.
 //!
 //! Refusals answer exit 2/3 with the code as the one stderr line
 //! (`not_an_install`, `nonce_used`, `expired`, `program_not_found`,
-//! `program_not_root_owned`, `bad_request`, `busy`), never caller bytes.
+//! `program_not_root_owned`, `bad_cwd`, `bad_request`, `busy`), never
+//! caller bytes.
 
+use std::collections::VecDeque;
 use std::ffi::OsStr;
 use std::time::Duration;
 
@@ -77,6 +83,14 @@ fn run_one(ctx: &Ctx, stdin: &[u8]) -> HResult<serde_json::Value> {
         return Err(Fail::state(rx::EXPIRED));
     }
     let program = resolve_program(ctx, &req.argv[0])?;
+    // The folder it starts in: walked from the root one component at a
+    // time, never through a link (the daemon checked this exact path
+    // against the fenced workspaces; a link swapped in since is refused).
+    // `RealExec::run_root` opens it the same way and starts the command in
+    // that open folder (`fchdir`), never by name.
+    if ctx.dir(&req.cwd).is_err() {
+        return Err(Fail::state(rx::BAD_CWD));
+    }
     spend_nonce(ctx, &req.nonce, req.expires_at, now)?;
     let mut env: Vec<(String, String)> = rx::base_env().into_iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
     for (k, v) in &req.env {
@@ -111,10 +125,18 @@ fn run_one(ctx: &Ctx, stdin: &[u8]) -> HResult<serde_json::Value> {
     serde_json::to_value(res).map_err(|_| Fail::io("answer"))
 }
 
+/// The most links one program's path may go through.
+const MAX_LINKS: usize = 40;
+
 /// `argv[0]` → the absolute program root runs. A bare name is looked up on
 /// [`sudo::ROOT_PATH_DIRS`] only (never the caller's PATH); a path must be
-/// absolute. The final file (links followed) must be a regular file owned
-/// by root, not writable by group or others, in a folder with the same.
+/// absolute. The path is walked one component at a time from the box's
+/// root ([`walk_root_owned`]): every folder a component is read from (a
+/// link's own folder, and every folder of the link's target) must be
+/// root's and not writable by group or others, and the program a regular
+/// file with the same. So a link found in a folder an agent can write is
+/// never followed, and a path through such a folder is refused
+/// (`program_not_root_owned`).
 pub fn resolve_program(ctx: &Ctx, argv0: &str) -> HResult<String> {
     let candidates: Vec<String> = if argv0.contains('/') {
         if !sudo::abs_path_ok(argv0) {
@@ -127,27 +149,89 @@ pub fn resolve_program(ctx: &Ctx, argv0: &str) -> HResult<String> {
         }
         sudo::ROOT_PATH_DIRS.iter().map(|d| format!("{d}/{argv0}")).collect()
     };
-    let root = ctx.root.canonicalize().map_err(|e| Fail::io_err("root", e))?;
     for c in candidates {
-        let Ok(real) = ctx.p(&c).canonicalize() else { continue };
-        let Ok(rel) = real.strip_prefix(&root) else {
-            // A link out of the box's root (tests only: production's root is /).
-            return Err(Fail::state(rx::PROGRAM_NOT_ROOT_OWNED));
-        };
-        let meta = std::fs::metadata(&real).map_err(|e| Fail::io_err("stat program", e))?;
-        if !meta.is_file() {
-            continue;
+        if let Some(real) = walk_root_owned(ctx, &c)? {
+            return Ok(real);
         }
-        let dir = real.parent().ok_or_else(|| Fail::state(rx::PROGRAM_NOT_FOUND))?;
-        let dmeta = std::fs::metadata(dir).map_err(|e| Fail::io_err("stat folder", e))?;
-        use std::os::unix::fs::MetadataExt;
-        let root_owned = |m: &std::fs::Metadata| m.uid() == ctx.root_uid && m.mode() & 0o022 == 0;
-        if !root_owned(&meta) || !root_owned(&dmeta) {
-            return Err(Fail::state(rx::PROGRAM_NOT_ROOT_OWNED));
-        }
-        return Ok(format!("/{}", rel.to_string_lossy()));
     }
     Err(Fail::state(rx::PROGRAM_NOT_FOUND))
+}
+
+/// Root's and not writable by group or others.
+fn root_only(ctx: &Ctx, m: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    m.uid() == ctx.root_uid && m.mode() & 0o022 == 0
+}
+
+/// `abs` walked component by component from the box's root (see
+/// [`resolve_program`]), links resolved by hand: `Some(real path)` of a
+/// root-only regular file; `None` when something on the way is missing or
+/// is not a folder (the next candidate is tried).
+fn walk_root_owned(ctx: &Ctx, abs: &str) -> HResult<Option<String>> {
+    let not_root = || Fail::state(rx::PROGRAM_NOT_ROOT_OWNED);
+    let mut pending: VecDeque<String> = abs.split('/').filter(|c| !c.is_empty()).map(str::to_string).collect();
+    // Resolved so far: real folders only (each link is replaced by its target).
+    let mut real: Vec<String> = Vec::new();
+    let mut links = 0;
+    while let Some(name) = pending.pop_front() {
+        match name.as_str() {
+            "." => continue,
+            ".." => {
+                real.pop();
+                continue;
+            }
+            _ => {}
+        }
+        let dir = format!("/{}", real.join("/"));
+        let mut next = real.clone();
+        next.push(name);
+        let here = format!("/{}", next.join("/"));
+        let meta = match std::fs::symlink_metadata(ctx.p(&here)) {
+            Ok(m) => m,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(Fail::io_err("stat program path", e)),
+        };
+        // The folder `name` was read from: root's, not group/other-writable
+        // (a link in a folder an agent can write is never followed).
+        let dmeta = std::fs::symlink_metadata(ctx.p(&dir)).map_err(|e| Fail::io_err("stat folder", e))?;
+        if !dmeta.is_dir() || !root_only(ctx, &dmeta) {
+            return Err(not_root());
+        }
+        if meta.file_type().is_symlink() {
+            links += 1;
+            if links > MAX_LINKS {
+                return Err(Fail::state(rx::PROGRAM_NOT_FOUND));
+            }
+            let target = std::fs::read_link(ctx.p(&here)).map_err(|e| Fail::io_err("read link", e))?;
+            let parts: Vec<String> = if target.is_absolute() {
+                // Production's root is `/`; a test's link out of its temp
+                // root is not root's.
+                let rel = target.strip_prefix(&ctx.root).map_err(|_| not_root())?;
+                real.clear();
+                rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect()
+            } else {
+                target.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect()
+            };
+            for p in parts.into_iter().rev() {
+                pending.push_front(p);
+            }
+            continue;
+        }
+        if pending.is_empty() {
+            if !meta.is_file() {
+                return Ok(None);
+            }
+            if !root_only(ctx, &meta) {
+                return Err(not_root());
+            }
+            return Ok(Some(here));
+        }
+        if !meta.is_dir() {
+            return Ok(None);
+        }
+        real = next;
+    }
+    Ok(None)
 }
 
 /// Record `nonce` as used until `expires_at`, under its own short lock.
@@ -208,7 +292,9 @@ pub fn take_stop_marker(ctx: &Ctx, id: &str) -> bool {
     }
 }
 
-/// Kill a run's whole scope. `{"running": false}` when no such scope runs.
+/// Stop a run's whole scope: SIGTERM to every process in it, a short grace
+/// ([`rx::STOP_GRACE_SECS`]) while it is still active, then SIGKILL to
+/// whatever is left, always. `{"running": false}` when no such scope runs.
 pub fn stop(ctx: &Ctx, id: &str) -> HResult<serde_json::Value> {
     if !rx::run_id_ok(id) {
         return Err(Fail::argv(rx::BAD_REQUEST));
@@ -221,11 +307,22 @@ pub fn stop(ctx: &Ctx, id: &str) -> HResult<serde_json::Value> {
     if d.kind(marker).map_err(|e| Fail::io_err("stat marker", e))? == Kind::Missing {
         d.create_excl(marker).map_err(|e| Fail::io_err("marker", e))?;
     }
-    let kill = ctx.run_ok(SYSTEMCTL, &["kill", "--signal=KILL", "--", &unit], None);
-    if kill.is_err() {
+    let term = ctx.run_ok(SYSTEMCTL, &["kill", "--signal=TERM", "--", &unit], None);
+    if term.is_err() {
         // Not loaded: nothing ran under that id (or it already ended).
         let _ = d.unlink(marker);
         return Ok(serde_json::json!({"ok": true, "id": id, "running": false}));
     }
+    for _ in 0..rx::STOP_GRACE_SECS * 10 {
+        if ctx.run_ok(SYSTEMCTL, &["is-active", "--quiet", "--", &unit], None).is_err() {
+            break;
+        }
+        if ctx.waits {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+    // Whatever is left in the scope (a process that ignored SIGTERM, or one
+    // it started): gone, always. A scope already gone answers an error here.
+    let _ = ctx.run_ok(SYSTEMCTL, &["kill", "--signal=KILL", "--", &unit], None);
     Ok(serde_json::json!({"ok": true, "id": id, "running": true}))
 }

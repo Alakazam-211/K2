@@ -79,11 +79,17 @@ fn text<'a>(ctx: &'a Ctx, key: &str) -> Option<&'a str> {
 /// The card's argv and cwd, read strictly.
 pub(crate) fn ask_of(ctx: &Ctx) -> Result<(Vec<String>, String), String> {
     let line = text(ctx, "argv").ok_or("argv= is the command, quoted as the refusal printed it")?;
+    // A card shows printable ASCII only (12-08): what the person reads is
+    // byte for byte what runs (no look-alike, invisible or reordering
+    // character). Checked at the ask (`routes`) and again here.
+    if !k2_root_proto::sudo::card_text_ok(line) {
+        return Err("argv= holds a character outside plain ASCII, so it can't go on a card".into());
+    }
     let argv = rootexec::parse_argv_line(line).ok_or("argv= is not a command as the refusal printed it: copy the Ask-with line exactly")?;
     k2_root_proto::sudo::check_argv(&argv).map_err(|r| r.message)?;
     let cwd = text(ctx, "cwd").unwrap_or("/").to_string();
-    if !k2_root_proto::sudo::abs_path_ok(&cwd) {
-        return Err(format!("cwd={cwd} is not an absolute folder"));
+    if !k2_root_proto::sudo::abs_path_ok(&cwd) || !k2_root_proto::sudo::card_text_ok(&cwd) {
+        return Err(format!("cwd={cwd} is not an absolute folder in plain ASCII"));
     }
     Ok((argv, cwd))
 }
@@ -101,11 +107,11 @@ pub(crate) fn with_computed(action: &str, ctx: &Ctx) -> Option<Ctx> {
 }
 
 fn check(ctx: &Ctx) -> Check {
-    let (_, cwd) = match ask_of(ctx) {
+    let (argv, cwd) = match ask_of(ctx) {
         Ok(a) => a,
         Err(e) => return Check::Moved(e),
     };
-    if let Some(why) = crate::agent_sudo::card_blocked(&ctx.workspace_id, &cwd) {
+    if let Some(why) = crate::agent_sudo::card_blocked(&ctx.workspace_id, &argv, &cwd) {
         return Check::Unavailable { code: "not_available", why };
     }
     if let Err(why) = crate::agent_sudo::host().gate("exec") {

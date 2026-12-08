@@ -8,17 +8,22 @@
 //!
 //! - the request is one JSON object on stdin ([`RunRequest`], at most
 //!   [`STDIN_CAP`]), checked by [`RunRequest::check`];
-//! - an `install` approval is classified again here ([`crate::sudo::classify`]):
-//!   a daemon that calls something else an install is refused
-//!   ([`NOT_AN_INSTALL`]);
+//! - an `install` approval is classified again here
+//!   ([`crate::sudo::classify_with_env`]: a repository install by package
+//!   name, with no `VAR=value` word but `DEBIAN_FRONTEND`): a daemon that
+//!   calls something else an install is refused ([`NOT_AN_INSTALL`]);
 //! - the nonce is single use (the helper keeps the ones it saw until they
 //!   expire, [`NONCE_FILE`]) and the request expires ([`MAX_VALID_SECS`]);
 //! - `argv[0]` resolves on [`crate::sudo::ROOT_PATH`] (or is absolute) to a
-//!   regular file owned by root and not group/other-writable;
+//!   regular file owned by root and not group/other-writable, through
+//!   folders (and links) that are all root's and not group/other-writable;
+//! - `cwd` is opened one folder at a time, never through a link, and the
+//!   command starts in that open folder ([`BAD_CWD`] when it can't be);
 //! - it runs with a fixed environment ([`base_env`] plus the checked
 //!   `VAR=value` words), stdin from the request (text only), in its own
 //!   transient scope (`k2-root-run-<id>.scope`), killed at its timeout or
-//!   by `exec stop <id>`;
+//!   by `exec stop <id>` (SIGTERM to the whole scope, a short grace, then
+//!   SIGKILL to whatever is left in it);
 //! - stdout and stderr are kept to [`OUTPUT_HEAD`] + [`OUTPUT_TAIL`] bytes
 //!   each ([`RunResult`]).
 //!
@@ -55,12 +60,17 @@ pub const EXPIRED: &str = "expired";
 pub const PROGRAM_NOT_FOUND: &str = "program_not_found";
 pub const PROGRAM_NOT_ROOT_OWNED: &str = "program_not_root_owned";
 pub const BAD_REQUEST: &str = "bad_request";
+/// `cwd` isn't a folder the helper opens without following a link.
+pub const BAD_CWD: &str = "bad_cwd";
+/// How long a timed-out or stopped command has after SIGTERM before
+/// whatever is left in its scope gets SIGKILL.
+pub const STOP_GRACE_SECS: u64 = 5;
 
 /// Why root runs this command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Approval {
-    /// An unfenced agent's install ([`crate::sudo::classify`]); no card.
+    /// An unfenced agent's install ([`crate::sudo::classify_with_env`]); no card.
     Install,
     /// A person allowed this exact argv on a card (`ref` = the request id).
     Card,
@@ -156,7 +166,7 @@ impl RunRequest {
         match self.approval {
             Approval::Install if !self.approval_ref.is_empty() => Err("an install carries no card".into()),
             Approval::Card if !(1..=128).contains(&self.approval_ref.len()) || !workspace_ok(&self.approval_ref) => Err("a card approval names its request".into()),
-            Approval::Install if sudo::classify(&self.argv) == sudo::Use::Other => Err(NOT_AN_INSTALL.into()),
+            Approval::Install if sudo::classify_with_env(&self.argv, &self.env) == sudo::Use::Other => Err(NOT_AN_INSTALL.into()),
             _ => Ok(()),
         }
     }
@@ -392,7 +402,18 @@ mod tests {
         assert_eq!(r.check(), Err(NOT_AN_INSTALL.to_string()));
         r.argv = vec!["apt-get".into(), "-o".into(), "DPkg::Pre-Invoke::=id".into(), "install".into(), "x".into()];
         assert_eq!(r.check(), Err(NOT_AN_INSTALL.to_string()));
-        // The same argv on a person's card is fine.
+        // Outside the narrowed class (12-08): a local file, a language installer.
+        r.argv = vec!["dpkg".into(), "-i".into(), "./x.deb".into()];
+        assert_eq!(r.check(), Err(NOT_AN_INSTALL.to_string()));
+        r.argv = vec!["npm".into(), "i".into(), "-g".into(), "x".into()];
+        assert_eq!(r.check(), Err(NOT_AN_INSTALL.to_string()));
+        // An install with a `VAR=value` word but DEBIAN_FRONTEND.
+        r.argv = req().argv;
+        r.env = vec![("http_proxy".into(), "http://p:3128".into())];
+        assert_eq!(r.check(), Err(NOT_AN_INSTALL.to_string()));
+        r.env = vec![("DEBIAN_FRONTEND".into(), "noninteractive".into())];
+        assert_eq!(r.check(), Ok(()));
+        r.env = vec![("http_proxy".into(), "http://p:3128".into())];        // The same argv on a person's card is fine.
         r.approval = Approval::Card;
         r.approval_ref = "pr_1".into();
         assert_eq!(r.check(), Ok(()));

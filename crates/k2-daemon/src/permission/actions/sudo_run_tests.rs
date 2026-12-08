@@ -180,6 +180,71 @@ fn a_line_argv_line_never_writes_is_refused_at_the_ask() {
 }
 
 #[test]
+fn a_value_outside_printable_ascii_is_refused_at_the_ask_and_at_the_click() {
+    let _db = k2_core::db::scoped_for_test();
+    let _e = setup();
+    let (h, _g) = use_host(FakeHost::new());
+    let ws = seed("sx");
+    for bad in ["tee /etc/\u{202e}fdsa", "rm\u{200b} x", "caf\u{e9}", "\u{ff0f}etc/x", "ls \u{1f600}"] {
+        let (s, v) = ask(&ws, ACTION, json!({ "argv": bad }));
+        assert_eq!(s, "400 Bad Request", "{bad:?}: {v}");
+    }
+    let (s, v) = ask(&ws, ACTION, json!({ "argv": "ls", "cwd": "/srv/caf\u{e9}" }));
+    assert_eq!(s, "400 Bad Request", "{v}");
+    // A stored request from before the rule: refused at the click too.
+    for (argv, cwd) in [("tee /etc/\u{202e}fdsa", "/"), ("ls", "/srv/caf\u{e9}")] {
+        let mut params = serde_json::Map::new();
+        params.insert("argv".into(), json!(argv));
+        params.insert("cwd".into(), json!(cwd));
+        let ctx = Ctx { workspace_id: ws.id.clone(), workspace_handle: ws.handle.clone(), params };
+        assert!(ask_of(&ctx).is_err(), "{argv:?} in {cwd:?}");
+        assert!(matches!(check(&ctx), Check::Moved(_)));
+    }
+    assert!(h.runs().is_empty());
+}
+
+/// Markdown and HTML in an argv are printable ASCII: the card carries them
+/// and every surface shows them as text. The view's words and the confirm
+/// prompt hold the line byte for byte (the desktop card and the confirm
+/// draw them as React text: PermissionCard.test.tsx); the phone's push
+/// never carries the argv at all (the Settings label only).
+#[test]
+fn markdown_and_html_in_the_argv_show_word_for_word_and_never_ride_a_push() {
+    let _db = k2_core::db::scoped_for_test();
+    let _e = setup();
+    let (_h, _g) = use_host(FakeHost::new());
+    let ws = seed("sm");
+    let own = login("own", Role::Owner);
+    k2_core::push_devices::upsert_device(&format!("dev-{own}"), "apns", &format!("tok-{own}"), &own).expect("phone");
+    let argv: Vec<String> =
+        ["tee", "**/etc/motd**", "<img src=x onerror=alert(1)>", "[ok](javascript:alert(1))", "`id`", "_x_"].iter().map(|s| s.to_string()).collect();
+    let line = rootexec::argv_line(&argv);
+    let mark = crate::push_routes::test_push_capture::mark();
+    let v = ask_ok(&ws, ACTION, json!({ "argv": line, "cwd": "/srv" }));
+    let (id, card) = (id_of(&v), card_of(&v));
+    let vw = view(&ws, &card);
+    assert!(vw["whatChanges"].as_str().unwrap().contains(&line), "the exact line: {vw}");
+    let doc = serde_json::to_value(k2_core::overlay::get_thread_doc(&ws.conv, &card).expect("read").expect("card")).expect("json");
+    assert!(doc["choice"]["prompt"].as_str().unwrap().contains(&line), "{doc}");
+    let confirm = crate::agent_sudo::confirm_text(Some(&id)).expect("confirm text");
+    assert!(confirm.contains(&line) && confirm.contains("(in /srv)"), "{confirm}");
+    let pushes: Vec<k2_core::push::ThreadPush> = crate::push_routes::test_push_capture::since(mark)
+        .into_iter()
+        .filter_map(|e| match e {
+            k2_core::push::PushEvent::ThreadPost(t) if t.conversation_id == ws.conv => Some(t),
+            _ => None,
+        })
+        .collect();
+    assert!(!pushes.is_empty(), "the owner's phone is asked");
+    for t in &pushes {
+        assert_eq!((t.preview.as_str(), t.msg.is_none()), ("", true), "{t:?}");
+        assert!(matches!(&t.budget, k2_core::push::ThreadBudget::Permission { setting, .. } if setting == "A root command"), "{t:?}");
+        let all = format!("{t:?}");
+        assert!(!all.contains("onerror") && !all.contains("javascript") && !all.contains("motd"), "no argv in a push: {all}");
+    }
+}
+
+#[test]
 fn an_admin_agent_never_runs_a_root_command() {
     let _db = k2_core::db::scoped_for_test();
     let _e = setup();

@@ -137,72 +137,139 @@ fn oversized_words_are_refused() {
     assert_eq!(refused(&["echo", "a\0b"]), "argv_too_large");
 }
 
-// ── installs ──────────────────────────────────────────────────────────
+// ── installs: repository packages by name, and the refresh ───────────
 
 #[test]
 fn package_manager_installs_and_refreshes() {
     assert_eq!(install(&["apt-get", "install", "-y", "build-essential"]), InstallKind::Packages);
     assert_eq!(install(&["apt", "install", "-yq", "--no-install-recommends", "libssl-dev", "pkg-config", "g++"]), InstallKind::Packages);
     assert_eq!(install(&["/usr/bin/apt-get", "install", "-y", "postgresql-client=16+257", "libfoo:amd64", "bar/bookworm-backports"]), InstallKind::Packages);
+    assert_eq!(install(&["apt-get", "reinstall", "-y", "ca-certificates"]), InstallKind::Packages);
+    assert_eq!(install(&["apt-get", "install", "--reinstall", "-y", "curl"]), InstallKind::Packages);
     assert_eq!(install(&["apt-get", "update"]), InstallKind::Refresh);
     assert_eq!(install(&["apt-get", "-qq", "update"]), InstallKind::Refresh);
-    assert_eq!(install(&["apt-get", "install", "-f"]), InstallKind::Packages);
     assert_eq!(install(&["dnf", "install", "-y", "gcc", "gcc-c++", "make", "openssl-devel", "libX11-devel"]), InstallKind::Packages);
     assert_eq!(install(&["yum", "-y", "install", "git"]), InstallKind::Packages);
+    assert_eq!(install(&["dnf", "-yq", "--setopt=install_weak_deps=False", "install", "jq"]), InstallKind::Packages);
     assert_eq!(install(&["dnf", "makecache"]), InstallKind::Refresh);
-    assert_eq!(install(&["dnf", "group", "install", "-y", "Development Tools"]), InstallKind::Packages);
     assert_eq!(install(&["pacman", "-S", "--needed", "--noconfirm", "base-devel", "openssl"]), InstallKind::Packages);
     assert_eq!(install(&["zypper", "-n", "install", "gcc"]), InstallKind::Packages);
+    assert_eq!(install(&["zypper", "--non-interactive", "in", "-y", "--no-recommends", "git"]), InstallKind::Packages);
     assert_eq!(install(&["zypper", "ref"]), InstallKind::Refresh);
+    assert_eq!(install(&["zypper", "-n", "refresh"]), InstallKind::Refresh);
+}
+
+/// The Steward's ruling (12-08): the no-card class is ONLY repository
+/// installs by name. Each of these was an install before; each is a card
+/// now (a bite per family taken out of the grammar).
+#[test]
+fn everything_but_a_repository_install_by_name_is_a_card() {
+    for c in [
+        // Local package files.
+        &["dpkg", "-i", "./google-chrome.deb"][..],
+        &["dpkg", "--configure", "-a"],
+        &["apt", "install", "-y", "./x_1.0_amd64.deb"],
+        &["apt-get", "install", "/tmp/x.deb"],
+        &["rpm", "-ivh", "/tmp/x.rpm"],
+        &["dnf", "install", "-y", "https://example.com/x.rpm"],
+        &["pacman", "-U", "./x-1-1-x86_64.pkg.tar.zst"],
+        &["zypper", "in", "/tmp/x.rpm"],
+        // A repository, its key, its files.
+        &["add-apt-repository", "-y", "ppa:deadsnakes/ppa"],
+        &["add-apt-repository", "universe"],
+        &["apt-key", "add", "-"],
+        &["install", "-m", "0755", "-d", "/etc/apt/keyrings"],
+        &["curl", "-fsSL", "https://download.docker.com/linux/ubuntu/gpg", "-o", "/etc/apt/keyrings/docker.asc"],
+        &["wget", "-qO", "/etc/apt/keyrings/x.asc", "https://example.com/key.asc"],
+        &["gpg", "--dearmor", "-o", "/usr/share/keyrings/nodesource.gpg"],
+        &["chmod", "a+r", "/etc/apt/keyrings/docker.asc"],
+        &["tee", "/etc/apt/sources.list.d/docker.list"],
+        &["tee", "-a", "/etc/pacman.conf"],
+        &["mkdir", "-p", "-m", "0755", "/etc/apt/keyrings"],
+        &["cp", "x.list", "/etc/apt/sources.list.d/"],
+        &["cp", "a", "b"],
+        &["dnf", "config-manager", "--add-repo", "https://download.docker.com/linux/fedora/docker-ce.repo"],
+        &["dnf", "copr", "enable", "a/b"],
+        &["yum-config-manager", "--add-repo", "https://example.com/x.repo"],
+        &["rpm", "--import", "https://packages.microsoft.com/keys/microsoft.asc"],
+        &["pacman-key", "--recv-keys", "3056513887B78AEB"],
+        &["zypper", "ar", "https://example.com/repo/x.repo"],
+        &["zypper", "--gpg-auto-import-keys", "refresh"],
+        &["dnf", "install", "--enablerepo=extra", "x"],
+        // snap, flatpak.
+        &["snap", "install", "code", "--classic"],
+        &["flatpak", "install", "-y", "flathub", "org.gimp.GIMP"],
+        &["flatpak", "remote-add", "--if-not-exists", "flathub", "https://dl.flathub.org/repo/flathub.flatpakrepo"],
+        // Language installers (cargo runs build scripts; npm runs install scripts).
+        &["npm", "i", "-g", "pnpm@9"],
+        &["npm", "install", "--global", "--unsafe-perm", "@anthropic-ai/claude-code"],
+        &["pnpm", "add", "-g", "x"],
+        &["bun", "add", "-g", "x"],
+        &["yarn", "global", "add", "serve"],
+        &["pip", "install", "--break-system-packages", "requests==2.32.0"],
+        &["pip", "install", "-r", "requirements.txt"],
+        &["pip3", "install", "x"],
+        &["python3", "-m", "pip", "install", "-U", "pip"],
+        &["pipx", "install", "--global", "poetry"],
+        &["gem", "install", "bundler", "--no-document"],
+        &["cargo", "install", "--locked", "ripgrep"],
+        &["corepack", "enable"],
+        // Grouped or fixing installs.
+        &["dnf", "group", "install", "-y", "Development Tools"],
+        &["dnf", "groupinstall", "x"],
+        &["apt-get", "install", "-f"],
+        &["apt-get", "install", "-f", "curl"],
+        &["apt-get", "build-dep", "x"],
+        &["apt", "install", "-m", "curl"],
+    ] {
+        other(c);
+    }
 }
 
 #[test]
-fn local_package_files_are_installs() {
-    assert_eq!(install(&["dpkg", "-i", "./google-chrome.deb"]), InstallKind::LocalPackage);
-    assert_eq!(install(&["apt", "install", "-y", "./x_1.0_amd64.deb"]), InstallKind::LocalPackage);
-    assert_eq!(install(&["rpm", "-ivh", "/tmp/x.rpm"]), InstallKind::LocalPackage);
-    assert_eq!(install(&["dnf", "install", "-y", "https://example.com/x.rpm"]), InstallKind::LocalPackage);
-    assert_eq!(install(&["pacman", "-U", "./x-1-1-x86_64.pkg.tar.zst"]), InstallKind::LocalPackage);
-    assert_eq!(install(&["dpkg", "--configure", "-a"]), InstallKind::Packages);
+fn a_name_that_is_a_package_file_is_a_card() {
+    // Without a `/` a package manager still reads these as a file in the folder.
+    other(&["dnf", "install", "x.rpm"]);
+    other(&["yum", "install", "-y", "x-1.0.rpm"]);
+    other(&["zypper", "in", "x.rpm"]);
+    other(&["apt-get", "install", "x.deb"]);
+    other(&["apt-get", "install", "x.udeb"]);
+    other(&["pacman", "-S", "x-1-1-any.pkg.tar.zst"]);
+    assert!(package_name_ok("libssl3") && package_name_ok("python3.12") && package_name_ok("gcc-c++"));
+    for f in ["x.rpm", "x.deb", "x.ddeb", "x.udeb", "x.dsc", "x.changes", "x.pkg.tar", "x.pkg.tar.xz", "x.pkg.tar.gz"] {
+        assert!(!package_name_ok(f), "{f}");
+    }
 }
 
 #[test]
-fn docker_ce_repository_steps_are_installs() {
-    // Docker's own Ubuntu steps, word for word.
-    assert_eq!(install(&["install", "-m", "0755", "-d", "/etc/apt/keyrings"]), InstallKind::Key);
-    assert_eq!(install(&["curl", "-fsSL", "https://download.docker.com/linux/ubuntu/gpg", "-o", "/etc/apt/keyrings/docker.asc"]), InstallKind::Key);
-    assert_eq!(install(&["chmod", "a+r", "/etc/apt/keyrings/docker.asc"]), InstallKind::Key);
-    assert_eq!(install(&["tee", "/etc/apt/sources.list.d/docker.list"]), InstallKind::Repository);
-    assert_eq!(install(&["apt-get", "install", "-y", "docker-ce", "docker-ce-cli", "containerd.io", "docker-buildx-plugin", "docker-compose-plugin"]), InstallKind::Packages);
-    // Other common shapes.
-    assert_eq!(install(&["gpg", "--dearmor", "-o", "/usr/share/keyrings/nodesource.gpg"]), InstallKind::Key);
-    assert_eq!(install(&["wget", "-qO", "/etc/apt/keyrings/x.asc", "https://example.com/key.asc"]), InstallKind::Key);
-    assert_eq!(install(&["add-apt-repository", "-y", "ppa:deadsnakes/ppa"]), InstallKind::Repository);
-    assert_eq!(install(&["add-apt-repository", "universe"]), InstallKind::Repository);
-    assert_eq!(install(&["dnf", "config-manager", "--add-repo", "https://download.docker.com/linux/fedora/docker-ce.repo"]), InstallKind::Repository);
-    assert_eq!(install(&["dnf", "config-manager", "addrepo", "--from-repofile=https://download.docker.com/linux/fedora/docker-ce.repo"]), InstallKind::Repository);
-    assert_eq!(install(&["rpm", "--import", "https://packages.microsoft.com/keys/microsoft.asc"]), InstallKind::Key);
-    assert_eq!(install(&["tee", "-a", "/etc/pacman.conf"]), InstallKind::Repository);
-    assert_eq!(install(&["pacman-key", "--recv-keys", "3056513887B78AEB"]), InstallKind::Key);
-    assert_eq!(install(&["zypper", "ar", "https://example.com/repo/x.repo"]), InstallKind::Repository);
-    assert_eq!(install(&["mkdir", "-p", "-m", "0755", "/etc/apt/keyrings"]), InstallKind::Key);
-    assert_eq!(install(&["cp", "x.list", "/etc/apt/sources.list.d/"]), InstallKind::Repository);
+fn an_install_carries_no_env_word_but_debian_frontend() {
+    let a = v(&["apt-get", "install", "-y", "jq"]);
+    let e = |n: &str, val: &str| vec![(n.to_string(), val.to_string())];
+    assert_eq!(classify_with_env(&a, &[]), Use::Install(InstallKind::Packages));
+    for f in INSTALL_FRONTENDS {
+        assert_eq!(classify_with_env(&a, &e("DEBIAN_FRONTEND", f)), Use::Install(InstallKind::Packages), "{f}");
+    }
+    // A frontend that runs something (`editor` runs $EDITOR) is a card.
+    assert_eq!(classify_with_env(&a, &e("DEBIAN_FRONTEND", "editor")), Use::Other);
+    for n in [
+        "OPENSSL_CONF", "PIP_INDEX_URL", "PIP_CONFIG_FILE", "CARGO_HOME", "CARGO_TARGET_DIR", "RUSTC_WRAPPER", "CC", "CXX", "CFLAGS", "CXXFLAGS", "LDFLAGS",
+        "CPPFLAGS", "SSL_CERT_FILE", "SSL_CERT_DIR", "http_proxy", "https_proxy", "HTTPS_PROXY", "ALL_PROXY", "no_proxy", "TZ", "LANG",
+    ] {
+        assert_eq!(classify_with_env(&a, &e(n, "x")), Use::Other, "{n}");
+        // Beside DEBIAN_FRONTEND too.
+        let both = vec![("DEBIAN_FRONTEND".to_string(), "noninteractive".to_string()), (n.to_string(), "x".to_string())];
+        assert_eq!(classify_with_env(&a, &both), Use::Other, "{n}");
+    }
+    // A card never needs an install's env rule.
+    assert_eq!(classify_with_env(&v(&["systemctl", "restart", "nginx"]), &[]), Use::Other);
 }
 
 #[test]
-fn snap_flatpak_and_language_installers_are_installs() {
-    assert_eq!(install(&["snap", "install", "code", "--classic"]), InstallKind::Snap);
-    assert_eq!(install(&["flatpak", "install", "-y", "flathub", "org.gimp.GIMP"]), InstallKind::Flatpak);
-    assert_eq!(install(&["flatpak", "remote-add", "--if-not-exists", "flathub", "https://dl.flathub.org/repo/flathub.flatpakrepo"]), InstallKind::Flatpak);
-    assert_eq!(install(&["npm", "i", "-g", "pnpm@9"]), InstallKind::Language);
-    assert_eq!(install(&["npm", "install", "--global", "@anthropic-ai/claude-code"]), InstallKind::Language);
-    assert_eq!(install(&["pip", "install", "--break-system-packages", "requests==2.32.0"]), InstallKind::Language);
-    assert_eq!(install(&["python3", "-m", "pip", "install", "-U", "pip"]), InstallKind::Language);
-    assert_eq!(install(&["yarn", "global", "add", "serve"]), InstallKind::Language);
-    assert_eq!(install(&["gem", "install", "bundler", "--no-document"]), InstallKind::Language);
-    assert_eq!(install(&["cargo", "install", "--locked", "ripgrep"]), InstallKind::Language);
-    assert_eq!(install(&["pipx", "install", "--global", "poetry"]), InstallKind::Language);
-    assert_eq!(install(&["corepack", "enable"]), InstallKind::Language);
+fn card_text_is_printable_ascii_only() {
+    assert!(card_text_ok("tee /etc/x 'a b' **bold** <img src=x> [a](javascript:x) `id` $HOME ~"));
+    for bad in ["a\tb", "a\nb", "a\rb", "a\u{7f}b", "caf\u{e9}", "a\u{202e}b", "a\u{200b}b", "\u{ff0f}etc", "a\u{1b}[31mb", "\u{1f600}"] {
+        assert!(!card_text_ok(bad), "{bad:?}");
+    }
 }
 
 // ── bites: one step off an install is a card ──────────────────────────
@@ -216,15 +283,18 @@ fn flags_that_run_something_else_are_never_installs() {
     other(&["apt-get", "install", "--allow-downgrades", "curl"]);
     other(&["apt-get", "install", "--allow-remove-essential", "curl"]);
     other(&["apt-get", "install", "-y", "-oDebug::pkgProblemResolver=1", "curl"]);
+    other(&["apt-get", "install", "--fix-broken", "curl"]);
     other(&["dnf", "install", "--nogpgcheck", "x"]);
     other(&["dnf", "install", "--setopt=tsflags=noscripts", "x"]);
-    other(&["rpm", "-ivh", "--nosignature", "/tmp/x.rpm"]);
-    other(&["rpm", "-ivh", "--nodeps", "/tmp/x.rpm"]);
-    other(&["dpkg", "-i", "--force-all", "./x.deb"]);
+    other(&["dnf", "install", "--installroot=/tmp/r", "x"]);
     other(&["pacman", "-Sy", "curl"]);
     other(&["pacman", "-Syu"]);
+    other(&["pacman", "-S", "-y", "curl"]);
     other(&["pacman", "-S", "--overwrite", "*", "curl"]);
+    other(&["pacman", "-S", "-q", "curl"]);
     other(&["zypper", "install", "--no-gpg-checks", "x"]);
+    other(&["zypper", "--no-gpg-checks", "install", "x"]);
+    other(&["zypper", "refresh", "-f"]);
 }
 
 #[test]
@@ -246,6 +316,11 @@ fn upgrades_removals_and_other_subcommands_are_cards() {
         &["npm", "uninstall", "-g", "x"],
         &["pip", "uninstall", "x"],
         &["apt-get", "install"],
+        &["dnf", "install"],
+        &["pacman", "-S"],
+        &["zypper", "in"],
+        &["apt-get", "update", "x"],
+        &["dnf", "makecache", "x"],
     ] {
         other(c);
     }
@@ -253,74 +328,16 @@ fn upgrades_removals_and_other_subcommands_are_cards() {
 
 #[test]
 fn injection_shaped_package_words_are_cards() {
-    for bad in ["curl;id", "curl id", "-curl", "../x", "x/../../y", "$(id)", "`id`", "a|b", "a&&b", "x\nid", "foo-", "*", "@x", "Curl"] {
+    for bad in ["curl;id", "curl id", "-curl", "../x", "x/../../y", "$(id)", "`id`", "a|b", "a&&b", "x\nid", "foo-", "*", "@x", "Curl", "https://x/y"] {
         other(&["apt-get", "install", "-y", bad]);
     }
-    for bad in ["x;id", "-x", "../x", "x y z"] {
+    for bad in ["x;id", "-x", "../x", "x y z", "/usr/bin/x", "x*", "@group", "https://e.com/x"] {
         other(&["dnf", "install", "-y", bad]);
         other(&["pacman", "-S", bad]);
+        other(&["zypper", "in", bad]);
     }
-    // A name that only looks like a file.
-    other(&["dpkg", "-i", "x.deb"]);
-    other(&["dpkg", "-i", "./x.sh"]);
 }
 
-#[test]
-fn files_go_only_directly_into_repository_folders() {
-    for bad in [
-        "/etc/sudoers.d/x",
-        "/etc/apt/apt.conf.d/99x",
-        "/etc/apt/sources.list",
-        "/etc/apt/sources.list.d/../../sudoers",
-        "/etc/apt/sources.list.d/sub/x.list",
-        "/etc/apt/sources.list.d/.hidden",
-        "/etc/apt/sources.list.d/",
-        "/etc/pacman.d/hooks/x.hook",
-        "/root/.ssh/authorized_keys",
-        "/etc/systemd/system/x.service",
-    ] {
-        other(&["tee", bad]);
-        other(&["curl", "-fsSL", "https://example.com/k", "-o", bad]);
-        other(&["gpg", "--dearmor", "-o", bad]);
-    }
-    // pacman.conf only appended to.
-    other(&["tee", "/etc/pacman.conf"]);
-    // Two targets, or tee with an unknown flag.
-    other(&["tee", "/etc/apt/sources.list.d/a.list", "/etc/sudoers.d/b"]);
-    other(&["tee", "-i", "/etc/apt/sources.list.d/a.list"]);
-    // install -d only makes the key folders.
-    other(&["install", "-d", "/etc/sudoers.d"]);
-    other(&["install", "-m", "4755", "x", "/etc/apt/keyrings/x"]);
-    other(&["install", "-o", "bob", "x", "/etc/apt/keyrings/x"]);
-    other(&["chmod", "777", "/etc/apt/keyrings/x"]);
-    other(&["chmod", "a+r", "/etc/shadow"]);
-    other(&["mkdir", "-p", "/etc/cron.d"]);
-}
-
-#[test]
-fn downloads_are_https_and_to_a_named_file_only() {
-    other(&["curl", "-fsSL", "http://example.com/k", "-o", "/etc/apt/keyrings/k.asc"]);
-    other(&["curl", "-fsSL", "https://example.com/k"]);
-    other(&["curl", "-K", "/tmp/cfg", "https://example.com/k", "-o", "/etc/apt/keyrings/k.asc"]);
-    other(&["curl", "-fsSL", "https://example.com/k", "-o", "/etc/apt/keyrings/k.asc", "--next", "https://x", "-o", "/etc/passwd"]);
-    other(&["wget", "-O", "/etc/apt/keyrings/k", "ftp://example.com/k"]);
-    other(&["add-apt-repository", "-y", "ppa:a/b/c"]);
-    other(&["dnf", "config-manager", "--add-repo", "http://example.com/x.repo"]);
-}
-
-#[test]
-fn language_installers_need_global_and_never_take_a_local_folder() {
-    other(&["npm", "install", "left-pad"]);
-    other(&["npm", "install", "-g", "./my-folder"]);
-    other(&["npm", "install", "-g", "file:../x"]);
-    other(&["npm", "install", "-g", "x", "--prefix", "/etc"]);
-    other(&["pip", "install", "-e", "."]);
-    other(&["pip", "install", "--target", "/etc", "x"]);
-    other(&["pip", "install", "/tmp/evil"]);
-    other(&["pip", "install", "-i", "http://insecure/simple", "x"]);
-    other(&["cargo", "install", "--path", "."]);
-    other(&["cargo", "install", "--root", "/etc", "x"]);
-}
 
 #[test]
 fn shells_and_programs_outside_root_path_are_cards() {

@@ -16,13 +16,22 @@ use super::{box_root, ok, ExecOut, RootRunOut, T, NOW};
 
 // ── fixtures ────────────────────────────────────────────────────────────
 
+/// A folder (and every folder above it, up to the box's root) root's 0755,
+/// whatever umask the test runs under.
+fn root_dir(t: &T, abs: &str) {
+    std::fs::create_dir_all(t.p(abs)).unwrap();
+    let mut d = std::path::PathBuf::from(abs);
+    while d.as_os_str() != "/" {
+        std::fs::set_permissions(t.p(d.to_str().unwrap()), std::fs::Permissions::from_mode(0o755)).unwrap();
+        d.pop();
+    }
+}
+
 /// A root-owned (here: the runner's, which `root_uid` names) 0755 program
-/// in a 0755 folder.
+/// in 0755 folders.
 fn prog(t: &T, abs: &str) {
     let p = t.p(abs);
-    let dir = p.parent().unwrap();
-    std::fs::create_dir_all(dir).unwrap();
-    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    root_dir(t, abs.rsplit_once('/').unwrap().0);
     std::fs::write(&p, "#!fake\n").unwrap();
     std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
@@ -70,8 +79,9 @@ fn apt(t: &T) -> RunRequest {
 #[test]
 fn an_install_runs_in_its_own_scope_with_exactly_the_fixed_environment() {
     let t = box_root();
+    root_dir(&t, "/srv");
     let mut r = apt(&t);
-    r.env = vec![("http_proxy".into(), "http://proxy:3128".into()), ("DEBIAN_FRONTEND".into(), "readline".into())];
+    r.env = vec![("DEBIAN_FRONTEND".into(), "readline".into())];
     r.cwd = "/srv".into();
     r.timeout_secs = 90;
     let o = run_req(&t, &r);
@@ -87,7 +97,6 @@ fn an_install_runs_in_its_own_scope_with_exactly_the_fixed_environment() {
     assert_eq!(run.cwd, "/srv");
     assert_eq!(run.timeout, std::time::Duration::from_secs(90));
     let mut want: Vec<(String, String)> = rx::base_env().into_iter().filter(|(k, _)| *k != "DEBIAN_FRONTEND").map(|(k, v)| (k.into(), v.into())).collect();
-    want.push(("http_proxy".into(), "http://proxy:3128".into()));
     want.push(("DEBIAN_FRONTEND".into(), "readline".into()));
     assert_eq!(run.env, want, "the base plus the request's words, nothing from the caller's environment");
     assert!(run.stdin.is_empty());
@@ -101,14 +110,32 @@ fn an_install_runs_in_its_own_scope_with_exactly_the_fixed_environment() {
     assert_eq!(a["argv"], "apt-get install -y build-essential");
     assert_eq!(a["argvSha256"], crate::root_exec::argv_sha256(&r.argv));
     assert_eq!(a["exit"], 0);
-    assert!(!line.contains("done") && !line.contains("proxy:3128"), "no output, no env values: {line}");
+    assert!(!line.contains("done") && !line.contains("readline"), "no output, no env values: {line}");
+}
+
+#[test]
+fn an_install_with_any_env_word_but_debian_frontend_is_a_card_and_runs_only_as_one() {
+    let t = box_root();
+    let mut r = apt(&t);
+    r.env = vec![("http_proxy".into(), "http://proxy:3128".into())];
+    let o = run_req(&t, &r);
+    assert_eq!((o.code, o.stderr.as_str()), (exit::ARGV, rx::NOT_AN_INSTALL));
+    r.env = vec![("DEBIAN_FRONTEND".into(), "noninteractive".into()), ("OPENSSL_CONF".into(), "/tmp/x.cnf".into())];
+    assert_eq!(run_req(&t, &r).stderr, rx::NOT_AN_INSTALL);
+    assert_eq!(root_runs(&t), 0);
+    // On a person's card the same words pass, and never reach the audit.
+    let mut c = card(&["apt-get", "install", "-y", "build-essential"], 2);
+    c.env = vec![("http_proxy".into(), "http://proxy:3128".into())];
+    ok(&run_req(&t, &c));
+    assert!(t.exec.0.borrow().root_runs[0].env.contains(&("http_proxy".to_string(), "http://proxy:3128".to_string())));
+    assert!(t.audit.0.borrow().iter().all(|l| !l.contains("proxy:3128")));
 }
 
 #[test]
 fn stdin_text_goes_to_the_command_and_never_to_the_audit() {
     let t = box_root();
     prog(&t, "/usr/bin/tee");
-    let mut r = req(&["tee", "/etc/apt/sources.list.d/docker.list"], 2);
+    let mut r = card(&["tee", "/etc/apt/sources.list.d/docker.list"], 2);
     r.stdin = "deb [signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable\n".into();
     ok(&run_req(&t, &r));
     assert_eq!(t.exec.0.borrow().root_runs[0].stdin, r.stdin.as_bytes());
@@ -187,6 +214,28 @@ fn the_helper_classifies_an_install_again() {
     assert_eq!((o.code, o.stderr.as_str()), (exit::ARGV, rx::NOT_AN_INSTALL));
     let o = run_req(&t, &req(&["apt-get", "-o", "DPkg::Pre-Invoke::=id", "install", "curl"], 4));
     assert_eq!(o.stderr, rx::NOT_AN_INSTALL);
+    // The narrowed class (12-08): only repository installs by name. Each of
+    // these was an install before; a daemon calling it one is refused.
+    for (n, argv) in [
+        &["dpkg", "-i", "./x.deb"][..],
+        &["apt-get", "install", "-y", "./x.deb"],
+        &["dnf", "install", "x.rpm"],
+        &["add-apt-repository", "-y", "ppa:a/b"],
+        &["tee", "/etc/apt/sources.list.d/docker.list"],
+        &["curl", "-fsSL", "https://example.com/k", "-o", "/etc/apt/keyrings/k.asc"],
+        &["cp", "x.list", "/etc/apt/sources.list.d/"],
+        &["npm", "i", "-g", "--unsafe-perm", "x"],
+        &["pip", "install", "-r", "requirements.txt"],
+        &["cargo", "install", "ripgrep"],
+        &["snap", "install", "code", "--classic"],
+        &["zypper", "--gpg-auto-import-keys", "refresh"],
+    ]
+    .iter()
+    .enumerate()
+    {
+        let o = run_req(&t, &req(argv, 40 + n as u8));
+        assert_eq!((o.code, o.stderr.as_str()), (exit::ARGV, rx::NOT_AN_INSTALL), "{argv:?}");
+    }
     assert_eq!(root_runs(&t), 0);
     // The same command on a person's card runs.
     ok(&run_req(&t, &card(&["useradd", "bob"], 5)));
@@ -244,6 +293,79 @@ fn a_bare_name_is_found_on_roots_path_only() {
 }
 
 #[test]
+fn a_link_in_a_folder_an_agent_can_write_is_never_followed() {
+    let t = box_root();
+    prog(&t, "/usr/bin/apt-get");
+    // /usr/local/bin writable by others, holding a link to the real,
+    // root-owned apt-get: the link is refused, though its target is fine.
+    root_dir(&t, "/usr/local/bin");
+    symlink("../../bin/apt-get", t.p("/usr/local/bin/apt-get")).unwrap();
+    std::fs::set_permissions(t.p("/usr/local/bin"), std::fs::Permissions::from_mode(0o777)).unwrap();
+    assert_eq!(run_req(&t, &apt(&t)).stderr, rx::PROGRAM_NOT_ROOT_OWNED);
+    assert_eq!(run_req(&t, &card(&["/usr/local/bin/apt-get"], 11)).stderr, rx::PROGRAM_NOT_ROOT_OWNED);
+    assert_eq!(root_runs(&t), 0);
+    // A writable folder on root's PATH that doesn't hold the name is passed
+    // over (the next folder's real program runs, by its absolute path).
+    std::fs::remove_file(t.p("/usr/local/bin/apt-get")).unwrap();
+    ok(&run_req(&t, &apt(&t)));
+    assert_eq!(t.exec.0.borrow().root_runs[0].argv[0], "/usr/bin/apt-get");
+}
+
+#[test]
+fn every_folder_on_the_way_is_roots_not_only_the_last() {
+    let t = box_root();
+    // /opt/shared is writable by others; /opt/shared/sub and the tool
+    // inside are root's 0755. Anyone who can write /opt/shared can swap
+    // `sub`, so the tool is not root's.
+    prog(&t, "/opt/shared/sub/tool");
+    std::fs::set_permissions(t.p("/opt/shared"), std::fs::Permissions::from_mode(0o777)).unwrap();
+    assert_eq!(run_req(&t, &card(&["/opt/shared/sub/tool"], 12)).stderr, rx::PROGRAM_NOT_ROOT_OWNED);
+    // A root-owned link on root's PATH into it: refused the same way.
+    symlink(t.p("/opt/shared/sub/tool"), t.p("/usr/local/bin/tool")).unwrap();
+    assert_eq!(run_req(&t, &card(&["tool"], 13)).stderr, rx::PROGRAM_NOT_ROOT_OWNED);
+    assert_eq!(root_runs(&t), 0);
+}
+
+#[test]
+fn links_through_root_only_folders_resolve_to_the_real_program() {
+    let t = box_root();
+    // Merged /usr: /bin -> usr/bin, and an alternatives-style chain.
+    prog(&t, "/usr/bin/apt-get");
+    prog(&t, "/usr/lib/node/bin/node");
+    symlink("usr/bin", t.p("/bin")).unwrap();
+    root_dir(&t, "/etc/alternatives");
+    symlink("../../usr/lib/node/bin/node", t.p("/etc/alternatives/node")).unwrap();
+    symlink(t.p("/etc/alternatives/node"), t.p("/usr/bin/node")).unwrap();
+    ok(&run_req(&t, &card(&["/bin/apt-get", "install", "x"], 14)));
+    ok(&run_req(&t, &card(&["node"], 15)));
+    let runs = t.exec.0.borrow().root_runs.clone();
+    assert_eq!((runs[0].argv[0].as_str(), runs[1].argv[0].as_str()), ("/usr/bin/apt-get", "/usr/lib/node/bin/node"));
+    // A loop of links is not found, never a hang.
+    symlink("loop-b", t.p("/usr/local/bin/loop-a")).unwrap();
+    symlink("loop-a", t.p("/usr/local/bin/loop-b")).unwrap();
+    assert_eq!(run_req(&t, &card(&["loop-a"], 16)).stderr, rx::PROGRAM_NOT_FOUND);
+}
+
+#[test]
+fn the_working_folder_is_opened_without_following_a_link() {
+    let t = box_root();
+    root_dir(&t, "/srv/app");
+    root_dir(&t, "/home/k2/fenced");
+    symlink(t.p("/home/k2/fenced"), t.p("/srv/link")).unwrap();
+    let mut r = card(&["/usr/bin/apt-get", "update"], 17);
+    prog(&t, "/usr/bin/apt-get");
+    for bad in ["/srv/link", "/srv/link/sub", "/srv/missing"] {
+        r.cwd = bad.into();
+        let o = run_req(&t, &r);
+        assert_eq!((o.code, o.stderr.as_str()), (exit::STATE, rx::BAD_CWD), "{bad}");
+    }
+    assert_eq!(root_runs(&t), 0, "nothing ran, and no nonce was spent");
+    r.cwd = "/srv/app".into();
+    ok(&run_req(&t, &r));
+    assert_eq!(t.exec.0.borrow().root_runs[0].cwd, "/srv/app");
+}
+
+#[test]
 fn only_the_daemon_may_run_or_stop() {
     let t = box_root();
     let r = apt(&t);
@@ -272,7 +394,22 @@ fn stop_kills_the_scope_and_the_run_reports_stopped() {
     let o = t.call(&["exec", "stop", "rr_0000000000000001"]);
     ok(&o);
     assert_eq!(json(&o)["running"], true);
-    assert!(calls_of(&t, SYSTEMCTL).contains(&"kill --signal=KILL -- k2-root-run-rr_0000000000000001.scope".to_string()));
+    // SIGTERM to the whole scope first, a grace while it's active, then
+    // SIGKILL for whatever is left, always.
+    let unit = "k2-root-run-rr_0000000000000001.scope";
+    let calls = calls_of(&t, SYSTEMCTL);
+    let at = |c: &str| calls.iter().position(|x| x == c).unwrap_or_else(|| panic!("no {c:?} in {calls:?}"));
+    let (term, kill) = (at(&format!("kill --signal=TERM -- {unit}")), at(&format!("kill --signal=KILL -- {unit}")));
+    assert!(term < kill, "{calls:?}");
+    assert!(calls[term..kill].iter().any(|c| c == &format!("is-active --quiet -- {unit}")), "the grace asks whether it's still active: {calls:?}");
+    // A scope that ends at SIGTERM still gets the SIGKILL sweep (a child
+    // it left behind), and the grace stops asking at once.
+    let t2 = box_root();
+    rule(&t2, SYSTEMCTL, "is-active", 3, "");
+    ok(&t2.call(&["exec", "stop", "rr_0000000000000002"]));
+    let c2 = calls_of(&t2, SYSTEMCTL);
+    assert_eq!(c2.iter().filter(|c| c.starts_with("is-active")).count(), 1, "{c2:?}");
+    assert_eq!(c2.last().map(String::as_str), Some("kill --signal=KILL -- k2-root-run-rr_0000000000000002.scope"), "{c2:?}");
     assert!(t.p("/run/k2-root-helper.exec-rr_0000000000000001.stopped").exists());
     // The run it killed ends: stopped, no exit, and the marker is gone.
     t.exec.0.borrow_mut().root = Some(Rc::new(|_| Ok(RootRunOut { status: Some(137), ..Default::default() })));
@@ -513,6 +650,29 @@ fn status_reports_k5s_files_and_drop_ins_set_outside_k5() {
     t.exec.0.borrow_mut().rules.clear();
     rule(&t, lg::PASSWD, "-S", 0, "k2 L 12/03/2026 0 99999 7 -1\n");
     assert_eq!(json(&t.call(&["login", "status"]))["password_set"], false);
+}
+
+const SUDO_L: &str = "Matching Defaults entries for k2 on box:\n    env_reset\n\nUser k2 may run the following commands on box:\n";
+
+#[test]
+fn status_also_reads_what_sudo_itself_says_as_root() {
+    let t = box_root();
+    // No file names k2, but a group rule (in /etc/sudoers) gives it
+    // NOPASSWD: ALL. Only sudo -l sees that.
+    rule(&t, k2_root_proto::paths::SUDO_PATH, "-U", 0, &format!("{SUDO_L}    (ALL : ALL) NOPASSWD: ALL\n"));
+    let v = json(&t.call(&["login", "status"]));
+    assert_eq!((v["nopasswd"].as_bool(), v["nopasswd_outside"].as_array().map(Vec::len)), (Some(false), Some(0)), "{v}");
+    assert_eq!(v["sudo_l_nopasswd_all"], true, "{v}");
+    let asked = calls_of(&t, k2_root_proto::paths::SUDO_PATH);
+    assert_eq!(asked, vec!["-n -l -U k2".to_string()], "as root, never waiting for a password");
+    // sudo's own order: a password rule after it takes it back.
+    t.exec.0.borrow_mut().rules.clear();
+    rule(&t, k2_root_proto::paths::SUDO_PATH, "-U", 0, &format!("{SUDO_L}    (ALL : ALL) NOPASSWD: ALL\n    (ALL : ALL) ALL\n"));
+    assert_eq!(json(&t.call(&["login", "status"]))["sudo_l_nopasswd_all"], false);
+    // Unreadable (no sudo, or an answer that isn't sudo's list): unknown.
+    t.exec.0.borrow_mut().rules.clear();
+    rule(&t, k2_root_proto::paths::SUDO_PATH, "-U", 1, "sudo: unknown user k2\n");
+    assert!(json(&t.call(&["login", "status"]))["sudo_l_nopasswd_all"].is_null());
 }
 
 #[test]

@@ -85,6 +85,8 @@ pub const NO_ROOT_HELPER: &str = "no_root_helper";
 pub const CARD_ARGV_MAX: usize = 1024;
 
 pub const FENCED_MESSAGE: &str = "This agent is fenced; root is off. To give it root, the owner turns its fence off.";
+pub const FENCED_FOLDER_MESSAGE: &str =
+    "That folder, or a path in the command, belongs to a fenced agent; root never runs there or touches it. Run it from another folder, on paths outside it.";
 pub const TEACH_MESSAGE: &str = concat!(
     "Root commands other than package installs need your person's OK. Ask with the line below; when they approve, ",
     product_name!(),
@@ -177,11 +179,13 @@ pub(crate) fn login_status(h: &dyn Host) -> Option<LoginStatus> {
 }
 
 /// "Agents can use sudo without a password": `off`, `on` (K5's drop-in) or
-/// `on-outside` (only a drop-in K5 didn't write).
+/// `on-outside` (only a drop-in K5 didn't write, or a rule only sudo itself
+/// shows: `sudo -l -U <user>` as root, a group's rule say).
 pub(crate) fn nopasswd_word(st: Option<&LoginStatus>) -> &'static str {
     match st {
         Some(s) if s.nopasswd => "on",
         Some(s) if !s.nopasswd_outside.is_empty() => "on-outside",
+        Some(s) if s.sudo_l_nopasswd_all == Some(true) => "on-outside",
         _ => "off",
     }
 }
@@ -226,25 +230,102 @@ fn canonical(p: &Path) -> PathBuf {
     }
 }
 
-/// The id of a fenced workspace whose folder holds `cwd` (links resolved),
-/// if any. A database error answers "yes" (`?`): never read as no fence.
-pub fn fenced_workspace_holding(cwd: &str) -> Option<String> {
-    let at = canonical(Path::new(cwd));
+/// `p` (absolute) with links resolved, as text: what root would really
+/// touch. `None` when it isn't text or isn't a clean absolute path after.
+pub(crate) fn real_path(p: &str) -> Option<String> {
+    let c = canonical(Path::new(p));
+    let s = c.to_str()?.to_string();
+    sudo::abs_path_ok(&s).then_some(s)
+}
+
+/// The fenced workspaces' folders (links resolved), or "unknown". A
+/// database error, or a fenced workspace whose folder is empty or not
+/// absolute (a row K5 never writes: `projects.path` is NOT NULL and unique),
+/// answers unknown, and every path is then refused: a fence is never read
+/// as no fence.
+pub(crate) enum Fenced {
+    Folders(Vec<(String, PathBuf)>),
+    /// The workspace that can't be placed (`?`: the table can't be read).
+    Unknown(String),
+}
+
+pub(crate) fn fenced_folders() -> Fenced {
     let rows: Result<Vec<(String, String)>, rusqlite::Error> = {
         let db = k2_core::db::shared();
         let conn = db.lock();
-        conn.prepare("SELECT id, path FROM projects WHERE TRIM(isolation_mode) != 'off'").and_then(|mut s| {
+        // A NULL mode is unreadable, so fenced (never "off").
+        conn.prepare("SELECT id, path FROM projects WHERE COALESCE(TRIM(isolation_mode), '') != 'off'").and_then(|mut s| {
             let it = s.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
             it.collect()
         })
     };
-    match rows {
-        Ok(rows) => rows.into_iter().find(|(_, path)| !path.trim().is_empty() && at.starts_with(canonical(Path::new(path)))).map(|(id, _)| id),
+    let rows = match rows {
+        Ok(r) => r,
         Err(e) => {
-            log_debug!("[sudo] WARN fenced workspaces can't be read ({e}); every cwd is refused");
-            Some("?".into())
+            log_debug!("[sudo] WARN fenced workspaces can't be read ({e}); every path is refused");
+            return Fenced::Unknown("?".into());
+        }
+    };
+    let mut out = Vec::new();
+    for (id, path) in rows {
+        let p = path.trim();
+        if !p.starts_with('/') {
+            log_debug!("[sudo] WARN fenced workspace {id} has no absolute folder ({path:?}); every path is refused");
+            return Fenced::Unknown(id);
+        }
+        out.push((id, canonical(Path::new(p))));
+    }
+    Fenced::Folders(out)
+}
+
+impl Fenced {
+    /// The id of the fenced workspace whose folder holds `p` (absolute,
+    /// links resolved); unknown answers its id for every path.
+    pub(crate) fn holding(&self, p: &str) -> Option<String> {
+        match self {
+            Fenced::Unknown(id) => Some(id.clone()),
+            Fenced::Folders(f) => {
+                let at = canonical(Path::new(p));
+                f.iter().find(|(_, folder)| at.starts_with(folder)).map(|(id, _)| id.clone())
+            }
         }
     }
+}
+
+/// The id of a fenced workspace whose folder holds `cwd` (links resolved),
+/// if any. A database error, or a fenced workspace with no absolute folder,
+/// answers "yes": never read as no fence.
+pub fn fenced_workspace_holding(cwd: &str) -> Option<String> {
+    fenced_folders().holding(cwd)
+}
+
+/// The paths an argv names that root would touch: each word that is an
+/// absolute path; the value after a word's first `=` when that is one
+/// (`--file=/x`, `of=/x`, an `env VAR=/x` word); and each other word with a
+/// `/` (not an option, not a URL), taken from `cwd` (`../other/x`).
+pub(crate) fn argv_paths(argv: &[String], cwd: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for w in argv {
+        if w.starts_with('/') {
+            out.push(w.clone());
+        } else if w.contains('/') && !w.contains("://") && !w.starts_with('-') && !w.contains('=') {
+            out.push(format!("{}/{w}", cwd.trim_end_matches('/')));
+        }
+        if let Some((_, v)) = w.split_once('=') {
+            if v.starts_with('/') {
+                out.push(v.to_string());
+            }
+        }
+    }
+    out
+}
+
+/// The fenced workspace whose folder the command's cwd, or any path its
+/// argv names ([`argv_paths`]), falls in, if any: the cwd rule, applied to
+/// the argv too (links resolved, `..` resolved).
+pub(crate) fn fenced_in_command(argv: &[String], cwd: &str) -> Option<String> {
+    let f = fenced_folders();
+    std::iter::once(cwd.to_string()).chain(argv_paths(argv, cwd)).find_map(|p| f.holding(&p))
 }
 
 // ── runs in flight (`status`, `cancel`) ─────────────────────────────
@@ -602,6 +683,12 @@ fn run(ha: &Arc<dyn Host>, who: &Who, body: &[u8], ingress: &str) -> CliResponse
         c if sudo::abs_path_ok(c) => c.to_string(),
         c => return bad(format!("cwd {c:?} is not an absolute folder")),
     };
+    // The folder root would really start in (links resolved): what the
+    // fence rule checks, what the card shows and what the helper opens
+    // (without following a link, so one swapped in since is refused).
+    let Some(cwd) = real_path(&cwd) else {
+        return bad(format!("cwd {cwd:?} is not a folder path {} can use", k2_core::brand::PRODUCT_NAME));
+    };
     let line = rootexec::argv_line(&inv.argv);
     let (who_user, ws) = match &asker {
         Asker::Agent { ws } => (format!("agent:{}", handle_of(ws)), Some(*ws)),
@@ -628,9 +715,11 @@ fn run(ha: &Arc<dyn Host>, who: &Who, body: &[u8], ingress: &str) -> CliResponse
             row("refused", json!({ "code": NO_ROOT_FENCED }));
             return refused(NO_ROOT_FENCED, FENCED_MESSAGE);
         }
-        if let Some(held_by) = fenced_workspace_holding(&cwd) {
+        // The cwd, and every path the command names (its argv and its
+        // `VAR=value` words), against the fenced agents' folders.
+        if let Some(held_by) = fenced_in_command(&card_argv(&inv), &cwd) {
             row("refused", json!({ "code": CWD_IN_FENCED, "fencedWorkspace": held_by }));
-            return refused(CWD_IN_FENCED, "That folder belongs to a fenced agent; root never runs there. Run it from another folder.");
+            return refused(CWD_IN_FENCED, FENCED_FOLDER_MESSAGE);
         }
     }
 
@@ -653,8 +742,9 @@ fn run(ha: &Arc<dyn Host>, who: &Who, body: &[u8], ingress: &str) -> CliResponse
         return no_helper(&why);
     }
 
-    // A package install: no card.
-    if let (Use::Install(kind), false) = (sudo::classify(&inv.argv), fenced_card) {
+    // A package install from the configured repositories, by name, with no
+    // `VAR=value` word but DEBIAN_FRONTEND: no card.
+    if let (Use::Install(kind), false) = (sudo::classify_with_env(&inv.argv, &inv.env), fenced_card) {
         if !may_install(ws) {
             row("refused", json!({ "code": NO_ROOT_FENCED }));
             return refused(NO_ROOT_FENCED, FENCED_MESSAGE);
@@ -733,12 +823,18 @@ pub(crate) fn card_argv(inv: &Invocation) -> Vec<String> {
     out
 }
 
-/// Why `line` can't go on a card, if it can't.
-pub(crate) fn not_cardable_why(line: &str) -> Option<&'static str> {
+/// Why `line` (and the `cwd` it runs in) can't go on a card, if it can't.
+/// A card shows plain printable ASCII only (the Steward's ruling, 12-08): a
+/// control character, an accent, an emoji, or an invisible or
+/// direction-changing character could make the card read as another
+/// command than the one that runs.
+pub(crate) fn not_cardable_why(line: &str, cwd: &str) -> Option<&'static str> {
     if line.chars().count() > CARD_ARGV_MAX {
         Some("This command is too long to go on a card. Put it in a script inside your workspace and ask for that.")
-    } else if line.chars().any(char::is_control) {
+    } else if line.chars().any(char::is_control) || cwd.chars().any(char::is_control) {
         Some("This command holds a control character (a newline or a tab), so it can't go on a card.")
+    } else if !sudo::card_text_ok(line) || !sudo::card_text_ok(cwd) {
+        Some("This command or its folder holds a character outside plain ASCII (an accent, an emoji, or an invisible or direction-changing character), so it can't go on a card. Put it in a script inside your workspace and ask for that.")
     } else if crate::permission::routes::secret_shaped(line) {
         Some("This command holds what looks like a secret, and a secret never goes on a card. Read it from the vault inside a script instead.")
     } else {
@@ -749,7 +845,7 @@ pub(crate) fn not_cardable_why(line: &str) -> Option<&'static str> {
 fn card_refusal(inv: &Invocation, cwd: &str, stdin: &str, ws: &str, row: impl Fn(&str, Value)) -> CliResponse {
     let argv = card_argv(inv);
     let line = rootexec::argv_line(&argv);
-    if let Some(why) = not_cardable_why(&line) {
+    if let Some(why) = not_cardable_why(&line, cwd) {
         row("refused", json!({ "code": NOT_CARDABLE }));
         return refused(NOT_CARDABLE, why);
     }
@@ -781,7 +877,8 @@ pub(crate) fn helper_failure(e: &str) -> (&'static str, &'static str) {
         (rootexec::NONCE_USED, "the request went stale; ask again"),
         (rootexec::EXPIRED, "the request went stale; ask again"),
         (rootexec::PROGRAM_NOT_FOUND, "that program isn't on this server's root PATH"),
-        (rootexec::PROGRAM_NOT_ROOT_OWNED, "that program isn't owned by root, so root won't run it"),
+        (rootexec::PROGRAM_NOT_ROOT_OWNED, "that program, or a folder or link on its way, isn't root's alone, so root won't run it"),
+        (rootexec::BAD_CWD, "its folder is missing or became a link"),
         ("busy", "the root helper is busy; try again in a minute"),
         (rootexec::BAD_REQUEST, "the root helper refused the request"),
     ];
@@ -971,9 +1068,9 @@ fn log(who: &Who, params: &HashMap<String, String>) -> CliResponse {
 
 // ── the card's run (`permission::actions::sudo_run`) ────────────────
 
-/// Why the approved run can't go ahead now (the fence and the cwd rule,
-/// read at the click), or `None`.
-pub(crate) fn card_blocked(ws: &str, cwd: &str) -> Option<String> {
+/// Why the approved run can't go ahead now (the fence, and the cwd rule
+/// for the cwd and every path in the argv, read at the click), or `None`.
+pub(crate) fn card_blocked(ws: &str, argv: &[String], cwd: &str) -> Option<String> {
     let (folder, fenced) = crate::agent_isolation::workspace_and_fence(ws);
     if folder.is_none() && !fenced {
         return Some("the agent's workspace is gone".into());
@@ -984,8 +1081,8 @@ pub(crate) fn card_blocked(ws: &str, cwd: &str) -> Option<String> {
     if !sudo::abs_path_ok(cwd) {
         return Some(format!("cwd {cwd:?} is not an absolute folder"));
     }
-    if fenced_workspace_holding(cwd).is_some() {
-        return Some("that folder belongs to a fenced agent; root never runs there".into());
+    if fenced_in_command(argv, cwd).is_some() {
+        return Some("a folder this command uses belongs to a fenced agent; root never runs there".into());
     }
     None
 }
@@ -1014,10 +1111,16 @@ pub(crate) fn run_approved(ws: &str, argv: Vec<String>, cwd: &str, request: &str
         }
         audit(&format!("agent:{}", handle_of(ws)), outcome, "card", d);
     };
-    if let Some(why) = card_blocked(ws, cwd) {
+    if let Some(why) = card_blocked(ws, &argv, cwd) {
         row("refused", json!({ "why": why }));
         return Err(why);
     }
+    // The folder as it really is now (links resolved); the helper opens
+    // exactly this path without following a link.
+    let Some(real_cwd) = real_path(cwd) else {
+        row("refused", json!({ "why": "cwd" }));
+        return Err(format!("cwd {cwd:?} is not a folder path root can use"));
+    };
     if let Err(why) = h.gate("exec") {
         row("refused", json!({ "code": NO_ROOT_HELPER }));
         return Err(format!("root isn't available on this server ({why})"));
@@ -1025,7 +1128,7 @@ pub(crate) fn run_approved(ws: &str, argv: Vec<String>, cwd: &str, request: &str
     let spec = RunSpec {
         workspace: ws,
         argv,
-        cwd: cwd.to_string(),
+        cwd: real_cwd,
         env: Vec::new(),
         stdin: String::new(),
         timeout_secs: sudo::DEFAULT_TIMEOUT_SECS,

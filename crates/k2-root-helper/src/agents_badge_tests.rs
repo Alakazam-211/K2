@@ -289,18 +289,21 @@ fn allow_box() -> T {
     t
 }
 
-/// A listening socket at `abs` under the temp root. A socket's path must fit
-/// `sun_path` (104 bytes on macOS, 108 on Linux). Where the path fits (a
-/// Linux temp root), the socket is bound there. Where it doesn't (the temp
-/// root under macOS's per-user temp folder), it is bound in a short folder
-/// of its own under /tmp, on the same volume there, then renamed into place
-/// (the same inode, still a socket, still listening; the code under test
-/// only reads its type, owner, inode and device), and the folder goes.
+/// A listening socket at `abs` under the temp root, bound in place. Only
+/// where its path doesn't fit `sun_path` (the temp root under macOS's
+/// per-user temp folder; 104 bytes there, 108 on Linux) is it bound in a
+/// short folder of its own under /tmp, on the same volume on macOS, then
+/// renamed into place (the same inode, still a socket, still listening; the
+/// code under test only reads its type, owner, inode and device), and the
+/// folder goes.
 fn bind(t: &T, abs: &str) -> std::os::unix::net::UnixListener {
     let target = t.p(abs);
     let _ = std::fs::remove_file(&target);
-    if target.as_os_str().len() < 100 {
-        return std::os::unix::net::UnixListener::bind(&target).unwrap_or_else(|e| panic!("bind a test socket at {}: {e}", target.display()));
+    match std::os::unix::net::UnixListener::bind(&target) {
+        Ok(l) => return l,
+        // Rust refuses a path longer than sun_path before any syscall.
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidInput => {}
+        Err(e) => panic!("bind a test socket at {}: {e}", target.display()),
     }
     let short = tempfile::Builder::new().prefix("k2b").tempdir_in("/tmp").expect("a short folder for a test socket");
     let at = short.path().join("s");

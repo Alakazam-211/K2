@@ -15,7 +15,7 @@
 #
 # Nothing here writes, moves, stops or starts anything, and it never reads
 # a keychain item or ~/.k2's secrets. The live run (Touch ID, the signed
-# K5 RC with its receiver, kill-at-each-step on the VM rig) needs Rosson
+# K5 RC with its receiver, kill-at-each-step on the VM rig) needs the owner
 # present and a window on the release Mac: PRD §21's list, not this script.
 #
 # The engine binary: $TAKEOVER_DRY_RUN_BIN, or built here with cargo (on the
@@ -26,7 +26,7 @@ mode="${1:-}"
 app="${2:-/Applications/K5.app}"
 if [ "$mode" != "--dry-run" ]; then
   echo "usage: $0 --dry-run [/Applications/K5.app]" >&2
-  echo "Only the dry run is scripted; the live run follows the PRD's section 21 with Rosson present." >&2
+  echo "Only the dry run is scripted; the live run follows the PRD's section 21 with the owner present." >&2
   exit 2
 fi
 if [ "$(uname -s)" != "Darwin" ]; then

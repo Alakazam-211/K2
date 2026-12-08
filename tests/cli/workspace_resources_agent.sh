@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 0.47.0 (Rosson 2026-12-04): an agent always manages its OWN workspace's
+# 0.47.0: an agent always manages its OWN workspace's
 # resources, with its own passport. Against a REAL daemon, from a real
 # pinned chat's passport (agent CLIs are `exec cat` shims):
 #

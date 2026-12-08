@@ -361,7 +361,7 @@ _vault_confirm_token_plan() {
     # confirm/start answers the daemon's own words for the plan; they are
     # shown before the person types.
     local action="$1" plan="$2" key="${3:-systemdCred}"
-    # 0.47.0 (Rosson 12-05): a step that takes no confirm (rollback): no
+    # 0.47.0: a step that takes no confirm (rollback): no
     # prompt, an empty token (the daemon ignores it).
     if _vault_confirm_removed "$action" ""; then
         printf ''

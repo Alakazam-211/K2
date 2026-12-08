@@ -203,7 +203,7 @@ bite "r2 N3: a stat error is no takeover" "$D" \
     "        Err(e) if pending.is_pending() => return Gate::Stop(e)," "        Err(_) if pending.is_pending() => return Gate::NoTakeover," \
     k2-daemon --lib -- n3_only_a_readable_commit_counts_and_a_stat_error_stops
 
-# Rosson 12-05: one confirm, an automatic cleanup, a password on every system.
+# One confirm, an automatic cleanup, a password on every system.
 R1205=crates/k2-client/src/k5_bridge
 bite "1205: the Linux switch runs unconfirmed" crates/k2-client/src/takeover/entry.rs \
     "    check(password).map_err(|_| NOT_CONFIRMED.to_string())?;" "    let _ = check;" \

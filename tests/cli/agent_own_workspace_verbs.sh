@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 0.47.0 (Rosson 2026-12-04): an agent manages its own workspace's basics
+# 0.47.0: an agent manages its own workspace's basics
 # with its own passport. From an agent's terminal (A's pinned chat), the
 # four verbs the audit named, end to end against a real daemon:
 #

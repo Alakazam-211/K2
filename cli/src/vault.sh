@@ -579,7 +579,7 @@ _vault_confirm_removed() {
 }
 _vault_confirm_token() {
     local action="$1" secret_id="${2:-}" label="${3:-}" phone_extra="${4:-}"
-    # 0.47.0 (Rosson 12-05): these steps take no confirm (the role decides):
+    # 0.47.0: these steps take no confirm (the role decides):
     # no prompt, an empty token (the daemon ignores it).
     if _vault_confirm_removed "$action" "$secret_id"; then
         printf ''

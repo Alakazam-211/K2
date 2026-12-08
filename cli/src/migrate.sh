@@ -999,7 +999,7 @@ print()' >&2
         confirm-password)
             [ "${pos[0]:-}" = "set" ] || { echo "usage: k2 vault confirm-password set" >&2; exit 2; }
             _vault_person_guard
-            # 0.47.0 (Rosson 12-05): one form. The new vault password and
+            # 0.47.0: one form. The new vault password and
             # your own sign-in password (your Owner login's) together, one
             # request; never the vault password as the check. Status says
             # what to ask (setupForm); a server with no Owner login yet makes

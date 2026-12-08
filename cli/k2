@@ -45589,7 +45589,7 @@ _vault_confirm_removed() {
 }
 _vault_confirm_token() {
     local action="$1" secret_id="${2:-}" label="${3:-}" phone_extra="${4:-}"
-    # 0.47.0 (Rosson 12-05): these steps take no confirm (the role decides):
+    # 0.47.0: these steps take no confirm (the role decides):
     # no prompt, an empty token (the daemon ignores it).
     if _vault_confirm_removed "$action" "$secret_id"; then
         printf ''
@@ -48601,7 +48601,7 @@ _vault_confirm_token_plan() {
     # confirm/start answers the daemon's own words for the plan; they are
     # shown before the person types.
     local action="$1" plan="$2" key="${3:-systemdCred}"
-    # 0.47.0 (Rosson 12-05): a step that takes no confirm (rollback): no
+    # 0.47.0: a step that takes no confirm (rollback): no
     # prompt, an empty token (the daemon ignores it).
     if _vault_confirm_removed "$action" ""; then
         printf ''
@@ -49825,7 +49825,7 @@ print()' >&2
         confirm-password)
             [ "${pos[0]:-}" = "set" ] || { echo "usage: k2 vault confirm-password set" >&2; exit 2; }
             _vault_person_guard
-            # 0.47.0 (Rosson 12-05): one form. The new vault password and
+            # 0.47.0: one form. The new vault password and
             # your own sign-in password (your Owner login's) together, one
             # request; never the vault password as the check. Status says
             # what to ask (setupForm); a server with no Owner login yet makes

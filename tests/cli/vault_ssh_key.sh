@@ -109,11 +109,11 @@ run() {
 
 echo "== ssh-key new =="
 # covers: vault ssh-key new
-run "$K2" vault ssh-key new FLEET --comment fleet@akzm
+run "$K2" vault ssh-key new FLEET --comment fleet@akri
 expect_eq "new exits 0" "$RC" 0
 expect_eq "new prints the public line" "$(cat "$SANDBOX/out")" "$(python3 -c 'print("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIStubStubStubStubStubStubStubStubStubStubStu fleet")')"
 grep -q 'SHA256:stubfp' "$SANDBOX/err" && ok "new says the fingerprint" || bad "no fingerprint: $(cat "$SANDBOX/err")"
-expect_eq "new sends the name and comment, no value" "$(field "$(last)" '[v["method"], v["path"], v["body"]["name"], v["body"]["comment"], "valueB64" in v["body"]]')" '["POST", "/cli/vault/ssh-key/new", "FLEET", "fleet@akzm", false]'
+expect_eq "new sends the name and comment, no value" "$(field "$(last)" '[v["method"], v["path"], v["body"]["name"], v["body"]["comment"], "valueB64" in v["body"]]')" '["POST", "/cli/vault/ssh-key/new", "FLEET", "fleet@akri", false]'
 # covers: vault ssh-key new --json
 run "$K2" vault ssh-key new FLEET --json
 expect_eq "new --json prints the answer" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["fingerprint"])' "$SANDBOX/out")" "SHA256:stubfp"

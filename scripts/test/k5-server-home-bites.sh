@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# K5 on a server keeps K2's home (Rosson's go, 12-06): the bites. Each one
+# K5 on a server keeps K2's home: the bites. Each one
 # takes away one rule, runs the tests that pin it, and expects them to
 # FAIL; then the file is put back from its copy and checked by hash. Run on
 # a Linux compute node from a clean checkout of the branch, brand k5:

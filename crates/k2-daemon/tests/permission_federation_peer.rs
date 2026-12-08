@@ -1,5 +1,5 @@
 //! Unpair, block and unblock a paired server over the daemon's port
-//! (0.47.1), and the card an agent asks with.
+//! (0.47.2), and the card an agent asks with.
 //!
 //! On a real in-process daemon (federation left off: the routes answer
 //! anyway), with "Permission cards (Beta)" on:

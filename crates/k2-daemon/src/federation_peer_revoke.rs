@@ -1,4 +1,4 @@
-//! Unpair, block and unblock a paired server (0.47.1, Kessel Steward
+//! Unpair, block and unblock a paired server (0.47.2, Kessel Steward
 //! 12-07): `k2 connections unpair|block|unblock <server>`.
 //!
 //! Routes (POST only; the owner token, an Owner or an Admin login):

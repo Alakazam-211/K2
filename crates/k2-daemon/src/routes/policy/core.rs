@@ -577,7 +577,7 @@ pub(super) const ROWS: &[Route] = &[
     get("/cli/federation/peer-roster", Admin),
     get("/cli/federation/peer-rosters", Admin),
     get("/cli/federation/peers", Admin),
-    // 0.47.1: unpair, block and unblock a paired server. The handler
+    // 0.47.2: unpair, block and unblock a paired server. The handler
     // refuses an agent `owner_only` (its card: federation.peer-*).
     post("/cli/federation/peers/block", Admin),
     post("/cli/federation/peers/unblock", Admin),

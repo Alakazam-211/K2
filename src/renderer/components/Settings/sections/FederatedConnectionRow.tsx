@@ -9,7 +9,7 @@ import { remoteConnectionGoneNote } from '@/lib/federation-gone'
 import { Button } from '@/components/ui'
 import { useTip } from '@/lib/tip'
 
-/** 0.47.1: why a row's server says blocked or not paired. */
+/** 0.47.2: why a row's server says blocked or not paired. */
 function peerStateTip(entry: RemoteConnectionEntry): string | undefined {
   if (entry.peerState === 'blocked') return `${entry.host} is blocked on this server: nothing goes to it until the owner or an admin unblocks it`
   if (entry.peerState === 'unpaired') return `${entry.host} is not paired with this server, so messages to it fail`

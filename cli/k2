@@ -51027,7 +51027,7 @@ print('Disconnected.')
 " || _connections_refused "$?" remove "$target"
             ;;
         unpair|block|unblock)
-            # 0.47.1: a server paired with this one (cli/src/connections-peer.sh).
+            # 0.47.2: a server paired with this one (cli/src/connections-peer.sh).
             _connections_peer "$action" "$@"
             ;;
         *)
@@ -51758,7 +51758,7 @@ print("Boot status: %s (live now, no restart)" % (d.get("bootStatusPublic") or s
 }
 
 
-# `k2 connections unpair|block|unblock <server>` (0.47.1): unpair, block
+# `k2 connections unpair|block|unblock <server>` (0.47.2): unpair, block
 # or unblock a server paired with this one (the owner or an admin). The
 # daemon's POST /cli/federation/peers/<verb> {peer} does the work and the
 # audit line; this prints its one-line answer. An agent is refused

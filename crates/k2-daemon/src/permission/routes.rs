@@ -417,7 +417,7 @@ fn request_as(workspace_id: &str, session_id: &str, body: &Map<String, Value>, a
     // `compute.node.remove` (0.46.20): the asked node's id, pinned beside
     // its name, so a node removed and added again since is stale.
     super::actions::compute_node_remove::pin(spec.id, &mut values);
-    // `federation.peer-*` (0.47.1): the fingerprint the server's name matched.
+    // `federation.peer-*` (0.47.2): the fingerprint the server's name matched.
     super::actions::federation_peer::pin(spec.id, &mut values);
     let why = match check_why(str_field(body, "why")) {
         Ok(w) => w,

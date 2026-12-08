@@ -738,7 +738,7 @@ print('Disconnected.')
 " || _connections_refused "$?" remove "$target"
             ;;
         unpair|block|unblock)
-            # 0.47.1: a server paired with this one (cli/src/connections-peer.sh).
+            # 0.47.2: a server paired with this one (cli/src/connections-peer.sh).
             _connections_peer "$action" "$@"
             ;;
         *)

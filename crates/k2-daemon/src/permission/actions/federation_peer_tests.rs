@@ -1,4 +1,4 @@
-//! `federation.peer-unpair` / `federation.peer-block` (0.47.1): the
+//! `federation.peer-unpair` / `federation.peer-block` (0.47.2): the
 //! specs, the fingerprint pinned at the ask, the checks and the Allow.
 
 use super::*;

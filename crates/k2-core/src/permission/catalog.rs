@@ -221,7 +221,7 @@ pub enum ParamKind {
     /// the card names the database, its owner workspace and its id.
     Database,
     /// A server paired with this one (a federation peer), by host, label,
-    /// subdomain or fingerprint: `federation.peer-block peer=` (0.47.1). Its
+    /// subdomain or fingerprint: `federation.peer-block peer=` (0.47.2). Its
     /// fingerprint is pinned at the ask, so a re-keyed server is a new ask.
     Peer,
 }

@@ -1,5 +1,5 @@
 
-# `k2 connections unpair|block|unblock <server>` (0.47.1): unpair, block
+# `k2 connections unpair|block|unblock <server>` (0.47.2): unpair, block
 # or unblock a server paired with this one (the owner or an admin). The
 # daemon's POST /cli/federation/peers/<verb> {peer} does the work and the
 # audit line; this prints its one-line answer. An agent is refused

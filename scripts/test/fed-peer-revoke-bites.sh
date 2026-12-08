@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 0.47.1 unpair, block and unblock a paired server: the bites. Each one
+# 0.47.2 unpair, block and unblock a paired server: the bites. Each one
 # takes away one refusal (the owner/admin gate, the block itself, a re-pair
 # of a blocked server, the queued messages refused, the drain's and a
 # send's in-flight cut, the inbound re-check, the clear send error, the

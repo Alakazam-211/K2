@@ -153,7 +153,7 @@ fn in_flight() -> &'static Mutex<HashSet<String>> {
     S.get_or_init(|| Mutex::new(HashSet::new()))
 }
 
-/// Whether a drain of `fp` is running now (0.47.1: an unpair or block
+/// Whether a drain of `fp` is running now (0.47.2: an unpair or block
 /// leaves that drain's queue to it, `federation_peer_revoke`).
 pub(crate) fn draining(fp: &str) -> bool {
     in_flight().lock().unwrap_or_else(|p| p.into_inner()).contains(fp)
@@ -275,7 +275,7 @@ pub enum DrainOutcome {
 /// Drain one peer's queue, oldest-first, stopping at the first retryable
 /// failure. Blocking (network I/O) — call from a blocking context.
 pub fn drain_peer(fp: &str) -> DrainOutcome {
-    // 0.47.1: a blocked or unpaired server's queue is refused here, before
+    // 0.47.2: a blocked or unpaired server's queue is refused here, before
     // and after the run, and the run stops dialing it the moment it is
     // (`federation_peer_revoke`).
     if let Some(out) = crate::federation_peer_revoke::refuse_drain(fp) {

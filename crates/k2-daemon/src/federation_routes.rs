@@ -495,7 +495,7 @@ pub fn handle_inbound(body: &[u8]) -> CliResponse {
         }
     };
 
-    // 0.47.1: an unpair or block that finished after the gate above:
+    // 0.47.2: an unpair or block that finished after the gate above:
     // nothing is delivered (`federation_peer_revoke`).
     if let Some(cut) = crate::federation_peer_revoke::inbound_cut(&ingested.peer_fingerprint) {
         return cut;
@@ -1032,7 +1032,7 @@ pub(crate) fn ingress_code(e: &ingress::IngressError) -> &'static str {
 }
 
 pub(crate) fn ingress_reject(e: ingress::IngressError) -> CliResponse {
-    // 0.47.1: an unknown or untrusted sender (never paired, unpaired or
+    // 0.47.2: an unknown or untrusted sender (never paired, unpaired or
     // blocked: the same answer for each) is told so in words, with a code.
     if matches!(e, ingress::IngressError::UnknownPeer | ingress::IngressError::NotTrusted) {
         return CliResponse {
@@ -1876,7 +1876,7 @@ pub(crate) fn post_with_retries(
     let left_may_retry = crate::federation_retry::peer_dedupes(peer_fp);
     let reached = std::cell::Cell::new(false);
     run("message send", deadline, |attempt, cap| {
-        // 0.47.1: unpaired or blocked while sending: no further try.
+        // 0.47.2: unpaired or blocked while sending: no further try.
         if let Some(why) = crate::federation_peer_revoke::send_cut(peer_fp) {
             return Step::Stop(why);
         }
@@ -2536,7 +2536,7 @@ pub fn handle_peers() -> CliResponse {
                 "pairing_version": p.pairing_version,
                 "repair_recommended": p.pairing_version
                     < k2_core::federation::pairing_v2::PAIRING_VERSION,
-                // 0.47.1: who blocked it and when (blocked servers only).
+                // 0.47.2: who blocked it and when (blocked servers only).
                 "blocked": p.block.as_ref().map(|b| serde_json::json!({ "at": b.at.to_rfc3339(), "by": b.by })),
             })
         })

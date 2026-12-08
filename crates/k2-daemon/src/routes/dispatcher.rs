@@ -14570,7 +14570,7 @@ async fn handle_one_request(
         // Auth model is DECISION-2: inbound is authenticated by the SIGNED
         // ENVELOPE (require_peer inside the handler), never a token.
         // pair/confirm/outbox/pubkey stay owner-or-admin only.
-        // 0.47.1: unpair, block and unblock a paired server (owner or
+        // 0.47.2: unpair, block and unblock a paired server (owner or
         // admin; `federation_peer_revoke`). Before the federation arm, so
         // they answer while "Connect agents across servers" is off too.
         p @ (crate::federation_peer_revoke::UNPAIR_ROUTE

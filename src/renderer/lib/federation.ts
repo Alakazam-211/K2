@@ -1273,7 +1273,7 @@ export interface RemoteConnectionEntry {
    *  `remote_workspace_gone` until an owner or admin re-adds it. False on a
    *  daemon that doesn't send the field. */
   gone: boolean
-  /** 0.47.1 (`peerState`): its server is blocked here, or not paired (never,
+  /** 0.47.2 (`peerState`): its server is blocked here, or not paired (never,
    *  or unpaired). Absent when paired, and on an older daemon. */
   peerState?: 'blocked' | 'unpaired'
 }

@@ -61,7 +61,7 @@ describe('FederatedConnectionRow', () => {
   })
 })
 
-describe('a blocked or not paired server (0.47.1)', () => {
+describe('a blocked or not paired server (0.47.2)', () => {
   it('the pill says blocked or not paired, with why on hover', () => {
     const { container, rerender } = render(
       <FederatedConnectionRow entry={{ ...live, peerState: 'blocked' }} canReAdd busy={false} onRemove={() => {}} onReAdd={() => {}} />,

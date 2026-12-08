@@ -1,4 +1,4 @@
-//! Unpair, block and unblock (0.47.1): the store change, what is cut at
+//! Unpair, block and unblock (0.47.2): the store change, what is cut at
 //! once, and the next request refused. One temp HOME per test.
 
 use super::*;

@@ -1,5 +1,5 @@
 //! `federation.peer-unpair peer=` and `federation.peer-block peer=`
-//! (0.47.1, Kessel Steward 12-07): an agent asks a person on a card to
+//! (0.47.2, Kessel Steward 12-07): an agent asks a person on a card to
 //! unpair or block a server paired with this one, the cards for
 //! `k2 connections unpair|block <server>`.
 //!

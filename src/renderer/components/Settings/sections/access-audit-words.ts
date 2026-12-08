@@ -249,7 +249,7 @@ export function auditWhat(ev: AuthAuditEvent): string {
       return ticketsWhat(ev.outcome) ?? SOMETHING
     case 'org_chart.switch':
       return orgChartWhat(ev.outcome) ?? SOMETHING
-    // 0.47.1: a server paired with this one (k2 connections unpair|block|unblock).
+    // 0.47.2: a server paired with this one (k2 connections unpair|block|unblock).
     case 'federation-peer-unpair':
       return 'unpaired a server paired with this one'
     case 'federation-peer-block':

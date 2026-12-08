@@ -63,7 +63,7 @@ pub const WORDS: &[&str] = &["connections"];
 /// The binary's, the whole row: every action of `cmd_connections`, and
 /// `connections` alone.
 pub const OWNER: crate::route::Owner = crate::route::Owner::Native;
-/// The shell's: a server paired with this one (0.47.1,
+/// The shell's: a server paired with this one (0.47.2,
 /// `cli/src/connections-peer.sh`).
 pub const VERBS: &[crate::route::Verb] = &[crate::route::Verb {
     words: &["unpair", "block", "unblock"],
@@ -401,7 +401,7 @@ fn address(c: &Value) -> Value {
     )
 }
 
-/// A remote row's `peerState` tag (0.47.1): `c.get('peerState') ==
+/// A remote row's `peerState` tag (0.47.2): `c.get('peerState') ==
 /// 'blocked'` / `'unpaired'`, a comparison that never raises.
 fn peer_state_tag(c: &Value) -> &'static str {
     match at(c, "peerState") {

@@ -1,6 +1,6 @@
-//! Unpair, block and unblock a paired server (0.47.1).
+//! Unpair, block and unblock a paired server (0.47.2).
 //!
-//! Before 0.47.1 nothing but a hand edit of `federation-peers.json` could
+//! Before 0.47.2 nothing but a hand edit of `federation-peers.json` could
 //! take a paired server off this one. These are the three store changes;
 //! the daemon's `federation_peer_revoke` wraps them in the owner/admin
 //! routes, ends what is in flight with that server and writes the audit

@@ -108,7 +108,7 @@ pub struct FederationPeer {
     /// exchanging messages.
     #[serde(default = "pairing_version_v1")]
     pub pairing_version: u32,
-    /// Who blocked this peer and when (0.47.1, [`super::revoke`]); `None`
+    /// Who blocked this peer and when (0.47.2, [`super::revoke`]); `None`
     /// unless the trust is [`PeerTrust::Blocked`] by that action. Additive
     /// (serde default); STORE_VERSION stays 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]

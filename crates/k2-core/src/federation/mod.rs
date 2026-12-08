@@ -24,7 +24,7 @@
 //!     land in the inbox).
 //!   - [`rename_notice`] — a workspace's new handle / display name, told to
 //!     paired peers so their saved connections follow it (0.46.19).
-//!   - [`revoke`] — unpair, block and unblock a paired server (0.47.1).
+//!   - [`revoke`] — unpair, block and unblock a paired server (0.47.2).
 //!
 //! The daemon's `federation_routes` serves the network side: `/federation/*`
 //! inbound and `/cli/federation/*` for the owner and agents. Inbound text

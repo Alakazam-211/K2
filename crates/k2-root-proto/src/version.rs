@@ -288,7 +288,7 @@
 //!   [`crate::owner_reset::HELPER_TOO_OLD`]. Gated on its own flag, never
 //!   the number alone, so it works whether or not 23 ships with it.
 //!
-//! - 25 = 0.47.1, one bump shared by every 0.47.1 lane (the ONE place to
+//! - 25 = the first bump after 0.47.0 (sudo for agents ships in 0.47.2), shared by every lane in it (the ONE place to
 //!   add to it; each lane adds its own namespace flag here: `exec`,
 //!   `login`, and `x11dir` when the desktop x11-dir lane lands). `sudo` for
 //!   agents (`prd-agent-toolchains-v1`).
@@ -411,11 +411,11 @@ pub const COMPLIANCE_MIN_PROTOCOL: u32 = 21;
 /// this AND `namespaces.ownerreset == true` ([`crate::owner_reset`]).
 pub const OWNER_RESET_MIN_PROTOCOL: u32 = 24;
 
-/// `exec run` / `exec stop` (protocol 25, 0.47.1): a root command for an
+/// `exec run` / `exec stop` (protocol 25, 0.47.2): a root command for an
 /// agent's `sudo`. Gated on `namespaces.exec`, never the number alone.
 pub const EXEC_MIN_PROTOCOL: u32 = 25;
 
-/// The `login` verbs (protocol 25, 0.47.1): the server user's password, the
+/// The `login` verbs (protocol 25, 0.47.2): the server user's password, the
 /// owner's sudo rule and the agents' no-password drop-in. Gated on
 /// `namespaces.login`, never the number alone.
 pub const LOGIN_MIN_PROTOCOL: u32 = 25;
@@ -608,7 +608,7 @@ mod tests {
         assert_eq!(HANDOFF_MIN_PROTOCOL, 5);
         assert_eq!(APPS_MIN_PROTOCOL, 6);
         assert_eq!(SEW_MIN_PROTOCOL, 7);
-        assert_eq!(PROTOCOL, 25, "protocol 25 = 0.47.1, shared by its lanes, one namespace flag each (exec, login: sudo for agents; x11dir joins when it lands); 24 = 0.46.20's root owner reset (on top of 22 and 23); 23 = the kernel checks (experimental, off by default) in 0.46.20; 22 = fenced sessions' terminal devices in 0.46.20 (the device program on every fenced scope, and agents empty); 21 = the report card's compliance nft-input-policy, on top of 20 in 0.46.19; 20 = the first bump after 0.46.18 (the hosted-claim marker's removal, and the log-only agents nft table); 19 = 0.46.18's (point-in-time restore of a named cluster, and Agent Isolation M2 B4's scopes); 18 = 0.46.17's (archiving on an existing named cluster)");
+        assert_eq!(PROTOCOL, 25, "protocol 25 = the first bump after 0.47.0 (0.47.2), shared by its lanes, one namespace flag each (exec, login: sudo for agents; x11dir joins when it lands); 24 = 0.46.20's root owner reset (on top of 22 and 23); 23 = the kernel checks (experimental, off by default) in 0.46.20; 22 = fenced sessions' terminal devices in 0.46.20 (the device program on every fenced scope, and agents empty); 21 = the report card's compliance nft-input-policy, on top of 20 in 0.46.19; 20 = the first bump after 0.46.18 (the hosted-claim marker's removal, and the log-only agents nft table); 19 = 0.46.18's (point-in-time restore of a named cluster, and Agent Isolation M2 B4's scopes); 18 = 0.46.17's (archiving on an existing named cluster)");
         assert_eq!(HOSTED_CLAIM_MIN_PROTOCOL, 20, "helper hosted-claim-remove joins the bump after 0.46.18");
         assert!(
             crate::verbs::catalog().iter().any(|v| v.argv() == ["helper", "hosted-claim-remove"]),

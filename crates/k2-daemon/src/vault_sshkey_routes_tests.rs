@@ -178,12 +178,12 @@ fn bind_narrows_a_key_and_list_shows_its_hosts() {
         let v = crate::vault::ensure_test_vault();
         let ws = uuid::Uuid::new_v4().to_string();
         call(&v, NEW, &agent(&ws), json!({ "name": "RELAY" }), HashMap::new());
-        let (st, j, raw) = call(&v, BIND, &agent(&ws), json!({ "name": "RELAY", "hosts": ["K2E-*", "51.81.0.0/16"] }), HashMap::new());
+        let (st, j, raw) = call(&v, BIND, &agent(&ws), json!({ "name": "RELAY", "hosts": ["BUILD-*", "203.0.113.0/24"] }), HashMap::new());
         assert_eq!(st, 200, "{raw}");
-        assert_eq!(j["hosts"], json!(["k2e-*", "51.81.0.0/16"]), "stored normalized");
+        assert_eq!(j["hosts"], json!(["build-*", "203.0.113.0/24"]), "stored normalized");
         let (_, l, _) = call(&v, LIST, &agent(&ws), Value::Null, HashMap::new());
         let k = l["keys"].as_array().expect("keys").iter().find(|k| k["name"] == "RELAY").cloned().expect("RELAY");
-        assert_eq!(k["hosts"], json!(["k2e-*", "51.81.0.0/16"]));
+        assert_eq!(k["hosts"], json!(["build-*", "203.0.113.0/24"]));
         // Its own key (the agent made it): it may widen back to any host.
         let (st, j, raw) = call(&v, BIND, &agent(&ws), json!({ "name": "RELAY", "hosts": [] }), HashMap::new());
         assert_eq!((st, j["hosts"].as_str()), (200, Some("any")), "{raw}");

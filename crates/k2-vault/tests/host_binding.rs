@@ -42,12 +42,12 @@ fn any_host_by_default_narrowing_is_managing_and_widening_is_loosening() {
     let sel = Selector::Id(m.id.clone());
     assert_eq!(v.agent_hosts(&m.id).expect("hosts"), HostBinding::Any, "no binding: any host");
     // The agent narrows its workspace's key (a person's): allowed.
-    let (_, b) = v.set_agent_hosts(&sel, hosts(&["k2e-*", "10.0.0.0/8"]), &agent(w)).expect("narrow");
-    assert_eq!(b, HostBinding::Only(hosts(&["k2e-*", "10.0.0.0/8"])));
+    let (_, b) = v.set_agent_hosts(&sel, hosts(&["build-*", "10.0.0.0/8"]), &agent(w)).expect("narrow");
+    assert_eq!(b, HostBinding::Only(hosts(&["build-*", "10.0.0.0/8"])));
     assert_eq!(v.agent_hosts(&m.id).expect("hosts"), b);
     // Narrower still: allowed. Wider (a new pattern, or any host): the owner's.
-    v.set_agent_hosts(&sel, hosts(&["k2e-*"]), &agent(w)).expect("narrower");
-    let e = v.set_agent_hosts(&sel, hosts(&["k2e-*", "k2n*"]), &agent(w)).expect_err("wider is loosening");
+    v.set_agent_hosts(&sel, hosts(&["build-*"]), &agent(w)).expect("narrower");
+    let e = v.set_agent_hosts(&sel, hosts(&["build-*", "linux-*"]), &agent(w)).expect_err("wider is loosening");
     assert_eq!(e.status, 403, "{e:?}");
     let e = v.set_agent_hosts(&sel, vec![], &agent(w)).expect_err("any host is loosening");
     assert_eq!(e.status, 403, "{e:?}");
@@ -70,7 +70,7 @@ fn any_host_by_default_narrowing_is_managing_and_widening_is_loosening() {
 fn a_binding_removed_or_changed_outside_k2_signs_for_no_host() {
     let (t, v) = vault();
     let m = put_key(&v, "ws-a", &Actor::Owner);
-    v.set_agent_hosts(&Selector::Id(m.id.clone()), hosts(&["k2e-*"]), &Actor::Owner).expect("bind");
+    v.set_agent_hosts(&Selector::Id(m.id.clone()), hosts(&["build-*"]), &Actor::Owner).expect("bind");
     let db = rusqlite::Connection::open(t.path().join("vault").join("vault.db")).expect("db");
     // Changed: the MAC no longer holds.
     db.execute("UPDATE agent_hosts SET hosts = '*' WHERE secret_id = ?1", [&m.id]).expect("edit");
@@ -84,7 +84,7 @@ fn a_binding_removed_or_changed_outside_k2_signs_for_no_host() {
 fn rekey_keeps_the_binding() {
     let (_t, v) = vault();
     let m = put_key(&v, "ws-a", &Actor::Owner);
-    v.set_agent_hosts(&Selector::Id(m.id.clone()), hosts(&["k2e-*"]), &Actor::Owner).expect("bind");
+    v.set_agent_hosts(&Selector::Id(m.id.clone()), hosts(&["build-*"]), &Actor::Owner).expect("bind");
     v.rekey(&Actor::Owner, &HumanProof::Confirmed { method: "t".into() }).expect("rekey");
-    assert_eq!(v.agent_hosts(&m.id).expect("hosts"), HostBinding::Only(hosts(&["k2e-*"])));
+    assert_eq!(v.agent_hosts(&m.id).expect("hosts"), HostBinding::Only(hosts(&["build-*"])));
 }

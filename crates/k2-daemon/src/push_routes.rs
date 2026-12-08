@@ -2553,7 +2553,9 @@ mod tests {
         assert_eq!(e["platform"], "fcm");
         assert_eq!(e["login"], "owner");
         assert!(e["session"].is_null(), "the owner token has no session");
-        assert_eq!(e["token"], push_devices::token_fingerprint(&t).as_str());
+        // 0.47.2: the fingerprint is `tokenFingerprint` on the wire (bb85f9ef5c).
+        assert_eq!(e["tokenFingerprint"], push_devices::token_fingerprint(&t).as_str());
+        assert!(e["token"].is_null(), "{e}");
         assert!(e["app"].is_null());
         assert!(!resp.body.contains(&t), "never the token: {}", resp.body);
     }

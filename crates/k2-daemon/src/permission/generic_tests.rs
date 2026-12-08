@@ -481,16 +481,19 @@ fn generic_card_every_route_is_allowed_specific_generic_or_never() {
         }
     }
     assert!(never > 50 && specific > 100 && allowed > 0 && generic > 100, "allowed {allowed}, specific {specific}, never {never}, generic {generic}");
+    // The handover to K5 (C-251) has routes in brand k2 builds only
+    // (routes/policy/k5_handover.rs); its never row stays in every build.
+    let bridge_only = |p: &str| !cfg!(k2_bridge_serve) && p.starts_with("/cli/k5-handover/");
     for n in NEVER {
         let prefix = match n.matches {
             NeverMatch::Route { prefix, .. } | NeverMatch::RouteWith { prefix, .. } | NeverMatch::RouteAnyKey { prefix, .. } => prefix,
             NeverMatch::Exact { path, .. } => {
-                assert!(routes.iter().any(|r| r.path == path), "{}: never row {path} names no route", n.audit);
+                assert!(routes.iter().any(|r| r.path == path) || bridge_only(path), "{}: never row {path} names no route", n.audit);
                 continue;
             }
             _ => continue,
         };
-        assert!(routes.iter().any(|r| r.path.starts_with(prefix)), "{}: never row {prefix} names no route", n.audit);
+        assert!(routes.iter().any(|r| r.path.starts_with(prefix)) || bridge_only(prefix), "{}: never row {prefix} names no route", n.audit);
     }
     for (prefix, words) in DESCRIPTIONS {
         assert!(routes.iter().any(|r| r.path.starts_with(prefix)), "description {prefix} names no route");

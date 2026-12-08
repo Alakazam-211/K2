@@ -11,6 +11,7 @@
 use k2_core::cli_name;
 
 pub mod proxy;
+pub(crate) mod record_zone;
 pub mod routes;
 
 /// Record types agents (and the local envelope) may create/update.

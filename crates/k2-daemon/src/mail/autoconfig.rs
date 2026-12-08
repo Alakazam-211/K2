@@ -1,12 +1,17 @@
 //! Autoconfig / Autodiscover DNS from `x:Domain` `dnsZoneFile`.
 //!
-//! show = advanced rows Stalwart already emits. apply = plant via
-//! `POST /cli/dns/records/add` when the apex is on `GET /cli/dns/zones`.
-//! Not A8 `zones/bind`. BYO prints.
+//! show = advanced rows Stalwart already emits. apply = plant them through
+//! the k2.dev records API (`POST /api/dns/zones/{id}/records`, the write
+//! `POST /cli/dns/records/add` makes) when the apex's zone is on the
+//! account's `GET /api/dns/zones` list, after the same zone checks as
+//! records/add: the zone is attached to this server and writable here (not
+//! pending, wound down or suspended), else the same refusal records/add
+//! gives. Not A8 `zones/bind`. A zone not on the account prints (BYO).
 
 use std::collections::HashMap;
 
 use crate::cli_response::CliResponse;
+use crate::domains::pending_watch::RemoteZone;
 use crate::mail::domains::{self, RecordRow, CAT_ADVANCED};
 use crate::mail::hosted::{self, err_json};
 
@@ -168,17 +173,19 @@ fn zonefile_for(domain: &str, stw_id: &str) -> Result<String, CliResponse> {
         })
 }
 
-/// The K2-hosted zone `domain`'s rows go in: its own zone, else (a sending
+/// The account zone `domain`'s rows go in: its own zone, else (a sending
 /// subdomain, Email Notifications E11) the LONGEST zone it sits under.
-/// Returns `(zone id, zone apex)`.
-fn lookup_dns_zone_id(domain: &str) -> Option<(String, String)> {
+/// Returns `(zone id, zone apex, the zones list it was picked from)`; the
+/// list goes to the zone check so it makes no second call.
+fn lookup_dns_zone_id(domain: &str) -> Option<(String, String, Vec<RemoteZone>)> {
     use crate::dns::proxy::proxy_request;
     let resp = proxy_request("GET", "/api/dns/zones", None, None).ok()?;
     if resp.status != 200 {
         return None;
     }
     let v: serde_json::Value = serde_json::from_str(&resp.body).ok()?;
-    zone_for(&v, domain)
+    let (id, apex) = zone_for(&v, domain)?;
+    Some((id, apex, crate::domains::pending_watch::zones_from_value(&v)))
 }
 
 /// Pure: pick the zone for `domain` out of a `/api/dns/zones` answer.
@@ -250,7 +257,8 @@ fn records_api_body(apex: &str, row: &RecordRow) -> Result<serde_json::Value, St
 }
 
 /// POST one row through `post(path, body)`. Same wire as
-/// POST /cli/dns/records/add (not A8 zones/bind).
+/// POST /cli/dns/records/add (not A8 zones/bind). The zone checks run
+/// once per apply, before the first row ([`plant_rows`]).
 fn plant_record_via(
     zone_id: &str,
     apex: &str,
@@ -318,18 +326,31 @@ pub fn handle_autoconfig_apply(body: &[u8]) -> CliResponse {
     };
     let hostname = mail_hostname_for_apex(&domain);
     let rows = autoconfig_rows(&domain, &zone, hostname.as_deref());
-    let mut payload = show_payload(&domain, &rows, hostname.as_deref());
+    let payload = show_payload(&domain, &rows, hostname.as_deref());
+    plant_rows(&domain, &rows, payload)
+}
+
+/// Plant `rows` for `domain` into its account zone, after the same zone
+/// checks as POST /cli/dns/records/add
+/// ([`crate::domains::routes::require_zone_attached_for_write_with`]): the
+/// zone is bound on this server with DNS writes on, and not pending, wound
+/// down or suspended. Otherwise that check's refusal comes back as it is
+/// and no row is posted.
+fn plant_rows(domain: &str, rows: &[RecordRow], mut payload: serde_json::Value) -> CliResponse {
     payload["bind"] = serde_json::json!(false);
-    let Some((zone_id, zone_apex)) = lookup_dns_zone_id(&domain) else {
+    let Some((zone_id, zone_apex, zones)) = lookup_dns_zone_id(domain) else {
         payload["planted"] = serde_json::json!(false);
         payload["hint"] = serde_json::json!(
             "this server does not host NS for this zone — print these records at your registrar (not A8 bind)"
         );
         return CliResponse::ok_json(payload.to_string());
     };
+    if let Err(r) = crate::domains::routes::require_zone_attached_for_write_with(&zone_id, Some(&zones)) {
+        return r;
+    }
     let mut planted = Vec::new();
     let mut errors = Vec::new();
-    for row in &rows {
+    for row in rows {
         match plant_record(&zone_id, &zone_apex, row) {
             Ok(()) => planted.push(record_json(row)),
             Err(e) => errors.push(e),
@@ -351,6 +372,10 @@ pub fn handle_autoconfig_apply(body: &[u8]) -> CliResponse {
     }
     CliResponse::ok_json(payload.to_string())
 }
+
+#[cfg(test)]
+#[path = "autoconfig_zone_check_tests.rs"]
+mod zone_check_tests;
 
 #[cfg(test)]
 mod tests {

@@ -504,14 +504,18 @@ pub fn app_users_off_response() -> CliResponse {
 }
 
 pub mod grants_role;
+#[cfg(test)]
+mod agent_scoped_routes_tests;
 /// The words App-role answers carry (0.46.18 papercuts 2 to 5).
 pub mod role_words;
 pub use role_words::{role_json, BOX_WIDE_HINT};
 pub(crate) use role_words::{outside_reason, owners_role_path};
 use role_words::{app_label, runtime_app_name};
 
-/// The routes [`agent_scoped`] guards: a guest's password, email, rooms,
-/// lockout, removal and role.
+/// The routes [`agent_scoped`] guards besides the pass and role lists
+/// below: a guest's name, password, email, rooms, lockout, removal and
+/// role. `agent_scoped_routes_tests` holds the three lists equal to the
+/// routes the guard wraps.
 pub const AGENT_SCOPED_ROUTES: &[&str] = &[
     "/cli/skin/users/full-name",
     "/cli/skin/users/password",

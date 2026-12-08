@@ -12,6 +12,7 @@ use crate::caller_workspace::{
 };
 use crate::cli_response::CliResponse;
 use crate::dns::proxy::{map_proxy_response, proxy_request};
+use crate::dns::record_zone::{zone_holds_record, zone_of_record};
 use crate::dns::{
     managed_by_touchable, normalize_record_type, record_type_allowed, DNS_DENIED_HINT,
     ZONE_LIFECYCLE_HINT,
@@ -317,8 +318,11 @@ pub fn handle_record_add(params: &HashMap<String, String>) -> CliResponse {
 // ── Record remove ─────────────────────────────────────────────────────
 
 /// POST `/cli/dns/records/remove` — delete a user-managed record by id.
-/// Params: `id` or `record` (record id). Optional `managed_by` for local
-/// pre-check (control plane also enforces managed_by='user').
+/// Params: `id` or `record` (record id), optional `zone` / `domain`.
+/// Optional `managed_by` for local pre-check (control plane also enforces
+/// managed_by='user'). The record's zone gets the same checks as
+/// records/add: a named zone must hold the record; with only an id, the
+/// zone bound here that holds it is found first, and none is a refusal.
 pub fn handle_record_remove(params: &HashMap<String, String>) -> CliResponse {
     if let Err(r) = gate_dns_manage(params) {
         return r;
@@ -350,26 +354,47 @@ pub fn handle_record_remove(params: &HashMap<String, String>) -> CliResponse {
         );
     };
 
-    // Belt: if the caller named a zone/domain, refuse unattached writes
-    // even when the record id would otherwise proxy through.
+    // The same zone checks as records/add, on the record's own zone. A
+    // named zone/domain is checked, then must hold the record; with only a
+    // record id, the zone is found first (`zone_of_record`).
+    let agent = agent_name(params);
     if params.get("zone").is_some()
         || params.get("zone_id").is_some()
         || params.get("domain").is_some()
     {
-        match resolve_zone(params) {
-            Ok((zone_id, zones)) => {
-                if let Err(r) = crate::domains::routes::require_zone_attached_for_write_with(
-                    &zone_id,
-                    zones.as_deref(),
-                ) {
-                    return r;
-                }
-            }
+        // `id` is the record here, never a zone id for `resolve_zone`.
+        let mut zone_params = params.clone();
+        zone_params.remove("id");
+        let (zone_id, zones) = match resolve_zone(&zone_params) {
+            Ok(z) => z,
             Err(r) => return r,
+        };
+        if let Err(r) =
+            crate::domains::routes::require_zone_attached_for_write_with(&zone_id, zones.as_deref())
+        {
+            return r;
+        }
+        match zone_holds_record(agent.as_deref(), &zone_id, record_id) {
+            Ok(true) => {}
+            Ok(false) => {
+                return error_response(
+                    "404 Not Found",
+                    "not_found",
+                    &format!("no record '{record_id}' in this DNS zone"),
+                )
+            }
+            Err(e) => return error_response("503 Service Unavailable", "proxy", &e),
+        }
+    } else {
+        let zone_id = match zone_of_record(agent.as_deref(), record_id) {
+            Ok(z) => z,
+            Err(r) => return r,
+        };
+        if let Err(r) = crate::domains::routes::require_zone_attached_for_write_with(&zone_id, None) {
+            return r;
         }
     }
 
-    let agent = agent_name(params);
     let path = format!("/api/dns/records/{record_id}");
     proxy_to_cli("DELETE", &path, agent.as_deref(), None)
 }
@@ -558,6 +583,10 @@ pub fn handle_verify_post(body: &[u8]) -> CliResponse {
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────
+
+#[cfg(test)]
+#[path = "record_remove_zone_tests.rs"]
+mod record_remove_zone_tests;
 
 #[cfg(test)]
 mod tests {

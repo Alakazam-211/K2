@@ -40,9 +40,9 @@ pub const OBJECTS: [(&str, &[u8]); 5] = [
 pub const SHA256: [(&str, &str); 5] = [
     ("k2b_pty_new", "934807046fdfd4f27f6fb2662f018a96f115de3cf014fc3377a07322e5849154"),
     ("k2b_pty_kill", "dee3fdbdebdc1af332faa4e44652705689df112d07027cf7c66ec07b3bb4d664"),
-    ("k2b_dev", "e2344f092b8c2adabfcfc1aa4a1a5ffcef34a2f47ec1616741e3294ca0e15a89"),
-    ("k2b_unix_conn", "07ef38ad4faed23528bbf1863b3e16a2b3e9ad31c82eec8cf93a6988dda0cd56"),
-    ("k2b_unix_send", "a0397610d39b0f5e41dcf0f1a73f28316444a37914835f3e351eef823b0bed85"),
+    ("k2b_dev", "a628a6f6634858388f5576ceb53f14e7e87f3b5fc480c2f2952cddcb808dba0a"),
+    ("k2b_unix_conn", "f8b349312b41a76302962a277e48e4d8624284ce7ca036f14958ba82bb5293ce"),
+    ("k2b_unix_send", "2ca73ea67f107e254f36f9565b135ec56ebf50abcd8a06f7dccd4257a7cf1aa4"),
 ];
 
 /// The pin for `name`.

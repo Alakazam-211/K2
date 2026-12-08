@@ -1,28 +1,28 @@
-# k2b_dev (42 instructions)
+# k2b_dev (91 instructions)
    0: 61 12 00 00 00 00 00 00  r2 = access_type
    1: 54 02 00 00 ff ff 00 00  r2 = the device type
-   2: 55 02 23 00 02 00 00 00  a block device: allow
+   2: 55 02 54 00 02 00 00 00  a block device: allow
    3: 61 16 04 00 00 00 00 00  r6 = major
    4: 61 17 08 00 00 00 00 00  r7 = minor (all 32 bits: a pty's whole number)
    5: 15 06 1f 00 05 00 00 00  major 5: /dev/console?
-   6: 15 06 21 00 02 00 00 00  char major 2: refuse
-   7: 15 06 20 00 03 00 00 00  char major 3: refuse
-   8: 15 06 1f 00 04 00 00 00  char major 4: refuse
-   9: 15 06 1e 00 07 00 00 00  char major 7: refuse
-  10: 15 06 1d 00 cc 00 00 00  char major 204: refuse
-  11: 15 06 1c 00 e5 00 00 00  char major 229: refuse
-  12: a5 06 19 00 88 00 00 00  below 136: allow
-  13: 25 06 18 00 8f 00 00 00  above 143: allow
-  14: 55 06 19 00 88 00 00 00  137-143: refuse
+   6: 15 06 38 00 02 00 00 00  char major 2: refuse
+   7: 15 06 37 00 03 00 00 00  char major 3: refuse
+   8: 15 06 36 00 04 00 00 00  char major 4: refuse
+   9: 15 06 35 00 07 00 00 00  char major 7: refuse
+  10: 15 06 34 00 cc 00 00 00  char major 204: refuse
+  11: 15 06 33 00 e5 00 00 00  char major 229: refuse
+  12: a5 06 4a 00 88 00 00 00  below 136: allow
+  13: 25 06 49 00 8f 00 00 00  above 143: allow
+  14: 55 06 30 00 88 00 00 00  137-143: refuse
   15: 63 7a fc ff 00 00 00 00  key = the pty's number
   16: 18 11 00 00 00 00 00 00  r1 = num_tags
   17: 00 00 00 00 00 00 00 00  (second half of the 64-bit load)
   18: bf a2 00 00 00 00 00 00  r2 = the stack
   19: 07 02 00 00 fc ff ff ff  r2 = the key
   20: 85 00 00 00 01 00 00 00  look up the number's tag
-  21: 15 00 12 00 00 00 00 00  past the end of the tags: refuse
+  21: 15 00 11 00 00 00 00 00  past the end of the tags: refuse
   22: 61 08 00 00 00 00 00 00  r8 = the number's tag
-  23: 15 08 10 00 00 00 00 00  tag 0 (nobody's): refuse
+  23: 15 08 0f 00 00 00 00 00  tag 0 (nobody's): refuse
   24: b7 01 00 00 00 00 00 00  r1 = the scope level
   25: 85 00 00 00 7b 00 00 00  r0 = the caller's cgroup at the scope level (0 above it)
   26: 7b 0a f0 ff 00 00 00 00  key = the opener's scope id
@@ -31,17 +31,72 @@
   29: bf a2 00 00 00 00 00 00  r2 = the stack
   30: 07 02 00 00 f0 ff ff ff  r2 = the key
   31: 85 00 00 00 01 00 00 00  look up the opener's agent
-  32: 15 00 07 00 00 00 00 00  the opener's scope is not enrolled: refuse
+  32: 15 00 06 00 00 00 00 00  the opener's scope is not enrolled: refuse
   33: 61 01 00 00 00 00 00 00  r1 = the opener's agent id
-  34: 15 01 05 00 00 00 00 00  agent id 0: refuse
-  35: 5d 81 04 00 00 00 00 00  another agent's pty: refuse
-  36: 05 00 01 00 00 00 00 00  the opener's agent made it: allow
-  37: 15 07 02 00 01 00 00 00  5:1, /dev/console: refuse
-  38: b7 00 00 00 01 00 00 00  r0 = 1
-  39: 95 00 00 00 00 00 00 00  allow
-  40: b7 00 00 00 00 00 00 00  r0 = 0
-  41: 95 00 00 00 00 00 00 00  refuse
+  34: 15 01 04 00 00 00 00 00  agent id 0: refuse
+  35: 5d 81 03 00 00 00 00 00  another agent's pty: refuse
+  36: 05 00 32 00 00 00 00 00  the opener's agent made it: allow
+  37: 15 07 19 00 01 00 00 00  5:1, /dev/console: refuse
+  38: 05 00 30 00 00 00 00 00  5:n, not the console: allow
+  39: b7 01 00 00 00 00 00 00  r1 = the scope level
+  40: 85 00 00 00 7b 00 00 00  r0 = the caller's cgroup at the scope level (0 above it)
+  41: 7b 0a e0 ff 00 00 00 00  key = the opener's scope id
+  42: 18 11 00 00 00 00 00 00  r1 = scope_agent
+  43: 00 00 00 00 00 00 00 00  (second half of the 64-bit load)
+  44: bf a2 00 00 00 00 00 00  r2 = the stack
+  45: 07 02 00 00 e0 ff ff ff  r2 = the key
+  46: 85 00 00 00 01 00 00 00  look up the opener's scope entry
+  47: 15 00 29 00 00 00 00 00  the opener's scope is not enrolled: refuse
+  48: 61 01 04 00 00 00 00 00  r1 = the opener's scope flags
+  49: 54 01 00 00 01 00 00 00  r1 = the record flag
+  50: 15 01 26 00 00 00 00 00  an enforcing scope: refuse
+  51: 61 01 00 00 00 00 00 00  r1 = the opener's agent id (a record scope)
+  52: a5 01 09 00 10 00 00 00  a load-time test agent: not counted
+  53: 62 0a ec ff 00 00 00 00  key 0
+  54: 18 11 00 00 00 00 00 00  r1 = health
+  55: 00 00 00 00 00 00 00 00  (second half of the 64-bit load)
+  56: bf a2 00 00 00 00 00 00  r2 = the stack
+  57: 07 02 00 00 ec ff ff ff  r2 = the key
+  58: 85 00 00 00 01 00 00 00  look up the counters
+  59: 15 00 02 00 00 00 00 00  no counters (never on a loaded map)
+  60: b7 01 00 00 01 00 00 00  r1 = 1
+  61: db 10 28 00 00 00 00 00  count a pty open a record scope would be refused
+  62: 05 00 18 00 00 00 00 00  record mode: allow, never refuse
+  63: b7 01 00 00 00 00 00 00  r1 = the scope level
+  64: 85 00 00 00 7b 00 00 00  r0 = the caller's cgroup at the scope level (0 above it)
+  65: 7b 0a e0 ff 00 00 00 00  key = the opener's scope id
+  66: 18 11 00 00 00 00 00 00  r1 = scope_agent
+  67: 00 00 00 00 00 00 00 00  (second half of the 64-bit load)
+  68: bf a2 00 00 00 00 00 00  r2 = the stack
+  69: 07 02 00 00 e0 ff ff ff  r2 = the key
+  70: 85 00 00 00 01 00 00 00  look up the opener's scope entry
+  71: 15 00 11 00 00 00 00 00  the opener's scope is not enrolled: refuse
+  72: 61 01 04 00 00 00 00 00  r1 = the opener's scope flags
+  73: 54 01 00 00 01 00 00 00  r1 = the record flag
+  74: 15 01 0e 00 00 00 00 00  an enforcing scope: refuse
+  75: 61 01 00 00 00 00 00 00  r1 = the opener's agent id (a record scope)
+  76: a5 01 09 00 10 00 00 00  a load-time test agent: not counted
+  77: 62 0a ec ff 00 00 00 00  key 0
+  78: 18 11 00 00 00 00 00 00  r1 = health
+  79: 00 00 00 00 00 00 00 00  (second half of the 64-bit load)
+  80: bf a2 00 00 00 00 00 00  r2 = the stack
+  81: 07 02 00 00 ec ff ff ff  r2 = the key
+  82: 85 00 00 00 01 00 00 00  look up the counters
+  83: 15 00 02 00 00 00 00 00  no counters (never on a loaded map)
+  84: b7 01 00 00 01 00 00 00  r1 = 1
+  85: db 10 30 00 00 00 00 00  count a device open a record scope would be refused
+  86: 05 00 00 00 00 00 00 00  record mode: allow, never refuse
+  87: b7 00 00 00 01 00 00 00  r0 = 1
+  88: 95 00 00 00 00 00 00 00  allow
+  89: b7 00 00 00 00 00 00 00  r0 = 0
+  90: 95 00 00 00 00 00 00 00  refuse
 # patch table: instruction, opcode found there, what the loader writes
   16: 18  Map(NumTags)
   24: b7  Value(ScopeLevel)
   27: 18  Map(ScopeAgent)
+  39: b7  Value(ScopeLevel)
+  42: 18  Map(ScopeAgent)
+  54: 18  Map(Health)
+  63: b7  Value(ScopeLevel)
+  66: 18  Map(ScopeAgent)
+  78: 18  Map(Health)

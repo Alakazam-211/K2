@@ -149,6 +149,10 @@ pub struct RootRun {
     /// The whole environment (the fixed base plus the request's words).
     pub env: Vec<(String, String)>,
     pub cwd: String,
+    /// The folder the daemon checked (`stat` device and inode): the open
+    /// `cwd` must be it, or nothing runs.
+    pub cwd_dev: u64,
+    pub cwd_ino: u64,
     /// Text for the command's stdin; empty: `/dev/null`.
     pub stdin: Vec<u8>,
     pub timeout: Duration,
@@ -382,6 +386,15 @@ impl Exec for RealExec {
         // (`fchdir` in the child), never by name, so a link swapped in after
         // the check can't move it.
         let cwd = Dir::open_beneath(Path::new("/"), &run.cwd)?;
+        // The open folder is the one the daemon checked, or nothing runs (a
+        // folder renamed onto the path since).
+        let st = cwd.stat_self()?;
+        // `dev_t` is u64 on Linux and i32 on macOS (unit tests).
+        #[allow(clippy::unnecessary_cast)]
+        let (dev, ino) = (st.st_dev as u64, st.st_ino as u64);
+        if dev != run.cwd_dev || ino != run.cwd_ino {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "the working folder is not the one that was checked"));
+        }
         let cwd_fd = cwd.raw();
         let started = Instant::now();
         let mut cmd = Command::new(SYSTEMD_RUN);

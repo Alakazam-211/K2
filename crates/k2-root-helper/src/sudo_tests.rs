@@ -42,6 +42,8 @@ fn req(argv: &[&str], nonce_n: u8) -> RunRequest {
         id: format!("rr_00000000000000{nonce_n:02x}"),
         argv: argv.iter().map(|s| s.to_string()).collect(),
         cwd: "/".into(),
+        cwd_dev: 0,
+        cwd_ino: 0,
         env: vec![],
         stdin: String::new(),
         timeout_secs: 600,
@@ -61,8 +63,18 @@ fn card(argv: &[&str], n: u8) -> RunRequest {
     r
 }
 
+/// `cwd`'s device and inode in the fake box now (what the daemon checked),
+/// `(0, 0)` when it isn't there.
+fn ident(t: &T, cwd: &str) -> (u64, u64) {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata(t.p(cwd)).map(|m| (m.dev(), m.ino())).unwrap_or((0, 0))
+}
+
+/// Run `r` as the daemon sends it: `cwd`'s identity as it is now.
 fn run_req(t: &T, r: &RunRequest) -> crate::Outcome {
-    t.call_in(&["exec", "run"], &serde_json::to_vec(r).unwrap())
+    let mut r = r.clone();
+    (r.cwd_dev, r.cwd_ino) = ident(t, &r.cwd);
+    t.call_in(&["exec", "run"], &serde_json::to_vec(&r).unwrap())
 }
 
 fn root_runs(t: &T) -> usize {
@@ -362,7 +374,31 @@ fn the_working_folder_is_opened_without_following_a_link() {
     assert_eq!(root_runs(&t), 0, "nothing ran, and no nonce was spent");
     r.cwd = "/srv/app".into();
     ok(&run_req(&t, &r));
-    assert_eq!(t.exec.0.borrow().root_runs[0].cwd, "/srv/app");
+    let run = t.exec.0.borrow().root_runs[0].clone();
+    assert_eq!((run.cwd.as_str(), (run.cwd_dev, run.cwd_ino)), ("/srv/app", ident(&t, "/srv/app")), "the run compares the open folder again");
+}
+
+#[test]
+fn a_folder_renamed_onto_the_checked_path_is_refused() {
+    let t = box_root();
+    prog(&t, "/usr/bin/apt-get");
+    root_dir(&t, "/srv/app");
+    root_dir(&t, "/srv/fenced");
+    std::fs::write(t.p("/srv/fenced/secret"), "x").unwrap();
+    // The daemon checked /srv/app; then a fenced-style folder is renamed
+    // onto that path before the helper runs.
+    let mut r = card(&["/usr/bin/apt-get", "update"], 18);
+    r.cwd = "/srv/app".into();
+    (r.cwd_dev, r.cwd_ino) = ident(&t, "/srv/app");
+    std::fs::rename(t.p("/srv/app"), t.p("/srv/app-was")).unwrap();
+    std::fs::rename(t.p("/srv/fenced"), t.p("/srv/app")).unwrap();
+    let o = t.call_in(&["exec", "run"], &serde_json::to_vec(&r).unwrap());
+    assert_eq!((o.code, o.stderr.as_str()), (exit::STATE, rx::BAD_CWD));
+    // Any other identity too.
+    r.cwd_ino ^= 1;
+    assert_eq!(t.call_in(&["exec", "run"], &serde_json::to_vec(&r).unwrap()).stderr, rx::BAD_CWD);
+    assert_eq!(root_runs(&t), 0, "nothing ran, and no nonce was spent");
+    assert!(!t.p(rx::NONCE_FILE).exists());
 }
 
 #[test]
@@ -682,5 +718,6 @@ fn version_announces_exec_and_login_at_protocol_25() {
     assert_eq!(v["protocol"], 25);
     assert_eq!(v["namespaces"]["exec"], true, "{v}");
     assert_eq!(v["namespaces"]["login"], true, "{v}");
+    assert_eq!(v["namespaces"][rx::EXEC_CWD_FEATURE], true, "exec run compares the checked folder: {v}");
     assert!(crate::BUILD_MARKER.contains(" proto=25 "), "{}", crate::BUILD_MARKER);
 }

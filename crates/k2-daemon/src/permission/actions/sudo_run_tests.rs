@@ -71,6 +71,7 @@ fn allow_runs_exactly_that_argv_once_and_the_agent_gets_the_output() {
     assert_eq!(runs[0].argv, argv());
     assert_eq!((runs[0].approval, runs[0].approval_ref.as_str(), runs[0].cwd.as_str()), (Approval::Card, id.as_str(), "/srv"));
     assert!(runs[0].env.is_empty() && runs[0].stdin.is_empty(), "no env, no stdin on the card path");
+    assert_eq!(Some((runs[0].cwd_dev, runs[0].cwd_ino)), crate::agent_sudo::folder_ident("/srv"), "the folder as it was at the ask");
     assert!(runs[0].check().is_ok(), "{:?}", runs[0].check());
     let msg = row(&id).result_message.unwrap_or_default();
     assert!(msg.contains("exit code 0") && msg.contains("ran it"), "{msg}");
@@ -245,6 +246,37 @@ fn markdown_and_html_in_the_argv_show_word_for_word_and_never_ride_a_push() {
         let all = format!("{t:?}");
         assert!(!all.contains("onerror") && !all.contains("javascript") && !all.contains("motd"), "no argv in a push: {all}");
     }
+}
+
+/// The card stores the folder's device and inode at the ask; a folder
+/// renamed onto that path before the click runs nothing.
+#[test]
+fn a_folder_renamed_onto_the_asked_path_runs_nothing_at_the_click() {
+    let _db = k2_core::db::scoped_for_test();
+    let e = setup();
+    let (h, _g) = use_host(FakeHost::new());
+    let ws = seed("sw");
+    let base = std::env::temp_dir().join(format!("k2-sudo-swap-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir_all(base.join("app")).expect("dir");
+    std::fs::create_dir_all(base.join("other")).expect("dir");
+    let base = std::fs::canonicalize(&base).expect("canonical");
+    let app = base.join("app");
+    let v = ask_ok(&ws, ACTION, json!({ "argv": rootexec::argv_line(&argv()), "cwd": app.to_str().unwrap() }));
+    let (id, card) = (id_of(&v), card_of(&v));
+    // After the ask, another folder takes the asked path.
+    std::fs::rename(&app, base.join("app-was")).expect("move away");
+    std::fs::rename(base.join("other"), &app).expect("rename onto the path");
+    let (_, a) = allow(&e, &ws, &id, &card);
+    assert_ne!(row(&id).state, RequestState::Approved, "{a}");
+    assert!(h.runs().is_empty(), "nothing ran: {:?}", h.runs());
+    // A click this daemon never saw the ask of (a restart): nothing runs.
+    let r = crate::agent_sudo::run_approved(&ws.id, argv(), "/srv", "pr_never_asked", "owner");
+    assert_eq!(r.err().as_deref(), Some(crate::agent_sudo::ASKED_FOLDER_UNKNOWN));
+    assert!(h.runs().is_empty());
+    // An ask for a folder that isn't there: refused at the ask.
+    let (s, v) = ask(&ws, ACTION, json!({ "argv": "ls", "cwd": base.join("missing").to_str().unwrap() }));
+    assert_eq!(s, "409 Conflict", "{v}");
+    std::fs::remove_dir_all(&base).expect("cleanup");
 }
 
 /// The Tickets / inbox notice (filed when nobody who may answer is looking)

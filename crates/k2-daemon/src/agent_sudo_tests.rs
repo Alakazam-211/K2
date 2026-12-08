@@ -704,12 +704,27 @@ fn the_helper_gets_the_real_folder_not_the_link() {
     let (s, v) = post(&agent(&ws), RUN, json!({ "args": INSTALL, "cwd": link }));
     assert_eq!(s, 200, "{v}");
     assert_eq!(h.runs()[0].cwd, real.to_str().unwrap(), "resolved before the helper opens it (never following a link)");
+    // With the checked folder's device and inode: the helper runs only in it.
+    let r0 = &h.runs()[0];
+    assert_eq!(Some((r0.cwd_dev, r0.cwd_ino)), folder_ident(real.to_str().unwrap()));
     // A card's refusal names the real folder too: what the person approves.
     let (_, v) = post(&agent(&ws), RUN, json!({ "args": ["systemctl", "restart", "x"], "cwd": link }));
     assert_eq!(v["cwd"], json!(real.to_str().unwrap()), "{v}");
     std::fs::remove_file(&link).expect("cleanup link");
     std::fs::remove_dir_all(&real).expect("cleanup");
     std::fs::remove_dir_all(&outside).expect("cleanup");
+}
+
+#[test]
+fn exec_is_asked_only_of_a_helper_that_compares_the_checked_folder() {
+    let v = |ns: Value| Some(json!({ "protocol": 25, "namespaces": ns }));
+    assert!(offers(v(json!({ "exec": true, "execcwd": true })).as_ref(), "exec"));
+    // A helper with exec alone would refuse cwd_dev/cwd_ino: not asked.
+    assert!(!offers(v(json!({ "exec": true })).as_ref(), "exec"));
+    assert!(!offers(v(json!({ "exec": true, "execcwd": false })).as_ref(), "exec"));
+    assert!(!offers(None, "exec"));
+    // Other features stand on their own flag.
+    assert!(offers(v(json!({ "login": true })).as_ref(), "login"));
 }
 
 #[test]

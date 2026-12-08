@@ -551,8 +551,22 @@ fn request_as(workspace_id: &str, session_id: &str, body: &Map<String, Value>, a
         updated_why: None,
         updated_at: None,
     };
+    // `sudo.run`: the folder it is asked in, by device and inode, read now
+    // (its check just ran the fence rule on the same path) and kept for the
+    // click, which runs nothing in a folder renamed onto the path since.
+    let asked_folder = if spec.id == super::actions::sudo_run::ACTION {
+        match super::actions::sudo_run::ask_folder(&ctx) {
+            Ok(id) => Some(id),
+            Err(why) => return err(409, "not_available", why),
+        }
+    } else {
+        None
+    };
     if let Err(e) = store::insert(&req) {
         return err(500, "db", e);
+    }
+    if let Some(id) = asked_folder {
+        crate::agent_sudo::remember_asked_folder(req.display_id(), id);
     }
     if let Some(names) = &asks {
         if let Err(e) = super::approvers::set(req.id.as_str(), names) {

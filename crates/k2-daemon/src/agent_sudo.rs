@@ -114,6 +114,74 @@ pub(crate) trait Host: Send + Sync {
     fn login(&self, verb: LoginVerb, stdin: Option<&[u8]>) -> Result<String, String>;
 }
 
+/// Does the root helper's `version` answer offer `ns`? `exec` needs its
+/// flag AND [`rootexec::EXEC_CWD_FEATURE`] (`exec run` compares the checked
+/// folder's device and inode): a helper with `exec` alone would refuse the
+/// request's `cwd_dev`/`cwd_ino`, so it isn't asked at all.
+pub(crate) fn offers(version: Option<&Value>, ns: &str) -> bool {
+    let flag = |n: &str| version.and_then(|v| v.pointer(&format!("/namespaces/{n}"))).and_then(Value::as_bool) == Some(true);
+    flag(ns) && (ns != "exec" || flag(rootexec::EXEC_CWD_FEATURE))
+}
+
+/// A folder's device and inode now (links followed: callers pass a path
+/// whose links are already resolved). `None` when it isn't a folder.
+#[cfg(unix)]
+pub(crate) fn folder_ident(p: &str) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let m = std::fs::metadata(p).ok()?;
+    m.is_dir().then(|| (m.dev(), m.ino()))
+}
+
+/// No root for agents off Unix: nothing to identify.
+#[cfg(not(unix))]
+pub(crate) fn folder_ident(_p: &str) -> Option<(u64, u64)> {
+    None
+}
+
+/// The folder a `sudo.run` card was asked in, by device and inode, per
+/// request (its display id), taken at the ask from the folder the ask's
+/// fence check read. The click compares the folder as it is then, and the
+/// helper compares again. Held by this daemon only: after a restart a
+/// waiting card can't be confirmed and its Allow runs nothing (ask again).
+/// The request's values are the agent's own words, so the identity never
+/// rides in them.
+struct AskedFolders {
+    by_request: HashMap<String, (u64, u64)>,
+    order: std::collections::VecDeque<String>,
+}
+
+/// The most asks kept (oldest dropped).
+const ASKED_MAX: usize = 4096;
+/// The click's refusal when this daemon never saw the card's ask.
+pub(crate) const ASKED_FOLDER_UNKNOWN: &str = "the folder this was asked in can't be confirmed (the server restarted since the ask): ask again";
+
+fn asked() -> MutexGuard<'static, AskedFolders> {
+    static A: OnceLock<Mutex<AskedFolders>> = OnceLock::new();
+    A.get_or_init(|| Mutex::new(AskedFolders { by_request: HashMap::new(), order: std::collections::VecDeque::new() }))
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+}
+
+/// Keep `id` for `request` (the first ask's only: never replaced).
+pub(crate) fn remember_asked_folder(request: &str, id: (u64, u64)) {
+    let mut a = asked();
+    if a.by_request.contains_key(request) {
+        return;
+    }
+    if a.order.len() >= ASKED_MAX {
+        if let Some(old) = a.order.pop_front() {
+            a.by_request.remove(&old);
+        }
+    }
+    a.by_request.insert(request.to_string(), id);
+    a.order.push_back(request.to_string());
+}
+
+/// The folder `request` was asked in, if this daemon saw the ask.
+pub(crate) fn asked_folder(request: &str) -> Option<(u64, u64)> {
+    asked().by_request.get(request).copied()
+}
+
 struct RealHost;
 
 impl Host for RealHost {
@@ -128,11 +196,10 @@ impl Host for RealHost {
         if !st.usable(0) {
             return Err("this server has no root helper".into());
         }
-        let on = st.version_json.as_ref().and_then(|v| v.pointer(&format!("/namespaces/{ns}"))).and_then(Value::as_bool) == Some(true);
-        if on {
+        if offers(st.version_json.as_ref(), ns) {
             Ok(())
         } else {
-            Err(format!("this server's root helper doesn't offer {ns}"))
+            Err(format!("this server's root helper doesn't offer {ns} (update it)"))
         }
     }
 
@@ -439,6 +506,9 @@ pub(crate) struct RunSpec<'a> {
     pub workspace: &'a str,
     pub argv: Vec<String>,
     pub cwd: String,
+    /// The checked folder's device and inode ([`folder_ident`]): the helper runs
+    /// only in a folder that is still it.
+    pub cwd_id: (u64, u64),
     pub env: Vec<(String, String)>,
     pub stdin: String,
     pub timeout_secs: u32,
@@ -453,6 +523,8 @@ fn request_of(s: RunSpec<'_>) -> Result<RunRequest, String> {
         id: format!("rr_{}", hex(8)),
         argv: s.argv,
         cwd: s.cwd,
+        cwd_dev: s.cwd_id.0,
+        cwd_ino: s.cwd_id.1,
         env: s.env,
         stdin: s.stdin,
         timeout_secs: s.timeout_secs.clamp(1, sudo::MAX_TIMEOUT_SECS),
@@ -704,6 +776,9 @@ fn run(ha: &Arc<dyn Host>, who: &Who, body: &[u8], ingress: &str) -> CliResponse
         audit(&who_user, outcome, ingress, d);
     };
 
+    // The checked folder's identity, read with the fence check below (the
+    // same resolved path).
+    let checked_id = folder_ident(&cwd);
     // The fence, now.
     if let Some(ws) = ws {
         let (folder, fenced) = crate::agent_isolation::workspace_and_fence(ws);
@@ -749,10 +824,17 @@ fn run(ha: &Arc<dyn Host>, who: &Who, body: &[u8], ingress: &str) -> CliResponse
             row("refused", json!({ "code": NO_ROOT_FENCED }));
             return refused(NO_ROOT_FENCED, FENCED_MESSAGE);
         }
+        // The folder the fence rule checked, by device and inode: the helper
+        // runs only in a folder that is still it.
+        let Some(cwd_id) = checked_id else {
+            row("refused", json!({ "code": rootexec::BAD_CWD }));
+            return bad(format!("cwd {cwd:?} is not a folder on this server"));
+        };
         let spec = RunSpec {
             workspace: ws,
             argv: inv.argv.clone(),
             cwd: cwd.clone(),
+            cwd_id,
             env: inv.env.clone(),
             stdin,
             timeout_secs: inv.timeout_secs.unwrap_or(sudo::DEFAULT_TIMEOUT_SECS),
@@ -1121,6 +1203,16 @@ pub(crate) fn run_approved(ws: &str, argv: Vec<String>, cwd: &str, request: &str
         row("refused", json!({ "why": "cwd" }));
         return Err(format!("cwd {cwd:?} is not a folder path root can use"));
     };
+    // The folder it was asked in (device and inode at the ask) is still the
+    // folder at that path: a folder renamed onto it since runs nothing.
+    let Some(asked_id) = asked_folder(request) else {
+        row("refused", json!({ "why": "asked folder unknown" }));
+        return Err(ASKED_FOLDER_UNKNOWN.to_string());
+    };
+    if folder_ident(&real_cwd) != Some(asked_id) {
+        row("refused", json!({ "why": "folder changed", "code": rootexec::BAD_CWD }));
+        return Err(format!("the folder {real_cwd} is not the one this was asked in (it was moved or replaced): ask again"));
+    }
     if let Err(why) = h.gate("exec") {
         row("refused", json!({ "code": NO_ROOT_HELPER }));
         return Err(format!("root isn't available on this server ({why})"));
@@ -1129,6 +1221,7 @@ pub(crate) fn run_approved(ws: &str, argv: Vec<String>, cwd: &str, request: &str
         workspace: ws,
         argv,
         cwd: real_cwd,
+        cwd_id: asked_id,
         env: Vec::new(),
         stdin: String::new(),
         timeout_secs: sudo::DEFAULT_TIMEOUT_SECS,

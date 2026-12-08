@@ -10,7 +10,8 @@
 //!   background child included), and `exec stop`;
 //! - the working folder: the command starts in the checked folder (`pwd`
 //!   is it); a folder that is a link, or is swapped for one after the
-//!   check, is refused and nothing runs;
+//!   check, or a real folder renamed onto the checked path (its device and
+//!   inode aren't the checked ones), is refused and nothing runs;
 //! - a timeout or a stop: SIGTERM first (a command that traps it writes a
 //!   marker and keeps going), then SIGKILL for the whole scope (a child
 //!   that ignores SIGTERM included): both gone, the scope inactive;
@@ -254,12 +255,26 @@ fn proc_with_arg(arg: &str) -> bool {
     })
 }
 
+/// A folder's device and inode now (links followed), as the daemon's check
+/// reads it; `(0, 0)` when it isn't there.
+fn ident(p: &str) -> (u64, u64) {
+    std::fs::metadata(p).map(|m| (m.dev(), m.ino())).unwrap_or((0, 0))
+}
+
+/// Run in `cwd`, the folder as the daemon checked it now.
+fn at(r: &mut RootRun, cwd: &str) {
+    r.cwd = cwd.to_string();
+    (r.cwd_dev, r.cwd_ino) = ident(cwd);
+}
+
 fn root_run(unit: &str, argv: &[&str], timeout: Duration) -> RootRun {
     RootRun {
         unit: unit.to_string(),
         argv: argv.iter().map(|s| s.to_string()).collect(),
         env: rx::base_env().into_iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
         cwd: "/".into(),
+        cwd_dev: ident("/").0,
+        cwd_ino: ident("/").1,
         stdin: Vec::new(),
         timeout,
     }
@@ -352,7 +367,7 @@ fn steps(ctx: &Ctx, made: &Mutex<Made>, rid: &str) {
     let u5 = unit_of(5);
     record_unit(&u5);
     let mut r = root_run(&u5, &["/usr/bin/pwd"], Duration::from_secs(60));
-    r.cwd = dir.clone();
+    at(&mut r, &dir);
     let out = RealExec.run_root(&r).expect("run in the folder");
     assert_eq!((out.status, out.stdout.head.as_str()), (Some(0), format!("{dir}\n").as_str()), "{out:?}");
     // A folder that is a link: refused, nothing runs.
@@ -364,7 +379,7 @@ fn steps(ctx: &Ctx, made: &Mutex<Made>, rid: &str) {
     let u6 = unit_of(6);
     record_unit(&u6);
     let mut r = root_run(&u6, &["/usr/bin/touch", &touched], Duration::from_secs(60));
-    r.cwd = link.clone();
+    at(&mut r, &link);
     assert!(RealExec.run_root(&r).is_err(), "a folder that is a link is refused");
     assert!(!unit_active(&u6) && !std::path::Path::new(&touched).exists(), "nothing ran");
     // The helper's own check answers bad_cwd before anything (the nonce
@@ -375,6 +390,8 @@ fn steps(ctx: &Ctx, made: &Mutex<Made>, rid: &str) {
         id: format!("rr_{rid}000000b0"),
         argv: vec!["/usr/bin/touch".into(), touched.clone()],
         cwd: link.clone(),
+        cwd_dev: ident(&link).0,
+        cwd_ino: ident(&link).1,
         env: vec![],
         stdin: String::new(),
         timeout_secs: 60,
@@ -402,9 +419,40 @@ fn steps(ctx: &Ctx, made: &Mutex<Made>, rid: &str) {
     let u7 = unit_of(7);
     record_unit(&u7);
     let mut r = root_run(&u7, &["/usr/bin/touch", &touched], Duration::from_secs(60));
-    r.cwd = swap.clone();
+    at(&mut r, &swap);
     assert!(RealExec.run_root(&r).is_err(), "a folder swapped for a link after the check is refused");
     assert!(!unit_active(&u7) && !std::path::Path::new(&touched).exists(), "nothing ran");
+    // Checked, then a fenced-style folder renamed onto the path (a real
+    // folder, no link anywhere): the open folder isn't the checked one, so
+    // it is refused, by the run itself and by the helper, and nothing runs.
+    let checked = format!("/tmp/k2e2e-{rid}-checked");
+    let checked_was = format!("/tmp/k2e2e-{rid}-checked-was");
+    let fenced = format!("/tmp/k2e2e-{rid}-fenced");
+    record_dir(&checked);
+    record_dir(&checked_was);
+    record_dir(&fenced);
+    std::fs::create_dir(&checked).expect("make the checked folder");
+    std::fs::create_dir(&fenced).expect("make the fenced-style folder");
+    let (cdev, cino) = ident(&checked);
+    assert!(ctx.dir(&checked).is_ok(), "it passes the check");
+    std::fs::rename(&checked, &checked_was).expect("move the checked folder away");
+    std::fs::rename(&fenced, &checked).expect("rename the fenced-style folder onto the path");
+    let u13 = unit_of(13);
+    record_unit(&u13);
+    let mut r = root_run(&u13, &["/usr/bin/touch", &touched], Duration::from_secs(60));
+    r.cwd = checked.clone();
+    (r.cwd_dev, r.cwd_ino) = (cdev, cino);
+    assert!(RealExec.run_root(&r).is_err(), "a folder renamed onto the checked path is refused");
+    assert!(!unit_active(&u13) && !std::path::Path::new(&touched).exists(), "nothing ran");
+    let mut req2 = req.clone();
+    req2.id = format!("rr_{rid}000000b1");
+    req2.nonce = format!("{rid}{rid}{rid}0000000b");
+    req2.cwd = checked.clone();
+    (req2.cwd_dev, req2.cwd_ino) = (cdev, cino);
+    let body = serde_json::to_vec(&req2).expect("json");
+    let e = k2_root_helper::root_exec::run(ctx, &rx::ExecVerb::Run, &body).expect_err("bad_cwd");
+    assert_eq!(e.msg, rx::BAD_CWD, "{e:?}");
+    assert!(!std::path::Path::new(&touched).exists(), "nothing ran");
     // By design a folder the agent can write is fine (its workspace usually
     // is): the command starts in the folder opened without a link, so a
     // swap after the open can't move it.
@@ -415,7 +463,7 @@ fn steps(ctx: &Ctx, made: &Mutex<Made>, rid: &str) {
     let u12 = unit_of(12);
     record_unit(&u12);
     let mut r = root_run(&u12, &["/usr/bin/pwd"], Duration::from_secs(60));
-    r.cwd = open.clone();
+    at(&mut r, &open);
     let out = RealExec.run_root(&r).expect("run in a writable folder");
     assert_eq!(out.stdout.head, format!("{open}\n"), "{out:?}");
 

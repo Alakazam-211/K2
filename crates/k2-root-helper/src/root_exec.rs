@@ -88,7 +88,13 @@ fn run_one(ctx: &Ctx, stdin: &[u8]) -> HResult<serde_json::Value> {
     // against the fenced workspaces; a link swapped in since is refused).
     // `RealExec::run_root` opens it the same way and starts the command in
     // that open folder (`fchdir`), never by name.
-    if ctx.dir(&req.cwd).is_err() {
+    // And it is the folder the daemon checked (device and inode at its
+    // check): a folder renamed onto the path since is refused.
+    let st = ctx.dir(&req.cwd).and_then(|d| d.stat_self()).map_err(|_| Fail::state(rx::BAD_CWD))?;
+    // `dev_t` is u64 on Linux and i32 on macOS (unit tests).
+    #[allow(clippy::unnecessary_cast)]
+    let (dev, ino) = (st.st_dev as u64, st.st_ino as u64);
+    if (dev, ino) != (req.cwd_dev, req.cwd_ino) {
         return Err(Fail::state(rx::BAD_CWD));
     }
     spend_nonce(ctx, &req.nonce, req.expires_at, now)?;
@@ -107,10 +113,19 @@ fn run_one(ctx: &Ctx, stdin: &[u8]) -> HResult<serde_json::Value> {
         argv,
         env,
         cwd: req.cwd.clone(),
+        cwd_dev: req.cwd_dev,
+        cwd_ino: req.cwd_ino,
         stdin: req.stdin.as_bytes().to_vec(),
         timeout: Duration::from_secs(u64::from(req.timeout_secs)),
     };
-    let out = ctx.exec.run_root(&spec).map_err(|e| Fail::io(format!("run: {}", e.kind())))?;
+    let out = ctx.exec.run_root(&spec).map_err(|e| {
+        // The folder it opened (again, without a link) is not the checked one.
+        if e.kind() == std::io::ErrorKind::InvalidData {
+            Fail::state(rx::BAD_CWD)
+        } else {
+            Fail::io(format!("run: {}", e.kind()))
+        }
+    })?;
     let stopped = take_stop_marker(ctx, &req.id);
     let res = RunResult {
         ok: true,

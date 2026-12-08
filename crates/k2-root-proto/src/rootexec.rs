@@ -60,8 +60,13 @@ pub const EXPIRED: &str = "expired";
 pub const PROGRAM_NOT_FOUND: &str = "program_not_found";
 pub const PROGRAM_NOT_ROOT_OWNED: &str = "program_not_root_owned";
 pub const BAD_REQUEST: &str = "bad_request";
-/// `cwd` isn't a folder the helper opens without following a link.
+/// `cwd` isn't a folder the helper opens without following a link, or the
+/// folder it opens isn't the one the daemon checked (`cwd_dev`/`cwd_ino`).
 pub const BAD_CWD: &str = "bad_cwd";
+/// The helper's `namespaces` flag for `exec run` with the checked folder's
+/// identity (`cwd_dev`/`cwd_ino`). A helper with `exec` but not this
+/// would refuse the request; the daemon asks for both.
+pub const EXEC_CWD_FEATURE: &str = "execcwd";
 /// How long a timed-out or stopped command has after SIGTERM before
 /// whatever is left in its scope gets SIGKILL.
 pub const STOP_GRACE_SECS: u64 = 5;
@@ -95,6 +100,16 @@ pub struct RunRequest {
     pub argv: Vec<String>,
     /// Absolute; `/` when the agent set none.
     pub cwd: String,
+    /// The folder the daemon checked against the fenced workspaces: its
+    /// device and inode (`stat`) at the check. The helper opens `cwd`
+    /// without following a link, `fstat`s the open folder and refuses
+    /// ([`BAD_CWD`]) unless they are these, so a folder renamed onto the
+    /// path after the check never runs. Required (no default): a helper
+    /// without the feature refuses the field (`deny_unknown_fields`), and
+    /// this helper refuses a request without it. The daemon sends `exec
+    /// run` only to a helper announcing [`EXEC_CWD_FEATURE`].
+    pub cwd_dev: u64,
+    pub cwd_ino: u64,
     /// Checked `VAR=value` words ([`crate::sudo::env_pair`]).
     #[serde(default)]
     pub env: Vec<(String, String)>,
@@ -375,6 +390,8 @@ mod tests {
             id: "rr_0123456789abcdef".into(),
             argv: vec!["apt-get".into(), "install".into(), "-y".into(), "build-essential".into()],
             cwd: "/".into(),
+            cwd_dev: 2049,
+            cwd_ino: 2,
             env: vec![],
             stdin: String::new(),
             timeout_secs: 600,
@@ -453,6 +470,17 @@ mod tests {
         let mut j = serde_json::to_value(req()).expect("json");
         j["user"] = "bob".into();
         assert!(RunRequest::parse(&serde_json::to_vec(&j).expect("bytes")).is_err());
+    }
+
+    #[test]
+    fn a_request_without_the_checked_folders_identity_is_refused() {
+        // A daemon from before the field: this helper refuses it, never
+        // runs without the comparison.
+        for k in ["cwd_dev", "cwd_ino"] {
+            let mut j = serde_json::to_value(req()).expect("json");
+            j.as_object_mut().expect("object").remove(k);
+            assert!(RunRequest::parse(&serde_json::to_vec(&j).expect("bytes")).is_err(), "{k}");
+        }
     }
 
     #[test]

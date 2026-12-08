@@ -94,6 +94,16 @@ pub(crate) fn ask_of(ctx: &Ctx) -> Result<(Vec<String>, String), String> {
     Ok((argv, cwd))
 }
 
+/// At the ask (after its check passed): the folder's device and inode, kept
+/// for the click ([`crate::agent_sudo::remember_asked_folder`]). A folder
+/// that isn't there can't be asked in.
+pub(crate) fn ask_folder(ctx: &Ctx) -> Result<(u64, u64), String> {
+    let (_, cwd) = ask_of(ctx)?;
+    crate::agent_sudo::real_path(&cwd)
+        .and_then(|real| crate::agent_sudo::folder_ident(&real))
+        .ok_or_else(|| format!("cwd={cwd} is not a folder on this server"))
+}
+
 /// The card's words: the cwd shown as `/` when the ask named none.
 pub(crate) fn with_computed(action: &str, ctx: &Ctx) -> Option<Ctx> {
     if action != ACTION {

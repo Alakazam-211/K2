@@ -289,7 +289,11 @@ fn the_tickets_notice_never_carries_the_command() {
     let (_h, _g) = use_host(FakeHost::new());
     let ws = seed("sk");
     let argv: Vec<String> = ["tee", "**/etc/motd**", "[ok](javascript:alert(1))", "zqxsecretword"].iter().map(|s| s.to_string()).collect();
-    let v = ask_ok(&ws, ACTION, json!({ "argv": rootexec::argv_line(&argv), "cwd": "/srv/zqxfolder" }));
+    // A real folder (an ask names one that is there) with a name to look for.
+    let folder = std::env::temp_dir().join(format!("k2-zqxfolder-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir_all(&folder).expect("dir");
+    let folder = std::fs::canonicalize(&folder).expect("canonical");
+    let v = ask_ok(&ws, ACTION, json!({ "argv": rootexec::argv_line(&argv), "cwd": folder.to_str().unwrap() }));
     let id = id_of(&v);
     let (title, body) = crate::permission::routing::notice_text(&row(&id), "Ada", &ws.handle);
     for t in [&title, &body] {
@@ -301,6 +305,7 @@ fn the_tickets_notice_never_carries_the_command() {
     assert!(body.contains(&ws.handle) && body.contains(&id) && body.contains("on the card"), "{body}");
     // The shared notice takes this text for sudo.run only.
     assert_eq!(notice_text(&row(&id), "Ada", &ws.handle), Some((title, body)));
+    std::fs::remove_dir_all(&folder).expect("cleanup");
 }
 
 #[test]

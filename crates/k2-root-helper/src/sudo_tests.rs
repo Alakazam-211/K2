@@ -394,8 +394,9 @@ fn a_folder_renamed_onto_the_checked_path_is_refused() {
     std::fs::rename(t.p("/srv/fenced"), t.p("/srv/app")).unwrap();
     let o = t.call_in(&["exec", "run"], &serde_json::to_vec(&r).unwrap());
     assert_eq!((o.code, o.stderr.as_str()), (exit::STATE, rx::BAD_CWD));
-    // Any other identity too.
-    r.cwd_ino ^= 1;
+    // Any other identity too (never one near: the next inode may be the
+    // renamed folder's own).
+    (r.cwd_dev, r.cwd_ino) = (u64::MAX, u64::MAX);
     assert_eq!(t.call_in(&["exec", "run"], &serde_json::to_vec(&r).unwrap()).stderr, rx::BAD_CWD);
     assert_eq!(root_runs(&t), 0, "nothing ran, and no nonce was spent");
     assert!(!t.p(rx::NONCE_FILE).exists());

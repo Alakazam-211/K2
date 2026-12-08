@@ -1,14 +1,16 @@
 k2 study sudo — root for agents: installs, cards and the fence
 
 IN ONE LINE
-  Type plain sudo. Installs just run. Any other root command is refused
-  with an "Ask with: k2 permission request sudo.run …" line: run it, and
-  your person approves that exact command on a card. A fenced agent has
-  no root.
+  Type plain sudo. Installs by package name from this server's own
+  repositories just run. Any other root command is refused with an
+  "Ask with: k2 permission request sudo.run …" line: run it, and your
+  person approves that exact command on a card. A fenced agent has no
+  root.
 
 WHO GETS WHAT
-  Not fenced    installs run with no card; any other root command is a
-                card for that exact command, every time
+  Not fenced    installs by package name from the server's repositories
+                run with no card; any other root command is a card for
+                that exact command, every time
   Fenced        no root at all: no installs, no cards, and real sudo fails
                 too. It covers every session of the workspace: terminals,
                 jobs, services, heartbeats and subagents. Only the owner
@@ -18,21 +20,27 @@ WHO GETS WHAT
   password"): when on, an agent that isn't fenced runs real sudo with no
   password and no card. Each command is still logged. Never for a fenced one.
 
-WHAT COUNTS AS AN INSTALL
-  - a package manager's install or index refresh: apt-get install -y x,
-    apt update, dnf install, yum install, pacman -S --needed x, zypper in
-  - a package file: dpkg -i ./x.deb, apt install ./x.deb, rpm -i x.rpm,
-    pacman -U x.pkg.tar.zst
-  - a package repository and its key: add-apt-repository, a file written
-    straight into /etc/apt/sources.list.d, /etc/apt/keyrings,
-    /usr/share/keyrings or /etc/yum.repos.d (tee, curl -o, gpg --dearmor -o,
-    install -m 0755 -d /etc/apt/keyrings), dnf config-manager --add-repo,
-    rpm --import, pacman-key, zypper ar
-  - snap install, flatpak install, flatpak remote-add
-  - npm i -g, pnpm add -g, yarn global add, bun add -g, pip install,
-    python3 -m pip install, pipx install, gem install, cargo install,
-    corepack enable
-  Docker's own install steps for Ubuntu are installs, line by line.
+WHAT COUNTS AS AN INSTALL (no card)
+  Only packages by name, from the repositories this server already has:
+  - apt or apt-get install <name>…, reinstall <name>…, and update
+  - dnf or yum install <name>…, and makecache
+  - pacman -S [--needed] [--noconfirm] <name>…
+  - zypper install <name>…, and refresh
+  No VAR=value word but DEBIAN_FRONTEND (DEBIAN_FRONTEND=noninteractive is
+  set already). Any other word before the command makes it a card.
+
+  These are a card, like any other root command:
+  - a local package file: dpkg -i ./x.deb, apt install ./x.deb, rpm -i
+    x.rpm, pacman -U x.pkg.tar.zst
+  - adding a repository or its key: add-apt-repository, a file written
+    into /etc/apt/sources.list.d or a keyrings folder (tee, curl -o, wget,
+    gpg --dearmor -o, install, cp, mkdir, chmod), dnf config-manager
+    --add-repo, rpm --import, pacman-key, zypper ar
+  - language installers run as root: npm -g, pnpm, yarn, bun, pip,
+    python3 -m pip, pipx, gem, cargo, corepack
+  - snap and flatpak
+  So Docker's own install steps for Ubuntu are a card for each line that
+  adds its repository or key; then apt-get install of its packages runs.
 
 ALWAYS A CARD (for every agent that isn't fenced)
   - users and groups (useradd, usermod, passwd, groupadd)
@@ -40,25 +48,29 @@ ALWAYS A CARD (for every agent that isn't fenced)
   - sshd and PAM
   - the firewall (ufw, nft, iptables)
   - K2's own files and units
-  - /etc outside the package folders above
+  - anything else in /etc
   - kernel modules, mounts, reboot and shutdown
   - upgrades and removals (apt upgrade, apt remove, pacman -Syu, dnf remove)
   - a shell (sudo sh -c "...", curl ... | sudo bash)
   - an install with a flag that runs something else (apt -o, --allow-
     unauthenticated, --nogpgcheck, --nodeps, --force-*)
+  - everything in the second list under WHAT COUNTS AS AN INSTALL
 
 THE CARD
   sudo systemctl restart nginx is refused (exit 3) and ends with:
     Ask with: k2 permission request sudo.run argv=<the exact command> --why "<what you need it for>"
   Run it as printed, filling in only --why. Your person sees the exact
-  command on the card. Approved: K2 runs that command once, exactly as
+  command and its folder on the card. Text you pipe in is never on the
+  card and never carried: the approved command runs with no input. To
+  write a file, write it in your own folder, ask for the command that
+  copies it (sudo cp ./x.list /etc/apt/sources.list.d/x.list), and say in
+  --why what it holds. Approved: K2 runs that command once, exactly as
   asked, and the [permission:] answer brings its output and exit code. A
   changed command is a new card. Denied or expired: the answer says so.
 
 HOW TO TYPE IT
   sudo apt-get update
   sudo apt-get install -y build-essential pkg-config libssl-dev
-  echo "deb [signed-by=/etc/apt/keyrings/x.asc] https://example.com/apt stable main" | sudo tee /etc/apt/sources.list.d/x.list
   One command per sudo; no sudo -i or sudo -s.
 
 OUTPUT, TIME AND THE ENVIRONMENT
@@ -67,6 +79,8 @@ OUTPUT, TIME AND THE ENVIRONMENT
   Ctrl-C stops a running command (exit 130).
   The environment is fixed (PATH, HOME=/root, DEBIAN_FRONTEND=noninteractive);
   VAR=value before the command adds to it, never PATH, LD_* and the like.
+  On an install, any word but DEBIAN_FRONTEND makes it a card.
+  Text piped in reaches a command that runs with no card, up to 64 KiB.
 
 THE LOG
   Every root command, run or refused, is logged with the agent and its
@@ -78,4 +92,6 @@ NOT HERE
 
 THE SERVER LOGIN (people)
   k2 server-login setup gives this server's user a password, kept only in
-  the owner's vault (SERVER_LOGIN). Agents never get it.
+  the owner's vault (SERVER_LOGIN). Agents never get it. Setting it (setup
+  or rotate) also makes it that user's password for ssh, where sshd allows
+  password logins, and for su, where PAM allows it.

@@ -1570,11 +1570,11 @@ What a node installs without asking is its package policy, and only the owner se
 
 ## Root commands (sudo)
 
-On a Linux server, plain `sudo` in your session comes to "#, product_name!(), r#". If you are not fenced, installs run with no card. Any other root command is refused with `sudo_needs_person` (exit 3) and ends with the card for that exact command:
+On a Linux server, plain `sudo` in your session comes to "#, product_name!(), r#". If you are not fenced, one kind of command runs with no card: an install by package name from the repositories this server already has (`apt`/`apt-get install`, `reinstall` or `update`; `dnf`/`yum install` or `makecache`; `pacman -S`; `zypper install` or `refresh`), with no `VAR=value` word but `DEBIAN_FRONTEND`. Any other root command is refused with `sudo_needs_person` (exit 3) and ends with the card for that exact command. That includes a local package file, adding a repository or its key, `npm -g`, `pip`, `pipx`, `gem`, `cargo`, `corepack`, `snap` and `flatpak`:
 
     "#, cli_name!(), r#" permission request sudo.run argv=<the exact command> --why "<what you need it for>"
 
-For example, `sudo systemctl restart nginx` ends with a line like `Ask with: "#, cli_name!(), r#" permission request sudo.run argv=... --why "..."`. Run it as printed, filling in only `--why`. The owner sees the exact command, its folder and what you piped in. Allowed, "#, product_name!(), r#" runs it once, exactly as asked, and the `[permission:]` answer carries its output and exit code. There is no "from now on": every root command is its own card. A fenced agent has no root and nothing to ask: only the owner turning its fence off gives it root. `"#, cli_name!(), r#" study sudo`.
+For example, `sudo systemctl restart nginx` ends with a line like `Ask with: "#, cli_name!(), r#" permission request sudo.run argv=... --why "..."`. Run it as printed, filling in only `--why`. The owner sees the exact command and its folder. Text you pipe in is never shown on the card and never carried: the approved command runs with no input. To write a file, write it in your own folder first, ask for the command that copies it, and say in `--why` what it holds. Allowed, "#, product_name!(), r#" runs it once, exactly as asked, and the `[permission:]` answer carries its output and exit code. There is no "from now on": every root command is its own card. A fenced agent has no root and nothing to ask: only the owner turning its fence off gives it root. `"#, cli_name!(), r#" study sudo`.
 
 ## Your compute node list
 

@@ -15,6 +15,12 @@ The password
   K2 makes it and keeps it only in your vault. Nobody enters it or sees
   it on the way.
 
+  Setting it (setup or rotate) also makes it that user's password for
+  everything else: anyone who has it can sign in over ssh with it where
+  sshd allows password logins, and become that user with su where PAM
+  allows it. To keep ssh to keys only, leave sshd's PasswordAuthentication
+  off.
+
   When sudo asks for it, take it from the vault (its Copy) and paste it at
   sudo's password prompt. Agents run as the same user, so a password left
   in a message, a file or a chat could reach them. The owner's sudo rule

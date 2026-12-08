@@ -459,7 +459,10 @@ pub const SKILL_VERSION_WORKSPACE: u32 = 71;
 /// existing group with no card while "Let this agent hire agents" is on;
 /// any other Home group placement is the `home-groups.add` card.
 /// v34 = 0.47.1: "Root commands (sudo)" (`sudo.run`).
-pub const SKILL_VERSION_PERMISSIONS: u32 = 34;
+/// v35 = 0.47.1: "Root commands (sudo)": only installs by package name from
+/// the server's own repositories run with no card (everything else is
+/// `sudo.run`), and piped text is never shown on the card.
+pub const SKILL_VERSION_PERMISSIONS: u32 = 35;
 
 /// The `k2-admin-agent` skill (the K5 Admin Agent): its own constant, so no
 /// other skill moves when it changes. Written only for an admin agent while

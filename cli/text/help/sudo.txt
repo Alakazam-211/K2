@@ -15,21 +15,30 @@ What happens
   the [permission:] answer.
   A fenced agent has no root at all (exit 3, no line to ask with): only
   your person turning its fence off gives it root.
-  Installs: a package manager's install or index refresh (apt, dnf, yum,
-  pacman -S, zypper), a local .deb, .rpm or package file, a package
-  repository and its signing key, snap and flatpak, and npm, pnpm, yarn,
-  bun, pip, pipx, gem, cargo or corepack run as root.
+  Installs (no card): only packages by name from the repositories this
+  server already has: apt or apt-get install, reinstall and update; dnf or
+  yum install and makecache; pacman -S; zypper install and refresh. With
+  no VAR=value word but DEBIAN_FRONTEND.
+  A card, like any other root command: a local package file (.deb, .rpm,
+  pacman -U), adding a repository or its key, npm -g, pip, pipx, gem,
+  cargo, corepack, snap and flatpak, and an install with any other
+  VAR=value word.
   Every root command goes in the audit log with the agent and its exact words.
 
 Options sudo takes here
   -D <dir>          run in that folder (absolute)
   -T <timeout>      90, 90s, 15m, 1h (default 10 minutes, at most 60)
   -u root           only root
-  VAR=value         passed to the command; PATH, LD_*, PYTHON* and the like never are
+  VAR=value         passed to the command; PATH, LD_*, PYTHON* and the like never are.
+                    Any word but DEBIAN_FRONTEND makes an install a card.
   -n, -E, -H, -P, -k  taken, with no effect
   -i, -s, -u <other>, -S, -A, -b and -e (sudoedit) are refused.
 
-  Text piped in (echo "..." | sudo tee <file>) goes to the command, up to 64 KiB.
+  Text piped in goes to a command that runs with no card, up to 64 KiB.
+  It never goes on a card, and your person never sees it there: an
+  approved command runs with no input. To write a file, write it in your
+  own folder, ask for the command that copies it, and say in --why what
+  it holds.
   The command runs with a fixed environment: PATH=/usr/local/sbin:/usr/local/bin:
   /usr/sbin:/usr/bin:/sbin:/bin, HOME=/root, DEBIAN_FRONTEND=noninteractive.
   Ctrl-C stops a running command.

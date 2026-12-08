@@ -3370,8 +3370,11 @@ async fn handle_one_request(
                 }
             };
             let ingress_label = ingress.as_str().to_string();
+            let (tab_query, tab_bearer) = (query.clone(), bearer_token.clone());
             let resp = crate::rt::spawn_blocking(move || {
-                crate::pinned_chat::handle_swap_canonical(&body_bytes, &caller, &ingress_label)
+                // A K2 shell tab: the person who opened it stamps the handoff.
+                let tab = crate::session_origin::tab_of_tcp(&caller, &tab_query, tab_bearer.as_deref());
+                crate::pinned_chat::handle_swap_canonical_as(&body_bytes, &caller, tab.as_ref(), &ingress_label)
             })
             .await
             .unwrap_or_else(|e| {
@@ -3426,8 +3429,11 @@ async fn handle_one_request(
                 }
             };
             let ingress_label = ingress.as_str().to_string();
+            let (tab_query, tab_bearer) = (query.clone(), bearer_token.clone());
             let resp = crate::rt::spawn_blocking(move || {
-                crate::agent_harness::handle(&body_bytes, &caller, &ingress_label)
+                // A K2 shell tab: the person who opened it stamps the handoff.
+                let tab = crate::session_origin::tab_of_tcp(&caller, &tab_query, tab_bearer.as_deref());
+                crate::agent_harness::handle_as(&body_bytes, &caller, tab.as_ref(), &ingress_label)
             })
             .await
             .unwrap_or_else(|e| {

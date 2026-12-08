@@ -18,7 +18,8 @@
 //! older `POST /cli/workspace/swap-canonical`).
 //!
 //! **Who.** A person: the owner token, an Owner or Admin login, or a
-//! passport from a plain shell tab (a person typing in K2). An agent never
+//! passport from a plain shell tab (a person typing in K2; the new chat's
+//! handoff is stamped with the person who opened the tab). An agent never
 //! switches, because it would restart its own session: for its own
 //! workspace it gets `403 harness_needs_person` (with permission cards on,
 //! the refusal teaches `k2 permission request agent.harness-switch
@@ -209,6 +210,13 @@ pub(crate) fn listed_in_history(project_path: &str, session_id: &str) -> Option<
 /// Handler for `POST /cli/agent/harness` (see the module doc). Body:
 /// `{workspace, harness, mode?, notes?, dryRun?}`.
 pub fn handle(body: &[u8], caller: &Caller, ingress: &str) -> CliResponse {
+    handle_as(body, caller, None, ingress)
+}
+
+/// [`handle`] with what a K2 shell tab acts as (`tab`, from
+/// [`crate::session_origin::tab_of_tcp`]): the handoff is stamped with the
+/// person who opened the tab.
+pub fn handle_as(body: &[u8], caller: &Caller, tab: Option<&crate::session_origin::TabActsAs>, ingress: &str) -> CliResponse {
     match caller {
         Caller::WrongCredential => {
             return refused(
@@ -277,8 +285,9 @@ pub fn handle(body: &[u8], caller: &Caller, ingress: &str) -> CliResponse {
                 }
             }
         }
-        // 0.46.0 stamp rule: the owner's linked username, else `owner`.
-        _ => k2_core::person_name::sender_identity_now(k2_core::person_name::Sender::OwnerToken),
+        // The owner token (the 0.46.0 rule) or a K2 shell tab (the person
+        // who opened it).
+        _ => crate::pinned_chat::owner_or_tab_stamp(caller, tab),
     };
 
     let current = current_harness(&target.id, &target.path);

@@ -73,5 +73,15 @@ bite "B: an unknown opener's tab installs" "$D" \
     'TabActsAs::Unknown => Ok(Principal::Shell),' \
     "desktop_setup_from_a_shell_tab_is_its_openers"
 
+# ── C: a pinned-chat move's stamp (swap-canonical, agent harness) ────
+bite "C: a shell tab's move is stamped as the owner" "$S/pinned_chat.rs" \
+    'Caller::Shell { .. } => crate::session_origin::tab_stamp(tab, || caller.display()),' \
+    'Caller::Shell { .. } => k2_core::person_name::sender_identity_now(k2_core::person_name::Sender::OwnerToken),' \
+    "a_shell_tabs_pinned_chat_move_is_stamped_with_its_opener"
+bite "C: a login's tab is stamped as the owner" "$S/session_origin.rs" \
+    'Some(TabActsAs::Login { username, .. }) => username.clone(),' \
+    'Some(TabActsAs::Login { .. }) => k2_core::person_name::sender_identity_now(k2_core::person_name::Sender::OwnerToken),' \
+    "a_shell_tabs_pinned_chat_move_is_stamped_with_its_opener"
+
 echo "bites: $pass caught, $fail not"
 [ "$fail" -eq 0 ]

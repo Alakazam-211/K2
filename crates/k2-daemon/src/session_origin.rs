@@ -189,6 +189,33 @@ pub fn tab_acts_as_opener(opener: Option<&str>, live_role: &dyn Fn(&str) -> Opti
     }
 }
 
+/// [`tab_acts_as`] for a TCP request whose caller is a K2 shell tab: the
+/// passport it presented names the session, read in the order
+/// [`crate::sidecar_routes::caller_from_tcp`] reads it (`token=`, else the
+/// bearer). `None` for any other caller.
+pub fn tab_of_tcp(caller: &crate::sidecar_routes::Caller, query: &str, bearer: Option<&str>) -> Option<TabActsAs> {
+    if !matches!(caller, crate::sidecar_routes::Caller::Shell { .. }) {
+        return None;
+    }
+    let presented = crate::routes::http::extract_token(query)
+        .filter(|s| !s.is_empty())
+        .or_else(|| bearer.map(str::trim).filter(|s| !s.is_empty()))?;
+    let v = crate::session_token::validate_hook(presented)?;
+    Some(tab_acts_as(&v.session_id))
+}
+
+/// The name a person's change from a K2 shell tab is stamped with: the
+/// person who opened the tab (the owner token's tab: the owner's name, by
+/// the 0.46.0 rule). A tab that can't be placed (`None`, a gone login, an
+/// unknown opener) is `fallback`: the tab itself.
+pub fn tab_stamp(tab: Option<&TabActsAs>, fallback: impl FnOnce() -> String) -> String {
+    match tab {
+        Some(TabActsAs::OwnerToken) => k2_core::person_name::sender_identity_now(k2_core::person_name::Sender::OwnerToken),
+        Some(TabActsAs::Login { username, .. }) => username.clone(),
+        Some(TabActsAs::LoginGone | TabActsAs::Unknown) | None => fallback(),
+    }
+}
+
 fn opener_door(id: &SessionId) -> Option<(String, Door)> {
     let g = OPENERS.lock().unwrap_or_else(|p| p.into_inner());
     g.as_ref().and_then(|m| m.get(id).cloned())
@@ -725,6 +752,55 @@ mod tests {
         assert_eq!(tab_acts_as(&SessionId::new().to_string()), TabActsAs::Unknown);
         assert_eq!(tab_acts_as(""), TabActsAs::Unknown);
         assert_eq!(tab_acts_as("s-shell"), TabActsAs::Unknown);
+    }
+
+    /// The TCP door finds a shell tab's session from the passport it
+    /// presented (`token=` or the bearer), and only for a shell tab.
+    #[test]
+    fn a_shell_tabs_opener_is_found_from_its_passport_over_tcp() {
+        use crate::sidecar_routes::Caller;
+        let _home = k2_core::test_env::TempHome::new();
+        let id = SessionId::new();
+        record_opener(id, "owner", Door::V2Spawn);
+        let passport = crate::session_token::mint_session_token(
+            &id,
+            "pane-shell-tab",
+            crate::session_token::HookPrincipal { workspace_uuid: "w-shell".into(), agent_address: "shell".into() },
+            crate::session_token::CredMode::ApiKey,
+            crate::session_token::Provider::Anthropic,
+        );
+        let shell = Caller::Shell { project_id: "w-shell".into() };
+        assert_eq!(tab_of_tcp(&shell, &format!("token={passport}"), None), Some(TabActsAs::OwnerToken));
+        assert_eq!(tab_of_tcp(&shell, "", Some(&passport)), Some(TabActsAs::OwnerToken));
+        assert_eq!(tab_of_tcp(&shell, "", None), None, "no passport");
+        assert_eq!(tab_of_tcp(&shell, "token=not-a-passport", None), None);
+        assert_eq!(tab_of_tcp(&Caller::Owner, &format!("token={passport}"), None), None, "not a shell tab");
+    }
+
+    /// A pinned-chat move (swap-canonical, `k2 agent harness`) from a K2
+    /// shell tab is stamped with the person who opened it; one that can't
+    /// be placed is stamped as the tab, never as the owner. The owner
+    /// token's own move keeps the 0.46.0 rule. Bite: stamp every shell tab
+    /// as the owner in `owner_or_tab_stamp` and the Admin's tab's move is
+    /// the owner's.
+    #[test]
+    fn a_shell_tabs_pinned_chat_move_is_stamped_with_its_opener() {
+        use crate::pinned_chat::owner_or_tab_stamp;
+        use crate::sidecar_routes::Caller;
+        use k2_core::connect_users::Role;
+        let _home = k2_core::test_env::TempHome::new();
+        let _db = k2_core::db::scoped_for_test();
+        let owner = k2_core::person_name::sender_identity_now(k2_core::person_name::Sender::OwnerToken);
+        let shell = Caller::Shell { project_id: "w-stamp".into() };
+        let ann = TabActsAs::Login { username: "ann".into(), role: Role::Admin };
+        assert_eq!(owner_or_tab_stamp(&shell, Some(&ann)), "ann");
+        assert_eq!(owner_or_tab_stamp(&shell, Some(&TabActsAs::OwnerToken)), owner);
+        for tab in [None, Some(TabActsAs::Unknown), Some(TabActsAs::LoginGone)] {
+            let s = owner_or_tab_stamp(&shell, tab.as_ref());
+            assert_ne!(s, owner, "{tab:?}: never the owner");
+            assert!(s.ends_with("(shell)"), "{tab:?}: the tab itself: {s}");
+        }
+        assert_eq!(owner_or_tab_stamp(&Caller::Owner, None), owner);
     }
 
     #[test]

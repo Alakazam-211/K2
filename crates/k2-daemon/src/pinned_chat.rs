@@ -782,6 +782,21 @@ fn handle_skin_ensure_pinned_chat_find_only(
 /// at 32,000 characters in k2-core; this covers them in any UTF-8.
 pub const SWAP_CANONICAL_MAX_BODY: usize = 256 * 1024;
 
+/// The name a pinned-chat move by the owner token or a K2 shell tab is
+/// stamped with (swap-canonical and `k2 agent harness`): the owner token
+/// by the 0.46.0 rule (the owner's linked username, else `owner`); a shell
+/// tab, the person who opened it (`tab`,
+/// [`crate::session_origin::tab_stamp`]). The callers give it nobody else
+/// (a login is its own name, an agent is refused or stamped by its own
+/// workspace); anyone else is stamped as the owner token, as before.
+pub(crate) fn owner_or_tab_stamp(caller: &crate::sidecar_routes::Caller, tab: Option<&crate::session_origin::TabActsAs>) -> String {
+    use crate::sidecar_routes::Caller;
+    match caller {
+        Caller::Shell { .. } => crate::session_origin::tab_stamp(tab, || caller.display()),
+        _ => k2_core::person_name::sender_identity_now(k2_core::person_name::Sender::OwnerToken),
+    }
+}
+
 /// Handler for `POST /cli/workspace/swap-canonical` (the older door of
 /// `k2 agent harness`, which is [`crate::agent_harness`]).
 ///
@@ -795,7 +810,8 @@ pub const SWAP_CANONICAL_MAX_BODY: usize = 256 * 1024;
 /// `caller` is the dispatcher's classification of the credential:
 /// - the owner token, a Connect login (its role already cleared the
 ///   route floor), or a passport from a plain shell tab (a human typing
-///   in K2) may swap any workspace;
+///   in K2) may swap any workspace; a shell tab's handoff is stamped with
+///   the person who opened it ([`handle_swap_canonical_as`]);
 /// - an agent passport never moves a chat to another harness (0.46.6,
 ///   the rule): it would restart its own session. Its own workspace gets
 ///   `harness_needs_person` (a permission card, `agent.harness-switch`, when
@@ -810,10 +826,21 @@ pub fn handle_swap_canonical(
     caller: &crate::sidecar_routes::Caller,
     ingress: &str,
 ) -> crate::cli_response::CliResponse {
+    handle_swap_canonical_as(body, caller, None, ingress)
+}
+
+/// [`handle_swap_canonical`] with what a K2 shell tab acts as (`tab`, from
+/// [`crate::session_origin::tab_of_tcp`]): the handoff is stamped with the
+/// person who opened the tab.
+pub fn handle_swap_canonical_as(
+    body: &[u8],
+    caller: &crate::sidecar_routes::Caller,
+    tab: Option<&crate::session_origin::TabActsAs>,
+    ingress: &str,
+) -> crate::cli_response::CliResponse {
     use crate::sidecar_routes::Caller;
     let mut from = match caller {
-        // 0.46.0 stamp rule: the owner's linked username, else `owner`.
-        Caller::Owner | Caller::Shell { .. } => k2_core::person_name::sender_identity_now(k2_core::person_name::Sender::OwnerToken),
+        Caller::Owner | Caller::Shell { .. } => owner_or_tab_stamp(caller, tab),
         Caller::Login { username } => username.clone(),
         // Refused below, after the project is known, unless it's a refresh
         // the workspace's switch allows.

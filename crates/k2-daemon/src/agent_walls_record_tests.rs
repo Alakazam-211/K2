@@ -140,7 +140,7 @@ fn record_mode_refuses_nothing_and_records_each() {
     for mode in [Mode::Off, Mode::Enforce] {
         let mut recorded = 0;
         let out = gate(mode, "403 body", || recorded += 1);
-        assert_eq!(out.as_deref(), Some("403 body"), "{mode:?} keeps the refusal");
+        assert_eq!(out, Some("403 body"), "{mode:?} keeps the refusal");
         assert_eq!(recorded, 0, "{mode:?} records nothing");
     }
 }

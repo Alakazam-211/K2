@@ -449,7 +449,7 @@ fn reply(sport: u16, dport: u16, attrs: &[(u16, Vec<u8>)]) -> Vec<u8> {
         body.extend_from_slice(&(len as u16).to_ne_bytes());
         body.extend_from_slice(&ty.to_ne_bytes());
         body.extend_from_slice(data);
-        while body.len() % 4 != 0 {
+        while !body.len().is_multiple_of(4) {
             body.push(0);
         }
     }

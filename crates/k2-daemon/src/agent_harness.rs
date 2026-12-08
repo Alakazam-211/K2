@@ -213,6 +213,18 @@ pub fn handle(body: &[u8], caller: &Caller, ingress: &str) -> CliResponse {
     handle_as(body, caller, None, ingress)
 }
 
+/// Who the new chat's handoff is from, for a caller that may switch: a
+/// login is itself; the owner token and a K2 shell tab are stamped exactly
+/// as swap-canonical stamps them ([`crate::pinned_chat::owner_or_tab_stamp`]:
+/// the owner token by the 0.46.0 rule, a shell tab as the person who
+/// opened it).
+pub(crate) fn handoff_from(caller: &Caller, tab: Option<&crate::session_origin::TabActsAs>) -> String {
+    match caller {
+        Caller::Login { username } => username.clone(),
+        _ => crate::pinned_chat::owner_or_tab_stamp(caller, tab),
+    }
+}
+
 /// [`handle`] with what a K2 shell tab acts as (`tab`, from
 /// [`crate::session_origin::tab_of_tcp`]): the handoff is stamped with the
 /// person who opened the tab.
@@ -257,7 +269,8 @@ pub fn handle_as(body: &[u8], caller: &Caller, tab: Option<&crate::session_origi
         Ok(t) => t,
         Err(r) => return r,
     };
-    let from = match caller {
+    // Who may switch: an agent never; a login only as Owner or Admin.
+    match caller {
         Caller::Agent(agent) => {
             if agent.project_id == target.id {
                 audit(caller, "refused:needs_person", ingress);
@@ -273,7 +286,7 @@ pub fn handle_as(body: &[u8], caller: &Caller, tab: Option<&crate::session_origi
         Caller::Login { username } => {
             use k2_core::connect_users::Role;
             match k2_core::connect_users::role_for_user(username) {
-                Some(Role::Owner) | Some(Role::Admin) => username.clone(),
+                Some(Role::Owner) | Some(Role::Admin) => {}
                 other => {
                     audit(caller, "refused:admin_only", ingress);
                     let role = other.map(|r| r.as_wire()).unwrap_or("unknown");
@@ -285,10 +298,10 @@ pub fn handle_as(body: &[u8], caller: &Caller, tab: Option<&crate::session_origi
                 }
             }
         }
-        // The owner token (the 0.46.0 rule) or a K2 shell tab (the person
-        // who opened it).
-        _ => crate::pinned_chat::owner_or_tab_stamp(caller, tab),
-    };
+        _ => {}
+    }
+    // The new chat's handoff names who moved it.
+    let from = handoff_from(caller, tab);
 
     let current = current_harness(&target.id, &target.path);
     let model = Some(req.model.trim()).filter(|m| !m.is_empty());

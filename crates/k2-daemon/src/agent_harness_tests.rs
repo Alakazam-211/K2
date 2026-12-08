@@ -328,3 +328,45 @@ async fn a_person_switches_and_heartbeats_follow_the_new_chat() {
 
     crate::v2_session_map::unregister(&crate::canonical_session::canonical_key_for(&id));
 }
+
+/// The handoff's stamp is swap-canonical's: for the owner token and a K2
+/// shell tab, `handoff_from` is `pinned_chat::owner_or_tab_stamp`'s answer
+/// (a shell tab: the person who opened it; one that can't be placed: the
+/// tab itself, never the owner); a login is itself. Bite: build the stamp
+/// another way in `handoff_from` and the Admin's tab is the owner.
+#[test]
+fn the_handoff_is_stamped_as_swap_canonical_stamps_it() {
+    use crate::session_origin::TabActsAs;
+    let _home = crate::test_support::TempHome::new();
+    k2_core::db::init_for_tests();
+    let owner = k2_core::person_name::sender_identity_now(k2_core::person_name::Sender::OwnerToken);
+    let shell = Caller::Shell { project_id: "w-handoff".into() };
+    let ann = TabActsAs::Login { username: "ann".into(), role: k2_core::connect_users::Role::Admin };
+    assert_eq!(handoff_from(&shell, Some(&ann)), "ann", "an Admin's tab is that Admin");
+    for tab in [Some(ann.clone()), Some(TabActsAs::OwnerToken), Some(TabActsAs::Unknown), Some(TabActsAs::LoginGone), None] {
+        let got = handoff_from(&shell, tab.as_ref());
+        assert_eq!(got, crate::pinned_chat::owner_or_tab_stamp(&shell, tab.as_ref()), "{tab:?}: swap-canonical's stamp");
+        if !matches!(tab, Some(TabActsAs::OwnerToken)) {
+            assert_ne!(got, owner, "{tab:?}: never the owner");
+        }
+    }
+    assert_eq!(handoff_from(&Caller::Owner, None), owner, "the owner token by the 0.46.0 rule");
+    assert_eq!(handoff_from(&Caller::Login { username: "lou".into() }, None), "lou", "a login is itself");
+}
+
+/// The switch's handoff is built from `handoff_from` and nothing else: the
+/// handler takes `from` from it once and hands that `from` to the one
+/// `run_swap`, and no other stamp is made in the file. Bites: stamp `from`
+/// another way in `handle_as`, or hand `run_swap` another stamp.
+#[test]
+fn the_switch_hands_run_swap_the_stamp_handoff_from_made() {
+    let src = include_str!("agent_harness.rs");
+    let code = src.split("#[cfg(test)]").next().expect("the file's code");
+    assert_eq!(code.matches("let from = handoff_from(caller, tab);").count(), 1, "handle_as stamps `from` with handoff_from, once");
+    let made = ["let from =", "let from:", "let mut from =", "let mut from:"].iter().map(|p| code.matches(p).count()).sum::<usize>();
+    assert_eq!(made, 1, "no other `from` is made");
+    assert_eq!(code.matches("run_swap(").count(), 1, "one run_swap");
+    assert_eq!(code.matches("run_swap(&target.path, harness, mode, &req.notes, &from, model)").count(), 1, "run_swap gets that `from`");
+    assert_eq!(code.matches("sender_identity_now").count(), 0, "no stamp of its own: swap-canonical's function makes it");
+    assert_eq!(code.matches("_ => crate::pinned_chat::owner_or_tab_stamp(caller, tab),").count(), 1, "handoff_from uses swap-canonical's stamp");
+}

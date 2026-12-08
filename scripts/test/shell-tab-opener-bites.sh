@@ -88,5 +88,20 @@ bite "C: a login's tab is stamped as the owner" "$S/session_origin.rs" \
     'Some(TabActsAs::Login { .. }) => k2_core::person_name::sender_identity_now(k2_core::person_name::Sender::OwnerToken),' \
     "a_shell_tabs_pinned_chat_move_is_stamped_with_its_opener"
 
+# ── D: agent harness builds its handoff stamp with swap-canonical's ──
+H=$S/agent_harness.rs
+bite "D: handle_as stamps from another way" "$H" \
+    'let from = handoff_from(caller, tab);' \
+    'let from = crate::pinned_chat::owner_or_tab_stamp(&Caller::Owner, None);' \
+    "the_switch_hands_run_swap_the_stamp_handoff_from_made"
+bite "D: run_swap gets another stamp" "$H" \
+    'run_swap(&target.path, harness, mode, &req.notes, &from, model)' \
+    'run_swap(&target.path, harness, mode, &req.notes, &crate::pinned_chat::owner_or_tab_stamp(&Caller::Owner, None), model)' \
+    "the_switch_hands_run_swap_the_stamp_handoff_from_made"
+bite "D: handoff_from makes its own stamp" "$H" \
+    '_ => crate::pinned_chat::owner_or_tab_stamp(caller, tab),' \
+    '_ => k2_core::person_name::sender_identity_now(k2_core::person_name::Sender::OwnerToken),' \
+    "the_handoff_is_stamped_as_swap_canonical_stamps_it"
+
 echo "bites: $pass caught, $fail not"
 [ "$fail" -eq 0 ]

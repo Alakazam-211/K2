@@ -24,6 +24,7 @@
 //!     land in the inbox).
 //!   - [`rename_notice`] — a workspace's new handle / display name, told to
 //!     paired peers so their saved connections follow it (0.46.19).
+//!   - [`revoke`] — unpair, block and unblock a paired server (0.47.1).
 //!
 //! The daemon's `federation_routes` serves the network side: `/federation/*`
 //! inbound and `/cli/federation/*` for the owner and agents. Inbound text
@@ -49,6 +50,7 @@ pub mod pairing;
 pub mod pairing_v2;
 pub mod peers;
 pub mod rename_notice;
+pub mod revoke;
 pub mod roster;
 pub mod sas;
 pub mod seen;
@@ -67,7 +69,7 @@ pub use pairing::{
     DEFAULT_CONFIRM_CAPS,
 };
 pub use peers::{
-    local_fingerprint, FederationPeer, PeerStore, PeerTrust, RequirePeerError, STORE_VERSION,
+    local_fingerprint, FederationPeer, PeerBlock, PeerStore, PeerTrust, RequirePeerError, STORE_VERSION,
 };
 pub use roster::{
     build_local_roster, sign_roster_request, verify_roster_request, LocalRoster, RosterAgent,

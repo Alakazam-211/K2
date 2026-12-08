@@ -50802,7 +50802,7 @@ if as_json:
                 'handle': c.get('handle'),
                 'displayName': c.get('displayName'),
                 # 0159: the bound workspace left the peer's roster.
-                'remoteWorkspaceGone': bool(c.get('remoteWorkspaceGone')),
+                'remoteWorkspaceGone': bool(c.get('remoteWorkspaceGone')), 'peerState': c.get('peerState'),
             })
         else:
             out['connections'].append({
@@ -50869,7 +50869,7 @@ for c in conns:
         repair = '  [older pairing code: messages still work; re-pair recommended]' if c.get('repairRecommended') else ''
         # 0159: never moves to another workspace that takes the name.
         gone = '  [GONE: that workspace is no longer on the host; handles are never reused, so this connection stays closed until your human adds it again]' if c.get('remoteWorkspaceGone') else ''
-        print('  - %s%s   (remote)%s%s' % (addr, bound, repair, gone))
+        print('  - %s%s   (remote)%s%s%s' % (addr, bound, repair, gone, '  [BLOCKED: this server blocked that host; nothing goes to it or comes from it until the owner or an admin unblocks it]' if c.get('peerState') == 'blocked' else '  [NOT PAIRED: that host is not paired with this server (or was unpaired), so messages to it fail until the owners pair them]' if c.get('peerState') == 'unpaired' else ''))
     else:
         flag = '' if c.get('reachable', True) else '  [UNREACHABLE — project missing or path gone]'
         print('  - %s%s' % (c.get('projectName', '?'), flag))
@@ -51026,11 +51026,16 @@ if err is not None:
 print('Disconnected.')
 " || _connections_refused "$?" remove "$target"
             ;;
+        unpair|block|unblock)
+            # 0.47.1: a server paired with this one (cli/src/connections-peer.sh).
+            _connections_peer "$action" "$@"
+            ;;
         *)
-            echo "Usage: k2 connections [list|add|remove] [workspace-name] [--json] [--users]" >&2
+            echo "Usage: k2 connections [list|add|remove|unpair|block|unblock] [workspace-name|server] [--json] [--users]" >&2
             echo "  list [--json] [--users]  List connections for this workspace (exit 0)" >&2
             echo "  add <name>        Connect (agents need \"Agents can add connections\" in Settings → Network → Tunnel → Policies; exit 3 when gated)" >&2
             echo "  remove <name>     Disconnect (same agent create/remove gate as add; exit 3 when gated)" >&2
+            echo "  unpair|block|unblock <server>  A server paired with this one: the owner or an admin (exit 3 for an agent)" >&2
             exit 1
             ;;
     esac
@@ -51752,6 +51757,44 @@ print("Boot status: %s (live now, no restart)" % (d.get("bootStatusPublic") or s
     esac
 }
 
+
+# `k2 connections unpair|block|unblock <server>` (0.47.1): unpair, block
+# or unblock a server paired with this one (the owner or an admin). The
+# daemon's POST /cli/federation/peers/<verb> {peer} does the work and the
+# audit line; this prints its one-line answer. An agent is refused
+# owner_only (exit 3); with its permission cards on, unpair and block end
+# with the Ask with: line (the EXIT trap), unblock with "It can't be
+# requested." Every other refusal is exit 1, on stderr.
+_connections_peer() {
+    local verb="$1" target="${2:-}"
+    case "$target" in --help|-h) cmd_help_connections; return 0 ;; esac
+    if [[ -z "$target" ]]; then
+        echo "Usage: k2 connections $verb <server>  (its host, label or fingerprint; k2 fed peers lists them)" >&2
+        exit 1
+    fi
+    local body
+    body=$(python3 -c 'import json,sys; print(json.dumps({"peer": sys.argv[1]}))' "$target")
+    cli_post_json "/cli/federation/peers/$verb" "$body" | python3 -c "
+import json, sys
+raw = sys.stdin.read()
+try:
+    d = json.loads(raw)
+except Exception:
+    sys.stderr.write('Error: daemon returned an unparseable response: %r\n' % raw[:200])
+    sys.exit(1)
+err = d.get('error') if isinstance(d, dict) else None
+if err is not None:
+    code, hint = '', ''
+    if isinstance(err, dict):
+        code = err.get('code') or ''
+        hint = err.get('hint') or json.dumps(err)
+    else:
+        hint = str(err)
+    sys.stderr.write(json.dumps({'error': {'code': code or 'refused', 'hint': hint}}, ensure_ascii=False) + '\n')
+    sys.exit(3 if code in ('owner_only', 'role_required', 'forbidden') else 1)
+print(d.get('message') or 'Done.')
+" || exit $?
+}
 # ── K2 Connect — Pro multi-subdomain (PRD k2-connect-e2e-encryption.md §7) ──
 #
 # `k2 publish subdomain <create|list|point|rm>` manages the nested
@@ -83903,7 +83946,7 @@ EOF
 
 cmd_help_connections() {
     cat <<'EOF'
-k2 connections [list|add|remove] [workspace-name] [--json] [--users]
+k2 connections [list|add|remove|unpair|block|unblock] [workspace-name|server] [--json] [--users]
 
 Manage this workspace's connections to other workspaces (agents).
 
@@ -83915,6 +83958,22 @@ Manage this workspace's connections to other workspaces (agents).
                     once to both agents' inboxes: "Connected to @x by …. Note: …"
                     (a workspace on this server; nothing when already connected).
   remove <name>     Disconnect from a workspace
+
+SERVERS PAIRED WITH THIS ONE (the owner or an admin)
+  unpair <server>   Forget the pairing with another server: this server takes
+                    no more requests from it, messages still queued to it are
+                    refused, and saved connections to its agents show NOT PAIRED.
+                    The two owners can pair again later (k2 fed pair-start).
+  block <server>    Refuse that server until someone unblocks it, even if it
+                    pairs again: requests from it are refused, sends to it fail
+                    with peer_blocked, queued messages to it are refused, and
+                    saved connections to its agents show BLOCKED.
+  unblock <server>  Lift the block: it is trusted as it was before the block.
+  <server> is its host, label or fingerprint (8 characters or more); k2 fed peers
+  lists them. Each change is a line in Settings → Logs → Access Audit.
+  An agent is refused (exit 3). With its permission cards on, unpair and block end
+  with the line to ask on a card (Ask with: k2 permission request
+  federation.peer-block peer=<server> …); unblock has no card: a person runs it.
 
 AGENT GATE (create / remove)
   Adding and removing connections is OFF by default for agents.
@@ -83957,6 +84016,7 @@ EXAMPLES
   k2 connections add "QA Bot"
   k2 connections add peer::other.k2.dev
   k2 connections remove scout
+  k2 connections block other.k2.dev
 EOF
 }
 
@@ -115445,6 +115505,14 @@ Three owner steps that used to end "It can't be requested." are cards now:
 - `k2 agent isolation kernel on` (refused `owner_only`) ends with `k2 permission request agent.isolation-kernel --why "..."`. The owner taps Allow and K2 turns the kernel checks on for the whole server. Turning them off is never a card.
 - Setting the person you act for (`POST /cli/agent-principal/set`, refused) ends with `k2 permission request agent.principal principal=<username> --why "..."`. It is for your own workspace only. An admin's Allow can only name that admin; only an owner names someone else.
 - `k2 workspace api-key` (refused) ends with `k2 permission request workspace.api-key --why "..."`. It takes no value: never put a key on a card or in chat. The owner types the key into K2's own form on the card and it goes straight into the vault. You only ever learn whether one is set: the `[permission:]` turn says "already on" once it is.
+
+## Unpairing or blocking a paired server
+
+Unpairing or blocking a server paired with this one is the owner's or an admin's: `k2 connections unpair <server>` and `k2 connections block <server>` are refused with `owner_only` (exit 3) and end with:
+
+    k2 permission request federation.peer-block peer=<server> --why "<what you need it for>"
+
+(`federation.peer-unpair` for unpair.) Run it as printed. The owner or an admin sees the server, its fingerprint, whether it is paired or blocked now, and your reason, and taps Allow: K2 does it as them, for every workspace on this server, and the Access Audit names you as the one who asked. Messages still queued to that server are refused at once. If the name matches another server's key by the time they answer, the card is stale: ask again. Unblocking has no card (it trusts a server again without a pairing): a person runs `k2 connections unblock <server>`.
 
 ## GitHub access for compute jobs
 

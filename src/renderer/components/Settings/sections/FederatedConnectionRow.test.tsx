@@ -61,6 +61,21 @@ describe('FederatedConnectionRow', () => {
   })
 })
 
+describe('a blocked or not paired server (0.47.1)', () => {
+  it('the pill says blocked or not paired, with why on hover', () => {
+    const { container, rerender } = render(
+      <FederatedConnectionRow entry={{ ...live, peerState: 'blocked' }} canReAdd busy={false} onRemove={() => {}} onReAdd={() => {}} />,
+    )
+    const pill = screen.getByText('blocked')
+    expect(pill.getAttribute('data-peer-state')).toBe('blocked')
+    expect(pill.getAttribute('title')).toMatch(/rpm\.k2\.dev is blocked on this server/)
+    expect(screen.queryByText('paired')).toBeNull()
+    rerender(<FederatedConnectionRow entry={{ ...live, peerState: 'unpaired' }} canReAdd busy={false} onRemove={() => {}} onReAdd={() => {}} />)
+    expect(screen.getByText('not paired').getAttribute('title')).toMatch(/not paired with this server/)
+    expect(container.querySelector('[data-peer-state="unpaired"]')).not.toBeNull()
+  })
+})
+
 describe('gone helpers', () => {
   it('only owner and admin may re-add', () => {
     expect(canReAddGoneConnection('owner')).toBe(true)

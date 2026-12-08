@@ -226,6 +226,14 @@ Three owner steps that used to end "It can't be requested." are cards now:
 - Setting the person you act for (`POST /cli/agent-principal/set`, refused) ends with `k2 permission request agent.principal principal=<username> --why "..."`. It is for your own workspace only. An admin's Allow can only name that admin; only an owner names someone else.
 - `k2 workspace api-key` (refused) ends with `k2 permission request workspace.api-key --why "..."`. It takes no value: never put a key on a card or in chat. The owner types the key into K2's own form on the card and it goes straight into the vault. You only ever learn whether one is set: the `[permission:]` turn says "already on" once it is.
 
+## Unpairing or blocking a paired server
+
+Unpairing or blocking a server paired with this one is the owner's or an admin's: `k2 connections unpair <server>` and `k2 connections block <server>` are refused with `owner_only` (exit 3) and end with:
+
+    k2 permission request federation.peer-block peer=<server> --why "<what you need it for>"
+
+(`federation.peer-unpair` for unpair.) Run it as printed. The owner or an admin sees the server, its fingerprint, whether it is paired or blocked now, and your reason, and taps Allow: K2 does it as them, for every workspace on this server, and the Access Audit names you as the one who asked. Messages still queued to that server are refused at once. If the name matches another server's key by the time they answer, the card is stale: ask again. Unblocking has no card (it trusts a server again without a pairing): a person runs `k2 connections unblock <server>`.
+
 ## GitHub access for compute jobs
 
 A job reads a private GitHub repo only with a grant, and every grant needs this server's GitHub credential. With none set yet, `k2 compute git-access grant --github <owner>/<repo>` is refused with `git_access_needs_setup` (exit 3) and ends with:

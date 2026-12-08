@@ -14570,6 +14570,26 @@ async fn handle_one_request(
         // Auth model is DECISION-2: inbound is authenticated by the SIGNED
         // ENVELOPE (require_peer inside the handler), never a token.
         // pair/confirm/outbox/pubkey stay owner-or-admin only.
+        // 0.47.1: unpair, block and unblock a paired server (owner or
+        // admin; `federation_peer_revoke`). Before the federation arm, so
+        // they answer while "Connect agents across servers" is off too.
+        p @ (crate::federation_peer_revoke::UNPAIR_ROUTE
+        | crate::federation_peer_revoke::BLOCK_ROUTE
+        | crate::federation_peer_revoke::UNBLOCK_ROUTE) => {
+            if !super::http::require_post(&mut *stream, &mut buf, is_post).await {
+                return DispatchOutcome::Done;
+            }
+            let verb = crate::federation_peer_revoke::Verb::of_route(p);
+            let actor = super::http::owner_or_admin_role_identity(&query, state.token.as_str());
+            let body = super::http::read_post_body(&mut *stream, &mut buf).await;
+            let r = match verb {
+                Some(v) => crate::rt::spawn_blocking(move || crate::federation_peer_revoke::handle(v, actor.as_deref(), &body))
+                    .await
+                    .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e)),
+                None => crate::cli_response::CliResponse::not_found(),
+            };
+            super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
+        }
         p if p.starts_with("/cli/federation/") => {
             if !k2_core::federation::enabled() {
                 let _ = stream.read(&mut buf).await;

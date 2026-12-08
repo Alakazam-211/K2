@@ -1,4 +1,4 @@
-k2 connections [list|add|remove] [workspace-name] [--json] [--users]
+k2 connections [list|add|remove|unpair|block|unblock] [workspace-name|server] [--json] [--users]
 
 Manage this workspace's connections to other workspaces (agents).
 
@@ -10,6 +10,22 @@ Manage this workspace's connections to other workspaces (agents).
                     once to both agents' inboxes: "Connected to @x by …. Note: …"
                     (a workspace on this server; nothing when already connected).
   remove <name>     Disconnect from a workspace
+
+SERVERS PAIRED WITH THIS ONE (the owner or an admin)
+  unpair <server>   Forget the pairing with another server: this server takes
+                    no more requests from it, messages still queued to it are
+                    refused, and saved connections to its agents show NOT PAIRED.
+                    The two owners can pair again later (k2 fed pair-start).
+  block <server>    Refuse that server until someone unblocks it, even if it
+                    pairs again: requests from it are refused, sends to it fail
+                    with peer_blocked, queued messages to it are refused, and
+                    saved connections to its agents show BLOCKED.
+  unblock <server>  Lift the block: it is trusted as it was before the block.
+  <server> is its host, label or fingerprint (8 characters or more); k2 fed peers
+  lists them. Each change is a line in Settings → Logs → Access Audit.
+  An agent is refused (exit 3). With its permission cards on, unpair and block end
+  with the line to ask on a card (Ask with: k2 permission request
+  federation.peer-block peer=<server> …); unblock has no card: a person runs it.
 
 AGENT GATE (create / remove)
   Adding and removing connections is OFF by default for agents.
@@ -52,3 +68,4 @@ EXAMPLES
   k2 connections add "QA Bot"
   k2 connections add peer::other.k2.dev
   k2 connections remove scout
+  k2 connections block other.k2.dev

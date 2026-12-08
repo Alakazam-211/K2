@@ -513,7 +513,7 @@ if as_json:
                 'handle': c.get('handle'),
                 'displayName': c.get('displayName'),
                 # 0159: the bound workspace left the peer's roster.
-                'remoteWorkspaceGone': bool(c.get('remoteWorkspaceGone')),
+                'remoteWorkspaceGone': bool(c.get('remoteWorkspaceGone')), 'peerState': c.get('peerState'),
             })
         else:
             out['connections'].append({
@@ -580,7 +580,7 @@ for c in conns:
         repair = '  [older pairing code: messages still work; re-pair recommended]' if c.get('repairRecommended') else ''
         # 0159: never moves to another workspace that takes the name.
         gone = '  [GONE: that workspace is no longer on the host; handles are never reused, so this connection stays closed until your human adds it again]' if c.get('remoteWorkspaceGone') else ''
-        print('  - %s%s   (remote)%s%s' % (addr, bound, repair, gone))
+        print('  - %s%s   (remote)%s%s%s' % (addr, bound, repair, gone, '  [BLOCKED: this server blocked that host; nothing goes to it or comes from it until the owner or an admin unblocks it]' if c.get('peerState') == 'blocked' else '  [NOT PAIRED: that host is not paired with this server (or was unpaired), so messages to it fail until the owners pair them]' if c.get('peerState') == 'unpaired' else ''))
     else:
         flag = '' if c.get('reachable', True) else '  [UNREACHABLE — project missing or path gone]'
         print('  - %s%s' % (c.get('projectName', '?'), flag))
@@ -737,11 +737,16 @@ if err is not None:
 print('Disconnected.')
 " || _connections_refused "$?" remove "$target"
             ;;
+        unpair|block|unblock)
+            # 0.47.1: a server paired with this one (cli/src/connections-peer.sh).
+            _connections_peer "$action" "$@"
+            ;;
         *)
-            echo "Usage: k2 connections [list|add|remove] [workspace-name] [--json] [--users]" >&2
+            echo "Usage: k2 connections [list|add|remove|unpair|block|unblock] [workspace-name|server] [--json] [--users]" >&2
             echo "  list [--json] [--users]  List connections for this workspace (exit 0)" >&2
             echo "  add <name>        Connect (agents need \"Agents can add connections\" in Settings → Network → Tunnel → Policies; exit 3 when gated)" >&2
             echo "  remove <name>     Disconnect (same agent create/remove gate as add; exit 3 when gated)" >&2
+            echo "  unpair|block|unblock <server>  A server paired with this one: the owner or an admin (exit 3 for an agent)" >&2
             exit 1
             ;;
     esac

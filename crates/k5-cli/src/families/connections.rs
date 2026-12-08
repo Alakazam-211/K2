@@ -63,8 +63,12 @@ pub const WORDS: &[&str] = &["connections"];
 /// The binary's, the whole row: every action of `cmd_connections`, and
 /// `connections` alone.
 pub const OWNER: crate::route::Owner = crate::route::Owner::Native;
-/// None: the row is native whole.
-pub const VERBS: &[crate::route::Verb] = &[];
+/// The shell's: a server paired with this one (0.47.1,
+/// `cli/src/connections-peer.sh`).
+pub const VERBS: &[crate::route::Verb] = &[crate::route::Verb {
+    words: &["unpair", "block", "unblock"],
+    owner: crate::route::Owner::Bash,
+}];
 
 /// The route.
 pub const ENDPOINT: &str = "/cli/connections";
@@ -145,15 +149,16 @@ enum Form<'a> {
 }
 
 /// What `cmd_connections`'s `*)` arm prints on stderr, then exit 1.
-pub const UNKNOWN: [&str; 4] = [
+pub const UNKNOWN: [&str; 5] = [
     concat!(
         "Usage: ",
         cli_name!(),
-        " connections [list|add|remove] [workspace-name] [--json] [--users]"
+        " connections [list|add|remove|unpair|block|unblock] [workspace-name|server] [--json] [--users]"
     ),
     "  list [--json] [--users]  List connections for this workspace (exit 0)",
     "  add <name>        Connect (agents need \"Agents can add connections\" in Settings \u{2192} Network \u{2192} Tunnel \u{2192} Policies; exit 3 when gated)",
     "  remove <name>     Disconnect (same agent create/remove gate as add; exit 3 when gated)",
+    "  unpair|block|unblock <server>  A server paired with this one: the owner or an admin (exit 3 for an agent)",
 ];
 
 /// `k5 connections list ...`, `add <name>` and `remove <name>`: `args` is
@@ -396,6 +401,22 @@ fn address(c: &Value) -> Value {
     )
 }
 
+/// A remote row's `peerState` tag (0.47.1): `c.get('peerState') ==
+/// 'blocked'` / `'unpaired'`, a comparison that never raises.
+fn peer_state_tag(c: &Value) -> &'static str {
+    match at(c, "peerState") {
+        Some(Value::Str(v)) if v.as_str() == Some("blocked") => PEER_BLOCKED,
+        Some(Value::Str(v)) if v.as_str() == Some("unpaired") => PEER_UNPAIRED,
+        _ => "",
+    }
+}
+
+/// The two tags, as the shell's line has them.
+pub const PEER_BLOCKED: &str =
+    "  [BLOCKED: this server blocked that host; nothing goes to it or comes from it until the owner or an admin unblocks it]";
+pub const PEER_UNPAIRED: &str =
+    "  [NOT PAIRED: that host is not paired with this server (or was unpaired), so messages to it fail until the owners pair them]";
+
 /// `ws` and `conns`: `d.get('workspace') or {}`, `d.get('connections', []) or []`.
 fn ws_and_conns(d: &Value) -> (Value, Value) {
     (
@@ -432,6 +453,7 @@ fn json_lines(d: &Value, ask: Ask, o: &mut Out) -> Result<Exit, Raise> {
                     "remoteWorkspaceGone",
                     Value::Bool(truthy_at(&c, "remoteWorkspaceGone")),
                 ),
+                ("peerState", get_or_null(&c, "peerState")),
             ]));
         } else {
             rows.push(obj(vec![
@@ -615,7 +637,7 @@ fn text_lines(d: &Value, ask: Ask, o: &mut Out) -> Result<Exit, Raise> {
             } else {
                 ""
             };
-            o.line(&format!("  - {addr}{bound}   (remote){repair}{gone}"));
+            o.line(&format!("  - {addr}{bound}   (remote){repair}{gone}{}", peer_state_tag(&c)));
         } else {
             let flag = if at(&c, "reachable").is_none_or(py::truthy) {
                 ""

@@ -372,6 +372,8 @@ pub(crate) fn item_view(req: &PermissionRequest, spec: &ActionSpec) -> ItemView 
     values.extend(super::actions::owner_cards::card_values(spec.id, &ctx));
     // Where a queued message goes and how long it waited (0.47.1).
     values.extend(super::actions::fed_outbox_drop::card_values(spec.id, &ctx));
+    // The server an unpair or block card names (0.47.1).
+    values.extend(super::actions::federation_peer::card_values(spec.id, &ctx));
     let why_text = req.updated_why.clone().unwrap_or_else(|| req.why.clone());
     let answer = decision_of(req).map(|d| AnswerView {
         decision: d.to_string(),

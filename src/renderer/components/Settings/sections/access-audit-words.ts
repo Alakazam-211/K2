@@ -249,6 +249,13 @@ export function auditWhat(ev: AuthAuditEvent): string {
       return ticketsWhat(ev.outcome) ?? SOMETHING
     case 'org_chart.switch':
       return orgChartWhat(ev.outcome) ?? SOMETHING
+    // 0.47.1: a server paired with this one (k2 connections unpair|block|unblock).
+    case 'federation-peer-unpair':
+      return 'unpaired a server paired with this one'
+    case 'federation-peer-block':
+      return 'blocked a server paired with this one'
+    case 'federation-peer-unblock':
+      return 'unblocked a server'
     default:
       return PERMISSION_WHAT[ev.event] ?? SOMETHING
   }
@@ -270,6 +277,8 @@ const ACTION_WORDS: Record<string, string> = {
   'compute.node.pinned-only': 'switch a compute node’s pinned jobs only mode',
   'compute.node.remove': 'remove a compute machine',
   'fed.outbox.drop': 'drop a queued message to another server',
+  'federation.peer-unpair': 'unpair a server paired with this one',
+  'federation.peer-block': 'block a server paired with this one',
   'compute.packages': 'install packages on compute nodes',
   'compute.packages-policy': 'change the compute package rules',
   'compute.git-access': 'reach git from compute jobs',
@@ -498,6 +507,9 @@ const EVENT_WORDS: Record<string, string> = {
   'product-feedback-settings': 'Send feedback settings',
   'tickets-settings': 'Ticket rules',
   'org_chart.switch': 'Org Chart switch',
+  'federation-peer-unpair': 'Server unpaired',
+  'federation-peer-block': 'Server blocked',
+  'federation-peer-unblock': 'Server unblocked',
 }
 
 const CLIENT_WORDS: Record<string, string> = {

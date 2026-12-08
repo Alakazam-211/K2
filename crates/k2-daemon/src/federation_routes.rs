@@ -495,6 +495,12 @@ pub fn handle_inbound(body: &[u8]) -> CliResponse {
         }
     };
 
+    // 0.47.1: an unpair or block that finished after the gate above:
+    // nothing is delivered (`federation_peer_revoke`).
+    if let Some(cut) = crate::federation_peer_revoke::inbound_cut(&ingested.peer_fingerprint) {
+        return cut;
+    }
+
     // ── IDEMPOTENCY GATE — durable per-peer msg_uuid dedupe ──
     // The outbox drain is at-least-once: a delivery whose RESPONSE was lost
     // gets re-dialed (possibly re-sealed with a fresh nonce, so the
@@ -1026,6 +1032,20 @@ pub(crate) fn ingress_code(e: &ingress::IngressError) -> &'static str {
 }
 
 pub(crate) fn ingress_reject(e: ingress::IngressError) -> CliResponse {
+    // 0.47.1: an unknown or untrusted sender (never paired, unpaired or
+    // blocked: the same answer for each) is told so in words, with a code.
+    if matches!(e, ingress::IngressError::UnknownPeer | ingress::IngressError::NotTrusted) {
+        return CliResponse {
+            status: "403 Forbidden",
+            content_type: "application/json",
+            body: serde_json::json!({
+                "error": e.to_string(),
+                "code": ingress_code(&e),
+                "hint": "this server does not take requests from yours: it is not paired with it (never, or its owner unpaired it), or its owner blocked it. Ask that server's owner.",
+            })
+            .to_string(),
+        };
+    }
     let status = match e {
         ingress::IngressError::UnknownPeer | ingress::IngressError::NotTrusted | ingress::IngressError::CapabilityDenied => {
             "403 Forbidden"
@@ -1472,6 +1492,9 @@ fn handle_send_inner(body: &[u8], deadline: std::time::Instant, out: &mut Option
         Some(p) => p.clone(),
         None => return json_err("404 Not Found", format!("no pinned peer matches '{peer_sel}'")),
     };
+    if peer.trust == k2_core::federation::PeerTrust::Blocked {
+        return crate::federation_peer_revoke::blocked_send_refusal(&peer);
+    }
     if peer.trust != k2_core::federation::PeerTrust::Trusted {
         return json_err(
             "403 Forbidden",
@@ -1853,6 +1876,10 @@ pub(crate) fn post_with_retries(
     let left_may_retry = crate::federation_retry::peer_dedupes(peer_fp);
     let reached = std::cell::Cell::new(false);
     run("message send", deadline, |attempt, cap| {
+        // 0.47.1: unpaired or blocked while sending: no further try.
+        if let Some(why) = crate::federation_peer_revoke::send_cut(peer_fp) {
+            return Step::Stop(why);
+        }
         // The first try sends the bytes as sealed (and queued); a retry
         // reseals them: the receiver burned the first nonce at its gate.
         let bytes = if attempt == 1 {
@@ -2509,6 +2536,8 @@ pub fn handle_peers() -> CliResponse {
                 "pairing_version": p.pairing_version,
                 "repair_recommended": p.pairing_version
                     < k2_core::federation::pairing_v2::PAIRING_VERSION,
+                // 0.47.1: who blocked it and when (blocked servers only).
+                "blocked": p.block.as_ref().map(|b| serde_json::json!({ "at": b.at.to_rfc3339(), "by": b.by })),
             })
         })
         .collect();

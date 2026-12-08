@@ -153,6 +153,12 @@ fn in_flight() -> &'static Mutex<HashSet<String>> {
     S.get_or_init(|| Mutex::new(HashSet::new()))
 }
 
+/// Whether a drain of `fp` is running now (0.47.1: an unpair or block
+/// leaves that drain's queue to it, `federation_peer_revoke`).
+pub(crate) fn draining(fp: &str) -> bool {
+    in_flight().lock().unwrap_or_else(|p| p.into_inner()).contains(fp)
+}
+
 /// RAII single-flight claim on a peer's drain. `acquire` returns `None` when
 /// another drain of the SAME peer is already running (the caller skips —
 /// every trigger funnels here, so triggers can never stack dials).
@@ -269,7 +275,14 @@ pub enum DrainOutcome {
 /// Drain one peer's queue, oldest-first, stopping at the first retryable
 /// failure. Blocking (network I/O) — call from a blocking context.
 pub fn drain_peer(fp: &str) -> DrainOutcome {
-    drain_peer_with(fp, post_inbound_status)
+    // 0.47.1: a blocked or unpaired server's queue is refused here, before
+    // and after the run, and the run stops dialing it the moment it is
+    // (`federation_peer_revoke`).
+    if let Some(out) = crate::federation_peer_revoke::refuse_drain(fp) {
+        return out;
+    }
+    let out = drain_peer_with(fp, |base, bytes| crate::federation_peer_revoke::drain_dial(fp, base, bytes));
+    crate::federation_peer_revoke::refuse_drain(fp).unwrap_or(out)
 }
 
 /// [`drain_peer`] with the dial given: `post(base, envelope)` answers the

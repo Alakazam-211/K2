@@ -69,6 +69,7 @@ ci.sh
 job.sh
 migrate.sh
 usage.sh
+connections-peer.sh
 connect.sh
 clone.sh
 users-phones.sh

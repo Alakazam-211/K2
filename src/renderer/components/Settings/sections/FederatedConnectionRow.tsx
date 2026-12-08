@@ -9,6 +9,13 @@ import { remoteConnectionGoneNote } from '@/lib/federation-gone'
 import { Button } from '@/components/ui'
 import { useTip } from '@/lib/tip'
 
+/** 0.47.1: why a row's server says blocked or not paired. */
+function peerStateTip(entry: RemoteConnectionEntry): string | undefined {
+  if (entry.peerState === 'blocked') return `${entry.host} is blocked on this server: nothing goes to it until the owner or an admin unblocks it`
+  if (entry.peerState === 'unpaired') return `${entry.host} is not paired with this server, so messages to it fail`
+  return undefined
+}
+
 export function FederatedConnectionRow({
   entry,
   canReAdd,
@@ -49,8 +56,12 @@ export function FederatedConnectionRow({
           </span>
         )}
       </span>
-      <span className="type-section text-[var(--color-text-secondary)] uppercase tracking-wider">
-        {gone ? 'gone' : 'paired'}
+      <span
+        data-peer-state={entry.peerState}
+        className={`type-section uppercase tracking-wider ${entry.peerState === 'blocked' ? 'text-[var(--color-status-error-text)]' : 'text-[var(--color-text-secondary)]'}`}
+        title={tip(peerStateTip(entry))}
+      >
+        {gone ? 'gone' : entry.peerState === 'blocked' ? 'blocked' : entry.peerState === 'unpaired' ? 'not paired' : 'paired'}
       </span>
       {gone && canReAdd && (
         <Button

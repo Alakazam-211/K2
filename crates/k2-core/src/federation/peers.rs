@@ -108,6 +108,21 @@ pub struct FederationPeer {
     /// exchanging messages.
     #[serde(default = "pairing_version_v1")]
     pub pairing_version: u32,
+    /// Who blocked this peer and when (0.47.1, [`super::revoke`]); `None`
+    /// unless the trust is [`PeerTrust::Blocked`] by that action. Additive
+    /// (serde default); STORE_VERSION stays 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block: Option<PeerBlock>,
+}
+
+/// A block an owner or admin put on a peer ([`super::revoke::block`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PeerBlock {
+    pub at: DateTime<Utc>,
+    /// `owner-token` or `user:<name>`; with `askedBy` from a card.
+    pub by: String,
+    /// The trust it had before, which unblock gives back.
+    pub trust_before: PeerTrust,
 }
 
 fn pairing_version_v1() -> u32 {
@@ -138,6 +153,7 @@ impl FederationPeer {
             address_seq: 0,
             address_updated_at: None,
             pairing_version: super::pairing_v2::PAIRING_VERSION,
+            block: None,
         })
     }
 

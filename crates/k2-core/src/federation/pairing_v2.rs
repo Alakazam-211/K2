@@ -160,6 +160,23 @@ static RESPONDERS: Mutex<Option<HashMap<(String, String), ResponderSession>>> = 
 /// Keyed by (local fp, peer fp).
 static CONFIRMS: Mutex<Option<HashMap<(String, String), PendingConfirm>>> = Mutex::new(None);
 
+/// Drop every pairing step still waiting on `peer_fp` (a responder step
+/// and a code waiting for its confirm), so a block or an unpair also ends
+/// a pairing that is half done (0.47.1). Returns how many were dropped.
+pub fn forget_peer(peer_fp: &str) -> usize {
+    let r = with_map(&RESPONDERS, |m| {
+        let before = m.len();
+        m.retain(|(_, fp), _| fp != peer_fp);
+        before - m.len()
+    });
+    let c = with_map(&CONFIRMS, |m| {
+        let before = m.len();
+        m.retain(|(_, fp), _| fp != peer_fp);
+        before - m.len()
+    });
+    r + c
+}
+
 fn expired(created: DateTime<Utc>, now: DateTime<Utc>) -> bool {
     now - created >= Duration::seconds(sas::NONCE_TTL_SECS) || created > now + Duration::seconds(60)
 }

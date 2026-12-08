@@ -220,6 +220,10 @@ pub enum ParamKind {
     /// workspace's: `db.read db=` (0.46.17). Never a DSN or a credential;
     /// the card names the database, its owner workspace and its id.
     Database,
+    /// A server paired with this one (a federation peer), by host, label,
+    /// subdomain or fingerprint: `federation.peer-block peer=` (0.47.1). Its
+    /// fingerprint is pinned at the ask, so a re-keyed server is a new ask.
+    Peer,
 }
 
 /// One value an action takes (`key=value` on the CLI).

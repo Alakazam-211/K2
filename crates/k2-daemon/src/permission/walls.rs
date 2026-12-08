@@ -435,6 +435,9 @@ pub(crate) const V1_ACTIONS: &[&str] = &[
     // 0.47.1 agent sudo: the owner runs one exact root command for an
     // unfenced agent, once (`sudo <command>`, not a package install).
     "sudo.run",
+    // 0.47.1 (Kessel Steward): unpair or block a paired server.
+    "federation.peer-unpair",
+    "federation.peer-block",
 ];
 
 /// `git.land`: the sidecar and its branch tip the refusal names.
@@ -536,6 +539,9 @@ const OUTBOX_DROP_ROW: Row = Row {
     ..row(ask("fed.outbox.drop", Floor::Admin), code(403, "owner_only"), crate::federation_outbox::DROP_ROUTE, POST)
 };
 
+/// `federation.peer-*` (0.47.1): the server the refused body named.
+const PEER_PARAMS: &[(&str, &[ParamFrom])] = &[("peer", &[ParamFrom::Body("/peer")])];
+
 /// `k2 settings set ciPreview true`'s body (0.46.17), and its route.
 const CI_PREVIEW_ON: &[(&str, &str)] = &[("/ciPreview", "true")];
 const CI_SETTINGS_ROUTE: &str = super::actions::ci_preview::SETTINGS_ROUTE;
@@ -632,6 +638,10 @@ pub(crate) const ROWS: &[Row] = &[
     // 0.47.1: `k2 fed outbox drop <id>` refuses every agent passport; it
     // asks for its own card with the id it sent.
     OUTBOX_DROP_ROW,
+    // 0.47.1: unpair or block a paired server, the server the body named.
+    Row { params: PEER_PARAMS, ..row(ask("federation.peer-unpair", Floor::Admin), code(403, "owner_only"), crate::federation_peer_revoke::UNPAIR_ROUTE, POST) },
+    Row { params: PEER_PARAMS, ..row(ask("federation.peer-block", Floor::Admin), code(403, "owner_only"), crate::federation_peer_revoke::BLOCK_ROUTE, POST) },
+    row(Target::Cannot { r#where: super::actions::federation_peer::UNBLOCK_WHERE }, code(403, "owner_only"), crate::federation_peer_revoke::UNBLOCK_ROUTE, POST),
     // 0.46.18: `k2 compute node pinned-only <node> on|off` refuses every
     // agent, a compute manager too, so compute.manage (the row above) was
     // no answer ("already on", and still refused). It asks for its own
@@ -2126,6 +2136,8 @@ mod tests {
             (403, "POST", "/cli/compute/grants/revoke", vec![], None, json!({"error":{"code":"owner_only"}}), "compute.use"),
             // 0.46.18: an agent's `k2 compute node pinned-only <node> on|off`.
             (403, "POST", "/cli/compute/nodes/pinned-only", vec![], Some(json!({"node":"rig4","on":true})), json!({"error":{"code":"owner_only","hint":"x"}}), "compute.node.pinned-only"),
+            (403, "POST", "/cli/federation/peers/unpair", vec![], Some(json!({"peer":"partner.k2.dev"})), json!({"error":{"code":"owner_only"}}), "federation.peer-unpair"),
+            (403, "POST", "/cli/federation/peers/block", vec![], Some(json!({"peer":"partner.k2.dev"})), json!({"error":{"code":"owner_only"}}), "federation.peer-block"),
             (403, "POST", "/cli/compute/nodes/pinned-only", vec![], Some(json!({"node":"rig4","on":false})), json!({"error":{"code":"owner_only","hint":"x"}}), "compute.node.pinned-only"),
             // 0.46.20: an agent's `k2 compute node remove <node>`.
             (403, "POST", "/cli/compute/nodes/remove", vec![], Some(json!({"node":"rig4"})), json!({"error":{"code":"owner_only","hint":"x"}}), "compute.node.remove"),
@@ -3047,7 +3059,7 @@ mod tests {
                 "{code} is machine-only and can't also be a wall"
             );
         }
-        assert_eq!(V1_ACTIONS.len(), 118);
+        assert_eq!(V1_ACTIONS.len(), 120);
         let mut seen = std::collections::HashSet::new();
         for a in V1_ACTIONS {
             assert!(seen.insert(*a), "{a} is listed twice in V1_ACTIONS");

@@ -528,6 +528,23 @@ pub fn host_has_trusted_peer(host: &str) -> bool {
     trusted_peer_fingerprint_for_host(host).is_some()
 }
 
+/// `peerState` of a saved connection to another server (0.47.1):
+/// `blocked` when its server is blocked here, `unpaired` when no server
+/// is paired for it (the bound fingerprint is gone, or none matches the
+/// host), else `None`. An unreadable peer store says nothing.
+pub fn remote_peer_state(peer_fp: Option<&str>, host: &str) -> Option<&'static str> {
+    use crate::federation::{PeerStore, PeerTrust};
+    let store = PeerStore::load().ok()?;
+    let peer = peer_fp
+        .and_then(|fp| store.get(fp))
+        .or_else(|| store.list().iter().find(|p| host_matches_peer(host, p)));
+    match peer.map(|p| p.trust) {
+        None => Some("unpaired"),
+        Some(PeerTrust::Blocked) => Some("blocked"),
+        Some(_) => None,
+    }
+}
+
 /// Fingerprint of the **Trusted** peer whose subdomain routes to `host`, if
 /// any. Used to bind `workspace_remote_connections.peer_fingerprint` on
 /// create / reconcile (GH #13). Fails CLOSED on unreadable peer store.
@@ -944,8 +961,12 @@ fn connections_unchecked(
                         })
                     })
                 });
+                // 0.47.1: the server is blocked here, or not paired (never,
+                // or unpaired): sends to it are refused.
+                let peer_state = remote_peer_state(peer_fp.as_deref(), &r.host);
                 connections.push(serde_json::json!({
                     "repairRecommended": repair_recommended,
+                    "peerState": peer_state,
                     "remote": true,
                     "address": address,
                     "host": r.host,

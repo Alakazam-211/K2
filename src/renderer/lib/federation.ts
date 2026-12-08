@@ -1273,6 +1273,9 @@ export interface RemoteConnectionEntry {
    *  `remote_workspace_gone` until an owner or admin re-adds it. False on a
    *  daemon that doesn't send the field. */
   gone: boolean
+  /** 0.47.1 (`peerState`): its server is blocked here, or not paired (never,
+   *  or unpaired). Absent when paired, and on an older daemon. */
+  peerState?: 'blocked' | 'unpaired'
 }
 
 export { remoteConnectionGoneNote, canReAddGoneConnection } from './federation-gone'
@@ -1347,6 +1350,7 @@ export async function listRemoteConnections(
         host: typeof c.host === 'string' ? c.host : '',
         agent: typeof c.agent === 'string' ? c.agent : '',
         gone: c.remoteWorkspaceGone === true,
+        ...(c.peerState === 'blocked' || c.peerState === 'unpaired' ? { peerState: c.peerState } : {}),
       }))
   } catch {
     return []

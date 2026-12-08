@@ -152,3 +152,18 @@ describe('vault-grant-compute', () => {
     expect(actionWords('vault.grant-compute')).toBe('give its compute jobs a secret')
   })
 })
+
+describe('federation-peer-*', () => {
+  it('an unpair, a block and an unblock read as sentences, and the cards name what they ask', () => {
+    expect(auditWhat(ev('federation-peer-unpair', 'ok peer=partner.k2.dev fp=0123456789abcdef queuedRefused=0'))).toBe(
+      'unpaired a server paired with this one',
+    )
+    expect(
+      auditWhat(ev('federation-peer-block', 'ok peer=partner.k2.dev fp=0123456789abcdef queuedRefused=2 askedBy=agent:b via=permission-card')),
+    ).toBe('blocked a server paired with this one')
+    expect(auditWhat(ev('federation-peer-unblock', 'ok peer=partner.k2.dev fp=0123456789abcdef queuedRefused=0'))).toBe('unblocked a server')
+    expect(field(ev('federation-peer-block', 'ok'), 'What')).toBe('Server blocked')
+    expect(actionWords('federation.peer-block')).toBe('block a server paired with this one')
+    expect(actionWords('federation.peer-unpair')).toBe('unpair a server paired with this one')
+  })
+})

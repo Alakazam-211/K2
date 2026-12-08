@@ -42,7 +42,8 @@ fn the_shell_s_lines() {
 }
 
 /// `cmd_connections`'s case has exactly the arms `run` knows (`list`,
-/// `add`, `remove`, `*`), and its `*` arm prints [`UNKNOWN`] and exits 1.
+/// `add`, `remove`, `*`) and the shell's own (`unpair|block|unblock`,
+/// [`VERBS`]), and its `*` arm prints [`UNKNOWN`] and exits 1.
 #[test]
 fn the_shell_s_arms() {
     let text = source("usage.sh");
@@ -55,11 +56,14 @@ fn the_shell_s_arms() {
         .filter_map(|l| l.strip_prefix("        "))
         .filter(|l| {
             l.strip_suffix(')').is_some_and(|w| {
-                !w.is_empty() && w.chars().all(|c| c.is_ascii_lowercase() || c == '*')
+                !w.is_empty() && w.chars().all(|c| c.is_ascii_lowercase() || c == '*' || c == '|')
             })
         })
         .collect();
-    assert_eq!(arms, ["list)", "add)", "remove)", "*)"]);
+    assert_eq!(arms, ["list)", "add)", "remove)", "unpair|block|unblock)", "*)"]);
+    let shells: Vec<&str> = VERBS.iter().flat_map(|v| v.words.iter().copied()).collect();
+    assert_eq!(shells, ["unpair", "block", "unblock"]);
+    assert!(VERBS.iter().all(|v| v.owner == crate::route::Owner::Bash));
     let star = &body[body.find("\n        *)\n").expect("the * arm")..];
     let echoes: Vec<&str> = star
         .lines()
@@ -138,7 +142,6 @@ fn the_python() {
             "if display and display.strip().lower() != handle.strip().lower():",
         ),
         (108, "bound += ' (%s)' % display"),
-        (112, "print('  - %s%s   (remote)%s%s' % (addr, bound, repair, gone))"),
         (114, "flag = '' if c.get('reachable', True) else '  [UNREACHABLE — project missing or path gone]'"),
         (115, "print('  - %s%s' % (c.get('projectName', '?'), flag))"),
         (122, "print('People on this host (humans — not workspace-agents; do not k2 msg):')"),
@@ -149,6 +152,10 @@ fn the_python() {
         // The shell's line as this brand's copy says it.
         assert_eq!(at(n), crate::shell_words::of(text), "line {n}");
     }
+    let line_112 = format!(
+        "print('  - %s%s   (remote)%s%s%s' % (addr, bound, repair, gone, '{PEER_BLOCKED}' if c.get('peerState') == 'blocked' else '{PEER_UNPAIRED}' if c.get('peerState') == 'unpaired' else ''))"
+    );
+    assert_eq!(at(112), crate::shell_words::of(&line_112), "line 112");
     assert!(at(109).ends_with("'  [older pairing code: messages still work; re-pair recommended]' if c.get('repairRecommended') else ''"));
     assert!(at(111).ends_with("'  [GONE: that workspace is no longer on the host; handles are never reused, so this connection stays closed until your human adds it again]' if c.get('remoteWorkspaceGone') else ''"));
     assert!(at(89).starts_with("print('  %s %-16s %-9s %-7s %-8s %s' % ('*' if r.get('you') else ' ', r.get('address') or r.get('handle') or '-',"));
@@ -270,6 +277,9 @@ fn the_text_form() {
         {"projectName":"gone","reachable":false},
         {"remote":true,"agent":"seoca","host":"quahog.example","remoteWorkspaceId":"r1","handle":"quahog-site","displayName":"Quahog Site","repairRecommended":true},
         {"remote":true,"address":"x::y.example","remoteWorkspaceId":"r2","handle":"h","displayName":" H ","remoteWorkspaceGone":true},
+        {"remote":true,"address":"b::peer.example","peerState":"blocked"},
+        {"remote":true,"address":"u::old.example","peerState":"unpaired"},
+        {"remote":true,"address":"p::new.example","peerState":["blocked"]},
         {"remote":true}]}"#;
     let r = text(body);
     assert_eq!(r.exit, Exit::Ok);
@@ -285,6 +295,9 @@ fn the_text_form() {
         "  - gone  [UNREACHABLE \u{2014} project missing or path gone]".to_string(),
         "  - seoca::quahog.example \u{2192} quahog-site (Quahog Site)   (remote)  [older pairing code: messages still work; re-pair recommended]".to_string(),
         "  - x::y.example \u{2192} h   (remote)  [GONE: that workspace is no longer on the host; handles are never reused, so this connection stays closed until your human adds it again]".to_string(),
+        format!("  - b::peer.example   (remote){PEER_BLOCKED}"),
+        format!("  - u::old.example   (remote){PEER_UNPAIRED}"),
+        "  - p::new.example   (remote)".to_string(),
         "  - ?::?   (remote)".to_string(),
         "These are workspace-agents you can k2 msg. Humans on this box are not listed \u{2014} k2 connections list --users (do not k2 msg those names).".to_string(),
     ];
@@ -357,7 +370,7 @@ fn the_json_form() {
     };
     let body = r#"{"workspace":{"name":"w","projectId":"p1"},"connections":[
         {"projectName":"","name":"n","id":"i","reachable":0},
-        {"remote":true,"agent":"a","host":"h.example","handle":"é","remoteWorkspaceGone":1}],
+        {"remote":true,"agent":"a","host":"h.example","handle":"é","remoteWorkspaceGone":1,"peerState":"blocked"}],
         "users":[{"username":"u","firstName":null},3],"thisWorkspace":null}"#;
     let r = reader(body.as_bytes(), ask);
     assert_eq!(r.exit, Exit::Ok);
@@ -366,7 +379,7 @@ fn the_json_form() {
         concat!(
             r#"{"ok":true,"workspace":{"name":"w","path":"","id":"p1"},"connections":["#,
             r#"{"name":"n","kind":"local","projectId":"i","reachable":0},"#,
-            r#"{"name":"a::h.example","kind":"remote","address":"a::h.example","agent":"a","host":"h.example","remoteWorkspaceId":null,"handle":"é","displayName":null,"remoteWorkspaceGone":true}],"#,
+            r#"{"name":"a::h.example","kind":"remote","address":"a::h.example","agent":"a","host":"h.example","remoteWorkspaceId":null,"handle":"é","displayName":null,"remoteWorkspaceGone":true,"peerState":"blocked"}],"#,
             r#""users":[{"username":"u","role":"","disabled":false,"firstName":null,"lastName":null,"displayName":"u"}],"thisWorkspace":null}"#,
             "\n"
         )

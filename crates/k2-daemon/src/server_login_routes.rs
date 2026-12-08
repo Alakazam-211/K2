@@ -12,10 +12,18 @@
 //! - **"Agents can use sudo without a password"** (Settings → General): the
 //!   truth is the drop-in (`login::NOPASSWD_PATH`); `login status` reads it.
 //!   Off by default; nothing turns it on by itself. On needs the owner:
-//!   the owner token or a K2 shell tab with `confirm: "yes"` (the CLI's
-//!   `--yes`), or an Owner login with the fresh owner confirm. Off removes
-//!   only K5's file; a NOPASSWD:ALL drop-in K5 didn't write stays, and the
-//!   answer names it (`stillGrantedBy`).
+//!   the owner token with `confirm: "yes"` (the CLI's `--yes`), or an
+//!   Owner login with the fresh owner confirm. Off removes only K5's file;
+//!   a NOPASSWD:ALL drop-in K5 didn't write stays, and the answer names it
+//!   (`stillGrantedBy`).
+//! - **A K2 shell tab** carries the role of the person who opened it
+//!   ([`crate::session_origin::opener`]), read again on every request: a
+//!   tab the owner token opened is the owner token; a tab an Owner login
+//!   opened is that login (so the switch's on needs its fresh owner
+//!   confirm); a tab an Admin or a Member opened, or one whose opener K5
+//!   doesn't know (it was open before the daemon restarted), changes
+//!   nothing (`owner_only`). `status` is a read with no secret in it, so
+//!   any valid credential reads it (an agent's `sudo` help uses it).
 
 use std::collections::HashMap;
 
@@ -80,18 +88,65 @@ pub fn too_large() -> CliResponse {
     no(413, "too_large", format!("a request here is at most {} KiB", MAX_BODY / 1024))
 }
 
-/// Who may change the server login: the owner token, a K2 shell tab (a
-/// person on this box), or an Owner login (`Some(username)`).
+/// Who may change the server login: the owner token or an Owner login
+/// (`Login(username)`), directly or through a K2 shell tab one of them
+/// opened.
+#[derive(Debug, PartialEq, Eq)]
 enum Owner {
     Token,
     Login(String),
 }
 
-fn owner_of(who: &Who) -> Option<Owner> {
+/// A shell tab whose opener isn't known (the answer's reason).
+const SHELL_OPENER_UNKNOWN: &str = concat!(
+    k2_core::product_name!(),
+    " can't tell who opened this shell tab (it was open before ",
+    k2_core::product_name!(),
+    " restarted): open a new tab and run it there"
+);
+
+/// The owner behind `who`, or why not (`""`: nothing more to say).
+fn owner_of(who: &Who) -> Result<Owner, &'static str> {
     match who {
-        Who::Owner | Who::Shell { .. } => Some(Owner::Token),
-        Who::Login { username, role: k2_core::connect_users::Role::Owner } => Some(Owner::Login(username.clone())),
-        _ => None,
+        Who::Owner => Ok(Owner::Token),
+        Who::Login { username, role: k2_core::connect_users::Role::Owner } => Ok(Owner::Login(username.clone())),
+        Who::Shell { session_id, .. } => shell_owner(shell_opener(session_id).as_deref(), &live_owner_login),
+        _ => Err(""),
+    }
+}
+
+/// Who opened the shell tab `session_id` (`owner` or `login:<username>`),
+/// as its own v2 spawn recorded it.
+fn shell_opener(session_id: &str) -> Option<String> {
+    k2_core::session::SessionId::parse(session_id.trim()).and_then(|id| crate::session_origin::opener(&id))
+}
+
+/// Is `username` a live (not disabled) Owner login right now?
+fn live_owner_login(username: &str) -> bool {
+    k2_core::connect_users::is_active_owner_or_admin(username)
+        && k2_core::connect_users::role_for_user(username) == Some(k2_core::connect_users::Role::Owner)
+}
+
+/// A K2 shell tab is the person who opened it
+/// ([`crate::session_origin::opener_of`]) with that login's role now: only
+/// the owner token's tab or a live Owner login's tab is the owner.
+fn shell_owner(opener: Option<&str>, is_owner_login: &dyn Fn(&str) -> bool) -> Result<Owner, &'static str> {
+    match opener {
+        Some("owner") => Ok(Owner::Token),
+        Some(o) => match o.strip_prefix("login:") {
+            Some(u) if !u.is_empty() && is_owner_login(u) => Ok(Owner::Login(u.to_string())),
+            _ => Err(""),
+        },
+        None => Err(SHELL_OPENER_UNKNOWN),
+    }
+}
+
+/// The `owner_only` refusal; `why` adds the reason when there is one.
+fn owner_only(base: &str, why: &str) -> CliResponse {
+    if why.is_empty() {
+        no(403, "owner_only", base)
+    } else {
+        no(403, "owner_only", format!("{base}. {why}"))
     }
 }
 
@@ -99,6 +154,8 @@ fn audit_user(who: &Who) -> String {
     match who {
         Who::Owner => "owner".into(),
         Who::Login { username, .. } => username.clone(),
+        // A shell tab: the tab and the person who opened it.
+        Who::Shell { session_id, .. } => format!("{} opened-by:{}", who.label(), shell_opener(session_id).as_deref().unwrap_or("unknown")),
         other => other.label(),
     }
 }
@@ -186,9 +243,9 @@ fn helper_gate(h: &dyn Host) -> Result<(), CliResponse> {
 
 fn setup(h: &dyn Host, who: &Who, v: &Value, rotate: bool, ingress: &str) -> CliResponse {
     let what = if rotate { "rotate" } else { "setup" };
-    if owner_of(who).is_none() {
+    if let Err(why) = owner_of(who) {
         audit(who, "refused", ingress, json!({ "change": what, "code": "owner_only" }));
-        return no(403, "owner_only", "only the server's owner sets the server login");
+        return owner_only("only the server's owner sets the server login", why);
     }
     if let Err(r) = helper_gate(h) {
         return r;
@@ -256,9 +313,12 @@ fn agents_nopasswd(h: &dyn Host, who: &Who, v: &Value, ingress: &str) -> CliResp
     let Some(on) = v.get("on").and_then(Value::as_bool) else {
         return no(400, "usage", "on: true or false");
     };
-    let Some(owner) = owner_of(who) else {
-        audit(who, "refused", ingress, json!({ "change": "agents-nopasswd", "on": on, "code": "owner_only" }));
-        return no(403, "owner_only", "only the server's owner changes whether agents may use sudo without a password");
+    let owner = match owner_of(who) {
+        Ok(o) => o,
+        Err(why) => {
+            audit(who, "refused", ingress, json!({ "change": "agents-nopasswd", "on": on, "code": "owner_only" }));
+            return owner_only("only the server's owner changes whether agents may use sudo without a password", why);
+        }
     };
     if on {
         match &owner {

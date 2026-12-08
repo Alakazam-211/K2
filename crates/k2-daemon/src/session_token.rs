@@ -1386,8 +1386,10 @@ pub(crate) fn on_agent_allow_list(path: &str) -> bool {
         // person) and answers an agent `desktop_people_only` ("It can't
         // be requested.") instead of a bare 403.
         // 0.47.1 agent sudo: an agent's `sudo` (its fence decides in the
-        // handler), and the server login (a K2 shell tab, a person, may
-        // change it; an agent's change is `owner_only` there).
+        // handler), and the server login (the handler decides: a K2 shell
+        // tab changes it only when the owner token or a live Owner login
+        // opened it, `server_login_routes::owner_of`; an agent's change, an
+        // Admin's or a Member's tab, is `owner_only` there).
         "/cli/sudo/run",
         "/cli/sudo/cancel",
         "/cli/sudo/status",

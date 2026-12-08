@@ -24,8 +24,29 @@ fn login_who(role: Role) -> Who {
     Who::Login { username: format!("sl{}", &uuid::Uuid::new_v4().simple().to_string()[..6]), role }
 }
 
+/// A K2 shell tab whose own v2 spawn recorded `opener` (`owner`,
+/// `login:<username>`); `None`: no opener recorded (a tab open before a
+/// daemon restart).
+fn shell_opened_by(opener: Option<&str>) -> Who {
+    let id = k2_core::session::SessionId::new();
+    if let Some(o) = opener {
+        crate::session_origin::record_opener(id, o, crate::session_origin::Door::V2Spawn);
+    }
+    Who::Shell { project_id: "ws-shell".into(), session_id: id.to_string() }
+}
+
+/// A shell tab the owner token opened (the owner's own K2 client).
 fn shell() -> Who {
-    Who::Shell { project_id: "ws-shell".into(), session_id: "sess-shell".into() }
+    shell_opened_by(Some("owner"))
+}
+
+/// A live Connect login at `role`, in the store (a shell tab's opener is
+/// looked up there).
+fn stored_login(role: Role) -> String {
+    let name = format!("sl{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+    k2_core::connect_users::add_user(&name, "password123").unwrap_or_else(|e| panic!("add {name}: {e}"));
+    k2_core::connect_users::set_role(&name, role).unwrap_or_else(|e| panic!("role {name}: {e}"));
+    name
 }
 
 fn audit_text() -> String {
@@ -161,4 +182,92 @@ fn the_passwords_are_32_characters_without_colon_or_space() {
         assert!(!p.contains(':') && !p.contains(' '), "{p}");
         assert!(seen.insert(p), "a repeat");
     }
+}
+
+/// Steward MUST 1: a K2 shell tab is the person who opened it, with that
+/// person's role now. A tab an Admin or a Member opened, a tab whose opener
+/// was demoted or disabled since, and a tab whose opener isn't known (open
+/// before a daemon restart) change nothing, verb by verb. The owner token's
+/// tab and a live Owner login's tab are the owner; the Owner login's tab
+/// turns the switch on only with that login's fresh owner confirm.
+#[test]
+fn a_shell_tab_carries_its_openers_role_on_every_change() {
+    let _db = k2_core::db::scoped_for_test();
+    let _e = env();
+    let _vault = crate::vault::ensure_test_vault();
+    let (h, _g) = use_host(FakeHost::new());
+    let admin = stored_login(Role::Admin);
+    let member = stored_login(Role::Member);
+    let demoted = stored_login(Role::Owner);
+    let disabled = stored_login(Role::Owner);
+    let owner = stored_login(Role::Owner);
+    // Their tabs were opened while they were owners.
+    let demoted_tab = shell_opened_by(Some(&format!("login:{demoted}")));
+    let disabled_tab = shell_opened_by(Some(&format!("login:{disabled}")));
+    k2_core::connect_users::set_role(&demoted, Role::Admin).expect("demote");
+    k2_core::connect_users::set_disabled(&disabled, true).expect("disable");
+    let verbs = [
+        ("setup", SETUP, json!({ "sudoRule": true })),
+        ("rotate", ROTATE, json!({})),
+        ("agents-nopasswd on", AGENTS_NOPASSWD, json!({ "on": true, "confirm": "yes" })),
+        ("agents-nopasswd off", AGENTS_NOPASSWD, json!({ "on": false })),
+    ];
+    let refused = [
+        ("an Admin's tab", shell_opened_by(Some(&format!("login:{admin}")))),
+        ("a Member's tab", shell_opened_by(Some(&format!("login:{member}")))),
+        ("a demoted owner's tab", demoted_tab),
+        ("a disabled owner's tab", disabled_tab),
+        ("a removed login's tab", shell_opened_by(Some("login:no-such-login"))),
+        ("an unknown opener's tab", shell_opened_by(None)),
+        ("a tab with no session id", Who::Shell { project_id: "ws-shell".into(), session_id: String::new() }),
+    ];
+    for (tab, who) in &refused {
+        for (verb, path, body) in &verbs {
+            let (s, v) = call(who, path, body.clone());
+            assert_eq!((s, &v["code"]), (403, &json!("owner_only")), "{tab} {verb}: {v}");
+        }
+    }
+    let (_, v) = call(&refused[5].1, SETUP, json!({}));
+    assert!(v["message"].as_str().unwrap().contains("open a new tab"), "the unknown opener is told how: {v}");
+    assert!(h.changes().is_empty(), "nothing changed: {:?}", h.changes());
+    let r = rows(AUDIT_EVENT);
+    let named = format!("opened-by:login:{admin}");
+    assert!(r.iter().any(|x| x.to_string().contains("refused") && x.to_string().contains(&named)), "the refusal names the opener: {r:?}");
+    // status is a read: any of them reads it.
+    let (s, v) = call(&refused[0].1, STATUS, json!({}));
+    assert_eq!((s, &v["helper"]), (200, &json!(true)), "{v}");
+
+    // The owner token's tab: every verb (the switch with its yes).
+    let tab = shell();
+    for (verb, path, body) in &verbs {
+        let (s, v) = call(&tab, path, body.clone());
+        assert_eq!(s, 200, "the owner token's tab {verb}: {v}");
+    }
+    // A live Owner login's tab: setup and rotate; the switch's on needs that
+    // login's fresh owner confirm (the body's yes is not enough), off doesn't.
+    let tab = shell_opened_by(Some(&format!("login:{owner}")));
+    for (verb, path, body) in &verbs[..2] {
+        let (s, v) = call(&tab, path, body.clone());
+        assert_eq!(s, 200, "an Owner login's tab {verb}: {v}");
+    }
+    let n = h.changes().len();
+    // (A token that isn't one: never this computer's own prompt in a test.)
+    let (s, v) = call(&tab, AGENTS_NOPASSWD, json!({ "on": true, "confirm": "yes", "confirmToken": "not-a-token" }));
+    assert_eq!(s, 403, "{v}");
+    assert_eq!(v["confirm"]["action"], json!(crate::vault_routes::presence::AGENTS_NOPASSWD), "{v}");
+    assert_eq!(h.changes().len(), n, "no confirm, no change");
+    let (s, v) = call(&tab, AGENTS_NOPASSWD, json!({ "on": false }));
+    assert_eq!(s, 200, "{v}");
+}
+
+/// The opener rule on its own: only `owner` and a live Owner login.
+#[test]
+fn shell_owner_is_the_owner_token_or_a_live_owner_login() {
+    let owners = |u: &str| u == "olga";
+    assert_eq!(shell_owner(Some("owner"), &owners), Ok(Owner::Token));
+    assert_eq!(shell_owner(Some("login:olga"), &owners), Ok(Owner::Login("olga".into())));
+    for o in ["login:ada", "login:", "olga", "Owner", "owner ", "agent:olga", ""] {
+        assert_eq!(shell_owner(Some(o), &owners), Err(""), "{o:?}");
+    }
+    assert_eq!(shell_owner(None, &owners), Err(SHELL_OPENER_UNKNOWN));
 }

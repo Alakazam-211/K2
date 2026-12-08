@@ -163,12 +163,8 @@ pub fn fill_status(v: &mut Value, id: &str, screen: &str) {
 fn status_reply(p: &Principal, req: &Req<'_>, id: &str) -> CliResponse {
     let params = std::collections::HashMap::from([("desktop".to_string(), id.to_string())]);
     let r = Req { path: "/cli/desktop/status", is_post: false, body: b"", params: &params, ingress: req.ingress, ip: req.ip, token: req.token };
-    let who = match p {
-        Principal::OwnerToken => crate::compute_routes::Who::Owner,
-        Principal::Shell => crate::compute_routes::Who::Shell { project_id: String::new(), session_id: String::new() },
-        Principal::Login { username, role } => crate::compute_routes::Who::Login { username: username.clone(), role: *role },
-    };
-    super::routes::handle(&who, &r)
+    // The person already placed (a shell tab as its opener): status only.
+    super::routes::handle_as(p.clone(), false, &r)
 }
 
 fn size_of(body: &Value) -> Result<Option<Size>, CliResponse> {

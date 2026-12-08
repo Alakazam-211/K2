@@ -92,8 +92,20 @@ fn login(name: &str, role: Role) -> Who {
     Who::Login { username: name.into(), role }
 }
 
+/// A K2 shell tab the owner token opened (the owner's own app).
 fn shell() -> Who {
-    Who::Shell { project_id: "p-shell".into(), session_id: "s-shell".into() }
+    shell_opened_by(Some("owner"))
+}
+
+/// A K2 shell tab whose own v2 spawn recorded `opener` (`owner`,
+/// `login:<username>`); `None`: no opener recorded (a tab open before a
+/// daemon restart).
+fn shell_opened_by(opener: Option<&str>) -> Who {
+    let id = k2_core::session::SessionId::new();
+    if let Some(o) = opener {
+        crate::session_origin::record_opener(id, o, crate::session_origin::Door::V2Spawn);
+    }
+    Who::Shell { project_id: "p-shell".into(), session_id: id.to_string() }
 }
 
 fn agent() -> Who {
@@ -1338,4 +1350,120 @@ fn a_desktop_grant_from_the_owner_token_needs_no_check_and_never_a_passport() {
     }
     let (s, v) = call(&owner, "/cli/desktop/grant", json!({"user": "mel"}));
     assert_eq!(s, 200, "an Owner login: {v}");
+}
+
+// ── a shell tab acts with its opener's role ──────────────────────────
+
+/// The Owner-floor verbs, each with a body (the role check comes first).
+fn owner_verbs() -> Vec<(&'static str, Value)> {
+    vec![
+        ("/cli/desktop/enable", json!({})),
+        ("/cli/desktop/disable", json!({})),
+        ("/cli/desktop/policy", json!({"hideApps": []})),
+        ("/cli/desktop/revoke", json!({"user": "mel"})),
+        ("/cli/desktop/kick", json!({"user": "mel"})),
+        ("/cli/desktop/viewers", json!({})),
+        ("/cli/desktop/grants", json!({})),
+        ("/cli/desktop/audit", json!({})),
+        ("/cli/desktop/ask", json!({})),
+        ("/cli/desktop/grant", json!({"user": "mel"})),
+    ]
+}
+
+/// Mark the shell tab `who` as started fenced (Linux, its workspace's fence
+/// on): that session can't read the owner's token files, so the route's
+/// check is what stands between it and the owner's verbs.
+fn fenced(who: Who) -> Who {
+    let Who::Shell { session_id, .. } = &who else { panic!("not a shell tab: {who:?}") };
+    let id = k2_core::session::SessionId::parse(session_id).unwrap_or_else(|| panic!("not a session id: {session_id}"));
+    crate::session_fence::record(id, true);
+    assert!(crate::session_fence::started_fenced(&id), "recorded fenced");
+    who
+}
+
+/// The tabs that are not the owner: an Admin's (also fenced), a Member's,
+/// an Owner's since demoted or disabled, a removed login's, and one whose
+/// opener isn't known (open before a restart). Logins: ann (Admin), mel
+/// (Member), dee and dis (Owners, then demoted and disabled), oona (Owner).
+fn tabs_that_are_not_the_owner() -> Vec<(&'static str, Who)> {
+    login("mel", Role::Member);
+    login("ann", Role::Admin);
+    login("dee", Role::Owner);
+    login("dis", Role::Owner);
+    login("oona", Role::Owner);
+    // Opened while they were Owners.
+    let demoted = shell_opened_by(Some("login:dee"));
+    let disabled = shell_opened_by(Some("login:dis"));
+    connect_users::set_role("dee", Role::Admin).expect("demote dee");
+    connect_users::set_disabled("dis", true).expect("disable dis");
+    vec![
+        ("an Admin's tab", shell_opened_by(Some("login:ann"))),
+        ("a fenced Admin's tab", fenced(shell_opened_by(Some("login:ann")))),
+        ("a Member's tab", shell_opened_by(Some("login:mel"))),
+        ("a demoted Owner's tab", demoted),
+        ("a disabled Owner's tab", disabled),
+        ("a removed login's tab", shell_opened_by(Some("login:nobody"))),
+        ("an unknown opener's tab", shell_opened_by(None)),
+    ]
+}
+
+/// A K2 shell tab acts with its opener's role, read on every request: the
+/// owner token's tab is the owner at this computer; an Owner login's tab is
+/// that Owner (and, being a passport, never grants a view of the screen); a
+/// tab any other login opened, a tab whose opener lost the role or can't
+/// sign in, and a tab whose opener isn't known get `owner_only` on every
+/// Owner verb, fenced or not, and nothing changes. Bite: give every shell
+/// tab the owner's place in `principal` and the Admin's tabs turn Remote
+/// desktop on.
+#[test]
+fn a_shell_tab_acts_with_its_openers_role_on_the_owner_verbs() {
+    let e = env();
+    // No local check answers (the owner token itself would need one to
+    // turn the switch on).
+    let _c = Check::answers(None, false);
+    let refused = tabs_that_are_not_the_owner();
+    for ingress in ["cell", "loopback"] {
+        for (tab, who) in &refused {
+            for (path, body) in owner_verbs() {
+                let (s, v) = call_at(who, path, body, ingress);
+                assert_eq!((s, code(&v)), (403, "owner_only"), "{tab} {path} ({ingress}): {v}");
+            }
+        }
+    }
+    assert!(!store::is_enabled(CONSOLE).unwrap(), "nothing turned Remote desktop on");
+    assert!(e.fake.calls.lock().unwrap().is_empty(), "K2 Screen was never asked: {:?}", e.fake.calls.lock().unwrap());
+    assert!(grants::live_grant(CONSOLE, "mel").unwrap().is_none(), "nothing granted");
+    let changes = ["enable", "disable", "policy", "grant", "revoke", "kick", "ask"];
+    assert!(!audit_events().iter().any(|ev| changes.contains(&ev.as_str())), "no change reached the access log: {:?}", audit_events());
+    // The two that can't be placed say what to do.
+    let (_, v) = call_at(&refused[6].1, "/cli/desktop/status", json!({}), "cell");
+    assert!(v["error"]["hint"].as_str().unwrap().contains("open a new tab"), "the unknown opener is told how: {v}");
+    let (_, v) = call_at(&refused[4].1, "/cli/desktop/status", json!({}), "cell");
+    assert!(v["error"]["hint"].as_str().unwrap().contains("can't sign in"), "{v}");
+    // An Admin's tab reads the status as that Admin.
+    let (s, v) = call_at(&refused[0].1, "/cli/desktop/status", json!({}), "cell");
+    assert_eq!(s, 200, "{v}");
+    assert_eq!((v["you"]["role"].as_str(), v["you"]["mayManage"].as_bool()), (Some("admin"), Some(false)), "{v}");
+
+    // The owner token's tab: the owner at this computer, as before.
+    let tab = shell();
+    let (s, v) = call_at(&tab, "/cli/desktop/enable", json!({}), "cell");
+    assert_eq!(s, 200, "the owner token's tab: {v}");
+    let (s, v) = call_at(&tab, "/cli/desktop/policy", json!({"hideApps": []}), "cell");
+    assert_eq!(s, 200, "{v}");
+    let (s, v) = call_at(&tab, "/cli/desktop/disable", json!({}), "cell");
+    assert_eq!(s, 200, "{v}");
+    // An Owner login's tab: that Owner; its grant is still refused.
+    let tab = shell_opened_by(Some("login:oona"));
+    let (s, v) = call_at(&tab, "/cli/desktop/enable", json!({}), "cell");
+    assert_eq!(s, 200, "an Owner login's tab: {v}");
+    let (s, v) = call_at(&tab, "/cli/desktop/status", json!({}), "cell");
+    assert_eq!((s, v["you"]["role"].as_str()), (200, Some("owner")), "{v}");
+    let (s, v) = call_at(&tab, "/cli/desktop/grant", json!({"user": "mel"}), "cell");
+    assert_eq!((s, code(&v)), (403, "person_only"), "{v}");
+    assert!(grants::live_grant(CONSOLE, "mel").unwrap().is_none(), "nothing granted");
+    let (s, v) = call_at(&tab, "/cli/desktop/disable", json!({}), "cell");
+    assert_eq!(s, 200, "{v}");
+    let lines = audit::read(None, 50).unwrap();
+    assert!(lines.iter().any(|l| l["who"] == "login:oona" && l["event"] == "enable"), "the Owner login's tab is that login in the access log: {lines:?}");
 }

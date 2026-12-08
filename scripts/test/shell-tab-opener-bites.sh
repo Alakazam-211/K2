@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# 0.47.2 a K2 shell tab acts with its opener's role: the bites. Each one
+# puts back one of the old answers, runs the test that pins it, and expects
+# it to FAIL; then the file is put back. Run on a compute node from a clean
+# checkout of the branch:
+#   bash scripts/test/shell-tab-opener-bites.sh
+# BITES=<word> runs only the bites whose name holds it; BITE_DRY=1 only
+# checks that each change applies (no build).
+set -uo pipefail
+cd "$(dirname "$0")/../.."
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
+pass=0; fail=0
+
+# bite <name> <file> <old> <new> <nextest filter>
+bite() {
+    local name="$1" file="$2" old="$3" new="$4" filter="$5"
+    case "$name" in *"${BITES:-}"*) ;; *) return ;; esac
+    cp "$file" "/tmp/bite.bak"
+    if ! python3 - "$file" "$old" "$new" <<'PY'
+import sys
+p, old, new = sys.argv[1:4]
+s = open(p).read()
+if s.count(old) != 1:
+    sys.exit(1)
+open(p, "w").write(s.replace(old, new, 1))
+PY
+    then
+        echo "BITE $name: the line to change wasn't found once (stale bite)"; fail=$((fail + 1)); cp /tmp/bite.bak "$file"; return
+    fi
+    if [ -n "${BITE_DRY:-}" ]; then
+        echo "BITE $name: applies"; pass=$((pass + 1)); cp /tmp/bite.bak "$file"; return
+    fi
+    if cargo nextest run -p k2-daemon --lib --profile ci -E "test(/$filter/)" >/tmp/bite.log 2>&1; then
+        echo "BITE $name: NOT caught (the test still passes)"; fail=$((fail + 1))
+    elif grep -q "error\[E" /tmp/bite.log; then
+        echo "BITE $name: didn't compile"; grep -E -A6 "error\[E" /tmp/bite.log | head -20; fail=$((fail + 1))
+    elif ! grep -qE "FAIL .*$filter" /tmp/bite.log; then
+        echo "BITE $name: failed, but not in $filter"; tail -20 /tmp/bite.log; fail=$((fail + 1))
+    else
+        echo "BITE $name: caught"; pass=$((pass + 1))
+    fi
+    cp /tmp/bite.bak "$file"
+}
+
+S=crates/k2-daemon/src
+D=$S/desktop/routes.rs
+
+# ── A: remote desktop, the Owner verbs ───────────────────────────────
+bite "A: a login's tab is the owner at this computer" "$D" \
+    'TabActsAs::Login { username, role } => Ok(Principal::Login { username, role }),' \
+    'TabActsAs::Login { .. } => Ok(Principal::Shell),' \
+    "a_shell_tab_acts_with_its_openers_role_on_the_owner_verbs"
+bite "A: an unknown opener's tab is the owner at this computer" "$D" \
+    'TabActsAs::Unknown => Err(refuse(403, "owner_only", crate::session_origin::SHELL_OPENER_UNKNOWN)),' \
+    'TabActsAs::Unknown => Ok(Principal::Shell),' \
+    "a_shell_tab_acts_with_its_openers_role_on_the_owner_verbs"
+bite "A: a gone login's tab is the owner at this computer" "$D" \
+    'TabActsAs::LoginGone => Err(refuse(403, "owner_only", crate::session_origin::SHELL_OPENER_GONE)),' \
+    'TabActsAs::LoginGone => Ok(Principal::Shell),' \
+    "a_shell_tab_acts_with_its_openers_role_on_the_owner_verbs"
+bite "A: an Owner login's tab grants" "$D" \
+    'if via_tab || matches!(p, Principal::Shell) {' \
+    'if matches!(p, Principal::Shell) {' \
+    "a_shell_tab_acts_with_its_openers_role_on_the_owner_verbs"
+
+echo "bites: $pass caught, $fail not"
+[ "$fail" -eq 0 ]

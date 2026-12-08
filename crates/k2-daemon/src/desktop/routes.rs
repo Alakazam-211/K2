@@ -40,8 +40,9 @@
 //! **Who.** People only. An agent passport, an App pass, an API key or an
 //! API session gets `403 desktop_people_only`, and the permission-card
 //! wrapper ends it with "It can't be requested." "Owner" above means an
-//! Owner-role login, the owner daemon token, or a K2 shell tab (a person
-//! typing in K2); never an Admin (S1). Watching: Owners and Admins; a
+//! Owner-role login, the owner daemon token, or a K2 shell tab one of them
+//! opened (a shell tab acts with its opener's role: [`principal`]); never
+//! an Admin (S1). Watching: Owners and Admins; a
 //! Member only with a grant, view only (`k2_core::desktop::policy`). The
 //! stream (D6) takes logins only, through a ticket.
 //!
@@ -194,10 +195,22 @@ pub(crate) fn linux_only() -> CliResponse {
     refuse(409, "linux_only", LINUX_ONLY)
 }
 
+/// A K2 shell tab acts with its opener's role
+/// ([`crate::session_origin::tab_acts_as`], read on every request): the
+/// owner token's tab is [`Principal::Shell`] (the owner at this computer);
+/// a login's tab is that login at its role now; a tab whose opener can't
+/// sign in any more, or isn't known (open before a restart), is
+/// `owner_only` here.
 fn principal(who: &Who) -> Result<Principal, CliResponse> {
+    use crate::session_origin::TabActsAs;
     match who {
         Who::Owner => Ok(Principal::OwnerToken),
-        Who::Shell { .. } => Ok(Principal::Shell),
+        Who::Shell { session_id, .. } => match crate::session_origin::tab_acts_as(session_id) {
+            TabActsAs::OwnerToken => Ok(Principal::Shell),
+            TabActsAs::Login { username, role } => Ok(Principal::Login { username, role }),
+            TabActsAs::LoginGone => Err(refuse(403, "owner_only", crate::session_origin::SHELL_OPENER_GONE)),
+            TabActsAs::Unknown => Err(refuse(403, "owner_only", crate::session_origin::SHELL_OPENER_UNKNOWN)),
+        },
         Who::Login { username, role } => Ok(Principal::Login { username: username.clone(), role: *role }),
         Who::Agent { .. } | Who::Wrong => Err(people_only()),
         Who::Invalid => Err(CliResponse::forbidden()),
@@ -435,6 +448,13 @@ pub fn handle(who: &Who, req: &Req<'_>) -> CliResponse {
         Ok(p) => p,
         Err(r) => return r,
     };
+    handle_as(p, matches!(who, Who::Shell { .. }), req)
+}
+
+/// [`handle`] for a known person (`req.path` is a desktop route, its
+/// method already checked). `via_tab`: the request came with a K2 shell
+/// tab's passport, which never grants a view of the screen.
+pub(crate) fn handle_as(p: Principal, via_tab: bool, req: &Req<'_>) -> CliResponse {
     // A Voice & Chat only login never reaches here over TCP (Member floor
     // in route_policy); this is the belt for any other door.
     if matches!(p, Principal::Login { role: Role::VoiceChat, .. }) {
@@ -495,7 +515,7 @@ pub fn handle(who: &Who, req: &Req<'_>) -> CliResponse {
         "/cli/desktop/ask" => ask(&p, &body, req, &desktop),
         "/cli/desktop/disable" => set_switch(&p, false, req, &desktop),
         "/cli/desktop/policy" => set_policy(&p, &body, req),
-        "/cli/desktop/grant" => grant(&p, &body, req, &desktop),
+        "/cli/desktop/grant" => grant(&p, via_tab, &body, req, &desktop),
         "/cli/desktop/revoke" => revoke(&p, &body, req, &desktop),
         "/cli/desktop/grants" => match grants::list(&desktop) {
             Ok(g) => ok(json!({"desktop": desktop, "grants": g})),
@@ -736,7 +756,7 @@ fn grant_error(e: &grants::GrantError) -> CliResponse {
     refuse(e.status(), e.code(), e.hint())
 }
 
-fn grant(p: &Principal, body: &Value, req: &Req<'_>, desktop: &str) -> CliResponse {
+fn grant(p: &Principal, via_tab: bool, body: &Value, req: &Req<'_>, desktop: &str) -> CliResponse {
     let Some(user) = str_field(body, "user") else {
         return refuse(400, "bad_request", "send {\"user\": \"<login>\", \"mode\": \"view\"}");
     };
@@ -745,7 +765,7 @@ fn grant(p: &Principal, body: &Value, req: &Req<'_>, desktop: &str) -> CliRespon
     // app) or an Owner login, by role, with no check. Never a passport: a K2
     // shell tab's passport (an agent CLI started in the person's shell tab
     // carries one) is refused first, as an agent's is in `principal`.
-    if matches!(p, Principal::Shell) {
+    if via_tab || matches!(p, Principal::Shell) {
         if let Err(a) = audit_first(&line(Event::Grant, desktop, p, req).target(user).outcome("refused_passport")) {
             return a;
         }

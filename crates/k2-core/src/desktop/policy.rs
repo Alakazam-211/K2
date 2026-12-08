@@ -9,7 +9,8 @@
 //! | Member login without a grant   | no   | no      | no     |
 //! | Voice & Chat only login        | no   | no      | no     |
 //! | The owner daemon token         | no   | no      | yes    |
-//! | A K2 shell tab's passport      | no   | no      | yes    |
+//! | A K2 shell tab the owner token opened | no | no | yes  |
+//! | A K2 shell tab a login opened  | as that login, at its role now      |
 //! | Agent passport, App pass, API key, `k2rs_` | refused before this (`desktop_people_only`) |
 //!
 //! - **The stream takes logins only** (Q2): the owner token and a shell
@@ -29,7 +30,9 @@ use crate::connect_users::Role;
 pub enum Principal {
     /// The owner daemon token.
     OwnerToken,
-    /// A plain K2 shell tab's passport (a person typing inside K2).
+    /// A plain K2 shell tab the owner token opened (the owner typing inside
+    /// K2). A tab a login opened is that login (`Login`), placed by the
+    /// daemon from the tab's recorded opener.
     Shell,
     /// A Connect login.
     Login { username: String, role: Role },

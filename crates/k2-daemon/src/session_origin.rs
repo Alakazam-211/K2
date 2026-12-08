@@ -139,6 +139,56 @@ pub fn opener(id: &SessionId) -> Option<String> {
     g.as_ref().and_then(|m| m.get(id).map(|(o, _)| o.clone()))
 }
 
+/// Who a person's K2 shell tab acts as: the person who opened it, with
+/// that person's role now ([`tab_acts_as`], read again on every request).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TabActsAs {
+    /// The owner token opened it (the owner's own app).
+    OwnerToken,
+    /// A live login opened it; `role` is its role now.
+    Login { username: String, role: k2_core::connect_users::Role },
+    /// The login that opened it is gone or disabled.
+    LoginGone,
+    /// No opener is recorded: the tab was open before the daemon
+    /// restarted (openers are kept in memory), or no session id came.
+    Unknown,
+}
+
+/// The refusal's words for [`TabActsAs::Unknown`].
+pub const SHELL_OPENER_UNKNOWN: &str = concat!(
+    k2_core::product_name!(),
+    " can't tell who opened this shell tab (it was open before ",
+    k2_core::product_name!(),
+    " restarted): open a new tab and run it there"
+);
+
+/// The refusal's words for [`TabActsAs::LoginGone`].
+pub const SHELL_OPENER_GONE: &str = "the login that opened this shell tab can't sign in any more: sign in and open a new tab";
+
+/// What the shell tab `session_id` acts as: its recorded opener, with
+/// that login's live role (`k2_core::connect_users::login_rights`: an
+/// account that is gone or disabled holds nothing).
+pub fn tab_acts_as(session_id: &str) -> TabActsAs {
+    let opener = SessionId::parse(session_id.trim()).and_then(|id| opener(&id));
+    tab_acts_as_opener(opener.as_deref(), &|u| k2_core::connect_users::login_rights(u).ok().flatten().map(|r| r.role))
+}
+
+/// [`tab_acts_as`] for a recorded opener (`owner`, `login:<username>`),
+/// with `live_role` saying a login's role now (`None`: gone or disabled).
+pub fn tab_acts_as_opener(opener: Option<&str>, live_role: &dyn Fn(&str) -> Option<k2_core::connect_users::Role>) -> TabActsAs {
+    match opener {
+        None => TabActsAs::Unknown,
+        Some("owner") => TabActsAs::OwnerToken,
+        Some(o) => match o.strip_prefix("login:").filter(|u| !u.is_empty()) {
+            Some(u) => match live_role(u) {
+                Some(role) => TabActsAs::Login { username: u.to_string(), role },
+                None => TabActsAs::LoginGone,
+            },
+            None => TabActsAs::Unknown,
+        },
+    }
+}
+
 fn opener_door(id: &SessionId) -> Option<(String, Door)> {
     let g = OPENERS.lock().unwrap_or_else(|p| p.into_inner());
     g.as_ref().and_then(|m| m.get(id).cloned())
@@ -644,6 +694,37 @@ mod tests {
 
     fn args(a: &[&str]) -> Vec<String> {
         a.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// A shell tab acts as its opener: the owner token's tab is the owner
+    /// token; a live login's tab is that login at its role now; a login
+    /// that is gone or disabled, and an opener that isn't recorded (or
+    /// isn't one of the two shapes), are neither.
+    #[test]
+    fn a_shell_tab_acts_as_its_recorded_opener_with_its_live_role() {
+        use k2_core::connect_users::Role;
+        let roles = |u: &str| match u {
+            "olga" => Some(Role::Owner),
+            "ada" => Some(Role::Admin),
+            "mel" => Some(Role::Member),
+            _ => None,
+        };
+        assert_eq!(tab_acts_as_opener(Some("owner"), &roles), TabActsAs::OwnerToken);
+        assert_eq!(tab_acts_as_opener(Some("login:olga"), &roles), TabActsAs::Login { username: "olga".into(), role: Role::Owner });
+        assert_eq!(tab_acts_as_opener(Some("login:ada"), &roles), TabActsAs::Login { username: "ada".into(), role: Role::Admin });
+        assert_eq!(tab_acts_as_opener(Some("login:mel"), &roles), TabActsAs::Login { username: "mel".into(), role: Role::Member });
+        assert_eq!(tab_acts_as_opener(Some("login:gone"), &roles), TabActsAs::LoginGone);
+        for o in ["login:", "olga", "Owner", "owner ", "agent:olga", ""] {
+            assert_eq!(tab_acts_as_opener(Some(o), &roles), TabActsAs::Unknown, "{o:?}");
+        }
+        assert_eq!(tab_acts_as_opener(None, &roles), TabActsAs::Unknown);
+        // Through the recorded openers: a tab with no record, or no id.
+        let id = SessionId::new();
+        record_opener(id, "owner", Door::V2Spawn);
+        assert_eq!(tab_acts_as(&id.to_string()), TabActsAs::OwnerToken);
+        assert_eq!(tab_acts_as(&SessionId::new().to_string()), TabActsAs::Unknown);
+        assert_eq!(tab_acts_as(""), TabActsAs::Unknown);
+        assert_eq!(tab_acts_as("s-shell"), TabActsAs::Unknown);
     }
 
     #[test]

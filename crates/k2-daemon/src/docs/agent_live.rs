@@ -276,6 +276,14 @@ fn new_doc(caller: &DocCaller, input: &Input<'_>) -> CliResponse {
     }
     let name = rel.rsplit('/').next().unwrap_or(&rel).to_string();
     let hook = core_hooks::for_path(&rel);
+    // The type's hooks belong to a core that is off (a `.dxf` while the CAD
+    // core is off): refused like any file of an off core, never a plain file
+    // in its place (the `docs.core-on` card asks to turn it on).
+    if let Some(h) = hook {
+        if !super::cores::is_on(h.core()) {
+            return super::cores::core_off(h.core(), &rel);
+        }
+    }
     let bytes = match hook {
         Some(h) => match h.empty_doc(&EmptyDocOpts { ext: core_hooks::ext_of(&rel), name, options: options.clone() }) {
             Ok(b) => b,
@@ -558,6 +566,9 @@ fn render(caller: &DocCaller, input: &Input<'_>) -> CliResponse {
             .to_string(),
         };
     };
+    if !super::cores::is_on(hook.core()) {
+        return super::cores::core_off(hook.core(), &t.rel);
+    }
     if !hook.render_formats().contains(&format) {
         return format_refusal(&t.rel, hook.render_formats(), format);
     }

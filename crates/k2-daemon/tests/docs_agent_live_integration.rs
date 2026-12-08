@@ -19,7 +19,9 @@
 //!      nothing is opened. That card is Admin tier: no card while the
 //!      agent's Admin-permission-cards toggle is off; on, the refusal teaches
 //!      it, the card shows `cardTier: admin`, the owner's Allow opens the tab
-//!      for that person, and the answer's audit row is `tier: admin`.
+//!      for that person, and the answer's audit row is `tier: admin`. A type
+//!      whose hooks belong to a core that is off is refused (`core_off`, with
+//!      the `docs.core-on` card's Ask line), for `doc new` and `doc view`.
 //!   5. `doc view --out`: PNG and SVG through the core's render; `--region`
 //!      and `--as <person>` (the region that person's tab published with
 //!      `/cli/docs/view`) reach the core; nobody viewing is 404; a type that
@@ -131,6 +133,30 @@ impl CoreHooks for SvgOnly {
     }
     fn render_formats(&self) -> &'static [RenderFormat] {
         &[RenderFormat::Svg]
+    }
+}
+
+/// A core that is off in this test (`cad`), for `.dwg`: a type whose hooks
+/// belong to it is refused while it is off (`core_off` and its card), never
+/// made as a plain file.
+struct OffCore;
+static OFF_CORE: OffCore = OffCore;
+
+impl CoreHooks for OffCore {
+    fn core(&self) -> &'static str {
+        k2_core::docs_cores::CAD
+    }
+    fn extensions(&self) -> &'static [&'static str] {
+        &["dwg"]
+    }
+    fn empty_doc(&self, opts: &EmptyDocOpts) -> Result<Vec<u8>, HookError> {
+        IT_CORE.empty_doc(opts)
+    }
+    fn render(&self, doc: &[u8], opts: &RenderOpts) -> Result<Rendered, HookError> {
+        IT_CORE.render(doc, opts)
+    }
+    fn renders(&self) -> bool {
+        true
     }
 }
 
@@ -257,6 +283,7 @@ async fn an_agent_builds_a_live_doc_its_person_watches() {
     assert!(k2_daemon::docs::live_ready(), "the docs runtime is up: {}", k2_daemon::docs::pool_json());
     core_hooks::register(&IT_CORE);
     core_hooks::register(&SVG_ONLY);
+    core_hooks::register(&OFF_CORE);
     let on = tokio::task::spawn_blocking(|| {
         let after: std::collections::BTreeMap<String, bool> = [("any-file".to_string(), true)].into_iter().collect();
         k2_daemon::docs::cores::sync_multiplayer_cores(&after, "owner-token")
@@ -391,6 +418,21 @@ async fn an_agent_builds_a_live_doc_its_person_watches() {
         rows.iter().any(|r| r["action"].as_str() == Some("docs.open-for") && r["tier"].as_str() == Some("admin")),
         "the answer is audited as admin tier: {audit}"
     );
+
+    // A type whose hooks belong to a core that is off (cad, here): refused,
+    // nothing made, and the refusal teaches the card that turns it on.
+    assert!(!k2_daemon::docs::cores::is_on("cad"), "the CAD core starts off");
+    let (st, off) = call(port, "POST", "/cli/docs/new", agent, "", Some(json!({"path": "site.dwg"})));
+    assert_eq!((st, code(&off), off["error"]["core"].as_str()), (403, "core_off", Some("cad")), "{off}");
+    assert!(!ws_dir.join("site.dwg").exists(), "a refused new leaves no file");
+    assert_eq!(off["permission"]["action"].as_str(), Some("docs.core-on"), "the Ask line: {off}");
+    assert!(
+        off["permission"]["command"].as_str().is_some_and(|c| c.contains("permission request docs.core-on core=cad")),
+        "{off}"
+    );
+    std::fs::write(ws_dir.join("old.dwg"), b"ITC 1 old.dwg\n").expect("a .dwg made outside K2");
+    let (st, off) = call(port, "GET", "/cli/docs/render", agent, "&path=old.dwg&format=svg", None);
+    assert_eq!((st, code(&off), off["error"]["core"].as_str()), (403, "core_off", Some("cad")), "render of an off core's type: {off}");
     k2_core::permission::gate::set_server_switch(false);
 
     // ── 5. doc view --out ──

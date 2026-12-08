@@ -299,8 +299,10 @@ pub(crate) const V1_ACTIONS: &[&str] = &[
     // Markdown multiplayer v1 (MI25): share a file or folder with another
     // workspace as live docs.
     "docs.share",
-    // 0.47.1 agent live docs: open a doc in another person's app.
+    // 0.47.1 agent live docs: open a doc in another person's app, and turn
+    // on the multiplayer core a file needs.
     "docs.open-for",
+    "docs.core-on",
     // 0.46.8: add nodes to the agent's own compute node list, or remove
     // the list (narrowing it is the agent's own; widening is a person's).
     "compute.allow-nodes",
@@ -1355,6 +1357,12 @@ pub(crate) const ROWS: &[Row] = &[
         ],
         ..row(ask("docs.open-for", Floor::Admin), code(403, "doc_open_for_other_person"), "/cli/docs/open-for", POST)
     },
+    // 0.47.1: a file whose multiplayer core is off (any docs verb, and
+    // `doc new` / `doc view` when the type's hooks belong to a core that is off).
+    Row {
+        params: &[("core", &[ParamFrom::Response("/error/core")])],
+        ..row(ask("docs.core-on", Floor::Admin), code(403, "core_off"), "/cli/docs/", ANY)
+    },
     // A board file in another workspace: the same share, the same refusal.
     Row {
         params: &[
@@ -2215,6 +2223,8 @@ mod tests {
             (403, "GET", "/cli/docs/read", vec![("workspace", "alpha"), ("path", "/abs/alpha/notes/plan.md")], None, json!({"ok":false,"error":{"code":"doc_not_shared","hint":"x","workspace":"alpha","path":"notes/plan.md"}}), "docs.share"),
             // 0.47.1: an agent opens a doc in another person's app.
             (403, "POST", "/cli/docs/open-for", vec![], Some(json!({"path":"plan.dxf","for":"alice"})), json!({"ok":false,"error":{"code":"doc_open_for_other_person","hint":"x","person":"alice","path":"plan.dxf","workspace":"/abs/alpha"}}), "docs.open-for"),
+            // 0.47.1: a file whose core is off.
+            (403, "POST", "/cli/docs/new", vec![], Some(json!({"path":"plan.dxf"})), json!({"ok":false,"error":{"code":"core_off","hint":"x","core":"cad","path":"plan.dxf","exit":3}}), "docs.core-on"),
             // 0.46.8: a job aimed at a node off the workspace's node list, and an agent clearing its list.
             (403, "POST", "/cli/compute/run", vec![], Some(json!({"node":"rig2"})), json!({"error":{"code":"node_not_allowed","hint":"x","node":"rig2-mac","nodes":"rig2-mac"}}), "compute.allow-nodes"),
             (403, "POST", "/cli/compute/allow-nodes/set", vec![], Some(json!({"clear":true})), json!({"error":{"code":"allow_nodes_needs_person","hint":"x","clear":true}}), "compute.allow-nodes-clear"),
@@ -2988,7 +2998,7 @@ mod tests {
                 "{code} is machine-only and can't also be a wall"
             );
         }
-        assert_eq!(V1_ACTIONS.len(), 115);
+        assert_eq!(V1_ACTIONS.len(), 116);
         let mut seen = std::collections::HashSet::new();
         for a in V1_ACTIONS {
             assert!(seen.insert(*a), "{a} is listed twice in V1_ACTIONS");

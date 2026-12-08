@@ -177,10 +177,83 @@ fn apply_open_for(ctx: &Ctx, _who: &Answerer, _confirm: Option<&str>) -> Applied
     applied(&r, format!("Opened {} in {key}'s app.", t.rel))
 }
 
+/// `docs.core-on` (0.47.1, agent live docs): turn one multiplayer core on
+/// for the whole server. A file whose core is off is refused
+/// (`403 core_off`): its reads and edits, and `doc new` / `doc view` when the
+/// type's hooks belong to a core that is off (a `.dxf` with the CAD core
+/// off). Agents can't switch cores themselves; this card asks an Owner or
+/// Admin, and Allow takes the same path as Settings → Cores → Multiplayer.
+pub(crate) static CORE_ON: ActionSpec = ActionSpec {
+    id: "docs.core-on",
+    area: Area::Misc,
+    params: &[ParamSpec { key: "core", kind: ParamKind::Text, required: true, list: false, choices: &[] }],
+    floor: Floor::Admin,
+    direction: Direction::Loosen,
+    grant: Grant::Standing,
+    proof: Proof::Click,
+    expiry: Expiry::STANDARD,
+    words: Words {
+        setting: "Turn on a multiplayer core",
+        what_changes: "Turn on the {core} core on this server, so {ws} can work on those files as live docs",
+        consequences: "Every workspace's files of that kind open as live docs, where people and agents edit together. Settings → Cores → Multiplayer turns it off again.",
+        scope: "this server: {core}",
+        duration: "until someone turns it off in Settings → Cores → Multiplayer",
+        retry: "run your command again",
+    },
+    undo: Undo::None,
+    settings: PERMISSIONS_TAB,
+    walls: &[Wall {
+        matches: WallMatch::Code { status: 403, code: "core_off" },
+        route_prefix: "/cli/docs/",
+        method: WallMethod::Any,
+        params: &[],
+    }],
+    coverage: WallCoverage::Code,
+    form: None,
+    machine_hints: &[],
+};
+
+fn check_core_on(ctx: &Ctx) -> Check {
+    let Some(core) = param(ctx, "core") else {
+        return Check::Moved("name the core: core=<id>".into());
+    };
+    if k2_core::docs_cores::by_id(core).is_none() {
+        return Check::Moved(format!("no such core: {core} ({})", k2_core::docs_cores::ids_list()));
+    }
+    if crate::docs::cores::is_on(core) {
+        Check::AlreadyDone
+    } else {
+        Check::Needed
+    }
+}
+
+fn apply_core_on(ctx: &Ctx, who: &Answerer, _confirm: Option<&str>) -> Applied {
+    let Some(core) = param(ctx, "core") else {
+        return Applied::Refused { code: "bad_params".into(), message: "core is required".into() };
+    };
+    // The cores switch is the owner's or an Admin's (Settings → Cores).
+    let by = match who {
+        Answerer::AdminAgent(_) => return crate::admin_agent::person_only_applied(),
+        Answerer::OwnerToken => "owner-token".to_string(),
+        Answerer::Login { user, .. } => {
+            let admin = k2_core::connect_users::role_for_user(user).is_some_and(k2_core::connect_users::can_manage_users);
+            if !admin {
+                return Applied::Refused { code: "role_required".into(), message: "turning a core on needs an Admin or Owner".into() };
+            }
+            format!("user:{user}")
+        }
+    };
+    match crate::docs::cores::turn_on(core, &by) {
+        Ok(_) => Applied::Done { message: format!("Turned the {core} core on for this server.") },
+        Err(message) => Applied::Refused { code: "core_on_failed".into(), message },
+    }
+}
+
 pub(crate) fn actions() -> Vec<Registered> {
     vec![
         Registered { spec: &SHARE, check: check_share, apply: apply_share },
         Registered { spec: &OPEN_FOR, check: check_open_for, apply: apply_open_for },
+        Registered { spec: &CORE_ON, check: check_core_on, apply: apply_core_on },
     ]
 }
 

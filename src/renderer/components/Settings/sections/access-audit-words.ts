@@ -302,6 +302,8 @@ const ACTION_WORDS: Record<string, string> = {
   'connections.add': 'add a connection',
   'connections.add-between': 'connect two other workspaces',
   'docs.share': 'share a document',
+  'docs.open-for': 'open a document in someone’s app',
+  'docs.core-on': 'turn on a multiplayer core',
   'sew.owner-handoff': 'open chat as the owner',
   'sew.rollback-data-loss': 'roll Sew back',
 }

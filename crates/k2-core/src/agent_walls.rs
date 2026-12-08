@@ -62,8 +62,12 @@ pub enum Kind {
     /// (TCP, the vault socket, the cell socket).
     OwnerToken,
     /// The root helper didn't place a record-mode session: it ran unplaced
-    /// and unbound (record mode degrades; a fenced session never does).
+    /// (record mode degrades; never beside the terminal device rule).
     Degraded,
+    /// The vault socket's person check: a process in an agent's scope that
+    /// has no session in its environment and isn't below K2 (record mode
+    /// takes it as before the scope; enforce refuses it).
+    VaultPerson,
     /// Kernel checks in record mode (the root helper's counters): a Unix
     /// stream connect outside the agent's own sockets.
     KernelUnixConnect,
@@ -76,11 +80,12 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 8] = [
+    pub const ALL: [Kind; 9] = [
         Kind::PassportPeer,
         Kind::PassportTcp,
         Kind::OwnerToken,
         Kind::Degraded,
+        Kind::VaultPerson,
         Kind::KernelUnixConnect,
         Kind::KernelUnixSend,
         Kind::KernelPty,
@@ -93,6 +98,7 @@ impl Kind {
             Kind::PassportTcp => "passport_tcp",
             Kind::OwnerToken => "owner_token",
             Kind::Degraded => "degraded",
+            Kind::VaultPerson => "vault_person",
             Kind::KernelUnixConnect => "kernel_unix_connect",
             Kind::KernelUnixSend => "kernel_unix_send",
             Kind::KernelPty => "kernel_pty",
@@ -107,6 +113,7 @@ impl Kind {
             Kind::PassportTcp => "a session's passport sent over TCP instead of its socket",
             Kind::OwnerToken => "the owner token used from inside an agent's session",
             Kind::Degraded => "a session that ran without its own scope (the root helper didn't place it)",
+            Kind::VaultPerson => "a program in an agent's scope taken for a person at the vault socket",
             Kind::KernelUnixConnect => "a Unix socket connect outside the agent's own sockets",
             Kind::KernelUnixSend => "a Unix datagram sent outside the agent's own sockets",
             Kind::KernelPty => "another agent's terminal opened",

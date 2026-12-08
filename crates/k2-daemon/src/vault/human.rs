@@ -162,8 +162,58 @@ pub struct Judge {
 }
 
 /// The person check over a peer's facts: `Ok(())` for a person, else the
-/// first reason it isn't.
+/// first reason it isn't. In record mode (0.47.1 walls) a peer refused only
+/// for its agent scope is recorded and taken as before ([`judge_peer_in`]).
 pub fn judge_peer(f: &PeerFacts, j: &Judge) -> Result<(), Refusal> {
+    match judge_peer_in(f, j, k2_core::agent_walls::recording()) {
+        Judged::Person => Ok(()),
+        Judged::Recorded { ws } => {
+            let _ = k2_core::agent_walls::record(k2_core::agent_walls::Seen { ws: &ws, kind: k2_core::agent_walls::Kind::VaultPerson, what: "the vault socket" });
+            Ok(())
+        }
+        Judged::Refused(r) => Err(r),
+    }
+}
+
+/// What [`judge_peer_in`] decided.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Judged {
+    Person,
+    /// Record mode: refused only because it is in an agent's scope (no
+    /// session in its environment, not below K2): recorded for agent `ws`,
+    /// taken as a person, as before record mode placed it in a scope.
+    Recorded { ws: String },
+    Refused(Refusal),
+}
+
+/// Pure: [`judge_peer`] with record mode passed in. Record mode refuses
+/// nothing it didn't refuse before the scopes: the agent-scope reason gives
+/// way to the checks after it, and only when those take the peer is it
+/// recorded instead of refused. Off and enforce: as before.
+pub fn judge_peer_in(f: &PeerFacts, j: &Judge, recording: bool) -> Judged {
+    // Only an agent scope (what record mode places) gives way: a peer in an
+    // older layout's agents' leaf was refused before record mode too.
+    let scope = f.cgroup.as_deref().and_then(k2_core::agent_scope::classify_scope);
+    match judge_peer_strict(f, j) {
+        Err(Refusal::AgentCgroup) if recording && scope.is_some() => {
+            let unit = j.daemon_cgroup.as_deref().map(daemon_unit);
+            let v = judge_with(&j.k2_pids, f.ptyd_ancestor, &f.ancestry, &f.env, f.cgroup.as_deref(), unit);
+            if !v.person {
+                return Judged::Refused(match v.reason {
+                    REASON_SESSION_ENV => Refusal::SessionEnv,
+                    REASON_DAEMON_CGROUP => Refusal::DaemonCgroup,
+                    _ => Refusal::InsideK2,
+                });
+            }
+            Judged::Recorded { ws: scope.map(|c| c.0).unwrap_or_default() }
+        }
+        Err(r) => Judged::Refused(r),
+        Ok(()) => Judged::Person,
+    }
+}
+
+/// The person check as it enforces (off and enforce).
+fn judge_peer_strict(f: &PeerFacts, j: &Judge) -> Result<(), Refusal> {
     if !f.same_user {
         return Err(Refusal::OtherUser);
     }
@@ -986,3 +1036,7 @@ async fn handle_conn(mut s: UnixStream, at: Option<u64>, judge: Option<std::sync
 #[cfg(test)]
 #[path = "human_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "human_record_tests.rs"]
+mod record_tests;

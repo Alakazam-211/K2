@@ -157,6 +157,79 @@ impl Host for Live {
     }
 }
 
+// ── the owner notice (once, the first time record mode is on) ──────────
+
+/// The notice's title.
+pub const NOTICE_TITLE: &str = "Agent walls are recording";
+/// Who the notice is from.
+const NOTICE_FROM: &str = "agent-walls";
+/// The record that the notice was filed (`~/.k2/agents/<file>`): once per
+/// server, never again after a restart.
+pub const NOTICE_FILE: &str = "walls-record-notice.json";
+
+/// The notice's words.
+pub fn notice_text() -> String {
+    format!(
+        "{p} now records what agent walls would block, without blocking anything; see {c} agent isolation layout status. \
+         Turn it off with {c} agent isolation layout off, or make it block with {c} agent isolation layout on.",
+        p = k2_core::brand::PRODUCT_NAME,
+        c = k2_core::brand::CLI_NAME
+    )
+}
+
+/// Pure: where the notice goes. Kessel's workspace when there is one, else
+/// the oldest registered workspace; never a sentinel project (`_orphan`,
+/// `_broadcast`: their tickets aren't counted where the owner looks).
+/// `None`: nowhere yet (no workspace): the notice waits for a later start.
+pub fn notice_target(kessel: Option<String>, oldest: Option<String>) -> Option<String> {
+    [kessel, oldest].into_iter().flatten().map(|s| s.trim().to_string()).find(|s| !s.is_empty() && !s.starts_with('_'))
+}
+
+fn notice_path() -> std::path::PathBuf {
+    k2_core::paths::k2_home().join("agents").join(NOTICE_FILE)
+}
+
+/// Boot, right after the main database opens: in record mode, file the
+/// owner notice once (on its own thread; the boot never waits). The record
+/// is written only once the notice is filed.
+pub fn notice_after_db() {
+    if !agent_walls::recording() || notice_path().exists() {
+        return;
+    }
+    let target = {
+        let Some(db) = k2_core::db::try_shared() else { return };
+        let conn = db.lock();
+        let kessel = k2_core::orchestrator::live_kessel(&conn).ok().flatten().map(|k| k.workspace_id);
+        let oldest = conn
+            .query_row("SELECT id FROM projects WHERE substr(id, 1, 1) != '_' ORDER BY created_at ASC, id ASC LIMIT 1", [], |r| r.get::<_, String>(0))
+            .ok();
+        notice_target(kessel, oldest)
+    };
+    let Some(project) = target else {
+        log_debug!("[agents] walls record: no workspace to file the owner notice on yet; it waits for a later start");
+        return;
+    };
+    let _ = std::thread::Builder::new().name("walls-record-notice".into()).spawn(move || {
+        match crate::feedback_routes::file_owner_notice(&project, NOTICE_FROM, NOTICE_TITLE, &notice_text()) {
+            Ok(item) => {
+                let text = serde_json::json!({ "filedAt": now_secs(), "ticket": item.id, "project": project }).to_string();
+                let path = notice_path();
+                if let Some(dir) = path.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                if let Err(e) = std::fs::write(&path, text) {
+                    log_debug!("[agents] WARN walls record: the notice's record: {e}");
+                }
+            }
+            Err(e) => log_debug!("[agents] WARN walls record: the owner notice was not filed ({e})"),
+        }
+    });
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
 /// The record's tick (headless: the daemon's own thread): the pending
 /// counts written every minute.
 pub fn spawn_tick() {

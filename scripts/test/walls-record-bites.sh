@@ -115,6 +115,25 @@ bite "degrade: beside the device rule" "$F" \
     "    if false {" \
     k2-core --lib -- agent_walls::degrade_tests::a_degrade_file_only_where_the_session_can_run_unplaced
 
+# The vault socket refusing the scope-only case in record mode.
+V=crates/k2-daemon/src/vault/human.rs
+bite "vault: record mode refuses the scope-only case" "$V" \
+    "        Err(Refusal::AgentCgroup) if recording && scope.is_some() => {" \
+    "        Err(Refusal::AgentCgroup) if false => {" \
+    k2-daemon --lib -- vault::human::record_tests::record_mode_records_the_scope_only_case_and_takes_it
+
+# ... or taking an older layout's leaf too (refused before record mode).
+bite "vault: record mode takes an agents' leaf" "$V" \
+    "        Err(Refusal::AgentCgroup) if recording && scope.is_some() => {" \
+    "        Err(Refusal::AgentCgroup) if recording => {" \
+    k2-daemon --lib -- vault::human::record_tests::record_mode_still_refuses_what_it_refused_before_the_scopes
+
+# The owner notice filed on a sentinel project.
+bite "notice: a sentinel project" "$R" \
+    ".find(|s| !s.is_empty() && !s.starts_with('_'))" \
+    ".find(|s| !s.is_empty())" \
+    k2-daemon --lib -- agent_walls_record::tests::the_notice_goes_to_kessel_or_the_oldest_workspace_never_a_sentinel
+
 echo "walls-record bites: $pass caught, $fail not"
 rm -f "$bak" "$log"
 [ "$fail" = 0 ]

@@ -146,6 +146,19 @@ fn every_passport_wall_goes_through_the_gate() {
     assert_eq!(walls, 3, "the passport walls counted (socket peer, TCP, a TCP body): update this test with a new wall");
 }
 
+/// The owner notice goes where the owner looks: Kessel's workspace, else
+/// the oldest workspace, never a sentinel project.
+#[test]
+fn the_notice_goes_to_kessel_or_the_oldest_workspace_never_a_sentinel() {
+    assert_eq!(notice_target(Some("kessel-ws".into()), Some("old-ws".into())).as_deref(), Some("kessel-ws"));
+    assert_eq!(notice_target(None, Some("old-ws".into())).as_deref(), Some("old-ws"));
+    assert_eq!(notice_target(Some("_orphan".into()), Some("old-ws".into())).as_deref(), Some("old-ws"));
+    assert_eq!(notice_target(Some(" ".into()), Some("_broadcast".into())), None);
+    assert_eq!(notice_target(None, None), None);
+    let t = notice_text();
+    assert!(t.contains("without blocking anything") && t.contains("agent isolation layout status"), "{t}");
+}
+
 #[test]
 fn the_status_names_every_kind_and_what_the_mode_means() {
     let v = status_json();

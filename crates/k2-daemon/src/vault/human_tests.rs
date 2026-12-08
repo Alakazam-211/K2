@@ -37,7 +37,7 @@ fn judge_refuses_k2_processes() {
 
 /// A person's facts: this user, the process that connected, no
 /// `NoNewPrivs`, an ordinary login session.
-fn person_facts() -> PeerFacts {
+pub(super) fn person_facts() -> PeerFacts {
     PeerFacts {
         pid: 500,
         same_user: true,
@@ -51,7 +51,7 @@ fn person_facts() -> PeerFacts {
     }
 }
 
-fn daemon_judge() -> Judge {
+pub(super) fn daemon_judge() -> Judge {
     Judge {
         k2_pids: vec![100, 200],
         daemon_cgroup: Some("/system.slice/k2-daemon.service/daemon".into()),

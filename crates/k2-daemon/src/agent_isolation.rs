@@ -530,6 +530,8 @@ static PENDING_ADOPT: std::sync::Mutex<Option<serde_json::Value>> = std::sync::M
 /// layout listed at [`register_root_placement`]; the agents left in the old
 /// layout (and why) replace the boot list.
 pub fn adopt_after_db() {
+    // 0.47.1 walls: record mode's one owner notice needs the database.
+    crate::agent_walls_record::notice_after_db();
     let Some(v) = PENDING_ADOPT.lock().unwrap_or_else(|e| e.into_inner()).take() else { return };
     let left = adopt_survivors(&v);
     if let Some(mut st) = k2_core::agent_scope::box_state() {

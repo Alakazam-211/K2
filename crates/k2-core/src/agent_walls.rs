@@ -156,6 +156,24 @@ pub fn why_off() -> Option<String> {
     MODE.lock().unwrap_or_else(|e| e.into_inner()).1.clone()
 }
 
+/// Agent scopes are placed and NOT in record mode (the owner turned them
+/// on): what the agents nft table, the kernel checks' default and the
+/// terminal device mode follow. Record mode's scopes never bring those on.
+pub fn enforcing_scopes() -> bool {
+    enforcing_scopes_from(crate::agent_scope::scope_placement(), mode())
+}
+
+/// Pure: [`enforcing_scopes`] over the placement and the mode.
+pub fn enforcing_scopes_from(placing: bool, mode: Mode) -> bool {
+    placing && mode != Mode::Record
+}
+
+/// Record mode now: a wall that would refuse records instead
+/// ([`crate::agent_walls`]).
+pub fn recording() -> bool {
+    mode() == Mode::Record
+}
+
 /// One would-refusal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Seen<'a> {
@@ -168,8 +186,8 @@ pub struct Seen<'a> {
 
 /// Pure: `what` reduced to a shape that can't carry a value. The query and
 /// fragment are dropped; only `[A-Za-z0-9/_.:@ -]` is kept (anything else
-/// becomes `_`); a path segment of [`ID_FOLD_LEN`] or more id-like
-/// characters becomes `<id>`; at most [`WHAT_MAX`] characters. Empty
+/// becomes `_`); a word (between `/` and spaces) of [`ID_FOLD_LEN`] or more
+/// id-like characters becomes `<id>`; at most [`WHAT_MAX`] characters. Empty
 /// becomes `-`.
 pub fn sanitize_what(what: &str) -> String {
     let head = what.split(['?', '#']).next().unwrap_or("");
@@ -177,13 +195,12 @@ pub fn sanitize_what(what: &str) -> String {
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() || "/_.:@ -".contains(c) { c } else { '_' })
         .collect();
-    let folded: Vec<String> = kept
-        .split('/')
-        .map(|seg| {
-            let id_like = seg.len() >= ID_FOLD_LEN && seg.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-            if id_like { "<id>".to_string() } else { seg.to_string() }
-        })
-        .collect();
+    // Each word of each path segment ("Bearer <token>" is two words).
+    let fold = |w: &str| {
+        let id_like = w.len() >= ID_FOLD_LEN && w.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+        if id_like { "<id>".to_string() } else { w.to_string() }
+    };
+    let folded: Vec<String> = kept.split('/').map(|seg| seg.split(' ').map(fold).collect::<Vec<_>>().join(" ")).collect();
     let mut out = folded.join("/").trim().to_string();
     if out.len() > WHAT_MAX {
         out.truncate(WHAT_MAX);

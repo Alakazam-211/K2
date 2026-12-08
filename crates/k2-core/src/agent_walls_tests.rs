@@ -34,6 +34,8 @@ fn what_keeps_a_paths_shape_and_never_a_value() {
     assert_eq!(sanitize_what("?only=query"), "-");
     let long = format!("/{}", "ab/".repeat(200));
     assert!(sanitize_what(&long).len() <= WHAT_MAX);
+    // A token after a word (a header's shape) is folded too.
+    assert_eq!(sanitize_what(&format!("Bearer {tok}")), "Bearer <id>");
     // Short words stay.
     assert_eq!(sanitize_what("no root helper answer"), "no root helper answer");
 }
@@ -185,4 +187,14 @@ fn the_mode_starts_off_and_the_daemon_sets_it() {
     set_mode(Mode::Off, Some("no marker".into()));
     assert_eq!(why_off().as_deref(), Some("no marker"));
     set_mode(Mode::Off, None);
+}
+
+#[test]
+fn record_mode_scopes_never_bring_the_enforcing_rules_on() {
+    assert!(enforcing_scopes_from(true, Mode::Enforce));
+    assert!(enforcing_scopes_from(true, Mode::Off), "placing before the mode is set: as before");
+    assert!(!enforcing_scopes_from(true, Mode::Record), "record mode's scopes");
+    for m in [Mode::Off, Mode::Record, Mode::Enforce] {
+        assert!(!enforcing_scopes_from(false, m));
+    }
 }

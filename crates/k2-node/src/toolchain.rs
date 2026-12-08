@@ -2278,7 +2278,6 @@ mod tests {
     /// node gets Rust. No network.
     #[tokio::test]
     async fn rust_targets_install_with_a_fake_rustup() {
-        use std::os::unix::fs::PermissionsExt;
         let home = crate::util::temp_dir("tc-targets");
         let tc = Toolchains::new(&home, vec![("PATH".into(), "/usr/bin:/bin".into()), ("HOME".into(), home.display().to_string())]);
         let rustup = tc.cargo_home().join("bin/rustup");
@@ -2295,8 +2294,9 @@ case "$1 $2" in
   *) exit 9 ;;
 esac
 "#;
-        std::fs::write(&rustup, script).unwrap();
-        std::fs::set_permissions(&rustup, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // Not fs::write + chmod: a test thread forking meanwhile keeps the
+        // write fd and the exec below meets ETXTBSY (0.47.0 final run).
+        crate::util::write_executable(&rustup, script);
         std::fs::create_dir_all(tc.rustup_home()).unwrap();
         assert_eq!(tc.rust_installer(), Some("rustup"));
         let calls = || std::fs::read_to_string(tc.rustup_home().join("calls.log")).unwrap_or_default();
@@ -2335,13 +2335,11 @@ esac
     /// what to do; it never tries to install rustup for it.
     #[tokio::test]
     async fn a_system_rust_node_refuses_targets_by_name() {
-        use std::os::unix::fs::PermissionsExt;
         let home = crate::util::temp_dir("tc-sysrust");
         let sys = home.join("usr-bin");
         std::fs::create_dir_all(&sys).unwrap();
         let rustc = sys.join("rustc");
-        std::fs::write(&rustc, "#!/bin/sh\necho 'rustc 1.95.0 (arch)'\n").unwrap();
-        std::fs::set_permissions(&rustc, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::util::write_executable(&rustc, "#!/bin/sh\necho 'rustc 1.95.0 (arch)'\n");
         let tc = Toolchains::new(&home, vec![("PATH".into(), format!("{}:/nonexistent", sys.display())), ("HOME".into(), home.display().to_string())]);
         assert_eq!(tc.rust_installer(), Some("system"));
         assert_eq!(tc.installed_tools().get(needs::TOOLS_RUST_INSTALLER).map(String::as_str), Some("system"));

@@ -21,8 +21,8 @@ use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 
 /// Failed system restarts in one run before the owner hears (R44).
 pub const NOTICE_AFTER_RESTARTS: u32 = 3;
-/// Who the notices name.
-pub const AGENT_NAME: &str = "k2-apps";
+/// Who the owner notices name (no brand in it; 0.47.2, was `k2-apps`).
+pub const AGENT_NAME: &str = "Apps";
 
 /// When K2 tries again after a failed attempt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

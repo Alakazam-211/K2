@@ -662,7 +662,7 @@ impl Ops for LiveOps {
         super::engine_install::install_core(None).map_err(|r| format!("{}: {}", r.code, r.hint))
     }
     fn note_owner(&self, title: &str, body: &str) {
-        if let Err(e) = crate::feedback_routes::file_owner_notice(k2_core::db::AUDIT_SENTINEL_IDS[0], "k2-apps", title, body) {
+        if let Err(e) = crate::feedback_routes::file_owner_notice(k2_core::db::AUDIT_SENTINEL_IDS[0], super::runtime_notes::AGENT_NAME, title, body) {
             k2_core::log_debug!("[apps] auto-prepare notice: {e}");
         }
     }

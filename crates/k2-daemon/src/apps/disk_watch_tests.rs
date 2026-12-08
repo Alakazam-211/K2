@@ -185,9 +185,14 @@ fn the_live_sink_lists_and_closes_its_own_disk_tickets() {
     let old = file(NOTICE_FROM, "Disk / 90% full on box (9 GB free)");
     let new = file(NOTICE_FROM, "Disk / 91% full on box (8 GB free)");
     let other = file("k2-apps", "Disk / is not ours");
+    // 0.47.2: the sender lost its brand ("Disk"); a ticket filed before
+    // that, as `k2-disk`, is still the watch's own to merge.
+    assert_eq!(NOTICE_FROM, "Disk");
+    let legacy = file(LEGACY_NOTICE_FROM, "Disk /data 90% full on box (9 GB free)");
     let open = LiveSink.open_disk_tickets();
     let ids: Vec<&str> = open.iter().map(|t| t.id.as_str()).collect();
     assert!(ids.contains(&old.as_str()) && ids.contains(&new.as_str()) && !ids.contains(&other.as_str()), "{open:?}");
+    assert!(ids.contains(&legacy.as_str()), "a pre-0.47.2 k2-disk ticket: {open:?}");
     LiveSink.merge_ticket(&Merge { close: old.clone(), into: new.clone(), mount: "/".into() });
     let (item, comments) = k2_core::feedback::get_with_comments(&old).unwrap();
     assert_eq!(item.status, "resolved");

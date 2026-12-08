@@ -611,7 +611,7 @@ pub fn sweep_orphans() -> Vec<String> {
              Or remove it: {CLI_NAME} app uninstall <app> (its data stays unless you add --purge).",
             parked.iter().map(|a| format!("- {a}")).collect::<Vec<_>>().join("\n")
         );
-        if let Err(e) = crate::feedback_routes::file_owner_notice(k2_core::db::AUDIT_SENTINEL_IDS[0], "k2-apps", &title, &body) {
+        if let Err(e) = crate::feedback_routes::file_owner_notice(k2_core::db::AUDIT_SENTINEL_IDS[0], super::runtime_notes::AGENT_NAME, &title, &body) {
             k2_core::log_debug!("[apps] orphan sweep note: {e}");
         }
         k2_core::agent_hooks::emit(k2_core::agent_hooks::HookEvent::SyncSettings, json!({ "apps": "parked", "parked": parked }));

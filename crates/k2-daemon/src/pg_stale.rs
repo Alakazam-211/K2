@@ -316,7 +316,7 @@ impl StaleOps for Real {
     }
 }
 
-/// Owner notices from "K2 Postgres", the keys in `~/.k2/pg-stale-notices.json`.
+/// Owner notices from "Postgres" (no brand in it; 0.47.2, was "K2 Postgres"), the keys in `~/.k2/pg-stale-notices.json`.
 struct RealNotices;
 
 fn sent_path() -> std::path::PathBuf {
@@ -335,7 +335,7 @@ impl Notices for RealNotices {
     }
     fn notify(&self, title: &str, body: &str) {
         #[cfg(not(test))]
-        if let Err(e) = crate::feedback_routes::file_owner_notice(k2_core::db::AUDIT_SENTINEL_IDS[0], "K2 Postgres", title, body) {
+        if let Err(e) = crate::feedback_routes::file_owner_notice(k2_core::db::AUDIT_SENTINEL_IDS[0], "Postgres", title, body) {
             k2_core::log_debug!("[pg-stale] owner notice '{title}': {e}");
         }
         #[cfg(test)]

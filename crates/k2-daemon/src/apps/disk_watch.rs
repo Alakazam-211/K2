@@ -65,8 +65,10 @@ pub const GROWTH_MIN_BYTES: u64 = 1_000_000_000;
 pub const BUDGET_NOTE_PCT: u64 = 80;
 /// How many owners hear about a crossing.
 pub const TOP_OWNERS: usize = 3;
-/// The ticket's "agent" name.
-const NOTICE_FROM: &str = "k2-disk";
+/// The ticket's "agent" name (no brand in it; 0.47.2, was `k2-disk`).
+const NOTICE_FROM: &str = "Disk";
+/// The name tickets filed before 0.47.2 carry: still this watch's own.
+const LEGACY_NOTICE_FROM: &str = "k2-disk";
 
 // ── state ────────────────────────────────────────────────────────────
 
@@ -213,7 +215,7 @@ impl NoticeSink for LiveSink {
         };
         items
             .into_iter()
-            .filter(|i| i.agent_name == NOTICE_FROM)
+            .filter(|i| i.agent_name == NOTICE_FROM || i.agent_name == LEGACY_NOTICE_FROM)
             .map(|i| OpenTicket { id: i.id, title: i.title, priority: i.priority, created_at: i.created_at })
             .collect()
     }

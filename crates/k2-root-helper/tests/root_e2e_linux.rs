@@ -191,7 +191,16 @@ fn steps(ctx: &Ctx, made: &Mutex<Made>, rid: &str) {
     r.env.push(("K2E2E_WORD".into(), format!("v{rid}")));
     let out = RealExec.run_root(&r).expect("run_root env");
     assert_eq!(out.status, Some(0), "{out:?}");
-    let mut got: Vec<String> = out.stdout.head.lines().map(str::to_string).collect();
+    // systemd-run --scope adds one variable of its own, INVOCATION_ID (the
+    // scope's 32-hex invocation id; first seen on a test host, 12-08). It is
+    // systemd's, never the caller's: checked for shape, then set aside.
+    let lines: Vec<String> = out.stdout.head.lines().map(str::to_string).collect();
+    let (ids, mut got): (Vec<String>, Vec<String>) = lines.into_iter().partition(|l| l.starts_with("INVOCATION_ID="));
+    assert!(ids.len() <= 1, "one INVOCATION_ID at most: {ids:?}");
+    for id in &ids {
+        let v = &id["INVOCATION_ID=".len()..];
+        assert!(v.len() == 32 && v.bytes().all(|b| b.is_ascii_hexdigit()), "INVOCATION_ID is systemd's 32-hex id: {id}");
+    }
     let mut want: Vec<String> = r.env.iter().map(|(k, v)| format!("{k}={v}")).collect();
     got.sort();
     want.sort();

@@ -172,7 +172,7 @@ fn the_reason_starts_with_a_verb_and_names_what_moves() {
 /// password prompt when Hello isn't set up or its prompt is closed. Never
 /// the vault password.
 #[test]
-fn rosson_1205_confirm_the_switch_is_the_one_prompt() {
+fn confirm_the_switch_is_the_one_prompt() {
     let _turn = serial();
     for serves in [true, false] {
         let h = home();

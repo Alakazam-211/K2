@@ -293,7 +293,7 @@ fn an_earlier_switchs_lines_dont_count() {
 /// own chain, then `stored`: see `t42_` and `a_refused_chain_read_`), and
 /// when K2's checks refuse, nothing is deleted and K5 says so plainly.
 #[test]
-fn rosson_1205_the_cleanup_asks_nobody_and_says_plainly_when_it_couldnt() {
+fn the_cleanup_asks_nobody_and_says_plainly_when_it_couldnt() {
     let src = include_str!("after_commit.rs");
     for ask in ["local_auth", "person::", "windows_presence", "check_login_password", "confirm("] {
         assert!(!src.contains(ask), "K5's cleanup asks the person ({ask})");

@@ -225,7 +225,7 @@ bite "1205: K5's cleanup says nothing when it couldn't" "$R1205/import_record.rs
     "    if rec.k2_copies != copies::LEFT {
         return None;" "    if true {
         return None;" \
-    k2-client --lib -- rosson_1205_the_cleanup_asks_nobody_and_says_plainly
+    k2-client --lib -- the_cleanup_asks_nobody_and_says_plainly
 K2_BRAND_DIR="$PWD/brand/k2" bite "1205: K2's daemon asks before the cleanup" crates/k2-daemon/src/k5_handover/retire_mode.rs \
     "    if confirm_here {
         return run_vault(&ctx, &Probe, &Proof::ArrivalChecked);" "    if confirm_here {
@@ -238,7 +238,7 @@ K2_BRAND_DIR="$PWD/brand/k2" bite "1205: the automatic cleanup skips the vault c
     k2-client --lib -- t43b_the_automatic_cleanup_deletes_nothing_until_arrival_is_confirmed
 K2_BRAND_DIR="$PWD/brand/k2" bite "1205: Windows' prompt drops the password" crates/k2-daemon/src/vault/windows_presence.rs \
     "                WindowsStep::AskPassword => credentials(reason)," "                WindowsStep::AskPassword => Answer::Declined(\"no\".into())," \
-    k2-daemon --lib -- rosson_1205_confirm_the_switch_is_the_one_prompt
+    k2-daemon --lib -- confirm_the_switch_is_the_one_prompt
 
 # 0.47.2: on a Mac this_app is the .app bundle, never its program.
 E=crates/k2-client/src/takeover/entry.rs

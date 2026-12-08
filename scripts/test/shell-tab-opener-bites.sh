@@ -63,5 +63,15 @@ bite "A: an Owner login's tab grants" "$D" \
     'if matches!(p, Principal::Shell) {' \
     "a_shell_tab_acts_with_its_openers_role_on_the_owner_verbs"
 
+# ── B: remote desktop, the packages (root helper) ────────────────────
+bite "B: a login's tab installs as the owner at this computer" "$D" \
+    'TabActsAs::Login { username, role } => Ok(Principal::Login { username, role }),' \
+    'TabActsAs::Login { .. } => Ok(Principal::Shell),' \
+    "desktop_setup_from_a_shell_tab_is_its_openers"
+bite "B: an unknown opener's tab installs" "$D" \
+    'TabActsAs::Unknown => Err(refuse(403, "owner_only", crate::session_origin::SHELL_OPENER_UNKNOWN)),' \
+    'TabActsAs::Unknown => Ok(Principal::Shell),' \
+    "desktop_setup_from_a_shell_tab_is_its_openers"
+
 echo "bites: $pass caught, $fail not"
 [ "$fail" -eq 0 ]

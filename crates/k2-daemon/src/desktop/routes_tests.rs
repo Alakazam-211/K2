@@ -1467,3 +1467,32 @@ fn a_shell_tab_acts_with_its_openers_role_on_the_owner_verbs() {
     let lines = audit::read(None, 50).unwrap();
     assert!(lines.iter().any(|l| l["who"] == "login:oona" && l["event"] == "enable"), "the Owner login's tab is that login in the access log: {lines:?}");
 }
+
+/// Installing the desktop packages (the root helper) is the Owner's: from a
+/// shell tab, the owner token's tab (or an Owner login's); every other tab
+/// (an Admin's, fenced or not, a Member's, a demoted or disabled Owner's,
+/// a removed login's, an unknown opener's) is `owner_only` and the helper
+/// is never asked. Bite: give every shell tab the owner's place in
+/// `principal` and the Admin's tab installs.
+#[test]
+fn desktop_setup_from_a_shell_tab_is_its_openers() {
+    let v = venv();
+    v.rig.host.programs.lock().unwrap().retain(|p| *p != "Xvfb");
+    let helper = FakeDoor::new(true, Some(v.rig.host.clone()));
+    helper.hold();
+    let _g = super::super::virtual_routes::door_for_test(helper.clone());
+    for (tab, who) in tabs_that_are_not_the_owner() {
+        for ingress in ["cell", "loopback"] {
+            let (s, r) = call_at(&who, "/cli/desktop/setup", json!({}), ingress);
+            assert_eq!((s, code(&r)), (403, "owner_only"), "{tab} ({ingress}): {r}");
+        }
+    }
+    assert_eq!(*helper.installs.lock().unwrap(), 0, "the helper was never asked");
+    let (s, r) = call_at(&shell(), "/cli/desktop/setup", json!({}), "cell");
+    assert_eq!((s, r["state"].as_str()), (200, Some("setting_up")), "the owner token's tab installs: {r}");
+    helper.open();
+    let owner = Who::Login { username: "oona".into(), role: Role::Owner };
+    let st = setup_settles(&owner);
+    assert_eq!(st["state"], "closed", "{st}");
+    assert_eq!(*helper.installs.lock().unwrap(), 1);
+}

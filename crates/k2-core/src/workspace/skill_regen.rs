@@ -120,7 +120,8 @@ Desktop binary updates are `", cli_name!(), " update --app`. \
 `", cli_name!(), " study` prints bounded pages (license, people lists, errors) — not `--help`.\n\
 \n\
 Need a system package or tool? Type plain `sudo` (e.g. `sudo apt-get install -y build-essential`): \
-installs just run. Any other root command is refused with an `Ask with: ", cli_name!(), " permission request sudo.run …` \
+installs from this server's own repositories just run. Anything else (another root command, a package file, \
+a new repository or key, `npm -g`, `pip` …) is refused with an `Ask with: ", cli_name!(), " permission request sudo.run …` \
 line: run it, and your person approves that exact command on a card. Fenced agents have no root. \
 More: `", cli_name!(), " study sudo`.\n\
 \n\

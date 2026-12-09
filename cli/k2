@@ -72350,57 +72350,68 @@ WHO RUNS IT
   this: it moves with Upgrade to K5 in the K2 app.
 
 BEFORE (K2 0.46.20 or newer, running; K5's files at hand)
-  1. One folder with K5's release files for this computer (x86_64 or aarch64):
+  1. One folder under /root (only root may write it: the program runs as
+     root and refuses any other place) with K5's release files for this
+     computer (x86_64 or aarch64):
        daemon-latest.json
        k2-daemon-linux-<arch>        + .sig2
        k5-cli-linux-<arch>           + .sig2 + .sha256
        k2-root-helper-linux-<arch>   + .sig  + .sha256
      All from the same K5 release (0.47.0 or newer). The move reads only this
      folder: it contacts no network.
-  2. minisign and sqlite3 installed (apt-get install minisign sqlite3). Without
-     sqlite3, back up ~/.k2 yourself and pass --backup-done <path>.
-  3. Look first, changing nothing (it checks everything and prints the plan):
-       sudo ./k5-cli-linux-<arch> daemon install --from-k2 <folder> --dry-run
+  2. sqlite3 installed (apt-get install sqlite3). Without it, back up ~/.k2
+     yourself and pass --backup-done <path>. No minisign: the K5 program
+     checks the signatures itself.
+  3. Look first, changing nothing (it checks everything and prints the plan),
+     with F the folder:
+       sudo F/k5-cli-linux-<arch> daemon install --from-k2 F --dry-run
 
 THE MOVE
-  sudo ./k5-cli-linux-<arch> daemon install --from-k2 <folder>
+  sudo F/k5-cli-linux-<arch> daemon install --from-k2 F
     checks the files (K5 update key, sha256, K5's brand mark; root-helper
     key, build marker), checks the server (the unit, its user, no competing
     user unit, the running K2 at or above the floor K5 moves from, a server
-    by K5's rule), backs up to
+    by K5's rule, nothing of K5 there yet), backs up to
     /var/backups/k2-to-k5/<time>/ (binaries, unit, drop-ins, root helper,
     daemon.toml, a sqlite .backup of each database with integrity_check),
-    swaps the programs, restarts the unit (never stops it), waits for K5 on
-    /boot-status and confirms the home was kept. Its last lines name the
-    backup and the command that goes back.
+    adds the exit-77 drop-in if missing, swaps the root helper, the k5
+    program and the daemon, restarts the unit (never stops it), waits for K5
+    on /boot-status and confirms the home was kept. Its last lines name the
+    backup and the exact command that goes back.
 
   REFUSED, NOTHING CHANGED (the line says which):
-    not root; a file missing, unsigned, the wrong version or not K5's; no
-    unit, a unit run as root, or a daemon that isn't running;
+    not root; the program not in a root-only folder; a file missing,
+    unsigned, the wrong version or not K5's; no unit, a unit run as root, or
+    a daemon that isn't running;
     a K2 older than 0.46.20, the floor K5 moves from (update K2 first);
     a desktop app, a display, or a display manager
     without K2's server unit (a desktop: Upgrade to K5 there); a user unit
-    beside the system unit; ~/.k5 already there.
+    beside the system unit; ~/.k5 already there; a half-moved server
+    (K5's root helper, k5 program or drop-in left beside K2's daemon, not K5's:
+    the line names the backup to go back with first).
 
   FAILED AFTER A CHANGE: the lines start with THE MOVE DID NOT FINISH and end
   with the --back-to-k2 command for the backup it made.
 
 GOING BACK
   With B the backup folder the move named (/var/backups/k2-to-k5/<time>):
-    sudo ./k5-cli-linux-<arch> daemon install --back-to-k2 B
-    checks every saved file against the backup's move.json,
-    puts K2's daemon back in place of K5's, with its k5 program, root helper,
-    unit and drop-ins, takes off the exit-77 drop-in if the move added it,
-    restarts, and waits until K2's version answers instead of K5's.
+    sudo F/k5-cli-linux-<arch> daemon install --back-to-k2 B
+    works from any point a move from K2 to K5 stopped at: checks every saved
+    file against the backup's move.json, puts back each one that differs and
+    says which (unit, drop-ins, root helper, k5 program,
+    K2's daemon in place of K5's), takes off the exit-77 drop-in, restarts,
+    waits until K2's version answers instead of K5's, and checks every file
+    is as saved.
     Nothing moved, so it is a binary swap:
-    K2 0.46.20 ignores K5's keep-k2-home.json, and K5's database migrations
-    are additive (a database with a floor migration is refused: then use the
-    copies in <backup>/db/).
+    K2 0.46.20 ignores K5's keep-k2-home.json and opens a database K5 changed
+    (it logs what it doesn't know). The database copies stay in <backup>/db/.
 
 AGENTS
   Run --dry-run first and show your person its plan; the move restarts the
-  daemon your own session runs under. Exit 0 done (or already done), 1
-  refused or failed, 2 usage. Full flags: k5 daemon install --from-k2 --help
+  daemon your own session runs under. After the move, check k5 --version and
+  /usr/local/bin/k2 as the daemon user (K5's daemon puts its command in
+  place). Exit 0 done (or already done), 1 refused or failed, 2 usage.
+  Full flags: k5 daemon install --from-k2 --help
 EOF
 }
 

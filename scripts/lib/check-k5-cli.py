@@ -18,7 +18,13 @@ otherwise. Checks:
   carrying the mark (the Apple silicon app's, as since 0.46.15);
 - macos-x86_64: a thin x86_64 Mach-O (the Intel Mac's own app, 0.47.0: no
   universal file in it), carrying the mark;
-- linux-<arch>: a 64-bit little-endian ELF for <arch>.
+- linux-<arch>: a 64-bit little-endian ELF for <arch>;
+- no test hook (0.47.3, the Steward): a release build carries none of
+  TEST_HOOK_STRINGS: `daemon install --from-k2`'s debug-only stand-in for /
+  (K2_TEST_MOVE_ROOT) and the root-helper TEST key (its id and its key
+  line), which only a debug build under that stand-in trusts
+  (crates/k5-cli/src/families/daemon/move_k2.rs). A debug build that
+  slipped into a release fails here.
 """
 
 import re
@@ -26,6 +32,13 @@ import struct
 import sys
 
 MARK = re.compile(rb"K5_CLI_VERSION=([0-9A-Za-z.+-]+)\x00")
+# Strings only a debug build's test hooks carry (k2_root_proto::keys::TEST_KEY
+# is the root-helper TEST key; its secret seed is in the repo).
+TEST_HOOK_STRINGS = (
+    b"K2_TEST_MOVE_ROOT",
+    b"5716343E2F010C58",
+    b"RWRYDAEvPjQWV8mrqr/kwYOF5mOedtRN5O3L1w6MJlK+y2YFPT2gHE5d",
+)
 ELF_MACHINES = {"x86_64": 62, "aarch64": 183}
 # Mach-O cputype values (CPU_ARCH_ABI64 | CPU_TYPE_*).
 MACHO_X86_64 = 0x01000007
@@ -89,6 +102,9 @@ def main(argv):
         problems.append(f"{path}: carries no K5_CLI_VERSION mark")
     elif set(found) != {want}:
         problems.append(f"{path}: carries version {', '.join(sorted(set(found)))}, the script {want}")
+    for hook in TEST_HOOK_STRINGS:
+        if hook in data:
+            problems.append(f"{path}: carries the test hook {hook.decode()!r} (a debug build? release builds compile the hooks out)")
     if kind == "macos":
         slices = fat_slices(data)
         if slices is None:

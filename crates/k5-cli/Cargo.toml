@@ -62,6 +62,9 @@ libc = "0.2"
 # the daemon's auto-heal runs. A leaf of the workspace (minisign-verify,
 # serde, toml, libc), so Cargo.lock gains no crate.
 k2-root-proto = { path = "../k2-root-proto" }
+# The move's sha256 of bytes already in hand (no sha256sum run as root, no
+# second read). The version k2-core and the daemon use: no new crate.
+sha2 = "0.10"
 
 # windows-sys (Windows): the console for `app shell` (raw mode, the
 # window's size), what stdin is (a pipe or a file, `app exec`), and the

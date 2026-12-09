@@ -174,7 +174,7 @@ pub fn taken_lines(path: &str, found: &str) -> [String; 3] {
     [
         format!("{path} is another product's daemon (brand mark: {found}), not {PRODUCT}'s."),
         format!("{PRODUCT} doesn't install itself in another product's place. Nothing was downloaded or changed."),
-        format!("A desktop moves over through the other app's upgrade. A K2 server moves with {CLI} daemon install --from-k2 <release folder>, run as root ({CLI} daemon install --from-k2 --help)."),
+        "A desktop moves over through the other app's upgrade. A K2 server moves with the release's own program, as root: k5-cli-linux-<arch> daemon install --from-k2 <release folder> (k5-cli-linux-<arch> daemon install --from-k2 --help).".to_string(),
     ]
 }
 
@@ -409,6 +409,52 @@ fn status(prog: &str, args: &[&str]) -> i32 {
         Ok(s) => code_of(s),
         Err(_) => 127,
     }
+}
+
+/// [`status`], as `user` (`runuser -u <user> -- prog args…`) when given.
+fn status_as(user: Option<&str>, prog: &str, args: &[&str]) -> i32 {
+    match user {
+        Some(u) => {
+            let mut all = vec!["-u", u, "--", prog];
+            all.extend_from_slice(args);
+            status("runuser", &all)
+        }
+        None => status(prog, args),
+    }
+}
+
+/// Who writes a system unit's binary when root runs install: the unit's
+/// `User=` (not root) when `bin_dir` is inside that user's home (the
+/// Steward, 0.47.3: root never writes into a user's home). `None`: as
+/// before (not root, a user unit, no user, or a place outside the home).
+fn home_writer(scope: &str, unit: &str, bin_dir: &str) -> Option<String> {
+    if scope != "system" || !cfg!(unix) || capture("id", &["-u"]).0 != "0" {
+        return None;
+    }
+    let (user, ok) = capture("systemctl", &["show", "-p", "User", "--value", unit]);
+    if !ok || user.is_empty() || user == "root" || user == "0" {
+        return None;
+    }
+    let (pw, ok) = capture("getent", &["passwd", user.as_str()]);
+    let home = pw.split(':').nth(5).unwrap_or("").trim_end_matches('/').to_string();
+    if !ok || home.is_empty() || !home.starts_with('/') {
+        return None;
+    }
+    let dir = bin_dir.trim_end_matches('/');
+    (dir == home || dir.starts_with(&format!("{home}/"))).then_some(user)
+}
+
+/// Sets `p`'s mode, when it exists (Unix only; elsewhere nothing to do).
+fn readable_mode(p: &str, mode: u32) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if Path::new(p).exists() {
+            return std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode));
+        }
+    }
+    let _ = (p, mode);
+    Ok(())
 }
 
 /// `prog args… 2>/dev/null`, stdout shown: whether it exited 0.
@@ -1230,6 +1276,18 @@ pub fn run(s: &Settings, words: &[String]) -> Option<Exit> {
         say!("The k5 program: v{mver} is older than {FIRST_K5_VERSION}, the first release that signs it; not installed (the {CLI} command runs the script).");
     }
 
+    // Root updating a system unit's daemon in its user's home (the Steward,
+    // 0.47.3): every write there is the daemon user's (runuser), never
+    // root's. The verified files are made readable to it (never writable).
+    let writer = existing.as_ref().and_then(|(scope, unit)| home_writer(scope, unit, &bin_dir));
+    if writer.is_some() {
+        for (p, mode) in [(tmp.as_str(), 0o755), (dl_bin.as_str(), 0o644), (dl_k5.as_str(), 0o644)] {
+            if let Err(e) = readable_mode(p, mode) {
+                fail!(Exit::Error; format!("{p}: {e}"));
+            }
+        }
+        say!("Writing as the unit's user {} (its home holds {bin_dir}).", writer.as_deref().unwrap_or_default());
+    }
     say!("Verified. Installing to {bin_path} ...");
     let new = format!("{bin_path}.new");
     for (prog, args) in [
@@ -1238,7 +1296,7 @@ pub fn run(s: &Settings, words: &[String]) -> Option<Exit> {
         ("chmod", vec!["+x", new.as_str()]),
         ("mv", vec!["-f", new.as_str(), bin_path.as_str()]),
     ] {
-        let code = status(prog, &args);
+        let code = status_as(writer.as_deref(), prog, &args);
         if code != 0 {
             return Some(set_e(code));
         }
@@ -1254,7 +1312,7 @@ pub fn run(s: &Settings, words: &[String]) -> Option<Exit> {
             ("chmod", vec!["0755", new.as_str()]),
             ("mv", vec!["-f", new.as_str(), k5_path.as_str()]),
         ] {
-            let code = status(prog, &args);
+            let code = status_as(writer.as_deref(), prog, &args);
             if code != 0 {
                 return Some(set_e(code));
             }
@@ -1355,7 +1413,7 @@ mod tests {
         assert!(a.starts_with("/home/u/.local/bin/k2-daemon is another product's daemon (brand mark: k2), not "), "{a}");
         assert!(b.contains("Nothing was downloaded or changed."), "{b}");
         assert!(c.contains("move"), "{c}");
-        assert!(c.contains("daemon install --from-k2 <release folder>"), "the refusal names the server's move: {c}");
+        assert!(c.contains("k5-cli-linux-<arch> daemon install --from-k2 <release folder>"), "the refusal names the server's move: {c}");
         let [d, e] = foreign_download_lines("https://dl.example.invalid/k2-daemon", "k2");
         assert!(d.contains("(brand mark: k2)"), "{d}");
         assert_eq!(e, "Refusing to install. Nothing was changed.");

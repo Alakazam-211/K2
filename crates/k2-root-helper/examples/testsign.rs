@@ -4,6 +4,7 @@
 //!   k2-root-helper-testsign sig <elf> <version> <protocol> <arch>   → minisign text
 //!   k2-root-helper-testsign payload <elf> <version> <protocol> <arch> → self-update stdin
 //!   k2-root-helper-testsign payload-raw <elf> <sigfile>              → self-update stdin
+//!   k2-root-helper-testsign comment <file> <trusted comment>         → minisign text (the comment verbatim)
 //!   k2-root-helper-testsign engine-sig <elf> <version> <protocol> <arch>     → k2-app-engine .sig
 //!   k2-root-helper-testsign engine-payload <elf> <version> <protocol> <arch> → install-engine stdin
 //!   k2-root-helper-testsign verify <pubkey-b64> <elf> <sigfile> <arch>

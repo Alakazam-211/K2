@@ -15,45 +15,65 @@
 //!
 //! 1. Every file comes from one local release folder the owner filled; the
 //!    move contacts no network. The daemon and the k5 program are checked
-//!    with the update keys exactly as `daemon install` checks them
-//!    ([`super::install::verify`]: minisign, prehashed, the signed comment
-//!    naming this file and version), plus their sha256 and K5's brand mark;
-//!    the root helper with the root-helper keys
-//!    (`k2_root_proto::sig::verify_signed_build`: ELF, one build marker equal
-//!    to the comment) and its sha256.
+//!    in this process with the update keys
+//!    (`k2_release_keys::verify_updater_sig_with`: prehashed, the signed
+//!    comment naming this file and version; no minisign is run), plus the
+//!    sha256 of the very bytes checked and K5's brand mark; the root helper
+//!    with the root-helper keys (`k2_root_proto::sig::verify_signed_build`:
+//!    ELF, one build marker equal to the comment), protocol 3 or newer, no
+//!    TEST-KEYS build, and its sha256. Those bytes, held in memory, are what
+//!    is installed.
 //! 2. The server is checked: the system unit (`k2-daemon.service`) runs
 //!    K2's daemon as a normal user, K2 at or above the bridge
 //!    ([`k2_client::takeover_marker::bridge_version`], the successor note's
-//!    `minFrom`) answers its `/boot-status`, and the computer is a server by
-//!    K5's own rule (`server_home::facts_in`).
+//!    `minFrom`) answers its `/boot-status`, nothing of K5 is there yet (a
+//!    half-moved server is refused and pointed at its backup), and the
+//!    computer is a server by K5's own rule (`server_home::facts_in`).
 //! 3. A backup is taken before anything changes: the binaries, the unit and
 //!    its drop-ins, the root helper and `daemon.toml` (root only), and a
 //!    sqlite `.backup` of each database under `~/.k2`, made and checked
-//!    (`integrity_check`) as the daemon user.
-//! 4. The binaries are replaced where the unit runs them, the unit keeps its
-//!    name and `User=`, `RestartPreventExitStatus=77` is added as a drop-in
-//!    only when missing, and the unit is restarted (never stopped).
+//!    (`integrity_check`) as the daemon user, then handed to root.
+//! 4. The swap, in order: the exit-77 drop-in (only when missing), a
+//!    reload, the root helper, the k5 program, the daemon. The unit keeps
+//!    its name and `User=` and is restarted (never stopped).
 //! 5. The move waits for K5's `/boot-status` (ready, this brand, this
 //!    version) and confirms the home was kept: the decision file is there,
 //!    `~/.k2` is the same folder, and there is no `~/.k5`.
 //!
-//! **Who reads or writes what.** Root never reads or writes a path the
-//! daemon user controls: everything under the daemon user's home (the
-//! binaries at a `~/.local/bin` ExecStart, the databases) goes through
-//! `runuser -u <user> --`. Root writes only root's own places (the unit's
-//! drop-in folder, the root helper, the backup), staged beside the target
-//! and renamed over it, never through a link.
+//! `--back-to-k2` puts every file the backup saved back as it was, whatever
+//! daemon is at ExecStart (a move can stop between any two steps), takes
+//! the move's drop-in off, restarts and waits for K2.
+//!
+//! **Who reads, writes and runs what** (the Steward, 0.47.3).
+//! - Every write under the daemon user's home goes through `runuser -u
+//!   <user> --` (the binaries at a `~/.local/bin` ExecStart); so do the
+//!   reads of the binaries there and of `~/.k2`'s databases (`find`,
+//!   `head`, `sqlite3 -init /dev/null`). Root itself reads only
+//!   `~/.k2/daemon.port` there, one component at a time without following
+//!   a link, and only a regular file; and looks at names (`stat`).
+//! - Root writes root's places (the drop-in folder, the root helper, the
+//!   backup) only where every folder up to `/` is root's alone, staged
+//!   beside the target and renamed over it, never through a link. A binary
+//!   outside the home whose folders aren't all root's is written by the
+//!   daemon user.
+//! - Every program is found in [`FIXED_PATH`] only, by its real path, which
+//!   with every folder above it must be root's alone; it runs with an empty
+//!   environment but that PATH and `LC_ALL=C`, argv only, stdin from
+//!   /dev/null, in a session of its own. This program itself must sit in a
+//!   root-only folder, never the ExecStart folder. Nothing in the ExecStart
+//!   folder is ever run as root.
 //!
 //! Debug builds only: `K2_TEST_MOVE_ROOT` (an absolute folder) stands in
 //! for `/` for the fixed paths (`/etc/systemd/system`,
 //! `/usr/local/libexec`, `/etc/k2-root-helper`, `/var/backups`, `/proc`
-//! and the server facts), runs without root (no `runuser`: the test is the
-//! daemon user) and also trusts the root-helper TEST key, so
-//! `tests/linux/k5_server_move_e2e.sh` plays a server in a temp folder.
-//! Release builds compile it out.
+//! and the server facts), takes programs from the test's PATH, runs without
+//! root (no `runuser`: the test is the daemon user) and also trusts the
+//! root-helper TEST key, so `tests/linux/k5_server_move_e2e.sh` plays a
+//! server in a temp folder. Release builds have none of it (cfg, not an
+//! env check), and `scripts/lib/check-k5-cli.py` refuses a k5 binary that
+//! carries the stand-in's name or the TEST key.
 
-use super::install::{self, at_target, exec_path, field, not_own, top_version, version_lt, AtTarget};
-use super::on_path;
+use super::install::{exec_path, field, not_own, top_version, version_lt, AtTarget};
 use crate::exit::Exit;
 use crate::families::get;
 use crate::out;
@@ -86,12 +106,12 @@ pub const MOVE_JSON: &str = "move.json";
 pub const HELPER_REL: &str = "usr/local/libexec/k2-root-helper";
 /// The root helper's caller file (relative to `/`).
 pub const DAEMON_TOML_REL: &str = "etc/k2-root-helper/daemon.toml";
-/// The test stand-in for `/` (debug builds only).
+/// The test stand-in for `/` (debug builds only: a release build has no
+/// such name, `scripts/lib/check-k5-cli.py` checks).
+#[cfg(debug_assertions)]
 pub const TEST_ROOT_ENV: &str = "K2_TEST_MOVE_ROOT";
 /// How long the move waits for the daemon by default (seconds).
 pub const DEFAULT_WAIT: u64 = 300;
-/// The daemon's database, whose migrations the move back checks.
-pub const MAIN_DB: &str = "k2.db";
 /// The release's manifest in the folder.
 pub const MANIFEST: &str = "daemon-latest.json";
 
@@ -105,7 +125,9 @@ pub fn help() -> String {
 
   Move a headless Linux server from K2 (0.46.20 or newer) to {PRODUCT}, in place,
   and back. Run it as root on the server, with {PRODUCT}'s own {CLI} program
-  (k5-cli-linux-<arch> from the release folder).
+  (k5-cli-linux-<arch> from the release folder), from a folder only root can
+  write (under /root): a program run as root never runs from a folder anyone
+  else may change.
 
   Why a flag of daemon install: it installs {PRODUCT}'s daemon where K2's systemd
   unit runs it, with the same signature checks as daemon install. Plain
@@ -127,9 +149,10 @@ pub fn help() -> String {
     2. Checks the server, and says which fact failed: the system unit runs
        K2's daemon as a normal user (User=), from <dir>/k2-daemon; K2 0.46.20
        or newer answers on its /boot-status; no user unit competes; ~/.k2 is
-       a real folder and there is no ~/.k5; and this is a server by {PRODUCT}'s
-       rule (no K2 or {PRODUCT} desktop app, no display, K2's server unit or no
-       display manager).
+       a real folder and there is no ~/.k5; nothing of {PRODUCT} is there yet
+       (a half-moved server is pointed at its backup); and this is a server by
+       {PRODUCT}'s rule (no K2 or {PRODUCT} desktop app, no display, K2's server
+       unit or no display manager).
     3. Backs up, to /var/backups/k2-to-k5/<time>/ (root only): the daemon and
        {CLI} binaries, the unit and its drop-ins, the root helper, daemon.toml,
        and move.json (where each came from, with its sha256); and a sqlite
@@ -138,7 +161,7 @@ pub fn help() -> String {
        backup of ~/.k2 you made instead (needed without sqlite3).
     4. Adds RestartPreventExitStatus=77 as a drop-in if the unit lacks it,
        replaces the root helper, then the {CLI} program and the daemon at the
-       unit's ExecStart path (as the daemon user when it owns them). The unit
+       unit's ExecStart path (as the daemon user under its home). The unit
        keeps its name and User=. No user unit is written.
     5. Restarts the unit (never stops it) and waits for /boot-status: ready,
        {PRODUCT}, the release's version.
@@ -146,13 +169,14 @@ pub fn help() -> String {
        ~/.local/state/dev.k5.app/, ~/.k2 the same folder (nothing moved or
        linked), no ~/.k5.
 
-  --back-to-k2 <backup folder> undoes it: checks every saved file against
-  move.json, puts K2's daemon, {CLI} program, root helper, unit and drop-ins
-  back, takes the exit-77 drop-in off if the move added it, restarts, and
-  waits for K2's version. Nothing moved, so this is a binary swap: K2 0.46.20
-  ignores keep-k2-home.json, and {PRODUCT}'s database migrations are additive
-  (the move back refuses a database with a floor migration). The database
-  copies stay in <backup>/db/.
+  --back-to-k2 <backup folder> undoes it, from any point a move stopped at:
+  checks every saved file against move.json, puts back each one that differs
+  (unit and drop-ins, root helper, {CLI} program, daemon) and says so, takes
+  the exit-77 drop-in off if the move added it, restarts, waits for K2's
+  version, and checks every file is as the backup has it. Nothing moved, so
+  this is a binary swap: K2 0.46.20
+  ignores keep-k2-home.json and opens a database {PRODUCT} changed (it logs the
+  changes it doesn't know). The database copies stay in <backup>/db/.
 
   --unit         the K2 daemon's system unit (default {DEFAULT_UNIT})
   --backup-dir   where the backup goes (default /var/backups/k2-to-k5/<time>)
@@ -316,7 +340,7 @@ fn say(line: &str) {
 pub fn not_root_lines() -> Vec<String> {
     vec![
         format!("{CLI} daemon install --from-k2 runs as root: it writes the unit's drop-in folder, the root helper and a root-only backup, and runs the daemon user's steps with runuser."),
-        "Run it again with sudo (sudo ./k5-cli daemon install --from-k2 <release folder>). Nothing was changed.".to_string(),
+        format!("Run it again with sudo (sudo {} daemon install --from-k2 <release folder>). Nothing was changed.", prog()),
     ]
 }
 
@@ -517,17 +541,6 @@ pub fn exit77_dropin_text() -> String {
     )
 }
 
-/// The floor migrations in a database's `_migrations` names: K2 0.46.20
-/// refuses a database that has one (`k2_core::db::is_floor_migration`).
-pub fn floor_migrations(names: &str) -> Vec<String> {
-    names
-        .lines()
-        .map(str::trim)
-        .filter(|n| n.split_once('_').is_some_and(|(num, rest)| !num.is_empty() && num.bytes().all(|b| b.is_ascii_digit()) && rest.starts_with("floor_")))
-        .map(str::to_string)
-        .collect()
-}
-
 /// A path the move passes inside a sqlite3 dot command or keeps in its
 /// record: printable, no quote, no backslash.
 pub fn plain_path(p: &str) -> bool {
@@ -595,6 +608,14 @@ pub fn sha_word(text: &str) -> &str {
 
 // ── The machine ─────────────────────────────────────────────────────────
 
+/// The only `PATH` the move looks programs up in, and the only one any
+/// program it runs gets (the Steward, 0.47.3): never the caller's.
+pub const FIXED_PATH: &str = "/usr/sbin:/usr/bin:/sbin:/bin";
+
+/// The oldest root-helper protocol the move installs (install-root-helper.sh's
+/// MIN_PROTOCOL: the first that updates itself).
+pub const HELPER_MIN_PROTOCOL: u32 = 3;
+
 /// Where and how the move runs.
 struct Ctx {
     /// `/`, or the test stand-in.
@@ -603,6 +624,8 @@ struct Ctx {
     test: bool,
     /// This process's uid: root (0) on a real box.
     me: u32,
+    /// [`FIXED_PATH`], or (test stand-in) the test's own.
+    path: String,
 }
 
 impl Ctx {
@@ -613,24 +636,88 @@ impl Ctx {
         if let Some(r) = std::env::var_os(TEST_ROOT_ENV) {
             let r = PathBuf::from(r);
             assert!(r.is_absolute(), "{TEST_ROOT_ENV} must be an absolute folder: {}", r.display());
-            return Ctx { root: r, test: true, me };
+            let path = std::env::var("PATH").unwrap_or_else(|_| FIXED_PATH.to_string());
+            return Ctx { root: r, test: true, me, path };
         }
-        Ctx { root: PathBuf::from("/"), test: false, me }
+        Ctx { root: PathBuf::from("/"), test: false, me, path: FIXED_PATH.to_string() }
     }
 
     fn at(&self, rel: &str) -> PathBuf {
         self.root.join(rel.trim_start_matches('/'))
     }
 
-    /// The root-helper keys this build trusts (plus the TEST key under the
-    /// test stand-in, debug builds only).
+    /// The root-helper keys this build trusts. A debug build under the test
+    /// stand-in also trusts the TEST key; a release build has no such code.
     fn helper_keys(&self) -> Vec<k2_root_proto::keys::TrustedKey> {
+        #[allow(unused_mut)]
         let mut keys = k2_root_proto::keys::RELEASE_KEYS.to_vec();
-        if cfg!(debug_assertions) && self.test {
+        #[cfg(debug_assertions)]
+        if self.test {
             keys.push(k2_root_proto::keys::TEST_KEY);
         }
         keys
     }
+
+    /// The update keys this build trusts (daemon install's), plus, debug
+    /// builds under the test stand-in only, the TEST key.
+    fn update_keys(&self) -> Vec<k2_release_keys::TrustedKey> {
+        #[allow(unused_mut)]
+        let mut keys = k2_release_keys::UPDATER_KEYS.to_vec();
+        #[cfg(debug_assertions)]
+        if self.test {
+            let t = k2_root_proto::keys::TEST_KEY;
+            keys.push(k2_release_keys::TrustedKey { role: t.role, key_id: t.key_id, public_key_b64: t.public_key_b64 });
+        }
+        keys
+    }
+
+    /// A program by name, from [`FIXED_PATH`] only, as its real path, which
+    /// with every folder above it must be root's alone (anything the move
+    /// runs as root comes from there). The test stand-in: the test's PATH,
+    /// unchecked.
+    fn tool(&self, name: &str) -> Result<PathBuf, String> {
+        for dir in self.path.split(':').filter(|d| d.starts_with('/')) {
+            let p = Path::new(dir).join(name);
+            let Ok(m) = std::fs::metadata(&p) else { continue };
+            if !m.is_file() || m.permissions().mode() & 0o111 == 0 {
+                continue;
+            }
+            if self.test {
+                return Ok(p);
+            }
+            let real = std::fs::canonicalize(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+            root_chain(&real, Path::new("/"), 0).map_err(|e| format!("{name} ({}): {e}", real.display()))?;
+            return Ok(real);
+        }
+        Err(format!("{name} isn't installed (looked in {})", self.path))
+    }
+}
+
+/// `p` and every folder above it, up to and including `stop` (or `/`):
+/// not a link, owned by `uid`, writable by no group or other.
+pub fn root_chain(p: &Path, stop: &Path, uid: u32) -> Result<(), String> {
+    let mut at = Some(p);
+    while let Some(a) = at {
+        let m = std::fs::symlink_metadata(a).map_err(|e| format!("{}: {e}", a.display()))?;
+        if m.file_type().is_symlink() || m.uid() != uid || m.mode() & 0o022 != 0 {
+            return Err(format!(
+                "{} isn't root's alone (a link, owner uid {}, or mode {:o})",
+                a.display(),
+                m.uid(),
+                m.mode() & 0o7777
+            ));
+        }
+        if a == stop {
+            break;
+        }
+        at = a.parent();
+    }
+    Ok(())
+}
+
+/// This program, as the move's lines name it (the exact command to run).
+fn prog() -> String {
+    std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "./k5-cli-linux-<arch>".to_string())
 }
 
 /// The daemon user.
@@ -650,6 +737,9 @@ struct Ran {
 }
 
 impl Ran {
+    fn failed(err: String) -> Ran {
+        Ran { ok: false, out: Vec::new(), err }
+    }
     fn text(&self) -> String {
         String::from_utf8_lossy(&self.out).trim_end_matches('\n').to_string()
     }
@@ -663,36 +753,118 @@ impl Ran {
     }
 }
 
-fn run_cmd(prog: &str, args: &[&str]) -> Ran {
-    match Command::new(prog).args(args).stdin(Stdio::null()).output() {
+/// Runs `exe` (an absolute path) with `args` as argv, never a shell: an
+/// empty environment but [`Ctx::path`] and `LC_ALL=C`, stdin from
+/// /dev/null, in a session of its own (no controlling terminal: nothing it
+/// or a `runuser` child does can push keys into the owner's terminal).
+fn exec(ctx: &Ctx, exe: &Path, args: &[&str]) -> Ran {
+    use std::os::unix::process::CommandExt;
+    let mut c = Command::new(exe);
+    c.args(args).env_clear().env("PATH", &ctx.path).env("LC_ALL", "C").stdin(Stdio::null());
+    // SAFETY: setsid is async-signal-safe, takes no arguments and touches no
+    // memory of this process.
+    unsafe {
+        c.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    match c.output() {
         Ok(o) => Ran { ok: o.status.success(), out: o.stdout, err: String::from_utf8_lossy(&o.stderr).into_owned() },
-        Err(e) => Ran { ok: false, out: Vec::new(), err: format!("{prog}: {e}") },
+        Err(e) => Ran::failed(format!("{}: {e}", exe.display())),
     }
 }
 
-/// `args` as the daemon user: `runuser -u <user> --` when root; under the
-/// test stand-in the test is the daemon user, so as is.
-fn as_user(ctx: &Ctx, user: &User, args: &[&str]) -> Ran {
+/// A program from [`Ctx::tool`], run as root.
+fn run_root(ctx: &Ctx, name: &str, args: &[&str]) -> Ran {
+    match ctx.tool(name) {
+        Ok(exe) => exec(ctx, &exe, args),
+        Err(e) => Ran::failed(e),
+    }
+}
+
+/// A program from [`Ctx::tool`], run as the daemon user: `runuser -u
+/// <user> -- <absolute path> args…`. Under the test stand-in (not root)
+/// the test is the daemon user, so as is.
+fn as_user(ctx: &Ctx, user: &User, name: &str, args: &[&str]) -> Ran {
+    let exe = match ctx.tool(name) {
+        Ok(p) => p,
+        Err(e) => return Ran::failed(e),
+    };
     if ctx.test && ctx.me != 0 {
-        return run_cmd(args[0], &args[1..]);
+        return exec(ctx, &exe, args);
     }
-    let mut all = vec!["-u", user.name.as_str(), "--"];
+    let exe_s = exe.to_string_lossy().into_owned();
+    let mut all = vec!["-u", user.name.as_str(), "--", exe_s.as_str()];
     all.extend_from_slice(args);
-    run_cmd("runuser", &all)
+    run_root(ctx, "runuser", &all)
 }
 
-fn systemctl(args: &[&str]) -> Ran {
-    run_cmd("systemctl", args)
+fn systemctl(ctx: &Ctx, args: &[&str]) -> Ran {
+    run_root(ctx, "systemctl", args)
 }
 
-/// Reads a regular file without following a link at its name.
+/// sha256, hex, of bytes already in hand (never a second read).
+pub fn sha_hex(b: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// Reads a regular file of root's own without following a link at its name.
 fn read_plain(p: &Path) -> std::io::Result<Vec<u8>> {
-    let mut f = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(p)?;
+    let mut f = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK | libc::O_NOCTTY)
+        .open(p)?;
     if !f.metadata()?.is_file() {
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a regular file"));
     }
     let mut v = Vec::new();
     f.read_to_end(&mut v)?;
+    Ok(v)
+}
+
+/// Root reads `rel` (plain names) below `base` (the daemon user's home):
+/// each component opened with O_NOFOLLOW from the one before (a link
+/// anywhere below `base` is refused), the last without blocking, and only
+/// a regular file is read (a FIFO or a device at the name is refused at
+/// once). At most `max` bytes.
+pub fn read_below(base: &Path, rel: &[&str], max: u64) -> Result<Vec<u8>, String> {
+    use std::ffi::CString;
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::ffi::OsStrExt;
+    let shown = || format!("{}/{}", base.display(), rel.join("/"));
+    let cbase = CString::new(base.as_os_str().as_bytes()).map_err(|_| format!("{}: a NUL in the path", base.display()))?;
+    // SAFETY: a NUL-terminated path; the descriptor is owned right after.
+    let fd = unsafe { libc::open(cbase.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC) };
+    if fd < 0 {
+        return Err(format!("{}: {}", base.display(), std::io::Error::last_os_error()));
+    }
+    // SAFETY: fd was just opened and nothing else owns it.
+    let mut cur = unsafe { OwnedFd::from_raw_fd(fd) };
+    for (i, name) in rel.iter().enumerate() {
+        if name.is_empty() || name.contains('/') || *name == ".." || *name == "." {
+            return Err(format!("{}: not a plain name ({name:?})", shown()));
+        }
+        let last = i + 1 == rel.len();
+        let cn = CString::new(*name).map_err(|_| format!("{}: a NUL in the name", shown()))?;
+        let kind = if last { libc::O_NONBLOCK | libc::O_NOCTTY } else { libc::O_DIRECTORY };
+        let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | kind;
+        // SAFETY: a valid directory descriptor and a NUL-terminated name.
+        let f = unsafe { libc::openat(cur.as_raw_fd(), cn.as_ptr(), flags) };
+        if f < 0 {
+            return Err(format!("{}: {}", shown(), std::io::Error::last_os_error()));
+        }
+        // SAFETY: f was just opened and nothing else owns it.
+        cur = unsafe { OwnedFd::from_raw_fd(f) };
+    }
+    let file = std::fs::File::from(cur);
+    let m = file.metadata().map_err(|e| format!("{}: {e}", shown()))?;
+    if !m.is_file() {
+        return Err(format!("{}: not a regular file", shown()));
+    }
+    let mut v = Vec::new();
+    file.take(max).read_to_end(&mut v).map_err(|e| format!("{}: {e}", shown()))?;
     Ok(v)
 }
 
@@ -718,23 +890,20 @@ fn root_replace(dst: &Path, bytes: &[u8], mode: u32) -> Result<(), String> {
     let stage = dir.join(format!(".{}.k5-move", name.to_string_lossy()));
     let _ = std::fs::remove_file(&stage);
     write_new(&stage, bytes, mode).map_err(|e| format!("write {}: {e}", stage.display()))?;
-    std::fs::rename(&stage, dst).map_err(|e| format!("rename to {}: {e}", dst.display()))
+    std::fs::rename(&stage, dst).map_err(|e| {
+        let _ = std::fs::remove_file(&stage);
+        format!("rename to {}: {e}", dst.display())
+    })
 }
 
-/// A place root may make folders in: its nearest existing ancestor is a
-/// real folder (not a link) owned by root (this process) that no one else
-/// may write. Never under a folder the daemon user controls.
+/// A place root may make folders in: every existing folder above it, up to
+/// `/` (the test stand-in: up to it), is a real folder owned by root (this
+/// process) that no one else may write.
 fn root_place(ctx: &Ctx, p: &Path) -> Result<(), String> {
     let mut at = p.parent();
     while let Some(a) = at {
         match std::fs::symlink_metadata(a) {
-            Ok(m) => {
-                return if m.is_dir() && !m.file_type().is_symlink() && m.uid() == ctx.me && m.mode() & 0o022 == 0 {
-                    Ok(())
-                } else {
-                    Err(format!("{} must be a folder owned by root that no one else may write", a.display()))
-                };
-            }
+            Ok(_) => return root_chain(a, &ctx.root, ctx.me).map_err(|e| format!("{e}: it must be a folder owned by root that no one else may write")),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => at = a.parent(),
             Err(e) => return Err(format!("{}: {e}", a.display())),
         }
@@ -742,19 +911,10 @@ fn root_place(ctx: &Ctx, p: &Path) -> Result<(), String> {
     Err("no existing folder above it".to_string())
 }
 
-/// The daemon user's file as bytes, read as that user.
-fn user_read(ctx: &Ctx, user: &User, p: &str) -> Result<Vec<u8>, String> {
-    let r = as_user(ctx, user, &["cat", "--", p]);
-    if r.ok {
-        Ok(r.out)
-    } else {
-        Err(format!("read {p} as {}: {}", user.name, r.why()))
-    }
-}
-
-/// Who writes a binary's place: the daemon user when it owns the file (or,
-/// for a new file, the folder), root when root owns both and the folder
-/// isn't writable by anyone else. Anything else is refused.
+/// Who writes a binary's place. Anywhere under the daemon user's home: the
+/// daemon user, always. Elsewhere: root only when the folder and every
+/// folder above it are root's alone (and the file, if there, is root's and
+/// no link); otherwise the daemon user.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Writer {
     User,
@@ -763,32 +923,62 @@ enum Writer {
 
 fn writer_for(ctx: &Ctx, user: &User, dst: &Path) -> Result<Writer, String> {
     let dir = dst.parent().ok_or_else(|| format!("{}: no folder", dst.display()))?;
-    let dm = std::fs::symlink_metadata(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    if !dm.is_dir() {
-        return Err(format!("{} isn't a folder (a link?)", dir.display()));
+    if let Ok(m) = std::fs::symlink_metadata(dst) {
+        if m.file_type().is_symlink() {
+            return Err(format!("{} is a link; the move replaces only a plain file", dst.display()));
+        }
+        if !m.is_file() {
+            return Err(format!("{} isn't a regular file", dst.display()));
+        }
     }
-    let owner = match std::fs::symlink_metadata(dst) {
-        Ok(m) if m.file_type().is_symlink() => return Err(format!("{} is a link; the move replaces only a plain file", dst.display())),
-        Ok(m) => m.uid(),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => dm.uid(),
-        Err(e) => return Err(format!("{}: {e}", dst.display())),
-    };
-    if owner == user.uid {
+    if dst.starts_with(&user.home) {
         return Ok(Writer::User);
     }
-    if owner == ctx.me && dm.uid() == ctx.me && dm.mode() & 0o022 == 0 {
+    let root_file = std::fs::symlink_metadata(dst).map(|m| m.uid() == ctx.me).unwrap_or(true);
+    if root_file && root_chain(dir, &ctx.root, ctx.me).is_ok() {
         return Ok(Writer::Root);
     }
-    Err(format!(
-        "{} is owned by uid {owner} in a folder owned by uid {} (mode {:o}): neither the daemon user's nor root's alone",
-        dst.display(),
-        dm.uid(),
-        dm.mode() & 0o7777
-    ))
+    Ok(Writer::User)
 }
 
-/// Puts `bytes` at `dst`, 0755, as `w`. `stage_dir` is a folder the daemon
-/// user may read (the user's copy goes through it).
+/// The bytes at a binary's place, read by whoever writes it (the daemon
+/// user's through runuser): `None` when nothing is there.
+fn read_place(ctx: &Ctx, user: &User, w: Writer, p: &Path) -> Result<Option<Vec<u8>>, String> {
+    match std::fs::symlink_metadata(p) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("{}: {e}", p.display())),
+        Ok(m) if !m.is_file() => return Err(format!("{} isn't a regular file", p.display())),
+        Ok(_) => {}
+    }
+    match w {
+        Writer::Root => read_plain(p).map(Some).map_err(|e| format!("{}: {e}", p.display())),
+        Writer::User => {
+            let ps = p.to_string_lossy().into_owned();
+            let r = as_user(ctx, user, "cat", &["--", ps.as_str()]);
+            if r.ok {
+                Ok(Some(r.out))
+            } else {
+                Err(format!("read {ps} as {}: {}", user.name, r.why()))
+            }
+        }
+    }
+}
+
+/// Whose daemon `bytes` are, for this brand.
+fn whose(bytes: &Option<Vec<u8>>) -> AtTarget {
+    match bytes {
+        None => AtTarget::Absent,
+        Some(b) => match not_own(BRAND_ID, b) {
+            None => AtTarget::Own,
+            Some(f) => AtTarget::Foreign(f),
+        },
+    }
+}
+
+/// Puts exactly `bytes` (the bytes already checked, never re-read) at
+/// `dst`, 0755, as `w`. The daemon user's copy goes through a root-owned
+/// file in `stage_dir` (root's, readable by the daemon user, writable by no
+/// one else).
 fn put_binary(ctx: &Ctx, user: &User, w: Writer, stage_dir: &Path, bytes: &[u8], dst: &Path) -> Result<(), String> {
     match w {
         Writer::Root => root_replace(dst, bytes, 0o755),
@@ -800,11 +990,12 @@ fn put_binary(ctx: &Ctx, user: &User, w: Writer, stage_dir: &Path, bytes: &[u8],
             let src_s = src.to_string_lossy().into_owned();
             let dst_s = dst.to_string_lossy().into_owned();
             let new = format!("{dst_s}.k5-move");
-            for args in [vec!["cp", "--", src_s.as_str(), new.as_str()], vec!["chmod", "0755", "--", new.as_str()], vec!["mv", "-f", "--", new.as_str(), dst_s.as_str()]] {
-                let r = as_user(ctx, user, &args);
+            for (tool, args) in [("cp", vec!["--", src_s.as_str(), new.as_str()]), ("chmod", vec!["0755", "--", new.as_str()]), ("mv", vec!["-f", "--", new.as_str(), dst_s.as_str()])] {
+                let r = as_user(ctx, user, tool, &args);
                 if !r.ok {
-                    let _ = as_user(ctx, user, &["rm", "-f", "--", new.as_str()]);
-                    return Err(format!("{} as {}: {}", args.join(" "), user.name, r.why()));
+                    let _ = as_user(ctx, user, "rm", &["-f", "--", new.as_str()]);
+                    let _ = std::fs::remove_file(&src);
+                    return Err(format!("{tool} {} as {}: {}", args.join(" "), user.name, r.why()));
                 }
             }
             let _ = std::fs::remove_file(&src);
@@ -817,8 +1008,12 @@ fn put_binary(ctx: &Ctx, user: &User, w: Writer, stage_dir: &Path, bytes: &[u8],
 struct Scratch(PathBuf);
 
 impl Scratch {
-    fn new() -> Result<Scratch, String> {
-        let base = std::env::var_os("TMPDIR").filter(|t| !t.is_empty()).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp"));
+    fn new(ctx: &Ctx) -> Result<Scratch, String> {
+        let base = if ctx.test {
+            std::env::var_os("TMPDIR").filter(|t| !t.is_empty()).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp"))
+        } else {
+            PathBuf::from("/tmp")
+        };
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
         let p = base.join(format!("k5-move-{}-{nanos}", std::process::id()));
         std::fs::DirBuilder::new().mode(0o700).create(&p).map_err(|e| format!("make {}: {e}", p.display()))?;
@@ -837,8 +1032,8 @@ impl Drop for Scratch {
     }
 }
 
-fn getent_user(name: &str) -> Step<User> {
-    let r = run_cmd("getent", &["passwd", name]);
+fn getent_user(ctx: &Ctx, name: &str) -> Step<User> {
+    let r = run_root(ctx, "getent", &["passwd", name]);
     let line = r.text();
     let f: Vec<&str> = line.split(':').collect();
     if !r.ok || f.len() < 7 || f[0] != name {
@@ -851,7 +1046,7 @@ fn getent_user(name: &str) -> Step<User> {
         return Err(vec![format!("The unit's user {name} has uid 0. The move takes a normal daemon user. Nothing was changed.")]);
     }
     let home = PathBuf::from(f[5]);
-    if !home.is_absolute() || !plain_path(f[5]) {
+    if !home.is_absolute() || !plain_path(f[5]) || f[5] == "/" {
         return Err(vec![format!("{name}'s home ({}) isn't a plain absolute path. Nothing was changed.", f[5])]);
     }
     Ok(User { name: name.to_string(), uid, gid, home })
@@ -870,33 +1065,21 @@ struct Unit {
     exec: String,
 }
 
-fn read_unit(name: &str, home_hint: &str) -> Step<Unit> {
-    let r = systemctl(&[
-        "show",
-        name,
-        "-p",
-        "LoadState",
-        "-p",
-        "FragmentPath",
-        "-p",
-        "DropInPaths",
-        "-p",
-        "User",
-        "-p",
-        "MainPID",
-        "-p",
-        "ActiveState",
-        "-p",
-        "RestartPreventExitStatus",
-        "-p",
-        "Environment",
-    ]);
+/// The unit's facts. `running`: the daemon must be running now (the move
+/// reads it first); the move back takes a stopped unit too (K5 held with
+/// exit 77, or a failed start: exactly what it repairs).
+fn read_unit(ctx: &Ctx, name: &str, home_hint: &str, running: bool) -> Step<Unit> {
+    let r = systemctl(
+        ctx,
+        &["show", name, "-p", "LoadState", "-p", "FragmentPath", "-p", "DropInPaths", "-p", "User", "-p", "MainPID", "-p", "ActiveState", "-p", "RestartPreventExitStatus", "-p", "Environment"],
+    );
     if !r.ok {
         return Err(vec![format!("systemctl show {name} failed: {}. Nothing was changed.", r.why())]);
     }
     let m = show_map(&r.text());
-    check_unit_state(name, show_get(&m, "LoadState"), show_get(&m, "User"), show_get(&m, "ActiveState"), show_get(&m, "MainPID"))?;
-    let cat = systemctl(&["cat", name]);
+    let (active, pid) = if running { (show_get(&m, "ActiveState"), show_get(&m, "MainPID")) } else { ("active", "1") };
+    check_unit_state(name, show_get(&m, "LoadState"), show_get(&m, "User"), active, pid)?;
+    let cat = systemctl(ctx, &["cat", name]);
     if !cat.ok {
         return Err(vec![format!("systemctl cat {name} failed: {}. Nothing was changed.", cat.why())]);
     }
@@ -915,25 +1098,65 @@ fn read_unit(name: &str, home_hint: &str) -> Step<Unit> {
     })
 }
 
+/// Where the HTTP head ends and the body starts in `buf`, the status code
+/// and the Content-Length; `None` until the head is complete.
+pub fn http_head(buf: &[u8]) -> Option<Result<(usize, Option<usize>), String>> {
+    let end = buf.windows(4).position(|w| w == b"\r\n\r\n")?;
+    let head = String::from_utf8_lossy(&buf[..end]).to_ascii_lowercase();
+    let mut first = head.lines().next().unwrap_or("").split_whitespace();
+    let (proto, code) = (first.next().unwrap_or(""), first.next().unwrap_or(""));
+    if !proto.starts_with("http/1.") || code != "200" {
+        return Some(Err(format!("answered {proto} {code}")));
+    }
+    let cl = head.lines().find_map(|l| l.strip_prefix("content-length:")).and_then(|v| v.trim().parse::<usize>().ok());
+    Some(Ok((end + 4, cl)))
+}
+
+/// `GET <path>` from this computer's daemon (127.0.0.1, no proxy, no
+/// program run): the body. Connect 2 s, the whole answer 5 s, 1 MiB.
+fn http_get_local(port: u16, path: &str) -> Result<Vec<u8>, String> {
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let mut s = std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(2)).map_err(|e| format!("127.0.0.1:{port}: {e}"))?;
+    let _ = s.set_read_timeout(Some(Duration::from_secs(4)));
+    let _ = s.set_write_timeout(Some(Duration::from_secs(4)));
+    s.write_all(format!("GET {path} HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n").as_bytes()).map_err(|e| format!("127.0.0.1:{port}: {e}"))?;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 8192];
+    loop {
+        if let Some(Ok((body, Some(cl)))) = http_head(&buf) {
+            if buf.len() >= body + cl {
+                return Ok(buf[body..body + cl].to_vec());
+            }
+        }
+        if buf.len() > 1 << 20 || Instant::now() > deadline {
+            return Err(format!("127.0.0.1:{port}{path}: too long or too slow"));
+        }
+        match s.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => buf.extend_from_slice(&chunk[..n]),
+            Err(e) => return Err(format!("127.0.0.1:{port}{path}: {e}")),
+        }
+    }
+    match http_head(&buf) {
+        Some(Ok((body, _))) => Ok(buf[body..].to_vec()),
+        Some(Err(e)) => Err(format!("127.0.0.1:{port}{path} {e}")),
+        None => Err(format!("127.0.0.1:{port}{path}: no HTTP answer")),
+    }
+}
+
 /// The daemon's `/boot-status` on this computer: `(version, productName,
-/// cliName, phase)`, or why not.
+/// cliName, phase)`, or why not. The port comes from `~/.k2/daemon.port`,
+/// read by [`read_below`] (no link, no FIFO).
 fn boot_status(home: &Path) -> Result<(String, String, String, String), String> {
-    let k2 = home.join(k2_client::paths::HOME_DIR_NAME);
-    let port_file = k2.join("daemon.port");
-    let raw = read_plain(&port_file).map_err(|e| format!("{}: {e}", port_file.display()))?;
-    let port: String = String::from_utf8_lossy(&raw).trim().to_string();
-    if port.is_empty() || port.len() > 5 || !port.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(format!("{} holds no port", port_file.display()));
-    }
-    let url = format!("http://127.0.0.1:{port}/boot-status");
-    let r = run_cmd("curl", &["-sS", "--noproxy", "*", "--max-time", "4", url.as_str()]);
-    if !r.ok {
-        return Err(format!("{url}: {}", r.why()));
-    }
-    let text = String::from_utf8_lossy(&r.out).into_owned();
-    let v = loads(&text).map_err(|_| format!("{url} didn't answer JSON"))?;
+    let raw = read_below(home, &[k2_client::paths::HOME_DIR_NAME, "daemon.port"], 16)?;
+    let port_s = String::from_utf8_lossy(&raw).trim().to_string();
+    let port: u16 = port_s.parse().ok().filter(|p| *p != 0).ok_or_else(|| format!("~/.k2/daemon.port holds no port ({port_s:?})"))?;
+    let body = http_get_local(port, "/boot-status")?;
+    let text = String::from_utf8_lossy(&body).into_owned();
+    let v = loads(&text).map_err(|_| "/boot-status didn't answer JSON".to_string())?;
     let Value::Object(pairs) = &v else {
-        return Err(format!("{url} didn't answer an object"));
+        return Err("/boot-status didn't answer an object".to_string());
     };
     let s = |k: &str| match get(pairs, k) {
         Some(Value::Str(t)) => t.as_str().unwrap_or("").to_string(),
@@ -943,15 +1166,14 @@ fn boot_status(home: &Path) -> Result<(String, String, String, String), String> 
 }
 
 fn linux_arch() -> Step<String> {
-    let r = run_cmd("uname", &["-m"]);
-    match r.text().as_str() {
-        "x86_64" | "amd64" => Ok("x86_64".into()),
-        "aarch64" | "arm64" => Ok("aarch64".into()),
+    match std::env::consts::ARCH {
+        "x86_64" => Ok("x86_64".into()),
+        "aarch64" => Ok("aarch64".into()),
         m => Err(vec![format!("Unsupported CPU arch for the move: {m} (x86_64 or aarch64). Nothing was changed.")]),
     }
 }
 
-/// The checked release, copied into the scratch folder.
+/// The checked release, its bytes in memory (installed exactly as checked).
 struct Release {
     version: String,
     daemon: Vec<u8>,
@@ -960,60 +1182,52 @@ struct Release {
     helper_protocol: u32,
 }
 
-/// Copies `<dir>/<name>` into the scratch folder (a plain file, no link),
-/// and returns the copy's path.
-fn take(dir: &Path, name: &str, scratch: &Scratch) -> Step<PathBuf> {
+/// `<dir>/<name>`: a plain file (no link), read once.
+fn take(dir: &Path, name: &str) -> Step<Vec<u8>> {
     let src = dir.join(name);
-    let bytes = read_plain(&src).map_err(|e| vec![format!("The release folder has no usable {name} ({}: {e}). Nothing was changed.", src.display())])?;
-    let dst = scratch.0.join(name);
-    write_new(&dst, &bytes, 0o600).map_err(|e| vec![format!("copy {name}: {e}")])?;
-    Ok(dst)
+    read_plain(&src).map_err(|e| vec![format!("The release folder has no usable {name} ({}: {e}). Nothing was changed.", src.display())])
 }
 
-fn sha_of(p: &Path) -> Step<String> {
-    install::sha256(&p.to_string_lossy()).ok_or_else(|| vec!["Couldn't compute a sha256 (sha256sum or shasum). Nothing was changed.".to_string()])
+/// A root helper's version from its build marker (read, never run): a K2
+/// one is older than [`FIRST_KEEPING_VERSION`], a K5 one (a half-done
+/// move's) is not.
+fn helper_version(bytes: &[u8]) -> Option<String> {
+    let m = k2_root_proto::version::find_markers(bytes).ok()?;
+    let v = m.first()?.version;
+    Some(format!("{}.{}.{}", v.0, v.1, v.2))
 }
 
-fn check_release(ctx: &Ctx, dir: &str, arch: &str, scratch: &Scratch) -> Step<Release> {
+fn check_release(ctx: &Ctx, dir: &str, arch: &str) -> Step<Release> {
     let d = Path::new(dir);
     if !d.is_absolute() || !d.is_dir() {
         return Err(vec![format!("--from-k2 {dir}: not an absolute path to a folder. Nothing was changed.")]);
     }
-    if !on_path("minisign") {
-        return Err(vec![
-            "minisign is required to verify the release, but it was not found.".into(),
-            "Install it (Debian: apt-get install minisign) and run the move again. Nothing was changed.".into(),
-        ]);
-    }
     let platform = format!("linux-{arch}");
-    let manifest = std::fs::read(take(d, MANIFEST, scratch)?).map_err(|e| vec![format!("{MANIFEST}: {e}")])?;
+    let manifest = take(d, MANIFEST)?;
     let mver = top_version(&manifest);
     check_release_version(&mver)?;
     let want_sha = field(&manifest, &platform, "sha256");
     if want_sha.is_empty() {
         return Err(vec![format!("{MANIFEST} has no sha256 for {platform}. Nothing was changed.")]);
     }
-
-    // The daemon and the k5 program: the update keys, as daemon install.
+    let keys = ctx.update_keys();
+    // The daemon and the k5 program: the update keys (verified in this
+    // process, no minisign run), the sha256 of the very bytes checked.
     let mut out: Vec<Vec<u8>> = Vec::new();
     for (asset, sha_from) in [(format!("k2-daemon-{platform}"), Some(want_sha.clone())), (format!("k5-cli-{platform}"), None)] {
-        let bin = take(d, &asset, scratch)?;
-        let sig = take(d, &format!("{asset}.sig2"), scratch)?;
-        if let Err(why) = install::verify(&bin.to_string_lossy(), &sig.to_string_lossy(), &asset, &mver) {
-            return Err(vec![why, format!("MINISIGN VERIFICATION FAILED for {asset}: not signed by a {PRODUCT} update key for {asset} v{mver}. Nothing was changed.")]);
+        let bytes = take(d, &asset)?;
+        let sig = String::from_utf8_lossy(&take(d, &format!("{asset}.sig2"))?).into_owned();
+        if let Err(why) = k2_release_keys::verify_updater_sig_with(&keys, &bytes, &sig, &asset, &mver) {
+            return Err(vec![format!("MINISIGN VERIFICATION FAILED for {asset}: {why} (not signed by a {PRODUCT} update key for {asset} v{mver}). Nothing was changed.")]);
         }
         let want = match sha_from {
             Some(s) => s,
-            None => {
-                let f = take(d, &format!("{asset}.sha256"), scratch)?;
-                sha_word(&String::from_utf8_lossy(&std::fs::read(f).unwrap_or_default())).to_string()
-            }
+            None => sha_word(&String::from_utf8_lossy(&take(d, &format!("{asset}.sha256"))?)).to_string(),
         };
-        let got = sha_of(&bin)?;
+        let got = sha_hex(&bytes);
         if want.is_empty() || got != want {
             return Err(vec![format!("SHA256 MISMATCH for {asset}: expected {want}, got {got}. Nothing was changed.")]);
         }
-        let bytes = std::fs::read(&bin).map_err(|e| vec![format!("{asset}: {e}")])?;
         if let Some(found) = not_own(BRAND_ID, &bytes) {
             return Err(vec![format!("{asset} is another product's (brand mark: {found}), not {PRODUCT}'s. Nothing was changed.")]);
         }
@@ -1022,60 +1236,56 @@ fn check_release(ctx: &Ctx, dir: &str, arch: &str, scratch: &Scratch) -> Step<Re
     let k5cli = out.pop().unwrap_or_default();
     let daemon = out.pop().unwrap_or_default();
 
-    // The root helper: the root-helper keys, its marker, its sha256.
+    // The root helper: the root-helper keys, its marker, its sha256, and
+    // install-root-helper.sh's refusals (protocol, TEST-KEYS builds).
     let ha = k2_root_proto::sig::asset_name(arch);
-    let hbin = take(d, &ha, scratch)?;
-    let hsig = take(d, &format!("{ha}.sig"), scratch)?;
-    let hsha = take(d, &format!("{ha}.sha256"), scratch)?;
-    let helper = std::fs::read(&hbin).map_err(|e| vec![format!("{ha}: {e}")])?;
-    let sig_text = String::from_utf8_lossy(&std::fs::read(&hsig).unwrap_or_default()).into_owned();
+    let helper = take(d, &ha)?;
+    let sig_text = String::from_utf8_lossy(&take(d, &format!("{ha}.sig"))?).into_owned();
     let vb = k2_root_proto::sig::verify_signed_build(&helper, &sig_text, &ctx.helper_keys(), arch)
         .map_err(|why| vec![format!("ROOT HELPER NOT VERIFIED ({ha}): {why}. Nothing was changed.")])?;
-    let mv = k2_root_proto::version::Semver::parse(&mver);
-    if mv != Some(vb.version) {
+    if k2_root_proto::version::Semver::parse(&mver) != Some(vb.version) {
         return Err(vec![format!("{ha} is v{}.{}.{}, but the release is v{mver}: they must match. Nothing was changed.", vb.version.0, vb.version.1, vb.version.2)]);
     }
-    let want = sha_word(&String::from_utf8_lossy(&std::fs::read(&hsha).unwrap_or_default())).to_string();
-    let got = sha_of(&hbin)?;
+    if vb.protocol < HELPER_MIN_PROTOCOL {
+        return Err(vec![format!("{ha} speaks protocol {} (below {HELPER_MIN_PROTOCOL}). Nothing was changed.", vb.protocol)]);
+    }
+    if !ctx.test && helper.windows(32).any(|w| w == b"K2_ROOT_HELPER_TEST_KEYS_ENABLED") {
+        return Err(vec![format!("{ha} is a TEST-KEYS build (it trusts the public test key): never on a real server. Nothing was changed.")]);
+    }
+    let want = sha_word(&String::from_utf8_lossy(&take(d, &format!("{ha}.sha256"))?)).to_string();
+    let got = sha_hex(&helper);
     if want.is_empty() || got != want {
         return Err(vec![format!("SHA256 MISMATCH for {ha}: expected {want}, got {got}. Nothing was changed.")]);
     }
     Ok(Release { version: mver, daemon, k5cli, helper, helper_protocol: vb.protocol })
 }
 
-/// Every sqlite database under `~/.k2` (three levels down), found by name
-/// (root looks at names and types only) and checked by its header as the
-/// daemon user. Paths relative to `~/.k2`.
+/// Every sqlite database under `~/.k2` (four levels down), found and
+/// checked by its header by the daemon user (`find`, `head`); root reads
+/// nothing there. Paths relative to `~/.k2`.
 fn find_databases(ctx: &Ctx, user: &User, k2: &Path) -> Step<Vec<String>> {
-    fn walk(d: &Path, depth: u32, out: &mut Vec<PathBuf>) {
-        let Ok(rd) = std::fs::read_dir(d) else { return };
-        for e in rd.flatten() {
-            let p = e.path();
-            let Ok(m) = std::fs::symlink_metadata(&p) else { continue };
-            if m.is_dir() && depth < 3 {
-                walk(&p, depth + 1, out);
-            } else if m.is_file() {
-                let n = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                if [".db", ".sqlite", ".sqlite3"].iter().any(|x| n.ends_with(x)) {
-                    out.push(p);
-                }
-            }
-        }
+    let ks = k2.to_string_lossy().into_owned();
+    let r = as_user(
+        ctx,
+        user,
+        "find",
+        &[ks.as_str(), "-maxdepth", "4", "-type", "f", "(", "-name", "*.db", "-o", "-name", "*.sqlite", "-o", "-name", "*.sqlite3", ")", "-print0"],
+    );
+    if !r.ok {
+        return Err(vec![format!("Couldn't list the databases under {ks} as {}: {}. Nothing was changed.", user.name, r.why())]);
     }
-    let mut found = Vec::new();
-    walk(k2, 0, &mut found);
+    let mut found: Vec<String> = r.out.split(|b| *b == 0).filter(|s| !s.is_empty()).map(|s| String::from_utf8_lossy(s).into_owned()).collect();
     found.sort();
     let mut dbs = Vec::new();
-    for p in found {
-        let ps = p.to_string_lossy().into_owned();
-        let rel = p.strip_prefix(k2).map(|r| r.to_string_lossy().into_owned()).unwrap_or_default();
+    for ps in found {
+        let Some(rel) = ps.strip_prefix(&format!("{ks}/")).map(str::to_string) else { continue };
         if !plain_path(&ps) {
             return Err(vec![
                 format!("Can't back up {ps} safely (a quote or another odd character in its path)."),
                 "Back up ~/.k2 yourself and pass --backup-done <where it is>. Nothing was changed.".to_string(),
             ]);
         }
-        let head = as_user(ctx, user, &["head", "-c", "16", "--", ps.as_str()]);
+        let head = as_user(ctx, user, "head", &["-c", "16", "--", ps.as_str()]);
         if head.ok && head.out == b"SQLite format 3\0" {
             dbs.push(rel);
         }
@@ -1121,20 +1331,20 @@ fn move_json(
 
 /// `systemctl show`'s state of the unit's main process: `(ActiveState,
 /// ExecMainStatus)`.
-fn main_state(unit: &str) -> (String, String) {
-    let r = systemctl(&["show", unit, "-p", "ActiveState", "-p", "ExecMainStatus"]);
+fn main_state(ctx: &Ctx, unit: &str) -> (String, String) {
+    let r = systemctl(ctx, &["show", unit, "-p", "ActiveState", "-p", "ExecMainStatus"]);
     let m = show_map(&r.text());
     (show_get(&m, "ActiveState").to_string(), show_get(&m, "ExecMainStatus").to_string())
 }
 
-/// Waits for `/boot-status` to say ready with `product` and `version`.
-/// `want_k5`: this build's product and command (the move); else any other
-/// product's (the move back: K2's).
-fn wait_ready(unit: &str, home: &Path, want_k5: bool, version: &str, secs: u64) -> Result<(), String> {
+/// Waits for `/boot-status` to say ready at `version`. `want_k5`: this
+/// build's product and command (the move); else any other product's (the
+/// move back: K2's).
+fn wait_ready(ctx: &Ctx, unit: &str, home: &Path, want_k5: bool, version: &str, secs: u64) -> Result<(), String> {
     let product = if want_k5 { PRODUCT } else { "K2" };
     let deadline = Instant::now() + Duration::from_secs(secs);
     loop {
-        let (active, status) = main_state(unit);
+        let (active, status) = main_state(ctx, unit);
         if matches!(active.as_str(), "inactive" | "failed") && status == "77" {
             return Err(format!("the daemon stopped for good (exit 77: it held instead of starting; journalctl -u {unit} -n 80 says why)"));
         }
@@ -1155,7 +1365,55 @@ fn dev_ino(p: &Path) -> Option<(u64, u64)> {
 }
 
 fn back_hint(backup: &Path) -> String {
-    format!("To go back to K2: sudo ./k5-cli daemon install --back-to-k2 {}", backup.display())
+    format!("To go back to K2: sudo {} daemon install --back-to-k2 {}", prog(), backup.display())
+}
+
+/// The newest backup folder this move made (it holds a move.json): the one
+/// a half-moved server's lines point at.
+fn newest_backup(ctx: &Ctx) -> Option<PathBuf> {
+    let mut v: Vec<PathBuf> = std::fs::read_dir(ctx.at(BACKUP_BASE)).ok()?.flatten().map(|e| e.path()).filter(|p| p.join(MOVE_JSON).is_file()).collect();
+    v.sort();
+    v.pop()
+}
+
+/// This program, run as root, must sit where only root writes: its real
+/// path and every folder above it root's alone (never the unit's ExecStart
+/// folder, never a folder the daemon user or an admin's login may write).
+fn check_self(ctx: &Ctx, exec_dir: Option<&Path>) -> Step<()> {
+    if ctx.test {
+        return Ok(());
+    }
+    let exe = std::env::current_exe().and_then(std::fs::canonicalize).map_err(|e| vec![format!("Can't find this program's own path: {e}. Nothing was changed.")])?;
+    let same_dir = exec_dir.is_some_and(|d| std::fs::canonicalize(d).ok().as_deref() == exe.parent());
+    if let Err(why) = root_chain(&exe, Path::new("/"), 0) {
+        return Err(self_lines(&exe, &why));
+    }
+    if same_dir {
+        return Err(self_lines(&exe, "it is the unit's ExecStart folder"));
+    }
+    Ok(())
+}
+
+/// The refusal when this program runs from a place root shouldn't run
+/// programs from.
+pub fn self_lines(exe: &Path, why: &str) -> Vec<String> {
+    vec![
+        format!("This program runs as root from {}, but {why}.", exe.display()),
+        "A program run as root must sit in a folder only root can write. Put the release folder under /root (sudo cp -r <folder> /root/) and run the program from there. Nothing was changed.".to_string(),
+    ]
+}
+
+/// Lines when a server looks half-moved (K5's root helper, k5 program or
+/// the move's drop-in beside K2's daemon).
+pub fn half_moved_lines(reasons: &[String], backup: Option<&Path>) -> Vec<String> {
+    let mut l = vec!["This server looks half-moved: a move from K2 stopped partway.".to_string()];
+    l.extend(reasons.iter().map(|r| format!("  {r}")));
+    match backup {
+        Some(b) => l.push(format!("Go back first, then move again: sudo {} daemon install --back-to-k2 {}", prog(), b.display())),
+        None => l.push(format!("Go back first with the backup that move printed: sudo {} daemon install --back-to-k2 <backup folder>", prog())),
+    }
+    l.push("Nothing was changed (this run backs up only a whole K2).".to_string());
+    l
 }
 
 // ── --from-k2 ───────────────────────────────────────────────────────────
@@ -1168,22 +1426,24 @@ fn from_k2(o: &FromOpts) -> Step<()> {
     if ctx.me != 0 && !ctx.test {
         return Err(not_root_lines());
     }
+    check_self(&ctx, None)?;
     check_unit_name(&o.unit)?;
     let arch = linux_arch()?;
-    let scratch = Scratch::new().map_err(|e| vec![e])?;
 
     // 1. The release folder.
     say(&format!("Checking the release folder {} ...", o.dir));
-    let rel = check_release(&ctx, &o.dir, &arch, &scratch)?;
-    say(&format!("  {PRODUCT} {}: the daemon and the {CLI} program verified (update key, sha256, brand mark {BRAND_ID}); the root helper verified (root-helper key, marker, sha256)", rel.version));
+    let rel = check_release(&ctx, &o.dir, &arch)?;
+    say(&format!("  {PRODUCT} {}: the daemon and the {CLI} program verified (update key, sha256, brand mark {BRAND_ID}); the root helper verified (root-helper key, marker, protocol {}, sha256)", rel.version, rel.helper_protocol));
 
     // 2. The server.
     say(&format!("Checking the server ({}) ...", o.unit));
-    let probe = read_unit(&o.unit, "")?;
+    let probe = read_unit(&ctx, &o.unit, "", true)?;
     check_user_name(&probe.user)?;
-    let user = getent_user(&probe.user)?;
-    let unit = read_unit(&o.unit, &user.home.to_string_lossy())?;
+    let user = getent_user(&ctx, &probe.user)?;
+    let unit = read_unit(&ctx, &o.unit, &user.home.to_string_lossy(), true)?;
     check_exec(&unit.exec)?;
+    let exec = PathBuf::from(&unit.exec);
+    check_self(&ctx, exec.parent())?;
     let unit_home = unit.env.iter().rev().find(|(k, _)| k == "HOME").map(|(_, v)| v.as_str());
     check_home(unit_home, &user.home.to_string_lossy())?;
     for stem in ["k2-daemon.service", "k2so-daemon.service"] {
@@ -1197,9 +1457,13 @@ fn from_k2(o: &FromOpts) -> Step<()> {
     let var = move |k: &str| env.iter().rev().find(|(n, _)| n == k).map(|(_, v)| OsString::from(v));
     let facts = server_home::facts_in(true, &ctx.root, &user.home, &var, &cgroup);
     check_server(&facts)?;
-    let exec = PathBuf::from(&unit.exec);
     let k5cli_path = exec.with_file_name("k5-cli");
-    let at = at_target(BRAND_ID, &exec);
+    let w_daemon = writer_for(&ctx, &user, &exec).map_err(|e| vec![format!("The daemon's place: {e}. Nothing was changed.")])?;
+    let w_k5 = writer_for(&ctx, &user, &k5cli_path).map_err(|e| vec![format!("The {CLI} program's place: {e}. Nothing was changed.")])?;
+    // The bytes at ExecStart, read once (as the daemon user there): checked
+    // here and backed up as they are, never read again.
+    let old_daemon = read_place(&ctx, &user, w_daemon, &exec).map_err(|e| vec![format!("{e}. Nothing was changed.")])?;
+    let at = whose(&old_daemon);
     if at == AtTarget::Own {
         // Already moved? Only when the running daemon says so.
         if let Ok((v, p, _, ph)) = boot_status(&user.home) {
@@ -1213,6 +1477,30 @@ fn from_k2(o: &FromOpts) -> Step<()> {
         }
     }
     check_old_daemon(&unit.exec, &at)?;
+    let old_k5 = read_place(&ctx, &user, w_k5, &k5cli_path).map_err(|e| vec![format!("{e}. Nothing was changed.")])?;
+    let helper_path = ctx.at(HELPER_REL);
+    let helper_now = std::fs::symlink_metadata(&helper_path);
+    let old_helper = match &helper_now {
+        Ok(m) if m.is_file() => Some(read_plain(&helper_path).map_err(|e| vec![format!("read {}: {e}. Nothing was changed.", helper_path.display())])?),
+        _ => None,
+    };
+    let dropin_dir = ctx.at(&format!("etc/systemd/system/{}.d", unit.name));
+    // A half-moved server (a move stopped partway): never backed up as K2.
+    let mut half = Vec::new();
+    if let Some(v) = old_helper.as_deref().and_then(helper_version) {
+        if !version_lt(&v, FIRST_KEEPING_VERSION) {
+            half.push(format!("the root helper at {} is v{v}, a {PRODUCT} build", helper_path.display()));
+        }
+    }
+    if whose(&old_k5) == AtTarget::Own {
+        half.push(format!("{} is {PRODUCT}'s {CLI} program", k5cli_path.display()));
+    }
+    if std::fs::symlink_metadata(dropin_dir.join(EXIT77_DROPIN)).is_ok() {
+        half.push(format!("{} (the move's drop-in) is there", dropin_dir.join(EXIT77_DROPIN).display()));
+    }
+    if !half.is_empty() {
+        return Err(half_moved_lines(&half, newest_backup(&ctx).as_deref()));
+    }
     let (k2v, k2p, _, _) = boot_status(&user.home).map_err(|e| {
         vec![
             format!("K2's daemon doesn't answer its /boot-status: {e}."),
@@ -1225,24 +1513,24 @@ fn from_k2(o: &FromOpts) -> Step<()> {
     let k5_there = std::fs::symlink_metadata(&k5_home).is_ok();
     check_homes(&k2_home, home_choice::k2_home_to_keep(&user.home), home_choice::decide(&user.home), k5_there, &k5_home)?;
     let k2_id = dev_ino(&k2_home);
-    let w_daemon = writer_for(&ctx, &user, &exec).map_err(|e| vec![format!("The daemon's place: {e}. Nothing was changed.")])?;
-    let w_k5 = writer_for(&ctx, &user, &k5cli_path).map_err(|e| vec![format!("The {CLI} program's place: {e}. Nothing was changed.")])?;
-    let helper_path = ctx.at(HELPER_REL);
-    let helper_now = std::fs::symlink_metadata(&helper_path);
     let helper_action = match &helper_now {
         Ok(m) if m.file_type().is_symlink() => "left alone (a link: your package manager owns it)",
         Ok(m) if m.is_file() => "replaced",
         Ok(_) => return Err(vec![format!("{} isn't a file. Nothing was changed.", helper_path.display())]),
         Err(_) => "not installed here (none was): run install-root-helper.sh after the move if you want it",
     };
-    let dropin_dir = ctx.at(&format!("etc/systemd/system/{}.d", unit.name));
+    if old_helper.is_some() {
+        root_chain(helper_path.parent().unwrap_or(ctx.root.as_path()), &ctx.root, ctx.me).map_err(|e| vec![format!("The root helper's folder: {e}. Nothing was changed.")])?;
+    }
     let add_dropin = !unit.exit77;
-    let sqlite = on_path("sqlite3");
+    if add_dropin {
+        root_place(&ctx, &dropin_dir.join(EXIT77_DROPIN)).map_err(|e| vec![format!("The drop-in folder {}: {e}. Nothing was changed.", dropin_dir.display())])?;
+    }
     if let Some(p) = &o.backup_done {
         if !Path::new(p).is_absolute() || std::fs::symlink_metadata(p).is_err() {
             return Err(vec![format!("--backup-done {p}: no such path (give the absolute path of your backup of ~/.k2). Nothing was changed.")]);
         }
-    } else if !sqlite {
+    } else if ctx.tool("sqlite3").is_err() {
         return Err(vec![
             "sqlite3 is needed to back up the databases under ~/.k2 (sqlite .backup with integrity_check), but it was not found.".into(),
             "Install it (Debian: apt-get install sqlite3), or back up ~/.k2 yourself and pass --backup-done <path>. Nothing was changed.".into(),
@@ -1298,18 +1586,15 @@ fn from_k2(o: &FromOpts) -> Step<()> {
     std::fs::DirBuilder::new().mode(0o700).create(&sys).map_err(|e| vec![format!("make {}: {e}", sys.display())])?;
     let mut saved: Vec<(String, String, String)> = Vec::new();
     let mut save = |what: &str, from: &str, bytes: &[u8]| -> Step<()> {
-        let p = sys.join(what);
-        write_new(&p, bytes, 0o600).map_err(|e| vec![format!("save {what}: {e}. Nothing on the server was changed.")])?;
-        let sha = sha_of(&p)?;
-        saved.push((what.to_string(), from.to_string(), sha));
+        write_new(&sys.join(what), bytes, 0o600).map_err(|e| vec![format!("save {what}: {e}. Nothing on the server was changed.")])?;
+        saved.push((what.to_string(), from.to_string(), sha_hex(bytes)));
         Ok(())
     };
-    let old_daemon = if w_daemon == Writer::User { user_read(&ctx, &user, &unit.exec) } else { read_plain(&exec).map_err(|e| e.to_string()) };
-    save("k2-daemon", &unit.exec, &old_daemon.map_err(|e| vec![format!("{e}. Nothing on the server was changed.")])?)?;
-    if std::fs::symlink_metadata(&k5cli_path).is_ok() {
-        let k5s = k5cli_path.to_string_lossy().into_owned();
-        let old = if w_k5 == Writer::User { user_read(&ctx, &user, &k5s) } else { read_plain(&k5cli_path).map_err(|e| e.to_string()) };
-        save("k5-cli", &k5s, &old.map_err(|e| vec![format!("{e}. Nothing on the server was changed.")])?)?;
+    if let Some(b) = &old_daemon {
+        save("k2-daemon", &unit.exec, b)?;
+    }
+    if let Some(b) = &old_k5 {
+        save("k5-cli", &k5cli_path.to_string_lossy(), b)?;
     }
     if !unit.fragment.is_empty() {
         let b = read_plain(Path::new(&unit.fragment)).map_err(|e| vec![format!("read {}: {e}. Nothing on the server was changed.", unit.fragment)])?;
@@ -1319,9 +1604,8 @@ fn from_k2(o: &FromOpts) -> Step<()> {
         let b = read_plain(Path::new(d)).map_err(|e| vec![format!("read {d}: {e}. Nothing on the server was changed.")])?;
         save(&format!("dropin-{i}"), d, &b)?;
     }
-    if matches!(&helper_now, Ok(m) if m.is_file()) {
-        let b = read_plain(&helper_path).map_err(|e| vec![format!("read {}: {e}. Nothing on the server was changed.", helper_path.display())])?;
-        save("k2-root-helper", &helper_path.to_string_lossy(), &b)?;
+    if let Some(b) = &old_helper {
+        save("k2-root-helper", &helper_path.to_string_lossy(), b)?;
     }
     let toml = ctx.at(DAEMON_TOML_REL);
     if let Ok(b) = read_plain(&toml) {
@@ -1335,39 +1619,45 @@ fn from_k2(o: &FromOpts) -> Step<()> {
             let src = k2_home.join(rel_db).to_string_lossy().into_owned();
             let dst = dbdir.join(rel_db.replace('/', "%")).to_string_lossy().into_owned();
             let cmd = format!(".backup '{dst}'");
-            let r = as_user(&ctx, &user, &["sqlite3", "-cmd", ".timeout 15000", "--", src.as_str(), cmd.as_str()]);
+            let r = as_user(&ctx, &user, "sqlite3", &["-init", "/dev/null", "-cmd", ".timeout 15000", "--", src.as_str(), cmd.as_str()]);
             if !r.ok {
                 return Err(vec![format!("sqlite3 .backup of {src} failed: {}. Nothing on the server was changed (the partial backup is in {backup_s}).", r.why())]);
             }
-            let chk = as_user(&ctx, &user, &["sqlite3", "--", dst.as_str(), "PRAGMA integrity_check;"]);
+            let chk = as_user(&ctx, &user, "sqlite3", &["-init", "/dev/null", "--", dst.as_str(), "PRAGMA integrity_check;"]);
             if !chk.ok || chk.text().trim() != "ok" {
                 return Err(vec![format!("The copy of {src} doesn't pass integrity_check ({}). Nothing on the server was changed.", chk.text().lines().next().unwrap_or(&chk.why()))]);
             }
             say(&format!("  {rel_db}: sqlite .backup, integrity_check ok"));
         }
+        // The copies are root's from here (the daemon user made them).
+        // SAFETY: getegid has no preconditions.
+        let my_gid = unsafe { libc::getegid() };
+        std::os::unix::fs::chown(&dbdir, Some(ctx.me), Some(my_gid)).map_err(|e| vec![format!("chown {} back to root: {e}. Nothing on the server was changed.", dbdir.display())])?;
     }
     let added = add_dropin.then(|| dropin_dir.join(EXIT77_DROPIN).to_string_lossy().into_owned());
     let record = move_json(&unit, &user, &k2v, &rel.version, &saved, added.as_deref(), &dbs, o.backup_done.as_deref());
     write_new(&backup.join(MOVE_JSON), record.as_bytes(), 0o600).map_err(|e| vec![format!("write {MOVE_JSON}: {e}. Nothing on the server was changed.")])?;
     say(&format!("  saved {} files and {} databases; {MOVE_JSON} written", saved.len(), dbs.len()));
 
-    // 4. The swap. From here on a failure says how to go back.
+    // 4. The swap: drop-in, reload, root helper, k5 program, daemon. From
+    // here on a failure prints the command that goes back.
     let hint = back_hint(&backup);
     let failed = |what: String| vec![format!("THE MOVE DID NOT FINISH: {what}"), hint.clone()];
     if let Some(p) = &added {
         root_replace(Path::new(p), exit77_dropin_text().as_bytes(), 0o644).map_err(failed)?;
-        let r = systemctl(&["daemon-reload"]);
+        let r = systemctl(&ctx, &["daemon-reload"]);
         if !r.ok {
             return Err(failed(format!("systemctl daemon-reload: {}", r.why())));
         }
         say(&format!("Added {p} (RestartPreventExitStatus=77)."));
     }
-    if matches!(&helper_now, Ok(m) if m.is_file()) {
+    if old_helper.is_some() {
         root_replace(&helper_path, &rel.helper, 0o755).map_err(failed)?;
         say(&format!("Root helper: v{} installed at {}.", rel.version, helper_path.display()));
     } else {
         say(&format!("Root helper: {helper_action}."));
     }
+    let scratch = Scratch::new(&ctx).map_err(failed)?;
     scratch.open_to_user().map_err(failed)?;
     put_binary(&ctx, &user, w_k5, &scratch.0, &rel.k5cli, &k5cli_path).map_err(failed)?;
     put_binary(&ctx, &user, w_daemon, &scratch.0, &rel.daemon, &exec).map_err(failed)?;
@@ -1375,11 +1665,11 @@ fn from_k2(o: &FromOpts) -> Step<()> {
 
     // 5. Restart, never stop; wait.
     say(&format!("Restarting {} ...", unit.name));
-    let r = systemctl(&["restart", unit.name.as_str()]);
+    let r = systemctl(&ctx, &["restart", unit.name.as_str()]);
     if !r.ok {
         return Err(failed(format!("systemctl restart {}: {}", unit.name, r.why())));
     }
-    wait_ready(&unit.name, &user.home, true, &rel.version, o.wait).map_err(failed)?;
+    wait_ready(&ctx, &unit.name, &user.home, true, &rel.version, o.wait).map_err(failed)?;
     say(&format!("  {PRODUCT} {} is ready on /boot-status.", rel.version));
 
     // 6. The home was kept.
@@ -1387,7 +1677,7 @@ fn from_k2(o: &FromOpts) -> Step<()> {
     let kept = home_choice::keep_recorded(&user.home);
     let same = k2_id.is_some() && dev_ino(&k2_home) == k2_id && !std::fs::symlink_metadata(&k2_home).map(|m| m.file_type().is_symlink()).unwrap_or(true);
     let no_k5 = std::fs::symlink_metadata(&k5_home).is_err();
-    let marked = matches!(at_target(BRAND_ID, &exec), AtTarget::Own);
+    let marked = matches!(read_place(&ctx, &user, w_daemon, &exec).map(|b| whose(&b)), Ok(AtTarget::Own));
     if !(kept && same && no_k5 && marked) {
         let mut l = vec!["THE MOVE DID NOT CHECK OUT after the restart:".to_string()];
         if !kept {
@@ -1415,12 +1705,13 @@ fn from_k2(o: &FromOpts) -> Step<()> {
 
 // ── --back-to-k2 ────────────────────────────────────────────────────────
 
-/// One saved file from move.json.
+/// One saved file from move.json, with its bytes (read once, hashed in
+/// hand).
 #[derive(Debug, Clone)]
 struct Saved {
     what: String,
     from: String,
-    sha: String,
+    bytes: Vec<u8>,
 }
 
 fn str_field(pairs: &[(crate::out::json::Text, Value)], k: &str) -> Option<String> {
@@ -1428,6 +1719,15 @@ fn str_field(pairs: &[(crate::out::json::Text, Value)], k: &str) -> Option<Strin
         Some(Value::Str(t)) => t.as_str().map(str::to_string),
         _ => None,
     }
+}
+
+/// What the move back does to one saved file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fix {
+    /// It differs from the backup (or is gone): put the backup's bytes back.
+    Restore,
+    /// It is as the backup has it.
+    Same,
 }
 
 fn back_to_k2(o: &BackOpts) -> Step<()> {
@@ -1438,10 +1738,14 @@ fn back_to_k2(o: &BackOpts) -> Step<()> {
     if ctx.me != 0 && !ctx.test {
         return Err(not_root_lines());
     }
+    check_self(&ctx, None)?;
     let backup = PathBuf::from(&o.dir);
+    if !backup.is_absolute() {
+        return Err(vec![format!("--back-to-k2 {}: give the backup folder's absolute path. Nothing was changed.", o.dir)]);
+    }
     let bm = std::fs::symlink_metadata(&backup).map_err(|e| vec![format!("--back-to-k2 {}: {e}. Nothing was changed.", o.dir)])?;
-    if !backup.is_absolute() || !bm.is_dir() || bm.uid() != ctx.me || bm.mode() & 0o022 != 0 {
-        return Err(vec![format!("{}: not a backup folder this move made (an absolute folder, owned by root, writable by no one else). Nothing was changed.", o.dir)]);
+    if !bm.is_dir() || root_chain(&backup, &ctx.root, ctx.me).is_err() {
+        return Err(vec![format!("{}: not a backup folder this move made (a folder owned by root, it and every folder above it writable by no one else). Nothing was changed.", o.dir)]);
     }
     let rec_path = backup.join(MOVE_JSON);
     let rm = std::fs::symlink_metadata(&rec_path).map_err(|e| vec![format!("{}: {e}. Nothing was changed.", rec_path.display())])?;
@@ -1463,41 +1767,35 @@ fn back_to_k2(o: &BackOpts) -> Step<()> {
     check_unit_name(&unit_name)?;
     check_user_name(&user_name)?;
     check_exec(&exec_s)?;
+    let sys = backup.join("system");
     let mut saved: Vec<Saved> = Vec::new();
     if let Some(Value::Array(items)) = get(pairs, "files") {
         for it in items {
-            if let Value::Object(f) = it {
-                let (Some(what), Some(from), Some(sha)) = (str_field(f, "what"), str_field(f, "from"), str_field(f, "sha256")) else { continue };
-                if what.contains('/') || what.starts_with('.') || !Path::new(&from).is_absolute() {
-                    return Err(vec![format!("{MOVE_JSON}: a bad entry ({what} from {from}). Nothing was changed.")]);
-                }
-                saved.push(Saved { what, from, sha });
+            let Value::Object(f) = it else { continue };
+            let (Some(what), Some(from), Some(sha)) = (str_field(f, "what"), str_field(f, "from"), str_field(f, "sha256")) else { continue };
+            if what.contains('/') || what.starts_with('.') || !Path::new(&from).is_absolute() {
+                return Err(vec![format!("{MOVE_JSON}: a bad entry ({what} from {from}). Nothing was changed.")]);
             }
+            let p = sys.join(&what);
+            let bytes = read_plain(&p).map_err(|e| vec![format!("{}: {e}. Nothing was changed.", p.display())])?;
+            let got = sha_hex(&bytes);
+            if got != sha {
+                return Err(vec![format!("{} doesn't match {MOVE_JSON} (sha256 {got}, recorded {sha}). Nothing was changed.", p.display())]);
+            }
+            saved.push(Saved { what, from, bytes });
         }
     }
-    let sys = backup.join("system");
-    let mut bytes_of: Vec<(Saved, Vec<u8>)> = Vec::new();
-    for s in &saved {
-        let p = sys.join(&s.what);
-        let got = sha_of(&p)?;
-        if got != s.sha {
-            return Err(vec![format!("{} doesn't match {MOVE_JSON} (sha256 {got}, recorded {}). Nothing was changed.", p.display(), s.sha)]);
-        }
-        let b = read_plain(&p).map_err(|e| vec![format!("{}: {e}", p.display())])?;
-        bytes_of.push((s.clone(), b));
-    }
-    let find = |what: &str| bytes_of.iter().find(|(s, _)| s.what == what);
-    let Some((_, old_daemon)) = find("k2-daemon") else {
+    let Some(old_daemon) = saved.iter().find(|s| s.what == "k2-daemon").map(|s| s.bytes.clone()) else {
         return Err(vec!["The backup has no saved k2-daemon. Nothing was changed.".to_string()]);
     };
-    if let Some(found) = not_own("k2", old_daemon) {
+    if let Some(found) = not_own("k2", &old_daemon) {
         if found != "none" {
             return Err(vec![format!("The saved daemon carries brand mark {found}, not K2's. Nothing was changed.")]);
         }
     }
 
-    let user = getent_user(&user_name)?;
-    let unit = read_unit(&unit_name, &user.home.to_string_lossy())?;
+    let user = getent_user(&ctx, &user_name)?;
+    let unit = read_unit(&ctx, &unit_name, &user.home.to_string_lossy(), false)?;
     if unit.user != user_name || unit.exec != exec_s {
         return Err(vec![format!(
             "The unit {unit_name} now runs {} as {}, not {exec_s} as {user_name} as the backup recorded. Nothing was changed.",
@@ -1505,104 +1803,135 @@ fn back_to_k2(o: &BackOpts) -> Step<()> {
         )]);
     }
     let exec = PathBuf::from(&exec_s);
-    match at_target(BRAND_ID, &exec) {
-        AtTarget::Own => {}
-        AtTarget::Foreign(f) if f == "k2" || f == "none" => {
-            if let Ok((v, p, _, _)) = boot_status(&user.home) {
-                if p != PRODUCT && v == k2v {
-                    say(&format!("{unit_name} already runs K2 {v} from {exec_s}. Nothing to do."));
-                    return Ok(());
-                }
-            }
-            return Err(vec![format!("{exec_s} is K2's daemon again, but K2 {k2v} doesn't answer. Restart it: systemctl restart {unit_name}.")]);
-        }
-        other => return Err(vec![format!("{exec_s} isn't {PRODUCT}'s daemon ({other:?}). Nothing was changed.")]),
-    }
-    // A floor migration: K2 refuses the database.
-    let main_db = user.home.join(k2_client::paths::HOME_DIR_NAME).join(MAIN_DB);
-    if std::fs::symlink_metadata(&main_db).is_ok() {
-        if on_path("sqlite3") {
-            let db = main_db.to_string_lossy().into_owned();
-            let r = as_user(&ctx, &user, &["sqlite3", "-readonly", "--", db.as_str(), "SELECT name FROM _migrations;"]);
-            let floors = floor_migrations(&r.text());
-            if !floors.is_empty() {
-                return Err(vec![
-                    format!("{PRODUCT} wrote a floor migration into {db} ({}): K2 refuses that database.", floors.join(", ")),
-                    format!("Going back needs the database copies in {}/db (stop the daemon, put them back as {}), not this command. Nothing was changed.", backup.display(), user.name),
-                ]);
-            }
-        } else {
-            say("  (sqlite3 isn't installed: the floor-migration check is skipped)");
-        }
-    }
+    check_self(&ctx, exec.parent())?;
     let w_daemon = writer_for(&ctx, &user, &exec).map_err(|e| vec![format!("The daemon's place: {e}. Nothing was changed.")])?;
+    let now_daemon = read_place(&ctx, &user, w_daemon, &exec).map_err(|e| vec![format!("{e}. Nothing was changed.")])?;
+    match whose(&now_daemon) {
+        AtTarget::Own | AtTarget::Absent => {}
+        AtTarget::Foreign(f) if f == "k2" || f == "none" => {}
+        other => return Err(vec![format!("{exec_s} is another product's daemon ({other:?}): not this move's. Nothing was changed.")]),
+    }
+
+    // The plan: every saved file, whatever daemon is at ExecStart now (a
+    // move can stop after the root-side files and before the daemon).
+    let mut plan: Vec<(Saved, Writer, Fix)> = Vec::new();
+    for s in &saved {
+        let dst = PathBuf::from(&s.from);
+        let (w, now) = match s.what.as_str() {
+            "k2-daemon" => (w_daemon, now_daemon.clone()),
+            "k5-cli" => {
+                let w = writer_for(&ctx, &user, &dst).map_err(|e| vec![format!("{e}. Nothing was changed.")])?;
+                (w, read_place(&ctx, &user, w, &dst).map_err(|e| vec![format!("{e}. Nothing was changed.")])?)
+            }
+            _ => (Writer::Root, read_plain(&dst).ok()),
+        };
+        let fix = if now.as_deref() == Some(s.bytes.as_slice()) { Fix::Same } else { Fix::Restore };
+        plan.push((s.clone(), w, fix));
+    }
+    let drop_added = added.as_deref().filter(|a| std::fs::symlink_metadata(a).is_ok()).map(str::to_string);
+    let todo = plan.iter().filter(|(_, _, f)| *f == Fix::Restore).count() + usize::from(drop_added.is_some());
+    let k2_answers = matches!(boot_status(&user.home), Ok((v, p, _, ph)) if v == k2v && p != PRODUCT && ph == "ready");
+    if todo == 0 && k2_answers {
+        say(&format!("{unit_name} already runs K2 {k2v} from {exec_s}, and every file the backup saved is as it has it. Nothing to do."));
+        return Ok(());
+    }
 
     if o.dry_run {
         say(&format!("{CLI} daemon install --back-to-k2 \u{2014} DRY RUN (nothing written)"));
         say(&format!("  backup:   {} ({MOVE_JSON}: K2 {k2v} \u{2192} {PRODUCT} {k5v})", backup.display()));
-        for (s, _) in &bytes_of {
-            say(&format!("  restore:  {} \u{2190} {}", s.from, s.what));
+        for (s, _, fix) in &plan {
+            match fix {
+                Fix::Restore => say(&format!("  restore:  {} \u{2190} {}", s.from, s.what)),
+                Fix::Same => say(&format!("  as saved: {}", s.from)),
+            }
         }
-        if let Some(a) = &added {
+        if let Some(a) = &drop_added {
             say(&format!("  remove:   {a} (the move added it)"));
         }
         say(&format!("  then:     restart {unit_name}, wait for K2 {k2v} on /boot-status"));
         return Ok(());
     }
 
-    let scratch = Scratch::new().map_err(|e| vec![e])?;
+    // Root's side first (unit, drop-ins, daemon.toml, the move's drop-in,
+    // reload, root helper), then the k5 program, then the daemon.
+    let scratch = Scratch::new(&ctx).map_err(|e| vec![e])?;
     scratch.open_to_user().map_err(|e| vec![e])?;
     let mut unit_changed = false;
-    for (s, b) in &bytes_of {
+    let order = |what: &str| match what {
+        "k2-root-helper" => 1,
+        "k5-cli" => 2,
+        "k2-daemon" => 3,
+        _ => 0,
+    };
+    let mut steps: Vec<&(Saved, Writer, Fix)> = plan.iter().collect();
+    steps.sort_by_key(|(s, _, _)| order(&s.what));
+    let mut reloaded = false;
+    for (s, w, fix) in steps {
+        if order(&s.what) >= 1 && !reloaded {
+            if let Some(a) = &drop_added {
+                std::fs::remove_file(a).map_err(|e| vec![format!("remove {a}: {e}")])?;
+                unit_changed = true;
+                say(&format!("Removed {a} (the move's drop-in)."));
+            }
+            if unit_changed {
+                let r = systemctl(&ctx, &["daemon-reload"]);
+                if !r.ok {
+                    return Err(vec![format!("systemctl daemon-reload: {}", r.why())]);
+                }
+            }
+            reloaded = true;
+        }
         let dst = PathBuf::from(&s.from);
+        if *fix == Fix::Same {
+            say(&format!("As saved: {}.", s.from));
+            continue;
+        }
         match s.what.as_str() {
-            "k2-daemon" => continue,
-            "k5-cli" => {
-                let w = writer_for(&ctx, &user, &dst).map_err(|e| vec![e])?;
-                put_binary(&ctx, &user, w, &scratch.0, b, &dst).map_err(|e| vec![e])?;
-            }
-            "k2-root-helper" => root_replace(&dst, b, 0o755).map_err(|e| vec![e])?,
-            "daemon.toml" => {
-                if read_plain(&dst).ok().as_deref() != Some(b.as_slice()) {
-                    root_replace(&dst, b, 0o644).map_err(|e| vec![e])?;
-                }
-            }
+            "k2-daemon" | "k5-cli" => put_binary(&ctx, &user, *w, &scratch.0, &s.bytes, &dst).map_err(|e| vec![e])?,
+            "k2-root-helper" => root_replace(&dst, &s.bytes, 0o755).map_err(|e| vec![e])?,
             _ => {
-                // The unit and its drop-ins: back as they were.
-                if read_plain(&dst).ok().as_deref() != Some(b.as_slice()) {
-                    root_replace(&dst, b, 0o644).map_err(|e| vec![e])?;
-                    unit_changed = true;
-                }
+                root_replace(&dst, &s.bytes, 0o644).map_err(|e| vec![e])?;
+                unit_changed = true;
             }
         }
-        say(&format!("Restored {}.", s.from));
+        say(&format!("Restored {} from the backup.", s.from));
     }
-    if let Some(a) = &added {
-        let p = Path::new(a);
-        if std::fs::symlink_metadata(p).is_ok() {
-            std::fs::remove_file(p).map_err(|e| vec![format!("remove {a}: {e}")])?;
+    if !reloaded {
+        if let Some(a) = &drop_added {
+            std::fs::remove_file(a).map_err(|e| vec![format!("remove {a}: {e}")])?;
             unit_changed = true;
-            say(&format!("Removed {a}."));
+            say(&format!("Removed {a} (the move's drop-in)."));
+        }
+        if unit_changed {
+            let r = systemctl(&ctx, &["daemon-reload"]);
+            if !r.ok {
+                return Err(vec![format!("systemctl daemon-reload: {}", r.why())]);
+            }
         }
     }
-    if unit_changed {
-        let r = systemctl(&["daemon-reload"]);
-        if !r.ok {
-            return Err(vec![format!("systemctl daemon-reload: {}", r.why())]);
-        }
-    }
-    put_binary(&ctx, &user, w_daemon, &scratch.0, old_daemon, &exec).map_err(|e| vec![e])?;
-    say(&format!("Restored K2's daemon at {exec_s}."));
     say(&format!("Restarting {unit_name} ..."));
-    let r = systemctl(&["restart", unit_name.as_str()]);
+    let r = systemctl(&ctx, &["restart", unit_name.as_str()]);
     if !r.ok {
         return Err(vec![format!("systemctl restart {unit_name}: {}", r.why())]);
     }
-    wait_ready(&unit_name, &user.home, false, &k2v, o.wait).map_err(|e| vec![format!("K2 didn't come back: {e}"), format!("Its log: journalctl -u {unit_name} -n 80")])?;
+    wait_ready(&ctx, &unit_name, &user.home, false, &k2v, o.wait).map_err(|e| vec![format!("K2 didn't come back: {e}"), format!("Its log: journalctl -u {unit_name} -n 80")])?;
+    // Every saved file is as the backup has it now.
+    for (s, w, _) in &plan {
+        let dst = PathBuf::from(&s.from);
+        let now = match s.what.as_str() {
+            "k2-daemon" | "k5-cli" => read_place(&ctx, &user, *w, &dst).ok().flatten(),
+            _ => read_plain(&dst).ok(),
+        };
+        if now.as_deref() != Some(s.bytes.as_slice()) {
+            return Err(vec![format!("K2 {k2v} runs, but {} isn't as the backup has it. Run the move back again.", s.from)]);
+        }
+    }
     say("");
-    say(&format!("Back on K2 {k2v}: {unit_name} runs {exec_s}."));
+    say(&format!("Back on K2 {k2v}: {unit_name} runs {exec_s}; every file the backup saved is as it has it."));
     say("  ~/.k2 was never moved; keep-k2-home.json stays (K2 ignores it; a later move finds the decision made).");
-    say(&format!("  The database copies from before the move are in {}/db.", backup.display()));
+    if backup.join("db").is_dir() {
+        say(&format!("  The database copies from before the move are in {}/db (root's).", backup.display()));
+    }
     Ok(())
 }
 
@@ -1795,8 +2124,6 @@ mod tests {
         assert!(!has_exit_77(""));
         assert!(!has_exit_77("177"));
         assert!(exit77_dropin_text().contains("\n[Service]\nRestartPreventExitStatus=77\n"));
-        assert_eq!(floor_migrations("0341_admin_agents\n0350_floor_k5_home\n0351_x\n12_floor_\nfloor_1"), vec!["0350_floor_k5_home", "12_floor_"]);
-        assert!(floor_migrations("0347_mail_send_cards\n0341_admin_agents\n").is_empty());
         assert_eq!(stamp(0), "19700101T000000Z");
         assert_eq!(stamp(1_795_000_000), "20261118T110640Z");
         assert_eq!(stamp(1_796_774_400), "20261209T000000Z");
@@ -1841,11 +2168,13 @@ mod tests {
     fn the_backup_goes_only_under_roots_own_folders() {
         // SAFETY: geteuid has no preconditions.
         let me = unsafe { libc::geteuid() };
-        let ctx = Ctx { root: PathBuf::from("/"), test: true, me };
         let d = std::env::temp_dir().join(format!("k5-move-place-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).expect("scratch");
         let set = |p: &Path, m: u32| std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).expect("chmod");
+        set(&d, 0o755);
+        // The chain is checked up to the stand-in for / (here the scratch).
+        let ctx = Ctx { root: d.clone(), test: true, me, path: FIXED_PATH.into() };
         let safe = d.join("safe");
         std::fs::create_dir(&safe).expect("safe");
         set(&safe, 0o755);
@@ -1860,9 +2189,87 @@ mod tests {
         let link = d.join("link");
         std::os::unix::fs::symlink(&safe, &link).expect("link");
         assert!(root_place(&ctx, &link.join("b")).is_err(), "through a link");
-        let other = Ctx { root: PathBuf::from("/"), test: true, me: me.wrapping_add(1) };
+        let other = Ctx { root: d.clone(), test: true, me: me.wrapping_add(1), path: FIXED_PATH.into() };
+        // Every folder up to the stand-in counts, not only the nearest one.
+        let deep = safe.join("x");
+        std::fs::create_dir(&deep).expect("deep");
+        set(&deep, 0o755);
+        set(&safe, 0o777);
+        assert!(root_place(&ctx, &deep.join("b")).is_err(), "an open folder two levels up");
+        set(&safe, 0o755);
         assert!(root_place(&other, &safe.join("b")).is_err(), "a folder someone else owns");
         std::fs::remove_dir_all(&d).expect("clean up");
+    }
+
+    /// Root's one read under the daemon user's home (daemon.port): no link
+    /// at any component, and a FIFO or other non-file is refused at once
+    /// (it used to hang the move).
+    #[test]
+    fn roots_read_below_the_home_takes_only_a_regular_file_and_no_link() {
+        use std::ffi::CString;
+        use std::os::unix::ffi::OsStrExt;
+        let d = std::env::temp_dir().join(format!("k5-move-below-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join(".k2")).expect("scratch");
+        std::fs::write(d.join(".k2/daemon.port"), b"20100\n").expect("port");
+        assert_eq!(read_below(&d, &[".k2", "daemon.port"], 16).expect("a plain file"), b"20100\n");
+        assert_eq!(read_below(&d, &[".k2", "daemon.port"], 3).expect("capped"), b"201");
+        // A FIFO: refused, and at once (the open doesn't block).
+        std::fs::remove_file(d.join(".k2/daemon.port")).expect("remove");
+        let fifo = CString::new(d.join(".k2/daemon.port").as_os_str().as_bytes()).expect("path");
+        // SAFETY: a NUL-terminated path.
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0, "mkfifo");
+        let t = Instant::now();
+        let e = read_below(&d, &[".k2", "daemon.port"], 16).expect_err("a FIFO");
+        assert!(e.contains("not a regular file"), "{e}");
+        assert!(t.elapsed() < Duration::from_secs(2), "it waited on the FIFO");
+        // A link at the last component, and at a folder on the way.
+        std::fs::remove_file(d.join(".k2/daemon.port")).expect("remove");
+        std::fs::write(d.join("elsewhere"), b"1").expect("elsewhere");
+        std::os::unix::fs::symlink(d.join("elsewhere"), d.join(".k2/daemon.port")).expect("link");
+        assert!(read_below(&d, &[".k2", "daemon.port"], 16).is_err(), "a link at the name");
+        std::fs::rename(d.join(".k2"), d.join("real")).expect("rename");
+        std::os::unix::fs::symlink(d.join("real"), d.join(".k2")).expect("dir link");
+        std::fs::write(d.join("real/plain"), b"7").expect("plain");
+        assert_eq!(read_below(&d, &["real", "plain"], 16).expect("no link"), b"7");
+        assert!(read_below(&d, &[".k2", "plain"], 16).is_err(), "a link on the way");
+        assert!(read_below(&d, &["..", "x"], 16).is_err(), "no ..");
+        std::fs::remove_dir_all(&d).expect("clean up");
+    }
+
+    #[test]
+    fn the_http_head_is_read_strictly() {
+        assert_eq!(http_head(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n"), None, "not complete");
+        let ok = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}";
+        assert_eq!(http_head(ok), Some(Ok((ok.len() - 2, Some(2)))));
+        let no_len = b"HTTP/1.0 200 OK\r\nServer: x\r\n\r\nbody";
+        assert_eq!(http_head(no_len), Some(Ok((no_len.len() - 4, None))));
+        assert!(matches!(http_head(b"HTTP/1.1 404 Not Found\r\n\r\n"), Some(Err(_))));
+        assert!(matches!(http_head(b"SSH-2.0-x\r\n\r\n"), Some(Err(_))));
+    }
+
+    #[test]
+    fn hashes_and_chains_and_lines() {
+        assert_eq!(sha_hex(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        // SAFETY: geteuid has no preconditions.
+        let me = unsafe { libc::geteuid() };
+        let d = std::env::temp_dir().join(format!("k5-move-chain-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("a")).expect("scratch");
+        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        std::fs::set_permissions(d.join("a"), std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        assert_eq!(root_chain(&d.join("a"), &d, me), Ok(()));
+        assert!(root_chain(&d.join("a"), &d, me.wrapping_add(1)).is_err(), "another owner");
+        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o775)).expect("chmod");
+        assert!(root_chain(&d.join("a"), &d, me).is_err(), "a group-writable folder above");
+        std::fs::remove_dir_all(&d).expect("clean up");
+        let h = half_moved_lines(&["the root helper at /usr/local/libexec/k2-root-helper is v0.47.2, a K5 build".into()], Some(Path::new("/var/backups/k2-to-k5/X")));
+        assert!(h[0].contains("half-moved") && h[1].contains("v0.47.2"), "{h:?}");
+        assert!(h[2].contains("--back-to-k2 /var/backups/k2-to-k5/X"), "{h:?}");
+        assert!(h[3].contains("Nothing was changed"), "{h:?}");
+        let s = self_lines(Path::new("/home/admin/k5/k5-cli-linux-x86_64"), "/home/admin/k5 isn't root's alone");
+        assert!(s[0].contains("/home/admin/k5/k5-cli-linux-x86_64") && s[1].contains("/root"), "{s:?}");
+        assert_eq!(FIXED_PATH, "/usr/sbin:/usr/bin:/sbin:/bin");
     }
 
     /// Refusals come before any write: every check in from_k2 runs before
@@ -1873,11 +2280,11 @@ mod tests {
         let body = &src[src.find("fn from_k2(").expect("from_k2")..src.find("fn back_to_k2(").expect("back")];
         let at = |n: &str| body.find(n).unwrap_or_else(|| panic!("no {n:?}"));
         let first_write = at("std::fs::DirBuilder::new().mode(0o711).create(&backup)");
-        for check in ["check_release(", "check_unit_name(", "check_server(", "check_running(", "check_old_daemon(", "check_homes(", "check_exec(", "check_home(", "competing_unit_lines(", "writer_for(&ctx, &user, &exec)", "root_place(&ctx, &backup)", "if o.dry_run {"] {
+        for check in ["check_self(&ctx, None)", "check_self(&ctx, exec.parent())", "check_release(", "check_unit_name(", "check_server(", "check_running(", "check_old_daemon(", "half_moved_lines(", "check_homes(", "check_exec(", "check_home(", "competing_unit_lines(", "writer_for(&ctx, &user, &exec)", "root_place(&ctx, &backup)", "if o.dry_run {"] {
             assert!(at(check) < first_write, "{check} after the first write");
         }
         let record = at("write_new(&backup.join(MOVE_JSON)");
-        for change in ["root_replace(Path::new(p), exit77_dropin_text()", "root_replace(&helper_path, &rel.helper", "put_binary(&ctx, &user, w_daemon", "systemctl(&[\"restart\""] {
+        for change in ["root_replace(Path::new(p), exit77_dropin_text()", "root_replace(&helper_path, &rel.helper", "put_binary(&ctx, &user, w_daemon", "systemctl(&ctx, &[\"restart\""] {
             assert!(record < at(change), "{change} before move.json");
         }
         assert!(!body.contains("\"stop\""), "the move never stops the unit");

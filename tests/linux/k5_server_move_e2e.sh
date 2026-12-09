@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # k5 daemon install --from-k2 / --back-to-k2, end to end, on Linux, with the
 # REAL brand-k5 k5-cli and k2-daemon (debug builds) and a fake K2 server in a
-# temp folder. Nothing outside the temp folder is read or written: the debug
-# build's K2_TEST_MOVE_ROOT stands in for / (the unit's drop-in folder, the
-# root helper, /var/backups, /proc) and K2_TEST_SERVER_ROOT for the daemon's
+# temp folder. Nothing outside the temp folder is written: the debug build's
+# K2_TEST_MOVE_ROOT stands in for / (the unit's drop-in folder, the root
+# helper, /var/backups, /proc) and K2_TEST_SERVER_ROOT for the daemon's
 # server facts. No root, no real systemd, no network.
 #
 #   bash tests/linux/k5_server_move_e2e.sh <k5-cli> <k2-daemon> <k2-root-helper> <k2-root-helper-testsign>
@@ -12,15 +12,23 @@
 #   K2_BRAND_DIR=$PWD/brand/k5 cargo build -p k2-daemon -p k5-cli --bins
 #   K2_BRAND_DIR=$PWD/brand/k5 cargo build -p k2-root-helper --features test-keys --bins --examples
 #
-# Stand-ins on PATH: systemctl (show / cat / daemon-reload / restart over the
-# temp unit files; restart kills the main process and starts ExecStart= with
-# the unit's Environment=, recording its exit status), getent (the daemon
-# user "k2" is this test's own user, home under the temp root), runuser
-# (runs the command), minisign (a .sig2 carrying GOOD-DAEMON-SIG SHA:<hex>
-# verifies the file with that sha256, as tests/packaging/install-daemon-root-helper.sh),
-# and sqlite3 when the node has none (python3's sqlite3: .backup, PRAGMA).
-# The root helper is signed for real with the root-helper TEST key, which
-# only a debug k5-cli under K2_TEST_MOVE_ROOT trusts.
+# Every release file is signed for real with the TEST key (testsign): the
+# daemon and k5-cli as update-key signatures ("file:<asset>\tversion:<v>"),
+# the root helper as a root-helper signature. Only a debug k5-cli under
+# K2_TEST_MOVE_ROOT trusts that key; it checks them in-process (no minisign).
+#
+# Stand-ins on PATH (a debug build under the stand-in takes programs from the
+# test's PATH): systemctl (show / cat / daemon-reload / restart over the temp
+# unit files; restart stops the main process and starts ExecStart= with the
+# unit's Environment=, recording its exit status), getent (the daemon user
+# "k2" is this test's own user, home under the temp root), runuser, sqlite3
+# (the node's, or python3's), cp. Failure injection, one step at a time:
+# $SD/fail-daemon-reload, $SD/fail-restart, $SD/hold (the next start finds a
+# K5 desktop entry: K5 holds, exit 77), $SD/slow (the next start comes 6 s
+# late), $WORK/fail-cp (cp fails when its argv holds that text),
+# $WORK/fail-sqlite, and a read-only root helper folder. After each, the
+# printed --back-to-k2 command must bring back a working K2 with every
+# root-side file as the backup has it.
 #
 # The fake K2 0.46.20 daemon is python3 behind a K2 brand mark: it writes
 # ~/.k2/daemon.port and answers /boot-status (version from a file, so a
@@ -34,7 +42,7 @@ TESTSIGN="$(realpath "${4:?k2-root-helper-testsign}")"
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 
 [ "$(uname -s)" = Linux ] || { echo "FAIL: Linux only" >&2; exit 1; }
-for t in python3 curl sha256sum setsid; do
+for t in python3 curl sha256sum setsid timeout; do
     command -v "$t" >/dev/null || { echo "FAIL: $t is required" >&2; exit 1; }
 done
 
@@ -61,6 +69,7 @@ cleanup() {
     pkill -f "$WORK" 2>/dev/null || true
     sleep 1
     pkill -9 -f "$WORK" 2>/dev/null || true
+    chmod -R u+w "$WORK" 2>/dev/null || true
     if [ "${KEEP_WORK:-0}" = 1 ]; then echo "work kept: $WORK"; else rm -rf "$WORK"; fi
 }
 trap cleanup EXIT
@@ -71,6 +80,8 @@ case "$ARCH" in x86_64|amd64) ARCH=x86_64 ;; aarch64|arm64) ARCH=aarch64 ;; *) f
 VER="$(sed -n 's/^version = "\([0-9.]*\)"$/\1/p' "$REPO/crates/k2-daemon/Cargo.toml" | head -n1)"
 [ -n "$VER" ] || fail "no daemon version"
 REALPATH_PATH="$PATH"
+REAL_CP="$(command -v cp)"
+REAL_SQLITE="$(command -v sqlite3 || true)"
 
 # ── Stand-ins ──────────────────────────────────────────────────────────
 cat >"$SHIMS/getent" <<SH
@@ -84,29 +95,28 @@ cat >"$SHIMS/runuser" <<'SH'
 shift 3
 exec "$@"
 SH
-cat >"$SHIMS/minisign" <<'SH'
+cat >"$SHIMS/cp" <<SH
 #!/bin/sh
-sig=""; msg=""; inline=""
-while [ $# -gt 0 ]; do
-    case "$1" in -x) sig="$2"; shift 2 ;; -P) inline="$2"; shift 2 ;; -m) msg="$2"; shift 2 ;; *) shift ;; esac
-done
-[ -n "$inline" ] || exit 1
-grep -q GOOD-DAEMON-SIG "$sig" || exit 1
-want="$(sed -n 's/.*GOOD-DAEMON-SIG SHA:\([0-9a-f]*\).*/\1/p' "$sig")"
-got="$(sha256sum "$msg" | awk '{print $1}')"
-[ -n "$want" ] && [ "$got" = "$want" ] || exit 1
-sed -n 's/^trusted comment: //p' "$sig"
+if [ -f "$WORK/fail-cp" ]; then
+    case "\$*" in *"\$(cat "$WORK/fail-cp")"*) echo "cp: injected failure" >&2; exit 1 ;; esac
+fi
+exec "$REAL_CP" "\$@"
 SH
-if ! command -v sqlite3 >/dev/null 2>&1; then
-    cat >"$SHIMS/sqlite3" <<'SH'
-#!/usr/bin/env python3
-# A sqlite3 stand-in for the node: -cmd/.timeout, -readonly, .backup 'x', SQL.
+cat >"$SHIMS/sqlite3" <<SH
+#!/bin/sh
+[ ! -f "$WORK/fail-sqlite" ] || { echo "sqlite3: injected failure" >&2; exit 1; }
+[ "\$1" = "-init" ] && [ "\$2" = /dev/null ] || { echo "sqlite3 shim: the move must pass -init /dev/null first (got \$*)" >&2; exit 98; }
+if [ -n "$REAL_SQLITE" ]; then exec "$REAL_SQLITE" "\$@"; fi
+exec python3 "$WORK/sqlite3.py" "\$@"
+SH
+cat >"$WORK/sqlite3.py" <<'PY'
+# python3's sqlite3 for a node with no sqlite3: -init, -cmd, -readonly, .backup 'x', SQL.
 import sqlite3, sys
 a = sys.argv[1:]; ro = False
 while a and a[0].startswith("-"):
     f = a.pop(0)
     if f == "--": break
-    if f == "-cmd": a.pop(0)
+    if f in ("-cmd", "-init"): a.pop(0)
     elif f == "-readonly": ro = True
 db, cmd = a[0], a[1]
 con = sqlite3.connect(("file:%s?mode=ro" % db) if ro else db, uri=ro, timeout=15)
@@ -114,8 +124,7 @@ if cmd.startswith(".backup "):
     dst = sqlite3.connect(cmd.split(" ", 1)[1].strip().strip("'")); con.backup(dst); dst.close()
 else:
     for row in con.execute(cmd): print("|".join(str(c) for c in row))
-SH
-fi
+PY
 # systemctl over the temp unit files.
 cat >"$SHIMS/systemctl" <<SH
 #!/usr/bin/env bash
@@ -142,6 +151,7 @@ prop() {
         *) echo "" ;;
     esac
 }
+[ ! -f "\$SD/fail-\$1" ] || { echo "systemctl: injected failure of \$1" >&2; exit 1; }
 case "\$1" in
     show)
         u="\$2"; shift 2
@@ -163,9 +173,16 @@ case "\$1" in
         exe="\$(last "\$u" ExecStart)"
         envs=()
         while IFS= read -r e; do [ -n "\$e" ] && envs+=("\$e"); done < <(all "\$u" | sed -n 's/^Environment=//p')
+        if [ -f "\$SD/hold" ]; then
+            rm -f "\$SD/hold"
+            mkdir -p "\$ROOT/usr/share/applications"; : >"\$ROOT/usr/share/applications/dev.k5.app.desktop"
+        fi
+        delay=0
+        if [ -f "\$SD/slow" ]; then rm -f "\$SD/slow"; delay=6; fi
         # The supervisor holds none of the caller's descriptors (the move reads
         # systemctl's output to its end, as it does the real one's).
-        ( setsid sh -c 'echo \$\$ >"\$0"; exec env -i "\$@"' "\$SD/pid" "\${envs[@]}" "\$exe" >>"\$SD/daemon.log" 2>&1 </dev/null; echo \$? >"\$SD/status" ) >/dev/null 2>&1 </dev/null &
+        ( sleep "\$delay"; setsid -w sh -c 'echo \$\$ >"\$0"; exec env -i "\$@"' "\$SD/pid" "\${envs[@]}" "\$exe" >>"\$SD/daemon.log" 2>&1 </dev/null; echo \$? >"\$SD/status" ) >/dev/null 2>&1 </dev/null &
+        [ "\$delay" = 0 ] || exit 0
         for _ in \$(seq 1 50); do [ -s "\$SD/pid" ] && break; sleep 0.1; done
         [ -s "\$SD/pid" ] ;;
     *) echo "systemctl shim: \$1 is not played here" >&2; exit 1 ;;
@@ -185,7 +202,8 @@ class H(http.server.BaseHTTPRequestHandler):
             self.send_response(404); self.end_headers(); return
         v = open("$WORK/k2-version").read().strip()
         b = json.dumps({"version": v, "phase": "ready", "productName": "K2", "cliName": "k2"}).encode()
-        self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(b)
+        self.send_response(200); self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
     def log_message(self, *a): pass
 s = http.server.HTTPServer(("127.0.0.1", 0), H)
 open(os.path.join(home, ".k2", "daemon.port"), "w").write(str(s.server_address[1]))
@@ -238,6 +256,7 @@ systemctl restart "$UNIT" || fail "the fake K2 didn't start"
 
 bs() { # bs <field>: the running daemon's /boot-status field
     local port
+    [ -f "$H/.k2/daemon.port" ] || { echo ""; return; }
     port="$(cat "$H/.k2/daemon.port" 2>/dev/null || true)"
     [ -n "$port" ] || { echo ""; return; }
     curl -sS --noproxy '*' --max-time 4 "http://127.0.0.1:$port/boot-status" 2>/dev/null \
@@ -247,10 +266,17 @@ for _ in $(seq 1 100); do [ "$(bs version)" = 0.46.20 ] && break; sleep 0.1; don
 [ "$(bs productName)" = K2 ] || fail "the fake K2 doesn't answer /boot-status"
 ok "fake K2 0.46.20 running under $UNIT (pid $(cat "$SD/pid"))"
 
+# What every failure point's printed --back-to-k2 must restore exactly.
+rootside() {
+    sha256sum "$H/.local/bin/k2-daemon" "$H/.local/bin/k5-cli" "$ROOT/usr/local/libexec/k2-root-helper" \
+        "$UNITF" "$ROOT/etc/k2-root-helper/daemon.toml" | awk '{print $1}'
+    ls -A "$UNITF.d" 2>/dev/null || true
+}
+ORIG="$(rootside)"
+
 # ── The K5 release folder ──────────────────────────────────────────────
-sig2() { # sig2 <file> <asset>
-    printf 'untrusted comment: test\nRUQGOOD-DAEMON-SIG SHA:%s\ntrusted comment: timestamp:1\tfile:%s\tversion:%s\nGLOBAL\n' \
-        "$(sha256sum "$1" | awk '{print $1}')" "$2" "$VER" >"$1.sig2"
+sig2() { # sig2 <file> <asset>: an update-key-style signature with the TEST key
+    "$TESTSIGN" comment "$1" "$(printf 'file:%s\tversion:%s' "$2" "$VER")" >"$1.sig2"
 }
 release() { # release <dir>
     local d="$1" da="k2-daemon-linux-$ARCH" ka="k5-cli-linux-$ARCH" ra="k2-root-helper-linux-$ARCH" proto
@@ -276,13 +302,13 @@ release() { # release <dir>
 JSON
 }
 release "$REL"
-ok "release folder: K5 $VER for linux-$ARCH (daemon + k5-cli .sig2/.sha256, root helper signed with the TEST key)"
+ok "release folder: K5 $VER for linux-$ARCH, every file signed with the TEST key (update-key and root-helper forms)"
 
 # ── Running the move ───────────────────────────────────────────────────
 k5() { # k5 <args...>: sets out, err, rc
     set +e
     out="$(env -u K2_HOME -u K2_PORT -u K2_HOST -u K2_HOOK_SOCK -u K2_HOOK_TOKEN -u K2_TOKEN -u K2_SESSION_ID \
-        HOME="$WORK/callerhome" K2_TEST_MOVE_ROOT="$ROOT" TMPDIR="$WORK/rt/tmp" "$K5CLI" "$@" 2>"$WORK/err")"
+        HOME="$WORK/callerhome" K2_TEST_MOVE_ROOT="$ROOT" TMPDIR="$WORK/rt/tmp" timeout 600 "$K5CLI" "$@" 2>"$WORK/err")"
     rc=$?
     set -e
     err="$(cat "$WORK/err")"
@@ -292,6 +318,7 @@ snapshot() { # what must not change on a refusal
       [ -d "$ROOT/var" ] && find "$ROOT/var" | sort
       ls -a "$H"; } 2>/dev/null
 }
+WANT_PRODUCT=K2
 refused() { # refused <name> <want in stderr> <args...>
     local name="$1" want="$2"; shift 2
     local before; before="$(snapshot)"
@@ -305,8 +332,16 @@ $err"
     [ "$(bs productName)" = "$WANT_PRODUCT" ] || fail "$name: $WANT_PRODUCT stopped answering"
     ok "refused, nothing changed: $name"
 }
+ready_as() { # ready_as <K2|K5|any> <seconds>: wait for a ready daemon of that product
+    local want="$1" n="$2" p
+    for _ in $(seq 1 "$n"); do
+        p="$(bs productName)"
+        if [ "$(bs phase)" = ready ] && { [ "$want" = any ] && [ -n "$p" ] || [ "$p" = "$want" ]; }; then echo "$p"; return 0; fi
+        sleep 1
+    done
+    return 1
+}
 
-WANT_PRODUCT=K2
 echo "== help, usage, study =="
 k5 daemon install --from-k2 --help
 [ "$rc" = 0 ] || fail "help exit $rc: $err"
@@ -320,7 +355,7 @@ k5 daemon install --from-k2 "$REL" --version 0.47.2
 [ "$rc" = 2 ] && printf '%s' "$err" | grep -qF "doesn't go with --from-k2" || fail "usage: rc $rc $err"
 ok "a stray install flag beside --from-k2 is a usage error (exit 2)"
 k5 study server-move
-[ "$rc" = 0 ] && printf '%s' "$out" | grep -qF "study server-move" && printf '%s' "$out" | grep -qF "daemon install --from-k2 <folder>" \
+[ "$rc" = 0 ] && printf '%s' "$out" | grep -qF "study server-move" && printf '%s' "$out" | grep -qF "daemon install --from-k2 F" \
     || fail "study page: rc $rc out: $out err: $err"
 ok "k5 study server-move prints the page"
 
@@ -362,9 +397,103 @@ refused "a K2 release folder" "says version 0.46.20: not a K5 release that keeps
 BAD6="$WORK/rel-missing"; release "$BAD6"; rm "$BAD6/k2-root-helper-linux-$ARCH.sig"
 refused "a missing root helper signature" "has no usable k2-root-helper-linux-$ARCH.sig" --from-k2 "$BAD6"
 mkdir -m 0777 "$WORK/open"
-refused "a backup folder under a folder anyone may write" "must be a folder owned by root that no one else may write" --from-k2 "$REL" --backup-dir "$WORK/open/b"
+refused "a backup folder under a folder anyone may write" "it must be a folder owned by root that no one else may write" --from-k2 "$REL" --backup-dir "$WORK/open/b"
 [ ! -e "$WORK/open/b" ] || fail "the refused backup folder was made"
+# A FIFO at ~/.k2/daemon.port: refused at once, never a hang.
+cp "$H/.k2/daemon.port" "$WORK/port.keep"; rm "$H/.k2/daemon.port"; mkfifo "$H/.k2/daemon.port"
+before="$(snapshot)"
+start=$(date +%s)
+k5 daemon install --from-k2 "$REL"
+[ "$rc" = 1 ] && printf '%s' "$err" | grep -qF "daemon.port: not a regular file" || fail "FIFO: rc $rc $err"
+[ $(( $(date +%s) - start )) -lt 30 ] || fail "the FIFO held the move"
+rm "$H/.k2/daemon.port"; cp "$WORK/port.keep" "$H/.k2/daemon.port"
+[ "$(snapshot)" = "$before" ] || fail "FIFO: something changed"
+ok "refused at once, nothing changed: a FIFO at ~/.k2/daemon.port"
 [ ! -e "$ROOT/var" ] || fail "a refusal made a backup folder"
+
+echo "== failure injection: every step boundary, then the printed --back-to-k2 =="
+recover() { # recover <name> <can start: K2|K5|any|none|late-K5 (the late start itself)>
+    local name="$1" can="$2" line prog_shown B p
+    [ "$rc" = 1 ] || fail "$name: exit $rc (want 1)
+$out
+$err"
+    printf '%s' "$err" | grep -qF "THE MOVE DID NOT FINISH" || fail "$name: no THE MOVE DID NOT FINISH line: $err"
+    line="$(printf '%s\n' "$err" | grep '^To go back to K2: sudo ' | tail -n1)"
+    prog_shown="$(printf '%s' "$line" | sed -n 's/^To go back to K2: sudo \(.*\) daemon install --back-to-k2 .*$/\1/p')"
+    B="$(printf '%s' "$line" | sed -n 's/^.* --back-to-k2 \(.*\)$/\1/p')"
+    [ "$prog_shown" = "$K5CLI" ] || fail "$name: the printed program is '$prog_shown', not $K5CLI"
+    [ -f "$B/move.json" ] || fail "$name: the printed backup $B has no move.json"
+    rm -f "$SD"/fail-* "$WORK/fail-cp" "$WORK/fail-sqlite"
+    chmod 0755 "$ROOT/usr/local/libexec"
+    if [ "$can" = late-K5 ]; then
+        p="$(ready_as K5 180)" || fail "$name: the late K5 never came up: $(tail -5 "$SD/daemon.log")"
+        ok "$name: the server starts as it was left ($p)"
+    elif [ "$can" != none ]; then
+        systemctl restart "$UNIT" || fail "$name: no restart"
+        p="$(ready_as "$can" 180)" || fail "$name: neither K2 nor K5 starts (want $can): $(tail -5 "$SD/daemon.log")"
+        ok "$name: the server starts as it was left ($p)"
+    fi
+    k5 daemon install --back-to-k2 "$B" --wait 120
+    [ "$rc" = 0 ] || fail "$name: the printed --back-to-k2 failed: $rc
+$out
+$err"
+    printf '%s' "$out" | grep -qF "Back on K2 0.46.20" || fail "$name: no Back line: $out"
+    [ "$(bs productName)" = K2 ] && [ "$(bs version)" = 0.46.20 ] || fail "$name: K2 0.46.20 doesn't answer after going back"
+    [ "$(rootside)" = "$ORIG" ] || fail "$name: a root-side file isn't as the backup has it:
+$(rootside)"
+    rm -rf "$ROOT/usr/share" "$ROOT/var/backups/k2-to-k5/"*
+    ok "$name: the printed --back-to-k2 brought back K2 0.46.20, every root-side file as the backup has it"
+}
+
+touch "$WORK/fail-sqlite"
+k5 daemon install --from-k2 "$REL"
+rm -f "$WORK/fail-sqlite"
+[ "$rc" = 1 ] && printf '%s' "$err" | grep -qF "Nothing on the server was changed" || fail "backup failure: $rc $err"
+[ "$(rootside)" = "$ORIG" ] && [ "$(bs productName)" = K2 ] || fail "backup failure changed the server"
+rm -rf "$ROOT/var/backups/k2-to-k5/"*
+ok "a failed database backup (before any change): nothing on the server changed"
+
+touch "$SD/fail-daemon-reload"
+k5 daemon install --from-k2 "$REL"
+recover "after the drop-in (reload fails)" K2
+
+chmod 0555 "$ROOT/usr/local/libexec"
+k5 daemon install --from-k2 "$REL"
+recover "after the reload (the root helper can't be written)" K2
+
+echo "k5-cli.k5-move" >"$WORK/fail-cp"
+k5 daemon install --from-k2 "$REL"
+saved_err="$err"; saved_rc="$rc"
+rm -f "$WORK/fail-cp"
+# A re-run on this half-moved server refuses and names the backup; it backs
+# up nothing (never K5's root helper as K2's).
+nb="$(ls -d "$ROOT/var/backups/k2-to-k5/"* | wc -l)"
+k5 daemon install --from-k2 "$REL"
+[ "$rc" = 1 ] && printf '%s' "$err" | grep -qF "looks half-moved" && printf '%s' "$err" | grep -qF "the root helper at $ROOT/usr/local/libexec/k2-root-helper is v$VER" \
+    && printf '%s' "$err" | grep -qF -- "--back-to-k2 $(ls -d "$ROOT/var/backups/k2-to-k5/"*)" || fail "half-moved re-run: $rc $err"
+[ "$(ls -d "$ROOT/var/backups/k2-to-k5/"* | wc -l)" = "$nb" ] || fail "the half-moved re-run made a backup"
+ok "a re-run on a half-moved server refuses, names its backup, backs up nothing"
+err="$saved_err"; rc="$saved_rc"
+recover "after the root helper (the k5 program can't be written)" K2
+
+echo "k2-daemon.k5-move" >"$WORK/fail-cp"
+k5 daemon install --from-k2 "$REL"
+recover "after the k5 program (the daemon can't be written)" K2
+
+touch "$SD/hold"
+k5 daemon install --from-k2 "$REL" --wait 120
+printf '%s' "$err" | grep -qF "stopped for good (exit 77" || fail "hold: $err"
+recover "after the restart (K5 holds, exit 77)" none
+rm -rf "$ROOT/usr/share"
+
+touch "$SD/fail-restart"
+k5 daemon install --from-k2 "$REL"
+recover "after the daemon (the restart fails)" K5
+
+touch "$SD/slow"
+k5 daemon install --from-k2 "$REL" --wait 2
+printf '%s' "$err" | grep -qF "no ready K5 $VER after 2 s" || fail "slow: $err"
+recover "after the restart (K5 not ready in time)" late-K5
 
 echo "== the move =="
 k2_ino="$(stat -c '%d:%i' "$H/.k2")"
@@ -394,6 +523,7 @@ ok "binaries swapped at ExecStart (daemon, k5-cli) and the root helper; unit fil
 B="$(ls -d "$ROOT/var/backups/k2-to-k5/"*)"
 [ "$(printf '%s\n' "$B" | wc -l)" = 1 ] || fail "backups: $B"
 [ "$(stat -c '%a' "$B/system")" = 700 ] && [ "$(stat -c '%a' "$B/move.json")" = 600 ] || fail "backup modes"
+[ "$(stat -c '%a %u' "$B/db")" = "700 $(id -u)" ] || fail "db/ isn't handed back to root (here: the test's uid): $(stat -c '%a %u' "$B/db")"
 cmp -s "$B/system/k2-daemon" "$WORK/k2-daemon.orig" || fail "the saved daemon isn't K2's"
 grep -q "old root helper 0.46.20" "$B/system/k2-root-helper" || fail "the saved root helper"
 cmp -s "$B/system/unit" "$WORK/unit.orig" || fail "the saved unit"
@@ -405,13 +535,16 @@ done
 [ ! -e "$B/db/fake.db" ] || fail "fake.db (no database) was backed up"
 python3 -c "import json; j=json.load(open('$B/move.json')); assert j['k2Version']=='0.46.20' and j['k5Version']=='$VER' and j['unit']=='$UNIT' and j['addedDropIn'].endswith('k5-exit-77.conf'), j" \
     || fail "move.json"
-ok "backup $B: binaries, unit, root helper, daemon.toml (root only), move.json, 2 databases (integrity ok, 500 rows each)"
+ok "backup $B: binaries, unit, root helper, daemon.toml (root only), move.json, 2 databases (integrity ok, 500 rows each; db/ handed back to root)"
 
 k5 daemon install --from-k2 "$REL"
 [ "$rc" = 0 ] && printf '%s' "$out" | grep -qF "already runs K5 $VER" || fail "re-run: rc $rc $out $err"
 ok "running it again: already moved, exit 0"
 WANT_PRODUCT=K5
-refused "--back-to-k2 on a folder that is no backup" "move.json" --back-to-k2 "$WORK/rt"
+refused "--back-to-k2 on a folder others may reach" "not a backup folder this move made" --back-to-k2 "$WORK/rt"
+mkdir "$ROOT/var/not-a-backup"
+refused "--back-to-k2 on a root folder with no move.json" "not-a-backup/move.json" --back-to-k2 "$ROOT/var/not-a-backup"
+rmdir "$ROOT/var/not-a-backup"
 
 echo "== back to K2 =="
 k5 daemon install --back-to-k2 "$B" --dry-run
@@ -421,16 +554,12 @@ printf '%s\n' "$out" | sed 's/^/    | /'
 [ "$rc" = 0 ] || { tail -20 "$SD/daemon.log" >&2; fail "back: exit $rc
 $err"; }
 [ "$(bs productName)" = K2 ] && [ "$(bs version)" = 0.46.20 ] || fail "boot-status after going back: $(bs productName) $(bs version)"
-cmp -s "$H/.local/bin/k2-daemon" "$WORK/k2-daemon.orig" || fail "K2's daemon not back"
-cmp -s "$H/.local/bin/k5-cli" "$B/system/k5-cli" || fail "K2's k5-cli not back"
-cmp -s "$ROOT/usr/local/libexec/k2-root-helper" "$B/system/k2-root-helper" || fail "K2's root helper not back"
-[ ! -e "$ROOT/etc/systemd/system/$UNIT.d/k5-exit-77.conf" ] || fail "the exit-77 drop-in stayed"
-cmp -s "$UNITF" "$WORK/unit.orig" || fail "the unit file changed"
+[ "$(rootside)" = "$ORIG" ] || fail "a root-side file isn't as the backup has it"
 [ "$(stat -c '%d:%i' "$H/.k2")" = "$k2_ino" ] && [ -f "$H/.local/state/dev.k5.app/keep-k2-home.json" ] || fail "home after going back"
-ok "back on K2 0.46.20: daemon, k5-cli, root helper restored; the move's drop-in off; ~/.k2 the same folder; keep-k2-home.json stays"
+ok "back on K2 0.46.20: daemon, k5-cli, root helper, unit restored; the move's drop-in off; ~/.k2 the same folder; keep-k2-home.json stays"
 k5 daemon install --back-to-k2 "$B"
 [ "$rc" = 0 ] && printf '%s' "$out" | grep -qF "already runs K2 0.46.20" || fail "back again: $rc $out $err"
-ok "going back again: already K2, exit 0"
+ok "going back again: already K2, every saved file as saved, exit 0"
 
 echo "== the move again (the home's decision already made) =="
 k5 daemon install --from-k2 "$REL" --wait 240

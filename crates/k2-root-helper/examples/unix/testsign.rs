@@ -35,6 +35,9 @@ pub fn main() {
             );
             encode_payload(&sig, &elf)
         }
+        // Any trusted comment, verbatim (an update-key-style signature for
+        // tests/linux/k5_server_move_e2e.sh: "file:<asset>\tversion:<v>").
+        Some("comment") => sign_with_test_key(&r(1), &a[2]).into_bytes(),
         Some("payload-raw") => {
             let sig = String::from_utf8(r(2)).expect("sig text");
             encode_payload(&sig, &r(1))

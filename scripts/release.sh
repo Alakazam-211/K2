@@ -1256,6 +1256,7 @@ k2_shadow_start() {
         k2_compute_problem "could not make the release preview commit; no compute builds"
         return 0
     fi
+    K2_SHADOW_COMMIT="$commit"
     K2_SHADOW_STATE="${K2_RELEASE_AUDIT_DIR:-$HOME/k2-release-audit}/${VERSION}/compute"
     if ! k2cr_init "$VERSION" "$commit" "$K2_SHADOW_STATE" "$PROJECT_DIR/target/compute-dist/${VERSION}"; then
         local failed="$K2_SHADOW_STATE"
@@ -1479,12 +1480,144 @@ k2_shadow_report() {
     return 0
 }
 
+# ── Windows NSIS on AX41 in background (R2: start at Step 1.6c, collect at Step 9.5) ──
+# Keeps exactly one AX41 builder:
+#  - Pre-fetches dfn3 and Windows frpc.exe synchronously BEFORE spawning AX41
+#    and BEFORE Step 2 so the two builds never race on src-tauri/dfn3 or
+#    src-tauri/binaries/frpc-x86_64-pc-windows-msvc.exe.
+#  - Ships the Step 1.6c preview commit (same tree Step 8.9 will commit/tag);
+#    Step 9.5 verifies tree parity before uploading and NEVER spawns a second
+#    AX41 build on mismatch.
+#  - On any failure/abort before Step 9.5, k2_windows_bg_kill stops the local
+#    subshell (+ broker) and runs bounded best-effort -Prepare on AX41.
+#  - On K2_RELEASE_RESUME, reuses a finished matching installer (.built-<v>.meta)
+#    so AX41 is not invoked twice against the same k2sign session.
+K2_WINDOWS_EARLY="${K2_WINDOWS_EARLY:-1}"
+K2_SHADOW_COMMIT=""
+K2_WIN_BG_STARTED=0
+K2_WIN_BG_PID=""
+K2_WIN_BG_RC=""
+K2_WIN_BG_LOG=""
+K2_WIN_BUILD_COMMIT=""
+K2_WIN_BUILD_TREE=""
+
+k2_windows_bg_start() {
+    [ "${K2_SKIP_WINDOWS_NSIS:-0}" != "1" ] || return 0
+    [ "${K2_WINDOWS_EARLY:-1}" = "1" ] || return 0
+    K2_WIN_BG_STARTED=1
+    K2_WIN_BG_PID=""
+    K2_WIN_BG_RC=""
+    rm -f "$PROJECT_DIR/dist-windows/.built-${VERSION}.meta"
+
+    local commit="${K2_SHADOW_COMMIT:-}"
+    if [ -z "$commit" ]; then
+        if ! cargo update --workspace --offline >/dev/null 2>"/tmp/k2-win-lock-${VERSION}.err"; then
+            echo "  WARNING: cargo update --workspace --offline failed before Windows start ($(head -c 200 "/tmp/k2-win-lock-${VERSION}.err"))" >&2
+            K2_WIN_BG_RC=1
+            return 0
+        fi
+        if ! commit="$(k2_release_preview_commit)"; then
+            echo "  WARNING: could not create release preview commit for Windows build" >&2
+            K2_WIN_BG_RC=1
+            return 0
+        fi
+    fi
+    K2_WIN_BUILD_COMMIT="$commit"
+    K2_WIN_BUILD_TREE="$(git rev-parse "${commit}^{tree}")"
+
+    echo ""
+    echo "Step 1.6c: Pre-fetching dfn3 + Windows frpc, then starting Windows NSIS on ${K2_WINDOWS_SSH_HOST:-k2-win-ax41} in background..."
+    if ! "$PROJECT_DIR/scripts/fetch-dfn3.sh"; then
+        echo "  WARNING: fetch-dfn3.sh failed before Windows start; Windows build skipped." >&2
+        K2_WIN_BG_RC=1
+        return 0
+    fi
+    if ! FRPC_TARGET_TRIPLE="x86_64-pc-windows-msvc" "$PROJECT_DIR/scripts/fetch-frpc.sh"; then
+        echo "  WARNING: fetch-frpc.sh (windows) failed before Windows start; Windows build skipped." >&2
+        K2_WIN_BG_RC=1
+        return 0
+    fi
+    mkdir -p "$PROJECT_DIR/dist-windows"
+    K2_WIN_BG_LOG="$PROJECT_DIR/dist-windows/.build-${VERSION}.log"
+    : > "$K2_WIN_BG_LOG"
+    (
+        K2_WINDOWS_REF="$K2_WIN_BUILD_COMMIT" exec "$PROJECT_DIR/scripts/windows-nsis-build.sh" "$VERSION"
+    ) >"$K2_WIN_BG_LOG" 2>&1 </dev/null &
+    K2_WIN_BG_PID=$!
+    echo "  Windows NSIS (AX41) started in background (pid ${K2_WIN_BG_PID}, commit ${K2_WIN_BUILD_COMMIT:0:12}, tree ${K2_WIN_BUILD_TREE:0:12}); collected at Step 9.5."
+}
+
+k2_windows_bg_wait() {
+    local rc=0 tagged_tree setup_path sha
+    if [ -n "${K2_WIN_BG_PID:-}" ]; then
+        echo "  Waiting for background Windows NSIS build (pid ${K2_WIN_BG_PID})..."
+        wait "$K2_WIN_BG_PID" || rc=$?
+        K2_WIN_BG_PID=""
+        K2_WIN_BG_RC="$rc"
+    else
+        rc="${K2_WIN_BG_RC:-1}"
+    fi
+    if [ -n "${K2_WIN_BG_LOG:-}" ] && [ -s "$K2_WIN_BG_LOG" ]; then
+        cat "$K2_WIN_BG_LOG"
+    fi
+    tagged_tree="$(git rev-parse "${K2_RELEASE_TREE_REF:-HEAD}^{tree}" 2>/dev/null || true)"
+    if [ "$rc" -eq 0 ] && [ -n "${K2_WIN_BUILD_TREE:-}" ] && [ "$tagged_tree" != "$K2_WIN_BUILD_TREE" ]; then
+        echo "  WARNING: Windows NSIS built tree ${K2_WIN_BUILD_TREE:0:12} at Step 1.6c, but Step 8.9 tagged ${tagged_tree:0:12}; refusing to upload (not spawning a second AX41 build)." >&2
+        rc=1
+    fi
+    setup_path="$PROJECT_DIR/dist-windows/${K2RN_SETUP_EXE}"
+    if [ "$rc" -eq 0 ] && [ -f "$setup_path" ] && ! k2dry_on; then
+        sha="$(shasum -a 256 "$setup_path" | awk '{print $1}')"
+        printf 'version=%s\nbrand=%s\ntree=%s\nsetup=%s\nsha256=%s\n' \
+            "$VERSION" "${K2RN_BRAND_ID:-k2}" "$tagged_tree" "$K2RN_SETUP_EXE" "$sha" \
+            > "$PROJECT_DIR/dist-windows/.built-${VERSION}.meta"
+    fi
+    return "$rc"
+}
+
+k2_windows_bg_kill() {
+    [ -n "${K2_WIN_BG_PID:-}" ] || return 0
+    local still_running=0
+    kill -0 "$K2_WIN_BG_PID" 2>/dev/null && still_running=1
+    k2_kill_tree "$K2_WIN_BG_PID"
+    wait "$K2_WIN_BG_PID" 2>/dev/null || true
+    K2_WIN_BG_PID=""
+    if [ "$still_running" = 1 ] && ! k2dry_on; then
+        local host="${K2_WINDOWS_SSH_HOST:-k2-win-ax41}"
+        local remote_repo="${K2_WINDOWS_REMOTE_REPO:-D:/builds/K2}"
+        ssh -o BatchMode=yes -o ConnectTimeout=5 "$host" \
+            "powershell -NoProfile -ExecutionPolicy Bypass -File \"${remote_repo}/scripts/windows/build-nsis-release.ps1\" -Version \"${VERSION}\" -Prepare" \
+            </dev/null >/dev/null 2>&1 || true
+    fi
+}
+
+k2_windows_reuse_check() {
+    local meta="$PROJECT_DIR/dist-windows/.built-${VERSION}.meta"
+    local setup_path="$PROJECT_DIR/dist-windows/${K2RN_SETUP_EXE}"
+    local sums_path="$PROJECT_DIR/dist-windows/SHA256SUMS-windows-x86_64.txt"
+    [ -f "$meta" ] && [ -f "$setup_path" ] && [ -f "$sums_path" ] || return 1
+    local m_ver m_brand m_tree m_setup m_sha tagged_tree got_sha
+    m_ver="$(sed -n 's/^version=//p' "$meta")"
+    m_brand="$(sed -n 's/^brand=//p' "$meta")"
+    m_tree="$(sed -n 's/^tree=//p' "$meta")"
+    m_setup="$(sed -n 's/^setup=//p' "$meta")"
+    m_sha="$(sed -n 's/^sha256=//p' "$meta")"
+    tagged_tree="$(git rev-parse "${K2_RELEASE_TREE_REF:-HEAD}^{tree}" 2>/dev/null || true)"
+    got_sha="$(shasum -a 256 "$setup_path" | awk '{print $1}')"
+    [ "$m_ver" = "$VERSION" ] && [ "$m_brand" = "${K2RN_BRAND_ID:-k2}" ] \
+        && [ "$m_tree" = "$tagged_tree" ] && [ "$m_setup" = "$K2RN_SETUP_EXE" ] \
+        && [ "$m_sha" = "$got_sha" ] || return 1
+    echo "  Reusing finished Windows NSIS setup from earlier run (sha256 ${got_sha:0:12}…, tree ${tagged_tree:0:12}); skipping duplicate AX41 build."
+    return 0
+}
+
 # EXIT trap: stop shadow jobs nobody will read, a background standalone
 # daemon build nobody will collect (Step 3.6), and drop the release lock.
 # (The name is left over from the pre-tag Arch gate.)
 k2_arch_gate_on_exit() {
     local rc=$?
     k2_standalone_macos_daemon_kill || true
+    k2_windows_bg_kill || true
     if k2_compute_on; then
         k2cr_cancel_open || true
         k2ccr_cancel_open || true
@@ -1857,10 +1990,11 @@ if ! grep -qE "^## ${VERSION//./\\.} " WHATS_NEW.md; then
 fi
 echo "  Found '## ${VERSION}' entry. OK to proceed."
 
-# ── Step 1.6c: Linux builds on K2 Compute (shadow or compute mode, background) ──
-k2dry_step 1.6c "Linux builds on K2 Compute (submit)"
-_rt_step 1.6c "Linux builds on K2 Compute (submit)"
+# ── Step 1.6c: Linux (K2 Compute) + Windows (AX41) builds (background) ──
+k2dry_step 1.6c "Linux (K2 Compute) + Windows (AX41) builds (submit)"
+_rt_step 1.6c "Linux (K2 Compute) + Windows (AX41) builds (submit)"
 k2_shadow_start
+k2_windows_bg_start
 
 # ── Step 2: Build K2.app + every sidecar binary ──
 k2dry_step 2 "Build K2.app + sidecars"
@@ -2938,8 +3072,16 @@ WIN_PATCH_FAILED=""
 if k2dry_on; then export K2_WINDOWS_REF="$K2_RELEASE_TREE_REF"; fi
 _rt_start 9.5:build "Windows build on the Windows box, copied back"
 set +e
-"$PROJECT_DIR/scripts/windows-nsis-build.sh" "$VERSION"
-WIN_NSIS_RC=$?
+if [ "${K2_WIN_BG_STARTED:-0}" = "1" ]; then
+    k2_windows_bg_wait
+    WIN_NSIS_RC=$?
+elif [ "${K2_SKIP_WINDOWS_NSIS}" != "1" ] && [ -n "${K2_RELEASE_RESUME:-}" ] \
+    && declare -F k2_windows_reuse_check >/dev/null 2>&1 && k2_windows_reuse_check; then
+    WIN_NSIS_RC=0
+else
+    "$PROJECT_DIR/scripts/windows-nsis-build.sh" "$VERSION"
+    WIN_NSIS_RC=$?
+fi
 set -e
 _rt_end 9.5:build "$WIN_NSIS_RC"
 if [ "$WIN_NSIS_RC" -eq 0 ] && [ "${K2_SKIP_WINDOWS_NSIS}" != "1" ]; then

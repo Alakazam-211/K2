@@ -51,6 +51,10 @@ FRP_DARWIN_AMD64_SHA256="403a0ee5e92f083a863d984b7af1e9d70ba2aaa28e87f42f1fe085a
 # archive above). The staged file is held to this, every run: never to a
 # hash file this script wrote, and never to FRPC_SRC.
 FRP_DARWIN_AMD64_FRPC_SHA256="e4b91421eba6108848ede6ffaf4d64ff1e6dff226a023f9f292829d666f9d916"
+# The windows_amd64 frpc.exe inside frp_0.61.1_windows_amd64.zip (matches
+# scripts/k2sign/policy ac.pinned.frpc). Short-circuits repeated calls when
+# release.sh Step 1.6c pre-fetches frpc.exe before backgrounding AX41.
+FRP_WINDOWS_AMD64_FRPC_SHA256="d9a8cf8bc61bd5c8d57a2a4801316a18291f76d45dc5fd8aaf425bd91b57159d"
 
 # Resolve the Rust target triple. Explicit FRPC_TARGET_TRIPLE wins; then
 # the triple `tauri build` is building for (it sets TAURI_ENV_TARGET_TRIPLE
@@ -225,7 +229,21 @@ stage_darwin_x64_from_release() {
 # ── Path C: the pinned frp Windows zip (x86_64), checksum-verified ──────
 # Never executed here (a .exe on a Mac/Linux box); the size check and the
 # release's sha256 manifest are what bless it.
+frpc_win_x64_pinned() { # <file>: it is the pinned windows_amd64 frpc.exe
+    local got=""
+    [ -f "$1" ] && [ ! -L "$1" ] || return 1
+    if command -v sha256sum >/dev/null 2>&1; then
+        got="$(sha256sum "$1" | awk '{ print $1 }')"
+    else
+        got="$(shasum -a 256 < "$1" | awk '{ print $1 }')"
+    fi
+    [ "$got" = "$FRP_WINDOWS_AMD64_FRPC_SHA256" ]
+}
 stage_windows_from_github() {
+    if frpc_win_x64_pinned "$DEST"; then
+        echo "fetch-frpc: $DEST already staged from frp v$FRP_VERSION windows_amd64 (pinned sha256) — nothing to do"
+        return 0
+    fi
     command -v unzip >/dev/null 2>&1 || { echo "fetch-frpc: FATAL — unzip is needed for the Windows zip" >&2; exit 1; }
     local base="https://github.com/fatedier/frp/releases/download/v${FRP_VERSION}"
     local dirname="frp_${FRP_VERSION}_windows_amd64"
@@ -253,8 +271,10 @@ stage_windows_from_github() {
         echo "fetch-frpc: FATAL — extracted frpc.exe is only ${size} bytes; refusing" >&2
         exit 1
     fi
+    frpc_win_x64_pinned "$tmp/${dirname}/frpc.exe" \
+        || { echo "fetch-frpc: FATAL — extracted frpc.exe sha256 does not match pin $FRP_WINDOWS_AMD64_FRPC_SHA256" >&2; exit 1; }
     cp "$tmp/${dirname}/frpc.exe" "$DEST"
-    echo "fetch-frpc: staged frp v$FRP_VERSION (windows amd64) -> $DEST (${size} bytes)"
+    echo "fetch-frpc: staged frp v$FRP_VERSION (windows amd64, pinned sha256) -> $DEST (${size} bytes)"
 }
 
 if [ -n "${FRPC_SRC:-}" ] && [ "$TRIPLE" = x86_64-apple-darwin ]; then

@@ -314,6 +314,14 @@ cat > scripts/linux-build-gate.sh <<'EOF'
 #!/bin/bash
 echo "linux-gate" >> "$T_LOG/ran.log"
 EOF
+cat > scripts/fetch-dfn3.sh <<'EOF'
+#!/bin/bash
+echo "fetch-dfn3" >> "$T_LOG/ran.log"
+EOF
+cat > scripts/fetch-frpc.sh <<'EOF'
+#!/bin/bash
+echo "fetch-frpc ${FRPC_TARGET_TRIPLE:-default}" >> "$T_LOG/ran.log"
+EOF
 cat > scripts/build-cli.sh <<'EOF'
 #!/bin/bash
 cd "$(dirname "$0")/.." && cp cli/src/prelude.sh cli/k2

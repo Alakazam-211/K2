@@ -119,6 +119,78 @@
     );
   }
 
+  /** The server (or the edge in front of it) answered, with an HTTP error. */
+  function showServerError(msg, hint) {
+    setStatus(
+      'error',
+      'Server error',
+      msg || 'The server answered with an error.',
+      hint || 'Try again in a minute.',
+    );
+  }
+
+  var HTTP_LABELS = {
+    400: 'Bad Request',
+    401: 'Unauthorized',
+    403: 'Forbidden',
+    404: 'Not Found',
+    429: 'Too Many Requests',
+    500: 'Internal Server Error',
+    502: 'Bad Gateway',
+    503: 'Service Unavailable',
+    504: 'Gateway Timeout',
+  };
+
+  /** A plain next step for an HTTP status from /boot-status. */
+  function httpHint(status) {
+    if (status === 502 || status === 503 || status === 504) {
+      return 'The address answered, but the server behind it did not: it may be restarting, offline, or its tunnel may be down. Try again in a minute.';
+    }
+    if (status === 404) {
+      return 'This address answered but has no server behind it. Check the address.';
+    }
+    if (status === 401 || status === 403) {
+      return 'The server refused to say which client it needs. Reload; if it keeps happening, ask the server’s owner.';
+    }
+    if (status === 429) {
+      return 'Too many requests from here just now. Wait a minute, then reload.';
+    }
+    if (status >= 500) {
+      return 'The server had a problem answering. Try again in a minute; if it keeps happening, the server’s owner can check its log.';
+    }
+    return 'Reload the page; if it keeps happening, ask the server’s owner.';
+  }
+
+  /**
+   * Turn a /boot-status fetch failure into the loader's error: an HTTP
+   * error status is the server answering (`boot_http`, with the status and
+   * a plain hint); a body that isn't JSON is `boot_parse`; a timeout or a
+   * failed connection is `boot_network` (the only "Network error").
+   */
+  function bootFailure(e) {
+    var err;
+    if (e && e.code === 'http' && typeof e.status === 'number') {
+      var label = HTTP_LABELS[e.status];
+      err = new Error(
+        'The server answered ' + e.status + (label ? ' ' + label : '') + ' for /boot-status.',
+      );
+      err.code = 'boot_http';
+      err.status = e.status;
+      err.hint = httpHint(e.status);
+    } else if (e && e.name === 'SyntaxError') {
+      err = new Error('The server answered /boot-status, but not with JSON.');
+      err.code = 'boot_parse';
+    } else if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) {
+      err = new Error('Timed out waiting for /boot-status.');
+      err.code = 'boot_network';
+    } else {
+      err = new Error('Network error reaching /boot-status.');
+      err.code = 'boot_network';
+    }
+    err.cause = e;
+    return err;
+  }
+
   function showBadVersion(msg) {
     setStatus(
       'error',
@@ -337,15 +409,7 @@
     var timeout = opts.bootTimeoutMs != null ? opts.bootTimeoutMs : BOOT_TIMEOUT_MS;
     return fetchBootStatus(timeout)
       .catch(function (e) {
-        var err = new Error(
-          (e && e.name === 'TimeoutError') ||
-            (e && e.name === 'AbortError')
-            ? 'Timed out waiting for /boot-status.'
-            : 'Network error reaching /boot-status.',
-        );
-        err.code = 'boot_network';
-        err.cause = e;
-        throw err;
+        throw bootFailure(e);
       })
       .then(function (status) {
         var picked = pickVersionField(status);
@@ -443,7 +507,9 @@
       })
       .catch(function (e) {
         var code = (e && e.code) || '';
-        if (code === 'boot_network' || code === 'boot_http') {
+        if (code === 'boot_http') {
+          showServerError(e.message, e.hint);
+        } else if (code === 'boot_network') {
           showUnreachable(e.message);
         } else if (code === 'below_floor') {
           showBadVersion(e.message);
@@ -476,6 +542,7 @@
     isPublicView: isPublicView,
     pickPointerVersion: pickPointerVersion,
     resolveVersion: resolveVersion,
+    bootFailure: bootFailure,
     navigateToApp: navigateToApp,
     carriedSuffix: carriedSuffix,
     boot: boot,

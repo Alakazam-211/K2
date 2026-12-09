@@ -210,3 +210,72 @@ describe('carriedSuffix', () => {
     assert.equal(carriedSuffix('?x=1', '#'), '?x=1');
   });
 });
+
+// 12-09 field finding: a 502 from the edge read "Network error reaching
+// /boot-status". An HTTP error is the server answering; only a failed
+// connection or a timeout is a network error.
+describe('boot-status failures', () => {
+  async function failureFor(fetchImpl) {
+    const prev = globalThis.fetch;
+    globalThis.fetch = fetchImpl;
+    try {
+      await resolveVersion({ override: null, bootTimeoutMs: 1000 });
+    } catch (e) {
+      return e;
+    } finally {
+      globalThis.fetch = prev;
+    }
+    throw new Error('resolveVersion resolved; it should have failed');
+  }
+
+  it('an HTTP 502 says the server answered 502, with a plain hint, never "Network error"', async () => {
+    const e = await failureFor(async () => ({ ok: false, status: 502, json: async () => ({}) }));
+    assert.equal(e.code, 'boot_http');
+    assert.equal(e.status, 502);
+    assert.equal(e.message, 'The server answered 502 Bad Gateway for /boot-status.');
+    assert.match(e.hint, /restarting, offline, or its tunnel may be down/);
+    assert.doesNotMatch(e.message, /Network error/);
+  });
+
+  it('other statuses name the status and get their own hint', async () => {
+    const e404 = await failureFor(async () => ({ ok: false, status: 404 }));
+    assert.equal(e404.code, 'boot_http');
+    assert.equal(e404.message, 'The server answered 404 Not Found for /boot-status.');
+    assert.match(e404.hint, /no server behind it/);
+    const e500 = await failureFor(async () => ({ ok: false, status: 500 }));
+    assert.equal(e500.message, 'The server answered 500 Internal Server Error for /boot-status.');
+    assert.match(e500.hint, /had a problem answering/);
+    const e418 = await failureFor(async () => ({ ok: false, status: 418 }));
+    assert.equal(e418.message, 'The server answered 418 for /boot-status.');
+    assert.match(e418.hint, /Reload the page/);
+  });
+
+  it('a failed connection is still "Network error"', async () => {
+    const e = await failureFor(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    assert.equal(e.code, 'boot_network');
+    assert.equal(e.message, 'Network error reaching /boot-status.');
+    assert.equal(e.hint, undefined);
+  });
+
+  it('a timeout says it timed out', async () => {
+    const e = await failureFor(async () => {
+      const t = new Error('signal timed out');
+      t.name = 'TimeoutError';
+      throw t;
+    });
+    assert.equal(e.code, 'boot_network');
+    assert.equal(e.message, 'Timed out waiting for /boot-status.');
+  });
+
+  it('a 200 that is not JSON is a parse error, not a network error', async () => {
+    const e = await failureFor(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => JSON.parse('<html>'),
+    }));
+    assert.equal(e.code, 'boot_parse');
+    assert.equal(e.message, 'The server answered /boot-status, but not with JSON.');
+  });
+});

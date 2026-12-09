@@ -274,6 +274,11 @@ fn native(noun: &'static Noun, args: &[OsString]) -> Route {
     {
         return Route::Family(noun);
     }
+    // The server's move (`daemon install --from-k2`, `--back-to-k2`) has no
+    // shell twin: its help is the family's own page.
+    if noun.names("daemon") && crate::families::daemon::is_server_move(args) {
+        return Route::Family(noun);
+    }
     // A family's help is a page or the shell's, never the family's.
     if help_words(&words).any(|w| matches!(*w, "-h" | "--help")) {
         return help_route(args).map_or(Route::Fallthrough, Route::Help);

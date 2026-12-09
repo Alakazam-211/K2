@@ -71369,7 +71369,7 @@ EOF
 # Static in-CLI copy. Not --help. Not a crawl of .k2/wiki or .k2/prds.
 # Runtime cannot cat sibling markdown after install — pages live here.
 
-_STUDY_TOPIC_IDS="what source map identity send human people auth errors context db mail connect-boundary apps app-deploys app-move app-api app-errors live app-heartbeats app-tickets app-identity app-surfaces app-resources app-runtime app-handover app-push app-pairing auth-pages app-profile app-account-deletion app-transfers app-transfers-http app-rest app-storage app-chat app-recording chat-voice chat-voice-rooms voice-rooms tauri tauri-voice skins feedback-loop ticket-brief zen sidecars sessions llm-tokens llm-accounts publish-framing publish-visibility publish-dev compute compute-shared ci ci-release ci-stats provenance vault notifications data-sources projects hooks agent-hire garden-data garden-access garden-changes changes docs sim design db-upgrade app-databases supabase-compat app-cron jobs heartbeats mail-watch mail-reader folder-trust isolation email-notifications box-move board chat-refresh desktop send-feedback organization agent-templates suite-apps postal compliance phone-approvals"
+_STUDY_TOPIC_IDS="what source map identity send human people auth errors context db mail connect-boundary apps app-deploys app-move app-api app-errors live app-heartbeats app-tickets app-identity app-surfaces app-resources app-runtime app-handover app-push app-pairing auth-pages app-profile app-account-deletion app-transfers app-transfers-http app-rest app-storage app-chat app-recording chat-voice chat-voice-rooms voice-rooms tauri tauri-voice skins feedback-loop ticket-brief zen sidecars sessions llm-tokens llm-accounts publish-framing publish-visibility publish-dev compute compute-shared ci ci-release ci-stats provenance vault notifications data-sources projects hooks agent-hire garden-data garden-access garden-changes changes docs sim design db-upgrade app-databases supabase-compat app-cron jobs heartbeats mail-watch mail-reader folder-trust isolation email-notifications box-move server-move board chat-refresh desktop send-feedback organization agent-templates suite-apps postal compliance phone-approvals"
 
 _study_usage() {
     cat <<'EOF'
@@ -71393,8 +71393,8 @@ Topics:
   publish-visibility  publish-dev  compute  compute-shared  ci  ci-release  ci-stats  vault
   notifications  data-sources  projects  hooks  agent-hire
   garden-data  garden-access  garden-changes  changes  sim  docs  db-upgrade  app-databases  jobs  heartbeats
-  folder-trust  email-notifications  box-move  board  chat-refresh  desktop  send-feedback  organization
-  agent-templates  provenance  suite-apps  postal
+  folder-trust  email-notifications  box-move  server-move  board  chat-refresh  desktop  send-feedback
+  organization  agent-templates  provenance  suite-apps  postal
 EOF
 }
 
@@ -71472,6 +71472,7 @@ _study_title() {
         mail-watch) echo "Hear that mail arrived: VIPs, the digest, what's safe" ;;
         mail-reader) echo "The mail reader: people open inboxes; agents can't; every access logged" ;;
         box-move) echo "Moving a box: the vault and the tunnel token" ;;
+        server-move) echo "Moving a headless Linux server to K2 in place: the files, the checks, the backup, going back" ;;
         board) echo "The Board Garden: k2 board, grants, the rules" ;;
         chat-refresh) echo "Refreshing your own chat: k2 agent refresh, the note, what carries on" ;;
         desktop) echo "Remote desktop: this computer's screen in a Desktop tab (people only)" ;;
@@ -71654,6 +71655,7 @@ K2 is MIT-licensed open source. To change this box, `k2 feedback ask` with a bri
   mail-watch          Hear that mail arrived: VIPs, the digest, what's safe
   mail-reader         The mail reader: who opens which inbox, peek only, the log; agents refused
   box-move            Move a box: carry the vault (tunnel token too), freeze, undo, who confirms
+  server-move         Move a headless Linux server from K2 to K5 in place: files, checks, backup, back
   board               The Board Garden's whiteboards: k2 board, grants, cascade, no cut values
   chat-refresh        Refresh your own chat: k2 agent refresh, the note, what carries on
   desktop             Remote desktop: this computer's screen in a Desktop tab, people only
@@ -71762,6 +71764,7 @@ _study_page() {
         garden-access) _study_page_garden_access ;;
         garden-changes) _study_page_garden_changes ;;
         box-move) _study_page_box_move ;;
+        server-move) _study_page_server_move ;;
         board) _study_page_board ;;
         chat-refresh) _study_page_chat_refresh ;;
         desktop) _study_page_desktop ;;
@@ -72325,6 +72328,79 @@ AFTER
   old copy of the vault could not read secrets added after).
 
 More: k2 migrate --help   k2 study vault
+EOF
+}
+
+_study_page_server_move() {
+    cat <<'EOF'
+k2 study server-move — moving a headless Linux server from K2 to K5, in place
+
+WHAT MOVES
+  Only the programs: the daemon, the k5 program beside it and the root helper.
+  K5 keeps K2's ~/.k2 as its home, in place: nothing is moved, linked or
+  copied, and no ~/.k5 is made. K5's daemon records that once, in
+  ~/.local/state/dev.k5.app/keep-k2-home.json. The systemd unit keeps its
+  name (k2-daemon.service) and its User=. Agents, Apps, the vault and the
+  K2 Connect tunnel are the same after the restart.
+
+WHO RUNS IT
+  The server's owner (or an agent the owner asked), as root, on the server,
+  with K5's own k5 program (k5-cli-linux-<arch> from K5's release). K2's
+  install-daemon.sh never installs K5; it points here. A desktop doesn't use
+  this: it moves with Upgrade to K5 in the K2 app.
+
+BEFORE (K2 0.46.20 or newer, running; K5's files at hand)
+  1. One folder with K5's release files for this computer (x86_64 or aarch64):
+       daemon-latest.json
+       k2-daemon-linux-<arch>        + .sig2
+       k5-cli-linux-<arch>           + .sig2 + .sha256
+       k2-root-helper-linux-<arch>   + .sig  + .sha256
+     All from the same K5 release (0.47.0 or newer). The move reads only this
+     folder: it contacts no network.
+  2. minisign and sqlite3 installed (apt-get install minisign sqlite3). Without
+     sqlite3, back up ~/.k2 yourself and pass --backup-done <path>.
+  3. Look first, changing nothing (it checks everything and prints the plan):
+       sudo ./k5-cli-linux-<arch> daemon install --from-k2 <folder> --dry-run
+
+THE MOVE
+  sudo ./k5-cli-linux-<arch> daemon install --from-k2 <folder>
+    checks the files (K5 update key, sha256, K5's brand mark; root-helper
+    key, build marker), checks the server (the unit, its user, no competing
+    user unit, the running K2 at or above the floor K5 moves from, a server
+    by K5's rule), backs up to
+    /var/backups/k2-to-k5/<time>/ (binaries, unit, drop-ins, root helper,
+    daemon.toml, a sqlite .backup of each database with integrity_check),
+    swaps the programs, restarts the unit (never stops it), waits for K5 on
+    /boot-status and confirms the home was kept. Its last lines name the
+    backup and the command that goes back.
+
+  REFUSED, NOTHING CHANGED (the line says which):
+    not root; a file missing, unsigned, the wrong version or not K5's; no
+    unit, a unit run as root, or a daemon that isn't running;
+    a K2 older than 0.46.20, the floor K5 moves from (update K2 first);
+    a desktop app, a display, or a display manager
+    without K2's server unit (a desktop: Upgrade to K5 there); a user unit
+    beside the system unit; ~/.k5 already there.
+
+  FAILED AFTER A CHANGE: the lines start with THE MOVE DID NOT FINISH and end
+  with the --back-to-k2 command for the backup it made.
+
+GOING BACK
+  With B the backup folder the move named (/var/backups/k2-to-k5/<time>):
+    sudo ./k5-cli-linux-<arch> daemon install --back-to-k2 B
+    checks every saved file against the backup's move.json,
+    puts K2's daemon back in place of K5's, with its k5 program, root helper,
+    unit and drop-ins, takes off the exit-77 drop-in if the move added it,
+    restarts, and waits until K2's version answers instead of K5's.
+    Nothing moved, so it is a binary swap:
+    K2 0.46.20 ignores K5's keep-k2-home.json, and K5's database migrations
+    are additive (a database with a floor migration is refused: then use the
+    copies in <backup>/db/).
+
+AGENTS
+  Run --dry-run first and show your person its plan; the move restarts the
+  daemon your own session runs under. Exit 0 done (or already done), 1
+  refused or failed, 2 usage. Full flags: k5 daemon install --from-k2 --help
 EOF
 }
 

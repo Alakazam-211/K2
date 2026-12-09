@@ -24,6 +24,39 @@
 
 pub mod install;
 pub mod life;
+/// `daemon install --from-k2` / `--back-to-k2`: a server's move from K2
+/// (brand k5's build on Unix; anywhere else [`server_move`] refuses).
+#[cfg(all(unix, k2_bridge_receive))]
+pub mod move_k2;
+
+/// Whether the command line is `daemon install` with `--from-k2` or
+/// `--back-to-k2` (the server's move): the front lets it past the home's
+/// hold (`fallthrough::held_here`), since it runs as root on the K2
+/// daemon user's home, never on the caller's.
+pub fn is_server_move(args: &[OsString]) -> bool {
+    let words: Option<Vec<&str>> = args.iter().map(|a| a.to_str()).collect();
+    match words.as_deref() {
+        Some(["daemon", "install", rest @ ..]) => rest.iter().any(|w| matches!(*w, "--from-k2" | "--back-to-k2")),
+        _ => false,
+    }
+}
+
+/// The server's move: [`move_k2::run`] in brand k5's build; any other
+/// build refuses (only K5's own program moves a K2 server to K5).
+fn server_move(rest: &[&str]) -> Exit {
+    #[cfg(all(unix, k2_bridge_receive))]
+    {
+        move_k2::run(rest)
+    }
+    #[cfg(not(all(unix, k2_bridge_receive)))]
+    {
+        let _ = rest;
+        out::stderr_line(&format!(
+            "{CLI} daemon install --from-k2 / --back-to-k2: this {PRODUCT} build doesn't move a server. Run K5's own k5 program (k5-cli-linux-<arch> from K5's release), as root, on the server."
+        ));
+        Exit::Error
+    }
+}
 
 use crate::daemon::{self, Settings};
 use crate::exit::Exit;
@@ -97,6 +130,14 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
         .skip(1)
         .map(|a| a.to_str())
         .collect::<Option<_>>()?;
+    // The server's move (0.47.3): its own words, its own help, before the
+    // gates below (they read the caller's home and daemon; the move runs as
+    // root on the K2 daemon user's).
+    if let ["install", rest @ ..] = words.as_slice() {
+        if rest.iter().any(|w| matches!(*w, "--from-k2" | "--back-to-k2")) {
+            return Some(server_move(rest));
+        }
+    }
     if words.iter().any(|w| matches!(*w, "-h" | "--help")) {
         return None;
     }

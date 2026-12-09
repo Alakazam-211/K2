@@ -608,6 +608,14 @@ pub const STUDY_TITLES: &[(&str, &str)] = &[
     ),
     ("box-move", "Moving a box: the vault and the tunnel token"),
     (
+        "server-move",
+        concat!(
+            "Moving a headless Linux server to ",
+            k2_client::product_name!(),
+            " in place: the files, the checks, the backup, going back"
+        ),
+    ),
+    (
         "board",
         concat!(
             "The Board Garden: ",

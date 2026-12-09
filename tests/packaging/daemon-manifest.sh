@@ -215,6 +215,14 @@ if [ "$rc" != 0 ] && printf '%s' "$out" | grep -qF "9.9.9 is a different product
 else
     fail "K5 manifest refusal" "rc=$rc $out"
 fi
+# 0.47.3: still refused, and a headless server is pointed at K5's own move.
+if printf '%s' "$out" | grep -qF "sudo ./k5-cli-linux-<arch> daemon install --from-k2 <that folder>" \
+    && printf '%s' "$out" | grep -qF "daemon install --from-k2 --help"; then
+    pass "the refusal names the server's move (k5-cli daemon install --from-k2)"
+else
+    fail "server move pointer" "$out"
+fi
+case "$out" in *"Downloading"*|*"Installing"*|*"DRY RUN"*) fail "refusal went on" "$out" ;; *) pass "the refusal stops before anything" ;; esac
 
 echo
 echo "daemon-manifest: $pass passed, $fail failed"

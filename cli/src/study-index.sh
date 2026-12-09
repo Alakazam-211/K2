@@ -2,7 +2,7 @@
 # Static in-CLI copy. Not --help. Not a crawl of .k2/wiki or .k2/prds.
 # Runtime cannot cat sibling markdown after install — pages live here.
 
-_STUDY_TOPIC_IDS="what source map identity send human people auth errors context db mail connect-boundary apps app-deploys app-move app-api app-errors live app-heartbeats app-tickets app-identity app-surfaces app-resources app-runtime app-handover app-push app-pairing auth-pages app-profile app-account-deletion app-transfers app-transfers-http app-rest app-storage app-chat app-recording chat-voice chat-voice-rooms voice-rooms tauri tauri-voice skins feedback-loop ticket-brief zen sidecars sessions llm-tokens llm-accounts publish-framing publish-visibility publish-dev compute compute-shared ci ci-release ci-stats provenance vault notifications data-sources projects hooks agent-hire garden-data garden-access garden-changes changes docs sim design db-upgrade app-databases supabase-compat app-cron jobs heartbeats mail-watch mail-reader folder-trust isolation email-notifications box-move board chat-refresh desktop send-feedback organization agent-templates suite-apps postal compliance phone-approvals"
+_STUDY_TOPIC_IDS="what source map identity send human people auth errors context db mail connect-boundary apps app-deploys app-move app-api app-errors live app-heartbeats app-tickets app-identity app-surfaces app-resources app-runtime app-handover app-push app-pairing auth-pages app-profile app-account-deletion app-transfers app-transfers-http app-rest app-storage app-chat app-recording chat-voice chat-voice-rooms voice-rooms tauri tauri-voice skins feedback-loop ticket-brief zen sidecars sessions llm-tokens llm-accounts publish-framing publish-visibility publish-dev compute compute-shared ci ci-release ci-stats provenance vault notifications data-sources projects hooks agent-hire garden-data garden-access garden-changes changes docs sim design db-upgrade app-databases supabase-compat app-cron jobs heartbeats mail-watch mail-reader folder-trust isolation email-notifications box-move server-move board chat-refresh desktop send-feedback organization agent-templates suite-apps postal compliance phone-approvals"
 
 _study_usage() {
     cat <<'EOF'
@@ -84,6 +84,7 @@ _study_title() {
         mail-watch) echo "Hear that mail arrived: VIPs, the digest, what's safe" ;;
         mail-reader) echo "The mail reader: people open inboxes; agents can't; every access logged" ;;
         box-move) echo "Moving a box: the vault and the tunnel token" ;;
+        server-move) echo "Moving a headless Linux server to K2 in place: the files, the checks, the backup, going back" ;;
         board) echo "The Board Garden: k2 board, grants, the rules" ;;
         chat-refresh) echo "Refreshing your own chat: k2 agent refresh, the note, what carries on" ;;
         desktop) echo "Remote desktop: this computer's screen in a Desktop tab (people only)" ;;
@@ -275,6 +276,7 @@ _study_page() {
         garden-access) _study_page_garden_access ;;
         garden-changes) _study_page_garden_changes ;;
         box-move) _study_page_box_move ;;
+        server-move) _study_page_server_move ;;
         board) _study_page_board ;;
         chat-refresh) _study_page_chat_refresh ;;
         desktop) _study_page_desktop ;;

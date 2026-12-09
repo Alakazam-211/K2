@@ -56,6 +56,12 @@ rustls-native-certs = "0.8"
 # depends on it, so Cargo.lock gains no crate.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+# `daemon install --from-k2` (a K2 server's move to K5, brand k5): the
+# root-helper keys and the one check of a signed helper build
+# (sig::verify_signed_build: signature, ELF, build marker), the same code
+# the daemon's auto-heal runs. A leaf of the workspace (minisign-verify,
+# serde, toml, libc), so Cargo.lock gains no crate.
+k2-root-proto = { path = "../k2-root-proto" }
 
 # windows-sys (Windows): the console for `app shell` (raw mode, the
 # window's size), what stdin is (a pipe or a file, `app exec`), and the

@@ -174,7 +174,7 @@ pub fn taken_lines(path: &str, found: &str) -> [String; 3] {
     [
         format!("{path} is another product's daemon (brand mark: {found}), not {PRODUCT}'s."),
         format!("{PRODUCT} doesn't install itself in another product's place. Nothing was downloaded or changed."),
-        "A desktop moves over through the other app's upgrade; a server moves by its owner's move steps.".to_string(),
+        format!("A desktop moves over through the other app's upgrade. A K2 server moves with {CLI} daemon install --from-k2 <release folder>, run as root ({CLI} daemon install --from-k2 --help)."),
     ]
 }
 
@@ -714,7 +714,7 @@ pub fn verify(bin: &str, sig: &str, asset: &str, ver: &str) -> Result<(), String
 
 /// `_daemon_sha256 <file>`: the hex, or `None` (the tool's own words, or
 /// the line when there is no tool, already on stderr).
-fn sha256(file: &str) -> Option<String> {
+pub(super) fn sha256(file: &str) -> Option<String> {
     let (o, code) = if on_path("sha256sum") {
         output("sha256sum", &[file])
     } else if on_path("shasum") {
@@ -1355,6 +1355,7 @@ mod tests {
         assert!(a.starts_with("/home/u/.local/bin/k2-daemon is another product's daemon (brand mark: k2), not "), "{a}");
         assert!(b.contains("Nothing was downloaded or changed."), "{b}");
         assert!(c.contains("move"), "{c}");
+        assert!(c.contains("daemon install --from-k2 <release folder>"), "the refusal names the server's move: {c}");
         let [d, e] = foreign_download_lines("https://dl.example.invalid/k2-daemon", "k2");
         assert!(d.contains("(brand mark: k2)"), "{d}");
         assert_eq!(e, "Refusing to install. Nothing was changed.");

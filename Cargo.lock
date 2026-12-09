@@ -6364,6 +6364,7 @@ dependencies = [
  "k2-brand",
  "k2-client",
  "k2-release-keys",
+ "k2-root-proto",
  "libc",
  "proxy-env",
  "rcgen 0.13.2",

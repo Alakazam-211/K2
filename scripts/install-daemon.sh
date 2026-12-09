@@ -409,7 +409,12 @@ fi
 # app released from the same repo (k2_client::update_gate, the CLI's
 # `k2 daemon install`, say the same line).
 if ! version_lt "$MVER" "$K2_OTHER_PRODUCT_FROM"; then
-    die "$MVER is a different product (K5), not a K2 update: K2 installs only K2 updates. Use Upgrade to K5 instead."
+    # A headless K2 server moves with K5's own program (0.47.3): this
+    # script stays K2's and never installs K5.
+    echo "$MVER is a different product (K5), not a K2 update: K2 installs only K2 updates." >&2
+    echo "A desktop: use Upgrade to K5 in the app. A headless Linux server: put K5's release files in one folder and run K5's program from it, as root:" >&2
+    echo "  sudo ./k5-cli-linux-<arch> daemon install --from-k2 <that folder>" >&2
+    die "(./k5-cli-linux-<arch> daemon install --from-k2 --help lists the files and every step; k5 study server-move.)"
 fi
 DAEMON_ASSET="k2-daemon-$PLATFORM"
 

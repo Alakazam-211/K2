@@ -212,7 +212,10 @@ fn main() {
         .iter()
         .take_while(|a| a.as_os_str() != "--")
         .any(|a| a == "-h" || a == "--help");
+    // The server's move (`daemon install --from-k2`, `--back-to-k2`) runs as
+    // root on the K2 daemon user's home, never the caller's: no hold here.
     if !wants_help
+        && !k5_cli::families::daemon::is_server_move(&args)
         && matches!(
             route,
             Route::Family(_) | Route::Spec(_) | Route::VersionCheck | Route::CliStatus { .. }

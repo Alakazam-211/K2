@@ -28,6 +28,12 @@ _study_page_box_move() {
 EOF
 }
 
+_study_page_server_move() {
+    cat <<'EOF'
+%include cli/text/study/server-move.txt
+EOF
+}
+
 _study_page_sim() {
     cat <<'EOF'
 %include cli/text/study/sim.txt

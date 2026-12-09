@@ -478,8 +478,8 @@ fn cli_link_answer_blocking(repoint: bool) -> Result<CliLinkAnswer, String> {
         (Answer::Declined, String::new())
     } else {
         let names: Vec<String> = fixes.iter().filter_map(|f| f.link.file_name().map(|n| n.to_string_lossy().into_owned())).collect();
-        let product = k2_client::brand::PRODUCT_NAME;
-        let prompt = format!("{product} wants to point the {} command in /usr/local/bin at {product}.", names.join(" and "));
+        use k2_client::brand::PRODUCT_NAME;
+        let prompt = format!("{PRODUCT_NAME} wants to point the {} command in /usr/local/bin at {PRODUCT_NAME}.", names.join(" and "));
         match repoint_with_admin_prompt(&fixes, &prompt) {
             Ok(true) => (Answer::Repointed, String::new()),
             Ok(false) => (Answer::Declined, String::new()),

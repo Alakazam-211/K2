@@ -503,7 +503,7 @@ pub fn check_release_version(mver: &str) -> Step<()> {
         let v = if mver.is_empty() { "<none>" } else { mver };
         return Err(vec![
             format!("{MANIFEST} says version {v}: not a {PRODUCT} release that keeps a server's home ({FIRST_KEEPING_VERSION} or newer)."),
-            format!("Download {PRODUCT}'s release files into the folder (k5 study server-move). Nothing was changed."),
+            format!("Download {PRODUCT}'s release files into the folder ({CLI} study server-move). Nothing was changed."),
         ]);
     }
     Ok(())
@@ -526,7 +526,7 @@ pub fn check_homes(k2_home: &Path, keepable: bool, choice: home_choice::HomeChoi
     }
     match choice {
         home_choice::HomeChoice::Undecided | home_choice::HomeChoice::Kept => Ok(()),
-        other => Err(vec![format!("K5's home rule reads {other:?} for this user, not K2's home to keep. Nothing was changed.")]),
+        other => Err(vec![format!("{PRODUCT}'s home rule reads {other:?} for this user, not K2's home to keep. Nothing was changed.")]),
     }
 }
 

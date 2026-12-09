@@ -1227,8 +1227,9 @@ function AppRoot(): React.JSX.Element {
       <OwnerAccountPrompt />
       {/* "Get this server ready for Apps": the owners' card (the daemon says when). */}
       <AppsReadyOffer />
-      {/* After the switch from K2 on a Mac: the root-owned /usr/local/bin/k2
-          still runs K2's command; asked once (brand k5 desktop only). */}
+      {/* After the switch on a Mac: a root-owned command link in /usr/local/bin
+          still runs the old app's command; asked once (the desktop app of the
+          brand that takes over only). */}
       <SystemCliLinkOffer />
       {/* The K5 bridge's sheet (brand k2 desktop only): "K2 is becoming K5"
           and the handover's steps. */}

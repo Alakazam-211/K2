@@ -261,14 +261,14 @@ pub use crate::system_units::{system_unit_named, Found, SystemUnit, SYSTEM_UNIT_
 /// needs root, and a server keeps its home in place without a switch:
 /// `k5_bridge::server_home`). The words say what was found and where,
 /// and how it goes away (a package's unit: remove the package).
-pub fn system_unit_refusal(product: &str, unit: &str, found: &SystemUnit) -> String {
+pub fn system_unit_refusal(product_name: &str, unit: &str, found: &SystemUnit) -> String {
     let server = if found.found == Found::Present {
-        format!(" A server moves to {product} by updating that daemon in place, keeping its home.")
+        format!(" A server moves to {product_name} by updating that daemon in place, keeping its home.")
     } else {
         String::new()
     };
     format!(
-        "{}, so {product} won't add a user service of the same name beside it (one daemon per name).{server} To switch this desktop, {}.",
+        "{}, so {product_name} won't add a user service of the same name beside it (one daemon per name).{server} To switch this desktop, {}.",
         found.describe(unit),
         found.removal(unit)
     )

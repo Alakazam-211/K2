@@ -99,7 +99,7 @@ pub fn service_log_dir_in(user_home: &Path) -> PathBuf {
 /// plan is built and tested everywhere): `~/Library/Logs/<bundle id>`,
 /// brand k2's `~/.k2` as fielded.
 pub fn launchd_log_dir_in(user_home: &Path) -> PathBuf {
-    if crate::brand::BRAND_ID == "k2" {
+    if crate::brand::BRAND_ID == k2_brand::bridge::SERVE_BRAND {
         return crate::paths::k2_home_in(user_home);
     }
     user_home.join("Library").join("Logs").join(crate::brand::ids::APP)

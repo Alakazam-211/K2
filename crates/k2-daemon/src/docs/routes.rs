@@ -1240,7 +1240,7 @@ pub(super) fn keyed_at_limit_hint(limit: usize, from: LimitSource) -> String {
 }
 
 /// HTTP status for a kit exit code (the CLI exits with `error.exit`).
-fn status_for_exit(exit: u8) -> &'static str {
+pub(super) fn status_for_exit(exit: u8) -> &'static str {
     match exit {
         1 | 5 | 8 => "409 Conflict",
         2 => "400 Bad Request",

@@ -178,9 +178,15 @@ fn a_batch_over_k2s_cap_is_refused_before_any_call_runs() {
     let n = super::BATCH_MAX_CALLS as u32 + 1;
     let stdin: String = (0..n).map(|x| format!("{}\n", json!({ "argv": add_line(x) }))).collect();
     let (status, e) = refused(f.batch(json!({ "argv": ["batch", "--base", base.to_string()], "stdin": stdin })));
-    assert_eq!((e["id"].as_str(), e["exit"].as_u64()), (Some("MPC-E728"), Some(2)), "{status} {e}");
+    assert_eq!((e["id"].as_str(), e["exit"].as_u64(), e["failedAt"].clone()), (Some("MPC-E728"), Some(2), Value::Null), "{status} {e}");
     assert!(status.starts_with("400"), "{status} {e}");
     assert_eq!(f.version(), base, "nothing recorded");
+    // Counted before any line is read: 101 lines whose last isn't a call
+    // still meet the cap, not the bad line.
+    let mut bad: String = (0..n - 1).map(|x| format!("{}\n", json!({ "argv": add_line(x) }))).collect();
+    bad.push_str("not a call\n");
+    let (status, e) = refused(f.batch(json!({ "argv": ["batch", "--base", base.to_string()], "stdin": bad })));
+    assert_eq!((status, e["id"].as_str()), ("400 Bad Request", Some("MPC-E728")), "{e}");
     // At the cap it runs.
     let stdin: String = (0..n - 1).map(|x| format!("{}\n", json!({ "argv": add_line(x) }))).collect();
     let v = answer(f.batch(json!({ "argv": ["batch", "--base", base.to_string()], "stdin": stdin })));
@@ -413,9 +419,9 @@ fn each_session_keeps_its_own_origin_and_one_leaving_keeps_the_others() {
     super::cores::tests::all_off();
 }
 
-/// Setting or clearing an origin needs edit; showing it needs read.
+/// Setting or clearing an origin, and a batch, need edit; showing needs read.
 #[test]
-fn an_origin_needs_edit_to_set_or_clear() {
+fn an_origin_and_a_batch_need_edit() {
     let _m = super::cores::tests::mirror_lock();
     super::cores::tests::all_off();
     super::cores::set_for_test("cad", true);
@@ -431,6 +437,48 @@ fn an_origin_needs_edit_to_set_or_clear() {
     }
     let v = with_call(&f, &reader, None, read_only(), json!({ "argv": ["origin"] }), |c| answer(super::tier0::origin_route(&f.s, c)));
     assert_eq!(v["origin"], Value::Null, "a reader may look: {v}");
+    let base = f.version();
+    let (status, e) = refused(with_call(&f, &reader, None, read_only(), json!({ "argv": ["batch"], "stdin": lines(&[&["entity", "add", "line"]]) }), |c| {
+        super::tier0::blob_batch(&f.s, c)
+    }));
+    assert!(status.starts_with("403"), "{status} {e}");
+    assert_eq!((e["code"].as_str(), e["failedAt"].clone()), (Some("doc_forbidden"), Value::Null), "{e}");
+    assert_eq!(f.version(), base, "nothing ran");
+    set_edit_verbs_for_test(None);
+    super::cores::tests::all_off();
+}
+
+/// The kit refuses call 2 after call 1 planned: one shape (4xx, the pack's
+/// id, failedAt 2), no version, the drawing's bytes as they were.
+#[test]
+fn a_call_the_kit_refuses_after_another_planned_changes_nothing() {
+    let _m = super::cores::tests::mirror_lock();
+    super::cores::tests::all_off();
+    super::cores::set_for_test("cad", true);
+    set_edit_verbs_for_test(Some(true));
+    let f = fx("call2");
+    let base = f.version();
+    let bytes = |f: &Fx| -> Vec<u8> {
+        let caller = DocCaller::Person { key: "sam".into(), via: "cli" };
+        with_call(f, &caller, None, super::host::DocRights::FULL, json!({}), |c| {
+            let j = super::tier0::join(&f.s, c, k2_mpc_base::session::Stay::UntilIdle).expect("join");
+            let r = f.s.read(j.conn).expect("read");
+            let mut b = Vec::new();
+            std::io::Read::read_to_end(&mut { r.reader }, &mut b).expect("bytes");
+            b
+        })
+    };
+    let before = bytes(&f);
+    let stdin = format!("{}\n{}\n", json!({ "argv": add_line(3) }), json!({ "argv": ["entity", "move", "@h:FFFFF0", "--by", "1,0", "--unit", "mm"] }));
+    for json_mode in [false, true] {
+        let (status, e) = refused(f.batch(json!({ "argv": ["batch", "--base", base.to_string()], "stdin": stdin, "json": json_mode })));
+        assert!(status.starts_with('4'), "{status} {e}");
+        assert_eq!(e["failedAt"], json!(2), "json {json_mode}: {e}");
+        assert!(e["hint"].as_str().is_some_and(|h| h.starts_with("batch call 2: ")), "{e}");
+        assert!(e["id"].as_str().is_some_and(|id| id.starts_with("DXF-E") || id.starts_with("CAD-E")), "the pack's refusal: {e}");
+        assert_eq!(f.version(), base, "no version");
+    }
+    assert_eq!(bytes(&f), before, "the drawing as it was");
     set_edit_verbs_for_test(None);
     super::cores::tests::all_off();
 }

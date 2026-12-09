@@ -122811,7 +122811,10 @@ docs. Agents never write .fcpxml, .prproj, photoplot or drill files.
                                       as one change (one version, one undo,
                                       all or nothing): one {"argv":[...]} per
                                       line, at most 100; $N names what call N
-                                      added
+                                      added. A refused batch changes nothing
+                                      and names the call that refused
+                                      (error.failedAt; null: the batch as a
+                                      whole)
   A flag's value may follow = (--value=-5), and a lone -- ends the flags
   Whole-file writes, restore and undo of a drawing, and any .dwg edit, are
   refused (cad_writer_disabled, exit 3)

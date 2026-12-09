@@ -726,12 +726,30 @@ pub(super) fn made_line(out: &ToolOutput) -> Option<String> {
 /// `argv` is `["batch", <the batch's own flags>]` (`--base V` or
 /// `--if-version V`, `--dry-run`, `--expect DIGEST`, `--json`) and `stdin`
 /// the calls, one JSON object per line (`{"argv": ["entity", "add", ...]}`;
-/// blank lines skipped). Each call meets the tool route's verb gate first:
-/// the doc's registry, and a drawing's or a scene's writer switch; a call
-/// that fails it refuses the batch with nothing run, naming the call
-/// (`error.failedAt`, 1-based). The kit refuses more calls than K2's cap
-/// ([`super::BATCH_MAX_CALLS`]) with `MPC-E728` before any call runs.
+/// blank lines skipped).
+///
+/// In order, before anything runs: the cap ([`super::BATCH_MAX_CALLS`] lines
+/// that aren't blank, counted before any line is read: the kit's `MPC-E728`),
+/// the edit right, each line read, and each call through the tool route's
+/// verb gate (the doc's registry, a drawing's or a scene's writer switch).
+///
+/// **One shape for every refusal:** a 4xx whose `error` carries `failedAt`,
+/// the 1-based call that refused (K2's gate or the kit's, a pack refusal
+/// included), or null when the batch as a whole was (the cap, the edit right,
+/// a line that isn't a call, a stale `--base`); the hint starts `batch call
+/// k:` when a call did. Nothing ran and nothing changed. The kit's result is
+/// asked for on every call, so its `batch.failed_at` is always known; in
+/// text the answer is the calls' own lines.
 pub(super) fn blob_batch(s: &Arc<BlobSession>, c: &Call) -> Result<CliResponse, VerbError> {
+    match batch_inner(s, c) {
+        // The pool unloaded or closed the doc: the caller opens it again.
+        Err(VerbError::Session(e @ (SessionError::Unloaded | SessionError::Closed { .. }))) => Err(VerbError::Session(e)),
+        Ok(r) => Ok(with_failed_at(r)),
+        Err(e) => Ok(with_failed_at(e.into_response())),
+    }
+}
+
+fn batch_inner(s: &Arc<BlobSession>, c: &Call) -> Result<CliResponse, VerbError> {
     let argv = tool_argv(c)?;
     if argv[0] != "batch" {
         return Err(VerbError::Response(routes::bad("argv starts with batch: [\"batch\", the batch's own flags]")));
@@ -744,6 +762,21 @@ pub(super) fn blob_batch(s: &Arc<BlobSession>, c: &Call) -> Result<CliResponse, 
             )))
         }
     };
+    // The cap first: lines counted, none read.
+    let n = text.lines().filter(|l| !l.trim().is_empty()).count() as u64;
+    if n > super::BATCH_MAX_CALLS {
+        return Err(VerbError::Session(SessionError::VerbTooLarge {
+            what: "the number of calls in a batch",
+            size: n,
+            limit: super::BATCH_MAX_CALLS,
+        }));
+    }
+    if !c.rights.edit {
+        return Err(VerbError::Response(routes::with_exit(
+            refusal("403 Forbidden", "doc_forbidden", format!("a batch edits {}: it needs edit there", c.target.rel)),
+            exit::REFUSED,
+        )));
+    }
     let mut calls = batch_calls(text)?;
     let reg = registry_for(c.target);
     for (j, call) in calls.iter().enumerate() {
@@ -758,23 +791,110 @@ pub(super) fn blob_batch(s: &Arc<BlobSession>, c: &Call) -> Result<CliResponse, 
             return Ok(failed_at(r, j + 1));
         }
     }
-    let json = c.input.flag("json");
-    let mut opts = ToolOptions::new().json(json).result_json(json);
+    let text_mode = in_text(c, &argv);
+    let mut opts = ToolOptions::new().json(c.input.flag("json")).result_json(true);
     if let Some(t) = c.turn {
         opts = opts.turn(t);
     }
+    let key = c.target.key();
     let j = join(s, c, Stay::UntilIdle)?;
     let note = with_origin(c, &mut calls, j.conn);
     let calls: Vec<BatchCall> = calls.into_iter().map(BatchCall::new).collect();
     let args = argv[1..].to_vec();
-    let line = in_text(c, &argv) && super::cad_read_only::writer(&c.target.rel);
-    let mut v = run_and_tell(s, &c.target.key(), &argv, Some(&c.caller.pid()), line, || s.run_batch(j.conn, &args, &calls, &opts))?;
+    // The result is asked for (its failed_at), so the kit folds every
+    // refusal into the output: an index not recorded yet is waited for once.
+    let mut waited = false;
+    let out = loop {
+        let out = match s.run_batch(j.conn, &args, &calls, &opts) {
+            Ok(o) => o,
+            Err(ToolRunError::Tool(e)) => return Ok(batch_refusal(&e.report(), None)),
+            Err(ToolRunError::Session(e)) => return Err(VerbError::Session(e)),
+        };
+        if !waited && out.refusal.as_ref().is_some_and(|r| r.id() == "MPC-E713") {
+            waited = true;
+            let at = s.status()?.version;
+            super::indexer::wait_ready(s, &key, at, super::indexer::VERB_WAIT);
+            continue;
+        }
+        break out;
+    };
+    if let Some(v) = out.version_made() {
+        super::versions::announce_by(&key, v, &c.caller.pid());
+    }
+    let result: Value = out.result().and_then(|r| serde_json::from_str(&r.to_json()).ok()).unwrap_or(Value::Null);
+    if out.exit != exit::OK {
+        let at = result["batch"]["failed_at"].as_u64();
+        return Ok(match &out.refusal {
+            Some(r) => batch_refusal(r, at),
+            None => CliResponse {
+                status: routes::status_for_exit(out.exit),
+                content_type: "application/json",
+                body: json!({ "ok": false, "error": { "code": "batch_refused", "hint": out.stderr_summary, "exit": out.exit, "failedAt": at } })
+                    .to_string(),
+            },
+        });
+    }
+    let made = if text_mode && super::cad_read_only::writer(&c.target.rel) { made_line(&out) } else { None };
+    let mut v = tool_json(out);
+    if text_mode {
+        // In text: the calls' own lines (the result's text), then the one line.
+        let mut lines = result["data"]["text"].as_str().unwrap_or_default().to_string();
+        if let Some(made) = made {
+            if !lines.is_empty() && !lines.ends_with('\n') {
+                lines.push('\n');
+            }
+            lines.push_str(&made);
+            lines.push('\n');
+        }
+        v["stdout"] = Value::String(lines);
+        if let Some(o) = v.as_object_mut() {
+            o.remove("result");
+        }
+    }
     if let Some(n) = note {
         add_note(&mut v, &n);
     }
     Ok(ok0(c.target, v))
 }
 
+/// A batch refused by the kit (a call's refusal, or the batch's as a whole):
+/// the report's name, id, words and exit, a 4xx by the exit, and `failedAt`
+/// (`at`, the 1-based call; null for the batch as a whole).
+fn batch_refusal(r: &k2_mpc_base::errors::ErrorReport, at: Option<u64>) -> CliResponse {
+    let v = report_value(r);
+    let call = at.map(|k| format!("batch call {k}: ")).unwrap_or_default();
+    let message = r.message();
+    let message = if message.starts_with(&call) { message.to_string() } else { format!("{call}{message}") };
+    let err = json!({
+        "code": r.entry().name,
+        "id": r.id(),
+        "hint": format!("{message}. {}", r.next()),
+        "next": r.next(),
+        "nextStep": v.get("next_step").cloned().unwrap_or(Value::Null),
+        "details": v.get("details").cloned().unwrap_or_else(|| json!({})),
+        "exit": r.exit(),
+        "failedAt": at,
+    });
+    CliResponse {
+        status: routes::status_for_exit(r.exit()),
+        content_type: "application/json",
+        body: json!({ "ok": false, "error": err }).to_string(),
+    }
+}
+
+/// A batch's refusal with `error.failedAt`: null unless a call was named.
+fn with_failed_at(mut r: CliResponse) -> CliResponse {
+    if r.status.starts_with('2') {
+        return r;
+    }
+    if let Ok(mut v) = serde_json::from_str::<Value>(&r.body) {
+        if let Some(e) = v.get_mut("error").and_then(Value::as_object_mut) {
+            e.entry("failedAt").or_insert(Value::Null);
+            r.body = v.to_string();
+        }
+    }
+    r
+}
 
 /// A batch's calls from its stdin: one JSON object per line, `{"argv":
 /// [words]}`, each with 1 to [`MAX_TOOL_ARGV`] strings; blank lines are

@@ -265,6 +265,14 @@ if [ "${1:-}" = "--gates-only" ]; then
     exit $?
 fi
 
+if [ "${1:-}" = "--check-bundle" ]; then
+    _k2_cb_dir="$(cd "$(dirname "$0")" && pwd)"
+    # shellcheck source=scripts/lib/release-resume.sh
+    source "$_k2_cb_dir/lib/release-resume.sh"
+    k2_check_last_bundle "$_k2_cb_dir/.." "${2:-}"
+    exit $?
+fi
+
 # Dry release (rehearsal): --dry-run as the first argument, or
 # K2_RELEASE_DRY=1. scripts/lib/release-dry.sh has what runs, what is
 # skipped and what only prints "[dry] would: ...".
@@ -580,23 +588,41 @@ k2dry_install_overrides
 
 cd "$PROJECT_DIR"
 
-# Resume after a successful build+notarize when a later hard gate flakes
-# (0.40.109: Step 7.5 scp to the Tart guest). Does NOT re-bump or rebuild.
+# shellcheck source=scripts/lib/release-resume.sh
+source "$PROJECT_DIR/scripts/lib/release-resume.sh"
+K2_BUILD_RECORD="$PROJECT_DIR/$K2RR_RECORD_REL"
+
+# Resume after a successful build+notarize when a later step flakes or a
+# check script was fixed without touching built inputs:
+#   K2_RELEASE_RESUME=5    — reuse built/signed/notarized .app (verified vs build record); run 5+
+#   K2_RELEASE_RESUME=6    — reuse verified .app + Step 5 tarball/sigs; run 6+
+#   K2_RELEASE_RESUME=7    — reuse verified .app + tarball + Step 6 DMG; run 7+
 #   K2_RELEASE_RESUME=7.5  — skip 0.5–7; run pairing smoke + publish
 #   K2_RELEASE_RESUME=8    — skip 0.5–7.5; publish only
-# Either way Step 1.55 (the signing approval) still runs: it reuses the
-# session the first run opened (same base commit and assets, within 12 h).
+# Either way Step 1.55 (the signing approval) still runs: same base reuses
+# the session; a script-fix commit prompts a quick --replace approval.
 SKIP_BUILD=0
 SKIP_SMOKE=0
+RESUME_STEP=0
 case "${K2_RELEASE_RESUME:-}" in
   "") ;;
+  5)   RESUME_STEP=5 ;;
+  6)   RESUME_STEP=6 ;;
+  7)   RESUME_STEP=7 ;;
   7.5) SKIP_BUILD=1 ;;
   8)   SKIP_BUILD=1; SKIP_SMOKE=1 ;;
   *)
-    echo "ERROR: K2_RELEASE_RESUME must be 7.5 or 8 (got ${K2_RELEASE_RESUME})" >&2
+    echo "ERROR: K2_RELEASE_RESUME must be 5, 6, 7, 7.5 or 8 (got ${K2_RELEASE_RESUME})" >&2
     exit 1
     ;;
 esac
+if [ "$RESUME_STEP" -ge 5 ]; then
+    k2_resume_verify "$K2_BUILD_RECORD" "$PROJECT_DIR" "$RESUME_STEP" "$VERSION" "$K2RN_BRAND_ID" \
+        "target/release/bundle/macos/${K2RN_APP}" \
+        "target/release/bundle/macos/${K2RN_APP_TARBALL}" \
+        "target/release/bundle/dmg/${K2RN_DMG}" || exit 1
+    echo "K2_RELEASE_RESUME=${K2_RELEASE_RESUME} — reusing verified signed+notarized ${K2RN_APP}; starting at Step ${RESUME_STEP}"
+fi
 if [ "$SKIP_BUILD" = 1 ]; then
     DMG_RESUME="target/release/bundle/dmg/${K2RN_DMG}"
     if [ ! -f "$DMG_RESUME" ]; then
@@ -1775,6 +1801,7 @@ else K2_PRIVATE_NAMES_REQUIRED=1 bash scripts/private-docs-gate.sh || { echo "FA
 # gone or a CLI missing stops the release.
 if k2dry_on; then echo "  [dry] would: bash scripts/ci/trust-dialog-wording.sh"
 else bash scripts/ci/trust-dialog-wording.sh || { echo "FATAL: the trust dialog wording gate failed (above): a CLI reworded its folder trust dialog, or isn't installed here. Copy its new strings into crates/k2-daemon/src/trust_dialog_wording.txt (and the detector in classify_routes.rs), or install it." >&2; exit 1; }; fi
+if [ "${RESUME_STEP:-0}" -lt 5 ]; then
 K2_GATES_WHERE="$(k2rg_mode)"
 if [ "$K2_GATES_WHERE" = compute ] && ! k2rg_reachable; then
     echo "  K2 Compute is unreachable ($K2RG_WHY):"
@@ -1788,6 +1815,7 @@ if [ "$K2_GATES_WHERE" = compute ]; then
         echo "  K2 Compute refused a gate job (above): running the gates here, one after another (the old path)."
         K2_GATES_WHERE=local
     fi
+fi
 fi
 else
     # A resumed run: the first run ran the preflights and never submits new gate jobs.
@@ -1887,6 +1915,7 @@ else
 fi
 
 if [ "$SKIP_BUILD" = 0 ]; then
+if [ "${RESUME_STEP:-0}" -lt 5 ]; then
 # ── Step 0.5: Pre-flight quality gates (wait + local macOS check, or local fallback) ──
 k2dry_step 0.5 "Pre-flight gates (cargo, typecheck, vitest, vite:build:web)"
 _rt_step 0.5 "Pre-flight gates (cargo, typecheck, vitest, vite:build:web)"
@@ -2260,7 +2289,31 @@ k2_screen_helper_verify_shipped "$K2RN_APP"
 k2_k5_cli_verify_shipped "$K2RN_APP" || exit 1
 # The background standalone daemon build (Step 3.6): stop now if it failed.
 k2_standalone_macos_daemon_poll "$STANDALONE_STAGE" || exit 1
+# Record the verified notarized app manifest so K2_RELEASE_RESUME=5|6|7 can
+# reuse it if a later check script fails and only scripts change.
+k2_resume_write_record "$K2_BUILD_RECORD" "$PROJECT_DIR" "$VERSION" "$K2RN_BRAND_ID" \
+    "target/release/bundle/macos/${K2RN_APP}" "${K2_SIGN_BASE:-$(git rev-parse HEAD)}" || exit 1
+else
+    cd "$PROJECT_DIR"
+    if ! k2dry_on; then
+        codesign --verify --deep --strict "target/release/bundle/macos/${K2RN_APP}" \
+            || { echo "FATAL: K2_RELEASE_RESUME=${RESUME_STEP}: ${K2RN_APP} failed codesign --verify" >&2; exit 1; }
+    fi
+    if ! grep -q "\"version\": \"${VERSION}\"" package.json; then
+        k2_release_apply_version_bump
+        if [ -d "whatsnew.d/${VERSION}" ]; then
+            K2_RELEASE_TOUCHED_WHATSNEW=1
+            bash scripts/whatsnew.sh build "${VERSION}"
+        fi
+    fi
+    _rt_skip 0.5 0.6 1 1.5 2 3 3.5 3.6 4
+    k2dry_step 1.6c "Linux (K2 Compute) + Windows (AX41) builds (submit, resumed)"
+    _rt_step 1.6c "Linux (K2 Compute) + Windows (AX41) builds (submit)"
+    k2_shadow_start
+    k2_windows_bg_start
+fi
 
+if [ "${RESUME_STEP:-0}" -le 5 ]; then
 # ── Step 5: Create update bundle (tar.gz) from notarized app + sign it ──
 k2dry_step 5 "Update bundle (tar.gz) + its signatures"
 _rt_step 5 "Update bundle (tar.gz) + its signatures"
@@ -2297,7 +2350,14 @@ k2u_sign u1 "target/release/bundle/macos/${K2RN_APP_TARBALL}" "$K2RN_APP_TARBALL
 k2u_sign u2 "target/release/bundle/macos/${K2RN_APP_TARBALL}" "$K2RN_APP_TARBALL" "$VERSION" \
     "target/release/bundle/macos/${K2RN_APP_TARBALL}.sig2" raw
 echo "  Update bundle signed (U1 + U2)."
+k2_resume_record_artifact "$K2_BUILD_RECORD" tarball_sha256 "$PROJECT_DIR/target/release/bundle/macos/${K2RN_APP_TARBALL}"
+k2_resume_record_artifact "$K2_BUILD_RECORD" tarball_sig_sha256 "$PROJECT_DIR/target/release/bundle/macos/${K2RN_APP_TARBALL}.sig"
+k2_resume_record_artifact "$K2_BUILD_RECORD" tarball_sig2_sha256 "$PROJECT_DIR/target/release/bundle/macos/${K2RN_APP_TARBALL}.sig2"
+else
+    _rt_skip 5
+fi
 
+if [ "${RESUME_STEP:-0}" -le 6 ]; then
 # ── Step 6: Create DMG from notarized app ──
 k2dry_step 6 "DMG"
 _rt_step 6 "DMG"
@@ -2348,6 +2408,10 @@ rm -rf "$DMG_STAGE"
 codesign --force --timestamp \
     --sign "$SIGNING_IDENTITY" \
     "target/release/bundle/dmg/${K2RN_DMG}"
+k2_resume_record_artifact "$K2_BUILD_RECORD" dmg_sha256 "$PROJECT_DIR/target/release/bundle/dmg/${K2RN_DMG}"
+else
+    _rt_skip 6
+fi
 
 # ── Step 7: Notarize DMG ──
 k2dry_step 7 "Notarize + staple the DMG"

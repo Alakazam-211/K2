@@ -22,6 +22,7 @@
 # daemon_main.rs +4 (4013 to 4017), K2's ruling extended: the Antigravity usage lane's limits poller start (6bb41bc2bc); split in 0.47.1.
 # app_settings.rs 4012 (new row), K2's ruling extended: the Antigravity usage lane's two server settings (79aa53d3aa, 6cba47201e); split in 0.47.1.
 # skill_regen.rs +14 (4192 to 4206) and update_routes.rs +3 (4111 to 4114), K2's ruling extended: the brand-k5 test fixes in their inline test modules (fx-dlib-0470, test-only); split in 0.47.1.
+# update_routes.rs +189 (4114 to 4303) and daemon_main.rs +34 (4017 to 4051), K2's ruling 12-09: 0.47.3's K5 Linux daemon fixes (the updater's brand check at apply/rollback, wrong_brand job failure, server-hold reason line; linux-k5-daemon-0473) for the fix-only release; the update_routes split (Gardener, queued) takes it back in 0.47.4.
 16916 crates/k2-daemon/src/routes/dispatcher.rs
 6253 src/renderer/stores/tabs.ts
 6617 crates/k2-core/src/skin.rs
@@ -41,9 +42,9 @@
 4164 crates/k2-daemon/src/mail/supervisor.rs
 4131 crates/k2-daemon/src/subscription_usage.rs
 4206 crates/k2-core/src/workspace/skill_regen.rs
-4114 crates/k2-daemon/src/update_routes.rs
+4303 crates/k2-daemon/src/update_routes.rs
 4088 crates/k2-daemon/src/routes/http.rs
-4017 crates/k2-daemon/src/daemon_main.rs
+4051 crates/k2-daemon/src/daemon_main.rs
 4012 crates/k2-core/src/app_settings.rs
 # The k5 transport core, split after 0.46.17: under the limit, kept shrink-only.
 3520 crates/k5-cli/src/transport/client.rs keep

@@ -130,13 +130,29 @@ VERSION="${VERSION#v}"
 # before anything is signed for that asset. Without the flag (GitHub
 # builds, the k2sign path) nothing changes.
 VERDICT_ARCHES=""
-if [ $# -gt 1 ]; then
-	{ [ "$2" = "--verdict" ] && [ $# -eq 3 ] && [ -n "$3" ]; } || die "usage: sign-app-engine.sh <x.y.z> [--verdict x86_64[,aarch64]]"
-	for _a in ${3//,/ }; do
-		case "$_a" in x86_64 | aarch64) ;; *) die "--verdict takes x86_64 and/or aarch64, comma separated (got $_a)" ;; esac
-	done
-	VERDICT_ARCHES=",$3,"
-fi
+FROM_DIR=""
+shift
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--verdict)
+		[ $# -ge 2 ] && [ -n "$2" ] || die "usage: sign-app-engine.sh <x.y.z> [--verdict x86_64[,aarch64]] [--from-dir <dir>]"
+		for _a in ${2//,/ }; do
+			case "$_a" in x86_64 | aarch64) ;; *) die "--verdict takes x86_64 and/or aarch64, comma separated (got $_a)" ;; esac
+		done
+		VERDICT_ARCHES=",$2,"
+		shift 2
+		;;
+	--from-dir)
+		[ $# -ge 2 ] && [ -n "$2" ] || die "usage: sign-app-engine.sh <x.y.z> [--verdict x86_64[,aarch64]] [--from-dir <dir>]"
+		[ -d "$2" ] || die "--from-dir is not a directory: $2"
+		FROM_DIR="$2"
+		shift 2
+		;;
+	*)
+		die "usage: sign-app-engine.sh <x.y.z> [--verdict x86_64[,aarch64]] [--from-dir <dir>]"
+		;;
+	esac
+done
 preflight
 # The brand every asset must carry (K5_BRAND_MARK=k5 from 0.47.0; empty for
 # K2's own older releases): scripts/lib/brand-mark-gate.sh.
@@ -146,12 +162,20 @@ TMP="$(mktemp -d -t k2-sign-app-engine.XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
 TAG="v$VERSION"
 
+REMOTE_ASSETS=()
+for _a in "${ASSETS[@]}"; do
+	if [ -z "$FROM_DIR" ] || [ ! -f "$FROM_DIR/$_a" ] || [ ! -f "$FROM_DIR/$_a.sha256" ]; then
+		REMOTE_ASSETS+=("$_a")
+	fi
+done
+
 wait_for_assets() {
+	[ "${#REMOTE_ASSETS[@]}" -gt 0 ] || return 0
 	local deadline=$(( $(date +%s) + WAIT_MIN * 60 )) names a missing
 	while :; do
 		names="$(gh release view "$TAG" -R "$REPO" --json assets -q '.assets[].name' 2>/dev/null || true)"
 		missing=""
-		for a in "${ASSETS[@]}"; do
+		for a in "${REMOTE_ASSETS[@]}"; do
 			printf '%s\n' "$names" | grep -qx "$a" || missing="$missing $a"
 			printf '%s\n' "$names" | grep -qx "$a.sha256" || missing="$missing $a.sha256"
 		done
@@ -171,7 +195,12 @@ wait_for_assets
 PROTOS=()
 for A in "${ASSETS[@]}"; do
 	ARCH="${A#k2-app-engine-linux-}"
-	gh release download "$TAG" -R "$REPO" -p "$A" -p "$A.sha256" -D "$TMP" --clobber
+	if [ -n "$FROM_DIR" ] && [ -f "$FROM_DIR/$A" ] && [ -f "$FROM_DIR/$A.sha256" ]; then
+		cp "$FROM_DIR/$A" "$FROM_DIR/$A.sha256" "$TMP/"
+		log "using staged $A from $FROM_DIR (no re-download)"
+	else
+		gh release download "$TAG" -R "$REPO" -p "$A" -p "$A.sha256" -D "$TMP" --clobber
+	fi
 	want="$(awk '{print $1; exit}' "$TMP/$A.sha256")"
 	got="$(shasum -a 256 "$TMP/$A" | awk '{print $1}')"
 	[ -n "$want" ] && [ "$want" = "$got" ] || die "$A: sha256 differs from the published .sha256 ($got vs $want)"
@@ -185,6 +214,7 @@ for A in "${ASSETS[@]}"; do
 		log "$A: the release signer's verdict: the bytes its checked evidence lists"
 	fi
 done
+SIGS=()
 i=0
 for A in "${ASSETS[@]}"; do
 	COMMENT="file:$A version:$VERSION protocol:${PROTOS[$i]}"
@@ -194,7 +224,8 @@ for A in "${ASSETS[@]}"; do
 		| minisign -S -s "$KEY" -m "$TMP/$A" -x "$TMP/$A.sig" -t "$COMMENT" >/dev/null
 	out="$(minisign -V -m "$TMP/$A" -p "$PUB" -x "$TMP/$A.sig" -Q)" || die "$A: the new signature does not verify"
 	[ "$(printf '%s\n' "$out" | tail -n1)" = "$COMMENT" ] || die "$A: trusted comment round-trip mismatch: $out"
-	gh release upload "$TAG" -R "$REPO" "$TMP/$A.sig" --clobber
-	log "$A.sig uploaded"
+	SIGS+=("$TMP/$A.sig")
 done
+gh release upload "$TAG" -R "$REPO" "${SIGS[@]}" --clobber
+for _s in "${SIGS[@]}"; do log "$(basename "$_s") uploaded"; done
 log "done: $TAG k2-app-engine assets are signed with the root-helper key"

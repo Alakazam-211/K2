@@ -1611,6 +1611,17 @@ k2_windows_reuse_check() {
     return 0
 }
 
+K2_STEP105_PIDS=()
+k2_step105_kill() {
+    local _p
+    if [ "${#K2_STEP105_PIDS[@]}" -gt 0 ]; then
+        for _p in "${K2_STEP105_PIDS[@]}"; do
+            [ -n "$_p" ] && k2_kill_tree "$_p"
+        done
+        K2_STEP105_PIDS=()
+    fi
+}
+
 # EXIT trap: stop shadow jobs nobody will read, a background standalone
 # daemon build nobody will collect (Step 3.6), and drop the release lock.
 # (The name is left over from the pre-tag Arch gate.)
@@ -1618,6 +1629,7 @@ k2_arch_gate_on_exit() {
     local rc=$?
     k2_standalone_macos_daemon_kill || true
     k2_windows_bg_kill || true
+    k2_step105_kill || true
     if k2_compute_on; then
         k2cr_cancel_open || true
         k2ccr_cancel_open || true
@@ -3309,10 +3321,14 @@ if [ "$K2_LINUX_BUILDS" = "compute" ]; then
 fi
 # The client path: the root-helper key signs a compute-built file only after
 # k2-signer's verdict on the same bytes (BA-11); aarch64 only when it came
-# from compute.
+# from compute. R3d: pass --from-dir "$DIST_DIR" so already-staged Linux and
+# macOS assets are signed directly from disk without re-downloading from GitHub.
 ROOT_KEY_SIGN_ARGS=()
 if [ "$K2_LINUX_BUILDS" = compute ] && k2_ci_client; then
     if [ "$K2_COMPUTE_ARM" = compute ]; then ROOT_KEY_SIGN_ARGS=(--verdict x86_64,aarch64); else ROOT_KEY_SIGN_ARGS=(--verdict x86_64); fi
+fi
+if [ -d "${DIST_DIR:-}" ]; then
+    ROOT_KEY_SIGN_ARGS+=(--from-dir "$DIST_DIR")
 fi
 ROOT_HELPER_SIGN_FAILED=""
 K2_NODE_SIGN_FAILED=""
@@ -3331,7 +3347,7 @@ if [ "$K2RN_LINUX_DEFERRED" = 1 ]; then
         echo ""
         echo "Step 10.5: Signing the Mac k2-node with the root-helper key (Linux deferred)..."
         _rt_start 10.5:k2-node "Sign k2-node (sign-k2-node.sh, Mac only)"
-        if ! K2_NODE_MAC_X64="${K2RN_MAC_X64:-0}" bash "$PROJECT_DIR/scripts/sign-k2-node.sh" "${VERSION}"; then
+        if ! K2_NODE_MAC_X64="${K2RN_MAC_X64:-0}" bash "$PROJECT_DIR/scripts/sign-k2-node.sh" "${VERSION}" ${ROOT_KEY_SIGN_ARGS[@]+"${ROOT_KEY_SIGN_ARGS[@]}"}; then
             K2_NODE_SIGN_FAILED=1
             echo "  ✗ k2-node NOT signed — re-run: bash scripts/sign-k2-node.sh ${VERSION}" >&2
         fi
@@ -3345,68 +3361,80 @@ elif k2dry_on; then
     echo "Step 10.5: [dry] Linux signing: the checks before signing; nothing is signed or uploaded..."
     k2dry_linux_sign_rehearsal
 else
+# R3d: under K2_CI_PATH=client, k2-signer verdict refuses until evidence is
+# registered for this version. Register evidence once (idempotent) before
+# launching the 4 signers in parallel so root-helper/k2-node/app-engine never
+# race ahead of sign-daemon.sh.
+if [ "$K2_LINUX_BUILDS" = compute ] && k2_ci_client; then
+    _k2_ev_bundle="$(k2ccr_bundle)"
+    if [ -f "$_k2_ev_bundle" ]; then
+        # shellcheck source=scripts/lib/k2-signer.sh
+        source "$PROJECT_DIR/scripts/lib/k2-signer.sh"
+        k2s_run evidence k2 "$VERSION" < "$_k2_ev_bundle" >/dev/null \
+            || echo "  ⚠ pre-registering k2-signer evidence failed (sign-daemon.sh will retry)" >&2
+    fi
+    unset _k2_ev_bundle
+fi
 if [ "${K2_SKIP_DAEMON_SIGN:-0}" = "1" ]; then
     echo ""
     echo "  ⚠⚠ LINUX DAEMON SIGNING SKIPPED (K2_SKIP_DAEMON_SIGN=1) ⚠⚠" >&2
     echo "  Linux daemons can't update to ${VERSION} until: bash scripts/sign-daemon.sh ${DAEMON_SIGN_ARGS[*]}" >&2
-else
-    echo ""
-    if [ "$K2_LINUX_BUILDS" = compute ] && [ "$K2_COMPUTE_ARM" = compute ]; then
-        echo "Step 10.5: Signing the Linux k2-daemon builds (from K2 Compute; no GitHub wait)..."
-    else
-        echo "Step 10.5: Signing the Linux k2-daemon builds (waits for daemon-binaries.yml)..."
-    fi
-    _rt_start 10.5:daemons "Sign the Linux daemons (sign-daemon.sh)"
-    if ! bash "$PROJECT_DIR/scripts/sign-daemon.sh" "${DAEMON_SIGN_ARGS[@]}"; then
+fi
+echo ""
+echo "Step 10.5: Signing daemons, root helper, k2-node, and App engine in parallel (--from-dir ${DIST_DIR:-none})..."
+_rt_start 10.5:parallel "Sign daemons, root helper, k2-node, App engine (parallel)"
+_k2_s105_dir="$(mktemp -d -t k2-step105.XXXXXX)"
+_k2_s105_daemon_pid="" _k2_s105_helper_pid="" _k2_s105_node_pid="" _k2_s105_engine_pid=""
+K2_STEP105_PIDS=()
+if [ "${K2_SKIP_DAEMON_SIGN:-0}" != "1" ]; then
+    ( bash "$PROJECT_DIR/scripts/sign-daemon.sh" "${DAEMON_SIGN_ARGS[@]}" ) >"$_k2_s105_dir/daemon.log" 2>&1 &
+    _k2_s105_daemon_pid=$!; K2_STEP105_PIDS+=("$_k2_s105_daemon_pid")
+fi
+if [ "${K2_SKIP_ROOT_HELPER_SIGN:-0}" != "1" ]; then
+    ( bash "$PROJECT_DIR/scripts/sign-root-helper.sh" "${VERSION}" ${ROOT_KEY_SIGN_ARGS[@]+"${ROOT_KEY_SIGN_ARGS[@]}"} ) >"$_k2_s105_dir/root-helper.log" 2>&1 &
+    _k2_s105_helper_pid=$!; K2_STEP105_PIDS+=("$_k2_s105_helper_pid")
+fi
+if [ "${K2_SKIP_K2_NODE_SIGN:-0}" != "1" ]; then
+    ( K2_NODE_MAC_X64="${K2RN_MAC_X64:-0}" bash "$PROJECT_DIR/scripts/sign-k2-node.sh" "${VERSION}" ${ROOT_KEY_SIGN_ARGS[@]+"${ROOT_KEY_SIGN_ARGS[@]}"} ) >"$_k2_s105_dir/k2-node.log" 2>&1 &
+    _k2_s105_node_pid=$!; K2_STEP105_PIDS+=("$_k2_s105_node_pid")
+fi
+if [ "${K2_SKIP_APP_ENGINE_SIGN:-0}" != "1" ]; then
+    ( bash "$PROJECT_DIR/scripts/sign-app-engine.sh" "${VERSION}" ${ROOT_KEY_SIGN_ARGS[@]+"${ROOT_KEY_SIGN_ARGS[@]}"} ) >"$_k2_s105_dir/app-engine.log" 2>&1 &
+    _k2_s105_engine_pid=$!; K2_STEP105_PIDS+=("$_k2_s105_engine_pid")
+fi
+if [ -n "$_k2_s105_daemon_pid" ]; then
+    if ! wait "$_k2_s105_daemon_pid"; then
         DAEMON_SIGN_FAILED=1
         echo "  ✗ Linux daemons NOT signed — re-run: bash scripts/sign-daemon.sh ${DAEMON_SIGN_ARGS[*]}" >&2
     fi
-    _rt_end 10.5:daemons "${DAEMON_SIGN_FAILED:+fail}"
+    cat "$_k2_s105_dir/daemon.log"
 fi
-
-# ── Step 10.5: Sign the root helper (prd-k2-root-helper-v1 §9.1) ──
-# daemon-binaries.yml uploads k2-root-helper-linux-<arch> + .sha256
-# UNSIGNED; this Mac signs them with the root-helper key (never in CI,
-# never the updater key) and uploads the .sig. Until it does, daemons'
-# auto-heal sees a 404 and backs off — harmless, but the release is not
-# complete without it. Re-run by hand: bash scripts/sign-root-helper.sh ${VERSION}
-ROOT_HELPER_SIGN_FAILED=""
-if [ "${K2_SKIP_ROOT_HELPER_SIGN:-0}" != "1" ]; then
-    echo ""
-    echo "Step 10.5: Signing k2-root-helper assets (waits for daemon-binaries.yml)..."
-    _rt_start 10.5:root-helper "Sign the root helper (sign-root-helper.sh)"
-    if ! bash "$PROJECT_DIR/scripts/sign-root-helper.sh" "${VERSION}" ${ROOT_KEY_SIGN_ARGS[@]+"${ROOT_KEY_SIGN_ARGS[@]}"}; then
+if [ -n "$_k2_s105_helper_pid" ]; then
+    if ! wait "$_k2_s105_helper_pid"; then
         ROOT_HELPER_SIGN_FAILED=1
         echo "  ✗ root helper NOT signed — re-run: bash scripts/sign-root-helper.sh ${VERSION}" >&2
     fi
-    _rt_end 10.5:root-helper "${ROOT_HELPER_SIGN_FAILED:+fail}"
+    cat "$_k2_s105_dir/root-helper.log"
 fi
-# k2-node (prd-k2-node-admin-v1 §8.1): same key, after the helper. Waits
-# for daemon-binaries.yml's two Linux assets; the macOS one went up at Step 9.
-K2_NODE_SIGN_FAILED=""
-if [ "${K2_SKIP_K2_NODE_SIGN:-0}" != "1" ]; then
-    echo ""
-    echo "Step 10.5: Signing k2-node assets with the root-helper key..."
-    _rt_start 10.5:k2-node "Sign k2-node (sign-k2-node.sh)"
-    if ! K2_NODE_MAC_X64="${K2RN_MAC_X64:-0}" bash "$PROJECT_DIR/scripts/sign-k2-node.sh" "${VERSION}" ${ROOT_KEY_SIGN_ARGS[@]+"${ROOT_KEY_SIGN_ARGS[@]}"}; then
+if [ -n "$_k2_s105_node_pid" ]; then
+    if ! wait "$_k2_s105_node_pid"; then
         K2_NODE_SIGN_FAILED=1
         echo "  ✗ k2-node NOT signed — re-run: bash scripts/sign-k2-node.sh ${VERSION}" >&2
     fi
-    _rt_end 10.5:k2-node "${K2_NODE_SIGN_FAILED:+fail}"
+    cat "$_k2_s105_dir/k2-node.log"
 fi
-# k2-app-engine (prd-k2-app-runtime-v1 S11): same key, after k2-node. Waits
-# for daemon-binaries.yml's two Linux assets.
-APP_ENGINE_SIGN_FAILED=""
-if [ "${K2_SKIP_APP_ENGINE_SIGN:-0}" != "1" ]; then
-    echo ""
-    echo "Step 10.5: Signing k2-app-engine assets with the root-helper key..."
-    _rt_start 10.5:app-engine "Sign the App engine (sign-app-engine.sh)"
-    if ! bash "$PROJECT_DIR/scripts/sign-app-engine.sh" "${VERSION}" ${ROOT_KEY_SIGN_ARGS[@]+"${ROOT_KEY_SIGN_ARGS[@]}"}; then
+if [ -n "$_k2_s105_engine_pid" ]; then
+    if ! wait "$_k2_s105_engine_pid"; then
         APP_ENGINE_SIGN_FAILED=1
         echo "  ✗ k2-app-engine NOT signed — re-run: bash scripts/sign-app-engine.sh ${VERSION}" >&2
     fi
-    _rt_end 10.5:app-engine "${APP_ENGINE_SIGN_FAILED:+fail}"
+    cat "$_k2_s105_dir/app-engine.log"
 fi
+K2_STEP105_PIDS=()
+rm -rf "$_k2_s105_dir"
+_k2_s105_fail="${DAEMON_SIGN_FAILED}${ROOT_HELPER_SIGN_FAILED}${K2_NODE_SIGN_FAILED}${APP_ENGINE_SIGN_FAILED}"
+_rt_end 10.5:parallel "${_k2_s105_fail:+fail}"
+unset _k2_s105_dir _k2_s105_daemon_pid _k2_s105_helper_pid _k2_s105_node_pid _k2_s105_engine_pid _k2_s105_fail
 fi # dry run (Step 10.5)
 
 # ── Step 10.6: Every Linux package has a SHA256SUMS line ──

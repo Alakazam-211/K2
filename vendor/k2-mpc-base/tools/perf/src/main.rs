@@ -21,6 +21,7 @@
 //!   indicative (fewer than 10,000 samples in a run).
 
 mod alloc;
+mod pastemem;
 
 #[global_allocator]
 static GLOBAL: alloc::Counting = alloc::Counting;
@@ -2019,6 +2020,7 @@ fn main() {
         "summarize" => summarize(&a),
         "timers-check" => timers_check(&a),
         "store-stats" => store_stats(&a),
+        "pastemem" => pastemem::run(&a),
         _ => die("usage: k2-mpc-perf grow|measure|summarize --name value ... (tools/README.md: Performance harness)"),
     }
 }

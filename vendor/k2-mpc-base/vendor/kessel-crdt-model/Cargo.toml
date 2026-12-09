@@ -1,0 +1,14 @@
+[package]
+name = "kessel-crdt-model"
+license = "MIT OR Apache-2.0"
+description = "Reference models: slow, obvious implementations of every MPC primitive; the oracle of record for the engine."
+edition = "2021"
+publish = false
+version = "0.4.1"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+kessel-crdt-order = { path = "../kessel-crdt-order" }
+kessel-crdt-reg = { path = "../kessel-crdt-reg" }

@@ -56,7 +56,7 @@ export { Carried, rebaseOurs, rebaseIncoming, mapPoint, mapRange } from "./rebas
 export type { LiveConflict, RebaseResult } from "./rebase";
 export { apply, validate, coalesce, compose, invert, utf8Len, byteToIndex, indexToByte } from "./hunk";
 export type { Hunk, HunkError } from "./hunk";
-export { ERR, FRAME_MARGIN, FRAME_MAX, WIRE_VERSION, canRetry } from "./wire";
+export { ERR, FRAME_MARGIN, FRAME_MAX, MIN_WIRE_DEFAULT, WIRE_VERSION, canRetry, wireRefusal } from "./wire";
 export type {
   ByteSpan,
   CaretAt,

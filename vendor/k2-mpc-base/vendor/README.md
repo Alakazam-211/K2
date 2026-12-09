@@ -1,30 +1,39 @@
 # vendor/
 
 Copies of other repos. `yrs` is **the kit's engine**: `crates/base` depends on it by path, so it
-ships with the kit. `mpce-model`, with `mpce-order` and `mpce-reg`, is a reference model of the
-native engine's primitives; no crate in this tree depends on it. `vendor/` is excluded from the
-cargo workspace, so the kit's lints, formatting and tests don't run on it, and these copies keep
-their upstream style.
+ships with the kit. `kessel-crdt-model`, with `kessel-crdt-order` and `kessel-crdt-reg`, is a
+reference model of the native engine's primitives; no crate in this tree depends on it. `vendor/`
+is excluded from the cargo workspace, so the kit's lints, formatting and tests don't run on it,
+and these copies keep their upstream style.
 
-## mpce-model, mpce-order, mpce-reg
+## kessel-crdt-model, kessel-crdt-order, kessel-crdt-reg
 
-`mpce-model` is a reference model of the native engine's primitives: text (a Fugue tree with
-FugueMax's right-sibling rule; byte-offset edits, events, blame and anchors; versions, restore,
-branches, purge and span IDs), movable trees, lists, movable lists and maps, with checkers for its
-own rules. Std only, no unsafe code.
+`kessel-crdt-model` is a reference model of the native engine's primitives: text (a Fugue tree
+with FugueMax's right-sibling rule; byte-offset edits, events, blame and anchors; versions,
+restore, branches, purge and span IDs), movable trees, lists, movable lists and maps, with
+checkers for its own rules. Std only, no unsafe code.
 
 It composes two layers, each its own crate with no dependencies, vendored beside it so its path
-dependencies (`../mpce-order`, `../mpce-reg`) resolve: `mpce-order` (the slot order: FugueMax
-over opaque slot IDs) and `mpce-reg` (per-element registers). The two never depend on each other.
+dependencies (`../kessel-crdt-order`, `../kessel-crdt-reg`) resolve: `kessel-crdt-order` (the
+slot order: FugueMax over opaque slot IDs) and `kessel-crdt-reg` (per-element registers). The two
+never depend on each other.
 
-- From: the engine repo, prefixes `crates/mpce-model`, `crates/mpce-order` and
-  `crates/mpce-reg`, all three at one commit: **`b732aff0b6ac4b94068e6d7d1bee29b12d7babb0`** (no
-  tag; `mpce-model` 0.4.1, `mpce-order` 0.1.0, `mpce-reg` 0.1.0). Each directory here is byte for
-  byte that crate's directory at the commit, copied by `git subtree`, never edited by hand.
-- Licence: MIT OR Apache-2.0 (each manifest's `license`). The texts are the engine repo's root
-  `LICENSE-MIT` and `LICENSE-APACHE` at that commit, byte for byte this repo's own root
-  `LICENSE-MIT` and `LICENSE-APACHE`.
-- `mpce-model`'s `CHANGELOG.md` is the upstream one.
+- From: the public source of `kessel-crdt` 0.0.5 (https://github.com/AlakazamLabs/kessel, tag
+  `kessel-crdt-v0.0.5`; the crates.io release's `.crate` doesn't carry these three); the three
+  crates' trees are unchanged from it: its workspace's `crates/kessel-crdt-model`,
+  `crates/kessel-crdt-order` and `crates/kessel-crdt-reg` (`kessel-crdt-model` 0.4.1,
+  `kessel-crdt-order` 0.1.0, `kessel-crdt-reg` 0.1.0; none is published). Each directory here is
+  byte for byte that crate's directory in the release.
+- Licence: MIT OR Apache-2.0 (each manifest's `license`). The texts are the release workspace's
+  root `LICENSE-MIT` and `LICENSE-APACHE`, byte for byte this repo's own root `LICENSE-MIT` and
+  `LICENSE-APACHE`.
+- Earlier, the same crates under the engine's earlier names: this file's history in earlier
+  releases keeps each vendoring's notes.
+
+## The native engine: not vendored
+
+The kit's native engine is `kessel-crdt` from crates.io (`crates/base/Cargo.toml`, feature
+`native`, off by default, pinned exactly), so nothing of it is here.
 
 ## yrs
 

@@ -41,6 +41,12 @@ pub enum DocEngine {
     /// The standard engine (Yrs). The default.
     #[default]
     Standard,
+    /// The native engine, a Beta (feature `native`): text file types only, one replica (the
+    /// host's), made only while [`super::Config::native_beta`] is on (`MPC-E167` otherwise).
+    /// Its keys come from the manager's [`super::NativeKeysFor`]
+    /// ([`SessionManager::with_native_keys`]).
+    #[cfg(feature = "native")]
+    Native,
 }
 
 /// How [`SessionManager::open_with`] and [`SessionManager::open_file_with`] open a doc. Start
@@ -156,6 +162,29 @@ pub enum NativeCutOutcome {
     Refused,
 }
 
+#[cfg(feature = "native")]
+impl NativeCutWhy {
+    fn of(w: super::cut_queue::CutWhy) -> Self {
+        use super::cut_queue::CutWhy;
+        match w {
+            CutWhy::Cadence => NativeCutWhy::Cadence,
+            CutWhy::Unload => NativeCutWhy::Unload,
+            CutWhy::Forced => NativeCutWhy::Forced,
+        }
+    }
+}
+
+#[cfg(feature = "native")]
+impl NativeCutOutcome {
+    fn of(o: super::cut_queue::CutOutcome) -> Self {
+        use super::cut_queue::CutOutcome;
+        match o {
+            CutOutcome::Done => NativeCutOutcome::Done,
+            CutOutcome::Refused => NativeCutOutcome::Refused,
+        }
+    }
+}
+
 /// A native doc's cut, as a tick reports it ([`TickReport::native_cuts`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -268,6 +297,15 @@ impl SessionManager {
             _clock: clock,
             write_release_ms: Mutex::new(None),
         }
+    }
+
+    /// Native docs' keys come from `keys` (feature `native`): asked when a native doc is made
+    /// or loaded, per doc. Without it, every native doc is refused (`MPCE-E566`
+    /// `store_secret_missing`) and nothing is written.
+    #[cfg(feature = "native")]
+    pub fn with_native_keys(mut self, keys: Arc<dyn super::NativeKeysFor>) -> Self {
+        self.keys = super::live::KeysSource::new(keys);
+        self
     }
 
     /// Tier 0: serve blob docs from `blobs` (whose index must be in this manager's store).
@@ -431,6 +469,13 @@ impl SessionManager {
     /// [`Config::native_beta`] is on ([`SessionError::NativeBetaOff`], `MPC-E167`, before
     /// anything is read or made).
     fn check_engine_choice(&self, opts: &OpenOptions) -> Result<()> {
+        #[cfg(feature = "native")]
+        if opts.engine == DocEngine::Native
+            && !self.config.native_beta
+            && !crate::beta_plant::planted("beta-gate-open")
+        {
+            return Err(SessionError::NativeBetaOff);
+        }
         let _ = opts;
         Ok(())
     }
@@ -586,6 +631,10 @@ impl SessionManager {
                 Err(e) => rep.errors.push((k, e)),
             }
         }
+        // the native cut queue: after everything else, before the idle unloads (whose clean
+        // unload cuts a doc on its way out)
+        #[cfg(feature = "native")]
+        self.run_cut_queue(&mut rep)?;
         self.release_after_write(&mut rep);
         rep.unloaded = self.unload_idle()?;
         let mut pool = self.pool()?;
@@ -598,6 +647,161 @@ impl SessionManager {
             store.tick_group()?;
         }
         Ok(rep)
+    }
+
+    /// The native cut queue's step in a tick ([`Config::native_cut_queue`]): the docs the
+    /// sessions found due since the last tick join the queue, and at most one cut runs, when the
+    /// queue hands one out (idle, or forced; outside the duty gap). The cut runs under its
+    /// session's lock, not the pool's; its wall time is measured and reported, and after a cut
+    /// the allocator is asked to return freed memory to the OS.
+    #[cfg(feature = "native")]
+    fn run_cut_queue(&self, rep: &mut TickReport) -> Result<()> {
+        use super::cut_queue::CutOutcome;
+        use super::live::CutRun;
+        // the plant: the tick never runs the queue
+        if crate::beta_plant::planted("tick-skips-queue") {
+            return Ok(());
+        }
+        let now = self.host.now_ms();
+        let (id, session) = {
+            let mut pool = self.pool()?;
+            for d in self.cut_inbox.take() {
+                pool.cut_queue.enqueue(d.doc, d.why, d.tail, d.at_ms);
+            }
+            let Some(id) = pool.cut_queue.next(now, self.cut_inbox.last_commit_ms()) else {
+                return Ok(());
+            };
+            let session = pool
+                .sessions
+                .iter()
+                .find(|(_, s)| s.store_doc_id() == id)
+                .map(|(k, s)| (k.clone(), s.clone()));
+            (id, session)
+        };
+        let Some((key, s)) = session else {
+            // not loaded: its unload cut it, or the doc is gone
+            let mut pool = self.pool()?;
+            pool.cut_queue.ran(id, 0, CutOutcome::Done);
+            pool.cut_queue.forget(&id);
+            return Ok(());
+        };
+        let started = std::time::Instant::now();
+        let run = s.cut_now();
+        let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let outcome = match run {
+            CutRun::Refused { .. } => CutOutcome::Refused,
+            _ => CutOutcome::Done,
+        };
+        let ran = self.pool()?.cut_queue.ran(id, ms, outcome);
+        let tail = match run {
+            CutRun::NothingSince => return Ok(()),
+            CutRun::Failed { error } => {
+                rep.errors.push((key, error));
+                return Ok(());
+            }
+            CutRun::Cut { tail } | CutRun::Refused { tail } => tail,
+        };
+        let Some(ran) = ran else {
+            return Ok(());
+        };
+        let released = (outcome == CutOutcome::Done)
+            .then(|| crate::memory::release_with(self.config.release.as_ref()));
+        rep.memory_released = released;
+        let cut = NativeCut {
+            key,
+            ms,
+            tail,
+            why: NativeCutWhy::of(ran.why),
+            outcome: NativeCutOutcome::of(ran.outcome),
+            slow: ran.slow,
+            released,
+        };
+        self.report_cut(rep, cut);
+        Ok(())
+    }
+
+    /// A native cut in `rep`, and a slow one also as an audit event.
+    #[cfg(feature = "native")]
+    fn report_cut(&self, rep: &mut TickReport, cut: NativeCut) {
+        if cut.slow {
+            self.host.on_event(&AuditEvent::NativeCutSlow {
+                key: cut.key.clone(),
+                ms: cut.ms,
+                tail: cut.tail,
+            });
+        }
+        rep.native_cuts.push(cut);
+    }
+
+    /// A host's close of a native doc (`close`, `close_where`): its cut, as a clean unload's
+    /// ([`SessionManager::unload_cut`]). Returns whether the cut was made.
+    #[cfg(feature = "native")]
+    fn close_cut(&self, pool: &mut Pool, key: &DocKey, s: &Session) -> bool {
+        // the plant: a host's close doesn't cut
+        if crate::beta_plant::planted("close-skips-cut") {
+            return false;
+        }
+        self.unload_cut(pool, key, s)
+    }
+
+    /// After a doc left memory with its cut made (an unload, a host's close), once its session
+    /// is out of the pool: the release of the memory it freed ([`Config::release`], else the
+    /// kit's own), recorded on that cut ([`NativeCut::released`]).
+    #[cfg(feature = "native")]
+    fn release_after_leaving(&self, pool: &mut Pool) {
+        // the plant: a cut on the way out releases nothing
+        if crate::beta_plant::planted("unload-release-skipped") {
+            return;
+        }
+        let r = crate::memory::release_with(self.config.release.as_ref());
+        if let Some(c) = pool.unload_cuts.last_mut() {
+            c.released = Some(r);
+        }
+    }
+
+    /// A clean unload's cut of a native doc (`unload`): before its session closes, counted
+    /// against the cut queue's duty, its entry dropped from the queue; reported at the next
+    /// tick. Returns whether the cut was made (the caller releases the freed memory once the
+    /// session is dropped).
+    #[cfg(feature = "native")]
+    fn unload_cut(&self, pool: &mut Pool, key: &DocKey, s: &Session) -> bool {
+        use super::live::CutRun;
+        // the plant: an unload doesn't cut
+        if crate::beta_plant::planted("unload-skips-cut") {
+            return false;
+        }
+        let started = std::time::Instant::now();
+        let run = s.unload_cut();
+        let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let (tail, outcome) = match run {
+            CutRun::NothingSince => return false,
+            CutRun::Failed { error } => {
+                pool.unload_cut_errors.push((key.clone(), error));
+                return false;
+            }
+            CutRun::Cut { tail } => (tail, NativeCutOutcome::Done),
+            CutRun::Refused { tail } => (tail, NativeCutOutcome::Refused),
+        };
+        pool.cut_queue.forget(&s.store_doc_id());
+        pool.cut_queue.ran_outside(self.host.now_ms(), ms);
+        let slow = ms > self.config.native_cut_queue.slow_ms();
+        if slow {
+            self.host.on_event(&AuditEvent::NativeCutSlow {
+                key: key.clone(),
+                ms,
+                tail,
+            });
+        }
+        pool.unload_cuts.push(NativeCut {
+            key: key.clone(),
+            ms,
+            tail,
+            why: NativeCutWhy::Unload,
+            outcome,
+            slow,
+            released: None,
+        });
+        outcome == NativeCutOutcome::Done
     }
 
     fn loaded_blobs(&self) -> Result<Vec<(DocKey, Arc<BlobSession>)>> {
@@ -1188,6 +1392,8 @@ impl SessionManager {
         if pool.sessions.get(key).is_some_and(|x| Arc::ptr_eq(x, s)) {
             pool.sessions.remove(key);
         }
+        #[cfg(feature = "native")]
+        pool.cut_queue.forget(&s.store_doc_id());
         Ok(())
     }
 
@@ -1370,10 +1576,17 @@ impl SessionManager {
     pub fn close(&self, key: &DocKey, reason: &'static str) -> Result<bool> {
         let mut pool = self.pool()?;
         if let Some(s) = pool.sessions.remove(key) {
+            // a native doc leaving memory is cut first, as on a clean unload
+            #[cfg(feature = "native")]
+            let cut = self.close_cut(&mut pool, key, &s);
             let waiting = s.close_by_host(reason);
             self.park_notes(&mut pool, key, waiting);
             // then the release, as on a clean unload
             drop(s);
+            #[cfg(feature = "native")]
+            if cut {
+                self.release_after_leaving(&mut pool);
+            }
             Self::barrier(&pool, "close")?;
             return Ok(true);
         }
@@ -1517,9 +1730,15 @@ impl SessionManager {
         keys.sort_by(|a, b| (&a.space, &a.path).cmp(&(&b.space, &b.path)));
         for k in &keys {
             if let Some(s) = pool.sessions.remove(k) {
+                #[cfg(feature = "native")]
+                let cut = self.close_cut(&mut pool, k, &s);
                 let waiting = s.close_by_host(reason);
                 self.park_notes(&mut pool, k, waiting);
                 drop(s);
+                #[cfg(feature = "native")]
+                if cut {
+                    self.release_after_leaving(&mut pool);
+                }
             } else if let Some(s) = pool.blob_sessions.remove(k) {
                 s.close_by_host(reason);
             }
@@ -1734,12 +1953,19 @@ impl SessionManager {
 
     fn unload(&self, pool: &mut Pool, key: &DocKey) {
         if let Some(s) = pool.sessions.remove(key) {
+            // a native doc's clean unload cuts it first (pool, then session: the lock order)
+            #[cfg(feature = "native")]
+            let cut = self.unload_cut(pool, key, &s);
             let waiting = s.close(SessionError::Unloaded, true);
             pool.unloaded_total += 1;
             self.park_notes(pool, key, waiting);
             // the doc's memory is freed once its session goes: then the release, as after a
             // queued cut
             drop(s);
+            #[cfg(feature = "native")]
+            if cut {
+                self.release_after_leaving(pool);
+            }
             // the doc leaves memory durable (grouped commits)
             if let Err(e) = Self::barrier(pool, "unload") {
                 pool.unload_cut_errors.push((key.clone(), e));

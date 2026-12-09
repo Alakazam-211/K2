@@ -1,0 +1,20 @@
+[package]
+name = "xver-host"
+version = "0.0.0"
+license = "MIT OR Apache-2.0"
+edition = "2021"
+publish = false
+description = "A reference live host over an older kit's real session, for the client's cross-version rows (tools/xver/xver.sh)"
+
+# Its own workspace, built only by tools/xver/xver.sh against the kit it lays out beside it
+# (`../kit`: a `git archive` of a tag, or of HEAD).
+[workspace]
+
+[features]
+# A kit before wire 3 (v0.14.0 and older): no `session::WIRE_VERSION`, no change `turn` or `verb`,
+# and a welcome without `wire` (client/WIRE.md, Wire versions).
+wire2 = []
+
+[dependencies]
+k2-mpc-base = { path = "../kit/crates/base" }
+serde_json = "1"

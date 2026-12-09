@@ -364,7 +364,7 @@ undo evidence lists both).
 | (xxiv) | `xxiv-header-split` | grid | the header switch per facet under `--partial` |
 | (xxv) | `xxv-no-identity-is-own` | grid | a write with no identity counted as own |
 | (xxvi) | `xxvi-already-by-holder` | grid | `already` judged by the holder |
-| (xxvii) | `own-by-holder-only` | model-and-native only: K2 Engine's native oracle (mpce-reg `restore_undo_is_own`); no kit code id | restore → delete judged by the existence holder alone |
+| (xxvii) | `own-by-holder-only` | model-and-native only: K2 Engine's native oracle (kessel-crdt-reg `restore_undo_is_own`); no kit code id | restore → delete judged by the existence holder alone |
 | (xxviii) | `xxviii-anchor-on-nearest-live` | grid | move back after the nearest live key |
 | (xxix) | `xxix-undo-cell-merges-after-text-pair` | grid | an undo merges by cell over a re-paired row with later edits (S13) |
 | (xxx) | `xxx-restore-cell-merges` | grid | a revert merges by cell over such a row, not whole (S13). A version restore isn't in the trace generator: a kit test and a kit-level mutant cover it |

@@ -188,18 +188,30 @@ pub(crate) fn engine_of(engine: &str, format: u32) -> Option<DocEngine> {
     if crate::engine::reads_stamp(engine, format) {
         return Some(DocEngine::Standard);
     }
+    #[cfg(feature = "native")]
+    if crate::engine::native_stamp(engine) {
+        return Some(DocEngine::Native);
+    }
     None
 }
 
 /// The engine a switch goes to (a build without the native engine refuses a switch to it
 /// first, [`Session::switch_engine`]).
 fn target_engine(to_native: bool) -> DocEngine {
+    #[cfg(feature = "native")]
+    if to_native {
+        return DocEngine::Native;
+    }
     let _ = to_native;
     DocEngine::Standard
 }
 
 /// The engine of a doc in memory.
 fn engine_of_doc(doc: &Doc) -> DocEngine {
+    #[cfg(feature = "native")]
+    if doc.is_native() {
+        return DocEngine::Native;
+    }
     let _ = doc;
     DocEngine::Standard
 }
@@ -323,8 +335,19 @@ fn hook(at: SwitchPoint) -> bool {
     SWITCH_HOOK.with(|h| h.borrow_mut().as_mut().is_some_and(|f| f(at)))
 }
 
+/// What a switch's checks asked for: the doc's keys (switching from or to the native engine),
+/// and the store's salt they were asked under when the store had none (written with the
+/// switch, in its own transaction).
+#[cfg(feature = "native")]
+#[derive(Default)]
+struct Asked {
+    keys: Option<crate::NativeKeys>,
+    salt: Option<[u8; 16]>,
+}
+
 /// What a switch's checks asked for in a build without the native engine: nothing (no doc is
 /// switched to or from it there).
+#[cfg(not(feature = "native"))]
 #[derive(Default)]
 struct Asked {}
 
@@ -357,6 +380,7 @@ impl Session {
         let started = Instant::now();
         let now = self.now();
         // a build without the native engine has its Beta off, always
+        #[cfg(not(feature = "native"))]
         if to_native {
             return Err(SessionError::EngineSwitchBetaOff);
         }
@@ -400,6 +424,10 @@ impl Session {
         let version = Self::version_of(st, head, VersionReason::Named, None, snap, now);
         let mut plan = SwitchPlan::switch(by, now, head, version.authors, version.content);
         plan.set_client_map(r.clients.encode());
+        #[cfg(feature = "native")]
+        if let Some(salt) = asked.salt {
+            plan.set_salt(salt);
+        }
         let head_entry = head_entry(&store, self.doc_id, head, &rows)?;
         fill_plan(
             &mut plan,
@@ -513,6 +541,10 @@ impl Session {
         if to_native && gate && !self.config.native_beta {
             return Err(SessionError::EngineSwitchBetaOff);
         }
+        #[cfg(feature = "native")]
+        if to_native && gate {
+            crate::engine::native_roots(&self.schema)?;
+        }
         if self.structured || self.pack.wants_carrier() {
             return Err(SessionError::Declined(Declined {
                 code: "not_text",
@@ -532,11 +564,32 @@ impl Session {
         // checks after the keys
         let cap_after_keys = crate::beta_plant::planted("switch-cap-after-keys");
         let busy_after_keys = crate::beta_plant::planted("switch-busy-after-keys");
+        #[cfg(feature = "native")]
+        if to_native && gate && !cap_after_keys {
+            Self::check_switch_cap(st, text_cap::new_native_text_cap())?;
+        }
         if !busy_after_keys {
             self.switch_busy(st, opts)?;
         }
         #[allow(unused_mut)]
         let mut asked = Asked::default();
+        #[cfg(feature = "native")]
+        if st.doc.is_native() || to_native {
+            let (keys, salt, made) =
+                self.keys
+                    .keys_for_switch(&self.schema, &store, &st.key, self.doc_id)?;
+            if to_native && gate && cap_after_keys {
+                let again = self
+                    .keys
+                    .keys_under(&self.schema, &st.key, self.doc_id, salt)?;
+                let (empty, _) = Doc::new_native_detached(self.schema, again)?;
+                Self::check_switch_cap(st, text_cap::text_cap(&empty).unwrap_or(usize::MAX))?;
+            }
+            asked = Asked {
+                keys: Some(keys),
+                salt: made.then_some(salt),
+            };
+        }
         if busy_after_keys {
             self.switch_busy(st, opts)?;
         }
@@ -547,8 +600,27 @@ impl Session {
     /// `MPC-E191` while another live instance holds the native doc (its cut or purge may be
     /// running), or, with `alone_only`, while anyone is joined to it.
     fn switch_busy(&self, st: &State, opts: &SwitchOptions) -> Result<()> {
+        #[cfg(feature = "native")]
+        if st.doc.native_open_elsewhere()
+            && !crate::beta_plant::planted("switch-open-check-skipped")
+        {
+            return Err(busy("another live instance holds it"));
+        }
         if opts.alone_only && !st.members.is_empty() {
             return Err(busy("someone is joined to it"));
+        }
+        Ok(())
+    }
+
+    /// `MPC-E909` when the doc's live text (every text root's together) is over `cap`.
+    #[cfg(feature = "native")]
+    fn check_switch_cap(st: &State, cap: usize) -> Result<()> {
+        let live: usize = st.texts.iter().map(|(_, t)| t.len()).sum();
+        if live > cap {
+            return Err(SessionError::NativeTextCap {
+                limit: cap,
+                would_be: live,
+            });
         }
         Ok(())
     }
@@ -587,6 +659,15 @@ impl Session {
     /// the checks asked for (the same keys a load of the doc asks for: the doc's native id is
     /// kept).
     fn switch_target(&self, asked: &mut Asked, to_native: bool) -> Result<Target> {
+        #[cfg(feature = "native")]
+        if to_native {
+            let keys = asked.keys.take().ok_or_else(|| {
+                SessionError::from(DocError::Malformed(
+                    "a switch to the native engine without the doc's keys".into(),
+                ))
+            })?;
+            return Ok(Target::Native(keys));
+        }
         let _ = (asked, to_native);
         Ok(Target::Standard)
     }
@@ -712,11 +793,38 @@ impl Session {
         let m = store
             .switch_marker(self.doc_id)?
             .ok_or(SessionError::EngineSwitchNonePending)?;
+        #[cfg(not(feature = "native"))]
         if crate::engine::native_stamp(&m.from.engine) {
             return Err(SessionError::EngineSwitchNeedsEngine {
                 stored: m.from.engine.clone(),
                 stored_format: m.from.format,
             });
+        }
+        #[cfg(feature = "native")]
+        if st.doc.native_open_elsewhere()
+            && !crate::beta_plant::planted("switch-open-check-skipped")
+        {
+            return Err(busy("another live instance holds it"));
+        }
+        // back to the native engine needs the doc's keys (the old copy's load, and the check
+        // after): asked before the flush writes anything, so their refusal writes nothing, and
+        // never making the store's salt (an old copy on the native engine was written under the
+        // salt the store keeps: a native doc's create, or a switch's commit, wrote it, and
+        // nothing deletes it). The plant `revert-keys-after-flush` asks only where the old copy
+        // is read, after the flush.
+        #[cfg(feature = "native")]
+        if crate::engine::native_stamp(&m.from.engine)
+            && !crate::beta_plant::planted("revert-keys-after-flush")
+        {
+            let (_, _, made) =
+                self.keys
+                    .keys_for_switch(&self.schema, &store, &st.key, self.doc_id)?;
+            if made {
+                return Err(DocError::Malformed(
+                    "an old copy on the native engine in a store with no native id salt".into(),
+                )
+                .into());
+            }
         }
         self.switch_take_in(st, now)?;
         let before = self.seen(st)?;
@@ -868,6 +976,49 @@ fn fill_plan(
             plan.put_snapshot(head, snapshot);
             snapshot.clone()
         }
+        #[cfg(feature = "native")]
+        Built::Native {
+            records,
+            cut,
+            writer,
+            base,
+            gens,
+        } => {
+            let mut g = crate::store::NativeGen {
+                gen: 0,
+                count: 0,
+                bytes: 0,
+                base: *base,
+                cut_count: 0,
+                cut_bytes: 0,
+                writer: writer.clone(),
+            };
+            for (i, rec) in records.iter().enumerate() {
+                plan.put_native_record(0, i as u64, rec);
+                g.count += 1;
+                g.bytes += rec.len() as u64;
+                if i + 1 == *cut {
+                    (g.cut_count, g.cut_bytes) = (g.count, g.bytes);
+                }
+            }
+            plan.put_native_gen(gens, id, &g);
+            plan.put_entry(
+                head,
+                &LogEntry {
+                    body: EntryBody::Native(crate::store::NativeRef { at: *base }),
+                    ..head_entry.clone()
+                },
+            );
+            let texts: SharedTexts = r
+                .doc
+                .schema()
+                .roots
+                .iter()
+                .filter(|(_, k)| *k == Kind::Text)
+                .map(|(n, _)| Ok((*n, SharedText::new(r.doc.text(n)?))))
+                .collect::<std::result::Result<_, DocError>>()?;
+            text_replica::encode_texts(&texts)
+        }
     };
     let _ = head_entry;
     let enc = r.rows.encode(id)?;
@@ -972,6 +1123,16 @@ fn synced_on(target: &Doc, state: &[u8], r: &Reminted) -> Result<Vec<u8>> {
 fn decode_old(cx: &Ctx<'_>, schema: Schema, parked: &[SwitchRow]) -> Result<Doc> {
     let meta = crate::store::parked_meta(parked)?;
     if crate::engine::native_stamp(&meta.engine) {
+        #[cfg(feature = "native")]
+        {
+            let keys = cx.keys.keys_for(&schema, cx.store, cx.key, cx.id)?;
+            let (records, g) = crate::store::parked_native(parked, &keys.gens_key(), cx.id)?;
+            let cut = usize::try_from(g.cut_count).unwrap_or(usize::MAX);
+            return Ok(Doc::native_from_records(
+                schema, keys, &records, &g.writer, g.base, cut,
+            )?);
+        }
+        #[cfg(not(feature = "native"))]
         return Err(SessionError::EngineSwitchNeedsEngine {
             stored: meta.engine,
             stored_format: meta.engine_format,

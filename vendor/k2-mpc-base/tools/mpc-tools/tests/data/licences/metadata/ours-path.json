@@ -9,8 +9,8 @@
   },
   {
    "license": "MIT OR Apache-2.0",
-   "manifest_path": "/w/vendor/mpce-model/Cargo.toml",
-   "name": "mpce-model",
+   "manifest_path": "/w/vendor/kessel-crdt-model/Cargo.toml",
+   "name": "kessel-crdt-model",
    "source": null,
    "version": "0.1.0"
   },

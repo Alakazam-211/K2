@@ -749,6 +749,21 @@ fn r4_ended_process_then_expiry_tells_the_loaded_end() {
         let s = f.s();
         f.clock_skip(2_000);
         let t2 = tab(&s, "ada", "laptop");
+        // with the native engine built in: the store's incarnation rotated at the open
+        #[cfg(feature = "native")]
+        {
+            assert_ne!(
+                t2.client, t1.client,
+                "row: the writer the ended process left leased is retired, even after the expiry"
+            );
+            let rows = s.person_writers_for_tests().unwrap();
+            assert!(
+                rows.iter()
+                    .any(|(c, o, _, _)| *c == t2.client && o == "ada"),
+                "row: the fresh writer is the same person's: {rows:?}"
+            );
+        }
+        #[cfg(not(feature = "native"))]
         {
             assert_eq!(
                 t2.client, t1.client,

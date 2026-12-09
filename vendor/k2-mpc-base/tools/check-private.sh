@@ -6,7 +6,12 @@
 #   tools/check-private.sh [ROOT]       (default: the repo root)
 #
 # Files: `git ls-files` when ROOT is a git checkout, else every file under ROOT (a node job's
-# unpacked bundle), `target/` and `.git/` left out. Binary files are skipped.
+# unpacked bundle), `target/` and `.git/` left out. Binary files are skipped, but a `.gz` is read
+# inside: decompressed into a temp file and grepped the same way, a finding's line number the
+# decompressed file's. A `.gz` whose content is binary is matched whole (`grep -a`) and a match is
+# named without its bytes (`PATH:0: binary content …`); one that won't decompress is a finding
+# (`PATH:0: cannot decompress`), so it fails closed. The allowlist's entries apply to a `.gz` by
+# its own path. The clean line counts the `.gz` files and what they held (text, binary, empty).
 # Patterns: kept outside the tree, never in it; the first of these that is set or exists:
 #   MPC_PRIVATE_PATTERNS        the patterns themselves, one per line
 #   MPC_PRIVATE_PATTERNS_FILE   a file of them
@@ -23,8 +28,8 @@ set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=${1:-$(cd "$HERE/.." && pwd)}
 [ -d "$ROOT" ] || { echo "check-private: no directory $ROOT" >&2; exit 2; }
-PATS=$(mktemp); LIST=$(mktemp); HITS=$(mktemp)
-trap 'rm -f "$PATS" "$LIST" "$HITS"' EXIT
+PATS=$(mktemp); LIST=$(mktemp); HITS=$(mktemp); GZ=$(mktemp)
+trap 'rm -f "$PATS" "$LIST" "$HITS" "$GZ"' EXIT
 # the patterns: one per line, comments and blank lines dropped
 clean() { sed -e 's/#.*$//' -e 's/[[:space:]]*$//' -e 's/^[[:space:]]*//' | grep -v '^$' || true; }
 CONF=${HOME:-/nonexistent}/.config/k2-mpc/private-patterns.txt
@@ -49,9 +54,29 @@ else
   find . -type f ! -path './target/*' ! -path './.git/*' | sed 's|^\./||' > "$LIST"
 fi
 : > "$HITS"
+GZN=0; GZT=0; GZB=0; GZE=0
 while IFS= read -r f; do
   [ -f "$f" ] || continue
-  grep -nIiE -f "$PATS" "$f" 2>/dev/null | sed "s|^|$f:|" >> "$HITS" || true
+  case $f in
+    *.gz)
+      # read inside: decompressed into a temp file, then the same grep; a result that won't
+      # decompress is a finding (fail closed), a binary one is matched whole, never printed
+      GZN=$((GZN + 1))
+      if ! gzip -dc "$f" > "$GZ" 2>/dev/null; then
+        echo "$f:0: cannot decompress (a .gz is read inside; one that won't decompress fails closed)" >> "$HITS"
+      elif [ ! -s "$GZ" ]; then
+        GZE=$((GZE + 1))
+      elif grep -qI . "$GZ"; then
+        GZT=$((GZT + 1))
+        grep -nIiE -f "$PATS" "$GZ" 2>/dev/null | sed "s|^|$f:|" >> "$HITS" || true
+      else
+        GZB=$((GZB + 1))
+        if grep -qaiE -f "$PATS" "$GZ" 2>/dev/null; then
+          echo "$f:0: binary content inside the gzip matches a pattern (its bytes not printed)" >> "$HITS"
+        fi
+      fi ;;
+    *) grep -nIiE -f "$PATS" "$f" 2>/dev/null | sed "s|^|$f:|" >> "$HITS" || true ;;
+  esac
 done < "$LIST"
 [ -f "$ALLOW" ] || ALLOW=/dev/null
 BAD=$(awk -v allow="$ALLOW" -v allowrel="$ALLOWREL" '
@@ -71,9 +96,10 @@ BAD=$(awk -v allow="$ALLOW" -v allowrel="$ALLOWREL" '
     print
   }' "$HITS")
 FILES=$(wc -l < "$LIST" | tr -d ' ')
+GZS="$GZN gzipped, read inside: $GZT text, $GZB binary, $GZE empty"
 if [ -n "$BAD" ]; then
   printf '%s\n' "$BAD"
-  echo "check-private: $(printf '%s\n' "$BAD" | wc -l | tr -d ' ') line(s) name an internal host ($FILES files checked); write \"a build node\", or allow a neutral match in $ALLOWREL" >&2
+  echo "check-private: $(printf '%s\n' "$BAD" | wc -l | tr -d ' ') line(s) name an internal host ($FILES files checked; $GZS); write \"a build node\", or allow a neutral match in $ALLOWREL" >&2
   exit 1
 fi
-echo "check-private: clean ($FILES files checked)"
+echo "check-private: clean ($FILES files checked; $GZS)"

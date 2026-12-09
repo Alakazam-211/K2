@@ -43,20 +43,46 @@ impl Host for H {
 const MD: TextFilePack = TextFilePack::new("markdown", 16 << 20);
 const ROOT: &str = TextFilePack::ROOT;
 
+/// The host's keys for native docs: two values per document, derived from its id.
+#[cfg(feature = "native")]
+struct Keys;
+
+#[cfg(feature = "native")]
+impl NativeKeysFor for Keys {
+    fn keys(&self, _doc: &DocKey, id: &crate::NativeDocId) -> Option<crate::NativeKeys> {
+        let at = |label: &str| {
+            let mut m = b"author kinds".to_vec();
+            m.extend_from_slice(label.as_bytes());
+            m.extend_from_slice(&id.bytes());
+            crate::hash::sha256(&m)
+        };
+        Some(crate::NativeKeys::new(at("digest"), at("secret")))
+    }
+}
+
 /// An engine column.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Col {
     Yrs,
+    #[cfg(feature = "native")]
+    Native,
 }
 
 /// Every column this build has: Yrs, and with feature `native` the native engine.
 fn cols() -> Vec<Col> {
     let yrs = [Col::Yrs];
+    #[cfg(feature = "native")]
+    return yrs.into_iter().chain([Col::Native]).collect();
+    #[cfg(not(feature = "native"))]
     yrs.to_vec()
 }
 
 impl Col {
     fn opts(self) -> OpenOptions {
+        #[cfg(feature = "native")]
+        if self == Col::Native {
+            return OpenOptions::new().engine(DocEngine::Native);
+        }
         OpenOptions::new()
     }
 }
@@ -82,7 +108,15 @@ fn manager(store: &Arc<DocStore>, host: &Arc<H>, c: Config) -> SessionManager {
     with_keys(SessionManager::new(store.clone(), host.clone(), c))
 }
 
+/// `m` with the host's native keys ([`Keys`]) in a build with the native engine; `m` as it is
+/// without it.
+#[cfg(feature = "native")]
+fn with_keys(m: SessionManager) -> SessionManager {
+    m.with_native_keys(Arc::new(Keys))
+}
+
 /// `m` as it is: a build without the native engine has no keys to give.
+#[cfg(not(feature = "native"))]
 fn with_keys(m: SessionManager) -> SessionManager {
     m
 }
@@ -383,6 +417,12 @@ fn every_change_has_its_author_kind() {
         match s.check_disk().unwrap() {
             DiskCheck::Ingested { .. } => {}
             o => panic!("row {col:?}: the outside save was merged: {o:?}"),
+        }
+        // the native engine's purge is a change of its own, by the owner
+        #[cfg(feature = "native")]
+        if col == Col::Native {
+            s.purge(own, PurgeRequest::new(PurgeScope::History))
+                .unwrap();
         }
         let log = changes(&s, own);
         for c in &log {

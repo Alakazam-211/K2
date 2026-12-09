@@ -43,6 +43,9 @@ const VALUES = [
   "apply",
   "byteToIndex",
   "canRetry",
+  // a host too old for this client's live wire (WIRE.md, "Server too old")
+  "MIN_WIRE_DEFAULT",
+  "wireRefusal",
   "coalesce",
   "indexToByte",
   "keyedStateJson",

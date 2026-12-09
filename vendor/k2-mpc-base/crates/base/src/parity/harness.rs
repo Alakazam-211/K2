@@ -275,6 +275,20 @@ impl Host for ParityHost {
     fn on_event(&self, _ev: &AuditEvent) {}
 }
 
+/// The host's key service for the parity worlds' native docs (feature `native`), when the
+/// caller gave one ([`set_native_keys`]): the kit never makes keys.
+#[cfg(feature = "native")]
+static NATIVE_KEYS: std::sync::OnceLock<Arc<dyn crate::session::NativeKeysFor>> =
+    std::sync::OnceLock::new();
+
+/// Give the parity worlds a host's key service for native docs (feature `native`; the first
+/// call's stays): a doc's engine switch to the native engine then runs in both worlds. Without
+/// one, that switch is refused for its keys (`MPCE-E566`) on both paths alike.
+#[cfg(feature = "native")]
+pub fn set_native_keys(keys: Arc<dyn crate::session::NativeKeysFor>) {
+    let _ = NATIVE_KEYS.set(keys);
+}
+
 pub(super) struct TmpDir(pub(super) PathBuf);
 
 impl TmpDir {
@@ -337,6 +351,11 @@ impl Stage {
             ..Config::default()
         };
         let mgr = SessionManager::new(Arc::new(store), host.clone(), config);
+        #[cfg(feature = "native")]
+        let mgr = match NATIVE_KEYS.get() {
+            Some(k) => mgr.with_native_keys(k.clone()),
+            None => mgr,
+        };
         let root_dir = dir.0.join("docs");
         let file = root_dir.join(path);
         std::fs::write(&file, initial).map_err(|e| format!("write doc: {e}"))?;

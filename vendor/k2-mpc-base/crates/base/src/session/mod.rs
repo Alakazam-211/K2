@@ -82,6 +82,8 @@ pub use awareness::{
     CLAIM_KEYS_MAX, CLAIM_NOTE_MAX, OVERWRITE_CELLS_MAX, OVERWRITE_DOC_TEXT_MAX,
     OVERWRITE_PENDING_MAX, OVERWRITE_TEXT_MAX, OVERWRITE_VALUE_MAX,
 };
+#[cfg(feature = "native")]
+pub use config::NativeKeysFor;
 pub use config::{
     CadenceError, Config, CutCadence, CutDue, CutQueueError, CutQueueSettings, KeyedLimit,
     LimitSource, BATCH_CALLS_CEILING, DEFAULT_BLAME_CHECK_EVERY, DEFAULT_BLAME_CHECK_EVERY_LARGE,
@@ -168,6 +170,10 @@ mod manager_tests;
 mod n1_retired_tests;
 #[cfg(test)]
 mod native_beta_tests;
+#[cfg(all(test, feature = "native"))]
+mod native_writer_seq_tests;
+#[cfg(all(test, feature = "native"))]
+mod native_writer_tests;
 #[cfg(test)]
 mod one_writer_tests;
 #[cfg(all(test, unix))]

@@ -15,7 +15,7 @@ with `utf8Len`, `byteToIndex` and `indexToByte`.
 
 | Call | What the editor does with it |
 |---|---|
-| `new LiveText({text, version}, transport, {root, client, self, timers?, caretResendMs?, schedule?})` | After the first `welcome`: `text` and `version` from it, `client` (`welcome.client`) and `self` (`welcome.self`). `transport` is the host's `Transport` (`send`, `onFrame`). `timers` drives the caret re-send throttle; `schedule` when `onParticipants` / `onMarks` deliver (default one animation frame). |
+| `new LiveText({text, version}, transport, {root, client, self, wire?, minWire?, timers?, caretResendMs?, schedule?})` | After the first `welcome`: `text` and `version` from it, `client` (`welcome.client`) and `self` (`welcome.self`). `transport` is the host's `Transport` (`send`, `onFrame`). `timers` drives the caret re-send throttle; `schedule` when `onParticipants` / `onMarks` deliver (default one animation frame). |
 | `applyLocal(hunks, {group?})` | Every change the person makes, at once, as hunks on the current `text`. One edit is in flight; the rest queue and compose per `group`. Returns the op id (`onAck` and `onRejected` list it). |
 | `onChange(cb)` | Apply every change the replica makes that isn't `local` (`{hunks, by, local}`, hunks on the text before it) to the editor. The editor's text is `live.text` after each one. |
 | `setCursor(anchor, head)` | The person's caret or selection, after it moves and after their own edit. The replica maps it through remote changes itself (as CodeMirror maps a selection) and re-sends it at most once per 250 ms; echoing a mapped position back sends nothing. |
@@ -84,6 +84,11 @@ For a doc made of keyed elements. `PRESENCE.md` has the calls, `WIRE.md` the fra
   next welcome.
 - **Rule 0: one edit in flight.** `LiveText` keeps it; the editor never sends frames itself and
   never resends an edit already handed to the transport.
+- **A server too old for this app** (WIRE.md, Server too old): an app that needs live wire 3
+  calls `wireRefusal(welcome, 3)` on every `welcome` (or builds `LiveText` with `wire:
+  welcome.wire, minWire: 3`). Refused (`MPC-E118`), it sends nothing on that connection, shows
+  the report, doesn't retry (`canRetry("server_too_old")` is false), and opens the file without
+  live editing. The default (2) refuses no host.
 - **The retry loop:** on a close, `canRetry(reason)` decides (never the transport's own
   `retry`); back off with jitter, then
   `connect({resume: live.version, prev: live.client, lease: live.lease})`, then

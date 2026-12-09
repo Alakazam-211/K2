@@ -1523,6 +1523,8 @@ fn every_table_is_listed_once() {
         "doc_blob_refs".to_owned(),
         "blob_struct".to_owned(),
         "blob_struct_keys".to_owned(),
+        // a doc's mint floor, with the first index whose pack reports one
+        "blob_mint_floor".to_owned(),
         // the annotations' three, with a doc's first comment
         "annot_threads".to_owned(),
         "annot_comments".to_owned(),
@@ -2406,6 +2408,24 @@ fn native_entry_round_trips_as_version_4() {
     let b = enc_entry(&e);
     assert_eq!(b, hex_bytes(V4_NATIVE), "version 4's layout");
     assert_eq!(dec_entry_full(&b).unwrap(), (e.clone(), None));
+    // through the store, in a native doc's log: the row is the encoding, and decodes to the
+    // entry (a store logs a native entry only in a native doc's log, and only with the native
+    // engine: `an_entry_of_another_engine_is_refused_at_every_log_write`)
+    #[cfg(feature = "native")]
+    {
+        let t = TmpDir::new("entry-v4");
+        let s = DocStore::open(t.db()).unwrap();
+        let native = DocMeta {
+            engine: crate::engine::NATIVE_ENGINE_NAME.into(),
+            engine_format: 1,
+            ..meta("a.md")
+        };
+        let id = s.create(&native).unwrap();
+        s.append(id, std::slice::from_ref(&e)).unwrap();
+        let rows = raw_rows(&s, id);
+        assert_eq!(rows, vec![(1, b.clone())]);
+        assert_eq!(dec_entry(&rows[0].1).unwrap(), e);
+    }
     // the pairings no build writes
     for tag in [0u8, 1] {
         let mut w = W::default();
@@ -2545,6 +2565,22 @@ fn an_entry_of_another_engine_is_refused_at_every_log_write() {
     };
     let n = s.create(&nm).unwrap();
     let e = s.append(n, &[entry("a", 5, u.clone())]).err();
+    #[cfg(feature = "native")]
+    {
+        assert_eq!(
+            e,
+            Some(refused(n, "Yrs", &nm)),
+            "row: a Yrs entry appended to a native doc is refused"
+        );
+        assert_eq!(crate::errors::Refusal::report(&e.unwrap()).id(), "MPC-E527");
+        assert!(raw_rows(&s, n).is_empty(), "row: nothing of it is written");
+        assert_eq!(
+            s.append(n, &[native_entry("a", 5, 1)]),
+            Ok(vec![1]),
+            "control: a native entry appended to a native doc"
+        );
+    }
+    #[cfg(not(feature = "native"))]
     {
         let missing = StoreError::NativeEngineMissing {
             stored: nm.engine.clone(),
@@ -2613,6 +2649,15 @@ fn an_entry_of_another_engine_is_refused_at_every_log_write() {
             &v,
         )
         .err();
+    #[cfg(feature = "native")]
+    assert!(
+        matches!(
+            &e,
+            Some(StoreError::EntryEngineRefused { entry: "Yrs", .. })
+        ),
+        "row: an import's create of a native doc with a Yrs entry is refused: {e:?}"
+    );
+    #[cfg(not(feature = "native"))]
     assert!(
         matches!(&e, Some(StoreError::NativeEngineMissing { .. })),
         "row: an import's create of a native doc is refused (the doc whole): {e:?}"
@@ -2878,6 +2923,7 @@ fn a_doc_of_another_engine_is_refused_whole_at_load() {
     );
     assert_eq!(crate::errors::Refusal::report(&e).id(), "MPC-E520");
     // the native engine's, in a build without it
+    #[cfg(not(feature = "native"))]
     {
         let native = DocMeta {
             engine: format!("{}-0.1", crate::engine::NATIVE_ENGINE_NAME),
@@ -2943,6 +2989,20 @@ fn a_native_doc_takes_no_snapshot() {
         let r = s.compact(id, 2, b"an engine frame");
         assert!(r.is_err(), "row: a native doc's snapshot is refused: {r:?}");
         let e = r.unwrap_err();
+        #[cfg(feature = "native")]
+        {
+            assert_eq!(
+                e,
+                StoreError::NativeSnapshotRefused {
+                    doc: id,
+                    stored: crate::engine::NATIVE_ENGINE_NAME.into(),
+                    stored_format: 1,
+                },
+                "row: a native doc's snapshot is refused"
+            );
+            assert_eq!(crate::errors::Refusal::report(&e).id(), "MPC-E520");
+        }
+        #[cfg(not(feature = "native"))]
         {
             assert_eq!(
                 e,

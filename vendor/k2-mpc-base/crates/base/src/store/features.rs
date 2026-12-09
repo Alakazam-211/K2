@@ -124,13 +124,21 @@ pub(super) fn check_stamp(db: &Database) -> Result<Option<u64>, StoreError> {
             }
             // the bit against the engine stores: with the native engine, their records too;
             // without it, their rows alone (its native docs are refused one by one, later)
+            #[cfg(not(feature = "native"))]
             super::native::check_held(&r, w & FEATURE_NATIVE != 0)?;
+            #[cfg(feature = "native")]
+            super::native::check_native(&r, w & FEATURE_NATIVE != 0)?;
             Ok(Some(f))
         }
     }?;
     // below format 8 there is no bit: a store holding engine records is damage
+    #[cfg(not(feature = "native"))]
     if f < STORE_FORMAT_FEATURES {
         super::native::check_held(&r, false)?;
+    }
+    #[cfg(feature = "native")]
+    if f < STORE_FORMAT_FEATURES {
+        super::native::check_native(&r, false)?;
     }
     Ok(checked)
 }
@@ -178,6 +186,7 @@ pub(super) fn native_bit_unchecked() -> bool {
 /// The plant `native-store-refused-whole` (test builds only): without the native engine, a
 /// store with the native bit is refused whole at open, as before its native docs were refused
 /// one by one.
+#[cfg(not(feature = "native"))]
 pub(super) fn native_store_refused_whole() -> bool {
     planted(plant::FormatPlant::NativeStoreRefusedWhole)
 }
@@ -227,6 +236,7 @@ pub(crate) mod plant {
         NativeUnchecked,
         /// Without the native engine, a store with the native bit is refused whole at open
         /// (`native-store-refused-whole`).
+        #[cfg_attr(feature = "native", allow(dead_code))]
         NativeStoreRefusedWhole,
         /// A rewrite leaves out the engine store's tables (`native-tables-dropped`).
         NativeTablesDropped,

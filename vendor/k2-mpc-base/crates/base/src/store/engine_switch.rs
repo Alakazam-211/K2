@@ -102,6 +102,7 @@ pub(super) const SWITCH_TABLES: &[(&str, SwitchRows)] = {
         ("blob_approvals", NeverOnText),
         ("doc_blob_refs", NeverOnText),
         ("blob_struct_keys", NeverOnText),
+        ("blob_mint_floor", NeverOnText),
         ("annot_threads", NeverOnText),
         ("annot_comments", NeverOnText),
         ("annot_log", NeverOnText),
@@ -401,9 +402,35 @@ impl SwitchPlan {
             .insert(("sync", RowKey::Slot(super::SYNCED)), enc_sync(s));
     }
 
+    /// A native doc's generation row (`native_gens`), sealed under `key` for doc `id`.
+    #[cfg(feature = "native")]
+    pub(crate) fn put_native_gen(&mut self, key: &super::GensKey, id: DocId, g: &super::NativeGen) {
+        self.rows.insert(
+            ("native_gens", RowKey::One),
+            super::native::enc_gen(key, id, g),
+        );
+    }
+
+    /// One record of a native doc's engine store (`native_records`): generation `gen`, index
+    /// `index`.
+    #[cfg(feature = "native")]
+    pub(crate) fn put_native_record(&mut self, gen: u64, index: u64, bytes: &[u8]) {
+        self.rows.insert(
+            ("native_records", RowKey::Clock(gen, index)),
+            bytes.to_vec(),
+        );
+    }
+
     /// The client map a switch's marker keeps ([`Marker::map`]), opaque to the store.
     pub(crate) fn set_client_map(&mut self, map: Vec<u8>) {
         self.map = map;
+    }
+
+    /// The store's native id salt to write with the switch (it had none when the doc's keys
+    /// were asked: [`DocStore::native_salt_or_new`]).
+    #[cfg(feature = "native")]
+    pub(crate) fn set_salt(&mut self, salt: [u8; 16]) {
+        self.salt = Some(salt);
     }
 
     /// A client row to add (`clients`): a fresh client owned by `owner`.
@@ -1096,8 +1123,39 @@ fn check_plan_rows(id: DocId, plan: &SwitchPlan, meta: &DocMeta) -> Result<(), S
     Ok(())
 }
 
+/// The plan's engine store's nonce (record 0 of its generation), listed for doc `id` in the
+/// store's nonce table in `w`: a nonce the table lists for another doc is a reuse; one it lists
+/// for this doc is this doc's own (a carry of the old copy's records) only when `own` allows it.
+#[cfg(feature = "native")]
+fn list_nonce(
+    w: &redb::WriteTransaction,
+    id: DocId,
+    plan: &SwitchPlan,
+    own: bool,
+) -> Result<(), StoreError> {
+    let first = plan
+        .rows()
+        .find(|(t, k, _)| *t == "native_records" && matches!(k, RowKey::Clock(_, 0)));
+    let Some((_, _, header)) = first else {
+        return Err(StoreError::Corrupt(super::native::NO_HEADER));
+    };
+    let nonce =
+        super::native::header_nonce(header).ok_or(StoreError::Corrupt(super::native::NO_HEADER))?;
+    let mut nonces = w.open_table(super::native::NATIVE_NONCES)?;
+    let owner = nonces.get(nonce.as_slice())?.map(|v| v.value());
+    match owner {
+        Some(o) if o == id && own => Ok(()),
+        Some(o) => Err(StoreError::NonceReused { doc: o }),
+        None => {
+            nonces.insert(nonce.as_slice(), id)?;
+            Ok(())
+        }
+    }
+}
+
 /// Without the native engine, a plan never holds an engine store: its stamp is refused first
 /// ([`EntryEngine::of_write`]).
+#[cfg(not(feature = "native"))]
 fn list_nonce(
     _: &redb::WriteTransaction,
     _: DocId,
@@ -1195,6 +1253,14 @@ impl DocStore {
         DocStore::check_owned(&old)?;
         if marker_in(&w, id)?.is_some() && !crate::beta_plant::planted("pending-unchecked") {
             return Err(StoreError::SwitchPending { doc: id });
+        }
+        // the salt the doc's keys were asked under, when the store had none: still none, or
+        // the switch is refused (its transaction dropped) for a retry that reads the one made
+        #[cfg(feature = "native")]
+        if let Some(salt) = plan.salt {
+            if !super::native::put_salt_in(&w, salt)? {
+                return Err(StoreError::SwitchSaltMade { doc: id });
+            }
         }
         let new = plan.meta()?;
         if new.key != old.key {
@@ -1770,4 +1836,40 @@ pub(crate) fn parked_loaded(parked: &[SwitchRow]) -> Result<super::Loaded, Store
     }
     updates.sort_by_key(|(s, _)| *s);
     Ok(super::Loaded { snapshot, updates })
+}
+
+/// The old copy on the native engine: its parked generation row (opened under `key`, for doc
+/// `id`) and its parked records of that generation, in index order. The count and bytes are
+/// checked against the row, as a load checks them.
+#[cfg(feature = "native")]
+pub(crate) fn parked_native(
+    parked: &[SwitchRow],
+    key: &super::GensKey,
+    id: DocId,
+) -> Result<(Vec<Vec<u8>>, super::NativeGen), StoreError> {
+    let row = parked
+        .iter()
+        .find(|r| r.table == "native_gens")
+        .ok_or(StoreError::Corrupt(
+            "an engine switch's old copy holds no generation",
+        ))?;
+    let g = super::native::dec_gen(key, id, &row.value)?;
+    let mut records: Vec<(u64, &[u8])> = parked
+        .iter()
+        .filter_map(|r| match r.key {
+            RowKey::Clock(gen, i) if r.table == "native_records" && gen == g.gen => {
+                Some((i, r.value.as_slice()))
+            }
+            _ => None,
+        })
+        .collect();
+    records.sort_by_key(|(i, _)| *i);
+    let bytes: u64 = records.iter().map(|(_, b)| b.len() as u64).sum();
+    let dense = records.iter().enumerate().all(|(n, (i, _))| n as u64 == *i);
+    if records.len() as u64 != g.count || bytes != g.bytes || !dense {
+        return Err(StoreError::Corrupt(
+            "an engine switch's parked records unlike their generation",
+        ));
+    }
+    Ok((records.into_iter().map(|(_, b)| b.to_vec()).collect(), g))
 }

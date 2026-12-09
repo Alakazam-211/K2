@@ -8,7 +8,7 @@
 //! - **U2**, the switch's table against the previous release (an N−1 row on a real switch's
 //!   rows, so with the native engine): the previous release opens, reads and edits a store
 //!   holding the switch's table (one it doesn't know), and refuses only a purge or rewrite,
-//!   before anything changes; the table's rows come back byte for byte (`switch_rows`).
+//!   before anything changes; the table's rows come back byte for byte.
 //! - **U3**, `every_doc_table_is_classified_for_the_switch` and
 //!   `text_docs_hold_no_rows_where_the_switch_expects_none`: every per-doc table says what a
 //!   switch does with it, and a text doc (on either engine) holds no row in a table the switch
@@ -20,8 +20,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use super::engine_switch::{
-    dec_marker, dec_parked, enc_marker, enc_parked, SwitchRows, SwitchStep, ENGINE_SWITCH,
-    SWITCH_INTERRUPT, SWITCH_TABLES,
+    dec_marker, dec_parked, enc_marker, enc_parked, SwitchRows, SwitchStep, SWITCH_INTERRUPT,
+    SWITCH_TABLES,
 };
 use super::*;
 use crate::session::{
@@ -74,7 +74,40 @@ fn key(path: &str) -> DocKey {
     }
 }
 
+/// The host's keys for the native rows: per doc, from its native id under a fixed master.
+#[cfg(feature = "native")]
+struct Keys;
+
+#[cfg(feature = "native")]
+impl crate::session::NativeKeysFor for Keys {
+    fn keys(&self, _: &DocKey, id: &crate::NativeDocId) -> Option<crate::NativeKeys> {
+        let at = |label: &[u8]| {
+            let mut m = b"switch rows master ".to_vec();
+            m.extend_from_slice(label);
+            m.extend_from_slice(&id.bytes());
+            crate::hash::sha256(&m)
+        };
+        Some(crate::NativeKeys::new(at(b"digest"), at(b"secret")))
+    }
+}
+
+/// A host's manager on `s`: the Beta on, with keys.
+#[cfg(feature = "native")]
+fn mgr(s: &Arc<DocStore>, now: u64) -> SessionManager {
+    let host = Arc::new(H {
+        now: AtomicU64::new(now),
+    });
+    let c = Config {
+        native_beta: true,
+        edit_rate_per_s: 1_000_000,
+        edit_burst: 1_000_000,
+        ..Config::default()
+    };
+    SessionManager::new(s.clone(), host, c).with_native_keys(Arc::new(Keys))
+}
+
 /// A host's manager on `s`.
+#[cfg(not(feature = "native"))]
 fn mgr(s: &Arc<DocStore>, now: u64) -> SessionManager {
     let host = Arc::new(H {
         now: AtomicU64::new(now),
@@ -274,6 +307,13 @@ fn worked_text_doc(
     native: bool,
 ) -> u64 {
     std::fs::write(ws.join(name), "# T\n\nfirst\n").unwrap();
+    #[cfg(feature = "native")]
+    let opts = crate::session::OpenOptions::new().engine(if native {
+        crate::session::DocEngine::Native
+    } else {
+        crate::session::DocEngine::Standard
+    });
+    #[cfg(not(feature = "native"))]
     let opts = {
         assert!(!native);
         crate::session::OpenOptions::new()
@@ -345,7 +385,13 @@ fn text_docs_hold_no_rows_where_the_switch_expects_none() {
     let ws = std::fs::canonicalize(t.0.join("ws")).unwrap();
     let s = Arc::new(DocStore::open(t.0.join("docs.redb")).unwrap());
     let m = mgr(&s, 1_900_000_000_000);
+    #[cfg(not(feature = "native"))]
     let docs = vec![("y.md", worked_text_doc(&s, &m, &ws, "y.md", false))];
+    #[cfg(feature = "native")]
+    let docs = vec![
+        ("y.md", worked_text_doc(&s, &m, &ws, "y.md", false)),
+        ("n.md", worked_text_doc(&s, &m, &ws, "n.md", true)),
+    ];
     let never: Vec<&str> = SWITCH_TABLES
         .iter()
         .filter(|(_, c)| *c == SwitchRows::NeverOnText)
@@ -573,6 +619,7 @@ pub(crate) fn dump(s: &DocStore, id: DocId) -> BTreeMap<(String, String), Vec<u8
 
 /// What a build with the native engine leaves for doc `id` of `s`: a verified switch from the
 /// native engine (its marker and one parked row), for a build without the engine to meet.
+#[cfg(not(feature = "native"))]
 pub(crate) fn put_native_marker(s: &DocStore, id: DocId, head: Seq) {
     let m = Marker {
         from: Stamp {
@@ -597,7 +644,7 @@ pub(crate) fn put_native_marker(s: &DocStore, id: DocId, head: Seq) {
     };
     let w = s.begin_write().unwrap();
     {
-        let mut t = w.open_table(ENGINE_SWITCH).unwrap();
+        let mut t = w.open_table(super::engine_switch::ENGINE_SWITCH).unwrap();
         t.insert((id, 0), enc_marker(&m).as_slice()).unwrap();
         let row = SwitchRow {
             table: "native_gens",
@@ -635,6 +682,70 @@ pub(crate) fn less_version(
     d
 }
 
+/// With the native engine: a native doc in `s` (its engine store made by the engine, one edit
+/// committed with its log row), at `path`: its id and head.
+#[cfg(feature = "native")]
+fn native_doc(s: &Arc<DocStore>, path: &str) -> (DocId, Seq) {
+    use super::native_tests::{commit_pending, native_meta, secret as nsecret, text, KEY, S};
+    use crate::engine::EngineDoc as _;
+    let id = s.create(&native_meta(path)).unwrap();
+    let mut d = crate::engine::NativeDoc::new_stored(&S, KEY, nsecret(), s.clone(), id).unwrap();
+    d.edit_as(2, &text(0, 0, "native text before the switch"))
+        .unwrap();
+    commit_pending(s, id, &mut d);
+    drop(d);
+    let head = s
+        .load_tail(id, 1)
+        .unwrap()
+        .updates
+        .last()
+        .map_or(0, |(q, _)| *q);
+    (id, head)
+}
+
+/// With the native engine: a plan of the native engine's rows for doc `id` of `s` at `head`:
+/// a donor's engine store (made by the engine in a store of its own, so its nonce is new
+/// here), its generation row, one native log row at the head, and fresh client `client`.
+#[cfg(feature = "native")]
+fn native_plan(s: &DocStore, id: DocId, head: Seq, client: u64) -> SwitchPlan {
+    let donor_dir = Tmp::new(&format!("donor-{id}-{client}"));
+    let donor = Arc::new(DocStore::open(donor_dir.0.join("donor.redb")).unwrap());
+    let (did, _) = native_doc(&donor, "donor.txt");
+    let records = donor.native_rows(did, 0).unwrap();
+    // the donor's generation, sealed for this doc under the rows' key
+    let gk = super::native_tests::gk();
+    let gen = donor
+        .native_gen(&gk, did)
+        .unwrap()
+        .expect("the donor's generation");
+    let mut meta = s.meta(id).unwrap();
+    meta.engine = crate::engine::NATIVE_ENGINE_NAME.into();
+    meta.engine_format = crate::engine::NATIVE_ENGINE_FORMAT;
+    let mut p = SwitchPlan::switch("ada", 7_000, head, vec!["ada".into()], head_content());
+    p.put_meta(&meta);
+    for (i, b) in &records {
+        p.put_native_record(0, *i, b);
+    }
+    p.put_native_gen(&gk, id, &gen);
+    p.put_entry(
+        head,
+        &LogEntry {
+            author: "ada".into(),
+            client,
+            at_ms: 7_000,
+            via: "switch".into(),
+            body: EntryBody::Native(NativeRef { at: 1 }),
+            on_behalf_of: None,
+        },
+    );
+    p.add_client(client, "ada");
+    assert!(
+        records.len() >= 2,
+        "control: the donor's engine store holds its records"
+    );
+    p
+}
+
 /// The shapes a row runs on: (what, a store with the doc, its id, its plan), each in a store
 /// of its own under `t`. Both builds: a standard-engine doc and a plan of the standard engine's
 /// rows. With the native engine also: a standard doc to the native engine, and a native doc to
@@ -647,6 +758,21 @@ fn shapes(t: &Tmp) -> Vec<(&'static str, std::path::PathBuf, DocId, SwitchPlan)>
     let plan = yrs_plan(&s, id, HEAD, 901);
     drop(s);
     out.push(("standard rows", path, id, plan));
+    #[cfg(feature = "native")]
+    {
+        let path = t.0.join("to-native.redb");
+        let s = DocStore::open(&path).unwrap();
+        let (id, _) = yrs_doc(&s, "y.md");
+        let plan = native_plan(&s, id, HEAD, 902);
+        drop(s);
+        out.push(("to the native engine", path, id, plan));
+        let path = t.0.join("to-standard.redb");
+        let s = Arc::new(DocStore::open(&path).unwrap());
+        let (id, head) = native_doc(&s, "n.md");
+        let plan = yrs_plan(&s, id, head, 903);
+        drop(s);
+        out.push(("to the standard engine", path, id, plan));
+    }
     out
 }
 
@@ -1159,6 +1285,77 @@ fn delete_while_pending() {
     println!("SWITCH-ROWS delete: erased with the doc; an older kit's leftovers swept at the open");
 }
 
+/// The store's last native doc switched to the standard engine clears the native bit (the
+/// format stays 8), and its restore sets it again; a store of standard docs switched to the
+/// native engine gets the bit, and its restore clears it again. Every open between checks the
+/// bit against the engine stores. `MPC_FORMAT_PLANT=native-bit-kept` fails at the bit.
+#[cfg(feature = "native")]
+#[test]
+fn switch_to_standard_clears_the_bit_when_last() {
+    use super::features::plant::{under, FormatPlant};
+    under(FormatPlant::NativeBitKept, || {
+        let t = Tmp::new("bit");
+        let path = t.0.join("docs.redb");
+        let s = Arc::new(DocStore::open(&path).unwrap());
+        let (n, head) = native_doc(&s, "n.md");
+        let (y, _) = yrs_doc(&s, "y.md");
+        assert_ne!(
+            s.required_features().unwrap() & FEATURE_NATIVE,
+            0,
+            "control: the bit"
+        );
+        let c = s.switch_commit(n, &yrs_plan(&s, n, head, 901)).unwrap();
+        assert_eq!(
+            s.required_features().unwrap() & FEATURE_NATIVE,
+            0,
+            "row: the last native doc switched to the standard engine clears the bit"
+        );
+        assert!(
+            c.bit_changed,
+            "row: the marker says the switch changed the bit"
+        );
+        assert!(s.switch_marker(n).unwrap().unwrap().bit_changed);
+        drop(s);
+        let s = DocStore::open(&path).unwrap();
+        assert_eq!(
+            s.format().unwrap(),
+            STORE_FORMAT_CHUNKED,
+            "row: the format stays 8"
+        );
+        s.switch_restore_raw(n).unwrap();
+        assert_ne!(
+            s.required_features().unwrap() & FEATURE_NATIVE,
+            0,
+            "row: the restore sets it again"
+        );
+        let s = reopen(s, &path);
+        // a store with no engine store: the other way
+        s.delete_doc(n, 9_000).unwrap();
+        assert_eq!(
+            s.required_features().unwrap() & FEATURE_NATIVE,
+            0,
+            "control: no engine store"
+        );
+        let c = s.switch_commit(y, &native_plan(&s, y, HEAD, 902)).unwrap();
+        assert!(
+            c.bit_changed,
+            "row: a switch to the native engine sets the bit"
+        );
+        assert_ne!(s.required_features().unwrap() & FEATURE_NATIVE, 0);
+        let s = reopen(s, &path);
+        s.switch_restore_raw(y).unwrap();
+        assert_eq!(
+            s.required_features().unwrap() & FEATURE_NATIVE,
+            0,
+            "row: its restore clears it"
+        );
+        let _ = reopen(s, &path);
+    });
+    println!(
+        "SWITCH-ROWS native bit: cleared with the last engine store, set with the first, both ways"
+    );
+}
+
 /// A confirm, a restore and a revert each dropped at the end of each of their steps: a new
 /// store handle holds every row of the doc as before the call, the switch still pending.
 /// `MPC_BETA_PLANT=revert-split-commit` (a restore or revert commits once the switch's rows
@@ -1429,6 +1626,7 @@ fn switch_marker_records_the_switch() {
 
 /// Without the native engine, a pending switch whose old copy is on it (as a build with it
 /// leaves one) can't be restored or reverted here (E195), nothing written, and can be confirmed.
+#[cfg(not(feature = "native"))]
 #[test]
 fn switch_restore_needs_the_engine_e195() {
     let t = Tmp::new("needs-engine");
@@ -1458,7 +1656,7 @@ fn switch_restore_needs_the_engine_e195() {
     };
     let w = s.begin_write().unwrap();
     {
-        let mut t = w.open_table(ENGINE_SWITCH).unwrap();
+        let mut t = w.open_table(super::engine_switch::ENGINE_SWITCH).unwrap();
         t.insert((id, 0), enc_marker(&m).as_slice()).unwrap();
         let row = SwitchRow {
             table: "native_gens",

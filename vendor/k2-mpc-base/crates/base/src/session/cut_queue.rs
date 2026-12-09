@@ -176,6 +176,12 @@ impl<K: Clone + Eq + Hash> CutQueue<K> {
         // the plant: every entry runs as if idle
         let idle = now_ms.saturating_sub(last_native_commit_ms) >= self.settings.idle_ms()
             || planted("idle-ignored");
+        // the plant: a forced entry waits for idle like any other (`forced-waits-for-idle` in a
+        // test build; built in by the test-only feature of that name for a row that links the
+        // lib outside its test build)
+        #[cfg(feature = "planted-forced-waits-for-idle")]
+        let forced_waits = true;
+        #[cfg(not(feature = "planted-forced-waits-for-idle"))]
         let forced_waits = planted("forced-waits-for-idle");
         let running = self.running.as_ref().map(|r| &r.key);
         let (key, e) = self

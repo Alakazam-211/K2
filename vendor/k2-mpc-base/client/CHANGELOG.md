@@ -3,6 +3,23 @@
 The client's own history. The kit's `CHANGELOG.md` has each release in full; the client ships
 with the kit's tags.
 
+## 0.26.0 (kit tag v0.26.0)
+
+Still wire 3; every addition is optional, and the defaults change nothing.
+
+- **A server too old for live editing** (`WIRE.md`, Server too old): `wireRefusal(welcome,
+  minWire)` returns the report `MPC-E118` (`ERR.SERVER_TOO_OLD`, `server_too_old`: "this server is
+  too old for live editing") when the welcome's `wire` (absent: 2) is below `minWire`;
+  `LiveOptions.minWire` with `LiveOptions.wire` makes `LiveText` refuse the same way (it sends
+  nothing, `refusal` holds the report, `onClosed` reports `server_too_old`), and `reconnected`
+  checks each later welcome. `CloseReason` gains `server_too_old`; `canRetry` is false for it.
+  **The default `minWire` is 2 (`MIN_WIRE_DEFAULT`): no host is refused**, so a host that passes
+  nothing behaves as before.
+- **Cross-version rows** (`test/xver.test.ts`, run by `tools/xver/xver.sh node`): this client
+  against a reference host on kit v0.20.0's real session (wire 3: edits both ways, the roster, the
+  old host's refusals, a reconnect, with exact counts), and refused cleanly by one on kit v0.14.0
+  (wire 2) when it asks for wire 3. The plain suite leaves them out.
+
 ## 0.25.0 (kit tag v0.25.0)
 
 Still wire 3. `ERR.LIVE_FILE_CAP` (`MPC-E910`): the kit refuses an edit that would make the file

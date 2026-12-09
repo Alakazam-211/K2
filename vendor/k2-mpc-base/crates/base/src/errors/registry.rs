@@ -441,6 +441,17 @@ FORBIDDEN_COMMENT_AUTHOR = e("MPC-E117", "forbidden_comment_author", Session, 3,
         "Only the comment's author, the person it was made for or an owner can delete it; reply \
          on the thread instead, or ask one of them.");
 
+// 118: the JS client's own (client/src/wire.ts `ERR.SERVER_TOO_OLD`): no kit verb returns it
+
+SERVER_TOO_OLD = e("MPC-E118", "server_too_old", Session, 4, "client/WIRE.md (Server too old)",
+    SYNC,
+    "this server is too old for live editing",
+    "The server speaks an older live wire than this app needs (it sent no wire version, or one \
+     below the app's minimum). Live editing is off for this file; everything else works. Update \
+     the server (one built on kit v0.15.0 or later speaks wire 3). Don't retry: the same server \
+     refuses the same way.")
+    .indirect("the JS client: a welcome whose wire is below its minWire (LiveOptions.minWire)");
+
 // 120–129: the text tools
 
 TOOL_UNSUPPORTED = e("MPC-E120", "tool_unsupported", Session, 2, "K-PAR-7", RUN_TOOL,
@@ -2266,4 +2277,39 @@ REQUEST_MALFORMED = e("MPCE-E986", "request_malformed", Limits, 2,
     "Nothing changed. A request of parts is empty, or holds several parts outside a relay: the \
      kit made it wrong, so don't retry it as it is; drop the answer and report it.")
     .indirect("the native engine's admission (feature native)");
+
+SINGLE_REPLICA_STORE = e("MPCE-E1040", "single_replica_store", Store, 2,
+    "the native engine's seam (stable codes)", &["(host)"],
+    "the engine refused the store's mode: a single-replica store can't take multiple writers",
+    "Nothing was changed: open it, and keep it, in single-replica mode.")
+    .indirect("the native engine's single-writer mode (feature native)");
+
+LOAD_CHECK = e("MPCE-E563", "load_check", Store, 6,
+    "the native engine's seam (stable codes)", &["(host)"],
+    "the engine refused the store: its records decode but break a load-time invariant",
+    "Nothing was opened: the records decode but break a load-time invariant. A store an earlier \
+     kit release wrote may be refused this way (its checkpoint says changes were folded into it \
+     but names no version they lead to); to move it: open it with the kit release that wrote it \
+     and read its text, then create a new doc with this release and write that text in as one \
+     edit (the new doc's history starts again from that edit), and keep the old store until the \
+     new one is saved. Otherwise quarantine the store, report it, and restore it from another \
+     copy of the document: the host's state, for a replica; for the host's own store, a peer \
+     replica, a backup, or another copy the host keeps, in any format.")
+    .indirect("the native engine's store (feature native)");
+
+PURGE_SWITCH_PENDING = e("MPCE-E584", "purge_switch_pending", Store, 6,
+    "the native engine's seam (stable codes)", &["(host)"],
+    "the engine refused a change: a purge's or a cut's new store isn't switched in yet",
+    "Nothing was taken: a store switch the kit opened (a purge's or a cut's) is still \
+     unreleased, which only a kit bug leaves. Close the doc and open it again (its store is as \
+     the last commit left it), then retry, and report it.")
+    .indirect("the native engine's store (feature native)");
+
+SWITCH_TOKEN_MISMATCH = e("MPCE-E585", "switch_token_mismatch", Store, 6,
+    "the native engine's seam (stable codes)", &["(host)"],
+    "the engine refused a store switch's release: the token isn't this doc's open switch",
+    "Nothing was changed: the kit released a store switch with a token that isn't this doc's \
+     open one, a kit bug. Close the doc and open it again (its store is as the last commit left \
+     it), and report it.")
+    .indirect("the native engine's store (feature native)");
 }

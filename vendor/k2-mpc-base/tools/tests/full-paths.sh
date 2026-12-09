@@ -36,9 +36,9 @@ case ${1:?part: base-a1, base-a2, base-b, base-c, base-d, errors, spec-undo, wir
   # scan's inputs: the crates' sources, the parts and the runners an #[ignore] names
   # oss-check reads the licence files, NOTICE.md and every manifest of ours (not the
   # lockfiles, which are large: in a bundle it checks package.json files without them)
-  evidence) EF=
+  evidence) EF="scripts/check-licences.sh"
       echo "tools/evidence docs/evidence tools/check-private.sh tools/test-check-private.sh tools/private-allow.txt" \
-      "tools/check-windows-names.sh tools/test-windows-names.sh" $EF \
+      "tools/check-windows-names.sh tools/test-windows-names.sh tools/check-tag-line.sh tools/test-check-tag-line.sh" $EF \
       "tools/oss-check.sh tools/test-oss-check.sh LICENSE-MIT LICENSE-APACHE NOTICE.md" \
       "scripts/pack-checks/carrier-row.sh tools/test-carrier-row.sh tools/mpc-tools.sh tools/mpc-tools/Cargo.toml tools/mpc-tools/Cargo.lock tools/mpc-tools/src" \
       "tools/check-targets.sh tools/test-check-targets.sh tools/targets.txt tools/tests tools/n1/n1.sh tools/undo/traces-large.sh tools/README.md crates" \
@@ -53,7 +53,7 @@ case ${1:?part: base-a1, base-a2, base-b, base-c, base-d, errors, spec-undo, wir
   # mpc example
   errors) echo "$KIT_LIB" $(for t in $E; do printf ' crates/base/tests/%s.rs' "$t"; done) crates/base/tests/golden/errors docs/ERRORS.md crates/base/examples crates/base/tests/grid_pack crates/base/tests/board_verbs ;;
   # live_edit and its shared vectors since v0.9.8 (base-a2 was at a job's limit)
-  base-b) echo "$KIT_LIB crates/base/tests/tier0.rs crates/base/tests/tier0_large.rs crates/base/tests/tier0_verbs.rs crates/base/tests/tier0_outside.rs crates/base/tests/tier0_base.rs crates/base/tests/index_pack crates/base/tests/promote.rs crates/base/tests/demote.rs crates/base/tests/parity.rs crates/base/tests/parity_blob.rs crates/base/tests/parity_grid.rs crates/base/tests/grid_pack crates/base/tests/erasure.rs crates/base/tests/fixtures crates/base/tests/live_edit.rs crates/base/tests/vectors/live_rebase.json docs/SESSIONS.md" ;;
+  base-b) echo "$KIT_LIB crates/base/tests/tier0.rs crates/base/tests/tier0_large.rs crates/base/tests/tier0_verbs.rs crates/base/tests/tier0_outside.rs crates/base/tests/tier0_base.rs crates/base/tests/tier0_floor.rs crates/base/tests/index_pack crates/base/tests/promote.rs crates/base/tests/demote.rs crates/base/tests/parity.rs crates/base/tests/parity_blob.rs crates/base/tests/parity_grid.rs crates/base/tests/grid_pack crates/base/tests/erasure.rs crates/base/tests/fixtures crates/base/tests/live_edit.rs crates/base/tests/vectors/live_rebase.json docs/SESSIONS.md" ;;
   # spec/quint: only the file its tests read (v0.9.4: the whole folder put the part over a
   # job's limit, 65 chunks)
   # over a job's inline limit as a bundle since D1 (145,656 inline characters): a --repo job only

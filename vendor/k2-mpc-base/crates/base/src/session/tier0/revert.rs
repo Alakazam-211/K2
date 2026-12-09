@@ -596,7 +596,11 @@ impl BlobSession {
             self.revert_bytes(t)?,
             self.revert_bytes(&before)?,
         );
-        let merged = if planted!(RevertTakesWholeVersion) {
+        // K is head: nothing changed since K, so the result is K-1's bytes, by any three-way
+        // merge; the merge isn't asked (one that guards stale saves answers `Conflict` when base
+        // is ours and theirs differs)
+        let nothing_since = t.version == k && !planted!(RevertHeadMerges);
+        let merged = if planted!(RevertTakesWholeVersion) || nothing_since {
             BlobMerge::Merged(then.clone())
         } else {
             self.pack.merge3_known(&SaveMerge {

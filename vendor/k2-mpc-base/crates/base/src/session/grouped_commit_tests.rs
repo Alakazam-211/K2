@@ -65,6 +65,23 @@ impl Host for H {
     }
 }
 
+/// The host's keys, from the doc's id alone, so a reopened store opens under the same keys.
+#[cfg(feature = "native")]
+struct Keys;
+
+#[cfg(feature = "native")]
+impl NativeKeysFor for Keys {
+    fn keys(&self, _: &DocKey, id: &crate::NativeDocId) -> Option<crate::NativeKeys> {
+        let at = |label: &str| {
+            let mut m = b"host master".to_vec();
+            m.extend_from_slice(label.as_bytes());
+            m.extend_from_slice(&id.bytes());
+            crate::hash::sha256(&m)
+        };
+        Some(crate::NativeKeys::new(at("digest"), at("secret")))
+    }
+}
+
 fn config() -> Config {
     Config {
         edit_rate_per_s: 1_000_000,
@@ -87,12 +104,30 @@ fn manager_with(store: &Arc<DocStore>, host: &Arc<H>, c: Config) -> SessionManag
     with_test_keys(SessionManager::new(store.clone(), host.clone(), c))
 }
 
+/// The manager with the tests' key service (a build with the native engine).
+#[cfg(feature = "native")]
+fn with_test_keys(m: SessionManager) -> SessionManager {
+    m.with_native_keys(Arc::new(Keys))
+}
+
 /// A build without the native engine has no key service to give.
+#[cfg(not(feature = "native"))]
 fn with_test_keys(m: SessionManager) -> SessionManager {
     m
 }
 
+/// The open options of a barrier's doc: the native engine's for a cut (a build with it).
+#[cfg(feature = "native")]
+fn barrier_opts(barrier: &str) -> OpenOptions {
+    if barrier == "cut" {
+        OpenOptions::new().engine(DocEngine::Native)
+    } else {
+        OpenOptions::new()
+    }
+}
+
 /// A build without the native engine: every barrier's doc opens as the default.
+#[cfg(not(feature = "native"))]
 fn barrier_opts(_barrier: &str) -> OpenOptions {
     OpenOptions::new()
 }
@@ -120,6 +155,8 @@ fn dir(tag: &str) -> PathBuf {
 fn docs() -> Vec<(DocKey, OpenOptions)> {
     #[allow(unused_mut)]
     let mut v = vec![(key("y.md"), OpenOptions::new())];
+    #[cfg(feature = "native")]
+    v.push((key("n.md"), OpenOptions::new().engine(DocEngine::Native)));
     v
 }
 
@@ -698,6 +735,8 @@ fn barriers_make_the_group_durable() {
     let mut barriers = vec![
         "flush", "close", "unload", "release", "delete", "purge", "rewrite", "demote", "promote",
     ];
+    #[cfg(feature = "native")]
+    barriers.push("cut");
     for barrier in barriers {
         let d = dir("barrier");
         let h = host(1_000_000);
@@ -781,6 +820,19 @@ fn barriers_make_the_group_durable() {
             }
             "promote" => {
                 m.promote_blob(Arc::new(MD), &key("p.md")).unwrap();
+            }
+            #[cfg(feature = "native")]
+            "cut" => {
+                let mut cut = false;
+                for i in 3..400 {
+                    change(&sessions, i);
+                    h.now.fetch_add(10, SeqCst);
+                    if !m.tick().unwrap().native_cuts.is_empty() {
+                        cut = true;
+                        break;
+                    }
+                }
+                assert!(cut, "control: the native doc was cut");
             }
             _ => unreachable!(),
         }
@@ -1105,6 +1157,16 @@ fn a_change_between_the_reopen_and_the_reload(arm: &str, opts: &OpenOptions) {
 #[test]
 fn a_change_between_the_reopen_and_the_reload_is_refused_yrs() {
     a_change_between_the_reopen_and_the_reload("window-yrs", &OpenOptions::new());
+}
+
+/// [`a_change_between_the_reopen_and_the_reload`] on a native doc.
+#[cfg(feature = "native")]
+#[test]
+fn a_change_between_the_reopen_and_the_reload_is_refused_native() {
+    a_change_between_the_reopen_and_the_reload(
+        "window-native",
+        &OpenOptions::new().engine(DocEngine::Native),
+    );
 }
 
 /// An agent's join on `s`: its connection and its writer.
@@ -2143,6 +2205,10 @@ fn a_switch_to_grouped_groups_the_next_changes() {
 /// A doc's options for the race row's editor `t`: with the native engine, every other one
 /// native.
 fn race_opts(t: usize) -> OpenOptions {
+    #[cfg(feature = "native")]
+    if t % 2 == 1 {
+        return OpenOptions::new().engine(DocEngine::Native);
+    }
     let _ = t;
     OpenOptions::new()
 }

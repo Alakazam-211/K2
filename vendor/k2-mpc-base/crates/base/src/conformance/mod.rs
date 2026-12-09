@@ -2,7 +2,7 @@
 //!
 //! The rules live in the separate, never-published crate `k2-mpc-conformance`
 //! (`crates/conformance`), generic over engines: the same rules run on this crate's
-//! [`crate::Doc`] (Yrs) and on the reference model `mpce-model`. Where an engine can't meet
+//! [`crate::Doc`] (Yrs) and on the reference model `kessel-crdt-model`. Where an engine can't meet
 //! a rule, the deviation is in **that engine's** list with its reason, and the rule asserts
 //! the deviation **still happens**: fixing it (or swapping the engine) makes the test fail
 //! until the entry is removed. A new engine must have an empty list.
@@ -145,6 +145,8 @@ pub mod replica {
     #[derive(Debug, Clone, PartialEq, Eq)]
     enum At {
         Yrs(crate::engine::Sticky),
+        #[cfg(feature = "native")]
+        Native(kessel_crdt::text::RelPos),
     }
 
     /// Which character an [`Anchor`] follows.
@@ -191,6 +193,12 @@ pub mod replica {
         at: usize,
         stick: Stick,
     ) -> Result<Option<Anchor>, DocError> {
+        #[cfg(feature = "native")]
+        if doc.is_native() {
+            return Ok(doc
+                .native_rel_pos(root, at, stick == Stick::Right)?
+                .map(|p| Anchor(At::Native(p))));
+        }
         Ok(doc
             .sticky(root, at, stick == Stick::Right)?
             .map(|s| Anchor(At::Yrs(s))))
@@ -205,10 +213,41 @@ pub mod replica {
                 "an anchor made on a doc on another engine".into(),
             ))
         };
+        #[cfg(feature = "native")]
+        if let At::Native(p) = &anchor.0 {
+            return if doc.is_native() {
+                doc.native_resolve(root, p)
+            } else {
+                other()
+            };
+        }
         match &anchor.0 {
             At::Yrs(s) if !doc.is_native() => doc.resolve_sticky(root, s),
             _ => other(),
         }
+    }
+
+    /// On the native engine: purge byte range `range` of text root `root`'s live text as
+    /// client `by`, by the element IDs the span covers (the deleted elements strictly inside
+    /// it included): the engine's purge, one change and one record, which deletes what is live
+    /// of the span and erases its content from every record the doc keeps. A refusal is the
+    /// engine's, typed, and changes nothing. A doc on Yrs is refused (`DocError::Malformed`):
+    /// the kit's purge there is a session's.
+    #[cfg(feature = "native")]
+    pub fn purge_span(
+        doc: &mut Doc,
+        by: ClientId,
+        root: &str,
+        range: std::ops::Range<usize>,
+    ) -> Result<(), DocError> {
+        doc.native_purge_span(by, root, range)
+    }
+
+    /// On the native engine: everything the doc keeps at rest, for a byte scan: every record
+    /// it holds, then its encoded state. A doc on Yrs is refused (`DocError::Malformed`).
+    #[cfg(feature = "native")]
+    pub fn kept(doc: &Doc) -> Result<Vec<Vec<u8>>, DocError> {
+        doc.native_kept()
     }
 
     /// Deliver everything `from` has that `to` lacks. Both docs are this kit's: the diff is
@@ -275,5 +314,190 @@ pub mod replica {
     /// never inserted.
     pub fn slot_runs(doc: &Doc, root: &str, keys: &[Key]) -> Result<Option<usize>, DocError> {
         doc.slot_runs(root, keys)
+    }
+}
+
+/// Test-only hooks for a native doc kept in the kit's store (features `conformance` and
+/// `native`, off by default): the conformance suite's rows that load a store through the
+/// engine's own record load, as a host's open does. Not part of the kit's API for hosts.
+#[cfg(all(feature = "conformance", feature = "native"))]
+pub mod native_store {
+    use std::path::Path;
+    use std::sync::Arc;
+
+    use crate::engine::{EngineDoc as _, NativeDoc};
+    use crate::store::{DocId, DocKey, DocMeta, DocStore};
+    use crate::{ClientId, DocError, Edit, Schema, StoreSecret};
+
+    /// A kit store holding one native doc whose current generation is a cut: the engine's
+    /// header as record 0, then record 1 a text checkpoint (with its parts) and the S record
+    /// the cut keeps, as the kit's cut writes it. Its store file stays where [`cut_store`] made
+    /// it.
+    pub struct CutStore {
+        store: Arc<DocStore>,
+        id: DocId,
+        schema: Schema,
+        key: [u8; 32],
+        store_secret: StoreSecret,
+    }
+
+    /// A new kit store in the file `db` (made here; it must not exist) with one native doc of
+    /// `schema`, its text root `root` holding `text` written by `client`, committed with its log
+    /// row, then cut by the kit's own cut (`NativeDoc::cut`: S at the head, the engine's cut and
+    /// its adoption, the new generation written in one transaction that drops the old one). The
+    /// generation is the cut alone: nothing of the edit's own record is left in it.
+    pub fn cut_store(
+        db: &Path,
+        schema: Schema,
+        key: [u8; 32],
+        store_secret: StoreSecret,
+        root: &str,
+        client: ClientId,
+        text: &str,
+    ) -> Result<CutStore, DocError> {
+        let load = |e: crate::store::StoreError| DocError::Load(e.to_string());
+        let store = Arc::new(DocStore::open(db).map_err(load)?);
+        let id = store
+            .create(&DocMeta {
+                key: DocKey {
+                    space: "conformance".into(),
+                    path: "cut.txt".into(),
+                },
+                pack: schema.name.into(),
+                engine: crate::engine::NATIVE_ENGINE_NAME.into(),
+                engine_format: crate::engine::NATIVE_ENGINE_FORMAT,
+                codec: Vec::new(),
+                created_ms: 0,
+                synced_hash: None,
+                synced_seq: 0,
+                declined: None,
+            })
+            .map_err(load)?;
+        let mut doc = NativeDoc::new_stored(&schema, key, store_secret.clone(), store.clone(), id)?;
+        doc.edit_as(
+            client,
+            &[Edit::Text {
+                root: root.into(),
+                hunks: vec![crate::text::diff::Hunk {
+                    start: 0,
+                    end: 0,
+                    insert: text.into(),
+                }],
+            }],
+        )?;
+        commit_pending(&store, id, &mut doc, client).map_err(load)?;
+        doc.cut()?;
+        Ok(CutStore {
+            store,
+            id,
+            schema,
+            key,
+            store_secret,
+        })
+    }
+
+    /// The host's commit of `doc`'s pending records, in one transaction, with a log row and a
+    /// change row for each change among them (by `client`, naming its apply position).
+    fn commit_pending(
+        store: &DocStore,
+        id: DocId,
+        doc: &mut NativeDoc,
+        client: ClientId,
+    ) -> Result<(), crate::store::StoreError> {
+        use crate::store::{
+            ChangeInfo, ChangeKind, EntryBody, LogEntry, NativeRef, NewChange, RevertRecord,
+        };
+        let pending = doc.pending_records();
+        let mut entries = Vec::new();
+        let mut changes = Vec::new();
+        for at in doc.pending_positions().into_iter().flatten() {
+            entries.push(LogEntry {
+                author: "conformance".into(),
+                client,
+                at_ms: 0,
+                via: "cli".into(),
+                body: EntryBody::Native(NativeRef { at }),
+                on_behalf_of: None,
+            });
+            changes.push(NewChange {
+                info: ChangeInfo::new(ChangeKind::Edit, "conformance", "cli", 0),
+                record: RevertRecord {
+                    author: "conformance".into(),
+                    on_behalf_of: None,
+                    at_ms: 0,
+                    roots: Vec::new(),
+                    elems: Vec::new(),
+                },
+                span: None,
+                provenance: Vec::new(),
+                authored: None,
+                row_marks: Vec::new(),
+                col_remap: false,
+                note_rows: Vec::new(),
+                blob_refs: Default::default(),
+            });
+        }
+        let refs: Vec<&[u8]> = pending.iter().map(Vec::as_slice).collect();
+        let key = doc.gens_key();
+        let from = doc.stored_gen().ok_or(crate::store::StoreError::Corrupt(
+            "a native doc no store holds",
+        ))?;
+        let (_, gen) =
+            store.commit_native_changes(&key, id, &from, &entries, &changes, &[], &refs)?;
+        doc.committed(gen).map_err(|_| {
+            crate::store::StoreError::Corrupt("the commit is out of step with the doc")
+        })
+    }
+
+    impl CutStore {
+        /// How many records the doc's current generation holds (the header included).
+        pub fn records(&self) -> Result<u64, DocError> {
+            let g = self
+                .store
+                .native_gen(&crate::engine::native_gens_key(&self.key), self.id)
+                .map_err(|e| DocError::Load(e.to_string()))?;
+            Ok(g.map_or(0, |g| g.count))
+        }
+
+        /// The doc loaded from the store, as a host's open loads it: the engine's own record
+        /// load of the current generation, under the writer's config, with the write-back
+        /// sample at the kit's default rate. A load the engine refuses is the kit's typed
+        /// error carrying the engine's refusal (code and message), nothing written.
+        pub fn load(&self) -> Result<(), DocError> {
+            NativeDoc::from_store(
+                &self.schema,
+                self.key,
+                self.store_secret.clone(),
+                self.store.clone(),
+                self.id,
+            )
+            .map(|_| ())
+        }
+    }
+
+    /// The native doc at `key` in `store` (as a session left it: its records, cut at the
+    /// session's cadence), loaded as a host's open loads it: the engine's own record load of
+    /// its current generation, under the keys the host gave it (`keys`). A doc on Yrs, or one
+    /// the store doesn't hold, is refused (`DocError::Load`). For the steady-state rule's
+    /// measurement of a stored doc (`core.steady_plain`).
+    pub fn load_stored(
+        store: &Arc<DocStore>,
+        key: &DocKey,
+        schema: Schema,
+        keys: crate::NativeKeys,
+    ) -> Result<crate::Doc, DocError> {
+        let load = |e: crate::store::StoreError| DocError::Load(e.to_string());
+        let id = store
+            .find(key)
+            .map_err(load)?
+            .ok_or_else(|| DocError::Load(format!("no doc at {key:?}")))?;
+        crate::Doc::from_native_store(schema, keys.into(), store.clone(), id)
+    }
+
+    /// Run `f` with the native adapter's plant `name` planted on this thread when
+    /// `MPC_ADAPTER_PLANT` names it (the variable is printed either way); a name that is no plant
+    /// is refused. The suite's rows name their plant as the kit's own rows do.
+    pub fn under_plant<R>(name: &str, f: impl FnOnce() -> R) -> R {
+        crate::engine::under_adapter_plant(name, f)
     }
 }

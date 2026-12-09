@@ -66,6 +66,30 @@ says which it speaks in `welcome.wire`; a welcome without it is wire 2.
   attributed from the roster (`joined`); `started_ms`, `at_ms` and `at_rev` are absent.
 - Both are pinned by rows: the kit's goldens (wire 3) read by the client's wire-2 code
   (`tools/n1/n1.sh wire`), and the client's wire-3 code on wire-2 goldens (the same job).
+- **A live host of an older kit** is pinned by a row too: this client against a reference host
+  built from an older kit's tag, over that kit's real session (`tools/xver/xver.sh`,
+  `client/test/xver.test.ts`): kit v0.20.0 (wire 3) works end to end, and kit v0.14.0 (wire 2) is
+  refused cleanly when the client asks for wire 3 (below).
+
+### Server too old
+
+A client may refuse a host whose live wire is older than it takes. Nothing in the wire changes:
+the client reads `welcome.wire` (absent: 2) and compares.
+
+- **`minWire`** is the oldest wire the client takes: `wireRefusal(welcome, minWire)` (`src/wire.ts`,
+  what a host calls on every `welcome`, before it builds or reconnects a `LiveText`), and
+  `LiveOptions.minWire` with `LiveOptions.wire` (the welcome's), which makes `LiveText` refuse the
+  same way, on its first welcome and on each `reconnected`. **The default is 2
+  (`MIN_WIRE_DEFAULT`): no host is refused**, so a client meets every host it met before. A host
+  app that needs wire 3 passes 3.
+- **Refused:** the client sends **nothing** on that connection (no `edit`, `since`, `cursor` or
+  any other frame); `wireRefusal` returns, and `LiveText.refusal` holds, the report `MPC-E118`
+  (`server_too_old`, `ERR.SERVER_TOO_OLD`: "this server is too old for live editing"; `details:
+  {wire, min_wire}`); `onClosed` reports reason `server_too_old` (a `LiveText` built refused
+  reports it on the next microtask), and `canRetry("server_too_old")` is false: the host doesn't
+  retry, since the same host refuses the same way.
+- **The rest keeps working:** it is not an exception. The host shows the report (live editing is
+  off for this file; update the server) and opens the file the way it does without live editing.
 
 ## Connecting
 
@@ -595,6 +619,7 @@ retry, error?})`.
 | `auth` | the socket's authentication failed or expired | no (until signed in again) |
 | `network` | the socket dropped (the transport's own; never in a frame) | yes |
 | `closed` | the host closed the doc's live session (`SessionManager::close`, v0.9.7.2) | no |
+| `server_too_old` | the host's live wire is below the client's `minWire` ([Server too old](#server-too-old); the client's own, `MPC-E118`; never in a frame) | no |
 
 - `canRetry(reason)` (`src/wire.ts`) gives the table's last column.
 - **A host restart or hand-off that sends no frame is `network`** (retry): the socket just

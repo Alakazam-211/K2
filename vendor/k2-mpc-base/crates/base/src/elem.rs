@@ -321,7 +321,9 @@ pub enum Facet {
 /// that client's history in this doc) and the op's index in the change. Opaque: compare,
 /// hash and print it, take its client; nothing else about it is meaningful. Unique within a
 /// doc among changes that write: a change that writes nothing (every op a no-op, no update)
-/// shares its change number with the same client's next change.
+/// shares its change number with the same client's next change. On the native engine a write
+/// is named by its own event (its client's sequence number, op index 0), and an op that
+/// writes nothing by the change and an op index from 1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct WriteId {
     client: ClientId,
@@ -339,8 +341,10 @@ impl WriteId {
         self.client
     }
 
-    /// True when both writes were made by one change.
-    pub fn same_change(&self, other: &WriteId) -> bool {
+    /// Test builds only: true when both writes were made by one change on the Yrs engine. On the
+    /// native engine a write is named by its own event, so two ops of one change differ here.
+    #[cfg(test)]
+    pub(crate) fn same_change(&self, other: &WriteId) -> bool {
         self.client == other.client && self.change == other.change
     }
 
@@ -627,8 +631,10 @@ pub(crate) fn root_entries(r: &KeyedRoot) -> usize {
 /// Not reported, because no reader can see it: a move of a deleted element (its place shows
 /// only when it is restored, and the restore then reports where), an element inserted and
 /// deleted within the merged changes, and writes that changed nothing (a move that lost, a
-/// set to the same value; a local stream reports those with [`Effect::None`]). O(roots ×
-/// elements + moved elements × elements).
+/// set to the same value). A local stream differs here: it reports each move and set of the
+/// change as written, a move to where the element already is and a set to the same value too
+/// ([`Effect::Visible`], or [`Effect::Hidden`] on a deleted element). O(roots × elements +
+/// moved elements × elements).
 pub fn keyed_diff<W>(
     before: &KeyedState,
     after: &KeyedState,
@@ -872,7 +878,9 @@ fn diff_map<W>(
         .collect()
 }
 
-/// Why a structured op is refused (nothing of the change is applied).
+/// Why a structured op is refused (nothing of the change is applied). Non-exhaustive: an engine
+/// may name a cause the kit didn't know.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum OpRefusal {
     #[error("key {0:?} was never in this list")]
@@ -887,6 +895,17 @@ pub enum OpRefusal {
     NotDeleted(String),
     #[error(transparent)]
     BadMapKey(#[from] KeyError),
+    /// Another writer inserted the key at the same time (the native engine, for an op rebased
+    /// onto that writer's change): not the author's mistake. Choose another key.
+    #[error("key {0:?} was inserted by another writer at the same time; choose another key")]
+    KeyReusedConcurrently(String),
+    /// Another writer removed the anchor element for good at the same time (the native engine,
+    /// for an op rebased onto that writer's change): not the author's mistake. Anchor the
+    /// element elsewhere.
+    #[error(
+        "element {0:?} was removed for good by another writer at the same time; anchor elsewhere"
+    )]
+    AnchorRemovedConcurrently(String),
 }
 
 #[cfg(test)]

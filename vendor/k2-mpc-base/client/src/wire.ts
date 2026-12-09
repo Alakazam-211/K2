@@ -471,7 +471,10 @@ export type CloseReason =
   /** The network dropped (the transport's own reason; never sent in a frame). */
   | "network"
   /** The host closed the doc's live session (`SessionManager::close`). */
-  | "closed";
+  | "closed"
+  /** The host speaks an older live wire than this client's `minWire` (WIRE.md, Server too old):
+   * the client's own (`MPC-E118`), never sent in a frame. Live editing is off; don't retry. */
+  | "server_too_old";
 
 /** The first frame the host sends on a connection: after its own authentication, the kit's
  * `join`, `subscribe`, `subscribe_roster`, then `read`. */
@@ -639,6 +642,9 @@ export const ERR = {
   LIVE_FILE_CAP: "MPC-E910",
   /** The client's own: an edit whose reply was lost and that a `since` reply doesn't list. */
   NOT_APPLIED: "MPC-E000",
+  /** The client's own: the host's live wire (`welcome.wire`, absent: 2) is below this client's
+   * `minWire` (WIRE.md, Server too old). */
+  SERVER_TOO_OLD: "MPC-E118",
 } as const;
 
 /** The largest frame either side sends or accepts: 4 MiB of JSON (UTF-8 bytes). */
@@ -713,6 +719,42 @@ export interface LiveTransport extends Transport {
 /** Whether a close reason allows a reconnect. */
 export function canRetry(reason: CloseReason): boolean {
   return reason === "network" || reason === "cut_off" || reason === "rolled_back";
+}
+
+/** The live wire a client takes by default: 2, so a client meets every host it met before (a
+ * welcome without `wire` is wire 2: WIRE.md, Wire versions). A host passes 3 to refuse older. */
+export const MIN_WIRE_DEFAULT = 2;
+
+/** The check behind `wireRefusal` (and `LiveOptions.minWire`), as an object so a test can plant
+ * it out. */
+export const wireCheck = {
+  refusal(welcome: { wire?: number }, minWire: number = MIN_WIRE_DEFAULT): ErrorReport | null {
+    const wire = typeof welcome.wire === "number" ? welcome.wire : 2;
+    if (wire >= minWire) return null;
+    return {
+      id: ERR.SERVER_TOO_OLD,
+      message: "this server is too old for live editing",
+      exit: 4,
+      next:
+        "The server speaks an older live wire than this app needs (it sent no wire version, or one below the app's minimum). " +
+        "Live editing is off for this file; everything else works. Update the server (one built on kit v0.15.0 or later speaks wire 3). " +
+        "Don't retry: the same server refuses the same way.",
+      rule: "client/WIRE.md (Server too old)",
+      details: { wire, min_wire: minWire },
+    };
+  },
+};
+
+/**
+ * Whether this client refuses a host for its live wire (WIRE.md, Server too old): the
+ * `MPC-E118` report when the welcome's `wire` (absent: 2) is below `minWire` (default
+ * `MIN_WIRE_DEFAULT`, 2: never), else `null`. A host calls it on every `welcome`, before it
+ * builds or reconnects a `LiveText`; refused, it shows the report, sends nothing more on that
+ * connection and doesn't retry (`canRetry("server_too_old")` is false). `LiveOptions.minWire`
+ * makes `LiveText` refuse the same way.
+ */
+export function wireRefusal(welcome: { wire?: number }, minWire: number = MIN_WIRE_DEFAULT): ErrorReport | null {
+  return wireCheck.refusal(welcome, minWire);
 }
 
 // ---------- the keyed watch (WIRE.md, "The keyed watch") ----------

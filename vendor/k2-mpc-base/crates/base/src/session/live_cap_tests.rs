@@ -45,20 +45,47 @@ impl Host for H {
     fn on_event(&self, _: &AuditEvent) {}
 }
 
+/// The host's keys (a stand-in for a host's key service): per doc, from its id.
+#[cfg(feature = "native")]
+#[derive(Default)]
+struct Keys;
+
+#[cfg(feature = "native")]
+impl NativeKeysFor for Keys {
+    fn keys(&self, _: &DocKey, id: &crate::NativeDocId) -> Option<crate::NativeKeys> {
+        let at = |label: &str| {
+            let mut m = b"host master".to_vec();
+            m.extend_from_slice(label.as_bytes());
+            m.extend_from_slice(&id.bytes());
+            crate::hash::sha256(&m)
+        };
+        Some(crate::NativeKeys::new(at("digest"), at("secret")))
+    }
+}
+
 /// An engine column: the same row on each engine a doc can be made on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Col {
     Yrs,
+    #[cfg(feature = "native")]
+    Native,
 }
 
 /// Every column this build has: Yrs, and with feature `native` the native engine.
 fn cols() -> Vec<Col> {
     let yrs = [Col::Yrs];
+    #[cfg(feature = "native")]
+    return yrs.into_iter().chain([Col::Native]).collect();
+    #[cfg(not(feature = "native"))]
     yrs.to_vec()
 }
 
 impl Col {
     fn opts(self) -> OpenOptions {
+        #[cfg(feature = "native")]
+        if self == Col::Native {
+            return OpenOptions::new().engine(DocEngine::Native);
+        }
         OpenOptions::new()
     }
 }
@@ -101,6 +128,8 @@ fn fx(tag: &str) -> Fx {
         now: AtomicU64::new(1_000_000),
     });
     let mgr = SessionManager::new(store, host, config());
+    #[cfg(feature = "native")]
+    let mgr = mgr.with_native_keys(Arc::new(Keys));
     Fx { dir, mgr }
 }
 

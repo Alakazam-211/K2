@@ -204,8 +204,16 @@ pub mod view_index;
 #[cfg(test)]
 mod key_debug_tests;
 
+#[cfg(feature = "native")]
+pub use doc::EngineChoice;
 pub use doc::{ClientId, Doc, DocError, Edit, Neutral, UpdateInfo, MAX_CLIENT_ID};
 pub use elem::{Applied, Key, Value};
+#[cfg(feature = "native")]
+pub use engine::{native_load_checks, NativeLoadChecks};
+#[cfg(feature = "native")]
+pub use engine::{NativeDocId, NativeKeys};
+#[cfg(feature = "native")]
+pub use kessel_crdt::admit::StoreSecret;
 pub use schema::{Kind, Schema};
 pub use session::{
     Host, Pack, Participant, ParticipantKind, Rights, Session, SessionError, SessionManager,

@@ -1,11 +1,22 @@
 # The public-cut gate: a commands file for tools/job.sh, run at a release's CUT commit (the
-# `release: public cut` commit tools/public-cut.sh makes; its parent is the pre-cut release
-# commit). One part per job, chosen by PART (tools/README.md, "The public cut"):
+# `release: public cut` commit tools/public-cut.sh makes; its only parent is the previous public
+# cut, and the pre-cut release commit it was made from, PRECUT, is not in its history). One part
+# per job, chosen by PART (tools/README.md, "The public cut"):
 #   k2 compute run <node> --repo <repo> --sha <cut> --needs rust@stable+clippy+rustfmt,cargo-nextest \
 #     --cpus 4 --mem 16G --env PART=checker -- sh tools/job.sh tools/tests/public-cut-gate.sh
+# A part that copies or names the pre-cut commit (checker-precut, the tree-identity part below,
+# tag-line) takes PRECUT, which the job's checkout must hold: a job holds the history of the
+# commit it is given, and the pre-cut commit is not in the cut's. Give such a part a gate
+# carrier: a commit made only to ship both (never tagged, pushed or merged), with the cut's tree,
+# the cut as its first parent and the pre-cut commit as its second:
+#   git commit-tree '<cut>^{tree}' -p <cut> -p <pre-cut> -m 'public-cut gate carrier'
+# At a carrier the gate checks the cut, the carrier's first parent (GATE_CUT; the working tree is
+# the cut's, and nothing is written to the checkout's repository), and takes PRECUT from its
+# second parent (a PRECUT given must be that commit).
 # Parts:
-#   lint base-a1 base-a2 base-b base-c base-d errors spec-undo wire-guard evidence
-#                tools/tests/full.sh's parts, on the cut (evidence includes oss)
+#   lint base-a1 base-a2 base-b base-c base-d errors spec-undo wire-guard evidence native native-tests plants
+#                tools/tests/full.sh's parts, on the cut (evidence includes oss; native and native-tests
+#                with the native engine, its replica side left out; plants, the plants the cut keeps)
 #   licence      scripts/check-licences.sh, and no engine crate in the kit's or the workspace's tree
 #   lockproof    cargo's own resolution (no --locked) leaves the cut's pruned Cargo.lock unchanged
 #   checker      tools/check-public-cut.sh: the cut is clean; planted copies of it are blocked,
@@ -21,21 +32,45 @@
 #                with no groups and in each of the N groups, every plant is in exactly one group
 #                and no group is empty, or the part fails naming the plant. The plant
 #                CHECKER_GROUPS_PLANT=drop-first leaves the list's first plant out of every group
-#   checker-precut  the pre-cut commit is blocked, naming what the cut removes; public-cut.sh on
+#   checker-precut  the pre-cut commit (PRECUT) is blocked, naming what the cut removes; public-cut.sh on
 #                planted copies of it drops derived engine-only features and stops on a mixed one
 #   reproduce    public-cut.sh run here on the pre-cut commit makes exactly the cut's tree (the
 #                same git tree hash) with the node's awk, which gates; every other awk the node
 #                has is run too, informational only (never fails the part)
+#   tag-line     tools/check-tag-line.sh at the cut: from the line's root (TAG_LINE_ROOT, required:
+#                never a tag alone; unset, the part fails with rc 2) to the cut, every commit a public cut with one parent, the
+#                cut before it; PRECUT, and main's release commit when RELEASE names it, not in the
+#                cut's history; and the check's self-test (tools/test-check-tag-line.sh)
 # Every part also reruns check-public-cut.sh on the cut (but checker-precut, whose subject must
 # fail it), and checks Cargo.lock unchanged and the tree clean after. Every cargo step inside the
 # repo gets --locked (a PATH shim; a caller passing --locked or --frozen itself gets nothing
 # added). Planted and reproduced trees are `git archive` copies in GATE_TMP (default: beside the
 # checkout, in the job's own directory), each with its own `git init` when the script needs one:
 # never the checkout or its repository (a copy reads the repository's objects, through an alternate,
-# for the history the text rule needs). Env: PART; EXPECT (optional: the sha the job must be at).
+# for the history the text rule needs). Env: PART; EXPECT (optional: the sha the job must be at,
+# the cut's); PRECUT (the pre-cut commit; from a carrier, or given); RELEASE and TAG_LINE_ROOT
+# (tag-line). PUBLIC_CUT_ONTO from the environment is ignored: the parts give the cut's parent.
 # The last line is `=== RESULT <part>: GREEN|RED`; the job fails with any step.
 echo "=== public-cut gate part ${PART:-none}"
-H=$(git rev-parse HEAD 2>/dev/null || echo none)
+unset PUBLIC_CUT_ONTO
+# the cut this gate checks (GATE_CUT): HEAD, or at a gate carrier (above) its first parent, with
+# PRECUT from its second
+GATE_CUT=$(git rev-parse -q --verify HEAD 2>/dev/null || echo none)
+if [ "$(git log -1 --format=%s HEAD 2>/dev/null)" = "public-cut gate carrier" ]; then
+  GC=$(git rev-parse HEAD); GC_CUT=$(git rev-parse -q --verify 'HEAD^1' || true)
+  GC_PRE=$(git rev-parse -q --verify 'HEAD^2' || true); GC_3=$(git rev-parse -q --verify 'HEAD^3' || true)
+  if [ -z "$GC_CUT" ] || [ -z "$GC_PRE" ] || [ -n "$GC_3" ] \
+     || [ "$(git rev-parse 'HEAD^{tree}')" != "$(git rev-parse "$GC_CUT^{tree}")" ]; then
+    echo "SETUP FAILED: the gate carrier $GC must have two parents, the cut (its tree the carrier's) and the pre-cut commit"; RC=1
+  else
+    if [ -n "${PRECUT:-}" ] && [ "$(git rev-parse -q --verify "$PRECUT^{commit}" || true)" != "$GC_PRE" ]; then
+      echo "SETUP FAILED: PRECUT $PRECUT is not the carrier's second parent $GC_PRE"; RC=1
+    fi
+    PRECUT=$GC_PRE; GATE_CUT=$GC_CUT
+    echo "gate carrier $GC: checking the cut $GC_CUT (the carrier's tree); PRECUT $GC_PRE"
+  fi
+fi
+H=$GATE_CUT
 if [ -n "${EXPECT:-}" ]; then
   if [ "$H" = "$EXPECT" ]; then echo "sha ok $H"; else echo "sha MISMATCH: $H, expected $EXPECT"; RC=1; fi
 else
@@ -43,11 +78,20 @@ else
 fi
 REPO=$PWD
 GATE_TMP=${GATE_TMP:-$REPO/../public-cut-gate}
-settings PART EXPECT GATE_TMP
+settings PART EXPECT PRECUT RELEASE TAG_LINE_ROOT GATE_TMP
 mkdir -p "$GATE_TMP"
-if [ "$(git log -1 --format=%s HEAD 2>/dev/null)" != "release: public cut" ]; then
-  echo "HEAD is not a public cut (subject: $(git log -1 --format=%s HEAD 2>/dev/null)): run the gate at the cut commit"; RC=1
+if [ "$(git log -1 --format=%s "$GATE_CUT" 2>/dev/null)" != "release: public cut" ]; then
+  echo "$GATE_CUT is not a public cut (subject: $(git log -1 --format=%s "$GATE_CUT" 2>/dev/null)): run the gate at the cut commit or its carrier"; RC=1
 fi
+# the previous public cut: the cut's only parent, which the parts give tools/public-cut.sh as --onto
+ONTO_PREV=$(git rev-parse -q --verify "$GATE_CUT^1" 2>/dev/null || echo none)
+# need_precut: PRECUT is set and this checkout holds it, or say why not
+need_precut() {
+  if [ -z "${PRECUT:-}" ]; then echo "SETUP FAILED: PRECUT (the pre-cut release commit the cut was made from) is not set"; return 1; fi
+  if ! git cat-file -e "$PRECUT^{commit}" 2>/dev/null; then
+    echo "SETUP FAILED: the pre-cut commit $PRECUT is not in this checkout: run the part at a gate carrier (this file's header)"; return 1
+  fi
+}
 
 # The engine's crate prefix and its forms, from the checker (it reads them from the cleared
 # crates' names): this file spells none of them. MIX is the prefix in mixed case, for made-up bytes.
@@ -131,9 +175,18 @@ tp_new() { D=$GATE_TMP/text-$1; rm -rf "$D"; cp -R "$TP" "$D" || { echo "SETUP F
 # tp_line FILE TEXT: append a line to FILE; L is its number
 tp_line() { printf '%s\n' "$2" >> "$D/$1" && L=$(wc -l < "$D/$1" | tr -d ' '); }
 tp_rebase() { printf '%s\n' "$(cd "$D" && git rev-parse HEAD)" > "$D/$TEXT_BASE"; }
+# text_reset DIR: DIR (a git copy) made the text plants' base: its exceptions emptied, first-public
+# mode off (TEXT_FIRST comments only, whatever the cut sets: tp_first_public turns it on in its own
+# copy) and its text base its own commit, so the only added lines are a plant's
+text_reset() {
+  D=$1
+  printf '# none\n' > "$D/$TEXT_EXCEPTIONS"
+  printf '# Off in the text plants'"'"' copy (comments only).\n' > "$D/$TEXT_FIRST"
+  tp_commit "base" && tp_rebase && tp_commit "base recorded"
+}
 text_start() {
   TP=$GATE_TMP/text-start; rm -rf "$TP"
-  copy HEAD "$TP" git || return 1
+  copy "$GATE_CUT" "$TP" git || return 1
   eval "$(sh "$TP/tools/check-public-cut.sh" --print-config)"
   TA=$(printf '%s\n' "$TEXT_TERMS" | tr '|' '\n' | awk 'NF == 1' | sed -n 1p)
   TB=$(printf '%s\n' "$TEXT_TERMS" | tr '|' '\n' | awk 'NF == 1' | sed -n 2p)
@@ -141,9 +194,7 @@ text_start() {
   [ -n "$TA" ] && [ -n "$TB" ] && [ -n "$TM" ] || { echo "SETUP FAILED: terms not read from the checker"; return 1; }
   T1=$(printf '%s\n' $DROPPED_TREES | sed -n 1p); T2=$(printf '%s\n' $DROPPED_TREES | sed -n 2p)
   [ -n "$T1" ] && [ -n "$T2" ] && [ "$T1" != "$T2" ] || { echo "SETUP FAILED: two trees not read from the checker"; return 1; }
-  D=$TP
-  printf '# none\n' > "$D/$TEXT_EXCEPTIONS"
-  tp_commit "base" && tp_rebase && tp_commit "base recorded" || return 1
+  text_reset "$TP" || return 1
   expect_text start "$D" 0
 }
 FIND="check-public-cut: text:"
@@ -234,6 +285,19 @@ tp_first_public_bad() {
   tp_new first-public-bad && printf '%s\n' abc123 > "$D/$TEXT_FIRST" && tp_commit plant \
     && expect_text first-public-bad "$D" 1 "$FIND $TEXT_FIRST: not one full commit sha: record the previous host release's public cut (tools/README.md, \"The public cut\")"
 }
+# a cut in first-public mode, one reviewed line in its exceptions, is clean; the text plants' base
+# made from it (text_reset) is clean too, its mode off. With the mode left on there, the base, its
+# exceptions emptied, would find the reviewed line, and every text plant one finding too many
+tp_start_first_public() {
+  X=$GATE_TMP/text-first-cut; rm -rf "$X" "$X-start"
+  copy "$GATE_CUT" "$X" git || return 1
+  prev=$(cd "$X" && git rev-parse HEAD) && D=$X && tp_line docs/POSITIONS.md "The reviewed line: $TA." \
+    && printf 'docs/POSITIONS.md: The reviewed line: %s.\n' "$TA" > "$D/$TEXT_EXCEPTIONS" \
+    && printf '%s\n' "$prev" > "$D/$TEXT_FIRST" && tp_commit "a cut in first-public mode" \
+    && expect_text start-first-public-cut "$D" 0 \
+    && ( cd "$X" && copy HEAD "$X-start" git ) && text_reset "$X-start" \
+    && expect_text start-first-public "$D" 0
+}
 tp_own_script() { tp_new own-script && tp_line tools/check-public-cut.sh "# a planted comment: $TA" && tp_commit plant && expect_text own-script "$D" 1 "$FIND tools/check-public-cut.sh:$L: $TA"; }
 tp_base_missing() { tp_new base-missing && rm -f "$D/$TEXT_BASE" && tp_commit plant && expect_text base-missing "$D" 1 "$FIND $TEXT_BASE: missing or not tracked: $RECORD"; }
 tp_base_short() { tp_new base-short && printf '%s\n' abc123 > "$D/$TEXT_BASE" && tp_commit plant && expect_text base-short "$D" 1 "$FIND $TEXT_BASE: not one full commit sha: $RECORD"; }
@@ -292,7 +356,8 @@ tp_code_md() { tp_new code-md && tp_line docs/POSITIONS.md "$TK!(\"x\")" && tp_c
 tp_code_test_name() { tp_new code-test-name && tp_line "$RSF" "fn ${TK}s_on_planted() {}" && tp_commit plant && expect_text code-test-name "$D" 1 "$FIND $RSF:$L: $TK"; }
 tp_code_plain_word() { tp_new code-plain-word && tp_line "$RSF" "    and a $TO in a wrapped literal\"," && tp_commit plant && expect_text code-plain-word "$D" 1 "$FIND $RSF:$L: $TO"; }
 # the native engine's type and method names in prose (a comment, a code span in it, a Markdown
-# line) are refused; the reference model's crates (mpce-model, mpce-order, mpce-reg) stay allowed
+# line) are refused; the reference model's crates' earlier names (PUBLIC_ENGINE_CRATES_RETIRED)
+# stay allowed as text
 tp_engine_name() {
   tp_new engine-name && tp_line crates/base/src/lib.rs "// a planted comment: an engine type (\`${PC}Planted::run\`)" && tp_commit plant \
     && expect_text engine-name "$D" 1 "check-public-cut: labels: crates/base/src/lib.rs:$L: engine name in prose" \
@@ -304,7 +369,11 @@ tp_engine_name_md() {
       "check-public-cut: prefix: docs/POSITIONS.md:$L: an engine-prefixed name"
 }
 tp_engine_model_allowed() {
-  tp_new engine-model-allowed && tp_line crates/base/src/lib.rs "// a planted comment: the reference model (\`mpce_model::Model\`, \`mpce-order\`, \`mpce-reg\`), the kit's \`native_${ENGINE_PROSE_IDENT:-planted}\`" \
+  r1=${PUBLIC_ENGINE_CRATES_RETIRED%% *}; r3=${PUBLIC_ENGINE_CRATES_RETIRED##* }; r2=${PUBLIC_ENGINE_CRATES_RETIRED#* }; r2=${r2%% *}
+  u1=$(printf '%s' "$r1" | tr - _)
+  [ -n "$r1" ] && [ "$r1" != "$r3" ] || { echo "SETUP FAILED: no retired names read from the checker"; return 1; }
+  tp_new engine-model-allowed && tp_line CHANGELOG.md "- A planted history line: the reference model under its earlier names (\`$u1::Model\`, \`$r2\`, \`$r3\`)." \
+    && tp_line crates/base/src/lib.rs "// a planted comment: the kit's \`native_${ENGINE_PROSE_IDENT:-planted}\`" \
     && tp_commit plant && expect_text engine-model-allowed "$D" 0
 }
 # the prefix rule: no engine prefix in any case form but the cleared crates, a whole engine code
@@ -345,61 +414,101 @@ tp_prefix_stamp_elsewhere() {
 }
 # a vendored tree's prose naming an engine crate outside the allowlist is caught, but for the
 # lines VENDOR_PROSE_ALLOWED counts (file and sha256): a new such line is caught, and so is an
-# allowed line gone (reworded or removed), so the allowance can't outlive its lines
+# allowed line gone (reworded or removed), so the allowance can't outlive its lines. With no row
+# (none today), the new line goes in the first vendored crate's lib.rs, and the gone line is a
+# row planted in the copy's checker that names a line no vendored file holds
 tp_vendor_prose_new() {
   vf=$(printf '%s\n' "$VENDOR_PROSE_ALLOWED" | sed -n 1p | cut -d'|' -f1)
+  [ -n "$vf" ] || vf=$(cd "$TP" && git ls-files 'vendor/*/src/lib.rs' | sed -n 1p)
   tp_new vendor-prose-new && tp_line "$vf" "// a planted comment on $PX-planted" && tp_commit plant \
     && expect_text vendor-prose-new "$D" 1 "check-public-cut: sources: $vf:$L: names $PX-planted"
 }
 tp_vendor_prose_gone() {
   vf=$(printf '%s\n' "$VENDOR_PROSE_ALLOWED" | sed -n 1p | cut -d'|' -f1); vs=$(printf '%s\n' "$VENDOR_PROSE_ALLOWED" | sed -n 1p | cut -d'|' -f2)
   tp_new vendor-prose-gone || return 1
+  if [ -z "$vf" ]; then
+    vf=$(cd "$D" && git ls-files 'vendor/*/src/lib.rs' | sed -n 1p); vs=$(printf '%064d' 0)
+    grep -qx 'VENDOR_PROSE_ALLOWED=""' "$D/tools/check-public-cut.sh" || { echo "SETUP FAILED: no empty VENDOR_PROSE_ALLOWED in the copy's checker"; return 1; }
+    sed "s#^VENDOR_PROSE_ALLOWED=\"\"\$#VENDOR_PROSE_ALLOWED=\"$vf|$vs|1\"#" "$D/tools/check-public-cut.sh" > "$D/vp.tmp" \
+      && cat "$D/vp.tmp" > "$D/tools/check-public-cut.sh" && rm -f "$D/vp.tmp" && tp_commit plant \
+      && expect_text vendor-prose-gone "$D" 1 "check-public-cut: sources: VENDOR_PROSE_ALLOWED: the allowed line in $vf (sha256 $vs) holds 0 time(s), the allowance is 1: remove the row once the line is reworded"
+    return
+  fi
   vn=$(grep -nE "$PX[-_][a-z]" "$D/$vf" | grep -vE "$PX[-_](model|order|reg)([^a-z_-]|$)" | sed -n 1p | cut -d: -f1)
   [ -n "$vn" ] || { echo "SETUP FAILED: no allowed line found in $vf"; return 1; }
   sed "${vn}d" "$D/$vf" > "$D/vp.tmp" && mv "$D/vp.tmp" "$D/$vf" && tp_commit plant \
     && expect_text vendor-prose-gone "$D" 1 "check-public-cut: sources: VENDOR_PROSE_ALLOWED: the allowed line in $vf (sha256 $vs) holds 0 time(s), the allowance is 1: remove the row once the line is reworded"
 }
-# the vendored engine (ENGINE_TREE) is read with the engine's private counted list of format
-# bytes, supplied from outside the tree (MPC_ENGINE_FORMAT_BYTES_FILE), its sha256 the one bare
-# line of VENDOR_README. Against a test-only list with made-up bytes, written beside the copy
-# (never in it): no list supplied, another sha256, an extra copy of a listed literal, a literal
-# the list doesn't hold and a changed golden are each caught alone; the list as it holds passes.
-# The planted tree is text and one golden, no Rust source (the sources rule's own).
-fb_sha256() { if command -v sha256sum > /dev/null 2>&1; then sha256sum "$1" | awk '{ print $1 }'; else shasum -a 256 "$1" | awk '{ print $1 }'; fi; }
-# tp_engine_tree LABEL [SHA]: a copy with the planted tree, its list at $FBL (outside the copy),
-# and VENDOR_README's line: the list's sha256, or SHA
-tp_engine_tree() {
-  tp_new "$1" && mkdir -p "$D/$ENGINE_TREE/src" "$D/$ENGINE_TREE/golden" \
-    && tp_line "$ENGINE_TREE/README.md" "A planted engine tree." \
-    && tp_line "$ENGINE_TREE/src/format.txt" "const PLANTED_MAGIC: &[u8; 8] = b\"$MIX-x9q\"; // planted format bytes" \
-    && printf '%s\000\001' "$PX" > "$D/$ENGINE_TREE/golden/a.bin" || return 1
-  FBL=$GATE_TMP/fb-$1.tsv
-  printf '# a test-only list, made-up bytes\nliteral\tsrc/format.txt\t1\tb"%s-x9q"\ngolden\tgolden/a.bin\t%s\n' "$MIX" "$(fb_sha256 "$D/$ENGINE_TREE/golden/a.bin")" > "$FBL"
-  tp_line "$VENDOR_README" "${2:-$(fb_sha256 "$FBL")}"
+# the engine-dep rule: the native engine (REGISTRY_ENGINE, read from the checker) only as an
+# optional dependency pinned exactly, enabled by its one feature, none of its features asked for,
+# its lock entry from crates.io with a checksum, and never vendored; each plant is caught alone
+# tp_engine_dep_line: the line number of the engine's declaration in the copy's kit manifest
+tp_engine_dep_line() { grep -n "^$REGISTRY_ENGINE = " "$D/crates/base/Cargo.toml" | cut -d: -f1; }
+EDF="check-public-cut: engine-dep:"
+tp_engine_dep_not_optional() {
+  tp_new engine-dep-not-optional && N=$(tp_engine_dep_line) && [ -n "$N" ] \
+    && sed "${N}s/, optional = true//" "$D/crates/base/Cargo.toml" > "$D/ed.tmp" && mv "$D/ed.tmp" "$D/crates/base/Cargo.toml" && tp_commit plant \
+    && expect_text engine-dep-not-optional "$D" 1 "$EDF crates/base/Cargo.toml:$N: [dependencies] $REGISTRY_ENGINE: not { version = \"=X.Y.Z\", optional = true }"
 }
-EFB="check-public-cut: prefix:"
-# expect_fb LABEL EXIT LINE...: expect_text with the planted list supplied (unset: none)
-expect_fb() { ( if [ -n "${FBL:-}" ]; then export MPC_ENGINE_FORMAT_BYTES_FILE="$FBL"; else unset MPC_ENGINE_FORMAT_BYTES_FILE; fi; expect_text "$@" ); }
-tp_engine_list_missing() {
-  tp_engine_tree engine-list-missing && tp_commit plant && FBL= \
-    && expect_fb engine-list-missing "$D" 1 "$EFB $ENGINE_TREE: no format-bytes list supplied (MPC_ENGINE_FORMAT_BYTES_FILE): the vendored engine can't be checked"
+tp_engine_dep_not_exact() {
+  tp_new engine-dep-not-exact && N=$(tp_engine_dep_line) && [ -n "$N" ] \
+    && sed "${N}s/version = \"=/version = \"/" "$D/crates/base/Cargo.toml" > "$D/ed.tmp" && mv "$D/ed.tmp" "$D/crates/base/Cargo.toml" && tp_commit plant \
+    && expect_text engine-dep-not-exact "$D" 1 "$EDF crates/base/Cargo.toml:$N: [dependencies] $REGISTRY_ENGINE: not { version = \"=X.Y.Z\", optional = true }"
 }
-tp_engine_list_sha() {
-  tp_engine_tree engine-list-sha 0000000000000000000000000000000000000000000000000000000000000001 && tp_commit plant \
-    && expect_fb engine-list-sha "$D" 1 "$EFB the supplied format-bytes list's sha256 $(fb_sha256 "$FBL") is not $VENDOR_README's"
+tp_engine_dep_refused() {
+  rf=${REGISTRY_ENGINE_REFUSED%% *}
+  tp_new engine-dep-refused && under_features "planted-x = [\"$REGISTRY_ENGINE_FEATURE\", \"$REGISTRY_ENGINE/$rf\"]" "$TP/crates/base/Cargo.toml" > "$D/crates/base/Cargo.toml" \
+    && N=$(grep -n '^planted-x = ' "$D/crates/base/Cargo.toml" | cut -d: -f1) && tp_commit plant \
+    && expect_text engine-dep-refused "$D" 1 "$EDF crates/base/Cargo.toml:$N: [features] names $rf, a feature of $REGISTRY_ENGINE the cut never asks for" \
+      "$EDF crates/base/Cargo.toml:$N: [features] planted-x: asks for a feature of $REGISTRY_ENGINE"
 }
-tp_engine_list_holds() { tp_engine_tree engine-list-holds && tp_commit plant && expect_fb engine-list-holds "$D" 0; }
-tp_engine_literal_extra() {
-  tp_engine_tree engine-literal-extra && tp_line "$ENGINE_TREE/src/format.txt" "const OTHER: &[u8; 8] = b\"$MIX-x9q\";" && tp_commit plant \
-    && expect_fb engine-literal-extra "$D" 1 "$EFB the format-bytes list: a literal in $ENGINE_TREE/src/format.txt is there 2 time(s), the list says 1"
+# the last refused feature too (the first is above): the engine's testing-only shortcut checks
+tp_engine_dep_refused_last() {
+  rf=${REGISTRY_ENGINE_REFUSED##* }
+  [ "$rf" != "${REGISTRY_ENGINE_REFUSED%% *}" ] || { echo "SETUP FAILED: one refused feature only ($REGISTRY_ENGINE_REFUSED)"; return 1; }
+  tp_new engine-dep-refused-last && under_features "planted-v = [\"$REGISTRY_ENGINE_FEATURE\", \"$REGISTRY_ENGINE/$rf\"]" "$TP/crates/base/Cargo.toml" > "$D/crates/base/Cargo.toml" \
+    && N=$(grep -n '^planted-v = ' "$D/crates/base/Cargo.toml" | cut -d: -f1) && tp_commit plant \
+    && expect_text engine-dep-refused-last "$D" 1 "$EDF crates/base/Cargo.toml:$N: [features] names $rf, a feature of $REGISTRY_ENGINE the cut never asks for" \
+      "$EDF crates/base/Cargo.toml:$N: [features] planted-v: asks for a feature of $REGISTRY_ENGINE"
 }
-tp_engine_literal_new() {
-  tp_engine_tree engine-literal-new && tp_line "$ENGINE_TREE/src/format.txt" "const NAME: &str = \"$PX-planted\";" && tp_commit plant \
-    && expect_fb engine-literal-new "$D" 1 "$EFB $ENGINE_TREE/src/format.txt:$L: an engine-prefixed name the format-bytes list does not hold"
+tp_engine_dep_other_feature() {
+  tp_new engine-dep-other-feature && under_features "planted-y = [\"dep:$REGISTRY_ENGINE\"]" "$TP/crates/base/Cargo.toml" > "$D/crates/base/Cargo.toml" \
+    && N=$(grep -n '^planted-y = ' "$D/crates/base/Cargo.toml" | cut -d: -f1) && tp_commit plant \
+    && expect_text engine-dep-other-feature "$D" 1 "$EDF crates/base/Cargo.toml:$N: [features] planted-y: enables $REGISTRY_ENGINE, which only $REGISTRY_ENGINE_FEATURE may"
 }
-tp_engine_golden_changed() {
-  tp_engine_tree engine-golden-changed && printf '%s\000\002' "$PX" > "$D/$ENGINE_TREE/golden/a.bin" && tp_commit plant \
-    && expect_fb engine-golden-changed "$D" 1 "$EFB the format-bytes list: golden $ENGINE_TREE/golden/a.bin has another hash"
+tp_engine_dep_lock_checksum() {
+  tp_new engine-dep-lock-checksum || return 1
+  pv=$(sed -n "s/^$REGISTRY_ENGINE = { version = \"=\\([0-9.]*\\)\", optional = true }\$/\\1/p" "$D/crates/base/Cargo.toml")
+  [ -n "$pv" ] || { echo "SETUP FAILED: no pinned $REGISTRY_ENGINE in the copy's kit manifest"; return 1; }
+  awk -v n="name = \"$REGISTRY_ENGINE\"" '$0 == n { e = 1 } /^\[\[package\]\]/ { e = 0 } e && /^checksum = / { next } { print }' "$D/Cargo.lock" > "$D/ed.tmp" \
+    && ! cmp -s "$D/ed.tmp" "$D/Cargo.lock" && mv "$D/ed.tmp" "$D/Cargo.lock" && tp_commit plant \
+    && expect_text engine-dep-lock-checksum "$D" 1 "$EDF Cargo.lock: $REGISTRY_ENGINE is not $pv from crates.io with a checksum"
+}
+# a vendor directory of the engine's workspace that PUBLIC_ENGINE_CRATES doesn't name is refused
+# (engine-dep), alone
+tp_engine_dep_vendored_unlisted() {
+  tp_new engine-dep-vendored-unlisted && mkdir -p "$D/vendor/$REGISTRY_ENGINE-planted" && tp_line "vendor/$REGISTRY_ENGINE-planted/README.md" "A planted vendored engine crate." && tp_commit plant \
+    && expect_text engine-dep-vendored-unlisted "$D" 1 "$EDF vendor/$REGISTRY_ENGINE-planted exists (an engine crate outside PUBLIC_ENGINE_CRATES)"
+}
+# a reference model crate's earlier name as a directory is refused (paths: its file and the
+# directory), though its name passes as text
+tp_retired_name_as_dir() {
+  rt=${PUBLIC_ENGINE_CRATES_RETIRED%% *}
+  [ -n "$rt" ] || { echo "SETUP FAILED: no retired name read from the checker"; return 1; }
+  tp_new retired-name-as-dir && mkdir -p "$D/vendor/$rt" && tp_line "vendor/$rt/README.md" "A planted directory under an earlier name." && tp_commit plant \
+    && expect_text retired-name-as-dir "$D" 1 "check-public-cut: paths: vendor/$rt/README.md (engine-only path component $rt)" \
+      "check-public-cut: paths: vendor/$rt exists (engine-only vendor directory)"
+}
+tp_engine_dep_vendored() {
+  tp_new engine-dep-vendored && mkdir -p "$D/vendor/$REGISTRY_ENGINE" && tp_line "vendor/$REGISTRY_ENGINE/README.md" "A planted vendored engine." && tp_commit plant \
+    && expect_text engine-dep-vendored "$D" 1 "$EDF vendor/$REGISTRY_ENGINE exists (the kit vendors no engine: the cut takes it from crates.io)"
+}
+# a dropped test module's `mod` line left in its parent (the first .rs file DROPPED_FILES names)
+tp_dropped_mod_left() {
+  dr=$(printf '%s\n' $DROPPED_FILES | grep '\.rs$' | sed -n 1p); dm=$(basename "$dr" .rs); dp=$(dirname "$dr").rs
+  [ -n "$dr" ] && [ -f "$TP/$dp" ] || { echo "SETUP FAILED: no dropped .rs file with a parent DIR.rs in DROPPED_FILES"; return 1; }
+  tp_new dropped-mod-left && tp_line "$dp" "mod $dm;" && tp_commit plant \
+    && expect_text dropped-mod-left "$D" 1 "check-public-cut: dropped: $dp:$L: declares mod $dm, a file the cut removes"
 }
 # the engine's method and mechanism words in prose: a method in a comment's code span, and a
 # mechanism in a Markdown line, are refused. The words come from outside the tree
@@ -430,6 +539,7 @@ text_plants() {
   "$1" plant_text_not_added tp_not_added; "$1" plant_text_exception tp_exception; "$1" plant_text_exception_stale tp_exception_stale
   "$1" plant_text_exception_label tp_exception_label
   "$1" plant_text_first_public tp_first_public; "$1" plant_text_first_public_bad tp_first_public_bad
+  "$1" plant_text_start_first_public tp_start_first_public
   "$1" plant_text_own_script tp_own_script; "$1" plant_text_base_missing tp_base_missing; "$1" plant_text_base_short tp_base_short
   "$1" plant_text_base_foreign tp_base_foreign; "$1" plant_text_exceptions_exact tp_exceptions_exact
   "$1" plant_dropped_file tp_dropped_file; "$1" plant_dropped_file2 tp_dropped_file2; "$1" plant_dropped_untracked tp_dropped_untracked
@@ -444,10 +554,12 @@ text_plants() {
   "$1" plant_prefix_code_passes tp_prefix_code_passes; "$1" plant_prefix_counted_elsewhere tp_prefix_counted_elsewhere
   "$1" plant_prefix_counted_extra tp_prefix_counted_extra; "$1" plant_prefix_stamp_elsewhere tp_prefix_stamp_elsewhere
   "$1" plant_vendor_prose_new tp_vendor_prose_new; "$1" plant_vendor_prose_gone tp_vendor_prose_gone
-  "$1" plant_engine_list_missing tp_engine_list_missing; "$1" plant_engine_list_sha tp_engine_list_sha
-  "$1" plant_engine_list_holds tp_engine_list_holds
-  "$1" plant_engine_literal_extra tp_engine_literal_extra; "$1" plant_engine_literal_new tp_engine_literal_new
-  "$1" plant_engine_golden_changed tp_engine_golden_changed
+  "$1" plant_engine_dep_not_optional tp_engine_dep_not_optional; "$1" plant_engine_dep_not_exact tp_engine_dep_not_exact
+  "$1" plant_engine_dep_refused tp_engine_dep_refused; "$1" plant_engine_dep_refused_last tp_engine_dep_refused_last
+  "$1" plant_engine_dep_other_feature tp_engine_dep_other_feature
+  "$1" plant_engine_dep_lock_checksum tp_engine_dep_lock_checksum; "$1" plant_engine_dep_vendored tp_engine_dep_vendored
+  "$1" plant_engine_dep_vendored_unlisted tp_engine_dep_vendored_unlisted; "$1" plant_retired_name_as_dir tp_retired_name_as_dir
+  "$1" plant_dropped_mod_left tp_dropped_mod_left
 }
 info_step() {
   # the same groups as the gating runs (ck_step): this group's plants only, counted per awk
@@ -488,7 +600,7 @@ ck_step() {
 }
 
 case ${PART:-none} in
-  base-a1|base-a2|base-b|base-c|base-d|errors|spec-undo|wire-guard|evidence|lint)
+  base-a1|base-a2|base-b|base-c|base-d|errors|spec-undo|wire-guard|evidence|lint|native|native-tests|plants)
     timed lock_locked_metadata sh -c 'cargo metadata --format-version 1 > /dev/null && echo "cargo metadata --locked: the lock resolves as is"'
     . tools/tests/full.sh ;;
   licence)
@@ -537,7 +649,7 @@ case ${PART:-none} in
   checker)
     [ "${CHECKER_LIST:-0}" = 1 ] || timed checker_cut sh tools/check-public-cut.sh .
     P=$GATE_TMP/cut; rm -rf "$P"*
-    if copy HEAD "$P"; then
+    if copy "$GATE_CUT" "$P"; then
       REG=$(sed 's/#.*//' tools/public-cut-regressions.txt | awk 'NF == 1 { print $1; exit }')
       REGF=$(grep -rlE "fn[[:space:]]+$REG[[:space:]]*[(<]" --include='*.rs' "$P" | head -1)
       cp -R "$P" "$P-reg"; sed "s/fn $REG/fn renamed_away/" "$REGF" > "$P-reg${REGF#"$P"}"
@@ -588,7 +700,7 @@ case ${PART:-none} in
     # the pre-cut commit must be blocked, naming each engine vendor directory, the engine-only
     # feature and each engine package of its lockfile (all read from that commit)
     P=$GATE_TMP/pre; rm -rf "$P"*
-    if copy HEAD~1 "$P"; then
+    if need_precut && copy "$PRECUT" "$P"; then
       set --
       eval "$(sh "$P/tools/check-public-cut.sh" --print-config)"
       for d in "$P"/vendor/"$ENGINE_PFX"*; do
@@ -596,6 +708,8 @@ case ${PART:-none} in
         [ -d "$d" ] && set -- "$@" "paths: vendor/$n exists"
       done
       for x in $NATIVE_FEATURES; do grep -qE "^$x[[:space:]]*=" "$P/crates/base/Cargo.toml" && set -- "$@" "[features] declares the cut-only feature $x"; done
+      # the pre-cut kit asks for the registry engine's multi-writer feature (its replica side): the cut drops it
+      grep -q "\"$REGISTRY_ENGINE/" "$P/crates/base/Cargo.toml" && set -- "$@" "asks for a feature of $REGISTRY_ENGINE"
       for n in $(sed -n "s/^name = \"\\($ENGINE_PFX[-_][A-Za-z0-9_-]*\\)\"\$/\\1/p" "$P/Cargo.lock"); do
         case " $PUBLIC_ENGINE_CRATES " in *" $n "*) continue ;; esac
         set -- "$@" "[[package]] name: names $n"
@@ -608,15 +722,15 @@ case ${PART:-none} in
       plant_script() {   # LABEL EXPECT-EXIT PLANT PATTERN...: public-cut.sh --no-commit on a planted copy
         lbl=$1; want=$2; ins=$3; shift 3
         W=$GATE_TMP/script-$lbl; rm -rf "$W"
-        copy HEAD~1 "$W" git || return 1
+        copy "$PRECUT" "$W" git || return 1
         under_features "$ins" "$P/crates/base/Cargo.toml" > "$W/crates/base/Cargo.toml"
-        out=$(cd "$W" && sh tools/public-cut.sh --no-commit 2>&1); r=$?
+        out=$(cd "$W" && sh tools/public-cut.sh --no-commit --onto "$ONTO_PREV" 2>&1); r=$?
         printf '%s\n' "$out" | grep -v '^  removed vendor' | grep -v '^check-public-cut: sources' | tail -25
         ok=1
         [ "$r" -eq "$want" ] || { echo "PLANT $lbl: exit $r, expected $want"; ok=0; }
         for p in "$@"; do printf '%s\n' "$out" | grep -qF -- "$p" || { echo "PLANT $lbl: not in the output: $p"; ok=0; }; done
         if [ "$want" -eq 0 ]; then
-          if grep -nE '^(foo|planted-shortcuts|native)[[:space:]]*=' "$W/crates/base/Cargo.toml"; then echo "PLANT $lbl: a derived feature survived the cut"; ok=0; fi
+          if grep -nE '^(foo|planted-shortcuts|native-replicas)[[:space:]]*=' "$W/crates/base/Cargo.toml"; then echo "PLANT $lbl: a derived feature survived the cut"; ok=0; fi
           grep -n '^bar' "$W/crates/base/Cargo.toml"
           grep -qx 'bar = \["differential"\]' "$W/crates/base/Cargo.toml" || { echo "PLANT $lbl: bar did not keep only differential"; ok=0; }
         fi
@@ -624,47 +738,49 @@ case ${PART:-none} in
         [ $ok = 1 ] && echo "PLANT $lbl: as expected (its asserted lines reached)"
         [ $ok = 1 ]
       }
-      # the engine dependency the pre-cut manifest's native feature names (read, not spelled)
-      DEP=$(sed -n "s/^native = \[\"dep:\\($ENGINE_PFX-[a-z]*\\)\".*/\\1/p" "$P/crates/base/Cargo.toml")
-      timed plant_script_derived_features plant_script derived 0 "planted-shortcuts = [\"native\", \"$DEP/planted-shortcuts\"]|foo = [\"planted-shortcuts\"]|bar = [\"foo\", \"differential\"]" \
-        "k2-mpc-base/native " "k2-mpc-base/planted-shortcuts " "k2-mpc-base/foo " "check-public-cut: clean"
+      # an engine crate by the cut's prefix rule (the kit depends on none today: its native engine
+      # is the registry crate the cut keeps); its replica side (native-replicas) is cut-only
+      DEP="$PX-planted"
+      timed plant_script_derived_features plant_script derived 0 "planted-shortcuts = [\"native-replicas\", \"$DEP/planted-shortcuts\"]|foo = [\"planted-shortcuts\"]|bar = [\"foo\", \"differential\"]" \
+        "k2-mpc-base/native-replicas " "k2-mpc-base/planted-shortcuts " "k2-mpc-base/foo " "check-public-cut: clean"
       # the engine tree guard stays named in DROPPED_FILES: a cut whose list lost it keeps the file,
       # and its engine names refuse that cut
       # (the guard's path read from DROPPED_FILES, its one entry ending -tree-guard.sh)
       plant_guard_kept() {
         W=$GATE_TMP/script-guard; rm -rf "$W"
-        copy HEAD~1 "$W" git || return 1
+        copy "$PRECUT" "$W" git || return 1
         GF=$(eval "$(sh "$W/tools/check-public-cut.sh" --print-config)"; printf '%s\n' $DROPPED_FILES | grep -- '-tree-guard\.sh$')
         [ -n "$GF" ] && [ -f "$W/$GF" ] || { echo "PLANT guard-kept: SETUP FAILED: the guard is not in DROPPED_FILES by name"; return 1; }
         sed "s| $GF||" "$W/tools/check-public-cut.sh" > "$W/cpc.tmp" && cat "$W/cpc.tmp" > "$W/tools/check-public-cut.sh" && rm -f "$W/cpc.tmp"
-        out=$(cd "$W" && sh tools/public-cut.sh --no-commit 2>&1); r=$?
+        out=$(cd "$W" && sh tools/public-cut.sh --no-commit --onto "$ONTO_PREV" 2>&1); r=$?
         printf '%s\n' "$out" | grep -E '^check-public-cut: (prefix|BLOCKED)' | head -5
         rm -rf "$W"
         if [ "$r" -ne 0 ] && printf '%s\n' "$out" | grep -qF "check-public-cut: prefix: $GF:"; then echo "PLANT guard-kept: refused, the guard kept and named"; return 0; fi
         echo "PLANT guard-kept: exit $r, the kept guard not refused"; return 1
       }
       timed plant_guard_kept plant_guard_kept
-      timed plant_script_mixed_stops plant_script mixed 1 'mix = ["native", "dep:redb"]' "feature mix mixes engine parts with optional dependencies" "a manifest needs a decision by hand"
+      timed plant_script_mixed_stops plant_script mixed 1 'mix = ["native-replicas", "dep:redb"]' "feature mix mixes engine parts with optional dependencies" "a manifest needs a decision by hand"
     else
       RC=1
     fi
     rm -rf "$P"* ;;
   reproduce)
-    WANT=$(git rev-parse 'HEAD^{tree}')
+    need_precut || RC=1
+    WANT=$(git rev-parse "$GATE_CUT^{tree}")
     # reproduce_with LABEL AWK-PATH|default: public-cut.sh on a copy of the pre-cut commit with
     # that awk first on PATH; prints `tree <hash>`; 1 on any setup or script failure
     reproduce_with() {
       lbl=$1; impl=$2
       W=$GATE_TMP/repro-$lbl; B=$W.bin; rm -rf "$W" "$B"
-      copy HEAD~1 "$W" git || return 1
+      copy "$PRECUT" "$W" git || return 1
       mkdir -p "$B"; [ "$impl" = default ] || ln -s "$impl" "$B/awk"
       echo "REPRO $lbl: awk on PATH = $(PATH="$B:$PATH" command -v awk)"
-      out=$(cd "$W" && PATH="$B:$PATH" sh tools/public-cut.sh --no-commit 2>&1); r=$?
+      out=$(cd "$W" && PATH="$B:$PATH" sh tools/public-cut.sh --no-commit --onto "$ONTO_PREV" 2>&1); r=$?
       printf '%s\n' "$out" | grep -v '^  removed vendor' | tail -4
       if [ "$r" -ne 0 ]; then echo "REPRO $lbl: the script failed (exit $r)"; rm -rf "$W" "$B"; return 1; fi
       TREE=$(cd "$W" && git write-tree)
       if [ "$TREE" != "$WANT" ]; then
-        X=$GATE_TMP/cut-tree; rm -rf "$X"; copy HEAD "$X"
+        X=$GATE_TMP/cut-tree; rm -rf "$X"; copy "$GATE_CUT" "$X"
         diff -r -x .git "$X" "$W" | head -60; rm -rf "$X"
       fi
       rm -rf "$W" "$B"; echo "tree $TREE"
@@ -712,6 +828,21 @@ case ${PART:-none} in
       fi
     }
     info_awks || echo "INFO: the informational runs stopped early (rc $?); not gating" ;;
+  tag-line)
+    # the tag line (tools/check-tag-line.sh): public cuts only from the line's root to this cut,
+    # each with one parent, the cut before it; neither the pre-cut commit nor main's release
+    # commit (RELEASE, when given) in its history; then the check's self-test, each plant red
+    # alone and the honest line green
+    # the root is pinned by TAG_LINE_ROOT here, never by a tag alone (a tag that names another
+    # commit is refused by the check)
+    if [ -z "${TAG_LINE_ROOT:-}" ]; then
+      echo "SETUP FAILED: TAG_LINE_ROOT (the tag line's root, the cut the line starts from) is not set: the gate never takes the root from a tag alone"; RC=2
+    elif need_precut; then
+      timed tag_line sh tools/check-tag-line.sh --root "$TAG_LINE_ROOT" --not "$PRECUT" ${RELEASE:+--not "$RELEASE"} "$GATE_CUT"
+    else
+      RC=1
+    fi
+    timed tag_line_selftest sh tools/test-check-tag-line.sh ;;
   *) echo "unknown PART ${PART:-none} (tools/tests/public-cut-gate.sh's header lists the parts)"; RC=2 ;;
 esac
 

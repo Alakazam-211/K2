@@ -1,0 +1,10 @@
+[package]
+name = "kessel-crdt-reg"
+license = "MIT OR Apache-2.0"
+description = "Reference model of per-element registers: a grow-only set of one element's ops plus a pure read. Knows nothing of slot order (no dependency on kessel-crdt-order)."
+edition = "2021"
+publish = false
+version = "0.1.0"
+
+[lints.rust]
+unsafe_code = "forbid"

@@ -12,8 +12,20 @@ use crate::session::error::{Result, SessionError};
 /// The cap on a doc's live text, in bytes: a native doc's engine `string_bytes_per_op`;
 /// `None` on Yrs (the pack's own limit applies there, at open).
 pub(super) fn text_cap(doc: &Doc) -> Option<usize> {
+    #[cfg(feature = "native")]
+    if let Some(l) = doc.native_limits() {
+        return Some(l.string_bytes_per_op);
+    }
     let _ = doc;
     None
+}
+
+/// The cap a doc made new on the native engine gets ([`text_cap`] of it), known with no keys
+/// and no doc: a switch to the native engine checks it before it asks for the doc's keys (which
+/// may make the store's salt), so a doc over it is refused with nothing written.
+#[cfg(feature = "native")]
+pub(super) fn new_native_text_cap() -> usize {
+    crate::engine::NativeDoc::new_doc_string_bytes()
 }
 
 /// Refuse `edits` (text edits against `texts`, the doc's texts now) when they would grow a

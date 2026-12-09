@@ -91,6 +91,9 @@ pub(crate) const CHANGE_BYTES: usize = 1 << 20;
 pub(crate) enum Target {
     /// The standard engine (Yrs).
     Standard,
+    /// The native engine, under the doc's keys (the host's).
+    #[cfg(feature = "native")]
+    Native(crate::NativeKeys),
 }
 
 /// The target clients a re-mint used, by source client: what the switch's marker keeps, so a
@@ -191,6 +194,17 @@ pub(crate) struct Counts {
 pub(crate) enum Built {
     /// The standard engine: the snapshot at the head (the log after it empty).
     Standard { snapshot: Vec<u8> },
+    /// The native engine: generation 0, the doc's records (`cut` of them, from the first, its
+    /// cut: all of them), the writer's config, the position the cut stands for, and the key the
+    /// generation row is sealed with.
+    #[cfg(feature = "native")]
+    Native {
+        records: Vec<Vec<u8>>,
+        cut: usize,
+        writer: Vec<u8>,
+        base: u64,
+        gens: crate::store::GensKey,
+    },
 }
 
 /// A re-mint's result ([`remint`], [`carry`]). Not yet checked: the store layer runs
@@ -253,6 +267,8 @@ pub(crate) fn remint(
     let make = move || -> Result<Doc> {
         Ok(match target {
             Target::Standard => Doc::new(schema)?,
+            #[cfg(feature = "native")]
+            Target::Native(keys) => Doc::new_native_detached(schema, keys)?.0,
         })
     };
     let out = switch_build(source, rows, make, fresh)?;
@@ -298,6 +314,10 @@ fn switch_build(
 /// An empty doc on `current`'s engine and schema, the replay's base: for a native doc, a detached
 /// native doc under its keys; else a new doc of its schema.
 fn empty_like(current: &Doc) -> Result<Doc> {
+    #[cfg(feature = "native")]
+    if current.is_native() {
+        return Ok(current.native_detached_like()?.0);
+    }
     Ok(Doc::new(*current.schema())?)
 }
 
@@ -519,6 +539,16 @@ pub(crate) fn decode_check(
                 updates: Vec::new(),
             },
         )?,
+        #[cfg(feature = "native")]
+        Built::Native {
+            records,
+            cut,
+            writer,
+            base,
+            ..
+        } => built
+            .doc
+            .native_from_records_like(records, writer, *base, *cut)?,
     };
     for (root, text) in want {
         if decoded.text(root)? != *text {
@@ -1077,6 +1107,17 @@ type WindowIndex = BTreeMap<Seq, (u64, u64)>;
 /// The target's state to write: a native doc cut (its records a checkpoint of its text), a
 /// standard doc's snapshot.
 fn finish(doc: &mut Doc) -> Result<Built> {
+    #[cfg(feature = "native")]
+    if doc.is_native() {
+        let base = doc.native_recut_detached()?;
+        return Ok(Built::Native {
+            records: doc.native_first_records()?,
+            cut: doc.native_first_cut()?,
+            writer: doc.native_writer_config()?,
+            base,
+            gens: doc.native_gens_key()?,
+        });
+    }
     Ok(Built::Standard {
         snapshot: doc.encode_state()?,
     })

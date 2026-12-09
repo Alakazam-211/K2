@@ -5,13 +5,13 @@ merge semantics, written as a conformance suite** (`crates/conformance`, generic
 engine must pass. They are not the lowest common denominator of the engines. Where today's
 engine falls short, the kit emulates the rule (and the suite proves it), or the deviation is
 listed in that engine's `KNOWN_DEVIATIONS` with its reason. A new engine must have an empty
-list; the reference model (`mpce-model`, FugueMax) runs every rule with an empty one.
+list; the reference model (`kessel-crdt-model`, FugueMax) runs every rule with an empty one.
 
 Status: **Text, MovableList and Map are implemented, each with its suite.** MovableList and
 Map (kit v0.10 work, for the CSV grid): ops, readers and the applied stream in `elem`; the
 `mlist.*`, `map.*`, `table.*` (the CSV table's composition) and `stream.*` rules in the
 conformance suite, over engine-neutral structured capabilities, with planted negatives, the
-Yrs deviations pinned in the kit Doc's `KNOWN_DEVIATIONS`, and mpce-model and the native
+Yrs deviations pinned in the kit Doc's `KNOWN_DEVIATIONS`, and kessel-crdt-model and the native
 engine awaiting their list and map primitives. The others are
 specified here and are built, each with its suite, when the first pack needs them. Declaring an unimplemented kind fails loudly at `Doc::new`, and so does a
 root name that is empty, repeated, or holds `/`.

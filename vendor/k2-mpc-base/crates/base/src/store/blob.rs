@@ -1037,6 +1037,31 @@ impl DocStore {
         Ok(out)
     }
 
+    /// A blob doc's versions from `from` back, newest first: at most `max` (a blame's walk,
+    /// which never looks further back than its bound).
+    pub(crate) fn blob_versions_back(
+        &self,
+        id: DocId,
+        from: VersionId,
+        max: usize,
+    ) -> Result<Vec<(VersionId, BlobVersion)>, StoreError> {
+        let r = self.begin_read()?;
+        let tt = turns::open_read(&r, turns::BLOB_TURNS)?;
+        let vt = turns::open_read(&r, super::verbs::BLOB_VERBS)?;
+        let mut out = Vec::new();
+        for kv in r
+            .open_table(BLOB_VERSIONS)?
+            .range((id, 0)..=(id, from))?
+            .rev()
+            .take(max)
+        {
+            let (k, v) = kv?;
+            let vid = k.value().1;
+            out.push((vid, with_turn(&tt, &vt, id, vid, dec_version(v.value())?)?));
+        }
+        Ok(out)
+    }
+
     pub fn blob_version(&self, id: DocId, vid: VersionId) -> Result<BlobVersion, StoreError> {
         let r = self.begin_read()?;
         let t = r.open_table(BLOB_VERSIONS)?;

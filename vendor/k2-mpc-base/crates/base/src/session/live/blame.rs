@@ -253,6 +253,16 @@ pub struct CharBlame {
     pub root_change: Option<Seq>,
 }
 
+/// Test builds with the native engine only (its one row is a native doc's): one sampled check's
+/// parts, timed ([`Session::blame_check_cost_for_tests`]).
+#[cfg(all(test, feature = "native"))]
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct BlameCheckCost {
+    pub under_lock: std::time::Duration,
+    pub load: std::time::Duration,
+    pub rebuild: std::time::Duration,
+}
+
 /// What blame's sampled check takes from under the lock (v0.9.7): what a copy of the doc needs,
 /// its texts, the kept map, and the store to read provenance rows from.
 struct Check {
@@ -573,6 +583,32 @@ impl Session {
             code: crate::errors::Refusal::report(&e).id(),
         });
         e.into()
+    }
+
+    /// Test builds only: the cost of one sampled check's parts, as [`Session::blame`] runs them:
+    /// what it takes under the session's lock (the copy maker: a native doc's records read
+    /// through one store snapshot), the copy's load off the lock, and the provenance rebuild on
+    /// the copy. Nothing is compared or kept. Test builds with the native engine only.
+    #[cfg(all(test, feature = "native"))]
+    pub(crate) fn blame_check_cost_for_tests(&self) -> Result<BlameCheckCost> {
+        use std::time::Instant;
+        let t = Instant::now();
+        let (copier, texts, store) = {
+            let st = self.lock()?;
+            (st.doc.copier()?, st.texts.clone(), self.store(&st)?.clone())
+        };
+        let under_lock = t.elapsed();
+        let t = Instant::now();
+        let copy = copier.load()?;
+        let load = t.elapsed();
+        let t = Instant::now();
+        Self::prov_from(self.doc_id, &copy, &texts, &store)?;
+        let rebuild = t.elapsed();
+        Ok(BlameCheckCost {
+            under_lock,
+            load,
+            rebuild,
+        })
     }
 
     /// Test-only (feature `differential`): how many sampled blame checks couldn't make their

@@ -124,6 +124,7 @@ A host prints a refusal as **plain text**, the error's own wording with the id a
 | `MPC-E115` | `bad_participant` | 2 | K-PRES-9 | `(host)` | live |
 | `MPC-E116` | `forbidden_comment` | 3 | K-ANN-6 | `comment`, `reply`, `resolve`, `resolve --reopen`, `reanchor` | live |
 | `MPC-E117` | `forbidden_comment_author` | 3 | K-ANN-6 | `comment --delete` | live |
+| `MPC-E118` | `server_too_old` | 4 | client/WIRE.md (Server too old) | `(sync)` | live |
 | `MPC-E120` | `tool_unsupported` | 2 | K-PAR-7 | `@run_tool` | live |
 | `MPC-E121` | `tool_refused` | 2 | K-PAR-7, K-SEC-6 | `@run_tool` | live |
 | `MPC-E122` | `tool_usage` | 2 | K-EXIT-1 | `@run_tool` | live |
@@ -308,6 +309,14 @@ A host prints a refusal as **plain text**, the error's own wording with the id a
 - **Next step:** `reply` with `{thread}`. Only the comment's author, the person it was made for or an owner can delete it; reply on the thread instead, or ask one of them.
 - **Rule:** K-ANN-6
 - **Exit:** 3
+
+### MPC-E118 `server_too_old`
+
+- **Message:** `this server is too old for live editing`
+- **Next:** The server speaks an older live wire than this app needs (it sent no wire version, or one below the app's minimum). Live editing is off for this file; everything else works. Update the server (one built on kit v0.15.0 or later speaks wire 3). Don't retry: the same server refuses the same way.
+- **Rule:** client/WIRE.md (Server too old)
+- **Exit:** 4
+- **Reached by:** the JS client: a welcome whose wire is below its minWire (LiveOptions.minWire)
 
 ### MPC-E120 `tool_unsupported`
 
@@ -2072,3 +2081,7 @@ Reserved for the engine, which allocates its ranges (decode, admission and secur
 - `MPCE-E1010` `checkpoint_over_limit`
 - `MPCE-E982` `outbound_frame_too_large`
 - `MPCE-E986` `request_malformed`
+- `MPCE-E1040` `single_replica_store`
+- `MPCE-E563` `load_check`
+- `MPCE-E584` `purge_switch_pending`
+- `MPCE-E585` `switch_token_mismatch`

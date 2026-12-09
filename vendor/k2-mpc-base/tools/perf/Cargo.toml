@@ -31,6 +31,9 @@ hooks = ["k2-mpc-base/differential", "k2-mpc-base/conformance"]
 # harness's code that reads them (`--timers on`, the `<row>.<timer>` rows, `timers-check`).
 # pair.sh turns it on for a side whose tree has crates/base/src/timers.rs.
 kit-timers = []
+# The native engine (the kit's feature `native`, no other dependency): the paste rows' native
+# arms (`pastemem`).
+native = ["k2-mpc-base/native"]
 
 [profile.release]
 # file:line in a backtrace; the code is unchanged

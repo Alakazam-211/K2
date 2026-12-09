@@ -30,6 +30,11 @@ use crate::store::{DocKey, DocStore, PersonWriterRow};
 
 const MD: TextFilePack = TextFilePack::new("markdown", 1 << 20);
 
+/// Whether this build has the native engine (its first open of a store with no writer
+/// incarnation rotates).
+#[cfg(feature = "native")]
+const NATIVE: bool = true;
+#[cfg(not(feature = "native"))]
 const NATIVE: bool = false;
 
 struct H {

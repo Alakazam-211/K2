@@ -198,6 +198,11 @@ impl IndexJob {
                 reason: "the space's blobs were purged",
             });
         };
+        // the pack's mint floor counts once the draft is recorded, as a row or as over a cap
+        let floor = match &outcome {
+            IndexOutcome::Draft(d) => d.mint_floor,
+            IndexOutcome::Refused(_) => None,
+        };
         let (row, keys, status) = self.to_row(outcome, &sp.key, sp.no)?;
         let mut encoded = enc_struct_row(&row);
         let mut keys = keys;
@@ -232,6 +237,7 @@ impl IndexJob {
             format: self.spec.stored_format(),
             row: &encoded,
             keys: keys_enc.as_deref(),
+            floor,
         })?;
         match done {
             StructCommitted::Done => {}

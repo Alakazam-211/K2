@@ -153,3 +153,39 @@ fn host_cache_key_debug_prints_no_key_bytes() {
         assert!(found.is_none(), "key bytes ({found:?}) in `{printed}`");
     }
 }
+
+#[cfg(feature = "native")]
+#[test]
+fn native_keys_debug_prints_no_key_bytes() {
+    let k = crate::NativeKeys::new(DIGEST, SECRET);
+    assert_no_key_bytes(&k, "NativeKeys { .. }", &[&DIGEST, &SECRET]);
+}
+
+#[cfg(feature = "native")]
+#[test]
+fn engine_choice_debug_prints_no_key_bytes() {
+    let layout = "Native { digest_key: .., store_secret: .. }";
+    let direct = crate::EngineChoice::Native {
+        digest_key: DIGEST,
+        store_secret: crate::StoreSecret::from_bytes(SECRET),
+    };
+    let from_keys = crate::EngineChoice::from(crate::NativeKeys::new(DIGEST, SECRET));
+    assert_no_key_bytes(&direct, layout, &[&DIGEST, &SECRET]);
+    assert_no_key_bytes(&from_keys, layout, &[&DIGEST, &SECRET]);
+}
+
+/// The kit re-exports this one; its `Debug` is the engine's.
+#[cfg(feature = "native")]
+#[test]
+fn store_secret_debug_prints_no_key_bytes() {
+    let k = crate::StoreSecret::from_bytes(SECRET);
+    assert_no_key_bytes(&k, "StoreSecret(..)", &[&SECRET]);
+}
+
+/// The kit hands the engine this one (`engine::native`); its `Debug` is the engine's too.
+#[cfg(feature = "native")]
+#[test]
+fn digest_key_debug_prints_no_key_bytes() {
+    let k = kessel_crdt::admit::DigestKey::from_bytes(DIGEST);
+    assert_no_key_bytes(&k, "DigestKey(..)", &[&DIGEST]);
+}

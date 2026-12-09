@@ -10,8 +10,9 @@
 #   licence      every file in LICENCE_FILES is at the root, tracked and not empty.
 #   paths        no tracked path has a component named with the engine's crate prefix
 #                (ENGINE_PFX, P below: a directory `P-x`, a file `P.rs`, `P_x.rs`...) unless its
-#                crate name is in PUBLIC_ENGINE_CRATES, and no directory vendor/P* other than
-#                those crates' exists on disk. A directory in REFUSED_VENDOR_DIRS is refused by
+#                crate name is in PUBLIC_ENGINE_CRATES, and no directory vendor/P* exists on disk
+#                (PUBLIC_ENGINE_CRATES_RETIRED, the crates' earlier names, are refused as
+#                directories like any other). A directory in REFUSED_VENDOR_DIRS is refused by
 #                name, even if the allowlist ever names it.
 #   manifests    no Cargo.toml and no Cargo.lock anywhere in the tree names a `P-*` / `P_*`
 #                crate outside PUBLIC_ENGINE_CRATES (dependencies, [patch],
@@ -19,7 +20,16 @@
 #                finding naming its table and entry; no Cargo.toml declares or requests a
 #                feature in NATIVE_FEATURES, and no feature list enables a feature its
 #                manifest doesn't declare (one the cut removed).
-#   sources      no .rs file names an engine crate outside PUBLIC_ENGINE_CRATES (a path
+#   engine-dep   the native engine, REGISTRY_ENGINE, is only ever a crates.io dependency the cut
+#                keeps optional and pinned: every kept Cargo.toml that names it declares it in
+#                [dependencies] exactly as `NAME = { version = "=X.Y.Z", optional = true }`;
+#                only the feature REGISTRY_ENGINE_FEATURE enables it (`dep:NAME`); no kept
+#                manifest asks for a feature of it (`NAME/F`), nor names a feature in
+#                REGISTRY_ENGINE_REFUSED; the root Cargo.lock holds it once, at the pinned
+#                version, from crates.io with a checksum; and no vendor/NAME directory exists
+#                (the kit vendors no engine). Printed as `check-public-cut: engine-dep: WHAT`.
+#   sources     no .rs file names an engine crate outside PUBLIC_ENGINE_CRATES and
+#                PUBLIC_ENGINE_CRATES_RETIRED (a path
 #                `P_x::`, `extern crate P_x`, or the name `P-x` / `P_x` in any form), none has a
 #                cfg on a NATIVE_FEATURES feature, and
 #                every cfg on a feature names one its crate's Cargo.toml declares.
@@ -34,7 +44,9 @@
 #   dropped      no file is under a tree in DROPPED_TREES, and no kept text file names one
 #                (DROPPED_REFS; each hit printed as `check-public-cut: dropped: PATH:LINE: ...`).
 #                A CHANGELOG, vendor/ and the two cut scripts may. No file in DROPPED_FILES
-#                exists, and no kept text file names one (by its name without `.sh`).
+#                exists, and no kept text file names one (by its name without `.sh`); a dropped
+#                .rs file's parent module (DIR.rs, DIR/mod.rs, DIR/lib.rs or DIR/main.rs, for
+#                DIR/NAME.rs) declares no `mod NAME;`.
 #   text         no line added since the commit recorded in TEXT_BASE (the previous host release;
 #                a file renamed with at least 75% of its text the same counts only its changes;
 #                every tracked text file git diffs, vendored trees too) uses a term in
@@ -46,7 +58,10 @@
 #                lines reviewed and kept, one `PATH: TEXT` each (the whole added line, trimmed);
 #                an entry that matches no such line blocks too. A TEXT_BASE that is missing,
 #                untracked, not one full sha or not an ancestor of HEAD blocks, as does a
-#                root with no git history. Exempt: TEXT_EXCEPTIONS and the two lists' own lines.
+#                root with no git history. With PUBLIC_CUT_ONTO set (tools/public-cut.sh
+#                --onto: the previous public cut, the cut commit's only parent), TEXT_BASE must
+#                be that commit or in its history instead of HEAD's. Exempt: TEXT_EXCEPTIONS
+#                and the two lists' own lines.
 #                First-public mode: when TEXT_FIRST holds a commit (the previous release's public
 #                cut, the tree a host last pulled), the scan diffs from that tree instead, so every
 #                line the previous cut didn't publish counts as added, a file or block published
@@ -72,7 +87,8 @@
 #                removes, or one of the engine's method and mechanism words, read from
 #                outside the tree: see ENGINE_PROSE_WORDS below), as
 #                `engine name in prose`; the reference model's crates
-#                (mpce-model, mpce-order, mpce-reg) stay allowed.
+#                (PUBLIC_ENGINE_CRATES, and their earlier names, PUBLIC_ENGINE_CRATES_RETIRED, as
+#                text) stay allowed.
 #                LABEL_EXEMPT names the files read as data whole. Printed as
 #                `check-public-cut: labels: PATH:LINE: KIND`.
 #   repos        every k2-mpc name (lowercase, `k2_mpc_` too) in a kept text file (vendor/ and
@@ -86,27 +102,18 @@
 #                `check-public-cut: testdata: PATH:LINE: a commit-like hash`.
 #   prefix       no kept file's name or text (vendor/ aside; binary files by name only) holds the
 #                engine's crate prefix in any case form (`P_x`, the prefix capitalised or upper
-#                case, inside a word too) but the allowed ones: the crates in PUBLIC_ENGINE_CRATES,
+#                case, inside a word too) but the allowed ones: the crates in PUBLIC_ENGINE_CRATES
+#                and PUBLIC_ENGINE_CRATES_RETIRED (their earlier names, as text),
 #                by name or path; an engine code, ENGINE_CODE and digits as a whole token, in
 #                code, strings, docs and file names (the explain goldens are named so); and
 #                ENGINE_COUNTED, the frozen values each allowed at exactly one counted site (the
 #                engine stamp stored with a document; the engine's id prefix the capabilities
 #                give hosts, and the two capabilities goldens that print it). A counted literal
 #                anywhere else, or another count at its site, is a finding too. No file is left
-#                out, these scripts included: they take the prefix from PUBLIC_ENGINE_CRATES.
+#                out, these scripts included: they take the prefix from ENGINE_PFX.
 #                Printed as `check-public-cut: prefix: PATH:LINE: an engine-prefixed name`
 #                (`PATH: an engine-prefixed name in the file name` for a path;
 #                `PATH: the counted literal N holds K time(s), the allowance is C` for a site).
-#                The vendored engine (ENGINE_TREE, once it exists) is read
-#                with the engine's counted list of its format bytes, which is private: never in
-#                the tree, supplied from outside it as MPC_ENGINE_FORMAT_BYTES_FILE (as the engine
-#                prose words are), its sha256 the one bare-sha256 line of VENDOR_README. Rows
-#                `literal PATH COUNT TEXT` (the exact TEXT, in PATH, exactly COUNT times) and
-#                `golden PATH SHA256` (a file kept byte for byte), tab-separated, `#` comments.
-#                No list supplied, another sha256, a row that doesn't hold (another count, a moved
-#                literal, a missing golden or another hash) or any other prefixed name in the
-#                tree's names or bytes is a finding. Findings and notes print paths, counts and
-#                the sha256, never a literal.
 #   private      tools/check-private.sh is clean.
 #   windows-names  tools/check-windows-names.sh is clean: this tree is what a host's Windows
 #                machines check out. The script missing blocks too.
@@ -115,26 +122,45 @@
 set -eu
 
 # ---- The allowlist: the one place to change it. -------------------------------------------
+# The engine's crate prefix (P), the one place this file names it: its private crates' prefix, and
+# (upper case) its error codes'. Every prefix rule takes it from here.
+ENGINE_PFX=mpce
 # Engine crates a public cut may carry (already public): the reference model and the two layers
-# it composes (std only, test-only). Space-separated crate names.
-PUBLIC_ENGINE_CRATES="mpce-model mpce-order mpce-reg"
+# it composes (std only, test-only), vendored under their release names. Space-separated crate
+# names. Every vendor/kessel-crdt* directory must be one of them (engine-dep).
+PUBLIC_ENGINE_CRATES="kessel-crdt-model kessel-crdt-order kessel-crdt-reg"
+# The same crates' earlier names, under the prefix: allowed as text (the prefix, labels and
+# sources rules: history stays true), refused as directories (the paths rule).
+PUBLIC_ENGINE_CRATES_RETIRED="$ENGINE_PFX-model $ENGINE_PFX-order $ENGINE_PFX-reg"
 # Vendor directories a public cut never carries, whatever PUBLIC_ENGINE_CRATES says: the engine's
-# licence copies. The root LICENSE-MIT and LICENSE-APACHE, byte for byte the engine commit's,
-# cover the vendored crates (vendor/README.md says so).
-REFUSED_VENDOR_DIRS="${PUBLIC_ENGINE_CRATES%%-*}-licences"
-# Cargo features a public cut removes with their code (the native engine's; the entry points
-# of the trees below): never declared or requested in a public cut.
-NATIVE_FEATURES="native fuzzing"
+# licence copies (the root LICENSE-MIT and LICENSE-APACHE, byte for byte the engine commit's,
+# cover the vendored crates; vendor/README.md says so). The kit vendors no engine crate beyond
+# PUBLIC_ENGINE_CRATES, and this guard keeps any other engine tree from coming back by name.
+REFUSED_VENDOR_DIRS="$ENGINE_PFX-licences"
+# Cargo features a public cut removes with their code (the native engine's replica side and the
+# fuzz targets' entry points; the trees below): never declared or requested in a public cut.
+# The native engine itself (feature `native`) is in the cut, as REGISTRY_ENGINE below.
+NATIVE_FEATURES="native-replicas fuzzing"
+# The native engine, a crates.io crate the cut keeps as an optional dependency of the kit: the
+# engine-dep rule. REGISTRY_ENGINE_FEATURE is the one feature that may enable it, and
+# REGISTRY_ENGINE_REFUSED the features of it no kept manifest may ask for (space-separated): the
+# multi-writer side, and the testing-only shortcut checks no build of the kit ever turns on (every
+# feature of the repo is held to that too: tools/tests/wire-guard.sh).
+REGISTRY_ENGINE=kessel-crdt
+REGISTRY_ENGINE_FEATURE=native
+REGISTRY_ENGINE_REFUSED="unstable-multi-writer unstable-verify-shortcuts"
 # Workspace crates a public cut drops whole, as PATH:PACKAGE.
 DROPPED_CRATES="crates/conformance:k2-mpc-conformance"
 # Trees a public cut removes whole (tooling no host builds or runs, and the evidence run
 # records: docs/evidence/runs, about 16 MB, checked on main), and what names them in a kept
 # file: extended regexes, |-separated. DROPPED_REFS has no pattern for the run records: the
 # evidence notes the cut keeps name the folder their citations point to.
-DROPPED_TREES="fuzz tools/fuzz docs/evidence/runs tools/mpc-tools/tests/data/vendor-manifests crates/base/tests/fixtures/native-v0230 tools/n1/consumer-native-newer tools/n1/consumer-switch tools/n1/consumer-switch-table"
+DROPPED_TREES="fuzz tools/fuzz docs/evidence/runs crates/base/tests/fixtures/native-v0230 crates/base/tests/fixtures/native-v001 crates/base/tests/fixtures/native-v002 tools/n1/consumer-native-newer tools/n1/consumer-switch tools/n1/consumer-switch-table tools/n1/consumer-native-mixed tools/n1/consumer-native-rollback tools/n1/consumer-native-store"
 DROPPED_REFS='(^|[^A-Za-z0-9_-])fuzz/|tools/fuzz([^A-Za-z0-9_-]|$)|(^[ \t]*|exclude.*)"fuzz"|cargo[- ]fuzz|k2[-_]mpc[-_]base[-_]fuzz|k2_mpc_base::fuzzing|(^|[^A-Z_])FUZZ_(CPUS|HOME|MAX_JOBS|MEM|NODES|SECS|SHIP|SUMMARY_DIR|TIMEOUT|TZ|USED|WINDOW|WITH|WS)'
-# Single files a public cut removes (a check of what the cut takes out), paths from the root.
-DROPPED_FILES="tools/check-engine-features.sh tools/test-engine-features.sh tools/vendor-engine.sh tools/test-vendor-engine.sh tools/tests/engine-tree-guard.sh tools/tests/native-admission-guard.sh docs/CONFORMANCE.md docs/design/person-writer-reuse-r0.md"
+# Single files a public cut removes (a check of what the cut takes out), paths from the root. A
+# .rs file goes with its `mod` line in its parent module (the test modules that serve only what
+# the cut drops: N-1 producers for dropped consumers, a row for a dropped fixture).
+DROPPED_FILES="docs/CONFORMANCE.md tools/tests/engine-tree-guard.sh docs/design/person-writer-reuse-r0.md crates/base/src/session/live/engine_switch_n1_tests.rs crates/base/src/session/n1_retired_tests/n1_native_producers.rs crates/base/src/store/native_doc_tests/n1_producers.rs crates/base/src/store/native_tests/n1_producers.rs crates/base/src/store/native_mode_tests/n1_previous_kit.rs crates/base/src/store/native_mode_tests/n1_previous_engine.rs crates/base/src/store/native_mode_tests/n1_engine_v002.rs crates/base/src/store/engine_switch_tests/n1_rows.rs"
 # Files a public cut must carry at its root.
 LICENCE_FILES="LICENSE-MIT LICENSE-APACHE"
 # The pinned regression tests every cut must still have (relative to the root).
@@ -227,38 +253,35 @@ ENGINE_PROSE_WORDS=
 ENGINE_PROSE_SET=0; [ -z "$ENGINE_PROSE_WORDS" ] || ENGINE_PROSE_SET=1
 # Files the labels rule reads as data whole: this script and the gate, which name the patterns.
 LABEL_EXEMPT="tools/check-public-cut.sh tools/tests/public-cut-gate.sh"
-# The engine's crate prefix (P), read from the cleared crates' names, the one place this file
-# names it; its forms: capitalised, upper case, and the engine's error-code prefix.
-ENGINE_PFX=${PUBLIC_ENGINE_CRATES%%-*}
+# The engine's crate prefix's forms (ENGINE_PFX, above): capitalised, upper case, and the
+# engine's error-code prefix.
 ENGINE_CAMEL=$(printf '%s' "$ENGINE_PFX" | awk '{ print toupper(substr($0, 1, 1)) substr($0, 2) }')
 ENGINE_UPPER=$(printf '%s' "$ENGINE_PFX" | tr '[:lower:]' '[:upper:]')
 ENGINE_CODE=$ENGINE_UPPER-E
 # The frozen values the prefix rule allows, each at its counted sites only, PATH|LITERAL|COUNT
 # one per line: the engine stamp stored with a document (its bytes are the stored format), and
 # the engine's id prefix the capabilities give hosts (the constant, and the two goldens that
-# print it). A changed count, a moved site or a copy anywhere else is a finding.
+# print it), and the prefix's own definition in this file. A changed count, a moved site or a
+# copy anywhere else is a finding.
 ENGINE_COUNTED="crates/base/src/engine/mod.rs|\"$ENGINE_PFX\"|1
 crates/base/src/errors/mod.rs|\"$ENGINE_CODE\"|1
 crates/base/tests/golden/errors/capabilities.json|\"$ENGINE_CODE\"|1
-crates/base/tests/golden/errors/capabilities-file.json|\"$ENGINE_CODE\"|1"
+crates/base/tests/golden/errors/capabilities-file.json|\"$ENGINE_CODE\"|1
+tools/check-public-cut.sh|ENGINE_PFX=$ENGINE_PFX|1"
 # Lines of a vendored tree the sources rule allows to name an engine crate outside the allowlist,
 # PATH|SHA256 OF THE LINE|COUNT one per line (the line without its newline): published comments
 # of the cleared crates that name an engine-internal crate, until the engine rewords them
-# upstream; at that re-vendor the rows go, and a row whose line is gone fails.
-VENDOR_PROSE_ALLOWED="vendor/${PUBLIC_ENGINE_CRATES%%-*}-order/src/lib.rs|42c2e1131f378879c8689f66634115b2f13c77ef96fbb3b0195ce701cdbf5225|1
-vendor/${PUBLIC_ENGINE_CRATES%%-*}-order/src/tree.rs|82aa784e6fc6fa982fc4ec69b7da388356cd625afd2dad1968ff52fb45dd3916|1"
-# The vendored engine's published tree, and the README whose one bare-sha256 line is the sha256
-# of the engine's private list of format bytes (supplied as MPC_ENGINE_FORMAT_BYTES_FILE).
-ENGINE_TREE=vendor/kessel-crdt
-VENDOR_README=vendor/README.md
+# upstream; at that re-vendor the rows go, and a row whose line is gone fails. None today: the
+# reference model's release copies (vendor/kessel-crdt-*) name no engine-internal crate.
+VENDOR_PROSE_ALLOWED=""
 # The names a kept file may give a repo or crate as k2-mpc-NAME: the kit's own crates and tools,
 # and the released packs' repos (the repos rule above). NAME-anything passes too.
 PUBLIC_REPO_NAMES="base spec-undo client conformance engine perf timers-check untrusted-wire-ack markdown text csv board psd pptx ooxml opc"
 # ---------------------------------------------------------------------------------------------
 
 if [ "${1:-}" = --print-config ]; then
-  printf 'PUBLIC_ENGINE_CRATES=%s\nNATIVE_FEATURES=%s\nDROPPED_CRATES=%s\nDROPPED_TREES=%s\nDROPPED_FILES=%s\nDROPPED_REFS=%s\nTEXT_TERMS=%s\nTEXT_CODE_TOKENS=%s\nTEXT_BASE=%s\nTEXT_EXCEPTIONS=%s\nTEXT_FIRST=%s\nPUBLIC_REPO_NAMES=%s\nENGINE_PFX=%s\nENGINE_CAMEL=%s\nENGINE_CODE=%s\nREFUSED_VENDOR_DIRS=%s\nVENDOR_PROSE_ALLOWED=%s\nENGINE_TREE=%s\nVENDOR_README=%s\nENGINE_PROSE_WORDS=%s\nENGINE_PROSE_IDENT=%s\nENGINE_PROSE_PHRASE=%s\nENGINE_PROSE_SET=%s\n' \
-    "'$PUBLIC_ENGINE_CRATES'" "'$NATIVE_FEATURES'" "'$DROPPED_CRATES'" "'$DROPPED_TREES'" "'$DROPPED_FILES'" "'$DROPPED_REFS'" "'$TEXT_TERMS'" "'$TEXT_CODE_TOKENS'" "'$TEXT_BASE'" "'$TEXT_EXCEPTIONS'" "'$TEXT_FIRST'" "'$PUBLIC_REPO_NAMES'" "'$ENGINE_PFX'" "'$ENGINE_CAMEL'" "'$ENGINE_CODE'" "'$REFUSED_VENDOR_DIRS'" "'$VENDOR_PROSE_ALLOWED'" "'$ENGINE_TREE'" "'$VENDOR_README'" "'$ENGINE_PROSE_WORDS'" "'$ENGINE_PROSE_IDENT'" "'$ENGINE_PROSE_PHRASE'" "'$ENGINE_PROSE_SET'"
+  printf 'PUBLIC_ENGINE_CRATES=%s\nPUBLIC_ENGINE_CRATES_RETIRED=%s\nNATIVE_FEATURES=%s\nDROPPED_CRATES=%s\nDROPPED_TREES=%s\nDROPPED_FILES=%s\nDROPPED_REFS=%s\nTEXT_TERMS=%s\nTEXT_CODE_TOKENS=%s\nTEXT_BASE=%s\nTEXT_EXCEPTIONS=%s\nTEXT_FIRST=%s\nPUBLIC_REPO_NAMES=%s\nENGINE_PFX=%s\nENGINE_CAMEL=%s\nENGINE_CODE=%s\nREFUSED_VENDOR_DIRS=%s\nVENDOR_PROSE_ALLOWED=%s\nREGISTRY_ENGINE=%s\nREGISTRY_ENGINE_FEATURE=%s\nREGISTRY_ENGINE_REFUSED=%s\nENGINE_PROSE_WORDS=%s\nENGINE_PROSE_IDENT=%s\nENGINE_PROSE_PHRASE=%s\nENGINE_PROSE_SET=%s\n' \
+    "'$PUBLIC_ENGINE_CRATES'" "'$PUBLIC_ENGINE_CRATES_RETIRED'" "'$NATIVE_FEATURES'" "'$DROPPED_CRATES'" "'$DROPPED_TREES'" "'$DROPPED_FILES'" "'$DROPPED_REFS'" "'$TEXT_TERMS'" "'$TEXT_CODE_TOKENS'" "'$TEXT_BASE'" "'$TEXT_EXCEPTIONS'" "'$TEXT_FIRST'" "'$PUBLIC_REPO_NAMES'" "'$ENGINE_PFX'" "'$ENGINE_CAMEL'" "'$ENGINE_CODE'" "'$REFUSED_VENDOR_DIRS'" "'$VENDOR_PROSE_ALLOWED'" "'$REGISTRY_ENGINE'" "'$REGISTRY_ENGINE_FEATURE'" "'$REGISTRY_ENGINE_REFUSED'" "'$ENGINE_PROSE_WORDS'" "'$ENGINE_PROSE_IDENT'" "'$ENGINE_PROSE_PHRASE'" "'$ENGINE_PROSE_SET'"
   exit 0
 fi
 case ${1:-} in -*) echo "usage: tools/check-public-cut.sh [ROOT] | --print-config" >&2; exit 2 ;; esac
@@ -374,12 +397,68 @@ for f in $(files '(^|/)Cargo\.toml$'); do
     }' "$f" >> "$OUT"
 done
 
+# ---- engine-dep -----------------------------------------------------------------------------
+# The registry engine in every kept manifest: one exact declaration, enabled by one feature, no
+# feature of it asked for; then the lock's entry for the pinned version
+RE_PIN=$(mktemp)
+for f in $(files '(^|/)Cargo\.toml$' | grep -v '^vendor/'); do
+  awk -v f="$f" -v eng="$REGISTRY_ENGINE" -v feat="$REGISTRY_ENGINE_FEATURE" -v refused="$REGISTRY_ENGINE_REFUSED" -v pin="$RE_PIN" '
+    function tbl(l) { sub(/[ \t]*#.*/, "", l); gsub(/[ \t\[\]"]/, "", l); return l }
+    BEGIN { nr = split(refused, rf, " "); u = eng; gsub(/-/, "_", u) }
+    /^[ \t]*\[/ { t = tbl($0); k = ""; next }
+    /^[ \t]*#/ { next }
+    {
+      s = $0; sub(/[ \t]+#[^"]*$/, "", s)
+      if (t == "features" && s ~ /^[ \t]*"?[A-Za-z0-9_.-]+"?[ \t]*=/) { k = s; sub(/^[ \t]*/, "", k); sub(/[ \t]*=.*/, "", k); gsub(/"/, "", k) }
+      for (i = 1; i <= nr; i++) if (index(s, rf[i])) print "check-public-cut: engine-dep: " f ":" NR ": [" t "] names " rf[i] ", a feature of " eng " the cut never asks for"
+      if (!index(s, eng) && !index(s, u)) next
+      if (t == "features") {
+        if (index(s, "\"" eng "/") || index(s, "\"" eng "?/")) print "check-public-cut: engine-dep: " f ":" NR ": [features] " k ": asks for a feature of " eng
+        else if (index(s, "\"dep:" eng "\"") && k != feat) print "check-public-cut: engine-dep: " f ":" NR ": [features] " k ": enables " eng ", which only " feat " may"
+      } else if (t == "dependencies" && s ~ ("^" eng "[ \t]*=")) {
+        if (s ~ ("^" eng " = [{] version = \"=[0-9]+[.][0-9]+[.][0-9]+\", optional = true [}][ \t]*$")) { v = s; sub(/^[^"]*"=/, "", v); sub(/".*/, "", v); print f "\t" v >> pin }
+        else print "check-public-cut: engine-dep: " f ":" NR ": [dependencies] " eng ": not { version = \"=X.Y.Z\", optional = true }"
+      } else print "check-public-cut: engine-dep: " f ":" NR ": [" t "] names " eng ", outside [dependencies] and its feature"
+    }' "$f" >> "$OUT"
+done
+RE_N=$(wc -l < "$RE_PIN" | tr -d ' ')
+RE_V=$(cut -f2 "$RE_PIN" | sort -u)
+if [ "$RE_N" -gt 0 ]; then
+  if [ "$(printf '%s\n' "$RE_V" | wc -l | tr -d ' ')" != 1 ]; then
+    bad "engine-dep: $REGISTRY_ENGINE is pinned at more than one version: $(echo $RE_V)"
+  elif [ ! -f Cargo.lock ]; then
+    bad "engine-dep: no Cargo.lock at the root: $REGISTRY_ENGINE's entry can't be checked"
+  else
+    awk -v eng="$REGISTRY_ENGINE" -v want="$RE_V" '
+      /^\[\[package\]\]/ { if (n == eng) e(); n = ""; v = ""; src = ""; sum = ""; next }
+      /^name = "/ { n = $0; sub(/^name = "/, "", n); sub(/"$/, "", n) }
+      /^version = "/ { v = $0; sub(/^version = "/, "", v); sub(/"$/, "", v) }
+      /^source = "/ { src = $0; sub(/^source = "/, "", src); sub(/"$/, "", src) }
+      /^checksum = "/ { sum = $0; sub(/^checksum = "/, "", sum); sub(/"$/, "", sum) }
+      function e() { c++; ok = (v == want && src == "registry+https://github.com/rust-lang/crates.io-index" && sum ~ /^[0-9a-f]+$/ && length(sum) == 64) }
+      END {
+        if (n == eng) e()
+        if (c != 1) print "check-public-cut: engine-dep: Cargo.lock holds " eng " " c + 0 " time(s), not once"
+        else if (!ok) print "check-public-cut: engine-dep: Cargo.lock: " eng " is not " want " from crates.io with a checksum"
+      }' Cargo.lock >> "$OUT"
+  fi
+fi
+rm -f "$RE_PIN"
+[ ! -e "vendor/$REGISTRY_ENGINE" ] || bad "engine-dep: vendor/$REGISTRY_ENGINE exists (the kit vendors no engine: the cut takes it from crates.io)"
+# every other vendor/NAME* directory is a crate of the engine's workspace: one of PUBLIC_ENGINE_CRATES
+for d in vendor/"$REGISTRY_ENGINE"*; do
+  [ -e "$d" ] || continue
+  n=${d#vendor/}
+  [ "$n" != "$REGISTRY_ENGINE" ] || continue
+  case " $PUBLIC_ENGINE_CRATES " in *" $n "*) ;; *) bad "engine-dep: $d exists (an engine crate outside PUBLIC_ENGINE_CRATES)" ;; esac
+done
+
 # ---- sources --------------------------------------------------------------------------------
 # A crate-name finding on a line VENDOR_PROSE_ALLOWED names (by its file and its sha256) is the
 # allowance's, counted; the row's count must hold, so a reworded or removed line fails too.
 VH=$(mktemp)
 for f in $(files '\.rs$'); do
-  awk -v allow="$PUBLIC_ENGINE_CRATES" -v pfx="$ENGINE_PFX" -v feats="$NATIVE_FEATURES" -v f="$f" '
+  awk -v allow="$PUBLIC_ENGINE_CRATES $PUBLIC_ENGINE_CRATES_RETIRED" -v pfx="$ENGINE_PFX" -v feats="$NATIVE_FEATURES" -v f="$f" '
     BEGIN {
       n = split(allow, a, " "); for (i = 1; i <= n; i++) { u = a[i]; gsub(/-/, "_", u); ok[u] = 1 }
       m = split(feats, nf, " ")
@@ -481,6 +560,15 @@ for t in $DROPPED_TREES; do
 done
 for f in $DROPPED_FILES; do
   if grep -qxF "$f" "$LIST" || [ -e "$f" ]; then bad "dropped: $f exists (a file the cut removes)"; fi
+  case $f in *.rs) ;; *) continue ;; esac
+  # its `mod` line gone from its parent module with it
+  dm=$(basename "$f" .rs); dd=$(dirname "$f")
+  for pm in "$dd.rs" "$dd/mod.rs" "$dd/lib.rs" "$dd/main.rs"; do
+    [ -f "$pm" ] || continue
+    grep -nE "^[[:space:]]*(pub(\([a-z: ]+\))?[[:space:]]+)?mod[[:space:]]+$dm[[:space:]]*;" "$pm" | cut -d: -f1 | while IFS= read -r n; do
+      bad "dropped: $pm:$n: declares mod $dm, a file the cut removes"
+    done
+  done
 done
 grep -Ev '^vendor/|(^|/)CHANGELOG\.md$|^tools/(check-public-cut|public-cut)\.sh$' "$LIST" | awk -v refs="$DROPPED_REFS" -v trees="$DROPPED_TREES" -v dfiles="$DROPPED_FILES" '
   BEGIN {
@@ -566,7 +654,16 @@ text_base() {
   if [ -z "$sha" ]; then
     bad "text: $TEXT_BASE: not one full commit sha: record the previous host release's pre-cut commit (tools/README.md, \"The public cut\")"; return 1
   fi
-  if ! git merge-base --is-ancestor "$sha" HEAD 2>/dev/null; then
+  # the history the tree ships with: HEAD's, or, for a cut being made (tools/public-cut.sh
+  # --onto), the previous public cut's, which is the cut commit's only parent
+  if [ -n "${PUBLIC_CUT_ONTO:-}" ]; then
+    if ! onto=$(git rev-parse -q --verify "$PUBLIC_CUT_ONTO^{commit}" 2>/dev/null); then
+      bad "text: PUBLIC_CUT_ONTO: $PUBLIC_CUT_ONTO is not a commit here: fetch the previous release's public cut"; return 1
+    fi
+    if ! git merge-base --is-ancestor "$sha" "$onto" 2>/dev/null; then
+      bad "text: $TEXT_BASE: $sha is not the previous public cut $onto or in its history: record the cut a host last pulled (tools/README.md, \"The public cut\")"; return 1
+    fi
+  elif ! git merge-base --is-ancestor "$sha" HEAD 2>/dev/null; then
     bad "text: $TEXT_BASE: $sha is not an ancestor of HEAD: update it to the previous host release's pre-cut commit (tools/README.md, \"The public cut\")"; return 1
   fi
   # first-public mode: from the previous public cut's own tree, so every line it didn't publish
@@ -702,7 +799,7 @@ grep -Ev '^vendor/' "$LIST" | while IFS= read -r f; do
   printf '%s\n' "$f"
 done | LABEL_PATTERNS="$LABEL_PATTERNS" LABEL_PROSE_PATTERNS="$LABEL_PROSE_PATTERNS" ENGINE_PROSE_WORDS="$ENGINE_PROSE_WORDS" \
   ENGINE_CODES="$(grep -oE "e\\(\"$ENGINE_CODE[0-9]+\"" crates/base/src/errors/registry.rs 2>/dev/null | grep -oE "$ENGINE_CODE[0-9]+" | tr '\n' ' ')" \
-  ENGINE_PFX="$ENGINE_PFX" ENGINE_CAMEL="$ENGINE_CAMEL" ENGINE_CODE="$ENGINE_CODE" PUBLIC_ENGINE_CRATES="$PUBLIC_ENGINE_CRATES" \
+  ENGINE_PFX="$ENGINE_PFX" ENGINE_CAMEL="$ENGINE_CAMEL" ENGINE_CODE="$ENGINE_CODE" PUBLIC_ENGINE_CRATES="$PUBLIC_ENGINE_CRATES $PUBLIC_ENGINE_CRATES_RETIRED" \
   TEXT_EXCEPTIONS="$TEXT_EXCEPTIONS" awk '
   BEGIN {
     n = split(ENVIRON["LABEL_PATTERNS"], row, "\n"); for (i = 1; i <= n; i++) { k = index(row[i], "="); kind[i] = substr(row[i], 1, k - 1); rx[i] = substr(row[i], k + 1) }
@@ -710,8 +807,9 @@ done | LABEL_PATTERNS="$LABEL_PATTERNS" LABEL_PROSE_PATTERNS="$LABEL_PROSE_PATTE
     split(ENVIRON["ENGINE_CODES"], ec, " "); for (i in ec) known[ec[i]] = 1
     pfx = ENVIRON["ENGINE_PFX"]; camel = ENVIRON["ENGINE_CAMEL"]; code = ENVIRON["ENGINE_CODE"]
     nc = split(ENVIRON["PUBLIC_ENGINE_CRATES"], cr, " "); allowed = ""
-    for (i = 1; i <= nc; i++) { r = cr[i]; sub("^" pfx "-", "", r); allowed = allowed (allowed == "" ? "" : "|") r }
-    allowed_rx = pfx "[-_](" allowed ")(::[A-Za-z0-9_]+)*"
+    # the allowed crates under the prefix (the others are outside it)
+    for (i = 1; i <= nc; i++) { r = cr[i]; if (sub("^" pfx "-", "", r)) allowed = allowed (allowed == "" ? "" : "|") r }
+    allowed_rx = (allowed == "") ? "^$." : pfx "[-_](" allowed ")(::[A-Za-z0-9_]+)*"
   }
   {
     file = $0; ln = 0; md = (file ~ /\.md$/); exl = (file == ENVIRON["TEXT_EXCEPTIONS"])
@@ -734,7 +832,8 @@ done | LABEL_PATTERNS="$LABEL_PATTERNS" LABEL_PROSE_PATTERNS="$LABEL_PROSE_PATTE
       if (t ~ /^[ \t]*\| *P[0-9]+[a-z]? *\|/) sub(/\| *P[0-9]+[a-z]? *\|/, "|", t)
       # native engine type and method names in prose, code spans included (an engine type,
       # the prefix capitalised then a capital, or a path into a crate the cut removes): the
-      # reference model crates (PUBLIC_ENGINE_CRATES) are public and stay allowed, with any path
+      # reference model crates (PUBLIC_ENGINE_CRATES, and their earlier names) are public and stay
+      # allowed, with any path
       # into them
       if (t != "") { e = t; gsub(allowed_rx, "", e); if (e ~ (camel "[A-Z][A-Za-z0-9_]*") || e ~ (pfx "[-_][A-Za-z0-9_]+::") || (ENVIRON["ENGINE_PROSE_WORDS"] != "" && e ~ ENVIRON["ENGINE_PROSE_WORDS"])) print "check-public-cut: labels: " file ":" ln ": engine name in prose" }
       if (t != "") { gsub(/`[^`]*`/, "", t); for (i = 1; i <= m; i++) if (t ~ prx[i]) print "check-public-cut: labels: " file ":" ln ": " pkind[i] }
@@ -797,12 +896,13 @@ done | PUBLIC_REPO_NAMES="$PUBLIC_REPO_NAMES" awk '
 grep -Ev '^vendor/' "$LIST" | while IFS= read -r f; do
   [ -f "$f" ] || continue
   if grep -Iq . "$f" 2>/dev/null; then printf 'T %s\n' "$f"; else printf 'B %s\n' "$f"; fi
-done | PUBLIC_ENGINE_CRATES="$PUBLIC_ENGINE_CRATES" ENGINE_PFX="$ENGINE_PFX" ENGINE_CODE="$ENGINE_CODE" ENGINE_COUNTED="$ENGINE_COUNTED" awk '
+done | PUBLIC_ENGINE_CRATES="$PUBLIC_ENGINE_CRATES $PUBLIC_ENGINE_CRATES_RETIRED" ENGINE_PFX="$ENGINE_PFX" ENGINE_CODE="$ENGINE_CODE" ENGINE_COUNTED="$ENGINE_COUNTED" awk '
   BEGIN {
     pfx = ENVIRON["ENGINE_PFX"]; code = ENVIRON["ENGINE_CODE"]
     n = split(ENVIRON["PUBLIC_ENGINE_CRATES"], c, " "); crates = ""
-    for (i = 1; i <= n; i++) { r = c[i]; sub("^" pfx "-", "", r); crates = crates (crates == "" ? "" : "|") r }
-    crate_rx = pfx "[-_](" crates ")"
+    # the allowed crates under the prefix (the others are outside it)
+    for (i = 1; i <= n; i++) { r = c[i]; if (sub("^" pfx "-", "", r)) crates = crates (crates == "" ? "" : "|") r }
+    crate_rx = (crates == "") ? "^$." : pfx "[-_](" crates ")"
     ns = split(ENVIRON["ENGINE_COUNTED"], rows, "\n")
     for (i = 1; i <= ns; i++) {
       split(rows[i], x, "|"); sp[i] = x[1]; sl[i] = x[2]; sc[i] = x[3] + 0; seen[i] = 0
@@ -840,67 +940,6 @@ done | PUBLIC_ENGINE_CRATES="$PUBLIC_ENGINE_CRATES" ENGINE_PFX="$ENGINE_PFX" ENG
     if (bad_rows) print "check-public-cut: prefix: ENGINE_COUNTED: a row is not PATH|LITERAL|COUNT"
     for (i = 1; i <= ns; i++) if (seen[i] != sc[i]) print "check-public-cut: prefix: " sp[i] ": the counted literal " i " holds " seen[i] " time(s), the allowance is " sc[i]
   }' >> "$OUT"
-
-# The vendored engine, by the engine's private list (off until the tree exists; then the list
-# must be supplied, and its sha256 must be the README's line). Never a literal printed.
-FBL=${MPC_ENGINE_FORMAT_BYTES_FILE:-}
-fb_sha() { if command -v sha256sum > /dev/null 2>&1; then sha256sum "$1" | awk '{ print $1 }'; elif command -v shasum > /dev/null 2>&1; then shasum -a 256 "$1" | awk '{ print $1 }'; else echo none; fi; }
-if [ ! -d "$ENGINE_TREE" ]; then
-  [ -z "$FBL" ] || echo "check-public-cut (note): a format-bytes list is supplied and there is no $ENGINE_TREE: not used"
-elif [ -z "$FBL" ] || [ ! -f "$FBL" ] || [ ! -r "$FBL" ]; then
-  bad "prefix: $ENGINE_TREE: no format-bytes list supplied (MPC_ENGINE_FORMAT_BYTES_FILE): the vendored engine can't be checked"
-else
-  FBS=$(fb_sha "$FBL")
-  RL=$(grep -cE '^[[:space:]]*`?[0-9a-f]{64}`?[[:space:]]*$' "$VENDOR_README" 2>/dev/null || true)
-  RS=$(grep -E '^[[:space:]]*`?[0-9a-f]{64}`?[[:space:]]*$' "$VENDOR_README" 2>/dev/null | tr -d ' \t`' | head -1)
-  if [ "${RL:-0}" != 1 ]; then
-    bad "prefix: $VENDOR_README holds ${RL:-0} bare sha256 line(s), not one: the format-bytes list can't be checked"
-  elif [ "$FBS" != "$RS" ]; then
-    bad "prefix: the supplied format-bytes list's sha256 $FBS is not $VENDOR_README's"
-  else
-    FBG=$(mktemp)
-    echo "check-public-cut (note): format-bytes list sha256 $FBS: $(awk -F'\t' '$1 == "literal"' "$FBL" | wc -l | tr -d ' ') literal row(s), $(awk -F'\t' '$1 == "golden"' "$FBL" | wc -l | tr -d ' ') golden(s)"
-    awk -F'\t' '!/^[ \t]*(#|$)/ && !($1 == "golden" && NF == 3) && !($1 == "literal" && NF == 4 && $3 ~ /^[0-9]+$/) { print "check-public-cut: prefix: the format-bytes list: row " NR " is unreadable" }' "$FBL" >> "$OUT"
-    # the goldens: each listed file present with its hash
-    awk -F'\t' '!/^[ \t]*(#|$)/ && $1 == "golden" && NF == 3 { print $2 "\t" $3 }' "$FBL" | while IFS='	' read -r gp gh; do
-      g=$ENGINE_TREE/$gp
-      if [ ! -f "$g" ]; then bad "prefix: the format-bytes list: golden $g is missing"
-      else [ "$(fb_sha "$g")" = "$gh" ] || bad "prefix: the format-bytes list: golden $g has another hash"; printf '%s\n' "$g" >> "$FBG"; fi
-    done
-    find "$ENGINE_TREE" -type f | LC_ALL=C sort | while IFS= read -r f; do
-      if grep -qxF "$f" "$FBG"; then printf 'G %s\n' "$f"
-      elif grep -Iq . "$f" 2>/dev/null || [ ! -s "$f" ]; then printf 'T %s\n' "$f"
-      else printf 'B %s\n' "$f"; fi
-    done | awk -v fb="$FBL" -v tree="$ENGINE_TREE/" -v pfx="$ENGINE_PFX" '
-      BEGIN {
-        while ((getline row < fb) > 0) {
-          if (row ~ /^[ \t]*(#|$)/) continue
-          n = split(row, x, "\t")
-          if (x[1] == "literal" && n == 4 && x[3] ~ /^[0-9]+$/) { k++; lp[k] = tree x[2]; lt[k] = x[4]; lc[k] = x[3] + 0; seen[k] = 0 }
-        }
-        close(fb)
-      }
-      {
-        kind = substr($0, 1, 1); file = substr($0, 3)
-        if (index(tolower(substr(file, length(tree) + 1)), pfx)) print "check-public-cut: prefix: " file ": an engine-prefixed name in the file name"
-        if (kind == "G") next
-        if (kind == "B") {
-          cmd = "LC_ALL=C grep -aic " pfx " \"" file "\""; c = 0
-          if ((cmd | getline c) > 0 && c + 0 > 0) print "check-public-cut: prefix: " file ": the prefix in a binary file the list does not name"
-          close(cmd); next
-        }
-        ln = 0
-        while ((getline line < file) > 0) {
-          ln++
-          for (i = 1; i <= k; i++) if (lp[i] == file) while ((p = index(line, lt[i])) > 0) { seen[i]++; line = substr(line, 1, p - 1) " " substr(line, p + length(lt[i])) }
-          if (index(tolower(line), pfx)) print "check-public-cut: prefix: " file ":" ln ": an engine-prefixed name the format-bytes list does not hold"
-        }
-        close(file)
-      }
-      END { for (i = 1; i <= k; i++) if (seen[i] != lc[i]) print "check-public-cut: prefix: the format-bytes list: a literal in " lp[i] " is there " seen[i] " time(s), the list says " lc[i] }' >> "$OUT"
-    rm -f "$FBG"
-  fi
-fi
 
 # ---- private --------------------------------------------------------------------------------
 if [ -f tools/check-private.sh ]; then

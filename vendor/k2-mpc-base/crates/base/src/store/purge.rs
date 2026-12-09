@@ -187,12 +187,26 @@ impl PurgeCounts {
     }
 }
 
+/// The plant `native-rows-redacted` (a native build's test plant; never otherwise).
+#[cfg(feature = "native")]
+fn native_rows_redacted() -> bool {
+    super::native::planted(super::native::NativePlant::NativeRowsRedacted)
+}
+
 /// Without the native engine: never planted.
+#[cfg(not(feature = "native"))]
 fn native_rows_redacted() -> bool {
     false
 }
 
+/// The plant `native-snapshot-written` (a native build's test plant; never otherwise).
+#[cfg(feature = "native")]
+fn native_snapshot_written() -> bool {
+    super::native::planted(super::native::NativePlant::NativeSnapshotWritten)
+}
+
 /// Without the native engine: never planted.
+#[cfg(not(feature = "native"))]
 fn native_snapshot_written() -> bool {
     false
 }

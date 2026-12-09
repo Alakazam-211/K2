@@ -214,6 +214,7 @@ fn open_file_refuses_another_engines_doc() {
         .open_file(Arc::new(MD), &key("b.md"), &ws.join("b.md"), &ws)
         .err()
         .expect("a doc stamped by another engine must not load");
+    #[cfg(not(feature = "native"))]
     {
         assert_eq!(
             e,
@@ -227,6 +228,12 @@ fn open_file_refuses_another_engines_doc() {
             ("MPC-E169", exit::STORE)
         );
     }
+    #[cfg(feature = "native")]
+    assert_eq!(
+        (e.report().id(), e.report().exit()),
+        ("MPC-E503", exit::STORE),
+        "{e:?}"
+    );
     assert!(mgr.get(&key("b.md")).is_none());
     assert_eq!(std::fs::read_to_string(ws.join("b.md")).unwrap(), TEXT);
     mgr.release().unwrap();

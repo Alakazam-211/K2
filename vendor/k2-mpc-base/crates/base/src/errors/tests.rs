@@ -1033,6 +1033,8 @@ fn every_live_id_has_a_path() {
     seen.insert(meta.refusal.unwrap().id());
     // a change whose reply was lost: the JS client's own (client/src/wire.ts), no kit path
     seen.insert("MPC-E000");
+    // a server too old for live editing: the JS client's own too (a welcome below its minWire)
+    seen.insert("MPC-E118");
     // exact replace and pack verbs: produced by run_tool (the integration test reaches them)
     seen.extend(["MPC-E125", "MPC-E126", "MPC-E127"]);
     // a grid verb's exit 4 (an unknown or deleted element): produced by run_tool on a table

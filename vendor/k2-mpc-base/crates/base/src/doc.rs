@@ -151,6 +151,27 @@ pub enum DocError {
     /// The doc holds something the kit never writes (a bug or a damaged store).
     #[error("the doc's state is malformed: {0}")]
     Malformed(String),
+    /// A refusal of the native engine (feature `native`), by its stable
+    /// code (as `MPCE-E199`) with its message (IDs, offsets and counts only). Where the kit
+    /// already has an error that means the same (`kit`), a host sees that error's id with
+    /// `details.engine_code` (one meaning, one host-visible id); otherwise the code itself
+    /// (`MPC-E161 engine_unlisted` until the kit's registry lists it).
+    #[cfg(feature = "native")]
+    #[error("{message} ({code})")]
+    Engine {
+        code: &'static str,
+        message: String,
+        kit: Option<Box<DocError>>,
+        /// The engine's own next step for this refusal (`Refusal::next_step`): a code the
+        /// kit's registry doesn't list (`MPC-E161`) carries it in `details.engine_next_step`,
+        /// so none arrives without one.
+        next_step: Option<&'static str>,
+        /// What the kit adds to the report's details, by name, beside the engine's code: the
+        /// part of a catch-up answer a decode refusal names (`part`, its index in the whole
+        /// answer), or why an outbound frame was refused (`cause`, and for a causal limit
+        /// `limit`, `value` and `max`). Empty for most refusals.
+        details: Vec<(&'static str, crate::errors::Value)>,
+    },
     /// This replica refused a frame the host relayed as a merge that isn't a fold
     /// (`MPCE-E995` from the host, not from a peer): its engine is behind the host's. Nothing
     /// was applied. Error id `MPC-E163`.
@@ -235,6 +256,35 @@ impl Edit {
     }
 }
 
+/// The engine a new doc runs on (feature `native`: the native engine is a Beta, off by
+/// default).
+#[cfg(feature = "native")]
+#[derive(Clone)]
+pub enum EngineChoice {
+    /// Yrs, the kit's engine.
+    Yrs,
+    /// The native engine, with the doc's equivocation-digest key and its store
+    /// secret: the host's, per doc, kept outside the kit's store ([`crate::NativeKeys`], which
+    /// converts into this). Neither is ever printed or sent.
+    Native {
+        digest_key: [u8; 32],
+        /// The doc's store secret: required. Tests pass an explicit one.
+        store_secret: crate::StoreSecret,
+    },
+}
+
+#[cfg(feature = "native")]
+impl std::fmt::Debug for EngineChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            EngineChoice::Yrs => f.write_str("Yrs"),
+            EngineChoice::Native { .. } => {
+                f.write_str("Native { digest_key: .., store_secret: .. }")
+            }
+        }
+    }
+}
+
 /// A doc on a pack's schema, on its engine (Yrs, and with feature `native` the native engine,
 /// chosen by `EngineChoice`).
 pub struct Doc {
@@ -278,6 +328,21 @@ fn check_schema(schema: &Schema) -> Result<(), DocError> {
     Ok(())
 }
 
+/// The engine choice against the file type, where the kit decides a doc's engine: the native
+/// engine takes text roots only. A list or map root stays on Yrs until lists get the engine's
+/// placement rules ([`DocError::RootKindNotNative`], the first such root).
+#[cfg(feature = "native")]
+fn check_engine(schema: &Schema, choice: &EngineChoice) -> Result<(), DocError> {
+    if let EngineChoice::Native { .. } = choice {
+        crate::engine::native_roots(schema)?;
+    }
+    Ok(())
+}
+
+/// A native doc's pending engine records and each one's change position ([`Doc::native_pending`]).
+#[cfg(feature = "native")]
+pub(crate) type NativePending = (Vec<Vec<u8>>, Vec<Option<u64>>);
+
 /// A copy maker for one doc ([`Doc::copier`]): a check that walks a copy of the doc makes it
 /// off the session's lock from what it took under the lock.
 pub(crate) struct DocCopier {
@@ -288,6 +353,8 @@ pub(crate) struct DocCopier {
 /// What a copy is made from: a Yrs doc's encoded state; a native doc's records and keys.
 enum CopyFrom {
     Yrs(Vec<u8>),
+    #[cfg(feature = "native")]
+    Native(Box<crate::engine::NativeCopier>),
 }
 
 impl DocCopier {
@@ -299,6 +366,8 @@ impl DocCopier {
                 self.schema,
                 &state,
             )?)))),
+            #[cfg(feature = "native")]
+            CopyFrom::Native(c) => Ok(DocCopy(Copied::Native(Box::new((*c).load()?)))),
         }
     }
 }
@@ -309,6 +378,8 @@ pub(crate) struct DocCopy(Copied);
 
 enum Copied {
     Yrs(Box<Doc>),
+    #[cfg(feature = "native")]
+    Native(Box<crate::engine::NativeCopy>),
 }
 
 /// What a provenance build reads of a doc (the session's `prov_from`): the live doc, or a copy.
@@ -339,18 +410,24 @@ impl BlameSource for DocCopy {
     fn blame_runs(&self, root: &str) -> Result<Vec<BlameRun>, DocError> {
         match &self.0 {
             Copied::Yrs(d) => d.blame_runs(root),
+            #[cfg(feature = "native")]
+            Copied::Native(c) => c.blame_runs(root),
         }
     }
 
     fn units(&self) -> crate::engine::Units {
         match &self.0 {
             Copied::Yrs(d) => d.units(),
+            #[cfg(feature = "native")]
+            Copied::Native(c) => c.units(),
         }
     }
 
     fn max_clock(&self) -> u64 {
         match &self.0 {
             Copied::Yrs(d) => d.max_clock(),
+            #[cfg(feature = "native")]
+            Copied::Native(c) => c.max_clock(),
         }
     }
 }
@@ -410,6 +487,37 @@ impl Doc {
             d.inner.apply_trusted(u)?;
         }
         Ok(d)
+    }
+
+    /// A native doc from what the kit's store holds (feature `native`): the engine's own record
+    /// load of doc `id`'s engine store ([`crate::store::DocStore::put_native_store`]), under its
+    /// writer's config, with `choice`'s keys. No log entry is replayed and nothing is relayed;
+    /// S is what the store's last S record set. `choice` must be [`EngineChoice::Native`]: a Yrs
+    /// doc loads with [`Doc::from_store`].
+    #[cfg(feature = "native")]
+    // called by the rows today; the session's native wiring (with the sync daemon) calls it
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn from_native_store(
+        schema: Schema,
+        choice: EngineChoice,
+        store: std::sync::Arc<crate::store::DocStore>,
+        id: crate::store::DocId,
+    ) -> Result<Self, DocError> {
+        check_schema(&schema)?;
+        check_engine(&schema, &choice)?;
+        let EngineChoice::Native {
+            digest_key,
+            store_secret,
+        } = choice
+        else {
+            return Err(DocError::Load(
+                "a Yrs doc loads from its log (Doc::from_store)".into(),
+            ));
+        };
+        Ok(Self {
+            inner: Engine::from_native_store(&schema, digest_key, store_secret, store, id)?,
+            schema,
+        })
     }
 
     /// Every root's content as plain data, in schema order. Fails only on a malformed doc.
@@ -617,6 +725,10 @@ impl Doc {
     /// kit's sync calls with `MPC-E166`, any decoder as malformed), and it always returns.
     #[deprecated(note = "use try_state_vector (typed) or state_vector_parts")]
     pub fn state_vector(&self) -> Vec<u8> {
+        #[cfg(feature = "native")]
+        if self.single_writer_native() {
+            return kessel_crdt::codec::format::WIRE_MAGIC.to_vec();
+        }
         self.inner.state_vector()
     }
 
@@ -640,9 +752,21 @@ impl Doc {
         self.inner.state_vector_parts()
     }
 
+    /// Whether this is a native doc in the engine's single-writer mode: one a store holds or a
+    /// session opens (never one built in memory by a relay).
+    #[cfg(feature = "native")]
+    fn single_writer_native(&self) -> bool {
+        self.inner.native().is_some_and(|d| d.single_writer())
+            && !crate::beta_plant::planted("vector-of-single-writer")
+    }
+
     /// The typed refusal of a sync vector for a native doc in the single-writer mode
     /// ([`DocError::NativeOneReplica`]); any other doc passes.
     fn single_writer_refused(&self) -> Result<(), DocError> {
+        #[cfg(feature = "native")]
+        if self.single_writer_native() {
+            return Err(DocError::NativeOneReplica);
+        }
         Ok(())
     }
 
@@ -668,6 +792,16 @@ impl Doc {
     /// Nothing is decoded. A Yrs doc passes.
     #[cfg(feature = "untrusted-wire")]
     fn one_replica(&self, bytes: &[u8]) -> Result<(), DocError> {
+        #[cfg(feature = "native")]
+        if self.is_native() && !crate::beta_plant::planted("sync-path-open") {
+            let native_wire = bytes.starts_with(&kessel_crdt::codec::format::WIRE_MAGIC)
+                || crate::beta_plant::planted("yjs-decoded-as-native");
+            return Err(if native_wire {
+                DocError::NativeOneReplica
+            } else {
+                DocError::NativeNoYjs
+            });
+        }
         let _ = bytes;
         Ok(())
     }
@@ -835,6 +969,8 @@ impl Doc {
         }
         match &mut self.inner {
             Engine::Yrs(y) => y.edit_as_supplied(client, edits, texts),
+            #[cfg(feature = "native")]
+            Engine::Native(_) => unreachable!("a native doc returned above"),
         }
     }
 
@@ -843,6 +979,8 @@ impl Doc {
     pub(crate) fn text_cache_bytes_for_tests(&self) -> usize {
         match &self.inner {
             Engine::Yrs(y) => y.text_cache_bytes_for_tests(),
+            #[cfg(feature = "native")]
+            Engine::Native(_) => 0,
         }
     }
 
@@ -852,6 +990,8 @@ impl Doc {
     pub(crate) fn set_session_texts(&mut self, on: bool) {
         match &mut self.inner {
             Engine::Yrs(y) => y.set_session_texts(on),
+            #[cfg(feature = "native")]
+            Engine::Native(_) => {}
         }
     }
 
@@ -942,6 +1082,20 @@ impl Doc {
         self.yrs_only_mut().corrupt_text_cache(root, text);
     }
 
+    /// Test builds only (feature `native`): a native doc's memory takes a change its records
+    /// never get ([`crate::engine::NativeDoc::rewrite_unrecorded_for_tests`]).
+    #[cfg(all(test, feature = "native"))]
+    pub(crate) fn rewrite_unrecorded_for_tests(
+        &mut self,
+        root: &str,
+        by: ClientId,
+    ) -> Result<(), DocError> {
+        self.inner
+            .native_mut()
+            .expect("a native doc")
+            .rewrite_unrecorded_for_tests(root, by)
+    }
+
     /// How many clock units `client` has inserted into this doc: a change by `client`
     /// occupies the clocks between this before it and this after it (blame's index).
     pub(crate) fn clock_of(&self, client: ClientId) -> u64 {
@@ -959,7 +1113,14 @@ impl Doc {
         self.inner.units()
     }
 
+    /// Whether the doc runs on the native engine (always false without feature `native`).
+    #[cfg(feature = "native")]
+    pub(crate) fn is_native(&self) -> bool {
+        self.inner.native().is_some()
+    }
+
     /// Whether the doc runs on the native engine: never, without feature `native`.
+    #[cfg(not(feature = "native"))]
     pub(crate) fn is_native(&self) -> bool {
         false
     }
@@ -969,10 +1130,319 @@ impl Doc {
     /// its encoded state; a native doc's, its records under its own keys, by the engine's own
     /// load in the single-writer mode ([`crate::engine::NativeDoc::copier`]): no relay.
     pub(crate) fn copier(&self) -> Result<DocCopier, DocError> {
+        #[cfg(feature = "native")]
+        if let Some(n) = self
+            .inner
+            .native()
+            .filter(|_| !crate::beta_plant::planted("copy-via-yrs"))
+        {
+            return Ok(DocCopier {
+                schema: self.schema,
+                from: CopyFrom::Native(Box::new(n.copier()?)),
+            });
+        }
         Ok(DocCopier {
             schema: self.schema,
             from: CopyFrom::Yrs(self.encode_state()?),
         })
+    }
+
+    /// A new, empty doc on the native engine under `keys`, whose engine records stay in memory
+    /// until the host writes them with the doc ([`Doc::native_first_records`], then
+    /// [`Doc::bind_native_store`]): the native import's one transaction. Text roots only
+    /// ([`DocError::RootKindNotNative`]). Returns the doc and the position its first cut stands
+    /// for.
+    #[cfg(feature = "native")]
+    pub(crate) fn new_native_detached(
+        schema: Schema,
+        keys: crate::NativeKeys,
+    ) -> Result<(Self, u64), DocError> {
+        check_schema(&schema)?;
+        let EngineChoice::Native {
+            digest_key,
+            store_secret,
+        } = EngineChoice::from(keys)
+        else {
+            unreachable!("native keys choose the native engine")
+        };
+        crate::engine::native_roots(&schema)?;
+        let (d, base) = crate::engine::NativeDoc::new_detached(&schema, digest_key, store_secret)?;
+        Ok((
+            Self {
+                inner: Engine::Native(d),
+                schema,
+            },
+            base,
+        ))
+    }
+
+    /// Whether a live instance other than this doc's holds it open in its store (a native doc
+    /// a store holds; `false` otherwise): an engine switch waits for it.
+    #[cfg(feature = "native")]
+    pub(crate) fn native_open_elsewhere(&self) -> bool {
+        self.inner.native().is_some_and(|d| d.open_elsewhere())
+    }
+
+    /// The native adapter's own view of this doc (`None` on Yrs).
+    #[cfg(feature = "native")]
+    fn native_doc(&self) -> Result<&crate::engine::NativeDoc, DocError> {
+        self.inner
+            .native()
+            .ok_or_else(|| DocError::Malformed("a Yrs doc has no engine records".into()))
+    }
+
+    #[cfg(feature = "native")]
+    fn native_doc_mut(&mut self) -> Result<&mut crate::engine::NativeDoc, DocError> {
+        self.inner
+            .native_mut()
+            .ok_or_else(|| DocError::Malformed("a Yrs doc has no engine records".into()))
+    }
+
+    /// A doc made by [`Doc::new_native_detached`]: every record it holds, in order, for the
+    /// host's first write of them.
+    #[cfg(feature = "native")]
+    pub(crate) fn native_first_records(&self) -> Result<Vec<Vec<u8>>, DocError> {
+        Ok(self.native_doc()?.first_records())
+    }
+
+    /// How many of [`Doc::native_first_records`], from the first, are the doc's cut.
+    #[cfg(feature = "native")]
+    pub(crate) fn native_first_cut(&self) -> Result<usize, DocError> {
+        Ok(self.native_doc()?.first_cut())
+    }
+
+    /// Cut a doc whose engine records are in memory again, after the changes it took: its
+    /// records become the cut alone (a checkpoint of its text), as a new stored native doc's
+    /// first generation is. Returns the position the cut stands for. Switching a doc's engine
+    /// ends its native target so.
+    #[cfg(feature = "native")]
+    pub(crate) fn native_recut_detached(&mut self) -> Result<u64, DocError> {
+        self.native_doc_mut()?.recut_detached()
+    }
+
+    /// A new, empty native doc on this native doc's schema and under its keys, its records in
+    /// memory ([`Doc::new_native_detached`]), with the position its cut stands for.
+    #[cfg(feature = "native")]
+    pub(crate) fn native_detached_like(&self) -> Result<(Doc, u64), DocError> {
+        let (d, base) = self.native_doc()?.keyed().new_detached()?;
+        Ok((
+            Doc {
+                inner: Engine::Native(d),
+                schema: self.schema,
+            },
+            base,
+        ))
+    }
+
+    /// A native doc from its engine records in memory (record 0 its header), under `keys`:
+    /// the engine's own record load of them, with nothing read from or written to a store
+    /// (the old copy a switch parked, as a revert decodes it). `writer` is the encoded writer's
+    /// config they were written under, `base` the position their cut stands for and `cut` how
+    /// many of them are the cut.
+    #[cfg(feature = "native")]
+    #[cfg_attr(not(test), allow(dead_code))] // a revert's decode of the parked copy calls it
+    pub(crate) fn native_from_records(
+        schema: Schema,
+        keys: crate::NativeKeys,
+        records: &[Vec<u8>],
+        writer: &[u8],
+        base: u64,
+        cut: usize,
+    ) -> Result<Self, DocError> {
+        check_schema(&schema)?;
+        crate::engine::native_roots(&schema)?;
+        let EngineChoice::Native {
+            digest_key,
+            store_secret,
+        } = EngineChoice::from(keys)
+        else {
+            unreachable!("native keys choose the native engine")
+        };
+        let d = crate::engine::NativeDoc::load_detached(
+            &schema,
+            digest_key,
+            store_secret,
+            records,
+            writer,
+            base,
+            cut,
+        )?;
+        Ok(Self {
+            inner: Engine::Native(d),
+            schema,
+        })
+    }
+
+    /// [`Doc::native_from_records`] under this native doc's own keys: a decode of exactly the
+    /// records it is about to have written.
+    #[cfg(feature = "native")]
+    pub(crate) fn native_from_records_like(
+        &self,
+        records: &[Vec<u8>],
+        writer: &[u8],
+        base: u64,
+        cut: usize,
+    ) -> Result<Self, DocError> {
+        let d = self
+            .native_doc()?
+            .keyed()
+            .load_records(records, writer, base, cut)?;
+        Ok(Self {
+            inner: Engine::Native(d),
+            schema: self.schema,
+        })
+    }
+
+    /// The key the doc's generation row is sealed with in its store: what a commit of its
+    /// records passes the store.
+    #[cfg(feature = "native")]
+    pub(crate) fn native_gens_key(&self) -> Result<crate::store::GensKey, DocError> {
+        Ok(self.native_doc()?.gens_key())
+    }
+
+    /// The engine config the doc's records are written under, encoded for the store.
+    #[cfg(feature = "native")]
+    pub(crate) fn native_writer_config(&self) -> Result<Vec<u8>, DocError> {
+        Ok(self.native_doc()?.writer_config())
+    }
+
+    /// The doc's changes in total: the apply position of the last change it took.
+    #[cfg(feature = "native")]
+    pub(crate) fn native_changes(&self) -> Result<u64, DocError> {
+        Ok(self.native_doc()?.changes())
+    }
+
+    /// The host wrote the doc's first records as doc `id`'s generation `gen`: the doc reads
+    /// them from the store from now on.
+    #[cfg(feature = "native")]
+    pub(crate) fn bind_native_store(
+        &mut self,
+        store: std::sync::Arc<crate::store::DocStore>,
+        id: crate::store::DocId,
+        gen: crate::store::NativeGen,
+    ) -> Result<(), DocError> {
+        self.native_doc_mut()?.bind_store(store, id, gen);
+        Ok(())
+    }
+
+    /// The engine records the host's next commit writes, with each one's change position
+    /// (`None`: no change of its own), in order ([`crate::store::DocStore::commit_native_changes_with`]).
+    #[cfg(feature = "native")]
+    pub(crate) fn native_pending(&self) -> Result<NativePending, DocError> {
+        let d = self.native_doc()?;
+        Ok((d.pending_records(), d.pending_positions()))
+    }
+
+    /// The generation a native doc last saw its store hold: what its pending records are made
+    /// on, the host's commit of them names it as expected.
+    #[cfg(feature = "native")]
+    pub(crate) fn native_stored_gen(&self) -> Result<crate::store::NativeGen, DocError> {
+        self.native_doc()?
+            .stored_gen()
+            .ok_or_else(|| DocError::Malformed("a native doc no store holds".into()))
+    }
+
+    /// The host's commit wrote the pending records: the store now holds generation `gen`.
+    #[cfg(feature = "native")]
+    pub(crate) fn native_committed(
+        &mut self,
+        gen: crate::store::NativeGen,
+    ) -> Result<(), DocError> {
+        self.native_doc_mut()?.committed(gen)
+    }
+
+    /// Whether a native doc is due a cut, and why, with its changes since its last cut
+    /// (the adapter's due check: O(1), it cuts nothing); `None` on Yrs and when nothing is due.
+    #[cfg(feature = "native")]
+    pub(crate) fn native_cut_due(&self) -> Option<(crate::session::CutDue, u64)> {
+        let d = self.inner.native()?;
+        d.due_for_cut().map(|due| (due, d.changes_since_cut()))
+    }
+
+    /// A native doc's changes since its last cut (0 on Yrs).
+    #[cfg(feature = "native")]
+    pub(crate) fn native_changes_since_cut(&self) -> u64 {
+        self.inner
+            .native()
+            .map_or(0, crate::engine::NativeDoc::changes_since_cut)
+    }
+
+    /// The cut queue's job on a native doc (the adapter's idle cut): a cut when there is a change
+    /// since its last one, the generation its store then holds; `None` when there is none.
+    #[cfg(feature = "native")]
+    pub(crate) fn native_cut(
+        &mut self,
+    ) -> Result<Option<crate::store::NativeGen>, crate::engine::CutError> {
+        self.native_doc_mut()?.cut_at_idle()
+    }
+
+    /// A clean unload's cut of a native doc (the adapter's unload cut), as [`Doc::native_cut`].
+    #[cfg(feature = "native")]
+    pub(crate) fn native_unload_cut(
+        &mut self,
+    ) -> Result<Option<crate::store::NativeGen>, crate::engine::CutError> {
+        self.native_doc_mut()?.cut_on_unload()
+    }
+
+    /// The generation a native doc's store holds for it, as the doc reads it (`None` on Yrs or
+    /// a doc no store holds).
+    #[cfg(all(test, feature = "native"))]
+    pub(crate) fn native_gen(&self) -> Option<crate::store::NativeGen> {
+        self.inner.native()?.stored_gen()
+    }
+
+    /// The engine's heap figure for a native doc (`Meter::heap_bytes`; `None` on Yrs).
+    #[cfg(all(test, feature = "native"))]
+    pub(crate) fn native_heap_bytes(&self) -> Option<u64> {
+        self.inner
+            .native()
+            .map(crate::engine::NativeDoc::heap_bytes)
+    }
+
+    /// The codec limits a native doc's records are written under (`None` on Yrs): the engine's
+    /// defaults for every doc the kit makes (it never changes them).
+    #[cfg(feature = "native")]
+    pub(crate) fn native_limits(&self) -> Option<kessel_crdt::codec::Limits> {
+        self.inner.native().map(crate::engine::NativeDoc::limits)
+    }
+
+    /// Erase every deleted element of a native doc's text, as `by` (a session's purge,
+    /// the adapter's purge of the deleted text): `false` when nothing is deleted.
+    #[cfg(feature = "native")]
+    pub(crate) fn native_purge_deleted(&mut self, by: ClientId) -> Result<bool, DocError> {
+        self.native_doc_mut()?.erase_deleted(by)
+    }
+
+    /// The content bytes a native doc holds, live and deleted (the engine's `doc_bytes`).
+    #[cfg(feature = "native")]
+    pub(crate) fn native_doc_bytes(&self) -> Result<u64, DocError> {
+        Ok(self.native_doc()?.doc_bytes())
+    }
+
+    /// A native doc's engine adapter (its pending purge, for the host's commit).
+    #[cfg(feature = "native")]
+    pub(crate) fn native_engine(&self) -> Result<&crate::engine::NativeDoc, DocError> {
+        self.native_doc()
+    }
+
+    /// Give a native doc the host's cut cadence (`Config::native_cut_cadence`); nothing on Yrs.
+    #[cfg(feature = "native")]
+    pub(crate) fn set_native_cut_cadence(&mut self, c: crate::session::CutCadence) {
+        // the plant: the doc keeps the cadence it was made with, not the host's
+        if crate::beta_plant::planted("cadence-not-taken") {
+            return;
+        }
+        if let Some(d) = self.inner.native_mut() {
+            d.set_cut_cadence(c);
+        }
+    }
+
+    /// Test builds only: a native doc's cut cadence; `None` on Yrs.
+    #[cfg(all(test, feature = "native"))]
+    pub(crate) fn native_cut_cadence(&self) -> Option<crate::session::CutCadence> {
+        self.inner
+            .native()
+            .map(crate::engine::NativeDoc::cut_cadence)
     }
 
     /// How the doc's engine numbers what a change inserts ([`crate::engine::IdOrder`]): the
@@ -1023,6 +1493,22 @@ impl Doc {
         self.inner.catch_up_from(&from.inner)
     }
 
+    /// Test builds only: a doc on `inner` as it is (the rows of list and map roots on the native
+    /// engine: a native doc under the structured root rule, which no real open makes).
+    #[cfg(all(test, feature = "native"))]
+    pub(crate) fn on_engine_for_tests(schema: Schema, inner: Engine) -> Self {
+        Self { inner, schema }
+    }
+
+    /// The native doc this doc is (feature `native`), `None` on Yrs.
+    #[cfg(feature = "native")]
+    // called by the replica side's rows today; the session's native wiring (with the sync
+    // daemon) calls it
+    #[allow(dead_code)]
+    pub(crate) fn native(&self) -> Option<&crate::engine::NativeDoc> {
+        self.inner.native()
+    }
+
     #[cfg(test)]
     pub(crate) fn engine(&self) -> &crate::engine::YrsDoc {
         self.yrs_only()
@@ -1040,6 +1526,10 @@ impl Doc {
     /// vector, each agent's next seq). Test-only.
     #[cfg(feature = "conformance")]
     pub(crate) fn state_clocks(&self) -> Vec<(ClientId, u64)> {
+        #[cfg(feature = "native")]
+        if let Some(n) = self.inner.native() {
+            return n.state_clocks();
+        }
         self.yrs_only()
             .state_clocks()
             .into_iter()
@@ -1050,6 +1540,10 @@ impl Doc {
     /// What this doc has past `clocks`, a state it has seen. Test-only.
     #[cfg(feature = "conformance")]
     pub(crate) fn events_since(&self, clocks: &[(ClientId, u64)]) -> Result<Vec<u8>, DocError> {
+        #[cfg(feature = "native")]
+        if self.inner.native().is_some() {
+            return Err(DocError::NativeOneReplica);
+        }
         let mut c32 = Vec::with_capacity(clocks.len());
         for &(c, k) in clocks {
             let k = u32::try_from(k)
@@ -1063,6 +1557,10 @@ impl Doc {
     /// skips ahead of a client's history. Test-only.
     #[cfg(feature = "conformance")]
     pub(crate) fn deliver_local(&mut self, update: &[u8]) -> Result<(), DocError> {
+        #[cfg(feature = "native")]
+        if self.inner.native().is_some() {
+            return Err(DocError::NativeOneReplica);
+        }
         self.yrs_only_mut().deliver_local(update)
     }
 
@@ -1070,6 +1568,13 @@ impl Doc {
     /// engine its records, with its digest key (the engine's own load). Test-only.
     #[cfg(feature = "conformance")]
     pub(crate) fn reloaded(&self) -> Result<Doc, DocError> {
+        #[cfg(feature = "native")]
+        if let Some(n) = self.inner.native() {
+            return Ok(Doc {
+                schema: self.schema,
+                inner: crate::engine::Engine::Native(n.reload()?),
+            });
+        }
         Doc::load(self.schema, &self.encode_state()?)
     }
 
@@ -1077,6 +1582,11 @@ impl Doc {
     /// the engine applied it. `false` on a doc on Yrs (no such hook there).
     #[cfg(feature = "conformance")]
     pub(crate) fn fail_next_apply(&mut self) -> bool {
+        #[cfg(feature = "native")]
+        if let Some(n) = self.inner.native_mut() {
+            n.fail_next_apply();
+            return true;
+        }
         false
     }
 
@@ -1084,6 +1594,10 @@ impl Doc {
     /// `None` on Yrs.
     #[cfg(feature = "conformance")]
     pub(crate) fn reopens(&self) -> Option<u32> {
+        #[cfg(feature = "native")]
+        if let Some(n) = self.inner.native() {
+            return Some(n.reopens());
+        }
         None
     }
 
@@ -1134,6 +1648,56 @@ impl Doc {
         }
         // an offset inside a surrogate pair, or past the end, is not a position of the text
         Ok((n16 == at16).then_some(byte))
+    }
+
+    /// On the native engine: a relative position at byte offset `at` of text root `root`
+    /// (the engine's own), stuck to the character after it (`right`) or before it. `None`
+    /// when `at` isn't a character boundary or there is no character on that side.
+    /// Test-only.
+    #[cfg(all(feature = "conformance", feature = "native"))]
+    pub(crate) fn native_rel_pos(
+        &self,
+        root: &str,
+        at: usize,
+        right: bool,
+    ) -> Result<Option<kessel_crdt::text::RelPos>, DocError> {
+        let text = self.text(root)?;
+        if at > text.len() || !text.is_char_boundary(at) {
+            return Ok(None);
+        }
+        self.native_doc()?.rel_pos(root, at, right)
+    }
+
+    /// On the native engine: where `pos` is now, as a byte offset of text root `root`.
+    /// Test-only.
+    #[cfg(all(feature = "conformance", feature = "native"))]
+    pub(crate) fn native_resolve(
+        &self,
+        root: &str,
+        pos: &kessel_crdt::text::RelPos,
+    ) -> Result<Option<usize>, DocError> {
+        self.native_doc()?.resolve_rel(root, pos)
+    }
+
+    /// On the native engine: purge byte range `range` of text root `root`'s live text as
+    /// `by`: the engine's purge of the span's element IDs (the deleted elements strictly
+    /// inside it included), one change and one record, its record rewrites applied to the
+    /// doc's in-memory records at once. Test-only.
+    #[cfg(all(feature = "conformance", feature = "native"))]
+    pub(crate) fn native_purge_span(
+        &mut self,
+        by: ClientId,
+        root: &str,
+        range: std::ops::Range<usize>,
+    ) -> Result<(), DocError> {
+        self.native_doc_mut()?.purge(by, &[(root, range)])
+    }
+
+    /// On the native engine: everything the doc keeps at rest (every record, then its
+    /// encoded state), for a byte scan. Test-only.
+    #[cfg(all(feature = "conformance", feature = "native"))]
+    pub(crate) fn native_kept(&self) -> Result<Vec<Vec<u8>>, DocError> {
+        self.native_doc()?.kept_bytes()
     }
 
     /// Replace a text root with `new` as participant `client`, through a minimal diff that

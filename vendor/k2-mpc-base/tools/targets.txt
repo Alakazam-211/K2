@@ -6,6 +6,7 @@
 
 # ---- k2-mpc-base ------------------------------------------------------------------------------
 k2-mpc-base|lib|k2_mpc_base||base-a1
+k2-mpc-base|lib|k2_mpc_base|native|native,native-tests
 k2-mpc-base|doctest|k2_mpc_base||base-a1
 k2-mpc-base|example|mpc||built-only:errors: a command-line example with no tests; errors builds it
 # the integration tests: base-a2 runs every one by its glob; base-b, base-c, base-d and errors their own
@@ -114,6 +115,7 @@ k2-mpc-base|test|tier0||base-a2,base-b
 k2-mpc-base|test|tier0_large||base-a2,base-b
 k2-mpc-base|test|tier0_base||base-a2,base-b,plants
 k2-mpc-base|test|tier0_batch||base-a2,base-b,plants
+k2-mpc-base|test|tier0_floor||base-a2,base-b,plants
 k2-mpc-base|test|tier0_revert||base-a2,base-b,plants
 k2-mpc-base|test|tier0_holds_write||base-a2,base-b,plants
 k2-mpc-base|test|tier0_outside||base-a2,base-b,plants
@@ -140,6 +142,147 @@ k2-mpc-base|test|write_base_lines||base-a2
 k2-mpc-base|test|writers_cap||base-a2
 k2-mpc-base|test|position_index|planted-position-bugs|base-d
 k2-mpc-base|test|roster|planted-device-bugs|plants
+# with the native engine: every integration test, as base-a2 runs them
+k2-mpc-base|test|addresses|native|native-tests
+k2-mpc-base|test|agent_results|native|native-tests
+k2-mpc-base|test|agents_cap|native|native-tests
+k2-mpc-base|test|annotations|native|native-tests
+k2-mpc-base|test|app_view|native|native-tests
+k2-mpc-base|test|blame|native|native-tests
+k2-mpc-base|test|blame_cost|native|native-tests
+k2-mpc-base|test|blame_incremental|native|native-tests
+k2-mpc-base|test|blob_index_v2|native|native-tests
+k2-mpc-base|test|blob_read|native|native-tests
+k2-mpc-base|test|blob_refs|native|native-tests
+k2-mpc-base|test|blob_struct|native|native-tests
+k2-mpc-base|test|bom|native|native-tests
+k2-mpc-base|test|change_kind|native|native-tests
+k2-mpc-base|test|check_merged|native|native-tests
+k2-mpc-base|test|chunked_timing|native|native-tests
+k2-mpc-base|test|chunked_versions|native|native-tests
+k2-mpc-base|test|claim_gone_outside|native|native-tests
+k2-mpc-base|test|claim_marks|native|native-tests
+k2-mpc-base|test|client_reuse|native|native-tests
+k2-mpc-base|test|client_vectors|native|native-tests
+k2-mpc-base|test|commit_cost|native|native-tests
+k2-mpc-base|test|contract_presence|native|native-tests
+k2-mpc-base|test|contract_turn|native|native-tests
+k2-mpc-base|test|contract_verbs|native|native-tests
+k2-mpc-base|test|convergence|native|native-tests
+k2-mpc-base|test|demote|native|native-tests
+k2-mpc-base|test|disk|native|native-tests
+k2-mpc-base|test|edit_check|native|native-tests
+k2-mpc-base|test|edit_check_structured|native|native-tests
+k2-mpc-base|test|edit_cost|native|native-tests
+k2-mpc-base|test|edit_paths|native|native-tests
+k2-mpc-base|test|elem_claims|native|native-tests
+k2-mpc-base|test|elem_presence|native|native-tests
+k2-mpc-base|test|engine_stamp|native|native-tests
+k2-mpc-base|test|ephemeral_replicas|native|native-tests
+k2-mpc-base|test|erasure|native|native-tests
+k2-mpc-base|test|error_ids|native|native-tests
+k2-mpc-base|test|export|native|native-tests
+k2-mpc-base|test|grid_cost|native|native-tests
+k2-mpc-base|test|grid_disk|native|native-tests
+k2-mpc-base|test|grid_erasure|native|native-tests
+k2-mpc-base|test|grid_lines|native|native-tests
+k2-mpc-base|test|grid_lines_golden|native|native-tests
+k2-mpc-base|test|grid_scaling|native|native-tests
+k2-mpc-base|test|grid_store|native|native-tests
+k2-mpc-base|test|grid_verbs|native|native-tests
+k2-mpc-base|test|grid_view|native|native-tests
+k2-mpc-base|test|hard_links|native|native-tests
+k2-mpc-base|test|history|native|native-tests
+k2-mpc-base|test|host_close|native|native-tests
+k2-mpc-base|test|ids|native|native-tests
+k2-mpc-base|test|if_version|native|native-tests
+k2-mpc-base|test|join_replacing|native|native-tests
+k2-mpc-base|test|join_store_row|native|native-tests
+k2-mpc-base|test|keyed_cost|native|native-tests
+k2-mpc-base|test|keyed_live|native|native-tests
+k2-mpc-base|test|keyed_watch|native|native-tests
+k2-mpc-base|test|list_plan|native|native-tests
+k2-mpc-base|test|live_carrier|native|native-tests
+k2-mpc-base|test|live_edit|native|native-tests
+k2-mpc-base|test|live_paired|native|native-tests
+k2-mpc-base|test|mint|native|native-tests
+k2-mpc-base|test|mint_vectors|native|native-tests
+k2-mpc-base|test|n1_undo|native|native-tests
+# native-only (the whole file is cfg native): base-a2's glob builds it empty; its plant's feature
+k2-mpc-base|test|native_cut_pages||base-a2
+k2-mpc-base|test|native_cut_pages|native|native-tests,plants
+k2-mpc-base|test|native_cut_pages|planted-cut-uses-retain|plants
+k2-mpc-base|test|native_worst_gap||base-a2
+k2-mpc-base|test|native_worst_gap|native|native-tests,plants
+k2-mpc-base|test|native_worst_gap|planted-forced-waits-for-idle|plants
+# native-only too: the store's bytes, which a release row compares across two builds
+k2-mpc-base|test|native_store_bytes||base-a2
+k2-mpc-base|test|native_store_bytes|native|native-tests
+k2-mpc-base|test|opened|native|native-tests
+k2-mpc-base|test|outside_edit_undo|native|native-tests
+k2-mpc-base|test|outside_identity|native|native-tests
+k2-mpc-base|test|outside_removal_notes|native|native-tests
+k2-mpc-base|test|overflow|native|native-tests
+k2-mpc-base|test|pack_check_edit|native|native-tests
+k2-mpc-base|test|pack_verbs|native|native-tests
+k2-mpc-base|test|parity|native|native-tests
+k2-mpc-base|test|parity_blob|native|native-tests
+k2-mpc-base|test|parity_grid|native|native-tests
+k2-mpc-base|test|pending_retry|native|native-tests
+k2-mpc-base|test|perf_kit|native|native-tests
+k2-mpc-base|test|person_writer_leases|native|native-tests
+k2-mpc-base|test|person_writers|native|native-tests
+k2-mpc-base|test|person_writers_cost|native|native-tests
+k2-mpc-base|test|position_index|native|native-tests
+k2-mpc-base|test|positional|native|native-tests
+k2-mpc-base|test|positions|native|native-tests
+k2-mpc-base|test|presence|native|native-tests
+k2-mpc-base|test|presence_view_time|native|native-tests
+k2-mpc-base|test|promote|native|native-tests
+k2-mpc-base|test|refs|native|native-tests
+k2-mpc-base|test|refs_vectors|native|native-tests
+k2-mpc-base|test|refused_read|native|native-tests
+k2-mpc-base|test|render_net|native|native-tests
+k2-mpc-base|test|registry|native|native-tests
+k2-mpc-base|test|resync_failure|native|native-tests
+k2-mpc-base|test|revert_external|native|native-tests
+k2-mpc-base|test|roster|native|native-tests
+k2-mpc-base|test|sessions|native|native-tests
+k2-mpc-base|test|set_cursor_at|native|native-tests
+k2-mpc-base|test|soak|native|native-tests
+k2-mpc-base|test|structured|native|native-tests
+k2-mpc-base|test|structured_mem|native|native-tests
+k2-mpc-base|test|subdoc_ingress|native|native-tests
+k2-mpc-base|test|table|native|native-tests
+k2-mpc-base|test|tier0|native|native-tests
+k2-mpc-base|test|tier0_large|native|native-tests
+k2-mpc-base|test|tier0_base|native|native-tests
+k2-mpc-base|test|tier0_batch|native|native-tests
+k2-mpc-base|test|tier0_floor|native|native-tests
+k2-mpc-base|test|tier0_revert|native|native-tests
+k2-mpc-base|test|tier0_holds_write|native|native-tests
+k2-mpc-base|test|tier0_outside|native|native-tests
+k2-mpc-base|test|tier0_verbs|native|native-tests
+k2-mpc-base|test|timers|native|native-tests
+k2-mpc-base|test|tools_golden|native|native-tests
+k2-mpc-base|test|tools_props|native|native-tests
+k2-mpc-base|test|tools_session|native|native-tests
+k2-mpc-base|test|undo_foreign_tokens|native|native-tests
+k2-mpc-base|test|verb_state|native|native-tests
+k2-mpc-base|test|verb_sync_point|native|native-tests
+k2-mpc-base|test|version_storage|native|native-tests
+k2-mpc-base|test|view_address|native|native-tests
+k2-mpc-base|test|view_containers|native|native-tests
+k2-mpc-base|test|view_deltas|native|native-tests
+k2-mpc-base|test|view_index|native|native-tests
+k2-mpc-base|test|view_pairing|native|native-tests
+k2-mpc-base|test|view_place|native|native-tests
+k2-mpc-base|test|view_slots|native|native-tests
+k2-mpc-base|test|view_structs|native|native-tests
+k2-mpc-base|test|wire_golden|native|native-tests
+k2-mpc-base|test|write_base_end|native|native-tests
+k2-mpc-base|test|write_base_lines|native|native-tests
+k2-mpc-base|test|writers_cap|native|native-tests
 # features
 k2-mpc-base|feature|untrusted-wire||product: a host enables it with the acknowledgement cfg (docs/HOST-WIRE.md)
 k2-mpc-base|feature|conformance||base-a1,spec-undo
@@ -147,6 +290,9 @@ k2-mpc-base|feature|differential||base-a1
 k2-mpc-base|feature|test-support||base-a1
 k2-mpc-base|feature|planted-position-bugs||base-d
 k2-mpc-base|feature|planted-device-bugs||plants
+k2-mpc-base|feature|native||product: the native engine, a Beta, off by default; not for hosts
+k2-mpc-base|feature|planted-cut-uses-retain||plants
+k2-mpc-base|feature|planted-forced-waits-for-idle||plants
 
 
 # ---- k2-mpc-spec-undo -------------------------------------------------------------------------

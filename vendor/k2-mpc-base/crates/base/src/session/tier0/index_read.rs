@@ -6,6 +6,8 @@
 //! a blame (as `show --version`, `log` and `blame` are). Asked before anything is read, and
 //! before a cursor is looked at.
 
+use std::borrow::Cow;
+
 use super::struct_index::Target;
 use super::*;
 use crate::index::read::NodeChangeKind;
@@ -324,68 +326,18 @@ impl BlobSession {
         let t = t.remove(0);
         let view = self.load_view(&t, &spec)?;
         let walk = Walk::new(&view);
-        let versions = t.store.blob_versions(self.doc_id)?;
-        let mut made: Vec<VersionId> = vec![t.version; view.nodes.len()];
-        let mut open: Vec<usize> = walk.order.clone();
-        let (mut stopped_at, mut missing) = (None, Vec::new());
-        let mut newer_blob = t.ver.blob;
-        let back = versions.iter().rev().filter(|(v, _)| *v < t.version);
-        for (walked, (vid, ver)) in back.enumerate() {
-            if open.is_empty() {
-                break;
-            }
-            if walked == BLAME_WALK_MAX {
-                stopped_at = Some(*vid);
-                break;
-            }
-            // the same bytes as the version after it: nothing changed there
-            if ver.blob == newer_blob && !ver.redacted {
-                for &i in &open {
-                    made[i] = *vid;
-                }
-                continue;
-            }
-            let older = Target {
-                store: t.store.clone(),
-                space: t.space.clone(),
-                version: *vid,
-                ver: ver.clone(),
-                next: *vid + 1,
-            };
-            let prev = match self.load_view(&older, &spec) {
-                Ok(p) => p,
-                Err(SessionError::IndexPending { .. } | SessionError::NotIndexed { .. }) => {
-                    stopped_at = Some(*vid);
-                    missing.push(*vid);
-                    break;
-                }
-                Err(e) => return Err(e),
-            };
-            let pw = Walk::new(&prev);
-            open.retain(|&i| {
-                let same = pw
-                    .index_of(view.nodes[i].key.as_str())
-                    .is_some_and(|j| read::unchanged(&prev.nodes[j], &view.nodes[i]));
-                if same {
-                    made[i] = *vid;
-                }
-                same
-            });
-            newer_blob = ver.blob;
-        }
-        let settled_all = stopped_at.is_none();
-        let open: std::collections::HashSet<usize> = open.into_iter().collect();
+        let mut back = BlameWalk::new(self, spec, &t, Cow::Borrowed(&view))?;
+        back.run()?;
         // each version's record, looked up once
-        let by_id: std::collections::HashMap<VersionId, &BlobVersion> =
-            versions.iter().map(|(id, b)| (*id, b)).collect();
+        let by_id = back.records();
         let mut rows = Vec::with_capacity(view.nodes.len());
         for &i in &walk.order {
-            let v = made[i];
+            let v = back.made[i];
             let b = match by_id.get(&v) {
                 Some(b) => (*b).clone(),
                 None => t.ver.clone(),
             };
-            let settled = settled_all || !open.contains(&i);
+            let settled = back.settled(i);
             // a row that ends on an outside save says so (changed in it, or renumbered by it)
             let outside_save = settled
                 && is_outside_save(&b)
@@ -409,8 +361,8 @@ impl BlobSession {
         Ok(IndexBlame {
             version: t.version,
             rows,
-            stopped_at,
-            missing,
+            stopped_at: back.stopped_at,
+            missing: back.missing.clone(),
         })
     }
 
@@ -511,5 +463,189 @@ pub(super) fn judged_across(
         AnchorJudgment::KindChanged => Some("kind_changed"),
         AnchorJudgment::IdentityDoubt => Some("identity_doubt"),
         _ => None,
+    }
+}
+
+/// Each node's place in `view` by its key (of two with one key, the last: as [`Walk`] keeps
+/// it).
+fn key_index(view: &IndexView) -> HashMap<&str, usize> {
+    view.nodes
+        .iter()
+        .enumerate()
+        .map(|(i, n)| (n.key.as_str(), i))
+        .collect()
+}
+
+/// **A blame by node's walk** back through the doc's versions from the version a call reads
+/// ([`BlobSession::index_blame`]), one version at a time: all the way for a blame
+/// ([`BlameWalk::run`]), and only as far back as the nodes asked need for a verb
+/// ([`BlameWalk::settle`], [`crate::session::BlobVerbCtx::last_changed_by_caller`]). A node
+/// stays open while it is unchanged in the older version; a version with the same bytes as the
+/// one after it changes nothing; a version with no index stops the walk (`stopped_at`,
+/// `missing`), as does [`BLAME_WALK_MAX`] versions back, and a node still open then is not
+/// settled. Each older index is read once, when the walk reaches it, and dropped after.
+pub(super) struct BlameWalk<'a> {
+    session: &'a BlobSession,
+    spec: IndexSpec,
+    store: Arc<DocStore>,
+    space: String,
+    /// The index of the version read.
+    view: Cow<'a, IndexView>,
+    /// That version's record: the store's, else the target's.
+    own: (VersionId, BlobVersion),
+    /// The versions before it, newest first: at most one past the bound.
+    back: Vec<(VersionId, BlobVersion)>,
+    /// How many of `back` the walk has passed.
+    walked: usize,
+    /// Per node: the version that made it as it is, as far as the walk has looked.
+    pub(super) made: Vec<VersionId>,
+    open: Vec<bool>,
+    open_count: usize,
+    newer_blob: BlobId,
+    pub(super) stopped_at: Option<VersionId>,
+    pub(super) missing: Vec<VersionId>,
+    over: bool,
+}
+
+impl<'a> BlameWalk<'a> {
+    /// The walk from `t`'s version, whose index is `view`: nothing walked yet.
+    pub(super) fn new(
+        session: &'a BlobSession,
+        spec: IndexSpec,
+        t: &Target,
+        view: Cow<'a, IndexView>,
+    ) -> Result<Self> {
+        // the version read and at most BLAME_WALK_MAX + 1 before it: the walk never looks
+        // further (the last one only names where it stopped)
+        let mut back = t
+            .store
+            .blob_versions_back(session.doc_id, t.version, BLAME_WALK_MAX + 2)?;
+        let own = match back.first() {
+            Some((v, _)) if *v == t.version => back.remove(0),
+            _ => (t.version, t.ver.clone()),
+        };
+        let n = view.nodes.len();
+        Ok(Self {
+            session,
+            spec,
+            store: t.store.clone(),
+            space: t.space.clone(),
+            view,
+            own,
+            back,
+            walked: 0,
+            made: vec![t.version; n],
+            open: vec![true; n],
+            open_count: n,
+            newer_blob: t.ver.blob,
+            stopped_at: None,
+            missing: Vec::new(),
+            over: false,
+        })
+    }
+
+    /// The index the walk starts from.
+    pub(super) fn view(&self) -> &IndexView {
+        &self.view
+    }
+
+    /// One version further back: false when the walk is over (every node settled, the versions
+    /// ran out, or it stopped). A store failure leaves the walk where it was.
+    fn step(&mut self) -> Result<bool> {
+        if self.over {
+            return Ok(false);
+        }
+        let Some((vid, ver)) = self.back.get(self.walked).cloned() else {
+            self.over = true;
+            return Ok(false);
+        };
+        if self.open_count == 0 {
+            self.over = true;
+            return Ok(false);
+        }
+        if self.walked == BLAME_WALK_MAX {
+            self.stopped_at = Some(vid);
+            self.over = true;
+            return Ok(false);
+        }
+        // the same bytes as the version after it: nothing changed there
+        if ver.blob == self.newer_blob && !ver.redacted {
+            for (made, open) in self.made.iter_mut().zip(&self.open) {
+                if *open {
+                    *made = vid;
+                }
+            }
+            self.walked += 1;
+            return Ok(true);
+        }
+        let blob = ver.blob;
+        let older = Target {
+            store: self.store.clone(),
+            space: self.space.clone(),
+            version: vid,
+            ver,
+            next: vid + 1,
+        };
+        let prev = match self.session.load_view(&older, &self.spec) {
+            Ok(p) => p,
+            Err(SessionError::IndexPending { .. } | SessionError::NotIndexed { .. }) => {
+                self.stopped_at = Some(vid);
+                self.missing.push(vid);
+                self.over = true;
+                return Ok(false);
+            }
+            Err(e) => return Err(e),
+        };
+        let keys = key_index(&prev);
+        for (i, node) in self.view.nodes.iter().enumerate() {
+            if !self.open[i] {
+                continue;
+            }
+            let same = keys
+                .get(node.key.as_str())
+                .is_some_and(|&j| read::unchanged(&prev.nodes[j], node));
+            if same {
+                self.made[i] = vid;
+            } else {
+                self.open[i] = false;
+                self.open_count -= 1;
+            }
+        }
+        self.newer_blob = blob;
+        self.walked += 1;
+        Ok(true)
+    }
+
+    /// The whole walk.
+    pub(super) fn run(&mut self) -> Result<()> {
+        while self.step()? {}
+        Ok(())
+    }
+
+    /// Walk until node `i` (of [`BlameWalk::view`]) is settled or the walk is over.
+    pub(super) fn settle(&mut self, i: usize) -> Result<()> {
+        while self.open[i] && self.step()? {}
+        Ok(())
+    }
+
+    /// Whether node `i`'s row is settled, once [`BlameWalk::settle`] (or the whole walk) has
+    /// run for it: found where it came from, or every version looked at.
+    pub(super) fn settled(&self, i: usize) -> bool {
+        !self.open[i] || self.stopped_at.is_none()
+    }
+
+    /// The record of version `v` of the walk (the version read's, for one it hasn't read).
+    pub(super) fn record(&self, v: VersionId) -> &BlobVersion {
+        self.back
+            .iter()
+            .find(|(id, _)| *id == v)
+            .map_or(&self.own.1, |(_, b)| b)
+    }
+
+    /// Every record the walk read, by version.
+    pub(super) fn records(&self) -> HashMap<VersionId, &BlobVersion> {
+        std::iter::once((self.own.0, &self.own.1))
+            .chain(self.back.iter().map(|(id, b)| (*id, b)))
+            .collect()
     }
 }

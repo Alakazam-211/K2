@@ -1,0 +1,21 @@
+MPCE-E1040 single_replica_store (store)
+exit:     2
+message:  the engine refused the store's mode: a single-replica store can't take multiple writers
+next:     Nothing was changed: open it, and keep it, in single-replica mode.
+rule:     the native engine's seam (stable codes)
+verbs:    a host call (no verb)
+status:   live
+--- json
+{
+  "id": "MPCE-E1040",
+  "name": "single_replica_store",
+  "area": "store",
+  "exit": 2,
+  "message": "the engine refused the store's mode: a single-replica store can't take multiple writers",
+  "next": "Nothing was changed: open it, and keep it, in single-replica mode.",
+  "rule": "the native engine's seam (stable codes)",
+  "verbs": ["(host)"],
+  "returned_by": [],
+  "status": "live",
+  "since_or_until": null
+}

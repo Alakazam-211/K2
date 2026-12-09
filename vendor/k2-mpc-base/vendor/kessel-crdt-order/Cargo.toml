@@ -1,0 +1,12 @@
+[package]
+name = "kessel-crdt-order"
+license = "MIT OR Apache-2.0"
+description = "Reference model of the slot order: FugueMax over opaque slot IDs. Knows nothing of registers (no dependency on kessel-crdt-reg)."
+edition = "2021"
+publish = false
+version = "0.1.0"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]

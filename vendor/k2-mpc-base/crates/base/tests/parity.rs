@@ -109,8 +109,35 @@ fn rows() -> Vec<ParityRow> {
     PersonAction::for_tier(Tier::Text).map(row).collect()
 }
 
+/// The host's keys for the parity worlds' native docs (a build with the native engine): per
+/// doc, from its native id under a master of this test's (a host's key service).
+#[cfg(feature = "native")]
+struct HostKeys;
+
+#[cfg(feature = "native")]
+impl k2_mpc_base::session::NativeKeysFor for HostKeys {
+    fn keys(
+        &self,
+        _: &k2_mpc_base::store::DocKey,
+        id: &k2_mpc_base::NativeDocId,
+    ) -> Option<k2_mpc_base::NativeKeys> {
+        // two distinct values per doc, each from its id under a tag of this host's
+        let at = |tag: u8| {
+            let mut k = [tag; 32];
+            for (i, b) in id.bytes().iter().enumerate() {
+                k[i % 32] ^= b.rotate_left(i as u32 % 8);
+            }
+            k
+        };
+        Some(k2_mpc_base::NativeKeys::new(at(0x5a), at(0xc3)))
+    }
+}
+
 #[test]
 fn agent_parity_text_pack() {
+    // a doc's engine switch to the native engine runs in both worlds under the host's keys
+    #[cfg(feature = "native")]
+    parity::set_native_keys(Arc::new(HostKeys));
     let t = Instant::now();
     let report = parity::check(pack(), &rows(), &Registry::kit(), &[])
         .unwrap_or_else(|f| panic!("{}", parity::render(&f)));

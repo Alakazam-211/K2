@@ -3,8 +3,8 @@
 //!
 //! The allow-list now ruled is the `licence-gate.py` copies' (`pack-k` and `pack-l`), so every
 //! expression row must judge as the `pack-k` copy did: its first verdict for a shipped package,
-//! its second for one in a fuzz lock (`died`, an expression the old parser died on, refuses). The
-//! other copies' verdicts stay in the table as the record of where they disagreed.
+//! its second for libfuzzer-sys in a fuzz lock (`died`, an expression the old parser died on,
+//! refuses). The other copies' verdicts stay in the table as the record of where they disagreed.
 
 mod common;
 use common::*;
@@ -15,7 +15,9 @@ const COPIES: usize = 13;
 const RULED: usize = 11;
 
 fn verdict(e: &str, fuzz: bool) -> (i32, String) {
-    let arg = format!("x={e}");
+    // in a fuzz lock, the one crate NCSA may cover (`ncsa_only_for_libfuzzer_sys_in_a_fuzz_lock`)
+    let name = if fuzz { "libfuzzer-sys" } else { "x" };
+    let arg = format!("{name}={e}");
     let mut args = vec!["licences"];
     if fuzz {
         args.push("--fuzz");
@@ -169,5 +171,50 @@ fn ncsa_only_in_a_fuzz_lock() {
         0,
         "NCSA in a fuzz lock passes: {}",
         text(&fuzz.stdout)
+    );
+}
+
+/// The licence rule: NCSA passes in a fuzz lock only as libfuzzer-sys's licence, by the
+/// crate's name; another crate under NCSA in the same fuzz lock refuses, named.
+#[test]
+fn ncsa_only_for_libfuzzer_sys_in_a_fuzz_lock() {
+    let fixture = "metadata/ncsa-other-crate.json";
+    let fuzz = run(
+        &["--json", "licences", "--fuzz", "--metadata", fixture],
+        b"",
+        &[],
+        &data("licences"),
+    );
+    let doc: serde_json::Value = serde_json::from_slice(&fuzz.stdout).expect("JSON on stdout");
+    let refused: Vec<&str> = doc["locks"][0]["refused"]
+        .as_array()
+        .expect("a refused list")
+        .iter()
+        .map(|p| p["name"].as_str().unwrap_or(""))
+        .collect();
+    assert_eq!(
+        (fuzz.code, refused),
+        (1, vec!["planted-ncsa-crate"]),
+        "in a fuzz lock, only libfuzzer-sys may be NCSA"
+    );
+    let named = |name: &str| {
+        let arg = format!("{name}=(MIT OR Apache-2.0) AND NCSA");
+        run(
+            &["licences", "--fuzz", "--expr", arg.as_str()],
+            b"",
+            &[],
+            &data("licences"),
+        )
+        .code
+    };
+    assert_eq!(
+        named("libfuzzer-sys"),
+        0,
+        "--expr: libfuzzer-sys's NCSA passes"
+    );
+    assert_eq!(
+        named("planted-ncsa-crate"),
+        1,
+        "--expr: another crate's NCSA refuses"
     );
 }

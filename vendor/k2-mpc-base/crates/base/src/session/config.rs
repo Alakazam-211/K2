@@ -2,6 +2,25 @@
 
 use std::collections::BTreeMap;
 
+/// Where a session gets a native document's keys (feature `native`): the host's, per
+/// document, from outside the kit's store (`docs/SESSIONS.md`, "Native documents: keys").
+/// Given to the manager ([`super::SessionManager::with_native_keys`]); asked when a native doc
+/// is made or loaded.
+#[cfg(feature = "native")]
+pub trait NativeKeysFor: Send + Sync {
+    /// The keys of the document `id` names (its store's salt and its id there: stable for its
+    /// life, a rename included, and never another document's), now at `doc`; `None` when the
+    /// host has none for it: opening a native document then is refused (`MPCE-E566`), and
+    /// nothing is written. Never keys made for another document, and never new keys for a
+    /// document that has native records. Derive them from `id`, not from `doc`, which a rename
+    /// changes.
+    fn keys(
+        &self,
+        doc: &crate::store::DocKey,
+        id: &crate::NativeDocId,
+    ) -> Option<crate::NativeKeys>;
+}
+
 /// The largest [`Config::blob_batch_max_calls`] the kit takes.
 pub const BATCH_CALLS_CEILING: u64 = 1_000;
 

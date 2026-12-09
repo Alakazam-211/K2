@@ -39,6 +39,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+#[cfg(feature = "native")]
+use k2_mpc_base::session::DocEngine;
 use k2_mpc_base::session::{
     AuditEvent, Config, ConnId, Host, OpenOptions, Participant, ParticipantKind, Rights, Session,
     SessionManager, Stay, TextFilePack,
@@ -71,9 +73,30 @@ impl Host for H {
     fn on_event(&self, _: &AuditEvent) {}
 }
 
+/// The host's keys for native docs: derived from the doc's id, so never another doc's.
+#[cfg(feature = "native")]
+struct Keys;
+
+#[cfg(feature = "native")]
+impl k2_mpc_base::session::NativeKeysFor for Keys {
+    fn keys(&self, _: &DocKey, id: &k2_mpc_base::NativeDocId) -> Option<k2_mpc_base::NativeKeys> {
+        let b = id.bytes();
+        let (mut digest, mut secret) = ([7u8; 32], [9u8; 32]);
+        digest[..24].copy_from_slice(&b);
+        secret[8..].copy_from_slice(&b);
+        Some(k2_mpc_base::NativeKeys::new(digest, secret))
+    }
+}
+
 /// Every engine this build has: Yrs, and the native engine with feature `native`.
 fn engines() -> Vec<(&'static str, OpenOptions)> {
     let yrs = [("yrs", OpenOptions::new())];
+    #[cfg(feature = "native")]
+    return yrs
+        .into_iter()
+        .chain([("native", OpenOptions::new().engine(DocEngine::Native))])
+        .collect();
+    #[cfg(not(feature = "native"))]
     yrs.to_vec()
 }
 
@@ -96,7 +119,14 @@ fn manager(store: &Arc<DocStore>) -> SessionManager {
     with_test_keys(SessionManager::new(store.clone(), Arc::new(H), c))
 }
 
+/// The manager with the row's key service (a build with the native engine).
+#[cfg(feature = "native")]
+fn with_test_keys(m: SessionManager) -> SessionManager {
+    m.with_native_keys(Arc::new(Keys))
+}
+
 /// A build without the native engine has no key service to give.
+#[cfg(not(feature = "native"))]
 fn with_test_keys(m: SessionManager) -> SessionManager {
     m
 }

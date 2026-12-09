@@ -3969,6 +3969,21 @@ about (`viewing`); or `BlobVerbRefused`: a usage error (exit 2), or one of the p
 refusals by id (`BlobPack::errors`, `<PACK>-Ennn` under the index's pack name), reported as a
 live pack's are.
 
+Two more asks of `BlobVerbCtx`, looked up only when the verb asks, at most once per run (a verb
+that asks neither costs nothing; a plan on a moved head runs again and asks again):
+
+- `mint_floor()`: the doc's mint floor ([The mint floor](#the-mint-floor)).
+- `last_changed_by_caller(key)`: whether the caller made node `key`'s last change, from the blame
+  by node of the version the verb reads (as `index_blame` walks it, "Reading the index").
+  `Some(true)` only when the node's row is settled and its version's author is the caller;
+  `Some(false)` when another participant made it, and when the row is unsettled (the walk stopped
+  at an older version with no index, or after `BLAME_WALK_MAX` versions): **an unsettled row is
+  never the caller's**. `None` when the version has no index or `key` names no node in it. On a
+  batch's stage, a node an earlier call of the batch changed or added is the caller's. The walk
+  goes back only as far as the keys asked need, each older index read once per run for all of
+  them: a node changed at head costs one step, and a run that asks every node costs at most one
+  `index_blame`. It needs no history right: it tells the caller only about their own changes.
+
 **The registry refuses** a pack whose verbs break the rules (and such a pack's verbs run
 nothing, exit 2): a name that isn't one or two lowercase words; a first word that is a kit
 verb's (any tier, `outline`, `node`, `claim`, the annotation verbs' and `batch` included) or a
@@ -4097,6 +4112,39 @@ erasure (their versions and those made on their behalf), and kept by a content p
 promotion's tier-0 history carries it. An older kit reads and writes such a store as before and
 refuses its rewrite (`MPC-E502`).
 
+### The mint floor
+
+A pack whose verbs mint IDs (a drawing's handles) must never mint one a version of the doc once
+held: a reference to the old entity (an agent's, an undo in a person's app) would reach the new
+one. The file alone can't say: another program's save may drop the entity with the highest ID,
+and a counter field in the file may be missing or wrong. So the pack reports, per version, a
+**mint floor** (`IndexDraft::with_mint_floor`, read from the version's own bytes: the highest ID
+the version holds or points at, say, or its counter field if higher), and the kit keeps the
+doc's: the most of every floor it has indexed for the doc.
+
+- **Raised** when the kit records a version's index: a verb's output at its commit, an import or
+  an outside save by the host's index job (in process or from a worker over the wire), in the
+  same transaction as the index row.
+- **Never lowered:** a version whose own floor is lower (a save that dropped the top entity), a
+  restore, a revert and a purge change nothing. A purge keeps it (one number per doc, never
+  content); a doc delete erases it.
+- **Read** by a verb with `BlobVerbCtx::mint_floor()`: a pack mints above it, and above the IDs
+  of the version it edits.
+- A pack that reports none (`None`, the default) sees `None`; nothing is stored for its docs and
+  nothing else changes for it.
+
+**Records:** `blob_mint_floor` `doc` → the floor (8 bytes, little-endian), created lazily, added
+with no format bump (`STORE_FORMAT` stays 6). An older kit ignores it and reads and writes such a
+store as before; it refuses the store's rewrite (`MPC-E502`) once the table holds a row, as for
+`blob_struct_keys`, and leaves a deleted doc's row for an open here to remove. Versions an
+older kit indexed don't raise the floor. The index wire is version 4 when a draft has a floor
+(version 3 and the floor); otherwise it is the lowest version that holds the draft, so a worker
+for a pack with no floor sends what it sent before. An older kit refuses a version-4 frame.
+
+**Limits:** the floor is raised only when the kit indexes a version. Bytes that already have an
+index row (the same bytes indexed for another doc in the space) aren't indexed again, so their
+floor doesn't reach this doc. A store that can't be read gives `None`.
+
 ### A batch of verbs
 
 `BlobSession::run_batch(conn, args, calls, opts)`: an agent's calls of a file type's edit verbs
@@ -4183,6 +4231,9 @@ Version 1 has nothing before it, so reverting it is a usage error too.
   no merge, or whose merge answers `Unsupported`, gets `MPC-E730 revert_unsupported` (exit 2),
   whose next step is `restore --version <K-1>`: that also replaces every change made since.
   Each of the three versions is bounded by `blob_merge_max_bytes` (`MPC-E728`).
+  When K is head, nothing changed since K and the result is K-1's bytes, so the merge isn't
+  asked: a merge that guards stale saves (it answers `Conflict` when `base` is `ours` and
+  `theirs` differs) would refuse a revert, undo or redo of the head version.
 - **Checked first, by node:** what K changed (the index diff from K-1 to K) against what
   changed since (from K to head), with `--base`'s overlap rule ("`--base` per node", above):
   a container whose change on both sides is its children's alone is left to its children, so

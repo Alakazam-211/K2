@@ -1,0 +1,21 @@
+MPCE-E563 load_check (store)
+exit:     6
+message:  the engine refused the store: its records decode but break a load-time invariant
+next:     Nothing was opened: the records decode but break a load-time invariant. A store an earlier kit release wrote may be refused this way (its checkpoint says changes were folded into it but names no version they lead to); to move it: open it with the kit release that wrote it and read its text, then create a new doc with this release and write that text in as one edit (the new doc's history starts again from that edit), and keep the old store until the new one is saved. Otherwise quarantine the store, report it, and restore it from another copy of the document: the host's state, for a replica; for the host's own store, a peer replica, a backup, or another copy the host keeps, in any format.
+rule:     the native engine's seam (stable codes)
+verbs:    a host call (no verb)
+status:   live
+--- json
+{
+  "id": "MPCE-E563",
+  "name": "load_check",
+  "area": "store",
+  "exit": 6,
+  "message": "the engine refused the store: its records decode but break a load-time invariant",
+  "next": "Nothing was opened: the records decode but break a load-time invariant. A store an earlier kit release wrote may be refused this way (its checkpoint says changes were folded into it but names no version they lead to); to move it: open it with the kit release that wrote it and read its text, then create a new doc with this release and write that text in as one edit (the new doc's history starts again from that edit), and keep the old store until the new one is saved. Otherwise quarantine the store, report it, and restore it from another copy of the document: the host's state, for a replica; for the host's own store, a peer replica, a backup, or another copy the host keeps, in any format.",
+  "rule": "the native engine's seam (stable codes)",
+  "verbs": ["(host)"],
+  "returned_by": [],
+  "status": "live",
+  "since_or_until": null
+}

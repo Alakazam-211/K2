@@ -10,7 +10,7 @@
 //! Plants (`MPC_BETA_PLANT`, `crate::beta_plant`), one per run, each caught at its row's assert:
 //! `beta-gate-open`, `create-ignores-engine`, `native-commit-drops-writers`,
 //! `replica-stores-engine-state`, `text-cap-off`, `beta-limits-changed`, `sync-path-open`,
-//! `yjs-decoded-as-native`, `copy-via-yrs`, `erasure-stale-member-index`, `purge-skips-recover`,
+//! `yjs-decoded-as-native`, `copy-via-yrs`, `erasure-stale-member-index`,
 //! `native-commit-skips-recover`.
 
 use std::fs;
@@ -47,20 +47,52 @@ impl Host for H {
 const MD: TextFilePack = TextFilePack::new("markdown", 16 << 20);
 const ROOT: &str = TextFilePack::ROOT;
 
+/// The host's keys: per document, two distinct values derived from the doc's [`NativeDocId`]
+/// (its store's salt and its id) under a master of the host's, never the same for two
+/// documents (a stand-in for a host's key service). Every ask is noted.
+#[cfg(feature = "native")]
+#[derive(Default)]
+struct Keys {
+    asked: std::sync::Mutex<Vec<(DocKey, crate::NativeDocId)>>,
+}
+
+#[cfg(feature = "native")]
+impl NativeKeysFor for Keys {
+    fn keys(&self, doc: &DocKey, id: &crate::NativeDocId) -> Option<crate::NativeKeys> {
+        self.asked.lock().unwrap().push((doc.clone(), *id));
+        let at = |label: &str| {
+            let mut m = b"host master".to_vec();
+            m.extend_from_slice(label.as_bytes());
+            m.extend_from_slice(&id.bytes());
+            crate::hash::sha256(&m)
+        };
+        Some(crate::NativeKeys::new(at("digest"), at("secret")))
+    }
+}
+
 /// An engine column: the same row on each engine a doc can be made on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Col {
     Yrs,
+    #[cfg(feature = "native")]
+    Native,
 }
 
 /// Every column this build has: Yrs, and with feature `native` the native engine.
 fn cols() -> Vec<Col> {
     let yrs = [Col::Yrs];
+    #[cfg(feature = "native")]
+    return yrs.into_iter().chain([Col::Native]).collect();
+    #[cfg(not(feature = "native"))]
     yrs.to_vec()
 }
 
 impl Col {
     fn opts(self) -> OpenOptions {
+        #[cfg(feature = "native")]
+        if self == Col::Native {
+            return OpenOptions::new().engine(DocEngine::Native);
+        }
         OpenOptions::new()
     }
 
@@ -98,9 +130,27 @@ fn manager(store: &Arc<DocStore>, host: &Arc<H>, c: Config) -> SessionManager {
     with_test_keys(SessionManager::new(store.clone(), host.clone(), c))
 }
 
+/// The manager with the tests' key service (a build with the native engine).
+#[cfg(feature = "native")]
+fn with_test_keys(m: SessionManager) -> SessionManager {
+    m.with_native_keys(Arc::new(Keys::default()))
+}
+
 /// The manager as it is: a build without the native engine has no key service to give it.
+#[cfg(not(feature = "native"))]
 fn with_test_keys(m: SessionManager) -> SessionManager {
     m
+}
+
+/// [`manager`] with the host's key service `keys`, to read what it was asked.
+#[cfg(feature = "native")]
+fn manager_with(
+    store: &Arc<DocStore>,
+    host: &Arc<H>,
+    c: Config,
+    keys: Arc<Keys>,
+) -> SessionManager {
+    SessionManager::new(store.clone(), host.clone(), c).with_native_keys(keys)
 }
 
 fn fx(tag: &str, c: Config) -> Fx {
@@ -270,6 +320,51 @@ fn family_of(engine: &str) -> &str {
 // ---------------------------------------------------------------------------------------------
 // The switch and the choice
 
+/// With the Beta off (the default), a host's create on the native engine is refused,
+/// `MPC-E167` (exit 2), before anything is read or made: through `open_with` and through
+/// `open_file_with` (the file untouched). The same creates on the standard engine work.
+#[cfg(feature = "native")]
+#[test]
+fn beta_off_refuses_a_native_create_e167() {
+    let f = fx("off", config(false));
+    assert!(
+        !Config::default().native_beta,
+        "row: the Beta is off by default"
+    );
+    let native = OpenOptions::new().engine(DocEngine::Native);
+    let k = key("a.md");
+    let r = f.mgr.open_with(Arc::new(MD), &k, Some(b"one\n"), &native);
+    let e = match r {
+        Err(e) => e,
+        Ok(_) => panic!("row: a native create with the Beta off is refused"),
+    };
+    assert!(matches!(e, SessionError::NativeBetaOff), "row: {e:?}");
+    assert_eq!(crate::errors::Refusal::report(&e).id(), "MPC-E167");
+    assert_eq!(session_exit(&e), 2, "row: exit 2");
+    assert_eq!(f.store.find(&k).unwrap(), None, "row: nothing was made");
+    fs::write(f.file("b.md"), "two\n").unwrap();
+    let r = f.mgr.open_file_with(
+        Arc::new(MD),
+        &key("b.md"),
+        &f.file("b.md"),
+        &f.dir.join("ws"),
+        &native,
+    );
+    assert!(
+        matches!(r, Err(SessionError::NativeBetaOff)),
+        "row: the file path too"
+    );
+    assert_eq!(f.store.find(&key("b.md")).unwrap(), None);
+    assert_eq!(fs::read_to_string(f.file("b.md")).unwrap(), "two\n");
+    // the standard engine's creates are untouched by the switch
+    let s = f
+        .mgr
+        .open_with(Arc::new(MD), &k, Some(b"one\n"), &OpenOptions::new())
+        .unwrap();
+    assert_eq!(family_of(&f.engine_of(&k)), crate::engine::ENGINE_FAMILY);
+    drop(s);
+}
+
 /// A doc's engine is chosen when it is made and only then: each column's create stamps its
 /// engine, and opening the doc again asking for the other engine loads it on its own (stamp
 /// and text unchanged). A native doc opens, edits and saves under a manager with the Beta
@@ -307,6 +402,29 @@ fn the_engine_is_chosen_only_at_create() {
         exercised += 1;
     }
     assert_eq!(exercised, cols().len(), "row: every column ran");
+}
+
+/// Native docs are made and opened under the engine's default limits: the kit never changes
+/// them (the live-text cap is read from them).
+#[cfg(feature = "native")]
+#[test]
+fn native_docs_open_with_the_engines_default_limits() {
+    let mut f = fx("limits", config(true));
+    let k = key("a.md");
+    let s = f.make(&k, b"one\n", Col::Native);
+    assert_eq!(
+        s.native_limits_for_tests().unwrap(),
+        Some(kessel_crdt::DEFAULT_LIMITS),
+        "row: a new native doc runs on the engine's default limits"
+    );
+    drop(s);
+    f.restart(config(true));
+    let s = f.mgr.open(Arc::new(MD), &k, None).unwrap();
+    assert_eq!(
+        s.native_limits_for_tests().unwrap(),
+        Some(kessel_crdt::DEFAULT_LIMITS),
+        "row: and opens on them"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -588,6 +706,9 @@ impl Fx {
 
 /// Copies of native docs loaded on this thread for blame's check (0 without the engine).
 fn copy_loads() -> u64 {
+    #[cfg(feature = "native")]
+    return crate::engine::adapter_plant::copy_loads();
+    #[cfg(not(feature = "native"))]
     0
 }
 
@@ -637,6 +758,216 @@ fn the_blame_check_catches_a_planted_divergence() {
             .audit(|e| matches!(e, AuditEvent::BlameCheckRefused { .. }))
             .is_empty());
     }
+}
+
+/// The check's copy of a native doc is independent of the live doc's memory: the live replica
+/// takes a change its records never get (the text rewritten by the agent, the record dropped),
+/// and the kept map is rebuilt from that memory. The sampled check, whose copy is the records
+/// loaded again, finds the two apart and serves the blame the store holds.
+/// `MPC_ADAPTER_PLANT=copy-as-twin` (the copy the live doc's twin, sharing its memory) misses it
+/// and fails at "the copy found".
+#[cfg(feature = "native")]
+#[test]
+fn the_blame_checks_copy_is_independent_of_the_live_doc() {
+    use crate::engine::adapter_plant::{under, AdapterPlant};
+    under(AdapterPlant::CopyAsTwin, || {
+        let f = fx("blame-indep", every_blame_checked());
+        let k = key("a.md");
+        let s = f.make(&k, b"one\ntwo\n", Col::Native);
+        let p = s.join(person("ann"), Stay::Held).unwrap();
+        let a = s.join(agent("bot"), Stay::Held).unwrap();
+        edit(&s, a.conn, vec![ins(4, "bot\n")]);
+        edit(&s, p.conn, vec![ins(0, "ann ")]);
+        let before = s.blame(p.conn, ROOT, None).unwrap();
+        assert_eq!(before.lines[0].author, "ann");
+        s.rewrite_unrecorded_for_tests(a.conn, ROOT).unwrap();
+        // the kept map, rebuilt (cold, not sampled) from the live memory: every line the agent's
+        let live = s.blame(p.conn, ROOT, None).unwrap();
+        assert!(
+            live.lines.iter().all(|l| l.author == "bot"),
+            "the live memory holds the rewrite: {live:?}"
+        );
+        // sampled: the copy from the records
+        let checked = s.blame(p.conn, ROOT, None).unwrap();
+        let m = f.audit(|e| matches!(e, AuditEvent::ProvenanceMismatch { .. }));
+        assert_eq!(
+            m.len(),
+            1,
+            "the copy found the live memory apart from the store: {m:?}"
+        );
+        assert_eq!(
+            checked.lines[0].author, "ann",
+            "the blame served is the store's"
+        );
+        assert_eq!(checked.lines[1].author, "bot");
+    });
+}
+
+/// A copy the engine refuses (blame's copy under keys that aren't the doc's: another store
+/// secret, none, another digest key) is reported as the check's own event
+/// ([`AuditEvent::BlameCheckRefused`], with the refusal's code) and counted, its error returned:
+/// never a mismatch, never a blame served unchecked, the kept map left as it was. With the doc's
+/// keys again, the next check runs clean.
+#[cfg(feature = "native")]
+#[test]
+fn a_copy_the_engine_refuses_is_reported_not_a_mismatch() {
+    use crate::engine::adapter_plant::{with_copy_keys, CopyKeys};
+    for keys in [
+        CopyKeys::WrongSecret,
+        CopyKeys::NoSecret,
+        CopyKeys::WrongDigestKey,
+    ] {
+        let f = fx("blame-keys", every_blame_checked());
+        let k = key("a.md");
+        let s = f.make(&k, b"one\ntwo\n", Col::Native);
+        let p = s.join(person("ann"), Stay::Held).unwrap();
+        edit(&s, p.conn, vec![ins(0, "ann ")]);
+        // cold: builds the map, no copy
+        let want = s.blame(p.conn, ROOT, None).unwrap();
+        let loads = copy_loads();
+        let refused = with_copy_keys(keys, || s.blame(p.conn, ROOT, None));
+        let e = match refused {
+            Err(e) => e,
+            Ok(b) => panic!("{keys:?}: a blame served on a copy the keys can't open: {b:?}"),
+        };
+        let report = crate::errors::Refusal::report(&e);
+        let code = match &e {
+            SessionError::Doc(crate::doc::DocError::Engine { code, .. }) => Some(*code),
+            _ => None,
+        };
+        eprintln!("{keys:?}: refused {} ({code:?})", report.id());
+        assert!(
+            code.is_some_and(|c| c.starts_with(crate::errors::ENGINE_PREFIX)),
+            "{keys:?}: the engine's refusal, typed: {e:?}"
+        );
+        assert_eq!(copy_loads(), loads, "{keys:?}: no copy was loaded");
+        let refusals = f.audit(|e| matches!(e, AuditEvent::BlameCheckRefused { .. }));
+        assert_eq!(refusals.len(), 1, "{keys:?}: reported once: {refusals:?}");
+        match &refusals[0] {
+            AuditEvent::BlameCheckRefused { code, .. } => assert_eq!(*code, report.id()),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(s.blame_check_refusals_for_tests().unwrap(), 1, "{keys:?}");
+        assert!(
+            f.audit(|e| matches!(e, AuditEvent::ProvenanceMismatch { .. }))
+                .is_empty(),
+            "{keys:?}: never a mismatch"
+        );
+        // the doc's keys again: checked clean, the same blame
+        let b = s.blame(p.conn, ROOT, None).unwrap();
+        assert_eq!(b, want, "{keys:?}");
+        assert_eq!(
+            copy_loads(),
+            loads + 1,
+            "{keys:?}: the next check loaded its copy"
+        );
+        assert!(
+            f.audit(|e| matches!(e, AuditEvent::ProvenanceMismatch { .. }))
+                .is_empty(),
+            "{keys:?}"
+        );
+    }
+}
+
+/// Measurement (run by name with `--ignored`; never a gate): one sampled blame check's cost on
+/// a native doc, by part (under the session's lock: the records read through one store
+/// snapshot; off it: the copy's load and the provenance rebuild on it), on a doc of about
+/// 100,000 characters with a short history and on a doc of 20,000 changes, three checks each.
+/// With feature `native-replicas`, the relay copy the check made before (the state encoded
+/// under the lock, then relayed) is timed beside it. One `BLAME-CHECK-COST` line per check.
+#[cfg(feature = "native")]
+#[test]
+#[ignore = "a measurement, never a gate; run by name: crates/base/src/session/native_beta_tests.rs"]
+fn blame_check_cost() {
+    use std::fmt::Write as _;
+    let ms = |d: std::time::Duration| d.as_secs_f64() * 1e3;
+    println!(
+        "BLAME-CHECK-RATE every={} every_large={} large_at={}",
+        DEFAULT_BLAME_CHECK_EVERY, DEFAULT_BLAME_CHECK_EVERY_LARGE, DEFAULT_BLAME_CHECK_LARGE_AT
+    );
+    for shape in ["100k-chars", "20k-changes"] {
+        let f = fx("blame-cost", config(true));
+        let k = key("a.md");
+        let mut body = String::new();
+        // 43 characters a line: 2,326 lines are 100,018 characters
+        let lines = if shape == "100k-chars" { 2_326 } else { 10 };
+        for i in 0..lines {
+            let _ = writeln!(body, "line {i:05} of the measured document, words");
+        }
+        let s = f.make(&k, body.as_bytes(), Col::Native);
+        let p = s.join(person("ann"), Stay::Held).unwrap();
+        let a = s.join(agent("bot"), Stay::Held).unwrap();
+        let changes = if shape == "100k-chars" { 10 } else { 20_000 };
+        let started = std::time::Instant::now();
+        for i in 0..changes {
+            // every byte of this text is ASCII: any offset is a boundary
+            let len = text(&s, p.conn).len();
+            let at = (i * 7919) % (len + 1);
+            let who = if i % 2 == 0 { p.conn } else { a.conn };
+            edit(
+                &s,
+                who,
+                vec![ins(at, if i % 40 == 39 { "\n" } else { "x" })],
+            );
+        }
+        let built = started.elapsed();
+        s.blame(p.conn, ROOT, None).unwrap();
+        let chars = text(&s, p.conn).chars().count();
+        let rows = f.store.native_records_for_tests(f.id(&k)).unwrap();
+        let bytes: usize = rows.iter().map(|r| r.2.len()).sum();
+        for n in 0..3 {
+            let c = s.blame_check_cost_for_tests().unwrap();
+            let reference = String::new();
+            println!(
+                "BLAME-CHECK-COST shape={shape} check={n} chars={chars} changes={changes} \
+                 records={} record_bytes={bytes} build_s={:.1} lock_ms={:.2} load_ms={:.2} \
+                 rebuild_ms={:.2}{reference}",
+                rows.len(),
+                built.as_secs_f64(),
+                ms(c.under_lock),
+                ms(c.load),
+                ms(c.rebuild)
+            );
+        }
+    }
+}
+
+/// Blame's check writes nothing: every engine record the store holds for the doc is the same,
+/// byte for byte, before and after sampled checks, and the live doc's next commit (an edit,
+/// then a reopen from the store) goes through after them.
+#[cfg(feature = "native")]
+#[test]
+fn the_blame_check_leaves_the_store_as_it_was() {
+    let mut f = fx("blame-store", every_blame_checked());
+    let k = key("a.md");
+    let s = f.make(&k, b"one\ntwo\n", Col::Native);
+    let p = s.join(person("ann"), Stay::Held).unwrap();
+    edit(&s, p.conn, vec![ins(0, "ann ")]);
+    let id = f.id(&k);
+    let records = |f: &Fx| f.store.native_records_for_tests(id).unwrap();
+    let before = records(&f);
+    assert!(before.len() >= 2, "the doc has records ({})", before.len());
+    let loads = copy_loads();
+    for _ in 0..3 {
+        s.blame(p.conn, ROOT, None).unwrap();
+    }
+    assert!(copy_loads() - loads >= 2, "the check ran");
+    assert_eq!(records(&f), before, "the store's records are unchanged");
+    // the live doc's next commit
+    edit(&s, p.conn, vec![ins(0, "next ")]);
+    s.leave(p.conn).unwrap();
+    drop(s);
+    f.restart(f.config.clone());
+    let after = records(&f);
+    assert!(after.len() > before.len(), "the next commit was written");
+    assert_eq!(&after[..before.len()], &before[..], "and only appended");
+    let s = f
+        .mgr
+        .open_with(Arc::new(MD), &k, None, &Col::Native.opts())
+        .unwrap();
+    let r = s.join(person("rex"), Stay::Held).unwrap();
+    assert_eq!(text(&s, r.conn), "next ann one\ntwo\n");
+    assert!(f.audit(is_blame_check_event).is_empty());
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1114,6 +1445,15 @@ fn a_hosts_cut_cadence_reaches_its_native_docs() {
         );
         let k = key("a.md");
         let s = f.make(&k, b"one\n", col);
+        #[cfg(feature = "native")]
+        {
+            let want = col.native().then_some(first);
+            assert_eq!(
+                s.native_cut_cadence_for_tests().unwrap(),
+                want,
+                "row {col:?}: the made doc runs under the host's cadence"
+            );
+        }
         drop(s);
         let second = CutCadence::new(50, 60, 2, 1_000, 10).unwrap();
         f.restart(Config {
@@ -1121,6 +1461,15 @@ fn a_hosts_cut_cadence_reaches_its_native_docs() {
             ..config(true)
         });
         let s = f.mgr.open(Arc::new(MD), &k, None).unwrap();
+        #[cfg(feature = "native")]
+        {
+            let want = col.native().then_some(second);
+            assert_eq!(
+                s.native_cut_cadence_for_tests().unwrap(),
+                want,
+                "row {col:?}: the reopened doc runs under the new cadence"
+            );
+        }
         drop(s);
         exercised += 1;
     }
@@ -1130,8 +1479,92 @@ fn a_hosts_cut_cadence_reaches_its_native_docs() {
 // ---------------------------------------------------------------------------------------------
 // Keys: by the store's salt and the doc's id
 
+/// A host is asked a native doc's keys by its `NativeDocId`: its store's salt and its id there.
+/// Two docs of one store are asked with the one salt and their own ids; a reopen after a
+/// restart, and after a rename (`rekey`), asks the same id, and the doc opens under the keys
+/// derived from it; a second store has its own salt, so its first doc (the same id as the
+/// first store's) is asked with another `NativeDocId`, and its keys differ.
+/// `MPC_BETA_PLANT=salt-per-call` (no salt kept) fails at the one-salt assert.
+#[cfg(feature = "native")]
+#[test]
+fn a_hosts_keys_follow_the_doc_by_its_store_salt_and_id() {
+    let ids = |keys: &Keys| -> Vec<(String, crate::NativeDocId)> {
+        keys.asked
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(k, id)| (k.path.clone(), *id))
+            .collect()
+    };
+    let mut f = fx("salt", config(true));
+    let keys = Arc::new(Keys::default());
+    f.mgr = manager_with(&f.store, &f.host, config(true), keys.clone());
+    let (a, b) = (key("a.md"), key("b.md"));
+    drop(f.make(&a, b"one\n", Col::Native));
+    drop(f.make(&b, b"two\n", Col::Native));
+    let asked = ids(&keys);
+    assert_eq!(asked.len(), 2, "control: asked once per create: {asked:?}");
+    let (ia, ib) = (asked[0].1, asked[1].1);
+    assert_eq!(
+        ia.store_salt(),
+        ib.store_salt(),
+        "row: one salt for the store's docs"
+    );
+    assert_ne!(ia.store_salt(), [0; 16], "row: a salt was minted");
+    assert_eq!(
+        (ia.doc(), ib.doc()),
+        (f.id(&a), f.id(&b)),
+        "row: each doc asked by its own id"
+    );
+    // a restart, then a rename: the same id, and the doc opens under its keys
+    let _ = f.mgr.release();
+    let keys = Arc::new(Keys::default());
+    f.mgr = manager_with(&f.store, &f.host, config(true), keys.clone());
+    let c = key("c.md");
+    f.mgr.rekey(&a, c.clone()).unwrap();
+    let s = f.mgr.open(Arc::new(MD), &c, None).unwrap();
+    let r = s.join(agent("reader"), Stay::Held).unwrap();
+    assert_eq!(text(&s, r.conn), "one\n", "row: the renamed doc opens");
+    assert_eq!(
+        ids(&keys),
+        vec![("c.md".to_owned(), ia)],
+        "row: asked by the same id after a restart and a rename"
+    );
+    drop(s);
+    // a second store: its own salt
+    let g = fx("salt-2", config(true));
+    let keys2 = Arc::new(Keys::default());
+    let mut g = g;
+    g.mgr = manager_with(&g.store, &g.host, config(true), keys2.clone());
+    drop(g.make(&a, b"one\n", Col::Native));
+    let other = ids(&keys2)[0].1;
+    assert_eq!(
+        other.doc(),
+        ia.doc(),
+        "control: the same first id in each store"
+    );
+    assert_ne!(
+        other.store_salt(),
+        ia.store_salt(),
+        "row: each store has its own salt"
+    );
+    assert_ne!(
+        other.bytes(),
+        ia.bytes(),
+        "row: so the docs are asked apart"
+    );
+}
+
 // ---------------------------------------------------------------------------------------------
 // Purge
+
+/// Whether any of `records` holds `needle`'s bytes.
+#[cfg(feature = "native")]
+fn held(records: &[Vec<u8>], needle: &str) -> bool {
+    records
+        .iter()
+        .any(|r| r.windows(needle.len()).any(|w| w == needle.as_bytes()))
+}
 
 /// An owner's purge of a native doc's history runs as on Yrs: the live text stays, and the
 /// text a change inserted and another deleted is gone from everything the kit holds, the
@@ -1143,9 +1576,15 @@ fn a_hosts_cut_cadence_reaches_its_native_docs() {
 /// records' assert.
 #[test]
 fn an_owners_purge_erases_a_native_docs_history() {
+    #[cfg(feature = "native")]
+    use crate::engine::adapter_plant::{under, AdapterPlant};
+    #[cfg(not(feature = "native"))]
     fn under<R>(_: (), f: impl FnOnce() -> R) -> R {
         f()
     }
+    #[cfg(feature = "native")]
+    let plant = AdapterPlant::PurgeLeavesDeleted;
+    #[cfg(not(feature = "native"))]
     let plant = ();
     const SECRET: &str = "a secret line, typed then deleted\n";
     under(plant, || {
@@ -1166,6 +1605,14 @@ fn an_owners_purge_erases_a_native_docs_history() {
                     insert: String::new(),
                 }],
             );
+            #[cfg(feature = "native")]
+            if col.native() {
+                let before = s.native_records_for_tests().unwrap().unwrap();
+                assert!(
+                    held(&before, SECRET),
+                    "control: the records hold the deleted text"
+                );
+            }
             let v = s.read(own.conn).unwrap().version;
             let out = s.purge(own.conn, PurgeRequest::new(PurgeScope::History));
             assert!(
@@ -1178,12 +1625,34 @@ fn an_owners_purge_erases_a_native_docs_history() {
                 "keep\n",
                 "row {col:?}: the live text stays"
             );
+            #[cfg(feature = "native")]
+            if col.native() {
+                let records = s.native_records_for_tests().unwrap().unwrap();
+                assert!(
+                    !held(&records, SECRET),
+                    "row {col:?}: no record of the doc holds the deleted text"
+                );
+            }
             let after = s.read(own.conn).unwrap().version;
             assert_eq!(
                 after,
                 v + u64::from(col.native()),
                 "row {col:?}: the native engine's purge is one change"
             );
+            #[cfg(feature = "native")]
+            if col.native() {
+                let again = s.purge(own.conn, PurgeRequest::new(PurgeScope::History));
+                assert!(
+                    again.is_ok(),
+                    "row {col:?}: a second purge: {:?}",
+                    again.err()
+                );
+                assert_eq!(
+                    s.read(own.conn).unwrap().version,
+                    after,
+                    "row {col:?}: nothing deleted since, no change"
+                );
+            }
             drop(s);
             let c = f.config.clone();
             f.restart(c);
@@ -1195,6 +1664,254 @@ fn an_owners_purge_erases_a_native_docs_history() {
         }
         assert_eq!(exercised, cols().len());
     });
+}
+
+/// A purge the native engine refuses partway (the erasure can't read a record it must rewrite:
+/// a test hook hides every record but the doc's last two, `MPCE-E561`) leaves the doc as its
+/// store holds it: the purge is refused, typed; the store's records are byte for byte as before
+/// and the text is the stored text; the next edit commits; a purge after it erases the deleted
+/// text from the records; and the doc reopens with its text. The session loads the doc again
+/// from its store on the refusal. No plant: the published engine rolls a refused local purge
+/// back itself, so skipping the reload changes nothing this row can see; it stays as the
+/// regression check that the doc is as stored after a refused purge.
+#[cfg(feature = "native")]
+#[test]
+fn a_refused_native_purge_leaves_the_doc_as_stored() {
+    use crate::engine::adapter_plant::with_purge_reads_hidden;
+    const SECRET: &str = "a secret line, typed then deleted\n";
+    let mut f = fx("purge-refused", config(true));
+    let k = key("a.md");
+    let s = f.make(&k, b"keep\n", Col::Native);
+    let own = s.join(person("own"), Stay::Held).unwrap();
+    let bot = s.join(agent("bot"), Stay::Held).unwrap();
+    edit(&s, bot.conn, vec![ins(5, SECRET)]);
+    edit(
+        &s,
+        bot.conn,
+        vec![Hunk {
+            start: 5,
+            end: 5 + SECRET.len(),
+            insert: String::new(),
+        }],
+    );
+    let records = |s: &Session| s.native_records_for_tests().unwrap().unwrap();
+    let before = records(&s);
+    assert!(
+        held(&before, SECRET),
+        "control: the records hold the deleted text"
+    );
+    let stored = text(&s, own.conn);
+    let refused =
+        with_purge_reads_hidden(|| s.purge(own.conn, PurgeRequest::new(PurgeScope::History)));
+    let e = match refused {
+        Err(e) => e,
+        Ok(_) => panic!("row: a purge whose erasure can't read its records ran"),
+    };
+    let code = match &e {
+        SessionError::Doc(crate::doc::DocError::Engine { code, .. }) => Some(*code),
+        _ => None,
+    };
+    println!("PURGE-ROW refused: {code:?}: {e}");
+    assert!(
+        code.is_some_and(|c| c.starts_with(crate::errors::ENGINE_PREFIX)),
+        "row: the engine's refusal, typed: {e:?}"
+    );
+    assert_eq!(
+        records(&s),
+        before,
+        "row: the store's records are unchanged"
+    );
+    assert_eq!(
+        text(&s, own.conn),
+        stored,
+        "row: the text is the stored text"
+    );
+    let next = s.edit(
+        bot.conn,
+        vec![Edit::Text {
+            root: ROOT.into(),
+            hunks: vec![ins(0, "next\n")],
+        }],
+        None,
+    );
+    assert!(next.is_ok(), "row: the next edit commits: {:?}", next.err());
+    let out = s.purge(own.conn, PurgeRequest::new(PurgeScope::History));
+    assert!(out.is_ok(), "row: a purge after it runs: {:?}", out.err());
+    assert!(
+        !held(&records(&s), SECRET),
+        "row: the deleted text is gone from the records"
+    );
+    drop(s);
+    let c = f.config.clone();
+    f.restart(c);
+    let s = f.mgr.open(Arc::new(MD), &k, None).unwrap();
+    let r = s.join(agent("reader"), Stay::Held).unwrap();
+    assert_eq!(
+        text(&s, r.conn),
+        "next\nkeep\n",
+        "row: it reopens with its text"
+    );
+}
+
+/// A native purge committed through the session leaves the doc taking edits: the engine refuses
+/// a doc's edits from its purge until the kit releases the purge's store switch (`MPCE-E584`),
+/// which the kit does once the purge's one transaction has committed (`NativeDoc::committed`).
+/// The next edit is taken, the text holds it, and the doc reopens with it. Plant
+/// `purge-switch-never-released` (the switch dropped unreleased) caught at "the next edit after
+/// the purge is taken".
+#[cfg(feature = "native")]
+#[test]
+fn the_next_edit_after_a_native_purge_is_taken() {
+    use crate::engine::adapter_plant::{under, AdapterPlant};
+    const SECRET: &str = "a secret line, typed then deleted\n";
+    under(AdapterPlant::PurgeSwitchNeverReleased, || {
+        let mut f = fx("purge-next-edit", config(true));
+        let k = key("a.md");
+        let s = f.make(&k, b"keep\n", Col::Native);
+        let own = s.join(person("own"), Stay::Held).unwrap();
+        let bot = s.join(agent("bot"), Stay::Held).unwrap();
+        edit(&s, bot.conn, vec![ins(5, SECRET)]);
+        edit(
+            &s,
+            bot.conn,
+            vec![Hunk {
+                start: 5,
+                end: 5 + SECRET.len(),
+                insert: String::new(),
+            }],
+        );
+        let out = s.purge(own.conn, PurgeRequest::new(PurgeScope::History));
+        assert!(out.is_ok(), "control: the purge runs: {:?}", out.err());
+        let next = s.edit(
+            bot.conn,
+            vec![Edit::Text {
+                root: ROOT.into(),
+                hunks: vec![ins(0, "next\n")],
+            }],
+            None,
+        );
+        assert!(
+            next.is_ok(),
+            "row: the next edit after the purge is taken: {:?}",
+            next.err()
+        );
+        assert_eq!(text(&s, own.conn), "next\nkeep\n", "row: the text holds it");
+        drop(s);
+        let c = f.config.clone();
+        f.restart(c);
+        let s = f.mgr.open(Arc::new(MD), &k, None).unwrap();
+        let r = s.join(agent("reader"), Stay::Held).unwrap();
+        assert_eq!(
+            text(&s, r.conn),
+            "next\nkeep\n",
+            "row: it reopens with its text"
+        );
+    });
+}
+
+/// A native doc's edit whose store commit fails (at `CommitDurability::Immediate`): the
+/// session loads the doc again from its store, the same recovery as a refused purge's, so no
+/// record of the failed change stays pending to be written out of step with the store. Three
+/// failures: a planted one before the store's transaction, the transaction interrupted before
+/// its commit, and after it (the change landed, the call still failed). Each time the edit is
+/// refused; the store's records are as before unless the change landed; the next edit commits;
+/// the doc's text is the store's (with the failed change only when it landed); one `Recovered`;
+/// and the store reopened loads the doc with the live text. Plant `native-commit-skips-recover`
+/// (the session keeps the doc the failure left) caught at "the next edit commits".
+#[cfg(feature = "native")]
+#[test]
+fn a_failed_native_commit_reloads_the_doc_from_its_store() {
+    use crate::differential::{with_apply_fault, ApplyFault};
+    use crate::store::{CommitInterrupt, INTERRUPT_COMMIT};
+    let mut exercised = 0;
+    for arm in ["planted", "before", "after"] {
+        let mut f = fx(&format!("failed-commit-{arm}"), config(true));
+        let k = key("a.md");
+        let s = f.make(&k, b"keep\n", Col::Native);
+        let bot = s.join(agent("bot"), Stay::Held).unwrap();
+        edit(&s, bot.conn, vec![ins(5, "one\n")]);
+        let records = |s: &Session| s.native_records_for_tests().unwrap().unwrap();
+        let before = records(&s);
+        f.host.events.lock().unwrap().clear();
+        let attempt = || {
+            s.edit(
+                bot.conn,
+                vec![Edit::Text {
+                    root: ROOT.into(),
+                    hunks: vec![ins(0, "lost\n")],
+                }],
+                None,
+            )
+        };
+        let interrupted = |at: CommitInterrupt| {
+            INTERRUPT_COMMIT.with(|i| i.set(Some(at)));
+            let r = attempt();
+            INTERRUPT_COMMIT.with(|i| i.set(None));
+            r
+        };
+        let failed = match arm {
+            "planted" => with_apply_fault(ApplyFault::StoreCommitFails, attempt),
+            "before" => interrupted(CommitInterrupt::Before),
+            _ => interrupted(CommitInterrupt::After),
+        };
+        assert!(
+            failed.is_err(),
+            "control: {arm}: the edit whose commit failed is refused: {:?}",
+            failed.map(|r| r.version)
+        );
+        let landed = arm == "after";
+        if !landed {
+            assert_eq!(
+                records(&s),
+                before,
+                "row: {arm}: the store's records are as before"
+            );
+        }
+        let next = s.edit(
+            bot.conn,
+            vec![Edit::Text {
+                root: ROOT.into(),
+                hunks: vec![ins(0, "next\n")],
+            }],
+            None,
+        );
+        assert!(
+            next.is_ok(),
+            "row: {arm}: the next edit commits: {:?}",
+            next.err()
+        );
+        let want = if landed {
+            "next\nlost\nkeep\none\n"
+        } else {
+            "next\nkeep\none\n"
+        };
+        let live = text(&s, bot.conn);
+        assert_eq!(live, want, "row: {arm}: the doc's text is the store's");
+        let recovered = f
+            .host
+            .events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|e| matches!(e, AuditEvent::Recovered { key, .. } if *key == k))
+            .count();
+        assert_eq!(recovered, 1, "row: {arm}: one Recovered");
+        drop(s);
+        let c = f.config.clone();
+        f.restart(c);
+        let s = f
+            .mgr
+            .open(Arc::new(MD), &k, None)
+            .unwrap_or_else(|e| panic!("row: {arm}: the store loads the doc: {e}"));
+        let r = s.join(agent("reader"), Stay::Held).unwrap();
+        assert_eq!(
+            text(&s, r.conn),
+            live,
+            "row: {arm}: the store holds the live text"
+        );
+        exercised += 1;
+    }
+    assert_eq!(exercised, 3, "control: every arm ran");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1430,6 +2147,99 @@ fn a_native_doc_neither_demotes_nor_promotes() {
 // ---------------------------------------------------------------------------------------------
 // One replica: no sync bytes
 
+/// A native doc keeps one replica, the host's: the Doc's sync calls refuse the native engine's
+/// own sync bytes (a second replica, `MPC-E166`) and Yjs bytes (`MPC-E168`), exit 2, nothing
+/// applied. The Yrs twin takes the same Yjs bytes.
+/// `MPC_BETA_PLANT=sync-path-open` (the Doc's refusal opened) fails at "a native vector" in a
+/// build with the replica side (feature `native-replicas`), where the bytes then reach the
+/// engine's sync calls; without it the adapter refuses every sync byte itself, before the engine.
+#[cfg(feature = "native")]
+#[test]
+fn sync_bytes_never_reach_a_native_doc() {
+    use crate::doc::{Doc, DocError};
+    // each doc its own keys: two stores never share a digest key or a secret; each in the
+    // engine's single-writer mode, as every native doc a host has
+    let native = |n: u8| {
+        Doc::new_native_detached(MD.schema(), crate::NativeKeys::new([n; 32], [n + 1; 32]))
+            .unwrap()
+            .0
+    };
+    let schema = MD.schema();
+    let mut doc = native(7);
+    doc.replace_text_as(5, ROOT, "seed\n").unwrap();
+    let before = doc.text(ROOT).unwrap();
+    // native sync bytes: a native version vector (the codec's frame) and another native doc's
+    // update
+    let mut other = native(17);
+    let vector = kessel_crdt::codec::encode::version_vector(
+        &kessel_crdt::codec::id::VersionVector::default(),
+        &kessel_crdt::DEFAULT_LIMITS,
+    )
+    .unwrap()
+    .into_vec();
+    let update = other
+        .edit_as(
+            6,
+            &[Edit::Text {
+                root: ROOT.into(),
+                hunks: vec![ins(0, "x")],
+            }],
+        )
+        .unwrap()
+        .expect("a change");
+    // Yjs bytes: a Yrs doc's vector and update
+    let mut yrs = Doc::new(schema).unwrap();
+    let yjs_vector = yrs.try_state_vector().unwrap();
+    let yjs = yrs
+        .edit_as(
+            6,
+            &[Edit::Text {
+                root: ROOT.into(),
+                hunks: vec![ins(0, "y")],
+            }],
+        )
+        .unwrap()
+        .expect("a change");
+    let one = |r: std::result::Result<(), DocError>, what: &str| {
+        let e = r.expect_err(what);
+        assert!(
+            matches!(e, DocError::NativeOneReplica),
+            "row: {what}: {e:?}"
+        );
+        let rep = crate::errors::Refusal::report(&e);
+        assert_eq!((rep.id(), rep.exit()), ("MPC-E166", 2), "row: {what}");
+    };
+    one(doc.encode_diff(&vector).map(|_| ()), "a native vector");
+    one(
+        doc.check_client_update(&update, 6).map(|_| ()),
+        "a native update checked",
+    );
+    one(
+        doc.apply_client_update(&update, 6).map(|_| ()),
+        "a native update applied",
+    );
+    let no_yjs = |r: std::result::Result<(), DocError>, what: &str| {
+        let e = r.expect_err(what);
+        assert!(matches!(e, DocError::NativeNoYjs), "row: {what}: {e:?}");
+        let rep = crate::errors::Refusal::report(&e);
+        assert_eq!((rep.id(), rep.exit()), ("MPC-E168", 2), "row: {what}");
+    };
+    no_yjs(doc.encode_diff(&yjs_vector).map(|_| ()), "a Yjs vector");
+    no_yjs(
+        doc.check_client_update(&yjs, 6).map(|_| ()),
+        "a Yjs update checked",
+    );
+    no_yjs(
+        doc.apply_client_update(&yjs, 6).map(|_| ()),
+        "a Yjs update applied",
+    );
+    assert_eq!(doc.text(ROOT).unwrap(), before, "row: nothing applied");
+    // the Yrs twin takes the Yjs update
+    let mut twin = Doc::new(schema).unwrap();
+    twin.apply_client_update(&yjs, 6).unwrap();
+    assert_eq!(twin.text(ROOT).unwrap(), "y");
+}
+
 // ---------------------------------------------------------------------------------------------
 // The native cut through sessions: the after-commit check, the tick's queue, a clean unload
 
@@ -1462,8 +2272,51 @@ fn one_change(s: &Session, c: ConnId, k: u64) {
 
 /// A native doc's changes since its last cut (0 on Yrs).
 fn since_cut(s: &Session) -> u64 {
+    #[cfg(feature = "native")]
+    if let Some((_, _, since)) = s.native_cut_state_for_tests().unwrap() {
+        return since;
+    }
     let _ = s;
     0
+}
+
+/// The session's native doc as its cuts left it: (generation, changes, changes since its cut).
+#[cfg(feature = "native")]
+fn cut_state(s: &Session) -> (crate::store::NativeGen, u64, u64) {
+    s.native_cut_state_for_tests()
+        .unwrap()
+        .expect("a native doc its store holds")
+}
+
+/// `n` changes through a real session, a tick after each with the host idle (the clock moved
+/// on by two seconds: past the idle window, and past the duty gap of any cut under 200 ms):
+/// after every tick the doc is not due (the queue cut it at its cadence), so its changes
+/// since its last cut stay under the cadence's `T(n)`, not `n`. Returns what the ticks reported.
+#[cfg(feature = "native")]
+fn drive_idle(f: &Fx, s: &Session, c: ConnId, n: u64, what: &str) -> CutLog {
+    let cadence = CutCadence::BETA;
+    let mut log = CutLog::default();
+    for k in 0..n {
+        one_change(s, c, k);
+        f.advance(2_000);
+        let rep = f.mgr.tick().unwrap();
+        assert!(rep.errors.is_empty(), "control: tick {k}: {:?}", rep.errors);
+        log.took(&rep);
+        let (_, total, since) = cut_state(s);
+        assert!(
+            since < 2 * cadence.every(total),
+            "row {what}: after change {k} and its tick the doc's changes since its cut ({since}) \
+             stay under twice the cadence (T({total}) = {}), not its history",
+            cadence.every(total)
+        );
+        assert_eq!(
+            s.native_cut_due_for_tests().unwrap(),
+            None,
+            "row {what}: after change {k}'s tick (the host idle) nothing is due: the queue cut \
+             the doc ({since} changes since its cut, {total} in all)"
+        );
+    }
+    log
 }
 
 /// A native doc edited through a real session for 3,000 changes, with a host tick after each
@@ -1483,6 +2336,48 @@ fn a_native_doc_is_cut_through_its_session_at_its_cadence() {
         let k = key("a.md");
         let s = f.make(&k, b"start\n", col);
         let a = s.join(person("ann"), Stay::Held).unwrap();
+        #[cfg(feature = "native")]
+        if col.native() {
+            let (g0, _, _) = cut_state(&s);
+            let log = drive_idle(&f, &s, a.conn, N, "3k");
+            let (g, total, since) = cut_state(&s);
+            println!(
+                "CUT-WIRING n={N} changes={total} gen={} base={} records={} since={since} cuts={} deferred_ticks={} released={}",
+                g.gen,
+                g.base,
+                g.count,
+                log.cuts.len(),
+                log.deferred_ticks,
+                log.released
+            );
+            assert!(!log.cuts.is_empty(), "row: the queue cut the doc");
+            assert_eq!(
+                g.gen,
+                g0.gen + log.cuts.len() as u64,
+                "row: one generation per reported cut"
+            );
+            assert!(g.base > 0, "row: the store's checkpoint folds changes");
+            let every = CutCadence::BETA.every(total);
+            for c in &log.cuts {
+                assert_eq!(c.key, k, "row: the cut names its doc");
+                assert_eq!(
+                    c.why,
+                    NativeCutWhy::Cadence,
+                    "row: an idle cut at its cadence"
+                );
+                assert_eq!(c.outcome, NativeCutOutcome::Done, "row: the cut was made");
+                assert!(
+                    c.tail >= CutCadence::BETA.floor() && c.tail <= 2 * every,
+                    "row: its tail the cadence's: {}",
+                    c.tail
+                );
+            }
+            assert_eq!(
+                log.released,
+                log.cuts.len(),
+                "row: memory returned after each cut"
+            );
+        }
         if !col.native() {
             let mut log = CutLog::default();
             for i in 0..N {
@@ -1496,6 +2391,83 @@ fn a_native_doc_is_cut_through_its_session_at_its_cadence() {
         exercised += 1;
     }
     assert_eq!(exercised, cols().len(), "control: every column ran");
+}
+
+/// Past 30,000 changes the cadence's byte rule governs (`CutCadence::due`): 31,000 changes through
+/// a real session, a tick after each, end with the doc never left due after a tick, and its
+/// changes since its last cut far below its history. Heavy: run by name, in release
+/// (`cargo nextest run -p k2-mpc-base --features native --lib --release --run-ignored only
+/// a_long_native_doc_is_cut_through_its_session --no-capture`).
+#[cfg(feature = "native")]
+#[test]
+#[ignore = "heavy (31,000 session changes), in release; run by name: crates/base/src/session/native_beta_tests.rs"]
+fn a_long_native_doc_is_cut_through_its_session() {
+    const N: u64 = 31_000;
+    let f = fx("cutwire-31k", config(true));
+    let k = key("a.md");
+    let s = f.make(&k, b"start\n", Col::Native);
+    let a = s.join(person("ann"), Stay::Held).unwrap();
+    let log = drive_idle(&f, &s, a.conn, N, "31k");
+    let (g, total, since) = cut_state(&s);
+    println!(
+        "CUT-WIRING n={N} changes={total} gen={} base={} records={} since={since} cut_bytes={} tail_bytes={} cuts={}",
+        g.gen,
+        g.base,
+        g.count,
+        g.cut_bytes,
+        g.bytes - g.cut_bytes,
+        log.cuts.len()
+    );
+    assert!(total > 30_000, "control: past the byte rule's threshold");
+    assert!(
+        since < 4 * CutCadence::BETA.every(total),
+        "row: the tail ({since} changes) bounded by the cadence, not the history ({total})"
+    );
+}
+
+/// A native doc the queue cut reopens from its checkpoint and a short tail: after 1,000 changes
+/// through a session with ticks, a restart and an open read a generation whose base is past 0 and
+/// whose changes since its cut are under the cadence's `T(n)` (the tail's length, not a timing).
+/// `MPC_BETA_PLANT=tick-skips-queue` fails at the reopened tail's assert.
+#[cfg(feature = "native")]
+#[test]
+fn a_cut_native_doc_reopens_from_its_checkpoint_and_a_short_tail() {
+    const N: u64 = 1_000;
+    let mut f = fx("cutwire-reopen", config(true));
+    let k = key("a.md");
+    let s = f.make(&k, b"start\n", Col::Native);
+    let a = s.join(person("ann"), Stay::Held).unwrap();
+    for i in 0..N {
+        one_change(&s, a.conn, i);
+        f.advance(2_000);
+        f.mgr.tick().unwrap();
+    }
+    let before = text(&s, a.conn);
+    s.leave(a.conn).unwrap();
+    drop(s);
+    let c = f.config.clone();
+    f.restart(c);
+    let s = f.mgr.open(Arc::new(MD), &k, None).unwrap();
+    let r = s.join(agent("reader"), Stay::Held).unwrap();
+    assert_eq!(text(&s, r.conn), before, "control: the reopened doc's text");
+    let (g, total, since) = cut_state(&s);
+    println!(
+        "CUT-REOPEN changes={total} gen={} base={} records={} cut_records={} since={since}",
+        g.gen, g.base, g.count, g.cut_count
+    );
+    assert!(total > N, "control: every change is in the doc: {total}");
+    assert!(
+        since < CutCadence::BETA.every(total),
+        "row: it reopens from its checkpoint with a short tail: {since} changes since its cut \
+         (T({total}) = {}), base {}",
+        CutCadence::BETA.every(total),
+        g.base
+    );
+    assert!(
+        g.count - g.cut_count <= 2 * since + 2,
+        "row: the generation's tail records ({}) are the changes since its cut ({since})",
+        g.count - g.cut_count
+    );
 }
 
 /// A forced cut runs while editing goes on: a change every 10 ms with a tick after each (never
@@ -1587,6 +2559,15 @@ fn a_clean_unload_cuts_a_native_doc() {
                 (NativeCutWhy::Unload, NativeCutOutcome::Done, since),
                 "row: a clean unload's cut of its changes since the last cut"
             );
+            #[cfg(feature = "native")]
+            {
+                let s = f.mgr.open(Arc::new(MD), &k, None).unwrap();
+                let (_, total, since) = cut_state(&s);
+                assert_eq!(
+                    since, 0,
+                    "row: reopened, nothing since its cut ({total} in all)"
+                );
+            }
         } else {
             assert!(rep.native_cuts.is_empty(), "row Yrs: no native cut");
         }
@@ -1640,6 +2621,15 @@ fn a_hosts_close_cuts_a_native_doc() {
                     (NativeCutWhy::Unload, NativeCutOutcome::Done, since),
                     "row: a host close's cut of its changes since the last cut"
                 );
+                #[cfg(feature = "native")]
+                {
+                    let s = f.mgr.open(Arc::new(MD), &k, None).unwrap();
+                    let (_, total, after) = cut_state(&s);
+                    assert_eq!(
+                        after, 0,
+                        "row: reopened, nothing since its cut ({total} in all)"
+                    );
+                }
             } else {
                 assert!(rep.native_cuts.is_empty(), "row Yrs: no native cut");
             }
@@ -1649,11 +2639,438 @@ fn a_hosts_close_cuts_a_native_doc() {
     assert_eq!(exercised, 2 * cols().len(), "control: every column ran");
 }
 
+/// Sizing, not of record: a native doc of 100,000 changes made through a session, cut by the
+/// queue (a tick after each change), against the same doc made without ticks (never cut): each
+/// opened five times by a fresh manager, printing its generation, the open's time and the
+/// engine's heap figure. Run by name, in release (`cargo nextest run -p k2-mpc-base --features
+/// native --lib --release --run-ignored only native_open_cut_against_uncut --no-capture`).
+#[cfg(feature = "native")]
+#[test]
+#[ignore = "sizing, not of record (200,000 session changes), in release; run by name: crates/base/src/session/native_beta_tests.rs"]
+fn native_open_cut_against_uncut() {
+    const N: u64 = 100_000;
+    const OPENS: usize = 5;
+    for (arm, ticks) in [("cut", true), ("uncut", false)] {
+        let mut f = fx(&format!("cutwire-open-{arm}"), config(true));
+        let k = key("a.md");
+        let s = f.make(&k, b"start\n", Col::Native);
+        let a = s.join(person("ann"), Stay::Held).unwrap();
+        let made = std::time::Instant::now();
+        for i in 0..N {
+            edit(&s, a.conn, vec![ins(0, &format!("{i}\n"))]);
+            if ticks {
+                f.advance(2_000);
+                f.mgr.tick().unwrap();
+            }
+        }
+        let made = made.elapsed();
+        let (g, total, since) = cut_state(&s);
+        println!(
+            "OPEN-ARM arm={arm} changes={total} gen={} base={} records={} since={since} build_s={:.1}",
+            g.gen,
+            g.base,
+            g.count,
+            made.as_secs_f64()
+        );
+        if ticks {
+            assert!(g.base > 0, "control: the cut arm was cut");
+        } else {
+            assert_eq!(g.base, 0, "control: the uncut arm was never cut");
+        }
+        s.leave(a.conn).unwrap();
+        drop(s);
+        let mut ms = Vec::new();
+        let mut heap = 0;
+        for _ in 0..OPENS {
+            let c = f.config.clone();
+            f.restart(c);
+            let t = std::time::Instant::now();
+            let s = f.mgr.open(Arc::new(MD), &k, None).unwrap();
+            ms.push(t.elapsed().as_secs_f64() * 1e3);
+            heap = s.native_heap_for_tests().unwrap().unwrap_or(0);
+        }
+        ms.sort_by(f64::total_cmp);
+        println!(
+            "OPEN-TIME arm={arm} changes={total} opens={OPENS} p50_ms={:.1} max_ms={:.1} engine_heap_bytes={heap}",
+            ms[OPENS / 2],
+            ms[OPENS - 1]
+        );
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // The kit's own log rows of a native doc: an open reads its newest, a cut keeps them
 
+/// The log rows this thread's loads decode, from now on (a reset, then the count).
+#[cfg(feature = "native")]
+fn log_rows_decoded() -> u64 {
+    crate::store::LOG_ROWS_DECODED.with(std::cell::Cell::get)
+}
+
+#[cfg(feature = "native")]
+fn reset_log_rows_decoded() {
+    crate::store::LOG_ROWS_DECODED.with(|n| n.set(0));
+}
+
+/// A native doc's open reads only its newest log rows: 1,500 changes through a session with no
+/// tick (never cut, so the store holds a log row for every change), a restart, and an open that
+/// decodes at most `NATIVE_LOG_KEPT` (1,024) log rows, at the doc's version, its next change
+/// one after it. The Yrs twin decodes its log since its snapshot, as before.
+#[cfg(feature = "native")]
+#[test]
+fn a_native_open_decodes_only_its_newest_log_rows() {
+    const N: u64 = 1_500;
+    let mut f = fx("logtail-open", config(true));
+    let k = key("a.md");
+    let s = f.make(&k, b"start\n", Col::Native);
+    let a = s.join(person("ann"), Stay::Held).unwrap();
+    for i in 0..N {
+        one_change(&s, a.conn, i);
+    }
+    let version = s.read(a.conn).unwrap().version;
+    let rows = f.store.load(f.id(&k)).unwrap().updates.len();
+    assert!(rows as u64 > N, "control: a log row per change: {rows}");
+    s.leave(a.conn).unwrap();
+    drop(s);
+    let c = f.config.clone();
+    f.restart(c);
+    reset_log_rows_decoded();
+    let s = f.mgr.open(Arc::new(MD), &k, None).unwrap();
+    let decoded = log_rows_decoded();
+    println!("LOG-TAIL-OPEN rows={rows} decoded={decoded} version={version}");
+    assert!(
+        decoded as usize <= crate::store::NATIVE_LOG_KEPT,
+        "row: the open decoded {decoded} log rows of {rows}: at most its newest {}",
+        crate::store::NATIVE_LOG_KEPT
+    );
+    let b = s.join(agent("bot"), Stay::Held).unwrap();
+    assert_eq!(
+        s.read(b.conn).unwrap().version,
+        version,
+        "row: it opens at the doc's version"
+    );
+    one_change(&s, b.conn, N);
+}
+
+/// A cut native doc's log keeps its newest rows and its next change follows them: 1,500 changes
+/// through a session with a tick after each (the queue cuts it), then a restart, an open and one
+/// more change. The store holds at most `NATIVE_LOG_KEPT` (1,024) log rows plus the changes
+/// since the last cut, every change row stays, and the new change's version is one after the
+/// doc's (no position reused, no change row overwritten).
+/// `MPC_NATIVE_PLANT=trim-drops-newest` fails at the first change after the first cut (its
+/// position reused).
+#[cfg(feature = "native")]
+#[test]
+fn a_cut_native_docs_log_keeps_its_newest_rows_and_its_next_change_follows() {
+    const N: u64 = 1_500;
+    crate::store::under_native_plant(crate::store::NativePlant::TrimDropsNewest, || {
+        let mut f = fx("logtail-cut", config(true));
+        let k = key("a.md");
+        let s = f.make(&k, b"start\n", Col::Native);
+        let a = s.join(person("ann"), Stay::Held).unwrap();
+        for i in 0..N {
+            let v = s.read(a.conn).unwrap().version;
+            edit(&s, a.conn, vec![ins(0, &format!("{i}\n"))]);
+            assert_eq!(
+                s.read(a.conn).unwrap().version,
+                v + 1,
+                "row: change {i} takes the position after the newest, across the cuts' trims"
+            );
+            f.advance(2_000);
+            f.mgr.tick().unwrap();
+        }
+        let version = s.read(a.conn).unwrap().version;
+        let (_, _, since) = cut_state(&s);
+        let id = f.id(&k);
+        let rows = f.store.load(id).unwrap().updates.len();
+        let mut changes = 0;
+        f.store
+            .scan_changes(id, |_| {
+                changes += 1;
+                true
+            })
+            .unwrap();
+        println!("LOG-TAIL-CUT changes={N} rows={rows} since={since} change_rows={changes}");
+        assert!(
+            rows > 0 && rows <= crate::store::NATIVE_LOG_KEPT + since as usize,
+            "row: the log keeps its newest rows: {rows} (at most {} and the {since} since the \
+             cut)",
+            crate::store::NATIVE_LOG_KEPT
+        );
+        assert!(changes as u64 > N, "row: every change row stays: {changes}");
+        s.leave(a.conn).unwrap();
+        drop(s);
+        let c = f.config.clone();
+        f.restart(c);
+        let s = f.mgr.open(Arc::new(MD), &k, None).unwrap();
+        let b = s.join(agent("bot"), Stay::Held).unwrap();
+        assert_eq!(
+            s.read(b.conn).unwrap().version,
+            version,
+            "row: it reopens at the doc's version"
+        );
+        one_change(&s, b.conn, N);
+        let mut after = 0;
+        f.store
+            .scan_changes(id, |_| {
+                after += 1;
+                true
+            })
+            .unwrap();
+        assert_eq!(after, changes + 1, "row: the next change adds a change row");
+    });
+}
+
+/// The kit's open of a cut native doc against Yrs's (the open-parity rule): the same doc (one
+/// line inserted at the start per change, through a session, a tick after each) on each engine,
+/// then `OPENS` opens each by a fresh manager on the same store, timed around
+/// `SessionManager::open`, with the kit's `load` and `load.store_read` timers. The rule:
+/// r95 = (Yrs open p95) / (native open p95) at least 0.90. Of record: run by name, in release, on
+/// one node (`K2MB_PARITY_N` changes, default 100,000; `K2MB_PARITY_OPENS`, default 25).
+#[cfg(feature = "native")]
+#[test]
+#[ignore = "of record, timed: in release on one node; run by name: crates/base/src/session/native_beta_tests.rs"]
+fn native_open_parity_against_yrs() {
+    let env = |k: &str, d: u64| {
+        std::env::var(k)
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(d)
+    };
+    let n = env("K2MB_PARITY_N", 100_000);
+    let opens = env("K2MB_PARITY_OPENS", 25) as usize;
+    assert!(opens >= 20, "control: at least 20 opens per arm");
+    crate::timers::set_enabled(true);
+    let mut p95 = Vec::new();
+    for col in [Col::Yrs, Col::Native] {
+        let mut f = fx("parity", config(true));
+        let k = key("a.md");
+        let s = f.make(&k, b"start\n", col);
+        let a = s.join(person("ann"), Stay::Held).unwrap();
+        let made = std::time::Instant::now();
+        for i in 0..n {
+            edit(&s, a.conn, vec![ins(0, &format!("{i}\n"))]);
+            f.advance(2_000);
+            f.mgr.tick().unwrap();
+        }
+        let made = made.elapsed().as_secs_f64();
+        if col.native() {
+            let (g, total, since) = cut_state(&s);
+            println!(
+                "PARITY-DOC arm={col:?} changes={total} gen={} base={} records={} since={since}",
+                g.gen, g.base, g.count
+            );
+            assert!(g.base > 0, "control: the native doc was cut");
+        }
+        let rows = f.store.load(f.id(&k)).unwrap().updates.len();
+        s.leave(a.conn).unwrap();
+        drop(s);
+        let mut ms = Vec::with_capacity(opens);
+        let (mut load_ns, mut read_ns) = (0u64, 0u64);
+        let mut decoded = 0;
+        for _ in 0..opens {
+            let c = f.config.clone();
+            f.restart(c);
+            let (l0, r0) = (
+                crate::timers::read(crate::timers::Path::Load).1,
+                crate::timers::read(crate::timers::Path::LoadStoreRead).1,
+            );
+            reset_log_rows_decoded();
+            let t = std::time::Instant::now();
+            let s = f.mgr.open(Arc::new(MD), &k, None).unwrap();
+            ms.push(t.elapsed().as_secs_f64() * 1e3);
+            decoded = log_rows_decoded();
+            load_ns += crate::timers::read(crate::timers::Path::Load).1 - l0;
+            read_ns += crate::timers::read(crate::timers::Path::LoadStoreRead).1 - r0;
+            drop(s);
+        }
+        ms.sort_by(f64::total_cmp);
+        let at = |q: f64| ms[((q * opens as f64).ceil() as usize).clamp(1, opens) - 1];
+        let o = opens as f64;
+        println!(
+            "PARITY-OPEN arm={col:?} changes={n} opens={opens} p50_ms={:.1} p95_ms={:.1} max_ms={:.1} load_mean_ms={:.1} store_read_mean_ms={:.1} log_rows={rows} log_rows_decoded={decoded} build_s={made:.1}",
+            at(0.50),
+            at(0.95),
+            ms[opens - 1],
+            load_ns as f64 / o / 1e6,
+            read_ns as f64 / o / 1e6
+        );
+        p95.push(at(0.95));
+    }
+    let r95 = p95[0] / p95[1];
+    println!(
+        "PARITY r95={r95:.3} yrs_p95_ms={:.1} native_p95_ms={:.1} (rule: r95 >= 0.90)",
+        p95[0], p95[1]
+    );
+    assert!(
+        r95 >= 0.90,
+        "row: the native open's p95 ({:.1} ms) within the parity rule of Yrs's ({:.1} ms): \
+         r95 = {r95:.3} < 0.90",
+        p95[1],
+        p95[0]
+    );
+}
+
+/// Sizing, not of record: where a native open's time goes, against Yrs's, on the docs of
+/// [`native_open_parity_against_yrs`] (the same shape and size, `K2MB_PARITY_N` and
+/// `K2MB_PARITY_OPENS`). Per open: the kit's store read alone (`DocStore::load_tail` for a native
+/// doc, `DocStore::load` for Yrs), the engine doc built alone from the store
+/// (`Doc::from_native_store`, `Doc::from_store`), and the whole open through a fresh manager;
+/// what the open spends besides the two is the kit's own work around them (the session's
+/// build: its texts, indexes, writers and rosters). The native engine's own
+/// load phases are the engine's to measure (the published engine has no phase timers). Run by
+/// name, in release.
+#[cfg(feature = "native")]
+#[test]
+#[ignore = "sizing, not of record, timed: in release on one node; run by name: crates/base/src/session/native_beta_tests.rs"]
+fn native_open_phases() {
+    let env = |k: &str, d: u64| {
+        std::env::var(k)
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(d)
+    };
+    let n = env("K2MB_PARITY_N", 100_000);
+    let opens = env("K2MB_PARITY_OPENS", 25) as usize;
+    assert!(opens >= 20, "control: at least 20 opens per arm");
+    for col in [Col::Yrs, Col::Native] {
+        let mut f = fx("phases", config(true));
+        let k = key("a.md");
+        let s = f.make(&k, b"start\n", col);
+        let a = s.join(person("ann"), Stay::Held).unwrap();
+        for i in 0..n {
+            edit(&s, a.conn, vec![ins(0, &format!("{i}\n"))]);
+            f.advance(2_000);
+            f.mgr.tick().unwrap();
+        }
+        s.leave(a.conn).unwrap();
+        drop(s);
+        let c = f.config.clone();
+        f.restart(c);
+        let id = f.id(&k);
+        let schema = MD.schema();
+        let keys = Keys::default();
+        let (mut read, mut build, mut open) = (Vec::new(), Vec::new(), Vec::new());
+        for _ in 0..opens {
+            let t = std::time::Instant::now();
+            let loaded = if col.native() {
+                f.store.load_tail(id, crate::store::NATIVE_LOG_KEPT)
+            } else {
+                f.store.load(id)
+            }
+            .unwrap();
+            read.push(t.elapsed().as_secs_f64() * 1e3);
+            let t = std::time::Instant::now();
+            let doc = if col.native() {
+                let nid = crate::NativeDocId::new(f.store.native_salt().unwrap(), id);
+                let k = keys.keys(&k, &nid).unwrap();
+                crate::doc::Doc::from_native_store(schema, k.into(), f.store.clone(), id)
+            } else {
+                crate::doc::Doc::from_store(schema, &loaded)
+            }
+            .unwrap();
+            build.push(t.elapsed().as_secs_f64() * 1e3);
+            drop(doc);
+            let c = f.config.clone();
+            f.restart(c);
+            let t = std::time::Instant::now();
+            let s = f.mgr.open(Arc::new(MD), &k, None).unwrap();
+            open.push(t.elapsed().as_secs_f64() * 1e3);
+            drop(s);
+        }
+        let p = |v: &mut Vec<f64>, q: f64| {
+            v.sort_by(f64::total_cmp);
+            v[((q * v.len() as f64).ceil() as usize).clamp(1, v.len()) - 1]
+        };
+        let (r50, b50, o50) = (p(&mut read, 0.5), p(&mut build, 0.5), p(&mut open, 0.5));
+        println!(
+            "OPEN-PHASES arm={col:?} changes={n} opens={opens} store_read_p50_ms={r50:.2} p95={:.2} engine_doc_p50_ms={b50:.2} p95={:.2} open_p50_ms={o50:.2} p95={:.2} kit_rest_p50_ms={:.2}",
+            p(&mut read, 0.95),
+            p(&mut build, 0.95),
+            p(&mut open, 0.95),
+            o50 - r50 - b50
+        );
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
-// Waiting for the engine's single-replica mode
+// The engine's single-replica mode: S, cuts, and two rows not written
+
+/// S follows the head after each commit (its record stored in the commit's transaction: the
+/// store's last record after each change is an S record), and a clean unload cuts the doc, which
+/// reopens with nothing to lift. The queue's cuts at idle are the cadence rows'.
+#[cfg(feature = "native")]
+#[test]
+fn native_s_follows_the_head_and_the_doc_is_cut() {
+    use kessel_crdt::codec::Door as _;
+    let kind = |b: &[u8]| {
+        kessel_crdt::codec::Codec::decode_records(
+            kessel_crdt::codec::Untrusted(b),
+            &kessel_crdt::DEFAULT_LIMITS,
+        )
+        .expect("a stored record decodes")
+        .as_slice()[0]
+            .kind()
+    };
+    let mut f = fx("s-follows", config(true));
+    let k = key("s.md");
+    let s = f.make(&k, b"start\n", Col::Native);
+    let a = s.join(person("ann"), Stay::Held).unwrap();
+    let id = f
+        .store
+        .find(&k)
+        .unwrap()
+        .expect("control: the doc is stored");
+    for i in 0..5 {
+        one_change(&s, a.conn, i);
+        let (g, _, _) = cut_state(&s);
+        let last = f
+            .store
+            .native_record(id, g.gen, g.count - 1)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            kind(&last),
+            kessel_crdt::codec::format::RecordKind::Stable,
+            "row: change {i}'s S record is stored with it"
+        );
+    }
+    let before = text(&s, a.conn);
+    s.leave(a.conn).unwrap();
+    let _ = s.unload_cut();
+    let (_, _, since) = cut_state(&s);
+    assert_eq!(since, 0, "row: the clean unload cut the doc");
+    drop(s);
+    let c = f.config.clone();
+    f.restart(c);
+    let lifted = crate::engine::adapter_plant::lifts();
+    let s = f.mgr.open(Arc::new(MD), &k, None).unwrap();
+    let r = s.join(agent("reader"), Stay::Held).unwrap();
+    assert_eq!(text(&s, r.conn), before, "control: the reopened doc's text");
+    assert_eq!(
+        crate::engine::adapter_plant::lifts() - lifted,
+        0,
+        "row: the reopen has nothing to lift"
+    );
+}
+
+/// A Beta doc whose checkpoint would pass the record limit: the cut is refused typed, the doc
+/// keeps working from its log, and the host is told (the history limit).
+#[cfg(feature = "native")]
+#[test]
+#[ignore = "not written: its body is a placeholder that fails; run by name: crates/base/src/session/native_beta_tests.rs"]
+fn a_checkpoint_over_the_record_limit_is_refused_typed() {
+    panic!("not written: the record-limit row of a Beta doc's cut");
+}
+
+/// A native doc's history is bounded by the cut: a long history reloads in time bounded by
+/// the changes since the last cut, not the doc's whole history.
+#[cfg(feature = "native")]
+#[test]
+#[ignore = "not written: its body is a placeholder that fails; run by name: crates/base/src/session/native_beta_tests.rs"]
+fn a_native_docs_history_is_bounded_by_its_cut() {
+    panic!("not written: the history-bound row of a native doc's cut");
+}
 
 // ---------------------------------------------------------------------------------------------
 // The host's own release of freed memory (`Config::release`): after each cut the queue makes,
@@ -1676,11 +3093,214 @@ fn counting_release() -> MemoryRelease {
     }
 }
 
+#[cfg(feature = "native")]
+fn host_releases() -> u64 {
+    HOST_RELEASES.with(|c| c.get())
+}
+
+/// What the counting release reports.
+#[cfg(feature = "native")]
+const BY_HOST: MemoryRelease = MemoryRelease::ByHost {
+    returned: Some(true),
+};
+
 fn with_release(c: Config) -> Config {
     Config {
         release: Some(HostRelease::new(counting_release)),
         ..c
     }
+}
+
+/// The kit's own release on this platform: glibc's trim on Linux, nothing elsewhere.
+#[cfg(feature = "native")]
+fn kits_own(r: Option<MemoryRelease>) -> bool {
+    if cfg!(all(target_os = "linux", target_env = "gnu")) {
+        matches!(r, Some(MemoryRelease::Trimmed { .. }))
+    } else {
+        r == Some(MemoryRelease::NotOnThisPlatform)
+    }
+}
+
+/// A native doc edited and ticked (idle) until the queue has made cuts: every tick's host
+/// release calls equal its cuts made, each cut and the tick report the host's release, and a
+/// tick with no cut releases nothing.
+#[cfg(feature = "native")]
+#[test]
+fn a_host_release_runs_once_per_queued_cut() {
+    let f = fx("release-queued", with_release(config(true)));
+    let k = key("a.md");
+    let s = f.make(&k, b"start\n", Col::Native);
+    let a = s.join(person("ann"), Stay::Held).unwrap();
+    let before = host_releases();
+    let (mut cuts, mut quiet) = (0u64, 0u64);
+    for i in 0..600 {
+        one_change(&s, a.conn, i);
+        f.advance(2_000);
+        let n0 = host_releases();
+        let rep = f.mgr.tick().unwrap();
+        assert!(rep.errors.is_empty(), "control: tick {i}: {:?}", rep.errors);
+        let done: Vec<&NativeCut> = rep
+            .native_cuts
+            .iter()
+            .filter(|c| c.outcome == NativeCutOutcome::Done)
+            .collect();
+        let calls = host_releases() - n0;
+        assert_eq!(
+            calls,
+            done.len() as u64,
+            "row: the host's release ran once per cut made (tick {i}: {} cuts, {calls} calls)",
+            done.len()
+        );
+        for c in &done {
+            assert_eq!(
+                c.released,
+                Some(BY_HOST),
+                "row: the cut reports the host's release"
+            );
+        }
+        if done.is_empty() {
+            assert_eq!(rep.memory_released, None, "row: no cut, no release");
+            quiet += 1;
+        } else {
+            assert_eq!(
+                rep.memory_released,
+                Some(BY_HOST),
+                "row: the tick reports the host's release"
+            );
+        }
+        cuts += done.len() as u64;
+    }
+    assert!(cuts >= 3, "control: the queue made cuts: {cuts}");
+    assert!(quiet > 0, "control: ticks with no cut");
+    assert_eq!(
+        host_releases() - before,
+        cuts,
+        "row: once per cut over the run"
+    );
+    println!(
+        "HOST-RELEASE queued cuts={cuts} calls={}",
+        host_releases() - before
+    );
+}
+
+/// Ten changes, the doc left and idle past `idle_unload_ms`: the tick unloads it, its cut is
+/// made, and the host's release runs once after it, reported on the unload's cut.
+#[cfg(feature = "native")]
+#[test]
+fn a_host_release_runs_after_an_unloads_cut() {
+    let f = fx("release-unload", with_release(config(true)));
+    let c = unload_cut_of(&f, true);
+    assert_eq!(
+        c.released,
+        Some(BY_HOST),
+        "row: the host's release is reported after the unload's cut"
+    );
+}
+
+/// Ten changes, then the host closes the doc (`close`): its cut is made as on a clean unload,
+/// and the host's release runs once right after the close, reported on that cut at the next
+/// tick.
+#[cfg(feature = "native")]
+#[test]
+fn a_host_release_runs_after_a_hosts_close_cut() {
+    let f = fx("release-close", with_release(config(true)));
+    let k = key("a.md");
+    let s = f.make(&k, b"start\n", Col::Native);
+    let a = s.join(person("ann"), Stay::Held).unwrap();
+    for i in 0..10 {
+        one_change(&s, a.conn, i);
+    }
+    drop(s);
+    let n0 = host_releases();
+    assert!(
+        f.mgr.close(&k, "test").unwrap(),
+        "control: the doc was loaded"
+    );
+    assert_eq!(
+        host_releases() - n0,
+        1,
+        "row: the host's release ran once after the unload's cut (a host's close)"
+    );
+    f.advance(2_000);
+    let rep = f.mgr.tick().unwrap();
+    assert_eq!(rep.native_cuts.len(), 1, "control: the close cut the doc");
+    let c = &rep.native_cuts[0];
+    assert_eq!(
+        (c.why, c.outcome),
+        (NativeCutWhy::Unload, NativeCutOutcome::Done),
+        "control: a close's cut, made"
+    );
+    assert_eq!(
+        c.released,
+        Some(BY_HOST),
+        "row: the close's cut reports the host's release"
+    );
+}
+
+/// Without a host release the kit's own runs after both cuts, and the host's never does.
+#[cfg(feature = "native")]
+#[test]
+fn the_kits_own_release_runs_after_both_cuts_by_default() {
+    let before = host_releases();
+    let f = fx("release-default", config(true));
+    assert_eq!(f.config.release, None, "control: no host release");
+    let k = key("a.md");
+    let s = f.make(&k, b"start\n", Col::Native);
+    let a = s.join(person("ann"), Stay::Held).unwrap();
+    let log = drive_idle(&f, &s, a.conn, 600, "default release");
+    assert!(!log.cuts.is_empty(), "control: the queue made cuts");
+    for c in &log.cuts {
+        assert!(
+            kits_own(c.released),
+            "row: a queued cut reports the kit's own release: {:?}",
+            c.released
+        );
+    }
+    drop(s);
+    let f = fx("release-default-unload", config(true));
+    let c = unload_cut_of(&f, false);
+    assert!(
+        kits_own(c.released),
+        "row: the kit's own release ran after the unload's cut: {:?}",
+        c.released
+    );
+    assert_eq!(host_releases(), before, "row: no host release ran");
+}
+
+/// The doc unloaded with its cut made (ten changes, left, idle past `idle_unload_ms`), and that
+/// cut; with `host` the host's release calls asserted to be exactly one in the unload's tick.
+#[cfg(feature = "native")]
+fn unload_cut_of(f: &Fx, host: bool) -> NativeCut {
+    let k = key("a.md");
+    let s = f.make(&k, b"start\n", Col::Native);
+    let a = s.join(person("ann"), Stay::Held).unwrap();
+    for i in 0..10 {
+        one_change(&s, a.conn, i);
+    }
+    f.advance(2_000);
+    let quiet = f.mgr.tick().unwrap();
+    assert!(quiet.native_cuts.is_empty(), "control: nothing due yet");
+    s.leave(a.conn).unwrap();
+    drop(s);
+    f.advance(f.config.idle_unload_ms + 1);
+    let n0 = host_releases();
+    let rep = f.mgr.tick().unwrap();
+    assert_eq!(rep.unloaded, 1, "control: the tick unloaded the doc");
+    assert_eq!(rep.native_cuts.len(), 1, "control: the unload cut the doc");
+    let c = rep.native_cuts[0].clone();
+    assert_eq!(
+        (c.why, c.outcome),
+        (NativeCutWhy::Unload, NativeCutOutcome::Done),
+        "control: a clean unload's cut, made"
+    );
+    if host {
+        assert_eq!(
+            host_releases() - n0,
+            1,
+            "row: the host's release ran once after the unload's cut"
+        );
+    }
+    c
 }
 
 /// `capabilities` lists whether a host release is set.

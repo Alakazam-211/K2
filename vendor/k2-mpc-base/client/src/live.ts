@@ -28,6 +28,7 @@ import {
   ERR,
   FRAME_MARGIN,
   FRAME_MAX,
+  wireCheck,
   type CaretAt,
   type ChangeEvent,
   type ChangeKind,
@@ -218,6 +219,13 @@ export interface LiveOptions {
   /** This connection's writer lease (`welcome.lease`, kit v0.14.0): named on the next
    * reconnect (`ConnectOptions.lease`) so the host can give this client its writer back. */
   lease?: string;
+  /** The host's live wire (`welcome.wire`; absent: 2), checked against `minWire`. */
+  wire?: number;
+  /** The oldest live wire this replica takes (WIRE.md, Server too old; default 2: every host).
+   * Below it, the replica refuses: it sends nothing, `refusal` holds the `MPC-E118` report, and
+   * `onClosed` reports `server_too_old` (on the next microtask, so a listener added right after
+   * construction hears it). `reconnected` checks each later welcome the same way. */
+  minWire?: number;
   /** The clock for the caret's re-send throttle (default: the system's). */
   timers?: LiveTimers;
   /** The throttle's window (default `CARET_RESEND_MS`). */
@@ -374,6 +382,10 @@ export class LiveText {
   private undoOps = new Map<number, "undo" | "redo">();
   private dead = false;
   private readonly unsub: () => void;
+  /** `LiveOptions.minWire`, for each later welcome (`reconnected`). */
+  private readonly minWire: number | undefined;
+  /** The `MPC-E118` report when this replica refused its host's wire (`refusal`). */
+  private _refusal: ErrorReport | null = null;
   private readonly schedule: FrameScheduler;
   /** A delivery of `onParticipants` / `onMarks` is scheduled. */
   private frameDue = false;
@@ -423,10 +435,26 @@ export class LiveText {
     this.historyFrom = snapshot.version;
     this.schedule = opts.schedule ?? defaultScheduler((f, ms) => this.timers.set(f, ms));
     this.selfActiveAt = this.timers.now();
+    this.minWire = opts.minWire;
+    const refused = wireCheck.refusal({ wire: opts.wire }, opts.minWire);
+    if (refused) {
+      // a host older than this replica takes: nothing goes out on it, ever
+      this.dead = true;
+      this.unsub = () => {};
+      this._refusal = refused;
+      queueMicrotask(() => this.emit("closed", { reason: "server_too_old", error: refused }));
+      return;
+    }
     this.unsub = t.onFrame((f) => {
       this.onFrame(f);
       this.dirty();
     });
+  }
+
+  /** The `MPC-E118` report when this replica refused its host's live wire (`minWire`), else
+   * `null`. */
+  get refusal(): ErrorReport | null {
+    return this._refusal;
   }
 
   /** The client's text: the server's at `version`, with its own pending changes. */
@@ -586,8 +614,16 @@ export class LiveText {
    * whose reply settles the edit in flight (listed: applied; not listed: `onRejected`,
    * `MPC-E000`, its text kept). Frames sent while disconnected were dropped, never replayed.
    */
-  reconnected(w: { client: number; version?: number; text?: string; lease?: string; kept?: boolean; prevEnded?: number }): void {
+  reconnected(w: { client: number; version?: number; text?: string; lease?: string; kept?: boolean; prevEnded?: number; wire?: number }): void {
     if (this.dead) return;
+    const refused = wireCheck.refusal({ wire: w.wire }, this.minWire);
+    if (refused) {
+      // the new connection's host is older than this replica takes: nothing goes out on it
+      this._refusal = refused;
+      this.close();
+      this.emit("closed", { reason: "server_too_old", error: refused });
+      return;
+    }
     this.offline = false;
     const old = this.clientId;
     const kept = w.kept === true && old !== undefined && w.client === old;

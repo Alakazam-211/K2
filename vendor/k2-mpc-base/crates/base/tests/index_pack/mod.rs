@@ -26,7 +26,7 @@ use k2_mpc_base::anchor::{judge_across_save_by_default, AnchorJudgment};
 use k2_mpc_base::errors::{ErrorEntry, Value};
 use k2_mpc_base::index::{
     cut_text, Digest, DraftNode, Fingerprint, IndexDraft, IndexLimits, IndexNode, IndexRefused,
-    IndexSpec, IndexVerbs, INDEX_TEXT_MAX,
+    IndexSpec, IndexVerbs, NodeKey, INDEX_TEXT_MAX,
 };
 use k2_mpc_base::parity::PersonAction;
 use k2_mpc_base::session::{
@@ -72,6 +72,13 @@ pub struct IxPack {
     /// own record's digest ([`DraftNode::own`]) its line's with its children's keys in order.
     /// A line's tenth field and on is in its record only (a field the index doesn't show).
     pub containers: bool,
+    /// The draft reports a mint floor ([`IndexDraft::mint_floor`]): the highest `@n:N` number
+    /// in the file, none without one.
+    pub floor: bool,
+    /// [`BlobPack::merge3_bytes`] answers `Conflict` when `base` is `ours` and `theirs` differs (a
+    /// stale-save guard, as the DOCX and PPTX packs' merges have: an app's save made on a
+    /// version older than the base), before any line merge.
+    pub stale_guard: bool,
 }
 
 impl Default for IxPack {
@@ -92,6 +99,8 @@ impl Default for IxPack {
             line_merge: false,
             merge_strays: false,
             containers: false,
+            floor: false,
+            stale_guard: false,
         }
     }
 }
@@ -163,6 +172,11 @@ impl BlobPack for IxPack {
         if self.containers {
             hold_children(&mut draft);
         }
+        if self.floor {
+            if let Some(top) = top_key(&draft) {
+                draft = draft.with_mint_floor(top);
+            }
+        }
         Ok(draft)
     }
 
@@ -182,6 +196,10 @@ impl BlobPack for IxPack {
     }
 
     fn merge3_bytes(&self, base: &[u8], ours: &[u8], theirs: &[u8]) -> BlobMerge {
+        MERGES.with(|n| n.set(n.get() + 1));
+        if self.stale_guard && base == ours && ours != theirs {
+            return BlobMerge::Conflict;
+        }
         if !self.line_merge {
             return BlobMerge::Conflict;
         }
@@ -414,6 +432,17 @@ thread_local! {
 /// counts.
 pub fn plans() -> u64 {
     PLANS.with(|n| n.get())
+}
+
+thread_local! {
+    /// How many times this pack's merge ran on this thread ([`merges`]).
+    static MERGES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times the pack's merge ([`BlobPack::merge3_bytes`]) ran on this thread, per test as
+/// [`plans`] is, for the rows that show a merge was asked.
+pub fn merges() -> u64 {
+    MERGES.with(|n| n.get())
 }
 
 /// Set `part set`'s hook on this thread (`None` clears it).
@@ -942,4 +971,144 @@ pub fn file(lines: &[&str]) -> Vec<u8> {
         s.push('\n');
     }
     s.into_bytes()
+}
+
+// ---------- the mint floor and `last_changed_by_caller` ----------
+
+/// A node's `@n:N` number, if its key is one.
+fn key_number(n: &DraftNode) -> Option<u64> {
+    n.key.as_deref()?.strip_prefix("@n:")?.parse().ok()
+}
+
+/// The highest `@n:N` number among the draft's keys, if any.
+fn top_key(draft: &IndexDraft) -> Option<u64> {
+    draft.nodes.iter().filter_map(key_number).max()
+}
+
+/// What a verb of [`FLOOR_SET`] asked its context, and how long the ask took.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Asked {
+    /// `ctx.mint_floor()`.
+    Floor { floor: Option<u64>, ns: u64 },
+    /// `ctx.last_changed_by_caller(key)`.
+    Mine {
+        key: String,
+        mine: Option<bool>,
+        ns: u64,
+    },
+}
+
+thread_local! {
+    /// What [`FLOOR_SET`]'s verbs asked on this thread ([`take_asked`]).
+    static ASKED: RefCell<Vec<Asked>> = const { RefCell::new(Vec::new()) };
+}
+
+/// What [`FLOOR_SET`]'s verbs asked on this thread since the last call, oldest first.
+pub fn take_asked() -> Vec<Asked> {
+    ASKED.with(|a| std::mem::take(&mut *a.borrow_mut()))
+}
+
+/// The verbs for the mint floor and `last_changed_by_caller` rows: `part set` and `part new`
+/// ([`BASE_SET`]'s), `part floor` (a read: the doc's mint floor), `part mine KEY...` (a read:
+/// per key, whether the caller made its last change) and `part mark KEY VALUE` (an edit: runs
+/// [`set_hook`]'s hook, asks `part mine`'s question of KEY, then sets KEY's note).
+pub static FLOOR_SET: &[BlobVerb] = &[
+    BlobVerb::edit(
+        "part set",
+        "KEY name|text|content|note|tag VALUE",
+        EDIT,
+        VerbMerge::Pack,
+        VerbInput::Stream,
+        part_set,
+    )
+    .with_word("set"),
+    BlobVerb::edit(
+        "part new",
+        "KIND NAME (a line at the end, its key one above the highest @n:)",
+        EDIT,
+        VerbMerge::Pack,
+        VerbInput::Whole,
+        part_new,
+    )
+    .with_word("added"),
+    BlobVerb::read(
+        "part floor",
+        "(the doc's mint floor)",
+        READ,
+        VerbInput::Stream,
+        part_floor,
+    ),
+    BlobVerb::read("part mine", "KEY...", READ, VerbInput::Stream, part_mine),
+    BlobVerb::edit(
+        "part mark",
+        "KEY VALUE (asks who changed KEY last, then sets its note)",
+        EDIT,
+        VerbMerge::Pack,
+        VerbInput::Stream,
+        part_mark,
+    )
+    .with_word("set"),
+];
+
+/// The doc's mint floor, timed.
+fn part_floor(
+    ctx: &BlobVerbCtx<'_>,
+    _src: &mut dyn Read,
+    _args: &[String],
+) -> Result<BlobVerbOut, BlobVerbRefused> {
+    let at = std::time::Instant::now();
+    let floor = ctx.mint_floor();
+    let ns = at.elapsed().as_nanos() as u64;
+    ASKED.with(|a| a.borrow_mut().push(Asked::Floor { floor, ns }));
+    Ok(BlobVerbOut::read(format!("floor {floor:?}\n")))
+}
+
+/// `ctx.last_changed_by_caller(key)`, timed and logged.
+fn ask_mine(ctx: &BlobVerbCtx<'_>, key: &str) -> Result<Option<bool>, BlobVerbRefused> {
+    let k = NodeKey::parse(key)
+        .ok_or_else(|| BlobVerbRefused::usage(format!("{key}: not a node key")))?;
+    let at = std::time::Instant::now();
+    let mine = ctx.last_changed_by_caller(&k);
+    let ns = at.elapsed().as_nanos() as u64;
+    let asked = Asked::Mine {
+        key: key.to_owned(),
+        mine,
+        ns,
+    };
+    ASKED.with(|a| a.borrow_mut().push(asked));
+    Ok(mine)
+}
+
+/// `KEY...`: per key, whether the caller made its last change.
+fn part_mine(
+    ctx: &BlobVerbCtx<'_>,
+    _src: &mut dyn Read,
+    args: &[String],
+) -> Result<BlobVerbOut, BlobVerbRefused> {
+    let mut out = String::new();
+    for key in args {
+        let mine = ask_mine(ctx, key)?;
+        out.push_str(&format!("{key} {mine:?}\n"));
+    }
+    Ok(BlobVerbOut::read(out))
+}
+
+/// `KEY VALUE`: the hook, then `part mine KEY`, then KEY's note set.
+fn part_mark(
+    ctx: &BlobVerbCtx<'_>,
+    src: &mut dyn Read,
+    args: &[String],
+) -> Result<BlobVerbOut, BlobVerbRefused> {
+    HOOK.with(|h| {
+        if let Some(f) = h.borrow_mut().as_mut() {
+            f();
+        }
+    });
+    let (key, value) = (arg(args, 0, "KEY")?, arg(args, 1, "VALUE")?);
+    ask_mine(ctx, key)?;
+    let ls = lines(src)?;
+    let l = line_of(&ls, key)?;
+    let new = with_field(&l.text, field_at("note")?, value);
+    let plan = BlobPlan::new().span(l.at, l.text.len() as u64, new.into_bytes());
+    Ok(BlobVerbOut::edit(plan, format!("set {key} note\n")).touching(key))
 }

@@ -631,6 +631,10 @@ pub enum Tier0VerbMutant {
     /// A tier-0 revert skips its check of what changed since K and, on a merge's conflict,
     /// takes the version before K: a later change to the same field is overwritten.
     RevertOverwrites,
+    /// A tier-0 revert, undo or redo of the head version asks the file type's merge anyway: a
+    /// merge with a stale-save guard (`base` is `ours`, `theirs` differs) answers `Conflict`,
+    /// refused as `MPC-E731`.
+    RevertHeadMerges,
     /// A tier-0 revert of version K lets anyone with edit rights take K's change away.
     RevertIgnoresAuthor,
     /// `undo` takes the newest kit-made version of anyone, not the caller's own.
@@ -647,6 +651,15 @@ pub enum Tier0VerbMutant {
     /// without asking its own record's hash: a container's own change (its children's order, a
     /// field the index doesn't show) is missed.
     ContainerNeverCounted,
+    /// A doc's mint floor is the last indexed version's own, not the most of every indexed
+    /// version's: an outside save that dropped the top entity lowers it.
+    FloorIgnored,
+    /// A doc's mint floor is kept in the store handle's memory only, never in the store: a
+    /// reopen loses it.
+    FloorNotPersisted,
+    /// `last_changed_by_caller` counts a blame row the walk didn't settle as the caller's when
+    /// the oldest version it looked at is theirs.
+    MineCountsUnsettled,
 }
 
 impl Tier0VerbMutant {
@@ -709,12 +722,16 @@ impl Tier0VerbMutant {
             "batch-lease-whole-run" => Self::BatchLeaseWholeRun,
             "revert-takes-whole-version" => Self::RevertTakesWholeVersion,
             "revert-overwrites" => Self::RevertOverwrites,
+            "revert-head-merges" => Self::RevertHeadMerges,
             "revert-ignores-author" => Self::RevertIgnoresAuthor,
             "undo-latest-any" => Self::UndoLatestAny,
             "redo-not-cleared" => Self::RedoNotCleared,
             "revert-skips-claims" => Self::RevertSkipsClaims,
             "container-always-counted" => Self::ContainerAlwaysCounted,
             "container-never-counted" => Self::ContainerNeverCounted,
+            "floor-ignored" => Self::FloorIgnored,
+            "floor-not-persisted" => Self::FloorNotPersisted,
+            "mine-counts-unsettled" => Self::MineCountsUnsettled,
             _ => return None,
         })
     }

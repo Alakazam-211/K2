@@ -828,7 +828,16 @@ impl BlobSession {
                 (&spans, size, prev)
             };
             let ran = self
-                .run_verb_staged(t, in_spans, in_size, in_view, p.verb, &args, json || p.json)
+                .run_verb_staged(
+                    t,
+                    in_spans,
+                    in_size,
+                    in_view,
+                    p.verb,
+                    &args,
+                    json || p.json,
+                    go.pid,
+                )
                 .map_err(|e| at_call(k, e))?;
             let out = match ran {
                 Ran::Out(o) => o,

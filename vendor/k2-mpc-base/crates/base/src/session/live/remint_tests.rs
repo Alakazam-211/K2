@@ -64,10 +64,41 @@ fn key(path: &str) -> DocKey {
     }
 }
 
+/// The host's keys for native session docs: per doc, from its native id under a fixed master.
+#[cfg(feature = "native")]
+struct Keys;
+
+#[cfg(feature = "native")]
+impl crate::session::NativeKeysFor for Keys {
+    fn keys(&self, _: &DocKey, id: &crate::NativeDocId) -> Option<crate::NativeKeys> {
+        let at = |label: &[u8]| {
+            let mut m = b"remint rows master ".to_vec();
+            m.extend_from_slice(label);
+            m.extend_from_slice(&id.bytes());
+            crate::hash::sha256(&m)
+        };
+        Some(crate::NativeKeys::new(at(b"digest"), at(b"secret")))
+    }
+}
+
+/// A switch's keys for its native target (the host's for the doc).
+#[cfg(feature = "native")]
+fn target_keys() -> crate::NativeKeys {
+    crate::NativeKeys::new([0x3c; 32], [0x5a; 32])
+}
+
 fn mgr(s: &Arc<DocStore>) -> SessionManager {
     let host = Arc::new(H {
         now: AtomicU64::new(1_900_000_000_000),
     });
+    #[cfg(feature = "native")]
+    let c = Config {
+        native_beta: true,
+        edit_rate_per_s: 1_000_000,
+        edit_burst: 1_000_000,
+        ..Config::default()
+    };
+    #[cfg(not(feature = "native"))]
     let c = Config {
         edit_rate_per_s: 1_000_000,
         edit_burst: 1_000_000,
@@ -76,7 +107,15 @@ fn mgr(s: &Arc<DocStore>) -> SessionManager {
     with_keys(SessionManager::new(s.clone(), host, c))
 }
 
+/// `m` with the host's native keys ([`Keys`]) in a build with the native engine; `m` as it is
+/// without it.
+#[cfg(feature = "native")]
+fn with_keys(m: SessionManager) -> SessionManager {
+    m.with_native_keys(Arc::new(Keys))
+}
+
 /// `m` as it is: a build without the native engine has no keys to give.
+#[cfg(not(feature = "native"))]
 fn with_keys(m: SessionManager) -> SessionManager {
     m
 }
@@ -104,6 +143,13 @@ fn worked(
     let tmp = Tmp::new(tag);
     let store = Arc::new(DocStore::open(tmp.0.join("docs.redb")).unwrap());
     let m = mgr(&store);
+    #[cfg(feature = "native")]
+    let opts = crate::session::OpenOptions::new().engine(if native {
+        crate::session::DocEngine::Native
+    } else {
+        crate::session::DocEngine::Standard
+    });
+    #[cfg(not(feature = "native"))]
     let opts = {
         assert!(!native, "a native source needs the native engine");
         crate::session::OpenOptions::new()
@@ -240,6 +286,10 @@ fn hops(native: bool) -> Vec<bool> {
 }
 
 fn target(native: bool) -> Target {
+    #[cfg(feature = "native")]
+    if native {
+        return Target::Native(target_keys());
+    }
     assert!(!native);
     Target::Standard
 }
@@ -275,6 +325,22 @@ fn round_trip(w: &Worked, what: &str, restored: bool) -> u64 {
             to,
             "{what}: hop {n}: the target's engine"
         );
+        #[cfg(feature = "native")]
+        if let super::remint::Built::Native {
+            gens, cut, records, ..
+        } = &r.state
+        {
+            assert_eq!(
+                gens.0,
+                r.doc.native_gens_key().unwrap().0,
+                "{what}: hop {n}: its key"
+            );
+            assert_eq!(
+                *cut,
+                records.len(),
+                "{what}: hop {n}: its records are its cut"
+            );
+        }
         assert_eq!(
             super::remint::ClientMap::decode(&r.clients.encode()).unwrap(),
             r.clients,
@@ -529,6 +595,17 @@ fn remint_decode_check_refuses_a_corrupted_target() {
 /// A copy of `d` from its own bytes: a native doc from its records (the native old copies here
 /// are made under the switch's target keys), a standard one from its encoded state.
 fn copy(d: &Doc) -> Doc {
+    #[cfg(feature = "native")]
+    if d.is_native() {
+        let (records, writer, base, cut) = (
+            d.native_first_records().unwrap(),
+            d.native_writer_config().unwrap(),
+            d.native_changes().unwrap(),
+            d.native_first_cut().unwrap(),
+        );
+        return Doc::native_from_records(*d.schema(), target_keys(), &records, &writer, base, cut)
+            .unwrap();
+    }
     Doc::load(*d.schema(), &d.encode_state().unwrap()).unwrap()
 }
 
@@ -553,6 +630,13 @@ fn remint_carry_turns_the_restored_copy_into_the_current_text() {
             old_rows0.clone(),
             "carry to standard",
         ));
+        #[cfg(feature = "native")]
+        {
+            let taken = |c: ClientId| old_rows0.owners.contains_key(&c);
+            let n = remint(&st.doc, &old_rows0, target(true), Fresh::Mint(&taken)).unwrap();
+            let rows = after(&old_rows0, &n);
+            cases.push((n.doc, rows, "carry to native"));
+        }
     }
     for (old, old_rows, what) in cases {
         // the switch (onto the other engine)

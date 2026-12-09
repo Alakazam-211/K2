@@ -1,0 +1,21 @@
+MPCE-E585 switch_token_mismatch (store)
+exit:     6
+message:  the engine refused a store switch's release: the token isn't this doc's open switch
+next:     Nothing was changed: the kit released a store switch with a token that isn't this doc's open one, a kit bug. Close the doc and open it again (its store is as the last commit left it), and report it.
+rule:     the native engine's seam (stable codes)
+verbs:    a host call (no verb)
+status:   live
+--- json
+{
+  "id": "MPCE-E585",
+  "name": "switch_token_mismatch",
+  "area": "store",
+  "exit": 6,
+  "message": "the engine refused a store switch's release: the token isn't this doc's open switch",
+  "next": "Nothing was changed: the kit released a store switch with a token that isn't this doc's open one, a kit bug. Close the doc and open it again (its store is as the last commit left it), and report it.",
+  "rule": "the native engine's seam (stable codes)",
+  "verbs": ["(host)"],
+  "returned_by": [],
+  "status": "live",
+  "since_or_until": null
+}

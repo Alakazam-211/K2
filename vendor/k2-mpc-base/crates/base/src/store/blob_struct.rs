@@ -6,10 +6,15 @@
 //!   [`remove_space_rows`]), and a commit re-checks the blob in its own transaction.
 //! - [`BLOB_STRUCT_KEYS`]: `(doc, version)` → the minted keys of one version of one doc, an
 //!   overlay on the row (per doc, never content-keyed).
+//! - [`BLOB_MINT_FLOOR`]: `doc` → the doc's mint floor, the most of every floor a pack reported
+//!   for a version of the doc the kit indexed ([`crate::index::IndexDraft::mint_floor`]). Only
+//!   ever raised: a later version, a restore, a revert or a purge never lowers it; it goes with
+//!   its doc.
 //!
-//! Both are added without a format bump and **created lazily**, by the first index a host
-//! commits: a store none reached keeps no such table, and a host that hasn't adopted the index
-//! can still purge after rolling this kit back. Every reader takes a missing table as empty.
+//! All three are added without a format bump and **created lazily**, by the first index a host
+//! commits (the floor by the first index whose pack reports one): a store none reached keeps no
+//! such table, and a host that hasn't adopted the index can still purge after rolling this kit
+//! back. Every reader takes a missing table as empty.
 
 use redb::{ReadTransaction, ReadableTable, TableDefinition, TableHandle, WriteTransaction};
 
@@ -24,6 +29,9 @@ pub(super) const BLOB_STRUCT: TableDefinition<(u64, &[u8], &str, u32), &[u8]> =
 /// (doc, version) → the minted keys of that version.
 pub(super) const BLOB_STRUCT_KEYS: TableDefinition<(u64, u64), &[u8]> =
     TableDefinition::new("blob_struct_keys");
+/// Doc → its mint floor: 8 bytes, little-endian.
+pub(super) const BLOB_MINT_FLOOR: TableDefinition<u64, &[u8]> =
+    TableDefinition::new("blob_mint_floor");
 
 /// A neighbour version's raw row and raw keys ([`DocStore::blob_struct_neighbour`]).
 type NeighbourRows = (Vec<u8>, Vec<u8>);
@@ -47,6 +55,9 @@ pub(crate) struct StructPut<'a> {
     pub format: u32,
     pub row: &'a [u8],
     pub keys: Option<&'a [u8]>,
+    /// The version's mint floor, raised into the doc's ([`BLOB_MINT_FLOOR`]) in the same
+    /// transaction, even when another job recorded these bytes first.
+    pub floor: Option<u64>,
 }
 
 /// How [`DocStore::blob_struct_commit`] went.
@@ -61,6 +72,23 @@ pub(crate) enum StructCommitted {
 
 /// The empty id: everything of a space's rows sort after it.
 const ID_MIN: &[u8] = b"";
+
+/// A stored mint floor: 8 bytes, little-endian; any other length is damage.
+fn dec_floor(b: &[u8]) -> Result<u64, StoreError> {
+    let b: [u8; 8] = b
+        .try_into()
+        .map_err(|_| StoreError::Corrupt("a mint floor that isn't 8 bytes"))?;
+    Ok(u64::from_le_bytes(b))
+}
+
+/// The planted fault `floor-not-persisted`: a doc's mint floor kept in the store handle's
+/// memory only, never in the store.
+fn floor_in_memory() -> bool {
+    plant_on!(
+        crate::differential::tier0_verb_mutant()
+            == Some(crate::differential::Tier0VerbMutant::FloorNotPersisted)
+    )
+}
 
 /// Remove every row of blob `(no, id)` in `w`. A missing table has none.
 pub(super) fn remove_rows(w: &WriteTransaction, no: u64, id: &BlobId) -> Result<u64, StoreError> {
@@ -356,12 +384,20 @@ impl DocStore {
         let overwrite = false;
         // the first job to record these bytes wins: a job that outlived a session unload must
         // not change what readers were already shown
-        if !overwrite
+        let existing = !overwrite
             && history::has_table(&w, BLOB_STRUCT.name())?
             && w.open_table(BLOB_STRUCT)?
                 .get((p.no, p.blob.as_bytes().as_slice(), p.pack, p.format))?
-                .is_some()
-        {
+                .is_some();
+        if existing {
+            // the row stands; the doc's floor still counts this version (the row may be
+            // another doc's, or this doc's from before its floor was kept)
+            let Some(floor) = p.floor else {
+                return Ok(StructCommitted::Existing);
+            };
+            let in_memory = self.raise_floor(&w, p.doc, floor)?;
+            w.commit()?;
+            self.raise_floor_after(p.doc, in_memory);
             return Ok(StructCommitted::Existing);
         }
         {
@@ -385,8 +421,73 @@ impl DocStore {
                 t.insert((p.doc, p.version), keys)?;
             }
         }
+        let in_memory = match p.floor {
+            Some(floor) => self.raise_floor(&w, p.doc, floor)?,
+            None => None,
+        };
         w.commit()?;
+        self.raise_floor_after(p.doc, in_memory);
         Ok(StructCommitted::Done)
+    }
+
+    /// Raise doc `doc`'s mint floor to `floor` in `w`: the most of the two is kept, never
+    /// less (the planted fault `floor-ignored`: `floor`, the last indexed version's own).
+    /// Returns the floor to keep in memory instead when the planted fault `floor-not-persisted`
+    /// is on (nothing written then), else `None`.
+    fn raise_floor(
+        &self,
+        w: &WriteTransaction,
+        doc: DocId,
+        floor: u64,
+    ) -> Result<Option<u64>, StoreError> {
+        if floor_in_memory() {
+            return Ok(Some(floor));
+        }
+        let mut t = w.open_table(BLOB_MINT_FLOOR)?;
+        let was = t.get(doc)?.map(|v| dec_floor(v.value())).transpose()?;
+        let ignored = plant_on!(
+            crate::differential::tier0_verb_mutant()
+                == Some(crate::differential::Tier0VerbMutant::FloorIgnored)
+        );
+        let keep = match was {
+            Some(was) if !ignored => was.max(floor),
+            _ => floor,
+        };
+        if was != Some(keep) {
+            t.insert(doc, keep.to_le_bytes().as_slice())?;
+        }
+        Ok(None)
+    }
+
+    /// After the commit: the planted fault `floor-not-persisted` keeps the floor in this
+    /// handle's memory, gone with it. Nothing otherwise.
+    fn raise_floor_after(&self, doc: DocId, in_memory: Option<u64>) {
+        #[cfg(any(test, feature = "differential"))]
+        if let Some(floor) = in_memory {
+            let mut m = self.floor_mem.lock().unwrap_or_else(|p| p.into_inner());
+            let e = m.entry(doc).or_insert(floor);
+            *e = (*e).max(floor);
+        }
+        #[cfg(not(any(test, feature = "differential")))]
+        let _ = (doc, in_memory);
+    }
+
+    /// Doc `doc`'s mint floor: the most of every floor its pack reported for a version of the
+    /// doc the kit indexed ([`crate::index::IndexDraft::mint_floor`]); `None` when none did.
+    pub(crate) fn blob_mint_floor(&self, doc: DocId) -> Result<Option<u64>, StoreError> {
+        #[cfg(any(test, feature = "differential"))]
+        if floor_in_memory() {
+            let m = self.floor_mem.lock().unwrap_or_else(|p| p.into_inner());
+            return Ok(m.get(&doc).copied());
+        }
+        let r = self.begin_read()?;
+        let t = match r.open_table(BLOB_MINT_FLOOR) {
+            Ok(t) => t,
+            Err(redb::TableError::TableDoesNotExist(_)) => return Ok(None),
+            Err(e) => return Err(e.into()),
+        };
+        let v = t.get(doc)?;
+        v.map(|v| dec_floor(v.value())).transpose()
     }
 
     /// Store minted keys for a version that has none under this pack and format (a reused

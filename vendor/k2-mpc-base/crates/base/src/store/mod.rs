@@ -33,9 +33,15 @@ mod engine_switch;
 mod features;
 mod group;
 mod history;
+#[cfg(feature = "native")]
+mod incarnation;
 mod live_carrier;
 mod live_copies;
 mod native;
+#[cfg(feature = "native")]
+mod native_cut;
+#[cfg(feature = "native")]
+mod native_purge;
 mod opened;
 #[cfg(test)]
 pub(crate) mod power_loss;
@@ -63,6 +69,12 @@ pub(crate) use chunks::{
 pub(crate) use demoted::DemoteRows;
 pub use demoted::DemotedChange;
 pub use engine_switch::SwitchCheck;
+// the session layer's API (`engine_switch.rs`): its rows use part of it until the session layer
+// does
+#[cfg(feature = "native")]
+pub(crate) use engine_switch::parked_native;
+#[cfg(all(test, feature = "native"))]
+pub(crate) use engine_switch::SWITCH_FLIP_ROW;
 #[allow(unused_imports)]
 pub(crate) use engine_switch::{
     parked_loaded, parked_meta, Differs, Marker, Mismatch, RowKey, Stamp, SwitchCommitted,
@@ -84,10 +96,46 @@ pub(crate) use history::{
 pub use history::{ChangeInfo, ChangeKind, RootHunks, VersionInfo};
 #[cfg(test)]
 pub(crate) use history::{CommitInterrupt, INTERRUPT_COMMIT};
+#[cfg(all(test, feature = "native"))]
+pub(crate) use incarnation::Rotation;
+#[cfg(feature = "native")]
+pub(crate) use incarnation::{store_device_key, Incarnation};
 pub(crate) use live_carrier::{Released, LIVE_SLOT};
 pub use live_copies::LiveCopyRow;
+#[cfg(all(test, feature = "native"))]
+pub(crate) use native::{under as under_native_plant, NativePlant};
+#[cfg(feature = "native")]
+pub(crate) use native::{GensKey, NativeGen, NativeSnapshot, OpenMark, NATIVE_LOG_KEPT};
+#[cfg(all(test, feature = "native"))]
+pub(crate) use rewrite::REWRITE_INTERRUPT;
 
+/// A native doc's first engine records, as the native import writes them with the doc
+/// ([`DocStore::create_imported_native`]): its records in order (record 0 its header), the
+/// writer's engine config (the native adapter's encoding), the position its cut stands for,
+/// and the key its generation row is sealed with.
+#[cfg(feature = "native")]
+pub(crate) struct NativeFirst<'a> {
+    /// The doc's id, reserved before its keys were asked for ([`DocStore::reserve_doc_id`]: a
+    /// native doc's keys are derived from it).
+    pub id: DocId,
+    pub key: &'a GensKey,
+    pub records: &'a [&'a [u8]],
+    /// How many of `records`, from the first, are the doc's cut (the records after them its
+    /// tail: the import's change).
+    pub cut: usize,
+    pub writer: &'a [u8],
+    pub base: u64,
+}
 pub(crate) use group::Clock as StoreClock;
+#[cfg(feature = "native")]
+pub(crate) use native_cut::NativeCutWrite;
+// the traces the adapter's switch releases join (test builds only)
+#[cfg(all(test, feature = "native"))]
+pub(crate) use native_cut::{CutWritten, CUT_TRACE};
+#[cfg(feature = "native")]
+pub(crate) use native_purge::NativePurgeWrite;
+#[cfg(all(test, feature = "native"))]
+pub(crate) use native_purge::{Written as PurgeWritten, PURGE_TRACE};
 pub(crate) use opened::OpenedRec;
 pub(crate) use promote::PromoteRows;
 #[cfg(test)]
@@ -465,6 +513,10 @@ pub(super) const ADDITIVE_TABLES: &[Additive] = &[
         on_orphan: None,
     },
     Additive {
+        rows: DocRows::One(blob_struct::BLOB_MINT_FLOOR),
+        on_orphan: None,
+    },
+    Additive {
         rows: DocRows::Pair(annot::ANNOT_THREADS),
         on_orphan: None,
     },
@@ -641,6 +693,7 @@ pub(super) const DOC_TABLES: &[(DocRows, Erase)] = &[
     (DocRows::Pair(blob::BLOB_APPROVALS), Erase::Blob),
     (DocRows::Named(blob_refs::DOC_BLOB_REFS), Erase::Blob),
     (DocRows::Pair(blob_struct::BLOB_STRUCT_KEYS), Erase::Range),
+    (DocRows::One(blob_struct::BLOB_MINT_FLOOR), Erase::Range),
     (DocRows::Pair(annot::ANNOT_THREADS), Erase::Range),
     (DocRows::Clock(annot::ANNOT_COMMENTS), Erase::Range),
     (DocRows::Pair(annot::ANNOT_LOG), Erase::Range),
@@ -1631,6 +1684,14 @@ impl Loaded {
     }
 }
 
+/// The plant `native-stamp-not-owned` (test builds only): a native doc refused as another
+/// engine's, as before a native doc could be deleted.
+#[cfg(all(test, feature = "native"))]
+fn native_not_owned(meta: &DocMeta) -> bool {
+    native::planted(native::NativePlant::NativeStampNotOwned)
+        && crate::engine::native_stamp(&meta.engine)
+}
+
 /// The corruption a log entry of another engine than its doc's is (a mixed log).
 pub(crate) const LOG_ENTRY_ENGINE: &str = "log entry engine";
 
@@ -1652,6 +1713,23 @@ impl EntryEngine {
     /// vendored engine reads ([`crate::engine::NATIVE_FORMATS_READ`]), else
     /// [`StoreError::NativeFormatUnread`].
     pub(crate) fn of(meta: &DocMeta) -> Result<Self, StoreError> {
+        #[cfg(feature = "native")]
+        if crate::engine::native_stamp(&meta.engine) {
+            let (oldest, newest) = crate::engine::NATIVE_FORMATS_READ;
+            #[cfg(test)]
+            let unchecked = native::planted(native::NativePlant::RangeUnchecked);
+            #[cfg(not(test))]
+            let unchecked = false;
+            if !unchecked && !(oldest..=newest).contains(&meta.engine_format) {
+                return Err(StoreError::NativeFormatUnread {
+                    stored: meta.engine.clone(),
+                    found: meta.engine_format,
+                    oldest,
+                    newest,
+                });
+            }
+            return Ok(EntryEngine::Native);
+        }
         DocStore::check_owned(meta)?;
         Ok(EntryEngine::Yrs)
     }
@@ -1672,10 +1750,13 @@ impl EntryEngine {
     /// ([`StoreError::NativeEngineMissing`]), as its load, delete and purge are.
     pub(crate) fn of_write(meta: &DocMeta) -> Result<Self, StoreError> {
         if crate::engine::native_stamp(&meta.engine) {
+            #[cfg(not(feature = "native"))]
             return Err(StoreError::NativeEngineMissing {
                 stored: meta.engine.clone(),
                 stored_format: meta.engine_format,
             });
+            #[cfg(feature = "native")]
+            return Ok(EntryEngine::Native);
         }
         Ok(EntryEngine::Yrs)
     }
@@ -1725,6 +1806,18 @@ pub struct DocStore {
     /// folder (where a chunked version's manifest is read when the store drops it), its lock
     /// and its writes' waiting marks (`chunks.rs`).
     blob_link: std::sync::Mutex<Option<chunks::BlobLink>>,
+    /// The native docs live instances hold open: each one's [`native::OpenMark`], shared by
+    /// every record source over the doc's engine store (`native_purge.rs`).
+    #[cfg(feature = "native")]
+    native_open: native::OpenDocs,
+    /// The store's writer incarnation, taken at the open (`incarnation.rs`): `None` for a
+    /// store opened read-only (a newer format), which records nothing.
+    #[cfg(feature = "native")]
+    incarnation: std::sync::Mutex<Option<Incarnation>>,
+    /// Test builds only: the next drop skips the clean close, as an abrupt stop would
+    /// ([`DocStore::drop_unclean_for_tests`]).
+    #[cfg(all(test, feature = "native"))]
+    unclean_drop: std::sync::atomic::AtomicBool,
     /// Commits skip the sync to disk ([`DocStore::unsynced_for_tests`]).
     #[cfg(any(feature = "conformance", feature = "differential"))]
     unsynced: std::sync::atomic::AtomicBool,
@@ -1737,6 +1830,10 @@ pub struct DocStore {
     commit_count: group::Commits,
     /// The last recovery after a lost group, at the open or in place (`seq_floor.rs`).
     recovered: std::sync::Mutex<Option<seq_floor::Recovered>>,
+    /// Test builds: docs' mint floors kept here, never in the store, under the planted fault
+    /// `floor-not-persisted` (`blob_struct.rs`).
+    #[cfg(any(test, feature = "differential"))]
+    floor_mem: std::sync::Mutex<std::collections::HashMap<DocId, u64>>,
 }
 
 /// A clean close: the group not yet durable is made durable (grouped commits, `group.rs`), and
@@ -1745,7 +1842,14 @@ pub struct DocStore {
 /// that can't write leaves the mark set, and the next open rotates (the safe direction).
 impl Drop for DocStore {
     fn drop(&mut self) {
+        #[cfg(all(test, feature = "native"))]
+        if self.unclean_drop.load(std::sync::atomic::Ordering::Relaxed) {
+            return;
+        }
         let grouped = matches!(self.commit_durability(), CommitDurability::Grouped { .. });
+        #[cfg(feature = "native")]
+        let inc = self.incarnation().is_some();
+        #[cfg(not(feature = "native"))]
         let inc = false;
         if !inc && !grouped {
             let _ = self.flush();
@@ -1759,6 +1863,9 @@ impl Drop for DocStore {
             // capacity, not the file (a 1 MiB block), which after this commit found no free
             // block, so a small store's file swung by 1-2 MiB at every open and close.
             w.tx.set_quick_repair(true);
+            #[cfg(feature = "native")]
+            let closed = !inc || incarnation::close(&w).is_ok();
+            #[cfg(not(feature = "native"))]
             let closed = true;
             if closed && (!grouped || seq_floor::close(&w).is_ok()) {
                 let _committed = w.commit().is_ok();
@@ -2585,7 +2692,16 @@ impl DocStore {
         // incarnation's open mark too: taken again, it rotates
         let w = db.begin_write()?;
         let recovered = seq_floor::at_open(&w, &self.settings())?;
+        #[cfg(feature = "native")]
+        let inc = incarnation::take(&w, &self.path)?;
         w.commit()?;
+        #[cfg(feature = "native")]
+        {
+            *self
+                .incarnation
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(inc);
+        }
         *self
             .recovered
             .lock()
@@ -2774,12 +2890,21 @@ impl DocStore {
         // grouped commits: an open after a grouped opener's unclean close is a recovery, and
         // a grouped open sets the mark its clean close removes (`seq_floor.rs`)
         let recovered = seq_floor::at_open(&w, &settings)?;
+        // the writer incarnation, under the lock this opener holds (`incarnation.rs`)
+        #[cfg(feature = "native")]
+        let inc = incarnation::take(&w, &path)?;
         w.commit()?;
         let s = Self {
             db: RwLock::new(db),
             path,
             settings,
             blob_link: std::sync::Mutex::new(None),
+            #[cfg(feature = "native")]
+            native_open: Default::default(),
+            #[cfg(feature = "native")]
+            incarnation: std::sync::Mutex::new(Some(inc)),
+            #[cfg(all(test, feature = "native"))]
+            unclean_drop: std::sync::atomic::AtomicBool::new(false),
             #[cfg(any(feature = "conformance", feature = "differential"))]
             unsynced: std::sync::atomic::AtomicBool::new(false),
             #[cfg(test)]
@@ -2788,6 +2913,8 @@ impl DocStore {
             commit_gate: crate::fair::FairMutex::store(()),
             commit_count: Default::default(),
             recovered: std::sync::Mutex::new(recovered.done),
+            #[cfg(any(test, feature = "differential"))]
+            floor_mem: Default::default(),
         };
         if recovered.lost_known {
             s.commit_count.set_lost_known();
@@ -2804,9 +2931,12 @@ impl DocStore {
     /// doc alone is refused.
     pub(crate) fn check_owned(meta: &DocMeta) -> Result<(), StoreError> {
         let owned = crate::engine::owns_stamp(&meta.engine, meta.engine_format);
+        #[cfg(all(test, feature = "native"))]
+        let owned = owned && !native_not_owned(meta);
         if owned {
             return Ok(());
         }
+        #[cfg(not(feature = "native"))]
         if crate::engine::native_stamp(&meta.engine) {
             return Err(StoreError::NativeEngineMissing {
                 stored: meta.engine.clone(),
@@ -2841,6 +2971,12 @@ impl DocStore {
             path,
             settings,
             blob_link: std::sync::Mutex::new(None),
+            #[cfg(feature = "native")]
+            native_open: Default::default(),
+            #[cfg(feature = "native")]
+            incarnation: std::sync::Mutex::new(None),
+            #[cfg(all(test, feature = "native"))]
+            unclean_drop: std::sync::atomic::AtomicBool::new(false),
             #[cfg(any(feature = "conformance", feature = "differential"))]
             unsynced: std::sync::atomic::AtomicBool::new(false),
             #[cfg(test)]
@@ -2849,7 +2985,29 @@ impl DocStore {
             commit_gate: crate::fair::FairMutex::store(()),
             commit_count: Default::default(),
             recovered: std::sync::Mutex::new(None),
+            #[cfg(any(test, feature = "differential"))]
+            floor_mem: Default::default(),
         })
+    }
+
+    /// The writer incarnation this open took (`incarnation.rs`): its epoch, the implicit
+    /// device of a native doc's join with no host device key, and why it was drawn. `None`
+    /// for a store opened read-only.
+    #[cfg(feature = "native")]
+    pub(crate) fn incarnation(&self) -> Option<Incarnation> {
+        *self
+            .incarnation
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Test builds only: drop the store as an abrupt stop would, with no clean close (the
+    /// incarnation's open mark stays set).
+    #[cfg(all(test, feature = "native"))]
+    pub(crate) fn drop_unclean_for_tests(self) {
+        self.unclean_drop
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        drop(self);
     }
 
     /// The rewrite an open's sweep asked for ([`REWRITE_PENDING`]), so no freed page keeps
@@ -3003,6 +3161,50 @@ impl DocStore {
             Self::create_imported_in(&w, meta, client, owner, entry, version, sync, change, None)?;
         w.commit()?;
         Ok(out)
+    }
+
+    /// [`DocStore::create_imported_synced`] for a doc on the native engine, in the same one
+    /// transaction: the doc's first engine records too (`records`, its cut and the import's
+    /// change record, in order, as generation 0, with the writer's config `writer` and the
+    /// position its cut stands for, `base`), so an interrupted write leaves the doc whole or
+    /// not at all.
+    /// Returns the doc, the import's log position, the version id and the generation written.
+    #[cfg(feature = "native")]
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn create_imported_native(
+        &self,
+        meta: &DocMeta,
+        client: ClientId,
+        owner: &str,
+        entry: Option<&LogEntry>,
+        version: &Version,
+        sync: Option<(&SyncState, &[u8; 32])>,
+        change: Option<&NewChange>,
+        first: &NativeFirst<'_>,
+    ) -> Result<(DocId, Option<Seq>, VersionId, NativeGen), StoreError> {
+        let w = self.begin_write()?;
+        let (id, seq, vid) = Self::create_imported_in(
+            &w,
+            meta,
+            client,
+            owner,
+            entry,
+            version,
+            sync,
+            change,
+            Some(first.id),
+        )?;
+        let gen = native::put_native_in(
+            &w,
+            first.key,
+            id,
+            first.records,
+            first.cut,
+            first.writer,
+            first.base,
+        )?;
+        w.commit()?;
+        Ok((id, seq, vid, gen))
     }
 
     /// The rows of [`DocStore::create_imported_synced`] in `w`.
@@ -3233,6 +3435,39 @@ impl DocStore {
         Ok(Loaded { snapshot, updates })
     }
 
+    /// A native doc's log as its load reads it: [`DocStore::load`] with only the newest `most`
+    /// rows after the snapshot, in order, each checked as `load` checks it (an older row was
+    /// checked when it was written, and a purge checks every row). A native doc's state is its
+    /// engine's records; its session reads only its version (the newest row's position) and its
+    /// recent authors from its log, so an open reads a bounded tail whatever its history.
+    #[cfg(feature = "native")]
+    pub(crate) fn load_tail(&self, id: DocId, most: usize) -> Result<Loaded, StoreError> {
+        let r = self.begin_read()?;
+        let meta = match r.open_table(DOCS)?.get(id)? {
+            Some(m) => dec_meta(m.value())?,
+            None => return Err(StoreError::NoDoc(id)),
+        };
+        let engine = EntryEngine::of(&meta)?;
+        let snapshot = r
+            .open_table(SNAPSHOTS)?
+            .get(id)?
+            .map(|v| dec_snapshot(v.value()))
+            .transpose()?;
+        let from = snapshot.as_ref().map(|(s, _)| s + 1).unwrap_or(1);
+        let mut updates = Vec::with_capacity(most.min(NATIVE_LOG_KEPT));
+        for kv in r
+            .open_table(UPDATES)?
+            .range((id, from)..=(id, u64::MAX))?
+            .rev()
+            .take(most)
+        {
+            let (k, v) = kv?;
+            updates.push((k.value().1, load_entry(&engine, v.value())?));
+        }
+        updates.reverse();
+        Ok(Loaded { snapshot, updates })
+    }
+
     /// Log size since the last snapshot: (entries, bytes). Drives compaction.
     pub fn log_size(&self, id: DocId) -> Result<(u64, u64), StoreError> {
         let l = self.load(id)?;
@@ -3261,6 +3496,13 @@ impl DocStore {
             #[cfg(not(test))]
             let unguarded = false;
             if crate::engine::native_stamp(&meta.engine) && !unguarded {
+                #[cfg(feature = "native")]
+                return Err(StoreError::NativeSnapshotRefused {
+                    doc: id,
+                    stored: meta.engine,
+                    stored_format: meta.engine_format,
+                });
+                #[cfg(not(feature = "native"))]
                 return Err(StoreError::NativeEngineMissing {
                     stored: meta.engine,
                     stored_format: meta.engine_format,
@@ -3526,6 +3768,39 @@ impl DocStore {
         .map(|(seqs, _)| seqs)
     }
 
+    /// [`DocStore::commit_disk`] for a native doc: the engine records the change returned
+    /// (`records`, in order) appended to its engine store in the same transaction as its log
+    /// row, while its generation row is still `expected` (the one the committing instance last
+    /// saw the store hold; else refused inside the transaction, nothing written,
+    /// [`StoreError::LogMoved`]). Returns the positions and the generation the store now holds
+    /// (`None` when `records` is empty: a commit that only moves the sync point).
+    #[cfg(feature = "native")]
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn commit_disk_native(
+        &self,
+        id: DocId,
+        expect_first: Seq,
+        entries: &[LogEntry],
+        changes: &[NewChange],
+        versions: &[Version],
+        meta: &DocMeta,
+        synced: &SyncState,
+        key: &GensKey,
+        expected: &NativeGen,
+        records: &[&[u8]],
+    ) -> Result<(Vec<Seq>, Option<NativeGen>), StoreError> {
+        self.commit_disk_in(
+            id,
+            expect_first,
+            entries,
+            changes,
+            versions,
+            meta,
+            synced,
+            Some((key, expected, records)),
+        )
+    }
+
     /// The one disk commit transaction (a native doc's engine records too).
     #[allow(clippy::too_many_arguments)]
     fn commit_disk_in(
@@ -3562,6 +3837,14 @@ impl DocStore {
             t.insert((id, SYNCED), enc_sync(synced).as_slice())?;
             t.remove((id, PENDING))?;
         }
+        #[cfg(feature = "native")]
+        let gen = match native {
+            Some((key, expected, records)) if !records.is_empty() => Some(
+                native::append_native_in(&w, key, id, Some(expected), records)?,
+            ),
+            _ => None,
+        };
+        #[cfg(not(feature = "native"))]
         let gen = {
             debug_assert!(native.is_none(), "engine records without the native engine");
             None
@@ -3968,6 +4251,25 @@ thread_local! {
 }
 
 #[cfg(test)]
+#[cfg(not(feature = "native"))]
 mod native_absent_tests;
+#[cfg(all(test, feature = "native"))]
+mod native_cut_tests;
+#[cfg(all(test, feature = "native"))]
+pub(crate) mod native_doc_tests;
+#[cfg(all(test, feature = "native"))]
+mod native_lent_tests;
+#[cfg(all(test, feature = "native"))]
+mod native_mode_tests;
+#[cfg(all(test, feature = "native"))]
+mod native_purge_tests;
+#[cfg(all(test, feature = "native"))]
+mod native_root_kind_tests;
+#[cfg(all(test, feature = "native"))]
+mod native_structured_tests;
+#[cfg(all(test, feature = "native"))]
+mod native_switch_tests;
+#[cfg(all(test, feature = "native"))]
+mod native_tests;
 #[cfg(test)]
 mod tests;

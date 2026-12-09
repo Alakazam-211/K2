@@ -1,0 +1,21 @@
+MPC-E118 server_too_old (sessions and edits)
+exit:     4
+message:  this server is too old for live editing
+next:     The server speaks an older live wire than this app needs (it sent no wire version, or one below the app's minimum). Live editing is off for this file; everything else works. Update the server (one built on kit v0.15.0 or later speaks wire 3). Don't retry: the same server refuses the same way.
+rule:     client/WIRE.md (Server too old)
+verbs:    an editor's sync connection (no verb)
+status:   live
+--- json
+{
+  "id": "MPC-E118",
+  "name": "server_too_old",
+  "area": "sessions and edits",
+  "exit": 4,
+  "message": "this server is too old for live editing",
+  "next": "The server speaks an older live wire than this app needs (it sent no wire version, or one below the app's minimum). Live editing is off for this file; everything else works. Update the server (one built on kit v0.15.0 or later speaks wire 3). Don't retry: the same server refuses the same way.",
+  "rule": "client/WIRE.md (Server too old)",
+  "verbs": ["(sync)"],
+  "returned_by": [],
+  "status": "live",
+  "since_or_until": null
+}

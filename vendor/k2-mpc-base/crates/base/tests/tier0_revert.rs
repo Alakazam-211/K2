@@ -609,7 +609,8 @@ fn revert_unsupported() {
 }
 
 /// revert_stray_refused: a merge that changes a node K didn't change is refused (`MPC-E726`),
-/// nothing written.
+/// nothing written. K isn't head (a later change to another node), so the merge is asked: a
+/// revert of the head version takes the version before it without the merge.
 #[test]
 fn revert_stray_refused() {
     let f = fx("stray");
@@ -622,13 +623,19 @@ fn revert_stray_refused() {
         },
     );
     let bot = f.agent(&s, "bot");
+    let cy = f.agent(&s, "cy");
     call(&s, bot, &["part", "set", "@n:2", "note", "a"]);
     let k = head(&s);
+    call(&s, cy, &["part", "set", "@n:3", "note", "b"]);
+    let h = head(&s);
+    let m = index_pack::merges();
     let o = revert(&s, bot, RevertWhat::Version(k));
+    let asked = index_pack::merges() - m;
+    println!("revert_stray_refused: merges asked {asked}");
     assert_eq!(
-        (err_id(&o), head(&s)),
-        (Some("MPC-E726".to_owned()), k),
-        "revert_stray_refused: a revert may change only what K changed ({})",
+        (err_id(&o), head(&s), asked > 0),
+        (Some("MPC-E726".to_owned()), h, true),
+        "revert_stray_refused: a revert may change only what K changed (merges asked: {asked}; {})",
         res(&o).to_json()
     );
 }
@@ -667,6 +674,142 @@ fn revert_flags() {
         ),
         (2, true, 2, true, k),
         "revert_flags: --base and the first version are usage errors, each saying why"
+    );
+}
+
+// ---------- the head version, on a merge with a stale-save guard ----------
+
+/// The batch verbs on a line merge with a stale-save guard ([`IxPack::stale_guard`]): its merge
+/// answers `Conflict` when `base` is `ours` and `theirs` differs, as the DOCX and PPTX packs' do.
+fn guarded() -> IxPack {
+    IxPack {
+        stale_guard: true,
+        ..pack()
+    }
+}
+
+/// revert_head_on_a_guarded_merge: reverting the head version itself (nothing changed since)
+/// lands on a pack whose merge guards stale saves: the version before it, in one version.
+/// Plant: `revert-head-merges`.
+#[test]
+fn revert_head_on_a_guarded_merge() {
+    let f = fx("head-revert");
+    let s = f.open_with("a.idx", DOC, guarded());
+    let bot = f.agent(&s, "bot");
+    call(&s, bot, &["part", "set", "@n:2", "note", "a"]);
+    let k = head(&s);
+    let o = revert(&s, bot, RevertWhat::Version(k));
+    assert_eq!(
+        (
+            err_id(&o),
+            note(&s, bot, "@n:2"),
+            head(&s),
+            head_entry(&s, bot)
+        ),
+        (
+            None,
+            Some("-".to_owned()),
+            k + 1,
+            (Some("revert".to_owned()), Some(k))
+        ),
+        "revert_head_on_a_guarded_merge: the head version's change is taken away ({})",
+        res(&o).to_json()
+    );
+}
+
+/// undo_head_on_a_guarded_merge: undoing the caller's own change at head lands on a pack whose
+/// merge guards stale saves. Plant: `revert-head-merges`.
+#[test]
+fn undo_head_on_a_guarded_merge() {
+    let f = fx("head-undo");
+    let s = f.open_with("a.idx", DOC, guarded());
+    let bot = f.agent(&s, "bot");
+    call(&s, bot, &["part", "set", "@n:2", "note", "a"]);
+    let k = head(&s);
+    let o = revert(&s, bot, RevertWhat::Undo);
+    assert_eq!(
+        (
+            err_id(&o),
+            note(&s, bot, "@n:2"),
+            head(&s),
+            head_entry(&s, bot)
+        ),
+        (
+            None,
+            Some("-".to_owned()),
+            k + 1,
+            (Some("undo".to_owned()), Some(k))
+        ),
+        "undo_head_on_a_guarded_merge: the caller's change at head is undone ({})",
+        res(&o).to_json()
+    );
+}
+
+/// redo_head_on_a_guarded_merge: the undo is of a version another change came after (so its
+/// merge has a base that isn't head's and lands as before); redoing that undo, now the head
+/// version, lands on a pack whose merge guards stale saves. Plant: `revert-head-merges`.
+#[test]
+fn redo_head_on_a_guarded_merge() {
+    let f = fx("head-redo");
+    let s = f.open_with("a.idx", DOC, guarded());
+    let bot = f.agent(&s, "bot");
+    let cy = f.agent(&s, "cy");
+    call(&s, bot, &["part", "set", "@n:2", "note", "a"]);
+    call(&s, cy, &["part", "set", "@n:3", "note", "b"]);
+    let u = revert(&s, bot, RevertWhat::Undo);
+    let undone = (err_id(&u), note(&s, bot, "@n:2"));
+    let k = head(&s);
+    let o = revert(&s, bot, RevertWhat::Redo);
+    assert_eq!(
+        (
+            undone,
+            err_id(&o),
+            note(&s, bot, "@n:2"),
+            note(&s, bot, "@n:3"),
+            head_entry(&s, bot)
+        ),
+        (
+            (None, Some("-".to_owned())),
+            None,
+            Some("a".to_owned()),
+            Some("b".to_owned()),
+            (Some("redo".to_owned()), Some(k))
+        ),
+        "redo_head_on_a_guarded_merge: the undo at head is redone ({})",
+        res(&o).to_json()
+    );
+}
+
+/// revert_overlap_still_refused_on_a_guarded_merge: on the same pack, reverting a version a
+/// later change overlaps still refuses (`MPC-E731`), naming who changed it; nothing written.
+#[test]
+fn revert_overlap_still_refused_on_a_guarded_merge() {
+    let f = fx("head-overlap");
+    let s = f.open_with("a.idx", DOC, guarded());
+    let bot = f.agent(&s, "bot");
+    let ann = f.join_as(&s, "ann", ParticipantKind::Person, false);
+    call(&s, bot, &["part", "set", "@n:2", "note", "a"]);
+    let k = head(&s);
+    call(&s, ann, &["part", "set", "@n:2", "note", "z"]);
+    let h = head(&s);
+    let o = revert(&s, bot, RevertWhat::Version(k));
+    let by = match res(&o).get("conflicts") {
+        Some(Value::List(l)) => l
+            .first()
+            .and_then(|c| c.get("by").and_then(Value::as_str).map(str::to_owned)),
+        _ => None,
+    };
+    assert_eq!(
+        (err_id(&o), by, head(&s), note(&s, bot, "@n:2")),
+        (
+            Some("MPC-E731".to_owned()),
+            Some("ann".to_owned()),
+            h,
+            Some("z".to_owned())
+        ),
+        "revert_overlap_still_refused_on_a_guarded_merge: a field changed since K refuses on this \
+         pack too ({})",
+        res(&o).to_json()
     );
 }
 

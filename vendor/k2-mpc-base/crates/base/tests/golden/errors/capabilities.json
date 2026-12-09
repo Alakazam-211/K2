@@ -1,6 +1,6 @@
 {
   "kit": "k2-mpc-base",
-  "version": "0.25.0",
+  "version": "0.27.0",
   "error_ids": {
     "kit": "MPC-E",
     "engine": "MPCE-E",
@@ -1759,6 +1759,12 @@
       "status": "live"
     },
     {
+      "id": "MPC-E118",
+      "name": "server_too_old",
+      "exit": 4,
+      "status": "live"
+    },
+    {
       "id": "MPC-E120",
       "name": "tool_unsupported",
       "exit": 2,
@@ -3052,6 +3058,30 @@
       "id": "MPCE-E986",
       "name": "request_malformed",
       "exit": 2,
+      "status": "live"
+    },
+    {
+      "id": "MPCE-E1040",
+      "name": "single_replica_store",
+      "exit": 2,
+      "status": "live"
+    },
+    {
+      "id": "MPCE-E563",
+      "name": "load_check",
+      "exit": 6,
+      "status": "live"
+    },
+    {
+      "id": "MPCE-E584",
+      "name": "purge_switch_pending",
+      "exit": 6,
+      "status": "live"
+    },
+    {
+      "id": "MPCE-E585",
+      "name": "switch_token_mismatch",
+      "exit": 6,
       "status": "live"
     }
   ]

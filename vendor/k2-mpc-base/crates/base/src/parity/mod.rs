@@ -74,6 +74,8 @@ pub use grid::{
     GridClaimObs, GridObservation, GridPresenceObs, GRID_DOC, GRID_PATH,
 };
 pub use grid_cases::kit_grid_cases;
+#[cfg(feature = "native")]
+pub use harness::set_native_keys;
 pub use harness::{
     check, check_list, rename_target, render, run_case, Agent, AgentFn, Case, ChangeObs, ClaimObs,
     EventObs, Failure, Observation, Output, ParityRow, Person, PersonFn, PresenceObs, Report,

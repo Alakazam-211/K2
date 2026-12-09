@@ -2,12 +2,13 @@
 //! satisfies.
 //!
 //! The allow-list: MIT, Apache-2.0, Apache-2.0 WITH LLVM-exception,
-//! BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0; NCSA too, only in a fuzz lock (a lock
-//! under a `fuzz` folder: libFuzzer, test tooling). Anything else refuses; Unlicense passes only
-//! as one side of an OR whose other side is allowed. The expression rule: `A OR B` passes when
-//! either side does, `A AND B` when both do, parentheses group, the old `/` reads as OR, `X WITH
-//! E` passes only as `Apache-2.0 WITH LLVM-exception`; an expression that doesn't parse, or no
-//! licence at all, refuses.
+//! BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0; NCSA too, only as the licence of
+//! `libfuzzer-sys` (libFuzzer's bindings, test tooling), by that crate's name, in a fuzz lock (a
+//! lock under a `fuzz` folder): another crate under NCSA refuses there too. Anything else
+//! refuses; Unlicense passes only as one side of an OR whose other side is allowed. The
+//! expression rule: `A OR B` passes when either side does, `A AND B` when both do, parentheses
+//! group, the old `/` reads as OR, `X WITH E` passes only as `Apache-2.0 WITH LLVM-exception`; an
+//! expression that doesn't parse, or no licence at all, refuses.
 //!
 //! Every package is judged but our own path crates (with no registry source: `k2-mpc-*`, the
 //! engine's crates, by the prefix of its cleared reference crates or named in the gate's private
@@ -32,6 +33,15 @@ use crate::{Ctx, Fail, Report, ERROR, OK};
 /// tools/mpc-tools/Cargo.lock, is one the kit checks).
 const TOOLS_CRATE: &str = "mpc-tools";
 
+/// The one crate whose licence may be NCSA, and only in a fuzz lock: libFuzzer's bindings, named
+/// (the licence rule: any other crate under NCSA refuses, in a fuzz lock too).
+pub const NCSA_CRATE: &str = "libfuzzer-sys";
+
+/// Whether package `name`, in a fuzz lock or not (`fuzz`), may be NCSA.
+pub fn ncsa_allowed(name: &str, fuzz: bool) -> bool {
+    fuzz && name == NCSA_CRATE
+}
+
 const ALLOWED: &[&str] = &[
     "MIT",
     "Apache-2.0",
@@ -54,24 +64,25 @@ pub struct Args {
     /// Judge these licence expressions only (e.g. a crate's own manifest before it is vendored)
     #[arg(long, num_args = 1.., value_name = "NAME=EXPR")]
     expr: Vec<String>,
-    /// With --metadata or --expr: judge as in a fuzz lock (NCSA allowed)
+    /// With --metadata or --expr: judge as in a fuzz lock (NCSA allowed for libfuzzer-sys only)
     #[arg(long)]
     fuzz: bool,
 }
 
-/// Whether `expr` passes the allow-list; `fuzz`: in a fuzz lock.
-pub fn allowed(expr: &str, fuzz: bool) -> bool {
-    allowed_backed(expr, fuzz, &|_| true)
+/// Whether `expr` passes the allow-list; `ncsa`: NCSA is allowed too ([`ncsa_allowed`]: the
+/// package is libfuzzer-sys, in a fuzz lock).
+pub fn allowed(expr: &str, ncsa: bool) -> bool {
+    allowed_backed(expr, ncsa, &|_| true)
 }
 
 /// [`allowed`], with each licence also needing `backed(licence)` (a path crate's licence files).
-pub fn allowed_backed(expr: &str, fuzz: bool, backed: &dyn Fn(&str) -> bool) -> bool {
+pub fn allowed_backed(expr: &str, ncsa: bool, backed: &dyn Fn(&str) -> bool) -> bool {
     let e = expr.replace('/', " OR ");
     let tokens = tokenize(&e);
     let mut p = Parser {
         tokens: &tokens,
         pos: 0,
-        fuzz,
+        ncsa,
         backed,
     };
     match p.or() {
@@ -106,7 +117,7 @@ fn tokenize(s: &str) -> Vec<String> {
 struct Parser<'a> {
     tokens: &'a [String],
     pos: usize,
-    fuzz: bool,
+    ncsa: bool,
     backed: &'a dyn Fn(&str) -> bool,
 }
 
@@ -151,7 +162,7 @@ impl Parser<'_> {
                     && (self.backed)("Apache-2.0 WITH LLVM-exception"),
             );
         }
-        Some((ALLOWED.contains(&t.as_str()) || (self.fuzz && t == "NCSA")) && (self.backed)(&t))
+        Some((ALLOWED.contains(&t.as_str()) || (self.ncsa && t == "NCSA")) && (self.backed)(&t))
     }
 }
 
@@ -218,7 +229,8 @@ pub fn backed_by(id: &str, texts: &[String]) -> bool {
 }
 
 /// The engine's cleared reference crates, ours by name.
-const ENGINE_PUBLIC_CRATES: &[&str] = &["mpce-model", "mpce-order", "mpce-reg"];
+const ENGINE_PUBLIC_CRATES: &[&str] =
+    &["kessel-crdt-model", "kessel-crdt-order", "kessel-crdt-reg"];
 
 /// The engine's other crates, ours too: the `crate NAME` lines of the gate's private list (the
 /// file in `MPC_ENGINE_PROSE_WORDS_FILE`, or `MPC_ENGINE_PROSE_WORDS` itself, lines or `;`
@@ -281,7 +293,8 @@ fn judge_with(
             Some(l) if !l.is_empty() => l.to_string(),
             _ => "NONE".to_string(),
         };
-        if !allowed(&licence, fuzz) {
+        let ncsa = ncsa_allowed(&name, fuzz);
+        if !allowed(&licence, ncsa) {
             refused.push(Refused {
                 name: s("name"),
                 version: s("version"),
@@ -293,7 +306,7 @@ fn judge_with(
             // a vendored copy: its folder's licence files must say what its manifest says
             let manifest = base.join(s("manifest_path"));
             let texts = manifest.parent().map(licence_texts).unwrap_or_default();
-            if !allowed_backed(&licence, fuzz, &|id| backed_by(id, &texts)) {
+            if !allowed_backed(&licence, ncsa, &|id| backed_by(id, &texts)) {
                 refused.push(Refused {
                     name: s("name"),
                     version: s("version"),
@@ -514,10 +527,11 @@ fn exprs(args: &[String], fuzz: bool) -> Report {
             None => (a.clone(), "NONE".to_string()),
         })
         .collect();
-    let bad: Vec<&(String, String)> = pairs.iter().filter(|(_, e)| !allowed(e, fuzz)).collect();
+    let ok = |n: &str, e: &str| allowed(e, ncsa_allowed(n, fuzz));
+    let bad: Vec<&(String, String)> = pairs.iter().filter(|(n, e)| !ok(n, e)).collect();
     let doc = json!({
         "ok": bad.is_empty(),
-        "exprs": pairs.iter().map(|(n, e)| json!({"name": n, "expr": e, "ok": allowed(e, fuzz)})).collect::<Vec<_>>(),
+        "exprs": pairs.iter().map(|(n, e)| json!({"name": n, "expr": e, "ok": ok(n, e)})).collect::<Vec<_>>(),
     });
     if bad.is_empty() {
         let list: Vec<String> = pairs.iter().map(|(n, e)| format!("{n} ({e})")).collect();

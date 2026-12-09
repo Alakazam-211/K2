@@ -17,13 +17,16 @@
 //! lease, no rate charge, nothing written (the contract in `docs/SESSIONS.md`, "Dry run: one
 //! contract for every tier"). Nothing tells the pack which it is.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
+use std::sync::{Mutex, OnceLock};
 
+use super::index_read::BlameWalk;
 use super::struct_index::Target;
 use super::*;
 use crate::errors::{ErrorEntry, ErrorReport, Value};
 use crate::index::read::{self as iread, NodeChange, NodeChangeKind};
-use crate::index::{DigestStream, IndexNode, IndexView};
+use crate::index::{DigestStream, IndexNode, IndexView, NodeKey};
 use crate::parity::PersonAction;
 use crate::session::ClaimPolicy;
 use crate::tools::result::BlobResult;
@@ -198,6 +201,90 @@ pub struct BlobVerbCtx<'a> {
     merge: Option<MergeBound>,
     max_spans: u64,
     max_insert_bytes: u64,
+    asks: Asks<'a>,
+}
+
+// A pack may hand its context to a scoped thread: it stays Send and Sync with the asks.
+const _: fn() = || {
+    fn send_sync<T: Send + Sync>() {}
+    send_sync::<BlobVerbCtx<'static>>();
+};
+
+/// What a verb's context looks up only when the verb asks ([`BlobVerbCtx::mint_floor`],
+/// [`BlobVerbCtx::last_changed_by_caller`]), each at most once per run.
+pub(super) struct Asks<'a> {
+    session: &'a BlobSession,
+    /// The version the verb reads, as stored (a batch's stage is built on it).
+    target: &'a Target,
+    /// The caller's participant ID.
+    caller: &'a str,
+    /// The verb reads a batch's stage: [`BlobVerbCtx::index`] is the stage's, not the stored
+    /// index of `target`.
+    staged: bool,
+    floor: OnceLock<Option<u64>>,
+    /// The blame's walk, started on the first ask: `Some(None)` when it can't be read.
+    blame: Mutex<Option<Option<BlameWalk<'a>>>>,
+}
+
+impl<'a> Asks<'a> {
+    pub(super) fn new(
+        session: &'a BlobSession,
+        target: &'a Target,
+        caller: &'a str,
+        staged: bool,
+    ) -> Self {
+        Asks {
+            session,
+            target,
+            caller,
+            staged,
+            floor: OnceLock::new(),
+            blame: Mutex::new(None),
+        }
+    }
+
+    fn floor(&self) -> Option<u64> {
+        *self.floor.get_or_init(|| {
+            self.target
+                .store
+                .blob_mint_floor(self.session.doc_id)
+                .ok()
+                .flatten()
+        })
+    }
+
+    /// The walk from the stored index of the version read (`view` itself, unless it is a
+    /// batch's stage); `None` when that index can't be read.
+    fn start(&self, view: &'a IndexView) -> Option<BlameWalk<'a>> {
+        let spec = self.session.pack.index_spec()?;
+        let base = if self.staged {
+            Cow::Owned(self.session.load_view(self.target, &spec).ok()?)
+        } else {
+            Cow::Borrowed(view)
+        };
+        BlameWalk::new(self.session, spec, self.target, base).ok()
+    }
+
+    /// Whether the caller made the last change to `view`'s node `i`.
+    fn mine(&self, view: &'a IndexView, i: usize) -> Option<bool> {
+        let mut slot = self.blame.lock().unwrap_or_else(|p| p.into_inner());
+        let walk = slot.get_or_insert_with(|| self.start(view)).as_mut()?;
+        let node = &view.nodes[i];
+        // on a stage, a node an earlier call of the batch changed (or added) is the caller's
+        let j = if self.staged {
+            let base = walk.view();
+            match base.nodes.iter().position(|n| n.key == node.key) {
+                Some(j) if iread::unchanged(&base.nodes[j], node) => j,
+                _ => return Some(true),
+            }
+        } else {
+            i
+        };
+        walk.settle(j).ok()?;
+        // the planted fault: a row the walk didn't settle counts as the caller's
+        let settled = walk.settled(j) || planted!(MineCountsUnsettled);
+        Some(settled && walk.record(walk.made[j]).author == self.caller)
+    }
 }
 
 impl<'a> BlobVerbCtx<'a> {
@@ -249,6 +336,35 @@ impl<'a> BlobVerbCtx<'a> {
     /// The most new bytes a plan may hold ([`Config::blob_verb_max_insert_bytes`]).
     pub fn max_insert_bytes(&self) -> u64 {
         self.max_insert_bytes
+    }
+
+    /// The doc's **mint floor** (`docs/SESSIONS.md`, "The mint floor"): the most of every
+    /// floor the pack reported ([`crate::index::IndexDraft::mint_floor`]) for a version of
+    /// this doc the kit indexed, a verb's output at its commit or an outside save by the index
+    /// job. Kept in the store and never lowered: not by a later version whose own floor is
+    /// lower (another program's save that dropped the top entity), a restore, a revert or a
+    /// purge. A pack that mints IDs mints above it, so an ID a version once held is never
+    /// handed out again. `None`: no version the kit indexed reported one (or the store can't
+    /// be read). Read on the first ask, once per run: a plan on a moved head runs again and
+    /// reads it again.
+    pub fn mint_floor(&self) -> Option<u64> {
+        self.asks.floor()
+    }
+
+    /// Whether the caller made node `key`'s last change, from the blame by node of the
+    /// version the verb reads (`docs/SESSIONS.md`, "Verbs on a blob doc"; as
+    /// [`BlobSession::index_blame`] walks it): `Some(true)` only when the node's row is
+    /// settled and its version's author is the caller; `Some(false)` when another participant
+    /// made it, or when the walk stopped before finding where the node came from (an older
+    /// version with no index, or [`crate::index::BLAME_WALK_MAX`] versions back): an unsettled
+    /// row is never the caller's. `None` when the verb has no index, `key` names no node in
+    /// it, or the history can't be read. On a batch's stage, a node an earlier call of the
+    /// batch changed or added is the caller's. Walked lazily, only as far back as the nodes
+    /// asked need, and once per run for all of them: a plan on a moved head asks again.
+    pub fn last_changed_by_caller(&self, key: &NodeKey) -> Option<bool> {
+        let view = self.index?;
+        let i = view.nodes.iter().position(|n| n.key == *key)?;
+        self.asks.mine(view, i)
     }
 }
 
@@ -975,6 +1091,7 @@ impl BlobSession {
         verb: &BlobVerb,
         args: &[String],
         json: bool,
+        caller: &str,
     ) -> std::result::Result<Ran, ToolRunError> {
         let c = &self.config;
         let ctx = BlobVerbCtx {
@@ -985,6 +1102,7 @@ impl BlobSession {
             merge: self.merge_bound(t.ver.size),
             max_spans: c.blob_verb_max_spans,
             max_insert_bytes: c.blob_verb_max_insert_bytes,
+            asks: Asks::new(self, t, caller, false),
         };
         let mut reader = self
             .blobs
@@ -1033,6 +1151,7 @@ impl BlobSession {
         verb: &BlobVerb,
         args: &[String],
         json: bool,
+        caller: &str,
     ) -> std::result::Result<Ran, ToolRunError> {
         let c = &self.config;
         let ctx = BlobVerbCtx {
@@ -1043,6 +1162,7 @@ impl BlobSession {
             merge: self.merge_bound(size),
             max_spans: c.blob_verb_max_spans,
             max_insert_bytes: c.blob_verb_max_insert_bytes,
+            asks: Asks::new(self, t, caller, !spans.is_empty()),
         };
         let src = self
             .blobs
@@ -1112,16 +1232,18 @@ impl BlobSession {
         as_data: bool,
     ) -> std::result::Result<ToolOutput, ToolRunError> {
         let now = self.now();
-        let (t, path) = {
+        let (t, path, pid) = {
             let mut st = self.lock()?;
-            self.admit(&mut st, conn, Need::Read, Action::Read, now)?;
-            (self.target_of(&st, None)?, st.key.path.clone())
+            let i = self.admit(&mut st, conn, Need::Read, Action::Read, now)?;
+            let pid = st.members[i].p.pid.clone();
+            (self.target_of(&st, None)?, st.key.path.clone(), pid)
         };
         let view = match self.pack.index_spec() {
             Some(spec) => Some(self.load_view(&t, &spec)?),
             None => None,
         };
-        let out = match self.run_verb_on(&t, view.as_ref(), verb, &f.rest, opts.json || f.json)? {
+        let json = opts.json || f.json;
+        let out = match self.run_verb_on(&t, view.as_ref(), verb, &f.rest, json, &pid)? {
             Ran::Refused { entry, why, next } => {
                 return Ok(Self::pack_refused(verb, entry, why, next, t.version, &path))
             }
@@ -1304,7 +1426,7 @@ impl BlobSession {
             };
             // `--base V` older than head: the call at V, and what changed since (per node)
             let base = match f.base.filter(|v| *v != t.version) {
-                Some(v) => match self.base_side(v, t, spec, &before, verb, &f.rest, json)? {
+                Some(v) => match self.base_side(v, t, spec, &before, verb, &f.rest, json, pid)? {
                     super::base::BaseRun::Side(b) => Some(b),
                     super::base::BaseRun::Refused { entry, why, next } => {
                         return Ok(Self::pack_refused(verb, entry, why, next, t.version, path))
@@ -1312,7 +1434,7 @@ impl BlobSession {
                 },
                 None => None,
             };
-            let out = match self.run_verb_on(t, Some(&before), verb, &f.rest, json)? {
+            let out = match self.run_verb_on(t, Some(&before), verb, &f.rest, json, pid)? {
                 Ran::Refused { entry, why, next } => {
                     return Ok(Self::pack_refused(verb, entry, why, next, t.version, path))
                 }

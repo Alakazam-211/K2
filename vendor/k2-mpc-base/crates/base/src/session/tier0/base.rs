@@ -105,6 +105,7 @@ impl BlobSession {
         verb: &BlobVerb,
         args: &[String],
         json: bool,
+        caller: &str,
     ) -> std::result::Result<BaseRun, ToolRunError> {
         if planted!(BaseWholeDoc) {
             return Err(SessionError::Stale {
@@ -119,7 +120,7 @@ impl BlobSession {
         let (d_v, touched) = if planted!(BaseHeadOnly) {
             (Vec::new(), Vec::new())
         } else {
-            match self.run_verb_on(&vt, Some(&view_v), verb, args, json)? {
+            match self.run_verb_on(&vt, Some(&view_v), verb, args, json, caller)? {
                 Ran::Out(o) => {
                     let plan = o.plan.clone().unwrap_or_default();
                     let touched: Vec<String> =

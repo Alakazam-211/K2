@@ -42,6 +42,14 @@ pub struct RewriteReport {
     pub rows: u64,
 }
 
+#[cfg(all(test, feature = "native"))]
+thread_local! {
+    /// Test builds only: this thread's next rewrite stops right after its swap, before the
+    /// writer incarnation records the new file (`incarnation.rs`), as an abrupt stop there would.
+    pub(crate) static REWRITE_INTERRUPT: std::cell::Cell<bool> =
+        const { std::cell::Cell::new(false) };
+}
+
 /// Where a rewrite builds the new file.
 pub(super) fn temp_path(path: &Path) -> PathBuf {
     let mut p = path.as_os_str().to_owned();
@@ -270,6 +278,20 @@ impl DocStore {
         let old = std::mem::replace(&mut *g, fresh);
         drop(old);
         drop(g);
+        // the writer incarnation follows the kit's own new file (a rewrite must not rotate);
+        // a stop before this lands as an unclean close at the next open, which rotates
+        #[cfg(feature = "native")]
+        if self.incarnation().is_some() {
+            #[cfg(test)]
+            if REWRITE_INTERRUPT.with(|c| c.replace(false)) {
+                return Err(StoreError::Corrupt(
+                    "test: a rewrite stopped after its swap",
+                ));
+            }
+            let w = self.begin_barrier("rewrite")?;
+            super::incarnation::record_file(&w, &self.path)?;
+            w.commit()?;
+        }
         Ok(RewriteReport {
             bytes_before,
             bytes_after: size(&self.path),

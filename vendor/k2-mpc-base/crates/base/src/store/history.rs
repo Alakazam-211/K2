@@ -339,8 +339,17 @@ pub(crate) struct WindowRow {
     pub client: Option<crate::doc::ClientId>,
 }
 
+/// A native doc's generation after a commit (feature `native`); nothing without the engine.
+#[cfg(feature = "native")]
+pub(super) type NativeGenOf = super::NativeGen;
+#[cfg(not(feature = "native"))]
 pub(super) type NativeGenOf = std::convert::Infallible;
 
+/// The key a native doc's generation row is sealed with (feature `native`); none without the
+/// engine.
+#[cfg(feature = "native")]
+pub(super) type GensKeyOf = super::GensKey;
+#[cfg(not(feature = "native"))]
 pub(super) type GensKeyOf = std::convert::Infallible;
 
 /// The persisted revert record of one change (undo spec U22).
@@ -1187,6 +1196,59 @@ impl DocStore {
             .map(|(seqs, _)| seqs)
     }
 
+    /// [`Self::commit_changes`] for a native doc: the engine records the changes returned
+    /// (each change's record, an S record set between them), in the order given, appended to
+    /// the doc's engine store in the same transaction as the changes' log rows, so an
+    /// interrupted write leaves both or neither. Returns the log positions and the generation the store now
+    /// holds.
+    #[cfg(feature = "native")]
+    // called by the rows today; the session's native wiring (with the sync daemon) calls it
+    #[cfg_attr(not(test), allow(dead_code))]
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn commit_native_changes(
+        &self,
+        key: &super::GensKey,
+        id: DocId,
+        expected: &super::NativeGen,
+        entries: &[super::LogEntry],
+        changes: &[NewChange],
+        versions: &[Version],
+        records: &[&[u8]],
+    ) -> Result<(Vec<Seq>, super::NativeGen), StoreError> {
+        self.commit_native_changes_with(key, id, expected, entries, changes, versions, &[], records)
+    }
+
+    /// [`Self::commit_native_changes`] with person-writer rows in the same transaction, as
+    /// [`Self::commit_changes_with`] writes them for a Yrs doc: a native doc's session commits
+    /// through this (person-writer reuse: a lease's row lands with its first change).
+    /// `expected` is the generation the committing instance last saw the store hold: a store
+    /// whose generation row moved since refuses the commit inside its transaction, nothing
+    /// written ([`StoreError::LogMoved`], `super::native::append_native_in`).
+    #[cfg(feature = "native")]
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn commit_native_changes_with(
+        &self,
+        key: &super::GensKey,
+        id: DocId,
+        expected: &super::NativeGen,
+        entries: &[super::LogEntry],
+        changes: &[NewChange],
+        versions: &[Version],
+        writers: &[(crate::doc::ClientId, String, super::PersonWriterRow)],
+        records: &[&[u8]],
+    ) -> Result<(Vec<Seq>, super::NativeGen), StoreError> {
+        let (seqs, gen) = self.commit_in(
+            id,
+            entries,
+            changes,
+            versions,
+            writers,
+            Some((key, expected, records)),
+        )?;
+        let gen = gen.ok_or(StoreError::Corrupt("a native commit with no engine store"))?;
+        Ok((seqs, gen))
+    }
+
     /// A commit's kit rows in `w`: the entries (their positions returned), each entry's client
     /// owner row when it has none, the person-writer rows, the changes and the versions.
     pub(super) fn kit_rows_in(
@@ -1242,6 +1304,14 @@ impl DocStore {
             self.begin_write()?
         };
         let seqs = self.kit_rows_in(&w, id, entries, changes, versions, writers)?;
+        #[cfg(feature = "native")]
+        let gen = match native {
+            Some((key, expected, records)) if !records.is_empty() => Some(
+                super::native::append_native_in(&w, key, id, Some(expected), records)?,
+            ),
+            _ => None,
+        };
+        #[cfg(not(feature = "native"))]
         let gen = {
             debug_assert!(native.is_none(), "engine records without the native engine");
             None

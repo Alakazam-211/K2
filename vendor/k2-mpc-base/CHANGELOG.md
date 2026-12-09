@@ -1,5 +1,260 @@
 # Changelog
 
+## v0.27.0
+
+A host release on v0.26.0. The crate version is `0.27.0`; the client's is `0.27.0`, with no
+change of its own. The live wire stays version 3. No store needs a migration: `STORE_FORMAT`
+stays 6, `STORE_FORMAT_BASE` 5 and `STORE_FORMAT_READ` 8. Pairs with the pack tags of this release.
+
+The tag's tree carries the native-engine adapter and its feature `native`, off by default, as
+v0.26.0's did; the feature now depends on `kessel-crdt = "=0.0.5"` from crates.io. A host's
+default build gains no dependency. The native engine stays off.
+
+### Breaking
+
+- **`OpRefusal` is `#[non_exhaustive]`** and gains two variants (below): a host or pack that
+  matches it exhaustively needs a wildcard arm.
+- **`WriteId::same_change` leaves the public API** (test builds only).
+- **Feature `native` only: some stores an earlier release could write are refused at open**
+  with `MPCE-E563` (below, with how to move one). With `native` off (every host build) nothing
+  changes.
+- **Rolling back:** a store that holds a mint floor (a pack that reports one, below) is read and
+  written by an earlier kit as before, which refuses only its rewrite (`MPC-E502`); an earlier
+  kit refuses the index wire's version 4, sent only for a draft with a floor.
+
+### What changes for K2
+
+**With no code change:**
+
+- **The kit's locks move `serde`, `serde_core` and `serde_derive` off a version their authors
+  withdrew:** 1.0.229 (yanked) to 1.0.230, the first later version that isn't (MIT OR
+  Apache-2.0). Nothing else in the locks moves for it. A host whose own lock holds 1.0.229
+  moves it the same way (`cargo update -p serde@1.0.229 --precise 1.0.230`).
+- **The kit's locks move `serde_json` from 1.0.154 to 1.0.157:** RustSec advisories name
+  1.0.154 (RUSTSEC-2026-0649, RUSTSEC-2026-0650, RUSTSEC-2026-0659), and a host's default build
+  reaches `serde_json` through the vendored `yrs`. A host whose own lock holds 1.0.154 moves it
+  the same way (`cargo update -p serde_json@1.0.154 --precise 1.0.157`).
+- **A tier-0 revert, undo or redo of the head version** on a file type whose merge guards stale
+  saves (DOCX, PPTX) takes the version before it when nothing changed since that version (it
+  was refused `MPC-E731`).
+- A host's default build is unchanged in its dependencies; no store migration, wire still 3.
+  The native engine stays off.
+
+**To wire (optional):**
+
+- Nothing is required. A pack that reports a mint floor gets it kept per doc by the kit
+  (below); `BlobVerbCtx::last_changed_by_caller` is new for verbs.
+
+### Also in this release
+
+- Tooling: `tools/check-advisories.sh` fails on any RustSec advisory in a tracked lock that
+  `tools/advisories-ignore.txt` doesn't list with its reason (today one: `RUSTSEC-2026-0215`,
+  `smallstr` unmaintained, reached through the vendored `yrs`); the gates run it and its
+  self-test. The N−1 tools now expect an earlier kit with the native engine on `kessel-crdt`
+  0.0.2 to open, read and edit a store this release's engine wrote, and this release to reopen
+  the result: the engine's store format is unchanged from 0.0.2 to 0.0.5.
+- **Breaking: `OpRefusal` is `#[non_exhaustive]` and gains `KeyReusedConcurrently` and
+  `AnchorRemovedConcurrently`** (problem words `key_reused_concurrently` and
+  `anchor_removed_concurrently` in `MPC-E804`'s details): an op the native engine rebased onto
+  another writer's change and refused because that writer inserted the same key, or removed the
+  op's anchor for good, at the same time. Never the author's mistake, so never reported as
+  `UnknownKey` or `KeyExists`. A doc with one writer never meets them.
+- **Breaking: `WriteId::same_change` leaves the public API** (test builds only). On the native
+  engine every write is named by its own event, so "two ops of one change" has no meaning there;
+  no product path called it. `WriteId`'s doc says how the native engine names writes.
+- The native engine's adapter (feature `native`) edits and reads movable-list and map roots the
+  way the Yrs adapter does, through one module of its own. Test builds only reach it: `MPC-E162`
+  still refuses every doc a host opens with such a root, until the native engine documents that
+  part of its API. A kind no engine implements (rich text, plain list, tree) is `Unsupported`
+  there too, as `check_schema` already answers it. See `docs/design/native-list-map.md`.
+- **Fixed: a tier-0 revert, undo or redo of the head version** refused with `MPC-E731` ("changed
+  since", no conflicts listed) on a file type whose merge guards stale saves (the DOCX and PPTX
+  packs': `Conflict` when `base` is `ours` and `theirs` differs). With nothing changed since the
+  version, the kit now takes the version before it without asking the merge. A revert of an
+  older version that a later change overlaps still refuses `MPC-E731`.
+- **The mint floor** (additive; `docs/SESSIONS.md`, "The mint floor"): a pack may report, per
+  version, a number its verbs never mint at or below (`IndexDraft::mint_floor`,
+  `IndexDraft::with_mint_floor`). The kit keeps, per doc, the most of every floor it has indexed
+  (a verb's output at its commit, an import or outside save by the index job), never lowered by a
+  later version, a restore, a revert or a purge, and a verb reads it with
+  `BlobVerbCtx::mint_floor()`. A pack that reports none sees `None` and nothing changes for it.
+  One new per-doc table, `blob_mint_floor`, created lazily, with no format bump: an older kit
+  reads and writes such a store as before and refuses its rewrite (`MPC-E502`). The index wire
+  gains version 4 (version 3 and the floor), sent only for a draft with a floor; an older kit
+  refuses it.
+- **`BlobVerbCtx::last_changed_by_caller(key)`** (additive; `docs/SESSIONS.md`, "Verbs on a blob
+  doc"): whether the caller made a node's last change, from the blame by node of the version the
+  verb reads. `Some(true)` only for a settled row whose author is the caller; an unsettled row is
+  `Some(false)`; `None` with no index or no such node. Walked only when asked, as far back as the
+  keys asked need, once per run.
+- The native engine (feature `native`) moves from kessel-crdt 0.0.2 to 0.0.5: it refuses a
+  self-contradicting store record at load (`MPCE-E563`), reads history after a cut on list and
+  map roots, words the next steps of its store refusals anew, and **a purge or a cut leaves the
+  previous store openable if the process stops part-way.** A purge or a cut now opens a store
+  switch, and the native engine takes no change on that doc until the host's new store is
+  durable; the kit writes the purge, or the cut's new generation, in one store transaction that
+  is durable at its commit, and releases the switch after it. Edits after a purge or a cut are
+  taken as before: no kit flow leaves a doc refusing its next edit. The two new engine codes have
+  their own entries, each naming the kit bug that alone could raise it: `MPCE-E584`
+  `purge_switch_pending` (a change refused while a switch is unreleased) and `MPCE-E585`
+  `switch_token_mismatch` (a release with a token that isn't the doc's).
+  **Some stores an earlier release could write are now refused at open** with `MPCE-E563` (a
+  checkpoint that says changes were folded into it but names no version they lead to). To move
+  one: open it with the kit release that wrote it and read its text, then create a new doc with
+  this release and write that text in as one edit (the new doc's history starts again from that
+  edit); keep the old store until the new one is saved. `MPCE-E563`'s next step says so. The
+  default build (no `native`) is unchanged.
+
+## v0.26.0
+
+A host release on v0.25.0. The crate version is `0.26.0`; the client's is `0.26.0`, with two
+additive exports (`wireRefusal`, `MIN_WIRE_DEFAULT`) and one error id (`ERR.SERVER_TOO_OLD`).
+The live wire stays version 3. No store needs a migration: `STORE_FORMAT` stays 6,
+`STORE_FORMAT_BASE` 5 and `STORE_FORMAT_READ` 8. Pairs with the pack tags of this release.
+
+**This tag's tree carries the kit's native-engine adapter and its feature `native`, off by
+default** (the release commit is cut by `tools/public-cut.sh`; main keeps all of it). The
+feature depends on the native engine from crates.io, `kessel-crdt = "=0.0.2"`. A host's default
+build is unchanged: nothing new compiles and its dependency tree gains nothing. The native
+engine stays off.
+
+### Breaking
+
+- **Rolling back (feature `native`): stores written by this release are not readable by
+  earlier releases.** A native doc this release writes is refused by every earlier release,
+  typed, with nothing written; once a host turns `native` on and a store holds a native doc,
+  there is no roll-back to an earlier kit for that store. With `native` off (every host build)
+  nothing changes: a store holds no native doc, and the previous release reads it.
+- **`capabilities` lists more:** `MPC-E118` (the client's `server_too_old`) and `MPCE-E1040`
+  `single_replica_store` (exit 2; the native engine's refusal of multiple writers on a
+  single-replica store, which only a build with `native` can return: nothing was changed; open
+  it, and keep it, in single-replica mode). A reader that compares it whole (a saved golden)
+  sees the new lines.
+
+### What changes for K2
+
+**With no code change:**
+
+- A host's default build is unchanged: the native adapter in the tree compiles only with
+  `native`, and the kit's `Cargo.lock` lists kessel-crdt and the crates it brings (MIT,
+  Apache-2.0 or BSD), which a host's own lock gains only if it turns `native` on (then Rust 1.94
+  or later).
+- **The kit's `Cargo.lock` moves `pin-project-lite` off a version its authors withdrew:** 0.2.17
+  (yanked, as were 0.2.7 to 0.2.18) to 0.2.19, the first later version that isn't (Apache-2.0
+  OR MIT). Nothing else in the lock moves. A host whose own lock holds a withdrawn version moves
+  it the same way (`cargo update -p pin-project-lite --precise 0.2.19`).
+- No store migration, wire still 3. The native engine stays off.
+
+**To wire (optional):**
+
+- **Client 0.26.0:** a host app that needs live wire 3 can refuse an older server cleanly:
+  `wireRefusal(welcome, 3)` on every `welcome`, or `LiveText` built with `wire: welcome.wire,
+  minWire: 3`. Refused, it sends nothing and reports `MPC-E118` `server_too_old` (no retry). The
+  default `minWire` is 2: no host is refused, so a host that passes nothing behaves as before.
+
+### Client: a server too old for live editing (`MPC-E118`), and cross-version rows
+
+- **`MPC-E118 server_too_old`** (new; the JS client's own, like `MPC-E000`): the client refuses a
+  host whose live wire (`welcome.wire`, absent: 2) is below its `minWire`: `wireRefusal(welcome,
+  minWire)`, and `LiveOptions.minWire` with `LiveOptions.wire` on `LiveText` (it sends nothing and
+  reports `closed {reason: "server_too_old"}`; `canRetry` is false). **The default is 2: no host
+  is refused**, and a host that passes nothing behaves as before. `client/WIRE.md` (Server too
+  old) and `client/HOST.md` say how a host uses it. The live wire stays version 3: no frame
+  changes.
+- **The client against older kits' hosts** (`tools/xver/xver.sh`, `client/test/xver.test.ts`): a
+  reference live host (`tools/xver/host`, its own workspace) built on an older kit's tag and its
+  real session, over stdio. Against kit v0.20.0 (wire 3) the client edits both ways, sees an
+  agent's writes and a caret in the roster, gets the old host's refusals (a frame it doesn't take:
+  `MPC-E113`; an edit its kit refuses) and reconnects, with exact counts; the same against this
+  tree's own kit is the control. Against kit v0.14.0 (wire 2) a client with `minWire: 3` is
+  refused cleanly (`MPC-E118`, nothing sent, no retry), and the default still works. Plants:
+  `ungated-frame-to-old-host` and `old-wire-accepted` (`XVER_PLANT`).
+
+### The public cut carries the native engine (feature `native`, off by default)
+
+- **A public cut keeps the kit's native-engine adapter and its feature `native`,** which
+  depends on the crates.io crate `kessel-crdt`, optional and pinned exactly. A host's default
+  build is unchanged: nothing new compiles and its dependency tree gains nothing. A host that
+  turns `native` on gets kessel-crdt from crates.io and needs Rust 1.94 or later. The cut's
+  `Cargo.lock` lists kessel-crdt and the crates it brings (MIT, Apache-2.0 or BSD).
+- **What the cut leaves out:** the native engine's replica side (feature `native-replicas`,
+  test-only), the fuzz targets' entry points (`fuzzing`), the conformance suite, and the test
+  modules that serve only what the cut drops (the N-1 producers whose consumers it drops, and a
+  row on a fixture it drops), each with its `mod` line.
+- **The cut's check** (`tools/check-public-cut.sh`) has a rule for the engine dependency
+  (`engine-dep`): in every kept manifest the engine is an optional crates.io dependency pinned
+  exactly, enabled by `native` alone, none of its features asked for; the lock holds it once,
+  from crates.io with a checksum; and no `vendor/kessel-crdt` exists. The check of a vendored
+  engine tree against a list kept outside the tree goes: the kit vendors no engine. The cut's
+  gate runs the `native`, `native-tests` and `plants` parts on the cut too.
+- **The build guard** (`tools/tests/wire-guard.sh`) checks the native engine is absent without
+  `native` and present with it, its multi-writer feature off, in the repo and as a host builds
+  it.
+
+### The native engine: kessel-crdt 0.0.2 (feature `native`)
+
+- **The feature `native` depends on `kessel-crdt = "=0.0.2"` from crates.io** (was `=0.0.1`),
+  optional and pinned exactly as before. A host's default build is unchanged.
+- **Rolling back:** stores written by this release are not readable by earlier releases.
+- **A new engine refusal in the kit's table, `MPCE-E1040` `single_replica_store`:** a
+  single-replica store can't take multiple writers. Its next step: nothing was changed; open it,
+  and keep it, in single-replica mode.
+
+
+### The public cut's check knows the reference model by its release names
+
+- **The cut's check allows the vendored engine crates by their release names**
+  (`kessel-crdt-model`, `kessel-crdt-order`, `kessel-crdt-reg`), and refuses any other
+  `vendor/kessel-crdt*` directory (`engine-dep`). Their earlier names stay allowed as text, so
+  history keeps its words, and are refused as directories. The engine's own prefix and error
+  codes stay guarded as before; the prefix is now set once in the check, not read from the
+  crate names. Three plants in the cut's gate show each rule alone.
+
+### The engine's testing-only shortcut checks stay off
+
+- **No feature of the kit turns on kessel-crdt's `unstable-verify-shortcuts`** (testing-only, slow,
+  no API or format promise). The build guard (`tools/tests/wire-guard.sh`) checks it off with
+  every feature of every workspace member on at once, the engine in the tree as the control; the
+  public cut's check refuses it in any kept manifest (`engine-dep`), with a plant in the cut's
+  gate.
+
+### The reference model under its release names (test-only)
+
+- **`vendor/` holds the reference model as `kessel-crdt-model`, with `kessel-crdt-order` and
+  `kessel-crdt-reg`,** each directory byte for byte the crate's in the native engine's
+  `kessel-crdt` 0.0.2 release (`vendor/README.md`), in place of the same crates under the engine's
+  earlier names. The conformance suite is its only user (`docs/CONFORMANCE.md` names its column
+  `kessel-crdt-model (FugueMax)`); a host's build never sees it. The licence check counts the
+  three crates as the engine's, covered by the root licence files, as before.
+
+### The native engine's 0.0.2 API (tests only)
+
+- **kessel-crdt 0.0.2 makes the codec's body types `#[non_exhaustive]`, each with a `new`
+  constructor:** the adapter's rows that hand-build hostile updates use the constructors. The
+  source row that keeps product code from building an update body refuses `Body::new` and
+  `EventRun::new` too, with a plant for each. The kit's product code is unchanged.
+
+
+### Tooling: check-private reads inside .gz files
+
+- **`tools/check-private.sh` decompresses each tracked `.gz`** into a temp file and greps it the
+  same way, a finding's line number the decompressed file's. A `.gz` whose content is binary is
+  matched whole and a match is named without its bytes (`PATH:0: binary content …`); one that
+  won't decompress is a finding (`PATH:0: cannot decompress`). The clean line counts them:
+  `N gzipped, read inside: T text, B binary, E empty`. Rows in `tools/test-check-private.sh`.
+
+### Tooling: the licence rule names libfuzzer-sys
+
+- **NCSA passes only as `libfuzzer-sys`'s licence, in a fuzz lock** (`mpc-tools licences`,
+  `scripts/check-licences.sh`); another crate under NCSA is refused there as anywhere. Rows in
+  `tools/mpc-tools/tests/licences.rs`, with a fixture holding a second NCSA crate.
+
+### Tooling: the public cut's N−1 consumers
+
+- **The public cut leaves out `tools/n1/consumer-native-mixed`, `-native-rollback` and
+  `-native-store`:** their modes are in `tools/n1/n1.sh`'s native-only block, which the cut
+  drops.
+
 ## v0.25.0
 
 A host release on v0.24.0. The crate version is `0.25.0`; the client's is `0.25.0`, with one

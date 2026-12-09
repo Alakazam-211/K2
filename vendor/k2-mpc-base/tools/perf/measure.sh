@@ -22,15 +22,17 @@
 #                   (docs/design/version-storage-r2.md, sections 14 and 15)
 #   vs-samples      tests/version_storage.rs measure_edited_samples over the samples in VS_SAMPLES
 #                   (the same sections)
+#   floor-mine      tests/tier0_floor.rs floor_and_mine_cost (what BlobVerbCtx::mint_floor and
+#                   last_changed_by_caller cost; FLOOR_COST_VERSIONS)
 # vs-dir and vs-samples run only where their files are: the job that holds them sets the
 # folder, and the cell fails without it. They print counts and sizes only, never a path, a
 # file's name or its content.
-settings CELL EDIT_COST_SIZES PERF_SIZES MPC_TIMING_WRITES MPC_TIMING_SEED MPC_PW_LAT_N VS_EDITS VS_MIN_FILE
+settings CELL EDIT_COST_SIZES PERF_SIZES FLOOR_COST_VERSIONS MPC_TIMING_WRITES MPC_TIMING_SEED MPC_PW_LAT_N VS_EDITS VS_MIN_FILE
 # the person-writer measurements' features: the native engine's leg runs with them (its docs
 # are built in memory by relaying a state: the replica side, feature native-replicas)
 PW=""
 # one CELL: TARGET TEST (TARGET a test binary's name, or --lib)
-case ${CELL:?CELL: blame-sizes, blame-check, edit-sizes, chunked-timing, removal, perf-kit, carry, writers-bytes, writers-latency, zip-shape, vs-dir or vs-samples} in
+case ${CELL:?CELL: blame-sizes, blame-check, edit-sizes, chunked-timing, removal, perf-kit, carry, writers-bytes, writers-latency, zip-shape, vs-dir, vs-samples or floor-mine} in
   blame-sizes) T="--test blame_cost"; N=blame_cost_at_sizes ;;
   blame-check) T="--test blame_cost"; N=blame_check_cost ;;
   edit-sizes) T="--test edit_cost"; N=edit_cost_at_sizes ;;
@@ -45,6 +47,7 @@ case ${CELL:?CELL: blame-sizes, blame-check, edit-sizes, chunked-timing, removal
           T="--test version_storage"; N=measure_version_dir ;;
   vs-samples) [ -n "${VS_SAMPLES:-}" ] || { echo "measure: vs-samples needs VS_SAMPLES, the folder of samples"; exit 2; }
           T="--test version_storage"; N=measure_edited_samples ;;
+  floor-mine) T="--test tier0_floor"; N=floor_and_mine_cost ;;
   *) echo "unknown CELL $CELL" >&2; exit 2 ;;
 esac
 echo "measure: cargo test --release -p k2-mpc-base $T $N -- --ignored --nocapture --test-threads 1"

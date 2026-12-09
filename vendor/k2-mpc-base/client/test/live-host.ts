@@ -17,7 +17,7 @@ import { expect } from "vitest";
 import { apply, byteToIndex, utf8Len, type Hunk } from "../src/hunk";
 import { LiveText, setDefaultLiveTimers, type LiveTimers, type Rejection } from "../src/live";
 import { Bias, transform } from "../src/position";
-import { canRetry, type CloseEvent, type ErrorReport, type LiveTransport, type Rights, type Welcome } from "../src/wire";
+import { canRetry, wireRefusal, type CloseEvent, type ErrorReport, type LiveTransport, type Rights, type Welcome } from "../src/wire";
 import { FakeLiveHost, microtasks, netTimers, type FakeLiveTransport } from "./fake-live";
 import { FakeServer, Net, rng } from "./fake-server";
 import { serverPlacement } from "./plants";
@@ -51,6 +51,9 @@ export interface TestHostOptions {
   timers: LiveTimers & { random(): number };
   /** Retry after a drop, jittered between these; `false`: a drop closes. */
   reconnect?: { minMs: number; maxMs: number } | false;
+  /** The oldest live wire this host's client takes (`wireRefusal`, `LiveOptions.minWire`;
+   * default 2). */
+  minWire?: number;
   on?: Partial<TestHostEvents>;
 }
 
@@ -189,6 +192,9 @@ export class TestHost {
   private onWelcome(w: Welcome): void {
     const root = this.o.root ?? "source";
     if (w.root !== root) return this.close({ reason: "declined", retry: false });
+    // a host older than this client takes: refused, nothing sent, no retry (WIRE.md, Server too old)
+    const refused = wireRefusal(w, this.o.minWire);
+    if (refused) return this.close({ reason: "server_too_old", retry: false, error: refused });
     this.attempts = 0;
     this.rights = w.rights;
     if (!this.live) {
@@ -204,7 +210,13 @@ export class TestHost {
   }
 
   private start(w: Welcome): void {
-    const live = new LiveText({ text: w.text!, version: w.version }, this.t, { root: w.root, self: w.self, client: w.client });
+    const live = new LiveText({ text: w.text!, version: w.version }, this.t, {
+      root: w.root,
+      self: w.self,
+      client: w.client,
+      wire: w.wire,
+      minWire: this.o.minWire,
+    });
     this.live = live;
     const on = this.o.on ?? {};
     this.offs.push(

@@ -359,6 +359,18 @@ tree_of() {
 # switch_sums DIR CASE: the sha-256 of DIR's store file before the consumer's refused purge,
 # after it and after its refused rewrite (the consumer's copies, store.*), one line; the job
 # fails unless the three are the same. The copies are removed after.
+# The plant prev-rewrite-refuses-switch-table (a release that knows the switch's table, v0.25.0 and
+# later): its rewrite check takes the switch's table for one it doesn't know (only where the
+# table is), so its purge and rewrite refuse it as a newer kit's, and the consumer's by-version
+# arm (both run) fails at its first assert. Its layout copy only.
+plant_rewrite_refuses() {
+  sh "$1/tools/mpc-tools.sh" edit replace-once "$2/crates/base/src/store/rewrite.rs" \
+    '        if !known(t.name()) {' \
+    '        if !known(t.name()) || (std::env::var_os("MPC_N1_PLANT").is_some() && t.name() == "engine_switch") {' \
+    || { echo "n1.sh: the plant's line is not in the previous release's store/rewrite.rs" >&2; exit 1; }
+  echo "plant: prev-rewrite-refuses-switch-table (the previous release's layout copy)"
+}
+
 switch_sums() {
   if command -v sha256sum >/dev/null 2>&1; then sum() { sha256sum "$1" | cut -d' ' -f1; }
   else sum() { shasum -a 256 "$1" | cut -d' ' -f1; }; fi

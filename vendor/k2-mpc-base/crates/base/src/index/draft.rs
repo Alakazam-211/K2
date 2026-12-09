@@ -97,6 +97,12 @@ pub struct IndexDraft {
     /// The fonts the doc's text uses, in the pack's order, each once (row format 2): what a
     /// node's [`NodeView::fonts`] index. Family names, never font bytes.
     pub fonts: Vec<FontUse>,
+    /// The version's **mint floor** (`docs/SESSIONS.md`, "The mint floor"): a number the
+    /// pack's verbs never mint at or below, such as the highest handle the version owns or
+    /// points at. The kit keeps, per doc, the most of every version's it has indexed, and a
+    /// verb reads that ([`crate::session::BlobVerbCtx::mint_floor`]). Not part of the row:
+    /// the kit stores no per-version floor. `None` (the default): the pack keeps none.
+    pub mint_floor: Option<u64>,
 }
 
 impl IndexDraft {
@@ -105,6 +111,12 @@ impl IndexDraft {
             source: source.into(),
             ..Self::default()
         }
+    }
+
+    /// The draft with its mint floor ([`IndexDraft::mint_floor`]).
+    pub fn with_mint_floor(mut self, floor: u64) -> Self {
+        self.mint_floor = Some(floor);
+        self
     }
 
     /// Whether the draft carries any view item (row format 2): fonts, a node's view or its
@@ -386,11 +398,12 @@ fn floor_char_boundary(s: &str, max: usize) -> usize {
 
 const WIRE_MAGIC: [u8; 4] = *b"K2IX";
 /// The wire's version: 1 carries the nodes, 2 the view items too, 3 each node's own record
-/// digest as well. A draft goes as the lowest that holds it (none: 1, the bytes a worker before
-/// them sent).
+/// digest as well, 4 all of 3 and the draft's mint floor after the nodes. A draft goes as the
+/// lowest that holds it (none: 1, the bytes a worker before them sent).
 const WIRE_VERSION: u8 = 1;
 const WIRE_VERSION_VIEW: u8 = 2;
 const WIRE_VERSION_OWN: u8 = 3;
+const WIRE_VERSION_FLOOR: u8 = 4;
 
 /// What a wire frame or a stored row carries past the nodes' first fields: the view items
 /// (version 2 and up), and each node's own record digest (version 3).
@@ -638,10 +651,18 @@ impl IndexOutcome {
             Err(DraftFault::Malformed(m)) => return Err(IndexJobError::BadResult(m)),
             Err(DraftFault::Over(w)) => return encode_refused(&refused_of(&w)),
         }
-        let items = Items::of(draft.has_view_items(), draft.has_own());
+        // a mint floor goes as version 4, which holds all that version 3 does
+        let floor = draft.mint_floor;
+        let items = if floor.is_some() {
+            Items::of(true, true)
+        } else {
+            Items::of(draft.has_view_items(), draft.has_own())
+        };
         let mut w = W::default();
         w.0.extend_from_slice(&WIRE_MAGIC);
-        w.u8(if items.own {
+        w.u8(if floor.is_some() {
+            WIRE_VERSION_FLOOR
+        } else if items.own {
             WIRE_VERSION_OWN
         } else if items.view {
             WIRE_VERSION_VIEW
@@ -657,6 +678,9 @@ impl IndexOutcome {
         w.u32(draft.nodes.len() as u32);
         for n in &draft.nodes {
             put_node(&mut w, n, items);
+        }
+        if let Some(f) = floor {
+            w.u64(f);
         }
         if w.0.len() > limits.wire_max() {
             return encode_refused(&IndexRefused::TooBig {
@@ -684,10 +708,11 @@ impl IndexOutcome {
                 return Err(IndexJobError::BadResult("not an indexer result".to_owned()));
             }
         }
-        let items = match wf(r.u8())? {
-            WIRE_VERSION => Items::NONE,
-            WIRE_VERSION_VIEW => Items::of(true, false),
-            WIRE_VERSION_OWN => Items::of(true, true),
+        let (items, floor) = match wf(r.u8())? {
+            WIRE_VERSION => (Items::NONE, false),
+            WIRE_VERSION_VIEW => (Items::of(true, false), false),
+            WIRE_VERSION_OWN => (Items::of(true, true), false),
+            WIRE_VERSION_FLOOR => (Items::of(true, true), true),
             _ => {
                 return Err(IndexJobError::BadResult(
                     "an indexer result of another version".to_owned(),
@@ -698,7 +723,7 @@ impl IndexOutcome {
             TAG_REFUSED if items == Items::NONE => IndexOutcome::Refused(decode_refused(&mut r)?),
             TAG_DRAFT => {
                 let mut budget = Budget(decode_budget(limits));
-                match decode_draft(&mut r, limits, b.len(), &mut budget, items) {
+                match decode_draft(&mut r, limits, b.len(), &mut budget, items, floor) {
                     // a node count over the cap stops the read: nothing else is looked at
                     Ok(out @ IndexOutcome::Refused(_)) => return Ok(out),
                     Ok(out) => out,
@@ -740,6 +765,7 @@ fn decode_draft(
     wire_len: usize,
     budget: &mut Budget,
     items: Items,
+    floor: bool,
 ) -> Result<IndexOutcome, Stop> {
     let source = wf(r.str_max(INDEX_SOURCE_MAX))?;
     budget.string(&source)?;
@@ -764,11 +790,13 @@ fn decode_draft(
     for _ in 0..count {
         nodes.push(get_node(r, limits, budget, items)?);
     }
+    let mint_floor = if floor { Some(wf(r.u64())?) } else { None };
     Ok(IndexOutcome::Draft(IndexDraft {
         source,
         attrs,
         nodes,
         fonts,
+        mint_floor,
     }))
 }
 
@@ -998,10 +1026,43 @@ mod tests {
         d.nodes[1].render = None;
         let wire = IndexOutcome::Draft(d.clone()).to_wire(&limits()).unwrap();
         assert_eq!(wire[4], WIRE_VERSION, "neither: wire 1");
-        // a frame past version 3 is refused
+        // a frame past version 4 is refused
         let mut newer = wire.clone();
-        newer[4] = WIRE_VERSION_OWN + 1;
+        newer[4] = WIRE_VERSION_FLOOR + 1;
         assert!(IndexOutcome::from_wire(&newer, &limits()).is_err());
+    }
+
+    /// A mint floor (wire 4) round-trips, with and without the later items; a draft without
+    /// one goes as before (wire 1 here), and a wire-4 frame cut before its floor is refused.
+    #[test]
+    fn a_mint_floor_round_trips_on_the_wire() {
+        let mut d = IndexDraft::new("f").with_mint_floor(0x2f);
+        d.nodes.push(node(None));
+        let wire = IndexOutcome::Draft(d.clone()).to_wire(&limits()).unwrap();
+        assert_eq!(wire[4], WIRE_VERSION_FLOOR, "a mint floor: wire 4");
+        match IndexOutcome::from_wire(&wire, &limits()).unwrap() {
+            IndexOutcome::Draft(back) => assert_eq!(back, d, "wire 4, no later item"),
+            other => panic!("{other:?}"),
+        }
+        d.nodes[0].own = Some(Digest::of(b"own"));
+        d.nodes[0].render = Some(Digest::of(b"draws"));
+        let wire = IndexOutcome::Draft(d.clone()).to_wire(&limits()).unwrap();
+        assert_eq!(
+            wire[4], WIRE_VERSION_FLOOR,
+            "a mint floor and later items: wire 4"
+        );
+        match IndexOutcome::from_wire(&wire, &limits()).unwrap() {
+            IndexOutcome::Draft(back) => assert_eq!(back, d, "wire 4 with later items"),
+            other => panic!("{other:?}"),
+        }
+        let cut = &wire[..wire.len() - 1];
+        assert!(IndexOutcome::from_wire(cut, &limits()).is_err());
+        let mut none = d.clone();
+        none.mint_floor = None;
+        none.nodes[0].own = None;
+        none.nodes[0].render = None;
+        let wire = IndexOutcome::Draft(none).to_wire(&limits()).unwrap();
+        assert_eq!(wire[4], WIRE_VERSION, "no floor, no later item: wire 1");
     }
 
     /// The view items (wire 2) round-trip; a draft without them goes as wire 1, the bytes a

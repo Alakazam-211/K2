@@ -2,3 +2,6 @@
 # line: PATH: TEXT, TEXT being the whole added line with its leading and trailing whitespace
 # trimmed. A changed line, or another line in the same file, is not covered. Cleared whenever
 # tools/public-text-base moves: an entry matching no added line blocks the tag.
+vendor/kessel-crdt-model/src/bin/lmm_itf_replay.rs: "panic: {:?}",
+vendor/kessel-crdt-model/src/map.rs: /// an edit whose root is no longer the live root at its key: kept with
+tools/targets.txt: k2-mpc-base|test|overflow|native|native-tests

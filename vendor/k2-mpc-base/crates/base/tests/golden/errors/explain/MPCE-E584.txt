@@ -1,0 +1,21 @@
+MPCE-E584 purge_switch_pending (store)
+exit:     6
+message:  the engine refused a change: a purge's or a cut's new store isn't switched in yet
+next:     Nothing was taken: a store switch the kit opened (a purge's or a cut's) is still unreleased, which only a kit bug leaves. Close the doc and open it again (its store is as the last commit left it), then retry, and report it.
+rule:     the native engine's seam (stable codes)
+verbs:    a host call (no verb)
+status:   live
+--- json
+{
+  "id": "MPCE-E584",
+  "name": "purge_switch_pending",
+  "area": "store",
+  "exit": 6,
+  "message": "the engine refused a change: a purge's or a cut's new store isn't switched in yet",
+  "next": "Nothing was taken: a store switch the kit opened (a purge's or a cut's) is still unreleased, which only a kit bug leaves. Close the doc and open it again (its store is as the last commit left it), then retry, and report it.",
+  "rule": "the native engine's seam (stable codes)",
+  "verbs": ["(host)"],
+  "returned_by": [],
+  "status": "live",
+  "since_or_until": null
+}

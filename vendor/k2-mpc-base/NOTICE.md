@@ -11,6 +11,13 @@ licence.
 | [regex-automata](https://github.com/rust-lang/regex) | MIT OR Apache-2.0 | Linear-time regexes for the text tools (`grep`, `sed`) |
 | [redb](https://github.com/cberner/redb) | MIT OR Apache-2.0 | The store (embedded key-value database) |
 
+With the feature `native` (off by default; a host's default build has neither), two more:
+
+| Dependency | Licence | Used for |
+|---|---|---|
+| [hmac](https://github.com/RustCrypto/MACs) | MIT OR Apache-2.0 | The MAC (HMAC-SHA-256) that seals a native doc's generation row |
+| [sha2](https://github.com/RustCrypto/hashes) | MIT OR Apache-2.0 | SHA-256, for that MAC |
+
 **Yrs, modified.** `vendor/yrs` is Yrs v0.28.0 with changes by Alakazam Labs (k2-yrs, tag
 `k2-yrs-0.28.0-k2.6.5`), under the same MIT terms: Yrs's licence and copyright are in
 `vendor/yrs/LICENSE`, and what was changed is in `vendor/yrs/NOTICE` (`Doc::transact_mut_as`; a position index for text; per-transaction

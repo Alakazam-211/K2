@@ -70,12 +70,16 @@ pub use engine_switch::{
     Confirmed, EngineInfo, PendingSwitch, Reverted, SwitchOptions, Switched, ENGINE_SWITCHED,
     SWITCH_RESTORE_PID,
 };
+#[cfg(all(test, feature = "native"))]
+pub(crate) use engine_switch::{Corrupt, SwitchPoint, AS_OLDER_KIT, SWITCH_CORRUPT, SWITCH_HOOK};
 pub use grid::{
     AuditReport, AuditViolation, CellBlame, ElemBlame, FacetConflict, GridConflict, GridWrite,
     GridWriteOptions, GridWriteReport, HiddenCellWrite, PlaceBlame, StructureBlame,
 };
 pub use history::{DiffOutput, LogItem, LogQuery};
 pub(crate) use native::KeysSource;
+#[cfg(feature = "native")]
+pub(crate) use native_cut::CutRun;
 pub use purge::{NotReached, PurgeOutcome, PurgeRequest, PurgeScope};
 pub use view_at::{ViewAt, ViewUnit};
 pub(crate) use watch::VerbRefused;
@@ -1202,6 +1206,9 @@ impl State {
 type GridNowCache = (Seq, Vec<u8>, Arc<grid_presence::GridNow>);
 
 const AUTHORS_KEPT: usize = 1024;
+// a native doc's open reads its newest log rows only, and its recent authors come from them
+#[cfg(feature = "native")]
+const _: () = assert!(crate::store::NATIVE_LOG_KEPT >= AUTHORS_KEPT);
 
 /// `hunks` (on `text`) in the form the change at element identity takes: touching hunks
 /// joined (an element kept between two changes is what separates them), and no hunk that
@@ -1721,6 +1728,9 @@ fn take_d1_extra() -> Vec<(usize, usize)> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum StoredEngine {
     Yrs,
+    /// The native engine (feature `native`), at a store format this build reads.
+    #[cfg(feature = "native")]
+    Native,
 }
 
 /// Refuse a stored doc another engine wrote, before any of its state is read (v0.10.1):
@@ -1733,6 +1743,21 @@ fn check_engine(meta: &DocMeta) -> Result<StoredEngine> {
     if reads_stamp(&meta.engine, meta.engine_format) {
         return Ok(StoredEngine::Yrs);
     }
+    #[cfg(feature = "native")]
+    if crate::engine::native_stamp(&meta.engine) {
+        let (oldest, newest) = crate::engine::NATIVE_FORMATS_READ;
+        if !(oldest..=newest).contains(&meta.engine_format) {
+            return Err(crate::store::StoreError::NativeFormatUnread {
+                stored: meta.engine.clone(),
+                found: meta.engine_format,
+                oldest,
+                newest,
+            }
+            .into());
+        }
+        return Ok(StoredEngine::Native);
+    }
+    #[cfg(not(feature = "native"))]
     if crate::engine::native_stamp(&meta.engine) {
         return Err(SessionError::NativeEngineMissing {
             stored: meta.engine.clone(),
@@ -2077,6 +2102,20 @@ impl Session {
         let structured = schema.roots.iter().any(|(_, k)| *k != Kind::Text);
         let content = pack.decode(bytes).map_err(SessionError::Declined)?;
         let ordered = ordered_roots(&schema, content.roots)?;
+        // the engine is chosen here, once (a create): the native engine's doc starts cut, its
+        // records in memory until the transaction below writes them with the doc
+        #[cfg(feature = "native")]
+        let (mut doc, native_base): (Doc, Option<(u64, DocId)>) = match engine {
+            super::DocEngine::Native if !crate::beta_plant::planted("create-ignores-engine") => {
+                // the doc's id first: the host's keys are derived from it
+                let id = store.reserve_doc_id()?;
+                let k = keys.keys_for(&schema, &store, &key, id)?;
+                let (d, base) = Doc::new_native_detached(schema, k)?;
+                (d, Some((base, id)))
+            }
+            _ => (Doc::new(schema)?, None),
+        };
+        #[cfg(not(feature = "native"))]
         let (mut doc, native_base): (Doc, Option<(u64, DocId)>) = {
             let (super::DocEngine::Standard, _) = (engine, keys);
             (Doc::new(schema)?, None)
@@ -2084,6 +2123,8 @@ impl Session {
         doc.set_edit_check_every(config.edit_check_every);
         doc.set_edit_check_scale(config.edit_check_scale_units);
         doc.set_position_check_every(config.position_check_every);
+        #[cfg(feature = "native")]
+        doc.set_native_cut_cadence(config.native_cut_cadence);
         let client = mint_client_id();
         let edits = grid::import_edits(&ordered);
         // a native doc's live text fits its cap from the start (an empty doc's texts before)
@@ -2118,6 +2159,14 @@ impl Session {
             synced_seq: 0,
             declined: None,
         };
+        // a native doc's log row names its change by position (its content is the engine's
+        // record): the import is the doc's last change
+        #[cfg(feature = "native")]
+        let native_at = match native_base {
+            Some(_) => Some(doc.native_changes()?),
+            None => None,
+        };
+        #[cfg(not(feature = "native"))]
         let native_at: Option<u64> = None;
         let entry = update.map(|u| LogEntry {
             author: IMPORT_PID.to_owned(),
@@ -2206,6 +2255,36 @@ impl Session {
             note_rows: Vec::new(),
             blob_refs: BlobRefScan::of(pack.blob_ref_roots()),
         };
+        #[cfg(feature = "native")]
+        let created = match native_base {
+            Some((base, id)) => {
+                let records = doc.native_first_records()?;
+                let writer = doc.native_writer_config()?;
+                let refs: Vec<&[u8]> = records.iter().map(Vec::as_slice).collect();
+                let gens = doc.native_gens_key()?;
+                let (doc_id, seq, _, gen) = store.create_imported_native(
+                    &meta,
+                    client,
+                    IMPORT_PID,
+                    entry.as_ref(),
+                    &version,
+                    Some((&sync, &hash_key)),
+                    Some(&change),
+                    &crate::store::NativeFirst {
+                        id,
+                        key: &gens,
+                        records: &refs,
+                        cut: doc.native_first_cut()?,
+                        writer: &writer,
+                        base,
+                    },
+                )?;
+                doc.bind_native_store(store.clone(), doc_id, gen)?;
+                Some((doc_id, seq))
+            }
+            None => None,
+        };
+        #[cfg(not(feature = "native"))]
         let created: Option<(DocId, Option<Seq>)> = None;
         let (doc_id, seq) = match created {
             Some(c) => c,
@@ -2364,6 +2443,8 @@ impl Session {
         doc.set_edit_check_every(self.config.edit_check_every);
         doc.set_edit_check_scale(self.config.edit_check_scale_units);
         doc.set_position_check_every(self.config.position_check_every);
+        #[cfg(feature = "native")]
+        doc.set_native_cut_cadence(self.config.native_cut_cadence);
         doc
     }
 
@@ -2731,6 +2812,25 @@ impl Session {
             writers::Room::OPEN
         };
         let mut writers_full = false;
+        // person-writer reuse (v0.14.0, `live/writers.rs`): a person's writer per device
+        // a native doc's join with no host device key takes the store as its device
+        // (`store/incarnation.rs`): its person's writer is reused across sessions on this
+        // store, at once for a stateless join, after the park for any other
+        #[cfg(feature = "native")]
+        let store_key = match (&person, self.store(st)?.incarnation()) {
+            (None, Some(inc)) if self.config.reuse_person_writers && st.doc.is_native() => {
+                Some(crate::store::store_device_key(&inc.epoch))
+            }
+            _ => None,
+        };
+        #[cfg(feature = "native")]
+        let person = person.or_else(|| {
+            store_key.as_deref().map(|key| writers::PersonJoin {
+                key,
+                stateless: shared,
+                reclaim: None,
+            })
+        });
         let person = person.filter(|_| writers::takes_part(&p));
         let mut prev = prev;
         let mut handed_from = None;
@@ -5135,6 +5235,28 @@ impl Session {
         timed!(CommitStore);
         let s = self.store(st)?.clone();
         planted_store_commit_fails()?;
+        #[cfg(feature = "native")]
+        if let Some(records) = records {
+            let writers = match crate::beta_plant::planted("native-commit-drops-writers") {
+                true => &[][..],
+                false => writers,
+            };
+            let refs: Vec<&[u8]> = records.iter().map(Vec::as_slice).collect();
+            let gens = st.doc.native_gens_key()?;
+            let from = st.doc.native_stored_gen()?;
+            let (seqs, gen) = s.commit_native_changes_with(
+                &gens,
+                self.doc_id,
+                &from,
+                entries,
+                changes,
+                versions,
+                writers,
+                &refs,
+            )?;
+            self.native_committed(st, gen)?;
+            return Ok(seqs);
+        }
         debug_assert!(
             records.is_none(),
             "engine records without the native engine"
@@ -6371,6 +6493,24 @@ impl Session {
         if let Some(t) = st.texts.iter_mut().find(|(r, _)| *r == root) {
             t.1 = SharedText::new(text.to_owned());
         }
+        Ok(())
+    }
+
+    /// Tests only (feature `native`): the live native doc's memory takes a change its records
+    /// never get (`root` rewritten as `conn`'s member, the record dropped), and the kept
+    /// provenance map is dropped, so the next blame builds it from that memory. Blame's sampled
+    /// check (a copy loaded from the records) must find the two apart.
+    #[cfg(all(test, feature = "native"))]
+    pub(crate) fn rewrite_unrecorded_for_tests(&self, conn: ConnId, root: &str) -> Result<()> {
+        let mut st = self.lock()?;
+        let by = st
+            .members
+            .iter()
+            .find(|m| m.pres.conn == conn)
+            .map(|m| m.client)
+            .expect("a member");
+        st.doc.rewrite_unrecorded_for_tests(root, by)?;
+        st.prov = None;
         Ok(())
     }
 
@@ -8200,6 +8340,28 @@ impl Session {
         sync: &SyncState,
         records: Option<&[Vec<u8>]>,
     ) -> Result<()> {
+        #[cfg(feature = "native")]
+        if let Some(records) = records {
+            let refs: Vec<&[u8]> = records.iter().map(Vec::as_slice).collect();
+            let gens = st.doc.native_gens_key()?;
+            let from = st.doc.native_stored_gen()?;
+            let (_, gen) = store.commit_disk_native(
+                self.doc_id,
+                expect_first,
+                entries,
+                changes,
+                versions,
+                meta,
+                sync,
+                &gens,
+                &from,
+                &refs,
+            )?;
+            if let Some(gen) = gen {
+                self.native_committed(st, gen)?;
+            }
+            return Ok(());
+        }
         debug_assert!(
             records.is_none(),
             "engine records without the native engine"

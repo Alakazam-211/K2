@@ -1,6 +1,6 @@
 [package]
 name = "k2-mpc-base"
-version = "0.25.0"
+version = "0.27.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -35,6 +35,20 @@ planted-position-bugs = ["differential", "yrs/planted-position-bugs"]
 # shows the most active one's caret), to prove the per-connection caret tests bite (v0.10.1,
 # `tests/roster.rs`). Never in a build.
 planted-device-bugs = []
+# The native engine: `Doc`s on it beside Yrs, behind the same seam (`engine/native.rs`), a
+# Beta. Off by default; with it, a host makes a native doc only while its config's
+# `native_beta` is on. The conformance suite runs it as an engine column (on the kit's own
+# tree). Without it the kit's normal dependency tree has no native engine crate
+# (tools/tests/wire-guard.sh checks, as a host builds it).
+native = ["dep:kessel-crdt", "dep:hmac", "dep:sha2"]
+# Test-only: a native cut deletes its old rows with the store library's `retain_in`, as before
+# v0.24 (a page copied per deleted row), to prove `tests/native_cut_pages.rs` catches it. Never
+# in a build.
+planted-cut-uses-retain = ["native"]
+# Test-only: the cut queue's plant `forced-waits-for-idle` (a forced cut waits for idle like any
+# other) built in, for the worst-gap row (tests/native_worst_gap.rs), which links the kit's lib
+# outside its test build. Never in a build.
+planted-forced-waits-for-idle = ["native"]
 
 [dependencies]
 # The engine is private to this crate: Yrs v0.28.0 plus the k2 patches (`Doc::transact_mut_as`,
@@ -42,6 +56,15 @@ planted-device-bugs = []
 # Pinned exactly: its encoding is part of the stored format.
 yrs = { path = "../../vendor/yrs", version = "=0.28.0" }
 thiserror = "2"
+# The native engine (feature `native` only): kessel-crdt from crates.io, pinned exactly (its
+# store and wire bytes are part of what the kit stores). It needs Rust 1.94 or later; the kit's
+# default build doesn't build it. From 0.0.5 a purge or a cut opens a store switch the kit releases
+# after the store's commit of it (`src/engine/native.rs`).
+kessel-crdt = { version = "=0.0.5", optional = true }
+# The native doc's generation row is sealed with a MAC (HMAC-SHA-256; feature `native` only):
+# the versions the native engine already takes, so the lock gains no crate.
+hmac = { version = "0.12.1", optional = true }
+sha2 = { version = "0.10", optional = true }
 # Same major as the host already uses, so vendoring adds no second copy.
 redb = "2"
 # Regexes for the text tools (grep, sed): linear-time engines only, size-limited per pattern.

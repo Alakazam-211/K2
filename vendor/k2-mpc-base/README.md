@@ -39,4 +39,4 @@ submitted for inclusion in this work, as defined in the Apache-2.0 licence, is d
 above, without any additional terms or conditions. Code vendored in `vendor/` keeps its own
 licence (see `NOTICE.md` and `vendor/README.md`).
 
-**Public cut.** This tree is a release's public cut (`tools/public-cut.sh`): the native engine's vendored source, the kit's adapter to it (feature `native`) and the engine-generic conformance suite (`crates/conformance`) are not in it. Docs and the CHANGELOG may still name them.
+**Public cut.** This tree is a release's public cut (`tools/public-cut.sh`): the native engine's replica side (feature `native-replicas`, test-only), the fuzz targets' entry points (feature `fuzzing`) and the engine-generic conformance suite (`crates/conformance`) are not in it. The native engine itself (feature `native`, off by default) is the crates.io crate `kessel-crdt`. Docs and the CHANGELOG may still name what the cut leaves out.

@@ -1,11 +1,18 @@
 #!/bin/sh
-# Make a release's PUBLIC CUT: one commit, `release: public cut`, on a release branch, that
-# removes everything engine-only, so the tag a host pulls (squashed, by git subtree, into a
-# public repo) carries no native-engine source. The cut commit is never merged into main:
-# main merges the pre-cut release commit.
+# Make a release's PUBLIC CUT: one commit, `release: public cut`, that removes everything
+# engine-only, so the tag a host pulls (squashed, by git subtree, into a public repo) carries no
+# native-engine source. The cut's tree is the pre-cut release commit's, cut; its ONLY parent is
+# the previous public cut (--onto), so a tag's history is public cuts alone, each on the one
+# before it (tools/check-tag-line.sh checks it), and a host's squash names the new cut alone.
+# The cut commit is never merged into main: main merges the pre-cut release commit.
 #
-#   tools/public-cut.sh [--no-commit] [--lock FILE] [--hold FILE] [--trailer TEXT]...
+#   tools/public-cut.sh [--no-commit] [--onto COMMIT] [--lock FILE] [--hold FILE] [--trailer TEXT]...
 #
+#   --onto COMMIT the previous public cut (a `release: public cut` commit, the previous tag's), or
+#                 PUBLIC_CUT_ONTO=COMMIT in the environment: the cut commit's only parent.
+#                 Required to commit. The text rule's base (tools/check-public-cut.sh) must be
+#                 it or in its history, not HEAD's: that is the history the cut ships with.
+#                 With --no-commit it sets that base check only.
 #   --no-commit   edit and stage the tree and run the checks, but commit nothing (a dry run;
 #                 the edits stay in the working tree). Allowed on a detached HEAD, and on a
 #                 tree with uncommitted changes (e.g. a merge --no-commit to try a branch).
@@ -23,11 +30,13 @@
 #                 vendored engine trees) must be taken: every line of each must be a line of
 #                 its taken ref's copy or a line the hold patch adds to it, or the cut stops
 #                 (naming the line numbers only). A guarded path the list doesn't take stops it.
-#   --trailer T   a trailer for the commit message (git commit --trailer), repeatable.
+#   --trailer T   a trailer for the commit message (git interpret-trailers), repeatable.
 #
-# Run at the root of a clean checkout of the release branch (never main). Deterministic and
-# idempotent: on a tree already cut it changes nothing, makes no commit and exits 0 (after
-# the checks pass).
+# Run at the root of a clean checkout of a branch made at the pre-cut release commit (never
+# main): the commit moves that branch to the cut (the pre-cut commit stays where main's line has
+# it, never in the cut's history). Deterministic and idempotent: on a tree already cut it changes
+# nothing, makes no commit and exits 0 (after the checks pass; with --onto, HEAD must then be a
+# cut whose only parent is COMMIT).
 #
 # What it removes (the allowlist is tools/check-public-cut.sh's, read with --print-config):
 #   - every vendor directory with the engine's crate prefix (ENGINE_PFX, from PUBLIC_ENGINE_CRATES)
@@ -35,7 +44,8 @@
 #   - the crates in DROPPED_CRATES (whole: the conformance suite, which hard-depends on the
 #     engine's sync layer and core), and their workspace membership;
 #   - the trees in DROPPED_TREES (whole: tooling no host builds or runs, and the evidence run
-#     records), and the single files in DROPPED_FILES;
+#     records), and the single files in DROPPED_FILES (a .rs one with its `mod` line in its
+#     parent module);
 #   - in every Cargo.toml outside vendor/ (the root, crates/*, tools/, any other):
 #     dependencies on non-public engine crates in every dependency table ([dependencies],
 #     [dev-dependencies], [build-dependencies], their [target.'cfg(..)'.*] forms,
@@ -43,7 +53,7 @@
 #     the comment block right above it. Engine-only FEATURES are derived, to a fixed point:
 #     NATIVE_FEATURES, and any feature whose every element needs something removed (`dep:` or
 #     `x/feature` of a removed crate, a removed feature of its own crate or of another, e.g.
-#     `k2-mpc-base/native`). A feature that keeps some elements loses only the removed ones,
+#     `k2-mpc-base/native-replicas`). A feature that keeps some elements loses only the removed ones,
 #     unless what it keeps includes an optional dependency (`dep:x`): then the script stops
 #     (decide by hand; don't guess), as it does for a target whose required-features names a
 #     removed feature. Removed features also go from dependencies' `features = [...]`;
@@ -89,15 +99,16 @@
 set -eu
 export LC_ALL=C
 
-NOCOMMIT=0; LOCKFILE=; TRAILERS=; HOLD=${PUBLIC_CUT_HOLD:-}
+NOCOMMIT=0; LOCKFILE=; TRAILERS=; HOLD=${PUBLIC_CUT_HOLD:-}; ONTO=${PUBLIC_CUT_ONTO:-}
 while [ $# -gt 0 ]; do
   case $1 in
     --no-commit) NOCOMMIT=1 ;;
     --lock) LOCKFILE=${2:?--lock FILE}; shift ;;
     --hold) HOLD=${2:?--hold FILE}; shift ;;
+    --onto) ONTO=${2:?--onto COMMIT}; shift ;;
     --trailer) TRAILERS="$TRAILERS
 ${2:?--trailer TEXT}"; shift ;;
-    *) echo "usage: tools/public-cut.sh [--no-commit] [--lock FILE] [--hold FILE] [--trailer TEXT]..." >&2; exit 2 ;;
+    *) echo "usage: tools/public-cut.sh [--no-commit] [--onto COMMIT] [--lock FILE] [--hold FILE] [--trailer TEXT]..." >&2; exit 2 ;;
   esac
   shift
 done
@@ -126,6 +137,16 @@ if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   [ "$NOCOMMIT" = 1 ] || die "the tree has changes: commit or stash them first"
   echo "public-cut: --no-commit on a tree with changes: they are part of this dry run"
 fi
+# --onto: the previous public cut, the cut commit's only parent; the checks read the text rule's
+# base against it (PUBLIC_CUT_ONTO, exported for tools/check-public-cut.sh)
+if [ -n "$ONTO" ]; then
+  ONTO_SHA=$(git rev-parse -q --verify "$ONTO^{commit}" 2>/dev/null) || die "--onto $ONTO: not a commit here (fetch the previous release's cut)"
+  [ "$(git log -1 --format=%s "$ONTO_SHA")" = "release: public cut" ] \
+    || die "--onto $ONTO: not a public cut (its subject is not \`release: public cut\`): give the previous release's cut"
+  ONTO=$ONTO_SHA; PUBLIC_CUT_ONTO=$ONTO; export PUBLIC_CUT_ONTO
+elif [ "$NOCOMMIT" = 0 ]; then
+  die "no --onto: a public cut's only parent is the previous public cut: pass --onto <that cut> (tools/README.md, \"The public cut\")"
+fi
 
 eval "$(sh tools/check-public-cut.sh --print-config)"
 DROPPED_PARTS="conformance $NATIVE_FEATURES"
@@ -134,7 +155,7 @@ trap 'rm -rf "$WORK"' EXIT
 is_public() { case " $PUBLIC_ENGINE_CRATES " in *" $1 "*) return 0 ;; esac; return 1; }
 replace() { if ! cmp -s "$1" "$2"; then cat "$2" > "$1"; echo "  edited $1"; fi; }
 
-echo "public-cut: at $(git rev-parse --short HEAD) (${BRANCH:-detached})"
+echo "public-cut: at $(git rev-parse --short HEAD) (${BRANCH:-detached})${ONTO:+, onto the previous cut $(git rev-parse --short "$ONTO")}"
 
 # ---- 0. an external hold list (--hold; nothing runs without one) ----------------------------
 if [ -n "$HOLD" ]; then
@@ -219,6 +240,27 @@ for t in $DROPPED_TREES; do
 done
 for f in $DROPPED_FILES; do
   if [ -n "$(git ls-files "$f")" ]; then git rm -q -f -- "$f"; echo "  removed $f"; fi
+  case $f in *.rs) ;; *) continue ;; esac
+  # a .rs file's `mod NAME;` in its parent module goes too, with the attributes and outer
+  # comments (doc comments too) right above it; exactly one declaration, or the cut stops
+  dm=$(basename "$f" .rs); dd=$(dirname "$f"); dn=0
+  for pm in "$dd.rs" "$dd/mod.rs" "$dd/lib.rs" "$dd/main.rs"; do
+    [ -f "$pm" ] || continue
+    k=$(grep -cE "^[[:space:]]*(pub(\([a-z: ]+\))?[[:space:]]+)?mod[[:space:]]+$dm[[:space:]]*;" "$pm" || true)
+    [ "$k" = 0 ] && continue
+    [ "$k" = 1 ] || die "$pm declares mod $dm $k times: decide by hand"
+    awk -v m="$dm" '
+      { L[NR] = $0 }
+      END {
+        for (i = 1; i <= NR; i++) if (L[i] ~ ("^[ \t]*(pub(\\([a-z: ]+\\))?[ \t]+)?mod[ \t]+" m "[ \t]*;")) d = i
+        for (s = d; s > 1 && (L[s - 1] ~ /^[ \t]*#\[/ || (L[s - 1] ~ /^[ \t]*\/\// && L[s - 1] !~ /^[ \t]*\/\/!/)); s--) ;
+        # no blank line left doubled, nor one at the end of the file
+        if (s > 1 && L[s - 1] ~ /^[ \t]*$/ && (d == NR || L[d + 1] ~ /^[ \t]*$/)) s--
+        for (i = 1; i <= NR; i++) if (i < s || i > d) print L[i]
+      }' "$pm" > "$WORK/t"
+    replace "$pm" "$WORK/t"; dn=$((dn + 1))
+  done
+  [ "$dn" -le 1 ] || die "mod $dm declared in $dn parent modules: decide by hand"
 done
 
 # ---- 2. manifests ---------------------------------------------------------------------------
@@ -601,7 +643,7 @@ for f in $(git ls-files '*.md' '*Cargo.toml' tools/targets.txt | grep -v '^vendo
 done
 
 # ---- 5. the README paragraph -----------------------------------------------------------------
-NOTE='**Public cut.** This tree is a release'"'"'s public cut (`tools/public-cut.sh`): the native engine'"'"'s vendored source, the kit'"'"'s adapter to it (feature `native`) and the engine-generic conformance suite (`crates/conformance`) are not in it. Docs and the CHANGELOG may still name them.'
+NOTE='**Public cut.** This tree is a release'"'"'s public cut (`tools/public-cut.sh`): the native engine'"'"'s replica side (feature `native-replicas`, test-only), the fuzz targets'"'"' entry points (feature `fuzzing`) and the engine-generic conformance suite (`crates/conformance`) are not in it. The native engine itself (feature `native`, off by default) is the crates.io crate `kessel-crdt`. Docs and the CHANGELOG may still name what the cut leaves out.'
 if ! grep -qF '**Public cut.**' README.md; then
   printf '\n%s\n' "$NOTE" >> README.md; echo "  edited README.md (the public-cut paragraph)"
 fi
@@ -732,6 +774,10 @@ git add -u
 if git diff --cached --quiet; then
   echo "public-cut: nothing to cut (the tree is already a public cut)"
   sh tools/check-public-cut.sh .
+  # run again at the cut: HEAD is that cut, its only parent the previous one
+  if [ "$NOCOMMIT" = 0 ] && [ "$(git rev-list --parents -n 1 HEAD | cut -d' ' -f2-)" != "$ONTO" ]; then
+    die "the tree is already a public cut, but HEAD is not a cut whose only parent is $(git rev-parse --short "$ONTO"): nothing made"
+  fi
   exit 0
 fi
 echo "public-cut: the cut:"
@@ -742,8 +788,9 @@ MSG=$WORK/msg
 {
   echo "release: public cut"
   echo
-  echo "tools/public-cut.sh on $(git rev-parse --short HEAD): the engine's vendored source, the"
-  echo "kit's native-engine adapter (features: $NATIVE_FEATURES) and the crates"
+  echo "tools/public-cut.sh on $(git rev-parse --short HEAD), onto the previous public cut"
+  echo "$(git rev-parse --short "$ONTO"), its only parent: any vendored engine source but the public model crates,"
+  echo "the features $NATIVE_FEATURES with their code, the crates"
   echo "$DROPPATHS, the trees $DROPPED_TREES and the files $DROPPED_FILES removed; the lockfile pruned (packages removed, no"
   echo "version changed)."
   echo "Never merged into main."
@@ -756,5 +803,12 @@ if [ -n "$TRAILERS" ]; then
 $TRAILERS
 EOF
 fi
-git commit -q -F "$MSG" "$@"
-echo "public-cut: committed $(git rev-parse --short HEAD)"
+# the commit: the staged tree with the previous cut as its only parent (git commit-tree), the
+# message cleaned and its trailers added as git commit would; then the branch moves to it. The
+# index and the working tree already hold that tree, so they stay clean.
+git stripspace < "$MSG" > "$MSG.s"
+[ $# -eq 0 ] || git interpret-trailers --in-place "$@" "$MSG.s"
+PRE=$(git rev-parse HEAD)
+CUT=$(git commit-tree "$(git write-tree)" -p "$ONTO" -F "$MSG.s") || die "git commit-tree failed: no commit"
+git update-ref -m "public-cut: the cut onto $(git rev-parse --short "$ONTO")" HEAD "$CUT" "$PRE"
+echo "public-cut: committed $(git rev-parse --short HEAD) (its only parent: the previous cut $(git rev-parse --short "$ONTO"); the pre-cut commit $(git rev-parse --short "$PRE") is not in its history)"

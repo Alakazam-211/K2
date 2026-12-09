@@ -5,11 +5,98 @@
 //! Packs, sessions and stored formats above this line don't change (stored state carries
 //! an engine/format stamp so it can be re-encoded on upgrade).
 
+// the guard reads the native adapter's product code; it goes with it from a public cut
+#[cfg(all(test, feature = "native"))]
+mod codec_guard_tests;
+#[cfg(all(test, feature = "native"))]
+mod hunk_parity_tests;
+#[cfg(feature = "native")]
+mod keys;
+#[cfg(feature = "native")]
+mod native;
+#[cfg(feature = "native")]
+mod native_id;
 mod slot_index;
 mod structured;
 #[cfg(test)]
 mod structured_tests;
 mod yrs;
+
+#[cfg(feature = "native")]
+pub(crate) use self::keys::native_gens_key;
+#[cfg(feature = "native")]
+pub use self::keys::NativeKeys;
+#[cfg(all(feature = "conformance", feature = "native"))]
+pub(crate) use self::native::under_named as under_adapter_plant;
+#[cfg(feature = "native")]
+pub(crate) use self::native::CutError;
+#[cfg(all(test, feature = "native"))]
+pub(crate) use self::native::{
+    cut_every, Lent, LentVia, StoredRecords, WriterConfig, WRITEBACK_SAMPLE_SOAK,
+};
+#[cfg(feature = "native")]
+pub use self::native::{native_load_checks, NativeLoadChecks};
+#[cfg(feature = "native")]
+pub(crate) use self::native::{native_roots, NativeCopier, NativeCopy, NativeDoc};
+#[cfg(feature = "native")]
+pub use self::native_id::NativeDocId;
+
+/// Test builds only (feature `native`): the native adapter's plants and its load counters.
+#[cfg(all(test, feature = "native"))]
+pub(crate) mod adapter_plant {
+    pub(crate) use super::native::{under, AdapterPlant};
+
+    pub(crate) use super::native::CopyKeys;
+
+    /// Blame's copies of a native doc loaded on this thread (`NativeCopier::load`).
+    pub(crate) fn copy_loads() -> u64 {
+        super::native::COPY_LOADS.with(std::cell::Cell::get)
+    }
+
+    /// `f` with blame's copies on this thread loaded under `keys`, then the doc's own again.
+    pub(crate) fn with_copy_keys<R>(keys: CopyKeys, f: impl FnOnce() -> R) -> R {
+        super::native::COPY_KEYS.with(|k| k.set(keys));
+        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+        super::native::COPY_KEYS.with(|k| k.set(CopyKeys::Doc));
+        match out {
+            Ok(r) => r,
+            Err(p) => std::panic::resume_unwind(p),
+        }
+    }
+
+    /// The write-back sample's rate the last load on this thread passed the engine.
+    pub(crate) fn load_sample() -> Option<u32> {
+        super::native::LOAD_SAMPLE.with(std::cell::Cell::get)
+    }
+
+    /// Loads that lifted S (the single-writer mode's open took an S record), on this thread.
+    pub(crate) fn lifts() -> u64 {
+        super::native::LIFTS.with(std::cell::Cell::get)
+    }
+
+    /// Run `f` once, just before the next load on this thread writes the S record it took;
+    /// `true` from it stops the open there (the kill point), failed, nothing written.
+    pub(crate) fn before_lift_write(f: impl FnOnce() -> bool + 'static) {
+        super::native::BEFORE_LIFT_WRITE.with(|h| *h.borrow_mut() = Some(Box::new(f)));
+    }
+
+    /// `f` with the purges on this thread reading every record but the doc's last two as
+    /// missing (so the engine refuses an erasure partway), then as they are again.
+    pub(crate) fn with_purge_reads_hidden<R>(f: impl FnOnce() -> R) -> R {
+        super::native::PURGE_READS_HIDDEN.with(|h| h.set(true));
+        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+        super::native::PURGE_READS_HIDDEN.with(|h| h.set(false));
+        match out {
+            Ok(r) => r,
+            Err(p) => std::panic::resume_unwind(p),
+        }
+    }
+
+    /// The next change on this thread keeps no S record (a torn commit's store).
+    pub(crate) fn drop_next_s_record() {
+        super::native::DROP_NEXT_S.with(|d| d.set(true));
+    }
+}
 
 #[cfg(test)]
 pub(crate) use self::yrs::insert_clocks;
@@ -48,8 +135,27 @@ pub(crate) const ENGINE_FAMILY: &str = "yrs";
 /// work.
 pub(crate) const NATIVE_ENGINE_NAME: &str = "mpce";
 
+/// Whether this build has the native engine (feature `native`): what code reads where a cfg
+/// would split an expression.
+#[cfg(feature = "native")]
+pub(crate) const NATIVE_BUILD: bool = true;
+
 /// Whether this build has the native engine: a build without it.
+#[cfg(not(feature = "native"))]
 pub(crate) const NATIVE_BUILD: bool = false;
+
+/// A native doc's stamp format: the store format the native engine writes.
+#[cfg(feature = "native")]
+pub(crate) const NATIVE_ENGINE_FORMAT: u32 = kessel_crdt::codec::format::STORE_FORMAT as u32;
+
+/// The store formats of native docs this build reads, oldest and newest: the native engine's
+/// own read range. Its codec decodes a record only at the format it writes (the header's format
+/// check in the engine's codec), so the range is that one format until the engine
+/// reads an older one. A native doc outside it is refused, typed, naming its format and the
+/// range ([`crate::store::StoreError::NativeFormatUnread`]). When a later engine version
+/// reads a range of formats, this constant is the one place that changes.
+#[cfg(feature = "native")]
+pub(crate) const NATIVE_FORMATS_READ: (u32, u32) = (NATIVE_ENGINE_FORMAT, NATIVE_ENGINE_FORMAT);
 
 /// Whether a doc stamped `engine` is a native doc, on every build: the stamp's family (the
 /// name up to its first `-`) is [`NATIVE_ENGINE_NAME`].
@@ -82,6 +188,9 @@ pub(crate) fn reads_stamp(engine: &str, format: u32) -> bool {
 pub(crate) enum Units {
     /// UTF-16 code units (Yrs).
     Utf16,
+    /// Unicode scalars (the native engine: one element and one seq per scalar).
+    #[cfg(feature = "native")]
+    Scalars,
 }
 
 impl Units {
@@ -89,6 +198,8 @@ impl Units {
     pub fn of(self, s: &str) -> u64 {
         match self {
             Units::Utf16 => s.encode_utf16().count() as u64,
+            #[cfg(feature = "native")]
+            Units::Scalars => s.chars().count() as u64,
         }
     }
 
@@ -96,6 +207,8 @@ impl Units {
     pub fn of_char(self, c: char) -> u64 {
         match self {
             Units::Utf16 => c.len_utf16() as u64,
+            #[cfg(feature = "native")]
+            Units::Scalars => 1,
         }
     }
 }
@@ -115,6 +228,11 @@ pub(crate) enum IdOrder {
     /// front**, and only inserted text takes clocks (UTF-16 code units; deletes take none).
     /// Structured roots are written after every text root.
     Yrs,
+    /// The native engine: a change's IDs are contiguous from the agent's next seq, in edit,
+    /// hunk, scalar order, and **deletes take seqs too**: each hunk's live deleted scalars
+    /// first, then its inserted ones (scalars). A frozen rule of the native engine; `firsts_are_the_engines_ids` checks it.
+    #[cfg(feature = "native")]
+    Native,
 }
 
 /// [`IdOrder::plan`]'s answer.
@@ -153,7 +271,64 @@ impl IdOrder {
                         .sum::<u64>();
                 Planned { firsts, next }
             }
+            #[cfg(feature = "native")]
+            IdOrder::Native => {
+                let mut next = clock;
+                let firsts = edits
+                    .iter()
+                    .map(|e| match e {
+                        Edit::Text { root, hunks } => {
+                            let text = text_of(root).unwrap_or_default();
+                            hunks
+                                .iter()
+                                .map(|h| {
+                                    next += text
+                                        .get(h.start..h.end)
+                                        .map_or(0, |d| Units::Scalars.of(d));
+                                    let first = next;
+                                    next += Units::Scalars.of(&h.insert);
+                                    first
+                                })
+                                .collect()
+                        }
+                        // the native engine holds text roots only, for now
+                        Edit::List { .. } | Edit::Map { .. } => Vec::new(),
+                    })
+                    .collect();
+                Planned { firsts, next }
+            }
         }
+    }
+}
+
+/// A native engine's missing dependency (the engine's code for it) as the kit's
+/// [`DocError::MissingDeps`], whose clocks are u32 (the public type's, from Yrs): a seq past
+/// u32 saturates, never silently. The engine's code and the exact seqs ride with it
+/// ([`DocError::Engine`]'s message), and debug builds stop there (only the native engine can
+/// pass u32).
+#[cfg(feature = "native")]
+pub(crate) fn missing_deps(client: ClientId, from: u64, have: u64) -> DocError {
+    let fits = from <= u64::from(u32::MAX) && have <= u64::from(u32::MAX);
+    debug_assert!(fits, "a missing dependency's seqs past u32: {from}, {have}");
+    let sat = |x: u64| u32::try_from(x).unwrap_or(u32::MAX);
+    let message = if fits {
+        format!("missing dependency: client {client} from seq {from}, doc has {have}")
+    } else {
+        format!(
+            "missing dependency: client {client} from seq {from}, doc has {have} \
+             (past u32: MissingDeps's from/have are saturated)"
+        )
+    };
+    DocError::Engine {
+        code: "MPCE-E174",
+        message,
+        kit: Some(Box::new(DocError::MissingDeps {
+            client,
+            from: sat(from),
+            have: sat(have),
+        })),
+        next_step: None,
+        details: Vec::new(),
     }
 }
 
@@ -180,7 +355,16 @@ pub(crate) fn owns_stamp(engine: &str, format: u32) -> bool {
     engine == NO_ENGINE || reads_stamp(engine, format) || owns_native(engine, format)
 }
 
+/// With the native engine: whether a doc stamped `engine` / `format` is a native doc at a
+/// store format it reads ([`NATIVE_FORMATS_READ`]).
+#[cfg(feature = "native")]
+fn owns_native(engine: &str, format: u32) -> bool {
+    let (oldest, newest) = NATIVE_FORMATS_READ;
+    native_stamp(engine) && (oldest..=newest).contains(&format)
+}
+
 /// Without the native engine, no native doc is this build's to change.
+#[cfg(not(feature = "native"))]
 fn owns_native(_: &str, _: u32) -> bool {
     false
 }
@@ -311,8 +495,13 @@ pub(crate) trait EngineDoc: Sized + Send {
 /// `MPC-E520`). Yrs is the only variant today. [`crate::doc::Doc`] holds this, not an engine
 /// type, so a second engine is a second variant: every `match` below must then say what it
 /// does there, and the compiler finds each one.
+// one `Engine` per doc, never in a collection: the variants' size difference costs nothing
+#[cfg_attr(feature = "native", allow(clippy::large_enum_variant))]
 pub(crate) enum Engine {
     Yrs(YrsDoc),
+    /// The native engine (feature `native`): text roots only.
+    #[cfg(feature = "native")]
+    Native(NativeDoc),
 }
 
 /// `$body` on the doc's engine, bound to `$d`, whichever variant it is.
@@ -320,6 +509,8 @@ macro_rules! on_engine {
     ($e:expr, $d:ident => $body:expr) => {
         match $e {
             Engine::Yrs($d) => $body,
+            #[cfg(feature = "native")]
+            Engine::Native($d) => $body,
         }
     };
 }
@@ -446,6 +637,8 @@ impl Engine {
     /// kind-4 parts, Yrs's one vector.
     pub(crate) fn state_vector_parts(&self) -> Result<Vec<Vec<u8>>, DocError> {
         match self {
+            #[cfg(feature = "native")]
+            Engine::Native(_) => Err(DocError::NativeOneReplica),
             Engine::Yrs(d) => Ok(vec![d.state_vector()]),
         }
     }
@@ -454,6 +647,10 @@ impl Engine {
     pub(crate) fn same_state_vector(&self, other: &Engine) -> bool {
         match (self, other) {
             (Engine::Yrs(a), Engine::Yrs(b)) => a.same_state_vector(b),
+            #[cfg(feature = "native")]
+            (Engine::Native(a), Engine::Native(b)) => a.same_state_vector(b),
+            #[cfg(feature = "native")]
+            _ => false,
         }
     }
 
@@ -462,6 +659,10 @@ impl Engine {
     pub(crate) fn same_content(&self, other: &Engine) -> bool {
         match (self, other) {
             (Engine::Yrs(a), Engine::Yrs(b)) => a.same_content(b),
+            #[cfg(feature = "native")]
+            (Engine::Native(a), Engine::Native(b)) => a.same_content(b),
+            #[cfg(feature = "native")]
+            _ => false,
         }
     }
 
@@ -514,6 +715,8 @@ impl Engine {
     pub(crate) fn yrs(&self) -> Option<&YrsDoc> {
         match self {
             Engine::Yrs(d) => Some(d),
+            #[cfg(feature = "native")]
+            Engine::Native(_) => None,
         }
     }
 
@@ -521,7 +724,46 @@ impl Engine {
     pub(crate) fn yrs_mut(&mut self) -> Option<&mut YrsDoc> {
         match self {
             Engine::Yrs(d) => Some(d),
+            #[cfg(feature = "native")]
+            Engine::Native(_) => None,
         }
+    }
+
+    /// The native doc (feature `native`), for the conformance suite's hooks; `None` on Yrs.
+    #[cfg(feature = "native")]
+    #[allow(dead_code)] // conformance builds only
+    pub(crate) fn native(&self) -> Option<&NativeDoc> {
+        match self {
+            Engine::Native(d) => Some(d),
+            Engine::Yrs(_) => None,
+        }
+    }
+
+    #[cfg(feature = "native")]
+    #[allow(dead_code)] // conformance builds only
+    pub(crate) fn native_mut(&mut self) -> Option<&mut NativeDoc> {
+        match self {
+            Engine::Native(d) => Some(d),
+            Engine::Yrs(_) => None,
+        }
+    }
+
+    /// Native doc `id` loaded from `store` by the engine's record load ([`NativeDoc::from_store`]).
+    #[cfg(feature = "native")]
+    pub(crate) fn from_native_store(
+        schema: &Schema,
+        key: [u8; 32],
+        store_secret: crate::StoreSecret,
+        store: std::sync::Arc<crate::store::DocStore>,
+        id: crate::store::DocId,
+    ) -> Result<Self, DocError> {
+        Ok(Engine::Native(NativeDoc::from_store(
+            schema,
+            key,
+            store_secret,
+            store,
+            id,
+        )?))
     }
 }
 
@@ -651,6 +893,55 @@ mod tests {
         check_firsts(&mut d, 600, &edits);
     }
 
+    /// The native order: deletes take seqs, hunk by hunk front to back, each hunk's
+    /// deleted scalars before its inserted ones; scalars, not UTF-16.
+    #[cfg(feature = "native")]
+    #[test]
+    fn the_native_order_counts_deletes_in_scalars() {
+        use crate::text::diff::Hunk;
+        let h = |start, end, insert: &str| Hunk {
+            start,
+            end,
+            insert: insert.into(),
+        };
+        // "aé🎉b": a 0..1, é 1..3, 🎉 3..7, b 7..8
+        let edits = vec![Edit::Text {
+            root: "r".into(),
+            hunks: vec![h(0, 1, "X🎉"), h(3, 7, ""), h(8, 8, "z")],
+        }];
+        let text_of = |_: &str| Some("aé🎉b");
+        let p = IdOrder::Native.plan(10, &edits, &text_of);
+        // hunk 0: deletes a (10), inserts X🎉 (11, 12); hunk 1: deletes 🎉 (13), inserts
+        // nothing (14); hunk 2: inserts z (14)
+        assert_eq!(p.firsts, vec![vec![11, 14, 14]]);
+        assert_eq!(p.next, 15);
+        assert_eq!(Units::Scalars.of("a🎉é"), 3);
+        assert_eq!(Units::Scalars.of_char('🎉'), 1);
+    }
+
+    /// A native refusal with a kit meaning reports the kit's id with the engine's
+    /// code beside it; one without, `MPC-E161 engine_unlisted` with its code (a code the kit's
+    /// registry has no entry for).
+    #[cfg(feature = "native")]
+    #[test]
+    fn native_refusals_report_one_id_per_meaning() {
+        use crate::errors::Refusal;
+        let e = missing_deps(7, 3, 2);
+        let r = e.report();
+        assert_eq!(r.id(), "MPC-E142");
+        assert!(r.detail("engine_code").is_some());
+        let e = DocError::Engine {
+            code: "MPCE-E175",
+            message: "a cycle".into(),
+            kit: None,
+            next_step: None,
+            details: Vec::new(),
+        };
+        let r = e.report();
+        assert_eq!(r.id(), "MPC-E161");
+        assert!(r.detail("code").is_some());
+    }
+
     /// Yrs's units are UTF-16 code units: an astral character is two.
     #[test]
     fn utf16_units() {
@@ -692,6 +983,15 @@ mod tests {
         assert!(owns_stamp("", 0));
         assert!(!owns_stamp("loro-1.0", ENGINE_FORMAT));
         assert!(!owns_stamp(ENGINE_NAME, ENGINE_FORMAT + 1));
+        #[cfg(not(feature = "native"))]
         assert!(!owns_stamp(&format!("{NATIVE_ENGINE_NAME}-0.1"), 1));
+        #[cfg(feature = "native")]
+        {
+            let (oldest, newest) = NATIVE_FORMATS_READ;
+            assert!(owns_stamp(NATIVE_ENGINE_NAME, NATIVE_ENGINE_FORMAT));
+            assert!(owns_stamp(&format!("{NATIVE_ENGINE_NAME}-0.1"), oldest));
+            assert!(!owns_stamp(NATIVE_ENGINE_NAME, newest + 1));
+            assert!(!owns_stamp(&format!("{NATIVE_ENGINE_NAME}x-0.1"), oldest));
+        }
     }
 }

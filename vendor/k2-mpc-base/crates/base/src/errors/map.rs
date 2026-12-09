@@ -696,6 +696,32 @@ fn doc(e: &DocError, msg: String) -> ErrorReport {
             .with("op", *index)
             .with("problem", op_refusal_word(refusal)),
         D::Malformed(_) => rep(&r::MALFORMED_DOC, msg),
+        // one meaning, one host-visible id (the kit's, with the engine's code beside it)
+        #[cfg(feature = "native")]
+        D::Engine {
+            code,
+            kit,
+            next_step,
+            details,
+            ..
+        } => {
+            let report = match kit {
+                Some(k) => doc(k, msg).with("engine_code", *code),
+                None => {
+                    let report = ErrorReport::engine(code, msg);
+                    // a code the registry doesn't list: the engine's own next step beside it
+                    match next_step {
+                        Some(n) if report.id() == r::ENGINE_UNLISTED.id => {
+                            report.with("engine_next_step", *n)
+                        }
+                        _ => report,
+                    }
+                }
+            };
+            details
+                .iter()
+                .fold(report, |report, (k, v)| report.with(k, v.clone()))
+        }
         D::ReplicaLagging => rep(&r::REPLICA_LAGGING, msg),
         D::VectorNeedsParts { entries } => {
             rep(&r::VECTOR_NEEDS_PARTS, msg).with("entries", *entries)
@@ -718,6 +744,8 @@ fn op_refusal_word(r: &crate::elem::OpRefusal) -> &'static str {
         O::SelfAnchor(_) => "self_anchor",
         O::NotDeleted(_) => "not_deleted",
         O::BadMapKey(_) => "bad_map_key",
+        O::KeyReusedConcurrently(_) => "key_reused_concurrently",
+        O::AnchorRemovedConcurrently(_) => "anchor_removed_concurrently",
     }
 }
 

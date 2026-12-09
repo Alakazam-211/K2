@@ -1,8 +1,9 @@
 #!/bin/sh
 # Self-test of tools/check-private.sh: where it reads its patterns from (and in which order),
-# comments and blank lines, failing closed with none, the allowlist, a clean tree and a planted
-# match. It uses a made-up pattern of its own (`plantedhost[0-9]+`), never the real ones, in
-# throwaway trees (no git: the script's find mode). POSIX sh. Exit 0 when every case holds.
+# comments and blank lines, failing closed with none, the allowlist, a clean tree, a planted
+# match, and the same inside a .gz. It uses a made-up pattern of its own (`plantedhost[0-9]+`),
+# never the real ones, in throwaway trees (no git: the script's find mode). POSIX sh. Exit 0 when
+# every case holds.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 T=$(mktemp -d)
@@ -78,5 +79,25 @@ printf 'notes.md\n' >> "$T/allowed/tools/private-allow.txt"
 run allowed 0 MPC_PRIVATE_PATTERNS="$PAT"
 # the allowlist itself is skipped (it may quote a match)
 run allowed 0 MPC_PRIVATE_PATTERNS="$PAT"
+
+# inside a .gz: the file is decompressed and read like any other, its lines the decompressed
+# file's. A planted match in a gzipped text file is caught (the line printed, the pattern never);
+# a clean one passes and is counted; one that won't decompress fails closed; a binary result that
+# matches is named without its bytes; the allowlist's PATH covers a .gz like any file
+mk gz; printf 'line one\nbuilt on PlantedHost42 last night\n' | gzip -c > "$T/gz/rec.txt.gz"
+run gz 1 MPC_PRIVATE_PATTERNS="$PAT"
+expect_out gz "rec.txt.gz:2:built on PlantedHost42"; refuse_out gz "$PAT"
+mk gzclean; printf 'nothing to see in here\n' | gzip -c > "$T/gzclean/rec.txt.gz"
+run gzclean 0 MPC_PRIVATE_PATTERNS="$PAT"
+expect_out gzclean "1 gzipped, read inside: 1 text, 0 binary, 0 empty"
+mk gzbad; printf 'not a gzip stream\n' > "$T/gzbad/rec.gz"
+run gzbad 1 MPC_PRIVATE_PATTERNS="$PAT"
+expect_out gzbad "rec.gz:0: cannot decompress"
+mk gzbin; printf '\000\001 plantedhost9 \000\002' | gzip -c > "$T/gzbin/blob.bin.gz"
+run gzbin 1 MPC_PRIVATE_PATTERNS="$PAT"
+expect_out gzbin "blob.bin.gz:0: binary content inside the gzip matches a pattern"
+refuse_out gzbin plantedhost9
+printf 'rec.txt.gz\n' >> "$T/gz/tools/private-allow.txt"
+run gz 0 MPC_PRIVATE_PATTERNS="$PAT"
 
 if [ "$FAIL" -eq 0 ]; then echo "test-check-private: ok"; else echo "test-check-private: FAILED"; exit 1; fi

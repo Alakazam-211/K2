@@ -158,6 +158,26 @@ jobs:
         with:
           ref: ${{ github.event.inputs.tag || github.ref }}
 
+      # The brand this release builds (0.47.3): 0.47.0 and above is K5
+      # (K2's last release is 0.46.20), so every binary here is built with
+      # K2_BRAND_DIR=brand/k5 and must carry K5_BRAND_MARK=k5 (checked after
+      # the build). 0.47.0-0.47.2 built them as K2 here and on compute. The
+      # release itself builds Linux on K2 Compute (LINUX_BUILDS=compute-all
+      # skips this job); this is the fallback, and it builds the same brand.
+      - name: Release brand
+        env:
+          IN_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          [[ "$IN_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a release tag: $IN_TAG" >&2; exit 1; }
+          if python3 -c 'import sys; v = tuple(int(x) for x in sys.argv[1].split(".")); sys.exit(0 if v >= (0, 47, 0) else 1)' "${IN_TAG#v}"; then
+            test -f brand/k5/brand.toml
+            echo "K2_BRAND_DIR=brand/k5" >> "$GITHUB_ENV"
+            echo "RELEASE_BRAND_ID=k5" >> "$GITHUB_ENV"
+          else
+            echo "RELEASE_BRAND_ID=k2" >> "$GITHUB_ENV"
+          fi
+
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # action pinned; the Rust version is toolchain: below
         with:
@@ -298,6 +318,10 @@ jobs:
           python3 -I scripts/lib/check-k5-cli.py "${{ matrix.cli_asset }}" cli/k2 "linux-${K5_ARCH%%-*}"
           file "${{ matrix.asset }}" "${{ matrix.node_asset }}" "${{ matrix.root_asset }}" "${{ matrix.engine_asset }}" "${{ matrix.cli_asset }}"
           assert_daemon_oauth_not_placeholder "${{ matrix.asset }}"
+          # Every binary carries the release brand's mark alone (0.47.3), or
+          # nothing is uploaded or attested.
+          python3 -I scripts/brand/check-brand-mark.py --brand "$RELEASE_BRAND_ID" \
+            "${{ matrix.asset }}" "${{ matrix.node_asset }}" "${{ matrix.root_asset }}" "${{ matrix.engine_asset }}" "${{ matrix.cli_asset }}"
 
       # Published for every asset: sign-daemon.sh, sign-root-helper.sh,
       # sign-k2-node.sh and sign-app-engine.sh check the downloads on mac-b.

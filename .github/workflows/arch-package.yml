@@ -128,6 +128,12 @@ jobs:
           k2ln_load "$VER"
           pkg="dist/$K2LN_ARCH"
           test -s "$pkg"
+          # Every program in the package carries the brand's mark or none
+          # (0.47.3: never a K2-marked binary in a K5 package).
+          PKX="$(mktemp -d)"
+          tar -xf "$pkg" -C "$PKX"
+          python3 -I scripts/brand/check-brand-mark.py --brand "$K2LN_BRAND_ID" --tree "$PKX"
+          rm -rf "$PKX"
           echo "PKG_PATH=$pkg" >> "$GITHUB_ENV"
 
       - name: Upload to release

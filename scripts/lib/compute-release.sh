@@ -318,8 +318,11 @@ k2cr_brand_args() {
     dir="${dir%/}"
     case "$dir" in
         /*)
-            top="$(git rev-parse --show-toplevel 2>/dev/null)" || top=""
-            [ -n "$top" ] && case "$dir" in "$top"/*) dir="${dir#"$top"/}" ;; esac ;;
+            # Physical paths on both sides (/var vs /private/var on a Mac).
+            top="$(cd "$(git rev-parse --show-toplevel 2>/dev/null || echo /nonexistent)" 2>/dev/null && pwd -P)" || top=""
+            local phys
+            phys="$(cd "$dir" 2>/dev/null && pwd -P)" || phys="$dir"
+            [ -n "$top" ] && case "$phys" in "$top"/*) dir="${phys#"$top"/}" ;; esac ;;
     esac
     case "$dir" in
         ""|brand/k2) return 0 ;;

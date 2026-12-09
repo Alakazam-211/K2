@@ -51,7 +51,10 @@ release_routes() { # <version>: GitHub after Step 8.9: v<x> = T (tree TT), paren
     route "$REPOP/compare/$B...$T" '{"status": "ahead", "ahead_by": 1, "files": [{"filename": "package.json"}]}'
     route "$REPOP/compare/$B...main" '{"status": "ahead"}'
     route "$REPOP/contents/rust-toolchain.toml?ref=$T" "{\"encoding\": \"base64\", \"content\": \"$TOOLCHAIN_B64\"}"
+    route "$REPOP/contents/brand?ref=$T" "[{\"name\": \"k2\", \"type\": \"dir\", \"sha\": \"$BT_K2\"}, {\"name\": \"k5\", \"type\": \"dir\", \"sha\": \"$BT_K5\"}, {\"name\": \"reserved-names.txt\", \"type\": \"file\", \"sha\": \"$BT_K2\"}]"
 }
+# brand/k2's and brand/k5's tree ids at the tag, as GitHub's contents API names them.
+BT_K2="$(printf 'a2%.0s' $(seq 20))" BT_K5="$(printf 'b5%.0s' $(seq 20))"
 # The tag's rust-toolchain.toml, as GitHub's contents API returns it.
 TOOLCHAIN_B64="$(printf '[toolchain]\nchannel = "1.99.1"\ncomponents = ["rustfmt", "clippy"]\n' | base64 | tr -d '\n')"
 open_session() { # <version> assets…
@@ -90,11 +93,14 @@ for arch, mach in (("x86_64", 62), ("aarch64", 183)):
     body = elf(mach, 4096) + ptyd + hashlib.sha256(ptyd).hexdigest().encode()
     body += b"\0K2_DAEMON_BUILD v=%s os=linux arch=%s;" % (version.encode(), arch.encode())
     body += b"\0" + os.environ["K2_GMAIL_CLIENT_ID"].encode() + b"\0" + os.environ["K2_GMAIL_CLIENT_SECRET"].encode()
+    mark = os.environ.get("MKSET_MARK", "k5")
+    bm = b"" if mark == "none" else (b"K5_BRAND_MARK=" + mark.encode()).ljust(32, b"\0")
+    body += b"\0" + bm
     p = os.path.join(d, "k2-daemon-linux-" + arch)
     open(p, "wb").write(body)
     open(p + ".sha256", "w").write("%s  %s\n" % (hashlib.sha256(body).hexdigest(), os.path.basename(p)))
-    open(os.path.join(d, "k2-app-engine-linux-" + arch), "wb").write(b"engine-" + arch.encode() + os.urandom(64))
-    k5 = elf(mach, 2048) + b"K5_CLI_VERSION=" + os.environ.get("MKSET_K5_VERSION", version).encode() + b"\0"
+    open(os.path.join(d, "k2-app-engine-linux-" + arch), "wb").write(b"engine-" + arch.encode() + os.urandom(64).replace(b"K", b"x") + bm)
+    k5 = elf(mach, 2048) + b"K5_CLI_VERSION=" + os.environ.get("MKSET_K5_VERSION", version).encode() + b"\0" + bm
     p = os.path.join(d, "k5-cli-linux-" + arch)
     open(p, "wb").write(k5)
     open(p + ".sha256", "w").write("%s  %s\n" % (hashlib.sha256(k5).hexdigest(), os.path.basename(p)))
@@ -174,6 +180,7 @@ no_body = over.pop("no_body", False)
 plan_tamper = over.pop("plan_tamper", None)
 no_plan = over.pop("no_plan", False)
 plan_over = {k[5:]: over.pop(k) for k in [k for k in over if k.startswith("plan.")]}
+brand = over.pop("brand", None)
 for k, v in over.items():
     if k.startswith("src."):
         r["src"][k[4:]] = v
@@ -191,6 +198,9 @@ for k, v in plan_over.items():
         plan.pop(k, None)
     else:
         plan[k] = v
+if brand:
+    plan["env"] = dict(plan["env"], BUILD_BRAND_DIR=brand[0], BUILD_BRAND_TREE=brand[1])
+    r["env_names"] = sorted(set(r["env_names"]) | {"BUILD_BRAND_DIR", "BUILD_BRAND_TREE"})
 if "plan_digest" not in over:
     r["plan_digest"] = "sha256:" + hashlib.sha256(canonical(plan).encode()).hexdigest()
 if plan_tamper:
@@ -286,11 +296,17 @@ assert not m.receipt_signature_ok(Ctx(), der, v["body"].replace('"code":0', '"co
 PY
 
 echo "== sessions (Touch ID, at NOW0) =="
-for v in 0.47.1 0.47.2 0.47.3 0.47.4 0.47.5 0.47.6 0.47.7 0.47.8; do
+for v in 0.47.1 0.47.2 0.47.3 0.47.4 0.47.5 0.47.6 0.47.7 0.47.8 0.47.10 0.47.11; do
     open_session "$v" "${ASSETS[@]}"
     release_routes "$v"
     mkset "$v" "$tmp/set-$v"
 done
+# A K5 release (its approval names K5's Mac app): its Linux files must be brand k5.
+K5_ASSETS=(K5.app.tar.gz k2-daemon-linux-aarch64 k2-daemon-linux-x86_64 k2-daemon-macos-aarch64 k5-cli-linux-aarch64 k5-cli-linux-x86_64)
+open_session 0.47.12 "${K5_ASSETS[@]}"
+release_routes 0.47.12
+mkset 0.47.12 "$tmp/set-0.47.12"
+MKSET_MARK=k2 mkset 0.47.11 "$tmp/set-0.47.11-k2"
 export K2SIGN_TEST_NOW=$((NOW0 + 3600))
 
 echo "== pins: nothing is trusted until root pins it =="
@@ -672,12 +688,83 @@ route "$REPOP/contents/rust-toolchain.toml?ref=$T" "{\"encoding\": \"base64\", \
 register "the tag pins another Rust than the jobs built with: refused" 3 "the job's rustc was 1.99.1, the tag pins 1.98.0" 0.47.2 good4
 release_routes 0.47.2
 
+echo "== the brand (0.47.3): BUILD_BRAND_DIR + BUILD_BRAND_TREE in the plan =="
+BK5="[\"brand/k5\", \"$BT_K5\"]"
+check "compute-pins names the brand folders the signer takes (release.sh's pre-flight)" 0 '"brand_dirs": ["brand/k5"]' "$K" compute-pins
+S10="$tmp/set-0.47.10"
+bundle br_tree "$S10" build-a "{\"brand\": [\"brand/k5\", \"$BT_K2\"]}" build-b "{\"brand\": [\"brand/k5\", \"$BT_K2\"]}"
+register "a plan whose brand tree is not the tag's brand/k5: refused" 3 "the plan builds brand/k5 at tree ${BT_K2:0:12}…, but v0.47.10's brand/k5 is ${BT_K5:0:12}…: not the tagged brand folder" 0.47.10 br_tree
+bundle br_xy "$S10" build-a "{\"brand\": [\"brand/xy\", \"$BT_K5\"]}" build-b "{\"brand\": [\"brand/xy\", \"$BT_K5\"]}"
+register "a brand folder the policy doesn't list: refused" 3 "L1: the plan builds brand folder 'brand/xy', which the policy's compute_brand_dirs (brand/k5) doesn't list" 0.47.10 br_xy
+bundle br_alone "$S10" build-a "{\"plan.env\": {\"BUILD_COMMIT\": \"$C\", \"BUILD_TREE\": \"$TT\", \"BUILD_BRAND_DIR\": \"brand/k5\"}}"
+register "BUILD_BRAND_DIR without its tree: refused" 3 "L1: the plan names BUILD_BRAND_DIR alone" 0.47.10 br_alone
+bundle br_mixed "$S10" build-a "{\"brand\": $BK5}"
+register "L1 brand k5, V1 brand k2: refused (one release, one brand)" 3 "the jobs build different brands (L1 brand/k5; V1 brand k2)" 0.47.10 br_mixed
+bundle br_badtree "$S10" build-a "{\"brand\": [\"brand/k5\", \"nothex\"]}" build-b "{\"brand\": [\"brand/k5\", \"nothex\"]}"
+register "a BUILD_BRAND_TREE that isn't a git id: refused" 3 "is not a git tree id" 0.47.10 br_badtree
+route "$REPOP/contents/brand?ref=$T" "[{\"name\": \"k2\", \"type\": \"dir\", \"sha\": \"$BT_K2\"}]"
+bundle br_gone "$S10" build-a "{\"brand\": $BK5}" build-b "{\"brand\": $BK5}"
+register "the tag has no brand/k5 on GitHub: refused" 3 "v0.47.10 has no brand/k5 folder on GitHub" 0.47.10 br_gone
+release_routes 0.47.10
+bundle br_ok "$S10" build-a "{\"brand\": $BK5}" build-b "{\"brand\": $BK5}"
+register "brand/k5 at the tag's tree, both jobs: registers" 0 '"ok": true' 0.47.10 br_ok
+grep -q "\"brand\": {\"dir\": \"brand/k5\", \"id\": \"k5\", \"tree\": \"$BT_K5\"}" "$tmp/out" && pass "…and the summary records the brand" || fail "brand summary" "$(cat "$tmp/out")"
+signs "a K5_BRAND_MARK=k5 daemon from a brand/k5 build signs (u2)" "$S10/k2-daemon-linux-x86_64" u2 k2-daemon-linux-x86_64 0.47.10
+signs "…and its k5-cli" "$S10/k5-cli-linux-x86_64" u2 k5-cli-linux-x86_64 0.47.10
+S11K2="$tmp/set-0.47.11-k2"
+bundle br_k2bytes "$S11K2" build-a "{\"brand\": $BK5}" build-b "{\"brand\": $BK5}"
+register "a brand/k5 plan whose files are K2-marked: registers (the bytes are checked at signing)" 0 '"ok": true' 0.47.11 br_k2bytes
+refuses "…but its K2-marked daemon is refused (0.47.0-0.47.2's bug)" "$S11K2/k2-daemon-linux-x86_64" u2 k2-daemon-linux-x86_64 0.47.11 "carries K5_BRAND_MARK=k2, but its build was brand k5 (brand/k5): not signing"
+refuses "…and its K2-marked k5-cli" "$S11K2/k5-cli-linux-x86_64" u2 k5-cli-linux-x86_64 0.47.11 "carries K5_BRAND_MARK=k2, but its build was brand k5"
+S12="$tmp/set-0.47.12"
+bundle br_k5noplan "$S12"
+register "a K5 release (its approval names K5.app.tar.gz) built without a brand: refused" 3 "this release is K5 (its approval names K5's Mac app), but the compute builds are brand k2 (no BUILD_BRAND_DIR): their Linux binaries would carry K5_BRAND_MARK=k2" 0.47.12 br_k5noplan
+bundle br_k5ok "$S12" build-a "{\"brand\": $BK5}" build-b "{\"brand\": $BK5}"
+register "the K5 release built as brand/k5: registers" 0 '"ok": true' 0.47.12 br_k5ok
+signs "…and its K5-marked daemon signs" "$S12/k2-daemon-linux-x86_64" u2 k2-daemon-linux-x86_64 0.47.12
+python3 -I - "$TROOT/usr/local/libexec/k2sign/k2sign.py" <<'PY' && pass "the policy refuses a compute_brand_dirs entry that isn't brand/<id>, brand/k2, or one twice" || fail "brand policy checks"
+import importlib.util, sys
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location("k2sign_brand", sys.argv[1])
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+for bad in ("brand/k2", "../x", "brand/K5", "brand/k5 brand/k5", "brand/a/b"):
+    ok = all(m.BRAND_DIR_RE.match(b) and b != "brand/k2" for b in bad.split()) and len(set(bad.split())) == len(bad.split())
+    assert not ok, bad
+assert m.BRAND_DIR_RE.match("brand/k5") and m.BRAND_DIR_RE.match("brand/k5-preview")
+assert set(m.COMPUTE_BRAND_ENV) <= set(m.COMPUTE_PLAN_ENV)
+assert m.POLICY_DEFAULTS["compute_brand_dirs"] == ""
+PY
+python3 -I - "$TROOT/usr/local/libexec/k2sign/k2sign.py" "$TROOT/usr/local/etc/k2sign/policy" "$tmp/set-0.47.11-k2/k2-daemon-linux-x86_64" "$S12/k2-daemon-linux-x86_64" <<'PY' \
+    && pass "the GitHub path too: a K5 approval's Linux file must carry K5_BRAND_MARK=k5 (session_brand + linux_brand_check in linux_evidence)" || fail "github-path brand"
+import importlib.util, inspect, sys
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location("k2sign_gh_brand", sys.argv[1])
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+class Ctx: etc = sys.argv[2].rsplit("/", 1)[0]
+pol = m.load_policy(Ctx())
+assert m.session_brand(pol, {"assets": ["K5.app.tar.gz", "k2-daemon-linux-x86_64"]}) == "k5"
+assert m.session_brand(pol, {"assets": ["K5_x64.app.tar.gz"]}) == "k5"
+assert m.session_brand(pol, {"assets": ["K2.app.tar.gz", "k2-daemon-linux-x86_64"]}) is None
+assert m.session_brand(pol, None) is None
+try:
+    m.linux_brand_check("k2-daemon-linux-x86_64", sys.argv[3], "k5", "this release is K5")
+except m.Refused as e:
+    assert "carries K5_BRAND_MARK=k2, but this release is K5: not signing" in str(e), str(e)
+else:
+    raise AssertionError("a K2-marked daemon passed")
+m.linux_brand_check("k2-daemon-linux-x86_64", sys.argv[4], "k5", "x")
+src = inspect.getsource(m.linux_evidence)
+assert src.index("linux_brand_check") < src.index("check_attestation")
+PY
+
 echo "== no session, no evidence =="
 bundle nosess "$tmp/set-0.47.1"
 register "a version with no approved session" 3 "no approved signing session for 0.47.9" 0.47.9 nosess
 
 echo "== release side: sign-daemon.sh --dry under K2_SIGNER=k2sign (verdict dir → bundle → signer) =="
 export K2_UPDATER_SRC_ROOT="$TREE" K2_RELEASE_AUDIT_DIR="$tmp/home-audit" HOME="$tmp/home" K2_SIGNER=k2sign K2_SIGN_SOURCE_DIR="$G"
+# 0.47.x is K5: sign-daemon.sh's brand mark gate wants brand/k5 (mkset marks the files k5).
+export K2_BRAND_DIR=brand/k5
 mkdir -p "$HOME"
 V6=0.47.6 S6="$tmp/set-0.47.6"
 cat > "$tmp/WHATS_NEW.md" <<MD
@@ -851,6 +938,12 @@ assert not any(n.startswith("rust@") for n in arm), "an explicit rust@ need drop
 needs = re.search(r'local bins_needs="\$rust,([^"]+)"', s).group(1).split(",")
 assert ["rust@{rust_pin}"] + needs == pol["compute_needs"].split(), (needs, pol["compute_needs"])
 assert re.search(r"--artifact '([^']+)'", s).group(1) == pol["compute_artifacts"]
+import os
+root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(sys.argv[2]))))
+for b in pol["compute_brand_dirs"].split():
+    toml = open(os.path.join(root, b, "brand.toml")).read()
+    assert re.search(r'^id = "%s"$' % re.escape(b.split("/")[1]), toml, re.M), b
+assert "brand/k5" in pol["compute_brand_dirs"].split(), "0.47.x is built as brand/k5"
 PY
 python3 -I - "$REPO/crates/k2-node-proto/src/frames.rs" "$TROOT/usr/local/libexec/k2sign/k2sign.py" <<'PY' && pass "the signer's PLAN_KEYS are exactly frames.rs Plan's fields" || fail "plan field drift"
 import importlib.util, re, sys

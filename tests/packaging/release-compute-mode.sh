@@ -93,6 +93,8 @@ k2cr_stage() { echo "k2cr_stage $* arm=${K2_COMPUTE_ARM:-}" >> "$STUB_CALLS"; mk
 k2cr_cancel_open() { echo "cancel-open" >> "$STUB_CALLS"; }
 k2cr_cancel_arm() { echo "cancel-arm" >> "$STUB_CALLS"; }
 k2cr_job_times() { :; }
+# The pre-flight's list of unpinned release nodes (tested in brand-mark-gate.sh).
+k2cr_pins_report() { echo "pins-report" >> "$STUB_CALLS"; return 0; }
 k2_release_preview_commit() { echo "c0ffee"; }
 # The signing user's compute pins (k2sign compute-pins), per $STUB_PINS.
 k2u_compute_pins() { echo "pins" >> "$STUB_CALLS"; [ "${STUB_PINS_FAIL:-0}" = 0 ] || return 1; if [ -n "${STUB_PINS:-}" ]; then printf '%s\n' "$STUB_PINS"; else echo '{"controller": null, "nodes": []}'; fi; }

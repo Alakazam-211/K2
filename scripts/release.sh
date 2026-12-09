@@ -941,13 +941,7 @@ k2_linux_builds_preflight() {
     if k2_compute_on && k2_ci_client; then
         k2_ci_client_preflight
     elif [ "$K2_LINUX_BUILDS" = "compute" ]; then
-        # Every release node the signing user hasn't pinned, all at once and
-        # with the root ceremony per node, before any build (the per-arch
-        # checks below decide; this one only names them).
-        if [ "$K2_SIGNER" = k2sign ]; then
-            local _pins
-            if _pins="$(k2u_compute_pins 2>/dev/null)"; then k2cr_pins_report "$_pins" || true; fi
-        fi
+        local _arm_asked="$K2_COMPUTE_ARM"
         if ! k2_compute_ready x86_64 2>"$err"; then
             cat "$err" >&2
             k2_compute_fallback all "not ready for compute builds: $(grep -m1 -E 'ERROR|✗|- ' "$err" | sed 's/^ *//')"
@@ -958,6 +952,16 @@ k2_linux_builds_preflight() {
             K2_COMPUTE_ARM=github
         fi
         rm -f "$err"
+        # Every release node the signing user hasn't pinned (L1, V1, L2, V2),
+        # all at once with the root ceremony per node, still before any build:
+        # the per-arch checks above stop at the first arch that fails. Only
+        # names them (they decided); skipped when the node layout itself is
+        # wrong (no V1, or V1 on L1's node), which needs no pins to see.
+        if [ "$K2_SIGNER" = k2sign ] && [ -n "$(k2cr_verify_node)" ] && [ "$(k2cr_x86_node)" != "$(k2cr_verify_node)" ]; then
+            local _pins
+            # The nodes this run asked for (a fallback above may have moved aarch64 off).
+            if _pins="$(k2u_compute_pins 2>/dev/null)"; then K2_COMPUTE_ARM="$_arm_asked" k2cr_pins_report "$_pins" || true; fi
+        fi
     fi
     if [ "$K2_LINUX_BUILDS" = "compute" ] && ! k2_ci_client && [ -z "$(k2cr_verify_node)" ]; then
         echo "  ⚠⚠ K2_COMPUTE_VERIFY_NODE=none: NO dual build. The daemon, the root helper, k2-node and the App engine" >&2

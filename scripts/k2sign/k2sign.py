@@ -1297,10 +1297,24 @@ def linux_bytes_check(ctx, asset, version, path):
         raise Refused("%s: %s" % (asset, msg[:300]))
 
 
+def linux_brand_check(asset, path, want, why):
+    """A Linux file carries brand <want>'s mark (crates/k2-brand's
+    find_mark_in), or it is refused (0.47.3)."""
+    with open(path, "rb") as f:
+        mark = find_mark_in(f.read())
+    if mark != want:
+        raise Refused("%s carries %s, but %s: not signing"
+                      % (asset, "K5_BRAND_MARK=%s" % mark if mark else "no brand mark", why))
+
+
 def linux_evidence(ctx, pol, asset, version, path, session, d):
     sha = sha256_file(path)
     t = check_release_commit(ctx, pol, version, session["base_commit"] if session else None)
     linux_bytes_check(ctx, asset, version, path)
+    # A K5 release's GitHub-built Linux files are K5's too (0.47.3).
+    want = session_brand(pol, session)
+    if want is not None:
+        linux_brand_check(asset, path, want, "this release is %s (its approval names %s's Mac app)" % (want.upper(), want.upper()))
     check_attestation(ctx, pol, asset, version, path, sha, t, d)
 
 
@@ -2679,11 +2693,7 @@ def compute_check(ctx, pol, version, session, bundle, d, asset=None, path=None, 
         # A plan that names a brand: the file carries that brand's mark (the
         # build checked it too; scripts/brand/check-brand-mark.py).
         if brand is not None:
-            with open(path, "rb") as f:
-                mark = find_mark_in(f.read())
-            if mark != brand_id:
-                raise Refused("%s carries %s, but its build was brand %s (%s): not signing"
-                              % (asset, "K5_BRAND_MARK=%s" % mark if mark else "no brand mark", brand_id, brand[0]))
+            linux_brand_check(asset, path, brand_id, "its build was brand %s (%s)" % (brand_id, brand[0]))
     return summary
 
 

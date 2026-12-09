@@ -447,6 +447,17 @@ fi
 source "$PROJECT_DIR/scripts/lib/release-names.sh"
 k2rn_load "$PROJECT_DIR" "$VERSION" || exit 1
 k2rn_release_check || exit 1
+# The brand mark gate's brand, decided now (0.47.3): a wrong brand (k2 at
+# 0.47.0+, a brand folder that isn't there) stops the release before any
+# compute job or Mac build, not at Step 5 or 9a.
+# shellcheck source=scripts/lib/brand-mark-gate.sh
+source "$PROJECT_DIR/scripts/lib/brand-mark-gate.sh"
+K2BM_PREFLIGHT_BRAND="$(k2bm_release_brand "$VERSION")" \
+    || { echo "FATAL: the brand mark gate can't tell which brand ${VERSION}'s binaries must carry (above); nothing was built" >&2; exit 1; }
+if [ -n "$K2BM_PREFLIGHT_BRAND" ] && [ "$K2BM_PREFLIGHT_BRAND" != "$K2RN_BRAND_ID" ]; then
+    echo "FATAL: the brand mark gate wants $K2BM_PREFLIGHT_BRAND, but this release's names are brand $K2RN_BRAND_ID; nothing was built" >&2
+    exit 1
+fi
 # The Windows scripts (windows-nsis-build.sh, windows-patch-latest-json.sh) take the
 # setup's name from here rather than reading the brand again.
 export K2RN_SETUP_EXE K2RN_BRAND_ID
@@ -1893,7 +1904,7 @@ cd "$PROJECT_DIR"
 source "$PROJECT_DIR/scripts/lib/brand-mark-gate.sh"
 K2BM_BRAND="$(k2bm_release_brand "$VERSION")" || exit 1
 if [ -n "$K2BM_BRAND" ]; then
-    k2bm_check_tree "$K2BM_BRAND" "${K2RN_APP}" "target/release/bundle/macos/${K2RN_APP}" \
+    k2bm_check_app "$K2BM_BRAND" "${K2RN_APP}" "target/release/bundle/macos/${K2RN_APP}" \
         || { echo "FATAL: ${K2RN_APP} holds a program of another brand (above): the update bundle is NOT SIGNED" >&2; exit 1; }
 fi
 COPYFILE_DISABLE=1 tar -czf "target/release/bundle/macos/${K2RN_APP_TARBALL}" \

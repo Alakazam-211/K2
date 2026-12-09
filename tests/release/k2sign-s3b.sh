@@ -307,6 +307,12 @@ open_session 0.47.12 "${K5_ASSETS[@]}"
 release_routes 0.47.12
 mkset 0.47.12 "$tmp/set-0.47.12"
 MKSET_MARK=k2 mkset 0.47.11 "$tmp/set-0.47.11-k2"
+# A Linux-only session (what a deferred Linux leg added later approves): no
+# Mac app names the brand, so the rule must come from the version.
+open_session 0.47.13 k2-daemon-linux-aarch64 k2-daemon-linux-x86_64 k5-cli-linux-aarch64 k5-cli-linux-x86_64
+release_routes 0.47.13
+MKSET_MARK=k2 mkset 0.47.13 "$tmp/set-0.47.13-k2"
+mkset 0.47.13 "$tmp/set-0.47.13"
 export K2SIGN_TEST_NOW=$((NOW0 + 3600))
 
 echo "== pins: nothing is trusted until root pins it =="
@@ -733,6 +739,41 @@ for bad in ("brand/k2", "../x", "brand/K5", "brand/k5 brand/k5", "brand/a/b"):
 assert m.BRAND_DIR_RE.match("brand/k5") and m.BRAND_DIR_RE.match("brand/k5-preview")
 assert set(m.COMPUTE_BRAND_ENV) <= set(m.COMPUTE_PLAN_ENV)
 assert m.POLICY_DEFAULTS["compute_brand_dirs"] == ""
+PY
+echo "== the version decides the brand (0.47.0+ is K5), not the session's asset list =="
+S13K2="$tmp/set-0.47.13-k2"
+bundle br_lonly "$S13K2"
+register "a Linux-only session, a brand-k2 build: the evidence registers (no Mac app in the approval)" 0 '"ok": true' 0.47.13 br_lonly
+refuses "…but k2sign refuses its K2-marked daemon: 0.47.13 is K5 by version" "$S13K2/k2-daemon-linux-x86_64" u2 k2-daemon-linux-x86_64 0.47.13 \
+    "carries K5_BRAND_MARK=k2, but 0.47.13 is K5 (0.47.0 and above): every daemon and k5-cli carries K5_BRAND_MARK=k5: not signing"
+refuses "…and with U1 too" "$S13K2/k2-daemon-linux-x86_64" u1 k2-daemon-linux-x86_64 0.47.13 "carries K5_BRAND_MARK=k2, but 0.47.13 is K5"
+refuses "…and its K2-marked k5-cli" "$S13K2/k5-cli-linux-x86_64" u2 k5-cli-linux-x86_64 0.47.13 "carries K5_BRAND_MARK=k2, but 0.47.13 is K5"
+check "clear 0.47.13 for the K5-marked build (admin)" 0 "compute evidence for 0.47.13 cleared" "$ADM" clear-compute-evidence 0.47.13
+bundle br_lonly5 "$tmp/set-0.47.13"
+register "the same Linux-only session, a K5-marked build: registers" 0 '"ok": true' 0.47.13 br_lonly5
+signs "…and its K5-marked daemon signs" "$tmp/set-0.47.13/k2-daemon-linux-x86_64" u2 k2-daemon-linux-x86_64 0.47.13
+python3 -I - "$TROOT/usr/local/libexec/k2sign/k2sign.py" "$S13K2/k2-daemon-linux-x86_64" "$tmp/set-0.47.13/k2-daemon-linux-x86_64" <<'PY' \
+    && pass "version_brand: k5 from 0.47.0, none before; the rule covers the Linux daemons, k5-cli and the macOS daemons; the test mode never skips it" || fail "version brand unit"
+import importlib.util, inspect, sys
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location("k2sign_vb", sys.argv[1])
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+assert m.version_brand("0.47.0") == "k5" and m.version_brand("0.47.13") == "k5" and m.version_brand("1.0.0") == "k5"
+assert m.version_brand("0.46.20") is None and m.version_brand("(rehearsal)") is None
+assert m.VERSION_BRAND_ASSETS == {"k2-daemon-linux-x86_64", "k2-daemon-linux-aarch64", "k5-cli-linux-x86_64",
+                                  "k5-cli-linux-aarch64", "k2-daemon-macos-aarch64", "k2-daemon-macos-x86_64"}
+for a in ("k2-daemon-linux-x86_64", "k2-daemon-macos-aarch64"):
+    try:
+        m.version_brand_check(a, "0.47.13", sys.argv[2])
+    except m.Refused:
+        pass
+    else:
+        raise AssertionError("a K2-marked %s passed at 0.47.13" % a)
+m.version_brand_check("k2-daemon-linux-x86_64", "0.47.13", sys.argv[3])
+m.version_brand_check("k2-daemon-linux-x86_64", "0.46.20", sys.argv[2])   # K2's own: no rule
+src = inspect.getsource(m.check_evidence)
+assert src.index("version_brand_check") < src.index("return None"), "the test mode must not skip the brand rule"
+assert src.rstrip().endswith("version_brand_check(asset, version, path)")
 PY
 python3 -I - "$TROOT/usr/local/libexec/k2sign/k2sign.py" "$TROOT/usr/local/etc/k2sign/policy" "$tmp/set-0.47.11-k2/k2-daemon-linux-x86_64" "$S12/k2-daemon-linux-x86_64" <<'PY' \
     && pass "the GitHub path too: a K5 approval's Linux file must carry K5_BRAND_MARK=k5 (session_brand + linux_brand_check in linux_evidence)" || fail "github-path brand"

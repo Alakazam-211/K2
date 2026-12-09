@@ -2465,6 +2465,35 @@ def check_brand_tree(ctx, pol, version, t, bdir, btree):
                       % (bdir, btree[:12], version, bdir, str(hits[0].get("sha"))[:12]))
 
 
+# From 0.47.0 every release is K5 (K2's last is 0.46.20; release.sh refuses
+# a brand-k2 release of 0.47.0+): every Linux daemon and k5-cli, and every
+# standalone macOS daemon, the signer signs for such a version must carry
+# K5_BRAND_MARK=k5. Taken from the VERSION, never from the session's asset
+# list, so a Linux-only session (a deferred Linux leg added later) is held
+# to it too (Steward 12-09, before 0.47.3's Linux leg).
+BRAND_FROM_VERSION = ((0, 47, 0), "k5")
+VERSION_BRAND_ASSETS = set(LINUX_BUILT) | set(MAC_DAEMONS)
+
+
+def version_brand(version):
+    """The brand every daemon and k5-cli of <version> must carry, or None
+    (before 0.47.0, or not a plain x.y.z)."""
+    m = re.match(r"^v?([0-9]+)\.([0-9]+)\.([0-9]+)$", str(version))
+    if not m:
+        return None
+    return BRAND_FROM_VERSION[1] if tuple(int(x) for x in m.groups()) >= BRAND_FROM_VERSION[0] else None
+
+
+def version_brand_check(asset, version, path):
+    """The version rule (above) for one file the signer is asked to sign."""
+    want = version_brand(version)
+    if want is None or asset not in VERSION_BRAND_ASSETS:
+        return
+    linux_brand_check(asset, path, want, "%s is %s (%d.%d.%d and above): every daemon and k5-cli carries "
+                      "K5_BRAND_MARK=%s" % (version, want.upper(), BRAND_FROM_VERSION[0][0], BRAND_FROM_VERSION[0][1],
+                                            BRAND_FROM_VERSION[0][2], want))
+
+
 def session_brand(pol, session):
     """The brand a release's Linux builds must be, from the approval: "k5"
     when it names K5's Mac app (K5.app.tar.gz or its Intel bundle), else
@@ -3037,6 +3066,8 @@ def check_evidence(ctx, pol, slot, asset, version, path, session, d):
             raise Refused("%s: a web-bundle manifest is signed with U2 only, never %s" % (asset, slot.upper()))
         return web_manifest_evidence(ctx, asset, version, path, sha256_file(path))
     if ctx.test_evidence_accept():
+        # The brand rule is a content check: the test mode never skips it.
+        version_brand_check(asset, version, path)
         return None
     if asset in pol["compute_assets"].split() and compute_covers(ctx, version, asset):
         # Registered compute evidence with a build of this arch decides
@@ -3059,6 +3090,8 @@ def check_evidence(ctx, pol, slot, asset, version, path, session, d):
         successor_evidence(ctx, pol, slot, path)
     else:
         raise Refused("%s: no evidence rule for this asset" % asset)
+    # Whatever the session names (a Linux-only one too): 0.47.0+ is K5's.
+    version_brand_check(asset, version, path)
 
 
 

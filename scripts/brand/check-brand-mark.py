@@ -2,7 +2,7 @@
 """The release's brand check: every binary of a bundle carries one brand's
 mark, the brand being released.
 
-    python3 scripts/brand/check-brand-mark.py --brand <id> [--tree <dir>]... [<binary>...]
+    python3 scripts/brand/check-brand-mark.py --brand <id> [--app <X.app>]... [--tree <dir>]... [<binary>...]
 
 Each binary that asks for its brand or keeps its mark carries
 `K5_BRAND_MARK=<id>` and a NUL (crates/k2-brand/src/mark.rs, BRAND_MARK;
@@ -18,6 +18,15 @@ here. The check reads their bytes and runs nothing:
 <id> alone, and the folder must hold at least one marked program. A
 program with no mark at all is allowed there (frpc, the renderers: they
 don't link the brand), a program of another brand never is.
+
+--app <X.app> (a Mac app bundle): every program in Contents/MacOS and in
+each Contents/Helpers/<Y>.app/Contents/MacOS must carry <id> alone, the
+app's own executable (Info.plist CFBundleExecutable) among them, except the
+programs named in UNMARKED (they don't link the brand: frpc, k2-export,
+k2-deckrender, k2-scenerender), which pass BY NAME when they carry no mark
+(and are refused if they carry another brand's). Any other program in the
+bundle that carries a mark must carry <id>. So a helper that lost its mark
+is refused instead of passing as "unmarked".
 
 So one cargo call that missed K2_BRAND_DIR (a default-brand daemon in a
 partner's bundle, a K2-marked Linux build in a K5 release, or the reverse)
@@ -38,7 +47,10 @@ NAME = re.compile(r"[a-z][a-z0-9-]{1,16}")
 # ELF, Mach-O 32/64 (both byte orders), universal (fat) Mach-O.
 MAGIC = (b"\x7fELF", b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xcf\xfa\xed\xfe",
          b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca")
-USAGE = "usage: check-brand-mark.py --brand <id> [--tree <dir>]... [<binary>...]"
+USAGE = "usage: check-brand-mark.py --brand <id> [--app <X.app>]... [--tree <dir>]... [<binary>...]"
+# The app programs that don't link crates/k2-brand, so carry no mark: they
+# pass by name (scripts/brand/shipped-bins-linux.txt is the Linux list).
+UNMARKED = frozenset({"frpc", "k2-export", "k2-deckrender", "k2-scenerender"})
 
 
 def marks(path):
@@ -101,19 +113,70 @@ def check_tree(root, want, bad):
     return f"{root}: {marked} marked programs, all {want} ({plain} without a mark)"
 
 
+def check_app(app, want, bad):
+    """--app: the named programs carry <want>; see the module text."""
+    import plistlib
+    contents = os.path.join(app, "Contents")
+    try:
+        with open(os.path.join(contents, "Info.plist"), "rb") as f:
+            main_exe = plistlib.load(f).get("CFBundleExecutable")
+    except (OSError, ValueError) as e:
+        bad.append(f"{app}: can't read Contents/Info.plist ({e})")
+        return None
+    if not main_exe:
+        bad.append(f"{app}: Info.plist names no CFBundleExecutable")
+        return None
+    exe_dirs = [os.path.join(contents, "MacOS")]
+    helpers = os.path.join(contents, "Helpers")
+    if os.path.isdir(helpers):
+        exe_dirs += [os.path.join(helpers, h, "Contents", "MacOS") for h in sorted(os.listdir(helpers)) if h.endswith(".app")]
+    named = set()
+    for d in exe_dirs:
+        for p in programs(d) if os.path.isdir(d) else ():
+            if os.path.dirname(p) == d:
+                named.add(p)
+    main_path = os.path.join(contents, "MacOS", main_exe)
+    if main_path not in named:
+        bad.append(f"{main_path}: the app's executable ({main_exe}) is missing or not a program")
+    marked, by_name = [], []
+    for p in sorted(programs(app)):
+        try:
+            found = marks(p)
+        except OSError as e:
+            bad.append(f"{p}: can't read it ({e.strerror})")
+            continue
+        name = os.path.basename(p)
+        if p in named and name not in UNMARKED:
+            why = judge(p, found, want)
+            if why:
+                bad.append(why + " (a program the app ships must carry its brand's mark)")
+            else:
+                marked.append(name)
+        elif found:
+            why = judge(p, found, want)
+            if why:
+                bad.append(why)
+            elif p in named:
+                marked.append(name)
+        elif p in named:
+            by_name.append(name)
+    return (f"{app}: {len(marked)} programs carry {want} ({', '.join(sorted(marked))}); "
+            f"unmarked by name: {', '.join(sorted(by_name)) or 'none'}")
+
+
 def main(argv):
     if len(argv) < 3 or argv[0] != "--brand" or not NAME.fullmatch(argv[1]):
         print(USAGE, file=sys.stderr)
         return 2
     want, rest = argv[1], argv[2:]
-    files, trees = [], []
+    files, trees, apps = [], [], []
     i = 0
     while i < len(rest):
-        if rest[i] == "--tree":
+        if rest[i] in ("--tree", "--app"):
             if i + 1 >= len(rest):
                 print(USAGE, file=sys.stderr)
                 return 2
-            trees.append(rest[i + 1])
+            (trees if rest[i] == "--tree" else apps).append(rest[i + 1])
             i += 2
             continue
         if rest[i].startswith("--"):
@@ -121,7 +184,7 @@ def main(argv):
             return 2
         files.append(rest[i])
         i += 1
-    if not files and not trees:
+    if not files and not trees and not apps:
         print(USAGE, file=sys.stderr)
         return 2
     bad, said = [], []
@@ -136,6 +199,10 @@ def main(argv):
             bad.append(why)
     for root in trees:
         line = check_tree(root, want, bad)
+        if line:
+            said.append(line)
+    for app in apps:
+        line = check_app(app, want, bad)
         if line:
             said.append(line)
     if bad:

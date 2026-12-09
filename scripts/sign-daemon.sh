@@ -101,6 +101,10 @@
 #                             wait follows it, however long; it stops as soon
 #                             as the run has ended without the files
 #   K2_SIGN_POLL_SECS         seconds between looks (default 30; tests set 0)
+#   K2_SIGN_QUEUE_MIN         how long a daemon-binaries.yml run for the tag may
+#                             sit queued (no runner yet) before the wait stops
+#                             (default 180: the k2-linux runner takes the
+#                             tag's Linux workflows one after another)
 #   K2_BRAND_DIR              the release's brand (brand/k5 from 0.47.0): every
 #                             daemon, k5-cli and engine must carry its mark
 #                             (scripts/lib/brand-mark-gate.sh)
@@ -123,6 +127,7 @@ source "$ROOT/scripts/lib/release-repo.sh"
 REPO="${K2_RELEASE_REPO:-$K2_RELEASE_REPO_DEFAULT}"
 WAIT_MIN="${K2_SIGN_WAIT_MIN:-240}"
 POLL_SECS="${K2_SIGN_POLL_SECS:-30}"
+QUEUE_MIN="${K2_SIGN_QUEUE_MIN:-180}"
 ARCHES=(x86_64 aarch64)
 # shellcheck source=lib/sign-updater.sh
 source "$ROOT/scripts/lib/sign-updater.sh"
@@ -366,13 +371,15 @@ fetch_arch() {
 
 # github_job: what daemon-binaries.yml is doing for this tag, so the wait
 # follows the build and not a clock (GitHub's aarch64 leg takes 2 h and
-# more): "running <id>" while a run for the tag is queued or in progress,
-# "done <id> <conclusion>" when every run for it has ended (the newest
-# first), "none" when GitHub lists none yet, "unknown" when gh can't say.
+# more): "running <id>" while a run for the tag is in progress, "queued <id>
+# <seconds>" while the newest live one still waits for a runner (and how
+# long it has), "done <id> <conclusion>" when every run for it has ended
+# (the newest first), "none" when GitHub lists none yet, "unknown" when gh
+# can't say.
 github_job() {
     local out
     out="$(gh run list -R "$REPO" --workflow daemon-binaries.yml --branch "$TAG" -L 20 \
-        --json databaseId,status,conclusion 2>/dev/null)" || { echo unknown; return 0; }
+        --json databaseId,status,conclusion,createdAt 2>/dev/null)" || { echo unknown; return 0; }
     python3 -I -c '
 import json, sys
 try:
@@ -384,8 +391,18 @@ if not isinstance(runs, list):
 if not runs:
     print("none"); sys.exit(0)
 live = [r for r in runs if r.get("status") not in ("completed",)]
+going = [r for r in live if r.get("status") == "in_progress"]
+if going:
+    print("running %s" % going[0].get("databaseId")); sys.exit(0)
 if live:
-    print("running %s" % live[0].get("databaseId")); sys.exit(0)
+    import datetime
+    age = 0
+    try:
+        t = datetime.datetime.fromisoformat(str(live[0].get("createdAt")).replace("Z", "+00:00"))
+        age = max(0, int((datetime.datetime.now(datetime.timezone.utc) - t).total_seconds()))
+    except ValueError:
+        pass
+    print("queued %s %d" % (live[0].get("databaseId"), age)); sys.exit(0)
 print("done %s %s" % (runs[0].get("databaseId"), runs[0].get("conclusion") or "?"))
 ' "$out"
 }
@@ -493,6 +510,26 @@ PY
     k2u_verify_u2 "$CHECK/$K" "$CHECK/$K.sig2" "$K" "$VERSION" || die "published $K.sig2 does not verify with UPDATER_KEYS: install-daemon.sh refuses this release"
 }
 
+# published_ok <arch>: this arch is already on the release exactly as this
+# run would publish it: the released manifest lists these daemon bytes with
+# their .sig/.sig2, the three signatures are on the release, and what is
+# published checks out (verify_published). A re-run then leaves it alone: no
+# re-sign, no --clobber, so the manifest never points at a signature that is
+# briefly missing while it is replaced.
+published_ok() {
+    local ARCH="$1" A K names
+    A="k2-daemon-linux-$ARCH" K="k5-cli-linux-$ARCH"
+    python3 -I - "$WORK/daemon-latest.base.json" "linux-$ARCH" "$(sha256_of "$ASSETS/$A")" "https://github.com/$REPO/releases/download/$TAG/$A" <<'PY' || return 1
+import json, sys
+e = (json.load(open(sys.argv[1])).get("artifacts") or {}).get(sys.argv[2]) or {}
+u = sys.argv[4]
+sys.exit(0 if e.get("sha256") == sys.argv[3] and e.get("sig") == u + ".sig" and e.get("sig2") == u + ".sig2" else 1)
+PY
+    names="$(gh release view "$TAG" -R "$REPO" --json assets -q '.assets[].name' 2>/dev/null || true)"
+    for f in "$A.sig" "$A.sig2" "$K.sig2"; do printf '%s\n' "$names" | grep -qxF "$f" || return 1; done
+    ( set -e; verify_published "$ARCH" ) >/dev/null 2>&1
+}
+
 # sign_arch <arch> <arches signed so far, comma separated, this one last>:
 # fetch, 2. check, 3. sign, then (not --dry) upload this arch's signatures
 # (and compute-built bytes), THEN the manifest with every arch signed so
@@ -518,6 +555,10 @@ sign_arch() {
         local marked=("$ASSETS/$A" "$ASSETS/$K")
         [ -f "$ASSETS/$E" ] && marked+=("$ASSETS/$E")
         k2bm_check "$BRAND" "linux-$ARCH" "${marked[@]}" || die "linux-$ARCH: not every binary is brand $BRAND (above) — not signing"
+    fi
+    if [ "$DRY" = 0 ] && published_ok "$ARCH"; then
+        log "linux-$ARCH: already signed and published with these bytes, and it checks out: left as it is (no re-sign, no upload)"
+        return 0
     fi
     K2U_SIGN_VIA="$VIA" k2u_sign u1 "$ASSETS/$A" "$A" "$VERSION" "$ASSETS/$A.sig" raw || die "$A: U1 signing failed"
     K2U_SIGN_VIA="$VIA" k2u_sign u2 "$ASSETS/$A" "$A" "$VERSION" "$ASSETS/$A.sig2" raw || die "$A: U2 signing failed"
@@ -599,9 +640,23 @@ while [ "${#PENDING[@]}" -gt 0 ]; do
             PENDING=()
             break ;;
     esac
-    # While the run for the tag is going, the wait follows it (GitHub ends a
-    # job at its own timeout); the clock only stops a wait GitHub can't explain.
-    if [ "${job%% *}" != running ] && [ "$(date +%s)" -ge "$DEADLINE" ]; then
+    # A run still waiting for a runner has its own deadline (K2_SIGN_QUEUE_MIN).
+    case "$job" in
+        queued\ *)
+            read -r _ run_id run_age <<<"$job"
+            if [ "$run_age" -ge $((QUEUE_MIN * 60)) ]; then
+                k2_wait_done
+                for ARCH in "${PENDING[@]}"; do
+                    FAILED+=("$ARCH") WHY+=("daemon-binaries.yml's run $run_id for $TAG has waited $((run_age / 60)) min for a runner (K2_SIGN_QUEUE_MIN=${QUEUE_MIN})")
+                done
+                PENDING=()
+                break
+            fi ;;
+    esac
+    # While the run for the tag is going (or queued, above), the wait follows
+    # it (GitHub ends a job at its own timeout); the clock only stops a wait
+    # GitHub can't explain.
+    if [ "${job%% *}" != running ] && [ "${job%% *}" != queued ] && [ "$(date +%s)" -ge "$DEADLINE" ]; then
         k2_wait_done
         for ARCH in "${PENDING[@]}"; do
             FAILED+=("$ARCH") WHY+=("its files were not on $TAG within ${WAIT_MIN} min (daemon-binaries.yml: $job)")

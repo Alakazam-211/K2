@@ -807,6 +807,57 @@ K2_SIGN_WAIT_MIN=0 K2_SIGN_POLL_SECS=0 bash "$ROOT/scripts/sign-daemon.sh" "$V" 
     && pass "GitHub can't say what its run does: the clock (K2_SIGN_WAIT_MIN) stops the wait, loudly NOT SIGNED" || fail "clock fallback" "rc=$rc $(tail -4 "$tmp/pa.out")"
 grep -q 'K2_SIGN_WAIT_MIN:-240' "$ROOT/scripts/sign-daemon.sh" && pass "the default wait is 240 min (GitHub's aarch64 leg takes 2 h and more)" || fail "default wait" ""
 
+echo "== sign-daemon.sh re-run: an arch already published and verified is left alone (no re-sign, no --clobber) =="
+signs_count() { python3 -I -c 'import json,sys; print(sum(1 for l in open(sys.argv[1]) if "-S" in json.loads(l)["argv"]))' "$STUB_MINISIGN_LOG"; }
+fresh_rel
+if K2_SIGN_POLL_SECS=0 bash "$ROOT/scripts/sign-daemon.sh" "$V" >"$tmp/rr1.out" 2>&1; then
+    : > "$STUB_GH_LOG"; before="$(signs_count)"
+    if K2_SIGN_POLL_SECS=0 bash "$ROOT/scripts/sign-daemon.sh" "$V" >"$tmp/rr2.out" 2>&1 \
+        && [ "$(grep -c 'already signed and published with these bytes, and it checks out: left as it is' "$tmp/rr2.out")" = 2 ] \
+        && ! grep -q '^UPLOAD ' "$STUB_GH_LOG" && [ "$(signs_count)" = "$before" ]; then
+        ok_rr=1
+    else
+        ok_rr=0
+    fi
+    [ "$ok_rr" = 1 ] && pass "a re-run after a full success signs nothing and uploads nothing (both arches left as published)" \
+        || fail "re-run skip" "$(tail -6 "$tmp/rr2.out"; grep UPLOAD "$STUB_GH_LOG")"
+else
+    fail "re-run first pass" "$(tail -6 "$tmp/rr1.out")"
+fi
+# A re-run after aarch64 failed: x86_64 stays exactly as published; only aarch64 is signed and goes up.
+early_rel
+STUB_RUNS='[{"databaseId": 78, "status": "completed", "conclusion": "failure"}]' K2_SIGN_POLL_SECS=0 \
+    bash "$ROOT/scripts/sign-daemon.sh" "$V" >"$tmp/rr3.out" 2>&1 || true
+cp "$late"/* "$STUB_REL/v$V/"
+: > "$STUB_GH_LOG"
+if K2_SIGN_POLL_SECS=0 bash "$ROOT/scripts/sign-daemon.sh" "$V" >"$tmp/rr4.out" 2>&1 \
+    && grep -q "linux-x86_64: already signed and published" "$tmp/rr4.out" \
+    && ! grep -q '^UPLOAD k2-daemon-linux-x86_64' "$STUB_GH_LOG" && ! grep -q '^UPLOAD k5-cli-linux-x86_64' "$STUB_GH_LOG" \
+    && grep -q '^UPLOAD k2-daemon-linux-aarch64.sig2$' "$STUB_GH_LOG" && [ "$(grep -c '^UPLOAD daemon-latest.json$' "$STUB_GH_LOG")" = 1 ] \
+    && python3 -I -c 'import json,sys; a=json.load(open(sys.argv[1]))["artifacts"]; sys.exit(0 if {"linux-x86_64","linux-aarch64"} <= set(a) else 1)' "$STUB_REL/v$V/daemon-latest.json"; then
+    pass "re-run after a failed aarch64: x86_64 is not re-signed or re-uploaded; aarch64 is signed, the manifest lists both"
+else
+    fail "partial re-run" "$(tail -6 "$tmp/rr4.out"; grep UPLOAD "$STUB_GH_LOG")"
+fi
+
+echo "== sign-daemon.sh: a queued GitHub run has a deadline =="
+early_rel
+rc=0
+STUB_RUNS='[{"databaseId": 90, "status": "queued", "conclusion": null, "createdAt": "2020-01-01T00:00:00Z"}]' \
+    K2_SIGN_POLL_SECS=0 K2_SIGN_QUEUE_MIN=30 bash "$ROOT/scripts/sign-daemon.sh" "$V" >"$tmp/q.out" 2>&1 || rc=$?
+[ "$rc" != 0 ] && grep -qE "linux-aarch64 NOT SIGNED: daemon-binaries.yml's run 90 for v$V has waited [0-9]+ min for a runner \(K2_SIGN_QUEUE_MIN=30\)" "$tmp/q.out" \
+    && grep -q '^UPLOAD k2-daemon-linux-x86_64.sig2$' "$STUB_GH_LOG" \
+    && pass "a run queued past K2_SIGN_QUEUE_MIN: stops, aarch64 NOT SIGNED with the run named; x86_64 signed" || fail "queued deadline" "rc=$rc $(tail -4 "$tmp/q.out")"
+early_rel
+NOWISO="$(python3 -I -c 'import datetime; print(datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))')"
+if STUB_RUNS="[{\"databaseId\": 91, \"status\": \"queued\", \"conclusion\": null, \"createdAt\": \"$NOWISO\"}]" STUB_ARRIVE_AFTER_VIEWS="4:$late" \
+    K2_SIGN_WAIT_MIN=0 K2_SIGN_POLL_SECS=0 bash "$ROOT/scripts/sign-daemon.sh" "$V" >"$tmp/q.out" 2>&1; then
+    pass "a run queued only just now: the wait goes on past K2_SIGN_WAIT_MIN (0 here) and signs aarch64 when it lands"
+else
+    fail "fresh queue" "$(tail -4 "$tmp/q.out")"
+fi
+grep -q 'K2_SIGN_QUEUE_MIN:-180' "$ROOT/scripts/sign-daemon.sh" && pass "the queue deadline defaults to 180 min" || fail "queue default" ""
+
 echo "== sign-daemon.sh: the brand mark gate (0.47.3) =="
 mkbrandset() { # <dir> <mark>
     rm -rf "$1"; mkdir -p "$1"

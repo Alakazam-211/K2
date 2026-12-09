@@ -170,7 +170,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$IN_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a release tag: $IN_TAG" >&2; exit 1; }
-          if python3 -c 'import sys; v = tuple(int(x) for x in sys.argv[1].split(".")); sys.exit(0 if v >= (0, 47, 0) else 1)' "${IN_TAG#v}"; then
+          if python3 -I -c 'import sys; v = tuple(int(x) for x in sys.argv[1].split(".")); sys.exit(0 if v >= (0, 47, 0) else 1)' "${IN_TAG#v}"; then
             test -f brand/k5/brand.toml
             echo "K2_BRAND_DIR=brand/k5" >> "$GITHUB_ENV"
             echo "RELEASE_BRAND_ID=k5" >> "$GITHUB_ENV"
@@ -417,7 +417,7 @@ jobs:
           # GitHub release as the fallback), the same bytes release.sh
           # attached at Step 9 (scripts/brand/root-helper-copy.sh), never
           # brand k2's file; scripts/k5-feed.sh refuses any other copy.
-          if python3 -c 'import sys; v = tuple(int(x) for x in sys.argv[1].split(".")); sys.exit(0 if v >= (0, 47, 0) else 1)' "${TAG#v}"; then
+          if python3 -I -c 'import sys; v = tuple(int(x) for x in sys.argv[1].split(".")); sys.exit(0 if v >= (0, 47, 0) else 1)' "${TAG#v}"; then
             K5_RH="$RUNNER_TEMP/k5-root-helper/install-root-helper.sh"
             K2_BRAND_DIR=brand/k5 bash scripts/brand/root-helper-copy.sh "$K5_RH"
             bash -n "$K5_RH"

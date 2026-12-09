@@ -32,6 +32,11 @@ ok() { echo "  PASS: $1"; pass=$((pass + 1)); }
 bad() { echo "  FAIL: $1" >&2; [ -n "${2:-}" ] && echo "        $2" >&2; fails=$((fails + 1)); }
 C="$HERE/scripts/brand/check-brand-mark.py"
 
+# plist <X.app> <executable>: the app's Contents/Info.plist.
+plist() {
+    mkdir -p "$1/Contents"
+    python3 -I -c 'import plistlib, sys; plistlib.dump({"CFBundleExecutable": sys.argv[2]}, open(sys.argv[1], "wb"))' "$1/Contents/Info.plist" "$2"
+}
 # prog <file> <magic: elf|macho|fat|text> [mark]: a program as the build makes it.
 prog() {
     mkdir -p "$(dirname "$1")"
@@ -86,6 +91,46 @@ rc=0; out="$(python3 -I "$C" --brand k5 "$T/rh" 2>&1)" || rc=$?
 prog "$T/rh5" elf k5
 python3 -I "$C" --brand k5 "$T/rh5" >/dev/null && ok "...and a K5-marked one passes" || bad "k5 passes" ""
 
+echo "== check-brand-mark.py --app: the programs an app ships carry the brand, by name =="
+X="$T/K5x.app"; XC="$X/Contents"
+mkapp() {
+    rm -rf "$X"; plist "$X" k5-app
+    prog "$XC/MacOS/k5-app" macho k5; prog "$XC/MacOS/k5-cli" fat k5; prog "$XC/MacOS/k2-node" macho k5; prog "$XC/MacOS/frpc" macho
+    D="$XC/Helpers/K5 Daemon.app/Contents/MacOS"
+    prog "$D/k2-daemon" macho k5; prog "$D/k2-ptyd" macho k5
+    prog "$D/k2-export" macho; prog "$D/k2-deckrender" macho; prog "$D/k2-scenerender" macho
+    prog "$XC/Helpers/K5 Screen.app/Contents/MacOS/k2-deskd" macho k5
+    prog "$XC/Helpers/K5 Handover.app/Contents/MacOS/k5-handover" macho k5
+    prog "$XC/Resources/cli/k2" text
+}
+mkapp
+rc=0; out="$(python3 -I "$C" --brand k5 --app "$X" 2>&1)" || rc=$?
+[ "$rc" = 0 ] && [[ "$out" == *"7 programs carry k5 (k2-daemon, k2-deskd, k2-node, k2-ptyd, k5-app, k5-cli, k5-handover); unmarked by name: frpc, k2-deckrender, k2-export, k2-scenerender"* ]] \
+    && ok "a K5 app: the executable and every helper carry k5; frpc, k2-export, k2-deckrender, k2-scenerender pass by name" || bad "app ok" "$rc $out"
+mkapp; prog "$XC/Helpers/K5 Daemon.app/Contents/MacOS/k2-ptyd" macho
+rc=0; out="$(python3 -I "$C" --brand k5 --app "$X" 2>&1)" || rc=$?
+[ "$rc" = 1 ] && [[ "$out" == *"k2-ptyd: found no brand mark (want K5_BRAND_MARK=k5) (a program the app ships must carry its brand's mark)"* ]] \
+    && ok "a helper that lost its mark (k2-ptyd) is refused, not passed as unmarked" || bad "app lost mark" "$rc $out"
+mkapp; prog "$XC/MacOS/k5-app" macho
+rc=0; out="$(python3 -I "$C" --brand k5 --app "$X" 2>&1)" || rc=$?
+[ "$rc" = 1 ] && [[ "$out" == *"MacOS/k5-app: found no brand mark"* ]] && ok "the app's own executable without a mark: refused" || bad "app exe" "$rc $out"
+mkapp; prog "$XC/Helpers/K5 Daemon.app/Contents/MacOS/k2-export" macho k2
+rc=0; out="$(python3 -I "$C" --brand k5 --app "$X" 2>&1)" || rc=$?
+[ "$rc" = 1 ] && [[ "$out" == *"k2-export: found K5_BRAND_MARK=k2"* ]] && ok "an unmarked-by-name program that carries K2's mark: refused" || bad "app export k2" "$rc $out"
+mkapp; prog "$XC/MacOS/k2-menubar" macho
+rc=0; out="$(python3 -I "$C" --brand k5 --app "$X" 2>&1)" || rc=$?
+[ "$rc" = 1 ] && [[ "$out" == *"k2-menubar: found no brand mark"* ]] && ok "a program the list doesn't name as unmarked must carry the mark" || bad "app new prog" "$rc $out"
+mkapp; rm "$XC/Info.plist"
+rc=0; out="$(python3 -I "$C" --brand k5 --app "$X" 2>&1)" || rc=$?
+[ "$rc" = 1 ] && [[ "$out" == *"can't read Contents/Info.plist"* ]] && ok "no Info.plist: refused" || bad "app plist" "$rc $out"
+mkapp; plist "$X" other-exe
+rc=0; out="$(python3 -I "$C" --brand k5 --app "$X" 2>&1)" || rc=$?
+[ "$rc" = 1 ] && [[ "$out" == *"the app's executable (other-exe) is missing"* ]] && ok "an Info.plist naming a missing executable: refused" || bad "app exe missing" "$rc $out"
+mkapp; prog "$XC/Frameworks/x.dylib" macho k2
+rc=0; out="$(python3 -I "$C" --brand k5 --app "$X" 2>&1)" || rc=$?
+[ "$rc" = 1 ] && [[ "$out" == *"x.dylib: found K5_BRAND_MARK=k2"* ]] && ok "any other marked program in the bundle must be the brand too" || bad "app other" "$rc $out"
+grep -q 'UNMARKED = frozenset({"frpc", "k2-export", "k2-deckrender", "k2-scenerender"})' "$C" && ok "the unmarked-by-name list is exactly frpc, k2-export, k2-deckrender, k2-scenerender" || bad "unmarked list" ""
+
 echo "== scripts/lib/brand-mark-gate.sh =="
 G="$HERE/scripts/lib/brand-mark-gate.sh"
 gate() { rc=0; out="$(bash -c 'source "$1"; shift; "$@"' _ "$G" "$@" 2>&1)" || rc=$?; }
@@ -110,6 +155,8 @@ gate env -u K2_BRAND_DIR bash -c 'source "$0"; k2bm_release_brand 0.47' "$G"
 [ "$rc" != 0 ] && ok "not a version: refused" || bad "bad version" "$rc $out"
 mkdir -p "$T/stage"; prog "$T/stage/k2-daemon-linux-x86_64" elf k5; prog "$T/stage/k2-root-helper-linux-x86_64" elf k5
 prog "$T/K5ok.app/Contents/MacOS/k5-app" macho k5
+plist "$T/K5ok.app" k5-app
+plist "$T/K5.app" k5-app
 gate k2bm_release_gate k5 "$T/K5ok.app" -- "$T/stage/k2-daemon-linux-x86_64" "$T/stage/k2-root-helper-linux-x86_64"
 [ "$rc" = 0 ] && ok "the staging gate: a k5 app and k5 Linux files pass" || bad "gate pass" "$rc $out"
 prog "$T/stage/k2-root-helper-linux-x86_64" elf k2
@@ -117,7 +164,7 @@ gate k2bm_release_gate k5 "$T/K5ok.app" -- "$T/stage/k2-daemon-linux-x86_64" "$T
 [ "$rc" = 1 ] && [[ "$out" == *"k2-root-helper-linux-x86_64: found K5_BRAND_MARK=k2"* ]] && [[ "$out" == *"the standalone binaries: not every binary carries K5_BRAND_MARK=k5"* ]] \
     && ok "the staging gate: a K2-marked root helper fails the release" || bad "gate rh" "$rc $out"
 gate k2bm_release_gate k5 "$T/K5.app" --
-[ "$rc" = 1 ] && [[ "$out" == *"the Mac app: a program inside carries another brand's mark"* ]] && ok "the staging gate: a K2-marked helper inside the app fails it" || bad "gate app" "$rc $out"
+[ "$rc" = 1 ] && [[ "$out" == *"the Mac app: a program it ships is not brand k5"* ]] && ok "the staging gate: a K2-marked helper inside the app fails it" || bad "gate app" "$rc $out"
 gate k2bm_release_gate k5 --
 [ "$rc" = 1 ] && [[ "$out" == *"nothing to check"* ]] && ok "the staging gate with nothing to check: refused" || bad "gate empty" "$rc $out"
 
@@ -232,11 +279,14 @@ assert pf.index('local _arm_asked="$K2_COMPUTE_ARM"') < pf.index("k2_compute_rea
 PY
 
 echo "== release.sh: the gates before the update key signs and before the tag =="
-python3 -I - "$HERE/scripts/release.sh" <<'PY' && ok "Step 5 checks the app before the tarball is made and signed; Step 9a checks the apps, standalone macOS daemons and k2-node, and every staged Linux binary, before Step 8.9 tags; the signer pre-flight wants the brand folder" || bad "release wiring" ""
+python3 -I - "$HERE/scripts/release.sh" <<'PY' && ok "the brand is decided in the pre-flight (before any compute job or Mac build); Step 5 checks the app (--app) before the tarball is made and signed; Step 9a checks the apps, standalone macOS daemons and k2-node, and every staged Linux binary, before Step 8.9 tags; the signer pre-flight wants the brand folder" || bad "release wiring" ""
 import sys
 s = open(sys.argv[1]).read()
 s5 = s.index('echo "Step 5: Creating and signing update bundle..."')
-g5 = s.index('k2bm_check_tree "$K2BM_BRAND" "${K2RN_APP}" "target/release/bundle/macos/${K2RN_APP}"', s5)
+g5 = s.index('k2bm_check_app "$K2BM_BRAND" "${K2RN_APP}" "target/release/bundle/macos/${K2RN_APP}"', s5)
+pre = s.index('K2BM_PREFLIGHT_BRAND="$(k2bm_release_brand "$VERSION")"')
+assert s.index("k2rn_release_check || exit 1") < pre < s.index("k2_linux_builds_preflight\n") < s5, "the brand is decided before any build"
+assert pre < s.index('echo "Step 0.5: Pre-flight gates')
 assert g5 < s.index('COPYFILE_DISABLE=1 tar -czf "target/release/bundle/macos/${K2RN_APP_TARBALL}"', s5)
 fn = s.index("k2_brand_mark_gate() {")
 call = s.index("if ! k2_brand_mark_gate; then")
@@ -333,6 +383,7 @@ assert chk < s.index("- name: Attest daemon build provenance") < s.index("- name
 assert "if: github.event_name != 'push' || vars.LINUX_BUILDS != 'compute-all'" in s or "vars.LINUX_BUILDS != 'compute-all'" in s
 a = open(d + "/app-linux.yml").read()
 assert "never by this K2 fallback" in a and "exit 1" in a
+assert "python3 -c " not in s, "daemon-binaries.yml runs python3 -I -c"
 p = open(d + "/arch-package.yml").read()
 assert 'check-brand-mark.py --brand "$K2LN_BRAND_ID" --tree "$PKX"' in p
 assert p.index("export K2_BRAND_DIR=brand/k5") < p.index('check-brand-mark.py --brand "$K2LN_BRAND_ID"')

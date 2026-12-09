@@ -29,10 +29,15 @@
 #                                   K2_BRAND_DIR=brand/k5)
 #   k2bm_check <brand> <what> <file>...       each file carries <brand> alone
 #   k2bm_check_tree <brand> <what> <dir>...   every marked program in each
-#                                             folder is <brand> (an app)
+#                                             folder is <brand> (a package)
+#   k2bm_check_app <brand> <what> <X.app>...  every program the app ships
+#                                   (its executable, Contents/MacOS, each
+#                                   helper's) carries <brand>, but the ones
+#                                   named unmarked (frpc, k2-export,
+#                                   k2-deckrender, k2-scenerender) by name
 #   k2bm_release_gate <brand> <app dir>... -- <file>...
-#                                   release.sh's staging gate: the apps as
-#                                   trees, the files one by one
+#                                   release.sh's staging gate: the apps
+#                                   (k2bm_check_app), the files one by one
 #
 # Refusals end with "NOT SIGNED, NOT UPLOADED" and the files' names.
 
@@ -102,6 +107,18 @@ k2bm_check_tree() {
     fi
 }
 
+k2bm_check_app() {
+    local brand="$1" what="$2" d
+    shift 2
+    [ $# -gt 0 ] || { echo "brand-mark gate: $what: no app to check" >&2; return 1; }
+    local -a args=()
+    for d in "$@"; do args+=(--app "$d"); done
+    if ! python3 -I "$K2BM_CHECK" --brand "$brand" "${args[@]}"; then
+        echo "brand-mark gate: $what: a program it ships is not brand $brand (above): NOT SIGNED, NOT UPLOADED" >&2
+        return 1
+    fi
+}
+
 k2bm_release_gate() {
     local brand="$1"
     shift
@@ -112,7 +129,7 @@ k2bm_release_gate() {
     [ "${#apps[@]}" -gt 0 ] || [ "${#files[@]}" -gt 0 ] || { echo "brand-mark gate: nothing to check" >&2; return 1; }
     local rc=0
     if [ "${#apps[@]}" -gt 0 ]; then
-        k2bm_check_tree "$brand" "the Mac app" "${apps[@]}" || rc=1
+        k2bm_check_app "$brand" "the Mac app" "${apps[@]}" || rc=1
     fi
     if [ "${#files[@]}" -gt 0 ]; then
         k2bm_check "$brand" "the standalone binaries" "${files[@]}" || rc=1

@@ -162,8 +162,12 @@ EOF
 # tested by tests/packaging/brand-mark-gate.sh).
 cat > scripts/lib/brand-mark-gate.sh <<'EOF'
 K2BM_FROM="0.47.0"
-k2bm_release_brand() { echo "brand-mark-gate release_brand $1" >> "$T_LOG/ran.log"; printf 'k5\n'; }
+k2bm_release_brand() {
+    echo "brand-mark-gate release_brand $1" >> "$T_LOG/ran.log"
+    case "${K2_BRAND_DIR:-}" in ""|brand/k2|brand/k2/) ;; *) basename "$K2_BRAND_DIR" ;; esac
+}
 k2bm_check_tree() { echo "brand-mark-gate tree $*" >> "$T_LOG/ran.log"; }
+k2bm_check_app() { echo "brand-mark-gate app $*" >> "$T_LOG/ran.log"; }
 k2bm_release_gate() { echo "brand-mark-gate release $*" >> "$T_LOG/ran.log"; }
 EOF
 cat > scripts/lib/linux-sums-step.sh <<'EOF'

@@ -26,6 +26,19 @@
 //! - Never a key: an answer that carries one, in any status, is refused and
 //!   nothing is installed.
 //!
+//! **Our other platform zone** (k5.dev on a k2.dev box, or k2.dev on a
+//! k5.dev one: `hosts::is_platform_zone`, not the box's own) never takes
+//! this request: the broker refuses a platform zone here. It takes the
+//! legacy pair request with `zone` set instead ([`request_platform_pair`]:
+//! `{csr, subdomain, token, zone}`, the CSR exactly `<label>.<zone>` and
+//! `*.<label>.<zone>`, no `names`), and its answer is the legacy one (200
+//! `{cert}`, else `{error, detail}` with the broker's closed codes).
+//! [`provision`] picks the path; [`request_zone`] refuses a platform zone
+//! before anything is sent.
+//!
+//! Every attempt logs one line: the zone, the path, and what came of it
+//! (the names issued, each name refused and why, or the error's code).
+//!
 //! **Reasons** (a closed set): retried after `retryAfter` are
 //! `rate_limited` (3600), `pending_dns` (60) and `timeout` (30);
 //! `challenge_failed` (300) is retried once, then left; `not_assigned`,
@@ -144,6 +157,23 @@ pub enum ZoneBrokerError {
     Cert(ZoneCertError),
     /// An answer that is not the agreed shape.
     Protocol(String),
+    /// The zone was sent to the wrong request: a platform zone to the
+    /// label-zone request, or a label zone to the platform pair. Nothing
+    /// was sent.
+    WrongPath(String),
+}
+
+impl ZoneBrokerError {
+    /// The code for the log line: the broker's own code (`bad_zone`,
+    /// `zone_not_platform`, ...), the chain check's, or a local one.
+    pub fn code(&self) -> String {
+        match self {
+            ZoneBrokerError::Broker(e) => e.code().to_string(),
+            ZoneBrokerError::Cert(e) => e.code().to_string(),
+            ZoneBrokerError::Protocol(_) => "protocol_error".to_string(),
+            ZoneBrokerError::WrongPath(_) => "wrong_cert_path".to_string(),
+        }
+    }
 }
 
 impl std::fmt::Display for ZoneBrokerError {
@@ -157,6 +187,7 @@ impl std::fmt::Display for ZoneBrokerError {
             ZoneBrokerError::Broker(e) => write!(f, "{e}"),
             ZoneBrokerError::Cert(e) => write!(f, "{e}"),
             ZoneBrokerError::Protocol(d) => write!(f, "cert broker protocol error: {d}"),
+            ZoneBrokerError::WrongPath(d) => write!(f, "{d}; nothing was sent"),
         }
     }
 }
@@ -296,6 +327,12 @@ pub fn request_zone(
     have: Option<&[String]>,
     post: &mut dyn FnMut(&str) -> Result<(u16, String), BrokerError>,
 ) -> Result<ZoneOutcome, ZoneBrokerError> {
+    if target.is_platform_pair() {
+        return Err(ZoneBrokerError::WrongPath(format!(
+            "{} is one of our platform zones: its certificate takes the platform pair request (zone set), never the label-zone request",
+            target.zone
+        )));
+    }
     let mut asking = target.clone();
     let mut carried: Vec<Missing> = Vec::new();
     for round in 0..2 {
@@ -348,6 +385,96 @@ pub fn request_zone(
         }
     }
     Ok(ZoneOutcome::Refused(carried))
+}
+
+/// Ask for a platform pair's certificate (`target` in one of our platform
+/// zones other than the box's own): the legacy request with `zone` set,
+/// `{csr, subdomain, token, zone}` ([`cert_broker::request_body`]), the
+/// CSR from `key` with exactly `<label>.<zone>` and `*.<label>.<zone>`; no
+/// `names`, no `namesVersion`, no re-ask. The chain is checked at
+/// `now_unix` before it is returned; nothing is installed here.
+pub fn request_platform_pair(
+    target: &ZoneTarget,
+    token: &str,
+    key: &KeyPair,
+    now_unix: i64,
+    post: &mut dyn FnMut(&str) -> Result<(u16, String), BrokerError>,
+) -> Result<ZoneOutcome, ZoneBrokerError> {
+    let Some(zone) = target.broker_zone() else {
+        return Err(ZoneBrokerError::WrongPath(format!(
+            "{} is not one of our platform zones: its certificate takes the label-zone request",
+            target.zone
+        )));
+    };
+    let label = target
+        .label()
+        .ok_or_else(|| ZoneBrokerError::Cert(ZoneCertError::BadName(target.primary.clone())))?;
+    let pair = vec![format!("{label}.{zone}"), format!("*.{label}.{zone}")];
+    if target.names != pair {
+        return Err(ZoneBrokerError::Protocol(format!(
+            "a platform pair asks for exactly {pair:?}, not {:?}",
+            target.names
+        )));
+    }
+    let csr = zone_certs::csr_with(target, key).map_err(ZoneBrokerError::Cert)?;
+    let body = cert_broker::request_body(&csr, label, token, Some(zone));
+    let (status, text) = post(&body).map_err(ZoneBrokerError::Broker)?;
+    match parse_answer(status, &text)? {
+        Answer::Issued { chain, names, .. } => {
+            if !names.is_empty() && !same_names(&names, &target.names) {
+                return Err(ZoneBrokerError::Protocol(format!(
+                    "issued names {names:?} are not the pair asked for {:?}",
+                    target.names
+                )));
+            }
+            let checked = zone_certs::check_chain(target, &chain, key, now_unix).map_err(ZoneBrokerError::Cert)?;
+            Ok(ZoneOutcome::Issued(Issued {
+                chain,
+                checked,
+                asked: target.names.clone(),
+                missing: Vec::new(),
+                names_version: None,
+            }))
+        }
+        Answer::Conflict { .. } => Err(ZoneBrokerError::Protocol(
+            "a 409 names_refused for a platform pair, which names no names".into(),
+        )),
+    }
+}
+
+/// The one line an attempt logs: the zone, the path, and the outcome or
+/// the error's code. Never a key, a CSR or a token.
+pub fn attempt_line(target: &ZoneTarget, result: &Result<ZoneOutcome, ZoneBrokerError>) -> String {
+    let path = match target.broker_zone() {
+        Some(z) => format!("platform pair, zone={z}"),
+        None => "label zone".to_string(),
+    };
+    let what = match result {
+        Ok(ZoneOutcome::Issued(i)) => {
+            let mut w = format!("issued for {} (notAfter {})", i.asked.join(", "), i.checked.not_after);
+            if !i.missing.is_empty() {
+                w.push_str(&format!("; not covered: {}", missing_text(&i.missing)));
+            }
+            w
+        }
+        Ok(ZoneOutcome::Refused(m)) => format!("refused, nothing issued: {}", missing_text(m)),
+        Err(e) => format!("failed ({}): {e}", e.code()),
+    };
+    format!("[tunnel/zone-certs] zone certificate for {} ({path}): {what}", target.zone)
+}
+
+fn missing_text(missing: &[Missing]) -> String {
+    if missing.is_empty() {
+        return "no reason given".to_string();
+    }
+    missing
+        .iter()
+        .map(|m| match m.retry_after {
+            Some(s) => format!("{} {} (retryAfter {s}s)", m.name, m.reason.as_str()),
+            None => format!("{} {}", m.name, m.reason.as_str()),
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 fn same_names(a: &[String], b: &[String]) -> bool {
@@ -451,26 +578,47 @@ pub fn provision(
     names_version: u64,
     have: Option<&[String]>,
 ) -> Result<ZoneOutcome, ZoneBrokerError> {
-    if let Some(e) = cfg.token_read_error.as_deref() {
-        return Err(ZoneBrokerError::Broker(BrokerError::Protocol(format!(
-            "the tunnel token could not be read from the vault ({e})"
-        ))));
+    let ready = || -> Result<KeyPair, ZoneBrokerError> {
+        if let Some(e) = cfg.token_read_error.as_deref() {
+            return Err(ZoneBrokerError::Broker(BrokerError::Protocol(format!(
+                "the tunnel token could not be read from the vault ({e})"
+            ))));
+        }
+        if cfg.token.trim().is_empty() {
+            return Err(ZoneBrokerError::Broker(BrokerError::InvalidToken("no tunnel bearer token".into())));
+        }
+        super::tls::load_or_generate_keypair().map_err(|e| ZoneBrokerError::Cert(ZoneCertError::Key(e)))
+    };
+    match ready() {
+        Ok(key) => provision_with(target, cfg.subdomain.trim(), cfg.token.trim(), names_version, &key, have, &mut http_post),
+        Err(e) => {
+            let result = Err(e);
+            crate::log_debug!("{}", attempt_line(target, &result));
+            result
+        }
     }
-    let token = cfg.token.trim();
-    if token.is_empty() {
-        return Err(ZoneBrokerError::Broker(BrokerError::InvalidToken("no tunnel bearer token".into())));
-    }
-    let key = super::tls::load_or_generate_keypair().map_err(|e| ZoneBrokerError::Cert(ZoneCertError::Key(e)))?;
-    let outcome = request_zone(
-        target,
-        cfg.subdomain.trim(),
-        token,
-        names_version,
-        &key,
-        cert_broker::now_unix(),
-        have,
-        &mut http_post,
-    )?;
+}
+
+/// [`provision`] with the label, token and box key given and the transport
+/// `post`: the path by the zone ([`ZoneTarget::is_platform_pair`]), one
+/// log line per attempt ([`attempt_line`]), and what was issued installed.
+pub fn provision_with(
+    target: &ZoneTarget,
+    label: &str,
+    token: &str,
+    names_version: u64,
+    key: &KeyPair,
+    have: Option<&[String]>,
+    post: &mut dyn FnMut(&str) -> Result<(u16, String), BrokerError>,
+) -> Result<ZoneOutcome, ZoneBrokerError> {
+    let now = cert_broker::now_unix();
+    let result = if target.is_platform_pair() {
+        request_platform_pair(target, token, key, now, post)
+    } else {
+        request_zone(target, label, token, names_version, key, now, have, post)
+    };
+    crate::log_debug!("{}", attempt_line(target, &result));
+    let outcome = result?;
     if let ZoneOutcome::Issued(i) = &outcome {
         zone_certs::install(&target.zone, &i.chain).map_err(ZoneBrokerError::Cert)?;
         let meta = ZoneMeta { names_version: i.names_version.unwrap_or(names_version), asked: i.asked.clone() };
@@ -493,6 +641,232 @@ mod tests {
             features: vec![],
             turn: None,
         })
+    }
+
+    // ── Our other platform zone: the platform pair (12-09) ───────────
+
+    fn k5_target() -> ZoneTarget {
+        zone_certs::target_of(&NameEntry {
+            zone: "k5.dev".into(),
+            fqdn: "z3thon.k5.dev".into(),
+            features: vec![],
+            turn: None,
+        })
+    }
+
+    fn k2_target() -> ZoneTarget {
+        zone_certs::target_of(&NameEntry {
+            zone: "k2.dev".into(),
+            fqdn: "z3thon.k2.dev".into(),
+            features: vec![],
+            turn: None,
+        })
+    }
+
+    /// A CSR's common name and DNS SANs.
+    fn read_csr(pem: &str) -> (String, Vec<String>) {
+        use x509_parser::prelude::FromDer;
+        let der = rustls_pemfile::csr(&mut pem.as_bytes()).expect("csr pem").expect("a csr");
+        let (_, req) = x509_parser::certification_request::X509CertificationRequest::from_der(der.as_ref())
+            .expect("parse csr");
+        let cn = req
+            .certification_request_info
+            .subject
+            .iter_common_name()
+            .next()
+            .expect("a CN")
+            .as_str()
+            .unwrap()
+            .to_string();
+        let mut sans = Vec::new();
+        for ext in req.requested_extensions().expect("extensions") {
+            if let x509_parser::extensions::ParsedExtension::SubjectAlternativeName(s) = ext {
+                for n in &s.general_names {
+                    if let x509_parser::extensions::GeneralName::DNSName(d) = n {
+                        sans.push(d.to_string());
+                    }
+                }
+            }
+        }
+        (cn, sans)
+    }
+
+    /// A chain for `names` over `key`'s public key, signed by a test CA,
+    /// valid from yesterday for `days`.
+    fn chain_over(names: &[String], key: &KeyPair, days: i64) -> String {
+        use rcgen::{CertificateParams, DnType};
+        let ca_key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
+        let mut ca = CertificateParams::new(Vec::<String>::new()).unwrap();
+        ca.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        ca.distinguished_name.push(DnType::CommonName, "Acme Test CA");
+        let ca = ca.self_signed(&ca_key).unwrap();
+        let mut leaf = CertificateParams::new(names.to_vec()).unwrap();
+        let now = time::OffsetDateTime::now_utc();
+        leaf.not_before = now - time::Duration::days(1);
+        leaf.not_after = now + time::Duration::days(days);
+        let leaf = leaf.signed_by(key, &ca, &ca_key).unwrap();
+        format!("{}{}", leaf.pem(), ca.pem())
+    }
+
+    /// The k5.dev request on a k2.dev box: the legacy pair body, `zone`
+    /// set, the label as `subdomain`, no `names` and no `namesVersion`, and
+    /// a CSR of exactly the two SANs (CN the name). A refusal comes back
+    /// with the broker's closed code, and the attempt's log line names it.
+    #[test]
+    fn brand_rule_the_k5_dev_pair_body_has_its_zone_and_only_the_two_sans() {
+        let t = k5_target();
+        if !crate::brand::IS_OURS {
+            assert!(!t.is_platform_pair(), "a brand that isn't ours has no platform zones");
+            return;
+        }
+        let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
+        let mut bodies: Vec<Value> = Vec::new();
+        let out = request_platform_pair(&t, "tok", &key, cert_broker::now_unix(), &mut |b| {
+            bodies.push(serde_json::from_str(b).unwrap());
+            Ok((400, r#"{"error":"zone_not_platform","detail":"stub"}"#.into()))
+        });
+        assert_eq!(bodies.len(), 1, "one request, no re-ask");
+        let b = &bodies[0];
+        let mut keys: Vec<&str> = b.as_object().unwrap().keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(keys, ["csr", "subdomain", "token", "zone"], "{b}");
+        assert_eq!(b["zone"], "k5.dev");
+        assert_eq!(b["subdomain"], "z3thon");
+        assert_eq!(b["token"], "tok");
+        let (cn, sans) = read_csr(b["csr"].as_str().unwrap());
+        assert_eq!(cn, "z3thon.k5.dev");
+        assert_eq!(sans, ["z3thon.k5.dev", "*.z3thon.k5.dev"]);
+        let err = out.expect_err("a 400 is an error");
+        assert_eq!(err.code(), "zone_not_platform");
+        let line = attempt_line(&t, &Err(err));
+        assert!(
+            line.contains("zone certificate for k5.dev (platform pair, zone=k5.dev): failed (zone_not_platform)"),
+            "{line}"
+        );
+        // The legacy path's own body, given the zone.
+        assert_eq!(
+            serde_json::from_str::<Value>(&cert_broker::request_body("C", "z3thon", "tok", Some("k5.dev"))).unwrap(),
+            serde_json::json!({"csr": "C", "subdomain": "z3thon", "token": "tok", "zone": "k5.dev"})
+        );
+    }
+
+    /// A platform zone (k5.dev, and k2.dev too) never reaches the
+    /// label-zone request: refused before anything is sent. Through
+    /// [`provision_with`] it takes the pair instead. A label zone never
+    /// takes the pair.
+    #[test]
+    fn brand_rule_a_platform_zone_never_reaches_the_label_request() {
+        let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
+        if !crate::brand::IS_OURS {
+            assert!(!k5_target().is_platform_pair() && !k2_target().is_platform_pair());
+            return;
+        }
+        for t in [k5_target(), k2_target()] {
+            let mut calls = 0;
+            let out = request_zone(&t, "z3thon", "tok", 3, &key, 0, None, &mut |_| {
+                calls += 1;
+                Ok((200, "{}".into()))
+            });
+            assert!(matches!(&out, Err(ZoneBrokerError::WrongPath(_))), "{}: {out:?}", t.zone);
+            assert_eq!(out.unwrap_err().code(), "wrong_cert_path");
+            assert_eq!(calls, 0, "{}: nothing is sent", t.zone);
+        }
+        let mut calls = 0;
+        let out = request_platform_pair(&target(), "tok", &key, 0, &mut |_| {
+            calls += 1;
+            Ok((200, "{}".into()))
+        });
+        assert!(matches!(out, Err(ZoneBrokerError::WrongPath(_))), "{out:?}");
+        assert_eq!(calls, 0);
+        crate::tunnel::test_support::with_temp_home(|| {
+            let mut bodies: Vec<Value> = Vec::new();
+            let r = provision_with(&k5_target(), "z3thon", "tok", 3, &key, None, &mut |b| {
+                bodies.push(serde_json::from_str(b).unwrap());
+                Ok((403, r#"{"error":"zone_disabled","detail":"stub"}"#.into()))
+            });
+            assert_eq!(r.unwrap_err().code(), "zone_disabled");
+            assert_eq!(bodies.len(), 1);
+            assert_eq!(bodies[0]["zone"], "k5.dev");
+            assert!(bodies[0].get("names").is_none() && bodies[0].get("namesVersion").is_none(), "{}", bodies[0]);
+            let mut bodies: Vec<Value> = Vec::new();
+            let r = provision_with(&target(), "alice", "tok", 3, &key, None, &mut |b| {
+                bodies.push(serde_json::from_str(b).unwrap());
+                Ok((500, r#"{"error":"issuance_failed","detail":"stub"}"#.into()))
+            });
+            assert_eq!(r.unwrap_err().code(), "issuance_failed");
+            assert_eq!(bodies.len(), 1);
+            assert!(bodies[0].get("zone").is_none(), "{}", bodies[0]);
+            assert_eq!(bodies[0]["names"], serde_json::json!(["alice.partner.example", "*.alice.partner.example"]));
+        });
+    }
+
+    /// The pair's chain is checked (its names exactly the two, over the box
+    /// key), installed per zone with its meta, and on a renewal replaced in
+    /// place; a chain naming more, or for another key, is refused and the
+    /// installed one stays.
+    #[test]
+    fn brand_rule_the_pair_s_chain_is_checked_installed_per_zone_and_renewed() {
+        if !crate::brand::IS_OURS {
+            assert!(!k5_target().is_platform_pair());
+            return;
+        }
+        crate::tunnel::test_support::with_temp_home(|| {
+            let key = super::super::tls::load_or_generate_keypair().unwrap();
+            let t = k5_target();
+            let first = chain_over(&t.names, &key, 89);
+            let answer = |c: &str| -> Result<(u16, String), BrokerError> {
+                Ok((200, serde_json::json!({ "cert": c }).to_string()))
+            };
+            let out = provision_with(&t, "z3thon", "tok", 3, &key, None, &mut |_| answer(&first)).expect("issued");
+            let ZoneOutcome::Issued(i) = &out else { panic!("{out:?}") };
+            assert_eq!(i.asked, t.names);
+            assert_eq!(zone_certs::installed("k5.dev").as_deref(), Some(first.as_str()));
+            assert_eq!(zone_certs::installed("k2.dev"), None, "nothing under the legacy zone's name");
+            assert!(!super::super::tls::cert_path().exists(), "the legacy tunnel-cert.pem is untouched");
+            assert_eq!(read_meta("k5.dev").map(|m| m.asked), Some(t.names.clone()));
+            let line = attempt_line(&t, &Ok(out.clone()));
+            assert!(
+                line.contains("zone certificate for k5.dev (platform pair, zone=k5.dev): issued for z3thon.k5.dev, *.z3thon.k5.dev"),
+                "{line}"
+            );
+
+            // Renewal: a fresh chain for the same pair replaces it.
+            let second = chain_over(&t.names, &key, 60);
+            assert_ne!(first, second);
+            provision_with(&t, "z3thon", "tok", 3, &key, None, &mut |_| answer(&second)).expect("renewed");
+            assert_eq!(zone_certs::installed("k5.dev").as_deref(), Some(second.as_str()));
+
+            // More than the pair, or another key: refused, the installed one stays.
+            let mut more = t.names.clone();
+            more.push("other.k5.dev".into());
+            let extra = chain_over(&more, &key, 89);
+            let r = provision_with(&t, "z3thon", "tok", 3, &key, None, &mut |_| answer(&extra));
+            assert!(matches!(r, Err(ZoneBrokerError::Cert(ZoneCertError::ExtraNames(_)))), "{r:?}");
+            let other = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
+            let foreign = chain_over(&t.names, &other, 89);
+            let r = provision_with(&t, "z3thon", "tok", 3, &key, None, &mut |_| answer(&foreign));
+            assert_eq!(r.unwrap_err().code(), "key_mismatch");
+            assert_eq!(zone_certs::installed("k5.dev").as_deref(), Some(second.as_str()));
+        });
+    }
+
+    /// A label zone's refusal reads in its log line: each name, its reason
+    /// and its retryAfter; an error, its code.
+    #[test]
+    fn a_label_zone_refusal_is_spelled_out_in_its_log_line() {
+        let r = Ok(ZoneOutcome::Refused(vec![
+            Missing { name: "alice.partner.example".into(), reason: Reason::PendingDns, retry_after: Some(60) },
+            Missing { name: "*.alice.partner.example".into(), reason: Reason::NotAssigned, retry_after: None },
+        ]));
+        assert_eq!(
+            attempt_line(&target(), &r),
+            "[tunnel/zone-certs] zone certificate for partner.example (label zone): refused, nothing issued: \
+             alice.partner.example pending_dns (retryAfter 60s); *.alice.partner.example not_assigned"
+        );
+        let e: Result<ZoneOutcome, ZoneBrokerError> =
+            Err(ZoneBrokerError::Broker(cert_broker::map_error_code("bad_zone", "x".into())));
+        let line = attempt_line(&target(), &e);
+        assert!(line.ends_with("(label zone): failed (bad_zone): cert broker error (bad_zone): x"), "{line}");
     }
 
     #[test]

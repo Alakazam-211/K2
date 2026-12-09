@@ -10,7 +10,10 @@
 //!    chain is removed. [`on_names_changed`] does the same the moment a new
 //!    list is applied, so a released name is never served until the next
 //!    pass. (The broker revokes the old serial on its side.)
-//! 2. **Per zone** (every zone but k2.dev, which keeps its own renewer):
+//! 2. **Per zone** (every zone but the box's own platform zone, whose
+//!    legacy certificate keeps its own renewer; our OTHER platform zone,
+//!    k5.dev on a k2.dev box, is asked and renewed here through the
+//!    platform pair request, `zone_broker::request_platform_pair`):
 //!    - a zone whose installed chain still checks out, whose names are the
 //!      ones the list wants, and which is short of 2/3 of its lifetime (read
 //!      from the chain) asks nothing. A newer `namesVersion` with the same
@@ -232,10 +235,9 @@ pub fn tick(now: i64, schedule: &Schedule) -> BTreeMap<String, Step> {
     };
     let last_change = renewer().last_change;
     for target in zone_certs::targets_in(mode, Some(&list)) {
+        // Each broker attempt logs its own line: the path, and the outcome
+        // or the broker's code (`zone_broker::provision`).
         let step = zone_step(&target, &cfg, list.version, &key, now, last_change, schedule);
-        if !matches!(step, Step::Fresh | Step::Waiting(_) | Step::Blocked) {
-            k2_core::log_debug!("[daemon/e2e] zone certificate for {}: {step:?}", target.zone);
-        }
         out.insert(target.zone.clone(), step);
     }
     out
@@ -294,15 +296,25 @@ fn zone_step(
             plan_retry(st, &i.missing, version, now, schedule);
             drop(r);
             let narrowed = ZoneTarget { names: asked.clone(), ..target.clone() };
-            match crate::tunnel_zone_certs::serve_installed(&narrowed, key) {
+            let step = match crate::tunnel_zone_certs::serve_installed(&narrowed, key) {
                 Ok(true) => Step::Issued(asked),
                 Ok(false) => Step::Failed("issued, but the installed chain does not check out".into()),
                 Err(e) => Step::Failed(format!("issued but not served: {e}")),
+            };
+            if let Step::Failed(why) = &step {
+                k2_core::log_debug!("[daemon/e2e] zone certificate for {}: {why}", target.zone);
             }
+            step
         }
         Ok(ZoneOutcome::Refused(missing)) => {
             st.failures = 0;
             plan_retry(st, &missing, version, now, schedule);
+            if st.blocked_at == Some(version) {
+                k2_core::log_debug!(
+                    "[daemon/e2e] zone certificate for {}: not asked again until the names list changes (or for a day)",
+                    target.zone
+                );
+            }
             Step::Refused(missing)
         }
         Err(e) => {

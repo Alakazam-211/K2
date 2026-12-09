@@ -23,6 +23,16 @@
 //! (the folder 0700, each chain 0644: a certificate is public). Nothing
 //! here logs a key, a CSR or a token.
 //!
+//! **Two broker paths** ([`CertPath`]). A zone that is one of OUR platform
+//! zones (`hosts::is_platform_zone`: k2.dev, k5.dev) but not the box's own
+//! (the legacy certificate's, [`is_legacy_cert_zone`]) takes the legacy
+//! pair request with `zone` set: `{csr, subdomain, token, zone}`, the CSR
+//! exactly `<label>.<zone>` and `*.<label>.<zone>`, no `names` (the broker
+//! refuses a platform zone on the label-zone path). Every other zone takes
+//! the label-zone request (`names`, `namesVersion`; [`super::zone_broker`]).
+//! Both are stored, served and renewed here the same way, per zone. A brand
+//! that isn't ours has no platform zones, so all its zones are label zones.
+//!
 //! **The switch.** A zone certificate is made, taken or served only while
 //! the names switch is on ([`super::names::Mode::On`]) and the zone is in
 //! the box's active list. Off and shadow: nothing here runs, and the box
@@ -161,6 +171,63 @@ pub struct ZoneTarget {
     pub primary: String,
     /// Every name the certificate covers, the primary first.
     pub names: Vec<String>,
+}
+
+impl ZoneTarget {
+    /// The box's label in the zone: the primary name less `.<zone>`.
+    pub fn label(&self) -> Option<&str> {
+        self.primary.strip_suffix(self.zone.as_str()).and_then(|l| l.strip_suffix('.'))
+    }
+
+    /// Whether this zone is one of OUR platform zones
+    /// (`hosts::is_platform_zone`), so its certificate takes the legacy pair
+    /// request with `zone` set ([`CertPath::PlatformPair`]), never the
+    /// label-zone request. A target is never the box's own platform zone
+    /// (that one is the legacy certificate's), so any target in a platform
+    /// zone is a pair. Never in a brand that isn't ours.
+    pub fn is_platform_pair(&self) -> bool {
+        crate::hosts::is_platform_zone(&self.zone)
+    }
+
+    /// The `zone` the broker request names: this zone for a platform pair,
+    /// none for a label zone (which names its `names` instead).
+    pub fn broker_zone(&self) -> Option<&str> {
+        self.is_platform_pair().then_some(self.zone.as_str())
+    }
+}
+
+/// Which broker request a zone's certificate takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CertPath {
+    /// The box's own platform zone: the legacy tunnel certificate
+    /// (`tunnel-cert.pem`, [`super::cert_broker::provision_via_broker`]).
+    Legacy,
+    /// Another of our platform zones: the legacy pair request with `zone`
+    /// set, stored per zone here.
+    PlatformPair,
+    /// Any other zone: the label-zone request (`names`, `namesVersion`).
+    Label,
+}
+
+impl CertPath {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            CertPath::Legacy => "legacy",
+            CertPath::PlatformPair => "platform pair",
+            CertPath::Label => "label zone",
+        }
+    }
+}
+
+/// [`CertPath`] for `zone` on the box holding `names`.
+pub fn cert_path_in(names: Option<&Names>, zone: &str) -> CertPath {
+    if is_legacy_cert_zone(names, zone) {
+        CertPath::Legacy
+    } else if crate::hosts::is_platform_zone(zone) {
+        CertPath::PlatformPair
+    } else {
+        CertPath::Label
+    }
 }
 
 /// The names a zone's certificate covers: the box's name there and the
@@ -647,6 +714,58 @@ mod tests {
             assert!(needs_platform_cert_in(Mode::On, Some(&k5)));
             assert!(is_legacy_cert_zone(Some(&k5), "k5.dev") && !is_legacy_cert_zone(Some(&k5), "k2.dev"));
         }
+    }
+
+    /// The field case (12-09): a k2.dev box whose list holds both our
+    /// platform zones and a partner's. k2.dev is the legacy certificate's;
+    /// k5.dev is a platform pair (the legacy request with `zone=k5.dev`,
+    /// exactly its two names); the partner's zone takes the label-zone
+    /// request. Mirrored for a k5.dev box that kept a k2.dev name. A brand
+    /// that isn't ours has no platform zones: all three are label zones.
+    #[test]
+    fn brand_rule_both_platform_zones_and_a_label_zone_split_three_ways() {
+        let entries = vec![
+            entry("k2.dev", "z3thon.k2.dev"),
+            entry("k5.dev", "z3thon.k5.dev"),
+            entry("partner.example", "z3thon.partner.example"),
+        ];
+        let n = list(entries.clone(), "k2.dev");
+        let targets = targets_in(Mode::On, Some(&n));
+        let zones: Vec<&str> = targets.iter().map(|t| t.zone.as_str()).collect();
+        if !crate::brand::IS_OURS {
+            assert_eq!(zones, ["k2.dev", "k5.dev", "partner.example"]);
+            for t in &targets {
+                assert_eq!(cert_path_in(Some(&n), &t.zone), CertPath::Label, "{}", t.zone);
+                assert!(!t.is_platform_pair() && t.broker_zone().is_none(), "{}", t.zone);
+            }
+            return;
+        }
+        assert_eq!(cert_path_in(Some(&n), "k2.dev"), CertPath::Legacy);
+        assert_eq!(cert_path_in(Some(&n), "k5.dev"), CertPath::PlatformPair);
+        assert_eq!(cert_path_in(Some(&n), "partner.example"), CertPath::Label);
+        assert!(needs_platform_cert_in(Mode::On, Some(&n)), "k2.dev keeps the legacy certificate");
+        assert_eq!(zones, ["k5.dev", "partner.example"], "the legacy zone is never a target");
+        let k5 = &targets[0];
+        assert!(k5.is_platform_pair());
+        assert_eq!(k5.broker_zone(), Some("k5.dev"));
+        assert_eq!(k5.label(), Some("z3thon"));
+        assert_eq!(k5.primary, "z3thon.k5.dev");
+        assert_eq!(k5.names, vec!["z3thon.k5.dev", "*.z3thon.k5.dev"]);
+        let partner = &targets[1];
+        assert!(!partner.is_platform_pair());
+        assert_eq!(partner.broker_zone(), None);
+        assert_eq!(partner.label(), Some("z3thon"));
+        assert_eq!(target_in(Mode::On, Some(&n), "k5.dev").as_ref(), Ok(k5));
+        assert_eq!(target_in(Mode::On, Some(&n), "k2.dev"), Err(ZoneCertError::PlatformZone("k2.dev".into())));
+
+        // A k5.dev box that kept its k2.dev name: the mirror.
+        let m = list(entries, "k5.dev");
+        assert_eq!(cert_path_in(Some(&m), "k5.dev"), CertPath::Legacy);
+        assert_eq!(cert_path_in(Some(&m), "k2.dev"), CertPath::PlatformPair);
+        let t = targets_in(Mode::On, Some(&m));
+        assert_eq!(t.iter().map(|t| t.zone.as_str()).collect::<Vec<_>>(), ["k2.dev", "partner.example"]);
+        assert_eq!(t[0].broker_zone(), Some("k2.dev"));
+        assert_eq!(t[0].names, vec!["z3thon.k2.dev", "*.z3thon.k2.dev"]);
     }
 
     /// The CSR: common name the zone's name, SANs its two names, the box

@@ -219,6 +219,45 @@ fn on_each_name_gets_its_zones_cert() {
     reset_for_test();
 }
 
+/// The field case (12-09): a k2.dev box whose list also holds its k5.dev
+/// name and a partner's. `z3thon.k5.dev` (and a name under it) gets the
+/// k5.dev pair's own chain, `z3thon.k2.dev` the legacy tunnel one, and the
+/// partner's name its zone's; before k5.dev's chain is served its names are
+/// dark, never served the k2.dev chain.
+#[test]
+fn brand_rule_the_k5_dev_name_gets_its_own_chain_and_the_k2_dev_name_the_legacy_one() {
+    let _home = crate::test_support::TempHome::new();
+    reset_for_test();
+    let ca = TestCa::new();
+    let n = Names {
+        version: 1,
+        primary_zone: "k2.dev".into(),
+        entries: vec![
+            entry("k2.dev", "z3thon.k2.dev"),
+            entry("k5.dev", "z3thon.k5.dev"),
+            entry("partner.example", "z3thon.partner.example"),
+        ],
+    };
+    if !k2_core::brand::IS_OURS {
+        assert!(!k2_core::hosts::is_platform_zone("k5.dev"), "a brand that isn't ours has no platform zones");
+        return;
+    }
+    let (_, tunnel) = box_key_cert(&ca, &zone_certs::zone_names(&n.entries[0]));
+    assert!(cert_for_in(Mode::On, Some(&n), "z3thon.k5.dev", Some(&tunnel)).is_none(), "dark before its chain");
+    let k5 = serve_for(&ca, &n.entries[1]);
+    let partner = serve_for(&ca, &n.entries[2]);
+    for sni in ["z3thon.k5.dev", "app.z3thon.k5.dev"] {
+        assert!(same(cert_for_in(Mode::On, Some(&n), sni, Some(&tunnel)), &k5), "{sni}");
+    }
+    for sni in ["z3thon.k2.dev", "app.z3thon.k2.dev"] {
+        assert!(same(cert_for_in(Mode::On, Some(&n), sni, Some(&tunnel)), &tunnel), "{sni}");
+    }
+    assert!(same(cert_for_in(Mode::On, Some(&n), "z3thon.partner.example", Some(&tunnel)), &partner));
+    assert!(!Arc::ptr_eq(&k5, &tunnel));
+    assert_eq!(served_zones(), vec!["k5.dev", "partner.example"]);
+    reset_for_test();
+}
+
 /// On: a zone with no certificate here is dark (never another zone's or
 /// the k2.dev one), and a certificate checked for an older name in the
 /// zone is not served for the new one.

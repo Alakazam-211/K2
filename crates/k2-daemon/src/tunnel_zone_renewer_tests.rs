@@ -135,10 +135,14 @@ fn answer(st: &Mutex<StubState>, ca: &TestCa, req: &serde_json::Value) -> (u16, 
     if req["token"] != TOKEN {
         return (401, r#"{"error":"invalid_token","detail":"stub"}"#.into());
     }
-    if req.get("zone").is_some() {
-        return (400, r#"{"error":"bad_request","detail":"no zone field"}"#.into());
+    if let Some(zone) = req.get("zone") {
+        return answer_pair(&mut s, ca, req, zone.as_str().unwrap_or(""));
     }
     let (cn, sans, pk) = TestCa::read_csr(req["csr"].as_str().unwrap_or(""));
+    // The broker refuses a platform zone on the label-zone path.
+    if sans.iter().any(|n| PLATFORM.iter().any(|z| n.ends_with(&format!(".{z}")))) {
+        return (400, r#"{"error":"bad_zone","detail":"a platform zone takes the pair request"}"#.into());
+    }
     if req["names"] != serde_json::json!(sans) || sans.first() != Some(&cn) {
         return (403, r#"{"error":"san_mismatch","detail":"names must be the CSR's SANs, primary first"}"#.into());
     }
@@ -182,6 +186,35 @@ fn answer(st: &Mutex<StubState>, ca: &TestCa, req: &serde_json::Value) -> (u16, 
         v["privateKey"] = serde_json::json!(k);
     }
     (200, v.to_string())
+}
+
+/// The broker's platform zones.
+const PLATFORM: [&str; 2] = ["k2.dev", "k5.dev"];
+
+/// The legacy pair request with `zone` set (k2-connect "Platform zones"):
+/// `{csr, subdomain, token, zone}` only (no `names`, `namesVersion` or
+/// `mode`), the zone a platform zone, the CSR exactly `<subdomain>.<zone>`
+/// and its wildcard (CN the name); 200 `{cert}`, else a closed code.
+fn answer_pair(s: &mut StubState, ca: &TestCa, req: &serde_json::Value, zone: &str) -> (u16, String) {
+    if ["names", "namesVersion", "mode"].iter().any(|k| req.get(*k).is_some()) {
+        return (400, r#"{"error":"bad_request","detail":"names are not allowed with a platform zone"}"#.into());
+    }
+    if !PLATFORM.contains(&zone) {
+        return (400, r#"{"error":"zone_not_platform","detail":"stub"}"#.into());
+    }
+    let sub = req["subdomain"].as_str().unwrap_or("");
+    let (cn, sans, pk) = TestCa::read_csr(req["csr"].as_str().unwrap_or(""));
+    let pair = vec![format!("{sub}.{zone}"), format!("*.{sub}.{zone}")];
+    if cn != pair[0] || sans != pair {
+        return (403, r#"{"error":"san_mismatch","detail":"exactly the pair"}"#.into());
+    }
+    if !s.assigned.contains(&pair[0]) {
+        return (403, r#"{"error":"zone_not_listed","detail":"stub"}"#.into());
+    }
+    let serial = s.issued.len() as u64 + 1000;
+    let chain = ca.sign_valid(&sans, pk, s.valid.0, s.valid.1, serial);
+    s.issued.push((serial, sans));
+    (200, serde_json::json!({ "cert": chain }).to_string())
 }
 
 fn zone_names(fqdn: &str) -> Vec<String> {
@@ -545,6 +578,105 @@ async fn a_released_name_stops_being_served_at_once() {
         served_names(port, "alice2.globex.example").await,
         Some(zone_names("alice2.globex.example"))
     );
+}
+
+/// Pair the temp box with the names switch on and hold `body` (a k2.dev
+/// box's list, whose switch is not on by itself in brand k2).
+fn hold_on(body: &str) {
+    let cfg = k2_core::tunnel::config::TunnelConfig {
+        token: TOKEN.to_string(),
+        subdomain: "alice".to_string(),
+        names_mode: Some("on".to_string()),
+        ..Default::default()
+    };
+    k2_core::tunnel::config::save(&cfg).expect("save tunnel.json");
+    let cfg = k2_core::tunnel::config::load().expect("load tunnel.json");
+    assert_eq!(names::mode_for(&cfg), Mode::On);
+    assert_eq!(names::apply_json_for_test(body, &cfg), names::ApplyOutcome::Replaced);
+}
+
+/// The field case (12-09): a k2.dev box whose list also holds its k5.dev
+/// name and a partner's. k2.dev stays the legacy certificate's (never asked
+/// here); k5.dev is asked through the platform pair (`zone=k5.dev`, its two
+/// names, no `names`), the partner's zone through the label-zone request;
+/// both are served, k5.dev's through the listener by SNI; and at 2/3 of its
+/// lifetime k5.dev's chain is renewed through the pair again.
+#[tokio::test]
+async fn the_k5_dev_name_is_asked_through_the_pair_served_and_renewed() {
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    if !k2_core::brand::IS_OURS {
+        assert!(!k2_core::hosts::is_platform_zone("k5.dev"), "a brand that isn't ours has no platform zones");
+        return;
+    }
+    let r = rig(&["alice.k5.dev", "alice.partner.example"]);
+    hold_on(&names_body(&["k2.dev", "k5.dev", "partner.example"], "k2.dev", 1));
+    let t0 = now();
+    let steps = tokio::task::spawn_blocking(move || tick(t0, &fast())).await.unwrap();
+    assert_eq!(steps.get("k2.dev"), None, "the legacy zone is never asked here");
+    assert_eq!(steps["k5.dev"], Step::Issued(zone_names("alice.k5.dev")));
+    assert_eq!(steps["partner.example"], Step::Issued(zone_names("alice.partner.example")));
+    assert_eq!(crate::tunnel_zone_certs::served_zones(), vec!["k5.dev", "partner.example"]);
+    {
+        let s = r.stub.st();
+        assert_eq!(s.requests.len(), 2, "{:?}", s.requests);
+        let k5: Vec<&serde_json::Value> = s.requests.iter().filter(|q| q.get("zone").is_some()).collect();
+        assert_eq!(k5.len(), 1);
+        assert_eq!(k5[0]["zone"], "k5.dev");
+        assert_eq!(k5[0]["subdomain"], "alice");
+        assert!(k5[0].get("names").is_none() && k5[0].get("namesVersion").is_none(), "{}", k5[0]);
+        let (cn, sans, _) = TestCa::read_csr(k5[0]["csr"].as_str().unwrap());
+        assert_eq!((cn.as_str(), sans), ("alice.k5.dev", zone_names("alice.k5.dev")));
+        for q in s.requests.iter().filter(|q| q.get("names").is_some()) {
+            assert!(
+                !q["names"].as_array().unwrap().iter().any(|n| n.as_str().unwrap().ends_with(".k5.dev")),
+                "k5.dev never reaches the label-zone request: {q}"
+            );
+        }
+    }
+
+    // Served by SNI through the real listener.
+    let shared = Arc::new(arc_swap::ArcSwap::from_pointee(
+        crate::tunnel_tls_listener::e2e_server_config_for(None).expect("config"),
+    ));
+    let l = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    let closed = k2_core::test_env::ClosedPort::new();
+    let http_port = closed.port();
+    tokio::spawn(async move { crate::tunnel_tls_listener::accept_loop(Arc::new(l), shared, http_port).await });
+    assert_eq!(served_names(port, "alice.k5.dev").await, Some(zone_names("alice.k5.dev")));
+    assert_eq!(served_names(port, "x.alice.k5.dev").await, Some(zone_names("alice.k5.dev")));
+
+    // Fresh: nothing asked. Due at 2/3: k5.dev renewed through the pair.
+    let again = tokio::task::spawn_blocking(move || tick(t0 + 30 * 86_400, &fast())).await.unwrap();
+    assert!(again.values().all(|s| *s == Step::Fresh), "{again:?}");
+    assert_eq!(r.stub.st().requests.len(), 2);
+    let first = zone_certs::installed("k5.dev").expect("k5.dev's chain");
+    let due = tokio::task::spawn_blocking(move || tick(t0 + 61 * 86_400, &fast())).await.unwrap();
+    assert_eq!(due["k5.dev"], Step::Issued(zone_names("alice.k5.dev")));
+    let s = r.stub.st();
+    let pair_asks = s.requests.iter().filter(|q| q["zone"] == "k5.dev").count();
+    assert_eq!(pair_asks, 2, "renewed through the pair: {:?}", s.requests);
+    assert_ne!(zone_certs::installed("k5.dev").expect("renewed chain"), first, "the renewed chain replaced it");
+}
+
+/// A refusal of the pair is the broker's closed code; the zone is retried
+/// after the box's backoff, and nothing is served for it.
+#[test]
+fn a_refused_pair_is_failed_with_its_code_and_retried() {
+    if !k2_core::brand::IS_OURS {
+        assert!(!k2_core::hosts::is_platform_zone("k5.dev"));
+        return;
+    }
+    let r = rig(&[]);
+    hold_on(&names_body(&["k2.dev", "k5.dev"], "k2.dev", 1));
+    let t0 = now();
+    let steps = tick(t0, &fast());
+    assert!(matches!(&steps["k5.dev"], Step::Failed(e) if e.contains("zone_not_listed")), "{steps:?}");
+    assert!(crate::tunnel_zone_certs::served_zones().is_empty());
+    assert_eq!(tick(t0 + 30, &fast())["k5.dev"], Step::Waiting("retry"));
+    r.stub.st().assigned.extend(zone_names("alice.k5.dev"));
+    assert_eq!(tick(t0 + 61, &fast())["k5.dev"], Step::Issued(zone_names("alice.k5.dev")));
+    assert_eq!(r.stub.st().requests.len(), 2);
 }
 
 /// Off, shadow or no list: no pass asks the broker.

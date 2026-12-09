@@ -1059,25 +1059,6 @@ impl TerminalManager {
         Ok((bstate.glyph_cache.logical_cell_width(), bstate.glyph_cache.logical_cell_height()))
     }
 
-    /// Get logical cell metrics for mouse coordinate mapping.
-    pub fn get_cell_metrics(&self, id: &str) -> Result<(u32, u32, u16, u16), String> {
-        let instance = self
-            .terminals
-            .get(id)
-            .ok_or_else(|| format!("Terminal {} not found", id))?;
-
-        let bstate = instance.glyph_state.lock();
-        let term = instance.term.lock_unfair();
-        let grid = term.grid();
-
-        Ok((
-            bstate.glyph_cache.logical_cell_width(),
-            bstate.glyph_cache.logical_cell_height(),
-            grid.columns() as u16,
-            grid.screen_lines() as u16,
-        ))
-    }
-
     /// Set terminal focus state. Historically this controlled cursor
     /// blink state on the experimental bitmap renderer (since removed
     /// in 0.32.11); the DOM grid emission loop relies on the frontend
@@ -1089,77 +1070,6 @@ impl TerminalManager {
             return Err(format!("Terminal {} not found", id));
         }
         Ok(())
-    }
-
-    /// Get text content from a selection range.
-    pub fn get_selection_text(
-        &self,
-        id: &str,
-        start_col: u16,
-        start_row: u16,
-        end_col: u16,
-        end_row: u16,
-    ) -> Result<String, String> {
-        let instance = self
-            .terminals
-            .get(id)
-            .ok_or_else(|| format!("Terminal {} not found", id))?;
-
-        let term = instance.term.lock_unfair();
-        let grid = term.grid();
-        let cols = grid.columns();
-        let screen_lines = grid.screen_lines();
-        let mut text = String::new();
-
-        // Early return for empty grid (prevents out-of-bounds access)
-        if cols == 0 || screen_lines == 0 {
-            return Ok(String::new());
-        }
-
-        let (sr, sc, er, ec) = if start_row < end_row || (start_row == end_row && start_col <= end_col) {
-            (start_row, start_col, end_row, end_col)
-        } else {
-            (end_row, end_col, start_row, start_col)
-        };
-
-        for row_idx in sr..=er {
-            if row_idx as usize >= screen_lines {
-                break;
-            }
-            let line = Line(row_idx as i32);
-            let row = &grid[line];
-
-            let col_start = if row_idx == sr { (sc as usize).min(cols - 1) } else { 0 };
-            let col_end = if row_idx == er {
-                (ec as usize).min(cols - 1)
-            } else {
-                cols - 1
-            };
-
-            for col in col_start..=col_end {
-                let cell = &row[Column(col)];
-                if !cell.flags.contains(CellFlags::WIDE_CHAR_SPACER) {
-                    text.push(cell.c);
-                    if let Some(zws) = cell.zerowidth() {
-                        for &zw in zws {
-                            text.push(zw);
-                        }
-                    }
-                }
-            }
-
-            // Add newline between rows (but not after last row)
-            if row_idx < er {
-                // Trim trailing spaces from line before adding newline
-                let trimmed_len = text.trim_end().len();
-                text.truncate(trimmed_len);
-                text.push('\n');
-            }
-        }
-
-        // Trim trailing whitespace from final result
-        let trimmed = text.trim_end().to_string();
-        Ok(trimmed)
     }
 
     pub fn get_count_for_path(&self, path: &str) -> i32 {

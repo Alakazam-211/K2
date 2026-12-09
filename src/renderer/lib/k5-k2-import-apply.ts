@@ -19,6 +19,10 @@ import { BRAND_ID } from './brand'
 import { hostsFromImport, type ImportedServer } from './k5-k2-import'
 import type { ConnectHost } from '../stores/connect-host'
 
+/** This build takes over from K2 (brand k5): the import, the home wait,
+ *  the unfinished-switch check and the old app's trash run only here. */
+export const TAKES_OVER: boolean = BRAND_ID === 'k5'
+
 /** What `k5_import_record` answers: the record, or `{ none: facts }`. */
 export interface ImportRecordReply {
   none?: unknown
@@ -116,7 +120,7 @@ export function takeoverStatus(): Promise<TakeoverStatus> {
  * nothing to any home and starts no daemon.
  */
 export function homeWaiting(): Promise<boolean> {
-  if (BRAND_ID !== 'k5') return Promise.resolve(false)
+  if (!TAKES_OVER) return Promise.resolve(false)
   return invoke<boolean>('k5_home_waiting')
 }
 
@@ -133,7 +137,7 @@ export const SWITCH_UNFINISHED_TEXT = 'Finishing the switch to K5. Open K5 again
  * the app's, not this window's).
  */
 export async function switchUnfinished(): Promise<boolean> {
-  if (BRAND_ID !== 'k5') return false
+  if (!TAKES_OVER) return false
   try {
     return await invoke<boolean>('k5_switch_unfinished')
   } catch {

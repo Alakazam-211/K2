@@ -120,6 +120,7 @@ import { applyAppZoomToDocument } from '@/lib/app-zoom'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { K5BridgeHostLazy } from '@/lib/k5-bridge/entry'
 import { applyK2Import } from '@/lib/k5-k2-import-apply'
+import { trashK2WhenRetired } from '@/lib/k5-k2-trash'
 import { useHostSwitchPaints } from './hooks/useHostSwitchPaints'
 
 // The first loads of the stores that come in with the app
@@ -439,6 +440,19 @@ function AppRoot(): React.JSX.Element {
   // join the address book (once each; nothing in any other brand).
   useEffect(() => {
     void applyK2Import().catch((e) => console.warn('[k5] the servers that came over in the switch could not be added:', e))
+  }, [])
+
+  // K5 on a Mac after the switch: K2.app to the Trash once K5's daemon
+  // removed K2's copies (a no-op when nothing is due; the main window only,
+  // so it runs once per start).
+  useEffect(() => {
+    let main = true
+    try {
+      main = getCurrentTauriWindow().label === 'main'
+    } catch {
+      main = false
+    }
+    if (main) void trashK2WhenRetired()
   }, [])
 
   // Both Shift keys together opens Send feedback (Rosson 2026-11-11).

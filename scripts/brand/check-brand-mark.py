@@ -53,10 +53,22 @@ USAGE = "usage: check-brand-mark.py --brand <id> [--app <X.app>]... [--tree <dir
 UNMARKED = frozenset({"frpc", "k2-export", "k2-deckrender", "k2-scenerender"})
 
 
+MARK_LEN = 32  # crates/k2-brand/src/mark.rs MARK_LEN: the whole block
+
+
 def marks(path):
+    """Ids of every whole 32-byte mark block (prefix, id, then ONLY NULs to
+    32 bytes), as crates/k2-brand find_mark_in reads them. The prefix
+    followed by other text (a string elsewhere in the program's data, such
+    as an error message that names the prefix) is not a mark."""
     with open(path, "rb") as f:
         data = f.read()
-    return sorted({m.group(1).decode() for m in MARK.finditer(data)})
+    found = set()
+    for m in MARK.finditer(data):
+        end = m.start() + MARK_LEN
+        if end <= len(data) and data[m.end() - 1:end].strip(b"\x00") == b"":
+            found.add(m.group(1).decode())
+    return sorted(found)
 
 
 def judge(path, found, want):

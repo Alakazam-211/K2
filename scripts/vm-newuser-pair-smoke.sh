@@ -74,6 +74,34 @@ if [ "$(uname -s)" != "Darwin" ] || [ "$(uname -m)" != "arm64" ]; then
 fi
 
 export PATH="/opt/homebrew/bin:/usr/local/bin:${PATH:-}"
+# Never let `tart clone` make room by deleting other VMs. Its automatic
+# pruning removes the least recently used local VMs and caches when free
+# space looks short for the clone's full disk size (though an APFS clone
+# takes almost none): on 2026-12-09 it deleted the base VM k2-gk-test that
+# way. need_disk below is the guard instead (as scripts/rehearsal/k2-k5-vm.sh).
+export TART_NO_AUTO_PRUNE=1
+# Free space (GB) on this Mac before a clone of a local VM, and before one
+# that pulls the OCI base (~25 GB compressed, more unpacked).
+CLONE_FREE_GB=10
+PULL_FREE_GB=50
+free_gb() { /bin/df -g "$HOME" | awk 'NR==2 {print $4}'; }
+need_disk() { # <GB> <what>
+  local have
+  have="$(free_gb)"
+  case "$have" in ''|*[!0-9]*) echo "FATAL: can't read the free disk space on this Mac (df -g $HOME)" >&2; exit 1 ;; esac
+  if [ "$have" -lt "$1" ]; then
+    echo "FATAL: only ${have} GB free on this Mac; $2 needs at least $1 GB. Free some space (tart prune is NOT run for you)." >&2
+    exit 1
+  fi
+  echo "  disk: ${have} GB free"
+}
+# GB a clone from $1 needs: an OCI ref pulls first.
+clone_need_gb() {
+  case "$1" in
+    ghcr.io/*|*/*:*) echo "$PULL_FREE_GB" ;;
+    *) echo "$CLONE_FREE_GB" ;;
+  esac
+}
 if ! command -v tart >/dev/null 2>&1; then
   echo "FATAL: tart not found on PATH." >&2
   echo "       brew tap cirruslabs/cli && brew install cirruslabs/cli/tart" >&2
@@ -207,22 +235,30 @@ case "$BASE" in
   *) tart stop "$BASE" 2>/dev/null || true ;;
 esac
 
+need_disk "$(clone_need_gb "$BASE")" "cloning $BASE"
 if ! tart clone "$BASE" "$VM_NAME" 2>/tmp/tart-clone-err.txt; then
   echo "  clone from $BASE failed — ensuring durable base $LOCAL_BASE from $OCI_DEFAULT ..."
   cat /tmp/tart-clone-err.txt >&2 || true
   tart stop "$LOCAL_BASE" 2>/dev/null || true
   if ! tart list 2>/dev/null | awk '{print $2}' | grep -qx "$LOCAL_BASE"; then
+    need_disk "$PULL_FREE_GB" "pulling $OCI_DEFAULT"
     tart clone "$OCI_DEFAULT" "$LOCAL_BASE"
   fi
   BASE="$LOCAL_BASE"
+  need_disk "$CLONE_FREE_GB" "cloning $BASE"
   tart clone "$BASE" "$VM_NAME"
 fi
 
 # Prefer a durable local base for the next run (faster than OCI pull)
 if ! tart list 2>/dev/null | awk '{print $2}' | grep -qx "$LOCAL_BASE"; then
   if tart list 2>/dev/null | awk '{print $2}' | grep -qx "$VM_NAME"; then
-    echo "  seeding durable base $LOCAL_BASE ..."
-    tart clone "$VM_NAME" "$LOCAL_BASE" 2>/dev/null || true
+    # Optional: skipped (never forced) when the disk is short.
+    if [ "$(free_gb)" -ge "$CLONE_FREE_GB" ] 2>/dev/null; then
+      echo "  seeding durable base $LOCAL_BASE ..."
+      tart clone "$VM_NAME" "$LOCAL_BASE" 2>/dev/null || true
+    else
+      echo "  not seeding $LOCAL_BASE: under ${CLONE_FREE_GB} GB free"
+    fi
   fi
 fi
 

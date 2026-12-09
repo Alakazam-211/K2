@@ -12,9 +12,8 @@
 //! - **`/cli/scheduler-tick`** → `handle_scheduler_fire` — the
 //!   destructive heartbeat path: runs `scheduler_tick` + the
 //!   multi-heartbeat tick, composes each agent's wake prompt,
-//!   and spawns a PTY per agent via `wake_headless::spawn_wake_headless`
-//!   (a v2 daemon PTY session; `use_session_stream` is no longer read
-//!   here). Called by
+//!   and spawns a PTY per agent via
+//!   `wake_headless::spawn_wake_headless`. Called by
 //!   `~/.k2/heartbeat.sh` on launchd's schedule.
 //!
 //! Phase 4 H7 retired Tauri's HTTP listener and pointed every

@@ -105,6 +105,16 @@ pub fn launchd_log_dir_in(user_home: &Path) -> PathBuf {
     user_home.join("Library").join("Logs").join(crate::brand::ids::APP)
 }
 
+/// Make `dir` (and its missing parents) 0700 where it is made; a folder
+/// already there keeps its mode (a home is the owner's alone already).
+pub fn make_private_dir(dir: &Path) -> Result<(), String> {
+    let mut b = fs::DirBuilder::new();
+    b.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
+    b.create(dir).map_err(|e| format!("create {}: {e}", dir.display()))
+}
+
 /// Where a reader looks for the service manager's log `name`:
 /// [`service_log_dir`] first, then the data home (a job file written
 /// before 0.47.3 names the home, and the app keeps a job file whose
@@ -225,6 +235,12 @@ impl DaemonPlist {
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent)
                 .map_err(|e| format!("create {}: {e}", parent.display()))?;
+        }
+        // The logs' folder, made here (0700) rather than by launchd.
+        for log in [&self.stderr_path, &self.stdout_path] {
+            if let Some(dir) = log.parent() {
+                make_private_dir(dir)?;
+            }
         }
         let mut f = fs::File::create(&target)
             .map_err(|e| format!("create {}: {e}", target.display()))?;
@@ -537,6 +553,19 @@ mod tests {
         if cfg!(target_os = "macos") {
             assert_eq!(service_log_dir_in(user), dir, "a Mac's service logs follow the launchd rule");
         }
+    }
+
+    /// The logs' folder is made 0700 by the plist's writer, not by launchd.
+    #[cfg(unix)]
+    #[test]
+    fn the_logs_folder_is_made_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = std::env::temp_dir().join(format!("k5-logs-{}", uuid::Uuid::new_v4()));
+        let dir = base.join("Library/Logs/dev.k5.app");
+        make_private_dir(&dir).unwrap();
+        assert_eq!(fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
+        make_private_dir(&dir).unwrap();
+        fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]

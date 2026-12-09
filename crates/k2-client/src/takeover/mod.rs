@@ -74,6 +74,10 @@ pub const START_NEW: &str = "start-new";
 pub const RELINK_CLI: &str = "relink-cli";
 pub const AWAIT_MARKER: &str = "await-marker";
 
+/// The undos that still run after another undo failed (0.47.3): they give
+/// K2 its job files and its lock back and touch neither home nor flag.
+pub const UNDO_AFTER_FAILURE: [&str; 4] = [RELEASE_HOME, RETIRE_OLD_JOBS, STOP_OLD, QUIT_OLD_APP];
+
 /// The new daemon's argument that undoes a home move (k2-daemon answers
 /// it with L4's `home_rewrite::rollback_home_move`).
 pub const UNDO_HOME_ARG: &str = "--k5-home-undo";
@@ -519,8 +523,10 @@ impl<'a> Takeover<'a> {
     }
 
     /// Reverse every step that began, newest first, then give K2 back
-    /// ([`Takeover::restore_k2`]). Stops at the first undo that fails: the
-    /// earlier steps' undos depend on the later ones (K2's daemon must not
+    /// ([`Takeover::restore_k2`]). After an undo that fails, only
+    /// [`UNDO_AFTER_FAILURE`]'s still run and K2's jobs are loaded again
+    /// ([`Takeover::reload_k2_jobs_after_failure`]); every failure is
+    /// reported. The others depend on the later ones (K2's daemon must not
     /// start again on a home that is still moved). Every undo is
     /// idempotent, so the next try redoes them all from the top. The
     /// journal is removed only when everything was undone.
@@ -540,18 +546,24 @@ impl<'a> Takeover<'a> {
             return UndoEnd::Committed(j);
         }
         for step in j.begun_steps().iter().rev() {
+            // 0.47.3 (12-09): after a failed undo, only the steps that give
+            // K2 its job files and its lock back still run (each failure
+            // reported); never the flag's (K2 must not start on a home
+            // that may still be moved) or any other.
+            if !errors.is_empty() && !UNDO_AFTER_FAILURE.contains(&step.as_str()) {
+                continue;
+            }
             let data = j.entry(step).map(|e| e.data.clone()).unwrap_or(Value::Null);
             match self.undo_step(step, &data) {
                 Ok(()) => {}
                 Err(e) if e == COMMITTED_DURING_UNDO => return UndoEnd::Committed(j),
-                Err(e) => {
-                    errors.push(format!("{step}: {e}"));
-                    break;
-                }
+                Err(e) => errors.push(format!("{step}: {e}")),
             }
         }
         if errors.is_empty() {
             errors.extend(self.restore_k2(&j));
+        } else {
+            errors.extend(self.reload_k2_jobs_after_failure(&j));
         }
         if errors.is_empty() {
             if let Err(e) = self.os.remove_file(&self.plan.journal).or_else(|e| if self.os.kind(&self.plan.journal) == Kind::Missing { Ok(()) } else { Err(e) }) {
@@ -561,6 +573,31 @@ impl<'a> Takeover<'a> {
             let _ = j.save(self.os, &self.plan.journal);
         }
         UndoEnd::Undone(errors)
+    }
+
+    /// An undo that stopped part-way (12-09: K2 came back with none of its
+    /// jobs, claude-auth included): K2's jobs that `stop-old` stopped are
+    /// loaded again all the same, so K2's Restore finds them. K2's daemon
+    /// only when its home is a real folder again and K5's daemon is gone
+    /// (the pending flag, still up, makes it exit at its boot until K2's
+    /// Restore). No wait for it to answer. Each failed start is reported.
+    fn reload_k2_jobs_after_failure(&self, j: &Journal) -> Vec<String> {
+        let mut errors = Vec::new();
+        let Some(e) = j.entry(STOP_OLD) else { return errors };
+        let stopped: Vec<String> = match e.data.get("stopped").and_then(Value::as_array) {
+            Some(a) => a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect(),
+            None => self.plan.old_jobs.iter().map(|j| j.label.clone()).collect(),
+        };
+        let daemon_ok = self.os.kind(&self.plan.old_home) == Kind::Dir && !self.plan.new_jobs.first().is_some_and(|d| self.os.job_loaded(&d.label));
+        for (i, job) in self.plan.old_jobs.iter().enumerate() {
+            if !stopped.contains(&job.label) || (i == 0 && !daemon_ok) || self.os.job_loaded(&job.label) || !self.os.job_startable(job) {
+                continue;
+            }
+            if let Err(e) = self.os.job_start(job) {
+                errors.push(format!("start {}: {e}", job.label));
+            }
+        }
+        errors
     }
 
     /// After every step's undo (the pending flag is gone by then): K2's
@@ -987,6 +1024,13 @@ impl<'a> Takeover<'a> {
                     return Err((format!("can't write {}: {e}", daemon.file.display()), data(wrote, false)));
                 }
                 wrote = true;
+            }
+            // The logs' folder, outside both homes, 0700: made here, never
+            // by launchd (it made ~/.k5 on 12-09).
+            if let Some(dir) = &self.plan.new_log_dir {
+                if let Err(e) = self.os.ensure_private_dir(dir) {
+                    return Err((format!("can't make {}: {e}", dir.display()), data(wrote, false)));
+                }
             }
             if let Err(e) = self.os.job_start(daemon) {
                 return Err((format!("can't start {}: {e}", daemon.label), data(wrote, false)));

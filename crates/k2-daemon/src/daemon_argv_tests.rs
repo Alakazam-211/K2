@@ -154,4 +154,5 @@ fn help_lists_this_build_s_modes() {
     assert!(h.contains("--vault-run") && h.contains("--skin-gateway"), "{h}");
     assert_eq!(h.contains("--k5-person-check"), cfg!(k2_bridge_serve), "{h}");
     assert!(!h.contains("--version"), "the print modes are in the help's own lines");
+    assert!(!h.contains("--k5-vault-sweep"), "the undo's internal step is never listed: {h}");
 }

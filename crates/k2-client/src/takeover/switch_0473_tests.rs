@@ -136,6 +136,7 @@ fn with_real_plist(mut p: Plan) -> Plan {
     let own = super::super::plan::OwnIds { bundle_id: "dev.k5.app", launch_agents: &["dev.k5.daemon"], cli_names: &["k5", "k2"], version: "0.47.3" };
     let real = Plan::for_this_mac(Path::new(HOME), Path::new(K5_APP), Path::new(K5_DAEMON), Path::new(K5_CLI), &own).unwrap();
     p.new_daemon_file = real.new_daemon_file;
+    p.new_log_dir = real.new_log_dir;
     p
 }
 
@@ -161,9 +162,25 @@ fn the_real_plists_logs_dont_make_the_new_home_and_the_move_lands() {
             assert!(log.starts_with(format!("{HOME}/Library/Logs/")), "{log:?}");
         }
     }
+    if crate::brand::BRAND_ID != "k2" {
+        assert_eq!(p.new_log_dir.as_deref(), logs[0].parent(), "start-new makes the logs' folder");
+    }
     let os = scene();
+    let log_dir = p.new_log_dir.clone();
     let out = Takeover::new(p, &os, vec![]).run();
     assert!(matches!(out, Outcome::Done(_)), "{out:?}");
+    if let Some(d) = log_dir {
+        assert_eq!(os.node(&d.to_string_lossy()), Some(Node::Dir));
+        // start-new makes it (0700, `ensure_private_dir`) before the job
+        // starts: when it can't, the job never starts.
+        let os = scene();
+        os.fail("private", &d.to_string_lossy());
+        match Takeover::new(with_real_plist(plan()), &os, vec![]).run() {
+            Outcome::RolledBack { step, why } => assert!(step == START_NEW && why.contains("can't make"), "{why}"),
+            other => panic!("{other:?}"),
+        }
+        assert!(os.logged("bootstrap dev.k5.daemon").is_none(), "the job never started");
+    }
     assert_eq!(os.node(NEW), Some(Node::Dir), "the home moved");
     assert_eq!(os.node(OLD), Some(Node::Link(NEW.into())));
     for log in &logs {
@@ -308,4 +325,44 @@ fn without_the_daemons_sweep_each_vault_item_is_named_and_the_rest_still_goes() 
     assert_eq!(r.k5_items(CONNECT), 0, "the sweep went on past the vault's failures");
     assert_eq!(r.k5_items(VAULT), 4);
     assert!(os.node(JOURNAL).is_some(), "the journal is kept for the next launch");
+    // 12-09: K2 came back with none of its jobs. Now its job files are
+    // back and all four are loaded even though the undo stopped; the flag
+    // stays up (K2's Restore decides).
+    for l in K2_JOBS {
+        assert!(matches!(os.node(&format!("{AGENTS}/{l}.plist")), Some(Node::File(_))), "{l}'s job file is back");
+        assert!(os.job_loaded(l), "{l} loaded after the failed undo");
+    }
+    assert!(!os.job_loaded("dev.k5.daemon"));
+    assert!(os.kind(Path::new(FLAG_OLD)) != Kind::Missing, "the flag keeps K2 off until its Restore");
+}
+
+/// An undo step that fails early (the home move's undo, here) no longer
+/// stops the rest: K2's job files come back and its jobs load (not K2's
+/// daemon while K5's runs or the home isn't a real folder), every failed
+/// step is reported, and the flag's undo (the sweep, the flag) never runs
+/// after a failure.
+#[test]
+fn an_early_failed_undo_still_gives_k2_its_jobs_and_reports_every_failure() {
+    let os = mac_scene();
+    os.never_ready.borrow_mut().insert("dev.k5.daemon".into());
+    // The home move's undo fails (the home stays moved), and so does
+    // putting claude-auth's job file back.
+    os.fail("run", "k5-daemon");
+    os.fail("rename", "progress.json.d/dev.k2.claude-auth");
+    let r = Run::new();
+    let out = run_with_handover(&os, with_real_plist(mac_plan()), &r, true);
+    let Outcome::RollbackIncomplete { undo_errors, .. } = &out else { panic!("{out:?}") };
+    let all = undo_errors.join("\n");
+    assert!(all.contains(&format!("{START_NEW}: undo the home move")), "{all}");
+    assert!(all.contains(&format!("{RETIRE_OLD_JOBS}: move dev.k2.claude-auth back")), "both failed steps reported: {all}");
+    assert_eq!(os.node(OLD), Some(Node::Link(NEW.into())), "the home is still moved");
+    for l in ["dev.k2.menubar", "dev.k2.deskd"] {
+        assert!(matches!(os.node(&format!("{AGENTS}/{l}.plist")), Some(Node::File(_))), "{l}'s job file is back");
+        assert!(os.job_loaded(l), "{l} loaded after the failed undo");
+    }
+    assert!(!os.job_loaded("dev.k2.daemon"), "never K2's daemon on a home that is still moved");
+    assert!(!os.job_loaded("dev.k2.claude-auth"), "its job file couldn't be put back");
+    assert!(!os.job_loaded("dev.k5.daemon"));
+    assert_eq!(r.k5_items(VAULT), 4, "no sweep after a failed undo");
+    assert!(os.kind(Path::new(FLAG_OLD)) != Kind::Missing);
 }

@@ -388,7 +388,7 @@ pub fn vault_sweep_main() -> i32 {
         return 1;
     };
     let kc = k2_core::k5_bridge::mac::keychain::MacKeychain;
-    match vault_sweep(&user_home, &kc, k2_core::brand::ids::KEYCHAIN_VAULT) {
+    match vault_sweep(&user_home, &kc, k2_core::brand::ids::KEYCHAIN_VAULT, own_uid()) {
         Ok(gone) => {
             eprintln!("{VAULT_SWEEP_ARG}: {} item(s) of {} deleted; none left", gone.len(), k2_core::brand::ids::KEYCHAIN_VAULT);
             0
@@ -400,40 +400,136 @@ pub fn vault_sweep_main() -> i32 {
     }
 }
 
-/// [`vault_sweep_main`] over an explicit home and keychain.
-pub fn vault_sweep(user_home: &Path, kc: &dyn k2_core::k5_bridge::keychain::Keychain, vault: &str) -> Result<Vec<String>, String> {
-    if k2_core::k5_bridge::receive::committed_in(user_home) {
-        return Err("K5 has committed (the marker, or the import record stored): its vault items are its own".into());
+/// [`vault_sweep_main`] over an explicit home, keychain and user id.
+pub fn vault_sweep(user_home: &Path, kc: &dyn k2_core::k5_bridge::keychain::Keychain, vault: &str, uid: u32) -> Result<Vec<String>, String> {
+    if let Some(why) = vault_sweep_refusal(user_home, uid) {
+        return Err(format!("{why}; nothing was deleted"));
     }
     k2_core::k5_bridge::receive::delete_k5_vault_items(kc, vault)
+}
+
+/// Why the vault sweep must not run (the Steward, 12-09): only while K5's
+/// takeover is being undone. A K5 that never switched (a fresh install, or
+/// K5 on its own ~/.k5 beside an idle K2) holds its LIVE vault key under
+/// the same names, and any program of this user can start this binary.
+/// So, all of:
+/// - K5's takeover progress record in its journal folder, and the commit
+///   veto (`undo-begun`) beside it: the engine's undo is running;
+/// - [`undo_refusal`]'s facts: no commit marker or stored import record,
+///   no move journal at `done` in either home;
+/// - the handoff file doesn't say `committed` (or can't be read);
+/// - `~/.k5` is not a home: missing, or a real folder holding nothing
+///   (the home move's undo renamed it back first).
+pub fn vault_sweep_refusal(user_home: &Path, uid: u32) -> Option<String> {
+    use k2_core::k5_bridge::handoff::{self, Handoff, State};
+    let Some(dir) = handoff::journal_dir(user_home) else { return Some("no journal folder on this system".into()) };
+    let is_file = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_file());
+    if !is_file(&dir.join(k2_core::takeover::plan::JOURNAL_FILE)) {
+        return Some("no K5 takeover is in progress (no progress record): K5's vault items are its own".into());
+    }
+    if !is_file(&dir.join(k2_core::takeover::commit_gate::VETO_FILE)) {
+        return Some("no undo of K5's takeover has begun (no commit veto)".into());
+    }
+    if let Some(why) = undo_refusal(user_home) {
+        return Some(why);
+    }
+    match handoff::read(user_home, uid) {
+        Handoff::Present { state: State::Committed, .. } => return Some("the handoff file says committed".into()),
+        Handoff::Unreadable(e) => return Some(format!("the handoff file can't be read ({e})")),
+        Handoff::Absent | Handoff::Present { .. } => {}
+    }
+    let k5 = k2_core::paths::k5_home_in(user_home);
+    match std::fs::symlink_metadata(&k5) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Ok(m) if m.is_dir() && !m.file_type().is_symlink() && k2_core::home_move::is_unused_leftover(&k5) => None,
+        Ok(_) => Some(format!("{} holds a home (or isn't a plain folder)", k5.display())),
+        Err(e) => Some(format!("can't look at {} ({e})", k5.display())),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// 0.47.3: the undo's vault sweep in K5's daemon deletes every
-    /// `dev.k5.vault` item, and none once K5 has committed.
-    #[test]
-    fn the_daemons_vault_sweep_deletes_every_item_and_none_after_a_commit() {
-        use k2_core::k5_bridge::keychain::MemKeychain;
-        let h = home();
-        let kc = MemKeychain::new();
+    fn vault_items() -> k2_core::k5_bridge::keychain::MemKeychain {
+        let kc = k2_core::k5_bridge::keychain::MemKeychain::new();
         for a in k2_core::k5_bridge::receive::VAULT_WRITE_ORDER {
             kc.put_own("v", a, b"x");
         }
         kc.put_own("other", "kek", b"y");
+        kc
+    }
+
+    /// The journal folder (0700, as the engine makes it) with K5's progress
+    /// record, and the commit veto when `veto`.
+    fn undo_running(h: &Path, veto: bool) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = k2_core::k5_bridge::handoff::journal_dir(h).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::write(dir.join(k2_core::takeover::plan::JOURNAL_FILE), b"{}").unwrap();
+        if veto {
+            std::fs::write(dir.join(k2_core::takeover::commit_gate::VETO_FILE), b"").unwrap();
+        }
+        dir
+    }
+
+    fn refused(h: &Path, kc: &k2_core::k5_bridge::keychain::MemKeychain, what: &str, why: &str) {
+        let e = vault_sweep(h, kc, "v", own_uid()).expect_err(what);
+        assert!(e.contains(why) && e.contains("nothing was deleted"), "{what}: {e}");
+        assert_eq!(kc.len(), 5, "{what}: every item intact");
+    }
+
+    /// The Steward's MUST (12-09): the sweep runs only while K5's takeover
+    /// is being undone. A fresh K5 (no progress record) keeps its live
+    /// vault key; so does one with no undo begun, a commit, a move journal
+    /// at `done` in either home, a handoff file saying committed, or a
+    /// `~/.k5` that holds a home.
+    #[test]
+    fn the_vault_sweep_refuses_unless_an_undo_of_the_takeover_runs() {
+        use k2_core::home_move::{write_record, MoveRecord, Phase};
+        let kc = vault_items();
+        // A fresh K5 on its own ~/.k5 (nothing of a takeover).
+        let h = home();
+        std::fs::create_dir_all(k2_core::paths::k5_home_in(&h)).unwrap();
+        std::fs::write(k2_core::paths::k5_home_in(&h).join("k2.db"), b"live").unwrap();
+        refused(&h, &kc, "fresh K5", "no K5 takeover is in progress");
+        std::fs::remove_dir_all(k2_core::paths::k5_home_in(&h)).unwrap();
+        // A progress record but no undo.
+        let dir = undo_running(&h, false);
+        refused(&h, &kc, "no veto", "no undo of K5's takeover has begun");
+        undo_running(&h, true);
+        // A commit marker.
         let k5 = k2_core::paths::k5_home_in(&h);
         std::fs::create_dir_all(&k5).unwrap();
         std::fs::write(k5.join(k2_core::takeover_marker::MARKER_FILE), b"{}").unwrap();
-        assert!(vault_sweep(&h, &kc, "v").unwrap_err().contains("committed"));
-        assert_eq!(kc.len(), 5, "nothing deleted after the commit");
-        std::fs::remove_file(k5.join(k2_core::takeover_marker::MARKER_FILE)).unwrap();
-        let mut gone = vault_sweep(&h, &kc, "v").unwrap();
+        refused(&h, &kc, "marker", "K5 has committed");
+        std::fs::remove_dir_all(&k5).unwrap();
+        // A move journal at done, in either home.
+        for home_dir in [k5.clone(), h.join(".k2")] {
+            std::fs::create_dir_all(&home_dir).unwrap();
+            let rec = MoveRecord { schema: 1, phase: Phase::Done, from: h.join(".k2"), to: k5.clone(), by: "t".into(), started_ms: 1, updated_ms: 1, fresh: false };
+            write_record(&home_dir, &rec).unwrap();
+            refused(&h, &kc, "move journal done", "is done");
+            std::fs::remove_file(k2_core::home_move::journal_path(&home_dir)).unwrap();
+        }
+        std::fs::remove_dir_all(&k5).unwrap();
+        // The handoff file says committed.
+        k2_core::k5_bridge::handoff::write_state(&dir, k2_core::k5_bridge::handoff::State::Committed, None).unwrap();
+        refused(&h, &kc, "handoff committed", "the handoff file says committed");
+        k2_core::k5_bridge::handoff::write_state(&dir, k2_core::k5_bridge::handoff::State::Serving, None).unwrap();
+        // ~/.k5 holds a home (a database with bytes in it).
+        std::fs::create_dir_all(&k5).unwrap();
+        std::fs::write(k5.join("k2.db"), b"live").unwrap();
+        refused(&h, &kc, "~/.k5 a home", "holds a home");
+        std::fs::remove_dir_all(&k5).unwrap();
+        // The undo is running and nothing of K5's is live: every vault item goes.
+        let mut gone = vault_sweep(&h, &kc, "v", own_uid()).unwrap();
         gone.sort();
         assert_eq!(gone, vec!["anchor", "k2-retire", "kek", "kek.next"]);
         assert_eq!(kc.len(), 1);
-        assert!(kc.has("other", "kek"));
+        assert!(kc.has("other", "kek"), "another service's item stays");
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::remove_dir_all(&h).unwrap();
     }
 

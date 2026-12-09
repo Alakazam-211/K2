@@ -11,6 +11,23 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
+/// 0.47.3, through the real process path: K5's app runs the daemon with
+/// `--k5-vault-sweep` (`takeover::entry::run_vault_sweep`, the undo's
+/// call). With no undo of a K5 takeover running here it refuses (exit 1),
+/// says why, and deletes nothing: it refuses before it opens the keychain.
+/// The user record's real home is read, so a machine with a K5 takeover
+/// in progress fails this test loudly instead of running it.
+#[cfg(all(target_os = "macos", k2_bridge_receive))]
+#[test]
+fn the_apps_vault_sweep_runs_the_daemon_which_refuses_without_an_undo() {
+    let home = k2_core::k5_bridge::real_home::real_user_home().expect("a user record");
+    let journal = k2_core::k5_bridge::handoff::journal_dir(&home).expect("a journal folder").join(k2_core::takeover::plan::JOURNAL_FILE);
+    assert!(std::fs::symlink_metadata(&journal).is_err(), "a K5 takeover is in progress on this machine ({}): run this on a compute node", journal.display());
+    let e = k2_core::takeover::entry::run_vault_sweep(Path::new(env!("CARGO_BIN_EXE_k2-daemon"))).expect_err("refused");
+    assert!(e.contains("(exit 1)"), "{e}");
+    assert!(e.contains("no K5 takeover is in progress") && e.contains("nothing was deleted"), "{e}");
+}
+
 struct Home(PathBuf);
 
 impl Home {

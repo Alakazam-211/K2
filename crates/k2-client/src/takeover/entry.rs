@@ -270,7 +270,7 @@ fn with_mac_handover<R>(ctx: &FirstLaunch<'_>, f: impl FnOnce(Vec<&dyn HandStep>
 /// `<daemon> --k5-vault-sweep` (`super::VAULT_SWEEP_ARG`): K5's daemon
 /// deletes every K5 vault item; exit 0 means none is left.
 #[cfg(target_os = "macos")]
-fn run_vault_sweep(daemon: &Path) -> Result<(), String> {
+pub fn run_vault_sweep(daemon: &Path) -> Result<(), String> {
     let out = crate::bg_proc::command(daemon).arg(super::VAULT_SWEEP_ARG).output().map_err(|e| format!("run {}: {e}", daemon.display()))?;
     if out.status.success() {
         return Ok(());

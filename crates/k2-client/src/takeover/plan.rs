@@ -89,6 +89,10 @@ pub struct Plan {
     /// `start-new` and removed by its undo. `None`: the job needs no file
     /// or the caller wrote it.
     pub new_daemon_file: Option<Vec<u8>>,
+    /// The folder the new job's logs go to, outside both homes: made 0700
+    /// by `start-new` before the job starts, never left to launchd (0.47.3).
+    /// `None`: the job logs elsewhere (the journal).
+    pub new_log_dir: Option<PathBuf>,
     pub cli_links: Vec<CliLink>,
     /// The progress record, in K5's journal folder: outside both homes,
     /// so it survives a move in either direction.
@@ -158,10 +162,14 @@ impl Plan {
     pub fn for_this_mac(user_home: &Path, new_app: &Path, owner_binary: &Path, cli_target: &Path, own: &OwnIds<'_>) -> Option<Plan> {
         let agents = user_home.join("Library").join("LaunchAgents");
         let job = |label: &str| Job { label: label.to_string(), file: agents.join(format!("{label}.plist")) };
+        let (old_home, new_home) = (user_home.join(predecessor::HOME_DIR), crate::paths::k5_home_in(user_home));
+        let log_dir = crate::wake::launchd_log_dir_in(user_home);
         Some(Plan {
             user_home: user_home.to_path_buf(),
-            old_home: user_home.join(predecessor::HOME_DIR),
-            new_home: crate::paths::k5_home_in(user_home),
+            // Made by start-new only when it's outside both homes.
+            new_log_dir: (!log_dir.starts_with(&old_home) && !log_dir.starts_with(&new_home)).then(|| log_dir.clone()),
+            old_home,
+            new_home,
             old_app: Some(PathBuf::from(predecessor::APP_PATH)),
             new_app: new_app.to_path_buf(),
             old_jobs: predecessor::LAUNCH_AGENTS.iter().map(|l| job(l)).collect(),
@@ -172,7 +180,7 @@ impl Plan {
             // opens them at the spawn, before K5's daemon moves the home,
             // and a log under ~/.k5 made the move refuse (0.47.2, 12-09).
             new_daemon_file: Some(
-                crate::wake::DaemonPlist::canonical_logs_in(owner_binary.to_path_buf(), crate::wake::launchd_log_dir_in(user_home)).to_xml().into_bytes(),
+                crate::wake::DaemonPlist::canonical_logs_in(owner_binary.to_path_buf(), log_dir).to_xml().into_bytes(),
             ),
             cli_links: Self::links(user_home, cli_target, own, true),
             journal: crate::k5_bridge::handoff::journal_dir(user_home)?.join(JOURNAL_FILE),
@@ -214,6 +222,7 @@ impl Plan {
             old_jobs: vec![job(predecessor::LINUX_UNIT)],
             new_jobs: vec![job(new_unit)],
             new_daemon_file: Some(new_unit_file),
+            new_log_dir: None,
             cli_links: Self::links(user_home, cli_target, own, false),
             journal: crate::k5_bridge::handoff::journal_dir(user_home)?.join(JOURNAL_FILE),
             owner_binary: owner_binary.to_path_buf(),

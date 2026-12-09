@@ -67,6 +67,7 @@ fn plan() -> Plan {
         old_jobs: vec![job("dev.k2.daemon"), job("dev.k2.menubar"), job("dev.k2.heartbeat")],
         new_jobs: vec![job("dev.k5.daemon")],
         new_daemon_file: Some(b"k5 daemon plist".to_vec()),
+        new_log_dir: None,
         cli_links: vec![
             CliLink { link: format!("{HOME}/.local/bin/k2").into(), target: K5_CLI.into(), create: false, shared: false },
             CliLink { link: format!("{HOME}/.local/bin/k5").into(), target: K5_CLI.into(), create: true, shared: false },

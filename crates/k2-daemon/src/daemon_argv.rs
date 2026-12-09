@@ -113,11 +113,15 @@ pub fn check(raw_args: &[OsString]) -> Result<(), String> {
     ))
 }
 
+/// Modes taken but never listed: internal steps of another program (the
+/// takeover undo's vault sweep, run only by K5's app).
+pub const HIDDEN: &[&str] = &["--k5-vault-sweep"];
+
 /// The modes, for `--help`: one line each, the internal ones marked.
 pub fn help_lines() -> String {
     let mut out = String::new();
     for m in modes() {
-        if matches!(m.arg, "--version" | "-V" | "--help" | "-h") {
+        if matches!(m.arg, "--version" | "-V" | "--help" | "-h") || HIDDEN.contains(&m.arg) {
             continue;
         }
         out.push_str(&format!("  k2-daemon {:<24} {}\n", m.arg, m.what));

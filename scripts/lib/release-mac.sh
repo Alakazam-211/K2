@@ -254,9 +254,14 @@ k2_intel_app_leg() {
     x64_stage="$PROJECT_DIR/$out/standalone-daemon"
     NODE_X64_NOTARY_ID=""
     NODE_X64_NOTARY_COPY="$PROJECT_DIR/$out/node-notary/k2-node-macos-x86_64"
-    echo "  Building the Intel app (cross, $K2_INTEL_TARGET; reusing Step 2 frontend + universal k5-cli)..."
-    K2_MAC_TARGET="$K2_INTEL_TARGET" K2_MAC_SKIP_FRONTEND_BUILD=1 K2_MAC_REUSE_K5_CLI="target/release/k5-universal/k5-cli" \
-        k2_build_mac_binaries "$app" || { echo "FATAL: the Intel app's build failed" >&2; return 1; }
+    if [ -n "${K2_INTEL_COMPUTE_JOB:-}" ] && declare -F k2_intel_compute_collect >/dev/null 2>&1 \
+        && k2_intel_compute_collect "$app"; then
+        echo "  Using unsigned Intel app built on macOS compute (skipping local cross-compile)."
+    else
+        echo "  Building the Intel app (cross, $K2_INTEL_TARGET; reusing Step 2 frontend + universal k5-cli)..."
+        K2_MAC_TARGET="$K2_INTEL_TARGET" K2_MAC_SKIP_FRONTEND_BUILD=1 K2_MAC_REUSE_K5_CLI="target/release/k5-universal/k5-cli" \
+            k2_build_mac_binaries "$app" || { echo "FATAL: the Intel app's build failed" >&2; return 1; }
+    fi
     k2_assert_mac_app_arch "$app" x86_64 || return 1
     echo "  Signing the Intel app..."
     k2_mac_sign_app "$app" "$identity" "$ent" "$dent" || return 1

@@ -590,6 +590,8 @@ cd "$PROJECT_DIR"
 
 # shellcheck source=scripts/lib/release-resume.sh
 source "$PROJECT_DIR/scripts/lib/release-resume.sh"
+# shellcheck source=scripts/lib/release-intel-compute.sh
+source "$PROJECT_DIR/scripts/lib/release-intel-compute.sh"
 K2_BUILD_RECORD="$PROJECT_DIR/$K2RR_RECORD_REL"
 
 # Resume after a successful build+notarize when a later step flakes or a
@@ -1656,6 +1658,7 @@ k2_arch_gate_on_exit() {
     k2_standalone_macos_daemon_kill || true
     k2_windows_bg_kill || true
     k2_step105_kill || true
+    k2_intel_compute_cancel || true
     if k2_compute_on; then
         k2cr_cancel_open || true
         k2ccr_cancel_open || true
@@ -2031,11 +2034,12 @@ if ! grep -qE "^## ${VERSION//./\\.} " WHATS_NEW.md; then
 fi
 echo "  Found '## ${VERSION}' entry. OK to proceed."
 
-# ── Step 1.6c: Linux (K2 Compute) + Windows (AX41) builds (background) ──
+# ── Step 1.6c: Linux (K2 Compute) + Windows (AX41) + Intel Mac (compute) builds ──
 k2dry_step 1.6c "Linux (K2 Compute) + Windows (AX41) builds (submit)"
 _rt_step 1.6c "Linux (K2 Compute) + Windows (AX41) builds (submit)"
 k2_shadow_start
 k2_windows_bg_start
+k2_intel_compute_start
 
 # ── Step 2: Build K2.app + every sidecar binary ──
 k2dry_step 2 "Build K2.app + sidecars"

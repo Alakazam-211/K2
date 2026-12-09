@@ -533,11 +533,14 @@ mod tests {
             &["entity", "scale", "@h:1"],
             &["block", "insert", "DOOR"],
             &["text", "set", "@h:1"],
+            &["layer", "add", "A-NEW"],
+            &["layer", "set", "A-WALL", "--off"],
+            &["layer", "rename", "A-WALL", "A-WALLS"],
         ] {
             assert!(is_edit_verb(&argv(e)), "{e:?}");
         }
-        assert_eq!(EDIT_VERBS.len(), 9, "the pack's nine edit verbs: {EDIT_VERBS:?}");
-        for r in [&["entity", "list"][..], &["entity", "show", "@h:1"], &["entity", "diff", "1"], &["entity", "blame"], &["comment", "--doc"], &[]] {
+        assert_eq!(EDIT_VERBS.len(), 12, "the pack's twelve edit verbs (CAD v0.6.0 adds the layer verbs): {EDIT_VERBS:?}");
+        for r in [&["entity", "list"][..], &["layer", "list"], &["entity", "show", "@h:1"], &["entity", "diff", "1"], &["entity", "blame"], &["comment", "--doc"], &[]] {
             assert!(!is_edit_verb(&argv(r)), "{r:?}");
         }
     }

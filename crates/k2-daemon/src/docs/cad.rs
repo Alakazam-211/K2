@@ -686,9 +686,11 @@ mod tests {
         assert_eq!((&v["error"]["code"], &v["error"]["id"], &v["error"]["exit"]), (&json!("stale_cursor"), &json!("CAD-E013"), &json!(2)), "{v}");
         assert_eq!(cad_refusal(&CadError::new(k2_mpc_cad_model::error::NOT_FOUND, "no", "")).status, "404 Not Found");
         assert_eq!(cad_refusal(&CadError::new(k2_mpc_cad_model::error::USAGE, "no", "")).status, "400 Bad Request");
-        // CAD v0.6.0's find_too_many (CAD-E014, exit 2): built here by its
-        // id, name and exit, so the row holds on the pack before it too.
-        let too_many = k2_mpc_cad_model::error::Code { id: "CAD-E014", name: "find_too_many", exit: 2 };
+        // CAD v0.6.0's find_too_many (CAD-E014, exit 2), the pack's own constant.
+        let too_many = k2_mpc_cad_model::error::FIND_TOO_MANY;
+        assert_eq!((too_many.id, too_many.name, too_many.exit), ("CAD-E014", "find_too_many", 2));
+        // The edit words (edit-words.ts) say a find stops at 10,000.
+        assert_eq!(k2_mpc_cad_model::reads::FIND_ALL_MAX, 10_000, "the pack's --all limit, as the words say it");
         let r = cad_refusal(&CadError::new(too_many, "more than 10000 matches", "narrow with --layer, --kind or --window"));
         assert_eq!(r.status, "400 Bad Request", "{}", r.body);
         let v: Value = serde_json::from_str(&r.body).expect("json");

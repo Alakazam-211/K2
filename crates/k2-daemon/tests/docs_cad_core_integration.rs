@@ -42,7 +42,7 @@ use tokio_tungstenite::tungstenite::Message;
 
 /// The DWG reader's own test builder: a container with the sections it
 /// chooses (no drawing objects), from the pack's tests.
-#[path = "../../../vendor/k2-mpc-cad/crates/dwg/tests/support/mod.rs"]
+#[path = "../../../vendor/k2-mpc-cad/crates/dwg-format/tests/support/mod.rs"]
 #[allow(dead_code, unused_imports)]
 mod dwg_support;
 

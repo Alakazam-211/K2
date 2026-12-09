@@ -773,6 +773,20 @@ pub fn manifest_url_for(version: &str) -> String {
     }
 }
 
+/// The two lines `daemon install` refuses with when a system unit named
+/// like the user unit at `svc_path` is under `root` (`/` for real):
+/// what was found and where, then how it goes away
+/// (`k2_client::system_units`; a package's unit: remove the package).
+/// `None`: no system unit of that name.
+pub fn system_unit_clash(root: &Path, svc_path: &str) -> Option<[String; 2]> {
+    let unit = Path::new(svc_path).file_name()?.to_str()?;
+    let found = k2_client::system_units::system_unit_named(root, unit)?;
+    Some([
+        format!("{CLI} daemon install: {}, so it won't write the user unit {svc_path} beside it (one daemon per name).", found.describe(unit)),
+        format!("  To install here, {}.", found.removal(unit)),
+    ])
+}
+
 /// The systemd user unit the shell writes, for `bin`.
 pub fn unit_text(bin: &str) -> String {
     format!(
@@ -995,6 +1009,16 @@ pub fn run(s: &Settings, words: &[String]) -> Option<Exit> {
             bin_dir = dirname(&exe);
             bin_path = exe;
             existing = Some((scope, unit));
+        }
+    }
+    // 0.47.3 (the Kessel Steward): no unit running, so a user unit would be
+    // written at the end; never one beside a system unit of the same name
+    // (present, masked or unreadable: one daemon per name). Refused here,
+    // before the daemon is downloaded or anything installed. A named difference from
+    // the shell, which writes it.
+    if !mac && !o.no_service && existing.is_none() {
+        if let Some([what, how]) = system_unit_clash(std::path::Path::new("/"), &svc_path) {
+            fail!(Exit::Error; what, how);
         }
     }
 
@@ -1566,6 +1590,51 @@ mod tests {
         if k2_client::brand::OTHER_PRODUCT_FROM.is_some() {
             assert!(k2_client::update_gate::is_other_product("0.47.0"));
         }
+    }
+
+    /// 0.47.3 (the Kessel Steward): `daemon install` refuses a user unit
+    /// beside a system unit of the same name, saying what was found and
+    /// how it goes away; none there, nothing to say.
+    #[cfg(unix)]
+    #[test]
+    fn a_system_unit_of_the_same_name_refuses_the_user_unit() {
+        let root = std::env::temp_dir().join(format!("k5-install-clash-{}-{}", std::process::id(), line!()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let svc = "/home/p/.config/systemd/user/k2-daemon.service";
+        assert_eq!(system_unit_clash(&root, svc), None);
+        let etc = root.join("etc/systemd/system/k2-daemon.service");
+        std::fs::create_dir_all(etc.parent().unwrap()).unwrap();
+        std::fs::write(&etc, b"[Service]\nExecStart=/usr/local/bin/k2-daemon\n").unwrap();
+        let [what, how] = system_unit_clash(&root, svc).expect("a clash");
+        assert_eq!(
+            what,
+            format!("{CLI} daemon install: a system service k2-daemon.service is installed at {}, so it won't write the user unit {svc} beside it (one daemon per name).", etc.display())
+        );
+        assert!(how.starts_with("  To install here, remove it first (sudo systemctl disable --now k2-daemon.service"), "{how}");
+        // A package's masked unit: named as masked, and the package is
+        // what goes.
+        std::fs::remove_file(&etc).unwrap();
+        let pkg = root.join("usr/lib/systemd/system/k2-daemon.service");
+        std::fs::create_dir_all(pkg.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink("/dev/null", &pkg).unwrap();
+        let [what, how] = system_unit_clash(&root, svc).expect("a clash");
+        assert!(what.contains("a masked system service k2-daemon.service is at") && !what.contains("installed"), "{what}");
+        assert!(how.contains("remove the package that owns it") && !how.contains("sudo rm"), "{how}");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// The check runs before the daemon is fetched or anything written, only when no
+    /// running unit was taken over, on Linux, with a service to write.
+    #[test]
+    fn the_system_unit_check_comes_before_any_download() {
+        let src = include_str!("install.rs");
+        let at = src.find("if !mac && !o.no_service && existing.is_none() {").expect("the check");
+        let check = &src[at..at + 220];
+        assert!(check.contains("system_unit_clash(std::path::Path::new(\"/\"), &svc_path)"), "{check}");
+        let after_existing = src.find("existing = Some((scope, unit));").expect("existing");
+        let first_fetch = src[after_existing..].find("fetch").map(|i| i + after_existing).expect("a fetch after");
+        assert!(after_existing < at && at < first_fetch, "the check sits between the unit lookup and the first fetch");
     }
 
     #[test]

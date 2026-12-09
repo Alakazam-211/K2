@@ -324,22 +324,59 @@ pub fn confirmed<R>(password: Option<&[u8]>, check: &dyn Fn(&[u8]) -> Result<(),
 /// 1. No system unit named `unit` under `root` (`/` for real;
 ///    [`super::plan::system_unit_named`]): K5 writes its own user unit of
 ///    that name and never two units for one daemon
-///    ([`super::plan::system_unit_refusal`]).
+///    ([`super::plan::system_unit_refusal`]: what was found, where, and how
+///    it goes away).
 /// 2. `daemon` (the unit's `ExecStart`) and `cli` (what the command's links
-///    run), found beside the app, pass `trust`
-///    ([`crate::bundled_script::require_root_owned`] for real): files only
-///    root can change.
+///    run), found beside the app, resolved to their real paths (links
+///    followed), each pass `trust` ([`crate::bundled_script::require_root_owned`]
+///    for real): files only root can change.
 ///
-/// `Err` is the refusal the screen shows; nothing has been written.
-pub fn linux_preflight(root: &Path, unit: &str, daemon: &Path, cli: &Path, trust: &dyn Fn(&Path) -> Result<(), String>) -> Result<(), String> {
+/// `Ok((daemon, cli))` are the RESOLVED paths, and the only ones the plan
+/// may write (the unit's `ExecStart`, the `~/.local/bin` links): a link in
+/// a folder the person can write would pass the check today and could be
+/// pointed elsewhere tomorrow; the file it resolved to can't be. `Err` is
+/// the refusal the screen shows; nothing has been written.
+pub fn linux_preflight(root: &Path, unit: &str, daemon: &Path, cli: &Path, trust: &dyn Fn(&Path) -> Result<(), String>) -> Result<(PathBuf, PathBuf), String> {
     let product = crate::brand::PRODUCT_NAME;
     if let Some(found) = super::plan::system_unit_named(root, unit) {
         return Err(super::plan::system_unit_refusal(product, unit, &found));
     }
-    for (what, path) in [("daemon", daemon), ("command", cli)] {
-        trust(path).map_err(|why| crate::bundled_script::not_root_owned_refusal(product, what, path, &why))?;
+    let resolve = |what: &str, path: &Path| -> Result<PathBuf, String> {
+        let real = std::fs::canonicalize(path).map_err(|e| crate::bundled_script::not_root_owned_refusal(product, what, path, &format!("it can't be resolved: {e}")))?;
+        trust(&real).map_err(|why| crate::bundled_script::not_root_owned_refusal(product, what, &real, &why))?;
+        Ok(real)
+    };
+    Ok((resolve("daemon", daemon)?, resolve("command", cli)?))
+}
+
+/// The Linux switch's plan for the person whose home is `user_home`, after
+/// [`linux_preflight`] passed on `root` with `trust`: K5's user unit runs
+/// the RESOLVED daemon and the command's links point at the RESOLVED
+/// command. The engine ([`run_on_linux`]) and the launch's recovery
+/// ([`recover_on_linux_at_launch`]) both build it here.
+pub fn linux_plan(user_home: &Path, ctx: &FirstLaunch<'_>, unit: &str, root: &Path, trust: &dyn Fn(&Path) -> Result<(), String>) -> Result<super::plan::Plan, String> {
+    let (daemon, cli) = linux_preflight(root, unit, ctx.this_daemon, ctx.this_cli, trust)?;
+    let names = own_cli_names();
+    let own = own_ids(&names, ctx.version);
+    let body = super::plan::linux_unit(&format!("{} daemon", crate::brand::PRODUCT_NAME), &daemon);
+    super::plan::Plan::for_this_linux(user_home, ctx.this_app, &daemon, &cli, unit, body.into_bytes(), &own).ok_or_else(|| "K5's journal folder can't be named".to_string())
+}
+
+/// Whether the launch's recovery has anything to finish or undo under
+/// `user_home`: a journal there that isn't finished and lists a step (what
+/// `Takeover::recover` acts on). A journal that can't be read counts as
+/// work (the recovery then refuses, as it does). Only then does the
+/// recovery run [`linux_preflight`]: a refusal with nothing to recover
+/// would hold K5's home at every launch.
+pub fn linux_recovery_pending(user_home: &Path, os: &dyn super::os::Os) -> bool {
+    let Some(dir) = crate::k5_bridge::handoff::journal_dir(user_home) else {
+        return false;
+    };
+    match super::journal::Journal::load(os, &dir.join(super::plan::JOURNAL_FILE)) {
+        Ok(None) => false,
+        Ok(Some(j)) => !j.finished && !j.entries.is_empty(),
+        Err(_) => true,
     }
-    Ok(())
 }
 
 /// No serve: on Linux the vault key moves with the home (PRD 15.1). The
@@ -349,17 +386,12 @@ pub fn run_on_linux(ctx: &FirstLaunch<'_>, unit: &str) -> Report {
     if !enabled() {
         return off();
     }
-    if let Err(why) = linux_preflight(Path::new("/"), unit, ctx.this_daemon, ctx.this_cli, &crate::bundled_script::require_root_owned) {
-        return Report { outcome: Outcome::Refused(why), trash: None };
-    }
     let Some(user_home) = crate::k5_bridge::real_home::real_user_home() else {
         return Report { outcome: Outcome::Refused("no user record for this account".into()), trash: None };
     };
-    let names = own_cli_names();
-    let own = own_ids(&names, ctx.version);
-    let body = super::plan::linux_unit(&format!("{} daemon", crate::brand::PRODUCT_NAME), ctx.this_daemon);
-    let Some(plan) = super::plan::Plan::for_this_linux(&user_home, ctx.this_app, ctx.this_daemon, ctx.this_cli, unit, body.into_bytes(), &own) else {
-        return Report { outcome: Outcome::Refused("K5's journal folder can't be named".into()), trash: None };
+    let plan = match linux_plan(&user_home, ctx, unit, Path::new("/"), &crate::bundled_script::require_root_owned) {
+        Ok(p) => p,
+        Err(why) => return Report { outcome: Outcome::Refused(why), trash: None },
     };
     let os = super::real_os::RealOs::new();
     let t = super::Takeover::new(plan, &os, Vec::new());
@@ -368,18 +400,27 @@ pub fn run_on_linux(ctx: &FirstLaunch<'_>, unit: &str) -> Report {
     Report { outcome, trash: None }
 }
 
-/// [`recover_with`] on a Linux desktop (M2).
+/// [`recover_with`] on a Linux desktop (M2). With an unfinished run to
+/// recover ([`linux_recovery_pending`]) the plan passes the same preflight
+/// as the run ([`linux_plan`]); refused, the recovery writes nothing and
+/// answers the refusal (the app holds K5's home and says why).
 #[cfg(target_os = "linux")]
 pub fn recover_on_linux_at_launch(ctx: &FirstLaunch<'_>, unit: &str) -> Option<Report> {
     if !enabled() {
         return None;
     }
     let user_home = crate::k5_bridge::real_home::real_user_home()?;
-    let names = own_cli_names();
-    let own = own_ids(&names, ctx.version);
-    let body = super::plan::linux_unit(&format!("{} daemon", crate::brand::PRODUCT_NAME), ctx.this_daemon);
-    let plan = super::plan::Plan::for_this_linux(&user_home, ctx.this_app, ctx.this_daemon, ctx.this_cli, unit, body.into_bytes(), &own)?;
     let os = super::real_os::RealOs::new();
+    if !linux_recovery_pending(&user_home, &os) {
+        return None;
+    }
+    let plan = match linux_plan(&user_home, ctx, unit, Path::new("/"), &crate::bundled_script::require_root_owned) {
+        Ok(p) => p,
+        Err(why) => {
+            crate::log_debug!("[takeover] recovery at launch refused: {why}");
+            return Some(Report { outcome: Outcome::Refused(why), trash: None });
+        }
+    };
     recover_with(&super::Takeover::new(plan, &os, Vec::new()))
 }
 
@@ -433,46 +474,69 @@ mod tests {
     fn temp_root(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("k5-preflight-{tag}-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&d).unwrap();
-        d
+        std::fs::canonicalize(&d).unwrap()
+    }
+
+    /// A stand-in install under `r`: the daemon and the command as files.
+    fn installed(r: &Path) -> (PathBuf, PathBuf) {
+        let daemon = r.join("usr/bin/k2-daemon");
+        let cli = r.join("usr/lib/K5/_up_/cli/k2");
+        for p in [&daemon, &cli] {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, b"x").unwrap();
+        }
+        (daemon, cli)
     }
 
     /// The Steward's name clash (0.47.3): a system unit of K5's unit's name
-    /// in any of systemd's system folders (a file, a link, a masked one)
-    /// refuses the switch before anything else is looked at; the same name
-    /// as a user unit (the packages' /usr/lib/systemd/user) doesn't.
+    /// in any of systemd's system folders (present, masked, unreadable)
+    /// refuses the switch before anything else is looked at, saying what
+    /// was found and where; the same name as a user unit doesn't.
     #[test]
     fn a_system_unit_of_the_same_name_refuses_the_linux_switch() {
         use std::cell::Cell;
         let unit = "k2-daemon.service";
-        let (daemon, cli) = (Path::new("/usr/bin/k2-daemon"), Path::new("/usr/lib/K5/_up_/cli/k2"));
         let trusted = Cell::new(0u32);
         let trust = |_: &Path| -> Result<(), String> {
             trusted.set(trusted.get() + 1);
             Ok(())
         };
         let r = temp_root("none");
+        let (daemon, cli) = installed(&r);
         std::fs::create_dir_all(r.join("usr/lib/systemd/user")).unwrap();
         std::fs::write(r.join("usr/lib/systemd/user").join(unit), b"[Unit]\n").unwrap();
         assert_eq!(super::super::plan::system_unit_named(&r, unit), None, "a user unit is not a system unit");
-        assert_eq!(linux_preflight(&r, unit, daemon, cli, &trust), Ok(()));
+        assert_eq!(linux_preflight(&r, unit, &daemon, &cli, &trust), Ok((daemon.clone(), cli.clone())));
         assert_eq!(trusted.get(), 2, "the daemon and the command are both checked");
         std::fs::remove_dir_all(&r).unwrap();
 
+        let product = crate::brand::PRODUCT_NAME;
         for dir in super::super::plan::SYSTEM_UNIT_DIRS {
-            for link in [false, true] {
+            for kind in ["present", "masked", "unreadable"] {
                 let r = temp_root("clash");
+                let (daemon, cli) = installed(&r);
                 let found = r.join(dir).join(unit);
                 std::fs::create_dir_all(found.parent().unwrap()).unwrap();
-                if link {
-                    std::os::unix::fs::symlink("/dev/null", &found).unwrap();
-                } else {
-                    std::fs::write(&found, b"[Service]\nExecStart=/usr/local/bin/k2-daemon\n").unwrap();
+                match kind {
+                    "present" => std::fs::write(&found, b"[Service]\nExecStart=/usr/local/bin/k2-daemon\n").unwrap(),
+                    "masked" => std::os::unix::fs::symlink("/dev/null", &found).unwrap(),
+                    _ => std::os::unix::fs::symlink(r.join("gone"), &found).unwrap(),
                 }
                 trusted.set(0);
-                let e = linux_preflight(&r, unit, daemon, cli, &trust).unwrap_err();
-                assert_eq!(e, super::super::plan::system_unit_refusal(crate::brand::PRODUCT_NAME, unit, &found), "{dir}");
-                assert!(e.contains("system service k2-daemon.service") && e.contains(&found.display().to_string()) && e.contains("one daemon only"), "{e}");
-                assert_eq!(trusted.get(), 0, "{dir}: refused before anything else");
+                let e = linux_preflight(&r, unit, &daemon, &cli, &trust).unwrap_err();
+                let seen = super::super::plan::system_unit_named(&r, unit).expect("found");
+                assert_eq!(e, super::super::plan::system_unit_refusal(product, unit, &seen), "{dir} {kind}");
+                assert!(e.contains(&found.display().to_string()) && e.contains("one daemon per name"), "{e}");
+                assert!(!e.contains("runs its daemon"), "{e}");
+                match kind {
+                    "present" => assert!(e.starts_with("a system service k2-daemon.service is installed at ") && e.contains("A server moves to"), "{e}"),
+                    "masked" => assert!(e.starts_with("a masked system service k2-daemon.service is at ") && !e.contains("installed") && !e.contains("A server moves to"), "{e}"),
+                    _ => assert!(e.contains("can't be read") && e.contains("may be installed there") && !e.contains("A server moves to"), "{e}"),
+                }
+                if dir.starts_with("usr/lib/") || dir.starts_with("lib/") {
+                    assert!(e.contains("remove the package that owns it") && !e.contains("sudo rm"), "{dir} {kind}: {e}");
+                }
+                assert_eq!(trusted.get(), 0, "{dir} {kind}: refused before anything else");
                 std::fs::remove_dir_all(&r).unwrap();
             }
         }
@@ -483,25 +547,115 @@ mod tests {
     #[test]
     fn an_untrusted_daemon_or_command_refuses_the_linux_switch() {
         let r = temp_root("trust");
+        let (daemon, cli) = installed(&r);
         let unit = "k2-daemon.service";
-        let (daemon, cli) = (Path::new("/home/p/k2-daemon"), Path::new("/usr/lib/K5/_up_/cli/k2"));
-        let untrusted = |bad: &'static Path| move |p: &Path| if p == bad { Err(format!("{} is owned by uid 1000, not root", p.display())) } else { Ok(()) };
-        let e = linux_preflight(&r, unit, daemon, cli, &untrusted(Path::new("/home/p/k2-daemon"))).unwrap_err();
-        assert_eq!(e, crate::bundled_script::not_root_owned_refusal(crate::brand::PRODUCT_NAME, "daemon", daemon, "/home/p/k2-daemon is owned by uid 1000, not root"));
-        let e = linux_preflight(&r, unit, daemon, cli, &untrusted(Path::new("/usr/lib/K5/_up_/cli/k2"))).unwrap_err();
-        assert!(e.contains("its command at /usr/lib/K5/_up_/cli/k2"), "{e}");
+        let untrusted = |bad: PathBuf| move |p: &Path| if p == bad { Err(format!("{} is owned by uid 1000, not root", p.display())) } else { Ok(()) };
+        let e = linux_preflight(&r, unit, &daemon, &cli, &untrusted(daemon.clone())).unwrap_err();
+        assert_eq!(e, crate::bundled_script::not_root_owned_refusal(crate::brand::PRODUCT_NAME, "daemon", &daemon, &format!("{} is owned by uid 1000, not root", daemon.display())));
+        let e = linux_preflight(&r, unit, &daemon, &cli, &untrusted(cli.clone())).unwrap_err();
+        assert!(e.contains(&format!("its command at {}", cli.display())), "{e}");
+        let e = linux_preflight(&r, unit, &r.join("usr/bin/missing"), &cli, &|_| Ok(())).unwrap_err();
+        assert!(e.contains("its daemon at") && e.contains("it can't be resolved"), "{e}");
         std::fs::remove_dir_all(&r).unwrap();
     }
 
-    /// The app's Linux engine runs the preflight on `/` with the real
-    /// root-owned check before it builds the plan (which writes the unit).
+    /// The Steward (0.47.3): the unit's ExecStart and the command's links
+    /// name the RESOLVED files, never the links that were found. A link in
+    /// a folder the person can write passes today and could be pointed
+    /// elsewhere tomorrow; the plan never names it.
     #[test]
-    fn the_linux_engine_runs_the_preflight_before_the_plan() {
+    fn the_plan_writes_the_resolved_daemon_and_command_never_a_link() {
+        let r = temp_root("canonical");
+        let (real_daemon, real_cli) = installed(&r);
+        let writable = r.join("home/p/apps");
+        std::fs::create_dir_all(&writable).unwrap();
+        let link_daemon = writable.join("k2-daemon");
+        let link_cli = writable.join("k2");
+        std::os::unix::fs::symlink(&real_daemon, &link_daemon).unwrap();
+        std::os::unix::fs::symlink(&real_cli, &link_cli).unwrap();
+        // Trust only what is under usr/ (the stand-in for root's folders).
+        let usr = r.join("usr");
+        let checked = std::cell::RefCell::new(Vec::new());
+        let trust = |p: &Path| -> Result<(), String> {
+            checked.borrow_mut().push(p.to_path_buf());
+            if p.starts_with(&usr) {
+                Ok(())
+            } else {
+                Err(format!("{} is not root's", p.display()))
+            }
+        };
+        let unit = "k2-daemon.service";
+        let (d, c) = linux_preflight(&r, unit, &link_daemon, &link_cli, &trust).expect("the links resolve into root's folders");
+        assert_eq!((d, c), (real_daemon.clone(), real_cli.clone()));
+        assert_eq!(*checked.borrow(), vec![real_daemon.clone(), real_cli.clone()], "the resolved files are what is checked");
+
+        let home = r.join("home/p");
+        let app = r.join("usr/bin/k5-app");
+        std::fs::write(&app, b"x").unwrap();
+        let ctx = FirstLaunch { this_app: &app, this_daemon: &link_daemon, this_cli: &link_cli, version: "0.47.3" };
+        let plan = linux_plan(&home, &ctx, unit, &r, &trust).expect("plan");
+        assert_eq!(plan.owner_binary, real_daemon);
+        let body = String::from_utf8(plan.new_daemon_file.clone().expect("the unit")).unwrap();
+        assert!(body.contains(&format!("ExecStart=\"{}\"", real_daemon.display())), "{body}");
+        assert!(!body.contains(&writable.display().to_string()), "the unit never names the link: {body}");
+        assert!(!plan.cli_links.is_empty());
+        for l in &plan.cli_links {
+            assert_eq!(l.target, real_cli, "{l:?}");
+        }
+        // A link that resolves outside root's folders is refused, naming
+        // the file it resolved to.
+        let elsewhere = r.join("home/p/evil-daemon");
+        std::fs::write(&elsewhere, b"x").unwrap();
+        std::fs::remove_file(&link_daemon).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &link_daemon).unwrap();
+        let e = linux_plan(&home, &ctx, unit, &r, &trust).unwrap_err();
+        assert!(e.contains(&format!("its daemon at {}", elsewhere.display())) && e.contains("is not root's"), "{e}");
+        std::fs::remove_dir_all(&r).unwrap();
+    }
+
+    /// The launch's recovery runs the preflight only with an unfinished run
+    /// to recover: no journal, a finished one or one with no step is
+    /// nothing; one that lists a step, or can't be read, is work.
+    #[test]
+    fn the_recovery_preflights_only_an_unfinished_run() {
+        use super::super::journal::{Entry, Journal, State};
+        let home = temp_root("recovery");
+        let os = super::super::real_os::RealOs::new();
+        assert!(!linux_recovery_pending(&home, &os), "no journal");
+        let path = crate::k5_bridge::handoff::journal_dir(&home).unwrap().join(super::super::plan::JOURNAL_FILE);
+        let mut j = Journal::new(1);
+        j.save(&os, &path).unwrap();
+        assert!(!linux_recovery_pending(&home, &os), "no step");
+        j.entries.push(Entry { step: "pending-flag".into(), state: State::Done, at: 1, detail: String::new(), data: serde_json::Value::Null });
+        j.save(&os, &path).unwrap();
+        assert!(linux_recovery_pending(&home, &os), "a step to undo");
+        j.finished = true;
+        j.save(&os, &path).unwrap();
+        assert!(!linux_recovery_pending(&home, &os), "finished");
+        std::fs::write(&path, b"not json").unwrap();
+        assert!(linux_recovery_pending(&home, &os), "unreadable counts as work");
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    /// The app's Linux engine and the launch's recovery build the plan
+    /// through the preflight on `/` with the real root-owned check; the
+    /// recovery only with an unfinished run.
+    #[test]
+    fn the_linux_engine_and_recovery_plan_through_the_preflight() {
         let src = include_str!("entry.rs");
-        let run = &src[src.find("pub fn run_on_linux(").expect("run_on_linux")..];
-        let run = &run[..run.find("\n}\n").expect("its end")];
-        let pre = run.find("linux_preflight(Path::new(\"/\"), unit, ctx.this_daemon, ctx.this_cli, &crate::bundled_script::require_root_owned)").expect("the preflight");
-        assert!(pre < run.find("Plan::for_this_linux(").expect("the plan"));
+        let body = |name: &str| {
+            let f = &src[src.find(name).unwrap_or_else(|| panic!("{name}"))..];
+            f[..f.find("\n}\n").expect("its end")].to_string()
+        };
+        let want = "linux_plan(&user_home, ctx, unit, Path::new(\"/\"), &crate::bundled_script::require_root_owned)";
+        let run = body("pub fn run_on_linux(");
+        assert!(run.contains(want) && !run.contains("Plan::for_this_linux("), "{run}");
+        let rec = body("pub fn recover_on_linux_at_launch(");
+        let pending = rec.find("linux_recovery_pending(&user_home, &os)").expect("the pending check");
+        assert!(pending < rec.find(want).expect("the preflight") && !rec.contains("Plan::for_this_linux("), "{rec}");
+        let plan = body("pub fn linux_plan(");
+        assert!(plan.find("linux_preflight(").expect("preflight") < plan.find("Plan::for_this_linux(").expect("plan"));
+        assert!(plan.contains("linux_unit(") && plan.contains("&daemon") && plan.contains("&cli"), "{plan}");
     }
 
     #[test]

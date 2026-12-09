@@ -19,6 +19,13 @@
 //!   - `POST /cli/daemon/update/apply`  → back up the running binary,
 //!     spawn a DETACHED swap/rollback helper, then trigger the P0
 //!     graceful shutdown so the supervisor respawns the NEW binary.
+//!     **409 `wrong_brand`** (0.47.3, `crate::update_brand`): the staged
+//!     file doesn't carry this build's brand mark (another brand's, or
+//!     none). The job fails with it (`phase: failed`, the refusal as its
+//!     `error`), so another apply on it answers 400 "not staged"; the
+//!     answer's `hint` says to start a new update. The download stage
+//!     refuses the same at `update/start` (the job fails, `error` names
+//!     both brands).
 //!
 //! ── Shape A (macOS `.app`-bundle swap into /Applications) is a
 //!    DOCUMENTED FOLLOW-UP, not built here. See `swap_shape_a_followup`. ──
@@ -1390,11 +1397,20 @@ pub fn prepare_apply(job_id: &str) -> Result<ApplyPlan, CliResponse> {
     // 0.47.3: the staged file is this build's brand (checked at download;
     // again here, from the file about to be swapped in: the stage folder
     // is under the home, which agents can write). `crate::update_brand`.
+    // The job fails with it: a staged file that isn't this build's brand is
+    // never applied, so another apply answers "not staged" and a new
+    // update/start stages a fresh download.
     if let Err(e) = crate::update_brand::check_file("the staged daemon", &staged_path) {
+        fail_job(job_id, e.clone());
         return Err(CliResponse {
             status: "409 Conflict",
             content_type: "application/json",
-            body: serde_json::json!({ "error": e, "code": "wrong_brand" }).to_string(),
+            body: serde_json::json!({
+                "error": e,
+                "code": "wrong_brand",
+                "hint": "this update job has failed; start a new update (POST /cli/daemon/update/start)",
+            })
+            .to_string(),
         });
     }
     // Rollback guard again at apply: a staged job never swaps in an older or
@@ -3401,6 +3417,12 @@ mod tests {
             let msg = v["error"].as_str().expect("error");
             assert!(msg.starts_with("the staged daemon refused: ") && msg.contains(&want), "{what}: {msg}");
             assert!(msg.contains(&format!("this daemon is brand {}", k2_core::brand::BRAND_ID)), "{what}: {msg}");
+            assert!(v["hint"].as_str().expect("hint").contains("start a new update"), "{what}: {v}");
+            // The job failed with it: no 409 again, a plain "not staged".
+            let job = get_job(&id).expect("job");
+            assert_eq!((job.phase, job.error.as_deref()), (Phase::Failed, Some(msg)), "{what}");
+            let again = prepare_apply(&id).err().unwrap_or_else(|| panic!("{what}: planned the second time"));
+            assert!(again.status.starts_with("400") && again.body.contains("not 'staged'"), "{what}: {} {}", again.status, again.body);
         }
         std::fs::write(&staged, own_brand_bin(b"#!fake binary")).expect("write staged");
         let id = create_job("0.46.999");
@@ -4240,7 +4262,7 @@ mod tests {
         std::fs::create_dir_all(dir.join("job")).unwrap();
         std::fs::write(dir.join("bin/k2-daemon"), b"daemon").unwrap();
         std::fs::write(dir.join("bin/k5-cli"), b"old k5").unwrap();
-        std::fs::write(dir.join("job/k5-cli"), b"new k5").unwrap();
+        std::fs::write(dir.join("job/k5-cli"), own_brand_bin(b"new k5")).unwrap();
         let plan_with = |staged: Option<PathBuf>| {
             let id = create_job("999.0.1");
             update_job(&id, |j| j.k5_cli_staged = staged);
@@ -4259,7 +4281,7 @@ mod tests {
 
         let plan = plan_with(Some(dir.join("job/k5-cli")));
         install_staged_k5_cli(&plan);
-        assert_eq!(std::fs::read(dir.join("bin/k5-cli")).unwrap(), b"new k5");
+        assert_eq!(std::fs::read(dir.join("bin/k5-cli")).unwrap(), own_brand_bin(b"new k5"));
         let want = serde_json::json!({ "staged": true, "installed": true });
         assert_eq!(get_job(&plan.job_id).unwrap().k5_cli, Some(want.clone()));
         let status: serde_json::Value = serde_json::from_str(&handle_status(&plan.job_id).body).unwrap();

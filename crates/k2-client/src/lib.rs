@@ -65,6 +65,9 @@ pub mod cli_install;
 /// Where an installed app's shell CLI is (`cli/k2` in every brand), and a
 /// Linux package's programs (0.47.1).
 pub mod bundled_script;
+/// A systemd system unit of a given name: present, masked or unreadable,
+/// and whose folder it is in (K5's switch and `daemon install`, 0.47.3).
+pub mod system_units;
 pub mod daemon_lifecycle;
 pub mod download_file;
 pub mod editors;

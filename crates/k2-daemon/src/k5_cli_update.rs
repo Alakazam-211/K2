@@ -145,11 +145,17 @@ pub fn stage(
 /// `apply`: put the staged program at `<daemon's folder>/k5-cli`, atomically
 /// (a copy in that folder, then `rename(2)`, so a running `k5-cli` keeps
 /// its old inode). Returns where it went. A failure leaves the old file.
+///
+/// 0.47.3: the staged file is read once and its brand mark checked again
+/// (`crate::update_brand`: the job folder is under the home, which agents
+/// can write); the bytes checked are the bytes written.
 pub fn install_beside(staged: &Path, daemon: &Path) -> Result<PathBuf, String> {
     let dir = daemon.parent().ok_or_else(|| format!("{} has no folder", daemon.display()))?;
     let dst = dir.join(FILE_NAME);
     let tmp = dir.join(format!(".{FILE_NAME}.new.{}", std::process::id()));
-    std::fs::copy(staged, &tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    let bytes = std::fs::read(staged).map_err(|e| format!("{}: {e}", staged.display()))?;
+    crate::update_brand::check("the staged k5 program", &bytes)?;
+    std::fs::write(&tmp, &bytes).map_err(|e| format!("{}: {e}", tmp.display()))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -357,8 +363,19 @@ mod tests {
         let left: Vec<_> = std::fs::read_dir(d.join("bin")).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(left.len(), 2, "no temp file left: {left:?}");
         let err = install_beside(&d.join("job/missing"), &d.join("bin/k2-daemon")).unwrap_err();
-        assert!(err.contains(".k5-cli.new."), "{err}");
+        assert!(err.contains("job/missing"), "{err}");
         assert_eq!(std::fs::read(&at).unwrap(), program("0.46.19"), "a failure leaves the file");
+        // 0.47.3: the staged file is checked again at install: another
+        // brand's or no mark is never put in place, and no temp file stays.
+        let other = if k2_core::brand::BRAND_ID == "k5" { "k2" } else { "k5" };
+        for (staged, want) in [(branded("0.46.20", Some(other)), format!("built for brand {other}")), (branded("0.46.20", None), "carries no brand mark".to_string())] {
+            std::fs::write(d.join("job/k5-cli"), &staged).unwrap();
+            let err = install_beside(&d.join("job/k5-cli"), &d.join("bin/k2-daemon")).unwrap_err();
+            assert!(err.starts_with("the staged k5 program refused: ") && err.contains(&want), "{err}");
+            assert_eq!(std::fs::read(&at).unwrap(), program("0.46.19"), "a refused program never replaces the file");
+            let left: Vec<_> = std::fs::read_dir(d.join("bin")).unwrap().map(|e| e.unwrap().file_name()).collect();
+            assert_eq!(left.len(), 2, "no temp file left: {left:?}");
+        }
         std::fs::remove_dir_all(&d).unwrap();
     }
 }

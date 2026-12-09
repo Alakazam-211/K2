@@ -4200,7 +4200,7 @@ mod tests {
         assert_eq!(v["current"], current_version(), "{v}");
         assert!(v["installKind"].as_str().is_some(), "{v}");
 
-        let manifest = SAMPLE_MANIFEST.replace("0.40.0", "0.46.1000");
+        let manifest = SAMPLE_MANIFEST.replace("0.40.0", "9.0.0");
         let (url, hits) = counting_manifest_server(manifest);
         let _u2 = k2_core::test_env::EnvVar::set("K2_DAEMON_MANIFEST_URL", &url);
         let _ = manifest_cached(Duration::ZERO).expect("fetch");
@@ -4208,8 +4208,11 @@ mod tests {
 
         let v: serde_json::Value =
             serde_json::from_str(&handle_latest_known().body).expect("json");
-        assert_eq!(v["latestKnown"]["version"], "0.46.1000", "{v}");
-        assert_eq!(v["latestKnown"]["newer"], true, "{v}");
+        assert_eq!(v["latestKnown"]["version"], "9.0.0", "{v}");
+        // 9.0.0 is newer than this build in every brand, but in brand k2
+        // anything from 0.47.0 is K5's (OTHER_PRODUCT_FROM), never an update
+        // (the old 0.46.1000 here stopped being newer at 0.47.0).
+        assert_eq!(v["latestKnown"]["newer"], k2_core::brand::OTHER_PRODUCT_FROM.is_none(), "{v}");
         assert!(v["latestKnown"]["checkedAt"].as_u64().is_some(), "{v}");
         assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1, "latest never fetches");
 
@@ -4218,9 +4221,9 @@ mod tests {
             &std::fs::read(latest_known_path()).expect("latest-known.json written"),
         )
         .expect("parse");
-        assert_eq!(on_disk.version, "0.46.1000");
+        assert_eq!(on_disk.version, "9.0.0");
         clear_manifest_cache_for_test();
-        assert_eq!(read_latest_known().map(|k| k.version).as_deref(), Some("0.46.1000"));
+        assert_eq!(read_latest_known().map(|k| k.version).as_deref(), Some("9.0.0"));
         clear_manifest_cache_for_test();
     }
 

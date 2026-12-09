@@ -973,15 +973,28 @@ pub fn relaunch_via_open(_app: AppHandle) {
                 );
 
                 let script_path = format!("/tmp/k2-relaunch-{pid}.sh");
-                if std::fs::write(&script_path, &script).is_ok() {
+                let helper_started = std::fs::write(&script_path, &script).is_ok() && {
                     let _ = std::fs::set_permissions(
                         &script_path,
                         std::os::unix::fs::PermissionsExt::from_mode(0o755),
                     );
                     log_debug!("[relaunch] Helper script: {script_path}, waiting for PID {pid}");
                     // Spawn detached — inherits no stdin/stdout, won't be killed with us
-                    let _ = k2_client::bg_proc::command("/bin/bash")
+                    k2_client::bg_proc::command("/bin/bash")
                         .arg(&script_path)
+                        .stdin(std::process::Stdio::null())
+                        .stdout(std::process::Stdio::null())
+                        .stderr(std::process::Stdio::null())
+                        .spawn()
+                        .is_ok()
+                };
+                // The helper couldn't be written or started (0.47.3: K5's
+                // first screen after the switch): open a new copy of the
+                // bundle now rather than quit with nothing coming back.
+                if !helper_started {
+                    log_debug!("[relaunch] helper not started; opening {bundle_path} directly");
+                    let _ = k2_client::bg_proc::command("/usr/bin/open")
+                        .args(["-n", "-a", &bundle_path])
                         .stdin(std::process::Stdio::null())
                         .stdout(std::process::Stdio::null())
                         .stderr(std::process::Stdio::null())

@@ -20,6 +20,11 @@ pub fn k5_switch_wait(_since: u64) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub fn k5_takeover_status() -> Result<(), String> {
+    Err(OFF.into())
+}
+
+#[tauri::command]
 pub fn k5_home_waiting() -> bool {
     false
 }

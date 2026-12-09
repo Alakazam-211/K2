@@ -10,6 +10,11 @@
 //     the login password (never the vault password), handed to Rust once
 //     and cleared, then the takeover.
 //   When the switch is done the app starts again, now with its daemon.
+//   Nothing else is awaited first: this screen runs without ConnectionGate,
+//   so the address book never loads here (0.47.3: a finished switch stayed
+//   on "Switching from K2…"); the servers that came over join at the next
+//   start. If the restart fails, or the switch runs past WATCHDOG_MS, the
+//   screen asks the takeover's record and restarts or offers Open K5.
 import { useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { Button, Input, Spinner, Surface } from '@/components/ui'
@@ -18,14 +23,19 @@ import { TOPBAR_HEIGHT_CSS } from '../../../shared/constants'
 import { titleBarDragOnMouseDown, titleBarOnContextMenu, titleBarOnDoubleClick } from '@/lib/titlebar-drag'
 import DesktopChromeLeft from '@/components/TopBar/DesktopChromeLeft'
 import DesktopChromeRight from '@/components/TopBar/DesktopChromeRight'
-import { chooseHome, startK2Takeover, switchWait, type TakeoverAnswer } from '@/lib/k5-k2-import-apply'
+import { chooseHome, startK2Takeover, switchWait, takeoverStatus, type TakeoverAnswer } from '@/lib/k5-k2-import-apply'
 import { F } from '@/lib/k5-first/words'
 
 const MUTED = 'type-hint text-[var(--color-text-secondary)] leading-relaxed [text-wrap:pretty]'
 /** How often the Mac wait asks whether K2 armed the switch. */
 export const WAIT_POLL_MS = 3000
+/** How long "Switching from K2…" shows before the screen checks the
+ *  takeover's record itself (finished: start again; not: say so). */
+export const WATCHDOG_MS = 90_000
 
-type Phase = 'choice' | 'password' | 'waiting' | 'working' | 'failed'
+/** `reopen`: the switch is done but the app didn't start again (Open K5).
+ *  `still`: the watchdog found the switch not finished yet. */
+type Phase = 'choice' | 'password' | 'waiting' | 'working' | 'failed' | 'reopen' | 'still'
 
 function Bar(): React.JSX.Element {
   return (
@@ -57,25 +67,76 @@ export default function K5FirstScreen(): React.JSX.Element {
   const [note, setNote] = useState<string | null>(null)
   const [password, setPassword] = useState('')
   const since = useRef(0)
+  /** The takeover call hasn't answered yet (no Back while it runs). */
+  const [running, setRunning] = useState(false)
+  /** Re-arms the watchdog after it asked for a restart. */
+  const [watch, setWatch] = useState(0)
+
+  /** The app starts again, now with its daemon. When that works this
+   *  process exits and the call never answers; when it fails, Open K5. */
+  const reopen = async (): Promise<void> => {
+    try {
+      await invoke('restart_app')
+    } catch {
+      setNote(F.reopenFailed)
+      setPhase('reopen')
+    }
+  }
 
   /** The takeover, then the app starts again (or why not). */
   const takeOver = async (typed?: string): Promise<void> => {
     setPhase('working')
     setNote(null)
+    setRunning(true)
+    let a: TakeoverAnswer
     try {
-      const a = await startK2Takeover(typed)
-      if (a.outcome === 'done' || a.outcome === 'already') {
-        await invoke('restart_app')
-        return
-      }
-      setNote(failWords(a))
-      setPhase(a.outcome === 'nothing' ? 'choice' : 'failed')
+      a = await startK2Takeover(typed)
     } catch (e) {
       // Linux: a wrong or missing password changes nothing; ask again.
       setNote(typeof e === 'string' && e.trim() ? e : F.notDone)
       setPhase(os === 'linux' ? 'password' : 'failed')
+      return
+    } finally {
+      setRunning(false)
     }
+    if (a.outcome === 'done' || a.outcome === 'already') {
+      await reopen()
+      return
+    }
+    setNote(failWords(a))
+    setPhase(a.outcome === 'nothing' ? 'choice' : 'failed')
   }
+
+  // The watchdog: "Switching from K2…" past WATCHDOG_MS. The takeover's
+  // record finished: start again (the restart was lost or hung); not
+  // finished: say so, with Open K5 (the next launch finishes or undoes it).
+  useEffect(() => {
+    if (phase !== 'working') return
+    let stopped = false
+    const timer = setTimeout(() => {
+      void (async () => {
+        let finished = false
+        try {
+          finished = (await takeoverStatus()).finished === true
+        } catch {
+          finished = false
+        }
+        if (stopped) return
+        if (finished) {
+          setWatch((n) => n + 1)
+          await reopen()
+          return
+        }
+        setNote(F.stillSwitching)
+        setPhase('still')
+      })()
+    }, WATCHDOG_MS)
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, watch])
 
   const switchFromK2 = async (): Promise<void> => {
     setNote(null)
@@ -208,6 +269,26 @@ export default function K5FirstScreen(): React.JSX.Element {
           <Button variant="quiet" size="md" onClick={() => setPhase('choice')} data-testid="k5-first-back">
             {F.back}
           </Button>
+        )}
+        {(phase === 'reopen' || phase === 'still') && (
+          <div className="flex items-center gap-2" data-testid="k5-first-reopen">
+            {phase === 'still' && !running && (
+              <Button
+                variant="quiet"
+                size="md"
+                onClick={() => {
+                  setNote(null)
+                  setPhase('choice')
+                }}
+                data-testid="k5-first-back"
+              >
+                {F.back}
+              </Button>
+            )}
+            <Button variant="accent" size="md" onClick={() => void reopen()} data-testid="k5-first-open">
+              {F.openNew}
+            </Button>
+          </div>
         )}
         {note && (
           <p className={MUTED} role="status" data-testid="k5-first-note">

@@ -368,6 +368,25 @@ pub fn k5_switch_wait(since: u64) -> Result<serde_json::Value, String> {
     Ok(v)
 }
 
+/// The first screen's watchdog (0.47.3: a finished switch stayed on
+/// "Switching from K2…"): whether the takeover's progress record says it
+/// finished. The record `Takeover::status()` loads (the plan's `journal`,
+/// on a Mac and on Linux `<the journal folder>/takeover-progress.json`),
+/// read here without building a plan: Linux's plan runs the switch's
+/// preflight, which a read must not depend on. `started`: a record is
+/// there. Reads only.
+#[tauri::command]
+pub fn k5_takeover_status() -> Result<serde_json::Value, String> {
+    let home = k2_client::k5_bridge::real_home::real_user_home().ok_or("this user has no home in the user record")?;
+    let dir = k2_client::k5_bridge::handoff::journal_dir(&home).ok_or("the switch's journal folder can't be named")?;
+    let os = k2_client::takeover::real_os::RealOs::new();
+    let j = k2_client::takeover::journal::Journal::load(&os, &dir.join(k2_client::takeover::plan::JOURNAL_FILE))?;
+    Ok(serde_json::json!({
+        "finished": j.as_ref().is_some_and(|j| j.finished),
+        "started": j.is_some(),
+    }))
+}
+
 /// A later launch on a Mac: K2.app to the Trash once both retire modes ran.
 #[tauri::command]
 pub fn k5_takeover_trash() -> Result<Option<String>, String> {

@@ -27,4 +27,7 @@ export const F = {
   k2Stopped: `The switch in ${OLD} was cancelled or timed out. Nothing was changed.`,
   cancel: 'Cancel',
   back: 'Back',
+  openNew: `Open ${NEW}`,
+  reopenFailed: `The switch is done, but ${NEW} couldn’t start again by itself. Open ${NEW} to finish.`,
+  stillSwitching: `Still switching… If it doesn’t finish, open ${NEW} again: it picks up where it stopped.`,
 }

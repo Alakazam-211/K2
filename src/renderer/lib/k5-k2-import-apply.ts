@@ -79,8 +79,13 @@ export interface TakeoverAnswer {
 
 /**
  * Start the takeover (the Linux AppImage's click, E2; on a Mac, once K2
- * has armed the handover and opened K5). When it finished, the servers
- * that came over are added at once, without waiting for the next start.
+ * has armed the handover and opened K5), and answer its outcome as it
+ * came. Nothing else is awaited: the first screen calls this, then starts
+ * the app again, and it runs without ConnectionGate, so the address book
+ * is never loaded there (`connectHostsLoaded` never resolves; 0.47.3, the
+ * screen stayed on "Switching from K2…" after a finished switch). The
+ * servers that came over join at the next start ({@link applyK2Import} in
+ * App, once ConnectionGate loaded the address book).
  *
  * Rosson 12-05, "Confirm the switch" is the one prompt: on Linux it is
  * the person's login password, which the screen asks for and passes here
@@ -89,9 +94,20 @@ export interface TakeoverAnswer {
  * passes nothing.
  */
 export async function startK2Takeover(password?: string): Promise<TakeoverAnswer> {
-  const a = await invoke<TakeoverAnswer>('k5_takeover_start', { password: password ?? null })
-  if (a.outcome === 'done' || a.outcome === 'already') await applyK2Import()
-  return a
+  return invoke<TakeoverAnswer>('k5_takeover_start', { password: password ?? null })
+}
+
+/** `k5_takeover_status`: whether the takeover's progress record says it
+ *  finished (`started`: a record is there at all). */
+export interface TakeoverStatus {
+  finished: boolean
+  started: boolean
+}
+
+/** The first screen's watchdog: has the switch finished? (The same record
+ *  the takeover writes, read only.) */
+export function takeoverStatus(): Promise<TakeoverStatus> {
+  return invoke<TakeoverStatus>('k5_takeover_status')
 }
 
 /**

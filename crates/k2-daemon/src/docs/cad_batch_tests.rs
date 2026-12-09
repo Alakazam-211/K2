@@ -281,11 +281,37 @@ fn an_edit_in_text_names_its_entity_and_version() {
     super::cores::tests::all_off();
 }
 
-/// `k2 doc origin set X,Y` keeps the caller's origin on the drawing, and K2
-/// adds `--origin X,Y` to each of the caller's geometry calls that gives none
-/// (never a read, never a call with its own), with a note; show and clear
-/// answer as tool calls; a bad point is usage. Another caller has none, and
-/// with the edit verbs off nothing is added.
+/// A Call on the fixture's drawing, for `caller` (acting for `on_behalf`)
+/// with `rights` and `body`.
+fn with_call<R>(f: &Fx, caller: &DocCaller, on_behalf: Option<&str>, rights: super::host::DocRights, body: Value, run: impl FnOnce(&Call) -> R) -> R {
+    let params = HashMap::new();
+    let input = Input { params: &params, body };
+    let c = Call { caller, on_behalf, target: &f.target, input: &input, rights, turn: None };
+    run(&c)
+}
+
+fn words(w: &[&str]) -> Vec<String> {
+    w.iter().map(|s| s.to_string()).collect()
+}
+
+/// `k2 doc origin ...` through the tool route's origin handler, as `caller`.
+fn origin(f: &Fx, caller: &DocCaller, on_behalf: Option<&str>, w: &[&str]) -> Value {
+    with_call(f, caller, on_behalf, super::host::DocRights::FULL, json!({ "argv": w }), |c| answer(super::tier0::origin_route(&f.s, c)))
+}
+
+/// What K2 adds to `calls` for `caller`'s session (the note when it did).
+fn added(f: &Fx, caller: &DocCaller, on_behalf: Option<&str>, calls: &mut [Vec<String>]) -> Option<String> {
+    with_call(f, caller, on_behalf, super::host::DocRights::FULL, json!({}), |c| {
+        let j = super::tier0::join(&f.s, c, k2_mpc_base::session::Stay::UntilIdle).expect("join");
+        super::tier0::with_origin(c, calls, j.conn)
+    })
+}
+
+/// `k2 doc origin set X,Y` keeps the session's origin on the drawing, and K2
+/// adds `--origin X,Y` to each of that session's geometry calls that gives
+/// none (never a read, never a call with its own), with a note; show and
+/// clear answer as tool calls; a bad point is usage; with the edit verbs off
+/// nothing is added.
 #[test]
 fn a_session_origin_goes_on_each_geometry_call_and_says_so() {
     let _m = super::cores::tests::mirror_lock();
@@ -293,57 +319,92 @@ fn a_session_origin_goes_on_each_geometry_call_and_says_so() {
     super::cores::set_for_test("cad", true);
     set_edit_verbs_for_test(Some(true));
     let f = fx("origin");
-    let params = HashMap::new();
     let sam = DocCaller::Person { key: "sam".into(), via: "cli" };
-    let ada = DocCaller::Person { key: "ada".into(), via: "cli" };
-    let words = |w: &[&str]| -> Vec<String> { w.iter().map(|s| s.to_string()).collect() };
-    let route = |caller: &DocCaller, w: &[&str]| -> Result<Value, CliResponse> {
-        let input = Input { params: &params, body: json!({ "argv": w }) };
-        let c = Call { caller, on_behalf: None, target: &f.target, input: &input, rights: super::host::DocRights::FULL, turn: None };
-        super::cad_origin::route(&c, &words(w))
-    };
-    let add = |caller: &DocCaller, calls: &mut Vec<Vec<String>>| -> Option<String> {
-        let input = Input { params: &params, body: json!({}) };
-        let c = Call { caller, on_behalf: None, target: &f.target, input: &input, rights: super::host::DocRights::FULL, turn: None };
-        super::tier0::with_origin(&c, calls)
-    };
-
-    let v = route(&sam, &["origin", "set", "100,50"]).unwrap_or_else(|r| panic!("set: {}", r.body));
+    let v = origin(&f, &sam, None, &["origin", "set", "100,50"]);
     assert_eq!((v["exit"].as_u64(), v["origin"].as_str()), (Some(0), Some("100,50")), "{v}");
     assert!(v["stdout"].as_str().is_some_and(|o| o.starts_with("origin 100,50 on plan.dxf")), "{v}");
     let mut calls = vec![
         add_line(0),
-        words(&["entity", "find", "--window", "0,0,9,9"]),
+        words(&["entity", "find", "--layer", "0"]),
         words(&["entity", "move", "@h:1", "--by", "1,0", "--origin", "0,0"]),
         words(&["entity", "delete", "--window", "0,0,9,9", "--count", "2"]),
     ];
     let before = calls.clone();
-    let note = add(&sam, &mut calls).expect("a note when one was added");
+    let note = added(&f, &sam, None, &mut calls).expect("a note when one was added");
     assert_eq!(&calls[0][calls[0].len() - 2..], &words(&["--origin", "100,50"])[..], "{:?}", calls[0]);
     assert_eq!((&calls[1], &calls[2]), (&before[1], &before[2]), "a read and a call with its own keep theirs");
     assert_eq!(&calls[3][calls[3].len() - 2..], &words(&["--origin", "100,50"])[..], "a delete by window: {:?}", calls[3]);
     assert!(note.contains("--origin 100,50") && note.contains("origin clear plan.dxf"), "{note}");
-
-    let mut other = vec![add_line(0)];
-    assert_eq!(add(&ada, &mut other), None, "another caller has no origin");
-    assert_eq!(other, vec![add_line(0)]);
-    assert_eq!(route(&ada, &["origin"]).unwrap_or_else(|r| panic!("show: {}", r.body))["origin"], Value::Null);
-    assert_eq!(route(&sam, &["origin"]).unwrap_or_else(|r| panic!("show: {}", r.body))["origin"], json!("100,50"));
+    assert_eq!(origin(&f, &sam, None, &["origin"])["origin"], json!("100,50"));
 
     for bad in [&["origin", "set", "x,1"][..], &["origin", "set"], &["origin", "move", "1,1"], &["origin", "set", "1,2", "3"]] {
-        let r = route(&sam, bad).expect_err("usage");
+        let r = with_call(&f, &sam, None, super::host::DocRights::FULL, json!({ "argv": bad }), |c| {
+            super::tier0::origin_route(&f.s, c).unwrap_or_else(|e| e.into_response())
+        });
         assert!(r.status.starts_with("400"), "{bad:?}: {} {}", r.status, r.body);
     }
 
     set_edit_verbs_for_test(Some(false));
     let mut off = vec![add_line(0)];
-    assert_eq!(add(&sam, &mut off), None, "the edit verbs off: nothing added");
+    assert_eq!(added(&f, &sam, None, &mut off), None, "the edit verbs off: nothing added");
     set_edit_verbs_for_test(Some(true));
 
-    let v = route(&sam, &["origin", "clear"]).unwrap_or_else(|r| panic!("clear: {}", r.body));
+    let v = origin(&f, &sam, None, &["origin", "clear"]);
     assert_eq!(v["origin"], Value::Null, "{v}");
     let mut after = vec![add_line(0)];
-    assert_eq!(add(&sam, &mut after), None, "cleared");
+    assert_eq!(added(&f, &sam, None, &mut after), None, "cleared");
+    set_edit_verbs_for_test(None);
+    super::cores::tests::all_off();
+}
+
+/// Two sessions of one workspace on one drawing (two passport sessions, as
+/// two tabs or a subagent), and the same session acting for a person: each
+/// keeps its own origin. One leaving ends its own only; the other's goes on
+/// with its next call. The kit's idle end of the connection ends them.
+#[test]
+fn each_session_keeps_its_own_origin_and_one_leaving_keeps_the_others() {
+    use k2_mpc_base::session::{AuditEvent, Host, LeaveReason, Stay};
+    let _m = super::cores::tests::mirror_lock();
+    super::cores::tests::all_off();
+    super::cores::set_for_test("cad", true);
+    set_edit_verbs_for_test(Some(true));
+    let f = fx("sessions");
+    let ws = f.target.project_id.clone();
+    let one = DocCaller::Agent { project_id: ws.clone(), session: Some("tab-one".into()) };
+    let two = DocCaller::Agent { project_id: ws.clone(), session: Some("tab-two".into()) };
+    origin(&f, &one, None, &["origin", "set", "1,1"]);
+    origin(&f, &two, None, &["origin", "set", "2,2"]);
+    assert_eq!(origin(&f, &one, Some("person:owner"), &["origin"])["origin"], Value::Null, "acting for a person: another session");
+    let mut a = vec![add_line(0)];
+    let mut b = vec![add_line(0)];
+    added(&f, &one, None, &mut a).expect("one's");
+    added(&f, &two, None, &mut b).expect("two's");
+    assert_eq!(&a[0][a[0].len() - 1], "1,1");
+    assert_eq!(&b[0][b[0].len() - 1], "2,2");
+
+    // Session one leaves (the leave route's two steps): its origin goes,
+    // two's stays and binds to two's next connection.
+    with_call(&f, &one, None, super::host::DocRights::FULL, json!({}), |c| {
+        let j = super::tier0::join(&f.s, c, Stay::UntilIdle).expect("join");
+        f.s.leave(j.conn).expect("leave");
+        super::cad_origin::left(&super::cad_origin::session_of(c), &f.target.key(), j.conn);
+    });
+    assert_eq!(origin(&f, &one, None, &["origin"])["origin"], Value::Null, "one left: its origin went");
+    let mut b = vec![add_line(0)];
+    added(&f, &two, None, &mut b).expect("two's stays after one left");
+    assert_eq!(&b[0][b[0].len() - 1], "2,2");
+
+    // The kit ends two's connection on its idle time: two's goes with it.
+    let conn = with_call(&f, &two, None, super::host::DocRights::FULL, json!({}), |c| {
+        super::tier0::join(&f.s, c, Stay::UntilIdle).expect("join").conn
+    });
+    super::host::K2Host::default().on_event(&AuditEvent::Left {
+        key: f.target.key(),
+        pid: format!("agent:{ws}"),
+        conn,
+        reason: LeaveReason::Idle,
+    });
+    assert_eq!(origin(&f, &two, None, &["origin"])["origin"], Value::Null, "the kit's idle end ended two's");
     set_edit_verbs_for_test(None);
     super::cores::tests::all_off();
 }

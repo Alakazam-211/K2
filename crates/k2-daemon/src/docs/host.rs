@@ -434,7 +434,14 @@ impl Host for K2Host {
                 log_debug!("[docs] WARN: disk error on {}: {error}", key_label(key));
                 audit(AUDIT_FILE, EXTERNAL, format!("{} disk_error", key_label(key)))
             }
-            AuditEvent::Left { key, pid, conn, reason } => match reason {
+            AuditEvent::Left { key, pid, conn, reason } => {
+                // The kit's session on this connection ended without a leave
+                // (`k2 doc leave` ends only the leaver's origin itself): the
+                // origins bound to it go ([`super::cad_origin`]).
+                if !matches!(reason, LeaveReason::Left) {
+                    super::cad_origin::kit_ended(key, *conn);
+                }
+                match reason {
                 LeaveReason::Kicked | LeaveReason::RightsLost => audit(
                     AUDIT_REMOVED,
                     pid,
@@ -452,7 +459,8 @@ impl Host for K2Host {
                 }
                 // `LeaveReason` is `#[non_exhaustive]` since kit v0.23.0.
                 _ => log_debug!("[docs] {pid} left {} ({conn}, {reason:?})", key_label(key)),
-            },
+                }
+            }
             // Purge stays off `k2 doc` (owner-only, a later surface); when it
             // runs, the audit gets what was reached (scope, counts), never
             // content and never a content hash (K-PURGE-1).

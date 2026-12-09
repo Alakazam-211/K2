@@ -498,7 +498,7 @@ fn migration_0341_changes_no_existing_row() {
     }
     hire(&conn, "user:member1", "w2");
     let before = dump(&conn);
-    crate::db::run_migrations(&conn).expect("through 0341");
+    crate::db::run_migrations_through(&conn, Some("0341_admin_agents")).expect("through 0341");
     let mut after = dump(&conn);
     for t in ["admin_agent_server", "admin_agents", "admin_agent_reserved_names", "admin_agent_actions", "admin_agent_policy", "admin_agent_onboarding"] {
         let rows = after.remove(t).unwrap_or_else(|| panic!("{t} made"));

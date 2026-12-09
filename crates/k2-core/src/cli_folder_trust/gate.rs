@@ -32,7 +32,7 @@
 //! the cwd, Grok each hook folder, Gemini the nearest `.env`), and nested
 //! git repos at any depth below each granted folder (at most
 //! [`NESTED_MAX_DIRS`] folders; over that, or an unreadable folder, is a
-//! finding): Gemini and Cursor let a nested clone inherit the parent's
+//! finding; see "Capped walks" below): Gemini and Cursor let a nested clone inherit the parent's
 //! trust, so K2 trusting the parent trusts them too. Nested findings are kept for the CLIs that
 //! inherit (Gemini, Cursor, and Claude's settings files, which Cursor
 //! also runs), and git's own (hooks, fsmonitor, filters…: an agent's
@@ -48,13 +48,29 @@
 //! a `once` folder is undecided again: grants come off and the card is
 //! presented.
 //!
+//! **Capped walks (12-09).** A big workspace (many builder clones) can
+//! hold more than [`NESTED_MAX_DIRS`] folders, and where the walk stops
+//! moves as folders come and go, so the fingerprint of the walked part
+//! moves too. A folder nobody trusted yet still fails closed: the cap is a
+//! finding and the owner is asked once (an open card stands while nothing
+//! but the cap's cut moved). A folder already trusted `once` keeps its
+//! trust while nothing it was trusted with changed: each decision records
+//! its [`Parts`] (the roots' prints, each nested repo's print by path, the
+//! unreadable folders, and which walks were capped), and a capped scan is
+//! compared part by part ([`unchanged_under_cap`]): the roots must match,
+//! every nested repo the walk reached must be one the decision knew with
+//! the same print, no new unreadable folder, and every nested repo the
+//! decision knew that the walk didn't reach this time is scanned directly
+//! and must match (or be gone, or have nothing risky left). Anything else
+//! is a change and asks again, as before.
+//!
 //! What this does and doesn't stop is in `k2 study folder-trust` (§3.6):
 //! it stops K2's own silent grant and any K2-started session running
 //! outside start-up code no person has seen. It is not a wall against an
 //! agent that runs as the same OS user (it can read the owner token, edit
 //! the trust files, or run the CLIs itself).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
@@ -82,8 +98,14 @@ pub const MAX_LISTED: usize = 20;
 pub const NESTED_MAX_DIRS: usize = 20_000;
 /// Folders the nested walk never enters: git's own data and package
 /// caches that can't hold a nested checkout's `.git` (npm, cargo and pip
-/// strip it).
-const NESTED_SKIP: &[&str] = &[".git", "node_modules", "target", "__pycache__", ".venv", "venv"];
+/// strip it), and build output only its tool writes (Next.js's `.next`,
+/// Turborepo's `.turbo`: no tool clones a repo there). Left out on
+/// purpose (12-09), because a tool does put clones in them: `build`
+/// (CMake FetchContent/ExternalProject clone into `build/_deps`), `.gradle`
+/// (Gradle source dependencies clone into `.gradle/vcs-1`), `.cache` (any
+/// tool's cache, clones included) and `dist` (gh-pages deploys `git init`
+/// or clone into it).
+const NESTED_SKIP: &[&str] = &[".git", "node_modules", "target", "__pycache__", ".venv", "venv", ".next", ".turbo"];
 /// Folders between the cwd and its work tree top that are scanned.
 const MAX_BETWEEN: usize = 8;
 /// Tools whose settings a nested clone inherits through the parent's
@@ -192,6 +214,36 @@ pub struct Evaluation {
     /// its absolute path as a prefix).
     pub findings: Vec<Finding>,
     pub fingerprint: Option<String>,
+    /// Granted folders whose nested walk stopped at [`NESTED_MAX_DIRS`].
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub capped: Vec<String>,
+    /// What the fingerprint is made of, part by part (the capped-walk rule).
+    #[serde(skip)]
+    pub parts: Parts,
+    /// The verified main checkout's `.git` (scanned as a folder of its own).
+    #[serde(skip)]
+    skip_common: Option<PathBuf>,
+}
+
+/// What a scan saw, part by part: recorded with a decision (and an open
+/// card when the walk was capped), so a capped scan can be compared with
+/// what the person trusted ([`unchanged_under_cap`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Parts {
+    /// The per-tree fingerprints of the roots (always scanned whole).
+    #[serde(default)]
+    pub roots: BTreeSet<String>,
+    /// Nested repos with findings an inheriting CLI reads: absolute path →
+    /// that repo's scan fingerprint.
+    #[serde(default)]
+    pub nested: BTreeMap<String, String>,
+    /// Walk problems other than the cap (a folder it couldn't read), as
+    /// `<granted folder>: <problem>`.
+    #[serde(default)]
+    pub problems: BTreeSet<String>,
+    /// Granted folders whose nested walk stopped at [`NESTED_MAX_DIRS`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub capped: Vec<String>,
 }
 
 impl Evaluation {
@@ -205,6 +257,11 @@ impl Evaluation {
 pub struct Pending {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card: Option<String>,
+    /// The scan the card showed, part by part, when its walk was capped
+    /// ([`unchanged_under_cap`]: the card still stands, and its answer
+    /// still counts, while only the cap's cut moved).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parts: Option<Parts>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conversation: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -227,6 +284,10 @@ pub struct Row {
     pub granted: GrantedKeys,
     pub pending: Option<Pending>,
     pub upgrade: bool,
+    /// What the decision covered, part by part (`trusted_parts`, 0354);
+    /// `None` for decisions made before 0.47.4 until a scan matches their
+    /// fingerprint exactly.
+    pub trusted: Option<Parts>,
 }
 
 /// Why K2 won't start an AI tool here. Serializes to the 409 body:
@@ -427,9 +488,12 @@ fn git_tracked(root: &Path, rel: &Path) -> bool {
 #[derive(Default, Clone)]
 struct NestedWalk {
     repos: Vec<PathBuf>,
-    /// Why the walk is incomplete (over budget, a folder it couldn't
-    /// read): each one is a finding, so the folder isn't called clean.
+    /// Why the walk is incomplete (a folder it couldn't read): each one is
+    /// a finding, so the folder isn't called clean.
     problems: Vec<String>,
+    /// The walk stopped at [`NESTED_MAX_DIRS`]: a finding too, but one a
+    /// trusted folder's decision can cover ([`unchanged_under_cap`]).
+    capped: bool,
     /// Every folder the walk listed and every `.git` it saw (the cache's
     /// stamp).
     dirs: Vec<PathBuf>,
@@ -455,9 +519,12 @@ fn same_repo_worktree(dir: &Path, main: Option<&Path>) -> bool {
 
 /// Git repos below `root` (a `.git` file or folder), at any depth, never
 /// following a symlink. Worktrees of the same repo are skipped (not
-/// entered); everything else is entered, hidden folders included (a
-/// submodule may sit in one). Over [`NESTED_MAX_DIRS`] folders or a folder
-/// that can't be read makes the walk incomplete.
+/// entered, not counted): the main checkout's, and a nested clone's own
+/// (`<clone>/.claude/worktrees/…`, `<clone>/.worktrees/…`), whose git data
+/// is the clone's, scanned with it. Everything else is entered, hidden
+/// folders included (a submodule may sit in one). Over [`NESTED_MAX_DIRS`]
+/// folders (`capped`) or a folder that can't be read makes the walk
+/// incomplete.
 ///
 /// Breadth first, each folder's entries in name order (review round 2 M4):
 /// the same tree always stops at the same folder when it is over budget,
@@ -467,9 +534,10 @@ fn same_repo_worktree(dir: &Path, main: Option<&Path>) -> bool {
 /// read it either.
 fn nested_repos(root: &Path, main: Option<&Path>) -> NestedWalk {
     let mut w = NestedWalk::default();
-    let mut queue: std::collections::VecDeque<PathBuf> = std::collections::VecDeque::from([root.to_path_buf()]);
+    // (folder, the nearest nested repo it sits in)
+    let mut queue: std::collections::VecDeque<(PathBuf, Option<PathBuf>)> = std::collections::VecDeque::from([(root.to_path_buf(), None)]);
     let mut visited = 0usize;
-    while let Some(dir) = queue.pop_front() {
+    while let Some((dir, within)) = queue.pop_front() {
         w.dirs.push(dir.clone());
         let rd = match std::fs::read_dir(&dir) {
             Ok(rd) => rd,
@@ -512,25 +580,39 @@ fn nested_repos(root: &Path, main: Option<&Path>) -> NestedWalk {
         }
         entries.sort();
         for (_, p) in entries {
+            let dotgit = p.join(".git");
+            let is_repo = std::fs::symlink_metadata(&dotgit).is_ok();
+            // A worktree of the main checkout or of the nested clone it
+            // sits in: not entered and not counted (fair count, 12-09).
+            if is_repo && (same_repo_worktree(&p, main) || within.as_deref().is_some_and(|r| same_repo_worktree(&p, Some(r)))) {
+                w.dotgits.push(dotgit);
+                continue;
+            }
             visited += 1;
             if visited > NESTED_MAX_DIRS {
-                w.problems.push(format!("over {NESTED_MAX_DIRS} folders below {}", root.display()));
+                w.problems.push(cap_problem(root));
+                w.capped = true;
                 w.repos.sort();
                 return w;
             }
-            let dotgit = p.join(".git");
-            if std::fs::symlink_metadata(&dotgit).is_ok() {
+            let inside = if is_repo {
                 w.dotgits.push(dotgit);
-                if same_repo_worktree(&p, main) {
-                    continue;
-                }
                 w.repos.push(p.clone());
-            }
-            queue.push_back(p);
+                Some(p.clone())
+            } else {
+                within.clone()
+            };
+            queue.push_back((p, inside));
         }
     }
     w.repos.sort();
     w
+}
+
+/// The walk's over-budget problem for `root` (its text is part of the
+/// fingerprint, so it never changes).
+fn cap_problem(root: &Path) -> String {
+    format!("over {NESTED_MAX_DIRS} folders below {}", root.display())
 }
 
 /// A folder owned by another uid in the rootless-container range (podman
@@ -875,11 +957,13 @@ pub fn evaluate_in(path: &str, home: &Path) -> Option<Evaluation> {
     // A `.git` file that is a verified worktree of the main checkout
     // leaves its git data to the main checkout's own scan.
     let skip_common = common.as_ref().map(|c| c.join(".git"));
+    let mut parts = Parts::default();
     for root in &uniq {
         let r = scan_cached(root, skip_common.as_deref());
         let label = label_for(root, &cwd);
         if let Some(fp) = &r.fingerprint {
             prints.insert(fp.clone());
+            parts.roots.insert(fp.clone());
         }
         for mut f in r.findings {
             f.file = labelled(&label, &f.file);
@@ -892,10 +976,16 @@ pub fn evaluate_in(path: &str, home: &Path) -> Option<Evaluation> {
     let mut seen_nested: Vec<PathBuf> = Vec::new();
     for base in keys.iter().map(PathBuf::from) {
         let walk = nested_cached(&base, common.as_deref());
+        if walk.capped {
+            parts.capped.push(base.to_string_lossy().to_string());
+        }
         for problem in &walk.problems {
             // Fail closed: a walk that couldn't see everything is a finding.
             let label = label_for(&base, &cwd);
             prints.insert(format!("incomplete:{label}:{problem}"));
+            if !(walk.capped && *problem == cap_problem(&base)) {
+                parts.problems.insert(format!("{}: {problem}", base.display()));
+            }
             findings.push(Finding {
                 tool: "k2",
                 file: if label.is_empty() { ".".into() } else { label.trim_end_matches('/').to_string() },
@@ -908,16 +998,12 @@ pub fn evaluate_in(path: &str, home: &Path) -> Option<Evaluation> {
                 continue;
             }
             seen_nested.push(repo.clone());
-            let r = scan_cached(&repo, skip_common.as_deref());
-            let nested_fp = r.fingerprint.clone().unwrap_or_default();
-            let kept: Vec<Finding> = r.findings.into_iter().filter(|f| NESTED_TOOLS.contains(&f.tool)).collect();
-            if kept.is_empty() {
-                continue;
-            }
+            let Some((nested_fp, kept)) = nested_scan(&repo, skip_common.as_deref()) else { continue };
             let label = label_for(&repo, &cwd);
             // The nested repo's whole scan fingerprint (every byte of its
             // risky files), at its position: a change there asks again.
             prints.insert(format!("nested:{label}:{nested_fp}"));
+            parts.nested.insert(repo.to_string_lossy().to_string(), nested_fp);
             for mut f in kept {
                 f.file = labelled(&label, &f.file);
                 f.detail = super::scan::clip_detail(&format!("nested repo: {}", f.detail));
@@ -939,6 +1025,53 @@ pub fn evaluate_in(path: &str, home: &Path) -> Option<Evaluation> {
         in_git,
         findings,
         fingerprint,
+        capped: parts.capped.clone(),
+        parts,
+        skip_common,
+    })
+}
+
+/// One nested repo's scan: its whole fingerprint and the findings an
+/// inheriting CLI reads there; `None` when there are none.
+fn nested_scan(repo: &Path, skip_common: Option<&Path>) -> Option<(String, Vec<Finding>)> {
+    let r = scan_cached(repo, skip_common);
+    let nested_fp = r.fingerprint.clone().unwrap_or_default();
+    let kept: Vec<Finding> = r.findings.into_iter().filter(|f| NESTED_TOOLS.contains(&f.tool)).collect();
+    if kept.is_empty() {
+        None
+    } else {
+        Some((nested_fp, kept))
+    }
+}
+
+/// The capped-walk rule (12-09; module doc "Capped walks"): is the scan in
+/// `eval` one `trusted` already covers, when a walk stopped at
+/// [`NESTED_MAX_DIRS`] (now, or when `trusted` was recorded)? Only the
+/// cap's cut may differ: the roots' prints are the same, every nested repo
+/// the walk reached now is one `trusted` knows with the same print, no new
+/// unreadable folder, and every nested repo `trusted` knows that the walk
+/// didn't reach is scanned directly and is the same (or gone, or has
+/// nothing risky left). Never used for a walk that wasn't capped either
+/// time: there the fingerprint decides, as before.
+pub(crate) fn unchanged_under_cap(eval: &Evaluation, trusted: &Parts) -> bool {
+    if eval.parts.capped.is_empty() && trusted.capped.is_empty() {
+        return false;
+    }
+    if eval.parts.roots != trusted.roots || !eval.parts.problems.is_subset(&trusted.problems) {
+        return false;
+    }
+    if eval.parts.nested.iter().any(|(repo, fp)| trusted.nested.get(repo) != Some(fp)) {
+        return false;
+    }
+    trusted.nested.iter().filter(|(repo, _)| !eval.parts.nested.contains_key(*repo)).all(|(repo, fp)| {
+        let p = Path::new(repo);
+        if std::fs::symlink_metadata(p.join(".git")).is_err() {
+            return true; // no longer a repo: nothing a CLI inherits there
+        }
+        match nested_scan(p, eval.skip_common.as_deref()) {
+            None => true,
+            Some((now, _)) => &now == fp,
+        }
     })
 }
 
@@ -968,10 +1101,11 @@ fn row_from(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
         granted: serde_json::from_str(&granted).unwrap_or_default(),
         pending: pending.as_deref().and_then(|p| serde_json::from_str(p).ok()),
         upgrade: r.get::<_, i64>(8)? != 0,
+        trusted: r.get::<_, Option<String>>(9)?.as_deref().and_then(|p| serde_json::from_str(p).ok()),
     })
 }
 
-const ROW_COLS: &str = "scope, decision, fingerprint, decided_by, decided_at, k2_granted, granted_keys, pending_card, upgrade";
+const ROW_COLS: &str = "scope, decision, fingerprint, decided_by, decided_at, k2_granted, granted_keys, pending_card, upgrade, trusted_parts";
 
 pub fn load_row(conn: &Connection, scope: &str) -> Result<Option<Row>, String> {
     conn.query_row(&format!("SELECT {ROW_COLS} FROM folder_trust WHERE scope = ?1"), params![scope], row_from)
@@ -1014,15 +1148,34 @@ fn set_pending(conn: &Connection, scope: &str, pending: Option<&Pending>) -> Res
     .map_err(|e| format!("folder_trust write: {e}"))
 }
 
-fn set_decision(conn: &Connection, scope: &str, d: Option<Decision>, fingerprint: Option<&str>, by: Option<&str>) -> Result<(), String> {
+fn set_decision(conn: &Connection, scope: &str, d: Option<Decision>, fingerprint: Option<&str>, by: Option<&str>, parts: Option<&Parts>) -> Result<(), String> {
     ensure_row(conn, scope)?;
     let at = d.map(|_| now());
+    let parts = parts.map(|p| serde_json::to_string(p).unwrap_or_default());
     conn.execute(
-        "UPDATE folder_trust SET decision = ?2, fingerprint = ?3, decided_by = ?4, decided_at = ?5, pending_card = NULL, updated_at = ?6 WHERE scope = ?1",
-        params![scope, d.map(Decision::as_str), fingerprint, by, at, now()],
+        "UPDATE folder_trust SET decision = ?2, fingerprint = ?3, decided_by = ?4, decided_at = ?5, pending_card = NULL, trusted_parts = ?7, updated_at = ?6 WHERE scope = ?1",
+        params![scope, d.map(Decision::as_str), fingerprint, by, at, now(), parts],
     )
     .map(|_| ())
     .map_err(|e| format!("folder_trust write: {e}"))
+}
+
+/// Replace what the decision covers, part by part (the decision itself
+/// is unchanged).
+fn set_trusted_parts(conn: &Connection, scope: &str, parts: &Parts) -> Result<(), String> {
+    conn.execute(
+        "UPDATE folder_trust SET trusted_parts = ?2, updated_at = ?3 WHERE scope = ?1",
+        params![scope, serde_json::to_string(parts).unwrap_or_default(), now()],
+    )
+    .map(|_| ())
+    .map_err(|e| format!("folder_trust write: {e}"))
+}
+
+/// Does a recorded ask still stand for the scan in `eval`: the card's
+/// fingerprint is this one, or the card was for a capped walk and only the
+/// cap's cut moved since ([`unchanged_under_cap`])?
+fn pending_covers(p: &Pending, eval: &Evaluation) -> bool {
+    eval.fingerprint.as_deref() == Some(p.fingerprint.as_str()) || p.parts.as_ref().is_some_and(|parts| unchanged_under_cap(eval, parts))
 }
 
 /// Remove the grants K2 wrote for this scope from `home` (only the process
@@ -1248,11 +1401,19 @@ fn ensure_inner(path: &str, door: Door, actor: &Actor, home: Option<&Path>, writ
         return Outcome::Denied(refusal(DENIED, &eval, None, leftover));
     }
 
-    let covered = eval.is_clean()
-        || decision == Some(Decision::Always)
-        || (decision == Some(Decision::Once)
-            && row.as_ref().and_then(|r| r.fingerprint.as_deref()) == eval.fingerprint.as_deref());
+    let once_exact = decision == Some(Decision::Once) && row.as_ref().and_then(|r| r.fingerprint.as_deref()) == eval.fingerprint.as_deref();
+    // Trusted once, and a capped walk changed nothing the decision covered
+    // (module doc "Capped walks"): the cap isn't a new finding.
+    let once_capped = decision == Some(Decision::Once)
+        && !once_exact
+        && row.as_ref().and_then(|r| r.trusted.as_ref()).is_some_and(|t| unchanged_under_cap(&eval, t));
+    let covered = eval.is_clean() || decision == Some(Decision::Always) || once_exact || once_capped;
     if covered {
+        if door != Door::Check && (once_exact || once_capped) {
+            if let Some(r) = row.as_ref() {
+                note_trusted_parts(r, &eval, once_exact);
+            }
+        }
         if write {
             let changed = write_grants(&home, &eval.keys);
             if is_process_home(&home) {
@@ -1283,13 +1444,42 @@ fn ensure_inner(path: &str, door: Door, actor: &Actor, home: Option<&Path>, writ
     let existing = row.as_ref().and_then(|r| r.pending.clone());
     let pending = match door {
         Door::Add | Door::Spawn | Door::Request => Some(ask(&eval, actor, existing.as_ref(), &fp)),
-        Door::Sweep | Door::Check => existing.filter(|p| p.fingerprint == fp),
+        Door::Sweep | Door::Check => existing.filter(|p| pending_covers(p, &eval)),
     };
     // What still trusts the folder outside K2's own entries (the person's,
     // a parent's, 0.46.3 entries that can't be told from the person's):
     // shown, with how to remove it (round 2 M2).
     let leftover = leftover_grants(&home, &eval.keys, eval.in_git);
     Outcome::Held(refusal(PENDING, &eval, pending.as_ref(), leftover))
+}
+
+/// Keep a `once` decision's [`Parts`] current as it covers a scan: a
+/// decision made before 0.47.4 gets them from a scan that matches its
+/// fingerprint exactly (that is the version the person trusted), and a
+/// decision covering a capped walk records that it was capped. Nothing is
+/// added to what the decision covers.
+fn note_trusted_parts(row: &Row, eval: &Evaluation, exact: bool) {
+    let next = match row.trusted.as_ref() {
+        None if exact => eval.parts.clone(),
+        None => return,
+        Some(old) => {
+            let mut t = old.clone();
+            for c in &eval.parts.capped {
+                if !t.capped.contains(c) {
+                    t.capped.push(c.clone());
+                }
+            }
+            if &t == old {
+                return;
+            }
+            t
+        }
+    };
+    let db = crate::db::shared();
+    let conn = db.lock();
+    if let Err(e) = set_trusted_parts(&conn, &row.scope, &next) {
+        log_debug!("[folder-trust] {e}");
+    }
 }
 
 /// Pinned-login and wallet slot homes keep their own trust entries; on
@@ -1322,7 +1512,9 @@ fn ask(eval: &Evaluation, actor: &Actor, existing: Option<&Pending>, fp: &str) -
         // pinned Chat gets its Chat at the first spawn): the presenter is
         // asked again and reuses the open ticket when there is still no
         // Thread.
-        if p.fingerprint == fp && p.card.is_some() && pending_open(p) {
+        // A card for a capped walk also stands while only the cap's cut
+        // moved (asked once, not at every start).
+        if p.card.is_some() && pending_covers(p, eval) && pending_open(p) {
             return p.clone();
         }
     }
@@ -1333,6 +1525,7 @@ fn ask(eval: &Evaluation, actor: &Actor, existing: Option<&Pending>, fp: &str) -
     };
     let p = Pending {
         card: asked.card,
+        parts: if eval.parts.capped.is_empty() { None } else { Some(eval.parts.clone()) },
         conversation: asked.conversation,
         project: asked.project,
         fingerprint: fp.to_string(),
@@ -1383,9 +1576,23 @@ pub fn decide(path: &str, decision: Decision, by: &str, card_fingerprint: Option
         Decision::Always | Decision::Deny => eval.fingerprint.clone(),
     };
     let db = crate::db::shared();
+    // What the decision covers, part by part: the scan now when it is the
+    // version decided on, else the card's own record of what it showed
+    // (a capped walk's card), else nothing beyond the fingerprint.
+    let parts = match decision {
+        Decision::Deny => None,
+        _ if fingerprint == eval.fingerprint => Some(eval.parts.clone()),
+        _ => {
+            let conn = db.lock();
+            load_row(&conn, &eval.scope)?
+                .and_then(|r| r.pending)
+                .filter(|p| fingerprint.as_deref() == Some(p.fingerprint.as_str()))
+                .and_then(|p| p.parts)
+        }
+    };
     {
         let conn = db.lock();
-        set_decision(&conn, &eval.scope, Some(decision), fingerprint.as_deref(), Some(by))?;
+        set_decision(&conn, &eval.scope, Some(decision), fingerprint.as_deref(), Some(by), parts.as_ref())?;
     }
     log_debug!("[folder-trust] {} decided {} for {}", by, decision.as_str(), eval.scope);
     match decision {
@@ -1408,7 +1615,10 @@ pub fn decide(path: &str, decision: Decision, by: &str, card_fingerprint: Option
             Ok(DecideResult { path: eval.path, scope: eval.scope, decision, granted: false, leftover, errors, message })
         }
         Decision::Once | Decision::Always => {
-            let covers = decision == Decision::Always || eval.is_clean() || fingerprint == eval.fingerprint;
+            let covers = decision == Decision::Always
+                || eval.is_clean()
+                || fingerprint == eval.fingerprint
+                || parts.as_ref().is_some_and(|t| unchanged_under_cap(&eval, t));
             if covers {
                 let changed = write_grants(&home, &eval.keys);
                 let conn = db.lock();
@@ -1436,7 +1646,7 @@ pub fn reset(path: &str, by: &str) -> Result<StatusView, String> {
     let db = crate::db::shared();
     {
         let conn = db.lock();
-        set_decision(&conn, &eval.scope, None, None, None)?;
+        set_decision(&conn, &eval.scope, None, None, None, None)?;
         if !eval.is_clean() {
             revoke_k2(&conn, &eval.scope, &home);
         }
@@ -1518,7 +1728,15 @@ pub fn decide_checked(path: &str, decision: Decision, by: &str, seen: Seen<'_>) 
             return Err(DecideError::Changed(format!("{} now belongs to {} (was {s})", eval.path, eval.scope)));
         }
     }
-    if seen.fingerprint != eval.fingerprint.as_deref() {
+    // A capped walk's card still counts while only the cap's cut moved
+    // since it was shown (the card's own record of what it showed).
+    let card_still_holds = || {
+        pending_of(&eval.scope)
+            .filter(|p| seen.fingerprint == Some(p.fingerprint.as_str()))
+            .and_then(|p| p.parts)
+            .is_some_and(|parts| unchanged_under_cap(&eval, &parts))
+    };
+    if seen.fingerprint != eval.fingerprint.as_deref() && !card_still_holds() {
         let now = if eval.is_clean() { "it has no risky settings now".to_string() } else { format!("{} finding(s) now", eval.findings.len()) };
         return Err(DecideError::Changed(format!("the settings in {} changed since you saw them ({now})", eval.path)));
     }
@@ -1550,6 +1768,16 @@ pub struct StatusView {
     /// How the owner removes `trusted_by` (when there is any).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub forget: Option<String>,
+    /// Granted folders whose nested walk stopped at [`NESTED_MAX_DIRS`]
+    /// in this scan.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub capped: Vec<String>,
+    /// The decision covers a capped walk (recorded when it was made, or
+    /// when it last covered one): those granted folders. A `once` decision
+    /// then holds while nothing it covered changed (module doc "Capped
+    /// walks").
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub decision_capped: Vec<String>,
 }
 
 /// Status of one folder (no grant, no card).
@@ -1563,12 +1791,14 @@ pub fn status(path: &str) -> Result<StatusView, String> {
         load_row(&conn, &eval.scope)?
     };
     let decision = row.as_ref().and_then(|r| r.decision);
-    let pending = row.as_ref().and_then(|r| r.pending.clone()).filter(|p| Some(&p.fingerprint) == eval.fingerprint.as_ref() && pending_open(p));
+    let pending = row.as_ref().and_then(|r| r.pending.clone()).filter(|p| pending_covers(p, &eval) && pending_open(p));
+    let trusted = row.as_ref().and_then(|r| r.trusted.as_ref());
     let state = match decision {
         Some(Decision::Deny) => "denied",
         Some(Decision::Always) => "always",
         _ if eval.is_clean() => "clean",
         Some(Decision::Once) if row.as_ref().and_then(|r| r.fingerprint.as_deref()) == eval.fingerprint.as_deref() => "trusted",
+        Some(Decision::Once) if trusted.is_some_and(|t| unchanged_under_cap(&eval, t)) => "trusted",
         Some(Decision::Once) => "changed",
         None if pending.is_some() => "pending",
         None => "undecided",
@@ -1591,6 +1821,8 @@ pub fn status(path: &str) -> Result<StatusView, String> {
         trusted_by: trusted_by.clone(),
         decide: decide_hint(&eval.path),
         forget: if trusted_by.is_empty() { None } else { Some(forget_hint(&eval.path)) },
+        capped: eval.capped.clone(),
+        decision_capped: trusted.map(|t| t.capped.clone()).unwrap_or_default(),
     })
 }
 
@@ -1738,7 +1970,7 @@ fn upgrade_one(conn: &Connection, home: &Path, old: &Row, eval: Option<&Evaluati
     let current = load_row(conn, &eval.scope)?;
     let mut found = None;
     if !eval.is_clean() && current.as_ref().and_then(|r| r.decision).is_none() {
-        set_decision(conn, &eval.scope, Some(Decision::Once), eval.fingerprint.as_deref(), Some("upgrade"))?;
+        set_decision(conn, &eval.scope, Some(Decision::Once), eval.fingerprint.as_deref(), Some("upgrade"), Some(&eval.parts))?;
         found = Some(UpgradedFolder {
             path: eval.path.clone(),
             scope: eval.scope.clone(),

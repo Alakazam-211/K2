@@ -1,0 +1,15 @@
+-- 0354: what a folder-trust decision covers, part by part (0.47.4; the
+-- capped nested walk, 12-09). Store: `crate::cli_folder_trust::gate`.
+--
+-- * `trusted_parts` — JSON `{roots, nested, problems, capped}`: the
+--   per-tree fingerprints of the scanned roots, each nested repo's scan
+--   fingerprint by absolute path, the folders the walk couldn't read, and
+--   the granted folders whose nested walk stopped at its folder budget.
+--   A big workspace's walk can stop at a different folder each scan, so
+--   its fingerprint moves while nothing risky changed; a `once` decision
+--   then still holds when every part it covered is the same. NULL for a
+--   decision made before 0354 until a scan matches its fingerprint
+--   exactly, and for undecided or "Don't trust" rows.
+--
+-- Additive only: no existing row changes.
+ALTER TABLE folder_trust ADD COLUMN trusted_parts TEXT;

@@ -20,7 +20,11 @@
 //!   settings changed (or a clean one that became risky) loses K2's grants
 //!   and the owner gets the card, worded "changed while <agent> was
 //!   running", and K2's sessions in that scope stop (review A-M1). An
-//!   `always` folder is left alone.
+//!   `always` folder is left alone. A big folder whose nested walk stops
+//!   at its folder budget can show a new fingerprint with nothing risky
+//!   changed (the walk's cut moved); the gate's capped-walk rule keeps a
+//!   folder trusted `once` granted then (no card, no stop) unless a risky
+//!   file it walked, or a nested repo its decision knew, changed.
 //!
 //! What it can't do: Claude may load a new hook before K2 sees the change
 //! (both watch the same files). For the watched config folders K2 notices

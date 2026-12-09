@@ -59223,6 +59223,10 @@ def show(v):
         print("  Decision covers: %s" % v["scope"])
     if v.get("fingerprint"):
         print("  Fingerprint: %s" % v["fingerprint"])
+    for c in v.get("capped") or []:
+        print("  Scan capped: more folders below %s than K2 looks through for nested repos" % c)
+    if v.get("decision_capped") and state == "trusted":
+        print("  Trusted with a capped scan: K2 asks again only if a risky file it scanned, or a nested repo it knew, changes")
     for t in v.get("trusted_by") or []:
         print("  Trusted by: %s" % t)
     if v.get("forget"):

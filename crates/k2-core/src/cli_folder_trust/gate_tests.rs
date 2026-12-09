@@ -939,3 +939,215 @@ fn a_nested_worktree_of_another_repo_reads_that_repos_hooks() {
     let main_ev = evaluate(&s(&main)).unwrap();
     assert_eq!(ev.fingerprint, main_ev.fingerprint, "a worktree with the main's settings has its fingerprint");
 }
+
+// ── Capped walks (12-09: a big workspace over NESTED_MAX_DIRS) ────────
+
+/// `NESTED_MAX_DIRS + 1` empty folders `d00000…` below `ws`: with nothing
+/// sorting before them, the walk stops at `d19999`.
+fn over_the_cap(ws: &Path) {
+    for i in 0..=NESTED_MAX_DIRS {
+        fs::create_dir(ws.join(format!("d{i:05}"))).unwrap();
+    }
+}
+
+/// A nested clone at `rel` with Claude hooks (a nested finding).
+fn risky_clone(ws: &Path, rel: &str, body: &str) {
+    put(ws, &format!("{rel}/.claude/settings.json"), body);
+    git(&ws.join(rel), &["init", "-q"]);
+}
+
+/// A folder the owner trusted (once, before it was big) that grows past
+/// the cap keeps its trust: no card, no finding in the answer, and the
+/// decision records that the walk was capped. A nested repo the decision
+/// knew that the capped walk no longer reaches is scanned directly: a
+/// change there asks again.
+#[test]
+fn a_trusted_folder_that_goes_over_the_cap_raises_no_card() {
+    let e = env();
+    let ws = folder(&e.home, "grows");
+    put(&ws, ".claude/settings.json", HOOK);
+    risky_clone(&ws, "zz-late", HOOK2);
+    let Outcome::Held(r) = spawn(&ws) else { panic!("risky: held") };
+    assert!(r.findings.iter().all(|f| f.what != "not-fully-scanned"), "under the cap: {:?}", r.findings);
+    assert!(r.findings.iter().any(|f| f.file.starts_with("zz-late/")), "{:?}", r.findings);
+    let d = decide(&s(&ws), Decision::Once, "owner", r.fingerprint.as_deref()).expect("decide");
+    assert!(d.granted);
+    let asked = asks_for(&s(&ws)).len();
+
+    over_the_cap(&ws);
+    let now = evaluate(&s(&ws)).unwrap();
+    assert_eq!(now.capped, vec![s(&ws)], "the walk is capped now");
+    assert_ne!(now.fingerprint, r.fingerprint, "the cap changes the fingerprint");
+    assert!(now.findings.iter().any(|f| f.what == "not-fully-scanned"), "{:?}", now.findings);
+    assert!(!now.findings.iter().any(|f| f.file.starts_with("zz-late/")), "zz-late is past the cut: {:?}", now.findings);
+
+    for _ in 0..2 {
+        let out = spawn(&ws);
+        assert!(matches!(out, Outcome::Granted { clean: false, .. }), "trusted and only capped: {out:?}");
+        assert_eq!(out.to_json()["findings"], serde_json::json!([]), "no finding in the answer");
+    }
+    assert_eq!(asks_for(&s(&ws)).len(), asked, "no card for the cap");
+    assert!(all_trusted(&e.home, &s(&ws)), "the grants stand");
+    let st = status(&s(&ws)).expect("status");
+    assert_eq!(st.state, "trusted");
+    assert_eq!(st.capped, vec![s(&ws)], "status shows the capped walk");
+    assert_eq!(st.decision_capped, vec![s(&ws)], "the decision records that the walk was capped");
+
+    // The known nested repo past the cut changes: scanned directly.
+    put(&ws, "zz-late/.claude/settings.json", HOOK);
+    let out = spawn(&ws);
+    let Outcome::Held(r2) = out else { panic!("a known nested repo changed: {out:?}") };
+    assert!(r2.findings.iter().any(|f| f.what == "not-fully-scanned"), "{:?}", r2.findings);
+    assert_eq!(asks_for(&s(&ws)).len(), asked + 1, "one new card");
+    assert!(none_trusted(&e.home, &s(&ws)), "K2's grants come off");
+}
+
+/// A folder trusted while capped asks again when a risky file in the part
+/// the walk did reach changes, or a new risky clone appears there; back to
+/// the version trusted, it is trusted again.
+#[test]
+fn a_trusted_capped_folder_with_a_risky_change_in_the_walked_part_asks_again() {
+    let e = env();
+    let ws = folder(&e.home, "capped-change");
+    put(&ws, ".claude/settings.json", HOOK);
+    risky_clone(&ws, "a-early", HOOK);
+    over_the_cap(&ws);
+    let Outcome::Held(r) = spawn(&ws) else { panic!("held") };
+    assert!(r.findings.iter().any(|f| f.what == "not-fully-scanned"), "{:?}", r.findings);
+    assert!(r.findings.iter().any(|f| f.file.starts_with("a-early/")), "a-early is walked: {:?}", r.findings);
+    let d = decide(&s(&ws), Decision::Once, "owner", r.fingerprint.as_deref()).expect("decide");
+    assert!(d.granted);
+    assert!(matches!(spawn(&ws), Outcome::Granted { clean: false, .. }));
+    let asked = asks_for(&s(&ws)).len();
+
+    put(&ws, "a-early/.claude/settings.json", HOOK2);
+    let out = spawn(&ws);
+    let Outcome::Held(r2) = out else { panic!("a walked risky file changed: {out:?}") };
+    assert!(r2.findings.iter().any(|f| f.file == "a-early/.claude/settings.json"), "the changed file is a finding: {:?}", r2.findings);
+    assert_ne!(r2.fingerprint, r.fingerprint);
+    assert_eq!(asks_for(&s(&ws)).len(), asked + 1, "a card for the change");
+    assert!(none_trusted(&e.home, &s(&ws)));
+    assert_eq!(status(&s(&ws)).unwrap().state, "pending");
+
+    put(&ws, "a-early/.claude/settings.json", HOOK);
+    assert!(matches!(spawn(&ws), Outcome::Granted { clean: false, .. }), "the version trusted");
+
+    put(&ws, "b-new/.gemini/settings.json", r#"{"mcpServers":{"s":{"command":"node","args":["x.js"]}}}"#);
+    git(&ws.join("b-new"), &["init", "-q"]);
+    let out = spawn(&ws);
+    let Outcome::Held(r3) = out else { panic!("a new risky clone in the walked part: {out:?}") };
+    assert!(r3.findings.iter().any(|f| f.file == "b-new/.gemini/settings.json"), "{:?}", r3.findings);
+}
+
+/// A folder nobody trusted fails closed over the cap and asks once: the
+/// card stands even when the cut moves (a folder added before it) and
+/// the fingerprint with it.
+#[test]
+fn a_never_trusted_folder_over_the_cap_is_a_finding_asked_once() {
+    let e = env();
+    let ws = folder(&e.home, "never-trusted");
+    over_the_cap(&ws);
+    // The 20000th entry: walked now, past the cut once a folder sorts before it.
+    risky_clone(&ws, "d19998a", HOOK);
+    let Outcome::Held(r) = spawn(&ws) else { panic!("capped and never trusted: held") };
+    assert_eq!(r.error, PENDING);
+    assert!(r.findings.iter().any(|f| f.what == "not-fully-scanned" && f.detail.contains("over 20000 folders")), "{:?}", r.findings);
+    assert!(r.findings.iter().any(|f| f.file.starts_with("d19998a/")), "{:?}", r.findings);
+    assert!(matches!(spawn(&ws), Outcome::Held(_)));
+    assert_eq!(asks_for(&s(&ws)).len(), 1, "one card for two spawns");
+
+    fs::create_dir(ws.join("a-shift")).unwrap();
+    let now = evaluate(&s(&ws)).unwrap();
+    assert_ne!(now.fingerprint, r.fingerprint, "the cut moved");
+    assert!(!now.findings.iter().any(|f| f.file.starts_with("d19998a/")), "past the cut now: {:?}", now.findings);
+    let out = spawn(&ws);
+    let Outcome::Held(r2) = out else { panic!("still held: {out:?}") };
+    assert!(r2.findings.iter().any(|f| f.what == "not-fully-scanned"));
+    assert_eq!(r2.card, r.card, "the card stands");
+    assert_eq!(asks_for(&s(&ws)).len(), 1, "asked once");
+    assert!(none_trusted(&e.home, &s(&ws)), "never granted");
+    assert_eq!(status(&s(&ws)).unwrap().state, "pending");
+}
+
+/// Session start (and the watcher's re-check) on a folder trusted while
+/// capped: no re-ask while nothing changed, even as the cut moves.
+#[test]
+fn session_start_with_an_unchanged_capped_fingerprint_makes_no_re_ask() {
+    let e = env();
+    let ws = folder(&e.home, "steady");
+    over_the_cap(&ws);
+    risky_clone(&ws, "d19998a", HOOK);
+    let Outcome::Held(r) = spawn(&ws) else { panic!("held") };
+    let seen = Seen { path: Some(&r.path), scope: Some(&r.scope), fingerprint: r.fingerprint.as_deref() };
+    let d = decide_checked(&s(&ws), Decision::Once, "owner", seen).expect("the card's answer");
+    assert!(d.granted);
+    let asked = asks_for(&s(&ws)).len();
+    assert_eq!(asked, 1);
+
+    for _ in 0..3 {
+        assert_eq!(evaluate(&s(&ws)).unwrap().fingerprint, r.fingerprint, "unchanged");
+        let out = spawn(&ws);
+        assert!(matches!(out, Outcome::Granted { clean: false, .. }), "{out:?}");
+    }
+    assert_eq!(asks_for(&s(&ws)).len(), asked, "no re-ask at session start");
+    let st = status(&s(&ws)).unwrap();
+    assert_eq!(st.state, "trusted");
+    assert_eq!(st.decision_capped, vec![s(&ws)]);
+
+    // The cut moves: a new fingerprint, the same trusted parts.
+    fs::create_dir(ws.join("a-shift")).unwrap();
+    assert_ne!(evaluate(&s(&ws)).unwrap().fingerprint, r.fingerprint);
+    assert!(matches!(spawn(&ws), Outcome::Granted { clean: false, .. }));
+    let watch = Actor { by: "watch".into(), changed_live: true, tool: Some("claude".into()), ..Default::default() };
+    assert!(matches!(ensure(&s(&ws), Door::Spawn, &watch, None), Outcome::Granted { .. }), "the watcher's re-check");
+    assert_eq!(asks_for(&s(&ws)).len(), asked, "still no re-ask");
+    assert!(all_trusted(&e.home, &s(&ws)));
+    assert_eq!(status(&s(&ws)).unwrap().state, "trusted");
+}
+
+/// A capped walk's card still counts when the cut moved between showing
+/// it and the tap; a real change in between still refuses it.
+#[test]
+fn a_capped_cards_answer_counts_after_the_cut_moves() {
+    let e = env();
+    let ws = folder(&e.home, "late-tap");
+    over_the_cap(&ws);
+    risky_clone(&ws, "d19998a", HOOK);
+    let Outcome::Held(r) = spawn(&ws) else { panic!("held") };
+    put(&ws, "d19998a/.claude/settings.json", HOOK2);
+    let seen = Seen { path: Some(&r.path), scope: Some(&r.scope), fingerprint: r.fingerprint.as_deref() };
+    let err = decide_checked(&s(&ws), Decision::Once, "owner", seen).expect_err("a real change");
+    assert!(matches!(&err, DecideError::Changed(_)), "{err:?}");
+    put(&ws, "d19998a/.claude/settings.json", HOOK);
+
+    fs::create_dir(ws.join("a-shift")).unwrap();
+    assert_ne!(evaluate(&s(&ws)).unwrap().fingerprint, r.fingerprint);
+    let seen = Seen { path: Some(&r.path), scope: Some(&r.scope), fingerprint: r.fingerprint.as_deref() };
+    let d = decide_checked(&s(&ws), Decision::Once, "owner", seen).expect("only the cut moved");
+    assert!(d.granted, "{}", d.message);
+    assert!(matches!(spawn(&ws), Outcome::Granted { clean: false, .. }));
+    assert_eq!(asks_for(&s(&ws)).len(), 1);
+}
+
+/// Fair count: a nested clone's own worktrees (`.claude/worktrees/…`) are
+/// neither entered nor counted, like the main checkout's; Next.js and
+/// Turborepo output isn't entered either.
+#[cfg(unix)]
+#[test]
+fn a_nested_clones_own_worktrees_are_not_walked() {
+    let e = env();
+    let ws = folder(&e.home, "builders");
+    let clone = folder(&ws, "clones/b1");
+    git(&clone, &["init", "-q"]);
+    git(&clone, &["commit", "-q", "--allow-empty", "-m", "x"]);
+    git(&clone, &["worktree", "add", "-q", &s(&clone.join(".claude/worktrees/agent-1")), "-b", "w1"]);
+    fs::create_dir_all(clone.join(".claude/worktrees/agent-1/deep/er")).unwrap();
+    fs::create_dir_all(ws.join("web/.next/cache/x")).unwrap();
+    fs::create_dir_all(ws.join("web/.turbo/cache")).unwrap();
+    let w = nested_repos(&ws, None);
+    assert_eq!(w.repos, vec![clone.clone()], "the clone, not its worktree");
+    assert!(!w.capped && w.problems.is_empty(), "{:?}", w.problems);
+    let wt = clone.join(".claude/worktrees/agent-1");
+    assert!(!w.dirs.iter().any(|d| d.starts_with(&wt)), "{:?}", w.dirs);
+    assert!(!w.dirs.iter().any(|d| d.ends_with(".next") || d.ends_with(".turbo")), "{:?}", w.dirs);
+}

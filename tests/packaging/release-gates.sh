@@ -269,8 +269,11 @@ rc="$(lib_run loc-rat 'rc=0; k2rg_local ratchet || rc=$?; exit "$rc"' STUB_BREAK
 [ "$rc" = 1 ] && pass "a failing ratchet still fails the gate" || fail "loc-rat rc=$rc" "$(cat "$tmp/out-loc-rat")"
 
 echo "release.sh Step 0.5 as written (k2rg_local stubbed: it records the gates run here):"
-awk '/^echo "Step 0\.5: Pre-flight gates/{on=1} /^# ── Step 0\.55/{exit} on{print}' "$ROOT/scripts/release.sh" > "$tmp/step05.sh"
-grep -q k2rg_submit_all "$tmp/step05.sh" && pass "found the Step 0.5 block" || fail "no Step 0.5 block" "$(head -3 "$tmp/step05.sh")"
+{
+    awk '/^# ── Step 0\.5 \(submit\):/{on=1} /^else$/{if (on) exit} on{print}' "$ROOT/scripts/release.sh"
+    awk '/^echo "Step 0\.5: Pre-flight gates/{on=1} /^# ── Step 0\.6/{exit} on{print}' "$ROOT/scripts/release.sh"
+} > "$tmp/step05.sh"
+grep -q k2rg_submit_all "$tmp/step05.sh" && grep -q k2rg_wait_all "$tmp/step05.sh" && pass "found the Step 0.5 submit + wait blocks" || fail "no Step 0.5 block" "$(head -3 "$tmp/step05.sh")"
 step_run() { # <name> [env…]; echoes rc
     local name="$1"; shift
     export STUB_CALLS="$tmp/calls-$name"

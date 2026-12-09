@@ -287,61 +287,140 @@ printf '#!/bin/sh\n[ "$1" = --capabilities ] && echo "k2-release-approve 2 timeo
 env -u K2SA_HELPER -u K2_SIGN_APPROVE_CMD bash -c 'source "$1"; source "$2"; shift 2; k2sa_app_current "$@"' _ \
     "$TREE/scripts/lib/sign-updater.sh" "$TREE/scripts/lib/sign-approve.sh" "$tmp/Old Approve.app" \
     && pass "a build that lists timeout passes the check" || fail "current app check"
-# release.sh: the approval (Step 1.55) comes after every pre-flight gate and
-# check that builds nothing (a failed gate costs no approval: 0.46.11), and
-# before anything is built, signed or published; it sits outside the
-# SKIP_BUILD blocks (K2_RELEASE_RESUME runs reach it), and its failure exits.
-python3 -I - "$REPO/scripts/release.sh" <<'PY' && pass "release.sh: the approval runs after 0.45, the 0.5 gates, 0.55, 0.6, the bump and 1.5; before 1.6c and any build; outside SKIP_BUILD; its failure exits 1" || fail "release.sh order"
+# Default watchdog timeout matches scripts/k2sign/policy challenge_minutes (15 min = 900 s).
+[ "$(env -u K2_SIGN_APPROVE_TIMEOUT_MIN bash -c 'source "$1"; k2sa_limit' _ "$TREE/scripts/lib/sign-approve.sh")" = 900 ] \
+    && pass "default K2_SIGN_APPROVE_TIMEOUT_MIN is 15 min (900 s), matching policy challenge_minutes" \
+    || fail "default k2sa_limit"
+# release.sh: approve-at-start (Option A, 0.47.4 tooling):
+# - scripts/release-exceptions.tsv loads (setting K2RN_MAC_X64 / K2RN_LINUX_DEFERRED /
+#   K2_LINUX_BUILDS) strictly BEFORE K2_SIGN_ASSETS is built and BEFORE k2sa_open_session;
+# - fast local preflights and remote compute gate submission run BEFORE the approval
+#   (inside SKIP_BUILD block 0, so resumed runs skip them);
+# - waiting on Step 0.5 / 0.6 gates, the Step 1 bump, Step 1.5 whatsnew build, Step 1.6c
+#   and every build/sign/notarize/publish step run strictly AFTER the approval, and gates
+#   still fail BEFORE Step 1 so nothing failing is ever bumped, built, tagged or signed;
+# - the approval sits outside both SKIP_BUILD blocks (K2_RELEASE_RESUME reaches it before
+#   and after Step 8.9's release commit) and its failure exits 1.
+python3 -I - "$REPO/scripts/release.sh" <<'PY' && pass "release.sh: exceptions + fast preflights + remote submit before approval; gate wait/0.6/bump/build/sign/publish after; outside SKIP_BUILD; exits 1 on failure" || fail "release.sh order"
 import re, sys
 s = open(sys.argv[1]).read()
 def at(needle):
     assert s.count(needle) == 1, (needle, s.count(needle))
     return s.index(needle)
 approve = at('k2sa_open_session "$VERSION" "$K2_SIGN_BASE" "${K2_SIGN_ASSETS[@]}" || exit 1')
+assets  = at('K2_SIGN_ASSETS=("$K2RN_APP_TARBALL" k2-daemon-macos-aarch64)')
+# Steward check #1: release-exceptions.tsv loads (and commits/applies to K2RN_MAC_X64 &
+# K2_LINUX_BUILDS) strictly before K2_SIGN_ASSETS is built and before k2sa_open_session.
+for ex in (
+    'k2rn_load "$PROJECT_DIR" "$VERSION" || exit 1',
+    'k2rn_exceptions_committed "$PROJECT_DIR" || exit 1',
+    'K2_LINUX_BUILDS=deferred',
+):
+    assert at(ex) < assets < approve, ("release-exceptions must load before K2_SIGN_ASSETS and approval", ex)
+# Fast local preflights + non-blocking remote gate submit come BEFORE the approval.
 before = [
     'k2_rust_pin_check',
     'bash "$PROJECT_DIR/scripts/sign-daemon.sh" --preflight "$VERSION"',
-    # Step 0.5's gates (their commands live in scripts/lib/release-gates.sh):
-    # sent, the mac check here, waited for; or the local path.
-    'if ! k2rg_submit_all; then',
-    'k2rg_local cargo-macos',
-    'k2rg_wait_all || K2_GATES_RC=$?',
-    'if [ "$K2_GATES_WHERE" = local ]; then\n    k2rg_local_all',
     'bash "$PROJECT_DIR/scripts/sign-root-helper.sh" --preflight',
     'bash "$PROJECT_DIR/scripts/sign-k2-node.sh" --preflight',
     'bash "$PROJECT_DIR/scripts/sign-app-engine.sh" --preflight',
+    'else bash scripts/ci/trust-dialog-wording.sh',
+    'if ! k2rg_submit_all; then',
+]
+for b in before:
+    assert at(b) < approve, ("must come before the approval", b)
+# First copy of the private-names gate (a second runs right before push) comes before approval.
+assert s.index('else K2_PRIVATE_NAMES_REQUIRED=1 bash scripts/private-docs-gate.sh') < approve
+# Read-only WHATS_NEW check comes before approval; mutating whatsnew.sh build comes after.
+assert s.index('bash scripts/whatsnew.sh check "${VERSION}"') < approve
+assert at('bash scripts/whatsnew.sh build "${VERSION}"') > approve
+# The Windows decision (the approval's asset list names it): its first copy.
+assert s.index('export K2_SKIP_WINDOWS_NSIS="${K2_SKIP_WINDOWS_NSIS:-0}"') < approve
+# Blocking gate waits, local fallback, Linux gate, version bump and WHATS_NEW build come AFTER approval.
+wait_all = at('k2rg_wait_all || K2_GATES_RC=$?')
+linux_gate = at('"$PROJECT_DIR/scripts/linux-build-gate.sh"')
+bump = at('echo "Step 1: Bumping version to ${VERSION}..."')
+after_approve = [
+    'if [ "$K2_GATES_WHERE" = local ]; then\n    k2rg_local_all',
+    'k2rg_local cargo-macos',
+    'k2rg_wait_all || K2_GATES_RC=$?',
     '"$PROJECT_DIR/scripts/linux-build-gate.sh"',
     'echo "Step 1: Bumping version to ${VERSION}..."',
     'echo "  Found \'## ${VERSION}\' entry. OK to proceed."',
 ]
-for b in before:
-    assert at(b) < approve, ("must come before the approval", b)
-# The Windows decision (the approval's asset list names it): its first copy.
-assert s.index('export K2_SKIP_WINDOWS_NSIS="${K2_SKIP_WINDOWS_NSIS:-0}"') < approve
+for a in after_approve:
+    assert at(a) > approve, ("must come after the approval", a)
+# Never sign code that didn't pass: Step 0.5 wait and Step 0.6 still precede Step 1 and any build.
+assert wait_all < linux_gate < bump, ("gates must finish before Step 1 bump", wait_all, linux_gate, bump)
 # Top-level lines (column 0, so not a comment or a function body): the first
-# of each comes after the approval.
+# of each comes after the approval and after the Step 1 bump.
 for pat in (r'^k2_shadow_start$', r'^k2_build_mac_binaries ', r'^codesign --force', r'^k2u_sign ',
             r'^xcrun notarytool submit', r'^git push origin', r'^gh release create'):
     m = re.search(pat, s, re.M)
-    assert m and m.start() > approve, ("must come after the approval", pat)
-# Outside every `if [ "$SKIP_BUILD" = 0 ]` block: resumed runs open or reuse the session.
+    assert m and m.start() > bump > approve, ("must come after bump and approval", pat)
+# Outside every `if [ "$SKIP_BUILD" = 0 ]` block: resumed runs open or reuse the session,
+# while SKIP_BUILD=1 skips BOTH k2rg_submit_all (block 0) and k2rg_wait_all/builds (block 1).
 opens = [m.start() for m in re.finditer(r'^if \[ "\$SKIP_BUILD" = 0 \]; then$', s, re.M)]
 closes = [m.start() for m in re.finditer(r'^fi # SKIP_BUILD\b', s, re.M)]
 assert len(opens) == len(closes) == 2, (opens, closes)
-depth_ok = all(not (o < approve < c) for o, c in zip(opens, closes))
-assert depth_ok and opens[0] < closes[0] < approve < opens[1] < closes[1], (opens, closes, approve)
+submit = at('if ! k2rg_submit_all; then')
+assert opens[0] < submit < closes[0] < approve < opens[1] < wait_all < closes[1], (opens, closes, submit, approve, wait_all)
+# Steward check #3: K2_SIGN_BASE resolves HEAD (pre-Step 8.9) or HEAD^ (post-Step 8.9 release commit).
+assert at('K2_SIGN_BASE="$(git rev-parse HEAD)"') < at('if [ "$(git log -1 --format=%s HEAD)" = "chore(release): ${TAG}" ]; then') < approve
 assert re.search(r'for _k2_seam in [^;]*K2SIGN_TEST_ROOT[^;]*K2_SIGN_APPROVE_CMD K2SA_HELPER K2SA_OPEN K2SA_NOTIFY[^;]*; do', s)
 assert 'Step 0.46' not in s, "a stale Step 0.46 label"
 PY
+# Steward check #3 (behavioral): K2_RELEASE_RESUME before and after Step 8.9's
+# release commit resolves K2_SIGN_BASE to the pre-bump base commit in both cases,
+# and SKIP_BUILD=1 skips k2rg_submit_all.
+(
+    set -euo pipefail
+    rg="$tmp/resume-repo"
+    mkdir -p "$rg"
+    git -C "$rg" init -q
+    git -C "$rg" config user.name test
+    git -C "$rg" config user.email test@example.invalid
+    printf 'base\n' > "$rg/f.txt"
+    git -C "$rg" add f.txt
+    git -C "$rg" commit -qm "feat: pre-bump base"
+    base_sha="$(git -C "$rg" rev-parse HEAD)"
+    # Extract exact K2_SIGN_BASE resolution lines from release.sh.
+    base_snip="$(awk '/^    K2_SIGN_BASE="\$\(git rev-parse HEAD\)"/{on=1} /^    K2_SIGN_ASSETS=/{exit} on{print}' "$REPO/scripts/release.sh")"
+    [ -n "$base_snip" ]
+    # 1. Resume BEFORE Step 8.9 (HEAD = pre-bump base): K2_SIGN_BASE == base_sha.
+    got_pre="$(cd "$rg" && TAG="v0.47.4" bash -c "$base_snip; printf '%s' \"\$K2_SIGN_BASE\"")"
+    [ "$got_pre" = "$base_sha" ]
+    # 2. Resume AFTER Step 8.9 (HEAD = chore(release): v0.47.4): K2_SIGN_BASE == HEAD^ == base_sha.
+    printf 'bumped\n' > "$rg/f.txt"
+    git -C "$rg" add f.txt
+    git -C "$rg" commit -qm "chore(release): v0.47.4"
+    rel_sha="$(git -C "$rg" rev-parse HEAD)"
+    [ "$rel_sha" != "$base_sha" ]
+    got_post="$(cd "$rg" && TAG="v0.47.4" bash -c "$base_snip; printf '%s' \"\$K2_SIGN_BASE\"")"
+    [ "$got_post" = "$base_sha" ]
+    # 3. With SKIP_BUILD=1, the first SKIP_BUILD block skips k2rg_submit_all and calls _rt_skip 0.55.
+    block0="$(awk '/^if \[ "\$SKIP_BUILD" = 0 \]; then$/{c++; if (c==1) on=1} on{print} /^fi # SKIP_BUILD/{if (on) exit}' "$REPO/scripts/release.sh")"
+    grep -q 'k2rg_submit_all' <<<"$block0"
+    skip_out="$(SKIP_BUILD=1 bash -c '
+        k2rg_submit_all() { echo "CALLED_SUBMIT"; exit 99; }
+        _rt_skip() { echo "SKIPPED:$*"; }
+        eval "$1"
+    ' _ "$block0")"
+    [ "$skip_out" = "SKIPPED:0.55" ]
+) && pass "K2_RELEASE_RESUME: K2_SIGN_BASE matches pre-bump base both before and after Step 8.9, and SKIP_BUILD=1 skips k2rg_submit_all" || fail "K2_RELEASE_RESUME base/submit check"
 # The asset list release.sh opens its session with: the app, the macOS
-# daemon and every compute asset of the policy (the Linux daemons and
-# k5-cli), each signable by U2; k5-cli never by U1.
-python3 -I - "$REPO/scripts/release.sh" "$REPO/scripts/k2sign/policy" <<'PY' && pass "release.sh's session list is the app, the macOS daemon and the policy's compute_assets (daemons and k5-cli); all U2-signable, k5-cli not U1" || fail "release.sh session assets"
+# daemon and (when Linux is not deferred by release-exceptions.tsv) every
+# compute asset of the policy (the Linux daemons and k5-cli), each signable
+# by U2; k5-cli never by U1.
+python3 -I - "$REPO/scripts/release.sh" "$REPO/scripts/k2sign/policy" <<'PY' && pass "release.sh's session list is the app, the macOS daemon and (unless Linux deferred) the policy's compute_assets (daemons and k5-cli); all U2-signable, k5-cli not U1" || fail "release.sh session assets"
 import re, sys
 rel, pol = open(sys.argv[1]).read(), open(sys.argv[2]).read()
 m = re.findall(r"^    K2_SIGN_ASSETS=\(([^)]*)\)$", rel, re.M)
 assert len(m) == 1, m
 listed = m[0].split()
+lm = re.findall(r'^    if \[ "\$K2RN_LINUX_DEFERRED" != 1 \]; then\n        K2_SIGN_ASSETS\+=\(([^)]*)\)\n    fi$', rel, re.M)
+assert len(lm) == 1, lm
+listed += lm[0].split()
 val = {k.strip(): v.strip() for k, _, v in (l.split("#", 1)[0].partition("=") for l in pol.splitlines()) if v.strip()}
 compute = val["compute_assets"].split()
 # The app's update bundle is the brand's (scripts/lib/release-names.sh):

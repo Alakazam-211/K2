@@ -27,7 +27,8 @@
 #     file goes to `sudo -n -u _k2sign …/k2sign sign` on stdin, and the
 #     signer signs only inside a session Rosson approved ONCE (Touch ID or his
 #     Mac login password)
-#     at Step 1.55 (after the pre-flight gates, before any build), bound to
+#     at Step 1.55 (right after the fast local preflights and remote gate
+#     submit, before waiting on gates, bumping, or building), bound to
 #     the version, the base commit and the asset list. Every update file is signed with BOTH keys.
 #     K2_SIGNER=keychain is the rollback to the stopgap (key files in
 #     ~/.k2-updater, passwords in the login keychain, readable by every
@@ -1341,80 +1342,15 @@ bash "$PROJECT_DIR/scripts/sign-daemon.sh" --preflight "$VERSION"
 # On by default (0.46.15); K2_SKIP_WINDOWS_NSIS=1 leaves it out.
 export K2_SKIP_WINDOWS_NSIS="${K2_SKIP_WINDOWS_NSIS:-0}"
 
-# ── Step 0.5: Pre-flight quality gates ──
-k2dry_step 0.5 "Pre-flight gates (cargo, typecheck, vitest, vite:build:web)"
-_rt_step 0.5 "Pre-flight gates (cargo, typecheck, vitest, vite:build:web)"
-# Added at 0.40.31 when the tree first reached warning-zero / typecheck-zero.
-# Fail the release BEFORE any version bump or build if regressions slipped in.
-# NOTE: bare `tsc --noEmit` is vacuous here (root tsconfig has files:[] +
-# references) — typecheck:web (tsconfig.web.json) is the real renderer check.
-# typecheck:web runs tsc-rs (pinned, TS 7 rules; docs/typecheck.md).
-# vite:build:web is the hosted-SPA production build (vite.config.web.ts) —
-# typecheck alone does not prove the Vite graph / CSS / assets still bundle.
-# R2 publish is Step 8.6 and stays best-effort; this gate is build-only.
+# ── Fast preflights & remote gate submit (before the signing approval) ──
+# Fail fast on cheap local checks (~15–30 s) and kick off the remote K2 Compute
+# gate jobs so they run in parallel while the human taps Face ID / Touch ID at
+# Step 1.55 right below. Waiting on gates (Step 0.5), the Linux gate (0.6), the
+# version bump (1) and WHATS_NEW build (1.5) all run AFTER approval, and a
+# failed gate exits before anything is bumped, built, tagged or signed (the
+# unused session simply expires or is replaced via --replace on the fix commit).
+K2_GATES_WHERE=""
 if [ "$SKIP_BUILD" = 0 ]; then
-echo ""
-echo "Step 0.5: Pre-flight gates (cargo -D warnings, typecheck:web (tsc-rs), vitest, vite:build:web)..."
-# No private name in what the CLI prints; the release needs the list
-# (K2_PRIVATE_NAMES_FILE, default ~/.k2-release/private-names.salted).
-if k2dry_on; then echo "  [dry] would: K2_PRIVATE_NAMES_REQUIRED=1 bash scripts/private-docs-gate.sh"
-else K2_PRIVATE_NAMES_REQUIRED=1 bash scripts/private-docs-gate.sh || { echo "FATAL: the private-names gate failed (above)." >&2; exit 1; }; fi
-# The CLIs' own folder trust dialogs still read the way K2's detector knows
-# (0.46.20, crates/k2-daemon/src/trust_dialog_wording.txt): every pinned
-# string must be in the Claude, Codex, Gemini and cursor-agent installed on
-# this Mac. Here, never on a node (the nodes don't have the CLIs). A string
-# gone or a CLI missing stops the release.
-if k2dry_on; then echo "  [dry] would: bash scripts/ci/trust-dialog-wording.sh"
-else bash scripts/ci/trust-dialog-wording.sh || { echo "FATAL: the trust dialog wording gate failed (above): a CLI reworded its folder trust dialog, or isn't installed here. Copy its new strings into crates/k2-daemon/src/trust_dialog_wording.txt (and the detector in classify_routes.rs), or install it." >&2; exit 1; }; fi
-# The local commands (k2rg_local in scripts/lib/release-gates.sh) use the
-# same mac build env as the release build (scripts/lib/build-binaries.sh):
-# SDKROOT from xcrun, the cmake policy floor, and no half-configured cmake
-# dirs. Without it the check build's vendored cmake (llama-cpp-sys) picked
-# the Command Line Tools' default SDK, which on macOS 27 the Xcode 26.5 ld
-# rejects ("tapi: unknown architecture"): 0.46.3 attempt 1 died here.
-K2_GATES_WHERE="$(k2rg_mode)"
-if [ "$K2_GATES_WHERE" = compute ] && ! k2rg_reachable; then
-    echo "  K2 Compute is unreachable ($K2RG_WHY):"
-    echo "  running the gates here, one after another (the old path, K2_RELEASE_GATES=local)."
-    K2_GATES_WHERE=local
-fi
-if [ "$K2_GATES_WHERE" = local ]; then
-    k2rg_local_all
-else
-    k2rg_begin "$(git rev-parse HEAD)" release
-    if ! k2rg_submit_all; then
-        k2rg_cancel_open
-        echo "  K2 Compute refused a gate job (above): running the gates here, one after another (the old path)."
-        K2_GATES_WHERE=local
-        k2rg_local_all
-    fi
-fi
-if [ "$K2_GATES_WHERE" = compute ]; then
-    if [ "$(_k2rg_mac_where)" = local ]; then
-        echo "  cargo-macos: here, beside the jobs (cargo check -D warnings)..."
-        k2rg_local cargo-macos
-        echo "  ✓ cargo-macos      here"
-    fi
-    echo "  waiting for the gate jobs (each prints a line as it ends)..."
-    _rt_start 0.5:gate-jobs "Wait for the gate jobs on K2 Compute"
-    K2_GATES_RC=0
-    k2rg_wait_all || K2_GATES_RC=$?
-    _rt_end 0.5:gate-jobs "$K2_GATES_RC"
-    if [ "$K2_GATES_RC" != 0 ]; then
-        k2rg_summary
-        echo "FATAL: a pre-flight gate failed (above). Nothing was bumped or built." >&2
-        exit 1
-    fi
-    for _k2_gate in $K2RG_INFRA; do
-        echo "  $_k2_gate: a node problem on K2 Compute, so it runs here instead..."
-        k2rg_local "$_k2_gate"
-        if [ "$_k2_gate" = cargo-linux ]; then K2RG_LINUX_OK=1; K2RG_LINUX_JOB=here; fi
-        echo "  ✓ $_k2_gate here"
-    done
-    k2rg_summary
-    echo "  Pre-flight gates passed."
-fi
-
 # ── Step 0.55: Root-helper signing preflight (prd-k2-root-helper-v1 §9.1) ──
 k2dry_step 0.55 "Root-helper key preflights (helper, k2-node, engine)"
 _rt_step 0.55 "Root-helper key preflights (helper, k2-node, engine)"
@@ -1455,72 +1391,17 @@ else
     bash "$PROJECT_DIR/scripts/sign-app-engine.sh" --preflight
 fi
 
-# ── Step 0.6: Linux build gate (a K2 Compute job; K2_LINUX_GATE=ssh = the old box) ──
-k2dry_step 0.6 "Linux build gate"
-_rt_step 0.6 "Linux build gate"
-# Shared with scripts/build-app.sh — full rationale and settings live in
-# scripts/linux-build-gate.sh: `cargo check --workspace --all-targets`
-# (the k2 crate too) at HEAD on a Linux node, --tier ci, the pinned Rust.
-# No GitHub runner is involved. Escape: K2_SKIP_LINUX_GATE=1 (loud).
-echo ""
-echo "Step 0.6: Linux build gate..."
-if [ "${K2RG_LINUX_OK:-0}" = 1 ]; then
-    echo "  passed in Step 0.5 (cargo-linux, job ${K2RG_LINUX_JOB})."
-else
-"$PROJECT_DIR/scripts/linux-build-gate.sh"
-fi
-
-# ── Step 1: Bump version ──
-k2dry_step 1 "Version bump (scratch tree only)"
-_rt_step 1 "Version bump"
-echo ""
-echo "Step 1: Bumping version to ${VERSION}..."
-sed -i '' "s/\"version\": \"[^\"]*\"/\"version\": \"${VERSION}\"/" package.json src-tauri/tauri.conf.json
-sed -i '' "s/^version = \"[^\"]*\"/version = \"${VERSION}\"/" \
-    src-tauri/Cargo.toml \
-    crates/k2-core/Cargo.toml \
-    crates/k2-daemon/Cargo.toml \
-    crates/k2-menubar/Cargo.toml \
-    crates/k2-client/Cargo.toml
-# cli/k2 is built from cli/src (scripts/build-cli.sh): the version line is
-# in the prelude part, and the join puts it into cli/k2.
-sed -i '' "s/K2_CLI_VERSION=\"[^\"]*\"/K2_CLI_VERSION=\"${VERSION}\"/" cli/src/prelude.sh
-bash scripts/build-cli.sh
-# The third-party notices link to K2's source at this release's tag (the
-# Public Suffix List, the MPL-2.0 shiki grammars' files): NOTICE.md and its
-# copy in resources/THIRD-PARTY-NOTICES.md, which every package ships as is.
-bash scripts/check-third-party-notices.sh --set-tag "${VERSION}"
-echo "  Done."
-
-# ── Step 1.5: Verify WHATS_NEW.md has an entry for this version ──
-k2dry_step 1.5 "WHATS_NEW.md entry"
-_rt_step 1.5 "WHATS_NEW.md entry"
-#
-# 0.38.7 release-script contract: every released version MUST have a
-# matching `## <version>` header in WHATS_NEW.md (the user-facing
-# changelog the Tauri popup displays on first launch after update).
-#
-# This is intentionally a hard gate — if the entry is missing, the
-# release halts BEFORE any build/sign/notarize work so the developer
-# has to write the user-facing notes first. WHATS_NEW.md is curated
-# user-friendly language (separate audience from docs/changelog/release-notes-X.Y.Z.md
-# which goes to the GitHub release body).
-echo ""
-echo "Step 1.5: Verifying WHATS_NEW.md has an entry for ${VERSION}..."
+# Read-only WHATS_NEW preflight (fail fast before bothering the human for approval;
+# whatsnew.sh build still runs at Step 1.5 after gates pass so a failed gate leaves
+# the working tree untouched).
 if [ ! -f "WHATS_NEW.md" ]; then
     echo "  ERROR: WHATS_NEW.md not found at repo root." >&2
     echo "  Create it before releasing — see existing entries for format." >&2
     exit 1
 fi
-# What's New from fragments (scripts/whatsnew.sh): a version that has a
-# whatsnew.d/<version> folder is checked and joined into WHATS_NEW.md
-# here. A version with no folder is hand-written in WHATS_NEW.md, as before.
 if [ -d "whatsnew.d/${VERSION}" ]; then
-    echo "  whatsnew.d/${VERSION}: checking the fragments and writing the section..."
     bash scripts/whatsnew.sh check "${VERSION}"
-    bash scripts/whatsnew.sh build "${VERSION}"
-fi
-if ! grep -qE "^## ${VERSION//./\\.} " WHATS_NEW.md; then
+elif ! grep -qE "^## ${VERSION//./\\.} " WHATS_NEW.md; then
     echo "  ERROR: WHATS_NEW.md has no '## ${VERSION} — ...' section." >&2
     echo "" >&2
     echo "  Every release needs a user-facing changelog entry. Add a" >&2
@@ -1536,12 +1417,37 @@ if ! grep -qE "^## ${VERSION//./\\.} " WHATS_NEW.md; then
     echo "  Then re-run: ./scripts/release.sh ${VERSION} ${NOTES_FILE:-<notes-file>}" >&2
     exit 1
 fi
-echo "  Found '## ${VERSION}' entry. OK to proceed."
+
+# ── Step 0.5 (submit): fast local checks + submit remote compute gates ──
+# No private name in what the CLI prints; the release needs the list
+# (K2_PRIVATE_NAMES_FILE, default ~/.k2-release/private-names.salted).
+if k2dry_on; then echo "  [dry] would: K2_PRIVATE_NAMES_REQUIRED=1 bash scripts/private-docs-gate.sh"
+else K2_PRIVATE_NAMES_REQUIRED=1 bash scripts/private-docs-gate.sh || { echo "FATAL: the private-names gate failed (above)." >&2; exit 1; }; fi
+# The CLIs' own folder trust dialogs still read the way K2's detector knows
+# (0.46.20, crates/k2-daemon/src/trust_dialog_wording.txt): every pinned
+# string must be in the Claude, Codex, Gemini and cursor-agent installed on
+# this Mac. Here, never on a node (the nodes don't have the CLIs). A string
+# gone or a CLI missing stops the release.
+if k2dry_on; then echo "  [dry] would: bash scripts/ci/trust-dialog-wording.sh"
+else bash scripts/ci/trust-dialog-wording.sh || { echo "FATAL: the trust dialog wording gate failed (above): a CLI reworded its folder trust dialog, or isn't installed here. Copy its new strings into crates/k2-daemon/src/trust_dialog_wording.txt (and the detector in classify_routes.rs), or install it." >&2; exit 1; }; fi
+K2_GATES_WHERE="$(k2rg_mode)"
+if [ "$K2_GATES_WHERE" = compute ] && ! k2rg_reachable; then
+    echo "  K2 Compute is unreachable ($K2RG_WHY):"
+    echo "  running the gates here, one after another (the old path, K2_RELEASE_GATES=local)."
+    K2_GATES_WHERE=local
+fi
+if [ "$K2_GATES_WHERE" = compute ]; then
+    k2rg_begin "$(git rev-parse HEAD)" release
+    if ! k2rg_submit_all; then
+        k2rg_cancel_open
+        echo "  K2 Compute refused a gate job (above): running the gates here, one after another (the old path)."
+        K2_GATES_WHERE=local
+    fi
+fi
 else
-    # A resumed run: the first run did these (the timings say so).
-    _rt_mark skipped
-    _rt_skip 0.55 0.6 1 1.5
-fi # SKIP_BUILD (the checks before the approval)
+    # A resumed run: the first run ran the preflights and never submits new gate jobs.
+    _rt_skip 0.55
+fi # SKIP_BUILD (fast preflights and remote gate submit before approval)
 
 # ── Step 1.52: the successor block, checked before the approval (optional) ──
 # K2_SUCCESSOR_JSON=<file>: this release's latest.json and daemon-latest.json
@@ -1558,22 +1464,25 @@ if [ -n "${K2_SUCCESSOR_JSON:-}" ]; then
     echo "  The block is well formed; Step 8.6 signs it (U2) into both manifests."
 fi
 
-# ── Step 1.55: Signing approval, once: Touch ID or the login password (prd-signing-user-v1 S2) ──
+# ── Step 1.55: Signing approval, once: phone Face ID, Touch ID or password (prd-signing-user-v1 S2) ──
 k2dry_step 1.55 "Signing approval (skipped in a rehearsal)"
 _rt_step 1.55 "Signing approval"
-# After every check that builds nothing (Steps 0.4–1.5: the pin, the
-# signing preflights, the pre-flight gates, the Linux build gate, the version
-# bump in the working tree, WHATS_NEW) and before anything is built, signed
-# or published (Step 1.6c on). A gate that fails (a flaky vitest) then costs
-# no approval: fix it, commit, re-run, and that run asks once for its own
-# base commit. (0.46.11: the approval came first, a gate failed, and the
-# re-run with the fix commit was refused for the different base.)
-# A missed prompt times out (K2_SIGN_APPROVE_TIMEOUT_MIN, default 30) and
-# costs nothing. The session binds this version, the base commit (HEAD now;
-# the bump is committed at Step 8.9) and the asset list, for 12 h, which
-# covers K2_RELEASE_RESUME (resumed runs skip 0.5–7 but still come here and
-# reuse the session) and by-hand sign-daemon.sh re-runs; after that it asks
-# to RE-APPROVE. K2_SIGNER=keychain skips it.
+# Right after the fast local preflights (0.4, 0.45, 0.55, WHATS_NEW check,
+# private-names, trust-dialog, 1.52) and remote gate submission, so the person
+# taps Face ID while still at the keyboard (~30 s in) instead of waiting 20+ min
+# for gates while a 15-min phone card expires. Remote compute gates run in
+# parallel; waiting on Step 0.5/0.6, the version bump (Step 1) and all builds
+# happen strictly AFTER approval, and a failed gate exits with nothing bumped,
+# built, tagged or signed (the unused session expires or is replaced via
+# --replace on the fix commit).
+# A missed prompt times out (K2_SIGN_APPROVE_TIMEOUT_MIN, default 15, matching
+# policy challenge_minutes) and the EXIT trap cancels the submitted gate jobs.
+# The session binds this version, the pre-bump base commit (HEAD now; HEAD^ on
+# a resume after Step 8.9's release commit) and the asset list (after
+# scripts/release-exceptions.tsv loaded above), for 12 h, covering
+# K2_RELEASE_RESUME (resumed runs skip both SKIP_BUILD blocks but still reach
+# here and reuse the session) and by-hand sign-daemon.sh re-runs; after that
+# it asks to RE-APPROVE. K2_SIGNER=keychain skips it.
 echo ""
 echo "Step 1.55: Signing approval (Touch ID or your Mac login password)..."
 if [ "$K2_SIGNER" = k2sign ]; then
@@ -1633,6 +1542,134 @@ else
 fi
 
 if [ "$SKIP_BUILD" = 0 ]; then
+# ── Step 0.5: Pre-flight quality gates (wait + local macOS check, or local fallback) ──
+k2dry_step 0.5 "Pre-flight gates (cargo, typecheck, vitest, vite:build:web)"
+_rt_step 0.5 "Pre-flight gates (cargo, typecheck, vitest, vite:build:web)"
+# Added at 0.40.31 when the tree first reached warning-zero / typecheck-zero.
+# Fail the release BEFORE any version bump or build if regressions slipped in.
+# NOTE: bare `tsc --noEmit` is vacuous here (root tsconfig has files:[] +
+# references) — typecheck:web (tsconfig.web.json) is the real renderer check.
+# typecheck:web runs tsc-rs (pinned, TS 7 rules; docs/typecheck.md).
+# vite:build:web is the hosted-SPA production build (vite.config.web.ts) —
+# typecheck alone does not prove the Vite graph / CSS / assets still bundle.
+# R2 publish is Step 8.6 and stays best-effort; this gate is build-only.
+# The local commands (k2rg_local in scripts/lib/release-gates.sh) use the
+# same mac build env as the release build (scripts/lib/build-binaries.sh):
+# SDKROOT from xcrun, the cmake policy floor, and no half-configured cmake
+# dirs. Without it the check build's vendored cmake (llama-cpp-sys) picked
+# the Command Line Tools' default SDK, which on macOS 27 the Xcode 26.5 ld
+# rejects ("tapi: unknown architecture"): 0.46.3 attempt 1 died here.
+echo ""
+echo "Step 0.5: Pre-flight gates (cargo -D warnings, typecheck:web (tsc-rs), vitest, vite:build:web)..."
+if [ "$K2_GATES_WHERE" = local ]; then
+    k2rg_local_all
+else
+    if [ "$(_k2rg_mac_where)" = local ]; then
+        echo "  cargo-macos: here, beside the jobs (cargo check -D warnings)..."
+        k2rg_local cargo-macos
+        echo "  ✓ cargo-macos      here"
+    fi
+    echo "  waiting for the gate jobs (each prints a line as it ends)..."
+    _rt_start 0.5:gate-jobs "Wait for the gate jobs on K2 Compute"
+    K2_GATES_RC=0
+    k2rg_wait_all || K2_GATES_RC=$?
+    _rt_end 0.5:gate-jobs "$K2_GATES_RC"
+    if [ "$K2_GATES_RC" != 0 ]; then
+        k2rg_summary
+        echo "FATAL: a pre-flight gate failed (above). Nothing was bumped or built." >&2
+        exit 1
+    fi
+    for _k2_gate in $K2RG_INFRA; do
+        echo "  $_k2_gate: a node problem on K2 Compute, so it runs here instead..."
+        k2rg_local "$_k2_gate"
+        if [ "$_k2_gate" = cargo-linux ]; then K2RG_LINUX_OK=1; K2RG_LINUX_JOB=here; fi
+        echo "  ✓ $_k2_gate here"
+    done
+    k2rg_summary
+    echo "  Pre-flight gates passed."
+fi
+
+# ── Step 0.6: Linux build gate (a K2 Compute job; K2_LINUX_GATE=ssh = the old box) ──
+k2dry_step 0.6 "Linux build gate"
+_rt_step 0.6 "Linux build gate"
+# Shared with scripts/build-app.sh — full rationale and settings live in
+# scripts/linux-build-gate.sh: `cargo check --workspace --all-targets`
+# (the k2 crate too) at HEAD on a Linux node, --tier ci, the pinned Rust.
+# No GitHub runner is involved. Escape: K2_SKIP_LINUX_GATE=1 (loud).
+echo ""
+echo "Step 0.6: Linux build gate..."
+if [ "${K2RG_LINUX_OK:-0}" = 1 ]; then
+    echo "  passed in Step 0.5 (cargo-linux, job ${K2RG_LINUX_JOB})."
+else
+"$PROJECT_DIR/scripts/linux-build-gate.sh"
+fi
+
+# ── Step 1: Bump version ──
+k2dry_step 1 "Version bump (scratch tree only)"
+_rt_step 1 "Version bump"
+echo ""
+echo "Step 1: Bumping version to ${VERSION}..."
+sed -i '' "s/\"version\": \"[^\"]*\"/\"version\": \"${VERSION}\"/" package.json src-tauri/tauri.conf.json
+sed -i '' "s/^version = \"[^\"]*\"/version = \"${VERSION}\"/" \
+    src-tauri/Cargo.toml \
+    crates/k2-core/Cargo.toml \
+    crates/k2-daemon/Cargo.toml \
+    crates/k2-menubar/Cargo.toml \
+    crates/k2-client/Cargo.toml
+# cli/k2 is built from cli/src (scripts/build-cli.sh): the version line is
+# in the prelude part, and the join puts it into cli/k2.
+sed -i '' "s/K2_CLI_VERSION=\"[^\"]*\"/K2_CLI_VERSION=\"${VERSION}\"/" cli/src/prelude.sh
+bash scripts/build-cli.sh
+# The third-party notices link to K2's source at this release's tag (the
+# Public Suffix List, the MPL-2.0 shiki grammars' files): NOTICE.md and its
+# copy in resources/THIRD-PARTY-NOTICES.md, which every package ships as is.
+bash scripts/check-third-party-notices.sh --set-tag "${VERSION}"
+echo "  Done."
+
+# ── Step 1.5: Verify WHATS_NEW.md has an entry for this version ──
+k2dry_step 1.5 "WHATS_NEW.md entry"
+_rt_step 1.5 "WHATS_NEW.md entry"
+#
+# 0.38.7 release-script contract: every released version MUST have a
+# matching `## <version>` header in WHATS_NEW.md (the user-facing
+# changelog the Tauri popup displays on first launch after update).
+#
+# Checked read-only before approval above; here (after gates pass) any
+# whatsnew.d/<version> fragments are joined into WHATS_NEW.md and re-verified
+# before Step 1.6c builds.
+echo ""
+echo "Step 1.5: Verifying WHATS_NEW.md has an entry for ${VERSION}..."
+if [ ! -f "WHATS_NEW.md" ]; then
+    echo "  ERROR: WHATS_NEW.md not found at repo root." >&2
+    echo "  Create it before releasing — see existing entries for format." >&2
+    exit 1
+fi
+# What's New from fragments (scripts/whatsnew.sh): a version that has a
+# whatsnew.d/<version> folder is checked and joined into WHATS_NEW.md
+# here. A version with no folder is hand-written in WHATS_NEW.md, as before.
+if [ -d "whatsnew.d/${VERSION}" ]; then
+    echo "  whatsnew.d/${VERSION}: checking the fragments and writing the section..."
+    bash scripts/whatsnew.sh check "${VERSION}"
+    bash scripts/whatsnew.sh build "${VERSION}"
+fi
+if ! grep -qE "^## ${VERSION//./\\.} " WHATS_NEW.md; then
+    echo "  ERROR: WHATS_NEW.md has no '## ${VERSION} — ...' section." >&2
+    echo "" >&2
+    echo "  Every release needs a user-facing changelog entry. Add a" >&2
+    echo "  section like:" >&2
+    echo "" >&2
+    echo "    ## ${VERSION} — Short headline" >&2
+    echo "" >&2
+    echo "    Friendly 1–3 paragraph description of what changed for" >&2
+    echo "    end users. Lead with what they'll notice, not implementation" >&2
+    echo "    detail. The Tauri app shows this in a popup on first launch" >&2
+    echo "    after this version installs." >&2
+    echo "" >&2
+    echo "  Then re-run: ./scripts/release.sh ${VERSION} ${NOTES_FILE:-<notes-file>}" >&2
+    exit 1
+fi
+echo "  Found '## ${VERSION}' entry. OK to proceed."
+
 # ── Step 1.6c: Linux builds on K2 Compute (shadow or compute mode, background) ──
 k2dry_step 1.6c "Linux builds on K2 Compute (submit)"
 _rt_step 1.6c "Linux builds on K2 Compute (submit)"
@@ -2014,8 +2051,8 @@ fi
 k2_intel_app_leg "$SIGNING_IDENTITY" "$ENTITLEMENTS" "$DAEMON_ENTITLEMENTS" "$PROJECT_DIR/target/release/daemon-dist" "${NOTARY_AUTH[@]}" || exit 1
 fi
 else
-    # A resumed run: the first run built, signed and notarized.
-    _rt_skip 1.6c 2 3 3.5 3.6 4 5 6 7 7.2
+    # A resumed run: the first run ran gates, bumped, built, signed and notarized.
+    _rt_skip 0.5 0.6 1 1.5 1.6c 2 3 3.5 3.6 4 5 6 7 7.2
 fi # SKIP_BUILD
 
 # ── Step 7.5: Clean-VM new-user pairing smoke (0.40.33/34 regression class) ──

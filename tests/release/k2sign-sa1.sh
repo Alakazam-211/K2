@@ -377,11 +377,57 @@ check "a fix commit (B2): a replacement, approved on the phone" 0 "approved on t
     && pass "the phone was shown replacement true, replaces_base B1" || fail "replacement payload" "$(tr '\0' '|' < "$tmp/phone-shown.bin")"
 check "status: the session binds B2" 0 "\"base_commit\": \"$B2\"" "$K" status 0.46.27
 
+echo "-- Mac Touch ID win cancels pending phone card (best-effort; race errors ignored) --"
+sed -i '' 's/^require = biometric device$/require = credential host/' "$POL"
+"$ADM" repin >/dev/null 2>&1
+phone_c="$tmp/phone-cancel.sh"
+cat > "$phone_c" <<SH
+#!/bin/sh
+if [ "\$1" = approve ] && [ "\$2" = cancel ]; then
+    echo "cancel \$3" >> "$tmp/phone.cancels"
+    if [ -f "$tmp/phone.cancel_fail" ]; then
+        echo "error: approval \$3 is already answered or expired" >&2
+        exit 3
+    fi
+    exit 0
+fi
+echo "Asked: \$(cat "$tmp/phone.card_id"). Waiting for the answer on their phone…" >&2
+sleep "\$(cat "$tmp/phone.delay" 2>/dev/null || echo 3)"
+exit 1
+SH
+chmod +x "$phone_c"
+: > "$tmp/phone.cancels"
+printf '%s' "ap_race123" > "$tmp/phone.card_id"
+echo 5 > "$tmp/phone.delay"; echo 0 > "$tmp/mac.delay"
+K2SA_PHONE_CMD="$phone_c" check "Mac wins while phone card waits: cancels the phone card and opens session" 0 "approved on this Mac" \
+    sa k2sa_open_session 0.46.28 "$B1" "${ASSETS[@]}"
+grep -qx "cancel ap_race123" "$tmp/phone.cancels" \
+    && pass "Mac win called k2 approve cancel ap_race123" || fail "phone cancel" "$(cat "$tmp/phone.cancels")"
+: > "$tmp/phone.cancels"
+printf '%s' "ap_race456" > "$tmp/phone.card_id"
+touch "$tmp/phone.cancel_fail"
+K2SA_PHONE_CMD="$phone_c" check "Mac wins when approve cancel fails (already-answered/expired race): still succeeds" 0 "approved on this Mac" \
+    sa k2sa_open_session 0.46.29 "$B1" "${ASSETS[@]}"
+grep -qx "cancel ap_race456" "$tmp/phone.cancels" \
+    && pass "best-effort cancel attempted ap_race456 and ignored non-zero exit" || fail "phone cancel race" "$(cat "$tmp/phone.cancels")"
+rm -f "$tmp/phone.cancel_fail"
+# Direct unit check of k2sa_cancel_phone on a captured stderr file (watchdog & race paths).
+printf 'Asked: ap_watch789. Waiting for the answer on their phone…\n' > "$tmp/watch.err"
+: > "$tmp/phone.cancels"
+touch "$tmp/phone.cancel_fail"
+K2SA_PHONE_CMD="$phone_c" sa k2sa_cancel_phone "$tmp/watch.err" \
+    && grep -qx "cancel ap_watch789" "$tmp/phone.cancels" \
+    && pass "k2sa_cancel_phone parses Asked: <id>. and returns 0 even when approve cancel fails" \
+    || fail "k2sa_cancel_phone unit" "$(cat "$tmp/phone.cancels")"
+rm -f "$tmp/phone.cancel_fail"
+sed -i '' 's/^require = credential host$/require = biometric device/' "$POL"
+"$ADM" repin >/dev/null 2>&1
+
 echo "-- removing the phone puts the Mac back --"
 check "remove phone-bio" 0 "approver phone-bio removed" "$ADM" remove-approver phone-bio
-check "status: the Mac approves again" 0 '"legacy": true' "$K" status 0.46.28
+check "status: the Mac approves again" 0 '"legacy": true' "$K" status 0.46.30
 : > "$tmp/mac.asked"; echo 0 > "$tmp/mac.delay"
-check "sign-approve uses the Mac" 0 "signing session" sa k2sa_open_session 0.46.28 "$B1" "${ASSETS[@]}"
+check "sign-approve uses the Mac" 0 "signing session" sa k2sa_open_session 0.46.30 "$B1" "${ASSETS[@]}"
 [ "$(asked "$tmp/mac.asked")" = 1 ] && pass "the Mac was asked" || fail "mac asked" "$(asked "$tmp/mac.asked")"
 
 finish

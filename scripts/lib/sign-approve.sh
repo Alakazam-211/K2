@@ -2,8 +2,9 @@
 # sign-approve.sh — open the release's signing session: one approval (Touch ID
 # or the Mac login password, in the system sheet) per
 # release (prd-signing-user-v1 rev 2 §4.4, S2). Sourced by release.sh after
-# scripts/lib/sign-updater.sh; called at Step 1.55, after the pre-flight
-# gates (a failed gate costs no approval) and before anything is built.
+# scripts/lib/sign-updater.sh; called at Step 1.55, right after the fast local
+# preflights and remote gate submission, before waiting on gates or building
+# anything (a failed gate exits with nothing bumped, built, tagged or signed).
 # Sets no shell options.
 #
 #   k2sa_open_session <version> <base-commit> [--windows] <asset>...
@@ -27,12 +28,13 @@
 #    over the challenge's exact bytes. The app is untrusted: without the
 #    finger on this Mac's sensor it can't make that signature, and the signer
 #    checks it against the enrolled public key.
-# 4. A watchdog kills the app after K2_SIGN_APPROVE_TIMEOUT_MIN (default 30)
-#    and fails with the re-run line. Nothing has been built yet.
+# 4. A watchdog kills the app after K2_SIGN_APPROVE_TIMEOUT_MIN (default 15,
+#    matching scripts/k2sign/policy challenge_minutes) and fails with the re-run
+#    line. Nothing has been built yet.
 # 5. `k2sign approve <nonce> < signature` → the session.
 #
 # Settings (env):
-#   K2_SIGN_APPROVE_TIMEOUT_MIN   default 30
+#   K2_SIGN_APPROVE_TIMEOUT_MIN   default 15
 #   K2_SIGN_APPROVE_APP           default "$HOME/Applications/K2 Release Approve.app"
 #   K2_SIGN_APPROVE_CMD           tests only (release.sh refuses it): an
 #                                 executable run with --challenge F --out F
@@ -124,8 +126,9 @@ k2sa_app_current() {
 }
 
 # The watchdog's limit in seconds (K2_SIGN_APPROVE_TIMEOUT_MIN), on stdout.
+# Defaults to 15 min, matching scripts/k2sign/policy's challenge_minutes = 15.
 k2sa_limit() {
-    local timeout_min="${K2_SIGN_APPROVE_TIMEOUT_MIN:-30}"
+    local timeout_min="${K2_SIGN_APPROVE_TIMEOUT_MIN:-15}"
     [[ "$timeout_min" =~ ^[1-9][0-9]{0,3}$ ]] || { k2sa_fail "K2_SIGN_APPROVE_TIMEOUT_MIN must be a whole number of minutes"; return 1; }
     echo $((timeout_min * 60))
 }
@@ -165,21 +168,40 @@ k2sa_stop_helper() {
 # Ask the person's phone (K2 approval card, Face ID) in the background
 # (K2SA_PHONE_PID): `k2 approve request … --wait` writes the signed-approval
 # record to <out>. Tests set K2SA_PHONE_CMD (run with the same arguments);
-# test mode never sends a real request.
-#   k2sa_start_phone <payload> <out> <person> <limit s>
+# test mode never sends a real request. When <errfile> is given, stderr is
+# captured there so k2sa_cancel_phone can read the `Asked: <id>.` line if the
+# Mac wins or the watchdog fires.
+#   k2sa_start_phone <payload> <out> <person> <limit s> [<errfile>]
 k2sa_start_phone() {
-    local pf="$1" rf="$2" person="$3" limit="$4"
+    local pf="$1" rf="$2" person="$3" limit="$4" ef="${5:-}"
+    local cmd=(k2)
     if [ -n "${K2SA_PHONE_CMD:-}" ]; then
-        "$K2SA_PHONE_CMD" approve request --to "$person" --payload "$pf" --wait --out "$rf" &
+        cmd=("$K2SA_PHONE_CMD")
     else
         if [ -n "${K2SIGN_TEST_ROOT:-}" ]; then
             k2sa_fail "test mode (K2SIGN_TEST_ROOT) with no K2SA_PHONE_CMD: refusing to send a real approval request"
             return 1
         fi
         command -v k2 >/dev/null 2>&1 || { k2sa_fail "no k2 CLI on PATH: can't ask the phone"; return 1; }
-        k2 approve request --to "$person" --payload "$pf" --wait --out "$rf" &
+    fi
+    if [ -n "$ef" ]; then
+        "${cmd[@]}" approve request --to "$person" --payload "$pf" --wait --out "$rf" 2>"$ef" &
+    else
+        "${cmd[@]}" approve request --to "$person" --payload "$pf" --wait --out "$rf" &
     fi
     K2SA_PHONE_PID=$!
+}
+
+# Best-effort cancel of a waiting phone card whose `Asked: <id>.` line was
+# logged to <errfile>. Ignores an already-answered or expired race so a late
+# cancel can never fail a Touch ID win.
+k2sa_cancel_phone() {
+    local ef="$1" id="" cmd=(k2)
+    [ -f "$ef" ] || return 0
+    id="$(sed -n 's/^Asked: \([^.[:space:]]*\)\..*/\1/p' "$ef" | head -n 1)"
+    [ -n "$id" ] || return 0
+    [ -n "${K2SA_PHONE_CMD:-}" ] && cmd=("$K2SA_PHONE_CMD")
+    "${cmd[@]}" approve cancel "$id" >/dev/null 2>&1 || true
 }
 
 # Run the approval helper with a watchdog. Returns 0 when <out> holds a signature.
@@ -388,8 +410,8 @@ print(d["nonce"]); print(d["approver"])' "$pf")" || { rm -rf "$work"; k2sa_fail 
         "$where" "$what" "${#assets[@]}" "$([ "$windows" = 1 ] && echo ', INCLUDING the Windows setup (no independent check)')" >&2
     k2sa_notify "${replace:+RE-}${reapprove:+RE-}approve K2 $version signing: on your phone${lnonce:+ or with Touch ID here}"
 
-    local ppid="" lpid="" pdone="" ldone="" why="" waited=0
-    if ! k2sa_start_phone "$pf" "$rf" "$person" "$limit"; then
+    local ppid="" lpid="" pdone="" ldone="" why="" waited=0 pef="$work/phone.err"
+    if ! k2sa_start_phone "$pf" "$rf" "$person" "$limit" "$pef"; then
         rm -rf "$work"; return 1
     fi
     ppid=$K2SA_PHONE_PID
@@ -415,6 +437,7 @@ print(d["nonce"]); print(d["approver"])' "$pf")" || { rm -rf "$work"; k2sa_fail 
                 fi
                 why="${why:+$why; }the signer refused the phone's approval (above)"
             else
+                [ -s "$pef" ] && cat "$pef" >&2
                 why="${why:+$why; }the phone gave no approval (declined, or the request ended)"
             fi
         fi
@@ -423,7 +446,11 @@ print(d["nonce"]); print(d["approver"])' "$pf")" || { rm -rf "$work"; k2sa_fail 
             ldone=1
             if [ -s "$of" ]; then
                 if sid="$(k2u_k2sign approve "$lnonce" < "$of")"; then
-                    [ -z "$pdone" ] && { kill "$ppid" 2>/dev/null; wait "$ppid" 2>/dev/null; }
+                    if [ -z "$pdone" ]; then
+                        kill "$ppid" 2>/dev/null || true
+                        wait "$ppid" 2>/dev/null || true
+                        k2sa_cancel_phone "$pef"
+                    fi
                     rm -rf "$work"
                     k2sa_log "signing session $sid open for $version (approved on this Mac)"
                     return 0
@@ -439,7 +466,11 @@ print(d["nonce"]); print(d["approver"])' "$pf")" || { rm -rf "$work"; k2sa_fail 
             return 1
         fi
         if [ "$waited" -ge "$limit" ]; then
-            [ -z "$pdone" ] && { kill "$ppid" 2>/dev/null; wait "$ppid" 2>/dev/null; }
+            if [ -z "$pdone" ]; then
+                kill "$ppid" 2>/dev/null || true
+                wait "$ppid" 2>/dev/null || true
+                k2sa_cancel_phone "$pef"
+            fi
             [ -z "$ldone" ] && k2sa_stop_helper "$lpid" "$cf"
             rm -rf "$work"
             k2sa_fail "No signing approval (timed out after $((limit / 60)) min) — nothing was built. Re-run: ./scripts/release.sh $version"

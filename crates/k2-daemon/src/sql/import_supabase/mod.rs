@@ -485,7 +485,9 @@ fn write(
     }
     // K2's grants for the workspace's own roles, then the seal.
     ops::privilege_sync_for_row(ops, secrets, row).map_err(on("privilege sync"))?;
-    ops::seal_k2_internal_tables(ops, cl, db).map_err(on("privilege sync"))?;
+    // K2's setup again after the imported SQL (its helpers, their grants,
+    // the seal on K2's own tables).
+    ops::ensure_k2_helpers_db(ops, db).map_err(on("privilege sync"))?;
     Ok(())
 }
 

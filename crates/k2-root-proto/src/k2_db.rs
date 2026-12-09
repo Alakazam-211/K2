@@ -8,6 +8,13 @@
 /// The principal helpers. `k2.skin_uid()` is owned by the migrator: the
 /// principal lock counts only when the definer (the migrator) owns it, as
 /// for `k2.actor_info()`; any other `pg_temp.k2_principal_lock` is ignored.
+///
+/// `k2.set_principal(uuid)` and `k2.clear_principal()` are the App server's
+/// own lane: no EXECUTE for PUBLIC here; [`server_role_grant_sql`] grants
+/// them to the database's server login. `k2.skin_uid()` answers the
+/// setting only for a session whose login holds that grant (directly or by
+/// inheritance, never through PUBLIC or as the function's owner); any other
+/// session gets the lock's principal or NULL, whatever the setting says.
 pub const PRINCIPAL_HELPERS_SQL: &str = r#"CREATE SCHEMA IF NOT EXISTS k2;
 GRANT USAGE ON SCHEMA k2 TO PUBLIC;
 CREATE OR REPLACE FUNCTION k2.skin_uid() RETURNS uuid
@@ -19,6 +26,7 @@ AS $k2fn$
 DECLARE
   rel oid;
   locked uuid;
+  setting text;
 BEGIN
   BEGIN
     rel := 'pg_temp.k2_principal_lock'::regclass;
@@ -37,7 +45,39 @@ BEGIN
       RETURN locked;
     END IF;
   END IF;
-  RETURN nullif(current_setting('k2.skin_principal', true), '')::uuid;
+  BEGIN
+    rel := 'pg_temp.k2_actor_lock'::regclass;
+  EXCEPTION
+    WHEN undefined_table OR invalid_schema_name THEN
+      rel := NULL;
+  END;
+  IF rel IS NOT NULL AND EXISTS (
+    SELECT 1 FROM pg_catalog.pg_class c
+    WHERE c.oid = rel
+      AND c.relpersistence = 't'
+      AND c.relowner = (SELECT r.oid FROM pg_catalog.pg_roles r WHERE r.rolname = current_user)
+  ) THEN
+    SELECT l.principal INTO locked FROM pg_temp.k2_actor_lock l LIMIT 1;
+    IF FOUND THEN
+      RETURN locked;
+    END IF;
+  END IF;
+  setting := nullif(current_setting('k2.skin_principal', true), '');
+  IF setting IS NULL THEN
+    RETURN NULL;
+  END IF;
+  IF EXISTS (
+    SELECT 1
+    FROM pg_catalog.pg_proc p, pg_catalog.aclexplode(p.proacl) a
+    WHERE p.oid = pg_catalog.to_regprocedure('k2.set_principal(uuid)')
+      AND a.privilege_type = 'EXECUTE'
+      AND a.grantee <> 0
+      AND a.grantee <> p.proowner
+      AND pg_catalog.pg_has_role(session_user, a.grantee, 'USAGE')
+  ) THEN
+    RETURN setting::uuid;
+  END IF;
+  RETURN NULL;
 END;
 $k2fn$;
 GRANT EXECUTE ON FUNCTION k2.skin_uid() TO PUBLIC;
@@ -48,13 +88,13 @@ BEGIN
   PERFORM set_config('k2.skin_principal', COALESCE(p::text, ''), true);
 END;
 $k2fn$;
-GRANT EXECUTE ON FUNCTION k2.set_principal(uuid) TO PUBLIC;
+REVOKE EXECUTE ON FUNCTION k2.set_principal(uuid) FROM PUBLIC;
 CREATE OR REPLACE FUNCTION k2.clear_principal() RETURNS void
 LANGUAGE sql
 AS $k2fn$
   SELECT set_config('k2.skin_principal', '', true)
 $k2fn$;
-GRANT EXECUTE ON FUNCTION k2.clear_principal() TO PUBLIC;
+REVOKE EXECUTE ON FUNCTION k2.clear_principal() FROM PUBLIC;
 CREATE OR REPLACE FUNCTION k2.principal_hygiene() RETURNS boolean
 LANGUAGE sql
 STABLE
@@ -152,11 +192,67 @@ pub const K2_FUNCTIONS: [(&str, bool); 8] = [
     ("internal_table_ok()", true),
 ];
 
+/// The functions only the database's server login may run (the App
+/// server's own principal lane).
+pub const SERVER_ONLY_FUNCTIONS: [&str; 2] = ["set_principal(uuid)", "clear_principal()"];
+
+/// The database's server login: `<db>_agent` beside `<db>_migrator`, the
+/// login an App's own server connects as (`k2 db dsn` / `k2 db run`; an
+/// App's own login from `k2 app db connect` on a database its workspace
+/// owns is a member of it). `None`: not a K2 migrator name.
+pub fn server_role_for_migrator(migrator: &str) -> Option<String> {
+    let base = migrator.strip_suffix("_migrator").filter(|b| !b.is_empty())?;
+    let role = format!("{base}_agent");
+    crate::pg_major::role_name_ok(&role).then_some(role)
+}
+
+/// What [`server_role_grant_sql`] prints when the server login exists.
+pub const SERVER_LOGIN_PRESENT: &str = "k2-server-login: present";
+/// What [`server_role_grant_sql`] prints when it doesn't (nothing granted).
+pub const SERVER_LOGIN_MISSING: &str = "k2-server-login: missing";
+
+/// EXECUTE on [`SERVER_ONLY_FUNCTIONS`] for the server login `role` and no
+/// one else: never PUBLIC, the functions owned by the superuser that runs
+/// it, any other grantee's EXECUTE taken away. The grant is made only when
+/// the login exists; the last statement prints [`SERVER_LOGIN_PRESENT`] or
+/// [`SERVER_LOGIN_MISSING`]. Idempotent; run as the superuser after the
+/// helpers.
+pub fn server_role_grant_sql(role: &str) -> String {
+    let lit = format!("'{}'", role.replace('\'', "''"));
+    format!(
+        "REVOKE EXECUTE ON FUNCTION k2.set_principal(uuid) FROM PUBLIC;\n\
+         REVOKE EXECUTE ON FUNCTION k2.clear_principal() FROM PUBLIC;\n\
+         ALTER FUNCTION k2.set_principal(uuid) OWNER TO CURRENT_USER;\n\
+         ALTER FUNCTION k2.clear_principal() OWNER TO CURRENT_USER;\n\
+         DO $k2srv$\n\
+         DECLARE\n\
+           f regprocedure;\n\
+           r oid;\n\
+         BEGIN\n\
+           FOREACH f IN ARRAY ARRAY['k2.set_principal(uuid)', 'k2.clear_principal()']::regprocedure[] LOOP\n\
+             FOR r IN SELECT DISTINCT a.grantee FROM pg_catalog.pg_proc p, pg_catalog.aclexplode(p.proacl) a\n\
+               WHERE p.oid = f AND a.privilege_type = 'EXECUTE' AND a.grantee <> 0 AND a.grantee <> p.proowner\n\
+                 AND pg_catalog.pg_get_userbyid(a.grantee) <> {lit}\n\
+             LOOP\n\
+               EXECUTE pg_catalog.format('REVOKE EXECUTE ON FUNCTION %s FROM %I', f, pg_catalog.pg_get_userbyid(r));\n\
+             END LOOP;\n\
+             IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = {lit}) THEN\n\
+               EXECUTE pg_catalog.format('GRANT EXECUTE ON FUNCTION %s TO %I', f, {lit});\n\
+             END IF;\n\
+           END LOOP;\n\
+         END\n\
+         $k2srv$;\n\
+         SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = {lit}) \
+         THEN '{SERVER_LOGIN_PRESENT}' ELSE '{SERVER_LOGIN_MISSING}' END;"
+    )
+}
+
 fn all_sql() -> String {
     [PRINCIPAL_HELPERS_SQL, ACTOR_HELPERS_SQL, INTERNAL_TABLE_OK_SQL].concat()
 }
 
-/// One function's canned `CREATE OR REPLACE` + its `GRANT`.
+/// One function's canned `CREATE OR REPLACE` + its `GRANT` (or, for
+/// [`SERVER_ONLY_FUNCTIONS`], its `REVOKE … FROM PUBLIC`).
 pub fn function_sql(sig: &str) -> Option<String> {
     K2_FUNCTIONS.iter().find(|(s, _)| *s == sig)?;
     let name = sig.split('(').next()?;
@@ -218,6 +314,19 @@ pub fn install_sql(schema: bool, sigs: &[String], migrator: &str) -> Option<Stri
         let _ = mig;
         out.push_str(&format!("ALTER FUNCTION k2.{sig} OWNER TO \"{migrator}\";\n"));
     }
+    // The server-only functions came back with no EXECUTE for PUBLIC; the
+    // server login gets it back when it exists on the target (the daemon's
+    // setup after a move grants it again in any case).
+    if SERVER_ONLY_FUNCTIONS.iter().all(|f| sigs.iter().any(|x| x == f)) {
+        if let Some(role) = server_role_for_migrator(migrator) {
+            out.push_str(&format!(
+                "DO $k2srv$BEGIN IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = '{role}') THEN\n\
+                 GRANT EXECUTE ON FUNCTION k2.set_principal(uuid) TO \"{role}\";\n\
+                 GRANT EXECUTE ON FUNCTION k2.clear_principal() TO \"{role}\";\n\
+                 END IF; END$k2srv$;\n"
+            ));
+        }
+    }
     if schema {
         out.push_str(&format!("ALTER SCHEMA k2 OWNER TO \"{migrator}\";\n"));
     }
@@ -235,9 +344,70 @@ mod tests {
             let name = sig.split('(').next().unwrap();
             assert!(s.starts_with(&format!("CREATE OR REPLACE FUNCTION k2.{name}(")), "{s}");
             assert_eq!(s.matches("CREATE OR REPLACE FUNCTION").count(), 1, "{s}");
-            assert!(s.contains(&format!("GRANT EXECUTE ON FUNCTION k2.{name}(")), "{s}");
+            if SERVER_ONLY_FUNCTIONS.contains(&sig) {
+                assert!(s.contains(&format!("REVOKE EXECUTE ON FUNCTION k2.{sig} FROM PUBLIC;")), "{s}");
+                assert!(!s.contains("GRANT EXECUTE"), "no grant to anyone in the canned SQL: {s}");
+            } else {
+                assert!(s.contains(&format!("GRANT EXECUTE ON FUNCTION k2.{name}(")), "{s}");
+            }
         }
         assert!(function_sql("evil()").is_none());
+    }
+
+    #[test]
+    fn only_the_server_login_runs_set_principal() {
+        let all = all_sql();
+        for f in SERVER_ONLY_FUNCTIONS {
+            assert!(!all.contains(&format!("GRANT EXECUTE ON FUNCTION k2.{f} TO PUBLIC")), "{f}: {all}");
+            assert!(all.contains(&format!("REVOKE EXECUTE ON FUNCTION k2.{f} FROM PUBLIC;")), "{f}: {all}");
+        }
+        assert_eq!(all.matches("TO PUBLIC").count(), 7, "schema USAGE and the other six helpers keep PUBLIC: {all}");
+        let g = server_role_grant_sql("ws_jobs_agent");
+        assert!(
+            g.starts_with(
+                "REVOKE EXECUTE ON FUNCTION k2.set_principal(uuid) FROM PUBLIC;\n\
+                 REVOKE EXECUTE ON FUNCTION k2.clear_principal() FROM PUBLIC;\n\
+                 ALTER FUNCTION k2.set_principal(uuid) OWNER TO CURRENT_USER;\n\
+                 ALTER FUNCTION k2.clear_principal() OWNER TO CURRENT_USER;\n"
+            ),
+            "{g}"
+        );
+        // Any other grantee loses EXECUTE; the server login gets it only
+        // when it exists; the last line says which.
+        assert!(g.contains("AND pg_catalog.pg_get_userbyid(a.grantee) <> 'ws_jobs_agent'"), "{g}");
+        assert!(g.contains("EXECUTE pg_catalog.format('REVOKE EXECUTE ON FUNCTION %s FROM %I', f, pg_catalog.pg_get_userbyid(r));"), "{g}");
+        let cond = g.find("IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'ws_jobs_agent') THEN").expect("conditional");
+        let grant = g.find("EXECUTE pg_catalog.format('GRANT EXECUTE ON FUNCTION %s TO %I', f, 'ws_jobs_agent');").expect("grant");
+        assert!(cond < grant, "{g}");
+        assert!(!g.contains("TO PUBLIC"), "{g}");
+        assert!(g.trim_end().ends_with(&format!("THEN '{SERVER_LOGIN_PRESENT}' ELSE '{SERVER_LOGIN_MISSING}' END;")), "{g}");
+        assert!(server_role_grant_sql("o'brien").contains("<> 'o''brien'"), "literal quoted");
+        assert_eq!(server_role_for_migrator("ws_jobs_migrator").as_deref(), Some("ws_jobs_agent"));
+        assert_eq!(server_role_for_migrator("_migrator"), None);
+        assert_eq!(server_role_for_migrator("ws_jobs_owner"), None);
+        // skin_uid honours the setting only for a holder of that grant.
+        let skin = function_sql("skin_uid()").unwrap();
+        assert!(skin.contains("pg_catalog.to_regprocedure('k2.set_principal(uuid)')"), "{skin}");
+        assert!(skin.contains("a.grantee <> 0"), "never through PUBLIC: {skin}");
+        assert!(skin.contains("a.grantee <> p.proowner"), "never as the owner: {skin}");
+        assert!(skin.contains("pg_catalog.pg_has_role(session_user, a.grantee, 'USAGE')"), "{skin}");
+        let lock = skin.find("pg_temp.k2_principal_lock l").unwrap();
+        let actor = skin.find("pg_temp.k2_actor_lock l").unwrap();
+        let setting = skin.find("current_setting('k2.skin_principal', true)").unwrap();
+        assert!(lock < actor && actor < setting, "the locks win over the setting: {skin}");
+    }
+
+    #[test]
+    fn the_install_grants_the_server_login_back() {
+        let sigs: Vec<String> = K2_FUNCTIONS.iter().map(|(s, _)| s.to_string()).collect();
+        let s = install_sql(false, &sigs, "ws_jobs_migrator").unwrap();
+        assert!(s.contains("REVOKE EXECUTE ON FUNCTION k2.set_principal(uuid) FROM PUBLIC;"), "{s}");
+        assert!(s.contains("WHERE rolname = 'ws_jobs_agent') THEN\nGRANT EXECUTE ON FUNCTION k2.set_principal(uuid) TO \"ws_jobs_agent\";"), "{s}");
+        assert!(s.contains("GRANT EXECUTE ON FUNCTION k2.clear_principal() TO \"ws_jobs_agent\";"), "{s}");
+        assert!(!s.contains("set_principal(uuid) TO PUBLIC"), "{s}");
+        // Not a K2 migrator name: no grant (the daemon's setup grants it).
+        let s = install_sql(false, &sigs, "someone").unwrap();
+        assert!(!s.contains("GRANT EXECUTE ON FUNCTION k2.set_principal"), "{s}");
     }
 
     #[test]
@@ -273,7 +443,8 @@ mod tests {
         assert!(s.contains("ALTER FUNCTION k2.skin_uid() OWNER TO \"ws_jobs_migrator\";"));
         assert!(s.contains("ALTER FUNCTION k2.actor_info() OWNER TO \"ws_jobs_migrator\";"));
         assert!(!s.contains("ALTER FUNCTION k2.actor() OWNER"), "postgres keeps it");
-        assert!(!s.contains("set_principal"), "only what the dump lists");
+        assert!(!s.contains("FUNCTION k2.set_principal(p uuid)"), "only what the dump lists");
+        assert!(!s.contains("GRANT EXECUTE ON FUNCTION k2.set_principal"), "only what the dump lists");
         assert!(s.trim_end().ends_with("ALTER SCHEMA k2 OWNER TO \"ws_jobs_migrator\";"));
         assert!(install_sql(true, &sigs, "x\"; DROP").is_none());
         assert_eq!(install_sql(false, &[], "ws_jobs_migrator").unwrap(), "SET check_function_bodies = off;\n");

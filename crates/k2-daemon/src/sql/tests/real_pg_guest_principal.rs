@@ -4,9 +4,10 @@
 //!
 //! - named in the statement (select list, CTE, FROM, subquery, quoted
 //!   names, DO): refused before it runs (the guest classifier);
-//! - from inside a function the App wrote (plpgsql, SQL, SECURITY DEFINER,
-//!   one that first resets the role, in a write's WHERE, in a row-by-row
-//!   select): it runs, and moves only the `k2.skin_principal` setting for
+//! - from inside a function the App wrote (plpgsql, SQL, one that first
+//!   resets the role, in a write's WHERE, in a row-by-row select; a
+//!   SECURITY DEFINER one owned by the migrator is refused, as the
+//!   migrator isn't the server login): it runs, and moves only the `k2.skin_principal` setting for
 //!   the rest of that one transaction. `k2.skin_uid()` (and an App helper
 //!   built on it, like `wall.me_person()`) keeps answering the lock row the
 //!   migrator wrote before `SET ROLE` (`pg_temp.k2_principal_lock`, owned by
@@ -344,8 +345,15 @@ fn real_pg_guest_principal_stays_locked() {
         check("App SQL function calling set_principal(bob): skin_uid stays alice, 2 notes", ok(&r) && one(&r, "r") == format!("{alice}|2"), &r, &mut fails);
         let r = q("SELECT public.act_clear() AS r", json!([]));
         check("App function calling clear_principal(): skin_uid stays alice, 2 notes", ok(&r) && one(&r, "r") == format!("{alice}|2"), &r, &mut fails);
+        // Its definer is the migrator, which isn't the database's server
+        // login: the call itself is refused.
         let r = q("SELECT public.act_as_definer($1::uuid) AS r", json!([bob]));
-        check("App SECURITY DEFINER function calling set_principal(bob): skin_uid stays alice", ok(&r) && one(&r, "r") == alice, &r, &mut fails);
+        check(
+            "App SECURITY DEFINER function (the migrator's) calling set_principal(bob): refused (permission denied)",
+            r.0 == "400 Bad Request" && r.2.contains("permission denied for function set_principal"),
+            &r,
+            &mut fails,
+        );
         let r = q("SELECT public.act_as_role_reset($1::uuid) AS r", json!([bob]));
         check(
             "App function resetting the role, then set_principal(bob): refused, or skin_uid stays alice",

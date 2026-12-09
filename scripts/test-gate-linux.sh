@@ -130,6 +130,7 @@ ALLOWLIST=(
   "sql::tests::real_pg::real_pg_search_path_pin_holds" # a throwaway Postgres 16; run below when K2_GATE_REALPG_* is set
   "sql::tests::real_pg_guest_principal::real_pg_guest_principal_stays_locked" # REALPG_GUESTP=1 and Postgres binaries (it makes its own server; scripts/test/supa-compat-drills.sh runs it)
   "sql::tests::real_pg_lock::real_pg_principal_lock_owner_and_boot_pass" # REALPG_LOCK=1 and Postgres binaries (it makes its own server)
+  "sql::tests::real_pg_server_role::real_pg_principal_helpers_are_the_server_logins" # REALPG_SRVROLE=1 and Postgres binaries (it makes its own server; scripts/test/supa-compat-drills.sh runs it)
   "sql::tests::real_pg_majors::real_pg_majors_side_by_side" # REALPG_MAJORS=1 in a throwaway container with Postgres 16 and 17
   "sql::tests::real_pg_named::real_pg_named_cluster_beside_a_hand_made_one" # REALPG_NAMED=1 and Postgres 17 binaries (it makes its own server)
   "sql::tests::real_pg_query_errors::real_pg_query_errors_and_row_cap" # REALPG_QERR=1 and Postgres binaries (it makes its own server)

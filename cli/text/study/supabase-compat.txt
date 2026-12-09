@@ -32,9 +32,8 @@ WHERE THE CLAIMS COME FROM
     person's session pass (gateway link only) gives a 60-second token;
     BEGIN; SELECT k2.set_claims($1); …your queries…; COMMIT;
   Anything else is nobody: a login that sets request.jwt.claims or makes
-  a table named like K2's lock gets auth.uid() = null. A reader or grantee
-  (k2 db grant, k2 db request-read) can still set k2.skin_principal, the
-  older lane: per-user rules on k2.skin_uid() aren't a boundary for them.
+  a table named like K2's lock gets auth.uid() = null. The older lane,
+  k2.set_principal, is the database's own login's (k2 study db, BYO BFF).
 
 THE CLAIMS (auth.jwt())
   {"sub": <user id>, "role": "authenticated", "email": …,

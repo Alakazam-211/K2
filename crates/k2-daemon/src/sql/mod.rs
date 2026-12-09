@@ -22,13 +22,13 @@ pub mod supervisor;
 pub mod sysops;
 pub mod versions_access;
 
-/// Optional dump template (not auto-applied by create_database).
-/// GUC `k2.skin_principal` + POLICY example; no per-dentist role; no FORCE RLS.
+/// Optional row-security template (not auto-applied by create_database):
+/// POLICY examples on `k2.skin_uid()` only; no per-person role; no FORCE RLS.
 #[allow(dead_code)]
 pub const SKIN_RLS_TEMPLATE: &str = include_str!("skin_rls_template.sql");
 
 /// Help/doctor pointer — copy into `.k2/db/migrations` only if wanted.
-pub const SKIN_RLS_TEMPLATE_HINT: &str = "crates/k2-daemon/src/sql/skin_rls_template.sql — GUC k2.skin_principal + POLICY; no CREATE ROLE skin_*; no FORCE RLS; not auto-applied; no SET ROLE.";
+pub const SKIN_RLS_TEMPLATE_HINT: &str = "crates/k2-daemon/src/sql/skin_rls_template.sql — POLICY examples on k2.skin_uid(); no CREATE ROLE skin_*; no FORCE RLS; not auto-applied; no SET ROLE.";
 
 pub use sysops::sql_supported; // the capability gate (moved as it was)
 
@@ -68,22 +68,20 @@ mod tests {
     }
 
     #[test]
-    fn skin_rls_template_is_guc_policy_without_skin_role_or_force() {
+    fn skin_rls_template_is_policy_only_without_skin_role_or_force() {
         let t = SKIN_RLS_TEMPLATE;
         let up = t.to_ascii_uppercase();
-        assert!(t.contains("set_config('k2.skin_principal'"), "{t}");
-        assert!(t.contains("current_setting('k2.skin_principal'"), "{t}");
-        assert!(t.contains("CREATE SCHEMA IF NOT EXISTS k2;"), "{t}");
-        assert!(t.contains("GRANT USAGE ON SCHEMA k2 TO PUBLIC;"), "{t}");
-        assert!(
-            t.contains("CREATE OR REPLACE FUNCTION k2.skin_uid()"),
-            "{t}"
-        );
-        assert!(
-            t.contains("GRANT EXECUTE ON FUNCTION k2.skin_uid() TO PUBLIC;"),
-            "{t}"
-        );
-        assert!(t.contains("k2.skin_uid()"), "{t}");
+        // Policies only: K2's helpers are K2's (an App never defines them),
+        // and nothing in it runs: every SQL line is a comment.
+        for line in t.lines().map(str::trim).filter(|l| !l.is_empty()) {
+            assert!(line.starts_with("--"), "only comments (copy what you want): {line}");
+        }
+        assert!(!up.contains("CREATE OR REPLACE FUNCTION"), "{t}");
+        assert!(!up.contains("CREATE FUNCTION"), "{t}");
+        assert!(!t.contains("set_config("), "{t}");
+        assert!(!t.contains("current_setting("), "{t}");
+        assert!(t.contains("an App never defines or replaces it"), "{t}");
+        assert!(t.contains("USING (principal_id = (SELECT k2.skin_uid()))"), "{t}");
         assert!(up.contains("CREATE POLICY"), "{t}");
         assert!(t.contains("principal_id"), "{t}");
         assert!(
@@ -3660,6 +3658,7 @@ mod tests {
     mod real_pg_named;
     mod real_pg_query_errors;
     mod real_pg_guest_principal;
+    mod real_pg_server_role;
 
     fn query_json(workspace: &str, sql: &str, params: Option<serde_json::Value>) -> Vec<u8> {
         let mut v = serde_json::json!({ "workspace": workspace, "sql": sql });
@@ -3717,10 +3716,21 @@ mod tests {
         assert!(helper.contains("SECURITY DEFINER"), "{helper}");
         assert!(helper.contains("undefined_table"), "{helper}");
         assert!(
-            helper.contains("nullif(current_setting('k2.skin_principal', true), '')::uuid"),
+            helper.contains("setting := nullif(current_setting('k2.skin_principal', true), '');"),
             "{helper}"
         );
         assert!(!helper.contains("k2.lock_principal"), "{helper}");
+        // set_principal / clear_principal: the database's own login only,
+        // granted after PUBLIC's EXECUTE is taken away.
+        let revoke = helper
+            .find("REVOKE EXECUTE ON FUNCTION k2.set_principal(uuid) FROM PUBLIC;")
+            .expect("PUBLIC loses set_principal at create");
+        let grant = helper
+            .find(&k2_root_proto::k2_db::server_role_grant_sql(&agent))
+            .expect("the server login gets set_principal and clear_principal at create");
+        assert!(revoke < grant, "{helper}");
+        assert!(!helper.contains("k2.set_principal(uuid) TO PUBLIC"), "{helper}");
+        assert!(!helper.contains(&format!("rolname = '{migrator}') THEN")), "{helper}");
         let _ = std::fs::remove_dir_all(dir);
     }
 

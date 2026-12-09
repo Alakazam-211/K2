@@ -359,7 +359,9 @@ pub(crate) fn migrate_sql(ops: &dyn SystemOps, secrets: &dyn SecretStore, row: &
     let script = migrate_sql_script(&body, &k2_version, &checksum, ledger.then_some((version, name)));
     exec_on_server(&row.name, &user, &pw, &script)?;
     privilege_sync_for_row(ops, secrets, row)?;
-    seal_k2_internal_tables(ops, &cluster_of(&row.name)?, &row.name)?;
+    // K2's setup again after the App's SQL (its helpers, their grants, the
+    // seal on K2's own tables).
+    ensure_k2_helpers_db(ops, &row.name)?;
     let mut ledgers = vec!["_k2_migrations"];
     if ledger {
         ledgers.push("supabase_migrations.schema_migrations");

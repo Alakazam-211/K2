@@ -95,6 +95,7 @@ I=(-- --ignored --nocapture --test-threads=1)
 # Lane A: identity and row security.
 drill "A compat identity and policy drill (REALPG_COMPAT)" REALPG_COMPAT=1 -- "${T[@]}" apps::compat::real_pg_compat::real_pg_compat_identity_and_policy_drill "${I[@]}"
 drill "A principal lock owner (REALPG_LOCK)" REALPG_LOCK=1 -- "${T[@]}" sql::tests::real_pg_lock::real_pg_principal_lock_owner_and_boot_pass "${I[@]}"
+drill "A principal helpers are the server login's (REALPG_SRVROLE)" REALPG_SRVROLE=1 -- "${T[@]}" sql::tests::real_pg_server_role::real_pg_principal_helpers_are_the_server_logins "${I[@]}"
 # Lane B: the import.
 drill "B import supabase end to end (REALPG_IMPORT)" REALPG_IMPORT=1 -- "${T[@]}" sql::import_supabase::real_pg::real_pg_import_supabase_end_to_end "${I[@]}"
 # The reference app's trial end to end (gap T1-T8): import, users, compat

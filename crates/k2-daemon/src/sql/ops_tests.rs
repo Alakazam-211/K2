@@ -207,9 +207,18 @@ fn helpers_include_the_actor_helpers_and_owner_sql_covers_both_definers() {
     let owner = k2_helper_owner_sql("ws_abc");
     assert_eq!(
         owner,
-        "ALTER FUNCTION k2.skin_uid() OWNER TO \"ws_abc_migrator\";\n\
-             ALTER FUNCTION k2.actor_info() OWNER TO \"ws_abc_migrator\";"
+        format!(
+            "ALTER FUNCTION k2.skin_uid() OWNER TO \"ws_abc_migrator\";\n\
+             ALTER FUNCTION k2.actor_info() OWNER TO \"ws_abc_migrator\";\n{}",
+            k2_root_proto::k2_db::server_role_grant_sql("ws_abc_agent")
+        )
     );
+    // Only the database's own server login (when it exists): never the
+    // migrator or PUBLIC, and any other grantee loses EXECUTE.
+    assert!(!owner.contains("TO PUBLIC"), "{owner}");
+    assert!(!owner.contains("ws_abc_migrator'"), "{owner}");
+    assert!(owner.contains("WHERE rolname = 'ws_abc_agent') THEN"), "{owner}");
+    assert!(owner.contains(k2_root_proto::k2_db::SERVER_LOGIN_MISSING), "{owner}");
 }
 
 #[test]
@@ -270,7 +279,15 @@ fn ensure_k2_helpers_sql_is_set_local_uuid_no_create_role() {
     assert!(sql.contains("p uuid"), "{sql}");
     assert!(sql.contains("GRANT USAGE ON SCHEMA k2 TO PUBLIC"), "{sql}");
     assert!(
-        sql.contains("GRANT EXECUTE ON FUNCTION k2.set_principal(uuid) TO PUBLIC"),
+        !sql.contains("GRANT EXECUTE ON FUNCTION k2.set_principal(uuid) TO PUBLIC"),
+        "set_principal is the server login's only: {sql}"
+    );
+    assert!(
+        sql.contains("REVOKE EXECUTE ON FUNCTION k2.set_principal(uuid) FROM PUBLIC;"),
+        "{sql}"
+    );
+    assert!(
+        sql.contains("REVOKE EXECUTE ON FUNCTION k2.clear_principal() FROM PUBLIC;"),
         "{sql}"
     );
     assert!(sql.contains("SECURITY DEFINER"), "{sql}");
@@ -289,9 +306,15 @@ fn ensure_k2_helpers_sql_is_set_local_uuid_no_create_role() {
     assert!(skin.contains("c.relpersistence = 't'"), "{skin}");
     assert!(!sql.contains("k2.lock_principal"), "{sql}");
     assert!(
-        sql.contains("nullif(current_setting('k2.skin_principal', true), '')::uuid"),
-        "{sql}"
+        skin.contains("setting := nullif(current_setting('k2.skin_principal', true), '');"),
+        "{skin}"
     );
+    // The setting counts only for a login that holds the server grant.
+    let honoured = skin.find("RETURN setting::uuid;").expect("setting honoured");
+    let gate = skin.find("pg_catalog.pg_has_role(session_user, a.grantee, 'USAGE')").expect("server gate");
+    assert!(gate < honoured, "{skin}");
+    assert!(skin.contains("a.grantee <> 0"), "{skin}");
+    assert_eq!(skin.matches("RETURN setting").count(), 1, "{skin}");
 }
 
 #[test]

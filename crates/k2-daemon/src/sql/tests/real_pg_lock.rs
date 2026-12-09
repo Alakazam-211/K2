@@ -17,8 +17,8 @@
 //!   `k2.skin_uid()` (no rows of the named user), and doesn't outlive a
 //!   later `k2.set_principal()` on that connection;
 //! - the guest lane's lock (written by the migrator) still counts;
-//! - the GUC stays the App's own lane (documented: a grantee can set which
-//!   App user it acts as; per-user rules aren't a boundary for it);
+//! - the setting is the App server's own lane: a grantee's own setting is
+//!   ignored (`real_pg_server_role` checks the rest of that lane);
 //! - the boot pass (`seal_existing_databases`) replaces an older
 //!   `k2.skin_uid()` in place, one line per database, changes nothing
 //!   else, and a second run changes nothing at all.
@@ -295,9 +295,12 @@ fn real_pg_principal_lock_owner_and_boot_pass() {
     eprintln!("db={db} reader={reader} alice={a_id} bob={b_id}");
 
     let mut fails = Vec::new();
+    let agent = format!("{db}_agent");
+    // The database's own server login plants the lock (a grantee can't run
+    // set_principal at all).
     let planted = |db: &str| {
         srv.script(
-            &reader,
+            &agent,
             db,
             &format!(
                 "CREATE TEMP TABLE k2_principal_lock (id uuid) ON COMMIT PRESERVE ROWS;\n\
@@ -354,13 +357,12 @@ fn real_pg_principal_lock_owner_and_boot_pass() {
         check("the guest lane: skin_uid() is the pass's user", r.status == "200 OK" && v["rows"][0]["uid"] == b_id, (&r.status, &r.body), &mut fails);
     });
 
-    // 3. The setting stays the App's own lane, open to any login that runs
-    //    its own SQL (documented in `k2 study db`; S3's k2.set_claims
-    //    replaces it). Pinned so a change here is a decision.
-    let out = srv.script(&reader, &db, &format!("SET k2.skin_principal = '{b_id}';\nSELECT body FROM notes ORDER BY id;\n"));
+    // 3. The setting is the App server's own lane: a grantee that sets it
+    //    itself gets no principal and no rows.
+    let out = srv.script(&reader, &db, &format!("SET k2.skin_principal = '{b_id}';\nSELECT coalesce(k2.skin_uid()::text, 'none');\nSELECT count(*) FROM notes;\n"));
     check(
-        "documented: a grantee can set which App user it acts as",
-        out.as_ref().is_ok_and(|o| o == &vec!["bob note".to_string()]),
+        "a grantee's own setting is ignored (no principal, no rows)",
+        out.as_ref().is_ok_and(|o| o == &vec!["none".to_string(), "0".to_string()]),
         &out,
         &mut fails,
     );

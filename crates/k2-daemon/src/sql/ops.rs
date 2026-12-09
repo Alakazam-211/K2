@@ -305,14 +305,31 @@ pub(crate) fn ensure_k2_helpers_sql() -> String {
 }
 
 /// SECURITY DEFINER helpers must be owned by the migrator, never by the
-/// superuser that installs them. `CREATE OR REPLACE` keeps the owner, so
-/// every install runs this after the helpers.
+/// superuser that installs them. `CREATE OR REPLACE` keeps the owner (and
+/// the grants), so every install runs this after the helpers.
+///
+/// It also settles who may run `k2.set_principal` / `k2.clear_principal`:
+/// only the database's server login, `{db}_agent` (the login an App's own
+/// server connects as: `k2 db dsn` / `k2 db run`; an App's own login from
+/// `k2 app db connect` on a database its workspace owns inherits it), never
+/// PUBLIC. Grantees (`ws_*_agent` of other workspaces), bind roles and the
+/// migrator don't get it, and any other grantee loses it. Idempotent: on an
+/// existing database (the boot pass, migrate, a move) the REVOKE takes
+/// PUBLIC's grant away once. With no server login the grant is skipped
+/// (the output says [`k2_root_proto::k2_db::SERVER_LOGIN_MISSING`]) and the
+/// rest of the setup still runs.
 pub(crate) fn k2_helper_owner_sql(db_name: &str) -> String {
     let migrator = pg_quote_ident(&format!("{db_name}_migrator"));
     format!(
         "ALTER FUNCTION k2.skin_uid() OWNER TO {migrator};\n\
-         ALTER FUNCTION k2.actor_info() OWNER TO {migrator};"
+         ALTER FUNCTION k2.actor_info() OWNER TO {migrator};\n{server}",
+        server = k2_root_proto::k2_db::server_role_grant_sql(&server_login_for(db_name)),
     )
+}
+
+/// The database's server login (see [`k2_helper_owner_sql`]).
+pub(crate) fn server_login_for(db_name: &str) -> String {
+    format!("{db_name}_agent")
 }
 
 const PRINCIPAL_HELPERS_SQL: &str = k2_root_proto::k2_db::PRINCIPAL_HELPERS_SQL;
@@ -489,7 +506,20 @@ pub(crate) fn privilege_sync_for_row(
     apply_privilege_sync(ops, secrets, row, &grants)
 }
 
-fn ensure_k2_helpers_db(ops: &dyn SystemOps, db_name: &str) -> Result<(), OpsError> {
+/// K2's per-database setup (helpers, their owners and grants, the seal on
+/// K2's own tables). Runs before and again after an App's migration SQL
+/// (and after a restore), so a migration can't leave K2's helpers replaced.
+/// A missing server login is logged, never fatal: the seal still runs.
+pub(crate) fn ensure_k2_helpers_db(ops: &dyn SystemOps, db_name: &str) -> Result<(), OpsError> {
+    if let Some(note) = ensure_k2_helpers_db_noted(ops, db_name)? {
+        eprintln!("[db] {db_name}: {note}");
+    }
+    Ok(())
+}
+
+/// [`ensure_k2_helpers_db`], answering a note when the server login is
+/// missing (the boot pass prints it on the database's line).
+fn ensure_k2_helpers_db_noted(ops: &dyn SystemOps, db_name: &str) -> Result<Option<String>, OpsError> {
     let sql = ensure_k2_helpers_sql();
     debug_assert!(
         !sql.to_ascii_uppercase().contains("CREATE ROLE"),
@@ -506,8 +536,14 @@ fn ensure_k2_helpers_db(ops: &dyn SystemOps, db_name: &str) -> Result<(), OpsErr
     // ALTER SCHEMA does not change function owners. SECURITY DEFINER must
     // be the migrator, not postgres. CREATE OR REPLACE keeps the old owner.
     let fn_owner = k2_helper_owner_sql(db_name);
-    su_psql(ops, &cl, db_name, &["-v", "ON_ERROR_STOP=1"], Some(fn_owner.as_bytes()))?;
-    seal_k2_internal_tables(ops, &cl, db_name)
+    let out = su_psql(ops, &cl, db_name, &["-v", "ON_ERROR_STOP=1"], Some(fn_owner.as_bytes()))?;
+    seal_k2_internal_tables(ops, &cl, db_name)?;
+    Ok(out.contains(k2_root_proto::k2_db::SERVER_LOGIN_MISSING).then(|| {
+        format!(
+            "its server login {} is missing, so no login may run k2.set_principal",
+            server_login_for(db_name)
+        )
+    }))
 }
 
 /// K2's own tables in a workspace database. Guests never read or write
@@ -593,8 +629,9 @@ pub fn seal_existing_databases(ops: &dyn SystemOps) -> Vec<String> {
     names
         .into_iter()
         .filter(|name| !super::pgmove::k2::moving(name) && !super::pgmove::dual_k2::running(name))
-        .map(|name| match ensure_k2_helpers_db(ops, &name) {
-            Ok(()) => format!("{name}: sealed"),
+        .map(|name| match ensure_k2_helpers_db_noted(ops, &name) {
+            Ok(None) => format!("{name}: sealed"),
+            Ok(Some(note)) => format!("{name}: sealed ({note})"),
             Err(e) => format!("{name}: not sealed ({})", e.hint()),
         })
         .collect()
@@ -1896,11 +1933,10 @@ pub fn migrate_db(
         privilege_sync_for_row(ops, secrets, &row)?;
         ran.push(version);
     }
-    // Migration SQL runs as the tables' owner: put the seal back in case
-    // a file touched K2's own tables (re-grants never undo row security).
-    if !ran.is_empty() {
-        seal_k2_internal_tables(ops, &cluster_of(&row.name)?, &row.name)?;
-    }
+    // Migration SQL runs as the owner of the tables and of `k2.skin_uid()`:
+    // K2's setup again, every time, so whatever a file did to K2's helpers,
+    // their grants or the seal on K2's own tables is put back.
+    ensure_k2_helpers_db(ops, &row.name)?;
     Ok(serde_json::json!({
         "ok": true,
         "applied": ran,
@@ -2334,6 +2370,9 @@ pub fn restore_db(
         None,
     )
     .map_err(OpsError::Engine)?;
+    // The dump ran as the migrator (it may hold its own k2 helpers): K2's
+    // setup again.
+    ensure_k2_helpers_db(ops, &row.name)?;
     Ok(serde_json::json!({ "ok": true, "restored": file }))
 }
 

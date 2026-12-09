@@ -634,7 +634,11 @@ impl FakePg {
             self.in_txn = false;
             return Some(Ok(String::new()));
         }
-        let calling = !up.contains("CREATE FUNCTION") && !up.contains("CREATE OR REPLACE");
+        // K2's setup SQL (definitions, owners, grants on the helpers) names
+        // the helpers without calling them.
+        let calling = !up.contains("CREATE FUNCTION")
+            && !up.contains("CREATE OR REPLACE")
+            && !up.contains("ON FUNCTION K2.");
         if calling && up.contains("K2.SET_PRINCIPAL") {
             if let Some(arg) = nth_sql_string(sql, 0) {
                 if uuid::Uuid::parse_str(&arg).is_err() {
@@ -748,6 +752,7 @@ impl FakePg {
             let up = trimmed.to_ascii_uppercase();
             let helper_call = !up.contains("CREATE FUNCTION")
                 && !up.contains("CREATE OR REPLACE")
+                && !up.contains("ON FUNCTION K2.")
                 && (up.contains("K2.SET_PRINCIPAL")
                     || up.contains("K2.CLEAR_PRINCIPAL")
                     || up.contains("K2.PRINCIPAL_HYGIENE")

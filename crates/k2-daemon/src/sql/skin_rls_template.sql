@@ -1,41 +1,38 @@
--- Optional dump template for skin row isolation via GUC
--- (prd-skin-chunk-db-rls-v1). Copy into the workspace
--- `.k2/db/migrations` only if you want this policy in the dump.
+-- Optional row-security template for an App's users (prd-skin-chunk-db-rls-v1).
+-- Copy the policies you want into the workspace `.k2/db/migrations`.
 -- `k2 db create` does NOT apply this file and does not SET ROLE.
 --
--- K2 stamps `k2.skin_principal` on session store and dump DML:
---   SELECT set_config('k2.skin_principal', '<uuid>', true)
--- LOGIN is the workspace agent (`ws_*_agent`). Guests never hold a DSN.
--- Do not mint a per-dentist Postgres role. Do not FORCE RLS.
+-- K2 installs and keeps its own helpers in schema `k2` on every database
+-- (create, migrate, the boot pass): k2.skin_uid(), k2.set_principal(uuid),
+-- k2.clear_principal(), k2.principal_hygiene(). Policies call
+-- k2.skin_uid(); an App never defines or replaces it (K2 puts its own back
+-- after every migrate).
+--
+-- Who k2.skin_uid() is: on the brokered App lane, the person K2 locked for
+-- that session; on the App server's own login (`k2 db dsn` / `k2 db run`,
+-- or the App's login from `k2 app db connect`), the uuid it set with
+-- k2.set_principal for the transaction; otherwise NULL (no rows).
+-- Do not mint a per-person Postgres role. Do not FORCE RLS.
 --
 -- subject / principal id = the K2 skin principal UUID from SQLite
 -- (not Hydra, not Connect). Hydra `sub` (when the OIDC sidecar is on)
 -- is that same id.
 --
--- create_database GRANTs to ws_*_agent stay unchanged.
+-- Write (SELECT k2.skin_uid()) in a policy: Postgres then works it out
+-- once per statement, not once per row.
 
-CREATE SCHEMA IF NOT EXISTS k2;
-GRANT USAGE ON SCHEMA k2 TO PUBLIC;
-CREATE OR REPLACE FUNCTION k2.skin_uid() RETURNS uuid
-LANGUAGE sql
-STABLE
-AS $$
-  SELECT nullif(current_setting('k2.skin_principal', true), '')::uuid
-$$;
-GRANT EXECUTE ON FUNCTION k2.skin_uid() TO PUBLIC;
-
--- Example POLICY (dentist A and dentist B see different rows because
--- their session GUC differs — not because they hold different roles):
+-- Example POLICY (two people see different rows because their principal
+-- differs, not because they hold different roles):
 --
 -- ALTER TABLE public.example ENABLE ROW LEVEL SECURITY;
 --
 -- CREATE POLICY skin_own_rows ON public.example
 --   FOR SELECT
---   USING (principal_id = k2.skin_uid());
+--   USING (principal_id = (SELECT k2.skin_uid()));
 --
 -- CREATE POLICY skin_own_rows_write ON public.example
 --   FOR ALL
---   USING (principal_id = k2.skin_uid())
---   WITH CHECK (principal_id = k2.skin_uid());
+--   USING (principal_id = (SELECT k2.skin_uid()))
+--   WITH CHECK (principal_id = (SELECT k2.skin_uid()));
 --
 -- Do not FORCE RLS on public.example (K2 migrate refuses FORCE).

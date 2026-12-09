@@ -100,9 +100,15 @@ BYO BFF (principal helpers)
   the BFF LOGIN can still SET another guest's uuid. Example POLICY
   stays copy-into-migrations (not auto-applied). No FORCE RLS.
   `k2.skin_uid()` is a typed accessor, not a stronger identity source.
-  A reader or grantee (k2 db grant, k2 db request-read) runs its own
-  SQL: it can set which App user it acts as; per-user rules aren't a
-  boundary for them. Only a lock K2 wrote counts as the guest lane's.
+  set_principal and clear_principal run as the database's own login
+  (`k2 db dsn`, `k2 db run`) or an App's own login on its workspace's
+  database (`k2 app db connect`); call them before any SET ROLE. On
+  any other login (a reader or grantee, the migrator) they're refused
+  and `k2.skin_uid()` ignores the setting. Only a lock K2 wrote counts
+  as the guest lane's. K2 owns the `k2` helpers and puts them back after
+  every migrate: never define them in a migration. In a policy, write
+  `(SELECT k2.skin_uid())`: Postgres works it out once per statement,
+  not once per row.
 
 ACTOR (who is calling, not just which principal)
   Brokered app calls (POST /cli/db/query and the rows doors) also lock

@@ -75603,9 +75603,8 @@ WHERE THE CLAIMS COME FROM
     person's session pass (gateway link only) gives a 60-second token;
     BEGIN; SELECT k2.set_claims($1); …your queries…; COMMIT;
   Anything else is nobody: a login that sets request.jwt.claims or makes
-  a table named like K2's lock gets auth.uid() = null. A reader or grantee
-  (k2 db grant, k2 db request-read) can still set k2.skin_principal, the
-  older lane: per-user rules on k2.skin_uid() aren't a boundary for them.
+  a table named like K2's lock gets auth.uid() = null. The older lane,
+  k2.set_principal, is the database's own login's (k2 study db, BYO BFF).
 
 THE CLAIMS (auth.jwt())
   {"sub": <user id>, "role": "authenticated", "email": …,
@@ -75799,9 +75798,15 @@ BYO BFF (principal helpers)
   the BFF LOGIN can still SET another guest's uuid. Example POLICY
   stays copy-into-migrations (not auto-applied). No FORCE RLS.
   `k2.skin_uid()` is a typed accessor, not a stronger identity source.
-  A reader or grantee (k2 db grant, k2 db request-read) runs its own
-  SQL: it can set which App user it acts as; per-user rules aren't a
-  boundary for them. Only a lock K2 wrote counts as the guest lane's.
+  set_principal and clear_principal run as the database's own login
+  (`k2 db dsn`, `k2 db run`) or an App's own login on its workspace's
+  database (`k2 app db connect`); call them before any SET ROLE. On
+  any other login (a reader or grantee, the migrator) they're refused
+  and `k2.skin_uid()` ignores the setting. Only a lock K2 wrote counts
+  as the guest lane's. K2 owns the `k2` helpers and puts them back after
+  every migrate: never define them in a migration. In a policy, write
+  `(SELECT k2.skin_uid())`: Postgres works it out once per statement,
+  not once per row.
 
 ACTOR (who is calling, not just which principal)
   Brokered app calls (POST /cli/db/query and the rows doors) also lock
@@ -111503,9 +111508,6 @@ ANOTHER WORKSPACE'S DATABASE (read-only, on a card)
                                  owner or admin login, or owner). Deny changes
                                  nothing. Once allowed, k2 db dsn --db <name> is your
                                  read-only DSN (k2 db run --db <name> -- <cmd>)
-                                 A reader or grantee can set which App user
-                                 it acts as; per-user rules aren't a boundary
-                                 for them
   requests [--json]              your request-read asks and where each one is
                                  (pending, approved, denied, …); k2 permission status
                                  <id> for one
@@ -111546,11 +111548,13 @@ Skin helpers (ensured on create and migrate; POLICY is still copy-in):
   k2.principal_hygiene(). set_principal is SET LOCAL. A username in the
   GUC errors (does not degrade). Hygiene true means the GUC is empty now
   — not anti-spoof; the BFF LOGIN can still SET another uuid.
+  set_principal / clear_principal: the database's own login (k2 db dsn)
+  and an App's own login on it only.
   k2.actor_kind() / k2.actor() / k2.actor_info(): who is calling on the
   brokered app lane ('guest' = a person's own login session, 'agent' =
   a login the owner marked with `k2 app user agent`); NULL on any DSN or
   set_principal lane. `k2 study db` ACTOR has example policies.
-  crates/k2-daemon/src/sql/skin_rls_template.sql — GUC POLICY example;
+  crates/k2-daemon/src/sql/skin_rls_template.sql — POLICY examples;
   no CREATE ROLE skin_*; no FORCE RLS; not auto-applied; no SET ROLE.
 
 A refusal ends with the line to ask for it ("Ask with: k2 permission

@@ -17,6 +17,8 @@ export const CLOSED_WORDS: Record<CloseReason, string> = {
   network: "The connection was lost.",
   closed: "Live editing of this document was closed.",
   rolled_back: "Saving to disk failed, so this document went back to what was last saved.",
+  // Kit client 0.27.0: a server whose wire is older than the editor asks for (never retried).
+  server_too_old: "This server is too old for live editing. Ask its owner to update it.",
 };
 
 /** Kit v0.23.0, grouped saves: the host rolled the doc back to what was on disk after a disk

@@ -180,6 +180,14 @@ pub(super) fn handle(path: &str, rt: &Arc<super::Runtime>, c: &Call, fallback: O
 }
 
 fn handle_inner(path: &str, rt: &Arc<super::Runtime>, c: &Call) -> CliResponse {
+    // `origin [set X,Y | clear]` on a .dxf K2 writes: the caller's origin
+    // for its geometry calls, kept by K2 ([`super::cad_origin`]).
+    if path == routes::TOOL && is_origin_call(c) && super::cad_read_only::writer(&c.target.rel) {
+        return match tool_argv(c).map_err(VerbError::into_response).and_then(|argv| super::cad_origin::route(c, &argv)) {
+            Ok(v) => ok0(c.target, v),
+            Err(r) => r,
+        };
+    }
     if let Some(verb) = route_verb(path, c) {
         if not_routed(&verb) || registry_for(c.target).get(&verb).is_none() {
             return not_a_text_doc(c.target, &verb);
@@ -454,6 +462,8 @@ fn verb(path: &str, rt: &Arc<super::Runtime>, s: &Arc<BlobSession>, c: &Call) ->
         routes::LEAVE => {
             let j = join(s, c, Stay::UntilIdle)?;
             let left = s.leave(j.conn)?;
+            // Leaving ends the caller's session here: its origin goes too.
+            super::cad_origin::clear(&c.caller.pid(), &t.key());
             Ok(ok0(t, json!({ "left": left })))
         }
         routes::VIEW => {
@@ -617,7 +627,8 @@ fn verb(path: &str, rt: &Arc<super::Runtime>, s: &Arc<BlobSession>, c: &Call) ->
 /// reaches the kit as a pid.
 fn blob_tool(s: &Arc<BlobSession>, c: &Call) -> Result<CliResponse, VerbError> {
     let argv = tool_argv(c)?;
-    let argv = mention_pids(argv, c)?;
+    let mut argv = mention_pids(argv, c)?;
+    let note = with_origin(c, std::slice::from_mut(&mut argv));
     // A drawing's verbs (the CAD core's edit side) answer the kit's
     // `mpc.result/1` as data under `result` when the caller asks for JSON.
     let mut opts = ToolOptions::new()
@@ -631,8 +642,41 @@ fn blob_tool(s: &Arc<BlobSession>, c: &Call) -> Result<CliResponse, VerbError> {
     }
     let line = in_text(c, &argv) && super::cad_read_only::writer(&c.target.rel);
     let j = join(s, c, Stay::UntilIdle)?;
-    let v = run_and_tell(s, &c.target.key(), &argv, Some(&c.caller.pid()), line, || s.run_tool(j.conn, &argv, &opts))?;
+    let mut v = run_and_tell(s, &c.target.key(), &argv, Some(&c.caller.pid()), line, || s.run_tool(j.conn, &argv, &opts))?;
+    if let Some(n) = note {
+        add_note(&mut v, &n);
+    }
     Ok(ok0(c.target, v))
+}
+
+/// Whether a tool call is `origin ...` (K2's own words on a drawing).
+fn is_origin_call(c: &Call) -> bool {
+    c.input.body.get("argv").and_then(Value::as_array).and_then(|a| a.first()).and_then(Value::as_str) == Some("origin")
+}
+
+/// The caller's origin on this drawing ([`super::cad_origin`]) added to
+/// each call that takes one and gives none; the note to print when it was.
+pub(super) fn with_origin(c: &Call, calls: &mut [Vec<String>]) -> Option<String> {
+    if !super::cad_read_only::writer(&c.target.rel) {
+        return None;
+    }
+    let origin = super::cad_origin::get(&c.caller.pid(), &c.target.key())?;
+    let mut added = false;
+    for call in calls.iter_mut() {
+        added |= super::cad_origin::apply(call, &origin);
+    }
+    added.then(|| super::cad_origin::note(&origin, &c.target.rel))
+}
+
+/// `note` as one more line of the answer's notes (stderr).
+fn add_note(v: &mut Value, note: &str) {
+    match v.get_mut("notes") {
+        Some(Value::String(s)) if !s.is_empty() => {
+            s.push('\n');
+            s.push_str(note);
+        }
+        _ => v["notes"] = Value::from(note),
+    }
 }
 
 /// Whether the call answers in text: no `json` in the body and no `--json`
@@ -687,7 +731,7 @@ pub(super) fn blob_batch(s: &Arc<BlobSession>, c: &Call) -> Result<CliResponse, 
             )))
         }
     };
-    let calls = batch_calls(text)?;
+    let mut calls = batch_calls(text)?;
     let reg = registry_for(c.target);
     for (j, call) in calls.iter().enumerate() {
         let form = reg.form_of(call);
@@ -706,11 +750,15 @@ pub(super) fn blob_batch(s: &Arc<BlobSession>, c: &Call) -> Result<CliResponse, 
     if let Some(t) = c.turn {
         opts = opts.turn(t);
     }
+    let note = with_origin(c, &mut calls);
     let calls: Vec<BatchCall> = calls.into_iter().map(BatchCall::new).collect();
     let args = argv[1..].to_vec();
     let line = in_text(c, &argv) && super::cad_read_only::writer(&c.target.rel);
     let j = join(s, c, Stay::UntilIdle)?;
-    let v = run_and_tell(s, &c.target.key(), &argv, Some(&c.caller.pid()), line, || s.run_batch(j.conn, &args, &calls, &opts))?;
+    let mut v = run_and_tell(s, &c.target.key(), &argv, Some(&c.caller.pid()), line, || s.run_batch(j.conn, &args, &calls, &opts))?;
+    if let Some(n) = note {
+        add_note(&mut v, &n);
+    }
     Ok(ok0(c.target, v))
 }
 

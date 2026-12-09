@@ -280,3 +280,70 @@ fn an_edit_in_text_names_its_entity_and_version() {
     set_edit_verbs_for_test(None);
     super::cores::tests::all_off();
 }
+
+/// `k2 doc origin set X,Y` keeps the caller's origin on the drawing, and K2
+/// adds `--origin X,Y` to each of the caller's geometry calls that gives none
+/// (never a read, never a call with its own), with a note; show and clear
+/// answer as tool calls; a bad point is usage. Another caller has none, and
+/// with the edit verbs off nothing is added.
+#[test]
+fn a_session_origin_goes_on_each_geometry_call_and_says_so() {
+    let _m = super::cores::tests::mirror_lock();
+    super::cores::tests::all_off();
+    super::cores::set_for_test("cad", true);
+    set_edit_verbs_for_test(Some(true));
+    let f = fx("origin");
+    let params = HashMap::new();
+    let sam = DocCaller::Person { key: "sam".into(), via: "cli" };
+    let ada = DocCaller::Person { key: "ada".into(), via: "cli" };
+    let words = |w: &[&str]| -> Vec<String> { w.iter().map(|s| s.to_string()).collect() };
+    let route = |caller: &DocCaller, w: &[&str]| -> Result<Value, CliResponse> {
+        let input = Input { params: &params, body: json!({ "argv": w }) };
+        let c = Call { caller, on_behalf: None, target: &f.target, input: &input, rights: super::host::DocRights::FULL, turn: None };
+        super::cad_origin::route(&c, &words(w))
+    };
+    let add = |caller: &DocCaller, calls: &mut Vec<Vec<String>>| -> Option<String> {
+        let input = Input { params: &params, body: json!({}) };
+        let c = Call { caller, on_behalf: None, target: &f.target, input: &input, rights: super::host::DocRights::FULL, turn: None };
+        super::tier0::with_origin(&c, calls)
+    };
+
+    let v = route(&sam, &["origin", "set", "100,50"]).unwrap_or_else(|r| panic!("set: {}", r.body));
+    assert_eq!((v["exit"].as_u64(), v["origin"].as_str()), (Some(0), Some("100,50")), "{v}");
+    assert!(v["stdout"].as_str().is_some_and(|o| o.starts_with("origin 100,50 on plan.dxf")), "{v}");
+    let mut calls = vec![
+        add_line(0),
+        words(&["entity", "find", "--window", "0,0,9,9"]),
+        words(&["entity", "move", "@h:1", "--by", "1,0", "--origin", "0,0"]),
+        words(&["entity", "delete", "--window", "0,0,9,9", "--count", "2"]),
+    ];
+    let before = calls.clone();
+    let note = add(&sam, &mut calls).expect("a note when one was added");
+    assert_eq!(&calls[0][calls[0].len() - 2..], &words(&["--origin", "100,50"])[..], "{:?}", calls[0]);
+    assert_eq!((&calls[1], &calls[2]), (&before[1], &before[2]), "a read and a call with its own keep theirs");
+    assert_eq!(&calls[3][calls[3].len() - 2..], &words(&["--origin", "100,50"])[..], "a delete by window: {:?}", calls[3]);
+    assert!(note.contains("--origin 100,50") && note.contains("origin clear plan.dxf"), "{note}");
+
+    let mut other = vec![add_line(0)];
+    assert_eq!(add(&ada, &mut other), None, "another caller has no origin");
+    assert_eq!(other, vec![add_line(0)]);
+    assert_eq!(route(&ada, &["origin"]).unwrap_or_else(|r| panic!("show: {}", r.body))["origin"], Value::Null);
+    assert_eq!(route(&sam, &["origin"]).unwrap_or_else(|r| panic!("show: {}", r.body))["origin"], json!("100,50"));
+
+    for bad in [&["origin", "set", "x,1"][..], &["origin", "set"], &["origin", "move", "1,1"], &["origin", "set", "1,2", "3"]] {
+        let r = route(&sam, bad).expect_err("usage");
+        assert!(r.status.starts_with("400"), "{bad:?}: {} {}", r.status, r.body);
+    }
+
+    set_edit_verbs_for_test(Some(false));
+    let mut off = vec![add_line(0)];
+    assert_eq!(add(&sam, &mut off), None, "the edit verbs off: nothing added");
+    set_edit_verbs_for_test(Some(true));
+
+    let v = route(&sam, &["origin", "clear"]).unwrap_or_else(|r| panic!("clear: {}", r.body));
+    assert_eq!(v["origin"], Value::Null, "{v}");
+    let mut after = vec![add_line(0)];
+    assert_eq!(add(&sam, &mut after), None, "cleared");
+    set_edit_verbs_for_test(None);
+    super::cores::tests::all_off();
+}

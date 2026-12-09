@@ -76,6 +76,10 @@ esac
 # version needs both Linux assets, as always.
 drop_deferred_linux() {
 	local state a kept=()
+	# Only the committed file decides (tracked, no assume-unchanged or
+	# skip-worktree bit, equal to HEAD), before anything is signed.
+	python3 -I "$ROOT/scripts/release-exceptions.py" committed >/dev/null \
+		|| die "scripts/release-exceptions.tsv is not as committed (above): nothing signed"
 	state="$(python3 -I "$ROOT/scripts/release-exceptions.py" leg "$1" linux)" \
 		|| die "scripts/release-exceptions.tsv can't be read (above)"
 	[ "$state" = deferred ] || return 0

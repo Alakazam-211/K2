@@ -2518,8 +2518,11 @@ fi
 # The Intel Mac app deferred (scripts/release-exceptions.tsv): the release
 # body says so in exactly one sentence, and nothing else about platforms,
 # servers or later releases (Kessel Steward 12-09). A notes file given on
-# the command line is copied, never edited.
+# the command line is copied, never edited. With Windows on in the same
+# release (K2_SKIP_WINDOWS_NSIS=0), the sentence names the Mac only, so it
+# never reads as "Macs only" beside a Windows installer.
 K2_APPLE_SILICON_LINE="This release is for Apple silicon Macs."
+[ "${K2_SKIP_WINDOWS_NSIS:-0}" = 1 ] || K2_APPLE_SILICON_LINE="On Mac, this release is for Apple silicon only."
 if [ "$K2RN_INTEL_DEFERRED" = 1 ] && ! grep -qxF "$K2_APPLE_SILICON_LINE" "$NOTES_SRC"; then
     _k2_notes="$(mktemp -t k2-relnotes-arm)"
     cat "$NOTES_SRC" > "$_k2_notes"

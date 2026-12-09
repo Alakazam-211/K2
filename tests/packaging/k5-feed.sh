@@ -402,6 +402,9 @@ run "${K5[@]}" -- check-complete "$V" --repo "$REPO"
 refused "check-complete with no marker: not complete" "isn't complete"
 
 echo "== deferred legs (scripts/release-exceptions.tsv: 0.47.3 Intel Mac app + Linux deferred) =="
+# A change to the exception file is a commit (k5-feed refuses an
+# uncommitted one, tested at the end).
+rcommit() { git -C "$R" -c user.name=t -c user.email=t@example.invalid commit -qam "$1"; }
 D=0.47.3
 release "$D"
 rm -rf "$WEB"; mkdir -p "$WEB"
@@ -432,6 +435,7 @@ run "${K5[@]}" "${TOK[@]}" -- dl 0.47.4 --repo "$REPO"
 # Both legs marked done (a reviewed commit): the version moves like any other.
 sed -e 's/^0\.47\.3\tintel-mac\tdeferred\t/0.47.3\tintel-mac\tdone\t/' -e 's/^0\.47\.3\tlinux\tdeferred\t/0.47.3\tlinux\tdone\t/' \
     "$ROOT/scripts/release-exceptions.tsv" >"$R/scripts/release-exceptions.tsv"
+rcommit "both legs done"
 grep -c $'^0\\.47\\.3\t[a-z-]*\tdone\t' "$R/scripts/release-exceptions.tsv" | grep -qx 2 || bad "the done fixture"
 release "$D"
 rm -rf "$WEB"; mkdir -p "$WEB"
@@ -440,13 +444,44 @@ run "${K5[@]}" "${TOK[@]}" -- dl "$D" --repo "$REPO"
     && ok "dl $D with both legs done: the pointers move" || { bad "dl $D done: exit $RC"; show "$OUT"; }
 # Only Linux still deferred: still held (any deferred leg holds).
 sed -e 's/^0\.47\.3\tintel-mac\tdeferred\t/0.47.3\tintel-mac\tdone\t/' "$ROOT/scripts/release-exceptions.tsv" >"$R/scripts/release-exceptions.tsv"
+rcommit "intel done"
 run "${K5[@]}" -- github "$D" --repo "$REPO"
 [ "$RC" -eq 5 ] && printf '%s' "$OUT" | grep -qF "deferred legs (Linux builds," && ok "Intel done, Linux still deferred: held" || { bad "half done: exit $RC"; show "$OUT"; }
 # A bad exception file stops every verb (fails closed).
 printf '0.47.3\tlinux\tsoon\twhatever reason here\n' >"$R/scripts/release-exceptions.tsv"
+rcommit "malformed"
 run "${K5[@]}" "${TOK[@]}" -- dl 0.47.4 --repo "$REPO"
 refused "a malformed exception file stops dl even for another version" "state 'soon' is not one of"
 cp "$ROOT/scripts/release-exceptions.tsv" "$R/scripts/release-exceptions.tsv"
+rcommit "restored"
+# "adding" (release-add-deferred.sh at work): still held.
+sed -e 's/^0\.47\.3\tlinux\tdeferred\t/0.47.3\tlinux\tadding\t/' "$ROOT/scripts/release-exceptions.tsv" >"$R/scripts/release-exceptions.tsv"
+rcommit "linux adding"
+run "${K5[@]}" -- github "$D" --repo "$REPO"
+[ "$RC" -eq 5 ] && ! grep -q '^gh ' "$LOG" && ok "Linux adding (the add step at work): still held" || { bad "adding: exit $RC"; show "$OUT"; }
+cp "$ROOT/scripts/release-exceptions.tsv" "$R/scripts/release-exceptions.tsv"
+rcommit "restored again"
+# Only the committed file decides: an uncommitted edit, or one git was told
+# to hide (skip-worktree / assume-unchanged), stops dl, github and complete
+# before any upload, even when the edit would hold more.
+rm -rf "$WEB"; mkdir -p "$WEB"
+printf '0.47.4\tlinux\tdeferred\tan uncommitted row in the working tree\n' >>"$R/scripts/release-exceptions.tsv"
+for verb in "dl 0.47.4" "github 0.47.4" "complete 0.47.4 --commit $COMMIT"; do
+    # shellcheck disable=SC2086
+    run "${K5[@]}" "${TOK[@]}" -- $verb --repo "$REPO"
+    [ "$RC" -eq 1 ] && printf '%s' "$OUT" | grep -qF "differs from HEAD" && [ "$(puts)" = 0 ] && ! grep -q '^gh release upload\|^gh release create' "$LOG" \
+        && ok "an uncommitted exception file: $verb refused, nothing uploaded" || { bad "uncommitted: $verb: exit $RC"; show "$OUT"; }
+done
+git -C "$R" checkout -q -- scripts/release-exceptions.tsv
+git -C "$R" update-index --skip-worktree scripts/release-exceptions.tsv
+run "${K5[@]}" "${TOK[@]}" -- dl 0.47.4 --repo "$REPO"
+[ "$RC" -eq 1 ] && printf '%s' "$OUT" | grep -qF "marked skip-worktree" && [ "$(puts)" = 0 ] \
+    && ok "a skip-worktree exception file: dl refused, nothing uploaded" || { bad "skip-worktree: exit $RC"; show "$OUT"; }
+git -C "$R" update-index --no-skip-worktree scripts/release-exceptions.tsv
+git -C "$R" update-index --assume-unchanged scripts/release-exceptions.tsv
+run "${K5[@]}" -- github 0.47.4 --repo "$REPO"
+[ "$RC" -eq 1 ] && printf '%s' "$OUT" | grep -qF "marked assume-unchanged" && ok "an assume-unchanged exception file: github refused" || { bad "assume-unchanged: exit $RC"; show "$OUT"; }
+git -C "$R" update-index --no-assume-unchanged scripts/release-exceptions.tsv
 
 echo ""
 echo "k5-feed: $pass passed, $fail failed"

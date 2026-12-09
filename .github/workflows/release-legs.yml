@@ -1,22 +1,34 @@
 name: release-legs
 
-# The deferred-leg gate the tag-push Linux workflows call first
-# (daemon-binaries.yml, app-linux.yml, arch-package.yml). It reads the
-# committed scripts/release-exceptions.tsv AT THE TAG (Kessel Steward
-# 2026-12-09): for a tag push of a version whose Linux builds are "deferred"
-# there, `linux` is `deferred`, every build and upload job in the caller is
+# The deferred-leg gate the Linux workflows call first (daemon-binaries.yml,
+# app-linux.yml, arch-package.yml). It reads the committed
+# scripts/release-exceptions.tsv (Kessel Steward 2026-12-09).
+#
+# A tag push: the file AT THE TAG. Linux "deferred" (or "adding") there:
+# `linux` is `deferred`, every build and upload job in the caller is
 # skipped, and the run ends green with nothing built, uploaded or drafted.
-# Any other tag push, and every manual dispatch (how a deferred leg is added
-# later, from the same tag), gets `build`. A tag with no exception file (any
-# release before it existed), or a tag that isn't vX.Y.Z, builds as always.
-# A malformed file fails this job (fail closed: nothing builds, the run is
-# red and says why).
+#
+# A manual run (workflow_dispatch) for a tag vX.Y.Z whose Linux row AT THE
+# TAG is deferred: REFUSED (this job fails, red, saying why), so no unsigned
+# daemon, bundle, sums line or Arch package reaches that release, from the
+# tag or from another ref. The only way through is the committed state
+# scripts/release-add-deferred.sh writes on the default branch before it
+# builds: the row there says "adding" (a reviewed commit). Then the run
+# builds, and only from the tag itself (a `ref` input other than the tag is
+# refused). The default branch saying "deferred" or "done" refuses too
+# (done: the leg is out; nothing is rebuilt over it).
+#
+# Anything else builds as always: a tag with no exception file (any release
+# before it existed), a tag that isn't vX.Y.Z, a manual run with no tag (a
+# build-only run, nothing uploaded), or a version with no deferred row.
+# A malformed file fails this job (fail closed: nothing builds, and the run
+# says why).
 
 on:
   workflow_call:
     outputs:
       linux:
-        description: "build | deferred | done"
+        description: "build | deferred (deferred: the caller builds nothing)"
         value: ${{ jobs.legs.outputs.linux }}
 
 permissions:
@@ -30,11 +42,35 @@ jobs:
     outputs:
       linux: ${{ steps.read.outputs.linux }}
     steps:
+      - name: Which tag
+        id: tag
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          IN_TAG: ${{ github.event.inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = push ]; then t="$REF_NAME"; else t="$IN_TAG"; fi
+          # A dispatch input is user text: env only, and only vX.Y.Z is read.
+          if [[ "$t" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "tag=$t" >> "$GITHUB_OUTPUT"; else echo "tag=" >> "$GITHUB_OUTPUT"; fi
+
       - name: Checkout the exception file (at the tag)
-        if: github.event_name == 'push'
+        if: steps.tag.outputs.tag != ''
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: ${{ github.ref }}
+          ref: refs/tags/${{ steps.tag.outputs.tag }}
+          path: at-tag
+          sparse-checkout: |
+            scripts/release-exceptions.tsv
+            scripts/release-exceptions.py
+          sparse-checkout-cone-mode: false
+
+      - name: Checkout the exception file (default branch, for a manual run)
+        if: steps.tag.outputs.tag != '' && github.event_name != 'push'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: on-main
           sparse-checkout: |
             scripts/release-exceptions.tsv
             scripts/release-exceptions.py
@@ -44,32 +80,45 @@ jobs:
         id: read
         env:
           EVENT: ${{ github.event_name }}
-          REF_NAME: ${{ github.ref_name }}
+          TAG: ${{ steps.tag.outputs.tag }}
+          IN_REF: ${{ github.event.inputs.ref }}
         run: |
           set -euo pipefail
-          if [ "$EVENT" != push ]; then
-            echo "Manual run: builds (a deferred leg is added this way, from the same tag)."
-            echo "linux=build" >> "$GITHUB_OUTPUT"
+          out() { echo "linux=$1" >> "$GITHUB_OUTPUT"; }
+          state_in() { # <checkout dir> → build | deferred | adding | done ("" when it has no file)
+            if [ ! -f "$1/scripts/release-exceptions.tsv" ] && [ ! -f "$1/scripts/release-exceptions.py" ]; then echo ""; return 0; fi
+            line="$(python3 -I "$1/scripts/release-exceptions.py" gha "${TAG#v}")"
+            case "$line" in
+              linux=build|linux=deferred|linux=adding|linux=done) echo "${line#linux=}" ;;
+              *) echo "release-exceptions.py printed '$line'" >&2; return 1 ;;
+            esac
+          }
+          if [ -z "$TAG" ]; then
+            echo "No vX.Y.Z tag: no exception row can name it; builds."
+            out build; exit 0
+          fi
+          at_tag="$(state_in at-tag)"
+          if [ "$EVENT" = push ]; then
+            case "$at_tag" in
+              deferred|adding)
+                echo "::notice title=Linux deferred::${TAG}'s Linux builds are deferred (scripts/release-exceptions.tsv at the tag): this run builds and uploads nothing."
+                out deferred ;;
+              *) echo "${TAG}: ${at_tag:-no exception file}; builds."; out build ;;
+            esac
             exit 0
           fi
-          if ! [[ "$REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "$REF_NAME is not vX.Y.Z: no exception row can name it; builds."
-            echo "linux=build" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [ ! -f scripts/release-exceptions.tsv ] && [ ! -f scripts/release-exceptions.py ]; then
-            echo "No scripts/release-exceptions.tsv at $REF_NAME: builds."
-            echo "linux=build" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          line="$(python3 -I scripts/release-exceptions.py gha "${REF_NAME#v}")"
-          case "$line" in
-            linux=build|linux=deferred|linux=done) ;;
-            *) echo "release-exceptions.py printed '$line'" >&2; exit 1 ;;
+          case "$at_tag" in
+            deferred|adding) ;;
+            *) echo "${TAG}: ${at_tag:-no exception file} at the tag; a manual run builds."; out build; exit 0 ;;
           esac
-          echo "$line" >> "$GITHUB_OUTPUT"
-          if [ "$line" = linux=deferred ]; then
-            echo "::notice title=Linux deferred::${REF_NAME}'s Linux builds are deferred (scripts/release-exceptions.tsv): this run builds and uploads nothing."
-          else
-            echo "${REF_NAME}: ${line}"
+          on_main="$(state_in on-main)"
+          if [ "$on_main" != adding ]; then
+            echo "::error title=Refused: ${TAG}'s Linux builds are deferred::${TAG}'s Linux row is '${at_tag}' at the tag and '${on_main:-missing}' on the default branch. A manual run is refused: it would put unsigned Linux files on ${TAG}. scripts/release-add-deferred.sh ${TAG#v} linux adds the leg, after a reviewed commit marks the row 'adding'."
+            exit 1
           fi
+          if [ -n "$IN_REF" ] && [ "$IN_REF" != "$TAG" ] && [ "$IN_REF" != "refs/tags/$TAG" ]; then
+            echo "::error title=Refused: not the tag::${TAG}'s Linux leg is added from the tag itself, not from ref '${IN_REF}'."
+            exit 1
+          fi
+          echo "${TAG}: deferred at the tag, 'adding' on the default branch (release-add-deferred.sh): this run builds from the tag."
+          out build

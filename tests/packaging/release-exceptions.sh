@@ -77,32 +77,98 @@ printf '# c\n\n0.47.3\tintel-mac\tdone\t%s\n0.47.3\tlinux\tdeferred\t%s\n' "$R" 
 [ "$(rx leg 0.47.3 intel-mac --file "$work/half.tsv")" = done ] && [ "$(rx leg 0.47.3 linux --file "$work/half.tsv")" = deferred ] \
     && grep -qx "K2RX_DEFERRED='Linux builds'" <<<"$(rx shell 0.47.3 --file "$work/half.tsv")" \
     && pass "Intel done, Linux deferred: only Linux is deferred" || fail "half done"
+printf '0.47.3\tlinux\tadding\t%s\n' "$R" > "$work/adding.tsv"
+[ "$(rx leg 0.47.3 linux --file "$work/adding.tsv")" = adding ] && grep -qx "K2RX_DEFERRED='Linux builds'" <<<"$(rx shell 0.47.3 --file "$work/adding.tsv")" \
+    && pass "adding (release-add-deferred.sh at work): still not shipped (in the deferred list)" || fail "adding"
+if rx leg $'0.47.3\n' linux >/dev/null 2>&1; then fail "a version with a trailing newline is accepted"; else pass "a version with a trailing newline is refused (exact match)"; fi
+printf '0.47.3\n\tlinux\tdeferred\t%s\n' "$R" > "$work/nl.tsv"
+if rx check --file "$work/nl.tsv" >/dev/null 2>&1; then fail "a row split by a newline is accepted"; else pass "a row split by a newline is refused"; fi
 
-echo "The workflows' gate (release-legs.yml's script, run as GitHub runs it):"
-python3 -I - "$ROOT/.github/workflows/release-legs.yml" > "$work/gate.sh" <<'PY'
+echo "The committed check (release-exceptions.py committed; release.sh, k5-feed.sh, sign-k2-node.sh):"
+g="$work/repo"
+mkdir -p "$g/scripts"
+cp "$RX" "$ROOT/scripts/release-exceptions.tsv" "$g/scripts/"
+git -C "$g" init -q && git -C "$g" add -A && git -C "$g" -c user.name=t -c user.email=t@example.invalid commit -qm t
+cm() { python3 -I "$g/scripts/release-exceptions.py" committed 2>&1; }
+if cm >/dev/null; then pass "committed, unchanged: passes"; else fail "committed" "$(cm)"; fi
+printf '0.47.4\tlinux\tdeferred\t%s\n' "$R" >> "$g/scripts/release-exceptions.tsv"
+if ! cm >/dev/null && cm | grep -q "differs from HEAD"; then pass "an edit in the working tree: refused"; else fail "working-tree edit" "$(cm)"; fi
+git -C "$g" add scripts/release-exceptions.tsv
+if ! cm >/dev/null && cm | grep -q "staged, uncommitted"; then pass "a staged, uncommitted edit: refused"; else fail "staged edit" "$(cm)"; fi
+git -C "$g" reset -q --hard
+git -C "$g" update-index --assume-unchanged scripts/release-exceptions.tsv
+printf '0.47.4\tlinux\tdeferred\t%s\n' "$R" >> "$g/scripts/release-exceptions.tsv"
+if ! cm >/dev/null && cm | grep -q "marked assume-unchanged"; then pass "assume-unchanged (git ls-files -v: h), with a hidden edit: refused"; else fail "assume-unchanged" "$(cm)"; fi
+git -C "$g" update-index --no-assume-unchanged scripts/release-exceptions.tsv
+git -C "$g" checkout -q -- scripts/release-exceptions.tsv
+git -C "$g" update-index --skip-worktree scripts/release-exceptions.tsv
+if ! cm >/dev/null && cm | grep -q "marked skip-worktree"; then pass "skip-worktree (git ls-files -v: S): refused, even unedited"; else fail "skip-worktree" "$(cm)"; fi
+git -C "$g" update-index --no-skip-worktree scripts/release-exceptions.tsv
+cp "$RX" "$work/loose.py"; cp "$ROOT/scripts/release-exceptions.tsv" "$work/loose.tsv"
+if python3 -I "$RX" committed --file "$work/loose.tsv" >/dev/null 2>&1; then fail "a file outside git passes"; else pass "a file outside any git checkout: refused"; fi
+git -C "$g" rm -q --cached scripts/release-exceptions.tsv
+if ! cm >/dev/null && cm | grep -q "not committed (untracked)"; then pass "an untracked file: refused"; else fail "untracked" "$(cm)"; fi
+git -C "$g" reset -q --hard
+# The readers stop on it (sign-k2-node.sh here; k5-feed.sh in k5-feed.sh).
+mkdir -p "$g/scripts/lib" "$g/crates/k2-root-proto/src"
+cp "$ROOT/scripts/sign-k2-node.sh" "$g/scripts/"; cp "$ROOT/scripts/lib/release-repo.sh" "$ROOT/scripts/lib/wait-progress.sh" "$ROOT/scripts/lib/k2-signer.sh" "$g/scripts/lib/"
+git -C "$g" add -A && git -C "$g" -c user.name=t -c user.email=t@example.invalid commit -qm t2
+[ "$(K2_K2NODE_ASSETS_ONLY=1 bash "$g/scripts/sign-k2-node.sh" 0.47.3 2>/dev/null)" = k2-node-macos-aarch64 ] \
+    && pass "sign-k2-node.sh, committed file: runs" || fail "sign-k2-node committed"
+git -C "$g" update-index --skip-worktree scripts/release-exceptions.tsv
+if out="$(K2_K2NODE_ASSETS_ONLY=1 bash "$g/scripts/sign-k2-node.sh" 0.47.3 2>&1)"; then fail "sign-k2-node.sh ran on a skip-worktree file" "$out"
+else printf '%s' "$out" | grep -q "is not as committed (above): nothing signed" && pass "sign-k2-node.sh, skip-worktree file: stops before signing" || fail "sign-k2-node skip-worktree" "$out"; fi
+git -C "$g" update-index --no-skip-worktree scripts/release-exceptions.tsv
+
+echo "The workflows' gate (release-legs.yml's own scripts, run as GitHub runs them):"
+python3 -I - "$ROOT/.github/workflows/release-legs.yml" "$work" <<'PY'
 import re, sys
-s = open(sys.argv[1]).read()
-m = re.search(r"      - name: Read it\n        id: read\n        env:\n(?:          .*\n)+        run: \|\n((?:          .*\n|\n)+)", s)
-assert m, "no Read it step"
-print("\n".join(l[10:] for l in m.group(1).split("\n")))
+s, out = open(sys.argv[1]).read(), sys.argv[2]
+for name, f in (("Which tag", "tag.sh"), ("Read it", "gate.sh")):
+    m = re.search(r"      - name: " + name + r"\n        id: [a-z]+\n        env:\n(?:          .*\n)+        run: \|\n((?:          .*\n|\n)+?)(?=\n      - |\Z)", s)
+    assert m, name
+    open(out + "/" + f, "w").write("\n".join(l[10:] for l in m.group(1).split("\n")) + "\n")
 PY
-gate() { # <dir> <event> <ref name> → prints the output line, or FAILED
-    local dir="$1" out="$work/gh-out"
-    : > "$out"
-    if (cd "$dir" && EVENT="$2" REF_NAME="$3" GITHUB_OUTPUT="$out" bash "$work/gate.sh" >/dev/null 2>&1); then cat "$out"; else echo FAILED; fi
+whichtag() { # <event> <ref name> <input tag>
+    : > "$work/gh-out"; EVENT="$1" REF_NAME="$2" IN_TAG="$3" GITHUB_OUTPUT="$work/gh-out" bash "$work/tag.sh" >/dev/null 2>&1; cat "$work/gh-out"
 }
-mkdir -p "$work/tag/scripts" "$work/old" "$work/badtag/scripts"
-cp "$RX" "$ROOT/scripts/release-exceptions.tsv" "$work/tag/scripts/"
-[ "$(gate "$work/tag" push v0.47.3)" = linux=deferred ] && pass "tag push v0.47.3 (deferred): linux=deferred (the build jobs skip; the run is green)" || fail "push v0.47.3" "$(gate "$work/tag" push v0.47.3)"
-[ "$(gate "$work/tag" push v0.47.4)" = linux=build ] && pass "tag push v0.47.4 (not listed): linux=build" || fail "push v0.47.4"
-[ "$(gate "$work/tag" workflow_dispatch v0.47.3)" = linux=build ] && pass "manual dispatch for v0.47.3: linux=build (how the leg is added later)" || fail "dispatch"
-[ "$(gate "$work/old" push v0.46.20)" = linux=build ] && pass "a tag with no exception file: linux=build" || fail "old tag"
-[ "$(gate "$work/tag" push v0.40.150a)" = linux=build ] && pass "a tag that isn't vX.Y.Z: linux=build" || fail "odd tag"
-sed 's/^0\.47\.3\tlinux\tdeferred\t/0.47.3\tlinux\tdone\t/' "$ROOT/scripts/release-exceptions.tsv" > "$work/badtag/scripts/release-exceptions.tsv"
-cp "$RX" "$work/badtag/scripts/"
-[ "$(gate "$work/badtag" push v0.47.3)" = linux=done ] && pass "tag push of a version whose Linux leg is done: linux=done (builds)" || fail "done"
-printf '0.47.3\tlinux\tlater\t%s\n' "$R" > "$work/badtag/scripts/release-exceptions.tsv"
-[ "$(gate "$work/badtag" push v0.47.4)" = FAILED ] && pass "a malformed file at the tag: the gate fails (nothing builds, the run says why)" || fail "malformed at tag"
+[ "$(whichtag push v0.47.3 '')" = tag=v0.47.3 ] && [ "$(whichtag workflow_dispatch main v0.47.3)" = tag=v0.47.3 ] \
+    && [ "$(whichtag workflow_dispatch main 'v0.47.3; rm -rf /')" = tag= ] && [ "$(whichtag push v0.40.150a '')" = tag= ] \
+    && pass "which tag: the pushed tag, or the dispatch input; only vX.Y.Z is read" || fail "which tag"
+# gate <at-tag file|-> <on-main file|-> <event> <tag> [ref input]: the output line, or FAILED: <message>
+gate() {
+    local d="$work/gate-$RANDOM" out="$work/gh-out"
+    mkdir -p "$d/at-tag/scripts" "$d/on-main/scripts"
+    [ "$1" = - ] || { cp "$RX" "$d/at-tag/scripts/"; cp "$1" "$d/at-tag/scripts/release-exceptions.tsv"; }
+    [ "$2" = - ] || { cp "$RX" "$d/on-main/scripts/"; cp "$2" "$d/on-main/scripts/release-exceptions.tsv"; }
+    : > "$out"
+    if msg="$(cd "$d" && EVENT="$3" TAG="$4" IN_REF="${5:-}" GITHUB_OUTPUT="$out" bash "$work/gate.sh" 2>&1)"; then cat "$out"; else echo "FAILED: $msg"; fi
+}
+C="$ROOT/scripts/release-exceptions.tsv"
+sed 's/^0\.47\.3\tlinux\tdeferred\t/0.47.3\tlinux\tadding\t/' "$C" > "$work/main-adding.tsv"
+sed 's/^0\.47\.3\tlinux\tdeferred\t/0.47.3\tlinux\tdone\t/' "$C" > "$work/main-done.tsv"
+[ "$(gate "$C" - push v0.47.3)" = linux=deferred ] && pass "tag push v0.47.3 (deferred at the tag): linux=deferred (the build jobs skip; the run is green)" || fail "push v0.47.3" "$(gate "$C" - push v0.47.3)"
+[ "$(gate "$C" - push v0.47.4)" = linux=build ] && pass "tag push v0.47.4 (not listed): linux=build" || fail "push v0.47.4"
+[ "$(gate - - push v0.46.20)" = linux=build ] && pass "a tag with no exception file: linux=build" || fail "old tag"
+[ "$(gate "$C" - push '')" = linux=build ] && pass "no vX.Y.Z tag: linux=build" || fail "no tag"
+r="$(gate "$C" "$C" workflow_dispatch v0.47.3)"
+case "$r" in "FAILED: "*"Refused: v0.47.3's Linux builds are deferred"*"release-add-deferred.sh 0.47.3 linux"*) pass "manual run for v0.47.3, the default branch still deferred: REFUSED (red, says why)" ;; *) fail "dispatch, deferred" "$r" ;; esac
+r="$(gate "$C" "$work/main-done.tsv" workflow_dispatch v0.47.3)"
+case "$r" in "FAILED: "*"'done' on the default branch"*) pass "manual run for v0.47.3, the default branch says done: refused (nothing rebuilt over a shipped leg)" ;; *) fail "dispatch, done" "$r" ;; esac
+r="$(gate "$C" - workflow_dispatch v0.47.3)"
+case "$r" in "FAILED: "*"'missing' on the default branch"*) pass "manual run for v0.47.3, no file on the default branch: refused" ;; *) fail "dispatch, missing" "$r" ;; esac
+[ "$(gate "$C" "$work/main-adding.tsv" workflow_dispatch v0.47.3)" = linux=build ] \
+    && pass "manual run for v0.47.3, the default branch says adding (release-add-deferred.sh's commit): builds" || fail "dispatch, adding"
+[ "$(gate "$C" "$work/main-adding.tsv" workflow_dispatch v0.47.3 v0.47.3)" = linux=build ] && [ "$(gate "$C" "$work/main-adding.tsv" workflow_dispatch v0.47.3 refs/tags/v0.47.3)" = linux=build ] \
+    && pass "  ...with ref = the tag: builds" || fail "dispatch, ref = tag"
+r="$(gate "$C" "$work/main-adding.tsv" workflow_dispatch v0.47.3 main)"
+case "$r" in "FAILED: "*"not from ref 'main'"*) pass "  ...with ref main (arch-package's ref input): refused" ;; *) fail "dispatch, ref main" "$r" ;; esac
+[ "$(gate "$C" "$C" workflow_dispatch v0.47.4)" = linux=build ] && pass "manual run for v0.47.4 (not listed): builds" || fail "dispatch 0.47.4"
+[ "$(gate - - workflow_dispatch '')" = linux=build ] && pass "manual run with no tag (build only, nothing uploaded): builds" || fail "dispatch no tag"
+[ "$(gate "$work/main-done.tsv" - push v0.47.3)" = linux=build ] && pass "tag push of a version whose Linux row is done at the tag: builds" || fail "done at tag"
+printf '0.47.3\tlinux\tlater\t%s\n' "$R" > "$work/bad-at-tag.tsv"
+case "$(gate "$work/bad-at-tag.tsv" - push v0.47.4)" in "FAILED: "*) pass "a malformed file at the tag: the gate fails (nothing builds, the run says why)" ;; *) fail "malformed at tag" ;; esac
+
 
 echo "sign-k2-node.sh's asset list (it reads the file):"
 k2node() { K2_K2NODE_ASSETS_ONLY=1 K2_NODE_MAC_X64="$2" bash "$ROOT/scripts/sign-k2-node.sh" "$1" 2>/dev/null | tr '\n' ' '; }

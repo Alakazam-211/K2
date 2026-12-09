@@ -110,7 +110,8 @@ env:
 
 jobs:
   # Deferred Linux (scripts/release-exceptions.tsv at the tag): a tag push
-  # for such a version builds and uploads nothing, and the run ends green.
+  # for such a version builds and uploads nothing, and the run ends green;
+  # a manual run for it is refused (release-legs.yml says when it is not).
   legs:
     uses: ./.github/workflows/release-legs.yml
 
@@ -118,8 +119,10 @@ jobs:
     name: Build k2-daemon (${{ matrix.target }})
     # LINUX_BUILDS=compute-all: release.sh built, signed and published BOTH
     # arches from K2 Compute before the tag, so a tag push builds nothing
-    # here (the installer job below still runs). A manual dispatch always
-    # builds (the fallback). A deferred version (legs) builds nothing.
+    # here (the installer job below still runs). A manual dispatch
+    # builds (the fallback). A deferred version builds nothing: the legs gate
+    # skips it on a tag push and REFUSES a manual run (red) unless
+    # release-add-deferred.sh committed "adding" on the default branch.
     needs: legs
     if: needs.legs.outputs.linux != 'deferred' && (github.event_name != 'push' || vars.LINUX_BUILDS != 'compute-all')
     runs-on: [self-hosted, linux, k2-linux]

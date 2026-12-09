@@ -45,7 +45,8 @@ env:
 
 jobs:
   # Deferred Linux (scripts/release-exceptions.tsv at the tag): a tag push
-  # for such a version builds and uploads nothing, and the run ends green.
+  # for such a version builds and uploads nothing, and the run ends green;
+  # a manual run for it is refused (release-legs.yml says when it is not).
   legs:
     uses: ./.github/workflows/release-legs.yml
 
@@ -54,8 +55,10 @@ jobs:
     # With the repo variable LINUX_BUILDS=compute or compute-all a tag push
     # builds nothing here: release.sh published the bundles from K2 Compute
     # before the tag (prd-ci-release-on-compute-stage1-v1 §7). The sums job
-    # needs this one, so it skips too. A manual dispatch always builds (the
-    # fallback). A deferred version (legs) builds nothing.
+    # needs this one, so it skips too. A manual dispatch builds (the
+    # fallback). A deferred version builds nothing: the legs gate skips it
+    # on a tag push and REFUSES a manual run (red) unless
+    # release-add-deferred.sh committed "adding" on the default branch.
     needs: legs
     if: needs.legs.outputs.linux != 'deferred' && (github.event_name != 'push' || (vars.LINUX_BUILDS != 'compute' && vars.LINUX_BUILDS != 'compute-all'))
     runs-on: [self-hosted, linux, k2-linux]

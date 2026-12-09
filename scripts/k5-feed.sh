@@ -342,6 +342,13 @@ deferred_hold() { # <what was not done>
     echo "k5-feed: held: v$VERSION has deferred legs ($DEFERRED, scripts/release-exceptions.tsv): $1. It moves once every leg is added and marked done." >&2
     exit 5
 }
+# Only the committed file decides (tracked, no assume-unchanged or
+# skip-worktree bit, equal to HEAD): before anything uploads or moves.
+case "$cmd" in
+    dl|github|complete)
+        py "$ROOT/scripts/release-exceptions.py" committed >/dev/null \
+            || die "scripts/release-exceptions.tsv is not as committed (above): nothing was uploaded or moved" ;;
+esac
 case "$cmd" in
     github) [ -z "$DEFERRED" ] || deferred_hold "$FEED_TAG was not changed" ;;
     complete) [ -z "$DEFERRED" ] || deferred_hold "$MARKER was not written (the partner train starts on a release with every leg)" ;;

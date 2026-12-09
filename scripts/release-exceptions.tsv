@@ -18,6 +18,14 @@
 #   state       deferred    the first run builds without this leg; it is
 #                           added later FROM THE SAME TAG, and the checks
 #                           accept its files missing while the row says so
+#               adding      release-add-deferred.sh is adding the leg from
+#                           the tag now (a reviewed commit on main, made
+#                           before anything is built): still not shipped
+#                           (checks and feeds as for deferred), but a manual
+#                           run of the Linux workflows for this tag is
+#                           allowed (release-legs.yml reads this state on
+#                           the default branch; the file AT the tag still
+#                           says deferred, and alone it refuses the run)
 #               done        the leg was added: its files must be there,
 #                           as for any version without a row
 #   reason      why, in words (never empty)

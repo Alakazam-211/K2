@@ -88,8 +88,8 @@ k2rn_load_legs() {
     K2RX_INTEL_MAC="" K2RX_LINUX="" K2RX_INTEL_MAC_REASON="" K2RX_LINUX_REASON="" K2RX_DEFERRED=""
     while IFS= read -r line; do
         case "$line" in
-            K2RX_INTEL_MAC=build|K2RX_INTEL_MAC=deferred|K2RX_INTEL_MAC=done) K2RX_INTEL_MAC="${line#*=}" ;;
-            K2RX_LINUX=build|K2RX_LINUX=deferred|K2RX_LINUX=done) K2RX_LINUX="${line#*=}" ;;
+            K2RX_INTEL_MAC=build|K2RX_INTEL_MAC=deferred|K2RX_INTEL_MAC=adding|K2RX_INTEL_MAC=done) K2RX_INTEL_MAC="${line#*=}" ;;
+            K2RX_LINUX=build|K2RX_LINUX=deferred|K2RX_LINUX=adding|K2RX_LINUX=done) K2RX_LINUX="${line#*=}" ;;
             K2RX_INTEL_MAC_REASON=\'*\') val="${line#*=\'}"; K2RX_INTEL_MAC_REASON="${val%\'}" ;;
             K2RX_LINUX_REASON=\'*\') val="${line#*=\'}"; K2RX_LINUX_REASON="${val%\'}" ;;
             K2RX_DEFERRED=\'*\') val="${line#*=\'}"; K2RX_DEFERRED="${val%\'}" ;;
@@ -104,11 +104,10 @@ k2rn_load_legs() {
 # identical to HEAD's (a real release reads only what was committed and
 # reviewed; an edit in the working tree can't drop a leg).
 k2rn_exceptions_committed() {
-    local proj="$1" f=scripts/release-exceptions.tsv
-    git -C "$proj" ls-files --error-unmatch -- "$f" >/dev/null 2>&1 \
-        || { echo "FATAL: $f is not committed: a leg is deferred only by a reviewed, committed row" >&2; return 1; }
-    git -C "$proj" diff --quiet HEAD -- "$f" \
-        || { echo "FATAL: $f differs from HEAD (uncommitted change): commit it (reviewed) or restore it" >&2; return 1; }
+    # Tracked, no assume-unchanged / skip-worktree bit, equal to HEAD
+    # (staged or not): release-exceptions.py committed, the one check that
+    # k5-feed.sh and sign-k2-node.sh run too.
+    python3 -I "$1/scripts/release-exceptions.py" committed >/dev/null
 }
 
 k2rn_load() {
@@ -213,19 +212,19 @@ k2rn_load() {
                 echo "FATAL: K2_RELEASE_MAC_X64=1 under brand k2: K2 ships Apple silicon only (the Intel app is K5's, 0.47.0)" >&2
                 return 1
             fi
-            if [ "$K2RX_INTEL_MAC" = deferred ]; then
+            if [ "$K2RX_INTEL_MAC" = deferred ] || [ "$K2RX_INTEL_MAC" = adding ]; then
                 echo "FATAL: K2_RELEASE_MAC_X64=1, but scripts/release-exceptions.tsv defers ${version}'s Intel Mac app: the file decides; unset K2_RELEASE_MAC_X64" >&2
                 return 1
             fi ;;
         *) echo "FATAL: K2_RELEASE_MAC_X64 must be unset or 1 (got '${K2_RELEASE_MAC_X64}')" >&2; return 1 ;;
     esac
     K2RN_INTEL_DEFERRED=0
-    if [ "$BRAND_ID" != k2 ] && [ "$K2RX_INTEL_MAC" = deferred ]; then
+    if [ "$BRAND_ID" != k2 ] && { [ "$K2RX_INTEL_MAC" = deferred ] || [ "$K2RX_INTEL_MAC" = adding ]; }; then
         K2RN_MAC_X64=0
         K2RN_INTEL_DEFERRED=1
     fi
     K2RN_LINUX_DEFERRED=0
-    [ "$K2RX_LINUX" = deferred ] && K2RN_LINUX_DEFERRED=1
+    case "$K2RX_LINUX" in deferred|adding) K2RN_LINUX_DEFERRED=1 ;; esac
     K2RN_APP_TARBALL_X64="" K2RN_DMG_X64="" K2RN_NOTARY_ZIP_X64=""
     if [ "$K2RN_MAC_X64" = 1 ]; then
         [ "$updates" = 0 ] || K2RN_APP_TARBALL_X64="${stem}_x64.app.tar.gz"

@@ -1,3 +1,7 @@
+RXT="$(mktemp "${TMPDIR:-/tmp}/rx-at-tag.XXXXXX")" || die "mktemp failed"
+trap 'rm -f "$RXT"' EXIT
+printf '%s\n' "$attag" > "$RXT"
+s2="$(python3 -I "$ROOT/scripts/release-exceptions.py" leg "$V" "$LEG" --file "$RXT")" || die "the file at $TAG can't be read"
 #!/usr/bin/env bash
 # release-add-deferred.sh — add a deferred leg (scripts/release-exceptions.tsv)
 # to a published release, FROM THE SAME TAG.
@@ -13,6 +17,10 @@
 #   - the local tag v<version> and the tag on GitHub name the same commit,
 #     and that commit is the release commit ("chore(release): v<version>");
 #   - the checkout is clean (nothing uncommitted rides along).
+# Planned order: a reviewed commit on main marks the row "adding" (the only
+# state in which release-legs.yml lets a manual Linux workflow run for the
+# tag, from the tag itself), then build, sign, upload, merge, then a commit
+# marks it "done".
 # Exit: 1 refused, 2 usage, 3 checks passed but the add-later steps are not
 # built yet (nothing was built, signed, uploaded or changed).
 set -euo pipefail
@@ -27,6 +35,7 @@ V="${1#v}" LEG="$2" TAG="v${1#v}"
 case "$LEG" in intel-mac|linux) ;; *) echo "release-add-deferred: the leg is intel-mac or linux (got '$LEG')" >&2; exit 2 ;; esac
 [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "release-add-deferred: $1 is not x.y.z" >&2; exit 2; }
 
+python3 -I "$ROOT/scripts/release-exceptions.py" committed >/dev/null || die "scripts/release-exceptions.tsv is not as committed (above)"
 state="$(python3 -I "$ROOT/scripts/release-exceptions.py" leg "$V" "$LEG")" || die "scripts/release-exceptions.tsv can't be read (above)"
 [ "$state" = deferred ] || die "$V's $LEG leg is '$state' in scripts/release-exceptions.tsv, not deferred: nothing to add"
 git -C "$ROOT" diff --quiet HEAD -- && git -C "$ROOT" diff --cached --quiet \
@@ -39,9 +48,10 @@ rc="$(git -C "$ROOT" rev-parse -q --verify "$remote^{commit}" 2>/dev/null || tru
 [ "$(git -C "$ROOT" log -1 --format=%s "$tagc")" = "chore(release): $TAG" ] \
     || die "$TAG's commit $tagc is not the release commit (chore(release): $TAG)"
 attag="$(git -C "$ROOT" show "$tagc:scripts/release-exceptions.tsv" 2>/dev/null)" || die "$TAG has no scripts/release-exceptions.tsv: it deferred nothing"
-printf '%s\n' "$attag" > "${TMPDIR:-/tmp}/rx-at-tag.$$"
-s2="$(python3 -I "$ROOT/scripts/release-exceptions.py" leg "$V" "$LEG" --file "${TMPDIR:-/tmp}/rx-at-tag.$$")" || { rm -f "${TMPDIR:-/tmp}/rx-at-tag.$$"; die "the file at $TAG can't be read"; }
-rm -f "${TMPDIR:-/tmp}/rx-at-tag.$$"
+RXT="$(mktemp "${TMPDIR:-/tmp}/rx-at-tag.XXXXXX")" || die "mktemp failed"
+trap 'rm -f "$RXT"' EXIT
+printf '%s\n' "$attag" > "$RXT"
+s2="$(python3 -I "$ROOT/scripts/release-exceptions.py" leg "$V" "$LEG" --file "$RXT")" || die "the file at $TAG can't be read"
 [ "$s2" = deferred ] || die "at $TAG the $LEG leg is '$s2', not deferred: $TAG shipped it (or never deferred it)"
 echo "release-add-deferred: $TAG ($tagc, $REPO): the $LEG leg is deferred, the tag is the release commit, the checkout is clean."
 echo "release-add-deferred: the add-later steps (build from $TAG, sign, notarize, upload, merge into the manifests and feeds," >&2

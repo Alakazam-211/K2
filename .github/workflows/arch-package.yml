@@ -54,7 +54,8 @@ concurrency:
 jobs:
   # Deferred Linux (scripts/release-exceptions.tsv at the tag): a tag push
   # for such a version builds and uploads nothing (the sums job needs this
-  # one, so it skips too), and the run ends green.
+  # one, so it skips too), and the run ends green; a manual run for it is
+  # refused, as is one from a ref other than the tag (release-legs.yml).
   legs:
     uses: ./.github/workflows/release-legs.yml
 

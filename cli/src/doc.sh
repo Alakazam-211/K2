@@ -576,13 +576,18 @@ taken in first). It never opens the drawing for anyone: no presence.
   block list [--unused] [--anon]   each block with its base point and inserts
   entity find [--layer L] [--kind K] [--in model|paper|@h:B]
               [--window x0,y0,x1,y1 | --crossing x0,y0,x1,y1] [--after @h:H] [--limit N]
-  text find --contains S [--layer L] [--case] [--after @h:H] [--limit N]
+              | --all
+  text find --contains S [--layer L] [--case] [--after @h:H] [--limit N] | --all
   attrib find ...  block show @h:B  entity props @h:H
   draw header                  everything a viewer needs before drawing
   draw page --space model|@h:B [--cursor C]   one page of a space, ready to draw
   header get $VAR...           (a .dxf) header variables as written
   check [--writeback]          (a .dxf) structure and reference findings
 
+Finds (entity, text and attrib find) page in handle order: --after @h:H is
+a place, so a loop under other writers sees each entity once and ends.
+--all gives one version's every match in one call, at most 10,000 (past it
+exit 2, CAD-E014: narrow with --layer, --kind or --window).
 A read that has more prints the next call on stderr ("more: ..."). --json
 prints the whole answer: path, version, verb, shape, stdout, data, next.
 A .dxf changes through its edit verbs (k2 doc --help); whole-file saves of

@@ -68193,7 +68193,7 @@ cmd_schema() {
     {
       "name": "doc cad",
       "usage": "k2 doc cad <read verb> [args] <drawing>",
-      "description": "A .dxf or .dwg drawing's reads (the CAD core), of its current version, with no presence: drawing info, layer list, block list, entity find, text find, attrib find, block show, entity props, draw header, draw page; on a .dxf also header get and check. A read with more prints the next call on stderr. A .dxf changes through its edit verbs (k2 doc attrib set, k2 doc entity set|move|add|delete|rotate|scale, k2 doc block insert, k2 doc text set), or several as one change with k2 doc batch (the calls on stdin, one per line); k2 doc origin set X,Y keeps an origin for your geometry calls on it; whole-file saves and any .dwg edit are refused (cad_writer_disabled, exit 3). Exit: 2 bad usage, a drawing that doesn't read or a stale cursor; 3 refused (core_off); 4 an address that names nothing.",
+      "description": "A .dxf or .dwg drawing's reads (the CAD core), of its current version, with no presence: drawing info, layer list, block list, entity find, text find, attrib find, block show, entity props, draw header, draw page; on a .dxf also header get and check. A read with more prints the next call on stderr; entity find, text find and attrib find take --all for one version's every match (at most 10,000; past it CAD-E014, exit 2). A .dxf changes through its edit verbs (k2 doc attrib set, k2 doc entity set|move|add|delete|rotate|scale, k2 doc block insert, k2 doc text set, k2 doc layer add|set|rename), or several as one change with k2 doc batch (the calls on stdin, one per line); k2 doc origin set X,Y keeps an origin for your geometry calls on it; whole-file saves and any .dwg edit are refused (cad_writer_disabled, exit 3). Exit: 2 bad usage, a drawing that doesn't read or a stale cursor; 3 refused (core_off); 4 an address that names nothing.",
       "args": [{"name": "verb", "required": true, "description": "The read verb and its arguments, as the pack names them (k2 doc cad --help)."}, {"name": "drawing", "required": true, "description": "The .dxf or .dwg, the last argument."}],
       "flags": [
         {"name": "-w", "arg": "ws", "description": "Workspace (also --workspace); a relative path is then inside it."},
@@ -122760,6 +122760,12 @@ docs. Agents never write .fcpxml, .prproj, photoplot or drill files.
                                       entity find, text find, attrib find,
                                       block show, entity props, draw header,
                                       draw page; on a .dxf also header get, check
+                                      entity find, text find and attrib find
+                                      page in handle order (--after @h:H
+                                      --limit N; the next call on stderr as
+                                      more: ...), or --all: one version's
+                                      every match, at most 10,000 (past it
+                                      exit 2, CAD-E014)
   k2 doc av read|summary --config <file> <f|folder>...   the AV reading of a
                                       set of drawings (k2 doc av --help)
   A .dxf changes through its edit verbs, for people and agents (--dry-run,
@@ -122786,14 +122792,19 @@ docs. Agents never write .fcpxml, .prproj, photoplot or drill files.
          [--scale S] [--attr TAG=VALUE]... <f>   a block reference, with its attributes
   k2 doc text set @h:TEXT [--value S] [--rotate DEG] <f>   a single-line text's
                                       value or angle (one at least)
+  k2 doc layer add NAME [--color 1-255] [--ltype NAME] [--lineweight N|default] <f>
+  k2 doc layer set NAME|@h:L [--color 1-255] [--ltype NAME] [--lineweight N|default]
+         [--on|--off] [--freeze|--thaw] [--lock|--unlock] <f>
+  k2 doc layer rename OLD|@h:L NEW <f>   the name and every reference to it
   --unit U may be left out: the drawing's own unit ($INSUNITS) applies, or
   drawing units when it names none; nothing is converted
   --origin x,y on a geometry call is added to each point it takes, never to
   --by, a size or an angle; the file holds absolute coordinates
   k2 doc origin set X,Y <f> · origin <f> · origin clear <f>   your origin on
                                       this drawing, added as --origin to each
-                                      of your geometry calls until you clear
-                                      it or leave (a call's own wins)
+                                      of your geometry calls; kept until you
+                                      leave or the server restarts (origin
+                                      clear drops it; a call's own wins)
   k2 doc batch [--base V] [--dry-run] [--expect D] <f> < calls   edit verbs
                                       as one change (one version, one undo,
                                       all or nothing): one {"argv":[...]} per
@@ -123423,13 +123434,18 @@ taken in first). It never opens the drawing for anyone: no presence.
   block list [--unused] [--anon]   each block with its base point and inserts
   entity find [--layer L] [--kind K] [--in model|paper|@h:B]
               [--window x0,y0,x1,y1 | --crossing x0,y0,x1,y1] [--after @h:H] [--limit N]
-  text find --contains S [--layer L] [--case] [--after @h:H] [--limit N]
+              | --all
+  text find --contains S [--layer L] [--case] [--after @h:H] [--limit N] | --all
   attrib find ...  block show @h:B  entity props @h:H
   draw header                  everything a viewer needs before drawing
   draw page --space model|@h:B [--cursor C]   one page of a space, ready to draw
   header get $VAR...           (a .dxf) header variables as written
   check [--writeback]          (a .dxf) structure and reference findings
 
+Finds (entity, text and attrib find) page in handle order: --after @h:H is
+a place, so a loop under other writers sees each entity once and ends.
+--all gives one version's every match in one call, at most 10,000 (past it
+exit 2, CAD-E014: narrow with --layer, --kind or --window).
 A read that has more prints the next call on stderr ("more: ..."). --json
 prints the whole answer: path, version, verb, shape, stdout, data, next.
 A .dxf changes through its edit verbs (k2 doc --help); whole-file saves of

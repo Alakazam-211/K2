@@ -505,3 +505,61 @@ fn a_find_by_area_under_an_origin_is_refused() {
     set_edit_verbs_for_test(None);
     super::cores::tests::all_off();
 }
+
+/// The drawing's bytes now.
+fn bytes_of(f: &Fx) -> Vec<u8> {
+    let caller = DocCaller::Person { key: "sam".into(), via: "cli" };
+    with_call(f, &caller, None, super::host::DocRights::FULL, json!({}), |c| {
+        let j = super::tier0::join(&f.s, c, k2_mpc_base::session::Stay::UntilIdle).expect("join");
+        let r = f.s.read(j.conn).expect("read");
+        let mut b = Vec::new();
+        std::io::Read::read_to_end(&mut { r.reader }, &mut b).expect("bytes");
+        b
+    })
+}
+
+/// A tool call (`k2 doc <argv> <f>`) as `caller`, at the head (`--base`),
+/// in text; asks for exit 0.
+fn edit(f: &Fx, caller: &DocCaller, argv: &[&str]) -> Value {
+    let mut a = words(argv);
+    a.extend(["--base".to_string(), f.version().to_string()]);
+    let v = with_call(f, caller, None, super::host::DocRights::FULL, json!({ "argv": a }), |c| answer(super::tier0::blob_tool(&f.s, c)));
+    assert_eq!(v["exit"], json!(0), "{argv:?}: {v}");
+    f.index();
+    v
+}
+
+/// On the vendored CAD v0.6.0, end to end through the tool route: a
+/// session's origin shifts a geometry call's points (the same bytes as the
+/// points shifted by hand, no --unit needed), and a delete by window picks
+/// the shifted area; `--mine` keeps a delete to the caller's own entities.
+#[test]
+fn on_cad_0_6_an_origin_shifts_points_and_mine_keeps_to_the_callers_own() {
+    let _m = super::cores::tests::mirror_lock();
+    super::cores::tests::all_off();
+    super::cores::set_for_test("cad", true);
+    set_edit_verbs_for_test(Some(true));
+    let (a, b) = (fx("e2e-origin"), fx("e2e-by-hand"));
+    let sam = DocCaller::Person { key: "sam".into(), via: "cli" };
+    let ada = DocCaller::Person { key: "ada".into(), via: "cli" };
+    origin(&a, &sam, None, &["origin", "set", "100000,100000"]);
+    let v = edit(&a, &sam, &["entity", "add", "line", "--from", "0,0", "--to", "10,0"]);
+    assert!(v["notes"].as_str().is_some_and(|n| n.contains("--origin 100000,100000 added")), "the note: {v}");
+    assert!(v["stdout"].as_str().is_some_and(|o| o.lines().last().is_some_and(|l| l.starts_with("@h:") && l.contains(" · v"))), "{v}");
+    edit(&b, &sam, &["entity", "add", "line", "--from", "100000,100000", "--to", "100010,100000"]);
+    assert_eq!(bytes_of(&a), bytes_of(&b), "an origin's call is the call with its points shifted by hand");
+
+    // The delete's window is shifted too: it finds the line there.
+    edit(&a, &sam, &["entity", "delete", "--window", "-1,-1,11,1", "--count", "1", "--dry-run"]);
+    // Ada (no origin) adds a line in the same area; both are counted there.
+    edit(&a, &ada, &["entity", "add", "line", "--from", "100000,100002", "--to", "100010,100002"]);
+    edit(&a, &sam, &["entity", "delete", "--window", "-1,-1,11,3", "--count", "2", "--dry-run"]);
+    // Sam's --mine deletes Sam's line only.
+    let before = a.version();
+    edit(&a, &sam, &["entity", "delete", "--window", "-1,-1,11,3", "--mine", "--count", "1"]);
+    assert_eq!(a.version(), before + 1, "one version");
+    edit(&a, &ada, &["entity", "delete", "--window", "99999,99999,100011,100003", "--count", "1", "--dry-run"]);
+    edit(&a, &ada, &["entity", "delete", "--window", "99999,99999,100011,100003", "--mine", "--count", "1", "--dry-run"]);
+    set_edit_verbs_for_test(None);
+    super::cores::tests::all_off();
+}

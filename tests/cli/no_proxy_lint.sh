@@ -213,7 +213,6 @@ RUST_OUTSIDE=(
     "crates/k2-daemon/src/apps/engine_stage.rs|1|the App engine release download"
     "crates/k2-daemon/src/apps/podman_install.rs|1|the podman release download"
     "crates/k2-daemon/src/apps/relay_claims.rs|1|the K2 Connect control plane"
-    "crates/k2-daemon/src/claude_auth_host.rs|1|the Claude sign-in token endpoint"
     "crates/k2-daemon/src/compute_admin.rs|1|the k2-node release download"
     "crates/k2-daemon/src/compute_local.rs|1|the k2-node release download"
     "crates/k2-daemon/src/dns/proxy.rs|1|the DNS provider API"

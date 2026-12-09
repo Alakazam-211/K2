@@ -486,6 +486,12 @@ pub(crate) fn handle(path: &str, rt: &Arc<super::Runtime>, c: &Call) -> CliRespo
             _ => return routes::bad("argv is required: a JSON array of the read verb and its arguments, [\"layer\",\"list\"]"),
         },
     };
+    // A find by area while the session keeps an origin on this drawing would
+    // pick another area than its edits do ([`super::cad_origin`]).
+    let origin = super::cad_origin::peek(&super::cad_origin::session_of(c), &t.key());
+    if let Some(r) = super::cad_origin::find_window_refusal(&argv, origin.as_deref(), &t.rel) {
+        return r;
+    }
     let (verb, rest) = match split_verb(&argv, kind_by_name(&t.rel)) {
         Ok(v) => v,
         Err(r) => return r,

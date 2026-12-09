@@ -122806,7 +122806,11 @@ docs. Agents never write .fcpxml, .prproj, photoplot or drill files.
                                       each of your geometry calls; kept until
                                       you leave, your session ends, or the
                                       server restarts (origin clear drops it;
-                                      a call's own wins)
+                                      a call's own wins). While it is set,
+                                      entity find --window|--crossing is
+                                      refused: a find takes no origin (list
+                                      an area with entity delete --window ...
+                                      --count N --dry-run)
   k2 doc batch [--base V] [--dry-run] [--expect D] <f> < calls   edit verbs
                                       as one change (one version, one undo,
                                       all or nothing): one {"argv":[...]} per

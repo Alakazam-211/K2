@@ -27,7 +27,10 @@
 //!
 //! Which calls: `entity add`, `entity move`, `entity rotate`, `entity scale`
 //! and `block insert`, and `entity delete` with a selector (`--window` or
-//! `--crossing`); never a read, and never a delete by address.
+//! `--crossing`); never a read, and never a delete by address. `entity find`
+//! takes no `--origin`, so a find by `--window` or `--crossing` is refused
+//! while the session has one ([`find_window_refusal`]): it would pick another
+//! area than `entity delete --window` does with the same numbers.
 //!
 //! The words come through `/cli/docs/tool` (`argv` `["origin", ...]`), on a
 //! `.dxf` K2 writes ([`super::cad_read_only::writer`]); on any other file
@@ -258,6 +261,23 @@ pub fn note(origin: &str, rel: &str) -> String {
     format!("note: {FLAG} {origin} added (your origin on {rel}; {CLI_NAME} doc origin clear {rel} drops it)")
 }
 
+/// `entity find --window|--crossing` while the session has an origin: refused
+/// (400, exit 2). The find takes no `--origin`, so its area would be the
+/// drawing's own while `entity delete --window` with the same numbers adds
+/// the origin: the two would pick different entities. `None` for any other
+/// call, or with no origin.
+pub fn find_window_refusal(argv: &[String], origin: Option<&str>, rel: &str) -> Option<CliResponse> {
+    let origin = origin?;
+    (two_words(argv) == "entity find" && by_area(argv)).then(|| {
+        routes::bad(format!(
+            "entity find takes no --origin, and your origin {origin} on {rel} is set, so its --window or --crossing \
+             would be the drawing's own coordinates while your edits add the origin. List what an area holds with \
+             {CLI_NAME} doc entity delete --window x0,y0,x1,y1 --count N --dry-run {rel} (it adds your origin), or \
+             give the area in drawing coordinates after {CLI_NAME} doc origin clear {rel}"
+        ))
+    })
+}
+
 /// `origin [set X,Y | clear]` through the tool route, for session `sess`
 /// through connection `conn`: show (read), set or drop (edit) the session's
 /// origin on this drawing. A tool answer (`stdout`, `exit`) with `origin`
@@ -363,6 +383,20 @@ mod tests {
             let mut v = kept.clone();
             assert!(!apply(&mut v, "9,9"), "{kept:?}");
             assert_eq!(v, kept);
+        }
+    }
+
+    /// A find by area is refused while an origin is set, and only then.
+    #[test]
+    fn a_find_by_area_is_refused_under_an_origin() {
+        for f in [a(&["entity", "find", "--window", "0,0,5,5"]), a(&["entity", "find", "--crossing=0,0,5,5", "--layer", "A"])] {
+            let r = find_window_refusal(&f, Some("10,20"), "plan.dxf").unwrap_or_else(|| panic!("{f:?} refused"));
+            assert!(r.status.starts_with("400"), "{}", r.status);
+            assert!(r.body.contains("origin clear") && r.body.contains("--dry-run"), "{}", r.body);
+            assert!(find_window_refusal(&f, None, "plan.dxf").is_none(), "no origin: {f:?}");
+        }
+        for f in [a(&["entity", "find", "--layer", "A"]), a(&["entity", "find", "--", "--window"]), a(&["entity", "delete", "--window", "0,0,1,1"])] {
+            assert!(find_window_refusal(&f, Some("10,20"), "plan.dxf").is_none(), "{f:?}");
         }
     }
 

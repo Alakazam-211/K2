@@ -626,12 +626,19 @@ fn verb(path: &str, rt: &Arc<super::Runtime>, s: &Arc<BlobSession>, c: &Call) ->
 /// a comment verb, an index read or a node claim. `--mention` names a
 /// person or agent the way `log --by` does (`me`, a login, a workspace) and
 /// reaches the kit as a pid. On a drawing K2 writes, the session's origin
-/// goes on its geometry calls ([`super::cad_origin`]).
+/// goes on its geometry calls, and a find by area under one is refused
+/// ([`super::cad_origin`]).
 pub(super) fn blob_tool(s: &Arc<BlobSession>, c: &Call) -> Result<CliResponse, VerbError> {
     let argv = tool_argv(c)?;
     let mut argv = mention_pids(argv, c)?;
     let writer = super::cad_read_only::writer(&c.target.rel);
     let j = join(s, c, Stay::UntilIdle)?;
+    if writer {
+        let origin = super::cad_origin::get(&super::cad_origin::session_of(c), &c.target.key(), j.conn);
+        if let Some(r) = super::cad_origin::find_window_refusal(&argv, origin.as_deref(), &c.target.rel) {
+            return Ok(r);
+        }
+    }
     let note = with_origin(c, std::slice::from_mut(&mut argv), j.conn);
     // A drawing's verbs (the CAD core's edit side) answer the kit's
     // `mpc.result/1` as data under `result` when the caller asks for JSON.

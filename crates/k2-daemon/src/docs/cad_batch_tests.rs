@@ -482,3 +482,26 @@ fn a_call_the_kit_refuses_after_another_planned_changes_nothing() {
     set_edit_verbs_for_test(None);
     super::cores::tests::all_off();
 }
+
+/// While the session keeps an origin, `entity find --window` (which takes no
+/// --origin) is refused with a hint, so it never picks another area than
+/// `entity delete --window` does; without one it runs.
+#[test]
+fn a_find_by_area_under_an_origin_is_refused() {
+    let _m = super::cores::tests::mirror_lock();
+    super::cores::tests::all_off();
+    super::cores::set_for_test("cad", true);
+    set_edit_verbs_for_test(Some(true));
+    let f = fx("find");
+    let sam = DocCaller::Person { key: "sam".into(), via: "cli" };
+    let find = json!({ "argv": ["entity", "find", "--window", "-1000,-1000,1000,1000"] });
+    let ran = with_call(&f, &sam, None, super::host::DocRights::FULL, find.clone(), |c| answer(super::tier0::blob_tool(&f.s, c)));
+    assert_eq!(ran["exit"], json!(0), "no origin: the find runs: {ran}");
+    origin(&f, &sam, None, &["origin", "set", "10,20"]);
+    let (status, e) = refused(with_call(&f, &sam, None, super::host::DocRights::FULL, find, |c| super::tier0::blob_tool(&f.s, c)));
+    assert!(status.starts_with("400"), "{status} {e}");
+    assert!(e["hint"].as_str().is_some_and(|h| h.contains("origin 10,20") && h.contains("--dry-run")), "{e}");
+    origin(&f, &sam, None, &["origin", "clear"]);
+    set_edit_verbs_for_test(None);
+    super::cores::tests::all_off();
+}

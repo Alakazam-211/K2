@@ -2625,7 +2625,7 @@ mod tests {
             }
         }
         let m = DaemonManifest {
-            version: "0.47.3".into(),
+            version: "0.46.999".into(),
             pub_date: String::new(),
             artifacts,
             notes: None,
@@ -2633,13 +2633,13 @@ mod tests {
         };
         assert!(m.artifact_for_current_platform().is_none(), "{}", platform_key());
         for kind in ["standalone", "unknown"] {
-            let r = decide_check("0.47.2", &m, kind);
+            let r = decide_check("0.46.998", &m, kind);
             assert!(!r.available, "{kind}: no artifact for {} ⇒ not available", platform_key());
             assert_eq!(r.url, None, "{kind}: never another platform's file");
             assert!(r.newer_no_artifact, "{kind}: behind, nothing to install");
             assert_eq!(r.platform, platform_key());
         }
-        let r = decide_check("0.47.2", &m, "bundled-app");
+        let r = decide_check("0.46.998", &m, "bundled-app");
         assert!(r.available && r.url.is_none() && !r.newer_no_artifact, "{r:?}");
     }
 

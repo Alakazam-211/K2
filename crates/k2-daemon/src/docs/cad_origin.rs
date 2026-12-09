@@ -22,6 +22,9 @@
 //! on the shared connection the leave closed waits, unbound, for that
 //! session's next call, and goes if none comes within the kit's idle time.
 //!
+//! **Rights.** Setting or clearing one needs edit on the drawing (the calls it
+//! changes do); showing it needs read.
+//!
 //! Which calls: `entity add`, `entity move`, `entity rotate`, `entity scale`
 //! and `block insert`, and `entity delete` with a selector (`--window` or
 //! `--crossing`); never a read, and never a delete by address.
@@ -256,9 +259,10 @@ pub fn note(origin: &str, rel: &str) -> String {
 }
 
 /// `origin [set X,Y | clear]` through the tool route, for session `sess`
-/// through connection `conn`: show, set or drop the session's
+/// through connection `conn`: show (read), set or drop (edit) the session's
 /// origin on this drawing. A tool answer (`stdout`, `exit`) with `origin`
-/// (null when none); a bad form is `bad_request` (exit 2).
+/// (null when none); a bad form is `bad_request` (exit 2), and setting or
+/// clearing without edit `doc_forbidden` (403, exit 3).
 pub(crate) fn route(c: &Call, argv: &[String], sess: &str, conn: ConnId) -> Result<Value, CliResponse> {
     let (key, rel) = (c.target.key(), &c.target.rel);
     let usage = || {
@@ -267,6 +271,16 @@ pub(crate) fn route(c: &Call, argv: &[String], sess: &str, conn: ConnId) -> Resu
         ))
     };
     let words = argv.get(1..).unwrap_or_default();
+    if !words.is_empty() && !c.rights.edit {
+        return Err(routes::with_exit(
+            super::caller::refusal(
+                "403 Forbidden",
+                "doc_forbidden",
+                format!("setting or clearing an origin needs edit on {rel}: it changes your edits there"),
+            ),
+            k2_mpc_base::tools::exit::REFUSED,
+        ));
+    }
     let (origin, line) = match words {
         [] => match get(sess, &key, conn) {
             Some(o) => (Value::from(o.clone()), format!("origin {o} on {rel} (yours, added to each point of your geometry calls)")),

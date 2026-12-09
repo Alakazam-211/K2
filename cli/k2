@@ -122801,11 +122801,12 @@ docs. Agents never write .fcpxml, .prproj, photoplot or drill files.
   --origin x,y on a geometry call is added to each point it takes, never to
   --by, a size or an angle; the file holds absolute coordinates
   k2 doc origin set X,Y <f> · origin <f> · origin clear <f>   your session's
-                                      origin on this drawing, added as
-                                      --origin to each of your geometry calls;
-                                      kept until you leave, your session ends,
-                                      or the server restarts (origin clear
-                                      drops it; a call's own wins)
+                                      origin on this drawing (set and clear
+                                      need edit there), added as --origin to
+                                      each of your geometry calls; kept until
+                                      you leave, your session ends, or the
+                                      server restarts (origin clear drops it;
+                                      a call's own wins)
   k2 doc batch [--base V] [--dry-run] [--expect D] <f> < calls   edit verbs
                                       as one change (one version, one undo,
                                       all or nothing): one {"argv":[...]} per

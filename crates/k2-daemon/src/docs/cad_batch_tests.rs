@@ -290,6 +290,10 @@ fn with_call<R>(f: &Fx, caller: &DocCaller, on_behalf: Option<&str>, rights: sup
     run(&c)
 }
 
+fn read_only() -> super::host::DocRights {
+    super::host::DocRights { edit: false, ..super::host::DocRights::FULL }
+}
+
 fn words(w: &[&str]) -> Vec<String> {
     w.iter().map(|s| s.to_string()).collect()
 }
@@ -405,6 +409,28 @@ fn each_session_keeps_its_own_origin_and_one_leaving_keeps_the_others() {
         reason: LeaveReason::Idle,
     });
     assert_eq!(origin(&f, &two, None, &["origin"])["origin"], Value::Null, "the kit's idle end ended two's");
+    set_edit_verbs_for_test(None);
+    super::cores::tests::all_off();
+}
+
+/// Setting or clearing an origin needs edit; showing it needs read.
+#[test]
+fn an_origin_needs_edit_to_set_or_clear() {
+    let _m = super::cores::tests::mirror_lock();
+    super::cores::tests::all_off();
+    super::cores::set_for_test("cad", true);
+    set_edit_verbs_for_test(Some(true));
+    let f = fx("rights");
+    let reader = DocCaller::Person { key: "rita".into(), via: "cli" };
+    for w in [&["origin", "set", "1,2"][..], &["origin", "clear"]] {
+        let r = with_call(&f, &reader, None, read_only(), json!({ "argv": w }), |c| {
+            super::tier0::origin_route(&f.s, c).unwrap_or_else(|e| e.into_response())
+        });
+        assert!(r.status.starts_with("403"), "{w:?}: {} {}", r.status, r.body);
+        assert!(r.body.contains("doc_forbidden"), "{}", r.body);
+    }
+    let v = with_call(&f, &reader, None, read_only(), json!({ "argv": ["origin"] }), |c| answer(super::tier0::origin_route(&f.s, c)));
+    assert_eq!(v["origin"], Value::Null, "a reader may look: {v}");
     set_edit_verbs_for_test(None);
     super::cores::tests::all_off();
 }

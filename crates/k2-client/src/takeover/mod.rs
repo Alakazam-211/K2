@@ -78,6 +78,11 @@ pub const AWAIT_MARKER: &str = "await-marker";
 /// it with L4's `home_rewrite::rollback_home_move`).
 pub const UNDO_HOME_ARG: &str = "--k5-home-undo";
 
+/// The new daemon's argument that deletes K5's vault items (macOS): the
+/// helper writes them trusting K5's daemon only, so only it may delete
+/// them (`handover_hooks::sweep_after_undo`).
+pub const VAULT_SWEEP_ARG: &str = "--k5-vault-sweep";
+
 /// A stop intent younger than this makes the old daemon END its agents
 /// (k2-daemon `daemon_stop::INTENT_MAX_AGE_SECS`).
 pub const STOP_INTENT_MAX_AGE_SECS: u64 = 120;

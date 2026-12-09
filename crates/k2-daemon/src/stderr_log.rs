@@ -3,7 +3,9 @@
 //! The daemon logs to stderr (`k2_core::log_debug!`). Its service manager
 //! points stderr and stdout at files: launchd's `StandardErrorPath` on
 //! macOS and systemd's `StandardError=append:` on Linux both name
-//! `~/.k2/daemon.stderr.log` (and `daemon.stdout.log`). Neither rotates
+//! `daemon.stderr.log` (and `daemon.stdout.log`) in
+//! `k2_core::wake::service_log_dir` (`~/.k2`; on a Mac outside the homes
+//! in brands other than k2, since 0.47.3). Neither rotates
 //! them, so the file only grew (one Mac's reached 653 MB while its disk
 //! filled).
 //!
@@ -130,8 +132,13 @@ mod unix_impl {
 
     /// Start the rotation thread (the daemon's boot). Checks once at once.
     pub fn start() {
-        let home = k2_core::paths::k2_home();
-        let logs = [(2, home.join("daemon.stderr.log")), (1, home.join("daemon.stdout.log"))];
+        // Where the job file sends them (`wake::service_log_dir`; the home
+        // for a job file from before 0.47.3): only the file the fd is
+        // rotates.
+        let logs: Vec<(RawFd, PathBuf)> = [(2, "daemon.stderr.log"), (1, "daemon.stdout.log")]
+            .into_iter()
+            .flat_map(|(fd, name)| k2_core::wake::service_log_paths(name).into_iter().map(move |p| (fd, p)))
+            .collect();
         let check = move || {
             for (fd, path) in &logs {
                 match rotate_fd_if_over(*fd, path, ROTATE_AT, KEEP) {

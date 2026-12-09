@@ -101,6 +101,12 @@ pub fn run() {
     if raw_args.get(1).is_some_and(|a| a == crate::k5_takeover::UNDO_HOME_ARG) {
         std::process::exit(crate::k5_takeover::undo_home_main());
     }
+    // The undo's delete of K5's vault items (only this program may delete
+    // them); it reads no home and takes no lock.
+    #[cfg(all(target_os = "macos", k2_bridge_receive))]
+    if raw_args.get(1).is_some_and(|a| a == crate::k5_takeover::VAULT_SWEEP_ARG) {
+        std::process::exit(crate::k5_takeover::vault_sweep_main());
+    }
     // A K5 build has no first check; it takes the move lock here instead.
     #[cfg(k2_bridge_receive)]
     crate::boot_move_lock::take_or_exit(&raw_args);

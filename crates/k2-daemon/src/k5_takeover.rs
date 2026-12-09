@@ -372,9 +372,70 @@ pub fn undo_home_main() -> i32 {
     }
 }
 
+/// `k5-daemon --k5-vault-sweep`: the takeover undo's delete of K5's vault
+/// items (`dev.k5.vault`, every account), run by K5's app through this
+/// binary (0.47.3). The handover helper writes them trusting K5's daemon
+/// only, owner entry included (`write_exact_pinned`), so only this program
+/// may delete them: K5's app got errSecInvalidOwnerEdit (-25244) and the
+/// key stayed, blocking K2's Restore (12-09). Refused once K5 has
+/// committed (the receiver's `committed_in`, read here). Exit 0: none left.
+pub const VAULT_SWEEP_ARG: &str = k2_core::takeover::VAULT_SWEEP_ARG;
+
+#[cfg(target_os = "macos")]
+pub fn vault_sweep_main() -> i32 {
+    let Some(user_home) = k2_core::k5_bridge::real_home::real_user_home() else {
+        eprintln!("{VAULT_SWEEP_ARG}: no user record for this account");
+        return 1;
+    };
+    let kc = k2_core::k5_bridge::mac::keychain::MacKeychain;
+    match vault_sweep(&user_home, &kc, k2_core::brand::ids::KEYCHAIN_VAULT) {
+        Ok(gone) => {
+            eprintln!("{VAULT_SWEEP_ARG}: {} item(s) of {} deleted; none left", gone.len(), k2_core::brand::ids::KEYCHAIN_VAULT);
+            0
+        }
+        Err(e) => {
+            eprintln!("{VAULT_SWEEP_ARG}: {e}");
+            1
+        }
+    }
+}
+
+/// [`vault_sweep_main`] over an explicit home and keychain.
+pub fn vault_sweep(user_home: &Path, kc: &dyn k2_core::k5_bridge::keychain::Keychain, vault: &str) -> Result<Vec<String>, String> {
+    if k2_core::k5_bridge::receive::committed_in(user_home) {
+        return Err("K5 has committed (the marker, or the import record stored): its vault items are its own".into());
+    }
+    k2_core::k5_bridge::receive::delete_k5_vault_items(kc, vault)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 0.47.3: the undo's vault sweep in K5's daemon deletes every
+    /// `dev.k5.vault` item, and none once K5 has committed.
+    #[test]
+    fn the_daemons_vault_sweep_deletes_every_item_and_none_after_a_commit() {
+        use k2_core::k5_bridge::keychain::MemKeychain;
+        let h = home();
+        let kc = MemKeychain::new();
+        for a in k2_core::k5_bridge::receive::VAULT_WRITE_ORDER {
+            kc.put_own("v", a, b"x");
+        }
+        kc.put_own("other", "kek", b"y");
+        let k5 = k2_core::paths::k5_home_in(&h);
+        std::fs::create_dir_all(&k5).unwrap();
+        std::fs::write(k5.join(k2_core::takeover_marker::MARKER_FILE), b"{}").unwrap();
+        assert!(vault_sweep(&h, &kc, "v").unwrap_err().contains("committed"));
+        assert_eq!(kc.len(), 5, "nothing deleted after the commit");
+        std::fs::remove_file(k5.join(k2_core::takeover_marker::MARKER_FILE)).unwrap();
+        let mut gone = vault_sweep(&h, &kc, "v").unwrap();
+        gone.sort();
+        assert_eq!(gone, vec!["anchor", "k2-retire", "kek", "kek.next"]);
+        assert_eq!(kc.len(), 1);
+        assert!(kc.has("other", "kek"));
+        std::fs::remove_dir_all(&h).unwrap();
+    }
 
     fn home() -> PathBuf {
         let d = std::env::temp_dir().join(format!("k5-gate-{}", uuid::Uuid::new_v4()));

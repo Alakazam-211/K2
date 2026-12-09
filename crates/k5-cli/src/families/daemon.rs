@@ -329,10 +329,22 @@ pub fn json_line(pairs: &[(&str, &str)]) -> String {
     format!("{{{}}}\n", body.join(","))
 }
 
+/// The daemon's stdout log: where the app's job file sends it
+/// (`wake::service_log_dir`, outside the homes on a Mac since 0.47.3) when
+/// that file is there, else in `home` (a job file `daemon install` or an
+/// older app wrote).
+pub fn stdout_log(home: &std::path::Path) -> std::path::PathBuf {
+    let name = "daemon.stdout.log";
+    match k2_client::wake::service_log_dir().map(|d| d.join(name)) {
+        Some(p) if p.is_file() => p,
+        _ => home.join(name),
+    }
+}
+
 /// `cmd_daemon_status [--json]`.
 pub fn status(s: &Settings, json: bool, would_refuse: bool) -> Shown {
     let home = &s.home;
-    let log = home.join("daemon.stdout.log");
+    let log = stdout_log(home);
     let log = log.to_string_lossy();
     if cfg!(target_os = "linux") {
         let (mut scope, mut unit, mut active, mut pid) = (

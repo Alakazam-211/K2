@@ -187,7 +187,11 @@ pub fn gather(ctx: &Context) -> (Facts, Logs, NameBook) {
     }
 
     let logs = Logs {
-        daemon: vec![home.join("daemon.stderr.log"), home.join("daemon.stdout.log")],
+        // Where the job file sends them (`wake::service_log_path`).
+        daemon: ["daemon.stderr.log", "daemon.stdout.log"]
+            .into_iter()
+            .map(|n| k2_core::wake::service_log_path(n).unwrap_or_else(|| home.join(n)))
+            .collect(),
         client_faults: (ctx.include_client_faults && ctx.client == "desktop").then(|| home.join("client-event-faults.log")),
     };
     (f, logs, name_book())

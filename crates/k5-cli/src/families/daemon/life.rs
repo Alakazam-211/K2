@@ -1152,7 +1152,7 @@ pub fn status_reader(input: &str) -> Shown {
 
 /// `cmd_daemon_log`.
 fn log(s: &Settings, tail: &str, follow: bool) -> Exit {
-    let path = s.home.join("daemon.stdout.log");
+    let path = super::stdout_log(&s.home);
     let file = path.to_string_lossy().into_owned();
     if !path.is_file() {
         say!("No daemon log yet at {file}");

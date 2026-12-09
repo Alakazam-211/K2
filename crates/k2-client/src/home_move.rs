@@ -505,6 +505,21 @@ impl MoveEnv for SystemEnv {
     }
 }
 
+/// An undo's proof that no daemon runs on `home`: take `daemon.lock`, let
+/// it go at once, and remove the empty file when the proof made it (0.47.3:
+/// the undo left an empty `~/.k5/daemon.lock` behind, 12-09). `Err` names
+/// the holder. The caller holds the move lock, so no daemon opens the file
+/// meanwhile.
+pub fn prove_no_daemon(env: &dyn MoveEnv, home: &Path) -> Result<(), String> {
+    let lock = home.join("daemon.lock");
+    let was_there = fs::symlink_metadata(&lock).is_ok();
+    drop(env.lock_daemon(home)?);
+    if !was_there && fs::symlink_metadata(&lock).is_ok_and(|m| m.is_file() && m.len() == 0) {
+        let _ = fs::remove_file(&lock);
+    }
+    Ok(())
+}
+
 /// Take `<home>/daemon.lock` the way the daemon does (an exclusive,
 /// non-blocking lock on the file: `flock` on Unix, `LockFileEx` on
 /// Windows), so a running daemon and the move exclude each other.
@@ -1288,7 +1303,7 @@ pub fn rollback_move_at(user_home: &Path, names: &dyn HomeNames, env: &dyn MoveE
     }
     let rec = read_record(&new).map_err(io_err("read the move journal"))?.ok_or(MoveError::NothingToUndo)?;
     // No daemon runs on the home: proved, then let go before the rename.
-    drop(env.lock_daemon(&new).map_err(|holder| MoveError::Refused(Refusal::DaemonRunning { holder }))?);
+    prove_no_daemon(env, &new).map_err(|holder| MoveError::Refused(Refusal::DaemonRunning { holder }))?;
     if !matches!(&ko, Kind::Missing) && !matches!(&ko, Kind::Link(t) if points_at(&old, t, &new)) {
         return Err(MoveError::Refused(Refusal::BothReal { old, new }));
     }

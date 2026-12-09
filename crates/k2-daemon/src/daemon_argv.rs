@@ -77,6 +77,8 @@ pub fn modes() -> Vec<Mode> {
     ]);
     #[cfg(all(unix, k2_bridge_receive))]
     m.push(Mode { arg: crate::k5_takeover::UNDO_HOME_ARG, at: At::First, what: "K5's takeover undo of the home move" });
+    #[cfg(all(target_os = "macos", k2_bridge_receive))]
+    m.push(Mode { arg: crate::k5_takeover::VAULT_SWEEP_ARG, at: At::Only, what: "K5's takeover undo: delete K5's vault items" });
     m
 }
 

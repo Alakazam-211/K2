@@ -76,9 +76,33 @@ impl HelperPipe for crate::k5_bridge::receive::control::HelperClient {
 /// here, right before the delete, so a commit that landed a moment ago
 /// (the marker, or the import record `stored`) is seen and nothing of
 /// K5's own is swept.
-pub fn sweep_after_undo(kc: &dyn crate::k5_bridge::keychain::Keychain, names: &crate::k5_bridge::receive::K5Names, real_home: &std::path::Path) -> Result<Vec<String>, String> {
+///
+/// 0.47.3: K5's vault items go first through `daemon_vault_sweep` (on a
+/// Mac `k5-daemon --k5-vault-sweep`): the helper writes them trusting K5's
+/// daemon only, owner entry included, so K5's app can't delete them
+/// (errSecInvalidOwnerEdit, -25244, 12-09). Then this program's own sweep
+/// of every item under K5's names, which goes on past a failure; every
+/// failure of either is in the error.
+pub fn sweep_after_undo(
+    kc: &dyn crate::k5_bridge::keychain::Keychain,
+    names: &crate::k5_bridge::receive::K5Names,
+    real_home: &std::path::Path,
+    daemon_vault_sweep: &dyn Fn() -> Result<(), String>,
+) -> Result<Vec<String>, String> {
+    if crate::k5_bridge::receive::committed_in(real_home) {
+        return Err("K5 has committed: the handover's items are K5's own now".into());
+    }
+    let by_daemon = daemon_vault_sweep().map_err(|e| format!("K5's daemon's vault sweep: {e}"));
     let committed = crate::k5_bridge::receive::committed_in(real_home);
-    crate::k5_bridge::receive::delete_k5_handover_items(kc, names, committed)
+    match (by_daemon, crate::k5_bridge::receive::delete_k5_handover_items(kc, names, committed)) {
+        (Ok(()), done) => done,
+        // Nothing is left under K5's names (this program's sweep checks).
+        (Err(d), Ok(gone)) => {
+            crate::log_debug!("[takeover] {d}; this program's sweep left none");
+            Ok(gone)
+        }
+        (Err(d), Err(e)) => Err(format!("{d}; {e}")),
+    }
 }
 
 /// What the steps share: how to start the helper, the running one, how
@@ -368,7 +392,7 @@ mod tests {
         kc.put_own("other.service", "x", b"y");
         handed_over(&kc);
         let spawn = || -> Result<Box<dyn HelperPipe>, String> { Err("unused".into()) };
-        let del = || sweep_after_undo(&kc, &names, &real_home);
+        let del = || sweep_after_undo(&kc, &names, &real_home, &|| Ok(()));
         let reads = || -> Result<usize, String> { Ok(0) };
         let now = || 1u64;
         let h = Handover::new(&spawn, &del, &reads, &now);

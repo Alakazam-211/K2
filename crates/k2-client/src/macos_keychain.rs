@@ -472,7 +472,7 @@ fn ensure_item_keychain_unlocked(item: &Owned) -> Result<(), KeychainError> {
 }
 
 fn decode_hex(s: &str) -> Option<Vec<u8>> {
-    if s.len() % 2 != 0 {
+    if !s.len().is_multiple_of(2) {
         return None;
     }
     (0..s.len()).step_by(2).map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok()).collect()
@@ -484,7 +484,7 @@ fn decode_hex(s: &str) -> Option<Vec<u8>> {
 #[doc(hidden)] // pub for k2-core's keychain tests
 pub fn parse_partition_description(desc: &str) -> Option<Vec<String>> {
     let d = desc.trim();
-    if !d.is_empty() && d.len() % 2 == 0 && d.bytes().all(|b| b.is_ascii_hexdigit()) {
+    if !d.is_empty() && d.len().is_multiple_of(2) && d.bytes().all(|b| b.is_ascii_hexdigit()) {
         let bytes = decode_hex(d)?;
         let data = CFData::from_buffer(&bytes);
         let (plist, _fmt) = core_foundation::propertylist::create_with_data(data, 0).ok()?;

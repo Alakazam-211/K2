@@ -76,6 +76,7 @@ const DISPATCHED: &[(&str, &str, fn() -> bool)] = &[
     ("\"--skin-gateway\"", "--skin-gateway", || true),
     ("crate::keep_alive::ARG", "--keep-alive", || cfg!(windows)),
     ("crate::k5_takeover::UNDO_HOME_ARG", "--k5-home-undo", || cfg!(all(unix, k2_bridge_receive))),
+    ("crate::k5_takeover::VAULT_SWEEP_ARG", "--k5-vault-sweep", || cfg!(all(target_os = "macos", k2_bridge_receive))),
     ("PERSON_CHECK_ARG", "--k5-person-check", || cfg!(k2_bridge_serve)),
     ("MOVE_BACK_ARG", "--k5-move-back", || cfg!(k2_bridge_serve)),
     ("VAULT_MODE_ARG", "--retire-k2-vault-keys", || cfg!(k2_bridge_serve)),

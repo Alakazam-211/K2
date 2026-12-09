@@ -252,8 +252,12 @@ fn with_mac_handover<R>(ctx: &FirstLaunch<'_>, f: impl FnOnce(Vec<&dyn HandStep>
     // The undo's sweep reads committed_in(<user home>) at the delete (the
     // Steward): the user record's home, as the receiver's own check reads it.
     let real_home = crate::k5_bridge::real_home::real_user_home();
+    // K5's vault items trust K5's daemon only (the helper writes them so):
+    // only that program may delete them (0.47.3).
+    let daemon = ctx.this_daemon.to_path_buf();
+    let daemon_sweep = move || run_vault_sweep(&daemon);
     let delete = || match &real_home {
-        Some(h) => super::handover_hooks::sweep_after_undo(&kc, &names, h),
+        Some(h) => super::handover_hooks::sweep_after_undo(&kc, &names, h, &daemon_sweep),
         None => Err("no home for this user: the handover's items are kept".to_string()),
     };
     let app_reads = || super::reads::read_all(&kc, &super::reads::app_services(&names));
@@ -261,6 +265,18 @@ fn with_mac_handover<R>(ctx: &FirstLaunch<'_>, f: impl FnOnce(Vec<&dyn HandStep>
     let handover = Handover::new(&spawn, &delete, &app_reads, &now);
     let (receive, write_vault, app_reads) = handover.steps();
     f(vec![&receive as &dyn HandStep, &write_vault, &app_reads])
+}
+
+/// `<daemon> --k5-vault-sweep` (`super::VAULT_SWEEP_ARG`): K5's daemon
+/// deletes every K5 vault item; exit 0 means none is left.
+#[cfg(target_os = "macos")]
+fn run_vault_sweep(daemon: &Path) -> Result<(), String> {
+    let out = crate::bg_proc::command(daemon).arg(super::VAULT_SWEEP_ARG).output().map_err(|e| format!("run {}: {e}", daemon.display()))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let err = String::from_utf8_lossy(&out.stderr);
+    Err(format!("{} {} (exit {}): {}", daemon.display(), super::VAULT_SWEEP_ARG, out.status.code().unwrap_or(-1), err.trim()))
 }
 
 /// A later launch on a Mac: move K2.app to the Trash once K5's daemon has

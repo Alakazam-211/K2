@@ -883,3 +883,23 @@ fn the_move_takes_daemon_lock_itself_and_refuses_a_held_one() {
     assert!(is_real_dir(&home.join(".k2")) && fs::symlink_metadata(home.join(".k5")).is_err());
     fs::remove_dir_all(&home).unwrap();
 }
+
+/// 0.47.3 (12-09): an undo's proof that no daemon runs releases
+/// `daemon.lock` and leaves no lock file it made; one that was there stays
+/// (free); a held one still refuses.
+#[test]
+fn an_undos_proof_leaves_no_lock_file_it_made_and_nothing_held() {
+    let home = tmp_home("prove");
+    let k5 = home.join(".k5");
+    fs::create_dir_all(&k5).unwrap();
+    prove_no_daemon(&TestEnv::ok(), &k5).unwrap();
+    assert!(fs::symlink_metadata(k5.join("daemon.lock")).is_err(), "no lock file left by the proof");
+    drop(open_daemon_lock(&k5.join("daemon.lock")).unwrap());
+    prove_no_daemon(&TestEnv::ok(), &k5).unwrap();
+    assert!(k5.join("daemon.lock").is_file(), "a lock file that was there stays");
+    drop(lock_daemon_file(&k5).expect("nothing holds it after the proof"));
+    let held = lock_daemon_file(&k5).unwrap();
+    assert!(prove_no_daemon(&TestEnv::ok(), &k5).is_err(), "a held lock refuses");
+    drop(held);
+    fs::remove_dir_all(&home).unwrap();
+}

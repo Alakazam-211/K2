@@ -521,7 +521,7 @@ pub fn rollback_home_move(
     let mut saved_marker: Option<(PathBuf, Vec<u8>)> = None;
     let report = if std::fs::symlink_metadata(&new).map(|m| m.is_dir()).unwrap_or(false) {
         // No daemon may run while values go back: proved, then let go.
-        drop(env.lock_daemon(&new).map_err(|holder| format!("a daemon is running on the home ({holder})"))?);
+        home_move::prove_no_daemon(env, &new).map_err(|holder| format!("a daemon is running on the home ({holder})"))?;
         let real = dunce::canonicalize(&new).unwrap_or_else(|_| new.clone());
         if let Some(marker_path) = home_move::marker_file_name().map(|name| real.join(name)) {
             if let Ok(bytes) = std::fs::read(&marker_path) {

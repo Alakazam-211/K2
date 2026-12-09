@@ -109,6 +109,14 @@ impl Drop for RunGuard {
     }
 }
 
+/// The `<string>` after `<key>{key}</key>` in a plist's text.
+pub fn plist_string(text: &str, key: &str) -> Option<String> {
+    let after = &text[text.find(&format!("<key>{key}</key>"))?..];
+    let start = after.find("<string>")? + "<string>".len();
+    let end = after[start..].find("</string>")? + start;
+    Some(after[start..end].replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&"))
+}
+
 fn norm(p: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for c in p.components() {
@@ -279,6 +287,23 @@ impl FakeOs {
         } else {
             // The move refused: K5's daemon runs on the old home as it is.
             self.daemon_homes.borrow_mut().insert(label.to_string(), d.old.clone());
+        }
+    }
+
+    /// launchd at a job's spawn, before its program runs: it opens the
+    /// plist's `StandardErrorPath` and `StandardOutPath`, making every
+    /// missing folder, and the program's first line lands there (0.47.2:
+    /// that made `~/.k5` before K5's daemon moved the home, 12-09).
+    fn launchd_opens_logs(&self, job: &Job) {
+        let Some(Node::File(bytes)) = self.tree.borrow().get(&self.resolve(&job.file)).cloned() else { return };
+        let text = String::from_utf8_lossy(&bytes).into_owned();
+        for key in ["StandardErrorPath", "StandardOutPath"] {
+            let Some(path) = plist_string(&text, key) else { continue };
+            let path = self.resolve(Path::new(&path));
+            if let Some(parent) = path.parent() {
+                self.mkdir(&parent.to_string_lossy());
+            }
+            self.tree.borrow_mut().entry(path).or_insert_with(|| Node::File(b"[daemon/boot] first line\n".to_vec()));
         }
     }
 
@@ -491,6 +516,7 @@ impl Os for FakeOs {
         }
         self.note(format!("bootstrap {}", job.label));
         self.loaded.borrow_mut().insert(job.label.clone());
+        self.launchd_opens_logs(job);
         let k5 = self.k5_daemons.borrow().get(&job.label).cloned();
         if let Some(d) = k5 {
             self.k5_boot(&job.label, &d);

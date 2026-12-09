@@ -29,7 +29,7 @@
 
 use std::fs;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// LaunchAgent label for the macOS menu-bar helper. Not `dev.k2.daemon`.
 pub const MENU_BAR_HELPER_LABEL: &str = crate::brand::ids::LAUNCHD_MENUBAR;
@@ -58,25 +58,92 @@ pub struct DaemonPlist {
     pub run_at_load: bool,
     /// `KeepAlive: true` tells launchd to restart the daemon on crash.
     pub keep_alive: bool,
-    /// Where to redirect stderr (`~/.k2/daemon.stderr.log`).
+    /// Where to redirect stderr (`daemon.stderr.log` in [`service_log_dir`]).
     pub stderr_path: PathBuf,
-    /// Where to redirect stdout (`~/.k2/daemon.stdout.log`).
+    /// Where to redirect stdout (`daemon.stdout.log` in [`service_log_dir`]).
     pub stdout_path: PathBuf,
 }
 
+/// The folder of the service manager's log files (`daemon.stderr.log`,
+/// `daemon.stdout.log`, `menubar.*.log`): launchd's `StandardErrorPath`
+/// and `StandardOutPath`, which launchd opens (making a missing folder)
+/// before the program runs.
+///
+/// On a Mac, in every brand but k2, they sit outside both data homes:
+/// `~/Library/Logs/<bundle id>`. A log path inside the home made `~/.k5`
+/// at K5's daemon's spawn, before that daemon moved `~/.k2` there during
+/// K2's switch, so the move refused with both homes real (0.47.2, 12-09).
+/// Brand k2 keeps them in its home, as fielded. With the home override set
+/// (rigs, tests) they stay in that home; off a Mac (the journal, or a
+/// package unit's files) in the home as before.
+pub fn service_log_dir() -> Option<PathBuf> {
+    match crate::paths::home_override() {
+        Some(over) => Some(over),
+        None => crate::paths::home_dir().map(|h| service_log_dir_in(&h)),
+    }
+}
+
+/// [`service_log_dir`] for the user home `user_home`, no override (the
+/// takeover's plan names its home from the user record).
+pub fn service_log_dir_in(user_home: &Path) -> PathBuf {
+    if cfg!(target_os = "macos") {
+        return launchd_log_dir_in(user_home);
+    }
+    crate::paths::k2_home_from(None, || Some(user_home.to_path_buf()))
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| crate::paths::k2_home_in(user_home))
+}
+
+/// The Mac rule of [`service_log_dir_in`], on any OS (the takeover's Mac
+/// plan is built and tested everywhere): `~/Library/Logs/<bundle id>`,
+/// brand k2's `~/.k2` as fielded.
+pub fn launchd_log_dir_in(user_home: &Path) -> PathBuf {
+    if crate::brand::BRAND_ID == "k2" {
+        return crate::paths::k2_home_in(user_home);
+    }
+    user_home.join("Library").join("Logs").join(crate::brand::ids::APP)
+}
+
+/// Where a reader looks for the service manager's log `name`:
+/// [`service_log_dir`] first, then the data home (a job file written
+/// before 0.47.3 names the home, and the app keeps a job file whose
+/// program is right). Each place once.
+pub fn service_log_paths(name: &str) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    for dir in [service_log_dir(), crate::paths::k2_home_opt()].into_iter().flatten() {
+        let p = dir.join(name);
+        if !out.contains(&p) {
+            out.push(p);
+        }
+    }
+    out
+}
+
+/// The log `name` a reader shows: the first of [`service_log_paths`] that
+/// is a file, else the current place.
+pub fn service_log_path(name: &str) -> Option<PathBuf> {
+    let paths = service_log_paths(name);
+    paths.iter().find(|p| p.is_file()).cloned().or_else(|| paths.into_iter().next())
+}
+
 impl DaemonPlist {
-    /// Canonical config: k2-daemon, always-on, logs under `~/.k2/`.
+    /// Canonical config: k2-daemon, always-on, logs in
+    /// [`service_log_dir`] (never inside a home a move renames).
     pub fn canonical(program: PathBuf) -> Self {
-        let k2_dir = crate::paths::k2_home_opt()
-            .unwrap_or_else(|| PathBuf::from("."));
+        Self::canonical_logs_in(program, service_log_dir().unwrap_or_else(|| PathBuf::from(".")))
+    }
+
+    /// [`Self::canonical`] with its logs in `log_dir`.
+    pub fn canonical_logs_in(program: PathBuf, log_dir: PathBuf) -> Self {
         Self {
             label: crate::brand::ids::LAUNCHD_DAEMON.to_string(),
             program,
             args: vec![],
             run_at_load: true,
             keep_alive: true,
-            stderr_path: k2_dir.join("daemon.stderr.log"),
-            stdout_path: k2_dir.join("daemon.stdout.log"),
+            stderr_path: log_dir.join("daemon.stderr.log"),
+            stdout_path: log_dir.join("daemon.stdout.log"),
         }
     }
 
@@ -86,8 +153,7 @@ impl DaemonPlist {
     /// the window. The helper's Quit daemon unloads this label after the
     /// daemon's, so `KeepAlive` does not bring the icon back.
     pub fn menu_bar_helper(program: PathBuf) -> Self {
-        let k2_dir = crate::paths::k2_home_opt()
-            .unwrap_or_else(|| PathBuf::from("."));
+        let k2_dir = service_log_dir().unwrap_or_else(|| PathBuf::from("."));
         Self {
             label: MENU_BAR_HELPER_LABEL.to_string(),
             program,
@@ -436,19 +502,40 @@ mod tests {
         assert_logs_in_the_home(&p, "menubar");
     }
 
-    /// `<stem>.stderr.log` and `<stem>.stdout.log` sit in the home the
-    /// plist builder resolves (`paths::k2_home_opt`): brand k2 pins today's
-    /// `.k2/` as before; any other brand reads the resolved home, which a
-    /// brand-k5 machine with no ~/.k2 puts at ~/.k5.
+    /// `<stem>.stderr.log` and `<stem>.stdout.log` sit in
+    /// [`service_log_dir`]: brand k2 pins today's `.k2/` as before; any
+    /// other brand on a Mac puts them outside both homes.
     fn assert_logs_in_the_home(p: &DaemonPlist, stem: &str) {
         let (err, out) = (format!("{stem}.stderr.log"), format!("{stem}.stdout.log"));
         if crate::brand::BRAND_ID == "k2" {
             assert!(p.stderr_path.ends_with(format!(".k2/{err}")), "{:?}", p.stderr_path);
             assert!(p.stdout_path.ends_with(format!(".k2/{out}")), "{:?}", p.stdout_path);
         } else {
-            let home = crate::paths::k2_home_opt().expect("a test has a home");
-            assert_eq!(p.stderr_path, home.join(&err));
-            assert_eq!(p.stdout_path, home.join(&out));
+            let dir = service_log_dir().expect("a test has a home");
+            assert_eq!(p.stderr_path, dir.join(&err));
+            assert_eq!(p.stdout_path, dir.join(&out));
+        }
+    }
+
+    /// 0.47.3 (the 12-09 switch): on a Mac a brand-k5 job's logs are never
+    /// inside `~/.k2` or `~/.k5`, so launchd can't make `~/.k5` before
+    /// K5's daemon moves the home there. Brand k2 keeps its home's.
+    #[test]
+    fn a_macs_job_logs_sit_outside_both_homes_except_brand_k2s() {
+        let user = Path::new("/Users/p");
+        let dir = launchd_log_dir_in(user);
+        let p = DaemonPlist::canonical_logs_in(PathBuf::from("/opt/d"), dir.clone());
+        let (k2, k5) = (user.join(".k2"), crate::paths::k5_home_in(user));
+        if crate::brand::BRAND_ID == "k2" {
+            assert_eq!(dir, k2);
+        } else {
+            assert_eq!(dir, user.join("Library/Logs").join(crate::brand::ids::APP));
+            for log in [&p.stderr_path, &p.stdout_path] {
+                assert!(!log.starts_with(&k2) && !log.starts_with(&k5), "{log:?}");
+            }
+        }
+        if cfg!(target_os = "macos") {
+            assert_eq!(service_log_dir_in(user), dir, "a Mac's service logs follow the launchd rule");
         }
     }
 

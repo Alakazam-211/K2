@@ -723,12 +723,30 @@ impl Drop for Receiver<'_> {
 /// Reads attributes only. Returns the accounts deleted.
 pub fn delete_k5_vault_items(kc: &dyn super::keychain::Keychain, vault_service: &str) -> Result<Vec<String>, String> {
     let mut gone = Vec::new();
+    let mut failed = Vec::new();
+    // Every account is tried, past a failure; each failure is named.
     for a in kc.accounts(vault_service).map_err(|e| e.to_string())? {
-        if kc.delete(vault_service, &a).map_err(|e| e.to_string())? {
-            gone.push(a);
+        match kc.delete(vault_service, &a) {
+            Ok(true) => gone.push(a),
+            Ok(false) => {}
+            Err(e) => failed.push(format!("{vault_service}/{a}: {e}")),
         }
     }
+    let left = kc.accounts(vault_service).map_err(|e| e.to_string())?;
+    if !failed.is_empty() || !left.is_empty() {
+        return Err(left_error(failed, vault_service, &left));
+    }
     Ok(gone)
+}
+
+/// The undo's error: each failed delete, and what is still there.
+fn left_error(mut failed: Vec<String>, service: &str, left: &[String]) -> String {
+    for a in left {
+        if !failed.iter().any(|f| f.starts_with(&format!("{service}/{a}:"))) {
+            failed.push(format!("{service}/{a}: still there after the delete"));
+        }
+    }
+    failed.join("; ")
 }
 
 /// Delete every item the handover can have written under K5's names (the
@@ -751,17 +769,36 @@ pub fn delete_k5_handover_items(kc: &dyn super::keychain::Keychain, names: &K5Na
         return Err("K5 has committed: the handover's items are K5's own now".into());
     }
     let mut gone = Vec::new();
+    // 0.47.3: every item of every service is tried, past a failure (one
+    // refused delete left the vault key behind, 12-09), and each failure
+    // is named in the error.
+    let mut failed = Vec::new();
     for service in [&names.vault, &names.connect, &names.host_token, &names.host_password, &names.voice] {
-        for a in kc.accounts(service).map_err(|e| format!("{service}: {e}"))? {
-            if kc.delete(service, &a).map_err(|e| format!("{service}/{a}: {e}"))? {
-                gone.push(format!("{service}/{a}"));
+        let accounts = match kc.accounts(service) {
+            Ok(a) => a,
+            Err(e) => {
+                failed.push(format!("{service}: {e}"));
+                continue;
+            }
+        };
+        let mut this = Vec::new();
+        for a in accounts {
+            match kc.delete(service, &a) {
+                Ok(true) => gone.push(format!("{service}/{a}")),
+                Ok(false) => {}
+                Err(e) => this.push(format!("{service}/{a}: {e}")),
             }
         }
-        if !kc.accounts(service).map_err(|e| format!("{service}: {e}"))?.is_empty() {
-            return Err(format!("{service}: an item is still there after the delete"));
+        match kc.accounts(service) {
+            Ok(left) if left.is_empty() && this.is_empty() => {}
+            Ok(left) => failed.push(left_error(this, service, &left)),
+            Err(e) => {
+                failed.extend(this);
+                failed.push(format!("{service}: {e}"));
+            }
         }
     }
-    Ok(gone)
+    if failed.is_empty() { Ok(gone) } else { Err(failed.join("; ")) }
 }
 
 /// The socket in `real_home`: `<real home>/.k2/run/k5-handover.sock`.

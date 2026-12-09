@@ -235,9 +235,10 @@ pub async fn daemon_restart() -> Result<(), String> {
 /// to reveal the file in Finder or tail it via a child process.
 #[tauri::command]
 pub fn daemon_log_path() -> Result<String, String> {
-    let dir = k2_client::paths::k2_home_opt()
+    // Where the job file sends it (outside the homes on a Mac since 0.47.3).
+    let path = k2_client::wake::service_log_path("daemon.stdout.log")
         .ok_or_else(|| "home dir unavailable".to_string())?;
-    Ok(dir.join("daemon.stdout.log").to_string_lossy().to_string())
+    Ok(path.to_string_lossy().to_string())
 }
 
 /// Return the last N lines of the daemon's stdout log. Defaults to

@@ -167,8 +167,13 @@ impl Plan {
             old_jobs: predecessor::LAUNCH_AGENTS.iter().map(|l| job(l)).collect(),
             new_jobs: own.launch_agents.iter().map(|l| job(l)).collect(),
             // The daemon plist the app's own install writes (its label and
-            // AssociatedBundleIdentifiers are the brand's, L1).
-            new_daemon_file: Some(crate::daemon_lifecycle::generate_plist_content(owner_binary.to_path_buf()).into_bytes()),
+            // AssociatedBundleIdentifiers are the brand's, L1), its logs
+            // outside both homes (`wake::launchd_log_dir_in`): launchd
+            // opens them at the spawn, before K5's daemon moves the home,
+            // and a log under ~/.k5 made the move refuse (0.47.2, 12-09).
+            new_daemon_file: Some(
+                crate::wake::DaemonPlist::canonical_logs_in(owner_binary.to_path_buf(), crate::wake::launchd_log_dir_in(user_home)).to_xml().into_bytes(),
+            ),
             cli_links: Self::links(user_home, cli_target, own, true),
             journal: crate::k5_bridge::handoff::journal_dir(user_home)?.join(JOURNAL_FILE),
             owner_binary: owner_binary.to_path_buf(),

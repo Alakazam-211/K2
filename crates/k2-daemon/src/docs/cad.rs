@@ -34,7 +34,10 @@
 //! **Errors.** A pack refusal answers with its name as `error.code`, its id
 //! (`CAD-E…`, `DXF-E…`, `DWG-E…`, `AV-E…`) as `error.id` and its exit:
 //! `stale_cursor` 409, an address that names nothing 404, another usage
-//! refusal 400, a drawing that doesn't read 422.
+//! refusal 400 (a find past its `--all` limit, `find_too_many` `CAD-E014`,
+//! too), a drawing that doesn't read 422. A read that has more names the
+//! next call in `next`, the CLI's one hint (`more: ...` on stderr); the
+//! pack's text carries rows only (CAD v0.6.0).
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -250,7 +253,9 @@ pub fn cad_refusal(e: &CadError) -> CliResponse {
     let status = match (e.code.name, e.code.exit) {
         ("stale_cursor", _) => "409 Conflict",
         (_, 4) => "404 Not Found",
-        ("usage" | "name_ambiguous" | "not_a_boundary" | "bad_config", _) => "400 Bad Request",
+        // A find past its --all limit (CAD-E014, CAD v0.6.0) is the caller's to
+        // narrow, as a usage refusal is.
+        ("usage" | "name_ambiguous" | "not_a_boundary" | "bad_config" | "find_too_many", _) => "400 Bad Request",
         _ => "422 Unprocessable Entity",
     };
     cad_refusal_as(e, status)
@@ -675,6 +680,13 @@ mod tests {
         assert_eq!((&v["error"]["code"], &v["error"]["id"], &v["error"]["exit"]), (&json!("stale_cursor"), &json!("CAD-E013"), &json!(2)), "{v}");
         assert_eq!(cad_refusal(&CadError::new(k2_mpc_cad_model::error::NOT_FOUND, "no", "")).status, "404 Not Found");
         assert_eq!(cad_refusal(&CadError::new(k2_mpc_cad_model::error::USAGE, "no", "")).status, "400 Bad Request");
+        // CAD v0.6.0's find_too_many (CAD-E014, exit 2): built here by its
+        // id, name and exit, so the row holds on the pack before it too.
+        let too_many = k2_mpc_cad_model::error::Code { id: "CAD-E014", name: "find_too_many", exit: 2 };
+        let r = cad_refusal(&CadError::new(too_many, "more than 10000 matches", "narrow with --layer, --kind or --window"));
+        assert_eq!(r.status, "400 Bad Request", "{}", r.body);
+        let v: Value = serde_json::from_str(&r.body).expect("json");
+        assert_eq!((&v["error"]["code"], &v["error"]["id"], &v["error"]["exit"]), (&json!("find_too_many"), &json!("CAD-E014"), &json!(2)), "{v}");
         let unreadable = k2_mpc_dxf::read_doc(b"not a drawing", &k2_mpc_dxf::Limits::default()).expect_err("not DXF");
         let r = cad_refusal(&unreadable);
         assert_eq!(r.status, "422 Unprocessable Entity", "{}", r.body);

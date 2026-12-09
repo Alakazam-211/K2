@@ -366,9 +366,17 @@ printf '%s\tintel-mac\tdeferred\tthe dry-run test defers the Intel app\n%s\tlinu
 set +e
 (cd "$src" && K2_BRAND_DIR=brand/k5 K2_SKIP_WINDOWS_NSIS=1 bash scripts/release.sh --dry-run "$V") > "$work/k5-nox64.out" 2>&1
 rc=$?
+nrun="$(ls -td "$work/dry/runs/$V-"* | head -1)"
+# The same with Windows on: the sentence names the Mac only.
+(cd "$src" && K2_BRAND_DIR=brand/k5 K2_SKIP_WINDOWS_NSIS=0 bash scripts/release.sh --dry-run "$V") > "$work/k5-nox64-win.out" 2>&1
+wrc=$?
+wrun="$(ls -td "$work/dry/runs/$V-"* | head -1)"
 set -e
 cp "$work/rx.orig" "$src/scripts/release-exceptions.tsv"
-nrun="$(ls -td "$work/dry/runs/$V-"* | head -1)"
+# The fixture's Windows stand-in fails a brand-k5 build at Step 9.5 (it did
+# before this test too; wrc is that), after Step 9a wrote the body.
+check 'grep -qE "^  9\.5 +FAIL" "$work/k5-nox64-win.out" && ! grep -E "^  [0-9.a-z]+ +FAIL" "$work/k5-nox64-win.out" | grep -vqE "^  (9\.5|10\.7) " && [ "$wrun" != "$nrun" ] && [ "$(tail -n 1 "$wrun/release-notes.md")" = "On Mac, this release is for Apple silicon only." ] && [ "$(grep -ci "apple silicon\|intel\|linux\|server\|windows" "$wrun/release-notes.md")" = 1 ] && grep -q "Step 9.5" "$work/k5-nox64-win.out"' \
+    "deferred Intel with Windows on: the body says exactly \"On Mac, this release is for Apple silicon only.\"" "rc=$wrc; $(grep -nE "FAIL|ERROR|FATAL|✗" "$work/k5-nox64-win.out" | head -8)"
 check '[ "$rc" = 0 ] && ! grep -q "_x64\|x86_64-apple-darwin" "$nrun/release-assets.txt" && ! grep -q "Step 7.2" "$work/k5-nox64.out" && ! grep -q darwin-x86_64 "$nrun/latest.json"' \
     "deferred (exception file): a K5 release without the Intel app (no Step 7.2, no x64 files, no darwin-x86_64)" "rc=$rc; $(tail -30 "$work/k5-nox64.out")"
 check '[ "$(grep -c "⚠ NO INTEL MAC APP for $V (exception file)" "$work/k5-nox64.out")" -ge 2 ] && grep -qF "⚠ DEFERRED: Intel Mac app, Linux builds — run bash scripts/release-add-deferred.sh $V <intel-mac|linux> to add them" "$work/k5-nox64.out"' \

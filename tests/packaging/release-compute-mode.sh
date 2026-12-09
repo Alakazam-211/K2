@@ -427,7 +427,11 @@ for wf in ("daemon-binaries.yml", "app-linux.yml", "arch-package.yml"):
             assert gate in names[m.group(1)], (wf, name, "its needed job isn't gated")
             assert "always()" not in head and "failure()" not in head, (wf, name, "would run after a skip")
 g = open(d + "/release-legs.yml").read()
-assert "python3 -I scripts/release-exceptions.py gha" in g and 'if [ "$EVENT" != push ]' in g, "the gate reads the file on a tag push only"
+assert 'python3 -I "$1/scripts/release-exceptions.py" gha' in g, "the gate reads the committed file"
+assert "ref: refs/tags/${{ steps.tag.outputs.tag }}" in g and "ref: ${{ github.event.repository.default_branch }}" in g, \
+    "at the tag, and (a manual run) on the default branch"
+assert 'if [ "$on_main" != adding ]; then' in g and "exit 1" in g, "a manual run of a deferred tag is refused unless the default branch says adding"
+# Its behaviour, run as GitHub runs it: tests/packaging/release-exceptions.sh.
 assert "runs-on: ubuntu-latest" in g and "contents: read" in g
 PY
 python3 - "$ROOT/.github/workflows/checks.yml" <<'PY' && pass "checks.yml: manual dispatch only (the K2 Compute poller runs its steps)" || fail "checks.yml on:" "not workflow_dispatch only"

@@ -92,22 +92,24 @@ git -C "$g" init -q && git -C "$g" add -A && git -C "$g" -c user.name=t -c user.
 cm() { python3 -I "$g/scripts/release-exceptions.py" committed 2>&1; }
 if cm >/dev/null; then pass "committed, unchanged: passes"; else fail "committed" "$(cm)"; fi
 printf '0.47.4\tlinux\tdeferred\t%s\n' "$R" >> "$g/scripts/release-exceptions.tsv"
-if ! cm >/dev/null && cm | grep -q "differs from HEAD"; then pass "an edit in the working tree: refused"; else fail "working-tree edit" "$(cm)"; fi
+if ! cm >/dev/null && grep -q "differs from HEAD" <<<"$(cm)"; then pass "an edit in the working tree: refused"; else fail "working-tree edit" "$(cm)"; fi
 git -C "$g" add scripts/release-exceptions.tsv
-if ! cm >/dev/null && cm | grep -q "staged, uncommitted"; then pass "a staged, uncommitted edit: refused"; else fail "staged edit" "$(cm)"; fi
+if ! cm >/dev/null && grep -q "differs from HEAD" <<<"$(cm)"; then pass "a staged, uncommitted edit: refused"; else fail "staged edit" "$(cm)"; fi
+git -C "$g" show HEAD:scripts/release-exceptions.tsv > "$g/scripts/release-exceptions.tsv"
+if ! cm >/dev/null && grep -q "staged, uncommitted" <<<"$(cm)"; then pass "staged, with the working tree put back to HEAD: still refused"; else fail "staged only" "$(cm)"; fi
 git -C "$g" reset -q --hard
 git -C "$g" update-index --assume-unchanged scripts/release-exceptions.tsv
 printf '0.47.4\tlinux\tdeferred\t%s\n' "$R" >> "$g/scripts/release-exceptions.tsv"
-if ! cm >/dev/null && cm | grep -q "marked assume-unchanged"; then pass "assume-unchanged (git ls-files -v: h), with a hidden edit: refused"; else fail "assume-unchanged" "$(cm)"; fi
+if ! cm >/dev/null && grep -q "marked assume-unchanged" <<<"$(cm)"; then pass "assume-unchanged (git ls-files -v: h), with a hidden edit: refused"; else fail "assume-unchanged" "$(cm)"; fi
 git -C "$g" update-index --no-assume-unchanged scripts/release-exceptions.tsv
 git -C "$g" checkout -q -- scripts/release-exceptions.tsv
 git -C "$g" update-index --skip-worktree scripts/release-exceptions.tsv
-if ! cm >/dev/null && cm | grep -q "marked skip-worktree"; then pass "skip-worktree (git ls-files -v: S): refused, even unedited"; else fail "skip-worktree" "$(cm)"; fi
+if ! cm >/dev/null && grep -q "marked skip-worktree" <<<"$(cm)"; then pass "skip-worktree (git ls-files -v: S): refused, even unedited"; else fail "skip-worktree" "$(cm)"; fi
 git -C "$g" update-index --no-skip-worktree scripts/release-exceptions.tsv
 cp "$RX" "$work/loose.py"; cp "$ROOT/scripts/release-exceptions.tsv" "$work/loose.tsv"
 if python3 -I "$RX" committed --file "$work/loose.tsv" >/dev/null 2>&1; then fail "a file outside git passes"; else pass "a file outside any git checkout: refused"; fi
 git -C "$g" rm -q --cached scripts/release-exceptions.tsv
-if ! cm >/dev/null && cm | grep -q "not committed (untracked)"; then pass "an untracked file: refused"; else fail "untracked" "$(cm)"; fi
+if ! cm >/dev/null && grep -q "not committed (untracked)" <<<"$(cm)"; then pass "an untracked file: refused"; else fail "untracked" "$(cm)"; fi
 git -C "$g" reset -q --hard
 # The readers stop on it (sign-k2-node.sh here; k5-feed.sh in k5-feed.sh).
 mkdir -p "$g/scripts/lib" "$g/crates/k2-root-proto/src"

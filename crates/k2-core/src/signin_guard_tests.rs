@@ -46,6 +46,42 @@ fn failures_older_than_the_window_are_forgotten() {
     assert_eq!(l.pair_count("ada", A, later), 1);
 }
 
+/// 12-09 field finding (a server on 0.46.19 or older, where 3 wrong
+/// tries locked and the count only reset on a success): misses with a
+/// quiet quarter hour between them never add up to a lock.
+#[test]
+fn three_misses_then_a_quiet_sixteen_minutes_then_three_more_do_not_lock() {
+    let mut l = DoorLedger::default();
+    let f = fail_n(&mut l, "ada", A, 3, T0);
+    assert!(f.locks.is_empty() && f.refused_now.is_none(), "3 misses never lock: {f:?}");
+    let later = T0 + 2 + 16 * 60;
+    assert_eq!(l.pair_count("ada", A, later), 0, "the first 3 decayed after 15 quiet minutes");
+    let f = fail_n(&mut l, "ada", A, 3, later);
+    assert!(f.locks.is_empty() && f.refused_now.is_none(), "3 old + 3 new is 3 in the window: {f:?}");
+    assert_eq!(l.check("ada", A, false, later + 3), None);
+    assert_eq!(l.pair_count("ada", A, later + 3), 3);
+}
+
+/// The same finding: misses from days ago (13 in the field) never count
+/// toward today's lock, on any counter.
+#[test]
+fn misses_from_days_ago_never_count_toward_a_lock_today() {
+    let mut l = DoorLedger::default();
+    fail_n(&mut l, "ada", A, PAIR_LIMIT - 1, T0);
+    let today = T0 + 13 * 24 * 60 * 60;
+    assert_eq!(l.pair_count("ada", A, today), 0);
+    assert_eq!(l.account_count("ada", today), 0);
+    assert_eq!(l.address_count(A, today), 0);
+    let f = fail_n(&mut l, "ada", A, PAIR_LIMIT - 1, today);
+    assert!(f.locks.is_empty() && f.refused_now.is_none(), "4 today never lock: {f:?}");
+    let f = l.record_failure("ada", A, false, today + 10);
+    assert_eq!(
+        f.refused_now.map(|r| (r.counter, r.retry_after_secs)),
+        Some((Counter::Pair, LOCK_SECS)),
+        "the 5th today locks, for a first lock's 15 minutes"
+    );
+}
+
 #[test]
 fn the_all_address_cap_locks_the_account_for_everyone() {
     let mut l = DoorLedger::default();

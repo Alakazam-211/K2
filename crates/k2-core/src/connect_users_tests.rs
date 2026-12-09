@@ -281,6 +281,40 @@ fn locked_attempt_does_not_extend_lock_and_expiry_clears() {
     });
 }
 
+/// 12-09 field finding: a server upgraded from 0.46.19 or older still has
+/// that daemon's never-decaying count in `connect-sessions.json`. It adds
+/// to nothing: 4 wrong tries after the upgrade don't lock, a success after
+/// them signs in, and only a 5th wrong try in the window locks (that very
+/// try is answered with the lock's 15-minute wait).
+#[test]
+fn an_old_daemons_never_decaying_count_does_not_add_to_the_lock() {
+    with_temp_home(|| {
+        add_user("oldcount", "rightpass").expect("add");
+        let store = serde_json::json!({
+            "version": 1,
+            "sessions": [],
+            "locks": { "oldcount": { "failed_count": 2, "locked_until": null } },
+        });
+        fs::create_dir_all(config_dir()).expect("mkdir store dir");
+        fs::write(sessions_store_path(), store.to_string()).expect("write old store");
+        let ip = Some("198.51.100.7");
+        for _ in 0..LOCKOUT_THRESHOLD - 1 {
+            assert_eq!(check_and_record_from("oldcount", "x", ip), LoginOutcome::BadCreds);
+        }
+        assert!(!is_locked("oldcount"), "2 old + 4 new must not lock: only the 4 in the window count");
+        assert_eq!(check_and_record_from("oldcount", "rightpass", ip), LoginOutcome::Ok, "a success after 4 signs in");
+        for _ in 0..LOCKOUT_THRESHOLD - 1 {
+            assert_eq!(check_and_record_from("oldcount", "x", ip), LoginOutcome::BadCreds);
+        }
+        assert!(!is_locked("oldcount"), "the success reset the count: 4 more don't lock");
+        let c = check_signin("oldcount", "x", ip, None);
+        assert_eq!(c.outcome, LoginOutcome::BadCreds, "the 5th wrong try is a wrong password answered with the lock: {c:?}");
+        assert_eq!(c.retry_after_secs, Some(LOCKOUT_DURATION_MINUTES * 60), "{c:?}");
+        assert!(is_locked("oldcount"));
+        assert_eq!(check_and_record_from("oldcount", "rightpass", ip), LoginOutcome::LockedOut);
+    });
+}
+
 /// 0.46.20: one client's wrong tries lock only that client; the login
 /// still signs in from another address.
 #[test]

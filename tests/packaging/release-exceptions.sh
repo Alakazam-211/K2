@@ -113,7 +113,7 @@ if ! cm >/dev/null && grep -q "not committed (untracked)" <<<"$(cm)"; then pass 
 git -C "$g" reset -q --hard
 # The readers stop on it (sign-k2-node.sh here; k5-feed.sh in k5-feed.sh).
 mkdir -p "$g/scripts/lib" "$g/crates/k2-root-proto/src"
-cp "$ROOT/scripts/sign-k2-node.sh" "$g/scripts/"; cp "$ROOT/scripts/lib/release-repo.sh" "$ROOT/scripts/lib/wait-progress.sh" "$ROOT/scripts/lib/k2-signer.sh" "$g/scripts/lib/"
+cp "$ROOT/scripts/sign-k2-node.sh" "$g/scripts/"; cp "$ROOT/scripts/lib/release-repo.sh" "$ROOT/scripts/lib/wait-progress.sh" "$ROOT/scripts/lib/k2-signer.sh" "$ROOT/scripts/lib/brand-mark-gate.sh" "$g/scripts/lib/"
 git -C "$g" add -A && git -C "$g" -c user.name=t -c user.email=t@example.invalid commit -qm t2
 [ "$(K2_K2NODE_ASSETS_ONLY=1 bash "$g/scripts/sign-k2-node.sh" 0.47.3 2>/dev/null)" = k2-node-macos-aarch64 ] \
     && pass "sign-k2-node.sh, committed file: runs" || fail "sign-k2-node committed"

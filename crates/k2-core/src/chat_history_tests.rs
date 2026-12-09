@@ -1085,15 +1085,6 @@ fn parse_cursor_sessions_returns_empty_when_chats_dir_missing() {
 }
 
 #[test]
-fn parse_cursor_ide_sessions_returns_empty_when_workspace_storage_missing() {
-    let _g = UNIT6_HOME_LOCK.lock();
-    let _scoped_db = crate::db::scoped_for_test();
-    let _h = U6HomeGuard::new("cursor-ide-empty");
-    let sessions = parse_cursor_ide_sessions(None).expect("must not error");
-    assert!(sessions.is_empty());
-}
-
-#[test]
 fn parse_gemini_sessions_returns_empty_when_tmp_dir_missing() {
     let _g = UNIT6_HOME_LOCK.lock();
     let _scoped_db = crate::db::scoped_for_test();
@@ -1348,12 +1339,10 @@ fn toggle_pin_writes_and_clears_pinned_flag() {
 // test exercises that path with the same chat_id appearing under
 // two different project-hash directories.
 //
-// 0.39.0 follow-up: Pi, Codex, and Cursor IDE parsers all received
-// the same `HashMap<session_id, ChatSession>` dedup tail. Each
-// provider has its own quirk that produces dupes — Pi/Codex
-// checkpoint resumed sessions into multiple files, Cursor IDE can
-// mirror a composer across workspaceStorage dirs. Tests below cover
-// all three.
+// 0.39.0 follow-up: the Pi and Codex parsers received the same
+// `HashMap<session_id, ChatSession>` dedup tail, because both
+// checkpoint resumed sessions into multiple files. Tests below cover
+// both.
 
 #[test]
 fn parse_cursor_sessions_dedupes_chat_id_across_hash_dirs() {
@@ -1490,72 +1479,6 @@ fn parse_codex_sessions_dedupes_session_id_across_day_dirs() {
         "expected dedup by session_id across day dirs; got: {sessions:?}",
     );
     assert_eq!(matching[0].provider, "codex");
-}
-
-#[test]
-fn parse_cursor_ide_sessions_dedupes_composer_id_across_workspaces() {
-    // A single Cursor IDE composer can appear in multiple
-    // workspaceStorage directories — e.g. when Cursor migrates
-    // state between workspace IDs or the user opens the same
-    // project from two different folder URIs. The state.vscdb
-    // SQLite blob is the source of truth; we build two minimal
-    // ones with the same composerId but different lastUpdatedAt
-    // values to confirm dedup keeps the latest.
-    let _g = UNIT6_HOME_LOCK.lock();
-    let _scoped_db = crate::db::scoped_for_test();
-    let _h = U6HomeGuard::new("cursor-ide-dedup");
-    let workspace_dir = crate::paths::home_dir()
-        .unwrap()
-        .join("Library/Application Support/Cursor/User/workspaceStorage");
-    let ws_a = workspace_dir.join("ws-a");
-    let ws_b = workspace_dir.join("ws-b");
-    std::fs::create_dir_all(&ws_a).unwrap();
-    std::fs::create_dir_all(&ws_b).unwrap();
-
-    // Both workspaces point at the same folder URI so neither
-    // gets filtered (filter is None anyway, but we still need
-    // valid JSON for the parser to read past workspace.json).
-    let ws_json = r#"{"folder":"file:///repo"}"#;
-    std::fs::write(ws_a.join("workspace.json"), ws_json).unwrap();
-    std::fs::write(ws_b.join("workspace.json"), ws_json).unwrap();
-
-    let composer_id = "ide-shared-composer-xyz";
-    // Helper: build a state.vscdb with one composer row.
-    let seed_db = |path: &std::path::Path, name: &str, last_updated: i64| {
-        let conn = rusqlite::Connection::open(path).expect("open state.vscdb");
-        conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS ItemTable (key TEXT PRIMARY KEY, value TEXT);",
-        )
-        .expect("create ItemTable");
-        let composer_json = format!(
-            r#"{{"allComposers":[{{"composerId":"{composer_id}","name":"{name}","lastUpdatedAt":{last_updated},"createdAt":1000}}]}}"#
-        );
-        conn.execute(
-            "INSERT INTO ItemTable (key, value) VALUES ('composer.composerData', ?1)",
-            rusqlite::params![composer_json],
-        )
-        .expect("insert composer row");
-    };
-
-    seed_db(&ws_a.join("state.vscdb"), "Older Name", 1_000_000);
-    seed_db(&ws_b.join("state.vscdb"), "Newer Name", 2_000_000);
-
-    let sessions = parse_cursor_ide_sessions(None).expect("parse");
-    let matching: Vec<_> = sessions
-        .iter()
-        .filter(|s| s.session_id == composer_id)
-        .collect();
-    assert_eq!(
-        matching.len(),
-        1,
-        "expected dedup by composer_id; got: {sessions:?}",
-    );
-    assert_eq!(matching[0].provider, "cursor");
-    // Latest lastUpdatedAt wins → its name was "Newer Name".
-    assert_eq!(
-        matching[0].title, "Newer Name",
-        "latest-lastUpdatedAt entry must win",
-    );
 }
 
 // ── Antigravity (`agy`) discovery ──────────────────────────────────

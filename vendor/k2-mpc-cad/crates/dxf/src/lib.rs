@@ -13,6 +13,8 @@
 //! - [`verbs`]: the read verbs, each a pure function of one version's bytes with typed data.
 //! - [`edit`]: the edit verbs, each a pure function of one version's bytes to a plan of byte
 //!   ranges the kit applies, checked by the pack's own read of its output before it returns.
+//! - [`template`]: an empty drawing to start from, with the units and layers asked for.
+//! - [`hooks`]: a host's document commands: a new empty drawing and a picture of a version.
 //!
 //! Nothing is guessed: a file that isn't code/value pairs, or is binary DXF, is refused with a
 //! typed [`CadError`] naming the byte offset; a well-formed but unusual file is read as it is.
@@ -25,10 +27,12 @@ pub mod edit;
 pub mod error;
 #[cfg(feature = "fuzzing")]
 pub mod fuzzing;
+pub mod hooks;
 pub mod merge;
 pub mod mleader;
 pub mod pack;
 pub mod structure;
+pub mod template;
 #[cfg(feature = "testgen")]
 pub mod testgen;
 pub mod token;

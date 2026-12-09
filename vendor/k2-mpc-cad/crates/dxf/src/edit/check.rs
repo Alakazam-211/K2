@@ -8,7 +8,8 @@
 //!   frame between them is the input's; a unit the plan removed is gone, and a new one is one it
 //!   created;
 //! - **(c)** each value the plan meant reads back: a pair's value by code and place, an entity's
-//!   layer, colour, true colour, linetype, an attribute's value by tag;
+//!   layer, colour, true colour, linetype, an attribute's value by tag, a layer record's facts,
+//!   and after a rename no layer reference to the old name;
 //! - **(d)** every handle created is above the input's highest and appears once, and `$HANDSEED`
 //!   is above them all; a plan that creates or removes a handle leaves `$HANDSEED` above every
 //!   handle the input had (the floor);
@@ -40,6 +41,15 @@ pub struct Intent {
     pub header: BTreeSet<String>,
     /// Table entries changed: their handles (a block record's list of references mended).
     pub entries: BTreeSet<u64>,
+    /// Entities whose layer a rename wrote, and nothing else of them: named in (b), read back by
+    /// their wants, and not asked of the edit rules (a rename writes every reference, wherever it
+    /// is).
+    pub renamed: BTreeSet<u64>,
+    /// Other units changed, by their key ([`crate::merge`]'s): a table's head (its count), a block
+    /// definition's `BLOCK` and `ENDBLK` units.
+    pub units: BTreeSet<String>,
+    /// Table entries created: their table and handle.
+    pub entries_created: BTreeSet<(String, u64)>,
     /// Values that must read back.
     pub wants: Vec<Want>,
     /// The input's highest handle, for (d).
@@ -74,6 +84,19 @@ pub enum Want {
         nth: usize,
         value: String,
     },
+    /// Layer `h` reads back with this name and, where given, these facts (its colour as written,
+    /// negative when off; its lineweight as written).
+    LayerEntry {
+        h: u64,
+        name: String,
+        color: Option<i64>,
+        frozen: Option<bool>,
+        locked: Option<bool>,
+        ltype: Option<String>,
+        lw: Option<String>,
+    },
+    /// No layer reference (a `8` or a `1003`, anywhere) names `old` (case-insensitive).
+    NameGone { old: String },
 }
 
 fn fail(check: &str, why: impl std::fmt::Display) -> CadError {
@@ -113,9 +136,15 @@ pub fn self_check(
     let ent = |h: u64| unit_key(UnitKey::Entity(h));
     let obj = |h: u64| unit_key(UnitKey::Object(h));
     let mut named: BTreeSet<String> = BTreeSet::new();
-    for &h in intent.changed.iter().chain(&intent.removed) {
+    for &h in intent
+        .changed
+        .iter()
+        .chain(&intent.removed)
+        .chain(&intent.renamed)
+    {
         named.insert(ent(h));
     }
+    named.extend(intent.units.iter().cloned());
     for &h in intent.objects.iter().chain(&intent.objects_removed) {
         named.insert(obj(h));
     }
@@ -140,7 +169,17 @@ pub fn self_check(
             None => return Err(fail("b", format!("{} went, outside the plan", label(k)))),
         }
     }
-    let created: BTreeSet<String> = intent.created.iter().map(|&h| ent(h)).collect();
+    let created: BTreeSet<String> = intent
+        .created
+        .iter()
+        .map(|&h| ent(h))
+        .chain(
+            intent
+                .entries_created
+                .iter()
+                .map(|(t, h)| unit_key(UnitKey::Entry(t, *h))),
+        )
+        .collect();
     // a header variable the plan names may be new: `$HANDSEED` written into a file with none
     let header_named: BTreeSet<String> = intent
         .header
@@ -260,6 +299,42 @@ pub fn self_check(
                     ));
                 }
             }
+            Want::LayerEntry {
+                h,
+                name,
+                color,
+                frozen,
+                locked,
+                ltype,
+                lw,
+            } => {
+                let Some(l) = doc.layers.iter().find(|l| l.handle == Some(*h)) else {
+                    return Err(fail("c", format!("layer @h:{h:X} isn't in the output")));
+                };
+                let lt = l.ltype.as_deref().map(str::trim);
+                let lwt = l.lw.as_deref().map(str::trim);
+                let ok = l.name == *name
+                    && color.is_none_or(|c| l.color == Some(c))
+                    && frozen.is_none_or(|f| l.frozen == f)
+                    && locked.is_none_or(|k| l.locked == k)
+                    && ltype.as_deref().is_none_or(|t| lt == Some(t))
+                    && lw.as_deref().is_none_or(|w| lwt == Some(w));
+                if !ok {
+                    return Err(fail(
+                        "c",
+                        format!("layer @h:{h:X} doesn't read back as planned"),
+                    ));
+                }
+            }
+            Want::NameGone { old } => {
+                let left = (0..s.tok.pairs.len()).any(|p| {
+                    matches!(s.tok.pairs[p].code, 8 | 1003)
+                        && s.text(p).trim().eq_ignore_ascii_case(old)
+                });
+                if left {
+                    return Err(fail("c", "a layer reference still names the old name"));
+                }
+            }
         }
     }
     // (d)
@@ -271,8 +346,15 @@ pub fn self_check(
             }
         }
     }
-    if let Some(&top) = intent.created.iter().chain(&intent.minted).max() {
-        for &h in intent.created.iter().chain(&intent.minted) {
+    let new_handles: Vec<u64> = intent
+        .created
+        .iter()
+        .chain(&intent.minted)
+        .copied()
+        .chain(intent.entries_created.iter().map(|(_, h)| *h))
+        .collect();
+    if let Some(&top) = new_handles.iter().max() {
+        for &h in &new_handles {
             if h <= intent.hmax {
                 return Err(fail(
                     "d",
@@ -294,13 +376,8 @@ pub fn self_check(
     }
     // the floor: a plan that creates or removes a handle leaves `$HANDSEED` above every handle the
     // input had and every one it created, so no handle is ever minted twice
-    if !intent.created.is_empty() || !intent.minted.is_empty() || !intent.removed.is_empty() {
-        let floor = intent
-            .created
-            .iter()
-            .chain(&intent.minted)
-            .copied()
-            .fold(intent.hmax, u64::max);
+    if !new_handles.is_empty() || !intent.removed.is_empty() {
+        let floor = new_handles.iter().copied().fold(intent.hmax, u64::max);
         let seed = s
             .var_value("$HANDSEED", 5)
             .and_then(|v| handle::parse(v.as_bytes()));

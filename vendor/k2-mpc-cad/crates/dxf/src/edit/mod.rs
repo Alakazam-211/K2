@@ -5,20 +5,25 @@
 //! - `attrib set @h:INSERT --tag T --value V [--nth N]`: one attribute's value;
 //! - `entity set @h:E… [--layer L] [--color N|bylayer|byblock] [--rgb #rrggbb]
 //!   [--ltype NAME|bylayer|byblock]`: display properties;
-//! - `entity move @h:E… --by dx,dy --unit U`: each point of each entity, its followers' too;
-//! - `entity add line|polyline|text … --unit U`: one new entity;
-//! - `entity delete @h:E…`: entities with their followers and what they own;
-//! - `entity rotate @h:E… --by DEG --about x,y --unit U` and `entity scale @h:E… --factor F
-//!   --about x,y --unit U`: each entity turned or scaled, its followers with it;
-//! - `block insert --block NAME|@h:B --at x,y --unit U [--rotate DEG] [--scale S]
+//! - `entity move @h:E… --by dx,dy [--unit U]`: each point of each entity, its followers' too;
+//! - `entity add line|circle|arc|polyline|text … [--unit U]`: one new entity;
+//! - `entity add rect|door|stair … [--unit U]`: a drawn shape, its entities in one plan;
+//! - `entity delete @h:E… | --window B|--crossing B … --count N`: entities with their followers
+//!   and what they own; a selector resolves as `entity find` does, `--mine` keeps the caller's
+//!   own (from the host's [`History`]), and it must match N;
+//! - `entity rotate @h:E… --by DEG --about x,y [--unit U]` and `entity scale @h:E… --factor F
+//!   --about x,y [--unit U]`: each entity turned or scaled, its followers with it;
+//! - `block insert --block NAME|@h:B --at x,y [--unit U] [--rotate DEG] [--scale S]
 //!   [--attr TAG=VALUE…]`: a new block reference with its attributes;
-//! - `text set @h:E --value S`: a single-line text's value.
+//! - `text set @h:E [--value S] [--rotate DEG]`: a single-line text's value and its angle;
+//! - `layer add NAME`, `layer set NAME [--on|--off] [--freeze|--thaw] [--lock|--unlock] …` and
+//!   `layer rename OLD NEW`: the layer table, a rename with every reference to the old name.
 //!
 //! **The write model.** A plan replaces value lines (never a code line or a line ending),
 //! inserts whole pairs before a pair, or removes whole pairs; new pairs are written in the file's
 //! own style. Units are keyed by handle. A new handle is above every handle the file
 //! owns or points at and above `$HANDSEED − 1`. **`$HANDSEED` is a floor no verb lets fall:**
-//! every verb that creates or removes a handle (an add, a delete or a block insert)
+//! every verb that creates or removes a handle (an add, a delete, a block insert, a layer add)
 //! leaves it above every handle the input had and every one it created, writing it in the
 //! file's own style at the end of the header when the file has none; so a deleted handle is
 //! never minted again, whatever `$HANDSEED` the file came with. Nothing else in the header is
@@ -30,14 +35,29 @@
 //! stop that, and the bytes alone don't show it. What the floor guarantees is that the verbs
 //! never mint a handle the file has had.
 //!
+//! **Units.** A geometry verb's numbers are in the drawing's unit and are written as given:
+//! nothing is converted, ever. `--unit U` may be left out: the drawing's own unit then applies
+//! (`$INSUNITS` only, never `$MEASUREMENT`), or drawing units when it names none (`$INSUNITS`
+//! 0, absent, or a code no table names). A given `--unit` is still checked (`DXF-E022`), and
+//! `drawing` is for a drawing that names no unit. The plan says which unit applied: `unit` in
+//! its data, and its line when `--unit` was left out.
+//!
+//! **Origin.** `--origin x,y` (in the drawing's unit) is added to each point a geometry call
+//! takes (`--from`, `--to`, `--center`, `--points`, `--at`, `--about`, `--hinge`), never to a
+//! delta (`--by`), a size or an angle. The file holds absolute coordinates, offset once; reads
+//! and the plan's line stay absolute, and the plan's data echoes `origin`. It is the call's
+//! own: the drawing's `$UCSORG` is never written, and no verb keeps it between calls.
+//!
 //! **The rules** ([`rules`]) are asked before any plan: they are the same for a person and an
 //! agent. **The self-check** ([`check`]) reads the output again before the plan returns:
 //! `DXF-E090` when it doesn't read back as planned, and nothing is planned.
 
 pub mod check;
 pub(crate) mod insert;
+pub(crate) mod layer;
 mod num;
 mod ops;
+mod prim;
 pub mod rules;
 mod write;
 mod xform;
@@ -56,7 +76,7 @@ use crate::structure::Structure;
 use crate::{convert, handle, mutant, structure, token, Limits};
 
 /// Every edit verb, by name.
-pub const NAMES: [&str; 9] = [
+pub const NAMES: [&str; 12] = [
     "attrib set",
     "entity set",
     "entity move",
@@ -66,6 +86,9 @@ pub const NAMES: [&str; 9] = [
     "entity scale",
     "block insert",
     "text set",
+    "layer add",
+    "layer set",
+    "layer rename",
 ];
 
 /// The most entities one call may name (`DXF-E050` past it).
@@ -86,9 +109,10 @@ pub struct Planned {
     pub spans: Vec<Splice>,
     /// The output: the input with the ranges applied.
     pub output: Vec<u8>,
-    /// The index keys of the entities it changes or removes.
+    /// The index keys of the entities it changes or removes (a layer verb: every node its output
+    /// changes, the layer's and a rename's entities).
     pub touched: Vec<String>,
-    /// The index keys of the entities it adds.
+    /// The index keys of the entities (a layer verb: the layers) it adds.
     pub created: Vec<String>,
     /// The address the result is about.
     pub viewing: Option<String>,
@@ -111,6 +135,21 @@ pub(crate) struct Out {
     pub removed: Vec<u64>,
     /// `$HANDSEED`'s new value, when raised.
     pub handseed: Option<String>,
+    /// Layers added, changed or renamed: the word, the layer's handle, and its name before
+    /// (a rename's).
+    pub layers: Vec<(&'static str, u64, Option<String>)>,
+    /// The unit a geometry verb took its numbers in.
+    pub unit: Option<UnitUse>,
+    /// The call's `--origin`, added to each point it took.
+    pub origin: Option<[String; 2]>,
+}
+
+/// The unit a geometry verb took its numbers in: the drawing's word (`mm`, `in`…, or
+/// `drawing` when it names none), and whether `--unit` gave it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct UnitUse {
+    pub word: &'static str,
+    pub given: bool,
 }
 
 /// One version, read once for a plan.
@@ -129,6 +168,8 @@ pub(crate) struct Cx<'s, 'a> {
     pub upper: bool,
     /// The width the file right-aligns integers to, when it does.
     pub int_width: Option<usize>,
+    /// The history of the version, from the host that keeps it: who last changed what.
+    pub history: Option<&'s dyn History>,
 }
 
 impl<'s, 'a> Cx<'s, 'a> {
@@ -194,6 +235,7 @@ impl<'s, 'a> Cx<'s, 'a> {
             utf8: doc.version.as_str() >= "AC1021",
             upper: upper >= lower,
             int_width: width,
+            history: None,
         })
     }
 
@@ -227,31 +269,58 @@ impl<'s, 'a> Cx<'s, 'a> {
         }
     }
 
-    /// `--unit U` against the drawing's unit.
-    pub fn unit(&self, given: Option<&str>, verb: &str) -> Result<(), CadError> {
+    /// The unit a geometry verb's numbers are in: `--unit U` checked against the drawing's
+    /// unit, or, left out, the drawing's own (`$INSUNITS`; `drawing` when it names none).
+    pub fn unit(&self, given: Option<&str>) -> Result<UnitUse, CadError> {
         let word = self.doc.units.word;
         let Some(g) = given else {
-            return Err(CadError::new(
-                USAGE,
-                format!("{verb} needs --unit: the drawing's unit is {word}"),
-                format!("the call with --unit {}", unit_flag(word)),
-            ));
+            let applied = if mutant::active("UnitFromMeasurement") {
+                match self.doc.units.measurement {
+                    Some(0) => "in",
+                    Some(1) => "mm",
+                    _ => unit_flag(word),
+                }
+            } else {
+                unit_flag(word)
+            };
+            return Ok(UnitUse {
+                word: applied,
+                given: false,
+            });
         };
         let ok = g.eq_ignore_ascii_case(word)
-            || (g.eq_ignore_ascii_case("drawing") && matches!(word, "unitless" | "unknown"));
+            || (g.eq_ignore_ascii_case("drawing") && matches!(word, "unitless" | "unknown"))
+            || mutant::active("UnitGivenIgnored");
         if ok {
-            Ok(())
+            Ok(UnitUse {
+                word: unit_flag(word),
+                given: true,
+            })
         } else {
             Err(CadError::new(
                 UNIT_MISMATCH,
                 format!("--unit isn't the drawing's unit ({word})"),
-                format!("the call with --unit {}", unit_flag(word)),
+                format!(
+                    "the call without --unit, or with --unit {}",
+                    unit_flag(word)
+                ),
             ))
+        }
+    }
+
+    /// What a plan's line says of the unit `--unit` left out: `units=in from $INSUNITS`,
+    /// `units=drawing (unitless)`, `units=drawing ($INSUNITS 99 names no unit)`.
+    fn unit_note(&self) -> String {
+        let u = &self.doc.units;
+        match (u.word, u.insunits) {
+            ("unknown", Some(c)) => format!("units=drawing ($INSUNITS {c} names no unit)"),
+            ("unitless", _) => "units=drawing (unitless)".to_owned(),
+            (w, _) => format!("units={w} from $INSUNITS"),
         }
     }
 }
 
-fn unit_flag(word: &str) -> &str {
+fn unit_flag(word: &'static str) -> &'static str {
     if matches!(word, "unitless" | "unknown") {
         "drawing"
     } else {
@@ -326,8 +395,99 @@ pub(crate) fn encode_text(cx: &Cx<'_, '_>, v: &str) -> Result<Vec<u8>, CadError>
     Ok(out)
 }
 
+/// A name (a layer's) as the file writes text: UTF-8 from 2007 on; before, the file's code page
+/// (1252 as the reader reads it; any other: ASCII). A character it can't hold refuses
+/// (`DXF-E033`): a name is never written with a `\U+` escape, which other programs may not read
+/// as the same name.
+pub(crate) fn encode_name(cx: &Cx<'_, '_>, v: &str) -> Result<Vec<u8>, CadError> {
+    if cx.utf8 {
+        return Ok(v.as_bytes().to_vec());
+    }
+    let cp1252 = cx.doc.encoding.eq_ignore_ascii_case("ansi_1252");
+    let mut o = Vec::with_capacity(v.len());
+    for ch in v.chars() {
+        let u = ch as u32;
+        if u < 0x80 || (cp1252 && (0xA0..=0xFF).contains(&u)) {
+            o.push(u as u8);
+        } else if let Some(k) = CP1252_HIGH
+            .iter()
+            .position(|&c| cp1252 && u32::from(c) == u && c != 0xFFFD)
+        {
+            o.push(0x80 + k as u8);
+        } else {
+            return Err(CadError::new(
+                crate::error::NAME_NOT_ENCODABLE,
+                format!("{ch:?} isn't in this drawing's code page"),
+                "give a name in the drawing's code page (ASCII always fits)",
+            ));
+        }
+    }
+    Ok(o)
+}
+
+/// The index nodes that differ between `before` and `after` (by key: a node's facts, and its
+/// parent by key), and those only `after` has: what a verb that writes past its own entities
+/// (a layer's, a rename's) declares to the kit. `None` when either doesn't index.
+fn node_changes(before: &Doc, after: &Doc) -> Option<(Vec<String>, Vec<String>)> {
+    let limits = k2_mpc_base::index::IndexLimits::new(u32::MAX, u16::MAX, u64::MAX, u32::MAX);
+    let a = k2_mpc_cad_model::index::draft(before, &limits).ok()?;
+    let b = k2_mpc_cad_model::index::draft(after, &limits).ok()?;
+    let keyed = |d: &k2_mpc_base::index::IndexDraft| {
+        let mut m = BTreeMap::new();
+        for n in &d.nodes {
+            let Some(k) = n.key.clone() else { continue };
+            let parent = n
+                .parent
+                .and_then(|i| d.nodes.get(i as usize))
+                .and_then(|p| p.key.clone());
+            let mut x = n.clone();
+            x.parent = None;
+            m.insert(k, (x, parent));
+        }
+        m
+    };
+    let (ka, kb) = (keyed(&a), keyed(&b));
+    let mut changed = Vec::new();
+    let mut added = Vec::new();
+    for (k, v) in &kb {
+        match ka.get(k) {
+            Some(w) if w == v => {}
+            Some(_) => changed.push(k.clone()),
+            None => added.push(k.clone()),
+        }
+    }
+    changed.extend(ka.keys().filter(|k| !kb.contains_key(*k)).cloned());
+    Some((changed, added))
+}
+
+/// What a plan may ask of the history of the version it reads, from the host that keeps it
+/// (the kit: the blame by node). A plan on bytes alone has none, and refuses `--mine`.
+pub trait History {
+    /// Whether the caller made the last change to entity `addr` (`@h:HANDLE`): `Some(true)`
+    /// only when that is settled and theirs; `Some(false)` when another made it or the history
+    /// stops before it; `None` when the history has no answer.
+    fn mine(&self, addr: &str) -> Option<bool>;
+
+    /// The doc's mint floor: the highest handle any version of it the host indexed has held, so
+    /// one a version once held is never minted again, after another program's save dropped it
+    /// too. `None`: the host keeps none.
+    fn floor(&self) -> Option<u64> {
+        None
+    }
+}
+
 /// Plans edit verb `verb` on `bytes` with `args` (the words after the verb).
 pub fn plan(bytes: &[u8], verb: &str, args: &[&str]) -> Result<Planned, CadError> {
+    plan_with(bytes, verb, args, None)
+}
+
+/// [`plan`], with the history of the version `bytes` is (for `entity delete --mine`).
+pub fn plan_with(
+    bytes: &[u8],
+    verb: &str,
+    args: &[&str],
+    history: Option<&dyn History>,
+) -> Result<Planned, CadError> {
     if !NAMES.contains(&verb) {
         return Err(CadError::new(
             USAGE,
@@ -339,7 +499,13 @@ pub fn plan(bytes: &[u8], verb: &str, args: &[&str]) -> Result<Planned, CadError
     let t = token::tokenize(bytes, &limits)?;
     let s = structure::walk(t, &limits)?;
     let doc = convert::doc(&s);
-    let cx = Cx::new(bytes, &s, &doc)?;
+    let mut cx = Cx::new(bytes, &s, &doc)?;
+    cx.history = history;
+    if let Some(f) = history.and_then(|h| h.floor()) {
+        if !mutant::active("FloorIgnored") {
+            cx.hmax = cx.hmax.max(f);
+        }
+    }
     let mut w = write::Writer::new(&s);
     let mut it = check::Intent {
         hmax: cx.hmax,
@@ -355,6 +521,9 @@ pub fn plan(bytes: &[u8], verb: &str, args: &[&str]) -> Result<Planned, CadError
         "entity scale" => xform::entity_scale(&cx, &mut w, &mut it, &mut out, args)?,
         "block insert" => insert::block_insert(&cx, &mut w, &mut it, &mut out, args)?,
         "text set" => ops::text_set(&cx, &mut w, &mut it, &mut out, args)?,
+        "layer add" => layer::layer_add(&cx, &mut w, &mut it, &mut out, args)?,
+        "layer set" => layer::layer_set(&cx, &mut w, &mut it, &mut out, args)?,
+        "layer rename" => layer::layer_rename(&cx, &mut w, &mut it, &mut out, args)?,
         _ => ops::entity_delete(&cx, &mut w, &mut it, &mut out, args)?,
     }
     let (inserted, removed) = (w.inserted, w.removed);
@@ -363,13 +532,19 @@ pub fn plan(bytes: &[u8], verb: &str, args: &[&str]) -> Result<Planned, CadError
     if !spans.is_empty() {
         check::self_check(bytes, &output, &it, inserted, removed)?;
     }
-    let touched: Vec<String> = it
+    let mut touched: Vec<String> = it
         .changed
         .iter()
+        .chain(&it.renamed)
         .chain(&out.removed)
         .map(|&h| handle::key(h))
         .collect();
-    let created: Vec<String> = it.created.iter().map(|&h| handle::key(h)).collect();
+    let mut created: Vec<String> = it
+        .created
+        .iter()
+        .chain(it.entries_created.iter().map(|(_, h)| h))
+        .map(|&h| handle::key(h))
+        .collect();
     let after_doc;
     let after = if spans.is_empty() {
         &doc
@@ -379,7 +554,24 @@ pub fn plan(bytes: &[u8], verb: &str, args: &[&str]) -> Result<Planned, CadError
         after_doc = convert::doc(&s2);
         &after_doc
     };
-    let changed: Vec<u64> = it.changed.iter().copied().collect();
+    if verb.starts_with("layer ") && !spans.is_empty() {
+        // a layer verb writes past entities: every node its output indexes otherwise is declared
+        if let Some((nodes, new)) = node_changes(&doc, after) {
+            let mut seen: std::collections::BTreeSet<String> =
+                touched.iter().chain(&created).cloned().collect();
+            for k in nodes {
+                if seen.insert(k.clone()) {
+                    touched.push(k);
+                }
+            }
+            for k in new {
+                if seen.insert(k.clone()) {
+                    created.push(k);
+                }
+            }
+        }
+    }
+    let changed: Vec<u64> = it.changed.iter().chain(&it.renamed).copied().collect();
     let added: Vec<u64> = it.created.iter().copied().collect();
     let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
     for sp in &spans {
@@ -398,12 +590,56 @@ pub fn plan(bytes: &[u8], verb: &str, args: &[&str]) -> Result<Planned, CadError
             Value::Obj(kv) => kv,
             _ => Vec::new(),
         };
+    if !out.layers.is_empty() {
+        // the layer table's rows: each layer the call added, changed or renamed
+        let rows: Vec<Value> = out
+            .layers
+            .iter()
+            .map(|(op, h, before)| {
+                let name = after
+                    .layers
+                    .iter()
+                    .find(|l| l.handle == Some(*h))
+                    .map(|l| l.name.clone());
+                Value::obj([
+                    ("table", Value::from("LAYER")),
+                    ("address", Value::from(handle::key(*h))),
+                    ("op", Value::from(*op)),
+                    ("name", name.map_or(Value::Null, Value::from)),
+                    (
+                        "name_before",
+                        before.clone().map_or(Value::Null, Value::from),
+                    ),
+                ])
+            })
+            .collect();
+        if let Some(slot) = data.iter_mut().find(|(k, _)| k.as_str() == "tables") {
+            slot.1 = Value::List(rows);
+        }
+    }
     data.push(("verb".into(), Value::from(verb)));
     data.push(("word".into(), Value::from(out.word)));
     data.push((
         "handseed".into(),
         out.handseed.clone().map_or(Value::Null, Value::from),
     ));
+    if let Some(u) = out.unit {
+        let code = doc.units.insunits.map_or(Value::Null, Value::from);
+        // the unit the numbers were taken in: never converted, said either way
+        data.push((
+            "unit".into(),
+            Value::obj([
+                ("word", Value::from(u.word)),
+                ("insunits", code),
+                ("given", Value::from(u.given)),
+            ]),
+        ));
+    }
+    if let Some([x, y]) = &out.origin {
+        // the origin the call's points were taken past: the file holds them absolute
+        let n = |v: &str| num::parse(v).and_then(Value::float).unwrap_or(Value::Null);
+        data.push(("origin".into(), Value::List(vec![n(x), n(y)])));
+    }
     data.push((
         "plan".into(),
         Value::obj([
@@ -425,6 +661,9 @@ pub fn plan(bytes: &[u8], verb: &str, args: &[&str]) -> Result<Planned, CadError
         ]),
     ));
     let data = Value::Obj(data);
+    if let Some(UnitUse { given: false, .. }) = out.unit {
+        out.stdout = format!("{}; {}", out.stdout, cx.unit_note());
+    }
     let stdout = if spans.is_empty() {
         format!("no change: {}\n", out.stdout)
     } else {
@@ -453,6 +692,9 @@ pub fn word(verb: &str) -> &'static str {
         "entity scale" => "scaled",
         "block insert" => "inserted",
         "text set" => "edited",
+        "layer add" => "added",
+        "layer set" => "changed",
+        "layer rename" => "renamed",
         _ => "deleted",
     }
 }

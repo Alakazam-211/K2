@@ -9,9 +9,13 @@ The repo holds:
   handle, layers, blocks, attributes, external references), its structure index, and the reads
   every drawing format shares;
 - **`crates/dxf`** (`k2-mpc-dxf`): reads ASCII DXF files into that model, byte-exact;
-- **`crates/dwg`** (`k2-mpc-dwg`): reads DWG files (the 2004 to 2018 family), read-only, with
-  typed refusals: the container, the objects, the entities and tables, and the drawing-model
-  read (`draw header`, `draw page`) (`crates/dwg/README.md`).
+- **`crates/dwg-format`** (`dwg-format`): reads DWG files (the 2004 to 2018 family), read-only,
+  with typed refusals: the container, the header variables, the classes, the objects, the
+  entities and tables. It stands alone: no kit, no drawing model, no dependencies
+  (`crates/dwg-format/README.md`);
+- **`crates/dwg`** (`k2-mpc-dwg`): the DWG reader for the drawing model: the format reader's
+  reads with the model's refusals, and the drawing-model read (`draw header`, `draw page`)
+  (`crates/dwg/README.md`).
 
 ## What it reads
 
@@ -63,14 +67,23 @@ is shared by every drawing format (`cad.drawing/1`, `cad.layer-list/1`, `cad.blo
 | `drawing info` | version, encoding, line endings, units, extents (the header's and computed), counts, handle health, what is editable |
 | `layer list [--unused]` | each layer with its switches and the entities on it |
 | `block list [--unused] [--anon]` | each block with its base point and its inserts, direct and nested |
-| `entity find [--layer L] [--kind K] [--in model\|paper\|@h:B] [--window x0,y0,x1,y1 \| --crossing x0,y0,x1,y1] [--after @h:H] [--limit N]` | handles, kind, layer, box |
-| `text find --contains S [--layer L] [--case] [--after @h:H] [--limit N]` | text, multiline text and attribute matches |
+| `entity find [--layer L] [--kind K] [--in model\|paper\|@h:B] [--window x0,y0,x1,y1 \| --crossing x0,y0,x1,y1] [--after @h:H] [--limit N] \| [--all]` | handles, kind, layer, box |
+| `text find --contains S [--layer L] [--case] [--after @h:H] [--limit N] \| [--all]` | text, multiline text and attribute matches |
 | `header get $VAR…` | header variables as written |
 | `check [--writeback]` | structure, handle, reference and header findings; with `--writeback`, a byte-exact write-back self-test |
 | `draw header --version N` | everything a viewer needs before drawing (`cad.drawing.header/1`), below |
 | `draw page --version N --space S [--cursor C]` | one page of a space's entities, resolved for drawing (`cad.drawing.page/1`), below |
 
 Every read that returns coordinates gives the drawing's units with them.
+
+**Finds page in handle order** (`entity find`, `text find`, `attrib find`): rows come by handle,
+those without one last, in file order. `--after ADDR` is a place, not a lookup: the next page
+starts past it whether or not it is still there, so a page loop under other writers sees each
+handle at most once and ends (a deleted anchor is no refusal; a new entity shows on a later
+page). Limit: an entity that starts matching behind the cursor (moved into the window) isn't
+seen; `--all` gives one version's every match in one call, and says which version (`version` in
+its data, and its last line), and refuses past 10,000 (`DXF-E014`). The text carries rows
+only: the next call is in the data (`next`), for the host to show.
 
 **Inside the kit**, each read verb is a blob verb (`BlobPack::verbs`) run through
 `BlobSession::run_tool` on the version the kit hands it; its data names its shape (`schema`) and,
@@ -92,13 +105,17 @@ input's. Each is `merge: pack` (the unit merge covers it) and reads the version 
 |---|---|---|
 | `attrib set @h:INSERT --tag T --value V [--nth N]` | one attribute's value (a dynamic block's reference too) | `set` |
 | `entity set @h:E… [--layer L] [--color N\|bylayer\|byblock] [--rgb #rrggbb] [--ltype NAME\|bylayer\|byblock]` | display properties; a colour number drops the true colour | `changed` |
-| `entity move @h:E… --by dx,dy --unit U` | each point of each entity and its followers | `moved` |
-| `entity add line\|polyline\|text … --unit U [--layer L] [--color N] [--ltype NAME] [--in model\|paper\|@h:LAYOUT]` | one new entity | `added` |
-| `entity delete @h:E…` | the entities, their followers, what they own and their draw-order rows | `deleted` |
-| `entity rotate @h:E… --by DEG --about x,y --unit U` | points turned about the centre, directions turned, angles plus DEG (written in where missing); quarter turns exact in decimal | `rotated` |
-| `entity scale @h:E… --factor F --about x,y --unit U` | points from the centre by F (z from 0), radii, heights, widths, a reference's scales (written in where missing); exact in decimal where it can be | `scaled` |
-| `block insert --block NAME\|@h:B --at x,y --unit U [--rotate DEG] [--scale S] [--attr TAG=VALUE]… [--layer L] [--color N] [--ltype NAME] [--in …]` | a new block reference with an attribute per settable definition, placed as the reference places its block; the block record's reference list gains it | `inserted` |
-| `text set @h:TEXT --value S` | a single-line text's value | `edited` |
+| `entity move @h:E… --by dx,dy [--unit U] [--origin x,y]` | each point of each entity and its followers | `moved` |
+| `entity add line\|circle\|arc\|polyline\|text … [--unit U] [--origin x,y] [--layer L] [--color N] [--ltype NAME] [--in model\|paper\|@h:LAYOUT]` | one new entity | `added` |
+| `entity add rect --from x,y --to x,y [--rotate DEG]`, `entity add door --hinge x,y --width W --wall DEG --swing left\|right [--open DEG]`, `entity add stair --from x,y --to x,y --width W --treads N [--no-arrow]`, each with the common flags of `entity add` | a drawn shape, its entities in one plan (one version, one undo step): a rect is one closed polyline; a door an arc (the swing) and a line (the open leaf); a stair a closed outline, N−1 treads and an arrow | `added` |
+| `entity delete @h:E…`, or `entity delete --window x0,y0,x1,y1\|--crossing x0,y0,x1,y1 [--layer L] [--kind K] [--in …] [--origin x,y] [--mine] --count N` | the entities, their followers, what they own and their draw-order rows; a selector resolves once, on the version planned, as `entity find` does with the same flags, kept with `--mine` to the entities whose last change was the caller's (from the doc's history, settled; in a session only), and must match exactly N (`DXF-E055` otherwise: nothing is planned; `--dry-run` lists what it matches) | `deleted` |
+| `entity rotate @h:E… --by DEG --about x,y [--unit U] [--origin x,y]` | points turned about the centre, directions turned, angles plus DEG (written in where missing); quarter turns exact in decimal | `rotated` |
+| `entity scale @h:E… --factor F --about x,y [--unit U] [--origin x,y]` | points from the centre by F (z from 0), radii, heights, widths, a reference's scales (written in where missing); exact in decimal where it can be | `scaled` |
+| `block insert --block NAME\|@h:B --at x,y [--unit U] [--origin x,y] [--rotate DEG] [--scale S] [--attr TAG=VALUE]… [--layer L] [--color N] [--ltype NAME] [--in …]` | a new block reference with an attribute per settable definition, placed as the reference places its block; the block record's reference list gains it | `inserted` |
+| `text set @h:TEXT [--value S] [--rotate DEG]` (one at least) | a single-line text's value; its angle, absolute degrees counter-clockwise (its `50`, written in after the value when missing; only `50` is written); aligned and fit text refuse `--rotate` (`DXF-E021`: `entity rotate` turns them) | `edited` |
+| `layer add NAME [--color 1-255] [--ltype NAME] [--lineweight N\|default]` | a new layer record after the last (on, thawed, unlocked; colour 7, `Continuous` and the default lineweight unless given) | `added` |
+| `layer set NAME\|@h:L [--color N] [--ltype NAME] [--lineweight N\|default] [--on\|--off] [--freeze\|--thaw] [--lock\|--unlock]` | the layer's facts; a colour number drops the true colour; on and off are the colour's sign | `changed` |
+| `layer rename OLD\|@h:L NEW` | the layer's name and every reference to it: entities wherever they are (attributes and vertices too), a block definition's own layer, `$CLAYER`, a `1003` in extension data; a reference it can't write refuses | `renamed` |
 
 **What a plan writes.** Value lines (never a code line or a line ending), whole pairs inserted
 before a pair, whole pairs removed; new pairs in the file's own style (code padding, line
@@ -107,16 +124,47 @@ ellipse's major axis, a multiline text's direction), radii and angles are not po
 written as the file writes it: UTF-8 from 2007 on; before, code page 1252 with `\U+XXXX` for a
 character it lacks. A new handle is above every handle the file owns or points at.
 **`$HANDSEED` is a floor no verb lets fall:** every verb that creates or removes a handle (an
-add, a delete or a block insert) leaves it above every handle the file had and every
+add, a delete, a block insert, a layer add) leaves it above every handle the file had and every
 one it created, and writes it in the file's own style at the end of the header when the file
 has none; so a deleted handle is never minted again, whatever `$HANDSEED` the file came with.
 Nothing else in the header is written, so the same call on the same bytes plans the same bytes
 (the dry run's digest is the real run's).
 
-**Known limit: handles another program reuses.** The floor binds our verbs only. Another program
-saving the file may reuse a handle in its own save (drop the top entity and write a low
-`$HANDSEED`, or none); we can't stop that. What the floor guarantees is that the verbs never
-mint a handle the file has had.
+**Handles another program drops: the doc's mint floor.** Another program saving the file may
+drop the top entity and write a low `$HANDSEED`, or none. In a session the kit keeps the doc's
+mint floor, the highest handle any indexed version held (each index reports its version's), and
+never lowers it; the verbs mint above it as well as above the file's own handles. **Known
+limit:** a version the kit never indexed (an outside save overwritten before its index job
+ran), or a plan on bytes alone, adds nothing to the floor; and another program may still reuse
+a handle in its own save, which we can't stop. What we guarantee is that the verbs never mint a
+handle an indexed version of the doc has held.
+
+**Units.** A geometry verb's numbers are in the drawing's unit and are written as given: nothing
+is converted, ever. `--unit U` may be left out: the drawing's own unit then applies (`$INSUNITS`
+only, never `$MEASUREMENT`), or drawing units when it names none (`$INSUNITS` 0, absent, or a
+code no table names). A given `--unit` is still checked (`DXF-E022`); `drawing` is for a drawing
+that names no unit. The plan says which unit applied: `unit` in its data (`word`, `insunits`,
+`given`), and, when `--unit` was left out, its line (`added @h:B02 (line); units=mm from
+$INSUNITS`, or `units=drawing (unitless)`).
+
+**Shapes.** `entity add rect`, `door` and `stair` each write plain entities in one plan, so a
+shape is one version and one undo step, and the line lists every handle (`added @h:30 @h:31
+(door: ARC, LINE)`). A rect's corners are `from`, `(to.x, from.y)`, `to` and `(from.x, to.y)`,
+turned about `from` by `--rotate`; it needs a width and a height. A door's `--wall` is the
+direction from the hinge to the latch jamb; `left` opens counter-clockwise (the leaf at
+`wall + open`), `right` clockwise (at `wall − open`); `--open` is 90 when left out, above 0 and
+at most 180. The hinge, the wall and the swing have no default. A stair's outline is W wide
+along the run from `from` to `to`, with N−1 treads at even steps (N from 1 to 200) and an arrow
+whose tip is `to`, its head a quarter of the smaller of W and the run; `--no-arrow` leaves the
+arrow out. Quarter turns are exact in decimal; other angles, and a slanted stair's offsets, are
+computed in `f64` and written as the shortest decimal that reads back.
+
+**Origin.** `--origin x,y` (in the drawing's unit) is added to each point a geometry call takes
+(`--from`, `--to`, `--center`, `--points`, `--at`, `--about`, `--hinge`), never to a delta
+(`--by`), a size or an angle. The file holds absolute coordinates, offset once; reads and the
+plan's line stay absolute, and the plan's data echoes `origin`. It belongs to the call: the
+drawing's `$UCSORG` is never written and no verb keeps it, so a host that keeps an origin for a
+session adds `--origin` to each call, and each call's record shows it.
 
 **The self-check.** Before a plan returns, the pack reads its own output and checks (a) the pair
 count, (b) every unit the plan didn't name byte for byte (a header variable it names may be
@@ -131,10 +179,16 @@ changed. A failure is `DXF-E090`, and nothing is planned.
 
 | Id | Name | When |
 |---|---|---|
-| `DXF-E020` | `layer_missing` | `--layer` names no layer |
+| `DXF-E020` | `layer_missing` | `--layer`, or a layer verb, names no layer |
 | `DXF-E021` | `entity_not_editable` | a kind or state the verbs don't change (hatch, dimension, leader, viewport, solid, image, embedded object, its own frame, reactors, unknown) |
-| `DXF-E022` | `unit_mismatch` | `--unit` isn't the drawing's |
+| `DXF-E022` | `unit_mismatch` | a given `--unit` isn't the drawing's (left out, the drawing's own applies) |
 | `DXF-E027` | `referenced` | a delete of what another object points at, which the pack can't mend |
+| `DXF-E030` | `name_taken` | a layer name another layer has (case-insensitive) |
+| `DXF-E031` | `name_protected` | a rename of layer `0`, `Defpoints` or an external reference's layer, or to `0` or `Defpoints` |
+| `DXF-E032` | `name_ref_unknown` | a rename when the old name is named where the pack can't write it (an object, a table entry, another header variable, another application's object) |
+| `DXF-E033` | `name_not_encodable` | a name the file's code page can't hold (before 2007) |
+| `DXF-E034` | `current_layer` | freezing the current layer (`$CLAYER`) |
+| `DXF-E035` | `name_invalid` | an empty name, a space at either end, a control character or one of `< > / \ " : ; ? * \| , =` and the backquote, over 255 bytes |
 | `DXF-E040` | `version_unsupported` | a drawing before DXF 2000 (AC1015) |
 | `DXF-E041` | `handles_off` | no handles, an entity or object without one, or a handle twice |
 | `DXF-E042` | `external_reference` | an external reference's entity or layer |
@@ -149,13 +203,47 @@ changed. A failure is `DXF-E090`, and nothing is planned.
 | `DXF-E050` | `edit_too_many` | over 10,000 entities in one call |
 | `DXF-E053` | `table_entry_missing` | a linetype or text style the drawing lacks |
 | `DXF-E054` | `value_not_writable` | a line break, a control character, over 255 bytes |
+| `DXF-E055` | `selection_count` | a selector delete matched another number than its `--count` (exit 1: the drawing changed since the count, or the count is off) |
 | `DXF-E090` | `self_check` | the output didn't read back as planned |
 
 **Beside other changes.** Two calls from one version (`--base`) land unless they change the same
 field of one entity: geometry, layer, colour, linetype, text and each attribute of a block
 reference (by tag) are fields apart, so two attribute values of one reference land when their
-tags differ and overlap when the tag is the same. An app's save over a verb's write merges by unit and field when the host has
+tags differ and overlap when the tag is the same. A layer's facts are fields apart too (colour, on or off,
+frozen, locked, linetype, lineweight), so two agents changing one layer's different facts both
+land; a rename, or a true colour, changes the layer as a whole and overlaps any other change to
+it. An app's save over a verb's write merges by unit and field when the host has
 noted the version the app opened; without that, both are kept. DWG files are read only.
+
+**An empty drawing to start from.** `k2_mpc_dxf::template::empty_doc(&EmptyDoc)` writes a DXF
+2018 drawing with the units and starting layers asked for (name, colour, linetype `Continuous` or
+`DASHED`) and nothing drawn: header, the standard tables (linetypes `ByBlock`, `ByLayer`,
+`Continuous`, `DASHED`; layer `0`; text and dimension style `Standard`), model and paper space,
+and the objects every drawing from 2000 on holds, each with a handle. A pure function: the same
+options give the same bytes. `empty_doc_args` takes the same as words (`--units U [--layer
+NAME[,COLOR[,LTYPE]]]…`). The edit verbs then draw on it.
+
+**A picture to see the work.** `k2_mpc_cad_model::draw::render::svg(pages, &RenderOpts)` renders
+`draw page`'s entities as SVG on a dark background (lines, polylines with their bulges, circles,
+arcs, paths, single-line text with its height, rotation and alignment, each in its resolved
+colour; a layer off or frozen draws nothing), within a window and for a list of layers when
+given; `k2_mpc_dxf::draw::view_svg(bytes, &RenderOpts)` reads every page of model space and
+renders it. The same version gives the same bytes. Block references, multiline text, hatches,
+dimensions, leaders, images, ellipses and points aren't drawn yet; the picture's closing
+comment counts them. `k2_mpc_cad_model::draw::render::raster(pages, &RenderOpts)` draws the same
+picture as pixels (strokes anti-aliased, about 1.6 pixels wide; text in a stroke font of our
+own, printable ASCII), and `draw::png::encode(&image, max_bytes)` writes it as an RGB PNG,
+refused as soon as it passes the limit; `k2_mpc_dxf::draw::view_raster(bytes, &RenderOpts)`
+reads model space as `view_svg` does. The same version gives the same bytes on every platform:
+no maths library, exactly rounded arithmetic, integers once a stroke is clipped.
+
+**Hooks for a host's document commands** (`k2_mpc_dxf::hooks`): `empty_doc(ext, name, &opts)` (options
+`units` and `layers`, `NAME[:COLOUR[:LTYPE]]` comma-separated) and `render(bytes, &RenderRequest)`
+(SVG or PNG; a `box:minX,minY,maxX,maxY` region, layers, the longer side in pixels up to 4096,
+the version in the caption; `render_within` takes a host's own byte limit, 16 MiB by default).
+Each refuses as `HookError::Bad { code, message }` (`unknown_option`, `bad_region`, `bad_max_px`,
+`too_large` or a refusal's name), `Unreadable` or `Unsupported` (another
+extension, a binary DXF).
 
 ## The drawing-model read
 

@@ -95,6 +95,11 @@ const PLANTS: &[(&str, Row)] = &[
     ("NestedCountsDirectOnly", verbs::block_counts_nested),
     ("CheckSkipsBlocks", verbs::check_findings),
     ("WindowAsCrossing", verbs::entity_find_window_and_crossing),
+    // finds page by handle, --after a place, --all whole or refused
+    ("FileOrderPaging", verbs::find_handle_order),
+    ("AfterInclusive", verbs::find_live_loop_ends),
+    ("AllCapsSilently", verbs::find_all),
+    ("AfterLooksUp", edit_session::find_after_deleted_anchor),
     // the drawing-model read
     ("DrawByLayerUnresolved", draw::draw_style_resolved),
     ("ByBlockResolvedInBlock", draw::draw_block_scope_insert),
@@ -159,6 +164,26 @@ const PLANTS: &[(&str, Row)] = &[
         edit_session::handles_never_reused_across_reload,
     ),
     ("SeedAddedTwiceConflicts", merge::merge_seed_on_one_side),
+    // --unit left out: the drawing's own unit, from $INSUNITS only; a given one still checked
+    ("UnitFromMeasurement", edit::unit_default_from_insunits),
+    ("UnitGivenIgnored", edit::refusals_named),
+    // text set --rotate: one 50, replaced or written in; aligned and fit text refused
+    ("TextRotateAppends", edit::text_set_rotate),
+    ("TextRotateIgnoresFit", edit::text_set_rotate_refuses_fit),
+    ("RectOpen", edit::add_rect_geometry),
+    ("DoorSwingMirrored", edit::add_door_swing),
+    ("StairTreadOffByOne", edit::add_stair_counts),
+    ("HandseedLeft", edit_session::cad_batch_one_version),
+    ("CreatedUndeclared", edit_session::result_names_every_unit),
+    ("OriginOnDelta", edit::origin_shifts_inputs_only),
+    ("WindowAsCrossing", edit::delete_window_matches_find),
+    ("CountUnchecked", edit::delete_window_count),
+    ("MineIgnored", edit_session::delete_mine),
+    (
+        "FloorUnreported",
+        edit_session::mint_floor_after_outside_save,
+    ),
+    ("FloorIgnored", edit_session::mint_floor_after_outside_save),
     ("FollowersLeft", edit::delete_cleans_known_refs),
     ("SortentsLeft", edit::delete_cleans_known_refs),
     ("SelfCheckSkipped", edit::self_check_catches),
@@ -203,6 +228,14 @@ const PLANTS: &[(&str, Row)] = &[
     ),
     ("ProxyBlockInserted", edit::refusals_named),
     ("MergeAttribsAsOneText", edit_session::merge_and_base_agree),
+    // the layer verbs: what they write, and how two changes to one layer merge
+    ("LayerTrueColourLeft", edit::layer_set_round_trips),
+    (
+        "LayerRefMissedInBlocks",
+        edit::layer_rename_moves_every_reference,
+    ),
+    ("LayerEntryAsWhole", edit_session::merge_and_base_agree),
+    ("LayerFactDropped", edit_session::layer_edits_merge_by_fact),
 ];
 
 /// A plant's row under the plant: `Err` with what stopped it.

@@ -11,8 +11,7 @@
 - **Provenance:** made by our own test tooling (not published; the commit it was made at is in
   the repo's `PROVENANCE.md`) from our own drawing (`k2_mpc_dxf::testgen::draw_sampler`, R2018,
   from the CAD pack v0.3.0), not by any vendor's software.
-- **Made once, with kit v0.22.0**, against the CAD pack's DWG reader in the release that adds this file. Nothing in this
-  repo writes DWG, at test time or anywhere else; a new file would be a new fixture, cleared
+- **Made once, with kit v0.22.0**, against the CAD pack's DWG reader in the release that adds this file. Nothing in this repo writes a DWG drawing: the only DWG-writing code is the fuzz seeds' test builder (`crates/dwg-format/tests/support/seeds.rs`, run by `crates/dwg-format/tests/fuzz_seeds.rs`, test only, never shipped), which writes container structure around bytes the tests choose, with no drawing objects. A new file would be a new fixture, cleared
   again before it is committed.
 - The empty 3DSOLID's tail after the empty-data flags is not verified against a real file; readers should treat this object as opaque.
 - **Read by** `crates/cad-measure/tests/dwg_fixture.rs`: the DWG reader's drawing compared with

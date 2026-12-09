@@ -16,7 +16,9 @@ use k2_mpc_cad_model::args::{self, Spec};
 use k2_mpc_cad_model::{BlockKind, Doc};
 
 use super::check::{Intent, Want};
-use super::ops::{data_pairs, field_driven, first, int_of, own, place, props, raise_seed, xdicts};
+use super::ops::{
+    data_pairs, field_driven, first, int_of, origin, own, place, props, raise_seed, shift, xdicts,
+};
 use super::write::Writer;
 use super::xform::turn_vector;
 use super::{encode_text, num, rules, Cx, Out};
@@ -29,7 +31,8 @@ use crate::{codes, handle, mutant};
 const BLOCK_INSERT: Spec = Spec {
     verb: "block insert",
     valued: &[
-        "--block", "--at", "--unit", "--rotate", "--scale", "--layer", "--color", "--ltype", "--in",
+        "--block", "--at", "--unit", "--origin", "--rotate", "--scale", "--layer", "--color",
+        "--ltype", "--in",
     ],
     bare: &[],
     words: true,
@@ -294,7 +297,7 @@ pub(crate) fn block_insert(
             ));
         }
     }
-    cx.unit(args.get("--unit"), sp.verb)?;
+    out.unit = Some(cx.unit(args.get("--unit"))?);
     let at = {
         let v = args
             .get("--at")
@@ -306,6 +309,12 @@ pub(crate) fn block_insert(
             }
             _ => return Err(args::usage(sp, "--at takes x,y: two numbers")),
         }
+    };
+    out.origin = origin(sp, &args)?;
+    let at = {
+        let [x, y] = at;
+        let [x, y, _] = shift(out.origin.as_ref(), [x, y, String::new()])?;
+        [x, y]
     };
     let scale = args.get("--scale").unwrap_or("1").trim().to_owned();
     if !num::parse(&scale).is_some_and(|x| x > 0.0) {

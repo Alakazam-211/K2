@@ -1199,3 +1199,48 @@ pub fn tables(s: &Structure<'_>, doc: &Doc) -> DrawTables {
         xrefs,
     }
 }
+
+/// The most pages [`view_svg`] and [`view_raster`] read of a space.
+pub const VIEW_PAGES_MAX: usize = 10_000;
+
+/// A picture of the drawing's model space as SVG, for an agent to see its work: every page of
+/// `draw page --space model`, rendered by [`k2_mpc_cad_model::draw::render::svg`] with `opts`
+/// (a window, a list of layers, a width). A pure function of the bytes and the options: the same
+/// version gives the same bytes.
+pub fn view_svg(
+    bytes: &[u8],
+    opts: &k2_mpc_cad_model::draw::render::RenderOpts,
+) -> Result<String, CadError> {
+    k2_mpc_cad_model::draw::render::svg(&model_pages(bytes)?, opts)
+}
+
+/// The same picture as pixels: every page of `draw page --space model`, rendered by
+/// [`k2_mpc_cad_model::draw::render::raster`] with `opts`, for
+/// [`k2_mpc_cad_model::draw::png::encode`] to write as PNG. A pure function of the bytes and the
+/// options: the same version gives the same pixels on every platform.
+pub fn view_raster(
+    bytes: &[u8],
+    opts: &k2_mpc_cad_model::draw::render::RenderOpts,
+) -> Result<k2_mpc_cad_model::draw::raster::Image, CadError> {
+    k2_mpc_cad_model::draw::render::raster(&model_pages(bytes)?, opts)
+}
+
+/// Every page of `draw page --space model`, at most [`VIEW_PAGES_MAX`].
+fn model_pages(bytes: &[u8]) -> Result<Vec<k2_mpc_base::errors::Value>, CadError> {
+    let d = DxfDrawing::open(bytes, &Limits::default())?;
+    let mut pages = Vec::new();
+    let mut args: Vec<String> = ["--version", "1", "--space", "model"]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
+    while pages.len() < VIEW_PAGES_MAX {
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        let o = k2_mpc_cad_model::draw::page(&d, &refs)?;
+        pages.push(o.data);
+        match o.next {
+            Some(n) => args = n,
+            None => break,
+        }
+    }
+    Ok(pages)
+}

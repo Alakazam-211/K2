@@ -21,6 +21,9 @@ pub mod aci;
 pub mod curve;
 pub mod emit;
 pub mod hatch;
+pub mod png;
+pub mod raster;
+pub mod render;
 pub mod style;
 pub mod text;
 

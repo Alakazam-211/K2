@@ -8,7 +8,7 @@
 use std::io::Read;
 
 use k2_mpc_base::errors::{ErrorEntry, Value};
-use k2_mpc_base::index::{IndexDraft, IndexLimits, IndexRefused, IndexSpec, IndexVerbs};
+use k2_mpc_base::index::{IndexDraft, IndexLimits, IndexRefused, IndexSpec, IndexVerbs, NodeKey};
 use k2_mpc_base::parity::PersonAction;
 use k2_mpc_base::session::{
     AgentWrites, BlobMerge, BlobPack, BlobPlan, BlobVerb, BlobVerbCtx, BlobVerbOut,
@@ -17,7 +17,7 @@ use k2_mpc_base::session::{
 use k2_mpc_cad_model::merge::MergeOutcome;
 
 use crate::error::{CadError, USAGE};
-use crate::{mutant, read_doc, Limits};
+use crate::{mutant, read_doc, Doc, Limits};
 
 /// The index's output format: bump when what a file indexes to changes, and the kit recomputes.
 ///
@@ -46,7 +46,19 @@ pub struct DxfPack;
 pub fn index_bytes(bytes: &[u8], limits: &IndexLimits) -> Result<IndexDraft, IndexRefused> {
     let doc = read_doc(bytes, &Limits::default())
         .map_err(|e| IndexRefused::Unreadable { why: e.summary() })?;
-    k2_mpc_cad_model::index::draft(&doc, limits)
+    drafted(&doc, limits)
+}
+
+/// The index draft of `doc`, with the version's mint floor: its highest handle, owned or pointed
+/// at, or its `$HANDSEED` − 1 when that is higher. The kit keeps the most of every version's, so
+/// a handle a version once held is never minted again ([`crate::edit::History`]).
+fn drafted(doc: &Doc, limits: &IndexLimits) -> Result<IndexDraft, IndexRefused> {
+    let draft = k2_mpc_cad_model::index::draft(doc, limits)?;
+    let seed = doc.handseed.map(|s| s.saturating_sub(1));
+    match doc.hmax.max(seed) {
+        Some(f) if !mutant::active("FloorUnreported") => Ok(draft.with_mint_floor(f)),
+        _ => Ok(draft),
+    }
 }
 
 impl BlobPack for DxfPack {
@@ -106,7 +118,7 @@ impl BlobPack for DxfPack {
         let doc =
             read_doc(&bytes, &rl).map_err(|e| IndexRefused::Unreadable { why: e.summary() })?;
         drop(bytes);
-        k2_mpc_cad_model::index::draft(&doc, limits)
+        drafted(&doc, limits)
     }
 
     fn verbs(&self) -> &'static [BlobVerb] {
@@ -193,6 +205,13 @@ pub static DXF_ERRORS: &[ErrorEntry] = &[
         "Start the pages again without --cursor.",
     ),
     ErrorEntry::pack(
+        "DXF-E014",
+        "find_too_many",
+        2,
+        "a find with --all matches more than it returns at once",
+        "Narrow with --layer, --kind or --window, or page with --limit and --after.",
+    ),
+    ErrorEntry::pack(
         "DXF-E020",
         "layer_missing",
         2,
@@ -219,6 +238,48 @@ pub static DXF_ERRORS: &[ErrorEntry] = &[
         2,
         "another object points at what a delete would remove",
         "Remove the reference first (the message names the object).",
+    ),
+    ErrorEntry::pack(
+        "DXF-E030",
+        "name_taken",
+        2,
+        "another layer has that name (case-insensitive)",
+        "List the layers with layer list, and give a name none has.",
+    ),
+    ErrorEntry::pack(
+        "DXF-E031",
+        "name_protected",
+        2,
+        "that layer keeps its name: 0, Defpoints, or an external reference's",
+        "Rename another layer; an external reference's layers change in the referenced drawing.",
+    ),
+    ErrorEntry::pack(
+        "DXF-E032",
+        "name_ref_unknown",
+        2,
+        "a rename would leave a reference to the old name the pack can't write",
+        "Rename the layer in the app (the message names what refers to it).",
+    ),
+    ErrorEntry::pack(
+        "DXF-E033",
+        "name_not_encodable",
+        2,
+        "the name has a character this drawing's code page can't hold",
+        "Give a name in the drawing's code page (ASCII always fits), or save the drawing as DXF 2007 or later.",
+    ),
+    ErrorEntry::pack(
+        "DXF-E034",
+        "current_layer",
+        2,
+        "the change would freeze the drawing's current layer",
+        "Make another layer current in the app first, or turn the layer off instead (layer set NAME --off).",
+    ),
+    ErrorEntry::pack(
+        "DXF-E035",
+        "name_invalid",
+        2,
+        "the format doesn't allow that name",
+        "Give a name of 1 to 255 bytes, no space at either end, without < > / \\ \" : ; ? * | , = or a backquote.",
     ),
     ErrorEntry::pack(
         "DXF-E040",
@@ -319,6 +380,13 @@ pub static DXF_ERRORS: &[ErrorEntry] = &[
         "Give a value that fits (one line, at most 255 bytes).",
     ),
     ErrorEntry::pack(
+        "DXF-E055",
+        "selection_count",
+        1,
+        "a selector delete matched another number of entities than its --count",
+        "The same call with --dry-run lists what it matches now; count again.",
+    ),
+    ErrorEntry::pack(
         "DXF-E090",
         "self_check",
         2,
@@ -382,7 +450,16 @@ fn read_verb(
         }
     }
     let refs: Vec<&str> = a.iter().map(String::as_str).collect();
-    let o = crate::verbs::run(&bytes, verb, &refs).map_err(refused)?;
+    let mut o = crate::verbs::run(&bytes, verb, &refs).map_err(refused)?;
+    if o.data.get("all") == Some(&Value::Bool(true)) {
+        // a find's every match: of this version, said in the data and the last line
+        let total = o.data.get("total").and_then(Value::as_f64).unwrap_or(0.0);
+        let v = ctx.version();
+        o.stdout.push_str(&format!("all {total} matches, v{v}\n"));
+        if let Value::Obj(kv) = &mut o.data {
+            kv.push(("version".into(), Value::from(v)));
+        }
+    }
     let mut fields = vec![(
         "schema".to_owned(),
         Value::from(format!("{}/{}", o.spec.0, o.spec.1)),
@@ -422,9 +499,9 @@ read_verbs! {
     r_info => "drawing info", "(version, units, extents, counts, handles, what is editable)";
     r_layers => "layer list", "[--unused]";
     r_blocks => "block list", "[--unused] [--anon]";
-    r_find => "entity find", "(at least one filter) [--layer L] [--kind K] [--ltype T] [--in model|paper|@h:B] [--window x0,y0,x1,y1 | --crossing x0,y0,x1,y1] [--inside @h:B | --crosses @h:B] [--after @h:H] [--limit N]";
-    r_text => "text find", "--contains S [--layer L] [--case] [--after @h:H] [--limit N]";
-    r_attribs => "attrib find", "[--tag T] [--value V] [--block B] [--in SPACE] [--after @h:H] [--limit N]";
+    r_find => "entity find", "(at least one filter) [--layer L] [--kind K] [--ltype T] [--in model|paper|@h:B] [--window x0,y0,x1,y1 | --crossing x0,y0,x1,y1] [--inside @h:B | --crosses @h:B] [--after @h:H] [--limit N] | [--all]";
+    r_text => "text find", "--contains S [--layer L] [--case] [--after @h:H] [--limit N] | [--all]";
+    r_attribs => "attrib find", "[--tag T] [--value V] [--block B] [--in SPACE] [--after @h:H] [--limit N] | [--all]";
     r_block_show => "block show", "@h:INSERT [--attribs]";
     r_props => "entity props", "@h:H...";
     r_header => "header get", "$VAR...";
@@ -435,9 +512,26 @@ read_verbs! {
 
 const EDIT: &[PersonAction] = &[PersonAction::Rewrite];
 
+/// The kit's answers about the history of the version a verb reads.
+struct KitHistory<'c, 'x>(&'c BlobVerbCtx<'x>);
+
+impl crate::edit::History for KitHistory<'_, '_> {
+    /// From the blame by node ([`BlobVerbCtx::last_changed_by_caller`]): an entity's node key is
+    /// its address.
+    fn mine(&self, addr: &str) -> Option<bool> {
+        self.0.last_changed_by_caller(&NodeKey::parse(addr)?)
+    }
+
+    /// The doc's mint floor ([`BlobVerbCtx::mint_floor`]), from the floors [`index_bytes`] gives.
+    fn floor(&self) -> Option<u64> {
+        self.0.mint_floor()
+    }
+}
+
 /// Plans edit verb `verb` on the version the kit hands it: the plan, the entities it changes,
 /// removes and adds, and where its result is.
 fn edit_verb(
+    ctx: &BlobVerbCtx<'_>,
     src: &mut dyn Read,
     args: &[String],
     verb: &str,
@@ -446,7 +540,8 @@ fn edit_verb(
     src.read_to_end(&mut bytes)
         .map_err(|_| BlobVerbRefused::usage("the version can't be read"))?;
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-    let p = crate::edit::plan(&bytes, verb, &refs).map_err(refused)?;
+    let history = KitHistory(ctx);
+    let p = crate::edit::plan_with(&bytes, verb, &refs, Some(&history)).map_err(refused)?;
     let mut plan = BlobPlan::new();
     for sp in p.spans {
         plan = plan.span(sp.lo as u64, (sp.hi - sp.lo) as u64, sp.with);
@@ -468,11 +563,11 @@ macro_rules! edit_verbs {
     ($($f:ident => $name:literal, $word:literal, $usage:literal;)*) => {
         $(
             fn $f(
-                _ctx: &BlobVerbCtx<'_>,
+                ctx: &BlobVerbCtx<'_>,
                 src: &mut dyn Read,
                 args: &[String],
             ) -> Result<BlobVerbOut, BlobVerbRefused> {
-                edit_verb(src, args, $name)
+                edit_verb(ctx, src, args, $name)
             }
         )*
         /// The edit verbs, as the kit lists them: each one the pack's merge covers.
@@ -487,13 +582,16 @@ macro_rules! edit_verbs {
 edit_verbs! {
     e_attrib_set => "attrib set", "set", "@h:INSERT --tag T --value V [--nth N]";
     e_set => "entity set", "changed", "@h:E... [--layer L] [--color N|bylayer|byblock] [--rgb #rrggbb] [--ltype NAME|bylayer|byblock]";
-    e_move => "entity move", "moved", "@h:E... --by dx,dy --unit U";
-    e_add => "entity add", "added", "line --from x,y[,z] --to x,y[,z] | polyline --points x,y;x,y;... [--closed] [--bulges b,...] [--width W] | text --at x,y[,z] --height H --value S [--rotate DEG] [--style NAME] [--align left|center|right]; --unit U [--layer L] [--color N] [--ltype NAME] [--in model|paper|@h:LAYOUT]";
-    e_delete => "entity delete", "deleted", "@h:E... (its followers and what it owns with it)";
-    e_rotate => "entity rotate", "rotated", "@h:E... --by DEG --about x,y --unit U";
-    e_scale => "entity scale", "scaled", "@h:E... --factor F --about x,y --unit U";
-    e_insert => "block insert", "inserted", "--block NAME|@h:B --at x,y --unit U [--rotate DEG] [--scale S] [--attr TAG=VALUE]... [--layer L] [--color N] [--ltype NAME] [--in model|paper|@h:LAYOUT]";
-    e_text_set => "text set", "edited", "@h:TEXT --value S";
+    e_move => "entity move", "moved", "@h:E... --by dx,dy [--unit U] [--origin x,y]";
+    e_add => "entity add", "added", "line --from x,y[,z] --to x,y[,z] | circle --center x,y[,z] --radius R | arc --center x,y[,z] --radius R --start DEG --end DEG | polyline --points x,y;x,y;... [--closed] [--bulges b,...] [--width W] | text --at x,y[,z] --height H --value S [--rotate DEG] [--style NAME] [--align left|center|right] | rect --from x,y --to x,y [--rotate DEG] | door --hinge x,y --width W --wall DEG --swing left|right [--open DEG] | stair --from x,y --to x,y --width W --treads N [--no-arrow]; [--unit U] [--origin x,y] [--layer L] [--color N] [--ltype NAME] [--in model|paper|@h:LAYOUT]";
+    e_delete => "entity delete", "deleted", "@h:E... | --window x0,y0,x1,y1|--crossing x0,y0,x1,y1 [--layer L] [--kind K] [--in model|paper|all|ADDR] [--origin x,y] [--mine] --count N (its followers and what it owns with it)";
+    e_rotate => "entity rotate", "rotated", "@h:E... --by DEG --about x,y [--unit U] [--origin x,y]";
+    e_scale => "entity scale", "scaled", "@h:E... --factor F --about x,y [--unit U] [--origin x,y]";
+    e_insert => "block insert", "inserted", "--block NAME|@h:B --at x,y [--unit U] [--origin x,y] [--rotate DEG] [--scale S] [--attr TAG=VALUE]... [--layer L] [--color N] [--ltype NAME] [--in model|paper|@h:LAYOUT]";
+    e_text_set => "text set", "edited", "@h:TEXT [--value S] [--rotate DEG] (one at least)";
+    e_layer_add => "layer add", "added", "NAME [--color 1-255] [--ltype NAME] [--lineweight N|default]";
+    e_layer_set => "layer set", "changed", "NAME|@h:L [--color 1-255] [--ltype NAME] [--lineweight N|default] [--on|--off] [--freeze|--thaw] [--lock|--unlock]";
+    e_layer_rename => "layer rename", "renamed", "OLD|@h:L NEW (every reference to it with it)";
 }
 
 /// Every verb the pack gives its blob docs: the reads, then the edits.
@@ -519,4 +617,7 @@ pub static VERB_SET: &[BlobVerb] = &[
     EDIT_VERBS[6],
     EDIT_VERBS[7],
     EDIT_VERBS[8],
+    EDIT_VERBS[9],
+    EDIT_VERBS[10],
+    EDIT_VERBS[11],
 ];

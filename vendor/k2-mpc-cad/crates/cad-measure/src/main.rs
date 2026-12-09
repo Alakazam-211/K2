@@ -38,6 +38,7 @@
 //!   a time), and a page read by opening the drawing per call; it prints the peak memory of the
 //!   held path (Linux) beside the read path's. It prints; it asserts nothing.
 
+mod coverage;
 mod edits;
 mod strict;
 
@@ -47,6 +48,12 @@ use std::process::ExitCode;
 use k2_mpc_base::index::Digest;
 use k2_mpc_dxf::testgen::{h1_files, H1_NAMES};
 use k2_mpc_dxf::{handle, structure, token, Limits};
+
+/// A refusal of the DWG format reader as the drawing model's, by the pack's mapping
+/// (`k2_mpc_dwg::error::from_format`): every line and tally names the code the pack names.
+fn cad(e: dwg_format::DwgError) -> k2_mpc_cad_model::CadError {
+    k2_mpc_dwg::error::from_format(e)
+}
 
 fn hex(d: &Digest) -> String {
     d.as_bytes().iter().map(|b| format!("{b:02x}")).collect()
@@ -458,7 +465,7 @@ fn dwg_check(dir: &Path) -> Result<(), String> {
         .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("dwg")))
         .collect();
     files.sort();
-    let limits = k2_mpc_dwg::Limits::default();
+    let limits = dwg_format::Limits::default();
     let mut failed = 0;
     for path in &files {
         let name = path
@@ -466,22 +473,22 @@ fn dwg_check(dir: &Path) -> Result<(), String> {
             .map(|f| f.to_string_lossy().into_owned())
             .unwrap_or_default();
         let bytes = std::fs::read(path).map_err(|e| format!("{name}: {e}"))?;
-        let c = match k2_mpc_dwg::read_container(&bytes, &limits) {
+        let c = match dwg_format::read_container(&bytes, &limits) {
             Ok(c) => c,
             Err(e) => {
-                println!("dwg {name} refused {}", e.code.id);
+                println!("dwg {name} refused {}", cad(e).code.id);
                 continue;
             }
         };
         let (mut read, mut total) = (0usize, 0usize);
         let mut refusals: std::collections::BTreeMap<&str, usize> = Default::default();
         for s in &c.sections {
-            match k2_mpc_dwg::read_section(&bytes, &c, &s.name, &limits) {
+            match dwg_format::read_section(&bytes, &c, &s.name, &limits) {
                 Ok(b) => {
                     read += 1;
                     total += b.len();
                 }
-                Err(e) => *refusals.entry(e.code.id).or_default() += 1,
+                Err(e) => *refusals.entry(cad(e).code.id).or_default() += 1,
             }
         }
         if read < c.sections.len() {
@@ -515,10 +522,10 @@ fn dwg_check(dir: &Path) -> Result<(), String> {
 
 /// One file's object map, every object's head and the class list, in counts: `objects N
 /// heads-ok M handles-match K classes C refusals ...` (each refusal's id with its count).
-fn dwg_objects(bytes: &[u8], c: &k2_mpc_dwg::Container, limits: &k2_mpc_dwg::Limits) -> String {
-    use k2_mpc_dwg::{classes, objects, read_section};
+fn dwg_objects(bytes: &[u8], c: &dwg_format::Container, limits: &dwg_format::Limits) -> String {
+    use dwg_format::{classes, objects, read_section};
     let mut refusals: std::collections::BTreeMap<&str, usize> = Default::default();
-    let mut note = |e: k2_mpc_dwg::CadError| *refusals.entry(e.code.id).or_default() += 1;
+    let mut note = |e: dwg_format::DwgError| *refusals.entry(cad(e).code.id).or_default() += 1;
     let (mut n, mut ok, mut same) = (0usize, 0usize, 0usize);
     match (
         read_section(bytes, c, "AcDb:Handles", limits),
@@ -546,7 +553,7 @@ fn dwg_objects(bytes: &[u8], c: &k2_mpc_dwg::Container, limits: &k2_mpc_dwg::Lim
     {
         Ok(list) => list.len().to_string(),
         Err(err) => {
-            let why = format!("- ({})", err.summary());
+            let why = format!("- ({})", cad(err.clone()).summary());
             note(err);
             why
         }
@@ -566,22 +573,23 @@ fn dwg_objects(bytes: &[u8], c: &k2_mpc_dwg::Container, limits: &k2_mpc_dwg::Lim
 /// decode in counts: `dwg-kind FILE KIND n N ok K gaps G:C,... refusals ID:C,...` (an entity
 /// kind) or `dwg-object FILE KIND n N`, then the process's peak.
 fn dwg_entities(path: &Path) -> Result<(), String> {
-    use k2_mpc_dwg::{classes, entities, frame, objects, read_section};
+    use dwg_format::{classes, entities, frame, objects, read_section};
     use std::collections::BTreeMap;
     let name = path
         .file_name()
         .map(|f| f.to_string_lossy().into_owned())
         .unwrap_or_default();
     let bytes = std::fs::read(path).map_err(|e| format!("{name}: {e}"))?;
-    let limits = k2_mpc_dwg::Limits::default();
-    let c = k2_mpc_dwg::read_container(&bytes, &limits).map_err(|e| e.summary())?;
-    let ver = frame::Ver::of(&c.version).map_err(|e| e.summary())?;
-    let map = read_section(&bytes, &c, "AcDb:Handles", &limits).map_err(|e| e.summary())?;
-    let objs = read_section(&bytes, &c, "AcDb:AcDbObjects", &limits).map_err(|e| e.summary())?;
+    let limits = dwg_format::Limits::default();
+    let c = dwg_format::read_container(&bytes, &limits).map_err(|e| cad(e).summary())?;
+    let ver = frame::Ver::of(&c.version).map_err(|e| cad(e).summary())?;
+    let map = read_section(&bytes, &c, "AcDb:Handles", &limits).map_err(|e| cad(e).summary())?;
+    let objs =
+        read_section(&bytes, &c, "AcDb:AcDbObjects", &limits).map_err(|e| cad(e).summary())?;
     let cls = read_section(&bytes, &c, "AcDb:Classes", &limits)
         .and_then(|s| classes::classes(&s, &c.version, c.maintenance))
-        .map_err(|e| e.summary())?;
-    let entries = objects::object_map(&map, &limits).map_err(|e| e.summary())?;
+        .map_err(|e| cad(e).summary())?;
+    let entries = objects::object_map(&map, &limits).map_err(|e| cad(e).summary())?;
     #[derive(Default)]
     struct K {
         name: String,
@@ -607,7 +615,7 @@ fn dwg_entities(path: &Path) -> Result<(), String> {
                     .entry("(unopened)".into())
                     .or_default()
                     .refusals
-                    .entry(err.code.id)
+                    .entry(cad(err).code.id)
                     .or_default() += 1;
                 continue;
             }
@@ -621,7 +629,7 @@ fn dwg_entities(path: &Path) -> Result<(), String> {
         k.n += 1;
         k.entity = is_entity;
         if !is_entity {
-            use k2_mpc_dwg::tables;
+            use dwg_format::tables;
             let mut o = o;
             let r = match k.kind_name() {
                 "LAYER" => tables::layer(&mut o).map(|l| {
@@ -650,7 +658,7 @@ fn dwg_entities(path: &Path) -> Result<(), String> {
             };
             match r {
                 Ok(()) => k.ok += 1,
-                Err(err) => *k.refusals.entry(err.code.id).or_default() += 1,
+                Err(err) => *k.refusals.entry(cad(err).code.id).or_default() += 1,
             }
             continue;
         }
@@ -670,7 +678,7 @@ fn dwg_entities(path: &Path) -> Result<(), String> {
                 if c.book {
                     *colour_stats.entry("book".into()).or_default() += 1;
                 }
-                if let k2_mpc_dwg::entities::Body::Viewport(v) = &ent.body {
+                if let dwg_format::entities::Body::Viewport(v) = &ent.body {
                     *colour_stats
                         .entry(format!(
                             "viewport-on-bit:{}-invisible:{}",
@@ -694,7 +702,8 @@ fn dwg_entities(path: &Path) -> Result<(), String> {
                 }
             }
             Err(err) => {
-                let mut o = frame::open(&objs, e.location, ver).map_err(|e| e.summary())?;
+                let err = cad(err);
+                let mut o = frame::open(&objs, e.location, ver).map_err(|e| cad(e).summary())?;
                 let stage = match frame::entity_common(&mut o) {
                     Err(_) => "common".to_owned(),
                     Ok(c) => format!(
@@ -810,13 +819,13 @@ fn dwg_draw(path: &Path, container_only: bool) -> Result<(), String> {
         .map(|f| f.to_string_lossy().into_owned())
         .unwrap_or_default();
     let bytes = std::fs::read(path).map_err(|e| format!("{name}: {e}"))?;
-    let limits = k2_mpc_dwg::Limits::default();
+    let limits = dwg_format::Limits::default();
     if container_only {
-        let c = k2_mpc_dwg::read_container(&bytes, &limits).map_err(|e| e.summary())?;
+        let c = dwg_format::read_container(&bytes, &limits).map_err(|e| cad(e).summary())?;
         let mut total = 0usize;
         for s in &c.sections {
-            total += k2_mpc_dwg::read_section(&bytes, &c, &s.name, &limits)
-                .map_err(|e| e.summary())?
+            total += dwg_format::read_section(&bytes, &c, &s.name, &limits)
+                .map_err(|e| cad(e).summary())?
                 .len();
         }
         println!(
@@ -827,13 +836,13 @@ fn dwg_draw(path: &Path, container_only: bool) -> Result<(), String> {
         return Ok(());
     }
     {
-        let c = k2_mpc_dwg::read_container(&bytes, &limits).map_err(|e| e.summary())?;
-        let ver = k2_mpc_dwg::frame::Ver::of(&c.version).map_err(|e| e.summary())?;
-        let r = k2_mpc_dwg::read_section(&bytes, &c, "AcDb:Header", &limits)
-            .and_then(|s| k2_mpc_dwg::header::header(&s, ver, c.maintenance));
+        let c = dwg_format::read_container(&bytes, &limits).map_err(|e| cad(e).summary())?;
+        let ver = dwg_format::frame::Ver::of(&c.version).map_err(|e| cad(e).summary())?;
+        let r = dwg_format::read_section(&bytes, &c, "AcDb:Header", &limits)
+            .and_then(|s| dwg_format::header::header(&s, ver, c.maintenance));
         match r {
             Ok(h) => println!("dwg-header {name} read trailing_bits {}", h.trailing_bits),
-            Err(e) => println!("dwg-header {name} refused {}", e.summary()),
+            Err(e) => println!("dwg-header {name} refused {}", cad(e).summary()),
         }
     }
     let d = k2_mpc_dwg::drawing::DwgDrawing::open(&bytes, &limits).map_err(|e| e.summary())?;
@@ -2438,6 +2447,10 @@ fn main() -> ExitCode {
         ["dwg-draw", file, "--container"] => dwg_draw(Path::new(file), true),
         ["dwg-draw-compare", dwg, dxf] => dwg_draw_compare(Path::new(dwg), Path::new(dxf)),
         ["dwg-strict", rest @ ..] => strict::run(rest),
+        ["dwg-coverage", rest @ ..] => coverage::run(rest),
+        ["dwg-handles", file, kind] => coverage::handles(file, kind),
+        ["dwg-xrecord-ends", rest @ ..] => coverage::xrecord_ends(rest),
+        ["dwg-ends", rest @ ..] => coverage::ends(rest),
         ["speed", sizes @ ..] if !sizes.is_empty() => speed(sizes),
         ["speed-text", sizes @ ..] if !sizes.is_empty() => {
             speed_of(sizes, k2_mpc_dxf::testgen::sized_text)
@@ -2446,7 +2459,7 @@ fn main() -> ExitCode {
         ["draw-speed", sizes @ ..] if !sizes.is_empty() => draw_speed(sizes),
         ["draw-speed-one", file] => draw_speed_one(Path::new(file)),
         _ => {
-            Err("usage: cad-measure drawings OUT | edits OUT | edit-referee DIR | header-check DIR | h1 PAIRS | probe DIR | dwg-check DIR | dwg-entities FILE | dwg-draw FILE [--container] | dwg-draw-compare DWG DXF | dwg-strict [--detail] FILE... | referee DIR | speed N...".into())
+            Err("usage: cad-measure drawings OUT | edits OUT | edit-referee DIR | header-check DIR | h1 PAIRS | probe DIR | dwg-check DIR | dwg-entities FILE | dwg-draw FILE [--container] | dwg-draw-compare DWG DXF | dwg-strict [--detail] FILE... | dwg-coverage FILE... | dwg-handles FILE KIND | dwg-xrecord-ends FILE... | dwg-ends KIND PLANT FILE... | referee DIR | speed N...".into())
         }
     };
     match r {

@@ -39,6 +39,8 @@ pub struct ReadOut {
 pub const PAGE_MAX: usize = 500;
 /// A find's page when `--limit` isn't given.
 pub const PAGE_DEFAULT: usize = 100;
+/// The most matches a find with `--all` returns: as many addresses as one edit takes.
+pub const FIND_ALL_MAX: usize = 10_000;
 /// How many expansions the nested insert counts may make before they stop (and say so).
 pub const NESTED_VISITS_MAX: u64 = 10_000_000;
 
@@ -502,32 +504,112 @@ fn owner_word(doc: &Doc, i: usize) -> Value {
     }
 }
 
-/// The page of `matches` after `after` (an address), at most `limit`; and whether more remain.
-fn page(
-    doc: &Doc,
-    matches: &[usize],
-    after: Option<&str>,
-    limit: usize,
-) -> Result<(Vec<usize>, bool), CadError> {
-    let start = match after {
-        None => 0,
-        Some(a) => {
-            let at = matches
-                .iter()
-                .position(|&i| doc.entity_address(i).eq_ignore_ascii_case(a))
-                .ok_or_else(|| {
-                    CadError::new(
-                        crate::error::NOT_FOUND,
-                        format!("--after {a}: that entity isn't among the matches in this version"),
-                        "run the find again without --after",
-                    )
-                })?;
-            at + 1
-        }
+/// Where a row comes in a find, and so where a page starts: what its address names, ordered.
+/// `@h:X` is `(0, X, 0)`; an attribute without a handle, `@h:I/K` (its reference's handle and
+/// its place there), is `(1, I, K − 1)`; and without handles, `#N` is `(2, N − 1, 0)` and
+/// `#N/K` is `(2, N − 1, K)`. So rows come in handle order, those without a handle last.
+type Place = (u8, u64, u64);
+
+/// Entity `i`'s place.
+fn entity_place(doc: &Doc, i: usize) -> Place {
+    match doc.entities[i].handle {
+        Some(h) => (0, h, 0),
+        None => (2, i as u64, 0),
+    }
+}
+
+/// The place of attribute `k` of reference `i`.
+fn attrib_place(doc: &Doc, i: usize, k: usize) -> Place {
+    let e = &doc.entities[i];
+    let own = e.extra.as_ref().and_then(|x| x.attribs[k].handle);
+    match (own, e.handle) {
+        (Some(h), _) => (0, h, 0),
+        (None, Some(h)) => (1, h, k as u64),
+        (None, None) => (2, i as u64, k as u64 + 1),
+    }
+}
+
+/// The place `--after ADDR` starts past. A position, not a lookup: what it names needn't be
+/// there any more (another writer may have deleted it, or moved it out of the filter).
+fn after_place(sp: &Spec, a: &str) -> Result<Place, CadError> {
+    let bad = || {
+        args::usage(
+            sp,
+            format!("--after {a}: an address, @h:HANDLE, #N, or an attribute's ADDR/K"),
+        )
     };
-    let rest = &matches[start.min(matches.len())..];
-    let take: Vec<usize> = rest.iter().take(limit).copied().collect();
-    Ok((take, rest.len() > limit))
+    let (head, nth) = match a.split_once('/') {
+        Some((h, k)) => {
+            let k = k.parse::<u64>().ok().filter(|&k| k >= 1).ok_or_else(bad)?;
+            (h, Some(k))
+        }
+        None => (a, None),
+    };
+    let handle = head
+        .get(..3)
+        .filter(|p| p.eq_ignore_ascii_case("@h:"))
+        .and_then(|_| crate::handle::parse(&head.as_bytes()[3..]));
+    let place = head
+        .strip_prefix('#')
+        .and_then(|n| n.parse::<u64>().ok())
+        .filter(|&n| n >= 1);
+    match (handle, place, nth) {
+        (Some(h), _, None) => Ok((0, h, 0)),
+        (Some(h), _, Some(k)) => Ok((1, h, k - 1)),
+        (None, Some(n), k) => Ok((2, n - 1, k.unwrap_or(0))),
+        _ => Err(bad()),
+    }
+}
+
+/// The page a find returns, in [`Place`] order, and whether more remain: the rows past
+/// `--after`, at most `--limit`; or with `--all` every one, refused past [`FIND_ALL_MAX`]
+/// (`CAD-E014`).
+fn page<T>(
+    sp: &Spec,
+    a: &args::Args,
+    mut rows: Vec<(Place, T)>,
+) -> Result<(Vec<T>, bool), CadError> {
+    if !mutant::active("FileOrderPaging") {
+        rows.sort_by_key(|r| r.0);
+    }
+    if a.has("--all") {
+        if a.get("--after").is_some() || a.get("--limit").is_some() {
+            return Err(args::usage(
+                sp,
+                "--all gives every match, so it takes no --after or --limit",
+            ));
+        }
+        if rows.len() > FIND_ALL_MAX {
+            if !mutant::active("AllCapsSilently") {
+                return Err(CadError::new(
+                    crate::error::FIND_TOO_MANY,
+                    format!(
+                        "{} matches: --all returns at most {FIND_ALL_MAX}",
+                        rows.len()
+                    ),
+                    "narrow with --layer, --kind or --window, or page with --limit and --after",
+                ));
+            }
+            rows.truncate(FIND_ALL_MAX);
+        }
+        return Ok((rows.into_iter().map(|r| r.1).collect(), false));
+    }
+    let limit = parse_limit(sp, a.get("--limit"), PAGE_DEFAULT, PAGE_MAX)?;
+    if let Some(x) = a.get("--after") {
+        let past = after_place(sp, x)?;
+        if mutant::active("AfterLooksUp") && !rows.iter().any(|r| r.0 == past) {
+            // the old cursor: the anchor had to be among this version's matches
+            return Err(CadError::new(
+                crate::error::NOT_FOUND,
+                format!("--after {x}: that isn't among the matches in this version"),
+                "run the find again without --after",
+            ));
+        }
+        let inclusive = mutant::active("AfterInclusive");
+        rows.retain(|r| r.0 > past || (inclusive && r.0 == past));
+    }
+    let more = rows.len() > limit;
+    Ok((rows.into_iter().take(limit).map(|r| r.1).collect(), more))
 }
 
 const ENTITY_FIND: Spec = Spec {
@@ -544,13 +626,15 @@ const ENTITY_FIND: Spec = Spec {
         "--after",
         "--limit",
     ],
-    bare: &[],
+    bare: &["--all"],
     words: false,
 };
 
 /// `entity find [--layer L] [--kind K] [--in model|paper|all|ADDR] [--window x0,y0,x1,y1 |
-/// --crossing x0,y0,x1,y1] [--after ADDR] [--limit N]`. A window takes what lies wholly inside;
-/// a crossing what touches. With no filter it is refused: a find never returns everything.
+/// --crossing x0,y0,x1,y1] [--after ADDR] [--limit N] | [--all]`. A window takes what lies wholly
+/// inside; a crossing what touches. With no filter it is refused: a find never returns
+/// everything. Rows come in handle order, those without a handle last; `--after` is a place,
+/// not a lookup; `--all` gives one version's every match. Every find pages so.
 pub fn entity_find(doc: &Doc, a: &[&str]) -> Result<ReadOut, CadError> {
     let sp = &ENTITY_FIND;
     let args = sp.parse(a)?;
@@ -572,18 +656,64 @@ pub fn entity_find(doc: &Doc, a: &[&str]) -> Result<ReadOut, CadError> {
             "entity find needs a filter: it never lists everything",
         ));
     }
+    let matches = select(doc, sp, &args, [0.0, 0.0])?;
+    let placed = matches.iter().map(|&i| (entity_place(doc, i), i));
+    let (rows_i, more) = page(sp, &args, placed.collect())?;
+    let mut out = String::new();
+    let mut rows = Vec::new();
+    for &i in &rows_i {
+        let e = &doc.entities[i];
+        let address = doc.entity_address(i);
+        out.push_str(&format!(
+            "{address}\t{}\t{}\t{}\n",
+            e.kind,
+            e.layer,
+            e.bbox
+                .map(crate::geom::box_text)
+                .unwrap_or_else(|| "-".into())
+        ));
+        rows.push(Value::obj([
+            ("address", Value::from(address.as_str())),
+            ("kind", Value::from(&*e.kind)),
+            ("layer", Value::from(&*e.layer)),
+            ("owner", owner_word(doc, i)),
+            ("bbox", e.bbox.map_or(Value::Null, bx)),
+            ("bbox_q", Value::from(e.bbox_q.word())),
+        ]));
+    }
+    let next = more.then(|| args.with_after(&doc.entity_address(*rows_i.last().expect("a page"))));
+    Ok(ReadOut {
+        stdout: out,
+        data: find_data(doc, rows, matches.len(), args.has("--all")),
+        spec: ("cad.entity-find", 1),
+        next,
+    })
+}
+
+/// The entities a selector names: `--window x0,y0,x1,y1` (wholly inside) or `--crossing
+/// x0,y0,x1,y1` (touching), `--layer L`, `--kind K`, `--in model|paper|all|ADDR`, `--ltype T`,
+/// `--inside ADDR` and `--crosses ADDR`, each as the verb's own flags parsed it, the boxes moved
+/// by `offset` (a call's origin). In entity order. `entity find` and a selector delete both
+/// resolve through it, so for the same filters they name the same entities.
+pub fn select(
+    doc: &Doc,
+    sp: &Spec,
+    args: &args::Args,
+    offset: [f64; 2],
+) -> Result<Vec<usize>, CadError> {
     if args.get("--window").is_some() && args.get("--crossing").is_some() {
         return Err(args::usage(sp, "--window and --crossing: one of them"));
     }
+    let [ox, oy] = offset;
+    let moved = |[x0, y0, x1, y1]: [f64; 4]| [x0 + ox, y0 + oy, x1 + ox, y1 + oy];
     let window = args
         .get("--window")
-        .map(|v| parse_box(sp, "--window", v))
+        .map(|v| parse_box(sp, "--window", v).map(moved))
         .transpose()?;
     let crossing = args
         .get("--crossing")
-        .map(|v| parse_box(sp, "--crossing", v))
+        .map(|v| parse_box(sp, "--crossing", v).map(moved))
         .transpose()?;
-    let limit = parse_limit(sp, args.get("--limit"), PAGE_DEFAULT, PAGE_MAX)?;
     let sc = scope(doc, sp, args.get("--in"), Scope::Model)?;
     let layer = args.get("--layer");
     let kind = args.get("--kind");
@@ -597,7 +727,7 @@ pub fn entity_find(doc: &Doc, a: &[&str]) -> Result<ReadOut, CadError> {
         .map(|a| boundary(doc, sp, a))
         .transpose()?;
     let window_as_crossing = mutant::active("WindowAsCrossing");
-    let matches: Vec<usize> = (0..doc.entities.len())
+    let matches = (0..doc.entities.len())
         .filter(|&i| {
             let e = &doc.entities[i];
             in_scope(doc, &sc, i)
@@ -622,43 +752,7 @@ pub fn entity_find(doc: &Doc, a: &[&str]) -> Result<ReadOut, CadError> {
                     .is_none_or(|(p, poly)| *p != i && relate(doc, i, poly) == Relation::Crosses)
         })
         .collect();
-    let (rows_i, more) = page(doc, &matches, args.get("--after"), limit)?;
-    let mut out = String::new();
-    let mut rows = Vec::new();
-    for &i in &rows_i {
-        let e = &doc.entities[i];
-        let address = doc.entity_address(i);
-        out.push_str(&format!(
-            "{address}\t{}\t{}\t{}\n",
-            e.kind,
-            e.layer,
-            e.bbox
-                .map(crate::geom::box_text)
-                .unwrap_or_else(|| "-".into())
-        ));
-        rows.push(Value::obj([
-            ("address", Value::from(address.as_str())),
-            ("kind", Value::from(&*e.kind)),
-            ("layer", Value::from(&*e.layer)),
-            ("owner", owner_word(doc, i)),
-            ("bbox", e.bbox.map_or(Value::Null, bx)),
-            ("bbox_q", Value::from(e.bbox_q.word())),
-        ]));
-    }
-    let next = more.then(|| args.with_after(&doc.entity_address(*rows_i.last().expect("a page"))));
-    if let Some(n) = &next {
-        out.push_str(&format!("next: entity find {}\n", n.join(" ")));
-    }
-    Ok(ReadOut {
-        stdout: out,
-        data: Value::obj([
-            ("units", units_of(doc)),
-            ("rows", Value::List(rows)),
-            ("total", Value::from(matches.len())),
-        ]),
-        spec: ("cad.entity-find", 1),
-        next,
-    })
+    Ok(matches)
 }
 
 const TEXT_FIND: Spec = Spec {
@@ -672,7 +766,7 @@ const TEXT_FIND: Spec = Spec {
         "--after",
         "--limit",
     ],
-    bare: &["--case"],
+    bare: &["--case", "--all"],
     words: false,
 };
 
@@ -680,8 +774,8 @@ const TEXT_FIND: Spec = Spec {
 pub const TEXT_ROW_MAX: usize = 200;
 
 /// `text find --contains S [--layer L] [--in model|paper|all|ADDR] [--case] [--after ADDR]
-/// [--limit N]`: entities whose text holds `S`, case-insensitive unless `--case`; everywhere
-/// unless `--in`.
+/// [--limit N] | [--all]`: entities whose text holds `S`, case-insensitive unless `--case`;
+/// everywhere unless `--in`.
 pub fn text_find(doc: &Doc, a: &[&str]) -> Result<ReadOut, CadError> {
     let sp = &TEXT_FIND;
     let args = sp.parse(a)?;
@@ -696,7 +790,6 @@ pub fn text_find(doc: &Doc, a: &[&str]) -> Result<ReadOut, CadError> {
     };
     let case = args.has("--case");
     let low = needle.to_lowercase();
-    let limit = parse_limit(sp, args.get("--limit"), PAGE_DEFAULT, PAGE_MAX)?;
     let sc = scope(doc, sp, args.get("--in"), Scope::All)?;
     let layer = args.get("--layer");
     let near = match (args.get("--near"), args.get("--within")) {
@@ -737,7 +830,8 @@ pub fn text_find(doc: &Doc, a: &[&str]) -> Result<ReadOut, CadError> {
                 })
         })
         .collect();
-    let (rows_i, more) = page(doc, &matches, args.get("--after"), limit)?;
+    let placed = matches.iter().map(|&i| (entity_place(doc, i), i));
+    let (rows_i, more) = page(sp, &args, placed.collect())?;
     let mut out = String::new();
     let mut rows = Vec::new();
     for &i in &rows_i {
@@ -760,19 +854,26 @@ pub fn text_find(doc: &Doc, a: &[&str]) -> Result<ReadOut, CadError> {
         ]));
     }
     let next = more.then(|| args.with_after(&doc.entity_address(*rows_i.last().expect("a page"))));
-    if let Some(n) = &next {
-        out.push_str(&format!("next: text find {}\n", n.join(" ")));
-    }
     Ok(ReadOut {
         stdout: out,
-        data: Value::obj([
-            ("units", units_of(doc)),
-            ("rows", Value::List(rows)),
-            ("total", Value::from(matches.len())),
-        ]),
+        data: find_data(doc, rows, matches.len(), args.has("--all")),
         spec: ("cad.text-find", 1),
         next,
     })
+}
+
+/// A find's data: the units, the rows and how many matched; and `all` when `--all` gave every
+/// match.
+fn find_data(doc: &Doc, rows: Vec<Value>, total: usize, all: bool) -> Value {
+    let mut v = vec![
+        ("units".to_owned(), units_of(doc)),
+        ("rows".to_owned(), Value::List(rows)),
+        ("total".to_owned(), Value::from(total)),
+    ];
+    if all {
+        v.push(("all".to_owned(), Value::Bool(true)));
+    }
+    Value::Obj(v)
 }
 
 /// A number in a row, as text: the shortest form that reads back the same.
@@ -924,15 +1025,16 @@ pub fn ltype_eff(doc: &Doc, i: usize) -> String {
 const ATTRIB_FIND: Spec = Spec {
     verb: "attrib find",
     valued: &["--tag", "--value", "--block", "--in", "--after", "--limit"],
-    bare: &[],
+    bare: &["--all"],
     words: false,
 };
 
 /// `attrib find [--tag T] [--value V] [--block NAME] [--in model|paper|all|ADDR] [--after
-/// ADDR] [--limit N]`: block references' attributes, typed: the tag and the block name match
-/// without case, the value exactly. Each row's address is the attribute's own handle. A
-/// reference drawn through a dynamic block's anonymous block goes by the dynamic block's name
-/// (`block`), the anonymous one beside it (`anon_block`); `--block` matches either.
+/// ADDR] [--limit N] | [--all]`: block references' attributes, typed: the tag and the block
+/// name match without case, the value exactly. Each row's address is the attribute's own
+/// handle. A reference drawn through a dynamic block's anonymous block goes by the dynamic
+/// block's name (`block`), the anonymous one beside it (`anon_block`); `--block` matches
+/// either.
 pub fn attrib_find(doc: &Doc, a: &[&str]) -> Result<ReadOut, CadError> {
     let sp = &ATTRIB_FIND;
     let args = sp.parse(a)?;
@@ -945,7 +1047,6 @@ pub fn attrib_find(doc: &Doc, a: &[&str]) -> Result<ReadOut, CadError> {
             "attrib find needs --tag, --value or --block",
         ));
     }
-    let limit = parse_limit(sp, args.get("--limit"), PAGE_DEFAULT, PAGE_MAX)?;
     let sc = scope(doc, sp, args.get("--in"), Scope::All)?;
     let (tag, value, block) = (args.get("--tag"), args.get("--value"), args.get("--block"));
     let mut hits: Vec<(usize, usize)> = Vec::new();
@@ -975,25 +1076,8 @@ pub fn attrib_find(doc: &Doc, a: &[&str]) -> Result<ReadOut, CadError> {
             .map(crate::handle::key)
             .unwrap_or_else(|| format!("{}/{}", doc.entity_address(i), k + 1))
     };
-    let start = match args.get("--after") {
-        None => 0,
-        Some(a) => {
-            hits.iter()
-                .position(|h| addr(*h).eq_ignore_ascii_case(a))
-                .ok_or_else(|| {
-                    CadError::new(
-                        crate::error::NOT_FOUND,
-                        format!(
-                            "--after {a}: that attribute isn't among the matches in this version"
-                        ),
-                        "run the find again without --after",
-                    )
-                })?
-                + 1
-        }
-    };
-    let page_hits: Vec<(usize, usize)> = hits.iter().skip(start).take(limit).copied().collect();
-    let more = hits.len() > start + page_hits.len();
+    let placed = hits.iter().map(|&h| (attrib_place(doc, h.0, h.1), h));
+    let (page_hits, more) = page(sp, &args, placed.collect())?;
     let mut out = String::new();
     let mut rows = Vec::new();
     for &(i, k) in &page_hits {
@@ -1023,16 +1107,9 @@ pub fn attrib_find(doc: &Doc, a: &[&str]) -> Result<ReadOut, CadError> {
         ]));
     }
     let next = more.then(|| args.with_after(&addr(*page_hits.last().expect("a page"))));
-    if let Some(n) = &next {
-        out.push_str(&format!("next: attrib find {}\n", n.join(" ")));
-    }
     Ok(ReadOut {
         stdout: out,
-        data: Value::obj([
-            ("units", units_of(doc)),
-            ("rows", Value::List(rows)),
-            ("total", Value::from(hits.len())),
-        ]),
+        data: find_data(doc, rows, hits.len(), args.has("--all")),
         spec: ("cad.attrib-find", 1),
         next,
     })

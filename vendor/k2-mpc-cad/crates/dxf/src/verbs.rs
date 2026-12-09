@@ -403,7 +403,7 @@ pub fn check(s: &Structure<'_>, doc: &Doc, a: &[&str]) -> Result<ReadOut, CadErr
             "info",
             "dxf.check.unitless",
             At::None,
-            "the drawing states no units: geometry edits will need --unit drawing".into(),
+            "the drawing states no units: geometry edits take drawing units".into(),
             None,
         );
     }

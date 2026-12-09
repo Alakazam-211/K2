@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="450" height="311" viewBox="0 0 450 311">
+<rect x="0" y="0" width="450" height="311" fill="#141414"/>
+<path d="M 62.44 248.22 L 248.22 248.22 L 248.22 108.89 L 62.44 108.89 L 62.44 248.22 Z" fill="none" stroke="#ff0000" stroke-width="1"/>
+<path d="M 294.67 248.22 L 294.67 201.78 L 271.44 201.78 L 271.44 248.22 L 294.67 248.22 Z" fill="none" stroke="#ffffff" stroke-width="1"/>
+<path d="M 150.69 248.22 A 41.80 41.80 0 0 0 108.89 206.42" fill="none" stroke="#00ffff" stroke-width="1"/>
+<path d="M 108.89 248.22 L 108.89 206.42" fill="none" stroke="#00ffff" stroke-width="1"/>
+<path d="M 201.78 71.73 A 37.16 37.16 0 0 0 164.62 108.89" fill="none" stroke="#00ffff" stroke-width="1"/>
+<path d="M 201.78 108.89 L 201.78 71.73" fill="none" stroke="#00ffff" stroke-width="1"/>
+<path d="M 294.67 201.78 L 294.67 62.44 L 248.22 62.44 L 248.22 201.78 L 294.67 201.78 Z" fill="none" stroke="#00ff00" stroke-width="1"/>
+<path d="M 294.67 173.91 L 248.22 173.91" fill="none" stroke="#00ff00" stroke-width="1"/>
+<path d="M 294.67 146.04 L 248.22 146.04" fill="none" stroke="#00ff00" stroke-width="1"/>
+<path d="M 294.67 118.18 L 248.22 118.18" fill="none" stroke="#00ff00" stroke-width="1"/>
+<path d="M 294.67 90.31 L 248.22 90.31" fill="none" stroke="#00ff00" stroke-width="1"/>
+<path d="M 271.44 201.78 L 271.44 62.44" fill="none" stroke="#00ff00" stroke-width="1"/>
+<path d="M 265.64 74.06 L 271.44 62.44 L 277.25 74.06" fill="none" stroke="#00ff00" stroke-width="1"/>
+<path d="M 62.44 76.38 L 201.78 76.38 L 201.78 48.51 L 62.44 48.51 L 62.44 76.38 Z" fill="none" stroke="#ffffff" stroke-width="1"/>
+<path d="M 108.89 76.38 L 108.89 48.51" fill="none" stroke="#ffffff" stroke-width="1"/>
+<path d="M 155.33 76.38 L 155.33 48.51" fill="none" stroke="#ffffff" stroke-width="1"/>
+<!-- drawn 16; not drawn by this renderer: none -->
+</svg>

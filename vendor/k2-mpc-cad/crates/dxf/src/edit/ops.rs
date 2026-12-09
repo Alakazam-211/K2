@@ -4,6 +4,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use k2_mpc_cad_model::args::{self, Spec};
+use k2_mpc_cad_model::reads;
 use k2_mpc_cad_model::BlockKind;
 
 use super::check::{Intent, Want};
@@ -11,7 +12,7 @@ use super::write::Writer;
 use super::{encode_text, num, rules, Cx, Out, EDIT_MAX, OWNED_MAX, VERTICES_MAX};
 use crate::error::{
     CadError, AMBIGUOUS, ATTRIB_DRIVEN, ATTRIB_MISSING, EDIT_TOO_MANY, HANDLES_OFF,
-    IN_BLOCK_DEFINITION, NOT_EDITABLE, NOT_FOUND, REFERENCED, TABLE_ENTRY_MISSING,
+    IN_BLOCK_DEFINITION, NOT_EDITABLE, NOT_FOUND, REFERENCED, SELECTION_COUNT, TABLE_ENTRY_MISSING,
     VALUE_NOT_WRITABLE,
 };
 use crate::structure::{Structure, Unit};
@@ -394,12 +395,16 @@ pub(crate) fn attrib_set(
 
 const TEXT_SET: Spec = Spec {
     verb: "text set",
-    valued: &["--value"],
+    valued: &["--value", "--rotate"],
     bare: &[],
     words: true,
 };
 
-/// `text set @h:E --value S`: a single-line text's value (its `1` value line).
+/// `text set @h:E [--value S] [--rotate DEG]` (one at least): a single-line text's value (its
+/// `1` value line) and its angle (its `50`, absolute degrees counter-clockwise, put in [0,
+/// 360), written in after the value when it has none). Only `50` is written: the text turns
+/// about the point it is placed by. Aligned and fit text take their angle from their two
+/// points, and refuse `--rotate`.
 pub(crate) fn text_set(
     cx: &Cx<'_, '_>,
     w: &mut Writer<'_, '_>,
@@ -412,9 +417,15 @@ pub(crate) fn text_set(
     let [addr] = args.words.as_slice() else {
         return Err(args::usage(sp, "text set takes one text's address"));
     };
-    let value = args
-        .get("--value")
-        .ok_or_else(|| args::usage(sp, "text set needs --value"))?;
+    let (value, rotate) = (args.get("--value"), args.get("--rotate"));
+    if value.is_none() && rotate.is_none() {
+        return Err(args::usage(
+            sp,
+            "text set needs --value S, --rotate DEG or both",
+        ));
+    }
+    let bad = || args::usage(sp, "--rotate takes degrees");
+    let deg = rotate.map(|r| num::turn(r).ok_or_else(bad)).transpose()?;
     let s = cx.s;
     let i = cx.entity(addr)?;
     let kind = &*cx.doc.entities[i].kind;
@@ -430,26 +441,76 @@ pub(crate) fn text_set(
         ));
     }
     rules::entity(s, cx.doc, i)?;
-    let enc = encode_text(cx, value)?;
     let head = &s.entities[i].head;
-    match first(s, head, 1) {
-        Some(p) => w.set_value(p, &enc),
-        None => {
-            let at = first(s, head, 50)
-                .or_else(|| first(s, head, 41))
-                .or_else(|| first(s, head, 7))
-                .unwrap_or(head.end);
-            w.insert_before(at, &[(1, enc)]);
+    let h = cx.doc.entities[i].handle.unwrap_or(0);
+    if deg.is_some()
+        && matches!(int_of(s, head, 72), 3 | 5)
+        && !mutant::active("TextRotateIgnoresFit")
+    {
+        return Err(CadError::new(
+            NOT_EDITABLE,
+            format!("{addr} is aligned or fit text: its angle comes from its two points"),
+            format!("`entity rotate {addr} --by DEG --about x,y` turns it"),
+        ));
+    }
+    if let Some(value) = value {
+        let enc = encode_text(cx, value)?;
+        match first(s, head, 1) {
+            Some(p) => w.set_value(p, &enc),
+            None => {
+                let at = first(s, head, 50)
+                    .or_else(|| first(s, head, 41))
+                    .or_else(|| first(s, head, 7))
+                    .unwrap_or(head.end);
+                w.insert_before(at, &[(1, enc)]);
+            }
+        }
+        it.wants.push(Want::Text {
+            h,
+            value: value.to_owned(),
+        });
+    }
+    if let Some(d) = &deg {
+        let found = first(s, head, 50).filter(|_| !mutant::active("TextRotateAppends"));
+        match found {
+            Some(p) => {
+                let old = s.tok.value(p);
+                if num::parse(&String::from_utf8_lossy(old)) != num::parse(d) {
+                    let v = keep_spaces(old, d);
+                    w.set_value(p, &v);
+                    it.wants.push(Want::Pair {
+                        h,
+                        code: 50,
+                        nth: 0,
+                        value: v,
+                    });
+                }
+            }
+            // none: 0, so a 0 is no change
+            None if num::parse(d) != Some(0.0) || mutant::active("TextRotateAppends") => {
+                let at = super::xform::slot(s, head, 50, super::xform::order_of("TEXT"));
+                let nth = (head.first..at)
+                    .filter(|&p| s.tok.pairs[p].code == 50)
+                    .count();
+                let v = d.clone().into_bytes();
+                it.wants.push(Want::Pair {
+                    h,
+                    code: 50,
+                    nth,
+                    value: v.clone(),
+                });
+                w.insert_before(at, &[(50, v)]);
+            }
+            None => {}
         }
     }
-    let h = cx.doc.entities[i].handle.unwrap_or(0);
     it.changed.insert(h);
-    it.wants.push(Want::Text {
-        h,
-        value: value.to_owned(),
-    });
     out.word = "edited";
-    out.stdout = format!("set the text of {addr}");
+    out.stdout = match (value, &deg) {
+        (Some(_), Some(d)) => format!("set the text and the angle ({d}) of {addr}"),
+        (None, Some(d)) => format!("set the angle of {addr} to {d}"),
+        _ => format!("set the text of {addr}"),
+    };
     out.viewing = Some(handle::key(h));
     Ok(())
 }
@@ -567,7 +628,7 @@ pub(super) fn list(addrs: &[String]) -> String {
 
 const ENTITY_MOVE: Spec = Spec {
     verb: "entity move",
-    valued: &["--by", "--unit"],
+    valued: &["--by", "--unit", "--origin"],
     bare: &[],
     words: true,
 };
@@ -630,7 +691,16 @@ pub(crate) fn entity_move(
         args.get("--by")
             .ok_or_else(|| args::usage(sp, "entity move needs --by dx,dy"))?,
     )?;
-    cx.unit(args.get("--unit"), sp.verb)?;
+    out.unit = Some(cx.unit(args.get("--unit"))?);
+    out.origin = origin(sp, &args)?;
+    let by = match &out.origin {
+        // the plant: the delta taken past the origin, as a point is
+        Some(o) if mutant::active("OriginOnDelta") => {
+            let p = shift(Some(o), [by[0].clone(), by[1].clone(), "0.0".into()])?;
+            [p[0].clone(), p[1].clone()]
+        }
+        _ => by,
+    };
     let zero = |d: &str| num::parse(d) == Some(0.0);
     let s = cx.s;
     let mut idx = Vec::new();
@@ -702,7 +772,24 @@ pub(crate) fn entity_move(
 const ADD_LINE: Spec = Spec {
     verb: "entity add line",
     valued: &[
-        "--unit", "--layer", "--color", "--ltype", "--in", "--from", "--to",
+        "--unit", "--origin", "--layer", "--color", "--ltype", "--in", "--from", "--to",
+    ],
+    bare: &[],
+    words: true,
+};
+const ADD_CIRCLE: Spec = Spec {
+    verb: "entity add circle",
+    valued: &[
+        "--unit", "--origin", "--layer", "--color", "--ltype", "--in", "--center", "--radius",
+    ],
+    bare: &[],
+    words: true,
+};
+const ADD_ARC: Spec = Spec {
+    verb: "entity add arc",
+    valued: &[
+        "--unit", "--origin", "--layer", "--color", "--ltype", "--in", "--center", "--radius",
+        "--start", "--end",
     ],
     bare: &[],
     words: true,
@@ -710,7 +797,8 @@ const ADD_LINE: Spec = Spec {
 const ADD_POLYLINE: Spec = Spec {
     verb: "entity add polyline",
     valued: &[
-        "--unit", "--layer", "--color", "--ltype", "--in", "--points", "--bulges", "--width",
+        "--unit", "--origin", "--layer", "--color", "--ltype", "--in", "--points", "--bulges",
+        "--width",
     ],
     bare: &["--closed"],
     words: true,
@@ -718,8 +806,8 @@ const ADD_POLYLINE: Spec = Spec {
 const ADD_TEXT: Spec = Spec {
     verb: "entity add text",
     valued: &[
-        "--unit", "--layer", "--color", "--ltype", "--in", "--at", "--height", "--value",
-        "--rotate", "--style", "--align",
+        "--unit", "--origin", "--layer", "--color", "--ltype", "--in", "--at", "--height",
+        "--value", "--rotate", "--style", "--align",
     ],
     bare: &[],
     words: true,
@@ -741,6 +829,38 @@ pub(super) fn point(sp: &Spec, flag: &str, v: &str) -> Result<[String; 3], CadEr
 
 pub(super) fn number(sp: &Spec, flag: &str, v: &str) -> Result<f64, CadError> {
     num::parse(v).ok_or_else(|| args::usage(sp, format!("{flag} takes a number")))
+}
+
+/// The call's `--origin x,y`, when given. It is added to each point the call takes (`--from`,
+/// `--to`, `--center`, `--points`, `--at`, `--about`, `--hinge`), never to a delta (`--by`), a
+/// size or an angle: the file stores absolute coordinates, offset once.
+pub(super) fn origin(sp: &Spec, a: &args::Args) -> Result<Option<[String; 2]>, CadError> {
+    let Some(v) = a.get("--origin") else {
+        return Ok(None);
+    };
+    let [x, y, z] = point(sp, "--origin", v)?;
+    if z != "0.0" {
+        return Err(args::usage(sp, "--origin takes x,y"));
+    }
+    Ok(Some([x, y]))
+}
+
+/// Point `p` past the origin `o`, decimal on its numbers.
+pub(super) fn shift(o: Option<&[String; 2]>, p: [String; 3]) -> Result<[String; 3], CadError> {
+    let Some([ox, oy]) = o else {
+        return Ok(p);
+    };
+    let bad = || {
+        CadError::new(
+            VALUE_NOT_WRITABLE,
+            "a point past --origin isn't one the verb can write (not finite)",
+            "smaller numbers",
+        )
+    };
+    let [x, y, z] = p;
+    let x = num::add(&x, ox).ok_or_else(bad)?;
+    let y = num::add(&y, oy).ok_or_else(bad)?;
+    Ok([x, y, z])
 }
 
 /// Where a new entity goes: its owner's handle, the pair it goes before, and whether it is in the
@@ -822,6 +942,51 @@ pub(super) fn place(
     Ok((owner, def.first, false))
 }
 
+/// A new entity's place and display: its owner, whether it is in the active layout's part of
+/// the entities section (`67 1`), its layer and the display flags given.
+pub(super) struct New {
+    pub owner: u64,
+    pub paper: bool,
+    pub layer: String,
+    pub ltype: Option<String>,
+    pub color: Option<i64>,
+    pub rgb: Option<i64>,
+}
+
+impl New {
+    /// A new entity's pairs up to and with its subclass marker: its type, handle and owner, the
+    /// common subclass, its space, layer and the display flags given.
+    pub(super) fn head(
+        &self,
+        cx: &Cx<'_, '_>,
+        h: u64,
+        kind: &str,
+        sub: &str,
+    ) -> Vec<(i32, Vec<u8>)> {
+        let mut pairs: Vec<(i32, Vec<u8>)> = Vec::new();
+        let mut put = |c: i32, v: &[u8]| pairs.push((c, v.to_vec()));
+        put(0, kind.as_bytes());
+        put(5, cx.hex(h).as_bytes());
+        put(330, cx.hex(self.owner).as_bytes());
+        put(100, b"AcDbEntity");
+        if self.paper {
+            put(67, &cx.int(1));
+        }
+        put(8, self.layer.as_bytes());
+        if let Some(lt) = self.ltype.as_deref().filter(|lt| *lt != "ByLayer") {
+            put(6, lt.as_bytes());
+        }
+        if let Some(c) = self.color.filter(|c| *c != 256) {
+            put(62, &cx.int(c));
+        }
+        if let Some(rgb) = self.rgb {
+            put(420, &cx.int(rgb));
+        }
+        put(100, sub.as_bytes());
+        pairs
+    }
+}
+
 pub(crate) fn entity_add(
     cx: &Cx<'_, '_>,
     w: &mut Writer<'_, '_>,
@@ -836,13 +1001,18 @@ pub(crate) fn entity_add(
         .unwrap_or("");
     let sp = match kind_word {
         "line" => &ADD_LINE,
+        "circle" => &ADD_CIRCLE,
+        "arc" => &ADD_ARC,
         "polyline" => &ADD_POLYLINE,
         "text" => &ADD_TEXT,
+        "rect" => &super::prim::ADD_RECT,
+        "door" => &super::prim::ADD_DOOR,
+        "stair" => &super::prim::ADD_STAIR,
         _ => {
             return Err(CadError::new(
                 crate::error::USAGE,
-                "entity add takes line, polyline or text first",
-                "entity add line --from x,y --to x,y --unit U",
+                "entity add takes line, circle, arc, polyline, text, rect, door or stair first",
+                "entity add line --from x,y --to x,y",
             ))
         }
     };
@@ -850,7 +1020,9 @@ pub(crate) fn entity_add(
     if args.words.len() != 1 {
         return Err(args::usage(sp, format!("{} takes no other words", sp.verb)));
     }
-    cx.unit(args.get("--unit"), sp.verb)?;
+    out.unit = Some(cx.unit(args.get("--unit"))?);
+    let o = origin(sp, &args)?;
+    out.origin = o.clone();
     let s = cx.s;
     let pr = props(cx, sp, &args)?;
     let layer = match pr.layer {
@@ -866,36 +1038,27 @@ pub(crate) fn entity_add(
         }
     };
     let (owner, before, paper) = place(cx, sp, args.get("--in"))?;
+    let nw = New {
+        owner,
+        paper,
+        layer,
+        ltype: pr.ltype,
+        color: pr.color,
+        rgb: pr.rgb,
+    };
+    if matches!(kind_word, "rect" | "door" | "stair") {
+        return super::prim::add(cx, w, it, out, sp, &args, &nw, before);
+    }
     let h = cx.hmax + 1;
-    let mut pairs: Vec<(i32, Vec<u8>)> = Vec::new();
-    let mut put = |c: i32, v: &[u8]| pairs.push((c, v.to_vec()));
     let (kind, sub) = match kind_word {
         "line" => ("LINE", "AcDbLine"),
+        "circle" => ("CIRCLE", "AcDbCircle"),
+        "arc" => ("ARC", "AcDbCircle"),
         "polyline" => ("LWPOLYLINE", "AcDbPolyline"),
         _ => ("TEXT", "AcDbText"),
     };
-    put(0, kind.as_bytes());
-    put(5, cx.hex(h).as_bytes());
-    put(330, cx.hex(owner).as_bytes());
-    put(100, b"AcDbEntity");
-    if paper {
-        put(67, &cx.int(1));
-    }
-    put(8, layer.as_bytes());
-    if let Some(lt) = &pr.ltype {
-        if lt != "ByLayer" {
-            put(6, lt.as_bytes());
-        }
-    }
-    if let Some(c) = pr.color {
-        if c != 256 {
-            put(62, &cx.int(c));
-        }
-    }
-    if let Some(rgb) = pr.rgb {
-        put(420, &cx.int(rgb));
-    }
-    put(100, sub.as_bytes());
+    let mut pairs = nw.head(cx, h, kind, sub);
+    let mut put = |c: i32, v: &[u8]| pairs.push((c, v.to_vec()));
     let mut text_value = None;
     match kind {
         "LINE" => {
@@ -905,16 +1068,58 @@ pub(crate) fn entity_add(
                 args.get("--from")
                     .ok_or_else(|| args::usage(sp, "entity add line needs --from x,y"))?,
             )?;
+            let from = shift(o.as_ref(), from)?;
             let to = point(
                 sp,
                 "--to",
                 args.get("--to")
                     .ok_or_else(|| args::usage(sp, "entity add line needs --to x,y"))?,
             )?;
+            let to = shift(o.as_ref(), to)?;
             for (k, p) in [(10, &from), (11, &to)] {
                 put(k, p[0].as_bytes());
                 put(k + 10, p[1].as_bytes());
                 put(k + 20, p[2].as_bytes());
+            }
+        }
+        "CIRCLE" | "ARC" => {
+            let c = point(
+                sp,
+                "--center",
+                args.get("--center")
+                    .ok_or_else(|| args::usage(sp, format!("{} needs --center x,y", sp.verb)))?,
+            )?;
+            let c = shift(o.as_ref(), c)?;
+            let r = number(
+                sp,
+                "--radius",
+                args.get("--radius")
+                    .ok_or_else(|| args::usage(sp, format!("{} needs --radius R", sp.verb)))?,
+            )?;
+            if !(r > 0.0 && r.is_finite()) {
+                return Err(args::usage(sp, "--radius takes a number above 0"));
+            }
+            put(10, c[0].as_bytes());
+            put(20, c[1].as_bytes());
+            put(30, c[2].as_bytes());
+            put(40, num::fmt_f64(r).as_bytes());
+            if kind == "ARC" {
+                // degrees, counter-clockwise from the start angle to the end angle
+                let angle = |flag: &str| -> Result<f64, CadError> {
+                    let v = args.get(flag).ok_or_else(|| {
+                        args::usage(sp, format!("entity add arc needs {flag} DEG"))
+                    })?;
+                    let a = number(sp, flag, v)?;
+                    if a.is_finite() {
+                        Ok(a)
+                    } else {
+                        Err(args::usage(sp, format!("{flag} takes a number")))
+                    }
+                };
+                let (a0, a1) = (angle("--start")?, angle("--end")?);
+                put(100, b"AcDbArc");
+                put(50, num::fmt_f64(a0).as_bytes());
+                put(51, num::fmt_f64(a1).as_bytes());
             }
         }
         "LWPOLYLINE" => {
@@ -922,7 +1127,7 @@ pub(crate) fn entity_add(
                 .get("--points")
                 .ok_or_else(|| args::usage(sp, "entity add polyline needs --points x,y;x,y;…"))?
                 .split(';')
-                .map(|p| point(sp, "--points", p))
+                .map(|p| shift(o.as_ref(), point(sp, "--points", p)?))
                 .collect::<Result<_, _>>()?;
             if pts.len() < 2 || pts.len() > VERTICES_MAX {
                 return Err(args::usage(
@@ -966,6 +1171,7 @@ pub(crate) fn entity_add(
                 args.get("--at")
                     .ok_or_else(|| args::usage(sp, "entity add text needs --at x,y"))?,
             )?;
+            let at = shift(o.as_ref(), at)?;
             let height = number(
                 sp,
                 "--height",
@@ -1036,7 +1242,7 @@ pub(crate) fn entity_add(
     }
     it.wants.push(Want::Layer {
         h,
-        name: layer.clone(),
+        name: nw.layer.clone(),
     });
     it.created.insert(h);
     raise_seed(cx, w, it, out, h);
@@ -1115,10 +1321,93 @@ pub(super) fn raise_seed(
 
 const ENTITY_DELETE: Spec = Spec {
     verb: "entity delete",
-    valued: &[],
-    bare: &[],
+    valued: &[
+        "--window",
+        "--crossing",
+        "--layer",
+        "--kind",
+        "--in",
+        "--count",
+        "--origin",
+    ],
+    bare: &["--mine"],
     words: true,
 };
+
+/// The flags that make a delete a selector delete.
+const SELECTOR: [&str; 5] = ["--window", "--crossing", "--layer", "--kind", "--in"];
+
+/// What a delete names: its addresses, or what its selector matches on the version planned,
+/// resolved once through the function `entity find` uses, kept to the caller's own with `--mine`,
+/// and exactly `--count` of them.
+fn targets(cx: &Cx<'_, '_>, sp: &Spec, a: &args::Args) -> Result<Vec<String>, CadError> {
+    let count = match a.get("--count") {
+        None => None,
+        Some(v) => match v.parse::<usize>() {
+            Ok(n) if n >= 1 => Some(n),
+            _ => return Err(args::usage(sp, "--count takes a whole number, 1 or more")),
+        },
+    };
+    if !SELECTOR.iter().any(|f| a.get(f).is_some()) {
+        if a.has("--mine") {
+            return Err(args::usage(sp, "--mine keeps a selector's own entities"));
+        }
+        if a.get("--origin").is_some() {
+            return Err(args::usage(sp, "--origin moves a selector's box"));
+        }
+        let addrs = addresses(sp, &a.words)?;
+        return counted(count, addrs);
+    }
+    if !a.words.is_empty() {
+        return Err(args::usage(sp, "addresses or a selector, not both"));
+    }
+    if a.get("--window").is_none() && a.get("--crossing").is_none() {
+        return Err(args::usage(
+            sp,
+            "a selector delete needs --window or --crossing",
+        ));
+    }
+    let Some(n) = count else {
+        let why = "a selector delete needs --count N, the number it should match";
+        return Err(args::usage(sp, why));
+    };
+    let offset = match origin(sp, a)? {
+        Some([x, y]) => [number(sp, "--origin", &x)?, number(sp, "--origin", &y)?],
+        None => [0.0, 0.0],
+    };
+    let matched = reads::select(cx.doc, sp, a, offset)?;
+    let mut addrs: Vec<String> = matched.iter().map(|&i| cx.doc.entity_address(i)).collect();
+    if a.has("--mine") {
+        let Some(h) = cx.history else {
+            let why = "--mine needs the drawing's history: run it in a session";
+            return Err(args::usage(sp, why));
+        };
+        if !mutant::active("MineIgnored") {
+            addrs.retain(|x| h.mine(x) == Some(true));
+        }
+    }
+    counted(Some(n), addrs)
+}
+
+/// The addresses, when there are as many as `--count` says (none said: any number).
+fn counted(count: Option<usize>, addrs: Vec<String>) -> Result<Vec<String>, CadError> {
+    match count {
+        Some(n) if n != addrs.len() && !mutant::active("CountUnchecked") => Err(CadError::new(
+            SELECTION_COUNT,
+            format!("expected {n}, matched {}", addrs.len()),
+            "the same call with --dry-run lists what it matches now",
+        )),
+        _ if addrs.len() > EDIT_MAX => Err(CadError::new(
+            EDIT_TOO_MANY,
+            format!(
+                "{} entities, over the {EDIT_MAX} one call may change",
+                addrs.len()
+            ),
+            "narrow the selector",
+        )),
+        _ => Ok(addrs),
+    }
+}
 
 /// What unit a pair is in, for a delete's referrers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1138,7 +1427,7 @@ pub(crate) fn entity_delete(
 ) -> Result<(), CadError> {
     let sp = &ENTITY_DELETE;
     let args = sp.parse(a)?;
-    let addrs = addresses(sp, &args.words)?;
+    let addrs = targets(cx, sp, &args)?;
     let s = cx.s;
     let mut idx = Vec::new();
     for addr in &addrs {

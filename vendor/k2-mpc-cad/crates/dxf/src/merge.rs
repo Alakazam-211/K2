@@ -747,6 +747,123 @@ impl<'a, 'b> Merger<'a, 'b> {
         self.applied += 1;
     }
 
+    /// Both sides changed one layer: by its facts, as an entity merges by its fields. Its name,
+    /// colour (number and true colour), on or off, frozen, locked, its other flags, linetype,
+    /// lineweight and plot switch are facts apart, so two changes to different facts both land
+    /// and two different changes to one fact are a conflict naming it. A rename, and a true
+    /// colour, change the layer as a whole (as `--base` reads a node's new name and content):
+    /// beside any other change to the layer they overlap. Anything else in the record ours
+    /// changed overlaps too. Ours' facts are written into theirs' value lines; a fact theirs
+    /// doesn't write at all is never guessed into place (the layer overlaps).
+    fn merge_layer(&mut self, k: &Key, bu: &U, ou: &U, tu: &U) {
+        let (Some(fb), Some(fo), Some(ft)) = (
+            layer_facts(self.b, bu),
+            layer_facts(self.o, ou),
+            layer_facts(self.t, tu),
+        ) else {
+            self.conflict(k, "whole", "changed".into(), "changed otherwise".into());
+            return;
+        };
+        let names = [
+            "name", "color", "on", "frozen", "locked", "flags", "ltype", "lw", "plot", "content",
+        ];
+        let renamed = fo.get(0) != fb.get(0) || ft.get(0) != fb.get(0);
+        let mut merged: Vec<Fact> = Vec::with_capacity(names.len());
+        let mut clash = false;
+        for (i, f) in names.iter().enumerate() {
+            let (b, o, t) = (fb.get(i), fo.get(i), ft.get(i));
+            let (oc, tc) = (o != b, t != b);
+            if oc && tc && o != t {
+                clash = true;
+                self.conflict(k, f, o.show(), t.show());
+            }
+            merged.push(if oc { o } else { t });
+        }
+        if clash {
+            return;
+        }
+        let ours_any = (0..names.len()).any(|i| fo.get(i) != fb.get(i));
+        let theirs_any = (0..names.len()).any(|i| ft.get(i) != fb.get(i));
+        if renamed && ours_any && theirs_any {
+            self.conflict(k, "name", fo.get(0).show(), ft.get(0).show());
+            return;
+        }
+        // a true colour is the layer's content, as `--base` reads it: changed on one side, any
+        // change on the other overlaps
+        let true_colour = |f: &LayerFacts| match (f.get(1), fb.get(1)) {
+            (Fact::Color(_, r, c), Fact::Color(_, r0, c0)) => r != r0 || c != c0,
+            _ => false,
+        };
+        if (true_colour(&fo) || true_colour(&ft)) && ours_any && theirs_any {
+            self.conflict(k, "color", fo.get(1).show(), ft.get(1).show());
+            return;
+        }
+        if fo.get(9) != fb.get(9) {
+            // ours changed what this merge doesn't take apart: never spliced in by guess
+            self.conflict(k, "content", "changed".into(), "changed otherwise".into());
+            return;
+        }
+        // the merged layer's value lines, in theirs
+        let Fact::Color(mag, rgb, book) = &merged[1] else {
+            return;
+        };
+        let Fact::Flag(on) = merged[2] else { return };
+        let (Fact::Flag(frozen), Fact::Flag(locked), Fact::Int(other)) =
+            (&merged[3], &merged[4], &merged[5])
+        else {
+            return;
+        };
+        let color = mag.map(|m| if on { m } else { -m });
+        let flags = other.map(|x| (x & !5) | i64::from(*frozen) | (i64::from(*locked) << 2));
+        let mut want: Vec<(i32, Option<Vec<u8>>)> = vec![
+            (2, merged[0].text()),
+            (62, color.map(|c| c.to_string().into_bytes())),
+            (420, rgb.clone()),
+            (430, book.clone()),
+            (70, flags.map(|f| f.to_string().into_bytes())),
+            (6, merged[6].text()),
+            (370, merged[7].text()),
+            (290, merged[8].text()),
+        ];
+        if mutant::active("LayerFactDropped") {
+            want.retain(|(c, _)| *c != 70);
+        }
+        let theirs = self.t;
+        let ts = &theirs.s;
+        let mut edits = Vec::new();
+        for (code, value) in want {
+            let at = layer_pair(ts, tu, code);
+            match (at, value) {
+                (Some(p), Some(v)) => {
+                    let old = ts.tok.value(p);
+                    if old.trim_ascii() != v.as_slice() {
+                        let tp = &ts.tok.pairs[p];
+                        edits.push(Edit {
+                            lo: tp.value_at as usize,
+                            hi: tp.value_end as usize,
+                            with: aligned(old, &v),
+                        });
+                    }
+                }
+                (Some(p), None) => {
+                    let tp = &ts.tok.pairs[p];
+                    edits.push(Edit {
+                        lo: tp.start(),
+                        hi: tp.end(),
+                        with: Vec::new(),
+                    });
+                }
+                (None, None) => {}
+                (None, Some(_)) => {
+                    self.conflict(k, "whole", "changed".into(), "written otherwise".into());
+                    return;
+                }
+            }
+        }
+        self.edits.extend(edits);
+        self.applied += 1;
+    }
+
     /// One unit, by its presence and content on the three sides.
     fn unit(&mut self, k: &Key) {
         let (bu, ou, tu) = (
@@ -806,6 +923,11 @@ impl<'a, 'b> Merger<'a, 'b> {
                 }
                 match k {
                     Key::Entity(_) => self.merge_fields(k, b, o, t),
+                    Key::Entry(table, _)
+                        if table == "LAYER" && !mutant::active("LayerEntryAsWhole") =>
+                    {
+                        self.merge_layer(k, b, o, t)
+                    }
                     Key::Header(name) if name == "$HANDSEED" => {
                         if seed_of(self.o, o) > seed_of(self.t, t) {
                             self.apply_value(o, t);
@@ -853,6 +975,139 @@ impl<'a, 'b> Merger<'a, 'b> {
     }
 }
 
+/// One fact of a layer record, for [`Merger::merge_layer`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Fact {
+    /// A value as written (trimmed), or none.
+    Text(Option<Vec<u8>>),
+    /// The colour number's size, the true colour and the colour book name, as written.
+    Color(Option<i64>, Option<Vec<u8>>, Option<Vec<u8>>),
+    Flag(bool),
+    /// The flags other than frozen and locked.
+    Int(Option<i64>),
+    /// Every other pair.
+    Content(Vec<(i32, Vec<u8>)>),
+}
+
+impl Fact {
+    fn show(&self) -> String {
+        let t = |v: &Option<Vec<u8>>| {
+            v.as_deref()
+                .map_or_else(|| "none".to_owned(), |b| decode(b).trim().to_owned())
+        };
+        match self {
+            Fact::Text(v) => t(v),
+            Fact::Color(m, r, _) => format!(
+                "{}{}",
+                m.map_or_else(|| "none".to_owned(), |m| m.to_string()),
+                r.as_ref()
+                    .map_or_else(String::new, |_| format!(" rgb {}", t(r)))
+            ),
+            Fact::Flag(b) => if *b { "yes" } else { "no" }.to_owned(),
+            Fact::Int(v) => v.map_or_else(|| "none".to_owned(), |x| x.to_string()),
+            Fact::Content(v) => format!("{} pairs", v.len()),
+        }
+    }
+
+    fn text(&self) -> Option<Vec<u8>> {
+        match self {
+            Fact::Text(v) => v.clone(),
+            _ => None,
+        }
+    }
+}
+
+/// A layer record's facts, in [`Merger::merge_layer`]'s order: name, colour, on, frozen,
+/// locked, other flags, linetype, lineweight, plot, content.
+struct LayerFacts(Vec<Fact>);
+
+impl LayerFacts {
+    fn get(&self, i: usize) -> Fact {
+        self.0[i].clone()
+    }
+}
+
+/// The codes a layer's facts are read from, once each, outside its groups and extension data.
+const LAYER_FACT_CODES: [i32; 8] = [2, 62, 420, 430, 70, 6, 370, 290];
+
+/// The pairs of unit `u` that hold its facts: the first of each [`LAYER_FACT_CODES`] code, past
+/// its `0` pair, outside its `102` groups, before its extension data.
+fn layer_fact_pairs(s: &Structure<'_>, u: &U) -> BTreeMap<i32, usize> {
+    let mut out = BTreeMap::new();
+    let mut in102 = false;
+    for p in u.first + 1..u.end {
+        let c = s.tok.pairs[p].code;
+        if codes::is_xdata(c) {
+            break;
+        }
+        if c == 102 {
+            in102 = s.tok.value(p).trim_ascii().starts_with(b"{");
+            continue;
+        }
+        if !in102 && LAYER_FACT_CODES.contains(&c) {
+            out.entry(c).or_insert(p);
+        }
+    }
+    out
+}
+
+/// The pair of unit `u` holding the layer fact of code `code`.
+fn layer_pair(s: &Structure<'_>, u: &U, code: i32) -> Option<usize> {
+    layer_fact_pairs(s, u).get(&code).copied()
+}
+
+/// The facts of the layer record `u` of `side`; `None` when a number of it doesn't read.
+fn layer_facts(side: &Side<'_>, u: &U) -> Option<LayerFacts> {
+    let s = &side.s;
+    let at = layer_fact_pairs(s, u);
+    let val = |c: i32| at.get(&c).map(|&p| s.tok.value(p).trim_ascii().to_vec());
+    let num = |c: i32| -> Result<Option<i64>, ()> {
+        match at.get(&c) {
+            None => Ok(None),
+            Some(&p) => s.text(p).trim().parse::<i64>().map(Some).map_err(|_| ()),
+        }
+    };
+    let color = num(62).ok()?;
+    let flags = num(70).ok()?;
+    let fact_pairs: BTreeSet<usize> = at.values().copied().collect();
+    let content = (u.first + 1..u.end)
+        .filter(|p| !fact_pairs.contains(p))
+        .map(|p| (s.tok.pairs[p].code, s.tok.value(p).trim_ascii().to_vec()))
+        .collect();
+    let f = flags.unwrap_or(0);
+    Some(LayerFacts(vec![
+        Fact::Text(val(2)),
+        Fact::Color(color.map(i64::abs), val(420), val(430)),
+        Fact::Flag(color.is_none_or(|c| c >= 0)),
+        Fact::Flag(f & 1 != 0),
+        Fact::Flag(f & 4 != 0),
+        Fact::Int(flags.map(|x| x & !5)),
+        Fact::Text(val(6)),
+        Fact::Text(val(370)),
+        Fact::Text(val(290)),
+        Fact::Content(content),
+    ]))
+}
+
+/// `new` in place of the value line `old`: right-aligned to its width when it was aligned, its
+/// spaces around it kept otherwise.
+fn aligned(old: &[u8], new: &[u8]) -> Vec<u8> {
+    let lead = old.iter().take_while(|b| **b == b' ').count();
+    if lead == old.len() {
+        return new.to_vec();
+    }
+    let trail = old.iter().rev().take_while(|b| **b == b' ').count();
+    if lead > 0 && trail == 0 && new.len() <= old.len() {
+        let mut v = vec![b' '; old.len() - new.len()];
+        v.extend_from_slice(new);
+        return v;
+    }
+    let mut v = old[..lead].to_vec();
+    v.extend_from_slice(new);
+    v.extend_from_slice(&old[old.len() - trail..]);
+    v
+}
+
 /// A file's units as this merge keys them, for the edit verbs' self-check
 /// ([`crate::edit::check`]): each unit's key (as [`unit_key`] spells it) with its bytes, the
 /// frame's pairs in order, and the pair count.
@@ -867,6 +1122,14 @@ pub(crate) enum UnitKey<'k> {
     Header(&'k str),
     Entity(u64),
     Object(u64),
+    /// A table's head, by the table's name.
+    TableHead(&'k str),
+    /// A table entry, by its table's name and its handle.
+    Entry(&'k str, u64),
+    /// A block definition's `BLOCK` unit, by its id ([`unit_id`]).
+    Block(&'k str),
+    /// Its `ENDBLK` unit, by the block's id.
+    EndBlk(&'k str),
 }
 
 /// `k` spelled as [`UnitMap::by_key`] has it.
@@ -875,8 +1138,18 @@ pub(crate) fn unit_key(k: UnitKey<'_>) -> String {
         UnitKey::Header(n) => Key::Header(n.to_ascii_uppercase()),
         UnitKey::Entity(h) => Key::Entity(h),
         UnitKey::Object(h) => Key::Object(h),
+        UnitKey::TableHead(t) => Key::TableHead(t.to_owned()),
+        UnitKey::Entry(t, h) => Key::Entry(t.to_owned(), format!("h:{}", handle::norm(h))),
+        UnitKey::Block(id) => Key::Block(id.to_owned()),
+        UnitKey::EndBlk(id) => Key::EndBlk(id.to_owned()),
     };
     format!("{key:?}")
+}
+
+/// The id this merge keys a block definition's units by: `h:<handle>` of its `BLOCK` unit, or
+/// `n:<NAME>` when it has none.
+pub(crate) fn unit_id(s: &Structure<'_>, u: &Unit) -> String {
+    id_of(s, u)
 }
 
 /// The units of `bytes` (an entity or object without a handle, or a key twice, refuses: the

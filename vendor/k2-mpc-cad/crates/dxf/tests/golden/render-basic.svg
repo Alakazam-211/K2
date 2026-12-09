@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="232" height="232" viewBox="0 0 232 232">
+<rect x="0" y="0" width="232" height="232" fill="#141414"/>
+<path d="M 16.00 216.00 L 216.00 216.00" fill="none" stroke="#ff0000" stroke-width="1"/>
+<path d="M 16.00 116.00 A 20.00 20.00 0 0 0 56.00 116.00" fill="none" stroke="#ff0000" stroke-width="1"/>
+<circle cx="116.00" cy="116.00" r="20.00" fill="none" stroke="#00ff00" stroke-width="1"/>
+<path d="M 166.00 116.00 A 50.00 50.00 0 0 0 116.00 66.00" fill="none" stroke="#00ff00" stroke-width="1"/>
+<text x="36.00" y="36.00" font-size="10.00" fill="#ffffff" font-family="sans-serif" text-anchor="start" dominant-baseline="alphabetic" transform="rotate(-90.00 36.00 36.00)">A&lt;&amp;&gt;B</text>
+<!-- drawn 5; not drawn by this renderer: none -->
+</svg>

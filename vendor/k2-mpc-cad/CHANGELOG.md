@@ -1,5 +1,275 @@
 # Changelog
 
+## v0.6.0: pairs with kit v0.27.0
+
+**Requires `k2-mpc-base` v0.27.0**: `entity delete --mine` and the doc's mint floor use the kit's
+`BlobVerbCtx::last_changed_by_caller`, `BlobVerbCtx::mint_floor` and
+`IndexDraft::with_mint_floor`, which are new in v0.27.0. A minor release (0.5 to 0.6): new edit
+verbs and pictures, a find that pages safely under other writers, and the DWG reader as a crate of
+its own. It holds v0.5.1's fix. The breaking changes are below; a host that reads the finds'
+`next:` text line or calls the DWG reader's bit-level types must change.
+
+- Crate versions: `k2-mpc-cad-model`, `k2-mpc-dxf`, `k2-mpc-dwg` and `k2-mpc-cad-measure` 0.6.0.
+  `dwg-format`, the DWG reader, is new at 0.1.0 and keeps its own `crates/dwg-format/CHANGELOG.md`.
+- `Cargo.lock` and `fuzz/Cargo.lock`: `k2-mpc-base` 0.27.0; `serde`, `serde_core` and
+  `serde_derive` move off 1.0.229, which its authors withdrew (yanked), to 1.0.230; `serde_json`
+  moves off 1.0.154, which RustSec advisories RUSTSEC-2026-0649, -0650 and -0659 name, to
+  1.0.157. Nothing else moves. A host's own lock may hold the same two versions: `cargo update -p
+  serde@1.0.229 --precise 1.0.230` and `cargo update -p serde_json@1.0.154 --precise 1.0.157`.
+
+### Breaking
+- **Finds' text carries rows only.** `entity find`, `text find` and `attrib find` no longer print
+  a `next:` line; the next page's cursor stays in the data (`next`). A host that read it from the
+  text reads the data instead. Rows now come in handle order, not file order (Fixed, below).
+- **The edit self-check's plan types grow** (`k2-mpc-dxf`, `edit::check`): `Intent` has three
+  new public fields, `renamed` (entities whose layer a rename wrote), `units` (table heads and
+  block definition units changed, by key) and `entries_created` (table entries created, by table
+  and handle); `Want` has two new variants, `LayerEntry` (a layer that must read back with its
+  name and facts) and `NameGone` (no layer reference names the old name). A struct literal of
+  `Intent` that names every field must add them (or end with `..Default::default()`), and a
+  `match` over `Want` needs the two arms or a `_` arm.
+- **The DWG reader's bit-level types are `dwg-format`'s own** (pack-internal; no user outside
+  this repo uses them, searched in every host that vendors the pack):
+  `bits::Bits`, `frame::Obj` and `frame::Ver` are `dwg_format::bits::Bits` and
+  `dwg_format::frame::{Obj, Ver}`, re-exported at the same paths, so their 32 methods that refuse
+  now refuse with `dwg_format::DwgError`, not `CadError` (`k2_mpc_dwg::error::from_format` maps
+  one to the other). Old -> new:
+  - `bits::Bits::bits(&mut self, n: u32) -> Result<u64, CadError>` -> `Result<u64, DwgError>`
+  - `bits::Bits::b(&mut self) -> Result<bool, CadError>` -> `Result<bool, DwgError>`
+  - `bits::Bits::bb(&mut self) -> Result<u8, CadError>` -> `Result<u8, DwgError>`
+  - `bits::Bits::rc(&mut self) -> Result<u8, CadError>` -> `Result<u8, DwgError>`
+  - `bits::Bits::rs(&mut self) -> Result<u16, CadError>` -> `Result<u16, DwgError>`
+  - `bits::Bits::rl(&mut self) -> Result<u32, CadError>` -> `Result<u32, DwgError>`
+  - `bits::Bits::rd(&mut self) -> Result<f64, CadError>` -> `Result<f64, DwgError>`
+  - `bits::Bits::bs(&mut self) -> Result<u16, CadError>` -> `Result<u16, DwgError>`
+  - `bits::Bits::bl(&mut self) -> Result<u32, CadError>` -> `Result<u32, DwgError>`
+  - `bits::Bits::bd(&mut self) -> Result<f64, CadError>` -> `Result<f64, DwgError>`
+  - `bits::Bits::dd(&mut self, default: f64) -> Result<f64, CadError>` -> `Result<f64, DwgError>`
+  - `bits::Bits::umc(&mut self) -> Result<u64, CadError>` -> `Result<u64, DwgError>`
+  - `bits::Bits::mc(&mut self) -> Result<i64, CadError>` -> `Result<i64, DwgError>`
+  - `bits::Bits::ms(&mut self) -> Result<u64, CadError>` -> `Result<u64, DwgError>`
+  - `bits::Bits::h(&mut self) -> Result<Handle, CadError>` -> `Result<Handle, DwgError>`
+  - `bits::Bits::cmc(&mut self) -> Result<Colour, CadError>` -> `Result<Colour, DwgError>`
+  - `bits::Bits::tu(&mut self) -> Result<String, CadError>` -> `Result<String, DwgError>`
+  - `bits::Bits::skip(&mut self, n: usize) -> Result<(), CadError>` -> `Result<(), DwgError>`
+  - `bits::Bits::three_b(&mut self) -> Result<u8, CadError>` -> `Result<u8, DwgError>`
+  - `bits::Bits::bll(&mut self) -> Result<u64, CadError>` -> `Result<u64, DwgError>`
+  - `bits::Bits::rd2(&mut self) -> Result<[f64; 2], CadError>` -> `Result<[f64; 2], DwgError>`
+  - `bits::Bits::rd3(&mut self) -> Result<[f64; 3], CadError>` -> `Result<[f64; 3], DwgError>`
+  - `bits::Bits::bd2(&mut self) -> Result<[f64; 2], CadError>` -> `Result<[f64; 2], DwgError>`
+  - `bits::Bits::bd3(&mut self) -> Result<[f64; 3], CadError>` -> `Result<[f64; 3], DwgError>`
+  - `bits::Bits::be(&mut self) -> Result<[f64; 3], CadError>` -> `Result<[f64; 3], DwgError>`
+  - `bits::Bits::bt(&mut self) -> Result<f64, CadError>` -> `Result<f64, DwgError>`
+  - `bits::Bits::ot(&mut self) -> Result<u16, CadError>` -> `Result<u16, DwgError>`
+  - `frame::Ver::of(stamp: &str) -> Result<Ver, CadError>` -> `Result<Ver, DwgError>`
+  - `frame::Obj::tv(&mut self) -> Result<String, CadError>` -> `Result<String, DwgError>`
+  - `frame::Obj::h(&mut self) -> Result<Option<u64>, CadError>` -> `Result<Option<u64>, DwgError>`
+  - `frame::Obj::cmc(&mut self) -> Result<Colour, CadError>` -> `Result<Colour, DwgError>`
+  - `frame::Obj::finish(&self) -> Result<(), CadError>` -> `Result<(), DwgError>`
+- **`leaders::MleaderData::content` is the format reader's `dwg_format::leaders::Mleader`**, not
+  the drawing model's `k2_mpc_cad_model::leader::Mleader` (same fields), so
+  `entities::Body::Mleader` and `entities::Entity` carry it too.
+  `drawing::model_mleader` converts it, field for field. The model's `first_line`, `lines` and
+  `plain` are the model type's: call them on the converted content.
+- **`cad-measure`** (test tooling, never shipped) reads DWG through `dwg-format` directly; its
+  lines and refusal tallies name each refusal by the pack's mapping, so they read as before.
+
+### Added
+
+**`text set --rotate DEG`** (`k2-mpc-dxf`): a single-line text's angle, absolute degrees
+counter-clockwise, put in [0, 360) (450 is written 90). Its `50` is replaced in place, or written
+in after the value when it has none; the angle it has is no change. Only `50` is written, so the
+text turns about the point it is placed by. `--value` is no longer required: one of the two.
+Aligned and fit text (`72` 3 or 5) take their angle from their two points and refuse `--rotate`
+(`DXF-E021`, next step `entity rotate`); multiline text stays refused.
+
+**Drawn shapes: `entity add rect`, `door` and `stair`** (`k2-mpc-dxf`). Each writes plain
+entities in one plan, so a shape is one version and one undo step, and its line lists every
+handle (`added @h:30 @h:31 (door: ARC, LINE)`).
+- `rect --from x,y --to x,y [--rotate DEG]`: one closed LWPOLYLINE, turned about `from`.
+- `door --hinge x,y --width W --wall DEG --swing left|right [--open DEG]`: an ARC (the swing)
+  and a LINE (the open leaf). The hinge, the wall and the swing are required, with no default;
+  `--open` is 90 when left out, above 0 and at most 180.
+- `stair --from x,y --to x,y --width W --treads N [--no-arrow]`: a closed outline, N−1 tread
+  LINEs at even steps (N from 1 to 200), and an arrow (a shaft and a three-point head at `to`).
+- Handles are consecutive above the drawing's highest, `$HANDSEED` raised once past the last.
+  No new refusal codes: a bad argument is usage (`DXF-E004`).
+
+**`--origin x,y`** (`k2-mpc-dxf`) on `entity add`, `entity move`, `entity rotate`, `entity scale`
+and `block insert`: added to each point the call takes, never to a delta (`--by`), a size or an
+angle. The file holds absolute coordinates, offset once; the plan's data echoes `origin`. The
+drawing's `$UCSORG` is never written; an origin kept for a session is the host's, added to each
+call.
+
+**Delete by window, counted** (`k2-mpc-cad-model`, `k2-mpc-dxf`). `entity delete` takes a
+selector in place of addresses: `--window` or `--crossing` (one of them, required), with
+`--layer`, `--kind`, `--in` and `--origin`, and a required `--count N`. The selector is resolved
+once, on the version planned, through the same function as `entity find` (now
+`reads::select`), so for the same flags the two name the same entities. A match of another
+number than N is refused: **new `DXF-E055 selection_count`**, exit 1 (the drawing changed since
+the count, or the count is off); nothing is planned, and `--dry-run` lists what it matches now.
+Addresses and a selector together are refused as usage; `--count` with addresses is checked
+the same way.
+
+**`entity delete … --mine`** (`k2-mpc-dxf`; needs the kit's `BlobVerbCtx::last_changed_by_caller`).
+A selector delete keeps only the entities whose last change was the caller's, from the blame by
+node of the version planned, before `--count` is checked: an agent clears its own work in a
+window and never another's. A row the history didn't settle (the walk stopped at a version
+with no index, or at its bound) is not the caller's, so an entity someone else changed since
+is left. A plan on bytes alone (no session) refuses `--mine` as usage, as do addresses with it.
+`edit::plan_with` takes the host's `edit::History`; `edit::plan` is it with none.
+
+**The doc's mint floor** (`k2-mpc-dxf`; needs the kit's mint floor, `IndexDraft::with_mint_floor`
+and `BlobVerbCtx::mint_floor`). Each index reports its version's highest handle (owned or
+pointed at, or `$HANDSEED` − 1), the kit keeps the most of them per doc and never lowers it, and
+the verbs mint above it: a handle another program's save dropped, with a low `$HANDSEED`, is no
+longer minted again in a session. `edit::History::floor` hands it to a plan. Known limit: a
+version the kit never indexed adds nothing; a plan on bytes alone has no floor.
+
+**Layer verbs, circles and arcs, and an empty drawing to start from** (`k2-mpc-dxf`): an agent
+can build a drawing from nothing through the verbs.
+- `layer add NAME [--color 1-255] [--ltype NAME] [--lineweight N|default]`: a new layer record
+  after the table's last, its handle above every handle and `$HANDSEED` past it, the table's
+  count one more (word `added`).
+- `layer set NAME|@h:L [--color N] [--ltype NAME] [--lineweight N|default] [--on|--off]
+  [--freeze|--thaw] [--lock|--unlock]`: the layer's facts; a colour number drops the true colour
+  (word `changed`).
+- `layer rename OLD|@h:L NEW`: the name and every reference to it (entities in model space, the
+  layouts and every block definition with their attributes and vertices, a block definition's
+  own layer, `$CLAYER`, a `1003` in an entity's extension data), or a refusal naming the
+  reference it can't write (word `renamed`).
+- New refusals: `DXF-E030 name_taken`, `DXF-E031 name_protected`, `DXF-E032 name_ref_unknown`,
+  `DXF-E033 name_not_encodable`, `DXF-E034 current_layer`, `DXF-E035 name_invalid`; a layer
+  verb that names no layer is `DXF-E020 layer_missing`.
+- A layer verb's data lists the layer table's rows it wrote (`tables`: address, op, name, name
+  before), and it declares every index node its output changes (a rename's entities too).
+- The merge takes a layer record by its facts, as it takes an entity by its fields: two
+  changes to different facts of one layer both land; a rename or a true colour overlaps any
+  other change to the layer, as `--base` decides.
+- `entity add circle --center x,y[,z] --radius R` and `entity add arc --center x,y[,z] --radius
+  R --start DEG --end DEG`.
+- `template::empty_doc(&EmptyDoc) -> Result<Vec<u8>, CadError>` and `template::empty_doc_args`:
+  an empty DXF 2018 drawing with the units and starting layers asked for, every object with a
+  handle; the same options give the same bytes.
+- `draw::render::svg` (`k2-mpc-cad-model`) and `draw::view_svg` (`k2-mpc-dxf`): `draw page`'s
+  entities as an SVG picture (lines, polylines with bulges, circles, arcs, paths, text; layer
+  colours on a dark background; layers off or frozen not drawn), deterministic.
+- `hooks::empty_doc` and `hooks::render` (`k2-mpc-dxf`): a host's document commands, with
+  `HookError` (`Bad`, `Unreadable`, `Unsupported`).
+- `hooks::render` makes PNG: `draw::render::raster` (`k2-mpc-cad-model`) draws what the SVG
+  draws as pixels (the same background, colours, window, size and caption; strokes anti-aliased,
+  about 1.6 pixels wide; text in a stroke font of our own, printable ASCII, with its height and
+  rotation), and `draw::png::encode` writes it as an RGB PNG (rows filtered `Up`, one deflate
+  block with the fixed codes), refused as soon as it passes a byte limit; `draw::view_raster`
+  and `hooks::render_within` (a host's own limit) in `k2-mpc-dxf`. A picture over the limit is
+  `too_large`. Pure: the same bytes on every platform (exactly rounded arithmetic, no maths
+  library, integers once a stroke is clipped). No new dependency.
+
+**Read completeness, the first tranche** (`dwg-format` only; `k2-mpc-dwg`'s API and the drawing
+read are unchanged): any object of the map read by its kind (`object::object`); dictionaries,
+extension records, annotation scales and page setups decoded; `DIMASSOC`, `MATERIAL` and
+`VISUALSTYLE`, whose fields the specification doesn't give, read for their common data and
+kept whole after it. `cad-measure dwg-coverage` (test tooling) counts, by kind, the objects
+decoded, kept whole, read by their head and refused; `dwg-strict` reads the new kinds to their
+ends too.
+
+- **`dwg-format`** (`crates/dwg-format`, publish off; its name is decided at the first publish):
+  the reader, with `DwgError` and the codes `DWG-E002` to `DWG-E009` as before, plus
+  `DWG-E010` (`section_missing`), which `k2-mpc-dwg` maps to the model's `CAD-E010`
+  (`address_not_found`), as v0.5.0 refused it; its planted bugs (the `dwg_format_mutants` cfg, no
+  feature); `leaders::Mleader`,
+  `leaders::Branch`, `LINES_MAX`, `POINTS_MAX` (equal to the model's, a row checks); a
+  cargo-fuzz target (`crates/dwg-format/fuzz`, `dwg_read`, no features).
+- **`k2-mpc-dwg`:** `error::from_format` and `error::mapped_codes` (the table, one for one),
+  `drawing::model_mleader`, and `leaders::{Mleader, Branch, LINES_MAX, POINTS_MAX}`.
+- `scripts/check-yanked.sh` and its self-test `scripts/test-check-yanked.sh`, in `scripts/check.sh`
+  (tooling; no library change): no tracked `Cargo.lock` may pin a version its registry has yanked
+  (cargo-deny's advisories check, its yanked rule alone deciding; it fails closed without
+  cargo-deny or the registry's index). The self-test moves one lock to a yanked version with
+  cargo and must see exactly that finding. The kit's `tools/check-yanked.sh` and
+  `tools/test-check-yanked.sh`, word for word.
+- `scripts/check-advisories.sh` and its self-test `scripts/test-check-advisories.sh`, in
+  `scripts/check.sh` (tooling; no library change): check.sh fails on any RustSec advisory in a
+  tracked lock (a vulnerability; an unmaintained, unsound or notice advisory; a yanked version)
+  that `scripts/advisories-ignore.txt` doesn't name, and on an entry there that matches nothing.
+  The list names RUSTSEC-2026-0215 (`smallstr`, unmaintained, reached through the kit). The
+  self-test moves one lock to `serde_json` 1.0.154 with cargo and must see exactly its three
+  advisories. The kit's `tools/check-advisories.sh` and `tools/test-check-advisories.sh`, word
+  for word.
+- Tests: DXF verbs run as one batch through the kit (`run_batch`) make one version, all or
+  nothing, and one undo step, as the same calls one by one would; every kind of edit's result
+  names the version it made and each entity it added or changed.
+
+### Changed
+
+**`--unit` may be left out** (`k2-mpc-dxf`). `entity add`, `entity move`, `entity rotate`,
+`entity scale` and `block insert` take an omitted `--unit` as the drawing's own unit, from
+`$INSUNITS` only (never `$MEASUREMENT`), or drawing units when the drawing names none
+(`$INSUNITS` 0, absent, or a code no table names), where they refused as usage. Nothing is
+converted, so the plan is byte for byte the plan with the right `--unit`.
+- A given `--unit` is checked as before (`DXF-E022`); its next step now offers leaving it out.
+- The plan says which unit applied: `unit` in its data (`word`, `insunits`, `given`), and, when
+  `--unit` was left out, its line (`; units=mm from $INSUNITS`, `; units=drawing (unitless)`).
+
+**The DWG reader stands alone.** The format reader is its own crate, `dwg-format`
+(`crates/dwg-format`): no dependency on the kit or on the drawing model, its own refusal type
+and planted-bug switch, its own README, CHANGELOG and SECURITY notes, and a fuzz target.
+`k2-mpc-dwg` (`crates/dwg`, same name and path) is now the mapping onto the drawing model: the
+drawing (`drawing::DwgDrawing`), and the reader's modules by the same paths. Drawings read as in
+v0.5.0, with the same refusals: every code, its offset, why and next step.
+
+### Fixed
+
+**A deleted handle is never minted again** (`k2-mpc-dxf`, a fix; shipped in v0.5.1). In a drawing
+with no
+`$HANDSEED`, or one below its highest handle (another program's save), deleting the entity with
+the highest handle and then adding one gave the new entity the deleted handle: an address read
+before the delete then named the new entity. `$HANDSEED` is now a floor no verb lets fall:
+- every verb that creates or removes a handle, `entity delete` included, leaves `$HANDSEED`
+  above every handle the input had and every one it created;
+- a drawing with none gets one, in its own style, at the end of its header (a `$HANDSEED` with
+  no value gets its value). A delete writes the header only in such a drawing; one whose
+  `$HANDSEED` is already above its handles gets the same bytes as before;
+- the self-check refuses (`DXF-E090`, check d) a plan that creates or removes a handle and
+  leaves `$HANDSEED` missing or at or below a handle the input had, and lets a header variable
+  the plan names be new (check b);
+- the merge takes the larger `$HANDSEED` when both sides wrote one the base hadn't (ours, the
+  floor; theirs, an app's save), where it reported a conflict.
+- Files without handles never reach it: R12 (`DXF-E040`) and drawings whose entities lack
+  handles (`DXF-E041`) are refused before any plan.
+- **Known limit:** the floor binds our verbs. Another program may still reuse a handle in its
+  own save; we can't stop that.
+
+**Finds page in handle order; `--after` is a place; `--all`** (`k2-mpc-cad-model`, `k2-mpc-dxf`;
+a fix and an addition). `entity find`, `text find` and `attrib find` refused the next page
+(`DXF-E010`, exit 4) when another writer had deleted the entity the cursor named, or moved it out
+of the filter, and a loop retrying that call never ended.
+- Rows now come by handle, those without one last (in file order), and `--after ADDR` is a
+  place: the page starts past it whether or not it is still there. Handles are never reused
+  and new ones are above all others, so a page loop under other writers sees each handle at
+  most once and ends. Limit: an entity that starts matching behind the cursor isn't seen.
+- `--all` gives one version's every match in one call, with `all` and `version` in the data and
+  a last line `all N matches, vV`. It takes no `--after` or `--limit`, and past 10,000 matches
+  it is refused: **new `CAD-E014 find_too_many`** (`DXF-E014` through the pack, exit 2).
+- The text carries rows only: the `next:` line is gone; the next call stays in the data
+  (`next`), for the host's one hint.
+
+**What writes DWG (docs).**
+- The DWG fixture's `MANIFEST.md`, its `PROVENANCE.md` row, `crates/dwg/README.md` and
+  `NOTICE.md` said nothing in this repo writes DWG, as v0.4.0's entry did. The fuzz seeds' test
+  builder does: test only, never shipped, container structure around bytes the tests choose, with
+  no drawing objects. Nothing in this repo writes a DWG drawing.
+
+### Unchanged
+- Every public function of `k2-mpc-dwg` keeps its v0.5.0 signature, `CadError` included: each
+  of the reader's functions is a wrapper that maps the refusal one for one. `Limits`,
+  `Container` and the other read results are the reader's types at the same paths. A row names
+  every v0.5.0 path and function signature outside `drawing` (`crates/dwg/tests/paths.rs`).
+- `drawing::DwgDrawing::open(&bytes, &Limits::default()) -> Result<_, CadError>` and the reads
+  on it; a row makes those calls in the shape a host makes them.
+- The planted bugs: 81, now 73 in `dwg-format` (its own switch) and 8 in `k2-mpc-dwg`'s
+  drawing (the model's switch), each caught by the same row.
+
 ## v0.5.1: pairs with kit v0.24.0
 
 **Requires `k2-mpc-base` v0.24.0**, as v0.5.0 does. A patch release: v0.5.0 with one fix, in

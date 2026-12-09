@@ -5,6 +5,7 @@
 mod support;
 
 use k2_mpc_base::errors::Value;
+use k2_mpc_dxf::edit;
 use k2_mpc_dxf::error::{BINARY, USAGE};
 use k2_mpc_dxf::testgen::{self, Ent, Spec, Ver};
 use support::*;
@@ -401,4 +402,157 @@ pub fn code_pages_and_escapes() {
         !clean.data.to_json().contains("code_page_unread"),
         "a 1252 drawing is flagged"
     );
+}
+
+/// The rows' addresses, in the order the find gave them.
+fn in_order(data: &Value) -> Vec<String> {
+    list(data, &["rows"])
+        .iter()
+        .map(|r| string(r, &["address"]).to_owned())
+        .collect()
+}
+
+/// `words` as owned arguments.
+fn owned(words: &[&str]) -> Vec<String> {
+    words.iter().map(|w| (*w).to_owned()).collect()
+}
+
+/// find_handle_order: rows come by handle whatever the file's order, an entity without a handle
+/// last; paging one row at a time gives the same rows in the same order. Plant:
+/// `FileOrderPaging`.
+#[test]
+pub fn find_handle_order() {
+    let mut s = Spec::new(Ver::R2018).layer("A", 1);
+    for (x, h) in [(0.0, 0x300), (1.0, 0x100), (2.0, 0x200)] {
+        s = s.model(Ent::line([x, 0.0], [x, 1.0]).on("A").handle(h));
+    }
+    s = s.model(Ent::line([3.0, 0.0], [3.0, 1.0]).on("A").no_handle());
+    let bytes = s.build().bytes;
+    let got = in_order(&run(&bytes, "entity find", &["--layer", "A"]).data);
+    assert!(
+        got.len() == 4 && got[..3] == ["@h:100", "@h:200", "@h:300"] && got[3].starts_with('#'),
+        "find_handle_order: by handle, the one without last: {got:?}"
+    );
+    let mut paged = Vec::new();
+    let mut args = owned(&["--layer", "A", "--limit", "1"]);
+    for _ in 0..10 {
+        let a: Vec<&str> = args.iter().map(String::as_str).collect();
+        let o = run(&bytes, "entity find", &a);
+        paged.extend(in_order(&o.data));
+        match o.next {
+            Some(n) => args = n,
+            None => break,
+        }
+    }
+    assert_eq!(
+        paged, got,
+        "find_handle_order: one row a page, in the same order"
+    );
+    println!("find_handle_order: {got:?}");
+}
+
+/// find_live_loop_ends: a page loop while every step adds an entity that matches ends, sees
+/// each handle once, and sees the new entities on later pages (their handles are above every
+/// other). Plant: `AfterInclusive`, caught at "once".
+#[test]
+pub fn find_live_loop_ends() {
+    let mut bytes = testgen::edit_sampler(Ver::R2018).build().bytes;
+    let first = run(&bytes, "entity find", &["--in", "model"]);
+    let total = list(&first.data, &["rows"]).len();
+    let mut args = owned(&["--in", "model", "--limit", "2"]);
+    let (mut seen, mut pages, mut added) = (Vec::new(), 0, 0);
+    while pages < 4 * total {
+        let a: Vec<&str> = args.iter().map(String::as_str).collect();
+        let o = run(&bytes, "entity find", &a);
+        pages += 1;
+        seen.extend(in_order(&o.data));
+        let Some(n) = o.next else { break };
+        args = n;
+        let x = format!("{pages},50");
+        let line = ["line", "--from", x.as_str(), "--to", "0,60"];
+        bytes = edit::plan(&bytes, "entity add", &line)
+            .expect("the add lands")
+            .output;
+        added += 1;
+    }
+    let mut once = seen.clone();
+    once.sort();
+    once.dedup();
+    assert!(
+        once.len() == seen.len() && seen.len() == total + added && pages <= total,
+        "find_live_loop_ends: {pages} pages, {} rows, {} once, {total} + {added} added",
+        seen.len(),
+        once.len()
+    );
+    println!("find_live_loop_ends: {pages} pages, {total} entities and {added} added, each once");
+}
+
+/// find_all: `--all` gives every match of the version in one call (no next page) and takes no
+/// `--after` or `--limit`; past 10,000 matches it is refused (`DXF-E014`), never cut short.
+/// Plant: `AllCapsSilently`.
+#[test]
+pub fn find_all() {
+    let b = testgen::sampler(Ver::R2018).build();
+    let first = k2_mpc_dxf::verbs::run(&b.bytes, "entity find", &["--in", "all", "--all"]);
+    let o = match first {
+        Ok(o) => o,
+        Err(e) => panic!("find_all: --all refused: {e}"),
+    };
+    let rows = list(&o.data, &["rows"]).len();
+    assert!(
+        rows > 0 && number(&o.data, &["total"]) as usize == rows && o.next.is_none(),
+        "find_all: every match and no next page: {rows} rows"
+    );
+    assert_eq!(
+        at(&o.data, &["all"]),
+        &Value::Bool(true),
+        "find_all: says so"
+    );
+    for extra in [&["--after", "@h:1"][..], &["--limit", "5"][..]] {
+        let mut a = vec!["--in", "all", "--all"];
+        a.extend_from_slice(extra);
+        let e = refused(&b.bytes, "entity find", &a);
+        assert_eq!(e.code, USAGE, "find_all: --all with {extra:?}");
+    }
+    let mut s = Spec::new(Ver::R2018).layer("P", 1);
+    for i in 0..10_001 {
+        s = s.model(Ent::point([f64::from(i), 0.0]).on("P"));
+    }
+    let many = s.build().bytes;
+    let over = match k2_mpc_dxf::verbs::run(&many, "entity find", &["--layer", "P", "--all"]) {
+        Ok(o) => format!("{} rows", list(&o.data, &["rows"]).len()),
+        Err(e) => k2_mpc_dxf::pack::pack_id(e.code.id),
+    };
+    assert_eq!(
+        over, "DXF-E014",
+        "find_all: past 10,000 matches refused, never cut short"
+    );
+    println!("find_all: {rows} rows in one call; 10,001 refused");
+}
+
+/// find_stdout_rows_only: a find's text is its rows, one a line, with no `next:` line; the next
+/// page's call is in the data only (`next`), so a host gives one hint.
+#[test]
+pub fn find_stdout_rows_only() {
+    let b = testgen::sampler(Ver::R2018).build();
+    let r = testgen::references_sampler().build();
+    let cases: [(&[u8], &str, &[&str]); 3] = [
+        (&b.bytes, "entity find", &["--in", "all", "--limit", "1"]),
+        (&b.bytes, "text find", &["--contains", "o", "--limit", "1"]),
+        (
+            &r.bytes,
+            "attrib find",
+            &["--tag", "DEVICE", "--limit", "1"],
+        ),
+    ];
+    for (bytes, verb, args) in cases {
+        let o = run(bytes, verb, args);
+        let lines: Vec<&str> = o.stdout.lines().collect();
+        assert!(
+            lines.len() == 1 && !lines[0].starts_with("next:") && o.next.is_some(),
+            "find_stdout_rows_only: {verb}: {lines:?}, next {:?}",
+            o.next
+        );
+    }
+    println!("find_stdout_rows_only: 3 finds, rows only, next in the data");
 }

@@ -1,0 +1,44 @@
+[package]
+# The crate's published name.
+name = "dwg-format"
+version = "0.1.0"
+description = "Reads DWG files (the 2004 to 2018 family), read-only, with typed refusals: the container, the header variables, the classes, the object map and each object's fields."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+readme = "README.md"
+keywords = ["dwg", "cad", "drawing", "parser", "reader"]
+categories = ["parser-implementations", "graphics"]
+# What a package of this crate holds: the library, its notes and its licences. The tests (and
+# their hand-made bytes, tests/support/) stay out.
+include = [
+    "src/**/*.rs",
+    "Cargo.toml",
+    "README.md",
+    "CHANGELOG.md",
+    "SECURITY.md",
+    "PROVENANCE.md",
+    "LICENSE-MIT",
+    "LICENSE-APACHE",
+]
+
+# Test-only planted bugs (`dwg_format::mutant`), for `tests/mutants.rs`: a cfg its runner sets
+# (`RUSTFLAGS="--cfg dwg_format_mutants"`), never a feature, so no user can turn them on.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(dwg_format_mutants)'] }
+
+# The plant runner: run by name (`--test mutants`) with the cfg set, never by a plain `cargo test`.
+[[test]]
+name = "mutants"
+path = "tests/mutants.rs"
+test = false
+
+# The fuzz seeds' writer: run by name with DWG_SEEDS_OUT=DIR, never by a plain `cargo test`.
+[[test]]
+name = "fuzz_seeds"
+path = "tests/fuzz_seeds.rs"
+test = false
+
+# No dependencies: the reader stands alone.
+[dependencies]

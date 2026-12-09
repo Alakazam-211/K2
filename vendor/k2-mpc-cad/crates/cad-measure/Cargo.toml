@@ -1,6 +1,6 @@
 [package]
 name = "k2-mpc-cad-measure"
-version = "0.5.1"
+version = "0.6.0"
 description = "Test tooling for the drawing packs, run in test jobs and never shipped: writes the test drawings for handle-stability measurements and reports what their headers carry."
 edition.workspace = true
 rust-version.workspace = true
@@ -12,8 +12,16 @@ k2-mpc-base = { path = "../../../k2-mpc-base/crates/base" }
 k2-mpc-cad-model = { path = "../cad-model" }
 # the test drawing generator: this crate is test tooling, so it may turn it on
 k2-mpc-dxf = { path = "../dxf", features = ["testgen"] }
-# the DWG container reader, for `dwg-check`
+# the DWG format reader, for the DWG checks (`dwg-check`, `dwg-entities`, `dwg-strict`)
+dwg-format = { path = "../dwg-format" }
+# the DWG drawing (the pack's mapping onto the drawing model), for `dwg-draw` and the compares
 k2-mpc-dwg = { path = "../dwg" }
+
+# Test tooling only: the format reader's planted bugs, for `dwg-ends`' other readings, come with
+# the `dwg_format_mutants` cfg (`RUSTFLAGS="--cfg dwg_format_mutants"`), never a feature. No host
+# builds this crate.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(dwg_format_mutants)'] }
 
 [[bin]]
 name = "cad-measure"

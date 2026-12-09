@@ -1,0 +1,30 @@
+[package]
+name = "dwg-format-fuzz"
+version = "0.0.0"
+license = "MIT OR Apache-2.0"
+edition = "2021"
+publish = false
+description = "cargo-fuzz target for the DWG format reader: a whole file read, the container and then every object; a panic, an overflow or a hang is a finding, a typed refusal is not."
+
+[package.metadata]
+cargo-fuzz = true
+
+# Its own workspace: never a member of the repo's, so a normal build doesn't pull libFuzzer.
+[workspace]
+
+[dependencies]
+# MIT OR Apache-2.0 with libFuzzer's NCSA: test tooling only, never shipped.
+# The licence check allows NCSA in a fuzz lock only.
+libfuzzer-sys = "0.4"
+# The reader alone, no features: what a user of it builds.
+dwg-format = { path = ".." }
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "dwg_read"
+path = "fuzz_targets/dwg_read.rs"
+test = false
+doc = false
+bench = false

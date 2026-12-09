@@ -19,10 +19,13 @@ once by our own test tooling (not by any vendor's software) and cleared by its s
 reader's facts come from the Open Design Specification for .dwg files, used as a source of
 facts; no text or tables are copied from it, and it is never committed or shipped. No sample
 drawing from anyone else is committed: public samples are test inputs on test machines only,
-by reference.
+by reference. Real-world drawings we hold privately are read on our test machines for counts
+only; none is committed, shipped or quoted.
 
 DXF and DWG are trademarks of their owner. This repo reads files in the DXF and DWG formats
-and edits DXF files through its edit verbs; it writes no DWG. It is not affiliated with, endorsed by or
+and edits DXF files through its edit verbs; it writes no DWG drawing (its only DWG-writing code
+is the fuzz seeds' test builder, test only and never shipped, which writes container structure
+with no drawing objects). It is not affiliated with, endorsed by or
 sponsored by that owner, and makes no compatibility claim. The names are used here only to name
 the file formats.
 

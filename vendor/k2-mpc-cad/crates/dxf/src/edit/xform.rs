@@ -20,7 +20,7 @@ use std::collections::{BTreeSet, HashMap};
 use k2_mpc_cad_model::args::{self, Spec};
 
 use super::check::{Intent, Want};
-use super::ops::{addresses, data_pairs, keep_spaces, list, point_codes};
+use super::ops::{addresses, data_pairs, keep_spaces, list, origin, point_codes, shift};
 use super::write::Writer;
 use super::{num, rules, Cx, Out};
 use crate::error::{CadError, VALUE_NOT_WRITABLE};
@@ -29,14 +29,14 @@ use crate::{handle, mutant};
 
 const ENTITY_ROTATE: Spec = Spec {
     verb: "entity rotate",
-    valued: &["--by", "--about", "--unit"],
+    valued: &["--by", "--about", "--unit", "--origin"],
     bare: &[],
     words: true,
 };
 
 const ENTITY_SCALE: Spec = Spec {
     verb: "entity scale",
-    valued: &["--factor", "--about", "--unit"],
+    valued: &["--factor", "--about", "--unit", "--origin"],
     bare: &[],
     words: true,
 };
@@ -210,7 +210,7 @@ fn codes_of(s: &Structure<'_>, u: &Unit, kind: &str) -> Codes {
 /// Where a pair of code `code` goes in unit `u` when written in: in the kind's own subclass
 /// group (after the first subclass marker but `AcDbEntity`, up to the next marker), before its
 /// first pair whose code comes after `code` in `order`, else at the group's end.
-fn slot(s: &Structure<'_>, u: &Unit, code: i32, order: &[i32]) -> usize {
+pub(super) fn slot(s: &Structure<'_>, u: &Unit, code: i32, order: &[i32]) -> usize {
     let data = data_pairs(s, u);
     let marker = |p: usize| s.tok.pairs[p].code == 100;
     let start = data
@@ -236,7 +236,7 @@ fn slot(s: &Structure<'_>, u: &Unit, code: i32, order: &[i32]) -> usize {
 }
 
 /// The order of a kind's own codes, for a pair written in.
-fn order_of(kind: &str) -> &'static [i32] {
+pub(super) fn order_of(kind: &str) -> &'static [i32] {
     match kind {
         "INSERT" => &[
             66, 2, 10, 20, 30, 41, 42, 43, 50, 70, 71, 44, 45, 210, 220, 230,
@@ -259,6 +259,13 @@ fn about(sp: &Spec, v: &str) -> Result<[String; 2], CadError> {
         }
         _ => Err(args::usage(sp, "--about takes x,y: two numbers")),
     }
+}
+
+/// `--about` past the call's `--origin` (a point: it is; `--by` and `--factor` aren't).
+fn about_past(o: Option<&[String; 2]>, c: [String; 2]) -> Result<[String; 2], CadError> {
+    let [x, y] = c;
+    let [x, y, _] = shift(o, [x, y, String::new()])?;
+    Ok([x, y])
 }
 
 /// The pair index's place among the entity's pairs of its code (head and followers), from 0.
@@ -487,7 +494,9 @@ pub(crate) fn entity_rotate(
         args.get("--about")
             .ok_or_else(|| args::usage(sp, "entity rotate needs --about x,y"))?,
     )?;
-    cx.unit(args.get("--unit"), sp.verb)?;
+    out.unit = Some(cx.unit(args.get("--unit"))?);
+    out.origin = origin(sp, &args)?;
+    let c = about_past(out.origin.as_ref(), c)?;
     let (addrs, idx) = targets(cx, sp, &args.words)?;
     // a multiple of 90 degrees (as a decimal: 90, 90.0, -270) is a quarter turn, exact
     let quarter = num::turn(&by)
@@ -541,7 +550,9 @@ pub(crate) fn entity_scale(
         args.get("--about")
             .ok_or_else(|| args::usage(sp, "entity scale needs --about x,y"))?,
     )?;
-    cx.unit(args.get("--unit"), sp.verb)?;
+    out.unit = Some(cx.unit(args.get("--unit"))?);
+    out.origin = origin(sp, &args)?;
+    let c = about_past(out.origin.as_ref(), c)?;
     let (addrs, idx) = targets(cx, sp, &args.words)?;
     let xf = Xf::Scale {
         f: f.clone(),

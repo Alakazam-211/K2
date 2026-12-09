@@ -22,7 +22,7 @@ use k2_mpc_cad_model::{
 
 use crate::classes::{classes, Class};
 use crate::entities::{self, AttData, Body, HatchEdge, TextData};
-use crate::error::{BAD_CONTAINER, OVER_BOUND};
+use crate::error::{from_format, BAD_CONTAINER, OVER_BOUND};
 use crate::frame::{self, lineweight, Eed, EntCommon, Ver, XItem};
 use crate::objects::object_map;
 use crate::polylines::{PolylineData, VertexData};
@@ -217,7 +217,7 @@ impl DwgDrawing {
     /// entity's common data and box. An encrypted drawing is refused.
     pub fn open(bytes: &[u8], limits: &Limits) -> Result<Self, CadError> {
         let c = read_container(bytes, limits)?;
-        let ver = Ver::of(&c.version)?;
+        let ver = Ver::of(&c.version).map_err(from_format)?;
         let map = read_section(bytes, &c, "AcDb:Handles", limits)?;
         let objects = read_section(bytes, &c, "AcDb:AcDbObjects", limits)?;
         let cls = read_section(bytes, &c, "AcDb:Classes", limits)
@@ -938,15 +938,7 @@ impl DwgDrawing {
             .as_ref()
             .filter(|b| matches!(b, Body::Text(_) | Body::AttDef(_) | Body::MText(_)))
         {
-            let probe = entities::Entity {
-                handle: h,
-                kind: kind.clone(),
-                type_number: 0,
-                eed: Vec::new(),
-                common: common.clone(),
-                body: b.clone(),
-                extra_handle_bits: 0,
-            };
+            let probe = entities::Entity::new(h, kind.clone(), 0, common.clone(), b.clone());
             let tb = match geom_of(&probe, &self.names, Vec::new()) {
                 Geom::Text(t) | Geom::AttDef { text: t, .. } => Some(
                     k2_mpc_cad_model::draw::text::text_box(&t, &self.tables.text_styles),
@@ -1001,7 +993,7 @@ impl DwgDrawing {
                 })
                 .collect(),
             // a multileader's outline: its first leader's first line, then that leader's landing
-            Some(Body::Mleader(m)) => m.content.first_line(),
+            Some(Body::Mleader(m)) => model_mleader(&m.content).first_line(),
             // a leader's points, its arrow first, in world x and y
             Some(Body::Leader(l)) => l.points.iter().map(|p| [p[0], p[1]]).collect(),
             // an old polyline's vertices, as the DXF read keeps them (x and y as written; a
@@ -1051,7 +1043,7 @@ impl DwgDrawing {
                         xform,
                         annotation,
                         lines: match &body {
-                            Some(Body::Mleader(m)) => m.content.lines(),
+                            Some(Body::Mleader(m)) => model_mleader(&m.content).lines(),
                             _ => Vec::new(),
                         },
                     })
@@ -1419,7 +1411,7 @@ pub fn geom_of(e: &entities::Entity, names: &Names, attribs: Vec<AttribRaw>) -> 
             dir: *dir,
             ray: *ray,
         },
-        Body::Mleader(m) => Geom::Mleader(Box::new(m.content.clone())),
+        Body::Mleader(m) => Geom::Mleader(Box::new(model_mleader(&m.content))),
         Body::Image { data, wipeout } => Geom::Image {
             wipeout: *wipeout,
             ins: data.ins,
@@ -1447,6 +1439,42 @@ pub fn geom_of(e: &entities::Entity, names: &Names, attribs: Vec<AttribRaw>) -> 
         | Body::Seqend
         | Body::Vertex(_)
         | Body::Other => Geom::NotModelled,
+        // a kind the format reader adds later: not drawn until this mapping names it
+        _ => Geom::NotModelled,
+    }
+}
+
+/// A multileader's content as the drawing model's leader content, field for field. Both sides
+/// are named whole, so a field added to either one stops the build here.
+pub fn model_mleader(m: &dwg_format::leaders::Mleader) -> k2_mpc_cad_model::leader::Mleader {
+    let dwg_format::leaders::Mleader {
+        text,
+        at,
+        attachment,
+        height,
+        leaders,
+        dropped,
+        arrow_block,
+        arrow_size,
+    } = m;
+    k2_mpc_cad_model::leader::Mleader {
+        text: text.clone(),
+        at: *at,
+        attachment: *attachment,
+        height: *height,
+        leaders: leaders
+            .iter()
+            .map(|b| {
+                let dwg_format::leaders::Branch { landing, lines } = b;
+                k2_mpc_cad_model::leader::Branch {
+                    landing: *landing,
+                    lines: lines.clone(),
+                }
+            })
+            .collect(),
+        dropped: *dropped,
+        arrow_block: *arrow_block,
+        arrow_size: *arrow_size,
     }
 }
 

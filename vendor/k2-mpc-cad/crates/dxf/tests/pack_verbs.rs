@@ -178,6 +178,9 @@ pub fn registry_takes_the_pack() {
         ("entity scale", "scaled"),
         ("block insert", "inserted"),
         ("text set", "edited"),
+        ("layer add", "added"),
+        ("layer set", "changed"),
+        ("layer rename", "renamed"),
     ] {
         let v = r
             .get(name)

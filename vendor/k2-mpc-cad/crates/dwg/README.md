@@ -1,55 +1,29 @@
 # k2-mpc-dwg
 
-Reads DWG files, read-only: the 2004 to 2018 family (`AC1018`, `AC1024`, `AC1027`, `AC1032`).
+Reads DWG files, read-only, for the drawing-model read: the 2004 to 2018 family (`AC1018`,
+`AC1024`, `AC1027`, `AC1032`).
 
-- `read_container`: the file header (its masked part, its CRC-32, its second copy), the page
-  map with its gaps, and the section map;
-- `read_section`: one section, each of its pages checked (type, section, data checksum, header
-  checksum, start offset) and decompressed;
-- `objects::object_map` and `objects::object_head`: the object map (each block's CRC-16) and
-  each object's size, type and own handle, its CRC-16 checked; `classes::classes`: the class
-  list, its CRC-16 and closing sentinel checked;
-- `frame::open`: one object's data, string and handle streams and its extension data;
-  `frame::entity_common`: the data and handles every entity begins with;
-- `entities::entity`: an entity's kind and fields (LINE, ARC, CIRCLE, POINT, ELLIPSE, SOLID,
-  TRACE, 3DFACE, LWPOLYLINE, TEXT, MTEXT, INSERT and MINSERT, ATTRIB, ATTDEF, SEQEND, BLOCK,
-  ENDBLK, VIEWPORT, HATCH, the dimension kinds, SPLINE, RAY, XLINE, LEADER, MULTILEADER, the
-  old 2D and 3D polylines, face meshes and meshes with their vertices, IMAGE and WIPEOUT (their
-  geometry and clip; an image file is never opened); every other kind for its common data); a
-  kind's read must end exactly at its data's end;
-- `leaders`: a leader's fields (its points, path type, arrowhead flag, what it annotates and its
-  dimension style; its own style overrides come from its extension data, as in DXF); a
-  multileader's fields with its annotation context (its leaders, then its text or block
-  content), into the drawing model's leader content, the type the DXF read fills;
-- `tables`: the control objects, layers, linetypes, text styles, registered applications,
-  dimension styles (every setting read; the ones a leader's arrowhead is drawn by kept), block
-  records, layouts, and image definitions (their image files' paths, as written);
+The format is read by the standalone DWG format reader, `dwg-format` (`crates/dwg-format`, its
+`README.md` lists what it reads and refuses), which knows neither the kit nor the drawing
+model. This crate is the mapping between them:
+
 - `drawing::DwgDrawing`: the format-neutral model and the drawing tables, as a source for the
   drawing-model read (`draw header`, `draw page`, through `drawing::draw`);
-- `header::header`: the header variables (settings, units, model space's extents, the next
-  handle), read in their order by version; `header::measurement`: the measurement system;
-- the bit-coded values the sections are written in, the CRC-16, CRC-32 and page checksum, and
-  the decompression, within hard bounds.
+  `drawing::model_mleader`: a multileader's content as the drawing model's;
+- the reader's modules by the same paths as before (`bits`, `crc`, `lz77`, `container`,
+  `objects`, `classes`, `frame`, `entities`, `polylines`, `leaders`, `header`, `tables`): the
+  reader's types as they are, and each of its functions with the drawing model's refusal
+  (`CadError`);
+- `error`: the reader's codes as the drawing model's, one for one (`error::from_format`): each
+  `DWG-E…` code as itself, and a section missing from the section map (`DWG-E010` in the
+  reader) as the model's address not found (`CAD-E010`).
 
-Where the public sample drawings disagree with the specification, the reader follows the
-samples, and the code says so at each place: no links bit in an entity's common data, a
-graphic's size in three plain bits, a book colour carrying no true colour, no external
-reference index in a table entry from 2007, a layout's viewport count as a `BL`, a count of
-further handles in the dimension style table, a linetype element's text and shape bits (2 and
-4, as DXF has them), a text style's shape-file flag before its vertical flag, a 2018 multiline
-text's column height stored as minus the text's extent where it isn't set (read as 0, as the
-program's own DXF save writes it), a multileader's arrowhead list up to 2007 only (its block
-labels in every version), a leader's text box height and width up to 2007 only, a
-dimension style's three dimension colours as object colours, a 2018 multi-line attribute's
-embedded multiline text beginning with the data every entity has from its entity mode (no
-graphic flag). The 2004 header
-ends with the four shorts the specification lists last, then fewer than 8 bits of padding; from
-2007 the header's read ends exactly at its data's end.
+The reader's bit-level types (`bits::Bits`, `frame::Obj`, `frame::Ver`) are the reader's own, so
+their methods refuse with its error type, `dwg_format::DwgError`; `error::from_format` maps it.
 
-Every damaged or hostile input is refused with a typed `DWG-E…` code, and a refusal never
-quotes file content. Encrypted or password-protected drawings (the security flags set, an
-encrypted section, a security section) are refused before any section is read. Other versions
-are refused as unsupported.
+Every damaged or hostile input is refused with a typed code, and a refusal never quotes file
+content. Encrypted or password-protected drawings are refused before any section is read.
+Other versions are refused as unsupported.
 
 The format's facts come from the Open Design Specification for .dwg files (version 5.4.1), used
 as a source of facts only. The code and its tables are our own, and no text or tables are copied
@@ -72,12 +46,13 @@ from it (`PROVENANCE.md`).
 
 ## Tests
 
-The rows run on hand-written bytes: bit fields packed in the test, published check values for
-the checks, compressed streams written by hand, synthetic containers from the test builder in
-`tests/support/container.rs`, and single objects whose fields each row packs itself
-(`tests/support/object.rs` puts the size fields and CRC-16 around them). Each row has a planted bug that it must catch
-(`cargo test -p k2-mpc-dwg --features mutants --test mutants`). The hostile-input rows measure
-the heap with a counting allocator and print `peak_heap_bytes`.
+This crate's rows: the drawing model from hand-built reads (`tests/drawing.rs`), every refusal
+code through this crate's API as it was before the reader stood alone (`tests/codes.rs`), the
+mapping one for one and a multileader's content field for field (`tests/adapter.rs`), a host's
+calls in the shape a host makes them (`tests/k2_shape.rs`), and every v0.5.0 path and function
+signature outside `drawing` (`tests/paths.rs`). Each drawing row has a planted bug it must
+catch (`cargo test -p k2-mpc-dwg --features mutants --test mutants`). The reader's own
+rows and planted bugs are in `crates/dwg-format`.
 
 Test inputs are held to these conditions:
 
@@ -102,8 +77,12 @@ Test inputs are held to these conditions:
     we made.
 - **One DWG fixture**, `tests/data/draw_sampler.dwg` (the test generator's sampler drawing as
   a 2018 DWG), was made once by our own test tooling, which is not published, and cleared by its
-  sha256 before it was committed (`tests/data/MANIFEST.md`). Nothing in this repo writes DWG; a
-  new file is a new fixture, cleared again.
+  sha256 before it was committed (`tests/data/MANIFEST.md`). Nothing in this repo writes a DWG
+  drawing: the only DWG-writing code is the fuzz seeds' test builder
+  (`crates/dwg-format/tests/support/seeds.rs`, run by `crates/dwg-format/tests/fuzz_seeds.rs`,
+  test only, never shipped), which writes container structure around bytes the tests choose,
+  with no drawing objects. A new file is a new fixture, cleared again.
 - **Another DWG reader's command line** may be used only as a referee on our build machines,
   comparing counts.
-- **No client or user drawing** is ever a test input in this repo.
+- **Real-world drawings** we hold privately are read on our test machines for counts only; none
+  is committed, shipped or quoted.

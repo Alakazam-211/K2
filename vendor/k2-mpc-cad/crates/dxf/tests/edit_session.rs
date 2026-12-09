@@ -14,9 +14,9 @@ use k2_mpc_base::blob::{BlobConfig, BlobStore};
 use k2_mpc_base::errors::Value;
 use k2_mpc_base::index::{Digest, IndexStatus};
 use k2_mpc_base::session::{
-    AuditEvent, BlobMerge, BlobPack, BlobSession, BlobWriteOptions, ClaimPolicy, Config, ConnId,
-    DiskCheck, Host, OpenedAt, Participant, ParticipantKind, RevertWhat, Rights, SessionError,
-    SessionManager, Stay,
+    AuditEvent, BatchCall, BlobMerge, BlobPack, BlobSession, BlobWriteOptions, ClaimPolicy, Config,
+    ConnId, DiskCheck, Host, OpenedAt, Participant, ParticipantKind, RevertWhat, Rights,
+    SessionError, SessionManager, Stay,
 };
 use k2_mpc_base::store::{DocKey, DocStore, VersionId};
 use k2_mpc_base::tools::{ToolOptions, ToolOutput};
@@ -255,6 +255,30 @@ pub fn verbs_through_the_kit() {
             "inserted",
         ),
         ("text set", vec![&room, "--value", "ROOM 303"], "edited"),
+        // a layer added and drawn on, changed, and another renamed with what is on it
+        (
+            "layer add",
+            vec!["A-DOOR", "--color", "4", "--lineweight", "25"],
+            "added",
+        ),
+        (
+            "entity add",
+            vec![
+                "circle", "--center", "3,3", "--radius", "2", "--unit", "mm", "--layer", "A-DOOR",
+            ],
+            "added",
+        ),
+        (
+            "entity add",
+            vec![
+                "arc", "--center", "3,3", "--radius", "4", "--start", "0", "--end", "90", "--unit",
+                "mm", "--layer", "A-DOOR",
+            ],
+            "added",
+        ),
+        ("layer set", vec!["A-DOOR", "--off", "--lock"], "changed"),
+        ("layer rename", vec!["ANNO", "ANNOTATION"], "renamed"),
+        ("layer rename", vec!["E-DEV", "E-DEVICE"], "renamed"),
     ];
     let mut n = 0;
     for (verb, args, word) in &calls {
@@ -391,6 +415,69 @@ pub fn person_edits_with_base() {
     }
     println!(
         "person_edits_with_base: {n} verbs by a person, dry run then real, under an agent's hold"
+    );
+}
+
+/// unit_left_out_person_and_agent: a person and an agent each run geometry verbs with `--unit`
+/// left out on the same drawing: every call lands, the two store the same bytes and give the
+/// same result, its `unit` the drawing's (`mm` from `$INSUNITS`, `given` false), and the pack's
+/// line (the same calls in text mode, on a second copy) says so.
+#[test]
+pub fn unit_left_out_person_and_agent() {
+    let b = testgen::edit_sampler(Ver::R2018).build();
+    let wall = b.addr("wall");
+    let calls: Vec<(&str, Vec<&str>)> = vec![
+        ("entity add", vec!["line", "--from", "1,1", "--to", "4,5"]),
+        ("entity move", vec![&wall, "--by", "1,0"]),
+        ("block insert", vec!["--block", "TAGGED", "--at", "2,2"]),
+    ];
+    let mut seen: Vec<Vec<[String; 3]>> = Vec::new();
+    for kind in [ParticipantKind::Person, ParticipantKind::Agent] {
+        let f = fx("unit");
+        let s = f.open("plan.dxf", &b.bytes);
+        let who = f.join(&s, "who", kind);
+        let tf = fx("unit-text");
+        let t = tf.open("plan.dxf", &b.bytes);
+        let tw = tf.join(&t, "who", kind);
+        let mut rows = Vec::new();
+        for (verb, args) in &calls {
+            let o = call(&s, who, &argv(verb, args));
+            assert_eq!(
+                o.exit,
+                0,
+                "unit_left_out_person_and_agent: {verb}: {}",
+                res(&o).to_json()
+            );
+            let after = o.version_made().expect("a version");
+            let words: Vec<String> = argv(verb, args).iter().map(|x| (*x).to_owned()).collect();
+            let line = match t.run_tool(tw, &words, &ToolOptions::new()) {
+                Ok(text) => String::from_utf8_lossy(&text.stdout).into_owned(),
+                Err(_) => "refused in text mode".to_owned(),
+            };
+            rows.push([
+                sha(&bytes_at(&s, who, after)),
+                get(res(&o), &["data", "unit"]).to_json(),
+                line,
+            ]);
+        }
+        seen.push(rows);
+    }
+    let (person, agent) = (&seen[0], &seen[1]);
+    assert_eq!(
+        person, agent,
+        "unit_left_out_person_and_agent: the person's and the agent's"
+    );
+    let want = r#"{"word":"mm","insunits":4,"given":false}"#;
+    for [_, unit, line] in person {
+        assert_eq!(unit, want, "unit_left_out_person_and_agent: the unit");
+        assert!(
+            line.trim_end().ends_with("; units=mm from $INSUNITS"),
+            "unit_left_out_person_and_agent: the line {line:?}"
+        );
+    }
+    println!(
+        "unit_left_out_person_and_agent: {} verbs by a person and an agent",
+        calls.len()
     );
 }
 
@@ -746,13 +833,67 @@ pub fn merge_and_base_agree() {
         ("text set", st(&[&a("room"), "--value", "ROOM 9"])),
         ("entity set", st(&[&a("room"), "--layer", "A-WALL"])),
     ));
+    // layers, by their address: two facts of one layer land, one fact twice overlaps; a rename
+    // and a change to an entity on the layer land; a rename and another change to the layer
+    // overlap (a new name is the node's own)
+    let (wall_l, dev_l) = (
+        layer_addr(&b.bytes, "A-WALL"),
+        layer_addr(&b.bytes, "E-DEV"),
+    );
+    let ls = |l: &str, more: &[&str]| {
+        let mut v = vec![l.to_owned()];
+        v.extend(more.iter().map(|x| (*x).to_owned()));
+        ("layer set", v)
+    };
+    pairs.push((
+        "layer colour, freeze",
+        ls(&wall_l, &["--color", "2"]),
+        ls(&wall_l, &["--freeze"]),
+    ));
+    pairs.push((
+        "layer colour, colour",
+        ls(&wall_l, &["--color", "2"]),
+        ls(&wall_l, &["--color", "4"]),
+    ));
+    pairs.push((
+        "layer off, colour",
+        ls(&wall_l, &["--off"]),
+        ls(&wall_l, &["--color", "4"]),
+    ));
+    pairs.push((
+        "layer freeze, lock",
+        ls(&wall_l, &["--freeze"]),
+        ls(&wall_l, &["--lock", "--lineweight", "50"]),
+    ));
+    pairs.push((
+        "rename, entity colour",
+        ("layer rename", st(&[&dev_l, "E-DEVICE"])),
+        ("entity set", st(&[&a("lamp"), "--color", "3"])),
+    ));
+    pairs.push((
+        "rename, layer colour",
+        ("layer rename", st(&[&dev_l, "E-DEVICE"])),
+        ls(&dev_l, &["--color", "4"]),
+    ));
+    pairs.push((
+        "rename, other layer",
+        ("layer rename", st(&[&dev_l, "E-DEVICE"])),
+        ls(&wall_l, &["--color", "4"]),
+    ));
     // the pairs that must land in both, and must overlap in both
-    let must: [(&str, &str); 5] = [
+    let must: [(&str, &str); 12] = [
         ("two attribute tags", "landed"),
         ("one attribute tag", "MPC-E723"),
         ("rotate, colour", "landed"),
         ("rotate, scale", "MPC-E723"),
         ("text, layer", "landed"),
+        ("layer colour, freeze", "landed"),
+        ("layer colour, colour", "MPC-E723"),
+        ("layer off, colour", "landed"),
+        ("layer freeze, lock", "landed"),
+        ("rename, entity colour", "landed"),
+        ("rename, layer colour", "MPC-E723"),
+        ("rename, other layer", "landed"),
     ];
     let mut agreed = 0;
     for (what, (v1, a1), (v2, a2)) in &pairs {
@@ -1670,4 +1811,756 @@ pub fn undo_redo_own_last_verb() {
         sha(&both),
         "undo_redo_own_last_verb: after the redo, both changes, as before the undo"
     );
+}
+
+/// The address (`@h:…`) of layer `name` in `bytes`.
+fn layer_addr(bytes: &[u8], name: &str) -> String {
+    let l = k2_mpc_dxf::Limits::default();
+    let s =
+        k2_mpc_dxf::structure::walk(k2_mpc_dxf::token::tokenize(bytes, &l).unwrap(), &l).unwrap();
+    let d = k2_mpc_dxf::convert::doc(&s);
+    let i = d.layer_named(name).expect("the layer");
+    k2_mpc_dxf::handle::key(d.layers[i].handle.expect("its handle"))
+}
+
+/// layer_edits_merge_by_fact: two changes to one layer's different facts from one version merge
+/// with both kept, frozen beside locked (two bits of one number) and a colour beside off (one
+/// number's size and sign), as the kit keeps them through `--base`; two agents adding layers
+/// from one version both land, with different handles. Plant: `LayerFactDropped`.
+#[test]
+pub fn layer_edits_merge_by_fact() {
+    let b = testgen::edit_sampler(Ver::R2018).build();
+    let facts = |bytes: &[u8]| {
+        let l = k2_mpc_dxf::Limits::default();
+        let s = k2_mpc_dxf::structure::walk(k2_mpc_dxf::token::tokenize(bytes, &l).unwrap(), &l)
+            .unwrap();
+        let d = k2_mpc_dxf::convert::doc(&s);
+        let x = &d.layers[d.layer_named("A-WALL").unwrap()];
+        (
+            x.color,
+            x.frozen,
+            x.locked,
+            x.lw.as_deref().map(|w| w.trim().to_owned()),
+        )
+    };
+    let want = (Some(-4), true, true, Some("50".to_owned()));
+    let ours = k2_mpc_dxf::edit::plan(&b.bytes, "layer set", &["A-WALL", "--freeze", "--off"])
+        .unwrap()
+        .output;
+    let theirs = k2_mpc_dxf::edit::plan(
+        &b.bytes,
+        "layer set",
+        &["A-WALL", "--lock", "--color", "4", "--lineweight", "50"],
+    )
+    .unwrap()
+    .output;
+    let merged = match DxfPack.merge3_bytes(&b.bytes, &ours, &theirs) {
+        BlobMerge::Merged(m) => m,
+        _ => panic!("layer_edits_merge_by_fact: the merge didn't land"),
+    };
+    assert_eq!(
+        facts(&merged),
+        want,
+        "layer_edits_merge_by_fact: the merge keeps both sides' facts"
+    );
+    // the same through the kit
+    let f = fx("layer-facts");
+    let s = f.open("plan.dxf", &b.bytes);
+    let a1 = f.join(&s, "atlas", ParticipantKind::Agent);
+    let a2 = f.join(&s, "bea", ParticipantKind::Agent);
+    let base = head(&s).to_string();
+    let o = call(
+        &s,
+        a1,
+        &[
+            "layer",
+            "set",
+            "A-WALL",
+            "--freeze",
+            "--off",
+            "--base",
+            base.as_str(),
+        ],
+    );
+    assert_eq!(
+        o.exit,
+        0,
+        "layer_edits_merge_by_fact: {}",
+        res(&o).to_json()
+    );
+    index(&s);
+    let o = call(
+        &s,
+        a2,
+        &[
+            "layer",
+            "set",
+            "A-WALL",
+            "--lock",
+            "--color",
+            "4",
+            "--lineweight",
+            "50",
+            "--base",
+            base.as_str(),
+        ],
+    );
+    assert_eq!(
+        o.exit,
+        0,
+        "layer_edits_merge_by_fact: {}",
+        res(&o).to_json()
+    );
+    index(&s);
+    let kit = bytes_at(&s, a1, head(&s));
+    assert_eq!(
+        facts(&kit),
+        want,
+        "layer_edits_merge_by_fact: the kit keeps both agents' facts"
+    );
+    // two layers added from one version
+    let base = head(&s).to_string();
+    let x = call(&s, a1, &["layer", "add", "A-X", "--base", base.as_str()]);
+    index(&s);
+    let y = call(&s, a2, &["layer", "add", "A-Y", "--base", base.as_str()]);
+    index(&s);
+    let adds = (outcome(&x), outcome(&y));
+    let names: Vec<String> = [&x, &y]
+        .iter()
+        .map(|o| get(res(o), &["data", "tables"]).to_json())
+        .collect();
+    assert_eq!(
+        (adds.0.as_str(), adds.1.as_str()),
+        ("landed", "landed"),
+        "layer_edits_merge_by_fact: two layer adds: {names:?}"
+    );
+    let end = bytes_at(&s, a1, head(&s));
+    let a_x = layer_addr(&end, "A-X");
+    let a_y = layer_addr(&end, "A-Y");
+    assert_ne!(a_x, a_y, "layer_edits_merge_by_fact: two handles");
+    println!("layer_edits_merge_by_fact: both facts kept, merge and kit; adds {a_x} {a_y}");
+}
+
+/// The addresses a find's result lists, in its order.
+fn found(o: &ToolOutput) -> Vec<String> {
+    let Value::List(rows) = get(res(o), &["data", "rows"]) else {
+        return Vec::new();
+    };
+    rows.iter()
+        .filter_map(|r| get(r, &["address"]).as_str())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The strings of a list value; none for anything else.
+fn strings(v: &Value) -> Option<Vec<String>> {
+    let Value::List(l) = v else { return None };
+    let words = l.iter().filter_map(Value::as_str).map(str::to_owned);
+    Some(words.collect())
+}
+
+/// find_after_deleted_anchor: an agent pages `entity find`; between its pages a person deletes
+/// the entity its cursor names. The next page lands (no refusal), and the pages together are
+/// the first answer, each row once. Plant: `AfterLooksUp` (the old cursor, refused).
+#[test]
+pub fn find_after_deleted_anchor() {
+    let f = fx("after");
+    let b = testgen::edit_sampler(Ver::R2018).build();
+    let s = f.open("plan.dxf", &b.bytes);
+    let ann = f.join(&s, "ann", ParticipantKind::Person);
+    let bot = f.join(&s, "bot", ParticipantKind::Agent);
+    let find = ["entity", "find", "--layer", "A-WALL"];
+    let before = found(&call(&s, bot, &[&find[..], &["--all"][..]].concat()));
+    let first = call(&s, bot, &[&find[..], &["--limit", "2"][..]].concat());
+    let mut seen = found(&first);
+    let anchor = seen.last().cloned().expect("a first page");
+    let o = call(&s, ann, &["entity", "delete", &anchor]);
+    assert_eq!(
+        o.exit,
+        0,
+        "find_after_deleted_anchor: the person's delete: {}",
+        res(&o).to_json()
+    );
+    let mut next = strings(get(res(&first), &["data", "next"]));
+    let mut pages = 1;
+    while let Some(n) = next {
+        let mut argv = vec!["entity", "find"];
+        argv.extend(n.iter().map(String::as_str));
+        let o = call(&s, bot, &argv);
+        pages += 1;
+        assert_eq!(
+            o.exit,
+            0,
+            "find_after_deleted_anchor: page {pages}: {}",
+            res(&o).to_json()
+        );
+        seen.extend(found(&o));
+        next = strings(get(res(&o), &["data", "next"]));
+    }
+    assert_eq!(
+        seen, before,
+        "find_after_deleted_anchor: the pages are the first answer, each row once"
+    );
+    println!(
+        "find_after_deleted_anchor: {pages} pages, {} rows, {anchor} deleted between",
+        seen.len()
+    );
+}
+
+/// find_all_names_its_version: `entity find --all` through the kit gives every match of the
+/// version it read and says which (`version` in the data, and its last line); no next page.
+#[test]
+pub fn find_all_names_its_version() {
+    let f = fx("all");
+    let b = testgen::edit_sampler(Ver::R2018).build();
+    let s = f.open("plan.dxf", &b.bytes);
+    let bot = f.join(&s, "bot", ParticipantKind::Agent);
+    let o = call(&s, bot, &["entity", "find", "--in", "model", "--all"]);
+    let v = head(&s);
+    // the pack's lines, as a client in text mode sees them
+    let words: Vec<String> = ["entity", "find", "--in", "model", "--all"]
+        .iter()
+        .map(|x| (*x).to_owned())
+        .collect();
+    let text = match s.run_tool(bot, &words, &ToolOptions::new()) {
+        Ok(t) => String::from_utf8_lossy(&t.stdout).into_owned(),
+        Err(_) => "refused in text mode".to_owned(),
+    };
+    let rows = found(&o);
+    let last = text.lines().next_back().unwrap_or("").to_owned();
+    let version = get(res(&o), &["data", "version"]).to_json();
+    assert_eq!(o.exit, 0, "find_all_names_its_version: {text}");
+    assert_eq!(
+        last,
+        format!("all {} matches, v{v}", rows.len()),
+        "find_all_names_its_version: the last line"
+    );
+    assert_eq!(
+        version,
+        v.to_string(),
+        "find_all_names_its_version: the version"
+    );
+    assert_eq!(
+        get(res(&o), &["data", "next"]),
+        &Value::Null,
+        "find_all_names_its_version: no next page"
+    );
+    println!("find_all_names_its_version: {} rows of v{v}", rows.len());
+}
+
+/// text_set_rotate_undo: an agent's `text set --rotate` through the kit, undone: the bytes are
+/// the drawing's before it.
+#[test]
+pub fn text_set_rotate_undo() {
+    let f = fx("rotundo");
+    let b = testgen::edit_sampler(Ver::R2018).build();
+    let s = f.open("plan.dxf", &b.bytes);
+    let bot = f.join(&s, "bot", ParticipantKind::Agent);
+    let room = b.addr("room");
+    let o = call(&s, bot, &argv("text set", &[&room, "--rotate", "90"]));
+    assert_eq!(
+        err_id(&o),
+        None,
+        "text_set_rotate_undo: the verb ({})",
+        res(&o).to_json()
+    );
+    index(&s);
+    let u = revert(&s, bot, RevertWhat::Undo);
+    assert_eq!(
+        err_id(&u),
+        None,
+        "text_set_rotate_undo: the undo ({})",
+        res(&u).to_json()
+    );
+    assert_eq!(
+        sha(&bytes_at(&s, bot, head(&s))),
+        sha(&b.bytes),
+        "text_set_rotate_undo: the bytes before the verb"
+    );
+    println!("text_set_rotate_undo: turned and undone, the bytes as they were");
+}
+
+/// The addresses of the units a call's result says it changed.
+fn unit_addrs(o: &ToolOutput) -> Vec<String> {
+    let Value::List(units) = get(res(o), &["changed", "units"]) else {
+        return Vec::new();
+    };
+    units
+        .iter()
+        .filter_map(|u| get(u, &["address"]).as_str())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// primitives_one_change: through the kit, each shape (a rect, a door, a stair) is one version
+/// whose result names every entity it adds, and one undo puts the bytes back.
+#[test]
+pub fn primitives_one_change() {
+    let b = testgen::edit_sampler(Ver::R2018).build();
+    let shapes = [
+        "rect --from 0,0 --to 40,30",
+        "door --hinge 0,0 --width 9 --wall 90 --swing right",
+        "stair --from 0,0 --to 0,50 --width 20 --treads 4",
+    ];
+    for (shape, entities) in shapes.iter().zip([1, 2, 6]) {
+        let f = fx("prim");
+        let s = f.open("plan.dxf", &b.bytes);
+        let bot = f.join(&s, "bot", ParticipantKind::Agent);
+        let before = head(&s);
+        let mut a = vec!["entity", "add"];
+        a.extend(shape.split(' '));
+        let o = call(&s, bot, &a);
+        assert_eq!(
+            err_id(&o),
+            None,
+            "primitives_one_change: {shape}: {}",
+            res(&o).to_json()
+        );
+        let got = (o.version_made(), unit_addrs(&o).len());
+        assert_eq!(
+            got,
+            (Some(before + 1), entities),
+            "primitives_one_change: {shape}: one version, every entity"
+        );
+        index(&s);
+        let u = revert(&s, bot, RevertWhat::Undo);
+        assert_eq!(err_id(&u), None, "primitives_one_change: {shape}: the undo");
+        let back = sha(&bytes_at(&s, bot, head(&s))) == sha(&b.bytes);
+        assert!(back, "primitives_one_change: {shape}: the bytes before");
+    }
+    println!("primitives_one_change: 3 shapes, each one version and one undo");
+}
+
+/// A batch of calls through the kit, its result as data.
+fn batch_of(s: &BlobSession, c: ConnId, cs: &[&[&str]]) -> ToolOutput {
+    let calls: Vec<BatchCall> = cs
+        .iter()
+        .map(|a| BatchCall::new(a.iter().map(|x| (*x).to_owned()).collect()))
+        .collect();
+    s.run_batch(c, &[], &calls, &ToolOptions::new().result_json(true))
+        .expect("with the result asked for, every outcome is a result")
+}
+
+/// Each call's `created`, from a batch's result.
+fn batch_created(o: &ToolOutput) -> Vec<Vec<String>> {
+    let Value::List(calls) = get(res(o), &["batch", "calls"]) else {
+        return Vec::new();
+    };
+    calls
+        .iter()
+        .map(|c| strings(get(c, &["created"])).unwrap_or_default())
+        .collect()
+}
+
+/// The call a batch's refusal names (1-based).
+fn batch_failed_at(o: &ToolOutput) -> Option<u64> {
+    get(res(o), &["batch", "failed_at"]).as_u64()
+}
+
+/// `bytes` as the index reads it.
+fn model_of(bytes: &[u8]) -> k2_mpc_dxf::Doc {
+    let l = k2_mpc_dxf::Limits::default();
+    let t = k2_mpc_dxf::token::tokenize(bytes, &l).unwrap();
+    k2_mpc_dxf::convert::doc(&k2_mpc_dxf::structure::walk(t, &l).unwrap())
+}
+
+/// The handles of the entities of `bytes`.
+fn handles(bytes: &[u8]) -> std::collections::BTreeSet<u64> {
+    model_of(bytes)
+        .entities
+        .iter()
+        .filter_map(|e| e.handle)
+        .collect()
+}
+
+/// Five adds (a shape among them) and a set of the first one's layer (`$1`).
+const BATCH_CALLS: [&[&str]; 6] = [
+    &["entity", "add", "line", "--from", "0,0", "--to", "10,0"],
+    &["entity", "add", "polyline", "--points", "0,0;5,5"],
+    &["entity", "add", "line", "--from", "0,5", "--to", "10,5"],
+    &["entity", "add", "rect", "--from", "0,0", "--to", "4,3"],
+    &["entity", "add", "line", "--from", "1,1", "--to", "2,2"],
+    &["entity", "set", "$1", "--layer", "A-WALL"],
+];
+
+/// cad_batch_one_version: five adds and a set of the first one's layer (`$1`) in one batch
+/// through the kit are one version; each call's `created` names its new handle, all distinct
+/// and above the drawing's highest, and `$HANDSEED` ends above every one. Plant:
+/// `HandseedLeft` (its second row: the self-check refuses the batch).
+#[test]
+pub fn cad_batch_one_version() {
+    let b = testgen::edit_sampler(Ver::R2018).build();
+    let f = fx("batch");
+    let s = f.open("plan.dxf", &b.bytes);
+    let bot = f.join(&s, "bot", ParticipantKind::Agent);
+    let before = head(&s);
+    let o = batch_of(&s, bot, &BATCH_CALLS);
+    assert_eq!(
+        err_id(&o),
+        None,
+        "cad_batch_one_version: {}",
+        res(&o).to_json()
+    );
+    assert_eq!(
+        o.version_made(),
+        Some(before + 1),
+        "cad_batch_one_version: one version"
+    );
+    let created = batch_created(&o);
+    let counts: Vec<usize> = created.iter().map(Vec::len).collect();
+    let want: [usize; 6] = [1, 1, 1, 1, 1, 0];
+    assert_eq!(counts, want, "cad_batch_one_version: created per call");
+    let keys = created.concat();
+    let mut all: Vec<u64> = keys
+        .iter()
+        .filter_map(|k| k2_mpc_dxf::handle::from_addr(k))
+        .collect();
+    let n = all.len();
+    all.sort_unstable();
+    all.dedup();
+    let old = model_of(&b.bytes);
+    let floor = old.hmax.unwrap_or(0).max(old.handseed.unwrap_or(1) - 1);
+    let fresh = all.len() == n && n == 5 && all[0] > floor;
+    assert!(fresh, "cad_batch_one_version: {keys:?} above {floor:X}");
+    let seed = model_of(&bytes_at(&s, bot, head(&s))).handseed.unwrap_or(0);
+    assert!(
+        seed > all[n - 1],
+        "cad_batch_one_version: $HANDSEED {seed:X}"
+    );
+    println!("cad_batch_one_version: 6 calls, one version, handles {keys:?}");
+}
+
+/// cad_batch_equals_singles: a batch's bytes are the same calls planned one after another
+/// (`edit::plan`, `$1` the first call's handle).
+#[test]
+pub fn cad_batch_equals_singles() {
+    let b = testgen::edit_sampler(Ver::R2018).build();
+    let f = fx("batch-singles");
+    let s = f.open("plan.dxf", &b.bytes);
+    let bot = f.join(&s, "bot", ParticipantKind::Agent);
+    let o = batch_of(&s, bot, &BATCH_CALLS);
+    assert_eq!(err_id(&o), None, "cad_batch_equals_singles: the batch");
+    let mut bytes = b.bytes.clone();
+    let mut first = String::new();
+    for (k, c) in BATCH_CALLS.iter().enumerate() {
+        let verb = c[..2].join(" ");
+        let args: Vec<String> = c[2..].iter().map(|a| a.replace("$1", &first)).collect();
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        let p = match k2_mpc_dxf::edit::plan(&bytes, &verb, &refs) {
+            Ok(p) => p,
+            Err(e) => panic!("cad_batch_equals_singles: {verb} {refs:?}: {e}"),
+        };
+        if k == 0 {
+            first = p.created.concat();
+        }
+        bytes = p.output;
+    }
+    let batched = bytes_at(&s, bot, head(&s));
+    assert!(
+        sha(&batched) == sha(&bytes),
+        "cad_batch_equals_singles: the batch's bytes and the singles'"
+    );
+    println!("cad_batch_equals_singles: 6 calls, the same bytes");
+}
+
+/// cad_batch_all_or_nothing: a batch whose third call adds on a locked layer is refused at that
+/// call (`DXF-E045`, `failed_at` 3): no version, the head and the bytes as they were.
+#[test]
+pub fn cad_batch_all_or_nothing() {
+    let b = testgen::edit_sampler(Ver::R2018).build();
+    let f = fx("batch-none");
+    let s = f.open("plan.dxf", &b.bytes);
+    let bot = f.join(&s, "bot", ParticipantKind::Agent);
+    let before = head(&s);
+    let locked = [BATCH_CALLS[0], &["--layer", "LOCKED"][..]].concat();
+    let calls: [&[&str]; 3] = [BATCH_CALLS[0], BATCH_CALLS[2], &locked];
+    let o = batch_of(&s, bot, &calls);
+    let got = (err_id(&o), batch_failed_at(&o), o.version_made());
+    assert_eq!(
+        got,
+        (Some("DXF-E045".to_owned()), Some(3), None),
+        "cad_batch_all_or_nothing: {}",
+        res(&o).to_json()
+    );
+    let same = head(&s) == before && sha(&bytes_at(&s, bot, before)) == sha(&b.bytes);
+    assert!(same, "cad_batch_all_or_nothing: nothing applied");
+    println!("cad_batch_all_or_nothing: refused at call 3, nothing applied");
+}
+
+/// cad_batch_one_undo: one undo puts a batch's bytes back exactly.
+#[test]
+pub fn cad_batch_one_undo() {
+    let b = testgen::edit_sampler(Ver::R2018).build();
+    let f = fx("batch-undo");
+    let s = f.open("plan.dxf", &b.bytes);
+    let bot = f.join(&s, "bot", ParticipantKind::Agent);
+    let o = batch_of(&s, bot, &BATCH_CALLS);
+    assert_eq!(err_id(&o), None, "cad_batch_one_undo: the batch");
+    index(&s);
+    let u = revert(&s, bot, RevertWhat::Undo);
+    assert_eq!(err_id(&u), None, "cad_batch_one_undo: the undo");
+    let back = sha(&bytes_at(&s, bot, head(&s))) == sha(&b.bytes);
+    assert!(back, "cad_batch_one_undo: the bytes before the batch");
+    println!("cad_batch_one_undo: 6 calls undone in one step");
+}
+
+/// result_names_every_unit: through the kit, each kind of DXF edit names in its result the
+/// version it made (`version.after`, the head) and every entity it added or changed
+/// (`changed.units`): the entities new in the file, and the one the verb names. Plant:
+/// `CreatedUndeclared` (a shape's last entity left out of its plan's `created`).
+#[test]
+pub fn result_names_every_unit() {
+    let b = testgen::edit_sampler(Ver::R2018).build();
+    let wall = b.addr("wall");
+    let room = b.addr("room");
+    let calls = [
+        "entity add line --from 0,0 --to 1,1".to_owned(),
+        "entity add rect --from 0,0 --to 4,3".to_owned(),
+        "entity add door --hinge 0,0 --width 9 --wall 0 --swing left".to_owned(),
+        "entity add stair --from 0,0 --to 0,50 --width 20 --treads 4".to_owned(),
+        format!("entity move {wall} --by 1,0"),
+        format!("text set {room} --rotate 90"),
+        "block insert --block TAGGED --at 2,2".to_owned(),
+    ];
+    for line in &calls {
+        let f = fx("result");
+        let s = f.open("plan.dxf", &b.bytes);
+        let bot = f.join(&s, "bot", ParticipantKind::Agent);
+        let a: Vec<&str> = line.split(' ').collect();
+        let o = call(&s, bot, &a);
+        assert_eq!(err_id(&o), None, "result_names_every_unit: {line}");
+        let after = get(res(&o), &["version", "after"]).to_json();
+        assert_eq!(
+            after,
+            head(&s).to_string(),
+            "result_names_every_unit: {line}: the version"
+        );
+        let new = handles(&bytes_at(&s, bot, head(&s)));
+        let old = handles(&b.bytes);
+        let mut want: Vec<String> = new
+            .difference(&old)
+            .map(|h| k2_mpc_dxf::handle::key(*h))
+            .collect();
+        let named = a.iter().filter(|w| w.starts_with("@h:"));
+        want.extend(named.map(|w| (*w).to_owned()));
+        let got = unit_addrs(&o);
+        let missing: Vec<&String> = want.iter().filter(|w| !got.contains(w)).collect();
+        assert!(
+            !want.is_empty() && missing.is_empty(),
+            "result_names_every_unit: {line}: {missing:?} not in {got:?}"
+        );
+    }
+    println!("result_names_every_unit: {} kinds of edit", calls.len());
+}
+
+/// delete_window_person_and_agent: a person and an agent each run the same counted window
+/// delete on the same drawing: both land, as one version each, and store the same bytes with
+/// the same changed units (the two lines inside the window, never the one outside).
+#[test]
+pub fn delete_window_person_and_agent() {
+    use k2_mpc_dxf::template::{empty_doc, EmptyDoc};
+    let mut bytes = empty_doc(&EmptyDoc::new("mm")).expect("the empty drawing");
+    let mut keys = Vec::new();
+    for a in [
+        ["line", "--from", "0,0", "--to", "10,0"],
+        ["line", "--from", "2,2", "--to", "8,8"],
+        ["line", "--from", "40,40", "--to", "50,40"],
+    ] {
+        let p = k2_mpc_dxf::edit::plan(&bytes, "entity add", &a).expect("a fixture line");
+        keys.extend(p.created);
+        bytes = p.output;
+    }
+    let a = [
+        "entity",
+        "delete",
+        "--window",
+        "-1,-1,21,11",
+        "--count",
+        "2",
+    ];
+    let mut seen = Vec::new();
+    for kind in [ParticipantKind::Person, ParticipantKind::Agent] {
+        let f = fx("delwin");
+        let s = f.open("plan.dxf", &bytes);
+        let who = f.join(&s, "who", kind);
+        let before = head(&s);
+        let o = call(&s, who, &a);
+        let id = err_id(&o);
+        assert_eq!(
+            id,
+            None,
+            "delete_window_person_and_agent: {}",
+            res(&o).to_json()
+        );
+        assert_eq!(
+            o.version_made(),
+            Some(before + 1),
+            "delete_window_person_and_agent"
+        );
+        let stored = sha(&bytes_at(&s, who, before + 1));
+        let mut units = unit_addrs(&o);
+        units.sort();
+        seen.push((stored, units));
+    }
+    let (person, agent) = (&seen[0], &seen[1]);
+    assert_eq!(
+        person, agent,
+        "delete_window_person_and_agent: the person's and the agent's"
+    );
+    let named = |k: &String| person.1.contains(k);
+    let ok = named(&keys[0]) && named(&keys[1]) && !named(&keys[2]);
+    assert!(
+        ok,
+        "delete_window_person_and_agent: the units {:?}",
+        person.1
+    );
+    println!("delete_window_person_and_agent: one window delete by a person and an agent");
+}
+
+/// delete_mine: in one window agent A draws three lines and agent B two. A's `--window --mine
+/// --count 3` deletes A's three and none of B's. On a second copy, after B moves one of A's
+/// lines, A's own are two: `--count 3` is refused (`DXF-E055`) and `--count 2` deletes those
+/// two, leaving the line B moved. A plan on bytes alone refuses `--mine` (usage). Each version is
+/// indexed, so the blame settles. Plant: `MineIgnored`.
+#[test]
+pub fn delete_mine() {
+    use k2_mpc_dxf::template::{empty_doc, EmptyDoc};
+    let empty = empty_doc(&EmptyDoc::new("mm")).expect("the empty drawing");
+    let window = [
+        "entity",
+        "delete",
+        "--window",
+        "-1,-1,11,11",
+        "--mine",
+        "--count",
+    ];
+    for moved in [false, true] {
+        let f = fx("mine");
+        let s = f.open("plan.dxf", &empty);
+        let a = f.join(&s, "a", ParticipantKind::Agent);
+        let b = f.join(&s, "b", ParticipantKind::Agent);
+        let (mut ours, mut theirs) = (Vec::new(), Vec::new());
+        for (by_a, y) in [
+            (true, "0"),
+            (true, "2"),
+            (true, "4"),
+            (false, "6"),
+            (false, "8"),
+        ] {
+            let who = if by_a { a } else { b };
+            index(&s);
+            let before = handles(&bytes_at(&s, who, head(&s)));
+            let (from, to) = (format!("0,{y}"), format!("5,{y}"));
+            let o = call(
+                &s,
+                who,
+                &["entity", "add", "line", "--from", &from, "--to", &to],
+            );
+            assert_eq!(err_id(&o), None, "delete_mine: the line at {y}");
+            let after = handles(&bytes_at(&s, who, head(&s)));
+            let new = after.difference(&before).copied();
+            if by_a {
+                ours.extend(new);
+            } else {
+                theirs.extend(new);
+            }
+        }
+        if moved {
+            index(&s);
+            let key = k2_mpc_dxf::handle::key(ours[0]);
+            let o = call(&s, b, &["entity", "move", &key, "--by", "0,1"]);
+            assert_eq!(err_id(&o), None, "delete_mine: B moves A's line");
+            theirs.push(ours.remove(0));
+        }
+        index(&s);
+        let n = ours.len().to_string();
+        if moved {
+            let mut over = window.to_vec();
+            over.push("3");
+            let id = err_id(&call(&s, a, &over));
+            assert_eq!(
+                id.as_deref(),
+                Some("DXF-E055"),
+                "delete_mine: B's move made it theirs"
+            );
+        }
+        let mut del = window.to_vec();
+        del.push(n.as_str());
+        let o = call(&s, a, &del);
+        assert_eq!(err_id(&o), None, "delete_mine: {}", res(&o).to_json());
+        let left = handles(&bytes_at(&s, a, head(&s)));
+        let ok = ours.iter().all(|h| !left.contains(h)) && theirs.iter().all(|h| left.contains(h));
+        assert!(
+            ok,
+            "delete_mine: moved {moved}: ours {ours:?} theirs {theirs:?} left {left:?}"
+        );
+    }
+    let mut bytes = empty;
+    for y in ["0", "2"] {
+        let (from, to) = (format!("0,{y}"), format!("5,{y}"));
+        let a = ["line", "--from", from.as_str(), "--to", to.as_str()];
+        bytes = k2_mpc_dxf::edit::plan(&bytes, "entity add", &a)
+            .expect("a line")
+            .output;
+    }
+    let a = ["--window", "-1,-1,11,11", "--mine", "--count", "2"];
+    let alone = match k2_mpc_dxf::edit::plan(&bytes, "entity delete", &a) {
+        Ok(_) => "landed".to_owned(),
+        Err(e) => k2_mpc_dxf::pack::pack_id(e.code.id),
+    };
+    assert_eq!(alone, "DXF-E004", "delete_mine: --mine on bytes alone");
+    println!(
+        "delete_mine: A's own deleted, B's kept; B's move made one theirs; bytes alone refused"
+    );
+}
+
+/// mint_floor_after_outside_save: through the kit, on a file doc. An agent adds a line (the top
+/// handle) and the version is indexed; another program then saves the drawing without that line
+/// and with a stale `$HANDSEED`, and the save is indexed; the next add mints above the line's
+/// handle, from the doc's mint floor the index kept, though the drawing itself no longer holds
+/// it. Plants: `FloorUnreported`, `FloorIgnored`.
+#[test]
+pub fn mint_floor_after_outside_save() {
+    static N: AtomicU64 = AtomicU64::new(0);
+    let b = testgen::edit_sampler(Ver::R2018).build();
+    let n = N.fetch_add(1, Ordering::SeqCst);
+    let dir = std::env::temp_dir().join(format!("k2cad-floor-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("ws")).unwrap();
+    let path = dir.join("ws").join("plan.dxf");
+    std::fs::write(&path, &b.bytes).unwrap();
+    let (_mgr, s, bot) = reopen(&dir);
+    let o = call(&s, bot, &r(&add_line_at("1")));
+    assert_eq!(
+        err_id(&o),
+        None,
+        "mint_floor_after_outside_save: the first add"
+    );
+    let top = added_handle(&b.bytes, &bytes_at(&s, bot, head(&s))).expect("one new line");
+    s.flush(bot).expect("a flush");
+    index(&s);
+    // another program saves the drawing as it was before the line, with a stale $HANDSEED
+    let theirs = testgen::splice_header_value(&b.bytes, "$HANDSEED", "11");
+    app_save(&path, &theirs);
+    s.file_changed().unwrap();
+    index(&s);
+    let now = bytes_at(&s, bot, head(&s));
+    let dropped = !handles(&now).contains(&top);
+    assert!(
+        dropped,
+        "mint_floor_after_outside_save: the save dropped @h:{top:X}"
+    );
+    let o = call(&s, bot, &r(&add_line_at("2")));
+    assert_eq!(
+        err_id(&o),
+        None,
+        "mint_floor_after_outside_save: the add after"
+    );
+    let new = added_handle(&now, &bytes_at(&s, bot, head(&s))).expect("one new line");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(
+        new > top,
+        "mint_floor_after_outside_save: minted @h:{new:X}, at or below @h:{top:X}"
+    );
+    println!("mint_floor_after_outside_save: @h:{top:X} dropped by a save; next minted @h:{new:X}");
 }

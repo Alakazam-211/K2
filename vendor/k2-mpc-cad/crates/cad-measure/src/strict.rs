@@ -6,9 +6,10 @@
 //! - after every handle the format names for the kind, the handle stream holds at most the
 //!   last byte's padding (data past that is tolerated by the reader and counted here as
 //!   `extra`, never failed);
-//! - every field of the kinds the reader leaves unread (dictionaries, the placeholder, the
-//!   multiline style, the viewport table entry) reads to those same ends, by this check's own
-//!   decoders.
+//! - every field of the kinds the reader leaves unread (the placeholder, the multiline style,
+//!   the viewport table entry) and of dictionaries reads to those same ends, by this check's
+//!   own decoders; extension records, scales, page setups and the kinds kept whole read to them
+//!   by the reader's own reads.
 //!
 //! The header section's variables are read to their data's end by the reader itself (it
 //! refuses otherwise). Each file is named by its place in the arguments (`F1`, `F2`, ...), never
@@ -22,8 +23,8 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use k2_mpc_dwg::frame::{self, object_common, Obj, Ver};
-use k2_mpc_dwg::{tables, CadError};
+use dwg_format::frame::{self, object_common, Obj, Ver};
+use dwg_format::{tables, DwgError};
 
 #[derive(Default)]
 struct Tally {
@@ -37,7 +38,7 @@ struct Tally {
 
 /// A table entry's common fields, as the reader reads them (`tables`' private `entry`): from
 /// 2007 the short after the name, which it returns.
-fn entry(o: &mut Obj<'_>) -> Result<u16, CadError> {
+fn entry(o: &mut Obj<'_>) -> Result<u16, DwgError> {
     object_common(o)?;
     o.tv()?;
     if o.ver.strings() {
@@ -51,7 +52,7 @@ fn entry(o: &mut Obj<'_>) -> Result<u16, CadError> {
 
 /// A dictionary (`with_default`: the dictionary with a default entry): its count, cloning flag,
 /// hard-owner flag and names; its entries' handles (and the default's).
-fn dictionary(o: &mut Obj<'_>, with_default: bool) -> Result<(), CadError> {
+fn dictionary(o: &mut Obj<'_>, with_default: bool) -> Result<(), DwgError> {
     object_common(o)?;
     let n = o.d.bl()? as usize;
     o.d.bs()?;
@@ -70,7 +71,7 @@ fn dictionary(o: &mut Obj<'_>, with_default: bool) -> Result<(), CadError> {
 }
 
 /// A multiline style (2018: each line's linetype by handle).
-fn mlinestyle(o: &mut Obj<'_>) -> Result<(), CadError> {
+fn mlinestyle(o: &mut Obj<'_>) -> Result<(), DwgError> {
     object_common(o)?;
     o.tv()?;
     o.tv()?;
@@ -98,7 +99,7 @@ fn mlinestyle(o: &mut Obj<'_>) -> Result<(), CadError> {
 /// The viewport table entry: its view, its lighting, its corners, its zoom, icon, grid and snap
 /// settings, its coordinate system; then its external reference block, background, visual
 /// style, sun, named and base coordinate systems.
-fn vport(o: &mut Obj<'_>) -> Result<u16, CadError> {
+fn vport(o: &mut Obj<'_>) -> Result<u16, DwgError> {
     let state = entry(o)?;
     o.d.bd()?;
     o.d.bd()?;
@@ -170,7 +171,7 @@ struct Read {
 /// One non-entity object, read: `Ok(None)` for a kind this check has no read for, else
 /// `Ok(Some(read))`; `Err` when the read refuses. The handle stream is left where the read
 /// stopped.
-fn object(o: &mut Obj<'_>, kind: &str) -> Result<Option<Read>, CadError> {
+fn object(o: &mut Obj<'_>, kind: &str) -> Result<Option<Read>, DwgError> {
     let of = |e: &tables::Entry| Read {
         state: e.state,
         bar: e.name.contains('|'),
@@ -194,6 +195,9 @@ fn object(o: &mut Obj<'_>, kind: &str) -> Result<Option<Read>, CadError> {
             state: vport(o)?,
             ..Read::default()
         },
+        // the format reader's own reads of these entries
+        "VIEW" => of(&tables::view(o)?.entry),
+        "UCS" => of(&tables::ucs(o)?.entry),
         _ => {
             object_kind(o, kind)?;
             Read::default()
@@ -219,7 +223,15 @@ fn block_flags(objects: &[u8], location: u64, ver: Ver) -> Option<String> {
 fn kind_has_state(kind: &str) -> bool {
     matches!(
         kind,
-        "LAYER" | "LTYPE" | "STYLE" | "APPID" | "DIMSTYLE" | "BLOCK_HEADER" | "VPORT"
+        "LAYER"
+            | "LTYPE"
+            | "STYLE"
+            | "APPID"
+            | "DIMSTYLE"
+            | "BLOCK_HEADER"
+            | "VPORT"
+            | "VIEW"
+            | "UCS"
     )
 }
 
@@ -241,11 +253,33 @@ fn kind_decoded(kind: &str) -> bool {
             | "ACDBDICTIONARYWDFLT"
             | "ACDBPLACEHOLDER"
             | "MLINESTYLE"
+            | "XRECORD"
+            | "SCALE"
+            | "PLOTSETTINGS"
+            | "DIMASSOC"
+            | "MATERIAL"
+            | "VISUALSTYLE"
+            | "FIELD"
+            | "FIELDLIST"
+            | "DICTIONARYVAR"
+            | "GROUP"
+            | "MLEADERSTYLE"
+            | "IMAGEDEF_REACTOR"
+            | "RASTERVARIABLES"
+            | "TABLEGEOMETRY"
+            | "VIEW"
+            | "UCS"
+            | "SPATIAL_FILTER"
+            | "TABLESTYLE"
+            | "CELLSTYLEMAP"
+            | "TABLECONTENT"
     ) || kind.ends_with("_CONTROL")
+        || dwg_format::object::is_raw_kind(kind)
+        || dwg_format::object::is_context_kind(kind)
 }
 
 /// The non-entity kinds without a table entry's short.
-fn object_kind(o: &mut Obj<'_>, kind: &str) -> Result<(), CadError> {
+fn object_kind(o: &mut Obj<'_>, kind: &str) -> Result<(), DwgError> {
     match kind {
         "LAYOUT" => tables::layout(o).map(drop)?,
         "SORTENTSTABLE" => tables::sortents(o).map(drop)?,
@@ -259,6 +293,26 @@ fn object_kind(o: &mut Obj<'_>, kind: &str) -> Result<(), CadError> {
             o.finish()?;
         }
         "MLINESTYLE" => mlinestyle(o)?,
+        // the format reader's own reads of these kinds
+        "XRECORD" => dwg_format::dictionary::xrecord(o).map(drop)?,
+        "SCALE" => dwg_format::settings::scale(o).map(drop)?,
+        "PLOTSETTINGS" => dwg_format::settings::page_setup(o).map(drop)?,
+        "FIELD" => dwg_format::field::field(o).map(drop)?,
+        "FIELDLIST" => dwg_format::field::field_list(o).map(drop)?,
+        "DICTIONARYVAR" => dwg_format::styles::dictionary_var(o).map(drop)?,
+        "GROUP" => dwg_format::styles::group(o).map(drop)?,
+        "MLEADERSTYLE" => dwg_format::styles::mleader_style(o).map(drop)?,
+        "IMAGEDEF_REACTOR" => dwg_format::styles::imagedef_reactor(o).map(drop)?,
+        "RASTERVARIABLES" => dwg_format::styles::raster_variables(o).map(drop)?,
+        "TABLEGEOMETRY" => dwg_format::styles::table_geometry(o).map(drop)?,
+        "SPATIAL_FILTER" => dwg_format::styles::spatial_filter(o).map(drop)?,
+        "TABLESTYLE" => dwg_format::cells::table_style(o).map(drop)?,
+        "CELLSTYLEMAP" => dwg_format::cells::cell_style_map(o).map(drop)?,
+        "TABLECONTENT" => dwg_format::cells::table_content(o).map(drop)?,
+        k if dwg_format::object::is_context_kind(k) => {
+            dwg_format::raw::context_data(o).map(drop)?
+        }
+        k if dwg_format::object::is_raw_kind(k) => dwg_format::raw::raw_object(o).map(drop)?,
         _ => {}
     }
     Ok(())
@@ -272,32 +326,36 @@ pub fn run(args: &[&str]) -> Result<(), String> {
     if files.is_empty() {
         return Err("usage: cad-measure dwg-strict [--detail] FILE...".into());
     }
-    let limits = k2_mpc_dwg::Limits::default();
+    let limits = dwg_format::Limits::default();
     let mut failed = false;
     for (i, f) in files.iter().enumerate() {
         let path = Path::new(f);
         // each file by its place in the arguments, never by its name
         let name = format!("F{}", i + 1);
         let bytes = std::fs::read(path).map_err(|e| format!("{name}: {e}"))?;
-        let c = k2_mpc_dwg::read_container(&bytes, &limits)
-            .map_err(|e| format!("{name}: {}", e.summary()))?;
-        let ver = Ver::of(&c.version).map_err(|e| format!("{name}: {}", e.summary()))?;
-        let section = |s: &str| k2_mpc_dwg::read_section(&bytes, &c, s, &limits);
-        let objects = section("AcDb:AcDbObjects").map_err(|e| e.summary())?;
+        let c = dwg_format::read_container(&bytes, &limits)
+            .map_err(|e| format!("{name}: {}", crate::cad(e).summary()))?;
+        let ver =
+            Ver::of(&c.version).map_err(|e| format!("{name}: {}", crate::cad(e).summary()))?;
+        let section = |s: &str| dwg_format::read_section(&bytes, &c, s, &limits);
+        let objects = section("AcDb:AcDbObjects").map_err(|e| crate::cad(e).summary())?;
         let cls = section("AcDb:Classes")
-            .and_then(|s| k2_mpc_dwg::classes::classes(&s, &c.version, c.maintenance))
-            .map_err(|e| e.summary())?;
+            .and_then(|s| dwg_format::classes::classes(&s, &c.version, c.maintenance))
+            .map_err(|e| crate::cad(e).summary())?;
         let map = section("AcDb:Handles")
-            .and_then(|s| k2_mpc_dwg::objects::object_map(&s, &limits))
-            .map_err(|e| e.summary())?;
+            .and_then(|s| dwg_format::objects::object_map(&s, &limits))
+            .map_err(|e| crate::cad(e).summary())?;
         let header =
-            section("AcDb:Header").and_then(|s| k2_mpc_dwg::header::header(&s, ver, c.maintenance));
+            section("AcDb:Header").and_then(|s| dwg_format::header::header(&s, ver, c.maintenance));
         match &header {
             Ok(h) => println!(
                 "strict {name} header exact extra-string-bits {}",
                 h.extra_string_bits
             ),
-            Err(e) => println!("strict {name} header REFUSED {}", e.summary()),
+            Err(e) => println!(
+                "strict {name} header REFUSED {}",
+                crate::cad(e.clone()).summary()
+            ),
         }
         failed |= header.is_err();
         match k2_mpc_dwg::drawing::DwgDrawing::open(&bytes, &limits) {
@@ -332,22 +390,26 @@ pub fn run(args: &[&str]) -> Result<(), String> {
                     t.refused += 1;
                     failed = true;
                     if detail {
-                        println!("strict-detail {:X} (unopened) {}", e.handle, err.summary());
+                        println!(
+                            "strict-detail {:X} (unopened) {}",
+                            e.handle,
+                            crate::cad(err).summary()
+                        );
                     }
                     continue;
                 }
             };
-            let Some((kind, is_entity)) = k2_mpc_dwg::entities::kind_of(o.kind, &cls) else {
+            let Some((kind, is_entity)) = dwg_format::entities::kind_of(o.kind, &cls) else {
                 by_kind.entry("(unnamed)".into()).or_default().objects += 1;
                 continue;
             };
             // Ok(None): not read here; Ok(Some(extra bits)); Err: refused, or read off its end
             let verdict: Result<Option<usize>, String> = if is_entity {
-                match k2_mpc_dwg::entities::entity_ends(&objects, e.location, ver, &cls) {
+                match dwg_format::entities::entity_ends(&objects, e.location, ver, &cls) {
                     Ok((_, None, _, _)) => Ok(None),
                     Ok((_, Some(g), _, _)) if g != 0 => Err(format!("data-end {g}")),
                     Ok((_, Some(_), left, _)) => Ok(Some(if left >= 8 { left } else { 0 })),
-                    Err(err) => Err(format!("refused {}", err.summary())),
+                    Err(err) => Err(format!("refused {}", crate::cad(err).summary())),
                 }
             } else {
                 match object(&mut o, &kind) {
@@ -368,7 +430,7 @@ pub fn run(args: &[&str]) -> Result<(), String> {
                                 .unwrap_or_else(|| "unread".into());
                             *failed_flags.entry(f).or_default() += 1;
                         }
-                        Err(format!("refused {}", err.summary()))
+                        Err(format!("refused {}", crate::cad(err).summary()))
                     }
                 }
             };

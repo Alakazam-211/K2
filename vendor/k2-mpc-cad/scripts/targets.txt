@@ -38,22 +38,41 @@ k2-mpc-dxf|test|edit||check
 k2-mpc-dxf|test|edit_session||check
 k2-mpc-dxf|test|mutants|mutants|check
 
+# ---- dwg-format (the DWG format reader, standalone: no kit, no drawing model) -----------------
+dwg-format|lib|dwg_format||check
+dwg-format|doctest|dwg_format||check
+dwg-format|test|bits||check
+dwg-format|test|crc||check
+dwg-format|test|lz77||check
+dwg-format|test|heap||check
+dwg-format|test|container||check
+dwg-format|test|objects||check
+dwg-format|test|polylines||check
+dwg-format|test|entities||check
+dwg-format|test|tables||check
+dwg-format|test|header||check
+dwg-format|test|leaders||check
+dwg-format|test|records||check
+dwg-format|test|records2||check
+dwg-format|test|records3||check
+dwg-format|test|records4||check
+dwg-format|test|seeds||check
+dwg-format|test|fuzz_seeds||check
+dwg-format|test|mutants||check
+
+# ---- k2-mpc-dwg (the mapping onto the drawing model) ------------------------------------------
 k2-mpc-dwg|lib|k2_mpc_dwg||check
 k2-mpc-dwg|doctest|k2_mpc_dwg||excluded: the crate's docs hold no runnable example
 k2-mpc-dwg|feature|mutants||check
-k2-mpc-dwg|test|bits||check
-k2-mpc-dwg|test|crc||check
-k2-mpc-dwg|test|lz77||check
-k2-mpc-dwg|test|heap||check
-k2-mpc-dwg|test|container||check
-k2-mpc-dwg|test|objects||check
-k2-mpc-dwg|test|polylines||check
-k2-mpc-dwg|test|entities||check
-k2-mpc-dwg|test|tables||check
 k2-mpc-dwg|test|drawing||check
-k2-mpc-dwg|test|header||check
-k2-mpc-dwg|test|leaders||check
+k2-mpc-dwg|test|codes||check
+k2-mpc-dwg|test|adapter||check
+k2-mpc-dwg|test|k2_shape||check
+k2-mpc-dwg|test|paths||check
 k2-mpc-dwg|test|mutants|mutants|check
 
 # ---- k2-mpc-dxf-fuzz (fuzz/, its own workspace; cargo fuzz runs the targets) --------------------
 k2-mpc-dxf-fuzz|fuzz-bin|dxf_read||built-only:check: linted (clippy, all targets); cargo fuzz builds and runs it
+
+# ---- dwg-format-fuzz (crates/dwg-format/fuzz, its own workspace; cargo fuzz runs the target) ---
+dwg-format-fuzz|fuzz-bin|dwg_read||built-only:check: linted (clippy, all targets); cargo fuzz builds and runs it

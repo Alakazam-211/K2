@@ -47,6 +47,13 @@ pub const STALE_CURSOR: Code = Code {
     exit: 2,
 };
 
+/// A find with `--all` matches more than it returns at once (exit 2).
+pub const FIND_TOO_MANY: Code = Code {
+    id: "CAD-E014",
+    name: "find_too_many",
+    exit: 2,
+};
+
 /// A refusal: its code, where in the file (for a reading refusal), why, and what to do next.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CadError {

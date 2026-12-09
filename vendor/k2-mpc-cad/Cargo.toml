@@ -1,8 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["crates/cad-model", "crates/dxf", "crates/dwg", "crates/cad-measure"]
-# fuzz/ is its own workspace (cargo-fuzz), never a member, so a normal build doesn't pull libFuzzer.
-exclude = ["fuzz"]
+members = ["crates/cad-model", "crates/dxf", "crates/dwg-format", "crates/dwg", "crates/cad-measure"]
+# fuzz/ and crates/dwg-format/fuzz/ are their own workspaces (cargo-fuzz), never members, so a
+# normal build doesn't pull libFuzzer.
+exclude = ["fuzz", "crates/dwg-format/fuzz"]
 
 [workspace.package]
 edition = "2021"

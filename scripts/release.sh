@@ -823,7 +823,8 @@ unset _k2_lb_given
 # aarch64 on compute needs the hash-pinned cross toolchain (zig,
 # cargo-zigbuild) and a signer that checks those hashes (Steward 11-11):
 # the pre-flight sends aarch64 to GitHub when the signer doesn't
-# (k2_compute_signer_check). K2_COMPUTE_ARM=github keeps it there.
+# (k2_compute_signer_check). K2_COMPUTE_ARM=github keeps it there (brand k2 only).
+_k2_arm_given="${K2_COMPUTE_ARM:-}"
 K2_COMPUTE_ARM="${K2_COMPUTE_ARM:-compute}"
 export K2_COMPUTE_ARM
 case "$K2_COMPUTE_ARM" in
@@ -833,6 +834,23 @@ case "$K2_COMPUTE_ARM" in
         exit 1
         ;;
 esac
+# Brand k5 / non-k2 (R0): Linux builds on K2 Compute only (no GitHub Linux —
+# .github/workflows/app-linux.yml refuses 0.47.0+ tags). Refuse github/shadow
+# unless deferred in scripts/release-exceptions.tsv, and fail closed by default
+# (K2_COMPUTE_FALLBACK=0) instead of falling back to GitHub.
+if [ "${K2RN_BRAND_ID:-k2}" != k2 ] && [ "$K2_LINUX_BUILDS" != deferred ]; then
+    if [ "$K2_LINUX_BUILDS" != compute ]; then
+        echo "ERROR: brand ${K2RN_BRAND_ID} builds Linux on K2 Compute only (K2_LINUX_BUILDS=${K2_LINUX_BUILDS} is refused: app-linux.yml refuses K5/0.47.0+ tags)." >&2
+        echo "  Use K2_LINUX_BUILDS=compute, or defer Linux for ${VERSION} in scripts/release-exceptions.tsv." >&2
+        exit 1
+    fi
+    if [ "$_k2_arm_given" = github ]; then
+        echo "ERROR: brand ${K2RN_BRAND_ID} builds Linux aarch64 on K2 Compute only (K2_COMPUTE_ARM=github is refused)." >&2
+        echo "  Use K2_COMPUTE_ARM=compute, or defer Linux for ${VERSION} in scripts/release-exceptions.tsv." >&2
+        exit 1
+    fi
+fi
+unset _k2_arm_given
 # Which path builds and signs them (see the header): scripts or client.
 K2_CI_PATH="${K2_CI_PATH:-scripts}"
 export K2_CI_PATH
@@ -841,7 +859,11 @@ case "$K2_CI_PATH" in
     *) echo "ERROR: K2_CI_PATH must be scripts or client (got ${K2_CI_PATH})" >&2; exit 1 ;;
 esac
 k2_ci_client() { [ "$K2_CI_PATH" = client ]; }
-case "${K2_COMPUTE_FALLBACK:-1}" in
+_k2_fb_default=1
+[ "${K2RN_BRAND_ID:-k2}" != k2 ] && _k2_fb_default=0
+K2_COMPUTE_FALLBACK="${K2_COMPUTE_FALLBACK:-$_k2_fb_default}"
+unset _k2_fb_default
+case "$K2_COMPUTE_FALLBACK" in
     0|1) ;;
     *) echo "ERROR: K2_COMPUTE_FALLBACK must be 1 or 0 (got ${K2_COMPUTE_FALLBACK})" >&2; exit 1 ;;
 esac
@@ -1019,11 +1041,15 @@ k2_compute_fatal() {
     echo "" >&2
     echo "  FATAL (K2 Compute, stage 1): $*" >&2
     [ -n "$K2_SHADOW_STATE" ] && echo "  FATAL: audit: ${K2_SHADOW_STATE}/summary.txt" >&2
-    echo "  FATAL: nothing was pushed, tagged or published (K2_COMPUTE_FALLBACK=0). Fix it and re-run, or let GitHub build Linux:" >&2
-    if [ -f "$PROJECT_DIR/target/release/bundle/dmg/${K2RN_DMG}" ]; then
+    echo "  FATAL: nothing was pushed, tagged or published (K2_COMPUTE_FALLBACK=0)." >&2
+    if [ "${K2RN_BRAND_ID:-k2}" != k2 ]; then
+        echo "  FATAL: Fix the compute issue above and re-run: ./scripts/release.sh ${VERSION}" >&2
+    elif [ -f "$PROJECT_DIR/target/release/bundle/dmg/${K2RN_DMG}" ]; then
         # The Mac build and notarization are done: reuse them.
+        echo "  FATAL: Fix it and re-run, or let GitHub build Linux:" >&2
         echo "  FATAL:   K2_LINUX_BUILDS=github K2_RELEASE_RESUME=8 ./scripts/release.sh ${VERSION}   (8 = publish only; keeps this Mac build)" >&2
     else
+        echo "  FATAL: Fix it and re-run, or let GitHub build Linux:" >&2
         echo "  FATAL:   K2_LINUX_BUILDS=github ./scripts/release.sh ${VERSION}" >&2
     fi
     exit 1
@@ -1047,9 +1073,10 @@ k2_compute_unstage() {
 # (x86_64 and aarch64) or arm (aarch64 only). Only ever before the tag.
 # K2_COMPUTE_FALLBACK=0: stop the release instead (nothing pushed yet).
 k2_compute_fallback() {
-    local scope="$1"
+    local scope="$1" _fb_default=1
     shift
-    if [ "${K2_COMPUTE_FALLBACK:-1}" != 1 ]; then
+    [ "${K2RN_BRAND_ID:-k2}" != k2 ] && _fb_default=0
+    if [ "${K2_COMPUTE_FALLBACK:-$_fb_default}" != 1 ]; then
         k2_compute_fatal "$*"
     fi
     local what="Linux x86_64 AND aarch64"

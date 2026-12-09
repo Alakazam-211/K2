@@ -508,6 +508,37 @@ rc="$(K2_COMPUTE_EXCLUSIVE=0 run_real real-c-noexcl "$FLOW")"
 [ "$rc" = 0 ] && grep -q AFTER "$tmp/out-real-c-noexcl" && grep -q "FALL BACK TO GITHUB" "$tmp/out-real-c-noexcl" && ! grep -q 'k2 compute run' "$tmp/calls-real-c-noexcl" \
     && pass "compute with K2_COMPUTE_EXCLUSIVE=0 (real lib): GitHub instead, nothing submitted" || fail "compute noexcl real" "rc=$rc $(cat "$tmp/out-real-c-noexcl")"
 
+echo "R0: brand k5 defaults to compute-only (no GitHub Linux fallback):"
+rc="$(K2RN_BRAND_ID=k5 K2_COMPUTE_OAUTH=placeholder run k5-no-fallback 'k2_linux_builds_preflight; mode')"
+[ "$rc" = 1 ] && has k5-no-fallback "FATAL (K2 Compute" && ! has k5-no-fallback "FALL BACK TO GITHUB" \
+    && ! has k5-no-fallback "K2_LINUX_BUILDS=github ./scripts/release.sh" \
+    && pass "brand k5 with default K2_COMPUTE_FALLBACK: compute failure stops before tag (no GitHub fallback)" \
+    || fail "k5 default no fallback" "rc=$rc $(cat "$tmp/out-k5-no-fallback")"
+rc="$(K2RN_BRAND_ID=k5 run k5-ok 'k2_linux_builds_preflight; mode')"
+[ "$rc" = 0 ] && has k5-ok "MODE compute compute" \
+    && pass "brand k5 default: compute for x86_64 and aarch64" || fail "k5 default compute" "rc=$rc $(cat "$tmp/out-k5-ok")"
+# Top-level config guard in release.sh refuses K2_LINUX_BUILDS=github|shadow and K2_COMPUTE_ARM=github for brand k5.
+awk '/^# ── Linux builds on K2 Compute/{on=1} /^K2_SHADOW_STATE=/{exit} on{print}' "$REL" > "$tmp/r0-cfg.sh"
+if (K2RN_BRAND_ID=k5 K2RN_LINUX_DEFERRED=0 VERSION=0.47.4 K2_LINUX_BUILDS=github bash "$tmp/r0-cfg.sh") >"$tmp/out-k5-gh" 2>&1; then
+    fail "k5 refuses K2_LINUX_BUILDS=github" "$(cat "$tmp/out-k5-gh")"
+elif grep -q "builds Linux on K2 Compute only" "$tmp/out-k5-gh"; then
+    pass "brand k5 refuses K2_LINUX_BUILDS=github at preflight"
+else
+    fail "k5 github message" "$(cat "$tmp/out-k5-gh")"
+fi
+if (K2RN_BRAND_ID=k5 K2RN_LINUX_DEFERRED=0 VERSION=0.47.4 K2_COMPUTE_ARM=github bash "$tmp/r0-cfg.sh") >"$tmp/out-k5-armgh" 2>&1; then
+    fail "k5 refuses K2_COMPUTE_ARM=github" "$(cat "$tmp/out-k5-armgh")"
+elif grep -q "builds Linux aarch64 on K2 Compute only" "$tmp/out-k5-armgh"; then
+    pass "brand k5 refuses K2_COMPUTE_ARM=github at preflight"
+else
+    fail "k5 arm github message" "$(cat "$tmp/out-k5-armgh")"
+fi
+if (K2RN_BRAND_ID=k5 K2RN_LINUX_DEFERRED=1 VERSION=0.47.3 bash -c 'source "$1"; [ "$K2_LINUX_BUILDS" = deferred ]' _ "$tmp/r0-cfg.sh") >"$tmp/out-k5-def" 2>&1; then
+    pass "brand k5 with release-exceptions.tsv deferred Linux still sets K2_LINUX_BUILDS=deferred"
+else
+    fail "k5 deferred" "$(cat "$tmp/out-k5-def")"
+fi
+
 echo "definition order:"
 # release.sh runs top to bottom: the pre-flight (its first top-level call)
 # runs k2_compute_fallback, so every compute-mode function must be defined

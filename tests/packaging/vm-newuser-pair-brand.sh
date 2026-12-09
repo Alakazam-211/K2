@@ -30,6 +30,46 @@ bad() { echo "vm-newuser-pair-brand: FAILED: $*" >&2; fail=$((fail + 1)); }
 /bin/bash -n "$HOST" || bad "bash -n $HOST"
 /bin/bash -n "$GUEST" || bad "bash -n $GUEST"
 
+# --- 0. tart never prunes, and every clone checks the disk first (12-09:
+# a clone under low disk let tart's auto-prune delete the base VM) ---
+# The tart commands the host runs (not comments, echoes or the PATH check).
+tart_lines="$(grep -nE '(^|[^[:alnum:]_-])tart (clone|run|stop|delete|list|ip|set|pull)' "$HOST" | grep -vE '^[0-9]+:[[:space:]]*#|echo ' || true)"
+first_tart="$(printf '%s\n' "$tart_lines" | head -1 | cut -d: -f1)"
+prune_line="$(grep -n '^export TART_NO_AUTO_PRUNE=1$' "$HOST" | head -1 | cut -d: -f1)"
+if [ -n "$prune_line" ] && [ -n "$first_tart" ] && [ "$prune_line" -lt "$first_tart" ]; then ok; else
+  bad "TART_NO_AUTO_PRUNE=1 is not exported before the first tart command (export line '${prune_line:-none}', first tart line '${first_tart:-none}')"
+fi
+clones="$(printf '%s\n' "$tart_lines" | grep -E 'tart clone' || true)"
+[ "$(printf '%s\n' "$clones" | grep -c .)" -ge 4 ] && ok || bad "expected the host's 4 tart clones, found: $clones"
+while IFS= read -r c; do
+  [ -n "$c" ] || continue
+  n="${c%%:*}"
+  # A forced clone has need_disk within the 2 lines above; the optional seed
+  # clone is under its own free_gb test.
+  if sed -n "$((n > 3 ? n - 3 : 1)),$((n - 1))p" "$HOST" | grep -qE 'need_disk |free_gb\)" -ge'; then ok; else
+    bad "tart clone at line $n has no disk check just before it: ${c#*:}"
+  fi
+done <<EOF
+$clones
+EOF
+# need_disk itself, lifted from the host and run with a stand-in free_gb.
+disk_fns="$(awk '/^CLONE_FREE_GB=/{on=1} on{print} on && /^clone_need_gb\(\)/{fn=1} fn && /^}/{exit}' "$HOST")"
+[ -n "$disk_fns" ] || bad "no disk-check functions in $HOST"
+disk_try() { # <free GB> <need GB>: need_disk's exit code and output
+  /bin/bash -c "$disk_fns"'
+FREE="$1"
+free_gb() { echo "$FREE"; }
+need_disk "$2" "cloning base"' _ "$1" "$2" 2>&1
+}
+out="$(disk_try 9 10)" && bad "need_disk passed with 9 GB free of 10: $out" || ok
+case "$out" in *"only 9 GB free on this Mac; cloning base needs at least 10 GB"*) ok ;; *) bad "need_disk's refusal: $out" ;; esac
+out="$(disk_try 10 10)" && ok || bad "need_disk refused 10 GB free of 10: $out"
+out="$(disk_try '' 10)" && bad "need_disk passed with no df answer: $out" || ok
+out="$(/bin/bash -c "$disk_fns"'
+clone_need_gb ghcr.io/cirruslabs/macos-sequoia-base:latest; clone_need_gb k2-newuser-base' 2>&1)"
+[ "$out" = "50
+10" ] && ok || bad "clone_need_gb (OCI pull, local clone): $out"
+
 T="$(mktemp -d "${TMPDIR:-/tmp}/vm-pair-brand.XXXXXX")"
 trap 'rm -rf "$T"' EXIT
 touch "$T/K2_0.47.0_aarch64.dmg" "$T/K5_0.47.0_aarch64.dmg"

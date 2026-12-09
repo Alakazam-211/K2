@@ -47,7 +47,8 @@ fn keys() -> Vec<k2_root_proto::keys::TrustedKey> {
     k2_root_proto::keys::trusted_keys(cfg!(debug_assertions))
 }
 
-/// The signed build must be this daemon's version, for this arch.
+/// The signed build must be this daemon's version, for this arch, and
+/// carry this daemon's brand mark.
 pub fn check(bin: &[u8], sig: &str, arch: &str, daemon_version: &str, keys: &[k2_root_proto::keys::TrustedKey]) -> Result<J, String> {
     if bin.len() > CAP_ENGINE {
         return Err("the engine binary is larger than the install cap".into());
@@ -57,6 +58,9 @@ pub fn check(bin: &[u8], sig: &str, arch: &str, daemon_version: &str, keys: &[k2
     if v.version != want {
         return Err(format!("the signed engine is v{} and this daemon is v{want}; they must match", v.version));
     }
+    // 0.47.3: and this build's brand (`crate::update_brand`): K2's and K5's
+    // engines are signed with the same keys.
+    crate::update_brand::check("k2-app-engine", bin)?;
     Ok(json!({ "version": v.version.to_string(), "protocol": v.protocol, "keyId": v.key_id }))
 }
 
@@ -257,10 +261,36 @@ mod tests {
         assert!(release.iter().all(|r| ids(&keys()).contains(r)), "every release key is trusted");
     }
 
+    /// A fake engine build carrying `brand`'s mark (or none).
+    fn engine_elf(version: &str, protocol: u32, brand: Option<&str>) -> Vec<u8> {
+        let mut elf = fake_elf("x86_64", &format_marker(version, protocol, "x86_64"));
+        if let Some(id) = brand {
+            elf.extend_from_slice(&k2_brand::mark::test_mark(id));
+        }
+        elf
+    }
+
+    /// 0.47.3: a signed engine of this version is still refused when its
+    /// brand mark isn't this daemon's (another brand's, or none).
+    #[test]
+    fn a_signed_engine_of_another_brand_or_none_is_refused() {
+        let keys = [k2_root_proto::keys::TEST_KEY];
+        let other = if k2_core::brand::BRAND_ID == "k5" { "k2" } else { "k5" };
+        for (brand, want) in [(Some(other), format!("built for brand {other}")), (None, "carries no brand mark".to_string())] {
+            let elf = engine_elf("0.46.1", 1, brand);
+            let sig = sign_with_test_key(&elf, &trusted_comment("x86_64", "0.46.1", 1));
+            let e = check(&elf, &sig, "x86_64", "0.46.1", &keys).unwrap_err();
+            assert!(e.starts_with("k2-app-engine refused: ") && e.contains(&want), "{brand:?}: {e}");
+        }
+        let elf = engine_elf("0.46.1", 1, Some(k2_core::brand::BRAND_ID));
+        let sig = sign_with_test_key(&elf, &trusted_comment("x86_64", "0.46.1", 1));
+        assert!(check(&elf, &sig, "x86_64", "0.46.1", &keys).is_ok());
+    }
+
     #[test]
     fn only_this_versions_signed_build_passes() {
         let keys = [k2_root_proto::keys::TEST_KEY];
-        let elf = fake_elf("x86_64", &format_marker("0.46.1", 1, "x86_64"));
+        let elf = engine_elf("0.46.1", 1, Some(k2_core::brand::BRAND_ID));
         let sig = sign_with_test_key(&elf, &trusted_comment("x86_64", "0.46.1", 1));
         let v = check(&elf, &sig, "x86_64", "0.46.1", &keys).unwrap();
         assert_eq!(v["protocol"], 1);
@@ -310,7 +340,7 @@ mod tests {
     }
 
     fn signed(version: &str) -> (Vec<u8>, String) {
-        let elf = fake_elf("x86_64", &format_marker(version, 3, "x86_64"));
+        let elf = engine_elf(version, 3, Some(k2_core::brand::BRAND_ID));
         let sig = sign_with_test_key(&elf, &trusted_comment("x86_64", version, 3));
         (elf, sig)
     }

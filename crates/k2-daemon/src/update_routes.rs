@@ -1387,6 +1387,16 @@ pub fn prepare_apply(job_id: &str) -> Result<ApplyPlan, CliResponse> {
             staged_path.display()
         )));
     }
+    // 0.47.3: the staged file is this build's brand (checked at download;
+    // again here, from the file about to be swapped in: the stage folder
+    // is under the home, which agents can write). `crate::update_brand`.
+    if let Err(e) = crate::update_brand::check_file("the staged daemon", &staged_path) {
+        return Err(CliResponse {
+            status: "409 Conflict",
+            content_type: "application/json",
+            body: serde_json::json!({ "error": e, "code": "wrong_brand" }).to_string(),
+        });
+    }
     // Rollback guard again at apply: a staged job never swaps in an older or
     // the same version unless the owner asked for it when it started.
     if !job.version_override {
@@ -1819,7 +1829,18 @@ pub fn verify_pending_update(running_version: &str) -> bool {
             k2_core::log_debug!("[daemon] rollback to a pre-adoption daemon: ended {n} k2-ptyd agent session(s) first");
         }
     }
-    let restored = pending.backup_path.exists()
+    // 0.47.3: the backup goes back only when it is this build's brand
+    // (`crate::update_brand`; it sits under the home, which agents can
+    // write). Refused, the binary that is running now stays.
+    let brand_ok = match crate::update_brand::check_file("the backup", &pending.backup_path) {
+        Ok(()) => true,
+        Err(e) => {
+            k2_core::log_debug!("[daemon] update to {}: {e}; the running binary stays", pending.target_version);
+            false
+        }
+    };
+    let restored = brand_ok
+        && pending.backup_path.exists()
         && std::fs::copy(&pending.backup_path, &pending.running_path).is_ok();
     let _ = clear_pending_update();
     set_phase(&pending.job_id, Phase::Failed);
@@ -2945,7 +2966,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("k2-rollback-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("mkdir");
         let staged = dir.join("k2-daemon");
-        std::fs::write(&staged, b"x").expect("write");
+        std::fs::write(&staged, own_brand_bin(b"x")).expect("write");
         let older = "0.0.1";
         let id = create_job(older);
         update_job(&id, |j| {
@@ -3313,7 +3334,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("k2-p3-prep-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("mk tmp");
         let staged = dir.join("k2-daemon");
-        std::fs::write(&staged, b"#!fake binary").expect("write staged");
+        std::fs::write(&staged, own_brand_bin(b"#!fake binary")).expect("write staged");
         let id = create_job("0.46.999");
         update_job(&id, |j| {
             j.phase = Phase::Staged;
@@ -3334,6 +3355,57 @@ mod tests {
             plan.backup_path.display()
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A stand-in daemon carrying this build's brand mark (what a staged
+    /// file must carry at apply, `crate::update_brand`).
+    pub(crate) fn own_brand_bin(head: &[u8]) -> Vec<u8> {
+        let mut b = head.to_vec();
+        b.extend_from_slice(&k2_brand::mark::test_mark(k2_core::brand::BRAND_ID));
+        b
+    }
+
+    /// 0.47.3: apply reads the staged file's brand mark again (the stage
+    /// folder is under the home): another brand's daemon, or one with no
+    /// mark, is refused 409 `wrong_brand` and nothing is planned; this
+    /// build's brand plans.
+    #[test]
+    fn prepare_apply_refuses_a_staged_daemon_of_another_brand_or_none() {
+        let _g = clear_jobs_for_test();
+        let dir = std::env::temp_dir().join(format!("k2-p3-brand-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).expect("mk tmp");
+        let staged = dir.join("k2-daemon");
+        let other = if k2_core::brand::BRAND_ID == "k5" { "k2" } else { "k5" };
+        let mut foreign = b"#!fake binary".to_vec();
+        foreign.extend_from_slice(&k2_brand::mark::test_mark(other));
+        for (what, bytes, want) in [
+            ("another brand", foreign, format!("built for brand {other}")),
+            ("no mark", b"#!fake binary".to_vec(), "carries no brand mark".to_string()),
+        ] {
+            std::fs::write(&staged, &bytes).expect("write staged");
+            let id = create_job("0.46.999");
+            update_job(&id, |j| {
+                j.phase = Phase::Staged;
+                j.staged_path = Some(staged.clone());
+            });
+            let e = prepare_apply(&id).err().unwrap_or_else(|| panic!("{what}: planned"));
+            assert_eq!(e.status, "409 Conflict", "{what}: {}", e.body);
+            let v: serde_json::Value = serde_json::from_str(&e.body).expect("json");
+            assert_eq!(v["code"], "wrong_brand", "{what}: {v}");
+            let msg = v["error"].as_str().expect("error");
+            assert!(msg.starts_with("the staged daemon refused: ") && msg.contains(&want), "{what}: {msg}");
+            assert!(msg.contains(&format!("this daemon is brand {}", k2_core::brand::BRAND_ID)), "{what}: {msg}");
+        }
+        std::fs::write(&staged, own_brand_bin(b"#!fake binary")).expect("write staged");
+        let id = create_job("0.46.999");
+        update_job(&id, |j| {
+            j.phase = Phase::Staged;
+            j.staged_path = Some(staged.clone());
+        });
+        if let Err(e) = prepare_apply(&id) {
+            panic!("this build's brand plans: {} {}", e.status, e.body);
+        }
+        std::fs::remove_dir_all(&dir).expect("rm tmp");
     }
 
     /// Plan an apply of `target` from a staged job, the way the route does.
@@ -3362,7 +3434,7 @@ mod tests {
         let cur = current_version();
         let older = "0.0.1";
         let staged = home.path().join("staged-k2-daemon");
-        std::fs::write(&staged, b"STAGED").expect("staged");
+        std::fs::write(&staged, own_brand_bin(b"STAGED")).expect("staged");
         let running = home.path().join("k2-daemon");
         std::fs::write(&running, format!("BIN-{cur}")).expect("running");
         // The backup the earlier upgrade older → cur left behind: it holds older.
@@ -3454,7 +3526,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("k2-p3-apply-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("mk tmp");
         let staged = dir.join("k2-daemon");
-        std::fs::write(&staged, b"#!fake binary").expect("write staged");
+        std::fs::write(&staged, own_brand_bin(b"#!fake binary")).expect("write staged");
         let id = create_job("0.46.999");
         update_job(&id, |j| {
             j.phase = Phase::Staged;
@@ -3592,7 +3664,7 @@ mod tests {
         let running = home.path().join("k2-daemon");
         let backup = home.path().join("backup");
         std::fs::write(&running, b"NEW-BROKEN").expect("seed running");
-        std::fs::write(&backup, b"OLD-GOOD").expect("seed backup");
+        std::fs::write(&backup, own_brand_bin(b"OLD-GOOD")).expect("seed backup");
 
         let plan = ApplyPlan {
             job_id: "j3".into(),
@@ -3612,7 +3684,7 @@ mod tests {
         assert!(restored, "boot 3 must roll back");
         assert_eq!(
             std::fs::read(&running).unwrap(),
-            b"OLD-GOOD",
+            own_brand_bin(b"OLD-GOOD"),
             "the known-good binary is restored"
         );
         assert!(
@@ -3633,7 +3705,7 @@ mod tests {
         let legacy = k2_core::paths::k2_home().join("update").join("backup-0.46.13");
         std::fs::create_dir_all(legacy.parent().expect("dir")).expect("update dir");
         std::fs::write(&running, b"NEW-BROKEN").expect("seed running");
-        std::fs::write(&legacy, b"OLD-GOOD-0.46.12").expect("seed legacy backup");
+        std::fs::write(&legacy, own_brand_bin(b"OLD-GOOD-0.46.12")).expect("seed legacy backup");
         // Field for field what a 0.46.12 daemon wrote (no newer fields).
         let marker = serde_json::json!({
             "job_id": "legacy",
@@ -3645,8 +3717,49 @@ mod tests {
         });
         std::fs::write(pending_update_path(), marker.to_string()).expect("old marker");
         assert!(verify_pending_update("0.46.12"), "the third boot rolls back");
-        assert_eq!(std::fs::read(&running).expect("running"), b"OLD-GOOD-0.46.12");
+        assert_eq!(std::fs::read(&running).expect("running"), own_brand_bin(b"OLD-GOOD-0.46.12"));
         assert!(!pending_update_path().exists(), "marker cleared after rollback");
+    }
+
+    // 0.47.3: the backup goes back only when it carries this build's brand
+    // mark (`crate::update_brand`). Another brand's binary, or one with no
+    // mark, is never copied over the running one: that one stays, the
+    // marker is cleared and the job says the previous version could not be
+    // put back.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn boot_verifier_never_restores_a_backup_of_another_brand_or_none() {
+        let other = if k2_core::brand::BRAND_ID == "k5" { "k2" } else { "k5" };
+        let mut foreign = b"OTHER-BRAND".to_vec();
+        foreign.extend_from_slice(&k2_brand::mark::test_mark(other));
+        for (what, bytes) in [("another brand", foreign), ("no mark", b"UNMARKED".to_vec())] {
+            let home = crate::test_support::TempHome::new();
+            let _guard = clear_jobs_for_test();
+            let running = home.path().join("k2-daemon");
+            let backup = home.path().join("backup");
+            std::fs::write(&running, b"RUNNING-NOW").expect("seed running");
+            std::fs::write(&backup, &bytes).expect("seed backup");
+            let plan = ApplyPlan {
+                job_id: "jr".into(),
+                target_version: "0.41.0".into(),
+                staged_path: home.path().join("staged"),
+                running_path: running.clone(),
+                backup_path: backup,
+            };
+            write_pending_update(&plan).expect("arm");
+            write_persisted_job(&rec("restarting", "0.41.0", true, "0.40.43")).expect("persist");
+            assert!(!verify_pending_update("0.40.43"), "{what}: boot 1");
+            assert!(!verify_pending_update("0.40.43"), "{what}: boot 2");
+            assert!(!verify_pending_update("0.40.43"), "{what}: boot 3 restores nothing");
+            assert_eq!(std::fs::read(&running).expect("running"), b"RUNNING-NOW", "{what}: the running binary stays");
+            assert!(!pending_update_path().exists(), "{what}: marker cleared");
+            reconcile_persisted_job("0.40.43");
+            assert_eq!(
+                status_json("jr")["error"],
+                "v0.41.0 did not start after 3 tries; the previous version could not be put back",
+                "{what}"
+            );
+        }
     }
 
     // ── A hand-off that never took over (Rosson 2026-11-05) ─────────
@@ -3918,7 +4031,7 @@ mod tests {
         let running = home.path().join("k2-daemon");
         let backup = home.path().join("backup");
         std::fs::write(&running, b"NEW-BROKEN").expect("seed running");
-        std::fs::write(&backup, b"OLD-GOOD").expect("seed backup");
+        std::fs::write(&backup, own_brand_bin(b"OLD-GOOD")).expect("seed backup");
         let plan = ApplyPlan {
             job_id: "jr".into(),
             target_version: "0.41.0".into(),

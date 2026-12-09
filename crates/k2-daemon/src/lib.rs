@@ -681,6 +681,8 @@ pub mod splice_guard;
 pub mod update_routes;
 // SOC 2 report card B-6: each update's signature check, kept in k2.db.
 pub mod update_verifications;
+// 0.47.3: the updater installs only its own brand's programs (the mark).
+pub mod update_brand;
 // The successor signal (K5 ships as a new app): `/cli/successor`.
 pub mod successor_routes;
 // A2: the Linux self-update carries the k5 program beside the daemon.

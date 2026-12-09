@@ -94,8 +94,9 @@ pub(crate) fn check_failed(result: &'static str, key_id: Option<String>, error: 
 
 /// A start job's check (`update_routes::run_download_stage_with`): download
 /// the binary and its `.sig2`, verify the signature with `keys`
-/// (MANDATORY), then the SHA-256. `Ok((binary, signing key id))` only when
-/// both pass.
+/// (MANDATORY), then the SHA-256, then its brand mark
+/// (`crate::update_brand`). `Ok((binary, signing key id))` only when all
+/// three pass.
 pub(crate) fn fetch_and_verify(
     keys: &[k2_release_keys::TrustedKey],
     fetch: &dyn Fn(&str) -> Result<Vec<u8>, String>,
@@ -145,6 +146,15 @@ pub(crate) fn fetch_and_verify(
     k2_core::log_debug!("[daemon] P3 update/download — job {job_id} verifying sha256");
     if !verify_sha256(&bin, &artifact.sha256) {
         return Err(check_failed(uv::RESULT_SHA_MISMATCH, Some(v.key_id), "sha256 mismatch — aborting"));
+    }
+    // 0.47.3: only this build's brand (`update_brand`). K2 and K5 sign
+    // with the same keys, so a signed release of the other brand passes
+    // both checks above. The row keeps what the signature check found
+    // (`ok`, with its key: the table records signature results and has no
+    // word for a brand); the job fails with the refusal and is never
+    // applied, so the row never gets `applied_at`.
+    if let Err(e) = crate::update_brand::check("the downloaded daemon", &bin) {
+        return Err(check_failed(uv::RESULT_OK, Some(v.key_id), e));
     }
     Ok((bin, v.key_id))
 }

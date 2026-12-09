@@ -467,6 +467,9 @@ k2-brand = { path = "../k2-brand" }
 # need the in-memory DB helper (`db::init_for_tests`). Production
 # binaries don't link this path — only `cargo test` does.
 k2-core = { path = "../k2-core", features = ["test-util"] }
+# A program's brand mark for the updater's brand check tests
+# (k2_brand::mark::test_mark), never spelled out in a test.
+k2-brand = { path = "../k2-brand", features = ["test-support"] }
 # Vault route tests run on a temp vault with the fake key store.
 k2-vault = { path = "../k2-vault", features = ["test-util"] }
 # The pptx pack's deck generator (`testgen`, test-only) for the Slides core's tests.

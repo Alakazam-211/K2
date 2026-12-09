@@ -44,6 +44,18 @@ impl Key {
     }
 }
 
+/// A stand-in daemon carrying `brand`'s mark (k2_brand::mark::test_mark).
+fn marked(head: &[u8], brand: &str) -> Vec<u8> {
+    let mut b = head.to_vec();
+    b.extend_from_slice(&k2_brand::mark::test_mark(brand));
+    b
+}
+
+/// A stand-in daemon of this build's brand (what the check takes).
+fn own_brand(head: &[u8]) -> Vec<u8> {
+    marked(head, k2_core::brand::BRAND_ID)
+}
+
 const BIN_URL: &str = "mem:binary";
 const SIG_URL: &str = "mem:sig2";
 
@@ -90,7 +102,7 @@ fn a_good_update_writes_ok_and_is_marked_applied_when_it_comes_back() {
     let k = key("good");
     let keys = [k.trusted()];
     let version = "0.47.0";
-    let bin = b"the new daemon".to_vec();
+    let bin = own_brand(b"the new daemon");
     let id = ur::create_job(version);
     ur::update_job(&id, |j| j.started_by = Some("login:3b1d".into()));
     let made = ur::get_job(&id).expect("job").started_at_ms;
@@ -138,7 +150,7 @@ fn every_failed_check_is_recorded_and_nothing_is_staged() {
     let stranger = key("stranger");
     let keys = [k.trusted()];
     let version = "0.47.0";
-    let bin = b"the new daemon".to_vec();
+    let bin = own_brand(b"the new daemon");
     let good = k.sign(&bin, version);
     let mut wrong_sha = artifact(&bin, true);
     wrong_sha.sha256 = format!("{:x}", Sha256::digest(b"some other build"));
@@ -169,6 +181,49 @@ fn every_failed_check_is_recorded_and_nothing_is_staged() {
     assert_eq!(mark_done_jobs_applied(version), 0, "a failed check is never marked applied");
 }
 
+/// 0.47.3: a release signed by a trusted key with the right SHA-256 is
+/// still refused when its brand mark isn't this build's (K2 and K5 sign
+/// with the same keys): another brand's daemon (a K2 daemon offered to a
+/// K5 one, or the reverse), or one with no mark. The job fails with the
+/// refusal naming both brands and nothing is staged; the row records what
+/// the signature check found (`ok`, with its key) and is never applied.
+#[test]
+fn a_signed_daemon_of_another_brand_or_none_is_refused_and_nothing_is_staged() {
+    let _home = crate::test_support::TempHome::new();
+    let _jobs = ur::clear_jobs_for_test();
+    let _db = k2_core::db::scoped_for_test();
+    let k = key("brand");
+    let keys = [k.trusted()];
+    let version = "0.47.3";
+    let own = k2_core::brand::BRAND_ID;
+    let other = if own == "k5" { "k2" } else { "k5" };
+    let cases: Vec<(&str, Vec<u8>, String)> = vec![
+        ("another brand's daemon", marked(b"the other daemon", other), format!("built for brand {other}, and this daemon is brand {own}")),
+        ("a daemon with no mark", b"an unmarked daemon".to_vec(), format!("carries no brand mark, and this daemon is brand {own}")),
+    ];
+    for (what, bin, want) in cases {
+        let id = ur::create_job(version);
+        ur::run_download_stage_with(&keys, &serve(Some(bin.clone()), Some(k.sign(&bin, version))), &id, &artifact(&bin, true), version);
+        let j = ur::get_job(&id).expect("job");
+        assert_eq!(j.phase, Phase::Failed, "{what}: the job fails");
+        let err = j.error.clone().expect("the job says why");
+        assert!(err.starts_with("the downloaded daemon refused: ") && err.contains(&want), "{what}: {err}");
+        assert!(j.staged_path.is_none(), "{what}: nothing staged");
+        assert!(!stage_dir(&id).exists(), "{what}: no stage folder");
+        let rows = rows_for(&id);
+        assert_eq!(rows.len(), 1, "{what}: one row: {rows:?}");
+        assert_eq!((rows[0].result.as_str(), rows[0].sig_key_id.as_deref()), (store::RESULT_OK, Some(keys[0].key_id)), "{what}");
+        assert_eq!(rows[0].applied_at, None, "{what}");
+    }
+    assert_eq!(mark_done_jobs_applied(version), 0, "a refused brand is never marked applied");
+    // The same bytes with this build's mark go through.
+    let bin = own_brand(b"the other daemon");
+    let id = ur::create_job(version);
+    ur::run_download_stage_with(&keys, &serve(Some(bin.clone()), Some(k.sign(&bin, version))), &id, &artifact(&bin, true), version);
+    let j = ur::get_job(&id).expect("job");
+    assert_eq!(j.phase, Phase::Staged, "this build's brand stages: {:?}", j.error);
+}
+
 /// K5's GitHub fallback (brand k5): the download stage behind the
 /// fallback fetch. dl.k5.dev doesn't answer, GitHub serves the files, and
 /// the check is the primary's, unchanged: a good file stages; one signed
@@ -193,7 +248,7 @@ fn h7_a_github_fallback_download_gets_the_primarys_checks() {
     let keys = [k.trusted()];
     let version = "0.47.1";
     let asset = ur::daemon_asset_name(&ur::platform_key());
-    let bin = b"the new K5 daemon".to_vec();
+    let bin = own_brand(b"the new K5 daemon");
     let art = Artifact {
         url: format!("{}/v{version}/{asset}", K5.downloads),
         sig: format!("{}/v{version}/{asset}.sig", K5.downloads),

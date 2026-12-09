@@ -386,33 +386,38 @@ fn kept_home_here() -> bool {
 /// On a server (`k5_bridge::server_home`: Linux, no desktop app of K2 or
 /// K5, no display, and K2's server unit or no display manager), beside
 /// K2's undecided home: record "keep K2's home in place" and boot on
-/// ~/.k2 (true). Anywhere else, or when the decision can't be written,
-/// false: the boot holds as before (exit 77). Nothing in ~/.k2 or ~/.k5
-/// is written, moved or linked here.
+/// ~/.k2 (`Ok`). Anywhere else, or when the decision can't be written,
+/// `Err(why)`: the boot holds as before (exit 77), and the caller logs one
+/// line with `why` ([`server_hold_line`]). Nothing in ~/.k2 or ~/.k5 is
+/// written, moved or linked here.
 #[cfg(all(unix, k2_bridge_receive))]
-fn server_keeps_home(home: &std::path::Path) -> bool {
+fn server_keeps_home(home: &std::path::Path) -> Result<(), String> {
     use k2_core::k5_bridge::{home_choice, server_home};
     let facts = server_home::facts_here(home);
-    if !facts.is_server() {
-        eprintln!("[daemon/boot] not a server ({}): the desktop app's first screen decides K5's home", facts.describe());
-        return false;
+    if let Some(why) = facts.why_not_server() {
+        return Err(format!("this is not a server ({why})"));
     }
     // SAFETY: getuid has no preconditions.
     let uid = unsafe { libc::getuid() };
     match home_choice::keep_k2_home(home, uid) {
         Ok(()) if home_choice::decide(home) == home_choice::HomeChoice::Kept => {
             eprintln!("[daemon/boot] a server ({}): K5 keeps K2's home {} in place (recorded; nothing moved)", facts.describe(), k2_core::paths::k2_home_in(home).display());
-            true
+            Ok(())
         }
-        Ok(()) => {
-            eprintln!("[daemon/boot] a server, but the decision to keep K2's home didn't read back: starting nothing");
-            false
-        }
-        Err(e) => {
-            eprintln!("[daemon/boot] a server, but keeping K2's home couldn't be recorded ({e}): starting nothing");
-            false
-        }
+        Ok(()) => Err("this is a server, but the decision to keep K2's home didn't read back".to_string()),
+        Err(e) => Err(format!("this is a server, but keeping K2's home couldn't be recorded ({e})")),
     }
+}
+
+/// The one line the daemon logs when it holds beside K2's undecided home
+/// and exits 77 (0.47.3): what is waiting, why it didn't keep K2's home
+/// (`why`, from `server_keeps_home`: which desktop app file, display
+/// variable or display manager made this a desktop), and what happens next.
+#[cfg(any(test, all(unix, k2_bridge_receive)))]
+pub(crate) fn server_hold_line(why: &str) -> String {
+    format!(
+        "[daemon/boot] K2's home is here and nothing is chosen yet (Switch from K2, or Start fresh), and {why}: starting nothing, exit 77 (stopped for good; the desktop app's first screen asks, then starts the daemon again)"
+    )
 }
 
 /// The commit's marker writer (brand k5; PRD 6.9 step 11).
@@ -617,10 +622,12 @@ async fn async_main() {
     #[cfg(all(unix, k2_bridge_receive))]
     if k2_core::paths::home_override().is_none() {
         if let Some(home) = k2_core::paths::home_dir() {
-            if k2_core::k5_bridge::home_choice::decide(&home) == k2_core::k5_bridge::home_choice::HomeChoice::Undecided && !server_keeps_home(&home) {
-                eprintln!("[daemon/boot] K2's home is here and nothing is chosen yet (Switch from K2, or Start fresh): starting nothing");
-                release_boot_move_lock();
-                std::process::exit(crate::k5_home::stop_for_good());
+            if k2_core::k5_bridge::home_choice::decide(&home) == k2_core::k5_bridge::home_choice::HomeChoice::Undecided {
+                if let Err(why) = server_keeps_home(&home) {
+                    eprintln!("{}", server_hold_line(&why));
+                    release_boot_move_lock();
+                    std::process::exit(crate::k5_home::stop_for_good());
+                }
             }
         }
     }
@@ -4001,6 +4008,27 @@ mod sweep_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 0.47.3: the exit-77 hold is one line that says why (the reason
+    /// `server_keeps_home` gives, naming the desktop app's file or the
+    /// display variable) and that it exits 77; the boot prints that line
+    /// and nothing else before it stops.
+    #[test]
+    fn the_hold_beside_k2s_home_is_one_line_naming_why() {
+        let why = "this is not a server (a desktop app at /usr/bin/k5-app; DISPLAY is set in the daemon's environment)";
+        let line = server_hold_line(why);
+        assert!(!line.contains('\n'), "{line}");
+        assert!(line.starts_with("[daemon/boot] K2's home is here and nothing is chosen yet"), "{line}");
+        assert!(line.contains(why) && line.contains("exit 77"), "{line}");
+        let src = include_str!("daemon_main.rs");
+        let at = src.find("if let Err(why) = server_keeps_home(&home) {").expect("the hold");
+        let hold = &src[at..at + src[at..].find("\n                }").expect("its end")];
+        assert_eq!(hold.matches("eprintln!").count(), 1, "one line: {hold}");
+        assert!(hold.contains("server_hold_line(&why)") && hold.contains("stop_for_good()"), "{hold}");
+        let keep = &src[src.find("fn server_keeps_home(").expect("server_keeps_home")..];
+        let keep = &keep[..keep.find("\n}\n").expect("its end")];
+        assert!(keep.contains("facts.why_not_server()"), "the reason names the deciding facts");
+    }
 
     #[test]
     fn generate_token_is_32_hex_chars() {

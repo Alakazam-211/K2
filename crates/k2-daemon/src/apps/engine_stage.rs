@@ -232,9 +232,36 @@ mod tests {
     }
 
     fn build(version: &str) -> (Vec<u8>, String) {
-        let elf = fake_elf("x86_64", &format_marker(version, 3, "x86_64"));
+        build_for(version, Some(k2_core::brand::BRAND_ID))
+    }
+
+    /// A signed engine build carrying `brand`'s mark (or none).
+    fn build_for(version: &str, brand: Option<&str>) -> (Vec<u8>, String) {
+        let mut elf = fake_elf("x86_64", &format_marker(version, 3, "x86_64"));
+        if let Some(id) = brand {
+            elf.extend_from_slice(&k2_brand::mark::test_mark(id));
+        }
         let sig = sign_with_test_key(&elf, &trusted_comment("x86_64", version, 3));
         (elf, sig)
+    }
+
+    /// 0.47.3: a signed engine of the target version with another brand's
+    /// mark, or none, is never staged.
+    #[test]
+    fn an_engine_of_another_brand_or_none_is_never_staged() {
+        let other = if k2_core::brand::BRAND_ID == "k5" { "k2" } else { "k5" };
+        for (brand, want) in [(Some(other), format!("built for brand {other}")), (None, "carries no brand mark".to_string())] {
+            let (bin, sig) = build_for("0.46.5", brand);
+            let net = Net {
+                files: HashMap::from([("u/bin".to_string(), bin.clone()), ("u/bin.sig".to_string(), sig.into_bytes())]),
+                asked: RefCell::new(vec![]),
+            };
+            let d = tmp("brand");
+            let keys = [k2_root_proto::keys::TEST_KEY];
+            let out = stage(&d, "x86_64", "0.46.5", "u/bin", "u/bin.sig", &sha256_hex(&bin), &keys, &|u| net.fetch(u), &|_| {});
+            assert!(matches!(&out, Staged::No(w) if w.starts_with("engine not staged: k2-app-engine refused: ") && w.contains(&want)), "{brand:?}: {out:?}");
+            assert!(!present(&d, "x86_64").bin, "{brand:?}: a refused build is never kept");
+        }
     }
 
     #[test]

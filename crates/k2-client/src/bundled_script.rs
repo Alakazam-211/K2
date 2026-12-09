@@ -97,6 +97,62 @@ pub fn linux_install_for_exe(exe: &Path, app_name: &str, appimage_env: bool) -> 
     Ok(LinuxInstall { daemon, script })
 }
 
+/// Before a service is registered from a program found beside the app
+/// ([`linux_install_for_exe`]: the daemon a unit's `ExecStart` names, the
+/// script the command's links run), the file must be one only root can
+/// change (the Kessel Steward, 0.47.3): the file itself (links resolved)
+/// and every folder above it up to `/` owned by root and not writable by
+/// its group or by everyone, as the root helper holds its own files. A
+/// package's `/usr/bin/k2-daemon` passes; a copy in a home folder, `/tmp`
+/// or a folder a user can write is refused with which part failed.
+///
+/// [`linux_install_for_exe`] itself doesn't check (the release's check
+/// runs it in an unpacked package); the switch checks right before it
+/// writes K5's unit (`takeover::entry::linux_preflight`).
+#[cfg(unix)]
+pub fn require_root_owned(path: &Path) -> Result<(), String> {
+    require_owned_up_to(path, 0, Path::new("/"))
+}
+
+/// [`require_root_owned`] with the owner and the top folder given (tests
+/// run in a temp folder of their own): `path` (links resolved) and each
+/// folder above it, up to and including `top`, owned by uid `owner` and
+/// without the group or other write bit. A path that resolves outside
+/// `top` is refused.
+#[cfg(unix)]
+pub fn require_owned_up_to(path: &Path, owner: u32, top: &Path) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+    let real = std::fs::canonicalize(path).map_err(|e| format!("{} can't be resolved: {e}", path.display()))?;
+    if !real.starts_with(top) {
+        return Err(format!("{} resolves to {}, outside {}", path.display(), real.display(), top.display()));
+    }
+    let who = |uid: u32| if uid == 0 { "root".to_string() } else { format!("uid {uid}") };
+    let mut at = Some(real.as_path());
+    while let Some(p) = at {
+        let md = std::fs::symlink_metadata(p).map_err(|e| format!("{} can't be read: {e}", p.display()))?;
+        if md.uid() != owner {
+            return Err(format!("{} is owned by {}, not {}", p.display(), who(md.uid()), who(owner)));
+        }
+        if md.mode() & 0o022 != 0 {
+            return Err(format!("{} can be changed by its group or by everyone (mode {:o})", p.display(), md.mode() & 0o7777));
+        }
+        if p == top {
+            break;
+        }
+        at = p.parent();
+    }
+    Ok(())
+}
+
+/// The switch's refusal when [`require_root_owned`] fails for `what` (the
+/// daemon, the command) at `path`.
+pub fn not_root_owned_refusal(app_name: &str, what: &str, path: &Path, why: &str) -> String {
+    format!(
+        "{app_name} won't register a service for its {what} at {}: {why}. A program found beside the app must be installed by its package, in folders only root can change; reinstall {app_name}'s package.",
+        path.display()
+    )
+}
+
 #[cfg(all(test, unix))]
 #[path = "bundled_script_tests.rs"]
 mod tests;

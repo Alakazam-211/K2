@@ -87,6 +87,32 @@ impl ServerFacts {
         self.linux && self.desktop_app.is_none() && self.display.is_none() && (self.system_unit.is_some() || self.display_manager.is_none())
     }
 
+    /// Why this is not a server, naming only the facts that decide it: the
+    /// desktop app's file (or desktop entry), the display variable that is
+    /// set, the display manager's file when no server unit started the
+    /// daemon, or another OS. `None` when it is a server.
+    pub fn why_not_server(&self) -> Option<String> {
+        if self.is_server() {
+            return None;
+        }
+        let mut v = Vec::new();
+        if !self.linux {
+            v.push("not Linux".to_string());
+        }
+        if let Some(p) = &self.desktop_app {
+            v.push(format!("a desktop app at {}", p.display()));
+        }
+        if let Some(d) = self.display {
+            v.push(format!("{d} is set in the daemon's environment"));
+        }
+        if self.system_unit.is_none() {
+            if let Some(p) = &self.display_manager {
+                v.push(format!("a display manager ({}) and no server unit started the daemon", p.display()));
+            }
+        }
+        Some(v.join("; "))
+    }
+
     /// One line for the daemon's log: what decided it.
     pub fn describe(&self) -> String {
         let mut v = Vec::new();
@@ -248,6 +274,28 @@ mod tests {
             assert!(facts_in(true, &r, &r.join("home"), &none, SYSTEM).is_server(), "{dm} under the server unit");
             std::fs::remove_dir_all(&r).unwrap();
         }
+    }
+
+    /// The daemon's exit-77 line (0.47.3) names what made it a desktop: the
+    /// desktop app's file, the display variable, the display manager with
+    /// no server unit; nothing for a server.
+    #[test]
+    fn why_not_a_server_names_the_deciding_facts() {
+        let r = root();
+        assert_eq!(facts_in(true, &r, &r.join("home"), &none, SYSTEM).why_not_server(), None, "a server");
+        put(&r, "usr/bin/k5-app");
+        let var = |n: &str| (n == "DISPLAY").then(|| std::ffi::OsString::from(":0"));
+        let why = facts_in(true, &r, &r.join("home"), &var, SYSTEM).why_not_server().expect("a desktop");
+        assert_eq!(why, format!("a desktop app at {}; DISPLAY is set in the daemon's environment", r.join("usr/bin/k5-app").display()));
+        std::fs::remove_dir_all(&r).unwrap();
+        let r = root();
+        let var = |n: &str| (n == "WAYLAND_DISPLAY").then(|| std::ffi::OsString::from("wayland-0"));
+        assert_eq!(facts_in(true, &r, &r.join("home"), &var, USER).why_not_server().as_deref(), Some("WAYLAND_DISPLAY is set in the daemon's environment"));
+        put(&r, DISPLAY_MANAGER_FILES[0]);
+        let why = facts_in(true, &r, &r.join("home"), &none, USER).why_not_server().expect("a display manager");
+        assert_eq!(why, format!("a display manager ({}) and no server unit started the daemon", r.join(DISPLAY_MANAGER_FILES[0]).display()));
+        assert_eq!(facts_in(false, &r, &r.join("home"), &none, SYSTEM).why_not_server().as_deref(), Some("not Linux"));
+        std::fs::remove_dir_all(&r).unwrap();
     }
 
     #[test]

@@ -2,7 +2,9 @@
 //! exits 77 (`daemon_lifecycle::EXIT_STOPPED_FOR_GOOD`), before it writes
 //! anything. Every brand uses it for a database a newer build moved past
 //! (a floor migration); K2 also uses it once its home moved to K5 and the
-//! facts agree (`k5_handover::boot`).
+//! facts agree (`k5_handover::boot`), and K5 beside K2's undecided home on
+//! a computer that isn't a server (`daemon_main::server_hold_line` logs
+//! which desktop app file or display variable decided it).
 //!
 //! Leaving the supervisor, because a unit or plist line only reaches
 //! installs that got the new file:
@@ -107,5 +109,22 @@ mod tests {
             assert!(text.lines().any(|l| l.trim() == "Restart=always"), "{name} still restarts");
             assert!(!text.lines().any(|l| l.trim().starts_with("RestartPreventExitStatus=") && l.trim().split('=').nth(1).is_some_and(|v| v.split_whitespace().any(|c| c == "0"))), "{name}: 0 must restart");
         }
+        // K5's packages are built from those files (packaging/linux-brand.py
+        // changes descriptions and names only, never the stop's line).
+        assert!(!include_str!("../../../packaging/linux-brand.py").contains("RestartPreventExitStatus"), "the brand pass leaves the stop's line alone");
+    }
+
+    /// Every unit K5 writes or expects carries the stop's code (0.47.3): a
+    /// K5 daemon on a computer that isn't a server exits 77 beside K2's
+    /// undecided home. The files above (its packages), the switch's own
+    /// user unit here, and the k5 program's `daemon install` unit (its own
+    /// test: k5-cli's `the_unit_and_the_plist_are_the_shell_s`, every brand).
+    #[cfg(all(unix, k2_bridge_receive))]
+    #[test]
+    fn the_switchs_own_unit_prevents_a_restart_after_the_stop() {
+        let want = format!("RestartPreventExitStatus={}", EXIT_STOPPED_FOR_GOOD);
+        let unit = k2_core::takeover::plan::linux_unit("K5 daemon", std::path::Path::new("/usr/bin/k2-daemon"));
+        assert_eq!(unit.lines().filter(|l| *l == want).count(), 1, "{unit}");
+        assert!(unit.lines().any(|l| l.starts_with("Restart=")), "{unit}");
     }
 }

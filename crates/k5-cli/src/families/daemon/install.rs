@@ -736,13 +736,22 @@ fn sha256(file: &str) -> Option<String> {
     (code == 0).then_some(hex)
 }
 
-/// The unit's lines for the daemon's handover stop (exit 77, the computer
-/// is K5's now): brand k2's build only, the brand that hands over
-/// (`k2_brand::bridge`); the same three lines as the shell CLI's unit.
+/// The unit's lines for "stopped for good" (exit 77,
+/// `daemon_lifecycle::EXIT_STOPPED_FOR_GOOD`), in every brand: brand k2's
+/// says why it stops (the computer is K5's now, the same three lines as the
+/// shell CLI's unit); every other brand's daemon exits 77 too (K5 beside
+/// K2's undecided home on a computer that isn't a server, and a database a
+/// newer build moved past in any brand), so its unit carries the line with
+/// its own comment (0.47.3; before, only brand k2's did, and systemd
+/// restarted K5's daemon into the same exit every 2 s).
 #[cfg(k2_bridge_serve)]
 const HANDOVER_STOP: &str = HANDOVER_LINES;
 #[cfg(not(k2_bridge_serve))]
-const HANDOVER_STOP: &str = "";
+const HANDOVER_STOP: &str = STOPPED_LINES;
+
+/// The "stopped for good" lines of every brand but k2.
+#[cfg(any(not(k2_bridge_serve), test))]
+const STOPPED_LINES: &str = "# 77: stopped for good (a choice is waiting in the app, or a newer build\n# moved the database past this one): never restarted. A clean exit (0)\n# still restarts: updates use it.\nRestartPreventExitStatus=77\n";
 
 /// The handover stop's three lines, in every build (the shell's unit, which
 /// is brand k2's, carries them; a test reads them in any brand).
@@ -1564,7 +1573,9 @@ mod tests {
         // The shell is brand k2's: its unit carries the handover stop (K2's
         // daemon stops for good, exit 77, once the computer is K5's). Only
         // brand k2 hands over (k2_bridge_serve), so every other brand's unit
-        // is the shell's without those three lines, and brand k5's says K5.
+        // is the shell's with its own "stopped for good" lines in place of
+        // those three (0.47.3: every brand's daemon may exit 77), and brand
+        // k5's says K5.
         let sh = shell();
         let moved = "the shell's handover lines moved";
         assert_eq!(sh.matches(HANDOVER_LINES).count(), 1, "{moved}");
@@ -1572,14 +1583,15 @@ mod tests {
         let sh_unit = if cfg!(k2_bridge_serve) {
             sh.clone()
         } else {
-            sh.replacen(HANDOVER_LINES, "", 1)
+            sh.replacen(HANDOVER_LINES, STOPPED_LINES, 1)
         };
         let unit = unit_text("$bin_path").replace("$$MAINPID", "\\$\\$MAINPID");
         assert_eq!(
-            unit.contains("RestartPreventExitStatus=77"),
-            k2_client::brand::BRAND_ID == "k2",
-            "only brand k2's unit stops for good on 77"
+            unit.lines().filter(|l| *l == "RestartPreventExitStatus=77").count(),
+            1,
+            "every brand's unit stops for good on 77, once: {unit}"
         );
+        assert!(unit.lines().any(|l| l == "Restart=always"), "a clean exit still restarts");
         if k2_client::brand::BRAND_ID == "k5" {
             let k5_head = "[Unit]\nDescription=K5 standalone daemon\n";
             assert!(unit.starts_with(k5_head), "{unit}");

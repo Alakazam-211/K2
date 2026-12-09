@@ -117,3 +117,89 @@ fn an_appimage_is_refused_with_what_to_do() {
     assert_eq!(linux_install_for_exe(&exe, "K5", true), Err(appimage_refusal("K5")));
     assert!(linux_install_for_exe(&exe, "K5", false).is_ok());
 }
+
+/// Set `p`'s mode exactly (the umask doesn't decide it).
+fn chmod(p: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(p, fs::Permissions::from_mode(mode)).expect("chmod");
+}
+
+/// The Steward's exe-relative trust (0.47.3): a program found beside the
+/// app is trusted for a service only when it and every folder above it
+/// (to the top) belong to the trusted owner and nobody else can write
+/// them. Played in a temp folder with this test's own uid as the owner.
+#[test]
+fn a_program_beside_the_app_is_trusted_only_when_nobody_else_can_change_it() {
+    use std::os::unix::fs::MetadataExt;
+    let t = Tmp::new("trust");
+    let daemon = t.file("usr/bin/k2-daemon", "\x7fELF");
+    let script = t.file("usr/lib/K5/_up_/cli/k2", SCRIPT);
+    let me = fs::metadata(&t.0).expect("stat").uid();
+    let lock_down = || {
+        for d in ["", "usr", "usr/bin", "usr/lib", "usr/lib/K5", "usr/lib/K5/_up_", "usr/lib/K5/_up_/cli"] {
+            chmod(&t.0.join(d), 0o755);
+        }
+        chmod(&daemon, 0o755);
+        chmod(&script, 0o755);
+    };
+    lock_down();
+    assert_eq!(require_owned_up_to(&daemon, me, &t.0), Ok(()));
+    assert_eq!(require_owned_up_to(&script, me, &t.0), Ok(()));
+
+    // Another owner than the trusted one: refused, naming the file.
+    let err = require_owned_up_to(&daemon, me + 1, &t.0).expect_err("another owner");
+    let who = |uid: u32| if uid == 0 { "root".to_string() } else { format!("uid {uid}") };
+    assert_eq!(err, format!("{} is owned by {}, not {}", daemon.display(), who(me), who(me + 1)));
+
+    // The file writable by its group, or by everyone.
+    for mode in [0o775, 0o757, 0o777] {
+        chmod(&daemon, mode);
+        let err = require_owned_up_to(&daemon, me, &t.0).expect_err("a writable file");
+        assert_eq!(err, format!("{} can be changed by its group or by everyone (mode {mode:o})", daemon.display()));
+    }
+    lock_down();
+
+    // A folder above it writable by others (the top one too).
+    for (dir, mode) in [("usr/bin", 0o775), ("usr", 0o777), ("", 0o757), ("usr/lib/K5/_up_", 0o770)] {
+        chmod(&t.0.join(dir), mode);
+        let file = if dir.starts_with("usr/lib") { &script } else { &daemon };
+        let err = require_owned_up_to(file, me, &t.0).expect_err("a writable folder");
+        let at = if dir.is_empty() { t.0.clone() } else { t.0.join(dir) };
+        assert_eq!(err, format!("{} can be changed by its group or by everyone (mode {mode:o})", at.display()), "{dir}");
+        lock_down();
+    }
+
+    // A link is followed: a link at the place to a file outside the top
+    // is refused, and so is one to a writable file inside it.
+    let outside = Tmp::new("trust-outside");
+    let elsewhere = outside.file("k2-daemon", "\x7fELF");
+    let link = t.0.join("usr/bin/k2-daemon-link");
+    std::os::unix::fs::symlink(&elsewhere, &link).expect("link");
+    let err = require_owned_up_to(&link, me, &t.0).expect_err("a link out of the top");
+    assert!(err.contains("resolves to") && err.contains("outside"), "{err}");
+    let writable = t.file("usr/bin/writable", "\x7fELF");
+    chmod(&writable, 0o666);
+    let link2 = t.0.join("usr/bin/k2-daemon-link2");
+    std::os::unix::fs::symlink(&writable, &link2).expect("link");
+    let err = require_owned_up_to(&link2, me, &t.0).expect_err("a link to a writable file");
+    assert!(err.starts_with(&format!("{} can be changed", writable.display())), "{err}");
+
+    // Not there at all.
+    let err = require_owned_up_to(&t.0.join("usr/bin/nothing"), me, &t.0).expect_err("missing");
+    assert!(err.contains("can't be resolved"), "{err}");
+
+    // The real rule (root, up to /): a temp file is never trusted (it isn't
+    // root's, or the temp folder above it is everyone's).
+    let err = require_root_owned(&daemon).expect_err("a temp file is not trusted");
+    assert!(err.contains(" is owned by ") || err.contains(" can be changed by "), "{err}");
+
+    // The switch's refusal names the app, the part, the path and the reason.
+    let msg = not_root_owned_refusal("K5", "daemon", &daemon, "it is owned by uid 1000, not root");
+    assert_eq!(
+        msg,
+        format!(
+            "K5 won't register a service for its daemon at {}: it is owned by uid 1000, not root. A program found beside the app must be installed by its package, in folders only root can change; reinstall K5's package.",
+            daemon.display()
+        )
+    );
+}

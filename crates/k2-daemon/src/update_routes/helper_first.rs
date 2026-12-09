@@ -67,7 +67,7 @@ mod tests {
         let _g = clear_jobs_for_test();
         let staged = k2_core::paths::k2_home().join("stage").join("k2-daemon");
         std::fs::create_dir_all(staged.parent().expect("parent")).expect("mkdir");
-        std::fs::write(&staged, b"#!fake binary").expect("write staged");
+        std::fs::write(&staged, super::super::tests::own_brand_bin(b"#!fake binary")).expect("write staged");
         let (marker, _) = crate::first_owner_claim::marker_location();
         std::fs::create_dir_all(marker.parent().expect("parent")).expect("mkdir");
         std::fs::write(&marker, b"k2 hosted claim\n").expect("marker");

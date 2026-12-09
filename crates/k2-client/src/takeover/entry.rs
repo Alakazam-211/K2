@@ -318,12 +318,39 @@ pub fn confirmed<R>(password: Option<&[u8]>, check: &dyn Fn(&[u8]) -> Result<(),
     Ok(run())
 }
 
+/// The Linux switch's checks before anything changes (the Kessel Steward,
+/// 0.47.3), in order:
+///
+/// 1. No system unit named `unit` under `root` (`/` for real;
+///    [`super::plan::system_unit_named`]): K5 writes its own user unit of
+///    that name and never two units for one daemon
+///    ([`super::plan::system_unit_refusal`]).
+/// 2. `daemon` (the unit's `ExecStart`) and `cli` (what the command's links
+///    run), found beside the app, pass `trust`
+///    ([`crate::bundled_script::require_root_owned`] for real): files only
+///    root can change.
+///
+/// `Err` is the refusal the screen shows; nothing has been written.
+pub fn linux_preflight(root: &Path, unit: &str, daemon: &Path, cli: &Path, trust: &dyn Fn(&Path) -> Result<(), String>) -> Result<(), String> {
+    let product = crate::brand::PRODUCT_NAME;
+    if let Some(found) = super::plan::system_unit_named(root, unit) {
+        return Err(super::plan::system_unit_refusal(product, unit, &found));
+    }
+    for (what, path) in [("daemon", daemon), ("command", cli)] {
+        trust(path).map_err(|why| crate::bundled_script::not_root_owned_refusal(product, what, path, &why))?;
+    }
+    Ok(())
+}
+
 /// No serve: on Linux the vault key moves with the home (PRD 15.1). The
 /// caller confirmed the switch first ([`confirmed`]).
 #[cfg(target_os = "linux")]
 pub fn run_on_linux(ctx: &FirstLaunch<'_>, unit: &str) -> Report {
     if !enabled() {
         return off();
+    }
+    if let Err(why) = linux_preflight(Path::new("/"), unit, ctx.this_daemon, ctx.this_cli, &crate::bundled_script::require_root_owned) {
+        return Report { outcome: Outcome::Refused(why), trash: None };
     }
     let Some(user_home) = crate::k5_bridge::real_home::real_user_home() else {
         return Report { outcome: Outcome::Refused("no user record for this account".into()), trash: None };
@@ -401,6 +428,80 @@ mod tests {
         for ask in ["confirmed(", "local_auth", "person::", "check_login_password"] {
             assert!(!mac.contains(ask), "the Mac start asks ({ask})");
         }
+    }
+
+    fn temp_root(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("k5-preflight-{tag}-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// The Steward's name clash (0.47.3): a system unit of K5's unit's name
+    /// in any of systemd's system folders (a file, a link, a masked one)
+    /// refuses the switch before anything else is looked at; the same name
+    /// as a user unit (the packages' /usr/lib/systemd/user) doesn't.
+    #[test]
+    fn a_system_unit_of_the_same_name_refuses_the_linux_switch() {
+        use std::cell::Cell;
+        let unit = "k2-daemon.service";
+        let (daemon, cli) = (Path::new("/usr/bin/k2-daemon"), Path::new("/usr/lib/K5/_up_/cli/k2"));
+        let trusted = Cell::new(0u32);
+        let trust = |_: &Path| -> Result<(), String> {
+            trusted.set(trusted.get() + 1);
+            Ok(())
+        };
+        let r = temp_root("none");
+        std::fs::create_dir_all(r.join("usr/lib/systemd/user")).unwrap();
+        std::fs::write(r.join("usr/lib/systemd/user").join(unit), b"[Unit]\n").unwrap();
+        assert_eq!(super::super::plan::system_unit_named(&r, unit), None, "a user unit is not a system unit");
+        assert_eq!(linux_preflight(&r, unit, daemon, cli, &trust), Ok(()));
+        assert_eq!(trusted.get(), 2, "the daemon and the command are both checked");
+        std::fs::remove_dir_all(&r).unwrap();
+
+        for dir in super::super::plan::SYSTEM_UNIT_DIRS {
+            for link in [false, true] {
+                let r = temp_root("clash");
+                let found = r.join(dir).join(unit);
+                std::fs::create_dir_all(found.parent().unwrap()).unwrap();
+                if link {
+                    std::os::unix::fs::symlink("/dev/null", &found).unwrap();
+                } else {
+                    std::fs::write(&found, b"[Service]\nExecStart=/usr/local/bin/k2-daemon\n").unwrap();
+                }
+                trusted.set(0);
+                let e = linux_preflight(&r, unit, daemon, cli, &trust).unwrap_err();
+                assert_eq!(e, super::super::plan::system_unit_refusal(crate::brand::PRODUCT_NAME, unit, &found), "{dir}");
+                assert!(e.contains("system service k2-daemon.service") && e.contains(&found.display().to_string()) && e.contains("one daemon only"), "{e}");
+                assert_eq!(trusted.get(), 0, "{dir}: refused before anything else");
+                std::fs::remove_dir_all(&r).unwrap();
+            }
+        }
+    }
+
+    /// The Steward's exe-relative trust (0.47.3): a daemon or a command
+    /// that fails the trust check refuses the switch, naming which and why.
+    #[test]
+    fn an_untrusted_daemon_or_command_refuses_the_linux_switch() {
+        let r = temp_root("trust");
+        let unit = "k2-daemon.service";
+        let (daemon, cli) = (Path::new("/home/p/k2-daemon"), Path::new("/usr/lib/K5/_up_/cli/k2"));
+        let untrusted = |bad: &'static Path| move |p: &Path| if p == bad { Err(format!("{} is owned by uid 1000, not root", p.display())) } else { Ok(()) };
+        let e = linux_preflight(&r, unit, daemon, cli, &untrusted(Path::new("/home/p/k2-daemon"))).unwrap_err();
+        assert_eq!(e, crate::bundled_script::not_root_owned_refusal(crate::brand::PRODUCT_NAME, "daemon", daemon, "/home/p/k2-daemon is owned by uid 1000, not root"));
+        let e = linux_preflight(&r, unit, daemon, cli, &untrusted(Path::new("/usr/lib/K5/_up_/cli/k2"))).unwrap_err();
+        assert!(e.contains("its command at /usr/lib/K5/_up_/cli/k2"), "{e}");
+        std::fs::remove_dir_all(&r).unwrap();
+    }
+
+    /// The app's Linux engine runs the preflight on `/` with the real
+    /// root-owned check before it builds the plan (which writes the unit).
+    #[test]
+    fn the_linux_engine_runs_the_preflight_before_the_plan() {
+        let src = include_str!("entry.rs");
+        let run = &src[src.find("pub fn run_on_linux(").expect("run_on_linux")..];
+        let run = &run[..run.find("\n}\n").expect("its end")];
+        let pre = run.find("linux_preflight(Path::new(\"/\"), unit, ctx.this_daemon, ctx.this_cli, &crate::bundled_script::require_root_owned)").expect("the preflight");
+        assert!(pre < run.find("Plan::for_this_linux(").expect("the plan"));
     }
 
     #[test]

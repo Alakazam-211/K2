@@ -115,6 +115,10 @@ pub fn stage(
             "k5 program refused: {asset} carries version mark {marks:?}, not {target_version}"
         ));
     }
+    // 0.47.3: and this build's brand (`crate::update_brand`).
+    if let Err(e) = crate::update_brand::check(&format!("k5 program {asset}"), &bin) {
+        return Staged::No(e);
+    }
     if let Err(e) = std::fs::create_dir_all(dir) {
         return Staged::No(format!("k5 program not staged: {}: {e}", dir.display()));
     }
@@ -203,10 +207,19 @@ mod tests {
         }
     }
 
-    /// A stand-in k5 program: an ELF head and the version mark.
+    /// A stand-in k5 program: an ELF head, the version mark and this
+    /// build's brand mark.
     fn program(version: &str) -> Vec<u8> {
+        branded(version, Some(k2_core::brand::BRAND_ID))
+    }
+
+    /// A stand-in k5 program with `brand`'s mark, or none.
+    fn branded(version: &str, brand: Option<&str>) -> Vec<u8> {
         let mut b = b"\x7fELF\x02\x01\x01\0".to_vec();
         b.extend_from_slice(format!("K5_CLI_VERSION={version}\0").as_bytes());
+        if let Some(id) = brand {
+            b.extend_from_slice(&k2_brand::mark::test_mark(id));
+        }
         b
     }
 
@@ -284,6 +297,14 @@ mod tests {
             ("other bytes", program("0.46.18"), k.sign(&bin, "k5-cli-linux-x86_64", "0.46.19"), "k5 program refused"),
             ("a stale version mark", program("0.46.18"), k.sign(&program("0.46.18"), "k5-cli-linux-x86_64", "0.46.19"), "version mark"),
         ];
+        // 0.47.3: signed, the right version, but another brand's or no mark.
+        let other = if k2_core::brand::BRAND_ID == "k5" { "k2" } else { "k5" };
+        let foreign = branded("0.46.19", Some(other));
+        let unmarked = branded("0.46.19", None);
+        let other_brand = format!("built for brand {other}");
+        let mut cases = cases;
+        cases.push(("another brand", foreign.clone(), k.sign(&foreign, "k5-cli-linux-x86_64", "0.46.19"), other_brand.as_str()));
+        cases.push(("no brand mark", unmarked.clone(), k.sign(&unmarked, "k5-cli-linux-x86_64", "0.46.19"), "carries no brand mark"));
         for (label, served, sig, want) in cases {
             let net = Net::new(vec![(k5_url(), served), (format!("{}.sig2", k5_url()), sig.into_bytes())]);
             let d = tmp("refuse");

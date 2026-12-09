@@ -249,6 +249,39 @@ impl Plan {
     }
 }
 
+/// Where systemd keeps *system* units (relative to `/`): the admin's, the
+/// runtime's, and the packages' folders.
+pub const SYSTEM_UNIT_DIRS: &[&str] = &["etc/systemd/system", "run/systemd/system", "usr/local/lib/systemd/system", "usr/lib/systemd/system", "lib/systemd/system"];
+
+/// A system unit named `unit` under `root` (`/` for real): the first of
+/// [`SYSTEM_UNIT_DIRS`] that has one. A link counts (dangling or not, a
+/// masked unit is a link to /dev/null), and so does a name that can't be
+/// looked at (fail closed): `None` only when every folder answers "not
+/// there".
+pub fn system_unit_named(root: &Path, unit: &str) -> Option<PathBuf> {
+    SYSTEM_UNIT_DIRS.iter().map(|d| root.join(d).join(unit)).find(|p| match std::fs::symlink_metadata(p) {
+        Ok(_) => true,
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+    })
+}
+
+/// Why the Linux switch refuses (the Kessel Steward, 0.47.3): K5's daemon
+/// on a desktop is the user unit `unit` the plan writes
+/// (`~/.config/systemd/user/<unit>`), and a system unit of the same name
+/// (`found`: a server's provisioning, `provision-k2-server.sh`, or a
+/// package's) already runs a daemon for this computer. Two units of one
+/// name would be two daemons on one home, and `systemctl` would name
+/// either. The switch never writes the competing user unit; it doesn't
+/// adopt the system one either (that needs root, and a server keeps its
+/// home in place without a switch: `k5_bridge::server_home`).
+pub fn system_unit_refusal(product: &str, unit: &str, found: &Path) -> String {
+    format!(
+        "this computer runs its daemon as the system service {unit} ({}), so {product} won't add a user service of the same name beside it (one daemon only). A server moves to {product} by updating that daemon in place, keeping its home; to switch this desktop instead, remove the system service first (sudo systemctl disable --now {unit}, then delete {}).",
+        found.display(),
+        found.display()
+    )
+}
+
 /// A systemd user unit for K5's daemon on a Linux desktop (the AppImage's
 /// daemon, `ExecStart` the program inside the AppImage's mount or its
 /// extracted copy). Exit 77 means "stopped for good" there too.

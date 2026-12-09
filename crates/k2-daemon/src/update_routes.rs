@@ -27,9 +27,6 @@
 //!     refuses the same at `update/start` (the job fails, `error` names
 //!     both brands).
 //!
-//! ── Shape A (macOS `.app`-bundle swap into /Applications) is a
-//!    DOCUMENTED FOLLOW-UP, not built here. See `swap_shape_a_followup`. ──
-//!
 //! ── e2e-SMOKE-TEST-PENDING ──────────────────────────────────────────
 //! The real download + atomic swap + supervisor relaunch + `/boot-status`
 //! health-check + rollback are NOT exercised by the unit/integration
@@ -2363,24 +2360,6 @@ pub fn spawn_latest_known_refresher() {
     if let Err(e) = spawned {
         k2_core::log_debug!("[daemon/update] WARN: latest-known refresher: {e}");
     }
-}
-
-// ─────────────────────────────────────────────────────────────────────
-// Shape A follow-up (NOT built — documented seam)
-// ─────────────────────────────────────────────────────────────────────
-
-/// DOCUMENTED FOLLOW-UP — NOT implemented in P3.
-///
-/// Shape A is the macOS `.app`-bundle swap into `/Applications/K2.app`:
-/// the daemon lives inside a signed+notarized bundle, so an update must
-/// replace the WHOLE bundle (and may need elevation for `/Applications`),
-/// re-staple notarization, and relaunch via the app's own updater rather
-/// than a bare binary rename. That is materially different from Shape B's
-/// single-binary swap implemented here and is explicitly OUT OF SCOPE for
-/// P3. This stub marks the seam so a future PR has an obvious home.
-#[allow(dead_code)]
-pub fn swap_shape_a_followup() {
-    unimplemented!("Shape A (.app-bundle swap into /Applications) is a documented P3 follow-up");
 }
 
 // ─────────────────────────────────────────────────────────────────────

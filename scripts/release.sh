@@ -615,6 +615,170 @@ RELEASE_COMMIT_FILES=(
     WHATS_NEW.md
     NOTICE.md resources/THIRD-PARTY-NOTICES.md
 )
+# Version-bump files Step 1 / 1.6c mutate (RELEASE_COMMIT_FILES minus
+# WHATS_NEW.md, which operators often edit by hand before running release.sh;
+# WHATS_NEW.md is only restored on pre-8.9 exit if Step 1.5 ran whatsnew.sh build).
+RELEASE_BUMP_FILES=(
+    package.json src-tauri/tauri.conf.json cli/k2 cli/src/prelude.sh Cargo.lock
+    src-tauri/Cargo.toml crates/k2-core/Cargo.toml crates/k2-daemon/Cargo.toml
+    crates/k2-menubar/Cargo.toml crates/k2-client/Cargo.toml
+    NOTICE.md resources/THIRD-PARTY-NOTICES.md
+)
+# Tracked brand-generated files that a non-k2 build (viteBrandValues in
+# Step 2 / 7.2 / 8.6 / 8.65, or k2_mac_brand_begin) rewrites in the checkout.
+# Step 8.9 never commits them, so leaving them switched to K5 poisons the next
+# run's Step 0.5 vitest gates (~400 brand-text tests fail).
+RELEASE_BRAND_GENERATED_FILES=(
+    src/renderer/lib/brand.generated.ts
+    src/renderer/lib/hosts.generated.ts
+    src-tauri/Info.plist
+)
+RELEASE_LEFTOVER_FILES=(
+    "${RELEASE_BUMP_FILES[@]}"
+    "${RELEASE_BRAND_GENERATED_FILES[@]}"
+)
+K2_RELEASE_TOUCHED_BUMP=0
+K2_RELEASE_TOUCHED_WHATSNEW=0
+K2_RELEASE_COMMITTED_89=0
+K2_RELEASE_CLEAN_WHATSNEW=0
+K2_RELEASE_CLEAN_BRAND_FILES=()
+
+k2_release_is_leftover_file() {
+    local f
+    for f in "${RELEASE_LEFTOVER_FILES[@]}"; do
+        [ "$f" = "$1" ] && return 0
+    done
+    return 1
+}
+
+# Snapshot which brand-generated files and WHATS_NEW.md started clean so
+# EXIT cleanup only restores files this run itself dirtied.
+k2_release_snapshot_clean_files() {
+    local f
+    K2_RELEASE_CLEAN_BRAND_FILES=()
+    for f in "${RELEASE_BRAND_GENERATED_FILES[@]}"; do
+        if git -C "$PROJECT_DIR" ls-files --error-unmatch -- "$f" >/dev/null 2>&1 \
+            && git -C "$PROJECT_DIR" diff --quiet HEAD -- "$f" 2>/dev/null; then
+            K2_RELEASE_CLEAN_BRAND_FILES+=("$f")
+        fi
+    done
+    K2_RELEASE_CLEAN_WHATSNEW=0
+    if git -C "$PROJECT_DIR" ls-files --error-unmatch -- WHATS_NEW.md >/dev/null 2>&1 \
+        && git -C "$PROJECT_DIR" diff --quiet HEAD -- WHATS_NEW.md 2>/dev/null; then
+        K2_RELEASE_CLEAN_WHATSNEW=1
+    fi
+}
+
+# Preflight (before Step 0.5 submits compute jobs and before Step 1.55 asks
+# for approval): catch uncommitted bump/brand leftovers from an earlier failed
+# or killed release run. Leftovers make k2rg_submit_all pass --dirty and fail
+# brand-text vitest tests against HEAD + dirty K5 brand files.
+# Default: refuse loudly with the exact leftover list and recovery command.
+# K2_RELEASE_CLEAN_LEFTOVERS=1: restore ONLY when every dirty tracked file
+# (aside from an optional hand-edited WHATS_NEW.md) is in RELEASE_LEFTOVER_FILES;
+# if any other tracked file is dirty, still refuse rather than partially wiping.
+k2_release_leftovers_preflight() {
+    local dirty leftovers=() others=() f
+    dirty="$(git -C "$PROJECT_DIR" diff --name-only HEAD 2>/dev/null || true)"
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        [ "$f" = "WHATS_NEW.md" ] && continue
+        if k2_release_is_leftover_file "$f"; then
+            leftovers+=("$f")
+        else
+            others+=("$f")
+        fi
+    done <<< "$dirty"
+
+    if [ "${#leftovers[@]}" -gt 0 ]; then
+        if [ "${K2_RELEASE_CLEAN_LEFTOVERS:-0}" = 1 ]; then
+            if [ "${#others[@]}" -gt 0 ]; then
+                echo "FATAL: K2_RELEASE_CLEAN_LEFTOVERS=1 refused: checkout has both release leftovers and other uncommitted changes:" >&2
+                printf '  leftover: %s\n' "${leftovers[@]}" >&2
+                printf '  other:    %s\n' "${others[@]}" >&2
+                echo "  Commit, stash, or restore them by hand, then re-run." >&2
+                return 1
+            fi
+            git -C "$PROJECT_DIR" reset -q HEAD -- "${leftovers[@]}" 2>/dev/null || true
+            git -C "$PROJECT_DIR" checkout -- "${leftovers[@]}"
+            echo "  Cleaned ${#leftovers[@]} release bump/brand leftover file(s) back to HEAD (K2_RELEASE_CLEAN_LEFTOVERS=1)."
+        else
+            echo "FATAL: checkout has ${#leftovers[@]} uncommitted release bump/brand leftover file(s) from an earlier run:" >&2
+            printf '  - %s\n' "${leftovers[@]}" >&2
+            if [ "${#others[@]}" -gt 0 ]; then
+                echo "  (plus ${#others[@]} other uncommitted tracked file(s): ${others[*]})" >&2
+            fi
+            echo "  Step 0.5 gates would test HEAD plus these uncommitted files (breaking brand-text vitest tests)." >&2
+            echo "  Restore them first:" >&2
+            echo "    git checkout -- ${leftovers[*]}" >&2
+            if [ "${#others[@]}" -eq 0 ]; then
+                echo "  Or re-run with K2_RELEASE_CLEAN_LEFTOVERS=1 to restore these exact leftovers automatically." >&2
+            fi
+            return 1
+        fi
+    fi
+    k2_release_snapshot_clean_files
+}
+
+# Apply Step 1's version bump and notice tag updates to the working tree.
+# Shared with Step 8.9 so a K2_RELEASE_RESUME=7.5|8 run after a restored
+# pre-8.9 failure still commits the bumped version.
+k2_release_apply_version_bump() {
+    K2_RELEASE_TOUCHED_BUMP=1
+    sed -i '' "s/\"version\": \"[^\"]*\"/\"version\": \"${VERSION}\"/" package.json src-tauri/tauri.conf.json
+    sed -i '' "s/^version = \"[^\"]*\"/version = \"${VERSION}\"/" \
+        src-tauri/Cargo.toml \
+        crates/k2-core/Cargo.toml \
+        crates/k2-daemon/Cargo.toml \
+        crates/k2-menubar/Cargo.toml \
+        crates/k2-client/Cargo.toml
+    # cli/k2 is built from cli/src (scripts/build-cli.sh): the version line is
+    # in the prelude part, and the join puts it into cli/k2.
+    sed -i '' "s/K2_CLI_VERSION=\"[^\"]*\"/K2_CLI_VERSION=\"${VERSION}\"/" cli/src/prelude.sh
+    bash scripts/build-cli.sh
+    # The third-party notices link to K2's source at this release's tag (the
+    # Public Suffix List, the MPL-2.0 shiki grammars' files): NOTICE.md and its
+    # copy in resources/THIRD-PARTY-NOTICES.md, which every package ships as is.
+    bash scripts/check-third-party-notices.sh --set-tag "${VERSION}"
+}
+
+# On any pre-8.9 exit (non-dry-run), restore tracked bump files Step 1 / 1.5
+# mutated so the next run's Step 0.5 gates never see dirty bump leftovers.
+# Also always restore tracked brand-generated files (brand.generated.ts,
+# hosts.generated.ts, Info.plist) that started clean — Step 8.9 never commits
+# them, so leaving them switched to K5 would poison the next run too.
+k2_release_restore_leftovers() {
+    [ "${K2_RELEASE_DRY:-0}" = 1 ] && return 0
+    local restore=() f
+    if [ "${K2_RELEASE_TOUCHED_BUMP:-0}" = 1 ] && [ "${K2_RELEASE_COMMITTED_89:-0}" = 0 ]; then
+        for f in "${RELEASE_BUMP_FILES[@]}"; do
+            if git -C "$PROJECT_DIR" ls-files --error-unmatch -- "$f" >/dev/null 2>&1 \
+                && ! git -C "$PROJECT_DIR" diff --quiet HEAD -- "$f" 2>/dev/null; then
+                restore+=("$f")
+            fi
+        done
+    fi
+    if [ "${K2_RELEASE_TOUCHED_WHATSNEW:-0}" = 1 ] && [ "${K2_RELEASE_CLEAN_WHATSNEW:-0}" = 1 ] && [ "${K2_RELEASE_COMMITTED_89:-0}" = 0 ]; then
+        if ! git -C "$PROJECT_DIR" diff --quiet HEAD -- WHATS_NEW.md 2>/dev/null; then
+            restore+=("WHATS_NEW.md")
+        fi
+    fi
+    if [ "${#K2_RELEASE_CLEAN_BRAND_FILES[@]}" -gt 0 ]; then
+        for f in "${K2_RELEASE_CLEAN_BRAND_FILES[@]}"; do
+            if ! git -C "$PROJECT_DIR" diff --quiet HEAD -- "$f" 2>/dev/null; then
+                restore+=("$f")
+            fi
+        done
+    fi
+    if [ "${#restore[@]}" -gt 0 ]; then
+        git -C "$PROJECT_DIR" reset -q HEAD -- "${restore[@]}" 2>/dev/null || true
+        if git -C "$PROJECT_DIR" checkout -- "${restore[@]}" 2>/dev/null; then
+            echo "  Restored ${#restore[@]} release bump/brand file(s) to HEAD (clean checkout for the next run)." >&2
+        else
+            echo "  ⚠ could not restore release bump/brand file(s): ${restore[*]}" >&2
+        fi
+    fi
+}
 
 # A commit object for the release commit without touching HEAD or the
 # real index: HEAD's tree plus the working-tree copies of
@@ -1299,6 +1463,7 @@ k2_arch_gate_on_exit() {
         k2ccr_cancel_open || true
     fi
     k2rg_cancel_open || true
+    k2_release_restore_leftovers || true
     # The step timings: close what is open, write the end, print the table.
     _rt_finish "$rc"
     # Dry run: the per-step summary and DRY_EXIT (scripts/lib/release-dry.sh).
@@ -1349,6 +1514,10 @@ export K2_SKIP_WINDOWS_NSIS="${K2_SKIP_WINDOWS_NSIS:-0}"
 # version bump (1) and WHATS_NEW build (1.5) all run AFTER approval, and a
 # failed gate exits before anything is bumped, built, tagged or signed (the
 # unused session simply expires or is replaced via --replace on the fix commit).
+# Record brand-generated files that started clean even on SKIP_BUILD=1 resumes
+# (Step 8.6/8.65 may rewrite brand.generated.ts / hosts.generated.ts).
+k2_release_snapshot_clean_files
+
 K2_GATES_WHERE=""
 if [ "$SKIP_BUILD" = 0 ]; then
 # ── Step 0.55: Root-helper signing preflight (prd-k2-root-helper-v1 §9.1) ──
@@ -1417,6 +1586,10 @@ elif ! grep -qE "^## ${VERSION//./\\.} " WHATS_NEW.md; then
     echo "  Then re-run: ./scripts/release.sh ${VERSION} ${NOTES_FILE:-<notes-file>}" >&2
     exit 1
 fi
+
+# Catch leftover bump/brand files from an earlier failed/killed release run
+# BEFORE Step 0.5 submits compute jobs or Step 1.55 prompts for approval.
+k2_release_leftovers_preflight || exit 1
 
 # ── Step 0.5 (submit): fast local checks + submit remote compute gates ──
 # No private name in what the CLI prints; the release needs the list
@@ -1609,21 +1782,7 @@ k2dry_step 1 "Version bump (scratch tree only)"
 _rt_step 1 "Version bump"
 echo ""
 echo "Step 1: Bumping version to ${VERSION}..."
-sed -i '' "s/\"version\": \"[^\"]*\"/\"version\": \"${VERSION}\"/" package.json src-tauri/tauri.conf.json
-sed -i '' "s/^version = \"[^\"]*\"/version = \"${VERSION}\"/" \
-    src-tauri/Cargo.toml \
-    crates/k2-core/Cargo.toml \
-    crates/k2-daemon/Cargo.toml \
-    crates/k2-menubar/Cargo.toml \
-    crates/k2-client/Cargo.toml
-# cli/k2 is built from cli/src (scripts/build-cli.sh): the version line is
-# in the prelude part, and the join puts it into cli/k2.
-sed -i '' "s/K2_CLI_VERSION=\"[^\"]*\"/K2_CLI_VERSION=\"${VERSION}\"/" cli/src/prelude.sh
-bash scripts/build-cli.sh
-# The third-party notices link to K2's source at this release's tag (the
-# Public Suffix List, the MPL-2.0 shiki grammars' files): NOTICE.md and its
-# copy in resources/THIRD-PARTY-NOTICES.md, which every package ships as is.
-bash scripts/check-third-party-notices.sh --set-tag "${VERSION}"
+k2_release_apply_version_bump
 echo "  Done."
 
 # ── Step 1.5: Verify WHATS_NEW.md has an entry for this version ──
@@ -1650,6 +1809,7 @@ fi
 if [ -d "whatsnew.d/${VERSION}" ]; then
     echo "  whatsnew.d/${VERSION}: checking the fragments and writing the section..."
     bash scripts/whatsnew.sh check "${VERSION}"
+    K2_RELEASE_TOUCHED_WHATSNEW=1
     bash scripts/whatsnew.sh build "${VERSION}"
 fi
 if ! grep -qE "^## ${VERSION//./\\.} " WHATS_NEW.md; then
@@ -2676,11 +2836,23 @@ if k2dry_on; then
     echo "  [dry] release commit ${K2_RELEASE_TREE_REF:0:12} (tree $(git rev-parse --short "${K2_RELEASE_TREE_REF}^{tree}")): a commit object only; no branch or tag points at it"
     k2dry_would "git add + git commit -m \"chore(release): ${TAG}\" on $(git rev-parse --short HEAD) (the release commit above)"
 else
+if [ "$SKIP_BUILD" = 1 ] && [ "$(git log -1 --format=%s HEAD)" != "chore(release): ${TAG}" ] \
+    && ! grep -q "\"version\": \"${VERSION}\"" package.json; then
+    echo "  Resumed run after pre-8.9 cleanup: re-applying version bump for ${VERSION}..."
+    k2_release_apply_version_bump
+    cargo update --workspace --offline >/dev/null
+    if [ -d "whatsnew.d/${VERSION}" ]; then
+        K2_RELEASE_TOUCHED_WHATSNEW=1
+        bash scripts/whatsnew.sh build "${VERSION}"
+    fi
+fi
 git add -- "${RELEASE_COMMIT_FILES[@]}"
 if git diff --cached --quiet; then
     echo "  (version files already committed — nothing new to commit)"
+    K2_RELEASE_COMMITTED_89=1
 else
     git commit -m "chore(release): ${TAG}"
+    K2_RELEASE_COMMITTED_89=1
     echo "  Committed version bump."
 fi
 fi

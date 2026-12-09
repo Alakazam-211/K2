@@ -333,7 +333,8 @@ for b in before:
 assert s.index('else K2_PRIVATE_NAMES_REQUIRED=1 bash scripts/private-docs-gate.sh') < approve
 # Read-only WHATS_NEW check comes before approval; mutating whatsnew.sh build comes after.
 assert s.index('bash scripts/whatsnew.sh check "${VERSION}"') < approve
-assert at('bash scripts/whatsnew.sh build "${VERSION}"') > approve
+wn_builds = [m.start() for m in re.finditer(r'bash scripts/whatsnew\.sh build "\$\{VERSION\}"', s)]
+assert wn_builds and all(pos > approve for pos in wn_builds), wn_builds
 # The Windows decision (the approval's asset list names it): its first copy.
 assert s.index('export K2_SKIP_WINDOWS_NSIS="${K2_SKIP_WINDOWS_NSIS:-0}"') < approve
 # Blocking gate waits, local fallback, Linux gate, version bump and WHATS_NEW build come AFTER approval.

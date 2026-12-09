@@ -39,6 +39,17 @@ pub fn k5_home_choose(_choice: String) -> Result<(), String> {
     Err(OFF.into())
 }
 
+/// No switch in this build: never a card for the system command links.
+#[tauri::command]
+pub fn k5_system_cli_link_offer() -> Option<()> {
+    None
+}
+
+#[tauri::command]
+pub async fn k5_system_cli_link_answer(_repoint: bool) -> Result<(), String> {
+    Err(OFF.into())
+}
+
 /// No takeover in this build: nothing to recover at launch.
 pub fn recover_at_launch() {}
 

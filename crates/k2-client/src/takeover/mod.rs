@@ -44,6 +44,9 @@ pub mod reads;
 #[cfg(unix)]
 pub mod real_os;
 pub mod switch_error;
+pub mod system_cli_link;
+#[cfg(all(test, unix))]
+mod system_cli_link_tests;
 
 // Unix paths throughout (`/Users/p/.k2`).
 #[cfg(all(test, unix))]

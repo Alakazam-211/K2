@@ -26,6 +26,7 @@ import CreateAgentSheet from './components/AgentTemplates/CreateAgentSheet'
 import WhatsNewModal from './components/WhatsNewModal/WhatsNewModal'
 import OwnerAccountPrompt from './components/OwnerAccountPrompt/OwnerAccountPrompt'
 import AppsReadyOffer from './components/AppsReadyOffer/AppsReadyOffer'
+import SystemCliLinkOffer from './components/SystemCliLinkOffer/SystemCliLinkOffer'
 import { AgentReportsHost } from './components/AgentReports/AgentReportsHost'
 import { UnsavedChangesModalHost } from './components/UnsavedChangesModal/UnsavedChangesModal'
 import { PresenceConfirmHost } from './components/PresenceConfirm/PresenceConfirmHost'
@@ -1226,6 +1227,9 @@ function AppRoot(): React.JSX.Element {
       <OwnerAccountPrompt />
       {/* "Get this server ready for Apps": the owners' card (the daemon says when). */}
       <AppsReadyOffer />
+      {/* After the switch from K2 on a Mac: the root-owned /usr/local/bin/k2
+          still runs K2's command; asked once (brand k5 desktop only). */}
+      <SystemCliLinkOffer />
       {/* The K5 bridge's sheet (brand k2 desktop only): "K2 is becoming K5"
           and the handover's steps. */}
       {K5BridgeHostLazy ? (

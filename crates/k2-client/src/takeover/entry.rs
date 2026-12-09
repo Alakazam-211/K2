@@ -125,6 +125,11 @@ fn enabled() -> bool {
     enabled_for(crate::brand::BRAND_ID, crate::brand::install::TAKEOVER, crate::paths::home_override().is_some())
 }
 
+/// [`enabled_for`] for this build (the after-switch offers ask it too).
+pub fn takeover_enabled() -> bool {
+    enabled()
+}
+
 /// The command names this build links: its own, then its aliases.
 pub fn own_cli_names() -> Vec<&'static str> {
     let mut v = vec![crate::brand::CLI_NAME];

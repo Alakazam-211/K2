@@ -392,3 +392,107 @@ pub fn k5_takeover_status() -> Result<serde_json::Value, String> {
 pub fn k5_takeover_trash() -> Result<Option<String>, String> {
     trash_now()
 }
+
+/// The after-switch card for the system command links (12-09): the
+/// root-owned `/usr/local/bin/k2` (and `k5`/`k2so` where K2 made them)
+/// still runs K2.app's CLI. Asked once (`k2_client::takeover::system_cli_link`).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CliLinkOffer {
+    /// The links it would repoint.
+    pub links: Vec<String>,
+    /// What runs them now (K2.app's CLI) and after (this app's).
+    pub from: String,
+    pub to: String,
+    /// The one command a person runs themselves.
+    pub manual_command: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CliLinkAnswer {
+    /// `repointed`, `declined` (a no, or the admin prompt cancelled),
+    /// `failed`, or `nothing` (no offer now: asked before, or nothing left).
+    pub outcome: &'static str,
+    /// Shown once after a no or a failure.
+    pub manual_command: Option<String>,
+    /// Why it failed (for the card and the log).
+    pub detail: String,
+}
+
+#[cfg(target_os = "macos")]
+fn cli_link_offer_now() -> Option<(Vec<k2_client::takeover::system_cli_link::Fix>, PathBuf)> {
+    let parts = this_mac_parts().ok()?;
+    k2_client::takeover::system_cli_link::offer_on_this_mac(&parts.first_launch(env!("CARGO_PKG_VERSION")))
+}
+
+/// Whether to show the card, and what it says. `None`: nothing to ask
+/// (not a Mac, not switched, another account uses K2, asked before, or no
+/// link left to repoint).
+#[tauri::command]
+pub fn k5_system_cli_link_offer() -> Option<CliLinkOffer> {
+    cli_link_offer_card()
+}
+
+#[cfg(target_os = "macos")]
+fn cli_link_offer_card() -> Option<CliLinkOffer> {
+    use k2_client::takeover::system_cli_link::manual_command;
+    let (fixes, _) = cli_link_offer_now()?;
+    let first = fixes.first()?;
+    Some(CliLinkOffer {
+        links: fixes.iter().map(|f| f.link.display().to_string()).collect(),
+        from: first.old.display().to_string(),
+        to: first.target.display().to_string(),
+        manual_command: manual_command(&fixes),
+    })
+}
+
+/// Linux: `/usr/local/bin` is the packages'; the switch never asks.
+#[cfg(not(target_os = "macos"))]
+fn cli_link_offer_card() -> Option<CliLinkOffer> {
+    None
+}
+
+/// The card's answer. `repoint`: macOS's administrator prompt, then the
+/// guarded change; otherwise the no. Either way the answer is recorded and
+/// the card never comes back.
+#[tauri::command]
+pub async fn k5_system_cli_link_answer(repoint: bool) -> Result<CliLinkAnswer, String> {
+    tauri::async_runtime::spawn_blocking(move || cli_link_answer_blocking(repoint)).await.map_err(|e| e.to_string())?
+}
+
+#[cfg(not(target_os = "macos"))]
+fn cli_link_answer_blocking(_repoint: bool) -> Result<CliLinkAnswer, String> {
+    Ok(CliLinkAnswer { outcome: "nothing", manual_command: None, detail: String::new() })
+}
+
+#[cfg(target_os = "macos")]
+fn cli_link_answer_blocking(repoint: bool) -> Result<CliLinkAnswer, String> {
+    use k2_client::takeover::system_cli_link::{manual_command, record_in, repoint_with_admin_prompt, Answer};
+    let Some((fixes, dir)) = cli_link_offer_now() else {
+        return Ok(CliLinkAnswer { outcome: "nothing", manual_command: None, detail: String::new() });
+    };
+    let manual = manual_command(&fixes);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let (answer, detail) = if !repoint {
+        (Answer::Declined, String::new())
+    } else {
+        let names: Vec<String> = fixes.iter().filter_map(|f| f.link.file_name().map(|n| n.to_string_lossy().into_owned())).collect();
+        let product = k2_client::brand::PRODUCT_NAME;
+        let prompt = format!("{product} wants to point the {} command in /usr/local/bin at {product}.", names.join(" and "));
+        match repoint_with_admin_prompt(&fixes, &prompt) {
+            Ok(true) => (Answer::Repointed, String::new()),
+            Ok(false) => (Answer::Declined, String::new()),
+            Err(why) => {
+                eprintln!("[k5-cli-link] {why}");
+                (Answer::Failed, why)
+            }
+        }
+    };
+    record_in(&dir, answer, now)?;
+    Ok(match answer {
+        Answer::Repointed => CliLinkAnswer { outcome: "repointed", manual_command: None, detail },
+        Answer::Declined => CliLinkAnswer { outcome: "declined", manual_command: Some(manual), detail },
+        Answer::Failed => CliLinkAnswer { outcome: "failed", manual_command: Some(manual), detail },
+    })
+}

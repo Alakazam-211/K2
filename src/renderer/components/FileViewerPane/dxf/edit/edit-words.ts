@@ -157,6 +157,10 @@ function reason(id: string, e: { message: string; details: Record<string, unknow
     case 'DXF-E011':
     case 'CAD-E011':
       return plain('That label appears more than once on this block. Pick which one to change.')
+    case 'DXF-E014':
+    case 'CAD-E014':
+      // A find with --all past 10,000 matches (CAD v0.6.0).
+      return plain('That’s more than 10,000 items at once. Narrow it to a layer, a kind or an area, and try again.')
     case 'DXF-E020':
       return plain('That layer isn’t in the drawing anymore. The drawing has been refreshed.', true)
     case 'DXF-E021':
@@ -200,6 +204,9 @@ function reason(id: string, e: { message: string; details: Record<string, unknow
       return plain('It uses a linetype or text style the drawing doesn’t have.')
     case 'DXF-E054':
       return plain(valueWords(e.message, ctx.verb === 'text'))
+    case 'DXF-E055':
+      // A delete by window or crossing matched another number than its --count (CAD v0.6.0).
+      return plain('The items in that area changed since they were counted. The drawing has been refreshed; select them again.', true)
     case 'DXF-E090':
       return plain(CHECK_FAILED)
     case 'CAD-E004':

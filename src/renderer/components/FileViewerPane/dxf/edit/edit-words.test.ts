@@ -10,9 +10,9 @@ import { localRefusal } from './tool-result'
 
 const PACK = [
   'DXF-E001', 'DXF-E002', 'DXF-E003',
-  'DXF-E010', 'CAD-E010', 'DXF-E011', 'CAD-E011', 'DXF-E020', 'DXF-E021', 'DXF-E022', 'DXF-E027',
+  'DXF-E010', 'CAD-E010', 'DXF-E011', 'CAD-E011', 'DXF-E014', 'CAD-E014', 'DXF-E020', 'DXF-E021', 'DXF-E022', 'DXF-E027',
   'DXF-E040', 'DXF-E041', 'DXF-E042', 'DXF-E043', 'DXF-E044', 'DXF-E045', 'DXF-E046', 'DXF-E047',
-  'DXF-E048', 'DXF-E049', 'DXF-E050', 'DXF-E051', 'DXF-E053', 'DXF-E054', 'DXF-E090', 'CAD-E004',
+  'DXF-E048', 'DXF-E049', 'DXF-E050', 'DXF-E051', 'DXF-E053', 'DXF-E054', 'DXF-E055', 'DXF-E090', 'CAD-E004',
 ]
 const KIT = [
   'MPC-E110', 'MPC-E122', 'MPC-E301', 'MPC-E701', 'MPC-E713', 'MPC-E719', 'MPC-E723', 'MPC-E724',
@@ -42,6 +42,16 @@ describe('refusalWords', () => {
     expect(say('DXF-E045').words).toMatch(/^Not moved\. /)
     expect(say('DXF-E045', '', {}, 'rotate').words).toMatch(/^Not rotated\. /)
     expect(say('DXF-E048', '', {}, 'relabel').words).toMatch(/^Not changed\. /)
+  })
+
+  it('CAD v0.6.0: a find past its limit says to narrow it; a delete by area whose count is off refreshes', () => {
+    for (const id of ['DXF-E014', 'CAD-E014'])
+      expect(say(id), id).toEqual({ words: 'Not moved. That’s more than 10,000 items at once. Narrow it to a layer, a kind or an area, and try again.', refresh: false, off: null })
+    expect(say('DXF-E055', 'the selector matched 4 entities, not 3', { expected: 3, matched: 4 })).toEqual({
+      words: 'Not moved. The items in that area changed since they were counted. The drawing has been refreshed; select them again.',
+      refresh: true,
+      off: null,
+    })
   })
 
   it('a locked layer is named', () => {

@@ -3,6 +3,13 @@
 User-facing highlights of recent updates. Developer-facing per-version notes
 live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
+## 0.47.3 — Switching from K2, the last step
+
+### Switching from K2
+- **The switch's last step now finishes.** In 0.47.2, K5 set up its own folder for log files just before moving your data, then found two folders and stopped to stay safe. K5's log files now live in your Mac's Logs folder, so the move goes ahead. Your data was never moved or lost.
+- **If a switch is undone, K2 comes back by itself.** The undo now keeps going past a step that fails, removes everything K5 had saved in your keychain, and starts all of K2's background parts again, so K2 offers Restore without any extra steps.
+- This release is for Apple silicon Macs.
+
 ## 0.47.2 — Switching from K2 finishes
 
 ### Switching from K2

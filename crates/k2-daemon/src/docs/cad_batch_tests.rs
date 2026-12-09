@@ -140,13 +140,24 @@ fn a_batch_of_adds_is_one_version() {
     assert_eq!(f.version(), base + 1, "one version for both calls: {v}");
     assert_eq!(v["version"], json!(base + 1), "{v}");
     let out = v["stdout"].as_str().unwrap_or_else(|| panic!("stdout: {v}"));
-    assert_eq!(out.lines().filter(|l| l.contains("@h:")).count(), 2, "a line per call, naming its handle: {out:?}");
+    // Each call's line, then the batch's one line: the two new handles and
+    // the version (`@h:A @h:B · vN`).
+    let rows: Vec<&str> = out.lines().collect();
+    assert_eq!(rows.len(), 3, "a line per call and the batch's one line: {out:?}");
+    let made: Vec<&str> = rows[2].split(' ').collect();
+    assert_eq!(made.len(), 4, "two handles, the dot, the version: {:?}", rows[2]);
+    assert!(made[0].starts_with("@h:") && made[1].starts_with("@h:") && made[0] != made[1], "{:?}", rows[2]);
+    assert_eq!((made[2], made[3]), ("·", format!("v{}", base + 1).as_str()), "{:?}", rows[2]);
+    for h in &made[..2] {
+        assert!(rows[..2].iter().any(|r| r.contains(h)), "a call line names {h}: {out:?}");
+    }
     assert!(v["stderr"].as_str().is_some_and(|e| e.contains("batch")), "the kit's summary names the batch: {v}");
 
     f.index();
     let base = f.version();
     let v = answer(f.batch(json!({ "argv": ["batch", "--base", base.to_string()], "stdin": lines(&[&["entity", "add", "line", "--from", "5,0", "--to", "5,9", "--unit", "mm"]]), "json": true })));
     let r = &v["result"];
+    assert!(!v["stdout"].as_str().is_some_and(|o| o.contains(" · v")), "no text line with --json: {v}");
     assert_eq!(r["batch"]["calls"].as_array().map(Vec::len), Some(1), "{r}");
     assert_eq!(r["batch"]["failed_at"], Value::Null, "{r}");
     assert_eq!(r["version"]["after"], json!(base + 1), "{r}");
@@ -226,4 +237,46 @@ fn the_batch_route_is_post_only() {
     let params = HashMap::new();
     let resp = routes::handle("GET", routes::BATCH, &params, b"", &super::caller::owner());
     assert!(resp.status.starts_with("405"), "GET {}: {}", routes::BATCH, resp.status);
+}
+
+/// A drawing's edit in text ends with its one line, `@h:H · vN`: the entity
+/// it changed and the version it made. A dry run, a read and a refusal make
+/// no version and have none.
+#[test]
+fn an_edit_in_text_names_its_entity_and_version() {
+    use k2_mpc_base::session::{ParticipantKind, Stay};
+    use k2_mpc_base::tools::ToolOptions;
+    let _m = super::cores::tests::mirror_lock();
+    super::cores::tests::all_off();
+    super::cores::set_for_test("cad", true);
+    set_edit_verbs_for_test(Some(true));
+    let f = fx("line");
+    let conn = f.s.join(Participant::new("person:sam", "Sam", "#123456", ParticipantKind::Person, "cli"), Stay::Held).expect("join").conn;
+    let sampler = k2_mpc_dxf::testgen::draw_sampler(k2_mpc_dxf::testgen::Ver::R2018).build().bytes;
+    let d = k2_mpc_dxf::verbs::run(&sampler, "draw page", &["--version", "1", "--space", "model"]).expect("a page");
+    let page: Value = serde_json::from_str(&d.data.to_json()).expect("json");
+    let h = page["entities"]
+        .as_array()
+        .and_then(|es| es.iter().find(|e| e["kind"] == "LINE"))
+        .and_then(|e| e["h"].as_str())
+        .expect("a LINE on the sampler's model page")
+        .to_string();
+    let h = if h.starts_with("@h:") { h } else { format!("@h:{h}") };
+    let base = f.version();
+    let mv = |extra: &[&str]| -> Vec<String> {
+        let mut a: Vec<String> = ["entity", "move", h.as_str(), "--by", "10,0", "--unit", "mm", "--base"].iter().map(|s| s.to_string()).collect();
+        a.push(base.to_string());
+        a.extend(extra.iter().map(|s| s.to_string()));
+        a
+    };
+    let text = ToolOptions::new();
+    let dry = f.s.run_tool(conn, &mv(&["--dry-run"]), &text).expect("the dry run");
+    assert_eq!((dry.exit, super::tier0::made_line(&dry)), (0, None), "a dry run makes no version");
+    let read = f.s.run_tool(conn, &["entity".to_string(), "list".to_string()], &text).expect("a read");
+    assert_eq!(super::tier0::made_line(&read), None, "a read makes no version");
+    let real = f.s.run_tool(conn, &mv(&[]), &text).expect("the move");
+    assert_eq!(real.exit, 0, "{}", String::from_utf8_lossy(&real.stdout));
+    assert_eq!(super::tier0::made_line(&real), Some(format!("{h} · v{}", base + 1)), "the entity moved and the version made");
+    set_edit_verbs_for_test(None);
+    super::cores::tests::all_off();
 }

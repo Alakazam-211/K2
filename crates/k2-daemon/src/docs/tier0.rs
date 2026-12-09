@@ -629,9 +629,39 @@ fn blob_tool(s: &Arc<BlobSession>, c: &Call) -> Result<CliResponse, VerbError> {
     if let Some(b) = c.input.u64("readBudget").map_err(VerbError::Response)? {
         opts = opts.read_budget(usize::try_from(b).unwrap_or(usize::MAX));
     }
+    let line = in_text(c, &argv) && super::cad_read_only::writer(&c.target.rel);
     let j = join(s, c, Stay::UntilIdle)?;
-    let v = run_blob_tool_by(s, j.conn, &c.target.key(), &argv, &opts, Some(&c.caller.pid()))?;
+    let v = run_and_tell(s, &c.target.key(), &argv, Some(&c.caller.pid()), line, || s.run_tool(j.conn, &argv, &opts))?;
     Ok(ok0(c.target, v))
+}
+
+/// Whether the call answers in text: no `json` in the body and no `--json`
+/// among the verb's own flags (before `--`).
+fn in_text(c: &Call, argv: &[String]) -> bool {
+    !c.input.flag("json") && !argv.iter().take_while(|a| *a != "--").any(|a| a == "--json")
+}
+
+/// The one-line result of a drawing's edit in text, `@h:30 @h:31 · v124`:
+/// the entities the change added (else those it removed, else those it
+/// changed), by address as the result's `changed.units` names them, and the
+/// version it made. `None` for a read, a dry run, a refusal, no change, or a
+/// change that names no entity.
+pub(super) fn made_line(out: &ToolOutput) -> Option<String> {
+    let made = out.version_made()?;
+    let units = out.changed_units();
+    let of = |op: Option<&str>| {
+        let mut seen: Vec<&str> = Vec::new();
+        for u in units.iter().filter(|u| op.is_none_or(|op| u.op == op)) {
+            if let Some(a) = u.address.as_deref().filter(|a| a.starts_with("@h:")) {
+                if !seen.contains(&a) {
+                    seen.push(a);
+                }
+            }
+        }
+        seen
+    };
+    let addrs = [Some("insert"), Some("delete"), None].into_iter().map(of).find(|a| !a.is_empty())?;
+    Some(format!("{} · v{made}", addrs.join(" ")))
 }
 
 /// `/cli/docs/batch`: the doc's edit verbs as one change, through
@@ -678,8 +708,9 @@ pub(super) fn blob_batch(s: &Arc<BlobSession>, c: &Call) -> Result<CliResponse, 
     }
     let calls: Vec<BatchCall> = calls.into_iter().map(BatchCall::new).collect();
     let args = argv[1..].to_vec();
+    let line = in_text(c, &argv) && super::cad_read_only::writer(&c.target.rel);
     let j = join(s, c, Stay::UntilIdle)?;
-    let v = run_and_tell(s, &c.target.key(), &argv, Some(&c.caller.pid()), || s.run_batch(j.conn, &args, &calls, &opts))?;
+    let v = run_and_tell(s, &c.target.key(), &argv, Some(&c.caller.pid()), line, || s.run_batch(j.conn, &args, &calls, &opts))?;
     Ok(ok0(c.target, v))
 }
 
@@ -781,30 +812,20 @@ pub(super) fn run_blob_tool(
     argv: &[String],
     opts: &ToolOptions,
 ) -> Result<Value, VerbError> {
-    run_blob_tool_by(s, conn, key, argv, opts, None)
-}
-
-/// [`run_blob_tool`] for the caller `by` (their pid): a version the verb
-/// makes is told with who made it.
-pub(super) fn run_blob_tool_by(
-    s: &BlobSession,
-    conn: ConnId,
-    key: &DocKey,
-    argv: &[String],
-    opts: &ToolOptions,
-    by: Option<&str>,
-) -> Result<Value, VerbError> {
-    run_and_tell(s, key, argv, by, || s.run_tool(conn, argv, opts))
+    run_and_tell(s, key, argv, None, false, || s.run_tool(conn, argv, opts))
 }
 
 /// Run a verb (`run`: one call, or a batch) and shape its answer: a version
 /// whose index isn't recorded yet is waited for once, and a version it made
-/// is told to every client with who made it (`by`, their pid).
+/// is told to every client with who made it (`by`, their pid). With `line`
+/// (a drawing's edit in text), the change's one line ([`made_line`]) ends
+/// stdout.
 fn run_and_tell(
     s: &BlobSession,
     key: &DocKey,
     argv: &[String],
     by: Option<&str>,
+    line: bool,
     mut run: impl FnMut() -> Result<ToolOutput, ToolRunError>,
 ) -> Result<Value, VerbError> {
     let mut waited = false;
@@ -820,7 +841,16 @@ fn run_and_tell(
                         None => super::versions::announce(key, v),
                     }
                 }
-                return Ok(tool_json(out));
+                let made = if line { made_line(&out) } else { None };
+                let mut v = tool_json(out);
+                if let (Some(made), Some(Value::String(text))) = (made, v.get_mut("stdout")) {
+                    if !text.is_empty() && !text.ends_with('\n') {
+                        text.push('\n');
+                    }
+                    text.push_str(&made);
+                    text.push('\n');
+                }
+                return Ok(v);
             }
             Err(ToolRunError::Tool(e)) => return Ok(tool_refusal_json(argv, &e.report())),
             Err(ToolRunError::Session(SessionError::IndexPending { version, .. })) if !waited => {

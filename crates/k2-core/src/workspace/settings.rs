@@ -146,11 +146,11 @@ pub fn allowed_project_setting_fields() -> &'static [&'static str] {
         // 0179 — "Show the Design tab" (was Design mode,
         // prd-browser-design-mode-v1): the pinned Design tab only; + →
         // Design is always there. Values: '0' | '1'
-        // (default 1 / ON). See `get_design_mode_enabled`.
+        // (default 1 / ON).
         "design_mode_enabled",
         // 0250 — "Show the Mobile tab": the pinned Mobile tab. Values:
         // '0' | '1' | 'auto' (stored NULL, the default: shown while this
-        // server can run a phone). See `get_mobile_tab_setting`.
+        // server can run a phone).
         "mobile_tab_enabled",
     ]
 }
@@ -1012,53 +1012,6 @@ pub fn get_hide_api_sessions(project_path: &str) -> bool {
     )
     .ok()
     .is_some_and(|v| v == 1)
-}
-
-/// Per-workspace completion chime. Default ON. Unknown path → true
-/// (same as a missing column / pre-migration row).
-pub fn get_completion_sound_enabled(project_path: &str) -> bool {
-    let db = crate::db::shared();
-    let conn = db.lock();
-    conn.query_row(
-        "SELECT completion_sound_enabled FROM projects WHERE path = ?1",
-        rusqlite::params![project_path],
-        |row| row.get::<_, i64>(0),
-    )
-    .ok()
-    .map(|v| v != 0)
-    .unwrap_or(true)
-}
-
-/// "Show the Design tab" for this workspace (migration 0179, once "Design
-/// mode"): the pinned Design tab. Default ON. Unknown path → true (same
-/// as a missing column / pre-migration row).
-pub fn get_design_mode_enabled(project_path: &str) -> bool {
-    let db = crate::db::shared();
-    let conn = db.lock();
-    conn.query_row(
-        "SELECT design_mode_enabled FROM projects WHERE path = ?1",
-        rusqlite::params![project_path],
-        |row| row.get::<_, i64>(0),
-    )
-    .ok()
-    .map(|v| v != 0)
-    .unwrap_or(true)
-}
-
-/// "Show the Mobile tab" for this workspace (migration 0250): `None` =
-/// auto (the default; also an unknown path or a database before 0250),
-/// `Some(false)` = off, `Some(true)` = on.
-pub fn get_mobile_tab_setting(project_path: &str) -> Option<bool> {
-    let db = crate::db::shared();
-    let conn = db.lock();
-    conn.query_row(
-        "SELECT mobile_tab_enabled FROM projects WHERE path = ?1",
-        rusqlite::params![project_path],
-        |row| row.get::<_, Option<i64>>(0),
-    )
-    .ok()
-    .flatten()
-    .map(|v| v != 0)
 }
 
 /// The setting as the CLI and Settings say it: `auto`, `on` or `off`.

@@ -243,16 +243,42 @@ docs. Agents never write .fcpxml, .prproj, photoplot or drill files.
   k2 doc av read|summary --config <file> <f|folder>...   the AV reading of a
                                       set of drawings (k2 doc av --help)
   A .dxf changes through its edit verbs, for people and agents (--dry-run,
-  then --base V --expect sha256:...; --json for the result as data):
+  then --base V --expect sha256:...; --json for the result as data). In text
+  an edit's last line is @h:H... · vN: the entities it changed, the version
+  it made:
   k2 doc attrib set @h:INSERT --tag T --value V <f>
   k2 doc entity set @h:E... [--layer L] [--color N] [--ltype NAME] <f>
-  k2 doc entity move @h:E... --by dx,dy --unit U <f>
-  k2 doc entity add line|polyline|text ... --unit U <f> · entity delete @h:E... <f>
-  k2 doc entity rotate @h:E... --by DEG --about x,y --unit U <f>
-  k2 doc entity scale @h:E... --factor F --about x,y --unit U <f>
-  k2 doc block insert --block NAME|@h:B --at x,y --unit U [--rotate DEG]
+  k2 doc entity move @h:E... --by dx,dy [--unit U] <f>
+  k2 doc entity add line|polyline|circle|arc|text ... [--unit U] <f>
+  k2 doc entity add rect --from x,y --to x,y [--rotate DEG] <f>
+  k2 doc entity add door --hinge x,y --width W --wall DEG --swing left|right
+         [--open DEG] <f>                     the swing and the leaf, one version
+  k2 doc entity add stair --from x,y --to x,y --width W --treads N [--no-arrow] <f>
+  k2 doc entity delete @h:E... <f>
+  k2 doc entity delete --window|--crossing x0,y0,x1,y1 [--layer L] [--kind K]
+         [--mine] --count N <f>               what the area holds, counted first:
+                                      another number is exit 1 (DXF-E055;
+                                      --dry-run lists it); --mine: only what
+                                      you changed last
+  k2 doc entity rotate @h:E... --by DEG --about x,y [--unit U] <f>
+  k2 doc entity scale @h:E... --factor F --about x,y [--unit U] <f>
+  k2 doc block insert --block NAME|@h:B --at x,y [--unit U] [--rotate DEG]
          [--scale S] [--attr TAG=VALUE]... <f>   a block reference, with its attributes
-  k2 doc text set @h:TEXT --value S <f>       a single-line text's value
+  k2 doc text set @h:TEXT [--value S] [--rotate DEG] <f>   a single-line text's
+                                      value or angle (one at least)
+  --unit U may be left out: the drawing's own unit ($INSUNITS) applies, or
+  drawing units when it names none; nothing is converted
+  --origin x,y on a geometry call is added to each point it takes, never to
+  --by, a size or an angle; the file holds absolute coordinates
+  k2 doc origin set X,Y <f> · origin <f> · origin clear <f>   your origin on
+                                      this drawing, added as --origin to each
+                                      of your geometry calls until you clear
+                                      it or leave (a call's own wins)
+  k2 doc batch [--base V] [--dry-run] [--expect D] <f> < calls   edit verbs
+                                      as one change (one version, one undo,
+                                      all or nothing): one {"argv":[...]} per
+                                      line, at most 100; $N names what call N
+                                      added
   A flag's value may follow = (--value=-5), and a lone -- ends the flags
   Whole-file writes, restore and undo of a drawing, and any .dwg edit, are
   refused (cad_writer_disabled, exit 3)

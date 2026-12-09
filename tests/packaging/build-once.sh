@@ -119,13 +119,35 @@ EOF
 cat > "$stub/lipo" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
+if [ "$1" = -thin ] && [ "$3" = -output ]; then
+    arch="$2" dest="$4" uni="$5"
+    python3 - "$arch" "$dest" "$uni" <<'PY'
+import struct, sys
+arch, dest, uni = sys.argv[1], sys.argv[2], sys.argv[3]
+want = {"arm64": 0x0100000C, "x86_64": 0x01000007}[arch]
+b = open(uni, "rb").read()
+assert b[:4] == b"\xca\xfe\xba\xbe"
+n = struct.unpack(">I", b[4:8])[0]
+for i in range(n):
+    t, _, off, sz, _ = struct.unpack(">IIIII", b[8 + 20*i : 8 + 20*(i+1)])
+    if t == want:
+        open(dest, "wb").write(b[off : off + sz])
+        sys.exit(0)
+sys.exit(f"no {arch} slice in {uni}")
+PY
+    exit 0
+fi
 [ "$1" = -create ] && [ "$2" = -output ] || { echo "stub lipo: unexpected: $*" >&2; exit 1; }
 dest="$3"; shift 3
 python3 - "$dest" "$@" <<'PY'
 import struct, sys
 dest, slices = sys.argv[1], sys.argv[2:]
 types = {"aarch64-apple-darwin": 0x0100000C, "x86_64-apple-darwin": 0x01000007}
-blobs = [(types[next(t for t in types if "/" + t + "/" in p)], b"\xcf\xfa\xed\xfe" + open(p, "rb").read()) for p in slices]
+# Thin Mach-O 64-bit little-endian header: magic 0xFEEDFACF + cputype + cpusubtype (3 = X86_64_ALL, 0 = ARM64_ALL) + 20 zero bytes.
+subtypes = {"aarch64-apple-darwin": 0, "x86_64-apple-darwin": 3}
+blobs = [(types[next(t for t in types if "/" + t + "/" in p)],
+          b"\xcf\xfa\xed\xfe" + struct.pack("<II", types[next(t for t in types if "/" + t + "/" in p)], subtypes[next(t for t in types if "/" + t + "/" in p)]) + b"\x00"*20 + open(p, "rb").read())
+         for p in slices]
 head = b"\xca\xfe\xba\xbe" + struct.pack(">I", len(blobs))
 off = 8 + 20 * len(blobs)
 body = b""
@@ -144,23 +166,38 @@ echo aarch64-apple-darwin
 [ "${STUB_NO_X86:-0}" = 1 ] || echo x86_64-apple-darwin
 echo aarch64-unknown-linux-gnu
 EOF
-# bun run tauri build [--config FILE]: makes the app bundle where tauri
-# does, under $CARGO_TARGET_DIR (else target/), with src-tauri/dfn3/* in
-# Resources/dfn3/ (tauri.conf.json's bundle.resources), named for the
-# config's productName (K2 without one). Any other argument fails. Records
-# its arguments and the src-tauri/Info.plist it saw (what tauri bundles).
+# bun run tauri build --bundles app [--target T] [--config FILE|JSON]...
 cat > "$stub/bun" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 name=K2
-if [ "$#" = 3 ] && [ "$*" = "run tauri build" ]; then
-    :
-elif [ "$#" = 5 ] && [ "$1 $2 $3 $4" = "run tauri build --config" ] && [ -s "$5" ]; then
-    name="$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["productName"])' "$5")"
-else
-    echo "stub bun: unexpected: $*" >&2; exit 1
-fi
-printf '%s\n' "$*" > "$MEET/tauri.args"
+target=""
+orig="$*"
+[ "${1:-} ${2:-} ${3:-}" = "run tauri build" ] || { echo "stub bun: unexpected: $*" >&2; exit 1; }
+shift 3
+saw_bundles=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --bundles)
+            [ "${2:-}" = app ] || { echo "stub bun: expected --bundles app, got ${2:-}" >&2; exit 1; }
+            saw_bundles=1; shift 2 ;;
+        --target)
+            target="${2:-}"; shift 2 ;;
+        --config)
+            cfg="${2:-}"; shift 2
+            if [ -s "$cfg" ]; then
+                pn="$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1])).get("productName", ""))' "$cfg")"
+                [ -n "$pn" ] && name="$pn"
+            elif [[ "$cfg" == "{"* ]]; then
+                python3 -I -c 'import json, sys; json.loads(sys.argv[1])' "$cfg"
+            else
+                echo "stub bun: bad --config $cfg" >&2; exit 1
+            fi ;;
+        *) echo "stub bun: unexpected arg: $1 (in $orig)" >&2; exit 1 ;;
+    esac
+done
+[ "$saw_bundles" = 1 ] || { echo "stub bun: missing --bundles app in $orig" >&2; exit 1; }
+printf '%s\n' "$orig" > "$MEET/tauri.args"
 [ ! -f src-tauri/Info.plist ] || cp src-tauri/Info.plist "$MEET/plist-at-build"
 printf 'tauri target=%s jobs=%s\n' "${CARGO_TARGET_DIR:-}" "${CARGO_BUILD_JOBS:-}" >> "$CALLS.env"
 printf 'tauri %s\n' "${CARGO_ENCODED_RUSTFLAGS:-none}" | tr '\037' '|' >> "$CALLS.rf"
@@ -172,11 +209,12 @@ fi
 [ -z "${STUB_TAURI_SLEEP:-}" ] || sleep "$STUB_TAURI_SLEEP"
 [ "${STUB_TAURI_FAIL:-0}" = 1 ] && { echo "stub bun: failing on purpose"; exit 1; }
 t="${CARGO_TARGET_DIR:-target}"
-mkdir -p "$t/release/bundle/macos/$name.app/Contents/MacOS" "$t/release/bundle/dmg"
-printf 'app' > "$t/release/bundle/macos/$name.app/Contents/MacOS/k2"
-mkdir -p "$t/release/bundle/macos/$name.app/Contents/Resources/dfn3"
-cp src-tauri/dfn3/* "$t/release/bundle/macos/$name.app/Contents/Resources/dfn3/"
-printf '#!/bin/sh\n' > "$t/release/bundle/dmg/bundle_dmg.sh"
+out_base="$t/release"
+[ -n "$target" ] && out_base="$t/$target/release"
+mkdir -p "$out_base/bundle/macos/$name.app/Contents/MacOS"
+printf 'app' > "$out_base/bundle/macos/$name.app/Contents/MacOS/k2"
+mkdir -p "$out_base/bundle/macos/$name.app/Contents/Resources/dfn3"
+cp src-tauri/dfn3/* "$out_base/bundle/macos/$name.app/Contents/Resources/dfn3/"
 echo "tauri: Finished release"
 EOF
 # codesign: the nested k2-ptyd and k2-export are validly signed
@@ -263,8 +301,8 @@ pass_or 'grep -qx "target= jobs=7" "$CALLS.env"' \
     "the sidecars keep target/ (Step 8.5 reuses it) with K2_MAC_SIDECAR_JOBS" "$(cat "$CALLS.env")"
 pass_or 'grep -qx "target=$proj/target/k5-cli jobs=3" "$CALLS.env"' \
     "k5-cli gets its own target dir (target/k5-cli, A-V3) with K2_MAC_K5_CLI_JOBS" "$(cat "$CALLS.env")"
-pass_or '[ -e "$proj/target/release/bundle/dmg/bundle_dmg.sh" ] && [ ! -e "$proj/target/tauri/release/bundle" ] && [ ! -e "$proj/target/release/bundle/macos/K2.app/Contents/MacOS/stale-file" ]' \
-    "the fresh tauri bundle replaces target/release/bundle (DMG script included, stale bundle gone)" "$(ls -R "$proj/target" | head -30)"
+pass_or '[ ! -e "$proj/target/release/bundle/dmg" ] && [ ! -e "$proj/target/tauri/release/bundle" ] && [ ! -e "$proj/target/release/bundle/macos/K2.app/Contents/MacOS/stale-file" ]' \
+    "the fresh tauri bundle replaces target/release/bundle (--bundles app: no throwaway DMG, stale bundle gone)" "$(ls -R "$proj/target" | head -30)"
 pass_or 'grep -q "^  \[tauri\] tauri: Finished release" "$work/step2.log"' "tauri's output is prefixed [tauri]" "$(cat "$work/step2.log")"
 pass_or '[ "$(cat "$MEET/notices" 2>/dev/null)" = "target/release/bundle/macos/K2.app" ]' \
     "Step 2 checks the app's third-party notices (k2_check_bundled_notices) once the bundle is in place" "$(cat "$MEET/notices" 2>/dev/null)"
@@ -394,14 +432,14 @@ tracked="$work/Info.plist.tracked"
 overlay="$proj/target/brand/tauri.mac.json"
 # Brand k2, every run above: tauri got no argument (the stub refuses any
 # other), saw the tracked Info.plist, and nothing was written for a brand.
-pass_or '[ "$(cat "$MEET/tauri.args")" = "run tauri build" ] && cmp -s "$MEET/plist-at-build" "$tracked" && cmp -s "$proj/src-tauri/Info.plist" "$tracked" && [ ! -e "$proj/target/brand" ]' \
-    "brand k2 (no K2_BRAND_DIR): tauri build gets nothing new, Info.plist untouched, no brand files" "$(cat "$MEET/tauri.args" 2>/dev/null; ls "$proj/target" 2>/dev/null)"
+pass_or '[ "$(cat "$MEET/tauri.args")" = "run tauri build --bundles app" ] && cmp -s "$MEET/plist-at-build" "$tracked" && cmp -s "$proj/src-tauri/Info.plist" "$tracked" && [ ! -e "$proj/target/brand" ]' \
+    "brand k2 (no K2_BRAND_DIR): tauri build gets --bundles app only, Info.plist untouched, no brand files" "$(cat "$MEET/tauri.args" 2>/dev/null; ls "$proj/target" 2>/dev/null)"
 pass_or '[ "$(cat "$MEET/trap-after")" = "trap -- '"'"'echo ran > \"\$MEET/caller-trap\"'"'"' EXIT" ] && [ "$(cat "$MEET/caller-trap")" = ran ]' \
     "brand k2 leaves the caller's EXIT trap as it was" "$(cat "$MEET/trap-after" 2>/dev/null)"
 : > "$CALLS"; : > "$CALLS.env"
 rm -rf "$proj/target"
 run_step2 "$work/brand-k2.log" K2_BRAND_DIR=brand/k2 \
-    && pass_or '[ "$(cat "$MEET/tauri.args")" = "run tauri build" ] && cmp -s "$proj/src-tauri/Info.plist" "$tracked" && [ ! -e "$proj/target/brand/tauri.mac.json" ] && [ -d "$proj/target/release/bundle/macos/K2.app" ]' \
+    && pass_or '[ "$(cat "$MEET/tauri.args")" = "run tauri build --bundles app" ] && cmp -s "$proj/src-tauri/Info.plist" "$tracked" && [ ! -e "$proj/target/brand/tauri.mac.json" ] && [ -d "$proj/target/release/bundle/macos/K2.app" ]' \
         "K2_BRAND_DIR=brand/k2 builds K2.app exactly as with none: no --config, Info.plist untouched" "$(cat "$MEET/tauri.args"; cat "$work/brand-k2.log")" \
     || fail "K2_BRAND_DIR=brand/k2 builds" "$(cat "$work/brand-k2.log")"
 
@@ -432,8 +470,8 @@ PY
 rm -rf "$proj/target"
 run_step2 "$work/k5.log" K2_BRAND_DIR=brand/k5 STEP2_APP=K5.app STUB_MEET=1 \
     && pass "K2_BRAND_DIR=brand/k5 builds (both builds at once)" || fail "brand k5 build" "$(cat "$work/k5.log")"
-pass_or '[ "$(cat "$MEET/tauri.args")" = "run tauri build --config $overlay" ]' \
-    "brand k5: tauri build gets --config target/brand/tauri.mac.json, nothing else" "$(cat "$MEET/tauri.args" 2>/dev/null)"
+pass_or '[ "$(cat "$MEET/tauri.args")" = "run tauri build --bundles app --config $overlay" ]' \
+    "brand k5: tauri build gets --bundles app --config target/brand/tauri.mac.json, nothing else" "$(cat "$MEET/tauri.args" 2>/dev/null)"
 pass_or 'k5_overlay_ok' "brand k5's overlay: K5, dev.k5.app, K5's feed, K5's icons; K2's window keys (titleBarStyle, hiddenTitle, decorations...) kept" "$(k5_overlay_ok 2>&1)"
 pass_or '[ "$(cat "$MEET/plist-at-build")" = "$k5_plist" ] && grep -q "<string>K5 uses your microphone" "$MEET/plist-at-build"' \
     "brand k5: tauri saw K5's Info.plist usage strings" "$(cat "$MEET/plist-at-build" 2>/dev/null)"
@@ -445,7 +483,7 @@ pass_or '[ "$(cat "$MEET/trap-after")" = "trap -- '"'"'echo ran > \"\$MEET/calle
     "brand k5 gives the caller's EXIT trap back after the build" "$(cat "$MEET/trap-after" 2>/dev/null)"
 rm -rf "$proj/target"
 run_step2 "$work/k5-serial.log" K2_BRAND_DIR=brand/k5 STEP2_APP=K5.app K2_MAC_BUILD_PARALLEL=0 \
-    && pass_or '[ "$(cat "$MEET/tauri.args")" = "run tauri build --config $overlay" ] && [ "$(cat "$MEET/plist-at-build")" = "$k5_plist" ] && cmp -s "$proj/src-tauri/Info.plist" "$tracked" && [ -d "$proj/target/release/bundle/macos/K5.app" ]' \
+    && pass_or '[ "$(cat "$MEET/tauri.args")" = "run tauri build --bundles app --config $overlay" ] && [ "$(cat "$MEET/plist-at-build")" = "$k5_plist" ] && cmp -s "$proj/src-tauri/Info.plist" "$tracked" && [ -d "$proj/target/release/bundle/macos/K5.app" ]' \
         "brand k5, K2_MAC_BUILD_PARALLEL=0: the same overlay and Info.plist, put back" "$(cat "$MEET/tauri.args"; cat "$work/k5-serial.log")" \
     || fail "brand k5 serial build" "$(cat "$work/k5-serial.log")"
 if run_step2 "$work/k5-fail.log" K2_BRAND_DIR=brand/k5 STEP2_APP=K5.app STUB_TAURI_FAIL=1; then
@@ -492,14 +530,50 @@ for k2dir in "" brand/k2; do
     k2env=STEP2_APP=K2.app
     [ -z "$k2dir" ] || k2env="K2_BRAND_DIR=$k2dir"
     run_step2 "$work/k2-heal.log" "$k2env" \
-        && pass_or '[ "$(cat "$MEET/tauri.args")" = "run tauri build" ] && cmp -s "$MEET/plist-at-build" "$tracked" && cmp -s "$proj/src-tauri/Info.plist" "$tracked" && [ ! -e "$proj/target/brand/Info.plist.saved" ] && grep -q "earlier run" "$work/k2-heal.log"' \
+        && pass_or '[ "$(cat "$MEET/tauri.args")" = "run tauri build --bundles app" ] && cmp -s "$MEET/plist-at-build" "$tracked" && cmp -s "$proj/src-tauri/Info.plist" "$tracked" && [ ! -e "$proj/target/brand/Info.plist.saved" ] && grep -q "earlier run" "$work/k2-heal.log"' \
             "brand k2 (${k2dir:-no K2_BRAND_DIR}) after a killed brand k5 run: tauri sees the tracked Info.plist (K2's strings), copy gone" "$(diff "$tracked" "$MEET/plist-at-build"; cat "$work/k2-heal.log")" \
         || fail "brand k2 (${k2dir:-no K2_BRAND_DIR}) after a killed brand k5 run" "$(cat "$work/k2-heal.log")"
 done
-grep -q 'k2_path_mapped bun run tauri build ${K2_MAC_TARGET_ARGS\[@\]+"${K2_MAC_TARGET_ARGS\[@\]}"} ${K2_MAC_BRAND_ARGS\[@\]+"${K2_MAC_BRAND_ARGS\[@\]}"} ||' "$ROOT/scripts/lib/build-binaries.sh" \
-    && grep -q '${K2_MAC_TARGET_ARGS\[@\]+"${K2_MAC_TARGET_ARGS\[@\]}"} ${K2_MAC_BRAND_ARGS\[@\]+"${K2_MAC_BRAND_ARGS\[@\]}"} 2>&1' "$ROOT/scripts/lib/build-binaries.sh" \
+
+echo "R3b: Intel skip-frontend & reuse-k5-cli:"
+# Missing out/renderer/index.html refuses K2_MAC_SKIP_FRONTEND_BUILD=1 loudly.
+rm -rf "$proj/out"
+if run_step2 "$work/skip-fe-miss.log" K2_MAC_SKIP_FRONTEND_BUILD=1; then
+    fail "K2_MAC_SKIP_FRONTEND_BUILD=1 without out/renderer/index.html should fail"
+else
+    pass_or 'grep -q "out/renderer/index.html is missing" "$work/skip-fe-miss.log"' \
+        "K2_MAC_SKIP_FRONTEND_BUILD=1 fails loudly when out/renderer/index.html is missing" "$(cat "$work/skip-fe-miss.log")"
+fi
+# With out/renderer/index.html + target/brand-shell/k5/k2 + universal k5-cli:
+# Intel cross-build skips duplicate vite:build (passes beforeBuildCommand override
+# keeping ./scripts/fetch-frpc.sh) and skips cargo build -p k5-cli (reuses universal k5-cli).
+mkdir -p "$proj/out/renderer" "$proj/target/brand-shell/k5"
+printf '<html></html>\n' > "$proj/out/renderer/index.html"
+printf '#!/bin/sh\n' > "$proj/target/brand-shell/k5/k2"
+uni_k5="$proj/target/release/k5-universal/k5-cli"
+: > "$CALLS"
+(
+    set -euo pipefail
+    cd "$proj"
+    export PROJECT_DIR="$ROOT" PATH="$stub:$PATH" K2_BRAND_DIR=brand/k5
+    export K2_MAC_TARGET=x86_64-apple-darwin K2_MAC_SKIP_FRONTEND_BUILD=1 K2_MAC_REUSE_K5_CLI="$uni_k5"
+    unset CARGO_TARGET_DIR SDKROOT CARGO_BUILD_JOBS
+    source "$work/step2-stubs.sh"
+    k2_build_mac_binaries "target/x86_64-apple-darwin/release/bundle/macos/K5.app"
+) > "$work/r3b-intel.log" 2>&1 \
+    && pass "R3b Intel cross-build with K2_MAC_SKIP_FRONTEND_BUILD=1 + K2_MAC_REUSE_K5_CLI succeeds" \
+    || fail "R3b Intel cross-build" "$(cat "$work/r3b-intel.log")"
+pass_or 'grep -qF -- "--config {\"build\":{\"beforeBuildCommand\":\"./scripts/fetch-frpc.sh\"}}" "$MEET/tauri.args"' \
+    "R3b: Intel tauri build overrides beforeBuildCommand to ./scripts/fetch-frpc.sh only (skips duplicate vite:build)" "$(cat "$MEET/tauri.args" 2>/dev/null)"
+pass_or '[ "$(wc -l < "$CALLS" | tr -d " ")" = 1 ] && ! grep -q -- "-p k5-cli" "$CALLS"' \
+    "R3b: K2_MAC_REUSE_K5_CLI skips cargo build -p k5-cli (only sidecar cargo call ran)" "$(cat "$CALLS")"
+pass_or '[ -x "$proj/target/x86_64-apple-darwin/release/bundle/macos/K5.app/Contents/MacOS/k5-cli" ]' \
+    "R3b: thinned x86_64 k5-cli is bundled in Intel K5.app" "$(ls -la "$proj/target/x86_64-apple-darwin/release/bundle/macos/K5.app/Contents/MacOS" 2>/dev/null)"
+
+grep -q 'k2_path_mapped bun run tauri build --bundles app ${K2_MAC_TARGET_ARGS\[@\]+"${K2_MAC_TARGET_ARGS\[@\]}"} ${K2_MAC_BRAND_ARGS\[@\]+"${K2_MAC_BRAND_ARGS\[@\]}"} ${K2_MAC_FRONTEND_ARGS\[@\]+"${K2_MAC_FRONTEND_ARGS\[@\]}"} ||' "$ROOT/scripts/lib/build-binaries.sh" \
+    && grep -q '${K2_MAC_TARGET_ARGS\[@\]+"${K2_MAC_TARGET_ARGS\[@\]}"} ${K2_MAC_BRAND_ARGS\[@\]+"${K2_MAC_BRAND_ARGS\[@\]}"} ${K2_MAC_FRONTEND_ARGS\[@\]+"${K2_MAC_FRONTEND_ARGS\[@\]}"} 2>&1' "$ROOT/scripts/lib/build-binaries.sh" \
     && [ "$(grep -v '^[[:space:]]*#' "$ROOT/scripts/lib/build-binaries.sh" | grep -c 'bun run tauri build')" = 2 ] \
-    && pass "both tauri builds (serial and parallel; the Intel app's too) carry the brand's arguments" || fail "build-binaries.sh" "a tauri build without K2_MAC_BRAND_ARGS"
+    && pass "both tauri builds (serial and parallel; the Intel app's too) carry --bundles app, brand, and frontend-skip arguments" || fail "build-binaries.sh" "a tauri build missing expected args"
 
 echo "No second list:"
 n="$(grep -c 'cargo build --release' "$ROOT/scripts/lib/build-binaries.sh")"

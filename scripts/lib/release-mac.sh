@@ -174,6 +174,7 @@ k2_dmg_background() {
 k2_mac_make_dmg() {
     local app="$1" out="$2" bundle_dmg="$3" stage bg
     bg="$(k2_dmg_background)" || return 1
+    mkdir -p "$(dirname "$out")" || return 1
     rm -f "$out"
     stage="$(mktemp -d)"
     ditto "$app" "$stage/${K2RN_APP}" || return 1
@@ -250,8 +251,9 @@ k2_intel_app_leg() {
     out="$(k2_intel_out)"
     app="$(k2_intel_app)"
     dir="$out/bundle/macos"
-    echo "  Building the Intel app (cross, $K2_INTEL_TARGET)..."
-    K2_MAC_TARGET="$K2_INTEL_TARGET" k2_build_mac_binaries "$app" || { echo "FATAL: the Intel app's build failed" >&2; return 1; }
+    echo "  Building the Intel app (cross, $K2_INTEL_TARGET; reusing Step 2 frontend + universal k5-cli)..."
+    K2_MAC_TARGET="$K2_INTEL_TARGET" K2_MAC_SKIP_FRONTEND_BUILD=1 K2_MAC_REUSE_K5_CLI="target/release/k5-universal/k5-cli" \
+        k2_build_mac_binaries "$app" || { echo "FATAL: the Intel app's build failed" >&2; return 1; }
     k2_assert_mac_app_arch "$app" x86_64 || return 1
     echo "  Signing the Intel app..."
     k2_mac_sign_app "$app" "$identity" "$ent" "$dent" || return 1
@@ -274,7 +276,7 @@ k2_intel_app_leg() {
         k2_mac_update_bundle "$dir" "$K2RN_APP_TARBALL_X64" || return 1
     fi
     echo "  The Intel disk image..."
-    k2_mac_make_dmg "$app" "$out/bundle/dmg/${K2RN_DMG_X64}" "$out/bundle/dmg/bundle_dmg.sh" || return 1
+    k2_mac_make_dmg "$app" "$out/bundle/dmg/${K2RN_DMG_X64}" "${K2_BUNDLE_DMG:-$PROJECT_DIR/scripts/lib/dmg/bundle_dmg.sh}" || return 1
     xcrun notarytool submit "$out/bundle/dmg/${K2RN_DMG_X64}" "$@" --wait || return 1
     staple_with_retry "$out/bundle/dmg/${K2RN_DMG_X64}" || return 1
     echo "  Intel DMG notarized and stapled."

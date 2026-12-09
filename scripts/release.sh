@@ -2300,15 +2300,17 @@ rm -f "target/release/bundle/dmg/${K2RN_DMG}"
 # app's signature + stapled notarization ticket.
 DMG_STAGE="$(mktemp -d)"
 ditto "target/release/bundle/macos/${K2RN_APP}" "$DMG_STAGE/${K2RN_APP}"
-# Styled DMG (background art + icon layout from tauri.conf.json) via tauri's
-# own vendored create-dmg script, which `tauri build` leaves behind. Plain
+# Styled DMG (background art + icon layout from tauri.conf.json) via
+# Tauri's vendored create-dmg script in scripts/lib/dmg/bundle_dmg.sh (Step 2
+# builds `--bundles app` only, skipping the throwaway unsigned DMG). Plain
 # hdiutil ships a bare white window — the styling lives in the volume's
 # .DS_Store, which only this script writes. Values mirror tauri.conf.json
 # bundle.macOS.dmg (window 660x400, app 180,170, drop-link 480,170).
 # Fallback: bare hdiutil + symlink (script missing / headless session where
 # the Finder AppleScript pass can't run).
-BUNDLE_DMG="target/release/bundle/dmg/bundle_dmg.sh"
+BUNDLE_DMG="${K2_BUNDLE_DMG:-$PROJECT_DIR/scripts/lib/dmg/bundle_dmg.sh}"
 DMG_OUT="target/release/bundle/dmg/${K2RN_DMG}"
+mkdir -p "$(dirname "$DMG_OUT")"
 # The brand's background (release-mac.sh k2_dmg_background): brand k2's is
 # src-tauri/icons/dmg-background.png, as always; K5's carries no words.
 DMG_BG="$(k2_dmg_background)" || exit 1

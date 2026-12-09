@@ -483,13 +483,14 @@ pub fn check_running(product: &str, version: &str, min_from: &str) -> Step<()> {
 
 /// What sits at ExecStart must be K2's daemon (mark `k2`, or none for the
 /// K2s before the marks), never another product's.
-pub fn check_old_daemon(exec: &str, at: &AtTarget) -> Step<()> {
+/// `back`: the command that goes back (this program, the newest backup).
+pub fn check_old_daemon(exec: &str, at: &AtTarget, back: &str) -> Step<()> {
     match at {
         AtTarget::Foreign(found) if found == "k2" || found == "none" => Ok(()),
         AtTarget::Foreign(found) => Err(vec![format!("{exec} is another product's daemon (brand mark: {found}), not K2's. The move replaces only K2's. Nothing was changed.")]),
         AtTarget::Own => Err(vec![
             format!("{exec} is already {PRODUCT}'s daemon, but the unit still runs K2's."),
-            "A move stopped before its restart. Finish it (systemctl restart <unit>) or go back (k5 daemon install --back-to-k2 <its backup folder>). Nothing was changed.".to_string(),
+            format!("A move stopped before its restart. Finish it (systemctl restart <unit>) or go back ({back}). Nothing was changed."),
         ]),
         AtTarget::Absent => Err(vec![format!("There is no daemon at the unit's ExecStart ({exec}). Nothing was changed.")]),
         AtTarget::Unreadable(e) => Err(vec![format!("Couldn't read {exec} to check whose daemon it is: {e}. Nothing was changed.")]),
@@ -1004,6 +1005,23 @@ fn put_binary(ctx: &Ctx, user: &User, w: Writer, stage_dir: &Path, bytes: &[u8],
     }
 }
 
+/// Removes the file at a binary's place, as `w` (the daemon user's through
+/// runuser `rm -f --`).
+fn remove_place(ctx: &Ctx, user: &User, w: Writer, p: &Path) -> Result<(), String> {
+    match w {
+        Writer::Root => std::fs::remove_file(p).map_err(|e| format!("remove {}: {e}", p.display())),
+        Writer::User => {
+            let ps = p.to_string_lossy().into_owned();
+            let r = as_user(ctx, user, "rm", &["-f", "--", ps.as_str()]);
+            if r.ok {
+                Ok(())
+            } else {
+                Err(format!("rm -f -- {ps} as {}: {}", user.name, r.why()))
+            }
+        }
+    }
+}
+
 /// A private scratch folder, removed when this goes.
 struct Scratch(PathBuf);
 
@@ -1476,7 +1494,12 @@ fn from_k2(o: &FromOpts) -> Step<()> {
             }
         }
     }
-    check_old_daemon(&unit.exec, &at)?;
+    let back_cmd = format!(
+        "sudo {} daemon install --back-to-k2 {}",
+        prog(),
+        newest_backup(&ctx).map(|b| b.display().to_string()).unwrap_or_else(|| "<its backup folder>".to_string())
+    );
+    check_old_daemon(&unit.exec, &at, &back_cmd)?;
     let old_k5 = read_place(&ctx, &user, w_k5, &k5cli_path).map_err(|e| vec![format!("{e}. Nothing was changed.")])?;
     let helper_path = ctx.at(HELPER_REL);
     let helper_now = std::fs::symlink_metadata(&helper_path);
@@ -1825,11 +1848,27 @@ fn back_to_k2(o: &BackOpts) -> Step<()> {
             }
             _ => (Writer::Root, read_plain(&dst).ok()),
         };
+        if w == Writer::Root && !matches!(s.what.as_str(), "k2-daemon" | "k5-cli") {
+            root_place(&ctx, &dst).map_err(|e| vec![format!("{}: {e}. Nothing was changed.", dst.display())])?;
+        }
         let fix = if now.as_deref() == Some(s.bytes.as_slice()) { Fix::Same } else { Fix::Restore };
         plan.push((s.clone(), w, fix));
     }
     let drop_added = added.as_deref().filter(|a| std::fs::symlink_metadata(a).is_ok()).map(str::to_string);
-    let todo = plan.iter().filter(|(_, _, f)| *f == Fix::Restore).count() + usize::from(drop_added.is_some());
+    if let Some(a) = &drop_added {
+        root_place(&ctx, Path::new(a)).map_err(|e| vec![format!("{a}: {e}. Nothing was changed.")])?;
+    }
+    // A k5 program the move put where there was none (a K2 installed before
+    // 0.46.17 has none): K5's is taken away, never left behind.
+    let k5_path = exec.with_file_name("k5-cli");
+    let stray_k5 = if saved.iter().any(|s| s.what == "k5-cli") {
+        None
+    } else {
+        let w = writer_for(&ctx, &user, &k5_path).map_err(|e| vec![format!("{e}. Nothing was changed.")])?;
+        let now = read_place(&ctx, &user, w, &k5_path).map_err(|e| vec![format!("{e}. Nothing was changed.")])?;
+        (whose(&now) == AtTarget::Own).then_some(w)
+    };
+    let todo = plan.iter().filter(|(_, _, f)| *f == Fix::Restore).count() + usize::from(drop_added.is_some()) + usize::from(stray_k5.is_some());
     let k2_answers = matches!(boot_status(&user.home), Ok((v, p, _, ph)) if v == k2v && p != PRODUCT && ph == "ready");
     if todo == 0 && k2_answers {
         say(&format!("{unit_name} already runs K2 {k2v} from {exec_s}, and every file the backup saved is as it has it. Nothing to do."));
@@ -1847,6 +1886,9 @@ fn back_to_k2(o: &BackOpts) -> Step<()> {
         }
         if let Some(a) = &drop_added {
             say(&format!("  remove:   {a} (the move added it)"));
+        }
+        if stray_k5.is_some() {
+            say(&format!("  remove:   {} ({PRODUCT}'s {CLI} program; there was none before the move)", k5_path.display()));
         }
         say(&format!("  then:     restart {unit_name}, wait for K2 {k2v} on /boot-status"));
         return Ok(());
@@ -1896,6 +1938,10 @@ fn back_to_k2(o: &BackOpts) -> Step<()> {
         }
         say(&format!("Restored {} from the backup.", s.from));
     }
+    if let Some(w) = stray_k5 {
+        remove_place(&ctx, &user, w, &k5_path).map_err(|e| vec![e])?;
+        say(&format!("Removed {} ({PRODUCT}'s {CLI} program; there was none before the move).", k5_path.display()));
+    }
     if !reloaded {
         if let Some(a) = &drop_added {
             std::fs::remove_file(a).map_err(|e| vec![format!("remove {a}: {e}")])?;
@@ -1925,6 +1971,9 @@ fn back_to_k2(o: &BackOpts) -> Step<()> {
         if now.as_deref() != Some(s.bytes.as_slice()) {
             return Err(vec![format!("K2 {k2v} runs, but {} isn't as the backup has it. Run the move back again.", s.from)]);
         }
+    }
+    if stray_k5.is_some() && std::fs::symlink_metadata(&k5_path).is_ok() {
+        return Err(vec![format!("K2 {k2v} runs, but {} is still there. Run the move back again.", k5_path.display())]);
     }
     say("");
     say(&format!("Back on K2 {k2v}: {unit_name} runs {exec_s}; every file the backup saved is as it has it."));
@@ -2088,12 +2137,12 @@ mod tests {
     #[test]
     fn only_k2s_daemon_is_replaced() {
         let x = "/home/k2/.local/bin/k2-daemon";
-        assert!(check_old_daemon(x, &AtTarget::Foreign("k2".into())).is_ok());
-        assert!(check_old_daemon(x, &AtTarget::Foreign("none".into())).is_ok());
-        assert!(check_old_daemon(x, &AtTarget::Foreign("xy".into())).unwrap_err()[0].contains("brand mark: xy"));
-        assert!(check_old_daemon(x, &AtTarget::Own).unwrap_err()[1].contains("--back-to-k2"));
-        assert!(check_old_daemon(x, &AtTarget::Absent).unwrap_err()[0].contains("no daemon"));
-        assert!(check_old_daemon(x, &AtTarget::Unreadable("denied".into())).unwrap_err()[0].contains("denied"));
+        assert!(check_old_daemon(x, &AtTarget::Foreign("k2".into()), "sudo k5-cli daemon install --back-to-k2 /b").is_ok());
+        assert!(check_old_daemon(x, &AtTarget::Foreign("none".into()), "sudo k5-cli daemon install --back-to-k2 /b").is_ok());
+        assert!(check_old_daemon(x, &AtTarget::Foreign("xy".into()), "sudo k5-cli daemon install --back-to-k2 /b").unwrap_err()[0].contains("brand mark: xy"));
+        assert!(check_old_daemon(x, &AtTarget::Own, "sudo k5-cli daemon install --back-to-k2 /b").unwrap_err()[1].contains("go back (sudo k5-cli daemon install --back-to-k2 /b)"));
+        assert!(check_old_daemon(x, &AtTarget::Absent, "sudo k5-cli daemon install --back-to-k2 /b").unwrap_err()[0].contains("no daemon"));
+        assert!(check_old_daemon(x, &AtTarget::Unreadable("denied".into()), "sudo k5-cli daemon install --back-to-k2 /b").unwrap_err()[0].contains("denied"));
     }
 
     #[test]

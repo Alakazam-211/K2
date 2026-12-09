@@ -412,15 +412,46 @@ fn status(prog: &str, args: &[&str]) -> i32 {
 }
 
 /// [`status`], as `user` (`runuser -u <user> -- prog args…`) when given.
+/// As the user it runs in a session of its own (no controlling terminal),
+/// stdin from /dev/null, with `--` before the first operand.
 fn status_as(user: Option<&str>, prog: &str, args: &[&str]) -> i32 {
-    match user {
-        Some(u) => {
-            let mut all = vec!["-u", u, "--", prog];
-            all.extend_from_slice(args);
-            status("runuser", &all)
+    let Some(u) = user else {
+        return status(prog, args);
+    };
+    let mut all = vec!["-u", u, "--", prog];
+    all.extend(dashdash_before_operands(args));
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        let mut c = Command::new("runuser");
+        c.args(&all).stdin(Stdio::null());
+        // SAFETY: setsid is async-signal-safe and touches no memory of this
+        // process.
+        unsafe {
+            c.pre_exec(|| {
+                libc::setsid();
+                Ok(())
+            });
         }
-        None => status(prog, args),
+        match c.status() {
+            Ok(s) => code_of(s),
+            Err(_) => 127,
+        }
     }
+    #[cfg(not(unix))]
+    {
+        status("runuser", &all)
+    }
+}
+
+/// `args` with `--` before the first operand (the first word that isn't an
+/// option: `-p`, `-f`, `+x`), so no path is ever read as an option.
+pub fn dashdash_before_operands<'a>(args: &[&'a str]) -> Vec<&'a str> {
+    let at = args.iter().position(|a| !a.starts_with('-') && !a.starts_with('+')).unwrap_or(args.len());
+    let mut v = args[..at].to_vec();
+    v.push("--");
+    v.extend_from_slice(&args[at..]);
+    v
 }
 
 /// Who writes a system unit's binary when root runs install: the unit's
@@ -1399,6 +1430,15 @@ mod tests {
     /// no mark (K2 before the marks), or a partner's is refused, naming
     /// what it found. Brand k2 checks nothing (its install is as it was);
     /// every other brand checks.
+    #[test]
+    fn the_unit_users_writes_put_dashdash_before_the_paths() {
+        assert_eq!(dashdash_before_operands(&["-p", "/h/k2/.local/bin"]), ["-p", "--", "/h/k2/.local/bin"]);
+        assert_eq!(dashdash_before_operands(&["/tmp/x/k2-daemon", "/b/k2-daemon.new"]), ["--", "/tmp/x/k2-daemon", "/b/k2-daemon.new"]);
+        assert_eq!(dashdash_before_operands(&["+x", "/b/n"]), ["+x", "--", "/b/n"]);
+        assert_eq!(dashdash_before_operands(&["0755", "/b/n"]), ["--", "0755", "/b/n"]);
+        assert_eq!(dashdash_before_operands(&["-f", "/b/n", "/b/k2-daemon"]), ["-f", "--", "/b/n", "/b/k2-daemon"]);
+    }
+
     #[test]
     fn another_products_daemon_is_never_replaced() {
         assert_eq!(not_own("k5", &marked("k5")), None);

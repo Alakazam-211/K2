@@ -268,11 +268,15 @@ ok "fake K2 0.46.20 running under $UNIT (pid $(cat "$SD/pid"))"
 
 # What every failure point's printed --back-to-k2 must restore exactly.
 rootside() {
-    sha256sum "$H/.local/bin/k2-daemon" "$H/.local/bin/k5-cli" "$ROOT/usr/local/libexec/k2-root-helper" \
-        "$UNITF" "$ROOT/etc/k2-root-helper/daemon.toml" | awk '{print $1}'
+    local f
+    for f in "$H/.local/bin/k2-daemon" "$H/.local/bin/k5-cli" "$ROOT/usr/local/libexec/k2-root-helper" \
+        "$UNITF" "$ROOT/etc/k2-root-helper/daemon.toml"; do
+        if [ -e "$f" ] || [ -L "$f" ]; then sha256sum "$f" | awk '{print $1}'; else echo "absent $f"; fi
+    done
     ls -A "$UNITF.d" 2>/dev/null || true
 }
 ORIG="$(rootside)"
+WANT_ROOTSIDE="$ORIG"
 
 # ── The K5 release folder ──────────────────────────────────────────────
 sig2() { # sig2 <file> <asset>: an update-key-style signature with the TEST key
@@ -439,7 +443,7 @@ $out
 $err"
     printf '%s' "$out" | grep -qF "Back on K2 0.46.20" || fail "$name: no Back line: $out"
     [ "$(bs productName)" = K2 ] && [ "$(bs version)" = 0.46.20 ] || fail "$name: K2 0.46.20 doesn't answer after going back"
-    [ "$(rootside)" = "$ORIG" ] || fail "$name: a root-side file isn't as the backup has it:
+    [ "$(rootside)" = "$WANT_ROOTSIDE" ] || fail "$name: a root-side file isn't as the backup has it:
 $(rootside)"
     rm -rf "$ROOT/usr/share" "$ROOT/var/backups/k2-to-k5/"*
     ok "$name: the printed --back-to-k2 brought back K2 0.46.20, every root-side file as the backup has it"
@@ -479,6 +483,26 @@ recover "after the root helper (the k5 program can't be written)" K2
 echo "k2-daemon.k5-move" >"$WORK/fail-cp"
 k5 daemon install --from-k2 "$REL"
 recover "after the k5 program (the daemon can't be written)" K2
+
+# A K2 installed before 0.46.17 has no k5 program beside its daemon. A move
+# that stops after writing K5's must leave none behind: the printed
+# --back-to-k2 takes it away (it was never in the backup), and a re-run of
+# the move works again.
+mv "$H/.local/bin/k5-cli" "$WORK/k5-cli.keep"
+WANT_ROOTSIDE="$(rootside)"
+echo "k2-daemon.k5-move" >"$WORK/fail-cp"
+k5 daemon install --from-k2 "$REL"
+[ -f "$H/.local/bin/k5-cli" ] || fail "no k5-cli: the case needs K5's written before the failure"
+python3 -c "import json,glob; j=json.load(open(glob.glob('$ROOT/var/backups/k2-to-k5/*/move.json')[0])); assert all(f['what']!='k5-cli' for f in j['files']), j" \
+    || fail "a k5-cli that wasn't there was recorded as saved"
+recover "no k5 program before, after K5's was written (the daemon can't be written)" K2
+printf '%s' "$out" | grep -qF "there was none before the move" || fail "the move back didn't say it took K5's k5 program away: $out"
+[ ! -e "$H/.local/bin/k5-cli" ] || fail "K5's k5-cli was left behind"
+k5 daemon install --from-k2 "$REL" --dry-run
+[ "$rc" = 0 ] || fail "after going back, the move is stuck (half-moved?): $rc $err"
+ok "no k5 program before the move: going back takes K5's away; the move runs again"
+mv "$WORK/k5-cli.keep" "$H/.local/bin/k5-cli"
+WANT_ROOTSIDE="$ORIG"
 
 touch "$SD/hold"
 k5 daemon install --from-k2 "$REL" --wait 120

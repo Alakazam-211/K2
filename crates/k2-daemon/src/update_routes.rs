@@ -2600,6 +2600,49 @@ mod tests {
         assert_eq!(r.install_kind, "standalone");
     }
 
+    /// A deferred leg (scripts/release-exceptions.tsv, 0.47.3): a manifest
+    /// with every platform's daemon EXCEPT this host's. A standalone or
+    /// unknown daemon is not offered an update (no artifact, so nothing to
+    /// download, verify or swap in, so no restart), is flagged
+    /// newer_no_artifact rather than "up to date", and never falls back to
+    /// another platform's file (no url). A bundled-app daemon still reports
+    /// the newer version (its app's own updater downloads): that is why a
+    /// release with a deferred leg holds K5's feed pointers (k5-feed.sh).
+    #[test]
+    fn decide_check_never_falls_back_to_another_platforms_daemon() {
+        let mut artifacts = std::collections::HashMap::new();
+        for key in ["macos-aarch64", "macos-x86_64", "linux-x86_64", "linux-aarch64", "windows-x86_64"] {
+            if key != platform_key() {
+                artifacts.insert(
+                    key.to_string(),
+                    Artifact {
+                        url: format!("https://x/k2-daemon-{key}"),
+                        sig: format!("https://x/k2-daemon-{key}.sig"),
+                        sha256: "00".into(),
+                        sig2: None,
+                    },
+                );
+            }
+        }
+        let m = DaemonManifest {
+            version: "0.47.3".into(),
+            pub_date: String::new(),
+            artifacts,
+            notes: None,
+            successor: None,
+        };
+        assert!(m.artifact_for_current_platform().is_none(), "{}", platform_key());
+        for kind in ["standalone", "unknown"] {
+            let r = decide_check("0.47.2", &m, kind);
+            assert!(!r.available, "{kind}: no artifact for {} ⇒ not available", platform_key());
+            assert_eq!(r.url, None, "{kind}: never another platform's file");
+            assert!(r.newer_no_artifact, "{kind}: behind, nothing to install");
+            assert_eq!(r.platform, platform_key());
+        }
+        let r = decide_check("0.47.2", &m, "bundled-app");
+        assert!(r.available && r.url.is_none() && !r.newer_no_artifact, "{r:?}");
+    }
+
     /// A1 (prd-app-runtime-update-continuity-v1): a 0.46.4 manifest carries
     /// the engine builds under their own `k2-app-engine-linux-<arch>` keys,
     /// `Artifact`-shaped. This parser (and every older daemon's: no

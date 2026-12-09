@@ -1,0 +1,30 @@
+# release-exceptions.tsv: the committed, per-version exceptions to "every
+# release ships every leg" (Kessel Steward, 2026-12-09). Read by
+# scripts/release-exceptions.py, which release.sh, sign-k2-node.sh,
+# k5-feed.sh and the tag-push Linux workflows call. Nothing else can drop
+# a leg: no environment variable, no flag. A version with no row here ships
+# every leg, and every check still demands every leg's files.
+#
+# One row per (version, item), four TAB-separated fields:
+#   version     x.y.z, exactly one release
+#   item        intel-mac   the Intel Mac's app and its files (release.sh
+#                           Step 7.2: the x64 DMG and update bundle,
+#                           darwin-x86_64, k2-daemon-macos-x86_64 /
+#                           macos-x86_64, k2-node-macos-x86_64)
+#               linux       every Linux build (K2 Compute Steps 1.6c/7.9c,
+#                           daemon-binaries.yml, app-linux.yml,
+#                           arch-package.yml; Step 10.5's Linux signing,
+#                           Step 10.6, the linux-* feed entries)
+#   state       deferred    the first run builds without this leg; it is
+#                           added later FROM THE SAME TAG, and the checks
+#                           accept its files missing while the row says so
+#               done        the leg was added: its files must be there,
+#                           as for any version without a row
+#   reason      why, in words (never empty)
+#
+# Changing a row is a reviewed commit (deferred -> done when the leg is
+# added). Never delete a row for a released version.
+#
+# version	item	state	reason
+0.47.3	intel-mac	deferred	0.47.3 is a fix-only rehearsal of the K2 to K5 switch: Apple silicon first; the Intel app is added later from the v0.47.3 tag (Rosson, Kessel Steward 2026-12-09)
+0.47.3	linux	deferred	0.47.3 is a macOS-only rehearsal first; the Linux builds are added later from the v0.47.3 tag (Rosson, Kessel Steward 2026-12-09)

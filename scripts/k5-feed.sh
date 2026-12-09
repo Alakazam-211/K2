@@ -75,7 +75,10 @@
 # Any brand that is ours and on GitHub (k2, k5-preview) or a partner's:
 # every verb says so and exits 0 with nothing done (release.sh calls it for
 # every brand). Exit: 0 done, 1 refused or failed, 2 usage, 4 held: K2's
-# successor note isn't live yet (nothing discoverable was moved).
+# successor note isn't live yet (nothing discoverable was moved), 5 held:
+# the version has deferred legs in scripts/release-exceptions.tsv (dl put
+# the versioned files up and moved no pointer; github and complete did
+# nothing).
 # Tests: tests/packaging/k5-feed.sh (gh and curl stand-ins).
 set -euo pipefail
 
@@ -325,6 +328,24 @@ while [ $# -gt 0 ]; do
 done
 k2_is_release_repo "$REPO" || die "$REPO is not the release repo ($K2_RELEASE_REPO_NAMES)"
 [ -n "$DIR" ] || DIR="$WORK/release"
+# Deferred legs (the committed scripts/release-exceptions.tsv, Kessel
+# Steward 12-09): a version whose Intel Mac app or Linux builds are still
+# deferred never becomes what an install reads. Its manifests lack those
+# platforms: an Intel K5 0.47.x shows an error on a latest.json without
+# darwin-x86_64 (tauri-plugin-updater's TargetsNotFound), and a Linux
+# daemon is told of a version with no build for it. So: dl uploads the
+# versioned files only (write-once, not discoverable) and moves no pointer;
+# github and complete refuse. Exit 5: held for the deferred legs.
+DEFERRED="$(py "$ROOT/scripts/release-exceptions.py" shell "$VERSION" | sed -n "s/^K2RX_DEFERRED='\\(.*\\)'\$/\\1/p")" \
+    || die "scripts/release-exceptions.tsv can't be read (above)"
+deferred_hold() { # <what was not done>
+    echo "k5-feed: held: v$VERSION has deferred legs ($DEFERRED, scripts/release-exceptions.tsv): $1. It moves once every leg is added and marked done." >&2
+    exit 5
+}
+case "$cmd" in
+    github) [ -z "$DEFERRED" ] || deferred_hold "$FEED_TAG was not changed" ;;
+    complete) [ -z "$DEFERRED" ] || deferred_hold "$MARKER was not written (the partner train starts on a release with every leg)" ;;
+esac
 
 case "$cmd" in
 files)
@@ -402,6 +423,7 @@ dl)
     files="$(cd "$DIR" && ls -1 | LC_ALL=C sort)"
     n="$(printf '%s\n' "$files" | grep -c .)"
     if [ "$DRY" -eq 1 ]; then
+        [ -z "$DEFERRED" ] || deferred_hold "[dry] it would upload $n files to $DOWNLOADS/v$VERSION/ (write-once) and stop there; $POINTERS stay as they are"
         if note_live "$VERSION"; then
             echo "k5-feed: [dry] would upload $n files to $DOWNLOADS/v$VERSION/ (write-once), then $POINTERS${SIGS:+ (each .minisig first)}, and read every one back"
             exit 0
@@ -418,6 +440,10 @@ dl)
         put "download/v$VERSION/$f" "$DIR/$f" || bad=1
     done <<<"$files"
     [ "$bad" -eq 0 ] || die "v$VERSION's files are not all on $DL_HOST (above); the pointers were not moved"
+    if [ -n "$DEFERRED" ]; then
+        rm -f "$AUTH"
+        deferred_hold "its $n files are on $DL_HOST, and $POINTERS were not moved"
+    fi
     # Release order: the pointers (what installs and the website follow) never
     # go ahead of K2's successor note.
     if ! note_live "$VERSION"; then

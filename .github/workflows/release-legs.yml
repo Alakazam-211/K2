@@ -1,0 +1,75 @@
+name: release-legs
+
+# The deferred-leg gate the tag-push Linux workflows call first
+# (daemon-binaries.yml, app-linux.yml, arch-package.yml). It reads the
+# committed scripts/release-exceptions.tsv AT THE TAG (Kessel Steward
+# 2026-12-09): for a tag push of a version whose Linux builds are "deferred"
+# there, `linux` is `deferred`, every build and upload job in the caller is
+# skipped, and the run ends green with nothing built, uploaded or drafted.
+# Any other tag push, and every manual dispatch (how a deferred leg is added
+# later, from the same tag), gets `build`. A tag with no exception file (any
+# release before it existed), or a tag that isn't vX.Y.Z, builds as always.
+# A malformed file fails this job (fail closed: nothing builds, the run is
+# red and says why).
+
+on:
+  workflow_call:
+    outputs:
+      linux:
+        description: "build | deferred | done"
+        value: ${{ jobs.legs.outputs.linux }}
+
+permissions:
+  contents: read
+
+jobs:
+  legs:
+    name: This version's Linux leg (scripts/release-exceptions.tsv)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      linux: ${{ steps.read.outputs.linux }}
+    steps:
+      - name: Checkout the exception file (at the tag)
+        if: github.event_name == 'push'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.ref }}
+          sparse-checkout: |
+            scripts/release-exceptions.tsv
+            scripts/release-exceptions.py
+          sparse-checkout-cone-mode: false
+
+      - name: Read it
+        id: read
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != push ]; then
+            echo "Manual run: builds (a deferred leg is added this way, from the same tag)."
+            echo "linux=build" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! [[ "$REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "$REF_NAME is not vX.Y.Z: no exception row can name it; builds."
+            echo "linux=build" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ ! -f scripts/release-exceptions.tsv ] && [ ! -f scripts/release-exceptions.py ]; then
+            echo "No scripts/release-exceptions.tsv at $REF_NAME: builds."
+            echo "linux=build" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          line="$(python3 -I scripts/release-exceptions.py gha "${REF_NAME#v}")"
+          case "$line" in
+            linux=build|linux=deferred|linux=done) ;;
+            *) echo "release-exceptions.py printed '$line'" >&2; exit 1 ;;
+          esac
+          echo "$line" >> "$GITHUB_OUTPUT"
+          if [ "$line" = linux=deferred ]; then
+            echo "::notice title=Linux deferred::${REF_NAME}'s Linux builds are deferred (scripts/release-exceptions.tsv): this run builds and uploads nothing."
+          else
+            echo "${REF_NAME}: ${line}"
+          fi

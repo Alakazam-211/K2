@@ -65,6 +65,7 @@ cp "$ROOT/scripts/require-served-zones-build-env.sh" "$src/scripts/"
 # The partner zone list a release build needs (0.46.20): a placeholder zone.
 export VITE_K2_SERVED_ZONES=example.invalid
 cp "$ROOT/scripts/lib/release-names.sh" "$src/scripts/lib/"
+cp "$ROOT/scripts/release-exceptions.py" "$ROOT/scripts/release-exceptions.tsv" "$src/scripts/"
 cp "$ROOT/scripts/brand-values.mjs" "$src/scripts/"
 cp -R "$ROOT/brand/k2" "$ROOT/brand/k5" "$src/brand/"
 cp "$ROOT/crates/k2-release-keys/src/lib.rs" "$src/crates/k2-release-keys/src/"

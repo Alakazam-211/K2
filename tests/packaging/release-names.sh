@@ -84,7 +84,9 @@ K2RN_ID_CLI=dev.k2.app.k5-cli
 K2RN_MAC_X64=0
 K2RN_APP_TARBALL_X64=
 K2RN_DMG_X64=
-K2RN_NOTARY_ZIP_X64='
+K2RN_NOTARY_ZIP_X64=
+K2RN_INTEL_DEFERRED=0
+K2RN_LINUX_DEFERRED=0'
 echo "Brand k2 (the default):"
 expect_names "no K2_BRAND_DIR: today's names, every one" "$K2_WANT"
 expect_names "K2_BRAND_DIR=brand/k2: the same" "$K2_WANT" K2_BRAND_DIR=brand/k2
@@ -117,12 +119,35 @@ for n in K2RN_APP_TARBALL K2RN_DMG K2RN_NOTARY_ZIP; do
     a="$(sed -n "s/^$n=//p" "$work/k5.names")"; x="$(sed -n "s/^${n}_X64=//p" "$work/k5.names")"
     if [ -n "$a" ] && [ -n "$x" ] && [ "$a" != "$x" ]; then pass "brand k5: $n and ${n}_X64 differ ($a, $x)"; else fail "brand k5: $n vs ${n}_X64" "'$a' '$x'"; fi
 done
-names "$work/k5-nox64.names" K2_BRAND_DIR=brand/k5 K2_RELEASE_MAC_X64=0 || fail "brand k5 without the Intel app loads" "$(cat "$work/k5-nox64.names.err")"
-for n in 'K2RN_MAC_X64=0' 'K2RN_APP_TARBALL_X64=' 'K2RN_DMG_X64=' 'K2RN_NOTARY_ZIP_X64=' 'K2RN_DMG=K5_1.2.3_aarch64.dmg'; do
-    if grep -qx "$n" "$work/k5-nox64.names"; then pass "brand k5, K2_RELEASE_MAC_X64=0: $n"; else fail "brand k5, K2_RELEASE_MAC_X64=0: $n" "$(cat "$work/k5-nox64.names")"; fi
+for n in 'K2RN_INTEL_DEFERRED=0' 'K2RN_LINUX_DEFERRED=0'; do
+    if grep -qx "$n" "$work/k5.names"; then pass "brand k5, 1.2.3 (no exception row): $n"; else fail "brand k5, 1.2.3: $n" "$(cat "$work/k5.names")"; fi
 done
+# The Intel leg is left out only by the committed exception file's row for
+# the version (scripts/release-exceptions.tsv: 0.47.3, intel-mac and linux
+# deferred), never by an environment variable (Kessel Steward 12-09).
+names47() { # <out> [env...]: as names, for version 0.47.3
+    local out="$1"
+    shift
+    env "$@" bash -c 'source "$1/scripts/lib/release-names.sh" && k2rn_load "$1" 0.47.3 && k2rn_print' sh "$ROOT" > "$out" 2> "$out.err"
+}
+names47 "$work/k5-473.names" K2_BRAND_DIR=brand/k5 || fail "brand k5, 0.47.3 loads" "$(cat "$work/k5-473.names.err")"
+for n in 'K2RN_MAC_X64=0' 'K2RN_INTEL_DEFERRED=1' 'K2RN_LINUX_DEFERRED=1' 'K2RN_APP_TARBALL_X64=' 'K2RN_DMG_X64=' 'K2RN_NOTARY_ZIP_X64=' 'K2RN_DMG=K5_0.47.3_aarch64.dmg'; do
+    if grep -qx "$n" "$work/k5-473.names"; then pass "brand k5, 0.47.3 (listed, deferred): $n"; else fail "brand k5, 0.47.3: $n" "$(cat "$work/k5-473.names")"; fi
+done
+names "$work/k5-env0.names" K2_BRAND_DIR=brand/k5 K2_RELEASE_MAC_X64=0 || true
+if [ ! -s "$work/k5-env0.names" ] && grep -qF "an environment variable can't leave out the Intel Mac app" "$work/k5-env0.names.err"; then
+    pass "brand k5, 1.2.3 (not listed), K2_RELEASE_MAC_X64=0: FATAL (an env var alone can't drop Intel)"
+else fail "brand k5, K2_RELEASE_MAC_X64=0 at an unlisted version" "$(cat "$work/k5-env0.names" "$work/k5-env0.names.err")"; fi
+names47 "$work/k5-473-env0.names" K2_BRAND_DIR=brand/k5 K2_RELEASE_MAC_X64=0 || true
+if [ ! -s "$work/k5-473-env0.names" ] && grep -qF "an environment variable can't leave out the Intel Mac app" "$work/k5-473-env0.names.err"; then
+    pass "brand k5, 0.47.3, K2_RELEASE_MAC_X64=0: still FATAL (no env path at all)"
+else fail "brand k5, 0.47.3, K2_RELEASE_MAC_X64=0" "$(cat "$work/k5-473-env0.names.err")"; fi
+names47 "$work/k5-473-env1.names" K2_BRAND_DIR=brand/k5 K2_RELEASE_MAC_X64=1 || true
+if [ ! -s "$work/k5-473-env1.names" ] && grep -qF "defers 0.47.3's Intel Mac app: the file decides" "$work/k5-473-env1.names.err"; then
+    pass "brand k5, 0.47.3, K2_RELEASE_MAC_X64=1 against the deferring row: FATAL"
+else fail "brand k5, 0.47.3, K2_RELEASE_MAC_X64=1" "$(cat "$work/k5-473-env1.names.err")"; fi
 refused "K2_RELEASE_MAC_X64=1 under brand k2 (K2 is Apple silicon only)" "K2 ships Apple silicon only" K2_RELEASE_MAC_X64=1
-refused "K2_RELEASE_MAC_X64 other than 0/1" "must be 0 or 1" K2_BRAND_DIR=brand/k5 K2_RELEASE_MAC_X64=yes
+refused "K2_RELEASE_MAC_X64 other than unset/1" "must be unset or 1" K2_BRAND_DIR=brand/k5 K2_RELEASE_MAC_X64=yes
 expect_names "brand k2, K2_RELEASE_MAC_X64=0: today's names" "$K2_WANT" K2_RELEASE_MAC_X64=0
 
 echo "Every brand folder: brand-values' shell names, and k2rn_load:"
@@ -157,6 +182,8 @@ echo "A preview brand (update_feed \"\", as brand/k5-preview):"
 # k5-l1-app-identity the loop above loads the real brand/k5-preview too.
 fake_reader() { # <dir> <helper cli id>
     mkdir -p "$1/scripts"
+    # k2rn_load reads the project's committed leg exceptions too.
+    cp "$ROOT/scripts/release-exceptions.py" "$ROOT/scripts/release-exceptions.tsv" "$1/scripts/"
     cat > "$1/scripts/brand-values.mjs" <<EOF
 for (const l of [
   "BRAND_ID='k5-preview'", "BRAND_PRODUCT='K5 Preview'", "BRAND_CLI='k5p'", "BRAND_CLI_ALIASES=''",

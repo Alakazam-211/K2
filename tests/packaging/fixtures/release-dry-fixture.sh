@@ -100,6 +100,8 @@ cp "$ROOT/scripts/lib/release-dry.sh" "$ROOT/scripts/lib/notary.sh" "$ROOT/scrip
 # The release's names come from the brand: the real reader, brand files and
 # the key list it checks them against.
 cp "$ROOT/scripts/lib/release-names.sh" scripts/lib/
+# The committed leg exceptions release-names.sh reads (no row for the fixture version).
+cp "$ROOT/scripts/release-exceptions.py" "$ROOT/scripts/release-exceptions.tsv" scripts/
 # The Mac steps as functions (Steps 3, 3.5, 5, 6 and the Intel app's 7.2):
 # the real ones, over the stand-ins below.
 cp "$ROOT/scripts/lib/release-mac.sh" scripts/lib/

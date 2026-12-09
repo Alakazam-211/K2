@@ -352,12 +352,52 @@ echo "The Intel app's switches:"
 for l in xcrun codesign hdiutil; do : > "$T_LOG/$l.log"; done
 : > "$T_LOG/forbidden.log"
 set +e
-(cd "$src" && K2_BRAND_DIR=brand/k5 K2_SKIP_WINDOWS_NSIS=1 K2_RELEASE_MAC_X64=0 bash scripts/release.sh --dry-run "$V") > "$work/k5-nox64.out" 2>&1
+(cd "$src" && K2_BRAND_DIR=brand/k5 K2_SKIP_WINDOWS_NSIS=1 K2_RELEASE_MAC_X64=0 bash scripts/release.sh --dry-run "$V") > "$work/k5-env0.out" 2>&1
 rc=$?
 set -e
+check '[ "$rc" != 0 ] && grep -qF "an environment variable can'"'"'t leave out the Intel Mac app" "$work/k5-env0.out" && ! grep -q "Step 2:" "$work/k5-env0.out"' \
+    "K2_RELEASE_MAC_X64=0 at an unlisted version: refused before any step (an env var alone can't drop Intel)" "rc=$rc; $(tail -5 "$work/k5-env0.out")"
+# Deferred legs: a row for this version in scripts/release-exceptions.tsv
+# (left uncommitted here: a dry run warns, a real run stops on it; restored
+# below). Intel Mac app AND Linux deferred, as for 0.47.3.
+cp "$src/scripts/release-exceptions.tsv" "$work/rx.orig"
+printf '%s\tintel-mac\tdeferred\tthe dry-run test defers the Intel app\n%s\tlinux\tdeferred\tthe dry-run test defers the Linux builds\n' "$V" "$V" >> "$src/scripts/release-exceptions.tsv"
+: > "$T_LOG/forbidden.log"
+set +e
+(cd "$src" && K2_BRAND_DIR=brand/k5 K2_SKIP_WINDOWS_NSIS=1 bash scripts/release.sh --dry-run "$V") > "$work/k5-nox64.out" 2>&1
+rc=$?
+set -e
+cp "$work/rx.orig" "$src/scripts/release-exceptions.tsv"
 nrun="$(ls -td "$work/dry/runs/$V-"* | head -1)"
 check '[ "$rc" = 0 ] && ! grep -q "_x64\|x86_64-apple-darwin" "$nrun/release-assets.txt" && ! grep -q "Step 7.2" "$work/k5-nox64.out" && ! grep -q darwin-x86_64 "$nrun/latest.json"' \
-    "K2_RELEASE_MAC_X64=0: a K5 release without the Intel app (no Step 7.2, no x64 files, no darwin-x86_64)" "rc=$rc; $(cat "$nrun/release-assets.txt")"
+    "deferred (exception file): a K5 release without the Intel app (no Step 7.2, no x64 files, no darwin-x86_64)" "rc=$rc; $(tail -30 "$work/k5-nox64.out")"
+check '[ "$(grep -c "⚠ NO INTEL MAC APP for $V (exception file)" "$work/k5-nox64.out")" -ge 2 ] && grep -qF "⚠ DEFERRED: Intel Mac app, Linux builds — run bash scripts/release-add-deferred.sh $V <intel-mac|linux> to add them" "$work/k5-nox64.out"' \
+    "deferred: said loudly at the start and again in the final summary" "$(grep -n "DEFERRED\|NO INTEL\|NO LINUX" "$work/k5-nox64.out")"
+check 'grep -qF "scripts/release-exceptions.tsv is not as committed: a real run stops here" "$work/k5-nox64.out"' \
+    "deferred: an uncommitted exception file is flagged (a real run stops)" "$(grep -n "committed" "$work/k5-nox64.out")"
+check '! grep -q "linux" "$nrun/release-assets.txt" && ! grep -q "linux" "$nrun/sign-assets.txt" && ! grep -q "k2-node-macos-x86_64\|k2-daemon-macos-x86_64" "$nrun/release-assets.txt"' \
+    "deferred: no Linux or Intel file in the release assets or the signing approval" "$(cat "$nrun/release-assets.txt" "$nrun/sign-assets.txt")"
+check '! grep -q "linux-\|macos-x86_64" "$nrun/daemon-latest.json" && grep -q "macos-aarch64" "$nrun/daemon-latest.json"' \
+    "deferred: the release's daemon-latest.json names macos-aarch64 only" "$(cat "$nrun/daemon-latest.json")"
+check 'grep -qF "Linux: DEFERRED for $V" "$work/k5-nox64.out" && ! grep -q "Step 1.6c: Linux builds on K2 Compute" "$work/k5-nox64.out" && ! grep -q "Step 7.9c: K2 Compute Linux builds: wait" "$work/k5-nox64.out"' \
+    "deferred Linux: nothing submitted to or collected from K2 Compute (1.6c/7.9c skip)" "$(grep -n "1.6c\|7.9c\|Linux:" "$work/k5-nox64.out")"
+check 'grep -qF "Step 0.6: Linux build gate" "$work/k5-nox64.out"' "deferred Linux: Step 0.6 (the Linux build gate, nothing shipped) still runs"
+check 'grep -qF "LINUX DAEMONS NOT SIGNED (none built)" "$work/k5-nox64.out" && grep -qF "sign-k2-node.sh $V (the Mac k2-node only" "$work/k5-nox64.out" && grep -qF "no Linux packages to check" "$work/k5-nox64.out"' \
+    "deferred Linux: Step 10.5 waits for nothing (Mac k2-node only, the warning kept), Step 10.6 checks nothing" "$(grep -n "10.5\|10.6" "$work/k5-nox64.out")"
+check 'grep -F -- "[dry] would: gh release create v$V" "$work/k5-nox64.out" | grep -q -- "--latest=false"' \
+    "deferred: never GitHub's Latest" "$(grep -F "[dry] would: gh release" "$work/k5-nox64.out")"
+check '[ "$(tail -n 1 "$nrun/release-notes.md")" = "This release is for Apple silicon Macs." ] && [ "$(grep -ci "apple silicon\|intel\|linux\|server" "$nrun/release-notes.md")" = 1 ]' \
+    "deferred: the release body gains exactly \"This release is for Apple silicon Macs.\" and nothing else about platforms" "$(cat "$nrun/release-notes.md")"
+check 'grep -qF "dl uploads the versioned files only and exits 5" "$work/k5-nox64.out" && grep -qF "release-complete.json are skipped" "$work/k5-nox64.out"' \
+    "deferred: K5's feed pointers, k5-feed and release-complete.json are held" "$(grep -n "10.8\|k5-feed" "$work/k5-nox64.out")"
+check '[ ! -s "$T_LOG/forbidden.log" ]' "deferred: nothing publishing was called" "$(cat "$T_LOG/forbidden.log")"
+set +e
+(cd "$src" && K2_BRAND_DIR=brand/k5 K2_SKIP_WINDOWS_NSIS=1 bash scripts/release.sh --dry-run "$V") > "$work/k5-after.out" 2>&1
+rc=$?
+set -e
+check '[ "$rc" = 0 ] && grep -q "Step 7.2" "$work/k5-after.out" && ! grep -q "DEFERRED" "$work/k5-after.out"' \
+    "the row gone (an unlisted version): every leg builds again" "rc=$rc; $(grep -n "DEFERRED\|7.2" "$work/k5-after.out" | head -5)"
+for l in xcrun codesign hdiutil; do : > "$T_LOG/$l.log"; done
 set +e
 (cd "$src" && K2_BRAND_DIR=brand/k5 K2_SKIP_WINDOWS_NSIS=1 K2_ROSETTA_PROBE=false K2_REQUIRE_INTEL_LAUNCH=1 bash scripts/release.sh --dry-run "$V") > "$work/k5-req.out" 2>&1
 rc=$?

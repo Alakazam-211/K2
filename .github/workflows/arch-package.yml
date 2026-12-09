@@ -52,8 +52,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Deferred Linux (scripts/release-exceptions.tsv at the tag): a tag push
+  # for such a version builds and uploads nothing (the sums job needs this
+  # one, so it skips too), and the run ends green.
+  legs:
+    uses: ./.github/workflows/release-legs.yml
+
   build-arch-pkg:
     name: Build Arch package (x86_64)
+    needs: legs
+    if: needs.legs.outputs.linux != 'deferred'
     runs-on: [self-hosted, linux, k2-arch]
     timeout-minutes: 180
     outputs:

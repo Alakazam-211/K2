@@ -89,6 +89,23 @@
 #   soon as it fails and not waited for; the rest is still checked, and the
 #   script still ends with exit 1. Escape: K2_SKIP_LINUX_SUMS_CHECK=1.
 #
+# Deferred legs (Kessel Steward 2026-12-09): the committed
+#   scripts/release-exceptions.tsv may list, for ONE version per row, the
+#   Intel Mac app (Step 7.2) and/or the Linux builds as "deferred". Only
+#   that file does it (no environment variable; K2_RELEASE_MAC_X64=0 under
+#   brand k5 is refused, and a real run refuses an uncommitted edit). For
+#   such a version the run builds without the leg, says so at the start and
+#   in the summary ("⚠ NO INTEL MAC APP for <v> (exception file)",
+#   "⚠ DEFERRED: ... — run <command>"), is never GitHub's Latest, moves no
+#   feed (k2-feed, K5's pointers, k5-feed; release-complete.json held), and
+#   adds exactly "This release is for Apple silicon Macs." to the release
+#   body when Intel is deferred. Deferred Linux: no K2 Compute build (1.6c,
+#   7.9c), the tag-push workflows build nothing (release-legs.yml reads the
+#   same file at the tag), Step 10.5 signs only the Mac k2-node, Step 10.6
+#   checks nothing; Step 0.6 (the Linux build gate) still runs. The legs are
+#   added later from the same tag (scripts/release-add-deferred.sh), then
+#   marked done in the file. Every other version needs every leg.
+#
 # The successor block (optional, default absent): K2_SUCCESSOR_JSON=<file>
 #   adds a signed `successor` block to latest.json and daemon-latest.json
 #   (K5 ships as a new app). Checked at Step 1.52, approved as
@@ -367,6 +384,7 @@ GH_LATEST_FLAG=()
 K5_DMG_ASSET=""
 K5_FEEDS_FAILED=""
 K5_FEEDS_HELD=""
+K5_FEEDS_DEFERRED=""
 if [ "$RELEASE_BRAND_ID" = k5 ]; then
     K5_DMG_ASSET="$(node "$PROJECT_DIR/scripts/brand-values.mjs" shell | sed -n "s/^BRAND_PRODUCT='\\(.*\\)'\$/\\1/p")_${VERSION}_aarch64.dmg"
     [ "$K5_DMG_ASSET" = "K5_${VERSION}_aarch64.dmg" ] || { echo "FATAL: brand k5's disk image would be $K5_DMG_ASSET" >&2; exit 1; }
@@ -434,6 +452,37 @@ k2rn_release_check || exit 1
 export K2RN_SETUP_EXE K2RN_BRAND_ID
 if [ "$K2RN_BRAND_ID" != k2 ]; then
     echo "Brand ${K2RN_BRAND_ID} (${K2RN_BRAND_DIR}): ${K2RN_APP} (${K2RN_BUNDLE_ID}), ${K2RN_APP_TARBALL}, ${K2RN_DMG}, ${K2RN_APP_MANIFEST}"
+fi
+# ── Deferred legs (scripts/release-exceptions.tsv, Kessel Steward 12-09) ──
+# A leg (the Intel Mac app, the Linux builds) is left out of this run only
+# by a "deferred" row for exactly this version in the committed exception
+# file, read by k2rn_load above; it is added later from the same tag
+# (K2_DEFERRED_ADD_CMD). Every other version builds every leg. A real run
+# reads only the committed file: an uncommitted edit stops it here.
+K2_DEFERRED_ADD_CMD="bash scripts/release-add-deferred.sh ${VERSION} <intel-mac|linux>"
+if [ "$K2_RELEASE_DRY" = 1 ]; then
+    k2rn_exceptions_committed "$PROJECT_DIR" 2>/dev/null \
+        || echo "  ⚠ [dry] scripts/release-exceptions.tsv is not as committed: a real run stops here." >&2
+else
+    k2rn_exceptions_committed "$PROJECT_DIR" || exit 1
+fi
+k2_deferred_banner() {
+    [ -n "$K2RX_DEFERRED" ] || return 0
+    echo ""
+    echo "  ════════════════════════════════════════════════════════════════════"
+    [ "$K2RN_INTEL_DEFERRED" = 1 ] && echo "  ⚠ NO INTEL MAC APP for ${VERSION} (exception file)"
+    [ "$K2RN_INTEL_DEFERRED" = 1 ] && echo "      why: ${K2RX_INTEL_MAC_REASON}"
+    [ "$K2RN_LINUX_DEFERRED" = 1 ] && echo "  ⚠ NO LINUX BUILDS for ${VERSION} (exception file)"
+    [ "$K2RN_LINUX_DEFERRED" = 1 ] && echo "      why: ${K2RX_LINUX_REASON}"
+    echo "  ⚠ DEFERRED: ${K2RX_DEFERRED} — run ${K2_DEFERRED_ADD_CMD} to add them (from the same tag)"
+    echo "  This release is never GitHub's Latest, and K5's feed pointers and release-complete.json are held."
+    echo "  ════════════════════════════════════════════════════════════════════"
+}
+k2_deferred_banner
+# A release with a deferred leg is never GitHub's Latest, whatever the brand
+# (releases/latest stays where it is; Kessel Steward 12-09).
+if [ -n "$K2RX_DEFERRED" ]; then
+    GH_LATEST_FLAG=(--latest=false)
 fi
 # shellcheck source=scripts/require-mail-oauth-build-env.sh
 source "$PROJECT_DIR/scripts/require-mail-oauth-build-env.sh"
@@ -569,6 +618,7 @@ k2_release_preview_commit() {
 }
 
 # ── Linux builds on K2 Compute (see the header; K2_LINUX_BUILDS) ──
+_k2_lb_given="${K2_LINUX_BUILDS:-}"
 K2_LINUX_BUILDS="${K2_LINUX_BUILDS:-compute}"
 export K2_LINUX_BUILDS
 case "$K2_LINUX_BUILDS" in
@@ -578,6 +628,22 @@ case "$K2_LINUX_BUILDS" in
         exit 1
         ;;
 esac
+# Deferred Linux (a "linux deferred" row for this version in the committed
+# scripts/release-exceptions.tsv; never from the environment, which can't
+# name "deferred" above): no Linux is built anywhere for this run. K2
+# Compute submits nothing (1.6c/7.9c skip: k2_compute_on is false), the
+# tag-push workflows exit at their gate job (they read the same file at
+# the tag), Step 10.5 signs only the Mac k2-node, Step 10.6 checks nothing,
+# and no linux-* feed entry is written. Step 0.6 (the Linux build gate, a
+# cargo check of the code on a compute node; nothing shipped) still runs.
+if [ "$K2RN_LINUX_DEFERRED" = 1 ]; then
+    case "$_k2_lb_given" in
+        ""|compute) ;;
+        *) echo "ERROR: K2_LINUX_BUILDS=${_k2_lb_given}, but scripts/release-exceptions.tsv defers ${VERSION}'s Linux builds: the file decides; unset K2_LINUX_BUILDS" >&2; exit 1 ;;
+    esac
+    K2_LINUX_BUILDS=deferred
+fi
+unset _k2_lb_given
 # aarch64 on compute needs the hash-pinned cross toolchain (zig,
 # cargo-zigbuild) and a signer that checks those hashes (Steward 11-11):
 # the pre-flight sends aarch64 to GitHub when the signer doesn't
@@ -689,7 +755,11 @@ PY
 # (k2_linux_builds_set_var), to what this run really did, so a fallback can't
 # leave GitHub building nothing.
 k2_linux_builds_want_var() {
-    if [ "$K2_LINUX_BUILDS" = compute ]; then
+    # Deferred Linux: GitHub builds no Linux binaries either (compute-all),
+    # on top of the workflows' own gate on the committed exception file.
+    if [ "$K2_LINUX_BUILDS" = deferred ]; then
+        printf 'compute-all'
+    elif [ "$K2_LINUX_BUILDS" = compute ]; then
         if [ "$K2_COMPUTE_ARM" = compute ]; then printf 'compute-all'; else printf 'compute'; fi
     else
         printf 'github'
@@ -905,6 +975,7 @@ k2_linux_builds_preflight() {
             ;;
         shadow) echo "  Linux: GitHub (shadow builds on K2 Compute$(k2_ci_client && echo ", client path: rehearsed by k2-signer"), compared at Step 10.7)." ;;
         github) echo "  Linux: GitHub (K2_LINUX_BUILDS=github)." ;;
+        deferred) echo "  ⚠ Linux: DEFERRED for ${VERSION} (scripts/release-exceptions.tsv): nothing is built on K2 Compute, and the tag-push workflows build nothing (their gate job reads the same file at the tag)." ;;
     esac
 }
 k2dry_step 0.3 "Linux builds pre-flight (compute ready, repo variable settable)"
@@ -1484,7 +1555,13 @@ if [ "$K2_SIGNER" = k2sign ]; then
     if [ "$(git log -1 --format=%s HEAD)" = "chore(release): ${TAG}" ]; then
         K2_SIGN_BASE="$(git rev-parse HEAD^)"
     fi
-    K2_SIGN_ASSETS=("$K2RN_APP_TARBALL" k2-daemon-macos-aarch64 k2-daemon-linux-x86_64 k2-daemon-linux-aarch64 k5-cli-linux-x86_64 k5-cli-linux-aarch64)
+    K2_SIGN_ASSETS=("$K2RN_APP_TARBALL" k2-daemon-macos-aarch64)
+    # The Linux daemons and k5-cli, unless this version's Linux builds are
+    # deferred (scripts/release-exceptions.tsv): then they aren't built, and
+    # the approval doesn't name them.
+    if [ "$K2RN_LINUX_DEFERRED" != 1 ]; then
+        K2_SIGN_ASSETS+=(k2-daemon-linux-x86_64 k2-daemon-linux-aarch64 k5-cli-linux-x86_64 k5-cli-linux-aarch64)
+    fi
     # The Intel Mac's update bundle and daemon (Step 7.2), when the brand
     # ships the Intel app.
     if [ "${K2RN_MAC_X64:-0}" = 1 ]; then
@@ -2390,7 +2467,9 @@ fi
 source "$PROJECT_DIR/scripts/lib/linux-names.sh"
 k2ln_load "$VERSION" || exit 1
 ARCH_PKG_NAME="$K2LN_ARCH"
-if [ -s "$DIST_DIR/$ARCH_PKG_NAME" ]; then
+if [ "$K2RN_LINUX_DEFERRED" = 1 ]; then
+    echo "  ⚠ No Arch package: ${VERSION}'s Linux builds are deferred (scripts/release-exceptions.tsv); arch-package.yml exits at its gate."
+elif [ -s "$DIST_DIR/$ARCH_PKG_NAME" ]; then
     ASSETS+=("$DIST_DIR/$ARCH_PKG_NAME")
     echo "  Asset: ${ARCH_PKG_NAME}"
 else
@@ -2435,6 +2514,18 @@ else
         inblock { print }
     ' WHATS_NEW.md > "$NOTES_SRC"
     echo "  Using WHATS_NEW.md '## ${VERSION}' section as the release body."
+fi
+# The Intel Mac app deferred (scripts/release-exceptions.tsv): the release
+# body says so in exactly one sentence, and nothing else about platforms,
+# servers or later releases (Kessel Steward 12-09). A notes file given on
+# the command line is copied, never edited.
+K2_APPLE_SILICON_LINE="This release is for Apple silicon Macs."
+if [ "$K2RN_INTEL_DEFERRED" = 1 ] && ! grep -qxF "$K2_APPLE_SILICON_LINE" "$NOTES_SRC"; then
+    _k2_notes="$(mktemp -t k2-relnotes-arm)"
+    cat "$NOTES_SRC" > "$_k2_notes"
+    printf '\n%s\n' "$K2_APPLE_SILICON_LINE" >> "$_k2_notes"
+    NOTES_SRC="$_k2_notes"
+    echo "  Release body: + \"${K2_APPLE_SILICON_LINE}\" (the Intel Mac app is deferred)."
 fi
 if k2dry_on; then
     cp "$NOTES_SRC" "$K2_RELEASE_DRY_RUN_DIR/release-notes.md"
@@ -2752,7 +2843,27 @@ fi
 ROOT_HELPER_SIGN_FAILED=""
 K2_NODE_SIGN_FAILED=""
 APP_ENGINE_SIGN_FAILED=""
-if k2dry_on; then
+if [ "$K2RN_LINUX_DEFERRED" = 1 ]; then
+    # Deferred Linux (scripts/release-exceptions.tsv): nothing Linux was
+    # built, so nothing is waited for or signed here: no daemons, root
+    # helper or App engine. Only the Mac k2-node's .sig (sign-k2-node.sh
+    # reads the same file and leaves the Linux assets out).
+    echo ""
+    echo "  ⚠ Step 10.5: ${VERSION}'s Linux builds are DEFERRED (exception file): LINUX DAEMONS NOT SIGNED (none built), no root helper, no App engine; no GitHub wait."
+    if k2dry_on; then
+        k2dry_skip "Linux signing: ${VERSION}'s Linux builds are deferred (scripts/release-exceptions.tsv)"
+        k2dry_would "K2_NODE_MAC_X64=${K2RN_MAC_X64:-0} bash scripts/sign-k2-node.sh ${VERSION} (the Mac k2-node only; the Linux ones are deferred)"
+    elif [ "${K2_SKIP_K2_NODE_SIGN:-0}" != "1" ]; then
+        echo ""
+        echo "Step 10.5: Signing the Mac k2-node with the root-helper key (Linux deferred)..."
+        _rt_start 10.5:k2-node "Sign k2-node (sign-k2-node.sh, Mac only)"
+        if ! K2_NODE_MAC_X64="${K2RN_MAC_X64:-0}" bash "$PROJECT_DIR/scripts/sign-k2-node.sh" "${VERSION}"; then
+            K2_NODE_SIGN_FAILED=1
+            echo "  ✗ k2-node NOT signed — re-run: bash scripts/sign-k2-node.sh ${VERSION}" >&2
+        fi
+        _rt_end 10.5:k2-node "${K2_NODE_SIGN_FAILED:+fail}"
+    fi
+elif k2dry_on; then
     # Every sign-* script needs the published release, and the signers
     # record each signature for the version: the checks that need neither
     # run (scripts/lib/release-dry.sh), the rest say "would".
@@ -2838,7 +2949,10 @@ _rt_step 10.6 "Linux packages vs SHA256SUMS"
 LINUX_SUMS_FAILED=""
 ARCH_PKG_FAILED=""
 ARCH_PKG_RUN_URL=""
-if [ "${K2_SKIP_LINUX_SUMS_CHECK:-0}" = "1" ]; then
+if [ "$K2RN_LINUX_DEFERRED" = 1 ]; then
+    echo ""
+    echo "  ⚠ Step 10.6: no Linux packages to check: ${VERSION}'s Linux builds are DEFERRED (exception file)."
+elif [ "${K2_SKIP_LINUX_SUMS_CHECK:-0}" = "1" ]; then
     echo ""
     echo "  ⚠⚠ LINUX SHA256SUMS CHECK SKIPPED (K2_SKIP_LINUX_SUMS_CHECK=1) ⚠⚠"
 elif k2dry_on; then
@@ -2898,7 +3012,11 @@ else
     echo ""
     echo "Step 10.65: K2's update feed (k2-feed), then releases/latest..."
     _rt_start 10.65:feed "Copy the feed files, the installer and the provisioning script onto k2-feed"
-    if ! bash "$PROJECT_DIR/scripts/k2-feed.sh" publish "${VERSION}" --repo "$RELEASE_REPO" --installer "$PROJECT_DIR/scripts/install-daemon.sh" --provision "$PROJECT_DIR/scripts/provision-k2-server.sh"; then
+    if [ -n "$K2RX_DEFERRED" ]; then
+        # A feed never moves to a version with a deferred leg: its manifests
+        # lack those platforms' entries (Kessel Steward 12-09).
+        echo "  ⚠ k2-feed NOT moved: ${VERSION} has deferred legs (${K2RX_DEFERRED}); it moves once every leg is done."
+    elif ! bash "$PROJECT_DIR/scripts/k2-feed.sh" publish "${VERSION}" --repo "$RELEASE_REPO" --installer "$PROJECT_DIR/scripts/install-daemon.sh" --provision "$PROJECT_DIR/scripts/provision-k2-server.sh"; then
         K2_FEED_FAILED=1
         echo "  ✗ K2's feed NOT updated: 0.46.20 and later K2 installs don't see ${VERSION} — re-run: bash scripts/k2-feed.sh publish ${VERSION} --installer scripts/install-daemon.sh --provision scripts/provision-k2-server.sh" >&2
     fi
@@ -2928,6 +3046,7 @@ if [ "$RELEASE_BRAND_ID" = k5 ]; then
     echo ""
     if k2dry_on; then
         echo "Step 10.8: [dry] K5's feeds; nothing is uploaded..."
+        [ -z "$K2RX_DEFERRED" ] || echo "  ⚠ [dry] ${VERSION} has deferred legs (${K2RX_DEFERRED}): dl uploads the versioned files only and exits 5 (no pointer moves); github and release-complete.json are skipped."
         k2dry_would "bash scripts/k5-feed.sh dl ${VERSION} --repo ${RELEASE_REPO} (every file write-once on dl.k5.dev, then the pointers only once K2's successor note is live and shown, else held; every file read back over its public URL)"
         k2dry_would "bash scripts/k5-feed.sh github ${VERSION} --repo ${RELEASE_REPO} (the k5-feed fallback tag: a prerelease, never Latest)"
         k2dry_would "bash scripts/k5-feed.sh complete ${VERSION} --commit <the ${TAG} commit> --repo ${RELEASE_REPO} (release-complete.json, last, when all is green)"
@@ -2941,7 +3060,14 @@ if [ "$RELEASE_BRAND_ID" = k5 ]; then
         # not a K5 download) is still written when all else is green.
         _k5_rc=0
         bash "$PROJECT_DIR/scripts/k5-feed.sh" dl "${VERSION}" --repo "$RELEASE_REPO" || _k5_rc=$?
-        if [ "$_k5_rc" -eq 4 ]; then
+        if [ "$_k5_rc" -eq 5 ]; then
+            # Deferred legs (scripts/release-exceptions.tsv): the versioned
+            # files are up, no pointer moved, so every K5 install keeps
+            # reading the previous manifests (an Intel K5 would show an
+            # error on a latest.json without darwin-x86_64; a Linux daemon
+            # would be told of a version with no build for it).
+            K5_FEEDS_DEFERRED=1
+        elif [ "$_k5_rc" -eq 4 ]; then
             K5_FEEDS_HELD=1
         else
             [ "$_k5_rc" -eq 0 ] || K5_FEEDS_FAILED="dl.k5.dev"
@@ -2953,7 +3079,10 @@ if [ "$RELEASE_BRAND_ID" = k5 ]; then
             ${DAEMON_SIGN_FAILED:+linux-daemons} ${ROOT_HELPER_SIGN_FAILED:+root-helper} ${K2_NODE_SIGN_FAILED:+k2-node} \
             ${APP_ENGINE_SIGN_FAILED:+app-engine} ${LINUX_SUMS_FAILED:+linux-sums} ${ARCH_PKG_FAILED:+arch} ${ARCH_PKG_PENDING:+arch-pending} \
             ${K2_LATEST_FAILED:+releases-latest} ${K5_FEEDS_FAILED:+feeds})"
-        if [ -z "${_k5_hold// /}" ]; then
+        if [ -n "$K2RX_DEFERRED" ]; then
+            # The partner train starts only on a release with every leg.
+            echo "  release-complete.json NOT written: ${VERSION} has deferred legs (${K2RX_DEFERRED}); it is written when the last leg is added."
+        elif [ -z "${_k5_hold// /}" ]; then
             bash "$PROJECT_DIR/scripts/k5-feed.sh" complete "${VERSION}" --commit "$(git rev-parse "${TAG}^{commit}")" --repo "$RELEASE_REPO" \
                 || K5_FEEDS_FAILED="${K5_FEEDS_FAILED:+$K5_FEEDS_FAILED, }release-complete.json"
         else
@@ -2990,6 +3119,11 @@ fi
 [ -n "$ARCH_PKG_FAILED" ] && echo "  ⚠  ARCH PACKAGE NOT PUBLISHED, THE ARCH BUILD FAILED (the release itself is live; Step 10.6 above has the re-run) — ${ARCH_PKG_RUN_URL}"
 [ -n "${ARCH_PKG_PENDING:-}" ] && echo "  …  Arch package still building on k2-arch (not waited for): bash scripts/linux-sums.sh check ${VERSION} --wait-min 60"
 [ -n "$K2_COMPUTE_FELL_BACK" ] && echo "  ⚠  K2 COMPUTE FELL BACK TO GITHUB — ${K2_COMPUTE_FELL_BACK}"
+[ -n "$K5_FEEDS_DEFERRED" ] && echo "  ⏸  K5 FEEDS HELD FOR THE DEFERRED LEGS: ${VERSION}'s files are on dl.k5.dev; latest.json, daemon-latest.json, k5-feed and release-complete.json did not move."
+# Deferred legs (scripts/release-exceptions.tsv): said again, last.
+if [ "$K2RN_INTEL_DEFERRED" = 1 ]; then echo "  ⚠ NO INTEL MAC APP for ${VERSION} (exception file)"; fi
+if [ "$K2RN_LINUX_DEFERRED" = 1 ]; then echo "  ⚠ NO LINUX BUILDS for ${VERSION} (exception file): LINUX DAEMONS NOT SIGNED (none built)"; fi
+if [ -n "$K2RX_DEFERRED" ]; then echo "  ⚠ DEFERRED: ${K2RX_DEFERRED} — run ${K2_DEFERRED_ADD_CMD} to add them"; fi
 echo "═══════════════════════════════════════════════════"
 # Dry run: a failed check ends it DRY_EXIT=1 (the EXIT trap prints the summary).
 if k2dry_on && k2dry_failed; then exit 1; fi

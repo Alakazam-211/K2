@@ -70,6 +70,22 @@ case "${K2_NODE_MAC_X64:-0}" in
 	*) die "K2_NODE_MAC_X64 must be 0 or 1 (got '${K2_NODE_MAC_X64}')" ;;
 esac
 
+# drop_deferred_linux <version>: a version whose Linux builds are deferred
+# by the committed scripts/release-exceptions.tsv (never an environment
+# variable) has no Linux k2-node yet: sign the Mac one(s) only. Any other
+# version needs both Linux assets, as always.
+drop_deferred_linux() {
+	local state a kept=()
+	state="$(python3 -I "$ROOT/scripts/release-exceptions.py" leg "$1" linux)" \
+		|| die "scripts/release-exceptions.tsv can't be read (above)"
+	[ "$state" = deferred ] || return 0
+	for a in "${ASSETS[@]}"; do
+		case "$a" in k2-node-linux-*) ;; *) kept+=("$a") ;; esac
+	done
+	ASSETS=("${kept[@]}")
+	log "⚠ $1's Linux builds are DEFERRED (scripts/release-exceptions.tsv): signing ${ASSETS[*]} only" >&2
+}
+
 keys_in_source() {
 	sed -n '/^pub const RELEASE_KEYS/,/^];/p' "$KEYS_RS" \
 		| grep -o 'public_key_b64: "[^"]*"' | sed 's/public_key_b64: "\(.*\)"/\1/'
@@ -167,6 +183,12 @@ if [ $# -gt 1 ]; then
 		case "$_a" in x86_64 | aarch64) ;; *) die "--verdict takes x86_64 and/or aarch64, comma separated (got $_a)" ;; esac
 	done
 	VERDICT_ARCHES=",$3,"
+fi
+drop_deferred_linux "$VERSION"
+# K2_K2NODE_ASSETS_ONLY=1 (tests): print the asset list this version signs, stop.
+if [ "${K2_K2NODE_ASSETS_ONLY:-0}" = 1 ]; then
+	printf '%s\n' "${ASSETS[@]}"
+	exit 0
 fi
 preflight
 

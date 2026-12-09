@@ -350,3 +350,59 @@ fn successor_min_receiver_is_signed_and_must_be_a_version() {
     t["minReceiver"] = json!("0.47.0");
     assert!(refused(check_successor_with(&keys, &manifest("0.46.20", Some(t)), SUCCESSOR_URL_ALLOW)).contains("successor signature"));
 }
+
+/// The 0.47.3 rehearsal note (scripts/release-exceptions.tsv defers the
+/// Intel Mac app): it names darwin-aarch64 only. An Intel Mac (target
+/// darwin-x86_64) is never offered the arm64 disk image: the platform key is
+/// matched exactly, with no fallback to another arch, past notBefore and at
+/// any running version (Kessel Steward 12-09, point 3a). The same holds the
+/// other way, so the match is exact, not "first entry wins".
+#[test]
+fn successor_an_apple_silicon_only_note_is_never_offered_to_an_intel_mac() {
+    let u2 = new_key();
+    let keys = [u2.trusted("primary")];
+    let mut b = block(&u2);
+    b["version"] = json!("0.47.3");
+    b["platforms"] = json!({
+        "darwin-aarch64": { "url": DMG_URL, "signature": b64(&u2.sign(DMG, "K5.dmg", "0.47.3")) },
+    });
+    b["notBefore"] = json!(1_800_000_000i64);
+    let s = verified(check_successor_with(&keys, &manifest("0.46.20", Some(signed(&u2, b, "0.46.20"))), SUCCESSOR_URL_ALLOW));
+    let later = 1_900_000_000i64;
+    assert_eq!(s.offer("darwin-aarch64", "0.46.20", later), SuccessorOffer::Offered);
+    for intel in ["darwin-x86_64", "darwin-x86_64-app", "darwin-x86"] {
+        for running in ["0.46.20", "0.46.19", "9.9.9"] {
+            assert_eq!(s.offer(intel, running, later), SuccessorOffer::NoPlatform, "{intel} at {running}");
+            assert_eq!(s.offer(intel, running, 0), SuccessorOffer::NoPlatform, "{intel} before notBefore");
+        }
+    }
+    assert_eq!(s.offer("darwin-x86_64", "0.46.20", later).code(), "no_platform");
+    assert!(!s.offer("darwin-x86_64", "0.46.20", later).offered());
+
+    // An Intel-only note: Apple silicon gets NoPlatform too (exact match).
+    let mut x = block(&u2);
+    x["platforms"] = json!({
+        "darwin-x86_64": { "url": DMG_URL, "signature": b64(&u2.sign(DMG, "K5.dmg", "0.47.0")) },
+    });
+    let s = verified(check_successor_with(&keys, &manifest("0.46.20", Some(signed(&u2, x, "0.46.20"))), SUCCESSOR_URL_ALLOW));
+    assert_eq!(s.offer("darwin-aarch64", "0.46.20", later), SuccessorOffer::NoPlatform);
+    assert_eq!(s.offer("darwin-x86_64", "0.46.20", later), SuccessorOffer::Offered);
+}
+
+/// The target an Intel Mac build computes is darwin-x86_64 exactly (what a
+/// note must name for it), and every build's target is its own arch.
+#[test]
+fn successor_this_target_is_the_build_arch_exactly() {
+    let t = this_target();
+    let want_os = match std::env::consts::OS {
+        "macos" => "darwin",
+        o => o,
+    };
+    assert_eq!(t, format!("{want_os}-{}", std::env::consts::ARCH));
+    if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+        assert_eq!(t, "darwin-x86_64");
+    }
+    if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        assert_eq!(t, "darwin-aarch64");
+    }
+}

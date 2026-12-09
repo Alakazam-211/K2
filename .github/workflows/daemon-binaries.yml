@@ -109,13 +109,19 @@ env:
   CARGO_TARGET_DIR: /home/k2-ci/cargo-target
 
 jobs:
+  # Deferred Linux (scripts/release-exceptions.tsv at the tag): a tag push
+  # for such a version builds and uploads nothing, and the run ends green.
+  legs:
+    uses: ./.github/workflows/release-legs.yml
+
   build-linux-daemon:
     name: Build k2-daemon (${{ matrix.target }})
     # LINUX_BUILDS=compute-all: release.sh built, signed and published BOTH
     # arches from K2 Compute before the tag, so a tag push builds nothing
     # here (the installer job below still runs). A manual dispatch always
-    # builds (the fallback).
-    if: github.event_name != 'push' || vars.LINUX_BUILDS != 'compute-all'
+    # builds (the fallback). A deferred version (legs) builds nothing.
+    needs: legs
+    if: needs.legs.outputs.linux != 'deferred' && (github.event_name != 'push' || vars.LINUX_BUILDS != 'compute-all')
     runs-on: [self-hosted, linux, k2-linux]
     # id-token + attestations: the build-provenance attestation that
     # sign-daemon.sh requires before mac-b signs a daemon (security review
@@ -357,6 +363,9 @@ jobs:
   # (the installer then reports the missing asset by name).
   upload-mail-helper-installer:
     name: Attach install-mail-helper.sh
+    # Not for a version whose Linux builds are deferred: nothing uploaded.
+    needs: legs
+    if: needs.legs.outputs.linux != 'deferred'
     runs-on: [self-hosted, linux, k2-linux]
     steps:
       - name: Checkout (at the release tag)

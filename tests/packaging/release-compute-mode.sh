@@ -391,12 +391,45 @@ for x in both:
                  "cross": a == "aarch64"}, x
 assert compute[0] == both[1]
 job = s[s.index("  build-linux-daemon:"):s.index("    strategy:")]
-assert "    if: github.event_name != 'push' || vars.LINUX_BUILDS != 'compute-all'\n" in job, job
+assert "    needs: legs\n    if: needs.legs.outputs.linux != 'deferred' && (github.event_name != 'push' || vars.LINUX_BUILDS != 'compute-all')\n" in job, job
 inst = s[s.index("  upload-mail-helper-installer:"):]
-assert "LINUX_BUILDS" not in inst[:inst.index("    steps:")], "the installer job runs in every mode"
+head = inst[:inst.index("    steps:")]
+assert "LINUX_BUILDS" not in head, "the installer job runs in every compute mode"
+assert "    needs: legs\n    if: needs.legs.outputs.linux != 'deferred'\n" in head, "but not for a deferred version"
 PY
-grep -q "^    if: github.event_name != 'push' || (vars.LINUX_BUILDS != 'compute' && vars.LINUX_BUILDS != 'compute-all')$" "$ROOT/.github/workflows/app-linux.yml" \
-    && pass "app-linux: skips a compute or compute-all tag push, builds on dispatch" || fail "app-linux if" "missing"
+grep -q "^    if: needs.legs.outputs.linux != 'deferred' && (github.event_name != 'push' || (vars.LINUX_BUILDS != 'compute' && vars.LINUX_BUILDS != 'compute-all'))$" "$ROOT/.github/workflows/app-linux.yml" \
+    && pass "app-linux: skips a compute or compute-all tag push (and a deferred version), builds on dispatch" || fail "app-linux if" "missing"
+# Deferred Linux (scripts/release-exceptions.tsv): every job that builds or
+# uploads, in all three tag-push workflows, needs the legs gate and skips on
+# deferred; the jobs that don't name it need one that does (so they skip too).
+python3 - "$ROOT/.github/workflows" <<'PY' && pass "the three Linux workflows: every job is gated on release-legs.yml (deferred → nothing runs but the gate)" || fail "legs gate" "see above"
+import re, sys
+d = sys.argv[1]
+gate = "needs.legs.outputs.linux != 'deferred'"
+for wf in ("daemon-binaries.yml", "app-linux.yml", "arch-package.yml"):
+    s = open(d + "/" + wf).read()
+    body = s[s.index("\njobs:\n"):]
+    jobs = re.split(r"\n  (?=[a-z][a-z0-9-]*:\n)", body)[1:]
+    names = {}
+    for j in jobs:
+        name = j.split(":", 1)[0]
+        head = j.split("    steps:", 1)[0]
+        names[name] = head
+    assert "legs" in names and "uses: ./.github/workflows/release-legs.yml" in names["legs"], (wf, list(names))
+    for name, head in names.items():
+        if name == "legs":
+            continue
+        m = re.search(r"^    needs: ([a-z0-9-]+)$", head, re.M)
+        assert m, (wf, name, "no needs:")
+        if m.group(1) == "legs":
+            assert gate in head, (wf, name, "needs legs but doesn't skip on deferred")
+        else:
+            assert gate in names[m.group(1)], (wf, name, "its needed job isn't gated")
+            assert "always()" not in head and "failure()" not in head, (wf, name, "would run after a skip")
+g = open(d + "/release-legs.yml").read()
+assert "python3 -I scripts/release-exceptions.py gha" in g and 'if [ "$EVENT" != push ]' in g, "the gate reads the file on a tag push only"
+assert "runs-on: ubuntu-latest" in g and "contents: read" in g
+PY
 python3 - "$ROOT/.github/workflows/checks.yml" <<'PY' && pass "checks.yml: manual dispatch only (the K2 Compute poller runs its steps)" || fail "checks.yml on:" "not workflow_dispatch only"
 import re, sys
 s = open(sys.argv[1]).read()

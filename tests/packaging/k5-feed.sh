@@ -38,6 +38,8 @@ mkdir -p "$R/scripts/lib" "$R/crates/k2-release-keys/src" "$R/brand"
 cp "$SCRIPT" "$R/scripts/k5-feed.sh"
 cp "$ROOT/scripts/lib/release-repo.sh" "$ROOT/scripts/lib/sign-updater.sh" "$ROOT/scripts/lib/k2-signer.sh" "$R/scripts/lib/"
 cp "$ROOT/scripts/brand-values.mjs" "$R/scripts/"
+# The committed leg exceptions (0.47.3: Intel Mac app and Linux deferred).
+cp "$ROOT/scripts/release-exceptions.py" "$ROOT/scripts/release-exceptions.tsv" "$R/scripts/"
 cp -R "$ROOT/brand/k2" "$ROOT/brand/k5" "$R/brand/"
 # Brand k5's root-helper installer (check_local compares the release's
 # with the copy this checkout makes): the real maker and its source.
@@ -398,6 +400,53 @@ run "${K5[@]}" -- complete "$V" --repo "$REPO" --commit "$COMMIT" --dry-run
     && ok "complete --dry-run: written locally, not uploaded" || { bad "complete --dry-run"; show "$OUT"; }
 run "${K5[@]}" -- check-complete "$V" --repo "$REPO"
 refused "check-complete with no marker: not complete" "isn't complete"
+
+echo "== deferred legs (scripts/release-exceptions.tsv: 0.47.3 Intel Mac app + Linux deferred) =="
+D=0.47.3
+release "$D"
+rm -rf "$WEB"; mkdir -p "$WEB"
+run "${K5[@]}" "${TOK[@]}" -- dl "$D" --repo "$REPO"
+[ "$RC" -eq 5 ] && printf '%s' "$OUT" | grep -qF "held: v$D has deferred legs (Intel Mac app, Linux builds" \
+    && ok "dl $D (listed, deferred): exit 5, held for the deferred legs" || { bad "dl $D: exit $RC"; show "$OUT"; }
+[ "$(puts)" = 9 ] && ! grep -q '^curl PUT https://api.dl.test/feeds/k5/[a-z-]*latest.json' "$LOG" \
+    && [ ! -e "$WEB/dl.k5.dev/k5/releases/latest/download/latest.json" ] && [ ! -e "$WEB/dl.k5.dev/k5/releases/latest/download/daemon-latest.json" ] \
+    && ok "  (its 9 versioned files up; latest.json and daemon-latest.json NOT moved)" || { bad "  a pointer moved for a deferred version"; show "$(cat "$LOG")"; }
+! grep -q '^successor ' "$LOG" && ok "  (held before the note is even asked)" || { bad "asked for the note"; show "$(cat "$LOG")"; }
+run "${K5[@]}" -- dl "$D" --repo "$REPO" --dry-run
+[ "$RC" -eq 5 ] && [ "$(puts)" = 0 ] && ok "dl $D --dry-run: exit 5, nothing uploaded" || { bad "dl $D --dry-run: exit $RC"; show "$OUT"; }
+k5feed_before="$(cat "$FAKE/k5-feed/latest.json")"
+run "${K5[@]}" -- github "$D" --repo "$REPO"
+[ "$RC" -eq 5 ] && ! grep -q '^gh ' "$LOG" && [ "$(cat "$FAKE/k5-feed/latest.json")" = "$k5feed_before" ] \
+    && ok "github $D: exit 5, no gh call, k5-feed unchanged" || { bad "github $D: exit $RC"; show "$OUT"; }
+run "${K5[@]}" -- github "$D" --repo "$REPO" --rollback
+[ "$RC" -eq 5 ] && ! grep -q '^gh ' "$LOG" && ok "github $D --rollback: exit 5 too" || { bad "github $D --rollback: exit $RC"; show "$OUT"; }
+run "${K5[@]}" -- complete "$D" --repo "$REPO" --commit "$COMMIT"
+[ "$RC" -eq 5 ] && [ ! -f "$FAKE/v$D/release-complete.json" ] && ! grep -q '^gh ' "$LOG" \
+    && ok "complete $D: exit 5, no release-complete.json" || { bad "complete $D: exit $RC"; show "$OUT"; }
+# Unlisted versions are untouched by the file (0.47.0's runs above moved
+# the pointers); 0.47.4 is not listed: dl moves its pointers as always.
+release 0.47.4
+run "${K5[@]}" "${TOK[@]}" -- dl 0.47.4 --repo "$REPO"
+[ "$RC" -eq 0 ] && [ "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$WEB/dl.k5.dev/k5/releases/latest/download/daemon-latest.json")" = 0.47.4 ] \
+    && ok "dl 0.47.4 (not listed): the pointers move as always" || { bad "dl 0.47.4: exit $RC"; show "$OUT"; }
+# Both legs marked done (a reviewed commit): the version moves like any other.
+sed -e 's/^0\.47\.3\tintel-mac\tdeferred\t/0.47.3\tintel-mac\tdone\t/' -e 's/^0\.47\.3\tlinux\tdeferred\t/0.47.3\tlinux\tdone\t/' \
+    "$ROOT/scripts/release-exceptions.tsv" >"$R/scripts/release-exceptions.tsv"
+grep -c $'^0\\.47\\.3\t[a-z-]*\tdone\t' "$R/scripts/release-exceptions.tsv" | grep -qx 2 || bad "the done fixture"
+release "$D"
+rm -rf "$WEB"; mkdir -p "$WEB"
+run "${K5[@]}" "${TOK[@]}" -- dl "$D" --repo "$REPO"
+[ "$RC" -eq 0 ] && [ -f "$WEB/dl.k5.dev/k5/releases/latest/download/latest.json" ] \
+    && ok "dl $D with both legs done: the pointers move" || { bad "dl $D done: exit $RC"; show "$OUT"; }
+# Only Linux still deferred: still held (any deferred leg holds).
+sed -e 's/^0\.47\.3\tintel-mac\tdeferred\t/0.47.3\tintel-mac\tdone\t/' "$ROOT/scripts/release-exceptions.tsv" >"$R/scripts/release-exceptions.tsv"
+run "${K5[@]}" -- github "$D" --repo "$REPO"
+[ "$RC" -eq 5 ] && printf '%s' "$OUT" | grep -qF "deferred legs (Linux builds," && ok "Intel done, Linux still deferred: held" || { bad "half done: exit $RC"; show "$OUT"; }
+# A bad exception file stops every verb (fails closed).
+printf '0.47.3\tlinux\tsoon\twhatever reason here\n' >"$R/scripts/release-exceptions.tsv"
+run "${K5[@]}" "${TOK[@]}" -- dl 0.47.4 --repo "$REPO"
+refused "a malformed exception file stops dl even for another version" "state 'soon' is not one of"
+cp "$ROOT/scripts/release-exceptions.tsv" "$R/scripts/release-exceptions.tsv"
 
 echo ""
 echo "k5-feed: $pass passed, $fail failed"

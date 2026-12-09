@@ -1644,19 +1644,6 @@ impl WorkspaceState {
         tx.commit()?;
         Ok(())
     }
-
-    /// Get the capability state for a given work item source type.
-    /// Returns "auto", "gated", or "off".
-    pub fn capability_for_source(&self, source: &str) -> &str {
-        match source {
-            "feature" => &self.cap_features,
-            "issue" => &self.cap_issues,
-            "crash" => &self.cap_crashes,
-            "security" => &self.cap_security,
-            "audit" => &self.cap_audits,
-            _ => "gated", // Unknown source → require approval
-        }
-    }
 }
 
 // ── Sandbox Sessions (fs-mirror PRD §5 — host bridge index) ────────────
@@ -4158,21 +4145,6 @@ impl SubdomainWorkspace {
 //
 // Catalog-only rows. Live Postgres state lives in the distro cluster.
 
-/// The `sql_server` SINGLETON row (id = 1). "not-installed" is the
-/// ABSENCE of the row — `status` only covers installed lifecycles.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SqlServer {
-    pub id: i64,
-    pub status: String,
-    pub installed_major: Option<i64>,
-    pub listen: Option<String>,
-    pub enable_progress_json: Option<String>,
-    pub last_error: Option<String>,
-    pub installed_at: Option<i64>,
-    pub updated_at: i64,
-}
-
 /// One `sql_databases` row. `project_id` is `projects.id` (not a FK).
 /// Secrets are vault refs (`dbsec_*`), never plaintext.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -4193,35 +4165,6 @@ pub struct SqlDatabase {
     pub dropped_at: Option<i64>,
 }
 
-/// One `sql_grants` row (0109). `project_id` is the **grantee** workspace
-/// (`projects.id`, not a FK). `level` is `read` | `write`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SqlGrant {
-    pub database_id: String,
-    pub project_id: String,
-    pub level: String,
-    pub can_manage: bool,
-    /// 0113: vault ref (`dbsec_*`) for this workspace's cluster LOGIN.
-    /// Shared with `sql_databases.agent_secret_ref` when `{name}_agent`
-    /// equals `ws_<project_id>_agent`. Never plaintext.
-    pub agent_secret_ref: Option<String>,
-    pub created_at: i64,
-    pub updated_at: i64,
-}
-
-/// One fenced relation on a `sql_grants` row (0122). No rows for that
-/// grant means the broad ALL TABLES grant. `position` is replace order.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SqlGrantRelation {
-    pub database_id: String,
-    pub project_id: String,
-    pub schema_name: String,
-    pub relation_name: String,
-    pub position: i64,
-}
-
 // ── K2 Mail (0075, prd-email-server-v1 §12) ────────────────────────────
 //
 // Row structs for the mail tables. Serialize camelCase — the wire
@@ -4230,58 +4173,6 @@ pub struct SqlGrantRelation {
 // records ONLY: agent ownership, approvals, caps, doctor history.
 // Stalwart's own state (accounts, messages, DKIM keys) stays in
 // Stalwart, reached exclusively over its JMAP management API.
-
-/// The `mail_server` SINGLETON row (id = 1). "not-installed" is the
-/// ABSENCE of the row — `status` only covers installed lifecycles
-/// (`installing|running|degraded|stopped|disabled|error`). The
-/// `*_secret_ref` fields reference the daemon's secret storage, never
-/// secrets themselves.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MailServer {
-    pub id: i64,
-    pub status: String,
-    pub pinned_version: String,
-    pub installed_version: Option<String>,
-    pub hostname: Option<String>,
-    /// `tls-alpn` | `dns-01` | `http-01` (PRD §5.3 detect-and-adapt).
-    pub port_plan: Option<String>,
-    pub api_url: Option<String>,
-    pub admin_secret_ref: Option<String>,
-    pub api_key_ref: Option<String>,
-    pub installed_at: Option<i64>,
-    pub updated_at: i64,
-    /// S1 (0073): per-step completion state of the resumable enable
-    /// machine (`{"steps":{"download":{…}},…}`), polled by
-    /// GET /cli/mail/status; re-enable resumes from it.
-    pub enable_progress_json: Option<String>,
-    /// S1 (0073): most recent supervisor error (enable-step failure /
-    /// health degradation detail), surfaced verbatim in status.
-    pub last_error: Option<String>,
-    /// 0121: auth-ban migrate window (`authBanRate` snapshot +
-    /// `restoreAt`). Daemon health loop auto-restores; do not reuse
-    /// `enable_progress_json`.
-    pub bans_migrate_json: Option<String>,
-    /// 0128: hosted-mail DAV policy (`{"calendars","files","appliedAt",
-    /// "backfilledAt"}`). NULL = never applied (everything on).
-    pub dav_policy_json: Option<String>,
-    /// 0129: explicit Stalwart upgrade progress + outcome (`state`, `from`,
-    /// `to`, `steps`, `snapshotDir`, …). NULL = never upgraded.
-    pub upgrade_progress_json: Option<String>,
-    /// 0136: hosted-mail backup mode chosen for this box (`mode`,
-    /// retention, window, `configuredBy`, …). NULL = unconfigured.
-    pub backup_config_json: Option<String>,
-    /// 0136: the backup churn observer (last run/error + up to 30 daily
-    /// summaries). NULL = never observed.
-    pub backup_state_json: Option<String>,
-    /// 0139: the box's public IPv4 (egress) and when it was read — the
-    /// mail host's A row in the DNS table reads it. NULL = never read.
-    pub public_ipv4: Option<String>,
-    pub public_ipv4_at: Option<i64>,
-    /// 0139: only what K2 changed in Stalwart's registry (mx route, DANE,
-    /// spam rules URL/repair, the one ACME retry), each with `from`/`at`.
-    pub outbound_json: Option<String>,
-}
 
 /// One `mail_domains` row. `domain` is ALWAYS the normalized form
 /// (lowercase punycode A-label, no trailing dot —
@@ -4301,26 +4192,6 @@ pub struct MailDomain {
     pub dns_status_json: Option<String>,
     pub verified_at: Option<i64>,
     pub last_checked_at: Option<i64>,
-    pub created_at: i64,
-}
-
-/// One `mail_relay_configs` row (smart-host outbound, PRD §8.3).
-/// `kind` is `smtp` in V1; the provider kinds exist in the schema so
-/// nothing may assume `kind == smtp`. `secret_ref` references the
-/// daemon's secret storage.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MailRelayConfig {
-    pub id: String,
-    pub kind: String,
-    pub host: Option<String>,
-    pub port: Option<i64>,
-    pub username: Option<String>,
-    pub secret_ref: Option<String>,
-    /// `implicit` | `starttls`.
-    pub tls_kind: Option<String>,
-    pub spf_include: Option<String>,
-    pub config_json: Option<String>,
     pub created_at: i64,
 }
 
@@ -4395,19 +4266,6 @@ pub struct MailOutbound {
     /// why. The one-click card refuses such a message.
     #[serde(default)]
     pub source_check: Option<String>,
-}
-
-/// One `mail_doctor_runs` row (PRD §9). `domain_id` is `None` for
-/// server-level runs (network/PTR/blocklist checks have no domain).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MailDoctorRun {
-    pub id: String,
-    pub domain_id: Option<String>,
-    pub results_json: String,
-    /// `pass` | `warn` | `fail` — the direct-send readiness grade.
-    pub grade: String,
-    pub ran_at: i64,
 }
 
 /// One `mail_external_inboxes` row (0074, PRD §17.5) — the user's OWN

@@ -24,11 +24,17 @@
 #       password manager, check it against UPDATER_KEYS' backup key, then
 #       delete the restored key file (pass or fail).
 #
-#   bash scripts/updater-key-ceremony.sh pubkeys [--root DIR] <U2-line> <U3-line>
-#       K2 (a builder), in the repo: writes the two public keys into every
-#       verifier copy: crates/k2-release-keys/src/lib.rs (UPDATER_KEYS),
-#       cli/k2 (_DAEMON_UPDATE_PUBKEYS), scripts/install-daemon.sh
-#       (K2_DAEMON_PUBKEYS) and src-tauri/tauri.conf.json (the primary).
+#   bash scripts/updater-key-ceremony.sh pubkeys [--root DIR] [--dry-run] <U2-line> [<U2b-line>] <U3-line>
+#       K2 (a builder), in the repo: writes the public keys (one primary per
+#       signing Mac, the backup last) into every verifier copy:
+#       crates/k2-release-keys/src/lib.rs (UPDATER_KEYS), cli/k2 and its
+#       part cli/src/daemon-install.sh (_DAEMON_UPDATE_PUBKEYS),
+#       scripts/install-daemon.sh (K2_DAEMON_PUBKEYS),
+#       src-tauri/tauri.conf.json (the first primary) and our brands'
+#       `[update] keys` (brand/k2, brand/k5, brand/k5-preview: brand_keys.rs
+#       stops the build unless they equal UPDATER_KEYS, in order). Nothing is
+#       written unless every copy can be; keys already in every copy is a
+#       success that changes nothing; --dry-run prints the diff only.
 #       The k2-release-keys `copies` test then checks they agree.
 #
 # Secrets never go on argv or into the environment: minisign and `security`
@@ -51,14 +57,21 @@ die() { printf 'updater-key-ceremony: ERROR: %s\n' "$*" >&2; exit 1; }
 say() { printf '%s\n' "$*"; }
 
 pubkeys() {
-    local root="$ROOT"
-    if [ "${1:-}" = "--root" ]; then root="${2:?--root DIR}"; shift 2; fi
-    [ $# -eq 2 ] || [ $# -eq 3 ] || die "usage: updater-key-ceremony.sh pubkeys [--root DIR] <U2 line> [<U2b line>] <U3 line>   (one primary per signing Mac, the backup last)"
-    python3 -I - "$root" "$U1_LINE" "$@" <<'PY'
-import base64, json, re, sys
-root, u1 = sys.argv[1:3]
-primaries, backup = sys.argv[3:-1], sys.argv[-1]
+    local root="$ROOT" dry=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --root) root="${2:?--root DIR}"; shift 2 ;;
+            --dry-run) dry=1; shift ;;
+            *) break ;;
+        esac
+    done
+    [ $# -eq 2 ] || [ $# -eq 3 ] || die "usage: updater-key-ceremony.sh pubkeys [--root DIR] [--dry-run] <U2 line> [<U2b line>] <U3 line>   (one primary per signing Mac, the backup last)"
+    python3 -I - "$root" "$U1_LINE" "$dry" "$@" <<'PY'
+import base64, difflib, json, os, re, sys
+root, u1, dry = sys.argv[1:4]
+primaries, backup = sys.argv[4:-1], sys.argv[-1]
 primary = primaries[0]
+dry = dry == "1"
 
 def key_id(line):
     try:
@@ -71,23 +84,27 @@ def key_id(line):
 
 lines = primaries + [backup]
 ids = [key_id(l) for l in lines]
+roles = ["backup" if i == len(lines) - 1 else "primary" for i in range(len(lines))]
 if len(set(ids)) != len(ids):
     sys.exit("every key must be a different key (U2, U2b, U3)")
 if u1 in lines:
     sys.exit("that is U1, the retired key; it must never be a trusted update key")
 
-# All four copies are computed first and written together, so a refusal
-# never leaves the tree half-written. The Tauri config carries only the first
-# primary, so adding a second Mac's key (U2b) later leaves it unchanged; the
-# key list itself must change.
-pending = []
-def edit(rel, fn, may_stay=False):
-    p = "%s/%s" % (root, rel)
+# Every copy is computed first and written together, so a refusal never
+# leaves the tree half-written. The Tauri config carries only the first
+# primary, so adding a second Mac's key (U2b) leaves it unchanged. A run
+# whose keys are already in every copy changes nothing and succeeds
+# (idempotent); --dry-run prints the diff and writes nothing.
+pending, seen = [], []
+def edit(rel, fn):
+    p = os.path.join(root, rel)
+    if not os.path.isfile(p):
+        sys.exit("%s is missing under %s: every verifier copy is written together" % (rel, root))
     s = open(p).read()
     t = fn(s)
-    if t == s and not may_stay:
-        sys.exit("no change made to %s (already done?)" % rel)
-    pending.append((p, t))
+    seen.append(rel)
+    if t != s:
+        pending.append((rel, p, s, t))
 
 def rust(s):
     a, b = s.index("// BEGIN UPDATER_KEYS"), s.index("// END UPDATER_KEYS")
@@ -103,7 +120,7 @@ pub const UPDATER_KEYS: &[TrustedKey] = &[
         key_id: "%s",
         public_key_b64: "%s",
     },
-''' % ("backup" if i == len(lines) - 1 else "primary", ids[i], lines[i]) for i in range(len(lines)))
+''' % (roles[i], ids[i], lines[i]) for i in range(len(lines)))
     return s[:a] + body + s[b:]
 
 def shell(var):
@@ -111,7 +128,7 @@ def shell(var):
         pat = re.compile(r'^%s="[^"]*"$' % re.escape(var), re.M)
         if len(pat.findall(s)) != 1:
             sys.exit("%s must be assigned exactly once" % var)
-        return pat.sub('%s="%s"' % (var, " ".join(lines)), s)
+        return pat.sub(lambda m: '%s="%s"' % (var, " ".join(lines)), s)
     return f
 
 def conf(s):
@@ -123,14 +140,67 @@ def conf(s):
     json.loads(t)
     return t
 
+# Our brands' [update] keys (crates/k2-release-keys/src/brand_keys.rs): the
+# build stops unless each of our brands lists exactly UPDATER_KEYS, in order
+# (role, key id, key). Only the list's lines change.
+BRAND_LIST = re.compile(r'(^\[update\]\nkeys = \[\n)(.*?)(^\]\n)', re.M | re.S)
+BRAND_ITEM = re.compile(r'^    \{ role = "([a-z]+)", key_id = "([0-9A-F]{16})", pubkey = "([^"]+)" \},$', re.M)
+def brand(rel):
+    def f(s):
+        if len(BRAND_LIST.findall(s)) != 1:
+            sys.exit("%s must hold one [update] table whose first line is `keys = [` and whose list ends with a `]` line" % rel)
+        body = "".join('    { role = "%s", key_id = "%s", pubkey = "%s" },\n' % (roles[i], ids[i], lines[i]) for i in range(len(lines)))
+        t = BRAND_LIST.sub(lambda m: m.group(1) + body + m.group(3), s, count=1)
+        got = BRAND_ITEM.findall(BRAND_LIST.search(t).group(2))
+        if got != list(zip(roles, ids, lines)):
+            sys.exit("%s: the [update] keys did not read back as written" % rel)
+        try:
+            import tomllib
+        except ImportError:  # python3 older than 3.11: the read-back above stands
+            tomllib = None
+        if tomllib is not None:
+            keys = tomllib.loads(t)["update"]["keys"]
+            want = [{"role": r, "key_id": k, "pubkey": l} for r, k, l in zip(roles, ids, lines)]
+            if keys != want:
+                sys.exit("%s: the [update] keys did not parse back as written" % rel)
+        return t
+    return f
+
+def our_brands():
+    p = os.path.join(root, "crates/k2-brand/src/ours.rs")
+    if os.path.isfile(p):
+        m = re.search(r'pub const OUR_IDS: &\[&str\] = &\[([^\]]*)\];', open(p).read())
+        if not m:
+            sys.exit("crates/k2-brand/src/ours.rs has no OUR_IDS")
+        return re.findall(r'"([^"]+)"', m.group(1))
+    return ["k2", "k5", "k5-preview"]
+
 edit("crates/k2-release-keys/src/lib.rs", rust)
 edit("cli/k2", shell("_DAEMON_UPDATE_PUBKEYS"))
+# cli/k2 is joined from cli/src (scripts/build-cli.sh): the part too, or the
+# next join undoes the edit.
+if os.path.isdir(os.path.join(root, "cli/src")):
+    edit("cli/src/daemon-install.sh", shell("_DAEMON_UPDATE_PUBKEYS"))
 edit("scripts/install-daemon.sh", shell("K2_DAEMON_PUBKEYS"))
-edit("src-tauri/tauri.conf.json", conf, may_stay=True)
-for p, t in pending:
+edit("src-tauri/tauri.conf.json", conf)
+if os.path.isdir(os.path.join(root, "brand")):
+    for b in our_brands():
+        rel = "brand/%s/brand.toml" % b
+        edit(rel, brand(rel))
+
+what = "%s (primary) and %s (backup)" % (" and ".join(ids[:-1]), ids[-1])
+if not pending:
+    print("already written: %s in every copy under %s (%d files); nothing to change" % (what, root, len(seen)))
+    sys.exit(0)
+if dry:
+    for rel, _, s, t in pending:
+        sys.stdout.writelines(difflib.unified_diff(s.splitlines(True), t.splitlines(True), "a/" + rel, "b/" + rel))
+    print("dry run: %d of %d copies would change for %s; nothing written" % (len(pending), len(seen), what))
+    sys.exit(0)
+for _, p, _, t in pending:
     open(p, "w").write(t)
-print("wrote %s (primary) and %s (backup) into the four verifier copies under %s"
-      % (" and ".join(ids[:-1]), ids[-1], root))
+print("wrote %s into %d of %d verifier copies under %s (%s)"
+      % (what, len(pending), len(seen), root, ", ".join(rel for rel, *_ in pending)))
 PY
 }
 
@@ -346,5 +416,5 @@ case "${1:-}" in
     generate) shift; generate "$@" ;;
     pubkeys) shift; pubkeys "$@" ;;
     drill) shift; drill "$@" ;;
-    *) die "usage: updater-key-ceremony.sh generate [--signer k2sign] | pubkeys [--root DIR] <U2-line> <U3-line> | drill <U3 key file> [--root DIR]" ;;
+    *) die "usage: updater-key-ceremony.sh generate [--signer k2sign] | pubkeys [--root DIR] [--dry-run] <U2-line> [<U2b-line>] <U3-line> | drill <U3 key file> [--root DIR]" ;;
 esac

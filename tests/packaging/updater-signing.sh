@@ -220,7 +220,13 @@ cer_refuses() { # <label> <expect> <args…>
 cer_refuses "the real U1" "retired key" "RWQFu172RhQR6QBqzmij2E9btDGhDWmpdH+ah1/M4PmuHPINUWvKLf6o" "$U3_PUB_LINE"
 cer_refuses "one key twice" "every key must be a different key" "$U2_PUB_LINE" "$U2_PUB_LINE"
 cer_refuses "garbage" "not a minisign public key" "not-a-key" "$U3_PUB_LINE"
-cer_refuses "a second identical run" "no change" "$U2_PUB_LINE" "$U3_PUB_LINE"
+cp "$SRC/crates/k2-release-keys/src/lib.rs" "$tmp/lib.before"
+if bash "$ROOT/scripts/updater-key-ceremony.sh" pubkeys --root "$SRC" "$U2_PUB_LINE" "$U3_PUB_LINE" >"$tmp/cer.out" 2>&1 \
+    && grep -q "nothing to change" "$tmp/cer.out" && cmp -s "$tmp/lib.before" "$SRC/crates/k2-release-keys/src/lib.rs"; then
+    pass "ceremony: a second identical run succeeds and changes nothing (idempotent)"
+else
+    fail "ceremony idempotent" "$(cat "$tmp/cer.out")"
+fi
 
 echo "== the U3 drill (restore the backup key, sign, check with UPDATER_KEYS' backup) =="
 CER="$ROOT/scripts/updater-key-ceremony.sh"

@@ -3,7 +3,8 @@
 // sign-in edge, or not at all. Our own hosts and every other host keep
 // today's path. Example zones only (partner.example).
 
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { brandHostsModule } from '@/test-utils/brand-hosts-module'
 
 const mem = new Map<string, string>()
 const memStorage = {
@@ -176,5 +177,75 @@ describe('loginToHost — a server of another brand', () => {
     await m.loginToHost(host('acme.partner.example'), 'pw')
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe('https://acme.partner.example/cli/auth/login')
+  })
+})
+
+// 12-09: the K5 0.47.3 app could not sign in to a K2 box at rosson.k2.dev
+// (no edge, then the cross-brand read skipped our zones, then the password
+// went to the box itself: 404 "may not be a K5 server"). In our brands a
+// label is one identity across k2.dev and k5.dev: each box signs in through
+// its own zone's edge. Run as each brand's own hosts module, in every run.
+describe('loginToHost — our zones, as each brand’s build', () => {
+  async function asBrand(brandDir: string, zones = ''): Promise<{ m: Mod; ZONE: string }> {
+    const file = brandHostsModule(brandDir)
+    vi.resetModules()
+    vi.doMock('@/lib/hosts.generated', () => import(/* @vite-ignore */ file))
+    vi.stubEnv('VITE_K2_SERVED_ZONES', zones)
+    const { ZONE } = await import('@/lib/hosts')
+    const m = await import('./connect-host')
+    m.__resetConnectHostStoreForTests()
+    return { m, ZONE }
+  }
+
+  afterEach(() => {
+    vi.doUnmock('@/lib/hosts.generated')
+    vi.resetModules()
+  })
+
+  for (const brand of ['brand/k5', 'brand/k2']) {
+    it(`${brand}: <label>.k2.dev and <label>.k5.dev each POST once to their own zone's edge, no read`, async () => {
+      const { m, ZONE } = await asBrand(brand, 'partner.example')
+      expect(ZONE).toBe(brand === 'brand/k5' ? 'k5.dev' : 'k2.dev')
+      const calls: Array<[string, RequestInit | undefined]> = []
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string, init?: RequestInit) => {
+          calls.push([url, init])
+          return fakeRes(200, OK_LOGIN)
+        }),
+      )
+      expect(await m.loginToHost(host('rosson.k2.dev'), 'pw-k2')).toEqual({ ok: true, token: 'partner-session', mustChangePassword: false })
+      expect(await m.loginToHost(host('z3thon.k5.dev'), 'pw-k5')).toEqual({ ok: true, token: 'partner-session', mustChangePassword: false })
+      expect(calls.map((c) => c[0])).toEqual(['https://rosson.app.k2.dev/cli/auth/login', 'https://z3thon.app.k5.dev/cli/auth/login'])
+      expect(JSON.parse(calls[0][1]?.body as string).password).toBe('pw-k2')
+      expect(JSON.parse(calls[1][1]?.body as string).password).toBe('pw-k5')
+    })
+  }
+
+  it('brand/k5: a 404 from the k2.dev edge is the update-both-sides copy, not "may not be a server"', async () => {
+    const { m } = await asBrand('brand/k5')
+    const { LOGIN_404_K2DEV_MESSAGE } = await import('@/lib/login-url')
+    const fetchMock = vi.fn(async () => fakeRes(404))
+    vi.stubGlobal('fetch', fetchMock)
+    const r = await m.loginToHost(host('rosson.k2.dev'), 'pw')
+    expect(r).toEqual({ ok: false, kind: 'not-found', reason: LOGIN_404_K2DEV_MESSAGE })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe('https://rosson.app.k2.dev/cli/auth/login')
+  })
+
+  it('brand/k5: nested labels and ports still sign in where they are', async () => {
+    const { m } = await asBrand('brand/k5')
+    const fetchMock = vi.fn(async () => fakeRes(200, OK_LOGIN))
+    vi.stubGlobal('fetch', fetchMock)
+    for (const [h, want] of [
+      [host('a.b.k2.dev'), 'https://a.b.k2.dev/cli/auth/login'],
+      [host('rosson.k2.dev', { port: 8443 }), 'https://rosson.k2.dev:8443/cli/auth/login'],
+      [host('app.k5.dev'), 'https://app.k5.dev/cli/auth/login'],
+    ] as const) {
+      fetchMock.mockClear()
+      await m.loginToHost(h, 'pw')
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe(want)
+    }
   })
 })

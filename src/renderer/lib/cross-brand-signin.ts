@@ -83,8 +83,9 @@ export function parseServedZones(raw: string | undefined): readonly string[] {
  *   - our zones (`OUR_ZONES` from hosts.generated.ts, the daemon's
  *     `hosts::OUR_ZONES`; k5.dev alone in a brand that isn't ours, which
  *     names nothing under k2.dev), in a build of a brand that isn't ours
- *     (in ours, our servers keep the path they have today: lib/login-url.ts,
- *     and K2/K5 apps are one family there);
+ *     (in ours, a server under any of our zones signs in through its
+ *     zone's edge by lib/login-url.ts's rule, never this read, and K2/K5
+ *     apps are one family there);
  *   - the partner zones our relays serve, from the build's private value
  *     `VITE_K2_SERVED_ZONES` (a partner's domain is never written in this
  *     public repo; the release config holds it);

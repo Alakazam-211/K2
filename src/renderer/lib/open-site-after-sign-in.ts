@@ -9,6 +9,7 @@
 import { daemonCliPost } from '@/lib/daemon-cli'
 import { DaemonHttpError } from '@/lib/daemon-http-error'
 import { APP_ZONE, ZONE } from '@/lib/hosts'
+import { SIGN_IN_ZONES, type SignInZone } from '@/lib/login-url'
 import type { ServerScope } from '@/kessel/server-scope'
 
 /** A site's label as the daemon names one: 1 to 63 of `a-z 0-9 -`. */
@@ -46,16 +47,24 @@ export function takeOpenParam(loc: Pick<Location, 'search' | 'pathname' | 'hash'
   return label
 }
 
+/** The sign-in edges a web client may be served from, with the zone of the
+ *  box behind each: in our brands every zone of ours (a label is one
+ *  identity across k2.dev and k5.dev, lib/login-url), else the brand's own. */
+const EDGES: readonly SignInZone[] = SIGN_IN_ZONES.length ? SIGN_IN_ZONES : [{ zone: ZONE, app: APP_ZONE }]
+
 /** The hosts a site's one-time link may be on, for a web client talking to
- *  `serverHost`: `<label>.<serverHost>`, and when that is the sign-in edge
- *  (`<sub>.<app zone>`), the box's own `<label>.<sub>.<zone>`. */
+ *  `serverHost`: `<label>.<serverHost>`, and when that is a sign-in edge
+ *  (`<sub>.<app zone>`), the box's own `<label>.<sub>.<zone>` in that
+ *  edge's zone. */
 export function siteHostsFor(label: string, serverHost: string): string[] {
   const host = serverHost.toLowerCase().replace(/\.$/, '')
   const hosts = [`${label}.${host}`]
-  const edge = `.${APP_ZONE}`
-  if (host.endsWith(edge)) {
+  for (const e of EDGES) {
+    const edge = `.${e.app}`
+    if (!host.endsWith(edge)) continue
     const sub = host.slice(0, -edge.length)
-    if (/^[a-z0-9-]+$/.test(sub)) hosts.push(`${label}.${sub}.${ZONE}`)
+    if (/^[a-z0-9-]+$/.test(sub)) hosts.push(`${label}.${sub}.${e.zone}`)
+    break
   }
   return hosts
 }

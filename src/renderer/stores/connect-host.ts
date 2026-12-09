@@ -884,8 +884,9 @@ export async function loginToHost(
     return { ok: false, kind: 'server', reason: 'This server has no username configured.' }
   }
   // D1/D2/D4: the ONE place the login URL is built. A hosted apex
-  // `https://<label>.k2.dev` host signs in through its first-party edge
-  // (`https://<label>.app.k2.dev`), which attests the request for the
+  // `https://<label>.<zone>` host under either of our zones (k2.dev,
+  // k5.dev; in either of our brands) signs in through that zone's
+  // first-party edge (`https://<label>.app.<zone>`), which attests the request for the
   // daemon's edge-only gate; every other host (LAN, self-host, custom
   // domain, nested label, plain http) keeps its own origin. Nothing else —
   // token use, WS, whoami, revive probes, policy/change-password — moves.

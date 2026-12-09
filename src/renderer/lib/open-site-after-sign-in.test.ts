@@ -1,6 +1,7 @@
 // Sign in, then back to a private site (0.46.20): the query carries a site's
 // name only, and the web client follows only that site's one-time link.
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { brandHostsModule } from '@/test-utils/brand-hosts-module'
 import { DaemonHttpError } from '@/lib/daemon-http-error'
 import { APP_ZONE, ZONE } from '@/lib/hosts'
 import type { ServerScope } from '@/kessel/server-scope'
@@ -71,6 +72,38 @@ describe("the site's one-time link", () => {
     ]) {
       expect(isSiteOpenLink(bad, 'docs', EDGE), bad).toBe(false)
     }
+  })
+})
+
+describe("the site's one-time link, as each brand's build", () => {
+  afterEach(() => {
+    vi.doUnmock('@/lib/hosts.generated')
+    vi.resetModules()
+  })
+
+  async function asBrand(brandDir: string): Promise<typeof import('./open-site-after-sign-in')> {
+    const file = brandHostsModule(brandDir)
+    vi.resetModules()
+    vi.doMock('@/lib/hosts.generated', () => import(/* @vite-ignore */ file))
+    return import('./open-site-after-sign-in')
+  }
+
+  for (const brand of ['brand/k5', 'brand/k2']) {
+    it(`${brand}: a web client on either zone's edge takes the box's own host in that zone`, async () => {
+      const m = await asBrand(brand)
+      expect(m.siteHostsFor('docs', 'rosson.app.k2.dev')).toEqual(['docs.rosson.app.k2.dev', 'docs.rosson.k2.dev'])
+      expect(m.siteHostsFor('docs', 'z3thon.app.k5.dev')).toEqual(['docs.z3thon.app.k5.dev', 'docs.z3thon.k5.dev'])
+      // Never the other zone's box: a label is one identity, but the link
+      // stays on the zone the client reached.
+      expect(m.isSiteOpenLink('https://docs.rosson.k5.dev/_k2/site/open?code=abc', 'docs', 'rosson.app.k2.dev')).toBe(false)
+      expect(m.siteHostsFor('docs', 'a.b.app.k2.dev')).toEqual(['docs.a.b.app.k2.dev'])
+    })
+  }
+
+  it("brand/xy (not ours): only its own edge, as before", async () => {
+    const m = await asBrand('brand/xy')
+    expect(m.siteHostsFor('docs', 'acme.app.desk.example.invalid')).toEqual(['docs.acme.app.desk.example.invalid', 'docs.acme.box.desk.example.invalid'])
+    expect(m.siteHostsFor('docs', 'rosson.app.k2.dev')).toEqual(['docs.rosson.app.k2.dev'])
   })
 })
 

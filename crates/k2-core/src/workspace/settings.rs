@@ -2075,6 +2075,20 @@ mod tests {
         )
     }
 
+    /// One `projects` column for `path`, read straight from the shared DB,
+    /// so a round-trip test checks what the setter stored. SQL NULL is
+    /// `None`; a missing row fails the test.
+    fn stored_column(path: &str, column: &str) -> Option<i64> {
+        let db = crate::db::shared();
+        let conn = db.lock();
+        conn.query_row(
+            &format!("SELECT {column} FROM projects WHERE path = ?1"),
+            rusqlite::params![path],
+            |row| row.get(0),
+        )
+        .expect("project row")
+    }
+
     /// Permission cards (0218, PRD §2.2, C8): the per-agent switch defaults
     /// off, round-trips through its own writer, fails closed for an unknown
     /// workspace, and never shows up in the workspace settings JSON.
@@ -2301,15 +2315,15 @@ mod tests {
 
         let settings = get_project_settings(&path).expect("read default");
         assert_eq!(settings["completionSoundEnabled"], true);
-        assert!(get_completion_sound_enabled(&path));
+        assert_eq!(stored_column(&path, "completion_sound_enabled"), Some(1), "default on");
 
         update_project_setting(&path, "completion_sound_enabled", "0").expect("mute");
-        assert!(!get_completion_sound_enabled(&path));
+        assert_eq!(stored_column(&path, "completion_sound_enabled"), Some(0));
         let settings = get_project_settings(&path).expect("read off");
         assert_eq!(settings["completionSoundEnabled"], false);
 
         update_project_setting(&path, "completion_sound_enabled", "1").expect("unmute");
-        assert!(get_completion_sound_enabled(&path));
+        assert_eq!(stored_column(&path, "completion_sound_enabled"), Some(1));
         let settings = get_project_settings(&path).expect("read on");
         assert_eq!(settings["completionSoundEnabled"], true);
 
@@ -2328,7 +2342,7 @@ mod tests {
 
         let settings = get_project_settings(&path).expect("read default");
         assert_eq!(settings["designModeEnabled"], true);
-        assert!(get_design_mode_enabled(&path));
+        assert_eq!(stored_column(&path, "design_mode_enabled"), Some(1), "default on");
         let row = {
             let db = crate::db::shared();
             let conn = db.lock();
@@ -2341,12 +2355,12 @@ mod tests {
         assert_eq!(row.design_mode_enabled, 1, "the projects list carries it for every client");
 
         update_project_setting(&path, "design_mode_enabled", "0").expect("off");
-        assert!(!get_design_mode_enabled(&path));
+        assert_eq!(stored_column(&path, "design_mode_enabled"), Some(0));
         let settings = get_project_settings(&path).expect("read off");
         assert_eq!(settings["designModeEnabled"], false);
 
         update_project_setting(&path, "design_mode_enabled", "1").expect("on");
-        assert!(get_design_mode_enabled(&path));
+        assert_eq!(stored_column(&path, "design_mode_enabled"), Some(1));
 
         let err = update_project_setting(&path, "design_mode_enabled", "on")
             .expect_err("non 0/1 must fail loudly");
@@ -2359,21 +2373,14 @@ mod tests {
     fn mobile_tab_enabled_defaults_auto_and_round_trips() {
         let path = unique_path("mobile-tab");
         let _pid = insert_project(&path);
-        let stored = |p: &str| -> Option<i64> {
-            let db = crate::db::shared();
-            let conn = db.lock();
-            conn.query_row("SELECT mobile_tab_enabled FROM projects WHERE path = ?1", rusqlite::params![p], |r| r.get(0))
-                .expect("row")
-        };
+        let stored = |p: &str| stored_column(p, "mobile_tab_enabled");
 
-        assert_eq!(get_mobile_tab_setting(&path), None, "default is auto");
-        assert_eq!(stored(&path), None, "auto is SQL NULL");
+        assert_eq!(stored(&path), None, "default is auto, stored as SQL NULL");
         let settings = get_project_settings(&path).expect("read default");
         assert_eq!(settings["mobileTab"], "auto");
         assert!(settings["mobileTabShown"].is_boolean(), "{settings}");
 
         update_project_setting(&path, "mobile_tab_enabled", "0").expect("off");
-        assert_eq!(get_mobile_tab_setting(&path), Some(false));
         assert_eq!(stored(&path), Some(0));
         let settings = get_project_settings(&path).expect("read off");
         assert_eq!(settings["mobileTab"], "off");
@@ -2390,11 +2397,10 @@ mod tests {
         assert_eq!(row.mobile_tab_enabled, Some(0), "the projects list carries it for every client");
 
         update_project_setting(&path, "mobile_tab_enabled", "1").expect("on");
-        assert_eq!(get_mobile_tab_setting(&path), Some(true));
+        assert_eq!(stored(&path), Some(1));
         assert_eq!(get_project_settings(&path).expect("read on")["mobileTab"], "on");
 
         update_project_setting(&path, "mobile_tab_enabled", "auto").expect("back to auto");
-        assert_eq!(get_mobile_tab_setting(&path), None);
         assert_eq!(stored(&path), None, "auto clears to NULL");
 
         for bad in ["on", "true", "", "2"] {
@@ -2402,7 +2408,7 @@ mod tests {
                 .expect_err("only 0, 1 or auto");
             assert!(err.contains("mobile_tab_enabled"), "error must name the field, got {err}");
         }
-        assert_eq!(get_mobile_tab_setting(&path), None, "a refused write changes nothing");
+        assert_eq!(stored(&path), None, "a refused write changes nothing");
     }
 
     /// The pinned Mobile tab shows only where a phone can run (M-A13), and

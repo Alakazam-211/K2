@@ -46,6 +46,10 @@
 #   K2_RELEASE_REPO         default: scripts/lib/release-repo.sh
 #   K2_SIGN_WAIT_MIN        minutes to wait for CI assets (default 60)
 #   K2_SIGN_POLL_SECS       seconds between polls for them (default 30)
+#   K2_RELEASE_KEYS_RS      keys.rs to read RELEASE_KEYS from (default the repo's; tests only)
+#   K2_BRAND_DIR            the release's brand (brand/k5 from 0.47.0): each
+#                           helper must carry its mark (0.47.3; never signed
+#                           otherwise)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -66,13 +70,17 @@ source "$ROOT/scripts/lib/wait-progress.sh"
 source "$ROOT/scripts/lib/k2-signer.sh"
 # shellcheck source=lib/root-helper-size.sh
 source "$ROOT/scripts/lib/root-helper-size.sh"
+# The brand mark gate (0.47.3): every asset carries the release brand's mark.
+# shellcheck source=lib/brand-mark-gate.sh
+source "$ROOT/scripts/lib/brand-mark-gate.sh"
+KEYS_RS="${K2_RELEASE_KEYS_RS:-$ROOT/crates/k2-root-proto/src/keys.rs}"
 
 log() { printf '[sign-root-helper] %s\n' "$*"; }
 die() { printf '[sign-root-helper] ERROR: %s\n' "$*" >&2; exit 1; }
 
 keys_in_source() {
 	# The public keys compiled into the helper/daemon (keys.rs RELEASE_KEYS).
-	sed -n '/^pub const RELEASE_KEYS/,/^];/p' "$ROOT/crates/k2-root-proto/src/keys.rs" \
+	sed -n '/^pub const RELEASE_KEYS/,/^];/p' "$KEYS_RS" \
 		| grep -o 'public_key_b64: "[^"]*"' | sed 's/public_key_b64: "\(.*\)"/\1/'
 }
 
@@ -114,6 +122,9 @@ if [ $# -gt 1 ]; then
 	VERDICT_ARCHES=",$3,"
 fi
 preflight
+# The brand every asset must carry (K5_BRAND_MARK=k5 from 0.47.0; empty for
+# K2's own older releases): scripts/lib/brand-mark-gate.sh.
+BRAND="$(k2bm_release_brand "$VERSION")" || die "can't tell which brand $VERSION's assets must carry (above) — not signing"
 
 TMP="$(mktemp -d -t k2-sign-root-helper)"
 trap 'rm -rf "$TMP"' EXIT
@@ -151,6 +162,9 @@ for ARCH in x86_64 aarch64; do
 	fi
 	if LC_ALL=C grep -a -q K2_SEW_TEST_PINS_ENABLED "$TMP/$A"; then
 		die "$A pins Sew's TEST builds (sew-test-pins or sew-test-pin-next) — refusing to sign"
+	fi
+	if [ -n "$BRAND" ]; then
+		k2bm_check "$BRAND" "$A" "$TMP/$A" || die "$A is not a $BRAND build (above) — not signing"
 	fi
 	markers="$(LC_ALL=C grep -a -o 'K2_ROOT_HELPER_BUILD v=[0-9.]* proto=[0-9]* arch=[a-z0-9_]*;' "$TMP/$A" || true)"
 	[ "$(printf '%s\n' "$markers" | grep -c .)" = 1 ] || die "$A: expected exactly one build marker, found: $markers"

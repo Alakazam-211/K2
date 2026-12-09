@@ -80,16 +80,12 @@ TARGET_DIR="${CARGO_TARGET_DIR:-target}"
 B="$TARGET_DIR/release/bundle"
 rm -rf "$B/deb" "$B/rpm" "$B/appimage"
 # The brand a release job builds (scripts/lib/compute-release.sh passes it
-# as BUILD_BRAND_DIR: K2_* names are refused in a job's env). Only one of
-# this repo's own brand folders.
-if [ -n "${BUILD_BRAND_DIR:-}" ]; then
-    case "$BUILD_BRAND_DIR" in
-        brand/[a-z0-9]*) [ -f "$ROOT/$BUILD_BRAND_DIR/brand.toml" ] && [ "${BUILD_BRAND_DIR#brand/}" = "$(basename "$BUILD_BRAND_DIR")" ] \
-            || { echo "FATAL: BUILD_BRAND_DIR=$BUILD_BRAND_DIR is not one of this repo's brand folders" >&2; exit 1; } ;;
-        *) echo "FATAL: BUILD_BRAND_DIR=$BUILD_BRAND_DIR is not one of this repo's brand folders (brand/<id>)" >&2; exit 1 ;;
-    esac
-    export K2_BRAND_DIR="$BUILD_BRAND_DIR"
-fi
+# as BUILD_BRAND_DIR, with its tree id BUILD_BRAND_TREE: K2_* names are
+# refused in a job's env). Only one of this repo's own brand folders, the
+# one at this commit (scripts/ci/brand-env.sh, shared with build-linux-bins.sh).
+# shellcheck source=scripts/ci/brand-env.sh
+source "$ROOT/scripts/ci/brand-env.sh"
+k2_ci_brand_env "$ROOT" || exit 1
 # The brand's package names, and its build overlay (none for brand k2).
 # shellcheck source=scripts/lib/linux-names.sh
 source "$ROOT/scripts/lib/linux-names.sh"
@@ -165,6 +161,10 @@ brand_pkg_check() { # <what> <unpacked root>
         grep -qx -- "$want" "$desk" \
             || { echo "FATAL: the ${BRAND_PRODUCT} $what's ${BRAND_PRODUCT}.desktop has no '$want' line" >&2; cat "$desk" >&2; return 1; }
     done
+    # Every program in the package carries this brand's mark, or none
+    # (0.47.3: a K2-marked binary never ships in a K5 package).
+    python3 -I "$ROOT/scripts/brand/check-brand-mark.py" --brand "$K2LN_BRAND_ID" --tree "$r" \
+        || { echo "FATAL: the ${BRAND_PRODUCT} $what holds a program of another brand (above)" >&2; return 1; }
     echo "  ${BRAND_PRODUCT} $what: /usr/bin/${GUI_BIN} ($(ls "$r/usr/bin" | tr '\n' ' ')), ${GUI_BIN}.png x$n, ${BRAND_PRODUCT}.desktop"
 }
 if [ "$K2LN_BRAND_ID" != k2 ]; then

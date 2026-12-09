@@ -193,4 +193,27 @@ grep -q "k2-app-engine-linux-aarch64: the release signer refused these bytes" "$
 [ -z "$(ls "$UP")" ] || fail "uploaded something after a refused verdict: $(ls "$UP")"
 ok "a refused verdict on one engine signs neither"
 
+echo "the brand mark gate (0.47.3): a K5 release signs only K5-marked engines"
+brandmark() { local m="K5_BRAND_MARK=$1"; printf '%s' "$m"; head -c $((32 - ${#m})) /dev/zero; }
+mk_elf x86_64 "$WORK/bx" "$(marker $V 1 x86_64)"; brandmark k5 >>"$WORK/bx"
+mk_elf aarch64 "$WORK/ba" "$(marker $V 1 aarch64)"; brandmark k5 >>"$WORK/ba"
+publish k2-app-engine-linux-x86_64 "$WORK/bx"
+publish k2-app-engine-linux-aarch64 "$WORK/ba"
+rm -f "$UP"/*
+K2_BRAND_DIR=brand/k5 run_sign $V >"$WORK/out" 2>&1 || fail "k5-marked engines in a k5 release: $(cat "$WORK/out")"
+[ "$(ls "$UP" | wc -l | tr -d ' ')" = 2 ] || fail "k5 engines not both signed: $(ls "$UP")"
+ok "K2_BRAND_DIR=brand/k5, both engines K5_BRAND_MARK=k5: signed"
+mk_elf aarch64 "$WORK/bk2" "$(marker $V 1 aarch64)"; brandmark k2 >>"$WORK/bk2"
+publish k2-app-engine-linux-aarch64 "$WORK/bk2"
+rm -f "$UP"/*
+K2_BRAND_DIR=brand/k5 run_sign $V >"$WORK/out" 2>&1 && fail "signed a K2-marked engine in a k5 release"
+grep -q "k2-app-engine-linux-aarch64: found K5_BRAND_MARK=k2, a k2 build (want K5_BRAND_MARK=k5)" "$WORK/out" || fail "brand refusal: $(cat "$WORK/out")"
+[ -z "$(ls "$UP")" ] || fail "uploaded something for a K2-marked engine: $(ls "$UP")"
+ok "a K2-marked engine in a k5 release: refused, nothing signed (not even the good x86_64)"
+mk_elf aarch64 "$WORK/bnone" "$(marker $V 1 aarch64)"
+publish k2-app-engine-linux-aarch64 "$WORK/bnone"
+K2_BRAND_DIR=brand/k5 run_sign $V >"$WORK/out" 2>&1 && fail "signed an unmarked engine in a k5 release"
+grep -q "found no brand mark (want K5_BRAND_MARK=k5)" "$WORK/out" || fail "no-mark refusal: $(cat "$WORK/out")"
+ok "an engine with no brand mark in a k5 release: refused"
+
 echo "sign_app_engine: $pass passed"

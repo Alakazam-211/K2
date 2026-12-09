@@ -51,7 +51,9 @@
 #   2. check the sha256, then scripts/lib/check-daemon-asset.py (ELF of the
 #      right arch, exactly one K2_DAEMON_BUILD marker for this version, no
 #      test-keys, k2-ptyd embedded), then the OAuth bake check
-#      (assert_daemon_oauth_not_placeholder);
+#      (assert_daemon_oauth_not_placeholder), then the brand mark gate
+#      (0.47.3: the daemon, k5-cli and engine carry the release's brand,
+#      K5_BRAND_MARK=k5 from 0.47.0; scripts/lib/brand-mark-gate.sh);
 #   3. sign twice (scripts/lib/sign-updater.sh, each verified against the
 #      source tree's keys): `.sig` with the retired key U1 (raw minisig,
 #      `timestamp:…\tfile:k2-daemon-linux-<arch>`, for installs older than
@@ -64,7 +66,11 @@
 #      K5_CLI_VERSION marks this version), then `.sig2` with U2 only
 #      (`…\tfile:k5-cli-linux-<arch>\tversion:<v>`; nothing older than 0.46.6
 #      fetches it, so no U1 bridge);
-# then merge the daemons into daemon-latest.json with scripts/merge-daemon-manifest.py
+# Each arch goes through 1-4 and its upload as soon as its files are there
+# (0.47.3): a compute-built x86_64 is signed and published while GitHub's
+# aarch64 leg still builds. A refusal stops that arch alone; the run ends
+# non-zero naming each arch NOT SIGNED.
+# Per arch: merge it into daemon-latest.json with scripts/merge-daemon-manifest.py
 # (the same script CI's old merge job ran: same keys and fields, plus
 # `sig2`) and upload the .sig/.sig2 files, THEN the manifest, so the
 # manifest never lists a release whose signatures aren't up yet. Finally it
@@ -88,7 +94,16 @@
 #
 # Environment:
 #   K2_RELEASE_REPO           default: scripts/lib/release-repo.sh
-#   K2_SIGN_WAIT_MIN          minutes to wait for CI assets (default 60)
+#   K2_SIGN_WAIT_MIN          minutes to wait for GitHub's files while GitHub
+#                             lists no daemon-binaries.yml run for the tag (or
+#                             can't be asked); default 240 (GitHub's aarch64
+#                             leg takes 2 h and more). While a run is going the
+#                             wait follows it, however long; it stops as soon
+#                             as the run has ended without the files
+#   K2_SIGN_POLL_SECS         seconds between looks (default 30; tests set 0)
+#   K2_BRAND_DIR              the release's brand (brand/k5 from 0.47.0): every
+#                             daemon, k5-cli and engine must carry its mark
+#                             (scripts/lib/brand-mark-gate.sh)
 #   K2_SIGN_SOURCE_DIR        the checkout whose refs/tags/v<x> is the release
 #                             commit (default: this checkout; tests use a
 #                             fixture repo)
@@ -106,10 +121,15 @@ SRC_DIR="${K2_SIGN_SOURCE_DIR:-$ROOT}"
 # shellcheck source=lib/release-repo.sh
 source "$ROOT/scripts/lib/release-repo.sh"
 REPO="${K2_RELEASE_REPO:-$K2_RELEASE_REPO_DEFAULT}"
-WAIT_MIN="${K2_SIGN_WAIT_MIN:-60}"
+WAIT_MIN="${K2_SIGN_WAIT_MIN:-240}"
+POLL_SECS="${K2_SIGN_POLL_SECS:-30}"
 ARCHES=(x86_64 aarch64)
 # shellcheck source=lib/sign-updater.sh
 source "$ROOT/scripts/lib/sign-updater.sh"
+# shellcheck source=lib/wait-progress.sh
+source "$ROOT/scripts/lib/wait-progress.sh"
+# shellcheck source=lib/brand-mark-gate.sh
+source "$ROOT/scripts/lib/brand-mark-gate.sh"
 
 log() { printf '[sign-daemon] %s\n' "$*"; }
 die() { printf '[sign-daemon] ERROR: %s\n' "$*" >&2; exit 1; }
@@ -196,6 +216,10 @@ elif [ -n "$FROM_DIR" ]; then
     [ -n "$VERDICTS" ] && [ -d "$VERDICTS" ] || die "--from-dir needs --compute-verdict <state dir> (compute_release.py's receipt checks): no provenance, no signature"
 fi
 k2u_env_guard || exit 1
+# The brand every Linux binary must carry (0.47.3; scripts/lib/brand-mark-gate.sh):
+# K2_BRAND_DIR's, from 0.47.0 on (K5). Empty for K2's own older releases.
+BRAND="$(k2bm_release_brand "$VERSION")" || die "can't tell which brand $VERSION's binaries must carry (above) — not signing"
+[ -n "$BRAND" ] && log "brand mark gate: every Linux binary must carry K5_BRAND_MARK=$BRAND"
 
 # The OAuth bake check needs the real values; take only these names from .env.
 if [ -z "${K2_GMAIL_CLIENT_ID:-}" ] && [ -f "$ROOT/.env" ]; then
@@ -219,19 +243,6 @@ trap 'rm -rf "$WORK"' EXIT
 ASSETS="$WORK/assets"
 mkdir -p "$ASSETS"
 [ -z "$OUT" ] || mkdir -p "$OUT"
-
-wait_for_github() {
-    local deadline=$(( $(date +%s) + WAIT_MIN * 60 )) names a missing
-    while :; do
-        names="$(gh release view "$TAG" -R "$REPO" --json assets -q '.assets[].name' 2>/dev/null || true)"
-        missing=""
-        for a in "$@"; do printf '%s\n' "$names" | grep -qxF "$a" || missing="$missing $a"; done
-        [ -z "$missing" ] && return 0
-        [ "$(date +%s)" -lt "$deadline" ] || die "not on $TAG within ${WAIT_MIN} min:$missing (daemon-binaries.yml)"
-        log "waiting for daemon-binaries.yml to upload:$missing"
-        sleep 30
-    done
-}
 
 # Provenance.
 TAG_COMMIT=""
@@ -313,45 +324,71 @@ sys.exit(1)
 PY
 }
 
-# 1. Fetch.
-gh_needed=()
-for ARCH in "${ARCHES[@]}"; do
-    A="k2-daemon-linux-$ARCH"
-    if [ -n "$FROM_DIR" ] && [ -f "$FROM_DIR/$A" ] && [ -f "$FROM_DIR/$A.sha256" ]; then
-        cp "$FROM_DIR/$A" "$FROM_DIR/$A.sha256" "$ASSETS/"
-        log "$A: from $FROM_DIR"
-    elif [ "$DRY" = 1 ]; then
-        die "$A (+ .sha256) not in $FROM_DIR"
-    else
-        gh_needed+=("$A" "$A.sha256")
-        log "$A: from the GitHub release $TAG"
-    fi
-    # k5-cli comes from the same build as the daemon.
-    K="k5-cli-linux-$ARCH"
-    if [ -n "$FROM_DIR" ] && [ -f "$FROM_DIR/$K" ] && [ -f "$FROM_DIR/$K.sha256" ]; then
-        cp "$FROM_DIR/$K" "$FROM_DIR/$K.sha256" "$ASSETS/"
-        log "$K: from $FROM_DIR"
-    elif [ "$DRY" = 1 ]; then
-        die "$K (+ .sha256) not in $FROM_DIR"
-    else
-        gh_needed+=("$K" "$K.sha256")
-        log "$K: from the GitHub release $TAG"
-    fi
+# 1. Where each arch's files come from: --from-dir when it has them (K2
+# Compute, after compute_release.py checked the receipts), else the GitHub
+# release (daemon-binaries.yml uploads them). gh_files_for <arch> prints the
+# release assets that arch still needs from GitHub (none in a --dry run:
+# a missing file there is fatal at once).
+gh_files_for() {
+    local arch="$1" f
+    for f in "k2-daemon-linux-$arch" "k2-daemon-linux-$arch.sha256" "k5-cli-linux-$arch" "k5-cli-linux-$arch.sha256"; do
+        if [ -n "$FROM_DIR" ] && [ -f "$FROM_DIR/$f" ]; then continue; fi
+        printf '%s\n' "$f"
+    done
     # The App engines are listed in the manifest too (their .sig comes from
     # sign-app-engine.sh); merge-daemon-manifest.py hashes them.
-    E="k2-app-engine-linux-$ARCH"
-    if [ -n "$FROM_DIR" ] && [ -f "$FROM_DIR/$E" ]; then
-        cp "$FROM_DIR/$E" "$ASSETS/"
-    elif [ "$DRY" = 0 ]; then
-        gh_needed+=("$E")
-    fi
+    f="k2-app-engine-linux-$arch"
+    if { [ -z "$FROM_DIR" ] || [ ! -f "$FROM_DIR/$f" ]; } && [ "$DRY" = 0 ]; then printf '%s\n' "$f"; fi
+}
+for ARCH in "${ARCHES[@]}"; do
+    for f in "k2-daemon-linux-$ARCH" "k5-cli-linux-$ARCH"; do
+        if [ -n "$FROM_DIR" ] && [ -f "$FROM_DIR/$f" ] && [ -f "$FROM_DIR/$f.sha256" ]; then
+            log "$f: from $FROM_DIR"
+        elif [ "$DRY" = 1 ]; then
+            die "$f (+ .sha256) not in $FROM_DIR"
+        else
+            log "$f: from the GitHub release $TAG (signed as soon as it is there)"
+        fi
+    done
 done
-if [ "${#gh_needed[@]}" -gt 0 ]; then
-    wait_for_github "${gh_needed[@]}"
-    pats=()
-    for a in "${gh_needed[@]}"; do pats+=(-p "$a"); done
-    gh release download "$TAG" -R "$REPO" "${pats[@]}" -D "$ASSETS" --clobber
-fi
+
+# fetch_arch <arch>: its files into $ASSETS.
+fetch_arch() {
+    local arch="$1" f pats=()
+    for f in "k2-daemon-linux-$arch" "k2-daemon-linux-$arch.sha256" "k5-cli-linux-$arch" "k5-cli-linux-$arch.sha256" "k2-app-engine-linux-$arch"; do
+        if [ -n "$FROM_DIR" ] && [ -f "$FROM_DIR/$f" ]; then cp "$FROM_DIR/$f" "$ASSETS/"; fi
+    done
+    while IFS= read -r f; do [ -n "$f" ] && pats+=(-p "$f"); done < <(gh_files_for "$arch")
+    if [ "${#pats[@]}" -gt 0 ]; then
+        gh release download "$TAG" -R "$REPO" "${pats[@]}" -D "$ASSETS" --clobber || die "can't download $arch's files from $TAG"
+    fi
+}
+
+# github_job: what daemon-binaries.yml is doing for this tag, so the wait
+# follows the build and not a clock (GitHub's aarch64 leg takes 2 h and
+# more): "running <id>" while a run for the tag is queued or in progress,
+# "done <id> <conclusion>" when every run for it has ended (the newest
+# first), "none" when GitHub lists none yet, "unknown" when gh can't say.
+github_job() {
+    local out
+    out="$(gh run list -R "$REPO" --workflow daemon-binaries.yml --branch "$TAG" -L 20 \
+        --json databaseId,status,conclusion 2>/dev/null)" || { echo unknown; return 0; }
+    python3 -I -c '
+import json, sys
+try:
+    runs = json.loads(sys.argv[1])
+except ValueError:
+    print("unknown"); sys.exit(0)
+if not isinstance(runs, list):
+    print("unknown"); sys.exit(0)
+if not runs:
+    print("none"); sys.exit(0)
+live = [r for r in runs if r.get("status") not in ("completed",)]
+if live:
+    print("running %s" % live[0].get("databaseId")); sys.exit(0)
+print("done %s %s" % (runs[0].get("databaseId"), runs[0].get("conclusion") or "?"))
+' "$out"
+}
 
 # 1c. K2 Compute evidence for the signing user (prd-signing-user-v1 S3b):
 # L1's and V1's node-signed receipts and the commit L1 built, from the
@@ -402,63 +439,35 @@ provenance() {
     fi
 }
 
-# 2. Check, 3. sign.
-for ARCH in "${ARCHES[@]}"; do
-    A="k2-daemon-linux-$ARCH"
-    provenance "$A"
-    python3 -I "$ROOT/scripts/lib/check-daemon-asset.py" "$ASSETS/$A" "$ARCH" "$VERSION" || die "$A failed the byte checks (above) — not signing"
-    ( # shellcheck source=require-mail-oauth-build-env.sh
-      source "$ROOT/scripts/require-mail-oauth-build-env.sh"
-      assert_daemon_oauth_not_placeholder "$ASSETS/$A" ) || die "$A: OAuth bake check failed — not signing a placeholder build"
-    K2U_SIGN_VIA="$VIA" k2u_sign u1 "$ASSETS/$A" "$A" "$VERSION" "$ASSETS/$A.sig" raw || die "$A: U1 signing failed"
-    K2U_SIGN_VIA="$VIA" k2u_sign u2 "$ASSETS/$A" "$A" "$VERSION" "$ASSETS/$A.sig2" raw || die "$A: U2 signing failed"
-    # 4. k5-cli: U2 only. check-k5-cli.py reads the version from a cli/k2
-    # shaped line; the release's version stands in for the script.
-    K="k5-cli-linux-$ARCH"
-    provenance "$K"
-    printf 'K2_CLI_VERSION="%s"\n' "$VERSION" > "$WORK/k5-version.sh"
-    python3 -I "$ROOT/scripts/lib/check-k5-cli.py" "$ASSETS/$K" "$WORK/k5-version.sh" "linux-$ARCH" || die "$K failed the byte checks (above): not signing"
-    K2U_SIGN_VIA="$VIA" k2u_sign u2 "$ASSETS/$K" "$K" "$VERSION" "$ASSETS/$K.sig2" raw || die "$K: U2 signing failed"
-done
-
-# 4. Manifest: the released one (Step 9 published it with macos-aarch64),
-# or --manifest.
+# The manifest every arch is merged into: the released one (Step 9 published
+# it with the macOS entries), or --manifest. Read once; each merge starts
+# from it with every arch signed so far, so the last merge writes exactly
+# what one merge of both arches wrote before 0.47.3.
 if [ -n "$MANIFEST" ]; then
-    cp "$MANIFEST" "$ASSETS/daemon-latest.json"
+    cp "$MANIFEST" "$WORK/daemon-latest.base.json"
 else
-    gh release download "$TAG" -R "$REPO" -p daemon-latest.json -D "$ASSETS" --clobber
+    mkdir -p "$WORK/base"
+    gh release download "$TAG" -R "$REPO" -p daemon-latest.json -D "$WORK/base" --clobber
+    mv "$WORK/base/daemon-latest.json" "$WORK/daemon-latest.base.json"
 fi
 python3 -I -c 'import json,sys; v=json.load(open(sys.argv[1])).get("version"); sys.exit(0 if v==sys.argv[2] else "daemon-latest.json is for %r, not %s" % (v, sys.argv[2]))' \
-    "$ASSETS/daemon-latest.json" "$VERSION"
-python3 -I "$ROOT/scripts/merge-daemon-manifest.py" "$ASSETS/daemon-latest.json" \
-    "https://github.com/$REPO/releases/download/$TAG" "$ASSETS"
+    "$WORK/daemon-latest.base.json" "$VERSION"
 
-if [ "$DRY" = 1 ]; then
-    for ARCH in "${ARCHES[@]}"; do cp "$ASSETS/k2-daemon-linux-$ARCH.sig" "$ASSETS/k2-daemon-linux-$ARCH.sig2" "$ASSETS/k5-cli-linux-$ARCH.sig2" "$OUT/"; done
-    cp "$ASSETS/daemon-latest.json" "$OUT/"
-    log "dry run: signatures + manifest in $OUT (nothing uploaded)"
-    exit 0
-fi
+# merge_manifest <arches,…>: $ASSETS/daemon-latest.json = the base plus those arches.
+merge_manifest() {
+    cp "$WORK/daemon-latest.base.json" "$ASSETS/daemon-latest.json"
+    python3 -I "$ROOT/scripts/merge-daemon-manifest.py" --arches "$1" "$ASSETS/daemon-latest.json" \
+        "https://github.com/$REPO/releases/download/$TAG" "$ASSETS"
+}
 
-# 5. Upload: signatures (and compute-built bytes) first, the manifest last.
-up=()
-for ARCH in "${ARCHES[@]}"; do
+# verify_published <arch>: what a 0.46.6 install sees: the published
+# manifest's entry for it, the published daemon and k5-cli (the bytes that
+# were signed) and their signatures, verified with the source tree's keys.
+verify_published() {
+    local ARCH="$1" A K CHECK="$WORK/published-$1"
     A="k2-daemon-linux-$ARCH" K="k5-cli-linux-$ARCH"
-    up+=("$ASSETS/$A.sig" "$ASSETS/$A.sig2" "$ASSETS/$K.sig2")
-    # Files that came from compute aren't on the release yet.
-    if [ -n "$FROM_DIR" ] && [ -f "$FROM_DIR/$A" ]; then up+=("$ASSETS/$A" "$ASSETS/$A.sha256"); fi
-    if [ -n "$FROM_DIR" ] && [ -f "$FROM_DIR/$K" ]; then up+=("$ASSETS/$K" "$ASSETS/$K.sha256"); fi
-done
-gh release upload "$TAG" -R "$REPO" "${up[@]}" --clobber
-gh release upload "$TAG" -R "$REPO" "$ASSETS/daemon-latest.json" --clobber
-[ -z "$OUT" ] || cp "$ASSETS"/*.sig "$ASSETS"/*.sig2 "$ASSETS/daemon-latest.json" "$OUT/"
-
-# 6. What a 0.46.6 install sees: the published manifest's sig2 for each
-# Linux daemon, downloaded, verified with the source tree's UPDATER_KEYS.
-CHECK="$WORK/published"; mkdir -p "$CHECK"
-gh release download "$TAG" -R "$REPO" -p daemon-latest.json -D "$CHECK" --clobber
-for ARCH in "${ARCHES[@]}"; do
-    A="k2-daemon-linux-$ARCH"
+    mkdir -p "$CHECK"
+    gh release download "$TAG" -R "$REPO" -p daemon-latest.json -D "$CHECK" --clobber
     python3 -I - "$CHECK/daemon-latest.json" "linux-$ARCH" "$(sha256_of "$ASSETS/$A")" "https://github.com/$REPO/releases/download/$TAG/$A.sig2" <<'PY' \
         || die "published daemon-latest.json linux-$ARCH is wrong (sha256 or sig2): no 0.46.6+ Linux install could update"
 import json, sys
@@ -478,10 +487,150 @@ PY
     # Fail closed on the bridge half too (installs on 0.46.5 or older).
     k2u_verify_u1 "$CHECK/$A" "$CHECK/$A.sig" "$A" || die "published $A.sig (U1) does not verify: installs on 0.46.5 or older could not update"
     # What install-daemon.sh fetches beside the daemon: k5-cli and its .sig2.
-    K="k5-cli-linux-$ARCH"
     gh release download "$TAG" -R "$REPO" -p "$K" -p "$K.sig2" -D "$CHECK" --clobber
     [ "$(sha256_of "$CHECK/$K")" = "$(sha256_of "$ASSETS/$K")" ] \
         || die "the published $K is not the binary that was signed (swapped after signing?): delete its .sig2 from $TAG now"
     k2u_verify_u2 "$CHECK/$K" "$CHECK/$K.sig2" "$K" "$VERSION" || die "published $K.sig2 does not verify with UPDATER_KEYS: install-daemon.sh refuses this release"
+}
+
+# sign_arch <arch> <arches signed so far, comma separated, this one last>:
+# fetch, 2. check, 3. sign, then (not --dry) upload this arch's signatures
+# (and compute-built bytes), THEN the manifest with every arch signed so
+# far, and check what was published. Runs in a subshell per arch: a
+# refusal (die) stops that arch alone.
+sign_arch() {
+    local ARCH="$1" done_arches="$2" A K E up=()
+    A="k2-daemon-linux-$ARCH" K="k5-cli-linux-$ARCH" E="k2-app-engine-linux-$ARCH"
+    fetch_arch "$ARCH"
+    provenance "$A"
+    python3 -I "$ROOT/scripts/lib/check-daemon-asset.py" "$ASSETS/$A" "$ARCH" "$VERSION" || die "$A failed the byte checks (above) — not signing"
+    ( # shellcheck source=require-mail-oauth-build-env.sh
+      source "$ROOT/scripts/require-mail-oauth-build-env.sh"
+      assert_daemon_oauth_not_placeholder "$ASSETS/$A" ) || die "$A: OAuth bake check failed — not signing a placeholder build"
+    # 4. k5-cli: U2 only. check-k5-cli.py reads the version from a cli/k2
+    # shaped line; the release's version stands in for the script.
+    provenance "$K"
+    printf 'K2_CLI_VERSION="%s"\n' "$VERSION" > "$WORK/k5-version-$ARCH.sh"
+    python3 -I "$ROOT/scripts/lib/check-k5-cli.py" "$ASSETS/$K" "$WORK/k5-version-$ARCH.sh" "linux-$ARCH" || die "$K failed the byte checks (above): not signing"
+    # The brand mark gate (0.47.3): the daemon, k5-cli and the engine the
+    # manifest lists carry this release's brand alone, before any key signs.
+    if [ -n "$BRAND" ]; then
+        local marked=("$ASSETS/$A" "$ASSETS/$K")
+        [ -f "$ASSETS/$E" ] && marked+=("$ASSETS/$E")
+        k2bm_check "$BRAND" "linux-$ARCH" "${marked[@]}" || die "linux-$ARCH: not every binary is brand $BRAND (above) — not signing"
+    fi
+    K2U_SIGN_VIA="$VIA" k2u_sign u1 "$ASSETS/$A" "$A" "$VERSION" "$ASSETS/$A.sig" raw || die "$A: U1 signing failed"
+    K2U_SIGN_VIA="$VIA" k2u_sign u2 "$ASSETS/$A" "$A" "$VERSION" "$ASSETS/$A.sig2" raw || die "$A: U2 signing failed"
+    K2U_SIGN_VIA="$VIA" k2u_sign u2 "$ASSETS/$K" "$K" "$VERSION" "$ASSETS/$K.sig2" raw || die "$K: U2 signing failed"
+    [ "$DRY" = 1 ] && return 0
+    # 5. Upload: signatures (and compute-built bytes) first, the manifest last.
+    up=("$ASSETS/$A.sig" "$ASSETS/$A.sig2" "$ASSETS/$K.sig2")
+    # Files that came from compute aren't on the release yet.
+    if [ -n "$FROM_DIR" ] && [ -f "$FROM_DIR/$A" ]; then up+=("$ASSETS/$A" "$ASSETS/$A.sha256"); fi
+    if [ -n "$FROM_DIR" ] && [ -f "$FROM_DIR/$K" ]; then up+=("$ASSETS/$K" "$ASSETS/$K.sha256"); fi
+    gh release upload "$TAG" -R "$REPO" "${up[@]}" --clobber || die "linux-$ARCH: uploading its signatures failed"
+    merge_manifest "$done_arches" || die "linux-$ARCH: merging daemon-latest.json failed"
+    gh release upload "$TAG" -R "$REPO" "$ASSETS/daemon-latest.json" --clobber || die "linux-$ARCH: uploading daemon-latest.json failed"
+    # 6. What a 0.46.6 install sees, for this arch.
+    verify_published "$ARCH"
+    log "linux-$ARCH: signed (U1 + U2, k5-cli U2), published in daemon-latest.json, and the published files check out"
+}
+
+# 2.–6., each arch as soon as its files are there (0.47.3): a compute-built
+# x86_64 signs at once while GitHub's aarch64 leg is still building, and
+# the wait follows daemon-binaries.yml (github_job), not a clock: it waits
+# as long as a run for the tag is going, stops as soon as that run has ended
+# without the files, and stops after K2_SIGN_WAIT_MIN only when GitHub
+# lists no run (or can't be asked).
+PENDING=("${ARCHES[@]}") SIGNED=() FAILED=() WHY=() DONE_LIST=""
+DEADLINE=$(( $(date +%s) + WAIT_MIN * 60 ))
+while [ "${#PENDING[@]}" -gt 0 ]; do
+    names="" asked=0 still=() landed=0
+    for ARCH in "${PENDING[@]}"; do
+        missing=""
+        while IFS= read -r f; do
+            [ -n "$f" ] || continue
+            if [ "$asked" = 0 ]; then
+                names="$(gh release view "$TAG" -R "$REPO" --json assets -q '.assets[].name' 2>/dev/null || true)"
+                asked=1
+            fi
+            printf '%s\n' "$names" | grep -qxF "$f" || missing="$missing $f"
+        done < <(gh_files_for "$ARCH")
+        if [ -n "$missing" ]; then
+            still+=("$ARCH")
+            continue
+        fi
+        landed=1
+        k2_wait_done
+        # Its own subshell, errexit on (an `if ( … )` would turn it off):
+        # a refusal stops this arch only.
+        set +e
+        ( set -e; sign_arch "$ARCH" "${DONE_LIST:+$DONE_LIST,}$ARCH" )
+        rc=$?
+        set -e
+        if [ "$rc" = 0 ]; then
+            SIGNED+=("$ARCH") DONE_LIST="${DONE_LIST:+$DONE_LIST,}$ARCH"
+        else
+            FAILED+=("$ARCH") WHY+=("its checks or signing failed (above)")
+        fi
+    done
+    PENDING=(${still[@]+"${still[@]}"})
+    [ "${#PENDING[@]}" -gt 0 ] || break
+    [ "$landed" = 1 ] && continue
+    job="$(github_job)"
+    case "$job" in
+        done\ *)
+            # One last look: a run uploads before it ends.
+            names="$(gh release view "$TAG" -R "$REPO" --json assets -q '.assets[].name' 2>/dev/null || true)"
+            gone=1
+            for ARCH in "${PENDING[@]}"; do
+                while IFS= read -r f; do
+                    [ -n "$f" ] || continue
+                    printf '%s\n' "$names" | grep -qxF "$f" || { gone=0; break; }
+                done < <(gh_files_for "$ARCH")
+                [ "$gone" = 1 ] || break
+            done
+            [ "$gone" = 1 ] && continue
+            k2_wait_done
+            read -r _ run_id run_end <<<"$job"
+            for ARCH in "${PENDING[@]}"; do
+                FAILED+=("$ARCH") WHY+=("daemon-binaries.yml's run $run_id for $TAG ended ($run_end) without uploading its files")
+            done
+            PENDING=()
+            break ;;
+    esac
+    # While the run for the tag is going, the wait follows it (GitHub ends a
+    # job at its own timeout); the clock only stops a wait GitHub can't explain.
+    if [ "${job%% *}" != running ] && [ "$(date +%s)" -ge "$DEADLINE" ]; then
+        k2_wait_done
+        for ARCH in "${PENDING[@]}"; do
+            FAILED+=("$ARCH") WHY+=("its files were not on $TAG within ${WAIT_MIN} min (daemon-binaries.yml: $job)")
+        done
+        PENDING=()
+        break
+    fi
+    k2_wait_tick "[sign-daemon] waiting for daemon-binaries.yml ($job) to upload ${PENDING[*]}…"
+    sleep "$POLL_SECS"
 done
-log "done: $TAG Linux daemons signed (U1 + U2) and k5-cli (U2); daemon-latest.json lists the daemons; the published binaries are the signed ones and their signatures verify"
+
+if [ "$DRY" = 1 ] && [ "${#FAILED[@]}" -eq 0 ]; then
+    merge_manifest "$DONE_LIST"
+    for ARCH in "${ARCHES[@]}"; do cp "$ASSETS/k2-daemon-linux-$ARCH.sig" "$ASSETS/k2-daemon-linux-$ARCH.sig2" "$ASSETS/k5-cli-linux-$ARCH.sig2" "$OUT/"; done
+    cp "$ASSETS/daemon-latest.json" "$OUT/"
+    log "dry run: signatures + manifest in $OUT (nothing uploaded)"
+    exit 0
+fi
+# Not --dry: what was signed and published, also in --out. (--dry with a
+# refusal leaves nothing there.)
+if [ -n "$OUT" ] && [ "$DRY" = 0 ] && [ "${#SIGNED[@]}" -gt 0 ]; then
+    for ARCH in "${SIGNED[@]}"; do cp "$ASSETS/k2-daemon-linux-$ARCH.sig" "$ASSETS/k2-daemon-linux-$ARCH.sig2" "$ASSETS/k5-cli-linux-$ARCH.sig2" "$OUT/"; done
+    cp "$ASSETS/daemon-latest.json" "$OUT/"
+fi
+if [ "${#FAILED[@]}" -gt 0 ]; then
+    for i in "${!FAILED[@]}"; do
+        printf '[sign-daemon] ✗✗ linux-%s NOT SIGNED: %s\n' "${FAILED[$i]}" "${WHY[$i]}" >&2
+    done
+    [ "${#SIGNED[@]}" -gt 0 ] && log "signed and published: ${SIGNED[*]} (daemon-latest.json lists only those)"
+    die "$TAG: linux ${FAILED[*]} NOT SIGNED — fix the cause, then re-run: bash scripts/sign-daemon.sh $VERSION (with the same --from-dir/--compute-verdict)"
+fi
+log "done: $TAG Linux daemons signed (U1 + U2) and k5-cli (U2), each arch as it landed; daemon-latest.json lists the daemons; the published binaries are the signed ones and their signatures verify"

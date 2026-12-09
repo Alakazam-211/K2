@@ -103,7 +103,7 @@ POLICY_KEYS = {
     "compute_argv_aarch64", "compute_needs_aarch64", "compute_dual_names_aarch64",
     "compute_aarch64_zig_sha256", "compute_aarch64_zigbuild_sha256", "require", "require_attest",
     "mac_apps", "k5_assets.u1", "k5_assets.u2", "k5_windows_assets", "mac_apps_x64", "mac_apps_handover",
-    "successor_app",
+    "successor_app", "compute_brand_dirs",
     "ac.enabled", "ac.subject_o", "ac.issuer_prefix", "ac.endpoint", "ac.account", "ac.profile", "ac.tenant",
     "ac.client", "ac.tsa", "ac.max_per_role", "ac.pinned.frpc", "ac.pinned.nsis_plugins",
 }
@@ -116,9 +116,12 @@ POLICY_KEYS = {
 # a policy from before it signs no Intel file.
 # mac_apps_handover (0.47.0): the Mac apps that carry the handover's
 # receiver, <name> Handover.app; a policy from before it lets no app carry one.
+# compute_brand_dirs (0.47.3): the brand folders a compute build's plan may
+# name (BUILD_BRAND_DIR); a policy from before it takes only plans without a
+# brand, which build brand k2 (and a K5 release refuses those).
 POLICY_DEFAULTS = {"require": "biometric device", "require_attest": "production",
                    "mac_apps": "K2:dev.k2.app", "k5_assets.u1": "", "k5_assets.u2": "", "k5_windows_assets": "",
-                   "mac_apps_x64": "", "mac_apps_handover": "", "successor_app": ""}
+                   "mac_apps_x64": "", "mac_apps_handover": "", "successor_app": "", "compute_brand_dirs": ""}
 LINUX_DAEMONS = {"k2-daemon-linux-x86_64": "x86_64", "k2-daemon-linux-aarch64": "aarch64"}
 # The k5 command's program (crates/k5-cli), installed beside the Linux daemon
 # in /usr/bin by install-daemon.sh as root: signed with the same U2 key, from
@@ -668,6 +671,13 @@ def load_policy(ctx):
     for k in ("compute_aarch64_zig_sha256", "compute_aarch64_zigbuild_sha256"):
         if not FP_RE.match(pol[k]):
             raise Refused("policy: %s must be a sha256 (64 lowercase hex)" % k)
+    brand_dirs = pol["compute_brand_dirs"].split()
+    for i, b in enumerate(brand_dirs):
+        if not BRAND_DIR_RE.match(b) or b == "brand/k2":
+            raise Refused("policy: compute_brand_dirs entry %r is not brand/<id> (brand k2 is a plan without a "
+                          "brand folder)" % b)
+        if b in brand_dirs[:i]:
+            raise Refused("policy: compute_brand_dirs lists %s twice" % b)
     # A web-bundle manifest: one of the names k2sign checks, U2 only (the
     # relays trust the update keys, never U1), never a Windows or compute asset.
     for k in ("assets.u1", "assets.u2", "windows_assets", "compute_assets"):
@@ -2100,8 +2110,12 @@ def pe_evidence(asset, path):
 #   itself (S3b review H1): it must hash to the receipt's plan_digest and
 #   ship nothing that changes the build (no --with, src_path, cwd, --cache,
 #   extra packages; the release needs exactly, rust at the tag's pin; env
-#   exactly BUILD_COMMIT/BUILD_TREE; the OAuth values only as the expected
-#   vault secret names). A secret job never touches a node's shared caches
+#   exactly BUILD_COMMIT/BUILD_TREE, plus BUILD_BRAND_DIR/BUILD_BRAND_TREE for
+#   a folder the policy's compute_brand_dirs lists, whose tree id must be the
+#   one GitHub has at the tag (0.47.3); the OAuth values only as the expected
+#   vault secret names). Every job builds the same brand; when the approval
+#   names K5's Mac app the brand must be k5, and a signed file must carry
+#   that brand's mark (0.47.0-0.47.2's Linux files were K2-marked). A secret job never touches a node's shared caches
 #   (no warm target, its own CARGO_HOME and sccache), so warmth must be
 #   "private" (H2) and the rustc that ran must be the pin. The plan must be
 #   exclusive: k2-node starts it only on an idle node and starts nothing
@@ -2131,8 +2145,16 @@ NODE_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 COMPUTE_NODE_ENV = {"HOME", "PATH", "CARGO_HOME", "RUSTUP_HOME", "CARGO_TARGET_DIR", "SCCACHE_DIR", "TMPDIR",
                     "LANG", "CI", "USER", "LOGNAME", "SHELL", "RUSTUP_TOOLCHAIN"}
 JOB_CACHE_ENV = "K2_JOB_CACHE"
-# The --env a release build job carries: exactly these two, set to what it built.
-COMPUTE_PLAN_ENV = ("BUILD_COMMIT", "BUILD_TREE")
+# The --env a release build job carries: BUILD_COMMIT and BUILD_TREE, set to
+# what it built, and (0.47.3, compute-release.sh k2cr_brand_args) the brand
+# it builds: BUILD_BRAND_DIR, a folder the policy's compute_brand_dirs lists,
+# with BUILD_BRAND_TREE, that folder's git tree id, which must be the one
+# GitHub has at the tag (check_brand_tree): a plan can't name a brand folder
+# that differs from the tagged one. Both or neither; neither = brand k2.
+COMPUTE_PLAN_ENV = ("BUILD_COMMIT", "BUILD_TREE", "BUILD_BRAND_DIR", "BUILD_BRAND_TREE")
+COMPUTE_BRAND_ENV = ("BUILD_BRAND_DIR", "BUILD_BRAND_TREE")
+BRAND_DIR_RE = re.compile(r"^brand/[a-z0-9][a-z0-9-]{0,15}$")
+GIT_ID_RE = re.compile(r"^[0-9a-f]{40}$")
 # Every field k2-node-proto frames.rs Plan has (a test keeps the two equal).
 # A field the signer doesn't know may change the build: refused.
 PLAN_KEYS = {"job_id", "node_id", "workspace_id", "workspace_label", "requested_by", "argv", "env", "cwd", "limits",
@@ -2328,7 +2350,8 @@ def rust_pin_at(ctx, pol, version, t):
 
 def check_plan(label, plan, rc, pol, argv, want_needs):
     """The job's plan (H1): what it is (its digest), and that nothing in it
-    changes the build beyond the release's own inputs."""
+    changes the build beyond the release's own inputs. Returns the brand it
+    builds, (BUILD_BRAND_DIR, BUILD_BRAND_TREE), or None for brand k2."""
     if not isinstance(plan, dict):
         raise Refused("%s: the evidence has no job plan (k2 compute receipt from a K2 with the S3b plan field)" % label)
     unknown = sorted(set(plan) - PLAN_KEYS)
@@ -2371,11 +2394,24 @@ def check_plan(label, plan, rc, pol, argv, want_needs):
     if not isinstance(src, dict) or src.get("commit") != rsrc.get("commit") or src.get("dirty") is not None:
         raise Refused("%s: the plan's source is not the commit the receipt ran, clean" % label)
     want_env = {"BUILD_COMMIT": rsrc.get("commit"), "BUILD_TREE": rsrc.get("tree")}
-    if plan.get("env") != want_env:
-        got = plan.get("env") if isinstance(plan.get("env"), dict) else {}
-        extra = sorted(set(got) - set(COMPUTE_PLAN_ENV))
-        if extra:
-            raise Refused("%s: the plan sets env the release build doesn't: %s" % (label, ", ".join(extra[:5])))
+    got = plan.get("env") if isinstance(plan.get("env"), dict) else {}
+    extra = sorted(set(got) - set(COMPUTE_PLAN_ENV))
+    if extra:
+        raise Refused("%s: the plan sets env the release build doesn't: %s" % (label, ", ".join(extra[:5])))
+    brand = None
+    named = [k for k in COMPUTE_BRAND_ENV if k in got]
+    if named:
+        if len(named) != len(COMPUTE_BRAND_ENV):
+            raise Refused("%s: the plan names %s alone: a brand folder comes with its tree id "
+                          "(BUILD_BRAND_DIR and BUILD_BRAND_TREE)" % (label, named[0]))
+        bdir, btree = got["BUILD_BRAND_DIR"], got["BUILD_BRAND_TREE"]
+        if not isinstance(bdir, str) or bdir not in pol["compute_brand_dirs"].split():
+            raise Refused("%s: the plan builds brand folder %r, which the policy's compute_brand_dirs (%s) doesn't list"
+                          % (label, bdir, pol["compute_brand_dirs"] or "none"))
+        if not isinstance(btree, str) or not GIT_ID_RE.match(btree):
+            raise Refused("%s: the plan's BUILD_BRAND_TREE %r is not a git tree id" % (label, btree))
+        brand = (bdir, btree)
+    if {k: v for k, v in got.items() if k not in COMPUTE_BRAND_ENV} != want_env:
         raise Refused("%s: the plan's BUILD_COMMIT/BUILD_TREE are not the commit and tree it ran" % label)
     needs = plan.get("needs") or []
     if not isinstance(needs, list) or sorted(needs) != sorted(want_needs) or len(set(needs)) != len(needs):
@@ -2395,6 +2431,36 @@ def check_plan(label, plan, rc, pol, argv, want_needs):
                       "placeholder build shares the node's caches and never ships" % (label, ", ".join(sorted(req - set(sec)))))
     if not set(sec) <= req | opt:
         raise Refused("%s: the job got vault secrets the release build doesn't use: %s" % (label, ", ".join(sorted(set(sec) - req - opt))))
+    return brand
+
+
+def check_brand_tree(ctx, pol, version, t, bdir, btree):
+    """The brand folder a plan names is the tagged one: GitHub's tree id for
+    <bdir> at the tag commit t (read by the signer, never from the caller's
+    checkout) must be the plan's BUILD_BRAND_TREE."""
+    parent, name = bdir.rsplit("/", 1)
+    j = gh_api(ctx, pol, "/repos/%s/contents/%s?ref=%s" % (pol["repo"], parent, t),
+               missing="v%s has no %s folder on GitHub" % (version, parent))
+    if not isinstance(j, list):
+        raise Refused("GitHub's %s at v%s is not a folder" % (parent, version))
+    hits = [e for e in j if isinstance(e, dict) and e.get("name") == name]
+    if len(hits) != 1 or hits[0].get("type") != "dir":
+        raise Refused("v%s has no %s folder on GitHub: the plan builds a brand the tag doesn't have" % (version, bdir))
+    if hits[0].get("sha") != btree:
+        raise Refused("the plan builds %s at tree %s…, but v%s's %s is %s…: not the tagged brand folder"
+                      % (bdir, btree[:12], version, bdir, str(hits[0].get("sha"))[:12]))
+
+
+def session_brand(pol, session):
+    """The brand a release's Linux builds must be, from the approval: "k5"
+    when it names K5's Mac app (K5.app.tar.gz or its Intel bundle), else
+    None (no requirement: a K2 release, or no session)."""
+    if session is None:
+        return None
+    apps = mac_apps(pol)
+    if any(apps.get(a, {}).get("id") == K5_APP_ID for a in session.get("assets") or []):
+        return HANDOVER_MARK
+    return None
 
 
 def check_cross_build_info(label, bundle, arts, pol):
@@ -2483,7 +2549,7 @@ def compute_check(ctx, pol, version, session, bundle, d, asset=None, path=None, 
         not_before = now - int(pol["compute_receipt_max_hours"]) * 3600
         since = "the last %s hours" % pol["compute_receipt_max_hours"]
     oldest = now - int(pol["compute_receipt_max_hours"]) * 3600
-    seen, out = {}, {}
+    seen, out, brands = {}, {}, {}
     for label, body, sig, plan in compute_bundle_receipts(bundle):
         _, _, argv_key, needs_key, _ = COMPUTE_PAIRS[label_arch[label]]
         argv = pol[argv_key].split()
@@ -2550,7 +2616,7 @@ def compute_check(ctx, pol, version, session, bundle, d, asset=None, path=None, 
         rustc = (rc.get("tools_used") or {}).get("rustc")
         if rustc != pin:
             raise Refused("%s: the job's rustc was %s, the tag pins %s" % (label, rustc, pin))
-        check_plan(label, plan, rc, pol, argv, want_needs)
+        brands[label] = check_plan(label, plan, rc, pol, argv, want_needs)
         rid = hashlib.sha256(body.encode()).hexdigest()
         seen[label] = (rc, receipt_artifacts(label, rc), name)
         out[label] = {"job": rc.get("job_id"), "node": name, "node_fp": fp, "receipt": rid,
@@ -2578,9 +2644,26 @@ def compute_check(ctx, pol, version, session, bundle, d, asset=None, path=None, 
             if a1[k]["sha256"] != av[k]["sha256"] or a1[k]["bytes"] != av[k]["bytes"]:
                 raise Refused("%s mismatch: %s differs between %s on %s (%s…) and %s on %s (%s…)"
                               % (vlab, n, lab, n1, a1[k]["sha256"][:12], vlab, nv, av[k]["sha256"][:12]))
+    # One brand for every job (H2, 0.47.3), the tagged folder, and the one
+    # the approved release is: a K5 release's Linux files are K5's.
+    if len(set(brands.values())) != 1:
+        raise Refused("the jobs build different brands (%s): one release, one brand"
+                      % "; ".join("%s %s" % (k, v[0] if v else "brand k2") for k, v in sorted(brands.items())))
+    brand = brands["L1"]
+    if brand is not None and not rehearse:
+        check_brand_tree(ctx, pol, version, t, brand[0], brand[1])
+    brand_id = brand[0].rsplit("/", 1)[1] if brand else "k2"
+    want_brand = session_brand(pol, session)
+    if want_brand is not None and brand_id != want_brand:
+        raise Refused("this release is %s (its approval names %s's Mac app), but the compute builds are brand %s "
+                      "(%s): their Linux binaries would carry K5_BRAND_MARK=%s. Build them with "
+                      "K2_BRAND_DIR=brand/%s (compute-release.sh sends BUILD_BRAND_DIR)"
+                      % (want_brand.upper(), want_brand.upper(), brand_id,
+                         "BUILD_BRAND_DIR=%s" % brand[0] if brand else "no BUILD_BRAND_DIR", brand_id, want_brand))
     l1 = seen["L1"][0]
     summary = {"tag_commit": t, "tree": t_tree, "base": base, "built_commit": l1["src"]["commit"], "rust": pin,
-               "arches": arches, "jobs": out}
+               "arches": arches, "jobs": out,
+               "brand": {"id": brand_id, "dir": brand[0], "tree": brand[1]} if brand else None}
     if asset is not None:
         arch = LINUX_BUILT.get(asset)
         if arch not in arches:
@@ -2593,6 +2676,14 @@ def compute_check(ctx, pol, version, session, bundle, d, asset=None, path=None, 
         sha = sha256_file(path)
         if a1[k]["sha256"] != sha or a1[k]["bytes"] != os.path.getsize(path):
             raise Refused("%s: these bytes (%s…) are not %s's signed artifact (%s…)" % (asset, sha[:12], lab, a1[k]["sha256"][:12]))
+        # A plan that names a brand: the file carries that brand's mark (the
+        # build checked it too; scripts/brand/check-brand-mark.py).
+        if brand is not None:
+            with open(path, "rb") as f:
+                mark = find_mark_in(f.read())
+            if mark != brand_id:
+                raise Refused("%s carries %s, but its build was brand %s (%s): not signing"
+                              % (asset, "K5_BRAND_MARK=%s" % mark if mark else "no brand mark", brand_id, brand[0]))
     return summary
 
 
@@ -2741,7 +2832,9 @@ def verb_compute_pins(ctx, args):
     print(json.dumps({"controller": controller,
                       "nodes": sorted(({"name": n, "fp": fp} for fp, (n, _) in nodes.items()), key=lambda x: x["name"]),
                       "aarch64_cross": {"zig_tarball_sha256": pol["compute_aarch64_zig_sha256"],
-                                        "cargo_zigbuild_crate_sha256": pol["compute_aarch64_zigbuild_sha256"]}},
+                                        "cargo_zigbuild_crate_sha256": pol["compute_aarch64_zigbuild_sha256"]},
+                      # The brand folders a compute build may name (release.sh's pre-flight).
+                      "brand_dirs": pol["compute_brand_dirs"].split()},
                      sort_keys=True))
 
 

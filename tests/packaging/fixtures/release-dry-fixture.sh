@@ -157,6 +157,15 @@ cat > scripts/lib/wait-progress.sh <<'EOF'
 k2_wait_tick() { :; }
 k2_wait_done() { :; }
 EOF
+# The brand mark gate (Step 5, Step 9a): logs what it was asked to check
+# (the fixture's binaries are stand-ins without marks; the gate itself is
+# tested by tests/packaging/brand-mark-gate.sh).
+cat > scripts/lib/brand-mark-gate.sh <<'EOF'
+K2BM_FROM="0.47.0"
+k2bm_release_brand() { echo "brand-mark-gate release_brand $1" >> "$T_LOG/ran.log"; printf 'k5\n'; }
+k2bm_check_tree() { echo "brand-mark-gate tree $*" >> "$T_LOG/ran.log"; }
+k2bm_release_gate() { echo "brand-mark-gate release $*" >> "$T_LOG/ran.log"; }
+EOF
 cat > scripts/lib/linux-sums-step.sh <<'EOF'
 k2_linux_sums_step() { echo "k2_linux_sums_step $*" >> "$T_LOG/forbidden.log"; }
 EOF
@@ -183,7 +192,7 @@ k2u_k2sign() {
         # The signer's policy as k2sign status reports it: Windows code
         # signing (ac.enabled) off, so Step 1.55 doesn't ask for ac-selfcheck.
         status) echo "{\"version\": \"$2\", \"session\": null, \"ac_enabled\": false}" ;;
-        compute-pins) echo '{"controller": "c0ffee00c0ffee00c0ffee00", "nodes": [{"name": "t-l1"}, {"name": "t-v1"}]}' ;;
+        compute-pins) echo '{"controller": "c0ffee00c0ffee00c0ffee00", "nodes": [{"name": "t-l1"}, {"name": "t-v1"}], "brand_dirs": ["brand/k5"]}' ;;
         compute-rehearse) cat > "$T_LOG/rehearse.in"; echo '{"ok": true, "rehearsal": true}' ;;
         *) echo "k2sign $*" >> "$T_LOG/forbidden.log"; return 1 ;;
     esac

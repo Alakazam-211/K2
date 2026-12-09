@@ -50,6 +50,9 @@ source "$ROOT/scripts/lib/wait-progress.sh"
 # The release signer's verdict (--verdict).
 # shellcheck source=lib/k2-signer.sh
 source "$ROOT/scripts/lib/k2-signer.sh"
+# The brand mark gate (0.47.3): every asset carries the release brand's mark.
+# shellcheck source=lib/brand-mark-gate.sh
+source "$ROOT/scripts/lib/brand-mark-gate.sh"
 KEYS_RS="${K2_RELEASE_KEYS_RS:-$ROOT/crates/k2-root-proto/src/keys.rs}"
 ASSETS=(k2-app-engine-linux-x86_64 k2-app-engine-linux-aarch64)
 
@@ -135,6 +138,9 @@ if [ $# -gt 1 ]; then
 	VERDICT_ARCHES=",$3,"
 fi
 preflight
+# The brand every asset must carry (K5_BRAND_MARK=k5 from 0.47.0; empty for
+# K2's own older releases): scripts/lib/brand-mark-gate.sh.
+BRAND="$(k2bm_release_brand "$VERSION")" || die "can't tell which brand $VERSION's assets must carry (above) — not signing"
 
 TMP="$(mktemp -d -t k2-sign-app-engine.XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
@@ -171,6 +177,9 @@ for A in "${ASSETS[@]}"; do
 	[ -n "$want" ] && [ "$want" = "$got" ] || die "$A: sha256 differs from the published .sha256 ($got vs $want)"
 	p="$(check_asset "$TMP/$A" "$ARCH" "$VERSION")"
 	PROTOS+=("$p")
+	if [ -n "$BRAND" ]; then
+		k2bm_check "$BRAND" "$A" "$TMP/$A" || die "$A is not a $BRAND build (above) — nothing signed"
+	fi
 	if [ "linux" = linux ] && [[ "$VERDICT_ARCHES" == *",$ARCH,"* ]]; then
 		k2s_verdict "$A" "$VERSION" "$TMP/$A" || die "$A: the release signer refused these bytes (above): not the compute build it checked — not signing"
 		log "$A: the release signer's verdict: the bytes its checked evidence lists"

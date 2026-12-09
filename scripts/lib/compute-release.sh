@@ -148,6 +148,12 @@
 #                                        sha256 of VITE_K2_SERVED_ZONES
 #                                        (BUILD_SERVED_ZONES_SHA256)
 #   K2_BIN                   k2          the CLI (tests stub it)
+#   K2_BRAND_DIR             (brand/k2)  the release's brand folder: EVERY job
+#                                        (L1, V1, L2, V2, L3) builds it, sent
+#                                        as BUILD_BRAND_DIR + BUILD_BRAND_TREE
+#                                        (its git tree id at the commit; the
+#                                        signing user checks it against the
+#                                        tag's). k2cr_brand_args
 
 K2CR_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 K2CR_PY="$K2CR_LIB_DIR/../ci/compute_release.py"
@@ -221,17 +227,14 @@ k2cr_submit() {
         --artifact 'dist/*' --needs "$needs" --mem "$mem" --queue-timeout "${K2_COMPUTE_QUEUE_TIMEOUT:-2h}" --retries 1
         --env "BUILD_COMMIT=$K2CR_COMMIT" --env "BUILD_TREE=$K2CR_TREE")
     [ -n "${K2_COMPUTE_WORKSPACE:-}" ] && args+=(--workspace "$K2_COMPUTE_WORKSPACE")
-    # The brand the release builds (0.47.0: brand/k5), as BUILD_BRAND_DIR
-    # (K2_* names are refused in --env; build-linux-app.sh maps it back).
-    # Brand k2 passes nothing: its jobs are exactly as before. Only the app
-    # job (L3, unsigned packages) for now: the signer accepts a daemon
-    # build's plan with exactly BUILD_COMMIT and BUILD_TREE
-    # (k2sign.py COMPUTE_PLAN_ENV), so the K5 daemon builds need the signer
-    # to take the brand (bound by its folder's hash) first: H2.
-    case "${K2_BRAND_DIR:-}" in
-        ""|brand/k2|brand/k2/) ;;
-        *) [ "$kind" = linux-app ] && args+=(--env "BUILD_BRAND_DIR=${K2_BRAND_DIR%/}") ;;
-    esac
+    # The brand the release builds (0.47.0: brand/k5), for EVERY job (H2,
+    # 0.47.3: L1, V1, L2, V2 and L3; 0.47.0-0.47.2 sent it to L3 only, so
+    # every Linux binary shipped K2-marked): k2cr_brand_args.
+    local -a brand_args=()
+    local brand_out
+    brand_out="$(k2cr_brand_args)" || { echo "  ✗ $label: no brand for the job (above); nothing was submitted" >&2; return 1; }
+    while IFS= read -r t; do [ -n "$t" ] && brand_args+=("$t"); done <<< "$brand_out"
+    args+=(${brand_args[@]+"${brand_args[@]}"})
     case "${K2_COMPUTE_CPUS:-8}" in
         default) ;;
         *) args+=(--cpus "${K2_COMPUTE_CPUS:-8}") ;;
@@ -300,6 +303,84 @@ k2cr_submit() {
     argv_json="$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1:]))' "$@")"
     printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$label" "$job" "$node" "$kind" "$arch" "$argv_json" >> "$K2CR_STATE/jobs.tsv"
     echo "  $label → job ${job:0:8} on $node ($kind $arch)"
+}
+
+# The release's brand as a job's --env lines (K2_* names are refused in
+# --env; scripts/ci/brand-env.sh maps them back): BUILD_BRAND_DIR, the
+# folder (brand/<id>), and BUILD_BRAND_TREE, its git tree id at K2CR_COMMIT.
+# The build refuses a folder whose tree differs, and the signing user
+# signs only when the tree is the one GitHub has at the tag (k2sign.py
+# COMPUTE_BRAND_ENV), so a plan can't name a brand folder that differs
+# from the tagged one. Brand k2 prints nothing: its jobs are exactly as
+# before (and the signer takes a plan without a brand as brand k2).
+k2cr_brand_args() {
+    local dir="${K2_BRAND_DIR:-}" top tree
+    dir="${dir%/}"
+    case "$dir" in
+        /*)
+            top="$(git rev-parse --show-toplevel 2>/dev/null)" || top=""
+            [ -n "$top" ] && case "$dir" in "$top"/*) dir="${dir#"$top"/}" ;; esac ;;
+    esac
+    case "$dir" in
+        ""|brand/k2) return 0 ;;
+        brand/[a-z0-9]*) ;;
+        *) echo "  ✗ K2_BRAND_DIR=$K2_BRAND_DIR: a release job builds one of this repo's brand folders (brand/<id>)" >&2; return 1 ;;
+    esac
+    [[ "${dir#brand/}" =~ ^[a-z0-9][a-z0-9-]*$ ]] \
+        || { echo "  ✗ K2_BRAND_DIR=$K2_BRAND_DIR: a release job builds one of this repo's brand folders (brand/<id>)" >&2; return 1; }
+    tree="$(git rev-parse --verify --quiet "${K2CR_COMMIT}:$dir")" \
+        || { echo "  ✗ $dir is not a folder at ${K2CR_COMMIT:0:12}: no brand to build" >&2; return 1; }
+    [ "$(git cat-file -t "$tree" 2>/dev/null)" = tree ] \
+        || { echo "  ✗ $dir at ${K2CR_COMMIT:0:12} is not a folder" >&2; return 1; }
+    printf '%s\n' --env "BUILD_BRAND_DIR=$dir" --env "BUILD_BRAND_TREE=$tree"
+}
+
+# k2cr_pins_report <pins json>: every node whose receipt the signing user
+# must check (L1 and V1; L2 and V2 when aarch64 is on compute) that it has
+# NOT pinned, all at once, with the exact root ceremony per node
+# (docs/release/updater-key-ceremony.md "K2 Compute builds (S3b)", steps 3,
+# 5 and 6). release.sh's pre-flight prints it before any build, so one run
+# names every missing pin (the per-arch check stops at the first arch).
+# 0 = every one is pinned; 1 = the list above (or pins JSON it can't read).
+k2cr_pins_report() {
+    local pins="$1" l2="" v2=""
+    if k2cr_arm_on; then l2="$(k2cr_arm_node)" v2="$(k2cr_arm_verify_node)"; fi
+    python3 -I - "$pins" "$(k2cr_x86_node)" "$(k2cr_verify_node)" "$l2" "$v2" <<'PY'
+import json, sys
+try:
+    p = json.loads(sys.argv[1])
+except ValueError:
+    print("  ✗ the signing user's compute-pins answer is not JSON", file=sys.stderr)
+    sys.exit(1)
+pinned = {n.get("name") for n in p.get("nodes") or [] if isinstance(n, dict)}
+roles = [(lab, n) for lab, n in zip(("L1", "V1", "L2", "V2"), sys.argv[2:6]) if n]
+missing = []
+for lab, n in roles:
+    if n not in pinned and n not in [m for _, m in missing]:
+        missing.append((lab, n))
+if not p.get("controller"):
+    print("  ✗ the signing user pins no controller: sudo /usr/local/libexec/k2sign/k2sign-admin pin-compute-controller "
+          "<this Mac's fingerprint, read on a node> \"$HOME/.k2/tunnel-key.pem\"", file=sys.stderr)
+if not missing:
+    if p.get("controller"):
+        print("  Signing user: every release node is pinned (%s)." % ", ".join("%s %s" % r for r in roles))
+        sys.exit(0)
+    sys.exit(1)
+print("  ✗ the signing user (_k2sign) has NOT pinned %d release node(s): %s. Until each is pinned it refuses"
+      % (len(missing), ", ".join("%s (%s)" % (n, lab) for lab, n in missing)), file=sys.stderr)
+print("    their builds, and Linux falls back to GitHub. Root ceremony, once per node "
+      "(docs/release/updater-key-ceremony.md, K2 Compute builds (S3b), steps 3, 5, 6):", file=sys.stderr)
+for lab, n in missing:
+    print("    %s (%s):" % (n, lab), file=sys.stderr)
+    print("      node_fp: at %s's own console (never from this Mac): python3 -c 'import json; "
+          "print(json.load(open(\"/var/lib/k2node/run/status.json\"))[\"node_fp\"])'" % n, file=sys.stderr)
+    print("      pem:     from a shadow run's receipt (bash scripts/lib/compute-release.sh --shadow-only <sha>): "
+          "python3 -c 'import json,sys; sys.stdout.write(json.load(open(sys.argv[1]))[\"node_public_key_pem\"])' "
+          "~/k2-release-audit/shadow-<sha12>/compute/%s/receipt.json > ~/k2-pins/%s.pem" % (lab, n), file=sys.stderr)
+    print("      sudo /usr/local/libexec/k2sign/k2sign-admin pin-compute-node %s \"$HOME/k2-pins/%s.pem\" <%s's node_fp>"
+          % (n, n, n), file=sys.stderr)
+sys.exit(1)
+PY
 }
 
 # The vault names secret mode sends (see K2_COMPUTE_OAUTH_SECRETS).

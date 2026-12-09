@@ -706,17 +706,23 @@ k2_compute_signer_check() {
     fi
     # aarch64: the signer must check the cross toolchain hashes, and pin
     # the same ones as this checkout (scripts/ci/cross-pins.sh).
-    local zig="" zb=""
+    local zig="" zb="" bdir=""
+    # The brand folder every compute job builds (0.47.3): the signer's
+    # policy must list it (compute_brand_dirs), or it refuses the daemons.
+    case "${K2_BRAND_DIR:-}" in ""|brand/k2|brand/k2/) ;; *) bdir="${K2_BRAND_DIR%/}" ;; esac
     if [ "$arch" = aarch64 ]; then
         zig="$(sed -n 's/^K2_CROSS_ZIG_SHA256_X86_64="\([0-9a-f]*\)"$/\1/p' "$PROJECT_DIR/scripts/ci/cross-pins.sh" 2>/dev/null)"
         zb="$(sed -n 's/^K2_CROSS_ZIGBUILD_CRATE_SHA256="\([0-9a-f]*\)"$/\1/p' "$PROJECT_DIR/scripts/ci/cross-pins.sh" 2>/dev/null)"
     fi
-    python3 -I - "$pins" "$l1" "$v1" "$lab" "$vlab" "$arch" "$zig" "$zb" <<'PY'
+    python3 -I - "$pins" "$l1" "$v1" "$lab" "$vlab" "$arch" "$zig" "$zb" "$bdir" <<'PY'
 import json, os, sys
 p, l1, v1, lab, vlab = json.loads(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]
-arch, zig, zb = sys.argv[6], sys.argv[7], sys.argv[8]
+arch, zig, zb, bdir = sys.argv[6], sys.argv[7], sys.argv[8], sys.argv[9]
 names = {n["name"] for n in p.get("nodes") or []}
 bad = []
+if bdir and bdir not in (p.get("brand_dirs") or []):
+    bad.append("the signing user doesn't take compute builds of %s (its compute_brand_dirs: %s): re-run "
+               "sudo bash scripts/k2sign/install.sh from this commit" % (bdir, " ".join(p.get("brand_dirs") or []) or "none"))
 if arch == "aarch64":
     cross = p.get("aarch64_cross")
     if not isinstance(cross, dict):
@@ -935,6 +941,13 @@ k2_linux_builds_preflight() {
     if k2_compute_on && k2_ci_client; then
         k2_ci_client_preflight
     elif [ "$K2_LINUX_BUILDS" = "compute" ]; then
+        # Every release node the signing user hasn't pinned, all at once and
+        # with the root ceremony per node, before any build (the per-arch
+        # checks below decide; this one only names them).
+        if [ "$K2_SIGNER" = k2sign ]; then
+            local _pins
+            if _pins="$(k2u_compute_pins 2>/dev/null)"; then k2cr_pins_report "$_pins" || true; fi
+        fi
         if ! k2_compute_ready x86_64 2>"$err"; then
             cat "$err" >&2
             k2_compute_fallback all "not ready for compute builds: $(grep -m1 -E 'ERROR|✗|- ' "$err" | sed 's/^ *//')"
@@ -1869,6 +1882,16 @@ _rt_step 5 "Update bundle (tar.gz) + its signatures"
 echo ""
 echo "Step 5: Creating and signing update bundle..."
 cd "$PROJECT_DIR"
+# The brand mark gate (0.47.3; scripts/lib/brand-mark-gate.sh): every program
+# in the app carries this release's brand mark (or none) before the update
+# key signs the bundle. Fails the release, never warns.
+# shellcheck source=scripts/lib/brand-mark-gate.sh
+source "$PROJECT_DIR/scripts/lib/brand-mark-gate.sh"
+K2BM_BRAND="$(k2bm_release_brand "$VERSION")" || exit 1
+if [ -n "$K2BM_BRAND" ]; then
+    k2bm_check_tree "$K2BM_BRAND" "${K2RN_APP}" "target/release/bundle/macos/${K2RN_APP}" \
+        || { echo "FATAL: ${K2RN_APP} holds a program of another brand (above): the update bundle is NOT SIGNED" >&2; exit 1; }
+fi
 COPYFILE_DISABLE=1 tar -czf "target/release/bundle/macos/${K2RN_APP_TARBALL}" \
     -C "target/release/bundle/macos" "$K2RN_APP"
 # k2-ptyd (P59): the desktop update installs this bundle; it must carry the
@@ -2536,6 +2559,45 @@ if k2dry_on; then
     echo "  [dry] what Step 9 would upload:"
     k2dry_release_assets_check "${ASSETS[@]}" || true
 fi
+# ── Step 9a (end): the brand mark gate, before the tag and any upload ──
+# Every binary this release ships carries its brand's mark alone (0.47.3:
+# 0.47.0-0.47.2 shipped K2-marked Linux binaries in K5 releases): the Mac
+# apps with their nested helpers, the standalone macOS daemons and k2-node,
+# and every staged Linux build (the daemons and k5-cli go up at Step 10.5,
+# the rest at Step 9). The sign-* scripts check again before they sign.
+# Fails the release (nothing tagged, nothing uploaded); never warns.
+k2_brand_mark_gate() {
+    local brand apps=() files=() f
+    # shellcheck source=scripts/lib/brand-mark-gate.sh
+    source "$PROJECT_DIR/scripts/lib/brand-mark-gate.sh"
+    brand="$(k2bm_release_brand "$VERSION")" || return 1
+    if [ -z "$brand" ]; then
+        echo "  brand mark gate: $VERSION is K2 below $K2BM_FROM (marks predate it): not checked."
+        return 0
+    fi
+    apps=("target/release/bundle/macos/${K2RN_APP}")
+    files=("$DIST_DIR/${MAC_ASSET}" "$DIST_DIR/${NODE_MAC_ASSET}")
+    if [ "${K2RN_MAC_X64:-0}" = 1 ]; then
+        apps+=("$(k2_intel_app)")
+        files+=("$DIST_DIR/${MAC_X64_ASSET}" "$DIST_DIR/${NODE_MAC_X64_ASSET}")
+    fi
+    if [ "$K2_LINUX_BUILDS" = compute ] && [ -f "$DIST_DIR/.compute-staged" ]; then
+        while IFS= read -r f; do
+            case "$f" in
+                k2-daemon-linux-x86_64|k2-daemon-linux-aarch64|k5-cli-linux-x86_64|k5-cli-linux-aarch64|\
+                k2-node-linux-x86_64|k2-node-linux-aarch64|k2-root-helper-linux-x86_64|k2-root-helper-linux-aarch64|\
+                k2-app-engine-linux-x86_64|k2-app-engine-linux-aarch64) files+=("$DIST_DIR/$f") ;;
+            esac
+        done < "$DIST_DIR/.compute-staged"
+    fi
+    echo "  brand mark gate: ${#apps[@]} app(s) and ${#files[@]} standalone binaries must all be $brand..."
+    k2bm_release_gate "$brand" "${apps[@]}" -- "${files[@]}"
+}
+if ! k2_brand_mark_gate; then
+    echo "FATAL: the brand mark gate refused this release (above): nothing was tagged, signed for Linux or uploaded." >&2
+    exit 1
+fi
+
 # ── Step 8.9: Commit + push the version bump, then create + push the tag ──
 k2dry_step 8.9 "Release commit, tree check, push + tag"
 _rt_step 8.9 "Release commit, tree check, push + tag"

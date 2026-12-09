@@ -126,11 +126,20 @@ compute_aarch64_zigbuild_sha256 = 0b0c2fe7d5f1a782047272e3fc1cd44214c450776bbde5
 # The artifact globs the plan collects (compute-release.sh --artifact).
 compute_artifacts = dist/*
 # The OAuth values come only from the vault, as these names (secret mode).
-# The plan's env is exactly BUILD_COMMIT and BUILD_TREE. A job without these
+# The plan's env is exactly BUILD_COMMIT and BUILD_TREE (plus the brand
+# below, compute_brand_dirs). A job without these
 # secrets (env or placeholder mode) is refused: it isn't a secret job, so
 # it may share the node's warm target, CARGO_HOME and sccache.
 compute_secret_env = BUILD_GMAIL_CLIENT_ID BUILD_GMAIL_CLIENT_SECRET
 compute_secret_env_optional = BUILD_MICROSOFT_CLIENT_ID
+# The brand folders a compute build's plan may name (0.47.3; 0.47.0-0.47.2's
+# Linux binaries were all K2-marked because no job set the brand). The plan
+# names one as BUILD_BRAND_DIR with BUILD_BRAND_TREE, its git tree id, and
+# the signer signs only when that id is the folder's at the tag on GitHub,
+# every job names the same one, a release whose approval names K5's Mac app
+# builds brand/k5, and the signed file carries that brand's mark. A plan
+# without them builds brand k2 (no K5 release takes it).
+compute_brand_dirs = brand/k5
 # TODO (tracked, not built): the OAuth client IDs are public values, but the
 # vault serves them by name, so whoever can edit the vault entry can swap
 # the client baked into the daemon. Pin their sha256 here and have the

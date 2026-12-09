@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 """Merge the Linux daemon AND App engine builds into daemon-latest.json.
 
-Usage: merge-daemon-manifest.py <manifest.json> <release-download-base> <asset-dir>
+Usage: merge-daemon-manifest.py [--arches x86_64[,aarch64]] <manifest.json> <release-download-base> <asset-dir>
+
+--arches (0.47.3): merge only these arches' daemon and engine entries
+(sign-daemon.sh signs and publishes each arch as soon as its files land);
+default both. Merging the arches one after the other into the same base
+gives exactly what one merge of both gives.
 
 Run on z3mbpZ by scripts/sign-daemon.sh after it signs the Linux daemons
 (0.46.6, SS1; CI's merge job is gone), for GitHub and K2 Compute builds
@@ -46,17 +51,25 @@ def entry(base, assets, name):
 
 
 def main(argv):
+    arches = ARCHES
+    if len(argv) > 1 and argv[1] == "--arches":
+        if len(argv) < 3:
+            sys.exit(__doc__)
+        arches = tuple(a for a in ARCHES if a in argv[2].split(","))
+        if not arches or sorted(set(argv[2].split(","))) != sorted(arches):
+            sys.exit("--arches takes x86_64 and/or aarch64, comma separated (got %r)" % argv[2])
+        argv = argv[:1] + argv[3:]
     if len(argv) != 4:
         sys.exit(__doc__)
     manifest_path, base, assets = argv[1], argv[2].rstrip("/"), argv[3]
     with open(manifest_path) as f:
         m = json.load(f)
     arts = m.setdefault("artifacts", {})
-    for arch in ARCHES:
+    for arch in arches:
         e = entry(base, assets, f"k2-daemon-linux-{arch}")
         e["sig2"] = f"{e['url']}.sig2"
         arts[f"linux-{arch}"] = e
-    for arch in ARCHES:
+    for arch in arches:
         name = f"k2-app-engine-linux-{arch}"
         if os.path.isfile(os.path.join(assets, name)):
             arts[name] = entry(base, assets, name)

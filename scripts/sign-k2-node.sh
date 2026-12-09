@@ -52,6 +52,9 @@ source "$ROOT/scripts/lib/wait-progress.sh"
 # The release signer's verdict (--verdict).
 # shellcheck source=lib/k2-signer.sh
 source "$ROOT/scripts/lib/k2-signer.sh"
+# The brand mark gate (0.47.3): every asset carries the release brand's mark.
+# shellcheck source=lib/brand-mark-gate.sh
+source "$ROOT/scripts/lib/brand-mark-gate.sh"
 KEYS_RS="${K2_RELEASE_KEYS_RS:-$ROOT/crates/k2-root-proto/src/keys.rs}"
 # The macOS Developer ID team (release.sh SIGNING_IDENTITY; k2-node
 # admin/update.rs APPLE_TEAM_ID).
@@ -195,6 +198,9 @@ if [ "${K2_K2NODE_ASSETS_ONLY:-0}" = 1 ]; then
 	exit 0
 fi
 preflight
+# The brand every asset must carry (K5_BRAND_MARK=k5 from 0.47.0; empty for
+# K2's own older releases): scripts/lib/brand-mark-gate.sh.
+BRAND="$(k2bm_release_brand "$VERSION")" || die "can't tell which brand $VERSION's assets must carry (above) — not signing"
 
 TMP="$(mktemp -d -t k2-sign-k2-node.XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
@@ -229,6 +235,9 @@ for A in "${ASSETS[@]}"; do
 	got="$(shasum -a 256 "$TMP/$A" | awk '{print $1}')"
 	[ -n "$want" ] && [ "$want" = "$got" ] || die "$A: sha256 differs from the published .sha256 ($got vs $want)"
 	PROTO="$(check_asset "$TMP/$A" "$OS" "$ARCH" "$VERSION")"
+	if [ -n "$BRAND" ]; then
+		k2bm_check "$BRAND" "$A" "$TMP/$A" || die "$A is not a $BRAND build (above) — not signing"
+	fi
 	[ "$OS" = macos ] && check_codesign "$TMP/$A" "$A"
 	COMMENT="file:$A version:$VERSION protocol:$PROTO"
 	log "signing $A ($COMMENT)"

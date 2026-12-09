@@ -17,7 +17,7 @@
 #                                 points the k2 and k5 links at it)
 #   <each>.sha256                 ("<sha256>  <name>", sha256sum format)
 #   build-info.json               version, commit, tree, toolchain, glibc,
-#                                 OAuth mode, every file's sha256 + bytes
+#                                 OAuth mode, brand, every file's sha256 + bytes
 #
 # UNSIGNED, always: the updater key and the root-helper key never leave
 # z3mbpZ (release.sh signs after it fetched and checked these).
@@ -37,6 +37,15 @@
 # Job inputs are plain env names: K2 Compute refuses any K2_* name in
 # --env (env_k2_reserved), so a node job passes BUILD_* and this script
 # maps them.
+#
+# Brand (0.47.3; 0.47.0–0.47.2's Linux binaries were all K2-marked):
+#   BUILD_BRAND_DIR (brand/<id>) → K2_BRAND_DIR, with BUILD_BRAND_TREE the
+#   folder's git tree id at this commit (refused when it differs; the
+#   signing user binds the same id to the tag): scripts/ci/brand-env.sh.
+#   Neither: K2_BRAND_DIR as given, else brand k2. Every file built here
+#   must carry that brand's mark alone (scripts/brand/check-brand-mark.py,
+#   the root helper too) or nothing leaves the node; build-info.json
+#   records the brand ("brand": id, dir, tree).
 #
 # Mail OAuth (the Gmail/Microsoft client values the daemon compiles in):
 #   K2_GMAIL_CLIENT_ID / K2_GMAIL_CLIENT_SECRET set (or, from a compute
@@ -125,6 +134,13 @@ source "$ROOT/scripts/ci/repro-build-env.sh"
 source "$ROOT/scripts/lib/build-paths.sh"
 # shellcheck source=scripts/lib/root-helper-size.sh
 source "$ROOT/scripts/lib/root-helper-size.sh"
+# shellcheck source=scripts/ci/brand-env.sh
+source "$ROOT/scripts/ci/brand-env.sh"
+
+# The brand every crate builds as (BUILD_BRAND_DIR → K2_BRAND_DIR), before
+# anything is built.
+k2_ci_brand_env "$ROOT" || exit 1
+echo "  brand: $K2CB_BRAND_ID${K2CB_BRAND_DIR:+ ($K2CB_BRAND_DIR${K2CB_BRAND_TREE:+, tree $K2CB_BRAND_TREE})}"
 
 # From a compute job: BUILD_* → the K2_* names option_env! reads.
 for v in GMAIL_CLIENT_ID GMAIL_CLIENT_SECRET MICROSOFT_CLIENT_ID; do
@@ -266,6 +282,11 @@ python3 -I scripts/lib/check-k5-cli.py "$OUT/$K5CLI" cli/k2 "linux-$ARCH"
 if [ "$OAUTH_MODE" = "baked" ]; then
     assert_daemon_oauth_not_placeholder "$OUT/$DAEMON"
 fi
+# Every file carries this build's brand mark alone (0.47.0–0.47.2 shipped
+# K2-marked Linux binaries in K5 releases): the root helper too.
+python3 -I scripts/brand/check-brand-mark.py --brand "$K2CB_BRAND_ID" \
+    "$OUT/$DAEMON" "$OUT/$NODE" "$OUT/$HELPER" "$OUT/$ENGINE" "$OUT/$K5CLI" \
+    || { echo "FATAL: not every Linux binary carries K5_BRAND_MARK=$K2CB_BRAND_ID (above)" >&2; exit 1; }
 # No file holds this node's home or the job user's name (the path maps).
 k2_assert_no_build_paths "$OUT/$DAEMON" "$OUT/$NODE" "$OUT/$HELPER" "$OUT/$ENGINE" "$OUT/$K5CLI"
 file "$OUT/$DAEMON" "$OUT/$NODE" "$OUT/$HELPER" "$OUT/$ENGINE" "$OUT/$K5CLI"
@@ -293,6 +314,7 @@ K2_BI_PTYD="$PTYD_SHA" K2_BI_EXPORT="$EXPORT_SHA" K2_BI_DESKD="$DESKD_SHA" \
 K2_BI_CROSS="$CROSS" K2_BI_HOST="$HOST_ARCH" K2_BI_ZIG_V="$ZIG_V" K2_BI_ZIGBUILD_V="$ZIGBUILD_V" \
 K2_BI_ZIG_SHA="${K2_CROSS_ZIG_TARBALL_SHA256:-}" K2_BI_ZIGBUILD_SHA="${K2_CROSS_ZIGBUILD_CRATE_SHA256:-}" \
 K2_BI_FILES="$DAEMON $NODE $HELPER $ENGINE $K5CLI" \
+K2_BI_BRAND_ID="$K2CB_BRAND_ID" K2_BI_BRAND_DIR="${K2CB_BRAND_DIR:-brand/k2}" K2_BI_BRAND_TREE="$K2CB_BRAND_TREE" \
 python3 - <<'PY'
 import hashlib, json, os
 out = os.environ["K2_BI_OUT"]
@@ -316,6 +338,10 @@ info = {
     "cargo": os.environ["K2_BI_CARGO"],
     "glibc": os.environ["K2_BI_GLIBC"],
     "files": files,
+    # The brand every file was built as and carries (BUILD_BRAND_DIR; tree:
+    # BUILD_BRAND_TREE when the plan named one, else null).
+    "brand": {"id": os.environ["K2_BI_BRAND_ID"], "dir": os.environ["K2_BI_BRAND_DIR"],
+              "tree": os.environ["K2_BI_BRAND_TREE"] or None},
 }
 # The cross toolchain's pinned hashes (the signing user checks them for an
 # aarch64 daemon from compute); null for a native build.
@@ -333,7 +359,7 @@ if os.environ["K2_BI_CROSS"] == "1":
         if not v:
             raise SystemExit("FATAL: build-info: cross %s is empty" % k)
 json.dump(info, open(os.path.join(out, "build-info.json"), "w"), indent=2, sort_keys=True)
-print(json.dumps({k: info[k] for k in ("version", "arch", "commit", "oauth")}))
+print(json.dumps({k: info[k] for k in ("version", "arch", "commit", "oauth", "brand")}))
 PY
 ls -la "$OUT"
 echo "build-linux-bins: $ARCH done (unsigned; sign on z3mbpZ)."

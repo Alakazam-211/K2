@@ -55,7 +55,18 @@ case "$1 $2" in
         [ -n "${STUB_SECRETS:-}" ] && printf '%s\tUpdated 2026-10-01\n' $STUB_SECRETS
         exit 0 ;;
     "release view")
-        tag="$3"; ls "$STUB_REL/$tag" 2>/dev/null; exit 0 ;;
+        tag="$3"
+        # STUB_ARRIVE_AFTER_VIEWS=<n>:<dir>: <dir>'s files land on the n-th look.
+        if [ -n "${STUB_ARRIVE_AFTER_VIEWS:-}" ]; then
+            n=$(( $(cat "$STUB_REL/.views" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$STUB_REL/.views"
+            [ "$n" -ge "${STUB_ARRIVE_AFTER_VIEWS%%:*}" ] && cp "${STUB_ARRIVE_AFTER_VIEWS#*:}"/* "$STUB_REL/$tag/"
+        fi
+        ls "$STUB_REL/$tag" 2>/dev/null; exit 0 ;;
+    "run list")
+        # daemon-binaries.yml's runs for the tag: $STUB_RUNS (JSON), else gh fails.
+        printf 'RUNLIST\n' >> "$STUB_GH_LOG"
+        [ -n "${STUB_RUNS:-}" ] || { echo "HTTP 403: Resource not accessible" >&2; exit 1; }
+        printf '%s\n' "$STUB_RUNS"; exit 0 ;;
     "release download")
         tag="$3"; shift 3; dir="."; pats=()
         while [ $# -gt 0 ]; do
@@ -69,10 +80,17 @@ case "$1 $2" in
     "release upload")
         tag="$3"; shift 3
         while [ $# -gt 0 ]; do
-            case "$1" in -R|--repo) shift 2 ;; --clobber) shift ;; *) cp "$1" "$STUB_REL/$tag/"; printf 'UPLOAD %s\n' "$(basename "$1")" >> "$STUB_GH_LOG"; shift ;; esac
+            case "$1" in -R|--repo) shift 2 ;; --clobber) shift ;; *) cp "$1" "$STUB_REL/$tag/"; printf 'UPLOAD %s\n' "$(basename "$1")" >> "$STUB_GH_LOG"
+                # STUB_ARRIVE_ON_UPLOAD=<name>:<dir>: <dir>'s files land when <name> goes up.
+                if [ -n "${STUB_ARRIVE_ON_UPLOAD:-}" ] && [ "$(basename "$1")" = "${STUB_ARRIVE_ON_UPLOAD%%:*}" ]; then
+                    cp "${STUB_ARRIVE_ON_UPLOAD#*:}"/* "$STUB_REL/$tag/"; printf 'ARRIVED %s\n' "${STUB_ARRIVE_ON_UPLOAD#*:}" >> "$STUB_GH_LOG"
+                fi
+                shift ;; esac
         done
-        # A swap right after the manifest goes up (the post-publish check).
-        if [ -n "${STUB_SWAP_AFTER_MANIFEST:-}" ] && [ -f "$STUB_REL/$tag/daemon-latest.json" ]; then
+        # A swap right after the manifest that lists the file's arch goes up
+        # (the post-publish check; sign-daemon.sh publishes one arch at a time).
+        if [ -n "${STUB_SWAP_AFTER_MANIFEST:-}" ] && [ -f "$STUB_REL/$tag/daemon-latest.json" ] \
+            && grep -q "\"linux-${STUB_SWAP_AFTER_MANIFEST##*-linux-}\"" "$STUB_REL/$tag/daemon-latest.json"; then
             printf 'swapped' >> "$STUB_REL/$tag/$STUB_SWAP_AFTER_MANIFEST"
         fi
         exit 0 ;;
@@ -432,6 +450,10 @@ if "two-markers" in flags:
     body += b"\0" + marker
 if "testkeys" in flags:
     body += b"\0K2_SEW_TEST_PINS_ENABLED"
+for f in flags:
+    if f.startswith("mark="):
+        m = b"K5_BRAND_MARK=" + f[5:].encode()
+        body += b"\0" + m + b"\0" * (32 - len(m))
 if "testbuild" in flags:
     body += b"\0K2_DAEMON_TEST_BUILD_ENABLED"
 if "no-oauth" not in flags:
@@ -450,6 +472,9 @@ h = bytearray(64)
 h[0:4] = b"\x7fELF"; h[4] = 2; h[5] = 1; h[6] = 1
 struct.pack_into("<H", h, 18, {"x86_64": 62, "aarch64": 183}[arch])
 body = bytes(h) + os.urandom(2048) + b"K5_CLI_VERSION=" + version.encode() + b"\0"
+if len(sys.argv) > 4:  # a brand mark (the 4th argument), as the binary holds it
+    m = b"K5_BRAND_MARK=" + sys.argv[4].encode()
+    body += m + b"\0" * (32 - len(m))
 open(out, "wb").write(body)
 open(out + ".sha256", "w").write("%s  %s\n" % (hashlib.sha256(body).hexdigest(), os.path.basename(out)))
 PY
@@ -708,8 +733,12 @@ fresh_rel; rm -f "$STUB_REL/v$V/k2-daemon-linux-x86_64" "$STUB_REL/v$V/k2-daemon
 if K2_SIGN_WAIT_MIN=1 bash "$ROOT/scripts/sign-daemon.sh" "$V" --from-dir "$tmp/comp-dist" --compute-verdict "$tmp/comp-v-other" >"$tmp/cp.out" 2>&1; then
     fail "compute: verdict for another tree" "signed"
 else
-    grep -q "k2-daemon-linux-x86_64: no ok compute verdict" "$tmp/cp.out" && ! grep -q '^UPLOAD .*\.sig' "$STUB_GH_LOG" \
-        && pass "compute: a verdict for another tree is refused (no signature uploaded)" || fail "compute other tree" "$(tail -4 "$tmp/cp.out")"
+    # Each arch stands alone (0.47.3): x86_64 is refused and nothing of it
+    # goes up; GitHub's attested aarch64 is still signed and published.
+    grep -q "k2-daemon-linux-x86_64: no ok compute verdict" "$tmp/cp.out" && ! grep -q '^UPLOAD k2-daemon-linux-x86_64' "$STUB_GH_LOG" \
+        && ! grep -q '^UPLOAD k5-cli-linux-x86_64' "$STUB_GH_LOG" && grep -q "linux-x86_64 NOT SIGNED" "$tmp/cp.out" \
+        && grep -q '^UPLOAD k2-daemon-linux-aarch64.sig2$' "$STUB_GH_LOG" \
+        && pass "compute: a verdict for another tree refuses x86_64 (nothing of it uploaded, NOT SIGNED said); aarch64 still signs" || fail "compute other tree" "$(tail -4 "$tmp/cp.out")"
 fi
 fresh_rel; rm -f "$STUB_REL/v$V/k2-daemon-linux-x86_64" "$STUB_REL/v$V/k2-daemon-linux-x86_64.sha256" "$STUB_REL/v$V/k5-cli-linux-x86_64" "$STUB_REL/v$V/k5-cli-linux-x86_64.sha256"
 if K2_SIGN_WAIT_MIN=1 bash "$ROOT/scripts/sign-daemon.sh" "$V" --from-dir "$tmp/comp-dist" --compute-verdict "$tmp/comp-v-good" >"$tmp/cp.out" 2>&1; then
@@ -721,6 +750,114 @@ if K2_SIGN_WAIT_MIN=1 bash "$ROOT/scripts/sign-daemon.sh" "$V" --from-dir "$tmp/
         || fail "compute path" "$(tail -8 "$tmp/cp.out"; cat "$STUB_GH_LOG")"
 else
     fail "compute path" "$(tail -20 "$tmp/cp.out")"
+fi
+
+echo "== sign-daemon.sh: each arch as soon as its files land; the wait follows daemon-binaries.yml =="
+late="$tmp/late-arm"; rm -rf "$late"; mkdir -p "$late"
+cp "$good"/k2-daemon-linux-aarch64* "$good"/k5-cli-linux-aarch64* "$good/k2-app-engine-linux-aarch64" "$late/"
+early_rel() { # the release with only x86_64's files (aarch64 still building on GitHub)
+    fresh_rel
+    rm -f "$STUB_REL/v$V"/*-linux-aarch64 "$STUB_REL/v$V"/*-linux-aarch64.sha256 "$STUB_REL/.views"
+}
+RUNNING='[{"databaseId": 41, "status": "in_progress", "conclusion": null}]'
+early_rel
+if STUB_RUNS="$RUNNING" STUB_ARRIVE_ON_UPLOAD="k2-daemon-linux-x86_64.sig2:$late" K2_SIGN_POLL_SECS=0 \
+    bash "$ROOT/scripts/sign-daemon.sh" "$V" >"$tmp/pa.out" 2>&1; then
+    python3 -I - "$STUB_GH_LOG" <<'PY' && pass "x86_64 is signed and published while aarch64 is still building; aarch64 follows when it lands" || fail "per-arch order" "$(grep -E 'UPLOAD|ARRIVED' "$STUB_GH_LOG")"
+import sys
+lines = [l.strip() for l in open(sys.argv[1]) if l.startswith(("UPLOAD ", "ARRIVED "))]
+i_x86 = lines.index("UPLOAD k2-daemon-linux-x86_64.sig2")
+i_arr = next(i for i, l in enumerate(lines) if l.startswith("ARRIVED "))
+i_man1 = lines.index("UPLOAD daemon-latest.json")
+i_arm = lines.index("UPLOAD k2-daemon-linux-aarch64.sig2")
+assert i_x86 < i_arr < i_arm, lines
+assert i_man1 < i_arm, lines          # x86_64's manifest went up before aarch64 was signed
+assert lines[-1] == "UPLOAD daemon-latest.json", lines
+assert lines.count("UPLOAD daemon-latest.json") == 2, lines
+PY
+    python3 -I -c 'import json,sys; a=json.load(open(sys.argv[1]))["artifacts"]; sys.exit(0 if {"linux-x86_64","linux-aarch64","k2-app-engine-linux-x86_64","k2-app-engine-linux-aarch64"} <= set(a) else 1)' "$STUB_REL/v$V/daemon-latest.json" \
+        && pass "the final manifest lists both arches and both engines" || fail "per-arch manifest" "$(cat "$STUB_REL/v$V/daemon-latest.json")"
+else
+    fail "per-arch signing" "$(tail -12 "$tmp/pa.out")"
+fi
+early_rel
+if STUB_RUNS="$RUNNING" STUB_ARRIVE_AFTER_VIEWS="4:$late" K2_SIGN_WAIT_MIN=0 K2_SIGN_POLL_SECS=0 \
+    bash "$ROOT/scripts/sign-daemon.sh" "$V" >"$tmp/pa.out" 2>&1; then
+    [ "$(grep -c '^RUNLIST$' "$STUB_GH_LOG")" -ge 2 ] \
+        && pass "a run for the tag still going: the wait follows it past K2_SIGN_WAIT_MIN (0 here), and signs aarch64 when it lands" \
+        || fail "follow running" "$(grep -c RUNLIST "$STUB_GH_LOG") run checks"
+else
+    fail "follow running" "$(tail -8 "$tmp/pa.out")"
+fi
+early_rel
+rc=0
+STUB_RUNS='[{"databaseId": 77, "status": "completed", "conclusion": "failure"}, {"databaseId": 70, "status": "completed", "conclusion": "cancelled"}]' \
+    K2_SIGN_WAIT_MIN=240 K2_SIGN_POLL_SECS=0 bash "$ROOT/scripts/sign-daemon.sh" "$V" >"$tmp/pa.out" 2>&1 || rc=$?
+if [ "$rc" != 0 ] && grep -q "linux-aarch64 NOT SIGNED: daemon-binaries.yml's run 77 for v$V ended (failure) without uploading its files" "$tmp/pa.out" \
+    && grep -q '^UPLOAD k2-daemon-linux-x86_64.sig2$' "$STUB_GH_LOG" && ! grep -q '^UPLOAD k2-daemon-linux-aarch64' "$STUB_GH_LOG" \
+    && python3 -I -c 'import json,sys; a=json.load(open(sys.argv[1]))["artifacts"]; sys.exit(0 if "linux-x86_64" in a and "linux-aarch64" not in a else 1)' "$STUB_REL/v$V/daemon-latest.json"; then
+    pass "the run for the tag ended without aarch64: stops at once (not after 240 min), says NOT SIGNED with the run, x86_64 stays signed and listed alone"
+else
+    fail "run ended" "rc=$rc $(tail -6 "$tmp/pa.out")"
+fi
+early_rel
+rc=0
+K2_SIGN_WAIT_MIN=0 K2_SIGN_POLL_SECS=0 bash "$ROOT/scripts/sign-daemon.sh" "$V" >"$tmp/pa.out" 2>&1 || rc=$?
+[ "$rc" != 0 ] && grep -q "linux-aarch64 NOT SIGNED: its files were not on v$V within 0 min (daemon-binaries.yml: unknown)" "$tmp/pa.out" \
+    && pass "GitHub can't say what its run does: the clock (K2_SIGN_WAIT_MIN) stops the wait, loudly NOT SIGNED" || fail "clock fallback" "rc=$rc $(tail -4 "$tmp/pa.out")"
+grep -q 'K2_SIGN_WAIT_MIN:-240' "$ROOT/scripts/sign-daemon.sh" && pass "the default wait is 240 min (GitHub's aarch64 leg takes 2 h and more)" || fail "default wait" ""
+
+echo "== sign-daemon.sh: the brand mark gate (0.47.3) =="
+mkbrandset() { # <dir> <mark>
+    rm -rf "$1"; mkdir -p "$1"
+    for a in x86_64 aarch64; do
+        mkdaemon "$1/k2-daemon-linux-$a" "$a" "$V" "mark=$2"
+        mkk5 "$1/k5-cli-linux-$a" "$a" "$V" "$2"
+        python3 -I -c 'import sys; m = b"K5_BRAND_MARK=" + sys.argv[2].encode(); open(sys.argv[1], "wb").write(b"engine\0" + m + b"\0" * (32 - len(m)))' "$1/k2-app-engine-linux-$a" "$2"
+    done
+    mkverdict "$1" "$1.verdict"
+}
+mkbrandset "$tmp/brand-k5" k5
+mkbrandset "$tmp/brand-k2" k2
+rm -rf "$tmp/ob"
+if K2_BRAND_DIR=brand/k5 bash "$ROOT/scripts/sign-daemon.sh" "$V" --dry --from-dir "$tmp/brand-k5" --compute-verdict "$tmp/brand-k5.verdict" --manifest "$tmp/daemon-latest.json" --out "$tmp/ob" >"$tmp/b.log" 2>&1; then
+    grep -q "brand mark gate: every Linux binary must carry K5_BRAND_MARK=k5" "$tmp/b.log" && [ -s "$tmp/ob/k2-daemon-linux-aarch64.sig2" ] \
+        && pass "a k5 release whose daemons, k5-cli and engines are all K5_BRAND_MARK=k5: signed" || fail "brand k5" "$(tail -5 "$tmp/b.log")"
+else
+    fail "brand k5" "$(tail -10 "$tmp/b.log")"
+fi
+rm -rf "$tmp/ob"
+if K2_BRAND_DIR=brand/k5 bash "$ROOT/scripts/sign-daemon.sh" "$V" --dry --from-dir "$tmp/brand-k2" --compute-verdict "$tmp/brand-k2.verdict" --manifest "$tmp/daemon-latest.json" --out "$tmp/ob" >"$tmp/b.log" 2>&1; then
+    fail "k2 marks in a k5 release" "signed"
+else
+    grep -q "k2-daemon-linux-x86_64: found K5_BRAND_MARK=k2, a k2 build (want K5_BRAND_MARK=k5)" "$tmp/b.log" \
+        && grep -q "linux-x86_64 NOT SIGNED" "$tmp/b.log" && grep -q "linux-aarch64 NOT SIGNED" "$tmp/b.log" \
+        && ! ls "$tmp/ob"/*.sig* >/dev/null 2>&1 \
+        && pass "K2-marked Linux builds in a k5 release (0.47.0-0.47.2's bug): refused, both arches NOT SIGNED, nothing in --out" || fail "k2 marks in k5" "$(tail -8 "$tmp/b.log")"
+fi
+mkbrandset "$tmp/brand-mix" k5
+mkk5 "$tmp/brand-mix/k5-cli-linux-aarch64" aarch64 "$V" k2
+mkverdict "$tmp/brand-mix" "$tmp/brand-mix.verdict"
+rm -rf "$tmp/ob"
+if K2_BRAND_DIR=brand/k5 bash "$ROOT/scripts/sign-daemon.sh" "$V" --dry --from-dir "$tmp/brand-mix" --compute-verdict "$tmp/brand-mix.verdict" --manifest "$tmp/daemon-latest.json" --out "$tmp/ob" >"$tmp/b.log" 2>&1; then
+    fail "one k2 k5-cli" "signed"
+else
+    grep -q "k5-cli-linux-aarch64: found K5_BRAND_MARK=k2" "$tmp/b.log" && grep -q "linux-aarch64 NOT SIGNED" "$tmp/b.log" \
+        && pass "one K2-marked k5-cli among K5 files: refused" || fail "one k2 k5-cli" "$(tail -6 "$tmp/b.log")"
+fi
+rm -rf "$tmp/ob"
+if bash "$ROOT/scripts/sign-daemon.sh" 0.47.3 --dry --from-dir "$tmp/brand-k5" --compute-verdict "$tmp/brand-k5.verdict" --manifest "$tmp/daemon-latest.json" --out "$tmp/ob" >"$tmp/b.log" 2>&1; then
+    fail "0.47.3 as brand k2" "ran"
+else
+    grep -q "0.47.3 is K5 (0.47.0 and above), but this run's brand is k2: run it with K2_BRAND_DIR=brand/k5" "$tmp/b.log" \
+        && pass "0.47.0+ signed by hand without K2_BRAND_DIR: refused with the fix" || fail "0.47.3 as brand k2" "$(tail -4 "$tmp/b.log")"
+fi
+rm -rf "$tmp/ob"
+if bash "$ROOT/scripts/sign-daemon.sh" "$V" --dry --from-dir "$good" --compute-verdict "$tmp/verdict-good" --manifest "$tmp/daemon-latest.json" --out "$tmp/ob" >"$tmp/b.log" 2>&1 \
+    && ! grep -q "brand mark gate" "$tmp/b.log"; then
+    pass "K2's own releases below 0.47.0 (no marks then): not gated, so a by-hand re-sign still works"
+else
+    fail "old k2 release" "$(tail -4 "$tmp/b.log")"
 fi
 
 echo "== sign-daemon.sh --preflight: the GitHub secrets, and gh can check provenance =="

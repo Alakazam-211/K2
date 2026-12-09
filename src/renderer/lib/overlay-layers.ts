@@ -45,3 +45,21 @@ export const CALL_EXPANDED_Z = 9000
  *  calling you, so over everything in the window (Settings, Zen, focus
  *  mode, modals, an expanded call); below toasts (9999). */
 export const CALL_RING_Z = 9500
+
+/** The app's dialog layer: every `DialogScrim` and `DialogFrame` without a
+ *  z-index of its own (ui/Dialog.tsx), so a dialog opens over Settings
+ *  (200), the profile panel (99997) and every page. Context menus and a few
+ *  pickers also sit at the frame's layer. */
+export const DIALOG_SCRIM_Z = 99998
+export const DIALOG_FRAME_Z = 99999
+
+/** The "Confirm it's you" sheet (PresenceConfirm/PresenceConfirmHost) for
+ *  turning an agent's switches on. It is raised from inside other layers:
+ *  Settings (200), Create an agent and every other DialogFrame (99999), the
+ *  profile panel (99997). At 70 it opened hidden behind them, and the next
+ *  click (on the scrim in front of it) cancelled it, so a remote owner could
+ *  never turn a switch on (0.47.3). It answers the write waiting under it,
+ *  so it goes one above the whole dialog layer: above DIALOG_FRAME_Z, toasts
+ *  (9999) and calls (9000/9500). Only the file-drag ghost (999999, no
+ *  pointer events, only during a drag) is higher. */
+export const PRESENCE_CONFIRM_Z = DIALOG_FRAME_Z + 1

@@ -59,10 +59,13 @@ export interface ConfirmStepProps {
   label: string
   onToken: (token: string) => void
   onCancel: () => void
+  /** Focus the password field when it shows (the "Confirm it's you" sheet,
+   *  where typing it is the only thing to do). Enter submits, Esc cancels. */
+  autoFocus?: boolean
 }
 
 /** Starts on mount; calls `onToken` with a fresh confirm token. */
-export function ConfirmStep({ scope, action, secretId, label, onToken, onCancel }: ConfirmStepProps): React.JSX.Element {
+export function ConfirmStep({ scope, action, secretId, label, onToken, onCancel, autoFocus = false }: ConfirmStepProps): React.JSX.Element {
   const [state, setState] = useState<Step>({ step: 'starting' })
   const [hasPw, setHasPw] = useState(false)
   /** The daemon's own words for what this confirm approves (`confirmText`:
@@ -110,6 +113,11 @@ export function ConfirmStep({ scope, action, secretId, label, onToken, onCancel 
     })()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  const showsPassword = state.step === 'password'
+  useEffect(() => {
+    if (autoFocus && showsPassword) pwRef.current?.focus()
+  }, [autoFocus, showsPassword])
 
   const submit = async (method: string): Promise<void> => {
     const el = pwRef.current

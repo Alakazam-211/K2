@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import { floatMaterial } from '@/components/ui/float-material'
 import { useBrowserOverlay } from '@/lib/browser-overlay'
+import { DIALOG_FRAME_Z, DIALOG_SCRIM_Z } from '@/lib/overlay-layers'
 import { cx } from './cx'
 import { DialogCloseButton, useDialogCancel } from './dialog-cancel'
 import { Surface } from './Surface'
@@ -15,7 +16,7 @@ export interface DialogScrimProps extends React.HTMLAttributes<HTMLDivElement> {
  *  Claims the whole window in the Browser overlay arbiter while mounted, so
  *  a native Browser page freezes under the scrim instead of painting over
  *  the dialog. */
-export function DialogScrim({ zIndex = 99998, className, style, ...rest }: DialogScrimProps): React.JSX.Element {
+export function DialogScrim({ zIndex = DIALOG_SCRIM_Z, className, style, ...rest }: DialogScrimProps): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
   useBrowserOverlay({ active: true, ref, fullscreen: true, kind: 'modal' })
   return (
@@ -64,7 +65,7 @@ const DIALOG_TOP = 'clamp(1.25rem, calc(var(--k2-vh)*0.06), 4rem)'
  *  (ring + shadow.5), exactly the historical ConfirmDialog treatment.
  *  Claims its own box over the Browser page (a frame without a scrim). */
 export function DialogFrame({
-  zIndex = 99999,
+  zIndex = DIALOG_FRAME_Z,
   placement = 'center',
   className,
   style,

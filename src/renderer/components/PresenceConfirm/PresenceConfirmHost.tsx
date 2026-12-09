@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { floatMaterial } from '@/components/ui/float-material'
 import { DialogCloseButton, DialogScrim, useDialogCancel } from '@/components/ui'
 import { ConfirmStep } from '@/components/Settings/sections/DataSourceConfirm'
+import { PRESENCE_CONFIRM_Z } from '@/lib/overlay-layers'
 import { AGENT_ACCESS_CONFIRM_ACTION, setPresenceHost, type PresenceAsk } from '@/lib/presence-confirm'
 import type { ServerScope } from '@/kessel/server-scope'
 
@@ -31,7 +32,12 @@ interface Pending {
 function PresenceConfirmSheet({ pending, onDone }: { pending: Pending; onDone: (token: string | null) => void }): React.JSX.Element {
   const cancel = useDialogCancel(() => onDone(null))
   return (
-    <DialogScrim zIndex={70} className="flex items-center justify-center no-drag">
+    // Above every layer it can be raised from (Settings, Create an agent,
+    // the profile panel, any dialog): PRESENCE_CONFIRM_Z. Being on top also
+    // keeps presses off the scrims behind it: its own scrim is its only
+    // "outside", and useDialogCancel answers Esc and presses outside only
+    // for the top popup, which is this one (opened last).
+    <DialogScrim zIndex={PRESENCE_CONFIRM_Z} className="flex items-center justify-center no-drag">
       <div
         role="dialog"
         aria-modal="true"
@@ -54,6 +60,7 @@ function PresenceConfirmSheet({ pending, onDone }: { pending: Pending; onDone: (
             action={confirmActionOf(pending.ask.action)}
             secretId={pending.ask.secretId}
             label="an agent's permissions"
+            autoFocus
             onToken={(t) => onDone(t)}
             onCancel={() => onDone(null)}
           />

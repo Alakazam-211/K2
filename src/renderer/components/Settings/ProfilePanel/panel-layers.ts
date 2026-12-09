@@ -3,9 +3,10 @@
 // - The panel sits one step under the app's dialog layer (DialogScrim
 //   99998, DialogFrame 99999), so the app's confirm, the vault's dialogs and
 //   every other DialogFrame open over it, wherever in the page they render.
-// - A dialog drawn lower than that (one with its own z-index, like the
-//   "Confirm it's you" sheet) steps the panel down under it while it is
-//   open, so no confirm is ever hidden behind the panel.
+// - A dialog drawn lower than that (one with its own z-index) steps the
+//   panel down under it while it is open, so no confirm is ever hidden
+//   behind the panel. ("Confirm it's you" sits above the whole dialog
+//   layer since 0.47.3: PRESENCE_CONFIRM_Z in lib/overlay-layers.)
 // - While a dialog is over it, the panel stands back: it doesn't answer Esc
 //   or a press outside, and Tab moves through that dialog. When the dialog
 //   goes, focus comes back to where it was in the panel.

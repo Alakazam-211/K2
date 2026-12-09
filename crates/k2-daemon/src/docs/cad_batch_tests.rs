@@ -1,0 +1,229 @@
+//! `k2 doc batch` on a `.dxf` (`/cli/docs/batch`, [`super::tier0::blob_batch`])
+//! through the vendored kit and the CAD pack: one version for every call,
+//! K2's call cap (the kit's `MPC-E728` before any call runs), and the tool
+//! route's verb gate on each call, naming the call it refuses. A temp store,
+//! no daemon runtime.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+
+use serde_json::{json, Value};
+
+use k2_mpc_base::blob::{BlobConfig, BlobStore};
+use k2_mpc_base::session::{AuditEvent, BlobSession, Host, Participant, Rights, SessionManager};
+use k2_mpc_base::store::{DocKey, DocStore, StoreSettings};
+
+use super::cad_read_only::{set_edit_verbs_for_test, DxfIndexOnly};
+use super::caller::DocCaller;
+use super::routes::{self, Call, Input, VerbError};
+use super::target::{Target, Tier};
+use crate::cli_response::CliResponse;
+
+struct Editors;
+
+impl Host for Editors {
+    fn rights(&self, _: &Participant, _: &DocKey) -> Rights {
+        Rights::editor()
+    }
+    fn now_ms(&self) -> u64 {
+        super::host::now_ms()
+    }
+    fn on_event(&self, _: &AuditEvent) {}
+}
+
+struct Fx {
+    dir: PathBuf,
+    s: Arc<BlobSession>,
+    target: Target,
+    _mgr: SessionManager,
+}
+
+impl Drop for Fx {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// The sampler drawing as a `.dxf` doc, its head indexed, on K2's own kit
+/// settings (its batch cap) with the edit rate out of the way.
+fn fx(tag: &str) -> Fx {
+    static N: AtomicU64 = AtomicU64::new(0);
+    let n = N.fetch_add(1, Ordering::SeqCst);
+    let dir = std::env::temp_dir().join(format!("k2-cad-batch-{tag}-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("dir");
+    let store = Arc::new(DocStore::open(dir.join("docs.redb")).expect("store"));
+    let blobs = Arc::new(BlobStore::open(store.clone(), dir.join("blobs"), BlobConfig::default(), Arc::new(|| 1_000_000)).expect("blobs"));
+    let mut c = super::kit_config(256 << 20, StoreSettings::DEFAULT);
+    c.edit_rate_per_s = 1_000_000;
+    c.edit_burst = 1_000_000;
+    let mgr = SessionManager::new(store, Arc::new(Editors), c).with_blob_store(blobs);
+    let sampler = k2_mpc_dxf::testgen::draw_sampler(k2_mpc_dxf::testgen::Ver::R2018).build().bytes;
+    let key = DocKey { space: format!("ws-cad-batch-{tag}-{n}"), path: "plan.dxf".into() };
+    let s = mgr.open_blob(Arc::new(DxfIndexOnly::default()), &key, Some(&mut &sampler[..])).expect("the drawing opens");
+    let target = Target { project_id: key.space.clone(), root: dir.clone(), rel: key.path.clone(), abs: dir.join(&key.path), tier: Tier::Blob };
+    let f = Fx { dir, s, target, _mgr: mgr };
+    f.index();
+    f
+}
+
+impl Fx {
+    fn index(&self) {
+        if let Some(job) = self.s.index_job(None).expect("index_job") {
+            job.run().expect("the head version indexed");
+        }
+    }
+
+    fn version(&self) -> u64 {
+        self.s.status().expect("status").version
+    }
+
+    /// `/cli/docs/batch` with `body`, as a person editing from the CLI.
+    fn batch(&self, body: Value) -> Result<CliResponse, VerbError> {
+        let params = HashMap::new();
+        let input = Input { params: &params, body };
+        let caller = DocCaller::Person { key: "sam".into(), via: "cli" };
+        let c = Call { caller: &caller, on_behalf: None, target: &self.target, input: &input, rights: super::host::DocRights::FULL, turn: None };
+        super::tier0::blob_batch(&self.s, &c)
+    }
+}
+
+/// One call per line, as the CLI sends stdin.
+fn lines(calls: &[&[&str]]) -> String {
+    calls.iter().map(|c| format!("{}\n", json!({ "argv": c }))).collect()
+}
+
+fn add_line(x: u32) -> Vec<String> {
+    ["entity", "add", "line", "--from", &format!("{x},0"), "--to", &format!("{x},10"), "--unit", "mm"].iter().map(|s| s.to_string()).collect()
+}
+
+fn answer(r: Result<CliResponse, VerbError>) -> Value {
+    match r {
+        Ok(resp) => {
+            assert_eq!(resp.status, "200 OK", "{}", resp.body);
+            serde_json::from_str(&resp.body).unwrap_or_else(|e| panic!("not JSON ({e}): {}", resp.body))
+        }
+        Err(VerbError::Response(resp)) => panic!("refused: {} {}", resp.status, resp.body),
+        Err(VerbError::Session(e)) => panic!("refused by the kit: {e:?}"),
+    }
+}
+
+/// A refusal either way it comes: K2's response, or the kit's session
+/// error mapped as the route maps it. Returns (status, the error object).
+fn refused(r: Result<CliResponse, VerbError>) -> (&'static str, Value) {
+    let resp = match r {
+        Ok(resp) => resp,
+        Err(e) => e.into_response(),
+    };
+    let v: Value = serde_json::from_str(&resp.body).unwrap_or_else(|e| panic!("not JSON ({e}): {}", resp.body));
+    assert_eq!(v["ok"], json!(false), "{}: {}", resp.status, resp.body);
+    (resp.status, v["error"].clone())
+}
+
+/// Two adds in one batch are one version, each call's line on stdout, the
+/// kit's summary naming the batch; with --json the result names each call
+/// and no failed call.
+#[test]
+fn a_batch_of_adds_is_one_version() {
+    let _m = super::cores::tests::mirror_lock();
+    super::cores::tests::all_off();
+    super::cores::set_for_test("cad", true);
+    set_edit_verbs_for_test(Some(true));
+    let f = fx("one");
+    let base = f.version();
+    let two: Vec<Vec<String>> = vec![add_line(1), add_line(2)];
+    let stdin: String = two.iter().map(|c| format!("{}\n\n", json!({ "argv": c }))).collect();
+    let v = answer(f.batch(json!({ "argv": ["batch", "--base", base.to_string()], "stdin": stdin })));
+    assert_eq!(v["exit"], json!(0), "{v}");
+    assert_eq!(f.version(), base + 1, "one version for both calls: {v}");
+    assert_eq!(v["version"], json!(base + 1), "{v}");
+    let out = v["stdout"].as_str().unwrap_or_else(|| panic!("stdout: {v}"));
+    assert_eq!(out.lines().filter(|l| l.contains("@h:")).count(), 2, "a line per call, naming its handle: {out:?}");
+    assert!(v["stderr"].as_str().is_some_and(|e| e.contains("batch")), "the kit's summary names the batch: {v}");
+
+    f.index();
+    let base = f.version();
+    let v = answer(f.batch(json!({ "argv": ["batch", "--base", base.to_string()], "stdin": lines(&[&["entity", "add", "line", "--from", "5,0", "--to", "5,9", "--unit", "mm"]]), "json": true })));
+    let r = &v["result"];
+    assert_eq!(r["batch"]["calls"].as_array().map(Vec::len), Some(1), "{r}");
+    assert_eq!(r["batch"]["failed_at"], Value::Null, "{r}");
+    assert_eq!(r["version"]["after"], json!(base + 1), "{r}");
+    set_edit_verbs_for_test(None);
+    super::cores::tests::all_off();
+}
+
+/// More calls than K2's cap: the kit's MPC-E728 (exit 2), before any call
+/// runs; nothing recorded.
+#[test]
+fn a_batch_over_k2s_cap_is_refused_before_any_call_runs() {
+    let _m = super::cores::tests::mirror_lock();
+    super::cores::tests::all_off();
+    super::cores::set_for_test("cad", true);
+    set_edit_verbs_for_test(Some(true));
+    let f = fx("cap");
+    let base = f.version();
+    let n = super::BATCH_MAX_CALLS as u32 + 1;
+    let stdin: String = (0..n).map(|x| format!("{}\n", json!({ "argv": add_line(x) }))).collect();
+    let (status, e) = refused(f.batch(json!({ "argv": ["batch", "--base", base.to_string()], "stdin": stdin })));
+    assert_eq!((e["id"].as_str(), e["exit"].as_u64()), (Some("MPC-E728"), Some(2)), "{status} {e}");
+    assert!(status.starts_with("400"), "{status} {e}");
+    assert_eq!(f.version(), base, "nothing recorded");
+    // At the cap it runs.
+    let stdin: String = (0..n - 1).map(|x| format!("{}\n", json!({ "argv": add_line(x) }))).collect();
+    let v = answer(f.batch(json!({ "argv": ["batch", "--base", base.to_string()], "stdin": stdin })));
+    assert_eq!((v["exit"].as_u64(), f.version()), (Some(0), base + 1), "{v}");
+    set_edit_verbs_for_test(None);
+    super::cores::tests::all_off();
+}
+
+/// Each call meets the tool route's gate first: a verb the drawing doesn't
+/// have, or an edit while the drawing's edit verbs are off, refuses the
+/// batch with the call's number (error.failedAt) and nothing run. Stdin that
+/// isn't one call per line is refused by its line.
+#[test]
+fn each_call_meets_the_verb_gate_and_a_refusal_names_it() {
+    let _m = super::cores::tests::mirror_lock();
+    super::cores::tests::all_off();
+    super::cores::set_for_test("cad", true);
+    set_edit_verbs_for_test(Some(true));
+    let f = fx("gate");
+    let base = f.version();
+    let argv = json!(["batch", "--base", base.to_string()]);
+
+    let (status, e) = refused(f.batch(json!({ "argv": argv, "stdin": lines(&[&["entity", "add", "line"], &["paint", "it"]]) })));
+    assert!(status.starts_with("400"), "{status} {e}");
+    assert_eq!((e["code"].as_str(), e["failedAt"].as_u64()), (Some("not_a_text_doc"), Some(2)), "{e}");
+    assert!(e["hint"].as_str().is_some_and(|h| h.starts_with("batch call 2: ")), "{e}");
+
+    for (stdin, line) in [("{\"argv\":[\"entity\",\"add\"]}\nnot json\n", "line 2"), ("\n{\"argv\":[]}\n", "line 2"), ("{\"argv\":[1]}\n", "line 1")] {
+        let (status, e) = refused(f.batch(json!({ "argv": argv, "stdin": stdin })));
+        assert!(status.starts_with("400"), "{status} {e}");
+        assert!(e["hint"].as_str().is_some_and(|h| h.contains(line)), "{stdin:?}: {e}");
+    }
+    let (status, e) = refused(f.batch(json!({ "argv": argv, "stdin": "\n \n" })));
+    assert!(status.starts_with("400") && e["hint"].as_str().is_some_and(|h| h.contains("no calls")), "{status} {e}");
+    let (status, e) = refused(f.batch(json!({ "argv": argv })));
+    assert!(status.starts_with("400") && e["hint"].as_str().is_some_and(|h| h.contains("stdin")), "{status} {e}");
+
+    // The CAD core on with the edit verbs off: the drawing's writer refuses
+    // the edit call by its number, as the tool route refuses it.
+    super::cores::set_for_test("cad", true);
+    set_edit_verbs_for_test(Some(false));
+    let (status, e) = refused(f.batch(json!({ "argv": argv, "stdin": lines(&[&["entity", "add", "line", "--from", "0,0", "--to", "1,1", "--unit", "mm"]]) })));
+    assert!(status.starts_with("409"), "{status} {e}");
+    assert_eq!((e["code"].as_str(), e["failedAt"].as_u64(), e["exit"].as_u64()), (Some(super::cad_read_only::CODE), Some(1), Some(3)), "{e}");
+    assert_eq!(f.version(), base, "nothing ran");
+    set_edit_verbs_for_test(None);
+    super::cores::tests::all_off();
+}
+
+/// The route is POST-only behind the guard.
+#[test]
+fn the_batch_route_is_post_only() {
+    assert!(routes::ROUTES.contains(&routes::BATCH));
+    let params = HashMap::new();
+    let resp = routes::handle("GET", routes::BATCH, &params, b"", &super::caller::owner());
+    assert!(resp.status.starts_with("405"), "GET {}: {}", routes::BATCH, resp.status);
+}

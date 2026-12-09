@@ -93,7 +93,7 @@ fn tool_body(ctx: &Ctx, path: &str, argv: &[String]) -> Result<String, Exit> {
     });
     let reads = matches!(
         verb.as_str(),
-        "diff" | "patch" | "apply" | "append" | "insert" | "replace-section"
+        "diff" | "patch" | "apply" | "append" | "insert" | "replace-section" | "batch"
     ) || (verb == "replace" && !exact)
         || opts.iter().any(|a| a == "-");
     let mut d: Vec<(Text, Value)> = vec![(
@@ -141,8 +141,14 @@ fn tool_body(ctx: &Ctx, path: &str, argv: &[String]) -> Result<String, Exit> {
 }
 
 /// `_doc_tool VERB ARGS...`: the last word is the doc; the rest go to the
-/// tool as given.
+/// tool as given. `batch` goes to its own route: a drawing's edit verbs as
+/// one change, the calls on stdin, one JSON object per line.
 pub fn tool(ctx: &mut Ctx, verb: &str, words: &[String]) -> Step {
+    let route = if verb == "batch" {
+        "/cli/docs/batch"
+    } else {
+        "/cli/docs/tool"
+    };
     let args = ctx.parse(words)?;
     let Some(last) = args.last() else {
         return Err(ctx.usage(format!(
@@ -159,7 +165,7 @@ pub fn tool(ctx: &mut Ctx, verb: &str, words: &[String]) -> Step {
     let path = ctx.path(last);
     ctx.tmp()?;
     let body = tool_body(ctx, &path, &argv)? + "\n";
-    let ans = ctx.xfer(true, "/cli/docs/tool", &body)?;
+    let ans = ctx.xfer(true, route, &body)?;
     Ok(print_tool(ctx, &ans))
 }
 

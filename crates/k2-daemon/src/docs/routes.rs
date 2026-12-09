@@ -112,6 +112,9 @@ pub const SHARE: &str = "/cli/docs/share";
 pub const UNSHARE: &str = "/cli/docs/unshare";
 pub const FLUSH: &str = "/cli/docs/flush";
 pub const TOOL: &str = "/cli/docs/tool";
+/// A batch of an any-file doc's edit verbs as one change (a `.dxf`'s: kit
+/// `BlobSession::run_batch`), the calls on stdin one per line ([`super::tier0`]).
+pub const BATCH: &str = "/cli/docs/batch";
 
 /// The family's prefix (passport allowlist, cell arm, dispatcher arm).
 pub const PREFIX: &str = "/cli/docs/";
@@ -142,7 +145,7 @@ const ROOT: &str = k2_mpc_markdown::ROOT;
 /// Every route, for the dispatcher arm and the tests.
 pub const ROUTES: &[&str] = &[
     STATUS, super::cores::CORES_ROUTE, READ, WHO, LOG, OPEN, LEAVE, VIEW, CURSOR, EDIT, WRITE, UNDO, REDO, APPROVE, APPROVALS, SHARES, SHARE,
-    UNSHARE, FLUSH, TOOL, VERSIONS, SHOW, DIFF, RESTORE, NAME, REVERT, MV, BLAME, LEASE, CLAIM, ACTIVITY,
+    UNSHARE, FLUSH, TOOL, BATCH, VERSIONS, SHOW, DIFF, RESTORE, NAME, REVERT, MV, BLAME, LEASE, CLAIM, ACTIVITY,
     super::export::EXPORT, super::export::TARGETS, super::export::STATUS, super::export::CANCEL, super::export::FETCH,
     super::annotations::PURGE, super::annotations::ERASE, super::preview::route::PREVIEW, super::say::SAY, USE_THEIRS,
     super::cad::DRAW, super::cad::READ, super::cad::AV, super::cad::REVERT,
@@ -180,6 +183,7 @@ fn is_post_route(path: &str) -> bool {
             | "/cli/docs/unshare"
             | "/cli/docs/flush"
             | "/cli/docs/tool"
+            | "/cli/docs/batch"
             | "/cli/docs/name"
             | "/cli/docs/mv"
             | "/cli/docs/lease"
@@ -454,6 +458,14 @@ pub fn handle(method: &str, path: &str, params: &HashMap<String, String>, body: 
     }
     if target.tier == target::Tier::Blob {
         return super::tier0::handle(path, &rt, &call, None);
+    }
+    // A batch is an any-file doc's (a drawing's edit verbs); a text doc's
+    // edits are one call each.
+    if path == BATCH {
+        return bad(format!(
+            "{CLI_NAME} doc batch takes an any-file doc's edit verbs (a .dxf drawing's); {} is a live doc, whose edits are one call each",
+            target.rel
+        ));
     }
     // A text file a pack refuses (too_large, not_utf8, binary,
     // mixed_line_endings) is a tier-0 doc instead, with the reason on every

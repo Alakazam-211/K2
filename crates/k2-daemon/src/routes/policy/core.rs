@@ -462,6 +462,9 @@ pub(super) const ROWS: &[Route] = &[
     // The AV reading of a set of drawings (`docs/cad.rs`): the read right on
     // each drawing and on the configuration.
     get("/cli/docs/av/read", Member),
+    // A batch of an any-file doc's edit verbs as one change (`docs/tier0.rs`,
+    // a .dxf's): the edit right, as each verb, checked per call.
+    post("/cli/docs/batch", Member),
     get("/cli/docs/blame", Member),
     // A drawing's reads (`docs/cad.rs`, the CAD core): the doc's read right;
     // the current version, no join.

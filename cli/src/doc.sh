@@ -397,7 +397,7 @@ while i < len(argv):
 verb, rest = out[0], out[1:]
 opts = rest[: rest.index("--")] if "--" in rest else rest
 exact = any(a in ("--old", "--new") or a.startswith("--old=") or a.startswith("--new=") for a in opts)
-reads = verb in ("diff", "patch", "apply", "append", "insert", "replace-section") or (verb == "replace" and not exact) or "-" in opts
+reads = verb in ("diff", "patch", "apply", "append", "insert", "replace-section", "batch") or (verb == "replace" and not exact) or "-" in opts
 d = {"argv": out}
 if os.environ.get("_DOC_JSON") == "1":
     d["json"] = True
@@ -468,8 +468,12 @@ _doc_parse() {
 }
 
 # The last argument is the doc; the rest go to the tool as given.
+# `batch` goes to its own route: a drawing's edit verbs as one change, the
+# calls on stdin, one JSON object per line ({"argv": ["entity", "add", ...]}).
 _doc_tool() {
     local verb="$1"; shift
+    local route=/cli/docs/tool
+    if [ "$verb" = batch ]; then route=/cli/docs/batch; fi
     _doc_parse "$@"
     local n=${#_DOC_ARGS[@]}
     [ "$n" -ge 1 ] || _doc_die usage "name the doc: k2 doc $verb [flags] <file.md>"
@@ -481,7 +485,7 @@ _doc_tool() {
     path="$(_doc_path "$path")"
     _doc_tmp
     _DOC_JSON="${_DOC_JSON:-0}" python3 -c "$_DOC_TOOL_PY" "$_DOC_WS" "$_DOC_OB" "$_DOC_TEXT_SET" "$_DOC_TEXT" "$path" ${argv[@]+"${argv[@]}"} >"$_DOC_TMPD/tool.json" || exit $?
-    _doc_call_file POST /cli/docs/tool "" "$_DOC_TMPD/tool.json"
+    _doc_call_file POST "$route" "" "$_DOC_TMPD/tool.json"
     _doc_print_tool
 }
 

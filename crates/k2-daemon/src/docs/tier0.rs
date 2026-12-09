@@ -22,6 +22,7 @@
 //! | `approvals` | read | `approvals` |
 //! | `mv` | edit | `rekey` + `file_moved` (not under someone else's lease) |
 //! | `tool` (any verb but `cat`) | the verb's (comment: edit or the comment grant) | `run_tool`: comments on any file; on PSD/PSB files also `layer list\|show\|diff\|blame`, `outline`, `node`, `claim --node` |
+//! | `batch` | each verb's (edit) | `run_batch`: the doc's edit verbs as one change (a `.dxf`'s), the calls on stdin one per line, each through the `tool` route's verb gate first ([`blob_batch`]) |
 //! | `comments/purge`, `erase` | owner | `purge_annotations`, `erase_participant` ([`super::annotations`]) |
 //!
 //! **Which verbs.** The kit's registry for the file's pack says which verbs
@@ -56,7 +57,7 @@ use serde_json::{json, Value};
 use k2_mpc_base::index::{IndexStatus, NodeKey};
 use k2_mpc_base::parity::Registry;
 use k2_mpc_base::session::{
-    ApprovalState, BlobLogEntry, BlobSession, BlobWriteResult, ClaimSpan, ConflictCopy, ConnId, Joined, LeaseInfo,
+    ApprovalState, BatchCall, BlobLogEntry, BlobSession, BlobWriteResult, ClaimSpan, ConflictCopy, ConnId, Joined, LeaseInfo,
     SessionError, Stay,
 };
 use k2_mpc_base::store::{BlobVersion, DocKey, VersionId};
@@ -392,6 +393,8 @@ fn verb(path: &str, rt: &Arc<super::Runtime>, s: &Arc<BlobSession>, c: &Call) ->
                 }),
             ))
         }
+        // A batch of the doc's edit verbs as one change ([`blob_batch`]).
+        routes::BATCH => blob_batch(s, c),
         // `cat` on any file (the registry's tier-0 form): the bytes, as a
         // text tool answers (stdout, or stdoutB64 when not UTF-8). Every
         // other registry verb that runs through `run_tool` (comments; on
@@ -631,6 +634,105 @@ fn blob_tool(s: &Arc<BlobSession>, c: &Call) -> Result<CliResponse, VerbError> {
     Ok(ok0(c.target, v))
 }
 
+/// `/cli/docs/batch`: the doc's edit verbs as one change, through
+/// `BlobSession::run_batch` (one version, one undo step, all or nothing).
+/// `argv` is `["batch", <the batch's own flags>]` (`--base V` or
+/// `--if-version V`, `--dry-run`, `--expect DIGEST`, `--json`) and `stdin`
+/// the calls, one JSON object per line (`{"argv": ["entity", "add", ...]}`;
+/// blank lines skipped). Each call meets the tool route's verb gate first:
+/// the doc's registry, and a drawing's or a scene's writer switch; a call
+/// that fails it refuses the batch with nothing run, naming the call
+/// (`error.failedAt`, 1-based). The kit refuses more calls than K2's cap
+/// ([`super::BATCH_MAX_CALLS`]) with `MPC-E728` before any call runs.
+pub(super) fn blob_batch(s: &Arc<BlobSession>, c: &Call) -> Result<CliResponse, VerbError> {
+    let argv = tool_argv(c)?;
+    if argv[0] != "batch" {
+        return Err(VerbError::Response(routes::bad("argv starts with batch: [\"batch\", the batch's own flags]")));
+    }
+    let text = match c.input.body.get("stdin") {
+        Some(Value::String(t)) => t.as_str(),
+        _ => {
+            return Err(VerbError::Response(routes::bad(
+                "the calls are required, on stdin: one JSON object per line, {\"argv\": [\"entity\", \"add\", ...]}",
+            )))
+        }
+    };
+    let calls = batch_calls(text)?;
+    let reg = registry_for(c.target);
+    for (j, call) in calls.iter().enumerate() {
+        let form = reg.form_of(call);
+        let refused = if not_routed(&form) || reg.get(&form).is_none() {
+            Some(not_a_text_doc(c.target, &form))
+        } else {
+            super::blend_read_only::refused(routes::TOOL, &c.target.rel, false, Some(call))
+                .or_else(|| super::cad_read_only::refused(routes::TOOL, &c.target.rel, false, Some(call)))
+        };
+        if let Some(r) = refused {
+            return Ok(failed_at(r, j + 1));
+        }
+    }
+    let json = c.input.flag("json");
+    let mut opts = ToolOptions::new().json(json).result_json(json);
+    if let Some(t) = c.turn {
+        opts = opts.turn(t);
+    }
+    let calls: Vec<BatchCall> = calls.into_iter().map(BatchCall::new).collect();
+    let args = argv[1..].to_vec();
+    let j = join(s, c, Stay::UntilIdle)?;
+    let v = run_and_tell(s, &c.target.key(), &argv, Some(&c.caller.pid()), || s.run_batch(j.conn, &args, &calls, &opts))?;
+    Ok(ok0(c.target, v))
+}
+
+/// A batch's calls from its stdin: one JSON object per line, `{"argv":
+/// [words]}`, each with 1 to [`MAX_TOOL_ARGV`] strings; blank lines are
+/// skipped. A line that isn't one is refused by its number (exit 2).
+fn batch_calls(text: &str) -> Result<Vec<Vec<String>>, VerbError> {
+    let mut calls = Vec::new();
+    for (i, line) in text.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let n = i + 1;
+        let words = serde_json::from_str::<Value>(line).ok().and_then(|v| match v.get("argv") {
+            Some(Value::Array(a)) if !a.is_empty() && a.len() <= MAX_TOOL_ARGV => {
+                a.iter().map(|w| w.as_str().map(str::to_string)).collect::<Option<Vec<_>>>()
+            }
+            _ => None,
+        });
+        match words {
+            Some(w) => calls.push(w),
+            None => {
+                return Err(VerbError::Response(routes::bad(format!(
+                    "batch: line {n} isn't a call: each line is one JSON object, {{\"argv\": [\"entity\", \"add\", ...]}}, with 1 to {MAX_TOOL_ARGV} words"
+                ))))
+            }
+        }
+    }
+    if calls.is_empty() {
+        return Err(VerbError::Response(routes::bad(
+            "batch: no calls on stdin: one JSON object per line, {\"argv\": [\"entity\", \"add\", ...]}",
+        )));
+    }
+    Ok(calls)
+}
+
+/// A refusal of the batch's call `k` (1-based) by K2's own gate: the hint
+/// names the call and `error.failedAt` is `k`, as the kit's
+/// `batch.failed_at`. Nothing ran.
+fn failed_at(mut r: CliResponse, k: usize) -> CliResponse {
+    if let Ok(mut v) = serde_json::from_str::<Value>(&r.body) {
+        if let Some(e) = v.get_mut("error").and_then(Value::as_object_mut) {
+            if let Some(Value::String(h)) = e.get_mut("hint") {
+                *h = format!("batch call {k}: {h}");
+            }
+            e.insert("failedAt".into(), json!(k));
+            r.body = v.to_string();
+        }
+    }
+    r
+}
+
 /// Most argv words a blob tool call may carry.
 const MAX_TOOL_ARGV: usize = 300;
 
@@ -692,9 +794,22 @@ pub(super) fn run_blob_tool_by(
     opts: &ToolOptions,
     by: Option<&str>,
 ) -> Result<Value, VerbError> {
+    run_and_tell(s, key, argv, by, || s.run_tool(conn, argv, opts))
+}
+
+/// Run a verb (`run`: one call, or a batch) and shape its answer: a version
+/// whose index isn't recorded yet is waited for once, and a version it made
+/// is told to every client with who made it (`by`, their pid).
+fn run_and_tell(
+    s: &BlobSession,
+    key: &DocKey,
+    argv: &[String],
+    by: Option<&str>,
+    mut run: impl FnMut() -> Result<ToolOutput, ToolRunError>,
+) -> Result<Value, VerbError> {
     let mut waited = false;
     loop {
-        match s.run_tool(conn, argv, opts) {
+        match run() {
             Ok(out) => {
                 // A verb that made a version (a drawing's edit): every
                 // client is told, as for a write (the kit has no event),

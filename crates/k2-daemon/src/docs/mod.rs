@@ -49,6 +49,8 @@ pub mod annotations;
 #[cfg(test)]
 mod blob_flow_tests;
 #[cfg(test)]
+mod cad_batch_tests;
+#[cfg(test)]
 mod demote_tests;
 pub mod blob_packs;
 pub mod blend_read_only;
@@ -330,8 +332,15 @@ fn kit_config(memory_budget_bytes: u64, store: StoreSettings) -> Config {
     c.memory_budget_bytes = memory_budget_bytes;
     c.store = store;
     c.writers_max = WRITERS_MAX;
+    c.blob_batch_max_calls = BATCH_MAX_CALLS;
     c
 }
+
+/// The most calls one `k2 doc batch` holds (`Config::blob_batch_max_calls`;
+/// the kit's own is 32, its ceiling 1,000): agents asked for about a hundred
+/// entities in one change. A batch over it is the kit's `MPC-E728`, refused
+/// before any call runs.
+pub(crate) const BATCH_MAX_CALLS: u64 = 100;
 
 /// The most writers a multiplayer document holds (`Config::writers_max`).
 pub(crate) const WRITERS_MAX: usize = 128;
@@ -1007,6 +1016,16 @@ mod tests {
         // the kit's no-cap ceiling (WRITERS_NOTICE_MAX), which stays as it is.
         assert!(c.writers_max < k2_mpc_base::session::WRITERS_NOTICE_MAX, "the cap is the notice's ceiling, not 8,192");
         assert_eq!(k2_mpc_base::session::WRITERS_NOTICE_MAX, 8_192, "the kit's ceiling with no cap, unused while K2 caps");
+    }
+
+    /// A `k2 doc batch` holds at most 100 calls: K2's, not the kit's 32, and
+    /// inside the kit's range.
+    #[test]
+    fn k2_caps_a_batch_at_100_calls() {
+        let c = kit_config(256 << 20, StoreSettings::DEFAULT);
+        assert_eq!(c.blob_batch_max_calls, 100, "K2's batch cap");
+        assert_ne!(Config::default().blob_batch_max_calls, c.blob_batch_max_calls, "the kit's default is not K2's");
+        assert!(c.blob_batch_max_calls <= k2_mpc_base::session::BATCH_CALLS_CEILING, "inside the kit's ceiling");
     }
 
     /// Kit v0.21.0: after K2 notes the file an app opened, the kit holds its

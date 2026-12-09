@@ -55,6 +55,7 @@ const TOOL: &str = r#"{"stdout":"line one\nline two é\n","exit":0,"doc":{"path"
 const TOOL_NOEND: &str = r#"{"stdout":"no newline","stderr":"grep: 1 match\n\n","exit":1,"doc":{"path":"/w/a.md"},"fence":{"begin":"b\n","end":"e\n"}}"#;
 const BLOB: &str = r#"{"stdout":"1 layer: Background\n","exit":0,"doc":{"path":"/w/a.psd"},"forEdit":"edit with: comment --on L\n"}"#;
 const DOC: &str = r#""doc":{"path":"/w/a.md"}"#;
+const BATCH: &str = r#"{"stdout":"added @h:30 (line)\nchanged @h:30\n","stderr":"edited x.dxf (batch: entity add, entity set) · v6","exit":0,"doc":{"path":"/w/x.dxf"}}"#;
 
 fn doc(rest: &str) -> String {
     format!("{{{DOC},{rest}}}")
@@ -247,6 +248,21 @@ fn doc_answers_as_the_shell_does() {
         // covers: doc patch
         fed(b"--- a\n+++ b\n", r("patch", &["patch", "a.md"], vec![ok(TOOL)], 0)),
         fed(b"\xff\xfe", stop("patch: stdin not UTF-8", &["patch", "a.md"], 2)),
+        // A drawing's batch: the calls on stdin, to its own route.
+        fed(
+            b"{\"argv\":[\"entity\",\"add\",\"line\",\"--from\",\"0,0\",\"--to\",\"5,0\"]}\n{\"argv\":[\"entity\",\"set\",\"$1\",\"--layer\",\"A\"]}\n",
+            r("batch", &["batch", "--base", "5", "x.dxf"], vec![ok(BATCH)], 0),
+        ),
+        fed(
+            b"{\"argv\":[\"entity\",\"delete\",\"@h:30\"]}\n",
+            r("batch --json --dry-run", &["batch", "--json", "--dry-run", "-w", "ws", "x.dxf"], vec![ok(r#"{"result":{"exit":0},"stdout":"{\"batch\":{\"calls\":[],\"failed_at\":null}}\n"}"#)], 0),
+        ),
+        fed(
+            b"{\"argv\":[\"paint\"]}\n",
+            r("batch: a call refused", &["batch", "x.dxf"], vec![Reply::Answer(400, r#"{"ok":false,"error":{"code":"not_a_text_doc","hint":"batch call 1: `paint` works on text docs","failedAt":1,"exit":2}}"#.into())], 2),
+        ),
+        fed(b"\xff\xfe", stop("batch: stdin not UTF-8", &["batch", "x.dxf"], 2)),
+        stop("batch: no doc", &["batch"], 2),
         // covers: doc append
         r("append --text", &["append", "--text", "more é", "a.md"], vec![ok(TOOL)], 0),
         r("append, no stdin", &["append", "a.md"], vec![ok(TOOL)], 0),

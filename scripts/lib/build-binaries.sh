@@ -215,7 +215,7 @@ k2_mac_k5_cli_targets_check() {
 # exactly arm64 and x86_64, each carrying cli/k2's version).
 k2_build_mac_k5_cli() {
     local dest="$1" t tdir="${CARGO_TARGET_DIR:-target}" args=() slices=()
-    k2_mac_k5_cli_targets_check || return 1
+    [ "${K2_MAC_K5_CLI_TARGETS_CHECKED:-0}" = 1 ] || k2_mac_k5_cli_targets_check || return 1
     for t in "${K2_MAC_K5_CLI_TARGETS[@]}"; do
         args+=(--target "$t")
         slices+=("$tdir/$t/release/k5-cli")
@@ -229,6 +229,21 @@ k2_build_mac_k5_cli() {
         || { echo "FATAL: lipo could not join the k5-cli slices into $dest" >&2; return 1; }
     chmod 0755 "$dest" || return 1
     python3 -I "$(dirname "${BASH_SOURCE[0]}")/check-k5-cli.py" "$dest" cli/k2 macos || return 1
+}
+
+# `k5-cli` into its own target dir (A-V3: separate CARGO_TARGET_DIR avoids
+# rustls/ring feature unification with the sidecars and zero binary growth);
+# output prefixed "[k5-cli]".
+_k2_k5_cli_build_bg() {
+    local dir="$1" uni="$2" kind="$3" thin="$4"
+    (
+        set -o pipefail
+        {
+            CARGO_TARGET_DIR="$dir" CARGO_BUILD_JOBS="$K2_MAC_K5_CLI_JOBS" \
+                K2_MAC_K5_CLI_TARGETS_CHECKED=1 k2_build_mac_k5_cli "$uni" \
+                && { [ "$kind" != x86_64 ] || k2_thin_mac_k5_cli "$uni" "$thin"; }
+        } 2>&1 | awk '{ print "  [k5-cli] " $0; fflush() }'
+    )
 }
 
 # k2_thin_mac_k5_cli <universal> <dest>: the Intel app's k5 command program,
@@ -431,35 +446,44 @@ _k2_build_mac_binaries() {
         k2_build_mac_k5_cli "$out/k5-universal/k5-cli" || return 1
         if [ "$k5_kind" = x86_64 ]; then k2_thin_mac_k5_cli "$out/k5-universal/k5-cli" "$out/k5-x86_64/k5-cli" || return 1; k5_out="$out/k5-x86_64/k5-cli"; fi
     else
-        local tdir="${K2_MAC_TAURI_TARGET_DIR:-$PWD/target/tauri}" tpid trc=0 src=0 t0 tout
+        local tdir="${K2_MAC_TAURI_TARGET_DIR:-$PWD/target/tauri}" k5dir="${K2_MAC_K5_CLI_TARGET_DIR:-$PWD/target/k5-cli}"
+        local tpid k5pid trc=0 k5rc=0 src=0 t0 tout
         case "$tdir" in /*) ;; *) tdir="$PWD/$tdir" ;; esac
+        case "$k5dir" in /*) ;; *) k5dir="$PWD/$k5dir" ;; esac
         # tauri build --target <triple> writes under <dir>/<triple>/release.
         tout="$tdir/release"
         [ -n "${K2_MAC_TARGET:-}" ] && tout="$tdir/$K2_MAC_TARGET/release"
         k2_mac_build_jobs
+        K2_MAC_K5_CLI_JOBS="${K2_MAC_K5_CLI_JOBS:-$K2_MAC_TAURI_JOBS}"
+        # Fail fast before spawning background builds if a k5-cli rustup target is missing.
+        k2_mac_k5_cli_targets_check || return 1
         t0="$(date +%s)"
-        echo ""; echo "  Builds 1+2 at once: tauri build (frontend + k2 + bundle; ${K2_MAC_TAURI_JOBS} jobs, target $tdir) and"
+        echo ""; echo "  Builds 1+2+3 at once: tauri build (frontend + k2 + bundle; ${K2_MAC_TAURI_JOBS} jobs, target $tdir),"
+        echo "  k5-cli (universal; ${K2_MAC_K5_CLI_JOBS} jobs, target $k5dir), and"
         echo "  k2-daemon, k2-power-helper, k2-ptyd, k2-export, k2-deckrender, k2-scenerender, k2-node, k2-menubar, k2-deskd (one cargo call, ${K2_MAC_SIDECAR_JOBS} jobs)..."
         rm -rf "$tout/bundle"
         _k2_tauri_build_bg "$tdir" &
         tpid=$!
+        _k2_k5_cli_build_bg "$k5dir" "$out/k5-universal/k5-cli" "$k5_kind" "$out/k5-x86_64/k5-cli" &
+        k5pid=$!
         CARGO_BUILD_JOBS="$K2_MAC_SIDECAR_JOBS" _k2_mac_sidecar_cargo || src=$?
         if [ "$src" != 0 ]; then
             k2_kill_tree "$tpid"
+            k2_kill_tree "$k5pid"
             wait "$tpid" 2>/dev/null || true
-            echo "FATAL: sidecar build (k2-daemon, k2-ptyd, k2-export, k2-deckrender, k2-scenerender, k2-node, k2-menubar, k2-deskd) failed (the tauri build was stopped)" >&2
+            wait "$k5pid" 2>/dev/null || true
+            echo "FATAL: sidecar build (k2-daemon, k2-ptyd, k2-export, k2-deckrender, k2-scenerender, k2-node, k2-menubar, k2-deskd) failed (the tauri build was stopped; k5-cli stopped)" >&2
             return 1
         fi
-        echo "  sidecars built ($(( $(date +%s) - t0 ))s); building k5-cli..."
-        if ! k2_build_mac_k5_cli "$out/k5-universal/k5-cli" \
-            || { [ "$k5_kind" = x86_64 ] && ! k2_thin_mac_k5_cli "$out/k5-universal/k5-cli" "$out/k5-x86_64/k5-cli"; }; then
+        echo "  sidecars built ($(( $(date +%s) - t0 ))s); waiting for k5-cli and tauri..."
+        wait "$k5pid" || k5rc=$?
+        if [ "$k5rc" != 0 ]; then
             k2_kill_tree "$tpid"
             wait "$tpid" 2>/dev/null || true
-            echo "FATAL: the k5-cli build failed (the tauri build was stopped)" >&2
+            echo "FATAL: the k5-cli build failed (the tauri build was stopped; its lines start with [k5-cli])" >&2
             return 1
         fi
         [ "$k5_kind" = x86_64 ] && k5_out="$out/k5-x86_64/k5-cli"
-        echo "  k5-cli built; waiting for the tauri build..."
         wait "$tpid" || trc=$?
         [ "$trc" = 0 ] || { echo "FATAL: tauri build failed (its lines start with [tauri])" >&2; return 1; }
         [ -d "$tout/bundle/macos/$(basename "$app")" ] \
@@ -470,7 +494,7 @@ _k2_build_mac_binaries() {
         mkdir -p "$out"
         mv "$tout/bundle" "$out/bundle" || { echo "FATAL: could not move the tauri bundle into $out/bundle" >&2; return 1; }
         [ -d "$app" ] || { echo "FATAL: $app missing after tauri build" >&2; return 1; }
-        echo "  both builds done ($(( $(date +%s) - t0 ))s)."
+        echo "  all three builds done ($(( $(date +%s) - t0 ))s)."
     fi
 
     k2_check_bundled_dfn3 "$app/Contents/Resources" || return 1

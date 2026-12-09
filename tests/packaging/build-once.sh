@@ -71,7 +71,10 @@ printf 'cargo %s\n' "${CARGO_ENCODED_RUSTFLAGS:-none}" | tr '\037' '|' >> "$CALL
 # Parallel proof: the tauri build must already be running while we build
 # (STUB_MEET=1); in the serial order it never is, so this times out.
 if [ "${STUB_MEET:-0}" = 1 ]; then
-    : > "$MEET/cargo"
+    case " $* " in
+        *" -p k5-cli "*) : > "$MEET/k5cli" ;;
+        *) : > "$MEET/cargo" ;;
+    esac
     i=0; while [ ! -e "$MEET/tauri" ]; do i=$((i + 1)); [ "$i" -lt 100 ] || { echo "stub cargo: tauri build never ran beside me" >&2; exit 1; }; sleep 0.1; done
 fi
 [ "${STUB_CARGO_FAIL:-0}" = 1 ] && { echo "stub cargo: failing on purpose" >&2; exit 101; }
@@ -253,11 +256,13 @@ printf 'stale' > "$proj/target/release/bundle/macos/K2.app/Contents/MacOS/stale-
 run_step2 "$work/step2.log" STUB_MEET=1 K2_MAC_TAURI_JOBS=3 K2_MAC_SIDECAR_JOBS=7 \
     && pass "k2_build_mac_binaries succeeds" || fail "k2_build_mac_binaries" "$(cat "$work/step2.log")"
 pass_or() { if eval "$1"; then pass "$2"; else fail "$2" "$3"; fi; }
-pass_or '[ -e "$MEET/tauri" ] && [ -e "$MEET/cargo" ]' "tauri build and the sidecar build run at the same time" "$(cat "$work/step2.log")"
+pass_or '[ -e "$MEET/tauri" ] && [ -e "$MEET/cargo" ] && [ -e "$MEET/k5cli" ]' "tauri build, sidecars, and k5-cli all run at the same time" "$(cat "$work/step2.log")"
 pass_or 'grep -qx "tauri target=$proj/target/tauri jobs=3" "$CALLS.env"' \
     "tauri build gets its own target dir (target/tauri) and K2_MAC_TAURI_JOBS" "$(cat "$CALLS.env")"
 pass_or 'grep -qx "target= jobs=7" "$CALLS.env"' \
     "the sidecars keep target/ (Step 8.5 reuses it) with K2_MAC_SIDECAR_JOBS" "$(cat "$CALLS.env")"
+pass_or 'grep -qx "target=$proj/target/k5-cli jobs=3" "$CALLS.env"' \
+    "k5-cli gets its own target dir (target/k5-cli, A-V3) with K2_MAC_K5_CLI_JOBS" "$(cat "$CALLS.env")"
 pass_or '[ -e "$proj/target/release/bundle/dmg/bundle_dmg.sh" ] && [ ! -e "$proj/target/tauri/release/bundle" ] && [ ! -e "$proj/target/release/bundle/macos/K2.app/Contents/MacOS/stale-file" ]' \
     "the fresh tauri bundle replaces target/release/bundle (DMG script included, stale bundle gone)" "$(ls -R "$proj/target" | head -30)"
 pass_or 'grep -q "^  \[tauri\] tauri: Finished release" "$work/step2.log"' "tauri's output is prefixed [tauri]" "$(cat "$work/step2.log")"
@@ -276,10 +281,10 @@ want="build --release -p k2-daemon --bin k2-daemon --bin k2-power-helper -p k2-p
 want_k5="build --release -p k5-cli --bin k5-cli --target aarch64-apple-darwin --target x86_64-apple-darwin"
 [ "$(wc -l < "$CALLS" | tr -d ' ')" = 2 ] && pass "one cargo call builds every sidecar, one the k5 program" \
     || fail "cargo calls" "$(cat "$CALLS")"
-[ "$(head -1 "$CALLS")" = "$want	embed=	export=" ] && pass "the call is K2_MAC_SIDECAR_CARGO_ARGS, release, no embed" \
-    || fail "step 2 argv" "got: $(head -1 "$CALLS")"
-[ "$(sed -n 2p "$CALLS")" = "$want_k5	embed=	export=" ] && pass "then k5-cli alone, release, both Mac targets" \
-    || fail "k5-cli argv" "got: $(sed -n 2p "$CALLS")"
+grep -qxF "$want	embed=	export=" "$CALLS" && pass "the sidecar call is K2_MAC_SIDECAR_CARGO_ARGS, release, no embed" \
+    || fail "step 2 argv" "got: $(cat "$CALLS")"
+grep -qxF "$want_k5	embed=	export=" "$CALLS" && pass "k5-cli runs in parallel, release, both Mac targets" \
+    || fail "k5-cli argv" "got: $(cat "$CALLS")"
 app="$proj/target/release/bundle/macos/K2.app"
 helper="$app/Contents/Helpers/K2 Daemon.app/Contents/MacOS"
 ok=1

@@ -217,11 +217,41 @@ fi
 
 TARGET_DIR="${CARGO_TARGET_DIR:-target}"
 REL="$TARGET_DIR/$TRIPLE/release"
+# R1 (A-V3): build k5-cli in its own target dir under $TARGET_DIR (so
+# k2_repro_build_env remaps it deterministically to /target/k5-cli on every
+# node for L1==V1 / L2==V2 byte parity, and avoids unifying rustls/ring with
+# the daemon/sidecars), in parallel with the embedded helpers + daemon build.
+K5_TARGET_DIR="$TARGET_DIR/k5-cli"
+K5_REL="$K5_TARGET_DIR/$TRIPLE/release"
 DAEMON="k2-daemon-linux-$ARCH"
 NODE="k2-node-linux-$ARCH"
 HELPER="k2-root-helper-linux-$ARCH"
 ENGINE="k2-app-engine-linux-$ARCH"
 K5CLI="k5-cli-linux-$ARCH"
+
+K5_PID=""
+K5_LOG=""
+_k5_cleanup() {
+    [ -n "${K5_PID:-}" ] && kill "$K5_PID" 2>/dev/null || true
+    [ -n "${K5_LOG:-}" ] && rm -f "$K5_LOG"
+}
+trap _k5_cleanup EXIT
+
+if [ "${K2_LINUX_K5_CLI_PARALLEL:-1}" != 0 ]; then
+    K5_JOBS="${K2_LINUX_K5_CLI_JOBS:-2}"
+    K5_LOG="${TMPDIR:-/tmp}/k2-linux-k5-cli.$$.log"
+    echo "Building k5-cli in background ($TRIPLE, target $K5_TARGET_DIR, ${K5_JOBS} jobs)..."
+    (
+        export CARGO_TARGET_DIR="$K5_TARGET_DIR"
+        export CARGO_BUILD_JOBS="$K5_JOBS"
+        if [ "$CROSS" = 1 ]; then
+            export ZIG_GLOBAL_CACHE_DIR="${ZIG_GLOBAL_CACHE_DIR}-k5-cli"
+            export XDG_CACHE_HOME="${TMPDIR:-/tmp}/k2-zigbuild-cache-k5-cli"
+        fi
+        cargo build --release --target "$TRIPLE" -p k5-cli --bin k5-cli
+    ) >"$K5_LOG" 2>&1 &
+    K5_PID=$!
+fi
 
 echo "Building k2-ptyd for the daemon to embed ($TRIPLE)..."
 k2_ptyd_build_for_embed "$TRIPLE"
@@ -235,8 +265,22 @@ echo "Building k2-root-helper ($TRIPLE)..."
 cargo build --release --target "$TRIPLE" -p k2-root-helper
 echo "Building k2-app-engine ($TRIPLE)..."
 cargo build --release --target "$TRIPLE" -p k2-app-engine
-echo "Building k5-cli ($TRIPLE)..."
-cargo build --release --target "$TRIPLE" -p k5-cli --bin k5-cli
+
+if [ -n "$K5_PID" ]; then
+    echo "Waiting for background k5-cli build ($TRIPLE)..."
+    k5_rc=0
+    wait "$K5_PID" || k5_rc=$?
+    K5_PID=""
+    if [ -s "$K5_LOG" ]; then
+        awk '{ print "  [k5-cli] " $0 }' "$K5_LOG"
+    fi
+    rm -f "$K5_LOG"
+    K5_LOG=""
+    [ "$k5_rc" = 0 ] || { echo "FATAL: background k5-cli build ($TRIPLE) failed (exit $k5_rc)" >&2; exit "$k5_rc"; }
+else
+    echo "Building k5-cli ($TRIPLE, target $K5_TARGET_DIR)..."
+    CARGO_TARGET_DIR="$K5_TARGET_DIR" cargo build --release --target "$TRIPLE" -p k5-cli --bin k5-cli
+fi
 
 rm -rf "$OUT"
 mkdir -p "$OUT"
@@ -244,7 +288,7 @@ cp "$REL/k2-daemon" "$OUT/$DAEMON"
 cp "$REL/k2-node" "$OUT/$NODE"
 cp "$REL/k2-root-helper" "$OUT/$HELPER"
 cp "$REL/k2-app-engine" "$OUT/$ENGINE"
-cp "$REL/k5-cli" "$OUT/$K5CLI"
+cp "$K5_REL/k5-cli" "$OUT/$K5CLI"
 
 # The root helper must fit the self-update cap of the oldest helper in the
 # field (8 MiB), or boxes can't update to it (0.46.17's didn't fit).

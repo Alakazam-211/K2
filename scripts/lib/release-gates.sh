@@ -131,10 +131,15 @@ _k2rg_compute_gates() {
 k2rg_reachable() {
     local json pinned
     K2RG_WHY=""
-    if ! json="$(_k2rg_k2 compute nodes --json 2>&1 </dev/null)"; then
-        K2RG_WHY="k2 compute nodes failed: $(printf '%s' "$json" | head -c 200)"
+    local errf
+    errf="$(mktemp "${TMPDIR:-/tmp}/k2rg-nodes-err.XXXXXX")"
+    # stdout only: a hint or bulletin line on stderr must not join the JSON.
+    if ! json="$(_k2rg_k2 compute nodes --json 2>"$errf" </dev/null)"; then
+        K2RG_WHY="k2 compute nodes failed: $(head -c 200 "$errf")"
+        rm -f "$errf"
         return 1
     fi
+    rm -f "$errf"
     pinned="${K2_RELEASE_VITEST_NODE:-k2n1-m4}"
     if [ "$(_k2rg_mac_where)" = compute ]; then
         pinned="$pinned,${K2_RELEASE_MAC_CHECK_NODE:-k2n1-m4}"

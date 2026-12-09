@@ -1875,12 +1875,7 @@ fn v2_key(c: &Cand, tier: Tier, w: &Want, prefer_not: &[String], project_key: Op
 /// warmth, this controller's recent placements there and this
 /// workspace's running jobs (bursts and one builder's jobs spread), load,
 /// free CPU, `sys:` support and name; else the shortest quoted wait; else
-/// the most recently seen offline node.
-pub fn choose_v2<'a>(cands: &'a [Cand], w: &Want, prefer_not: &[String], project_key: Option<&str>, commit: Option<&str>) -> Option<(&'a Cand, Tier)> {
-    rank_v2(cands, w, prefer_not, project_key, commit).into_iter().next()
-}
-
-/// v2, best first (a stable sort: the first minimum is [`choose_v2`]'s).
+/// the most recently seen offline node. Best first, a stable sort.
 fn rank_v2<'a>(cands: &'a [Cand], w: &Want, prefer_not: &[String], project_key: Option<&str>, commit: Option<&str>) -> Vec<(&'a Cand, Tier)> {
     let mut keyed: Vec<(&Cand, Tier, V2Key)> = cands.iter().filter_map(|c| c.tier(w).map(|t| (c, t, v2_key(c, t, w, prefer_not, project_key, commit)))).collect();
     keyed.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.2.cmp(&b.2)));

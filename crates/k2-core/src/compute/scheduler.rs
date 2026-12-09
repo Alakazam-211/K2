@@ -645,71 +645,10 @@ fn grant_full() -> Refusal {
     Refusal::new(GRANT_PARALLEL_FULL, "this workspace already runs as many jobs on the node as its grant allows")
 }
 
-/// `--any`: among candidate nodes whose offer takes the job now, prefer
-/// the one with a warm slot for `project` at `commit`, then any slot
-/// for the project, then the most free CPU. `project` matches a node's
-/// slots by the warm folder key or the plain project key (0.46.20). Pure.
-pub fn pick_any<'a>(
-    candidates: &'a [(String, Offer, Load)],
-    project: Option<&super::proto::cache::ProjectSlotKey>,
-    commit: Option<&str>,
-    job: &QueuedJob,
-) -> Option<&'a str> {
-    let mut best: Option<(&str, (u8, u64))> = None;
-    for (id, offer, load) in candidates {
-        if refusal::offer_refusal(offer, load.total(), load.exclusive_running, &ask(job)).is_some() {
-            continue;
-        }
-        let score = (warmth(offer, project, commit), offer.free.cpu_millis);
-        if best.is_none_or(|(_, b)| score > b) {
-            best = Some((id.as_str(), score));
-        }
-    }
-    best.map(|(id, _)| id)
-}
-
-/// `--any` when no candidate takes the job now: the node to queue it on.
-/// Only a node whose caps can fit the job (see [`never_fits`]) — a job
-/// queued where it can never start would hold every later job from its
-/// workspace there. Warmest first, then the biggest CPU cap. `None` = no
-/// candidate could ever run it. Pure.
-pub fn pick_any_queue<'a>(
-    candidates: &'a [(String, Offer, Load)],
-    project: Option<&super::proto::cache::ProjectSlotKey>,
-    commit: Option<&str>,
-    job: &QueuedJob,
-) -> Option<&'a str> {
-    let mut best: Option<(&str, (u8, u64))> = None;
-    for (id, offer, _) in candidates {
-        if never_fits(offer, job).is_some() {
-            continue;
-        }
-        let score = (warmth(offer, project, commit), offer.caps.cpu_millis);
-        if best.is_none_or(|(_, b)| score > b) {
-            best = Some((id.as_str(), score));
-        }
-    }
-    best.map(|(id, _)| id)
-}
-
-/// 2 = an idle slot for the project at `commit`, 1 = an idle slot for the
-/// project, 0 = none.
-fn warmth(offer: &Offer, project: Option<&super::proto::cache::ProjectSlotKey>, commit: Option<&str>) -> u8 {
-    let Some(key) = project else { return 0 };
-    let slots: Vec<_> = offer.slots.iter().filter(|s| key.matches(&s.project_key) && !s.busy).collect();
-    if commit.is_some() && slots.iter().any(|s| s.last_sha.as_deref() == commit) {
-        2
-    } else if !slots.is_empty() {
-        1
-    } else {
-        0
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::compute::proto::frames::{Availability, Caps, Control, Free, SlotInfo};
+    use crate::compute::proto::frames::{Availability, Caps, Control, Free};
 
     fn offer(parallel: u32) -> Offer {
         Offer {
@@ -902,54 +841,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn any_prefers_warm_slot_then_free_cpu() {
-        let mut warm = offer(2);
-        warm.free.cpu_millis = 1000;
-        warm.slots = vec![SlotInfo { project_key: "pk".into(), slot: 1, busy: false, last_sha: Some("c1".into()) }];
-        let mut big = offer(2);
-        big.free.cpu_millis = 32000;
-        let mut paused = offer(2);
-        paused.control = Control::Paused;
-        let cands = vec![
-            ("big".to_string(), big, Load::default()),
-            ("warm".to_string(), warm, Load::default()),
-            ("paused".to_string(), paused, Load::default()),
-        ];
-        let j = job("j", "A", 1);
-        // An older node lists the slot under the plain project key.
-        let pk = crate::compute::proto::cache::ProjectSlotKey::new(Some(&"f".repeat(64)), "A", "pk");
-        assert_eq!(pick_any(&cands, Some(&pk), Some("c1"), &j), Some("warm"));
-        assert_eq!(pick_any(&cands, None, None, &j), Some("big"));
-        assert_eq!(pick_any(&cands[2..], None, None, &j), None);
-    }
-
-    /// 0.46.20: a node names a project's slots by its warm folder key
-    /// (server fingerprint, workspace, project key): that slot is warm for
-    /// the project; another workspace's folder with the same key is not.
-    #[test]
-    fn any_finds_a_warm_slot_named_by_the_folder_key() {
-        use crate::compute::proto::cache::{warm_folder_key, ProjectSlotKey};
-        let fp = "f".repeat(64);
-        let mut warm = offer(2);
-        warm.free.cpu_millis = 1000;
-        warm.slots = vec![SlotInfo { project_key: warm_folder_key(&fp, "A", "pk"), slot: 1, busy: false, last_sha: Some("c1".into()) }];
-        let mut other_ws = offer(2);
-        other_ws.free.cpu_millis = 2000;
-        other_ws.slots = vec![SlotInfo { project_key: warm_folder_key(&fp, "B", "pk"), slot: 1, busy: false, last_sha: Some("c1".into()) }];
-        let mut big = offer(2);
-        big.free.cpu_millis = 32000;
-        let cands = vec![
-            ("big".to_string(), big, Load::default()),
-            ("other_ws".to_string(), other_ws, Load::default()),
-            ("warm".to_string(), warm, Load::default()),
-        ];
-        let j = job("j", "A", 1);
-        assert_eq!(pick_any(&cands, Some(&ProjectSlotKey::new(Some(&fp), "A", "pk")), Some("c1"), &j), Some("warm"));
-        assert_eq!(pick_any_queue(&cands, Some(&ProjectSlotKey::new(Some(&fp), "A", "pk")), Some("c1"), &j), Some("warm"));
-        assert_eq!(pick_any(&cands, Some(&ProjectSlotKey::new(None, "A", "pk")), Some("c1"), &j), Some("big"), "no fingerprint: plain keys only");
-    }
-
     fn small(mem_gb: u64) -> Offer {
         let mut o = offer(2);
         o.caps.mem_bytes = mem_gb << 30;
@@ -981,23 +872,6 @@ mod tests {
         unknown.caps.cpu_millis = 0;
         assert_eq!(never_fits(&unknown, &cpu), None);
         assert_eq!(never_fits(&unknown, &mem_job("j", "A", 1, 4)), None);
-    }
-
-    #[test]
-    fn any_queues_only_where_the_job_can_ever_fit() {
-        let mut busy6 = small(6);
-        busy6.free.mem_bytes = 1 << 30;
-        let cands = vec![
-            ("rig1-mac".to_string(), small(2), Load::default()),
-            ("rig2-mac".to_string(), busy6, Load::default()),
-        ];
-        let j = mem_job("j", "A", 1, 4);
-        assert_eq!(pick_any(&cands, None, None, &j), None, "nothing takes it now");
-        assert_eq!(pick_any_queue(&cands, None, None, &j), Some("rig2-mac"));
-        assert_eq!(pick_any_queue(&cands[..1], None, None, &j), None, "no node could ever run it");
-        // A job that fits now still goes where it runs now.
-        let fits = vec![("rig1-mac".to_string(), small(2), Load::default()), ("rig3-mac".to_string(), small(6), Load::default())];
-        assert_eq!(pick_any(&fits, None, None, &j), Some("rig3-mac"));
     }
 
     #[test]

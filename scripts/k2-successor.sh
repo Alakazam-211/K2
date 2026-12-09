@@ -54,7 +54,13 @@
 # sign     Writes <out dir>/k2-successor.json (the canonical bytes) and
 #          k2-successor.json.sig2 (U2, version:<bridge>), verified with the
 #          source tree's update keys.
-# publish  Reads the k2-feed manifests and v<bridge>'s, refuses unless the
+#          Every signature here (the note's, and each K5 download's in make,
+#          verify, publish, status and live) must also be by U2
+#          76CA14D3B7EE2B69 or U3 5101A5781A5102A4, the frozen set 0.46.20
+#          trusts (sign-updater.sh k2u_bridge_ids); approve and sign refuse up
+#          front on a Mac whose key isn't one (U2b): successor signing runs on
+#          z3mbpZ.
+# publish Reads the k2-feed manifests and v<bridge>'s, refuses unless the
 #          feed is the bridge release's (nothing but a successor block apart),
 #          checks the signature over the block (file:k2-successor.json,
 #          version:<the manifests' version>), puts the block into both
@@ -141,12 +147,28 @@ feed_tag_ok() {
 }
 
 # u2_check <file> <minisig> <asset> <version>: a U2 signature by one of the
-# source tree's update keys, naming exactly file:<asset> and version:<version>.
+# source tree's update keys, naming exactly file:<asset> and version:<version>,
+# and by a key of the frozen bridge set (U2 or U3: k2u_bridge_ids), the only
+# keys 0.46.20 will ever trust. A key added later (U2b, the other release
+# Mac's) verifies against this tree but would never show on 0.46.20.
 u2_check() {
     local out
-    if out="$(k2u_verify_u2 "$1" "$2" "$3" "$4" 2>&1)"; then return 0; fi
-    printf '%s\n' "$out" | sed 's/^/  /' >&2
-    return 1
+    if ! out="$(k2u_verify_u2 "$1" "$2" "$3" "$4" 2>&1)"; then
+        printf '%s\n' "$out" | sed 's/^/  /' >&2
+        return 1
+    fi
+    if ! out="$(k2u_bridge_sig_check "$2" "$3's signature" 2>&1)"; then
+        printf '%s\n' "$out" | sed 's/^/  /' >&2
+        return 1
+    fi
+}
+
+# this_mac_bridge_ok: this Mac's update key is in the bridge set, checked
+# before an approval or a signature (the signer signs one note per version).
+this_mac_bridge_ok() {
+    local id
+    id="$(k2u_slot_key_id u2)" || die "can't tell which update key this Mac signs with (above)"
+    k2u_bridge_key_ok "$id" "this Mac's update key" || die "this Mac can't sign the successor note: successor signing runs on z3mbpZ"
 }
 
 # fetch <url> <file>: the public URL, as the bridge fetches it.
@@ -259,6 +281,7 @@ for t, e in sorted(b["platforms"].items()):
         [ $# -eq 1 ] || usage
         blk="$1"
         py "$BLOCKTOOL" canonical "$blk" >"$WORK/$SUCCESSOR_ASSET" || die "$blk is not a block 0.46.20 would show (above)"
+        this_mac_bridge_ok
         note_sha="$(shasum -a 256 "$WORK/$SUCCESSOR_ASSET" | cut -d' ' -f1)"
         base="$(printf '%s' "$note_sha" | cut -c1-40)"
         # shellcheck source=scripts/lib/sign-approve.sh
@@ -289,6 +312,7 @@ for t, e in sorted(b["platforms"].items()):
         blk="$1"; out="$2"
         mkdir -p "$out"
         py "$BLOCKTOOL" canonical "$blk" >"$out/$SUCCESSOR_ASSET" || die "$blk is not a block 0.46.20 would show (above)"
+        this_mac_bridge_ok
         k2u_sign u2 "$out/$SUCCESSOR_ASSET" "$SUCCESSOR_ASSET" "$BRIDGE" "$out/$SUCCESSOR_ASSET.sig2" raw \
             || die "the note was not signed (above)"
         u2_check "$out/$SUCCESSOR_ASSET" "$out/$SUCCESSOR_ASSET.sig2" "$SUCCESSOR_ASSET" "$BRIDGE" \

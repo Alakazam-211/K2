@@ -108,12 +108,12 @@ cat >"$SIGNROOT/usr/local/libexec/k2sign/k2sign" <<'EOF'
 echo "k2sign $*" >>"$CALL_LOG"
 case "$1" in
     status) cat "$SIGN_STATUS" ;;
-    keys) printf '{"u2":{"line":"%s"}}\n' "$(sed -n 2p "$TEST_KEYS/u2.pub")" ;;
+    keys) printf '{"u2":{"line":"%s"}}\n' "$(sed -n 2p "$TEST_KEYS/${SIGN_KEY:-u2}.pub")" ;;
     challenge) echo '{"nonce":"0123456789abcdef0123456789abcdef"}' ;;
     approve) cat >/dev/null; echo "session-1" ;;
     sign)
         t="$(mktemp)"; cat >"$t"
-        minisign -S -s "$TEST_KEYS/u2.key" -m "$t" -x "$t.sig" -c "signature from K2 update key" \
+        minisign -S -s "$TEST_KEYS/${SIGN_KEY:-u2}.key" -m "$t" -x "$t.sig" -c "signature from K2 update key" \
             -t "timestamp:2"$'\t'"file:$3"$'\t'"version:$4" >/dev/null 2>&1 </dev/null
         cat "$t.sig"; rm -f "$t" "$t.sig" ;;
     *) exit 2 ;;
@@ -134,7 +134,8 @@ run() {
     : >"$LOG"
     set +e
     OUT="$(env PATH="$STUBS:$PATH" CALL_LOG="$LOG" GH_FAKE="$FAKE" GH_WANT_REPO="$REPO" WEB_ROOT="$WEB" \
-        K2_UPDATER_SRC_ROOT="$SRC" K2SIGN_TEST_ROOT="$SIGNROOT" SIGN_STATUS="$STATUS" TEST_KEYS="$KEYS" \
+        K2_UPDATER_SRC_ROOT="${RUN_SRC:-$SRC}" K2SIGN_TEST_ROOT="$SIGNROOT" SIGN_STATUS="$STATUS" TEST_KEYS="$KEYS" \
+        SIGN_KEY="${RUN_SIGN_KEY:-u2}" K2U_BRIDGE_TEST_IDS="$KID" \
         K2SA_HELPER="$STUBS/approve-helper" K2SA_NOTIFY=0 K2_RELEASE_AUDIT_DIR="$WORK/audit" \
         bash "$SCRIPT" "$@" 2>&1)"
     RC=$?
@@ -420,6 +421,70 @@ run withdraw --repo "$REPO"
     && ok "withdraw with nothing to withdraw changes nothing" || { bad "a second withdraw"; show "$OUT"; }
 run status --repo "$REPO"
 [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q "k2-feed/latest.json: no note" && ok "status: no note" || { bad "status after withdraw"; show "$OUT"; }
+
+echo "== the bridge set: only U2/U3 sign for 0.46.20, never a key added later (U2b) =="
+# The test key stands in for U2 (K2U_BRIDGE_TEST_IDS, honoured only with a
+# fixture tree); u2b is a second primary a tree may trust (SRC2), as the
+# other release Mac's key will be: it verifies, and is still refused.
+minisign -G -W -p "$KEYS/u2b.pub" -s "$KEYS/u2b.key" >/dev/null 2>&1
+PUBB="$(sed -n 2p "$KEYS/u2b.pub")"
+KIDB="$(python3 -I -c 'import base64,sys; print(base64.b64decode(sys.argv[1])[2:10][::-1].hex().upper())' "$PUBB")"
+SRC2="$WORK/src2"; mkdir -p "$SRC2/crates/k2-release-keys/src"
+cat >"$SRC2/crates/k2-release-keys/src/lib.rs" <<EOF
+// BEGIN UPDATER_KEYS
+pub const UPDATER_KEYS: &[TrustedKey] = &[
+    TrustedKey {
+        role: "primary",
+        key_id: "$KID",
+        public_key_b64: "$PUB",
+    },
+    TrustedKey {
+        role: "primary",
+        key_id: "$KIDB",
+        public_key_b64: "$PUBB",
+    },
+];
+// END UPDATER_KEYS
+pub const LEGACY_UPDATER_KEY_B64: &str = "unused";
+EOF
+sig u2b "$DMG" "$(basename "$DMG")" "$K5V" "$WORK/dmg-u2b.sig2"
+RUN_SRC="$SRC2" run make "$WORK/x.json" --k5-version "$K5V" --base k5 --platform "darwin-aarch64=$DMG=$DMG.sig2"
+[ "$RC" -eq 0 ] && ok "make: the U2 stand-in's download signature passes with two primaries in the tree" || { bad "make with U2 in SRC2: exit $RC"; show "$OUT"; }
+RUN_SRC="$SRC2" run make "$WORK/x.json" --k5-version "$K5V" --base k5 --platform "darwin-aarch64=$DMG=$WORK/dmg-u2b.sig2"
+refused "make: a K5 download signed by U2b (trusted by the tree) is refused: 0.46.20 never trusts it" "which K2 0.46.20 will never trust"
+printf '%s' "$OUT" | grep -q "Successor signing runs on z3mbpZ" && ok "  ...and the message says where successor signing runs" || { bad "no z3mbpZ in the message"; show "$OUT"; }
+RUN_SRC="$SRC2" RUN_SIGN_KEY=u2b run approve "$B"
+refused "approve on a Mac whose key is U2b: refused up front" "successor signing runs on z3mbpZ"
+! grep -q "k2sign challenge" "$LOG" && ok "  (no challenge asked)" || bad "a challenge on a U2b Mac"
+RUN_SRC="$SRC2" RUN_SIGN_KEY=u2b run sign "$B" "$WORK/signed-u2b"
+refused "sign on a Mac whose key is U2b: refused before the signer is asked (it signs one note per version)" "successor signing runs on z3mbpZ"
+! grep -q "k2sign sign" "$LOG" && ok "  (the signer was never asked to sign)" || bad "the signer signed on a U2b Mac"
+python3 -I "$ROOT/scripts/successor-block.py" canonical "$B" >"$WORK/note.canon"
+sig u2b "$WORK/note.canon" k2-successor.json "$BRIDGE" "$WORK/note-u2b.sig2"
+release_files
+RUN_SRC="$SRC2" run publish "$B" "$WORK/note-u2b.sig2" --repo "$REPO"
+refused "publish: a note signed by U2b is refused" "which K2 0.46.20 will never trust"
+! grep -q "release upload" "$LOG" && ok "  (nothing uploaded)" || bad "a U2b note was uploaded"
+RUN_SRC="$SRC2" run publish "$B" "$S/k2-successor.json.sig2" --repo "$REPO" --dry-run
+[ "$RC" -eq 0 ] && ok "publish --dry-run: the U2 stand-in's note still passes with U2b in the tree" || { bad "publish U2 note in SRC2: exit $RC"; show "$OUT"; }
+grep -qx 'K2U_BRIDGE_KEY_IDS="76CA14D3B7EE2B69 5101A5781A5102A4"' "$ROOT/scripts/lib/sign-updater.sh" \
+    && ok "the frozen set is exactly U2 76CA14D3B7EE2B69 and U3 5101A5781A5102A4" || bad "K2U_BRIDGE_KEY_IDS changed"
+if env -u K2_UPDATER_SRC_ROOT K2U_BRIDGE_TEST_IDS="$KID" bash -c 'source "$1"; k2u_bridge_key_ok "$2" t' _ "$ROOT/scripts/lib/sign-updater.sh" "$KID" >/dev/null 2>&1; then
+    bad "K2U_BRIDGE_TEST_IDS worked without a fixture tree"
+else ok "K2U_BRIDGE_TEST_IDS is ignored without K2_UPDATER_SRC_ROOT (production sees the frozen set only)"; fi
+env -u K2_UPDATER_SRC_ROOT bash -c 'source "$1"; k2u_bridge_key_ok 76CA14D3B7EE2B69 t && k2u_bridge_key_ok 5101A5781A5102A4 t' _ "$ROOT/scripts/lib/sign-updater.sh" \
+    && ok "U2 and U3 pass the bridge check" || bad "U2/U3 refused by the bridge check"
+python3 -I - "$ROOT/scripts/release.sh" <<'PY' && ok "release.sh with K2_SUCCESSOR_JSON: Step 1.52 checks this Mac's key, Step 8.6 the note's signature, Step 9 the K5 disk image's" || bad "release.sh bridge checks"
+import re, sys
+s = open(sys.argv[1]).read()
+a = s.index("# ── Step 1.52")
+assert 'k2u_bridge_key_ok "$_succ_kid"' in s[a:a + 3000], "Step 1.52"
+c = s.index("# ── Step 8.6: the successor block")
+assert 'k2u_bridge_sig_check "$DIST_DIR/k2-successor.json.sig2"' in s[c:c + 2500], "Step 8.6"
+d = s.index('k2u_sign u2 "$_k5_dmg"')
+blk = s[d:d + 900]
+assert 'if [ -n "${K2_SUCCESSOR_JSON:-}" ]; then' in blk and 'k2u_bridge_sig_check "$DIST_DIR/$_k5_name.sig2"' in blk, "Step 9"
+PY
 
 echo ""
 echo "k2-successor: $pass passed, $fail failed"

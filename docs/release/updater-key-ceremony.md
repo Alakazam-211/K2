@@ -103,16 +103,30 @@ commit K2 names.
 | `1 --key U2` / `--key U2b` | that Mac | after K2's go on sitting 0 | ~25 min | Mac admin password ×2–3, that Mac's new GitHub token; send K2 the hashes | ×1 (enrol) |
 | `reenrol` | mac-b only | mac-b's sitting 1 ran before the password change (87b27c2dc) | ~10 min | admin password ×1, the login password once (proof 2), one `ssh` line | Touch ID ×1–2 |
 | `2 --key U2` (agents stopped) | mac-b | after its hashes match | ~30 min | admin password ×1–2, U3's new password ×2, `saved`, U1's password ×1; send K2 `~/k2-update-pubkeys-U2.txt` | nothing |
-| `2 --key U2b` (agents stopped) | mac-a | after its hashes match | ~15 min | admin password ×1–2, U1's password ×1; send K2 `~/k2-update-pubkeys-U2b.txt` | nothing |
+| `2 --key U2b` (agents may keep running) | mac-a | after its hashes match | ~15 min | admin password ×1–2, U1's password ×1; send K2 `~/k2-update-pubkeys-U2b.txt` | nothing |
 | `3 --key U2` / `--key U2b` | each Mac | after K2 lands the public keys | ~15 min | admin password ×1; send K2 the hashes again | ×1 |
 
 U1's password must be in your password manager before sitting 2 (today it
 is the value on the `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` line in the K2
 checkout's `.env`: open the file in an editor, don't `cat` it). After pasting
 any password or a token, copy other text so it isn't left on the clipboard.
-Sitting 2 on mac-a stops every agent on mac-a too, including the K2 workspace
-agents that build this code.
-**One allowed agent (Rosson's request, 2026-10-28).** On mac-a, K2's
+**Agents in the room (Rosson 2026-12-09: "there will always be agents doing
+work on my device").** Sitting 2 `--key U2b` on mac-a does **not** stop agents.
+U2b is made by `sudo k2sign-admin generate-u2`, as root, under `env -i`
+(`scripts/k2sign/k2sign-admin`): its password is random (`secrets.token_hex`),
+goes to `minisign -G` on stdin, the key is written in root's own 0700 scratch
+folder and moved into `/var/k2sign/keys` (0700, `_k2sign`), and only the
+public line is printed (`admin_generate_u2` in `scripts/k2sign/k2sign.py`).
+Nothing secret passes through Rosson's files, environment, argv or terminal,
+so the sitting only lists the agents it sees, as information, and
+`--allow-agent` is not needed. What he still types there, each only at a
+hidden prompt in an iTerm window with Secure Keyboard Entry on: his Mac admin
+password (sudo) and U1's password (`k2sign-admin import u1`; U1's key file
+and password already sit in his user's space today, `~/.tauri` and `.env`,
+and the import plus the cleanup take them out of it).
+Sitting 2 `--key U2` (mac-b, done once in 2026-10) still stops agents: U3 is
+made by minisign in his `$TMPDIR` and its password typed in his terminal.
+**One allowed agent (Rosson's request, 2026-10-28; `--key U2` only now).** K2's
 coordinator session drives the terminal, so sitting 2 there can run with
 `--allow-agent <pid>`: that one claude process of Rosson's (and what it
 started) keeps running; every other agent must still be stopped, checked at
@@ -142,7 +156,8 @@ the steps below show that order.)
 1. From the **lane's commit** (K2 pushes it as a branch and names the commit):
    mac-b `0`, `1 --key U2` (done 2026-10-28 at 87b27c2dc), `reenrol --key U2`,
    `2 --key U2`; mac-a `1 --key U2b`, `2 --key U2b`. The two Macs' sittings
-   can interleave; sitting 2 needs agents stopped on that Mac only.
+   can interleave; sitting 2 `--key U2` needs agents stopped on that Mac only
+   (`--key U2b` lets them run).
 2. K2 runs `bash scripts/updater-key-ceremony.sh pubkeys <U2> <U2b> <U3>`
    (the backup last) on the lane, runs the gates, and lands lane + pubkeys
    **together** on main.
@@ -160,6 +175,18 @@ the steps below show that order.)
 
 If mac-a's sitting 2 slips past the landing, U2b needs a second pubkeys
 commit and only releases after the one that ships it can be signed on mac-a.
+
+**Runbook, after sitting 2 on mac-a (the M5):** run
+`bash scripts/updater-key-ceremony.sh pubkeys <U2> <U2b> <U3>` (check first
+with `--dry-run`; it writes lib.rs, cli/k2 and its part, install-daemon.sh,
+tauri.conf.json and the three brand.toml files), commit, then cut the next
+release (0.47.4) **from mac-b**. mac-a releases only from the
+release after that: `sign-updater.sh` refuses while the previous published
+tag's UPDATER_KEYS lack this Mac's key ("installs on <prev> don't trust
+<key> yet"; override `K2_UPDATER_ALLOW_UNTRUSTED_PRIMARY=1`, never for a
+real release). The K2 successor note (`k2-successor.sh`, and release.sh
+with `K2_SUCCESSOR_JSON`) is signed on mac-b forever: K2 0.46.20 trusts only
+U2 and U3.
 
 **Re-enrolling the approver** (e.g. after this change, or a new Mac login
 password policy): `bash scripts/k2sign/sitting.sh reenrol --key U2 --commit <sha> --run`

@@ -221,8 +221,16 @@ PY
 # one it holds (`k2sign keys`), and it must be one of the source tree's
 # primaries. Keychain rollback: K2_UPDATER_U2_PUB names it when the tree has
 # more than one.
+#
+# With a version (`k2u_device_primary <x.y.z>`, as k2u_sign and k2u_preflight
+# call it), the key must also be in UPDATER_KEYS at the PREVIOUS published
+# tag (the highest vX.Y.Z below it): installs on that release are the ones
+# taking this update, and they check it with that release's keys. So a Mac
+# whose key (U2b) lands in release N signs from N+1 on; N itself is made on
+# z3mbpZ (plan-release-from-m5 C3). K2_UPDATER_ALLOW_UNTRUSTED_PRIMARY=1
+# overrides it (never for a real release).
 k2u_device_primary() {
-    local mine="" all
+    local mine="" all version="${1:-}"
     all="$(k2u_source_keys primaries)" || return 1
     if [ "$(k2u_backend)" = k2sign ]; then
         mine="$(k2u_k2sign keys | python3 -I -c 'import json,sys; d=json.load(sys.stdin)["u2"]; print(d["line"] if d else "")')" \
@@ -238,17 +246,97 @@ k2u_device_primary() {
     fi
     printf '%s\n' "$all" | grep -qxF -- "$mine" \
         || { k2u_fail "this Mac's primary key $(k2u_key_id "$mine") is not one of the source tree's primary keys"; return 1; }
+    if [ -n "$version" ]; then k2u_prev_trust_check "$mine" "$version" || return 1; fi
     printf '%s' "$mine"
 }
 
+# The git repo whose tags k2u_prev_trust_check reads, or nothing (no check).
+# Production (no K2_UPDATER_SRC_ROOT; release.sh refuses that seam): always
+# this checkout. A test's fixture tree: only with K2_UPDATER_TAG_REPO.
+k2u_prev_trust_repo() {
+    if [ -n "${K2_UPDATER_SRC_ROOT:-}" ]; then printf '%s' "${K2_UPDATER_TAG_REPO:-}"; else printf '%s' "$K2U_SRC_ROOT"; fi
+}
+
+# k2u_prev_trust_check <key line> <x.y.z>: the key is in UPDATER_KEYS at the
+# highest vX.Y.Z tag below <x.y.z> (`git show v<prev>:…/lib.rs`).
+k2u_prev_trust_check() {
+    local line="$1" version="$2" repo tags prev id src
+    repo="$(k2u_prev_trust_repo)"
+    [ -n "$repo" ] || return 0
+    id="$(k2u_key_id "$line")" || return 1
+    tags="$(git -C "$repo" tag -l 'v[0-9]*')" \
+        || { k2u_fail "can't list the release tags in $repo (to check that installs on the previous release trust this Mac's key $id)"; return 1; }
+    prev="$(printf '%s\n' "$tags" | python3 -I -c '
+import re, sys
+want = tuple(int(x) for x in sys.argv[1].split("."))
+vs = [tuple(int(x) for x in m.groups()) for m in (re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", t.strip()) for t in sys.stdin) if m]
+below = [v for v in vs if v < want]
+print(".".join(map(str, max(below)))) if below else sys.exit(1)' "$version")" \
+        || { k2u_fail "no release tag below $version in $repo (git fetch --tags): can't tell whether installs on the previous release trust this Mac's key $id"; return 1; }
+    src="$(git -C "$repo" show "v$prev:crates/k2-release-keys/src/lib.rs" 2>/dev/null)" \
+        || { k2u_fail "can't read crates/k2-release-keys/src/lib.rs at v$prev in $repo"; return 1; }
+    if printf '%s' "$src" | python3 -I -c '
+import re, sys
+src = sys.stdin.read()
+a, b = src.find("// BEGIN UPDATER_KEYS"), src.find("// END UPDATER_KEYS")
+keys = re.findall(r"public_key_b64: \"([^\"]+)\"", src[a:b]) if 0 <= a < b else []
+sys.exit(0 if sys.argv[1] in keys else 1)' "$line"; then
+        return 0
+    fi
+    if [ "${K2_UPDATER_ALLOW_UNTRUSTED_PRIMARY:-0}" = 1 ]; then
+        k2u_log "WARNING: installs on $prev don't trust $id yet; signing $version anyway (K2_UPDATER_ALLOW_UNTRUSTED_PRIMARY=1): installs on $prev will refuse it"
+        return 0
+    fi
+    k2u_fail "installs on $prev don't trust $id yet; release from z3mbpZ (this Mac's primary key $id is not in UPDATER_KEYS at v$prev, so every install on $prev would refuse a $version signed with it; this Mac signs from the release after the one that ships its key. Override, never for a real release: K2_UPDATER_ALLOW_UNTRUSTED_PRIMARY=1)"
+    return 1
+}
+
 # The public key (the minisign base64 line) a slot's signatures must verify
-# with: U1 from the tree; u2 = this Mac's primary.
+# with: U1 from the tree; u2 = this Mac's primary (with a version: one the
+# previous release trusts, k2u_device_primary).
 k2u_pubkey() {
     case "$1" in
         u1) k2u_source_keys legacy ;;
-        u2) k2u_device_primary ;;
+        u2) k2u_device_primary "${2:-}" ;;
         *) return 1 ;;
     esac
+}
+
+# The bridge set (plan-release-from-m5 C2): K2 0.46.20, the last K2, trusts
+# only U2 and U3, for ever (it gets no more updates of its own). The
+# successor note ("K5 is ready") and the K5 downloads it names must carry a
+# signature by one of them; a key added later (U2b) verifies against this
+# tree but would never show on 0.46.20. Tests with a fixture tree
+# (K2_UPDATER_SRC_ROOT) may add their own ids with K2U_BRIDGE_TEST_IDS.
+K2U_BRIDGE_KEY_IDS="76CA14D3B7EE2B69 5101A5781A5102A4"
+k2u_bridge_ids() {
+    printf '%s' "$K2U_BRIDGE_KEY_IDS"
+    if [ -n "${K2_UPDATER_SRC_ROOT:-}" ] && [ -n "${K2U_BRIDGE_TEST_IDS:-}" ]; then printf ' %s' "$K2U_BRIDGE_TEST_IDS"; fi
+}
+
+# k2u_bridge_key_ok <key id> <what>: the key is one 0.46.20 trusts.
+k2u_bridge_key_ok() {
+    case " $(k2u_bridge_ids) " in *" $1 "*) return 0 ;; esac
+    k2u_fail "$2 is signed by key $1, which K2 0.46.20 will never trust: its update keys are frozen at U2 76CA14D3B7EE2B69 and U3 5101A5781A5102A4. Successor signing runs on z3mbpZ."
+    return 1
+}
+
+# k2u_bridge_sig_check <minisig (raw or base64)> <what>: its key is one
+# 0.46.20 trusts.
+k2u_bridge_sig_check() {
+    local id
+    id="$(python3 -I - "$1" <<'PY'
+import base64, sys
+b = open(sys.argv[1], "rb").read().strip()
+if not b.startswith(b"untrusted comment:"):
+    b = base64.b64decode(b"".join(b.split()))
+lines = b.decode().splitlines()
+if len(lines) < 2 or not lines[0].startswith("untrusted comment:"):
+    sys.exit(1)
+print(base64.b64decode(lines[1])[2:10][::-1].hex().upper())
+PY
+)" || { k2u_fail "$2: $1 is not a minisign signature"; return 1; }
+    k2u_bridge_key_ok "$id" "$2"
 }
 
 k2u_slot_key_id() { k2u_key_id "$(k2u_pubkey "$1")"; }
@@ -317,7 +405,7 @@ k2u_sign() {
     if [ "$backend" = keychain ] && [ ! -f "$key" ]; then
         k2u_fail "secret key missing: $key (one-time setup in scripts/lib/sign-updater.sh)"; return 1
     fi
-    pub="$(k2u_pubkey "$slot")" || { k2u_fail "no $slot public key in the source tree"; return 1; }
+    pub="$(k2u_pubkey "$slot" "$version")" || { k2u_fail "no $slot public key this Mac may sign $version with (above)"; return 1; }
     want_id="$(k2u_key_id "$pub")" || return 1
     case "$slot" in
         u1)
@@ -518,6 +606,11 @@ k2u_preflight() {
         || { k2u_fail "minisign ${v:-?} is too old; 0.11 or newer signs prehashed by default (brew upgrade minisign)"; return 1; }
     [ -n "$(k2u_source_keys all 2>/dev/null)" ] \
         || { k2u_fail "UPDATER_KEYS in crates/k2-release-keys/src/lib.rs is empty: the update-key ceremony (scripts/updater-key-ceremony.sh) has not landed. A release now would ship installs that can never update."; return 1; }
+    # Before anything is built: installs on the previous release must trust
+    # this Mac's key (k2u_device_primary <version>).
+    if [ -n "$(k2u_prev_trust_repo)" ]; then
+        k2u_device_primary "$version" >/dev/null || return 1
+    fi
     if [ "$backend" = k2sign ]; then
         k2u_preflight_k2sign "$version"
         return

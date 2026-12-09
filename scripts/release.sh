@@ -1837,6 +1837,11 @@ if [ -n "${K2_SUCCESSOR_JSON:-}" ]; then
     K2_SUCCESSOR_JSON="$(cd "$(dirname "$K2_SUCCESSOR_JSON")" && pwd)/$(basename "$K2_SUCCESSOR_JSON")"
     python3 -I "$PROJECT_DIR/scripts/successor-block.py" canonical "$K2_SUCCESSOR_JSON" >/dev/null \
         || { echo "FATAL: K2_SUCCESSOR_JSON is not a successor block K2 would show (above)" >&2; exit 1; }
+    # The bridge set (plan-release-from-m5 C2): the note and K5's disk image
+    # must be signed by U2 or U3, the only keys K2 0.46.20 will ever trust.
+    _succ_kid="$(k2u_slot_key_id u2)" || { echo "FATAL: can't tell which update key this Mac signs with (above)" >&2; exit 1; }
+    k2u_bridge_key_ok "$_succ_kid" "this Mac's update key" \
+        || { echo "FATAL: K2_SUCCESSOR_JSON: successor signing runs on z3mbpZ (above)" >&2; exit 1; }
     echo "  The block is well formed; Step 8.6 signs it (U2) into both manifests."
 fi
 
@@ -2706,6 +2711,8 @@ if [ -n "${K2_SUCCESSOR_JSON:-}" ]; then
         || { echo "FATAL: the successor block was refused (above)" >&2; exit 1; }
     k2u_sign u2 "$DIST_DIR/k2-successor.json" k2-successor.json "$VERSION" "$DIST_DIR/k2-successor.json.sig2" raw \
         || { echo "FATAL: the successor block could not be signed (above)" >&2; exit 1; }
+    k2u_bridge_sig_check "$DIST_DIR/k2-successor.json.sig2" "the successor block" \
+        || { echo "FATAL: the successor block's signature is not one K2 0.46.20 trusts: successor signing runs on z3mbpZ (above)" >&2; exit 1; }
     for _m in /tmp/latest.json "$DIST_DIR/daemon-latest.json"; do
         python3 -I "$PROJECT_DIR/scripts/successor-block.py" embed "$_m" "$K2_SUCCESSOR_JSON" "$U2_KEY_ID" \
             "$DIST_DIR/k2-successor.json.sig2" \
@@ -2881,6 +2888,12 @@ if [ -n "$K5_DMG_ASSET" ]; then
             [ -s "$_k5_dmg" ] || { echo "FATAL: $_k5_dmg is missing (the brand's disk image)" >&2; exit 1; }
             k2u_sign u2 "$_k5_dmg" "$_k5_name" "$VERSION" "$DIST_DIR/$_k5_name.sig2" raw \
                 || { echo "FATAL: the disk image $_k5_name was not signed (above)" >&2; exit 1; }
+            # With a successor note in this release, its download must carry
+            # a key K2 0.46.20 trusts (the bridge set: U2, U3).
+            if [ -n "${K2_SUCCESSOR_JSON:-}" ]; then
+                k2u_bridge_sig_check "$DIST_DIR/$_k5_name.sig2" "the disk image $_k5_name (the successor note's download)" \
+                    || { echo "FATAL: $_k5_name.sig2 is not one K2 0.46.20 trusts: successor signing runs on z3mbpZ (above)" >&2; exit 1; }
+            fi
             ASSETS+=("$DIST_DIR/$_k5_name.sig2")
             echo "  Asset: $_k5_name.sig2 (U2, the successor note's macOS download)"
         fi

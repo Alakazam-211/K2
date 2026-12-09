@@ -2139,7 +2139,7 @@ def successor_url_ok(url):
 # bridge version and can be published, withdrawn and published again with the
 # same bytes, so the real window to catch a wrong note is BEFORE publishing it
 # (rehearse it on one machine for minutes, withdraw, dogfood, then publish for
-# everyone: Rosson 12-07). minReceiver stays absent or the note's own version,
+# everyone, 12-07). minReceiver stays absent or the note's own version,
 # so a K2 that reads it keeps no floor a K5 can't meet. Was 24 h until 0.47.0.
 SUCCESSOR_MIN_LEAD = 10 * 60
 

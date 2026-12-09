@@ -8,15 +8,21 @@
 #   bash scripts/k2sign/sitting.sh check [--key U2|U2b]                      read-only: is this Mac ready?    1 min
 #   bash scripts/k2sign/sitting.sh 0 [--run]                                 S0 spike, THROWAWAY key         ~10 min
 #   bash scripts/k2sign/sitting.sh 1 --key U2|U2b --commit <sha> [--run]     user, signer, approver, token    ~25 min
-#   bash scripts/k2sign/sitting.sh 2 --key U2|U2b --commit <sha> [--run]     the keys (agents stopped)        ~30 min (U2b ~15)
+#   bash scripts/k2sign/sitting.sh 2 --key U2|U2b --commit <sha> [--run]     the keys (U2: agents stopped)    ~30 min (U2b ~15)
 #   bash scripts/k2sign/sitting.sh 3 --key U2|U2b --commit <sha> [--run]     after the public keys land       ~15 min
 #   bash scripts/k2sign/sitting.sh reenrol --key U2|U2b --commit <sha> [--run]  replace the approver key        ~10 min
 #   bash scripts/k2sign/sitting.sh ac-key --key U2|U2b --commit <sha> [--run]  Windows signing 1: the Azure key   ~10 min
 #   bash scripts/k2sign/sitting.sh ac --key U2|U2b --commit <sha> [--run]    Windows signing 2: on, and proven  ~5 min
-#   bash scripts/k2sign/sitting.sh agents [--allow-agent <pid>]              read-only: which agents would block sitting 2
-# Sitting 2 and `agents` take --allow-agent <pid>: ONE claude session of yours
-# that keeps running (Rosson 2026-10-28: K2's coordinator drives the terminal);
-# every other agent must still be stopped.
+#   bash scripts/k2sign/sitting.sh agents [--key U2|U2b] [--allow-agent <pid>]  read-only: which agents run (U2: would block sitting 2)
+# Agents in the room (Rosson 2026-12-09: "there will always be agents doing
+# work on my device"). Sitting 2 --key U2b does NOT stop them: U2b and its
+# password are made inside root/_k2sign (k2sign-admin generate-u2) and never
+# reach this user's files, environment, argv or terminal; the sitting lists
+# the agents it sees, as information. Sitting 2 --key U2 (z3mbpZ, done once
+# in 2026-10) still needs them stopped, because U3 is made in this user's
+# $TMPDIR and its password typed here; there --allow-agent <pid> keeps ONE
+# claude session of yours (Rosson 2026-10-28). --allow-agent is not needed
+# with --key U2b.
 # --key: U2 = z3mbpZ, U2b = z3mbp (the script refuses the wrong Mac).
 #
 # Without --run it only PRINTS the steps (read them first). With --run it
@@ -96,7 +102,8 @@ must_say() {
         fi
     fi
 }
-# Agent processes of this user (sitting 2 needs them stopped). Tests narrow
+# Agent processes of this user (sitting 2 --key U2 needs them stopped; U2b
+# only lists them). Tests narrow
 # the pattern with K2SIGN_SITTING_AGENT_RE (printed loudly when set).
 AGENT_RE="${K2SIGN_SITTING_AGENT_RE:-claude|grok|codex|k2-ptyd}"
 # Only pgrep (not the setuid /bin/ps, which sandboxes may refuse): -lf gives
@@ -122,6 +129,7 @@ agents_check() {
     local me pids skip others="" p args allowed=""
     me="$(id -un)"
     [ "$AGENT_RE" = "claude|grok|codex|k2-ptyd" ] || printf '  \033[1;33mTEST: agent pattern overridden: %s\033[0m\n' "$AGENT_RE"
+    if [ "$KEY" = U2b ]; then agents_info; return 0; fi
     if [ -n "$ALLOW_PID" ]; then
         args=""
         [[ "$ALLOW_PID" =~ ^[0-9]+$ ]] && args="$(proc_args "$ALLOW_PID")"
@@ -150,6 +158,16 @@ agents_check() {
         return 1
     fi
     ok "no other agent runs as $me"
+}
+# agents_info (key U2b): this user's agents, listed; never a stop. U2b's key
+# and password are made inside root/_k2sign and never pass through this user.
+agents_info() {
+    local me pids n p
+    me="$(id -un)"
+    pids="$({ /usr/bin/pgrep -u "$me" -f "$AGENT_RE" 2>/dev/null || true; } | tr '\n' ' ')"
+    n="$(wc -w <<<"$pids" | tr -d ' ')"
+    note "$n agent process(es) run as $me: fine for key U2b (it is made inside _k2sign; nothing secret passes through $me's files, environment or terminal)"
+    for p in $pids; do printf '        %s  %s\n' "$p" "$(proc_args "$p" | cut -c1-90)"; done
 }
 agents_running() { { /usr/bin/pgrep -u "$(id -un)" -f "$AGENT_RE" 2>/dev/null || true; } | wc -l | tr -d ' '; }
 # The approval app must close its own sheet (--timeout): Step 1.55 refuses an
@@ -196,8 +214,13 @@ signer_check() {
     fi
 }
 # Re-check right before a password step (a heartbeat could have woken an agent).
+# Key U2b: information only (agents_info).
 agents_gate() {
-    printf '\n\033[1m▶ check: still no other agent running (before a password step)\033[0m\n'
+    if [ "$KEY" = U2b ]; then
+        printf '\n\033[1m▶ info: the agents running now (they may keep running for key U2b)\033[0m\n'
+    else
+        printf '\n\033[1m▶ check: still no other agent running (before a password step)\033[0m\n'
+    fi
     if [ "$RUN" = 1 ]; then agents_check || exit 1; fi
 }
 need_host() {
@@ -246,7 +269,7 @@ check() {
         || note "no Touch ID fingerprint: approvals will ask for your Mac login password"
     who | grep -q "^$(id -un) *console" && ok "$(id -un) is logged in at the console" || bad "nobody is logged in at the console"
     a="$(agents_running)"
-    [ "$a" = 0 ] && ok "no Claude/Grok/Codex/k2-ptyd process as $(id -un)" || note "$a Claude/Grok/Codex/k2-ptyd processes run as $(id -un): fine now, but sitting 2 needs them stopped"
+    [ "$a" = 0 ] && ok "no Claude/Grok/Codex/k2-ptyd process as $(id -un)" || note "$a Claude/Grok/Codex/k2-ptyd processes run as $(id -un): fine (sitting 2 --key U2b lets them run; only --key U2, done once in 2026-10, stopped them)"
     [ -f "$U1_KEY" ] && ok "U1's key file is at $U1_KEY" || bad "no $U1_KEY (sitting 2 imports it from there)"
     if id _k2sign >/dev/null 2>&1; then note "_k2sign exists (uid $(id -u _k2sign)): sitting 1 is done or half-done"; else note "no _k2sign yet"; fi
     note "this checkout: $TREE at $(git -C "$TREE" rev-parse --short HEAD)"
@@ -325,7 +348,13 @@ agents) agents_check ;;
     echo "  - U1's password must be in your password manager. Today it's the value on the TAURI_SIGNING_PRIVATE_KEY_PASSWORD line in the K2"
     echo "    checkout's .env: open .env in an editor (don't cat it), copy the value into a password-manager entry 'K2 update key U1'."
     [ "$KEY" = U2 ] && echo "  - Make a NEW long password for U3 in your password manager (entry 'K2 update key U3 - password')."
-    if [ -n "$ALLOW_PID" ]; then
+    if [ "$KEY" = U2b ]; then
+        echo "  - Agents may keep running (Rosson 2026-12-09): U2b and its password are made inside _k2sign and never pass"
+        echo "    through your user. The sitting lists the agents it sees, as information. You type two things, each only at a"
+        echo "    hidden prompt in this iTerm window (turn on iTerm → Secure Keyboard Entry), never in a K2 tab or the compose bar:"
+        echo "    your Mac admin password (sudo) and U1's password (the import step)."
+        [ -z "$ALLOW_PID" ] || echo "  - (--allow-agent $ALLOW_PID is not needed for key U2b and changes nothing.)"
+    elif [ -n "$ALLOW_PID" ]; then
         echo "  - ONE agent stays (--allow-agent $ALLOW_PID, at your request: it drives this terminal). Every OTHER agent must stop:"
         echo "    end their sessions in K2 (keep the K2 daemon running: 'k2 daemon stop' would end the allowed one too) and pause"
         echo "    their heartbeats; close every other Claude/Grok/Codex terminal. The script checks before it starts and again"
@@ -378,7 +407,9 @@ agents) agents_check ;;
     echo "  gh secret delete TAURI_SIGNING_PRIVATE_KEY -R $REPO; gh secret delete TAURI_SIGNING_PRIVATE_KEY_PASSWORD -R $REPO"
     echo "  # 5. App Store Connect key: keep one AuthKey_*.p8 in one folder, chmod 700 the folder and 600 the file,"
     echo "  #    and point ASC_API_KEY_P8= in the K2 checkout's .env at it"
-    if [ -n "$ALLOW_PID" ]; then
+    if [ "$KEY" = U2b ]; then
+        echo "Then send K2 the file ~/k2-update-pubkeys-$KEY.txt (public keys only)."
+    elif [ -n "$ALLOW_PID" ]; then
         echo "Then let the other agents resume, and send K2 the file ~/k2-update-pubkeys-$KEY.txt."
         printf '\033[1;33mSummary: one agent was allowed to keep running (pid %s, at your request: it drives this terminal); every other agent was stopped.\033[0m\n' "$ALLOW_PID"
     else

@@ -232,12 +232,34 @@ for bogus in "$A_PID" 99999999 abc ""; do
 done
 if HOME="$tmp/home" bash "$SIT" 1 --key U2 --allow-agent 1 > "$tmp/ag.out" 2>&1; then fail "--allow-agent on sitting 1" "accepted"; else
     grep -q "only for sitting 2" "$tmp/ag.out" && pass "--allow-agent is refused outside sitting 2" || fail "allow scope" "$(cat "$tmp/ag.out")"; fi
-HOME="$tmp/home" bash "$SIT" 2 --key U2b --commit 0123456 --allow-agent 4242 > "$tmp/sit.out" 2>&1
+HOME="$tmp/home" bash "$SIT" 2 --key U2 --commit 0123456 --allow-agent 4242 > "$tmp/sit.out" 2>&1
 grep -q "ONE agent stays (--allow-agent 4242" "$tmp/sit.out" && grep -q "Secure Keyboard Entry" "$tmp/sit.out" && ! grep -q "run 'k2 daemon stop'" "$tmp/sit.out" \
     && grep -q "Summary: one agent was allowed" "$tmp/sit.out" && grep -q "copy any other text so it isn't left on the clipboard" "$tmp/sit.out" \
-    && [ "$(grep -c 'still no other agent running (before a password step)' "$tmp/sit.out")" = 1 ] \
-    && pass "sitting 2 --allow-agent: says so at the start and in the summary, keeps the daemon, re-checks before the password step, keeps the clipboard advice" \
+    && [ "$(grep -c 'still no other agent running (before a password step)' "$tmp/sit.out")" = 2 ] \
+    && pass "sitting 2 --key U2 --allow-agent: says so at the start and in the summary, keeps the daemon, re-checks before both password steps, keeps the clipboard advice" \
     || fail "sitting 2 allow text" "$(head -30 "$tmp/sit.out")"
+
+echo "== key U2b (Rosson 2026-12-09): agents may stay in the room; the check only lists them =="
+bash -c 'exec -a claude sleep 3517' & A_PID=$!
+bash -c 'exec -a grok sleep 3517' & G_PID=$!
+sleep 0.5
+if ag --key U2b; then
+    grep -q "2 agent process(es) run as .*fine for key U2b" "$tmp/ag.out" && grep -q "$A_PID" "$tmp/ag.out" && grep -q "$G_PID" "$tmp/ag.out" \
+        && ! grep -q "NO" "$tmp/ag.out" \
+        && pass "agents --key U2b: two agents running pass, counted and listed (information, not a stop)" || fail "U2b info" "$(cat "$tmp/ag.out")"
+else fail "agents --key U2b with agents running" "refused: $(cat "$tmp/ag.out")"; fi
+if ag --key U2; then fail "agents --key U2 with agents running" "passed"; else
+    grep -q "2 other agent process(es)" "$tmp/ag.out" && pass "agents --key U2 still refuses (U3 is made in the user's space there)" || fail "U2 strict" "$(cat "$tmp/ag.out")"; fi
+kill "$A_PID" "$G_PID" 2>/dev/null; wait "$A_PID" "$G_PID" 2>/dev/null || true
+HOME="$tmp/home" bash "$SIT" 2 --key U2b --commit 0123456 > "$tmp/sit.out" 2>&1
+grep -q "Agents may keep running (Rosson 2026-12-09)" "$tmp/sit.out" && grep -q "Secure Keyboard Entry" "$tmp/sit.out" \
+    && ! grep -q "Stop every agent" "$tmp/sit.out" && ! grep -q "run 'k2 daemon stop'" "$tmp/sit.out" && ! grep -q "Every OTHER agent must stop" "$tmp/sit.out" \
+    && ! grep -q "still no other agent running" "$tmp/sit.out" && grep -q "info: the agents running now" "$tmp/sit.out" \
+    && ! grep -q "Summary: one agent was allowed" "$tmp/sit.out" && ! grep -q "start K2 again" "$tmp/sit.out" \
+    && pass "sitting 2 --key U2b: no stop, no daemon stop, the gate is information only" || fail "U2b sitting text" "$(head -30 "$tmp/sit.out")"
+HOME="$tmp/home" bash "$SIT" 2 --key U2b --commit 0123456 --allow-agent 4242 > "$tmp/sit.out" 2>&1
+grep -q "allow-agent 4242 is not needed for key U2b" "$tmp/sit.out" && ! grep -q "ONE agent stays" "$tmp/sit.out" \
+    && pass "sitting 2 --key U2b --allow-agent: accepted, said to be unneeded" || fail "U2b allow" "$(head -20 "$tmp/sit.out")"
 unset K2SIGN_SITTING_AGENT_RE
 # agents_running (check's count) under pipefail with NO match: a count, not a silent exit (e283277cc).
 out="$(bash -c 'set -euo pipefail; AGENT_RE="k2sign-no-such-process-$$"; eval "$(sed -n "/^agents_running()/p" "$1")"; n="$(agents_running)"; echo "n=$n"' _ "$SIT" 2>&1)" && rc=0 || rc=$?

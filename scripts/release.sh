@@ -2359,19 +2359,26 @@ k2_standalone_macos_daemon_poll "$STANDALONE_STAGE" || exit 1
 # Developer ID. Cross-built on this Mac (K2_MAC_TARGET); every program in it
 # checked thin x86_64; launch-checked under Rosetta when this Mac has it.
 # Brand k2 has no Intel app (K2RN_MAC_X64=0): nothing here runs.
+NODE_X64_NOTARY_ID=""
+NODE_X64_NOTARY_COPY=""
 if [ "${K2RN_MAC_X64:-0}" = 1 ]; then
 k2dry_step 7.2 "The Intel Mac's app (x86_64): build, sign, notarize, update bundle, DMG, daemon"
 _rt_step 7.2 "The Intel Mac's app (x86_64)"
 echo ""
 echo "Step 7.2: The Intel Mac's app (${K2RN_DMG_X64})..."
 # The Apple silicon standalone daemon's background build (Step 3.6) holds
-# cargo's lock on target/: let it finish first.
+# cargo's lock on target/: let it finish first, then preserve its RC across
+# Step 7.2's own Intel standalone daemon build so Step 8.5 still collects it.
 if [ -n "$K2_STANDALONE_PID" ]; then
     echo "  waiting for the standalone daemon's build (Step 3.6) to free the build folder..."
     k2_standalone_macos_daemon_wait "$STANDALONE_STAGE" \
         || { echo "FATAL: the standalone daemon's background build failed (above)" >&2; exit 1; }
 fi
+_k2_arm_standalone_rc="$K2_STANDALONE_RC"
+K2_STANDALONE_RC=""
 k2_intel_app_leg "$SIGNING_IDENTITY" "$ENTITLEMENTS" "$DAEMON_ENTITLEMENTS" "$PROJECT_DIR/target/release/daemon-dist" "${NOTARY_AUTH[@]}" || exit 1
+K2_STANDALONE_RC="$_k2_arm_standalone_rc"
+unset _k2_arm_standalone_rc
 fi
 else
     # A resumed run: the first run ran gates, bumped, built, signed and notarized.
@@ -2693,7 +2700,14 @@ if [ "${K2RN_MAC_X64:-0}" = 1 ]; then
         "$DIST_DIR/$NODE_MAC_X64_ASSET" \
         || { echo "  FATAL: $NODE_MAC_X64_ASSET is not signed with K2's Developer ID" >&2; exit 1; }
     bash "$PROJECT_DIR/scripts/sign-k2-node.sh" --check "$DIST_DIR/$NODE_MAC_X64_ASSET" macos x86_64 "$VERSION" >/dev/null
-    if [ "${K2_SKIP_NODE_NOTARIZE:-0}" != "1" ]; then
+    if [ "${K2_SKIP_NODE_NOTARIZE:-0}" = "1" ]; then
+        echo "  WARNING: K2_SKIP_NODE_NOTARIZE=1 — standalone $NODE_MAC_X64_ASSET not submitted on its own." >&2
+    elif [ -n "${NODE_X64_NOTARY_ID:-}" ]; then
+        # Submitted in Step 7.2 (R3c): verify exact bytes match before accepting the result.
+        cmp -s "$NODE_X64_NOTARY_COPY" "$DIST_DIR/$NODE_MAC_X64_ASSET" \
+            || { echo "  FATAL: the $NODE_MAC_X64_ASSET submitted in Step 7.2 is not the one staged here" >&2; exit 1; }
+        k2_notary_wait_accepted "$NODE_X64_NOTARY_ID" "k2-node (x86_64)" || exit 1
+    else
         NODE_X64_ZIP="/tmp/k2-node-macos-x86_64_${VERSION}.zip"
         rm -f "$NODE_X64_ZIP"
         ditto -c -k "$DIST_DIR/$NODE_MAC_X64_ASSET" "$NODE_X64_ZIP"

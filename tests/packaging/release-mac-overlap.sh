@@ -244,6 +244,35 @@ assert re.search(r'^trap k2_arch_gate_on_exit EXIT$', s, re.M)
 assert 'source "$PROJECT_DIR/scripts/lib/notary.sh"' in s
 PY
 
+echo "R3c Intel overlap (release-mac.sh + release.sh Step 7.2 / 8.55):"
+python3 -I - "$ROOT/scripts/lib/release-mac.sh" "$ROOT/scripts/release.sh" > "$work/intel-order.log" 2>&1 <<'PY' && pass "R3c: Intel standalone daemon + Intel k2-node notary overlap Step 7.2 notary waits and preserve arm64 K2_STANDALONE_RC" || fail "R3c Intel order" "$(cat "$work/intel-order.log")"
+import re, sys
+rmac, rel = open(sys.argv[1]).read(), open(sys.argv[2]).read()
+def at(src, needle, n=1):
+    assert src.count(needle) == n, (needle, src.count(needle))
+    return src.index(needle)
+
+launch   = at(rmac, 'k2_intel_launch_check "$app" || return 1')
+st_start = at(rmac, 'K2_MAC_TARGET="$K2_INTEL_TARGET" k2_standalone_macos_daemon_start "$PROJECT_DIR/$app" "$x64_stage" "$PROJECT_DIR" || return 1')
+n_sub    = at(rmac, 'NODE_X64_NOTARY_ID="$(k2_notary_submit_nowait "$node_zip")" || { rm -f "$node_zip"; return 1; }')
+app_sub  = at(rmac, 'xcrun notarytool submit "/tmp/${K2RN_NOTARY_ZIP_X64}" "$@" --wait || return 1')
+dmg_sub  = at(rmac, 'xcrun notarytool submit "$out/bundle/dmg/${K2RN_DMG_X64}" "$@" --wait || return 1')
+polls    = [m.start() for m in re.finditer(r'k2_standalone_macos_daemon_poll "\$x64_stage" \|\| return 1', rmac)]
+st_fin   = at(rmac, 'k2_standalone_macos_daemon_finish "$PROJECT_DIR/$app" "$x64_stage" "$dist/k2-daemon-macos-x86_64" || return 1')
+assert launch < st_start < n_sub < app_sub, (launch, st_start, n_sub, app_sub)
+assert len(polls) == 2 and app_sub < polls[0] < dmg_sub < polls[1] < st_fin, (app_sub, polls, dmg_sub, st_fin)
+
+# release.sh preserves arm64 K2_STANDALONE_RC across Step 7.2 and collects NODE_X64_NOTARY_ID at Step 8.55.
+save_rc = at(rel, '_k2_arm_standalone_rc="$K2_STANDALONE_RC"')
+leg     = at(rel, 'k2_intel_app_leg "$SIGNING_IDENTITY"')
+rest_rc = at(rel, 'K2_STANDALONE_RC="$_k2_arm_standalone_rc"')
+assert save_rc < leg < rest_rc
+cmp_x64  = at(rel, 'cmp -s "$NODE_X64_NOTARY_COPY" "$DIST_DIR/$NODE_MAC_X64_ASSET"')
+wait_x64 = at(rel, 'k2_notary_wait_accepted "$NODE_X64_NOTARY_ID" "k2-node (x86_64)" || exit 1')
+old_x64  = at(rel, 'xcrun notarytool submit "$NODE_X64_ZIP" "${NODE_NOTARY_AUTH[@]}" --wait')
+assert rest_rc < cmp_x64 < wait_x64 < old_x64
+PY
+
 echo ""
 echo "release-mac-overlap: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

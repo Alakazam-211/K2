@@ -246,11 +246,14 @@ k2_intel_launch_check() {
 # and its standalone daemon (k2-daemon-macos-x86_64, embedding the
 # x86_64 k2-ptyd and k2-export signed here) into <dist dir>.
 k2_intel_app_leg() {
-    local identity="$1" ent="$2" dent="$3" dist="$4" out app dir
+    local identity="$1" ent="$2" dent="$3" dist="$4" out app dir x64_stage node_zip
     shift 4
     out="$(k2_intel_out)"
     app="$(k2_intel_app)"
     dir="$out/bundle/macos"
+    x64_stage="$PROJECT_DIR/$out/standalone-daemon"
+    NODE_X64_NOTARY_ID=""
+    NODE_X64_NOTARY_COPY="$PROJECT_DIR/$out/node-notary/k2-node-macos-x86_64"
     echo "  Building the Intel app (cross, $K2_INTEL_TARGET; reusing Step 2 frontend + universal k5-cli)..."
     K2_MAC_TARGET="$K2_INTEL_TARGET" K2_MAC_SKIP_FRONTEND_BUILD=1 K2_MAC_REUSE_K5_CLI="target/release/k5-universal/k5-cli" \
         k2_build_mac_binaries "$app" || { echo "FATAL: the Intel app's build failed" >&2; return 1; }
@@ -260,6 +263,30 @@ k2_intel_app_leg() {
     k2_assert_mac_app_arch "$app" x86_64 || return 1
     echo "  Launch check (the Intel app)..."
     k2_intel_launch_check "$app" || return 1
+    # R3c: mirror arm64 overlap — start the Intel standalone daemon build in
+    # the background and submit Intel k2-node for notarization BEFORE the
+    # Intel app + DMG notary waits so all three run concurrently.
+    if [ "${K2_STANDALONE_DAEMON_EARLY:-1}" = "1" ]; then
+        echo "  Intel standalone daemon build in the background..."
+        K2_MAC_TARGET="$K2_INTEL_TARGET" k2_standalone_macos_daemon_start "$PROJECT_DIR/$app" "$x64_stage" "$PROJECT_DIR" || return 1
+    fi
+    if [ "${K2_SKIP_NODE_NOTARIZE:-0}" != "1" ]; then
+        rm -rf "$(dirname "$NODE_X64_NOTARY_COPY")"
+        mkdir -p "$(dirname "$NODE_X64_NOTARY_COPY")"
+        cp "$PROJECT_DIR/$app/Contents/MacOS/k2-node" "$NODE_X64_NOTARY_COPY"
+        chmod 0755 "$NODE_X64_NOTARY_COPY"
+        codesign --verify --strict \
+            -R '=anchor apple generic and certificate leaf[subject.OU] = "36B8R93HXV"' \
+            "$NODE_X64_NOTARY_COPY" \
+            || { echo "  FATAL: k2-node in Intel $K2RN_APP is not signed with K2's Developer ID" >&2; return 1; }
+        bash "$PROJECT_DIR/scripts/sign-k2-node.sh" --check "$NODE_X64_NOTARY_COPY" macos x86_64 "$VERSION" >/dev/null || return 1
+        node_zip="/tmp/k2-node-macos-x86_64_${VERSION}.zip"
+        rm -f "$node_zip"
+        ditto -c -k "$NODE_X64_NOTARY_COPY" "$node_zip" || return 1
+        NODE_X64_NOTARY_ID="$(k2_notary_submit_nowait "$node_zip")" || { rm -f "$node_zip"; return 1; }
+        rm -f "$node_zip"
+        echo "  Intel k2-node submitted for notarization (${NODE_X64_NOTARY_ID}); collected at Step 8.55."
+    fi
     echo "  Notarizing the Intel app..."
     ( cd "$dir" && k2rn_check_app "$K2RN_APP" && ditto -c -k --keepParent "$K2RN_APP" "/tmp/${K2RN_NOTARY_ZIP_X64}" ) || return 1
     xcrun notarytool submit "/tmp/${K2RN_NOTARY_ZIP_X64}" "$@" --wait || return 1
@@ -272,6 +299,7 @@ k2_intel_app_leg() {
     k2_screen_helper_verify_shipped "$app" || return 1
     k2_k5_cli_verify_shipped "$app" || return 1
     echo "  Intel app notarized and stapled."
+    k2_standalone_macos_daemon_poll "$x64_stage" || return 1
     if [ -n "$K2RN_APP_TARBALL_X64" ]; then
         k2_mac_update_bundle "$dir" "$K2RN_APP_TARBALL_X64" || return 1
     fi
@@ -280,7 +308,12 @@ k2_intel_app_leg() {
     xcrun notarytool submit "$out/bundle/dmg/${K2RN_DMG_X64}" "$@" --wait || return 1
     staple_with_retry "$out/bundle/dmg/${K2RN_DMG_X64}" || return 1
     echo "  Intel DMG notarized and stapled."
+    k2_standalone_macos_daemon_poll "$x64_stage" || return 1
     echo "  The Intel standalone daemon (k2-daemon-macos-x86_64)..."
     mkdir -p "$dist" || return 1
-    K2_MAC_TARGET="$K2_INTEL_TARGET" k2_build_standalone_macos_daemon "$PROJECT_DIR/$app" "$dist/k2-daemon-macos-x86_64" "$PROJECT_DIR" || return 1
+    if [ "${K2_STANDALONE_DAEMON_EARLY:-1}" = "1" ] && { [ -n "$K2_STANDALONE_PID" ] || [ -n "$K2_STANDALONE_RC" ]; }; then
+        k2_standalone_macos_daemon_finish "$PROJECT_DIR/$app" "$x64_stage" "$dist/k2-daemon-macos-x86_64" || return 1
+    else
+        K2_MAC_TARGET="$K2_INTEL_TARGET" k2_build_standalone_macos_daemon "$PROJECT_DIR/$app" "$dist/k2-daemon-macos-x86_64" "$PROJECT_DIR" || return 1
+    fi
 }

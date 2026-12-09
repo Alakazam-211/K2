@@ -8,9 +8,6 @@
 //!
 //! Public surface:
 //!   - [`HARNESS_WORKSPACE_FILES`] — workspace-root targets list
-//!   - [`WorkspacePreviewEntry`] — preview row the UI consumes
-//!   - [`k2_agents_preview_workspace_ingest`] — preview a workspace
-//!     add without mutating
 //!   - [`k2_agents_run_workspace_ingest`] — fire the harvest + write
 //!     pipeline for a workspace
 //!   - [`disable_workspace_claude_md`] — flip the root CLAUDE.md off
@@ -66,20 +63,6 @@ pub const HARNESS_WORKSPACE_FILES: &[&str] = &[
     // NOT .aider.conf.yml — that's a config file with merged entries,
     // handled separately below.
 ];
-
-// ══════════════════════════════════════════════════════════════════════
-// Public types
-// ══════════════════════════════════════════════════════════════════════
-
-/// One entry in the Add-Workspace preview. Mirrors what the CLI's
-/// `k2 workspace preview` reports, but structured for the UI.
-#[derive(serde::Serialize, Debug)]
-pub struct WorkspacePreviewEntry {
-    pub path: String,
-    pub action: String, // "archive_and_import" | "refresh" | "create" | "marker_injected"
-    pub size_bytes: Option<u64>,
-    pub note: String,
-}
 
 // ══════════════════════════════════════════════════════════════════════
 // Extended harness file-discovery coverage
@@ -283,120 +266,6 @@ pub(crate) fn scaffold_aider_conf(project_path: &str) {
 // ══════════════════════════════════════════════════════════════════════
 
 
-/// Inspect a workspace path WITHOUT mutating anything. Returns a list
-/// of entries describing what K2 will do on add.
-pub fn k2_agents_preview_workspace_ingest(
-    project_path: String,
-) -> Result<Vec<WorkspacePreviewEntry>, String> {
-    let root = PathBuf::from(&project_path);
-    let mut entries: Vec<WorkspacePreviewEntry> = Vec::new();
-
-    let collision_targets: &[(&str, &str)] = &[
-        ("CLAUDE.md", "Claude Code memory"),
-        ("GEMINI.md", "Gemini CLI instructions"),
-        ("AGENT.md", "agent.md spec file"),
-        (".goosehints", "Goose hints"),
-        (".cursor/rules/k2so.mdc", "Cursor rule"),
-    ];
-    for (rel, label) in collision_targets {
-        let path = root.join(rel);
-        match fs::symlink_metadata(&path) {
-            Ok(meta) if meta.file_type().is_symlink() => {
-                entries.push(WorkspacePreviewEntry {
-                    path: rel.to_string(),
-                    action: "refresh".to_string(),
-                    size_bytes: None,
-                    note: format!("{} — already symlinked to {PRODUCT_NAME} canonical (will refresh)", label),
-                });
-            }
-            Ok(meta) if meta.file_type().is_file() => {
-                let is_ours = fs::read_to_string(&path)
-                    .map(|s| s.contains(K2_GENERATED_SIGNATURE))
-                    .unwrap_or(false);
-                if is_ours {
-                    entries.push(WorkspacePreviewEntry {
-                        path: rel.to_string(),
-                        action: "refresh".to_string(),
-                        size_bytes: Some(meta.len()),
-                        note: format!("{} — K2-generated, will refresh in place", label),
-                    });
-                } else {
-                    entries.push(WorkspacePreviewEntry {
-                        path: rel.to_string(),
-                        action: "archive_and_import".to_string(),
-                        size_bytes: Some(meta.len()),
-                        note: format!("{} — archive → import body into SKILL.md USER_NOTES → symlink", label),
-                    });
-                }
-            }
-            _ => {
-                entries.push(WorkspacePreviewEntry {
-                    path: rel.to_string(),
-                    action: "create".to_string(),
-                    size_bytes: None,
-                    note: format!("{} — no prior file, will create symlink", label),
-                });
-            }
-        }
-    }
-
-    let aider_path = root.join(".aider.conf.yml");
-    if aider_path.is_file() {
-        let already = fs::read_to_string(&aider_path)
-            .map(|s| s.contains("SKILL.md"))
-            .unwrap_or(false);
-        let size = fs::metadata(&aider_path).ok().map(|m| m.len());
-        if already {
-            entries.push(WorkspacePreviewEntry {
-                path: ".aider.conf.yml".to_string(),
-                action: "refresh".to_string(),
-                size_bytes: size,
-                note: "Aider config — already references SKILL.md, no change".to_string(),
-            });
-        } else {
-            entries.push(WorkspacePreviewEntry {
-                path: ".aider.conf.yml".to_string(),
-                action: "archive_and_import".to_string(),
-                size_bytes: size,
-                note: "Aider config — archive → merge SKILL.md into read: list (preserves other keys)".to_string(),
-            });
-        }
-    } else {
-        entries.push(WorkspacePreviewEntry {
-            path: ".aider.conf.yml".to_string(),
-            action: "create".to_string(),
-            size_bytes: None,
-            note: "Aider config — scaffold fresh with read: [SKILL.md]".to_string(),
-        });
-    }
-
-    let marker_targets: &[(&str, &str)] = &[
-        ("AGENTS.md", "Codex / OpenCode / Pi"),
-        (".github/copilot-instructions.md", "GitHub Copilot"),
-    ];
-    for (rel, label) in marker_targets {
-        let path = root.join(rel);
-        let size = fs::metadata(&path).ok().map(|m| m.len());
-        let action = if path.exists() { "marker_injected" } else { "create" };
-        let note = if path.exists() {
-            format!(
-                "{} — {PRODUCT_NAME} block inserted between markers, your content preserved",
-                label
-            )
-        } else {
-            format!("{} — will create with {PRODUCT_NAME} block only", label)
-        };
-        entries.push(WorkspacePreviewEntry {
-            path: rel.to_string(),
-            action: action.to_string(),
-            size_bytes: size,
-            note,
-        });
-    }
-
-    Ok(entries)
-}
-
 /// Trigger the workspace skill write for a single project on demand.
 
 pub fn k2_agents_run_workspace_ingest(project_path: String) -> Result<(), String> {
@@ -427,11 +296,11 @@ pub fn disable_workspace_claude_md(project_path: String) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    //! Phase 2 Tier 2.1 coverage for the workspace harness preview +
-    //! disable surface. The ingest function (`run_workspace_ingest`)
+    //! Phase 2 Tier 2.1 coverage for the workspace harness disable
+    //! surface. The ingest function (`run_workspace_ingest`)
     //! triggers the full skill-writer fanout which is exercised by
     //! `workspace/migrations.rs::migration_safety_tests`; this module
-    //! covers the read-only preview shape + the disable lifecycle.
+    //! covers the disable lifecycle.
     use super::*;
     use std::fs;
     use uuid::Uuid;
@@ -444,127 +313,6 @@ mod tests {
         ));
         fs::create_dir_all(dir.join(".k2so")).unwrap();
         dir
-    }
-
-    fn entries_by_path(entries: &[WorkspacePreviewEntry]) -> std::collections::HashMap<String, &WorkspacePreviewEntry> {
-        entries.iter().map(|e| (e.path.clone(), e)).collect()
-    }
-
-    #[test]
-    fn preview_workspace_ingest_reports_create_for_clean_workspace() {
-        let proj = scratch_project();
-        let path = proj.to_str().unwrap().to_string();
-
-        let entries = k2_agents_preview_workspace_ingest(path).expect("preview ok");
-
-        // Every collision target + marker file should be reported.
-        let by_path = entries_by_path(&entries);
-        for rel in ["CLAUDE.md", "GEMINI.md", "AGENT.md", ".goosehints", ".cursor/rules/k2so.mdc"] {
-            let e = by_path.get(rel).unwrap_or_else(|| {
-                panic!("preview should include '{rel}', got {entries:?}")
-            });
-            assert_eq!(
-                e.action, "create",
-                "clean workspace should report action=create for {rel}, got {:?}",
-                e.action
-            );
-            assert!(e.size_bytes.is_none(), "no pre-existing file → no size");
-        }
-        // .aider.conf.yml is reported as create for a fresh workspace.
-        let aider = by_path
-            .get(".aider.conf.yml")
-            .expect("aider entry present");
-        assert_eq!(aider.action, "create");
-        // AGENTS.md + copilot-instructions are marker-injected when
-        // present, "create" when absent (we created none, so create).
-        for rel in ["AGENTS.md", ".github/copilot-instructions.md"] {
-            let e = by_path.get(rel).unwrap_or_else(|| {
-                panic!("preview should include {rel}, got entries: {entries:?}")
-            });
-            assert_eq!(e.action, "create");
-        }
-
-        fs::remove_dir_all(&proj).ok();
-    }
-
-    #[test]
-    fn preview_workspace_ingest_reports_archive_and_import_for_user_authored_file() {
-        let proj = scratch_project();
-        let path = proj.to_str().unwrap().to_string();
-
-        // Seed a user-authored CLAUDE.md (no `k2so_generated: true` signature).
-        fs::write(
-            proj.join("CLAUDE.md"),
-            "# my own claude memory\n\nDo X then Y.\n",
-        )
-        .unwrap();
-
-        let entries = k2_agents_preview_workspace_ingest(path).expect("preview ok");
-        let by_path = entries_by_path(&entries);
-
-        let claude = by_path
-            .get("CLAUDE.md")
-            .expect("CLAUDE.md entry should be present");
-        assert_eq!(
-            claude.action, "archive_and_import",
-            "user-authored CLAUDE.md should be archived + imported, got {:?}",
-            claude.action
-        );
-        assert!(
-            claude.size_bytes.is_some(),
-            "existing-file branch must report size_bytes"
-        );
-
-        fs::remove_dir_all(&proj).ok();
-    }
-
-    #[test]
-    fn preview_workspace_ingest_reports_refresh_for_k2so_generated_cursor_mdc() {
-        let proj = scratch_project();
-        let path = proj.to_str().unwrap().to_string();
-
-        // Seed a K2-authored cursor mdc — the `k2_generated: true` signature
-        // is the discriminator vs user-authored.
-        let cursor_dir = proj.join(".cursor").join("rules");
-        fs::create_dir_all(&cursor_dir).unwrap();
-        fs::write(
-            cursor_dir.join("k2so.mdc"),
-            format!("---\n{}\n---\n\n# managed\n", K2_GENERATED_SIGNATURE),
-        )
-        .unwrap();
-
-        let entries = k2_agents_preview_workspace_ingest(path).expect("preview");
-        let by_path = entries_by_path(&entries);
-
-        let mdc = by_path
-            .get(".cursor/rules/k2so.mdc")
-            .expect("cursor mdc entry present");
-        assert_eq!(
-            mdc.action, "refresh",
-            "k2-generated file should be refreshed in place, got {:?}",
-            mdc.action,
-        );
-
-        fs::remove_dir_all(&proj).ok();
-    }
-
-    #[test]
-    fn preview_workspace_ingest_reports_marker_injected_for_existing_agents_md() {
-        let proj = scratch_project();
-        let path = proj.to_str().unwrap().to_string();
-        fs::write(proj.join("AGENTS.md"), "user-authored agents.md content").unwrap();
-
-        let entries = k2_agents_preview_workspace_ingest(path).expect("preview");
-        let by_path = entries_by_path(&entries);
-
-        let agents = by_path.get("AGENTS.md").expect("AGENTS.md entry");
-        assert_eq!(
-            agents.action, "marker_injected",
-            "existing AGENTS.md should be treated as marker-injection target, got {:?}",
-            agents.action,
-        );
-
-        fs::remove_dir_all(&proj).ok();
     }
 
     #[test]

@@ -47,8 +47,8 @@ use crate::product_name;
 
 /// The signature line stamped into every K2-generated copy so the probe
 /// can tell a managed mirror apart from a user-authored file. Same token
-/// the cursor-mdc writer + the add-workspace preview use (`harness.rs`),
-/// kept identical so detection is uniform across paths.
+/// the cursor-mdc writer uses (`harness.rs`), kept identical so
+/// detection is uniform across paths.
 pub const K2_GENERATED_SIGNATURE: &str = "k2_generated: true";
 
 /// Extended per-file probe targets, mirroring

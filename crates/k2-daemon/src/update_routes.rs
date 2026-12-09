@@ -3339,6 +3339,11 @@ mod tests {
         update_job(&id, |j| {
             j.phase = Phase::Staged;
             j.staged_path = Some(staged.clone());
+            // From 0.47.0 every target is older than this build in brand k2
+            // (0.47.0 and up are K5's) and newer ones are another product:
+            // the owner's override reaches the plan; the rollback guard has
+            // its own test.
+            j.version_override = true;
         });
         let plan = match prepare_apply(&id) {
             Ok(p) => p,
@@ -3387,6 +3392,7 @@ mod tests {
             update_job(&id, |j| {
                 j.phase = Phase::Staged;
                 j.staged_path = Some(staged.clone());
+                j.version_override = true;
             });
             let e = prepare_apply(&id).err().unwrap_or_else(|| panic!("{what}: planned"));
             assert_eq!(e.status, "409 Conflict", "{what}: {}", e.body);
@@ -3401,6 +3407,7 @@ mod tests {
         update_job(&id, |j| {
             j.phase = Phase::Staged;
             j.staged_path = Some(staged.clone());
+            j.version_override = true;
         });
         if let Err(e) = prepare_apply(&id) {
             panic!("this build's brand plans: {} {}", e.status, e.body);
@@ -3531,6 +3538,7 @@ mod tests {
         update_job(&id, |j| {
             j.phase = Phase::Staged;
             j.staged_path = Some(staged.clone());
+            j.version_override = true; // as in prepare_apply_accepts_staged_job_with_existing_file
         });
         let body = serde_json::json!({ "job_id": id }).to_string();
         // None ⇒ test seam: 200 ack, NO real swap/helper/shutdown.

@@ -57,6 +57,9 @@ mod tests {
         update_job(&id, |j| {
             j.phase = Phase::Staged;
             j.staged_path = Some(staged.to_path_buf());
+            // 0.47.x: every plannable target is older than this build in
+            // brand k2 (newer ones are K5's): the owner's override.
+            j.version_override = true;
         });
         handle_apply(serde_json::json!({ "job_id": id }).to_string().as_bytes(), None)
     }

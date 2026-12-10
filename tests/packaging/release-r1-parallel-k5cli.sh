@@ -33,6 +33,20 @@ cp_k5 = s.index('cp "$K5_REL/k5-cli" "$OUT/$K5CLI"')
 assert bg_start < ptyd < daemon < wait_k5 < cp_k5, (bg_start, ptyd, daemon, wait_k5, cp_k5)
 PY
 
+echo "== build-linux-bins.sh EXIT trap keeps the script's exit status =="
+# 0.47.4: L1/V1 printed "done" and ended exit 1: the trap's last line
+# (`[ -n "$K5_LOG" ] && rm …`, false once K5_LOG was cleared) failed under set -e.
+cleanup_fn="$(awk '/^_k5_cleanup\(\) \{/,/^\}/' "$ROOT/scripts/ci/build-linux-bins.sh")"
+[ -n "$cleanup_fn" ] || fail "build-linux-bins.sh has no _k5_cleanup() { … } block"
+for want in 0 101; do
+    got=0
+    bash -c 'set -euo pipefail; K5_PID=""; K5_LOG=""; eval "$1"; trap _k5_cleanup EXIT; [ "$2" = 0 ] || exit "$2"; true' _ "$cleanup_fn" "$want" || got=$?
+    if [ "$got" = "$want" ]; then pass "EXIT trap with K5_PID/K5_LOG cleared: script exit $want stays $got"; else fail "EXIT trap changed the script's exit $want to $got"; fi
+done
+got=0
+bash -c 'set -euo pipefail; sleep 30 & K5_PID=$!; K5_LOG="$(mktemp)"; L="$K5_LOG"; eval "$1"; trap _k5_cleanup EXIT; echo "$L"' _ "$cleanup_fn" > "$tmp/trap-out" || got=$?
+if [ "$got" = 0 ] && [ ! -e "$(cat "$tmp/trap-out")" ]; then pass "EXIT trap with a live k5-cli build: exit 0, its log removed"; else fail "EXIT trap with a live k5-cli build: exit $got"; fi
+
 echo "== cross-toolchain.sh fail-closed SHA-256 cache =="
 # Build tiny synthetic zig.tar.xz and cargo-zigbuild.crate archives for testing.
 ZVER="0.14.0"

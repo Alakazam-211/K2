@@ -10,7 +10,12 @@
 //! - stdin, stdout and stderr on pipes (the parent's ends close on exec);
 //! - an empty environment (the hosts clear it; a variable set on the
 //!   `Command` refuses the spawn rather than be dropped silently);
-//! - the cwd through `posix_spawn_file_actions_addchdir_np`;
+//! - the cwd through `posix_spawn_file_actions_addchdir_np` (glibc 2.29+,
+//!   macOS 10.15+), looked up at run time as std does: the aarch64 Linux
+//!   release binaries link against glibc 2.28 (scripts/ci/cross-pins.sh),
+//!   which lacks it, so a link-time reference fails that build (0.47.4).
+//!   Without it, the worker is started by std's fork path with `setsid` in a
+//!   pre-exec hook: slower from a large daemon, same session and pipes;
 //! - an empty signal mask and SIGPIPE back to its default, as std does;
 //! - on macOS `POSIX_SPAWN_CLOEXEC_DEFAULT`: no other fd of the daemon
 //!   reaches the worker (on Linux every fd K2 opens is close-on-exec, and
@@ -34,8 +39,20 @@ const POSIX_SPAWN_SETSID: libc::c_short = 0x0400;
 #[cfg(target_vendor = "apple")]
 const POSIX_SPAWN_CLOEXEC_DEFAULT: libc::c_short = 0x4000;
 
-extern "C" {
-    fn posix_spawn_file_actions_addchdir_np(actions: *mut libc::posix_spawn_file_actions_t, path: *const libc::c_char) -> libc::c_int;
+type AddChdirFn = unsafe extern "C" fn(*mut libc::posix_spawn_file_actions_t, *const libc::c_char) -> libc::c_int;
+
+/// `posix_spawn_file_actions_addchdir_np` from the C library this process
+/// runs with, or None (glibc before 2.29).
+fn addchdir_np() -> Option<AddChdirFn> {
+    static ADDR: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    // SAFETY: dlsym with a NUL-terminated name; the address is only read.
+    let addr = *ADDR.get_or_init(|| unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"posix_spawn_file_actions_addchdir_np".as_ptr()) as usize });
+    if addr == 0 {
+        None
+    } else {
+        // SAFETY: the C library's function of this name has this signature.
+        Some(unsafe { std::mem::transmute::<usize, AddChdirFn>(addr) })
+    }
 }
 
 /// A started worker: what the hosts use of `std::process::Child`.
@@ -161,8 +178,11 @@ pub fn spawn(cmd: &Command) -> io::Result<Worker> {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "the worker starts with an empty environment; none may be set"));
     }
     let program = cstr(cmd.get_program())?;
-    let cwd = cmd.get_current_dir().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "the worker needs a cwd"))?;
-    let cwd = cstr(cwd.as_os_str())?;
+    let cwd_path = cmd.get_current_dir().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "the worker needs a cwd"))?;
+    let cwd = cstr(cwd_path.as_os_str())?;
+    let Some(addchdir) = addchdir_np() else {
+        return spawn_forked(cmd, cwd_path);
+    };
     let mut argv_c: Vec<CString> = vec![program.clone()];
     for a in cmd.get_args() {
         argv_c.push(cstr(a)?);
@@ -185,7 +205,7 @@ pub fn spawn(cmd: &Command) -> io::Result<Worker> {
         check(libc::posix_spawn_file_actions_adddup2(&mut fa.0, in_r.as_raw_fd(), 0))?;
         check(libc::posix_spawn_file_actions_adddup2(&mut fa.0, out_w.as_raw_fd(), 1))?;
         check(libc::posix_spawn_file_actions_adddup2(&mut fa.0, err_w.as_raw_fd(), 2))?;
-        check(posix_spawn_file_actions_addchdir_np(&mut fa.0, cwd.as_ptr()))?;
+        check(addchdir(&mut fa.0, cwd.as_ptr()))?;
 
         let mut at: libc::posix_spawnattr_t = std::mem::zeroed();
         check(libc::posix_spawnattr_init(&mut at))?;
@@ -216,6 +236,36 @@ pub fn spawn(cmd: &Command) -> io::Result<Worker> {
             stderr: Some(File::from(err_r)),
         })
     }
+}
+
+/// The same worker through std's fork path, `setsid` in a pre-exec hook:
+/// for a C library without `posix_spawn_file_actions_addchdir_np`.
+fn spawn_forked(cmd: &Command, cwd: &std::path::Path) -> io::Result<Worker> {
+    use std::os::unix::process::CommandExt;
+    use std::process::Stdio;
+    let mut c = Command::new(cmd.get_program());
+    c.args(cmd.get_args()).env_clear().current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    // SAFETY: setsid in the child, async-signal-safe.
+    unsafe {
+        c.pre_exec(|| {
+            if libc::setsid() == -1 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let mut child = c.spawn()?;
+    let stdin = child.stdin.take().map(|p| File::from(OwnedFd::from(p)));
+    let stdout = child.stdout.take().map(|p| File::from(OwnedFd::from(p)));
+    let stderr = child.stderr.take().map(|p| File::from(OwnedFd::from(p)));
+    // Dropping `child` neither waits nor kills: the Worker reaps the pid.
+    Ok(Worker {
+        pid: child.id() as libc::pid_t,
+        status: None,
+        stdin,
+        stdout,
+        stderr,
+    })
 }
 
 #[cfg(test)]
@@ -258,6 +308,32 @@ mod tests {
         // macOS adds __CF_USER_TEXT_ENCODING on its own; sh adds PWD and the like.
         let n: usize = out.trim().rsplit('=').next().unwrap().parse().unwrap();
         assert!(n <= 6, "an (almost) empty environment: {out}");
+    }
+
+    #[test]
+    fn this_c_library_has_addchdir() {
+        // The test machines' C libraries (glibc 2.29+, macOS) all have it.
+        assert!(addchdir_np().is_some(), "posix_spawn_file_actions_addchdir_np not found");
+    }
+
+    #[test]
+    fn the_forked_fallback_leads_its_own_session_with_pipes_and_cwd() {
+        let dir = std::env::temp_dir();
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args(["-c", "read x; echo \"got $x in $(pwd)\"; exit 4"]).env_clear().current_dir(&dir);
+        let mut w = spawn_forked(&cmd, &dir).expect("spawn /bin/sh through the fork path");
+        let pid = w.id() as i32;
+        // SAFETY: getsid reads session ids; the worker waits on stdin, alive.
+        let (theirs, ours) = unsafe { (libc::getsid(pid), libc::getsid(0)) };
+        w.stdin.take().unwrap().write_all(b"hi\n").unwrap();
+        let mut out = String::new();
+        w.stdout.take().unwrap().read_to_string(&mut out).unwrap();
+        let st = w.wait().unwrap();
+        let real = std::fs::canonicalize(&dir).unwrap();
+        assert_eq!(theirs, pid, "the worker leads its own session");
+        assert_ne!(theirs, ours, "the worker is not in this process's session");
+        assert!(out.starts_with(&format!("got hi in {}", real.display())), "{out}");
+        assert_eq!(st.code(), Some(4));
     }
 
     #[test]

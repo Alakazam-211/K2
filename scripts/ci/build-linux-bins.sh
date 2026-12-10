@@ -231,9 +231,14 @@ K5CLI="k5-cli-linux-$ARCH"
 
 K5_PID=""
 K5_LOG=""
+# Always returns 0: under set -e a failing EXIT trap becomes the script's exit
+# status, so a build that printed "done" ended exit 1 when K5_LOG was already
+# cleared (`[ -n "" ] && …` is false). 0.47.4 L1/V1, jobs ecf2918c/579a2ba6.
+# Returning 0 keeps the script's own status (0, or a failed build's code).
 _k5_cleanup() {
-    [ -n "${K5_PID:-}" ] && kill "$K5_PID" 2>/dev/null || true
-    [ -n "${K5_LOG:-}" ] && rm -f "$K5_LOG"
+    if [ -n "${K5_PID:-}" ]; then kill "$K5_PID" 2>/dev/null || true; fi
+    if [ -n "${K5_LOG:-}" ]; then rm -f "$K5_LOG" || true; fi
+    return 0
 }
 trap _k5_cleanup EXIT
 

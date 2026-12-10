@@ -126,7 +126,23 @@ export CI=true
 # too): first, so a failed download or checksum stops the job here.
 "$ROOT/scripts/fetch-dfn3.sh"
 # linuxdeploy without FUSE (job users have no /dev/fuse).
-APPIMAGE_EXTRACT_AND_RUN=1 bunx tauri build --bundles deb,rpm,appimage ${TAURI_BRAND_ARGS[@]+"${TAURI_BRAND_ARGS[@]}"}
+# tauri prints only "failed to run linuxdeploy" when the AppImage step fails
+# (0.47.4 L3, a tenant-slot job: the deb and rpm were built, then that one
+# line). With the deb and rpm in place, the AppImage alone runs once more
+# with --verbose: linuxdeploy's own output lands in this log, and a one-off
+# failure clears. Anything else (the app build, deb or rpm) fails here.
+tauri_rc=0
+APPIMAGE_EXTRACT_AND_RUN=1 bunx tauri build --bundles deb,rpm,appimage ${TAURI_BRAND_ARGS[@]+"${TAURI_BRAND_ARGS[@]}"} || tauri_rc=$?
+if [ "$tauri_rc" != 0 ]; then
+    if [ -f "$B/deb/${K2LN_DEB}" ] && [ -f "$B/rpm/${K2LN_RPM}" ] && [ ! -f "$B/appimage/${K2LN_APPIMAGE}" ]; then
+        echo "build-linux-app: the AppImage bundle failed (tauri exit $tauri_rc); once more, verbose (linuxdeploy's own output):"
+        APPIMAGE_EXTRACT_AND_RUN=1 bunx tauri bundle --verbose --bundles appimage ${TAURI_BRAND_ARGS[@]+"${TAURI_BRAND_ARGS[@]}"} \
+            || { echo "FATAL: the AppImage bundle failed twice (linuxdeploy's output above)" >&2; exit 1; }
+    else
+        echo "FATAL: tauri build failed (exit $tauri_rc)" >&2
+        exit "$tauri_rc"
+    fi
+fi
 # The bundles are compressed, so the check reads the app binary they all
 # carry: no file holds this node's home or the job user's name.
 k2_assert_no_build_paths "$TARGET_DIR/release/$GUI_BIN"

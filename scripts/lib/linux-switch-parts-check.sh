@@ -29,7 +29,11 @@ fail() { echo "  FATAL: the $KIND package: $*" >&2; exit 1; }
 PLACE="$(sed -n 's/^pub const BUNDLE_SCRIPT_PLACE: &str = "\(.*\)";$/\1/p' "$ROOT/crates/k2-client/src/bundled_script.rs")"
 FILE="$(sed -n 's/^pub const SCRIPT_FILE: &str = "\(.*\)";$/\1/p' "$ROOT/crates/k2-client/src/bundled_script.rs")"
 [ -n "$PLACE" ] && [ -n "$FILE" ] || fail "can't read BUNDLE_SCRIPT_PLACE / SCRIPT_FILE from crates/k2-client/src/bundled_script.rs"
-SHELL_VALUES="$(node "$ROOT/scripts/brand-values.mjs" shell)" || fail "can't read the brand (scripts/brand-values.mjs shell)"
+# node, or bun where node isn't installed: the release's Linux app job
+# (scripts/ci/build-linux-app.sh on K2 Compute, --needs bun@1.2) has only bun
+# (0.47.4 L3: "node: command not found" failed the rpm check).
+JS_RUN="$(command -v node || command -v bun)" || fail "needs node or bun to read the brand (scripts/brand-values.mjs)"
+SHELL_VALUES="$("$JS_RUN" "$ROOT/scripts/brand-values.mjs" shell)" || fail "can't read the brand (scripts/brand-values.mjs shell)"
 brand_value() { printf '%s\n' "$SHELL_VALUES" | sed -n "s/^$1='\\(.*\\)'\$/\\1/p"; }
 BRAND_ID="$(brand_value BRAND_ID)"
 PRODUCT="$(brand_value BRAND_PRODUCT)"

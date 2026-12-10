@@ -3,7 +3,7 @@
 User-facing highlights of recent updates. Developer-facing per-version notes
 live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
-## 0.47.5 — K5 opens by itself after the switch
+## 0.47.4 — K5 opens by itself after the switch
 
 ### Switching from K2
 - **K5 opens by itself when the switch finishes.** In 0.47.3 the switch finished, but the window stayed on "Switching from K2…" until you quit and opened K5 again. K5 now starts again on its own, and if anything ever stops that, it shows an **Open K5** button instead of waiting forever.

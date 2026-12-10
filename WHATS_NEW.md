@@ -3,6 +3,27 @@
 User-facing highlights of recent updates. Developer-facing per-version notes
 live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
+## 0.47.4 — K5 opens by itself after the switch
+
+### Switching from K2
+- **K5 opens by itself when the switch finishes.** In 0.47.3 the switch finished, but the window stayed on "Switching from K2…" until you quit and opened K5 again. K5 now starts again on its own, and if anything ever stops that, it shows an **Open K5** button instead of waiting forever.
+- **K2.app goes to the Trash once K5 has fully taken over**, as it was meant to. Until then it stays, so you can still move back.
+- **The old `k2` command.** If a `k2` command installed with an admin password still points at K2, K5 offers once to point it at K5 (macOS asks for your admin password or Touch ID). It never touches a link that points anywhere else, and it doesn't ask again.
+
+### Signing in and addresses
+- **K5 signs in to servers at both k2.dev and k5.dev addresses.** In 0.47.3, K5 couldn't sign in to a `<name>.k2.dev` server and said "It may not be a K5 server".
+- **Servers get their k5.dev certificate**, so a server's `<name>.k5.dev` address works once it's listed for it.
+- When a server answers with an error, the web page now says so ("Server error: the server answered 502…") instead of "Network error".
+
+### Servers
+- **Move a K2 Linux server to K5 in place:** `k5 daemon install --from-k2`, run by the server's owner. It keeps everything where it is, and `--back-to-k2` moves it back. See `k5 study server-move`.
+- App databases: internal changes to how K5 sets who is acting in a query.
+
+### Agents
+- **A large workspace you've trusted stays trusted.** A workspace with many folders no longer asks you to trust it again at every session start; it asks again only when something that runs at start changes.
+- Agents can now draw on DXF files more like a person does: add rectangles, doors and stairs, rotate text, and delete everything inside a window, with a count check (or only their own work with --mine).
+- Agents can send many drawing edits as one change with k5 doc batch, which lands all at once or not at all and undoes as one step, and set an origin once per session instead of on every call.
+
 ## 0.47.3 — Switching from K2, the last step
 
 ### Switching from K2

@@ -25,7 +25,7 @@ function walk(dir: string, out: string[]): string[] {
   return out
 }
 
-/** Styles variables Zen must cover: colours, fonts, radii, chamfers, tiles, the type scale, terminal palette, dividers, density and the newer material and motion slots. */
+/** Styles variables Zen must cover: colours, fonts, radii, corner shapes, chamfers, tiles, the type scale, terminal palette, dividers, density and the newer material and motion slots. */
 const SHIELDED_NAMES = new Set([
   '--font-ui',
   '--font-display',
@@ -37,7 +37,7 @@ const SHIELDED_NAMES = new Set([
   '--motion-ease-out-soft',
   '--motion-press-scale',
 ])
-const isStylesVar = (name: string): boolean => /^--(color-|radius-|term-|chamfer-|tile-|type-)/.test(name) || SHIELDED_NAMES.has(name)
+const isStylesVar = (name: string): boolean => /^--(color-|radius-|corner-|term-|chamfer-|tile-|type-)/.test(name) || SHIELDED_NAMES.has(name)
 
 describe('Styles shield coverage', () => {
   it('covers every Styles variable a Style declares', () => {
@@ -53,6 +53,9 @@ describe('Styles shield coverage', () => {
     const declared = new Set(Array.from(css.matchAll(/^\s*(--[a-z0-9-]+)\s*:/gm), (m) => m[1]).filter(isStylesVar))
     for (const name of [
       '--radius-pill',
+      '--radius-menu',
+      '--corner-k',
+      '--corner-shape-avatar',
       '--chamfer-surface',
       '--tile-fill',
       '--type-xs',

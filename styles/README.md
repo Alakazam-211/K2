@@ -34,7 +34,10 @@ so a Style can never silently inherit half of another Style's look.
 A slot `group.key` emits `--group-key`. Tailwind v4 owns `--text-*` and `--font-mono`, so a
 slot must never emit those: the type scale is `type.*` (`--type-xs`), and the code font is
 `font.code` (`--font-code`). `density.scale` multiplies Tailwind's `--spacing`, so every
-spacing utility follows it. Inside a Garden, `ZEN_STYLE_SHIELD` must map every new slot
+spacing utility follows it. The `corner` group (`--corner-k`, `--corner-shape-*`,
+`--corner-radius-*`) and `radius.menu` are read only where the engine supports CSS
+`corner-shape` (`src/renderer/corners-squircle.css`, inside `@supports`): Glass draws
+continuous corners there, and every other engine keeps the plain radii. Inside a Garden, `ZEN_STYLE_SHIELD` must map every new slot
 (`zen-style-shield.test.ts` fails otherwise).
 
 ## Lint ratchet

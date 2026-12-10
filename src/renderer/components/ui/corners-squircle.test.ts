@@ -1,0 +1,327 @@
+// Continuous (squircle) corners in Glass. corner-shape draws Glass's rounded
+// corners as a superellipse, and the container radius grows with it, but only
+// where the engine supports corner-shape: an engine without it must draw
+// exactly what it drew before. These pin that boundary, the scope (Glass
+// only, never a Garden, a terminal, an editor or a universal selector), the
+// tab strip's own lead, the frost layers' clips and the tokens.
+import { readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { ZEN_STYLE_SHIELD } from '../../lib/zen/zen-style-shield'
+
+const repo = join(__dirname, '..', '..', '..', '..')
+const read = (p: string): string => readFileSync(join(repo, p), 'utf8')
+const strip = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, ' ')
+const norm = (s: string): string => s.trim().replace(/\s+/g, ' ').replace(/\( /g, '(').replace(/ \)/g, ')')
+
+const SUPPORTS = '@supports (corner-shape: squircle)'
+const SQUIRCLE_FILE = 'src/renderer/corners-squircle.css'
+const readOr = (p: string): string => {
+  try {
+    return read(p)
+  } catch {
+    return ''
+  }
+}
+const squircleCss = strip(readOr(SQUIRCLE_FILE))
+const overrides = strip(read('styles/glass/overrides.css'))
+const generated = read('src/renderer/styles.generated.css')
+
+/** The @supports block's body, and everything outside it. */
+function splitSupports(css: string): { inside: string; outside: string } {
+  const at = css.indexOf(SUPPORTS)
+  if (at < 0) return { inside: '', outside: css }
+  let i = css.indexOf('{', at)
+  const start = i + 1
+  let depth = 0
+  for (; i < css.length; i++) {
+    if (css[i] === '{') depth++
+    else if (css[i] === '}' && --depth === 0) break
+  }
+  return { inside: css.slice(start, i), outside: css.slice(0, at) + css.slice(i + 1) }
+}
+
+type Rule = { selector: string; body: string }
+const rulesOf = (css: string): Rule[] =>
+  Array.from(css.matchAll(/([^{}]+)\{([^{}]*)\}/g), (m) => ({ selector: norm(m[1]), body: m[2] }))
+
+/** Split at top-level commas (not inside :is() / :where() / :not() or [..]). */
+function topLevel(sel: string, seps: RegExp): string[] {
+  const out: string[] = []
+  let depth = 0
+  let cur = ''
+  for (const ch of sel) {
+    if (ch === '(' || ch === '[') depth++
+    else if (ch === ')' || ch === ']') depth--
+    if (depth === 0 && seps.test(ch)) {
+      out.push(cur)
+      cur = ''
+    } else cur += ch
+  }
+  out.push(cur)
+  return out.map((s) => s.trim()).filter(Boolean)
+}
+const selectorsOf = (sel: string): string[] => topLevel(sel, /,/)
+
+/** Drop every :not(...) group (balanced), so what's left is what a rule targets. */
+function dropNots(sel: string): string {
+  let out = ''
+  for (let i = 0; i < sel.length; i++) {
+    if (sel.startsWith(':not(', i)) {
+      let depth = 0
+      for (let j = i + 4; j < sel.length; j++) {
+        if (sel[j] === '(') depth++
+        else if (sel[j] === ')' && --depth === 0) {
+          i = j
+          break
+        }
+      }
+    } else out += sel[i]
+  }
+  return out
+}
+
+const { inside, outside } = splitSupports(squircleCss)
+const blockRules = rulesOf(inside)
+const shapeRules = blockRules.filter((r) => /corner-shape\s*:/.test(r.body))
+
+// What the rules leave out: a Garden (a Thread inside one included), terminals,
+// the code editor and the PDF text layers.
+const EXCLUDE = ':where(:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *))'
+
+const tokens = (style: string): Record<string, Record<string, { $value: string | number }>> =>
+  JSON.parse(read(`styles/${style}/tokens.json`))
+const px = (v: string | number): number => {
+  const m = /^(-?[\d.]+)px$/.exec(String(v))
+  if (!m) throw new Error(`not a px length: ${v}`)
+  return Number(m[1])
+}
+const glass = tokens('glass')
+const STYLES = readdirSync(join(repo, 'styles'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name)
+
+/** Every CSS source the renderer ships, Glass's theme files included, and the CSS written in TS. */
+function renderCssSources(): { path: string; text: string }[] {
+  const out: { path: string; text: string }[] = []
+  const walk = (dir: string): void => {
+    for (const e of readdirSync(join(repo, dir), { withFileTypes: true })) {
+      const p = `${dir}/${e.name}`
+      if (e.isDirectory()) {
+        if (e.name !== 'node_modules') walk(p)
+      } else if (/\.(css|ts|tsx)$/.test(e.name) && !/\.test\.tsx?$/.test(e.name) && !/styles\.generated\./.test(e.name)) {
+        out.push({ path: p, text: strip(read(p)) })
+      }
+    }
+  }
+  walk('src/renderer')
+  for (const s of STYLES) {
+    try {
+      out.push({ path: `styles/${s}/overrides.css`, text: strip(read(`styles/${s}/overrides.css`)) })
+    } catch {
+      /* a style without overrides */
+    }
+  }
+  return out
+}
+
+describe('continuous corners only where the engine draws them', () => {
+  it('guard: every corner-shape and every radius change sits inside @supports (corner-shape: squircle)', () => {
+    expect(squircleCss.split(SUPPORTS).length - 1).toBe(1)
+    // Nothing outside the block: an engine without corner-shape gets nothing.
+    expect(outside.trim()).toBe('')
+    // The block grows the container radius from the corner tokens.
+    const root = blockRules.find((r) => r.selector === 'html[data-style="glass"]')
+    expect(root?.body).toMatch(/--radius-box:\s*var\(--corner-radius-box\)/)
+    expect(root?.body).toMatch(/--radius-field-multiline:\s*var\(--corner-radius-field-multiline\)/)
+    // No other source sets a corner-shape or reads the squircle-only radii.
+    for (const { path, text } of renderCssSources()) {
+      if (path === SQUIRCLE_FILE) continue
+      expect([path, /corner-shape\s*:/.test(text)]).toEqual([path, false])
+      expect([path, /var\(--(radius-menu|corner-[a-z-]+)\)/.test(text)]).toEqual([path, false])
+    }
+    // Glass's own radii are today's, so the fallback draws what it drew.
+    expect(glass.radius.box.$value).toBe('16px')
+    expect(glass.radius['field-multiline'].$value).toBe('12px')
+    expect(read('src/renderer/globals.css')).toContain('@import "./corners-squircle.css";')
+  })
+
+  it('guard: Terminal and Garden subtrees never get corner-shape', () => {
+    expect(shapeRules.length).toBeGreaterThan(4)
+    for (const r of shapeRules) {
+      for (const sel of selectorsOf(r.selector)) {
+        expect([sel, sel.startsWith('html[data-style="glass"] ')]).toEqual([sel, true])
+        expect([sel, sel.includes(EXCLUDE)]).toEqual([sel, true])
+      }
+    }
+    // Every other rule in the block is Glass's too, and stops at a Garden.
+    for (const r of blockRules) {
+      for (const sel of selectorsOf(r.selector)) {
+        expect([sel, sel.startsWith('html[data-style="glass"]')]).toEqual([sel, true])
+        if (sel !== 'html[data-style="glass"]') expect([sel, sel.includes(EXCLUDE) || sel.includes(':not([data-zen-root] *')]).toEqual([sel, true])
+      }
+    }
+    // Terminal's own values draw plain corners, and a Garden's shield does too.
+    const t = tokens('terminal')
+    expect(t.corner.k.$value).toBe(1)
+    for (const k of ['shape-box', 'shape-control', 'shape-avatar']) {
+      expect([k, t.corner[k].$value]).toEqual([k, 'round'])
+      expect([k, ZEN_STYLE_SHIELD[`--corner-${k}`]]).toEqual([k, 'round'])
+    }
+    expect(ZEN_STYLE_SHIELD['--corner-k']).toBe('1')
+  })
+
+  it('guard: the scope names what carries a radius, never a universal selector, and leaves editors and terminals alone', () => {
+    for (const r of shapeRules) {
+      for (const sel of selectorsOf(r.selector)) {
+        // [attr*="..."] matches a substring; any other * is a universal selector.
+        const rest = sel.split(EXCLUDE).join('').replace(/\*=/g, '=')
+        expect([sel, rest.includes('*')]).toEqual([sel, false])
+      }
+    }
+    expect(EXCLUDE).toContain('.xterm')
+    expect(EXCLUDE).toContain('.cm-editor')
+  })
+
+  it('guard: every rounded Glass rule names a subject the scope covers', () => {
+    const scope = shapeRules.filter((r) => !/::(before|after)/.test(r.selector)).map((r) => r.selector).join(' , ')
+    const pseudoScope = shapeRules.filter((r) => /::(before|after)/.test(r.selector)).map((r) => r.selector).join(' , ')
+    const files = [
+      'src/renderer/globals.css',
+      'styles/glass/overrides.css',
+      ...['TopBar/top-bar-merge.css', 'TopBar/nav-home-server.css', 'Home/groups/home-groups.css'].map((f) => `src/renderer/components/${f}`),
+    ]
+    const zero = /^(0(px)?|inherit)( !important)?$/
+    const missing: string[] = []
+    let checked = 0
+    for (const f of files) {
+      for (const r of rulesOf(strip(read(f)))) {
+        const radii = Array.from(r.body.matchAll(/border(?:-(?:top|bottom)-(?:left|right))?-radius\s*:\s*([^;]+)/g), (m) => m[1].trim())
+        if (radii.length === 0 || radii.every((v) => zero.test(v))) continue
+        for (const sel of selectorsOf(r.selector)) {
+          const live = dropNots(sel)
+          if (live.includes('[data-style="terminal"]') || /\[data-(zen-root|k2-thread-zen)\]/.test(live)) continue
+          if (sel.includes('::-webkit-')) continue
+          const pseudo = /::(before|after)/.test(sel)
+          const compounds = topLevel(live.replace(/::?(before|after)/g, ''), /[\s>+~]/)
+          const subject = compounds[compounds.length - 1] ?? ''
+          const names = [
+            ...Array.from(subject.matchAll(/\[(data-[a-z0-9-]+|role|class\*?|style\*?)/g), (m) => `[${m[1]}`),
+            ...Array.from(subject.matchAll(/\.([a-z][a-z0-9-]*)/g), (m) => `.${m[1]}`),
+            ...Array.from(subject.matchAll(/(?:^|[(,\s])([a-z]+)(?=$|[[.:,)\s])/g), (m) => m[1]),
+          ]
+          const within = pseudo ? pseudoScope : scope
+          const covered =
+            names.length === 0
+              ? within.includes(norm(live.replace(/^(html)?\[data-style="glass"\]\s*/, '')))
+              : names.some((n) => (/^[a-z]/.test(n) ? new RegExp(`(^|[\\s,(>])${n}(?=$|[\\s,):.[])`).test(within) : within.includes(n)))
+          checked++
+          if (!covered) missing.push(`${f}: ${sel}`)
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(40)
+    expect(missing).toEqual([])
+  })
+
+  it('guard: avatars and status dots read --corner-shape-avatar, after the other shapes', () => {
+    const i = shapeRules.findIndex((r) => r.selector.includes('[data-k2-avatar]'))
+    expect(i).toBeGreaterThanOrEqual(0)
+    const avatar = shapeRules[i]
+    expect(avatar.body).toMatch(/corner-shape:\s*var\(--corner-shape-avatar\)/)
+    for (const n of ['[data-status-dot]', '[class*="radius-badge"]', '[class*="radius-status"]']) expect(avatar.selector).toContain(n)
+    const last = (shape: string): number => shapeRules.map((r) => r.body.includes(`var(--corner-shape-${shape})`)).lastIndexOf(true)
+    expect(i).toBeGreaterThan(last('control'))
+    expect(i).toBeGreaterThan(last('box'))
+  })
+
+  it('guard: menus and small popovers take --radius-menu, and their rows stay concentric', () => {
+    const menu = blockRules.find((r) => r.selector.includes('[data-k2-menu]') && /border-radius:\s*var\(--radius-menu\)/.test(r.body))
+    expect(menu).toBeDefined()
+    for (const n of ['[data-float="menu"]', '[data-float="popover"]', '[data-context-menu]']) expect(menu!.selector).toContain(n)
+    const rows = blockRules.find((r) => /--k2-menu-row-radius:/.test(r.body))
+    expect(rows?.body).toMatch(/--k2-menu-row-radius:\s*max\(0px, calc\(var\(--radius-menu\) - var\(--inset-menu\)\)\)/)
+    expect(px(glass.radius.menu.$value)).toBe(16)
+    expect(px(glass.radius.menu.$value) - px(glass.inset.menu.$value)).toBe(10)
+  })
+})
+
+describe('the tab strip keeps its own lead', () => {
+  const rules = rulesOf(overrides)
+  const body = (sel: string): string => rules.filter((r) => r.selector === sel).map((r) => r.body).join('')
+
+  it('guard: the tab strip padding does not depend on --radius-box', () => {
+    for (const sel of ['[data-style="glass"] [data-tab-scroller]:not([data-zen-root] *)', '[data-style="glass"] [data-pane-tab-scroller]:not([data-zen-root] *)']) {
+      const pad = /padding:\s*([^;]+);/.exec(body(sel))?.[1] ?? ''
+      expect([sel, pad]).toEqual([sel, '4px var(--k2-wave-r) 4px calc(var(--k2-tab-lead) + var(--k2-wave-r))'])
+    }
+    // Nothing in the strip measures from the body's curve any more.
+    expect(overrides).not.toMatch(/var\(--k2-body-r\) \+ var\(--k2-wave-r\)/)
+    // The lead is a length of its own, today's: the body's curve at Glass's 16px.
+    const lead = (sel: string): number => px(/--k2-tab-lead:\s*([^;]+);/.exec(body(sel))?.[1] ?? '')
+    const box = px(glass.radius.box.$value)
+    expect(lead('[data-style="glass"] [data-tab-group-index]:not([data-zen-root] *)')).toBe(box - 1)
+    expect(lead('[data-style="glass"] [data-pane-group-id][data-material="tile"]:not([data-pane-solo]):not([data-zen-root] *)')).toBe(box - 9)
+  })
+})
+
+describe('frost inner layers follow the corner', () => {
+  const FROST = [
+    '.k2-tile-clip:not([data-zen-root] *)',
+    '.k2-tile-foot:not([data-zen-root] *)',
+    '[data-toast-host="workspace"]:not([data-zen-root] *)',
+    '[data-pane-group-id]:not([data-pane-solo]) > [data-toast-host="pane"]:not([data-zen-root] *)',
+    '[data-home-chat-tile] > [data-home-chat-pane]:not([data-zen-root] *)',
+  ]
+  const outer = rulesOf(overrides)
+
+  it('guard: a geometry-box clip inside @supports, the rounded inset outside it', () => {
+    for (const s of FROST) {
+      const fallback = outer.filter((r) => r.selector === `[data-style="glass"] ${s}`).map((r) => r.body).join('')
+      expect([s, /clip-path:\s*inset\(0 round [^;]+\)/.test(fallback)]).toEqual([s, true])
+      const shaped = blockRules.filter((r) => selectorsOf(r.selector).includes(`html[data-style="glass"] ${s}`)).map((r) => r.body).join('')
+      expect([s, /clip-path:\s*(border-box|padding-box)\s*;/.test(shaped)]).toEqual([s, true])
+      // Never an overflow clip: WebKit paints a backdrop blur square inside one.
+      expect([s, /overflow\s*:/.test(shaped)]).toEqual([s, false])
+    }
+    expect(inside).not.toMatch(/clip-path:\s*none/)
+  })
+})
+
+describe('corner tokens', () => {
+  it('guard: the tokens exist in the Glass token file and the generated CSS', () => {
+    expect(glass.corner.k.$value).toBe(1.6)
+    for (const k of ['shape-box', 'shape-control', 'shape-avatar']) expect([k, glass.corner[k].$value]).toEqual([k, 'superellipse(var(--corner-k))'])
+    expect(glass.corner['radius-box'].$value).toBe('24px')
+    expect(glass.corner['radius-field-multiline'].$value).toBe('16px')
+    expect(glass.radius.menu.$value).toBe('16px')
+
+    // Every style carries them (a missing slot fails the build), and the build requires them.
+    const build = read('scripts/build-styles.mjs')
+    expect(build).toMatch(/corner: \['k', 'shape-box', 'shape-control', 'shape-avatar', 'radius-box', 'radius-field-multiline'\]/)
+    expect(build).toMatch(/radius: \[[^\]]*'menu'\]/)
+    for (const s of STYLES) {
+      const t = tokens(s)
+      expect([s, Object.keys(t.corner ?? {}).sort()]).toEqual([s, ['k', 'radius-box', 'radius-field-multiline', 'shape-avatar', 'shape-box', 'shape-control']])
+      expect([s, t.radius.menu !== undefined]).toEqual([s, true])
+    }
+
+    // The generated Glass block emits them.
+    const at = generated.indexOf('[data-style="glass"] {')
+    const block = generated.slice(at, generated.indexOf('}', at))
+    for (const decl of [
+      '--corner-k: 1.6;',
+      '--corner-shape-box: superellipse(var(--corner-k));',
+      '--corner-shape-control: superellipse(var(--corner-k));',
+      '--corner-shape-avatar: superellipse(var(--corner-k));',
+      '--corner-radius-box: 24px;',
+      '--corner-radius-field-multiline: 16px;',
+      '--radius-menu: 16px;',
+      '--radius-box: 16px;',
+    ]) {
+      expect([decl, block.includes(decl)]).toEqual([decl, true])
+    }
+    // A Garden maps each one.
+    for (const n of ['--corner-k', '--corner-shape-box', '--corner-shape-control', '--corner-shape-avatar', '--corner-radius-box', '--corner-radius-field-multiline', '--radius-menu']) {
+      expect([n, n in ZEN_STYLE_SHIELD]).toEqual([n, true])
+    }
+  })
+})

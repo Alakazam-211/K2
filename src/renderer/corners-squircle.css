@@ -1,0 +1,132 @@
+/* Continuous corners in Glass.
+ *
+ * Glass draws its rounded corners as continuous curves (a superellipse, the
+ * phone's corner) instead of circular arcs: containers (tiles, cards, sheets,
+ * dialogs, menus, panes, toasts), controls (buttons, fields, pills, chips,
+ * toggles, tabs, the send button) and avatars. Terminal is square and cut, so
+ * it is never touched; Gardens theme themselves.
+ *
+ * Native CSS only: corner-shape. Everything below sits inside
+ * @supports (corner-shape: squircle), the larger radii included, so an engine
+ * without corner-shape draws exactly what it drew before. Nothing outside
+ * that block may set a corner-shape or change a radius.
+ *
+ * The numbers are Glass tokens (styles/glass/tokens.json, group "corner";
+ * radius.menu): agents restyle them live like any token, and Terminal's
+ * values (k 1, round) leave it as it is.
+ *   --corner-k               superellipse() parameter: 1 a circular arc, 2 a
+ *                            squircle.
+ *   --corner-shape-box       containers;
+ *   --corner-shape-control   controls;
+ *   --corner-shape-avatar    people, agents and status dots (round puts them
+ *                            back to circles);
+ *   --corner-radius-box,     what --radius-box and --radius-field-multiline
+ *   --corner-radius-field-multiline  become here: a continuous corner at the
+ *                            same radius reads smaller, so the curve grows;
+ *   --radius-menu            menus and small popovers, smaller than a dialog's.
+ *
+ * Scope: only what carries a radius. Glass's rounded classes and attributes,
+ * the classes that read a radius token, inline radii, the materials, and the
+ * form controls. Never a universal selector, and never inside a Garden, a
+ * terminal (xterm), the code and text editors (CodeMirror) or the PDF text
+ * layers. The desktop Thread (its box reads the Garden kit's tokens, but it
+ * sits in Glass) takes the shapes; a Thread inside a Garden does not. Every rule lists its subjects in :where(), so the rules here weigh
+ * the same and their order decides: controls, then containers, then avatars.
+ */
+
+@supports (corner-shape: squircle) {
+  /* ── The radii a continuous corner needs ───────────────────────────── */
+  html[data-style="glass"] {
+    --radius-box: var(--corner-radius-box);
+    --radius-field-multiline: var(--corner-radius-field-multiline);
+  }
+
+  /* ── Controls ──────────────────────────────────────────────────────── */
+  html[data-style="glass"] :where(
+      button, input, select, textarea, summary, kbd, code,
+      [role="button"], [role="tab"], [role="switch"], [role="checkbox"], [role="radio"],
+      [role="option"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="treeitem"],
+      [class*="rounded"], [class*="radius"], [style*="radius"],
+      [class^="lv-"], [class*=" lv-"], [class^="ed-"], [class*=" ed-"], [class^="pdf-"], [class*=" pdf-"], [class^="mpc-"], [class*=" mpc-"],
+      [data-frost-shape], [data-k2-menu-row], [data-k2-float], [data-page-tab], [data-mode-toggle],
+      [data-drawer-tab], [data-drawer-tabbar-toggle], [data-tab-id], [data-pane-tab-id], [data-tab-sandbox-bar],
+      [data-tab-close-slot], [data-tab-status-slot], [data-pane-tab-close-slot],
+      [data-nav-chip], [data-nav-picker], [data-picker-count], [data-nav-toggle], [data-nav-toggle-footprint],
+      [data-presence-chip] > span, [data-presence-more] > span, [data-pane-action], [data-compose-model],
+      [data-limit-track], [data-stash-row], [data-notice-look], [data-thread-chat-chip], [data-reply-cancel],
+      .k2-checkbox, .k2-radio, .k2-switch, .k2-switch-knob, .k2-segmented, .k2-segment, .k2-segment-thumb,
+      .k2-segment-tip, .k2-tag, .k2-row-band, .k2-file-link, .chat-md-copy, .chat-md-link-copy, .settings-search-pulse
+    ):where(:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *)) {
+    corner-shape: var(--corner-shape-control);
+  }
+  /* Layers drawn on a control's own box: the focus ring, a glyph button's
+     hover and ring, a pinned tab's hover, the resize grip. */
+  html[data-style="glass"] :where([data-k2-focus], [data-k2-glyph-button], [data-tab-rail], [data-resize-edge], [data-column-resize-handle]):where(:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *))::before,
+  html[data-style="glass"] :where([data-k2-focus], [data-k2-glyph-button], [data-tab-rail], [data-resize-edge], [data-column-resize-handle]):where(:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *))::after {
+    corner-shape: var(--corner-shape-control);
+  }
+
+  /* ── Containers ────────────────────────────────────────────────────── */
+  /* Anything that takes the container radius, by material, role or class,
+     and the inner layers that clip to a container's curve (they follow the
+     same shape, or the fill shows between the two curves). */
+  html[data-style="glass"] :where(
+      [data-material], [data-surface], [data-float], [data-floating], [data-k2-menu],
+      [data-context-menu], [data-context-submenu], [data-group-float], [data-nav-card],
+      [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="tooltip"],
+      [data-settings-card], [data-settings-card] > :first-child, [data-settings-card] > :last-child, [data-settings-card] .k2-row-band,
+      [data-drawer-side], [data-tab-group-index], [data-pane-group-id], [data-toast-host],
+      [data-home-chat-tile], [data-home-chat-pane],
+      .mosaic-window, .mosaic-preview, .k2-tile-clip, .k2-tile-foot, .markdown-content pre
+    ):where(:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *)) {
+    corner-shape: var(--corner-shape-box);
+  }
+  /* A frosted control is still a control. */
+  html[data-style="glass"] :where([data-frost-shape]):where(:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *)) {
+    corner-shape: var(--corner-shape-control);
+  }
+  /* A tab group's redrawn top sheen follows its corners. */
+  html[data-style="glass"] :where([data-tab-group-index], [data-pane-group-id][data-material="tile"]):where(:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *))::after {
+    corner-shape: inherit;
+  }
+
+  /* ── Avatars and status dots ───────────────────────────────────────── */
+  html[data-style="glass"] :where(
+      [data-k2-avatar], [data-avatar], [data-sender-avatar], [data-home-chat-avatar], [data-conn-avatar], [data-zen-avatar],
+      [data-status-dot], [data-status-pill-dot], [data-recording-dot], [data-app-dot], [data-health-dot],
+      [data-org-dot], [data-group-dot], [data-lv-dot], [data-garden-editor-dot], [data-zen-status-dot],
+      [class*="radius-badge"], [class*="radius-status"], [style*="radius-badge"], [style*="radius-status"]
+    ):where(:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *)) {
+    corner-shape: var(--corner-shape-avatar);
+  }
+
+  /* ── Menus and small popovers ──────────────────────────────────────── */
+  /* The container radius looks bubbly on a small menu, so menus, flyouts and
+     popovers take --radius-menu. One that sets a radius of its own (other
+     than the container's) keeps it. A menu's rows sit --inset-menu in, so
+     their corner is the menu's less the inset and runs parallel to it. */
+  html[data-style="glass"] :is([data-k2-menu], [data-float="menu"], [data-float="popover"], [data-context-menu], [data-context-submenu], [role="menu"]):not([data-frost-shape], [class*="rounded-"]:not([class*="rounded-[var(--radius-box)]"])):not([data-zen-root] *, [data-k2-thread-zen] *) {
+    border-radius: var(--radius-menu);
+  }
+  html[data-style="glass"] [data-k2-menu]:not([data-zen-root] *, [data-k2-thread-zen] *) {
+    --k2-menu-row-radius: max(0px, calc(var(--radius-menu) - var(--inset-menu)));
+  }
+
+  /* ── Frost inner layers ────────────────────────────────────────────── */
+  /* These clip a backdrop blur to their container's inner curve. Outside
+     this block they use clip-path: inset(... round r), which is always a
+     circular arc, so under a continuous corner the container's fill would
+     show at the corners. A geometry box follows corner-shape. Not an
+     overflow clip: WebKit paints a backdrop blur square inside a rounded
+     overflow, which is why the clip-paths exist. */
+  html[data-style="glass"] .k2-tile-clip:not([data-zen-root] *),
+  html[data-style="glass"] .k2-tile-foot:not([data-zen-root] *),
+  html[data-style="glass"] [data-toast-host="workspace"]:not([data-zen-root] *),
+  html[data-style="glass"] [data-pane-group-id]:not([data-pane-solo]) > [data-toast-host="pane"]:not([data-zen-root] *) {
+    clip-path: border-box;
+  }
+  html[data-style="glass"] [data-home-chat-tile] > [data-home-chat-pane]:not([data-zen-root] *) {
+    border-radius: calc(var(--radius-box) - var(--tile-edge-width));
+    clip-path: border-box;
+  }
+}

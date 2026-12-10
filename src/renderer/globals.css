@@ -27,6 +27,8 @@
 
 /* Style contract tokens — generated from styles/ by scripts/build-styles.mjs */
 @import "./styles.generated.css";
+/* Continuous (squircle) corners in Glass, only where the engine has corner-shape. */
+@import "./corners-squircle.css";
 
 /* density.scale drives Tailwind's spacing scale. At 1 nothing moves. Zen pins --spacing in its shield. */
 @theme {

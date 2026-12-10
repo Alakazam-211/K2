@@ -167,6 +167,14 @@ export const ZEN_STYLE_SHIELD: Readonly<Record<string, string>> = {
   '--radius-badge': 'calc(var(--zen-radius) / 2)',
   // Gardens draw their own status marks; the nav's stay square inside Zen.
   '--radius-status': '0px',
+  '--radius-menu': 'calc(var(--zen-radius) / 2)',
+  // Continuous corners are Glass's: a Garden keeps plain circular ones.
+  '--corner-k': '1',
+  '--corner-shape-box': 'round',
+  '--corner-shape-control': 'round',
+  '--corner-shape-avatar': 'round',
+  '--corner-radius-box': 'calc(var(--zen-radius) / 2)',
+  '--corner-radius-field-multiline': 'calc(var(--zen-radius) / 2)',
   '--font-code': zen('terminal-font-family'),
   '--chamfer-surface': '0px',
   '--chamfer-control': '0px',

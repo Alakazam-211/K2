@@ -71,9 +71,10 @@
     "tokens": {
       "type": "object",
       "description": "Non-color slots. Every group listed in required must be present with every slot the generator's REQUIRED_TOKEN_SLOTS lists — missing slots fail the build loudly.",
-      "required": ["radius", "chamfer", "control", "gap", "inset", "divider", "ring", "shadow", "material", "tile", "density", "motion", "font", "type"],
+      "required": ["radius", "corner", "chamfer", "control", "gap", "inset", "divider", "ring", "shadow", "material", "tile", "density", "motion", "font", "type"],
       "properties": {
         "radius": { "$ref": "#/$defs/tokenGroup" },
+        "corner": { "$ref": "#/$defs/tokenGroup", "description": "Continuous corners, drawn only where the engine supports corner-shape: k (the superellipse() parameter, 1 a circular arc, 2 a squircle), shape-box, shape-control and shape-avatar (corner-shape values), radius-box and radius-field-multiline (the radii used instead of radius.box and radius.field-multiline there). A style without them uses k 1 and round." },
         "control": { "$ref": "#/$defs/tokenGroup", "description": "Sizes for the shared form controls: checkbox, radio, switch, slider." },
         "chamfer": { "$ref": "#/$defs/tokenGroup", "description": "45-degree corner cuts: surface, control, chip, send. 0px is a plain corner." },
         "gap": { "$ref": "#/$defs/tokenGroup" },

@@ -11,6 +11,13 @@
   --radius-pill: 0px;
   --radius-badge: 9999px;
   --radius-status: 0px;
+  --radius-menu: 0px;
+  --corner-k: 1;
+  --corner-shape-box: round;
+  --corner-shape-control: round;
+  --corner-shape-avatar: round;
+  --corner-radius-box: 0px;
+  --corner-radius-field-multiline: 0px;
   --chamfer-surface: 7px;
   --chamfer-control: 5px;
   --chamfer-chip: 3px;
@@ -186,6 +193,13 @@
   --radius-pill: 9999px;
   --radius-badge: 9999px;
   --radius-status: 0px;
+  --radius-menu: 12px;
+  --corner-k: 1;
+  --corner-shape-box: round;
+  --corner-shape-control: round;
+  --corner-shape-avatar: round;
+  --corner-radius-box: 12px;
+  --corner-radius-field-multiline: 8px;
   --chamfer-surface: 0px;
   --chamfer-control: 0px;
   --chamfer-chip: 0px;
@@ -475,6 +489,13 @@
   --radius-pill: 999px;
   --radius-badge: 9999px;
   --radius-status: 9999px;
+  --radius-menu: 16px;
+  --corner-k: 1.6;
+  --corner-shape-box: superellipse(var(--corner-k));
+  --corner-shape-control: superellipse(var(--corner-k));
+  --corner-shape-avatar: superellipse(var(--corner-k));
+  --corner-radius-box: 24px;
+  --corner-radius-field-multiline: 16px;
   --chamfer-surface: 0px;
   --chamfer-control: 0px;
   --chamfer-chip: 0px;
@@ -1613,6 +1634,10 @@
   /* The body's top corners follow the tile's bottom ones (its inner curve,
      inside the 1px rim). */
   --k2-body-r: calc(var(--radius-box) - 1px);
+  /* Where the first tab starts: its flare clears the body's corner. A length
+     of its own, not the body's curve, so a larger --radius-box (continuous
+     corners) leaves the tabs and their icons where they are. */
+  --k2-tab-lead: 15px;
   /* A header band in a pane fades into the pane, the selected tab's colour,
      instead of darkening under the strip. */
   --k2-header-tint: var(--k2-wave-fill);
@@ -1683,7 +1708,7 @@
    tab can reach the strip's foot. The side padding holds its flares in view,
    and on the left keeps the first tab's flare clear of the body's corner. */
 [data-style="glass"] [data-tab-scroller]:not([data-zen-root] *) {
-  padding: 4px var(--k2-wave-r) 4px calc(var(--k2-body-r) + var(--k2-wave-r));
+  padding: 4px var(--k2-wave-r) 4px calc(var(--k2-tab-lead) + var(--k2-wave-r));
   gap: 2px;
 }
 [data-style="glass"] [data-room-tab-bar] [data-tab-id]:not([data-tab-rail]):not([data-zen-root] *) {
@@ -1788,7 +1813,7 @@
 /* The 2px between pinned tabs, and the sliver left of the first, are strip
    too, so a scrolled tab never shows through. */
 [data-style="glass"] [data-room-tab-bar] [data-tab-rail]:not([data-zen-root] *) { box-shadow: 2px 0 0 var(--k2-strip-fill); }
-[data-style="glass"] [data-room-tab-bar] [data-tab-rail]:first-child:not([data-zen-root] *) { box-shadow: 2px 0 0 var(--k2-strip-fill), calc(-1 * (var(--k2-body-r) + var(--k2-wave-r))) 0 0 var(--k2-strip-fill); }
+[data-style="glass"] [data-room-tab-bar] [data-tab-rail]:first-child:not([data-zen-root] *) { box-shadow: 2px 0 0 var(--k2-strip-fill), calc(-1 * (var(--k2-tab-lead) + var(--k2-wave-r))) 0 0 var(--k2-strip-fill); }
 [data-style="glass"] [data-room-tab-bar] [data-tab-rail]:not([data-selected]):not([data-zen-root] *)::before {
   content: "";
   position: absolute;
@@ -1826,12 +1851,13 @@
 }
 [data-style="glass"] [data-pane-tab-scroller]:not([data-zen-root] *) {
   align-self: stretch;
-  padding: 4px var(--k2-wave-r) 4px calc(var(--k2-body-r) + var(--k2-wave-r));
+  padding: 4px var(--k2-wave-r) 4px calc(var(--k2-tab-lead) + var(--k2-wave-r));
 }
 /* A split pane is strip colour, and its body below the strip rounds down with
    the pane's own inner corner. */
 [data-style="glass"] [data-pane-group-id][data-material="tile"]:not([data-pane-solo]):not([data-zen-root] *) {
   --k2-body-r: calc(var(--radius-box) - 9px);
+  --k2-tab-lead: 7px;
   background: var(--k2-strip-fill);
 }
 /* The part of a tile that reaches its bottom edge, where the tile doesn't clip as
@@ -1895,6 +1921,13 @@
   --radius-pill: 9999px;
   --radius-badge: 9999px;
   --radius-status: 0px;
+  --radius-menu: 14px;
+  --corner-k: 1;
+  --corner-shape-box: round;
+  --corner-shape-control: round;
+  --corner-shape-avatar: round;
+  --corner-radius-box: 14px;
+  --corner-radius-field-multiline: 9px;
   --chamfer-surface: 0px;
   --chamfer-control: 0px;
   --chamfer-chip: 0px;
@@ -2336,6 +2369,13 @@
   --radius-pill: 0px;
   --radius-badge: 9999px;
   --radius-status: 0px;
+  --radius-menu: 0px;
+  --corner-k: 1;
+  --corner-shape-box: round;
+  --corner-shape-control: round;
+  --corner-shape-avatar: round;
+  --corner-radius-box: 0px;
+  --corner-radius-field-multiline: 0px;
   --chamfer-surface: 7px;
   --chamfer-control: 5px;
   --chamfer-chip: 3px;

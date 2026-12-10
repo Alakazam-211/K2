@@ -30,12 +30,12 @@
 5727 src/renderer/kessel-term/TerminalPane.tsx
 5703 crates/k2-daemon/src/overlay_routes.rs
 5178 src/renderer/components/Settings/sections/ProjectsSection.tsx
-4589 crates/k2-daemon/src/sql/ops.rs
+4593 crates/k2-daemon/src/sql/ops.rs
 4901 crates/k2-daemon/src/project_group_routes.rs
 4896 crates/k2-daemon/src/compute_routes.rs
 4358 crates/k2-daemon/src/skin_routes.rs
 5253 crates/k2-vault/src/vault.rs
-4483 crates/k2-daemon/src/sql/mod.rs
+4490 crates/k2-daemon/src/sql/mod.rs
 4404 crates/k2-daemon/src/feedback_routes.rs
 4275 crates/k2-root-proto/src/sew.rs
 4219 crates/k2-core/src/chat_history.rs
@@ -58,5 +58,6 @@
 
 # Held: a lane is still adding to these. Both rules skip them.
 # When the lane lands: scripts/garden/ratchet.sh --release <path>
+# sql/ops.rs +4 and sql/mod.rs +7, K2's ruling (0.47.4): the App DB principal fix's role checks (efb84daf14) must sit beside the principal helpers they guard; split sql/ with the next sql work.
 held crates/k2-core/src/db/schema.rs migrations in flight
 held crates/k2-core/src/db/mod.rs migrations in flight until migrations come from build.rs

@@ -1,8 +1,8 @@
 #!/bin/sh
 # check-licences.sh's self-test (the kit's `mpc-tools licences`): an off-list licence fails, in
-# any lock; NCSA passes only in a fuzz lock; our own path crates (k2-mpc-*) aren't judged, and any
-# other path crate (a vendored copy) is, by its declared licence, which a licence file in its
-# folder must back.
+# any lock; NCSA passes only as libfuzzer-sys's licence, in a fuzz lock; our own path crates
+# (k2-mpc-*) aren't judged, and any other path crate (a vendored copy) is, by its declared
+# licence, which a licence file in its folder must back.
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 CHECK=$HERE/check-licences.sh
@@ -29,7 +29,7 @@ try 1 main a "MPL-2.0"
 try 1 fuzz a "MPL-2.0"
 try 1 main a "GPL-3.0 OR MPL-2.0"
 try 1 main libfuzzer-sys "(MIT OR Apache-2.0) AND NCSA"
-try 0 fuzz other-crate "(MIT OR Apache-2.0) AND NCSA"
+try 1 fuzz other-crate "(MIT OR Apache-2.0) AND NCSA"
 try 0 fuzz libfuzzer-sys "(MIT OR Apache-2.0) AND NCSA"
 try 1 fuzz libfuzzer-sys "(MIT OR Apache-2.0) AND MPL-2.0"
 try 0 main k2-mpc-board "MPL-2.0" null

@@ -138,8 +138,9 @@ row marked `@file` that names it, and those of the parser's usage refusals (`MPC
 ## The kit
 
 The kit is a path dependency, its checkout beside this repo's (`../../k2-mpc-base` from here),
-at the kit's `v0.25.0` (`8d6dc53e`). `Cargo.lock` here records that resolve; it moves with
-the pin, by `cargo update -p k2-mpc-base`. The kit's optional engine crates aren't in it.
+at the kit release `Cargo.lock` here records (its `k2-mpc-base` version; a host vendors the kit at
+that release's tag). The lock moves with each kit release, by `cargo update -p k2-mpc-base`.
+The kit's optional engine crates aren't in it.
 
 ## Licence
 

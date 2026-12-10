@@ -51,8 +51,8 @@ doc = false
 bench = false
 
 [[bin]]
-name = "verbs"
-path = "fuzz_targets/verbs.rs"
+name = "board_verbs"
+path = "fuzz_targets/board_verbs.rs"
 test = false
 doc = false
 bench = false

@@ -52,7 +52,7 @@ k2-mpc-board-fuzz|fuzz-bin|header||built-only:check: checked under the fuzzing c
 k2-mpc-board-fuzz|fuzz-bin|json_value||built-only:check: checked under the fuzzing cfg; cargo fuzz builds and runs it
 k2-mpc-board-fuzz|fuzz-bin|package_open||built-only:check: checked under the fuzzing cfg; cargo fuzz builds and runs it
 k2-mpc-board-fuzz|fuzz-bin|raw_ops||built-only:check: checked under the fuzzing cfg; cargo fuzz builds and runs it
-k2-mpc-board-fuzz|fuzz-bin|verbs||built-only:check: checked under the fuzzing cfg; cargo fuzz builds and runs it
+k2-mpc-board-fuzz|fuzz-bin|board_verbs||built-only:check: checked under the fuzzing cfg; cargo fuzz builds and runs it
 
 # ---- k2-mpc-board-sweep (tools/sweep/, its own workspace: the mutant sweep and its catch rule) --
 k2-mpc-board-sweep|bin|k2-mpc-board-sweep||check

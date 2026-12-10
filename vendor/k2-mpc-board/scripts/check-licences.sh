@@ -4,7 +4,8 @@
 # `mpc-tools licences` (k2-mpc-base's tools/README.md, "mpc-tools"). The kit's checkout sits
 # beside this repo's (MPC_KIT names another); its tools binary builds on Linux (a job).
 # Allowed: MIT, Apache-2.0, Apache-2.0 WITH LLVM-exception, BSD-2/3-Clause, ISC, Zlib and
-# Unicode-3.0; NCSA only in a fuzz lock (libFuzzer: test tooling, never shipped); Unlicense only
+# Unicode-3.0; NCSA only as the licence of libfuzzer-sys, by name, in a fuzz lock (libFuzzer: test
+# tooling, never shipped; NCSA on any other crate, or outside a fuzz lock, fails); Unlicense only
 # as one side of an OR whose other side is allowed. "A OR B" passes if either side does; "A AND
 # B" needs both. Our own path crates (k2-mpc-*) are listed, not judged; a vendored crate (a path
 # crate by any other name) is judged by its declared licence, and one with none fails.

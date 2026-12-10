@@ -1,0 +1,3 @@
+# Advisories scripts/check-advisories.sh accepts in this repo's locks: one `ID reason` a line.
+# Each is printed every run; an entry no lock's advisory matches fails the check: remove it then.
+RUSTSEC-2026-0215 smallstr, unmaintained, no known vulnerability; accepted, via the kit (k2-mpc-base's vendored yrs)

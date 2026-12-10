@@ -1107,15 +1107,6 @@ pub fn exists_at(dir: &OwnedFd, name: &CStr) -> bool {
     lstat_at(dir, name).is_ok()
 }
 
-/// Is `name` in `dir` a real directory (not a link)? `None` when missing.
-pub fn is_dir_at(dir: &OwnedFd, name: &CStr) -> std::io::Result<Option<bool>> {
-    match lstat_at(dir, name) {
-        Ok(st) => Ok(Some(mode_of(&st) & S_IFMT == S_IFDIR)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e),
-    }
-}
-
 /// `renameat` between two open directories (a link moves as a link).
 pub fn rename_between(from: &OwnedFd, from_name: &CStr, to: &OwnedFd, to_name: &CStr) -> std::io::Result<()> {
     // SAFETY: valid dir fds and C strings.

@@ -158,6 +158,14 @@ for d in "$ROOT" "$TARGET_DIR" "${TMPDIR:-}" "${HOME:-}"; do
     find "$d" -mindepth 1 \( -path "$ROOT/.git" -o -path "$ROOT/node_modules" \) -prune -o \
         ! -type l -user "$(id -u)" ! -perm -o+r -exec chmod a+rX {} +
 done
+# The checkout itself isn't this job's (the node owns it), so the loop
+# above skips it, and its icons are 0660 under the same ACL: tauri and
+# linuxdeploy copy the 128px icon keeping that mode, and appimagetool
+# refused it (proof 5810e403). Each icon tauri can bundle gets a copy of
+# this job's own, made readable, renamed over it (same bytes).
+while IFS= read -r -d '' f; do
+    cp -- "$f" "$f.k2-readable" && chmod 0644 "$f.k2-readable" && mv -f -- "$f.k2-readable" "$f"
+done < <(find "$ROOT/src-tauri/icons" "$ROOT/brand" -type f \( -name '*.png' -o -name '*.svg' -o -name '*.ico' -o -name '*.icns' \) ! -perm -o+r -print0 2>/dev/null)
 tauri_rc=0
 APPIMAGE_EXTRACT_AND_RUN=1 bunx tauri build --bundles deb,rpm,appimage ${TAURI_BRAND_ARGS[@]+"${TAURI_BRAND_ARGS[@]}"} || tauri_rc=$?
 if [ "$tauri_rc" != 0 ]; then

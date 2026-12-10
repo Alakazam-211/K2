@@ -142,6 +142,13 @@ export CI=true
 # line). With the deb and rpm in place, the AppImage alone runs once more
 # with --verbose: linuxdeploy's own output lands in this log, and a one-off
 # failure clears. Anything else (the app build, deb or rpm) fails here.
+# (Before that: tauri copies icons and resources keeping their mode, and
+# the checkout's files, the dfn3 folder fetched above too, came out
+# 0660/0770 under the same inherited ACL; the icon was the one ERROR left
+# once the bundle folder dropped its ACL, 0.47.4 L3 proof 2a4380fa. This
+# job's own files in the checkout get read, and folders enter, for all.)
+find "$ROOT" \( -path "$ROOT/.git" -o -path "$ROOT/node_modules" \) -prune -o \
+    -user "$(id -u)" ! -perm -o+r -exec chmod a+rX {} +
 tauri_rc=0
 APPIMAGE_EXTRACT_AND_RUN=1 bunx tauri build --bundles deb,rpm,appimage ${TAURI_BRAND_ARGS[@]+"${TAURI_BRAND_ARGS[@]}"} || tauri_rc=$?
 if [ "$tauri_rc" != 0 ]; then

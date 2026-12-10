@@ -1,5 +1,37 @@
 # Changelog
 
+## v0.3.5: pairs with kit v0.27.0
+
+**Requires `k2-mpc-base` v0.27.0**. BLEND files behave as in v0.3.4.
+
+- Pairs with kit v0.27.0. It requires no change of a pack: its pack API additions are opt-in (a
+  mint floor a pack may report per version, `IndexDraft::with_mint_floor`, and
+  `BlobVerbCtx::last_changed_by_caller` for verbs), and `OpRefusal` is `#[non_exhaustive]`, which
+  this pack doesn't match. Its other changes are the host's (a tier-0 revert, undo or redo of the
+  head version on a file type whose merge guards stale saves) and the native engine's (off).
+- `scripts/check-yanked.sh` and its self-test `scripts/test-check-yanked.sh` (tooling; no library
+  change); `scripts/check.sh` runs the self-test, since `scripts/check-advisories.sh` denies
+  yanked crates already. The self-test runs the check on a copy of the tree (it must pass), then
+  moves one lock to a yanked version with cargo and must see exactly that finding. The kit's
+  `tools/check-yanked.sh` and `tools/test-check-yanked.sh`, word for word.
+- `Cargo.lock` and `fuzz/Cargo.lock`: k2-mpc-base 0.27.0 and the crate version 0.3.5, and
+  `serde`, `serde_core` and `serde_derive` 1.0.230 in place of 1.0.229, a version their authors
+  withdrew; `README.md`'s kit line names v0.27.0.
+- `serde_json` 1.0.157 in place of 1.0.154 in every lock that holds it: RustSec advisories name
+  1.0.154 (RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659).
+
+## v0.3.4: pairs with kit v0.26.0
+
+**Requires `k2-mpc-base` v0.26.0**. BLEND files behave as in v0.3.3.
+
+- Pairs with kit v0.26.0. It asks nothing new of a pack: its changes are the host's (the
+  client's optional `minWire`; `capabilities` lists two more error ids) and the native
+  engine's (off; the kit's tag now carries its adapter, which a default build doesn't compile).
+- Tools: `scripts/check-advisories.sh` is executable, as the other scripts are (mode only).
+- `Cargo.lock` and `fuzz/Cargo.lock`: k2-mpc-base 0.26.0 and the crate version 0.3.4, and
+  `pin-project-lite` 0.2.19 in place of 0.2.17, a version its authors withdrew; `README.md`'s kit
+  line names v0.26.0.
+
 ## v0.3.3: pairs with kit v0.25.0
 
 **Requires `k2-mpc-base` v0.25.0**. BLEND files behave as in v0.3.2.

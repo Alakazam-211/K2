@@ -39,6 +39,9 @@ sh scripts/check-licences.sh
 sh scripts/check-advisories.sh
 sh scripts/oss-check.sh
 sh scripts/check-private.sh
+# the yanked check's self-test (check-advisories.sh above denies yanked crates already): its
+# control runs scripts/check-yanked.sh on a copy of the tree, its plant must be caught alone
+sh scripts/test-check-yanked.sh
 sh scripts/check-labels.sh
 # the label check's commit-ref rule, planted in a copy of the tree (text and shell only)
 sh scripts/test-check-labels.sh

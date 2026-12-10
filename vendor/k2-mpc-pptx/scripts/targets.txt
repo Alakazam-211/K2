@@ -33,6 +33,6 @@ k2-mpc-pptx|test|view||check
 
 # ---- k2-mpc-pptx-fuzz (fuzz/, its own workspace; cargo fuzz runs the targets) ------------------
 k2-mpc-pptx-fuzz|fuzz-bin|live||built-only:check: built (cargo build --bins); cargo fuzz builds and runs it
-k2-mpc-pptx-fuzz|fuzz-bin|merge3||built-only:check: built (cargo build --bins); cargo fuzz builds and runs it
+k2-mpc-pptx-fuzz|fuzz-bin|pptx_merge3||built-only:check: built (cargo build --bins); cargo fuzz builds and runs it
 k2-mpc-pptx-fuzz|fuzz-bin|open_index||built-only:check: built (cargo build --bins); cargo fuzz builds and runs it
-k2-mpc-pptx-fuzz|fuzz-bin|verbs||built-only:check: built (cargo build --bins); cargo fuzz builds and runs it
+k2-mpc-pptx-fuzz|fuzz-bin|pptx_verbs||built-only:check: built (cargo build --bins); cargo fuzz builds and runs it

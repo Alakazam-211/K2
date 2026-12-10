@@ -136,7 +136,7 @@ today, a save both sides changed is a whole-file conflict** (Stated limits, the 
 
 Every check runs with cargo and a stable Rust toolchain (1.88 or later), with the kit and the
 package layer checked out beside this repo, where `Cargo.toml`'s path dependencies point:
-`../k2-mpc-base` at the kit's v0.25.0 (`8d6dc53e`, its public cut) and `../k2-mpc-ooxml` at
+`../k2-mpc-base` at the kit's v0.27.0 (`a39014f1`, its public cut) and `../k2-mpc-ooxml` at
 its v0.1.2 (`306d3938`, its cut).
 
 ```sh
@@ -199,8 +199,8 @@ passed. The private-names check's patterns live off the tree: where none are set
   `k2-mpc-ooxml` shares (`../k2-mpc-ooxml/checkers/run.sh`). Private test tooling, kept on
   `k2-mpc-ooxml`'s private main line and not shipped: test-only, hash-pinned, on a pinned
   open JDK.
-- **Fuzz targets** (`fuzz/`, its own workspace, `publish = false`): `open_index`, `merge3`
-  (structured, from the verbs), `verbs` and `live`. Private test tooling, kept on this
+- **Fuzz targets** (`fuzz/`, its own workspace, `publish = false`): `open_index`, `pptx_merge3`
+  (structured, from the verbs), `pptx_verbs` and `live`. Private test tooling, kept on this
   repository's private main line and not shipped: a release tag is a cut commit that leaves
   `fuzz/` out, and nothing else here needs it.
 - **The licence gate** (`scripts/check-licences.sh`): every crate in the locks, transitively, at

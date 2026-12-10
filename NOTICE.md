@@ -709,7 +709,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## Multiplayer kit: k2-mpc-av v0.3.2 (vendored)
+## Multiplayer kit: k2-mpc-av v0.3.3 (vendored)
 
 The kit's reading of a set of AV system drawings over the CAD pack's drawing model: devices
 across sheets, cables and the boundaries they are pulled through, off-sheet flag pairs, title
@@ -720,7 +720,7 @@ daemon, behind the CAD core (off by default).
 | | |
 |--|--|
 | **What** | `vendor/k2-mpc-av` (depends on `../k2-mpc-cad` and `../k2-mpc-base`), with its own `NOTICE.md`, `PROVENANCE.md` and `CHANGELOG.md` |
-| **Upstream** | Alakazam Labs (K2 Cores), `Alakazam-211/k2-mpc-av`, tag `v0.3.2` (`d568f40`, paired with k2-mpc-cad v0.5.1; K2 builds it beside CAD v0.6.0, whose drawing model and DXF reads it uses unchanged) |
+| **Upstream** | Alakazam Labs (K2 Cores), `Alakazam-211/k2-mpc-av`, tag `v0.3.3` (`e418238`, paired with k2-mpc-cad v0.6.0) |
 | **License** | **MIT OR Apache-2.0** (Copyright (c) 2026 Alakazam Labs), full texts in the vendored repo's `LICENSE-MIT` and `LICENSE-APACHE`. It holds no code copied from another project; `PROVENANCE.md` says what each part was written from |
 | **Dependencies** | the kit and the CAD pack (above) |
 | **Formats** | DXF and DWG are trademarks of their owner; they are named here only to name the file formats |

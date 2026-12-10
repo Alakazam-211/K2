@@ -156,13 +156,15 @@ def probs(b, apps=apps, succ="dev.k5.app"):
     return k.successor_note_problems(b, NOW, kid, apps, succ)
 assert probs(note()) == [], probs(note())
 assert probs(note(minReceiver=None)) == [], "minReceiver absent is fine"
+assert probs(note(notBefore=NOW + 10 * 60)) == [], probs(note(notBefore=NOW + 10 * 60))  # exactly the 10 min lead is enough
 gh = "https://github.com/Alakazam-211/K2/releases/download/v0.47.0/K5_0.47.0_aarch64.dmg"
 assert probs(note(p_url=gh)) == [], "the old repo path is fine"
 cases = [
     ("minReceiver above the version", note(minReceiver="999999999.0.0"), "minReceiver"),
     ("minReceiver below the version", note(minReceiver="0.47.0-rc.1"), "minReceiver"),
     ("no notBefore", note(notBefore=None), "no notBefore"),
-    ("notBefore under 24 h", note(notBefore=NOW + 23 * 3600), "less than 24 h"),
+    ("notBefore under 10 min", note(notBefore=NOW + 9 * 60), "less than 10 min"),
+    ("notBefore one second under 10 min", note(notBefore=NOW + 10 * 60 - 1), "less than 10 min"),
     ("notBefore not an integer", note(notBefore=True), "no notBefore"),
     ("bundleId not K5's", note(bundleId="dev.k2.app"), "is not the policy's successor_app dev.k5.app"),
     ("the product itself", note(name="K2", bundleId="dev.k2.app"), "is not the policy's successor_app dev.k5.app"),

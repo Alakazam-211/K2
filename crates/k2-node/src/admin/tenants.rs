@@ -258,7 +258,7 @@ impl Executor {
     pub fn tenant_prepare(&self, p: &TenantPrepare) -> Result<Value, AdminRefusal> {
         let _g = ops_lock(self)?;
         let r = self.tenant_prepare_locked(p);
-        self.audit_tenant_op("tenant.prepare", p.slot, &r);
+        self.audit_tenant_op(share::OP_TENANT_PREPARE, p.slot, &r);
         r
     }
 
@@ -407,7 +407,7 @@ impl Executor {
     pub fn tenant_wipe(&self, w: &TenantWipe) -> Result<Value, AdminRefusal> {
         let _g = ops_lock(self)?;
         let r = self.tenant_wipe_locked(w);
-        self.audit_tenant_op("tenant.wipe", w.slot, &r);
+        self.audit_tenant_op(share::OP_TENANT_WIPE, w.slot, &r);
         r
     }
 

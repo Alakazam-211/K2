@@ -634,7 +634,7 @@ impl FakePg {
             self.in_txn = false;
             return Some(Ok(String::new()));
         }
-        // K2's setup SQL (definitions, owners, grants on the helpers) names
+        // The daemon's setup SQL (definitions, owners, grants on the helpers) names
         // the helpers without calling them.
         let calling = !up.contains("CREATE FUNCTION")
             && !up.contains("CREATE OR REPLACE")

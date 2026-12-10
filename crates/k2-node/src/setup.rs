@@ -173,9 +173,11 @@ mod tests {
     #[test]
     fn the_sim_installer_keeps_the_simulator_user_apart() {
         let s = MACOS_SIM;
+        // The group name lives in `sim::SIM_CTL_GROUP`; the script must say the same.
+        let ctl_group = format!("CTL_GROUP=\"{}\"", crate::sim::SIM_CTL_GROUP);
         for want in [
             "SIM_USER=\"_k2sim\"",
-            "CTL_GROUP=\"k2simctl\"",
+            ctl_group.as_str(),
             "install -d -m 0710 -o \"$SIM_USER\" -g \"$CTL_GROUP\" \"$ROOT\"",
             "install -d -m 0750 -o \"$SIM_USER\" -g \"$CTL_GROUP\" \"$ROOT/run\"",
             "dseditgroup -o edit -a \"$NODE_USER\" -t user \"$CTL_GROUP\"",
@@ -189,7 +191,7 @@ mod tests {
             assert!(s.contains(want), "install-sim-macos.sh must contain {want:?}");
         }
         let un = MACOS_UNINSTALL;
-        assert!(un.contains("dev.k2.simhost") && un.contains("_k2sim") && un.contains("k2simctl") && un.contains("/var/k2sim"), "uninstall removes the iPhone service too");
+        assert!(un.contains("dev.k2.simhost") && un.contains("_k2sim") && un.contains(crate::sim::SIM_CTL_GROUP) && un.contains("/var/k2sim"), "uninstall removes the iPhone service too");
     }
 
     /// 0.46.18 (Steward rev 3, 3): uninstalling takes K2's AppArmor profile

@@ -5998,7 +5998,7 @@ dependencies = [
 
 [[package]]
 name = "k2-mpc-av"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "k2-mpc-base",
  "k2-mpc-cad-model",

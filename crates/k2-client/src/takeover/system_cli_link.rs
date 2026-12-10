@@ -252,7 +252,7 @@ pub fn offer_on_this_mac(ctx: &super::entry::FirstLaunch<'_>) -> Option<(Vec<Fix
 /// guarded script did was changed).
 #[cfg(target_os = "macos")]
 pub fn repoint_with_admin_prompt(fixes: &[Fix], prompt: &str) -> Result<bool, String> {
-    let out = std::process::Command::new("/usr/bin/osascript")
+    let out = crate::bg_proc::command("/usr/bin/osascript")
         .arg("-e")
         .arg(admin_applescript(fixes, prompt))
         .output()

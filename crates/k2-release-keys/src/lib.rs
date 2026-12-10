@@ -72,6 +72,11 @@ pub const UPDATER_KEYS: &[TrustedKey] = &[
         public_key_b64: "RWRpK+630xTKdopKvlpWVqvnEwqyK1CZ+F5deeRjpGA2ywyWS8NnOrpv",
     },
     TrustedKey {
+        role: "primary",
+        key_id: "FD5816D3F7B2A925",
+        public_key_b64: "RWQlqbL30xZY/fU1urbKBchhtcGIDz2d8bT1Ptd5kNeiJ4PJ/Zlkoc8d",
+    },
+    TrustedKey {
         role: "backup",
         key_id: "5101A5781A5102A4",
         public_key_b64: "RWSkAlEaeKUBUZhQA52GoMLa0rt8KLdEoto26gLHRpm9QIC5ColsvG/Y",

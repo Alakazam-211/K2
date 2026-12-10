@@ -142,13 +142,22 @@ export CI=true
 # line). With the deb and rpm in place, the AppImage alone runs once more
 # with --verbose: linuxdeploy's own output lands in this log, and a one-off
 # failure clears. Anything else (the app build, deb or rpm) fails here.
-# (Before that: tauri copies icons and resources keeping their mode, and
-# the checkout's files, the dfn3 folder fetched above too, came out
-# 0660/0770 under the same inherited ACL; the icon was the one ERROR left
-# once the bundle folder dropped its ACL, 0.47.4 L3 proof 2a4380fa. This
-# job's own files in the checkout get read, and folders enter, for all.)
-find "$ROOT" \( -path "$ROOT/.git" -o -path "$ROOT/node_modules" \) -prune -o \
-    -user "$(id -u)" ! -perm -o+r -exec chmod a+rX {} +
+# (Before that: tauri and linuxdeploy copy icons and resources keeping
+# their mode, and some come from this job's checkout, build cache or temp
+# folder, all made 0660/0770 under the same inherited ACL. After the bundle
+# folder alone dropped it, the 128px icon was still 0660 (0.47.4 L3 proofs
+# 2a4380fa, e22b5c4b). So every folder of this job's own drops the
+# inherited ACL, and its own files get read, and folders enter, for all.
+# The job's top folders themselves are left as the node made them.)
+for d in "$ROOT" "$TARGET_DIR" "${TMPDIR:-}" "${HOME:-}"; do
+    [ -n "$d" ] && [ -d "$d" ] && [ "$(stat -c %u "$d")" = "$(id -u)" ] || continue
+    if command -v setfacl >/dev/null 2>&1; then
+        find "$d" -mindepth 1 \( -path "$ROOT/.git" -o -path "$ROOT/node_modules" \) -prune -o \
+            -type d -user "$(id -u)" -exec setfacl -k {} +
+    fi
+    find "$d" -mindepth 1 \( -path "$ROOT/.git" -o -path "$ROOT/node_modules" \) -prune -o \
+        ! -type l -user "$(id -u)" ! -perm -o+r -exec chmod a+rX {} +
+done
 tauri_rc=0
 APPIMAGE_EXTRACT_AND_RUN=1 bunx tauri build --bundles deb,rpm,appimage ${TAURI_BRAND_ARGS[@]+"${TAURI_BRAND_ARGS[@]}"} || tauri_rc=$?
 if [ "$tauri_rc" != 0 ]; then

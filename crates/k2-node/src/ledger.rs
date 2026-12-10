@@ -430,13 +430,6 @@ impl Ledger {
         Ok(())
     }
 
-    pub fn set_log_seq(&self, job_id: &str, generation: u32, seq: u64) -> Result<(), String> {
-        self.conn
-            .execute("UPDATE jobs SET log_seq = ?3 WHERE job_id = ?1 AND generation = ?2", params![job_id, generation, seq as i64])
-            .map_err(sqlerr)?;
-        Ok(())
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub fn finish(
         &self,
@@ -573,13 +566,8 @@ impl Ledger {
     /// re-adopted (its pipes are gone). Mark them `interrupted/<reason>`
     /// and return `(job_id, generation, pgid)` so the caller can kill
     /// what's left of each process group. Queued rows never started:
-    /// they stay queued (V47).
-    pub fn interrupt_open(&self, reason: &str, clock: &dyn Clock) -> Result<Vec<(String, u32, Option<i32>)>, String> {
-        self.interrupt_open_except(reason, &[], clock)
-    }
-
-    /// [`Self::interrupt_open`], leaving the attempts in `keep` open (the
-    /// ones the new process adopts).
+    /// they stay queued (V47). The attempts in `keep` stay open (the ones
+    /// the new process adopts).
     pub fn interrupt_open_except(&self, reason: &str, keep: &[(String, u32)], clock: &dyn Clock) -> Result<Vec<(String, u32, Option<i32>)>, String> {
         let mut st = self
             .conn
@@ -751,7 +739,7 @@ pub mod tests {
         l.set_running("a", 1, 4242, None, 11).unwrap();
         l.insert(&assign("b", 1), &clock).unwrap();
         l.finish("b", 1, JobState::Done, None, None, None, 0, 12).unwrap();
-        let v = l.interrupt_open("node_restart", &clock).unwrap();
+        let v = l.interrupt_open_except("node_restart", &[], &clock).unwrap();
         assert_eq!(v, vec![("a".to_string(), 1, Some(4242))]);
         let r = l.get("a", 1).unwrap().unwrap();
         assert_eq!((r.state, r.reason.as_deref()), (JobState::Interrupted, Some("node_restart")));
@@ -815,7 +803,7 @@ pub mod tests {
         let row = l.get("q", 1).unwrap().unwrap();
         assert_eq!((row.state, row.reason.as_deref(), row.enqueued_at), (JobState::Queued, Some("node_queued"), Some(10)));
         assert_eq!(row.plan.class, Some(k2_node_proto::share::JobClass::Batch));
-        assert_eq!(l.interrupt_open("node_restart", &clock).unwrap().iter().map(|x| x.0.clone()).collect::<Vec<_>>(), vec!["r"]);
+        assert_eq!(l.interrupt_open_except("node_restart", &[], &clock).unwrap().iter().map(|x| x.0.clone()).collect::<Vec<_>>(), vec!["r"]);
         *clock.boot.lock().unwrap() = "b2".into();
         assert!(l.reconcile_boot(&clock).unwrap().is_empty(), "r is already interrupted; q never started");
         assert_eq!(l.get("q", 1).unwrap().unwrap().state, JobState::Queued);

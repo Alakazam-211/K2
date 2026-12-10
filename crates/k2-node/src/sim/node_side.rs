@@ -84,10 +84,6 @@ impl NodeSim {
         changed
     }
 
-    pub fn has_facts(&self) -> bool {
-        self.facts.lock().unwrap().is_some()
-    }
-
     /// simhost answered and nothing is missing.
     pub fn ready(&self) -> bool {
         matches!(&*self.facts.lock().unwrap(), Some(Ok(f)) if f.ready())

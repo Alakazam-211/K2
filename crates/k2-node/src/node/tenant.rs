@@ -343,11 +343,6 @@ impl Tenant {
         self.protocol() >= k2_node_proto::frames::PROTOCOL_SECRETS
     }
 
-    /// May this session get the `git-access` feature and frames (protocol 8)?
-    pub fn speaks_git(&self) -> bool {
-        self.protocol() >= k2_node_proto::frames::PROTOCOL_GIT
-    }
-
     /// May this session see the job-tier fields and the `tiers` feature
     /// (protocol 5)?
     pub fn speaks_tiers(&self) -> bool {

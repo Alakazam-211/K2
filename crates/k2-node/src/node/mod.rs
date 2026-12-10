@@ -250,12 +250,6 @@ impl NodeOptions {
     }
 }
 
-/// Does the executor relay a secret-env stdin pipe (`Ready.stdin`, SE21,
-/// SV18)? An older executor omits it: false.
-pub async fn probe_exec_stdin(admin_socket: &Path) -> bool {
-    probe_exec_caps(admin_socket).await.stdin
-}
-
 /// What the executor's `Ready` says it can do.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ExecCaps {

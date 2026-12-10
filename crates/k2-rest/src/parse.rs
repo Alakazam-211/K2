@@ -171,14 +171,6 @@ pub struct OrderTerm {
     pub nulls: Option<Nulls>,
 }
 
-/// A filter on an embed itself: `rel=is.null` (no related row) or
-/// `rel=not.is.null`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EmbedNull {
-    pub embed_path: Vec<String>,
-    pub is_null: bool,
-}
-
 /// Everything the query string says, by embed path (`[]` is the root).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Query {

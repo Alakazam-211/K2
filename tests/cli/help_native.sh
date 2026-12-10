@@ -126,6 +126,12 @@
 #
 # Never touches ~/.k2. The stub daemon is this script's own, on three Unix
 # sockets in the scratch folder and three loopback ports.
+# bash 3.2 (macOS /bin/bash) has no BASH_XTRACEFD: the trace mixes with stderr and
+# every stderr-only page drops out, so a check or --write there is wrong. Run on Linux.
+if [ "${BASH_VERSINFO[0]:-0}" -lt 4 ] || { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -lt 1 ]; }; then
+    echo "help_native: needs bash 4.1+ (this is ${BASH_VERSION}); run it on Linux, as scripts/ci/checks.sh does" >&2
+    exit 2
+fi
 set -euo pipefail
 export LC_ALL=C
 

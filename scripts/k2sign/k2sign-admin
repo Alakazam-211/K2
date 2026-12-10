@@ -23,6 +23,11 @@
 #        challenge --replace`, which release.sh asks for itself. The session is
 #        kept aside, last_version goes back; refused once anything was signed
 #        under the version)
+#   sudo /usr/local/libexec/k2sign/k2sign-admin reset-unpublished <version> --not-published
+#        (break-glass: a version signed under but NEVER published. Run it through
+#        `sudo bash scripts/k2sign/reset-unpublished.sh <version>`, which checks
+#        there is no tag, release or feed entry first. Sets aside the session,
+#        asset registry and compute evidence and records the fix in the audit log)
 #   sudo /usr/local/libexec/k2sign/k2sign-admin azure-keygen
 #   sudo /usr/local/libexec/k2sign/k2sign-admin azure-secret
 #

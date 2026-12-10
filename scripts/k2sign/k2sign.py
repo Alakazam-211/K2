@@ -38,6 +38,9 @@ Admin verbs (root):
   pin-compute-controller <fp> <key>    pin-compute-node <name> <pem> <fp>    unpin-compute-node <name>
   clear-compute-evidence <version>
   cancel-session <version> [--restore-last-version <x.y.z>]   (only a session that signed nothing)
+  reset-unpublished <version> --not-published   (a version signed under but never published:
+              its session, asset registry and compute evidence set aside, the fix audited;
+              through scripts/k2sign/reset-unpublished.sh, which checks it was never published)
   add-approver <name> <pem> --person P --check C --view V [--words "..."]
   add-approver <name> --attest <phone enrolment bundle> --person P [--words "..."]   enrol-challenge
   remove-approver <name>    list-approvers
@@ -5672,7 +5675,10 @@ def unused_problems(ctx, version, sess):
 def release_signatures(ctx, version):
     """Every signature of a release file under <version>, from the audit log
     and the one-sha-per-asset registry. The preflight self-test is not one
-    (it signs a fixed text, never a release file)."""
+    (it signs a fixed text, never a release file). A SIGNED line before the
+    version's last RELEASE-RESET-UNPUBLISHED-BY-ADMIN line is a signature of
+    a run that was never published and was reset (reset-unpublished): it
+    stays in the log and no longer counts; the lines after it count."""
     found = []
     text = read_var(ctx, os.path.join(ctx.audit_dir, version, "signatures.tsv"))
     for line in (text or b"").decode().splitlines():
@@ -5681,7 +5687,9 @@ def release_signatures(ctx, version):
             continue  # the header
         if len(f) < 4:
             raise Refused("audit/%s/signatures.tsv has a malformed line: %r" % (version, line[:120]))
-        if f[1] == "SIGNED" and f[3] != SELF_TEST_ASSET:
+        if f[1] == RESET_UNPUBLISHED_EVENT:
+            found = []
+        elif f[1] == "SIGNED" and f[3] != SELF_TEST_ASSET:
             found.append("audit: %s %s %s" % (f[0], f[2], f[3]))
     reg = read_var(ctx, os.path.join(ctx.state, "assets", version + ".tsv"))
     for line in (reg or b"").decode().splitlines():
@@ -5795,6 +5803,100 @@ def admin_cancel_session(ctx, args):
         say("state/last_version stays %s" % last)
 
 
+RESET_UNPUBLISHED_EVENT = "RELEASE-RESET-UNPUBLISHED-BY-ADMIN"
+
+
+def admin_reset_unpublished(ctx, args):
+    """Break-glass, for a version that was approved and signed under but
+    NEVER published: a release run signed files, then a later step failed
+    before any push, tag, GitHub release or feed (0.47.4, 12-09). Without
+    this, the version's number is spent: its approval counts as used and
+    the one-sha-per-asset registry refuses the fixed run's new bytes.
+
+    --not-published is the admin's word; the checks behind it (no tag, no
+    GitHub release, no feed naming the version) are made by
+    scripts/k2sign/reset-unpublished.sh, which then calls this (the signer
+    has no network). Under the lock it sets aside, never deletes, the
+    session file, the asset registry and any compute evidence (each renamed
+    to <name>.reset-<UTC time>), and records the fix in the audit log
+    (RELEASE-RESET-UNPUBLISHED-BY-ADMIN). Nothing in the log is edited or
+    removed: from that line on, the SIGNED lines before it no longer count
+    as a use of the version's approval (release_signatures). state/
+    last_version stays the version, so the re-run's approval is the normal
+    replacement (no session file, last_version this version, unused).
+
+    Refused when a later version has been approved (state/last_version
+    above it), and when the version has nothing to reset."""
+    usage = "reset-unpublished <version> --not-published"
+    attested = False
+    rest = []
+    for a in args:
+        if a == "--not-published":
+            attested = True
+        elif a.startswith("--"):
+            raise Usage("reset-unpublished: unknown flag %s" % a)
+        else:
+            rest.append(a)
+    if len(rest) != 1:
+        raise Usage(usage)
+    version = check_version(rest[0])
+    if not attested:
+        raise Refused("reset-unpublished needs --not-published: your word that v%s has no tag, no GitHub release "
+                      "and no update feed naming it. Run scripts/k2sign/reset-unpublished.sh %s, which checks all "
+                      "three first" % (version, version))
+    check_pins(ctx)
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(ctx.now()))
+    moved = []
+    with Locked(ctx):
+        state_dirs(ctx)
+        last = last_version(ctx)
+        if last is not None and vtuple(last) > vtuple(version):
+            raise Refused("state/last_version is %s, above %s: a version older than the last one approved is never "
+                          "reset" % (last, version))
+        spath = session_path(ctx, version)
+        apath = os.path.join(ctx.state, "assets", version + ".tsv")
+        cpath = compute_state_path(ctx, version)
+        # read_var: never through a symlink or a hard link.
+        raw, reg, comp = read_var(ctx, spath), read_var(ctx, apath), read_var(ctx, cpath)
+        sess = json.loads(raw.decode()) if raw is not None else None
+        if sess is not None and sess.get("version") != version:
+            raise Refused("%s holds a session for %r: refused" % (spath, sess.get("version")))
+        counted = [s for s in release_signatures(ctx, version) if s.startswith("audit: ")]
+        if raw is None and reg is None and comp is None and not counted:
+            raise Refused("%s has nothing to reset (no session file, no asset registry, no compute evidence, and no "
+                          "signature in the audit log since its last reset)" % version)
+        for path, data in ((spath, raw), (apath, reg), (cpath, comp)):
+            if data is None:
+                continue
+            aside = "%s.reset-%s" % (os.path.basename(path), stamp)
+            if os.path.lexists(os.path.join(os.path.dirname(path), aside)):
+                raise Refused("%s/%s already exists: refused (run it again in a second)" % (os.path.dirname(path), aside))
+            moved.append((path, aside))
+        held = []
+        for line in (reg or b"").decode().splitlines():
+            if line.strip():
+                a, _, s = line.partition("\t")
+                held.append("%s %s" % (a, s))
+        where = lambda p, a: "%s/%s" % (os.path.basename(os.path.dirname(p)), a)
+        summary = (json.loads(comp.decode()).get("summary") or {}) if comp is not None else {}
+        detail = "reset: %s was never published (no tag, no release, no feed entry); set aside: %s; registry held: %s; " \
+                 "session: %s; compute evidence: %s; %d earlier SIGNED line(s) stay in this log and no longer count" % (
+                     version, ", ".join(where(p, a) for p, a in moved) or "nothing",
+                     ", ".join(held) or "none",
+                     ("base %s, %s signature(s), approved %s by %s" % (sess.get("base_commit"), sess.get("count"),
+                                                                       iso(int(sess.get("approved", 0))), sess.get("by"))
+                      if sess is not None else "none"),
+                     ("tree %s" % summary.get("tree") if comp is not None else "none"), len(counted))
+        # Audit first, then move (renameat: never a symlink's target; never replaces anything).
+        audit(ctx, version, RESET_UNPUBLISHED_EVENT, detail=detail)
+        for path, aside in moved:
+            rename_var(ctx, path, aside)
+    for path, aside in moved:
+        say("set aside: %s -> %s" % (path, aside))
+    say("%s reset (recorded in audit/%s/signatures.tsv as %s); state/last_version stays %s: the re-run asks for one "
+        "approval (a replacement) and signs its own bytes" % (version, version, RESET_UNPUBLISHED_EVENT, last or "unset"))
+
+
 def admin_azure_keygen(ctx, args):
     """This Mac's Azure credential: an RSA key made here and never shown, plus a
     self-signed certificate holding only its public half, printed for the upload."""
@@ -5849,7 +5951,8 @@ ADMIN_VERBS = {"set-approver": admin_set_approver, "repin": admin_repin, "approv
                "generate-u2": admin_generate_u2, "import": admin_import, "set-gh-token": admin_set_gh_token,
                "pin-compute-controller": admin_pin_compute_controller, "pin-compute-node": admin_pin_compute_node,
                "unpin-compute-node": admin_unpin_compute_node, "clear-compute-evidence": admin_clear_compute_evidence,
-               "cancel-session": admin_cancel_session, "add-approver": admin_add_approver,
+               "cancel-session": admin_cancel_session, "reset-unpublished": admin_reset_unpublished,
+               "add-approver": admin_add_approver,
                "remove-approver": admin_remove_approver, "list-approvers": admin_list_approvers,
                "enrol-challenge": admin_enrol_challenge,
                "azure-keygen": admin_azure_keygen, "azure-secret": admin_azure_secret}

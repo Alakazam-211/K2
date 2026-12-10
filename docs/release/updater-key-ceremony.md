@@ -249,6 +249,40 @@ wire format and the plain `openssl` check: `docs/signed-approvals.md`.
   recorded that earlier version (or one moved aside by hand) needs
   `--restore-last-version <x.y.z>`, the last version released, named by
   the admin and lower than `<version>`.
+- A run that SIGNED files and then failed before publishing anything
+  (0.47.4, 12-09: two Mac update bundles signed, then a later step failed
+  before any push, tag, GitHub release or feed). The version's approval
+  counts as used and the signer never signs its files with other bytes,
+  so the fixed run can't sign under that number. When the version was
+  never published, the admin gives the number back:
+  `sudo bash scripts/k2sign/reset-unpublished.sh <version>` (admin
+  password). It checks, as the person who ran sudo, that there is no tag
+  `v<version>` (origin and each release repo name), no GitHub release
+  (`gh` says "release not found"), and no update feed naming the version
+  (K2's k2-feed and releases/latest, K5's dl.k5.dev pointers, write-once
+  `v<version>/` folder and k5-feed fallback), prints each check, and only
+  then runs `k2sign-admin reset-unpublished <version> --not-published`.
+  The signer sets aside the session file, the asset registry and any
+  compute evidence (renamed `<name>.reset-<UTC time>`, never deleted),
+  leaves `state/last_version`, and records the fix in the audit log:
+  `RELEASE-RESET-UNPUBLISHED-BY-ADMIN`, its detail reading "reset:
+  <version> was never published (no tag, no release, no feed entry);
+  set aside: …", with the assets and shas the registry held and the
+  session's base and count. The re-run then asks for one approval like
+  any other (Step 1.55's "approved before (no session file now) and signed
+  nothing: asking to RE-approve") and signs its own bytes.
+  **This does not alter history.** The reset is one more kind of event
+  the audit log records, next to approved, signed and replaced, so that
+  when a run goes wrong the log shows both what went wrong and how it was
+  fixed. Nothing in the log is ever edited or removed: the signatures
+  before the reset stay in it; from the reset on they no longer count as
+  a use of the version's approval, and those after it count as before.
+  **Never** for a version anyone could have downloaded (a tag, a release
+  or a feed entry, even briefly, even a draft or a pulled one): release a
+  new version instead. Refused when a later version has been approved
+  (`state/last_version` above it) and when the version has nothing to
+  reset. Install the signer that has the verb first (`sudo bash
+  scripts/k2sign/install.sh` from a reviewed commit).
 - Full: `K2_SIGNER=keychain` after the keys are exported back to
   `~/.k2-updater` (that export verb, `export-to-keychain`, is slice S4, not
   built yet; until then the keys can only be copied out by root by hand).

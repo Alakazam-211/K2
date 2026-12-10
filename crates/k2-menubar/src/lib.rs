@@ -110,10 +110,6 @@ pub fn read_daemon_port(contents: &str) -> Option<u16> {
     }
 }
 
-pub fn boot_status_url(port: u16) -> String {
-    format!("http://127.0.0.1:{port}/boot-status")
-}
-
 /// Request line for the probe. Loopback `/boot-status` only, no token header.
 pub fn boot_status_request(port: u16) -> String {
     format!(
@@ -206,33 +202,6 @@ pub fn unload_launchctl_args(plist: &Path) -> Vec<String> {
 /// is success.
 pub fn unload_succeeded(exit_ok: bool, stderr: &str) -> bool {
     exit_ok || stderr.contains("Could not find") || stderr.contains("No such")
-}
-
-/// A successful Quit daemon also ends the helper (`exit_helper`): the icon
-/// goes away with the daemon. A failed quit keeps the helper and its icon.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct QuitEffect {
-    pub ok: bool,
-    pub exit_helper: bool,
-}
-
-pub fn interpret_quit(
-    plist_existed: bool,
-    spawned: bool,
-    exit_ok: bool,
-    stderr: &str,
-) -> QuitEffect {
-    let ok = if !plist_existed {
-        true
-    } else if !spawned {
-        false
-    } else {
-        unload_succeeded(exit_ok, stderr)
-    };
-    QuitEffect {
-        ok,
-        exit_helper: ok,
-    }
 }
 
 /// Unload `dev.k2.daemon`. Missing plist and already-stopped are `Ok`.
@@ -481,7 +450,6 @@ gui/501/dev.k2.daemon = {\n\
     fn boot_status_request_has_no_token_and_is_not_status() {
         let req = boot_status_request(8787);
         assert!(req.starts_with("GET /boot-status HTTP/1.1\r\n"), "{req}");
-        assert_eq!(boot_status_url(8787), "http://127.0.0.1:8787/boot-status");
         assert!(!req.to_ascii_lowercase().contains("token"));
         assert!(!req.contains('?'));
         assert!(!req.to_ascii_lowercase().contains("authorization"));
@@ -525,7 +493,6 @@ gui/501/dev.k2.daemon = {\n\
                 plist.display().to_string(),
             ]
         );
-        assert!(interpret_quit(true, true, true, "").exit_helper);
         assert_eq!(QUIT_LABEL, "Quit daemon");
     }
 
@@ -553,38 +520,11 @@ gui/501/dev.k2.daemon = {\n\
     }
 
     #[test]
-    fn already_stopped_is_success_and_helper_exits() {
-        let missing = interpret_quit(false, false, false, "");
-        assert!(missing.ok);
-        assert!(missing.exit_helper);
-
-        let could_not = interpret_quit(
-            true,
-            true,
-            false,
-            "Unload failed: Could not find specified service\n",
-        );
-        assert!(could_not.ok);
-        assert!(could_not.exit_helper);
-
-        let no_such = interpret_quit(true, true, false, "No such file or directory");
-        assert!(no_such.ok);
-        assert!(no_such.exit_helper);
-
-        let clean = interpret_quit(true, true, true, "");
-        assert!(clean.ok);
-        assert!(clean.exit_helper);
-    }
-
-    #[test]
-    fn failed_quit_keeps_the_helper() {
-        let real_err = interpret_quit(true, true, false, "Load failed: 5: Input/output error");
-        assert!(!real_err.ok);
-        assert!(!real_err.exit_helper);
-
-        let spawn_fail = interpret_quit(true, false, false, "launchctl: no such file");
-        assert!(!spawn_fail.ok);
-        assert!(!spawn_fail.exit_helper);
+    fn unload_already_stopped_is_success_other_errors_fail() {
+        assert!(unload_succeeded(true, ""));
+        assert!(unload_succeeded(false, "Unload failed: Could not find specified service\n"));
+        assert!(unload_succeeded(false, "No such file or directory"));
+        assert!(!unload_succeeded(false, "Load failed: 5: Input/output error"));
     }
 
     #[test]

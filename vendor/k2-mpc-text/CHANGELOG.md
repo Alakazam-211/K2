@@ -1,5 +1,36 @@
 # Changelog
 
+## v0.2.32: pairs with kit v0.27.0
+
+**Requires `k2-mpc-base` v0.27.0**. This pack's behaviour is unchanged from v0.2.31.
+
+- Pairs with kit v0.27.0, and so with kit v0.26.0's changes, for which this pack had no release;
+  neither requires a change of a pack. Kit v0.27.0's pack API additions are opt-in: a mint floor
+  a pack may report per version (`IndexDraft::with_mint_floor`; a pack that reports none sees
+  nothing change) and `BlobVerbCtx::last_changed_by_caller` for verbs; `OpRefusal` is
+  `#[non_exhaustive]`, which this pack doesn't match. The other changes are the host's (v0.26.0:
+  the client's optional `minWire`, and `capabilities` lists two more error ids; v0.27.0: a tier-0
+  revert, undo or redo of the head version on a file type whose merge guards stale saves) and the
+  native engine's (off; the kit's tag carries its adapter, which a default build doesn't compile).
+- `scripts/check-yanked.sh` and its self-test `scripts/test-check-yanked.sh`, in `scripts/check.sh`
+  (tooling; no library change): no tracked `Cargo.lock` may pin a version its registry has yanked
+  (cargo-deny's advisories check, its yanked rule alone deciding; it fails closed without
+  cargo-deny or the registry's index). The self-test moves one lock to a yanked version with
+  cargo and must see exactly that finding. The kit's `tools/check-yanked.sh` and
+  `tools/test-check-yanked.sh`, word for word.
+- `Cargo.lock`: k2-mpc-base 0.27.0 and the crate version 0.2.32, and `serde`, `serde_core` and
+  `serde_derive` 1.0.230 in place of 1.0.229, a version their authors withdrew.
+- `serde_json` 1.0.157 in place of 1.0.154 in every lock that holds it: RustSec advisories name
+  1.0.154 (RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659).
+- `scripts/check-advisories.sh` and its self-test `scripts/test-check-advisories.sh`, in
+  `scripts/check.sh` (tooling; no library change): check.sh fails on any RustSec advisory in a
+  tracked lock (a vulnerability; an unmaintained, unsound or notice advisory; a yanked version)
+  that `scripts/advisories-ignore.txt` doesn't name, and on an entry there that matches nothing.
+  The list names RUSTSEC-2026-0215 (`smallstr`, unmaintained, reached through the kit). The
+  self-test moves one lock to `serde_json` 1.0.154 with cargo and must see exactly its three
+  advisories. The kit's `tools/check-advisories.sh` and `tools/test-check-advisories.sh`, word
+  for word.
+
 ## v0.2.31: pairs with kit v0.25.0
 
 **Requires `k2-mpc-base` v0.25.0**. A live text doc is held to the file size its type's decode

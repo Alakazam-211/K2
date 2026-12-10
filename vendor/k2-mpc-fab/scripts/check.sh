@@ -20,5 +20,12 @@ cargo test -q --locked -p k2-mpc-fab --features mutants --test mutants
 sh scripts/check-licences.sh
 sh scripts/oss-check.sh
 sh scripts/check-private.sh
+# no yanked crate in any tracked lock (cargo-deny's yanked rule; needs cargo-deny), and its self-test's plant
+sh scripts/check-yanked.sh
+sh scripts/test-check-yanked.sh
+# no RustSec advisory in any tracked lock but the ones scripts/advisories-ignore.txt names
+# (cargo-deny, every rule; needs cargo-deny and the advisory database), and its self-test's plants
+sh scripts/check-advisories.sh
+sh scripts/test-check-advisories.sh
 sh scripts/check-labels.sh
 echo "repo checks: ok"

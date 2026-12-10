@@ -29,6 +29,8 @@
 # signed one from K2.app or have its quarantine flag removed.
 set -euo pipefail
 # Every step runs from / (the human's home may become 0700 below).
+# A relative --binary is the caller's: remember where they ran us from.
+CALLER_DIR="$PWD"
 cd /
 
 NODE_USER="_k2node"
@@ -99,6 +101,10 @@ while [ $# -gt 0 ]; do
         *) die "unknown argument: $1 (see --help)" ;;
     esac
 done
+case "$BINARY" in
+    "" | /*) ;;
+    *) BINARY="$CALLER_DIR/$BINARY" ;;
+esac
 
 # The enroll code off argv (2026-10-28; ps shows argv to every user):
 # --enroll - reads one line from stdin; with no --enroll, a --controller

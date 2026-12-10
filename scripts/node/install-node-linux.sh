@@ -29,6 +29,8 @@
 set -euo pipefail
 # Every step runs from / : started inside a home this script makes
 # private, child processes running as k2node couldn't read their cwd.
+# A relative --binary is the caller's: remember where they ran us from.
+CALLER_DIR="$PWD"
 cd /
 
 NODE_USER="k2node"
@@ -84,6 +86,10 @@ while [ $# -gt 0 ]; do
         *) die "unknown argument: $1 (see --help)" ;;
     esac
 done
+case "$BINARY" in
+    "" | /*) ;;
+    *) BINARY="$CALLER_DIR/$BINARY" ;;
+esac
 
 # The enroll code off argv (2026-10-28; ps shows argv to every user):
 # --enroll - reads one line from stdin; with no --enroll, a --controller

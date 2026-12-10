@@ -79,6 +79,17 @@ VERSION="$(python3 -c "import json; print(json.load(open('src-tauri/tauri.conf.j
 TARGET_DIR="${CARGO_TARGET_DIR:-target}"
 B="$TARGET_DIR/release/bundle"
 rm -rf "$B/deb" "$B/rpm" "$B/appimage"
+# A tenant-slot job's folders carry an inherited ACL that gives "other" no
+# access (k2-node jobpool: d:o::---), so every file tauri put in the AppDir
+# was 0660/0770 and appimagetool refused the AppDir ("found 3 ERROR(S)":
+# the AppDir, the .desktop file and the icon; 0.47.4 L3 on k2n8). The
+# bundle folder takes no inherited ACL, and new files get 0644/0755: an
+# AppImage is run by people other than the one who built it.
+umask 022
+mkdir -p "$B"
+if command -v setfacl >/dev/null 2>&1; then
+    setfacl -R -k "$B"
+fi
 # The brand a release job builds (scripts/lib/compute-release.sh passes it
 # as BUILD_BRAND_DIR, with its tree id BUILD_BRAND_TREE: K2_* names are
 # refused in a job's env). Only one of this repo's own brand folders, the

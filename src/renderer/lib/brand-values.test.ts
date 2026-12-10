@@ -57,8 +57,11 @@ function throwawayKey(): { id: string; line: string } {
 }
 const TEST_KEY = throwawayKey()
 
-/** K2's own keys, as the brand file spells them (brand/k2's [update]). */
+/** K2's own keys, as the brand file spells them (brand/k2's [update]):
+ *  U2 (z3mbpZ) and U2b (the M5, from 0.47.4) primary, U3 the backup. */
 const K2_PRIMARY = { id: '76CA14D3B7EE2B69', line: 'RWRpK+630xTKdopKvlpWVqvnEwqyK1CZ+F5deeRjpGA2ywyWS8NnOrpv' }
+const K2_PRIMARY_M5 = { id: 'FD5816D3F7B2A925', line: 'RWQlqbL30xZY/fU1urbKBchhtcGIDz2d8bT1Ptd5kNeiJ4PJ/Zlkoc8d' }
+const K2_BACKUP = { id: '5101A5781A5102A4', line: 'RWSkAlEaeKUBUZhQA52GoMLa0rt8KLdEoto26gLHRpm9QIC5ColsvG/Y' }
 const K2_RETIRED = { id: 'E9111446F65EBB05', line: 'RWQFu172RhQR6QBqzmij2E9btDGhDWmpdH+ah1/M4PmuHPINUWvKLf6o' }
 
 /** An [update] table holding one primary key. */
@@ -640,7 +643,11 @@ describe('the update keys', () => {
     const inRust = [...block.matchAll(/role: "([a-z]+)",\s*key_id: "([0-9A-F]{16})",\s*public_key_b64: "([^"]+)"/g)].map((m) => ({ role: m[1], id: m[2], line: m[3] }))
     expect(inRust.length).toBeGreaterThan(0)
     expect(keys).toEqual(inRust)
-    expect(keys[0]).toEqual({ role: 'primary', ...K2_PRIMARY })
+    expect(keys).toEqual([
+      { role: 'primary', ...K2_PRIMARY },
+      { role: 'primary', ...K2_PRIMARY_M5 },
+      { role: 'backup', ...K2_BACKUP },
+    ])
     const conf = JSON.parse(readFileSync(join(ROOT, 'src-tauri/tauri.conf.json'), 'utf8'))
     expect(Buffer.from(conf.plugins.updater.pubkey, 'base64').toString()).toBe(`untrusted comment: minisign public key: ${keys[0].id}\n${keys[0].line}\n`)
     expect(bashKeys('cli/src/daemon-install.sh', '_DAEMON_UPDATE_PUBKEYS')).toEqual(keys.map((k) => k.line))
@@ -666,6 +673,13 @@ describe('the update keys', () => {
     expect(refused(['update-keys', '--brand', dir])).toContain(msg)
     expect(refused(['tauri', '--brand', dir])).toContain(msg)
     expect(refused(['shell', '--brand', dir])).toContain(msg)
+  })
+
+  it('brand/xy given the M5\'s primary U2b or the backup U3 is refused too', () => {
+    for (const k of [K2_PRIMARY_M5, K2_BACKUP]) {
+      const dir = xyWithKey(`xy-key-${k.id}`, k)
+      expect(refused(['update-keys', '--brand', dir])).toContain(`carries the ceremony's update key ${k.id}; only k2, k5 and k5-preview may ship it`)
+    }
   })
 
   it('brand/xy given the retired key U1 is refused too', () => {

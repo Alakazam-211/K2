@@ -25,9 +25,13 @@ for f in $FILES; do mkdir -p "$SRC/$(dirname "$f")"; cp "$ROOT/$f" "$SRC/$f"; do
 cp -R "$SRC" "$tmp/orig"
 fake() { python3 -I -c 'import base64, secrets; print(base64.b64encode(b"Ed" + secrets.token_bytes(40)).decode())'; }
 F2="$(fake)"; F2B="$(fake)"; F3="$(fake)"
-REAL_U2="$(sed -n 's/^ *public_key_b64: "\(.*\)",$/\1/p' "$ROOT/crates/k2-release-keys/src/lib.rs" | sed -n 1p)"
-REAL_U3="$(sed -n 's/^ *public_key_b64: "\(.*\)",$/\1/p' "$ROOT/crates/k2-release-keys/src/lib.rs" | sed -n '$p')"
-[ -n "$REAL_U2" ] && [ -n "$REAL_U3" ] && [ "$REAL_U2" != "$REAL_U3" ] || { echo "FAIL: can't read the real U2/U3 from lib.rs" >&2; exit 1; }
+# The real list since 0.47.4: U2 (z3mbpZ) and U2b (the M5) primary, U3 backup.
+REAL_KEYS="$(sed -n 's/^ *public_key_b64: "\(.*\)",$/\1/p' "$ROOT/crates/k2-release-keys/src/lib.rs")"
+[ "$(printf '%s\n' "$REAL_KEYS" | grep -c .)" = 3 ] && [ "$(printf '%s\n' "$REAL_KEYS" | sort -u | grep -c .)" = 3 ] \
+    || { echo "FAIL: lib.rs should list exactly three distinct update keys (U2, U2b, U3), got:" >&2; printf '%s\n' "$REAL_KEYS" >&2; exit 1; }
+REAL_U2="$(printf '%s\n' "$REAL_KEYS" | sed -n 1p)"
+REAL_U2B="$(printf '%s\n' "$REAL_KEYS" | sed -n 2p)"
+REAL_U3="$(printf '%s\n' "$REAL_KEYS" | sed -n 3p)"
 
 # consistent <label> <key lines...>: every copy carries exactly these keys,
 # in order, the last as backup; each brand equals lib.rs (brand_keys.rs's
@@ -68,9 +72,9 @@ same_as() { # <dir>: the fixture's files equal <dir>'s, byte for byte
 }
 cer() { bash "$CER" pubkeys "$@" >"$tmp/cer.out" 2>&1; }
 
-echo "== the real tree already carries what pubkeys writes for U2 U3 (dry run) =="
-if cer --dry-run "$REAL_U2" "$REAL_U3" && grep -q "nothing to change" "$tmp/cer.out"; then
-    pass "pubkeys --dry-run <U2> <U3> on the repo: nothing to change (every copy, brands included, is in its format)"
+echo "== the real tree already carries what pubkeys writes for U2 U2b U3 (dry run) =="
+if cer --dry-run "$REAL_U2" "$REAL_U2B" "$REAL_U3" && grep -q "nothing to change" "$tmp/cer.out"; then
+    pass "pubkeys --dry-run <U2> <U2b> <U3> on the repo: nothing to change (every copy, brands included, is in its format)"
 else fail "real tree" "$(cat "$tmp/cer.out")"; fi
 
 echo "== three fake keys (U2, U2b, U3) =="
@@ -92,8 +96,8 @@ echo "== two keys again =="
 if cer --root "$SRC" "$F2" "$F3"; then pass "pubkeys <F2> <F3>: written"; else fail "2-key run" "$(cat "$tmp/cer.out")"; fi
 consistent "every copy is back to two keys (F2 primary, F3 backup), F2b gone from all of them" "$F2" "$F3"
 grep -rqF -- "$F2B" "$SRC" && fail "F2b left behind" "$(grep -rlF -- "$F2B" "$SRC")" || pass "F2b is in no file"
-if cer --root "$SRC" "$REAL_U2" "$REAL_U3" && same_as "$tmp/orig"; then
-    pass "pubkeys <real U2> <real U3> restores every file byte for byte"
+if cer --root "$SRC" "$REAL_U2" "$REAL_U2B" "$REAL_U3" && same_as "$tmp/orig"; then
+    pass "pubkeys <real U2> <real U2b> <real U3> restores every file byte for byte"
 else fail "restore" "$(cat "$tmp/cer.out"; same_as "$tmp/orig")"; fi
 
 echo "== refusals write nothing =="

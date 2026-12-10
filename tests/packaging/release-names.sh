@@ -188,7 +188,7 @@ fake_reader() { # <dir> <helper cli id>
 for (const l of [
   "BRAND_ID='k5-preview'", "BRAND_PRODUCT='K5 Preview'", "BRAND_CLI='k5p'", "BRAND_CLI_ALIASES=''",
   "BRAND_BUNDLE_ID='dev.k5.preview'", "BRAND_UPDATE_FEED=''", "BRAND_DESKTOP_ID='k5-preview'", "BRAND_GUI_BINARY='k5-preview'",
-  "BRAND_UPDATE_PUBKEYS='RWRpK+630xTKdopKvlpWVqvnEwqyK1CZ+F5deeRjpGA2ywyWS8NnOrpv'", "BRAND_ID_PREFIX='dev.k5.preview'",
+  "BRAND_UPDATE_PUBKEYS='RWRpK+630xTKdopKvlpWVqvnEwqyK1CZ+F5deeRjpGA2ywyWS8NnOrpv RWQlqbL30xZY/fU1urbKBchhtcGIDz2d8bT1Ptd5kNeiJ4PJ/Zlkoc8d RWSkAlEaeKUBUZhQA52GoMLa0rt8KLdEoto26gLHRpm9QIC5ColsvG/Y'", "BRAND_ID_PREFIX='dev.k5.preview'",
   "BRAND_HELPER_ID_DAEMON='dev.k5.preview.daemon'", "BRAND_HELPER_ID_SCREEN='dev.k5.preview.screen'",
   "BRAND_HELPER_ID_PTYD='dev.k5.preview.ptyd'", "BRAND_HELPER_ID_EXPORT='dev.k5.preview.export'",
   "BRAND_HELPER_ID_DECKRENDER='dev.k5.preview.deckrender'", "BRAND_HELPER_ID_SCENERENDER='dev.k5.preview.scenerender'",

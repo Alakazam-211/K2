@@ -14,7 +14,7 @@ const read = (p: string): string => readFileSync(join(repo, p), 'utf8')
 const strip = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, ' ')
 const norm = (s: string): string => s.trim().replace(/\s+/g, ' ').replace(/\( /g, '(').replace(/ \)/g, ')')
 
-const SUPPORTS = '@supports (corner-shape: squircle)'
+const SUPPORTS = '@supports (corner-shape: superellipse(2))'
 const SQUIRCLE_FILE = 'src/renderer/corners-squircle.css'
 const readOr = (p: string): string => {
   try {
@@ -124,7 +124,7 @@ function renderCssSources(): { path: string; text: string }[] {
 }
 
 describe('continuous corners only where the engine draws them', () => {
-  it('guard: every corner-shape and every radius change sits inside @supports (corner-shape: squircle)', () => {
+  it('guard: every corner-shape and every radius change sits inside @supports (corner-shape: superellipse(2))', () => {
     expect(squircleCss.split(SUPPORTS).length - 1).toBe(1)
     // Nothing outside the block: an engine without corner-shape gets nothing.
     expect(outside.trim()).toBe('')
@@ -142,6 +142,17 @@ describe('continuous corners only where the engine draws them', () => {
     expect(glass.radius.box.$value).toBe('16px')
     expect(glass.radius['field-multiline'].$value).toBe('12px')
     expect(read('src/renderer/globals.css')).toContain('@import "./corners-squircle.css";')
+  })
+
+  it('guard: the gate tests the functional form the tokens use', () => {
+    // An engine that parses the squircle keyword but not superellipse() would
+    // pass a keyword gate, take the larger radii and drop the token's shape.
+    const fn = /^([a-z-]+)\(/.exec(String(glass.corner['shape-box'].$value))?.[1]
+    expect(fn).toBe('superellipse')
+    const gates = Array.from(squircleCss.matchAll(/@supports\s*\(([^{]*)\)\s*\{/g), (m) => m[1])
+    expect(gates).toEqual(['corner-shape: superellipse(2)'])
+    expect(gates[0]).toContain(`${fn}(`)
+    expect(squircleCss).not.toMatch(/@supports\s*\(\s*corner-shape\s*:\s*squircle\s*\)/)
   })
 
   it('guard: Terminal and Garden subtrees never get corner-shape', () => {

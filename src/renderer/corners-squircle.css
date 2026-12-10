@@ -7,9 +7,11 @@
  * it is never touched; Gardens theme themselves.
  *
  * Native CSS only: corner-shape. Everything below sits inside
- * @supports (corner-shape: squircle), the larger radii included, so an engine
- * without corner-shape draws exactly what it drew before. Nothing outside
- * that block may set a corner-shape or change a radius.
+ * @supports (corner-shape: superellipse(2)), the larger radii included, so an
+ * engine without corner-shape draws exactly what it drew before. Nothing
+ * outside that block may set a corner-shape or change a radius. The gate tests
+ * superellipse(), the form the tokens use: an engine that knew only the
+ * squircle keyword would take the larger radii and drop the shape.
  *
  * The numbers are Glass tokens (styles/glass/tokens.json, group "corner";
  * radius.menu): agents restyle them live like any token, and Terminal's
@@ -34,7 +36,7 @@
  * the same and their order decides: controls, then containers, then avatars.
  */
 
-@supports (corner-shape: squircle) {
+@supports (corner-shape: superellipse(2)) {
   /* ── The radii a continuous corner needs ───────────────────────────── */
   html[data-style="glass"] {
     --radius-box: var(--corner-radius-box);

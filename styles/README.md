@@ -36,7 +36,8 @@ slot must never emit those: the type scale is `type.*` (`--type-xs`), and the co
 `font.code` (`--font-code`). `density.scale` multiplies Tailwind's `--spacing`, so every
 spacing utility follows it. The `corner` group (`--corner-k`, `--corner-shape-*`,
 `--corner-radius-*`) and `radius.menu` are read only where the engine supports CSS
-`corner-shape` (`src/renderer/corners-squircle.css`, inside `@supports`): Glass draws
+`corner-shape` (`src/renderer/corners-squircle.css`, inside
+`@supports (corner-shape: superellipse(2))`, the form the tokens use): Glass draws
 continuous corners there, and every other engine keeps the plain radii. Inside a Garden, `ZEN_STYLE_SHIELD` must map every new slot
 (`zen-style-shield.test.ts` fails otherwise).
 

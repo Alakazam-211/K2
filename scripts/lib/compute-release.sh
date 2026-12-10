@@ -579,10 +579,15 @@ k2cr_collect() {
         # checks an aarch64 build's toolchain hashes in it.
         [ "$kind" = linux-bins ] && [ -f "$K2CR_FILES/$label/dist/build-info.json" ] \
             && cp "$K2CR_FILES/$label/dist/build-info.json" "$d/build-info.json"
+        # Baked mail OAuth is the daemon's (linux-bins): the Linux app build
+        # compiles no daemon and takes no OAuth values, so its build-info has
+        # no "oauth" (the first compute-built release app, 0.47.4, failed here).
+        local req_job=""
+        [ "$kind" = linux-bins ] && req_job="$require"
         # shellcheck disable=SC2086
         if python3 "$K2CR_PY" check-job --label "$label" --get "$d/get.json" --receipt "$d/receipt.json" \
             --fetched "$d/fetch.json" --commit "$K2CR_COMMIT" --tree "$K2CR_TREE" --argv-json "$argv_json" \
-            --nodes "$(k2cr_release_nodes)" --version "$K2CR_VERSION" --kind "$kind" --arch "$arch" $require $cross \
+            --nodes "$(k2cr_release_nodes)" --version "$K2CR_VERSION" --kind "$kind" --arch "$arch" $req_job $cross \
             > "$K2CR_STATE/$label.verdict.json"; then
             echo "  ✓ $label verified (job ${job:0:8} on $node)" | tee -a "$K2CR_STATE/summary.txt"
         else

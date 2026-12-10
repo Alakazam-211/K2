@@ -206,14 +206,6 @@ pub fn launchctl_bootout_args(uid: u32) -> Vec<String> {
     vec!["bootout".to_string(), format!("gui/{}/{}", uid, DAEMON_LAUNCH_AGENT_LABEL)]
 }
 
-/// Build the `launchctl list <label>` argument vector used to probe
-/// whether the daemon plist is currently loaded. Exit-code zero means
-/// loaded. Mirror of [`launchctl_kickstart_args`] for symmetry — no FS,
-/// no spawning, just the arg vec.
-pub fn launchctl_list_args() -> Vec<String> {
-    vec!["list".to_string(), DAEMON_LAUNCH_AGENT_LABEL.to_string()]
-}
-
 /// Generate the plist XML body the canonical daemon launch agent would
 /// install. Thin re-export of `crate::wake::DaemonPlist::canonical(...).to_xml()`
 /// — exposed at this path so K2 Connect callers can grab "what plist
@@ -412,15 +404,6 @@ mod tests {
                 format!("gui/501/{}", crate::brand::k2_or("dev.k2.daemon", || crate::brand::own_label("daemon"))),
             ],
             "kickstart args shape changed; bumping launchctl is wire-incompatible"
-        );
-    }
-
-    #[test]
-    fn launchctl_list_arg_format() {
-        let args = launchctl_list_args();
-        assert_eq!(
-            args,
-            vec!["list".to_string(), crate::brand::k2_or("dev.k2.daemon", || crate::brand::own_label("daemon"))],
         );
     }
 

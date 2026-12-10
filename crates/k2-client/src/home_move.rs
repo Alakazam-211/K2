@@ -1266,12 +1266,6 @@ pub struct Rollback {
     pub journal: PathBuf,
 }
 
-/// Undo a move on the real user home ([`rollback_move_at`]).
-pub fn rollback_move(names: &dyn HomeNames, marker: &dyn HomeMarker) -> Result<Rollback, MoveError> {
-    let user_home = crate::paths::home_dir().ok_or(MoveError::NothingToUndo)?;
-    rollback_move_at(&user_home, names, &SystemEnv, marker)
-}
-
 /// Undo the folder move: remove the link, rename the home back, keep the
 /// journal as `rolled-back-<ms>.json` (so the next run starts fresh).
 /// The stored-path rewrite is undone first, by its own journal

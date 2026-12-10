@@ -843,21 +843,9 @@ pub fn path_block(kind: ShellKind) -> String {
     Names::compiled().path_block(kind)
 }
 
-/// The file has this build's block (its begin line).
-pub fn has_block(content: &str) -> bool {
-    Names::compiled().has_block(content)
-}
-
-/// `content` with `block` appended, or `None` when this build's block is
-/// already there. Only ever appends: a newline first if the file didn't end
-/// with one, nothing else changes.
-pub fn add_block(content: &str, block: &str) -> Option<String> {
-    if has_block(content) {
-        return None;
-    }
-    Some(append_block(content, block))
-}
-
+/// `content` with `block` appended. Only ever appends: a newline first if
+/// the file didn't end with one, nothing else changes. Callers check
+/// [`Names::has_block`] first.
 fn append_block(content: &str, block: &str) -> String {
     let mut out = String::with_capacity(content.len() + block.len() + 1);
     out.push_str(content);
@@ -1934,13 +1922,19 @@ mod tests {
         assert_eq!(shell_kind(Path::new("/bin/tcsh")), None);
     }
 
+    /// As the install path does it: append only when `has_block` says the
+    /// block isn't there yet.
     #[test]
-    fn add_block_appends_once_and_terminates_the_last_line() {
-        let block = path_block(ShellKind::Zsh);
-        let once = add_block("eval \"$(brew shellenv)\"", &block).expect("first add");
+    fn block_appends_once_and_terminates_the_last_line() {
+        let names = Names::compiled();
+        let block = names.path_block(ShellKind::Zsh);
+        let start = "eval \"$(brew shellenv)\"";
+        assert!(!names.has_block(start), "first add");
+        let once = append_block(start, &block);
         assert_eq!(once, format!("eval \"$(brew shellenv)\"\n{block}"));
-        assert_eq!(add_block(&once, &block), None, "a second add must change nothing");
-        assert_eq!(add_block("", &block).as_deref(), Some(block.as_str()));
+        assert!(names.has_block(&once), "a second add must change nothing");
+        assert!(!names.has_block(""));
+        assert_eq!(append_block("", &block), block);
     }
 
     #[test]

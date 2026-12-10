@@ -185,11 +185,6 @@ pub fn k2_bin() -> PathBuf {
     k2_home().join("bin")
 }
 
-/// `~/.k2/hooks` — agent lifecycle hook scripts (notify.sh).
-pub fn k2_hooks() -> PathBuf {
-    k2_home().join("hooks")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -325,6 +320,5 @@ mod tests {
     #[test]
     fn helpers_derive_from_k2_home() {
         assert_eq!(k2_bin(), k2_home().join("bin"));
-        assert_eq!(k2_hooks(), k2_home().join("hooks"));
     }
 }

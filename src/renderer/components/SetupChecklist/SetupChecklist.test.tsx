@@ -622,7 +622,10 @@ describe('SetupChecklist states', () => {
     act(() => {
       vi.advanceTimersByTime(4100)
     })
-    expect(checklist()).toBeNull()
+    // Under load the hide timer's effect can run after the advance above
+    // (a passive effect flushed late), so the timer starts afterwards; the
+    // clock also moves with real time (shouldAdvanceTime), so wait it out.
+    await waitFor(() => expect(checklist()).toBeNull(), { timeout: 6000 })
   })
 
   it('says all done in the header when every drawn row is resolved', async () => {

@@ -35,7 +35,7 @@ html[data-style="glass"] :is([data-nav-toggle], [data-nav-toggle-footprint]) {
   width: 36px;
   height: 32px;
   padding: 0;
-  border-radius: 10px;
+  border-radius: calc(var(--radius-base) * 0.625);
 }
 [data-nav-stack] { position: relative; display: block; flex: none; width: 30px; height: 28px; }
 html[data-style="glass"] [data-nav-stack] { width: 36px; height: 32px; }
@@ -82,7 +82,7 @@ html[data-style="glass"] [data-nav-card] {
   --nav-card-base: var(--color-frost-fill);
   width: 24px;
   height: 24px;
-  border-radius: 7px;
+  border-radius: calc(var(--radius-base) * 0.4375);
   border: 0.5px solid var(--material-edge);
   box-shadow: var(--material-sheen), var(--shadow-2);
   -webkit-backdrop-filter: blur(var(--material-blur)) saturate(var(--material-saturate));

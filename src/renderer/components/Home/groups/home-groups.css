@@ -67,7 +67,7 @@ html:not([data-style="terminal"]) [data-home-group-bar] [data-group-id][data-k2-
 }
 html[data-style="glass"] [data-group-float] {
   box-shadow: var(--shadow-3);
-  border-radius: 8px;
+  border-radius: calc(var(--radius-base) * 0.5);
   border-width: 0.5px;
 }
 

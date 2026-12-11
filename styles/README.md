@@ -62,10 +62,19 @@ circle stays a circle at any base.
 
 ## Lint ratchet
 
-`bun run styles:lint` counts colors and shapes (raw `rounded-*`, `shadow-*`, `backdrop-blur*`,
-inline shape literals) that bypass the tokens, per file, against the two maps in
+`bun run styles:lint` counts colors and shapes (raw `shadow-*`, `backdrop-blur*`, inline
+shadow, blur and clip-path literals) that bypass the tokens, per file, against the two maps in
 `lint-baseline.json`. Comments and `components/Zen/` aren't counted. A file may only go down;
 after a cleanup, run `node scripts/check-style-lint.mjs --update-baseline`.
+
+Its `radius` category (`scripts/radius-lint.mjs`) counts corner sizes written as numbers
+anywhere in the renderer and in each style's `overrides.css`: `rounded`, `rounded-lg`,
+`rounded-[12px]`, `border-radius: 12px` (in CSS or a TS string), `borderRadius: 6` (a ternary's
+numbers included), `clip-path: inset(… round 8px)`, and a `--*-radius` or `--*-r` property set
+to a size. Reading any `var()` is fine, and so are 0, a full round (50%, 999px and up) and
+`inherit`. `radius-allowlist.json` lists the files that still have some, each with a count
+and a reason (`mark`, `art`, `debug`, or `later`); a count may only go down, and
+`--update-baseline` lowers it. A new file there is a hand edit with its reason.
 
 ## Contributing a Style or palette
 

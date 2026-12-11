@@ -46,7 +46,7 @@ function createGhost(paths: string[]): HTMLDivElement {
     background: var(--color-bg-surface);
     border: 1px solid var(--color-accent);
     color: var(--color-text-primary);
-    border-radius: 4px;
+    border-radius: calc(var(--radius-base) * 0.25);
     opacity: 0.9;
     white-space: nowrap;
     max-width: 280px;

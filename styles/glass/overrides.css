@@ -728,7 +728,8 @@
      a restyled tab and the header row under it stay one colour. */
   --k2-wave-fill: var(--color-tab-active);
   --k2-strip-fill: var(--tile-fill);
-  --k2-wave-r: 8px;
+  /* The wave tab's top corners and feet: radius.tab (8px by default). */
+  --k2-wave-r: var(--radius-tab);
   /* The body's top corners follow the tile's bottom ones (its inner curve,
      inside the 1px rim). */
   --k2-body-r: calc(var(--radius-box) - 1px);
@@ -941,7 +942,7 @@
   --k2-pane-tab-h: 24px;
   --k2-pane-tab-lit: var(--k2-wave-fill);
   --k2-pane-tab-rule: 0;
-  --k2-wave-r: 6px;
+  --k2-wave-r: calc(var(--radius-tab) * 0.75);
   background: var(--k2-strip-fill);
   border-radius: 0;
   border-bottom-width: 0;

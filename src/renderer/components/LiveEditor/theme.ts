@@ -114,7 +114,7 @@ html[data-scheme="light"] .mpc-editor { color-scheme: light; }
 .mpc-editor .mpc-banner button { margin-left: 8px; }
 .mpc-editor .mpc-roster { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 6px; }
 .mpc-editor .mpc-roster[hidden] { display: none; }
-.mpc-editor .mpc-roster button { border: 0; border-radius: 10px; padding: 1px 8px; background: var(--mpc-user); color: var(--mpc-label-fg, var(--mpc-user-fg)); font: inherit; cursor: pointer; }
+.mpc-editor .mpc-roster button { border: 0; border-radius: calc(var(--radius-base) * 0.625); padding: 1px 8px; background: var(--mpc-user); color: var(--mpc-label-fg, var(--mpc-user-fg)); font: inherit; cursor: pointer; }
 .mpc-editor .mpc-roster button[data-away="true"] { opacity: 0.5; }
 .mpc-editor .mpc-roster button:focus-visible, .mpc-editor .mpc-rejections button:focus-visible, .mpc-editor .mpc-banner button:focus-visible { outline: 2px solid ${v("--mpc-focus")}; outline-offset: 1px; }
 .mpc-editor .mpc-rejections { margin: 0; padding: 4px 6px; list-style: none; border-top: 1px solid ${v("--mpc-rejected")}; }

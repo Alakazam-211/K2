@@ -4,19 +4,24 @@
 //   node scripts/check-style-lint.mjs                    # check against baseline
 //   node scripts/check-style-lint.mjs --update-baseline  # rewrite the baseline after cleanup
 //
-// Scans renderer components for values that bypass the Style contract, in two
-// categories counted separately:
-//   color: hex literals (#abc / #aabbcc) and Tailwind NAMED color utilities
-//          (text-red-400, bg-white/5, ...)
-//   shape: Tailwind rounded/shadow/backdrop-blur utilities that skip the
-//          --radius-* and shadow tokens, and inline borderRadius, boxShadow,
-//          backdropFilter and clip-path literals
+// Scans renderer components for values that bypass the Style contract, in
+// three categories counted separately:
+//   color:  hex literals (#abc / #aabbcc) and Tailwind NAMED color utilities
+//           (text-red-400, bg-white/5, ...)
+//   shape:  Tailwind shadow/backdrop-blur utilities that skip the shadow and
+//           material tokens, and inline boxShadow, backdropFilter and
+//           clip-path literals
+//   radius: corner sizes written as numbers instead of read from a radius
+//           role, across the whole renderer and each style's overrides.css
+//           (scripts/radius-lint.mjs; its allowlist is
+//           styles/radius-allowlist.json, each file with a reason)
 //
 // Comments are removed first, so issue references (// task #617) aren't colors.
 //
 // Per-file counts are compared to styles/lint-baseline.json ({ color, shape }).
 // A count above baseline fails (new debt); below baseline prints a hint to
-// re-run with --update-baseline so the ratchet only ever tightens. Files with
+// re-run with --update-baseline so the ratchet only ever tightens (it lowers
+// the radius allowlist's counts too, and never adds to it). Files with
 // known palette-independent color data (identity/brand maps, CM themes) are
 // listed in COLOR_EXEMPT rather than the baseline. Gardens (components/Zen/)
 // own their look, so neither category applies there.
@@ -24,7 +29,7 @@
 import { readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import ts from 'typescript'
+import { RADIUS_ALLOWLIST_FILE, checkRadius, readRadiusAllowlist, scanRadius, stripComments, tightenRadiusAllowlist } from './radius-lint.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const SCAN_DIRS = ['src/renderer/components', 'src/renderer/App.tsx', 'src/renderer/contexts', 'src/renderer/hooks']
@@ -59,49 +64,18 @@ function* walk(dir) {
 // separator before, and a separator (or the v4 trailing !) after.
 const PRE = '(?:^|[\\s"\'`:!])'
 const POST = '(?=[\\s"\'`}!]|$)'
-const CORNER = '(?:-(?:t|r|b|l|s|e|ss|se|ee|es|tl|tr|br|bl))?'
-const ROUNDED_RE = new RegExp(`${PRE}rounded${CORNER}(?:-(?:sm|md|lg|xl|2xl|3xl|full)|-\\[(?![^\\]]*var\\(--radius-)[^\\]]*\\])?${POST}`, 'g')
 const SHADOW_RE = new RegExp(`${PRE}shadow-(?:sm|md|lg|xl|2xl)${POST}`, 'g')
 const BLUR_RE = new RegExp(`${PRE}backdrop-blur(?:-[\\w.%/()\\[\\]-]+)?${POST}`, 'g')
-const INLINE_SHAPE_RE = /\b(?:borderRadius|boxShadow|backdropFilter|WebkitBackdropFilter|clipPath)\s*[:=]\s*(\d[\w.%]*|'[^'\n]*'|"[^"\n]*"|`[^`]*`)/g
+const INLINE_SHAPE_RE = /\b(?:boxShadow|backdropFilter|WebkitBackdropFilter|clipPath)\s*[:=]\s*(\d[\w.%]*|'[^'\n]*'|"[^"\n]*"|`[^`]*`)/g
 const CLIP_PATH_RE = /\bclip-path\s*:\s*([^;"'`}\]]+)/g
 
-// A literal has a digit outside var(): '8px' and '0 1px 2px var(--c)' count;
-// 'var(--radius-box)', 'blur(var(--material-blur))' and 'none' don't. A zero
-// radius is the inline form of rounded-none, and url(#id) is an SVG reference.
+// A literal has a digit outside var(): '0 1px 2px var(--c)' counts;
+// 'blur(var(--material-blur))' and 'none' don't. A zero is the inline form of
+// none, and url(#id) is an SVG reference.
 function isShapeLiteral(raw) {
   const value = raw.replace(/^['"`]|['"`]$/g, '').trim()
   if (/^0(?:px)?$/.test(value) || value.startsWith('url(')) return false
   return /\d/.test(value.replace(/var\((?:[^()]|\([^()]*\))*\)/g, ''))
-}
-
-// Blank every comment. TS sources go through the real parser, so http:// in a
-// string, // in JSX text and a quote inside a regex can't confuse it.
-function stripComments(src, path) {
-  if (path.endsWith('.css')) return src.replace(/\/\*[\s\S]*?\*\//g, ' ')
-  if (!src.includes('//') && !src.includes('/*')) return src
-  const kind = path.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
-  const file = ts.createSourceFile(path, src, ts.ScriptTarget.Latest, false, kind)
-  const trivia = []
-  const visit = (node) => {
-    if (ts.isJSDoc(node)) return
-    const kids = node.getChildren(file)
-    if (kids.length > 0) {
-      kids.forEach(visit)
-      return
-    }
-    // A leaf token: everything between its pos and start is whitespace/comments.
-    const start = node.getStart(file)
-    if (start > node.pos) trivia.push([node.pos, start])
-  }
-  visit(file)
-  let out = ''
-  let at = 0
-  for (const [from, to] of trivia) {
-    out += src.slice(at, from) + ' '
-    at = to
-  }
-  return out + src.slice(at)
 }
 
 function countColor(code) {
@@ -109,7 +83,7 @@ function countColor(code) {
 }
 
 function countShape(code) {
-  const utilities = [ROUNDED_RE, SHADOW_RE, BLUR_RE].reduce((n, re) => n + (code.match(re)?.length ?? 0), 0)
+  const utilities = [SHADOW_RE, BLUR_RE].reduce((n, re) => n + (code.match(re)?.length ?? 0), 0)
   const literals = [INLINE_SHAPE_RE, CLIP_PATH_RE].reduce((n, re) => n + [...code.matchAll(re)].filter((m) => isShapeLiteral(m[1])).length, 0)
   return utilities + literals
 }
@@ -136,9 +110,20 @@ for (const target of SCAN_DIRS) {
 
 const summarize = (map) => `${Object.keys(map).length} files, ${Object.values(map).reduce((a, b) => a + b, 0)} occurrences`
 
+const radiusCounts = scanRadius(ROOT)
+let radiusAllowlist
+try {
+  radiusAllowlist = readRadiusAllowlist(ROOT)
+} catch {
+  console.error(`style-lint: ERROR: ${RADIUS_ALLOWLIST_FILE} missing or not JSON`)
+  process.exit(1)
+}
+
 if (process.argv.includes('--update-baseline')) {
   writeFileSync(BASELINE_FILE, JSON.stringify(counts, null, 2) + '\n')
-  console.log(`style-lint: baseline updated — color: ${summarize(counts.color)}; shape: ${summarize(counts.shape)}`)
+  const tightened = tightenRadiusAllowlist(radiusCounts, radiusAllowlist)
+  writeFileSync(join(ROOT, RADIUS_ALLOWLIST_FILE), JSON.stringify(tightened, null, 2) + '\n')
+  console.log(`style-lint: baseline updated — color: ${summarize(counts.color)}; shape: ${summarize(counts.shape)}; radius allowlist: ${summarize(Object.fromEntries(Object.entries(tightened.files).map(([f, e]) => [f, e.count])))}`)
   process.exit(0)
 }
 
@@ -156,7 +141,7 @@ if (!baseline.color || !baseline.shape) {
 
 const HINTS = {
   color: 'use contract slots (var(--color-*)) instead',
-  shape: 'use contract slots (var(--radius-*), var(--shadow-*), var(--material-*)) instead',
+  shape: 'use contract slots (var(--shadow-*), var(--material-*)) instead',
 }
 
 let shrunk = false
@@ -175,6 +160,11 @@ for (const category of ['color', 'shape']) {
     if (!(file in counts[category])) shrunk = true
   }
 }
+
+const radius = checkRadius(radiusCounts, radiusAllowlist)
+for (const f of radius.failures) console.error(`style-lint: FAIL [radius] ${f}`)
+if (radius.failures.length > 0) failedCategories.add('radius')
+if (radius.improved.length > 0) shrunk = true
 
 if (failedCategories.size > 0) {
   console.error(`style-lint: FAILED in: ${[...failedCategories].join(', ')}`)

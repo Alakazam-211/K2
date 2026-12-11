@@ -48,6 +48,8 @@ describe('what the radius lint counts', () => {
     expect(ts("const t = { '--zen-radius': 'var(--radius-thread)' }")).toBe(0)
     expect(css('.x { border-radius: 50%; } .y { border-radius: 9999px; } .z { border-radius: inherit; } .w { border-radius: 0; }')).toBe(0)
     expect(css('.x { --k2-body-r: calc(var(--radius-box) - 1px); clip-path: inset(0 round calc(var(--radius-box) - 1px)); }')).toBe(0)
+    // A CSS attribute selector names the class; it isn't one.
+    expect(css('html :where([class*="rounded"], [class^="rounded-"]) { corner-shape: round; }')).toBe(0)
     // Comments aren't code.
     expect(ts('// border-radius: 12px\nconst a = 1')).toBe(0)
     expect(css('/* border-radius: 12px */ .x { color: red; }')).toBe(0)

@@ -1202,7 +1202,7 @@ function MobileDevice({
       >
         {latency && running ? (
           <span
-            className="pointer-events-none absolute left-3 top-3 z-10 rounded bg-black/70 px-2 py-0.5 font-mono text-[10px] text-white/85"
+            className="pointer-events-none absolute left-3 top-3 z-10 rounded-[calc(var(--radius-base)*0.25)] bg-black/70 px-2 py-0.5 font-mono text-[10px] text-white/85"
             data-mobile-latency=""
           >
             {latencyText(latency)}
@@ -1210,7 +1210,7 @@ function MobileDevice({
         ) : null}
         {latency && running && latencyDetail ? (
           <span
-            className="pointer-events-none absolute left-3 top-8 z-10 rounded bg-black/70 px-2 py-0.5 font-mono text-[10px] text-white/85"
+            className="pointer-events-none absolute left-3 top-8 z-10 rounded-[calc(var(--radius-base)*0.25)] bg-black/70 px-2 py-0.5 font-mono text-[10px] text-white/85"
             data-mobile-latency-detail=""
           >
             {latencyDetail}

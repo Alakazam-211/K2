@@ -1,0 +1,60 @@
+{
+  "$comment": "Files that still write a corner size as a number, each with a count and a reason (scripts/radius-lint.mjs: mark, art, debug, later). A count may only go down; node scripts/check-style-lint.mjs --update-baseline lowers it. A file not listed may have none: read a radius role instead (var(--radius-box) and the rest).",
+  "files": {
+    "src/renderer/components/Editor/saveCss.ts": {
+      "count": 1,
+      "reason": "mark",
+      "why": "the 2px save-state mark"
+    },
+    "src/renderer/components/Editor/tools/toolsCss.ts": {
+      "count": 1,
+      "reason": "mark",
+      "why": "a 2px find-hit mark"
+    },
+    "src/renderer/components/FileViewerPane/CodeEditor.tsx": {
+      "count": 3,
+      "reason": "mark",
+      "why": "1px gutter and change marks"
+    },
+    "src/renderer/components/LiveView/timeline/monitorCss.ts": {
+      "count": 7,
+      "reason": "later",
+      "why": "the prep card's 12px moves to calc(var(--radius-box) * 0.75) with the live-view pass (it goes square in Terminal, so it needs its own shots); the other 6 are 1-2px bars and the scrubber (marks)"
+    },
+    "src/renderer/components/Pdf/pdfCss.ts": {
+      "count": 1,
+      "reason": "mark",
+      "why": "a 2px find-hit mark"
+    },
+    "src/renderer/components/PromptStash/PromptStash.tsx": {
+      "count": 1,
+      "reason": "later",
+      "why": "the stash row's 8px: a Garden's compose box shares it, so it needs a Garden-safe role"
+    },
+    "src/renderer/components/Settings/sections/zen-gardens-ui.tsx": {
+      "count": 1,
+      "reason": "later",
+      "why": "the Gardens settings page's own --zen-radius (6px), decided with that page"
+    },
+    "src/renderer/components/Thread/ThreadSystemNotice.tsx": {
+      "count": 1,
+      "reason": "mark",
+      "why": "the 3px notice mark"
+    },
+    "src/renderer/components/WhatsNewModal/WhatsNewModal.tsx": {
+      "count": 1,
+      "reason": "art",
+      "why": "the logo tile"
+    },
+    "src/renderer/globals.css": {
+      "count": 1,
+      "reason": "mark",
+      "why": "a 2px mark"
+    },
+    "src/renderer/kessel-term/TerminalPane.tsx": {
+      "count": 5,
+      "reason": "debug",
+      "why": "the terminal's debug overlay labels"
+    }
+  }
+}

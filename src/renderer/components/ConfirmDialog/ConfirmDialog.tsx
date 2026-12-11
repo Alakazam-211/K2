@@ -2,6 +2,7 @@ import { useEffect, useCallback } from 'react'
 import { CONFIRM_DIALOG_CLOSED, useConfirmDialogStore } from '../../stores/confirm-dialog'
 import { Button, DialogFrame, DialogScrim } from '@/components/ui'
 import { useTip } from '@/lib/tip'
+import { enterRunsPrimary } from '@/lib/dialog-enter'
 
 export default function ConfirmDialog(): React.JSX.Element | null {
   const tip = useTip()
@@ -40,13 +41,19 @@ export default function ConfirmDialog(): React.JSX.Element | null {
     close()
   }, [close])
 
-  // Enter confirms (a `choose` dialog: its primary answer, if it has one).
-  // Esc, the × and a press outside cancel (DialogFrame onCancel).
+  // Enter confirms (a `choose` dialog: its primary answer, if it has one),
+  // unless focus is on another button: then Enter is that button's (a
+  // focused Cancel cancels). Esc, the × and a press outside cancel
+  // (DialogFrame onCancel).
   useEffect(() => {
     if (!isOpen) return
 
     const handleKeyDown = (e: KeyboardEvent): void => {
       if (e.key !== 'Enter') return
+      // The frame's box and its corner × (DialogFrame draws the × beside
+      // the surface, in the same wrapper).
+      const dialog = document.querySelector('[data-confirm-dialog]')?.parentElement ?? null
+      if (!enterRunsPrimary(e.target, dialog, dialog?.querySelector('[data-confirm-primary]'))) return
       // A safe default: Enter presses the focused button (the no-op, or
       // a `choose` dialog's safe answer, which opens focused).
       if (safeDefault) return
@@ -78,6 +85,7 @@ export default function ConfirmDialog(): React.JSX.Element | null {
       {/* Dialog */}
       <DialogFrame
         onCancel={handleCancel}
+        data-confirm-dialog=""
         style={{
           minWidth: 340,
           maxWidth: 480,
@@ -174,6 +182,7 @@ export default function ConfirmDialog(): React.JSX.Element | null {
                 size="md"
                 className="leading-[1.4] font-medium"
                 data-confirm-choice={c.id}
+                data-confirm-primary={c.primary ? '' : undefined}
                 onClick={(e) => {
                   e.stopPropagation()
                   handleChoice(c.id)
@@ -192,6 +201,7 @@ export default function ConfirmDialog(): React.JSX.Element | null {
                 ? undefined
                 : { background: 'var(--color-bg-surface)', color: 'var(--color-text-primary)' }
             }
+            data-confirm-primary=""
             onClick={(e) => {
               e.stopPropagation()
               handleConfirm()

@@ -3,6 +3,7 @@ import React, { useEffect } from 'react'
 import { Button, Callout, DialogFrame, DialogScrim } from '@/components/ui'
 import { useCloneToDialogStore } from '../../stores/clone-to-dialog'
 import type { CloneStage } from '../../lib/clone-to'
+import { enterRunsPrimary } from '../../lib/dialog-enter'
 import {
   cloneButtonLabel,
   doneCountsLine,
@@ -77,11 +78,18 @@ export default function CloneToDialog(): React.JSX.Element | null {
 
   // Esc, the × and a press outside close on the options panel or once
   // terminal (DialogFrame onCancel; held mid-run). Enter on the options
-  // panel proceeds (convenience — matches the primary Clone button).
+  // panel proceeds (convenience — matches the primary Clone button), unless
+  // focus is on another button or control: then Enter is that control's (a
+  // focused Cancel cancels and never also clones).
   useEffect(() => {
     if (!isOpen) return
     const handler = (e: KeyboardEvent): void => {
-      if (e.key === 'Enter' && isOptions) void confirm()
+      if (e.key !== 'Enter' || !isOptions) return
+      // The frame's box and its corner × (DialogFrame draws the × beside
+      // the surface, in the same wrapper).
+      const dialog = document.querySelector('[data-testid="clone-dialog"]')?.parentElement ?? null
+      if (!enterRunsPrimary(e.target, dialog, dialog?.querySelector('[data-testid="clone-confirm-button"]'))) return
+      void confirm()
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)

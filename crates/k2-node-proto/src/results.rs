@@ -182,6 +182,15 @@ pub struct Outputs {
     /// ignores it).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub network_hosts: Vec<NetworkHost>,
+    /// 0.47.5 (protocol 12 servers only): a `failed / disk_budget` end
+    /// whose warm slot started big (left by earlier jobs) and whose own
+    /// growth stayed under the budget, so a cold build would fit. The
+    /// reason stays `disk_budget`; the server retries the job once with
+    /// `Src.cold_slot`. Never set for a job that already ran with
+    /// `cold_slot`. Absent when false, so an older server reads the
+    /// plain `disk_budget` end it always did (and never retries it).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub disk_budget_inherited: bool,
 }
 
 /// One row of a no-lan job's host list (`Outputs.network_hosts`).
@@ -1050,5 +1059,40 @@ more2</failure>
         assert_eq!(t.failing.len(), MAX_FAILING);
         assert!(t.truncated);
         assert!(t.failing[0].message.chars().count() <= MAX_MESSAGE_CHARS);
+    }
+
+    /// 0.47.5: `disk_budget_inherited` is absent when false (every other
+    /// end reads byte for byte as before), an end without it reads false,
+    /// and a reader that doesn't know it (a 0.47.4 server: no
+    /// `deny_unknown_fields` on `Outputs` or `StateUpdate`) reads the rest
+    /// of the end as it always did.
+    #[test]
+    fn the_inherited_flag_is_absent_when_false_and_old_readers_skip_it() {
+        assert_eq!(serde_json::to_string(&Outputs::default()).unwrap(), r#"{"artifacts":[],"notes":[]}"#);
+        let o = Outputs { notes: vec!["n".into()], disk_budget_inherited: true, ..Default::default() };
+        let text = serde_json::to_string(&o.clone().capped()).unwrap();
+        assert_eq!(text, r#"{"artifacts":[],"notes":["n"],"disk_budget_inherited":true}"#, "kept through capped()");
+        assert_eq!(serde_json::from_str::<Outputs>(&text).unwrap(), o);
+        let old: Outputs = serde_json::from_str(r#"{"artifacts":[],"notes":["n"]}"#).unwrap();
+        assert!(!old.disk_budget_inherited, "an older node's end: false");
+        // What a 0.47.4 server reads: the same struct without the field.
+        #[derive(Debug, Deserialize)]
+        struct Outputs0474 {
+            artifacts: Vec<ArtifactInfo>,
+            #[serde(default)]
+            notes: Vec<String>,
+        }
+        let seen: Outputs0474 = serde_json::from_str(&text).unwrap();
+        assert!(seen.artifacts.is_empty() && seen.notes == ["n"], "{seen:?}");
+        // The frame it rides in reads it too, and so would an older reader.
+        let frame = serde_json::json!({
+            "job_id": "j", "generation": 1, "state": "failed", "reason": "disk_budget", "detail": "d", "at": 5,
+            "exit": null, "src": null, "log_seq": 3, "outputs": serde_json::from_str::<serde_json::Value>(&text).unwrap(),
+        });
+        let s: crate::frames::StateUpdate = serde_json::from_value(frame).unwrap();
+        assert_eq!(s.reason.as_deref(), Some(crate::share::codes::DISK_BUDGET), "the reason stays disk_budget");
+        assert!(s.outputs.is_some_and(|o| o.disk_budget_inherited));
+        let newer: Outputs = serde_json::from_str(r#"{"artifacts":[],"notes":[],"from_a_newer_node":1}"#).unwrap();
+        assert_eq!(newer, Outputs::default(), "never deny_unknown_fields");
     }
 }

@@ -1977,6 +1977,16 @@ impl Node {
             }
             outputs = outputs.map(|o| o.capped());
         }
+        // A `disk_budget` stop on a slot that started big, where this job's
+        // own growth stayed under the budget: a cold build would fit. A
+        // protocol-12 server retries it once on a clean slot (the reason
+        // stays `disk_budget`; an older server gets the plain end).
+        let budget_stop = if reason.as_deref() == Some(super::disk::DISK_BUDGET) { self.disk_budget_stop(t.slot, &job, gen) } else { None };
+        let cold_slot = a.plan.src.as_ref().is_some_and(|s| s.cold_slot);
+        let cold_retry = budget_stop.as_ref().is_some_and(|b| super::disk::cold_retry_due(b, cold_slot, t.protocol()));
+        if cold_retry {
+            outputs.get_or_insert_with(Default::default).disk_budget_inherited = true;
+        }
         let detail = if preset_detail.is_some() {
             preset_detail
         } else if unknown_detail.is_some() {
@@ -1999,7 +2009,13 @@ impl Node {
                 Some(d)
             }
             Some(super::disk::DISK_BUDGET) => {
-                let d = self.disk_budget_text(t.slot, &job, gen);
+                let d = budget_stop.as_ref().map(|b| {
+                    if cold_retry {
+                        format!("{}. {}", b.detail, super::disk::inherited_detail(b.start_bytes, b.bytes, b.budget))
+                    } else {
+                        b.detail.clone()
+                    }
+                });
                 if let (Some(j), Some(d)) = (journal.as_mut(), d.as_ref()) {
                     let _ = j.append(k2_node_proto::frames::LogStream::Sys, format!("[k2-node] {d}\n").as_bytes());
                 }

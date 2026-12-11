@@ -34,7 +34,12 @@
 //!     first walk at [`NEAR_BUDGET_PERCENT`] of the budget or more puts one
 //!     `[k2-node] disk warning` line in the job's own log (its runner
 //!     writes it, [`Node::take_disk_warning`]), so a build sees it coming
-//!     before it stops.
+//!     before it stops. When the slot started big (left by earlier jobs:
+//!     `start_bytes` > 0) and this job's own growth stayed under the
+//!     budget ([`inherited_slot`]), a cold build would have fit: the end
+//!     carries `Outputs.disk_budget_inherited` (protocol 12 servers only;
+//!     never for a `--cold-slot` job) and K2 retries it once on a clean
+//!     slot. The stop itself stays at the budget.
 //!   - **Job end** ([`Node::after_slot_use`]): a slot over the cap is
 //!     evicted (no second walk when the run already measured it over),
 //!     then idle slots least recently used first.
@@ -158,6 +163,54 @@ pub fn disk_budget_detail(bytes: u64, budget: u64) -> String {
     )
 }
 
+/// Did a job stopped at `bytes` (past `budget`) inherit what pushed it
+/// there? Its slot started at `start_bytes` (left by earlier jobs) and
+/// its own growth, `bytes - start_bytes`, stayed under the budget: a cold
+/// build would have fit. A slot that started empty (a cold build, or a
+/// `--cold-slot` job's cleaned slot) never did.
+pub fn inherited_slot(start_bytes: u64, bytes: u64, budget: u64) -> bool {
+    start_bytes > 0 && bytes > budget && bytes.saturating_sub(start_bytes) < budget
+}
+
+/// The words added to a `disk_budget` detail when the job inherited the
+/// slot's size ([`inherited_slot`]) and K2 retries it on a clean slot.
+pub fn inherited_detail(start_bytes: u64, bytes: u64, budget: u64) -> String {
+    format!(
+        "The slot started at {} (left by earlier jobs) and this job grew it by {}, under the budget of {}: K2 retries it once on a clean slot (--cold-slot)",
+        gib(start_bytes),
+        gib(bytes.saturating_sub(start_bytes)),
+        gib(budget)
+    )
+}
+
+/// Does this `disk_budget` stop end with `Outputs.disk_budget_inherited`
+/// (K2 retries the job once on a clean slot)? Only when the job inherited
+/// the slot's size ([`BudgetStop::inherited`]), did not already run with
+/// `--cold-slot` (`cold_slot`: one retry, never a loop), and its server
+/// speaks protocol 12 (`server_protocol`; an older server gets the plain
+/// end, with no retry and no words about one).
+pub fn cold_retry_due(stop: &BudgetStop, cold_slot: bool, server_protocol: u32) -> bool {
+    stop.inherited() && !cold_slot && k2_node_proto::coldslot::offers(server_protocol)
+}
+
+/// What a `disk_budget` stop left for the job's end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BudgetStop {
+    /// The detail for its row ([`disk_budget_detail`]).
+    pub detail: String,
+    /// The slot's size when the job started, and at the stop.
+    pub start_bytes: u64,
+    pub bytes: u64,
+    pub budget: u64,
+}
+
+impl BudgetStop {
+    /// [`inherited_slot`] for this stop.
+    pub fn inherited(&self) -> bool {
+        inherited_slot(self.start_bytes, self.bytes, self.budget)
+    }
+}
+
 /// A held slot is walked again after this many times its last walk took…
 const MEASURE_GAP_FACTOR: u32 = 20;
 /// …at least this long after it…
@@ -210,8 +263,8 @@ pub struct Held {
     /// Walked over the warm cap, or too big to measure (said once in the
     /// node's log; the slot is evicted when the job ends).
     pub over_cap: bool,
-    /// Stopped for [`DISK_BUDGET`]: the detail for its row.
-    pub stopped: Option<String>,
+    /// Stopped for [`DISK_BUDGET`]: the detail and sizes for its end.
+    pub stopped: Option<BudgetStop>,
     /// Walked at [`NEAR_BUDGET_PERCENT`] of the budget or more: said once.
     pub near_said: bool,
     /// That warning, until the job's runner takes it into its log.
@@ -734,8 +787,8 @@ impl Node {
         self.slot_holds.lock().unwrap().values_mut().find(|h| h.slot == server && h.job == job && h.generation == generation).and_then(|h| h.near.take())
     }
 
-    /// The `disk_budget` detail of a job the busy-slot pass stopped.
-    pub(crate) fn disk_budget_text(&self, server: Slot, job: &str, generation: u32) -> Option<String> {
+    /// The `disk_budget` stop of a job the busy-slot pass stopped.
+    pub(crate) fn disk_budget_stop(&self, server: Slot, job: &str, generation: u32) -> Option<BudgetStop> {
         self.slot_holds.lock().unwrap().values().find(|h| h.slot == server && h.job == job && h.generation == generation).and_then(|h| h.stopped.clone())
     }
 
@@ -796,7 +849,7 @@ impl Node {
                 };
                 if stopped {
                     if let Some(h) = self.slot_holds.lock().unwrap().get_mut(&dir) {
-                        h.stopped = Some(disk_budget_detail(bytes, budget));
+                        h.stopped = Some(BudgetStop { detail: disk_budget_detail(bytes, budget), start_bytes: h.start_bytes, bytes, budget });
                     }
                     crate::nlog!("warm slot {}: {}, over the node's whole disk budget of {}: stopping job {job} (slot {server}); the slot is evicted when it ends", dir.display(), gib(bytes), gib(budget));
                     out.push((server, job));

@@ -53,6 +53,9 @@ mod disk;
 /// `--cold-slot` end to end (protocol 12; `disk`'s `clean_leased_slot`).
 #[cfg(test)]
 mod cold_slot_tests;
+/// The cold retry after an inherited `disk_budget` stop (0.47.5).
+#[cfg(test)]
+mod cold_retry_tests;
 pub mod egress_run;
 pub mod gens_run;
 pub mod git_access;

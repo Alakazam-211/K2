@@ -273,7 +273,7 @@ assert k.IMAGE_DOMAIN == b"k2-pool-image-v1"
 assert k.image_signed_bytes(m) == msg
 PY
 # What reads an image key and what signs: read from k2sign.py's own code.
-python3 -I - "$PY" > "$tmp/ast.out" 2>&1 <<'PY' && pass "(1)+(2) in k2sign.py's code: only image_key_path names var/image-keys; only image_key_ready, generate-image-key and remove-image-key call it; only image_check_new and image_sign call image_key_ready; only verb_sign_image calls image_sign, the one openssl -sign in k2sign; only image_sign calls image_signed_bytes, the one user of IMAGE_DOMAIN; only 'sign-image' dispatches verb_sign_image" || fail "(1)+(2) the code" "$(cat "$tmp/ast.out")"
+python3 -I - "$PY" > "$tmp/ast.out" 2>&1 <<'PY' && pass "(1)+(2) in k2sign.py's code: only image_key_path names var/image-keys; only image_key_ready, generate-image-key and remove-image-key call it; only image_check_new and image_sign call image_key_ready; only verb_sign_image calls image_sign, one of the two openssl -sign in k2sign (the other is the Azure client assertion, with its own key); only image_sign calls image_signed_bytes, the one user of IMAGE_DOMAIN; only 'sign-image' dispatches verb_sign_image" || fail "(1)+(2) the code" "$(cat "$tmp/ast.out")"
 import ast, sys
 tree = ast.parse(open(sys.argv[1]).read())
 fdefs = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
@@ -300,7 +300,10 @@ expect("IMAGE_KEY_DIR", ["image_key_path"])
 expect("image_key_path", ["image_key_ready", "admin_generate_image_key", "admin_remove_image_key"])
 expect("image_key_ready", ["image_check_new", "image_sign"])
 expect("image_sign", ["verb_sign_image"])
-expect("str:-sign", ["image_sign"])
+# main's Azure client assertion (client_assertion, its own ac key, never an
+# image key) is the other openssl -sign since 0.47.x; an image key reaches
+# neither image_key_path nor image_key_ready from it (checked above).
+expect("str:-sign", ["client_assertion", "image_sign"])
 expect("image_signed_bytes", ["image_sign"])
 expect("IMAGE_DOMAIN", ["image_signed_bytes"])
 expect("image_check_new", ["verb_image_challenge", "verb_sign_image"])

@@ -188,7 +188,7 @@
 #                       with the GitHub-built assets (Step 10.7, the shadow
 #                       report). Publishes and signs nothing from compute; a
 #                       compute problem only warns. Step 7.9c waits
-#                       K2_COMPUTE_WAIT_MIN (default 60); jobs still running
+#                       K2_COMPUTE_WAIT_MIN (default 120; 60 until 0.47.4, when an aarch64 build that queued behind other jobs missed it); jobs still running
 #                       then are collected at Step 10.7 (up to
 #                       K2_COMPUTE_LATE_WAIT_MIN more, default 60).
 #   K2_COMPUTE_ARM (default compute): aarch64 on compute too (L2 + V2,
@@ -1376,9 +1376,9 @@ k2_ci_client_collect() {
     local t0
     t0=$(date +%s)
     _rt_start 7.9c:compute-wait "Wait for the k2 ci release runs"
-    if ! k2ccr_wait "${K2_COMPUTE_WAIT_MIN:-60}"; then
+    if ! k2ccr_wait "${K2_COMPUTE_WAIT_MIN:-120}"; then
         _rt_end 7.9c:compute-wait timeout
-        k2_compute_problem "k2 ci release runs not done in ${K2_COMPUTE_WAIT_MIN:-60} min"
+        k2_compute_problem "k2 ci release runs not done in ${K2_COMPUTE_WAIT_MIN:-120} min"
         return 0
     fi
     _rt_end 7.9c:compute-wait
@@ -1434,11 +1434,11 @@ k2_shadow_collect() {
     t0=$(date +%s)
     if [ "$K2_LINUX_BUILDS" = "shadow" ]; then
         _rt_start 7.9c:compute-wait "Wait for the K2 Compute Linux jobs"
-        if ! k2cr_wait "${K2_COMPUTE_WAIT_MIN:-60}"; then
+        if ! k2cr_wait "${K2_COMPUTE_WAIT_MIN:-120}"; then
             _rt_end 7.9c:compute-wait timeout
             # Shadow never holds the release up: collect at Step 10.7 instead,
             # after GitHub's builds.
-            echo "  compute jobs still running after ${K2_COMPUTE_WAIT_MIN:-60} min; collected at Step 10.7 instead."
+            echo "  compute jobs still running after ${K2_COMPUTE_WAIT_MIN:-120} min; collected at Step 10.7 instead."
             K2_SHADOW_LATE=1
             return 0
         fi
@@ -1450,9 +1450,9 @@ k2_shadow_collect() {
         # Compute: these files are the release, so a problem sends them to
         # GitHub here, before the tag.
         _rt_start 7.9c:compute-wait "Wait for the K2 Compute Linux jobs"
-        if ! k2cr_wait "${K2_COMPUTE_WAIT_MIN:-60}"; then
+        if ! k2cr_wait "${K2_COMPUTE_WAIT_MIN:-120}"; then
             _rt_end 7.9c:compute-wait timeout
-            k2_compute_problem "jobs not done in ${K2_COMPUTE_WAIT_MIN:-60} min"
+            k2_compute_problem "jobs not done in ${K2_COMPUTE_WAIT_MIN:-120} min"
             return 0
         fi
         _rt_end 7.9c:compute-wait

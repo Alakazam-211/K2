@@ -443,6 +443,15 @@ fn compute_run_detached_and_planned() {
             1,
         ),
         case(
+            "--cold-slot (protocol 12): coldSlot in the body",
+            &["run", "--cold-slot", "--cache", "fz", "--detach", "--", "cargo", "build"],
+            &[],
+            vec![ok(PLAIN)],
+            owner_and_port,
+            0,
+            1,
+        ),
+        case(
             "--userns --plan: the userns line",
             &["run", "--userns", "--network", "none", "--no-addr-filter", "--plan", "--", "podman", "run", "alpine"],
             &[],
@@ -911,6 +920,7 @@ fn compute_test() {
                 "2G",
                 "--userns",
                 "--no-addr-filter",
+                "--cold-slot",
                 "--detach",
                 "--json",
             ],

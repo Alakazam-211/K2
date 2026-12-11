@@ -71,6 +71,7 @@ const BARE: &[&str] = &[
     "--plan",
     "--userns",
     "--no-addr-filter",
+    "--cold-slot",
 ];
 
 /// The words after `test`. `None`: the shell's.

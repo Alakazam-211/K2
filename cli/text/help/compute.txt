@@ -155,6 +155,12 @@ Agents:
                  [--cache-required]  with --cache: run only on the node that holds
                                 the cache, however long it waits (pinned there).
                                 No node holds it yet: placed as usual
+                 [--cold-slot]  build on an empty target: the node cleans the
+                                warm slot this job would get first (the job
+                                builds cold; the slot is warm again for later
+                                jobs). Only nodes on protocol 12 take it (else
+                                cold_slot_needs_update, exit 3); not with
+                                --no-source
                  --mem 16G      always pass it: the memory the job needs (a cargo
                                 build, check or test of a big workspace like K2:
                                 24G; a smaller crate: 8G; a script: 1-2G). Left

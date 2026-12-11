@@ -124,6 +124,16 @@ fn run_body() {
         body,
         r#"{"any": true, "labels": {"os": "linux"}, "serverLabels": ["release", "for:0.46.18"], "forVersion": "0.46.19", "env": {}, "argv": ["true"], "plan": false, "detach": true, "dirty": false, "noSource": false, "exclusive": false, "clientJobId": "c"}"#
     );
+    // `--cold-slot` (protocol 12): coldSlot, last, as the shell sends it;
+    // absent without the flag.
+    let a = ask(run::parse(&["--cold-slot", "--userns", "--detach", "--", "cargo", "build"]));
+    assert!(a.cold_slot);
+    let body = run::body(&a, "", "", "", "c");
+    assert_eq!(
+        body,
+        r#"{"any": true, "labels": {}, "env": {}, "argv": ["cargo", "build"], "plan": false, "detach": true, "dirty": false, "noSource": false, "exclusive": false, "clientJobId": "c", "userns": true, "coldSlot": true}"#
+    );
+    assert!(!ask(run::parse(&["--", "x"])).cold_slot);
     assert_eq!(run::client_job_id().len(), 32);
 }
 

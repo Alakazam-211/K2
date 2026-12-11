@@ -129,6 +129,9 @@ pub struct Ask {
     /// `--no-addr-filter` (0.46.18): with `--userns` and `--network none`
     /// only (the daemon checks): no per-job address filter.
     pub no_addr_filter: bool,
+    /// `--cold-slot` (protocol 12): build on an empty target (the node
+    /// cleans the warm slot this job would get first).
+    pub cold_slot: bool,
     /// `--label k=v` (always an object once read).
     pub labels: Option<Value>,
     /// `--label WORD` (no `=`, 0.46.18): this server's labels; `None`
@@ -301,6 +304,10 @@ pub fn parse(words: &[&str]) -> Option<Words<Ask>> {
             }
             "--cache-required" => {
                 a.cache_required = true;
+                i += 1;
+            }
+            "--cold-slot" => {
+                a.cold_slot = true;
                 i += 1;
             }
             "--strict" => {
@@ -898,6 +905,7 @@ pub fn body(a: &Ask, cwd: &str, repo_dir: &str, ws: &str, client: &str) -> Strin
         ("strict", flag(a.strict)),
         ("userns", flag(a.userns)),
         ("noAddrFilter", flag(a.no_addr_filter)),
+        ("coldSlot", flag(a.cold_slot)),
     ];
     dumps(&object(
         fields

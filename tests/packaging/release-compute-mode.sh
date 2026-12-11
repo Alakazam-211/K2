@@ -313,7 +313,7 @@ import sys
 s = open(sys.argv[1]).read()
 commit = s.index('git commit -m "chore(release): ${TAG}"')
 check = s.index("\nk2_shadow_tree_check\n")
-push = s.index("git push origin HEAD:main")
+push = s.index("\nk2rl_push\n")  # release-line.sh: HEAD:main, or release/<line> in a maintenance release
 assert commit < check < push, (commit, check, push)
 assert s.count("\nk2_shadow_tree_check\n") == 1
 body = s[s.index("k2_shadow_tree_check() {"):]

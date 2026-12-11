@@ -385,6 +385,20 @@ RELEASE_BRAND_ID="$(bash "$PROJECT_DIR/scripts/k2-feed.sh" brand)" \
 bash "$PROJECT_DIR/scripts/k2-feed.sh" preflight "$VERSION" || exit 1
 GH_LATEST_FLAG=()
 [ "$RELEASE_BRAND_ID" = k2 ] || GH_LATEST_FLAG=(--latest=false)
+
+# ── Release lines (scripts/lib/release-line.sh) ──
+# A version whose major.minor is older than origin/main's package.json line
+# (or K2_RELEASE_LINE=maintenance) is a MAINTENANCE release: Step 8.9 pushes
+# release/<major.minor>, never main; Step 8.6 skips the R2 web publish;
+# Step 9 creates it --latest=false (K2_RELEASE_MAKE_LATEST=1: Latest, brand
+# k2 only); Step 10.65 still publishes k2-feed for brand k2. The signer must
+# have the line open (sudo k2sign-admin open-line <major.minor> --from-tag v<x.y.z>).
+# shellcheck source=scripts/lib/release-line.sh
+source "$PROJECT_DIR/scripts/lib/release-line.sh"
+k2rl_init "$VERSION" || exit 1
+k2rl_preflight "$RELEASE_REPO" "$RELEASE_BRAND_ID" || exit 1
+k2rl_banner
+
 # K5's own feeds. Brand k5 only: a brand-k2
 # release never enters these blocks. The disk image is the successor note's
 # macOS download, so it gets its own U2 signature (approved at Step 1.55,
@@ -2824,7 +2838,16 @@ _rt_step 8.6 "Web SPA bundle to R2"
 # Separate artifact from the DMG — desktop release must not die on R2 TLS
 # warmup (brand-new endpoint) or missing laptop creds. Fail only when
 # K2_REQUIRE_WEB_PUBLISH=1. See scripts/publish-web-bundles.sh header.
+# A maintenance release (release lines) never publishes: the bucket's
+# loader and app/current.json serve the newest line's web client.
 echo ""
+if k2rl_skip_web; then
+    if k2rl_maintenance; then
+        echo "Step 8.6: skipped: a maintenance release on line ${K2_RELEASE_LINE_OF} leaves R2 (the loader, app/current.json) to line ${K2_RELEASE_MAIN_LINE}."
+    else
+        echo "Step 8.6: skipped (K2_SKIP_WEB_PUBLISH=1): R2 is left as it is."
+    fi
+else
 echo "Step 8.6: Publishing web SPA bundle to R2 (app/${VERSION}/)..."
 WEB_PUBLISH_ARGS=("$VERSION" --skip-if-no-creds)
 if [ "${K2_WEB_BUNDLE_PRUNE:-0}" = "1" ]; then
@@ -2849,6 +2872,7 @@ else
     echo "  WARNING: web-bundle publish failed (rc=$WEB_PUBLISH_RC) — continuing desktop release." >&2
     echo "  WARNING: re-run: bash scripts/publish-web-bundles.sh ${VERSION}" >&2
     echo "  WARNING: set K2_REQUIRE_WEB_PUBLISH=1 to make this a hard gate." >&2
+fi
 fi
 
 # ── Step 8.65: K5 web bundle + its signed manifest (K2_WEB_MANIFEST_K5=1) ──
@@ -3139,18 +3163,19 @@ fi
 # can't check out a branch already held by the main checkout), and a
 # bare `git push origin HEAD` fails there ("not a full refname") AFTER
 # the build/sign/notarize already succeeded (v0.40.39 hit this; the
-# tail had to be run by hand).
+# tail had to be run by hand). A maintenance release (release lines) pushes
+# release/<major.minor> instead, never main (k2rl_push; main is a newer line).
 k2_shadow_tree_check
-_rt_start 8.9:push-tag "Push main and the tag to GitHub"
+_rt_start 8.9:push-tag "Push ${K2_RELEASE_PUSH_BRANCH} and the tag to GitHub"
 if k2dry_on; then
-    k2dry_would "git push origin HEAD:main (main would get the release commit: tree $(git rev-parse --short "${K2_RELEASE_TREE_REF}^{tree}") on $(git rev-parse --short HEAD))"
+    k2dry_would "git push origin HEAD:$(k2rl_push_ref) (${K2_RELEASE_PUSH_BRANCH} would get the release commit: tree $(git rev-parse --short "${K2_RELEASE_TREE_REF}^{tree}") on $(git rev-parse --short HEAD))$(k2rl_maintenance && echo "; made at the approved base first if origin has no ${K2_RELEASE_PUSH_BRANCH}")"
     k2dry_would "git tag -fa $TAG -m \"${K2RN_PRODUCT} ${TAG}\" (a tag is a shared ref: not even made locally)"
     k2dry_would "git push origin refs/tags/${TAG} --force"
 else
-git push origin HEAD:main
+k2rl_push
 git tag -fa "$TAG" -m "${K2RN_PRODUCT} ${TAG}"
 git push origin "refs/tags/${TAG}" --force
-echo "  Pushed main + tag ${TAG} at $(git rev-parse --short HEAD)."
+echo "  Pushed ${K2_RELEASE_PUSH_BRANCH} + tag ${TAG} at $(git rev-parse --short HEAD)."
 fi
 _rt_end 8.9:push-tag
 
@@ -3599,7 +3624,11 @@ if k2dry_on; then
         k2dry_fail "the manifests can't go onto K2's update feed (above)"
     fi
     rm -rf "$_feed_dry"
-    k2dry_would "bash scripts/k2-feed.sh latest --repo ${RELEASE_REPO} (releases/latest must still name the last K2 release, the K2 feed's version)"
+    if k2rl_maintenance && [ "${K2_RELEASE_MAKE_LATEST:-}" != 1 ]; then
+        k2dry_would "check releases/latest is still ${K2_RELEASE_LATEST_BEFORE:-none} (a maintenance release is not Latest)"
+    else
+        k2dry_would "bash scripts/k2-feed.sh latest --repo ${RELEASE_REPO} (releases/latest must still name the last K2 release, the K2 feed's version)"
+    fi
 else
     echo ""
     echo "Step 10.65: K2's update feed (k2-feed), then releases/latest..."
@@ -3614,7 +3643,15 @@ else
     fi
     _rt_end 10.65:feed "${K2_FEED_FAILED:+fail}"
     _rt_start 10.65:latest "releases/latest still names the last K2 release"
-    if ! bash "$PROJECT_DIR/scripts/k2-feed.sh" latest --repo "$RELEASE_REPO"; then
+    if k2rl_maintenance && [ "${K2_RELEASE_MAKE_LATEST:-}" != 1 ]; then
+        # A maintenance release that isn't Latest: releases/latest must not
+        # have moved (k2-feed.sh latest would want it to name the feed's
+        # version, which a brand-k2 maintenance release deliberately isn't).
+        k2rl_latest_unchanged "$RELEASE_REPO" || K2_LATEST_FAILED=1
+        if [ "$RELEASE_BRAND_ID" != k2 ] && ! bash "$PROJECT_DIR/scripts/k2-feed.sh" latest --repo "$RELEASE_REPO"; then
+            K2_LATEST_FAILED=1
+        fi
+    elif ! bash "$PROJECT_DIR/scripts/k2-feed.sh" latest --repo "$RELEASE_REPO"; then
         K2_LATEST_FAILED=1
         echo "  ✗ releases/latest is not the K2 feed's K2 release (above): installs before 0.46.20 read it — fix it, then: bash scripts/k2-feed.sh latest" >&2
     fi

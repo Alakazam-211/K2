@@ -7,15 +7,51 @@ import {
   parseSessionSplitSides,
   parseSessionViewTab,
   readNewAgentView,
+  readSessionPaneView,
   resolveSessionView,
   savedViewNamesLegacyChat,
   readSessionSplitSides,
   readSessionViewTab,
+  sessionViewPaneStorageKey,
   sessionViewSplitStorageKey,
   sessionViewTabStorageKey,
+  writeSessionPaneView,
   writeSessionSplitSides,
   writeSessionViewTab,
 } from './sessionViewTab'
+
+describe("resolveSessionView with the agent's pane memory", () => {
+  beforeEach(() => {
+    localStorage.clear()
+  })
+
+  it('a conversation with no memory reads the pane memory, a remembered one keeps its own, no pane memory falls to the default', () => {
+    const pane = sessionViewPaneStorageKey('local', 'proj-1')
+    const tabKey = sessionViewTabStorageKey('local', 'conv-x')
+    const splitKey = sessionViewSplitStorageKey('local', 'conv-x')
+    expect(resolveSessionView(tabKey, splitKey, pane)).toMatchObject({ tab: 'split', fresh: true })
+    writeSessionPaneView(pane, 'thread', { left: 'thread', right: 'terminal' })
+    expect(resolveSessionView(tabKey, splitKey, pane)).toMatchObject({
+      tab: 'thread',
+      sides: { left: 'thread', right: 'terminal' },
+      fresh: true,
+    })
+    // No conversation known yet: the pane memory, nothing to remember it for.
+    expect(resolveSessionView(null, null, pane)).toMatchObject({ tab: 'thread', fresh: false })
+    localStorage.setItem(tabKey, 'terminal')
+    expect(resolveSessionView(tabKey, splitKey, pane)).toMatchObject({ tab: 'terminal', fresh: false })
+  })
+
+  it('a pane memory naming the retired Chat view reads as the Thread, and garbage reads as none', () => {
+    const pane = sessionViewPaneStorageKey('local', 'proj-1')
+    localStorage.setItem(pane, JSON.stringify({ view: 'chat', left: 'chat', right: 'terminal' }))
+    expect(readSessionPaneView(pane)).toEqual({ tab: 'thread', sides: { left: 'thread', right: 'terminal' } })
+    localStorage.setItem(pane, 'not json')
+    expect(readSessionPaneView(pane)).toBeNull()
+    localStorage.setItem(pane, JSON.stringify({ left: 'terminal' }))
+    expect(readSessionPaneView(pane)).toBeNull()
+  })
+})
 
 describe('session view tab (C3/C8)', () => {
   beforeEach(() => {

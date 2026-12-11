@@ -353,3 +353,101 @@ describe('useSessionViewTab carryOnRekey (a conversation named late under the sa
     expect(hook.result.current.terminalRevealed).toBe(false)
   })
 })
+
+// A user reported chats reopening in Split view (the "New agents open in"
+// default) after the computer slept. The view is remembered per
+// conversation; a wake, a reconnect or a reload that names no conversation,
+// or one this client never showed (a respawn, a newer conversation), read
+// as "new" and fell to the default, then saved it there.
+describe('useSessionViewTab: a wake, refetch or reload never resets the chosen view', () => {
+  beforeEach(() => {
+    localStorage.clear()
+  })
+  type P = { key: string | null; host?: string }
+  const PANE = 'proj-1'
+  const paneMemoryKey = (host = 'local'): string => `${host}|k2:session-view-pane:${PANE}`
+  const mount = (initialProps: P) =>
+    renderHook(
+      ({ key, host }: P) =>
+        useSessionViewTab(key, { isPrimary: !host, hostKey: host ?? 'local' }, PANE, {
+          carryOnRekey: true,
+          paneKey: PANE,
+        }),
+      { initialProps },
+    )
+
+  it("a reload with no conversation named yet shows the agent's last view, not the default, and saves nothing over it", () => {
+    // Before the reload: the person picks Thread view.
+    const first = mount({ key: 'conv-a' })
+    expect(first.result.current.viewTab).toBe('split') // the 0.46.10 default, for a new agent
+    act(() => first.result.current.setViewTab('thread'))
+    first.unmount()
+
+    // Reload: the pane mounts before the server names its conversation
+    // (the layout carries none, or the ensure hasn't answered).
+    const reloaded = mount({ key: null })
+    expect(reloaded.result.current.viewTab).toBe('thread')
+    expect(JSON.parse(localStorage.getItem(paneMemoryKey())!).view).toBe('thread')
+    // The ensure answers with the same conversation: still Thread.
+    reloaded.rerender({ key: 'conv-a' })
+    expect(reloaded.result.current.viewTab).toBe('thread')
+    expect(localStorage.getItem('local|k2:session-view-tab:conv-a')).toBe('thread')
+  })
+
+  it('a reconnect that names a conversation this client never showed keeps the view on screen, untouched', () => {
+    localStorage.setItem('local|k2:session-view-tab:conv-a', 'terminal')
+    const hook = mount({ key: 'conv-a' })
+    expect(hook.result.current.viewTab).toBe('terminal')
+    // The daemon respawned the agent (reaped while the Mac slept) on a newer
+    // conversation: a key with no memory.
+    hook.rerender({ key: 'conv-b' })
+    expect(hook.result.current.viewTab).toBe('terminal')
+    expect(localStorage.getItem('local|k2:session-view-tab:conv-b')).toBe('terminal')
+    expect(localStorage.getItem('local|k2:session-view-tab:conv-a')).toBe('terminal')
+  })
+
+  it("a remount onto a conversation with no memory reads the agent's last view, sides included", () => {
+    const first = mount({ key: 'conv-a' })
+    act(() => first.result.current.setSplitLeft('thread'))
+    act(() => first.result.current.setSplitRight('chatter'))
+    act(() => first.result.current.setViewTab('terminal'))
+    first.unmount()
+    const again = mount({ key: 'conv-new' })
+    expect(again.result.current.viewTab).toBe('terminal')
+    expect(again.result.current.splitLeft).toBe('thread')
+    expect(again.result.current.splitRight).toBe('chatter')
+    expect(localStorage.getItem('local|k2:session-view-tab:conv-new')).toBe('terminal')
+  })
+
+  it('a conversation with its own remembered view still opens in it', () => {
+    localStorage.setItem('local|k2:session-view-tab:conv-a', 'terminal')
+    localStorage.setItem('local|k2:session-view-tab:conv-b', 'chatter')
+    const hook = mount({ key: 'conv-a' })
+    hook.rerender({ key: 'conv-b' })
+    expect(hook.result.current.viewTab).toBe('chatter')
+  })
+
+  it('a new agent (no memory anywhere) still opens in the "New agents open in" default', () => {
+    const hook = mount({ key: null })
+    expect(hook.result.current.viewTab).toBe('split')
+    // Nothing is remembered for the agent until a conversation is shown.
+    expect(localStorage.getItem(paneMemoryKey())).toBeNull()
+    hook.rerender({ key: 'conv-a' })
+    expect(hook.result.current.viewTab).toBe('split')
+    expect(localStorage.getItem('local|k2:session-view-tab:conv-a')).toBe('split')
+  })
+
+  it("the agent's memory is per server", () => {
+    const one = mount({ key: 'conv-a', host: 'one.example.test' })
+    act(() => one.result.current.setViewTab('thread'))
+    one.unmount()
+    expect(mount({ key: null, host: 'one.example.test' }).result.current.viewTab).toBe('thread')
+    expect(mount({ key: null, host: 'two.example.test' }).result.current.viewTab).toBe('split')
+  })
+
+  it("a pick made before the conversation is named is the agent's memory too", () => {
+    const hook = mount({ key: null })
+    act(() => hook.result.current.setViewTab('chatter'))
+    expect(JSON.parse(localStorage.getItem(paneMemoryKey())!).view).toBe('chatter')
+  })
+})

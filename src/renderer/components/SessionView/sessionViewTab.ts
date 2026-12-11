@@ -35,6 +35,7 @@ export const DEFAULT_SPLIT_SIDES: SessionSplitSides = {
 const STORAGE_PREFIX = 'k2:session-view-tab:'
 const SPLIT_PREFIX = 'k2:session-view-split:'
 const TERMINAL_REVEAL_PREFIX = 'k2:session-view-terminal:'
+const PANE_PREFIX = 'k2:session-view-pane:'
 
 /** `hostKey` is the server's host key (`lib/host-key.ts`); the stored key
  *  is `<hostKey>|k2:session-view-tab:<sessionKey>` (Home M1, MS6). */
@@ -50,6 +51,60 @@ export function sessionViewSplitStorageKey(hostKey: string, sessionKey: string):
  *  client (prd-thread-view-focus-v1 §7). Default hidden. */
 export function sessionViewTerminalStorageKey(hostKey: string, sessionKey: string): string {
   return hostScopedKey(hostKey, `${TERMINAL_REVEAL_PREFIX}${sessionKey}`)
+}
+
+/** The last view this client showed in one agent's pane (its pinned Chat),
+ *  whatever conversation it showed: `paneKey` is the workspace's project
+ *  id. Read when the pane's conversation isn't known yet (a reload, a wake,
+ *  an ensure that failed or named no conversation) or is one this client
+ *  never showed (the daemon resumed another), so a pane the person set to
+ *  Thread or Terminal never opens in the "New agents open in" default
+ *  because the server named no conversation, or one this client hasn't
+ *  seen. A new agent has none and still opens in that default. */
+export function sessionViewPaneStorageKey(hostKey: string, paneKey: string): string {
+  return hostScopedKey(hostKey, `${PANE_PREFIX}${paneKey}`)
+}
+
+export function readSessionPaneView(storageKey: string | null): { tab: SessionViewTab; sides: SessionSplitSides } | null {
+  if (!storageKey || typeof localStorage === 'undefined') return null
+  let raw: string | null = null
+  try {
+    raw = localStorage.getItem(storageKey)
+  } catch {
+    return null
+  }
+  if (!raw) return null
+  try {
+    const parsed = JSON.parse(raw) as { view?: unknown; left?: unknown; right?: unknown } | null
+    if (!parsed || typeof parsed !== 'object' || typeof parsed.view !== 'string') return null
+    return { tab: parseSessionViewTab(parsed.view), sides: splitSidesFromRaw(parsed.left, parsed.right) }
+  } catch {
+    return null
+  }
+}
+
+export function writeSessionPaneView(storageKey: string, tab: SessionViewTab, sides: SessionSplitSides): void {
+  if (typeof localStorage === 'undefined') return
+  // Never stores `chat`, even from an untyped caller.
+  const safe = splitSidesFromRaw(sides.left, sides.right)
+  try {
+    localStorage.setItem(
+      storageKey,
+      JSON.stringify({ view: parseSessionViewTab(tab), left: safe.left, right: safe.right }),
+    )
+  } catch {
+    /* quota / private mode */
+  }
+}
+
+/** True when this client remembers a view for the conversation. */
+export function hasRememberedSessionView(storageKey: string | null): boolean {
+  if (!storageKey || typeof localStorage === 'undefined') return false
+  try {
+    return localStorage.getItem(storageKey) !== null
+  } catch {
+    return false
+  }
 }
 
 export function readSessionTerminalRevealed(storageKey: string | null): boolean {
@@ -262,11 +317,15 @@ export function writeNewAgentView(pref: NewAgentViewPref): void {
 /** The view for one conversation on this client. A conversation with a
  *  remembered view keeps it (a stored `split` with no side record keeps
  *  Terminal | Thread). One with no remembered view is new here: it gets
- *  the "New agents open in" choice and `fresh` is true so the caller can
- *  remember it, which keeps later changes to the setting from moving it. */
+ *  the view last shown in its agent's pane (`paneKey`, when given and
+ *  remembered), else the "New agents open in" choice, and `fresh` is true
+ *  so the caller can remember it, which keeps later changes to the setting
+ *  from moving it. A pane whose conversation isn't known yet (no
+ *  `storageKey`) reads its agent's pane memory the same way. */
 export function resolveSessionView(
   storageKey: string | null,
   splitKey: string | null,
+  paneKey: string | null = null,
 ): {
   tab: SessionViewTab
   sides: SessionSplitSides
@@ -291,6 +350,15 @@ export function resolveSessionView(
       sides: parseSessionSplitSides(storedSplit),
       fresh: false,
       migrated: savedViewNamesLegacyChat(storedTab, storedSplit),
+    }
+  }
+  const pane = readSessionPaneView(paneKey)
+  if (pane) {
+    return {
+      tab: pane.tab,
+      sides: storedSplit !== null ? parseSessionSplitSides(storedSplit) : pane.sides,
+      fresh: storageKey !== null,
+      migrated: savedViewNamesLegacyChat(null, storedSplit),
     }
   }
   const pref = readNewAgentView()

@@ -2333,3 +2333,120 @@ describe('0.46.11 — the first pinned chat asks which LLM to start', () => {
     expect(ensureBodies().every((b) => !('harness' in b))).toBe(true)
   })
 })
+
+// A user reported chats reopening in Split view (Terminal | Thread, the "New
+// agents open in" default) after the computer slept. The view is remembered
+// per conversation. A respawn the daemon made while the pane was attached or
+// idle (the agent reaped while the Mac slept, then woken by a heartbeat or a
+// message) named the PTY id as the conversation: a key with no memory, so
+// the pane fell to the default and saved it there. A reload before the
+// server named the conversation showed the default too.
+describe('after sleep: a respawn, a reconnect or a reload keeps the view the person chose', () => {
+  // The workspace's handle is known, so the Thread shows without a lookup.
+  const sleptRoom = testRoom({
+    tabs: useTabsStore,
+    projects: [{ id: 'proj-1', path: '/ws', handle: 'sales', workspaces: [] } as never],
+    activity: { setViewing: vi.fn() },
+    activeSet: {
+      getState: () => ({ activeProjectIds: h.activeIds.value }),
+      getInitialState: () => ({ activeProjectIds: h.activeIds.value }),
+      subscribe: () => () => {},
+    },
+    presence: EMPTY_PRESENCE,
+  })
+  const viewNow = (): string | null => screen.getByTestId('session-view-menu').getAttribute('data-view')
+  const settle = async (): Promise<void> => {
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30))
+    })
+  }
+  let baseGet: ReturnType<typeof h.daemonCliGet.getMockImplementation>
+  beforeEach(() => {
+    localStorage.clear()
+    baseGet = h.daemonCliGet.getMockImplementation()
+    h.daemonCliPost.mockImplementation(async () => mountEnsure())
+  })
+  afterEach(() => {
+    if (baseGet) h.daemonCliGet.mockImplementation(baseGet)
+    localStorage.clear()
+  })
+  const openInTerminalView = async (): Promise<void> => {
+    localStorage.setItem(sessionViewTabStorageKey('local', 'claude-1'), 'terminal')
+    renderInRoom(sleptRoom, <AgentChatPane agentName="agent" projectPath="/ws" />)
+    await waitAttached()
+    expect(viewNow()).toBe('terminal')
+  }
+  const respawned = async (sessionId: string): Promise<void> => {
+    await act(async () => {
+      h.sessionHandlers.current!.onAdded!({ agent_name: 'proj-1', workspace_path: '/ws', session_id: sessionId })
+    })
+  }
+
+  it('reaped while asleep, then respawned by the daemon: still Terminal view, and the PTY id is never a view key', async () => {
+    await openInTerminalView()
+    await act(async () => {
+      h.sessionHandlers.current!.onRemoved!({ agent_name: 'proj-1', workspace_path: '/ws', session_id: 'sess-1' })
+    })
+    await waitFor(() => expect(screen.queryByText('Chat session ended')).not.toBeNull())
+    await respawned('sess-woken')
+    await waitFor(() => expect(screen.getByTestId('terminal-pane').getAttribute('data-sessionid')).toBe('sess-woken'))
+    await settle()
+    expect(viewNow()).toBe('terminal')
+    expect(localStorage.getItem(sessionViewTabStorageKey('local', 'sess-woken'))).toBeNull()
+    expect(localStorage.getItem(sessionViewTabStorageKey('local', 'claude-1'))).toBe('terminal')
+  })
+
+  it('the removal missed while the socket was down (attached, a new session arrives): still Terminal view', async () => {
+    await openInTerminalView()
+    await respawned('sess-after-wake')
+    await waitFor(() => expect(screen.getByTestId('terminal-pane').getAttribute('data-sessionid')).toBe('sess-after-wake'))
+    await settle()
+    expect(viewNow()).toBe('terminal')
+    expect(localStorage.getItem(sessionViewTabStorageKey('local', 'sess-after-wake'))).toBeNull()
+  })
+
+  it('the server names the respawned conversation (one this client never showed): adopted, the view stays', async () => {
+    h.daemonCliGet.mockImplementation(async (route: string, params?: unknown) => {
+      if (route === 'sessions/list-for-workspace') {
+        return [{ kind: 'canonical', handle: 'sales', agentName: 'proj-1', sessionId: 'sess-2', conversationId: 'claude-2' }]
+      }
+      return baseGet!(route, params)
+    })
+    await openInTerminalView()
+    await respawned('sess-2')
+    await waitFor(() => expect(localStorage.getItem(sessionViewTabStorageKey('local', 'claude-2'))).toBe('terminal'))
+    expect(viewNow()).toBe('terminal')
+    expect(localStorage.getItem(sessionViewTabStorageKey('local', 'sess-2'))).toBeNull()
+  })
+
+  it('an older server that names no conversation for it: the one shown stays, and so does the view', async () => {
+    // The suite's list has no sessionId/conversationId (an older server's shape).
+    await openInTerminalView()
+    await respawned('sess-3')
+    await waitFor(() =>
+      expect(h.daemonCliGet.mock.calls.some((c) => c[0] === 'sessions/list-for-workspace')).toBe(true),
+    )
+    await settle()
+    expect(viewNow()).toBe('terminal')
+    expect(localStorage.getItem(sessionViewTabStorageKey('local', 'sess-3'))).toBeNull()
+  })
+
+  it('a reload with no restored conversation, the agent asleep: the Thread view chosen before, and the agent is not woken', async () => {
+    // Before the reload the person used Thread view for this agent.
+    localStorage.setItem(sessionViewTabStorageKey('local', 'claude-1'), 'thread')
+    const first = renderInRoom(sleptRoom, <AgentChatPane agentName="agent" projectPath="/ws" />)
+    await waitAttached()
+    expect(viewNow()).toBe('thread')
+    first.unmount()
+
+    // Reload after sleep: reaped meanwhile, the layout carries no conversation.
+    h.alive.value = false
+    h.daemonCliPost.mockClear()
+    renderInRoom(sleptRoom, <AgentChatPane agentName="agent" projectPath="/ws" />)
+    await waitFor(() => expect(screen.getByTestId('terminal-pane').textContent).toContain(ASLEEP_LABEL))
+    await settle()
+    expect(viewNow()).toBe('thread')
+    // Split view (the default) shows the terminal, which would have started it.
+    expect(ensureBodies()).toHaveLength(0)
+  })
+})

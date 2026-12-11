@@ -6,11 +6,14 @@ import {
   type SessionSplitSides,
   type SessionViewTab,
   type SplitPaneView,
+  hasRememberedSessionView,
   readSessionTerminalRevealed,
   resolveSessionView,
+  sessionViewPaneStorageKey,
   sessionViewSplitStorageKey,
   sessionViewTabStorageKey,
   sessionViewTerminalStorageKey,
+  writeSessionPaneView,
   writeSessionSplitSides,
   writeSessionTerminalRevealed,
   writeSessionViewTab,
@@ -76,12 +79,23 @@ export function sessionViewHostKey(
  *  of reading that conversation's memory: one click on the terminal opens
  *  it and it stays open through the wake. Off for a deliberate change of
  *  conversation (the session dropdown), which reads its own memory. A view
- *  nobody touched still reads the new key's memory, as before. */
+ *  nobody touched still reads the new key's memory when it has one; a new
+ *  key this client has never shown keeps what is on screen too, rather
+ *  than opening in the "New agents open in" default: the same pane didn't
+ *  become a new agent because the daemon named another conversation (a
+ *  respawn, a resume of a newer one, a wake after sleep).
+ *
+ *  `paneKey`: the agent whose pane this is (the pinned Chat's project id).
+ *  Its last shown view is remembered per server and read while the
+ *  conversation isn't known yet (a reload or a wake, before or without the
+ *  ensure's answer) and for a conversation this client has no memory of,
+ *  so the server not naming a conversation never resets the view the
+ *  person chose. */
 export function useSessionViewTab(
   sessionKey: string | null,
   scope: Pick<ServerScope, 'isPrimary' | 'hostKey'>,
   pinnedProjectId?: string | null,
-  opts?: { carryOnRekey?: boolean },
+  opts?: { carryOnRekey?: boolean; paneKey?: string | null },
 ): SessionViewChoice {
   // Subscribed so the primary room re-reads after a server switch (Home M1).
   const windowHostKey = useConnectHostStore((s) => homeHostKey(s.activeHost))
@@ -89,14 +103,15 @@ export function useSessionViewTab(
   const storageKey = sessionKey ? sessionViewTabStorageKey(hostKey, sessionKey) : null
   const splitKey = sessionKey ? sessionViewSplitStorageKey(hostKey, sessionKey) : null
   const terminalKey = sessionKey ? sessionViewTerminalStorageKey(hostKey, sessionKey) : null
+  const paneKey = opts?.paneKey ? sessionViewPaneStorageKey(hostKey, opts.paneKey) : null
   // A conversation this client has never shown opens in the
   // "New agents open in" choice (Settings → Workspaces / Agents → Workspace settings); one with
   // a remembered view keeps it.
   const [viewTab, setViewTabState] = useState<SessionViewTab>(
-    () => resolveSessionView(storageKey, splitKey).tab,
+    () => resolveSessionView(storageKey, splitKey, paneKey).tab,
   )
   const [sides, setSides] = useState<SessionSplitSides>(
-    () => resolveSessionView(storageKey, splitKey).sides,
+    () => resolveSessionView(storageKey, splitKey, paneKey).sides,
   )
 
   // The person changed the view in this pane (see `carryOnRekey`).
@@ -120,8 +135,14 @@ export function useSessionViewTab(
     panel: null,
   }))
   if (revealMemo.key !== terminalKey) {
-    // Same server, same pane, a view the person set: it stays on screen.
-    const carry = opts?.carryOnRekey === true && touchedRef.current && lastHostRef.current === hostKey && terminalKey !== null
+    // Same server, same pane, and a view the person set or a conversation
+    // this client has never shown: what is on screen stays (never the "New
+    // agents open in" default for a pane that already showed a view).
+    const carry =
+      opts?.carryOnRekey === true &&
+      lastHostRef.current === hostKey &&
+      terminalKey !== null &&
+      (touchedRef.current || !hasRememberedSessionView(storageKey))
     carryPendingRef.current = carry
     lastHostRef.current = hostKey
     setRevealMemo({ key: terminalKey, revealed: carry ? revealMemo.revealed : readSessionTerminalRevealed(terminalKey) })
@@ -141,7 +162,7 @@ export function useSessionViewTab(
       if (terminalKey) writeSessionTerminalRevealed(terminalKey, revealedRef.current)
       return
     }
-    const resolved = resolveSessionView(storageKey, splitKey)
+    const resolved = resolveSessionView(storageKey, splitKey, paneKey)
     setViewTabState(resolved.tab)
     setSides(resolved.sides)
     // Remember the first view so a later change to the setting does not
@@ -153,6 +174,16 @@ export function useSessionViewTab(
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storageKey, splitKey])
+
+  // The agent's pane memory follows what is shown for a known conversation,
+  // or what the person picked before one was named. A view shown while the
+  // conversation is unknown and untouched (read from this memory, or the
+  // default) is never written back over it.
+  useEffect(() => {
+    if (!paneKey) return
+    if (!storageKey && !touchedRef.current) return
+    writeSessionPaneView(paneKey, viewTab, sides)
+  }, [paneKey, storageKey, viewTab, sides])
 
   // An opener asked for this workspace's Chat in a set view (Kessel opens in
   // the Thread). Declared after the read above, so in the commit where the

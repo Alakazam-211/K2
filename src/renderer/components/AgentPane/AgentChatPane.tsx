@@ -972,6 +972,9 @@ function AgentChatTerminalDaemon({ agentName, projectId, projectPath, restoredSe
     // ensure's answer) or changes under this pane (a respawn): a view the
     // person set here stays on screen. A dropdown switch reads its own.
     carryOnRekey: !switchingConversationRef.current,
+    // Before the conversation is known (a reload, a wake) and for one this
+    // client never showed, the agent's last view here, not the default.
+    paneKey: projectId,
   })
   // The view shows the terminal: Terminal view, a Split with a terminal side,
   // or Thread view's peek. Only then does opening the agent start its session.
@@ -1226,6 +1229,37 @@ function AgentChatTerminalDaemon({ agentName, projectId, projectPath, restoredSe
     void ensure(false)
   }, [terminalWanted, phase.kind, ensure])
 
+  // The conversation a session the daemon started on its own resumes, from
+  // the workspace's live sessions (`conversationId`). Adopted only while
+  // that session is still the one shown; missing (an older server, a
+  // harness that names none yet) or failed: the conversation shown stays.
+  const adoptConversationOf = useCallback(
+    async (sessionId: string): Promise<void> => {
+      let conversationId = ''
+      try {
+        const rows = await daemonCliGet<Array<{ agentName?: string; sessionId?: string; conversationId?: string }>>(
+          room.scope,
+          'sessions/list-for-workspace',
+          { path: projectPath },
+        )
+        const row = Array.isArray(rows)
+          ? rows.find((r) => r.sessionId === sessionId && r.agentName === projectId)
+          : undefined
+        conversationId = row?.conversationId?.trim() ?? ''
+      } catch (err) {
+        console.warn('[AgentChatPane] could not read the respawned session\'s conversation; keeping the one shown:', err)
+        return
+      }
+      if (!conversationId || attachedSessionIdRef.current !== sessionId) return
+      setPhase((prev) =>
+        prev.kind === 'ready' && prev.sessionId === sessionId && prev.canonicalSessionId !== conversationId
+          ? { ...prev, canonicalSessionId: conversationId }
+          : prev,
+      )
+    },
+    [room.scope, projectPath, projectId],
+  )
+
   // Subscribe to the daemon's session lifecycle for THIS workspace.
   //   SessionAdded(agent_name === projectId) → re-attach (daemon respawned
   //     on refresh / switch / k2 msg find-or-spawn).
@@ -1256,13 +1290,22 @@ function AgentChatTerminalDaemon({ agentName, projectId, projectPath, restoredSe
         setPhase({
           kind: 'ready',
           sessionId: event.session_id,
-          // Woken from asleep: the conversation shown stays the one shown
-          // (its remembered view with it); the PTY id is not a conversation.
-          // A PTY id is not a conversation: never a view memory key.
-          canonicalSessionId: held ?? (keepShown ? (lastOverlayConvRef.current ?? '') : event.session_id),
+          // The conversation shown stays the one shown (its remembered view
+          // with it) until the daemon names the new session's: a PTY id is
+          // not a conversation, never a view memory key. A respawn the
+          // daemon made while this pane was attached or idle (a wake after
+          // sleep: reaped, then a heartbeat or message started it again)
+          // used to key the view by the PTY id, which no view was ever
+          // remembered for, so the pane fell to the "New agents open in"
+          // default (Split view) and saved it there.
+          canonicalSessionId: held ?? lastOverlayConvRef.current ?? '',
         })
         if (wasAsleep) setWokeWhileAsleep(true)
         if (attached) setAttachNonce((n) => n + 1)
+        // Not ours (no ensure is answering for it): ask which conversation
+        // the new session resumes. A server that doesn't say keeps the one
+        // shown.
+        if (!held && !keepShown) void adoptConversationOf(event.session_id)
       },
       onRemoved: (event) => {
         if (event.agent_name !== projectId) return
@@ -1801,7 +1844,7 @@ function AgentChatTerminalLegacy({ agentName, projectId, projectPath, restoredSe
     threadPanel,
     setThreadPanel,
     openTerminal,
-  } = useSessionViewTab(overlayConv, room.scope, projectId)
+  } = useSessionViewTab(overlayConv, room.scope, projectId, { paneKey: projectId })
   // Split view's Thread column floats the picture and name, search and the
   // workspace's bell (SplitColumnFloats).
   const splitBell = useMemo(() => (projectId ? <ThreadFloatBell projectId={projectId} /> : null), [projectId])

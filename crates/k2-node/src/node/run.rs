@@ -3203,6 +3203,12 @@ pub fn disk_usage(root: &Path) -> u64 {
 /// whose root does that counts as over its share (security review B, F1:
 /// data hidden below the caps went uncounted).
 pub fn disk_usage_walk(root: &Path) -> (u64, bool) {
+    disk_usage_walk_max(root, WALK_MAX_ENTRIES)
+}
+
+/// [`disk_usage_walk`] with its entry cap given (the slot code's, which
+/// tests shrink).
+pub(super) fn disk_usage_walk_max(root: &Path, max_entries: u64) -> (u64, bool) {
     use std::os::unix::fs::MetadataExt;
     let mut total = 0u64;
     let mut seen = 0u64;
@@ -3212,7 +3218,7 @@ pub fn disk_usage_walk(root: &Path) -> (u64, bool) {
         let Ok(m) = std::fs::symlink_metadata(&p) else { continue };
         total = total.saturating_add(m.blocks() * 512);
         seen += 1;
-        if seen > WALK_MAX_ENTRIES {
+        if seen > max_entries {
             capped = true;
             break;
         }
@@ -3229,7 +3235,7 @@ pub fn disk_usage_walk(root: &Path) -> (u64, bool) {
     (total, capped)
 }
 
-const WALK_MAX_ENTRIES: u64 = 2_000_000;
+pub(crate) const WALK_MAX_ENTRIES: u64 = 2_000_000;
 pub(super) const WALK_MAX_DEPTH: u32 = 256;
 
 #[cfg(test)]

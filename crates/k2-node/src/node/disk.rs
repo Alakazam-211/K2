@@ -17,7 +17,13 @@
 //!     never handed to a job. The slot the job leased goes first when it
 //!     alone is over (the job builds cold), then idle slots until all
 //!     together fit; if they still don't (the rest is held by running
-//!     jobs), the leased slot goes too.
+//!     jobs), the leased slot goes too. Then the headroom rule: a job may
+//!     grow the slot by as much as its last 4 jobs did, and at least a
+//!     quarter of the budget ([`expected_growth`]); when the slot's size
+//!     plus that would pass [`HEADROOM_PERCENT`] of the budget, the slot
+//!     goes too and the job builds cold. (A job that began with
+//!     `cargo update` once grew a slot under the cap past the whole
+//!     budget in one run, and was stopped.)
 //!   - **While a job runs** ([`Node::busy_slot_pass`], every `disk_poll`
 //!     with the guard pass): a held slot is measured too. Past the whole
 //!     disk budget (a hard ceiling: one slot never takes everything the
@@ -34,14 +40,20 @@
 //!     then idle slots least recently used first.
 //!
 //!   Measuring a big slot is a walk of its tree (the V74 walk, at most
-//!   2 million entries). A held slot is walked again after 20 times its
+//!   2 million entries). A walk that stops at that cap counts only part
+//!   of the slot, so the slot counts as over the cap: evicted at job
+//!   start and at job end (the stop at the budget still compares the
+//!   bytes counted). A held slot is walked again after 20 times its
 //!   last walk took (at least 60 s, at most 10 min: at most 5% of one
 //!   thread), and sooner when free disk has dropped since by more than
 //!   the slot's room left under the budget. Each slot has a node-only
 //!   `.target-<n>.k2meta` beside it ([`SlotMeta`]): the server's slot,
 //!   the workspace and job that last used it, when, and its size as
 //!   measured when that job ended (after a restart it stands in for a
-//!   walk of an idle slot).
+//!   walk of an idle slot), and how much each of its last 4 jobs grew
+//!   it (its size at the end, or the most a walk saw while it ran if
+//!   more, less its size at the start). The list outlives an eviction
+//!   at job start.
 //!   Sizes in the node's log are GiB, like the budget.
 //! - **The guard pass** ([`Node::disk_guard_pass`], every `disk_poll`):
 //!   under the floor plus [`RECLAIM_MARGIN`] it reclaims (leftover
@@ -89,11 +101,45 @@ const EVICTED_PREFIX: &str = ".evicted-";
 pub struct SlotUse {
     pub bytes: u64,
     pub used_at: i64,
+    /// The walk stopped at its entry cap: `bytes` is a floor, and the
+    /// slot counts as over the warm cap.
+    pub capped: bool,
 }
 
 /// All warm target slots together may hold at most half the disk budget.
 pub fn warm_cap(policy: &crate::config::Policy) -> u64 {
     policy.disk_budget_bytes / 2
+}
+
+/// At job start a slot goes when its size plus the growth expected of
+/// a job would pass this much of the node's disk budget.
+pub const HEADROOM_PERCENT: u64 = 90;
+/// How many of a slot's last jobs' growths its meta keeps.
+pub const GROWTH_KEPT: usize = 4;
+
+/// What a job may add to a slot: the most its last jobs did, and at
+/// least a quarter of the budget.
+pub fn expected_growth(growth: &[u64], budget: u64) -> u64 {
+    growth.iter().copied().max().unwrap_or(0).max(budget / 4)
+}
+
+/// Would `bytes` plus `expected` pass [`HEADROOM_PERCENT`] of `budget`?
+pub fn past_headroom(bytes: u64, expected: u64, budget: u64) -> bool {
+    budget > 0 && (bytes as u128 + expected as u128) * 100 > (budget as u128) * (HEADROOM_PERCENT as u128)
+}
+
+/// The job-log line when the headroom rule cleans slot `n`.
+pub fn headroom_detail(n: u32, bytes: u64, growth: &[u64], budget: u64) -> String {
+    let most = growth.iter().copied().max().unwrap_or(0);
+    let why = if most >= budget / 4 { format!("its recent jobs grew it by up to {}", gib(most)) } else { format!("a job may grow it by {}, a quarter of the budget", gib(budget / 4)) };
+    format!("warm slot {n} cleaned before this job: {} → 0, a cold build ({why}, and that would pass {HEADROOM_PERCENT}% of the node's disk budget of {})", gib(bytes), gib(budget))
+}
+
+/// Keep `g` as the newest of a slot's last [`GROWTH_KEPT`] growths.
+fn push_growth(list: &mut Vec<u64>, g: u64) {
+    list.push(g);
+    let extra = list.len().saturating_sub(GROWTH_KEPT);
+    list.drain(..extra);
 }
 
 /// `failed / disk_budget`: the job's warm slot grew past the node's whole
@@ -130,6 +176,8 @@ pub struct Measured {
     pub bytes: u64,
     /// The node's free disk when it was walked.
     pub free: u64,
+    /// The walk stopped at its entry cap (`bytes` is a floor).
+    pub capped: bool,
 }
 
 /// Is a held slot due a walk? Never walked yet, its gap is up, or free
@@ -153,8 +201,12 @@ pub struct Held {
     pub job: String,
     pub generation: u32,
     pub measured: Option<Measured>,
-    /// Walked over the warm cap (said once in the node's log; the slot is
-    /// evicted when the job ends).
+    /// The slot's size when the job started (what it inherited).
+    pub start_bytes: u64,
+    /// The most a walk measured while the job ran.
+    pub peak_bytes: u64,
+    /// Walked over the warm cap, or too big to measure (said once in the
+    /// node's log; the slot is evicted when the job ends).
     pub over_cap: bool,
     /// Stopped for [`DISK_BUDGET`]: the detail for its row.
     pub stopped: Option<String>,
@@ -162,6 +214,12 @@ pub struct Held {
     pub near_said: bool,
     /// That warning, until the job's runner takes it into its log.
     pub near: Option<String>,
+}
+
+impl Held {
+    fn new(slot: Slot, job: &str, generation: u32, start_bytes: u64) -> Held {
+        Held { slot, job: job.to_string(), generation, measured: None, start_bytes, peak_bytes: 0, over_cap: false, stopped: None, near_said: false, near: None }
+    }
 }
 
 /// A held slot this far into the node's whole disk budget gets one warning
@@ -200,6 +258,10 @@ pub struct SlotMeta {
     pub used_at: i64,
     /// Last measured size (0 until one is).
     pub bytes: u64,
+    /// How much each of its last [`GROWTH_KEPT`] jobs grew it, oldest
+    /// first (absent from metas written before 0.47.5).
+    #[serde(default)]
+    pub growth: Vec<u64>,
 }
 
 fn slot_meta_path(project: &Path, n: u32) -> PathBuf {
@@ -418,9 +480,11 @@ pub(crate) fn parse_live_units(text: &str) -> Vec<String> {
     out
 }
 
-/// Bytes on disk under `p` (allocated blocks, no link followed).
-fn bytes_of(p: &Path) -> u64 {
-    super::run::disk_usage(p)
+/// Bytes on disk under a slot (allocated blocks, no link followed), and
+/// whether the walk stopped at its caps (`max` entries): then the bytes
+/// are a floor.
+fn bytes_of(p: &Path, max: u64) -> (u64, bool) {
+    super::run::disk_usage_walk_max(p, max)
 }
 
 /// A dir's change time in node-clock seconds (0 when unknown): the last
@@ -499,20 +563,24 @@ impl Node {
     /// under [`warm_cap`] (this one first when it alone is over). `held`
     /// is what [`Self::busy_slot_pass`] saw while the job ran: a slot it
     /// already walked over the cap isn't walked again (it goes anyway).
+    /// The meta records how much the job grew the slot.
     pub(crate) async fn after_slot_use(self: &Arc<Self>, dir: &Path, held: Option<Held>) {
-        let known_over = held.filter(|h| h.over_cap).and_then(|h| h.measured).map(|m| m.bytes);
-        let bytes = match known_over {
+        let known_over = held.as_ref().filter(|h| h.over_cap).and_then(|h| h.measured).map(|m| (m.bytes, m.capped));
+        let (bytes, capped) = match known_over {
             Some(b) => b,
             None => {
-                let d = dir.to_path_buf();
-                tokio::task::spawn_blocking(move || bytes_of(&d)).await.unwrap_or(0)
+                let (d, max) = (dir.to_path_buf(), self.opts.slot_walk_max);
+                tokio::task::spawn_blocking(move || bytes_of(&d, max)).await.unwrap_or((0, false))
             }
         };
         let now = self.now();
-        self.slot_use.lock().unwrap().insert(dir.to_path_buf(), SlotUse { bytes, used_at: now });
+        self.slot_use.lock().unwrap().insert(dir.to_path_buf(), SlotUse { bytes, used_at: now, capped });
         if let Some((project, n)) = slot_of_dir(dir) {
             if let Some(mut m) = read_slot_meta(&project, n) {
                 (m.bytes, m.used_at) = (bytes, now);
+                if let Some(h) = &held {
+                    push_growth(&mut m.growth, bytes.max(h.peak_bytes).saturating_sub(h.start_bytes));
+                }
                 write_slot_meta(&project, n, &m);
             }
         }
@@ -522,16 +590,29 @@ impl Node {
     /// Rule 1 (module doc): before a job builds in the warm slot it
     /// leased. A slot over [`warm_cap`] is evicted (the job gets it
     /// empty, `cold`); idle slots go until all fit; if they still don't,
-    /// the leased one goes too. Then the slot's meta names this job.
-    /// Returns the lines for the job's log.
+    /// the leased one goes too. A slot too big to measure goes too, and
+    /// one without headroom for this job's expected growth. Then the
+    /// slot's meta names this job. Returns the lines for the job's log.
     pub(crate) async fn fit_leased_slot(self: &Arc<Self>, t: &Tenant, l: &mut Lease, job: &str, generation: u32, workspace: &str) -> Vec<String> {
         let Some(n) = l.slot else { return vec![] };
         let Some((project, _)) = slot_of_dir(&l.dir) else { return vec![] };
-        let cap = warm_cap(&self.local.lock().unwrap().policy);
-        let bytes = self.slot_size(&l.dir).await.bytes;
+        let (budget, cap) = {
+            let local = self.local.lock().unwrap();
+            (local.policy.disk_budget_bytes, warm_cap(&local.policy))
+        };
+        let size = self.slot_size(&l.dir).await;
+        let bytes = size.bytes;
+        // An eviction removes the meta: the growth list carries over.
+        let growth = read_slot_meta(&project, n).map(|m| m.growth).unwrap_or_default();
         let mut lines = Vec::new();
         let mut gone = false;
-        if bytes > cap {
+        if size.capped {
+            gone = self.evict_leased_slot(t.slot, &project, n, &l.dir).await;
+            if gone {
+                crate::nlog!("warm slot {} evicted before job {job} (slot {}): too big to measure ({} counted before the walk's cap)", l.dir.display(), t.slot, gib(bytes));
+                lines.push(format!("warm slot {n} was too big to measure (over 2 million files): cleaned before this job, a cold build"));
+            }
+        } else if bytes > cap {
             gone = self.evict_leased_slot(t.slot, &project, n, &l.dir).await;
             if gone {
                 crate::nlog!("warm slot {} evicted before job {job} (slot {}): {}, over the warm cap of {}", l.dir.display(), t.slot, gib(bytes), gib(cap));
@@ -548,12 +629,21 @@ impl Node {
                 }
             }
         }
+        // Headroom: room for what this slot's jobs have grown it by.
+        let expected = expected_growth(&growth, budget);
+        if !gone && bytes > 0 && past_headroom(bytes, expected, budget) {
+            gone = self.evict_leased_slot(t.slot, &project, n, &l.dir).await;
+            if gone {
+                crate::nlog!("warm slot {} evicted before job {job} (slot {}): {} plus {} expected growth would pass {HEADROOM_PERCENT}% of the disk budget of {}", l.dir.display(), t.slot, gib(bytes), gib(expected), gib(budget));
+                lines.push(headroom_detail(n, bytes, &growth, budget));
+            }
+        }
         if gone {
             l.warmth = "cold";
         }
         let kept = if gone { 0 } else { bytes };
-        write_slot_meta(&project, n, &SlotMeta { server_slot: t.slot, workspace: workspace.to_string(), job: job.to_string(), generation, used_at: self.now(), bytes: kept });
-        self.slot_holds.lock().unwrap().insert(l.dir.clone(), Held { slot: t.slot, job: job.to_string(), generation, measured: None, over_cap: false, stopped: None, near_said: false, near: None });
+        write_slot_meta(&project, n, &SlotMeta { server_slot: t.slot, workspace: workspace.to_string(), job: job.to_string(), generation, used_at: self.now(), bytes: kept, growth });
+        self.slot_holds.lock().unwrap().insert(l.dir.clone(), Held::new(t.slot, job, generation, kept));
         lines
     }
 
@@ -589,8 +679,10 @@ impl Node {
     }
 
     /// An adopted job holds its slot again (update continuity).
+    /// Its size at its start is still in the slot's meta.
     pub(crate) fn rehold_slot(&self, dir: PathBuf, server: Slot, job: &str, generation: u32) {
-        self.slot_holds.lock().unwrap().insert(dir, Held { slot: server, job: job.to_string(), generation, measured: None, over_cap: false, stopped: None, near_said: false, near: None });
+        let start = slot_of_dir(&dir).and_then(|(project, n)| read_slot_meta(&project, n)).map(|m| m.bytes).unwrap_or(0);
+        self.slot_holds.lock().unwrap().insert(dir, Held::new(server, job, generation, start));
     }
 
     /// The disk warning for this job's log, once ([`NEAR_BUDGET_PERCENT`]):
@@ -623,10 +715,10 @@ impl Node {
         let due: Vec<PathBuf> = self.slot_holds.lock().unwrap().iter().filter(|(_, h)| h.stopped.is_none() && measure_due(h.measured.as_ref(), now, free, budget)).map(|(d, _)| d.clone()).collect();
         let mut out = Vec::new();
         for dir in due {
-            let d = dir.clone();
-            let Ok((bytes, took)) = tokio::task::spawn_blocking(move || {
+            let (d, max) = (dir.clone(), self.opts.slot_walk_max);
+            let Ok(((bytes, capped), took)) = tokio::task::spawn_blocking(move || {
                 let t0 = Instant::now();
-                (bytes_of(&d), t0.elapsed())
+                (bytes_of(&d, max), t0.elapsed())
             })
             .await
             else {
@@ -636,9 +728,12 @@ impl Node {
                 let mut holds = self.slot_holds.lock().unwrap();
                 // The job ended while its slot was walked.
                 let Some(h) = holds.get_mut(&dir) else { continue };
-                h.measured = Some(Measured { at: Instant::now(), took, bytes, free });
-                let newly = bytes > cap && !h.over_cap;
-                h.over_cap |= bytes > cap;
+                h.measured = Some(Measured { at: Instant::now(), took, bytes, free, capped });
+                h.peak_bytes = h.peak_bytes.max(bytes);
+                // Too big to measure counts as over the cap.
+                let over = bytes > cap || capped;
+                let newly = over && !h.over_cap;
+                h.over_cap |= over;
                 if near_budget(bytes, budget) && !h.near_said {
                     h.near_said = true;
                     h.near = Some(near_budget_detail(bytes, budget));
@@ -665,7 +760,8 @@ impl Node {
                     out.push((server, job));
                 }
             } else if newly_over {
-                crate::nlog!("warm slot {}: {}, over the warm cap of {} (budget {}): job {job} (slot {server}) runs on; the slot is evicted when it ends", dir.display(), gib(bytes), gib(cap), gib(budget));
+                let more = if capped { " or more (too big to measure)" } else { "" };
+                crate::nlog!("warm slot {}: {}{more}, over the warm cap of {} (budget {}): job {job} (slot {server}) runs on; the slot is evicted when it ends", dir.display(), gib(bytes), gib(cap), gib(budget));
             }
         }
         out
@@ -681,15 +777,17 @@ impl Node {
         let uses = self.slot_use.lock().unwrap().clone();
         let mut total: u64 = uses.iter().filter(|(d, _)| d.exists()).map(|(_, u)| u.bytes).sum();
         let mut order: Vec<&Idle> = idle.iter().collect();
-        // Over the cap alone first, then oldest use first.
+        // Over the cap alone (or too big to measure) first, then oldest
+        // use first.
+        let over = |u: &SlotUse| u.bytes > cap || u.capped;
         order.sort_by_key(|s| {
             let u = uses.get(&s.dir).copied().unwrap_or_default();
-            (u.bytes <= cap, u.used_at)
+            (!over(&u), u.used_at)
         });
         let mut out = Vec::new();
         for s in order {
             let u = uses.get(&s.dir).copied().unwrap_or_default();
-            if total <= cap && u.bytes <= cap {
+            if total <= cap && !over(&u) {
                 continue;
             }
             if self.evict_slot(s).await {
@@ -720,11 +818,11 @@ impl Node {
         }
         let meta = slot_of_dir(dir).and_then(|(project, n)| read_slot_meta(&project, n)).filter(|m| m.bytes > 0);
         let u = match meta {
-            Some(m) => SlotUse { bytes: m.bytes, used_at: m.used_at },
+            Some(m) => SlotUse { bytes: m.bytes, used_at: m.used_at, capped: false },
             None => {
-                let d = dir.to_path_buf();
-                let bytes = tokio::task::spawn_blocking(move || bytes_of(&d)).await.unwrap_or(0);
-                SlotUse { bytes, used_at: mtime_secs(dir) }
+                let (d, max) = (dir.to_path_buf(), self.opts.slot_walk_max);
+                let (bytes, capped) = tokio::task::spawn_blocking(move || bytes_of(&d, max)).await.unwrap_or((0, false));
+                SlotUse { bytes, used_at: mtime_secs(dir), capped }
             }
         };
         self.slot_use.lock().unwrap().insert(dir.to_path_buf(), u);
@@ -1153,6 +1251,10 @@ mod tests {
     }
 
     async fn node(tag: &str, policy: &str, free: Arc<AtomicU64>) -> (Arc<Node>, Layout) {
+        node_with(tag, policy, free, |_| {}).await
+    }
+
+    async fn node_with(tag: &str, policy: &str, free: Arc<AtomicU64>, tweak: impl FnOnce(&mut super::super::NodeOptions)) -> (Arc<Node>, Layout) {
         let d = crate::util::temp_dir(tag);
         let layout = Layout::new(d.join("home"), d.join("cfg"));
         layout.ensure().unwrap();
@@ -1171,6 +1273,7 @@ mod tests {
         o.disk_poll = Duration::from_millis(50);
         o.disk_free = Some(Arc::new(move || free.load(Ordering::SeqCst)));
         o.facts = Some(crate::config::MachineFacts { cores: 8, mem_bytes: 32 << 30, disk_total_bytes: 1 << 40, has_battery: false, is_macos: cfg!(target_os = "macos") });
+        tweak(&mut o);
         (Node::open(o).await.unwrap(), layout)
     }
 
@@ -1251,8 +1354,8 @@ mod tests {
         put(&pc.join("target-2/debug/app"), 64 << 10);
         // Sizes as a job end would have measured them (real bytes would be
         // 100 GB of files).
-        n.slot_use.lock().unwrap().insert(pc.join("target-1"), SlotUse { bytes: 100 * GIB, used_at: 10 });
-        n.slot_use.lock().unwrap().insert(pc.join("target-2"), SlotUse { bytes: 10 * GIB, used_at: 5 });
+        n.slot_use.lock().unwrap().insert(pc.join("target-1"), SlotUse { bytes: 100 * GIB, used_at: 10, capped: false });
+        n.slot_use.lock().unwrap().insert(pc.join("target-2"), SlotUse { bytes: 10 * GIB, used_at: 5, capped: false });
         // Default budget 150 GB → cap 75 GB: target-1 (100 GB) alone is over.
         let gone = n.trim_warm_slots().await;
         assert_eq!(gone.iter().map(|(d, _)| d.clone()).collect::<Vec<_>>(), vec![pc.join("target-1")]);
@@ -1260,12 +1363,12 @@ mod tests {
         assert!(std::fs::read_dir(&pc).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with(EVICTED_PREFIX)), "no leftovers");
         // Together over the cap: the least recently used goes first.
         put(&pc.join("target-3/debug/app"), 64 << 10);
-        n.slot_use.lock().unwrap().insert(pc.join("target-3"), SlotUse { bytes: 70 * GIB, used_at: 20 });
+        n.slot_use.lock().unwrap().insert(pc.join("target-3"), SlotUse { bytes: 70 * GIB, used_at: 20, capped: false });
         let gone = n.trim_warm_slots().await;
         assert_eq!(gone.iter().map(|(d, _)| d.clone()).collect::<Vec<_>>(), vec![pc.join("target-2")], "80 GB > 75: the older slot goes");
         assert!(pc.join("target-3").exists());
         // A busy slot is never evicted.
-        n.slot_use.lock().unwrap().insert(pc.join("target-3"), SlotUse { bytes: 200 * GIB, used_at: 20 });
+        n.slot_use.lock().unwrap().insert(pc.join("target-3"), SlotUse { bytes: 200 * GIB, used_at: 20, capped: false });
         let leases: Vec<_> = (1..=3).map(|_| n.slots.lock().unwrap().lease(&pc, "pk1", 3, "c", layout.job_dir("x", 1).join("target"))).collect();
         assert!(leases.iter().any(|l| l.slot == Some(3)), "{leases:?}");
         assert!(n.trim_warm_slots().await.is_empty(), "held by a job");
@@ -1457,10 +1560,10 @@ mod tests {
         super::super::job_cache::write_meta(&t1.paths.job_cache_ws(&ws), "old", &super::super::job_cache::Meta { uid: None, used_at: 15, bytes: 3 << 20 }).unwrap();
         for (d, used_at) in [(c1.join("pa/target-1"), 10), (c1.join("pc/target-1"), 900), (c1.join("pd/target-1"), 1)] {
             let bytes = if d.ends_with("pa/target-1") { 3 << 20 } else { 1 << 20 };
-            n.slot_use.lock().unwrap().insert(d, SlotUse { bytes, used_at });
+            n.slot_use.lock().unwrap().insert(d, SlotUse { bytes, used_at, capped: false });
         }
         // Another tenant's slot is the coldest on the node: still not ours.
-        n.slot_use.lock().unwrap().insert(layout.tenant(2).cache().join("pa/target-1"), SlotUse { bytes: 3 << 20, used_at: 0 });
+        n.slot_use.lock().unwrap().insert(layout.tenant(2).cache().join("pa/target-1"), SlotUse { bytes: 3 << 20, used_at: 0, capped: false });
         n.slots.lock().unwrap().mark_busy("pd", 1);
         // Share 4 MiB ("1 GB" = 4 MiB): 8 MiB held, the two coldest go.
         let budget = |gb: u32| u64::from(gb) << 22;
@@ -1817,7 +1920,7 @@ mod tests {
         let now = Instant::now();
         let later = |s: u64| now + Duration::from_secs(s);
         assert!(measure_due(None, now, 0, 200 * GIB), "never walked: now");
-        let m = Measured { at: now, took: Duration::from_secs(2), bytes: 150 * GIB, free: 300 * GIB };
+        let m = Measured { at: now, took: Duration::from_secs(2), bytes: 150 * GIB, free: 300 * GIB, capped: false };
         assert!(!measure_due(Some(&m), later(30), 300 * GIB, 200 * GIB), "inside its gap");
         assert!(measure_due(Some(&m), later(60), 300 * GIB, 200 * GIB), "its gap is up");
         // 60 GiB gone from the disk, 50 GiB of room left under the budget.
@@ -1872,7 +1975,7 @@ mod tests {
         // (c) Together over and the rest is in use: the leased slot goes.
         let pc4 = layout.project_cache("pk4");
         put(&pc4.join("target-1/x"), 3 * MIB);
-        n.slot_use.lock().unwrap().insert(pc4.join("target-1"), SlotUse { bytes: 3 << 20, used_at: 0 });
+        n.slot_use.lock().unwrap().insert(pc4.join("target-1"), SlotUse { bytes: 3 << 20, used_at: 0, capped: false });
         n.slots.lock().unwrap().mark_busy("pk4", 1);
         let mut l = n.slots.lock().unwrap().lease(&pc2, "pk2", 1, "c", private.clone());
         let lines = n.fit_leased_slot(&owner, &mut l, "j3", 1, "w1").await;
@@ -1887,7 +1990,7 @@ mod tests {
         n.unhold_slot(&l.dir);
         let pc5 = layout.project_cache("pk5");
         put(&pc5.join("target-1/x"), 1024);
-        write_slot_meta(&pc5, 1, &SlotMeta { server_slot: 0, workspace: "w0".into(), job: "j0".into(), generation: 1, used_at: 5, bytes: 6 << 20 });
+        write_slot_meta(&pc5, 1, &SlotMeta { server_slot: 0, workspace: "w0".into(), job: "j0".into(), generation: 1, used_at: 5, bytes: 6 << 20, growth: vec![] });
         let mut l = n.slots.lock().unwrap().lease(&pc5, "pk5", 1, "c", private.clone());
         let lines = n.fit_leased_slot(&owner, &mut l, "j4", 1, "w1").await;
         assert!(lines.len() == 1 && lines[0].contains("held 0.0 GiB, over"), "{lines:?}");
@@ -2086,5 +2189,147 @@ mod tests {
         // Walked just now: nothing is due again, nothing more stops.
         assert!(n.busy_slot_pass().await.is_empty());
         n.stop_all(JobState::Cancelled, "test_over");
+    }
+
+    #[test]
+    fn headroom_is_room_for_the_most_recent_growth_under_90_percent() {
+        assert_eq!(expected_growth(&[], 150 * GIB), 150 * GIB / 4, "at least a quarter of the budget");
+        assert_eq!(expected_growth(&[10 * GIB, 80 * GIB, 5 * GIB], 150 * GIB), 80 * GIB);
+        assert!(past_headroom(56 * GIB, 80 * GIB, 150 * GIB) && !past_headroom(55 * GIB, 80 * GIB, 150 * GIB), "135 GiB is 90% of 150");
+        assert!(!past_headroom(1, 0, 0), "no budget, no rule");
+        assert_eq!(
+            headroom_detail(1, 120 * GIB, &[80 * GIB, 10 * GIB], 150 * GIB),
+            "warm slot 1 cleaned before this job: 120 GiB → 0, a cold build (its recent jobs grew it by up to 80 GiB, and that would pass 90% of the node's disk budget of 150 GiB)"
+        );
+    }
+
+    /// The headroom rule: a slot under the cap whose size plus the most
+    /// its recent jobs grew it would pass 90% of the budget is cleaned
+    /// before the next job (with a line), and keeps its growth list; a
+    /// slot with room stays warm.
+    #[tokio::test]
+    async fn a_slot_without_headroom_for_its_growth_is_cleaned_and_one_with_room_stays() {
+        let free = Arc::new(AtomicU64::new(500 * GIB));
+        let (n, layout) = node("disk-headroom", "disk_floor_gb = 0\n", free).await;
+        // 8 MiB: the cap is 4 MiB, 90% is 7.2 MiB.
+        small_budget(&n);
+        let owner = n.owner();
+        let private = layout.job_dir("x", 1).join("target");
+        let warm = |pc: &Path, key: &str, size: u64, growth: Vec<u64>| {
+            std::fs::create_dir_all(pc).unwrap();
+            let l = n.slots.lock().unwrap().lease(pc, key, 1, "c", private.clone());
+            n.slots.lock().unwrap().release(pc, &l, Some("c"));
+            put(&pc.join("target-1/x"), 1024);
+            write_slot_meta(pc, 1, &SlotMeta { server_slot: 0, workspace: "w0".into(), job: "j0".into(), generation: 1, used_at: 5, bytes: size, growth });
+            let l = n.slots.lock().unwrap().lease(pc, key, 1, "c", private.clone());
+            assert_eq!((l.slot, l.warmth), (Some(1), "warm"));
+            l
+        };
+        // (a) 3 MiB, and its jobs grew it by up to 5 MiB: 8 > 7.2.
+        let pc = layout.project_cache("pk1");
+        let mut l = warm(&pc, "pk1", 3 << 20, vec![1 << 20, 5 << 20, 2 << 20]);
+        let lines = n.fit_leased_slot(&owner, &mut l, "j1", 1, "w1").await;
+        assert!(lines.len() == 1 && lines[0].starts_with("warm slot 1 cleaned before this job: ") && lines[0].contains("a cold build (its recent jobs grew it by up to") && lines[0].contains("would pass 90% of the node's disk budget of"), "{lines:?}");
+        assert_eq!(l.warmth, "cold");
+        assert!(!pc.join("target-1").exists(), "never handed to the job");
+        let m = read_slot_meta(&pc, 1).expect("the slot's meta names its job");
+        assert_eq!((m.job.as_str(), m.bytes, m.growth), ("j1", 0, vec![1 << 20, 5 << 20, 2 << 20]), "the growth list outlives the eviction");
+        assert_eq!(n.slot_holds.lock().unwrap().get(&l.dir).map(|h| h.start_bytes), Some(0));
+        wait_until("the evicted tree is deleted", || no_evicted_left(&pc)).await;
+        n.slots.lock().unwrap().release(&pc, &l, None);
+        n.unhold_slot(&l.dir);
+        // (b) 3 MiB, grown by up to 3 MiB: 6 < 7.2, it stays warm.
+        let pc2 = layout.project_cache("pk2");
+        let mut l = warm(&pc2, "pk2", 3 << 20, vec![3 << 20, 1 << 20]);
+        assert!(n.fit_leased_slot(&owner, &mut l, "j2", 1, "w1").await.is_empty());
+        assert_eq!(l.warmth, "warm");
+        assert!(pc2.join("target-1/x").exists());
+        let m = read_slot_meta(&pc2, 1).unwrap();
+        assert_eq!((m.job.as_str(), m.bytes, m.growth), ("j2", 3 << 20, vec![3 << 20, 1 << 20]));
+        assert_eq!(n.slot_holds.lock().unwrap().get(&l.dir).map(|h| h.start_bytes), Some(3 << 20), "the size it started with");
+    }
+
+    /// When a job ends, its slot's meta records how much it grew the
+    /// slot: its size at the end, or the most a walk saw while it ran,
+    /// less its size at the start. The last 4 are kept.
+    #[tokio::test]
+    async fn a_jobs_growth_of_its_slot_is_recorded_and_the_last_4_kept() {
+        let free = Arc::new(AtomicU64::new(500 * GIB));
+        let (n, layout) = node("disk-growth", "disk_floor_gb = 0\n", free).await;
+        small_budget(&n);
+        let owner = n.owner();
+        let private = layout.job_dir("x", 1).join("target");
+        let pc = layout.project_cache("pk1");
+        let dir = pc.join("target-1");
+        std::fs::create_dir_all(&pc).unwrap();
+        const KIB: u64 = 1 << 10;
+        for i in 1..=5u64 {
+            let mut l = n.slots.lock().unwrap().lease(&pc, "pk1", 1, "c", private.clone());
+            assert!(n.fit_leased_slot(&owner, &mut l, &format!("j{i}"), 1, "w1").await.is_empty());
+            let start = n.slot_holds.lock().unwrap().get(&dir).unwrap().start_bytes;
+            assert_eq!(start, read_slot_meta(&pc, 1).unwrap().bytes, "the size at its start");
+            put(&dir.join(format!("f{i}")), (i * 64 * KIB) as usize);
+            if i == 5 {
+                // A walk while it ran saw 1 MiB more than it ends with.
+                n.slot_holds.lock().unwrap().get_mut(&dir).unwrap().peak_bytes = start + (1 << 20);
+            }
+            n.slots.lock().unwrap().release(&pc, &l, Some("c"));
+            let held = n.unhold_slot(&dir);
+            n.after_slot_use(&dir, held).await;
+        }
+        let g = read_slot_meta(&pc, 1).unwrap().growth;
+        assert_eq!(g.len(), GROWTH_KEPT, "{g:?}");
+        // Jobs 2 to 4 wrote 128, 192 and 256 KiB (job 1's 64 is gone).
+        for (k, kib) in [(0, 128), (1, 192), (2, 256)] {
+            assert!(g[k] >= kib * KIB && g[k] < (kib + 64) * KIB, "{g:?}");
+        }
+        assert_eq!(g[3], 1 << 20, "the walk's peak counts: {g:?}");
+        assert!(dir.join("f5").exists(), "under the cap and with room: it stays");
+    }
+
+    /// A meta written before growth was kept still reads.
+    #[test]
+    fn a_slot_meta_without_growth_still_reads() {
+        let d = crate::util::temp_dir("meta-old");
+        std::fs::write(slot_meta_path(&d, 1), br#"{"server_slot":0,"workspace":"w","job":"j","generation":2,"used_at":7,"bytes":1024}"#).unwrap();
+        let m = read_slot_meta(&d, 1).expect("an old meta reads");
+        assert_eq!((m.job.as_str(), m.generation, m.bytes, m.growth), ("j", 2, 1024, vec![]));
+    }
+
+    /// A slot too big to measure (its walk stopped at the entry cap: 10
+    /// here, 2 million on a node) counts as over the cap: cleaned before
+    /// a job; and one that got that big while a job ran goes at its end
+    /// (never stopped for it: its counted bytes are under the budget).
+    #[tokio::test]
+    async fn a_slot_too_big_to_measure_is_cleaned_at_start_and_at_its_jobs_end() {
+        let free = Arc::new(AtomicU64::new(500 * GIB));
+        let (n, layout) = node_with("disk-capped", "disk_floor_gb = 0\n", free, |o| o.slot_walk_max = 10).await;
+        let owner = n.owner();
+        let private = layout.job_dir("x", 1).join("target");
+        let pc = layout.project_cache("pk1");
+        let slot = pc.join("target-1");
+        std::fs::create_dir_all(&pc).unwrap();
+        let l = n.slots.lock().unwrap().lease(&pc, "pk1", 1, "c", private.clone());
+        n.slots.lock().unwrap().release(&pc, &l, Some("c"));
+        for i in 0..20 {
+            put(&slot.join(format!("f{i}")), 1024);
+        }
+        let mut l = n.slots.lock().unwrap().lease(&pc, "pk1", 1, "c", private.clone());
+        assert_eq!((l.slot, l.warmth), (Some(1), "warm"));
+        let lines = n.fit_leased_slot(&owner, &mut l, "j1", 1, "w1").await;
+        assert_eq!(lines, vec!["warm slot 1 was too big to measure (over 2 million files): cleaned before this job, a cold build".to_string()]);
+        assert_eq!(l.warmth, "cold");
+        assert!(!slot.exists(), "never handed to the job");
+        wait_until("the evicted tree is deleted", || no_evicted_left(&pc)).await;
+        // The job fills it past the walk's cap.
+        for i in 0..20 {
+            put(&slot.join(format!("g{i}")), 1024);
+        }
+        assert!(n.busy_slot_pass().await.is_empty(), "not stopped");
+        assert!(n.slot_holds.lock().unwrap().get(&slot).is_some_and(|h| h.over_cap && h.stopped.is_none()), "over the cap");
+        n.slots.lock().unwrap().release(&pc, &l, Some("c"));
+        let held = n.unhold_slot(&slot);
+        n.after_slot_use(&slot, held).await;
+        assert!(!slot.exists(), "evicted at its end");
     }
 }

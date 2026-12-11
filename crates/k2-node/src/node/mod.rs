@@ -113,6 +113,9 @@ pub struct NodeOptions {
     pub disk_poll: Duration,
     /// Free bytes on the node's disk (tests fake it); `None` = statvfs.
     pub disk_free: Option<Arc<dyn Fn() -> u64 + Send + Sync>>,
+    /// The most entries a walk of a warm slot counts (2 million; tests
+    /// shrink it). Past it the slot counts as over the warm cap.
+    pub slot_walk_max: u64,
     /// Does the executor relay a secret-env stdin pipe? `None` = ask it
     /// (`Ready.stdin`) at start and on every wall probe (tests set it).
     pub exec_stdin: Option<bool>,
@@ -217,6 +220,7 @@ impl NodeOptions {
             unit_poll: Duration::from_millis(300),
             disk_poll: Duration::from_secs(10),
             disk_free: None,
+            slot_walk_max: run::WALK_MAX_ENTRIES,
             exec_stdin: None,
             exec_job_uid: None,
             exec_gpus: None,

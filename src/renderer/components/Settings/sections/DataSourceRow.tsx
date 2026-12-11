@@ -6,7 +6,7 @@
 // name, badges (pinned, states, muted, TEST). The ⋯ menu sends one gesture
 // each; the daemon decides and the section re-reads on `sources_changed`.
 
-import React, { useState } from 'react'
+import React from 'react'
 import type { ServerScope } from '@/kessel/server-scope'
 import type { SourceListRow } from '@/lib/sources/sources-types'
 import {
@@ -23,6 +23,7 @@ import {
 import { useConfirmDialogStore } from '@/stores/confirm-dialog'
 import { ageOf, btn, countsLine, dotColor, hhmm, muted, sourcesErrorText } from './data-sources-ui'
 import { Tag } from '@/components/ui/Tag'
+import { OverflowMenu, type OverflowMenuItem } from '@/components/ui/OverflowMenu'
 
 export type RowPanel = 'triggers' | 'simulate' | 'try' | null
 
@@ -66,14 +67,12 @@ export function DataSourceRow({
   onError: (text: string) => void
   onNote: (text: string) => void
 }): React.JSX.Element {
-  const [menu, setMenu] = useState(false)
   const v = row.view
   const age = ageOf(v)
   const proposed = row.status === 'proposed'
   const counts = countsLine(v.counts)
 
   const act = async (fn: () => Promise<unknown>, done?: string): Promise<void> => {
-    setMenu(false)
     try {
       await fn()
       if (done) onNote(done)
@@ -83,10 +82,10 @@ export function DataSourceRow({
     }
   }
 
-  const items: Array<{ label: string; run: () => void; testid: string }> = proposed
+  const items: Array<{ label: string; run: () => void; testid: string; danger?: boolean }> = proposed
     ? [{ label: 'Review', run: onReview, testid: 'review' }]
     : [
-        { label: 'Try now', run: () => (setMenu(false), onOpen(open === 'try' ? null : 'try')), testid: 'try' },
+        { label: 'Try now', run: () => onOpen(open === 'try' ? null : 'try'), testid: 'try' },
         {
           label: 'Refresh',
           run: () =>
@@ -106,11 +105,11 @@ export function DataSourceRow({
               run: () => void act(() => muteSource(scope, row.name, 3600), `${row.label} is muted for an hour.`),
               testid: 'mute',
             },
-        { label: 'Simulate…', run: () => (setMenu(false), onOpen('simulate')), testid: 'simulate' },
+        { label: 'Simulate…', run: () => onOpen('simulate'), testid: 'simulate' },
         row.pinned
           ? { label: 'Unpin', run: () => void act(() => unpinSource(scope, row.name)), testid: 'unpin' }
           : { label: 'Pin', run: () => void act(() => pinSource(scope, row.name)), testid: 'pin' },
-        { label: 'Triggers…', run: () => (setMenu(false), onOpen(open === 'triggers' ? null : 'triggers')), testid: 'triggers' },
+        { label: 'Triggers…', run: () => onOpen(open === 'triggers' ? null : 'triggers'), testid: 'triggers' },
         {
           label: 'Export',
           run: () =>
@@ -125,7 +124,6 @@ export function DataSourceRow({
           label: 'Remove',
           run: () =>
             void (async () => {
-              setMenu(false)
               const ok = await useConfirmDialogStore.getState().confirm({
                 title: `Remove ${row.label}?`,
                 message: REMOVE_TEXT,
@@ -135,8 +133,16 @@ export function DataSourceRow({
               if (ok) await act(() => removeSource(scope, row.name), `${row.label} removed.`)
             })(),
           testid: 'remove',
+          danger: true,
         },
       ]
+  const menuItems: OverflowMenuItem[] = items.map((it) => ({
+    id: it.testid,
+    label: it.label,
+    onSelect: it.run,
+    danger: it.danger,
+    testId: `sources-menu-${it.testid}`,
+  }))
 
   return (
     <div className="relative" data-testid="sources-row" data-source={row.name}>
@@ -169,31 +175,9 @@ export function DataSourceRow({
             Review
           </button>
         ) : (
-          <button type="button" className={btn} aria-label={`More for ${row.label}`} onClick={() => setMenu((m) => !m)} data-testid="sources-row-menu">
-            ⋯
-          </button>
+          <OverflowMenu label={`More actions for ${row.label}`} items={menuItems} triggerProps={{ 'data-testid': 'sources-row-menu' }} />
         )}
       </div>
-      {menu && (
-        <div
-          className="absolute right-0 top-7 z-[400] flex flex-col bg-[var(--color-bg-elevated)] border border-[var(--color-border)] min-w-[9rem]"
-          role="menu"
-          data-testid="sources-row-menu-list"
-        >
-          {items.map((it) => (
-            <button
-              key={it.testid}
-              type="button"
-              role="menuitem"
-              className="text-left px-2 py-1 type-control text-[var(--color-text-secondary)] hover:bg-[var(--color-bg)] cursor-pointer"
-              onClick={it.run}
-              data-testid={`sources-menu-${it.testid}`}
-            >
-              {it.label}
-            </button>
-          ))}
-        </div>
-      )}
     </div>
   )
 }

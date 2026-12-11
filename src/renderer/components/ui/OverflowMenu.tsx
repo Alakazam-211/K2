@@ -19,6 +19,8 @@ export interface OverflowMenuItem {
   group?: boolean
   /** A leading icon (14px), as the app's other menus draw one. */
   icon?: React.ReactNode
+  /** A `data-testid` for the item's row. */
+  testId?: string
   /** One of a set to pick from (a view): the item is a `menuitemradio`,
    *  checked or not, with a check mark on the checked one. */
   checked?: boolean
@@ -168,6 +170,7 @@ export function OverflowMenu({ items, label, triggerProps, className, renderTrig
                     aria-checked={item.checked === undefined ? undefined : item.checked}
                     aria-disabled={item.disabled ? true : undefined}
                     data-menu-item={item.id}
+                    data-testid={item.testId}
                     title={tip(item.title)}
                     onClick={() => {
                       if (item.disabled) return

@@ -964,7 +964,8 @@ describe('a Garden’s Local Data and External Data', () => {
     const ext = q('[data-garden-external-data="g-2"]', ops)
     const row = await waitFor(() => q('[data-source="deploys"]', ext))
     await act(async () => fireEvent.click(within(row).getByTestId('sources-row-menu')))
-    await act(async () => fireEvent.click(within(row).getByTestId('sources-menu-remove')))
+    // The row's menu is the shared row menu, portalled out of the row.
+    await act(async () => fireEvent.click(screen.getByTestId('sources-menu-remove')))
     await waitFor(() => expect(posts('sources/remove')).toEqual([{ name: 'deploys' }]))
   })
 

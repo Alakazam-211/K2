@@ -57,7 +57,6 @@ const NO_CLAIM_NEEDED: Record<string, string> = {
   'components/Settings/SettingsSearchModal.tsx': 'Settings is open: Browser tabs are hidden',
   'components/Settings/sections/AddConnectionPicker.tsx': 'Settings is open: Browser tabs are hidden (an inline panel in Connections)',
   'components/Settings/sections/DataSourcesBatchDialog.tsx': 'Settings is open: Browser tabs are hidden',
-  'components/Settings/sections/DataSourceRow.tsx': 'Settings is open: Browser tabs are hidden',
   'components/Settings/sections/FanoutConfirmModal.tsx': 'Settings is open: Browser tabs are hidden',
   'components/Settings/sections/HeartbeatsSection.tsx': 'Settings is open: Browser tabs are hidden',
   'components/Settings/sections/ComputeServersParts.tsx': 'Settings is open: Browser tabs are hidden (Compute\'s revoke and owner confirms are inline panels)',

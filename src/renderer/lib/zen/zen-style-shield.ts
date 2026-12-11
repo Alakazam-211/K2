@@ -2,7 +2,9 @@
 //
 // Zen reuses a few app components (the Thread's markdown body, its choice
 // and secret cards, the app menu, the window buttons). Those read the
-// Styles variables (`--color-*`, `--font-ui`, `--radius-*`, `--term-*`),
+// Styles variables (`--color-*`, `--font-ui`, `--radius-*`, `--term-*`,
+// `--shadow-*`, `--inset-*`, `--material-*` and every other token group the
+// style builder emits),
 // so inside Zen they used to paint with the user's Style: with a dark
 // Style, `.chat-markdown p { color: var(--color-text-primary) }` drew
 // near-white text on Zen's light agent bubble.
@@ -213,8 +215,34 @@ export const ZEN_STYLE_SHIELD: Readonly<Record<string, string>> = {
   '--color-shadow': 'transparent',
   '--color-shadow-soft': 'transparent',
   '--material-sheen': '0 0 #0000',
+  // Frost: a Garden draws no blur or tint of the Style's.
+  '--material-blur': '0px',
+  '--material-saturate': '100%',
+  '--material-tint': 'transparent',
+  '--material-tint-opacity': '0',
+  // Elevation and rings: flat, as a Garden's tiles are (--tile-shadow).
+  '--shadow-1': '0 0 #0000',
+  '--shadow-2': '0 0 #0000',
+  '--shadow-3': '0 0 #0000',
+  '--shadow-4': '0 0 #0000',
+  '--shadow-5': '0 0 #0000',
+  '--ring-surface': '0 0 #0000',
+  '--ring-field': '0 0 #0000',
+  '--ring-focus': '0 0 0 2px var(--zen-accent)',
+  // Layout: the Garden's own gap, no window inset, a small menu inset.
+  '--gap-pane': zen('gap'),
+  '--gap-tile': 'calc(var(--zen-gap) / 2)',
+  '--gap-section': zen('gap'),
+  '--inset-window': '0px',
+  '--inset-menu': '4px',
+  '--divider-width': '6px',
   // Motion
   '--motion-ease-out-soft': 'ease-out',
+  '--motion-ease-standard': 'ease-out',
+  '--motion-duration-fast': '120ms',
+  '--motion-duration-medium': '180ms',
+  '--motion-duration-slow': '300ms',
+  '--motion-duration-pulse': '2s',
   '--motion-press-scale': '1',
   // Density. Both rows are needed: --spacing computes on :root and children
   // inherit the result, so re-pointing --density-scale here can't reach it.

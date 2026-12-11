@@ -20,7 +20,7 @@ fn main() {
     k2_brand::mark::keep();
     use k2_ptyd::launch;
     use k2_ptyd::paths::Paths;
-    use k2_ptyd::server::{self, orphan_from_env, Config, EXITED_TTL, IDLE_DEFAULT};
+    use k2_ptyd::server::{self, orphan_timeout, Config, EXITED_TTL, IDLE_DEFAULT};
     use std::time::Duration;
 
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -65,12 +65,7 @@ fn main() {
     };
     let cfg = Config {
         paths,
-        // Debug builds only (tests): an orphan timeout in milliseconds,
-        // below the 120 s floor.
-        orphan: match std::env::var("K2_PTYD_TEST_ORPHAN_MS").ok().filter(|_| cfg!(debug_assertions)).and_then(|s| s.parse().ok()) {
-            Some(ms) => Duration::from_millis(ms),
-            None => orphan_from_env(std::env::var("K2_PTYD_ORPHAN_SECS").ok().as_deref()),
-        },
+        orphan: orphan_timeout(std::env::var("K2_PTYD_TEST_ORPHAN_MS").ok().as_deref(), std::env::var("K2_PTYD_ORPHAN_SECS").ok().as_deref()),
         idle,
         exited_ttl: EXITED_TTL,
         ready_fd: None,

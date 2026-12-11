@@ -526,11 +526,16 @@ fn shutdown_semantics_and_sigterm_end_sessions() {
     wait_gone(pid, Duration::from_secs(2));
 }
 
+/// The orphan timeout with no owner: alive before half, an owner arriving
+/// past half is warned, an owner attach and leave restarts the clock, and
+/// the timeout ends the sessions and ptyd. The test knob sets an 8 s
+/// timeout; the 120 s floor on `K2_PTYD_ORPHAN_SECS` is pinned by
+/// `an_orphan_timeout_below_120s_is_clamped_to_120s` in server.rs.
 #[test]
-fn orphan_timeout_ends_sessions_after_the_minimum_120s() {
+fn orphan_timeout_warns_past_half_resets_on_attach_and_ends_sessions() {
+    assert!(cfg!(debug_assertions), "K2_PTYD_TEST_ORPHAN_MS is honoured by debug builds only");
     let home = Home::new(false);
-    // A smaller request is clamped up to the 120 s minimum.
-    let mut p = Ptyd::start(&home, &[("K2_PTYD_ORPHAN_SECS", "5")]);
+    let mut p = Ptyd::start(&home, &[("K2_PTYD_TEST_ORPHAN_MS", "8000")]);
     let pid = {
         let mut c = owner(&home);
         let pid = spawn_agent(&mut c, &home, "o", &["sleep"], None);
@@ -538,22 +543,22 @@ fn orphan_timeout_ends_sessions_after_the_minimum_120s() {
         read_until(&mut s, "READY", Duration::from_secs(10));
         pid
     }; // owner gone
-    std::thread::sleep(Duration::from_secs(60));
-    assert!(alive(pid), "not before half the minimum");
+    let t0 = Instant::now();
+    std::thread::sleep(Duration::from_millis(5500).saturating_sub(t0.elapsed()));
+    assert!(alive(pid), "not before half the timeout");
     // An owner arriving past half the timeout is warned.
     {
-        std::thread::sleep(Duration::from_secs(1));
         let mut c = owner(&home);
-        match c.next_event().unwrap() {
-            Reply::OrphanWarning { seconds_left } => assert!(seconds_left <= 60, "{seconds_left}"),
+        match c.next_event().expect("orphan_warning event before the socket timeout") {
+            Reply::OrphanWarning { seconds_left } => assert!(seconds_left <= 4, "{seconds_left}"),
             other => panic!("expected orphan_warning, got {other:?}"),
         }
     } // this owner leaves: the clock restarts now
-    std::thread::sleep(Duration::from_secs(110));
+    let t1 = Instant::now();
+    std::thread::sleep(Duration::from_secs(6).saturating_sub(t1.elapsed()));
     assert!(alive(pid), "an owner attach reset the clock");
-    std::thread::sleep(Duration::from_secs(15));
-    wait_gone(pid, Duration::from_secs(5));
-    assert!(p.wait_exit(Duration::from_secs(5)).success());
+    wait_gone(pid, Duration::from_secs(15));
+    assert!(p.wait_exit(Duration::from_secs(10)).success());
 }
 
 // ------------------------------------------------------------------ fds

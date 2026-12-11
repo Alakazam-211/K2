@@ -54,6 +54,16 @@ pub fn orphan_from_env(v: Option<&str>) -> Duration {
     }
 }
 
+/// The orphan timeout from the two env values: `K2_PTYD_TEST_ORPHAN_MS`
+/// (debug builds only, a test knob in milliseconds below the 120 s floor),
+/// else `K2_PTYD_ORPHAN_SECS` through [`orphan_from_env`].
+pub fn orphan_timeout(test_ms: Option<&str>, secs: Option<&str>) -> Duration {
+    match test_ms.filter(|_| cfg!(debug_assertions)).and_then(|s| s.parse().ok()) {
+        Some(ms) => Duration::from_millis(ms),
+        None => orphan_from_env(secs),
+    }
+}
+
 /// Exit outcomes of [`serve`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum Exit {
@@ -1656,6 +1666,26 @@ fn signal_session(s: &Session, sig: Sig, target: SigTarget) -> Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_orphan_timeout_below_120s_is_clamped_to_120s() {
+        assert_eq!(ORPHAN_MIN, Duration::from_secs(120));
+        assert_eq!(ORPHAN_DEFAULT, Duration::from_secs(900));
+        for v in ["0", "5", "119", " 5 ", "120"] {
+            assert_eq!(orphan_from_env(Some(v)), Duration::from_secs(120), "{v:?}");
+        }
+        assert_eq!(orphan_from_env(Some("121")), Duration::from_secs(121));
+        assert_eq!(orphan_from_env(None), Duration::from_secs(900));
+        assert_eq!(orphan_from_env(Some("abc")), Duration::from_secs(900));
+        // The test knob, when absent or junk, falls back to the clamp.
+        assert_eq!(orphan_timeout(None, Some("5")), Duration::from_secs(120));
+        assert_eq!(orphan_timeout(Some("junk"), Some("5")), Duration::from_secs(120));
+        // The test knob counts only in debug builds.
+        #[cfg(debug_assertions)]
+        assert_eq!(orphan_timeout(Some("1500"), Some("5")), Duration::from_millis(1500));
+        #[cfg(not(debug_assertions))]
+        assert_eq!(orphan_timeout(Some("1500"), Some("5")), Duration::from_secs(120));
+    }
 
     #[test]
     fn a_send_never_runs_into_the_next_fds_frame() {

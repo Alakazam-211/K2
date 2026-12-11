@@ -132,10 +132,10 @@ echo "pre-flight: compute is the default; GitHub is the fallback, said loudly:"
 rc="$(run pf-default 'k2_linux_builds_preflight; mode')"
 [ "$rc" = 0 ] && has pf-default "MODE compute compute" && has pf-default "Linux x86_64 and aarch64: K2 Compute" && ! has pf-default "FALL BACK" \
     && pass "no K2_LINUX_BUILDS: compute for x86_64 and aarch64 (keychain signer, admin gh)" || fail "default" "rc=$rc $(cat "$tmp/out-pf-default")"
-python3 - "$REL" <<'PY' && pass "release.sh: K2_LINUX_BUILDS defaults to compute, K2_COMPUTE_ARM to compute (the cross toolchain is hash-pinned and the signer checks it)" || fail "defaults" "see release.sh"
+python3 - "$REL" <<'PY' && pass "release.sh (the 0.46 line): K2_LINUX_BUILDS defaults to github, as 0.46.20 was built; K2_COMPUTE_ARM to compute when compute is chosen" || fail "defaults" "see release.sh"
 import sys
 s = open(sys.argv[1]).read()
-assert 'K2_LINUX_BUILDS="${K2_LINUX_BUILDS:-compute}"' in s
+assert 'K2_LINUX_BUILDS="${K2_LINUX_BUILDS:-github}"' in s
 assert 'K2_COMPUTE_ARM="${K2_COMPUTE_ARM:-compute}"' in s
 PY
 rc="$(K2_COMPUTE_OAUTH=placeholder run pf-placeholder 'k2_linux_builds_preflight; mode')"
@@ -311,7 +311,7 @@ import sys
 s = open(sys.argv[1]).read()
 commit = s.index('git commit -m "chore(release): ${TAG}"')
 check = s.index("\nk2_shadow_tree_check\n")
-push = s.index("git push origin HEAD:main")
+push = s.index("\nk2rl_push\n")  # release-line.sh: HEAD:main, or release/<line> in a maintenance release
 assert commit < check < push, (commit, check, push)
 assert s.count("\nk2_shadow_tree_check\n") == 1
 body = s[s.index("k2_shadow_tree_check() {"):]

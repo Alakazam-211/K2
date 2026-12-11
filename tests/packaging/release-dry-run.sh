@@ -41,6 +41,9 @@ fi
 
 # The test process only: no K2_* from the calling shell reaches release.sh.
 for v in $(env | grep -E '^K2(SO)?_' | cut -d= -f1); do unset "$v"; done
+# The 0.46 line's release.sh defaults to GitHub-built Linux; these rehearsals
+# exercise compute mode, as they did when it was the default.
+export K2_LINUX_BUILDS=compute
 REAL_GIT="$(command -v git)"
 work="$(mktemp -d -t k2-release-dry-test)"
 work="$(cd "$work" && pwd -P)"

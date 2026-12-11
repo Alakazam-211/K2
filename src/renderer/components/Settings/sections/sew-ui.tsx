@@ -5,8 +5,10 @@
 // (AccessDialogs), so this page asks the way the rest of Settings does.
 
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { Button, Callout, Input, Surface } from '@/components/ui'
-import { AccessSheet, ConfirmSheet, CopyLine, DIALOG_FIELD, DIALOG_LABEL, DIALOG_MUTED } from './AccessDialogs'
+import { Button, Callout, Input } from '@/components/ui'
+import { AccessSheet, ConfirmSheet, DIALOG_FIELD, DIALOG_LABEL, DIALOG_MUTED } from './AccessDialogs'
+import { RevealPanel } from './RevealPanel'
+import { REVEAL_SHOW_MS } from './vault-copy'
 import { finishSewConfirm, sewStateChip, startSewConfirm, type SewConfirmAction, type SewFailure } from './sew-api'
 import { confirmPasswordLabel, LoginUsernameField, type ConfirmIdentity } from './confirm-password-ui'
 import { PRODUCT_NAME } from '@/lib/brand'
@@ -138,6 +140,8 @@ const ONCE_SECRET_MS = 5 * 60 * 1000
 
 /** The recovery key, shown once in a dialog: the value lives in the
  *  PARENT's component state only and the parent drops it on `onDone`.
+ *  The vault's reveal: masked until Show, masked again 30 seconds after.
+ *  No Copy: a recovery key is written down, and the clipboard is the leak.
  *  The dialog closes itself after 5 minutes. Never logged, toasted or
  *  stored. */
 export function OnceSecret({ title, note, secret, warning, onDone }: { title: string; note: string; secret: string; warning: string; onDone: () => void }): React.JSX.Element {
@@ -159,9 +163,7 @@ export function OnceSecret({ title, note, secret, warning, onDone }: { title: st
         </Button>
       }
     >
-      <Surface chamfer material="tile">
-        <CopyLine label="Recovery key" value={secret} testId="sew-once-secret-value" />
-      </Surface>
+      <RevealPanel value={secret} label="Recovery key" remaskAfterMs={REVEAL_SHOW_MS} testId="sew-once-secret-panel" valueTestId="sew-once-secret-value" />
       <p className={DIALOG_MUTED}>{warning}</p>
       <p className={DIALOG_MUTED}>Closing this hides the key again. You can show it again here at any time.</p>
     </AccessSheet>

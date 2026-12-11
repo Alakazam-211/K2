@@ -425,7 +425,10 @@ describe('recovery key (person-only)', () => {
     const pw = (await screen.findByLabelText('Confirm password')) as HTMLInputElement
     fireEvent.change(pw, { target: { value: 'hunter2' } })
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
-    expect((await screen.findByTestId('sew-once-secret-value')).textContent).toBe(SECRET)
+    // Masked until Show (the vault's reveal).
+    expect((await screen.findByTestId('sew-once-secret-value')).textContent).not.toContain(SECRET)
+    fireEvent.click(within(screen.getByTestId('sew-once-secret-panel')).getByRole('button', { name: 'Show' }))
+    expect(screen.getByTestId('sew-once-secret-value').textContent).toBe(SECRET)
     expect(postBodies('vault/confirm/start')).toEqual([{ action: 'sew-recovery-key', secretId: 'ins_1' }])
     expect(postBodies('vault/confirm/finish')).toEqual([
       { action: 'sew-recovery-key', secretId: 'ins_1', method: 'vault-password', label: 'show the chat recovery key', password: 'hunter2' },
@@ -454,7 +457,9 @@ describe('recovery key (person-only)', () => {
     tab('Backups and keys')
     fireEvent.click(screen.getByRole('button', { name: 'Show recovery key' }))
     await answer('Show the recovery key?', 'Continue')
-    expect(await screen.findByText('KEY-ON-MAC')).toBeTruthy()
+    // Masked until Show (the vault's reveal).
+    fireEvent.click(within(await screen.findByTestId('sew-once-secret-panel')).getByRole('button', { name: 'Show' }))
+    expect(screen.getByText('KEY-ON-MAC')).toBeTruthy()
     expect(postBodies('vault/confirm/finish')[0].method).toBe('local-auth')
     cleanup()
     expect(document.body.innerHTML).not.toContain('KEY-ON-MAC')

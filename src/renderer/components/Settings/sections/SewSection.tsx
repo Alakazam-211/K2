@@ -1438,7 +1438,7 @@ function RecoveryKeyGroup({ status, sample }: PanelProps): React.JSX.Element | n
       {sheet}
       {ui}
       {key !== null ? (
-        <OnceSecret title="Chat recovery key" note={`It stays in the ${PRODUCT_NAME} vault. Copy it only if you want a copy outside ${PRODUCT_NAME}.`} warning={RECOVERY_WARNING} secret={key} onDone={() => setKey(null)} />
+        <OnceSecret title="Chat recovery key" note={`It stays in the ${PRODUCT_NAME} vault. Write it down only if you want a copy outside ${PRODUCT_NAME}.`} warning={RECOVERY_WARNING} secret={key} onDone={() => setKey(null)} />
       ) : null}
     </div>
   )

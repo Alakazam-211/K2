@@ -178,6 +178,9 @@ describe('Chat Hosting flow against a fake supervisor', () => {
     await tick(10)
     fireEvent.click(within(screen.getByTestId('sew-ask')).getByRole('button', { name: 'Continue' }))
     await tick(10)
+    // Masked until Show (the vault's reveal).
+    expect(screen.getByTestId('sew-once-secret-value').textContent).not.toContain('FLOW-RECOVERY-KEY')
+    fireEvent.click(within(screen.getByTestId('sew-once-secret-panel')).getByRole('button', { name: 'Show' }))
     expect(screen.getByTestId('sew-once-secret-value').textContent).toBe('FLOW-RECOVERY-KEY')
     expect(screen.queryByLabelText('I stored it off this machine')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Done' }))

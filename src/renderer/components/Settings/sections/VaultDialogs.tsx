@@ -20,6 +20,7 @@ import { daemonErrorText } from '@/lib/daemon-error'
 import { useProjectsStore } from '@/stores/projects'
 import { siteLabel } from '@/components/SessionView/SecretCard'
 import { SettingDropdown, SETTING_ROW_HINT, SETTING_ROW_LABEL } from '../controls/SettingControls'
+import { RevealPanel } from './RevealPanel'
 import { AccessSheet as Sheet, CopyLine, DIALOG_FIELD as FIELD, DIALOG_LABEL as LABEL, DIALOG_MUTED as MUTED, FailedNote, Field } from './AccessDialogs'
 import { confirmPasswordLabel, LoginUsernameField, readConfirmIdentity, type ConfirmIdentity } from './confirm-password-ui'
 import { fromBase64, toBase64, vaultApi, type VaultAuditRow, type VaultPreset, type VaultRecoveryChallenge, type VaultSecret } from './vault-api'
@@ -327,7 +328,6 @@ export function RevealDialog({ secret, onClose }: { secret: VaultSecret; onClose
   const formId = useId()
   const c = useVaultConfirm('reveal', secret.id, secret.name)
   const [shown, setShown] = useState<{ value: string; version: number } | null>(null)
-  const [visible, setVisible] = useState(false)
   const [hidden, setHidden] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -335,7 +335,6 @@ export function RevealDialog({ secret, onClose }: { secret: VaultSecret; onClose
   const reveal = async (token: string): Promise<void> => {
     const r = await vaultApi.reveal(secret.id, token)
     setShown({ value: fromBase64(r.valueB64), version: r.version })
-    setVisible(false)
   }
   const start = async (): Promise<void> => {
     setError(null)
@@ -372,7 +371,6 @@ export function RevealDialog({ secret, onClose }: { secret: VaultSecret; onClose
     if (!shown) return
     const t = setTimeout(() => {
       setShown(null)
-      setVisible(false)
       setHidden(true)
     }, REVEAL_SHOW_MS)
     return () => clearTimeout(t)
@@ -393,17 +391,8 @@ export function RevealDialog({ secret, onClose }: { secret: VaultSecret; onClose
           </>
         }
       >
-        <Surface chamfer material="tile" className="px-4 py-3 space-y-3" data-testid="vault-reveal-panel">
-          <p className="font-mono type-row text-[var(--color-text-primary)] break-all select-all" data-testid="vault-reveal-value">
-            {visible ? shown.value : '•'.repeat(Math.min(24, Math.max(8, shown.value.length)))}
-          </p>
-          <div className="flex items-center gap-2">
-            <Button aria-pressed={visible} onClick={() => setVisible((v) => !v)}>
-              {visible ? 'Hide' : 'Show'}
-            </Button>
-            <CopyButton text={shown.value} />
-          </div>
-        </Surface>
+        {/* A recovery key (personReveal) gets no Copy: it is written down. */}
+        <RevealPanel value={shown.value} actions={secret.personReveal ? null : <CopyButton text={shown.value} />} />
         <p className={MUTED}>Version {shown.version}. It hides again after 30 seconds, or when you close this.</p>
       </Sheet>
     )

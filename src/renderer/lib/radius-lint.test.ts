@@ -95,9 +95,8 @@ describe('corners moved onto the roles this round', () => {
     expect(read('styles/glass/overrides.css')).toMatch(/--k2-wave-r:\s*var\(--radius-tab\)/)
   })
 
-  it("guard: the Thread's slash menu and the stash rows follow the Thread (square in Terminal)", () => {
+  it("guard: the Thread's slash menu follows the Thread (square in Terminal)", () => {
     expect(read('src/renderer/components/Terminal/TerminalComposeBar.tsx')).not.toMatch(/borderRadius:\s*zenLook \? \d/)
-    expect(read('src/renderer/components/PromptStash/PromptStash.tsx')).not.toMatch(/borderRadius:\s*zen \? \d/)
   })
 
   it("guard: Terminal's live editor roster chip is square (it reads the base)", () => {

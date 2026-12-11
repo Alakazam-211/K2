@@ -30,6 +30,10 @@ describe('the Thread on the radius roles', () => {
   it("guard: a bubble's tail-side corner is a third of the bubble radius, not a fixed 6px", () => {
     expect(src).not.toMatch(/border(Bottom(Left|Right))?Radius:\s*mine \? 6\b/)
     expect(src).not.toMatch(/:\s*6,\s*\n\s*background: mine/)
-    expect(src).toMatch(/borderBottomRightRadius: mine \? 'calc\(var\(--zen-bubble-radius\) \/ 3\)'/)
+    // On the desktop a third of the bubble role; a Garden sets no such token
+    // and keeps its 6px.
+    expect(tokens['--zen-bubble-tail-radius']).toBe('calc(var(--radius-bubble) / 3)')
+    expect(src).toMatch(/borderBottomRightRadius: mine \? 'var\(--zen-bubble-tail-radius, 6px\)'/)
+    expect(src).toMatch(/borderBottomLeftRadius: mine \? 'var\(--zen-bubble-radius\)' : 'var\(--zen-bubble-tail-radius, 6px\)'/)
   })
 })

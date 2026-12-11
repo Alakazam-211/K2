@@ -144,9 +144,13 @@ export const THREAD_ZEN_DESKTOP_TOKENS = {
   // 4.5:1 on the panel in every look (the bright status red is 3.4:1 on
   // Glass light). A Garden sets no such token: its notes keep --zen-danger.
   '--zen-danger-text': 'var(--color-status-error-text, var(--color-status-error))',
-  // Zen's default shape (zen-tokens), not the Style's square corners.
-  '--zen-radius': '14px',
-  '--zen-bubble-radius': '18px',
+  // The style's Thread roles: Zen's shape in Glass (14px and 18px at the
+  // default Corners setting, and they follow it), square in Terminal.
+  '--zen-radius': 'var(--radius-thread)',
+  '--zen-bubble-radius': 'var(--radius-bubble)',
+  // A bubble's small corner on its tail side: a third of the bubble's (6px at
+  // the default). A Garden doesn't set it, so its bubbles keep 6px.
+  '--zen-bubble-tail-radius': 'calc(var(--radius-bubble) / 3)',
   '--zen-gap': '12px',
   '--zen-line-height': '1.45',
 } as CSSProperties
@@ -200,15 +204,16 @@ const TAIL_MASK = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/
  *   - The bubble is its own stacking layer and the tail sits at z -1: over
  *     the bubble's fill, under its words (the tail's corner block is inside
  *     the bubble and would cover the last line's first letter).
- *   - The corner under the tail rounds at 14px, the tail's base, so no
- *     sliver of the page shows where the two meet.
+ *   - The corner under the tail rounds at the Thread's radius, never more
+ *     than 14px, the tail's base, so no sliver of the page shows where the
+ *     two meet.
  *   - The bubble never clips (the tail hangs 6px outside it).
  */
 export const THREAD_TAIL_CSS = `
 ${THREAD_TAIL_SCOPE} [data-zen-tail] { border-bottom-left-radius: var(--zen-bubble-radius) !important; border-bottom-right-radius: var(--zen-bubble-radius) !important; }
 ${THREAD_TAIL_SCOPE} :is([data-zen-tail="mine"], [data-zen-tail="theirs"]) { position: relative; isolation: isolate; }
-${THREAD_TAIL_SCOPE} [data-zen-tail="mine"] { --zen-tail-fill: var(--zen-bubble-me); border-bottom-right-radius: 14px !important; }
-${THREAD_TAIL_SCOPE} [data-zen-tail="theirs"] { --zen-tail-fill: var(--zen-bubble-agent); border-bottom-left-radius: 14px !important; }
+${THREAD_TAIL_SCOPE} [data-zen-tail="mine"] { --zen-tail-fill: var(--zen-bubble-me); border-bottom-right-radius: min(var(--zen-radius), 14px) !important; }
+${THREAD_TAIL_SCOPE} [data-zen-tail="theirs"] { --zen-tail-fill: var(--zen-bubble-agent); border-bottom-left-radius: min(var(--zen-radius), 14px) !important; }
 ${THREAD_TAIL_SCOPE} :is([data-zen-tail="mine"], [data-zen-tail="theirs"])::after { content: ''; position: absolute; bottom: 0; width: 20px; height: 20px; z-index: -1; background: var(--zen-tail-fill); pointer-events: none; -webkit-mask: ${TAIL_MASK}; mask: ${TAIL_MASK}; }
 ${THREAD_TAIL_SCOPE} [data-zen-tail="mine"]::after { right: -6px; }
 ${THREAD_TAIL_SCOPE} [data-zen-tail="theirs"]::after { left: -6px; transform: scaleX(-1); }
@@ -834,8 +839,8 @@ export const ThreadBubble = memo(function ThreadBubble({
       style={{
         padding: `${THREAD_BUBBLE_PAD.y}px ${THREAD_BUBBLE_PAD.x}px`,
         borderRadius: 'var(--zen-bubble-radius)',
-        borderBottomRightRadius: mine ? 6 : 'var(--zen-bubble-radius)',
-        borderBottomLeftRadius: mine ? 'var(--zen-bubble-radius)' : 6,
+        borderBottomRightRadius: mine ? 'var(--zen-bubble-tail-radius, 6px)' : 'var(--zen-bubble-radius)',
+        borderBottomLeftRadius: mine ? 'var(--zen-bubble-radius)' : 'var(--zen-bubble-tail-radius, 6px)',
         background: mine ? 'var(--zen-bubble-me)' : 'var(--zen-bubble-agent)',
         color: mine ? 'var(--zen-bubble-me-text)' : 'var(--zen-bubble-agent-text)',
         minWidth: 0,

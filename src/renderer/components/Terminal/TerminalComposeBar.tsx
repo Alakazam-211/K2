@@ -1693,8 +1693,9 @@ export function TerminalComposeBar({
               left: slashMenuPos.left,
               bottom: slashMenuPos.bottom,
               zIndex: 99999,
-              // The Thread's box is Zen-shaped; its menu is rounded to match.
-              borderRadius: zenLook ? 12 : 0,
+              // The Thread's box is Zen-shaped; its menu is rounded to match
+              // (12px in Glass at the default Corners setting; square in Terminal).
+              borderRadius: zenLook ? 'calc(var(--radius-base) * 0.75)' : 0,
               minWidth: 180,
             }}
           >
@@ -1722,7 +1723,7 @@ export function TerminalComposeBar({
                       ? 'bg-[var(--color-bg-hover)]'
                       : 'hover:bg-[var(--color-bg-hover)]'
                   }`}
-                  style={{ borderRadius: zenLook ? 8 : 0 }}
+                  style={{ borderRadius: zenLook ? 'calc(var(--radius-base) * 0.5)' : 0 }}
                 >
                   <span
                     className="font-mono text-[11px]"

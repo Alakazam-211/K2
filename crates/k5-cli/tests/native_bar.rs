@@ -629,9 +629,11 @@ fn os(bytes: &[u8]) -> &std::ffi::OsStr {
 
 /// The run-time machine: a scratch machine of its own, its shell CLI
 /// cache blocked ([`BLOCKED`]), and the fixtures, folders and layouts
-/// the variants and rows name.
+/// the variants and rows name. Each call gets its own tag, so two tests in
+/// one process (plain `cargo test`) never share its folder or stub socket.
 fn stage_run_time() -> Machine {
-    let mut b = scratch("-rt");
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+    let mut b = scratch(&format!("-rt{}", CALLS.fetch_add(1, Ordering::Relaxed)));
     let d = b.dir.clone();
     put(&b.k2home.join("run").join("cli"), BLOCKED.as_bytes(), 0o644);
     let fx = d.join("fx");

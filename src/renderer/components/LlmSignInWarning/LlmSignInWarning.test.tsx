@@ -117,3 +117,32 @@ describe('the sign-in warning pop-up', () => {
     expect(warningText(ended, (ENDS - 60) * 1000).message).toBe('Claude login JeffsToken has ended. Agents using it stopped. Sign in again to start them.')
   })
 })
+
+// Esc, the × and a press outside close the warning for now and record
+// nothing: only Later (or Sign in now) puts the step away. It comes back.
+describe('guard: closing the sign-in warning puts nothing away', () => {
+  const WAYS: Array<[string, () => void]> = [
+    ['Esc', () => fireEvent.keyDown(document.body, { key: 'Escape' })],
+    ['the ×', () => fireEvent.click(screen.getByRole('button', { name: 'Close (Esc)' }))],
+    ['a press outside', () => fireEvent.pointerDown(screen.getByTestId('page'))],
+  ]
+  for (const [name, close] of WAYS) {
+    it(`guard: ${name} posts no dismiss and the warning comes back`, async () => {
+      const page = render(
+        <>
+          <button type="button" data-testid="page">Page</button>
+          <LlmSignInWarning />
+        </>,
+      )
+      await screen.findByTestId('llm-sign-in-warning')
+      close()
+      await waitFor(() => expect(screen.queryByTestId('llm-sign-in-warning')).toBeNull())
+      await act(async () => {})
+      expect(h.daemonCliPost).not.toHaveBeenCalled()
+      page.unmount()
+      render(<LlmSignInWarning />)
+      expect(await screen.findByTestId('llm-sign-in-warning')).toBeTruthy()
+      expect(h.daemonCliPost).not.toHaveBeenCalled()
+    })
+  }
+})

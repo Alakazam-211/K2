@@ -82,3 +82,81 @@ describe('the right-click menu', () => {
     expect(rename.style.color).toBe('var(--color-text-secondary)')
   })
 })
+
+// Submenus by keyboard: → or Enter on a "▸" row opens it and lights its
+// first row; ↑/↓ move inside it; Enter picks; ← or Esc close only the
+// submenu and light its row again.
+describe('guard: submenus by keyboard', () => {
+  function openWithSub(): { picked: Array<string | null> } {
+    const picked: Array<string | null> = []
+    act(() => {
+      void useContextMenuStore
+        .getState()
+        .show(40, 40, [
+          { id: 'rename', label: 'Rename' },
+          { id: 'opens', label: 'Opens in', submenu: [{ id: 'terminal', label: 'Terminal' }, { id: 'thread', label: 'Thread' }] },
+        ])
+        .then((id) => picked.push(id))
+    })
+    return { picked }
+  }
+  const key = (k: string): void => {
+    act(() => {
+      fireEvent.keyDown(window, { key: k })
+    })
+  }
+  const lit = (id: string): boolean => document.querySelector(`[data-context-menu-item="${id}"]`)?.hasAttribute('data-highlighted') ?? false
+
+  it('guard: → opens the submenu on its first row; ↓ moves inside it; Enter picks that row', async () => {
+    render(<ContextMenu />)
+    const { picked } = openWithSub()
+    key('ArrowDown')
+    key('ArrowDown')
+    expect(lit('opens')).toBe(true)
+    key('ArrowRight')
+    expect(document.querySelector('[data-context-submenu]')).not.toBeNull()
+    expect(lit('terminal')).toBe(true)
+    key('ArrowDown')
+    expect(lit('thread')).toBe(true)
+    expect(lit('terminal')).toBe(false)
+    key('Enter')
+    await act(async () => {})
+    expect(picked).toEqual(['thread'])
+  })
+
+  it('guard: Enter on the submenu row opens it too', () => {
+    render(<ContextMenu />)
+    openWithSub()
+    key('ArrowDown')
+    key('ArrowDown')
+    key('Enter')
+    expect(document.querySelector('[data-context-submenu]')).not.toBeNull()
+    expect(lit('terminal')).toBe(true)
+  })
+
+  it('guard: ← closes only the submenu and lights its row again', () => {
+    render(<ContextMenu />)
+    openWithSub()
+    key('ArrowDown')
+    key('ArrowDown')
+    key('ArrowRight')
+    key('ArrowLeft')
+    expect(document.querySelector('[data-context-submenu]')).toBeNull()
+    expect(useContextMenuStore.getState().isOpen).toBe(true)
+    expect(lit('opens')).toBe(true)
+  })
+
+  it('guard: Esc closes only the submenu; a second Esc closes the menu', () => {
+    render(<ContextMenu />)
+    openWithSub()
+    key('ArrowDown')
+    key('ArrowDown')
+    key('ArrowRight')
+    key('Escape')
+    expect(document.querySelector('[data-context-submenu]')).toBeNull()
+    expect(useContextMenuStore.getState().isOpen).toBe(true)
+    expect(lit('opens')).toBe(true)
+    key('Escape')
+    expect(useContextMenuStore.getState().isOpen).toBe(false)
+  })
+})

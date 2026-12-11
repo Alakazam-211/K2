@@ -153,3 +153,32 @@ describe('guestsText', () => {
     expect(guestsText({ connected: 4, signedIn: 9 })).toBe('4 guests are connected to your Apps right now and would be signed out of older App sites.')
   })
 })
+
+// Esc, the × and a press outside close the offer for now and record
+// nothing: only Not now answers it for its trigger. It comes back.
+describe('guard: closing the Apps setup offer answers nothing', () => {
+  const WAYS: Array<[string, () => void]> = [
+    ['Esc', () => fireEvent.keyDown(document.body, { key: 'Escape' })],
+    ['the ×', () => fireEvent.click(screen.getByRole('button', { name: 'Close (Esc)' }))],
+    ['a press outside', () => fireEvent.pointerDown(screen.getByTestId('page'))],
+  ]
+  for (const [name, close] of WAYS) {
+    it(`guard: ${name} posts no dismiss and the offer comes back`, async () => {
+      const page = render(
+        <>
+          <button type="button" data-testid="page">Page</button>
+          <AppsReadyOffer />
+        </>,
+      )
+      await screen.findByTestId('apps-ready-offer')
+      close()
+      await waitFor(() => expect(screen.queryByTestId('apps-ready-offer')).toBeNull())
+      await act(async () => {})
+      expect(posts).toEqual([])
+      page.unmount()
+      render(<AppsReadyOffer />)
+      expect(await screen.findByTestId('apps-ready-offer')).toBeTruthy()
+      expect(posts).toEqual([])
+    })
+  }
+})

@@ -1082,6 +1082,32 @@ fn pastes(dir: &Path) -> usize {
     raw.windows(m.len()).filter(|w| *w == m).count()
 }
 
+/// The boot overdue scan (3 s after ready) has started, and a due scan of
+/// the test's own got past it and fired nothing. A scan that arrives
+/// while the boot scan holds the project answers `tick_in_progress`, so
+/// the first one that doesn't is the barrier: the boot scan is done (or
+/// this one ran first and the boot scan follows it).
+fn boot_scan_started_and_a_tick_fires_nothing(h: &Harness, port: u16, wsq: &str) {
+    let log = h.home.join(format!("daemon-{}.log", h.boots));
+    wait_for("the boot overdue scan to start", Duration::from_secs(30), || {
+        std::fs::read_to_string(&log).ok()?.contains("[daemon/heartbeat-monitor] boot overdue scan").then_some(())
+    });
+    let token = h.token();
+    let tick = wait_for("a scheduler tick past the boot scan", Duration::from_secs(30), || {
+        let (s, b) = http(port, "POST", &format!("/cli/scheduler-tick?token={token}&project={wsq}"), "");
+        assert_eq!(s, 200, "scheduler-tick: {b}");
+        let v: serde_json::Value = serde_json::from_str(&b).unwrap_or_else(|e| panic!("scheduler-tick JSON {e}: {b}"));
+        assert!(v.get("error").is_none(), "scheduler-tick: {v}");
+        match v.get("skipped") {
+            None => Some(v),
+            Some(why) if why == "tick_in_progress" => None,
+            Some(why) => panic!("scheduler-tick skipped for another reason ({why}): {v}"),
+        }
+    });
+    assert_eq!(tick["count"], 0, "a scheduler tick after a restart fired something: {tick}");
+    assert_eq!(tick["heartbeats"], serde_json::json!([]), "a scheduler tick after a restart fired a heartbeat: {tick}");
+}
+
 /// T1 (PRD §12 item 13, P29, P33, P79): a heartbeat agent survives daemon
 /// restarts and a restart never fires it twice.
 ///
@@ -1182,12 +1208,14 @@ fn a_restart_never_fires_a_heartbeat_twice_and_fires_land_in_the_adopted_agent()
     unsafe { libc::kill(h.daemon_pid(), libc::SIGTERM) };
     h.wait_daemon_exit(Duration::from_secs(20));
     assert!(alive(pid), "the heartbeat agent died with the daemon");
-    h.start();
+    port = h.start();
     let log = std::fs::read_to_string(h.home.join(format!("daemon-{}.log", h.boots))).unwrap_or_default();
     assert!(log.contains(&format!("adopted session={sid}")), "the heartbeat session was not adopted");
     assert_eq!(stamp(&db).0.as_deref(), Some(sid.as_str()), "P79: the boot sweep cleared the adopted heartbeat's stamp");
-    // The boot overdue scan runs 3 s after ready; give it time to (not) fire.
-    std::thread::sleep(Duration::from_secs(8));
+    // The boot overdue scan runs 3 s after ready: wait until it and a scan
+    // of our own are past, then a short real window for a late fire.
+    boot_scan_started_and_a_tick_fires_nothing(&h, port, &wsq);
+    std::thread::sleep(Duration::from_secs(2));
     let fires = hb_fires(&db, &project_id, "hb1");
     assert_eq!(fired_count(&fires), 1, "a restart fired the heartbeat again: {fires:?}");
     assert_eq!(pastes(&dir), 1, "a restart delivered the wake again");
@@ -1222,7 +1250,8 @@ fn a_restart_never_fires_a_heartbeat_twice_and_fires_land_in_the_adopted_agent()
     unsafe { libc::kill(h.daemon_pid(), libc::SIGKILL) };
     h.wait_daemon_exit(Duration::from_secs(20));
     port = h.start();
-    std::thread::sleep(Duration::from_secs(8));
+    boot_scan_started_and_a_tick_fires_nothing(&h, port, &wsq);
+    std::thread::sleep(Duration::from_secs(2));
     let fires = hb_fires(&db, &project_id, "hb1");
     assert_eq!(fired_count(&fires), 2, "a crash restart fired the heartbeat again: {fires:?}");
     assert_eq!(pastes(&dir), 2, "a crash restart delivered the wake again");

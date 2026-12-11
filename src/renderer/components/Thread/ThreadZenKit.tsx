@@ -116,7 +116,9 @@ export const THREAD_ZEN_DESKTOP_TOKENS = {
   // confirm dialog's (4.5:1 in every look).
   '--zen-danger-fill': 'var(--color-danger-muted, var(--color-danger))',
   '--zen-on-danger': 'var(--color-on-danger)',
-  '--zen-control-edge': 'var(--color-control-edge, var(--color-border))',
+  // A control's edge: the 3:1 control edge, except in dark Glass, whose
+  // chrome takes the soft tile edge (--chat-control-edge, glass/overrides.css).
+  '--zen-control-edge': 'var(--chat-control-edge, var(--color-control-edge, var(--color-border)))',
   '--zen-focus-ring': 'var(--color-accent-text, var(--color-accent))',
   // The message box's edge: a control on the page, so the control edge
   // (3:1 on the page in every look). A Garden falls back to --zen-border.

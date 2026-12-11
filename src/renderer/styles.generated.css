@@ -1115,6 +1115,17 @@
 [data-style="glass"][data-palette="obsidian"] {
   --color-accent-text: color-mix(in srgb, var(--color-accent) 78%, white);
 }
+/* The chat's control edge (--zen-control-edge, ThreadZenKit: card buttons
+   and fields, the reply bar, the jump pill, link previews, Home chat
+   chips). Dark Glass (Obsidian, Dusk) draws its chrome with the soft tile
+   edge, never the 3:1 control edge, which reads as a white outline there.
+   Veil keeps the 3:1 control edge. Terminal sets none: the control edge. */
+[data-style="glass"] {
+  --chat-control-edge: var(--tile-edge);
+}
+[data-style="glass"][data-palette="veil"] {
+  --chat-control-edge: var(--color-control-edge);
+}
 
 /* ── Fallback (G5): Frost becomes a tile ────────────────────────────────
    lib/frost-support.ts stamps data-frost="tile" on <html> for reduced

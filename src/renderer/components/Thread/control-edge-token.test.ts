@@ -65,7 +65,7 @@ const controlEdge = (style: string, palette: string): string => resolve('var(--c
 const tileEdge = (style: string, palette: string): string => resolve('var(--tile-edge)', declsFor(style, palette))
 
 describe('guard: the Thread control edge per palette', () => {
-  it('guard: Veil keeps the 3:1 control edge', () => {
+  it('Veil keeps the 3:1 control edge', () => {
     expect(controlEdge('glass', 'veil')).toMatch(/^#/)
     expect(edgeIn('glass', 'veil')).toBe(controlEdge('glass', 'veil'))
   })

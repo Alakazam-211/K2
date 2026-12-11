@@ -26,7 +26,7 @@ const OUT_TS_FILE = join(ROOT, 'src', 'renderer', 'styles.generated.ts')
 const DEFAULT_STYLE = 'terminal'
 
 const REQUIRED_TOKEN_SLOTS = {
-  radius: ['box', 'field', 'field-multiline', 'selector', 'pill', 'badge', 'status', 'menu'],
+  radius: ['box', 'field', 'field-multiline', 'selector', 'pill', 'badge', 'status', 'menu', 'cell'],
   // Continuous corners: corner-shape's superellipse() parameter, the shapes
   // containers, controls and avatars read, and the radii a style takes where
   // the engine draws corner-shape (a continuous corner at the same radius

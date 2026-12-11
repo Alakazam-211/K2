@@ -12,6 +12,7 @@
   --radius-badge: 9999px;
   --radius-status: 0px;
   --radius-menu: 0px;
+  --radius-cell: 0px;
   --corner-k: 1;
   --corner-shape-box: round;
   --corner-shape-control: round;
@@ -194,6 +195,7 @@
   --radius-badge: 9999px;
   --radius-status: 0px;
   --radius-menu: 12px;
+  --radius-cell: calc(var(--radius-selector) * 0.5);
   --corner-k: 1;
   --corner-shape-box: round;
   --corner-shape-control: round;
@@ -490,6 +492,7 @@
   --radius-badge: 9999px;
   --radius-status: 9999px;
   --radius-menu: 16px;
+  --radius-cell: calc(var(--radius-selector) * 0.5);
   --corner-k: 1.6;
   --corner-shape-box: superellipse(var(--corner-k));
   --corner-shape-control: superellipse(var(--corner-k));
@@ -1933,6 +1936,7 @@
   --radius-badge: 9999px;
   --radius-status: 0px;
   --radius-menu: 14px;
+  --radius-cell: calc(var(--radius-box) * 0.5);
   --corner-k: 1;
   --corner-shape-box: round;
   --corner-shape-control: round;
@@ -2381,6 +2385,7 @@
   --radius-badge: 9999px;
   --radius-status: 0px;
   --radius-menu: 0px;
+  --radius-cell: 0px;
   --corner-k: 1;
   --corner-shape-box: round;
   --corner-shape-control: round;

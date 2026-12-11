@@ -644,26 +644,6 @@ pub fn set_keep_daemon_on_quit(keep: bool) -> Result<(), String> {
     .map(|_| ())
 }
 
-/// Return `true` if the given project has opted into the 0.34.0
-/// Session Stream pipeline (Phase 2). Defaults to `false` when the
-/// project doesn't exist or the column reads NULL (rows inserted
-/// before migration 0032 applied — the ALTER default backfills to
-/// 'off', so NULL here means "unknown project").
-///
-/// Callers pair this with the compile-time `session_stream` feature
-/// flag: both must be true for the dual-emit reader to kick in.
-pub fn get_use_session_stream(project_path: &str) -> bool {
-    let db = crate::db::shared();
-    let conn = db.lock();
-    conn.query_row(
-        "SELECT use_session_stream FROM projects WHERE path = ?1",
-        rusqlite::params![project_path],
-        |row| row.get::<_, Option<String>>(0),
-    )
-    .map(|v| v.as_deref() == Some("on"))
-    .unwrap_or(false)
-}
-
 /// #67 — read the PER-WORKSPACE remote-instruct opt-in for `project_path`.
 /// Returns `false` (fail-closed) when the project isn't registered or the
 /// column reads NULL. Does NOT consider the app-level master flag — use
@@ -2167,12 +2147,10 @@ mod tests {
         update_project_setting(&path, "use_session_stream", "on").expect("set on");
         let settings = get_project_settings(&path).expect("read");
         assert_eq!(settings["useSessionStream"], true);
-        assert!(get_use_session_stream(&path), "convenience accessor agrees");
 
         update_project_setting(&path, "use_session_stream", "off").expect("set off");
         let settings = get_project_settings(&path).expect("read");
         assert_eq!(settings["useSessionStream"], false);
-        assert!(!get_use_session_stream(&path));
     }
 
     #[test]
@@ -2193,11 +2171,9 @@ mod tests {
         let _pid = insert_project(&path);
         // Migration 0032's default backfills 'off' for existing rows; new
         // INSERTs (without explicit column) should also read as Off via
-        // the unwrap_or in the row mapper. Sanity-check both the JSON
-        // shape and the convenience bool accessor.
+        // the unwrap_or in the row mapper.
         let settings = get_project_settings(&path).expect("read");
         assert_eq!(settings["useSessionStream"], false);
-        assert!(!get_use_session_stream(&path));
     }
 
     // ── #67 per-workspace remote-instruct opt-in ───────────────────

@@ -1,14 +1,12 @@
 //! D2 `use_session_stream` project-setting tests.
 //!
-//! Covers the 0032_add_use_session_stream migration, the setting
-//! allowlist extension, value validation, and the `get_use_session_stream`
-//! helper. Each test constructs a fresh in-memory DB via the
-//! `test-util` feature so the shared DB state doesn't contaminate
-//! the actual ~/.k2so/k2so.db.
+//! Covers the setting allowlist extension, value validation, and the
+//! `useSessionStream` field in the settings JSON. The column default
+//! (migration 0032) is pinned by `migration_adds_column_with_off_default`
+//! in `db::tests`. Each test uses the in-memory DB from the `test-util`
+//! feature, so nothing touches a real database.
 
-use k2_core::workspace::settings::{
-    get_use_session_stream, update_project_setting,
-};
+use k2_core::workspace::settings::update_project_setting;
 use k2_core::db::{init_for_tests, shared};
 
 fn fresh_db() {
@@ -37,54 +35,7 @@ fn read_raw(path: &str) -> Option<String> {
         rusqlite::params![path],
         |row| row.get::<_, Option<String>>(0),
     )
-    .ok()
-    .flatten()
-}
-
-#[test]
-fn migration_adds_column_with_off_default() {
-    fresh_db();
-    insert_project("/tmp/test-d2-default");
-    // Fresh row inserted after migration applied → column defaults 'off'.
-    assert_eq!(
-        read_raw("/tmp/test-d2-default").as_deref(),
-        Some("off")
-    );
-}
-
-#[test]
-fn get_helper_returns_false_when_off() {
-    fresh_db();
-    insert_project("/tmp/test-d2-helper-off");
-    assert!(!get_use_session_stream("/tmp/test-d2-helper-off"));
-}
-
-#[test]
-fn get_helper_returns_false_for_unknown_project() {
-    fresh_db();
-    assert!(!get_use_session_stream("/tmp/test-d2-does-not-exist"));
-}
-
-#[test]
-fn set_on_round_trips_through_get_helper() {
-    fresh_db();
-    insert_project("/tmp/test-d2-on");
-    update_project_setting("/tmp/test-d2-on", "use_session_stream", "on")
-        .expect("update should succeed");
-    assert!(get_use_session_stream("/tmp/test-d2-on"));
-    assert_eq!(read_raw("/tmp/test-d2-on").as_deref(), Some("on"));
-}
-
-#[test]
-fn set_off_reverts_to_false() {
-    fresh_db();
-    insert_project("/tmp/test-d2-toggle");
-    update_project_setting("/tmp/test-d2-toggle", "use_session_stream", "on")
-        .unwrap();
-    assert!(get_use_session_stream("/tmp/test-d2-toggle"));
-    update_project_setting("/tmp/test-d2-toggle", "use_session_stream", "off")
-        .unwrap();
-    assert!(!get_use_session_stream("/tmp/test-d2-toggle"));
+    .expect("project row")
 }
 
 #[test]

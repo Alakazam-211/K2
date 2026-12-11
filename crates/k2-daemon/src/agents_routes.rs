@@ -40,8 +40,8 @@ use crate::spawn::{spawn_agent_session_v2_blocking, SpawnWorkspaceSessionRequest
 /// shape as `crate::wake_headless::spawn_wake_headless` but
 /// daemon-owned — the resulting session lands in `session_map`
 /// and is reachable by every /cli/* route that looks up by agent
-/// name). Caller decides which backend to use based on the
-/// project's `use_session_stream` setting.
+/// name). Nothing reads the project's `use_session_stream` setting
+/// to choose this path any more.
 ///
 /// Mirrors the side-effects of the legacy helper:
 ///   1. spawn_agent_session (PTY + dual-emit reader + archive).

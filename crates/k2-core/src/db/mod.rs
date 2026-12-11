@@ -6361,6 +6361,27 @@ mod tests {
         );
     }
 
+    /// 0032: a project row inserted without the column reads
+    /// use_session_stream = 'off' (the column default).
+    #[test]
+    fn migration_adds_column_with_off_default() {
+        let conn = fresh_memory();
+        run_migrations(&conn).unwrap();
+        conn.execute(
+            "INSERT INTO projects (id, path, name) VALUES ('p-0032', '/tmp/p-0032', 'p')",
+            [],
+        )
+        .unwrap();
+        let v: Option<String> = conn
+            .query_row(
+                "SELECT use_session_stream FROM projects WHERE id = 'p-0032'",
+                [],
+                |r| r.get(0),
+            )
+            .expect("project row");
+        assert_eq!(v.as_deref(), Some("off"));
+    }
+
     /// 0072: junk heartbeat rows from the GH#22/#23/#24 CLI misparse
     /// (mode usually the valid 'scheduled' with a garbage $.frequency
     /// like "--help"; sometimes a junk mode outright) reset to

@@ -50,10 +50,12 @@
 //!   `.target-<n>.k2meta` beside it ([`SlotMeta`]): the server's slot,
 //!   the workspace and job that last used it, when, and its size as
 //!   measured when that job ended (after a restart it stands in for a
-//!   walk of an idle slot), and how much each of its last 4 jobs grew
-//!   it (its size at the end, or the most a walk saw while it ran if
-//!   more, less its size at the start). The list outlives an eviction
-//!   at job start.
+//!   walk of an idle slot). Beside it too, `.target-<n>.growth`: how
+//!   much each of the slot's last 4 jobs grew it (its size at the end,
+//!   or the most a walk saw while it ran if more, less its size at the
+//!   start). Unlike the meta it outlives every eviction of the slot (a
+//!   job that grew its slot past the cap is the one to remember), and
+//!   it is never a slot itself.
 //!   Sizes in the node's log are GiB, like the budget.
 //! - **The guard pass** ([`Node::disk_guard_pass`], every `disk_poll`):
 //!   under the floor plus [`RECLAIM_MARGIN`] it reclaims (leftover
@@ -114,7 +116,7 @@ pub fn warm_cap(policy: &crate::config::Policy) -> u64 {
 /// At job start a slot goes when its size plus the growth expected of
 /// a job would pass this much of the node's disk budget.
 pub const HEADROOM_PERCENT: u64 = 90;
-/// How many of a slot's last jobs' growths its meta keeps.
+/// How many of a slot's last jobs' growths it keeps.
 pub const GROWTH_KEPT: usize = 4;
 
 /// What a job may add to a slot: the most its last jobs did, and at
@@ -131,7 +133,7 @@ pub fn past_headroom(bytes: u64, expected: u64, budget: u64) -> bool {
 /// The job-log line when the headroom rule cleans slot `n`.
 pub fn headroom_detail(n: u32, bytes: u64, growth: &[u64], budget: u64) -> String {
     let most = growth.iter().copied().max().unwrap_or(0);
-    let why = if most >= budget / 4 { format!("its recent jobs grew it by up to {}", gib(most)) } else { format!("a job may grow it by {}, a quarter of the budget", gib(budget / 4)) };
+    let why = if most >= budget / 4 { format!("its recent jobs grew it by up to {}", gib(most)) } else { format!("a job here may grow it by up to {}", gib(expected_growth(growth, budget))) };
     format!("warm slot {n} cleaned before this job: {} → 0, a cold build ({why}, and that would pass {HEADROOM_PERCENT}% of the node's disk budget of {})", gib(bytes), gib(budget))
 }
 
@@ -258,10 +260,6 @@ pub struct SlotMeta {
     pub used_at: i64,
     /// Last measured size (0 until one is).
     pub bytes: u64,
-    /// How much each of its last [`GROWTH_KEPT`] jobs grew it, oldest
-    /// first (absent from metas written before 0.47.5).
-    #[serde(default)]
-    pub growth: Vec<u64>,
 }
 
 fn slot_meta_path(project: &Path, n: u32) -> PathBuf {
@@ -281,6 +279,29 @@ pub(crate) fn write_slot_meta(project: &Path, n: u32, m: &SlotMeta) {
 
 pub(crate) fn remove_slot_meta(project: &Path, n: u32) {
     let _ = std::fs::remove_file(slot_meta_path(project, n));
+}
+
+/// `.target-<n>.growth`: how much each of slot `n`'s last
+/// [`GROWTH_KEPT`] jobs grew it, oldest first (node-only). No eviction
+/// removes it; only the whole project folder going does.
+fn slot_growth_path(project: &Path, n: u32) -> PathBuf {
+    project.join(format!(".target-{n}.growth"))
+}
+
+/// Slot `n`'s recorded growths (none when there is no file).
+pub fn read_slot_growth(project: &Path, n: u32) -> Vec<u64> {
+    std::fs::read(slot_growth_path(project, n)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+/// Add `g` as the newest of slot `n`'s growths.
+fn record_growth(project: &Path, n: u32, g: u64) {
+    let mut list = read_slot_growth(project, n);
+    push_growth(&mut list, g);
+    let p = slot_growth_path(project, n);
+    let written = serde_json::to_vec(&list).map_err(|e| e.to_string()).and_then(|body| crate::util::atomic_write(&p, &body, 0o600));
+    if let Err(e) = written {
+        crate::nlog!("slot growth {}: {e}", p.display());
+    }
 }
 
 /// `(project cache, n)` of a slot dir `…/<key>/target-<n>`.
@@ -563,7 +584,7 @@ impl Node {
     /// under [`warm_cap`] (this one first when it alone is over). `held`
     /// is what [`Self::busy_slot_pass`] saw while the job ran: a slot it
     /// already walked over the cap isn't walked again (it goes anyway).
-    /// The meta records how much the job grew the slot.
+    /// The slot's growth file records how much the job grew it.
     pub(crate) async fn after_slot_use(self: &Arc<Self>, dir: &Path, held: Option<Held>) {
         let known_over = held.as_ref().filter(|h| h.over_cap).and_then(|h| h.measured).map(|m| (m.bytes, m.capped));
         let (bytes, capped) = match known_over {
@@ -578,10 +599,12 @@ impl Node {
         if let Some((project, n)) = slot_of_dir(dir) {
             if let Some(mut m) = read_slot_meta(&project, n) {
                 (m.bytes, m.used_at) = (bytes, now);
-                if let Some(h) = &held {
-                    push_growth(&mut m.growth, bytes.max(h.peak_bytes).saturating_sub(h.start_bytes));
-                }
                 write_slot_meta(&project, n, &m);
+            }
+            // Before the trim, which may evict the slot: a job that grew
+            // it past the cap is the one the headroom rule must remember.
+            if let Some(h) = &held {
+                record_growth(&project, n, bytes.max(h.peak_bytes).saturating_sub(h.start_bytes));
             }
         }
         self.trim_warm_slots().await;
@@ -602,8 +625,7 @@ impl Node {
         };
         let size = self.slot_size(&l.dir).await;
         let bytes = size.bytes;
-        // An eviction removes the meta: the growth list carries over.
-        let growth = read_slot_meta(&project, n).map(|m| m.growth).unwrap_or_default();
+        let growth = read_slot_growth(&project, n);
         let mut lines = Vec::new();
         let mut gone = false;
         if size.capped {
@@ -642,7 +664,7 @@ impl Node {
             l.warmth = "cold";
         }
         let kept = if gone { 0 } else { bytes };
-        write_slot_meta(&project, n, &SlotMeta { server_slot: t.slot, workspace: workspace.to_string(), job: job.to_string(), generation, used_at: self.now(), bytes: kept, growth });
+        write_slot_meta(&project, n, &SlotMeta { server_slot: t.slot, workspace: workspace.to_string(), job: job.to_string(), generation, used_at: self.now(), bytes: kept });
         self.slot_holds.lock().unwrap().insert(l.dir.clone(), Held::new(t.slot, job, generation, kept));
         lines
     }
@@ -1990,7 +2012,7 @@ mod tests {
         n.unhold_slot(&l.dir);
         let pc5 = layout.project_cache("pk5");
         put(&pc5.join("target-1/x"), 1024);
-        write_slot_meta(&pc5, 1, &SlotMeta { server_slot: 0, workspace: "w0".into(), job: "j0".into(), generation: 1, used_at: 5, bytes: 6 << 20, growth: vec![] });
+        write_slot_meta(&pc5, 1, &SlotMeta { server_slot: 0, workspace: "w0".into(), job: "j0".into(), generation: 1, used_at: 5, bytes: 6 << 20 });
         let mut l = n.slots.lock().unwrap().lease(&pc5, "pk5", 1, "c", private.clone());
         let lines = n.fit_leased_slot(&owner, &mut l, "j4", 1, "w1").await;
         assert!(lines.len() == 1 && lines[0].contains("held 0.0 GiB, over"), "{lines:?}");
@@ -2220,7 +2242,8 @@ mod tests {
             let l = n.slots.lock().unwrap().lease(pc, key, 1, "c", private.clone());
             n.slots.lock().unwrap().release(pc, &l, Some("c"));
             put(&pc.join("target-1/x"), 1024);
-            write_slot_meta(pc, 1, &SlotMeta { server_slot: 0, workspace: "w0".into(), job: "j0".into(), generation: 1, used_at: 5, bytes: size, growth });
+            write_slot_meta(pc, 1, &SlotMeta { server_slot: 0, workspace: "w0".into(), job: "j0".into(), generation: 1, used_at: 5, bytes: size });
+            std::fs::write(slot_growth_path(pc, 1), serde_json::to_vec(&growth).unwrap()).unwrap();
             let l = n.slots.lock().unwrap().lease(pc, key, 1, "c", private.clone());
             assert_eq!((l.slot, l.warmth), (Some(1), "warm"));
             l
@@ -2233,7 +2256,8 @@ mod tests {
         assert_eq!(l.warmth, "cold");
         assert!(!pc.join("target-1").exists(), "never handed to the job");
         let m = read_slot_meta(&pc, 1).expect("the slot's meta names its job");
-        assert_eq!((m.job.as_str(), m.bytes, m.growth), ("j1", 0, vec![1 << 20, 5 << 20, 2 << 20]), "the growth list outlives the eviction");
+        assert_eq!((m.job.as_str(), m.bytes), ("j1", 0));
+        assert_eq!(read_slot_growth(&pc, 1), vec![1 << 20, 5 << 20, 2 << 20], "the growth list outlives the eviction");
         assert_eq!(n.slot_holds.lock().unwrap().get(&l.dir).map(|h| h.start_bytes), Some(0));
         wait_until("the evicted tree is deleted", || no_evicted_left(&pc)).await;
         n.slots.lock().unwrap().release(&pc, &l, None);
@@ -2245,7 +2269,7 @@ mod tests {
         assert_eq!(l.warmth, "warm");
         assert!(pc2.join("target-1/x").exists());
         let m = read_slot_meta(&pc2, 1).unwrap();
-        assert_eq!((m.job.as_str(), m.bytes, m.growth), ("j2", 3 << 20, vec![3 << 20, 1 << 20]));
+        assert_eq!((m.job.as_str(), m.bytes, read_slot_growth(&pc2, 1)), ("j2", 3 << 20, vec![3 << 20, 1 << 20]));
         assert_eq!(n.slot_holds.lock().unwrap().get(&l.dir).map(|h| h.start_bytes), Some(3 << 20), "the size it started with");
     }
 
@@ -2277,7 +2301,7 @@ mod tests {
             let held = n.unhold_slot(&dir);
             n.after_slot_use(&dir, held).await;
         }
-        let g = read_slot_meta(&pc, 1).unwrap().growth;
+        let g = read_slot_growth(&pc, 1);
         assert_eq!(g.len(), GROWTH_KEPT, "{g:?}");
         // Jobs 2 to 4 wrote 128, 192 and 256 KiB (job 1's 64 is gone).
         for (k, kib) in [(0, 128), (1, 192), (2, 256)] {
@@ -2287,13 +2311,21 @@ mod tests {
         assert!(dir.join("f5").exists(), "under the cap and with room: it stays");
     }
 
-    /// A meta written before growth was kept still reads.
+    /// A slot from before growth was recorded has no growth file: no
+    /// history, and its meta reads as before. An unreadable file is no
+    /// history either, and a list longer than 4 is cut on the next add.
     #[test]
-    fn a_slot_meta_without_growth_still_reads() {
+    fn a_slot_without_a_readable_growth_file_has_no_history() {
         let d = crate::util::temp_dir("meta-old");
         std::fs::write(slot_meta_path(&d, 1), br#"{"server_slot":0,"workspace":"w","job":"j","generation":2,"used_at":7,"bytes":1024}"#).unwrap();
         let m = read_slot_meta(&d, 1).expect("an old meta reads");
-        assert_eq!((m.job.as_str(), m.generation, m.bytes, m.growth), ("j", 2, 1024, vec![]));
+        assert_eq!((m.job.as_str(), m.generation, m.bytes), ("j", 2, 1024));
+        assert!(read_slot_growth(&d, 1).is_empty());
+        std::fs::write(slot_growth_path(&d, 1), b"not json").unwrap();
+        assert!(read_slot_growth(&d, 1).is_empty());
+        std::fs::write(slot_growth_path(&d, 1), b"[1,2,3,4,5,6]").unwrap();
+        record_growth(&d, 1, 7);
+        assert_eq!(read_slot_growth(&d, 1), vec![4, 5, 6, 7]);
     }
 
     /// A slot too big to measure (its walk stopped at the entry cap: 10
@@ -2331,5 +2363,73 @@ mod tests {
         let held = n.unhold_slot(&slot);
         n.after_slot_use(&slot, held).await;
         assert!(!slot.exists(), "evicted at its end");
+    }
+
+    /// The case the headroom rule is for: a job grows its slot past the
+    /// cap, so the slot is evicted when it ends. Its growth is kept, and
+    /// once the slot is warm again the next job finds no room for it.
+    #[tokio::test]
+    async fn a_slot_evicted_for_its_size_at_job_end_keeps_its_growth_for_the_headroom_rule() {
+        let free = Arc::new(AtomicU64::new(500 * GIB));
+        let (n, layout) = node("disk-end-growth", "disk_floor_gb = 0\n", free).await;
+        // 8 MiB: the cap is 4 MiB, 90% is 7.2 MiB.
+        small_budget(&n);
+        let owner = n.owner();
+        let private = layout.job_dir("x", 1).join("target");
+        let pc = layout.project_cache("pk1");
+        let dir = pc.join("target-1");
+        std::fs::create_dir_all(&pc).unwrap();
+        for (i, mib) in [(1, 6), (2, 3), (3, 0)] {
+            let mut l = n.slots.lock().unwrap().lease(&pc, "pk1", 1, "c", private.clone());
+            let lines = n.fit_leased_slot(&owner, &mut l, &format!("j{i}"), 1, "w1").await;
+            if i == 3 {
+                // 3 MiB, plus the 6 MiB job 1 grew it by, passes 7.2.
+                assert!(lines.len() == 1 && lines[0].starts_with("warm slot 1 cleaned before this job: ") && lines[0].contains("its recent jobs grew it by up to"), "{lines:?}");
+                assert!(l.warmth == "cold" && !dir.join("f2").exists(), "job 3 gets it empty");
+            } else {
+                assert!(lines.is_empty(), "{lines:?}");
+                put(&dir.join(format!("f{i}")), mib * MIB);
+            }
+            n.slots.lock().unwrap().release(&pc, &l, Some("c"));
+            let held = n.unhold_slot(&dir);
+            n.after_slot_use(&dir, held).await;
+            if i == 1 {
+                // 6 MiB > the 4 MiB cap: evicted when it ended, meta and all…
+                assert!(!dir.exists() && read_slot_meta(&pc, 1).is_none(), "evicted at its end");
+                // …but not how much it grew the slot.
+                let g = read_slot_growth(&pc, 1);
+                assert!(g.len() == 1 && g[0] >= 6 << 20, "{g:?}");
+            }
+            if i == 2 {
+                assert!(dir.join("f2").exists(), "3 MiB: it stays warm");
+                assert_eq!(read_slot_growth(&pc, 1).len(), 2);
+            }
+        }
+    }
+
+    /// A growth file whose slot is gone is never a slot: not idle, not
+    /// measured, not evicted by the trim, the gc or the disk-low pass; it
+    /// stays, and a lease of that slot number starts cold with nothing
+    /// to clean.
+    #[tokio::test]
+    async fn a_growth_file_alone_never_counts_as_a_slot() {
+        let free = Arc::new(AtomicU64::new(55 * GIB));
+        let (n, layout) = node("disk-growth-alone", "disk_floor_gb = 50\n", free).await;
+        small_budget(&n);
+        let pc = layout.project_cache("pk1");
+        std::fs::create_dir_all(&pc).unwrap();
+        record_growth(&pc, 1, 6 << 20);
+        assert!(n.idle_slots().is_empty(), "not idle");
+        assert!(n.trim_warm_slots().await.is_empty());
+        assert!(n.gc_slots(n.now() + 1).is_empty());
+        assert!(n.disk_guard_pass().await.is_empty(), "inside the margin: reclaims, nothing to stop");
+        assert_eq!(n.slot_size(&pc.join("target-1")).await.bytes, 0);
+        assert!(n.slot_use.lock().unwrap().is_empty(), "never measured");
+        assert!(n.slots.lock().unwrap().list(pc.parent().unwrap()).is_empty(), "never offered as a slot");
+        assert_eq!(read_slot_growth(&pc, 1), vec![6 << 20], "it stays");
+        let mut l = n.slots.lock().unwrap().lease(&pc, "pk1", 1, "c", layout.job_dir("x", 1).join("target"));
+        assert_eq!(l.warmth, "cold");
+        assert!(n.fit_leased_slot(&n.owner(), &mut l, "j1", 1, "w1").await.is_empty(), "nothing to clean");
+        assert!(!pc.join("target-1").exists());
     }
 }

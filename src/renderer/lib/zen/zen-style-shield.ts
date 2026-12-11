@@ -220,12 +220,18 @@ export const ZEN_STYLE_SHIELD: Readonly<Record<string, string>> = {
   '--material-saturate': '100%',
   '--material-tint': 'transparent',
   '--material-tint-opacity': '0',
-  // Elevation and rings: flat, as a Garden's tiles are (--tile-shadow).
+  // Elevation. In-page levels stay flat, as a Garden's tiles are
+  // (--tile-shadow). Floats keep a shadow, or a menu drawn on the Garden's
+  // canvas reads as part of the page: level 3 is menus, pickers and toasts,
+  // 4 a raised popover, 5 a dialog. Neutral black at low alpha, the Glass
+  // float geometry, so it reads as lift on a light or a dark Garden and
+  // never carries a Style's colour.
   '--shadow-1': '0 0 #0000',
   '--shadow-2': '0 0 #0000',
-  '--shadow-3': '0 0 #0000',
-  '--shadow-4': '0 0 #0000',
-  '--shadow-5': '0 0 #0000',
+  '--shadow-3': '0 8px 24px rgba(0, 0, 0, 0.22), 0 1px 3px rgba(0, 0, 0, 0.16)',
+  '--shadow-4': '0 16px 40px rgba(0, 0, 0, 0.24), 0 2px 6px rgba(0, 0, 0, 0.16)',
+  '--shadow-5': '0 24px 64px rgba(0, 0, 0, 0.28), 0 4px 16px rgba(0, 0, 0, 0.18)',
+  // Rings: flat, as a Garden's tiles are.
   '--ring-surface': '0 0 #0000',
   '--ring-field': '0 0 #0000',
   '--ring-focus': '0 0 0 2px var(--zen-accent)',

@@ -105,6 +105,20 @@ describe('Styles shield coverage', () => {
     }
   })
 
+  it('guard: in-page elevations stay flat; floats (menus, popovers, dialogs) keep a neutral shadow', () => {
+    expect(ZEN_STYLE_SHIELD['--shadow-1']).toBe('0 0 #0000')
+    expect(ZEN_STYLE_SHIELD['--shadow-2']).toBe('0 0 #0000')
+    for (const k of ['--shadow-3', '--shadow-4', '--shadow-5']) {
+      const v = ZEN_STYLE_SHIELD[k]
+      expect([k, v === '0 0 #0000']).toEqual([k, false])
+      // Only neutral black: no Style variable, no Zen colour, no tint.
+      expect([k, /var\(/.test(v)]).toEqual([k, false])
+      const colours = Array.from(v.matchAll(/rgba?\([^)]*\)/g), (m) => m[0])
+      expect(colours.length).toBeGreaterThan(0)
+      for (const c of colours) expect([k, c]).toEqual([k, expect.stringMatching(/^rgba\(0, 0, 0, 0\.\d+\)$/)])
+    }
+  })
+
   it('pins density inside Zen: --spacing must be reset too, because it computes on :root and is inherited', () => {
     expect(ZEN_STYLE_SHIELD['--density-scale']).toBe('1')
     expect(ZEN_STYLE_SHIELD['--spacing']).toBe('0.25rem')

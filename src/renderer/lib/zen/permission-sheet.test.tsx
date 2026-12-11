@@ -11,6 +11,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 const daemonCliPost = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => ({ ok: true })))
+// The sheet names who answered in the viewer's words; this fake server has
+// no login to ask, so the viewer stays unknown.
+vi.mock('@/lib/thread-viewer', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useThreadViewer: () => null,
+}))
 vi.mock('@/lib/daemon-cli', () => ({
   daemonCliPost: (...args: unknown[]) => daemonCliPost(...args),
   daemonCliGet: () => Promise.reject(new Error('permission-sheet.test: no GET here')),

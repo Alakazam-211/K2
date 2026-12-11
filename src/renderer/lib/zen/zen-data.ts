@@ -475,7 +475,7 @@ export function zenTurn(f: ZenFeedView | undefined): ZenThreadTurn | null | unde
 export interface ZenFeedHandlers {
   loadOlder(): Promise<void>
   answer(id: string, payload: ThreadAnswerPayload): Promise<void>
-  voidCard(id: string): Promise<void>
+  voidCard(id: string, reason?: string): Promise<void>
 }
 
 /** What one widget shows (G27): one Home's rows (optionally one agent of
@@ -2026,6 +2026,12 @@ function handlersFor(address: string): ZenFeedHandlers {
   const h = feedHandlers.get(address)
   if (!h) throw new Error(`zen: the conversation with ${address} isn't on screen`)
   return h
+}
+
+/** Dismiss a card on `address`'s Thread as this person, with an optional
+ *  reason (K2's permission sheet's Dismiss; the Thread's own void). */
+export function zenThreadVoid(address: string, cardId: string, reason?: string): Promise<void> {
+  return handlersFor(address).voidCard(cardId, reason)
 }
 
 // ── Verbs ──────────────────────────────────────────────────────────────────

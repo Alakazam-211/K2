@@ -161,7 +161,17 @@ export const ZEN_STYLE_SHIELD: Readonly<Record<string, string>> = {
   // Type and shape
   '--font-ui': zen('font-family'),
   '--font-display': zen('font-family'),
+  // Every radius role, and the base the Corners setting moves: a Garden keeps
+  // its own corners at any setting.
+  '--radius-base': 'calc(var(--zen-radius) / 2)',
   '--radius-box': 'calc(var(--zen-radius) / 2)',
+  '--radius-panel': 'calc(var(--zen-radius) / 2)',
+  '--radius-dialog': 'calc(var(--zen-radius) / 2)',
+  '--radius-control': 'calc(var(--zen-radius) / 2)',
+  '--radius-tab': 'calc(var(--zen-radius) / 2)',
+  '--radius-bubble': 'calc(var(--zen-radius) / 2)',
+  '--radius-thread': 'calc(var(--zen-radius) / 2)',
+  '--radius-avatar': 'calc(var(--zen-radius) / 2)',
   '--radius-field': 'calc(var(--zen-radius) / 2)',
   '--radius-field-multiline': 'calc(var(--zen-radius) / 2)',
   '--radius-selector': 'calc(var(--zen-radius) / 2)',
@@ -176,6 +186,8 @@ export const ZEN_STYLE_SHIELD: Readonly<Record<string, string>> = {
   '--corner-shape-box': 'round',
   '--corner-shape-control': 'round',
   '--corner-shape-avatar': 'round',
+  '--corner-comp': '1',
+  '--corner-comp-squircle': '1',
   '--corner-radius-box': 'calc(var(--zen-radius) / 2)',
   '--corner-radius-field-multiline': 'calc(var(--zen-radius) / 2)',
   '--font-code': zen('terminal-font-family'),

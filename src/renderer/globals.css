@@ -35,6 +35,29 @@
   --spacing: calc(0.25rem * var(--density-scale, 1));
 }
 
+/* The radius roles by name: rounded-box, rounded-t-field and the rest read the
+   role's variable (styles/<id>/tokens.json, group "radius"). `inline` writes
+   var(--radius-<role>) into the utility; `reference` declares nothing, so
+   Tailwind never emits --radius-box: var(--radius-box) (a cycle). */
+@theme inline reference {
+  --radius-box: var(--radius-box);
+  --radius-panel: var(--radius-panel);
+  --radius-dialog: var(--radius-dialog);
+  --radius-menu: var(--radius-menu);
+  --radius-field: var(--radius-field);
+  --radius-field-multiline: var(--radius-field-multiline);
+  --radius-control: var(--radius-control);
+  --radius-selector: var(--radius-selector);
+  --radius-tab: var(--radius-tab);
+  --radius-cell: var(--radius-cell);
+  --radius-bubble: var(--radius-bubble);
+  --radius-thread: var(--radius-thread);
+  --radius-pill: var(--radius-pill);
+  --radius-badge: var(--radius-badge);
+  --radius-status: var(--radius-status);
+  --radius-avatar: var(--radius-avatar);
+}
+
 /* Type roles. A role is one size token and one weight. The table is at the
    top of components/Settings/controls/SettingControls.tsx. The var(--tw-*)
    fallbacks let a leading-* or a state-only font-* still win, in any order. */

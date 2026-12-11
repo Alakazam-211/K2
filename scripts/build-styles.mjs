@@ -26,12 +26,20 @@ const OUT_TS_FILE = join(ROOT, 'src', 'renderer', 'styles.generated.ts')
 const DEFAULT_STYLE = 'terminal'
 
 const REQUIRED_TOKEN_SLOTS = {
-  radius: ['box', 'field', 'field-multiline', 'selector', 'pill', 'badge', 'status', 'menu', 'cell'],
+  // One knob (base) and the corner roles derived from it, then the shape
+  // roles (pill, badge, status, avatar), which are constants: a circle stays a
+  // circle at any base.
+  radius: [
+    'base', 'box', 'panel', 'dialog', 'menu', 'field', 'field-multiline', 'control', 'selector', 'tab', 'cell',
+    'bubble', 'thread', 'pill', 'badge', 'status', 'avatar',
+  ],
   // Continuous corners: corner-shape's superellipse() parameter, the shapes
-  // containers, controls and avatars read, and the radii a style takes where
-  // the engine draws corner-shape (a continuous corner at the same radius
-  // reads smaller, so the curve grows with it).
-  corner: ['k', 'shape-box', 'shape-control', 'shape-avatar', 'radius-box', 'radius-field-multiline'],
+  // containers, controls and avatars read, and comp, how much bigger a
+  // container corner is drawn where the engine draws corner-shape (a
+  // continuous corner at the same radius reads smaller): 1, and comp-squircle
+  // inside the @supports block. radius-box and radius-field-multiline are the
+  // old names of the roles, kept for one release.
+  corner: ['k', 'shape-box', 'shape-control', 'shape-avatar', 'comp', 'comp-squircle', 'radius-box', 'radius-field-multiline'],
   chamfer: ['surface', 'control', 'chip', 'send'],
   control: ['check', 'switch-width', 'switch-height', 'switch-knob', 'switch-sm-width', 'switch-sm-height', 'switch-sm-knob', 'slider-track', 'slider-thumb', 'search-height', 'search-icon'],
   gap: ['pane', 'tile', 'section'],

@@ -4,21 +4,31 @@
 
 /* Fallback: Terminal / Charcoal */
 :root {
-  --radius-box: 0px;
-  --radius-field: 0px;
-  --radius-field-multiline: 0px;
-  --radius-selector: 0px;
+  --radius-base: 0px;
+  --radius-box: calc(var(--radius-base) * 1 * var(--corner-comp));
+  --radius-panel: calc(var(--radius-base) * 1 * var(--corner-comp));
+  --radius-dialog: calc(var(--radius-base) * 1 * var(--corner-comp));
+  --radius-menu: calc(var(--radius-base) * 1);
+  --radius-field: calc(var(--radius-base) * 1.375);
+  --radius-field-multiline: calc(var(--radius-base) * 0.75 * var(--corner-comp));
+  --radius-control: calc(var(--radius-base) * 1.375);
+  --radius-selector: calc(var(--radius-base) * 1);
+  --radius-tab: calc(var(--radius-base) * 0.5);
+  --radius-cell: calc(var(--radius-base) * 0.5);
+  --radius-bubble: calc(var(--radius-base) * 1.125);
+  --radius-thread: calc(var(--radius-base) * 0.875);
   --radius-pill: 0px;
   --radius-badge: 9999px;
   --radius-status: 0px;
-  --radius-menu: 0px;
-  --radius-cell: 0px;
+  --radius-avatar: 0px;
   --corner-k: 1;
   --corner-shape-box: round;
   --corner-shape-control: round;
   --corner-shape-avatar: round;
-  --corner-radius-box: 0px;
-  --corner-radius-field-multiline: 0px;
+  --corner-comp: 1;
+  --corner-comp-squircle: 1;
+  --corner-radius-box: var(--radius-box);
+  --corner-radius-field-multiline: var(--radius-field-multiline);
   --chamfer-surface: 7px;
   --chamfer-control: 5px;
   --chamfer-chip: 3px;
@@ -187,21 +197,31 @@
 
 /* ── Style: Bezel (bezel) v0.1.0 ── */
 [data-style="bezel"] {
+  --radius-base: 12px;
   --radius-box: 12px;
+  --radius-panel: 12px;
+  --radius-dialog: 12px;
+  --radius-menu: 12px;
   --radius-field: 8px;
   --radius-field-multiline: 8px;
+  --radius-control: 8px;
   --radius-selector: 6px;
+  --radius-tab: 6px;
+  --radius-cell: calc(var(--radius-selector) * 0.5);
+  --radius-bubble: 18px;
+  --radius-thread: 14px;
   --radius-pill: 9999px;
   --radius-badge: 9999px;
   --radius-status: 0px;
-  --radius-menu: 12px;
-  --radius-cell: calc(var(--radius-selector) * 0.5);
+  --radius-avatar: 9999px;
   --corner-k: 1;
   --corner-shape-box: round;
   --corner-shape-control: round;
   --corner-shape-avatar: round;
-  --corner-radius-box: 12px;
-  --corner-radius-field-multiline: 8px;
+  --corner-comp: 1;
+  --corner-comp-squircle: 1;
+  --corner-radius-box: var(--radius-box);
+  --corner-radius-field-multiline: var(--radius-field-multiline);
   --chamfer-surface: 0px;
   --chamfer-control: 0px;
   --chamfer-chip: 0px;
@@ -484,21 +504,31 @@
 
 /* ── Style: Glass (glass) v0.1.0 ── */
 [data-style="glass"] {
-  --radius-box: 16px;
-  --radius-field: 22px;
-  --radius-field-multiline: 12px;
-  --radius-selector: 16px;
+  --radius-base: 16px;
+  --radius-box: calc(var(--radius-base) * 1 * var(--corner-comp));
+  --radius-panel: calc(var(--radius-base) * 1 * var(--corner-comp));
+  --radius-dialog: calc(var(--radius-base) * 1 * var(--corner-comp));
+  --radius-menu: calc(var(--radius-base) * 1);
+  --radius-field: calc(var(--radius-base) * 1.375);
+  --radius-field-multiline: calc(var(--radius-base) * 0.75 * var(--corner-comp));
+  --radius-control: calc(var(--radius-base) * 1.375);
+  --radius-selector: calc(var(--radius-base) * 1);
+  --radius-tab: calc(var(--radius-base) * 0.5);
+  --radius-cell: calc(var(--radius-base) * 0.5);
+  --radius-bubble: calc(var(--radius-base) * 1.125);
+  --radius-thread: calc(var(--radius-base) * 0.875);
   --radius-pill: 999px;
   --radius-badge: 9999px;
   --radius-status: 9999px;
-  --radius-menu: 16px;
-  --radius-cell: calc(var(--radius-selector) * 0.5);
+  --radius-avatar: 9999px;
   --corner-k: 1.6;
   --corner-shape-box: superellipse(var(--corner-k));
   --corner-shape-control: superellipse(var(--corner-k));
   --corner-shape-avatar: superellipse(var(--corner-k));
-  --corner-radius-box: 24px;
-  --corner-radius-field-multiline: 16px;
+  --corner-comp: 1;
+  --corner-comp-squircle: 1.5;
+  --corner-radius-box: var(--radius-box);
+  --corner-radius-field-multiline: var(--radius-field-multiline);
   --chamfer-surface: 0px;
   --chamfer-control: 0px;
   --chamfer-chip: 0px;
@@ -1928,21 +1958,31 @@
 
 /* ── Style: Glass Classic (glass-classic) v0.1.0 ── */
 [data-style="glass-classic"] {
+  --radius-base: 14px;
   --radius-box: 14px;
+  --radius-panel: 14px;
+  --radius-dialog: 14px;
+  --radius-menu: 14px;
   --radius-field: 9px;
   --radius-field-multiline: 9px;
+  --radius-control: 9px;
   --radius-selector: 9999px;
+  --radius-tab: 7px;
+  --radius-cell: calc(var(--radius-box) * 0.5);
+  --radius-bubble: 18px;
+  --radius-thread: 14px;
   --radius-pill: 9999px;
   --radius-badge: 9999px;
   --radius-status: 0px;
-  --radius-menu: 14px;
-  --radius-cell: calc(var(--radius-box) * 0.5);
+  --radius-avatar: 9999px;
   --corner-k: 1;
   --corner-shape-box: round;
   --corner-shape-control: round;
   --corner-shape-avatar: round;
-  --corner-radius-box: 14px;
-  --corner-radius-field-multiline: 9px;
+  --corner-comp: 1;
+  --corner-comp-squircle: 1;
+  --corner-radius-box: var(--radius-box);
+  --corner-radius-field-multiline: var(--radius-field-multiline);
   --chamfer-surface: 0px;
   --chamfer-control: 0px;
   --chamfer-chip: 0px;
@@ -2377,21 +2417,31 @@
 
 /* ── Style: Terminal (terminal) v1.0.0 ── */
 [data-style="terminal"] {
-  --radius-box: 0px;
-  --radius-field: 0px;
-  --radius-field-multiline: 0px;
-  --radius-selector: 0px;
+  --radius-base: 0px;
+  --radius-box: calc(var(--radius-base) * 1 * var(--corner-comp));
+  --radius-panel: calc(var(--radius-base) * 1 * var(--corner-comp));
+  --radius-dialog: calc(var(--radius-base) * 1 * var(--corner-comp));
+  --radius-menu: calc(var(--radius-base) * 1);
+  --radius-field: calc(var(--radius-base) * 1.375);
+  --radius-field-multiline: calc(var(--radius-base) * 0.75 * var(--corner-comp));
+  --radius-control: calc(var(--radius-base) * 1.375);
+  --radius-selector: calc(var(--radius-base) * 1);
+  --radius-tab: calc(var(--radius-base) * 0.5);
+  --radius-cell: calc(var(--radius-base) * 0.5);
+  --radius-bubble: calc(var(--radius-base) * 1.125);
+  --radius-thread: calc(var(--radius-base) * 0.875);
   --radius-pill: 0px;
   --radius-badge: 9999px;
   --radius-status: 0px;
-  --radius-menu: 0px;
-  --radius-cell: 0px;
+  --radius-avatar: 0px;
   --corner-k: 1;
   --corner-shape-box: round;
   --corner-shape-control: round;
   --corner-shape-avatar: round;
-  --corner-radius-box: 0px;
-  --corner-radius-field-multiline: 0px;
+  --corner-comp: 1;
+  --corner-comp-squircle: 1;
+  --corner-radius-box: var(--radius-box);
+  --corner-radius-field-multiline: var(--radius-field-multiline);
   --chamfer-surface: 7px;
   --chamfer-control: 5px;
   --chamfer-chip: 3px;

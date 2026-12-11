@@ -34,12 +34,31 @@ so a Style can never silently inherit half of another Style's look.
 A slot `group.key` emits `--group-key`. Tailwind v4 owns `--text-*` and `--font-mono`, so a
 slot must never emit those: the type scale is `type.*` (`--type-xs`), and the code font is
 `font.code` (`--font-code`). `density.scale` multiplies Tailwind's `--spacing`, so every
-spacing utility follows it. The `corner` group (`--corner-k`, `--corner-shape-*`,
-`--corner-radius-*`) and `radius.menu` are read only where the engine supports CSS
-`corner-shape` (`src/renderer/corners-squircle.css`, inside
-`@supports (corner-shape: superellipse(2))`, the form the tokens use): Glass draws
-continuous corners there, and every other engine keeps the plain radii. Inside a Garden, `ZEN_STYLE_SHIELD` must map every new slot
-(`zen-style-shield.test.ts` fails otherwise).
+spacing utility follows it. The `corner` group (`--corner-k`, `--corner-shape-*`) is
+read only where the engine supports CSS `corner-shape` (`src/renderer/corners-squircle.css`,
+inside `@supports (corner-shape: superellipse(2))`, the form the tokens use): Glass draws
+continuous corners there, and every other engine keeps the plain radii. Inside a Garden,
+`ZEN_STYLE_SHIELD` must map every new slot (`zen-style-shield.test.ts` fails otherwise).
+
+### Corners
+
+`radius.base` is the one knob. Every corner role is `calc(var(--radius-base) * factor)`:
+`box`, `panel`, `dialog`, `menu`, `field`, `field-multiline`, `control`, `selector`, `tab`,
+`cell`, `bubble` (chat bubbles) and `thread` (the Thread's own shape). The containers
+(`box`, `panel`, `dialog`, `field-multiline`) also multiply by `corner.comp`, which the
+`@supports` block sets to `corner.comp-squircle` (1.5 in Glass), so a continuous corner
+reads the same size. `pill`, `badge`, `status` and `avatar` are shapes, constants, so a
+circle stays a circle at any base.
+
+- **Change every corner:** edit `radius.base` (Glass: 16px; Terminal: 0px, square). With
+  `bun run styles:watch` and the dev app, every corner follows at once.
+- **Change one role:** edit its factor. The defaults reproduce the shipped sizes exactly.
+- **The Corners setting** (Settings → Themes, Glass) writes `--radius-base` inline on
+  `<html>`, only once the user moves it; Reset takes it away, so the token shows again.
+- **In code**, read a role: `rounded-box` (Tailwind knows every role by name),
+  `rounded-[var(--radius-box)]`, or `var(--radius-box)` in CSS. A fraction of a role is
+  fine: `calc(var(--radius-base) * 0.625)`. `corner.radius-box` and
+  `corner.radius-field-multiline` are the old names, kept for one release.
 
 ## Lint ratchet
 

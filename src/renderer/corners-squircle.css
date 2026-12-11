@@ -13,8 +13,8 @@
  * superellipse(), the form the tokens use: an engine that knew only the
  * squircle keyword would take the larger radii and drop the shape.
  *
- * The numbers are Glass tokens (styles/glass/tokens.json, group "corner";
- * radius.menu): agents restyle them live like any token, and Terminal's
+ * The numbers are Glass tokens (styles/glass/tokens.json, groups "corner"
+ * and "radius"): agents restyle them live like any token, and Terminal's
  * values (k 1, round) leave it as it is.
  *   --corner-k               superellipse() parameter: 1 a circular arc, 2 a
  *                            squircle.
@@ -22,10 +22,15 @@
  *   --corner-shape-control   controls;
  *   --corner-shape-avatar    people, agents and status dots (round puts them
  *                            back to circles);
- *   --corner-radius-box,     what --radius-box and --radius-field-multiline
- *   --corner-radius-field-multiline  become here: a continuous corner at the
- *                            same radius reads smaller, so the curve grows;
- *   --radius-menu            menus and small popovers, smaller than a dialog's.
+ *   --corner-comp            how much bigger a container corner is drawn: a
+ *                            continuous corner at the same radius reads
+ *                            smaller, so the containers' roles (radius.box,
+ *                            panel, dialog, field-multiline) multiply by it.
+ *                            1 elsewhere; corner.comp-squircle (1.5) here. A
+ *                            multiplier, not a radius, so the Corners setting
+ *                            (radius.base, inline on <html>) still moves them;
+ *   --radius-menu            menus and small popovers, smaller than a dialog's
+ *                            (the base, with no growth).
  *
  * Scope: only what carries a radius. Glass's rounded classes and attributes,
  * the classes that read a radius token, inline radii, the materials, and the
@@ -39,8 +44,7 @@
 @supports (corner-shape: superellipse(2)) {
   /* ── The radii a continuous corner needs ───────────────────────────── */
   html[data-style="glass"] {
-    --radius-box: var(--corner-radius-box);
-    --radius-field-multiline: var(--corner-radius-field-multiline);
+    --corner-comp: var(--corner-comp-squircle);
   }
 
   /* ── Controls ──────────────────────────────────────────────────────── */

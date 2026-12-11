@@ -18,12 +18,19 @@
 //!    from inside it (`peer::Identity::Receiver`).
 //! 6. macOS checks on the installed copy: K5.app satisfies the Developer ID
 //!    requirement for `dev.k5.app` (strict, nested code too), it is
-//!    notarized (`stapler validate`, and `spctl` says "Notarized Developer
-//!    ID", as scripts/k2sign does), and `Contents/Helpers/K5 Handover.app`
+//!    notarized (Gatekeeper's `spctl --assess` accepts it with "source=
+//!    Notarized Developer ID": it reads the stapled ticket, or asks Apple,
+//!    itself), and `Contents/Helpers/K5 Handover.app`
 //!    satisfies the requirement for `dev.k5.app.handover` with a signed
 //!    `CFBundleVersion` at or above the floor. The app's floor is
 //!    `max(0.47.0, the block's minReceiver)`; the daemon's serve holds the
 //!    helper to its own stored floor again, and that one is authoritative.
+//!
+//! Every tool run here is one macOS ships in the base system. Never one
+//! of the Xcode shims in `/usr/bin` (`stapler`, `xcrun`, `git`, `make`,
+//! `cc`, ...): on a Mac with only the Command Line Tools `stapler` fails
+//! ("requires Xcode"), and on one with neither it opens the "install the
+//! command line developer tools" dialog. A test holds the files to that.
 //!
 //! Cancel works until the copy starts. A copy whose checks fail is removed
 //! again (only one this run put there). Nothing here reads a key, arms, or
@@ -123,7 +130,20 @@ pub fn need_bytes(download: u64) -> u64 {
 /// `spctl --assess -vv --type execute` said it is notarized.
 #[cfg(any(target_os = "macos", test))] // its callers: the macOS handover path and the tests
 pub fn spctl_says_notarized(output: &str) -> bool {
-    output.contains("source=Notarized Developer ID")
+    output.lines().any(|l| l.trim() == "source=Notarized Developer ID")
+}
+
+/// The notarization part of step 6, from Gatekeeper's verdict alone:
+/// `spctl --assess -vv --type execute` accepted the app (exit 0) and named
+/// its source "Notarized Developer ID". Gatekeeper checks the stapled
+/// ticket (or asks Apple) itself, so no `stapler` (an Xcode tool) runs.
+#[cfg(any(target_os = "macos", test))] // its callers: the macOS handover path and the tests
+pub fn notarized_verdict(spctl_ok: bool, spctl_out: &str) -> Result<(), K5Fail> {
+    if spctl_ok && spctl_says_notarized(spctl_out) {
+        Ok(())
+    } else {
+        Err(K5Fail::new("k5-not-notarized", format!("spctl: {}", spctl_out.trim())))
+    }
 }
 
 /// The block's product name as a bundle file name: letters, digits, space,
@@ -374,11 +394,9 @@ mod mac {
         if !ok {
             return Err(K5Fail::new("k5-signature", format!("codesign --verify --deep --strict: {}", out.trim())));
         }
-        let (stapled, s_out) = run("/usr/bin/stapler", &["validate".as_ref(), app.as_os_str()]);
-        let (_, a_out) = run("/usr/sbin/spctl", &["--assess".as_ref(), "-vv".as_ref(), "--type".as_ref(), "execute".as_ref(), app.as_os_str()]);
-        if !stapled || !spctl_says_notarized(&a_out) {
-            return Err(K5Fail::new("k5-not-notarized", format!("stapler: {} spctl: {}", s_out.trim(), a_out.trim())));
-        }
+        // Notarized: Gatekeeper's own verdict (no Xcode tool; see the top).
+        let (a_ok, a_out) = run("/usr/sbin/spctl", &["--assess".as_ref(), "-vv".as_ref(), "--type".as_ref(), "execute".as_ref(), app.as_os_str()]);
+        notarized_verdict(a_ok, &a_out)?;
         let helper = app.join("Contents").join("Helpers").join(RECEIVER_BUNDLE);
         if !helper.join("Contents").join("Info.plist").is_file() {
             return Err(K5Fail::new("receiver-missing", format!("{} has no {RECEIVER_BUNDLE}", app.display())));
@@ -647,6 +665,70 @@ mod tests {
         assert!(spctl_says_notarized("/Applications/K5.app: accepted\nsource=Notarized Developer ID\norigin=Developer ID Application: …"));
         assert!(!spctl_says_notarized("/Applications/K5.app: accepted\nsource=Developer ID\n"));
         assert!(!spctl_says_notarized("rejected"));
+        assert!(!spctl_says_notarized("/tmp/source=Notarized Developer ID.app: rejected\nsource=Unnotarized Developer ID\n"));
+    }
+
+    /// What spctl prints for the real, notarized K5 on a Mac with only the
+    /// Command Line Tools (where `stapler validate` fails: "requires Xcode").
+    const SPCTL_NOTARIZED: &str =
+        "/Applications/K5.app: accepted\nsource=Notarized Developer ID\norigin=Developer ID Application: Example (TEAMID1234)\n";
+
+    #[test]
+    fn spctl_s_notarized_verdict_alone_passes_with_no_stapler() {
+        assert_eq!(notarized_verdict(true, SPCTL_NOTARIZED), Ok(()));
+    }
+
+    #[test]
+    fn k5_download_is_not_notarized_unless_spctl_accepts_it_as_notarized() {
+        for (ok, out) in [
+            (true, "/Applications/K5.app: accepted\nsource=Developer ID\norigin=Developer ID Application: Example (TEAMID1234)\n"),
+            (false, "/Applications/K5.app: rejected\nsource=Unnotarized Developer ID\norigin=Developer ID Application: Example (TEAMID1234)\n"),
+            (false, "/Applications/K5.app: rejected (the code is valid but does not seem to be an app)\nsource=Notarized Developer ID\n"),
+            (false, SPCTL_NOTARIZED),
+            (true, ""),
+            (false, "couldn't run spctl"),
+        ] {
+            let f = notarized_verdict(ok, out).expect_err(out);
+            assert_eq!(f.code, "k5-not-notarized", "{out}");
+            assert!(f.detail.starts_with("spctl: "), "{}", f.detail);
+        }
+    }
+
+    /// The tools these files run on a person's Mac are ones macOS ships in
+    /// its base system; the Xcode shims in /usr/bin (stapler, xcrun, git,
+    /// make, cc, ...) fail without Xcode or open Apple's install dialog.
+    /// Code only: comments, and these tests, are not held to it.
+    #[test]
+    fn k5_download_and_the_bridge_never_run_an_xcode_shim() {
+        const SAFE: [&str; 9] = ["hdiutil", "ditto", "plutil", "codesign", "spctl", "security", "launchctl", "osascript", "open"];
+        const SHIMS: [&str; 4] = ["stapler", "xcrun", "xcode-select", "xcodebuild"];
+        for (name, src) in [("k5_download.rs", include_str!("k5_download.rs")), ("k5_bridge.rs", include_str!("k5_bridge.rs"))] {
+            let code_part = src.split("#[cfg(test)]\nmod tests {").next().expect("the file");
+            let code: Vec<&str> = code_part
+                .lines()
+                .filter(|l| !l.trim_start().starts_with("//"))
+                .map(|l| l.split(" // ").next().expect("a line"))
+                .collect();
+            let mut tools = 0;
+            for line in &code {
+                for shim in SHIMS {
+                    assert!(!line.contains(shim), "{name} runs {shim}: {line}");
+                }
+                for dir in ["\"/usr/bin/", "\"/usr/sbin/", "\"/bin/", "\"/sbin/"] {
+                    for (i, _) in line.match_indices(dir) {
+                        let rest = &line[i + dir.len()..];
+                        let tool = &rest[..rest.find('"').expect("a closed string")];
+                        assert!(SAFE.contains(&tool), "{name} runs {dir}{tool}, not a base-system tool on the safe list: {line}");
+                        tools += 1;
+                    }
+                }
+            }
+            if name == "k5_download.rs" {
+                // spctl, codesign, plutil, hdiutil, ditto: a scan that finds
+                // none is reading the wrong thing.
+                assert!(tools >= 5, "{name}: only {tools} tool paths found");
+            }
+        }
     }
 
     #[test]

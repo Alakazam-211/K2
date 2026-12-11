@@ -1,7 +1,9 @@
 // Before a Claude sign-in reaches its time limit (7 days, 1 day and 2
 // hours before, and once it has ended), the server's owners see one
 // pop-up per token and step: Sign in now starts the sign-in for that
-// token, Later puts this step away for this person. The daemon owns which
+// token, Later puts this step away for this person. Esc, the × or a press
+// outside only close it for now (nothing is recorded; it shows again on the
+// next start or the next change to the tokens). The daemon owns which
 // warnings are due and who put what away (`llm/accounts/warnings`, owner
 // logins only); this only shows them, on start and when the daemon says
 // the tokens changed.
@@ -88,6 +90,11 @@ export function LlmSignInWarning(): React.JSX.Element | null {
     [scope],
   )
 
+  // Closed for now: off the screen, nothing recorded.
+  const hideForNow = useCallback((w: SignInWarning) => {
+    setWarnings((ws) => ws.filter((x) => !(x.accountId === w.accountId && x.step === w.step && x.epoch === w.epoch)))
+  }, [])
+
   if (signIn) {
     return <LlmLoginSheet scope={scope} start={signIn} onClose={() => setSignIn(null)} />
   }
@@ -97,7 +104,7 @@ export function LlmSignInWarning(): React.JSX.Element | null {
   return (
     <AccessSheet
       title={title}
-      onClose={() => putAway(w)}
+      onClose={() => hideForNow(w)}
       testId="llm-sign-in-warning"
       footer={
         <>

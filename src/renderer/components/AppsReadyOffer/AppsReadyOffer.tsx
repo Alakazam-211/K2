@@ -49,6 +49,9 @@ export function AppsReadyOffer(): React.JSX.Element | null {
   const [busy, setBusy] = useState<null | 'run' | 'tonight' | 'now' | 'cancel'>(null)
   const [error, setError] = useState<string | null>(null)
   const [restarting, setRestarting] = useState(false)
+  /** The offer's trigger closed for now (Esc, the ×, a press outside):
+   *  hidden in this window, nothing recorded. */
+  const [hiddenFor, setHiddenFor] = useState<string | null>(null)
   const mounted = useRef(true)
 
   const read = useCallback(async (): Promise<void> => {
@@ -65,10 +68,12 @@ export function AppsReadyOffer(): React.JSX.Element | null {
     mounted.current = true
     setStatus(null)
     setOpen(false)
+    setHiddenFor(null)
     void read()
     const onFocus = (): void => void read()
     const onOpen = (): void => {
       setError(null)
+      setHiddenFor(null)
       setOpen(true)
       void read()
     }
@@ -111,16 +116,22 @@ export function AppsReadyOffer(): React.JSX.Element | null {
   }
 
   if (!status || !status.owner) return null
-  const offer = status.offer
+  const offer = status.offer && status.offer.trigger !== hiddenFor ? status.offer : null
   if (!open && !offer) return null
 
+  /** Not now: answers a waiting offer, so it isn't offered again for that
+   *  trigger. Close (a card opened by hand) answers nothing. */
   const close = (): void => {
     setOpen(false)
-    // Closing the card answers a waiting offer: it isn't offered again for that trigger.
     if (offer) {
       setStatus({ ...status, offer: null })
       void dismissOffer(offer.trigger).catch((e: unknown) => console.debug('[apps-ready] dismiss:', e))
     }
+  }
+  /** Esc, the × and a press outside: closed for now, nothing recorded. */
+  const closeForNow = (): void => {
+    setOpen(false)
+    if (offer) setHiddenFor(offer.trigger)
   }
 
   const run = status.run
@@ -152,7 +163,7 @@ export function AppsReadyOffer(): React.JSX.Element | null {
   )
 
   return (
-    <AccessSheet title={offer?.title || TITLE} onClose={running ? () => setOpen(false) : close} busy={busy !== null} testId="apps-ready-offer" footer={footer}>
+    <AccessSheet title={offer?.title || TITLE} onClose={running ? () => setOpen(false) : closeForNow} busy={busy !== null} testId="apps-ready-offer" footer={footer}>
       <div className="space-y-3">
         {offerView || !run ? (
           <p className={DIALOG_MUTED} data-testid="apps-ready-line">

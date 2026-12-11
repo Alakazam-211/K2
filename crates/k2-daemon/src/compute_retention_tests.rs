@@ -22,6 +22,7 @@ fn job(conn: &rusqlite::Connection, id: &str, node_id: &str, ended_ago: Option<i
         commit: "c".repeat(40),
         dirty: Some(frames::Blob { sha256: "d".repeat(64), bytes: 5 }),
         slots: 1,
+        cold_slot: false,
     });
     let plan = Plan {
         class: None,

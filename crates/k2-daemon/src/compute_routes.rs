@@ -3829,7 +3829,7 @@ pub(crate) fn source_for(ws: &Ws, v: &serde_json::Value, blob_out: &Path, warnin
     let pk = compute::sync::project_key_in(&ws.id, remote.as_deref(), pick.rel.as_deref());
     let scratch_ref = crate::compute_gens::scratch_ref_for(&root, &rel, dirty, sha);
     let info = SourceInfo { checkout, path: rel, commit: commit.clone(), dirty: dirty_info, repo: pick.rel, caller_elsewhere, scratch_ref };
-    Ok((Src { project_key: pk, remote_url: remote, commit, dirty: blob, slots: 1 }, info))
+    Ok((Src { project_key: pk, remote_url: remote, commit, dirty: blob, slots: 1, cold_slot: false }, info))
 }
 
 pub(crate) fn job_for(who: &Who, token: Option<&str>) -> R<store::JobRow> {

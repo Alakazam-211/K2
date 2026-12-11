@@ -119,6 +119,9 @@ use crate::crypto::{self, SigningKey};
 ///
 /// 12 = pool microVM jobs (prd-compute-pool-v1 S2; [`crate::vmjob`]):
 /// `Plan.vm`, the pool home's signed job grant. Defined as [`PROTOCOL_VM`].
+/// Also 12: `--cold-slot` ([`crate::coldslot`]), `Src.cold_slot`, written
+/// only for a node whose offer says protocol ≥ 12
+/// ([`crate::coldslot::may_send`]); absent unless asked.
 /// Additive: a node offers `microvm` only to a server that said protocol
 /// ≥ 12 (and only while its root's Ready offers the microvm wall), and a
 /// server writes `Plan.vm` only to a node offering it
@@ -1109,6 +1112,14 @@ pub struct Src {
     pub dirty: Option<Blob>,
     /// Warm slots the node keeps for this project (default 1 in dogfood A).
     pub slots: u32,
+    /// Protocol 12, `--cold-slot` ([`crate::coldslot`]): the node cleans
+    /// the warm slot it leases for this job before the job starts, so it
+    /// builds on an empty target (`cold`); the slot is warm again for
+    /// later jobs. False unless asked, and then absent, so every other
+    /// plan and digest is unchanged; sent only to nodes whose offer says
+    /// protocol ≥ 12 ([`crate::coldslot::may_send`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cold_slot: bool,
 }
 
 /// One sibling repo of a `--with` job (protocol 6).
@@ -1977,6 +1988,7 @@ mod tests {
                 commit: "a".repeat(40),
                 dirty: None,
                 slots: 1,
+                cold_slot: false,
             }),
             exclusive: false,
             created_at: 1_700_000_000,
@@ -2059,6 +2071,48 @@ mod tests {
         wire["plan"].as_object_mut().unwrap().remove("vm").expect("the block was on the wire");
         let Frame::Assign(old) = serde_json::from_value::<Frame>(wire).unwrap() else { unreachable!() };
         assert!(!old.consistent(), "an older node's plan without vm doesn't match the fence: it refuses the assign");
+    }
+
+    /// Protocol 12, `--cold-slot`: `Src.cold_slot` is absent when false, so
+    /// a plan without it is the protocol-11 plan byte for byte (the pinned
+    /// digest); set, it round-trips in an assign and is bound by the
+    /// fence's digest, and an older node that drops it refuses the assign.
+    /// The gate sends it only to protocol 12.
+    #[test]
+    fn cold_slot_is_absent_when_false_and_bound_by_the_digest() {
+        use crate::coldslot::{codes, may_send, PROTOCOL_COLD_SLOT};
+        let p = plan();
+        let text = crate::canonical::to_string(&p).unwrap();
+        assert!(!text.contains("cold_slot"), "{text}");
+        assert_eq!(p.digest().unwrap(), "sha256:31d079662290d8b6e10bc3595162f277743d060a50046b1be2f020e99d948e14", "the 0.46.2 bytes");
+        // An older server's plan (no field) reads as false.
+        let back: Plan = serde_json::from_str(&text).unwrap();
+        assert!(!back.src.as_ref().unwrap().cold_slot);
+        assert_eq!(back, p);
+        let mut q = p.clone();
+        q.src.as_mut().unwrap().cold_slot = true;
+        let qt = crate::canonical::to_string(&q).unwrap();
+        assert!(qt.contains(r#""cold_slot":true"#), "{qt}");
+        assert_ne!(q.digest().unwrap(), p.digest().unwrap(), "the digest covers it");
+        q.src.as_mut().unwrap().cold_slot = false;
+        assert_eq!(q.digest().unwrap(), p.digest().unwrap());
+        q.src.as_mut().unwrap().cold_slot = true;
+        let a = Assign { fence: Fence { job_id: "j1".into(), attempt: 1, generation: 1, plan_digest: q.digest().unwrap() }, plan: q.clone() };
+        assert!(a.consistent());
+        let wire = serde_json::to_string(&Frame::Assign(a.clone())).unwrap();
+        let back: Frame = serde_json::from_str(&wire).unwrap();
+        assert_eq!(back, Frame::Assign(a.clone()));
+        // An older node drops the field: another digest, the assign refused.
+        let mut old: serde_json::Value = serde_json::to_value(Frame::Assign(a)).unwrap();
+        assert_eq!(old["plan"]["src"].as_object_mut().unwrap().remove("cold_slot"), Some(serde_json::Value::Bool(true)));
+        let Frame::Assign(old) = serde_json::from_value::<Frame>(old).unwrap() else { unreachable!() };
+        assert!(!old.consistent(), "a node that doesn't know cold_slot refuses the assign");
+        for proto in [MIN_PROTOCOL, JOBS_MIN_PROTOCOL, PROTOCOL_SHARED, PROTOCOL_CI, PROTOCOL_GENS, PROTOCOL_SIM] {
+            assert_eq!(may_send(&q, proto), Err(codes::COLD_SLOT_NEEDS_UPDATE), "protocol {proto}");
+            assert_eq!(may_send(&p, proto), Ok(()), "a plain plan still goes to protocol {proto}");
+        }
+        assert_eq!(may_send(&q, PROTOCOL_COLD_SLOT), Ok(()));
+        assert_eq!(may_send(&q, PROTOCOL), Ok(()));
     }
 
     /// GH#80: `artifact-flow` is additive. A get without `offset` and

@@ -2182,7 +2182,7 @@ mod tests {
             env: BTreeMap::from([("RUST_LOG".into(), "info".into())]),
             cwd: None,
             limits: JobLimits { max_secs: 60, cpu_millis: None, mem_bytes: None, disk_bytes: 1, log_cap_bytes: 1 },
-            src: Some(Src { project_key: "pk".into(), remote_url: None, commit: "c".repeat(40), dirty: None, slots: 1 }),
+            src: Some(Src { project_key: "pk".into(), remote_url: None, commit: "c".repeat(40), dirty: None, slots: 1, cold_slot: false }),
             exclusive: false,
             created_at: 10,
             needs: Vec::new(),

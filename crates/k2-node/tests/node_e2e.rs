@@ -649,7 +649,7 @@ async fn sync_by_bundle_runs_in_a_worktree_at_the_commit_in_a_warm_slot_next_tim
     let mut c = fake.next_conn().await;
     ready(&mut c).await;
     let mut p = plan("s1", &["/bin/sh", "-c", "cat a.txt; pwd; echo $CARGO_TARGET_DIR"]);
-    p.src = Some(Src { project_key: "pk1".into(), remote_url: None, commit: second.clone(), dirty: None, slots: 1 });
+    p.src = Some(Src { project_key: "pk1".into(), remote_url: None, commit: second.clone(), dirty: None, slots: 1, cold_slot: false });
     c.send(Frame::Assign(assign(p, 1)));
     let fr = c.until(|f| matches!(f, Frame::Need(_))).await;
     let Frame::Need(need) = fr.last().unwrap() else { unreachable!() };
@@ -670,7 +670,7 @@ async fn sync_by_bundle_runs_in_a_worktree_at_the_commit_in_a_warm_slot_next_tim
     assert_eq!((src.slot, src.warmth.as_deref()), (Some(1), Some("cold")));
     // Second job at the older commit: already in the mirror (no Need), warm slot.
     let mut p = plan("s2", &["/bin/sh", "-c", "cat a.txt"]);
-    p.src = Some(Src { project_key: "pk1".into(), remote_url: None, commit: first.clone(), dirty: None, slots: 1 });
+    p.src = Some(Src { project_key: "pk1".into(), remote_url: None, commit: first.clone(), dirty: None, slots: 1, cold_slot: false });
     c.send(Frame::Assign(assign(p, 1)));
     let fr = run_to_receipt(&mut c, "s2").await;
     assert!(!fr.iter().any(|f| matches!(f, Frame::Need(_))), "history is already on the node");
@@ -680,7 +680,7 @@ async fn sync_by_bundle_runs_in_a_worktree_at_the_commit_in_a_warm_slot_next_tim
     // A release build (receipt v2, no secrets) never takes the warm slot:
     // its own target and CARGO_HOME, and its receipt says private.
     let mut p = plan("s3", &["/bin/sh", "-c", "echo $CARGO_TARGET_DIR; echo $CARGO_HOME"]);
-    p.src = Some(Src { project_key: "pk1".into(), remote_url: None, commit: first.clone(), dirty: None, slots: 1 });
+    p.src = Some(Src { project_key: "pk1".into(), remote_url: None, commit: first.clone(), dirty: None, slots: 1, cold_slot: false });
     p.receipt_v = Some(k2_node_proto::frames::RECEIPT_V2);
     c.send(Frame::Assign(assign(p, 1)));
     let fr = run_to_receipt(&mut c, "s3").await;
@@ -705,7 +705,7 @@ async fn back_to_back_jobs_in_one_warm_slot_each_start_in_their_checkout() {
     let (repo, _first, second) = temp_repo();
     let mut c = fake.next_conn().await;
     ready(&mut c).await;
-    let src = Src { project_key: "pk-reuse".into(), remote_url: None, commit: second.clone(), dirty: None, slots: 1 };
+    let src = Src { project_key: "pk-reuse".into(), remote_url: None, commit: second.clone(), dirty: None, slots: 1, cold_slot: false };
     let argv = ["/bin/sh", "-c", "test -f a.txt && pwd"];
     // The first job brings the history (one bundle); every later one finds
     // it in the mirror.
@@ -763,7 +763,7 @@ async fn a_working_folder_missing_from_the_checkout_fails_with_its_own_reason() 
     let mut c = fake.next_conn().await;
     ready(&mut c).await;
     let mut p = plan("cw1", &["/bin/bash", "-c", "echo ran"]);
-    p.src = Some(Src { project_key: "pk-cwd".into(), remote_url: None, commit: second.clone(), dirty: None, slots: 1 });
+    p.src = Some(Src { project_key: "pk-cwd".into(), remote_url: None, commit: second.clone(), dirty: None, slots: 1, cold_slot: false });
     p.cwd = Some("web/node_modules".into());
     c.send(Frame::Assign(assign(p, 1)));
     let fr = c.until(|f| matches!(f, Frame::Need(_))).await;
@@ -803,7 +803,7 @@ async fn with_repos_are_laid_out_beside_the_main_one() {
     // The sibling is the node's checkout too: git reads it as the job user
     // (the knob: another owner) like the main one.
     let mut p = plan("w1", &["/bin/sh", "-c", "export GIT_TEST_ASSUME_DIFFERENT_OWNER=1; cat a.txt ../k2-multiplayer-base/b.txt; pwd; git -C ../k2-multiplayer-base rev-parse HEAD; git log -1 --format=%s"]);
-    p.src = Some(Src { project_key: "pk-md".into(), remote_url: None, commit: md_head.clone(), dirty: None, slots: 1 });
+    p.src = Some(Src { project_key: "pk-md".into(), remote_url: None, commit: md_head.clone(), dirty: None, slots: 1, cold_slot: false });
     p.src_path = Some("k2-multiplayer-markdown".into());
     p.with = vec![frames::SrcWith { path: "k2-multiplayer-base".into(), project_key: "pk-base".into(), remote_url: None, commit: base_head.clone() }];
     c.send(Frame::Assign(assign(p, 1)));
@@ -825,7 +825,7 @@ async fn with_repos_are_laid_out_beside_the_main_one() {
     assert!(n.layout.mirror(&fk(&n, "pk-base")).exists() && n.layout.mirror(&fk(&n, "pk-md")).exists(), "each repo has its own mirror");
     // Overlapping or escaping layouts fail before anything syncs.
     let mut bad = plan("w2", &["/bin/true"]);
-    bad.src = Some(Src { project_key: "pk-md".into(), remote_url: None, commit: md_head.clone(), dirty: None, slots: 1 });
+    bad.src = Some(Src { project_key: "pk-md".into(), remote_url: None, commit: md_head.clone(), dirty: None, slots: 1, cold_slot: false });
     bad.src_path = Some("k2-multiplayer-markdown".into());
     bad.with = vec![frames::SrcWith { path: "../escape".into(), project_key: "pk-base".into(), remote_url: None, commit: base_head.clone() }];
     c.send(Frame::Assign(assign(bad, 1)));
@@ -848,7 +848,7 @@ async fn a_with_repo_on_a_path_of_the_main_checkout_is_refused() {
     let mut c = fake.next_conn().await;
     ready(&mut c).await;
     let mut p = plan("wn1", &["/bin/sh", "-c", "cat a.txt"]);
-    p.src = Some(Src { project_key: "pk-nest".into(), remote_url: None, commit: md_head.clone(), dirty: None, slots: 1 });
+    p.src = Some(Src { project_key: "pk-nest".into(), remote_url: None, commit: md_head.clone(), dirty: None, slots: 1, cold_slot: false });
     p.src_path = Some(String::new());
     p.with = vec![frames::SrcWith { path: "a.txt".into(), project_key: "pk-other".into(), remote_url: None, commit: other_head.clone() }];
     c.send(Frame::Assign(assign(p, 1)));
@@ -891,6 +891,7 @@ async fn dirty_blob_is_applied_and_a_bad_digest_fails_the_job() {
         commit: second.clone(),
         dirty: Some(Blob { sha256: crypto::sha256_hex(&blob), bytes: blob.len() as u64 }),
         slots: 1,
+        cold_slot: false,
     });
     c.send(Frame::Assign(assign(p, 1)));
     let fr = c.until(|f| matches!(f, Frame::Need(_))).await;
@@ -911,6 +912,7 @@ async fn dirty_blob_is_applied_and_a_bad_digest_fails_the_job() {
         commit: second.clone(),
         dirty: Some(Blob { sha256: "0".repeat(64), bytes: blob.len() as u64 }),
         slots: 1,
+        cold_slot: false,
     });
     c.send(Frame::Assign(assign(p, 1)));
     c.until(|f| matches!(f, Frame::Need(_))).await;
@@ -966,7 +968,7 @@ async fn git_works_in_the_jobs_own_checkout_it_does_not_own() {
                   git log -1 --format=%s; \
                   env -u GIT_CONFIG_COUNT git -C \"$PWD\" rev-parse HEAD 2>&1 || echo REFUSED";
     let mut p = plan("g1", &["/bin/sh", "-c", script]);
-    p.src = Some(Src { project_key: "pk-git".into(), remote_url: None, commit: second.clone(), dirty: None, slots: 1 });
+    p.src = Some(Src { project_key: "pk-git".into(), remote_url: None, commit: second.clone(), dirty: None, slots: 1, cold_slot: false });
     c.send(Frame::Assign(assign(p, 1)));
     c.until(|f| matches!(f, Frame::Need(_))).await;
     let bundle = bundle_for(&repo, "g1", &second, &n.dir.join("g1.bundle"));
@@ -1010,7 +1012,7 @@ async fn git_describe_tags_works_in_a_job_checkout() {
 
     // From the remote: no Need, the annotated tag came with the history.
     let mut p = plan("t1", &["/bin/sh", "-c", script]);
-    p.src = Some(Src { project_key: "pk-tags".into(), remote_url: Some(repo.display().to_string()), commit: second.clone(), dirty: None, slots: 1 });
+    p.src = Some(Src { project_key: "pk-tags".into(), remote_url: Some(repo.display().to_string()), commit: second.clone(), dirty: None, slots: 1, cold_slot: false });
     c.send(Frame::Assign(assign(p, 1)));
     let fr = run_to_receipt(&mut c, "t1").await;
     assert!(!fr.iter().any(|f| matches!(f, Frame::Need(_))), "history and tags came from the remote");
@@ -1029,7 +1031,7 @@ async fn git_describe_tags_works_in_a_job_checkout() {
     git_out(&repo, &["tag", "v0.9.3", &third]);
     git_out(&repo, &["tag", "-f", "-a", "v0.9.2", "-m", "release 0.9.2, again", &second]);
     let mut p = plan("t2", &["/bin/sh", "-c", script]);
-    p.src = Some(Src { project_key: "pk-tags".into(), remote_url: Some(repo.display().to_string()), commit: third.clone(), dirty: None, slots: 1 });
+    p.src = Some(Src { project_key: "pk-tags".into(), remote_url: Some(repo.display().to_string()), commit: third.clone(), dirty: None, slots: 1, cold_slot: false });
     c.send(Frame::Assign(assign(p, 1)));
     let fr = run_to_receipt(&mut c, "t2").await;
     assert!(!fr.iter().any(|f| matches!(f, Frame::Need(_))), "the fetch didn't fail over a moved tag: {}", text(&logs_of(&fr, "t2"), LogStream::Sys));
@@ -1042,7 +1044,7 @@ async fn git_describe_tags_works_in_a_job_checkout() {
     let fourth = git_out(&repo, &["rev-parse", "HEAD"]);
     git_out(&repo, &["tag", "v1.0.0-local", &fourth]);
     let mut p = plan("t3", &["/bin/sh", "-c", "export GIT_TEST_ASSUME_DIFFERENT_OWNER=1; git describe --tags; git tag --list | sort"]);
-    p.src = Some(Src { project_key: "pk-tags-b".into(), remote_url: None, commit: fourth.clone(), dirty: None, slots: 1 });
+    p.src = Some(Src { project_key: "pk-tags-b".into(), remote_url: None, commit: fourth.clone(), dirty: None, slots: 1, cold_slot: false });
     c.send(Frame::Assign(assign(p, 1)));
     let fr = c.until(|f| matches!(f, Frame::Need(_))).await;
     let Frame::Need(need) = fr.last().unwrap() else { unreachable!() };

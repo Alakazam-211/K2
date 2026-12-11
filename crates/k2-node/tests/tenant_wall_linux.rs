@@ -719,7 +719,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
 
 fn src_plan(job: &str, url: &str, commit: &str) -> Plan {
     let mut p = plan(job, &["/bin/sh", "-c", "cat secret.txt"]);
-    p.src = Some(Src { project_key: "pk".into(), remote_url: Some(url.into()), commit: commit.into(), dirty: None, slots: 1 });
+    p.src = Some(Src { project_key: "pk".into(), remote_url: Some(url.into()), commit: commit.into(), dirty: None, slots: 1, cold_slot: false });
     p
 }
 

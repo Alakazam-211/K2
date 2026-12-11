@@ -60,6 +60,8 @@
 //!   the Simulator helper's source.
 //! - [`vmjob`]: a pool job's microVM block (protocol 12): `Plan.vm`, the
 //!   pool home's signed grant, and the gates on who may send and run it.
+//! - [`coldslot`]: `--cold-slot` (protocol 12): `Src.cold_slot`, a job that
+//!   builds on an empty target, and the gate on who may send it.
 
 pub mod admin;
 pub mod assign;
@@ -68,6 +70,7 @@ pub mod cache;
 pub mod canonical;
 pub mod ci;
 pub mod ci_config;
+pub mod coldslot;
 pub mod crypto;
 pub mod env;
 pub mod evidence;

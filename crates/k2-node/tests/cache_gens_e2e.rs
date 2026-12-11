@@ -86,7 +86,7 @@ struct Ran {
 /// when the node asks for it.
 async fn run(c: &mut Conn, n: &TestNode, repo: &std::path::Path, job: &str, commit: &str, cc: CacheCommit, cref: Option<&str>, script: &str) -> Ran {
     let mut p = plan(job, &["/bin/sh", "-c", script]);
-    p.src = Some(Src { project_key: PK.into(), remote_url: None, commit: commit.into(), dirty: None, slots: 1 });
+    p.src = Some(Src { project_key: PK.into(), remote_url: None, commit: commit.into(), dirty: None, slots: 1, cold_slot: false });
     p.cache_commit = Some(cc);
     p.cache_ref = cref.map(str::to_string);
     c.send(Frame::Assign(assign(p, 1)));

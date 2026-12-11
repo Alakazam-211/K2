@@ -182,6 +182,11 @@ pub struct Want {
     /// none`): also a node offering `no-addr-filter` and a grant with
     /// `allow_no_addr_filter`.
     pub no_addr_filter: bool,
+    /// Protocol 12 (`--cold-slot`): build on an empty target. Only a node
+    /// whose offer says protocol ≥ 12 ([`crate::compute_cold_slot`]); a warm
+    /// slot counts for nothing in the ranking, and the placement line says
+    /// "clean slot".
+    pub cold_slot: bool,
     /// Its expected run time, seconds (design-compute-duration-aware-queue-v1):
     /// a long one ([`LONG_JOB_SECS`]) prefers the bigger of the nodes that
     /// start it now.
@@ -237,6 +242,7 @@ impl Want {
             network: plan.network.clone(),
             userns: plan.userns,
             no_addr_filter: plan.no_addr_filter,
+            cold_slot: k2_core::compute::proto::coldslot::asks(plan),
             est_secs: j.est_secs.filter(|e| *e > 0).map(|e| e as u64),
         }
     }
@@ -1218,6 +1224,8 @@ pub mod skip {
     /// 0.46.18 (`--label WORD`): the node doesn't carry every label the job
     /// asks for, on this server (`k2_core::compute::server_labels`).
     pub const SERVER_LABEL: &str = "server_label";
+    /// Protocol 12 (`--cold-slot`): a node whose offer says protocol < 12.
+    pub const COLD_SLOT: &str = crate::compute_cold_slot::SKIP;
 }
 
 /// One spelling per OS and arch, so `--arch aarch64` finds a Mac that
@@ -1397,6 +1405,11 @@ pub fn candidates_report_raw(w: &Want, exclude: &[String], now: i64) -> CandRepo
         }
         if feats.iter().any(|f| !offer.features.iter().any(|x| x == f)) {
             skipped(&mut out, skip::NODE_TOO_OLD);
+            continue;
+        }
+        // Protocol 12: `--cold-slot` only where the node knows the field.
+        if crate::compute_cold_slot::skips(w, &offer) {
+            skipped(&mut out, skip::COLD_SLOT);
             continue;
         }
         let label = |k: &str| offer.labels.get(k).map(String::as_str);
@@ -1660,6 +1673,10 @@ impl Cand {
 /// 2 when it is this commit, 1 when it is an ancestor within
 /// [`k2_core::compute::proto::gens::WARM_ANCESTRY_COMMITS`] commits.
 pub fn warmth(c: &Cand, w: &Want, project_key: Option<&str>, commit: Option<&str>) -> u8 {
+    // `--cold-slot`: the node cleans the slot first; warmth buys nothing.
+    if w.cold_slot {
+        return 0;
+    }
     slot_warmth(c, &w.ws_id, project_key, commit).max(gen_warmth(c, project_key, commit))
 }
 
@@ -1962,6 +1979,7 @@ pub fn skip_words(code: &str, n: u32, w: &Want) -> String {
         skip::USERNS_OWNER_ONLY => "where this server is a tenant (--userns is only for nodes it owns)".to_string(),
         skip::USERNS_NEEDS_UPDATE => format!("with a k2-node too old for {}", if w.no_addr_filter { "--userns --no-addr-filter" } else { "--userns" }),
         skip::USERNS_NOT_GRANTED => "where your grant doesn't say --userns".to_string(),
+        skip::COLD_SLOT => crate::compute_cold_slot::skip_words(),
         skip::SERVER_LABEL => format!("without the label{} {} here", if w.filter.server_labels.len() == 1 { "" } else { "s" }, w.filter.server_labels.join(", ")),
         other => other.to_string(),
     };
@@ -2071,6 +2089,8 @@ pub fn placement_record(c: &Cand, tier: Tier, w: &Want, ex: &Explain<'_>, now: i
         Some(l) => format!("{l} · {why}"),
         None => why,
     };
+    // Protocol 12 (`--cold-slot`): a clean slot, never "warm slot …".
+    let why = if w.cold_slot { crate::compute_cold_slot::with_words(&why) } else { why };
     store::Placement {
         mode: "auto".into(),
         policy: ex.policy.as_wire().into(),

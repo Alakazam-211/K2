@@ -213,6 +213,7 @@ mod tests {
             network,
             userns: false,
             no_addr_filter: false,
+            cold_slot: false,
             est_secs: None,
         }
     }

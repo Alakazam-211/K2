@@ -2999,3 +2999,121 @@ async fn no_addr_filter_is_its_own_grant_on_an_owned_node_only() {
     compute_ws::test_detach("f-own");
     compute_ws::test_detach("f-ten");
 }
+
+/// Protocol 12 (`--cold-slot`): a job asking for a clean target goes only
+/// to a node whose offer says protocol ≥ 12. Placement skips older nodes
+/// and counts them ("1 older than protocol 12 (--cold-slot)"); with none
+/// left it is `cold_slot_needs_update` (409, exit 3), and so is a named
+/// older node. Without source it is exit 2. The placement line, `--plan`
+/// and `get` say "clean slot", the plan carries `src.cold_slot`, and a
+/// plain job's plan is as before. A node that rolls back below 12 after
+/// submit never gets the plan: the job waits on this server until it runs
+/// 12 again. The bite: drop the skip in `candidates_report_raw` and the
+/// cold job lands on the bigger, older node.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cold_slot_goes_only_to_protocol_12_nodes_and_says_clean_slot() {
+    let env = setup();
+    let d = test_harness::start(OWNER).await;
+    let me = seed_ws(&env, "coldws");
+    let agent = passport(&me);
+    let cold = json!({"noSource": false, "coldSlot": true});
+    let with = |extra: Value| {
+        let mut b = cold.clone();
+        for (k, v) in extra.as_object().unwrap() {
+            b[k] = v.clone();
+        }
+        b
+    };
+    let at = |rev: u64, free_gb: u64, protocol: u32| {
+        let mut o = offer(rev, free_gb, 64, 0);
+        o.protocol = protocol;
+        o
+    };
+    // No source, no slot to clean: exit 2 at the door.
+    let r = run(d.port, &agent, &me, json!({"coldSlot": true})).await;
+    assert_eq!((r.status, code(&r)), (400, "bad_request".to_string()), "{}", r.body);
+    assert!(r.body.contains("--no-source"), "{}", r.body);
+    // Only a protocol-11 node: refused, auto or named; a plain job runs there.
+    active_node("c-old");
+    grant("c-old", &me, None, 4);
+    let _a = compute_ws::test_attach("c-old", at(1, 60, 11));
+    let r = run(d.port, &agent, &me, cold.clone()).await;
+    assert_eq!((r.status, code(&r)), (409, "cold_slot_needs_update".to_string()), "{}", r.body);
+    assert!(r.body.contains("older than protocol 12"), "{}", r.body);
+    let r = run(d.port, &agent, &me, with(json!({"node": "c-old"}))).await;
+    assert_eq!((r.status, code(&r)), (409, "cold_slot_needs_update".to_string()), "named: {}", r.body);
+    assert_eq!(j(&r)["error"]["node"], "c-old", "{}", r.body);
+    let r = run(d.port, &agent, &me, json!({"noSource": false})).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(node_of(&r), "c-old");
+    let plain = row(&id_of(&r)).plan().expect("a plan");
+    assert!(!plain.src.as_ref().expect("source").cold_slot);
+    assert!(!serde_json::to_string(&plain).unwrap().contains("cold_slot"), "no ask: the plan as before");
+    assert!(!j(&r)["placement"]["why"].as_str().unwrap_or_default().contains("--cold-slot"), "{}", r.body);
+    // A smaller protocol-12 node: the cold job goes there; the old one is
+    // skipped and counted.
+    active_node("c-new");
+    grant("c-new", &me, None, 4);
+    let mut nc = compute_ws::test_attach("c-new", at(1, 30, 12));
+    let r = run(d.port, &agent, &me, cold.clone()).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(node_of(&r), "c-new", "{}", r.body);
+    let p = j(&r)["placement"].clone();
+    assert_eq!(p["skipped"]["cold_slot_protocol"], 1, "{p}");
+    assert!(p["fits"].as_str().unwrap().contains("1 older than protocol 12 (--cold-slot)"), "{p}");
+    let why = p["why"].as_str().unwrap();
+    assert!(why.starts_with("starts now · ") && why.contains(" · clean slot (asked: --cold-slot)") && !why.contains("warm slot"), "{p}");
+    let id = id_of(&r);
+    assert!(row(&id).plan().expect("a plan").src.expect("source").cold_slot, "the plan carries it");
+    assert!(assigns(&mut nc).contains(&id), "sent to the protocol-12 node");
+    let g = get(d.port, "/cli/compute/jobs/get", &agent, &format!("job={id}")).await;
+    assert_eq!(j(&g)["coldSlot"], true, "{}", g.body);
+    // --plan says the same, and stores nothing.
+    let r = run(d.port, &agent, &me, with(json!({"plan": true}))).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let v = j(&r);
+    assert_eq!(v["coldSlot"], true, "{v}");
+    assert!(v["warmSlot"].as_str().is_some_and(|s| s.starts_with("clean ")), "{v}");
+    assert!(v["placement"]["why"].as_str().unwrap().contains("clean slot (asked: --cold-slot)"), "{v}");
+    // Pinned: the record says it too.
+    let r = run(d.port, &agent, &me, with(json!({"node": "c-new"}))).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(j(&r)["placement"]["why"], "you named this node · clean slot (asked: --cold-slot)", "{}", r.body);
+    // A one-slot protocol-12 node, its slot held: a pinned cold job waits.
+    active_node("c-roll");
+    grant("c-roll", &me, None, 4);
+    let roll = |rev: u64, protocol: u32, running: u32| {
+        let mut o = offer(rev, 30, 32, running);
+        o.parallel_max = 1;
+        o.protocol = protocol;
+        o
+    };
+    let mut rc = compute_ws::test_attach("c-roll", roll(1, 12, 0));
+    let r = run(d.port, OWNER, &me, json!({"node": "c-roll", "memBytes": GB, "cpus": 1})).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let holder = id_of(&r);
+    assert_eq!(row(&holder).state, "assigned", "the holder took c-roll's slot");
+    compute_ws::test_frame("c-roll", Frame::Offer(roll(2, 12, 1)));
+    let r = run(d.port, &agent, &me, with(json!({"node": "c-roll", "memBytes": GB, "cpus": 1}))).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let waiting = id_of(&r);
+    assert_eq!(row(&waiting).state, "queued", "{}", r.body);
+    let _ = assigns(&mut rc);
+    // The node rolls back to protocol 11 and its slot frees: never sent.
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        store::set_job_state(&conn, &holder, k2_core::compute::proto::frames::JobState::Done, None, None, k2_core::compute::now()).unwrap();
+    }
+    compute_ws::test_frame("c-roll", Frame::Offer(roll(3, 11, 0)));
+    let w = row(&waiting);
+    assert_eq!((w.state.as_str(), w.reason.as_deref()), ("queued", Some("cold_slot_needs_update")), "{:?}", w.ctl.placement);
+    assert!(!assigns(&mut rc).contains(&waiting), "a node below protocol 12 never gets the plan");
+    // Back on protocol 12: sent.
+    compute_ws::test_frame("c-roll", Frame::Offer(roll(4, 12, 0)));
+    assert_eq!(row(&waiting).state, "assigned");
+    assert!(assigns(&mut rc).contains(&waiting));
+    compute_ws::test_detach("c-old");
+    compute_ws::test_detach("c-new");
+    compute_ws::test_detach("c-roll");
+}

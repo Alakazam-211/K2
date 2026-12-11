@@ -3364,6 +3364,11 @@ fn shared_pass(conn: &rusqlite::Connection, node_id: &str, offer: &Offer, view: 
             wait(w, &mut pass);
             continue;
         }
+        // Protocol 12: `--cold-slot` only to a node at protocol 12 now.
+        if let Some(w) = crate::compute_cold_slot::assign_wait(conn, &plan, Some(offer), node_id) {
+            wait(w, &mut pass);
+            continue;
+        }
         let class = pshare::JobClass::parse(&j.class).unwrap_or_default();
         let ask = share::ShareAsk { cpu_millis: plan.limits.cpu_millis, mem_bytes: plan.limits.mem_bytes, max_secs: plan.limits.max_secs, exclusive: j.exclusive, class };
         if let Some((code, msg)) = share::share_refusal(&view.limits, &ask) {
@@ -3690,6 +3695,14 @@ pub fn kick(node_id: &str) {
     // that doesn't offer `job-userns` now, or where the workspace's grant
     // no longer says `--userns`.
     if let Some(w) = crate::compute_userns_ask::assign_wait(&conn, &plan, node_id, &job.workspace_id, &offered) {
+        if job.reason.as_deref() != Some(w.code.as_str()) {
+            store::set_job_reason(&conn, &job.id, Some(&w.code), Some(&w.message));
+        }
+        return;
+    }
+    // Protocol 12: never a `--cold-slot` plan to a node below 12 (it would
+    // refuse the digest).
+    if let Some(w) = crate::compute_cold_slot::assign_wait(&conn, &plan, offer.as_ref(), node_id) {
         if job.reason.as_deref() != Some(w.code.as_str()) {
             store::set_job_reason(&conn, &job.id, Some(&w.code), Some(&w.message));
         }

@@ -68,7 +68,7 @@ describe('the Corners dial', () => {
     render(<StylesSection />)
     const row = document.querySelector('[data-settings-id="styles.corners"]') as HTMLElement
     expect(row).not.toBeNull()
-    expect(row.textContent).toContain('How round corners are. 0 is square; pills, switches and pictures stay round.')
+    expect(row.textContent).toContain('How round corners are. 0 is square; round buttons, switches and profile pictures stay round.')
     const slider = screen.getByRole('slider', { name: 'Corners' }) as HTMLInputElement
     expect([slider.min, slider.max, slider.value]).toEqual(['0', '28', '16'])
     const reset = screen.getByRole('button', { name: 'Reset Corners' }) as HTMLButtonElement

@@ -93,7 +93,7 @@ const SCHEME_OPTIONS: { id: 'light' | 'dark' | 'auto'; label: string }[] = [
 /** What a dial changes, in plain words, by `<style>.<dial>`. */
 const DIAL_HINTS: Record<string, string> = {
   'glass.frost': 'How much menus and popovers blur what is behind them. 0 is clear glass.',
-  'glass.corners': 'How round corners are. 0 is square; pills, switches and pictures stay round.',
+  'glass.corners': 'How round corners are. 0 is square; round buttons, switches and profile pictures stay round.',
 }
 
 /** The search entry (STYLES_MANIFEST) each dial's row answers to. */

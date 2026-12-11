@@ -68,6 +68,43 @@ describe('Styles shield coverage', () => {
     }
   })
 
+  // Every token group the style builder emits (scripts/build-styles.mjs:
+  // REQUIRED_TOKEN_SLOTS, plus the palette's colours and the terminal's
+  // colours). A new group fails here until it is listed and shielded.
+  it('guard: maps every variable of every token group the style builder emits', () => {
+    const GROUPS = [
+      'radius',
+      'chamfer',
+      'control',
+      'gap',
+      'inset',
+      'divider',
+      'ring',
+      'shadow',
+      'material',
+      'tile',
+      'density',
+      'motion',
+      'font',
+      'type',
+      'color',
+      'term',
+    ]
+    const builder = readFileSync(join(REPO, 'scripts', 'build-styles.mjs'), 'utf8')
+    const slots = /const REQUIRED_TOKEN_SLOTS = \{([\s\S]*?)\n\}/.exec(builder)
+    if (!slots) throw new Error('REQUIRED_TOKEN_SLOTS not found in build-styles.mjs')
+    const emitted = [...Array.from(slots[1].matchAll(/^\s{2}([a-z]+):/gm), (m) => m[1]), 'color', 'term']
+    expect([...emitted].sort()).toEqual([...GROUPS].sort())
+    const css = readFileSync(join(RENDERER, 'styles.generated.css'), 'utf8')
+    const declared = new Set(Array.from(css.matchAll(/^\s*(--[a-z0-9-]+)\s*:/gm), (m) => m[1]))
+    for (const group of GROUPS) {
+      const vars = [...declared].filter((n) => n.startsWith(`--${group}-`))
+      expect([group, vars.length > 0]).toEqual([group, true])
+      const missing = vars.filter((n) => !(n in ZEN_STYLE_SHIELD)).sort()
+      expect([group, missing]).toEqual([group, []])
+    }
+  })
+
   it('pins density inside Zen: --spacing must be reset too, because it computes on :root and is inherited', () => {
     expect(ZEN_STYLE_SHIELD['--density-scale']).toBe('1')
     expect(ZEN_STYLE_SHIELD['--spacing']).toBe('0.25rem')

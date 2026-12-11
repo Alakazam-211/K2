@@ -447,6 +447,40 @@ describe('VaultSection', () => {
     expect(posts[2].body).toEqual({ id: 'sys-sew', confirmToken: 'tok-sew' })
   })
 
+  it('guard: the recovery key\'s reveal has no Copy (it is written down; the clipboard is the leak)', async () => {
+    systemCall = async () => ({
+      secrets: [
+        secret({
+          id: 'sys-sew',
+          name: 'sew-recovery-key',
+          namespace: 'system',
+          scope: { kind: 'engine', id: 'sew' },
+          kind: 'password',
+          ref: null,
+          defaultDelivery: 'none',
+          deliveryCeiling: 'none',
+          description: 'Sew recovery key (chat/voice server)',
+          personReveal: true,
+        }),
+      ],
+    })
+    postHandler = (route) => {
+      if (route === 'vault/confirm/start') return { methods: ['vault-password'], expiresIn: 60 }
+      if (route === 'vault/confirm/finish') return { token: 'tok-sew', expiresIn: 60 }
+      if (route === 'vault/reveal') return { valueB64: toBase64(VALUE), version: 1 }
+      return { ok: true }
+    }
+    await renderPage()
+    const sys = await screen.findByTestId('vault-system')
+    fireEvent.click(within(sys).getByTestId('vault-reveal-start'))
+    const pw = (await screen.findByTestId('vault-reveal-password')) as HTMLInputElement
+    fireEvent.change(pw, { target: { value: 'correct horse' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    const panel = await screen.findByTestId('vault-reveal-panel')
+    expect(within(panel).getByRole('button', { name: 'Show' })).toBeTruthy()
+    expect(within(panel).queryByRole('button', { name: /copy/i })).toBeNull()
+  })
+
   it('no system section for a list without system rows (a Member) or a refused one', async () => {
     systemCall = async () => ({ secrets: userRows })
     await renderPage()

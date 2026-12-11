@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 // The Chat recovery key follows the vault's rule: masked when the dialog
-// opens, Show reveals it for 30 seconds and then it masks again, and Copy
-// takes it off the clipboard 2 minutes later (if the clipboard still holds
-// it). The clipboard is mocked.
+// opens, Show reveals it for 30 seconds and then it masks again. There is
+// no Copy: a recovery key is written down, and the clipboard is the leak.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -13,18 +12,8 @@ import { OnceSecret } from './sew-ui'
 
 const KEY = 'alpha-bravo-charlie-delta-echo'
 
-let clip: { text: string; writeText: ReturnType<typeof vi.fn>; readText: ReturnType<typeof vi.fn> }
-
 beforeEach(() => {
   vi.useFakeTimers()
-  clip = {
-    text: '',
-    writeText: vi.fn(async (t: string) => {
-      clip.text = t
-    }),
-    readText: vi.fn(async () => clip.text),
-  }
-  Object.defineProperty(navigator, 'clipboard', { value: clip, configurable: true })
 })
 afterEach(() => {
   cleanup()
@@ -57,21 +46,10 @@ describe('guard: the Chat recovery key gets the vault’s rule', () => {
     expect(shown()).toBe(false)
   })
 
-  it('guard: Copy clears the clipboard 2 minutes later', async () => {
+  it('guard: no Copy for the recovery key (it is written down; the clipboard is the leak)', () => {
     draw()
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /^Copy/ }))
-    })
-    expect(clip.writeText).toHaveBeenCalledWith(KEY)
-    expect(clip.text).toBe(KEY)
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(119_000)
-    })
-    expect(clip.text).toBe(KEY)
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2_000)
-    })
-    expect(clip.readText).toHaveBeenCalled()
-    expect(clip.text).toBe('')
+    expect(screen.queryByRole('button', { name: /copy/i })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Show' }))
+    expect(screen.queryByRole('button', { name: /copy/i })).toBeNull()
   })
 })

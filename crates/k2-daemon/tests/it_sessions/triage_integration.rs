@@ -1,20 +1,13 @@
-//! H6 of Phase 4 integration tests — `handle_scheduler_fire`
-//! dispatches wakes via the Session Stream pipeline when the
-//! project has `use_session_stream='on'`.
+//! `handle_scheduler_fire` integration tests (URL `/cli/scheduler-tick`).
 //!
-//! Post-H7 note: the destructive fire path moved from
-//! `handle_triage` (which is now read-only) to
-//! `handle_scheduler_fire`. URL: `/cli/scheduler-tick`. Tests
-//! below exercise the destructive handler directly.
-//!
-//! The triage handler depends on a lot of real wiring
-//! (scheduler_tick, heartbeat candidates, AGENT.md, session
+//! The destructive fire path lives in `handle_scheduler_fire`;
+//! `handle_triage` is read-only. The handler depends on a lot of real
+//! wiring (scheduler_tick, heartbeat candidates, AGENT.md, session
 //! locks). These tests exercise the dispatch point specifically:
 //!
-//! - Flag ON + scheduler returns launchable agent → daemon
-//!   `session_map` gains an entry under that agent.
-//! - Flag OFF + same setup → daemon `session_map` stays empty
-//!   (legacy `spawn_wake_headless` path owns the PTY).
+//! - A launchable agent: the daemon session map gains an entry under
+//!   the bare project id. Every fire goes through v2; the project's
+//!   `use_session_stream` setting is no longer read.
 //! - Response JSON always carries `{count, launched, heartbeats}`.
 
 use std::path::{Path, PathBuf};
@@ -230,43 +223,6 @@ async fn triage_with_flag_on_spawns_via_session_stream() {
         session_lookup::lookup_any(&canonical_key).is_some(),
         "expected '{canonical_key}' in a daemon session map under flag-on scheduler fire"
     );
-
-    drain_session_map();
-    clear_projects();
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn triage_with_flag_off_does_not_land_in_session_map() {
-    let _g = lock();
-    // Hermetic: a temp HOME, and agent CLIs resolve only to `exec cat`
-    // shims (test builds refuse a real `claude`; the workspace default
-    // agent is `claude`).
-    let _home = k2_core::test_env::TempHome::new();
-    let _agents = k2_core::test_env::AgentShim::install();
-    init_for_tests();
-    clear_projects();
-    drain_session_map();
-
-    let proj = tmp_project_dir("off");
-    let proj_str = proj.to_string_lossy().into_owned();
-    seed_project(&proj_str, "off");
-    write_agent_md(&proj, "legacy", "k2so");
-    seed_inbox_work(&proj, "legacy", "legacy-task");
-
-    let _body = triage::handle_scheduler_fire(&proj_str);
-
-    // Flag-off path uses `spawn_wake_headless` which owns the PTY
-    // through the legacy TerminalManager — no entry should appear
-    // in any daemon session map.
-    assert!(
-        session_lookup::lookup_any("legacy").is_none(),
-        "flag-off triage leaked into daemon session map"
-    );
-
-    // Best-effort cleanup: the legacy path DID spawn a PTY into
-    // the global TerminalManager. Kill it via the core helper so
-    // it doesn't linger for the next test.
-    let _ = k2_core::terminal::shared();
 
     drain_session_map();
     clear_projects();

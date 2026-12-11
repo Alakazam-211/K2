@@ -141,7 +141,10 @@ describe('k2-focus rings never fall back to the browser ring', () => {
     const tokens = JSON.parse(readFileSync(join(renderer, '..', '..', 'styles', 'terminal', 'tokens.json'), 'utf8')) as {
       radius: Record<string, { $value: string }>
     }
-    for (const k of ['field', 'selector', 'pill']) expect(tokens.radius[k].$value, k).toBe('0px')
+    // field and selector derive from the base (0px); pill is a shape, 0px itself.
+    expect(tokens.radius.base.$value).toBe('0px')
+    for (const k of ['field', 'selector']) expect(tokens.radius[k].$value, k).toMatch(/^calc\(var\(--radius-base\) \* [\d.]+\)$/)
+    expect(tokens.radius.pill.$value).toBe('0px')
   })
 
   it("Home chat's hover row, reaction chips and Call button opt into k2-focus", () => {

@@ -110,8 +110,9 @@ describe('the tail on the bubble', () => {
     expect(THREAD_TAIL_CSS).toContain('z-index: -1')
     expect(THREAD_TAIL_CSS).toContain('--zen-tail-fill: var(--zen-bubble-me)')
     expect(THREAD_TAIL_CSS).toContain('--zen-tail-fill: var(--zen-bubble-agent)')
-    expect(THREAD_TAIL_CSS).toContain('border-bottom-right-radius: 14px')
-    expect(THREAD_TAIL_CSS).toContain('border-bottom-left-radius: 14px')
+    // The Thread's radius (14px by default), never more than the tail's 14px base.
+    expect(THREAD_TAIL_CSS).toContain('border-bottom-right-radius: min(var(--zen-radius), 14px)')
+    expect(THREAD_TAIL_CSS).toContain('border-bottom-left-radius: min(var(--zen-radius), 14px)')
     expect(THREAD_TAIL_CSS).toContain('M0 0H14V8C14 13 16 17 20 19.6C15.5 20.2 11.5 18.6 9 16.2C7 18.5 3.5 20 0 20Z')
     expect(THREAD_TAIL_CSS).toMatch(/-webkit-mask: url\(/)
     expect(THREAD_TAIL_CSS).toMatch(/[^-]mask: url\(/)

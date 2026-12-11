@@ -31,11 +31,19 @@ const px = (v: string): number => {
   return Number(m[1])
 }
 
+/** A radius role in px where corners are circular: a literal, or
+ *  calc(var(--radius-base) * factor [* var(--corner-comp)]) with comp 1. */
+function rolePx(t: ReturnType<typeof tokens>, role: string): number {
+  const v = t.radius[role].$value
+  const m = /^calc\(var\(--radius-base\) \* ([\d.]+)(?: \* var\(--corner-comp\))?\)$/.exec(v)
+  return m ? px(t.radius.base.$value) * Number(m[1]) : px(v)
+}
+
 /** What the rule computes, in px, for one style's tokens. */
 function rowShape(style: string, chamferedMenu: boolean): { inset: number; radius: number; menuRadius: number; menuCut: number; cut: number } {
   const t = tokens(style)
   const inset = px(t.inset.menu.$value)
-  const menuRadius = px(t.radius.box.$value)
+  const menuRadius = rolePx(t, 'box')
   const menuCut = chamferedMenu && style === 'terminal' ? px(t.chamfer.surface.$value) : 0
   return { inset, menuRadius, menuCut, radius: Math.max(0, menuRadius - inset), cut: Math.max(0, menuCut - 0.5858 * inset) }
 }

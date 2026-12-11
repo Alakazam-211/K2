@@ -24,9 +24,11 @@ const dir = dirname(fileURLToPath(import.meta.url))
 const css = readFileSync(join(dir, '../../globals.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
 const fieldRadius = (style: string): number => {
   const tokens = JSON.parse(readFileSync(join(dir, `../../../../styles/${style}/tokens.json`), 'utf8')) as {
-    radius: { field: { $value: string } }
+    radius: { base: { $value: string }; field: { $value: string } }
   }
-  return parseFloat(tokens.radius.field.$value)
+  // The field role is calc(var(--radius-base) * factor), or a literal.
+  const m = /^calc\(var\(--radius-base\) \* ([\d.]+)\)$/.exec(tokens.radius.field.$value)
+  return m ? parseFloat(tokens.radius.base.$value) * Number(m[1]) : parseFloat(tokens.radius.field.$value)
 }
 const rule = (selector: string): string => {
   const at = css.indexOf(`${selector} {`)

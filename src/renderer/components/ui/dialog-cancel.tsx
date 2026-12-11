@@ -11,8 +11,8 @@
 // - Esc: one keydown listener on the window, capture phase, so it fires
 //   wherever focus is (a Garden sheet over a sealed widget frame has no
 //   focus inside it). It leaves Esc to an open drop-down, menu or combobox
-//   (focus in it, a Settings drop-down list open, or any anchored menu
-//   open), and to an IME composition.
+//   (focus in it, a Settings drop-down list open, a right-click menu open,
+//   or any anchored menu open), and to an IME composition.
 // - Outside: a primary press (pointerdown) that is not inside the popup in
 //   the React tree. The tree, not the DOM: a menu or option list the popup
 //   portals to <body> is still inside it. The top popup is read when the
@@ -49,6 +49,9 @@ const OWNS_ESCAPE =
   '[aria-haspopup][aria-expanded="true"], [role="combobox"][aria-expanded="true"], [role="menu"], [role="listbox"]'
 /** An open SettingDropdown list (it portals to <body>; settings-esc.ts). */
 const OPEN_SETTING_MENU = '[data-setting-dropdown-menu]'
+/** The open right-click menu (ContextMenu; it sits outside the popup and keeps
+ *  focus where it was, so only its box says it is open). */
+const OPEN_CONTEXT_MENU = '[data-context-menu]'
 
 function topEntry(): Entry | undefined {
   return stack[stack.length - 1]
@@ -61,6 +64,9 @@ function onKeyDown(e: KeyboardEvent): void {
   const target = e.target
   if (target instanceof Element && target.closest(OWNS_ESCAPE)) return
   if (document.querySelector(OPEN_SETTING_MENU)) return
+  // A right-click menu over the popup closes first: its own Esc listener
+  // (capture phase, added after this one) claims this press.
+  if (document.querySelector(OPEN_CONTEXT_MENU)) return
   // An anchored menu open anywhere (useAnchoredMenu) closes first, even with
   // focus elsewhere in the popup: its own Esc listener claims this press.
   if (anchoredMenuOpen()) return

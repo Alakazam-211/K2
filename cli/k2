@@ -100876,6 +100876,59 @@ Exit codes: 0 ok, 2 bad usage, 3 refused (sew_feature_missing: k2 hostchat upgra
 EOF
 }
 
+# Wait on the recorder job the daemon just accepted (install or enable
+# answered state "installing"), then print the recorder's status. It ends
+# only on that job's own result: done (return 0) or error (exit 3, the
+# job's reason on stderr as the last line). The daemon names the job in its
+# answer and in progress.job from the moment it accepts it; progress that
+# is empty or another job's counts as pending for a short grace (an older
+# daemon set progress only once the first step began, so a first poll read
+# nothing, or an earlier job's result), then fails with a clear message.
+# $1: --json; $2: the answer's job (empty from an older daemon).
+_hostchat_recording_wait() {
+    local as_json="$1" job="$2" i=0 pending=0 res=""
+    while [ "$i" -lt 900 ]; do
+        _hostchat_call GET /cli/sew/recording ""
+        res="$(printf '%s' "$_CP_BODY" | K2_RW_JOB="$job" python3 -c '
+import json, os, sys
+p = json.load(sys.stdin).get("progress") or {}
+r = p.get("result") or ""
+job = os.environ["K2_RW_JOB"]
+if job and p.get("job") != job:
+    r = ""
+print(r if r in ("running", "done", "error") else "pending")')"
+        case "$res" in
+            done|error) break ;;
+            running) pending=0 ;;
+            *)
+                # About 30 s at the 2 s poll.
+                pending=$((pending + 1))
+                if [ "$pending" -gt 15 ]; then
+                    _hostchat_print recording-status "$as_json"
+                    echo '{"error":"recording_job_not_seen","hint":"the daemon accepted the recorder job, but its progress never showed it; it may still be running: k2 hostchat recording status"}' >&2
+                    exit 3
+                fi ;;
+        esac
+        sleep 2; i=$((i + 1))
+    done
+    _hostchat_print recording-status "$as_json"
+    case "$res" in
+        done) return 0 ;;
+        error)
+            printf '%s' "$_CP_BODY" | python3 -c '
+import json, sys
+v = json.load(sys.stdin)
+p = v.get("progress") or {}
+why = str(p.get("error") or v.get("lastError") or "the recorder job failed (k2 hostchat recording status)")
+code = why.split(":", 1)[0].strip() if ":" in why else ""
+print(json.dumps({"error": code or "recording_install_failed", "hint": why}), file=sys.stderr)'
+            exit 3 ;;
+        *)
+            echo '{"error":"timeout","hint":"the recorder is still installing after 30 minutes: k2 hostchat recording status"}' >&2
+            exit 3 ;;
+    esac
+}
+
 # k2 hostchat recording (0.46.11 K-a): Sew's recorder install, and the
 # server's recording policies (policy). Enable is an Owner's or Admin's, in
 # person (a vault confirm bound to this install); in a K2 terminal the
@@ -100921,15 +100974,7 @@ _hostchat_recording() {
             _hostchat_call POST /cli/sew/recording/install "$(_compute_json K2_CJ_recorderTarballPath="$rec" \
                 K2_CJ_transcriberTarballPath="$tra" K2_CJ_modelFilePath="$model")"
             if [ "$wait" = "1" ] && [ "$(_hostchat_field state)" = "installing" ]; then
-                local i=0 res=""
-                while [ "$i" -lt 900 ]; do
-                    _hostchat_call GET /cli/sew/recording ""
-                    res="$(printf '%s' "$_CP_BODY" | python3 -c 'import json,sys; p=json.load(sys.stdin).get("progress") or {}; print(p.get("result") or "")')"
-                    [ "$res" = "running" ] || break
-                    sleep 2; i=$((i + 1))
-                done
-                _hostchat_print recording-status "$as_json"
-                [ "$res" = "done" ] || exit 3
+                _hostchat_recording_wait "$as_json" "$(_hostchat_field job)"
                 return 0
             fi
             _hostchat_print recording-install "$as_json" ;;
@@ -100956,15 +101001,7 @@ if r.get("ok") is False:
             _hostchat_call POST /cli/sew/recording/enable "$(_compute_json K2_CJ_confirmToken="$tok" K2_CJ_recorderTarballPath="$rec" \
                 K2_CJ_transcriberTarballPath="$tra" K2_CJ_modelFilePath="$model")" tcp
             if [ "$wait" = "1" ] && [ "$(_hostchat_field state)" = "installing" ]; then
-                local i=0 res=""
-                while [ "$i" -lt 900 ]; do
-                    _hostchat_call GET /cli/sew/recording ""
-                    res="$(printf '%s' "$_CP_BODY" | python3 -c 'import json,sys; p=json.load(sys.stdin).get("progress") or {}; print(p.get("result") or "")')"
-                    [ "$res" = "running" ] || break
-                    sleep 2; i=$((i + 1))
-                done
-                _hostchat_print recording-status "$as_json"
-                [ "$res" = "done" ] || exit 3
+                _hostchat_recording_wait "$as_json" "$(_hostchat_field job)"
                 return 0
             fi
             _hostchat_print recording-enable "$as_json" ;;

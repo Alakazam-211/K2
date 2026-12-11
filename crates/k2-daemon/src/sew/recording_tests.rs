@@ -465,6 +465,125 @@ fn install_only_refuses_a_box_that_cant_record_and_changes_nothing() {
     assert!(t.recording_calls().is_empty());
 }
 
+// ── the job a route accepts (install and enable on a thread) ────────────
+
+/// `progress` as `GET /cli/sew/recording` shows it.
+fn progress(t: &T) -> Value {
+    t.get(&Who::Owner, ROUTE)["progress"].clone()
+}
+
+/// Until the spawned job has run (it lets go of the latch at its end).
+fn wait_job(t: &T) {
+    for _ in 0..2000 {
+        if !t.env.latch.load(std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("the recording job never finished: {}", progress(t));
+}
+
+/// The route as the daemon runs it: the machine on its own thread. The job
+/// can't start while the test holds [`JOB_GATE`], so what the test reads
+/// first is exactly what a client's first poll after the answer reads.
+fn accepted(t: &T, who: &Who, path: &str, before: Option<Value>) -> (Value, Value) {
+    if let Some(p) = before {
+        update(&t.env, |st| {
+            st.progress = Some(p.clone());
+            st.last_error = p.get("error").and_then(Value::as_str).map(str::to_string);
+        });
+    }
+    let gate = JOB_GATE.lock().unwrap_or_else(|e| e.into_inner());
+    let answer = match route(t.env, path, who, &files(), true) {
+        Ok(v) => v,
+        Err(f) => panic!("{path}: {} {}", f.code, f.hint),
+    };
+    let first = progress(t);
+    assert!(
+        !t.recording_calls().iter().any(|a| a.ends_with("stage") || a.ends_with("install")),
+        "no step ran while the gate was held: {:?}",
+        t.recording_calls()
+    );
+    drop(gate);
+    wait_job(t);
+    (answer, first)
+}
+
+/// The fix for a new hosted server whose provisioning saw `recording
+/// install` exit 3 a few seconds in while the job went on to succeed: the
+/// route's answer `installing` comes with this job's progress already set
+/// (`queued`, `running`, its job id), so the first poll never reads null
+/// (a fresh box) and never an earlier job's `done` or `error`.
+#[test]
+fn an_accepted_install_is_running_before_any_step_and_its_own_job_to_the_end() {
+    let t = t();
+    assert_eq!(progress(&t), Value::Null, "a fresh box has no progress");
+    let (answer, first) = accepted(&t, &Who::Owner, INSTALL_ROUTE, None);
+    assert_eq!(answer["state"], "installing", "{answer}");
+    let job = answer["job"].as_str().expect("the answer names its job");
+    assert!(!job.is_empty());
+    assert_eq!((first["step"].as_str(), first["result"].as_str(), first["job"].as_str()), (Some("queued"), Some("running"), Some(job)), "{first}");
+
+    let last = progress(&t);
+    assert_eq!((last["result"].as_str(), last["job"].as_str()), (Some("done"), Some(job)), "the job's own done: {last}");
+    let s = t.get(&Who::Owner, ROUTE);
+    assert_eq!((s["installed"].as_bool(), s["enabled"].as_bool()), (Some(true), Some(false)), "{s}");
+}
+
+/// An earlier job's `error` (or `done`) is replaced before the route
+/// answers: a client never stops on it, and never takes an old `done` for
+/// this job's success.
+#[test]
+fn an_earlier_jobs_done_or_error_is_replaced_before_the_route_answers() {
+    // A failed install, then the retry.
+    let t1 = t();
+    let stale = json!({"step": "install", "result": "error", "error": "helper_error: earlier", "at": 1, "job": "earlier"});
+    let (answer, first) = accepted(&t1, &Who::Owner, INSTALL_ROUTE, Some(stale));
+    let job = answer["job"].as_str().unwrap();
+    assert_ne!(job, "earlier");
+    assert_eq!((first["result"].as_str(), first["job"].as_str(), first.get("error")), (Some("running"), Some(job), None), "{first}");
+    let last = progress(&t1);
+    assert_eq!((last["result"].as_str(), last["job"].as_str()), (Some("done"), Some(job)), "{last}");
+    assert_eq!(t1.get(&Who::Owner, ROUTE)["lastError"], Value::Null, "the job's success clears the earlier error");
+
+    // An earlier install's done (no job marker: before this fix), then enable.
+    let t2 = t();
+    let (answer, first) = accepted(&t2, &login(Role::Admin), ENABLE_ROUTE, Some(json!({"step": null, "result": "done", "at": 1})));
+    assert_eq!(answer["state"], "installing", "{answer}");
+    let job = answer["job"].as_str().unwrap();
+    assert_eq!((first["step"].as_str(), first["result"].as_str(), first["job"].as_str()), (Some("queued"), Some("running"), Some(job)), "{first}");
+    let last = progress(&t2);
+    assert_eq!((last["result"].as_str(), last["job"].as_str()), (Some("done"), Some(job)), "{last}");
+    assert_eq!(t2.get(&Who::Owner, ROUTE)["enabled"], true);
+}
+
+/// A job that fails keeps its id on the error, with the reason.
+#[test]
+fn a_failed_job_keeps_its_id_and_reason() {
+    let t = t();
+    t.ops.answers.lock().unwrap().entry("engine sew recording install".into()).or_default().push_back(Ok(json!({
+        "sewExit": 3, "step": "install", "reason": "model_does_not_fit: 4787 > 4404; models that fit: none"
+    })));
+    let (answer, first) = accepted(&t, &Who::Owner, INSTALL_ROUTE, Some(json!({"step": null, "result": "done", "at": 1, "job": "earlier"})));
+    let job = answer["job"].as_str().unwrap();
+    assert_eq!((first["result"].as_str(), first["job"].as_str()), (Some("running"), Some(job)), "{first}");
+    let last = progress(&t);
+    assert_eq!((last["result"].as_str(), last["job"].as_str(), last["step"].as_str()), (Some("error"), Some(job), Some("install")), "{last}");
+    assert!(last["error"].as_str().unwrap().starts_with("model_does_not_fit"), "{last}");
+}
+
+/// Inline (tests and a route run without a thread): the answer names the
+/// job too, and its progress ends `done` under that id.
+#[test]
+fn an_inline_install_names_its_job() {
+    let t = t();
+    let (st, v) = t.call(&Who::Owner, INSTALL_ROUTE, files());
+    assert_eq!(st, "200 OK", "{v}");
+    let job = v["job"].as_str().expect("the answer names its job");
+    let p = progress(&t);
+    assert_eq!((p["result"].as_str(), p["job"].as_str()), (Some("done"), Some(job)), "{p}");
+}
+
 // ── preflight and Sew's refusals ─────────────────────────────────────────
 
 fn check_of<'a>(p: &'a Value, id: &str) -> &'a Value {

@@ -1459,6 +1459,57 @@ fn hostchat_recording_as_the_shell_does() {
             ],
             3,
         ),
+        // The job the daemon accepted: only its own done or error ends the
+        // wait; nothing yet, or an earlier job's result, is pending.
+        many(
+            "recording install: no progress yet is pending, then the job's own done",
+            &["recording", "install"],
+            &[
+                r#"{"state":"installing","job":"j1"}"#,
+                r#"{"installed":false,"progress":null}"#,
+                r#"{"installed":false,"progress":{"step":"stage","result":"running","job":"j1"}}"#,
+                r#"{"installed":true,"enabled":false,"progress":{"step":null,"result":"done","job":"j1"}}"#,
+            ],
+            0,
+        ),
+        many(
+            "recording install: an earlier job's done is not this job's",
+            &["recording", "install"],
+            &[
+                r#"{"state":"installing","job":"j2"}"#,
+                r#"{"installed":true,"progress":{"step":null,"result":"done","job":"j1"}}"#,
+                r#"{"installed":true,"enabled":false,"progress":{"step":null,"result":"done","job":"j2"}}"#,
+            ],
+            0,
+        ),
+        many(
+            "recording install: an older daemon's empty progress is pending",
+            &["recording", "install"],
+            &[
+                r#"{"state":"installing"}"#,
+                r#"{"installed":false,"progress":null}"#,
+                r#"{"installed":true,"enabled":false,"progress":{"step":null,"result":"done"}}"#,
+            ],
+            0,
+        ),
+        many(
+            "recording install: the job's error says why on stderr",
+            &["recording", "install"],
+            &[
+                r#"{"state":"installing","job":"j3"}"#,
+                r#"{"installed":false,"progress":{"step":"install","result":"error","error":"model_does_not_fit: 4787 > 4404","job":"j3"},"lastError":"model_does_not_fit: 4787 > 4404"}"#,
+            ],
+            3,
+        ),
+        many(
+            "recording install: an error with no reason",
+            &["recording", "install"],
+            &[
+                r#"{"state":"installing","job":"j4"}"#,
+                r#"{"installed":false,"progress":{"result":"error","job":"j4"}}"#,
+            ],
+            3,
+        ),
         one(
             "recording install --no-wait",
             &["recording", "install", "--no-wait"],

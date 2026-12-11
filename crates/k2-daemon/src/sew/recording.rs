@@ -114,7 +114,8 @@ pub struct State {
     pub transcriber_version: Option<String>,
     pub model: Option<String>,
     pub installed_at: Option<i64>,
-    /// `{step, result: running|done|error, error?, at}`.
+    /// `{step, result: running|done|error, error?, at, job?}`: `job` is the
+    /// id the install or enable route answered with ([`accept`]).
     pub progress: Option<Value>,
     /// Sew's `[recording] consent_prompt_timeout_ms` as K2 last set it
     /// ([`CONSENT_TIMEOUT_MS`]); `None` until it took.
@@ -150,9 +151,63 @@ fn update(env: &Env, f: impl FnOnce(&mut State)) {
     save(env, &mut st);
 }
 
+/// Set `progress`, keeping the job marker of the job that set it last
+/// ([`accept`]), so a client waiting on its own job can tell it apart.
+fn set_progress(st: &mut State, mut p: Value) {
+    if let Some(job) = st.progress.as_ref().and_then(|old| old.get("job")).filter(|j| !j.is_null()).cloned() {
+        p["job"] = job;
+    }
+    st.progress = Some(p);
+}
+
 fn step(env: &Env, name: &str) {
     let now = env.ops.now();
-    update(env, |st| st.progress = Some(json!({"step": name, "result": "running", "at": now})));
+    update(env, |st| set_progress(st, json!({"step": name, "result": "running", "at": now})));
+}
+
+/// An install or enable the route has accepted: `progress` is this job's
+/// before the route answers `state: installing`, so the first poll never
+/// reads nothing (a fresh box) or an earlier job's `done` or `error`.
+/// Returns the job's id (the answer's `job`, and `progress.job` until the
+/// next job starts).
+fn accept(env: &Env) -> String {
+    let job = uuid::Uuid::new_v4().simple().to_string();
+    let now = env.ops.now();
+    update(env, |st| st.progress = Some(json!({"step": "queued", "result": "running", "at": now, "job": job})));
+    job
+}
+
+/// The thread a job runs on (the route has [`accept`]ed it).
+fn spawn_job(name: &str, f: impl FnOnce() + Send + 'static) -> std::io::Result<()> {
+    // Tests: the job waits for [`JOB_GATE`] (so a test reads the route's
+    // answer before any step runs) and keeps the test's own database.
+    #[cfg(test)]
+    let f = {
+        let scoped = k2_core::db::scoped_handle_for_test();
+        move || {
+            let _gate = JOB_GATE.lock().unwrap_or_else(|e| e.into_inner());
+            match scoped {
+                Some(h) => k2_core::db::with_scoped_handle(h, f),
+                None => f(),
+            }
+        }
+    };
+    std::thread::Builder::new().name(name.into()).spawn(f).map(|_| ())
+}
+
+/// Held by a test to keep a spawned job from starting.
+#[cfg(test)]
+static JOB_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// A job that never started (no thread): its progress says so.
+fn spawn_failed(env: &Env, e: std::io::Error) -> Fail {
+    let msg = format!("spawn: {e}");
+    let now = env.ops.now();
+    update(env, |st| {
+        set_progress(st, json!({"step": "queued", "result": "error", "error": msg, "at": now}));
+        st.last_error = Some(msg.clone());
+    });
+    no("spawn", 500, e.to_string())
 }
 
 /// `k2 hostchat status`'s `recording` (K2's record; no helper call).
@@ -572,7 +627,7 @@ pub fn enable_machine(env: &Env, files: &Files) -> R<Value> {
     match &r {
         Ok(_) => {
             update(env, |st| {
-                st.progress = Some(json!({"step": null, "result": "done", "at": now}));
+                set_progress(st, json!({"step": null, "result": "done", "at": now}));
                 st.last_error = None;
             });
             sup::changed("recording-enabled");
@@ -580,7 +635,8 @@ pub fn enable_machine(env: &Env, files: &Files) -> R<Value> {
         Err(f) => {
             let msg = format!("{}: {}", f.code, f.hint);
             update(env, |st| {
-                st.progress = Some(json!({"step": st.progress.as_ref().and_then(|p| p.get("step").cloned()), "result": "error", "error": msg, "at": now}));
+                let step = st.progress.as_ref().and_then(|p| p.get("step").cloned());
+                set_progress(st, json!({"step": step, "result": "error", "error": msg, "at": now}));
                 st.last_error = Some(msg.clone());
             });
             sup::changed("recording-failed");
@@ -668,7 +724,7 @@ pub fn install_machine(env: &Env, files: &Files) -> R<Value> {
     match r {
         Ok(i) => {
             update(env, |st| {
-                st.progress = Some(json!({"step": null, "result": "done", "at": now}));
+                set_progress(st, json!({"step": null, "result": "done", "at": now}));
                 st.last_error = None;
             });
             sup::changed("recording-installed");
@@ -686,7 +742,8 @@ pub fn install_machine(env: &Env, files: &Files) -> R<Value> {
         Err(f) => {
             let msg = format!("{}: {}", f.code, f.hint);
             update(env, |st| {
-                st.progress = Some(json!({"step": st.progress.as_ref().and_then(|p| p.get("step").cloned()), "result": "error", "error": msg, "at": now}));
+                let step = st.progress.as_ref().and_then(|p| p.get("step").cloned());
+                set_progress(st, json!({"step": step, "result": "error", "error": msg, "at": now}));
                 st.last_error = Some(msg.clone());
             });
             sup::changed("recording-failed");
@@ -1095,20 +1152,20 @@ pub fn route(env: Env<'static>, path: &str, who: &Who, v: &Value, background: bo
                 return Err(f);
             }
             crate::vault::auth_audit("sew-recording-install", &who.label(), "install only (recording stays off)", "cli");
+            let job = accept(&env);
             if background {
-                std::thread::Builder::new()
-                    .name("sew-recording-install".into())
-                    .spawn(move || {
-                        let _l = latch;
-                        if let Err(f) = install_machine(&env, &files) {
-                            k2_core::log_debug!("[sew] recording install: {}", f.code);
-                        }
-                    })
-                    .map_err(|e| no("spawn", 500, e.to_string()))?;
-                return Ok(json!({"ok": true, "state": "installing", "hint": "poll GET /cli/sew/recording (progress)"}));
+                spawn_job("sew-recording-install", move || {
+                    let _l = latch;
+                    if let Err(f) = install_machine(&env, &files) {
+                        k2_core::log_debug!("[sew] recording install: {}", f.code);
+                    }
+                })
+                .map_err(|e| spawn_failed(&env, e))?;
+                return Ok(json!({"ok": true, "state": "installing", "job": job, "hint": "poll GET /cli/sew/recording until progress.job is this job and its result is done or error"}));
             }
-            let r = install_machine(&env, &files)?;
+            let mut r = install_machine(&env, &files)?;
             drop(latch);
+            r["job"] = json!(job);
             Ok(r)
         }
         ENABLE_ROUTE => {
@@ -1141,21 +1198,21 @@ pub fn route(env: Env<'static>, path: &str, who: &Who, v: &Value, background: bo
                 f.extra = Some(json!({"report": checks}));
                 return Err(f);
             }
+            let job = accept(&env);
             if background {
-                std::thread::Builder::new()
-                    .name("sew-recording".into())
-                    .spawn(move || {
-                        let _l = latch;
-                        if let Err(f) = enable_machine(&env, &files) {
-                            k2_core::log_debug!("[sew] recording enable: {}", f.code);
-                        }
-                    })
-                    .map_err(|e| no("spawn", 500, e.to_string()))?;
-                return Ok(json!({"ok": true, "state": "installing", "confirmedBy": method, "hint": "poll GET /cli/sew/recording (progress)"}));
+                spawn_job("sew-recording", move || {
+                    let _l = latch;
+                    if let Err(f) = enable_machine(&env, &files) {
+                        k2_core::log_debug!("[sew] recording enable: {}", f.code);
+                    }
+                })
+                .map_err(|e| spawn_failed(&env, e))?;
+                return Ok(json!({"ok": true, "state": "installing", "job": job, "confirmedBy": method, "hint": "poll GET /cli/sew/recording until progress.job is this job and its result is done or error"}));
             }
             let mut r = enable_machine(&env, &files)?;
             drop(latch);
             r["confirmedBy"] = json!(method);
+            r["job"] = json!(job);
             Ok(r)
         }
         DISABLE_ROUTE => {

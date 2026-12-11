@@ -9,7 +9,7 @@
 //! recording verbs share them.
 
 use super::main_verbs::{field, install_id, token};
-use super::print::{self, g, load, or, st, sub, sv, t, Py, R};
+use super::print::{self, g, is, load, or, st, sub, sv, t, Py, R};
 use super::{cj, usage, Ctx, Plan};
 use crate::confirm;
 use crate::exit::Exit;
@@ -277,7 +277,8 @@ fn verb(
         "install" => {
             let body = ctx.call(true, "/cli/sew/recording/install", &cj(&files(f)), false)?;
             if wait && field(&body, "state").unwrap_or_default() == "installing" {
-                return wait_install(ctx, json);
+                let job = field(&body, "job").unwrap_or_default();
+                return wait_install(ctx, json, &job);
             }
             Ok(show(&body, "recording-install", json))
         }
@@ -321,7 +322,8 @@ fn verb(
             let payload = cj(&[("confirmToken", Field::S(tok)), a, b, d]);
             let body = ctx.call(true, "/cli/sew/recording/enable", &payload, true)?;
             if wait && field(&body, "state").unwrap_or_default() == "installing" {
-                return wait_install(ctx, json);
+                let job = field(&body, "job").unwrap_or_default();
+                return wait_install(ctx, json, &job);
             }
             Ok(show(&body, "recording-enable", json))
         }
@@ -355,45 +357,104 @@ fn verb(
     }
 }
 
-/// The install's wait: `GET /cli/sew/recording` every 2 s while its
-/// progress runs, then its status lines; exit 3 unless it is done.
-fn wait_install(ctx: &mut Ctx, json: bool) -> Result<Exit, Exit> {
+/// The install's wait (`_hostchat_recording_wait`): `GET
+/// /cli/sew/recording` every 2 s until the job the daemon accepted ends,
+/// then its status lines; exit 3 unless it is done, with the job's reason
+/// on stderr when it failed. Only that job's progress counts (`progress.job`
+/// is `job`, when the daemon named one): progress that is empty or another
+/// job's is pending for about 30 s, then a clear failure (an older daemon
+/// set progress only once the first step began, so a first poll read
+/// nothing, or an earlier job's result).
+fn wait_install(ctx: &mut Ctx, json: bool, job: &str) -> Result<Exit, Exit> {
+    let c = CLI_NAME;
     let mut res = String::new();
     let mut body = String::new();
+    let mut pending = 0u32;
     for i in 0..900 {
         if i > 0 {
             std::thread::sleep(Duration::from_secs(2));
         }
         body = ctx.call(false, "/cli/sew/recording", "", false)?;
-        let r = load(&body, 1)
-            .and_then(|v| sub(&v, "progress", 1))
-            .and_then(|p| g(&p, "result", 1));
-        res = match r {
-            Ok(x) => {
-                let mut s = sv(&or(x, st("")));
-                while s.ends_with('\n') {
-                    s.pop();
-                }
-                s
+        let r = (|| -> R<String> {
+            let p = sub(&load(&body, 3)?, "progress", 3)?;
+            let mut r = or(g(&p, "result", 4)?, st(""));
+            if !job.is_empty() && !is(&g(&p, "job", 6)?, job) {
+                r = st("");
             }
+            Ok(["running", "done", "error"]
+                .into_iter()
+                .find(|w| is(&r, w))
+                .unwrap_or("pending")
+                .to_string())
+        })();
+        res = match r {
+            Ok(x) => x,
             Err(e) => {
                 let _ = out::write_flushed(&mut std::io::stderr().lock(), e.text().as_bytes());
                 return Err(Exit::Error);
             }
         };
-        if res != "running" {
-            break;
+        match res.as_str() {
+            "done" | "error" => break,
+            "running" => pending = 0,
+            _ => {
+                // About 30 s at the 2 s poll.
+                pending += 1;
+                if pending > 15 {
+                    let e = show(&body, "recording-status", json);
+                    if e != Exit::Ok {
+                        return Ok(e);
+                    }
+                    out::stderr_line(&format!("{{\"error\":\"recording_job_not_seen\",\"hint\":\"the daemon accepted the recorder job, but its progress never showed it; it may still be running: {c} hostchat recording status\"}}"));
+                    return Err(Exit::Refused);
+                }
+            }
         }
     }
     let e = show(&body, "recording-status", json);
     if e != Exit::Ok {
         return Ok(e);
     }
-    Ok(if res == "done" {
-        Exit::Ok
-    } else {
-        Exit::Refused
-    })
+    match res.as_str() {
+        "done" => Ok(Exit::Ok),
+        "error" => {
+            let line = (|| -> R<String> {
+                let v = load(&body, 3)?;
+                let p = sub(&v, "progress", 4)?;
+                let why = or(
+                    or(g(&p, "error", 5)?, g(&v, "lastError", 5)?),
+                    st(&format!(
+                        "the recorder job failed ({c} hostchat recording status)"
+                    )),
+                );
+                let why = sv(&why);
+                let code = why.split_once(':').map(|(a, _)| a.trim()).unwrap_or("");
+                let code = if code.is_empty() {
+                    "recording_install_failed"
+                } else {
+                    code
+                };
+                Ok(sew::dumps_default(&confirm::object(vec![
+                    ("error", st(code)),
+                    ("hint", st(&why)),
+                ])))
+            })();
+            match line {
+                Ok(l) => {
+                    out::stderr_line(&l);
+                    Err(Exit::Refused)
+                }
+                Err(e) => {
+                    let _ = out::write_flushed(&mut std::io::stderr().lock(), e.text().as_bytes());
+                    Err(Exit::Error)
+                }
+            }
+        }
+        _ => {
+            out::stderr_line(&format!("{{\"error\":\"timeout\",\"hint\":\"the recorder is still installing after 30 minutes: {c} hostchat recording status\"}}"));
+            Err(Exit::Refused)
+        }
+    }
 }
 
 fn run_policy(ctx: &mut Ctx, json: bool, changes: Option<&str>) -> Result<Exit, Exit> {

@@ -693,14 +693,13 @@ where
                 // revoked, not approved) is the node queue's to judge
                 // (`on_assign`). A fence the ledger knows still reports.
                 if !owner && !node.wall.is_walled() && !crate::node::dev_test_exemption(node.opts.dev, &node.layout().config) {
-                    let code = codes::TENANT_WALL_MISSING;
                     let known = {
                         let l = tenant.ledger.lock().unwrap();
                         l.get(&a.fence.job_id, a.fence.generation).ok().flatten().is_some()
                             || l.latest(&a.fence.job_id).ok().flatten().is_some_and(|r| r.generation > a.fence.generation)
                     };
                     if !known {
-                        let _ = tx.send(gate_frame(&node, &a.fence.job_id, a.fence.generation, code)).await;
+                        let _ = tx.send(gate_frame(&node, &a.fence.job_id, a.fence.generation)).await;
                         continue;
                     }
                 }
@@ -890,23 +889,17 @@ fn not_owner_answer(node: &Node, f: &Frame) -> Option<Option<Frame>> {
     }
 }
 
-/// An assign the share may not start now stays queued on its server, with
-/// the reason (the same shape as a node refusal).
-fn gate_frame(node: &Node, job: &str, generation: u32, code: &str) -> Frame {
-    let detail = match code {
-        codes::SHARE_PAUSED => "the node owner paused this server's share",
-        codes::SHARE_EXPIRED => "this server's share on the node has ended",
-        codes::SHARE_REVOKED => "the node owner revoked this server",
-        codes::TENANT_WALL_MISSING => "the node lost its job wall; it serves only its owner server",
-        _ => "this server isn't approved on the node yet (confirm its SAS)",
-    };
+/// Another server's assign on a node that lost its job wall stays queued
+/// on its server, with the reason (the same shape as a node refusal). The
+/// share itself is judged in `on_assign`.
+fn gate_frame(node: &Node, job: &str, generation: u32) -> Frame {
     Frame::State(frames::StateUpdate {
         queue: None,
         job_id: job.to_string(),
         generation,
         state: JobState::Queued,
-        reason: Some(code.to_string()),
-        detail: Some(detail.to_string()),
+        reason: Some(codes::TENANT_WALL_MISSING.to_string()),
+        detail: Some("the node lost its job wall; it serves only its owner server".to_string()),
         at: node.now(),
         exit: None,
         src: None,

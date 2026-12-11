@@ -24,7 +24,7 @@ use std::sync::Arc;
 use k2_node_proto::crypto;
 use k2_node_proto::frames::{self, Assign, Fence, Frame, JobState, Receipt, ReceiptLog, ResumeHint, SignedReceipt, StateUpdate};
 use k2_node_proto::refusal::{self, JobAsk, NodeView};
-use k2_node_proto::share::{codes, JobClass, ServerStatus, OWNER_SLOT};
+use k2_node_proto::share::{codes, JobClass, OWNER_SLOT};
 use tokio::sync::watch;
 
 use super::{Node, RunningJob, StopReason, Tenant};
@@ -376,13 +376,12 @@ impl Node {
     /// tenant's queue, node facts no wait fixes. `None` = it may queue.
     fn queue_refusal(&self, t: &Tenant, a: &Assign) -> Option<(&'static str, String)> {
         let Some(share) = self.fairq.share(t.slot, self) else {
-            return Some((codes::SERVER_NOT_APPROVED, "this node has no approved share for this server".into()));
+            let (code, msg) = super::tenant::NO_SHARE;
+            return Some((code, msg.into()));
         };
-        match share.status {
-            ServerStatus::Active | ServerStatus::Paused => {}
-            ServerStatus::Expired => return Some((codes::SHARE_EXPIRED, "this server's share of the node has ended".into())),
-            ServerStatus::Revoked => return Some((codes::SHARE_REVOKED, "this server's share of the node was revoked".into())),
-            ServerStatus::Pending | ServerStatus::Refused => return Some((codes::SERVER_NOT_APPROVED, "this server isn't active on the node".into())),
+        // A paused share may queue (it waits for its owner's resume).
+        if let Some((code, msg)) = super::tenant::share_refusal(share.status, super::tenant::Gate::Queue) {
+            return Some((code, msg.into()));
         }
         let l = self.local.lock().unwrap().clone();
         // The owner's workspace allowlist applies to the owner only (V65).

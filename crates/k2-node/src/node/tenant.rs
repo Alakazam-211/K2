@@ -443,26 +443,6 @@ impl Tenant {
         Some(s)
     }
 
-    /// Why this server may not start a job now, if it may not: the share's
-    /// state by time (pause, end date, revoke), and for a non-owner a node
-    /// that lost its job wall (V59). `None` = go ahead. Solo mode always
-    /// goes ahead (today).
-    pub fn job_gate(&self, now: i64, walled: bool) -> Option<&'static str> {
-        let Some(s) = self.status_at(now) else {
-            return (!self.is_owner()).then_some(codes::SERVER_NOT_APPROVED);
-        };
-        if !self.is_owner() && !walled {
-            return Some(codes::TENANT_WALL_MISSING);
-        }
-        match s {
-            ServerStatus::Active => None,
-            ServerStatus::Paused => Some(codes::SHARE_PAUSED),
-            ServerStatus::Expired => Some(codes::SHARE_EXPIRED),
-            ServerStatus::Revoked => Some(codes::SHARE_REVOKED),
-            ServerStatus::Pending | ServerStatus::Refused => Some(codes::SERVER_NOT_APPROVED),
-        }
-    }
-
     /// This server's jobs' network: `min(policy, share)` (V65). Solo mode:
     /// the policy's.
     pub fn network(&self, policy: Network) -> Network {
@@ -497,6 +477,34 @@ impl Tenant {
         if err.is_some() || state == "online" {
             l.last_error = err;
         }
+    }
+}
+
+/// Where a share's status is judged: a job joining the queue, or a queued
+/// job starting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gate {
+    Queue,
+    Start,
+}
+
+/// A server with no share on this node (no `servers.toml` line, and not
+/// the owner) can't queue.
+pub const NO_SHARE: (&str, &str) = (codes::SERVER_NOT_APPROVED, "this node has no approved share for this server");
+
+/// Why a server whose share has `status` may not pass `gate`: its code
+/// and message. `None` = it may. A paused share may queue but never
+/// start. The wall is judged where the job starts, not here.
+pub fn share_refusal(status: ServerStatus, gate: Gate) -> Option<(&'static str, &'static str)> {
+    match status {
+        ServerStatus::Active => None,
+        ServerStatus::Paused => match gate {
+            Gate::Queue => None,
+            Gate::Start => Some((codes::SHARE_PAUSED, "the node owner paused this server's share")),
+        },
+        ServerStatus::Expired => Some((codes::SHARE_EXPIRED, "this server's share of the node has ended")),
+        ServerStatus::Revoked => Some((codes::SHARE_REVOKED, "this server's share of the node was revoked")),
+        ServerStatus::Pending | ServerStatus::Refused => Some((codes::SERVER_NOT_APPROVED, "this server isn't active on the node")),
     }
 }
 
@@ -916,6 +924,30 @@ added_by = "owner-approval:req-1"
         let back: ServersFile = toml::from_str(&toml::to_string(&f).unwrap()).unwrap();
         assert_eq!(back, f);
         assert!(toml::from_str::<ServersFile>(&text.replace("slot = 1", "slot = 1\nsurprise = 1")).is_err(), "strict: an unknown key fails closed");
+    }
+
+    /// Every status at both gates: only an active share starts, a paused
+    /// one queues but never starts, the rest are refused at both with the
+    /// same code and message.
+    #[test]
+    fn share_refusal_by_status_and_gate() {
+        let paused = (codes::SHARE_PAUSED, "the node owner paused this server's share");
+        let expired = (codes::SHARE_EXPIRED, "this server's share of the node has ended");
+        let revoked = (codes::SHARE_REVOKED, "this server's share of the node was revoked");
+        let not_active = (codes::SERVER_NOT_APPROVED, "this server isn't active on the node");
+        let table = [
+            (ServerStatus::Active, None, None),
+            (ServerStatus::Paused, None, Some(paused)),
+            (ServerStatus::Expired, Some(expired), Some(expired)),
+            (ServerStatus::Revoked, Some(revoked), Some(revoked)),
+            (ServerStatus::Pending, Some(not_active), Some(not_active)),
+            (ServerStatus::Refused, Some(not_active), Some(not_active)),
+        ];
+        for (status, queue, start) in table {
+            assert_eq!(share_refusal(status, Gate::Queue), queue, "{status:?} at the queue");
+            assert_eq!(share_refusal(status, Gate::Start), start, "{status:?} at the start");
+        }
+        assert_eq!(NO_SHARE, (codes::SERVER_NOT_APPROVED, "this node has no approved share for this server"));
     }
 
     #[test]

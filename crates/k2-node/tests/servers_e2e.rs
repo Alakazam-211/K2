@@ -65,6 +65,41 @@ async fn eventually<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
     panic!("timed out waiting for {what}");
 }
 
+/// What the node answers `t`'s server at once for an assign, as its
+/// session would get it: a stand-in session attached for the call (always
+/// detached again). Another server goes through the node queue, so one
+/// that never said a protocol is taken as protocol 3 for the call.
+fn assign_answer(n: &TestNode, t: &std::sync::Arc<k2_node::node::Tenant>, job: &str) -> (JobState, Option<String>, Option<String>) {
+    let said = n.node.fairq.protocol(t.slot);
+    if said == 0 {
+        n.node.fairq.set_protocol(t.slot, Some(3));
+    }
+    let (tx, mut rx) = tokio::sync::mpsc::channel(64);
+    let epoch = t.hub.attach(tx);
+    let mut p = plan(job, &["/bin/echo", "x"]);
+    p.node_id = t.node_id();
+    let took = n.node.on_assign(t, assign(p, 1));
+    t.hub.detach(epoch);
+    if said == 0 {
+        n.node.fairq.set_protocol(t.slot, None);
+    }
+    assert_eq!(took, None, "the node took {job}");
+    let mut seen = Vec::new();
+    while let Ok(f) = rx.try_recv() {
+        match f {
+            Frame::State(s) if s.job_id == job => return (s.state, s.reason, s.detail),
+            other => seen.push(other),
+        }
+    }
+    panic!("no state frame for {job}; the node sent {seen:?}");
+}
+
+/// Wait until the node queue sees slot 1's share at `want` (before that it
+/// has no share for it: the same code, another message).
+async fn queue_sees(n: &TestNode, want: ServerStatus) {
+    eventually(&format!("the queue to see slot 1 {want:?}"), || (n.node.fairq.share(1, &n.node).map(|s| s.status) == Some(want)).then_some(())).await;
+}
+
 /// The node's status as the machine owner's CLI shows it: the status file
 /// (0644, never a SAS) plus the 0600 SAS file (review B5).
 fn status(n: &TestNode) -> k2_node::status::Status {
@@ -269,7 +304,12 @@ async fn a_second_server_enrols_by_sas_and_sees_only_its_own() {
     assert_eq!(pend.sas, line.sas.as_ref().map(|s| s.replace(' ', "")), "six digits, no space");
     eventually("pending at B", || (n.node.tenant(1).map(|t| t.link.lock().unwrap().state.clone()).as_deref() == Some("pending")).then_some(())).await;
     let t1 = n.node.tenant(1).unwrap();
-    assert_eq!(t1.job_gate(n.node.now(), true), Some(codes::SERVER_NOT_APPROVED), "no jobs before the SAS");
+    queue_sees(&n, ServerStatus::Pending).await;
+    assert_eq!(
+        assign_answer(&n, &t1, "pre-sas"),
+        (JobState::Queued, Some(codes::SERVER_NOT_APPROVED.into()), Some("this server isn't active on the node".into())),
+        "no jobs before the SAS"
+    );
 
     // B's owner confirms the SAS: the second session starts.
     let key = n.node.key.fingerprint();
@@ -820,7 +860,11 @@ async fn an_expired_share_is_not_served() {
     tokio::time::sleep(Duration::from_millis(800)).await;
     assert_eq!(b.attaches.load(std::sync::atomic::Ordering::SeqCst), 0, "an expired share with no jobs isn't dialled");
     let t1 = n.node.tenant(1).unwrap();
-    assert_eq!(t1.job_gate(n.node.now(), true), Some(codes::SHARE_EXPIRED));
+    queue_sees(&n, ServerStatus::Expired).await;
+    assert_eq!(
+        assign_answer(&n, &t1, "after-end"),
+        (JobState::Queued, Some(codes::SHARE_EXPIRED.into()), Some("this server's share of the node has ended".into()))
+    );
     assert!(!n.node.offer(&n.node.owner()).share.is_some_and(|s| s.shared), "one active server: not shared");
 }
 
@@ -944,5 +988,9 @@ async fn an_old_server_is_refused_after_its_sas() {
     assert_eq!(line.link, "refused");
     let (_, flags) = k2_node::identity::read_tenant_pin(&t.pin()).unwrap().unwrap();
     assert_eq!(flags.refused.as_deref(), Some(codes::SERVER_TOO_OLD));
-    assert_eq!(n.node.tenant(1).unwrap().job_gate(n.node.now(), true), Some(codes::SERVER_NOT_APPROVED));
+    queue_sees(&n, ServerStatus::Refused).await;
+    assert_eq!(
+        assign_answer(&n, &n.node.tenant(1).unwrap(), "too-old"),
+        (JobState::Queued, Some(codes::SERVER_NOT_APPROVED.into()), Some("this server isn't active on the node".into()))
+    );
 }

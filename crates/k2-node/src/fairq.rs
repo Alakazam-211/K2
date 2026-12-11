@@ -31,6 +31,7 @@ use k2_node_proto::tiers::Tier;
 use tokio::sync::Notify;
 
 use crate::ledger::Row;
+use crate::node::tenant::{share_refusal, Gate};
 use crate::node::{Node, Tenant};
 use crate::paths::Layout;
 use crate::queue_store::{day_of, QueueStore};
@@ -403,7 +404,12 @@ impl FairQ {
             .filter(|(_, s)| matches!(s.status, ServerStatus::Active | ServerStatus::Paused))
             .map(|(t, s)| {
                 let (u, at) = st.usage.get(&t.slot).copied().unwrap_or((0, now));
-                let blocked = if s.status == ServerStatus::Paused { Some(codes::SHARE_PAUSED.to_string()) } else { st.blocked.get(&t.slot).cloned() };
+                // A paused share's jobs wait (they never start); else the
+                // tenant's own hold, if any.
+                let blocked = match share_refusal(s.status, Gate::Start) {
+                    Some((code, _)) => Some(code.to_string()),
+                    None => st.blocked.get(&t.slot).cloned(),
+                };
                 queue::Tenant {
                     slot: t.slot,
                     limits: s.limits.clone(),
@@ -505,14 +511,10 @@ impl FairQ {
         // Shares that ended by time or were revoked: their queued jobs end
         // (running ones finish).
         for t in node.tenants() {
-            match self.share(t.slot, node).map(|s| s.status) {
-                Some(ServerStatus::Expired) => {
-                    node.queue_cancel_tenant(&t, codes::SHARE_EXPIRED);
+            if let Some(s @ (ServerStatus::Expired | ServerStatus::Revoked)) = self.share(t.slot, node).map(|s| s.status) {
+                if let Some((code, _)) = share_refusal(s, Gate::Start) {
+                    node.queue_cancel_tenant(&t, code);
                 }
-                Some(ServerStatus::Revoked) => {
-                    node.queue_cancel_tenant(&t, codes::SHARE_REVOKED);
-                }
-                _ => {}
             }
         }
         let snap = self.snapshot(node, now);

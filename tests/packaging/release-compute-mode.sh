@@ -50,6 +50,9 @@ PY
 # The step timer those functions call (scripts/lib/release-timer.sh; it
 # does nothing here: no _rt_init).
 cat "$ROOT/scripts/lib/release-timer.sh" >> "$tmp/fns.sh"
+# A resume re-applies the version bump before resubmitting (k2_shadow_collect);
+# the real bump edits the checkout, so here it only records that it ran.
+echo 'k2_release_apply_version_bump() { echo bump >> "$STUB_CALLS"; }' >> "$tmp/fns.sh"
 
 # Stubs: gh variable get/set (the value lives in $STUB_VAR_FILE, seeded from
 # $STUB_VAR), gh api repos/... (admin from $STUB_ADMIN, default true), and
@@ -275,13 +278,14 @@ rc="$(STUB_ARM_OK=0 run s-armfail 'k2_shadow_start; k2_shadow_collect; echo AFTE
 [ "$rc" = 0 ] && has s-armfail "MODE compute github" && has s-armfail "aarch64 builds (L2, V2) did not all verify" \
     && pass "compute: an unverified aarch64 build: only aarch64 goes to GitHub, x86_64 stays" || fail "arm collect fail" "rc=$rc $(cat "$tmp/out-s-armfail")"
 rc="$(STUB_WAIT_FAIL=1 run s-waitfail 'k2_shadow_start; k2_shadow_collect; echo AFTER; mode')"
-[ "$rc" = 0 ] && has s-waitfail "MODE github github" && has s-waitfail "jobs not done in 60 min" \
+[ "$rc" = 0 ] && has s-waitfail "MODE github github" && has s-waitfail "jobs not done in 120 min" \
     && pass "compute: jobs not done in K2_COMPUTE_WAIT_MIN: GitHub instead" || fail "wait fail" "rc=$rc $(cat "$tmp/out-s-waitfail")"
 rc="$(STUB_NO_V1=1 run s-nov1 'k2_shadow_start; k2_shadow_collect; echo AFTER; mode')"
 [ "$rc" = 0 ] && has s-nov1 "dual build didn't run" && has s-nov1 "MODE github" && pass "compute: no V1 verdict sends Linux to GitHub" || fail "no V1" "rc=$rc $(cat "$tmp/out-s-nov1")"
 rc="$(run s-resume 'k2_shadow_collect; echo AFTER')"
 [ "$rc" = 0 ] && grep -q "^submit" "$tmp/calls-s-resume" && grep -q "^collect$" "$tmp/calls-s-resume" && has s-resume "submitting them now" \
-    && pass "compute resume (no jobs yet): 7.9c submits, then waits and collects" || fail "resume" "rc=$rc $(cat "$tmp/out-s-resume" "$tmp/calls-s-resume")"
+    && [ "$(grep -n -m1 '^bump$' "$tmp/calls-s-resume" | cut -d: -f1)" -lt "$(grep -n -m1 '^submit' "$tmp/calls-s-resume" | cut -d: -f1)" ] \
+    && pass "compute resume (no jobs yet): 7.9c re-applies the bump, submits, then waits and collects" || fail "resume" "rc=$rc $(cat "$tmp/out-s-resume" "$tmp/calls-s-resume")"
 rc="$(K2_LINUX_BUILDS=shadow run s-resume-sh 'k2_shadow_collect; echo AFTER')"
 [ "$rc" = 0 ] && ! grep -q "^submit" "$tmp/calls-s-resume-sh" && pass "shadow resume: warns, submits nothing" || fail "shadow resume" "$(cat "$tmp/calls-s-resume-sh")"
 

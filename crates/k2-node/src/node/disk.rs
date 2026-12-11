@@ -1974,7 +1974,8 @@ mod tests {
             a.fence.plan_digest = a.plan.digest().unwrap();
             assert_eq!(n.on_assign(&n.owner(), a), Some((id.to_string(), 1)));
         };
-        let pc = layout.project_cache("pk1");
+        // 0.46.20: the job's warm folder is named by (server, workspace, key).
+        let pc = layout.project_cache(&crate::node::warm::folder_key(&"c".repeat(64), "w", "pk1"));
         let slot = pc.join("target-1");
         let blob_is = |b: usize| {
             let p = slot.join("blob");

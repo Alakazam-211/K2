@@ -464,13 +464,14 @@ describe('search', () => {
     useStyleStore.getState().applyStyle({ styleId: 'terminal', paletteId: 'charcoal', schemeMode: 'auto' })
     render(<StylesSection />)
     for (const entry of STYLES_MANIFEST) {
-      if (entry.id === 'styles.dials') continue // Glass only: checked below
+      if (entry.id === 'styles.dials' || entry.id === 'styles.corners') continue // Glass only: checked below
       expect(document.querySelector(`[data-settings-id="${entry.id}"]`), entry.id).not.toBeNull()
     }
     cleanup()
     useStyleStore.getState().applyStyle({ styleId: 'glass', paletteId: 'obsidian', schemeMode: 'dark' })
     render(<StylesSection />)
     expect(document.querySelector('[data-settings-id="styles.dials"]')).not.toBeNull()
+    expect(document.querySelector('[data-settings-id="styles.corners"]')).not.toBeNull()
   })
 })
 

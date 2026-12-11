@@ -128,19 +128,22 @@ describe('continuous corners only where the engine draws them', () => {
     expect(squircleCss.split(SUPPORTS).length - 1).toBe(1)
     // Nothing outside the block: an engine without corner-shape gets nothing.
     expect(outside.trim()).toBe('')
-    // The block grows the container radius from the corner tokens.
+    // The block grows the containers by one multiplier (corner.comp), never by
+    // setting a radius, so the Corners dial's base still moves them there.
     const root = blockRules.find((r) => r.selector === 'html[data-style="glass"]')
-    expect(root?.body).toMatch(/--radius-box:\s*var\(--corner-radius-box\)/)
-    expect(root?.body).toMatch(/--radius-field-multiline:\s*var\(--corner-radius-field-multiline\)/)
-    // No other source sets a corner-shape or reads the squircle-only radii.
+    expect(root?.body).toMatch(/--corner-comp:\s*var\(--corner-comp-squircle\)/)
+    expect(root?.body).not.toMatch(/--radius-/)
+    // No other source sets a corner-shape or reads a corner token.
     for (const { path, text } of renderCssSources()) {
       if (path === SQUIRCLE_FILE) continue
       expect([path, /corner-shape\s*:/.test(text)]).toEqual([path, false])
-      expect([path, /var\(--(radius-menu|corner-[a-z-]+)\)/.test(text)]).toEqual([path, false])
+      expect([path, /var\(--corner-[a-z-]+\)/.test(text)]).toEqual([path, false])
     }
-    // Glass's own radii are today's, so the fallback draws what it drew.
-    expect(glass.radius.box.$value).toBe('16px')
-    expect(glass.radius['field-multiline'].$value).toBe('12px')
+    // Glass's own radii are today's at comp 1, so the fallback draws what it drew.
+    expect(glass.radius.base.$value).toBe('16px')
+    expect(glass.radius.box.$value).toBe('calc(var(--radius-base) * 1 * var(--corner-comp))')
+    expect(glass.radius['field-multiline'].$value).toBe('calc(var(--radius-base) * 0.75 * var(--corner-comp))')
+    expect(glass.corner.comp.$value).toBe(1)
     expect(read('src/renderer/globals.css')).toContain('@import "./corners-squircle.css";')
   })
 
@@ -250,8 +253,10 @@ describe('continuous corners only where the engine draws them', () => {
     for (const n of ['[data-float="menu"]', '[data-float="popover"]', '[data-context-menu]']) expect(menu!.selector).toContain(n)
     const rows = blockRules.find((r) => /--k2-menu-row-radius:/.test(r.body))
     expect(rows?.body).toMatch(/--k2-menu-row-radius:\s*max\(0px, calc\(var\(--radius-menu\) - var\(--inset-menu\)\)\)/)
-    expect(px(glass.radius.menu.$value)).toBe(16)
-    expect(px(glass.radius.menu.$value) - px(glass.inset.menu.$value)).toBe(10)
+    // The menu radius is the base itself (no continuous-corner growth): 16px by default.
+    expect(glass.radius.menu.$value).toBe('calc(var(--radius-base) * 1)')
+    expect(px(glass.radius.base.$value)).toBe(16)
+    expect(px(glass.radius.base.$value) - px(glass.inset.menu.$value)).toBe(10)
   })
 })
 
@@ -268,7 +273,7 @@ describe('the tab strip keeps its own lead', () => {
     expect(overrides).not.toMatch(/var\(--k2-body-r\) \+ var\(--k2-wave-r\)/)
     // The lead is a length of its own, today's: the body's curve at Glass's 16px.
     const lead = (sel: string): number => px(/--k2-tab-lead:\s*([^;]+);/.exec(body(sel))?.[1] ?? '')
-    const box = px(glass.radius.box.$value)
+    const box = px(glass.radius.base.$value)
     expect(lead('[data-style="glass"] [data-tab-group-index]:not([data-zen-root] *)')).toBe(box - 1)
     expect(lead('[data-style="glass"] [data-pane-group-id][data-material="tile"]:not([data-pane-solo]):not([data-zen-root] *)')).toBe(box - 9)
   })
@@ -301,17 +306,18 @@ describe('corner tokens', () => {
   it('guard: the tokens exist in the Glass token file and the generated CSS', () => {
     expect(glass.corner.k.$value).toBe(1.6)
     for (const k of ['shape-box', 'shape-control', 'shape-avatar']) expect([k, glass.corner[k].$value]).toEqual([k, 'superellipse(var(--corner-k))'])
-    expect(glass.corner['radius-box'].$value).toBe('24px')
-    expect(glass.corner['radius-field-multiline'].$value).toBe('16px')
-    expect(glass.radius.menu.$value).toBe('16px')
+    expect(glass.corner['comp-squircle'].$value).toBe(1.5)
+    expect(glass.corner['radius-box'].$value).toBe('var(--radius-box)')
+    expect(glass.corner['radius-field-multiline'].$value).toBe('var(--radius-field-multiline)')
+    expect(glass.radius.menu.$value).toBe('calc(var(--radius-base) * 1)')
 
     // Every style carries them (a missing slot fails the build), and the build requires them.
     const build = read('scripts/build-styles.mjs')
-    expect(build).toMatch(/corner: \['k', 'shape-box', 'shape-control', 'shape-avatar', 'radius-box', 'radius-field-multiline'\]/)
-    expect(build).toMatch(/radius: \[[^\]]*'menu'\]/)
+    expect(build).toMatch(/corner: \['k', 'shape-box', 'shape-control', 'shape-avatar', 'comp', 'comp-squircle', 'radius-box', 'radius-field-multiline'\]/)
+    expect(build).toMatch(/radius: \[[^\]]*'menu'[^\]]*\]/)
     for (const s of STYLES) {
       const t = tokens(s)
-      expect([s, Object.keys(t.corner ?? {}).sort()]).toEqual([s, ['k', 'radius-box', 'radius-field-multiline', 'shape-avatar', 'shape-box', 'shape-control']])
+      expect([s, Object.keys(t.corner ?? {}).sort()]).toEqual([s, ['comp', 'comp-squircle', 'k', 'radius-box', 'radius-field-multiline', 'shape-avatar', 'shape-box', 'shape-control']])
       expect([s, t.radius.menu !== undefined]).toEqual([s, true])
     }
 
@@ -323,15 +329,17 @@ describe('corner tokens', () => {
       '--corner-shape-box: superellipse(var(--corner-k));',
       '--corner-shape-control: superellipse(var(--corner-k));',
       '--corner-shape-avatar: superellipse(var(--corner-k));',
-      '--corner-radius-box: 24px;',
-      '--corner-radius-field-multiline: 16px;',
-      '--radius-menu: 16px;',
-      '--radius-box: 16px;',
+      '--corner-comp: 1;',
+      '--corner-comp-squircle: 1.5;',
+      '--corner-radius-box: var(--radius-box);',
+      '--corner-radius-field-multiline: var(--radius-field-multiline);',
+      '--radius-menu: calc(var(--radius-base) * 1);',
+      '--radius-box: calc(var(--radius-base) * 1 * var(--corner-comp));',
     ]) {
       expect([decl, block.includes(decl)]).toEqual([decl, true])
     }
     // A Garden maps each one.
-    for (const n of ['--corner-k', '--corner-shape-box', '--corner-shape-control', '--corner-shape-avatar', '--corner-radius-box', '--corner-radius-field-multiline', '--radius-menu']) {
+    for (const n of ['--corner-k', '--corner-shape-box', '--corner-shape-control', '--corner-shape-avatar', '--corner-comp', '--corner-comp-squircle', '--corner-radius-box', '--corner-radius-field-multiline', '--radius-menu']) {
       expect([n, n in ZEN_STYLE_SHIELD]).toEqual([n, true])
     }
   })

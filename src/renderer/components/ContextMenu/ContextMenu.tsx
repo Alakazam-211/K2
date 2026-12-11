@@ -211,16 +211,20 @@ function RowButton({
 }
 
 /** The rows beside a "▸" parent. Opens to the right, or to the left when
- *  the right edge would cut it off. */
+ *  the right edge would cut it off. Its lit row (`focused`) is the menu's:
+ *  the pointer or the arrow keys move it. */
 function Submenu({
   items,
+  focused,
+  setFocused,
   onPick,
 }: {
   items: ContextMenuItemDef[]
+  focused: number
+  setFocused: React.Dispatch<React.SetStateAction<number>>
   onPick: (id: string) => void
 }): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
-  const [focused, setFocused] = useState(-1)
   // Its own box: a submenu that swings over the Browser page freezes it.
   useBrowserOverlay({ active: true, ref, kind: 'menu' })
   useLayoutEffect(() => {
@@ -278,6 +282,8 @@ export default function ContextMenu(): React.JSX.Element | null {
   const selectItem = useContextMenuStore((s) => s.selectItem)
   const setFocusedIndex = useContextMenuStore((s) => s.setFocusedIndex)
   const [openSub, setOpenSub] = useState<number | null>(null)
+  /** The lit row in the open submenu (-1: none; the keys stay in the menu). */
+  const [subFocus, setSubFocus] = useState(-1)
 
   const menuRef = useRef<HTMLDivElement>(null)
 
@@ -287,6 +293,7 @@ export default function ContextMenu(): React.JSX.Element | null {
 
   useEffect(() => {
     setOpenSub(null)
+    setSubFocus(-1)
   }, [isOpen, items])
 
   // Focusable (pickable or submenu parent) item indices
@@ -324,16 +331,59 @@ export default function ContextMenu(): React.JSX.Element | null {
     return { left, top }
   }, [x, y, bounds])
 
-  // Keyboard navigation
+  // Keyboard navigation. A submenu: → or Enter on its row opens it and
+  // lights its first row; ↑/↓ move inside it and Enter picks; ← or Esc close
+  // only the submenu and light its row again.
   useEffect(() => {
     if (!isOpen) return
 
+    const sub = openSub !== null ? (items[openSub]?.submenu ?? null) : null
+    const subIndices = sub ? sub.map((item, i) => (isSelectableItem(item) ? i : -1)).filter((i) => i !== -1) : []
+
     const handleKeyDown = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') {
+      const take = (): void => {
         e.preventDefault()
         e.stopPropagation()
+      }
+      if ((e.key === 'Escape' || e.key === 'ArrowLeft') && openSub !== null) {
+        take()
+        setFocusedIndex(openSub)
+        setOpenSub(null)
+        setSubFocus(-1)
+        return
+      }
+      if (e.key === 'Escape') {
+        take()
         close()
         return
+      }
+
+      if (sub && subFocus >= 0) {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          take()
+          if (subIndices.length === 0) return
+          const at = subIndices.indexOf(subFocus)
+          const next =
+            e.key === 'ArrowDown'
+              ? at < 0 || at >= subIndices.length - 1
+                ? 0
+                : at + 1
+              : at <= 0
+                ? subIndices.length - 1
+                : at - 1
+          setSubFocus(subIndices[next])
+          return
+        }
+        if (e.key === 'Enter') {
+          take()
+          const item = sub[subFocus]
+          if (item && isSelectableItem(item)) selectItem(item.id)
+          return
+        }
+        if (e.key === 'ArrowRight') {
+          take()
+          return
+        }
       }
 
       if (e.key === 'ArrowDown') {
@@ -367,6 +417,7 @@ export default function ContextMenu(): React.JSX.Element | null {
             e.preventDefault()
             e.stopPropagation()
             setOpenSub(focusedIndex)
+            setSubFocus(item.submenu.findIndex((s) => isSelectableItem(s)))
             return
           }
           if (e.key === 'Enter' && isSelectableItem(item)) {
@@ -381,7 +432,7 @@ export default function ContextMenu(): React.JSX.Element | null {
 
     window.addEventListener('keydown', handleKeyDown, true)
     return () => window.removeEventListener('keydown', handleKeyDown, true)
-  }, [isOpen, focusedIndex, items, selectableIndices, close, selectItem, setFocusedIndex])
+  }, [isOpen, focusedIndex, items, selectableIndices, close, selectItem, setFocusedIndex, openSub, subFocus])
 
   // Backup: window-level mousedown to catch clicks in drag regions
   // that the backdrop div might not receive
@@ -460,6 +511,7 @@ export default function ContextMenu(): React.JSX.Element | null {
               open={openSub === index}
               onEnter={() => {
                 setFocusedIndex(index)
+                if (openSub !== index) setSubFocus(-1)
                 setOpenSub(item.submenu ? index : null)
               }}
               onLeave={() => {
@@ -475,7 +527,7 @@ export default function ContextMenu(): React.JSX.Element | null {
           return (
             <div key={item.id} style={{ position: 'relative' }}>
               {row}
-              {openSub === index && <Submenu items={item.submenu} onPick={selectItem} />}
+              {openSub === index && <Submenu items={item.submenu} focused={subFocus} setFocused={setSubFocus} onPick={selectItem} />}
             </div>
           )
         })}

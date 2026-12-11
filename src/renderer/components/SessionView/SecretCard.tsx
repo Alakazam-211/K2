@@ -318,6 +318,9 @@ export function SecretCard({
 
   const fieldRef = useRef<HTMLInputElement>(null)
   const [hasValue, setHasValue] = useState(false)
+  // A Basic login with no fixed user: the user's own field (plain text).
+  const userRef = useRef<HTMLInputElement>(null)
+  const [hasUser, setHasUser] = useState(false)
   const [advanced, setAdvanced] = useState(false)
   const [scope, setScope] = useState<SecretScope>(proposedScope)
   const [sites, setSites] = useState<SiteChip[]>(() => proposedSites.map((value) => ({ value, byAgent: true })))
@@ -341,11 +344,15 @@ export function SecretCard({
   const unknownInject = !injectKnown(proposedInject)
   const injectFix = injectProblem(inject)
   const basicLogin = delivery === 'fetch' && inject?.dst === 'basic'
+  // No fixed user: two fields, User and Password, joined only when sent
+  // (the login is never shown or copied whole).
+  const splitLogin = basicLogin && inject?.fmt === '{}'
   const placeholder = basicLogin
     ? basicUser(inject)
       ? `Paste the password for ${basicUser(inject)}`
-      : 'Paste it as user:password'
+      : 'Password'
     : 'Paste the value'
+  const filled = splitLogin ? hasValue && hasUser : hasValue
   const provider = providerForSites(siteValues)
   const prompt = (secret.prompt ?? '').slice(0, SECRET_PROMPT_MAX)
 
@@ -373,8 +380,9 @@ export function SecretCard({
     setBusy(true)
     setError(null)
     setPicked({ kind: 'save', phase: 'sending' })
-    // Read once from the field; nothing keeps it past this call.
-    const value = el.value
+    // Read once from the field(s); nothing keeps it past this call. A split
+    // Basic login is sent as the daemon takes it: user:password.
+    const value = splitLogin ? `${userRef.current?.value ?? ''}:${el.value}` : el.value
     const send = (withConfirm: boolean): Promise<void> =>
       onSubmit({
         secret: value,
@@ -400,7 +408,9 @@ export function SecretCard({
         await send(true)
       }
       el.value = ''
+      if (userRef.current) userRef.current.value = ''
       setHasValue(false)
+      setHasUser(false)
       setWarning(null)
       setPicked({ kind: 'save', phase: 'sent' })
     } catch (e) {
@@ -420,7 +430,9 @@ export function SecretCard({
   const decline = (): void => {
     if (locked) return
     if (fieldRef.current) fieldRef.current.value = ''
+    if (userRef.current) userRef.current.value = ''
     setHasValue(false)
+    setHasUser(false)
     setError(null)
     setPicked({ kind: 'dismiss', phase: 'sending' })
     let sent: unknown
@@ -596,13 +608,29 @@ export function SecretCard({
           Update {PRODUCT_NAME} to answer this card. {agent} asked {PRODUCT_NAME} to send this secret in a way this app can&apos;t show.
         </div>
       )}
+      {splitLogin && (
+        <input
+          ref={userRef}
+          data-testid="thread-secret-user"
+          type="text"
+          autoComplete="off"
+          spellCheck={false}
+          aria-label="User"
+          placeholder="User"
+          onChange={(e) => {
+            setHasUser(e.currentTarget.value !== '')
+            changed()
+          }}
+          className={`w-full box-border bg-transparent text-[12px] ${text} outline-none border ${border} px-2 py-1`}
+        />
+      )}
       <input
         ref={fieldRef}
         data-testid="thread-secret-field"
         type="password"
         autoComplete="off"
         spellCheck={false}
-        aria-label={`Value for ${secret.name}`}
+        aria-label={splitLogin ? 'Password' : `Value for ${secret.name}`}
         placeholder={placeholder}
         onChange={(e) => {
           setHasValue(e.currentTarget.value !== '')
@@ -703,7 +731,7 @@ export function SecretCard({
                     <input
                       data-testid="thread-secret-inject-user"
                       aria-label="Basic login user"
-                      placeholder="User (leave empty to paste user:password)"
+                      placeholder="User (leave empty to type it on the card)"
                       value={basicUser(inject) ?? (inject.fmt === '{}' ? '' : inject.fmt)}
                       onChange={(e) => {
                         const u = e.target.value.trim()
@@ -847,7 +875,7 @@ export function SecretCard({
         <button
           type="button"
           data-testid="thread-secret-submit"
-          disabled={!hasValue || locked || needsSite || unknownInject || injectFix !== null}
+          disabled={!filled || locked || needsSite || unknownInject || injectFix !== null}
           onClick={() => void save()}
           className={`px-2 py-1 text-[11px] border ${
             warning ? 'border-[var(--color-danger,#e5484d)]' : border

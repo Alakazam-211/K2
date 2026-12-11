@@ -525,15 +525,16 @@ describe('secret card helpers', () => {
 describe('SecretCard: how K2 sends it', () => {
   const ROBOT = ['https://robot-ws.your-server.de:443']
 
-  it('a Basic card says so, asks for user:password and echoes the sending on Save', async () => {
+  it('a Basic card says so, asks for the user and the password and echoes the sending on Save', async () => {
     const { calls, onSubmit } = recorder()
     card({ name: 'HETZNER_ROBOT', hosts: ROBOT, delivery: 'fetch', inject: { dst: 'basic', fmt: '{}' } }, onSubmit)
     expect(plan()).toBe(
       'K2 will add this to calls to robot-ws.your-server.de as a Basic login (user:password), for this workspace; sales never sees it.',
     )
     expect(screen.getByTestId('thread-secret-plan').getAttribute('data-inject')).toBe('basic {}')
-    expect(field().placeholder).toBe('Paste it as user:password')
-    paste(`robotuser:${VALUE}`)
+    expect(field().placeholder).toBe('Password')
+    fireEvent.change(screen.getByTestId('thread-secret-user'), { target: { value: 'robotuser' } })
+    paste(VALUE)
     fireEvent.click(screen.getByTestId('thread-secret-submit'))
     await waitFor(() => expect(calls).toHaveLength(1))
     expect(calls[0]).toEqual({ secret: `robotuser:${VALUE}`, inject: { dst: 'basic', fmt: '{}' }, disclosed: true })
@@ -630,7 +631,8 @@ describe('SecretCard: how K2 sends it', () => {
     card({ hosts: ROBOT, inject: { dst: 'basic', fmt: '{}' } }, async () => {
       throw refusal('card_inject_unseen', 'Update K2 to answer this card. It sends HETZNER_ROBOT as a Basic login (user:password)')
     })
-    paste(`u:${VALUE}`)
+    fireEvent.change(screen.getByTestId('thread-secret-user'), { target: { value: 'u' } })
+    paste(VALUE)
     fireEvent.click(screen.getByTestId('thread-secret-submit'))
     await waitFor(() => expect(screen.getByTestId('thread-secret-error').textContent).toContain('Update K2 to answer this card.'))
     expect(screen.queryByTestId('thread-secret-warning')).toBeNull()
@@ -648,7 +650,8 @@ describe('SecretCard: how K2 sends it', () => {
     const { calls, onSubmit } = recorder()
     card({ hosts: ROBOT, inject: { dst: 'basic', fmt: '{}' } }, onSubmit, { compact: true })
     expect(plan()).toContain('as a Basic login (user:password)')
-    paste(`u:${VALUE}`)
+    fireEvent.change(screen.getByTestId('thread-secret-user'), { target: { value: 'u' } })
+    paste(VALUE)
     fireEvent.click(screen.getByTestId('thread-secret-submit'))
     await waitFor(() => expect(calls).toHaveLength(1))
     expect(calls[0].inject).toEqual({ dst: 'basic', fmt: '{}' })

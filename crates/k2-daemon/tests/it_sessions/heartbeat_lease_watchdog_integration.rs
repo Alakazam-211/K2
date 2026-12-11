@@ -18,7 +18,8 @@
 //!      consecutive_failures bump).
 
 use std::path::PathBuf;
-use std::sync::Mutex as StdMutex;
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
 use k2_core::db::init_for_tests;
@@ -142,11 +143,19 @@ async fn hung_spawn_lease_is_released_by_watchdog_without_restart() {
     }];
 
     // Launcher that does exactly what smart_launch does first —
-    // acquire the in-flight lease — and then hangs well past
-    // deadline + grace, like a hung PTY allocate. Called directly:
-    // `run_candidates_bounded_with` steps into async via
+    // acquire the in-flight lease — and then hangs past deadline +
+    // grace, like a hung PTY allocate, until the test lets it go. Called
+    // directly: `run_candidates_bounded_with` steps into async via
     // block_in_place, which needs a multi-thread runtime worker (the
     // same context the production HTTP handler provides).
+    //
+    // The hang is a gate, not a fixed sleep: the test releases it once
+    // it has seen the watchdog's work, and the launcher reports back
+    // that it ended. If the test fails first, unwinding drops
+    // `release_tx` and the launcher returns at once.
+    let (release_tx, release_rx) = mpsc::channel::<()>();
+    let release_rx = Arc::new(StdMutex::new(release_rx));
+    let (ended_tx, ended_rx) = mpsc::channel::<Result<(), mpsc::RecvTimeoutError>>();
     let ws = workspace_id.to_string();
     let fired = run_candidates_bounded_with(&project_path, candidates, move |_pp, cand| {
         {
@@ -156,7 +165,13 @@ async fn hung_spawn_lease_is_released_by_watchdog_without_restart() {
                 .expect("acquire lease");
             assert!(won, "test launcher must win the lease");
         }
-        std::thread::sleep(Duration::from_secs(20));
+        let released = release_rx
+            .lock()
+            .expect("the release gate's lock")
+            .recv_timeout(Duration::from_secs(60));
+        // The test may have ended already (a failure unwound it): then
+        // nobody is listening, and that test's own panic is the report.
+        let _ = ended_tx.send(released);
         serde_json::json!({ "success": false, "decision": "hung" })
     });
 
@@ -231,6 +246,14 @@ async fn hung_spawn_lease_is_released_by_watchdog_without_restart() {
                 .map(|f| (f.decision.clone(), f.reason.clone()))
                 .collect::<Vec<_>>(),
         );
+    }
+
+    // End the hang: the launcher was still waiting on the gate, and it
+    // ends when the test lets it go.
+    release_tx.send(()).expect("the hung launch was still waiting");
+    match ended_rx.recv_timeout(Duration::from_secs(10)) {
+        Ok(Ok(())) => {}
+        other => panic!("the hung launch did not end on the test's release: {other:?}"),
     }
 
     let _ = std::fs::remove_dir_all(&project);

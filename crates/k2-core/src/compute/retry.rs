@@ -154,6 +154,30 @@ pub fn is_infra(state: JobState, reason: Option<&str>) -> bool {
     }
 }
 
+/// 0.47.5: one automatic retry on a clean slot (`Src.cold_slot`) after a
+/// `failed / disk_budget` end whose warm slot started big (left by earlier
+/// jobs) while the job's own growth stayed under the budget: the node
+/// says so with `Outputs.disk_budget_inherited` (only to a protocol-12
+/// server). The reason stays `disk_budget` (a result, see
+/// [`JOB_FAILED_REASONS`]); this retry is its own rule, uses none of the
+/// job's `--retries` and is never held against the node. Never for a job
+/// without source (no slot), one that already ran with `cold_slot`, or one
+/// already retried cold once ([`super::attempts::next::RETRY_COLD`]):
+/// at most once per job. Without the flag: no retry, as before.
+pub fn cold_retry_due(j: &super::store::JobRow) -> bool {
+    let reason = super::proto::share::codes::DISK_BUDGET;
+    if j.job_state() != Some(JobState::Failed) || j.reason.as_deref() != Some(reason) {
+        return false;
+    }
+    if !super::result::outputs(j).is_some_and(|o| o.disk_budget_inherited) {
+        return false;
+    }
+    if !j.plan().and_then(|p| p.src).is_some_and(|s| !s.cold_slot) {
+        return false;
+    }
+    !j.ctl.attempts.iter().any(|r| r.next == super::attempts::next::RETRY_COLD)
+}
+
 /// Only worth retrying on ANOTHER node (the job's needs on this node):
 /// a job pinned to one node doesn't retry these.
 pub fn retry_elsewhere_only(reason: Option<&str>) -> bool {
@@ -300,6 +324,53 @@ mod tests {
         }
         assert_eq!(h.consecutive, 0);
         assert!(!h.is_set_aside(10));
+    }
+
+    /// 0.47.5: an inherited `disk_budget` stop (the node's flag) is
+    /// retried once on a clean slot; without the flag, without source,
+    /// for a plan that already had `cold_slot`, or after one cold retry,
+    /// it is not. The plain end stays a result (never an infra retry).
+    #[test]
+    fn an_inherited_disk_budget_stop_is_retried_cold_once() {
+        use crate::compute::attempts::{next, AttemptRecord};
+        use crate::compute::proto::results::Outputs;
+        use crate::compute::store::JobRow;
+        let code = crate::compute::proto::share::codes::DISK_BUDGET;
+        let job = |state: &str, reason: Option<&str>, inherited: bool, src: Option<bool>| {
+            let mut plan: crate::compute::proto::frames::Plan = serde_json::from_value(serde_json::json!({
+                "job_id": "j1", "node_id": "n1", "workspace_id": "w1", "workspace_label": "k2", "requested_by": "agent:k2",
+                "argv": ["cargo", "test"], "env": {}, "cwd": null,
+                "limits": {"max_secs": 60, "cpu_millis": null, "mem_bytes": null, "disk_bytes": 1, "log_cap_bytes": 1},
+                "src": null, "exclusive": false, "created_at": 1,
+            }))
+            .unwrap();
+            plan.src = src.map(|cold_slot| crate::compute::proto::frames::Src { project_key: "pk".into(), remote_url: None, commit: "a".repeat(40), dirty: None, slots: 1, cold_slot });
+            let o = Outputs { disk_budget_inherited: inherited, ..Default::default() };
+            JobRow {
+                id: "j1".into(),
+                state: state.into(),
+                reason: reason.map(str::to_string),
+                plan_json: serde_json::to_string(&plan).unwrap(),
+                summary_json: Some(serde_json::to_string(&o).unwrap()),
+                ..Default::default()
+            }
+        };
+        assert!(cold_retry_due(&job("failed", Some(code), true, Some(false))), "inherited, warm plan: retried cold");
+        assert!(!cold_retry_due(&job("failed", Some(code), false, Some(false))), "no flag (an older node, or its own growth)");
+        assert!(!is_infra(JobState::Failed, Some(code)), "and the plain end is still a result");
+        assert!(!cold_retry_due(&job("failed", Some(code), true, Some(true))), "it already ran on a clean slot");
+        assert!(!cold_retry_due(&job("failed", Some(code), true, None)), "no source, no slot");
+        assert!(!cold_retry_due(&job("failed", Some("mem_cap"), true, Some(false))), "only a disk_budget end");
+        assert!(!cold_retry_due(&job("done", None, true, Some(false))));
+        let mut j = job("failed", Some(code), true, Some(false));
+        j.summary_json = None;
+        assert!(!cold_retry_due(&j), "no outputs: no flag");
+        // Retried cold once already (even if its plan lost the field): never again.
+        let mut j = job("failed", Some(code), true, Some(false));
+        j.ctl.attempts.push(AttemptRecord { attempt: 1, generation: 1, state: "failed".into(), reason: Some(code.into()), next: next::RETRY_COLD.into(), ..Default::default() });
+        assert!(!cold_retry_due(&j), "at most once per job");
+        j.ctl.attempts[0].next = next::RETRY_AUTO.into();
+        assert!(cold_retry_due(&j), "another kind of retry before doesn't count");
     }
 
     #[test]

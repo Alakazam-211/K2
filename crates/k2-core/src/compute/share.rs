@@ -391,6 +391,7 @@ pub fn blocked_words(code: &str) -> String {
         share::blocked::BATCH_WINDOW => BATCH_WAIT.into(),
         share::blocked::LINGERING => "a leftover process from an earlier job holds a slot".into(),
         crate::compute::proto::secret::codes::ISOLATION_WAIT => "a job with vault secrets can't share the node's job user with another workspace's job".into(),
+        crate::compute::attempts::next::RETRY_COLD => "retried once on a clean slot (--cold-slot): waiting for the next placement pass".into(),
         other => other.replace('_', " "),
     }
 }

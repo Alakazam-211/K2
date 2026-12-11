@@ -3117,3 +3117,89 @@ async fn cold_slot_goes_only_to_protocol_12_nodes_and_says_clean_slot() {
     compute_ws::test_detach("c-new");
     compute_ws::test_detach("c-roll");
 }
+
+/// 0.47.5: a `failed / disk_budget` end the node marks inherited
+/// (`Outputs.disk_budget_inherited`: the warm slot started big, the job's
+/// own growth stayed under the budget) is retried once on a clean slot:
+/// a new attempt whose plan carries `src.cold_slot`, sent again to a
+/// protocol-12 node, no `--retries` used, and `get` says so per attempt.
+/// The cold attempt's own `disk_budget` end is final, even flagged (one
+/// retry, never a loop). Without the flag it is final as before, and a
+/// job that asked `--cold-slot` is never retried for it. The bite: drop
+/// the cold-retry branch in `after_attempt` and the first job ends.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_inherited_disk_budget_stop_is_retried_once_on_a_clean_slot() {
+    use k2_core::compute::proto::frames::{JobState, StateUpdate};
+    use k2_core::compute::proto::results::Outputs;
+    let env = setup();
+    let d = test_harness::start(OWNER).await;
+    let me = seed_ws(&env, "coldretry");
+    let agent = passport(&me);
+    active_node("cr-a");
+    grant("cr-a", &me, None, 4);
+    let mut o = offer(1, 30, 32, 0);
+    o.protocol = k2_core::compute::proto::coldslot::PROTOCOL_COLD_SLOT;
+    let mut nc = compute_ws::test_attach("cr-a", o);
+    let end = |job: &str, generation: u32, st: JobState, reason: Option<&str>, inherited: bool| {
+        let outputs = inherited.then(|| Outputs { disk_budget_inherited: true, ..Default::default() });
+        compute_ws::test_frame(
+            "cr-a",
+            Frame::State(StateUpdate {
+                queue: None,
+                job_id: job.into(),
+                generation,
+                state: st,
+                reason: reason.map(str::to_string),
+                detail: reason.map(|_| "this job's warm target slot reached 101 GiB, more than the node's whole disk budget of 100 GiB".to_string()),
+                at: k2_core::compute::now(),
+                exit: None,
+                src: None,
+                log_seq: 0,
+                outputs,
+            }),
+        );
+    };
+    let budget = Some("disk_budget");
+    // (a) Inherited: retried once, on a clean slot, same node.
+    let r = run(d.port, &agent, &me, json!({"noSource": false, "node": "cr-a"})).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let id = id_of(&r);
+    assert!(assigns(&mut nc).contains(&id));
+    assert!(!row(&id).plan().unwrap().src.unwrap().cold_slot, "a plain job first");
+    end(&id, 1, JobState::Running, None, false);
+    end(&id, 1, JobState::Failed, budget, true);
+    let w = row(&id);
+    assert_eq!((w.attempt, w.generation), (2, 2), "retried: {:?} {:?}", w.state, w.reason);
+    assert!(w.plan().unwrap().src.unwrap().cold_slot, "the retry builds on a clean slot");
+    assert_eq!(w.ctl.retries_used, 0, "no --retries used");
+    assert_eq!(w.ctl.attempts.last().map(|a| a.next.as_str()), Some("retry_cold_slot"));
+    assert!(assigns(&mut nc).contains(&id), "sent again to the protocol-12 node");
+    assert_eq!(w.state, "assigned");
+    let g = get(d.port, "/cli/compute/jobs/get", &agent, &format!("job={id}")).await;
+    assert_eq!(g.status, 200, "{}", g.body);
+    let v = j(&g);
+    assert_eq!(v["coldSlot"], true, "{v}");
+    let one = &v["attempts"][0];
+    assert_eq!((one["reason"].as_str(), one["nextCode"].as_str()), (Some("disk_budget"), Some("retry_cold_slot")), "{one}");
+    assert!(one["next"].as_str().unwrap_or_default().starts_with("retried once on a clean slot (--cold-slot)"), "{one}");
+    // The cold attempt's own stop is final, flag or not: one retry.
+    end(&id, 2, JobState::Running, None, false);
+    end(&id, 2, JobState::Failed, budget, true);
+    let w = row(&id);
+    assert_eq!((w.state.as_str(), w.reason.as_deref(), w.attempt), ("failed", budget, 2), "never twice");
+    // (b) No flag: final as before.
+    let r = run(d.port, &agent, &me, json!({"noSource": false, "node": "cr-a"})).await;
+    let plain = id_of(&r);
+    end(&plain, 1, JobState::Running, None, false);
+    end(&plain, 1, JobState::Failed, budget, false);
+    let w = row(&plain);
+    assert_eq!((w.state.as_str(), w.reason.as_deref(), w.attempt), ("failed", budget, 1));
+    // (c) Asked --cold-slot already: never retried for it.
+    let r = run(d.port, &agent, &me, json!({"noSource": false, "node": "cr-a", "coldSlot": true})).await;
+    let asked = id_of(&r);
+    end(&asked, 1, JobState::Running, None, false);
+    end(&asked, 1, JobState::Failed, budget, true);
+    let w = row(&asked);
+    assert_eq!((w.state.as_str(), w.reason.as_deref(), w.attempt), ("failed", budget, 1));
+    compute_ws::test_detach("cr-a");
+}

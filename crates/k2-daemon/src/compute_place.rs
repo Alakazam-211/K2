@@ -23,7 +23,10 @@
 //!   infrastructure failures only (never a non-zero exit, a timeout, a
 //!   stall or a cancel), with backoff, on another node when the job is
 //!   `--any`. A node with `quarantine_after` infra failures in a row is
-//!   set aside for `quarantine_secs`.
+//!   set aside for `quarantine_secs`. One more rule (0.47.5): a
+//!   `disk_budget` stop the node marks inherited (the slot started big,
+//!   the job's own growth stayed under the budget) is retried once on a
+//!   clean slot (`--cold-slot`), no `--retries` used.
 //!
 //! The controller is often a laptop: after it sleeps, nobody is "lost"
 //! or "timed out" until nodes had a chance to reconnect (`awake_since`).
@@ -44,7 +47,7 @@ use k2_core::compute::{self as compute, scheduler};
 
 pub use crate::compute_gpu_ask::{gpu_mem_needs_update_hint, gpu_refusal, gpu_skip};
 use crate::compute_ws;
-use k2_core::{cli_name, product_name};
+use k2_core::{cli_name, log_debug, product_name};
 
 /// The native tools' need states (android-ndk, cargo-ndk).
 #[path = "compute_place_native.rs"]
@@ -2552,6 +2555,11 @@ pub fn after_attempt(job_id: &str) -> bool {
         drop(conn);
         k2_core::agent_hooks::emit(k2_core::agent_hooks::HookEvent::SyncSettings, serde_json::json!({"compute": "node_set_aside"}));
     }
+    // 0.47.5: a `disk_budget` stop on a slot that started big, where the
+    // job's own growth stayed under the budget: once, on a clean slot.
+    if retry::cold_retry_due(&j) {
+        return cold_retry(&j, now);
+    }
     if !retry::is_infra(state, reason.as_deref()) {
         return false;
     }
@@ -2616,6 +2624,58 @@ pub fn after_attempt(job_id: &str) -> bool {
     }
     compute_ws::notify_change();
     true
+}
+
+/// [`retry::cold_retry_due`]: the job goes back to the queue as a new
+/// attempt with `Src.cold_slot` set (its plan JSON and digest rewritten),
+/// with no back-off and none of its `--retries` used. The protocol-12 gate
+/// holds as for any `--cold-slot` job: placement and the mover skip older
+/// nodes, and the assign waits on this server for one
+/// ([`crate::compute_cold_slot`]). A job whose `--env` values are gone is
+/// never run again (0313). True = requeued.
+fn cold_retry(j: &JobRow, now: i64) -> bool {
+    use k2_core::compute::attempts::next;
+    if j.plan().is_some_and(|p| !store::env_dropped(&p).is_empty()) {
+        return false;
+    }
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    let Ok(r) = store::requeue_new_attempt(&conn, &j.id, next::RETRY_COLD) else { return false };
+    let mut ctl = r.ctl.clone();
+    ctl.queued_at = now;
+    ctl.not_before = None;
+    let cold = r.plan().map(|mut plan| {
+        if let Some(src) = plan.src.as_mut() {
+            src.cold_slot = true;
+        }
+        plan
+    });
+    match cold.map(|plan| store::rewrite_queued_plan(&conn, &r.id, &plan, &ctl)) {
+        Some(Ok(true)) => {}
+        // Queued again, but its plan couldn't be rewritten: it runs as it
+        // was (its slot was evicted after the stop, so likely cold anyway).
+        other => log_debug!("[compute] job {}: cold retry queued without --cold-slot ({other:?})", j.id),
+    }
+    let why = next_words_cold(&j.node_id, &conn);
+    store::record_event(
+        &conn,
+        "controller",
+        "job_retry",
+        Some(&j.node_id),
+        Some(&j.workspace_id),
+        Some(&j.id),
+        serde_json::json!({"after": j.state, "reason": j.reason, "coldSlot": true, "why": why}),
+    );
+    drop(conn);
+    compute_ws::kick(&j.node_id);
+    compute_ws::notify_change();
+    true
+}
+
+/// The cold retry's words for the job's events.
+fn next_words_cold(node_id: &str, conn: &rusqlite::Connection) -> String {
+    let node = store::node_by_id(conn, node_id).map(|n| n.name).unwrap_or_else(|| node_id.to_string());
+    k2_core::compute::attempts::next_words(k2_core::compute::attempts::next::RETRY_COLD, &node, None)
 }
 
 // ── the sweeper ──────────────────────────────────────────────────────

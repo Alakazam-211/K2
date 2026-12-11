@@ -93,6 +93,11 @@ pub mod next {
     /// A CI job ended the run to take its node (0.46.18 displacement):
     /// queued again as the same job, no retry used.
     pub const DISPLACED: &str = "displaced";
+    /// 0.47.5: a `disk_budget` stop on a slot that started big, where the
+    /// job's own growth stayed under the budget: retried once on a clean
+    /// slot (`--cold-slot`), no retry used
+    /// ([`super::super::retry::cold_retry_due`]).
+    pub const RETRY_COLD: &str = "retry_cold_slot";
 }
 
 /// The record of `j`'s current generation, as it ends now.
@@ -210,6 +215,9 @@ pub fn next_words(next: &str, node: &str, then: Option<&str>) -> String {
         next::NOT_ON_NODE => format!("{node} no longer had it in its queue; placed again{elsewhere} (no retry used)"),
         next::PULLED_BACK => format!("taken back from {node}'s queue as asked ({CLI_NAME} compute move); placed again{elsewhere} (no retry used)"),
         next::DISPLACED => format!("ended on {node} to make room for a CI job; queued again as the same job{elsewhere} (not a failure, no retry used)"),
+        next::RETRY_COLD => format!(
+            "retried once on a clean slot (--cold-slot){elsewhere}: the warm slot on {node} started big from earlier jobs and this job's own growth stayed under the disk budget (no retry used)"
+        ),
         next::WITHDRAW_UNANSWERED => format!(
             "{node} didn't answer a request to give it back within {}; {k2} took it back ({node} is told not to run it) and placed it again{elsewhere} (no retry used)",
             ask_settle_words(),
@@ -481,6 +489,12 @@ mod tests {
         assert!(n.starts_with("retried automatically on rig12") && n.contains("--retries 0"), "{n}");
         assert!(next_words(next::RESENT, "rig7", None).contains("new caps"));
         assert!(next_words(next::WITHDRAWN, "rig7", Some("rig9")).contains("to move it to rig9"));
+        // 0.47.5: the cold retry after an inherited disk_budget stop.
+        assert_eq!(
+            next_words(next::RETRY_COLD, "rig7", None),
+            "retried once on a clean slot (--cold-slot): the warm slot on rig7 started big from earlier jobs and this job's own growth stayed under the disk budget (no retry used)"
+        );
+        assert!(move_words(next::RETRY_COLD, "rig7", None).is_none(), "a retry, not a move");
     }
 
     #[test]

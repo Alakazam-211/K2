@@ -188,6 +188,13 @@ impl HeadlessBox {
             .expect("pairing row")
     }
 
+    /// The check job's anchor (the slot the jobs loop last settled).
+    fn anchor(&self, id: &str) -> String {
+        self.open()
+            .query_row("SELECT anchor_at FROM jobs WHERE workspace_id = ?1 AND name = 'nm.when'", rusqlite::params![id], |r| r.get(0))
+            .expect("the check job's anchor")
+    }
+
     fn captured(&self) -> String {
         std::fs::read_to_string(&self.capture).unwrap_or_default()
     }
@@ -349,11 +356,17 @@ fn a_check_wakes_on_finds_holds_for_the_cooldown_and_tells_on_failures() {
     // Off: no checks run, even when a slot is due.
     let (status, v) = b.post("/cli/heartbeat/enable", &path, &[("name", "nm"), ("enabled", "false")]);
     assert!(status.contains("200"), "disable: {status} {v}");
+    // The job itself stays on: only the pairing is off, so the jobs loop
+    // still looks at it every tick.
+    assert_eq!(b.count("SELECT COUNT(*) FROM jobs WHERE workspace_id = ?1 AND name = 'nm.when' AND enabled = 1", &id), 1, "the check job is still enabled");
     let runs = b.count("SELECT COUNT(*) FROM job_runs r JOIN jobs j ON j.id = r.job_id WHERE j.workspace_id = ?1", &id);
-    b.open()
-        .execute("UPDATE jobs SET anchor_at = ?2 WHERE workspace_id = ?1", rusqlite::params![id, k2_core::jobs::ts(chrono::Utc::now() - chrono::Duration::seconds(3610))])
-        .expect("backdate");
-    std::thread::sleep(Duration::from_secs(35));
+    let backdated = k2_core::jobs::ts(chrono::Utc::now() - chrono::Duration::seconds(3610));
+    b.open().execute("UPDATE jobs SET anchor_at = ?2 WHERE workspace_id = ?1", rusqlite::params![id, backdated]).expect("backdate");
+    // A tick that finds the paused check's slot due moves its anchor to the
+    // slot without a run. Wait for that, then give a run that would follow
+    // a short real window to show up.
+    b.wait_for(&id, "the jobs tick to re-anchor the paused check", Duration::from_secs(60), || b.anchor(&id) != backdated);
+    std::thread::sleep(Duration::from_secs(2));
     assert_eq!(b.count("SELECT COUNT(*) FROM job_runs r JOIN jobs j ON j.id = r.job_id WHERE j.workspace_id = ?1", &id), runs, "a paused pair ran nothing");
 
     // Purge: the job, its logs and the pairing go.

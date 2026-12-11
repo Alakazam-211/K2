@@ -1372,6 +1372,15 @@ k2_shadow_collect() {
     if [ -z "$K2_SHADOW_STATE" ] || [ ! -s "$K2_SHADOW_STATE/jobs.tsv" ]; then
         if [ "$K2_LINUX_BUILDS" = "compute" ]; then
             echo "  No compute jobs from this run (a K2_RELEASE_RESUME run): submitting them now."
+            # The preview commit is HEAD plus the working tree's bump files,
+            # and a resume starts from a clean checkout (the failed run put
+            # them back), so bump first or the jobs build the old version
+            # (0.47.4's first resume: every Linux file said 0.47.3). Step
+            # 8.9 sees the bump already there and doesn't apply it again.
+            if ! grep -q "\"version\": \"${VERSION}\"" package.json; then
+                echo "  Re-applying the version bump for ${VERSION} first, so the Linux builds are ${VERSION}..."
+                k2_release_apply_version_bump
+            fi
             k2_shadow_start
             k2_compute_on || return 0
         else

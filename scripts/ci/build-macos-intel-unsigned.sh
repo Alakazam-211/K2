@@ -29,8 +29,9 @@ unset APPLE_SIGNING_IDENTITY APPLE_TEAM_ID ASC_API_KEY_P8 ASC_API_KEY_ID ASC_API
 source "$ROOT/scripts/ci/brand-env.sh"
 k2_ci_brand_env "$ROOT" || exit 1
 
-# Vault-injected OAuth secrets (exact BUILD_* -> K2_* mapping + validation as
-# scripts/ci/build-linux-bins.sh).
+# Mail OAuth values as job env BUILD_* (a macOS node takes no --secret; they
+# ship inside every released binary anyway: scripts/lib/release-intel-compute.sh),
+# with the same BUILD_* -> K2_* mapping + validation as build-linux-bins.sh.
 for v in GMAIL_CLIENT_ID GMAIL_CLIENT_SECRET MICROSOFT_CLIENT_ID; do
     src="BUILD_$v" dst="K2_$v"
     if [ -n "${!src:-}" ] && [ -z "${!dst:-}" ]; then
@@ -41,19 +42,19 @@ done
 source "$ROOT/scripts/require-mail-oauth-build-env.sh"
 require_mail_oauth_build_env
 
-# Partner zone list (cross-brand sign-in): vault secret VITE_K2_SERVED_ZONES
-# checked against the plan's BUILD_SERVED_ZONES_SHA256, never a plain env value
-# (exact same check as scripts/ci/build-linux-app.sh).
+# Partner zone list (cross-brand sign-in): VITE_K2_SERVED_ZONES (job env from
+# the release Mac's preset, with K2_INTEL_COMPUTE_ZONES=env) checked against
+# the plan's BUILD_SERVED_ZONES_SHA256 (same check as build-linux-app.sh).
 k2_zones_sha256() {
     VITE_K2_SERVED_ZONES="${VITE_K2_SERVED_ZONES:-}" python3 -I -c 'import hashlib, os; print(hashlib.sha256(os.environ["VITE_K2_SERVED_ZONES"].encode()).hexdigest())'
 }
 if [ -n "${BUILD_SERVED_ZONES_SHA256:-}" ]; then
     if [ -z "${VITE_K2_SERVED_ZONES:-}" ]; then
-        echo "FATAL: the plan names a partner zone list (BUILD_SERVED_ZONES_SHA256) but the job has no VITE_K2_SERVED_ZONES secret (a person grants it: k2 vault grant <name> --to compute:<ws>/<node> --as env --env-name VITE_K2_SERVED_ZONES)" >&2
+        echo "FATAL: the plan names a partner zone list (BUILD_SERVED_ZONES_SHA256) but the job has no VITE_K2_SERVED_ZONES (release.sh sends it in its preset with K2_INTEL_COMPUTE_ZONES=env)" >&2
         exit 1
     fi
     if [ "$(k2_zones_sha256)" != "$BUILD_SERVED_ZONES_SHA256" ]; then
-        echo "FATAL: the vault's VITE_K2_SERVED_ZONES is not the release Mac's (their sha256 differ); update the vault entry, then build again" >&2
+        echo "FATAL: the job's VITE_K2_SERVED_ZONES is not the release Mac's (their sha256 differ); build again" >&2
         exit 1
     fi
 fi
@@ -100,5 +101,40 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 ARCHIVE="${K2RN_APP}.tar.gz"
 COPYFILE_DISABLE=1 tar -czf "$OUT/$ARCHIVE" -C "$(dirname "$APP_REL")" "$K2RN_APP"
-( cd "$OUT" && shasum -a 256 "$ARCHIVE" > SHA256SUMS.txt )
+
+# build-info.json (as build-linux-bins.sh): what this build baked. The mail
+# OAuth values are always baked here: require_mail_oauth_build_env passed
+# and k2_build_mac_binaries checked the daemon for them (never a value in
+# this file). The release Mac checks it against the signed receipt.
+OAUTH_MS=false
+_k2_oauth_is_placeholder "${K2_MICROSOFT_CLIENT_ID:-}" || OAUTH_MS=true
+K2_BI_OUT="$OUT" K2_BI_VERSION="$VERSION" K2_BI_ARCHIVE="$ARCHIVE" K2_BI_OAUTH_MS="$OAUTH_MS" \
+K2_BI_COMMIT="$(git -c safe.directory='*' rev-parse HEAD 2>/dev/null || printf '%s' "${BUILD_COMMIT:-unknown}")" \
+K2_BI_TREE="$(git -c safe.directory='*' rev-parse 'HEAD^{tree}' 2>/dev/null || printf '%s' "${BUILD_TREE:-unknown}")" \
+K2_BI_RUSTC="$(rustc -vV)" K2_BI_ZONES_SHA="${BUILD_SERVED_ZONES_SHA256:-}" \
+K2_BI_BRAND_ID="$K2CB_BRAND_ID" K2_BI_BRAND_DIR="${K2CB_BRAND_DIR:-brand/k2}" K2_BI_BRAND_TREE="$K2CB_BRAND_TREE" \
+python3 -I - <<'PY'
+import hashlib, json, os
+out = os.environ["K2_BI_OUT"]
+archive = os.environ["K2_BI_ARCHIVE"]
+info = {
+    "kind": "macos-intel-app",
+    "version": os.environ["K2_BI_VERSION"],
+    "arch": "x86_64",
+    "target": "x86_64-apple-darwin",
+    "commit": os.environ["K2_BI_COMMIT"],
+    "tree": os.environ["K2_BI_TREE"],
+    "oauth": "baked",
+    "oauth_microsoft": os.environ["K2_BI_OAUTH_MS"] == "true",
+    "served_zones_sha256": os.environ["K2_BI_ZONES_SHA"] or None,
+    "rustc": os.environ["K2_BI_RUSTC"],
+    "brand": {"id": os.environ["K2_BI_BRAND_ID"], "dir": os.environ["K2_BI_BRAND_DIR"],
+              "tree": os.environ["K2_BI_BRAND_TREE"] or None},
+    "archive": archive,
+    "archive_sha256": hashlib.sha256(open(os.path.join(out, archive), "rb").read()).hexdigest(),
+}
+json.dump(info, open(os.path.join(out, "build-info.json"), "w"), indent=2, sort_keys=True)
+print(json.dumps({k: info[k] for k in ("version", "arch", "commit", "oauth", "oauth_microsoft")}))
+PY
+( cd "$OUT" && shasum -a 256 "$ARCHIVE" build-info.json > SHA256SUMS.txt )
 echo "Unsigned Intel Mac bundle ready: $OUT/$ARCHIVE ($(shasum -a 256 "$OUT/$ARCHIVE" | awk '{print $1}'))"

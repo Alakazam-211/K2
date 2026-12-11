@@ -221,6 +221,17 @@
 #                       and K2_SIGNER=k2sign (its approval session).
 #                       Settings: scripts/lib/ci-client-release.sh.
 #
+# The Intel Mac app on a macOS K2 Compute node (brand k5, Step 1.6c submit,
+#   Step 7.2 collect; K2_INTEL_MAC_BUILD=compute, the default, or local).
+#   The job gets the Gmail/Microsoft mail OAuth client values as plain job
+#   env, not --secret: k2-node takes --secret only on Linux nodes, and these
+#   are installed-app client credentials that ship inside every released
+#   binary anyway (the owner, 2026-12-10). They go in a short-lived 0600
+#   .k2/compute.toml preset, never argv or the log; Linux jobs keep
+#   --secret. The partner zone list goes the same way only with
+#   K2_INTEL_COMPUTE_ZONES=env (else Intel builds here). Any failure builds
+#   Intel here. Settings: scripts/lib/release-intel-compute.sh.
+#
 # Pre-flight gates (Step 0.5 + the Linux gate of 0.6), switch K2_RELEASE_GATES:
 #   compute (default)  every gate is its own K2 Compute job at HEAD (plus
 #                      uncommitted changes), all at once: cargo check -D

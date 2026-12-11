@@ -1,12 +1,20 @@
 #!/usr/bin/env bash
 # Intel Mac unsigned build offload to macOS K2 Compute (k2n1-m4, 12 GB cap).
 # Covers:
-#   - static wiring (Step 1.6c, EXIT cancel, Step 7.2 collect/fallback, no signing keys)
-#   - argv parity with Linux compute-release.sh (--workspace, --secret <vault>=BUILD_*
-#     for Gmail ID, Gmail secret, Microsoft ID separately, --secret <vault>=VITE_K2_SERVED_ZONES
-#     + --env BUILD_SERVED_ZONES_SHA256 with ZERO plain zone list in argv)
-#   - signed receipt verification (`k2 compute fetch` + `k2 compute receipt`),
-#     tamper/unverified/dirty refusal, cancel, and dry-run skip.
+#   - static wiring (Step 1.6c, EXIT cancel, Step 7.2 collect/fallback, no signing keys,
+#     the worker's build-info.json with "oauth": "baked")
+#   - the macOS job's OAuth (the owner, 2026-12-10): a macOS node takes no --secret
+#     (k2-node: secret env is Linux only), so the Gmail/Microsoft client values go as
+#     plain job env BUILD_* through a .k2/compute.toml preset, never in argv, never
+#     printed, and the operator's own .k2/compute.toml comes back byte for byte
+#   - the partner zone list rides the same way only with K2_INTEL_COMPUTE_ZONES=env;
+#     the plan carries only its sha256
+#   - missing or placeholder values: nothing is submitted (Step 7.2 builds here,
+#     where release.sh's own check fails loudly); never BUILD_OAUTH=placeholder
+#   - Linux (compute-release.sh linux-bins) still sends --secret names only
+#   - collect: signed receipt (fetch + receipt), build-info "oauth": "baked" (its
+#     sha256 in the receipt), the unpacked daemon carries this Mac's values, and
+#     tamper/unverified/dirty refusal, cancel, dry-run skip.
 #
 # Run with: bash tests/packaging/release-intel-compute.sh
 set -euo pipefail
@@ -22,10 +30,17 @@ unset VITE_K2_SERVED_ZONES
 tmp="$(mktemp -d -t k2-intel-compute-test)"
 trap 'rm -rf "$tmp"' EXIT
 
+# This Mac's .env values (fake, but shaped like the real ones). None of them
+# may reach argv, the k2 calls' log, or anything the offload prints.
+GM_ID="gm-id-VALUE-1234567890.apps.googleusercontent.example"
+GM_SECRET="GOCSPX-gm-SECRET-VALUE-5678-abcdefgh"
+MS_ID="ms-ID-VALUE-9012-3456-7890-abcdef012345"
+ZONES="partner-alpha.example,partner-beta.example"
+
 echo "== Static wiring & no-signing-keys check =="
 python3 -I - "$ROOT/scripts/release.sh" "$ROOT/scripts/lib/release-mac.sh" \
     "$ROOT/scripts/ci/build-macos-intel-unsigned.sh" "$ROOT/scripts/lib/release-intel-compute.sh" <<'PY' \
-    && pass "wiring: Step 1.6c submits after Step 0.5, EXIT cancels, Step 7.2 collects + falls back, no signing keys or plain zones" \
+    && pass "wiring: Step 1.6c submits after Step 0.5, EXIT cancels, Step 7.2 collects + falls back, no signing keys or plain zones, build-info oauth" \
     || fail "static wiring"
 import re, sys
 rel, rmac, worker, ic = [open(p).read() for p in sys.argv[1:5]]
@@ -39,7 +54,7 @@ assert 'k2_intel_compute_collect "$app"' in rmac
 
 # Worker script must never sign or notarize, must unset signing env vars,
 # must map all 3 OAuth BUILD_* vars + require_mail_oauth_build_env, and must
-# verify BUILD_SERVED_ZONES_SHA256 against vault VITE_K2_SERVED_ZONES.
+# verify BUILD_SERVED_ZONES_SHA256 against VITE_K2_SERVED_ZONES.
 assert 'unset APPLE_SIGNING_IDENTITY APPLE_TEAM_ID ASC_API_KEY_P8 ASC_API_KEY_ID ASC_API_ISSUER' in worker
 assert 'codesign ' not in worker and 'notarytool' not in worker and 'k2sign' not in worker
 assert 'for v in GMAIL_CLIENT_ID GMAIL_CLIENT_SECRET MICROSOFT_CLIENT_ID; do' in worker
@@ -47,26 +62,60 @@ assert 'require_mail_oauth_build_env' in worker
 assert 'BUILD_SERVED_ZONES_SHA256' in worker
 assert 'BUILD_VITE_SERVED_ZONES' not in worker and 'BUILD_VITE_SERVED_ZONES' not in ic
 assert 'compute artifacts' not in ic
+# The worker records what it baked (as build-linux-bins.sh does), in the
+# artifacts the receipt signs.
+assert '"build-info.json"' in worker, "worker writes no build-info.json"
+assert '"oauth": "baked"' in worker, "worker's build-info doesn't say oauth baked"
+assert 'BUILD_OAUTH' not in worker, "the Intel app is never a placeholder build"
 PY
 
-echo "== Behavioral argv parity, receipt verify, tamper refusal & cancel =="
+echo "== Behavioral: submit, OAuth as env on macOS, receipt verify, refusals & cancel =="
 repo="$tmp/repo"
-mkdir -p "$repo/src" "$repo/brand/k5" "$tmp/stub" "$tmp/fake-art/dist-intel-unsigned" "$tmp/pkg/K5.app/Contents/MacOS"
-printf 'k5-intel-bin\n' > "$tmp/pkg/K5.app/Contents/MacOS/k2"
-COPYFILE_DISABLE=1 tar -czf "$tmp/fake-art/dist-intel-unsigned/K5.app.tar.gz" -C "$tmp/pkg" K5.app
-GOOD_SHA="$(shasum -a 256 "$tmp/fake-art/dist-intel-unsigned/K5.app.tar.gz" | awk '{print $1}')"
-printf '%s  K5.app.tar.gz\n' "$GOOD_SHA" > "$tmp/fake-art/dist-intel-unsigned/SHA256SUMS.txt"
+mkdir -p "$repo/src" "$repo/brand/k5" "$tmp/stub"
 
 git -C "$repo" init -q -b main
 git -C "$repo" config user.name test
 git -C "$repo" config user.email test@example.invalid
 printf 'x\n' > "$repo/src/f.txt"
 printf 'id = "k5"\n' > "$repo/brand/k5/brand.toml"
+printf '/.k2/*\n' > "$repo/.gitignore"
 git -C "$repo" add -A
 git -C "$repo" commit -qm "base"
 BASE="$(git -C "$repo" rev-parse HEAD)"
 BASE_TREE="$(git -C "$repo" rev-parse "${BASE}^{tree}")"
 BRAND_TREE="$(git -C "$repo" rev-parse "${BASE}:brand/k5")"
+ZONES_SHA="$(VITE_K2_SERVED_ZONES="$ZONES" python3 -I -c 'import hashlib,os; print(hashlib.sha256(os.environ["VITE_K2_SERVED_ZONES"].encode()).hexdigest())')"
+
+# make_art <dir> <daemon bytes> <build-info oauth>: what the node's job keeps
+# (dist-intel-unsigned/: the app archive, build-info.json, SHA256SUMS.txt).
+make_art() {
+    local dir="$1" daemon="$2" oauth="$3" pkg="$1.pkg"
+    local helper="$pkg/K5.app/Contents/Helpers/K5 Daemon.app/Contents/MacOS"
+    mkdir -p "$dir/dist-intel-unsigned" "$pkg/K5.app/Contents/MacOS" "$helper"
+    printf 'k5-intel-bin\n' > "$pkg/K5.app/Contents/MacOS/k2"
+    printf '%s' "$daemon" > "$helper/k2-daemon"
+    COPYFILE_DISABLE=1 tar -czf "$dir/dist-intel-unsigned/K5.app.tar.gz" -C "$pkg" K5.app
+    local sha
+    sha="$(shasum -a 256 "$dir/dist-intel-unsigned/K5.app.tar.gz" | awk '{print $1}')"
+    BI_OAUTH="$oauth" BI_ARCHIVE_SHA="$sha" BI_OUT="$dir/dist-intel-unsigned/build-info.json" \
+        BI_COMMIT="$BASE" BI_TREE="$BASE_TREE" BI_ZONES_SHA="$ZONES_SHA" python3 -I - <<'PY'
+import json, os
+json.dump({
+    "kind": "macos-intel-app", "version": "0.47.4", "arch": "x86_64", "target": "x86_64-apple-darwin",
+    "commit": os.environ["BI_COMMIT"], "tree": os.environ["BI_TREE"],
+    "oauth": os.environ["BI_OAUTH"], "oauth_microsoft": True,
+    "served_zones_sha256": os.environ["BI_ZONES_SHA"],
+    "archive": "K5.app.tar.gz", "archive_sha256": os.environ["BI_ARCHIVE_SHA"],
+}, open(os.environ["BI_OUT"], "w"), indent=2, sort_keys=True)
+PY
+    ( cd "$dir/dist-intel-unsigned" && shasum -a 256 K5.app.tar.gz build-info.json > SHA256SUMS.txt )
+}
+# A daemon that baked this Mac's values (bytes around them, as in a binary).
+make_art "$tmp/art-good" "head${GM_ID}mid${GM_SECRET}tail${MS_ID}end" baked
+# A node that says "baked" but ships the placeholder.
+make_art "$tmp/art-placeholder-daemon" "head REPLACE_ME.apps.googleusercontent.com tail" baked
+# A build-info that admits a placeholder build.
+make_art "$tmp/art-bi-placeholder" "head${GM_ID}mid${GM_SECRET}tail${MS_ID}end" placeholder
 
 cat > "$tmp/stub/k2" <<'EOF'
 #!/usr/bin/env bash
@@ -74,40 +123,53 @@ python3 -I -c 'import json,sys; print(json.dumps(sys.argv[1:]))' "$@" >> "$K2_AR
 echo "k2 $*" >> "$K2_LOG"
 case "$1 $2" in
     "compute run")
+        # The real CLI sends its checkout (git toplevel) as repoDir; the
+        # daemon reads .k2/compute.toml there. Keep what it would read.
+        top="$(git rev-parse --show-toplevel)"
+        if [ -f "$top/.k2/compute.toml" ]; then
+            cp "$top/.k2/compute.toml" "$K2_PRESET_SEEN"
+            stat -f '%Lp' "$top/.k2/compute.toml" > "$K2_PRESET_SEEN.mode"
+        fi
+        if [ "${STUB_RUN_FAIL:-0}" = 1 ]; then
+            # A CLI or daemon error that quotes the values back.
+            echo "error: compute_toml_invalid: BUILD_GMAIL_CLIENT_SECRET = \"$K2_GMAIL_CLIENT_SECRET\" near \"$K2_GMAIL_CLIENT_ID\" zones $VITE_K2_SERVED_ZONES" >&2
+            exit 2
+        fi
         echo '{"job": "j-intel-123"}'
         exit 0 ;;
     "compute wait")
+        [ "${STUB_WAIT_ECHO:-0}" = 1 ] && echo "[compute] job j-intel-123: env BUILD_GMAIL_CLIENT_ID=$K2_GMAIL_CLIENT_ID"
         exit "${STUB_WAIT_RC:-0}" ;;
     "compute fetch")
         out=""
         while [ $# -gt 0 ]; do [ "$1" = --out ] && out="$2"; shift; done
         cp -R "$FAKE_ART/dist-intel-unsigned" "$out/"
-        echo '{"files": [{"name": "dist-intel-unsigned/K5.app.tar.gz"}]}'
+        echo '{"files": [{"name": "dist-intel-unsigned/K5.app.tar.gz"}, {"name": "dist-intel-unsigned/build-info.json"}]}'
         exit 0 ;;
     "compute receipt")
         python3 -I - <<'PY'
-import json, os
+import hashlib, json, os
+art = os.path.join(os.environ["FAKE_ART"], "dist-intel-unsigned")
+def sha(n):
+    return hashlib.sha256(open(os.path.join(art, n), "rb").read()).hexdigest()
 verified = os.environ.get("STUB_UNVERIFIED", "0") != "1"
 commit = os.environ.get("STUB_RCPT_COMMIT", os.environ["BASE"])
 tree = os.environ.get("STUB_RCPT_TREE", os.environ["BASE_TREE"])
 dirty = "deadbeef" if os.environ.get("STUB_DIRTY", "0") == "1" else None
-if os.environ.get("STUB_BAD_RECEIPT", "0") == "1":
-    arts = [{"name": "dist-intel-unsigned/K5.app.tar.gz", "sha256": "0" * 64}]
-elif os.environ.get("STUB_NO_RECEIPT", "0") == "1":
-    arts = []
-else:
-    arts = [{"name": "dist-intel-unsigned/K5.app.tar.gz", "sha256": os.environ["GOOD_SHA"]}]
+arts = []
+if os.environ.get("STUB_NO_RECEIPT", "0") != "1":
+    a = "0" * 64 if os.environ.get("STUB_BAD_RECEIPT", "0") == "1" else sha("K5.app.tar.gz")
+    arts.append({"name": "dist-intel-unsigned/K5.app.tar.gz", "sha256": a})
+if os.environ.get("STUB_NO_BI_RECEIPT", "0") != "1":
+    b = "1" * 64 if os.environ.get("STUB_BAD_BI_RECEIPT", "0") == "1" else sha("build-info.json")
+    arts.append({"name": "dist-intel-unsigned/build-info.json", "sha256": b})
+arts.append({"name": "dist-intel-unsigned/SHA256SUMS.txt", "sha256": sha("SHA256SUMS.txt")})
 src = {"commit": commit, "tree": tree}
 if dirty:
     src["dirty_sha256"] = dirty
 print(json.dumps({
     "verified": verified,
-    "receipt": {
-        "state": "done",
-        "exit": {"code": 0},
-        "src": src,
-        "artifacts": arts,
-    },
+    "receipt": {"state": "done", "exit": {"code": 0}, "src": src, "artifacts": arts},
 }))
 PY
         exit 0 ;;
@@ -118,153 +180,276 @@ exit 1
 EOF
 chmod +x "$tmp/stub/k2"
 
+# run_ic <code> [NAME=value…]: source the real lib (and the real OAuth and
+# helper-app libs release.sh sources) in a subshell in the repo, as
+# release.sh does, then eval <code>. Everything it prints is in $tmp/out.
 run_ic() {
     local code="$1"; shift
     : > "$tmp/k2.log"
     : > "$tmp/k2.argv.jsonl"
+    rm -f "$tmp/preset-seen" "$tmp/preset-seen.mode"
+    rm -rf "$repo/target"
     (
         set -euo pipefail
         cd "$repo"
-        export PROJECT_DIR="$repo" VERSION="0.47.4" K2RN_MAC_X64=1 K2RN_APP="K5.app" K2_BRAND_DIR="brand/k5"
+        export PROJECT_DIR="$repo" VERSION="0.47.4" K2RN_MAC_X64=1 K2RN_APP="K5.app" K2RN_DAEMON_APP="K5 Daemon.app" K2_BRAND_DIR="brand/k5"
         export K2_SHADOW_COMMIT="$BASE" K2_COMPUTE_WORKSPACE="k2-rel-ws"
-        export K2_MICROSOFT_CLIENT_ID="ms-real-id"
-        export VITE_K2_SERVED_ZONES="partner-alpha.example,partner-beta.example"
-        export K2_BIN="$tmp/stub/k2" K2_LOG="$tmp/k2.log" K2_ARGV_LOG="$tmp/k2.argv.jsonl"
-        export FAKE_ART="$tmp/fake-art" GOOD_SHA="$GOOD_SHA" BASE="$BASE" BASE_TREE="$BASE_TREE"
+        export K2_GMAIL_CLIENT_ID="$GM_ID" K2_GMAIL_CLIENT_SECRET="$GM_SECRET" K2_MICROSOFT_CLIENT_ID="$MS_ID"
+        export VITE_K2_SERVED_ZONES="$ZONES" K2_INTEL_COMPUTE_ZONES=env
+        export K2_BIN="$tmp/stub/k2" K2_LOG="$tmp/k2.log" K2_ARGV_LOG="$tmp/k2.argv.jsonl" K2_PRESET_SEEN="$tmp/preset-seen"
+        export FAKE_ART="$tmp/art-good" BASE="$BASE" BASE_TREE="$BASE_TREE"
         if [ $# -gt 0 ]; then export "$@"; fi
         k2dry_on() { [ "${K2_RELEASE_DRY:-0}" = 1 ]; }
+        # shellcheck source=scripts/require-mail-oauth-build-env.sh
+        source "$ROOT/scripts/require-mail-oauth-build-env.sh"
+        # shellcheck source=scripts/macos-daemon-helper-app.sh
+        source "$ROOT/scripts/macos-daemon-helper-app.sh"
         # shellcheck source=scripts/lib/release-intel-compute.sh
         source "$ROOT/scripts/lib/release-intel-compute.sh"
         eval "$code"
-    )
+    ) > "$tmp/out" 2>&1
+}
+APP_REL="target/x86_64-apple-darwin/release/bundle/macos/K5.app"
+START_COLLECT='k2_intel_compute_start; k2_intel_compute_collect "'"$APP_REL"'"'
+
+# no_values <label> <files…>: none of this Mac's values in those files.
+no_values() {
+    local label="$1"; shift
+    local hits=""
+    for v in "$GM_ID" "$GM_SECRET" "$MS_ID" "$ZONES" partner-alpha.example partner-beta.example; do
+        if grep -F -q -- "$v" "$@" 2>/dev/null; then hits="$hits ${v:0:6}…"; fi
+    done
+    if [ -z "$hits" ]; then pass "$label"; else fail "$label" "found:$hits in $*"; fi
 }
 
-ZONES_SHA="$(VITE_K2_SERVED_ZONES="partner-alpha.example,partner-beta.example" python3 -I -c 'import hashlib,os; print(hashlib.sha256(os.environ["VITE_K2_SERVED_ZONES"].encode()).hexdigest())')"
+# preset_env <file>: the [presets.k2-release-intel.env] table as JSON.
+preset_env() {
+    python3 -I - "$1" <<'PY'
+import json, re, sys
+env, on = {}, False
+for line in open(sys.argv[1]):
+    s = line.strip()
+    if s.startswith("["):
+        on = s == "[presets.k2-release-intel.env]"
+        continue
+    if on and "=" in s:
+        k, v = s.split("=", 1)
+        env[k.strip()] = json.loads(v.strip())
+print(json.dumps(env, sort_keys=True))
+PY
+}
 
-# 1. Exact argv parity with Linux compute-release.sh + verified collect + unpack.
-if out="$(run_ic 'k2_intel_compute_start; k2_intel_compute_collect "target/x86_64-apple-darwin/release/bundle/macos/K5.app"' 2>&1)" \
-    && python3 -I - "$tmp/k2.argv.jsonl" "$BASE" "$BASE_TREE" "$BRAND_TREE" "$ZONES_SHA" <<'PY'
+pairs_py='
+def pairs(argv, flag):
+    return [argv[i + 1] for i, a in enumerate(argv[:-1]) if a == flag]
+'
+
+# 1. macOS node: OAuth as job env (the preset), no --secret, nothing in argv.
+if run_ic "$START_COLLECT" \
+    && python3 -I - "$tmp/k2.argv.jsonl" "$BASE" "$BASE_TREE" "$BRAND_TREE" "$ZONES_SHA" <<PY
 import json, sys
+$pairs_py
 lines = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]
 base, base_tree, brand_tree, zones_sha = sys.argv[2:6]
 run_argv = lines[0]
 assert run_argv[:2] == ["compute", "run"], run_argv
-
-def pairs(argv, flag):
-    return [argv[i + 1] for i, a in enumerate(argv[:-1]) if a == flag]
-
-# Workspace passed identically to compute-release.sh.
+assert "--secret" not in run_argv, "a macOS node takes no --secret: %r" % run_argv
+assert pairs(run_argv, "--os") == ["macos"], run_argv
+assert pairs(run_argv, "--preset") == ["k2-release-intel"], run_argv
 assert pairs(run_argv, "--workspace") == ["k2-rel-ws"], run_argv
-
-# Secrets in exact Linux form: <vault_name>=<BUILD_ env name>, one per secret.
-secrets = pairs(run_argv, "--secret")
-assert secrets == [
-    "K2_GMAIL_CLIENT_ID=BUILD_GMAIL_CLIENT_ID",
-    "K2_GMAIL_CLIENT_SECRET=BUILD_GMAIL_CLIENT_SECRET",
-    "K2_MICROSOFT_CLIENT_ID=BUILD_MICROSOFT_CLIENT_ID",
-    "K2_SERVED_ZONES=VITE_K2_SERVED_ZONES",
-], secrets
-
-# Brand + zones hash in --env; NO plain zone list anywhere in argv!
+assert pairs(run_argv, "--needs") == ["node@22,bun,cmake@3"], run_argv
+assert pairs(run_argv, "--cpus") == ["7"] and pairs(run_argv, "--mem") == ["12G"], run_argv
+assert pairs(run_argv, "--artifact") == ["dist-intel-unsigned/*"], run_argv
 envs = pairs(run_argv, "--env")
-assert f"BUILD_COMMIT={base}" in envs, envs
-assert f"BUILD_TREE={base_tree}" in envs, envs
-assert "BUILD_BRAND_DIR=brand/k5" in envs, envs
-assert f"BUILD_BRAND_TREE={brand_tree}" in envs, envs
+assert f"BUILD_COMMIT={base}" in envs and f"BUILD_TREE={base_tree}" in envs, envs
+assert "BUILD_BRAND_DIR=brand/k5" in envs and f"BUILD_BRAND_TREE={brand_tree}" in envs, envs
 assert f"BUILD_SERVED_ZONES_SHA256={zones_sha}" in envs, envs
-joined = " ".join(run_argv)
-assert "partner-alpha.example" not in joined and "partner-beta.example" not in joined, joined
-assert "BUILD_VITE_SERVED_ZONES" not in joined, joined
-
-# Placement & artifact glob.
-assert "--os" in run_argv and "macos" in run_argv
-assert pairs(run_argv, "--cpus") == ["7"]
-assert pairs(run_argv, "--mem") == ["12G"]
-assert pairs(run_argv, "--artifact") == ["dist-intel-unsigned/*"]
-
-# Subsequent calls use `compute wait`, `compute fetch`, `compute receipt`.
+assert not any(e.startswith(("BUILD_GMAIL", "BUILD_MICROSOFT", "VITE_", "BUILD_OAUTH")) for e in envs), envs
 cmds = [l[:2] for l in lines[1:]]
 assert cmds == [["compute", "wait"], ["compute", "fetch"], ["compute", "receipt"]], cmds
 PY
-    [ -f "$repo/target/x86_64-apple-darwin/release/bundle/macos/K5.app/Contents/MacOS/k2" ]; then
-    pass "argv matches Linux compute-release.sh (--workspace, 3 OAuth --secret <vault>=BUILD_*, zones --secret + sha256, zero plain zones) + verified fetch/receipt/unpack"
+then
+    pass "macOS: argv has --os macos, --preset, cmake@3, the zones sha256, and no --secret"
 else
-    fail "happy path / argv parity" "$out; log=$(cat "$tmp/k2.log")"
+    fail "macOS submit argv" "$(cat "$tmp/out"); argv=$(head -1 "$tmp/k2.argv.jsonl")"
+fi
+if [ -f "$tmp/preset-seen" ] && [ "$(preset_env "$tmp/preset-seen")" = "$(GM_ID="$GM_ID" GM_SECRET="$GM_SECRET" MS_ID="$MS_ID" ZONES="$ZONES" python3 -I -c '
+import json, os
+print(json.dumps({"BUILD_GMAIL_CLIENT_ID": os.environ["GM_ID"], "BUILD_GMAIL_CLIENT_SECRET": os.environ["GM_SECRET"],
+    "BUILD_MICROSOFT_CLIENT_ID": os.environ["MS_ID"], "VITE_K2_SERVED_ZONES": os.environ["ZONES"]}, sort_keys=True))')" ]; then
+    pass "macOS: the job env carries BUILD_GMAIL_CLIENT_ID, BUILD_GMAIL_CLIENT_SECRET, BUILD_MICROSOFT_CLIENT_ID and VITE_K2_SERVED_ZONES (the preset at submit)"
+else
+    fail "preset env at submit" "$(cat "$tmp/preset-seen" 2>/dev/null | sed 's/=.*/= …/')"
+fi
+[ "$(cat "$tmp/preset-seen.mode" 2>/dev/null)" = 600 ] && pass "the preset file is 0600 while it holds the values" \
+    || fail "preset mode" "$(cat "$tmp/preset-seen.mode" 2>/dev/null)"
+[ ! -e "$repo/.k2/compute.toml" ] && [ ! -e "$repo/.k2" ] && pass "the preset file (and the .k2 it made) is gone after submit" \
+    || fail "preset left behind" "$(ls -la "$repo/.k2" 2>&1)"
+[ -f "$repo/$APP_REL/Contents/MacOS/k2" ] && grep -q "Unpacked verified unsigned Intel app" "$tmp/out" \
+    && grep -q "oauth baked" "$tmp/out" && pass "collect: verified receipt + build-info oauth baked + daemon bake check, unpacked" \
+    || fail "collect happy path" "$(cat "$tmp/out")"
+no_values "macOS: no OAuth value or zone in argv, the k2 log or the printed output" "$tmp/k2.argv.jsonl" "$tmp/k2.log" "$tmp/out"
+
+# 2. The operator's own .k2/compute.toml: used beside ours, back byte for byte.
+mkdir -p "$repo/.k2"
+printf '[defaults]\nmem = "8G"\n\n[presets.daemon]\nneeds = ["cmake@3"]' > "$repo/.k2/compute.toml"   # no final newline
+chmod 644 "$repo/.k2/compute.toml"
+cp -p "$repo/.k2/compute.toml" "$tmp/orig.toml"
+if run_ic 'k2_intel_compute_start' \
+    && cmp -s "$tmp/orig.toml" "$repo/.k2/compute.toml" \
+    && [ "$(stat -f '%Lp' "$repo/.k2/compute.toml")" = 644 ] \
+    && grep -q '^\[presets.daemon\]' "$tmp/preset-seen" && grep -q '^mem = "8G"' "$tmp/preset-seen" \
+    && [ "$(preset_env "$tmp/preset-seen" | python3 -I -c 'import json,sys; print(sorted(json.load(sys.stdin)))')" \
+        = "['BUILD_GMAIL_CLIENT_ID', 'BUILD_GMAIL_CLIENT_SECRET', 'BUILD_MICROSOFT_CLIENT_ID', 'VITE_K2_SERVED_ZONES']" ] \
+    && [ "$(ls -A "$repo/.k2")" = compute.toml ]; then
+    pass "an existing .k2/compute.toml keeps its sections at submit and comes back byte for byte (mode too), no leftovers"
+else
+    fail "existing compute.toml" "$(cat "$tmp/out"); now=$(cat "$repo/.k2/compute.toml"); ls=$(ls -A "$repo/.k2")"
+fi
+no_values "existing file: no value left in .k2/" "$repo/.k2/compute.toml"
+
+# 3. Our preset name already taken in that file: nothing submitted, file untouched.
+printf '[presets.k2-release-intel]\nmem = "4G"\n' > "$repo/.k2/compute.toml"
+cp -p "$repo/.k2/compute.toml" "$tmp/orig.toml"
+if run_ic 'k2_intel_compute_start; [ -z "$K2_INTEL_COMPUTE_JOB" ]' \
+    && [ ! -s "$tmp/k2.log" ] && cmp -s "$tmp/orig.toml" "$repo/.k2/compute.toml" \
+    && grep -q "already has \[presets.k2-release-intel\]" "$tmp/out"; then
+    pass "a .k2/compute.toml that already has the preset: no submit, file untouched, Step 7.2 builds here"
+else
+    fail "preset name taken" "$(cat "$tmp/out")"
+fi
+rm -rf "$repo/.k2"
+
+# 4. A submit error that quotes the values: printed redacted; preset gone.
+if run_ic 'k2_intel_compute_start; [ -z "$K2_INTEL_COMPUTE_JOB" ]' STUB_RUN_FAIL=1 \
+    && grep -q "Intel compute offload submit failed" "$tmp/out" && grep -q "\[redacted\]" "$tmp/out" \
+    && [ ! -e "$repo/.k2" ]; then
+    pass "a failed submit prints its error with the values redacted and removes the preset"
+else
+    fail "submit failure" "$(cat "$tmp/out")"
+fi
+no_values "failed submit: no value printed" "$tmp/out"
+
+# 5. compute wait's output passes through the same redaction.
+if run_ic "$START_COLLECT" STUB_WAIT_ECHO=1 && grep -q "BUILD_GMAIL_CLIENT_ID=\[redacted\]" "$tmp/out"; then
+    pass "compute wait's output is redacted"
+else
+    fail "wait redaction" "$(cat "$tmp/out")"
+fi
+no_values "wait: no value printed" "$tmp/out"
+
+# 6. Missing or placeholder values on this Mac: nothing is submitted (no
+#    placeholder build); Step 7.2's local build is where release.sh fails.
+for case_ in "K2_GMAIL_CLIENT_ID=" "K2_GMAIL_CLIENT_SECRET=" "K2_GMAIL_CLIENT_ID=REPLACE_ME.apps.googleusercontent.com"; do
+    if run_ic 'k2_intel_compute_start; [ -z "$K2_INTEL_COMPUTE_JOB" ]' "$case_" \
+        && [ ! -s "$tmp/k2.log" ] && [ ! -e "$repo/.k2" ] \
+        && grep -q "no Gmail OAuth values on this Mac" "$tmp/out"; then
+        pass "${case_%%=*} missing/placeholder (${case_#*=}): nothing submitted, said loudly"
+    else
+        fail "missing values: $case_" "$(cat "$tmp/out"); log=$(cat "$tmp/k2.log")"
+    fi
+done
+
+# 7. K2_COMPUTE_OAUTH=placeholder never ships: no offload.
+if run_ic 'k2_intel_compute_start; [ -z "$K2_INTEL_COMPUTE_JOB" ]' K2_COMPUTE_OAUTH=placeholder \
+    && [ ! -s "$tmp/k2.log" ] && ! grep -q BUILD_OAUTH "$tmp/k2.argv.jsonl"; then
+    pass "K2_COMPUTE_OAUTH=placeholder: no offload (the Intel app always bakes the real values)"
+else
+    fail "placeholder mode" "$(cat "$tmp/out")"
 fi
 
-# 2. Custom vault names (K2_COMPUTE_OAUTH_SECRETS + K2_COMPUTE_SERVED_ZONES_SECRET) map 1:1.
-if out="$(run_ic 'k2_intel_compute_start' \
-    K2_COMPUTE_OAUTH_SECRETS="vault_gid,vault_gsec,vault_msid" \
-    K2_COMPUTE_SERVED_ZONES_SECRET="vault_zones" 2>&1)" \
-    && python3 -I - "$tmp/k2.argv.jsonl" <<'PY'
+# 8. K2_COMPUTE_OAUTH=secret (the Linux default) and K2_COMPUTE_OAUTH_SECRETS
+#    don't bring --secret back for the macOS job.
+if run_ic 'k2_intel_compute_start' K2_COMPUTE_OAUTH=secret K2_COMPUTE_OAUTH_SECRETS="vault_gid,vault_gsec,vault_msid" \
+    && [ -n "$(head -1 "$tmp/k2.argv.jsonl")" ] && ! grep -q -- '"--secret"' "$tmp/k2.argv.jsonl"; then
+    pass "K2_COMPUTE_OAUTH=secret / K2_COMPUTE_OAUTH_SECRETS: the macOS job still gets env, never --secret"
+else
+    fail "secret mode on macOS" "$(cat "$tmp/out"); argv=$(cat "$tmp/k2.argv.jsonl")"
+fi
+
+# 9. The zone list goes to a macOS node only with K2_INTEL_COMPUTE_ZONES=env.
+if run_ic 'k2_intel_compute_start; [ -z "$K2_INTEL_COMPUTE_JOB" ]' K2_INTEL_COMPUTE_ZONES= \
+    && [ ! -s "$tmp/k2.log" ] && grep -q "K2_INTEL_COMPUTE_ZONES=env" "$tmp/out"; then
+    pass "a zone list without K2_INTEL_COMPUTE_ZONES=env: no offload, says which switch"
+else
+    fail "zones gate" "$(cat "$tmp/out")"
+fi
+if run_ic 'k2_intel_compute_start' VITE_K2_SERVED_ZONES= K2_INTEL_COMPUTE_ZONES= \
+    && ! grep -q "BUILD_SERVED_ZONES_SHA256" "$tmp/k2.argv.jsonl" \
+    && [ "$(preset_env "$tmp/preset-seen" | python3 -I -c 'import json,sys; print(sorted(json.load(sys.stdin)))')" \
+        = "['BUILD_GMAIL_CLIENT_ID', 'BUILD_GMAIL_CLIENT_SECRET', 'BUILD_MICROSOFT_CLIENT_ID']" ]; then
+    pass "no zone list on this Mac: no zones sha256 and no VITE_K2_SERVED_ZONES in the job"
+else
+    fail "no zones" "$(cat "$tmp/out")"
+fi
+
+# 10. Linux (compute-release.sh linux-bins) still sends --secret names only.
+if (
+    set -euo pipefail
+    cd "$repo"
+    export K2_BIN="$tmp/stub/k2" K2_LOG="$tmp/k2.log" K2_ARGV_LOG="$tmp/k2.argv.jsonl" K2_PRESET_SEEN="$tmp/preset-seen"
+    export K2_GMAIL_CLIENT_ID="$GM_ID" K2_GMAIL_CLIENT_SECRET="$GM_SECRET" K2_MICROSOFT_CLIENT_ID="$MS_ID"
+    export K2_COMPUTE_WORKSPACE="k2-rel-ws" K2_LINUX_BUILDS=shadow
+    : > "$tmp/k2.log"; : > "$tmp/k2.argv.jsonl"
+    # shellcheck source=scripts/lib/compute-release.sh
+    source "$ROOT/scripts/lib/compute-release.sh"
+    k2cr_init 0.47.4 "$BASE" "$tmp/linux-state" "$tmp/linux-files" >/dev/null
+    k2cr_submit L1 k2n7-vin linux-bins x86_64 "rust@1.99.1,cmake@3" -- bash scripts/ci/build-linux-bins.sh x86_64 >/dev/null
+) > "$tmp/out" 2>&1 \
+    && python3 -I - "$tmp/k2.argv.jsonl" <<PY
 import json, sys
-run_argv = json.loads(open(sys.argv[1]).readline())
-secrets = [run_argv[i + 1] for i, a in enumerate(run_argv[:-1]) if a == "--secret"]
-assert secrets == [
-    "vault_gid=BUILD_GMAIL_CLIENT_ID",
-    "vault_gsec=BUILD_GMAIL_CLIENT_SECRET",
-    "vault_msid=BUILD_MICROSOFT_CLIENT_ID",
-    "vault_zones=VITE_K2_SERVED_ZONES",
-], secrets
+$pairs_py
+runs = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]
+runs = [a for a in runs if a[:2] == ["compute", "run"]]
+assert len(runs) == 1, runs
+a = runs[0]
+assert pairs(a, "--secret") == ["K2_GMAIL_CLIENT_ID=BUILD_GMAIL_CLIENT_ID", "K2_GMAIL_CLIENT_SECRET=BUILD_GMAIL_CLIENT_SECRET",
+    "K2_MICROSOFT_CLIENT_ID=BUILD_MICROSOFT_CLIENT_ID"], a
+assert "--preset" not in a, a
+assert not any(e.startswith(("BUILD_GMAIL", "BUILD_MICROSOFT")) for e in pairs(a, "--env")), a
 PY
 then
-    pass "custom K2_COMPUTE_OAUTH_SECRETS and K2_COMPUTE_SERVED_ZONES_SECRET map <vault>=<env> separately"
+    pass "Linux linux-bins job: still --secret <vault>=BUILD_* (names only), no preset"
 else
-    fail "custom secret names" "$out; log=$(cat "$tmp/k2.log")"
+    fail "Linux secret path" "$(cat "$tmp/out"); argv=$(cat "$tmp/k2.argv.jsonl")"
 fi
+no_values "Linux: no value in argv" "$tmp/k2.argv.jsonl" "$tmp/k2.log" "$tmp/linux-state/jobs.tsv" "$tmp/linux-state/summary.txt"
 
-# 3. Receipt sha256 mismatch refuses fail-closed (returns 1 -> Step 7.2 falls back to local build).
-if out="$(run_ic 'k2_intel_compute_start; k2_intel_compute_collect "target/x86_64-apple-darwin/release/bundle/macos/K5.app"' STUB_BAD_RECEIPT=1 2>&1)"; then
-    fail "receipt mismatch should return non-zero" "$out"
-elif grep -q "receipt verification failed" <<<"$out"; then
-    pass "receipt sha256 mismatch refused fail-closed (triggers local fallback)"
-else
-    fail "receipt mismatch msg" "$out"
-fi
+# 11. Collect refusals (each returns 1 -> Step 7.2 falls back to the local build).
+refuse() {
+    local label="$1" want="$2"; shift 2
+    if run_ic "$START_COLLECT" "$@"; then
+        fail "$label should return non-zero" "$(cat "$tmp/out")"
+    elif grep -q -- "$want" "$tmp/out" && [ ! -e "$repo/$APP_REL" ]; then
+        pass "$label refused fail-closed (local fallback)"
+    else
+        fail "$label message" "$(cat "$tmp/out")"
+    fi
+}
+refuse "receipt sha256 mismatch" "receipt verification failed" STUB_BAD_RECEIPT=1
+refuse "unverified receipt" "not verified by controller" STUB_UNVERIFIED=1
+refuse "dirty receipt" "uncommitted changes" STUB_DIRTY=1
+refuse "missing archive sha256 in receipt" "signed receipt lists no sha256 for K5.app.tar.gz" STUB_NO_RECEIPT=1
+refuse "build-info not in the signed receipt" "signed receipt lists no sha256 for build-info.json" STUB_NO_BI_RECEIPT=1
+refuse "build-info sha256 not the receipt's" "build-info.json sha256 mismatch" STUB_BAD_BI_RECEIPT=1
+refuse "build-info oauth placeholder" "build-info says oauth 'placeholder'" FAKE_ART="$tmp/art-bi-placeholder"
+refuse "daemon without this Mac's values" "does not contain the real K2_GMAIL_CLIENT_ID" FAKE_ART="$tmp/art-placeholder-daemon"
 
-# 4. Unverified or dirty signed receipt refuses fail-closed.
-if out="$(run_ic 'k2_intel_compute_start; k2_intel_compute_collect "target/x86_64-apple-darwin/release/bundle/macos/K5.app"' STUB_UNVERIFIED=1 2>&1)"; then
-    fail "unverified receipt should return non-zero" "$out"
-elif grep -q "not verified by controller" <<<"$out"; then
-    pass "unverified receipt refused fail-closed"
-else
-    fail "unverified receipt msg" "$out"
-fi
-
-if out="$(run_ic 'k2_intel_compute_start; k2_intel_compute_collect "target/x86_64-apple-darwin/release/bundle/macos/K5.app"' STUB_DIRTY=1 2>&1)"; then
-    fail "dirty receipt should return non-zero" "$out"
-elif grep -q "uncommitted changes" <<<"$out"; then
-    pass "dirty receipt refused fail-closed"
-else
-    fail "dirty receipt msg" "$out"
-fi
-
-# 5. Missing artifact sha256 in receipt refuses fail-closed.
-if out="$(run_ic 'k2_intel_compute_start; k2_intel_compute_collect "target/x86_64-apple-darwin/release/bundle/macos/K5.app"' STUB_NO_RECEIPT=1 2>&1)"; then
-    fail "missing receipt sha should return non-zero" "$out"
-elif grep -q "signed receipt lists no sha256" <<<"$out"; then
-    pass "missing receipt sha256 refused fail-closed"
-else
-    fail "missing receipt msg" "$out"
-fi
-
-# 6. Abort cancels in-flight compute job with --force.
-if out="$(run_ic 'k2_intel_compute_start; k2_intel_compute_cancel' 2>&1)" \
-    && grep -qx "k2 compute cancel j-intel-123 --force" "$tmp/k2.log"; then
+# 12. Abort cancels the in-flight job with --force.
+if run_ic 'k2_intel_compute_start; k2_intel_compute_cancel' && grep -qx "k2 compute cancel j-intel-123 --force" "$tmp/k2.log"; then
     pass "k2_intel_compute_cancel cancels in-flight compute job on abort"
 else
-    fail "cancel" "$out; log=$(cat "$tmp/k2.log")"
+    fail "cancel" "$(cat "$tmp/out"); log=$(cat "$tmp/k2.log")"
 fi
 
-# 7. Dry-run skips submit completely.
-if out="$(run_ic 'k2_intel_compute_start; [ -z "$K2_INTEL_COMPUTE_JOB" ]' K2_RELEASE_DRY=1 2>&1)" \
-    && [ ! -s "$tmp/k2.log" ]; then
+# 13. Dry-run skips submit completely.
+if run_ic 'k2_intel_compute_start; [ -z "$K2_INTEL_COMPUTE_JOB" ]' K2_RELEASE_DRY=1 && [ ! -s "$tmp/k2.log" ]; then
     pass "dry-run skips compute submit cleanly"
 else
-    fail "dry-run skip" "$out"
+    fail "dry-run skip" "$(cat "$tmp/out")"
 fi
 
-bash -n "$ROOT/scripts/ci/build-macos-intel-unsigned.sh" "$ROOT/scripts/lib/release-intel-compute.sh" \
+bash -n "$ROOT/scripts/ci/build-macos-intel-unsigned.sh" && bash -n "$ROOT/scripts/lib/release-intel-compute.sh" \
     && pass "bash -n scripts" || fail "bash -n"
 
 echo ""

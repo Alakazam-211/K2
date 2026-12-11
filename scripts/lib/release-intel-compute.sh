@@ -11,14 +11,47 @@
 # on the release Mac. Runs at Step 1.6c (strictly AFTER Step 0.5 vitest has
 # passed) so it never blocks the vitest gate.
 #
-# Secrets & workspace: matches scripts/lib/compute-release.sh identically:
-#   - --workspace "$K2_COMPUTE_WORKSPACE" (so vault grants resolve)
-#   - --secret "<vault_name>=BUILD_GMAIL_CLIENT_ID"
-#   - --secret "<vault_name>=BUILD_GMAIL_CLIENT_SECRET"
-#   - --secret "<vault_name>=BUILD_MICROSOFT_CLIENT_ID" (when MS OAuth is active)
-#   - --secret "${K2_COMPUTE_SERVED_ZONES_SECRET:-K2_SERVED_ZONES}=VITE_K2_SERVED_ZONES"
-#     + --env "BUILD_SERVED_ZONES_SHA256=<sha256>" (NEVER a plain zone list)
+# Workspace & brand: as scripts/lib/compute-release.sh:
+#   - --workspace "$K2_COMPUTE_WORKSPACE" (so the job runs as that workspace)
 #   - --env "BUILD_BRAND_DIR=<brand/id>" --env "BUILD_BRAND_TREE=<tree>"
+#   - --needs node@22,bun,cmake@3 (aws-lc-sys may want cmake; mise has it)
+#   The job's disk is the workspace grant's (k2 compute grant --max-disk;
+#   `k2 compute run` has no per-job disk flag): 60 GB for pod-leader-4.
+#
+# Mail OAuth on a macOS node (the owner, 2026-12-10): the Intel app's daemon
+#   compiles the Gmail/Microsoft OAuth client values in, so the job needs
+#   them. k2-node takes --secret (vault values sealed to the node) only on
+#   Linux nodes, and placement then counts every Mac as "too old". These
+#   are installed-app client credentials: they ship inside every released
+#   binary and anyone can pull them out of it, so a macOS build node gets
+#   them as plain job env (BUILD_GMAIL_CLIENT_ID, BUILD_GMAIL_CLIENT_SECRET,
+#   BUILD_MICROSOFT_CLIENT_ID when this Mac has a real one), from this
+#   Mac's .env, the way K2_COMPUTE_OAUTH=env does for Linux. Linux jobs
+#   (compute-release.sh) keep --secret.
+#   - Never in argv here (the k2 CLI puts --env values in its own argv and
+#     a python3's): they go in a preset, [presets.k2-release-intel.env], in
+#     the checkout's .k2/compute.toml (0600; gitignored, like .env beside
+#     it), sent with --preset k2-release-intel; the daemon reads the file,
+#     and the job's record keeps env names only. The file is put back as it
+#     was (or removed) right after the submit, and on abort.
+#   - K2 stores job env with the job's plan on this Mac's K2 and in the
+#     node's ledger for 7 days (k2 study compute); that is the accepted cost.
+#   - Never printed: the submit's error and `compute wait` go through
+#     _k2ic_redact.
+#   - Missing or REPLACE_ME values: nothing is submitted (Step 7.2 builds
+#     here, where release.sh's require_mail_oauth_build_env has already
+#     failed). K2_COMPUTE_OAUTH=placeholder: no offload; the Intel app
+#     never ships a placeholder daemon.
+#   - The job's build-info.json says "oauth": "baked" (as build-linux-bins.sh
+#     does); collect checks it (its sha256 is in the signed receipt) and
+#     checks the unpacked daemon carries this Mac's values
+#     (assert_daemon_oauth_not_placeholder).
+# The partner zone list (VITE_K2_SERVED_ZONES, compiled into the app's web
+#   bundle) is a --secret on Linux too, so it can't reach a Mac that way.
+#   It rides the same preset only with K2_INTEL_COMPUTE_ZONES=env (a
+#   separate yes: partner names); without it, a release with a zone list
+#   builds Intel here. The plan carries only its sha256
+#   (BUILD_SERVED_ZONES_SHA256), which the job checks.
 #
 # Security: NO signing keys go to the mini. The release Mac fetches the unsigned
 # archive via `k2 compute fetch`, verifies its sha256 against BOTH the signed
@@ -31,25 +64,132 @@ K2_INTEL_MAC_BUILD="${K2_INTEL_MAC_BUILD:-compute}"
 K2_INTEL_COMPUTE_JOB=""
 K2_INTEL_COMPUTE_COMMIT=""
 K2_INTEL_COMPUTE_TREE=""
+K2_INTEL_COMPUTE_ZONES_SHA=""
+
+# The preset that carries the job's OAuth env (header), and what
+# _k2ic_preset_undo puts back: the file it changed, the original's copy
+# beside it ("" = there was no file), the new file before it moved in, and
+# the .k2 folder it made.
+K2IC_PRESET="k2-release-intel"
+K2IC_PRESET_FILE=""
+K2IC_PRESET_ORIG=""
+K2IC_PRESET_NEW=""
+K2IC_PRESET_MADE_DIR=""
 
 _k2ic_k2() { "${K2_BIN:-k2}" "$@"; }
 
-# Same OAuth vault-name resolution as scripts/lib/compute-release.sh:k2cr_oauth_secret_names.
-_k2ic_oauth_secret_names() {
-    if declare -F k2cr_oauth_secret_names >/dev/null 2>&1; then
-        k2cr_oauth_secret_names
-        return 0
-    fi
-    if [ -n "${K2_COMPUTE_OAUTH_SECRETS:-}" ]; then
-        printf '%s' "$K2_COMPUTE_OAUTH_SECRETS"
-        return 0
-    fi
-    local n="K2_GMAIL_CLIENT_ID,K2_GMAIL_CLIENT_SECRET"
-    case "${K2_MICROSOFT_CLIENT_ID:-}" in
-        ""|REPLACE_ME*) ;;
-        *) n="$n,K2_MICROSOFT_CLIENT_ID" ;;
+# Empty or the public-source placeholder (as require-mail-oauth-build-env.sh).
+_k2ic_placeholder() {
+    case "${1:-}" in
+        ""|REPLACE_ME*) return 0 ;;
     esac
-    printf '%s' "$n"
+    return 1
+}
+
+# stdin to stdout with this Mac's OAuth values and partner zones replaced by
+# [redacted] (for any k2 output the offload prints). The values reach
+# python3 in its env, never its argv.
+_k2ic_redact() {
+    K2IC_R1="${K2_GMAIL_CLIENT_ID:-}" K2IC_R2="${K2_GMAIL_CLIENT_SECRET:-}" K2IC_R3="${K2_MICROSOFT_CLIENT_ID:-}" \
+        K2IC_RZ="${VITE_K2_SERVED_ZONES:-}" python3 -I -c '
+import os, sys
+vals = [os.environ[k] for k in ("K2IC_R1", "K2IC_R2", "K2IC_R3", "K2IC_RZ")]
+vals += [z.strip() for z in os.environ["K2IC_RZ"].split(",")]
+vals = sorted({v for v in vals if len(v) >= 4 and not v.startswith("REPLACE_ME")}, key=len, reverse=True)
+while True:
+    line = sys.stdin.readline()
+    if not line:
+        break
+    for v in vals:
+        line = line.replace(v, "[redacted]")
+    sys.stdout.write(line)
+    sys.stdout.flush()
+'
+}
+
+# _k2ic_preset_put <checkout> <zones 0|1>: <checkout>/.k2/compute.toml with
+# [presets.k2-release-intel.env] added (BUILD_GMAIL_CLIENT_ID,
+# BUILD_GMAIL_CLIENT_SECRET, BUILD_MICROSOFT_CLIENT_ID when real,
+# VITE_K2_SERVED_ZONES when <zones> is 1), mode 0600. An operator's own file
+# stays in it, and its exact bytes wait beside it for _k2ic_preset_undo.
+# Non-zero (and why): nothing is left changed.
+_k2ic_preset_put() {
+    local top="$1" zones="$2" dir f
+    dir="$top/.k2"
+    f="$dir/compute.toml"
+    if [ -L "$dir" ] || [ -L "$f" ]; then
+        echo "  ⚠ Intel compute offload: $f is a symlink; the OAuth preset isn't written through one. Step 7.2 will build Intel locally." >&2
+        return 1
+    fi
+    if [ -e "$f" ] && grep -Eq "^[[:space:]]*\[[[:space:]]*presets\.${K2IC_PRESET}([[:space:]]*\]|\.)" "$f"; then
+        echo "  ⚠ Intel compute offload: $f already has [presets.${K2IC_PRESET}] (release.sh's own; left from a killed run?). Remove it and re-run; Step 7.2 will build Intel locally." >&2
+        return 1
+    fi
+    local made="" new="" orig=""
+    if [ ! -d "$dir" ]; then
+        mkdir -m 700 "$dir" || return 1
+        made="$dir"
+    fi
+    # mktemp makes 0600 files; the values never sit in a wider one.
+    if ! new="$(mktemp "$dir/.compute.toml.k2ic-new.XXXXXX")" \
+        || { [ -e "$f" ] && ! { orig="$(mktemp "$dir/.compute.toml.k2ic-orig.XXXXXX")" && cp -p "$f" "$orig"; }; }; then
+        echo "  ⚠ Intel compute offload: could not stage the OAuth preset beside $f; Step 7.2 will build Intel locally." >&2
+        rm -f "$new" "$orig"
+        [ -z "$made" ] || rmdir "$made" 2>/dev/null || true
+        return 1
+    fi
+    K2IC_PRESET_FILE="$f" K2IC_PRESET_ORIG="$orig" K2IC_PRESET_NEW="$new" K2IC_PRESET_MADE_DIR="$made"
+    local ms="" zv=""
+    _k2ic_placeholder "${K2_MICROSOFT_CLIENT_ID:-}" || ms="$K2_MICROSOFT_CLIENT_ID"
+    [ "$zones" = 1 ] && zv="${VITE_K2_SERVED_ZONES:-}"
+    if ! K2IC_V1="$K2_GMAIL_CLIENT_ID" K2IC_V2="$K2_GMAIL_CLIENT_SECRET" K2IC_V3="$ms" K2IC_VZ="$zv" \
+        python3 -I - "$K2IC_PRESET_NEW" "$K2IC_PRESET_ORIG" "$K2IC_PRESET" <<'PY'
+import json, os, sys
+new, orig, preset = sys.argv[1:4]
+head = open(orig, "rb").read() if orig else b""
+env = {"BUILD_GMAIL_CLIENT_ID": os.environ["K2IC_V1"], "BUILD_GMAIL_CLIENT_SECRET": os.environ["K2IC_V2"]}
+if os.environ["K2IC_V3"]:
+    env["BUILD_MICROSOFT_CLIENT_ID"] = os.environ["K2IC_V3"]
+if os.environ["K2IC_VZ"]:
+    env["VITE_K2_SERVED_ZONES"] = os.environ["K2IC_VZ"]
+def toml_str(v):
+    # JSON's escapes are TOML basic-string escapes; TOML wants DEL escaped too.
+    return json.dumps(v).replace("\x7f", "\\u007f")
+lines = ["", "# release.sh's Intel Mac build: removed right after its submit", "[presets.%s.env]" % preset]
+lines += ["%s = %s" % (k, toml_str(v)) for k, v in env.items()]
+body = ("\n" if head and not head.endswith(b"\n") else "") + "\n".join(lines) + "\n"
+with open(new, "wb") as fh:
+    fh.write(head + body.encode())
+PY
+    then
+        echo "  ⚠ Intel compute offload: could not write the OAuth preset; Step 7.2 will build Intel locally." >&2
+        _k2ic_preset_undo
+        return 1
+    fi
+    mv -f "$K2IC_PRESET_NEW" "$f" || { _k2ic_preset_undo; return 1; }
+    K2IC_PRESET_NEW=""
+}
+
+# Put .k2/compute.toml back as it was (or remove it) after the submit, or on
+# abort. A no-op when nothing is pending; non-zero (loudly) when the file
+# that holds the values could not be put back.
+_k2ic_preset_undo() {
+    [ -n "${K2IC_PRESET_FILE:-}" ] || return 0
+    local f="$K2IC_PRESET_FILE" rc=0
+    [ -n "${K2IC_PRESET_NEW:-}" ] && rm -f "$K2IC_PRESET_NEW"
+    if [ -n "${K2IC_PRESET_ORIG:-}" ]; then
+        mv -f "$K2IC_PRESET_ORIG" "$f" || rc=1
+    else
+        rm -f "$f" || rc=1
+    fi
+    if [ -n "${K2IC_PRESET_MADE_DIR:-}" ]; then
+        rmdir "$K2IC_PRESET_MADE_DIR" 2>/dev/null || true
+    fi
+    K2IC_PRESET_FILE="" K2IC_PRESET_ORIG="" K2IC_PRESET_NEW="" K2IC_PRESET_MADE_DIR=""
+    if [ "$rc" -ne 0 ]; then
+        echo "  ⚠ Intel compute offload: could not put $f back; it still holds the OAuth values (0600). Remove its [presets.${K2IC_PRESET}.env] by hand." >&2
+    fi
+    return "$rc"
 }
 
 # Same brand --env args as scripts/lib/compute-release.sh:k2cr_brand_args
@@ -79,10 +219,32 @@ k2_intel_compute_start() {
     K2_INTEL_COMPUTE_JOB=""
     K2_INTEL_COMPUTE_COMMIT=""
     K2_INTEL_COMPUTE_TREE=""
+    K2_INTEL_COMPUTE_ZONES_SHA=""
     [ "${K2RN_MAC_X64:-0}" = 1 ] || return 0
     [ "${K2_INTEL_MAC_BUILD:-compute}" = compute ] || return 0
     if declare -F k2dry_on >/dev/null 2>&1 && k2dry_on; then
         return 0
+    fi
+    # Mail OAuth goes to the macOS node as job env (header). secret (the
+    # Linux default) and env both mean "bake the real values"; a macOS node
+    # can't take --secret. Checked first: a missing value submits nothing.
+    case "${K2_COMPUTE_OAUTH:-secret}" in
+        secret|env) ;;
+        *)
+            echo "  Intel compute offload: K2_COMPUTE_OAUTH=${K2_COMPUTE_OAUTH}: the Intel app always bakes the real OAuth values; Step 7.2 will cross-build Intel locally."
+            return 0 ;;
+    esac
+    if _k2ic_placeholder "${K2_GMAIL_CLIENT_ID:-}" || _k2ic_placeholder "${K2_GMAIL_CLIENT_SECRET:-}"; then
+        echo "  ⚠ Intel compute offload: no Gmail OAuth values on this Mac (K2_GMAIL_CLIENT_ID / K2_GMAIL_CLIENT_SECRET unset or REPLACE_ME); nothing submitted. Step 7.2 builds Intel locally, and its OAuth check refuses a placeholder daemon." >&2
+        return 0
+    fi
+    local zones=0
+    if [ -n "${VITE_K2_SERVED_ZONES:-}" ]; then
+        if [ "${K2_INTEL_COMPUTE_ZONES:-}" != env ]; then
+            echo "  Intel compute offload: this release's partner zone list can reach a macOS node only as job env; set K2_INTEL_COMPUTE_ZONES=env to send it (the plan keeps only its sha256). Step 7.2 will build Intel locally."
+            return 0
+        fi
+        zones=1
     fi
     local commit="${K2_SHADOW_COMMIT:-${K2_WIN_BUILD_COMMIT:-}}"
     if [ -z "$commit" ]; then
@@ -104,7 +266,7 @@ k2_intel_compute_start() {
     else
         args+=(--os macos)
     fi
-    args+=(--sha "$commit" --cpus 7 --mem 12G --needs node@22,bun --detach --json --expect 25m)
+    args+=(--sha "$commit" --cpus 7 --mem 12G --needs node@22,bun,cmake@3 --detach --json --expect 25m)
     args+=(--artifact 'dist-intel-unsigned/*')
     args+=(--env "BUILD_COMMIT=$commit" --env "BUILD_TREE=$K2_INTEL_COMPUTE_TREE")
     [ -n "${K2_COMPUTE_WORKSPACE:-}" ] && args+=(--workspace "$K2_COMPUTE_WORKSPACE")
@@ -118,36 +280,31 @@ k2_intel_compute_start() {
         while IFS= read -r t; do [ -n "$t" ] && args+=("$t"); done <<< "$brand_out"
     fi
 
-    # OAuth vault secrets: exact Linux compute-release.sh form
-    # (`--secret <vault_name>=<BUILD_ env name>` for each secret separately).
-    if [ "${K2_COMPUTE_OAUTH:-secret}" = "secret" ]; then
-        local -a names
-        IFS=, read -r -a names <<< "$(_k2ic_oauth_secret_names)"
-        if [ "${#names[@]}" -lt 2 ] || [ -z "${names[0]}" ] || [ -z "${names[1]}" ]; then
-            echo "  ⚠ Intel compute offload: K2_COMPUTE_OAUTH_SECRETS needs Gmail id and secret names; Step 7.2 will build Intel locally." >&2
-            return 0
-        fi
-        args+=(--secret "${names[0]}=BUILD_GMAIL_CLIENT_ID" --secret "${names[1]}=BUILD_GMAIL_CLIENT_SECRET")
-        [ -n "${names[2]:-}" ] && args+=(--secret "${names[2]}=BUILD_MICROSOFT_CLIENT_ID")
-    else
-        echo "  Intel compute offload: K2_COMPUTE_OAUTH=${K2_COMPUTE_OAUTH} (needs secret mode) — Step 7.2 will cross-build Intel locally."
-        return 0
-    fi
-
-    # Partner zone list (cross-brand sign-in): vault secret + sha256 check in
-    # the plan, NEVER as a plain --env value (exact build-linux-app.sh form).
-    if [ -n "${VITE_K2_SERVED_ZONES:-}" ]; then
+    # The OAuth values (and, with K2_INTEL_COMPUTE_ZONES=env, the zone list)
+    # ride the preset; the plan names it and carries the zone list's sha256
+    # only, which the job checks (build-macos-intel-unsigned.sh).
+    args+=(--preset "$K2IC_PRESET")
+    if [ "$zones" = 1 ]; then
         local zsha
         if ! zsha="$(VITE_K2_SERVED_ZONES="$VITE_K2_SERVED_ZONES" python3 -I -c 'import hashlib, os; print(hashlib.sha256(os.environ["VITE_K2_SERVED_ZONES"].encode()).hexdigest())')"; then
             echo "  ⚠ Intel compute offload: could not hash VITE_K2_SERVED_ZONES; Step 7.2 will build Intel locally." >&2
             return 0
         fi
-        args+=(--secret "${K2_COMPUTE_SERVED_ZONES_SECRET:-K2_SERVED_ZONES}=VITE_K2_SERVED_ZONES" --env "BUILD_SERVED_ZONES_SHA256=$zsha")
+        args+=(--env "BUILD_SERVED_ZONES_SHA256=$zsha")
+        K2_INTEL_COMPUTE_ZONES_SHA="$zsha"
     fi
 
-    local out job
-    if ! out="$(_k2ic_k2 "${args[@]}" -- bash scripts/ci/build-macos-intel-unsigned.sh "$VERSION" </dev/null 2>&1)"; then
-        echo "  ⚠ Intel compute offload submit failed ($(printf '%s' "$out" | head -c 200)); Step 7.2 will build Intel locally." >&2
+    # The k2 CLI reads .k2/compute.toml from its checkout (git toplevel).
+    local top out job rc=0
+    if ! top="$(git rev-parse --show-toplevel 2>/dev/null)" || [ -z "$top" ]; then
+        echo "  ⚠ Intel compute offload: not in a git checkout; Step 7.2 will build Intel locally." >&2
+        return 0
+    fi
+    _k2ic_preset_put "$top" "$zones" || return 0
+    out="$(cd "$top" && _k2ic_k2 "${args[@]}" -- bash scripts/ci/build-macos-intel-unsigned.sh "$VERSION" </dev/null 2>&1)" || rc=$?
+    _k2ic_preset_undo || true
+    if [ "$rc" -ne 0 ]; then
+        echo "  ⚠ Intel compute offload submit failed ($(printf '%s\n' "$out" | _k2ic_redact | head -c 300)); Step 7.2 will build Intel locally." >&2
         return 0
     fi
     job="$(printf '%s' "$out" | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("job",""))' 2>/dev/null || true)"
@@ -156,10 +313,12 @@ k2_intel_compute_start() {
         return 0
     fi
     K2_INTEL_COMPUTE_JOB="$job"
-    echo "  Intel Mac (x86_64, unsigned) submitted to macOS compute (job ${job}, commit ${commit:0:12}); collected at Step 7.2."
+    echo "  Intel Mac (x86_64, unsigned) submitted to macOS compute (job ${job}, commit ${commit:0:12}; mail OAuth as job env, preset ${K2IC_PRESET}); collected at Step 7.2."
 }
 
 k2_intel_compute_cancel() {
+    # An abort between writing the OAuth preset and putting it back.
+    _k2ic_preset_undo || true
     [ -n "${K2_INTEL_COMPUTE_JOB:-}" ] || return 0
     _k2ic_k2 compute cancel "$K2_INTEL_COMPUTE_JOB" --force >/dev/null 2>&1 || true
     K2_INTEL_COMPUTE_JOB=""
@@ -177,7 +336,8 @@ k2_intel_compute_collect() {
     K2_INTEL_COMPUTE_JOB=""
 
     echo "  Waiting for unsigned Intel Mac compute job ${job}..."
-    if ! _k2ic_k2 compute wait "$job"; then
+    # Its output passes through the redaction (the job's env holds the values).
+    if ! { _k2ic_k2 compute wait "$job" 2>&1 | _k2ic_redact && [ "${PIPESTATUS[0]}" = 0 ]; }; then
         echo "  ⚠ Intel compute job ${job} failed; falling back to local Intel cross-build." >&2
         return 1
     fi
@@ -203,8 +363,10 @@ k2_intel_compute_collect() {
         ar_path="$stage/$archive"
         sums_path="$stage/SHA256SUMS.txt"
     fi
-    [ -f "$ar_path" ] && [ -f "$sums_path" ] \
-        || { echo "  ⚠ Intel compute job ${job} missing $archive or SHA256SUMS.txt; falling back to local build." >&2; return 1; }
+    local bi_path
+    bi_path="$(dirname "$ar_path")/build-info.json"
+    [ -f "$ar_path" ] && [ -f "$sums_path" ] && [ -f "$bi_path" ] \
+        || { echo "  ⚠ Intel compute job ${job} missing $archive, build-info.json or SHA256SUMS.txt; falling back to local build." >&2; return 1; }
 
     local got_sha sums_sha
     got_sha="$(shasum -a 256 "$ar_path" | awk '{print $1}')"
@@ -216,10 +378,13 @@ k2_intel_compute_collect() {
 
     # Verify the signed compute receipt (same invariants as compute_release.py:
     # controller-verified signature, exact commit/tree, clean checkout, done/exit 0,
-    # and matching artifact sha256).
-    if ! python3 -I - "$rcpt" "$archive" "$got_sha" "$K2_INTEL_COMPUTE_COMMIT" "$K2_INTEL_COMPUTE_TREE" <<'PY'
-import json, sys
-raw, archive, want_sha, want_commit, want_tree = sys.argv[1:6]
+    # and matching artifact sha256), then the build-info.json it signs: the
+    # mail OAuth values were baked (as build-linux-bins.sh records it), for
+    # this version, commit, tree and archive, with this Mac's zone list.
+    if ! python3 -I - "$rcpt" "$archive" "$got_sha" "$K2_INTEL_COMPUTE_COMMIT" "$K2_INTEL_COMPUTE_TREE" \
+        "$bi_path" "${VERSION:-}" "${K2_INTEL_COMPUTE_ZONES_SHA:-}" <<'PY'
+import hashlib, json, sys
+raw, archive, want_sha, want_commit, want_tree, bi_path, want_version, want_zones = sys.argv[1:9]
 doc = json.loads(raw)
 if doc.get("verified") is not True:
     sys.exit("receipt signature not verified by controller")
@@ -243,6 +408,27 @@ if not found:
     sys.exit("signed receipt lists no sha256 for " + archive)
 if any(s != want_sha for s in found):
     sys.exit(f"signed receipt sha256 mismatch: {found} != {want_sha}")
+bi_raw = open(bi_path, "rb").read()
+bi_sha = hashlib.sha256(bi_raw).hexdigest()
+signed = [a.get("sha256") for a in body.get("artifacts") or []
+          if a.get("sha256") and ((a.get("name") or a.get("path") or "") == "build-info.json"
+                                  or (a.get("name") or a.get("path") or "").endswith("/build-info.json"))]
+if not signed:
+    sys.exit("signed receipt lists no sha256 for build-info.json")
+if any(s != bi_sha for s in signed):
+    sys.exit(f"build-info.json sha256 mismatch: {signed} != {bi_sha}")
+info = json.loads(bi_raw)
+if info.get("oauth") != "baked":
+    sys.exit(f"build-info says oauth {info.get('oauth')!r}, the Intel app needs 'baked'")
+want = {"arch": "x86_64", "commit": want_commit, "tree": want_tree, "archive_sha256": want_sha,
+        "served_zones_sha256": want_zones or None}
+if want_version:
+    want["version"] = want_version
+for k, v in want.items():
+    if info.get(k) != v:
+        sys.exit(f"build-info {k} {info.get(k)!r} != {v!r}")
+print("  ✓ Intel compute build-info: oauth baked (Microsoft id %s), %s at %s." % (
+    "too" if info.get("oauth_microsoft") else "not set", info["arch"], want_commit[:12]))
 PY
     then
         echo "  ⚠ Intel compute job ${job} receipt verification failed (above); refusing and falling back to local build." >&2
@@ -255,6 +441,20 @@ PY
     mkdir -p "$parent"
     tar -xzf "$ar_path" -C "$parent" || { echo "  ⚠ Could not unpack $ar_path; falling back to local build." >&2; return 1; }
     [ -d "$PROJECT_DIR/$app_rel" ] || { echo "  ⚠ Unpacked archive did not produce $app_rel; falling back." >&2; return 1; }
+    # The daemon in it carries this Mac's OAuth values (the node said
+    # "baked"; this checks the bytes, the values on grep's stdin only).
+    local daemon
+    if ! declare -F assert_daemon_oauth_not_placeholder >/dev/null 2>&1 || ! declare -F k2_daemon_helper_dir >/dev/null 2>&1; then
+        echo "  ⚠ Can't check the Intel daemon's OAuth bake here (require-mail-oauth-build-env.sh / macos-daemon-helper-app.sh not sourced); falling back to local build." >&2
+        rm -rf "${PROJECT_DIR:?}/$app_rel"
+        return 1
+    fi
+    daemon="$(k2_daemon_helper_dir "$PROJECT_DIR/$app_rel")/Contents/MacOS/${K2_DAEMON_HELPER_EXE:-k2-daemon}"
+    if ! ( assert_daemon_oauth_not_placeholder "$daemon" ) >/dev/null; then
+        echo "  ⚠ The Intel app from compute job ${job}: its daemon doesn't carry this Mac's OAuth values (above); falling back to local build." >&2
+        rm -rf "${PROJECT_DIR:?}/$app_rel"
+        return 1
+    fi
     echo "  ✓ Unpacked verified unsigned Intel app from compute job ${job} (sha256 ${got_sha:0:12}…)."
     return 0
 }

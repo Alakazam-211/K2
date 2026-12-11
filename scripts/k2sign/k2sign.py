@@ -41,6 +41,11 @@ Admin verbs (root):
   reset-unpublished <version> --not-published   (a version signed under but never published:
               its session, asset registry and compute evidence set aside, the fix audited;
               through scripts/k2sign/reset-unpublished.sh, which checks it was never published)
+  open-line <major.minor> --from-tag v<x.y.z> [--commit <sha>]   (an older release line opened as a
+              maintenance line: a version on it must be above the line's last version, and its base
+              on GitHub's release/<major.minor>, descended from the tag; audited
+              RELEASE-LINE-OPENED-BY-ADMIN. The newest line, state/last_version's, needs no opening)
+  close-line <major.minor>   (no new approval on that maintenance line; audited)
   add-approver <name> <pem> --person P --check C --view V [--words "..."]
   add-approver <name> --attest <phone enrolment bundle> --person P [--words "..."]   enrol-challenge
   remove-approver <name>    list-approvers
@@ -60,6 +65,13 @@ K2SIGN_TEST_NOW (epoch seconds), K2SIGN_TEST_SIGNER_USER (a user name that
 counts as the signing user: it can only add refusals) and
 K2SIGN_TEST_EVIDENCE=accept (stands in for the S3 per-file checks; the
 compute-evidence verb never takes it).
+One variable is read outside test mode: K2SIGN_SUDO_USER, which the admin
+wrapper sets from sudo's SUDO_USER, names who ran open-line or close-line
+in the audit log. It decides nothing.
+
+Release lines (major.minor): see "release lines" below. The newest line
+(state/last_version's) works as it always did; an older line is signed only
+after an admin's open-line, with its own last version and its own branch.
 """
 
 import base64
@@ -897,6 +909,172 @@ def last_version(ctx):
     return v
 
 
+# ── release lines (maintenance releases on an older major.minor) ───────────
+#
+# A version's line is its major.minor. state/last_version is the highest
+# version ever approved; its line is the NEWEST line, where a new version
+# must be above last_version, as it always was. An older line is signed only
+# once an admin has opened it as a maintenance line (k2sign-admin open-line
+# <x.y> --from-tag v<x.y.z>): then a version on it must be above the last
+# version approved on that line, and its release commit's base must be on
+# GitHub's release/<x.y> and descend from the tag the line was opened from
+# (not on main: main is the newest line's). close-line ends that.
+#
+# state/lines.json: {"format": 1, "lines": {"<x.y>": {"last": "<x.y.z>",
+#   "maintenance": {"state": "open"|"closed", "from_tag": "v<x.y.z>",
+#   "from_commit": <40 hex>, "opened": <epoch>, "opened_by": <who>,
+#   "closed": <epoch>, "closed_by": <who>}, "history": [<earlier maintenance
+#   records, when a closed line was opened again>]}}}
+# "last" is the line's last approved version for every line but the newest
+# (the newest line's is state/last_version itself). A state without
+# lines.json (every signer before this) reads as no maintenance lines, and
+# its last_version as the newest line's last: nothing is rewritten, and a
+# signer that predates lines.json still reads last_version as before.
+# The line opens, closes and restores are logged in audit/lines/<x.y>.tsv.
+
+LINE_RE = re.compile(r"^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$")
+LINES_FORMAT = 1
+LINE_OPENED_EVENT = "RELEASE-LINE-OPENED-BY-ADMIN"
+LINE_CLOSED_EVENT = "RELEASE-LINE-CLOSED-BY-ADMIN"
+ADMIN_BY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9._-]{0,31}$")
+
+
+def version_line(v):
+    return ".".join(v.split(".")[:2])
+
+
+def line_tuple(line):
+    return tuple(int(x) for x in line.split("."))
+
+
+def check_line(s):
+    if not LINE_RE.match(s or ""):
+        raise Usage("bad release line %r (major.minor, e.g. 0.46)" % s)
+    return s
+
+
+def line_branch(line):
+    """The GitHub branch a maintenance line's releases are pushed to."""
+    return "release/" + line
+
+
+def lines_path(ctx):
+    return os.path.join(ctx.state, "lines.json")
+
+
+def load_lines(ctx):
+    """state/lines.json's lines ({} when there is none: every state from
+    before release lines). Fails closed on anything malformed."""
+    raw = read_var(ctx, lines_path(ctx))
+    if raw is None:
+        return {}
+    try:
+        j = json.loads(raw.decode())
+    except ValueError:
+        raise Refused("state/lines.json is corrupt (not JSON)")
+    if not isinstance(j, dict) or j.get("format") != LINES_FORMAT or not isinstance(j.get("lines"), dict):
+        raise Refused("state/lines.json is not format %d" % LINES_FORMAT)
+    for line, rec in j["lines"].items():
+        if not LINE_RE.match(line) or not isinstance(rec, dict):
+            raise Refused("state/lines.json has a bad line %r" % line)
+        last = rec.get("last")
+        if last is not None and (not isinstance(last, str) or not VERSION_RE.match(last) or version_line(last) != line):
+            raise Refused("state/lines.json: line %s's last version %r is not a version on it" % (line, last))
+        m = rec.get("maintenance")
+        if m is not None:
+            if (not isinstance(m, dict) or m.get("state") not in ("open", "closed")
+                    or not isinstance(m.get("from_tag"), str) or not re.match(r"^v[0-9.]+$", m["from_tag"])
+                    or not VERSION_RE.match(m["from_tag"][1:]) or version_line(m["from_tag"][1:]) != line
+                    or not isinstance(m.get("from_commit"), str) or not BASE_RE.match(m["from_commit"])):
+                raise Refused("state/lines.json: line %s's maintenance record is malformed" % line)
+    return j["lines"]
+
+
+def save_lines(ctx, lines):
+    write_file(ctx, lines_path(ctx), json.dumps({"format": LINES_FORMAT, "lines": lines}, sort_keys=True, indent=1) + "\n")
+
+
+def vmax(*vs):
+    vs = [v for v in vs if v is not None]
+    return max(vs, key=vtuple) if vs else None
+
+
+def line_last(ctx, line, lines=None, glast=None):
+    """The last version approved on <line>: state/last_version on the newest
+    line, else the line's record (None: nothing recorded)."""
+    lines = load_lines(ctx) if lines is None else lines
+    glast = last_version(ctx) if glast is None else glast
+    rec = (lines.get(line) or {}).get("last")
+    if glast is not None and version_line(glast) == line:
+        return vmax(glast, rec)
+    return rec
+
+
+def line_state(ctx, version):
+    """Where <version> stands among the release lines:
+    line, newest (the newest line, None with no last_version), glast,
+    maintenance (the line's record or None), last (what a new version must
+    be above: the line's last version on a maintenance line, else
+    last_version, today's rule), older (an older line not opened)."""
+    glast = last_version(ctx)
+    lines = load_lines(ctx)
+    line = version_line(version)
+    m = (lines.get(line) or {}).get("maintenance")
+    newest = version_line(glast) if glast is not None else None
+    st = {"line": line, "newest": newest, "glast": glast, "maintenance": m, "lines": lines, "older": False}
+    if m is not None:
+        # Never below the release the line was opened from.
+        st["last"] = vmax(line_last(ctx, line, lines, glast), m["from_tag"][1:])
+    else:
+        st["last"] = glast
+        st["older"] = glast is not None and line != newest and vtuple(version) < vtuple(glast)
+    return st
+
+
+def line_kind(st):
+    if st["maintenance"] is not None:
+        return "maintenance" if st["maintenance"]["state"] == "open" else "closed"
+    return "older" if st["older"] else "newest"
+
+
+def line_refusal(st, version, what="a new approval"):
+    """Refuses <what> for <version> on a line that can't take one: a closed
+    maintenance line, or an older line no admin has opened."""
+    m, line = st["maintenance"], st["line"]
+    if m is not None and m["state"] != "open":
+        raise Refused("release line %s was closed by an admin (%s, by %s): %s for %s is refused. To release on it "
+                      "again an admin opens it again: sudo /usr/local/libexec/k2sign/k2sign-admin open-line %s "
+                      "--from-tag v<x.y.z>" % (line, iso(int(m.get("closed", 0))), m.get("closed_by", "?"), what,
+                                                version, line))
+    if st["older"]:
+        raise Refused("%s is on release line %s, older than the newest line %s (last version %s): an older line is "
+                      "signed only once an admin opens it as a maintenance line: sudo "
+                      "/usr/local/libexec/k2sign/k2sign-admin open-line %s --from-tag v<the release it starts from>"
+                      % (version, line, st["newest"], st["glast"], line))
+
+
+def admin_by():
+    """Who ran the admin verb: the k2sign-admin wrapper passes sudo's
+    SUDO_USER (sudo sets it; the caller can't). Only for the audit log."""
+    who = os.environ.get("K2SIGN_SUDO_USER", "")
+    if who and ADMIN_BY_RE.match(who):
+        return who
+    try:
+        who = os.getlogin()
+        if ADMIN_BY_RE.match(who):
+            return who
+    except OSError:
+        pass
+    return "uid %d" % os.geteuid()
+
+
+def audit_line(ctx, line, event, tag="", commit="", detail=""):
+    path = os.path.join(ctx.audit_dir, "lines", line + ".tsv")
+    clean = lambda s: str(s).replace("\t", "\\t").replace("\n", " ")
+    text = "\t".join(clean(x) for x in (iso(ctx.now()), event, line, tag, commit, detail)) + "\n"
+    append_text(ctx, path, text, header="time\tevent\tline\ttag\tcommit\tdetail")
+
+
 def session_path(ctx, version):
     return os.path.join(ctx.state, "sessions", version + ".json")
 
@@ -1143,9 +1321,28 @@ def release_commit(ctx, pol, version, base):
         if cmp.get("status") != "ahead" or cmp.get("ahead_by") != 1 or len(files) >= 300:
             raise Refused("release commit is not base+bump (compare says %s, ahead by %s)"
                           % (cmp.get("status"), cmp.get("ahead_by")))
-    onmain = gh_api(ctx, pol, "/repos/%s/compare/%s...main" % (repo, base))
-    if onmain.get("status") not in ("ahead", "identical"):
-        raise Refused("base commit is not on GitHub main (%s; compare says %s)" % (base[:12], onmain.get("status")))
+    line = version_line(version)
+    m = (load_lines(ctx).get(line) or {}).get("maintenance")
+    if m is None:
+        onmain = gh_api(ctx, pol, "/repos/%s/compare/%s...main" % (repo, base))
+        if onmain.get("status") not in ("ahead", "identical"):
+            raise Refused("base commit is not on GitHub main (%s; compare says %s)" % (base[:12], onmain.get("status")))
+        return t, base, tree
+    # A maintenance line (open or closed since): main is the newest line's,
+    # so the base must be on the line's own branch, and descend from the tag
+    # the admin opened the line from (the commit it named then, not
+    # whatever the tag says now).
+    branch = line_branch(line)
+    onbranch = gh_api(ctx, pol, "/repos/%s/compare/%s...%s" % (repo, base, branch),
+                      missing="there is no branch %s on GitHub (release line %s's releases are pushed there)"
+                              % (branch, line))
+    if onbranch.get("status") not in ("ahead", "identical"):
+        raise Refused("base commit is not on GitHub's %s, release line %s's branch (%s; compare says %s)"
+                      % (branch, line, base[:12], onbranch.get("status")))
+    fromtag = gh_api(ctx, pol, "/repos/%s/compare/%s...%s" % (repo, m["from_commit"], base))
+    if fromtag.get("status") not in ("ahead", "identical"):
+        raise Refused("base commit does not descend from %s (%s), where release line %s was opened (%s; compare "
+                      "says %s)" % (m["from_tag"], m["from_commit"][:12], line, base[:12], fromtag.get("status")))
     return t, base, tree
 
 
@@ -3257,14 +3454,27 @@ def check_new_session(ctx, pol, version, base, assets, windows, reapprove, repla
         last = last_version(ctx)
         if last is None or vtuple(version) > vtuple(last):
             raise Refused("a note is approved for a released version (last_version %s, not %s)" % (last, version))
+        # On a maintenance line, released means approved on that line too
+        # (last_version, the newest line's, says nothing about it). A closed
+        # line's released versions still take notes.
+        st = line_state(ctx, version)
+        if st["maintenance"] is not None and (st["last"] is None or vtuple(version) > vtuple(st["last"])):
+            raise Refused("a note is approved for a released version (release line %s's last version %s, not %s)"
+                          % (st["line"], st["last"], version))
         return
     existing = load_session(ctx, version)
+    # Release lines: on a maintenance line, `last` is the line's last version
+    # (not state/last_version, the newest line's); elsewhere it is
+    # last_version, as before.
+    st = line_state(ctx, version)
+    last = st["last"]
+    on_line = " (the last version on release line %s)" % st["line"] if st["maintenance"] is not None else ""
     if replace:
-        last = last_version(ctx)
+        line_refusal(st, version, "a replacement approval")
         if existing is None and last != version:
-            raise Refused("%s has no earlier approval to replace (last_version %s)" % (version, last))
+            raise Refused("%s has no earlier approval to replace (last_version %s%s)" % (version, last, on_line))
         if last is not None and vtuple(version) < vtuple(last):
-            raise Refused("%s is older than %s: its approval is never replaced" % (version, last))
+            raise Refused("%s is older than %s%s: its approval is never replaced" % (version, last, on_line))
         if (existing is not None and existing["base_commit"] == base and sorted(existing["assets"]) == assets
                 and bool(existing["windows"]) == windows):
             raise Refused("%s's session already has this base commit and asset list: nothing to replace" % version)
@@ -3274,6 +3484,8 @@ def check_new_session(ctx, pol, version, base, assets, windows, reapprove, repla
                           "may be out) and release a new version" % (version, "; ".join(used[:6])))
         return
     if existing is not None:
+        if st["maintenance"] is not None:
+            line_refusal(st, version, "a re-approval")
         if not reapprove:
             raise Refused("%s already has an approved session (approved %s, base %s); re-approving needs --reapprove "
                           "(or --replace for a new base when it signed nothing)"
@@ -3283,9 +3495,10 @@ def check_new_session(ctx, pol, version, base, assets, windows, reapprove, repla
                           % (version, existing["base_commit"][:12], base[:12]))
     elif reapprove:
         raise Refused("no earlier session for %s to re-approve" % version)
-    last = last_version(ctx)
+    if existing is None:
+        line_refusal(st, version)
     if existing is None and last is not None and vtuple(version) <= vtuple(last):
-        raise Refused("%s is not newer than %s" % (version, last))
+        raise Refused("%s is not newer than %s%s" % (version, last, on_line))
 
 
 # ── signed approvals: K2-SIGNED-APPROVAL-1 (prd-signed-approvals-v1 S1) ──
@@ -4244,6 +4457,8 @@ def write_session(ctx, pol, challenge, by, expires=None):
     again = prev is not None and challenge["reapproval"]
     opened = int(prev.get("opened", prev["approved"])) if again else now
     last = last_version(ctx)
+    st = line_state(ctx, version)
+    line, lines = st["line"], st["lines"]
     sess = {
         "version": version, "base_commit": challenge["base_commit"], "assets": challenge["assets"],
         "windows": challenge["windows"], "max_signatures": challenge["max_signatures"],
@@ -4251,6 +4466,7 @@ def write_session(ctx, pol, challenge, by, expires=None):
         "expires": expires if expires is not None else now + int(pol["session_hours"]) * 3600,
         "nonce": challenge["nonce"], "reapproval": challenge["reapproval"], "by": by,
         "count": 0, "signed": [], "slots": challenge.get("slots", ["u1", "u2"]), "ac_signed": {},
+        "line": line, "line_kind": line_kind(st),
     }
     # A re-approval keeps what this session's signer already Authenticode-signed:
     # it is what the setup's update signatures are checked against.
@@ -4260,12 +4476,17 @@ def write_session(ctx, pol, challenge, by, expires=None):
     # approval (null: there was none), so cancel-session can put it back. A
     # re-approval carries it over; a session written before this field
     # existed has none, and cancel-session then needs the admin to name it.
+    # "prev_line_last": the same for the version's release line (the last
+    # version on it before this version's first approval), which is what
+    # cancel-session puts back on a maintenance line.
     aside = None
     if replacing:
         # The replaced session (or none: moved aside by hand) keeps its
         # record; last_version already is this version and stays.
         if prev is not None and "prev_last_version" in prev:
             sess["prev_last_version"] = prev["prev_last_version"]
+        if prev is not None and "prev_line_last" in prev:
+            sess["prev_line_last"] = prev["prev_line_last"]
         if prev is not None:
             # Kept, not overwritten: a second name for the old file, then the
             # new one renamed over the first (at every moment the session is
@@ -4276,8 +4497,12 @@ def write_session(ctx, pol, challenge, by, expires=None):
             link_var(ctx, session_path(ctx, version), aside)
     elif not again:
         sess["prev_last_version"] = last
-    elif "prev_last_version" in prev:
-        sess["prev_last_version"] = prev["prev_last_version"]
+        sess["prev_line_last"] = line_last(ctx, line, lines, last)
+    else:
+        if "prev_last_version" in prev:
+            sess["prev_last_version"] = prev["prev_last_version"]
+        if "prev_line_last" in prev:
+            sess["prev_line_last"] = prev["prev_line_last"]
     try:
         write_file(ctx, session_path(ctx, version), json.dumps(sess, sort_keys=True))
     except BaseException:
@@ -4292,10 +4517,27 @@ def write_session(ctx, pol, challenge, by, expires=None):
                 " ".join(prev["assets"]), iso(int(prev["approved"])), aside)
             if prev is not None else "no session file (moved aside by hand); no signatures"))
     if last is None or vtuple(version) > vtuple(last):
+        # A version that starts a newer line: the line it leaves keeps its
+        # last version in lines.json (should an admin ever open it as a
+        # maintenance line), then last_version moves up as always.
+        if last is not None and version_line(last) != line:
+            old = version_line(last)
+            rec = lines.setdefault(old, {})
+            rec["last"] = vmax(rec.get("last"), last)
+            save_lines(ctx, lines)
         write_file(ctx, os.path.join(ctx.state, "last_version"), version + "\n")
-    audit(ctx, version, "APPROVED-BY-ADMIN" if by == "admin" else "APPROVED", detail="base %s; %s; expires %s%s%s" % (
+    elif version_line(last) != line:
+        # An older line (a maintenance release; or a re-approval of an older
+        # version's session): its own last version moves up, never down.
+        rec = lines.setdefault(line, {})
+        if rec.get("last") is None or vtuple(version) > vtuple(rec["last"]):
+            rec["last"] = version
+            save_lines(ctx, lines)
+    audit(ctx, version, "APPROVED-BY-ADMIN" if by == "admin" else "APPROVED", detail="base %s; %s; expires %s%s%s%s" % (
         challenge["base_commit"], " ".join(challenge["assets"]), iso(sess["expires"]),
-        "; reapproval" if challenge["reapproval"] else "", "" if by == "admin" else "; by %s" % by))
+        "; reapproval" if challenge["reapproval"] else "", "" if by == "admin" else "; by %s" % by,
+        "; maintenance release on line %s (base on %s)" % (line, line_branch(line))
+        if st["maintenance"] is not None else ""))
     return sess
 
 
@@ -4414,8 +4656,18 @@ def verb_status(ctx, args):
     check_pins(ctx)
     pol = load_policy(ctx)
     sess = load_session(ctx, version)
-    out = {"version": version, "approval": pol["approval"], "last_version": last_version(ctx), "session": None,
-           "ac_enabled": ac_on(pol)}
+    st = line_state(ctx, version)
+    # last_version: what a new version on this version's release line must
+    # be above (the line's own last on a maintenance line; elsewhere
+    # state/last_version, as before). global_last_version: state/last_version.
+    m = st["maintenance"]
+    out = {"version": version, "approval": pol["approval"], "last_version": st["last"], "session": None,
+           "ac_enabled": ac_on(pol), "global_last_version": st["glast"],
+           "line": {"line": st["line"], "kind": line_kind(st), "newest": st["newest"],
+                    "last": line_last(ctx, st["line"], st["lines"], st["glast"]),
+                    "branch": line_branch(st["line"]) if m is not None else "main",
+                    "from_tag": m["from_tag"] if m is not None else None,
+                    "from_commit": m["from_commit"] if m is not None else None}}
     if sess is not None:
         out["session"] = {
             "base_commit": sess["base_commit"], "assets": sess["assets"], "windows": sess["windows"],
@@ -5757,27 +6009,41 @@ def admin_cancel_session(ctx, args):
             raise Refused("%s has K2 Compute evidence registered (release.sh Step 10.5 ran): investigate; "
                           "clear-compute-evidence first only if you are sure nothing was signed or published" % version)
         last = last_version(ctx)
+        # A version on a maintenance release line (older than the newest): what
+        # goes back is that line's last version (lines.json), from the
+        # session's prev_line_last; state/last_version is the newest line's
+        # and stays.
+        line = version_line(version)
+        lines = load_lines(ctx)
+        on_line = (last is not None and version_line(last) != line
+                   and (lines.get(line) or {}).get("maintenance") is not None)
+        if on_line:
+            last = (lines.get(line) or {}).get("last")
+        key = "prev_line_last" if on_line else "prev_last_version"
+        what = ("release line %s's last version" % line) if on_line else "state/last_version"
         # What last_version goes back to: the session's record, else the admin's.
         restore = None
         if last == version:
-            if sess is not None and "prev_last_version" in sess:
-                restore = (sess["prev_last_version"], "recorded in the session")
+            if sess is not None and key in sess:
+                restore = (sess[key], "recorded in the session")
                 if restore_arg is not None and restore_arg != restore[0]:
-                    raise Refused("the session records last_version %s before %s's approval, not %s: "
-                                  "drop --restore-last-version" % (restore[0], version, restore_arg))
+                    raise Refused("the session records %s %s before %s's approval, not %s: "
+                                  "drop --restore-last-version" % (what if on_line else "last_version", restore[0],
+                                                                   version, restore_arg))
                 if restore[0] is not None and (not VERSION_RE.match(str(restore[0]))
                                                or vtuple(restore[0]) >= vtuple(version)):
-                    raise Refused("the session's prev_last_version %r is not a version below %s"
-                                  % (restore[0], version))
+                    raise Refused("the session's %s %r is not a version below %s" % (key, restore[0], version))
             elif restore_arg is not None:
                 restore = (restore_arg, "named by the admin")
             else:
-                raise Refused("%s's session has no prev_last_version (written before it was recorded) and "
-                              "state/last_version is %s: name the version before it (the last one released) "
-                              "with --restore-last-version <x.y.z>" % (version, last))
+                raise Refused("%s's session has no %s (written before it was recorded) and "
+                              "%s is %s: name the version before it (the last one released) "
+                              "with --restore-last-version <x.y.z>" % (version, key, what, last))
+            if on_line and restore[0] is not None and version_line(restore[0]) != line:
+                raise Refused("%s %s is not on release line %s" % (key, restore[0], line))
         elif restore_arg is not None:
-            raise Refused("state/last_version is %s, not %s: nothing to restore; drop --restore-last-version"
-                          % (last, version))
+            raise Refused("%s is %s, not %s: nothing to restore; drop --restore-last-version"
+                          % (what, last, version))
         if sess is not None:
             aside = "%s.json.cancelled-%s" % (version, time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(ctx.now())))
             # Audit first, then move (renameat: never a symlink's target).
@@ -5787,20 +6053,33 @@ def admin_cancel_session(ctx, args):
                       iso(int(sess.get("approved", 0))), sess.get("by"), aside))
             rename_var(ctx, spath, aside)
         if restore is not None:
-            audit(ctx, version, "LAST-VERSION-RESTORED-BY-ADMIN", detail="last_version %s -> %s (%s)" % (
+            audit(ctx, version, "LAST-VERSION-RESTORED-BY-ADMIN", detail="%s %s -> %s (%s)" % (
+                "line %s last_version" % line if on_line else "last_version",
                 version, restore[0] if restore[0] is not None else "none", restore[1]))
-            lv = os.path.join(ctx.state, "last_version")
-            if restore[0] is None:
-                unlink_var(ctx, lv)
+            if on_line:
+                audit_line(ctx, line, "LINE-LAST-VERSION-RESTORED-BY-ADMIN",
+                           detail="%s -> %s (%s's session cancelled; %s); by %s" % (
+                               version, restore[0] if restore[0] is not None else "none", version, restore[1],
+                               admin_by()))
+                rec = lines.setdefault(line, {})
+                if restore[0] is None:
+                    rec.pop("last", None)
+                else:
+                    rec["last"] = restore[0]
+                save_lines(ctx, lines)
             else:
-                write_file(ctx, lv, restore[0] + "\n")
+                lv = os.path.join(ctx.state, "last_version")
+                if restore[0] is None:
+                    unlink_var(ctx, lv)
+                else:
+                    write_file(ctx, lv, restore[0] + "\n")
     if aside is not None:
         say("%s's approval session cancelled (audited); the file is kept as sessions/%s" % (version, aside))
     if restore is not None:
-        say("state/last_version is %s again (was %s): a new approval for %s works"
-            % (restore[0] if restore[0] is not None else "unset", version, version))
+        say("%s is %s again (was %s): a new approval for %s works"
+            % (what, restore[0] if restore[0] is not None else "unset", version, version))
     else:
-        say("state/last_version stays %s" % last)
+        say("%s stays %s" % (what, last))
 
 
 RESET_UNPUBLISHED_EVENT = "RELEASE-RESET-UNPUBLISHED-BY-ADMIN"
@@ -5850,9 +6129,18 @@ def admin_reset_unpublished(ctx, args):
     with Locked(ctx):
         state_dirs(ctx)
         last = last_version(ctx)
+        # Per release line: on a maintenance line the bar is that line's last
+        # version (state/last_version is the newest line's).
+        line = version_line(version)
+        lines = load_lines(ctx)
+        what = "state/last_version"
+        if (last is not None and version_line(last) != line
+                and (lines.get(line) or {}).get("maintenance") is not None):
+            last = (lines.get(line) or {}).get("last")
+            what = "release line %s's last version" % line
         if last is not None and vtuple(last) > vtuple(version):
-            raise Refused("state/last_version is %s, above %s: a version older than the last one approved is never "
-                          "reset" % (last, version))
+            raise Refused("%s is %s, above %s: a version older than the last one approved is never "
+                          "reset" % (what, last, version))
         spath = session_path(ctx, version)
         apath = os.path.join(ctx.state, "assets", version + ".tsv")
         cpath = compute_state_path(ctx, version)
@@ -5893,8 +6181,148 @@ def admin_reset_unpublished(ctx, args):
             rename_var(ctx, path, aside)
     for path, aside in moved:
         say("set aside: %s -> %s" % (path, aside))
-    say("%s reset (recorded in audit/%s/signatures.tsv as %s); state/last_version stays %s: the re-run asks for one "
-        "approval (a replacement) and signs its own bytes" % (version, version, RESET_UNPUBLISHED_EVENT, last or "unset"))
+    say("%s reset (recorded in audit/%s/signatures.tsv as %s); %s stays %s: the re-run asks for one "
+        "approval (a replacement) and signs its own bytes" % (version, version, RESET_UNPUBLISHED_EVENT, what,
+                                                              last or "unset"))
+
+
+def versions_used_on_line(ctx, line):
+    """The versions on <line> whose number is taken: a live session file,
+    or a release signature that counts (release_signatures: the audit log
+    since the last reset, and the asset registry). Versions given back
+    (cancel-session, reset-unpublished) aren't."""
+    found = set()
+    for sub in ("sessions", "assets"):
+        dfd = var_dirfd(ctx, "state/" + sub, create=False)
+        if dfd is None:
+            continue
+        try:
+            names = os.listdir(dfd) if os.listdir in os.supports_fd else os.listdir(os.path.join(ctx.state, sub))
+        finally:
+            os.close(dfd)
+        for n in names:
+            v = n[:-5] if n.endswith(".json") else n[:-4] if n.endswith(".tsv") else None
+            if v and VERSION_RE.match(v) and version_line(v) == line:
+                found.add(v)
+    dfd = var_dirfd(ctx, "audit", create=False)
+    if dfd is not None:
+        try:
+            names = os.listdir(dfd) if os.listdir in os.supports_fd else os.listdir(ctx.audit_dir)
+        finally:
+            os.close(dfd)
+        for v in names:
+            if VERSION_RE.match(v) and version_line(v) == line and v not in found and release_signatures(ctx, v):
+                found.add(v)
+    return found
+
+
+def admin_open_line(ctx, args):
+    """Open an older release line (major.minor) as a maintenance line, so a
+    version on it can be approved while main has moved to a newer line
+    (K2 0.46.21 after K5 0.47.x). Records the line and the tag it starts
+    from (the commit GitHub's tag names now, kept: a tag moved later
+    changes nothing) in state/lines.json and appends
+    RELEASE-LINE-OPENED-BY-ADMIN to audit/lines/<line>.tsv (who, when, the
+    tag). From then on a version on the line must be above the line's last
+    version (at least the tag's), and its release's base must be on
+    GitHub's release/<line> and descend from the tag. Nothing earlier is
+    changed: state/last_version (the newest line's) stays."""
+    usage = "open-line <major.minor> --from-tag v<x.y.z> [--commit <40-hex sha the tag must name>]"
+    tag = commit = None
+    rest = []
+    it = iter(args)
+    for a in it:
+        if a == "--from-tag":
+            tag = next(it, None)
+            if tag is None:
+                raise Usage(usage)
+        elif a == "--commit":
+            commit = next(it, None)
+            if commit is None or not BASE_RE.match(commit):
+                raise Usage(usage)
+        elif a.startswith("--"):
+            raise Usage("open-line: unknown flag %s" % a)
+        else:
+            rest.append(a)
+    if len(rest) != 1 or tag is None:
+        raise Usage(usage)
+    line = check_line(rest[0])
+    if not tag.startswith("v") or not VERSION_RE.match(tag[1:]):
+        raise Usage("open-line: --from-tag must name a release tag v<x.y.z>, not %r" % tag)
+    tv = tag[1:]
+    if version_line(tv) != line:
+        raise Refused("%s is not on release line %s" % (tag, line))
+    check_pins(ctx)
+    pol = load_policy(ctx)
+    with Locked(ctx):
+        state_dirs(ctx)
+        glast = last_version(ctx)
+        if glast is None:
+            raise Refused("the signer has approved no version yet: every line is open as the newest; nothing to open")
+        newest = version_line(glast)
+        if line_tuple(line) >= line_tuple(newest):
+            raise Refused("release line %s is %s line (last version %s): it needs no opening"
+                          % (line, "the newest" if line == newest else "newer than the newest", glast))
+        lines = load_lines(ctx)
+        rec = lines.get(line) or {}
+        m = rec.get("maintenance")
+        if m is not None and m["state"] == "open":
+            raise Refused("release line %s is already open as a maintenance line (from %s, %s, by %s)"
+                          % (line, m["from_tag"], iso(int(m.get("opened", 0))), m.get("opened_by", "?")))
+        # The tag's commit, from GitHub, as the signer's own token reads it.
+        sha = tag_commit(ctx, pol, tv)
+        if commit is not None and commit != sha:
+            raise Refused("GitHub's %s names %s, not the --commit %s: refused" % (tag, sha, commit))
+        used = versions_used_on_line(ctx, line)
+        last = vmax(rec.get("last"), tv, *used)
+        who = admin_by()
+        new = {"state": "open", "from_tag": tag, "from_commit": sha, "opened": ctx.now(), "opened_by": who}
+        if m is not None:
+            # A line closed before and opened again: the earlier record is kept.
+            rec.setdefault("history", []).append(m)
+        rec["maintenance"] = new
+        rec["last"] = last
+        lines[line] = rec
+        # Audit first, then the state.
+        audit_line(ctx, line, LINE_OPENED_EVENT, tag, sha,
+                   "opened as a maintenance line by %s; its last version is %s; a new version on it must be above "
+                   "that, its base on %s and descended from %s; the newest line stays %s (last_version %s)%s"
+                   % (who, last, line_branch(line), tag, newest, glast,
+                      "; opened again (closed %s by %s)" % (iso(int(m.get("closed", 0))), m.get("closed_by", "?"))
+                      if m is not None else ""))
+        save_lines(ctx, lines)
+    print(json.dumps({"line": line, "from_tag": tag, "from_commit": sha, "last": last, "branch": line_branch(line),
+                      "opened_by": who}, sort_keys=True))
+    say("release line %s is open as a maintenance line from %s (%s): its next version must be above %s, built from "
+        "a base on GitHub's %s (recorded in audit/lines/%s.tsv as %s)"
+        % (line, tag, sha[:12], last, line_branch(line), line, LINE_OPENED_EVENT))
+
+
+def admin_close_line(ctx, args):
+    """Close a maintenance line: no new approval on it (fresh, replacement
+    or re-approval) until an admin opens it again. A session already open
+    keeps signing until it expires (a release in flight finishes). Audited
+    as RELEASE-LINE-CLOSED-BY-ADMIN; the line's record is kept."""
+    if len(args) != 1:
+        raise Usage("close-line <major.minor>")
+    line = check_line(args[0])
+    check_pins(ctx)
+    with Locked(ctx):
+        state_dirs(ctx)
+        lines = load_lines(ctx)
+        rec = lines.get(line) or {}
+        m = rec.get("maintenance")
+        if m is None or m["state"] != "open":
+            raise Refused("release line %s is not open as a maintenance line%s" % (
+                line, " (closed %s by %s)" % (iso(int(m.get("closed", 0))), m.get("closed_by", "?")) if m else ""))
+        who = admin_by()
+        m["state"], m["closed"], m["closed_by"] = "closed", ctx.now(), who
+        audit_line(ctx, line, LINE_CLOSED_EVENT, m["from_tag"], m["from_commit"],
+                   "closed by %s; its last version is %s; opened %s by %s"
+                   % (who, rec.get("last"), iso(int(m.get("opened", 0))), m.get("opened_by", "?")))
+        save_lines(ctx, lines)
+    say("release line %s is closed (recorded in audit/lines/%s.tsv as %s): no new approval on it; a session already "
+        "open signs until it expires" % (line, line, LINE_CLOSED_EVENT))
 
 
 def admin_azure_keygen(ctx, args):
@@ -5952,6 +6380,7 @@ ADMIN_VERBS = {"set-approver": admin_set_approver, "repin": admin_repin, "approv
                "pin-compute-controller": admin_pin_compute_controller, "pin-compute-node": admin_pin_compute_node,
                "unpin-compute-node": admin_unpin_compute_node, "clear-compute-evidence": admin_clear_compute_evidence,
                "cancel-session": admin_cancel_session, "reset-unpublished": admin_reset_unpublished,
+               "open-line": admin_open_line, "close-line": admin_close_line,
                "add-approver": admin_add_approver,
                "remove-approver": admin_remove_approver, "list-approvers": admin_list_approvers,
                "enrol-challenge": admin_enrol_challenge,

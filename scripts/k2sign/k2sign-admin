@@ -28,6 +28,13 @@
 #        `sudo bash scripts/k2sign/reset-unpublished.sh <version>`, which checks
 #        there is no tag, release or feed entry first. Sets aside the session,
 #        asset registry and compute evidence and records the fix in the audit log)
+#   sudo /usr/local/libexec/k2sign/k2sign-admin open-line <major.minor> --from-tag v<x.y.z> [--commit <sha>]
+#        (an older release line opened as a maintenance line, e.g. `open-line 0.46
+#        --from-tag v0.46.20`: a version on it must be above the line's last
+#        version and its base on GitHub's release/<major.minor>, descended from
+#        the tag. Audited RELEASE-LINE-OPENED-BY-ADMIN in audit/lines/<line>.tsv)
+#   sudo /usr/local/libexec/k2sign/k2sign-admin close-line <major.minor>
+#        (no new approval on that maintenance line; audited RELEASE-LINE-CLOSED-BY-ADMIN)
 #   sudo /usr/local/libexec/k2sign/k2sign-admin azure-keygen
 #   sudo /usr/local/libexec/k2sign/k2sign-admin azure-secret
 #
@@ -57,6 +64,12 @@ if [ -n "$root" ]; then
         if [ -n "${!v:-}" ]; then keep+=("$v=${!v}"); fi
     done
 fi
+# Who ran it, for the audit log only (open-line, close-line): sudo sets
+# SUDO_USER itself (env_reset); it grants nothing.
+case "${SUDO_USER:-}" in
+    ''|*[!A-Za-z0-9._-]*) ;;
+    *) keep+=("K2SIGN_SUDO_USER=$SUDO_USER") ;;
+esac
 umask 077
 cd / || exit 4
 exec /usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME="$root/var/k2sign" LANG=C \

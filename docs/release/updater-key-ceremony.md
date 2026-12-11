@@ -282,11 +282,41 @@ wire format and the plain `openssl` check: `docs/signed-approvals.md`.
   new version instead. Refused when a later version has been approved
   (`state/last_version` above it) and when the version has nothing to
   reset. Install the signer that has the verb first (`sudo bash
-  scripts/k2sign/install.sh` from a reviewed commit).
+  scripts/k2sign/install.sh` from a reviewed commit). On a maintenance
+  line (below) the bar is that line's last version, not
+  `state/last_version`.
 - Full: `K2_SIGNER=keychain` after the keys are exported back to
   `~/.k2-updater` (that export verb, `export-to-keychain`, is slice S4, not
   built yet; until then the keys can only be copied out by root by hand).
   With two primaries in the tree, set `K2_UPDATER_U2_PUB` to that Mac's key.
+
+**Release lines (maintenance releases).** A version's line is its
+major.minor. `state/last_version` is the highest version ever approved,
+and its line is the newest: a new version there must be above it, as
+always, and its release's base must be on GitHub's main. An older line
+(a 0.46.x patch while main is 0.47.x) is refused until an admin opens
+it as a maintenance line:
+
+    sudo /usr/local/libexec/k2sign/k2sign-admin open-line 0.46 --from-tag v0.46.20 [--commit <sha>]
+
+The signer reads the tag's commit from GitHub with its own token (with
+`--commit`, it must match), records the line in `state/lines.json` and
+appends `RELEASE-LINE-OPENED-BY-ADMIN` (when, who: sudo's user, the tag
+and its commit) to `audit/lines/<line>.tsv`. From then on a version on
+the line must be above the line's last version (the tag's, or a higher
+one the state shows was approved on the line before), and its release's
+base must be on GitHub's `release/<line>` (release.sh pushes there in
+maintenance mode) and descend from the tag's recorded commit. Approving
+on the line moves only the line's last version; `state/last_version`
+stays the newest line's. `cancel-session` and `reset-unpublished` work
+per line. `sudo … k2sign-admin close-line 0.46` refuses any new
+approval on it (audited `RELEASE-LINE-CLOSED-BY-ADMIN`; a session
+already open signs until it expires); opening it again keeps the closed
+record. A signer state from before release lines (no `lines.json`) reads
+as is: its `last_version` is the newest line's last version, and
+nothing is rewritten. `k2sign status <version>` shows the line
+(`line.kind`: newest, maintenance, closed or older), its last version
+and branch.
 
 **S0 spike results** (the PRD's acceptance needs a written result for each):
 

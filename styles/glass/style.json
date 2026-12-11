@@ -17,6 +17,7 @@
     "schemes": ["dark", "light"]
   },
   "dials": [
-    { "id": "frost", "label": "Frost", "token": "--material-blur", "min": 0, "max": 40, "step": 1, "unit": "px", "default": 28 }
+    { "id": "frost", "label": "Frost", "token": "--material-blur", "min": 0, "max": 40, "step": 1, "unit": "px", "default": 28 },
+    { "id": "corners", "label": "Corners", "token": "--radius-base", "min": 0, "max": 28, "step": 1, "unit": "px", "default": 16 }
   ]
 }

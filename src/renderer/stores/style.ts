@@ -133,9 +133,10 @@ export function osPrefersLight(): boolean {
 /** Stamp the style's dial tokens as inline custom properties on <html>.
  *  Every dial token ANY style declares is cleared first (the registry
  *  makes the full list enumerable), so switching styles never leaves a
- *  stale dial value behind. Values come from the localStorage
- *  `k2.dial.<styleId>.<dialId>` keys, falling back to each dial's
- *  declared default (clamped — see lib/style-dials). */
+ *  stale dial value behind. Only a value the user saved
+ *  (`k2.dial.<styleId>.<dialId>`, clamped — see lib/style-dials) is
+ *  stamped: with none, the token file's value shows through, so an edit to
+ *  tokens.json shows at once. A dial's default is its token's value. */
 function stampDialProperties(style: StyleMeta): void {
   const html = document.documentElement
   for (const s of STYLES) {
@@ -146,8 +147,9 @@ function stampDialProperties(style: StyleMeta): void {
     try {
       raw = localStorage.getItem(dialStorageKey(style.id, dial.id))
     } catch {
-      // Privacy-mode storage failure → the dial rests at its default.
+      // Privacy-mode storage failure → the dial rests at its token's value.
     }
+    if (raw == null || raw.trim() === '' || !Number.isFinite(Number(raw))) continue
     html.style.setProperty(dial.token, formatDialValue(dial, resolveDialValue(dial, raw)))
   }
 }

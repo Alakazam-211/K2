@@ -63,8 +63,9 @@ export const STYLES_MANIFEST: SettingEntry[] = [
   { id: 'styles.accent', section: 'styles', label: 'Accent colour', description: 'The colour of buttons, switches, links and focus rings, for each palette, with a reset', keywords: ['accent', 'colour', 'color', 'tint', 'highlight', 'custom', 'reset', 'picker', 'hex', 'palette'] },
   { id: 'styles.density', section: 'styles', label: 'Spacing', description: 'Compact, Regular or Spacious room between panes and tiles', keywords: ['density', 'gaps', 'spacing', 'compact', 'regular', 'spacious', 'padding', 'tiles'] },
   { id: 'styles.dials', section: 'styles', label: 'Frost', description: 'How much Glass blurs what is behind menus and popovers', keywords: ['dials', 'frost', 'blur', 'adjust', 'tweak', 'slider', 'glass', 'effects', 'translucency'] },
+  { id: 'styles.corners', section: 'styles', label: 'Corners', description: 'How round corners are in Glass, from square to soft', keywords: ['corners', 'corner', 'radius', 'round', 'rounded', 'square', 'soft', 'sharp', 'glass', 'shape'] },
   { id: 'styles.text-weight', section: 'styles', label: 'Terminal text weight', description: 'How thick text looks in terminals, saved for each theme', keywords: ['gamma', 'weight', 'thickness', 'bold', 'thin', 'chonky', 'webgl', 'text', 'terminal'] },
-  { id: 'styles.reset-defaults', section: 'styles', label: 'Reset to defaults', description: `Put the theme, light and dark, palettes, accent colours, spacing, Frost and text weight back to how ${PRODUCT_NAME} ships`, keywords: ['reset', 'defaults', 'default', 'restore', 'factory', 'start over', 'undo', 'original', 'theme', 'style', 'look'] },
+  { id: 'styles.reset-defaults', section: 'styles', label: 'Reset to defaults', description: `Put the theme, light and dark, palettes, accent colours, spacing, Frost, Corners and text weight back to how ${PRODUCT_NAME} ships`, keywords: ['reset', 'defaults', 'default', 'restore', 'factory', 'start over', 'undo', 'original', 'theme', 'style', 'look'] },
 ]
 
 /** A palette's accent as its swatch shows it: its saved choice, else its own. */
@@ -92,7 +93,11 @@ const SCHEME_OPTIONS: { id: 'light' | 'dark' | 'auto'; label: string }[] = [
 /** What a dial changes, in plain words, by `<style>.<dial>`. */
 const DIAL_HINTS: Record<string, string> = {
   'glass.frost': 'How much menus and popovers blur what is behind them. 0 is clear glass.',
+  'glass.corners': 'How round corners are. 0 is square; pills, switches and pictures stay round.',
 }
+
+/** The search entry (STYLES_MANIFEST) each dial's row answers to. */
+const DIAL_SETTING_IDS: Record<string, string> = { frost: 'styles.dials', corners: 'styles.corners' }
 
 const NOT_SAVED =
   `This shows now, but ${PRODUCT_NAME} couldn't save it on this computer, so it won't last. Try the change again.`
@@ -348,10 +353,12 @@ export function StylesSection(): React.JSX.Element {
     setDialValues((m) => ({ ...m, [key]: value }))
   }
 
+  // Reset takes the inline value away, so the token file's value (the
+  // dial's default) shows again, as it does before the dial is touched.
   const handleDialReset = (dial: StyleDialMeta): void => {
     const key = dialStorageKey(selectedStyle.id, dial.id)
     const value = dialDefault(dial)
-    document.documentElement.style.setProperty(dial.token, formatDialValue(dial, value))
+    document.documentElement.style.removeProperty(dial.token)
     let saved = true
     try {
       localStorage.removeItem(key)
@@ -737,7 +744,7 @@ export function StylesSection(): React.JSX.Element {
                   return (
                     <SettingRow
                       key={dial.id}
-                      settingId={i === 0 ? 'styles.dials' : undefined}
+                      settingId={DIAL_SETTING_IDS[dial.id] ?? (i === 0 ? 'styles.dials' : undefined)}
                       label={dial.label}
                       hint={`${DIAL_HINTS[`${selectedStyle.id}.${dial.id}`] ?? `Adjusts ${selectedStyle.name}.`} ${savedHere}`}
                       below={unsaved === 'dials' && i === selectedStyle.dials.length - 1 ? <RowError>{NOT_SAVED}</RowError> : undefined}
@@ -913,7 +920,7 @@ export function StylesSection(): React.JSX.Element {
             <SettingRow
               settingId="styles.reset-defaults"
               label="Reset to defaults"
-              hint={`The theme, light and dark, palettes, accent colours, spacing, Frost and text weight, as ${PRODUCT_NAME} ships them. Only on this computer.`}
+              hint={`The theme, light and dark, palettes, accent colours, spacing, Frost, Corners and text weight, as ${PRODUCT_NAME} ships them. Only on this computer.`}
               below={unsaved === 'defaults' ? <RowError>{NOT_SAVED}</RowError> : undefined}
             >
               {savedNote('defaults')}

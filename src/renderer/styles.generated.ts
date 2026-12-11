@@ -203,6 +203,16 @@ export const STYLES: readonly StyleMeta[] = [
         "step": 1,
         "unit": "px",
         "default": 28
+      },
+      {
+        "id": "corners",
+        "label": "Corners",
+        "token": "--radius-base",
+        "min": 0,
+        "max": 28,
+        "step": 1,
+        "unit": "px",
+        "default": 16
       }
     ],
     "palettes": [

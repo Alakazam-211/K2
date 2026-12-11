@@ -50,6 +50,9 @@ mod assign;
 pub mod cpu;
 pub mod ci;
 mod disk;
+/// `--cold-slot` end to end (protocol 12; `disk`'s `clean_leased_slot`).
+#[cfg(test)]
+mod cold_slot_tests;
 pub mod egress_run;
 pub mod gens_run;
 pub mod git_access;

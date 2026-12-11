@@ -694,6 +694,26 @@ impl Node {
         true
     }
 
+    /// `--cold-slot` (protocol 12, `Src.cold_slot`): the job asked for an
+    /// empty target, so the warm slot it leased is taken out of the way
+    /// before it starts, as rule 1 does ([`Self::evict_leased_slot`]): the
+    /// job builds cold, and the slot is warm again for later jobs. Call it
+    /// before [`Self::fit_leased_slot`], which then names this job in the
+    /// slot's meta. A job-private lease or an empty slot is a clean target
+    /// as it is. Returns the line for the job's log.
+    pub(crate) async fn clean_leased_slot(self: &Arc<Self>, t: &Tenant, l: &mut Lease, job: &str) -> String {
+        const CLEAN: &str = "a clean target (--cold-slot)";
+        let Some(n) = l.slot else { return CLEAN.into() };
+        let Some((project, _)) = slot_of_dir(&l.dir) else { return CLEAN.into() };
+        let bytes = self.slot_size(&l.dir).await.bytes;
+        l.warmth = "cold";
+        if !self.evict_leased_slot(t.slot, &project, n, &l.dir).await || bytes == 0 {
+            return CLEAN.into();
+        }
+        crate::nlog!("warm slot {} cleaned before job {job} (slot {}, --cold-slot): {}", l.dir.display(), t.slot, gib(bytes));
+        format!("warm slot {n} cleaned before this job (--cold-slot): {} → 0, a cold build", gib(bytes))
+    }
+
     /// A held slot is given back (its job ended, before the job-end
     /// trim): what the busy-slot pass saw of it.
     pub(crate) fn unhold_slot(&self, dir: &Path) -> Option<Held> {
@@ -1662,7 +1682,7 @@ mod tests {
         for (i, key) in ["../other", "a/b", "", &"k".repeat(129)].into_iter().enumerate() {
             let id = format!("pk{i}");
             let mut a = crate::ledger::tests::assign(&id, 1);
-            a.plan.src = Some(k2_node_proto::frames::Src { project_key: key.to_string(), remote_url: None, commit: "a".repeat(40), dirty: None, slots: 1 });
+            a.plan.src = Some(k2_node_proto::frames::Src { project_key: key.to_string(), remote_url: None, commit: "a".repeat(40), dirty: None, slots: 1, cold_slot: false });
             a.fence.plan_digest = a.plan.digest().unwrap();
             assert!(a.consistent() && a.job_id_ok(), "only the key is wrong");
             assert_eq!(n.on_assign(&n.owner(), a), None, "{key:?}");
@@ -1683,7 +1703,7 @@ mod tests {
         let (n, layout) = node("disk-queued", "disk_floor_gb = 0\n", free).await;
         let owner = n.owner();
         let mut bad_key = crate::ledger::tests::assign("okid", 1);
-        bad_key.plan.src = Some(k2_node_proto::frames::Src { project_key: "../other".into(), remote_url: None, commit: "a".repeat(40), dirty: None, slots: 1 });
+        bad_key.plan.src = Some(k2_node_proto::frames::Src { project_key: "../other".into(), remote_url: None, commit: "a".repeat(40), dirty: None, slots: 1, cold_slot: false });
         bad_key.fence.plan_digest = bad_key.plan.digest().unwrap();
         for (a, why) in [(crate::ledger::tests::assign("../x", 1), "bad_job_id"), (bad_key, "bad_project_key")] {
             let id = a.fence.job_id.clone();
@@ -2033,7 +2053,7 @@ mod tests {
         let (repo, _first, second) = crate::sync::tests::repo_with_commits("disk-busy-repo");
         let run = |id: &str, script: &str| {
             let mut a = crate::ledger::tests::assign(id, 1);
-            a.plan.src = Some(k2_node_proto::frames::Src { project_key: "pk1".into(), remote_url: Some(repo.display().to_string()), commit: second.clone(), dirty: None, slots: 1 });
+            a.plan.src = Some(k2_node_proto::frames::Src { project_key: "pk1".into(), remote_url: Some(repo.display().to_string()), commit: second.clone(), dirty: None, slots: 1, cold_slot: false });
             a.plan.argv = vec!["/bin/sh".into(), "-c".into(), script.into()];
             a.fence.plan_digest = a.plan.digest().unwrap();
             assert_eq!(n.on_assign(&n.owner(), a), Some((id.to_string(), 1)));
@@ -2094,7 +2114,7 @@ mod tests {
         let (repo, _first, second) = crate::sync::tests::repo_with_commits("disk-near-repo");
         let run = |id: &str, script: &str| {
             let mut a = crate::ledger::tests::assign(id, 1);
-            a.plan.src = Some(k2_node_proto::frames::Src { project_key: "pk1".into(), remote_url: Some(repo.display().to_string()), commit: second.clone(), dirty: None, slots: 1 });
+            a.plan.src = Some(k2_node_proto::frames::Src { project_key: "pk1".into(), remote_url: Some(repo.display().to_string()), commit: second.clone(), dirty: None, slots: 1, cold_slot: false });
             a.plan.argv = vec!["/bin/sh".into(), "-c".into(), script.into()];
             a.fence.plan_digest = a.plan.digest().unwrap();
             assert_eq!(n.on_assign(&n.owner(), a), Some((id.to_string(), 1)));

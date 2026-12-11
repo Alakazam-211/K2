@@ -875,7 +875,10 @@ impl Node {
             let synced = match synced {
                 Ok((ran, main_dir)) => {
                     let own_uid_secret = secret_job && unit_mode && uid_share == UidShare::Own;
-                    match self.gens_fork(&t, &a, &dirs.root, own_uid_secret).await {
+                    // `--cold-slot`: no fork (it would hold a generation's
+                    // build); the job builds on a cleaned warm slot instead.
+                    let fork = if src.cold_slot { None } else { self.gens_fork(&t, &a, &dirs.root, own_uid_secret).await };
+                    match fork {
                         Some(Ok(f)) => {
                             sys(&mut journal, &f.line());
                             gens_fork = Some(f);
@@ -899,6 +902,9 @@ impl Node {
                     main_checkout = main_dir.clone();
                     cwd = main_dir;
                     sys(&mut journal, if secret_job { "target dir: job-private (a secret job never uses a warm slot)" } else { "target dir: job-private (a release build never uses a warm slot)" });
+                    if src.cold_slot {
+                        sys(&mut journal, "a clean target (--cold-slot)");
+                    }
                     src_ran = Some(SrcRan { slot: None, warmth: Some("private".into()), ..ran });
                 }
                 Ok((ran, main_dir)) => {
@@ -909,6 +915,11 @@ impl Node {
                     let pc = t.paths.project_cache(&fk);
                     let _ = std::fs::create_dir_all(&pc);
                     let mut l = self.slots.lock().unwrap().lease(&pc, &fk, src.slots, &src.commit, dirs.private_target.clone());
+                    // `--cold-slot` (protocol 12): an empty target, cleaned first.
+                    if src.cold_slot {
+                        let line = self.clean_leased_slot(&t, &mut l, &job).await;
+                        sys(&mut journal, &line);
+                    }
                     // Never a slot over the warm cap (module `disk`, rule 1).
                     for line in self.fit_leased_slot(&t, &mut l, &job, gen, &a.plan.workspace_id).await {
                         sys(&mut journal, &line);

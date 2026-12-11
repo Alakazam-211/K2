@@ -65,6 +65,17 @@ import type { ProjectWithWorkspaces } from '@/stores/projects'
 const PROJECT = { id: 'p-web', path: '/work/web-app', name: 'web-app' } as unknown as ProjectWithWorkspaces
 const iso = (msAgo: number): string => new Date(Date.now() - msAgo).toISOString()
 
+/** Pin the clock (Date only; timers stay real for waitFor and the store's
+ *  debounce) to today's local `h:m`. Every fixture time is "now minus" or
+ *  "now plus", so the rows' clock words are fixed: at noon a next run 14m
+ *  ahead is "12:14 PM", never "tomorrow …" because the suite ran at 23:50. */
+function pinClock(h: number, m = 0): void {
+  const at = new Date()
+  at.setHours(h, m, 0, 0)
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(at)
+}
+
 function run(over: Json = {}): Json {
   return {
     id: 'r1',
@@ -142,6 +153,7 @@ beforeEach(() => {
   settings.openSettings.mockReset()
   localStorage.clear()
   resetJobsStoresForTests()
+  pinClock(12)
 })
 
 afterEach(() => {
@@ -165,8 +177,8 @@ describe('the drawer Jobs section', () => {
     expect(s.querySelector('[data-testid="timer-icon"]')).toBeTruthy()
     expect(daemon.calls.find(([, r]) => r === 'jobs/list')?.[2]).toEqual({ workspace: 'p-web' })
 
-    expect(row(view, 'collect-ovh').textContent).toMatch(/Ran 2m ago in 4s · Next \d{1,2}:\d\d (AM|PM)/)
-    expect(row(view, 'backup-db').textContent).toMatch(/Running for 3\ds/)
+    expect(row(view, 'collect-ovh').textContent).toContain('Ran 2m ago in 4s · Next 12:14 PM')
+    expect(row(view, 'backup-db').textContent).toContain('Running for 38s')
     expect(within(row(view, 'backup-db')).getByText('Stop')).toBeTruthy()
     expect(row(view, 'sync-prices').textContent).toMatch(/Failed 12m ago \(exit 1\)/)
     expect(row(view, 'sync-prices').querySelector('[data-job-glyph="fail"]')).toBeTruthy()
@@ -177,6 +189,14 @@ describe('the drawer Jobs section', () => {
     // The cog opens Settings → Logs → Jobs about this workspace.
     fireEvent.click(within(s).getByTitle('Manage jobs'))
     expect(settings.openSettings).toHaveBeenCalledWith('jobs', 'p-web')
+  })
+
+  it('guard: a next run past midnight reads "tomorrow"', async () => {
+    pinClock(23, 50)
+    daemon.list = list([job('collect-ovh')])
+    const view = render()
+    await waitFor(() => expect(section(view)).toBeTruthy())
+    expect(row(view, 'collect-ovh').textContent).toContain('Ran 2m ago in 4s · Next tomorrow 12:04 AM')
   })
 
   it('is hidden when the workspace has no jobs', async () => {
@@ -224,7 +244,7 @@ describe('the drawer Jobs section', () => {
     }
     // Status lines wrap at 260px instead of ending in an ellipsis.
     const status = r.querySelector('[data-job-status]') as HTMLElement
-    expect(status.textContent).toMatch(/^Skipped \d{1,2}:\d\d (AM|PM): the last run was still going$/)
+    expect(status.textContent).toBe('Skipped 11:58 AM: the last run was still going')
     expect(status.outerHTML).not.toContain('truncate')
     expect(r.querySelector('[data-job-schedule]')?.className ?? '').not.toContain('truncate')
   })
@@ -243,7 +263,7 @@ describe('the drawer Jobs section', () => {
     const view = render()
     await waitFor(() => expect(section(view)).toBeTruthy())
     const callout = view.container.querySelector('[data-jobs-paused]')
-    expect(callout?.textContent).toMatch(/^All jobs are paused, by Owner at \d{1,2}:\d\d (AM|PM)\. None will run until an owner or admin resumes them\./)
+    expect(callout?.textContent).toMatch(/^All jobs are paused, by Owner at 11:59 AM\. None will run until an owner or admin resumes them\./)
     expect(row(view, 'collect-ovh').textContent).toContain('All jobs are paused')
     const runNow = within(row(view, 'collect-ovh')).getByText('Run now') as HTMLButtonElement
     expect(runNow.disabled).toBe(true)
@@ -310,13 +330,8 @@ describe('the drawer Jobs section', () => {
 
 describe('the job sheet', () => {
   it('shows facts, 20 runs, the selected run’s log with the 1 MB note, and confirms Remove in place', async () => {
-    // The runs are minutes old and must all be "today": pin the clock (Date
-    // only; timers stay real for waitFor) to local noon, so a run just after
-    // midnight cannot see a run from yesterday and widen the time column.
-    const noon = new Date()
-    noon.setHours(12, 0, 0, 0)
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(noon)
+    // The runs are minutes old and all "today" (the clock is pinned to noon
+    // in beforeEach), so none reads as yesterday and widens the time column.
     daemon.list = list([job('collect-ovh')])
     const runs = [
       run({ id: 'a' }),

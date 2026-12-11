@@ -1249,6 +1249,15 @@ pub fn compose_outgoing_rfc822(
     if to.is_empty() {
         return Err("an outgoing message needs at least one recipient".to_string());
     }
+    // The thread ids come from the source message's own headers (another
+    // sender's text): mail-parser keeps a bare CR, or a folded CRLF, that
+    // sits between an id's angle brackets. They are written raw below, so
+    // a line break is refused here, the same as compose_threaded_draft_rfc822.
+    for v in [in_reply_to, references].into_iter().flatten() {
+        if v.contains('\r') || v.contains('\n') {
+            return Err("a thread header can't hold a line break".to_string());
+        }
+    }
     let mut h = String::new();
     h.push_str(&format!("Date: {date_rfc2822}\r\n"));
     h.push_str(&format!(
@@ -2862,6 +2871,42 @@ pub(crate) mod tests {
         )
         .expect("reply");
         assert_body_fidelity(&raw, &body);
+    }
+
+    /// A source message's Message-ID can carry a bare CR (mail-parser keeps
+    /// it between the angle brackets): the linked SMTP send writes the
+    /// thread headers raw, so it refuses a line break in either one rather
+    /// than put a smuggled header line on the wire.
+    #[test]
+    fn linked_send_refuses_a_line_break_in_a_thread_header() {
+        let inbox = test_inbox("X1", "p1", "rosson@example.com");
+        let to = vec![MailAddr { name: None, email: "pat@dest.example".to_string() }];
+        let src = b"From: a@b.example\r\nMessage-ID: <a@b\rBcc: attacker@evil.example>\r\nSubject: hi\r\n\r\nbody\r\n";
+        let parsed = draft_source_from_raw(src).expect("parses");
+        let mid = parsed.message_id.expect("the id survives parsing");
+        assert!(mid.contains('\r'), "the parser kept the bare CR: {mid:?}");
+        for (irt, refs) in [
+            (Some(mid.as_str()), None),
+            (None, Some(mid.as_str())),
+            (Some("<a@b>"), Some("<a@b>\n<c@d>")),
+            (Some("<a@b>\r\n <c@d>"), None),
+        ] {
+            let err = compose_outgoing_rfc822(
+                &inbox, &to, &[], "Re: hi", "ok", "Thu, 09 Jul 2026 08:00:00 +0000",
+                "<mid-1@example.com>", irt, refs,
+            )
+            .expect_err("a line break in a thread header is refused");
+            assert_eq!(err, "a thread header can't hold a line break");
+        }
+        // Clean ids still compose, unchanged.
+        let raw = compose_outgoing_rfc822(
+            &inbox, &to, &[], "Re: hi", "ok", "Thu, 09 Jul 2026 08:00:00 +0000",
+            "<mid-1@example.com>", Some("<a@b>"), Some("<z@y> <a@b>"),
+        )
+        .expect("clean thread headers compose");
+        let text = String::from_utf8(raw).unwrap();
+        assert!(text.contains("\r\nIn-Reply-To: <a@b>\r\n"), "{text}");
+        assert!(text.contains("\r\nReferences: <z@y> <a@b>\r\n"), "{text}");
     }
 
     pub(crate) fn test_inbox(id: &str, project: &str, address: &str) -> MailExternalInbox {

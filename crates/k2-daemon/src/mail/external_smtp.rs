@@ -789,6 +789,38 @@ mod tests {
         }
     }
 
+    /// The attachment path builds its headers with lettre, whose header
+    /// values RFC 2047-encode a CR or LF: a line break in a thread id, a
+    /// subject or a filename stays inside its own header.
+    #[test]
+    fn multipart_send_keeps_line_breaks_inside_their_header() {
+        let inbox = external::tests::test_inbox("X1", "p1", "alice@example.com");
+        let att = OutAttachment {
+            scanned: false,
+            filename: "a\r\nBcc: attacker@evil.example.txt".to_string(),
+            content_type: "text/plain".to_string(),
+            bytes: b"x".to_vec(),
+        };
+        let raw = compose_outgoing_multipart(
+            &inbox,
+            &[MailAddr { name: None, email: "pat@dest.example".into() }],
+            &[],
+            "hi\r\nBcc: attacker@evil.example",
+            "body",
+            std::time::SystemTime::UNIX_EPOCH,
+            "<mid-1@example.com>",
+            Some("<a@b\rBcc: attacker@evil.example>"),
+            Some("<z@y>\r\nBcc: attacker@evil.example"),
+            &[att],
+        )
+        .expect("composes");
+        let text = String::from_utf8(raw).expect("ASCII wire form");
+        assert!(!text.contains("\rBcc"), "{text}");
+        assert!(!text.contains("\nBcc"), "{text}");
+        let parsed = mail_parser::MessageParser::default().parse(text.as_bytes()).expect("parses back");
+        assert!(parsed.bcc().is_none(), "no Bcc header: {text}");
+    }
+
     #[test]
     fn derive_smtp_route_covers_providers_generic_and_overrides() {
         let g = derive_smtp_route(&inbox_with("imap.gmail.com", None, None, None)).unwrap();

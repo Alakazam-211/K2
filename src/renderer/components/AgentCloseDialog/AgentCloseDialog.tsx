@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import { DialogCloseButton, DialogScrim, useDialogCancel } from '@/components/ui'
 import type { ActiveAgent } from '@/stores/active-agents'
 
@@ -16,6 +17,7 @@ export default function AgentCloseDialog({
 }: AgentCloseDialogProps): React.JSX.Element {
   // Esc, the × and a press outside cancel (nothing closes).
   const cancel = useDialogCancel(onCancel)
+  const titleId = useId()
 
   const isSingle = agents.length === 1
   const title = mode === 'app'
@@ -31,6 +33,9 @@ export default function AgentCloseDialog({
     >
       <div
         {...cancel}
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
         className="max-w-md w-full mx-4"
         style={{
           backgroundColor: 'var(--color-bg-stripe)',
@@ -39,7 +44,7 @@ export default function AgentCloseDialog({
       >
         {/* Header */}
         <div className="px-5 pt-5 pb-3 flex items-start justify-between gap-2">
-          <h3 className="text-sm font-medium text-[var(--color-text-primary)]">
+          <h3 id={titleId} className="text-sm font-medium text-[var(--color-text-primary)]">
             {title}
           </h3>
           <DialogCloseButton className="-mt-3 -mr-3" onClick={onCancel} />

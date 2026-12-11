@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useId, useState } from 'react'
 import { floatMaterial } from '@/components/ui/float-material'
 import { Callout, DialogScrim, Checkbox, DialogCloseButton, useDialogCancel } from '@/components/ui'
 import { useAddWorkspaceDialogStore } from '../../stores/add-workspace-dialog'
@@ -25,6 +25,7 @@ export default function AddWorkspaceDialog(): React.JSX.Element | null {
   const close = useAddWorkspaceDialogStore((s) => s.close)
   const setIsPending = useAddWorkspaceDialogStore((s) => s.setIsPending)
   const setError = useAddWorkspaceDialogStore((s) => s.setError)
+  const titleId = useId()
   const [seedWiki, setSeedWiki] = useState(true)
   const [seedAgentsMd, setSeedAgentsMd] = useState(true)
   const [fanout, setFanout] = useState(false)
@@ -62,11 +63,14 @@ export default function AddWorkspaceDialog(): React.JSX.Element | null {
       <div
         {...floatMaterial('dialog')} className="w-[520px] max-h-[calc(var(--k2-vh)*0.85)] flex flex-col border border-[var(--color-border)] bg-[var(--color-bg-surface)] shadow-2xl"
         {...cancel}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
       >
         {/* Header */}
         <div className="px-5 pt-5 pb-2">
           <div className="flex items-start justify-between gap-2">
-            <h2 className="text-sm font-medium text-[var(--color-text-primary)]">
+            <h2 id={titleId} className="text-sm font-medium text-[var(--color-text-primary)]">
               {ADD_WORKSPACE_TITLE}
             </h2>
             <DialogCloseButton className="-mt-3 -mr-3" onClick={close} disabled={isPending} heldReason="Can’t close while the workspace is being added" />

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useId } from 'react'
 import { floatMaterial } from '@/components/ui/float-material'
 // Plan B — git branch/diff/merge/worktree ops are host-aware daemon data:
 // route them through the `/cli/git/*` HTTP layer (local OR remote) instead
@@ -61,6 +61,7 @@ export default function MergeDialog(): React.JSX.Element | null {
   const { open, branch, projectPath, projectId, workspaceId, close } = useMergeDialogStore()
   const fetchProjects = useProjectsStore((s) => s.fetchProjects)
 
+  const titleId = useId()
   const [step, setStep] = useState<MergeStep>('preview')
   const [diffs, setDiffs] = useState<FileDiffSummary[]>([])
   const [conflicts, setConflicts] = useState<string[]>([])
@@ -169,10 +170,13 @@ export default function MergeDialog(): React.JSX.Element | null {
       <div
         {...floatMaterial('dialog')} className="bg-[var(--color-bg-surface)] border border-[var(--color-border)] w-[520px] max-h-[calc(var(--k2-vh)*0.8)] flex flex-col shadow-2xl"
         {...cancel}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
       >
         {/* Header */}
         <div className="px-4 py-3 border-b border-[var(--color-border)] flex items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-[var(--color-text-primary)]">
+          <h2 id={titleId} className="text-sm font-semibold text-[var(--color-text-primary)]">
             Merge &ldquo;{branch}&rdquo; into current branch
           </h2>
           <DialogCloseButton className="-mr-2" onClick={step === 'success' ? handleDone : close} disabled={cancelHeld} heldReason={step === 'conflicts' ? 'Choose Abort Merge or Resolve Later first' : 'Can’t close while the merge runs'} />

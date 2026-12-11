@@ -1,4 +1,4 @@
-import { useEffect, useCallback } from 'react'
+import { useEffect, useCallback, useId } from 'react'
 import { CONFIRM_DIALOG_CLOSED, useConfirmDialogStore } from '../../stores/confirm-dialog'
 import { Button, DialogFrame, DialogScrim } from '@/components/ui'
 import { useTip } from '@/lib/tip'
@@ -6,6 +6,7 @@ import { enterRunsPrimary } from '@/lib/dialog-enter'
 
 export default function ConfirmDialog(): React.JSX.Element | null {
   const tip = useTip()
+  const titleId = useId()
   const isOpen = useConfirmDialogStore((s) => s.isOpen)
   const title = useConfirmDialogStore((s) => s.title)
   const message = useConfirmDialogStore((s) => s.message)
@@ -86,6 +87,9 @@ export default function ConfirmDialog(): React.JSX.Element | null {
       <DialogFrame
         onCancel={handleCancel}
         data-confirm-dialog=""
+        role={confirmDestructive && !choices ? 'alertdialog' : 'dialog'}
+        aria-modal="true"
+        aria-labelledby={titleId}
         style={{
           minWidth: 340,
           maxWidth: 480,
@@ -95,6 +99,7 @@ export default function ConfirmDialog(): React.JSX.Element | null {
       >
         {/* Title */}
         <div
+          id={titleId}
           title={tip(titleTooltip || undefined)}
           style={{
             fontSize: '14px',

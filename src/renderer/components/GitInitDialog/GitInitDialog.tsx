@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react'
+import { useState, useCallback, useEffect, useId } from 'react'
 import { floatMaterial } from '@/components/ui/float-material'
 import { useGitInitDialogStore } from '../../stores/git-init-dialog'
 import { revealAddedProject } from '../../stores/projects'
@@ -25,6 +25,7 @@ export default function GitInitDialog(): React.JSX.Element | null {
   const setIsPending = useGitInitDialogStore((s) => s.setIsPending)
   const setError = useGitInitDialogStore((s) => s.setError)
 
+  const titleId = useId()
   const [branchName, setBranchName] = useState('main')
 
   // Reset branch name when dialog opens
@@ -86,10 +87,13 @@ export default function GitInitDialog(): React.JSX.Element | null {
       <div
         {...floatMaterial('dialog')} className="w-[440px] border border-[var(--color-border)] bg-[var(--color-bg-surface)] shadow-2xl"
         {...cancel}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
       >
         {/* Header */}
         <div className="px-5 pt-5 pb-2 flex items-start justify-between gap-2">
-          <h2 className="text-sm font-medium text-[var(--color-text-primary)]">
+          <h2 id={titleId} className="text-sm font-medium text-[var(--color-text-primary)]">
             New Workspace
           </h2>
           <DialogCloseButton className="-mt-3 -mr-3" onClick={close} disabled={isPending} heldReason="Can’t close while the workspace is being set up" />

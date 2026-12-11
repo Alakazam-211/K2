@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useState, useEffect, useCallback, useId, useMemo } from 'react'
 import { floatMaterial } from '@/components/ui/float-material'
 import { invoke } from '@tauri-apps/api/core'
 import { emit } from '@tauri-apps/api/event'
@@ -131,6 +131,7 @@ export default function HeartbeatScheduleDialog(): React.JSX.Element | null {
   const projects = useProjectsStore((s) => s.projects)
   const project = projects.find((p) => p.id === projectId)
 
+  const titleId = useId()
   const [tab, setTab] = useState<ScheduleTab>('scheduled')
   const [scheduled, setScheduled] = useState<ScheduledState>({
     frequency: 'daily', interval: 1, time: '09:00',
@@ -207,10 +208,10 @@ export default function HeartbeatScheduleDialog(): React.JSX.Element | null {
     <div className="fixed inset-0 z-50 flex items-center justify-center">
       <DialogScrim zIndex={0} />
 
-      <div {...floatMaterial('dialog')} {...cancel} className="relative w-[380px] flex flex-col bg-[var(--color-bg-elevated)] border border-[var(--color-border)] shadow-2xl overflow-hidden">
+      <div {...floatMaterial('dialog')} {...cancel} role="dialog" aria-modal="true" aria-labelledby={titleId} className="relative w-[380px] flex flex-col bg-[var(--color-bg-elevated)] border border-[var(--color-border)] shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="px-4 py-3 border-b border-[var(--color-border)] flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-[var(--color-text-primary)]">Heartbeat Schedule</h2>
+          <h2 id={titleId} className="text-sm font-semibold text-[var(--color-text-primary)]">Heartbeat Schedule</h2>
           <DialogCloseButton className="-mr-2" onClick={close} />
         </div>
 

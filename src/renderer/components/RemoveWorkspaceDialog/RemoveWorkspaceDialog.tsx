@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useId, useState } from 'react'
 import { floatMaterial } from '@/components/ui/float-material'
 import { invoke } from '@tauri-apps/api/core'
 import { Callout, DialogCloseButton, DialogScrim, Radio, useDialogCancel } from '@/components/ui'
@@ -54,6 +54,7 @@ export default function RemoveWorkspaceDialog(): React.JSX.Element | null {
   const setError = useRemoveWorkspaceDialogStore((s) => s.setError)
   const removeProject = useProjectsStore((s) => s.removeProject)
 
+  const titleId = useId()
   const [mode, setMode] = useState<RemoveWorkspaceMode>('deregister_only')
   // 0.46.7: a workspace that maintains Apps. "apps": which ones (uninstall
   // them first?); "loss": what people would lose (remove anyway?).
@@ -124,11 +125,14 @@ export default function RemoveWorkspaceDialog(): React.JSX.Element | null {
       <div
         {...floatMaterial('dialog')} className="w-[560px] max-h-[calc(var(--k2-vh)*0.85)] flex flex-col border border-[var(--color-border)] bg-[var(--color-bg-surface)] shadow-2xl"
         {...cancel}
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
       >
         {/* Header */}
         <div className="px-5 pt-5 pb-2">
           <div className="flex items-start justify-between gap-2">
-            <h2 className="text-sm font-medium text-[var(--color-text-primary)]">
+            <h2 id={titleId} className="text-sm font-medium text-[var(--color-text-primary)]">
               {showingResults ? 'Workspace disconnected' : 'Remove Workspace'}
             </h2>
             <DialogCloseButton className="-mt-3 -mr-3" onClick={close} disabled={isPending} heldReason="Can’t close while the workspace is being removed" />

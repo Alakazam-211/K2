@@ -956,6 +956,10 @@ k2_k5_cli_verify_signed() {
         echo "FATAL: signed k5-cli SIGKILL'd at exec (137 = AMFI). Output: ${out:0:400}" >&2
         return 1
     fi
+    # On a Mac whose server is another brand (one that already switched to
+    # K5), the CLI first prints a one-line "note: this k2 command is another
+    # brand's…" hint. The version answer is the line after it.
+    out="$(printf '%s\n' "$out" | grep -v '^note: ')"
     [ "$rc" -eq 0 ] && [ "$out" = "k2 $want" ] \
         || { echo "FATAL: signed k5-cli --version said '${out:0:200}' (rc=$rc), want 'k2 $want'" >&2; return 1; }
     echo "  ✓ k5-cli signed as $K2_K5_CLI_IDENTIFIER (runtime, no entitlements, team $K2_K5_CLI_TEAM); execs past AMFI: $out"

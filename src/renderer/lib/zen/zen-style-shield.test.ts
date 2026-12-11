@@ -74,6 +74,7 @@ describe('Styles shield coverage', () => {
   it('guard: maps every variable of every token group the style builder emits', () => {
     const GROUPS = [
       'radius',
+      'corner',
       'chamfer',
       'control',
       'gap',

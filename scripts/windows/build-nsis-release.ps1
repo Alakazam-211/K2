@@ -259,7 +259,9 @@ if ($Sign) {
     # The object form: Tauri passes each argument as it is, and puts the file at %1.
     $config.bundle = @{ windows = @{ signCommand = @{
         cmd = 'powershell'
-        args = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Tree 'scripts\windows\k2-sign-remote.ps1'), '%1')
+        # -Root: the folders this build prepared and the release Mac's broker reads; without
+        # it the sign command used its own default (D:\k2sign) whatever -SignRoot said.
+        args = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Tree 'scripts\windows\k2-sign-remote.ps1'), '-Root', $SignRoot, '%1')
     } } }
     Write-Output "signing through the release Mac: every signed file goes via $SignRoot"
 }

@@ -181,6 +181,10 @@ PS="$ROOT/scripts/windows/build-nsis-release.ps1"
 RS="$ROOT/scripts/release.sh"
 has() { if grep -qF -- "$3" "$2"; then pass "$1"; else fail "$1" "no: $3"; fi; }
 # What the build script does with each answer is tests/packaging/windows-nsis-build-flow.sh.
+# The sign command uses the folders the build prepared and the broker reads (-SignRoot), not
+# k2-sign-remote.ps1's own default: a build in another folder waited the hour for nothing.
+grep -qF "k2-sign-remote.ps1'), '-Root', \$SignRoot, '%1')" "$PS" && pass "the sign command is told the build's -SignRoot" || fail "the sign command's -Root" "$(grep -n 'k2-sign-remote.ps1' "$PS")"
+grep -q '^    \[string\]\$Root = ' "$ROOT/scripts/windows/k2-sign-remote.ps1" && pass "k2-sign-remote.ps1 takes -Root" || fail "k2-sign-remote.ps1 has no -Root"
 # The box's wait for one signature outlasts the gates' slowest pass so far (43 min).
 WAIT="$(sed -n 's/^    \[int\]\$TimeoutSec = \([0-9]*\)$/\1/p' "$ROOT/scripts/windows/k2-sign-remote.ps1")"
 [ "${WAIT:-0}" -ge 3600 ] && pass "the box waits an hour for a signature ($WAIT s): longer than the release's gates" || fail "the box's wait" "TimeoutSec = ${WAIT:-missing}"

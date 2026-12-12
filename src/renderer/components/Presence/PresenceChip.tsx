@@ -35,6 +35,7 @@ import { primaryScope, type ServerScope } from '@/kessel/server-scope'
 import { usePictureScopeContext } from '@/contexts/PictureScopeContext'
 import { usePersonPicture } from '@/lib/person-pictures'
 import { useTip } from '@/lib/tip'
+import { trueCurve } from '@/lib/true-curve'
 
 export type PresenceRole = 'owner' | 'admin' | 'member'
 
@@ -167,7 +168,9 @@ export function PresenceChip({ name, role, size = 20, you = false, away = false,
   const color = resolvePersonColor(name, serverColor)
   const mark = roleMark && (role === 'owner' || role === 'admin') ? markPx(size) : 0
   const hover = title ?? personTooltip(name, role, names, `${you ? ' (you)' : ''}`) + (away ? ' · away' : '')
+  const curve = trueCurve(size)
   const fill: CSSProperties = {
+    ...curve.style,
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
@@ -202,10 +205,11 @@ export function PresenceChip({ name, role, size = 20, you = false, away = false,
         <span
           aria-hidden
           data-you-ring=""
-          style={{ position: 'absolute', inset: 0, clipPath: CHAMFER_CLIP, background: 'var(--color-text-secondary)' }}
+          {...curve.attrs}
+          style={{ ...curve.style, position: 'absolute', inset: 0, clipPath: CHAMFER_CLIP, background: 'var(--color-text-secondary)' }}
         />
       )}
-      <span style={{ ...fill, position: 'relative' }} aria-hidden>
+      <span {...curve.attrs} style={{ ...fill, position: 'relative' }} aria-hidden>
         {imageUrl ? null : chipInitials(name, size, names)}
       </span>
       {mark > 0 && (

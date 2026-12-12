@@ -115,29 +115,48 @@ pub fn k2_home_from(
 ) -> Result<Option<PathBuf>, crate::env_names::Malformed> {
     Ok(match home_override_from(read)? {
         Some(over) => Some(over),
-        None => user_home().map(|h| brand_home_in(&h)),
+        None => user_home().map(home_in_use),
     })
 }
 
-/// The home this build uses in the user home `h`: `<h>/.k2`, except in a
-/// brand-k5 build beside an idle K2 home, where K5 uses its own `<h>/.k5`
-/// unless K2's switch is pending or a server kept K2's home in place
-/// (`k5_bridge::home_choice`, F4: K5 never moves K2's home without the
-/// switch).
-fn brand_home_in(h: &std::path::Path) -> PathBuf {
+/// **Which home this build uses** in the user home `user_home`: the one
+/// answer, for every reader and writer that is handed a user home (the rule
+/// of [`k2_home`], without the override: the caller chose the home).
+///
+/// `<user_home>/.k2`, except in a brand-k5 build that has its own
+/// `<user_home>/.k5`: on a computer with no K2, after "Start fresh", and
+/// beside an idle K2 home (`k5_bridge::home_choice`, F4: K5 never uses or
+/// moves K2's home without the switch). Code that names `.k2` itself
+/// instead makes a real `~/.k2` on a computer that never had K2 (K5 then
+/// says "K2 is on this Mac"), reads K2's port, or writes into K2's home.
+pub fn home_in_use(user_home: impl AsRef<std::path::Path>) -> PathBuf {
     #[cfg(all(unix, k2_bridge_receive))]
     {
-        crate::k5_bridge::home_choice::home_in(h)
+        crate::k5_bridge::home_choice::home_in(user_home.as_ref())
     }
     #[cfg(not(all(unix, k2_bridge_receive)))]
     {
-        k2_home_in(h)
+        k2_home_in(user_home)
     }
 }
 
-/// The K2 home inside the user home `home`: `<home>/.k2`. For code that is
-/// handed a home (another user's, a test's, a guest's); never follows the
-/// override, because the caller chose the home.
+/// `Err`, with the reason, while this build must write nothing for
+/// `user_home` yet: a brand-k5 build beside K2's home, before the person
+/// chose "Switch from K2" or "Start fresh". Every other build: never held.
+pub fn writes_allowed_in(user_home: impl AsRef<std::path::Path>) -> Result<(), String> {
+    #[cfg(all(unix, k2_bridge_receive))]
+    if crate::k5_bridge::home_choice::writes_held_in(user_home.as_ref()) {
+        return Err("K2 is on this computer and nothing is chosen yet (Switch from K2, or Start fresh)".to_string());
+    }
+    let _ = user_home;
+    Ok(())
+}
+
+/// K2's home by its name in the user home `home`: `<home>/.k2`, whoever's
+/// it is. For the K2 to K5 switch, for checks that keep something out of
+/// K2's home, and for tests. Anything that reads or writes this build's own
+/// files asks [`home_in_use`]; `tests/garden/k2-home-by-name.sh` keeps the
+/// list of who may call this.
 pub fn k2_home_in(home: impl AsRef<std::path::Path>) -> PathBuf {
     home.as_ref().join(HOME_DIR_NAME)
 }

@@ -1043,7 +1043,7 @@ pub enum PathOutcome {
 }
 
 fn opt_out_path(home: &Path) -> PathBuf {
-    crate::paths::k2_home_in(home).join(OPT_OUT_FILE)
+    crate::paths::home_in_use(home).join(OPT_OUT_FILE)
 }
 
 /// The person removed the PATH line from Settings (the boot heal leaves it).
@@ -1234,13 +1234,17 @@ impl Names {
     }
 }
 
-/// An exclusive `flock` on `~/.k2/.cli-install.lock` for the life of the
-/// value.
+/// An exclusive `flock` on `.cli-install.lock` in the home this build uses
+/// (`paths::home_in_use`) for the life of the value. It never makes a
+/// `~/.k2` in a build that has its own home: K5's first launch on a Mac
+/// with no K2 did, and K5's daemon then took that folder for K2's home.
+/// Refused while K2's home is here and nothing is chosen yet.
 struct HomeLock(#[allow(dead_code)] fs::File);
 
 impl HomeLock {
     fn take(home: &Path) -> Result<Self, String> {
-        let dir = crate::paths::k2_home_in(home);
+        crate::paths::writes_allowed_in(home)?;
+        let dir = crate::paths::home_in_use(home);
         fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
         let path = dir.join(".cli-install.lock");
         let file = fs::OpenOptions::new()
@@ -1399,6 +1403,8 @@ impl Names {
                 self.name
             ));
         }
+        // Beside K2's home with nothing chosen yet: no link, no PATH line.
+        crate::paths::writes_allowed_in(home)?;
         // Nothing to link at (a build with no shell CLI and no k5 binary
         // that passes): no link is made or changed.
         let target = match runs {
@@ -1962,3 +1968,7 @@ mod tests {
 #[cfg(all(test, unix))]
 #[path = "cli_install_names_tests.rs"]
 mod names_tests;
+
+#[cfg(all(test, unix))]
+#[path = "cli_install_home_tests.rs"]
+mod home_tests;

@@ -4,7 +4,11 @@
 # top-level verb the router has an arm for, -h on every top-level verb.
 # The stub daemon may be asked to read (a GET: the permission probe, a
 # help page's own read), but it gets no POST, PUT, PATCH or DELETE, and
-# the CLI writes no file in the workspace folder or in HOME.
+# the CLI writes no file in the workspace folder or in HOME. One file is
+# not the command's: the k5 binary keeps the shell CLI it carries unpacked
+# at ~/.k2/run/cli/k2-<12 hex digits>.sh, written by the first line it
+# hands on, whatever the line is. Only that name is left out, and only when
+# the program under test isn't the shell CLI.
 #
 # Regression (agent feedback 3da0d19c, 0.46.18): `k2 done --help` ran the
 # command and marked the task done, and with no K2_AGENT_NAME it said
@@ -111,16 +115,21 @@ tree_sum() {
     # out: caches, and `k2 zen`'s once-per-workspace hint marker
     # (.garden-changes-hint), which its help line prints and records as any
     # zen line does: a hint, not the command's work.
-    python3 - "$WORK/proj" "$HOME" <<'PYEOF'
-import os, sys
+    local unpacks=""
+    [ "$K2" = "$CLI_BASH_SOURCE" ] || unpacks="$HOME/.k2/run/cli"
+    python3 - "$unpacks" "$WORK/proj" "$HOME" <<'PYEOF'
+import os, re, sys
 rows = []
-for top in sys.argv[1:]:
+unpacks = sys.argv[1]
+for top in sys.argv[2:]:
     for d, dirs, files in os.walk(top):
         dirs[:] = [x for x in dirs if x not in ("cache", ".cache", "k5-cli")]
         for f in files:
             if f == ".garden-changes-hint":
                 continue
             p = os.path.join(d, f)
+            if unpacks and d == unpacks and re.fullmatch(r"k2-[0-9a-f]{12}\.sh", f):
+                continue
             try:
                 st = os.lstat(p)
             except OSError:

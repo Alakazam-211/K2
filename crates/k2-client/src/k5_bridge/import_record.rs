@@ -349,7 +349,7 @@ pub fn read(k5_home: &Path) -> Result<Option<ImportRecord>, String> {
 }
 
 fn read_at(p: &Path) -> Result<Option<ImportRecord>, String> {
-    match std::fs::symlink_metadata(&p) {
+    match std::fs::symlink_metadata(p) {
         Ok(m) if m.is_file() && m.len() <= 1 << 20 => {}
         Ok(_) => return Err(format!("{} isn't a record", p.display())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),

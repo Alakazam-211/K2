@@ -445,7 +445,7 @@ describe('Agent tab: the drawer look (the Files drawer is the bar)', () => {
     }
     expect(screen.queryByText('Agent Name')).toBeNull()
     // The field keeps its full name for assistive tech.
-    await waitFor(() => expect((screen.getByLabelText('Agent Name') as HTMLInputElement).value).toBe('Cortana'))
+    await waitFor(() => expect((screen.getByLabelText('Agent Name') as HTMLInputElement).value).toBe('Corvina'))
   })
 
   it('More in Settings draws the shared keyboard focus ring', () => {

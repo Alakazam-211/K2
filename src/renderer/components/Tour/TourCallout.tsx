@@ -340,7 +340,7 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
       data-tour-footer={compact ? undefined : calloutFooterStacked(capWidth) ? 'stacked' : 'row'}
       data-tour-compact={compact ? '' : undefined}
       className={cx(
-        'group/tour fixed border border-[var(--color-border)] bg-[var(--color-bg)] shadow-lg outline-none',
+        'group/tour fixed border border-[var(--color-border)] bg-[var(--color-bg)] [box-shadow:var(--shadow-3)] outline-none',
         compact && 'flex items-center gap-3 whitespace-nowrap',
       )}
       style={{

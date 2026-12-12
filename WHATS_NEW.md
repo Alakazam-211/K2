@@ -73,7 +73,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 ### Experimental features
 These are off until you turn them on.
 - **Sessions in the Thread (experimental).** See all of a workspace's agent sessions inside its Chat tab, instead of as tabs along the top: the agent's Primary chat, its sidecars and the rest, with a dot on the ones that need you. Choose one to show it in the Chat tab, and **Back to Primary** shows the agent's Primary chat again. You can still open a session as its own tab. Turn it on in Workspace settings → **Sessions in the Thread**. It changes that workspace for everyone on the server.
-- **Guided tours (Beta).** Short tours that show you around by doing. Turn them on in Settings → Getting started.
+- **Guided tours (experimental).** Short tours that show you around by doing. Turn them on in Settings → Getting started.
 
 ### Security
 - **Email:** a crafted sender name or address could slip hidden text into the headers of a reply draft, and a very large email sent with an attachment could keep the server busy for a long time. Both are fixed.

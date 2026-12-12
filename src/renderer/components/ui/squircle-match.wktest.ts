@@ -125,6 +125,8 @@ const BUTTONS: [string, Record<string, unknown>, string][] = [
   ['h30', { className: 'h-[30px] text-[13px]' }, LABEL],
   ['h34', { className: 'h-[34px]' }, LABEL],
   ['min8', { size: 'md', className: 'min-h-8' }, LABEL],
+  // Taller than its minimum: its own padding counts, not the small size's.
+  ['min8-tall', { size: 'md', className: 'min-h-8 text-[16px]' }, LABEL],
   ['square', { className: 'h-8 w-8 p-0!' }, '+'],
 ]
 const wrap = { whiteSpace: 'normal', width: 150 }

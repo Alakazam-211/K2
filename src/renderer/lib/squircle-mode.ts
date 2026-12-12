@@ -96,7 +96,7 @@ export function stylePlainCorners(style: StyleMeta, pick: (choice: StyleChoiceMe
  *  fallback's rules may apply. */
 export function stampSquircleMode(plainCorners: boolean, ready: boolean = SQUIRCLE_FALLBACK_READY): void {
   if (typeof document === 'undefined') return
-  if (ready) document.documentElement.setAttribute('data-squircle-ready', '')
+  document.documentElement.toggleAttribute('data-squircle-ready', ready)
   document.documentElement.setAttribute('data-squircle', squircleMode(squircleEngine(), plainCorners))
 }
 

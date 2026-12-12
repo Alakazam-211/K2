@@ -201,6 +201,9 @@ describe('<html data-squircle-ready>', () => {
     expect(html.hasAttribute('data-squircle-ready')).toBe(false)
     ;(squircle.stampSquircleMode as (plain: boolean, ready?: boolean) => void)(false, true)
     expect(html.hasAttribute('data-squircle-ready')).toBe(true)
+    // Not ready takes it away again, so nothing left over can turn the rules on.
+    squircle.stampSquircleMode(false)
+    expect(html.hasAttribute('data-squircle-ready')).toBe(false)
   })
 
   it('guard: Round is off, so no rule matches, ready or not', () => {
@@ -296,6 +299,7 @@ describe('fully round shapes', () => {
     for (const [size, [py, spacing]] of Object.entries(pads)) {
       expect([size, new RegExp(`${size}: '[^']*\\b${py.replace('.', '\\.')}'`).test(button)]).toEqual([size, true])
       expect(body(`[data-k2-button="${size}"]`)).toContain(`--k2-match-h: calc(1lh + var(--spacing) * ${spacing} + 2px)`)
+      expect(body(`[data-k2-button="${size}"][class~="min-h-8"]`)).toContain(`max(calc(1lh + var(--spacing) * ${spacing} + 2px), calc(var(--spacing) * 8))`)
     }
   })
 })

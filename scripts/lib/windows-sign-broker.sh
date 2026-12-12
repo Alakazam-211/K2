@@ -27,6 +27,11 @@
 #   K2_WIN_SIGN_POLL_SECS   default 2
 #   K2_WIN_SIGN_CMD         tests only (release.sh refuses it): run instead of
 #                           the signer, as: <cmd> <role> <version> <name> < in > out
+#   K2_WIN_SIGN_HOLD        a file release.sh keeps while its pre-flight gates still
+#                           run (the Windows build starts before they end, 0.47.5).
+#                           While it exists nothing is fetched or signed (the box's
+#                           request waits, up to its 900 s); "failed" in it refuses
+#                           the build. Gone: the gates passed, sign as asked.
 
 _k2wsb_log() { printf '[sign-broker] %s\n' "$*" >&2; }
 
@@ -167,13 +172,39 @@ k2wsb_one() {
     _k2wsb_log "$name signed and sent back"
 }
 
+# K2_WIN_SIGN_HOLD: 0 = sign as asked (no hold, or the gates passed); 1 = hold
+# (the gates still run); 2 = the gates failed, sign nothing.
+_k2wsb_hold_state() {
+    [ -n "${K2_WIN_SIGN_HOLD:-}" ] && [ -e "$K2_WIN_SIGN_HOLD" ] || return 0
+    [ "$(cat "$K2_WIN_SIGN_HOLD" 2>/dev/null)" = failed ] && return 2
+    return 1
+}
+
 # Poll until <stop-file> exists. On a refusal, write <fail-file> and return 1.
 # A box that can't be reached for a while is reported, not fatal: the build's own
 # ssh decides whether the box is gone.
 k2wsb_loop() {
-    local version="$1" stop="$2" fail_file="$3" poll="${K2_WIN_SIGN_POLL_SECS:-2}" work list req missed=0
+    local version="$1" stop="$2" fail_file="$3" poll="${K2_WIN_SIGN_POLL_SECS:-2}" work list req missed=0 hold held=0
     work="$(mktemp -d "${TMPDIR:-/tmp}/k2-win-broker.XXXXXX")" || return 1
     while [ ! -e "$stop" ]; do
+        hold=0
+        _k2wsb_hold_state || hold=$?
+        if [ "$hold" = 2 ]; then
+            printf '%s\n' "the release's pre-flight gates failed: nothing is signed for this build" >> "$fail_file"
+            _k2wsb_log "REFUSED: the release's pre-flight gates failed; nothing is signed"
+            rm -rf "$work"
+            return 1
+        fi
+        if [ "$hold" = 1 ]; then
+            [ "$held" = 1 ] || _k2wsb_log "holding: nothing is signed until the release's pre-flight gates pass"
+            held=1
+            sleep "$poll"
+            continue
+        fi
+        if [ "$held" = 1 ]; then
+            _k2wsb_log "the release's pre-flight gates passed: signing as the box asks"
+            held=0
+        fi
         if list="$(k2wsb_box_list)"; then
             missed=0
             for req in $list; do

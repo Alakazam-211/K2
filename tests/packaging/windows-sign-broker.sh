@@ -149,6 +149,32 @@ wait
 rm -f "$tmp/box-down"
 [ "$LRC" = 0 ] && grep -q "can't list the box's outbox" "$tmp/loop.err" && pass "a box that can't be reached is reported and not fatal: the build's own ssh decides" || fail "box down" "rc $LRC: $(cat "$tmp/loop.err")"
 
+echo "== the gates hold (K2_WIN_SIGN_HOLD: the Windows build starts before release.sh's gates end) =="
+# Pending: nothing is fetched or signed while the hold file is there; once it
+# goes (the gates passed), the waiting request is signed.
+rm -rf "$BOX/outbox" "$BOX/inbox"; mkdir -p "$BOX/outbox" "$BOX/inbox"
+: > "$SIGNER_LOG"; rm -f "$tmp/fetched"
+printf 'A' > "$BOX/outbox/${ID}__k2.exe.req"
+echo pending > "$tmp/hold"
+export K2_WIN_SIGN_HOLD="$tmp/hold"
+( sleep 2; [ ! -s "$SIGNER_LOG" ] && [ ! -e "$tmp/fetched" ] && touch "$tmp/held-ok"; rm -f "$tmp/hold"; sleep 2; touch "$tmp/stop" ) &
+loop_with
+wait
+[ -e "$tmp/held-ok" ] && pass "hold: nothing fetched or signed while the gates run" || fail "hold" "signer: $(cat "$SIGNER_LOG"); fetched: $(cat "$tmp/fetched" 2>/dev/null)"
+[ "$LRC" = 0 ] && [ -s "$BOX/inbox/$ID.signed" ] && grep -qF "gates passed" "$tmp/loop.err" \
+    && pass "hold released: the waiting request is signed" || fail "hold release" "rc $LRC: $(ls "$BOX/inbox"); $(cat "$tmp/loop.err")"
+rm -f "$tmp/held-ok"
+# Failed: the loop refuses with the reason on file and signs nothing.
+rm -rf "$BOX/outbox" "$BOX/inbox"; mkdir -p "$BOX/outbox" "$BOX/inbox"
+: > "$SIGNER_LOG"
+printf 'A' > "$BOX/outbox/${ID}__k2.exe.req"
+echo failed > "$tmp/hold"
+loop_with
+[ "$LRC" = 1 ] && grep -qF "pre-flight gates failed" "$tmp/fail" && [ ! -s "$SIGNER_LOG" ] && [ -z "$(ls "$BOX/inbox")" ] \
+    && pass "gates failed: the loop stops with exit 1, the reason on file, nothing signed" || fail "hold failed" "rc $LRC: $(cat "$tmp/fail" 2>/dev/null); signer: $(cat "$SIGNER_LOG")"
+rm -f "$tmp/hold"
+unset K2_WIN_SIGN_HOLD
+
 echo "== the release wiring =="
 NB="$ROOT/scripts/windows-nsis-build.sh"
 PS="$ROOT/scripts/windows/build-nsis-release.ps1"

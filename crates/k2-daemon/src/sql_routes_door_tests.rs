@@ -27,20 +27,29 @@ fn production_sources() -> Vec<(String, String)> {
         }
     }
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let sql_src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../k2-sql/src");
     let mut files = Vec::new();
     walk(&src, &mut files);
-    assert!(files.len() > 100, "found the daemon's source: {}", files.len());
+    let daemon_len = files.len();
+    assert!(daemon_len > 100, "found the daemon's source: {}", daemon_len);
+    walk(&sql_src, &mut files);
     files
         .into_iter()
-        .filter(|p| {
+        .enumerate()
+        .filter(|(_, p)| {
             let name = p.file_name().expect("name").to_string_lossy();
             !name.ends_with("_tests.rs") && !name.contains("real_pg") && name != "test_support.rs"
         })
-        .map(|p| {
+        .map(|(idx, p)| {
             let text = std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()));
             let cut = text.lines().position(|l| l.trim_start() == "mod tests {").unwrap_or(usize::MAX);
             let kept: Vec<&str> = text.lines().take(cut).collect();
-            (p.strip_prefix(&src).expect("under src").to_string_lossy().replace('\\', "/"), kept.join("\n"))
+            let rel = if idx < daemon_len {
+                p.strip_prefix(&src).expect("under src").to_string_lossy().replace('\\', "/")
+            } else {
+                format!("k2-sql/{}", p.strip_prefix(&sql_src).expect("under k2-sql/src").to_string_lossy().replace('\\', "/"))
+            };
+            (rel, kept.join("\n"))
         })
         .collect()
 }
@@ -69,9 +78,9 @@ fn every_door_to_a_database_grant_or_revoke_records_the_person() {
         }
     }
     let expected: BTreeMap<(String, &str), usize> = [
-        // The handlers themselves.
-        ("sql/routes.rs", "ops::grant_access("),
-        ("sql/routes.rs", "ops::revoke_access("),
+        // The handlers themselves (extracted to crates/k2-sql).
+        ("k2-sql/routes.rs", "ops::grant_access("),
+        ("k2-sql/routes.rs", "ops::revoke_access("),
         // `dispatch_post`, which only `dispatch_post_as` calls (below).
         ("sql_routes.rs", "routes::handle_grant("),
         ("sql_routes.rs", "routes::handle_revoke("),

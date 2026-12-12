@@ -30,12 +30,12 @@
 5838 src/renderer/kessel-term/TerminalPane.tsx
 5703 crates/k2-daemon/src/overlay_routes.rs
 5182 src/renderer/components/Settings/sections/ProjectsSection.tsx
-4593 crates/k2-daemon/src/sql/ops.rs
+4593 crates/k2-sql/src/ops.rs
 4901 crates/k2-daemon/src/project_group_routes.rs
 4787 crates/k2-daemon/src/compute_routes.rs
 4358 crates/k2-daemon/src/skin_routes.rs
 5326 crates/k2-vault/src/vault.rs
-4490 crates/k2-daemon/src/sql/mod.rs
+4462 crates/k2-sql/src/lib.rs
 4458 crates/k2-daemon/src/feedback_routes.rs
 4275 crates/k2-root-proto/src/sew.rs
 4219 crates/k2-core/src/chat_history.rs

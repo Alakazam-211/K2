@@ -121,19 +121,19 @@ ALLOWLIST=(
   "mail::sieve_lockdown_live::live_sieve_lockdown_probe" # root on a throwaway mail box (installs and wipes Stalwart)
   "owner_reset_door::tests::root_rows_the_socket_admits_root_and_refuses_the_daemon_unit" # root on a throwaway box: the owner reset socket's root rows
   "routes::route_policy::tests::dump_routes" # a tool: writes the route table to K2_ROUTES_DUMP
-  "sql::import_supabase::real_pg::real_pg_import_supabase_end_to_end" # REALPG_IMPORT=1 and Postgres 17 binaries (it makes its own two servers)
+  "import_supabase::real_pg::real_pg_import_supabase_end_to_end" # REALPG_IMPORT=1 and Postgres 17 binaries (it makes its own two servers)
   "sql::import_supabase::trial_real_pg::real_pg_reference_app_trial_end_to_end" # REALPG_TRIAL=1 and Postgres 17 binaries (it makes its own server)
-  "sql::ops::migrate_ci::real_pg::real_pg_ci_migrations_settle_deferred_work_before_the_check" # REALPG_CIMIGRATE=1 and Postgres binaries (it makes its own server; a Linux compute job)
-  "sql::ops::one_query::real_pg::real_pg_database_changes_run_as_one_query" # REALPG_ONEQUERY=1 and Postgres binaries (it makes its own server)
-  "sql::pgmove::real_move::real_move_16_to_17_rollback_forget_and_refusals" # REALMOVE=1 on a throwaway systemd box where this binary is the daemon
-  "sql::tests::real_pg::real_pg_guest_doors_smoke" # a throwaway Postgres 16; run below when K2_GATE_REALPG_* is set
-  "sql::tests::real_pg::real_pg_search_path_pin_holds" # a throwaway Postgres 16; run below when K2_GATE_REALPG_* is set
-  "sql::tests::real_pg_guest_principal::real_pg_guest_principal_stays_locked" # REALPG_GUESTP=1 and Postgres binaries (it makes its own server; scripts/test/supa-compat-drills.sh runs it)
-  "sql::tests::real_pg_lock::real_pg_principal_lock_owner_and_boot_pass" # REALPG_LOCK=1 and Postgres binaries (it makes its own server)
-  "sql::tests::real_pg_server_role::real_pg_principal_helpers_are_the_server_logins" # REALPG_SRVROLE=1 and Postgres binaries (it makes its own server; scripts/test/supa-compat-drills.sh runs it)
-  "sql::tests::real_pg_majors::real_pg_majors_side_by_side" # REALPG_MAJORS=1 in a throwaway container with Postgres 16 and 17
-  "sql::tests::real_pg_named::real_pg_named_cluster_beside_a_hand_made_one" # REALPG_NAMED=1 and Postgres 17 binaries (it makes its own server)
-  "sql::tests::real_pg_query_errors::real_pg_query_errors_and_row_cap" # REALPG_QERR=1 and Postgres binaries (it makes its own server)
+  "ops::migrate_ci::real_pg::real_pg_ci_migrations_settle_deferred_work_before_the_check" # REALPG_CIMIGRATE=1 and Postgres binaries (it makes its own server; a Linux compute job)
+  "ops::one_query::real_pg::real_pg_database_changes_run_as_one_query" # REALPG_ONEQUERY=1 and Postgres binaries (it makes its own server)
+  "pgmove::real_move::real_move_16_to_17_rollback_forget_and_refusals" # REALMOVE=1 on a throwaway systemd box where this binary is the daemon
+  "tests::real_pg::real_pg_guest_doors_smoke" # a throwaway Postgres 16; run below when K2_GATE_REALPG_* is set
+  "tests::real_pg::real_pg_search_path_pin_holds" # a throwaway Postgres 16; run below when K2_GATE_REALPG_* is set
+  "tests::real_pg_guest_principal::real_pg_guest_principal_stays_locked" # REALPG_GUESTP=1 and Postgres binaries (it makes its own server; scripts/test/supa-compat-drills.sh runs it)
+  "tests::real_pg_lock::real_pg_principal_lock_owner_and_boot_pass" # REALPG_LOCK=1 and Postgres binaries (it makes its own server)
+  "tests::real_pg_server_role::real_pg_principal_helpers_are_the_server_logins" # REALPG_SRVROLE=1 and Postgres binaries (it makes its own server; scripts/test/supa-compat-drills.sh runs it)
+  "tests::real_pg_majors::real_pg_majors_side_by_side" # REALPG_MAJORS=1 in a throwaway container with Postgres 16 and 17
+  "tests::real_pg_named::real_pg_named_cluster_beside_a_hand_made_one" # REALPG_NAMED=1 and Postgres 17 binaries (it makes its own server)
+  "tests::real_pg_query_errors::real_pg_query_errors_and_row_cap" # REALPG_QERR=1 and Postgres binaries (it makes its own server)
   "test_pg::string_setting_real_pg::real_pg_standard_strings_stay_on_for_k2" # REALPG_STRINGS=1 and Postgres binaries (it makes its own server)
   "vault::server_refs::tests::env_read_child_sleeps" # child process for the env-read tests
   "vault::ssh_agent::live_tests::live_openssh_tools_use_the_agent_socket" # OpenSSH 8.9+ with sshd, run by hand
@@ -269,6 +269,11 @@ if ! clean_cargo "$LOGS/k2-core.log" test -p k2-core --no-fail-fast "${THREAD_AR
   STATUS=1
 fi
 echo "gate: k2-core done (exit $([ $STATUS -eq 0 ] && echo 0 || echo non-zero so far), free $(avail_gb "$WORK")G)"
+echo "gate: cargo test -p k2-sql --no-fail-fast"
+if ! clean_cargo "$LOGS/k2-sql.log" test -p k2-sql --no-fail-fast "${THREAD_ARGS[@]}"; then
+  STATUS=1
+fi
+echo "gate: k2-sql done (exit $([ $STATUS -eq 0 ] && echo 0 || echo non-zero so far), free $(avail_gb "$WORK")G)"
 echo "gate: cargo test -p k2-daemon --lib --bins --no-fail-fast"
 if ! clean_cargo "$LOGS/k2-daemon.log" test -p k2-daemon --lib --bins --no-fail-fast "${THREAD_ARGS[@]}"; then
   STATUS=1
@@ -307,10 +312,10 @@ fi
 if [ $REALPG_SET -eq 3 ]; then
   echo "gate: real-Postgres smoke on 127.0.0.1:$K2_GATE_REALPG_PORT"
   EXTRA_ENV=(REALPG_PORT="$K2_GATE_REALPG_PORT" REALPG_SOCK="$K2_GATE_REALPG_SOCK" REALPG_BIN="$K2_GATE_REALPG_BIN")
-  if ! clean_cargo "$LOGS/realpg.log" test -p k2-daemon --lib -- --ignored --exact sql::tests::real_pg::real_pg_guest_doors_smoke; then
+  if ! clean_cargo "$LOGS/realpg.log" test -p k2-sql --lib -- --ignored --exact tests::real_pg::real_pg_guest_doors_smoke; then
     STATUS=1
   fi
-  if ! clean_cargo "$LOGS/realpg-searchpath.log" test -p k2-daemon --lib -- --ignored --exact sql::tests::real_pg::real_pg_search_path_pin_holds; then
+  if ! clean_cargo "$LOGS/realpg-searchpath.log" test -p k2-sql --lib -- --ignored --exact tests::real_pg::real_pg_search_path_pin_holds; then
     STATUS=1
   fi
   EXTRA_ENV=()

@@ -21,8 +21,29 @@ use std::sync::Mutex;
 
 /// RAII temp `$HOME` holding the shared env lock (see
 /// [`k2_core::test_env::TempHome`]): `.k2/` pre-created, prod-isolation
-/// checked, previous HOME restored and the dir removed on drop.
-pub(crate) type TempHome = k2_core::test_env::TempHome;
+/// checked, previous HOME restored and the dir removed on drop. Also
+/// installs the daemon's [`k2_sql::host::SqlHost`] so every daemon test
+/// shares the daemon's vault and caller context with `k2-sql`.
+pub(crate) struct TempHome(k2_core::test_env::TempHome);
+
+impl TempHome {
+    pub(crate) fn new() -> Self {
+        crate::sql::init_host();
+        Self(k2_core::test_env::TempHome::new())
+    }
+
+    pub(crate) fn short() -> Self {
+        crate::sql::init_host();
+        Self(k2_core::test_env::TempHome::short())
+    }
+}
+
+impl std::ops::Deref for TempHome {
+    type Target = k2_core::test_env::TempHome;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
 
 /// Synchronous closure form of [`TempHome`].
 pub(crate) fn with_temp_home<F: FnOnce()>(f: F) {
@@ -55,6 +76,7 @@ impl Drop for Scratch {
 /// set their own (deliberately SHORT) `$HOME` through
 /// `k2_core::test_env::EnvVar`, or only need `$HOME` to stay put.
 pub(crate) fn lock_home() -> k2_core::test_env::EnvLock {
+    crate::sql::init_host();
     k2_core::test_env::lock()
 }
 

@@ -4,8 +4,7 @@
 //! the `/cli/db/upgrade` route (gated by PG-A's `versions_access::decide`,
 //! GET included); boot recovery before any new move.
 
-use std::collections::{HashMap, HashSet};
-use std::sync::Mutex;
+use std::collections::HashMap;
 
 use serde_json::{json, Value};
 
@@ -23,53 +22,8 @@ use k2_core::{cli_name, product_name};
 
 // ── the guest-door pause and the per-database move lock ─────────────────
 
-#[derive(Default)]
-struct Maint {
-    /// Workspaces whose guest doors answer 503 (§6.2 step 3).
-    doors: HashSet<String>,
-    /// Databases moving: K2's own superuser paths (rotate, grant, revoke,
-    /// drop, bind, migrate, the boot seal) refuse them (review #2 F8).
-    dbs: HashSet<String>,
-}
-
-static MAINTENANCE: Mutex<Option<Maint>> = Mutex::new(None);
-
-fn maint() -> std::sync::MutexGuard<'static, Option<Maint>> {
-    MAINTENANCE.lock().unwrap_or_else(|p| p.into_inner())
-}
-
-/// The guest doors (query, rows) of a workspace whose database is moving
-/// answer `503 db_maintenance` (retry after the pause).
-pub fn maintenance_response(project_id: &str) -> Option<CliResponse> {
-    let on = maint().as_ref().is_some_and(|m| m.doors.contains(project_id));
-    on.then(|| CliResponse {
-        status: "503 Service Unavailable",
-        content_type: "application/json",
-        body: json!({
-            "error": "db_maintenance",
-            "hint": "this workspace's database is moving to a newer Postgres; retry in a minute",
-            "retryAfter": 60,
-        })
-        .to_string(),
-    })
-}
-
-/// Is this database in a move or rollback right now (F8)?
-pub fn moving(db: &str) -> bool {
-    maint().as_ref().is_some_and(|m| m.dbs.contains(db))
-}
-
-fn set_maintenance(project_id: &str, db: &str, on: bool) {
-    let mut g = maint();
-    let m = g.get_or_insert_with(Maint::default);
-    if on {
-        m.doors.insert(project_id.to_string());
-        m.dbs.insert(db.to_string());
-    } else {
-        m.doors.remove(project_id);
-        m.dbs.remove(db);
-    }
-}
+pub use super::maint::{maintenance_response, moving, sidecar_refusal};
+use super::maint::set_maintenance;
 
 // ── the env ─────────────────────────────────────────────────────────────
 
@@ -468,49 +422,6 @@ fn ok(v: Value) -> CliResponse {
     CliResponse::ok_json(v.to_string())
 }
 
-/// What a move, rollback, forget-old or check meets when the Postgres
-/// sidecar isn't running (`sql_server.status`): `(status, code, hint)`,
-/// or `None` when it runs. Every answer names the one command that
-/// helps; `pending` (a move the last daemon left open) is said too,
-/// since it is finished or undone first once Postgres runs. `k2 db
-/// status` shows the same answer (`upgradeBlocked`).
-pub fn sidecar_refusal(state: Option<&str>, detail: Option<&str>, pending: &[String]) -> Option<(u16, &'static str, String)> {
-    let detail = detail.map(str::trim).filter(|d| !d.is_empty());
-    let why = detail.map(|d| format!(" ({d})")).unwrap_or_default();
-    let then = if pending.is_empty() {
-        String::new()
-    } else {
-        format!(
-            "; once it runs, {PRODUCT_NAME} first finishes or undoes the move of {} the last daemon was in",
-            pending.join(", ")
-        )
-    };
-    let (code, hint) = match state {
-        Some("running") => return None,
-        None | Some("not-installed") => (
-            "postgres_not_enabled",
-            concat!("Postgres isn't enabled on this server: `", cli_name!(), " db enable` (the owner or an Admin) first").to_string(),
-        ),
-        Some("stopped") | Some("disabled") => (
-            "postgres_stopped",
-            format!("Postgres is stopped{why}: start it with `{CLI_NAME} db enable` (the owner or an Admin), then run this again{then}"),
-        ),
-        Some("installing") => (
-            "postgres_starting",
-            format!("Postgres is being enabled right now: run this again when `{CLI_NAME} db status` says running{then}"),
-        ),
-        Some("degraded") => (
-            "postgres_unhealthy",
-            format!("Postgres is up but doesn't answer{why}: `{CLI_NAME} db doctor` shows why; run this again when `{CLI_NAME} db status --health` says running{then}"),
-        ),
-        Some(other) => (
-            "postgres_unhealthy",
-            format!("Postgres is {other}{why}: fix it, then `{CLI_NAME} db enable` (the owner or an Admin) and run this again{then}"),
-        ),
-    };
-    Some((409, code, hint))
-}
-
 /// The `409 recovering` hint: which move, for how long, and that it ends.
 pub fn recovering_hint(pending: &[String], since: Option<i64>, now: i64) -> String {
     let what = if pending.is_empty() { "a move".to_string() } else { format!("the move of {}", pending.join(", ")) };
@@ -633,11 +544,12 @@ fn recent_attempt(db: &str, now: i64) -> Option<i64> {
 /// the agent's switch (review #2 F11). An unknown session is sandboxed
 /// (fail closed, F10).
 pub fn classify(who: &crate::caller_who::Who, local: bool) -> Who {
+    crate::sql::init_host();
     use crate::caller_who::Who as C;
     match who {
         C::Shell { .. } => Who::Other,
         C::Agent { session_id, .. } if !session_known(session_id) => Who::Other,
-        _ => Who::from_compute(who, local),
+        _ => versions_access::from_compute(who, local),
     }
 }
 
@@ -650,6 +562,7 @@ fn session_known(session_id: &str) -> bool {
 
 /// `GET|POST /cli/db/upgrade`.
 pub fn handle(who: Who, is_post: bool, body: &[u8], params: &HashMap<String, String>) -> CliResponse {
+    crate::sql::init_host();
     if !is_post {
         return handle_get(&who, params.get("db").map(String::as_str));
     }
@@ -740,7 +653,7 @@ pub fn handle(who: Who, is_post: bool, body: &[u8], params: &HashMap<String, Str
         }
     }
     let opts = MoveOpts { to: Some(to), actor: label.clone(), now: req.now, allow_adopted: req.allow_adopted, helper_ok: helper_ok() };
-    let helper = crate::root_helper::RealDoor;
+    let helper = crate::sql::daemon_real_door();
     let live_act = matches!(req.act, Act::Live | Act::Switch | Act::Abort) || (req.act == Act::Check && req.live);
     if live_act {
         if dbs.len() != 1 {
@@ -775,7 +688,7 @@ pub fn handle(who: Who, is_post: bool, body: &[u8], params: &HashMap<String, Str
     let live_opts = super::dual::LiveOpts { base: opts.clone(), replica_identity_full: req.replica_identity_full, dual_ok };
     match req.act {
         Act::Check if req.live => {
-            let ops = super::helper_ops::HelperOps { door: &helper };
+            let ops = super::helper_ops::HelperOps { door: helper };
             let env = K2Env { actor: label };
             let db = dbs[0].0.clone();
             let r = env.record(&db).and_then(|rec| super::dual::check_live(&ops, &env, &super::dual_k2::K2Store, &rec, &live_opts));
@@ -794,8 +707,8 @@ pub fn handle(who: Who, is_post: bool, body: &[u8], params: &HashMap<String, Str
                 Ok(b) => b,
                 Err(e) => return err(409, worker::refusal_code(&e), e),
             };
-            let ops = super::helper_ops::HelperOps { door: &helper };
-            let dops = super::dual_k2::HelperDualOps { door: &helper };
+            let ops = super::helper_ops::HelperOps { door: helper };
+            let dops = super::dual_k2::HelperDualOps { door: helper };
             let env = K2Env { actor: label };
             match super::dual::start(&ops, &dops, &env, &super::dual_k2::K2Store, &db, &live_opts) {
                 Ok(run) => ok(json!({"live": run.json(), "poll": format!("GET /cli/db/upgrade?db={db}")})),
@@ -810,7 +723,7 @@ pub fn handle(who: Who, is_post: bool, body: &[u8], params: &HashMap<String, Str
             };
             // Refused before anything changes: the run, its lag, re-hosts.
             {
-                let dops = super::dual_k2::HelperDualOps { door: &helper };
+                let dops = super::dual_k2::HelperDualOps { door: helper };
                 let env = K2Env { actor: label.clone() };
                 if let Err(e) = super::dual::switch_ready(&dops, &env, &super::dual_k2::K2Store, &db) {
                     return err(409, e.split(':').next().unwrap_or("refused"), e.clone());
@@ -820,9 +733,9 @@ pub fn handle(who: Who, is_post: bool, body: &[u8], params: &HashMap<String, Str
             let db2 = db.clone();
             let spawned = std::thread::Builder::new().name("db-live-switch".into()).spawn(move || {
                 let _busy = busy;
-                let door = crate::root_helper::RealDoor;
-                let ops = super::helper_ops::HelperOps { door: &door };
-                let dops = super::dual_k2::HelperDualOps { door: &door };
+                let door = crate::sql::daemon_real_door();
+                let ops = super::helper_ops::HelperOps { door };
+                let dops = super::dual_k2::HelperDualOps { door };
                 let env = K2Env { actor: so.actor.clone() };
                 match super::dual::switch(&ops, &dops, &env, &super::dual_k2::K2Store, &db2, &so) {
                     Ok((p, run)) => {
@@ -849,14 +762,14 @@ pub fn handle(who: Who, is_post: bool, body: &[u8], params: &HashMap<String, Str
             if run.state == super::dual::RunState::Switching {
                 return err(409, "switching", format!("{db} is switching right now; it ends by itself ({CLI_NAME} db upgrade {db})"));
             }
-            let ops = super::helper_ops::HelperOps { door: &helper };
-            let dops = super::dual_k2::HelperDualOps { door: &helper };
+            let ops = super::helper_ops::HelperOps { door: helper };
+            let dops = super::dual_k2::HelperDualOps { door: helper };
             let env = K2Env { actor: label.clone() };
             let r = super::dual::abort_run(&ops, &dops, &env, &super::dual_k2::K2Store, run, &format!("aborted by {label}"), false);
             ok(json!({"live": r.json()}))
         }
         Act::Check => {
-            let ops = super::helper_ops::HelperOps { door: &helper };
+            let ops = super::helper_ops::HelperOps { door: helper };
             let env = K2Env { actor: label };
             let mut reports = Vec::new();
             for (db, _) in &dbs {
@@ -877,8 +790,8 @@ pub fn handle(who: Who, is_post: bool, body: &[u8], params: &HashMap<String, Str
             let started = names.clone();
             let spawned = std::thread::Builder::new().name("db-upgrade".into()).spawn(move || {
                 let _busy = busy;
-                let door = crate::root_helper::RealDoor;
-                let ops = super::helper_ops::HelperOps { door: &door };
+                let door = crate::sql::daemon_real_door();
+                let ops = super::helper_ops::HelperOps { door };
                 let env = K2Env { actor: opts.actor.clone() };
                 // --all: one database at a time, stop at the first failure.
                 for db in names {
@@ -907,7 +820,7 @@ pub fn handle(who: Who, is_post: bool, body: &[u8], params: &HashMap<String, Str
                 Ok(b) => b,
                 Err(e) => return err(409, worker::refusal_code(&e), e),
             };
-            let ops = super::helper_ops::HelperOps { door: &helper };
+            let ops = super::helper_ops::HelperOps { door: helper };
             let env = K2Env { actor: label.clone() };
             let owner = matches!(who, Who::Owner);
             match rollback(&ops, &env, &db, &RollbackOpts { actor: label, yes: req.yes, now: req.now, owner }) {
@@ -929,7 +842,7 @@ pub fn handle(who: Who, is_post: bool, body: &[u8], params: &HashMap<String, Str
                 Ok(b) => b,
                 Err(e) => return err(409, worker::refusal_code(&e), e),
             };
-            let ops = super::helper_ops::HelperOps { door: &helper };
+            let ops = super::helper_ops::HelperOps { door: helper };
             let env = K2Env { actor: label.clone() };
             let owner = matches!(who, Who::Owner);
             match forget_old(&ops, &env, &db, &ForgetOpts { actor: label, owner, force_now: req.force_now }) {
@@ -973,9 +886,9 @@ fn prepare_live_route(who: &Who, req: &UpgradeRequest, label: String) -> CliResp
         Ok(b) => b,
         Err(e) => return err(409, worker::refusal_code(&e), e),
     };
-    let door = crate::root_helper::RealDoor;
-    let ops = super::helper_ops::HelperOps { door: &door };
-    let dops = super::dual_k2::HelperDualOps { door: &door };
+    let door = crate::sql::daemon_real_door();
+    let ops = super::helper_ops::HelperOps { door };
+    let dops = super::dual_k2::HelperDualOps { door };
     let env = K2Env { actor: label };
     let notice = |major: Major, text: &str| {
         for path in workspaces_on_major(major) {
@@ -1072,8 +985,8 @@ pub fn status(db: Option<&str>, project: Option<&str>, owner: bool) -> CliRespon
     // PA40: which clusters a live move can start from (Settings' "Prepare
     // for live moves"): the owner and Admins, without a db (no poll cost).
     let wal_levels: Option<Vec<Value>> = (project.is_none() && db.is_none() && postgres.as_deref() == Some("running")).then(|| {
-        let door = crate::root_helper::RealDoor;
-        let ops = super::helper_ops::HelperOps { door: &door };
+        let door = crate::sql::daemon_real_door();
+        let ops = super::helper_ops::HelperOps { door };
         cluster::list()
             .into_iter()
             .filter(|c| c.role == "k2" || c.role == "adopted")
@@ -1177,8 +1090,8 @@ pub(crate) fn boot_recovery_with(open: Vec<MoveProgress>, s: &BootSteps<'_>) {
 
 /// Each open move, one at a time under the worker (never skipped).
 fn recover_open(open: Vec<MoveProgress>) {
-    let door = crate::root_helper::RealDoor;
-    let ops = super::helper_ops::HelperOps { door: &door };
+    let door = crate::sql::daemon_real_door();
+    let ops = super::helper_ops::HelperOps { door };
     for p in open {
         let busy = loop {
             match worker::begin_recovery(&p.db) {
@@ -1190,7 +1103,7 @@ fn recover_open(open: Vec<MoveProgress>) {
         let db = p.db.clone();
         // A live cut-over (PA36): its own recovery, which knows the run.
         let done = if p.method == "dual" {
-            let dops = super::dual_k2::HelperDualOps { door: &door };
+            let dops = super::dual_k2::HelperDualOps { door };
             super::dual::recover_switch(&ops, &dops, &env, &super::dual_k2::K2Store, p)
         } else {
             recover(&ops, &env, p)
@@ -1210,8 +1123,8 @@ fn sweep_now() {
             Err(_) => std::thread::sleep(std::time::Duration::from_secs(5)),
         }
     };
-    let door = crate::root_helper::RealDoor;
-    let ops = super::helper_ops::HelperOps { door: &door };
+    let door = crate::sql::daemon_real_door();
+    let ops = super::helper_ops::HelperOps { door };
     for d in sweep_rollback_copies(&ops, now_secs()) {
         eprintln!("[db] upgrade: dropped the rollback copy {d} (past 14 days)");
     }
@@ -1238,7 +1151,7 @@ pub fn spawn_boot_recovery() {
     });
     // PA29/PA35/PA36: the live runs' watch loop (it waits for the move
     // recovery above before it looks).
-    super::dual_k2::spawn_watch();
+    super::dual_k2::spawn_watch_with(Box::new(K2Env { actor: "system (live watch)".into() }));
 }
 
 #[cfg(test)]

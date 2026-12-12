@@ -10,6 +10,7 @@ pub fn dispatch(path: &str, params: &HashMap<String, String>) -> Option<CliRespo
     if !(path.starts_with("/cli/db/") || path.starts_with("/cli/store/")) {
         return None;
     }
+    crate::sql::init_host();
     let resp = match path {
         "/cli/db/status" => routes::handle_status(params),
         "/cli/db/doctor" => routes::handle_doctor(params),
@@ -48,6 +49,7 @@ pub fn dispatch(path: &str, params: &HashMap<String, String>) -> Option<CliRespo
 }
 
 pub fn dispatch_post(path: &str, body: &[u8]) -> CliResponse {
+    crate::sql::init_host();
     match path {
         "/cli/db/server/enable" => routes::handle_server_enable(body),
         "/cli/db/server/disable" => routes::handle_server_disable(body),

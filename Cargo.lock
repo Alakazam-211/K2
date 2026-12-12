@@ -5882,6 +5882,7 @@ dependencies = [
  "k2-rest",
  "k2-root-proto",
  "k2-signer",
+ "k2-sql",
  "k2-vault",
  "lettre",
  "libc",
@@ -5896,7 +5897,6 @@ dependencies = [
  "objc2-local-authentication",
  "p256 0.13.2",
  "parking_lot",
- "pg_query",
  "rcgen 0.13.2",
  "redb",
  "reqwest 0.12.28",
@@ -6364,6 +6364,30 @@ dependencies = [
  "image",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "k2-sql"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "dunce",
+ "getrandom 0.2.17",
+ "k2-core",
+ "k2-daemon-ctx",
+ "k2-root-proto",
+ "k2-vault",
+ "libc",
+ "pg_query",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tokio-postgres",
+ "url",
+ "uuid",
 ]
 
 [[package]]

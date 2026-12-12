@@ -99,6 +99,9 @@ k2-daemon-ctx = { path = "../k2-daemon-ctx" }
 # Multiplayer live docs and board files subsystem (G2): isolates k2-mpc-*
 # packs, k2-export/k2-deckrender/k2-scenerender, and chacha20poly1305.
 k2-docs = { path = "../k2-docs" }
+# Extracted supervised Postgres sidecar subsystem (G2): isolates pg_query
+# (PG17 C + bindgen) and SQL cluster/database/PITR/pgmove/pg_stale logic.
+k2-sql = { path = "../k2-sql" }
 # Signed approvals (prd-signed-approvals-v1 S1): the payload and record shape
 # checks only. The daemon never verifies a signature, so no `verify`.
 # `verify` (aws-lc-rs, already in the tree through rustls): the daemon is
@@ -333,14 +336,6 @@ lettre = { version = "0.11.26", default-features = false, features = [
 # acme.rs is not test-only). aws-lc-rs matches the rustls provider at boot.
 instant-acme = { version = "0.8", default-features = false, features = ["hyper-rustls", "aws-lc-rs"] }
 rcgen = { version = "0.13", default-features = false, features = ["aws_lc_rs", "pem"] }
-# PostgreSQL 17 grammar (libpg_query 17-6.x) for the guest doors only
-# (POST /cli/db/query, guest rows). One grammar per binary: 5.x (16) and
-# 6.x can't link together (same C symbols). 16's guest SQL parses under 17
-# (corpus test in sql/query.rs); 18-only syntax is refused until a crate
-# with the 18 grammar exists (prd-pg17-and-db-upgrade-v1 §8, V14/V49).
-# 6.1.0+ carries the macOS strchrnul fix, so no vendored patch.
-pg_query = "=6.2.1"
-
 # Constant-time zeroing of key buffers read from key stores.
 zeroize = "1"
 
@@ -431,6 +426,8 @@ k2-brand = { path = "../k2-brand", features = ["test-support"] }
 k2-vault = { path = "../k2-vault", features = ["test-util"] }
 # Docs core-mirror test helpers for settings_routes and board_core unit tests.
 k2-docs = { path = "../k2-docs", features = ["test-util"] }
+# SQL tests use FakeSystemOps, test_pg, sql_server_test_lock, and pg_stale::fake.
+k2-sql = { path = "../k2-sql", features = ["test-util"] }
 # The pptx pack's deck generator (`testgen`, test-only) for the Slides core's tests.
 k2-mpc-pptx = { path = "../../vendor/k2-mpc-pptx/crates/pptx", features = ["testgen"] }
 # The BLEND pack's scene generator (`testgen`, test-only) for the Blend core's tests.

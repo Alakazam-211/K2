@@ -13,6 +13,8 @@ members = [
     # Multiplayer live docs and board files subsystem for k2-daemon (G2):
     # isolates k2-mpc-* packs, export/preview worker runners, and cache AEAD.
     "crates/k2-docs",
+    # Supervised Postgres sidecar subsystem extracted from k2-daemon (isolates pg_query).
+    "crates/k2-sql",
     "crates/k2-daemon",
     "crates/k2-menubar",
     "crates/k2-node-proto",

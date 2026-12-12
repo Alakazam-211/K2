@@ -100,6 +100,7 @@ fn cell() -> &'static RwLock<Result<Arc<LocalVault>, VaultError>> {
 
 /// The open vault.
 pub fn get() -> Result<Arc<LocalVault>, VaultError> {
+    crate::sql::init_host();
     cell().read().clone()
 }
 
@@ -800,6 +801,7 @@ pub fn adopted() -> Vec<adopt::Adopted> {
 /// installed as the daemon's vault. Tests never touch a real key store.
 #[cfg(test)]
 pub fn ensure_test_vault() -> Arc<LocalVault> {
+    crate::sql::init_host();
     static TEST_VAULT: OnceLock<(k2_vault::fsutil::TestDir, Arc<LocalVault>)> = OnceLock::new();
     let (_, v) = TEST_VAULT.get_or_init(|| {
         let dir = k2_vault::fsutil::TestDir::new("daemon-vault");

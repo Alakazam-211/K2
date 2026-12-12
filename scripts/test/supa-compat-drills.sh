@@ -91,13 +91,14 @@ drill() {
 }
 
 T=(test --locked -p k2-daemon --lib)
+TS=(test --locked -p k2-sql --lib)
 I=(-- --ignored --nocapture --test-threads=1)
 # Lane A: identity and row security.
 drill "A compat identity and policy drill (REALPG_COMPAT)" REALPG_COMPAT=1 -- "${T[@]}" apps::compat::real_pg_compat::real_pg_compat_identity_and_policy_drill "${I[@]}"
-drill "A principal lock owner (REALPG_LOCK)" REALPG_LOCK=1 -- "${T[@]}" sql::tests::real_pg_lock::real_pg_principal_lock_owner_and_boot_pass "${I[@]}"
-drill "A principal helpers are the server login's (REALPG_SRVROLE)" REALPG_SRVROLE=1 -- "${T[@]}" sql::tests::real_pg_server_role::real_pg_principal_helpers_are_the_server_logins "${I[@]}"
+drill "A principal lock owner (REALPG_LOCK)" REALPG_LOCK=1 -- "${TS[@]}" tests::real_pg_lock::real_pg_principal_lock_owner_and_boot_pass "${I[@]}"
+drill "A principal helpers are the server login's (REALPG_SRVROLE)" REALPG_SRVROLE=1 -- "${TS[@]}" tests::real_pg_server_role::real_pg_principal_helpers_are_the_server_logins "${I[@]}"
 # Lane B: the import.
-drill "B import supabase end to end (REALPG_IMPORT)" REALPG_IMPORT=1 -- "${T[@]}" sql::import_supabase::real_pg::real_pg_import_supabase_end_to_end "${I[@]}"
+drill "B import supabase end to end (REALPG_IMPORT)" REALPG_IMPORT=1 -- "${TS[@]}" import_supabase::real_pg::real_pg_import_supabase_end_to_end "${I[@]}"
 # The reference app's trial end to end (gap T1-T8): import, users, compat
 # on, issuer, storage import, the policy drill (HTTP and SQL passes against
 # the source), door writes, T2/T3/T5, revoke_user_sessions().
@@ -116,8 +117,8 @@ drill "E point-in-time restore (REALPG_PITR)" REALPG_PITR=1 -- test --locked -p 
 drill "main: read grant (REALPG_READ)" REALPG_READ=1 -- "${T[@]}" db_read_routes::real_pg::real_pg_read_grant_reads_and_never_writes "${I[@]}"
 drill "main: db door (REALPG_DOOR)" REALPG_DOOR=1 -- "${T[@]}" apps::db_door::real_pg_door::real_pg_door_end_to_end "${I[@]}"
 drill "main: app db connect (REALPG_CONNECT)" REALPG_CONNECT=1 -- "${T[@]}" apps::db_connect::real_pg_connect::real_pg_connect_end_to_end "${I[@]}"
-drill "main: query door refusals and row cap (REALPG_QERR)" REALPG_QERR=1 -- "${T[@]}" sql::tests::real_pg_query_errors::real_pg_query_errors_and_row_cap "${I[@]}"
-drill "main: a guest never moves its principal (REALPG_GUESTP)" REALPG_GUESTP=1 -- "${T[@]}" sql::tests::real_pg_guest_principal::real_pg_guest_principal_stays_locked "${I[@]}"
+drill "main: query door refusals and row cap (REALPG_QERR)" REALPG_QERR=1 -- "${TS[@]}" tests::real_pg_query_errors::real_pg_query_errors_and_row_cap "${I[@]}"
+drill "main: a guest never moves its principal (REALPG_GUESTP)" REALPG_GUESTP=1 -- "${TS[@]}" tests::real_pg_guest_principal::real_pg_guest_principal_stays_locked "${I[@]}"
 
 printf "=== summary%b\n" "$summary"
 for d in /tmp/k2rest-* /tmp/k2-test-pg-*; do [ -e "$d" ] && rm -rf "$d"; done

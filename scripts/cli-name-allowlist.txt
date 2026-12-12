@@ -58,7 +58,7 @@
 1 cli crates/k2-daemon/src/federation_routes.rs debt: the command name typed out; use CLI_NAME or cli_name!()
 1 cli crates/k2-daemon/src/firewall/routes.rs debt: the command name typed out; use CLI_NAME or cli_name!()
 1 cli crates/k2-daemon/src/mail/calendar_share.rs debt: the command name typed out; use CLI_NAME or cli_name!()
-1 cli crates/k2-daemon/src/sql/sysops.rs debt: the command name typed out; use CLI_NAME or cli_name!()
+1 cli crates/k2-sql/src/sysops.rs debt: the command name typed out; use CLI_NAME or cli_name!()
 1 cli crates/k2-daemon/src/vault_handoff_routes.rs debt: the command name typed out; use CLI_NAME or cli_name!()
 1 cli crates/k2-node-proto/src/lanes.rs debt: the command name typed out; use CLI_NAME or cli_name!()
 1 cli crates/k2-node/src/admin/gpu.rs debt: the command name typed out; use CLI_NAME or cli_name!()
@@ -80,7 +80,7 @@
 1 cli src/renderer/lib/thread-reply.ts keeper: stored; the first build's Thread reply header, parsed in messages that build wrote (they always say k2)
 19 value src/renderer/components/Wiki/WikiPage.tsx keeper: wire+inert; the wiki index's scope (daemon); the page's own view mode (also read when a kept page is shown again)
 11 value crates/k2-signer/src/verbs.rs keeper: outside; k2sign's project id for this repo's releases
-10 value crates/k2-daemon/src/sql/cluster.rs keeper: stored; the Postgres cluster record's role
+10 value crates/k2-sql/src/cluster.rs keeper: stored; the Postgres cluster record's role
 7 value crates/k2-docs/src/docs/host.rs keeper: stored; the docs audit's actor
 7 value src-tauri/src/commands/settings.rs debt: command (6 lines); B9; keeps: outside; the package's lib folder
 6 value src/renderer/lib/zen/garden-access-api.ts keeper: wire; the Garden access actor and signer kind from the daemon
@@ -95,7 +95,7 @@
 4 value crates/k2-core/src/suite/testkit.rs keeper: wire; an App manifest's requires.k2 and the suite variant
 4 value crates/k2-core/src/zen/version_carry.rs keeper: stored; the auth audit's actor and maker
 4 value crates/k2-daemon/src/permission/actions/postal.rs keeper: stored+outside; the permission audit's actor; p5's own verb
-4 value crates/k2-daemon/src/sql/ops.rs keeper: stored; the Postgres cluster record's role, and the k2 schema's name in each App database
+4 value crates/k2-sql/src/ops.rs keeper: stored; the Postgres cluster record's role, and the k2 schema's name in each App database
 4 value crates/k2-node/src/gens.rs keeper: inert; bytes written to probe a clone method
 4 value crates/k2-signer/src/registry.rs keeper: outside; k2sign's project id for this repo's releases
 4 value crates/k2-signer/src/session.rs keeper: outside; k2sign's project id for this repo's releases
@@ -131,7 +131,7 @@
 2 value crates/k2-docs/src/docs/preview/service.rs keeper: stored; the docs audit's actor
 2 value crates/k2-daemon/src/permission/actions/vault_incoming.rs keeper: stored; the permission audit's actor
 2 value crates/k2-daemon/src/sql/pgmove/k2.rs keeper: stored; the Postgres cluster record's role
-2 value crates/k2-daemon/src/sql/pgmove/real_move.rs keeper: outside; Postgres, the schema's name
+2 value crates/k2-sql/src/pgmove/real_move.rs keeper: outside; Postgres, the schema's name
 2 value crates/k5-cli/src/families/agent/hire/plan.rs keeper: wire; the agent mode the daemon stores (--mode k2, k2so's alias) and the context catalog id `k2` the daemon resolves (daemon resolve_catalog_id)
 2 value crates/k5-cli/src/families/agent/set.rs keeper: stored; the agent mode (--mode, settings.rs:26), as the daemon reads it
 2 value src/renderer/components/AgentPane/inbox-browser.ts keeper: wire; the chat-about stamp's kind, [k2 inboxID:...]
@@ -234,7 +234,7 @@
 1 value crates/k2-daemon/src/sew/routes.rs keeper: wire; the Sew identity the app sends
 1 value crates/k2-daemon/src/sew/supervisor.rs keeper: wire; the root helper's teardown answer
 1 value crates/k2-daemon/src/skin_routes.rs keeper: stored; a Tickets notice's agent name
-1 value crates/k2-daemon/src/sql/sysops.rs keeper: outside; Postgres, the schema's name
+1 value crates/k2-sql/src/sysops.rs keeper: outside; Postgres, the schema's name
 1 value crates/k2-daemon/src/tool_hook_worker.rs keeper: wire; Sew's status provider
 1 value crates/k2-daemon/src/vault/adopt.rs keeper: stored; an inbox note's from (frontmatter)
 1 value crates/k2-daemon/src/wiki_routes.rs keeper: wire; the wiki index's scope query

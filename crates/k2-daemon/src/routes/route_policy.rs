@@ -1072,6 +1072,20 @@ mod tests {
                 }
             }
         }
+        let sql_src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../k2-sql/src");
+        if let Ok(entries) = std::fs::read_dir(&sql_src) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let name = entry.file_name().to_string_lossy().to_string();
+                if path.is_file() && (name.ends_with("_routes.rs") || name.starts_with("routes")) {
+                    files.push(path);
+                }
+            }
+        }
+        let sql_import = sql_src.join("import_supabase/mod.rs");
+        if sql_import.is_file() {
+            files.push(sql_import);
+        }
         files.sort();
         files.dedup();
         files

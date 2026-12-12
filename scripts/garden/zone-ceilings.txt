@@ -41,7 +41,7 @@
 1 crates/k2-daemon/src/publish_runtime.rs
 1 crates/k2-daemon/src/push_routes.rs
 1 crates/k2-daemon/src/sew/pro_gate.rs
-1 crates/k2-daemon/src/sql/supervisor.rs
+1 crates/k2-sql/src/supervisor.rs
 1 crates/k2-release-keys/src/successor.rs
 1 crates/k2-root-proto/src/podman.rs
 1 crates/k2-vault/src/hosts.rs

@@ -1937,24 +1937,28 @@ mod tests {
         // with the reason. A new spawn site fails until someone decides.
         let named: std::collections::BTreeMap<&str, &str> = SPAWN_SITES.iter().copied().collect();
         let mut found = Vec::new();
-        let mut stack = vec![src.clone()];
-        while let Some(dir) = stack.pop() {
-            for e in std::fs::read_dir(&dir).unwrap().flatten() {
-                let p = e.path();
-                let name = p.file_name().unwrap().to_string_lossy().to_string();
-                if p.is_dir() {
-                    if name != "tests" {
-                        stack.push(p);
+        let sql_src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../k2-sql/src");
+        for (base, prefix) in [(&src, ""), (&sql_src, "k2-sql/")] {
+            let mut stack = vec![base.clone()];
+            while let Some(dir) = stack.pop() {
+                for e in std::fs::read_dir(&dir).unwrap().flatten() {
+                    let p = e.path();
+                    let name = p.file_name().unwrap().to_string_lossy().to_string();
+                    if p.is_dir() {
+                        if name != "tests" {
+                            stack.push(p);
+                        }
+                        continue;
                     }
-                    continue;
-                }
-                if !name.ends_with(".rs") || name.ends_with("_tests.rs") || name == "tests.rs" {
-                    continue;
-                }
-                let text = std::fs::read_to_string(&p).unwrap();
-                let prod = text.find("\n#[cfg(test)]\nmod tests {").map_or(text.as_str(), |i| &text[..i]);
-                if ["bg_proc::command(", "bg_proc::command_keeping_session(", "bg_proc::tokio_command(", "Command::new("].iter().any(|n| prod.contains(n)) {
-                    found.push(p.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/"));
+                    if !name.ends_with(".rs") || name.ends_with("_tests.rs") || name == "tests.rs" {
+                        continue;
+                    }
+                    let text = std::fs::read_to_string(&p).unwrap();
+                    let prod = text.find("\n#[cfg(test)]\nmod tests {").map_or(text.as_str(), |i| &text[..i]);
+                    if ["bg_proc::command(", "bg_proc::command_keeping_session(", "bg_proc::tokio_command(", "Command::new("].iter().any(|n| prod.contains(n)) {
+                        let rel = p.strip_prefix(base).unwrap().to_string_lossy().replace('\\', "/");
+                        found.push(format!("{prefix}{rel}"));
+                    }
                 }
             }
         }
@@ -2026,7 +2030,8 @@ mod tests {
         ("mail/sieve_lockdown_live.rs", "a live Sieve lockdown check (bash, python3), owner-run"),
         ("mail/sysops.rs", "the mail engine's fixed system commands"),
         ("permission/actions/postal.rs", "`p5 k2 link`, the postal client, after a person approved the card"),
-        ("pg_stale.rs", "K2's own Postgres housekeeping commands"),
+        ("k2-sql/host.rs", "sudo for the signed root helper (standalone fallback door)"),
+        ("k2-sql/pg_stale.rs", "K2's own Postgres housekeeping commands"),
         ("power/helper.rs", "pmset through K2's power helper"),
         ("power/linux.rs", "systemd-inhibit (keep awake)"),
         ("power/macos.rs", "osascript and pmset (keep awake)"),
@@ -2036,10 +2041,10 @@ mod tests {
         ("sew/offbox.rs", "systemctl for Sew's off-box unit"),
         ("sew/ops.rs", "systemctl for Sew's units"),
         ("skin_hydra.rs", "kill for the App sign-in server K2 started"),
-        ("sql/pgmove/dual_k2.rs", "psql for a Postgres move (owner-run)"),
-        ("sql/pgmove/helper_ops.rs", "psql for a Postgres move (owner-run)"),
-        ("sql/pgmove/real_move.rs", "psql for a Postgres move (owner-run)"),
-        ("sql/sysops.rs", "Postgres system commands, through sudo"),
+        ("k2-sql/pgmove/dual_k2.rs", "psql for a Postgres move (owner-run)"),
+        ("k2-sql/pgmove/helper_ops.rs", "psql for a Postgres move (owner-run)"),
+        ("k2-sql/pgmove/real_move.rs", "psql for a Postgres move (owner-run)"),
+        ("k2-sql/sysops.rs", "Postgres system commands, through sudo"),
         ("update_routes.rs", "the owner's update helper and hostname"),
         ("update_verifications.rs", "codesign --verify on K2's own app at a new version's first start (K2's own program, fixed arguments)"),
         ("bin/k2-vmm-worker.rs", "the setuid VM worker asks systemctl for the daemon unit's main pid (absolute path, environment cleared); not an agent's command"),

@@ -21,14 +21,14 @@
 10 K2 crates/k2-node/src/main_unix.rs keeper: k2-node's USAGE, a raw string scripts/gen-cli-explorer-catalog.mjs reads as text
 10 K2 crates/k2-vault/src/vault.rs debt: copy that names the product; this crate does not link k2-client, so it needs the name from a leaf crate first
 9 K2 crates/k2-client/src/cli_install.rs debt: copy that names the product; use k2_core::brand (product_name!() in a const)
-11 K2 crates/k2-daemon/src/sql/sysops.rs keeper: the k2 Postgres schema's function names (K2.SET_PRINCIPAL, ON FUNCTION K2., …) in uppercased SQL text, and the D29 fence comment; not product copy
+11 K2 crates/k2-sql/src/sysops.rs keeper: the k2 Postgres schema's function names (K2.SET_PRINCIPAL, ON FUNCTION K2., …) in uppercased SQL text, and the D29 fence comment; not product copy
 9 K2 crates/k2-root-proto/src/pg_major.rs keeper: our root helper writes and shows this text in every brand's build (partner builds ship ours), and the daemon reads some of it back; the brand-neutral rewrite with dual reads is its own branch after 0.46.18 (.k2 readback brief)
 8 K2 crates/k2-daemon/src/desktop/permission.rs keeper: K2 Screen, the screen helper's name a partner's end user sees in the macOS privacy prompt and Login Items (K2's ruling for 0.46.18); revisit: brand-file fields for the screen helper name and the companion app name (later step)
 2 K2 src-tauri/src/commands/linux_pkg_update.rs keeper: the .rpm release asset name the updater downloads and checks by name, and the HTTP user agent on that download (an identifier, not shown to a person)
 4 K2 src-tauri/src/commands/settings.rs debt: copy that names the product; use k2_core::brand (product_name!() in a const)
 2 K2 src-tauri/src/commands/updater.rs debt: the two update requests' User-Agent words (K2-UpdateChecker, K2-Updater) are left; copy that names the product; use k2_core::brand (product_name!() in a const)
 9 K2 crates/k2-brand/src/brand_text.rs keeper: the names the CLI's sources (cli/text, cli/src) spell in prose, which the page rename in crates/k5-cli/build.rs (brand_text::rename_prose) finds to put a brand's own in their place; the text itself in ours
-6 K2 crates/k2-daemon/src/sql/pgmove/real_move.rs debt: copy that names the product; use k2_core::brand (product_name!() in a const)
+6 K2 crates/k2-sql/src/pgmove/real_move.rs debt: copy that names the product; use k2_core::brand (product_name!() in a const)
 6 K2 crates/k2-daemon/src/transfer_door.rs debt: copy that names the product; use k2_core::brand (product_name!() in a const)
 6 K2 crates/k2-root-proto/src/templates.rs keeper: our root helper writes and shows this text in every brand's build (partner builds ship ours), and the daemon reads some of it back; the brand-neutral rewrite with dual reads is its own branch after 0.46.18 (.k2 readback brief)
 6 K2 crates/k2-vault/src/handoff.rs debt: copy that names the product; this crate does not link k2-client, so it needs the name from a leaf crate first
@@ -143,13 +143,12 @@
 1 K2 crates/k2-daemon/src/mail/routes_external.rs debt: copy that names the product; use k2_core::brand (product_name!() in a const)
 1 K2 crates/k2-daemon/src/overlay_routes/closed_cards.rs debt: copy that names the product; use k2_core::brand (product_name!() in a const)
 1 K2 crates/k2-daemon/src/permission/testkit.rs debt: copy that names the product; use k2_core::brand (product_name!() in a const)
-1 K2 crates/k2-daemon/src/pg_stale.rs debt: copy that names the product; use k2_core::brand (product_name!() in a const)
 1 K2 crates/k2-daemon/src/power/linux.rs debt: copy that names the product; use k2_core::brand (product_name!() in a const)
 1 K2 crates/k2-daemon/src/product_feedback_diag.rs debt: copy that names the product; use k2_core::brand (product_name!() in a const)
 1 K2 crates/k2-daemon/src/routes/frame_walk.rs debt: copy that names the product; use k2_core::brand (product_name!() in a const)
 1 K2 crates/k2-daemon/src/sew/supervisor.rs debt: copy that names the product; use k2_core::brand (product_name!() in a const)
 1 K2 crates/k2-daemon/src/site_gate/pages.rs debt: copy that names the product; use k2_core::brand (product_name!() in a const)
-1 K2 crates/k2-daemon/src/sql/pgmove/mod.rs debt: copy that names the product; use k2_core::brand (product_name!() in a const)
+1 K2 crates/k2-sql/src/pgmove/mod.rs debt: copy that names the product; use k2_core::brand (product_name!() in a const)
 1 K2 crates/k2-daemon/src/update_routes.rs debt: copy that names the product; use k2_core::brand (product_name!() in a const)
 1 K2 crates/k2-daemon/src/v1_host_sessions.rs debt: copy that names the product; use k2_core::brand (product_name!() in a const)
 1 K2 crates/k2-daemon/src/zen_access_routes.rs debt: copy that names the product; use k2_core::brand (product_name!() in a const)

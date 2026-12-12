@@ -13,8 +13,8 @@ const REVIEWED: &[(&str, usize, &str)] = &[
     ("skin_routes.rs", 1, "/cli/agents-manage-skin: presence::skin_build_door"),
     ("misc_routes.rs", 1, "/cli/remote-instruct: presence::query_door"),
     ("wiki_routes.rs", 1, "turns the public wiki chat off only"),
-    ("sql/ops.rs", 1, "persist_db_access: /cli/db/create (db_create_door), /v1/w/<ws>/db (db_access_raise), an App's db connect (below)"),
-    ("sql/versions_access.rs", 1, "db_upgrade through /cli/agent-access/set (sidecar_routes)"),
+    ("k2-sql/ops.rs", 1, "persist_db_access: /cli/db/create (db_create_door), /v1/w/<ws>/db (db_access_raise), an App's db connect (below)"),
+    ("k2-sql/versions_access.rs", 1, "db_upgrade through /cli/agent-access/set (sidecar_routes)"),
     ("agent_access/hire_gate.rs", 1, "a hire's dbAccess, after the gate in the hire step"),
     ("admin_agent/setup.rs", 1, "the Owner's checked setup step turns Kessel's \"Manage the org chart\" OFF (a tightening, C-5.4); it never turns a switch on"),
     ("first_run_grants.rs", 8, "write_on: Kessel passing on what it holds to its Chief of Staff (an agent's pass-on); a person's grants go through person_on's gate"),
@@ -50,11 +50,11 @@ fn writes_a_switch(line: &str) -> bool {
         || (l.contains("update_project_setting(") && COLUMNS.iter().any(|c| l.contains(c)))
 }
 
-fn scan(dir: &Path, root: &Path, out: &mut BTreeMap<String, usize>) {
+fn scan(dir: &Path, root: &Path, prefix: &str, out: &mut BTreeMap<String, usize>) {
     for e in std::fs::read_dir(dir).expect("read src") {
         let p = e.expect("entry").path();
         if p.is_dir() {
-            scan(&p, root, out);
+            scan(&p, root, prefix, out);
             continue;
         }
         let name = p.file_name().and_then(|n| n.to_str()).unwrap_or_default();
@@ -78,7 +78,7 @@ fn scan(dir: &Path, root: &Path, out: &mut BTreeMap<String, usize>) {
         }
         if n > 0 {
             let rel = p.strip_prefix(root).expect("under src").to_string_lossy().replace('\\', "/");
-            out.insert(rel, n);
+            out.insert(format!("{prefix}{rel}"), n);
         }
     }
 }
@@ -87,7 +87,9 @@ fn scan(dir: &Path, root: &Path, out: &mut BTreeMap<String, usize>) {
 fn every_switch_writer_call_is_reviewed_against_the_gate() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut found = BTreeMap::new();
-    scan(&root, &root, &mut found);
+    scan(&root, &root, "", &mut found);
+    let sql_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../k2-sql/src");
+    scan(&sql_root, &sql_root, "k2-sql/", &mut found);
     let want: BTreeMap<String, usize> = REVIEWED.iter().map(|(f, n, _)| (f.to_string(), *n)).collect();
     assert_eq!(
         found, want,

@@ -164,6 +164,7 @@ pub fn with_request_principal<R>(
     principal: Option<HookPrincipal>,
     f: impl FnOnce() -> R,
 ) -> R {
+    crate::sql::init_host();
     struct ClearOnDrop;
     impl Drop for ClearOnDrop {
         fn drop(&mut self) {
@@ -188,6 +189,7 @@ thread_local! {
 /// the owner token or an Owner or Admin login, `false` for any other login.
 /// The `/cli/db/*` POST door sets it; the slot is cleared afterward.
 pub fn with_request_person<R>(may_manage: bool, f: impl FnOnce() -> R) -> R {
+    crate::sql::init_host();
     struct ClearOnDrop;
     impl Drop for ClearOnDrop {
         fn drop(&mut self) {

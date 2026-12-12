@@ -43,8 +43,8 @@ keep crates/k2-daemon/src/apps/seal.rs "k2 app seal" stored: a vault secret's or
 keep crates/k2-daemon/src/apps/handover.rs "k2 app handover" stored: the origin k2-vault writes (vault.rs copy_to) and this compares
 keep crates/k2-daemon/src/sew/routes.rs "identity is k2 or standalone" wire: k2 is the Sew identity value
 keep crates/k2-daemon/src/sew/supervisor.rs "identity is k2 or standalone" wire: k2 is the Sew identity value
-keep crates/k2-daemon/src/sql/query.rs "k2 row cap" stored: a marker put into SQL and found again in Postgres's error text
-keep crates/k2-daemon/src/sql/sysops.rs "k2-root-helper protocol 15" test code: a #[cfg(test)] fake's answer
+keep crates/k2-sql/src/query.rs "k2 row cap" stored: a marker put into SQL and found again in Postgres's error text
+keep crates/k2-sql/src/sysops.rs "k2-root-helper protocol 15" test code: a #[cfg(test)] fake's answer
 keep crates/k2-daemon/src/federation_routes.rs "with k2 sessions" sent to another server: the answer a federation peer gets (step 2 sends a code)
 keep crates/k2-daemon/src/vault_handoff_routes.rs "To give it: k2 vault send" sent to another server: the ask a peer's agent reads (step 2 sends a code)
 keep crates/k2-daemon/src/mail/calendar_share.rs "k2 group (shared calendars)" outside: a tag in a Stalwart group's description

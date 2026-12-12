@@ -1,0 +1,42 @@
+[package]
+name = "k2-sql"
+# Independent version line, like k2-daemon-ctx, k2-rest and k2-redact: release.sh does not bump it.
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+description = "Supervised Postgres sidecar subsystem extracted from k2-daemon: SQL grammar guard (pg_query), cluster/database operations, PITR, Supabase import, pgmove engine, stale-grant sweep, and pg_stale health checks."
+
+[features]
+# Test-only helpers shared with k2-daemon tests (FakeSystemOps, test_pg,
+# sql_server_test_lock, MemSecretStore, pg_stale::fake, routes::with_*_ops).
+# Release builds never enable this feature.
+test-util = ["k2-core/test-util", "k2-vault/test-util"]
+
+[dependencies]
+k2-core = { path = "../k2-core" }
+k2-daemon-ctx = { path = "../k2-daemon-ctx" }
+k2-root-proto = { path = "../k2-root-proto" }
+k2-vault = { path = "../k2-vault" }
+
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+dunce = "1"
+getrandom = "0.2"
+libc = "0.2"
+# PostgreSQL 17 grammar (libpg_query 17-6.x) for the guest doors, one-query
+# checks, and CI migration parser. Isolated in k2-sql so k2-daemon does not
+# depend directly on pg_query.
+pg_query = "=6.2.1"
+rusqlite = { version = "0.41", features = ["bundled", "hooks"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["full"] }
+tokio-postgres = "0.7"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+k2-core = { path = "../k2-core", features = ["test-util"] }
+k2-vault = { path = "../k2-vault", features = ["test-util"] }
+url = "2"

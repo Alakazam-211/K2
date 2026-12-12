@@ -1985,7 +1985,7 @@ async fn async_main() {
     // (0.16.23+ also fixes the DNSSEC race); one ReloadSettings.
     // Registry only (restart only if the reload is refused). Linux thread.
     mail::defaults::spawn_startup_reconcile();
-    sql::supervisor::spawn_health_loop();
+    sql::start_health_loop();
     // A K2-run Postgres (sew-db, the k2 db clusters) still running after
     // its package was upgraded: on boot and every 15 min; a notice to
     // the owner, never a restart. Linux only.

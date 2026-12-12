@@ -10,7 +10,10 @@
 #      _K5_PY_HEADERS="$(_k5_py_headers)" (the daemon) or
 #      _K5_PY_HEADERS="" (not the daemon);
 #   3. sits in a block that does not run the helper first:
-#      exec(os.environ.pop("_K5_PY_HTTP")) between python3 and the call.
+#      exec(os.environ.pop("_K5_PY_HTTP")) between python3 and the call,
+#      as a statement of its own. It may share its line with others, set
+#      off by `;` (agent hire's block keeps its line numbers that way); in
+#      a comment, or behind an `if`, it doesn't count.
 # It also fails on build_opener (a request that would skip urlopen), except
 # a build_opener handed straight to install_opener on the same line: that
 # sets the opener urlopen itself uses (the proxy rule, _K2_PY_PROXY_RULE),
@@ -39,6 +42,15 @@ START = re.compile(r"\bpython3\b.*(<<|-c\b)")
 EXEC = re.compile(r"""^exec\(os\.environ\.pop\((["'])_K5_PY_HTTP\1\)\)$""")
 HTTP = '_K5_PY_HTTP="$_K5_PY_HTTP"'
 HEADERS = ('_K5_PY_HEADERS="$(_k5_py_headers)"', '_K5_PY_HEADERS=""')
+def runs_helper(line):
+    """The exec is one of the line's `;`-separated statements, and the line
+    is not a comment (nor is the part before it)."""
+    for part in line.split(";"):
+        if "#" in part.split("exec(")[0]:
+            return False
+        if EXEC.match(part.strip()):
+            return True
+    return False
 checked = 0
 for path in sorted(glob.glob(os.path.join(src, "*.sh"))):
     name = os.path.basename(path)
@@ -67,7 +79,7 @@ for path in sorted(glob.glob(os.path.join(src, "*.sh"))):
         cmd = " ".join(lines[k:j + 1])
         if HTTP not in cmd or not any(h in cmd for h in HEADERS):
             print("%s: its python3 (line %d) does not pass %s and %s or %s" % (at, j + 1, HTTP, HEADERS[0], HEADERS[1]))
-        if not any(EXEC.match(l.strip()) for l in lines[j + 1:i]):
+        if not any(runs_helper(l) for l in lines[j + 1:i]):
             print('%s: its python3 block (line %d) does not run exec(os.environ.pop("_K5_PY_HTTP")) before the call' % (at, j + 1))
 print("checked %d" % checked)
 PY
@@ -110,10 +122,16 @@ fixture bad_no_wrap "$D" "$X" 'urllib.request.urlopen(req, timeout=5)'
 fixture bad_no_prefix "A=2" "$X" 'urllib.request.urlopen(k5_request(req), timeout=5)'
 fixture bad_no_headers '_K5_PY_HTTP="$_K5_PY_HTTP"' "$X" 'urllib.request.urlopen(k5_request(req), timeout=5)'
 fixture bad_no_exec "$D" "pass" 'urllib.request.urlopen(k5_request(req), timeout=5)'
+fixture good_shared_line "$D" "$X; exec(os.environ.pop(\"OTHER_PY\"))" 'urllib.request.urlopen(k5_request(req), timeout=5)'
+fixture good_shared_line_second "$D" "exec(os.environ.pop(\"OTHER_PY\")); $X" 'urllib.request.urlopen(k5_request(req), timeout=5)'
+fixture bad_other_helper_only "$D" 'exec(os.environ["A_PY"]); exec(os.environ.pop("OTHER_PY"))' 'urllib.request.urlopen(k5_request(req), timeout=5)'
+fixture bad_exec_in_comment "$D" "# $X" 'urllib.request.urlopen(k5_request(req), timeout=5)'
+fixture bad_exec_after_comment "$D" "import json  # first; $X" 'urllib.request.urlopen(k5_request(req), timeout=5)'
+fixture bad_exec_behind_if "$D" "x = 1; if_never = 0 and $X" 'urllib.request.urlopen(k5_request(req), timeout=5)'
 fixture bad_opener "$D" "$X" 'urllib.request.build_opener().open(req)'
 fixture good_installed_opener "$D" "$X"$'\n''urllib.request.install_opener(urllib.request.build_opener(urllib.request.ProxyHandler()))' 'urllib.request.urlopen(k5_request(req), timeout=5)'
 got="$(scan "$FX" | grep -v '^checked ' | cut -d: -f1 | sort -u | tr '\n' ' ')"
-want="bad_no_exec.sh bad_no_headers.sh bad_no_prefix.sh bad_no_wrap.sh bad_opener.sh "
+want="bad_exec_after_comment.sh bad_exec_behind_if.sh bad_exec_in_comment.sh bad_no_exec.sh bad_no_headers.sh bad_no_prefix.sh bad_no_wrap.sh bad_opener.sh bad_other_helper_only.sh "
 if [ "$got" = "$want" ]; then
     echo "  PASS: it names exactly the broken fixtures"
 else

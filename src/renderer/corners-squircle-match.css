@@ -325,3 +325,20 @@ html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-se
 html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-no-tabbar-drawer-toggle] [data-drawer-tabbar-toggle]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: 32px; }
 /* An asleep tile's Wake bar and the view-only note where a message box goes. */
 html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is([data-tile-wake], [data-testid="project-chat-readonly"]):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc(var(--spacing) * 9); border-radius: min(var(--radius-field), calc(var(--corner-match) * var(--k2-match-h) / 2)); }
+/* Pills on one line whose height no rule above knew: Jump to bottom, the
+   server's chip on a Home row (14px), a split pane strip's buttons. */
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-thread-jump-pill]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: var(--k2-jump-h); border-radius: calc(var(--corner-match) * var(--k2-match-h) / 2); }
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-nav-chip="machine"]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { border-radius: calc(var(--corner-match) * var(--k2-match-h) / 2); }
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-pane-tab-bar] > button:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: var(--k2-pane-tab-h); border-radius: calc(var(--corner-match) * var(--k2-match-h) / 2); }
+/* A pinned tab's hover fill, the tab's 28px. */
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-room-tab-bar] [data-tab-rail]:not([data-selected]):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *)::before { border-radius: calc(var(--corner-match) * 14px); }
+/* The message box's file chips and Show preview (26px, inline radii), a
+   reaction (22px), and a Home message's actions (26px, 3px and the border). */
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is([data-zen-attachment], [data-compose-link-preview-offer]):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: 26px; border-radius: calc(var(--corner-match) * var(--k2-match-h) / 2) !important; }
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-reaction-face]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: 22px; border-radius: calc(var(--corner-match) * var(--k2-match-h) / 2); }
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-home-chat-actions] > [role="toolbar"]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: 34px; border-radius: calc(var(--corner-match) * var(--k2-match-h) / 2); }
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-home-chat-actions] > [role="toolbar"] > button:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: 26px; border-radius: calc(var(--corner-match) * var(--k2-match-h) / 2); }
+@supports (height: 1lh) {
+  /* A permission card's tags: the shared Tag, with the card controls' radius inline. */
+  html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] .k2-tag[data-chamfer]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { border-radius: calc(var(--corner-match) * var(--k2-match-h) / 2) !important; }
+}

@@ -22,11 +22,14 @@ import { SHORT_BOX_PX } from '@/lib/short-box'
 import { STAGE_CSS } from '../LiveView/scene/stageCss'
 import { MONITOR_CSS } from '../LiveView/timeline/monitorCss'
 import { SessionsPaneView } from '../SessionsPane/SessionsPane'
+import { ThreadAttachmentChip } from '../Thread/ThreadZenKit'
 import { CallControlBar, CallPanelButton } from '../Voice/CallControls'
+import { MachineChip } from '../Home/MachineChip'
 import { StatusPill } from '../StatusPill'
 import { Button } from './Button'
 import { Callout } from './Callout'
 import { floatMaterial } from './float-material'
+import { Tag } from './Tag'
 
 const require = createRequire(import.meta.url)
 const renderer = resolve(__dirname, '../..')
@@ -84,6 +87,14 @@ const SHAPES: Shape[] = [
   ["an unsaved tab's tip", '[data-tab-unsaved-tip]', '--radius-field'],
   ['the status pill', '[data-status-pill]', '--radius-box'],
   ['a box marked short', '[data-k2-short]', '--radius-box'],
+  ['Jump to bottom', '[data-thread-jump-pill]', null],
+  ["a Home row's server chip", '[data-nav-chip="machine"]', null],
+  ["a split pane strip's button", '[data-pane-tab-bar] > button', null],
+  ['a file chip', '[data-zen-attachment]', null],
+  ['Show preview', '[data-compose-link-preview-offer]', null],
+  ['a reaction', '[data-reaction-face]', null],
+  ["a Home message's actions", '[data-home-chat-actions] > [role="toolbar"], [data-home-chat-actions] button', null],
+  ["a permission card's tag", '.k2-tag[data-chamfer]', null],
   ["a closed drawer's toggle", '[data-no-tabbar-drawer-toggle] button', null],
   ["an asleep tile's Wake bar", '[data-tile-wake]', '--radius-field'],
   ['a colour swatch', '.swatch', null],
@@ -115,6 +126,16 @@ const MARKUP = renderToStaticMarkup(
     h('span', { key: 'swatch', 'data-k2-chamfer': 'chip', className: 'swatch w-5 h-5 flex-shrink-0 rounded-[var(--radius-pill)] border-transparent', style: { background: 'var(--color-presence-1)' } }),
     ...['One line.', LONG].map((text) => h(Callout, { key: text, tone: 'info', className: 'box' }, text)),
     div({ key: 'card', 'data-settings-card': '', 'data-material': 'tile', className: 'box rounded-[var(--radius-box)] border' }, div({ className: 'row px-4 py-3 type-row' }, 'One row')),
+    // Pills on one line, as their components draw them.
+    h('button', { key: 'jump', 'data-thread-jump-pill': '', 'data-material': 'frost', 'data-frost-shape': 'pill', style: { display: 'inline-flex', alignItems: 'center', minHeight: 'var(--k2-jump-h)', padding: '0 var(--k2-jump-pad)', boxSizing: 'border-box' } }, 'Jump to bottom'),
+    h(MachineChip, { key: 'machine', place: 'studio' }),
+    div({ key: 'strip', 'data-pane-tab-bar': '', className: 'flex' }, h('button', { style: { width: 'var(--k2-pane-tab-h, 24px)', height: 'var(--k2-pane-tab-h, 24px)' } }, '×')),
+    // In the Thread, whose border colour it needs: without one it has no border, and is 2px shorter.
+    div({ key: 'thread', style: { '--zen-border': 'var(--color-border)', '--zen-surface-raised': 'var(--color-bg-elevated)' } }, h(ThreadAttachmentChip, { name: 'notes.md', onRemove: noop } as never)),
+    h('button', { key: 'offer', 'data-compose-link-preview-offer': '', style: { display: 'inline-flex', height: 26, padding: '0 10px 0 8px', borderRadius: 'var(--radius-pill)' } }, 'Show preview'),
+    h('span', { key: 'reaction', 'data-reaction-face': '', className: 'rounded-[var(--radius-pill)]', style: { display: 'inline-flex', alignItems: 'center', height: 22, border: '1px solid' } }, '👍 2'),
+    div({ key: 'actions', 'data-home-chat-actions': '' }, div({ role: 'toolbar', className: 'flex w-max rounded-[var(--radius-pill)]', style: { padding: 3, border: '1px solid' } }, h('button', { className: 'rounded-[var(--radius-pill)]', style: { width: 26, height: 26 } }))),
+    h(Tag, { key: 'card-tag', tone: 'warn', 'data-case': 'as-written', 'data-chamfer': '', style: { borderRadius: 'var(--radius-pill)' } } as never, 'Admin'),
     // DrawerTabBarToggle.tsx in a main area with no tab strip, and DashboardAgentTile.tsx's Wake bar.
     div({ key: 'no-tabs', 'data-no-tabbar-drawer-toggle': 'left', className: 'flex h-9 border-b' }, h('button', { 'data-drawer-tabbar-toggle': '', className: 'relative isolate flex h-full w-8 items-center justify-center' }, icon(16))),
     div({ key: 'wake', 'data-tile-wake': '', className: 'flex items-center gap-3 min-h-9 pl-3.5 pr-1.5 py-1 border border-dashed rounded-[var(--radius-field)] type-control' }, h('span', { key: 1 }, 'Harbor is asleep.'), h(Button, { key: 2, variant: 'accent' }, 'Wake')),
@@ -187,16 +208,19 @@ describe('the shapes named one by one, in WebKit', () => {
     it(`guard: each draws the share of half its own size, never more than its role (Corners ${base ?? 'at its default'})`, async () => {
       await setCorners(base)
       try {
+        const wrong: string[] = []
         for (const [what, selector, role] of SHAPES) {
           const rows = await measure(selector, role)
           expect([what, rows.length > 0]).toEqual([what, true])
           for (const r of rows) {
             const want = Math.min((SQUIRCLE_MATCH * Math.min(r.w, r.h)) / 2, r.role)
-            console.log(`CORNER ${what} at ${base ?? '16px'}: ${r.w.toFixed(1)} x ${r.h.toFixed(1)}, corner ${r.r.toFixed(2)}, share ${want.toFixed(2)}`)
+            const line = `${what} at ${base ?? '16px'}: ${r.w.toFixed(1)} x ${r.h.toFixed(1)}, corner ${r.r.toFixed(2)}, share ${want.toFixed(2)}`
+            console.log(`CORNER ${line}`)
             // Half a pixel of radius is a sixth of a pixel at the curve.
-            expect([what, r.h, r.r, Math.abs(r.r - want) < 0.5]).toEqual([what, r.h, r.r, true])
+            if (!(Math.abs(r.r - want) < 0.5)) wrong.push(line)
           }
         }
+        expect(wrong).toEqual([])
       } finally {
         await setCorners(null)
       }

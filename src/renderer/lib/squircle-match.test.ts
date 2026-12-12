@@ -330,6 +330,27 @@ describe('fully round shapes', () => {
     expect(body('.lv-tl-tb')).toContain('calc(var(--corner-match) * 50%) !important')
   })
 
+  it('guard: pills on one line go by the height their own code gives them', () => {
+    // [selector, the height the rule uses, where that height is written]
+    const PILLS: [string, string, string, RegExp][] = [
+      ['[data-thread-jump-pill]', '--k2-match-h: var(--k2-jump-h)', 'components/Thread/ThreadJumpPill.tsx', /min-height: var\(--k2-jump-h\)/],
+      ['[data-pane-tab-bar] > button', '--k2-match-h: var(--k2-pane-tab-h)', 'components/PaneLayout/PaneTabBar.tsx', /height: 'var\(--k2-pane-tab-h, 24px\)'/],
+      ['[data-compose-link-preview-offer]', '--k2-match-h: 26px', 'components/Thread/ComposeLinkPreview.tsx', /COMPOSE_LINK_SLOT_PX = 26\b/],
+      ['[data-zen-attachment]', '--k2-match-h: 26px', 'components/Thread/ThreadZenKit.tsx', /padding: leading \? '3px 4px 3px 4px'[\s\S]{0,2600}width: 18, height: 18/],
+      ['[data-reaction-face]', '--k2-match-h: 22px', 'components/HomeChat/HomeChatReactions.tsx', /REACTION_CHIP_PX = 22\b/],
+      ['[data-home-chat-actions] > [role="toolbar"]', '--k2-match-h: 34px', 'components/HomeChat/HomeChatMessageRow.tsx', /const ACTION_PX = 26\nconst BAR_PAD = 3\n/],
+    ]
+    for (const [sel, height, file, written] of PILLS) {
+      expect([sel, body(sel).includes(height)]).toEqual([sel, true])
+      expect([sel, written.test(read(`src/renderer/${file}`))]).toEqual([sel, true])
+    }
+    // Its class gives its height.
+    expect(read('src/renderer/components/Home/MachineChip.tsx')).toMatch(/box-border inline-flex h-3\.5 [\s\S]{0,400}data-nav-chip="machine"/)
+    expect(body('[data-nav-chip="machine"]')).toContain('border-radius: calc(var(--corner-match) * var(--k2-match-h) / 2)')
+    expect(body('.k2-tag[data-chamfer]')).toContain('!important')
+    expect(matchRules.find((r) => r.selector.includes('[data-tab-rail]:not([data-selected])'))?.selector).toMatch(/::before$/)
+  })
+
   it("guard: a drawer's toggle with no tab strip goes by its width, and the bars in a message box's place by their least height", () => {
     const toggle = read('src/renderer/components/Layout/DrawerTabBarToggle.tsx')
     expect(toggle.match(/data-no-tabbar-drawer-toggle=/g)).toHaveLength(2)

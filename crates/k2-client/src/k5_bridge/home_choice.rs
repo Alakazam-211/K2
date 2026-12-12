@@ -514,6 +514,42 @@ mod tests {
             assert!(writes_held_in(&h) && k2_home_to_keep(&h), "{what}: protected");
             std::fs::remove_dir_all(&h).unwrap();
         }
+        // K2's own home holds all three of those names as it runs: with
+        // anything else beside them, whatever it is, it stays K2's. So does
+        // a link or a folder at one of the log names.
+        let three = |d: &Path| {
+            lock(d);
+            std::fs::write(d.join("daemon.stdout.log"), b"a line").unwrap();
+            std::fs::write(d.join("daemon.stderr.log"), b"a line").unwrap();
+        };
+        let beside: [(&str, Make); 8] = [
+            ("a database", |d| std::fs::write(d.join("k2.db"), b"db").unwrap()),
+            ("an empty file", |d| std::fs::write(d.join("x"), b"").unwrap()),
+            ("a hidden file", |d| std::fs::write(d.join(".x"), b"").unwrap()),
+            ("a rotated log", |d| std::fs::write(d.join("daemon.stderr.log.1"), b"").unwrap()),
+            ("settings", |d| std::fs::write(d.join("settings.json"), b"{}").unwrap()),
+            ("an empty folder", |d| std::fs::create_dir(d.join("run")).unwrap()),
+            ("a link at a log's name", |d| {
+                std::fs::remove_file(d.join("daemon.stdout.log")).unwrap();
+                std::os::unix::fs::symlink(d.join("daemon.stderr.log"), d.join("daemon.stdout.log")).unwrap();
+            }),
+            ("a folder at a log's name", |d| {
+                std::fs::remove_file(d.join("daemon.stdout.log")).unwrap();
+                std::fs::create_dir(d.join("daemon.stdout.log")).unwrap();
+            }),
+        ];
+        for (what, make) in beside {
+            let h = home();
+            let k2 = h.join(".k2");
+            std::fs::create_dir_all(&k2).unwrap();
+            three(&k2);
+            assert!(k2_home_is_k5s_leftover(&h), "the three alone");
+            make(&k2);
+            assert!(!k2_home_is_k5s_leftover(&h), "the three and {what}");
+            assert_eq!(decide(&h), HomeChoice::Undecided, "the three and {what}: K2's home");
+            assert!(writes_held_in(&h) && k2_home_to_keep(&h), "the three and {what}: protected");
+            std::fs::remove_dir_all(&h).unwrap();
+        }
         // A folder that can't be listed (root lists every folder).
         if uid() != 0 {
             let h = home();

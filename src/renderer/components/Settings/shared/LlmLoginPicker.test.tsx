@@ -41,6 +41,7 @@ import {
   CLAUDE_PIN_NOTE,
 } from '@/stores/llm-accounts'
 import { primaryScope } from '@/kessel/server-scope'
+import { expectOnPopoverLayer } from '@/test-utils/popover-layer'
 import { PROJECTS_MANIFEST } from '../sections/ProjectsSection'
 
 function account(over: Record<string, unknown>): Record<string, unknown> {
@@ -227,6 +228,7 @@ describe('Chat header Token picker', () => {
     expect(chip.textContent).toBe(TOKEN_LABEL)
     fireEvent.click(chip)
     expect(screen.getByText('Use this token for this chat')).toBeTruthy()
+    expectOnPopoverLayer(document.querySelector<HTMLElement>('[data-k2-float-menu]')!)
     expect(screen.getByText(SESSION_PIN_NOTE)).toBeTruthy()
     const list = screen.getByTestId('chat-token-list')
     expect(within(list).getByText('Subscriptions')).toBeTruthy()

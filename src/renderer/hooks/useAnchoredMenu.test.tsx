@@ -399,3 +399,25 @@ describe('a popover on the popover layer', () => {
     expect(document.querySelector('[data-menu]')).toBeNull()
   })
 })
+
+describe('guard: a menu goes with its trigger', () => {
+  function Menu({ onClose }: { onClose: () => void }): React.JSX.Element {
+    const menu = useAnchoredMenu<HTMLButtonElement>({ open: true, onClose })
+    return (
+      <>
+        <button ref={menu.anchorRef}>Open</button>
+        {menu.portal(<div ref={menu.menuRef} style={menu.style} data-went="">Rename</div>)}
+      </>
+    )
+  }
+
+  it('guard: it closes when its trigger is no longer drawn (another tab, Settings over the page)', () => {
+    const onClose = vi.fn()
+    const { getByRole } = render(<Menu onClose={onClose} />)
+    relayout()
+    expect(onClose).not.toHaveBeenCalled()
+    getByRole('button').checkVisibility = () => false
+    relayout()
+    expect(onClose).toHaveBeenCalled()
+  })
+})

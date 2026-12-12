@@ -281,6 +281,7 @@ vi.stubGlobal('WebSocket', FakeWS)
 import { AgentChatPane, ASLEEP_LABEL } from './AgentChatPane'
 import ConfirmDialog from '@/components/ConfirmDialog/ConfirmDialog'
 import { renderInRoom, testRoom } from '@/test-utils/room'
+import { expectOnPopoverLayer } from '@/test-utils/popover-layer'
 import { useTabsStore } from '@/stores/tabs'
 import { sessionViewTabStorageKey } from '@/components/SessionView/sessionViewTab'
 import { createStore } from 'zustand/vanilla'
@@ -1004,6 +1005,8 @@ describe('Continue in a new chat — pinned session switcher', () => {
 
     const row = continueRow()
     const list = screen.getByTestId('pinned-session-list')
+    // On the app's menu layer, over the pane's floating buttons.
+    expectOnPopoverLayer(document.querySelector<HTMLElement>('[data-k2-float-menu]')!)
     expect(row.textContent).toBe('Continue in a new chat…')
     expect(list.contains(row)).toBe(false)
     expect(list.className).toContain('overflow-y-auto')

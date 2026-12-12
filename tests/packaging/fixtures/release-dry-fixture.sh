@@ -141,17 +141,58 @@ k2_rust_pin_check() { echo "rust-pin" >> "$T_LOG/ran.log"; }
 EOF
 : > scripts/lib/compute-tier.sh
 : > scripts/lib/linux-gate-spec.sh
+# The gates: local by default (the old serial path). T_GATES=compute plays
+# the K2 Compute path, its jobs waited on in release.sh's background watcher:
+#   T_GATES_RESULT=pass (default)  the jobs end only once Step 2's build has
+#                  run (ran.log "build") and the Windows build has started,
+#                  so a run that waits on them before Step 2 times out (60 s)
+#                  and fails; gates-end.txt records
+#                  how many notarizations had been sent by then.
+#   T_GATES_RESULT=fail  a gate fails at once.
+#   T_GATES_RESULT=hang  the jobs never end (a sleep, pid in gates-sleep.pid).
 cat > scripts/lib/release-gates.sh <<'EOF'
-k2rg_mode() { echo local; }
+K2RG_INFRA=""
+K2RG_LINUX_OK=0
+K2RG_LINUX_JOB=""
+K2RG_STATE=""
+k2rg_mode() { echo "${T_GATES:-local}"; }
 k2rg_reachable() { return 0; }
 _k2rg_mac_where() { echo local; }
 k2rg_local_all() {
     echo "gates" >> "$T_LOG/ran.log"
     bun run typecheck:web && bunx vitest run && bun run vite:build:web && cargo check --workspace --all-targets
 }
-k2rg_local() { cargo check --workspace --all-targets; }
-k2rg_cancel_open() { :; }
-k2rg_summary() { :; }
+k2rg_local() { echo "gate-here $1" >> "$T_LOG/ran.log"; cargo check --workspace --all-targets; }
+k2rg_begin() { K2RG_STATE="$T_LOG/gates-state"; mkdir -p "$K2RG_STATE"; K2RG_T0="$(date +%s)"; }
+k2rg_submit_all() { echo "gates-submit" >> "$T_LOG/ran.log"; }
+k2rg_wait_all() {
+    local i=0
+    echo "gates-wait" >> "$T_LOG/ran.log"
+    case "${T_GATES_RESULT:-pass}" in
+        fail)
+            echo "  ✗ vitest          job stub0001 on t-node · exit 1"
+            return 1 ;;
+        hang)
+            sleep 600 &
+            echo $! > "$T_LOG/gates-sleep.pid"
+            wait
+            return 2 ;;
+    esac
+    # ...and once the Windows build has looked at its signing hold.
+    while ! grep -q '^build ' "$T_LOG/ran.log" 2>/dev/null \
+        || { [ "${K2_SKIP_WINDOWS_NSIS:-0}" != 1 ] && ! grep -q '^windows-sign-hold ' "$T_LOG/ran.log" 2>/dev/null; }; do
+        i=$((i + 1))
+        if [ "$i" -gt 300 ]; then echo "gates-timeout" > "$T_LOG/gates-end.txt"; echo "  ✗ stub gates: Step 2 never ran while they did"; return 2; fi
+        sleep 0.2
+    done
+    echo "notarize-before-gates=$(cat "$T_LOG/xcrun.log" 2>/dev/null | grep -c 'notarytool submit' || true)" > "$T_LOG/gates-end.txt"
+    echo "  ✓ cargo-linux     job stub0002 on t-node · Finished"
+    K2RG_LINUX_OK=1
+    K2RG_LINUX_JOB=stub0002
+    return 0
+}
+k2rg_cancel_open() { [ -z "$K2RG_STATE" ] || echo "gates-cancel" >> "$T_LOG/ran.log"; }
+k2rg_summary() { echo "  Gates: stub summary"; }
 k2rg_gates_only() { echo gates-only; }
 EOF
 cat > scripts/lib/wait-progress.sh <<'EOF'
@@ -228,9 +269,18 @@ EOF
 cat > scripts/lib/build-binaries.sh <<'EOF'
 K2_STANDALONE_PID=""
 K2_STANDALONE_RC=""
+# As scripts/macos-daemon-helper-app.sh's (the EXIT trap uses it).
+k2_kill_tree() {
+    local pid="$1" kid
+    for kid in $(pgrep -P "$pid" 2>/dev/null); do k2_kill_tree "$kid"; done
+    kill "$pid" 2>/dev/null || true
+}
+# T_BUILD_SLEEP: take that long. T_BUILD_FAIL=1: fail.
 k2_build_mac_binaries() {
     local app="$1" b
     echo "build $app" >> "$T_LOG/ran.log"
+    [ -z "${T_BUILD_SLEEP:-}" ] || sleep "$T_BUILD_SLEEP"
+    [ "${T_BUILD_FAIL:-0}" != 1 ] || { echo "stub build failing on purpose" >&2; return 1; }
     bun run tauri build && cargo build --release -p k2-daemon || return 1
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers/K2 Daemon.app"
     printf '#!/bin/sh\nexit 0\n' > "$app/Contents/MacOS/k2"
@@ -346,6 +396,11 @@ cd "$(dirname "$0")/.."
 c="$(git rev-parse --verify --quiet "$ref^{commit}")" || { echo "windows: $ref is not a commit" >&2; exit 1; }
 git show "$c:package.json" | grep -q "\"version\": \"$V\"" || { echo "windows: $ref is not version $V" >&2; exit 1; }
 echo "windows $c" >> "$T_LOG/ran.log"
+# What its signing broker would see: the gates' hold file and what it says.
+echo "windows-sign-hold ${K2_WIN_SIGN_HOLD:-none} $(cat "${K2_WIN_SIGN_HOLD:-/nonexistent}" 2>/dev/null || echo gone)" >> "$T_LOG/ran.log"
+# T_WIN_HANG=1: never ends (a sleep, pid in win-sleep.pid). T_WIN_FAIL=1: fails.
+if [ "${T_WIN_HANG:-0}" = 1 ]; then sleep 600 & echo $! > "$T_LOG/win-sleep.pid"; wait; fi
+[ "${T_WIN_FAIL:-0}" != 1 ] || { echo "windows: stub build failing on purpose" >&2; exit 1; }
 mkdir -p dist-windows
 echo exe > "dist-windows/K2_${V}_x64-setup.exe"
 echo sums > dist-windows/SHA256SUMS-windows-x86_64.txt

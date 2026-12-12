@@ -96,11 +96,14 @@ case "$1 $2" in
         echo "RUN $g $*" >> "$STUB_CALLS"
         printf '{"job":"%s","node":"stub"}\n' "$(id_of "$g")"
         exit 0 ;;
-    "compute wait") exit 0 ;;
+    "compute wait") if [ -n "${STUB_GATES_UNTIL:-}" ] && [ ! -e "$STUB_GATES_UNTIL" ]; then sleep 0.2; fi; exit 0 ;;
     "compute cancel") exit 0 ;;
     "compute get")
         g="$(gate_of_id "$3")"
-        if has "$g" "${STUB_INFRA:-}"; then
+        # STUB_GATES_UNTIL=<file>: every job runs until that file exists.
+        if [ -n "${STUB_GATES_UNTIL:-}" ] && [ ! -e "$STUB_GATES_UNTIL" ]; then
+            printf '{"job":"%s","state":"running","exit":null,"reason":null,"node":"k2n7-vin","queueSecs":5,"durationSecs":null,"endedAt":null}\n' "$3"
+        elif has "$g" "${STUB_INFRA:-}"; then
             printf '{"job":"%s","state":"failed","exit":null,"reason":"mem_cap","node":"k2n7-vin","queueSecs":5,"durationSecs":60,"endedAt":1}\n' "$3"
         elif has "$g" "${STUB_FAIL:-}"; then
             printf '{"job":"%s","state":"done","exit":1,"reason":null,"node":"k2n7-vin","queueSecs":5,"durationSecs":120,"endedAt":1}\n' "$3"
@@ -269,21 +272,42 @@ rc="$(lib_run loc-rat 'rc=0; k2rg_local ratchet || rc=$?; exit "$rc"' STUB_BREAK
 [ "$rc" = 1 ] && pass "a failing ratchet still fails the gate" || fail "loc-rat rc=$rc" "$(cat "$tmp/out-loc-rat")"
 
 echo "release.sh Step 0.5 as written (k2rg_local stubbed: it records the gates run here):"
+# The submit block, the background wait's functions (Step 0.5 starts the
+# watcher, Step 3.9 collects it) and Step 0.5 itself.
 {
     awk '/^# ── Step 0\.5 \(submit\):/{on=1} /^else$/{if (on) exit} on{print}' "$ROOT/scripts/release.sh"
+    awk '/^# ── Step 0\.5.s gate jobs, waited on in the background/{on=1} /^# EXIT trap:/{exit} on{print}' "$ROOT/scripts/release.sh"
     awk '/^echo "Step 0\.5: Pre-flight gates/{on=1} /^# ── Step 0\.6/{exit} on{print}' "$ROOT/scripts/release.sh"
 } > "$tmp/step05.sh"
-grep -q k2rg_submit_all "$tmp/step05.sh" && grep -q k2rg_wait_all "$tmp/step05.sh" && pass "found the Step 0.5 submit + wait blocks" || fail "no Step 0.5 block" "$(head -3 "$tmp/step05.sh")"
+grep -q k2rg_submit_all "$tmp/step05.sh" && grep -q k2rg_wait_all "$tmp/step05.sh" && grep -q '^k2_gates_bg_collect() {' "$tmp/step05.sh" \
+    && grep -q '^    k2_gates_bg_start || exit 1$' "$tmp/step05.sh" \
+    && pass "found the Step 0.5 submit + background wait blocks" || fail "no Step 0.5 block" "$(head -3 "$tmp/step05.sh")"
+# Runs Step 0.5 as written, then (as Step 3.9 does) collects the watcher.
+# Prints OVERLAP=yes|no (Step 0.5 returned with the jobs still running and
+# the Windows signing held), LINUX_OK=… and, at exit, HOLD=<the hold file's
+# content, or gone>. STUB_GATES_UNTIL keeps the jobs running until the
+# harness touches it, after Step 0.5 has returned.
 step_run() { # <name> [env…]; echoes rc
     local name="$1"; shift
     export STUB_CALLS="$tmp/calls-$name"
     : > "$STUB_CALLS"
     local rc=0
-    (cd "$co" && env PATH="$tmp/bin:$PATH" "$@" bash -c 'set -euo pipefail
+    (cd "$co" && env PATH="$tmp/bin:$PATH" PROJECT_DIR="$co" "$@" bash -c 'set -euo pipefail
         source scripts/lib/rust-pin.sh; source scripts/lib/compute-tier.sh; source scripts/lib/linux-gate-spec.sh; source scripts/lib/release-gates.sh
         source scripts/lib/release-timer.sh; source scripts/lib/release-dry.sh
-        k2rg_local() { echo "LOCAL $1" >> "$STUB_CALLS"; }
+        k2rg_local() { echo "LOCAL $1" >> "$STUB_CALLS"; [ "${STUB_LOCAL_FAIL:-0}" != 1 ] || [ "$1" = cargo-macos ]; }
+        on_exit() { echo "HOLD=$(cat "${K2_WIN_SIGN_HOLD:-/nonexistent}" 2>/dev/null || echo gone)"; }
+        trap on_exit EXIT
         source "$1"
+        if [ -n "$K2_GATES_BG_PID" ]; then
+            if kill -0 "$K2_GATES_BG_PID" 2>/dev/null && [ ! -e "$K2RG_STATE/wait.rc" ] && [ "$(cat "$K2_WIN_SIGN_HOLD")" = pending ]; then
+                echo "OVERLAP=yes"
+            else
+                echo "OVERLAP=no"
+            fi
+            if [ -n "${STUB_GATES_UNTIL:-}" ]; then touch "$STUB_GATES_UNTIL"; fi
+            k2_gates_bg_collect
+        fi
         echo "LINUX_OK=$K2RG_LINUX_OK"' _ "$tmp/step05.sh") > "$tmp/out-$name" 2>&1 || rc=$?
     echo "$rc"
 }
@@ -319,7 +343,19 @@ rc="$(step_run s-infra STUB_INFRA=cargo-linux)"
     && pass "a node problem: that gate runs here" || fail "s-infra rc=$rc locals=$(locals s-infra)" "$(cat "$tmp/out-s-infra")"
 rc="$(step_run s-fail STUB_FAIL=typecheck-web)"
 [ "$rc" = 1 ] && grep -q "FATAL: a pre-flight gate failed" "$tmp/out-s-fail" && [ "$(locals s-fail)" = "cargo-macos" ] \
-    && pass "a failed gate stops the release, no local rerun" || fail "s-fail rc=$rc" "$(cat "$tmp/out-s-fail")"
+    && grep -q "✗ typecheck-web" "$tmp/out-s-fail" && grep -q "FAILURE-SUMMARY-FOR-typecheck-web" "$tmp/out-s-fail" \
+    && pass "a failed gate stops the release with its ✗ line and log, no local rerun" || fail "s-fail rc=$rc" "$(cat "$tmp/out-s-fail")"
+grep -qx "HOLD=failed" "$tmp/out-s-fail" && ! grep -q "LINUX_OK=" "$tmp/out-s-fail" \
+    && pass "a failed gate refuses the Windows signing (hold: failed); nothing after the collect runs" || fail "s-fail hold" "$(cat "$tmp/out-s-fail")"
+rc="$(step_run s-overlap STUB_GATES_UNTIL="$tmp/gates-end")"
+[ "$rc" = 0 ] && grep -qx "OVERLAP=yes" "$tmp/out-s-overlap" && grep -q "LINUX_OK=1" "$tmp/out-s-overlap" \
+    && grep -q "Pre-flight gates passed." "$tmp/out-s-overlap" && grep -qx "HOLD=gone" "$tmp/out-s-overlap" \
+    && pass "Step 0.5 returns with the jobs still running and Windows signing held; collected later, the hold goes" || fail "s-overlap rc=$rc" "$(cat "$tmp/out-s-overlap")"
+grep -qx "HOLD=gone" "$tmp/out-s-ok" && pass "all gates passed: the Windows signing hold goes" || fail "s-ok hold" "$(cat "$tmp/out-s-ok")"
+grep -qx "HOLD=gone" "$tmp/out-s-infra" && pass "a node problem: the hold goes once that gate passed here" || fail "s-infra hold" "$(cat "$tmp/out-s-infra")"
+rc="$(step_run s-infra-fail STUB_INFRA=cargo-linux STUB_LOCAL_FAIL=1)"
+[ "$rc" != 0 ] && grep -qx "HOLD=pending" "$tmp/out-s-infra-fail" && ! grep -q "Pre-flight gates passed." "$tmp/out-s-infra-fail" \
+    && pass "a node problem whose rerun here fails: the run stops, Windows signing still held" || fail "s-infra-fail rc=$rc" "$(cat "$tmp/out-s-infra-fail")"
 rc="$(step_run s-local K2_RELEASE_GATES=local)"
 [ "$rc" = 0 ] && [ "$(locals s-local)" = "ratchet cargo-macos typecheck-web vitest vite-build-web" ] && ! grep -q '^k2 ' "$tmp/calls-s-local" \
     && pass "K2_RELEASE_GATES=local: the old path, no k2 call" || fail "s-local rc=$rc" "$(cat "$tmp/out-s-local")"

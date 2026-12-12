@@ -207,8 +207,13 @@ release workspace's grants (never arch-box), `--tier ci`, the pinned Rust,
 the GTK/WebKit and ALSA headers, `--mem 24G` (peak 17.7G, job 20fbaea6), and it waits for the result.
 No GitHub runner and no ssh box is involved. `K2_LINUX_GATE=ssh` is the
 old way (rsync and ssh to the ship box) while that box exists;
-`K2_SKIP_LINUX_GATE=1` skips it loudly. Step 0.5 (cargo, typecheck,
-vitest, the web build) still runs on mac-b itself, the release Mac.
+`K2_SKIP_LINUX_GATE=1` skips it loudly. In a release the same check is
+one of Step 0.5's gate jobs (with vitest, the typecheck, the web build and
+the ratchet; the macOS cargo check runs on the release Mac). They are sent
+before the signing approval and keep running while Steps 1–3 bump and
+build; Step 3.9 collects them before anything goes to Apple (Step 4), and
+the Windows build signs nothing until they pass. `K2_RELEASE_GATES=local`
+runs them one after another on the release Mac at Step 0.5, as before.
 
 ## Linux release builds (release.sh)
 

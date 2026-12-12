@@ -581,6 +581,9 @@ for _k2_seam in K2_UPDATER_SRC_ROOT K2_SIGN_SOURCE_DIR K2SIGN_TEST_ROOT K2_SIGN_
     fi
 done
 unset _k2_seam
+# The Windows signing hold (scripts/lib/windows-sign-broker.sh) is this run's
+# own, set at Step 0.5 while the gate jobs run; never one from the caller.
+unset K2_WIN_SIGN_HOLD
 K2_SIGNER="${K2_SIGNER:-k2sign}"
 case "$K2_SIGNER" in
     k2sign|keychain) export K2_SIGNER ;;
@@ -1673,6 +1676,111 @@ k2_step105_kill() {
     fi
 }
 
+# ── Step 0.5's gate jobs, waited on in the background (0.47.5) ──
+# The gate jobs (sent before the approval) used to be waited on at Step 0.5,
+# before the version bump, so Steps 1–3 (the Mac build, ~40 min) waited
+# ~9 min for nothing. Now a watcher subshell waits for them (k2rg_wait_all)
+# while Steps 1–3 run, and Step 3.9 collects its answer before anything goes
+# to Apple. In between:
+#  - k2_gates_bg_poll after Steps 2 and 3: a gate that already failed stops
+#    the run there, not at Step 3.9;
+#  - the Windows build (started at Step 1.6c) signs nothing while the gates
+#    run: K2_WIN_SIGN_HOLD (scripts/lib/windows-sign-broker.sh) holds its
+#    signing broker until every gate passed on compute and refuses the
+#    build if one failed. A node problem (a gate rerun here at Step 3.9)
+#    keeps the hold until then;
+#  - the EXIT trap kills the watcher (k2_gates_bg_kill) and cancels the jobs.
+# A gate failure stops the run with the same lines as before (the gate's
+# own ✗ line and its log, the summary, "FATAL: a pre-flight gate failed").
+# K2_RELEASE_GATES=local (or compute unreachable) runs the gates here at
+# Step 0.5 as before: they use this Mac, so they don't overlap the build.
+K2_GATES_BG_PID=""
+K2_GATES_BG_DONE=0
+k2_gates_bg_start() {
+    [ -n "${K2RG_STATE:-}" ] && [ -d "$K2RG_STATE" ] || { echo "FATAL: no gate jobs to wait on (k2rg_begin didn't run)." >&2; return 1; }
+    rm -f "$K2RG_STATE/wait.rc" "$K2RG_STATE/wait.vars"
+    echo pending > "$K2RG_STATE/windows-sign.hold"
+    export K2_WIN_SIGN_HOLD="$K2RG_STATE/windows-sign.hold"
+    (
+        _rc=0
+        k2rg_wait_all || _rc=$?
+        printf 'K2RG_INFRA=%q\nK2RG_LINUX_OK=%q\nK2RG_LINUX_JOB=%q\n' "$K2RG_INFRA" "$K2RG_LINUX_OK" "$K2RG_LINUX_JOB" > "$K2RG_STATE/wait.vars"
+        if [ "$_rc" != 0 ]; then
+            echo failed > "$K2_WIN_SIGN_HOLD"
+        elif [ -z "$K2RG_INFRA" ]; then
+            rm -f "$K2_WIN_SIGN_HOLD"
+        fi
+        # Last: its presence says the rest is written.
+        echo "$_rc" > "$K2RG_STATE/wait.rc"
+    ) > "$K2RG_STATE/wait.log" 2>&1 </dev/null &
+    K2_GATES_BG_PID=$!
+    echo "  The gate jobs run on while Steps 1–3 build (pid ${K2_GATES_BG_PID}; log $K2RG_STATE/wait.log);"
+    echo "  Step 3.9 collects them before anything goes to Apple. The Windows build signs nothing until they pass."
+}
+
+# Step 3.9 (and k2_gates_bg_poll): wait for the watcher, print its gate
+# lines, FATAL on a failure, run any gate a node couldn't here, then Step
+# 0.6's Linux gate unless cargo-linux passed on compute.
+k2_gates_bg_collect() { # [the step it runs in, for the timings; default 3.9]
+    local rc=0 g at="${1:-3.9}"
+    if [ "$K2_GATES_BG_DONE" = 1 ]; then return 0; fi
+    [ -n "${K2_GATES_BG_PID:-}" ] || { echo "FATAL: the gate jobs were never waited on (no watcher from Step 0.5)." >&2; exit 1; }
+    echo "  waiting for the gate jobs (submitted before the approval)..."
+    _rt_start "$at:gate-jobs" "Wait for the gate jobs on K2 Compute"
+    wait "$K2_GATES_BG_PID" 2>/dev/null || true
+    K2_GATES_BG_PID=""
+    if [ -s "$K2RG_STATE/wait.log" ]; then cat "$K2RG_STATE/wait.log"; fi
+    if [ -f "$K2RG_STATE/wait.rc" ] && [ -f "$K2RG_STATE/wait.vars" ]; then
+        rc="$(cat "$K2RG_STATE/wait.rc")"
+        # shellcheck disable=SC1091
+        source "$K2RG_STATE/wait.vars"
+    else
+        echo "  ✗ the gate watcher ended without an answer (killed?)." >&2
+        rc=1
+    fi
+    _rt_end "$at:gate-jobs" "$rc"
+    if [ "$rc" != 0 ]; then
+        k2rg_summary
+        echo "FATAL: a pre-flight gate failed (above). Nothing was notarized, tagged or published." >&2
+        exit 1
+    fi
+    for g in $K2RG_INFRA; do
+        echo "  $g: a node problem on K2 Compute, so it runs here instead..."
+        k2rg_local "$g"
+        if [ "$g" = cargo-linux ]; then K2RG_LINUX_OK=1; K2RG_LINUX_JOB=here; fi
+        echo "  ✓ $g here"
+    done
+    k2rg_summary
+    echo "  Pre-flight gates passed."
+    # Step 0.6's Linux build gate: cargo-linux is one of the jobs.
+    if [ "${K2RG_LINUX_OK:-0}" = 1 ]; then
+        echo "  Linux build gate (Step 0.6): passed with the gates (cargo-linux, job ${K2RG_LINUX_JOB})."
+    else
+        "$PROJECT_DIR/scripts/linux-build-gate.sh"
+    fi
+    # Every gate passed: the Windows build may sign.
+    rm -f "$K2RG_STATE/windows-sign.hold"
+    K2_GATES_BG_DONE=1
+}
+
+# Non-blocking: if the watcher has its answer and a gate failed, collect now
+# (FATAL). Otherwise 0, and the run goes on.
+k2_gates_bg_poll() {
+    [ -n "${K2_GATES_BG_PID:-}" ] || return 0
+    [ -f "$K2RG_STATE/wait.rc" ] || return 0
+    [ "$(cat "$K2RG_STATE/wait.rc")" = 0 ] && return 0
+    echo ""
+    echo "  A pre-flight gate failed while Step ${1:-?} ran:"
+    k2_gates_bg_collect "${1:-3.9}"
+}
+
+k2_gates_bg_kill() {
+    [ -n "${K2_GATES_BG_PID:-}" ] || return 0
+    k2_kill_tree "$K2_GATES_BG_PID"
+    wait "$K2_GATES_BG_PID" 2>/dev/null || true
+    K2_GATES_BG_PID=""
+}
+
 # EXIT trap: stop shadow jobs nobody will read, a background standalone
 # daemon build nobody will collect (Step 3.6), and drop the release lock.
 # (The name is left over from the pre-tag Arch gate.)
@@ -1686,6 +1794,7 @@ k2_arch_gate_on_exit() {
         k2cr_cancel_open || true
         k2ccr_cancel_open || true
     fi
+    k2_gates_bg_kill || true
     k2rg_cancel_open || true
     k2_release_restore_leftovers || true
     # The step timings: close what is open, write the end, print the table.
@@ -1734,10 +1843,12 @@ export K2_SKIP_WINDOWS_NSIS="${K2_SKIP_WINDOWS_NSIS:-0}"
 # ── Fast preflights & remote gate submit (before the signing approval) ──
 # Fail fast on cheap local checks (~15–30 s) and kick off the remote K2 Compute
 # gate jobs so they run in parallel while the human taps Face ID / Touch ID at
-# Step 1.55 right below. Waiting on gates (Step 0.5), the Linux gate (0.6), the
-# version bump (1) and WHATS_NEW build (1.5) all run AFTER approval, and a
-# failed gate exits before anything is bumped, built, tagged or signed (the
-# unused session simply expires or is replaced via --replace on the fix commit).
+# Step 1.55 right below. The version bump (1) and WHATS_NEW build (1.5) run
+# AFTER approval; on K2 Compute the gate jobs keep running through Steps 1–3
+# and are collected at Step 3.9, so a failed gate exits before anything is
+# notarized, tagged, published or Authenticode-signed (the EXIT trap restores
+# the bump files; the unused session simply expires or is replaced via
+# --replace on the fix commit). K2_RELEASE_GATES=local waits at Step 0.5.
 # Record brand-generated files that started clean even on SKIP_BUILD=1 resumes
 # (Step 8.6/8.65 may rewrite brand.generated.ts / hosts.generated.ts).
 k2_release_snapshot_clean_files
@@ -1875,10 +1986,10 @@ _rt_step 1.55 "Signing approval"
 # private-names, trust-dialog, 1.52) and remote gate submission, so the person
 # taps Face ID while still at the keyboard (~30 s in) instead of waiting 20+ min
 # for gates while a 15-min phone card expires. Remote compute gates run in
-# parallel; waiting on Step 0.5/0.6, the version bump (Step 1) and all builds
-# happen strictly AFTER approval, and a failed gate exits with nothing bumped,
-# built, tagged or signed (the unused session expires or is replaced via
-# --replace on the fix commit).
+# parallel; the version bump (Step 1) and all builds happen strictly AFTER
+# approval, the gates are collected at Step 3.9, and a failed gate exits with
+# nothing notarized, tagged or published (the unused session expires or is
+# replaced via --replace on the fix commit).
 # A missed prompt times out (K2_SIGN_APPROVE_TIMEOUT_MIN, default 15, matching
 # policy challenge_minutes) and the EXIT trap cancels the submitted gate jobs.
 # The session binds this version, the pre-bump base commit (HEAD now; HEAD^ on
@@ -1951,7 +2062,10 @@ if [ "${RESUME_STEP:-0}" -lt 5 ]; then
 k2dry_step 0.5 "Pre-flight gates (cargo, typecheck, vitest, vite:build:web)"
 _rt_step 0.5 "Pre-flight gates (cargo, typecheck, vitest, vite:build:web)"
 # Added at 0.40.31 when the tree first reached warning-zero / typecheck-zero.
-# Fail the release BEFORE any version bump or build if regressions slipped in.
+# Fail the release before anything leaves this Mac if regressions slipped in.
+# On K2 Compute (the default) the jobs are waited on in the background from
+# here and collected at Step 3.9, before Step 4 sends anything to Apple
+# (k2_gates_bg_start above has the why); the local paths wait here.
 # NOTE: bare `tsc --noEmit` is vacuous here (root tsconfig has files:[] +
 # references) — typecheck:web (tsconfig.web.json) is the real renderer check.
 # typecheck:web runs tsc-rs (pinned, TS 7 rules; docs/typecheck.md).
@@ -1974,24 +2088,10 @@ else
         k2rg_local cargo-macos
         echo "  ✓ cargo-macos      here"
     fi
-    echo "  waiting for the gate jobs (each prints a line as it ends)..."
-    _rt_start 0.5:gate-jobs "Wait for the gate jobs on K2 Compute"
-    K2_GATES_RC=0
-    k2rg_wait_all || K2_GATES_RC=$?
-    _rt_end 0.5:gate-jobs "$K2_GATES_RC"
-    if [ "$K2_GATES_RC" != 0 ]; then
-        k2rg_summary
-        echo "FATAL: a pre-flight gate failed (above). Nothing was bumped or built." >&2
-        exit 1
-    fi
-    for _k2_gate in $K2RG_INFRA; do
-        echo "  $_k2_gate: a node problem on K2 Compute, so it runs here instead..."
-        k2rg_local "$_k2_gate"
-        if [ "$_k2_gate" = cargo-linux ]; then K2RG_LINUX_OK=1; K2RG_LINUX_JOB=here; fi
-        echo "  ✓ $_k2_gate here"
-    done
-    k2rg_summary
-    echo "  Pre-flight gates passed."
+    # The mac check stays in the foreground: it shares this Mac's target/
+    # with Step 2 (cargo's build lock would serialize them anyway) and must
+    # check the tree before the version bump changes every crate.
+    k2_gates_bg_start || exit 1
 fi
 
 # ── Step 0.6: Linux build gate (a K2 Compute job; K2_LINUX_GATE=ssh = the old box) ──
@@ -2001,9 +2101,13 @@ _rt_step 0.6 "Linux build gate"
 # scripts/linux-build-gate.sh: `cargo check --workspace --all-targets`
 # (the k2 crate too) at HEAD on a Linux node, --tier ci, the pinned Rust.
 # No GitHub runner is involved. Escape: K2_SKIP_LINUX_GATE=1 (loud).
+# On K2 Compute it is the cargo-linux gate job: Step 3.9 checks it with the
+# others (and runs this script there if that job had a node problem).
 echo ""
 echo "Step 0.6: Linux build gate..."
-if [ "${K2RG_LINUX_OK:-0}" = 1 ]; then
+if [ "$K2_GATES_WHERE" = compute ]; then
+    echo "  cargo-linux is one of the gate jobs: checked with them at Step 3.9."
+elif [ "${K2RG_LINUX_OK:-0}" = 1 ]; then
     echo "  passed in Step 0.5 (cargo-linux, job ${K2RG_LINUX_JOB})."
 else
 "$PROJECT_DIR/scripts/linux-build-gate.sh"
@@ -2108,6 +2212,8 @@ export APPLE_SIGNING_IDENTITY="$SIGNING_IDENTITY"
 export APPLE_TEAM_ID="36B8R93HXV"
 k2_build_mac_binaries "target/release/bundle/macos/${K2RN_APP}"
 echo "  Build complete."
+# A gate that failed during the build stops the run here (k2_gates_bg_poll).
+k2_gates_bg_poll 2
 
 # ── Step 3: Sign with hardened runtime ──
 k2dry_step 3 "Developer ID signing (hardened runtime)"
@@ -2199,6 +2305,7 @@ k2_bridge_strings_check "target/release/bundle/macos/${K2RN_APP}" || exit 1
 # k5 the switch's own lookup run in this signed app (0.47.1: K5 0.47.0's
 # switch looked for _up_/cli/k5, which no bundle had). Reads only.
 k2_bundled_script_check "target/release/bundle/macos/${K2RN_APP}" || exit 1
+k2_gates_bg_poll 3
 
 # ── Step 3.5: Launch smoke-test — catch AMFI exec rejections (0.40.6 regression) ──
 k2dry_step 3.5 "Launch smoke-test (AMFI)"
@@ -2261,6 +2368,28 @@ if [ "${K2_STANDALONE_DAEMON_EARLY:-1}" = "1" ]; then
     echo ""
     echo "Step 3.6: Standalone daemon build in the background..."
     k2_standalone_macos_daemon_start "$PROJECT_DIR/target/release/bundle/macos/${K2RN_APP}" "$STANDALONE_STAGE" "$PROJECT_DIR" || exit 1
+fi
+
+# ── Step 3.9: Collect the pre-flight gate jobs (sent before the approval) ──
+k2dry_step 3.9 "Pre-flight gates collected (before anything goes to Apple)"
+_rt_step 3.9 "Pre-flight gates collected"
+# The latest safe point to wait for the gates (0.47.5): everything before
+# here stays on this Mac or on our own nodes and is undone by a failed run.
+# The version bump (Step 1) is restored by the EXIT trap; the compute builds
+# (1.6c) are cancelled; the Mac build (2), Developer ID signing (3: a local
+# signature plus a timestamp; nothing is submitted), the launch check (3.5) and the standalone
+# daemon build (3.6) leave only files in target/. The Windows build (1.6c)
+# signs nothing while the gates run (K2_WIN_SIGN_HOLD). Step 4 is the
+# first step that leaves a mark outside: Apple's notary service logs each
+# submission against our team; after it come the tag, the release and the
+# update signatures. The standalone daemon build (3.6) runs on while we wait.
+# K2_RELEASE_GATES=local (or compute unreachable): the gates ran at 0.5/0.6.
+echo ""
+echo "Step 3.9: Pre-flight gates (the K2 Compute jobs sent at Step 0.5)..."
+if [ "$K2_GATES_WHERE" = compute ]; then
+    k2_gates_bg_collect
+else
+    echo "  ran here at Steps 0.5 and 0.6."
 fi
 
 # ── Step 4: Notarize app via ZIP ──
@@ -2338,7 +2467,7 @@ else
             bash scripts/whatsnew.sh build "${VERSION}"
         fi
     fi
-    _rt_skip 0.5 0.6 1 1.5 2 3 3.5 3.6 4
+    _rt_skip 0.5 0.6 1 1.5 2 3 3.5 3.6 3.9 4
     k2dry_step 1.6c "Linux (K2 Compute) + Windows (AX41) builds (submit, resumed)"
     _rt_step 1.6c "Linux (K2 Compute) + Windows (AX41) builds (submit)"
     k2_shadow_start
@@ -2490,7 +2619,7 @@ unset _k2_arm_standalone_rc
 fi
 else
     # A resumed run: the first run ran gates, bumped, built, signed and notarized.
-    _rt_skip 0.5 0.6 1 1.5 1.6c 2 3 3.5 3.6 4 5 6 7 7.2
+    _rt_skip 0.5 0.6 1 1.5 1.6c 2 3 3.5 3.6 3.9 4 5 6 7 7.2
 fi # SKIP_BUILD
 
 # ── Step 7.5: Clean-VM new-user pairing smoke (0.40.33/34 regression class) ──

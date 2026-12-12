@@ -149,7 +149,8 @@ echo "== release.sh Step 0.5 runs with the shared mac build env =="
 # The local gates (K2_RELEASE_GATES=local, or compute unreachable) are
 # k2rg_local_all in scripts/lib/release-gates.sh; the macOS cargo check of
 # the compute path is its k2rg_local cargo-macos. Run as written.
-step05="$(awk '/^echo "Step 0\.5: Pre-flight gates/{on=1} on{print} on && /^    echo "  Pre-flight gates passed\."/{exit}' "$ROOT/scripts/release.sh")"
+step05="$(awk '/^echo "Step 0\.5: Pre-flight gates/{on=1} /^# ── Step 0\.6/{exit} on{print}' "$ROOT/scripts/release.sh")"
+check "found release.sh's Step 0.5 block" '[ -n "$step05" ] && [ "$(printf "%s\n" "$step05" | wc -l)" -lt 60 ]'
 check "release.sh Step 0.5 runs k2rg_local_all on the local path" 'printf "%s\n" "$step05" | grep -qx "    k2rg_local_all"'
 check "release.sh Step 0.5 runs the mac check here with k2rg_local" 'printf "%s\n" "$step05" | grep -qx "        k2rg_local cargo-macos"'
 block="source \"$ROOT/scripts/lib/release-gates.sh\"; k2rg_local_all"

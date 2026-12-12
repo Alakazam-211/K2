@@ -860,3 +860,66 @@ fn without_the_sheets_accept_there_is_no_record() {
     assert!(v.get("bypassConsent").is_none(), "not asked, not said: {v}");
     assert!(bypass_consent::read(v["workspaceId"].as_str().expect("id")).expect("read").is_none(), "no accept, no record");
 }
+
+/// The workspace's Primary chat with a conversation id, as a started chat
+/// has (no AI tool runs in these tests, so none starts by itself).
+fn pin_primary(workspace_id: &str) {
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    let conv = uuid::Uuid::new_v4().to_string();
+    k2_core::db::schema::WorkspaceSession::upsert(&conn, &format!("ws-{conv}"), workspace_id, None, Some(&conv), "claude", "system", "running").expect("pin");
+}
+
+/// The lead agent's empty conversation (0.47.5): Kessel's Thread read says
+/// `lead` and whether its hello is still pending, from its template lock;
+/// another agent's Thread and later pages say neither.
+#[test]
+fn kessels_thread_read_says_lead_and_whether_its_hello_is_pending() {
+    let _e = env(true, &["codex"]);
+    let (id, path, handle) = make_kessel();
+    pin_primary(&id);
+    let read = |extra: &[(&str, &str)]| {
+        let mut p: HashMap<String, String> = HashMap::new();
+        p.insert("addr".into(), handle.clone());
+        for (k, v) in extra {
+            p.insert(k.to_string(), v.to_string());
+        }
+        let r = crate::overlay_routes::dispatch("/cli/thread", &p).expect("GET /cli/thread");
+        assert_eq!(r.status, "200 OK", "{}", r.body);
+        json_of(&r)
+    };
+    let set_pending = |hello: Option<&str>| {
+        let mut l = k2_core::hire::template::lock::read(&path).expect("read").expect("a template lock");
+        l.hello_pending = hello.map(str::to_string);
+        k2_core::hire::template::lock::write(&path, &l).expect("write");
+    };
+    set_pending(Some("Hello, I'm Kessel."));
+    let v = read(&[]);
+    assert_eq!((v["lead"].clone(), v["helloPending"].clone()), (json!(true), json!(true)), "{v}");
+    set_pending(None);
+    let v = read(&[]);
+    assert_eq!((v["lead"].clone(), v["helloPending"].clone()), (json!(true), json!(false)), "{v}");
+    // A later page or a delta: neither.
+    let v = read(&[("before_seq", "5")]);
+    assert!(v.get("lead").is_none() && v.get("helloPending").is_none(), "{v}");
+    let v = read(&[("after_seq", "0")]);
+    assert!(v.get("lead").is_none() && v.get("helloPending").is_none(), "{v}");
+    let _ = id;
+}
+
+/// Not the lead: the Chief of Staff's Thread says neither.
+#[test]
+fn another_agents_thread_read_says_nothing_about_a_lead() {
+    let _e = env(true, &["codex"]);
+    let (kessel, _, _) = make_kessel();
+    let r = handle_chief_of_staff(&cos_body(), &kessel_session(&kessel));
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    let cos_handle = json_of(&r)["handle"].as_str().expect("handle").to_string();
+    pin_primary(json_of(&r)["workspaceId"].as_str().expect("id"));
+    let mut p: HashMap<String, String> = HashMap::new();
+    p.insert("addr".into(), cos_handle);
+    let r = crate::overlay_routes::dispatch("/cli/thread", &p).expect("GET /cli/thread");
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    let v = json_of(&r);
+    assert!(v.get("lead").is_none() && v.get("helloPending").is_none(), "{v}");
+}

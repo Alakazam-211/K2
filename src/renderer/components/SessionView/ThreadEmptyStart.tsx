@@ -2,6 +2,8 @@ import { forwardRef, type JSX } from 'react'
 import { useRoom } from '@/components/Room/RoomContext'
 import { ThreadViewPicture } from './ThreadViewIdentity'
 import { useTip } from '@/lib/tip'
+import { LeadEmptyIntro } from './LeadEmptyIntro'
+import type { ThreadLead } from './threadReason'
 
 // An empty Thread starts centred (the message
 // box in the center, with the agent's name and image): the
@@ -66,8 +68,8 @@ export function sameEmptyStartPlace(a: EmptyStartPlace | null, b: EmptyStartPlac
  *  empty and while the box drifts down; `shown` only while centred. */
 export const ThreadEmptyStart = forwardRef<
   HTMLDivElement,
-  { name: string; addr: string; top: number; small: boolean; shown: boolean; maxWidth?: string }
->(function ThreadEmptyStart({ name, addr, top, small, shown, maxWidth }, ref): JSX.Element {
+  { name: string; addr: string; top: number; small: boolean; shown: boolean; maxWidth?: string; lead?: ThreadLead | null }
+>(function ThreadEmptyStart({ name, addr, top, small, shown, maxWidth, lead = null }, ref): JSX.Element {
   const tip = useTip()
   const room = useRoom()
   const server = room.scope.isPrimary ? null : room.scope.label
@@ -100,6 +102,7 @@ export const ThreadEmptyStart = forwardRef<
           {server}
         </span>
       ) : null}
+      {lead ? <LeadEmptyIntro lead={lead} /> : null}
     </div>
   )
 })

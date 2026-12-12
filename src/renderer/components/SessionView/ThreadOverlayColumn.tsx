@@ -8,6 +8,7 @@ import { useReducedMotion } from '@/hooks/useReducedMotion'
 import { ThreadOverlayPane, threadZenScopeProps, type ThreadFill } from './ThreadOverlayPane'
 import type { ThreadTurn } from './overlayThread'
 import { ThreadComposeDrawerContext, type ThreadComposeDrawer } from './threadComposeDrawer'
+import type { ThreadLead } from './threadReason'
 import { ThreadEmptyStart, emptyStartPlace, sameEmptyStartPlace, type EmptyStartPlace } from './ThreadEmptyStart'
 import { THREAD_FLOAT_INSET_VAR } from './threadFloats'
 import { measureThreadDock, writeThreadDock } from './threadDock'
@@ -117,6 +118,8 @@ export function ThreadOverlayColumn({
   // thread-reasons-v1: the box is off while the Thread can't be read.
   const [unreadable, setUnreadable] = useState(false)
   const onReadFailed = useCallback((reason: string | null) => setUnreadable(reason !== null), [])
+  // The lead agent's empty conversation: its intro rides the empty start.
+  const [lead, setLead] = useState<ThreadLead | null>(null)
   const drawer = useMemo<ThreadComposeDrawer>(() => ({ turn: drawerTurn, onStop, unreadable }), [drawerTurn, onStop, unreadable])
   const reducedMotion = useReducedMotion()
   const { handler: dropHandler, slot: dropSlot } = useThreadComposeDropSlot()
@@ -263,6 +266,7 @@ export function ThreadOverlayColumn({
             onFill={centreEmpty ? onFill : undefined}
             emptyLine={!centred}
             onReadFailed={onReadFailed}
+            onLead={setLead}
           />
         </SelectableRegion>
       </div>
@@ -275,6 +279,7 @@ export function ThreadOverlayColumn({
           small={place?.small ?? false}
           shown={centred}
           maxWidth={capWidth}
+          lead={lead}
         />
       ) : null}
       {hasCompose ? (

@@ -98,7 +98,7 @@ import { scopedKey } from '@/kessel/server-scope'
 import { useBrowserOverlay } from '@/lib/browser-overlay'
 import { COMPOSE_TOOL, ComposeAttachButton, ComposeAttachmentChip, ComposeImageThumb } from '@/components/Thread/ComposeAttach'
 import { useThreadComposeDrawer } from '@/components/SessionView/threadComposeDrawer'
-import { THREAD_BOX_UNREADABLE } from '@/components/SessionView/threadReason'
+import { COMPOSE_FILL_EVENT, THREAD_BOX_UNREADABLE } from '@/components/SessionView/threadReason'
 import { useThreadComposeDropSource } from '@/components/Thread/threadDropZone'
 import { ZenActivityDrawer } from '@/components/Zen/widgets/ZenActivityDrawer'
 import {
@@ -816,6 +816,31 @@ export function TerminalComposeBar({
     el.addEventListener('k2:compose-insert', onInsert)
     return () => el.removeEventListener('k2:compose-insert', onInsert)
   }, [barEl, insertPathsText, addThreadFiles, threadFilesOn])
+
+  // The lead agent's empty conversation: a message to try goes in the box,
+  // never sent. An empty box takes it as it is; words already there stay,
+  // and it goes on a new line under them.
+  useEffect(() => {
+    const el = barEl
+    if (!el) return
+    const onFill = (e: Event) => {
+      const text = (e as CustomEvent<{ text?: unknown }>).detail?.text
+      if (typeof text !== 'string' || !text || threadUnreadableRef.current) return
+      e.preventDefault()
+      setDraft((cur) => {
+        const next = cur.trim() ? `${cur.replace(/\s+$/, '')}\n${text}` : text
+        requestAnimationFrame(() => {
+          const ta = textareaRef.current
+          if (!ta) return
+          ta.focus()
+          ta.setSelectionRange(next.length, next.length)
+        })
+        return next
+      })
+    }
+    el.addEventListener(COMPOSE_FILL_EVENT, onFill)
+    return () => el.removeEventListener(COMPOSE_FILL_EVENT, onFill)
+  }, [barEl])
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault()

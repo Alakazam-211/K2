@@ -86,8 +86,10 @@ import {
   THREAD_READ_FAILED,
   THREAD_READ_WORDS,
   THREAD_TRY_AGAIN,
+  type ThreadLead,
   type ThreadReason,
 } from './threadReason'
+import { LeadEmptyIntro } from './LeadEmptyIntro'
 import { useTip } from '@/lib/tip'
 export { ChoiceCard, choiceLetter } from './ChoiceCard'
 
@@ -266,6 +268,9 @@ interface ThreadOverlayPaneProps {
   /** thread-reasons-v1: told when the Thread can't be read (and why), and
    *  null again once it is; the column turns its message box off meanwhile. */
   onReadFailed?: (reason: ThreadReason | null) => void
+  /** The lead agent's empty conversation: told when the read says this is
+   *  the lead's Thread (the column draws its intro in the empty start). */
+  onLead?: (lead: ThreadLead | null) => void
 }
 
 /** True once `on` has held for `ms` (false again as soon as it doesn't): a
@@ -325,6 +330,7 @@ export const ThreadOverlayPane = memo(function ThreadOverlayPane({
   onFill,
   emptyLine = true,
   onReadFailed,
+  onLead,
 }: ThreadOverlayPaneProps): JSX.Element {
   const room = useRoom()
   const roomScope = room.scope
@@ -364,7 +370,7 @@ export const ThreadOverlayPane = memo(function ThreadOverlayPane({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const viewer = useMemo(() => viewerNow, [viewerKey])
   const isTabVisible = useIsTabVisible()
-  const { items, outbox, error, readFailed, retry, answer, voidCard, hasMore, loadOlder, loadAll, loadBack, loadingOlder, loaded, turn, currentAddr, pastAddresses } = useOverlayThread({
+  const { items, outbox, error, readFailed, retry, lead, answer, voidCard, hasMore, loadOlder, loadAll, loadBack, loadingOlder, loaded, turn, currentAddr, pastAddresses } = useOverlayThread({
     // Home M4: the room's server (B's thread in B's room).
     scope: roomScope,
     addr,
@@ -395,6 +401,12 @@ export const ThreadOverlayPane = memo(function ThreadOverlayPane({
   useLayoutEffect(() => {
     onReadFailed?.(failedReason)
   }, [onReadFailed, failedReason])
+  const leadNow = lead ?? null
+  const leadKey = leadNow ? (leadNow.helloPending ? 'pending' : 'lead') : ''
+  useLayoutEffect(() => {
+    onLead?.(leadNow)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onLead, leadKey])
   // Loading: shown only when the read takes a while, never for a fast one.
   const showLoading = useAfterDelay(fill === 'loading' && failedReason === null && active, THREAD_LOADING_DELAY_MS)
   // Switch timing (lib/switch-timing.ts): the first frame this Thread drew
@@ -852,6 +864,7 @@ export const ThreadOverlayPane = memo(function ThreadOverlayPane({
             style={{ color: 'var(--zen-text-muted)' }}
           >
             <div className="max-w-[40ch]">{zenEmptyThreadText(agentName?.trim() || 'the agent')}</div>
+            {leadNow ? <LeadEmptyIntro lead={leadNow} /> : null}
           </div>
         )}
         <ThreadAttachmentSourceProvider value={attachmentSource}>

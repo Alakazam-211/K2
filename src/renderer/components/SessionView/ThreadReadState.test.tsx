@@ -6,7 +6,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, screen } from '@testing-library/react'
 import { ThreadOverlayColumn } from './ThreadOverlayColumn'
 import { useThreadComposeDrawer } from './threadComposeDrawer'
-import { THREAD_LOADING, THREAD_LOADING_DELAY_MS, THREAD_READ_FAILED, THREAD_READ_WORDS } from './threadReason'
+import {
+  COMPOSE_FILL_EVENT,
+  LEAD_EMPTY_EXAMPLES,
+  LEAD_EMPTY_HELLO,
+  LEAD_EMPTY_WHAT,
+  THREAD_LOADING,
+  THREAD_LOADING_DELAY_MS,
+  THREAD_READ_FAILED,
+  THREAD_READ_WORDS,
+  threadLeadOf,
+} from './threadReason'
 import { renderInRoom, testRoom } from '@/test-utils/room'
 import { primaryScope } from '@/kessel/server-scope'
 
@@ -17,8 +27,9 @@ const threadHook = vi.hoisted(() => ({
   error: null as string | null,
   readFailed: null as string | null,
   retry: (() => {}) as () => void,
+  lead: null as { helloPending: boolean } | null,
+  post: vi.fn(async () => {}),
   posting: false,
-  post: async () => {},
   answer: async () => {},
   voidCard: async () => {},
   hasMore: false,
@@ -86,7 +97,7 @@ function renderColumn(): void {
 describe('a Thread while it loads and when it can’t be read', () => {
   beforeEach(() => {
     vi.useFakeTimers()
-    Object.assign(threadHook, { items: [], outbox: [], loaded: false, error: null, readFailed: null, retry: () => {} })
+    Object.assign(threadHook, { items: [], outbox: [], loaded: false, error: null, readFailed: null, retry: () => {}, lead: null })
   })
   afterEach(() => {
     cleanup()
@@ -136,5 +147,67 @@ describe('a Thread while it loads and when it can’t be read', () => {
     expect(failed.dataset.reason).toBe('offline')
     expect(screen.getByTestId('thread-read-failed-reason').textContent).toBe(THREAD_READ_WORDS.offline)
     expect(screen.getByTestId('box-probe').dataset.unreadable).toBe('yes')
+  })
+})
+
+/** Stands in for the message box: takes what a message to try puts in it. */
+const filled: string[] = []
+function FillProbe() {
+  return (
+    <div
+      data-compose-bar=""
+      data-testid="fill-probe"
+      ref={(el) => {
+        if (!el || el.dataset.listening) return
+        el.dataset.listening = '1'
+        el.addEventListener(COMPOSE_FILL_EVENT, (e) => {
+          e.preventDefault()
+          filled.push(String((e as CustomEvent<{ text: string }>).detail.text))
+        })
+      }}
+    />
+  )
+}
+
+describe('the lead agent’s empty conversation', () => {
+  beforeEach(() => {
+    filled.length = 0
+    threadHook.post.mockClear()
+    Object.assign(threadHook, { items: [], outbox: [], loaded: true, error: null, readFailed: null, lead: null })
+  })
+  afterEach(() => cleanup())
+
+  const render = () => renderInRoom(room, <ThreadOverlayColumn addr="kessel" conversationId="c" active agentName="Kessel" composeBar={<FillProbe />} />)
+
+  it('says what the lead agent does, that its hello is on the way, and offers three messages to try', () => {
+    threadHook.lead = { helloPending: true }
+    render()
+    expect(screen.getByTestId('lead-empty-what').textContent).toBe(LEAD_EMPTY_WHAT)
+    expect(screen.getByTestId('lead-empty-hello').textContent).toBe(LEAD_EMPTY_HELLO)
+    const tries = screen.getAllByTestId('lead-empty-example')
+    expect(tries.map((b) => b.textContent)).toEqual([...LEAD_EMPTY_EXAMPLES])
+    // A press puts it in the box, unsent.
+    fireEvent.click(tries[1])
+    expect(filled).toEqual([LEAD_EMPTY_EXAMPLES[1]])
+    expect(threadHook.post).not.toHaveBeenCalled()
+  })
+
+  it('the hello line shows only while the hello is really pending', () => {
+    threadHook.lead = { helloPending: false }
+    render()
+    expect(screen.getByTestId('lead-empty-what')).toBeTruthy()
+    expect(screen.queryByTestId('lead-empty-hello')).toBeNull()
+  })
+
+  it('another agent’s Thread, or a server that doesn’t say, shows none of it', () => {
+    render()
+    expect(screen.queryByTestId('lead-empty-intro')).toBeNull()
+  })
+
+  it('the read says lead only with lead: true', () => {
+    expect(threadLeadOf({ lead: true, helloPending: true })).toEqual({ helloPending: true })
+    expect(threadLeadOf({ lead: true })).toEqual({ helloPending: false })
+    expect(threadLeadOf({ helloPending: true })).toBeNull()
+    expect(threadLeadOf({ items: [] })).toBeNull()
   })
 })

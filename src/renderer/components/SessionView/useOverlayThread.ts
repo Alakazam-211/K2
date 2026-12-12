@@ -117,7 +117,7 @@ import { peekThreadView, readThreadView, saveThreadView, type CachedThreadView }
 import { newestSeq as cacheCursor } from './threadCacheMerge'
 import { markThreadOpen } from './chatCatchup'
 import { readThreadFirstPage } from './threadRead'
-import { threadReasonOf, type ThreadReason } from './threadReason'
+import { threadLeadOf, threadReasonOf, type ThreadLead, type ThreadReason } from './threadReason'
 import { clearThreadTypist, noteThreadTyping, parseThreadTypingFrame, registerThreadTypingSocket } from '@/lib/thread-typing'
 import { parseThreadAuthor } from '@/lib/thread-viewer'
 import {
@@ -208,6 +208,9 @@ export function useOverlayThread(opts: {
   readFailed: ThreadReason | null
   /** Read it again after a failed first read. */
   retry: () => void
+  /** The lead agent's empty conversation (0.47.5): set when the first read
+   *  says this is the lead's Thread; null otherwise (and on older servers). */
+  lead: ThreadLead | null
   posting: boolean
   /** A compose post; `attachments` (thread-attachments-v1) ride it as file
    *  objects, and then `text` may be empty. */
@@ -255,6 +258,8 @@ export function useOverlayThread(opts: {
   const [error, setError] = useState<string | null>(null)
   /** thread-reasons-v1: why the first read failed (null: it didn't). */
   const [readFailed, setReadFailed] = useState<ThreadReason | null>(null)
+  /** The lead agent's Thread, and whether its hello is still on the way. */
+  const [lead, setLead] = useState<ThreadLead | null>(null)
   const [posting, setPosting] = useState(false)
   const [hasMore, setHasMore] = useState(() => firstPaint?.hasMore ?? false)
   const [loadingOlder, setLoadingOlder] = useState(false)
@@ -325,6 +330,7 @@ export function useOverlayThread(opts: {
     setLoaded(false)
     setFromCache(false)
     setReadFailed(null)
+    setLead(null)
     serverReadRef.current = false
     setTurn(null)
     // Activity frames land at most once a frame; a reset or catch-up at once.
@@ -722,6 +728,7 @@ export function useOverlayThread(opts: {
         setResolvedConv(conv)
         setError(null)
         setReadFailed(null)
+        setLead(threadLeadOf(raw))
         setLoaded(true)
         noteSnapshotAddress(raw)
         noteMovedFrom(sent, raw)
@@ -1123,6 +1130,7 @@ export function useOverlayThread(opts: {
     error,
     readFailed,
     retry,
+    lead,
     posting,
     post,
     answer,

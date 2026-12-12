@@ -1072,10 +1072,35 @@ fn handle_get_thread(params: &HashMap<String, String>) -> CliResponse {
         }
         Ok(None) => ThreadReadMode::Page { since: parse_since_opt(params), before: parse_before_seq(params) },
     };
+    let first_page = matches!(mode, ThreadReadMode::Page { since: None, before: None });
     let seen = request_seen(params, None, crate::permission::view::cards_param(params));
     match thread_read_body(&resolved, mode, limit, &seen) {
-        Ok(body) => CliResponse::ok_json(body.to_string()),
+        Ok(mut body) => {
+            if first_page {
+                add_lead_fields(&mut body, &resolved.project_id);
+            }
+            CliResponse::ok_json(body.to_string())
+        }
         Err(e) => e,
+    }
+}
+
+/// The lead agent's empty conversation (0.47.5): on the first page of the
+/// Thread of the workspace in the Kessel seat, `lead: true` and
+/// `helloPending` (its template lock still holds its first hello). Not
+/// there for any other Thread, nor on later pages or deltas; a client that
+/// doesn't find them shows nothing about it.
+fn add_lead_fields(body: &mut serde_json::Value, project_id: &str) {
+    let kessel = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        k2_core::orchestrator::live_kessel(&conn).ok().flatten()
+    };
+    let Some(kessel) = kessel.filter(|k| k.workspace_id == project_id) else { return };
+    let pending = k2_core::hire::template::lock::has_pending_hello(&kessel.path);
+    if let Some(obj) = body.as_object_mut() {
+        obj.insert("lead".into(), serde_json::Value::Bool(true));
+        obj.insert("helloPending".into(), serde_json::Value::Bool(pending));
     }
 }
 

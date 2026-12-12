@@ -105,3 +105,32 @@ export const LEAD_EMPTY_EXAMPLES = [
   'Hire an agent to look after my website.',
   'Which settings should I check first?',
 ] as const
+
+// ── The lead agent's empty conversation: what the read says ─────────────
+
+/** The read's first page of the lead agent's Thread (`lead: true`) says
+ *  whether its hello is still on the way. Null: not the lead's Thread, or a
+ *  server that doesn't say (then nothing about it shows). */
+export interface ThreadLead {
+  helloPending: boolean
+}
+
+export function threadLeadOf(raw: unknown): ThreadLead | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as { lead?: unknown; helloPending?: unknown }
+  if (r.lead !== true) return null
+  return { helloPending: r.helloPending === true }
+}
+
+/** The event a message box takes to put `text` in itself, unsent
+ *  (TerminalComposeBar). Its detail: `{ text }`. */
+export const COMPOSE_FILL_EVENT = 'k2:compose-fill'
+
+/** Put `text` in the message box of the Thread `from` is in; never sends.
+ *  True when a box took it. */
+export function fillThreadCompose(from: Element, text: string): boolean {
+  const root = from.closest('[data-testid="agent-session-thread"]') ?? from.ownerDocument
+  const bar = root.querySelector('[data-compose-bar]')
+  if (!bar) return false
+  return !bar.dispatchEvent(new CustomEvent(COMPOSE_FILL_EVENT, { detail: { text }, cancelable: true }))
+}

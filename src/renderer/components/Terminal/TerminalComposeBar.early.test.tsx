@@ -7,7 +7,7 @@
 // without a session, and kept when a send or the start fails.
 import { renderInPrimaryRoom } from '@/test-utils/primary-room'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 
 const h = vi.hoisted(() => {
@@ -45,7 +45,7 @@ import { SessionViewChromeContext, type SessionViewChromeValue } from '@/compone
 import { primaryRoom } from '@/stores/room'
 import { scopedKey } from '@/kessel/server-scope'
 import { ThreadComposeDrawerContext } from '@/components/SessionView/threadComposeDrawer'
-import { THREAD_BOX_UNREADABLE, THREAD_POST_WORDS } from '@/components/SessionView/threadReason'
+import { COMPOSE_FILL_EVENT, THREAD_BOX_UNREADABLE, THREAD_POST_WORDS } from '@/components/SessionView/threadReason'
 import { DaemonHttpError } from '@/lib/daemon-http-error'
 
 const CHROME: SessionViewChromeValue = {
@@ -377,5 +377,44 @@ describe('the Thread box when the Thread can’t be read or a post is refused', 
     await waitFor(() => expect(screen.getByTestId('compose-thread-addr-error').textContent).toBe(THREAD_POST_WORDS.not_allowed))
     expect(document.body.textContent).not.toContain('/home/someone')
     expect(box().value).toBe('are you there')
+  })
+})
+
+// The lead agent's empty conversation: a message to try goes in the box,
+// never sent; words already there stay.
+describe('a message to try', () => {
+  beforeEach(() => {
+    cleanup()
+    localStorage.clear()
+    h.daemonCliPost.mockReset()
+    h.daemonCliPost.mockImplementation(async () => ({ ok: true }))
+  })
+  afterEach(() => cleanup())
+
+  const fill = (text: string): boolean => {
+    const bar = document.querySelector('[data-compose-bar]')
+    if (!bar) throw new Error('no message box')
+    return !bar.dispatchEvent(new CustomEvent(COMPOSE_FILL_EVENT, { detail: { text }, cancelable: true }))
+  }
+
+  it('goes in an empty box as it is, and is not sent', async () => {
+    renderInPrimaryRoom(<Chrome>{bar('sess-1')}</Chrome>)
+    let took = false
+    act(() => {
+      took = fill('What can you do for me?')
+    })
+    expect(took).toBe(true)
+    expect(box().value).toBe('What can you do for me?')
+    await new Promise((res) => setTimeout(res, 50))
+    expect(threadPosts()).toEqual([])
+  })
+
+  it('goes on a new line under words already in the box', () => {
+    renderInPrimaryRoom(<Chrome>{bar('sess-1')}</Chrome>)
+    fireEvent.change(box(), { target: { value: 'Hi there' } })
+    act(() => {
+      fill('Which settings should I check first?')
+    })
+    expect(box().value).toBe('Hi there\nWhich settings should I check first?')
   })
 })

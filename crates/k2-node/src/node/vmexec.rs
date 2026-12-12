@@ -33,7 +33,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use k2_guest_proto::{Stats, Untrusted, STDERR, STDOUT};
+use k5_guest_proto::{Stats, Untrusted, STDERR, STDOUT};
 use k2_node_proto::frames::{Assign, ExitInfo, JobState, LogStream, Plan, MAX_LOG_CHUNK};
 use tokio::sync::watch;
 
@@ -182,7 +182,7 @@ impl StoredSink {
 impl Sink for StoredSink {
     fn ready(&mut self, guest_version: &str) {
         let v = clean(guest_version, 64);
-        self.sys(&format!("the guest is ready (k2-guest {v})"));
+        self.sys(&format!("the guest is ready (k5-guest {v})"));
         (self.notify)();
     }
 
@@ -420,7 +420,7 @@ impl Node {
         // The guest's own timeout reports first; the node's deadline is a
         // grace after it.
         let deadline = Instant::now() + Duration::from_secs(secs) + self.opts.cancel_grace;
-        let start = k2_guest_proto::Start {
+        let start = k5_guest_proto::Start {
             argv: a.plan.argv.clone(),
             env: a.plan.env.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
             cwd: a.plan.cwd.clone().unwrap_or_default(),
@@ -487,7 +487,7 @@ mod tests {
     use super::*;
     use crate::admin::exec::{LocalRequest, LocalResponse};
     use crate::admin::vm::ReadyMicroVm;
-    use k2_guest_proto::{Decoder, Exit, Fail, GuestFrame, HostFrame, Ready, PROTO};
+    use k5_guest_proto::{Decoder, Exit, Fail, GuestFrame, HostFrame, Ready, PROTO};
     use k2_node_proto::vmjob::VmBlock;
     use std::io::Read;
     use std::sync::Mutex;
@@ -520,7 +520,7 @@ mod tests {
         stopping_before_release: u32,
         guest: Guest,
         ops: Arc<Mutex<Vec<String>>>,
-        start: Arc<Mutex<Option<k2_guest_proto::Start>>>,
+        start: Arc<Mutex<Option<k5_guest_proto::Start>>>,
         cancel_seen: Arc<AtomicBool>,
     }
 
@@ -728,7 +728,7 @@ mod tests {
         let out: Vec<(LogStream, Vec<u8>)> = ran.log.iter().filter(|x| x.stream != LogStream::Sys).map(|x| (x.stream, x.data.clone())).collect();
         assert_eq!(out, vec![(LogStream::Out, b"hello\n".to_vec()), (LogStream::Err, b"warn\n".to_vec())]);
         let sys = sys_text(&ran);
-        assert!(sys.contains("the guest is ready (k2-guest 0.47.2)"), "{sys}");
+        assert!(sys.contains("the guest is ready (k5-guest 0.47.2)"), "{sys}");
         assert!(sys.contains("not used for billing or limits): cpu_ms 7"), "{sys}");
         // The job as the guest got it; the time is the shorter of the plan's and the grant's.
         let s = r.start.lock().unwrap().clone().unwrap();

@@ -1,5 +1,5 @@
 //! Compute pool microVM jobs: the wire between `k2-node` on a pool host and
-//! `k2-guest` inside the job's VM (`prd-compute-pool-v1` §7.2), carried
+//! `k5-guest` inside the job's VM (`prd-compute-pool-v1` §7.2), carried
 //! over the VM's vsock stream.
 //!
 //! **The guest is untrusted.** It runs a stranger's code as root, so every

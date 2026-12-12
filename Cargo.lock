@@ -5980,7 +5980,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "k2-guest-proto"
+name = "k5-guest-proto"
 version = "0.1.0"
 dependencies = [
  "serde",
@@ -6139,7 +6139,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "k2-brand",
- "k2-guest-proto",
+ "k5-guest-proto",
  "k2-node-proto",
  "k2-redact",
  "k2-root-proto",

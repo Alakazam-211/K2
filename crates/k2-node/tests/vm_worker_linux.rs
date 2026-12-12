@@ -17,7 +17,7 @@ use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use k2_guest_proto::{Exit, GuestFrame, Ready, PROTO, STDOUT};
+use k5_guest_proto::{Exit, GuestFrame, Ready, PROTO, STDOUT};
 use k2_node::vmworker::{EXIT_OK, EXIT_SETUP};
 
 fn job() -> Vec<u8> {

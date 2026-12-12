@@ -1,10 +1,10 @@
 [package]
-name = "k2-guest-proto-fuzz"
+name = "k5-guest-proto-fuzz"
 version = "0.0.0"
 license = "MIT"
 edition = "2021"
 publish = false
-description = "cargo-fuzz targets for k2-guest-proto: the host's whole decode of a guest stream (check_guest_stream) and the chunked Decoder against it. A panic, a fault, a hang or an allocation past libFuzzer's limit is a finding. The corpus is committed; the crate's own tests replay it."
+description = "cargo-fuzz targets for k5-guest-proto: the host's whole decode of a guest stream (check_guest_stream) and the chunked Decoder against it. A panic, a fault, a hang or an allocation past libFuzzer's limit is a finding. The corpus is committed; the crate's own tests replay it."
 
 [package.metadata]
 cargo-fuzz = true
@@ -16,7 +16,7 @@ cargo-fuzz = true
 [dependencies]
 # MIT OR Apache-2.0 with libFuzzer's NCSA: test tooling only, never shipped.
 libfuzzer-sys = "0.4"
-k2-guest-proto = { path = ".." }
+k5-guest-proto = { path = ".." }
 
 [[bin]]
 name = "guest_stream"

@@ -54,7 +54,7 @@ pub const KERNEL_MAX: u64 = 256 << 20;
 pub const DISK_MAX: u64 = 256 << 30;
 /// The guest's command line, pinned in root: no console, reboot on a
 /// panic (Firecracker then exits), no PCI, our init.
-pub const GUEST_CMDLINE: &str = "console=none reboot=k panic=-1 pci=off init=/sbin/k2-guest-init";
+pub const GUEST_CMDLINE: &str = "console=none reboot=k panic=-1 pci=off init=/sbin/k5-guest-init";
 
 pub const IMAGE_KEY_UNKNOWN: &str = "image_key_unknown";
 pub const IMAGE_BAD_SIGNATURE: &str = "image_bad_signature";

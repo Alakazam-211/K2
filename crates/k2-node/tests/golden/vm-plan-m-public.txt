@@ -58,7 +58,7 @@ cache0 /srv/k2-vm/caches/acct-42/0123456789abcdef/cargo.ext4 -> cache0.ext4 ro=f
 # vm.json
 {
   "boot-source": {
-    "boot_args": "console=none reboot=k panic=-1 pci=off init=/sbin/k2-guest-init",
+    "boot_args": "console=none reboot=k panic=-1 pci=off init=/sbin/k5-guest-init",
     "kernel_image_path": "vmlinux"
   },
   "drives": [

@@ -28,7 +28,7 @@ use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use k2_guest_proto::{Caps, Check, Decoder, Event, Exit, Fail, GuestFrame, GuestSession, Hello, HostFrame, ProtoError, Start, Stats, Untrusted, PROTO, PUSH_MAX};
+use k5_guest_proto::{Caps, Check, Decoder, Event, Exit, Fail, GuestFrame, GuestSession, Hello, HostFrame, ProtoError, Start, Stats, Untrusted, PROTO, PUSH_MAX};
 
 // ── 1. Guest-derived bytes: the parse and the node's caps ─────────────
 
@@ -321,7 +321,7 @@ pub fn read_guest(s: &mut UnixStream, caps: Caps, deadline: Instant, cancel: &At
 #[cfg(test)]
 mod tests {
     use super::*;
-    use k2_guest_proto::{ArtifactStart, Ready, FRAME_MAX, STDERR, STDOUT};
+    use k5_guest_proto::{ArtifactStart, Ready, FRAME_MAX, STDERR, STDOUT};
 
     fn ready() -> GuestFrame {
         GuestFrame::Ready(Ready { proto: PROTO, guest_version: "0.47.2".into() })
@@ -341,7 +341,7 @@ mod tests {
         h
     }
 
-    /// The kind byte k2-guest-proto gives the first frame's kind.
+    /// The kind byte k5-guest-proto gives the first frame's kind.
     fn kinds(frames: &[GuestFrame]) -> u8 {
         frames[0].encode().unwrap()[4]
     }

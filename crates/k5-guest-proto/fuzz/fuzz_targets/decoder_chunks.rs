@@ -2,7 +2,7 @@
 //! byte picks a chunk size, the rest is the stream. Same frames, or both
 //! error.
 #![no_main]
-use k2_guest_proto::{read_frame, Decoder, GuestFrame, HELD_MAX};
+use k5_guest_proto::{read_frame, Decoder, GuestFrame, HELD_MAX};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {

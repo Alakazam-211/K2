@@ -25,7 +25,7 @@ KEYDIR="$TROOT/var/k2sign/image-keys"
 PY="$TROOT/usr/local/libexec/k2sign/k2sign.py"
 POL="$ETC/policy"
 # Root's GUEST_CMDLINE, written out here on its own (vmimage.rs).
-CMDLINE="console=none reboot=k panic=-1 pci=off init=/sbin/k2-guest-init"
+CMDLINE="console=none reboot=k panic=-1 pci=off init=/sbin/k5-guest-init"
 day() { date -u -r "$((NOW + $1 * 86400))" +%Y.%m.%d; }
 VA="$(day 0)-1"; VC="$(day 0)-3"; VD="$(day 0)-4"
 VLOW="$(day -5)-1"; VTOM="$(day 1)-1"; VFAR="$(day 2)-1"

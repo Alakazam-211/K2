@@ -8,7 +8,7 @@
 //! - fd 1 ([`NODE_FD`]): its channel to k2-node;
 //! - fd 2: stderr, the journal (setup errors only).
 //!
-//! Guest to node: every byte goes through [`Relay`]: k2-guest-proto's
+//! Guest to node: every byte goes through [`Relay`]: k5-guest-proto's
 //! bounded [`Decoder`] and [`GuestSession`] (order, caps, names, nothing
 //! after `Exit`). Only re-encoded, checked frames go on, so the node never
 //! sees the guest's raw bytes. k2-node checks the same stream again with
@@ -47,7 +47,7 @@
 
 use std::io::{ErrorKind, Read, Write};
 
-use k2_guest_proto::{Caps, Decoder, GuestFrame, GuestSession, ProtoError, PUSH_MAX};
+use k5_guest_proto::{Caps, Decoder, GuestFrame, GuestSession, ProtoError, PUSH_MAX};
 
 /// The guest's vsock stream (the unit's stdin).
 pub const GUEST_FD: i32 = 0;
@@ -634,7 +634,7 @@ mod linux {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use k2_guest_proto::{ArtifactStart, Exit, Ready, Stats, PROTO};
+    use k5_guest_proto::{ArtifactStart, Exit, Ready, Stats, PROTO};
     use std::os::unix::net::UnixStream;
 
     fn job() -> Vec<u8> {
@@ -644,7 +644,7 @@ mod tests {
                 proto: PROTO,
                 guest_version: "0.1.0".into(),
             }),
-            GuestFrame::Out(k2_guest_proto::STDOUT, b"hello\n".to_vec()),
+            GuestFrame::Out(k5_guest_proto::STDOUT, b"hello\n".to_vec()),
             GuestFrame::Stats(Stats {
                 cpu_ms: Some(5),
                 peak_rss_bytes: None,
@@ -762,7 +762,7 @@ CapBnd:\t0000000000000000\nCapAmb:\t0000000000000000\n";
     fn the_relay_queues_nothing_it_refused() {
         let mut r = Relay::new(Caps::default());
         // Out before Ready: an order error; nothing reaches the node.
-        let f = GuestFrame::Out(k2_guest_proto::STDOUT, b"x".to_vec()).encode().unwrap();
+        let f = GuestFrame::Out(k5_guest_proto::STDOUT, b"x".to_vec()).encode().unwrap();
         assert!(r.on_guest(&f).is_err());
         assert!(r.to_node().is_empty());
         // And it stays spent.

@@ -5719,7 +5719,7 @@ def admin_import(ctx, args):
 
 IMAGE_DOMAIN = b"k2-pool-image-v1"
 # Root's own values (vmimage.rs; the test compares them when it is in the tree).
-IMAGE_CMDLINE = "console=none reboot=k panic=-1 pci=off init=/sbin/k2-guest-init"
+IMAGE_CMDLINE = "console=none reboot=k panic=-1 pci=off init=/sbin/k5-guest-init"
 IMAGE_KERNEL_MAX = 256 << 20
 IMAGE_DISK_MAX = 256 << 30
 IMAGE_MANIFEST_MAX = 16 * 1024

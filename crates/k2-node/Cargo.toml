@@ -41,7 +41,7 @@ required-features = ["test-keys"]
 k2-brand = { path = "../k2-brand" }
 k2-node-proto = { path = "../k2-node-proto" }
 # The pool microVM guest wire (the vm-worker parses it; pool PRD S2).
-k2-guest-proto = { path = "../k2-guest-proto" }
+k5-guest-proto = { path = "../k5-guest-proto" }
 # The vm-worker wipes its job's bytes (already in the tree via k2-core).
 zeroize = "1"
 # The vault's exact-value redactor (compute secret-env SE23/SE24b): a secret

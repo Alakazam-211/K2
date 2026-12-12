@@ -24,7 +24,12 @@ assert_eq() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got=$(printf %q "$
 assert_contains() { if <<<"$2" grep -Fq -- "$3"; then ok "$1"; else bad "$1 (missing $(printf %q "$3") in $(printf %q "$2"))"; fi; }
 assert_lacks() { if <<<"$2" grep -Fq -- "$3"; then bad "$1 (found $(printf %q "$3") in $(printf %q "$2"))"; else ok "$1"; fi; }
 
-WORK="$(mktemp -d -t k2-publish-vis-XXXXXX)"
+# Short, under /tmp: the agent's session socket is
+# <home>/.k2/run/cells/<session id>.sock, and a Unix socket path must stay
+# under about 104 bytes. Under a long $TMPDIR the daemon can't bind it and
+# (rightly) falls back to TCP, and the identity-session rows can't run.
+WORK="$(mktemp -d /tmp/k2pv-XXXXXX)"
+WORK="$(cd "$WORK" && pwd -P)"
 STUB_PID=""
 CP_PID=""
 DAEMON_PID=""
@@ -375,7 +380,7 @@ if [ -n "$APASS" ] && [ -S "$ASOCK" ]; then
     # owner's alone; the hold must come back the same through the socket.
     same_both_ways "publish visibility pin (an agent's: held)" 2 $'agent-pin-1\n' publish visibility web pin
 else
-    bad "the agent's session gave no passport or socket: $(cat "$SB/shim/claude.env" 2>/dev/null | grep -c K2_ || true) K2_ lines"
+    bad "the agent's session gave no passport or socket (passport: ${#APASS} chars; socket: ${ASOCK:-none}, ${#ASOCK} bytes; the daemon says: $(grep -E 'bind cell sock' "$SB/daemon.log" | tail -1))"
 fi
 
 # Public dev: loud, on purpose.

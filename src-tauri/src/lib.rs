@@ -972,6 +972,11 @@ pub fn run() {
     // daemon (the Steward's M2); after it the home choice below is decided
     // on the facts it left.
     commands::k5_takeover::recover_at_launch();
+    // After a switch that committed: the command links move to K5 with no
+    // prompt (the power helper, else ~/.local/bin), off the main thread.
+    if !k5_home_held() {
+        commands::k5_takeover::settle_cli_links_in_background();
+    }
     // K5 beside an idle K2 home, nothing chosen yet: start nothing and write
     // nothing to any home; the first screen asks (Switch from K2 / Start
     // fresh), and the app starts again after the choice. Also a switch the
@@ -1704,8 +1709,6 @@ pub fn run() {
             commands::k5_takeover::k5_home_choose,
             commands::k5_takeover::k5_switch_wait,
             commands::k5_takeover::k5_takeover_status,
-            commands::k5_takeover::k5_system_cli_link_offer,
-            commands::k5_takeover::k5_system_cli_link_answer,
             commands::k5_download::k5_package_command,
             commands::k5_download::k5_bridge_k2_in_trash,
             commands::updater::broadcast_sync,

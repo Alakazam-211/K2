@@ -654,6 +654,9 @@ interface CliStatus {
   /** macOS: `/usr/local/bin/k2`, the optional admin install. */
   systemLinkPath?: string
   systemLink?: CliLinkState | null
+  /** macOS: `/usr/local/bin/k2` or `k5` links that still run another app's
+   *  command (K2's after the switch, left as they were: no admin prompt). */
+  otherSystemLinks?: { link: string; runs: string }[]
   path?: CliPathStatus | null
 }
 
@@ -800,8 +803,16 @@ function CLIVersionRow({ primary }: { primary: boolean }): React.JSX.Element {
   const systemOffered =
     !!status?.installed && !!status.systemLink && (status.systemLink.state === 'missing' || status.systemLink.state === 'stale')
   const removeOffered = !!p?.blockPresent
+  const others = status?.otherSystemLinks ?? []
+  const othersLine =
+    others.length > 0 ? (
+      <p className="type-hint min-w-0 break-words" data-testid="cli-other-system-links">
+        {others.map((o) => `${o.link} still runs ${o.runs}`).join('; ')}.
+        {p?.newTerminalsRun ? ` New Terminal windows run ${p.newTerminalsRun}.` : ''}
+      </p>
+    ) : null
   const extras =
-    systemOffered || removeOffered ? (
+    systemOffered || removeOffered || othersLine ? (
       <div className="flex flex-wrap items-center gap-2">
         {systemOffered && (
           <Button variant="quiet" className="flex-shrink-0" onClick={handleSystemInstall} disabled={loading !== null}>
@@ -817,6 +828,7 @@ function CLIVersionRow({ primary }: { primary: boolean }): React.JSX.Element {
           {systemOffered ? '/usr/local/bin asks for your password. ' : ''}
           {removeOffered ? `Removing the line changes only what ${PRODUCT_NAME} added.` : ''}
         </p>
+        {othersLine}
       </div>
     ) : null
 

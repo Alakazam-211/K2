@@ -580,9 +580,25 @@ fn cli_install_status_now() -> Result<serde_json::Value, String> {
         let installed_version = installed_cli.as_ref().and_then(|c| c.version.clone());
         let update_available =
             version_is_newer(bundled_version.as_deref(), installed_version.as_deref());
+        // `/usr/local/bin/k2` or `k5` still running another app's command
+        // (K2's, after the switch to K5 left a root-owned link as it was:
+        // no admin prompt, 0.47.5). Shown, never changed, here.
+        let this_app = bundled.as_deref().and_then(k2_client::cli_root_link::bundle_of_cli);
+        let other_system_links: Vec<serde_json::Value> = k2_client::cli_root_link::NAMES
+            .iter()
+            .filter_map(|name| {
+                let link = Path::new(k2_client::cli_root_link::SYSTEM_BIN).join(name);
+                let runs = fs::read_link(&link).ok()?;
+                let app = k2_client::cli_root_link::bundle_of_cli(&runs)?;
+                (Some(&app) != this_app.as_ref()).then(|| {
+                    serde_json::json!({ "link": link.display().to_string(), "runs": runs.display().to_string() })
+                })
+            })
+            .collect();
 
         Ok(serde_json::json!({
             "installed": installed,
+            "otherSystemLinks": other_system_links,
             "symlinkPath": installed_at
                 .as_ref()
                 .or(user_link_path.as_ref())

@@ -200,6 +200,24 @@ describe('Settings → General', () => {
     )
   })
 
+  // 0.47.5: after the switch, a root-owned /usr/local/bin/k2 left running
+  // K2's command (no admin prompt) is shown, with what new windows run.
+  it("a system link still running another app's command is shown, with no button that changes it", async () => {
+    const k2Cli = '/Applications/K2.app/Contents/Resources/_up_/cli/k2'
+    tauri.cli = installedMac({ otherSystemLinks: [{ link: '/usr/local/bin/k2', runs: k2Cli }], systemLink: { state: 'current' } })
+    render(<GeneralSection />)
+    const line = await within(row('general.cli-version')).findByTestId('cli-other-system-links')
+    expect(line.textContent).toBe(`/usr/local/bin/k2 still runs ${k2Cli}. New Terminal windows run ${home}/.local/bin/k2.`)
+    expect(within(row('general.cli-version')).queryByRole('button', { name: 'Also install in /usr/local/bin' })).toBeNull()
+  })
+
+  it("no line when no system link runs another app's command", async () => {
+    tauri.cli = installedMac({ otherSystemLinks: [], systemLink: { state: 'current' } })
+    render(<GeneralSection />)
+    await waitFor(() => expect(row('general.cli-version').textContent).toContain("It's at ~/.local/bin/k2."))
+    expect(within(row('general.cli-version')).queryByTestId('cli-other-system-links')).toBeNull()
+  })
+
   it('Remove the PATH line undoes only the block, then offers to add it back', async () => {
     tauri.cli = installedMac()
     tauri.cliActions = {

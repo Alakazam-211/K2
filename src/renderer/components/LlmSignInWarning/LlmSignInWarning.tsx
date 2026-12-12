@@ -15,6 +15,7 @@ import { onLlmAccountsChanged } from '@/stores/session-events'
 import { Button } from '@/components/ui'
 import { AccessSheet, DIALOG_MUTED } from '@/components/Settings/sections/AccessDialogs'
 import { LlmLoginSheet, type LoginSheetStart } from '@/components/Settings/shared/LlmLoginSheet'
+import { useAdminUserSettled } from '@/components/OwnerAccountPrompt/account-first'
 
 export interface SignInWarning {
   accountId: string
@@ -68,6 +69,8 @@ export function LlmSignInWarning(): React.JSX.Element | null {
   const scope = primaryScope()
   const [warnings, setWarnings] = useState<SignInWarning[]>([])
   const [signIn, setSignIn] = useState<LoginSheetStart | null>(null)
+  // It opens by itself, so it waits behind "Create your admin user".
+  const accountDone = useAdminUserSettled()
 
   const read = useCallback(() => {
     daemonCliGet(scope, 'llm/accounts/warnings')
@@ -99,7 +102,7 @@ export function LlmSignInWarning(): React.JSX.Element | null {
     return <LlmLoginSheet scope={scope} start={signIn} onClose={() => setSignIn(null)} />
   }
   const w = warnings[0]
-  if (!w) return null
+  if (!w || !accountDone) return null
   const { title, message } = warningText(w)
   return (
     <AccessSheet

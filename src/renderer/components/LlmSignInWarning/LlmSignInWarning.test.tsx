@@ -78,7 +78,7 @@ describe('the sign-in warning pop-up', () => {
     await act(async () => {
       for (const fn of [...h.acctHandlers]) fn('claude')
     })
-    await waitFor(() => expect(h.daemonCliGet).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(h.daemonCliGet.mock.calls.filter(([r]) => r === 'llm/accounts/warnings')).toHaveLength(2))
     expect(screen.queryByTestId('llm-sign-in-warning')).toBeNull()
   })
 

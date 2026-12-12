@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react'
 import { primaryScope } from '@/kessel/server-scope'
 import { useFirstRunStore, watchFirstRun } from '@/stores/first-run'
 import { useAgentReportsCardStore } from '@/stores/agent-reports-card'
+import { useAdminUserSettled } from '@/components/OwnerAccountPrompt/account-first'
 import { AgentReportsCard } from './AgentReportsCard'
 
 export function AgentReportsHost(): React.JSX.Element | null {
@@ -20,8 +21,10 @@ export function AgentReportsHost(): React.JSX.Element | null {
   // Done with the offer in this window (saved or later): don't draw it
   // again while the daemon's next answer is on its way.
   const [offerDone, setOfferDone] = useState<string | null>(null)
+  // The offer that opens by itself waits behind "Create your admin user".
+  const accountDone = useAdminUserSettled()
 
-  const kind = openAs ?? (offered && offerDone !== scope.id ? 'offer' : null)
+  const kind = openAs ?? (offered && accountDone && offerDone !== scope.id ? 'offer' : null)
   if (!kind) return null
   return (
     <AgentReportsCard

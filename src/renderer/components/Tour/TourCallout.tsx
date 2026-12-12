@@ -4,8 +4,12 @@
 // - Non-modal `role="dialog"` (no aria-modal: the profile panel would stand
 //   back for a modal one), labelled by its first sentence. The circled
 //   control is described by it while the step is open.
-// - Focus moves to it on each step. Tab goes to the circled control, then
-//   the buttons, and round again; Shift+Tab goes back the same way.
+// - Focus moves to it on each step. Tab goes to the circled control (or,
+//   when a whole panel is circled, through the panel's controls in order),
+//   then the buttons, and round again; Shift+Tab goes back the same way.
+//   Nothing outside the ring and the callout takes the focus, but a surface
+//   the step opened, or a dialog the app puts over the tour, keeps its own
+//   Tab.
 // - Esc is Stop tour, through the dialog-cancel stack, without the press
 //   outside (a press on the circled control is outside the callout and must
 //   do the real thing). ← and → are Back and Next.
@@ -39,7 +43,7 @@ import {
   type Box,
   type CalloutPlacement,
 } from '@/lib/tours/hole'
-import { TOUR_LAYER_ATTR } from '@/lib/tours/pick-target'
+import { TOUR_LAYER_ATTR, isHiddenElement } from '@/lib/tours/pick-target'
 import type { TourStepAction } from '@/lib/tours/types'
 import { TOUR_UI_COPY, tourCountText } from '@/lib/tours/copy'
 import { calloutArrival } from './tour-motion'
@@ -55,8 +59,32 @@ export function splitFirstSentence(copy: string): [string, string] {
 const TABBABLE =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
-function isTabbable(el: Element | null): el is HTMLElement {
-  return el instanceof HTMLElement && el.matches(TABBABLE) && !el.closest('[inert]')
+function isTabbable(el: Element | null): boolean {
+  return el instanceof HTMLElement && el.matches(TABBABLE) && el.tabIndex >= 0 && !el.closest('[inert]')
+}
+
+/** What Tab goes through inside the ring: the circled control, or every
+ *  control of a circled panel that can be used now, in order. A set of
+ *  radio buttons is one stop, as in the browser. */
+function ringStops(target: HTMLElement): HTMLElement[] {
+  if (isTabbable(target)) return [target]
+  const groups = new Set<string>()
+  return [...target.querySelectorAll<HTMLElement>(TABBABLE)].filter((el) => {
+    if (!isTabbable(el) || el.closest('fieldset[disabled]') || isHiddenElement(el)) return false
+    if (!(el instanceof HTMLInputElement) || el.type !== 'radio' || !el.name) return true
+    const set = [...target.querySelectorAll<HTMLInputElement>('input[type="radio"]')].filter((x) => x.name === el.name)
+    const stop = set.find((x) => x.checked) ?? el
+    if (stop !== el || groups.has(el.name)) return false
+    groups.add(el.name)
+    return true
+  })
+}
+
+/** Somewhere that keeps its own Tab while the tour runs: a dialog or menu
+ *  over the app that isn't what the step circles. */
+function ownsTab(active: Element | null, target: HTMLElement): boolean {
+  const over = active?.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')
+  return !!over && !over.contains(target) && !target.contains(over)
 }
 
 /** Someone is typing in `box` (the Thread's message field). */
@@ -277,17 +305,24 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
       const active = document.activeElement
       const inBox = active instanceof Node && box.contains(active)
       if (e.key === 'Tab' && !e.altKey && !e.ctrlKey && !e.metaKey) {
+        // The step's own surface, a dialog over the tour, or a list open on
+        // a field in the panel (a suggestion Tab takes): theirs.
+        if (surfaceUp || (!inBox && ownsTab(active, target))) return
+        if (!inBox && active?.getAttribute('aria-expanded') === 'true' && active.matches('input, textarea, [contenteditable="true"]')) return
         const buttons = [...box.querySelectorAll<HTMLElement>('button:not([disabled])')]
-        const stops: HTMLElement[] = [...(isTabbable(target) ? [target] : []), ...buttons]
+        const stops: HTMLElement[] = [...ringStops(target), ...buttons]
         if (stops.length === 0) return
+        const first = stops[0]
+        const last = stops[stops.length - 1]
+        const at = stops.indexOf(active as HTMLElement)
         let to: HTMLElement
-        if (active === box) {
-          to = e.shiftKey ? stops[stops.length - 1] : stops[0]
-        } else {
-          const at = stops.indexOf(active as HTMLElement)
-          if (at < 0) return
-          to = stops[(at + (e.shiftKey ? -1 : 1) + stops.length) % stops.length]
-        }
+        if (at >= 0) to = stops[(at + (e.shiftKey ? -1 : 1) + stops.length) % stops.length]
+        else if (active instanceof Node && target.contains(active)) {
+          // On something in the panel Tab doesn't stop at: on from there.
+          const after = (el: HTMLElement): boolean => (active.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+          const on = stops.findIndex((el) => box.contains(el) || after(el))
+          to = e.shiftKey ? (stops[on - 1] ?? last) : (stops[on] ?? first)
+        } else to = e.shiftKey ? last : first
         e.preventDefault()
         to.focus()
         return
@@ -305,7 +340,7 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [target, n, showPrimary, onBack, onNext])
+  }, [target, n, showPrimary, surfaceUp, onBack, onNext])
 
   const stopButton = (
     <button type="button" data-k2-focus="" className={QUIET_CLASS} data-testid="tour-stop" onClick={onStop}>

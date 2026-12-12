@@ -507,6 +507,93 @@ describe('the callout', () => {
   })
 })
 
+describe('Tab when a whole panel is circled', () => {
+  const step: Tour = { id: 't', steps: [{ id: 'p', target: 'p', copy: 'Do this. Then that.', advance: { until: () => false } }, { id: 'z', target: 'z', copy: 'Z.', advance: 'next' }] }
+  function panel(html: string): HTMLElement {
+    const el = document.createElement('div')
+    el.setAttribute('data-tour', 'p')
+    el.innerHTML = html
+    document.body.appendChild(el)
+    place(el, { left: 300, top: 200, width: 400, height: 300 })
+    render(<TourLayer />)
+    return el
+  }
+  const FORM = `
+    <button id="login">Pairs as</button>
+    <button id="off" disabled>Off</button>
+    <span style="display:none"><button id="hidden">Hidden</button></span>
+    <div inert><button id="inert">Inert</button></div>
+    <button id="skip" tabindex="-1">Skipped</button>
+    <label><input type="radio" name="r" id="r1">1</label><label><input type="radio" name="r" id="r2" checked>2</label>
+    <input id="password" type="password">
+    <button id="pair">Pair a phone</button>`
+  const at = (): string => (document.activeElement as HTMLElement).id || document.activeElement?.getAttribute('data-testid') || document.activeElement?.tagName || ''
+  const tab = (shiftKey = false): string => {
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Tab', shiftKey })
+    return at()
+  }
+
+  it('goes from the callout through the panel’s controls in order, then the buttons, and round', async () => {
+    const out = anchor('outside')
+    out.id = 'outside'
+    panel(FORM)
+    await begin(step)
+    expect(at()).toContain('tour-callout')
+    expect([tab(), tab(), tab(), tab(), tab(), tab()]).toEqual(['login', 'r2', 'password', 'pair', 'tour-stop', 'login'])
+  })
+
+  it('Shift+Tab goes back the same way', async () => {
+    panel(FORM)
+    await begin(step)
+    expect([tab(true), tab(true), tab(true), tab(true), tab(true), tab(true)]).toEqual(['tour-stop', 'pair', 'password', 'r2', 'login', 'tour-stop'])
+  })
+
+  it('the page having put the focus in the panel (or on something Tab skips) goes on from there', async () => {
+    panel(FORM)
+    await begin(step)
+    document.getElementById('password')!.focus()
+    expect(tab()).toBe('pair')
+    document.getElementById('skip')!.focus()
+    expect(tab()).toBe('r2')
+    document.getElementById('skip')!.focus()
+    expect(tab(true)).toBe('login')
+  })
+
+  it('from anywhere outside the ring, it comes back to it', async () => {
+    const out = anchor('outside')
+    panel(FORM)
+    await begin(step)
+    out.focus()
+    expect(tab()).toBe('login')
+    out.focus()
+    expect(tab(true)).toBe('tour-stop')
+    ;(document.activeElement as HTMLElement).blur()
+    expect(tab()).toBe('login')
+  })
+
+  it('a control that can be used only now is a stop from then on', async () => {
+    panel(FORM)
+    await begin(step)
+    ;(document.getElementById('off') as HTMLButtonElement).disabled = false
+    expect([tab(), tab()]).toEqual(['login', 'off'])
+  })
+
+  it('a dialog the app puts over the tour, and a list open on a field, keep their own Tab', async () => {
+    panel(FORM)
+    await begin(step)
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'alertdialog')
+    dialog.innerHTML = '<button id="ok">OK</button>'
+    document.body.appendChild(dialog)
+    document.getElementById('ok')!.focus()
+    expect(tab()).toBe('ok')
+    const field = document.getElementById('password')!
+    field.setAttribute('aria-expanded', 'true')
+    field.focus()
+    expect(tab()).toBe('password')
+  })
+})
+
 describe('motion', () => {
   it('pulses the ring once on arrival and slides the callout in', async () => {
     anchor('a')

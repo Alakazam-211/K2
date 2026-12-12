@@ -1846,6 +1846,12 @@ html[data-style="terminal"] [data-limit-track] {
 [data-status-shape] {
   rx: var(--radius-status, 0px);
 }
+/* Needs-you's triangle: sharp, mitred joins in Terminal (as the check and the
+   cross); Glass softens its corners, as it rounds the other marks. Gardens
+   draw their own marks. */
+html[data-style="glass"] [data-status-shape="triangle"]:not([data-zen-root] *) {
+  stroke-linejoin: round;
+}
 .agent-working > i.e {
   will-change: opacity;
   animation: agent-working-orbit 0.8s linear infinite;

@@ -160,7 +160,13 @@ export function TrayRow({
           ) : null}
         </span>
         <span data-tray-state={state}>
-          <i aria-hidden="true" />
+          {state === 'needs-you' ? (
+            <span data-tray-glyph="" aria-hidden="true">
+              <StatusGlyph status="needs-you" size={12} />
+            </span>
+          ) : (
+            <i aria-hidden="true" />
+          )}
           {item.stateText}
         </span>
       </span>

@@ -1,9 +1,10 @@
 // The header's Sessions button (the phone's sessions glyph, Lucide `list`):
 // right group, last, while the pane is minimized or has no room. The count,
-// and the needs-you dot when a session waits on the person. It opens the tray.
+// and the needs-you triangle when a session waits on the person. It opens the tray.
 
 import { useCallback, useEffect, useRef } from 'react'
 import { ListIcon } from 'lucide-react'
+import { StatusGlyph } from '@/components/AgentStatus/StatusGlyphs'
 import { floatProps } from '@/components/SessionView/threadFloats'
 import { useTip } from '@/lib/tip'
 import { registerDockAnchor, setTrayOpen, useSessionsDockStore } from '@/stores/sessions-dock'
@@ -43,7 +44,11 @@ export function SessionsButtonView({
       <span data-sessions-button-count="" data-k2-float-label="">
         {count}
       </span>
-      {needsYou > 0 ? <span data-sessions-button-ny="" aria-hidden="true" /> : null}
+      {needsYou > 0 ? (
+        <span data-sessions-button-ny="" aria-hidden="true">
+          <StatusGlyph status="needs-you" size={12} />
+        </span>
+      ) : null}
     </button>
   )
 }

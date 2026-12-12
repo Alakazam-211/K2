@@ -10,7 +10,7 @@
 // (components/AgentStatus) feeds it.
 //
 // Status slot (one per row, ranked, the highest wins):
-//   1 needs-you   counts.waiting > 0                 filled square, orange
+//   1 needs-you   counts.waiting > 0                 warning triangle, orange
 //   2 failed      a turn failed, not viewed (client)  ×, red
 //   3 done        a turn finished, not viewed         ✓, green
 //   4 monitoring  counts.monitoring > 0              hollow square, neutral

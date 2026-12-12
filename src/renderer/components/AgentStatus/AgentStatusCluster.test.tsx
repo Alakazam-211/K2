@@ -125,11 +125,11 @@ describe('glyphs: state, aria, shape', () => {
     expect(reaped.style.opacity).toBe('0.5')
   })
 
-  it('needs-you is the only filled square, in the needs-you token', () => {
+  it('needs-you is the filled warning triangle, in the needs-you token', () => {
     const { container } = render(<AgentStatusCluster view={view({ waiting: true })} />)
     const slot = container.querySelector<HTMLElement>('[data-slot="status"]')!
     expect(slot.style.color).toBe('var(--color-status-needs-you)')
-    expect(slot.querySelector('rect')?.getAttribute('fill')).toBe('currentColor')
+    expect(slot.querySelector('path[data-status-shape="triangle"]')?.getAttribute('fill')).toBe('currentColor')
   })
 
   it('working shows the 3×3 grid in the working token, with its label', () => {

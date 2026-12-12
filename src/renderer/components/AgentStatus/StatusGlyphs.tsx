@@ -3,7 +3,7 @@
 // grid, squared caps, mitred joins. Every glyph's ink sits in the same
 // 14-of-24 box (x/y 5–19), so a 4px box gap between 14px slots reads as
 // ≈9px between glyphs. Colour backs the shape up; it never carries the
-// meaning alone (filled square, ×, ✓, hollow square, dashed square, small
+// meaning alone (warning triangle, ×, ✓, hollow square, dashed square, small
 // filled square).
 //
 // The squares' corners read `--radius-status` (globals.css): square in
@@ -126,15 +126,31 @@ export function WorkingGrid({ size = STATUS_SLOT_PX, cols = 3 }: { size?: number
   )
 }
 
+/** Needs-you's triangle with the "!" cut out (evenodd): the outline inset
+ *  by half its stroke, then the bar and the dot widened by it. */
+export const NEEDS_YOU_TRIANGLE = 'M12 7.141 L17.81 17.6 L6.19 17.6 Z M10.3 10.3 h3.4 v4 h-3.4 Z M10.3 14.4 h3.4 v3.1 h-3.4 Z'
+
 /** The status glyph for a ranked status (nothing for live/reaped/idle:
  *  those are `LiveSquare` or empty). */
 export function StatusGlyph({ status, size = STATUS_SLOT_PX }: { status: AgentStatus; size?: number }): React.JSX.Element | null {
   const common = { width: size, height: size, viewBox: '0 0 24 24', 'aria-hidden': true as const }
   switch (status) {
     case 'needs-you':
+      // A warning triangle (lucide TriangleAlert's proportions) drawn as the
+      // set draws: filled, the "!" cut out, mitred. A 1.4-unit stroke of the
+      // same colour reaches the 14-unit box (x 5–19, y 5.7–18.3) and cuts the
+      // holes to a 2-unit bar and dot; Glass rounds its joins (globals.css).
       return (
         <svg {...common}>
-          <rect data-status-shape="" x="5" y="5" width="14" height="14" fill="currentColor" />
+          <path
+            data-status-shape="triangle"
+            d={NEEDS_YOU_TRIANGLE}
+            fillRule="evenodd"
+            fill="currentColor"
+            stroke="currentColor"
+            strokeWidth="1.4"
+            strokeLinejoin="miter"
+          />
         </svg>
       )
     case 'monitoring':

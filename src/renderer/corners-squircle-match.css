@@ -298,3 +298,17 @@ html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-k2
 /* The top bar's right cluster has no height of its own: its 24px controls, 3px
    round them and the half-pixel edges. A pixel under the picker beside it. */
 html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-top-bar-cluster]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: 31px; }
+/* A small control with the list rows' corner (the 24px show on dashboard, the
+   28px Back): that role is rounder than half of either. */
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is(button, [role="button"])[class*="rounded-[var(--radius-selector)]"]:is([class~="h-6"], [class~="h-7"]):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { border-radius: min(var(--radius-selector), calc(var(--corner-match) * var(--k2-match-h) / 2)); }
+@supports (height: 1lh) {
+  /* One-line tips: the line, 4px and the 1px border, above and below. The
+     second one's radius is inline. */
+  html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is(.k2-segment-tip, [data-tab-unsaved-tip]):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc(1lh + 10px); }
+  html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] .k2-segment-tip:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { border-radius: min(var(--radius-menu), calc(var(--corner-match) * var(--k2-match-h) / 2)) !important; }
+  html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-tab-unsaved-tip]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { border-radius: min(var(--radius-field), calc(var(--corner-match) * var(--k2-match-h) / 2)) !important; }
+  /* The status pill: its line, 0.4rem and the border. A Button in it is 7px
+     taller than the line. */
+  html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-status-pill]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc(1lh + 0.8rem + 2px); border-radius: min(var(--radius-box), calc(var(--corner-match) * var(--k2-match-h) / 2)); }
+  html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-status-pill]:has(> [data-k2-button]):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc(1lh + 0.8rem + 9px); }
+}

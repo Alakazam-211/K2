@@ -21,7 +21,9 @@ import { buildSessionsModel } from '@/lib/sessions-model'
 import { MONITOR_CSS } from '../LiveView/timeline/monitorCss'
 import { SessionsPaneView } from '../SessionsPane/SessionsPane'
 import { CallControlBar, CallPanelButton } from '../Voice/CallControls'
+import { StatusPill } from '../StatusPill'
 import { Button } from './Button'
+import { floatMaterial } from './float-material'
 
 const require = createRequire(import.meta.url)
 const renderer = resolve(__dirname, '../..')
@@ -73,6 +75,10 @@ const SHAPES: Shape[] = [
   ["the timeline's transport button", '.lv-tl-tb', null],
   ['a Button with an icon and no words', '[data-k2-icon-only]', '--radius-field'],
   ['a Button with half the padding', '[data-k2-button][class~="!py-0.5"]', '--radius-field'],
+  ["a small control with the list rows' corner", '[data-k2-focus].w-6, [data-drill-back]', '--radius-selector'],
+  ["a segment's tip", '.k2-segment-tip', '--radius-menu'],
+  ["an unsaved tab's tip", '[data-tab-unsaved-tip]', '--radius-field'],
+  ['the status pill', '[data-status-pill]', '--radius-box'],
 ]
 const MARKUP = renderToStaticMarkup(
   div(
@@ -93,6 +99,13 @@ const MARKUP = renderToStaticMarkup(
     h(Button, { key: 'close', iconPx: 14, size: 'md', className: 'inline-flex flex-none items-center' }, icon(14)),
     h(Button, { key: 'show', className: '!px-2 !py-0.5' }, 'Show'),
     h(Button, { key: 'undo', className: 'inline-flex items-center gap-1 !px-2 !py-0.5' }, icon(12), 'Undo'),
+    h('button', { key: 'show-file', 'data-k2-focus': '', className: 'relative w-6 h-6 rounded-[var(--radius-selector)]' }, icon(12)),
+    h('button', { key: 'back', 'data-drill-back': '', className: 'inline-flex items-center h-7 pl-1 pr-2 type-control rounded-[var(--radius-selector)]' }, 'Back'),
+    h('span', { key: 'tip', role: 'tooltip', className: 'k2-segment-tip', ...floatMaterial('popover') }, 'Read only'),
+    // TabUnsavedDot's tip, which it shows on hover.
+    h('span', { key: 'unsaved', role: 'tooltip', 'data-tab-unsaved-tip': '', style: { position: 'fixed', padding: '4px 8px', whiteSpace: 'nowrap', fontSize: 'var(--type-sm)', border: '1px solid', borderRadius: 'var(--radius-field)' }, ...floatMaterial('popover') }, 'Unsaved changes. Close saves them first.'),
+    h(StatusPill, { key: 'pill', tone: 'warn', children: h('span', null, 'Reconnecting…') }),
+    h(StatusPill, { key: 'pill-button', tone: 'error', interactive: true, children: [h('span', { key: 1 }, 'Sign in again'), h(Button, { key: 2, variant: 'accent' }, 'Sign in')] }),
   ),
 )
 const classes = Array.from(new Set(Array.from(MARKUP.matchAll(/class="([^"]*)"/g), (m) => m[1].replace(/&amp;/g, '&').split(/\s+/)).flat()))

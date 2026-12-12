@@ -326,6 +326,24 @@ describe('fully round shapes', () => {
     expect(body('.lv-tl-tb')).toContain('calc(var(--corner-match) * 50%) !important')
   })
 
+  it("guard: a small control with the list rows' corner, a one-line tip and the status pill never pass half their height", () => {
+    const small = body('[class*="rounded-[var(--radius-selector)]"]')
+    expect(small).toContain('border-radius: min(var(--radius-selector), calc(var(--corner-match) * var(--k2-match-h) / 2))')
+    expect(read('src/renderer/components/Settings/settings-drill.tsx')).toMatch(/data-drill-back=""[\s\S]{0,160} h-7 [^"]*rounded-\[var\(--radius-selector\)\]/)
+    expect(read('src/renderer/components/Projects/ProjectAgentsSection.tsx')).toMatch(/w-6 h-6 [^']*rounded-\[var\(--radius-selector\)\]/)
+    // The numbers the tips and the pill are worked out from.
+    expect(read('src/renderer/globals.css')).toMatch(/\.k2-segment-tip \{[^}]*padding: 4px 8px;[^}]*border: 1px solid/)
+    const unsaved = read('src/renderer/components/TabBar/TabUnsavedDot.tsx')
+    expect(unsaved).toContain("padding: '4px 8px'")
+    expect(unsaved).toContain("border: '1px solid var(--color-border-strong)'")
+    expect(body('[data-tab-unsaved-tip]')).toContain('--k2-match-h: calc(1lh + 10px)')
+    expect(body(' .k2-segment-tip')).toContain('min(var(--radius-menu), calc(var(--corner-match) * var(--k2-match-h) / 2)) !important')
+    const pill = read('src/renderer/components/StatusPill.tsx')
+    expect(pill).toContain("padding: '0.4rem 0.85rem'")
+    expect(body('[data-status-pill]')).toContain('--k2-match-h: calc(1lh + 0.8rem + 2px)')
+    expect(body('[data-status-pill]:has(> [data-k2-button])')).toContain('--k2-match-h: calc(1lh + 0.8rem + 9px)')
+  })
+
   it("guard: the top bar's right cluster goes by what it holds, 31px, and the picker by the bar's height", () => {
     const glass = read('styles/glass/overrides.css')
     expect(glass).toMatch(/:is\(\[data-top-bar-cluster\], \[data-page-tabs\]\)[^{]*\{[^}]*padding: 3px;/)

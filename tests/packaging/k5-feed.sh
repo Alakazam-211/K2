@@ -258,8 +258,8 @@ first_ptr="$(grep -n '^curl PUT https://api.dl.test/feeds/k5/[a-z-]*latest.json$
 grep -q "^curl GET https://dl.k5.dev/k5/releases/latest/download/latest.json$" "$LOG" \
     && grep -q "^curl GET https://dl.k5.dev/k5/releases/latest/download/daemon-latest.json$" "$LOG" \
     && ok "the pointers are read back at the brand's own feed URLs" || { bad "pointer read-back"; show "$(cat "$LOG")"; }
-[ "$(grep -c '^curl GET https://dl.k5.dev/k5/releases/download/v0.47.0/' "$LOG")" -ge 8 ] \
-    && ok "every versioned file is read back over https://dl.k5.dev" || { bad "file read-back"; show "$(cat "$LOG")"; }
+[ "$(grep -c '^curl GET https://dl.k5.dev/k5/releases/download/v0.47.0/' "$LOG")" = 9 ] \
+    && ok "every versioned file is read back exactly once over https://dl.k5.dev (no duplicate manifest-URL GET)" || { bad "file read-back count: $(grep -c '^curl GET https://dl.k5.dev/k5/releases/download/v0.47.0/' "$LOG")"; show "$(cat "$LOG")"; }
 ! grep -q 'tok-123' "$LOG" && ! printf '%s' "$OUT" | grep -q 'tok-123' && ok "the token is never on a command line or in the output" || bad "the token leaked"
 run "${K5[@]}" "${TOK[@]}" -- dl "$V" --repo "$REPO"
 [ "$RC" -eq 0 ] && ok "dl again (same bytes): fine (write-once answers 200)" || { bad "dl again: exit $RC"; show "$OUT"; }
@@ -560,6 +560,65 @@ for verb in "dl 0.47.6-rc.1" "github 0.47.6-rc.1" "complete 0.47.6-rc.1 --commit
         && [ "$(puts)" = 0 ] && ! grep -q 'release upload\|release create' "$LOG" \
         && ok "$verb: an rc is refused (it moves only the beta feed), nothing moved" || { bad "$verb: exit $RC"; show "$OUT"; }
 done
+
+echo "== dl bounded parallelism (K5_DL_JOBS) =="
+run "${K5[@]}" "${TOK[@]}" K5_DL_JOBS=0 -- dl "$V" --repo "$REPO"
+refused "K5_DL_JOBS=0 is refused loudly" "K5_DL_JOBS must be a positive integer"
+mkdir -p "$WORK/par-put" "$WORK/par-get"
+cat >"$STUBS/curl.par" <<'EOF'
+#!/usr/bin/env bash
+# Wraps the stub curl with a 2-worker rendezvous on PUT and GET to prove
+# xargs -P runs transfers concurrently (would time out if serial).
+method=GET; url=""
+for ((i=1; i<=$#; i++)); do
+    arg="${!i}"
+    if [ "$arg" = "-X" ]; then j=$((i+1)); method="${!j}"; fi
+    case "$arg" in https://*) url="$arg" ;; esac
+done
+if [ "$method" = PUT ] && [[ "$url" == */download/v* ]]; then
+    case "${url##*/}" in
+        K5.app.tar.gz)
+            : >"$PAR_PUT/a"
+            for _ in $(seq 1 50); do [ -e "$PAR_PUT/b" ] && break; sleep 0.1; done
+            [ -e "$PAR_PUT/b" ] || { echo "PUT was not parallel" >&2; exit 99; } ;;
+        K5_${V}_aarch64.dmg)
+            : >"$PAR_PUT/b"
+            for _ in $(seq 1 50); do [ -e "$PAR_PUT/a" ] && break; sleep 0.1; done
+            [ -e "$PAR_PUT/a" ] || { echo "PUT was not parallel" >&2; exit 99; } ;;
+    esac
+elif [ "$method" = GET ] && [[ "$url" == */download/v* ]]; then
+    case "${url##*/}" in
+        K5.app.tar.gz)
+            : >"$PAR_GET/a"
+            for _ in $(seq 1 50); do [ -e "$PAR_GET/b" ] && break; sleep 0.1; done
+            [ -e "$PAR_GET/b" ] || { echo "GET was not parallel" >&2; exit 99; } ;;
+        K5_${V}_aarch64.dmg)
+            : >"$PAR_GET/b"
+            for _ in $(seq 1 50); do [ -e "$PAR_GET/a" ] && break; sleep 0.1; done
+            [ -e "$PAR_GET/a" ] || { echo "GET was not parallel" >&2; exit 99; } ;;
+    esac
+fi
+exec "$REAL_STUB_CURL" "$@"
+EOF
+chmod +x "$STUBS/curl.par"
+mkdir -p "$WORK/par-stubs"
+ln -sf "$STUBS/gh" "$WORK/par-stubs/gh"
+ln -sf "$STUBS/successor" "$WORK/par-stubs/successor"
+ln -sf "$STUBS/curl.par" "$WORK/par-stubs/curl"
+rm -rf "$WEB"; mkdir -p "$WEB"
+release "$V"
+set +e
+OUT="$(env PATH="$WORK/par-stubs:$PATH" REAL_STUB_CURL="$STUBS/curl" PAR_PUT="$WORK/par-put" PAR_GET="$WORK/par-get" V="$V" \
+    CALL_LOG="$LOG" GH_FAKE="$FAKE" GH_WANT_REPO="$REPO" WEB_ROOT="$WEB" \
+    DL_API="https://api.dl.test/feeds/k5" K5_DL_API="https://api.dl.test/feeds/k5" DL_TOKEN="tok-123" \
+    DL_DOWN="$WORK/dl.down" SIGNED_REQUIRED="$WORK/signed.required" K5_DL_BACKOFF=0 \
+    K2_UPDATER_SRC_ROOT="$KEYTREE" K5_FEED_SUCCESSOR_SCRIPT="$STUBS/successor" NOTE_STATE="$WORK/note.live" \
+    K2_BRAND_DIR=brand/k5 K5_DL_TOKEN_FILE="$WORK/token" \
+    bash "$R/scripts/k5-feed.sh" dl "$V" --repo "$REPO" 2>&1)"
+RC=$?
+set -e
+[ "$RC" -eq 0 ] && ok "dl runs versioned PUTs and GET read-backs concurrently (rendezvous barrier passed) while pointers stay last" \
+    || { bad "dl parallel rendezvous (exit $RC)"; show "$OUT"; }
 
 echo ""
 echo "k5-feed: $pass passed, $fail failed"

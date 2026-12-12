@@ -311,21 +311,23 @@ content_type() {
 
 # put <api path> <file>: one k2dl upload (PUT, sha256-checked by the host).
 # 200/201 ok (the same bytes again is 200); anything else is said and fails.
-# 429 and 5xx are tried again (3 times, backing off).
+# 429 and 5xx are tried again (3 times, backing off). Uses a per-call temp
+# body file so bounded parallel uploads never collide.
 put() {
-    local path="$1" file="$2" code try=1 body="$WORK/put.body"
+    local path="$1" file="$2" code try=1 body
+    body="$(mktemp "$WORK/put.XXXXXX")" || return 1
     while :; do
         code="$(curl -sS -X PUT --proto '=https' --data-binary @"$file" \
             -H @"$AUTH" -H "Content-Type: $(content_type "$file")" -H "X-Content-SHA256: $(sha "$file")" \
             -o "$body" -w '%{http_code}' "$API/$path")" || code="000"
         case "$code" in
-            200|201) return 0 ;;
+            200|201) rm -f "$body"; return 0 ;;
             429|5??|000)
-                [ "$try" -lt 3 ] || { echo "  ✗ $path: HTTP $code after $try tries" >&2; return 1; }
+                [ "$try" -lt 3 ] || { echo "  ✗ $path: HTTP $code after $try tries" >&2; rm -f "$body"; return 1; }
                 sleep $((try * ${K5_DL_BACKOFF:-5})); try=$((try + 1)) ;;
             *)
                 echo "  ✗ $path: HTTP $code $(head -c 300 "$body" 2>/dev/null | tr '\n' ' ')" >&2
-                return 1 ;;
+                rm -f "$body"; return 1 ;;
         esac
     done
 }
@@ -486,13 +488,21 @@ dl)
         exit 4
     fi
     [ -n "${K5_DL_TOKEN_FILE:-}" ] && [ -s "$K5_DL_TOKEN_FILE" ] || die "K5_DL_TOKEN_FILE must name the file holding the $DL_FEED feed's upload token (the vault delivers it)"
+    DL_JOBS="${K5_DL_JOBS:-4}"
+    case "$DL_JOBS" in ''|*[!0-9]*|0) die "K5_DL_JOBS must be a positive integer (got '$DL_JOBS')" ;; esac
     API="${K5_DL_API:-https://$DL_HOST/api/v1/feeds/$DL_FEED}"
     AUTH="$WORK/auth.hdr"
     (umask 077; printf 'Authorization: Bearer %s\n' "$(tr -d ' \r\n' <"$K5_DL_TOKEN_FILE")" >"$AUTH")
+    export WORK AUTH API DIR DOWNLOADS VERSION
+    export K5_DL_BACKOFF="${K5_DL_BACKOFF:-5}"
+    export -f content_type sha put fetch
     bad=0
-    while IFS= read -r f; do
-        put "download/v$VERSION/$f" "$DIR/$f" || bad=1
-    done <<<"$files"
+    if ! printf '%s\n' "$files" | xargs -P "$DL_JOBS" -n 1 "${BASH:-bash}" -c '
+        f="$1"
+        put "download/v$VERSION/$f" "$DIR/$f"
+    ' _; then
+        bad=1
+    fi
     [ "$bad" -eq 0 ] || die "v$VERSION's files are not all on $DL_HOST (above); the pointers were not moved"
     if [ -n "$DEFERRED" ]; then
         rm -f "$AUTH"
@@ -513,15 +523,25 @@ dl)
     done
     rm -f "$AUTH"
     echo "k5-feed: uploaded $n files and $POINTERS; reading every one back over https://$DL_HOST ..."
-    # The read-back: every versioned file, the pointers at the brand's own
-    # feed URLs (what installs read), their signatures, and every URL the
-    # manifests name.
-    mkdir -p "$WORK/back"
-    while IFS= read -r f; do
-        if fetch "$DOWNLOADS/v$VERSION/$f" "$WORK/back/f" && [ "$(sha "$WORK/back/f")" = "$(sha "$DIR/$f")" ]; then :; else
-            echo "  ✗ $DOWNLOADS/v$VERSION/$f is missing or not v$VERSION's" >&2; bad=1
+    # The read-back: every versioned file (bounded parallel), the pointers at
+    # the brand's own feed URLs (what installs read), their signatures, and
+    # any manifest URL not already verified in the versioned-file pass.
+    mkdir -p "$WORK/back/ok" "$WORK/back/fail"
+    if ! printf '%s\n' "$files" | xargs -P "$DL_JOBS" -n 1 "${BASH:-bash}" -c '
+        f="$1"
+        out="$(mktemp "$WORK/back/dl.XXXXXX")" || exit 1
+        if fetch "$DOWNLOADS/v$VERSION/$f" "$out" && [ "$(sha "$out")" = "$(sha "$DIR/$f")" ]; then
+            : > "$WORK/back/ok/$f"
+            rm -f "$out"
+            exit 0
         fi
-    done <<<"$files"
+        echo "  ✗ $DOWNLOADS/v$VERSION/$f is missing or not v$VERSION'\''s" >&2
+        : > "$WORK/back/fail/$f"
+        rm -f "$out"
+        exit 1
+    ' _; then
+        bad=1
+    fi
     for pair in "latest.json $APP_FEED" "daemon-latest.json $DAEMON_FEED"; do
         p="${pair%% *}"; u="${pair#* }"
         if fetch "$u" "$WORK/back/p" && cmp -s "$WORK/back/p" "$WORK/feed/$p"; then
@@ -537,6 +557,16 @@ dl)
     done
     while IFS= read -r u; do
         name="${u##*/}"
+        if [ "$u" = "$DOWNLOADS/v$VERSION/$name" ]; then
+            if [ -f "$WORK/back/ok/$name" ]; then
+                continue
+            fi
+            if [ -f "$WORK/back/fail/$name" ]; then
+                echo "  ✗ $u (named in the manifests) is missing or not v$VERSION's $name" >&2
+                bad=1
+                continue
+            fi
+        fi
         if fetch "$u" "$WORK/back/u" && [ "$(sha "$WORK/back/u")" = "$(sha "$DIR/$name")" ]; then :; else
             echo "  ✗ $u (named in the manifests) is missing or not v$VERSION's $name" >&2; bad=1
         fi

@@ -453,6 +453,16 @@ struct Visible {
 }
 
 impl Row {
+    /// Since when the lead, or a child of it (a subagent's permission
+    /// prompt shows in the same terminal), waits on a person; `None` when
+    /// nothing does. A child's is when the child began: it can have been
+    /// asked any time since.
+    pub fn waiting_since(&self) -> Option<i64> {
+        let lead = (self.lead.state == LeadState::Waiting).then_some(self.lead.since);
+        let child = self.children.values().filter(|c| c.state == ChildState::Waiting).map(|c| c.since).max();
+        lead.max(child)
+    }
+
     /// A freshly registered session: idle, unconfirmed (DA30).
     pub fn new(facts: RowFacts, now: i64) -> Self {
         Self {

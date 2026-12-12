@@ -563,6 +563,8 @@ pub mod person_picture;
 // The delivery lanes' journal (0.46.9, migration 0267): a queued Thread or
 // project chat delivery survives a daemon restart.
 pub mod delivery_journal;
+/// A held message's one time limit and its words (0.47.5).
+pub mod msg_hold;
 // Companion C4 (prd-companion-v2 §4) — the daemon-held mobile
 // push-device registry (`push_devices`): upsert-by-device-id
 // registration, dead-token pruning. The `push::K2Cloud` adapter

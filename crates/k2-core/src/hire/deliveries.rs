@@ -103,6 +103,10 @@ pub enum State {
     Accepted,
     /// The agent refused it (0.47.7's pane answers for it).
     Refused,
+    /// A permission prompt or a question is open in the agent's terminal:
+    /// nothing was typed, and it goes in when that is answered
+    /// ([`crate::msg_hold`]). `reason` says so in plain words.
+    HeldAtPrompt,
 }
 
 impl State {
@@ -119,6 +123,7 @@ impl State {
             State::WaitingInTurn => "waiting_in_turn",
             State::Accepted => "accepted",
             State::Refused => "refused",
+            State::HeldAtPrompt => "held_at_prompt",
         }
     }
 
@@ -136,6 +141,7 @@ impl State {
             State::WaitingInTurn => "waiting for the agent's turn",
             State::Accepted => "accepted by the agent",
             State::Refused => "refused by the agent",
+            State::HeldAtPrompt => crate::msg_hold::HELD_AT_PROMPT,
         }
     }
 }
@@ -164,6 +170,7 @@ pub fn parse_state(s: &str) -> Option<State> {
         State::WaitingInTurn,
         State::Accepted,
         State::Refused,
+        State::HeldAtPrompt,
     ]
     .into_iter()
     .find(|st| st.as_str() == s)
@@ -315,6 +322,73 @@ pub fn finish(conn: &Connection, id: &str, o: &Outcome) -> Result<(), String> {
     )
     .map(|_| ())
     .map_err(|e| format!("msg_deliveries finish: {e}"))
+}
+
+/// A message held because a prompt is open on the agent's screen: its row
+/// says held and why, with no outcome yet (`finished_at_ms` stays empty).
+/// Runs in the caller's transaction, beside the write that keeps its text.
+pub fn hold_at_prompt(conn: &Connection, id: &str, target_session_id: Option<&str>, reason: &str, attempts: Option<i64>) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE msg_deliveries SET delivered = 0, state = ?2, reason = ?3, hint = NULL, \
+         target_session_id = COALESCE(?4, target_session_id), attempts = COALESCE(?5, attempts), finished_at_ms = NULL \
+         WHERE id = ?1",
+        params![id, State::HeldAtPrompt.as_str(), reason, target_session_id, attempts],
+    )?;
+    Ok(())
+}
+
+/// The Chatter doc that holds a message's text, without touching its state
+/// (a held message's is known only after the hold).
+pub fn set_chatter_doc(conn: &Connection, id: &str, chatter_doc_id: &str) -> rusqlite::Result<()> {
+    conn.execute("UPDATE msg_deliveries SET chatter_doc_id = ?2 WHERE id = ?1", params![id, chatter_doc_id])?;
+    Ok(())
+}
+
+/// A held message that never reached the agent: `failed`, why, and where
+/// it is now. In the caller's transaction, with the clearing of its text.
+pub fn finish_held(conn: &Connection, id: &str, why: &str, landed: crate::msg_hold::Landed) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE msg_deliveries SET delivered = 0, state = ?2, reason = ?3, hint = NULL, finished_at_ms = ?4, \
+         landed = CASE WHEN ?5 = 1 THEN ?6 ELSE landed END WHERE id = ?1",
+        params![
+            id,
+            State::Failed.as_str(),
+            landed.reason(why),
+            now_ms(),
+            (landed == crate::msg_hold::Landed::Inbox) as i64,
+            crate::msg_hold::LANDED_IN_INBOX,
+        ],
+    )?;
+    Ok(())
+}
+
+/// Boot: a row that says held at a prompt while no text is kept for it has
+/// nobody left to finish it; its outcome is that it failed. Returns how many.
+pub fn fail_held_without_text(conn: &Connection) -> rusqlite::Result<usize> {
+    conn.execute(
+        "UPDATE msg_deliveries SET state = ?1, reason = ?2, finished_at_ms = ?3 \
+         WHERE state = ?4 AND id NOT IN (SELECT id FROM delivery_journal)",
+        params![
+            State::Failed.as_str(),
+            concat!(product_name!(), " restarted before the prompt was answered; send it again if it still matters"),
+            now_ms(),
+            State::HeldAtPrompt.as_str(),
+        ],
+    )
+}
+
+/// Did this message end in the recipient's inbox instead of the terminal?
+pub fn in_inbox(d: &Delivery) -> bool {
+    d.landed.as_deref() == Some(crate::msg_hold::LANDED_IN_INBOX)
+}
+
+/// Is this message still held, with no outcome yet?
+pub fn is_held(d: &Delivery) -> bool {
+    !d.delivered
+        && matches!(
+            d.state.as_deref().and_then(parse_state),
+            Some(State::HeldAtPrompt | State::HeldInPane | State::WaitingInTurn)
+        )
 }
 
 /// Which side of a workspace's messages [`list`] returns.
@@ -681,6 +755,7 @@ mod tests {
             ("waiting_in_turn", State::WaitingInTurn, "waiting for the agent's turn"),
             ("accepted", State::Accepted, "accepted by the agent"),
             ("refused", State::Refused, "refused by the agent"),
+            ("held_at_prompt", State::HeldAtPrompt, "waiting for a permission prompt to be answered"),
         ];
         for (value, state, hint) in words {
             let id = new_id();

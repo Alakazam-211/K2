@@ -16,6 +16,8 @@
 //! - [`lock`]: when the row may touch the session lock (DA32).
 //! - [`transcript`]: transcript records → evidence (S3: DA27, A16, A19).
 //! - [`screen`]: the interrupt-marker scan for titleless CLIs (S3: A13).
+//! - [`prompt_screen`]: is a permission prompt or a question open on the
+//!   screen, or the input box? (0.47.5: a message never answers a prompt)
 //! - [`tools`]: which tool calls are shell commands (the per-turn
 //!   `tools` / `commands` counts, [`Row::turn_counts`]).
 //!
@@ -35,6 +37,7 @@ pub mod claude;
 pub mod ends;
 pub mod fold;
 pub mod lock;
+pub mod prompt_screen;
 pub mod row;
 pub mod screen;
 pub mod tools;

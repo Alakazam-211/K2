@@ -14,12 +14,40 @@
 //! - Rows are small (one line of text and its sender), and a row lives
 //!   only while its delivery waits or runs.
 
+//!
+//! **Held messages** (0.47.5): a message that waits for a prompt on the
+//! agent's screen to be answered is kept here too, until it is typed in or
+//! lands in the inbox. Its `lane` starts with [`HELD_LANE`] ([`is_held`]);
+//! `kind` is [`KIND_PROJECT`] because 0267 allows only its two, and says
+//! nothing about a held row. `queued_at` is when it was sent, and
+//! `started_at` marks the moment before it is typed, exactly as above.
+
 use rusqlite::{params, Connection, OptionalExtension};
 
 /// A Thread delivery (`overlay_routes`).
 pub const KIND_THREAD: &str = "thread";
 /// A project chat line to the point of contact (`project_group_routes`).
 pub const KIND_PROJECT: &str = "project";
+
+/// A held message's lane starts with this; the rest is its session's id.
+pub const HELD_LANE: &str = "held:";
+
+/// Is this row a held message (and not a queued Thread or project line)?
+pub fn is_held(row: &JournalRow) -> bool {
+    row.lane.starts_with(HELD_LANE)
+}
+
+/// Keep a held message's whole text. `id` is its delivery id when it has
+/// one. In the caller's transaction, beside its delivery row's new state.
+pub fn record_held(conn: &Connection, id: &str, session_id: &str, body: &str, sent_at: i64) -> rusqlite::Result<()> {
+    record(conn, id, &format!("{HELD_LANE}{session_id}"), KIND_PROJECT, body, sent_at)
+}
+
+/// A held message's changed record, and whether its typing has begun.
+pub fn update_held(conn: &Connection, id: &str, body: &str, started_at: Option<i64>) -> rusqlite::Result<bool> {
+    let n = conn.execute("UPDATE delivery_journal SET body = ?2, started_at = ?3 WHERE id = ?1", params![id, body, started_at])?;
+    Ok(n == 1)
+}
 
 /// One journal row.
 #[derive(Debug, Clone, PartialEq, Eq)]

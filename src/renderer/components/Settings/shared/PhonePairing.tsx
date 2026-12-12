@@ -357,6 +357,10 @@ function usePhonePairing(mode: PhonePairingMode, scope: ServerScope, nowMs: () =
     !noCheckHere &&
     (!needsPassword || password !== '') &&
     (!asksOwnerPassword || (ownerPw !== '' && ownerLoginName !== ''))
+  // "Pair a phone" is all there is to do (this computer's own check at
+  // most). Else the guide circles the whole panel: a tour takes no press
+  // outside its ring, and the login or password comes first.
+  const pressOnly = target !== '' && !needsPassword && !asksOwnerPassword && !noCheckHere && (choices?.length ?? 0) < 2
 
   return {
     view,
@@ -390,6 +394,7 @@ function usePhonePairing(mode: PhonePairingMode, scope: ServerScope, nowMs: () =
     hideCode,
     again,
     canPair,
+    pressOnly,
   }
 }
 
@@ -562,7 +567,7 @@ function PairingCards({ p }: { p: Pairing }): React.JSX.Element {
     )
   } else {
     pairBody = (
-      <>
+      <div className="divide-y divide-[var(--color-border)]" data-tour={p.pressOnly ? undefined : 'phone-pair'}>
         {choices ? (
           <SettingRow
             label="Pairs as"
@@ -654,11 +659,11 @@ function PairingCards({ p }: { p: Pairing }): React.JSX.Element {
             ) : undefined
           }
         >
-          <Button variant="accent" className="flex-shrink-0" data-tour="phone-pair" disabled={!p.canPair} onClick={() => void p.pair()}>
+          <Button variant="accent" className="flex-shrink-0" data-tour={p.pressOnly ? 'phone-pair' : undefined} disabled={!p.canPair} onClick={() => void p.pair()}>
             {p.busy ? (p.asksHere ? 'Confirm on this computer…' : 'Making a code…') : 'Pair a phone'}
           </Button>
         </SettingRow>
-      </>
+      </div>
     )
   }
 
@@ -922,7 +927,7 @@ function PairingCompact({ p }: { p: Pairing }): React.JSX.Element {
       )}
 
       {pairAs && !code && !outcome && (
-        <div className="space-y-2" data-pair-as="">
+        <div className="space-y-2" data-pair-as="" data-tour={p.pressOnly ? undefined : 'phone-pair'}>
           {pairAs.user ? (
             <p className="m-0 type-hint text-[var(--color-text-secondary)]">
               A new code pairs as <span className="font-mono">{pairAs.user}</span>.
@@ -980,7 +985,7 @@ function PairingCompact({ p }: { p: Pairing }): React.JSX.Element {
             </p>
           )}
           {target !== '' && (
-            <Button variant="accent" data-tour="phone-pair" disabled={!p.canPair} onClick={() => void p.pair()}>
+            <Button variant="accent" data-tour={p.pressOnly ? 'phone-pair' : undefined} disabled={!p.canPair} onClick={() => void p.pair()}>
               {p.busy ? (p.asksHere ? 'Confirm on this computer…' : 'Making a code…') : 'Pair a phone'}
             </Button>
           )}

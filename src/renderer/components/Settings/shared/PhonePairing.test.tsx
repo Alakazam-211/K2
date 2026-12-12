@@ -363,6 +363,28 @@ describe('PhonePairing in the profile modal (mode="mine")', () => {
     expect(body(calls.find((c) => c.url.includes('pair-code'))?.init)).toEqual({ confirmToken: 'k2vc_tok' })
   })
 
+  // The "Connect your phone" guide takes no press outside what it circles.
+  it.each(['all', 'mine'] as const)('the guide circles the button alone, or everything a code needs first (%s)', async (mode) => {
+    const anchorFor = async (pairAs: unknown): Promise<Element> => {
+      handler = () => ({ status: 200, body: { ok: true, devices: [], pairAs } })
+      render(<PhonePairing scope={SCOPE} mode={mode} />)
+      await screen.findByRole('button', { name: 'Pair a phone' })
+      const found = [...document.querySelectorAll('[data-tour="phone-pair"]')]
+      expect(found).toHaveLength(1)
+      return found[0]
+    }
+    const button = (): HTMLElement => screen.getByRole('button', { name: 'Pair a phone' })
+    expect(await anchorFor(CONFIRMING(['local-auth']))).toBe(button())
+    cleanup()
+    const login = await anchorFor({ user: 'ada', source: 'self', needsPassword: true })
+    expect(login.contains(screen.getByLabelText('Your password'))).toBe(true)
+    expect(login.contains(button())).toBe(true)
+    cleanup()
+    const server = await anchorFor(CONFIRMING(['owner-login-password'], 'rosa'))
+    expect(server.contains(screen.getByLabelText('Owner login password'))).toBe(true)
+    expect(server.contains(button())).toBe(true)
+  })
+
   it('a refused owner confirm shows the reason and makes no code', async () => {
     handler = (url) => {
       if (url.includes('/cli/auth/devices')) return { status: 200, body: { ok: true, devices: [], pairAs: CONFIRMING(['owner-login-password'], 'rosa') } }

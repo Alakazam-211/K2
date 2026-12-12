@@ -180,7 +180,7 @@ describe('the fill image (100 × 100, slice 48)', () => {
     expect(dOf(squircleFillSvg())).toBe(FILL)
     // Starts at the left edge, and the 45° point is (48m, 48m).
     expect(FILL.startsWith('M 0 48')).toBe(true)
-    const tl = segments(FILL)[0].pts[3]
+    const tl = (segments(FILL)[0].pts as [Pt, Pt, Pt, Pt])[3]
     expect(Math.abs(tl[0] - 48 * SQUIRCLE_M)).toBeLessThan(0.001)
     expect(Math.abs(tl[1] - 48 * SQUIRCLE_M)).toBeLessThan(0.001)
   })

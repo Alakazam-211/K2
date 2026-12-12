@@ -24,13 +24,14 @@ const h = vi.hoisted(() => {
     const promise = new Promise<void>((r) => { open = r })
     return { promise, open }
   }
-  const state = { agents: gate(), detect: gate(), detectAsked: 0 }
+  const state = { agents: gate(), detect: gate(), detectAsked: 0, listed: [] as unknown[] }
   const daemonCliGet = vi.fn(async (route: string) => {
     if (route === 'workspace-layouts/load') return null
     if (route === 'agents/list') {
       await state.agents.promise
       return []
     }
+    if (route === 'sessions/list-for-workspace') return state.listed
     if (route === 'chat/detect-active') {
       state.detectAsked++
       await state.detect.promise
@@ -118,6 +119,7 @@ describe('a new agent opens with its pinned Chat, not only a side chat', () => {
     h.state.agents = h.gate()
     h.state.detect = h.gate()
     h.state.detectAsked = 0
+    h.state.listed = []
     // The server's default agent is a resumable CLI, so the spawn would
     // ask `chat/detect-active` before it starts.
     registerPresetsStore(() => ({ presets: [{ id: 'claude', label: 'Claude', command: 'claude', enabled: 1 }] }))
@@ -131,6 +133,35 @@ describe('a new agent opens with its pinned Chat, not only a side chat', () => {
 
     // The agents list (a remote server's round trip) takes longer than the
     // spawn's 100 ms delay.
+    await sleep(250)
+    expect(terminalTabs()).toHaveLength(0)
+    h.state.agents.open()
+    await ensured
+    h.state.detect.open()
+    await sleep(50)
+
+    const tabs = useTabsStore.getState().tabs
+    expect(tabs.filter((t) => t.isSystemAgent).map(section)).toEqual(['chat', 'inbox'])
+    expect(terminalTabs()).toHaveLength(0)
+    expect(h.state.detectAsked).toBe(0)
+    expect(useTabsStore.getState().activeTabId).toBe(chatTab()!.id)
+  })
+
+  it('an agent a `k2 msg` woke before it was ever opened: its live chat is not made a tab, and no side chat starts', async () => {
+    // Hired without --launch, then woken by a live `k2 msg`: the daemon
+    // started the agent's own chat in the workspace's canonical slot (keyed
+    // on the project id) and recorded it as the pinned chat. The workspace
+    // has no saved layout, so the open takes the default-spawn path.
+    h.state.listed = [{
+      sessionId: 'woken-canonical-pty',
+      agentName: 'projAssistant',
+      command: 'claude',
+      args: ['--dangerously-skip-permissions', '--session-id', '11111111-2222-3333-4444-555555555555'],
+      cwd: CWD,
+      isV2: true,
+    }]
+    await useTabsStore.getState().restoreWorkspace(KEY, CWD)
+    const ensured = ensurePinnedAgentTabForMode('custom', CWD)
     await sleep(250)
     expect(terminalTabs()).toHaveLength(0)
     h.state.agents.open()

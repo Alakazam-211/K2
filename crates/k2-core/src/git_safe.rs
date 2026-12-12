@@ -383,10 +383,11 @@ fn split_dirs(v: &std::ffi::OsStr) -> Vec<PathBuf> {
         .collect()
 }
 
-/// `…/.k2/bin/git-wait`: the agents' wrapper (`crate::git_tools`). Never
-/// a git for the daemon, or the wrapper would be cached as "ready".
+/// `…/.k2/bin/git-wait`, or K5's own `…/.k5/bin/git-wait`: the agents'
+/// wrapper (`crate::git_tools`). Never a git for the daemon, or the wrapper
+/// would be cached as "ready".
 pub fn is_git_wait_dir(p: &Path) -> bool {
-    p.ends_with(".k2/bin/git-wait")
+    [crate::paths::HOME_DIR_NAME, crate::paths::K5_HOME_DIR_NAME].iter().any(|home| p.ends_with(Path::new(home).join("bin").join("git-wait")))
 }
 
 /// The folders searched for git, in order.
@@ -828,6 +829,7 @@ pub(crate) mod tests {
         let dirs = split_dirs(std::ffi::OsStr::new(&path));
         assert_eq!(dirs, vec![PathBuf::from("/usr/bin"), PathBuf::from("/home/me/.k2/bin")]);
         assert!(is_git_wait_dir(Path::new("/Users/x/.k2/bin/git-wait")));
+        assert!(is_git_wait_dir(Path::new("/Users/x/.k5/bin/git-wait")));
         assert!(!is_git_wait_dir(Path::new("/Users/x/.k2/bin")));
     }
 

@@ -241,6 +241,7 @@ fn scan_text(rep: &mut ScanReport, rel: &str, ext: &str, is_pkg: bool, text: &st
         ("skin.db", "k2_database"),
         ("vault.sock", "k2_socket"),
         (".k2/run/", "k2_socket"),
+        (".k5/run/", "k2_socket"),
     ] {
         if let Some(at) = text.find(needle) {
             push_path(rep, what, rel, line_of(text, at));

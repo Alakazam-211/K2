@@ -1386,6 +1386,46 @@ ADDING A MACHINE (owner, or an agent with "Let this agent manage compute nodes")
   blocked by design and falls back to the code. Smoke one-click from a
   built app.
 
+ADDING MACHINES WITH A JOIN LINK (0.47.1; making a link: the owner only)
+  One reusable link for many machines. On the controller, outside K2:
+    k2 compute join-link create --uses 10 --expires 7d --label "ryzen pool"
+  It prints a line and a join code, both shown once (the server keeps
+  only a keyed hash of the code). The line holds no code:
+    curl -fsSL --proto '=https' 'https://you.k2.dev/cli/compute/join.sh' | sudo sh
+  Paste it on each machine (Linux, or a Mac with Apple silicon; not
+  Windows yet); it asks for the join code, hidden as you paste. The code
+  is never on a command line (ps, sudo's log, shell history). Headless:
+  put the code in a file only root can read (chmod 600) and run
+    curl … | sudo K2_JOIN_CODE_FILE=/root/join-code sh
+  The code itself in the environment (K2_JOIN_CODE) is refused: on sudo's
+  command line it would sit in argv and sudo's log. The script downloads
+  the k2-node build this server checked, compares its SHA-256, and runs
+  k2-node setup with the code on stdin. Add -s -- --leave-homes after sh
+  to keep the human's home folder as it is. Each machine takes one use
+  and arrives PENDING. Then, once:
+    k2 compute join-link list        who waits, and what each says about
+                                     itself (unverified until it attaches)
+    k2 compute node approve --all    lists them and asks y/N (--yes), then
+                                     approves only those (the owner only)
+    k2 compute node reject <name>    remove one; --revoke-link also turns
+                                     off the link it used
+  Turn a link off any time: k2 compute join-link revoke <id>. A used-up,
+  expired or revoked link tells the machine so in plain words. --os is
+  advisory: it checks what the machine says it runs, not proof.
+  --pre-approve makes machines take jobs at once with no approval: off by
+  default, and never on a card. --pre-approve-max N pre-approves only the
+  first N machines; the rest wait for your approval (no cap by default).
+  A pre-approved machine is limited until you confirm it: it runs jobs
+  sent to it by name, but gets no compute:<ws>/* secrets, no git access
+  granted to every machine, and no automatically placed jobs. Confirm:
+  k2 compute node approve <name> (join-link list shows which).
+  An agent: `k2 compute join-link create` is refused with owner_only; with
+  permission cards on, the refusal ends with its Ask with: line
+  (compute.join-link.create). The line is shown to the person who
+  approves, once, never to the agent. Approving machines is the owner's
+  too (compute.join.approve nodes=<n,…>). A managing agent may list,
+  revoke links and reject machines.
+
 ADMIN (looking after the machines; the "Let this agent operate compute
 nodes" switch, Permissions tab → Compute, which your owner turns on;
 separate from "Let this agent use compute nodes")

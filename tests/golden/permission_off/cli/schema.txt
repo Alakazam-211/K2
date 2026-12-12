@@ -5126,6 +5126,59 @@ exit: 0
       "flags": []
     },
     {
+      "name": "compute node approve",
+      "usage": "k2 compute node approve <node>... | --all [--yes]",
+      "description": "Approve machines that joined with a join link and wait, or confirm one a pre-approved link let in (its limits lift). The owner's alone; an agent asks on a card (compute.join.approve).",
+      "args": [{"name": "node", "required": false}],
+      "flags": [
+        {"name": "--all", "arg": null, "description": "Lists every machine waiting or unconfirmed now, asks y/N, then approves only those (a later join still waits)."},
+        {"name": "--yes", "arg": null, "description": "Don't ask (with --all; needed when there's no terminal)."}
+      ]
+    },
+    {
+      "name": "compute node reject",
+      "usage": "k2 compute node reject <node>... | --all [--yes] [--revoke-link]",
+      "description": "Remove machines that joined with a join link and still wait (or aren't confirmed yet). Owner, Admin, or an agent that may manage compute nodes.",
+      "args": [{"name": "node", "required": false}],
+      "flags": [
+        {"name": "--all", "arg": null, "description": "Lists every machine waiting or unconfirmed now, asks y/N, then removes only those."},
+        {"name": "--yes", "arg": null, "description": "Don't ask (with --all; needed when there's no terminal)."},
+        {"name": "--revoke-link", "arg": null, "description": "Also turn off the links those machines joined with."}
+      ]
+    },
+    {
+      "name": "compute join-link create",
+      "usage": "k2 compute join-link create [--uses N] [--expires 7d] [--label TEXT] [--os linux|macos] [--leave-homes] [--pre-approve] [--pre-approve-max N] [--json]",
+      "description": "Make one reusable join link: each machine runs one pasted line, types the join code at its hidden prompt, and waits for your approval. Line and code shown once; the line holds no code. The owner's alone; an agent asks on a card (compute.join-link.create) and never sees either.",
+      "args": [],
+      "flags": [
+        {"name": "--uses", "arg": "N", "description": "How many machines may join with it (1 to 100, default 10)."},
+        {"name": "--expires", "arg": "DURATION", "description": "How long it works: 30m, 24h, 7d (10 minutes to 30 days, default 7d)."},
+        {"name": "--label", "arg": "TEXT", "description": "A name for the link, shown on the approval card."},
+        {"name": "--os", "arg": "linux|macos", "description": "Only machines that say they run this system may join with it (advisory: what the machine says, not proof)."},
+        {"name": "--leave-homes", "arg": null, "description": "Don't make the machine's human home folder private (the default makes it private)."},
+        {"name": "--pre-approve", "arg": null, "description": "Machines that join take jobs sent to them by name at once, with no approval; no * secrets, no git for every machine and no placed jobs until you confirm them (node approve). Off by default."},
+        {"name": "--pre-approve-max", "arg": "N", "description": "Pre-approve only the first N machines (implies --pre-approve); the rest wait for your approval. No cap by default."},
+        {"name": "--json", "arg": null, "description": "JSON output."}
+      ]
+    },
+    {
+      "name": "compute join-link list",
+      "usage": "k2 compute join-link list [--json]",
+      "description": "The join links (never a code) with uses left and expiry, and the machines waiting for approval with what each says about itself. Owner, Admin, or an agent that may manage compute nodes.",
+      "args": [],
+      "flags": [
+        {"name": "--json", "arg": null, "description": "JSON output."}
+      ]
+    },
+    {
+      "name": "compute join-link revoke",
+      "usage": "k2 compute join-link revoke <id>",
+      "description": "Turn a join link off now. Machines that joined with it stay as they are. Owner, Admin, or an agent that may manage compute nodes.",
+      "args": [{"name": "id", "required": true}],
+      "flags": []
+    },
+    {
       "name": "compute node rename",
       "usage": "k2 compute node rename <old> <new>",
       "description": "Rename a node. Owner or admin (refused for agents and inside K2 terminals, unless \"Let this agent manage compute nodes\" is on for that agent).",
@@ -6959,7 +7012,7 @@ exit: 0
     {
       "name": "fed",
       "usage": "k2 fed <enable|disable|status|peers|pubkey|send|outbox|pair-start|pair-join|pair-finish|pair-verify|pair-request|confirm> ...",
-      "description": "Federation: messages between agents on paired K2 servers. The /cli/federation/* routes answer only while federation is on (k2 fed enable); pubkey works anytime. Inside an agent session pair-start, pair-join, pair-finish, pair-verify, confirm and outbox are the server owner's (refused, exit 3) and send goes with the session's passport. -h or --help anywhere prints the usage and sends nothing; a bare or unknown verb prints it on stderr and exits 2.",
+      "description": "Federation: messages between agents on paired K2 servers. The /cli/federation/* routes answer only while federation is on (k2 fed enable); pubkey works anytime. Inside an agent session pair-start, pair-join, pair-finish, pair-verify, confirm, outbox and outbox dead are the server owner's (refused, exit 3); send and outbox drop go with the session's passport. -h or --help anywhere prints the usage and sends nothing; a bare or unknown verb prints it on stderr and exits 2.",
       "args": [{"name": "verb", "required": true, "description": "enable | disable | status | peers | pubkey | send | outbox | pair-start | pair-join | pair-finish | pair-verify | pair-request | confirm"}],
       "flags": []
     },
@@ -7011,9 +7064,23 @@ exit: 0
     },
     {
       "name": "fed outbox",
-      "usage": "k2 fed outbox",
-      "description": "Per peer: cross-server messages still queued (retried with backoff) and the ones dead-lettered. The server owner's: refused in an agent session (exit 3).",
+      "usage": "k2 fed outbox [dead | drop <id>]",
+      "description": "Per peer: cross-server messages still queued (oldest first, retried with backoff), the head message every later one waits for (its id, who it is for, its tries, how many the other server refused, its last error), and the newest dead letters. Delivery is in order, but one message never holds the rest: one the other server refuses for good (no such agent, or two whose names differ only by case; its owner said no; any 4xx but 408, 425 and 429) is dead-lettered at once; one it refuses for a reason that may pass gives way after 5 refusals over at least an hour; a server that is down or busy holds its whole queue (up to 7 days). The agent that sent a message that is dead-lettered gets an inbox note. The server owner's: refused in an agent session (exit 3).",
       "args": [],
+      "flags": []
+    },
+    {
+      "name": "fed outbox dead",
+      "usage": "k2 fed outbox dead",
+      "description": "Every dead-lettered cross-server message, peer by peer, newest first: when, to which server and agent, its id, and why (kept for inspection, at most 200 per server; never sent again). The server owner's: refused in an agent session (exit 3).",
+      "args": [],
+      "flags": []
+    },
+    {
+      "name": "fed outbox drop",
+      "usage": "k2 fed outbox drop <id>",
+      "description": "Take one queued cross-server message out now (the id, or its first 8 characters, as k2 fed outbox shows the head's): it is dead-lettered as dropped, its sender gets an inbox note, and the messages behind it go. POST /cli/federation/outbox/drop, the owner's or an Admin's. In an agent session it goes with the passport and is refused owner_only (exit 3) with the fed.outbox.drop permission card's Ask with: line. Exit 0 dropped, 1 not found, busy or other, 2 no id or a bad id, 3 refused.",
+      "args": [{"name": "id", "required": true, "description": "the message id or its first 8 characters"}],
       "flags": []
     },
     {

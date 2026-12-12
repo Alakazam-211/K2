@@ -1432,6 +1432,9 @@ fn spawn_session_locked(req: SpawnRequest) -> HandlerResult {
     // k2-ptyd S3 (PRD §7.5 meta): what a restarted daemon needs to adopt
     // this session. Identity only (P72).
     let mut ptyd_meta = serde_json::Map::new();
+    // The workspace this session's passport names: one value, for the
+    // passport and everything below that asks whose session this is.
+    let workspace_uuid = scoped_principal_workspace(&req.agent_name, &req.cwd);
     steps.step("session lookup and argv");
 
     // COMPAT-58 (#58 Phase 1 / PR-A) — per-cell scoped passport + UDS.
@@ -1448,7 +1451,6 @@ fn spawn_session_locked(req: SpawnRequest) -> HandlerResult {
         // Canonical sessions use bare project UUID as agent_name — that
         // must NOT become the chat label. Mint the human display name
         // (persona / projects.name / folder basename) when we can.
-        let workspace_uuid = scoped_principal_workspace(&req.agent_name, &req.cwd);
         let agent_address = passport_agent_address(&req.agent_name, &req.cwd);
         let principal = crate::session_token::HookPrincipal {
             workspace_uuid: workspace_uuid.clone(),
@@ -1612,9 +1614,15 @@ fn spawn_session_locked(req: SpawnRequest) -> HandlerResult {
     // Plan 4b v6: the workspace's accept of Claude's bypass-permissions
     // question adds `--settings <const>` to the exec argv only (never the
     // durable argv a restart replays), read under the workspace's lock.
+    // The caller names both the session (`agent_name`) and the folder here,
+    // and nothing above says they are one workspace's. So the accept counts
+    // only when the folder's workspace (its exact path) is the one the
+    // passport names; when they differ, or either is unknown, there is no
+    // pair and Claude asks.
+    let consent_workspace = project_id.as_deref().filter(|folder| *folder == workspace_uuid);
     // The workspace whose accept put the pair on, for the exit observer.
-    let bypass_workspace = if k2_core::cli_folder_trust::bypass_consent::apply_to_spawn(project_id.as_deref(), cfg.program.as_deref(), &mut cfg.args) {
-        project_id.clone()
+    let bypass_workspace = if k2_core::cli_folder_trust::bypass_consent::apply_to_spawn(consent_workspace, cfg.program.as_deref(), &mut cfg.args) {
+        consent_workspace.map(str::to_string)
     } else {
         None
     };

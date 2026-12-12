@@ -151,6 +151,13 @@ fn pair_at(args: &[String]) -> Option<usize> {
 /// A spawn through `v2_spawn.rs` (a tab of `cwd`'s workspace): its session id.
 fn v2_tab(cwd: &str) -> (String, String) {
     let agent = format!("tab-{}", uuid::Uuid::new_v4());
+    let sid = v2_spawn_as(&agent, cwd);
+    (agent, sid)
+}
+
+/// A spawn through `v2_spawn.rs` of the session `agent` in `cwd`, as its
+/// caller names them: its session id.
+fn v2_spawn_as(agent: &str, cwd: &str) -> String {
     let body = serde_json::json!({
         "agent_name": agent,
         "cwd": cwd,
@@ -159,8 +166,7 @@ fn v2_tab(cwd: &str) -> (String, String) {
     });
     let r = crate::v2_spawn::handle_v2_spawn(body.to_string().as_bytes());
     assert_eq!(r.status, "200 OK", "{}", r.body);
-    let sid = serde_json::from_str::<serde_json::Value>(&r.body).expect("json")["sessionId"].as_str().unwrap_or_default().to_string();
-    (agent, sid)
+    serde_json::from_str::<serde_json::Value>(&r.body).expect("json")["sessionId"].as_str().unwrap_or_default().to_string()
 }
 
 /// The live session under `agent` until it is gone (the fake exited).
@@ -478,6 +484,87 @@ async fn the_accept_used_is_the_passports_workspaces_whatever_the_folder() {
         assert_eq!(holds.as_ref(), Some(passport), "the passport of {named:?} in {cwd}");
         assert_eq!(pair_at(&argv).is_some(), holds.as_ref() == Some(&a), "the pair follows the passport ({named:?} in {cwd}): {argv:?}");
     }
+}
+
+/// The same rule on `v2_spawn.rs`, where the caller names the session and
+/// the folder apart: the pair goes on only when the folder's workspace is
+/// the one the passport names. The pinned chat (the session named by the
+/// workspace's id) and a tab in that folder still get it; one workspace's
+/// id with the other's folder never does, whichever of the two accepted,
+/// nor does a session whose folder is no workspace's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn through_v2_spawn_the_folder_and_the_passport_must_be_one_workspaces() {
+    let home = crate::test_support::TempHome::new();
+    k2_core::db::init_for_tests();
+    crate::vault::ensure_test_vault();
+    let (_shim, out) = fake_claude_running(&home);
+    let (a, a_path, _) = workspace(&home, "bpva");
+    let (b, b_path, _) = workspace(&home, "bpvb");
+    bypass_consent::accept(&a, "rosita").expect("accept");
+    let elsewhere = home.path().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).expect("folder");
+    let elsewhere = elsewhere.to_string_lossy().into_owned();
+    let tab = || format!("tab-{}", uuid::Uuid::new_v4());
+    // Only A has accepted. (what it is, the session, the folder, the pair)
+    for (what, agent, cwd, pair) in [
+        ("A's pinned chat", a.clone(), &a_path, true),
+        ("a tab of A", tab(), &a_path, true),
+        ("B's id in A's folder", b.clone(), &a_path, false),
+        ("A's id in B's folder", a.clone(), &b_path, false),
+        ("B's pinned chat", b.clone(), &b_path, false),
+        ("A's id in a folder of no workspace", a.clone(), &elsewhere, false),
+        ("a tab in a folder of no workspace", tab(), &elsewhere, false),
+    ] {
+        let before = files(&out);
+        let sid = v2_spawn_as(&agent, cwd);
+        let argv = argv_written(&out, &before);
+        let holds = crate::session_token::workspace_for_session(&sid);
+        kill(&agent);
+        assert_eq!(argv[0], "--dangerously-skip-permissions", "{what}: in bypass mode: {argv:?}");
+        assert_eq!(pair_at(&argv).is_some(), pair, "{what}: {argv:?}");
+        if pair {
+            assert_eq!(holds.as_deref(), Some(a.as_str()), "{what}: the pair's accept is its passport's workspace's");
+        }
+    }
+}
+
+/// B's id in accepted A's folder: with no pair it isn't watched either, so
+/// its stop at start posts on neither Thread.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn another_workspaces_session_in_an_accepted_folder_is_not_watched() {
+    let home = crate::test_support::TempHome::new();
+    k2_core::db::init_for_tests();
+    crate::vault::ensure_test_vault();
+    let (_shim, out) = fake_claude(&home);
+    let (a, a_path, a_handle) = workspace(&home, "bpna");
+    let (b, _, b_handle) = workspace(&home, "bpnb");
+    bypass_consent::accept(&a, "rosita").expect("accept");
+    let before = files(&out);
+    v2_spawn_as(&b, &a_path);
+    let argv = argv_written(&out, &before);
+    assert!(pair_at(&argv).is_none(), "{argv:?}");
+    wait_gone(&b);
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(stop_rows(&a_handle).is_empty() && stop_rows(&b_handle).is_empty(), "no pair, no notice");
+}
+
+/// The pinned chat as the Chat tab opens it through `v2_spawn.rs`: the
+/// workspace's id and folder, no command (the daemon fills it in).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_pinned_chat_opened_with_no_command_carries_its_workspaces_pair() {
+    let home = crate::test_support::TempHome::new();
+    k2_core::db::init_for_tests();
+    crate::vault::ensure_test_vault();
+    let (_shim, out) = fake_claude_running(&home);
+    let (id, path, _) = workspace(&home, "bpc");
+    bypass_consent::accept(&id, "rosita").expect("accept");
+    let before = files(&out);
+    let r = crate::v2_spawn::handle_v2_spawn(serde_json::json!({ "agent_name": id, "cwd": path }).to_string().as_bytes());
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    let argv = argv_written(&out, &before);
+    kill(&id);
+    let i = pair_at(&argv).unwrap_or_else(|| panic!("no {SETTINGS_FLAG}: {argv:?}"));
+    assert_eq!(argv[i + 1].as_bytes(), SKIP_PROMPT_SETTINGS.as_bytes(), "{argv:?}");
 }
 
 /// Make `ws` a git repository on `main` with one commit, as `sidecar new

@@ -103,7 +103,7 @@ export PATH="$HOME/.cargo/bin:$PATH" CARGO_TARGET_DIR="$HOME/k2target"
 rm -rf "$HOME/k2src" && mkdir -p "$HOME/k2src" && tar -xf "$W/src.tar" -C "$HOME/k2src" && cd "$HOME/k2src"
 for v in $(env | grep -E '^K2(SO)?_' | cut -d= -f1); do unset "$v"; done
 unset RUST_MIN_STACK
-# The daemon's dev profile (the release builds below don't read these).
+# Dev profile for daemon and engine (the release helper build below does not read these).
 export CARGO_PROFILE_DEV_OPT_LEVEL="${OPT_LEVEL:?}" CARGO_PROFILE_DEV_DEBUG="${DEBUG:?}"
 # build <log name> <cargo args>: the whole cargo log goes to the work
 # folder; its last line here, or its last 40 if it fails.
@@ -114,14 +114,15 @@ build() {
 	tail -n 1 "$log"
 }
 build daemon -j "${JOBS:?}" -p k2-daemon --bin k2-daemon
+# release-why: parity with the stripped release k2-root-helper binary and its < 8 MiB size cap
 build helper --release -j "$JOBS" -p k2-root-helper --features test-keys --bin k2-root-helper --example k2-root-helper-testsign
-build engine --release -j "$JOBS" -p k2-app-engine
+build engine -j "$JOBS" -p k2-app-engine
 IT="$W/it"
 mkdir -p "$IT/bin" "$IT/cli" "$IT/scripts" "$IT/tests" "$IT/podman"
 cp "$CARGO_TARGET_DIR/debug/k2-daemon" "$IT/bin/k2-daemon"
 cp "$CARGO_TARGET_DIR/release/k2-root-helper" "$IT/bin/k2-root-helper-cur"
 cp "$CARGO_TARGET_DIR/release/examples/k2-root-helper-testsign" "$IT/bin/testsign"
-cp "$CARGO_TARGET_DIR/release/k2-app-engine" "$IT/bin/k2-app-engine"
+cp "$CARGO_TARGET_DIR/debug/k2-app-engine" "$IT/bin/k2-app-engine"
 cp cli/k2 "$IT/cli/k2"
 cp scripts/install-root-helper.sh "$IT/scripts/"
 cp -r tests/linux/guarded-fixture tests/linux/engine_client.py tests/linux/apps_e2e_podman5.sh "$IT/tests/"

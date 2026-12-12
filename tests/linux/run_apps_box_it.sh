@@ -62,6 +62,7 @@ set -euo pipefail
 R="$1"
 export PATH="$HOME/.cargo/bin:$PATH" CARGO_TARGET_DIR="$R/target"
 cd "$R/src"
+# release-why: self-update tests check the stripped release k2-root-helper binary bytes and < 8 MiB size cap
 cargo build --release -j 8 -p k2-root-helper --features test-keys --bin k2-root-helper --example k2-root-helper-testsign 2>&1 | tail -n 2
 cp "$R/target/release/k2-root-helper" "$R/it/bin/k2-root-helper-cur"
 cp "$R/target/release/examples/k2-root-helper-testsign" "$R/it/bin/testsign"
@@ -69,6 +70,7 @@ cp crates/k2-daemon/Cargo.toml /tmp/k2-daemon-Cargo.toml.$$
 # "next" = this release's x.y.99 (always newer than the current build).
 NEXT_VER="$(sed -n 's/^version = "\([0-9]*\.[0-9]*\)\.[0-9]*"$/\1.99/p' crates/k2-daemon/Cargo.toml | head -n1)"
 sed -i "s/^version = \"[0-9.]*\"\$/version = \"$NEXT_VER\"/" crates/k2-daemon/Cargo.toml
+# release-why: self-update tests check the stripped release k2-root-helper-next binary bytes and < 8 MiB size cap
 cargo build --release -j 8 -p k2-root-helper --features test-keys --bin k2-root-helper 2>&1 | tail -n 1
 cp "$R/target/release/k2-root-helper" "$R/it/bin/k2-root-helper-next"
 mv /tmp/k2-daemon-Cargo.toml.$$ crates/k2-daemon/Cargo.toml
@@ -79,8 +81,8 @@ for l in sys.stdin:
     try: m=json.loads(l)
     except Exception: continue
     if m.get("reason")=="compiler-artifact" and m.get("executable") and m.get("profile",{}).get("test"): print(m["executable"])'; }
-cargo test --release -j 8 -p k2-root-proto --features test-signer --no-run --message-format=json 2>/dev/null | bins >"$R/unit-bins.txt"
-cargo test --release -j 8 -p k2-root-helper --no-run --message-format=json 2>/dev/null | bins >>"$R/unit-bins.txt"
+cargo test -j 8 -p k2-root-proto --features test-signer --no-run --message-format=json 2>/dev/null | bins >"$R/unit-bins.txt"
+cargo test -j 8 -p k2-root-helper --no-run --message-format=json 2>/dev/null | bins >>"$R/unit-bins.txt"
 cp scripts/install-root-helper.sh scripts/k2-pg-helper "$R/it/scripts/"
 cp tests/linux/root_helper_in_container.sh tests/linux/apps_box_in_container.sh tests/linux/apps_box_daemon_e2e.sh tests/linux/apps_box_netns.sh \
    tests/linux/Containerfile.root-helper-it tests/linux/Containerfile.apps-box-it "$R/it/tests/"

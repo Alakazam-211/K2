@@ -7,8 +7,8 @@
 #   default host root@37.27.67.180, dir /root/k2-rt-s3-<date>
 #
 # ship    git archive HEAD → <dir>/src
-# build   <dir>/target: k2-daemon (debug), the test-keys root helper + its
-#         TEST signer, k2-app-engine (release); stage <dir>/it
+# build   <dir>/target: k2-daemon (debug), k2-app-engine (debug), and the
+#         test-keys root helper + its TEST signer (release); stage <dir>/it
 # suites  the full k2-core and k2-daemon suites plus the root/engine crates,
 #         on the box, with their own TMPDIR and XDG_RUNTIME_DIR under <dir>
 #         (never root's /run/user/0) and a clean env (no K2_* variables)
@@ -50,13 +50,14 @@ R="$1"
 export PATH="$HOME/.cargo/bin:$PATH" CARGO_TARGET_DIR="$R/target"
 cd "$R/src"
 cargo build -j 8 -p k2-daemon --bin k2-daemon 2>&1 | tail -n 1
+# release-why: parity with the stripped release k2-root-helper binary and its < 8 MiB size cap
 cargo build --release -j 8 -p k2-root-helper --features test-keys --bin k2-root-helper --example k2-root-helper-testsign 2>&1 | tail -n 1
-cargo build --release -j 8 -p k2-app-engine 2>&1 | tail -n 1
+cargo build -j 8 -p k2-app-engine 2>&1 | tail -n 1
 rm -rf "$R/it" && mkdir -p "$R/it/bin" "$R/it/cli" "$R/it/scripts" "$R/it/tests"
 cp "$R/target/debug/k2-daemon" "$R/it/bin/k2-daemon"
 cp "$R/target/release/k2-root-helper" "$R/it/bin/k2-root-helper-cur"
 cp "$R/target/release/examples/k2-root-helper-testsign" "$R/it/bin/testsign"
-cp "$R/target/release/k2-app-engine" "$R/it/bin/k2-app-engine"
+cp "$R/target/debug/k2-app-engine" "$R/it/bin/k2-app-engine"
 cp cli/k2 "$R/it/cli/k2"
 cp scripts/install-root-helper.sh "$R/it/scripts/"
 cp -r tests/linux/apps_guarded_e2e.sh tests/linux/engine_client.py tests/linux/guarded-fixture tests/linux/guarded_vm_driver.sh \

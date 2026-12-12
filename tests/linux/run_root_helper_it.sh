@@ -50,6 +50,7 @@ set -euo pipefail
 R="$1"
 export PATH="$HOME/.cargo/bin:$PATH" CARGO_TARGET_DIR="$R/target"
 cd "$R/src"
+# release-why: self-update tests check the stripped release k2-root-helper binary bytes and < 8 MiB size cap
 cargo build --release -p k2-root-helper --features test-keys --bin k2-root-helper --example k2-root-helper-testsign 2>&1 | tail -n 3
 mkdir -p "$R/it/bin"
 cp "$R/target/release/k2-root-helper" "$R/it/bin/k2-root-helper-cur"
@@ -59,17 +60,18 @@ cp "$R/target/release/examples/k2-root-helper-testsign" "$R/it/bin/testsign"
 cp crates/k2-daemon/Cargo.toml crates/k2-daemon/Cargo.toml.orig
 NEXT_VER="$(sed -n 's/^version = "\([0-9]*\.[0-9]*\)\.[0-9]*"$/\1.99/p' crates/k2-daemon/Cargo.toml | head -n1)"
 sed -i "s/^version = \"[0-9.]*\"\$/version = \"$NEXT_VER\"/" crates/k2-daemon/Cargo.toml
+# release-why: self-update tests check the stripped release k2-root-helper-next binary bytes and < 8 MiB size cap
 cargo build --release -p k2-root-helper --features test-keys --bin k2-root-helper 2>&1 | tail -n 1
 cp "$R/target/release/k2-root-helper" "$R/it/bin/k2-root-helper-next"
-# Unit-test binaries (current version again).
+# Unit-test binaries (current version again; default test/dev profile, no fat LTO).
 mv crates/k2-daemon/Cargo.toml.orig crates/k2-daemon/Cargo.toml
-cargo test --release -p k2-root-proto --features test-signer --no-run --message-format=json 2>/dev/null \
+cargo test -p k2-root-proto --features test-signer --no-run --message-format=json 2>/dev/null \
   | python3 -c 'import sys,json
 for l in sys.stdin:
     try: m=json.loads(l)
     except Exception: continue
     if m.get("reason")=="compiler-artifact" and m.get("executable") and m.get("profile",{}).get("test"): print(m["executable"])' >"$R/unit-bins.txt"
-cargo test --release -p k2-root-helper --no-run --message-format=json 2>/dev/null \
+cargo test -p k2-root-helper --no-run --message-format=json 2>/dev/null \
   | python3 -c 'import sys,json
 for l in sys.stdin:
     try: m=json.loads(l)

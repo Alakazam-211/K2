@@ -2757,10 +2757,8 @@ async fn bring_up_tunnel_listeners(state: &DaemonState, port: u16) {
     // Multi-zone A3: zone certificates (idle unless the names switch is on).
     crate::tunnel_zone_renewer::start();
     if k2_core::airgap::enabled() {
-        log_debug!(
-            "[daemon/e2e] air-gap is on (K2_AIRGAP=1) — skipping E2E TLS listener (no {})",
-            k2_core::hosts::cert_broker_host()
-        );
+        let host = k2_core::hosts::cert_broker_host();
+        log_debug!("[daemon/e2e] air-gap is on (K2_AIRGAP=1) — skipping E2E TLS listener (no {host})");
     } else {
         let bring_up = async move {
             match tunnel_tls_listener::maybe_spawn(port).await {

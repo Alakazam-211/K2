@@ -185,20 +185,37 @@
   }
 
   /* ── Frost inner layers ────────────────────────────────────────────── */
-  /* These clip a backdrop blur to their container's inner curve. Outside
-     this block they use clip-path: inset(... round r), which is always a
-     circular arc, so under a continuous corner the container's fill would
-     show at the corners. A geometry box follows corner-shape. Not an
-     overflow clip: WebKit paints a backdrop blur square inside a rounded
-     overflow, which is why the clip-paths exist. */
+  /* These keep a backdrop blur, and everything else in them, inside their
+     container's inner curve. Outside this block a rounded inset does it, which
+     is always a circular arc, so under a continuous corner the container's
+     fill would show.
+     A geometry box (clip-path: border-box and the like) follows corner-shape,
+     but Chromium 139 to 154 draw its bottom right corner in the wrong place,
+     further off the further the box is from the page's top left: a slanted
+     piece of the layer is missing, with whatever is in it. So never one on a
+     layer whose bottom right corner is round. Tests keep it so.
+     Those are cut by overflow, which draws every corner right. But inside a
+     container that clips as well, Chromium (159 too) doesn't hold a blur to
+     it. The plain rectangle beside it does: it makes the layer a group of its
+     own, and has no corners to draw.
+     Before WebKit may take this block (HOLD_APPLE_NATIVE), look at these first:
+     it has painted a blur square inside a rounded overflow. */
   html[data-style="glass"] .k2-tile-clip:not([data-zen-root] *),
-  html[data-style="glass"] .k2-tile-foot:not([data-zen-root] *),
-  html[data-style="glass"] [data-toast-host="workspace"]:not([data-zen-root] *),
-  html[data-style="glass"] [data-pane-group-id]:not([data-pane-solo]) > [data-toast-host="pane"]:not([data-zen-root] *) {
-    clip-path: border-box;
+  html[data-style="glass"] .k2-tile-foot:not([data-zen-root] *) {
+    overflow: hidden;
+    clip-path: inset(0);
   }
+  /* Nothing else clips a Home chat's body, so here it is `clip`: the same cut,
+     without making a scroller of it. */
   html[data-style="glass"] [data-home-chat-tile] > [data-home-chat-pane]:not([data-zen-root] *) {
     border-radius: calc(var(--radius-box) - var(--tile-edge-width));
+    overflow: clip;
+    clip-path: inset(0);
+  }
+  /* The bodies under a tab strip keep the geometry box: only their top corners
+     are round, and every version draws those right. */
+  html[data-style="glass"] [data-toast-host="workspace"]:not([data-zen-root] *),
+  html[data-style="glass"] [data-pane-group-id]:not([data-pane-solo]) > [data-toast-host="pane"]:not([data-zen-root] *) {
     clip-path: border-box;
   }
 }

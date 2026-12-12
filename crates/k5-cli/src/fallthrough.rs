@@ -1630,7 +1630,7 @@ mod tests {
         assert_eq!(script_dir_for(&exe), Some(contents.join("MacOS")));
         let cli = contents.join("Resources/_up_/cli");
         fs::create_dir_all(&cli).unwrap();
-        fs::write(cli.join(k2_client::cli_install::CLI_NAME), SCRIPT).unwrap();
+        fs::write(cli.join(k2_client::bundled_script::SCRIPT_FILE), SCRIPT).unwrap();
         assert_eq!(script_dir_for(&exe), Some(cli));
         // A build or an install elsewhere: its own folder.
         assert_eq!(

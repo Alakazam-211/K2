@@ -20,6 +20,7 @@ fail() { echo "  FAIL: $1" >&2; echo "        $2" >&2; fail=$((fail + 1)); }
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+. "$ROOT/tests/packaging/_shasum.sh"; need_shasum "$tmp"
 export PYTHONDONTWRITEBYTECODE=1
 
 VERSION="9.9.9"

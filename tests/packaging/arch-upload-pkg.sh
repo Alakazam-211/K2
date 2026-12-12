@@ -9,6 +9,7 @@ SCRIPT="$ROOT/scripts/arch-upload-pkg.sh"
 WF="$ROOT/.github/workflows/arch-package.yml"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+. "$ROOT/tests/packaging/_shasum.sh"; need_shasum "$tmp"
 npass=0 nfail=0
 pass() { echo "  ok: $1"; npass=$((npass + 1)); }
 fail() { echo "  FAIL: $1" >&2; [ -z "${2:-}" ] || echo "        $2" >&2; nfail=$((nfail + 1)); }

@@ -10,6 +10,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 tmp="$(mktemp -d)"
 tmp="$(cd "$tmp" && pwd -P)"
 trap 'rc=$?; rm -rf "$tmp"; exit $rc' EXIT
+. "$ROOT/tests/packaging/_shasum.sh"; need_shasum "$tmp"
 npass=0 nfail=0
 pass() { echo "  ok: $1"; npass=$((npass + 1)); }
 fail() { echo "  FAIL: $1" >&2; [ -z "${2:-}" ] || echo "        $2" >&2; nfail=$((nfail + 1)); }

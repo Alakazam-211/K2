@@ -21,6 +21,7 @@ fail() { echo "  FAIL: $1" >&2; echo "        $2" >&2; fail=$((fail + 1)); }
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+. "$ROOT/tests/packaging/_shasum.sh"; need_shasum "$tmp"
 export PYTHONDONTWRITEBYTECODE=1
 unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD K2_RELEASE_REPO || true
 # This file tests the keychain (stopgap) backend; tests/release/k2sign-*.sh

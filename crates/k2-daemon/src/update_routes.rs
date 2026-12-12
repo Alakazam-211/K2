@@ -1640,7 +1640,7 @@ fn pending_update_path() -> PathBuf {
 
 #[cfg(target_os = "linux")]
 fn k2_home() -> PathBuf {
-    k2_core::paths::k2_home_opt().unwrap_or_else(|| k2_core::paths::k2_home_in("/"))
+    k2_core::paths::k2_home_opt().unwrap_or_else(|| k2_core::paths::home_in_use("/"))
 }
 
 #[cfg(target_os = "linux")]

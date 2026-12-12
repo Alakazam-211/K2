@@ -696,7 +696,7 @@ async fn async_main() {
     {
         let report = k2_core::private_home::tighten_home();
         if let Some(home) = k2_core::paths::home_dir() {
-            if let Some(line) = report.log_line(&k2_core::paths::k2_home_in(&home)) {
+            if let Some(line) = report.log_line(&k2_core::paths::home_in_use(&home)) {
                 k2_core::log_debug!("{line}");
             }
         }

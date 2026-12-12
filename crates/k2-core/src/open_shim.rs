@@ -39,12 +39,13 @@ pub const SHIM_CONTENT: &str = include_str!("../../../scripts/k2-open");
 /// on the next daemon boot.
 const VERSION_PREFIX: &str = "# K2_OPEN_SHIM_VERSION:";
 
-/// `<home>/.k2/bin` — the staging directory.
+/// `bin` in the home this build uses in `home` (`paths::home_in_use`):
+/// the staging directory.
 pub fn bin_dir_at(home: &Path) -> PathBuf {
-    crate::paths::k2_home_in(home).join("bin")
+    crate::paths::home_in_use(home).join("bin")
 }
 
-/// `<home>/.k2/bin/k2-open` — the canonical shim path.
+/// [`bin_dir_at`]`/k2-open` — the canonical shim path.
 pub fn shim_path_at(home: &Path) -> PathBuf {
     bin_dir_at(home).join("k2-open")
 }
@@ -218,6 +219,42 @@ mod tests {
         stage_at(&home, false).expect("stage ok");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), SHIM_CONTENT);
         std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    /// The owner arm reads the port and token of the home the shim is
+    /// staged in: K5's own `~/.k5` beside a running K2 (a K5 that read
+    /// `~/.k2` would hand the URL, and K2's owner token, to K2). The `curl`
+    /// here is a stand-in that writes down what it was given.
+    #[cfg(unix)]
+    #[test]
+    fn the_shim_asks_the_home_it_is_staged_in() {
+        for own in [".k5", ".k2"] {
+            let home = tmp_home("own-home");
+            for (dir, port) in [(".k2", "1112"), (".k5", "1115")] {
+                std::fs::create_dir_all(home.join(dir).join("bin")).unwrap();
+                std::fs::write(home.join(dir).join("heartbeat.port"), port).unwrap();
+                std::fs::write(home.join(dir).join("heartbeat.token"), format!("tok{port}")).unwrap();
+            }
+            let shim = home.join(own).join("bin/k2-open");
+            write_exec(&shim, SHIM_CONTENT).unwrap();
+            let stub = home.join("stub");
+            std::fs::create_dir_all(&stub).unwrap();
+            let seen = home.join("seen");
+            write_exec(&stub.join("curl"), &format!("#!/bin/sh\ncat > '{}'\nexit 0\n", seen.display())).unwrap();
+            let out = std::process::Command::new("/bin/sh")
+                .arg(&shim)
+                .arg("https://example.com/")
+                .env_clear()
+                .env("HOME", &home)
+                .env("PATH", format!("{}:/usr/bin:/bin", stub.display()))
+                .output()
+                .expect("run the shim");
+            assert!(out.status.success(), "{own}: {out:?}");
+            let seen = std::fs::read_to_string(&seen).expect("curl was called");
+            let want = if own == ".k5" { "1115" } else { "1112" };
+            assert!(seen.contains(&format!("127.0.0.1:{want}/")) && seen.contains(&format!("Bearer tok{want}")), "{own}: {seen}");
+            std::fs::remove_dir_all(&home).unwrap();
+        }
     }
 
     #[test]

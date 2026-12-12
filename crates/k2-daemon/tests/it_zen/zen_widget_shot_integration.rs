@@ -22,7 +22,7 @@ impl Drop for Home {
 
 fn new_home(tag: &str) -> Home {
     let home = std::env::temp_dir().join(format!("k2-zen-shot-{tag}-{}-{}", std::process::id(), uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(k2_core::paths::k2_home_in(&home)).expect("create temp HOME/.k2");
+    std::fs::create_dir_all(k2_core::paths::home_in_use(&home)).expect("create temp HOME/.k2");
     std::fs::create_dir_all(home.join("agent-shim-empty")).expect("shim dir");
     Home(home)
 }
@@ -106,7 +106,7 @@ fn spawn_daemon(home: &Path) -> Daemon {
         .stderr(std::process::Stdio::null())
         .spawn()
         .expect("spawn k2-daemon");
-    let k2 = k2_core::paths::k2_home_in(&home);
+    let k2 = k2_core::paths::home_in_use(&home);
     let (port, owner) = wait_for("daemon.port + daemon.token", Duration::from_secs(20), || {
         let port = read_trimmed(&k2.join("daemon.port")).and_then(|p| p.parse::<u16>().ok())?;
         Some((port, read_trimmed(&k2.join("daemon.token"))?))
@@ -133,7 +133,7 @@ fn the_shot_route_answers_a_real_frame_and_writes_nothing() {
     let home = new_home("bin");
     let d = spawn_daemon(&home.0);
     let tok = d.owner.clone();
-    let zen = home.0.join(".k2").join("zen");
+    let zen = k2_core::paths::home_in_use(&home.0).join("zen");
     assert!(!zen.exists(), "a fresh HOME has no Zen folder");
 
     // A POST row: a GET never reaches the handler.

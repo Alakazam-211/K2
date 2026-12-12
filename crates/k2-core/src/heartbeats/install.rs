@@ -267,9 +267,9 @@ pub fn plist_path(home: &Path) -> PathBuf {
     home.join("Library/LaunchAgents").join(format!("{LAUNCHD_LABEL}.plist"))
 }
 
-/// `<home>/.k2/heartbeat.sh`.
+/// `heartbeat.sh` in the home this build uses (beside K2, never K2's).
 pub fn script_path(home: &Path) -> PathBuf {
-    crate::paths::k2_home_in(home).join("heartbeat.sh")
+    crate::paths::home_in_use(home).join("heartbeat.sh")
 }
 
 /// Which OS scheduler carries the tick. Tests pass one explicitly so the
@@ -621,7 +621,7 @@ pub(crate) fn retire_with(
         fs::remove_file(&script).map_err(|e| format!("remove {}: {e}", script.display()))?;
         removed.push("deleted heartbeat.sh".to_string());
     }
-    let _ = fs::remove_file(crate::paths::k2_home_in(home).join("heartbeat-projects.txt"));
+    let _ = fs::remove_file(crate::paths::home_in_use(home).join("heartbeat-projects.txt"));
     Ok(if removed.is_empty() {
         RetireOutcome { changed: false, message: "no OS tick job to remove.".to_string() }
     } else {

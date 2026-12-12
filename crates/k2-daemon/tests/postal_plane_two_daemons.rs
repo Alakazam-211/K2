@@ -88,7 +88,7 @@ fn cred(c: &Creds, label: &str, field: &str) -> String {
 fn isolated_home(tag: &str) -> PathBuf {
     let home = std::env::temp_dir().join(format!("k2pp-{tag}-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]));
     let _ = std::fs::remove_dir_all(&home);
-    std::fs::create_dir_all(k2_core::paths::k2_home_in(&home)).expect("create temp HOME");
+    std::fs::create_dir_all(k2_core::paths::home_in_use(&home)).expect("create temp HOME");
     home
 }
 
@@ -101,7 +101,7 @@ fn read_trimmed(path: &Path) -> Option<String> {
 /// and `tunnel.json` holding the label's Connect credential (no auto start).
 fn spawn(tag: &str, home: Option<PathBuf>, base: &str, connect: &str, label: &str) -> Daemon {
     let home = home.unwrap_or_else(|| isolated_home(tag));
-    let k2 = k2_core::paths::k2_home_in(&home);
+    let k2 = k2_core::paths::home_in_use(&home);
     let tunnel = k2.join("tunnel.json");
     if !tunnel.exists() {
         std::fs::write(&tunnel, json!({ "token": connect, "subdomain": label, "auto_start": false }).to_string()).expect("tunnel.json");

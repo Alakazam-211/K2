@@ -184,7 +184,7 @@ impl Daemon {
                 }
             }
         }
-        let k2 = k2_core::paths::k2_home_in(&home);
+        let k2 = k2_core::paths::home_in_use(&home);
         // The CLI where installs keep it (~/.k2/bin, which a fence reads).
         std::fs::create_dir_all(k2.join("bin")).unwrap();
         std::fs::copy(cli(), k2.join("bin/k2")).unwrap_or_else(|e| panic!("copy {} into ~/.k2/bin: {e}", cli().display()));
@@ -195,7 +195,7 @@ impl Daemon {
     /// HOME): the root helper's registered daemon on this box.
     fn external() -> Daemon {
         let home = input("K2_ISO_PERSIST_HOME").expect("K2_ISO_PERSIST_HOME: the persistent unit's HOME (scripts/agent-isolation-m1b-kernel-tests.sh)");
-        let k2 = k2_core::paths::k2_home_in(&home);
+        let k2 = k2_core::paths::home_in_use(&home);
         let port = std::fs::read_to_string(k2.join("daemon.port")).expect("the persistent daemon's port").trim().parse().expect("port");
         Daemon { home, k2, child: None, boots: 0, port, pids: Vec::new(), env: Vec::new(), external: true }
     }

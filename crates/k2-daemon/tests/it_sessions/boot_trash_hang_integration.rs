@@ -73,7 +73,7 @@ fn spawn(home: &Path, rt: &k2_core::test_env::DaemonRuntime, hang: bool) -> Kill
 /// Port + token, then `/boot-status` phase `ready` within `budget`.
 /// Returns (port, token, seconds from spawn to ready).
 fn wait_ready(home: &Path, started: Instant, budget: Duration) -> (String, String, Duration) {
-    let k2 = k2_core::paths::k2_home_in(&home);
+    let k2 = k2_core::paths::home_in_use(&home);
     let deadline = started + budget;
     let (port, token) = loop {
         if let (Some(p), Some(t)) = (read_trimmed(&k2.join("heartbeat.port")), read_trimmed(&k2.join("heartbeat.token"))) {
@@ -129,7 +129,7 @@ fn boot_reaches_ready_when_the_trash_never_answers() {
         assert!(!body.contains("\"error\""), "workspace add failed: {body}");
     }
     for f in ["heartbeat.port", "heartbeat.token", "daemon.port", "daemon.token"] {
-        let _ = std::fs::remove_file(home.0.join(".k2").join(f));
+        let _ = std::fs::remove_file(k2_core::paths::home_in_use(&home.0).join(f));
     }
 
     // An upgraded workspace's old layout: `.k2/work/inbox/a.md`, no marker.

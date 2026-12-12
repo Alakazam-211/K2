@@ -63,21 +63,47 @@ pub struct Owner {
     statusline: String,
     /// K2's pre-0.40.37 `.k2so` entries are K2's too (the K2 home only).
     legacy: bool,
+    /// K5 after its move: the marks of the entries it wrote under its own
+    /// folder's name before ([`Owner::this_build`]).
+    moved: Option<(String, String)>,
 }
 
 impl Owner {
-    /// This build: the brand's home folder (`paths::HOME_DIR_NAME`).
-    pub fn this_build() -> Self {
-        Self::for_home_dir(crate::paths::HOME_DIR_NAME)
+    /// This build in the user home `home`: the folder it uses there
+    /// (`paths::home_in_use`). K5 with its own `~/.k5` writes and owns that
+    /// folder's entries only: K2's beside it stay K2's. After K5's move
+    /// (`~/.k2` a link into `~/.k5`) it owns the entries it wrote under
+    /// either name, so a "Start fresh" followed by the switch from K2
+    /// leaves one entry per event, not two.
+    pub fn this_build(home: &Path) -> Self {
+        let used = crate::paths::home_in_use(home);
+        let name = used.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| crate::paths::HOME_DIR_NAME.to_string());
+        #[cfg_attr(not(all(unix, k2_bridge_receive)), allow(unused_mut))]
+        let mut owner = Self::for_home_dir(&name);
+        #[cfg(all(unix, k2_bridge_receive))]
+        {
+            let own = crate::paths::k5_home_in(home);
+            if used != own && crate::k5_bridge::home_choice::decide(home) == crate::k5_bridge::home_choice::HomeChoice::K2Name {
+                owner.moved = own.file_name().map(|n| Self::marks(&n.to_string_lossy()));
+            }
+        }
+        owner
+    }
+
+    /// The marks (notify, statusline) of entries under `home_dir`.
+    fn marks(home_dir: &str) -> (String, String) {
+        (format!("/{home_dir}/hooks/notify.sh"), format!("/{home_dir}/hooks/statusline.sh"))
     }
 
     /// The owner of the scripts under `<home>/<home_dir>/hooks/`.
     pub fn for_home_dir(home_dir: &str) -> Self {
+        let (notify, statusline) = Self::marks(home_dir);
         Self {
             home_dir: home_dir.to_string(),
-            notify: format!("/{home_dir}/hooks/notify.sh"),
-            statusline: format!("/{home_dir}/hooks/statusline.sh"),
+            notify,
+            statusline,
             legacy: home_dir == ".k2",
+            moved: None,
         }
     }
 
@@ -92,12 +118,15 @@ impl Owner {
     /// A hook command that runs this owner's `notify.sh`.
     pub fn owns_command(&self, cmd: &str) -> bool {
         let cmd = fold_separators(cmd);
-        cmd.contains(&self.notify) || (self.legacy && cmd.contains(LEGACY_NOTIFY_FRAGMENT))
+        cmd.contains(&self.notify)
+            || (self.legacy && cmd.contains(LEGACY_NOTIFY_FRAGMENT))
+            || self.moved.as_ref().is_some_and(|(notify, _)| cmd.contains(notify.as_str()))
     }
 
     /// A `statusLine.command` that runs this owner's `statusline.sh`.
     pub fn owns_statusline(&self, cmd: &str) -> bool {
-        fold_separators(cmd).contains(&self.statusline)
+        let cmd = fold_separators(cmd);
+        cmd.contains(&self.statusline) || self.moved.as_ref().is_some_and(|(_, statusline)| cmd.contains(statusline.as_str()))
     }
 }
 /// At most one live-limits post per pane per this many seconds.
@@ -160,14 +189,14 @@ pub const GEMINI_EVENTS: &[&str] = &["BeforeAgent", "AfterAgent", "AfterTool"];
 /// Timeout on `claude --version` (DA9).
 pub const VERSION_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// `~/.k2/hooks/notify.sh` under `home`.
+/// `hooks/notify.sh` in the home this build uses in `home`.
 pub fn script_path(home: &Path) -> PathBuf {
-    crate::paths::k2_home_in(home).join("hooks").join("notify.sh")
+    crate::paths::home_in_use(home).join("hooks").join("notify.sh")
 }
 
-/// `~/.k2/hooks/statusline.sh` under `home`.
+/// `hooks/statusline.sh` in the home this build uses in `home`.
 pub fn statusline_script_path(home: &Path) -> PathBuf {
-    crate::paths::k2_home_in(home).join("hooks").join("statusline.sh")
+    crate::paths::home_in_use(home).join("hooks").join("statusline.sh")
 }
 
 fn claude_settings_path(home: &Path) -> PathBuf {
@@ -191,7 +220,10 @@ fn gemini_settings_path(home: &Path) -> PathBuf {
 /// and then loopback TCP with the same scoped Bearer (never the owner
 /// token), prints nothing, and always exits 0. The payload is held in
 /// memory only, never in a file.
-pub fn generate_hook_script(daemon_version: &str) -> String {
+///
+/// `home_dir` is the folder name of the home it is written into (`.k2`, or
+/// K5's own `.k5`): it reads that home's port, never another daemon's.
+pub fn generate_hook_script(daemon_version: &str, home_dir: &str) -> String {
     let send = if cfg!(windows) { &HOOK_SEND_WINDOWS } else { &HOOK_SEND_UNIX };
     format!(
         r#"#!/bin/bash
@@ -278,7 +310,7 @@ fi
 # Retry over loopback TCP with the SAME passport (the cell socket can be
 # stale after a daemon restart; the port is read at exec time). The
 # daemon accepts the passport there only for this session's own pane.
-PORT="$(cat "$HOME/.k2/heartbeat.port" 2>/dev/null)"
+PORT="$(cat "$HOME/{home_dir}/heartbeat.port" 2>/dev/null)"
 [ -z "$PORT" ] && exit 0
 {tcp_send}
 exit 0
@@ -776,7 +808,7 @@ pub struct InstallRequest<'a> {
 
 /// Install (or remove) K2's hooks under `req.home`.
 pub fn run(req: &InstallRequest<'_>) -> InstallReport {
-    run_for(req, &Owner::this_build())
+    run_for(req, &Owner::this_build(req.home))
 }
 
 /// [`run`] for the scripts (and entries) of `owner`: this build's home
@@ -801,7 +833,7 @@ pub fn run_for(req: &InstallRequest<'_>, owner: &Owner) -> InstallReport {
 
     let mut skip_newer = false;
     if !req.remove {
-        match write_script(&script, req.daemon_version, generate_hook_script(req.daemon_version)) {
+        match write_script(&script, req.daemon_version, generate_hook_script(req.daemon_version, &owner.home_dir)) {
             Ok((state, on_disk)) => {
                 skip_newer = state == ScriptState::SkippedNewer;
                 report.script.state = state;
@@ -988,9 +1020,9 @@ fn claude_group(command: &str, async_: bool) -> Value {
     json!({ "hooks": [hook] })
 }
 
-/// A command that runs this build's `notify.sh`.
-pub fn is_k2_command(cmd: &str) -> bool {
-    Owner::this_build().owns_command(cmd)
+/// A command that runs the `notify.sh` of this build under `home`.
+pub fn is_k2_command(home: &Path, cmd: &str) -> bool {
+    Owner::this_build(home).owns_command(cmd)
 }
 
 fn hook_is_k2(hook: &Value, owner: &Owner) -> bool {
@@ -1236,7 +1268,7 @@ pub fn check_hook_injections(home: &Path) -> Value {
         };
         match serde_json::from_slice::<Value>(&bytes) {
             Ok(v) if v.is_object() => {
-                let events = k2_events(&v, flat, &Owner::this_build());
+                let events = k2_events(&v, flat, &Owner::this_build(home));
                 json!({
                     "cli": cli,
                     "path": path_str,
@@ -1266,6 +1298,10 @@ pub fn check_hook_injections(home: &Path) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The folder this build uses in a home with no K2 (every temp home
+    /// here).
+    const OWN_HOME: &str = if cfg!(all(unix, k2_bridge_receive)) { ".k5" } else { crate::paths::HOME_DIR_NAME };
     #[cfg(unix)]
     use crate::terminal::agent_spawn_guard::GuardEnv;
 
@@ -1363,7 +1399,7 @@ mod tests {
         let ups = v["hooks"]["UserPromptSubmit"].as_array().unwrap();
         assert_eq!(ups.len(), 2);
         assert_eq!(ups[0]["hooks"][0]["command"], SUPERSET, "Superset's entry kept, first");
-        assert!(is_k2_command(ups[1]["hooks"][0]["command"].as_str().unwrap()));
+        assert!(is_k2_command(h, ups[1]["hooks"][0]["command"].as_str().unwrap()));
         let mut keys: Vec<&String> = v["hooks"].as_object().unwrap().keys().collect();
         keys.sort();
         let mut want: Vec<&str> = CLAUDE_FULL_SET.to_vec();
@@ -1420,7 +1456,7 @@ mod tests {
         assert_eq!(ptu.len(), 2);
         assert_eq!(ptu[0]["hooks"][0]["command"], SUPERSET.to_string());
         assert_eq!(ptu[0]["matcher"], "Bash");
-        assert!(is_k2_command(ptu[1]["hooks"][0]["command"].as_str().unwrap()));
+        assert!(is_k2_command(h, ptu[1]["hooks"][0]["command"].as_str().unwrap()));
         // Base set (unknown version): no full-set-only event.
         assert!(v["hooks"].get("StopFailure").is_none());
         assert!(v["hooks"]["PreToolUse"][0]["hooks"][0].get("async").is_none(), "no async below the floor");
@@ -1477,7 +1513,7 @@ mod tests {
         let home = TempHome::new("cur");
         let h = home.path();
         std::fs::create_dir_all(h.join(".cursor")).unwrap();
-        let legacy = format!("[ -x '{p}' ] && '{p}' Start || true", p = crate::paths::k2_home_in(&h).join("hooks/notify.sh").display());
+        let legacy = format!("[ -x '{p}' ] && '{p}' Start || true", p = crate::paths::home_in_use(&h).join("hooks/notify.sh").display());
         std::fs::write(
             cursor_hooks_path(h),
             serde_json::to_string(&json!({ "beforeSubmitPrompt": [ { "command": legacy } ], "hooks": { "afterFileEdit": [ { "command": "./fmt.sh" } ] } })).unwrap(),
@@ -1527,7 +1563,7 @@ mod tests {
         assert_eq!(tree(outside.path()), before);
         for f in tree(h) {
             assert!(
-                [".claude", ".cursor", ".gemini", ".k2"].iter().any(|d| f.starts_with(d)),
+                [".claude", ".cursor", ".gemini", OWN_HOME].iter().any(|d| f.starts_with(d)),
                 "unexpected file {}",
                 f.display()
             );
@@ -1711,7 +1747,7 @@ mod tests {
     #[test]
     fn t_s1b_script_posts_the_raw_payload_over_the_cell_socket() {
         let home = TempHome::new("s1b");
-        write_script(&script_path(home.path()), "0.44.3", generate_hook_script("0.44.3")).expect("script");
+        write_script(&script_path(home.path()), "0.44.3", generate_hook_script("0.44.3", OWN_HOME)).expect("script");
         let sock = PathBuf::from(format!("/tmp/k2s1b-{}-{}.sock", std::process::id(), Instant::now().elapsed().as_nanos() % 100000));
         let _ = std::fs::remove_file(&sock);
         let server = serve_one(ServerSock::Unix(std::os::unix::net::UnixListener::bind(&sock).expect("bind")), "204 No Content");
@@ -1755,11 +1791,11 @@ mod tests {
     #[test]
     fn t_s1b_script_falls_back_to_tcp_and_truncates_huge_bodies() {
         let home = TempHome::new("s1b-tcp");
-        write_script(&script_path(home.path()), "0.44.3", generate_hook_script("0.44.3")).expect("script");
+        write_script(&script_path(home.path()), "0.44.3", generate_hook_script("0.44.3", OWN_HOME)).expect("script");
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
         let port = listener.local_addr().expect("addr").port();
-        std::fs::write(crate::paths::k2_home_in(home.path()).join("heartbeat.port"), port.to_string()).unwrap();
-        std::fs::write(crate::paths::k2_home_in(home.path()).join("heartbeat.token"), "owner-tok").unwrap();
+        std::fs::write(crate::paths::home_in_use(home.path()).join("heartbeat.port"), port.to_string()).unwrap();
+        std::fs::write(crate::paths::home_in_use(home.path()).join("heartbeat.token"), "owner-tok").unwrap();
         let server = serve_one(ServerSock::Tcp(listener), "204 No Content");
         let mut payload = String::from("{\"hook_event_name\":\"PostToolUse\",\"tool_response\":\"");
         payload.push_str(&"x".repeat(super::super::envelope::MAX_BODY_BYTES + 10));
@@ -1795,12 +1831,12 @@ mod tests {
     fn windows_script_posts_the_raw_payload_with_the_passport() {
         use std::io::{Read, Write};
         let home = TempHome::new("win");
-        std::fs::create_dir_all(crate::paths::k2_home_in(home.path())).expect(".k2");
-        write_script(&script_path(home.path()), "0.46.5", generate_hook_script("0.46.5")).expect("script");
+        std::fs::create_dir_all(crate::paths::home_in_use(home.path())).expect("this build's home");
+        write_script(&script_path(home.path()), "0.46.5", generate_hook_script("0.46.5", OWN_HOME)).expect("script");
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
         let port = listener.local_addr().expect("addr").port();
-        std::fs::write(crate::paths::k2_home_in(home.path()).join("heartbeat.port"), port.to_string()).expect("port file");
-        std::fs::write(crate::paths::k2_home_in(home.path()).join("heartbeat.token"), "owner-tok").expect("token file");
+        std::fs::write(crate::paths::home_in_use(home.path()).join("heartbeat.port"), port.to_string()).expect("port file");
+        std::fs::write(crate::paths::home_in_use(home.path()).join("heartbeat.token"), "owner-tok").expect("token file");
         let server = std::thread::spawn(move || {
             let (mut conn, _) = listener.accept().expect("accept");
             let mut raw = Vec::new();
@@ -1857,12 +1893,12 @@ mod tests {
     #[test]
     fn t_s1b_script_without_a_passport_sends_nothing() {
         let home = TempHome::new("s1b-nopass");
-        write_script(&script_path(home.path()), "0.44.3", generate_hook_script("0.44.3")).expect("script");
+        write_script(&script_path(home.path()), "0.44.3", generate_hook_script("0.44.3", OWN_HOME)).expect("script");
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
         let port = listener.local_addr().expect("addr").port();
-        std::fs::write(crate::paths::k2_home_in(home.path()).join("heartbeat.port"), port.to_string()).unwrap();
-        std::fs::write(crate::paths::k2_home_in(home.path()).join("heartbeat.token"), "owner-tok").unwrap();
-        std::fs::write(crate::paths::k2_home_in(home.path()).join("daemon.token"), "owner-tok").unwrap();
+        std::fs::write(crate::paths::home_in_use(home.path()).join("heartbeat.port"), port.to_string()).unwrap();
+        std::fs::write(crate::paths::home_in_use(home.path()).join("heartbeat.token"), "owner-tok").unwrap();
+        std::fs::write(crate::paths::home_in_use(home.path()).join("daemon.token"), "owner-tok").unwrap();
         let (code, stdout, _) = run_script(
             home.path(),
             &[("K2_PANE_ID", "pane-nopass")],
@@ -1882,7 +1918,7 @@ mod tests {
     /// cell socket and loopback TCP) tell curl `--noproxy '*'`.
     #[test]
     fn script_never_sends_through_a_proxy() {
-        let s = generate_hook_script("0.46.15");
+        let s = generate_hook_script("0.46.15", OWN_HOME);
         let curls: Vec<&str> = s
             .lines()
             .filter(|l| !l.trim_start().starts_with('#') && l.contains("| curl "))
@@ -2049,7 +2085,7 @@ mod tests {
         use std::sync::atomic::{AtomicBool, Ordering};
         use std::sync::Arc;
         let home = TempHome::new("sendonce");
-        write_script(&script_path(home.path()), "0.46.15", generate_hook_script("0.46.15")).expect("script");
+        write_script(&script_path(home.path()), "0.46.15", generate_hook_script("0.46.15", OWN_HOME)).expect("script");
         let sock = PathBuf::from(format!("/tmp/k2once-{}.sock", std::process::id()));
         // (mode, the curl exits it may give (empty: any other failure),
         // socket arrivals, TCP arrivals).
@@ -2093,7 +2129,7 @@ mod tests {
             // The script, with a TCP listener that counts arrivals.
             let tcp = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
             let port = tcp.local_addr().expect("addr").port();
-            std::fs::write(crate::paths::k2_home_in(home.path()).join("heartbeat.port"), port.to_string()).unwrap();
+            std::fs::write(crate::paths::home_in_use(home.path()).join("heartbeat.port"), port.to_string()).unwrap();
             tcp.set_nonblocking(true).expect("nonblocking");
             let stop = Arc::new(AtomicBool::new(false));
             let tcp_counter = count_arrivals(
@@ -2133,7 +2169,7 @@ mod tests {
     /// The generated script never reads the owner token files.
     #[test]
     fn script_never_references_the_owner_token() {
-        let s = generate_hook_script("0.44.3");
+        let s = generate_hook_script("0.44.3", OWN_HOME);
         for needle in ["heartbeat.token", "daemon.token", "$TOKEN"] {
             assert!(!s.contains(needle), "hook script must not reference {needle}");
         }
@@ -2162,11 +2198,11 @@ mod tests {
     #[test]
     fn t_s1b_script_exits_zero_quickly_with_the_daemon_down() {
         let home = TempHome::new("s1b-down");
-        write_script(&script_path(home.path()), "0.44.3", generate_hook_script("0.44.3")).expect("script");
+        write_script(&script_path(home.path()), "0.44.3", generate_hook_script("0.44.3", OWN_HOME)).expect("script");
         // A reserved port nobody listens on.
         let closed = crate::test_env::ClosedPort::new();
         let port = closed.port();
-        std::fs::write(crate::paths::k2_home_in(home.path()).join("heartbeat.port"), port.to_string()).unwrap();
+        std::fs::write(crate::paths::home_in_use(home.path()).join("heartbeat.port"), port.to_string()).unwrap();
         let (code, stdout, took) = run_script(
             home.path(),
             &[("K2_PANE_ID", "p"), ("K2_HOOK_SOCK", "/tmp/k2-no-such.sock")],
@@ -2187,7 +2223,7 @@ mod tests {
     #[test]
     fn t_s1b_tokens_never_on_curl_argv() {
         let home = TempHome::new("s1b-argv");
-        write_script(&script_path(home.path()), "0.44.3", generate_hook_script("0.44.3")).expect("script");
+        write_script(&script_path(home.path()), "0.44.3", generate_hook_script("0.44.3", OWN_HOME)).expect("script");
         let shim_dir = home.path().join("shim");
         std::fs::create_dir_all(&shim_dir).unwrap();
         let argv_log = home.path().join("curl-argv.log");
@@ -2231,8 +2267,8 @@ mod tests {
         // socket); the owner token on disk is never read.
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
         let port = listener.local_addr().expect("addr").port();
-        std::fs::write(crate::paths::k2_home_in(home.path()).join("heartbeat.port"), port.to_string()).unwrap();
-        std::fs::write(crate::paths::k2_home_in(home.path()).join("heartbeat.token"), "owner-argv-secret").unwrap();
+        std::fs::write(crate::paths::home_in_use(home.path()).join("heartbeat.port"), port.to_string()).unwrap();
+        std::fs::write(crate::paths::home_in_use(home.path()).join("heartbeat.token"), "owner-argv-secret").unwrap();
         let server = serve_one(ServerSock::Tcp(listener), "204 No Content");
         let (code, _, _) = run_script(
             home.path(),
@@ -2259,7 +2295,7 @@ mod tests {
 
     #[test]
     fn script_carries_its_stamp_and_never_echoes() {
-        let s = generate_hook_script("0.44.3");
+        let s = generate_hook_script("0.44.3", OWN_HOME);
         assert_eq!(script_stamp(&s).as_deref(), Some("0.44.3"));
         assert!(s.contains("/hook/event") && !s.contains("/hook/complete"));
         assert!(s.contains("X-K2-Hook-Version: 2"));
@@ -2330,7 +2366,7 @@ mod tests {
         use std::io::Write as _;
         use std::os::unix::fs::PermissionsExt;
         let home = TempHome::new("sl-run");
-        let hooks = crate::paths::k2_home_in(home.path()).join("hooks");
+        let hooks = crate::paths::home_in_use(home.path()).join("hooks");
         std::fs::create_dir_all(&hooks).expect("hooks dir");
         let capture = home.path().join("capture.txt");
         // A stand-in notify.sh: records its argument, source and stdin.

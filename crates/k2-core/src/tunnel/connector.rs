@@ -94,7 +94,7 @@ fn common_frpc_locations() -> Vec<PathBuf> {
     if let Some(home) = crate::paths::home_dir() {
         for name in frpc_basenames() {
             v.push(home.join(".local/bin").join(name));
-            v.push(crate::paths::k2_home_in(&home).join("bin").join(name));
+            v.push(crate::paths::home_in_use(&home).join("bin").join(name));
             // Legacy location pre-`.k2so`→`.k2` cutover.
             v.push(home.join(".k2so/bin").join(name));
         }

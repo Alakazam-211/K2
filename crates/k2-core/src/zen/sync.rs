@@ -1294,7 +1294,8 @@ pub fn guard_real_home_with(root: &Path, test_mode: bool, real_home: Option<&Pat
         return;
     }
     let Some(real) = real_home else { return };
-    let real_zen = crate::paths::k2_home_in(real).join("zen");
+    // K2's home by its name and the one this build uses: neither is a test's.
+    let real_zens = [crate::paths::k2_home_in(real), crate::paths::home_in_use(real)].map(|h| h.join("zen"));
     let canon = |p: &Path| -> PathBuf {
         let parent = p.parent().and_then(|d| dunce::canonicalize(&d).ok());
         match (parent, p.file_name()) {
@@ -1302,11 +1303,13 @@ pub fn guard_real_home_with(root: &Path, test_mode: bool, real_home: Option<&Pat
             _ => p.to_path_buf(),
         }
     };
-    if root.starts_with(&real_zen) || canon(root).starts_with(canon(&real_zen)) {
-        panic!(
-            "zen: a test reached the real {} — point HOME at a temp dir (prd-zen-garden-sync-defaults-v1 GS46)",
-            real_zen.display()
-        );
+    for real_zen in real_zens {
+        if root.starts_with(&real_zen) || canon(root).starts_with(canon(&real_zen)) {
+            panic!(
+                "zen: a test reached the real {} — point HOME at a temp dir (prd-zen-garden-sync-defaults-v1 GS46)",
+                real_zen.display()
+            );
+        }
     }
 }
 

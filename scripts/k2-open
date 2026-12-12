@@ -1,6 +1,6 @@
 #!/bin/sh
 # k2-open — K2 browser-open shim (staged by the K2 daemon; do not edit).
-# K2_OPEN_SHIM_VERSION: 5
+# K2_OPEN_SHIM_VERSION: 6
 #
 # 0.40.34: when a process inside a K2 terminal session runs
 # `xdg-open <url>` / honors $BROWSER, the URL must surface in the
@@ -20,7 +20,9 @@
 #      the per-cell unix socket with a Bearer header (the scoped token is
 #      allowlisted for /cli/browser/open-url in the daemon's
 #      require_hook capability gate).
-#   2. Owner fallback: ~/.k2/heartbeat.{port,token} → loopback TCP with
+#   2. Owner fallback: heartbeat.{port,token} in the home this script is
+#      staged in (`<home>/bin/`; run from anywhere else, ~/.k2), so a K5
+#      beside K2 never hands its URL to K2 → loopback TCP with
 #      the owner token as a Bearer header. In a session (K2_HOOK_SOCK or
 #      K2_HOOK_TOKEN set), K2 doesn't act as the owner: this arm sends the
 #      session's passport in the owner token's place, and with no
@@ -86,6 +88,12 @@ if [ "$is_http" = 1 ] && command -v curl >/dev/null 2>&1; then
     fi
     # 2. Owner fallback: daemon loopback with the disk owner credentials.
     _k2_home="${HOME}/.k2"
+    case "$0" in
+        */bin/*)
+            _self_home=$(cd -- "${0%/*}/.." 2>/dev/null && pwd) || _self_home=""
+            case "${_self_home##*/}" in .k2*|.k5*) _k2_home="$_self_home" ;; esac
+            ;;
+    esac
     if [ -r "${_k2_home}/heartbeat.port" ] && [ -r "${_k2_home}/heartbeat.token" ]; then
         _port=$(cat "${_k2_home}/heartbeat.port" 2>/dev/null)
         _tok=$(cat "${_k2_home}/heartbeat.token" 2>/dev/null)

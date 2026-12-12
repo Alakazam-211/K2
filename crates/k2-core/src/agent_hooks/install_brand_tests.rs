@@ -166,7 +166,7 @@ fn each_home_owns_only_its_own_entries() {
     assert_eq!(count_ours(&v, "Stop", &k2), 1);
     assert!(!brand().owns_command("[ -x '/h/.k2so/hooks/notify.sh' ] && '/h/.k2so/hooks/notify.sh' || true"), "K2's old .k2so entry is K2's only");
     assert!(k2.owns_command("[ -x '/h/.k2so/hooks/notify.sh' ] && '/h/.k2so/hooks/notify.sh' || true"));
-    assert!(Owner::this_build().owns_command(&hook_command(&script_path(h), HookSource::Claude, None)), "this build owns what it writes");
+    assert!(Owner::this_build(h).owns_command(&hook_command(&script_path(h), HookSource::Claude, None)), "this build owns what it writes");
 
     // Removing the brand's entries leaves K2's.
     let r = run_for(&req(h, true), &brand());
@@ -220,4 +220,47 @@ fn no_backup_no_write() {
     assert_eq!(c.state, ConfigState::Error, "{c:?}");
     assert!(c.error.as_deref().expect("an error").contains("backup"), "{c:?}");
     assert_eq!(std::fs::read_to_string(settings(h)).expect("settings"), body, "untouched");
+}
+
+/// K5's own `~/.k5` beside K2 ("Start fresh"): the daemon's pass writes its
+/// scripts and entries under `~/.k5`, its script reads K5's port, and K2's
+/// home and K2's entries stay as they are. Once the home moved (the switch
+/// from K2 afterwards) the entries K5 wrote before are still its own: one
+/// entry per event, not two.
+#[cfg(all(unix, k2_bridge_receive))]
+#[test]
+fn k5_beside_k2_writes_its_own_home_only_and_keeps_one_entry_after_a_move() {
+    let home = TempHome::new("k5beside");
+    let h = &home.0;
+    let k2 = Owner::for_home_dir(".k2");
+    std::fs::create_dir_all(h.join(".k2")).expect("K2's home");
+    std::fs::write(h.join(".k2/k2.db"), b"db").expect("K2's database");
+    let mut k2s = req(h, false);
+    k2s.daemon_version = "0.46.21";
+    run_for(&k2s, &k2);
+    let bytes = |p: &str| std::fs::read(h.join(p)).unwrap_or_else(|e| panic!("{p}: {e}"));
+    let before = (bytes(".k2/hooks/notify.sh"), bytes(".k2/hooks/statusline.sh"));
+
+    crate::k5_bridge::home_choice::choose_fresh(h, unsafe { libc::getuid() }).expect("Start fresh");
+    run(&req(h, false));
+    run(&req(h, false));
+    assert_eq!((bytes(".k2/hooks/notify.sh"), bytes(".k2/hooks/statusline.sh")), before, "K2's scripts as they were");
+    let script = String::from_utf8(bytes(".k5/hooks/notify.sh")).expect("text");
+    assert!(script.contains("$HOME/.k5/heartbeat.port") && !script.contains("/.k2/"), "K5's own port only");
+    let v = read(h);
+    for event in CLAUDE_FULL_SET {
+        assert_eq!(count_ours(&v, event, &Owner::this_build(h)), 1, "{event}: K5's entry");
+        assert_eq!(count_ours(&v, event, &k2), 1, "{event}: K2's entry stays");
+    }
+
+    // The switch from K2 later: one home, reached as ~/.k2.
+    std::fs::remove_dir_all(h.join(".k5")).expect("K5's fresh home goes");
+    std::fs::rename(h.join(".k2"), h.join(".k5")).expect("the move");
+    std::os::unix::fs::symlink(".k5", h.join(".k2")).expect("the link");
+    run(&req(h, false));
+    let v = read(h);
+    for event in CLAUDE_FULL_SET {
+        let all: usize = v["hooks"][event].as_array().expect("list").iter().flat_map(|g| g["hooks"].as_array().expect("hooks")).count();
+        assert_eq!(all, 1, "{event}: one entry after the move: {v}");
+    }
 }

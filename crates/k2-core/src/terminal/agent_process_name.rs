@@ -71,9 +71,9 @@ pub fn enabled() -> bool {
     ENABLED.load(Ordering::Relaxed)
 }
 
-/// `<home>/.k2/bin/agents`: the links. A folder of its own, never on PATH.
+/// `bin/agents` in the home this build uses: the links. A folder of its own, never on PATH.
 pub fn link_dir_at(home: &Path) -> PathBuf {
-    crate::paths::k2_home_in(home).join("bin").join("agents")
+    crate::paths::home_in_use(home).join("bin").join("agents")
 }
 
 /// The process name for an agent's session: the agent's name, plus

@@ -366,7 +366,7 @@ for d in $PATH; do
   [ -x "$d/git" ] || continue
   real=$(cd "$d" 2>/dev/null && pwd -P) || continue
   [ "$real" = "$self_dir" ] && continue
-  case "$real" in */.k2/bin/git-wait) continue ;; esac
+  case "$real" in */.k[25]/bin/git-wait) continue ;; esac
   if [ -n "$apple_git" ] && [ "$real/git" = "$apple_git" ]; then
     dev=$("$apple_xs" -p 2>/dev/null) || continue
     [ -x "$dev/usr/bin/git" ] || continue
@@ -379,9 +379,9 @@ exit 1
     )
 }
 
-/// `<home>/.k2/bin/git-wait`.
+/// `bin/git-wait` in the home this build uses.
 pub fn wait_shim_dir_at(home: &Path) -> PathBuf {
-    crate::paths::k2_home_in(home).join("bin").join("git-wait")
+    crate::paths::home_in_use(home).join("bin").join("git-wait")
 }
 
 /// Write the shim (`body`, from [`wait_shim_script`]) under `home`;

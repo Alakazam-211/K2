@@ -1675,7 +1675,7 @@ pub fn api_enabled_setting() -> bool {
 fn settings_dir() -> PathBuf {
     crate::paths::k2_home_opt().unwrap_or_else(|| {
         log_debug!("[app_settings] WARNING: no home dir, using current dir");
-        crate::paths::k2_home_in(".")
+        crate::paths::home_in_use(".")
     })
 }
 

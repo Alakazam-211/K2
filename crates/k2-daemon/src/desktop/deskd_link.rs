@@ -1086,7 +1086,7 @@ pub fn linux_binary() -> Result<PathBuf, String> {
             return Err("the embedded k2-deskd fails its hash".into());
         }
         static PLACED: OnceLock<Result<PathBuf, String>> = OnceLock::new();
-        return PLACED.get_or_init(|| placed_copy(&k2_core::paths::k2_home_in(home()), bytes, sha).map_err(|e| format!("placing k2-deskd: {e}"))).clone();
+        return PLACED.get_or_init(|| placed_copy(&k2_core::paths::home_in_use(home()), bytes, sha).map_err(|e| format!("placing k2-deskd: {e}"))).clone();
     }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let sib = exe.parent().map(|d| d.join(k2_deskd_proto::BINARY_NAME)).ok_or("no exe folder")?;

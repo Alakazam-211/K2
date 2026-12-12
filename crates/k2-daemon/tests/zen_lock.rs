@@ -419,7 +419,7 @@ fn read_trimmed(path: &Path) -> Option<String> {
 }
 
 fn spawn_daemon(home: &Path) -> Daemon {
-    let port_file = k2_core::paths::k2_home_in(&home).join("daemon.port");
+    let port_file = k2_core::paths::home_in_use(&home).join("daemon.port");
     let rt = k2_core::test_env::DaemonRuntime::new(home);
     let child = Command::new(env!("CARGO_BIN_EXE_k2-daemon"))
         .env("HOME", home)
@@ -432,7 +432,7 @@ fn spawn_daemon(home: &Path) -> Daemon {
         .stderr(std::process::Stdio::null())
         .spawn()
         .expect("spawn k2-daemon");
-    let token_file = k2_core::paths::k2_home_in(&home).join("daemon.token");
+    let token_file = k2_core::paths::home_in_use(&home).join("daemon.token");
     let deadline = Instant::now() + Duration::from_secs(20);
     let (port, owner) = loop {
         let port = read_trimmed(&port_file).and_then(|p| p.parse::<u16>().ok());
@@ -545,7 +545,7 @@ fn headless_lock_route_restore_and_audit() {
     assert!(v["gardens"].as_array().expect("gardens").iter().any(|r| r["id"] == g1.as_str() && r["locked"] == true), "{v}");
 
     // A raw edit: GET put it back, kept it, and audited it.
-    let zen_dir = home.0.join(".k2").join("zen");
+    let zen_dir = k2_core::paths::home_in_use(&home.0).join("zen");
     let file = zen_dir.join("gardens").join(format!("{g1}.toml"));
     let locked_text = read(&file);
     std::fs::write(&file, "schema = 1\n[colors.light]\naccent = \"#444444\"\n").expect("edit");
@@ -556,7 +556,7 @@ fn headless_lock_route_restore_and_audit() {
     let refused = zen_dir.join(".history").join("gardens").join(format!("{g1}.toml")).join("refused");
     let kept: Vec<_> = std::fs::read_dir(&refused).expect("refused dir").flatten().collect();
     assert_eq!(kept.len(), 1, "one kept edit");
-    let audit = read(&home.0.join(".k2").join("auth-audit.jsonl"));
+    let audit = read(&k2_core::paths::home_in_use(&home.0).join("auth-audit.jsonl"));
     assert!(
         audit.lines().any(|l| l.contains("\"zen.garden.lock_refused\"") && l.contains(&g1) && l.contains("file_edit")),
         "one audit line for the put-back edit: {audit}"

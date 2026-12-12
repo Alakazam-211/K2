@@ -217,8 +217,8 @@ fn build_workspace_bundle(
         (settings, pinned_chat, chat_pins)
     };
 
-    // Temp bundle path: ~/.k2/clone-tmp/<name>-<ts>.tar.gz
-    let tmp_dir = k2_core::paths::k2_home_in(home).join("clone-tmp");
+    // Temp bundle path: clone-tmp/<name>-<ts>.tar.gz
+    let tmp_dir = k2_core::paths::home_in_use(home).join("clone-tmp");
     std::fs::create_dir_all(&tmp_dir)
         .map_err(|e| BundleError::Internal(format!("create clone-tmp dir: {e}")))?;
 

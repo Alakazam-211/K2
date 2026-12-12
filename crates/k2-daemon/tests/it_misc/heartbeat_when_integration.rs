@@ -50,7 +50,7 @@ struct HeadlessBox {
 impl HeadlessBox {
     fn new() -> Self {
         let home = scratch("home");
-        let k2_dir = k2_core::paths::k2_home_in(&home);
+        let k2_dir = k2_core::paths::home_in_use(&home);
         std::fs::create_dir_all(&k2_dir).expect(".k2");
         let shim_dir = home.join("agent-shim");
         std::fs::create_dir_all(&shim_dir).expect("shim dir");

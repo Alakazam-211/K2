@@ -188,7 +188,8 @@ pub fn archive_project_sessions(
 }
 
 /// Archive every slug NOT claimed by a known project into the global
-/// catch-all at `~/.k2/session-archive/claude/<slug>/`.
+/// catch-all at `session-archive/claude/<slug>/` in the home this build
+/// uses.
 pub fn archive_global_catchall(
     home: &Path,
     known_slugs: &[String],
@@ -196,7 +197,7 @@ pub fn archive_global_catchall(
     now: SystemTime,
 ) -> ArchiveStats {
     let projects_dir = home.join(".claude").join("projects");
-    let dest_root = crate::paths::k2_home_in(home).join("session-archive").join("claude");
+    let dest_root = crate::paths::home_in_use(home).join("session-archive").join("claude");
     let mut stats = ArchiveStats::default();
     let Ok(entries) = std::fs::read_dir(&projects_dir) else {
         return stats;

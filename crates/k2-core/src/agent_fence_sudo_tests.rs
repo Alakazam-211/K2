@@ -24,7 +24,7 @@ fn a_fenced_session_never_starts_without_landlock() {
         std::process::exit(run_from_args(&args));
     }
     let marker = std::env::temp_dir().join(format!("k2-noll-{}", uuid::Uuid::new_v4().simple()));
-    let spec = ExecSpec { v: 1, cgroup: None, wait_cgroup: None, fence: Some(some_view()), unset: Vec::new(), set: BTreeMap::new(), sockblock: None, terminals: None };
+    let spec = ExecSpec { v: 1, degrade: None, cgroup: None, wait_cgroup: None, fence: Some(some_view()), unset: Vec::new(), set: BTreeMap::new(), sockblock: None, terminals: None };
     let argv = ["/bin/sh".to_string(), "-c".to_string(), format!("echo ran > '{}'", marker.display())].join("\u{1f}");
     let out = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "agent_fence::sudo_tests::a_fenced_session_never_starts_without_landlock", "--nocapture", "--test-threads=1"])
@@ -87,6 +87,7 @@ fn the_daemon_never_wraps_a_fenced_session_without_landlock() {
         workspace: Some(std::env::temp_dir()),
         scope: None,
         secrets_dir: None,
+        record: false,
     };
     let env = std::collections::HashMap::new();
     TEST_NO_LANDLOCK.with(|c| c.set(true));

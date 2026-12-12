@@ -14,7 +14,7 @@
 #
 # Whether to Authenticode-sign is the signer's policy (ac.enabled), asked here on every
 # run, so a by-hand re-run can't build unsigned once signing is on. If the signer can't
-# answer, nothing is built. When it's on, the box's sign command hands each file to this
+# answer, nothing is built. Only a rehearsal (K2_RELEASE_DRY=1) builds unsigned with it on. When it's on, the box's sign command hands each file to this
 # Mac during the build (scripts/lib/windows-sign-broker.sh). Afterwards this script checks
 # the installer and every program in it (windows-authenticode-gate.sh), then has the box
 # install it, check it with Windows' own verifier and uninstall it
@@ -139,6 +139,13 @@ else
         off) ;;
         *) echo "ERROR: the signer's status doesn't say whether Windows code signing is on. Nothing was built." >&2; exit 1 ;;
     esac
+    # A rehearsal (release.sh --dry-run) opens no approval session, and the signer signs
+    # Windows files only inside one: with signing on, every rehearsal's Windows build would
+    # end in a refusal. It builds unsigned instead, and nothing of it is ever uploaded.
+    if [ "$AC_ON" = 1 ] && [ "${K2_RELEASE_DRY:-0}" = 1 ]; then
+        AC_ON=0
+        echo "  [dry] Windows code signing is on, but a rehearsal has no approval to sign under: building unsigned. The real run signs these files."
+    fi
 fi
 echo "Windows NSIS build on ${HOST}: ${REF} (${COMMIT:0:9}), tree ${REMOTE_DIR}, target ${TARGET_DIR}, code signing $([ "$AC_ON" = 1 ] && echo on || echo off)"
 

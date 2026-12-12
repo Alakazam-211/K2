@@ -221,6 +221,19 @@ grep -qF -- "-PublisherB64 $(printf 'LZTEK, LLC' | base64)" "$FLOW/smoke-cmd" &&
 [ "$(tr '\n' ' ' < "$FLOW/calls" | sed 's/signer gui 9.9.9 k2.exe //; s/gate [^ ]* [^ ]* status=.*session": null} /gate /')" = "prepare build gate smoke " ] && pass "on: the order is prepare, build, gate, smoke" || fail "order" "$(cat "$FLOW/calls")"
 setup_left "on: the installer is there"
 
+echo "== a rehearsal (release.sh --dry-run) with signing on =="
+flow FLOW_AC=true K2_RELEASE_DRY=1
+rc_is "rehearsal: exit 0" 0
+says "says it builds unsigned, and why" "a rehearsal has no approval to sign under: building unsigned"
+says "says the installer is unsigned" "Beta, unsigned"
+if grep -q -- '-Sign' "$FLOW/build-cmd"; then fail "rehearsal: the build got -Sign" "$(cat "$FLOW/build-cmd")"; else pass "rehearsal: the build gets no -Sign"; fi
+not_called "rehearsal: the signer isn't asked to sign" "signer "
+not_called "rehearsal: nothing is installed on the box" "smoke"
+flow FLOW_STATUS_FAILS=1 K2_RELEASE_DRY=1
+rc_is "rehearsal: a signer that can't answer still stops it" 1
+flow FLOW_AC=true K2_RELEASE_DRY=0
+called "K2_RELEASE_DRY=0 (a real run) signs" "signer gui 9.9.9 k2.exe"
+
 echo "== a signer that can't answer stops everything =="
 flow FLOW_STATUS_FAILS=1
 rc_is "status fails: exit 1" 1

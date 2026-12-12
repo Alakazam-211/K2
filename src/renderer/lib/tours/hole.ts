@@ -261,12 +261,15 @@ export const CALLOUT_MIN_WIDTH = 200
  *  callout tries beside it before above and below. */
 export const TALL_RING = 0.5
 /** A ring at least this share of the window wide and tall, below the top
- *  bar (`below` px), takes the room's whole middle: the callout docks at its bottom, over it, clear of the sides
- *  (the Get started list is where people see how far they've got). */
+ *  bar (`below` px), takes the room's whole middle: the callout docks at its
+ *  top, over it, clear of the sides (the Get started list is where people
+ *  see how far they've got). At the top, not the bottom: a chat's newest
+ *  message rests at the bottom, above its message box, and a terminal's
+ *  newest output too; at the top it covers only older lines. */
 export const BIG_RING = { width: 0.4, height: 0.85, below: 48 }
-/** Docked over a big ring, this far above its bottom: room for the message
- *  box the person writes in. */
-export const BIG_RING_DOCK_BOTTOM = 112
+/** Docked over a big ring, this far below its top: clear of the chat's
+ *  header (its view menu, picture and name). */
+export const BIG_RING_DOCK_TOP = 84
 
 function overlaps(a: Box, b: Box): boolean {
   return a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height
@@ -349,10 +352,10 @@ export function placeCallout(
     return null
   }
 
-  // 0. A ring over the window's whole middle: docked at its bottom, over it.
+  // 0. A ring over the room's whole middle: docked at its top, over it.
   if (r.top >= BIG_RING.below && r.width >= vw * BIG_RING.width && r.height >= vh * BIG_RING.height) {
     const left = clampTo(r.left + r.width / 2 - w / 2, m, vw - m - w)
-    const top = clampTo(rBottom - BIG_RING_DOCK_BOTTOM - h, m, vh - m - h)
+    const top = clampTo(r.top + BIG_RING_DOCK_TOP, m, vh - m - h)
     return { left, top, side: 'dock' }
   }
 

@@ -108,14 +108,14 @@ describe('corners by look', () => {
 })
 
 describe('a ring over the window’s whole middle', () => {
-  it('docks at its bottom, over it, above the message box, clear of the sides', () => {
+  it('docks at its top, under the chat’s header, over the older lines, clear of the sides', () => {
     // The Thread and the terminal beside it: 710 × 800 of 1440 × 900.
     const ring = [
       { left: 492, top: 98, width: 360, height: 800 },
       { left: 842, top: 98, width: 360, height: 800 },
     ]
     const p = placeCallout(ring, { width: 1440, height: 900 }, { width: 320, height: 90 })
-    expect(p).toEqual({ side: 'dock', left: 492 + 355 - 160, top: 898 - 112 - 90 })
+    expect(p).toEqual({ side: 'dock', left: 492 + 355 - 160, top: 98 + 84 })
   })
 
   it('not for a tall narrow ring, nor a big dialog that leaves the window’s bottom', () => {

@@ -32,7 +32,7 @@ import { fileURLToPath } from 'node:url'
 import { RADIUS_ALLOWLIST_FILE, checkRadius, readRadiusAllowlist, scanRadius, stripComments, tightenRadiusAllowlist } from './radius-lint.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
-const SCAN_DIRS = ['src/renderer/components', 'src/renderer/App.tsx', 'src/renderer/contexts', 'src/renderer/hooks']
+const SCAN_DIRS = ['src/renderer/components', 'src/renderer/App.tsx', 'src/renderer/contexts', 'src/renderer/hooks', 'src/renderer/web']
 const BASELINE_FILE = join(ROOT, 'styles', 'lint-baseline.json')
 
 // Gardens handle their own theming — neither category applies under here:

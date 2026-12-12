@@ -86,7 +86,7 @@ class H(BaseHTTPRequestHandler):
                 self._send(200, {"ok": True, "more": False, "items": [
                     {"id": "m_AAAAAAAAB%d" % i, "time": "2026-12-11 17:00:0%dZ" % i, "dir": "out", "state": st,
                      "peer": "ops", "summary": ""}
-                    for i, st in enumerate(["held_in_pane", "waiting_in_turn", "accepted", "refused", "later_state"])]})
+                    for i, st in enumerate(["held_in_pane", "waiting_in_turn", "accepted", "refused", "later_state", "held_at_prompt"])]})
             else:
                 self._send(200, {"ok": True, "items": ROWS, "more": q.get("limit") == "2"})
         elif u.path == "/cli/msg/show":
@@ -235,7 +235,8 @@ assert_eq "pane rows" "$OUT" "m_AAAAAAAAB0  2026-12-11 17:00:00Z  out   held in 
 m_AAAAAAAAB1  2026-12-11 17:00:01Z  out   waiting for the agent's turn  ops
 m_AAAAAAAAB2  2026-12-11 17:00:02Z  out   accepted by the agent  ops
 m_AAAAAAAAB3  2026-12-11 17:00:03Z  out   refused by the agent  ops
-m_AAAAAAAAB4  2026-12-11 17:00:04Z  out   later_state    ops"
+m_AAAAAAAAB4  2026-12-11 17:00:04Z  out   later_state    ops
+m_AAAAAAAAB5  2026-12-11 17:00:05Z  out   waiting for a permission prompt to be answered  ops"
 
 echo "== a workspace named log is still reachable after -- =="
 run_rc msg --from tester -- log "hello there"

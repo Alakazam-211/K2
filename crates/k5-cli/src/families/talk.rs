@@ -524,7 +524,7 @@ fn steps(client: &mut Client, closing: &mut Closing, a: &Ask, t: &Tuning) -> Res
         write(
             client,
             closing,
-            &format!("id={}&message={}", quote(&sid), quote(&a.text)),
+            &format!("id={}&message={}&as=message", quote(&sid), quote(&a.text)),
         )?;
         std::thread::sleep(Duration::from_millis(700));
         return terminal_read(client, closing, &sid, &a.lines);

@@ -197,8 +197,8 @@ fn text_of(v: Option<&Value>) -> (String, usize) {
     }
 }
 
-/// The agent pane's hold states (written from 0.47.6) as plain words, as
-/// the shell's `WORDS`; any other state as it is. The pair is the text and
+/// A held message and the agent pane's states as plain words, as the
+/// shell's `WORDS`; any other state as it is. The pair is the text and
 /// its width in characters, as [`text_of`] gives it.
 fn state_words((s, n): (String, usize)) -> (String, usize) {
     let words = match s.as_str() {
@@ -206,6 +206,7 @@ fn state_words((s, n): (String, usize)) -> (String, usize) {
         "waiting_in_turn" => "waiting for the agent's turn",
         "accepted" => "accepted by the agent",
         "refused" => "refused by the agent",
+        "held_at_prompt" => "waiting for a permission prompt to be answered",
         _ => return (s, n),
     };
     (words.to_string(), words.chars().count())

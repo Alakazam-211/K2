@@ -654,7 +654,8 @@ env -u K2_PORT -u K2_HOOK_TOKEN HOME="$QHOME" K2_PROJECT_PATH="$QWS" \
     "$K2_CLI" heartbeat wake >"$T/out" 2>"$T/err" || RC=$?
 if [ "$RC" = 0 ] && [ ! -s "$T/err" ] &&
     [ "$(cat "$T/out")" = '{"status":"notified","terminalId":"agent-chat:p1:manager"}' ] &&
-    grep -qF "POST /cli/terminal/write?project=$QPROJ&id=agent-chat%3Ap1%3Amanager&message=" "$T/requests.log"; then
+    grep -qF "POST /cli/terminal/write?project=$QPROJ&id=agent-chat%3Ap1%3Amanager&message=" "$T/requests.log" &&
+    grep -qF '&as=message' "$T/requests.log"; then
     ok "end to end, quoted paths: the manager is told"
 else
     bad "end to end, quoted paths: the manager is told"

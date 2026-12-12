@@ -47,6 +47,7 @@ YOUR MESSAGES (sent and received)
                               into, tries, wake, any error. State
                               typed_in_busy means it was typed in while the
                               agent was mid-turn (its CLI queued it).
+                              held_at_prompt: see `state` below.
 
 <handle> from `k2 connections list`. Sidecar sales/reviewer shares that
 workspace tray. Sessions in YOUR workspace (main, sidecars, chat tabs) and
@@ -137,6 +138,11 @@ RESPONSE (JSON)
   `"recipient_busy": true` means the agent was mid-turn: its CLI queued
   the message and K2 can't see whether it read it. Check later with
   `k2 msg show <deliveryId>`, or ask.
+
+  `"state": "held_at_prompt"` (still success) means the agent has a
+  permission prompt or a question open on its screen. A message never
+  answers it: K2 typed nothing and delivers when it is answered, or puts
+  the message in the recipient's inbox after 24 hours. Don't send it again.
 
   Failures include `reason` + `hint` fields:
     workspace_not_found  — token didn't match a registered workspace

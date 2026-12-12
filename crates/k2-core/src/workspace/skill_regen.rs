@@ -878,11 +878,11 @@ into live msg text.
 
 Receive: `"#, cli_name!(), r#" inbox list` / `"#, cli_name!(), r#" inbox read <id>`.
 
-Bare `"#, cli_name!(), r#" msg sales` is the primary. Hyphen (`sales-reviewer`) is a
-workspace handle, not a sidecar. `msg` (live form) fails loudly when
-the recipient isn't running — use `--inbox-wake` / `--inbox-silent` to
-land a durable tray package the recipient opens with `"#, cli_name!(), r#" inbox read <id>`
-on their own schedule. Not `"#, cli_name!(), r#" mail`.
+Bare `"#, cli_name!(), r#" msg sales` is the primary. Hyphen (`sales-reviewer`) is a workspace handle, not a sidecar. `msg` (live form) fails loudly when the recipient isn't running —
+use `--inbox-wake` / `--inbox-silent` to land a durable tray package the recipient opens with `"#, cli_name!(), r#" inbox read <id>` on their own schedule. Not `"#, cli_name!(), r#" mail`.
+If a message may have been lost (a prompt was open, a compaction), run `"#, cli_name!(), r#" msg log --dir in`.
+
+Deleting files: give `rm` the literal path. For a variable, write `rm -rf "${DIR:?}"/…` so an empty one stops it; run `$(…)` first, then delete the path it printed; don't end a target in a wildcard like `dir/*/` when you can name the folder. Otherwise the AI tool may stop and ask your person to confirm.
 
 ## Sessions in this workspace (sidecars, past conversations)
 ```

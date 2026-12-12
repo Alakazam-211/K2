@@ -548,7 +548,7 @@ EOF
     if [[ -n "$session" ]]; then
         local deliver_sid
         deliver_sid=$(resolve_write_session_id "$resolve_target" "$agent") || exit 1
-        cli_request_post "/cli/terminal/write" "id=$(urlencode "$deliver_sid")&message=$(urlencode "$text")" >/dev/null
+        cli_request_post "/cli/terminal/write" "id=$(urlencode "$deliver_sid")&message=$(urlencode "$text")&as=message" >/dev/null
         sleep 0.7
         cmd_terminal_read "$deliver_sid" --lines "$lines" || true
         return 0
@@ -807,7 +807,7 @@ try:
     manager = running_manager(sessions())
     if manager:
         # Manager is awake: send the triage message.
-        post('/cli/terminal/write', id=manager, message=TRIAGE)
+        post('/cli/terminal/write', id=manager, message=TRIAGE, **{'as': 'message'})
         say(status='notified', terminalId=manager)
         sys.exit(0)
 
@@ -830,7 +830,7 @@ try:
         busy = ''
         new_id = launched_manager(found)
         if new_id:
-            post('/cli/terminal/write', id=new_id, message=TRIAGE)
+            post('/cli/terminal/write', id=new_id, message=TRIAGE, **{'as': 'message'})
             say(status='launched_and_notified', terminalId=new_id)
             sys.exit(0)
     if busy:

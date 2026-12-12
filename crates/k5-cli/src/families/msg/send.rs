@@ -806,6 +806,7 @@ fn deliver(client: &mut Client, closing: &mut Closing, m: &Msg, key: &Key) -> Ex
         notes.push(n);
     }
     notes.extend(send_once::replay_note(&response));
+    notes.extend(d.as_ref().and_then(held_note));
     // The woke and reopened notes are written inside `2>/dev/null`: the
     // shell never shows them, so neither does the binary.
     for n in notes {
@@ -853,6 +854,31 @@ pub fn moved_note(d: &Value) -> Option<String> {
     let (old, new) = pair.split_once(' ')?;
     (!old.is_empty() && !new.is_empty() && old != new).then(|| format!("note: {old} is now {new}"))
 }
+
+/// `_msg_held_note`: the agent has a prompt or a question open on its
+/// screen and the message waits: that it isn't delivered yet, where it
+/// goes, and the command that checks it.
+pub fn held_note(d: &Value) -> Option<String> {
+    let Value::Object(pairs) = d else {
+        return None;
+    };
+    let get = |k| super::super::get(pairs, k).cloned().unwrap_or(Value::Null);
+    if str_of(&get("state")) != "held_at_prompt" {
+        return None;
+    }
+    let mut out = HELD_AT_PROMPT.to_string();
+    let id = get("deliveryId");
+    if truthy(&id) {
+        out.push_str(&format!("\n{HELD_CHECK}{}", str_of(&id)));
+    }
+    Some(out)
+}
+
+/// The held note's first line.
+pub const HELD_AT_PROMPT: &str = "note: not delivered yet: waiting for a permission prompt to be answered. Don't send it again: it goes in when the agent's question is answered, or to the recipient's inbox after 24 hours.";
+
+/// Its second line, before the delivery's id.
+pub const HELD_CHECK: &str = concat!("  Check it with: ", cli_name!(), " msg show ");
 
 /// The gate's Python: 3 for a refusing `error.code`, 0 for `success`
 /// `true`, else 2.

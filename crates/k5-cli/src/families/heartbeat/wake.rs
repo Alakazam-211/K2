@@ -559,12 +559,14 @@ impl Wake {
         let found = self.list_of_dicts(RUNNING, false, &[], "sessions")?;
         let manager = running_manager(&found).map_err(|e| attr_or_type(&e))?;
         let triage = super::super::s(&triage());
+        // A message: it waits while a prompt is open in the manager's terminal.
+        let as_message = super::super::s("message");
         if py::truthy(&manager) {
             self.checked(
                 WRITE,
                 true,
                 false,
-                &[("id", &manager), ("message", &triage)],
+                &[("id", &manager), ("message", &triage), ("as", &as_message)],
             )?;
             return Ok(say(vec![
                 ("status", super::super::s("notified")),
@@ -587,7 +589,7 @@ impl Wake {
             busy.clear();
             let new_id = launched_manager(&found).map_err(|e| attr_or_type(&e))?;
             if py::truthy(&new_id) {
-                self.checked(WRITE, true, false, &[("id", &new_id), ("message", &triage)])?;
+                self.checked(WRITE, true, false, &[("id", &new_id), ("message", &triage), ("as", &as_message)])?;
                 return Ok(say(vec![
                     ("status", super::super::s("launched_and_notified")),
                     ("terminalId", new_id),

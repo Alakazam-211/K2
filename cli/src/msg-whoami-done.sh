@@ -96,6 +96,25 @@ if isinstance(sib, dict) and 'live' in sib:
 "
 }
 
+# _msg_held_note <response>: the agent has a prompt or a question open on its
+# screen, so K2 typed nothing and holds the message: that it isn't delivered
+# yet, where it goes if nobody answers, and the command that checks it. On
+# stderr; the answer itself is already on stdout.
+_msg_held_note() {
+    printf '%s' "$1" | python3 -c 'import json,sys
+try:
+    d = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+held = {"held_at_prompt": "waiting for a permission prompt to be answered"}
+words = held.get(str(d.get("state"))) if isinstance(d, dict) else None
+if words:
+    print("note: not delivered yet: %s. Don\x27t send it again: it goes in when the agent\x27s question is answered, or to the recipient\x27s inbox after 24 hours." % words)
+    if d.get("deliveryId"):
+        print("  Check it with: k2 msg show %s" % d["deliveryId"])' >&2 2>/dev/null
+    return 0
+}
+
 # _msg_summary_hint <text> <summary>: on stderr, when a message is over
 # ~600 characters and has no --summary (plan-projects-threads-chatter-v1).
 _msg_summary_hint() {
@@ -382,6 +401,7 @@ except Exception:
     echo "$response"
     _k2_moved_from_note "$response"
     _k2_idem_replay_note "$response"
+    _msg_held_note "$response"
 
     # Issue #9 — if the daemon WOKE a dormant canonical session to deliver,
     # surface it on stderr so the caller attributes the latency rather than

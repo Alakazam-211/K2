@@ -400,7 +400,10 @@ pub const SKILL_VERSION_ZEN: u32 = 50;
 /// Bumped to 71 (0.47.1): the Study topics list names sudo.
 /// Bumped to 72 (0.47.5): the canonical session is "Primary" (Sessions in
 /// the Thread S7b).
-pub const SKILL_VERSION_WORKSPACE: u32 = 72;
+/// Bumped to 73 (0.47.5): "Send work to a workspace" names `k2 msg log --dir
+/// in` for a message that may have been lost, and how to write `rm` so the
+/// AI tool doesn't stop to ask.
+pub const SKILL_VERSION_WORKSPACE: u32 = 73;
 
 /// The `k2-permissions` skill (permission cards, Beta; PRD rev 3.1 §11.4,
 /// vs-live C8): its own constant, so the k2-cli skill (`_WORKSPACE`) and

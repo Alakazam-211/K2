@@ -23,6 +23,10 @@ pub mod reason {
     /// K2 wasn't waiting for the handover: never armed on this computer,
     /// or the 15-minute arm ran out before K5 collected (PRD 12.1 row 2).
     pub const K2_NOT_WAITING: &str = "k2-not-waiting";
+    /// K2's app was still gathering what it hands over when K5's wait ended.
+    pub const K2_NOT_HANDED_OVER: &str = "k2-not-handed-over";
+    /// K2 was closed while K5 waited for its handover.
+    pub const K2_CLOSED: &str = "k2-closed-handing-over";
     /// K5 stopped after receiving, before it saved everything (the app or
     /// the helper quit or crashed; 12.1 row 3; a handoff file left at
     /// `serving`, 12.3.4 row 4).
@@ -58,8 +62,10 @@ pub mod reason {
     pub const UNEXPECTED: &str = "unexpected";
 
     /// Every reason, for the screens' table and its test.
-    pub const ALL: [&str; 13] = [
+    pub const ALL: [&str; 15] = [
         K2_NOT_WAITING,
+        K2_NOT_HANDED_OVER,
+        K2_CLOSED,
         K5_STOPPED,
         KEYCHAIN_WOULD_PROMPT,
         KEYCHAIN_ITEM_SQUATTED,
@@ -128,6 +134,8 @@ pub fn classify(raw: &str, detail: &str) -> Reason {
     }
     match raw {
         "k2-not-armed" => r(reason::K2_NOT_WAITING, None),
+        "k2-not-handed-over" => r(reason::K2_NOT_HANDED_OVER, None),
+        "k2-closed-handing-over" => r(reason::K2_CLOSED, None),
         // K5's own app or daemon beside the helper isn't our signed program.
         "k5-readers-not-ours" => r(reason::K5_NOT_GENUINE, None),
         c if c.starts_with("peer-check") => r(reason::K2_NOT_GENUINE, None),
@@ -509,6 +517,8 @@ mod tests {
     fn every_code_maps_to_one_final_reason() {
         let cases = [
             ("k2-not-armed", "", reason::K2_NOT_WAITING, None),
+            (crate::takeover::handover_hooks::NOT_HANDED_OVER, "", reason::K2_NOT_HANDED_OVER, None),
+            (crate::takeover::handover_hooks::K2_CLOSED, "", reason::K2_CLOSED, None),
             ("peer-check:requirement", "", reason::K2_NOT_GENUINE, None),
             ("k2-refused:peer-check:flags", "", reason::K5_NOT_GENUINE, None),
             ("k2-refused:k5-too-old", "", reason::K5_TOO_OLD, None),

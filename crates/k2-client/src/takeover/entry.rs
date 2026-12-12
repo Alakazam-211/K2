@@ -245,7 +245,7 @@ pub fn run_on_mac_with_handover(ctx: &FirstLaunch<'_>) -> Report {
 /// The receiver's three steps on the real helper, for `f`.
 #[cfg(target_os = "macos")]
 fn with_mac_handover<R>(ctx: &FirstLaunch<'_>, f: impl FnOnce(Vec<&dyn HandStep>) -> R) -> R {
-    use super::handover_hooks::{Handover, HelperPipe};
+    use super::handover_hooks::{Handover, HelperPipe, K2Wait};
     let exe = ctx.handover_helper();
     let spawn = move || -> Result<Box<dyn HelperPipe>, String> {
         crate::k5_bridge::receive::control::HelperClient::spawn(&exe)
@@ -267,7 +267,12 @@ fn with_mac_handover<R>(ctx: &FirstLaunch<'_>, f: impl FnOnce(Vec<&dyn HandStep>
     };
     let app_reads = || super::reads::read_all(&kc, &super::reads::app_services(&names));
     let now = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    let handover = Handover::new(&spawn, &delete, &app_reads, &now);
+    // Whether K2's app, which hands its items to its daemon, still runs.
+    let k2_app_runs = || {
+        use super::os::Os;
+        !super::real_os::RealOs::new().app_pids(Path::new(super::plan::predecessor::APP_PATH)).is_empty()
+    };
+    let handover = Handover::new(&spawn, &delete, &app_reads, &now, K2Wait::real(&k2_app_runs));
     let (receive, write_vault, app_reads) = handover.steps();
     f(vec![&receive as &dyn HandStep, &write_vault, &app_reads])
 }

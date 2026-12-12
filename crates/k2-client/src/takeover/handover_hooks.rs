@@ -9,6 +9,11 @@
 //!   `received` the engine writes in K2's home (it moves with the home) and
 //!   the handoff file's session digest. Undo: `abort` (the helper deletes
 //!   what it wrote and K2 hears `rolled-back`), then the pipe closes.
+//!   K2 opens its socket at the person's confirm, before its app has
+//!   gathered what it hands over (it asks each saved server for its id, up
+//!   to 5 seconds each), and answers `no-app-set` until then, its arm
+//!   unspent. That one answer is asked again, each time with a new helper
+//!   making every check again ([`K2Wait`]); any other answer ends it.
 //! - `write-vault-key` (after `stop-old`, under the engine's `daemon.lock`):
 //!   `write-vault`, retried while the helper answers `k2-still-running`
 //!   (it writes only once K2's daemon has exited); then the helper ends.
@@ -42,6 +47,46 @@ use crate::k5_bridge::receive::{Received, VaultWritten};
 pub const K2_STILL_RUNNING: &str = "k2-still-running";
 /// How long `write-vault-key` keeps asking while K2's daemon exits.
 pub const WRITE_VAULT_WAIT: Duration = Duration::from_secs(30);
+
+/// The helper's words for K2's `no-app-set` (`serve.rs`, the same in every
+/// K2 that serves): its app hasn't handed over the app's own items yet.
+pub const K2_STILL_GATHERING: &str = "k2-refused:no-app-set";
+/// The step's error when K2 was still gathering at the end of the wait.
+pub const NOT_HANDED_OVER: &str = "k2-not-handed-over";
+/// The step's error when K2 went away while K5 waited for it.
+pub const K2_CLOSED: &str = "k2-closed-handing-over";
+/// How long `receive-handover` waits for K2's app: 20 saved servers that
+/// don't answer take it 100 seconds.
+pub const RECEIVE_WAIT: Duration = Duration::from_secs(180);
+
+static WAITING_FOR_K2: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `receive-handover` is waiting for K2's app to hand over, for the screen.
+pub fn waiting_for_k2() -> bool {
+    WAITING_FOR_K2.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// The wait for K2's app: its clock (tests have their own) and whether
+/// K2's app still runs.
+pub struct K2Wait<'a> {
+    pub limit: Duration,
+    /// Since any fixed moment; never goes back.
+    pub clock: &'a dyn Fn() -> Duration,
+    pub pause: &'a dyn Fn(Duration),
+    pub k2_app_runs: &'a dyn Fn() -> bool,
+}
+
+/// [`K2Wait::clock`] for real.
+pub fn real_clock() -> Duration {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    START.get_or_init(Instant::now).elapsed()
+}
+
+impl<'a> K2Wait<'a> {
+    pub fn real(k2_app_runs: &'a dyn Fn() -> bool) -> K2Wait<'a> {
+        K2Wait { limit: RECEIVE_WAIT, clock: &real_clock, pause: &std::thread::sleep, k2_app_runs }
+    }
+}
 
 /// The helper's control pipe, as the engine uses it.
 pub trait HelperPipe {
@@ -116,6 +161,7 @@ pub struct Handover<'a> {
     helper: RefCell<Option<Box<dyn HelperPipe>>>,
     /// How long to keep asking `write-vault` (tests shorten it).
     pub write_wait: Duration,
+    k2: K2Wait<'a>,
 }
 
 impl<'a> Handover<'a> {
@@ -124,8 +170,57 @@ impl<'a> Handover<'a> {
         delete_items: &'a dyn Fn() -> Result<Vec<String>, String>,
         app_reads: &'a dyn Fn() -> Result<usize, String>,
         now: &'a dyn Fn() -> u64,
+        k2: K2Wait<'a>,
     ) -> Handover<'a> {
-        Handover { spawn, delete_items, app_reads, now, helper: RefCell::new(None), write_wait: WRITE_VAULT_WAIT }
+        Handover { spawn, delete_items, app_reads, now, helper: RefCell::new(None), write_wait: WRITE_VAULT_WAIT, k2 }
+    }
+
+    /// `start`, and again while K2 answers that its app is still gathering.
+    /// Every try is a new helper: it connects, checks who listens and asks,
+    /// as the first did, and a refused one wrote nothing.
+    fn receive(&self) -> Result<(Box<dyn HelperPipe>, Received), String> {
+        struct Waiting;
+        impl Drop for Waiting {
+            fn drop(&mut self) {
+                WAITING_FOR_K2.store(false, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
+        let _waiting = Waiting;
+        let began = (self.k2.clock)();
+        let mut k2_app_seen = false;
+        for tries in 0u32.. {
+            let mut helper = (self.spawn)()?;
+            let refused = match helper.start() {
+                Ok(Answer::Ok(got)) => return Ok((helper, got)),
+                Ok(Answer::Refused(r)) => r,
+                Err(e) => {
+                    let _ = helper.abort_and_close();
+                    return Err(format!("the handover helper: {e}"));
+                }
+            };
+            let _ = helper.abort_and_close();
+            if tries > 0 && refused.reason == "k2-not-armed" {
+                return Err(format!("{K2_CLOSED}: K2 stopped while K5 waited for its handover"));
+            }
+            if refused.reason != K2_STILL_GATHERING {
+                return Err(refusal(&refused));
+            }
+            // K2's app is what hands over: gone, nothing will come. Only
+            // once it was seen: an app somewhere else isn't found at all.
+            let runs = (self.k2.k2_app_runs)();
+            if k2_app_seen && !runs {
+                return Err(format!("{K2_CLOSED}: K2's app closed while K5 waited for its handover"));
+            }
+            k2_app_seen |= runs;
+            let waited = (self.k2.clock)().saturating_sub(began);
+            if waited >= self.k2.limit {
+                return Err(format!("{NOT_HANDED_OVER}: K2's app hadn't handed over after {} seconds", waited.as_secs()));
+            }
+            WAITING_FOR_K2.store(true, std::sync::atomic::Ordering::SeqCst);
+            // Each try is a line in K2's audit: every second at first.
+            (self.k2.pause)(Duration::from_secs(if tries < 5 { 1 } else { 3 }));
+        }
+        unreachable!("the loop only returns")
     }
 
     /// The three steps, for the engine's hook list.
@@ -154,28 +249,16 @@ impl HandStep for ReceiveHandover<'_> {
     }
     fn apply(&self, _plan: &Plan) -> Result<(String, Value), String> {
         let h = self.0;
-        let mut helper = (h.spawn)()?;
-        match helper.start() {
-            Ok(Answer::Ok(got)) => {
-                let rec = crate::k5_bridge::import_record::ImportRecord::received(&got, (h.now)());
-                let data = json!({
-                    "sessionSha256": got.session_sha256.clone().unwrap_or_default(),
-                    "importRecord": serde_json::to_value(&rec).map_err(|e| e.to_string())?,
-                    "vault": got.vault,
-                    "written": got.written.len(),
-                });
-                *h.helper.borrow_mut() = Some(helper);
-                Ok((format!("received from K2 {}: {} item(s), vault key {}", got.k2_version, got.written.len(), got.vault), data))
-            }
-            Ok(Answer::Refused(r)) => {
-                let _ = helper.abort_and_close();
-                Err(refusal(&r))
-            }
-            Err(e) => {
-                let _ = helper.abort_and_close();
-                Err(format!("the handover helper: {e}"))
-            }
-        }
+        let (helper, got) = h.receive()?;
+        let rec = crate::k5_bridge::import_record::ImportRecord::received(&got, (h.now)());
+        let data = json!({
+            "sessionSha256": got.session_sha256.clone().unwrap_or_default(),
+            "importRecord": serde_json::to_value(&rec).map_err(|e| e.to_string())?,
+            "vault": got.vault,
+            "written": got.written.len(),
+        });
+        *h.helper.borrow_mut() = Some(helper);
+        Ok((format!("received from K2 {}: {} item(s), vault key {}", got.k2_version, got.written.len(), got.vault), data))
     }
     fn undo(&self, _plan: &Plan, _data: &Value) -> Result<(), String> {
         // A running helper takes back what it wrote; one that is gone (a
@@ -253,6 +336,10 @@ impl HandStep for AppReadsHandover<'_> {
     }
 }
 
+#[cfg(all(test, unix))]
+#[path = "k2_wait_tests.rs"]
+mod k2_wait_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -329,7 +416,7 @@ mod tests {
         };
         let reads = || -> Result<usize, String> { Ok(4) };
         let now = || 1u64;
-        let h = Handover::new(&spawn, &del, &reads, &now);
+        let h = Handover::new(&spawn, &del, &reads, &now, K2Wait::real(&|| true));
         let (r, w, a) = h.steps();
         let (_, data) = r.apply(&plan()).unwrap();
         assert_eq!(super::super::hooks::session_sha_of(&data), Some("d".repeat(64).as_str()));
@@ -358,7 +445,7 @@ mod tests {
         };
         let reads = || -> Result<usize, String> { Err("dev.k5.connect.host-token/h1: this program can't read it".into()) };
         let now = || 1u64;
-        let h = Handover::new(&spawn, &del, &reads, &now);
+        let h = Handover::new(&spawn, &del, &reads, &now, K2Wait::real(&|| true));
         let (r, _, a) = h.steps();
         let e = a.apply(&plan()).unwrap_err();
         assert!(e.starts_with("K5's app can't read what the handover wrote for it: dev.k5.connect.host-token/h1"), "{e}");
@@ -395,7 +482,7 @@ mod tests {
         let del = || sweep_after_undo(&kc, &names, &real_home, &|| Ok(()));
         let reads = || -> Result<usize, String> { Ok(0) };
         let now = || 1u64;
-        let h = Handover::new(&spawn, &del, &reads, &now);
+        let h = Handover::new(&spawn, &del, &reads, &now, K2Wait::real(&|| true));
         let (r, _, _) = h.steps();
         // Committed (the marker) after the closure was made: refused.
         std::fs::write(k5.join(crate::takeover_marker::MARKER_FILE), b"{}").unwrap();
@@ -427,7 +514,7 @@ mod tests {
         };
         let reads = || -> Result<usize, String> { Ok(0) };
         let now = || 1u64;
-        let h = Handover::new(&spawn, &del, &reads, &now);
+        let h = Handover::new(&spawn, &del, &reads, &now, K2Wait::real(&|| true));
         let (r, w, a) = h.steps();
         assert!(r.apply(&plan()).unwrap_err().starts_with("k2-not-genuine"));
         assert_eq!(s.borrow().log, vec!["start", "abort"]);
@@ -447,7 +534,7 @@ mod tests {
         let del = || -> Result<Vec<String>, String> { Ok(Vec::new()) };
         let reads = || -> Result<usize, String> { Ok(0) };
         let now = || 1u64;
-        let mut h = Handover::new(&spawn, &del, &reads, &now);
+        let mut h = Handover::new(&spawn, &del, &reads, &now, K2Wait::real(&|| true));
         h.write_wait = Duration::from_millis(600);
         let (r, w, _) = h.steps();
         r.apply(&plan()).unwrap();
@@ -464,7 +551,7 @@ mod tests {
         let del = || -> Result<Vec<String>, String> { Ok(Vec::new()) };
         let reads = || -> Result<usize, String> { Ok(0) };
         let now = || 1u64;
-        let h = Handover::new(&spawn, &del, &reads, &now);
+        let h = Handover::new(&spawn, &del, &reads, &now, K2Wait::real(&|| true));
         let (_, w, _) = h.steps();
         assert!(w.apply(&plan()).unwrap_err().contains("isn't running"));
     }

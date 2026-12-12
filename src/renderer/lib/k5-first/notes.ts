@@ -56,11 +56,21 @@ export function refusedNote(detail: string | null | undefined, k2Bridge?: string
   return { tone: 'warn', text: F.refused }
 }
 
+/** The two ways K5's wait for K2's handover ends (Rust's `handover_hooks`
+ *  codes; the failed record's are the same): each says what to do next. */
+const HANDOVER_NOTES: Readonly<Record<string, string>> = {
+  'k2-not-handed-over': F.notHandedOver,
+  'k2-closed-handing-over': F.closedHandingOver,
+}
+
 /** The takeover's answer as it came, for the outcomes that go back to the
  *  choice (`done`, `already` restart; `rollback-incomplete` is
  *  `k11-unfinished`, not a note). */
 export function takeoverNote(a: { outcome: string; detail?: string; k2Bridge?: string | null }): Note {
-  if (a.outcome === 'rolled-back') return { tone: 'warn', text: F.undone }
+  if (a.outcome === 'rolled-back') {
+    const code = /^receive-handover: ([a-z0-9-]+)/.exec(a.detail ?? '')?.[1] ?? ''
+    return { tone: 'warn', text: HANDOVER_NOTES[code] ?? F.undone }
+  }
   // The arm went between the poll and the start: as k11-cancelled.
   if (a.outcome === 'nothing') return { tone: 'info', text: F.expired }
   return refusedNote(a.detail, a.k2Bridge)
@@ -81,6 +91,7 @@ export interface FailedSwitch {
 export function failedRecordNote(rec: FailedSwitch | null | undefined): Note | null {
   if (!rec || typeof rec.code !== 'string') return null
   if (rec.fromK2) return stoppedNote(rec.code)
+  if (!rec.rollbackIncomplete && HANDOVER_NOTES[rec.code]) return { tone: 'warn', text: HANDOVER_NOTES[rec.code] }
   if (rec.rollbackIncomplete || rec.code === 'undone' || rec.code === 'k2-restored' || rec.code === 'moved-home-rollback') {
     return { tone: 'warn', text: F.undone }
   }

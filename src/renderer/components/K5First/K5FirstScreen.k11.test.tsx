@@ -12,7 +12,7 @@ vi.mock('@/components/TopBar/DesktopChromeRight', () => ({ default: () => null }
 vi.mock('@/lib/brand', async (orig) => ({ ...(await orig<typeof import('@/lib/brand')>()), BRAND_ID: 'k5' }))
 
 import { invoke } from '@tauri-apps/api/core'
-import K5FirstScreen, { WAIT_POLL_MS, WATCHDOG_MS } from './K5FirstScreen'
+import K5FirstScreen, { HANDING_POLL_MS, WAIT_POLL_MS, WATCHDOG_MS } from './K5FirstScreen'
 import { F } from '@/lib/k5-first/words'
 import { PRODUCT_NAME } from '@/lib/brand'
 
@@ -391,6 +391,43 @@ describe('k11-unfinished', () => {
       fireEvent.click(screen.getByTestId('k5-first-open'))
     })
     expect(phase()).toBe('unfinished')
+  })
+})
+
+describe('the switch waits for K2 to hand over (a Mac)', () => {
+  it('says so while it waits, and the watchdog doesn\'t call it stuck', async () => {
+    vi.useFakeTimers()
+    let waiting = true
+    mac({ k5_switch_wait: () => ({ state: 'armed' }), k5_takeover_start: () => never(), k5_switch_waiting_for_k2: () => waiting, k5_takeover_status: () => ({ finished: false, started: true }) })
+    await open()
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('k5-first-switch'))
+    })
+    expect(screen.getByTestId('k5-first-working').textContent).toBe(F.switchingBody)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(HANDING_POLL_MS)
+    })
+    expect(screen.getByTestId('k5-first-working').textContent).toBe(F.handingOver)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(WATCHDOG_MS * 2)
+    })
+    expect(phase()).toBe('working')
+    expect(calls('k5_takeover_status')).toEqual([])
+    waiting = false
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(WATCHDOG_MS)
+    })
+    expect(phase()).toBe('still')
+  })
+
+  it('gave up: the choice, with what to do next', async () => {
+    mac({ k5_switch_wait: () => ({ state: 'armed' }), k5_switch_waiting_for_k2: () => false, k5_takeover_start: () => ({ outcome: 'rolled-back', detail: 'receive-handover: k2-not-handed-over: x' }) })
+    await open()
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('k5-first-switch'))
+    })
+    expect(phase()).toBe('choice')
+    expect(noteText()).toBe(F.notHandedOver)
   })
 })
 

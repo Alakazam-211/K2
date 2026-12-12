@@ -48,11 +48,15 @@ impl SwitchError {
     }
 
     /// The import record's raw code for this failure (K.11, K2's answer 2):
-    /// `k2-too-old` for that refusal, `undone` for a switch that was undone
-    /// or stopped part-way, `refused` for anything else that changed
+    /// `k2-too-old` for that refusal, the wait for K2's own two endings
+    /// (`handover_hooks`: what to do next differs), `undone` for any other
+    /// switch that was undone or stopped part-way, `refused` for anything else that changed
     /// nothing. The engine's text stays out of the code; it is the detail.
     pub fn record_raw(&self) -> &'static str {
+        use super::handover_hooks::{K2_CLOSED, NOT_HANDED_OVER};
         match self.outcome {
+            "rolled-back" if self.error.starts_with(NOT_HANDED_OVER) => NOT_HANDED_OVER,
+            "rolled-back" if self.error.starts_with(K2_CLOSED) => K2_CLOSED,
             "rolled-back" | "rollback-incomplete" => "undone",
             _ if self.error.starts_with("k2-too-old") => "k2-too-old",
             _ => "refused",

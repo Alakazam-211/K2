@@ -42,6 +42,8 @@ export const F = {
   // k11-switching
   switchingTitle: `Switching from ${OLD}…`,
   switchingBody: `${OLD} closes while ${NEW} takes over. Then ${NEW} restarts by itself.`,
+  /** Instead of the line above while K2 is still gathering them. */
+  handingOver: `Waiting for ${OLD} to hand over your servers and sign-ins. With many servers this can take a few minutes. Keep ${OLD} open.`,
   // k11-restart-failed
   doneTitle: 'The switch is done',
   restartFailed: `${NEW} couldn’t restart by itself.`,
@@ -58,6 +60,8 @@ export const F = {
   stoppedPrefix: 'The switch stopped: ',
   stoppedPlain: `The switch stopped in ${OLD}.`,
   undone: `The switch didn’t finish, so ${NEW} put ${OLD} back as it was.`,
+  notHandedOver: `${OLD} didn’t hand over your servers and sign-ins in time, so nothing was changed. Keep ${OLD} open and choose Switch from ${OLD} again. If it stops again, wait 15 minutes, then confirm in ${OLD} once more.`,
+  closedHandingOver: `${OLD} was closed before it had handed over your servers and sign-ins, so nothing was changed. Open ${OLD}, wait 15 minutes, then choose Switch from ${OLD} again and keep ${OLD} open.`,
   refused: `${NEW} couldn’t start the switch, so nothing was changed.`,
   moveToApplications: `Move ${NEW} to your Applications folder, then open it again.`,
   // k11-unfinished

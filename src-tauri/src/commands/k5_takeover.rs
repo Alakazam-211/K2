@@ -414,6 +414,14 @@ pub fn k5_switch_wait(since: u64) -> Result<serde_json::Value, String> {
     Ok(v)
 }
 
+/// The running switch waits for K2's app to hand over its servers and
+/// sign-ins (`handover_hooks`, 0.47.5): the screen says so. False on Linux,
+/// where K2 hands nothing over.
+#[tauri::command]
+pub fn k5_switch_waiting_for_k2() -> bool {
+    k2_client::takeover::handover_hooks::waiting_for_k2()
+}
+
 /// The last switch that didn't finish, for the first screen when it opens
 /// (K.11, K2's answer 2): `null` when none, else its reason's `code` and
 /// `item` (never the raw code or the engine's text), whether K2 refused it

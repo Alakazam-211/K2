@@ -1710,6 +1710,7 @@ pub fn run() {
             commands::k5_takeover::k5_switch_unfinished,
             commands::k5_takeover::k5_home_choose,
             commands::k5_takeover::k5_switch_wait,
+            commands::k5_takeover::k5_switch_waiting_for_k2,
             commands::k5_takeover::k5_takeover_status,
             commands::k5_takeover::k5_switch_failed,
             commands::k5_download::k5_package_command,

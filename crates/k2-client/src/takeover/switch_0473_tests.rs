@@ -243,7 +243,7 @@ fn run_with_handover(os: &FakeOs, p: Plan, r: &Run, daemon_sweep_works: bool) ->
     let delete = || sweep_after_undo(&app, &n, &r.real_home, &daemon_sweep);
     let reads = || -> Result<usize, String> { Ok(1) };
     let now = || 1u64;
-    let h = Handover::new(&spawn, &delete, &reads, &now);
+    let h = Handover::new(&spawn, &delete, &reads, &now, super::super::handover_hooks::K2Wait::real(&|| true));
     let (rh, wv, ar) = h.steps();
     Takeover::new(p, os, vec![&rh, &wv, &ar]).run()
 }

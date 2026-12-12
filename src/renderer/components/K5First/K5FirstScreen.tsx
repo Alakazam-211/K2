@@ -11,6 +11,8 @@
 //   - Linux: the login password here (never the vault password), handed to
 //     Rust once and cleared, then the takeover.
 //   Then `k11-switching`, and the app starts again, now with its daemon.
+//   A K2 that is still gathering its servers and sign-ins is waited for
+//   (Rust asks again, up to 3 minutes), and the line says so.
 //   Nothing else is awaited first: this screen runs without ConnectionGate,
 //   so the address book never loads here (0.47.3); the servers that came
 //   over join at the next start. If the restart fails: `k11-restart-failed`;
@@ -31,7 +33,7 @@ import { TOPBAR_HEIGHT_CSS } from '../../../shared/constants'
 import { titleBarDragOnMouseDown, titleBarOnContextMenu, titleBarOnDoubleClick } from '@/lib/titlebar-drag'
 import DesktopChromeLeft from '@/components/TopBar/DesktopChromeLeft'
 import DesktopChromeRight from '@/components/TopBar/DesktopChromeRight'
-import { chooseHome, startK2Takeover, switchFailed, switchWait, takeoverStatus, type TakeoverAnswer } from '@/lib/k5-k2-import-apply'
+import { chooseHome, startK2Takeover, switchFailed, switchWait, switchWaitingForK2, takeoverStatus, type TakeoverAnswer } from '@/lib/k5-k2-import-apply'
 import { F } from '@/lib/k5-first/words'
 import { failedRecordNote, isPasswordAnswer, refusedNote, takeoverNote, waitNote, type Note } from '@/lib/k5-first/notes'
 import { APP_LOGO, logoRadius } from '@/lib/app-logo'
@@ -45,6 +47,8 @@ export const WAIT_POLL_MS = 3000
 /** How long "Switching from K2…" shows before the screen checks the
  *  takeover's record itself (finished: start again; not: say so). */
 export const WATCHDOG_MS = 90_000
+/** How often "Switching from K2…" asks whether it waits for K2 (a Mac). */
+export const HANDING_POLL_MS = 1000
 
 /** The screen's states (K.11.2; `data-phase`):
  *  - `choice`: k11-choice, and every return with its Callout;
@@ -134,7 +138,10 @@ export default function K5FirstScreen({ unfinished = false }: { unfinished?: boo
   const armedAtLoad = useRef(false)
   /** The person did something: the load's reads no longer set the note. */
   const touched = useRef(false)
-  /** Re-arms the watchdog after it asked for a restart. */
+  /** The running switch waits for K2 to hand over (a Mac). */
+  const [handing, setHanding] = useState(false)
+  /** Re-arms the watchdog after it asked for a restart, or while K2 hands
+   *  over. */
   const [watch, setWatch] = useState(0)
   const freshTitleId = useId()
 
@@ -217,6 +224,10 @@ export default function K5FirstScreen({ unfinished = false }: { unfinished?: boo
     let stopped = false
     const timer = setTimeout(() => {
       void (async () => {
+        if (os === 'mac' && (await switchWaitingForK2())) {
+          if (!stopped) setWatch((n) => n + 1)
+          return
+        }
         let finished = false
         try {
           finished = (await takeoverStatus()).finished === true
@@ -238,6 +249,18 @@ export default function K5FirstScreen({ unfinished = false }: { unfinished?: boo
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, watch])
+
+  // A Mac: say so while the switch waits for K2 to hand over.
+  useEffect(() => {
+    if (phase !== 'working' || os !== 'mac') return
+    let stopped = false
+    const timer = setInterval(() => void switchWaitingForK2().then((w) => !stopped && setHanding(w)), HANDING_POLL_MS)
+    return () => {
+      stopped = true
+      clearInterval(timer)
+      setHanding(false)
+    }
+  }, [phase, os])
 
   const switchFromK2 = async (): Promise<void> => {
     touched.current = true
@@ -421,7 +444,9 @@ export default function K5FirstScreen({ unfinished = false }: { unfinished?: boo
           )}
           {phase === 'working' && (
             <div className="flex flex-col items-center gap-4" data-testid="k5-first-working">
-              <p className={BODY}>{F.switchingBody}</p>
+              <p className={BODY} role="status">
+                {handing ? F.handingOver : F.switchingBody}
+              </p>
               <Spinner className="h-4 w-4" />
             </div>
           )}

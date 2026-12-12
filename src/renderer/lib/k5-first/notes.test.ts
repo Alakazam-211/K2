@@ -56,6 +56,15 @@ describe('k11-refused and k11-undone: the takeover\'s answer picks a fixed line'
     })
   })
 
+  it('the wait for K2 ended: what to do next, never the engine\'s text', () => {
+    expect(takeoverNote({ outcome: 'rolled-back', detail: "receive-handover: k2-not-handed-over: K2's app hadn't handed over after 180 seconds" })).toEqual({ tone: 'warn', text: F.notHandedOver })
+    expect(takeoverNote({ outcome: 'rolled-back', detail: 'receive-handover: k2-closed-handing-over: x' })).toEqual({ tone: 'warn', text: F.closedHandingOver })
+    expect(failedRecordNote({ code: 'k2-not-handed-over', fromK2: false, rollbackIncomplete: false })?.text).toBe(F.notHandedOver)
+    expect(failedRecordNote({ code: 'k2-closed-handing-over', fromK2: false, rollbackIncomplete: false })?.text).toBe(F.closedHandingOver)
+    expect(failedRecordNote({ code: 'k2-not-handed-over', fromK2: false, rollbackIncomplete: true })?.text).toBe(F.undone)
+    for (const t of [F.notHandedOver, F.closedHandingOver]) expect(t).toMatch(/choose Switch from K2 again/)
+  })
+
   it('nothing (the arm went): as k11-cancelled, "K2 stopped waiting for K5."', () => {
     expect(takeoverNote({ outcome: 'nothing', detail: 'Finish the switch in K2: open K2, then Download X. It uses this copy.' })).toEqual({
       tone: 'info',

@@ -178,6 +178,16 @@ export function switchWait(since: number): Promise<SwitchWait> {
   return invoke<SwitchWait>('k5_switch_wait', { since: Math.floor(since) })
 }
 
+/** `k5_switch_waiting_for_k2`: the running switch waits for K2 to hand over
+ *  its servers and sign-ins. Never throws: no answer is no wait. */
+export async function switchWaitingForK2(): Promise<boolean> {
+  try {
+    return (await invoke<boolean>('k5_switch_waiting_for_k2')) === true
+  } catch {
+    return false
+  }
+}
+
 /** The last switch that didn't finish (its failed import record, in K5's
  *  journal folder), for the first screen when it opens: `null` when none
  *  (K.11, K2's answer 2). */

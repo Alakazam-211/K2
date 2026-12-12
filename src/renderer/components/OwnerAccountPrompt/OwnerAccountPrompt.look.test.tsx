@@ -73,6 +73,15 @@ describe('the new account form', () => {
     expect(well.classList).toContain(EDGE)
   })
 
+  it('guard: in a low window the words and fields scroll and the button stays in view', async () => {
+    const { text } = await form()
+    const dialog = screen.getByTestId('owner-account-prompt')
+    expect(dialog.style.maxHeight).toBe('calc(var(--k2-vh) - 32px)')
+    const list = dialog.querySelector('[data-scroll-edges-list]')
+    for (const el of [...text, dialog.querySelector('h2')]) expect(list?.contains(el)).toBe(true)
+    expect(list?.contains(dialog.querySelector('button[type="submit"]'))).toBe(false)
+  })
+
   it('guard: Terminal’s cut well keeps its edge and focus ring clear of the swatch', () => {
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../globals.css'), 'utf8')
     const at = css.indexOf('.k2-color-well[data-k2-chamfer]:not([data-zen-root] *, [data-k2-thread-zen] *)::-webkit-color-swatch {')

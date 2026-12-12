@@ -26,7 +26,8 @@
 // focus.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Button, DialogFrame, DialogScrim, Input, Radio } from '@/components/ui'
+import { Button, DialogFrame, DialogScrim, Input, Radio, ScrollEdgeFrame } from '@/components/ui'
+import { DIALOG_EDGE_TINT } from '@/components/ui/ScrollEdgeFade'
 import { daemonCliGet, daemonCliPost } from '@/lib/daemon-cli'
 import { primaryScope } from '@/kessel/server-scope'
 import { getWindowLabel } from '@/lib/window-chrome'
@@ -150,10 +151,13 @@ export function normalizeNewUsername(raw: string): string {
  *  (`people/color`, saved as you pick; Automatic by default), which the
  *  linked login shows. Every daemon error stays inline. */
 function CreateAdminForm({
+  intro,
   onDone,
   onBack,
   notNow,
 }: {
+  /** The title and the lines under it: they scroll with the fields. */
+  intro: React.ReactNode
   onDone: () => void
   /** Has-admins case: back to the list. */
   onBack?: () => void
@@ -213,56 +217,61 @@ function CreateAdminForm({
 
   return (
     <form
-      className="mt-3 flex flex-col"
+      className="flex min-h-0 flex-col"
       data-testid="owner-account-create"
       onSubmit={(e) => {
         e.preventDefault()
         void submit()
       }}
     >
-      {field(
-        'Username',
-        <Input
-          className={input}
-          autoFocus
-          aria-label="Username"
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-          value={username}
-          disabled={busy || created.current !== null}
-          onChange={(e) => setUsername(e.target.value)}
-        />,
-      )}
-      {field(
-        'Password',
-        <Input className={input} aria-label="Password" placeholder={onBack ? undefined : CREATE_PASSWORD_HINT} type="password" autoComplete="new-password" value={password} disabled={busy} onChange={(e) => setPassword(e.target.value)} />,
-      )}
-      {field(
-        'Repeat password',
-        <Input className={input} aria-label="Repeat password" type="password" autoComplete="new-password" value={confirm} disabled={busy} onChange={(e) => setConfirm(e.target.value)} />,
-      )}
-      {mismatch ? <p className="m-0 text-[11px] text-[var(--color-status-error-soft)]">The passwords don’t match.</p> : null}
-      {field(
-        'First name',
-        <Input className={input} aria-label="First name" placeholder="Optional" maxLength={PERSON_NAME_MAX} value={firstName} disabled={busy} onChange={(e) => setFirstName(e.target.value)} />,
-      )}
-      {field(
-        'Last name',
-        <Input className={input} aria-label="Last name" placeholder="Optional" maxLength={PERSON_NAME_MAX} value={lastName} disabled={busy} onChange={(e) => setLastName(e.target.value)} />,
-      )}
-      <div className="flex items-center gap-3 py-1.5" data-testid="owner-account-create-color">
-        <span className="w-28 flex-shrink-0 text-xs text-[var(--color-text-secondary)]">Colour</span>
-        <span className="flex-1 min-w-0">
-          <PersonColorPicker scope={primaryScope()} ownerNote={CREATE_COLOR_NOTE} />
-        </span>
-      </div>
+      {/* In a low or zoomed window all of this scrolls and the button stays.
+          The side room keeps the fields' focus rings whole. */}
+      <ScrollEdgeFrame fit heavy tint={DIALOG_EDGE_TINT} className="-mx-1.5 min-h-0" scrollClassName="overflow-y-auto overflow-x-hidden px-1.5">
+        <div className="pb-3">{intro}</div>
+        {field(
+          'Username',
+          <Input
+            className={input}
+            autoFocus
+            aria-label="Username"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            value={username}
+            disabled={busy || created.current !== null}
+            onChange={(e) => setUsername(e.target.value)}
+          />,
+        )}
+        {field(
+          'Password',
+          <Input className={input} aria-label="Password" placeholder={onBack ? undefined : CREATE_PASSWORD_HINT} type="password" autoComplete="new-password" value={password} disabled={busy} onChange={(e) => setPassword(e.target.value)} />,
+        )}
+        {field(
+          'Repeat password',
+          <Input className={input} aria-label="Repeat password" type="password" autoComplete="new-password" value={confirm} disabled={busy} onChange={(e) => setConfirm(e.target.value)} />,
+        )}
+        {mismatch ? <p className="m-0 text-[11px] text-[var(--color-status-error-soft)]">The passwords don’t match.</p> : null}
+        {field(
+          'First name',
+          <Input className={input} aria-label="First name" placeholder="Optional" maxLength={PERSON_NAME_MAX} value={firstName} disabled={busy} onChange={(e) => setFirstName(e.target.value)} />,
+        )}
+        {field(
+          'Last name',
+          <Input className={input} aria-label="Last name" placeholder="Optional" maxLength={PERSON_NAME_MAX} value={lastName} disabled={busy} onChange={(e) => setLastName(e.target.value)} />,
+        )}
+        <div className="flex items-center gap-3 py-1.5" data-testid="owner-account-create-color">
+          <span className="w-28 flex-shrink-0 text-xs text-[var(--color-text-secondary)]">Colour</span>
+          <span className="flex-1 min-w-0">
+            <PersonColorPicker scope={primaryScope()} ownerNote={CREATE_COLOR_NOTE} />
+          </span>
+        </div>
+      </ScrollEdgeFrame>
       {err ? (
         <p role="alert" className="m-0 mt-2 text-[11px] text-[var(--color-status-error-soft)]">
           {err}
         </p>
       ) : null}
-      <div className="mt-4 flex items-center justify-end gap-2">
+      <div className="mt-4 flex flex-shrink-0 items-center justify-end gap-2">
         {onBack ? (
           <button
             type="button"
@@ -384,6 +393,19 @@ export default function OwnerAccountPrompt(): React.JSX.Element | null {
     </Button>
   )
 
+  const intro = (
+    <>
+      <h2 id="owner-account-prompt-title" className="m-0 pr-6 text-[14px] font-semibold text-[var(--color-text-primary)]">
+        {showForm ? CREATE_TITLE : PROMPT_TITLE}
+      </h2>
+      {(showForm ? CREATE_WHY : [PROMPT_WHY]).map((line, i) => (
+        <p key={line} className={`m-0 ${i === 0 ? 'mt-1' : 'mt-2'} text-xs text-[var(--color-text-secondary)]`}>
+          {line}
+        </p>
+      ))}
+    </>
+  )
+
   return (
     <>
       <OwnerCheckHost />
@@ -394,21 +416,15 @@ export default function OwnerAccountPrompt(): React.JSX.Element | null {
         aria-labelledby="owner-account-prompt-title"
         data-testid="owner-account-prompt"
         data-mode={view.mode}
-        style={{ width: 'min(440px, calc(var(--k2-vw) - 32px))', padding: '16px 18px' }}
+        className={showForm ? 'flex flex-col' : undefined}
+        style={{ width: 'min(440px, calc(var(--k2-vw) - 32px))', maxHeight: showForm ? 'calc(var(--k2-vh) - 32px)' : undefined, padding: '16px 18px' }}
         onCancel={required ? undefined : () => setClosedForNow(true)}
         cancelHeld={busy}
       >
-        <h2 id="owner-account-prompt-title" className="m-0 pr-6 text-[14px] font-semibold text-[var(--color-text-primary)]">
-          {showForm ? CREATE_TITLE : PROMPT_TITLE}
-        </h2>
-        {(showForm ? CREATE_WHY : [PROMPT_WHY]).map((line) => (
-          <p key={line} className="m-0 mt-1 text-xs text-[var(--color-text-secondary)]">
-            {line}
-          </p>
-        ))}
+        {showForm ? null : intro}
         {showForm ? (
           <>
-            <CreateAdminForm onDone={hide} onBack={required ? undefined : () => setCreating(false)} notNow={notNowButton} />
+            <CreateAdminForm intro={intro} onDone={hide} onBack={required ? undefined : () => setCreating(false)} notNow={notNowButton} />
             {err ? (
               <p role="alert" className="m-0 mt-2 text-[11px] text-[var(--color-status-error-soft)]">
                 {err}

@@ -48,7 +48,7 @@ vi.mock('@/lib/daemon-cli', () => ({
 
 import { act } from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import OwnerAccountPrompt, { CREATE_ACTION, CREATE_COLOR_NOTE, CREATE_TITLE, CREATE_WHY, PROMPT_TITLE, PROMPT_WHY, parsePromptView } from './OwnerAccountPrompt'
+import OwnerAccountPrompt, { CREATE_ACTION, CREATE_COLOR_NOTE, CREATE_PASSWORD_HINT, CREATE_TITLE, CREATE_WHY, PROMPT_TITLE, PROMPT_WHY, parsePromptView } from './OwnerAccountPrompt'
 import { RADIO_CLASS } from '@/components/ui'
 import { useOwnerAccountPromptReopenStore } from '@/stores/owner-account-prompt-reopen'
 
@@ -246,6 +246,8 @@ describe('owner account prompt: create a new account (admins exist)', () => {
     act(() => void fireEvent.click(screen.getByTestId('owner-account-create-option')))
     expect(screen.getByTestId('owner-account-create')).toBeTruthy()
     expect(prompt()?.textContent).toContain(CREATE_TITLE)
+    // The owner may have changed the password rule by now.
+    expect(screen.getByLabelText('Password').getAttribute('placeholder')).toBeNull()
     expect(screen.getByTestId('owner-account-not-now')).toBeTruthy()
     act(() => void fireEvent.click(screen.getByTestId('owner-account-back')))
     expect(document.querySelector('[data-testid="owner-account-create"]')).toBeNull()
@@ -280,7 +282,8 @@ describe('owner account prompt: no admins (create is required)', () => {
     expect(el.textContent).toContain(CREATE_TITLE)
     expect(CREATE_TITLE).toBe('Create your account')
     expect(CREATE_ACTION).toBe('Create account')
-    expect(el.textContent).toContain(CREATE_WHY)
+    for (const line of CREATE_WHY) expect(screen.getByText(line).tagName).toBe('P')
+    expect(screen.getByLabelText('Password').getAttribute('placeholder')).toBe(CREATE_PASSWORD_HINT)
     expect(el.textContent).not.toContain(PROMPT_WHY)
     expect(screen.getByTestId('owner-account-create')).toBeTruthy()
     expect(document.querySelector('[data-testid="owner-account-not-now"]')).toBeNull()

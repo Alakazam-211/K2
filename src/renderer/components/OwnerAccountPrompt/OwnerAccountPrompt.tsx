@@ -126,10 +126,15 @@ export async function adminUserNeeded(): Promise<boolean> {
 }
 
 export const CREATE_TITLE = 'Create your account'
-/** Under the create form's title: the first words a new person reads, so
- *  they say what the app is, where the account lives and what its password
- *  is for. */
-export const CREATE_WHY = `${PRODUCT_NAME} runs AI agents on this computer. You write to them, and they do the work. This account is kept on this computer. You’ll use its password to sign in from your phone or another computer, once you connect them.`
+/** Under the create form's title: the first words a new person reads. What
+ *  the app is, then where the account lives and what its password is for. */
+export const CREATE_WHY = [
+  `${PRODUCT_NAME} runs AI agents on this computer. You write to them, and they do the work.`,
+  'This account stays on this computer. You’ll use its password to sign in from your phone or another computer, once you connect them.',
+] as const
+/** The password rule a new server starts with (`PasswordPolicy`'s default).
+ *  Only the first account shows it: an owner can have changed it later. */
+export const CREATE_PASSWORD_HINT = 'At least 8 characters'
 export const CREATE_ACTION = 'Create account'
 export const CREATE_COLOR_NOTE = 'Shown beside your name.'
 
@@ -230,7 +235,7 @@ function CreateAdminForm({
       )}
       {field(
         'Password',
-        <input className={input} aria-label="Password" type="password" autoComplete="new-password" value={password} disabled={busy} onChange={(e) => setPassword(e.target.value)} />,
+        <input className={input} aria-label="Password" placeholder={onBack ? undefined : CREATE_PASSWORD_HINT} type="password" autoComplete="new-password" value={password} disabled={busy} onChange={(e) => setPassword(e.target.value)} />,
       )}
       {field(
         'Repeat password',
@@ -395,7 +400,11 @@ export default function OwnerAccountPrompt(): React.JSX.Element | null {
         <h2 id="owner-account-prompt-title" className="m-0 pr-6 text-[14px] font-semibold text-[var(--color-text-primary)]">
           {showForm ? CREATE_TITLE : PROMPT_TITLE}
         </h2>
-        <p className="m-0 mt-1 text-xs text-[var(--color-text-secondary)]">{showForm ? CREATE_WHY : PROMPT_WHY}</p>
+        {(showForm ? CREATE_WHY : [PROMPT_WHY]).map((line) => (
+          <p key={line} className="m-0 mt-1 text-xs text-[var(--color-text-secondary)]">
+            {line}
+          </p>
+        ))}
         {showForm ? (
           <>
             <CreateAdminForm onDone={hide} onBack={required ? undefined : () => setCreating(false)} notNow={notNowButton} />

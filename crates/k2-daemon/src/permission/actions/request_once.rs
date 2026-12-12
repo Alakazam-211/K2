@@ -1,4 +1,4 @@
-//! `request.once ref=<rq_…> hash=<sha256>` (0.47.1; the owner 2026-12-04):
+//! `request.once ref=<rq_…> hash=<sha256>` (0.47.1):
 //! the generic card. When an agent is refused (401/403) and nothing more
 //! specific maps the refusal (`permission::generic`), K2 keeps the exact
 //! request for 15 minutes and the refusal teaches this card.

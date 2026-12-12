@@ -374,7 +374,7 @@ async fn an_agent_builds_a_live_doc_its_person_watches() {
     assert!(open_docs(&mut rx, 800).await.is_empty(), "nothing opened for alice");
     assert!(refused.get("permission").is_none(), "cards off: no card taught: {refused}");
 
-    // ── 4, the card: docs.open-for is an Admin-tier card (the owner, 12-04) ──
+    // ── 4, the card: docs.open-for is an Admin-tier card ──
     // Gated by the agent's Admin-permission-cards toggle, shown with tier
     // admin, and its answer audited as admin.
     k2_core::permission::gate::set_tiers_switch(true);

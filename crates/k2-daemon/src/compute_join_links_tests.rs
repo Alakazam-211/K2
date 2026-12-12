@@ -238,7 +238,7 @@ fn the_script_names_machines_by_the_servers_rule() {
         "Alexs-MacBook_Pro.local",
         "DESKTOP-AB12CD",
         "Alex's MacBook Pro",
-        "  node7--vin.  ",
+        "  build07--vin.  ",
         "café-01",
         "_.-",
         "!!!",

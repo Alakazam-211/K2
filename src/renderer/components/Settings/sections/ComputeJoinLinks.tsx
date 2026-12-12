@@ -534,7 +534,7 @@ export function JoinLinkSheet({
   const [kind, setKind] = useState<Kind>('any')
   const [home, setHome] = useState<'private' | 'leave'>('private')
   const [auto, setAuto] = useState(false)
-  // An optional cap on automatic approval: off by default (the owner, to rule).
+  // An optional cap on automatic approval: off by default.
   const [capOn, setCapOn] = useState(false)
   const [cap, setCap] = useState('')
   const [busy, setBusy] = useState(false)

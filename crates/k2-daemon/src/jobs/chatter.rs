@@ -1,4 +1,4 @@
-//! Job notices in Chatter, not the Thread (the owner, 12-07).
+//! Job notices in Chatter, not the Thread.
 //!
 //! An agent with many jobs flooded its person's Chat with K2's lifecycle
 //! lines (added, secret shared, removed: three per one-off job). Those go

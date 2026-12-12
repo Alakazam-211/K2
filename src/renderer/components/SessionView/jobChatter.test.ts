@@ -1,5 +1,5 @@
 /**
- * Job notices in Chatter (the owner, 12-07): the daemon writes a job's add,
+ * Job notices in Chatter: the daemon writes a job's add,
  * secret share and removal to the Chatter collection (`via: job`), and a
  * failed run to the Thread. The client only filters by collection: the
  * Chat (Thread) view never shows the Chatter lines, the Chatter view never

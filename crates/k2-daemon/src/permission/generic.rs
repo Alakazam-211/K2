@@ -1,4 +1,4 @@
-//! The generic catch-all card (0.47.1; the owner 2026-12-04): what an agent
+//! The generic catch-all card (0.47.1): what an agent
 //! gets for a 401/403 that no wall row, machine hint or specific card maps.
 //!
 //! The rule: an agent gets exactly one of two answers to anything it can't
@@ -233,7 +233,7 @@ pub(crate) const NEVER: &[Never] = &[
     code("C-72", DenyList, "package_denied", "This package changes how a machine boots, signs in or starts services, so it is never installed remotely."),
     code("C-218", DenyList, "box_service_refused", "This port can never be opened as a box service: it is the server's own or a database's."),
     // ── a person's own tools, and a person's half of a card ────────
-    // Steward 12-07: locking a Garden is a card (the owner); lifting the lock
+    // Steward 12-07: locking a Garden is a card; lifting the lock
     // stays C-89's "can't be a card".
     Never {
         audit: "C-89",

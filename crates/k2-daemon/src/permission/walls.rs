@@ -427,8 +427,8 @@ pub(crate) const V1_ACTIONS: &[&str] = &[
     // (`k2 usage antigravity tokens on`, `limits off`; the owner's).
     "usage.antigravity-tokens",
     "usage.antigravity-limits",
-    // 0.47.1 N6 (the owner, 12-03, the Steward 12-07): kernel checks on, the
-    // person the agent acts for, its own Anthropic key (a form card).
+    // 0.47.1 N6: kernel checks on, the person the agent acts for, its own
+    // Anthropic key (a form card).
     "agent.isolation-kernel",
     "agent.principal",
     "workspace.api-key",
@@ -1803,7 +1803,7 @@ fn machine_hint(req: &Refused<'_>) -> bool {
     MACHINE_HINTS.iter().any(|(c, _)| Some(*c) == code)
 }
 
-/// What the wire sends (0.47.1, the owner 12-04: never "It can't be
+/// What the wire sends (0.47.1: never "It can't be
 /// requested." by default): a mapped wall or a machine hint as
 /// [`permission_for`] teaches it (specific cards win); any other 401/403 is
 /// `permission::generic`'s: a never row's reason, or the generic card.

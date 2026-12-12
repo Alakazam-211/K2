@@ -1,4 +1,4 @@
-//! Job notices in Chatter (the owner, 12-07), end to end on one workspace with
+//! Job notices in Chatter, end to end on one workspace with
 //! a pinned Thread: a job's add, a secret shared with it and its removal
 //! land in Chatter and never on the Thread; a failed unattended run lands
 //! on the Thread (once per streak); a message a job's run posts itself

@@ -9,7 +9,7 @@ dark canvas and arrow, the mark and both lines of text painted out (each
 row filled with a straight blend between the pixels either side, so the
 canvas's glow carries through), and the brand's own app icon
 (<icons>/icon.png) where K2's mark was, with K2's own "by Alakazam Labs"
-wordmark put back under it, at the top (the owner, 12-07: the maker's logo; it
+wordmark put back under it, at the top (the maker's logo; it
 names Alakazam Labs, never a product). No other words, so nothing names
 the wrong product. release.sh and scripts/lib/release-mac.sh take it
 through `brand-values.mjs dmg-background`; brand k2 keeps its own file,

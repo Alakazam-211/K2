@@ -1,6 +1,5 @@
-//! N6's first owner cards (0.47.1; the owner 12-03: "an owner only step should
-//! mean that you can present a card that can be answered/approved by an
-//! owner"; the Kessel Steward's ruling 12-07 on `owner-card-verbs-0471.md`).
+//! N6's first owner cards (0.47.1): an owner-only step an agent meets is a
+//! card an owner can answer (the list: `owner-card-verbs-0471.md`).
 //! Three steps an agent met with "It can't be requested." until now:
 //!
 //! - **`agent.isolation-kernel`**: `k5 agent isolation kernel on`. On only

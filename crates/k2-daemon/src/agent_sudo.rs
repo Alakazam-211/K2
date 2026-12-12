@@ -1,5 +1,4 @@
-//! Agent sudo (0.47.1, `prd-agent-toolchains-v1`, the owner's final shape
-//! 12-03): what an agent's `sudo …` does on this server.
+//! Agent sudo (0.47.1, `prd-agent-toolchains-v1`): what an agent's `sudo …` does on this server.
 //!
 //! The shim (`scripts/k2-sudo`, staged as `~/.k2/bin/sudo`) hands an agent
 //! session's `sudo` to `k2 sudo`, which posts the raw words to

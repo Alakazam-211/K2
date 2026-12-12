@@ -58,7 +58,7 @@ mod tests {
         assert_eq!(from_hostname("Alexs-MacBook_Pro.local"), "alexs-macbook-pro");
         assert_eq!(from_hostname("DESKTOP-AB12CD"), "desktop-ab12cd");
         assert_eq!(from_hostname("Alex's MacBook Pro"), "alexs-macbook-pro");
-        assert_eq!(from_hostname("  node7--vin.  "), "node7-vin");
+        assert_eq!(from_hostname("  build07--vin.  "), "build07-vin");
         assert_eq!(from_hostname("_.-"), "");
         assert_eq!(from_hostname(".local"), "");
         assert_eq!(from_hostname("!!!"), "");

@@ -233,7 +233,7 @@ fn join_facts_leave_the_labels() {
 fn names_from_hostnames() {
     let fp = "abcdef0123456789".repeat(4);
     let none = |_: &str| false;
-    assert_eq!(pick_name("NODE7-Vin", &fp, none).unwrap(), "node7-vin");
+    assert_eq!(pick_name("BUILD07-Vin", &fp, none).unwrap(), "build07-vin");
     assert_eq!(pick_name("Box_A", &fp, none).unwrap(), "box-a");
     assert_eq!(pick_name("box_1.local", &fp, none).unwrap(), "box-1");
     assert_eq!(pick_name("Box_A.local", &fp, none).unwrap(), pick_name("Box_A", &fp, none).unwrap());

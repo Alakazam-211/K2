@@ -590,7 +590,7 @@ fn helper_calls(r: &Rig) -> usize {
 
 #[test]
 fn a_missing_x11_folder_is_made_by_the_root_helper_and_the_desktop_starts() {
-    // The owner 12-03: Ubuntu's tmp clean had removed it on a fleet server.
+    // Ubuntu's tmp clean had removed it on a fleet server.
     let r = Rig::new(true, true);
     *r.host.x11_dir.lock().unwrap() = Some("/tmp/.X11-unix doesn't exist".into());
     assert_eq!(r.m.start("virtual", Asker::Person, None), Ok(State::Ready));

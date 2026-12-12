@@ -120,7 +120,7 @@ export const TOUR_WORKSPACE_COPY = {
   permissions: (mayChange: boolean): string =>
     mayChange ? 'What this agent may do: its permissions.' : 'What this agent may do: its permissions. An owner or admin can change them.',
   /** The admin-agent switch, for an Owner on the lead agent when it is an
-   *  admin agent (the owner, 12-05). */
+   *  admin agent. */
   adminAgent: `Lets ${LEAD_AGENT_NAME} manage your other agents’ permissions. Only an Owner turns it on or off.`,
   settings: 'Settings has the rest of this agent’s settings, under Workspaces / Agents.',
 } as const

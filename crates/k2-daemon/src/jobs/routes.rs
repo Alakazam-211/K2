@@ -541,7 +541,7 @@ fn note(job: &Job, w: &Who, verb: &str, at_once: bool) -> Line {
             job.name
         ),
     };
-    // Chatter, not the person's Chat (the owner, 12-07; `chatter`).
+    // Chatter, not the person's Chat (`chatter`).
     Line::Posted(super::chatter::post(&job.workspace_id, &body, &format!("job {} {verb}", job.name)))
 }
 

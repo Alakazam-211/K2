@@ -111,8 +111,8 @@ pub struct NewLink {
     pub pre_approve: bool,
     pub home: Home,
     /// With `pre_approve`: at most this many machines become active at
-    /// once; the rest join and wait (the owner's open question, 12-03: built
-    /// as an option, off by default). `None` = every use.
+    /// once; the rest join and wait (an option, off by
+    /// default). `None` = every use.
     pub auto_approve_max: Option<u32>,
 }
 

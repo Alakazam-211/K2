@@ -554,9 +554,12 @@ async fn widgets_work_with_zero_clicks_and_only_a_person_resumes_a_pause() {
         }
         let (_, g) = owner("GET", &format!("/cli/zen/get?garden={garden}"), None);
         assert_eq!(g["page"]["widgets"][0]["paused"]["reason"], "runaway", "still paused after the refusals");
-        // An agent can't reach Zen at all, pause included.
+        // An agent may pause a runaway widget (a tightening: allow-56's
+        // plain Zen writes, C-301); resuming stays a person's (above).
         let (s, v) = call(port, "POST", &format!("/cli/zen/widget/pause?token={passport}"), Some(&pause));
-        assert_eq!((s, v["error"].as_str()), (403, Some("zen_local_only")), "{v}");
+        assert_eq!((s, v["ok"].as_bool()), (200, Some(true)), "{v}");
+        let (_, g) = owner("GET", &format!("/cli/zen/get?garden={garden}"), None);
+        assert_eq!(g["page"]["widgets"][0]["paused"]["reason"], "runaway", "the agent's pause keeps it paused: {g}");
 
         // The person's one click, here from the phone (the owner's linked
         // Admin login).

@@ -20,14 +20,18 @@
 # (tests/cli/help_captured.sh: 2400, it runs 730-800 s on a busy node).
 #
 # A selected test that starts the real daemon needs a built one: this
-# builds k2-ptyd and k2-daemon (debug, CARGO_TARGET_DIR honoured) before any
-# test runs, outside every test's time, so the daemon is this tree's. With
-# no cargo on PATH it says so and uses the one that is there.
+# builds k2-ptyd and k2-daemon, and k2-node for a test that names its built
+# binary (debug, CARGO_TARGET_DIR honoured), before any test runs, outside
+# every test's time, so they are this tree's. With no cargo on PATH it says
+# so and uses the ones that are there.
 #
 # A test that passes on bash and fails on the binary fails the gate: its
-# name and the tail of its output are printed. One that fails on both is
-# listed as "fails on both" and does not fail the gate; nor does one that
-# fails on bash only (listed too: it points at a flaky test).
+# name and the tail of its output are printed. One that fails on both fails
+# the gate too, with its FAIL lines: a broken product and a stale test look
+# the same here, and until 2026-12-12 neither made this red. The exceptions
+# are the tests in NEEDS_A_TOOL, by name, and only while both runs say the
+# thing is missing. One that fails on bash only is listed and does not fail
+# the gate (it points at a flaky test).
 #
 # Named expected differences: where the binary answers otherwise than the
 # bash on purpose, by a PRD ruling. They are not skips: before any test
@@ -170,7 +174,9 @@ fi
 # The real daemon, for the tests that start one: from the target folder by
 # name, or through tests/cli/_sandbox_daemon.sh.
 DAEMON_TESTS=0
+NODE_TESTS=0
 for t in "${TESTS[@]}"; do
+    if grep -qE '(debug|TARGET"?)/(debug/)?k2-node"?([^a-z-]|$)' "$ROOT/tests/cli/$t"; then NODE_TESTS=$((NODE_TESTS + 1)); fi
     if grep -qE '(debug|release)/k2-daemon|_sandbox_daemon\.sh|cargo build -p k2-daemon' "$ROOT/tests/cli/$t"; then
         DAEMON_TESTS=$((DAEMON_TESTS + 1))
     fi
@@ -178,7 +184,8 @@ done
 if [ "$DAEMON_TESTS" -gt 0 ]; then
     if command -v cargo >/dev/null 2>&1; then
         echo "cli-parity: $DAEMON_TESTS selected test(s) start the real daemon: building k2-ptyd and k2-daemon"
-        (cd "$ROOT" && cargo build -p k2-ptyd --bins && cargo build -p k2-daemon) >"$WORK/daemon-build" 2>&1 || {
+        (cd "$ROOT" && cargo build -p k2-ptyd --bins && cargo build -p k2-daemon \
+            && { [ "$NODE_TESTS" = 0 ] || cargo build -p k2-node --bin k2-node; }) >"$WORK/daemon-build" 2>&1 || {
             echo "cli-parity: FAIL: the daemon build failed:" >&2
             tail -40 "$WORK/daemon-build" | sed 's/^/    | /' >&2
             exit 1
@@ -187,6 +194,36 @@ if [ "$DAEMON_TESTS" -gt 0 ]; then
         echo "cli-parity: no cargo here: the $DAEMON_TESTS selected test(s) that start the real daemon use the one already built, if any"
     fi
 fi
+
+# Tests that can't run here without something this script doesn't provide:
+#   <test>|<what its output says then>|<what it needs, and who runs it>
+# A test is let off only when both its outputs say it. Keep the last field
+# true: a test nobody runs proves nothing.
+NEEDS_A_TOOL=(
+    "app_sdk_sew_real_kit.sh|usage: |Sew's released App kit as an argument, and the npm registry; by hand when the pinned kit changes"
+    "node_admin_linux_container.sh|scratch output dir|a scratch folder as an argument, and podman as root on a throwaway box; by hand when the node's root executor changes"
+    "sign_app_engine.sh|minisign is required|the real minisign; by hand on a Mac that has it (both pass there) when the signing scripts change"
+    "sign_k2_node.sh|minisign is required|the real minisign; by hand on a Mac that has it (both pass there) when the signing scripts change"
+)
+# needs_a_tool <test>: prints the reason when both runs of it say so.
+needs_a_tool() {
+    local row name says why
+    for row in "${NEEDS_A_TOOL[@]}"; do
+        IFS='|' read -r name says why <<<"$row"
+        [ "$name" = "$1" ] || continue
+        grep -qF -- "$says" "$WORK/out/$1.bash" && grep -qF -- "$says" "$WORK/out/$1.binary" || return 1
+        printf '%s' "$why"
+        return 0
+    done
+    return 1
+}
+# fail_lines <output file>: its FAIL lines, else its last three lines.
+fail_lines() {
+    local lines
+    lines="$(grep -E '^[[:space:]]*(FAIL|not ok)|(^|[[:space:]])FAIL:' "$1" | cut -c1-300 | head -30 || true)"
+    [ -n "$lines" ] || lines="$(tail -3 "$1" | cut -c1-300)"
+    printf '%s\n' "$lines"
+}
 
 # run_one <test> <bash|binary>: the test's exit code; its output goes to
 # $WORK/out/<test>.<mode>.
@@ -2371,7 +2408,7 @@ for entry in "${EXPECTED_DIFFS[@]}"; do
 done
 
 echo "cli-parity: ${#TESTS[@]} tests (shard $SHARD/$SHARDS), binary $BIN ($want_version)"
-BOTH=() BINARY_ONLY=() FAIL_BOTH=() BASH_ONLY=()
+BOTH=() BINARY_ONLY=() FAIL_BOTH=() BASH_ONLY=() NEED_TOOL=()
 for t in "${TESTS[@]}"; do
     start=$SECONDS
     rb=0; run_one "$t" bash || rb=$?
@@ -2386,15 +2423,23 @@ for t in "${TESTS[@]}"; do
     elif [ "$rr" = 0 ]; then
         BASH_ONLY+=("$t"); echo "  fails bash  $t (bash $rb, binary 0, ${took}s)"
         tail -3 "$WORK/out/$t.bash" | sed 's/^/    bash | /'
+    elif why="$(needs_a_tool "$t")"; then
+        NEED_TOOL+=("$t"); echo "  not run     $t: needs $why"
     else
-        FAIL_BOTH+=("$t"); echo "  fails both  $t (bash $rb, binary $rr, ${took}s)"
-        tail -3 "$WORK/out/$t.bash" | sed 's/^/    bash | /'
+        FAIL_BOTH+=("$t"); echo "  FAILS BOTH  $t (bash $rb, binary $rr, ${took}s)"
+        fail_lines "$WORK/out/$t.bash" | sed 's/^/    bash | /'
+        if ! cmp -s <(fail_lines "$WORK/out/$t.bash") <(fail_lines "$WORK/out/$t.binary"); then
+            fail_lines "$WORK/out/$t.binary" | sed 's/^/    k5   | /'
+        fi
     fi
 done
 
 echo ""
 [ ${#BINARY_ONLY[@]} -eq 0 ] || echo "fail on the binary only: ${BINARY_ONLY[*]}"
-[ ${#FAIL_BOTH[@]} -eq 0 ] || echo "fail on both: ${FAIL_BOTH[*]}"
+[ ${#NEED_TOOL[@]} -eq 0 ] || echo "not run here, each needs something named above: ${NEED_TOOL[*]}"
 [ ${#BASH_ONLY[@]} -eq 0 ] || echo "fail on bash only: ${BASH_ONLY[*]}"
-echo "cli-parity: ${#BOTH[@]} passed on both, ${#BINARY_ONLY[@]} fail on the binary only, ${#FAIL_BOTH[@]} fail on both, ${#BASH_ONLY[@]} fail on bash only ($skipped_bash_only bash-only skipped; shard $SHARD/$SHARDS)"
-[ ${#BINARY_ONLY[@]} -eq 0 ]
+echo "cli-parity: ${#BOTH[@]} passed on both, ${#BINARY_ONLY[@]} fail on the binary only, ${#FAIL_BOTH[@]} fail on both, ${#BASH_ONLY[@]} fail on bash only, ${#NEED_TOOL[@]} not run ($skipped_bash_only bash-only skipped; shard $SHARD/$SHARDS)"
+if [ ${#FAIL_BOTH[@]} -gt 0 ]; then
+    echo "${#FAIL_BOTH[@]} scripts fail on both: look at them: ${FAIL_BOTH[*]}"
+fi
+[ ${#BINARY_ONLY[@]} -eq 0 ] && [ ${#FAIL_BOTH[@]} -eq 0 ]

@@ -3030,6 +3030,15 @@ pub fn dirty_blob_path(job_id: &str) -> std::path::PathBuf {
     compute::compute_dir().join("blobs").join(format!("{job_id}.dirty.tar"))
 }
 
+/// Why a job's source (its git bundle or `--dirty` blob) of `bytes` can't
+/// go to a node on `route`, or `None`: only the relay is capped, at
+/// [`compute::RELAY_MAX_BUNDLE_BYTES`] (exactly the cap passes); the LAN
+/// and a tailnet route never are. The node then fails the job `relay_cap`.
+pub fn source_relay_cap_refusal(route: &str, bytes: u64) -> Option<String> {
+    (route == "relay" && bytes > compute::RELAY_MAX_BUNDLE_BYTES)
+        .then(|| format!("{} MB is over the relay cap of {} MB", bytes >> 20, compute::RELAY_MAX_BUNDLE_BYTES >> 20))
+}
+
 fn on_need(node_id: &str, route: &'static str, n: Need) {
     let node = node_id.to_string();
     std::thread::spawn(move || {
@@ -3103,16 +3112,14 @@ fn on_need(node_id: &str, route: &'static str, n: Need) {
             Ok(v) => v,
             Err(e) => return fail("sync_failed", e),
         };
-        if route == "relay" && bytes > compute::RELAY_MAX_BUNDLE_BYTES {
+        if let Some(over) = source_relay_cap_refusal(route, bytes) {
             if delete_after {
                 let _ = std::fs::remove_file(&path);
             }
             return fail(
                 "relay_cap",
                 format!(
-                    "{} MB is over the relay cap of {} MB; use the LAN, a tailnet route, or give the node fetch access to the remote{}",
-                    bytes >> 20,
-                    compute::RELAY_MAX_BUNDLE_BYTES >> 20,
+                    "{over}; use the LAN, a tailnet route, or give the node fetch access to the remote{}",
                     if n.kind == TransferKind::Bundle {
                         let sibling = plan.with.iter().find(|w| w.commit == n.want && n.want != src.commit);
                         crate::compute_git::relay_hint(sibling.map_or(src.remote_url.as_deref(), |w| w.remote_url.as_deref()))

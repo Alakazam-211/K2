@@ -203,6 +203,27 @@ fn a_cancel_requested_job_the_node_refuses_ends_cancelled() {
     assert_eq!((row.state.as_str(), row.reason.as_deref()), ("queued", Some("parallel_full")));
 }
 
+/// 0.47.5: a job's source crosses the relay up to 100 MB (was 50 MB: a
+/// server's first full bundle of 65 MB failed with `relay_cap`). Exactly
+/// the cap passes; over it the message names both sizes. LAN, tailnet and
+/// loopback routes are never capped. `--dirty` stays at 50 MB.
+#[test]
+fn a_jobs_source_crosses_the_relay_up_to_100_mb() {
+    let mb = 1u64 << 20;
+    assert_eq!(compute::RELAY_MAX_BUNDLE_BYTES, 100 * mb);
+    assert_eq!(compute::MAX_DIRTY_BYTES, 50 * mb, "--dirty keeps its own 50 MB");
+    for ok in [65 * mb, 99 * mb, 100 * mb] {
+        assert_eq!(source_relay_cap_refusal("relay", ok), None, "{} MB over the relay", ok >> 20);
+    }
+    let msg = source_relay_cap_refusal("relay", 101 * mb).expect("101 MB over the relay is refused");
+    assert_eq!(msg, "101 MB is over the relay cap of 100 MB");
+    assert!(source_relay_cap_refusal("relay", 100 * mb + 1).is_some());
+    for route in ["lan", "tailnet", "loopback"] {
+        assert_eq!(source_relay_cap_refusal(route, 101 * mb), None, "{route}");
+        assert_eq!(source_relay_cap_refusal(route, 10 * 1024 * mb), None, "{route}");
+    }
+}
+
 /// G1 (plan-ci-release-on-k2-compute-v1): the release nodes reach
 /// the build Mac only through the relay and the Linux AppImage is 105 MB.
 /// The relay keeps its 100 MB default; `over_relay` lifts it to the

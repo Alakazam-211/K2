@@ -257,7 +257,15 @@ pub const DEFAULT_MEM_BYTES: u64 = 4 << 30;
 /// Per-job log cap (§11.3).
 pub const LOG_CAP_BYTES: u64 = 200 << 20;
 /// Relay-path caps (§12.4, CN17). LAN and tailnet aren't capped by us.
-pub const RELAY_MAX_BUNDLE_BYTES: u64 = 50 << 20;
+/// A job's source over the relay (a git bundle or its `--dirty` blob):
+/// 100 MB since 0.47.5 (50 MB before). A server's first sync of a repo is
+/// a full bundle (0.46.20 keys mirrors per server and workspace), and a
+/// 65 MB one failed with `relay_cap`; the relay already carries artifacts
+/// of 100 MB, and 500 MB with `--over-relay`.
+pub const RELAY_MAX_BUNDLE_BYTES: u64 = 100 << 20;
+/// `--dirty`: the uncommitted changes the daemon packs at submit. A
+/// working tree's own edits, not history, so it stays at 50 MB (under the
+/// relay cap above either way).
 pub const MAX_DIRTY_BYTES: u64 = 50 << 20;
 
 /// Stable error codes the CLI turns into exit 3 with teaching text.

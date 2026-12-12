@@ -40670,7 +40670,7 @@ k2 compute git-access — let compute jobs read private GitHub repos
         [--nodes all|<node>[,<node>…]] [--shared] [--workspace WS]
         let the workspace's jobs read these repos. Grant the job's own repo
         too when it's a private GitHub repo: the node then fetches it
-        itself, so the 50 MB relay cap no longer applies. --nodes all (the
+        itself, so the 100 MB relay cap no longer applies. --nodes all (the
         default) is every node this server owns, now and enrolled later
         (k2 compute nodes lists them; a node another server shares with you
         says "shared by …"). Such a node needs its name and --shared: the
@@ -79865,7 +79865,7 @@ GIT ACCESS (0.46.9)
   k2 compute git-access   the private GitHub repos your jobs may read.
   With a grant, plain git clone/fetch of https://github.com/<o>/<r> in
   a job just works (ssh URLs to github.com too). Grant your own repo
-  too: the node then fetches it itself, so no 50 MB relay cap. Tokens
+  too: the node then fetches it itself, so no 100 MB relay cap. Tokens
   are read-only and short-lived (1 hour with a GitHub App), handed to
   git by its credential helper on Linux nodes with the job wall (on a
   Mac only the node's fetch of your source uses them). Not in your

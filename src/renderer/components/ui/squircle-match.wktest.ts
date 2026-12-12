@@ -21,6 +21,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { compile } from 'tailwindcss'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { SQUIRCLE_MATCH } from '../../../../scripts/squircle-svg.mjs'
+import { ZEN_STYLE_SHIELD } from '../../lib/zen/zen-style-shield'
 import { PresenceChip, PresenceMoreChip } from '../Presence/PresenceChip'
 import { MONITOR_CSS } from '../LiveView/timeline/monitorCss'
 import { SessionAvatar } from '../SessionsPane/SessionRow'
@@ -52,15 +53,13 @@ function percentSubjects(): string[] {
   const out: string[] = []
   for (const m of MATCH_CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
     if (!/var\(--corner-match\) \* 50%/.test(m[2]) || /::(before|after)/.test(m[1])) continue
-    const body = m[1].trim().replace(/\s+/g, ' ').replace('html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] ', '').replace(EXCLUDE, '').trim()
-    const list = body.startsWith(':is(') ? body.slice(4, -1) : body
     let depth = 0
     let cur = ''
-    for (const ch of `${list},`) {
+    for (const ch of `${m[1].trim().replace(/\s+/g, ' ')},`) {
       if (ch === '(' || ch === '[') depth++
       else if (ch === ')' || ch === ']') depth--
       if (ch === ',' && depth === 0) {
-        out.push(cur.trim())
+        out.push(cur.trim().replace(/^html\S* (?:body )?/, '').replace(EXCLUDE, ''))
         cur = ''
       } else cur += ch
     }
@@ -290,6 +289,68 @@ describe('matched corners in WebKit', () => {
     for (const [id, one] of TWO_LINES) {
       expect([id, b[id].h > b[one].h + 10]).toEqual([id, true])
       expect([id, b[id].r]).toEqual([id, b[one].r])
+    }
+  })
+
+  // What the exclusion protects. Each place holds the same controls, pictures,
+  // fields, buttons and Thread as the page beside it.
+  it('guard: a Garden, the terminal, the editors and the PDF layers keep every corner, and so does a Thread in a Garden', async () => {
+    const places: Record<string, Record<string, string>> = { garden: { 'data-zen-root': '' }, terminal: { class: 'xterm' }, editor: { class: 'cm-editor' }, 'PDF text': { class: 'textLayer' }, 'PDF notes': { class: 'annotationLayer' } }
+    const other = await browser.newPage({ viewport: { width: 900, height: 1600 } })
+    try {
+      const fields = renderToStaticMarkup(
+        box(
+          {},
+          h('input', { key: 1, className: 'border rounded-[var(--radius-field)] px-2 py-1' }),
+          h('input', { key: 2, className: 'border h-7 px-2' }),
+          h('span', { key: 3, className: 'h-5 px-2 rounded-[var(--radius-pill)]' }, '12'),
+          h('label', { key: 4, 'data-k2-search': '', className: 'border' }, h('input', { key: 1 })),
+          h('span', { key: 5, className: 'k2-tag' }, 'Beta'),
+          h('button', { key: 6, className: 'k2-switch' }, h('span', { className: 'k2-switch-knob' })),
+        ),
+      )
+      const all = `${markup}${fields}`.replace(/ id="[^"]*"/g, '')
+      await other.setContent(
+        `<!doctype html><html data-style="glass" data-palette="obsidian" data-scheme="dark" data-squircle="fallback"><head><meta charset="utf-8"><style>${css}</style></head><body style="margin:0"><div data-place="app">${all}</div></body></html>`,
+      )
+      const rows = await other.evaluate(
+        ({ where, shield }) => {
+          const app = document.querySelector('[data-place="app"]') as HTMLElement
+          for (const [name, attrs] of Object.entries(where)) {
+            const d = document.createElement('div')
+            d.setAttribute('data-place', name)
+            for (const [k, v] of Object.entries(attrs)) d.setAttribute(k, v)
+            if (name === 'garden') {
+              d.style.setProperty('--zen-radius', '18px')
+              for (const [k, v] of Object.entries(shield)) d.style.setProperty(k, v)
+            }
+            d.innerHTML = app.innerHTML
+            // Thread view's floating objects sit in none of these places (their
+            // corner, --k2-float-radius, is worked out once, at the page's root).
+            for (const e of d.querySelectorAll('[data-k2-float]')) e.remove()
+            document.body.appendChild(d)
+          }
+          const read = (): string[][] =>
+            Array.from(document.querySelectorAll('[data-place] *'), (e) => {
+              const c = getComputedStyle(e)
+              return [e.closest('[data-place]')?.getAttribute('data-place') ?? '', `${e.tagName} ${e.className} ${Array.from(e.attributes, (a) => a.name).join(' ')}`, c.borderTopLeftRadius, c.borderBottomRightRadius, getComputedStyle(e, '::after').borderTopLeftRadius]
+            })
+          const before = read()
+          document.documentElement.setAttribute('data-squircle-ready', '')
+          const after = read()
+          return before.map((b, i) => ({ place: b[0], what: b[1], before: b.slice(2).join(), after: after[i].slice(2).join() }))
+        },
+        { where: places, shield: ZEN_STYLE_SHIELD },
+      )
+      const changed = rows.filter((r) => r.before !== r.after)
+      // The app's own do change, so the page isn't simply deaf to the rules.
+      expect(changed.filter((r) => r.place === 'app').length).toBeGreaterThan(60)
+      for (const name of Object.keys(places)) {
+        expect([name, rows.filter((r) => r.place === name).length > 100]).toEqual([name, true])
+        expect(changed.filter((r) => r.place === name)).toEqual([])
+      }
+    } finally {
+      await other.close()
     }
   })
 })

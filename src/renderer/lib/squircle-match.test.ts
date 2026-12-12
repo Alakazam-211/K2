@@ -63,6 +63,48 @@ const decls = (body: string): Map<string, string> => new Map(body.split(';').map
 const generatedBlock = (selector: string): Map<string, string> => decls(rulesOf(generated).find((r) => r.selector === selector)?.body ?? '')
 // A declared property is no rule: it draws nothing.
 const matchRules = rulesOf(css.replace(/@supports[^{]*\{/g, '')).filter((r) => !r.selector.startsWith('@property'))
+/** One selector as its start and what it names: `html[…] ` (with the marks that
+ *  keep its weight), then the subject, without the exclusion. */
+const START = /^html\[data-style="glass"\]\[data-squircle="fallback"\](?:\[data-squircle-ready\])+(?: body)? /
+const subjectOf = (one: string): string => one.replace(START, '').replace(EXCLUDE, '')
+/** Where a selector's last part starts. */
+function lastPart(one: string): string {
+  let depth = 0
+  let at = 0
+  for (let i = 0; i < one.length; i++) {
+    if ('(['.includes(one[i])) depth++
+    else if (')]'.includes(one[i])) depth--
+    else if (depth === 0 && ' >+~'.includes(one[i])) at = i + 1
+  }
+  return one.slice(at)
+}
+/** A class as a stylesheet writes it: h-3.5 is .h-3\.5. */
+const cls = (name: string): string => `.${name.replace(/[^\w-]/g, (c) => `\\${c}`)}`
+/** [attributes and classes, element names]: what a selector weighs. */
+function weight(sel: string): [number, number] {
+  let b = 0
+  let c = 0
+  let s = sel
+  for (let m = /:(is|not|has|where)\(/.exec(s); m; m = /:(is|not|has|where)\(/.exec(s)) {
+    let i = m.index + m[0].length
+    for (let depth = 1; depth > 0; i++) depth += '(['.includes(s[i]) ? 1 : ')]'.includes(s[i]) ? -1 : 0
+    if (m[1] !== 'where') {
+      const [x, y] = selectorsOf(s.slice(m.index + m[0].length, i - 1)).map(weight).sort((p, q) => q[0] - p[0] || q[1] - p[1])[0]
+      b += x
+      c += y
+    }
+    s = `${s.slice(0, m.index)}!${s.slice(i)}`
+  }
+  const take = (re: RegExp): number => {
+    const n = s.match(re)?.length ?? 0
+    s = s.replace(re, '!')
+    return n
+  }
+  b += take(/\[[^\]]*\]/g)
+  c += take(/::[a-z-]+/g)
+  b += take(/:[a-z-]+/g) + take(/\.(?:\\.|[\w-])+/g)
+  return [b, c + take(/[a-z][\w-]*/gi)]
+}
 
 /** A px value, with nested calc(), var() and min(). */
 function px(expr: string, vars: Map<string, string>, depth = 0): number {
@@ -161,17 +203,28 @@ describe('the corner roles', () => {
 // ── Where it applies ─────────────────────────────────────────────────────
 
 describe('where it applies', () => {
-  it('guard: every rule needs Glass, the fallback and ready, and stops at Gardens, terminals, editors and PDF layers', () => {
+  it('guard: every rule needs Glass, the fallback and ready, and what it draws stops at Gardens, terminals, editors and PDF layers', () => {
     expect(matchRules.length).toBeGreaterThan(8)
     for (const r of matchRules) {
+      const heightOnly = [...decls(r.body).keys()].join() === '--k2-match-h'
       for (const s of selectorsOf(r.selector)) {
-        expect([s, s.startsWith(`${ROOT} `)]).toEqual([s, true])
-        expect([s, s.includes(EXCLUDE)]).toEqual([s, true])
+        expect([s, START.test(s)]).toEqual([s, true])
+        // The height variable draws nothing: only the rules that read it need to stop.
+        expect([s, s.includes(EXCLUDE)]).toEqual([s, !heightOnly])
       }
     }
     for (const r of rulesOf(generated).filter((x) => x.selector.includes('data-squircle'))) expect([ROOT_BLOCK, KEEP_BLOCK]).toContain(r.selector)
     // Imported after the native rules, and only there.
     expect(read('src/renderer/globals.css')).toContain('@import "./corners-squircle-match.css";')
+  })
+
+  it('guard: nothing outside this file reads --k2-match-h, so setting it inside a Garden or an editor draws nothing', () => {
+    const walk = (dir: string): string[] =>
+      readdirSync(join(repo, dir), { withFileTypes: true }).flatMap((e) =>
+        e.isDirectory() ? (/^(node_modules|public|zen-lib)$/.test(e.name) ? [] : walk(`${dir}/${e.name}`)) : /\.(css|tsx?)$/.test(e.name) && !/\.(test|wktest)\./.test(e.name) ? [`${dir}/${e.name}`] : [],
+      )
+    const readers = [...walk('src/renderer'), ...walk('styles')].filter((f) => strip(read(f)).includes('var(--k2-match-h'))
+    expect(readers).toEqual([FILE])
   })
 
   it('guard: plain radii only: no mask, clip, filter, blur, outline, border, shadow or corner-shape', () => {
@@ -193,6 +246,85 @@ describe('where it applies', () => {
         e.isDirectory() ? (e.name === 'node_modules' ? [] : walk(`${dir}/${e.name}`)) : /\.css$/.test(e.name) ? [`${dir}/${e.name}`] : [],
       )
     for (const f of [...walk('src/renderer'), ...walk('styles')]) expect([f, /--sq-|mask-box-image/.test(strip(read(f)))]).toEqual([f, false])
+  })
+})
+
+// ── What it costs ────────────────────────────────────────────────────────
+
+describe('what the rules cost WebKit', () => {
+  // WebKit looks a rule up by the first class, attribute or element name of its
+  // last part. A last part that starts with a list has none, so the rule is
+  // tried on every element in the window, exclusion and all: a long Thread took
+  // half as long again to restyle. Inside @scope it took three times as long.
+  it('guard: every rule starts from a class, an attribute or an element name of its own, never from a list', () => {
+    const everywhere: string[] = []
+    for (const r of matchRules) {
+      for (const s of selectorsOf(r.selector)) {
+        const last = lastPart(subjectOf(s))
+        // The one row of a short card has no mark: its exclusion is asked of the card.
+        if (last === ':only-child' && s.includes(`[data-k2-short]${EXCLUDE} > `)) everywhere.push(last)
+        else expect([s, /^(?:[a-z]|\.|\[)/i.test(last)]).toEqual([s, true])
+        // [class…] and [style…] name every element that has one.
+        if (/^\[(?:class|style)\b/.test(last)) everywhere.push(last)
+      }
+    }
+    expect(everywhere).toEqual([
+      '[style*="var(--radius-base) * 0.75"]',
+      '[style*="var(--radius-base) * 0.5"]',
+      '[style*="var(--radius-base) * 0.25"]',
+      '[class*="rounded-[calc(var(--radius-base)*0.25)]"]',
+      ':only-child',
+    ])
+    expect(css).not.toMatch(/@scope|@container|\[class~=/)
+  })
+
+  it('guard: one selector per shape still lets the same rule win where two meet', () => {
+    const find = (subject: string, prop: string): { at: number; w: [number, number] } => {
+      for (const [at, r] of matchRules.entries()) {
+        const one = decls(r.body).has(prop) && selectorsOf(r.selector).find((s) => subjectOf(s) === subject)
+        if (one) return { at, w: weight(one) }
+      }
+      throw new Error(`no ${prop} rule for ${subject}`)
+    }
+    const P = ':is([class*="rounded-[var(--radius-pill)]"], [class*="rounded-[var(--radius-badge)]"], [class*="rounded-[var(--radius-status)]"], .rounded-full):is(button, :not(:empty))'
+    const F = ':is([class*="rounded-[var(--radius-field)]"], button.border, button.bg-\\[var\\(--color-accent\\)\\], button.bg-\\[var\\(--color-accent-fill\\)\\], select):not([data-nav-control], [data-nav-picker])'
+    const H = '--k2-match-h'
+    const R = 'border-radius'
+    /** [property, the rule that wins, the rule that loses] */
+    const meets: [string, string, string][] = [
+      // A field's corner is never more than its role, in the top bar or with a pill's class too.
+      [R, `.h-6${F}`, '[data-top-bar-cluster] > button'],
+      [R, `.h-6${F}`, '[data-top-bar-cluster] > div:not([data-material], [role="dialog"]) > button'],
+      [R, '[data-k2-search]', `.h-9${P}`],
+      // A bordered nav button (Add) is capped at its role, though it is a pill.
+      [R, '[data-nav-control][data-frost-shape="pill"].border', '[data-nav-control][data-frost-shape="pill"]'],
+      // A pill outweighs the round controls and the shared Button.
+      [R, 'button[data-nav-picker]', '[data-nav-control][data-frost-shape="round"]'],
+      [R, '[data-top-bar-cluster] > button', '[data-k2-button="sm"]:not([data-nav-control], [class*=" h-"])'],
+      // A height: the place's, over the class's; the bar's, over the nav's; a nav control's, over a float's or a search field's.
+      [H, '[data-nav-control]', '.h-8'],
+      [H, '[data-top-bar-cluster] > button', '[data-nav-control]'],
+      [H, '[data-top-bar-cluster] > button', '[data-page-tab]'],
+      [H, '[data-chrome="bar"]:has(.top-bar-merge) button[data-nav-picker]', '[data-top-bar-cluster] > button'],
+      [H, '[data-nav-control]', '[data-k2-float]:not([data-k2-float="name"])'],
+      [H, '[data-nav-control]', '[data-k2-search]'],
+      [H, '[data-k2-button="md"].min-h-8:not([data-nav-control], [class*=" h-"])', '[data-k2-button="md"]:not([data-nav-control], [class*=" h-"])'],
+      [H, '[data-thread-view-identity]:not([data-compact]) > [data-k2-float="name"]:has(> span + span)', '[data-thread-view-identity]:not([data-compact]) > [data-k2-float="name"]'],
+    ]
+    for (const [prop, winner, loser] of meets) {
+      const a = find(winner, prop)
+      const b = find(loser, prop)
+      const ahead = a.w[0] - b.w[0] || a.w[1] - b.w[1] || a.at - b.at
+      expect([prop, winner, a.w, loser, b.w, ahead > 0]).toEqual([prop, winner, a.w, loser, b.w, true])
+    }
+    // The true curve on a large picture still wins over every picture's matched corner.
+    const curve = rulesOf(strip(read('src/renderer/corners-true-curve.css')).replace(/@supports[^{]*\{/g, '')).find((r) => /border-radius: calc\(var\(--corner-match\) \* 45%\)/.test(r.body))
+    const [cb, cc] = weight(curve?.selector ?? '')
+    const pictures = matchRules.find((r) => r.selector.includes('[data-k2-avatar]'))
+    for (const one of selectorsOf(pictures?.selector ?? '')) {
+      const [b, c] = weight(one)
+      expect([one, cb > b || (cb === b && cc >= c)]).toEqual([one, true])
+    }
   })
 })
 
@@ -255,7 +387,7 @@ describe('fully round shapes', () => {
     // By class, a dot and a badge read the same roles; only the badge holds
     // anything, so every rule for those roles leaves an empty element alone
     // (but not an empty button: a colour swatch is a control).
-    const SWATCH = '[data-k2-chamfer="chip"][class~="h-5"][class*="rounded-[var(--radius-pill)]"]:empty'
+    const SWATCH = '[data-k2-chamfer="chip"].h-5[class*="rounded-[var(--radius-pill)]"]:empty'
     const byRole = matchRules.filter((r) => /border-radius/.test(r.body) && /radius-(badge|status|pill)\)/.test(r.selector) && !r.selector.includes(SWATCH))
     // The one exception: a 20px colour swatch, which Terminal cuts as a chip. Windows draws it so too.
     expect(body(SWATCH)).toBe('border-radius: calc(var(--corner-match) * var(--k2-match-h) / 2);')
@@ -265,7 +397,7 @@ describe('fully round shapes', () => {
       for (const role of ['badge', 'status', 'pill']) expect([role, r.selector.includes(`[class*="rounded-[var(--radius-${role})]"]`)]).toEqual([role, true])
       expect(r.selector).toMatch(/\):is\(button, :not\(:empty\)\)/)
     }
-    expect(css).toContain('[class~="h-[14px]"]')
+    expect(css).toContain(`${cls('h-[14px]')}:is(`)
   })
 
   it('guard: every corner that reads radius.base, or a role less an inset, takes the share too', () => {
@@ -338,20 +470,20 @@ describe('fully round shapes', () => {
     expect(read('src/renderer/components/Thread/ThreadReplyBar.tsx')).toMatch(/\{ min-height: var\(--k2-jump-h\);/)
     expect(body('[data-thread-reply-bar]')).toContain('--k2-match-h: var(--k2-jump-h)')
     expect(read('src/renderer/components/Zen/widgets/ZenActivityDrawer.tsx')).toMatch(/const ZEN_DRAWER_STOP_H_PX = 20\b/)
-    expect(body('[data-zen-drawer-stop], [data-notice-label]')).toContain('--k2-match-h: 20px')
+    expect(body('[data-zen-drawer-stop]')).toContain('--k2-match-h: 20px')
     expect(read('src/renderer/components/Thread/ThreadSystemNotice.tsx')).toMatch(/\[data-notice-label\] \{[^;]*;[^;]*;[^;]*;[^;]*; padding: 1px 8px 1px 4px;[^}]*line-height: 16px;[^}]*border: 1px solid/)
     expect(body('[data-reply-cancel]')).toBe('border-radius: calc(var(--corner-match) * 50%) !important;')
     expect(body('[data-group-count]')).toContain('--k2-match-h: calc(1lh + 2px)')
   })
 
   it("guard: the nav's pickers are pills at every Corners setting: the rule that caps a bordered button at its role leaves them out", () => {
-    const capped = matchRules.filter((r) => r.selector.includes('button[class~="border"]'))
+    const capped = matchRules.filter((r) => r.selector.includes('button.border'))
     expect(capped).toHaveLength(1)
     expect(capped[0].body).toContain('min(var(--radius-field),')
     expect(capped[0].selector).toContain(':not([data-nav-control], [data-nav-picker])')
     expect(read('src/renderer/components/TopBar/ServerSwitcher.tsx')).toMatch(/data-frost-shape="pill"\s+data-nav-picker=""/)
     // Its neighbour the bordered nav button (Add) is square at 0, as in Round: it has the field role's corner.
-    expect(body('[data-nav-control][data-frost-shape="pill"][class~="border"]')).toBe('border-radius: min(var(--radius-field), calc(var(--corner-match) * var(--k2-match-h) / 2));')
+    expect(body('[data-nav-control][data-frost-shape="pill"].border')).toBe('border-radius: min(var(--radius-field), calc(var(--corner-match) * var(--k2-match-h) / 2));')
   })
 
   it("guard: the sessions' round buttons and their count follow; their dots have no rule", () => {
@@ -434,8 +566,8 @@ describe('fully round shapes', () => {
     const glass = read('styles/glass/overrides.css')
     expect(glass).toMatch(/:is\(\[data-top-bar-cluster\], \[data-page-tabs\]\)[^{]*\{[^}]*padding: 3px;/)
     expect(glass).toMatch(/\[data-top-bar-cluster\] > button,[^{]*\{\s*height: 24px;/)
-    expect(matchRules.filter((r) => r.body.includes('--k2-match-h: 31px')).map((r) => r.selector)).toEqual([`${ROOT} [data-top-bar-cluster]${EXCLUDE}`])
-    expect(matchRules.filter((r) => r.body.includes('var(--k2-topbar-height)')).map((r) => r.selector)).toEqual([`${ROOT} [data-chrome="bar"] button[data-nav-picker]${EXCLUDE}`])
+    expect(matchRules.filter((r) => r.body.includes('--k2-match-h: 31px')).map((r) => r.selector)).toEqual([`${ROOT} [data-top-bar-cluster]`])
+    expect(matchRules.filter((r) => r.body.includes('var(--k2-topbar-height)')).map((r) => r.selector)).toEqual([`${ROOT} [data-chrome="bar"] button[data-nav-picker]`])
   })
 
   it('guard: a Button with an icon and no words goes by the icon, which every one of them names', () => {
@@ -451,7 +583,7 @@ describe('fully round shapes', () => {
     for (const [f, n] of Object.entries(SAID)) expect([f, read(`src/renderer/components/${f}`).match(/\biconPx=\{(?:1[24]|trigger \? triggerIconPx : 14)\}/g)?.length]).toEqual([f, n])
     // Half the padding, over the size's own: Show and Undo on a drawing's change.
     expect(read('src/renderer/components/FileViewerPane/dxf/CadChangeLayer.tsx').match(/!px-2 !py-0\.5"/g)).toHaveLength(2)
-    expect(body('[data-k2-button][class~="!py-0.5"]')).toContain('--k2-match-h: calc(1lh + var(--spacing) + 2px)')
+    expect(body(`[data-k2-button]${cls('!py-0.5')}`)).toContain('--k2-match-h: calc(1lh + var(--spacing) + 2px)')
   })
 
   it('guard: the shared Button follows its own line height and padding, only where lh works', () => {
@@ -464,12 +596,12 @@ describe('fully round shapes', () => {
     // Its class list always starts with k2-focus, so [class^=...] can never match.
     expect(button).toMatch(/className=\{cx\([\s\S]{0,260}'k2-focus /)
     expect(css).not.toContain('[class^="h-"]')
-    for (const h of ['h-7', 'h-8', 'h-9', 'h-[30px]', 'h-[34px]', 'min-h-8']) expect([h, css.includes(`[class~="${h}"]`)]).toEqual([h, true])
+    for (const h of ['h-7', 'h-8', 'h-9', 'h-[30px]', 'h-[34px]', 'min-h-8']) expect([h, css.includes(cls(h))]).toEqual([h, true])
     const pads: Record<string, [string, string]> = { sm: ['py-1', '2'], md: ['py-1.5', '3'] }
     for (const [size, [py, spacing]] of Object.entries(pads)) {
       expect([size, new RegExp(`${size}: '[^']*\\b${py.replace('.', '\\.')}'`).test(button)]).toEqual([size, true])
       expect(body(`[data-k2-button="${size}"]`)).toContain(`--k2-match-h: calc(1lh + var(--spacing) * ${spacing} + 2px)`)
-      expect(body(`[data-k2-button="${size}"][class~="min-h-8"]`)).toContain(`max(calc(1lh + var(--spacing) * ${spacing} + 2px), calc(var(--spacing) * 8))`)
+      expect(body(`[data-k2-button="${size}"]${cls('min-h-8')}`)).toContain(`max(calc(1lh + var(--spacing) * ${spacing} + 2px), calc(var(--spacing) * 8))`)
     }
   })
 })

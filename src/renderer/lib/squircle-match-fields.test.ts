@@ -48,7 +48,9 @@ describe('one-line controls take the matched corner of their own height', () => 
     expect(input).toMatch(/'type-control px-2 py-1 outline-none'/)
     const heights: Record<string, string> = { 'py-0': '1lh + 2px', 'py-0.5': '1lh + var(--spacing) + 2px', 'py-1': '1lh + var(--spacing) * 2 + 2px', 'py-1.5': '1lh + var(--spacing) * 3 + 2px', 'py-2': '1lh + var(--spacing) * 4 + 2px' }
     for (const [pad, h] of Object.entries(heights)) {
-      const own = having(`[class~="${pad}"]`).filter((r) => r.selector.includes(' input:not('))
+      // .py-1, and not .py-1\.5.
+      const token = `.${pad.replace('.', '\\.')}`
+      const own = rules.filter((r) => r.selector.includes(' input:not(') && r.selector.split(token).slice(1).some((rest) => !/^[\\\w-]/.test(rest)))
       expect([pad, own.some((r) => r.body.includes(`--k2-match-h: calc(${h})`))]).toEqual([pad, true])
       expect([pad, own.some((r) => r.body.includes(`border-radius: min(var(--radius-field), ${FORMULA})`))]).toEqual([pad, true])
     }
@@ -70,7 +72,7 @@ describe('one-line controls take the matched corner of their own height', () => 
     expect(bodies('.k2-segmented')).toContain('font-size: var(--type-sm)')
     expect(bodies('.ed-modes.k2-segmented')).toContain('font-size: 12.5px')
     for (const n of ['.k2-segment,', '.k2-segment-thumb']) expect([n, bodies(n).includes('--k2-match-h: calc(1lh + 4px)')]).toEqual([n, true])
-    for (const n of ['.k2-segmented', '.k2-segment,', '.k2-segment-thumb']) expect([n, bodies(n).includes(`border-radius: ${FORMULA}`)]).toEqual([n, true])
+    for (const n of ['.k2-segmented', '.k2-segment:not(', '.k2-segment-thumb:not(']) expect([n, bodies(n).includes(`border-radius: ${FORMULA}`)]).toEqual([n, true])
   })
 
   it('guard: a tag, from its tight line', () => {

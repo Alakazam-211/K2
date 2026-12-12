@@ -107,6 +107,25 @@
 #   added later from the same tag (scripts/release-add-deferred.sh), then
 #   marked done in the file. Every other version needs every leg.
 #
+# Held release, "build now, publish later" (K2_RELEASE_HOLD=1, 0.47.5):
+#   everything is built, signed (Developer ID, notarization, the update keys),
+#   uploaded and tagged as usual, and the GitHub release v<version> is
+#   created as a normal published release, never Latest, so every asset has
+#   its public URL (a successor note can point at the disk image). What makes
+#   the release visible to people and installs is held and left as it is:
+#   the R2 web publish (8.6: the web client is built, not uploaded; a copy is
+#   kept), GitHub's Latest (9, 9.5), the k2-feed tag (10.65, brand k2) and
+#   K5's feeds (10.8, brand k5: dl.k5.dev's files and pointers, the k5-feed
+#   tag, release-complete.json). Step 10 reads the manifests at the tag. The
+#   run ends with a record in ~/k2-release-audit/<version>/hold (hold.json:
+#   every asset's sha256, the manifests, the web client) and the command
+#   that does exactly the held steps later, with no new signing:
+#     bash scripts/release-promote.sh <version> [--dry-run]
+#   It refuses when the release's assets are not the held ones. A resume of
+#   a held run must say K2_RELEASE_HOLD=1 (or =0: publish everything);
+#   refused with deferred legs. scripts/lib/release-hold.sh,
+#   docs/release/hold-and-promote.md.
+#
 # The successor block (optional, default absent): K2_SUCCESSOR_JSON=<file>
 #   adds a signed `successor` block to latest.json and daemon-latest.json
 #   (K5 ships as a new app). Checked at Step 1.52, approved as
@@ -518,6 +537,12 @@ k2_deferred_banner
 if [ -n "$K2RX_DEFERRED" ]; then
     GH_LATEST_FLAG=(--latest=false)
 fi
+# ── Held release (K2_RELEASE_HOLD=1; scripts/lib/release-hold.sh) ──
+# Last to touch GH_LATEST_FLAG: a held release is never Latest; promote
+# makes it Latest later only if this run would have (K2RH_LATEST_INTENT).
+# shellcheck source=scripts/lib/release-hold.sh
+source "$PROJECT_DIR/scripts/lib/release-hold.sh"
+k2rh_init || exit 1
 # shellcheck source=scripts/require-mail-oauth-build-env.sh
 source "$PROJECT_DIR/scripts/require-mail-oauth-build-env.sh"
 # Shared build step (also sources macos-daemon-helper-app.sh).
@@ -2976,6 +3001,9 @@ if k2rl_skip_web; then
     else
         echo "Step 8.6: skipped (K2_SKIP_WEB_PUBLISH=1): R2 is left as it is."
     fi
+elif k2rh_on; then
+    # Held (K2_RELEASE_HOLD=1): built and kept, not uploaded; promote uploads it.
+    k2rh_web_hold
 else
 echo "Step 8.6: Publishing web SPA bundle to R2 (app/${VERSION}/)..."
 WEB_PUBLISH_ARGS=("$VERSION" --skip-if-no-creds)
@@ -3312,7 +3340,7 @@ _rt_end 8.9:push-tag
 k2dry_step 9 "GitHub release"
 _rt_step 9 "GitHub release (gh release create)"
 if k2dry_on; then
-    k2dry_would "gh release create $TAG <the ${#ASSETS[@]} assets listed above> --repo $RELEASE_REPO --title $TAG --notes-file <release-notes.md in the run dir>${GH_LATEST_FLAG[*]+ ${GH_LATEST_FLAG[*]}} (a LIVE release, brand $RELEASE_BRAND_ID)"
+    k2dry_would "gh release create $TAG <the ${#ASSETS[@]} assets listed above> --repo $RELEASE_REPO --title $TAG --notes-file <release-notes.md in the run dir>${GH_LATEST_FLAG[*]+ ${GH_LATEST_FLAG[*]}} (a LIVE release, brand $RELEASE_BRAND_ID$(k2rh_on && echo '; HELD: never Latest, nothing points at it'))"
 else
 gh release create "$TAG" "${ASSETS[@]}" \
     --repo "$RELEASE_REPO" \
@@ -3445,6 +3473,13 @@ _rt_step 10 "Updater manifests"
 echo ""
 echo "Step 10: Verifying updater endpoints serve valid v${VERSION} JSON..."
 VERIFY_BASE="https://github.com/${RELEASE_REPO}/releases/latest/download"
+# A release that isn't Latest (another brand's, a maintenance line, a
+# deferred leg, a held run) is read at its tag: releases/latest names
+# another release, whose manifests can never name this version.
+if [ "${#GH_LATEST_FLAG[@]}" -gt 0 ]; then
+    VERIFY_BASE="https://github.com/${RELEASE_REPO}/releases/download/${TAG}"
+    echo "  (${TAG} is not Latest: its manifests are read at the tag)"
+fi
 VERIFY_FAILED=""
 verify_manifest() {
     local label="$1" url="$2" ok="" body=""
@@ -3746,7 +3781,9 @@ if k2dry_on; then
         && cp "$PROJECT_DIR/scripts/install-daemon.sh" "$_feed_dry/install-daemon.sh" \
         && cp "$PROJECT_DIR/scripts/provision-k2-server.sh" "$_feed_dry/provision-k2-server.sh"
     if bash "$PROJECT_DIR/scripts/k2-feed.sh" local "$_feed_dry" "$VERSION"; then
-        if [ "$RELEASE_BRAND_ID" = k2 ]; then
+        if k2rh_on; then
+            [ "$RELEASE_BRAND_ID" != k2 ] || k2rh_held "the K2 update feed: k2-feed is not moved to ${VERSION}"
+        elif [ "$RELEASE_BRAND_ID" = k2 ]; then
             k2dry_would "bash scripts/k2-feed.sh publish ${VERSION} --repo ${RELEASE_REPO} --installer scripts/install-daemon.sh --provision scripts/provision-k2-server.sh (latest.json, daemon-latest.json, SHA256SUMS, install-daemon.sh and provision-k2-server.sh onto k2-feed)"
         fi
     else
@@ -3766,6 +3803,13 @@ else
         # A feed never moves to a version with a deferred leg: its manifests
         # lack those platforms' entries (Kessel Steward 12-09).
         echo "  ⚠ k2-feed NOT moved: ${VERSION} has deferred legs (${K2RX_DEFERRED}); it moves once every leg is done."
+    elif k2rh_on; then
+        # Held: no k2-feed call at all (another brand's would change nothing).
+        if [ "$RELEASE_BRAND_ID" = k2 ]; then
+            k2rh_held "the K2 update feed: k2-feed is not moved to ${VERSION}"
+        else
+            echo "  (k2-feed is K2's feed, not brand ${RELEASE_BRAND_ID}'s: nothing to hold)"
+        fi
     elif ! bash "$PROJECT_DIR/scripts/k2-feed.sh" publish "${VERSION}" --repo "$RELEASE_REPO" --installer "$PROJECT_DIR/scripts/install-daemon.sh" --provision "$PROJECT_DIR/scripts/provision-k2-server.sh"; then
         K2_FEED_FAILED=1
         echo "  ✗ K2's feed NOT updated: 0.46.20 and later K2 installs don't see ${VERSION} — re-run: bash scripts/k2-feed.sh publish ${VERSION} --installer scripts/install-daemon.sh --provision scripts/provision-k2-server.sh" >&2
@@ -3787,6 +3831,16 @@ else
     _rt_end 10.65:latest "${K2_LATEST_FAILED:+fail}"
 fi
 
+# What isn't green after Steps 10–10.65 (space-separated): Step 10.8 holds
+# release-complete.json on any of it, and a held run records it (promote
+# writes release-complete.json only when it is empty).
+k2_release_not_green() {
+    printf '%s ' ${VERIFY_FAILED:+manifests} ${WIN_PATCH_FAILED:+windows} ${U2_VERIFY_FAILED:+signatures} \
+        ${DAEMON_SIGN_FAILED:+linux-daemons} ${ROOT_HELPER_SIGN_FAILED:+root-helper} ${K2_NODE_SIGN_FAILED:+k2-node} \
+        ${APP_ENGINE_SIGN_FAILED:+app-engine} ${LINUX_SUMS_FAILED:+linux-sums} ${ARCH_PKG_FAILED:+arch} ${ARCH_PKG_PENDING:+arch-pending} \
+        ${K2_LATEST_FAILED:+releases-latest}
+}
+
 # ── Step 10.8: K5's own feeds (brand k5 only) ──
 # dl.k5.dev (every file write-once, then the pointers, every file read back
 # over its public URL), the GitHub fallback tag k5-feed (never Latest), and
@@ -3802,7 +3856,10 @@ if [ "$RELEASE_BRAND_ID" = k5 ]; then
     k2dry_step 10.8 "K5 feeds: dl.k5.dev, the GitHub fallback, release-complete.json"
     _rt_step 10.8 "K5 feeds: dl.k5.dev, the GitHub fallback, release-complete.json"
     echo ""
-    if k2dry_on; then
+    if k2rh_on; then
+        echo "Step 10.8: K5's feeds HELD (K2_RELEASE_HOLD=1)..."
+        k2rh_held "K5's feeds: no file or pointer on dl.k5.dev, the k5-feed tag and release-complete.json are not touched"
+    elif k2dry_on; then
         echo "Step 10.8: [dry] K5's feeds; nothing is uploaded..."
         [ -z "$K2RX_DEFERRED" ] || echo "  ⚠ [dry] ${VERSION} has deferred legs (${K2RX_DEFERRED}): dl uploads the versioned files only and exits 5 (no pointer moves); github and release-complete.json are skipped."
         k2dry_would "bash scripts/k5-feed.sh dl ${VERSION} --repo ${RELEASE_REPO} (every file write-once on dl.k5.dev, then the pointers only once K2's successor note is live and shown, else held; every file read back over its public URL)"
@@ -3832,11 +3889,8 @@ if [ "$RELEASE_BRAND_ID" = k5 ]; then
             bash "$PROJECT_DIR/scripts/k5-feed.sh" github "${VERSION}" --repo "$RELEASE_REPO" || K5_FEEDS_FAILED="${K5_FEEDS_FAILED:+$K5_FEEDS_FAILED, }k5-feed"
         fi
     fi
-    if ! k2dry_on; then
-        _k5_hold="$(printf '%s ' ${VERIFY_FAILED:+manifests} ${WIN_PATCH_FAILED:+windows} ${U2_VERIFY_FAILED:+signatures} \
-            ${DAEMON_SIGN_FAILED:+linux-daemons} ${ROOT_HELPER_SIGN_FAILED:+root-helper} ${K2_NODE_SIGN_FAILED:+k2-node} \
-            ${APP_ENGINE_SIGN_FAILED:+app-engine} ${LINUX_SUMS_FAILED:+linux-sums} ${ARCH_PKG_FAILED:+arch} ${ARCH_PKG_PENDING:+arch-pending} \
-            ${K2_LATEST_FAILED:+releases-latest} ${K5_FEEDS_FAILED:+feeds})"
+    if ! k2dry_on && ! k2rh_on; then
+        _k5_hold="$(k2_release_not_green)${K5_FEEDS_FAILED:+feeds }"
         if [ -n "$K2RX_DEFERRED" ]; then
             # The partner train starts only on a release with every leg.
             echo "  release-complete.json NOT written: ${VERSION} has deferred legs (${K2RX_DEFERRED}); it is written when the last leg is added."
@@ -3854,10 +3908,25 @@ k2dry_step 10.7 "Shadow report / compute audit"
 _rt_step 10.7 "Shadow report / compute audit"
 k2_shadow_report
 
+# ── Step 10.9: the hold record (K2_RELEASE_HOLD=1 only) ──
+# What promote checks the release against, and what it publishes from:
+# scripts/lib/release-hold.sh (k2rh_record).
+if k2rh_on; then
+    k2dry_step 10.9 "Hold record"
+    _rt_step 10.9 "Hold record"
+    if ! k2rh_record "$(k2_release_not_green)"; then
+        K2RH_RECORD_FAILED=1
+        echo "  ✗ the hold record was not written (above)." >&2
+        if k2dry_on; then k2dry_fail "the hold record was not written"; fi
+    fi
+fi
+
 echo ""
 echo "═══════════════════════════════════════════════════"
 if k2dry_on; then
 echo "  Dry release ${TAG} (rehearsal) finished: nothing was published. The summary follows."
+elif k2rh_on; then
+echo "  Release ${TAG} built, signed, notarized and uploaded: HELD, not live (summary below)."
 else
 echo "  Release ${TAG} complete!"
 echo "  https://github.com/${RELEASE_REPO}/releases/tag/${TAG}"
@@ -3882,7 +3951,9 @@ fi
 if [ "$K2RN_INTEL_DEFERRED" = 1 ]; then echo "  ⚠ NO INTEL MAC APP for ${VERSION} (exception file)"; fi
 if [ "$K2RN_LINUX_DEFERRED" = 1 ]; then echo "  ⚠ NO LINUX BUILDS for ${VERSION} (exception file): LINUX DAEMONS NOT SIGNED (none built)"; fi
 if [ -n "$K2RX_DEFERRED" ]; then echo "  ⚠ DEFERRED: ${K2RX_DEFERRED} — run ${K2_DEFERRED_ADD_CMD} to add them"; fi
+# Held (K2_RELEASE_HOLD=1): what is published, what is held, the promote command.
+if k2rh_on; then k2rh_summary; fi
 echo "═══════════════════════════════════════════════════"
 # Dry run: a failed check ends it DRY_EXIT=1 (the EXIT trap prints the summary).
 if k2dry_on && k2dry_failed; then exit 1; fi
-[ -z "$WIN_PATCH_FAILED" ] && [ -z "$U2_VERIFY_FAILED" ] && [ -z "$DAEMON_SIGN_FAILED" ] && [ -z "$ROOT_HELPER_SIGN_FAILED" ] && [ -z "$K2_NODE_SIGN_FAILED" ] && [ -z "$APP_ENGINE_SIGN_FAILED" ] && [ -z "$LINUX_SUMS_FAILED" ] && [ -z "$ARCH_PKG_FAILED" ] && [ -z "$K2_FEED_FAILED" ] && [ -z "$K2_LATEST_FAILED" ] && [ -z "$K5_FEEDS_FAILED" ] || exit 1
+[ -z "$K2RH_RECORD_FAILED" ] && [ -z "$WIN_PATCH_FAILED" ] && [ -z "$U2_VERIFY_FAILED" ] && [ -z "$DAEMON_SIGN_FAILED" ] && [ -z "$ROOT_HELPER_SIGN_FAILED" ] && [ -z "$K2_NODE_SIGN_FAILED" ] && [ -z "$APP_ENGINE_SIGN_FAILED" ] && [ -z "$LINUX_SUMS_FAILED" ] && [ -z "$ARCH_PKG_FAILED" ] && [ -z "$K2_FEED_FAILED" ] && [ -z "$K2_LATEST_FAILED" ] && [ -z "$K5_FEEDS_FAILED" ] || exit 1

@@ -112,7 +112,7 @@ run() {
             k2dry_would() { echo "[dry] would: $*"; }
             k2dry_step() { :; }; k2dry_fail() { echo "dry fail: $*"; }
             _rt_step() { :; }; _rt_start() { :; }; _rt_end() { :; }
-            k2_shadow_tree_check() { :; }
+            k2_shadow_tree_check() { :; }; k2rh_on() { return 1; }
             ASSETS=(K2.app.tar.gz K2.app.tar.gz.sig); NOTES_SRC=/dev/null; K2RX_DEFERRED=""
             LATEST_JSON=/dev/null; DIST_DIR=/nonexistent; K2_RELEASE_TREE_REF=c1c1
             GH_LATEST_FLAG=(); [ "$RELEASE_BRAND_ID" = k2 ] || GH_LATEST_FLAG=(--latest=false)

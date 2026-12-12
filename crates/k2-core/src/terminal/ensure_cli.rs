@@ -18,7 +18,6 @@ use super::login_path;
 #[cfg(unix)]
 use super::path_env;
 use crate::brand::PRODUCT_NAME;
-use crate::product_name;
 
 /// How long the installer may run before its process group is killed.
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(180);

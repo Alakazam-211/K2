@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
-# Intel Mac unsigned build offload to macOS K2 Compute (k2n1-m4, 12 GB cap).
+# Intel Mac unsigned build offload to macOS K2 Compute (opt-in only).
 # Covers:
+#   - the default (K2_INTEL_MAC_BUILD unset = local) submits nothing; compute
+#     without a pinned K2_INTEL_MAC_NODE, or an unknown mode, stops the run
+#   - compute mode pins the node and runs --exclusive; collect refuses a job
+#     whose plan wasn't exclusive or that ran on another node
+#   - collect refuses an archive member with an absolute path, a `..` part,
+#     a link out of the bundle, or a name outside the bundle, before unpacking
 #   - static wiring (Step 1.6c, EXIT cancel, Step 7.2 collect/fallback, no signing keys,
 #     the worker's build-info.json with "oauth": "baked")
 #   - the macOS job's OAuth (the owner, 2026-12-10): a macOS node takes no --secret
@@ -12,9 +18,10 @@
 #   - missing or placeholder values: nothing is submitted (Step 7.2 builds here,
 #     where release.sh's own check fails loudly); never BUILD_OAUTH=placeholder
 #   - Linux (compute-release.sh linux-bins) still sends --secret names only
-#   - collect: signed receipt (fetch + receipt), build-info "oauth": "baked" (its
-#     sha256 in the receipt), the unpacked daemon carries this Mac's values, and
+#   - collect: signed receipt (fetch + receipt + job record), build-info "oauth": "baked"
+#     (its sha256 in the receipt), the unpacked daemon carries this Mac's values, and
 #     tamper/unverified/dirty refusal, cancel, dry-run skip.
+# Node names are neutral fixtures (mac-node-1, mac-node-2, linux-node-1).
 #
 # Run with: bash tests/packaging/release-intel-compute.sh
 set -euo pipefail
@@ -46,7 +53,7 @@ import re, sys
 rel, rmac, worker, ic = [open(p).read() for p in sys.argv[1:5]]
 
 win_start = re.search(r'^k2_windows_bg_start$', rel, re.M).start()
-ic_start = re.search(r'^k2_intel_compute_start$', rel, re.M).start()
+ic_start = re.search(r'^k2_intel_compute_start \|\| exit 1$', rel, re.M).start()
 mac_build = re.search(r'^k2_build_mac_binaries ', rel, re.M).start()
 assert win_start < ic_start < mac_build, (win_start, ic_start, mac_build)
 assert re.search(r'^k2_arch_gate_on_exit\(\) \{.*?k2_intel_compute_cancel \|\| true', rel, re.M | re.S)
@@ -86,16 +93,10 @@ BASE_TREE="$(git -C "$repo" rev-parse "${BASE}^{tree}")"
 BRAND_TREE="$(git -C "$repo" rev-parse "${BASE}:brand/k5")"
 ZONES_SHA="$(VITE_K2_SERVED_ZONES="$ZONES" python3 -I -c 'import hashlib,os; print(hashlib.sha256(os.environ["VITE_K2_SERVED_ZONES"].encode()).hexdigest())')"
 
-# make_art <dir> <daemon bytes> <build-info oauth>: what the node's job keeps
-# (dist-intel-unsigned/: the app archive, build-info.json, SHA256SUMS.txt).
-make_art() {
-    local dir="$1" daemon="$2" oauth="$3" pkg="$1.pkg"
-    local helper="$pkg/K5.app/Contents/Helpers/K5 Daemon.app/Contents/MacOS"
-    mkdir -p "$dir/dist-intel-unsigned" "$pkg/K5.app/Contents/MacOS" "$helper"
-    printf 'k5-intel-bin\n' > "$pkg/K5.app/Contents/MacOS/k2"
-    printf '%s' "$daemon" > "$helper/k2-daemon"
-    COPYFILE_DISABLE=1 tar -czf "$dir/dist-intel-unsigned/K5.app.tar.gz" -C "$pkg" K5.app
-    local sha
+# write_bi <dir> <build-info oauth>: the build-info.json and SHA256SUMS.txt
+# the node's job writes beside <dir>/dist-intel-unsigned/K5.app.tar.gz.
+write_bi() {
+    local dir="$1" oauth="$2" sha
     sha="$(shasum -a 256 "$dir/dist-intel-unsigned/K5.app.tar.gz" | awk '{print $1}')"
     BI_OAUTH="$oauth" BI_ARCHIVE_SHA="$sha" BI_OUT="$dir/dist-intel-unsigned/build-info.json" \
         BI_COMMIT="$BASE" BI_TREE="$BASE_TREE" BI_ZONES_SHA="$ZONES_SHA" python3 -I - <<'PY'
@@ -109,6 +110,17 @@ json.dump({
 }, open(os.environ["BI_OUT"], "w"), indent=2, sort_keys=True)
 PY
     ( cd "$dir/dist-intel-unsigned" && shasum -a 256 K5.app.tar.gz build-info.json > SHA256SUMS.txt )
+}
+# make_art <dir> <daemon bytes> <build-info oauth>: what the node's job keeps
+# (dist-intel-unsigned/: the app archive, build-info.json, SHA256SUMS.txt).
+make_art() {
+    local dir="$1" daemon="$2" oauth="$3" pkg="$1.pkg"
+    local helper="$pkg/K5.app/Contents/Helpers/K5 Daemon.app/Contents/MacOS"
+    mkdir -p "$dir/dist-intel-unsigned" "$pkg/K5.app/Contents/MacOS" "$helper"
+    printf 'k5-intel-bin\n' > "$pkg/K5.app/Contents/MacOS/k2"
+    printf '%s' "$daemon" > "$helper/k2-daemon"
+    COPYFILE_DISABLE=1 tar -czf "$dir/dist-intel-unsigned/K5.app.tar.gz" -C "$pkg" K5.app
+    write_bi "$dir" "$oauth"
 }
 # A daemon that baked this Mac's values (bytes around them, as in a binary).
 make_art "$tmp/art-good" "head${GM_ID}mid${GM_SECRET}tail${MS_ID}end" baked
@@ -146,6 +158,9 @@ case "$1 $2" in
         cp -R "$FAKE_ART/dist-intel-unsigned" "$out/"
         echo '{"files": [{"name": "dist-intel-unsigned/K5.app.tar.gz"}, {"name": "dist-intel-unsigned/build-info.json"}]}'
         exit 0 ;;
+    "compute get")
+        printf '{"job": "j-intel-123", "node": "%s"}\n' "${STUB_NODE-mac-node-1}"
+        exit 0 ;;
     "compute receipt")
         python3 -I - <<'PY'
 import hashlib, json, os
@@ -169,6 +184,7 @@ if dirty:
     src["dirty_sha256"] = dirty
 print(json.dumps({
     "verified": verified,
+    "plan": {"job_id": "j-intel-123", "exclusive": os.environ.get("STUB_NOT_EXCLUSIVE", "0") != "1"},
     "receipt": {"state": "done", "exit": {"code": 0}, "src": src, "artifacts": arts},
 }))
 PY
@@ -196,6 +212,7 @@ run_ic() {
         export K2_SHADOW_COMMIT="$BASE" K2_COMPUTE_WORKSPACE="k2-rel-ws"
         export K2_GMAIL_CLIENT_ID="$GM_ID" K2_GMAIL_CLIENT_SECRET="$GM_SECRET" K2_MICROSOFT_CLIENT_ID="$MS_ID"
         export VITE_K2_SERVED_ZONES="$ZONES" K2_INTEL_COMPUTE_ZONES=env
+        export K2_INTEL_MAC_BUILD="compute" K2_INTEL_MAC_NODE="mac-node-1"
         export K2_BIN="$tmp/stub/k2" K2_LOG="$tmp/k2.log" K2_ARGV_LOG="$tmp/k2.argv.jsonl" K2_PRESET_SEEN="$tmp/preset-seen"
         export FAKE_ART="$tmp/art-good" BASE="$BASE" BASE_TREE="$BASE_TREE"
         if [ $# -gt 0 ]; then export "$@"; fi
@@ -254,7 +271,6 @@ base, base_tree, brand_tree, zones_sha = sys.argv[2:6]
 run_argv = lines[0]
 assert run_argv[:2] == ["compute", "run"], run_argv
 assert "--secret" not in run_argv, "a macOS node takes no --secret: %r" % run_argv
-assert pairs(run_argv, "--os") == ["macos"], run_argv
 assert pairs(run_argv, "--preset") == ["k2-release-intel"], run_argv
 assert pairs(run_argv, "--workspace") == ["k2-rel-ws"], run_argv
 assert pairs(run_argv, "--needs") == ["node@22,bun,cmake@3"], run_argv
@@ -265,11 +281,17 @@ assert f"BUILD_COMMIT={base}" in envs and f"BUILD_TREE={base_tree}" in envs, env
 assert "BUILD_BRAND_DIR=brand/k5" in envs and f"BUILD_BRAND_TREE={brand_tree}" in envs, envs
 assert f"BUILD_SERVED_ZONES_SHA256={zones_sha}" in envs, envs
 assert not any(e.startswith(("BUILD_GMAIL", "BUILD_MICROSOFT", "VITE_", "BUILD_OAUTH")) for e in envs), envs
+# Placement: the pinned node, alone on it; never "any macOS node".
+assert run_argv[2] == "mac-node-1", run_argv
+assert "--os" not in run_argv, run_argv
+assert "--exclusive" in run_argv, run_argv
+assert len(pairs(run_argv, "--why")) == 1 and pairs(run_argv, "--why")[0], run_argv
+# Then wait, fetch, the signed receipt and the job record (which node ran it).
 cmds = [l[:2] for l in lines[1:]]
-assert cmds == [["compute", "wait"], ["compute", "fetch"], ["compute", "receipt"]], cmds
+assert cmds == [["compute", "wait"], ["compute", "fetch"], ["compute", "receipt"], ["compute", "get"]], cmds
 PY
 then
-    pass "macOS: argv has --os macos, --preset, cmake@3, the zones sha256, and no --secret"
+    pass "macOS: argv pins the node with --exclusive (no --os), --preset, cmake@3, the zones sha256, and no --secret"
 else
     fail "macOS submit argv" "$(cat "$tmp/out"); argv=$(head -1 "$tmp/k2.argv.jsonl")"
 fi
@@ -394,7 +416,7 @@ if (
     # shellcheck source=scripts/lib/compute-release.sh
     source "$ROOT/scripts/lib/compute-release.sh"
     k2cr_init 0.47.4 "$BASE" "$tmp/linux-state" "$tmp/linux-files" >/dev/null
-    k2cr_submit L1 k2n7-vin linux-bins x86_64 "rust@1.99.1,cmake@3" -- bash scripts/ci/build-linux-bins.sh x86_64 >/dev/null
+    k2cr_submit L1 linux-node-1 linux-bins x86_64 "rust@1.99.1,cmake@3" -- bash scripts/ci/build-linux-bins.sh x86_64 >/dev/null
 ) > "$tmp/out" 2>&1 \
     && python3 -I - "$tmp/k2.argv.jsonl" <<PY
 import json, sys
@@ -448,6 +470,88 @@ if run_ic 'k2_intel_compute_start; [ -z "$K2_INTEL_COMPUTE_JOB" ]' K2_RELEASE_DR
 else
     fail "dry-run skip" "$(cat "$tmp/out")"
 fi
+
+# 14. Unset K2_INTEL_MAC_BUILD = local: nothing goes to compute.
+if run_ic 'unset K2_INTEL_MAC_BUILD K2_INTEL_MAC_NODE; source "$ROOT/scripts/lib/release-intel-compute.sh"; [ "$K2_INTEL_MAC_BUILD" = local ]; k2_intel_compute_start; [ -z "$K2_INTEL_COMPUTE_JOB" ]' \
+    && [ ! -s "$tmp/k2.log" ] && [ ! -e "$repo/.k2" ]; then
+    pass "default (K2_INTEL_MAC_BUILD unset) is local: no compute submit, no preset written"
+else
+    fail "default local" "$(cat "$tmp/out"); log=$(cat "$tmp/k2.log")"
+fi
+
+# 15. compute without a pinned node, an unknown mode or a flag-shaped node
+#     name stops the run (release.sh: k2_intel_compute_start || exit 1),
+#     submits nothing and writes no preset.
+stops() {
+    local label="$1" want="$2"; shift 2
+    if run_ic 'k2_intel_compute_start' "$@"; then
+        fail "$label should return non-zero" "$(cat "$tmp/out")"
+    elif grep -q -- "$want" "$tmp/out" && [ ! -s "$tmp/k2.log" ] && [ ! -e "$repo/.k2" ]; then
+        pass "$label: refused, nothing submitted"
+    else
+        fail "$label message" "$(cat "$tmp/out"); log=$(cat "$tmp/k2.log")"
+    fi
+}
+stops "K2_INTEL_MAC_BUILD=compute without K2_INTEL_MAC_NODE" "needs K2_INTEL_MAC_NODE" K2_INTEL_MAC_NODE=
+stops "unknown K2_INTEL_MAC_BUILD" "must be local or compute" K2_INTEL_MAC_BUILD=remote
+stops "flag-shaped K2_INTEL_MAC_NODE" "is not a node name" K2_INTEL_MAC_NODE=--os
+stops "K2_INTEL_MAC_NODE with a space" "is not a node name" "K2_INTEL_MAC_NODE=mac-node-1 --os"
+# The checks come before the dry-run skip: a dry run with a bad opt-in stops too.
+stops "dry run, compute without a node" "needs K2_INTEL_MAC_NODE" K2_INTEL_MAC_NODE= K2_RELEASE_DRY=1
+
+# 16. Collect refuses a job that wasn't exclusive or ran on another node.
+refuse "a job whose plan was not exclusive" "plan was not exclusive" STUB_NOT_EXCLUSIVE=1
+refuse "a job that ran on another node" "not the pinned node mac-node-1" STUB_NODE=mac-node-2
+refuse "a job record with no node" "not the pinned node mac-node-1" STUB_NODE=
+
+# 17. Collect refuses archive members outside the bundle. Each archive has a
+#     SHA256SUMS.txt, a build-info.json ("baked") and a signed receipt that
+#     all match it, so only the member check stands between it and the unpack.
+outside="$tmp/outside-target"
+make_bad() {
+    local kind="$1" dir="$tmp/bad-$1"
+    mkdir -p "$dir/dist-intel-unsigned"
+    python3 -I - "$dir/dist-intel-unsigned/K5.app.tar.gz" "$kind" "$outside" <<'PY'
+import io, sys, tarfile
+path, kind, outside = sys.argv[1:4]
+def add_file(tf, name, data=b"x\n"):
+    ti = tarfile.TarInfo(name); ti.size = len(data); tf.addfile(ti, io.BytesIO(data))
+with tarfile.open(path, "w:gz") as tf:
+    add_file(tf, "K5.app/Contents/MacOS/k2")
+    if kind == "abs":
+        add_file(tf, outside + "/planted")
+    elif kind == "dotdot":
+        add_file(tf, "K5.app/../../../../planted")
+    elif kind == "symlink":
+        ti = tarfile.TarInfo("K5.app/Contents/escape"); ti.type = tarfile.SYMTYPE; ti.linkname = "../../../../.."
+        tf.addfile(ti)
+    elif kind == "abslink":
+        ti = tarfile.TarInfo("K5.app/Contents/escape"); ti.type = tarfile.SYMTYPE; ti.linkname = outside
+        tf.addfile(ti)
+    elif kind == "hardlink":
+        ti = tarfile.TarInfo("K5.app/Contents/hard"); ti.type = tarfile.LNKTYPE; ti.linkname = outside + "/planted"
+        tf.addfile(ti)
+    elif kind == "fifo":
+        ti = tarfile.TarInfo("K5.app/Contents/pipe"); ti.type = tarfile.FIFOTYPE
+        tf.addfile(ti)
+    elif kind == "sibling":
+        add_file(tf, "Other.app/Contents/MacOS/k2")
+    else:
+        sys.exit("unknown kind " + kind)
+PY
+    write_bi "$dir" baked
+}
+for kind in abs dotdot symlink abslink hardlink fifo sibling; do
+    rm -rf "$outside"
+    make_bad "$kind"
+    refuse "archive with a $kind member" "archive member refused" FAKE_ART="$tmp/bad-$kind"
+    if grep -q "holds a path outside K5.app" "$tmp/out" && [ ! -e "$outside" ] \
+        && ! grep -q "Unpacked verified" "$tmp/out"; then
+        pass "archive with a $kind member: nothing unpacked, nothing written outside"
+    else
+        fail "archive $kind unpack" "$(cat "$tmp/out")"
+    fi
+done
 
 bash -n "$ROOT/scripts/ci/build-macos-intel-unsigned.sh" && bash -n "$ROOT/scripts/lib/release-intel-compute.sh" \
     && pass "bash -n scripts" || fail "bash -n"

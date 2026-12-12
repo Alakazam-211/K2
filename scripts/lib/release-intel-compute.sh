@@ -1,22 +1,31 @@
 #!/usr/bin/env bash
-# release-intel-compute.sh — offload the unsigned Intel (x86_64-apple-darwin)
-# Mac app build to a macOS K2 Compute node (e.g. k2n1-m4, 12 GB, 7 CPUs) in
+# release-intel-compute.sh — optionally offload the unsigned Intel
+# (x86_64-apple-darwin) Mac app build to one macOS K2 Compute node, in
 # parallel with the Apple Silicon build on the release Mac.
 #
 # Sourced by scripts/release.sh; sets no shell options.
 #
-# Placement: leaves the node unpinned by default (`--os macos --cpus 7 --mem 12G`),
-# which naturally lands on a >=12 GB macOS mini (k2n1-m4) and skips 8 GB M1s;
-# set K2_INTEL_MAC_NODE to pin explicitly, or K2_INTEL_MAC_BUILD=local to build
-# on the release Mac. Runs at Step 1.6c (strictly AFTER Step 0.5 vitest has
-# passed) so it never blocks the vitest gate.
+# Default: K2_INTEL_MAC_BUILD=local. The release Mac cross-builds the Intel
+# app itself at Step 7.2, and no build-time OAuth values leave it.
 #
-# Workspace & brand: as scripts/lib/compute-release.sh:
+# Opt-in: K2_INTEL_MAC_BUILD=compute sends the build to a macOS node, and only
+# under two conditions, else Step 1.6c stops the release with an error:
+#   - the node is pinned by name: K2_INTEL_MAC_NODE=<node> (never "any macOS
+#     node"), and
+#   - the job runs --exclusive (alone on that node while it holds the OAuth
+#     values; needs a grant with --ci). Collect also checks that the job's
+#     plan says exclusive and that it ran on the pinned node, then the signed
+#     receipt, build-info.json and every archive member (below).
+# Runs at Step 1.6c (strictly AFTER Step 0.5 vitest has passed) so it never
+# blocks the vitest gate. The release launcher for a release that offloads
+# sets K2_INTEL_MAC_BUILD=compute and K2_INTEL_MAC_NODE itself.
+#
+# Workspace & brand in compute mode, as scripts/lib/compute-release.sh:
 #   - --workspace "$K2_COMPUTE_WORKSPACE" (so the job runs as that workspace)
 #   - --env "BUILD_BRAND_DIR=<brand/id>" --env "BUILD_BRAND_TREE=<tree>"
 #   - --needs node@22,bun,cmake@3 (aws-lc-sys may want cmake; mise has it)
 #   The job's disk is the workspace grant's (k2 compute grant --max-disk;
-#   `k2 compute run` has no per-job disk flag): 60 GB for pod-leader-4.
+#   `k2 compute run` has no per-job disk flag), e.g. 60 GB.
 #
 # Mail OAuth on a macOS node (the owner, 2026-12-10): the Intel app's daemon
 #   compiles the Gmail/Microsoft OAuth client values in, so the job needs
@@ -53,14 +62,17 @@
 #   builds Intel here. The plan carries only its sha256
 #   (BUILD_SERVED_ZONES_SHA256), which the job checks.
 #
-# Security: NO signing keys go to the mini. The release Mac fetches the unsigned
+# NO signing keys go to the node. The release Mac fetches the unsigned
 # archive via `k2 compute fetch`, verifies its sha256 against BOTH the signed
-# `k2 compute receipt` (verified, commit, tree, clean, exit 0, artifact sha256)
-# AND SHA256SUMS.txt, and performs Developer ID signing, Rosetta launch check,
-# notarization, and DMG packaging locally in Step 7.2. Any submit/fetch/verify
-# error falls back cleanly to the local Intel cross-build on the release Mac.
+# `k2 compute receipt` (verified, commit, tree, clean, exit 0, exclusive plan,
+# artifact sha256) AND SHA256SUMS.txt, checks the job ran on the pinned node,
+# lists the archive and refuses any member with an absolute path, a `..`
+# part, a link leaving the bundle or a name outside the app bundle, then
+# unpacks it and performs Developer ID signing, Rosetta launch check,
+# notarization, and DMG packaging locally in Step 7.2. A submit/fetch/verify
+# error after a valid opt-in falls back to the local Intel cross-build.
 
-K2_INTEL_MAC_BUILD="${K2_INTEL_MAC_BUILD:-compute}"
+K2_INTEL_MAC_BUILD="${K2_INTEL_MAC_BUILD:-local}"
 K2_INTEL_COMPUTE_JOB=""
 K2_INTEL_COMPUTE_COMMIT=""
 K2_INTEL_COMPUTE_TREE=""
@@ -221,7 +233,25 @@ k2_intel_compute_start() {
     K2_INTEL_COMPUTE_TREE=""
     K2_INTEL_COMPUTE_ZONES_SHA=""
     [ "${K2RN_MAC_X64:-0}" = 1 ] || return 0
-    [ "${K2_INTEL_MAC_BUILD:-compute}" = compute ] || return 0
+    case "${K2_INTEL_MAC_BUILD:-local}" in
+        local) return 0 ;;
+        compute) ;;
+        *)
+            echo "ERROR: K2_INTEL_MAC_BUILD must be local or compute (got ${K2_INTEL_MAC_BUILD})." >&2
+            return 1 ;;
+    esac
+    # Compute is an explicit opt-in, and only to one named node: the job
+    # carries the build-time OAuth values.
+    if [ -z "${K2_INTEL_MAC_NODE:-}" ]; then
+        echo "ERROR: K2_INTEL_MAC_BUILD=compute needs K2_INTEL_MAC_NODE=<macOS node>: the Intel build carries the" >&2
+        echo "  OAuth values and goes only to a node named on purpose. Unset K2_INTEL_MAC_BUILD to build Intel on this Mac." >&2
+        return 1
+    fi
+    case "$K2_INTEL_MAC_NODE" in
+        -*|*[!A-Za-z0-9._-]*)
+            echo "ERROR: K2_INTEL_MAC_NODE=${K2_INTEL_MAC_NODE} is not a node name." >&2
+            return 1 ;;
+    esac
     if declare -F k2dry_on >/dev/null 2>&1 && k2dry_on; then
         return 0
     fi
@@ -260,13 +290,12 @@ k2_intel_compute_start() {
     K2_INTEL_COMPUTE_COMMIT="$commit"
     K2_INTEL_COMPUTE_TREE="$(git rev-parse "${commit}^{tree}")"
 
-    local -a args=(compute run)
-    if [ -n "${K2_INTEL_MAC_NODE:-}" ]; then
-        args+=("$K2_INTEL_MAC_NODE")
-    else
-        args+=(--os macos)
-    fi
+    # The pinned node, and alone on it (--exclusive): no other job, its own
+    # workspace's included, shares the node while the OAuth values are in
+    # the build's env.
+    local -a args=(compute run "$K2_INTEL_MAC_NODE")
     args+=(--sha "$commit" --cpus 7 --mem 12G --needs node@22,bun,cmake@3 --detach --json --expect 25m)
+    args+=(--exclusive --why "K2 release build: Intel Mac app, alone on the node while it holds the OAuth values")
     args+=(--artifact 'dist-intel-unsigned/*')
     args+=(--env "BUILD_COMMIT=$commit" --env "BUILD_TREE=$K2_INTEL_COMPUTE_TREE")
     [ -n "${K2_COMPUTE_WORKSPACE:-}" ] && args+=(--workspace "$K2_COMPUTE_WORKSPACE")
@@ -326,7 +355,9 @@ k2_intel_compute_cancel() {
 
 # Wait for the unsigned Intel compute job, fetch via `k2 compute fetch`, verify
 # archive sha256 against BOTH the signed `k2 compute receipt` (verified, commit,
-# tree, clean, exit 0, artifact sha256) AND SHA256SUMS.txt, and unpack into
+# tree, clean, exit 0, exclusive plan, artifact sha256) AND SHA256SUMS.txt,
+# check it ran on the pinned node, check build-info.json and every archive
+# member, and unpack into
 # <app_rel>. Returns 0 on verified unpack; non-zero tells Step 7.2 to fall back
 # to local build.
 k2_intel_compute_collect() {
@@ -350,9 +381,13 @@ k2_intel_compute_collect() {
         return 1
     fi
 
-    local rcpt archive="${K2RN_APP}.tar.gz"
+    local rcpt get archive="${K2RN_APP}.tar.gz"
     if ! rcpt="$(_k2ic_k2 compute receipt "$job" --json 2>/dev/null)"; then
         echo "  ⚠ Could not read signed receipt for Intel compute job ${job}; falling back to local build." >&2
+        return 1
+    fi
+    if ! get="$(_k2ic_k2 compute get "$job" --json 2>/dev/null)"; then
+        echo "  ⚠ Could not read Intel compute job ${job}; falling back to local build." >&2
         return 1
     fi
 
@@ -378,16 +413,26 @@ k2_intel_compute_collect() {
 
     # Verify the signed compute receipt (same invariants as compute_release.py:
     # controller-verified signature, exact commit/tree, clean checkout, done/exit 0,
-    # and matching artifact sha256), then the build-info.json it signs: the
+    # and matching artifact sha256), that the job's plan was exclusive and it
+    # ran on the pinned node, then the build-info.json the receipt signs: the
     # mail OAuth values were baked (as build-linux-bins.sh records it), for
-    # this version, commit, tree and archive, with this Mac's zone list.
-    if ! python3 -I - "$rcpt" "$archive" "$got_sha" "$K2_INTEL_COMPUTE_COMMIT" "$K2_INTEL_COMPUTE_TREE" \
-        "$bi_path" "${VERSION:-}" "${K2_INTEL_COMPUTE_ZONES_SHA:-}" <<'PY'
-import hashlib, json, sys
-raw, archive, want_sha, want_commit, want_tree, bi_path, want_version, want_zones = sys.argv[1:9]
+    # this version, commit, tree and archive, with this Mac's zone list. The
+    # receipt and the job record reach python3 in its env, not its argv.
+    if ! K2IC_RCPT="$rcpt" K2IC_GET="$get" python3 -I - "$archive" "$got_sha" "$K2_INTEL_COMPUTE_COMMIT" "$K2_INTEL_COMPUTE_TREE" \
+        "$bi_path" "${VERSION:-}" "${K2_INTEL_COMPUTE_ZONES_SHA:-}" "${K2_INTEL_MAC_NODE:-}" <<'PY'
+import hashlib, json, os, sys
+archive, want_sha, want_commit, want_tree, bi_path, want_version, want_zones, want_node = sys.argv[1:9]
+raw, raw_get = os.environ["K2IC_RCPT"], os.environ["K2IC_GET"]
 doc = json.loads(raw)
 if doc.get("verified") is not True:
     sys.exit("receipt signature not verified by controller")
+if not want_node:
+    sys.exit("no pinned node (K2_INTEL_MAC_NODE) to check the job against")
+ran_on = (json.loads(raw_get) or {}).get("node")
+if ran_on != want_node:
+    sys.exit(f"job ran on {ran_on}, not the pinned node {want_node}")
+if (doc.get("plan") or {}).get("exclusive") is not True:
+    sys.exit("the job's plan was not exclusive")
 body = doc.get("receipt") or {}
 if body.get("state") != "done" or (body.get("exit") or {}).get("code") != 0:
     sys.exit("receipt does not say done/exit 0")
@@ -432,6 +477,41 @@ print("  ✓ Intel compute build-info: oauth baked (Microsoft id %s), %s at %s."
 PY
     then
         echo "  ⚠ Intel compute job ${job} receipt verification failed (above); refusing and falling back to local build." >&2
+        return 1
+    fi
+
+    # Only the app bundle, nothing outside it: no absolute path, no `..`
+    # part, no link that leaves the bundle, no device or fifo.
+    if ! python3 -I - "$ar_path" "$(basename "$app_rel")" <<'PY'
+import posixpath, sys, tarfile
+path, top = sys.argv[1:3]
+def bad(why):
+    sys.exit(f"archive member refused: {why}")
+def inside(name):
+    if name.startswith("/") or "\\" in name:
+        return False
+    parts = [p for p in name.split("/") if p not in ("", ".")]
+    return ".." not in parts and bool(parts) and parts[0] == top
+with tarfile.open(path, "r:gz") as tf:
+    members = tf.getmembers()
+    if not members:
+        bad("the archive is empty")
+    for m in members:
+        if not inside(m.name):
+            bad(repr(m.name))
+        if not (m.isfile() or m.isdir() or m.issym() or m.islnk()):
+            bad(f"{m.name!r} is not a file, folder or link")
+        if m.issym():
+            if m.linkname.startswith("/"):
+                bad(f"{m.name!r} links to an absolute path")
+            target = posixpath.normpath(posixpath.join(posixpath.dirname(m.name), m.linkname))
+            if not inside(target):
+                bad(f"{m.name!r} links outside {top}")
+        if m.islnk() and not inside(m.linkname):
+            bad(f"{m.name!r} hard-links outside {top}")
+PY
+    then
+        echo "  ⚠ Intel compute archive ${ar_path##*/} holds a path outside ${app_rel##*/} (above); refusing and falling back to local build." >&2
         return 1
     fi
 

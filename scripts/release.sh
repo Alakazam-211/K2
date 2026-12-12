@@ -222,7 +222,11 @@
 #                       Settings: scripts/lib/ci-client-release.sh.
 #
 # The Intel Mac app on a macOS K2 Compute node (brand k5, Step 1.6c submit,
-#   Step 7.2 collect; K2_INTEL_MAC_BUILD=compute, the default, or local).
+#   Step 7.2 collect): only with K2_INTEL_MAC_BUILD=compute (the default is
+#   local, built on this Mac at Step 7.2), K2_INTEL_MAC_NODE=<node> pinned,
+#   and --exclusive (Step 1.6c stops the run otherwise). A release launcher
+#   that offloads sets both, e.g. K2_INTEL_MAC_BUILD=compute
+#   K2_INTEL_MAC_NODE=<the 12 GB macOS node>.
 #   The job gets the Gmail/Microsoft mail OAuth client values as plain job
 #   env, not --secret: k2-node takes --secret only on Linux nodes, and these
 #   are installed-app client credentials that ship inside every released
@@ -2202,12 +2206,15 @@ if ! grep -qE "^## ${VERSION//./\\.} " WHATS_NEW.md; then
 fi
 echo "  Found '## ${VERSION}' entry. OK to proceed."
 
-# ── Step 1.6c: Linux (K2 Compute) + Windows (AX41) + Intel Mac (compute) builds ──
+# ── Step 1.6c: Linux (K2 Compute) + Windows (AX41) builds, + the Intel Mac's
+# app on compute only when K2_INTEL_MAC_BUILD=compute (opt-in; default local:
+# Step 7.2 builds it on this Mac). Compute mode needs K2_INTEL_MAC_NODE and
+# runs --exclusive; scripts/lib/release-intel-compute.sh. ──
 k2dry_step 1.6c "Linux (K2 Compute) + Windows (AX41) builds (submit)"
 _rt_step 1.6c "Linux (K2 Compute) + Windows (AX41) builds (submit)"
 k2_shadow_start
 k2_windows_bg_start
-k2_intel_compute_start
+k2_intel_compute_start || exit 1
 
 # ── Step 2: Build K2.app + every sidecar binary ──
 k2dry_step 2 "Build K2.app + sidecars"
@@ -2629,7 +2636,10 @@ k2_standalone_macos_daemon_poll "$STANDALONE_STAGE" || exit 1
 # Rosson 12-03: a separate x86_64 app beside the Apple silicon one, never a
 # universal app; its own DMG, update bundle, feed entries (darwin-x86_64,
 # macos-x86_64), daemon and k2-node; signed and notarized here with the same
-# Developer ID. Cross-built on this Mac (K2_MAC_TARGET); every program in it
+# Developer ID. Cross-built on this Mac (K2_MAC_TARGET; the default,
+# K2_INTEL_MAC_BUILD=local), or with K2_INTEL_MAC_BUILD=compute built unsigned
+# on the pinned node K2_INTEL_MAC_NODE (--exclusive) and checked before it is
+# unpacked (scripts/lib/release-intel-compute.sh); every program in it
 # checked thin x86_64; launch-checked under Rosetta when this Mac has it.
 # Brand k2 has no Intel app (K2RN_MAC_X64=0): nothing here runs.
 NODE_X64_NOTARY_ID=""

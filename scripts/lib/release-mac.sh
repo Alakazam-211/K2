@@ -240,7 +240,10 @@ k2_intel_launch_check() {
 
 # k2_intel_app_leg <identity> <entitlements> <daemon entitlements> <notary auth...>
 # Step 7.2: the Intel Mac's app, end to end, the Apple silicon app's steps
-# on the x86_64 build: build (cross, K2_MAC_TARGET), every program checked
+# on the x86_64 build: build (cross, K2_MAC_TARGET, on this Mac by default;
+# only with the K2_INTEL_MAC_BUILD=compute opt-in is it the unsigned app from
+# the pinned, exclusive compute job, which k2_intel_compute_collect checks
+# member by member before unpacking), every program checked
 # thin x86_64, Developer ID signing, the launch check, notarize + staple,
 # the update bundle + its signatures, the disk image + notarize + staple,
 # and its standalone daemon (k2-daemon-macos-x86_64, embedding the

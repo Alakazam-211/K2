@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # build-macos-intel-unsigned.sh — cross-build the Intel (x86_64-apple-darwin)
-# macOS app + helpers UNSIGNED on a macOS K2 Compute node (e.g. k2n1-m4, 12 GB
+# macOS app + helpers UNSIGNED on the pinned macOS K2 Compute node (K2_INTEL_MAC_NODE, 12 GB
 # cap, 7 CPUs) in parallel with the Apple Silicon build on the release Mac.
 #
 # No signing keys or notarization credentials ever touch the compute node.

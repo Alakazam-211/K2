@@ -13,6 +13,7 @@ k2-mpc-pptx|feature|mutants||check
 k2-mpc-pptx|feature|testgen||check
 k2-mpc-pptx|test|blob_verbs||check
 k2-mpc-pptx|test|emit||check
+k2-mpc-pptx|test|empty_doc||check
 k2-mpc-pptx|test|kit_view||check
 k2-mpc-pptx|test|live||check
 k2-mpc-pptx|test|live_carrier||check

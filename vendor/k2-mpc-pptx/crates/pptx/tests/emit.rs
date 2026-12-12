@@ -1,9 +1,10 @@
 //! Writes every file this pack writes, for the external checkers (k2-mpc-ooxml's
-//! `checkers/run.sh`, `docs/checkers.md`): the generated fixtures (stored and deflated), each
-//! verb's output, and every merged result of the merge matrix, with `expect-pptx.tsv`: each
-//! file's slide and picture counts as this pack reads them, which the package reader must
-//! find too. Only with `PPTX_EMIT_DIR` set; otherwise it checks that each file opens and says
-//! how many there are. Names are the row's; contents are synthetic.
+//! `checkers/run.sh`, `docs/checkers.md`): the generated fixtures (stored and deflated), the
+//! empty decks (`hooks::empty_doc`), each verb's output, and every merged result of the merge
+//! matrix, with `expect-pptx.tsv`: each file's slide and picture counts as this pack reads
+//! them, which the package reader must find too. Only with `PPTX_EMIT_DIR` set; otherwise it
+//! checks that each file opens and says how many there are. Names are the row's; contents are
+//! synthetic.
 
 mod common;
 
@@ -26,6 +27,8 @@ fn files() -> Vec<(String, Vec<u8>)> {
         ));
         out.push((format!("fixture-{name}-deflated"), common::deflated(&parts)));
     }
+    // the empty decks a host's document commands make (hooks::empty_doc)
+    out.extend(common::empty_rows::files());
     let b = testgen::deck(&testgen::sample());
     let edits = [
         (

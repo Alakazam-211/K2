@@ -12,6 +12,8 @@
 //!   change;
 //! - [`blob_verbs`]: the verbs on the kit's tier-0 path, each a plan of the byte ranges it
 //!   replaces;
+//! - [`template`] and [`hooks`]: a new empty deck (one blank slide) for a host's document
+//!   commands, written by the package layer's writer;
 //! - [`PptxPack`]: the kit's [`k2_mpc_base::session::BlobPack`] for decks.
 //!
 //! Live, [`PptxLive`] ([`live`]) is the kit's [`k2_mpc_base::session::Pack`] for a deck held as
@@ -30,6 +32,7 @@
 pub mod blob_verbs;
 pub mod deck;
 pub mod geom;
+pub mod hooks;
 pub mod index;
 pub mod live;
 pub mod merge;
@@ -37,6 +40,7 @@ pub mod mutant;
 pub mod pack;
 pub mod render;
 pub mod slide;
+pub mod template;
 #[cfg(feature = "testgen")]
 pub mod testgen;
 pub mod verbs;

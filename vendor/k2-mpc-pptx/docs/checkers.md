@@ -19,8 +19,8 @@ PPTX_EMIT_DIR=$DIR cargo test --locked -p k2-mpc-pptx --test emit
 CHECKERS_ON_BUILD_NODE=1 sh ../k2-mpc-ooxml/checkers/run.sh "$DIR"
 ```
 
-`tests/emit.rs` writes the generated fixtures (stored and deflated), each verb's output and
-every merged result of the merge matrix, with `expect-pptx.tsv`: each file's slide and picture
-counts as this pack reads them, which the package reader must find too. Every file must pass
-the validator with no finding. The files are synthetic; the checkers print names, hashes and
-error codes, never content.
+`tests/emit.rs` writes the generated fixtures (stored and deflated), the empty decks
+(`hooks::empty_doc`), each verb's output and every merged result of the merge matrix, with
+`expect-pptx.tsv`: each file's slide and picture counts as this pack reads them, which the
+package reader must find too. Every file must pass the validator with no finding. The files are
+synthetic; the checkers print names, hashes and error codes, never content.

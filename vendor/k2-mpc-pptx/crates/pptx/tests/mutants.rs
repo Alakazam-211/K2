@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::{blob_rows, hash_rows, limits, live_rows, splice_rows, view_rows};
+use common::{blob_rows, empty_rows, hash_rows, limits, live_rows, splice_rows, view_rows};
 use k2_mpc_base::session::{BlobMerge, BlobPack};
 use k2_mpc_pptx::merge::{merge3, Outcome};
 use k2_mpc_pptx::mutant;
@@ -297,7 +297,56 @@ const ROWS: &[(&str, Leg)] = &[
         "pptx_declares_too_little",
         blob_rows::file_verb_equals_blob_verb,
     ),
+    // the empty deck for a host's document commands
+    ("EmptyDeckNoSlide", empty_rows::row_reads_back),
+    ("EmptyDeckNoLayoutRel", empty_rows::row_reads_back),
+    ("EmptyDocAnyOption", empty_rows::row_refusals),
 ];
+
+/// Each empty-deck plant alone: its row passes without it, and fails under it at the row's own
+/// check named here (not at an earlier step).
+fn empty_doc_plant(name: &'static str, leg: Leg, check: &str) {
+    if let Err(e) = leg() {
+        panic!("{name}: the row fails with no mutant: {e}");
+    }
+    match mutant::with(name, leg) {
+        Err(why) => {
+            println!("mutant {name}: caught ({why})");
+            assert!(
+                why.contains(check),
+                "{name}: caught, but not at the check {check:?}: {why}"
+            );
+        }
+        Ok(()) => panic!("{name}: NOT CAUGHT"),
+    }
+}
+
+#[test]
+fn empty_deck_no_slide() {
+    empty_doc_plant(
+        "EmptyDeckNoSlide",
+        empty_rows::row_reads_back,
+        "empty_doc_reads_back: 16:9: 0 slides, want 1",
+    );
+}
+
+#[test]
+fn empty_deck_no_layout_rel() {
+    empty_doc_plant(
+        "EmptyDeckNoLayoutRel",
+        empty_rows::row_reads_back,
+        "empty_doc_reads_back: 16:9: the slide's layout is None",
+    );
+}
+
+#[test]
+fn empty_doc_any_option() {
+    empty_doc_plant(
+        "EmptyDocAnyOption",
+        empty_rows::row_refusals,
+        "empty_doc_refusals: \"pptx\" [(\"sizes\", \"4:3\")]: ok, want unknown_option",
+    );
+}
 
 #[test]
 fn every_mutant_is_caught() {

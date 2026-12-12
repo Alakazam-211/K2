@@ -132,11 +132,22 @@ today, a save both sides changed is a whole-file conflict** (Stated limits, the 
 | `notes set @sld:ID --text T` | the notes body, making the notes slide from the notes master if needed |
 | `conflicts list`, `conflict take ID --agent\|--person` | the merge's held clashes (none while `HOLD_CLASHES` is off) |
 
+**An empty deck to start from.** `k2_mpc_pptx::template::empty_deck(SlideSize)` writes a `.pptx`
+with one blank slide (`@sld:256`) on one master with one layout (`Blank`) and a theme, at 16:9
+or 4:3, through the package layer's zip writer: no text, no shapes, no document properties, a
+fixed time in every entry, so the same size gives the same bytes. It reads back through this
+pack's reader, index and verbs.
+
+**Hooks for a host's document commands** (`k2_mpc_pptx::hooks`): `empty_doc(ext, name, &opts)`
+(option `size`: `16:9`, the default, or `4:3`; the name isn't written into the file). It refuses
+as `HookError::Bad { code, message }` (`unknown_option`, `bad_size`) or `Unsupported` (an
+extension other than `pptx`, in any case).
+
 ## Tests and checks
 
 Every check runs with cargo and a stable Rust toolchain (1.88 or later), with the kit and the
 package layer checked out beside this repo, where `Cargo.toml`'s path dependencies point:
-`../k2-mpc-base` at the kit's v0.27.0 (`a39014f1`, its public cut) and `../k2-mpc-ooxml` at
+`../k2-mpc-base` at the kit's v0.28.0 (`bbf8dfaa`, its public cut) and `../k2-mpc-ooxml` at
 its v0.1.2 (`306d3938`, its cut).
 
 ```sh

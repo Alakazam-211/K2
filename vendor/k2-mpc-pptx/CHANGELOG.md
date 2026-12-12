@@ -1,5 +1,28 @@
 # Changelog
 
+## v0.1.15: pairs with kit v0.28.0 and k2-mpc-ooxml v0.1.2
+
+**Requires `k2-mpc-base` v0.28.0 and `k2-mpc-ooxml` v0.1.2**, each checked out beside this repo.
+The crate version is `0.1.15`; `Cargo.lock` and `fuzz/Cargo.lock` record k2-mpc-base 0.28.0 and
+k2-mpc-opc 0.1.2. As for v0.1.14, the tag is a cut commit that leaves out `fuzz/`. Decks behave as
+in v0.1.14; the new empty deck is below.
+
+- Pairs with kit v0.28.0. It requires no change of a pack: the kit's additions (a paged read's
+  next call in text too, the verb log of a version on a blob doc) are opt-in, and this pack opts
+  into neither. `Cargo.toml`'s kit pin and `README.md` name v0.28.0 and its cut.
+
+- `template::empty_deck(SlideSize) -> Result<Vec<u8>, Decline>`: an empty deck, one blank slide
+  (`@sld:256`) on one master with one layout (`Blank`) and a theme, at 16:9 (`SlideSize::Wide`)
+  or 4:3 (`SlideSize::Standard`), written by the package layer's zip writer; the same size
+  gives the same bytes. It reads back through the pack's reader, index and verbs.
+- `hooks::empty_doc(ext, name, &opts) -> Result<Vec<u8>, HookError>`, with `EMPTY_DOC_OPTIONS`
+  (`size`: `16:9`, the default, or `4:3`) and `HookError` (`Bad { code, message }`, `Unreadable`,
+  `Unsupported`): a host's new-document command. It refuses another extension (unsupported), an
+  unknown option (`unknown_option`) and another size (`bad_size`).
+- Tests: `tests/empty_doc.rs` (the empty deck read back, indexed and edited by the verbs; the
+  same bytes for the same inputs; the refusals), three planted bugs in `tests/mutants.rs`, and
+  the empty decks among the files `tests/emit.rs` writes for the external checkers.
+
 ## v0.1.14: pairs with kit v0.27.0 and k2-mpc-ooxml v0.1.2
 
 **Requires `k2-mpc-base` v0.27.0 and `k2-mpc-ooxml` v0.1.2**, each checked out beside this repo.

@@ -1,5 +1,5 @@
-// The light on an accent button (Glass). One rule in styles/glass/overrides.css
-// draws it from three tokens. Filled with the accent and you press it: lit. It
+// The light on a button filled with the accent or with red (Glass). One rule in styles/glass/overrides.css
+// draws it from three tokens. Filled and you press it: lit. It
 // only tells you something: flat. These pin the rule, its tokens, where it
 // stops (other styles, Gardens), and that every accent-filled button in the
 // source is one or the other.
@@ -20,6 +20,9 @@ const LIT = [
   '[data-zen-send]:enabled',
   '.lv-mon-btn[data-primary]',
   '[data-card-primary]',
+  String.raw`button.bg-\[var\(--color-danger\)\]`,
+  String.raw`button.bg-\[var\(--color-status-error\)\]`,
+  '[data-card-danger]',
   '[data-pin-apply]',
 ]
 
@@ -82,7 +85,7 @@ describe('the light on an accent button', () => {
   it('guard: where corners are native squircles the band takes the button\'s corner', () => {
     const sheet = read('src/renderer/corners-squircle.css')
     const rule = /:where\(([^{}]*\[data-card-primary\][^{}]*)\):where\([^{}]*::after \{\s*corner-shape: inherit;/.exec(sheet)
-    expect(rule?.[1]).toBe('button[class~="bg-[var(--color-accent-fill)]"], button[class~="bg-[var(--color-accent)]"], [data-zen-send], .lv-mon-btn[data-primary], [data-card-primary], [data-pin-apply]')
+    expect(rule?.[1]).toBe('button[class~="bg-[var(--color-accent-fill)]"], button[class~="bg-[var(--color-accent)]"], [data-zen-send], .lv-mon-btn[data-primary], [data-card-primary], button[class~="bg-[var(--color-danger)]"], button[class~="bg-[var(--color-status-error)]"], [data-card-danger], [data-pin-apply]')
   })
 
   it('guard: every button that takes the accent only while it is picked says so, and no other does', () => {
@@ -114,5 +117,48 @@ describe('the light on an accent button', () => {
     }
     expect(wrong).toEqual([])
     expect([picked, lit > 20]).toEqual([15, true])
+  })
+
+  it('guard: every red fill in the source is a button that is lit, or something that only tells you', () => {
+    const files: string[] = []
+    const walk = (dir: string): void => {
+      for (const e of readdirSync(join(repo, dir), { withFileTypes: true })) {
+        const p = `${dir}/${e.name}`
+        if (e.isDirectory()) walk(p)
+        else if (/\.tsx?$/.test(e.name) && !/test\.tsx?$/.test(e.name)) files.push(p)
+      }
+    }
+    walk('src/renderer/components')
+    // A solid red fill at rest: not a wash (color-mix), not on hover only.
+    const fill = /(?<![\w:-])bg-\[var\(--color-(danger|status-error)\)\](?![\w/])/
+    const buttons: string[] = []
+    const rest: string[] = []
+    for (const f of files) {
+      if (f.includes('/components/Zen/')) continue
+      const text = read(f)
+      const inTags = Array.from(text.matchAll(/<button\b((?:=>|[^>])*)>/g), (m) => m[1]).filter((a) => fill.test(a)).length
+      const all = text.split('\n').filter((l) => fill.test(l)).length
+      const name = f.replace('src/renderer/components/', '')
+      if (inTags) buttons.push(name)
+      if (all > inTags) rest.push(name)
+    }
+    expect(buttons.sort()).toEqual(['AgentCloseDialog/AgentCloseDialog.tsx', 'RemoveWorkspaceDialog/RemoveWorkspaceDialog.tsx'])
+    // Through a name: the shared Button and Hang up are lit by the class; the others are dots.
+    expect(rest.sort()).toEqual([
+      'Settings/sections/AccessAuditSection.tsx',
+      'Settings/sections/ConnectionsParts.tsx',
+      'Settings/sections/JobsSection.tsx',
+      'Settings/sections/MailReaderLogSection.tsx',
+      'Settings/sections/WakeSchedulerSection.tsx',
+      'Settings/sections/apps-ui.tsx',
+      'Settings/sections/usage/UsageActivity.tsx',
+      'Voice/CallControls.tsx',
+      'Voice/RecordingBadge.tsx',
+      'WorkspacePanel/AppsSection.tsx',
+      'WorkspacePanel/UrlsPortsSection.tsx',
+      'ui/Button.tsx',
+    ])
+    // The muted red has its own class, which the rule never names.
+    expect(read('styles/glass/overrides.css')).not.toMatch(/bg-\\\[var\\\(--color-danger-muted/)
   })
 })

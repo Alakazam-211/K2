@@ -402,7 +402,10 @@
    The rule, on the phone too: filled with the accent and you press it, it has
    the light; it only tells you something, it is flat (a badge, a bar, your own
    bubble, the open half of Preview | Edit). A button written with the accent's
-   class to show a choice says so with data-accent-picked. */
+   class to show a choice says so with data-accent-picked.
+   A button filled with red has the same light, by the same rule (Delete, Hang
+   up, a dialog's "Quit Anyway"); a red dot, bar or wash is flat. The muted red
+   (danger-muted) isn't lit. */
 [data-style="glass"] {
   /* One dot of the screen, and how many of them a 1px border and Veil's
      half-pixel one are drawn as: always whole ones, and fewer rather than more.
@@ -443,6 +446,9 @@
   [data-style="glass"] [data-zen-send]:enabled:not([data-zen-root] *),
   [data-style="glass"] .lv-mon-btn[data-primary]:not([data-zen-root] *),
   [data-style="glass"] [data-card-primary]:not([data-zen-root] *),
+  [data-style="glass"] button.bg-\[var\(--color-danger\)\]:not([data-zen-root] *),
+  [data-style="glass"] button.bg-\[var\(--color-status-error\)\]:not([data-zen-root] *),
+  [data-style="glass"] [data-card-danger]:not([data-zen-root] *),
   [data-style="glass"] [data-pin-apply]:not([data-zen-root] *) { position: relative; }
 }
 [data-style="glass"] button.bg-\[var\(--color-accent-fill\)\]:not([data-accent-picked]):not([data-zen-root] *),
@@ -450,13 +456,18 @@
 [data-style="glass"] [data-zen-send]:enabled:not([data-zen-root] *),
 [data-style="glass"] .lv-mon-btn[data-primary]:not([data-zen-root] *),
 [data-style="glass"] [data-card-primary]:not([data-zen-root] *),
+[data-style="glass"] button.bg-\[var\(--color-danger\)\]:not([data-zen-root] *),
+[data-style="glass"] button.bg-\[var\(--color-status-error\)\]:not([data-zen-root] *),
+[data-style="glass"] [data-card-danger]:not([data-zen-root] *),
 [data-style="glass"] [data-pin-apply]:not([data-zen-root] *) {
   --ring-field: 0 0 #0000;
   --tile-sheen: 0 0 #0000;
   --k2-accent-light-out: 0px;
 }
 [data-style="glass"] button.border.bg-\[var\(--color-accent-fill\)\]:not([data-accent-picked]):not([data-zen-root] *),
-[data-style="glass"] button.border[data-card-primary]:not([data-zen-root] *) { --k2-accent-light-out: var(--k2-accent-light-border); }
+[data-style="glass"] button.border[data-card-primary]:not([data-zen-root] *),
+[data-style="glass"] button.border.bg-\[var\(--color-danger\)\]:not([data-zen-root] *),
+[data-style="glass"] button.border[data-card-danger]:not([data-zen-root] *) { --k2-accent-light-out: var(--k2-accent-light-border); }
 /* Send, when there is something to send: its edge is the accent too, not the
    tile's, so the light lies on the fill. */
 [data-style="glass"] [data-k2-thread-zen] [data-zen-send]:enabled:not([data-zen-root] *) {
@@ -474,6 +485,9 @@
 [data-style="glass"] [data-zen-send]:enabled:not([data-k2-focus]:focus-visible):not(#accent-light #over-the-edge-patch):not([data-zen-root] *)::after,
 [data-style="glass"] .lv-mon-btn[data-primary]:not([data-k2-focus]:focus-visible):not(#accent-light #over-the-edge-patch):not([data-zen-root] *)::after,
 [data-style="glass"] [data-card-primary]:not([data-k2-focus]:focus-visible):not(#accent-light #over-the-edge-patch):not([data-zen-root] *)::after,
+[data-style="glass"] button.bg-\[var\(--color-danger\)\]:not([data-k2-focus]:focus-visible):not(#accent-light #over-the-edge-patch):not([data-zen-root] *)::after,
+[data-style="glass"] button.bg-\[var\(--color-status-error\)\]:not([data-k2-focus]:focus-visible):not(#accent-light #over-the-edge-patch):not([data-zen-root] *)::after,
+[data-style="glass"] [data-card-danger]:not([data-k2-focus]:focus-visible):not(#accent-light #over-the-edge-patch):not([data-zen-root] *)::after,
 [data-style="glass"] [data-pin-apply]:not([data-k2-focus]:focus-visible):not(#accent-light #over-the-edge-patch):not([data-zen-root] *)::after {
   content: "";
   position: absolute;

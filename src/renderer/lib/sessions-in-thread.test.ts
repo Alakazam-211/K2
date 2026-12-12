@@ -9,6 +9,7 @@ import {
   hiddenTabIds,
   hiddenTerminalsOf,
   isHiddenSessionTab,
+  sessionsBodyOf,
   sessionOfHiddenTab,
   storeReorderIndexes,
   stripTabs,
@@ -165,5 +166,31 @@ describe('sessions in the thread: the strip', () => {
     expect(folded?.status).toBe('needs-you')
     // Flag off: nothing folded.
     expect(hiddenTerminalsOf(tabs, NO_HIDDEN)).toEqual([])
+  })
+
+  describe('the Chat tab body', () => {
+    const tabs = [CHAT, INBOX, SIDECAR, SHELL, PLUS]
+    it('guard: viewing a sidecar shows its tab body under the lit Chat tab', () => {
+      expect(sessionsBodyOf({ tabs, activeTabId: 'chat', hidden: HIDDEN, viewing: 'tab-pg1' })).toEqual({
+        bodyTabId: 'adopted-pg1',
+        swappedTabId: 'adopted-pg1',
+      })
+      expect(sessionsBodyOf({ tabs, activeTabId: 'chat', hidden: HIDDEN, viewing: 'tab-pg2' }).bodyTabId).toBe('5f0c1a2b-plus')
+    })
+    it('guard: viewing only changes the Chat tab; another active tab shows itself', () => {
+      expect(sessionsBodyOf({ tabs, activeTabId: 'shell', hidden: HIDDEN, viewing: 'tab-pg1' })).toEqual({ bodyTabId: 'shell', swappedTabId: null })
+      expect(sessionsBodyOf({ tabs, activeTabId: 'chat', hidden: HIDDEN, viewing: null })).toEqual({ bodyTabId: 'chat', swappedTabId: null })
+    })
+    it('guard: viewing falls back to Primary when the session ends', () => {
+      expect(sessionsBodyOf({ tabs: [CHAT, SHELL], activeTabId: 'chat', hidden: HIDDEN, viewing: 'tab-pg1' })).toEqual({ bodyTabId: 'chat', swappedTabId: null })
+      expect(sessionsBodyOf({ tabs, activeTabId: 'chat', hidden: HIDDEN, viewing: 'tab-gone' })).toEqual({ bodyTabId: 'chat', swappedTabId: null })
+    })
+    it('guard: switch off → the active tab, whatever was being viewed', () => {
+      expect(sessionsBodyOf({ tabs, activeTabId: 'chat', hidden: NO_HIDDEN, viewing: 'tab-pg1' })).toEqual({ bodyTabId: 'chat', swappedTabId: null })
+    })
+    it('a popped-out session is not shown in the Chat tab (it has its own tab)', () => {
+      const popped = withAsTab(tabs, 'adopted-pg1', true)
+      expect(sessionsBodyOf({ tabs: popped, activeTabId: 'chat', hidden: HIDDEN, viewing: 'tab-pg1' }).swappedTabId).toBeNull()
+    })
   })
 })

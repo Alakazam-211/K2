@@ -185,8 +185,8 @@ describe('continuous corners only where the engine draws them', () => {
     expect(root?.body).not.toMatch(/--radius-/)
     // No other source sets a corner-shape or reads a corner token.
     for (const { path, text: source } of renderCssSources()) {
-      // The matched corner (engines without corner-shape) has its own file and guards.
-      if (path === SQUIRCLE_FILE || path === 'src/renderer/corners-squircle-match.css') continue
+      // The matched corner (engines without corner-shape) has its own files and guards.
+      if (path === SQUIRCLE_FILE || ['src/renderer/corners-squircle-match.css', 'src/renderer/corners-true-curve.css'].includes(path)) continue
       // The squircle gate asks CSS.supports about corner-shape; that string is a
       // condition, not a declaration, and is the only one allowed.
       const text = path === 'src/renderer/lib/squircle-mode.ts' ? source.replace("'corner-shape: superellipse(2)'", "''") : source

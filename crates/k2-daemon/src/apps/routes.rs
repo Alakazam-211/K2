@@ -29,7 +29,7 @@ use k2_core::deploy::{self, codes};
 use serde_json::{json, Value as J};
 
 use crate::cli_response::CliResponse;
-pub use crate::compute_routes::Who;
+pub use crate::caller_who::Who;
 
 /// Largest request body.
 pub const MAX_BODY: usize = 256 * 1024;

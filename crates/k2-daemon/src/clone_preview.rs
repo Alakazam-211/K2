@@ -29,7 +29,7 @@
 //! unnamed row is `skip` (nothing can travel yet).
 
 use crate::cli_response::CliResponse;
-use crate::compute_routes::{no, refusal_response, Who, R};
+use crate::caller_who::{no, refusal_response, Who, R};
 use crate::vault::actor::VaultCaller;
 use k2_core::clone;
 use k2_core::clone::DestinationClass;
@@ -171,9 +171,9 @@ fn preview(who: &Who, caller: Option<&VaultCaller>, body: &[u8]) -> R<J> {
         // The path as registered first (a /tmp spelling stays /tmp), then
         // its canonical form (validate_path refuses traversal).
         let canonical = k2_core::fs_commands::validate_path(token).map_err(|e| no("bad_request", 400, e))?;
-        crate::compute_routes::ws_by_token(token).or_else(|| crate::compute_routes::ws_by_token(&canonical.to_string_lossy()))
+        crate::caller_who::ws_by_token(token).or_else(|| crate::caller_who::ws_by_token(&canonical.to_string_lossy()))
     } else {
-        crate::compute_routes::ws_by_token(token)
+        crate::caller_who::ws_by_token(token)
     }
     .ok_or_else(|| no("bad_request", 400, format!("not a registered workspace on this server: {token}")))?;
     if let Some(d) = b.since_days {

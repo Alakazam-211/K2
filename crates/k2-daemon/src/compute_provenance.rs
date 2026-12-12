@@ -29,7 +29,8 @@ use k2_core::compute::proto::provenance::{self as prov, Dsse, Owner, Statement};
 use k2_core::compute::{self as compute, codes, store, trust};
 use serde_json::{json, Value};
 
-use crate::compute_routes::{ci_gate, job_for, json_body, no, s, Who, R};
+use crate::caller_who::{no, Who, R};
+use crate::compute_routes::{ci_gate, job_for, json_body, s};
 use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 use k2_core::cli_name;
 

@@ -15,7 +15,7 @@ use super::fake::FakeSew;
 use super::routes::{self, test_clock, test_hooks};
 use super::routes_approvals::test_seams as approval_seams;
 use super::sew::{test_seam, SewError};
-use crate::compute_routes::Who;
+use crate::caller_who::Who;
 
 const WA: &str = "aaaaaaaa-0000-4000-8000-000000000001";
 const WB: &str = "bbbbbbbb-0000-4000-8000-000000000002";

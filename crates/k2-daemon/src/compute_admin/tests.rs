@@ -203,7 +203,7 @@ fn agent_proposes_owner_approves_and_a_signed_command_goes_out() {
     assert_eq!(o.cmd.class, wire::Class::Privileged);
     assert_eq!(o.cmd.request_id.as_deref(), Some(id.as_str()));
     assert_eq!(o.cmd.approved_by.as_deref(), Some("owner"));
-    assert_eq!(o.cmd.proposed_by, format!("agent:{}", crate::compute_routes::ws_handle(&f.ws)));
+    assert_eq!(o.cmd.proposed_by, format!("agent:{}", crate::caller_who::ws_handle(&f.ws)));
     // Stripped of the owner signature, the node refuses it.
     let mut stripped = cmds[0].clone();
     stripped.sig_o = None;
@@ -479,7 +479,7 @@ fn offline_alert_once_then_back_online() {
 
     let h = get(NODE_HEALTH, &Who::Owner, &[("node", &f.node_name)]).unwrap();
     assert_eq!(h["alertAfterSecs"], 600);
-    assert_eq!(h["alertsTo"], crate::compute_routes::ws_handle(&f.ws));
+    assert_eq!(h["alertsTo"], crate::caller_who::ws_handle(&f.ws));
     assert_eq!(call(NODE_ALERTS, &Who::Owner, json!({"node": f.node_name, "after": 30})).unwrap_err().1, cadmin::codes::BAD_ARGS);
 }
 
@@ -1577,7 +1577,7 @@ fn a_waited_node_answer_keeps_its_hint_and_template_together() {
     let responder = answer_with(f.node.clone(), FRAME_REFUSED);
     let e = handle(NODE_WALL, &agent(&f), json!({"node": f.node_name}).to_string().as_bytes(), &HashMap::new(), None).expect_err("the node refused");
     assert_eq!(responder.join().unwrap().as_deref(), Some("wall.enable"));
-    let body: Value = serde_json::from_str(&crate::compute_routes::refusal_response(&e).body).unwrap();
+    let body: Value = serde_json::from_str(&crate::caller_who::refusal_response(&e).body).unwrap();
     assert_eq!(body["error"]["code"], "node_refused", "{body}");
     let want = format!("{} refused wall.enable: the job user is missing", f.node_name);
     assert_eq!(body["error"]["hint"].as_str(), Some(want.as_str()), "{body}");
@@ -1595,7 +1595,7 @@ fn brand_free_a_relayed_node_refusal_names_no_other_brand() {
     let responder = answer_with(f.node.clone(), FRAME_REFUSED);
     let e = handle(NODE_WALL, &agent(&f), json!({"node": f.node_name}).to_string().as_bytes(), &HashMap::new(), None).expect_err("the node refused");
     assert_eq!(responder.join().unwrap().as_deref(), Some("wall.enable"));
-    let body: Value = serde_json::from_str(&crate::compute_routes::refusal_response(&e).body).unwrap();
+    let body: Value = serde_json::from_str(&crate::caller_who::refusal_response(&e).body).unwrap();
     let hint = body["error"]["hint"].as_str().expect("a hint").to_string();
     assert!(hint.ends_with(": the job user is missing"), "the node's message crosses as data: {hint}");
     for other in ["k2", "k5", "xy"].into_iter().filter(|n| *n != CLI_NAME) {

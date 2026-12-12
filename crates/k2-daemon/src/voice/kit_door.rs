@@ -352,7 +352,7 @@ fn live_resolve(door: &Door, bearer: &str) -> Result<KitPerson, Refusal> {
     match door {
         Door::Box { owner_token } => {
             // The bearer only: never `?token=` (the query is the kit's).
-            let who = crate::compute_routes::who_from_tcp("", Some(bearer), owner_token);
+            let who = crate::caller_who::who_from_tcp("", Some(bearer), owner_token);
             let caller = super::routes::Caller::from_who(who, bearer.to_string());
             let mut p = super::routes::person_of(&caller, owner_token)?;
             p.client = super::routes::client_of(bearer);

@@ -8,7 +8,8 @@ use std::path::Path;
 
 use k2_core::compute::{self as compute, codes, store};
 
-use crate::compute_routes::{need_credential, no, passport_gate, repo_pick, target_ws, Who, R};
+use crate::caller_who::{no, Who, R};
+use crate::compute_routes::{need_credential, passport_gate, repo_pick, target_ws};
 
 /// `GET /cli/compute/cache/lineages?workspace=&node=&lineage=` (B2,
 /// §4.1.9): the workspace's cache generations on each connected node, as

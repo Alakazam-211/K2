@@ -94,11 +94,11 @@ pub fn is_route(p: &str) -> bool {
 }
 
 /// May `who` read [`SOCKETS`]? The owner token, or an Owner or Admin login.
-pub fn may_read_sockets(who: &crate::compute_routes::Who) -> bool {
+pub fn may_read_sockets(who: &crate::caller_who::Who) -> bool {
     use k2_core::connect_users::Role;
     match who {
-        crate::compute_routes::Who::Owner => true,
-        crate::compute_routes::Who::Login { role, .. } => *role >= Role::Admin,
+        crate::caller_who::Who::Owner => true,
+        crate::caller_who::Who::Login { role, .. } => *role >= Role::Admin,
         _ => false,
     }
 }
@@ -106,13 +106,13 @@ pub fn may_read_sockets(who: &crate::compute_routes::Who) -> bool {
 /// `GET /cli/home-chat/sockets`: `{ok, maxPerLogin, pingSecs,
 /// missedPongsDrop, total, logins: [{login, sockets}]}`, for the owner
 /// token, an Owner or an Admin ([`may_read_sockets`]). GET only.
-pub fn sockets_route(who: &crate::compute_routes::Who, is_post: bool) -> CliResponse {
+pub fn sockets_route(who: &crate::caller_who::Who, is_post: bool) -> CliResponse {
     use super::events_ws;
     if is_post {
         return refuse(&Refusal::new(405, "method_not_allowed", "this route takes GET"));
     }
     match who {
-        crate::compute_routes::Who::Invalid => {
+        crate::caller_who::Who::Invalid => {
             return refuse(&Refusal::new(401, "unauthenticated", "that login session is unknown, expired or revoked"));
         }
         w if !may_read_sockets(w) => {

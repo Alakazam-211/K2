@@ -397,7 +397,7 @@ fn widget_self(w: &Placed) -> Result<J, DataError> {
         MadeBy::Owner => json!({ "kind": "owner", "handle": J::Null }),
         MadeBy::K2 => json!({ "kind": "k2", "handle": J::Null }),
         MadeBy::Unclaimed => json!({ "kind": "unclaimed", "handle": J::Null }),
-        MadeBy::Agent { project_id } => json!({ "kind": "agent", "handle": crate::compute_routes::ws_handle(project_id) }),
+        MadeBy::Agent { project_id } => json!({ "kind": "agent", "handle": crate::caller_who::ws_handle(project_id) }),
     };
     let space = data_space(&w.widget)?;
     let since = crate::garden_data::now() - WIDGET_USE_WINDOW_SECS;
@@ -423,7 +423,7 @@ fn widget_self(w: &Placed) -> Result<J, DataError> {
                 .collect()
         };
         // `garden` stays the id (an existing field); the list is `editors`.
-        let handles: Vec<String> = editors.iter().map(|p| crate::compute_routes::ws_handle(p)).collect();
+        let handles: Vec<String> = editors.iter().map(|p| crate::caller_who::ws_handle(p)).collect();
         out["editors"] = json!(handles);
         out["signed"] = json!(w.signed);
     }
@@ -855,7 +855,7 @@ pub(crate) fn grantees(space: &Space, garden: &str) -> Result<J, DataError> {
         .into_iter()
         .map(|(pid, (write, prefixes, whole))| {
             json!({
-                "handle": crate::compute_routes::ws_handle(&pid),
+                "handle": crate::caller_who::ws_handle(&pid),
                 "level": if write { "write" } else { "read" },
                 "prefixes": if whole { J::Null } else { json!(prefixes.into_iter().collect::<Vec<_>>()) },
             })
@@ -956,7 +956,7 @@ pub fn made_by_wire(m: &MadeBy) -> J {
         MadeBy::K2 => json!({ "kind": "k2" }),
         MadeBy::Unclaimed => json!({ "kind": "unclaimed" }),
         MadeBy::Agent { project_id } => {
-            json!({ "kind": "agent", "handle": crate::compute_routes::ws_handle(project_id), "projectId": project_id })
+            json!({ "kind": "agent", "handle": crate::caller_who::ws_handle(project_id), "projectId": project_id })
         }
     }
 }
@@ -967,7 +967,7 @@ pub(crate) fn made_by_label(m: &MadeBy) -> String {
         MadeBy::Owner => "owner".into(),
         MadeBy::K2 => "k2".into(),
         MadeBy::Unclaimed => "unclaimed".into(),
-        MadeBy::Agent { project_id } => format!("agent:{}", crate::compute_routes::ws_handle(project_id)),
+        MadeBy::Agent { project_id } => format!("agent:{}", crate::caller_who::ws_handle(project_id)),
     }
 }
 

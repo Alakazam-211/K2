@@ -34,7 +34,7 @@ use super::routes::{
 };
 use super::routes_admin::{admin, audit, Admin};
 use super::sew::{self, Channel};
-use crate::compute_routes::Who;
+use crate::caller_who::Who;
 
 /// The routes this module serves.
 pub const ROUTES: &[&str] = &[
@@ -313,8 +313,8 @@ fn prefs_set(c: &Caller, body: &[u8]) -> R<Value> {
 
 // ── admin ────────────────────────────────────────────────────────────
 
-fn workspace(token: &str) -> R<crate::compute_routes::Ws> {
-    crate::compute_routes::ws_by_token(token)
+fn workspace(token: &str) -> R<crate::caller_who::Ws> {
+    crate::caller_who::ws_by_token(token)
         .ok_or_else(|| ChatErr::new("not_found", 404, format!("no workspace '{}' on this box", token.trim())))
 }
 
@@ -331,7 +331,7 @@ fn admin_list(params: &HashMap<String, String>) -> R<Value> {
     let mut out = Vec::new();
     for id in ids.iter().filter(|i| only.as_deref().is_none_or(|o| o == i.as_str())) {
         let mut v = hub_view(id)?;
-        v["workspace"] = crate::compute_routes::ws_handle(id).into();
+        v["workspace"] = crate::caller_who::ws_handle(id).into();
         v["workspaceId"] = id.clone().into();
         out.push(v);
     }

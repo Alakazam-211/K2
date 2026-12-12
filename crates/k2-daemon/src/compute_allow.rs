@@ -44,7 +44,8 @@ use k2_core::compute::{self as compute, store};
 use k2_core::brand::PRODUCT_NAME;
 use k2_core::brand::{CLI_SLOT, PRODUCT_SLOT};
 
-use crate::compute_routes::{audit, b, json_body, need_credential, no, owner_only, resolve_node_for, s, target_ws, Refusal, Who, Ws, R};
+use crate::caller_who::{no, Refusal, Who, Ws, R};
+use crate::compute_routes::{audit, b, json_body, need_credential, owner_only, resolve_node_for, s, target_ws};
 use k2_core::brand::CLI_NAME;
 
 /// [`no`] for a hint that names the command or the product: `template`
@@ -125,7 +126,7 @@ pub(crate) fn manages(asker: &str, target: &str) -> Option<Manages> {
 }
 
 /// `allow_nodes_not_granted` for `ws`: these nodes have no grant there.
-fn not_granted(ws: &Ws, ungranted: &[String]) -> crate::compute_routes::Refusal {
+fn not_granted(ws: &Ws, ungranted: &[String]) -> crate::caller_who::Refusal {
     let one = ungranted.len() == 1;
     named_no(
         NOT_GRANTED,
@@ -164,7 +165,7 @@ pub(crate) fn follow_new_node(conn: &rusqlite::Connection, node_id: &str, by: &s
         .iter()
         .map(|ws| {
             store::record_event(conn, by, "allow_nodes", Some(node_id), Some(ws), None, serde_json::json!({"follow": true, "added": [name]}));
-            crate::compute_routes::ws_handle(ws)
+            crate::caller_who::ws_handle(ws)
         })
         .collect()
 }
@@ -196,7 +197,7 @@ fn list_words(names: &[String]) -> String {
 /// `node_not_allowed` for a job of `ws` aimed at `node` (`what`: how it got
 /// there, "named", "--same-node-as …"). Carries `node`, `nodes` (what a
 /// person would add: the permission card's value) and `allowed`.
-pub(crate) fn not_allowed(ws: &Ws, node_name: &str, names: &[String], what: &str) -> crate::compute_routes::Refusal {
+pub(crate) fn not_allowed(ws: &Ws, node_name: &str, names: &[String], what: &str) -> crate::caller_who::Refusal {
     not_allowed_cards(ws, node_name, names, what, cards_on(&ws.id))
 }
 
@@ -208,7 +209,7 @@ fn cards_on(ws_id: &str) -> bool {
 }
 
 /// [`not_allowed`] with the cards' state given (tests).
-fn not_allowed_cards(ws: &Ws, node_name: &str, names: &[String], what: &str, cards: bool) -> crate::compute_routes::Refusal {
+fn not_allowed_cards(ws: &Ws, node_name: &str, names: &[String], what: &str, cards: bool) -> crate::caller_who::Refusal {
     let card = if cards {
         format!(", or they approve the card {}'s agent asks with: {CLI_SLOT} permission request compute.allow-nodes nodes={node_name}", ws.handle)
     } else {
@@ -270,7 +271,7 @@ pub(crate) fn fail_queued_off_list(conn: &rusqlite::Connection, node: Option<&st
             continue;
         }
         let node_name = name_of(conn, &j.node_id);
-        let handle = crate::compute_routes::ws_handle(&j.workspace_id);
+        let handle = crate::caller_who::ws_handle(&j.workspace_id);
         let detail = off_list_detail(&node_name, &handle);
         if store::set_job_state_if(conn, &j.id, "queued", JobState::Failed, Some(NODE_NOT_ALLOWED), Some(&detail), now) == Ok(true) {
             store::record_event(
@@ -625,11 +626,11 @@ struct Asked<'a> {
 /// node exists; one to add is granted to that workspace). Any other agent
 /// can't ask for that list: that workspace's own agent asks, or a person
 /// changes it. Any other refusal passes through unchanged.
-fn other_workspace(who: &Who, requested: Option<&str>, r: crate::compute_routes::Refusal, asked: &Asked<'_>) -> crate::compute_routes::Refusal {
+fn other_workspace(who: &Who, requested: Option<&str>, r: crate::caller_who::Refusal, asked: &Asked<'_>) -> crate::caller_who::Refusal {
     let (Some((own, _)), Some(req), "forbidden") = (who.passport(), requested.map(str::trim).filter(|t| !t.is_empty()), r.code) else {
         return r;
     };
-    let target = crate::compute_routes::ws_by_token(req);
+    let target = crate::caller_who::ws_by_token(req);
     if let Some(t) = target.as_ref() {
         if let Some(how) = manages(own, &t.id) {
             return for_needs_person(who, own, t, how, asked).unwrap_or_else(|r| r);
@@ -669,8 +670,8 @@ fn for_needs_person(
     t: &Ws,
     how: Manages,
     asked: &Asked<'_>,
-) -> R<crate::compute_routes::Refusal> {
-    let me = crate::compute_routes::ws_handle(own);
+) -> R<crate::caller_who::Refusal> {
+    let me = crate::caller_who::ws_handle(own);
     let resolve = |names: &[String]| -> R<Vec<store::NodeRow>> {
         let mut rows: Vec<store::NodeRow> = Vec::new();
         for name in names {
@@ -751,7 +752,7 @@ mod tests {
         let r = not_allowed_cards(&ws, "rig2-mac", &["arch-box".to_string(), "rig9".to_string()], "node", true);
         assert_eq!((r.code, r.status), (NODE_NOT_ALLOWED, 403));
         assert!(r.hint.contains("Its list: arch-box, rig9.") && r.hint.contains("'rig2-mac'"), "{}", r.hint);
-        let body: serde_json::Value = serde_json::from_str(&crate::compute_routes::refusal_response(&r).body).expect("json");
+        let body: serde_json::Value = serde_json::from_str(&crate::caller_who::refusal_response(&r).body).expect("json");
         assert_eq!(body["error"]["code"], NODE_NOT_ALLOWED);
         assert_eq!(body["error"]["nodes"], "rig2-mac");
         assert_eq!(body["error"]["allowed"], serde_json::json!(["arch-box", "rig9"]));
@@ -774,7 +775,7 @@ mod tests {
         let r = not_allowed_cards(&ws, "rig2-mac", &["rig9".to_string()], "node", false);
         assert!(!r.hint.contains("permission"), "{}", r.hint);
         assert!(r.hint.contains(&format!("{CLI_NAME} compute allow-nodes --add rig2-mac --workspace k2")), "{}", r.hint);
-        let body: serde_json::Value = serde_json::from_str(&crate::compute_routes::refusal_response(&r).body).expect("json");
+        let body: serde_json::Value = serde_json::from_str(&crate::caller_who::refusal_response(&r).body).expect("json");
         assert_eq!(body["error"]["nodes"], "rig2-mac");
         // No DB, no switch: what `not_allowed` itself decides.
         let plain = not_allowed(&ws, "rig2-mac", &["rig9".to_string()], "node");

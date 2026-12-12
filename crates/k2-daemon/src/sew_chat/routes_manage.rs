@@ -28,7 +28,7 @@ use k2_core::sew_chat::{self as core, store, ApprovalMode, Level};
 use super::routes::{backend, caller, internal, now, parse_body, resolve_channel, sew_err, usage, Caller, ChatErr, R};
 use super::routes_admin::{audit, Admin};
 use super::sew::{self, ActAs, ChannelPerm, MemberLookup, MemberRef, NewSpace, Overwrite};
-use crate::compute_routes::Who;
+use crate::caller_who::Who;
 use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 use k2_core::{cli_name, product_name};
 
@@ -138,7 +138,7 @@ fn lookup(member: &str) -> R<MemberLookup> {
     if let Some(u) = t.strip_prefix('@') {
         return Ok(MemberLookup::Username(u.to_string()));
     }
-    Ok(match crate::compute_routes::ws_by_token(t) {
+    Ok(match crate::caller_who::ws_by_token(t) {
         Some(w) => MemberLookup::External(format!("k2:workspace:{}", w.id.to_ascii_lowercase())),
         None => MemberLookup::Username(t.to_string()),
     })
@@ -625,7 +625,7 @@ fn owner_external_id(owner: Option<&str>) -> R<(String, String)> {
         return Ok((core::person::OWNER_EXTERNAL_ID.into(), "owner".into()));
     };
     let u = raw.trim_start_matches('@');
-    if !raw.starts_with('@') && crate::compute_routes::ws_by_token(u).is_some() {
+    if !raw.starts_with('@') && crate::caller_who::ws_by_token(u).is_some() {
         return Err(ChatErr::new("agent_owner", 400, "an agent never owns a Space: --owner names a person (or leave it out for the box owner)"));
     }
     if u.eq_ignore_ascii_case("owner") {
@@ -736,7 +736,7 @@ fn space_create(c: &Caller, m: &Admin, body: &[u8]) -> R<Value> {
         .map_err(internal)?;
         approval
     };
-    if let Some(ws) = crate::compute_routes::ws_by_id(&c.project_id) {
+    if let Some(ws) = crate::caller_who::ws_by_id(&c.project_id) {
         super::routes_admin::teach_refresh(&ws.path);
     }
     Ok(json!({

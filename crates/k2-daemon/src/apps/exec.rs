@@ -35,7 +35,7 @@ use serde_json::{json, Value as J};
 use super::routes::{actor, app_for, json_body, need_build, no, s, R};
 #[cfg(unix)]
 use super::routes::Refusal;
-use crate::compute_routes::Who;
+use crate::caller_who::Who;
 use k2_core::brand::CLI_NAME;
 use k2_core::cli_name;
 
@@ -295,7 +295,7 @@ impl ShellAccess {
     }
 
     fn who(&self) -> Who {
-        crate::compute_routes::who_from_tcp(&self.query, self.bearer.as_deref(), &self.owner)
+        crate::caller_who::who_from_tcp(&self.query, self.bearer.as_deref(), &self.owner)
     }
 
     /// The tick: may this caller still exec into `app`? Reads the database
@@ -648,7 +648,7 @@ mod shell_access_tests {
     /// heard.
     async fn open(rig: &Rig, token: &str) -> (Client, UnboundedReceiver<(u8, Vec<u8>)>, UnixStream) {
         let query = format!("token={token}");
-        let who = crate::compute_routes::who_from_tcp(&query, None, OWNER);
+        let who = crate::caller_who::who_from_tcp(&query, None, OWNER);
         assert!(may_exec(&who).is_ok() && app_for(&who, Some(&rig.app.app_id)).is_ok(), "the door admits {who:?}");
         let access = ShellAccess::new(&query, None, OWNER);
         let (daemon_end, mut engine) = UnixStream::pair().expect("pair");

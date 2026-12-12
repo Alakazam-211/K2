@@ -11,7 +11,7 @@ use k2_core::compute::proto::frames::Offer;
 use k2_core::compute::store::GrantRow;
 
 use crate::compute_place::{skip, CandReport, Want};
-use crate::compute_routes::{no, Refusal, R};
+use crate::caller_who::{no, Refusal, R};
 use k2_core::cli_name;
 
 /// `gpu` from a run request (`--gpu [any|amd|intel]`): `{"vendor": "any",

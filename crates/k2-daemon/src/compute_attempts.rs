@@ -10,7 +10,8 @@ use k2_core::compute::attempts::{self, Pick};
 use k2_core::compute::proto::crypto;
 use k2_core::compute::{self as compute, codes, logs, store};
 
-use crate::compute_routes::{job_for, no, Who, R};
+use crate::caller_who::{no, Who, R};
+use crate::compute_routes::job_for;
 use crate::compute_views::{job_summary, queue_view};
 use crate::compute_ws;
 use k2_core::brand::CLI_NAME;

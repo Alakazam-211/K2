@@ -36,7 +36,7 @@ use k2_core::compute::{self as compute};
 use k2_vault::redact::Redactor;
 use k2_vault::{Actor, Consumer, Requester, Scope, ScopeKind, SecretStore, Selector, Use, VaultError};
 
-use crate::compute_routes::{no, R};
+use crate::caller_who::{no, R};
 use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 
 // ── consumers (`k2 vault grant --to compute:…`) ──────────────────────
@@ -407,7 +407,7 @@ pub(crate) fn env_names(ws_id: &str, node: &NodeRow, found: &[Found], env: &BTre
 }
 
 /// `secret_not_granted` (403, exit 3) with the owner's exact command.
-pub(crate) fn not_granted(found: &[(Found, String, bool)], ws_handle: &str, node: &NodeRow) -> Option<crate::compute_routes::Refusal> {
+pub(crate) fn not_granted(found: &[(Found, String, bool)], ws_handle: &str, node: &NodeRow) -> Option<crate::caller_who::Refusal> {
     let missing: Vec<&(Found, String, bool)> = found.iter().filter(|(_, _, c)| !c).collect();
     if missing.is_empty() {
         return None;
@@ -785,7 +785,7 @@ pub fn star_grants_in(vault: &k2_vault::LocalVault) -> Option<Vec<(String, Strin
         let Ok(gs) = vault.grants_to(&Consumer::compute(&ws, "*")) else { return None };
         for (g, name) in gs {
             if g.delivery == k2_vault::Delivery::Env && !expired(&g) {
-                out.push((crate::compute_routes::ws_handle(&ws), name));
+                out.push((crate::caller_who::ws_handle(&ws), name));
             }
         }
     }

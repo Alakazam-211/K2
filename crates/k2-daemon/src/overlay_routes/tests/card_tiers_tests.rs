@@ -307,7 +307,7 @@ fn app_users_answer_general_cards_and_see_admin_cards_as_a_stub() {
     assert!(old["items"].as_array().expect("items").iter().all(|i| i["id"] != admin.as_str()), "without cards=3 the admin card is dropped as before");
 
     // cards.pending: this guest's waiting general card, never the admin one.
-    let pending = crate::cards_routes::pending(&crate::compute_routes::Who::Wrong, Some(&pass));
+    let pending = crate::cards_routes::pending(&crate::caller_who::Who::Wrong, Some(&pass));
     let pv = json_body(&pending);
     let ids: Vec<&str> = pv["cards"].as_array().expect("cards").iter().filter_map(|c| c["id"].as_str()).collect();
     assert!(ids.contains(&general.as_str()) && !ids.contains(&admin.as_str()), "{pv}");
@@ -627,7 +627,7 @@ fn a_secret_card_for_one_app_user_is_theirs_only() {
     let x = guest_pass(&project_id, "p-guest-x");
     let y = guest_pass(&project_id, "p-guest-y");
     let pending_ids = |p: &SkinPass| -> Vec<String> {
-        let v = json_body(&crate::cards_routes::pending(&crate::compute_routes::Who::Wrong, Some(p)));
+        let v = json_body(&crate::cards_routes::pending(&crate::caller_who::Who::Wrong, Some(p)));
         v["cards"].as_array().expect("cards").iter().filter_map(|c| c["id"].as_str().map(str::to_string)).collect()
     };
     assert!(pending_ids(&x).contains(&id), "listed to the App user it is for");

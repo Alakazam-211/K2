@@ -120,7 +120,7 @@ fn ask_own(ws: &Ws, path: &str, params: Value) -> (String, Value) {
     })
     .expect("a live main session");
     let body = json!({ "action": crate::chat_refresh::CARD_ACTION, "params": params, "why": "The owner asked me to finish this today" });
-    let who = crate::compute_routes::Who::Agent { project_id: ws.id.clone(), session_id: out.session_id.to_string() };
+    let who = crate::caller_who::Who::Agent { project_id: ws.id.clone(), session_id: out.session_id.to_string() };
     let r = crate::permission::routes::handle_gated(crate::permission::routes::REQUEST, &who, true, body.to_string().as_bytes(), &HashMap::new());
     end_chat(ws);
     (r.status.to_string(), serde_json::from_str(&r.body).unwrap_or_else(|e| panic!("{e}: {}", r.body)))

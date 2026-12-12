@@ -27,7 +27,7 @@ use k2_core::token_usage::{self as ledger, Filter, GroupBy, ReportOpts, TurnCurs
 use serde_json::{json, Value};
 
 use crate::cli_response::CliResponse;
-use crate::compute_routes::Who;
+use crate::caller_who::Who;
 
 pub const TOKENS: &str = "/cli/usage/tokens";
 pub const TURNS: &str = "/cli/usage/turns";
@@ -195,7 +195,7 @@ pub fn dispatch(path: &str, params: &HashMap<String, String>) -> Option<CliRespo
     }
     let token = params.get("token").map(String::as_str).unwrap_or("");
     let owner = k2_core::hook_config::get_token();
-    let who = crate::compute_routes::who_from_tcp(&format!("token={token}"), None, owner);
+    let who = crate::caller_who::who_from_tcp(&format!("token={token}"), None, owner);
     Some(handle(path, &who, false, &[], params))
 }
 
@@ -431,13 +431,13 @@ mod tests {
         crate::test_support::with_temp_home(|| {
             k2_core::connect_users::add_user("usage_member", "password123").expect("add member");
             let member = k2_core::connect_users::create_session("usage_member");
-            let who = crate::compute_routes::who_from_tcp(&format!("token={member}"), None, "owner-token-xyz");
+            let who = crate::caller_who::who_from_tcp(&format!("token={member}"), None, "owner-token-xyz");
             let r = handle(TOKENS, &who, false, &[], &HashMap::new());
             assert_eq!(status(&r), "403 Forbidden");
             k2_core::connect_users::add_user("usage_admin", "password123").expect("add admin");
             k2_core::connect_users::set_role("usage_admin", Role::Admin).expect("admin");
             let admin = k2_core::connect_users::create_session("usage_admin");
-            let who = crate::compute_routes::who_from_tcp(&format!("token={admin}"), None, "owner-token-xyz");
+            let who = crate::caller_who::who_from_tcp(&format!("token={admin}"), None, "owner-token-xyz");
             assert_eq!(okv(access(&who, TOKENS), "admin passes"), Scope::Full);
         });
     }

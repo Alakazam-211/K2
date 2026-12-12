@@ -29,7 +29,7 @@ use k2_core::sew_revoke::SewSessionRevoke;
 
 use super::routes::{credential, internal, now, parse_body, usage, ChatErr, R};
 use crate::chat_pass::owner_sessions::{self, Entry, Via};
-use crate::compute_routes::Who;
+use crate::caller_who::Who;
 
 pub const LIST: &str = "/cli/sew/owner-sessions";
 pub const REVOKE: &str = "/cli/sew/owner-sessions/revoke";

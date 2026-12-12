@@ -36,7 +36,8 @@ use k2_core::compute::store::{self, NodeRow};
 use k2_core::compute::{self as compute};
 use serde_json::{json, Value};
 
-use crate::compute_routes::{need_credential, no, Who, R};
+use crate::caller_who::{no, Who, R};
+use crate::compute_routes::need_credential;
 use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 use k2_core::{cli_name, product_name};
 
@@ -211,7 +212,7 @@ fn request(who: &Who, body: &[u8]) -> R<Value> {
 /// File one batched request for `names` on `nodes` (the request verb, and
 /// a submit that hit an uncovered package). Returns the response body.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn file(who: &Who, ws: &crate::compute_routes::Ws, session: Option<&str>, asked_by: &str, nodes: &[NodeRow], names: &[String], why: Option<&str>, job: Option<&str>) -> R<Value> {
+pub(crate) fn file(who: &Who, ws: &crate::caller_who::Ws, session: Option<&str>, asked_by: &str, nodes: &[NodeRow], names: &[String], why: Option<&str>, job: Option<&str>) -> R<Value> {
     pkgpolicy::check_request(names, why).map_err(|e| no(pcodes::PACKAGE_NOT_APPROVED, 400, e))?;
     let canon = pkgpolicy::expand_names(names).map_err(|e| no(k2_core::compute::proto::profiles::PROFILE_UNKNOWN, 400, e))?;
     if let Some((n, d)) = canon.iter().find_map(|n| pkgpolicy::denied(n).map(|d| (n.clone(), d))) {

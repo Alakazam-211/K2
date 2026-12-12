@@ -16,10 +16,8 @@ use k2_core::compute::share::{self, pending};
 use k2_core::compute::{self as compute, codes, scheduler, store};
 
 use crate::compute_manage::Manager;
-use crate::compute_routes::{
-    job_for, json_body, need_credential, no, no_workspace, passport_gate, resolve_node_for, s, sweep_retiring, ws_by_token_or_worktree,
-    ws_handle, Who, R,
-};
+use crate::caller_who::{no, ws_handle, Who, R};
+use crate::compute_routes::{job_for, json_body, need_credential, no_workspace, passport_gate, resolve_node_for, s, sweep_retiring, ws_by_token_or_worktree};
 use crate::compute_ws;
 use k2_core::brand::CLI_NAME;
 use k2_core::cli_name;
@@ -368,7 +366,7 @@ pub(crate) fn nodes_list(who: &Who, params: &HashMap<String, String>, mgr: Optio
     // The named workspace's node list: names, or null (no list).
     if let Some(w) = &ws {
         out["allowNodes"] = crate::compute_allow::names_of(w).map(serde_json::Value::from).unwrap_or_default();
-        out["allowNodesWorkspace"] = crate::compute_routes::ws_handle(w).into();
+        out["allowNodesWorkspace"] = crate::caller_who::ws_handle(w).into();
         // 0.46.18: whether a node newly added to this server joins it.
         if out["allowNodes"].is_array() {
             let db = k2_core::db::shared();

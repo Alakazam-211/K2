@@ -26,7 +26,7 @@ use k2_core::connect_users::Role;
 use k2_core::hire::template::save::{self, TemplateError};
 
 use crate::cli_response::CliResponse;
-use crate::compute_routes::Who;
+use crate::caller_who::Who;
 use k2_core::brand::CLI_NAME;
 
 pub const CLI_SAVE: &str = "/cli/agent-templates/save";
@@ -76,7 +76,7 @@ pub(crate) fn caller(who: &Who) -> Result<Caller, CliResponse> {
         Who::Login { .. } => Err(fail(403, "role_required", "agent templates are saved and managed by an Owner or Admin")),
         Who::Agent { project_id, .. } | Who::Shell { project_id, .. } => Ok(Caller::Agent {
             workspace_id: project_id.clone(),
-            author: format!("agent:{}", crate::compute_routes::ws_handle(project_id)),
+            author: format!("agent:{}", crate::caller_who::ws_handle(project_id)),
         }),
         _ => Err(CliResponse::forbidden()),
     }

@@ -125,7 +125,7 @@ fn short(hash: &str) -> &str {
 }
 
 fn handle_of(project_id: &str) -> String {
-    crate::compute_routes::ws_handle(project_id)
+    crate::caller_who::ws_handle(project_id)
 }
 
 // ── who ──────────────────────────────────────────────────────────────
@@ -1361,7 +1361,7 @@ pub(crate) fn list_change(caller: &Caller, garden: &str, agent: &str, allow: boo
     let Some((id, name)) = garden_of(&f, garden) else {
         return unknown_garden(&f, &garden.to_string());
     };
-    let Some(ws) = crate::compute_routes::ws_by_token(agent) else {
+    let Some(ws) = crate::caller_who::ws_by_token(agent) else {
         return refuse("404 Not Found", "unknown_agent", format!("no agent '{agent}' on this computer"));
     };
     let Some(actor) = actor_of(caller) else { return owner_only_list() };

@@ -10,7 +10,8 @@
 //! route, recorded with who asked. The route is listed and dispatched in
 //! `compute_routes`; this is its handler.
 
-use crate::compute_routes::{json_body, need_owner, node_or_404, remove_now, s, Who, R};
+use crate::caller_who::{Who, R};
+use crate::compute_routes::{json_body, need_owner, node_or_404, remove_now, s};
 
 /// The card's Access Audit event.
 pub(crate) const REMOVE_AUDIT: &str = "compute-node-remove";

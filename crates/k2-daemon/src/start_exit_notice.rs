@@ -71,7 +71,7 @@ pub fn notice_text(tool: Tool) -> String {
 /// The Thread the session's agent reads: a sidecar's own, else the
 /// workspace's. Asked while the session is still in the live map.
 fn thread_of(workspace: &str, session_id: SessionId) -> String {
-    crate::cell_identity::sidecar_thread_addr(workspace, &session_id.to_string()).unwrap_or_else(|| crate::compute_routes::ws_handle(workspace))
+    crate::cell_identity::sidecar_thread_addr(workspace, &session_id.to_string()).unwrap_or_else(|| crate::caller_who::ws_handle(workspace))
 }
 
 /// The observer's hook at a child exit (before the session leaves the live

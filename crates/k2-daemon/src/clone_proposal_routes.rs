@@ -35,7 +35,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use crate::cli_response::CliResponse;
-use crate::compute_routes::{no, refusal_response, ws_by_id, ws_by_token, Refusal, Who, Ws, R};
+use crate::caller_who::{no, refusal_response, ws_by_id, ws_by_token, Refusal, Who, Ws, R};
 use k2_core::clone_proposals::{self as cp, CloneOptions, SecretChoice};
 use k2_core::connect_users::Role;
 use serde_json::{json, Value as J};
@@ -129,7 +129,7 @@ fn s<'a>(v: &'a J, k: &str) -> Option<&'a str> {
 /// §5.2), else the caller label.
 fn actor(who: &Who) -> String {
     match who {
-        Who::Agent { project_id, session_id } => format!("agent:{}/{}", crate::compute_routes::ws_handle(project_id), session_id),
+        Who::Agent { project_id, session_id } => format!("agent:{}/{}", crate::caller_who::ws_handle(project_id), session_id),
         other => other.label(),
     }
 }

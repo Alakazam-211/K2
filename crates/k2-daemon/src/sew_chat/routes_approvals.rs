@@ -37,7 +37,7 @@ use super::routes::{
     backend, credential, emit_hook, expire_now, internal, now, outbox_json, parse_body, sew_err, usage, ChatErr, R,
 };
 use super::sew::{self, ActAs, NewMessage};
-use crate::compute_routes::Who;
+use crate::caller_who::Who;
 use k2_core::{cli_name, product_name};
 
 /// Who is deciding.
@@ -78,7 +78,7 @@ fn decider(who: &Who) -> R<Decider> {
                      (", cli_name!(), " agent access set <workspace> chat_manage on)"),
                 ));
             }
-            Ok(Decider::Agent { project_id: project_id.clone(), label: format!("agent:{}", crate::compute_routes::ws_handle(project_id)) })
+            Ok(Decider::Agent { project_id: project_id.clone(), label: format!("agent:{}", crate::caller_who::ws_handle(project_id)) })
         }
         _ => Err(owner_only()),
     }
@@ -154,7 +154,7 @@ fn list(who: &Who, params: &HashMap<String, String>) -> R<Value> {
     expire_now(&conn)?;
     let mut rows = store::queued(&conn).map_err(internal)?;
     if let Some(ws) = params.get("workspace").map(|s| s.trim()).filter(|s| !s.is_empty()) {
-        let id = crate::compute_routes::ws_by_token(ws).map(|w| w.id).ok_or_else(|| ChatErr::new("not_found", 404, format!("no workspace '{ws}'")))?;
+        let id = crate::caller_who::ws_by_token(ws).map(|w| w.id).ok_or_else(|| ChatErr::new("not_found", 404, format!("no workspace '{ws}'")))?;
         rows.retain(|r| r.project_id == id);
     }
     Ok(json!({
@@ -448,7 +448,7 @@ fn policy_actor(who: &Who, tighten: bool, why: &str) -> R<(String, &'static str)
         Who::Agent { project_id, .. } | Who::Shell { project_id, .. }
             if tighten && k2_core::workspace::settings::agents_can_manage_chat(project_id) =>
         {
-            Ok((format!("agent:{}", crate::compute_routes::ws_handle(project_id)), "agent"))
+            Ok((format!("agent:{}", crate::caller_who::ws_handle(project_id)), "agent"))
         }
         Who::Agent { .. } | Who::Shell { .. } => Err(owner_only().with("why", why.to_string())),
         _ => Err(owner_only()),

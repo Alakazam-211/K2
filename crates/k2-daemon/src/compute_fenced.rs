@@ -4,7 +4,7 @@
 //! fence mid-read). `--no-source` runs as before, and the owner's or a
 //! login's own run from that workspace ships as before.
 
-use crate::compute_routes::{no, Who, Ws, R};
+use crate::caller_who::{no, Who, Ws, R};
 
 /// A fenced agent's job asked to ship source.
 pub(crate) const FENCED_NO_SOURCE: &str = "fenced_no_source";
@@ -33,7 +33,7 @@ pub(crate) fn requested_by_passport(requested_by: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::requested_by_passport;
-    use crate::compute_routes::Who;
+    use crate::caller_who::Who;
     use k2_core::connect_users::Role;
 
     /// The node's source fetch reads only the stored label, so the two

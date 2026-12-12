@@ -13,7 +13,8 @@ use std::collections::HashMap;
 use k2_core::compute::{job_stats, store};
 use serde_json::{json, Value};
 
-use crate::compute_routes::{ci_gate, job_for, Who, R};
+use crate::caller_who::{Who, R};
+use crate::compute_routes::{ci_gate, job_for};
 use k2_core::brand::CLI_NAME;
 use k2_core::cli_name;
 

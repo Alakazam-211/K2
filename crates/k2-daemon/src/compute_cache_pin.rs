@@ -8,7 +8,8 @@
 use k2_core::compute::{self as compute, store};
 
 use crate::compute_place::Want;
-use crate::compute_routes::{b, no, pinned_now, s, Who, Ws, R};
+use crate::caller_who::{no, Who, Ws, R};
+use crate::compute_routes::{b, pinned_now, s};
 use k2_core::brand::PRODUCT_NAME;
 
 const BAD_REQUEST: &str = compute::codes::BAD_REQUEST;

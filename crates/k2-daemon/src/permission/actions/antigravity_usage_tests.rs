@@ -54,12 +54,12 @@ fn the_specs_are_the_owners_with_asked_only_twins() {
 
 #[test]
 fn an_agents_set_is_refused_owner_only_and_that_refusal_is_its_card() {
-    let agent = crate::compute_routes::Who::Agent { project_id: "p".into(), session_id: "s".into() };
+    let agent = crate::caller_who::Who::Agent { project_id: "p".into(), session_id: "s".into() };
     let r = crate::usage_routes::handle(SET_ROUTE, &agent, true, br#"{"tokens":true}"#, &Default::default());
     assert_eq!(r.status, "403 Forbidden", "{}", r.body);
     let v: Value = serde_json::from_str(&r.body).expect("json");
     assert_eq!(v["code"], json!("owner_only"));
-    let admin = crate::compute_routes::Who::Login { username: "a".into(), role: Role::Admin };
+    let admin = crate::caller_who::Who::Login { username: "a".into(), role: Role::Admin };
     let r = crate::usage_routes::handle(SET_ROUTE, &admin, true, br#"{"limits":false}"#, &Default::default());
     assert_eq!(r.status, "403 Forbidden", "an Admin login: {}", r.body);
 }

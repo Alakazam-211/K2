@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
-use crate::compute_routes::Who;
+use crate::caller_who::Who;
 use crate::hire_routes::handle_cli;
 use crate::hire_routes::test_support::ensure_test_root;
 use k2_core::connect_users::Role;
@@ -70,7 +70,7 @@ fn template_save_route_follows_the_contract() {
     let mine = uniq("agent-made");
     let (st, out) = post(CLI_SAVE, agent(&ws), json!({ "workspace": path, "id": mine }));
     assert_eq!(st, 200, "{out}");
-    assert_eq!(out["author"], format!("agent:{}", crate::compute_routes::ws_handle(&ws)));
+    assert_eq!(out["author"], format!("agent:{}", crate::caller_who::ws_handle(&ws)));
     // …but never another workspace.
     let (other_ws, _, _) = hire();
     let (st, e) = post(CLI_SAVE, agent(&other_ws), json!({ "workspace": path, "id": uniq("x") }));

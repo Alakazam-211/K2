@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use k2_core::compute::caller_repo::{caller_repo, CallerRepo};
 use k2_core::compute::sync::NestedRepo;
 
-use crate::compute_routes::{nested_pick, no, RepoPick, Ws, R, REPO_INVALID};
+use crate::caller_who::{no, Ws, R};
+use crate::compute_routes::{nested_pick, RepoPick, REPO_INVALID};
 
 /// The workspace folder is a repo (`home`): its own code, unless the
 /// caller runs from another repo. One inside the workspace ships instead,

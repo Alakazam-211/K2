@@ -13,7 +13,7 @@ use k2_core::sources::{store, Health};
 use k2_core::zen::ZenFile;
 
 use super::*;
-use crate::compute_routes::Who;
+use crate::caller_who::Who;
 
 const CAPS: &[&str] = &["sources:read"];
 
@@ -94,7 +94,7 @@ fn changes(fx: &Fx, since: &str) -> J {
 pub(super) fn seed_for_samples() {
     use k2_core::sources::extract::{ProjectedItem, Projection};
     let spec = json!({ "name": "fleet", "label": "Fleet", "everySecs": 60, "fetch": { "url": "https://fleet.example.com/status" }, "extract": { "fields": { "version": "/version" } } });
-    let r = crate::sources_routes::handle("/cli/sources/add", crate::compute_routes::Who::Owner, spec.to_string().as_bytes(), &HashMap::new());
+    let r = crate::sources_routes::handle("/cli/sources/add", crate::caller_who::Who::Owner, spec.to_string().as_bytes(), &HashMap::new());
     assert!(r.status.starts_with('2'), "add: {}", r.body);
     let db = k2_core::db::shared();
     let conn = db.lock();

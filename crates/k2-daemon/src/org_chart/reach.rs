@@ -120,7 +120,7 @@ pub fn reach(from: &str, session_id: &str, m: &Map<String, Value>, now: i64) -> 
     // 2. The connections.add card, when permission cards are on for it.
     if k2_core::permission::gate::server_on() && k2_core::permission::gate::agent_switch_on(from) {
         let body = json!({ "action": "connections.add", "params": { "to": head_name }, "why": why }).to_string();
-        let who = crate::compute_routes::Who::Agent { project_id: from.to_string(), session_id: session_id.to_string() };
+        let who = crate::caller_who::Who::Agent { project_id: from.to_string(), session_id: session_id.to_string() };
         let r = crate::permission::routes::handle_gated(crate::permission::routes::REQUEST, &who, true, body.as_bytes(), &HashMap::new());
         let v: Value = serde_json::from_str(&r.body).unwrap_or(Value::Null);
         if r.status.starts_with('2') {

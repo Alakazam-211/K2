@@ -32,7 +32,7 @@
 5182 src/renderer/components/Settings/sections/ProjectsSection.tsx
 4593 crates/k2-daemon/src/sql/ops.rs
 4901 crates/k2-daemon/src/project_group_routes.rs
-4951 crates/k2-daemon/src/compute_routes.rs
+4787 crates/k2-daemon/src/compute_routes.rs
 4358 crates/k2-daemon/src/skin_routes.rs
 5326 crates/k2-vault/src/vault.rs
 4490 crates/k2-daemon/src/sql/mod.rs
@@ -41,7 +41,7 @@
 4219 crates/k2-core/src/chat_history.rs
 4164 crates/k2-daemon/src/mail/supervisor.rs
 4212 crates/k2-core/src/workspace/skill_regen.rs
-4126 crates/k2-daemon/src/routes/http.rs
+4017 crates/k2-daemon/src/routes/http.rs
 4124 crates/k2-daemon/src/permission/walls.rs
 4059 crates/k2-daemon/src/daemon_main.rs
 4049 crates/k2-daemon/src/compute_ws.rs

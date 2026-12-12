@@ -19,7 +19,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::cli_response::CliResponse;
-use crate::compute_routes::{no, refusal_response, ws_by_token, Who, R};
+use crate::caller_who::{no, refusal_response, ws_by_token, Who, R};
 use k2_core::connect_users::Role;
 use k2_core::overlay::transfer as t;
 use serde_json::{json, Value as J};
@@ -70,7 +70,7 @@ fn s<'a>(v: &'a J, k: &str) -> Option<&'a str> {
     v.get(k).and_then(J::as_str).map(str::trim).filter(|s| !s.is_empty())
 }
 
-fn ws(token: Option<&str>) -> R<crate::compute_routes::Ws> {
+fn ws(token: Option<&str>) -> R<crate::caller_who::Ws> {
     let t = token.ok_or_else(|| no("bad_request", 400, "name the workspace (ws)"))?;
     ws_by_token(t).ok_or_else(|| no("bad_request", 404, format!("no workspace '{t}'")))
 }

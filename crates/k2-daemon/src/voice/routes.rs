@@ -77,7 +77,7 @@ use k2_core::{cli_name, product_name, voice_rooms};
 use super::bff::{self, Forward, Person, Refusal};
 use super::occupancy::{self, Occupant};
 use crate::cli_response::CliResponse;
-use crate::compute_routes::Who;
+use crate::caller_who::Who;
 use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 
 pub const ROOMS: &str = "/cli/voice/rooms";
@@ -298,7 +298,7 @@ impl Caller {
             .or_else(|| bearer.map(str::trim).filter(|s| !s.is_empty()))
             .unwrap_or("")
             .to_string();
-        Caller::from_who(crate::compute_routes::who_from_tcp(query, bearer, owner_token), presented)
+        Caller::from_who(crate::caller_who::who_from_tcp(query, bearer, owner_token), presented)
     }
 
     /// The caller for a resolved [`Who`] (`presented`: the token, for a

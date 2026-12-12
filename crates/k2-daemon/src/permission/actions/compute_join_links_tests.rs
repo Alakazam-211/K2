@@ -54,7 +54,7 @@ fn the_create_card_is_read_alone() {
 #[test]
 fn the_create_card_never_pre_approves() {
     let _db = k2_core::db::scoped_for_test();
-    let e = crate::compute_join_links::create_card(&crate::compute_routes::Who::Owner, br#"{"uses":2,"preApprove":true}"#, "agent:x").unwrap_err();
+    let e = crate::compute_join_links::create_card(&crate::caller_who::Who::Owner, br#"{"uses":2,"preApprove":true}"#, "agent:x").unwrap_err();
     assert_eq!((e.code, e.status), (k2_core::compute::codes::BAD_REQUEST, 400), "{}", e.hint);
     assert!(e.hint.contains("never on a card"), "{}", e.hint);
     assert!(links().is_empty(), "no link was made");

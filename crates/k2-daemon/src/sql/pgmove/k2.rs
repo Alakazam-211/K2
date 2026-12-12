@@ -632,8 +632,8 @@ fn recent_attempt(db: &str, now: i64) -> Option<i64> {
 /// Shell tabs aren't the agent: a Member at a K2 shell would otherwise get
 /// the agent's switch (review #2 F11). An unknown session is sandboxed
 /// (fail closed, F10).
-pub fn classify(who: &crate::compute_routes::Who, local: bool) -> Who {
-    use crate::compute_routes::Who as C;
+pub fn classify(who: &crate::caller_who::Who, local: bool) -> Who {
+    use crate::caller_who::Who as C;
     match who {
         C::Shell { .. } => Who::Other,
         C::Agent { session_id, .. } if !session_known(session_id) => Who::Other,
@@ -1328,7 +1328,7 @@ mod tests {
     /// Shell tabs never get the agent's switch (F11).
     #[test]
     fn shell_tabs_are_not_the_agent() {
-        use crate::compute_routes::Who as C;
+        use crate::caller_who::Who as C;
         assert_eq!(classify(&C::Shell { project_id: "w".into(), session_id: "s".into() }, true), Who::Other);
         assert!(matches!(classify(&C::Agent { project_id: "w".into(), session_id: "s".into() }, true), Who::Agent { .. }));
         assert_eq!(classify(&C::Owner, false), Who::Owner);

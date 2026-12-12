@@ -278,9 +278,9 @@ pub(crate) fn present_upgrade_card() -> bool {
 /// through the route's own entry. The next undecided sites get a new card.
 pub(crate) fn run_upgrade_card(answer: &str, by: &str) -> Result<J, String> {
     let who = if by == "owner" {
-        crate::compute_routes::Who::Owner
+        crate::caller_who::Who::Owner
     } else {
-        crate::compute_routes::Who::Login {
+        crate::caller_who::Who::Login {
             username: by.to_string(),
             role: k2_core::connect_users::role_for_user(by).unwrap_or(k2_core::connect_users::Role::VoiceChat),
         }

@@ -1403,7 +1403,7 @@ fn text_field(v: &Value, key: &str) -> Result<Option<Option<String>>, CliRespons
 /// devices one person may keep signed in to this App; the box login (`host`)
 /// has no cap of its own. The answer carries `maxDevices` beside `settings`.
 /// A GET-free route: read them with `GET /cli/skin/access?app=`.
-pub fn handle_settings(body: &[u8], who: &crate::compute_routes::Who, is_post: bool) -> CliResponse {
+pub fn handle_settings(body: &[u8], who: &crate::caller_who::Who, is_post: bool) -> CliResponse {
     if !is_post {
         return method_not_allowed();
     }
@@ -1472,8 +1472,8 @@ pub fn handle_settings(body: &[u8], who: &crate::compute_routes::Who, is_post: b
 /// (owner token or an Owner login), or the App's own agent with "…manage
 /// them end to end" for its own App, never the box login (`host`). A K2
 /// shell tab is not the owner here.
-pub fn may_set_invite_settings(who: &crate::compute_routes::Who, app: &str, app_ws: Option<&str>) -> bool {
-    use crate::compute_routes::Who;
+pub fn may_set_invite_settings(who: &crate::caller_who::Who, app: &str, app_ws: Option<&str>) -> bool {
+    use crate::caller_who::Who;
     match who {
         Who::Owner | Who::Login { role: k2_core::connect_users::Role::Owner, .. } => true,
         Who::Agent { project_id, .. } => {

@@ -298,7 +298,7 @@ pub fn repair_report(start: &RepairStart, after: &admin_space::View, settled: bo
             let access: Vec<serde_json::Value> = s
                 .access
                 .iter()
-                .map(|a| json!({"projectId": a.project_id, "workspace": crate::compute_routes::ws_handle(&a.project_id), "level": a.level, "approval": a.approval}))
+                .map(|a| json!({"projectId": a.project_id, "workspace": crate::caller_who::ws_handle(&a.project_id), "level": a.level, "approval": a.approval}))
                 .collect();
             json!({"spaceId": s.space_id, "slug": s.slug, "access": access, "install": s.install, "since": s.since, "why": s.why})
         })

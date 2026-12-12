@@ -53,7 +53,7 @@ impl Waker for DaemonWaker {
                 });
                 LiveResult { success: r.success, session_id: r.target_session_id, woke: r.woke, reason: r.reason }
             },
-            &|id| crate::compute_routes::ws_by_id(id).map(|w| w.path),
+            &|id| crate::caller_who::ws_by_id(id).map(|w| w.path),
             &|path, title, body, from| {
                 k2_core::inbox::compose(std::path::Path::new(path), title, body, None, Some("source"), Some(from))
                     .map(|_| ())

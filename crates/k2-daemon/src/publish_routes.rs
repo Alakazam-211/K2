@@ -150,12 +150,12 @@ thread_local! {
     /// The classified caller of the current POST (set by
     /// [`dispatch_post_as`]); `None` = not classified (unit tests, old
     /// call sites), treated as a human.
-    static CALLER: std::cell::RefCell<Option<crate::compute_routes::Who>> = const { std::cell::RefCell::new(None) };
+    static CALLER: std::cell::RefCell<Option<crate::caller_who::Who>> = const { std::cell::RefCell::new(None) };
 }
 
 /// [`dispatch_post`] with the classified caller, so `run` can apply the
 /// App runtime's `--cmd` mapping (prd-k2-app-runtime-v1 §8.2, S13).
-pub fn dispatch_post_as(path: &str, params: &HashMap<String, String>, who: crate::compute_routes::Who) -> CliResponse {
+pub fn dispatch_post_as(path: &str, params: &HashMap<String, String>, who: crate::caller_who::Who) -> CliResponse {
     struct Clear;
     impl Drop for Clear {
         fn drop(&mut self) {
@@ -177,13 +177,13 @@ pub fn dispatch_post_as(path: &str, params: &HashMap<String, String>, who: crate
 
 /// The classified caller of this POST. Nothing classified: refused by the
 /// routes that ask.
-fn caller() -> crate::compute_routes::Who {
-    CALLER.with(|c| c.borrow().clone()).unwrap_or(crate::compute_routes::Who::Invalid)
+fn caller() -> crate::caller_who::Who {
+    CALLER.with(|c| c.borrow().clone()).unwrap_or(crate::caller_who::Who::Invalid)
 }
 
 fn caller_agent_ws() -> Option<String> {
     CALLER.with(|c| match c.borrow().as_ref() {
-        Some(crate::compute_routes::Who::Agent { project_id, .. }) => Some(project_id.clone()),
+        Some(crate::caller_who::Who::Agent { project_id, .. }) => Some(project_id.clone()),
         _ => None,
     })
 }
@@ -380,7 +380,7 @@ pub(crate) fn run_approved(body: &serde_json::Value) -> Result<serde_json::Value
             no_tunnel: body.get("noTunnel").and_then(|v| v.as_bool()).unwrap_or(false),
         };
         // The owner approved it in person: the run is theirs.
-        return crate::apps::open::publish_run(&crate::compute_routes::Who::Owner, &run);
+        return crate::apps::open::publish_run(&crate::caller_who::Who::Owner, &run);
     }
     let probe_timeout = match body.get("probeTimeout").and_then(|v| v.as_str()) {
         None => ProbeTimeout::Keep,
@@ -423,7 +423,7 @@ fn dev_from_body(body: &serde_json::Value) -> Option<crate::publish_dev::DevSpec
 /// A `--dev` run's flags (`dev`, `idle`, `mem`, `cpus`). `Ok(None)`: not a dev
 /// run. `--idle off` keeps a dev server up with nobody using it, so it's a
 /// person's call (DM-6).
-fn parse_dev_params(params: &HashMap<String, String>, who: &crate::compute_routes::Who) -> Result<Option<crate::publish_dev::DevSpec>, CliResponse> {
+fn parse_dev_params(params: &HashMap<String, String>, who: &crate::caller_who::Who) -> Result<Option<crate::publish_dev::DevSpec>, CliResponse> {
     use crate::publish_dev as dev;
     let idle = opt_param(params, "idle");
     let mem = opt_param(params, "mem");
@@ -1009,10 +1009,10 @@ fn handle_run(params: &HashMap<String, String>) -> CliResponse {
             return refusal;
         }
     }
-    let who = CALLER.with(|c| c.borrow().clone()).unwrap_or(crate::compute_routes::Who::Invalid);
+    let who = CALLER.with(|c| c.borrow().clone()).unwrap_or(crate::caller_who::Who::Invalid);
     // 0.46.20: a command line runs as the server's own user, like a shell,
     // so a login's `cmd` needs an Admin or Owner login.
-    if matches!(who, crate::compute_routes::Who::Login { .. }) && !who.is_admin() && !cmd.trim().is_empty() {
+    if matches!(who, crate::caller_who::Who::Login { .. }) && !who.is_admin() && !cmd.trim().is_empty() {
         return crate::v2_spawn::shell_tab_needs_admin_response();
     }
     let dev = match parse_dev_params(params, &who) {
@@ -1037,7 +1037,7 @@ fn handle_run(params: &HashMap<String, String>) -> CliResponse {
     // when it has one, else the passport's workspace. The folder is stored
     // as it resolved when checked, and checked again at every start
     // (`publish_runtime::start_inner`).
-    if matches!(who, crate::compute_routes::Who::Wrong | crate::compute_routes::Who::Invalid) {
+    if matches!(who, crate::caller_who::Who::Wrong | crate::caller_who::Who::Invalid) {
         return CliResponse {
             status: "403 Forbidden",
             content_type: "application/json",
@@ -1235,7 +1235,7 @@ pub(crate) enum DiskStep {
 
 /// C4: the disk check for a run that creates a service or a snapshot.
 pub(crate) fn publish_disk_check(
-    who: &crate::compute_routes::Who,
+    who: &crate::caller_who::Who,
     project_id: &str,
     name: &str,
     cwd: &std::path::Path,
@@ -1279,7 +1279,7 @@ pub(crate) fn publish_disk_check(
 /// routes (§8.2), with the caller's rights there. `None` = not one.
 fn open_path_verb(verb: &str, project_id: &str, name: &str, keep_hostname: bool) -> Option<CliResponse> {
     let app = crate::apps::open::folder_app(project_id, name)?;
-    let who = CALLER.with(|c| c.borrow().clone()).unwrap_or(crate::compute_routes::Who::Invalid);
+    let who = CALLER.with(|c| c.borrow().clone()).unwrap_or(crate::caller_who::Who::Invalid);
     Some(crate::apps::routes::respond(crate::apps::open::publish_verb(&who, verb, &app, keep_hostname)))
 }
 
@@ -1559,7 +1559,7 @@ mod tests {
             let conn = db.lock();
             conn.execute("INSERT INTO projects (id, name, path) VALUES (?1, ?2, ?3)", rusqlite::params![id, "publish-a", ws.to_string_lossy().as_ref()]).unwrap();
         }
-        let agent = crate::compute_routes::Who::Agent { project_id: id.clone(), session_id: "s-1".into() };
+        let agent = crate::caller_who::Who::Agent { project_id: id.clone(), session_id: "s-1".into() };
         let run = |cwd: &std::path::Path| {
             let params: HashMap<String, String> = [
                 ("project", ws.display().to_string()),
@@ -1586,7 +1586,7 @@ mod tests {
         let r = run(&elsewhere);
         assert!(out_of_reach(&r), "fenced: outside the workspace: {} {}", r.status, r.body);
         // Review F5: a caller that didn't classify can't publish at all.
-        for who in [crate::compute_routes::Who::Wrong, crate::compute_routes::Who::Invalid] {
+        for who in [crate::caller_who::Who::Wrong, crate::caller_who::Who::Invalid] {
             let params: HashMap<String, String> = [("project", ws.display().to_string()), ("name", "m2probe".into()), ("cmd", "true".into()), ("port", "45999".into())]
                 .into_iter()
                 .map(|(k, v)| (k.to_string(), v))
@@ -1624,7 +1624,7 @@ mod tests {
     /// not. The other flags need --dev.
     #[test]
     fn dev_flags_parse_and_idle_off_is_a_persons_call() {
-        use crate::compute_routes::Who;
+        use crate::caller_who::Who;
         let params = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<HashMap<_, _>>();
         let agent = Who::Agent { project_id: "w".into(), session_id: "s".into() };
         assert_eq!(parse_dev_params(&params(&[]), &agent).ok().flatten(), None);
@@ -2291,7 +2291,7 @@ mod tests {
             ("probeTimeoutMs", "900001", "at most 15m"),
             ("probeTimeoutMs", "0", "at most 15m"),
         ] {
-            let r = dispatch_post_as("/cli/publish/run", &params(&[(k, v)]), crate::compute_routes::Who::Owner);
+            let r = dispatch_post_as("/cli/publish/run", &params(&[(k, v)]), crate::caller_who::Who::Owner);
             assert_eq!(r.status, "400 Bad Request", "{k}={v}: {}", r.body);
             assert!(r.body.contains(want), "{k}={v}: {}", r.body);
             let db = k2_core::db::shared();
@@ -2305,7 +2305,7 @@ mod tests {
         let get = dispatch("/cli/publish/run", &params(&[("probeTimeout", "2m")])).expect("GET twin");
         assert_eq!(get.status, "405 Method Not Allowed", "POST-only guard: {}", get.body);
 
-        let r = dispatch_post_as("/cli/publish/run", &params(&[("probeTimeout", "2m")]), crate::compute_routes::Who::Owner);
+        let r = dispatch_post_as("/cli/publish/run", &params(&[("probeTimeout", "2m")]), crate::caller_who::Who::Owner);
         assert_eq!(r.status, "200 OK", "{}", r.body);
         let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
         assert_eq!(v["probeTimeoutMs"], 120_000, "{v}");
@@ -2336,13 +2336,13 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(300));
 
         // probeTimeoutMs wins; then `default` clears it.
-        let r = dispatch_post_as("/cli/publish/run", &params(&[("probeTimeoutMs", "90000")]), crate::compute_routes::Who::Owner);
+        let r = dispatch_post_as("/cli/publish/run", &params(&[("probeTimeoutMs", "90000")]), crate::caller_who::Who::Owner);
         assert_eq!(r.status, "200 OK", "{}", r.body);
         let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
         assert_eq!(v["probeTimeoutMs"], 90_000, "{v}");
         publish_runtime::stop(&ws, &name).expect("stop");
         std::thread::sleep(std::time::Duration::from_millis(300));
-        let r = dispatch_post_as("/cli/publish/run", &params(&[("probeTimeout", "default")]), crate::compute_routes::Who::Owner);
+        let r = dispatch_post_as("/cli/publish/run", &params(&[("probeTimeout", "default")]), crate::caller_who::Who::Owner);
         assert_eq!(r.status, "200 OK", "{}", r.body);
         let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
         assert!(v["probeTimeoutMs"].is_null(), "{v}");

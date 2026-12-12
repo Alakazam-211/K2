@@ -53,8 +53,8 @@ impl Who {
     /// From the compute routes' caller shape (the same identification the
     /// `compute_manage` switch uses). `local` = the request reached the
     /// loopback listener.
-    pub fn from_compute(who: &crate::compute_routes::Who, local: bool) -> Self {
-        use crate::compute_routes::Who as C;
+    pub fn from_compute(who: &crate::caller_who::Who, local: bool) -> Self {
+        use crate::caller_who::Who as C;
         use k2_core::connect_users::Role;
         match who {
             C::Owner => Who::Owner,
@@ -482,7 +482,7 @@ mod tests {
 
     #[test]
     fn from_compute_maps_roles_and_passports() {
-        use crate::compute_routes::Who as C;
+        use crate::caller_who::Who as C;
         use k2_core::connect_users::Role;
         assert_eq!(Who::from_compute(&C::Owner, true), Who::Owner);
         assert_eq!(Who::from_compute(&C::Login { username: "o".into(), role: Role::Owner }, false), Who::Owner);

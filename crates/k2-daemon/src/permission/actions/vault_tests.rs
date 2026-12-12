@@ -1159,7 +1159,7 @@ async fn a_session_card_reaches_only_the_session_that_asked() {
 /// An ask made from `session`, as `ask` does for the kit's own one.
 fn ask_from(ws: &Ws, session: &str, params: Value) -> Value {
     let body = json!({ "action": USE_ACTION, "params": params, "why": "The owner asked me to finish this today" });
-    let who = crate::compute_routes::Who::Agent { project_id: ws.id.clone(), session_id: session.to_string() };
+    let who = crate::caller_who::Who::Agent { project_id: ws.id.clone(), session_id: session.to_string() };
     let r = crate::permission::routes::handle_gated(crate::permission::routes::REQUEST, &who, true, body.to_string().as_bytes(), &HashMap::new());
     assert_eq!(r.status, "200 OK", "{}", r.body);
     serde_json::from_str(&r.body).unwrap_or_else(|e| panic!("{e}: {}", r.body))

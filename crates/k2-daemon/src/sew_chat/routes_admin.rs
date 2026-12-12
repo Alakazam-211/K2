@@ -43,7 +43,7 @@ use k2_core::sew_chat::{self as core, person, store, ApprovalMode, Level};
 
 use super::routes::{backend, credential, internal, now, parse_body, sew_err, usage, ChatErr, R};
 use super::sew::ActAs;
-use crate::compute_routes::Who;
+use crate::caller_who::Who;
 use k2_core::brand::CLI_NAME;
 use k2_core::{cli_name, product_name};
 
@@ -136,7 +136,7 @@ pub(crate) fn admin(who: &Who) -> R<Admin> {
             }
             Ok(Admin::Agent {
                 project_id: project_id.clone(),
-                label: format!("agent:{}", crate::compute_routes::ws_handle(project_id)),
+                label: format!("agent:{}", crate::caller_who::ws_handle(project_id)),
             })
         }
         _ => Err(ChatErr::new("owner_only", 403, "only the owner, an admin, or an agent with Manage chat and voice manages chat")),
@@ -203,8 +203,8 @@ fn param<'a>(p: &'a HashMap<String, String>, k: &str) -> Option<&'a str> {
     p.get(k).map(|s| s.trim()).filter(|s| !s.is_empty())
 }
 
-fn workspace(token: &str) -> R<crate::compute_routes::Ws> {
-    crate::compute_routes::ws_by_token(token)
+fn workspace(token: &str) -> R<crate::caller_who::Ws> {
+    crate::caller_who::ws_by_token(token)
         .ok_or_else(|| ChatErr::new("not_found", 404, format!("no workspace '{}' on this box", token.trim())))
 }
 
@@ -214,7 +214,7 @@ fn level_word(l: Level) -> &'static str {
 
 fn access_json(r: &store::Access) -> Value {
     json!({
-        "workspace": crate::compute_routes::ws_handle(&r.project_id),
+        "workspace": crate::caller_who::ws_handle(&r.project_id),
         "workspaceId": r.project_id,
         "space": r.space_slug,
         "spaceId": r.space_id,
@@ -629,7 +629,7 @@ fn log(params: &HashMap<String, String>) -> R<Value> {
             "actor": r.actor,
             "actorKind": r.actor_kind,
             "op": r.op,
-            "workspace": r.project_id.as_deref().map(crate::compute_routes::ws_handle),
+            "workspace": r.project_id.as_deref().map(crate::caller_who::ws_handle),
             "space": r.space_id,
             "target": r.target,
             "detail": r.detail,
@@ -685,7 +685,7 @@ fn on_behalf_list(who: &Who, params: &HashMap<String, String>) -> R<Value> {
         "person": person,
         "items": rows.iter().map(|b| {
             let mut v = super::routes::behalf_json(b);
-            v["workspace"] = json!(crate::compute_routes::ws_handle(&b.project_id));
+            v["workspace"] = json!(crate::caller_who::ws_handle(&b.project_id));
             v["workspaceId"] = json!(b.project_id);
             v["action"] = json!(b.action);
             v["messageId"] = json!(b.message_id.as_deref().map(super::sew::wire_msg_id));

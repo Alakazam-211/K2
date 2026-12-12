@@ -309,8 +309,8 @@ fn record_audit(event: &str, actor: &str, line: &str) {
 /// (owner token, Owner login), or the agent of the App's own workspace
 /// with switch 2 ("…manage them end to end"); a K2 shell tab is that
 /// workspace's agent.
-pub fn may_set_listed(who: &crate::compute_routes::Who, app_workspace: &str) -> bool {
-    use crate::compute_routes::Who;
+pub fn may_set_listed(who: &crate::caller_who::Who, app_workspace: &str) -> bool {
+    use crate::caller_who::Who;
     match who {
         Who::Owner | Who::Login { role: k2_core::connect_users::Role::Owner, .. } => true,
         Who::Agent { project_id, .. } | Who::Shell { project_id, .. } => {
@@ -322,7 +322,7 @@ pub fn may_set_listed(who: &crate::compute_routes::Who, app_workspace: &str) -> 
 
 /// `POST /cli/skin/access/listed {app, listed}`: discovery on or off for
 /// one App. Audited; the App's agent gets an inbox note.
-pub fn handle_access_listed(body: &[u8], who: &crate::compute_routes::Who) -> CliResponse {
+pub fn handle_access_listed(body: &[u8], who: &crate::caller_who::Who) -> CliResponse {
     let v = match json_body(body) {
         Ok(v) => v,
         Err(r) => return r,
@@ -436,7 +436,7 @@ pub fn handle_roles_from_template(body: &[u8], actor: &str) -> CliResponse {
 #[cfg(test)]
 mod shell_tab_tests {
     //! 0.46.20: a K2 shell tab is its workspace's agent.
-    use crate::compute_routes::Who;
+    use crate::caller_who::Who;
     use k2_core::connect_users::Role;
 
     /// Two workspaces; `own` has a published App. Returns (home, db, own, other, app).

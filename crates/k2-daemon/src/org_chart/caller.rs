@@ -15,7 +15,7 @@ use k2_core::connect_users::Role;
 use k2_core::org_chart::store::Actor;
 
 use crate::cli_response::CliResponse;
-use crate::compute_routes::Who;
+use crate::caller_who::Who;
 use crate::session_token::HookPrincipal;
 use k2_core::cli_name;
 
@@ -70,7 +70,7 @@ fn handle(project_id: &str) -> String {
 
 /// A passport's session, classified (cell socket, or Loopback TCP).
 pub fn from_passport(session_id: &str, principal: &HookPrincipal) -> Result<OrgCaller, CliResponse> {
-    classify(crate::compute_routes::who_from_cell(session_id, principal), principal)
+    classify(crate::caller_who::who_from_cell(session_id, principal), principal)
 }
 
 /// [`from_passport`]'s rule for a classified passport. A K2 shell tab is

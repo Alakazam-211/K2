@@ -545,8 +545,8 @@ bite "F: v2 spawn attach_only hands a Member another's session" "$S/v2_spawn.rs"
             return shell_tab_needs_admin();' \
     "e2e_group_create_and_spawn"
 bite "F: publish run takes a Member's command line" "$S/publish_routes.rs" \
-    'if matches!(who, crate::compute_routes::Who::Login { .. }) && !who.is_admin() && !cmd.trim().is_empty() {' \
-    'if matches!(who, crate::compute_routes::Who::Login { .. }) && !who.is_admin() && !cmd.trim().is_empty() && false {' \
+    'if matches!(who, crate::caller_who::Who::Login { .. }) && !who.is_admin() && !cmd.trim().is_empty() {' \
+    'if matches!(who, crate::caller_who::Who::Login { .. }) && !who.is_admin() && !cmd.trim().is_empty() && false {' \
     "e2e_group_publish_cmd"
 bite "F: a Member's shell request stops a live agent first" "$S/v2_spawn.rs" \
     '    let may_replace = matches || crate::session_origin::member_may_start(requested, false);' \

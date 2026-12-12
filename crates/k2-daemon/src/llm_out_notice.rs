@@ -453,7 +453,7 @@ impl World for LiveWorld {
             .or_else(|| project_hint.map(str::to_string))
             .filter(|p| !p.trim().is_empty())?;
         let addr = crate::cell_identity::sidecar_thread_addr(&project, pane)
-            .unwrap_or_else(|| crate::compute_routes::ws_handle(&project));
+            .unwrap_or_else(|| crate::caller_who::ws_handle(&project));
         Some(Place { addr, workspace_id: project })
     }
 

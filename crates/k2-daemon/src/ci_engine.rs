@@ -42,7 +42,7 @@ use k2_core::ci::{self as ci, check_state, codes, run_state, CheckRow, JobFacts,
 use k2_core::compute::proto::ci_config::{CheckJob, CiConfig, CI_CONFIG_PATH};
 use k2_core::log_debug;
 
-use crate::compute_routes::Ws;
+use crate::caller_who::Ws;
 use k2_core::brand::CLI_NAME;
 
 /// How often the loop runs.
@@ -167,7 +167,7 @@ fn record_tests(o: &dyn Ops, run: &RunRow, check: &str, job_id: &str, now: i64) 
     let today = ci_config::civil_date(now);
     let quarantined: Vec<String> = Some(())
         .filter(|_| !cases.is_empty())
-        .and_then(|_| crate::compute_routes::ws_by_id(&run.workspace_id))
+        .and_then(|_| crate::caller_who::ws_by_id(&run.workspace_id))
         .and_then(|ws| o.repo_root(Path::new(&ws.path)).ok())
         .and_then(|root| o.read_config(&root, &run.sha).ok().flatten())
         .and_then(|t| CiConfig::parse(&t).ok())
@@ -312,7 +312,7 @@ fn owes_status(c: &CheckRow) -> bool {
 
 /// One poll of one watch: new tips → runs, up to the cap in flight.
 pub fn poll(o: &dyn Ops, w: &ci::WorkspaceRow, now: i64) {
-    let Some(ws) = crate::compute_routes::ws_by_id(&w.workspace_id) else {
+    let Some(ws) = crate::caller_who::ws_by_id(&w.workspace_id) else {
         let db = db();
         let conn = db.lock();
         ci::set_polled(&conn, &w.workspace_id, now, Some("the workspace is no longer registered"));
@@ -389,7 +389,7 @@ pub fn poll(o: &dyn Ops, w: &ci::WorkspaceRow, now: i64) {
     }
 }
 
-/// `agent:<ws>` / `shell:<ws>` ([`crate::compute_routes::Who::label`]): set
+/// `agent:<ws>` / `shell:<ws>` ([`crate::caller_who::Who::label`]): set
 /// through a passport, not by a person outside K2.
 fn is_passport_label(by: &str) -> bool {
     by.starts_with("agent:") || by.starts_with("shell:")
@@ -1080,7 +1080,7 @@ impl Ops for Real {
         // the session's lock).
         let spawned = crate::rt::spawn("ci-message", move || match &to {
             To::Workspace(ws_id) => {
-                let Some(ws) = crate::compute_routes::ws_by_id(ws_id) else { return };
+                let Some(ws) = crate::caller_who::ws_by_id(ws_id) else { return };
                 // The live session when there is one (no wake), else the inbox.
                 let live = crate::workspace_msg::deliver_live(&ws.path, &text, "ci", "", false, crate::workspace_msg::DEFAULT_WAKE_TIMEOUT);
                 if !live.success {
@@ -1563,7 +1563,7 @@ mod tests {
             let conn = db.lock();
             conn.execute("INSERT INTO projects (id, name, path) VALUES (?1, 'ciws', ?2)", rusqlite::params![id, path.to_string_lossy()]).unwrap();
         }
-        crate::compute_routes::ws_by_id(&id).expect("ws")
+        crate::caller_who::ws_by_id(&id).expect("ws")
     }
 
     fn watch(ws: &Ws, max: u32) {

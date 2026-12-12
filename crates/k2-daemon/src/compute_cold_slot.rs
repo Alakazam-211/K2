@@ -21,7 +21,7 @@ use k2_core::compute::proto::frames::{self, Offer};
 use k2_core::compute::store::{self, NodeRow};
 
 use crate::compute_place::{CandReport, Want};
-use crate::compute_routes::{no, Refusal, R};
+use crate::caller_who::{no, Refusal, R};
 use k2_core::brand::CLI_NAME;
 
 /// The placement skip code: a node whose offer says protocol < 12.

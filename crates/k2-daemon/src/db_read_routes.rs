@@ -31,7 +31,7 @@ use k2_core::brand::CLI_NAME;
 use serde_json::{json, Map, Value};
 
 use crate::cli_response::CliResponse;
-use crate::compute_routes::Who;
+use crate::caller_who::Who;
 use crate::permission::answer::err;
 
 pub const BROWSE: &str = "/cli/db/browse";

@@ -10,7 +10,8 @@ use std::path::{Path, PathBuf};
 use k2_core::compute::proto::frames::Src;
 use k2_core::compute::{self as compute, codes};
 
-use crate::compute_routes::{source_for, warm_key, Refusal, SourceInfo, Ws, R, REPO_INVALID};
+use crate::caller_who::{Refusal, Ws, R};
+use crate::compute_routes::{source_for, warm_key, SourceInfo, REPO_INVALID};
 
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = std::process::Command::new("git")
@@ -185,7 +186,7 @@ fn a_repo_outside_the_workspace_is_refused_with_the_way_in() {
 #[test]
 fn a_fenced_agent_ships_no_source_yet() {
     use crate::compute_fenced::{refusal as fenced_source_refusal, requested_by_passport, FENCED_NO_SOURCE};
-    use crate::compute_routes::Who;
+    use crate::caller_who::Who;
     use k2_core::connect_users::Role;
     let f = fixture("fenced");
     let set = |mode: &str| {

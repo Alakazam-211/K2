@@ -858,7 +858,7 @@ mod unix_impl {
             // 0.47.2 (C-155): `k2 permission answers` asks this socket first;
             // the passport's own workspace's rows (the handler keeps it there).
             p if crate::cards_routes::AGENT_ROUTES.contains(&p) => {
-                let who = crate::compute_routes::who_from_cell(this_session_id, principal);
+                let who = crate::caller_who::who_from_cell(this_session_id, principal);
                 from_cli(crate::cards_routes::handle(p, &who, is_post, params))
             }
             // 0.44.4: formerly GET-shaped agent verbs (heartbeat CRUD/fire,
@@ -1018,7 +1018,7 @@ mod unix_impl {
                 if body.len() > crate::clone_proposal_routes::MAX_BODY {
                     return from_cli(crate::clone_proposal_routes::too_large());
                 }
-                let who = crate::compute_routes::who_from_cell(this_session_id, principal);
+                let who = crate::caller_who::who_from_cell(this_session_id, principal);
                 from_cli(crate::clone_proposal_routes::handle(p, who, body, params, "cell"))
             }
             // Permission cards (prd-agent-settings-cards-v1 rev 3.1 §2.4,
@@ -1030,14 +1030,14 @@ mod unix_impl {
                 if body.len() > crate::approve::routes::MAX_BODY {
                     return from_cli(crate::approve::routes::too_large());
                 }
-                let who = crate::compute_routes::who_from_cell(this_session_id, principal);
+                let who = crate::caller_who::who_from_cell(this_session_id, principal);
                 from_cli(crate::approve::routes::handle(p, &who, is_post, body, params))
             }
             p if crate::permission::routes::is_route(p) => {
                 if body.len() > crate::permission::routes::MAX_BODY {
                     return from_cli(crate::permission::routes::too_large());
                 }
-                let who = crate::compute_routes::who_from_cell(this_session_id, principal);
+                let who = crate::caller_who::who_from_cell(this_session_id, principal);
                 from_cli(crate::permission::routes::handle(
                     p,
                     who,
@@ -1054,7 +1054,7 @@ mod unix_impl {
                 if is_post {
                     return from_cli(crate::cli_response::CliResponse::method_not_allowed());
                 }
-                let who = crate::compute_routes::who_from_cell(this_session_id, principal);
+                let who = crate::caller_who::who_from_cell(this_session_id, principal);
                 from_cli(crate::capabilities::handle(who, params))
             }
             // SOC 2 report card B-4: the card, one check and one evidence
@@ -1074,7 +1074,7 @@ mod unix_impl {
                 if is_post {
                     return from_cli(crate::cli_response::CliResponse::method_not_allowed());
                 }
-                let who = crate::compute_routes::who_from_cell(this_session_id, principal);
+                let who = crate::caller_who::who_from_cell(this_session_id, principal);
                 from_cli(crate::kit_explain_route::handle(&who, params))
             }
             // 0.46.11 (prd-k2-product-feedback-v1): `k2 send-feedback` from a
@@ -1090,7 +1090,7 @@ mod unix_impl {
                 if body.len() > crate::product_feedback_routes::max_body(p) {
                     return from_cli(crate::product_feedback_routes::too_large(p));
                 }
-                let who = crate::compute_routes::who_from_cell(this_session_id, principal);
+                let who = crate::caller_who::who_from_cell(this_session_id, principal);
                 from_cli(crate::product_feedback_routes::handle(p, is_post, who, body, params))
             }
             // 0.46.6: the firewall view (any passport reads it) and the
@@ -1111,7 +1111,7 @@ mod unix_impl {
                 if !sudo && body.len() > crate::server_login_routes::MAX_BODY {
                     return from_cli(crate::server_login_routes::too_large());
                 }
-                let who = crate::compute_routes::who_from_cell(this_session_id, principal);
+                let who = crate::caller_who::who_from_cell(this_session_id, principal);
                 if sudo {
                     from_cli(crate::agent_sudo::handle(p, &who, is_post, body, params, "cell"))
                 } else {
@@ -1119,7 +1119,7 @@ mod unix_impl {
                 }
             }
             p if crate::firewall::routes::is_route(p) => {
-                let who = crate::compute_routes::who_from_cell(this_session_id, principal);
+                let who = crate::caller_who::who_from_cell(this_session_id, principal);
                 let port = crate::apps::box_service_routes::daemon_ports().first().copied().unwrap_or(0);
                 from_cli(crate::firewall::routes::handle(p, &who, is_post, body, params, port))
             }
@@ -1130,7 +1130,7 @@ mod unix_impl {
                 if body.len() > crate::desktop::routes::MAX_BODY {
                     return from_cli(crate::desktop::routes::too_large());
                 }
-                let who = crate::compute_routes::who_from_cell(this_session_id, principal);
+                let who = crate::caller_who::who_from_cell(this_session_id, principal);
                 let req = crate::desktop::routes::Req {
                     path: p,
                     is_post,
@@ -1148,14 +1148,14 @@ mod unix_impl {
                 if body.len() > crate::postal_routes::MAX_BODY {
                     return from_cli(crate::postal_routes::too_large());
                 }
-                let who = crate::compute_routes::who_from_cell(this_session_id, principal);
+                let who = crate::caller_who::who_from_cell(this_session_id, principal);
                 from_cli(crate::postal_routes::handle(p, who, is_post, body, params))
             }
             p if crate::hire_routes::is_route(p) => {
                 if body.len() > crate::hire_routes::MAX_BODY {
                     return from_cli(crate::hire_routes::too_large());
                 }
-                let who = crate::compute_routes::who_from_cell(this_session_id, principal);
+                let who = crate::caller_who::who_from_cell(this_session_id, principal);
                 from_cli(crate::hire_routes::handle_cli(p, who, is_post, body, params, None))
             }
             // K2 compute nodes: the agent verbs for THIS cell's session
@@ -1170,7 +1170,7 @@ mod unix_impl {
                 if body.len() > crate::apps::grace::MAX_BODY {
                     return from_cli(crate::apps::grace::too_large());
                 }
-                let who = crate::compute_routes::who_from_cell(this_session_id, principal);
+                let who = crate::caller_who::who_from_cell(this_session_id, principal);
                 from_cli(crate::apps::guest_rooms::handle(p, &who, is_post, body, params))
             }
             // prd-custom-app-push-v1 (0.46.4): `k2 app push …` for this
@@ -1182,7 +1182,7 @@ mod unix_impl {
                 if body.len() > crate::app_push::owner_routes::MAX_BODY {
                     return from_cli(crate::app_push::owner_routes::too_large());
                 }
-                let who = crate::compute_routes::who_from_cell(this_session_id, principal);
+                let who = crate::caller_who::who_from_cell(this_session_id, principal);
                 from_cli(crate::app_push::owner_routes::handle(p, who, body, params))
             }
             // prd-app-phone-pairing-v1 (0.46.5): `k2 app pairing …` for this
@@ -1196,7 +1196,7 @@ mod unix_impl {
                 if body.len() > crate::app_pairing::owner_routes::MAX_BODY {
                     return from_cli(crate::app_pairing::owner_routes::too_large());
                 }
-                let who = crate::compute_routes::who_from_cell(this_session_id, principal);
+                let who = crate::caller_who::who_from_cell(this_session_id, principal);
                 from_cli(crate::app_pairing::owner_routes::handle(p, who, body, params))
             }
             // 0.46.9: `k2 app set`, `k2 app account-deletion` and `k2 app logs
@@ -1209,7 +1209,7 @@ mod unix_impl {
                 if body.len() > crate::app_account_deletion::MAX_BODY {
                     return from_cli(crate::app_account_deletion::too_large());
                 }
-                let who = crate::compute_routes::who_from_cell(this_session_id, principal);
+                let who = crate::caller_who::who_from_cell(this_session_id, principal);
                 if p == crate::app_client_logs::LIST {
                     from_cli(crate::app_client_logs::handle_list(&who, is_post, params))
                 } else {
@@ -1227,7 +1227,7 @@ mod unix_impl {
                 if body.len() > crate::email_notify::MAX_BODY {
                     return from_cli(crate::email_notify::too_large());
                 }
-                let who = crate::compute_routes::who_from_cell(this_session_id, principal);
+                let who = crate::caller_who::who_from_cell(this_session_id, principal);
                 from_cli(crate::email_notify::app_routes::handle(p, who, is_post, body, params))
             }
             // Email Notifications part 2, N10a: `k2 notify email …` for this
@@ -1239,7 +1239,7 @@ mod unix_impl {
                 if body.len() > crate::email_notify::MAX_BODY {
                     return from_cli(crate::email_notify::too_large());
                 }
-                let who = crate::compute_routes::who_from_cell(this_session_id, principal);
+                let who = crate::caller_who::who_from_cell(this_session_id, principal);
                 from_cli(crate::email_notify::agent_notices::handle(p, who, is_post, body))
             }
             // 0.46.0 App grace (no preview flag): this cell's passport; the
@@ -1252,7 +1252,7 @@ mod unix_impl {
                 if body.len() > crate::apps::grace::MAX_BODY {
                     return from_cli(crate::apps::grace::too_large());
                 }
-                let who = crate::compute_routes::who_from_cell(this_session_id, principal);
+                let who = crate::caller_who::who_from_cell(this_session_id, principal);
                 from_cli(crate::apps::grace::handle(p, who, body, params))
             }
             // Room-scope R9/R16 (0.46.1): `k2 app members|self|usage` for
@@ -1264,7 +1264,7 @@ mod unix_impl {
                 if body.len() > crate::apps::routes::MAX_BODY {
                     return from_cli(crate::apps::routes::too_large());
                 }
-                let who = crate::compute_routes::who_from_cell(this_session_id, principal);
+                let who = crate::caller_who::who_from_cell(this_session_id, principal);
                 from_cli(crate::apps::surfaces::handle(p, who, body, params))
             }
             // App runtime stage 1: this cell's passport (the handler applies
@@ -1276,13 +1276,13 @@ mod unix_impl {
                 if body.len() > crate::apps::routes::max_body(p) {
                     return from_cli(crate::apps::routes::too_large_for(p));
                 }
-                let who = crate::compute_routes::who_from_cell(this_session_id, principal);
+                let who = crate::caller_who::who_from_cell(this_session_id, principal);
                 from_cli(crate::apps::routes::handle(p, who, body, params))
             }
             // Usage v2: this cell's passport reads its own workspace's
             // tokens / turns and the limits (the handler scopes it).
             p if crate::usage_routes::is_route(p) => {
-                let who = crate::compute_routes::who_from_cell(this_session_id, principal);
+                let who = crate::caller_who::who_from_cell(this_session_id, principal);
                 from_cli(crate::usage_routes::handle(p, &who, is_post, body, params))
             }
             // Sew on K2 (S29 K12): this cell's passport; the handler needs
@@ -1294,7 +1294,7 @@ mod unix_impl {
                 if body.len() > crate::sew::routes::MAX_BODY {
                     return from_cli(crate::sew::routes::too_large());
                 }
-                let who = crate::compute_routes::who_from_cell(this_session_id, principal);
+                let who = crate::caller_who::who_from_cell(this_session_id, principal);
                 from_cli(crate::sew::routes::handle(p, who, body, params))
             }
             // `k2 db upgrade` (0.46.3 S5): an agent with "Allow this agent
@@ -1304,7 +1304,7 @@ mod unix_impl {
             // handler's versions_access gate still refuses a sandboxed
             // session and everything the switch doesn't grant.
             p if p == "/cli/db/upgrade" => {
-                let who = crate::compute_routes::who_from_cell(this_session_id, principal);
+                let who = crate::caller_who::who_from_cell(this_session_id, principal);
                 let who = crate::sql::pgmove::k2::classify(&who, true);
                 from_cli(crate::sql::pgmove::k2::handle(who, is_post, body, params))
             }
@@ -1312,7 +1312,7 @@ mod unix_impl {
             // versions switch makes and uses its own workspace's, from its tab
             // (local, as `k2 db upgrade`).
             p if p == "/cli/db/clusters" => {
-                let who = crate::compute_routes::who_from_cell(this_session_id, principal);
+                let who = crate::caller_who::who_from_cell(this_session_id, principal);
                 let who = crate::sql::pgmove::k2::classify(&who, true);
                 from_cli(crate::sql::named_routes::handle(crate::sql::routes::current_ops(), who, is_post, body, params))
             }
@@ -1320,7 +1320,7 @@ mod unix_impl {
             // read access to another workspace's database, on a card that
             // goes on the Thread of the session that asked.
             p if p == crate::db_read_routes::REQUEST_READ => {
-                let who = crate::compute_routes::who_from_cell(this_session_id, principal);
+                let who = crate::caller_who::who_from_cell(this_session_id, principal);
                 from_cli(crate::db_read_routes::handle_request_read(&who, is_post, body))
             }
             // `k2 db cluster archive <name> on|off` (0.46.17): POST only, the
@@ -1329,7 +1329,7 @@ mod unix_impl {
                 if !is_post {
                     return ("405 Method Not Allowed".to_string(), "application/json", r#"{"error":"POST required"}"#.to_string());
                 }
-                let who = crate::compute_routes::who_from_cell(this_session_id, principal);
+                let who = crate::caller_who::who_from_cell(this_session_id, principal);
                 let who = crate::sql::pgmove::k2::classify(&who, true);
                 from_cli(crate::sql::named_routes::handle_archive(crate::sql::routes::current_ops(), who, is_post, body))
             }
@@ -1340,7 +1340,7 @@ mod unix_impl {
                 if body.len() > crate::compute_routes::MAX_BODY {
                     return from_cli(crate::compute_routes::too_large());
                 }
-                let who = crate::compute_routes::who_from_cell(this_session_id, principal);
+                let who = crate::caller_who::who_from_cell(this_session_id, principal);
                 from_cli(crate::compute_routes::handle(p, who, body, params))
             }
             // Garden v3 data sources: EVERY `/cli/sources/*` path for THIS
@@ -1364,7 +1364,7 @@ mod unix_impl {
                 if body.len() > crate::voice::transcripts::MAX_BODY {
                     return from_cli(crate::voice::routes::too_large());
                 }
-                let who = crate::compute_routes::who_from_cell(this_session_id, principal);
+                let who = crate::caller_who::who_from_cell(this_session_id, principal);
                 from_cli(crate::voice::transcripts::handle_blocking(p, &who, is_post, params, body))
             }
             // Voice rooms (preview): a passport is an agent. The handler
@@ -1376,8 +1376,8 @@ mod unix_impl {
                 }
                 // An agent whose workspace has Manage chat and voice
                 // may also run `repair`; any other cell caller is a passport.
-                let caller = match crate::compute_routes::who_from_cell(this_session_id, principal) {
-                    who @ (crate::compute_routes::Who::Agent { .. } | crate::compute_routes::Who::Shell { .. }) => {
+                let caller = match crate::caller_who::who_from_cell(this_session_id, principal) {
+                    who @ (crate::caller_who::Who::Agent { .. } | crate::caller_who::Who::Shell { .. }) => {
                         crate::voice::routes::Caller::from_who(who, String::new())
                     }
                     _ => crate::voice::routes::Caller::Passport,
@@ -1721,7 +1721,7 @@ mod unix_impl {
                 let mut params = params.clone();
                 crate::routes::http::merge_json_object_params(&mut params, body);
                 stamp_principal(&mut params, principal);
-                let who = crate::compute_routes::who_from_cell(this_session_id, principal);
+                let who = crate::caller_who::who_from_cell(this_session_id, principal);
                 from_cli(crate::publish_routes::dispatch_post_as(p, &params, who))
             }
             // PR1 federation dual-auth: peers / peer-roster / send over the
@@ -2691,7 +2691,7 @@ mod unix_impl {
             let params: HashMap<String, String> = [("id".to_string(), "MPC-E160".to_string())].into_iter().collect();
             let (status, ctype, body) = dispatch_cell_verb("GET", route, &params, b"", &p, "sid-kit");
             assert_eq!(status, "200 OK", "{body}");
-            let direct = crate::kit_explain_route::handle(&crate::compute_routes::who_from_cell("sid-kit", &p), &params);
+            let direct = crate::kit_explain_route::handle(&crate::caller_who::who_from_cell("sid-kit", &p), &params);
             assert_eq!((ctype, body.as_str()), (direct.content_type, direct.body.as_str()));
             let v: serde_json::Value = serde_json::from_str(&body).expect("JSON body");
             assert!(v["stdout"].as_str().is_some_and(|s| s.starts_with("MPC-E160 ")), "the kit's page: {body}");

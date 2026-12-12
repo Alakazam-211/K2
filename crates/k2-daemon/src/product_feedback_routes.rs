@@ -106,7 +106,7 @@ use k2_core::product_feedback::store::{self, Row, State};
 use k2_core::product_feedback::{self as pf, now_ms, settings};
 
 use crate::cli_response::CliResponse;
-use crate::compute_routes::Who;
+use crate::caller_who::Who;
 use crate::product_feedback_drain as drain;
 use crate::session_events::{emit, SessionEvent};
 use k2_core::brand::PRODUCT_NAME;
@@ -153,7 +153,7 @@ pub fn is_post_only(path: &str) -> bool {
 }
 
 pub fn who_from_tcp(query: &str, bearer: Option<&str>, owner_token: &str) -> Who {
-    crate::compute_routes::who_from_tcp(query, bearer, owner_token)
+    crate::caller_who::who_from_tcp(query, bearer, owner_token)
 }
 
 fn resp(status: &'static str, body: J) -> CliResponse {

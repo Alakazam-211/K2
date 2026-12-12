@@ -748,8 +748,8 @@ fn app_of_workspace(app: &str, ws: &str) -> bool {
 /// its workspace's agent), `Ok(false)` = a person (owner, Admin), `Err` =
 /// refused. U16: an agent only for an App of its own workspace, never
 /// `host`, and only with the App-user switch on.
-fn settings_writer(who: &crate::compute_routes::Who, app: &str) -> Result<bool, CliResponse> {
-    use crate::compute_routes::Who;
+fn settings_writer(who: &crate::caller_who::Who, app: &str) -> Result<bool, CliResponse> {
+    use crate::caller_who::Who;
     use k2_core::connect_users::Role;
     match who {
         Who::Owner | Who::Login { role: Role::Owner | Role::Admin, .. } => Ok(false),
@@ -782,7 +782,7 @@ fn bool_field(v: &Value, key: &str) -> Result<Option<bool>, CliResponse> {
 }
 
 /// `GET|POST /cli/app/profile-settings`.
-pub fn handle_settings(who: &crate::compute_routes::Who, is_post: bool, body: &[u8], params: &HashMap<String, String>) -> CliResponse {
+pub fn handle_settings(who: &crate::caller_who::Who, is_post: bool, body: &[u8], params: &HashMap<String, String>) -> CliResponse {
     if !is_post {
         let app = match resolve_app(params.get("app").map(String::as_str)) {
             Ok(a) => a,
@@ -858,7 +858,7 @@ mod tests {
 mod shell_tab_tests {
     //! 0.46.20: a K2 shell tab is its workspace's agent.
     use super::*;
-    use crate::compute_routes::Who;
+    use crate::caller_who::Who;
     use k2_core::connect_users::Role;
 
     /// Two workspaces; `own` has a published App. Returns (home, db, own, other, app).

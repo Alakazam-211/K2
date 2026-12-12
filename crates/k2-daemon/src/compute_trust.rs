@@ -63,7 +63,8 @@ use k2_core::federation::{self, ingress, FederationPeer, PeerStore, PeerTrust};
 use serde_json::{json, Value};
 
 use crate::cli_response::CliResponse;
-use crate::compute_routes::{json_body, need_credential, no, s, Who, R};
+use crate::caller_who::{no, Who, R};
+use crate::compute_routes::{json_body, need_credential, s};
 use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 use k2_core::{cli_name, product_name};
 
@@ -338,7 +339,7 @@ fn now() -> i64 {
     compute::now()
 }
 
-fn db_err(e: impl std::fmt::Display) -> crate::compute_routes::Refusal {
+fn db_err(e: impl std::fmt::Display) -> crate::caller_who::Refusal {
     no("store", 500, e.to_string())
 }
 
@@ -979,7 +980,7 @@ fn request_or_404(v: &Value) -> R<TrustRequest> {
     trust::request_by_id(&conn, id).ok_or_else(|| no(tcodes::REQUEST_NOT_FOUND, 404, format!("no request '{id}' ({CLI_NAME} compute trust requests)")))
 }
 
-fn decide_err(code: &'static str) -> crate::compute_routes::Refusal {
+fn decide_err(code: &'static str) -> crate::caller_who::Refusal {
     match code {
         tcodes::APPROVAL_EXPIRED => no(code, 410, "this request expired; file it again"),
         tcodes::REQUEST_NOT_FOUND => no(code, 404, "no such request"),
@@ -2014,7 +2015,7 @@ pub(crate) fn post_seat(url: &str, bytes: Vec<u8>, label: &str) -> R<(u16, Strin
 /// envelope (body capped by the dispatcher).
 pub fn handle_federation(body: &[u8]) -> CliResponse {
     if body.len() > MAX_FED_BODY {
-        return crate::compute_routes::refusal_response(&no("too_large", 413, "body too large"));
+        return crate::caller_who::refusal_response(&no("too_large", 413, "body too large"));
     }
     if !compute::enabled() {
         return crate::compute_routes::dark();
@@ -2022,11 +2023,11 @@ pub fn handle_federation(body: &[u8]) -> CliResponse {
     // CI on compute (0.46.10, dark): no seat request, offer or roster is
     // read (nothing is verified, nothing written) while the preview is off.
     if let Err(r) = crate::compute_routes::ci_gate("A compute seat") {
-        return crate::compute_routes::refusal_response(&r);
+        return crate::caller_who::refusal_response(&r);
     }
     let store = match PeerStore::load() {
         Ok(s) => s,
-        Err(e) => return crate::compute_routes::refusal_response(&db_err(e)),
+        Err(e) => return crate::caller_who::refusal_response(&db_err(e)),
     };
     let me = federation::local_fingerprint().unwrap_or_default();
     let ingested = match ingress::ingest(body, &store, ingress::global_nonce_cache(), &me, ingress::DEFAULT_SKEW_SECS) {
@@ -2036,14 +2037,14 @@ pub fn handle_federation(body: &[u8]) -> CliResponse {
     // Who the peer is: the host it was paired as (M2), not where it is dialed.
     let host = store.get(&ingested.peer_fingerprint).map(verified_host).unwrap_or_default();
     if host.is_empty() {
-        return crate::compute_routes::refusal_response(&no("not_paired", 403, "this server has no host for that peer"));
+        return crate::caller_who::refusal_response(&no("not_paired", 403, "this server has no host for that peer"));
     }
     let SignalKind::Custom { kind, payload } = &ingested.signal.kind else {
-        return crate::compute_routes::refusal_response(&no("wrong_kind", 400, "this route takes compute seat kinds only"));
+        return crate::caller_who::refusal_response(&no("wrong_kind", 400, "this route takes compute seat kinds only"));
     };
     match receive(&ingested.peer_fingerprint, &host, kind, payload) {
         Ok(v) => CliResponse::ok_json(v.to_string()),
-        Err(e) => crate::compute_routes::refusal_response(&e),
+        Err(e) => crate::caller_who::refusal_response(&e),
     }
 }
 

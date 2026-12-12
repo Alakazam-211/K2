@@ -849,13 +849,13 @@ fn bundled_file(e: &stdlib::ZenLibEntry, name: Option<&str>) -> CliResponse {
 
 /// The door's person as the data-source routes see them: the owner token, or
 /// the phone's login with its own role, so a source's `viewers` floor holds.
-fn source_who(p: &Person) -> crate::compute_routes::Who {
+fn source_who(p: &Person) -> crate::caller_who::Who {
     if p.client == "owner-token" {
-        return crate::compute_routes::Who::Owner;
+        return crate::caller_who::Who::Owner;
     }
     // An unreadable role fails closed to the lowest (V10).
     let role = k2_core::connect_users::role_for_user(&p.login).unwrap_or(k2_core::connect_users::Role::VoiceChat);
-    crate::compute_routes::Who::Login { username: p.login.clone(), role }
+    crate::caller_who::Who::Login { username: p.login.clone(), role }
 }
 
 /// Garden data refusal codes that aren't in the catalog's closed error

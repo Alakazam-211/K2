@@ -41,7 +41,7 @@ use k2_core::hire::{ledger, links, HireCaller, HireError};
 
 use crate::cli_response::CliResponse;
 use crate::overlay_routes::sender::ChatterFrom;
-use crate::compute_routes::Who;
+use crate::caller_who::Who;
 use crate::routes::http::V1Principal;
 use k2_core::brand::{CLI_NAME, CLI_SLOT, PRODUCT_NAME};
 use k2_core::{cli_name, product_name};
@@ -1608,7 +1608,7 @@ fn cli_template_hire(
 fn queue_hello(path: &str, handle: &str, hello: String, onboard: Option<String>, who: &Who, caller: &HireCaller) {
     let from = match who {
         Who::Login { username, .. } => k2_core::person_name::sender_identity_now(k2_core::person_name::Sender::Login(username)),
-        Who::Agent { project_id, .. } | Who::Shell { project_id, .. } => crate::compute_routes::ws_handle(project_id),
+        Who::Agent { project_id, .. } | Who::Shell { project_id, .. } => crate::caller_who::ws_handle(project_id),
         _ => k2_core::person_name::sender_identity_now(k2_core::person_name::Sender::OwnerToken),
     };
     crate::template_hello::send(path, handle, hello, onboard, from, Sender::from_hire_caller(caller, None));

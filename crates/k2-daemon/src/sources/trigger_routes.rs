@@ -24,7 +24,7 @@ use rusqlite::Connection;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::compute_routes::Who;
+use crate::caller_who::Who;
 
 use super::approve_routes::util::*;
 use super::SourceErr;
@@ -68,7 +68,7 @@ pub fn handle(path: &str, who: &Who, body: &[u8], params: &HashMap<String, Strin
 
 /// `TriggerView` (contract §4.3).
 pub fn view(conn: &Connection, t: &TriggerRow, source_name: &str, now: i64) -> Value {
-    let ws = crate::compute_routes::ws_by_id(&t.target_project_id);
+    let ws = crate::caller_who::ws_by_id(&t.target_project_id);
     let fires_today = ts::fires_since(conn, &t.id, triggers::utc_day_start(now)).unwrap_or(0);
     json!({
         "id": t.id,
@@ -224,7 +224,7 @@ fn resolve_ws(token: &str) -> Option<String> {
     if let Some(f) = test_seams::resolver() {
         return f(token);
     }
-    crate::compute_routes::ws_by_token(token).map(|w| w.id)
+    crate::caller_who::ws_by_token(token).map(|w| w.id)
 }
 
 fn insert_err(e: InsertErr) -> SourceErr {

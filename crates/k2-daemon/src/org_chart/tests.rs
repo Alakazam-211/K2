@@ -771,7 +771,7 @@ fn ask_fan_out_goes_one_member_at_a_time_a_couple_of_minutes_apart() {
 fn shell_tab_is_its_workspaces_agent_on_the_org_chart() {
     let _db = k2_core::db::scoped_for_test();
     let p = crate::session_token::HookPrincipal { workspace_uuid: "w-org".into(), agent_address: "w-org".into() };
-    let c = super::caller::classify(crate::compute_routes::Who::Shell { project_id: "w-org".into(), session_id: "s-1".into() }, &p)
+    let c = super::caller::classify(crate::caller_who::Who::Shell { project_id: "w-org".into(), session_id: "s-1".into() }, &p)
         .unwrap_or_else(|r| panic!("{}", r.body));
     assert!(!c.is_admin(), "{c:?}");
     assert_eq!(c.agent_id(), Some("w-org"), "{c:?}");

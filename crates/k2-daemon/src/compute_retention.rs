@@ -37,7 +37,8 @@ use k2_core::compute::retention::{self as rt, human_bytes, human_secs, Keep, Why
 use k2_core::compute::{self as compute, codes, store};
 use k2_core::log_debug;
 
-use crate::compute_routes::{audit, b, job_for, json_body, need_admin, no, s, Who, R};
+use crate::caller_who::{no, Who, R};
+use crate::compute_routes::{audit, b, job_for, json_body, need_admin, s};
 
 pub const PRUNE: &str = "/cli/compute/prune";
 pub const RETENTION: &str = "/cli/compute/retention";

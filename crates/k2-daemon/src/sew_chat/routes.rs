@@ -2,7 +2,7 @@
 //! shared request plumbing for `/cli/sew/approvals*` (K18,
 //! [`super::routes_approvals`]).
 //!
-//! **Who is calling.** The house classifier (`compute_routes::Who`, built
+//! **Who is calling.** The house classifier (`caller_who::Who`, built
 //! by [`who_from_tcp`] / [`who_from_cell`]). The chat routes take a
 //! passport only: a harness session (`Agent`) or a K2 shell tab (`Shell`),
 //! both agent-level — a shell tab is never the owner here. The owner token
@@ -34,7 +34,7 @@ use k2_core::sew_chat::{self as core, store, Action, ApprovalMode, Level};
 
 use super::sew::{self, ActAs, Addr, Channel, Message, NewMessage, SewChat, SewError};
 use crate::cli_response::CliResponse;
-use crate::compute_routes::Who;
+use crate::caller_who::Who;
 use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 use k2_core::{cli_name, product_name};
 
@@ -111,12 +111,12 @@ pub fn is_post_route(p: &str) -> bool {
 
 /// Classify a TCP caller (the dispatcher's effective auth query).
 pub fn who_from_tcp(query: &str, bearer: Option<&str>, owner_token: &str) -> Who {
-    crate::compute_routes::who_from_tcp(query, bearer, owner_token)
+    crate::caller_who::who_from_tcp(query, bearer, owner_token)
 }
 
 /// Classify a per-cell socket caller (the bound session's passport).
 pub fn who_from_cell(session_id: &str, principal: &crate::session_token::HookPrincipal) -> Who {
-    crate::compute_routes::who_from_cell(session_id, principal)
+    crate::caller_who::who_from_cell(session_id, principal)
 }
 
 // ── errors ───────────────────────────────────────────────────────────
@@ -375,7 +375,7 @@ pub(crate) fn caller(who: &Who) -> R<Caller> {
             ),
         ));
     };
-    let ws = crate::compute_routes::ws_by_id(project_id)
+    let ws = crate::caller_who::ws_by_id(project_id)
         .ok_or_else(|| ChatErr::new("forbidden", 403, "your workspace is not registered"))?;
     Ok(Caller { project_id: ws.id, session_id: session_id.to_string(), handle: ws.handle })
 }

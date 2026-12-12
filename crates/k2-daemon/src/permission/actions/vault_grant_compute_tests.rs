@@ -130,7 +130,7 @@ async fn the_refusal_names_what_to_ask_for_and_teaches_the_line() {
     };
     let resp = |envs: &[(Found, String, bool)]| -> Value {
         let r = crate::compute_secrets::not_granted(envs, &f.ws.handle, &n).expect("refused");
-        serde_json::from_str(&crate::compute_routes::refusal_response(&r).body).expect("json")
+        serde_json::from_str(&crate::caller_who::refusal_response(&r).body).expect("json")
     };
     let teach = |e: &Value| {
         let params = HashMap::new();

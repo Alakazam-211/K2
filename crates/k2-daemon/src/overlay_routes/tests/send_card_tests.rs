@@ -511,7 +511,7 @@ fn one_approval_card_per_message() {
     k2_core::permission::gate::set_tiers_switch(true);
     let m = mail_ws("scone");
     let ask = |msg: &str| {
-        let who = crate::compute_routes::Who::Agent { project_id: m.project_id.clone(), session_id: format!("sess-{}", &m.project_id[..8]) };
+        let who = crate::caller_who::Who::Agent { project_id: m.project_id.clone(), session_id: format!("sess-{}", &m.project_id[..8]) };
         let body = serde_json::json!({ "action": "mail.approve", "params": { "message": msg }, "why": "The owner asked me to send it today" });
         let r = crate::permission::routes::handle_gated(crate::permission::routes::REQUEST, &who, true, body.to_string().as_bytes(), &HashMap::new());
         (r.status.to_string(), json_body(&r))

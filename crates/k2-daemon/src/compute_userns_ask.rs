@@ -32,7 +32,7 @@ use k2_core::compute::proto::userns::{codes, FEATURE_JOB_USERNS, FEATURE_NO_ADDR
 use k2_core::compute::store::{self, GrantRow, NodeRow};
 
 use crate::compute_place::{skip, CandReport, Want};
-use crate::compute_routes::{no, Refusal, R};
+use crate::caller_who::{no, Refusal, R};
 
 /// The k2-node a `--userns` job needs on its node (its first release with
 /// [`FEATURE_JOB_USERNS`]), as every hint says it.

@@ -335,7 +335,7 @@ fn unpack_handler_400s_on_missing_bundle() {
         "dest_parent": "/tmp",
     })
     .to_string();
-    let resp = super::handle_clone_unpack(body.as_bytes(), None, &crate::compute_routes::Who::Owner, "loopback");
+    let resp = super::handle_clone_unpack(body.as_bytes(), None, &crate::caller_who::Who::Owner, "loopback");
     assert_eq!(resp.status, "400 Bad Request", "missing bundle → 400");
 }
 
@@ -386,7 +386,7 @@ fn unpack_writes_an_audit_row_for_every_request() {
     fs::create_dir_all(&dest_parent).unwrap();
 
     let body = serde_json::json!({ "bundle_path": bundle, "dest_parent": dest_parent }).to_string();
-    let dana = crate::compute_routes::Who::Login {
+    let dana = crate::caller_who::Who::Login {
         username: "dana".into(),
         role: k2_core::connect_users::Role::Member,
     };
@@ -431,7 +431,7 @@ fn unpack_writes_an_audit_row_for_every_request() {
     }
     let refused_sha = k2_core::federation::sas::to_hex(&Sha256::digest(fs::read(&refused).unwrap()));
     let body = serde_json::json!({ "bundle_path": refused, "dest_parent": dest_parent }).to_string();
-    let resp = super::handle_clone_unpack(body.as_bytes(), None, &crate::compute_routes::Who::Owner, "loopback");
+    let resp = super::handle_clone_unpack(body.as_bytes(), None, &crate::caller_who::Who::Owner, "loopback");
     assert_eq!(resp.status, "400 Bad Request", "{}", resp.body);
     let row = last_unpack_audit_row();
     assert_eq!((row["user"].as_str(), row["outcome"].as_str()), (Some("owner"), Some("refused")));
@@ -463,7 +463,7 @@ fn unpack_writes_an_audit_row_for_every_request() {
     let partway_parent = root.path().join("dest-partway");
     fs::create_dir_all(&partway_parent).unwrap();
     let body = serde_json::json!({ "bundle_path": partway, "dest_parent": partway_parent }).to_string();
-    let resp = super::handle_clone_unpack(body.as_bytes(), None, &crate::compute_routes::Who::Owner, "loopback");
+    let resp = super::handle_clone_unpack(body.as_bytes(), None, &crate::caller_who::Who::Owner, "loopback");
     assert_eq!(resp.status, "400 Bad Request", "{}", resp.body);
     let row = last_unpack_audit_row();
     assert_eq!(row["outcome"], "failed");

@@ -37,7 +37,8 @@ use serde_json::{json, Value};
 
 use crate::cli_response::CliResponse;
 use crate::compute_manage::Manager;
-use crate::compute_routes::{admin_or_manager, json_body, need_owner, no, s, ws_handle, Who, R};
+use crate::caller_who::{no, ws_handle, Who, R};
+use crate::compute_routes::{admin_or_manager, json_body, need_owner, s};
 use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 
 pub const LIST: &str = "/cli/compute/join-links";
@@ -307,11 +308,11 @@ fn new_link_from(v: &Value, allow_pre_approve: bool) -> R<NewLink> {
 }
 
 /// `owner_only`, in this verb's words.
-fn owner_only_for(r: crate::compute_routes::Refusal, what: &str) -> crate::compute_routes::Refusal {
+fn owner_only_for(r: crate::caller_who::Refusal, what: &str) -> crate::caller_who::Refusal {
     if r.code != codes::OWNER_ONLY {
         return r;
     }
-    crate::compute_routes::Refusal { hint: format!("only the server's owner can {what}."), ..r }
+    crate::caller_who::Refusal { hint: format!("only the server's owner can {what}."), ..r }
 }
 
 fn create(who: &Who, body: &[u8]) -> R<Value> {
@@ -705,7 +706,7 @@ pub(crate) fn join_source(tunnel: bool, peer: Option<std::net::SocketAddr>) -> S
 
 /// A manager agent confirming a machine that joined by a link: refused
 /// (it is the owner's to approve, digits or not; prd §5.2).
-pub(crate) fn confirm_refusal(n: &store::NodeRow, mgr: Option<&Manager>) -> Option<crate::compute_routes::Refusal> {
+pub(crate) fn confirm_refusal(n: &store::NodeRow, mgr: Option<&Manager>) -> Option<crate::caller_who::Refusal> {
     (mgr.is_some() && jl::link_of(n.enrolled_by.as_deref()).is_some()).then(crate::compute_routes::owner_only)
 }
 
@@ -821,7 +822,7 @@ fn owner_notice(link: &LinkRow, state: &str) {
         let conn = db.lock();
         (k2_core::compute::admin::setting(&conn, k2_core::compute::admin::ALERTS_TO), pending_nodes(&conn).len())
     };
-    let Some(path) = to.and_then(|id| crate::compute_routes::ws_by_id(&id)).map(|w| w.path) else { return };
+    let Some(path) = to.and_then(|id| crate::caller_who::ws_by_id(&id)).map(|w| w.path) else { return };
     let label = link.label.as_deref().map(|l| format!(" '{l}'")).unwrap_or_default();
     let (title, text) = if state == "active" {
         (

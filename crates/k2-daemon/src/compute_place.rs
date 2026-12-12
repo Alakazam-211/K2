@@ -1724,7 +1724,7 @@ pub fn ancestry_near(ws_id: &str, head: &str, commit: &str) -> bool {
         if !k2_core::ci::is_sha(head) || !k2_core::ci::is_sha(commit) {
             return Some(false);
         }
-        let ws = crate::compute_routes::ws_by_id(ws_id)?;
+        let ws = crate::caller_who::ws_by_id(ws_id)?;
         let root = k2_core::compute::sync::repo_root(std::path::Path::new(&ws.path)).ok()?;
         let anc = k2_core::git_safe::git(&root).args(["merge-base", "--is-ancestor", head, commit]).output().ok()?;
         if !anc.status.success() {

@@ -233,7 +233,7 @@ pub(crate) fn tell_senders(fp: &str, gone: &[(outbox::OutboxItem, String)]) {
         }
     }
     for (sender, entries) in by_sender {
-        let Some(ws) = crate::compute_routes::ws_by_id(&sender) else {
+        let Some(ws) = crate::caller_who::ws_by_id(&sender) else {
             log_debug!("[federation/outbox] not delivered: sender workspace {sender} is not on this server; no note");
             continue;
         };

@@ -46,7 +46,8 @@ use k2_core::compute::share::{self, pending};
 use k2_core::compute::{self as compute, codes, store};
 
 use crate::compute_place::{self as place, Tier, Want};
-use crate::compute_routes::{b, json_body, job_for, need_credential, no, no_fit_hint, passport_gate, resolve_node_for, s, ws_by_id, ws_by_token_or_worktree, no_workspace, Who, Ws, R};
+use crate::caller_who::{no, ws_by_id, Who, Ws, R};
+use crate::compute_routes::{b, json_body, job_for, need_credential, no_fit_hint, passport_gate, resolve_node_for, s, ws_by_token_or_worktree, no_workspace};
 use crate::compute_views::tag_param;
 use crate::compute_ws;
 use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
@@ -182,7 +183,7 @@ pub(crate) fn only_from(who: &Who, v: &serde_json::Value, ws_id: &str) -> R<Vec<
 }
 
 /// `--avoid` with a node named: refused (exit 2).
-pub(crate) fn avoid_with_pinned(named: &str) -> crate::compute_routes::Refusal {
+pub(crate) fn avoid_with_pinned(named: &str) -> crate::caller_who::Refusal {
     no(
         AVOID_WITH_PINNED,
         400,

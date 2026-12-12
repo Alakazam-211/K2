@@ -1264,7 +1264,7 @@ pub(crate) enum ForChange {
 /// A `compute.allow-nodes-for` request, checked: the workspace (another
 /// one, that the asker manages), its one change, and the node ids it names.
 pub(crate) struct ForAsk {
-    pub target: crate::compute_routes::Ws,
+    pub target: crate::caller_who::Ws,
     pub how: crate::compute_allow::Manages,
     pub change: ForChange,
     pub ids: Vec<String>,
@@ -1284,7 +1284,7 @@ fn list_param(ctx: &Ctx, key: &str) -> Vec<String> {
 pub(crate) fn for_ask(ctx: &Ctx) -> Result<ForAsk, (Option<&'static str>, String)> {
     let bad = |m: String| (None, m);
     let token = text_param(ctx, "target").ok_or_else(|| bad("name the workspace: target=<workspace>".into()))?;
-    let target = crate::compute_routes::ws_by_token(token).ok_or_else(|| bad(format!("no workspace '{token}' on this server")))?;
+    let target = crate::caller_who::ws_by_token(token).ok_or_else(|| bad(format!("no workspace '{token}' on this server")))?;
     if target.id == ctx.workspace_id {
         return Err(bad(format!(
             "{} is your own workspace: ask with {CLI_NAME} permission request compute.allow-nodes nodes=<node> (to add), or take a node off yourself \
@@ -1860,7 +1860,7 @@ pub(crate) fn always_label_for(request_id: &str) -> Option<String> {
 /// closes every open card on it with that outcome, so the card and the
 /// list never disagree. A card being answered right now is the one
 /// deciding: it is no longer open, so it keeps its own answer.
-pub(crate) fn close_package_cards(batch_ids: &[String], approved: bool, add: bool, who: &crate::compute_routes::Who) {
+pub(crate) fn close_package_cards(batch_ids: &[String], approved: bool, add: bool, who: &crate::caller_who::Who) {
     use crate::permission::{answer, present, store};
     use k2_core::permission::label;
     use k2_core::permission::request::RequestState;
@@ -1873,7 +1873,7 @@ pub(crate) fn close_package_cards(batch_ids: &[String], approved: bool, add: boo
         return;
     }
     let by = match who {
-        crate::compute_routes::Who::Login { username, .. } => username.clone(),
+        crate::caller_who::Who::Login { username, .. } => username.clone(),
         _ => "owner".to_string(),
     };
     let via = if by == "owner" { "desktop" } else { "web" };

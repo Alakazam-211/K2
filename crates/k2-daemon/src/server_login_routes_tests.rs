@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use super::*;
 use crate::agent_sudo::tests::{agent, env, rows, use_host, FakeHost};
-use crate::compute_routes::Who;
+use crate::caller_who::Who;
 use crate::permission::actions::held::tests::seed;
 
 fn call(who: &Who, path: &str, body: Value) -> (u16, Value) {

@@ -156,8 +156,8 @@ pub(crate) fn with_notice(mut r: CliResponse, left: &[Left]) -> CliResponse {
 
 /// The hire's caller as the gate reads it: a login on a paired phone
 /// (`presence::with_answer_phone`) is the phone.
-pub(crate) fn credential_of(who: &crate::compute_routes::Who) -> Credential {
-    use crate::compute_routes::Who;
+pub(crate) fn credential_of(who: &crate::caller_who::Who) -> Credential {
+    use crate::caller_who::Who;
     match who {
         Who::Owner => Credential::OwnerToken,
         Who::Login { username, .. } => match super::presence::answer_phone() {

@@ -83,7 +83,7 @@ fn grant_filter(who: &DataWho, space: &Space) -> Result<Option<Vec<String>>, Dat
 /// `agent:<handle>` (`agent:gone` when the workspace is deleted);
 /// `widget:<w>` → `you via <w>`.
 fn wire_by_live(stored: &str, cache: &mut HashMap<String, String>) -> String {
-    wire_by_with(stored, cache, |id| crate::compute_routes::ws_by_id(id).map(|w| w.handle))
+    wire_by_with(stored, cache, |id| crate::caller_who::ws_by_id(id).map(|w| w.handle))
 }
 
 pub(crate) fn wire_by_with(

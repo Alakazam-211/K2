@@ -255,7 +255,7 @@ fn a_stale_card_says_why_and_removes_nothing() {
     let ws = seed("rms");
     let (node_id, name) = node("rm-c");
     let v = ask_ok(&ws, ACTION, json!({ "node": name }));
-    crate::compute_node_remove::node_remove(&crate::compute_routes::Who::Owner, json!({ "node": name }).to_string().as_bytes()).expect("the owner removes it");
+    crate::compute_node_remove::node_remove(&crate::caller_who::Who::Owner, json!({ "node": name }).to_string().as_bytes()).expect("the owner removes it");
     let (s, a) = answer_as("owner", &ws, &card_of(&v), json!({ "answer": "Allow" }));
     assert_eq!(s, "200 OK", "{a}");
     let r = row(&id_of(&v));
@@ -267,7 +267,7 @@ fn a_stale_card_says_why_and_removes_nothing() {
     let ws2 = seed("rmr");
     let (old_id, name) = node("rm-d");
     let v = ask_ok(&ws2, ACTION, json!({ "node": name }));
-    crate::compute_node_remove::node_remove(&crate::compute_routes::Who::Owner, json!({ "node": name }).to_string().as_bytes()).expect("removed");
+    crate::compute_node_remove::node_remove(&crate::caller_who::Who::Owner, json!({ "node": name }).to_string().as_bytes()).expect("removed");
     let new_id = enroll(&name);
     assert_ne!(new_id, old_id);
     let (s, a) = answer_as("owner", &ws2, &card_of(&v), json!({ "answer": "Allow" }));

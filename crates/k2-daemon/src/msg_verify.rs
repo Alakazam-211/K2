@@ -18,7 +18,7 @@ use k2_core::hire::deliveries::{self, Content, Delivery};
 use k2_core::{cli_name, product_name};
 
 use crate::cli_response::CliResponse;
-use crate::compute_routes::Who;
+use crate::caller_who::Who;
 
 pub const PATH: &str = "/cli/msg/verify";
 

@@ -50,7 +50,8 @@ use serde_json::{json, Value};
 
 use crate::cli_response::CliResponse;
 use crate::compute_manage::Manager;
-use crate::compute_routes::{json_body, n, no, node_or_404, s, Who, R};
+use crate::caller_who::{no, Who, R};
+use crate::compute_routes::{json_body, n, node_or_404, s};
 use k2_core::brand::CLI_NAME;
 
 pub const SHARE: &str = "/cli/compute/nodes/share";
@@ -110,7 +111,7 @@ fn now() -> i64 {
     compute::now()
 }
 
-fn db_err(e: impl std::fmt::Display) -> crate::compute_routes::Refusal {
+fn db_err(e: impl std::fmt::Display) -> crate::caller_who::Refusal {
     no("internal", 500, e.to_string())
 }
 
@@ -120,7 +121,7 @@ fn by_assign_on() -> bool {
     sa::by_assign_on(&conn)
 }
 
-fn share_off() -> crate::compute_routes::Refusal {
+fn share_off() -> crate::caller_who::Refusal {
     no(
         scodes::SHARE_OFF,
         409,
@@ -695,17 +696,17 @@ pub(crate) fn refusals_from(peer_fp: &str) -> u64 {
 /// envelope. Not behind the CI preview gate; behind the share switch.
 pub fn handle_federation(body: &[u8]) -> CliResponse {
     if body.len() > MAX_FED_BODY {
-        return crate::compute_routes::refusal_response(&no("too_large", 413, "body too large"));
+        return crate::caller_who::refusal_response(&no("too_large", 413, "body too large"));
     }
     if !compute::enabled() {
         return crate::compute_routes::dark();
     }
     if !by_assign_on() {
-        return crate::compute_routes::refusal_response(&share_off());
+        return crate::caller_who::refusal_response(&share_off());
     }
     let store = match PeerStore::load() {
         Ok(s) => s,
-        Err(e) => return crate::compute_routes::refusal_response(&db_err(e)),
+        Err(e) => return crate::caller_who::refusal_response(&db_err(e)),
     };
     let me = federation::local_fingerprint().unwrap_or_default();
     let ingested = match ingress::ingest(body, &store, ingress::global_nonce_cache(), &me, ingress::DEFAULT_SKEW_SECS) {
@@ -713,22 +714,22 @@ pub fn handle_federation(body: &[u8]) -> CliResponse {
         Err(e) => return crate::federation_routes::ingress_reject(e),
     };
     let Some(peer) = store.get(&ingested.peer_fingerprint) else {
-        return crate::compute_routes::refusal_response(&no(scodes::NOT_PAIRED, 403, "this server isn't paired with that peer"));
+        return crate::caller_who::refusal_response(&no(scodes::NOT_PAIRED, 403, "this server isn't paired with that peer"));
     };
     if peer.trust != PeerTrust::Trusted {
-        return crate::compute_routes::refusal_response(&no("not_connected", 403, "this server doesn't trust that peer yet"));
+        return crate::caller_who::refusal_response(&no("not_connected", 403, "this server doesn't trust that peer yet"));
     }
     // Who the peer is: the host it was paired as (M2), never one it sends.
     let host = crate::compute_trust::verified_host(peer);
     if host.is_empty() {
-        return crate::compute_routes::refusal_response(&no(scodes::NOT_PAIRED, 403, "this server has no host for that peer"));
+        return crate::caller_who::refusal_response(&no(scodes::NOT_PAIRED, 403, "this server has no host for that peer"));
     }
     let k2_core::awareness::SignalKind::Custom { kind, payload } = &ingested.signal.kind else {
-        return crate::compute_routes::refusal_response(&no("wrong_kind", 400, "this route takes compute share kinds only"));
+        return crate::caller_who::refusal_response(&no("wrong_kind", 400, "this route takes compute share kinds only"));
     };
     match receive(&ingested.peer_fingerprint, &host, kind, payload) {
         Ok(v) => CliResponse::ok_json(v.to_string()),
-        Err(e) => crate::compute_routes::refusal_response(&e),
+        Err(e) => crate::caller_who::refusal_response(&e),
     }
 }
 
@@ -758,7 +759,7 @@ pub(crate) fn receive(peer_fp: &str, peer_host: &str, kind: &str, p: &Value) -> 
     r
 }
 
-fn no_open_offer() -> crate::compute_routes::Refusal {
+fn no_open_offer() -> crate::caller_who::Refusal {
     no(scodes::NO_OPEN_OFFER, 404, "no open offer between these servers")
 }
 

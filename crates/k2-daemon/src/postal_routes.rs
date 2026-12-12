@@ -53,7 +53,7 @@ use k2_core::postal::store::{self, StoreError};
 use serde_json::{json, Value};
 
 use crate::cli_response::CliResponse;
-use crate::compute_routes::Who;
+use crate::caller_who::Who;
 
 pub const STATUS: &str = "/cli/postal/status";
 pub const FRIENDS: &str = "/cli/postal/friends";
@@ -305,7 +305,7 @@ pub(crate) async fn serve_tcp(
         let _ = stream.read(buf).await;
         Vec::new()
     };
-    let who = crate::compute_routes::who_from_tcp(query, bearer, owner_token);
+    let who = crate::caller_who::who_from_tcp(query, bearer, owner_token);
     let params = crate::routes::http::parse_params(path, query);
     let p_owned = p.to_string();
     let r = tokio::task::spawn_blocking(move || handle(&p_owned, who, is_post, &body_bytes, &params))

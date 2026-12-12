@@ -46,7 +46,7 @@ use k2_core::voice_transcripts as store;
 use serde_json::{json, Value};
 
 use crate::cli_response::CliResponse;
-use crate::compute_routes::Who;
+use crate::caller_who::Who;
 use crate::sew_mgmt::{MgmtClient, MgmtResponse};
 use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 use k2_core::{cli_name, product_name};
@@ -121,7 +121,7 @@ impl Reader {
             Who::Owner => Reader::OwnerToken,
             Who::Login { username, role } => Reader::Login { username: username.clone(), role: *role },
             Who::Agent { project_id, .. } | Who::Shell { project_id, .. } => {
-                Reader::Agent { workspace_id: project_id.clone(), handle: crate::compute_routes::ws_handle(project_id) }
+                Reader::Agent { workspace_id: project_id.clone(), handle: crate::caller_who::ws_handle(project_id) }
             }
             Who::Wrong => Reader::Refused(403, "app_pass_not_allowed"),
             Who::Invalid => Reader::Refused(401, "unauthenticated"),
@@ -464,13 +464,13 @@ fn state_view(only: Option<&str>) -> Result<Value, CliResponse> {
         .map(|r| {
             let ch = r.channel_id.clone().unwrap_or_default();
             let agents: Vec<String> =
-                subs.iter().filter(|s| s.channel_id == ch).map(|s| crate::compute_routes::ws_handle(&s.workspace_id)).collect();
+                subs.iter().filter(|s| s.channel_id == ch).map(|s| crate::caller_who::ws_handle(&s.workspace_id)).collect();
             json!({ "room": r.slug, "name": r.name.clone().unwrap_or_else(|| r.desired_name()), "channelId": ch, "sendTo": agents })
         })
         .collect();
     Ok(json!({
         "ok": true,
-        "readers": readers.iter().map(|w| crate::compute_routes::ws_handle(w)).collect::<Vec<_>>(),
+        "readers": readers.iter().map(|w| crate::caller_who::ws_handle(w)).collect::<Vec<_>>(),
         "readerIds": readers,
         "agentReaders": !readers.is_empty(),
         "noticeLine": (!readers.is_empty()).then_some(store::AGENT_READERS_LINE),
@@ -489,7 +489,7 @@ fn subscribe(r: &Reader, b: &Value) -> CliResponse {
     let Some((_, target)) = crate::comms::resolve_target_project(agent) else {
         return error(404, "workspace_not_found", format!("no workspace '{agent}' on this server"));
     };
-    let handle = crate::compute_routes::ws_handle(&target);
+    let handle = crate::caller_who::ws_handle(&target);
     match r {
         _ if r.manages() => {}
         Reader::Agent { workspace_id, .. } if *workspace_id == target => {}

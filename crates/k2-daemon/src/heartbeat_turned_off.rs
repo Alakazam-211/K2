@@ -286,7 +286,7 @@ pub struct LiveEffects;
 
 impl Effects for LiveEffects {
     fn addr(&self, project_id: &str) -> String {
-        crate::compute_routes::ws_handle(project_id)
+        crate::caller_who::ws_handle(project_id)
     }
 
     fn post(&self, addr: &str, text: &str, notice: SystemNotice) -> Result<String, String> {

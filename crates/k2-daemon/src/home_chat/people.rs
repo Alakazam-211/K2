@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use k2_core::connect_users::Role;
 use k2_core::tool_hook::{self as hook, members};
 
-use crate::compute_routes::Who;
+use crate::caller_who::Who;
 use crate::voice::bff::{self, Refusal};
 use k2_core::brand::PRODUCT_NAME;
 use k2_core::{cli_name, product_name};
@@ -40,7 +40,7 @@ pub fn caller(query: &str, bearer: Option<&str>, owner_token: &str) -> Result<Ca
         .or_else(|| bearer.map(str::trim).filter(|s| !s.is_empty()))
         .unwrap_or("")
         .to_string();
-    caller_of(crate::compute_routes::who_from_tcp(query, bearer, owner_token), &presented, owner_token)
+    caller_of(crate::caller_who::who_from_tcp(query, bearer, owner_token), &presented, owner_token)
 }
 
 /// [`caller`] for a resolved [`Who`].

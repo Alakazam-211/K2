@@ -35,7 +35,7 @@ use k2_core::homes_sync::{self, GroupMiss, Placement};
 use k2_core::{cli_name, product_name};
 
 use crate::cli_response::CliResponse;
-use crate::compute_routes::Who;
+use crate::caller_who::Who;
 use crate::session_events::SessionEvent;
 
 /// `GET`: the caller's person's Home groups, and whether focus groups are on.

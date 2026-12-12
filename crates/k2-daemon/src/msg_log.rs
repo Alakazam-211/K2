@@ -21,7 +21,7 @@ use k2_core::hire::deliveries::{self, Delivery, Dir, LogQuery, With};
 use k2_core::{cli_name, product_name};
 
 use crate::cli_response::CliResponse;
-use crate::compute_routes::Who;
+use crate::caller_who::Who;
 
 pub const LOG_PATH: &str = "/cli/msg/log";
 pub const SHOW_PATH: &str = "/cli/msg/show";

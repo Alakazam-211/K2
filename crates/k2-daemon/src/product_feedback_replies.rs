@@ -278,7 +278,7 @@ pub fn notice_text(client_id: &str, report: Option<&pfstore::Row>, news: &[&Stor
 /// owner token or a K2 terminal tab).
 fn tell(sender: &str, title: &str, body: &str) -> Result<(), String> {
     if let Some(ws) = sender.strip_prefix("agent:") {
-        let path = crate::compute_routes::ws_by_id(ws).map(|w| w.path).ok_or_else(|| format!("no workspace {ws}"))?;
+        let path = crate::caller_who::ws_by_id(ws).map(|w| w.path).ok_or_else(|| format!("no workspace {ws}"))?;
         return k2_core::inbox::compose(
             std::path::Path::new(&path),
             title,

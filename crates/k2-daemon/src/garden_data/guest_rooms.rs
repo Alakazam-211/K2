@@ -144,7 +144,7 @@ fn run(b: &CallBody) -> Result<J, CliResponse> {
     let app = field("app").ok_or_else(|| {
         no(400, "usage", format!("{}: in a Garden, name the App: {{app: <service id or workspace/name>, username}}", b.verb), None)
     })?;
-    let t = crate::apps::grace::target(&crate::compute_routes::Who::Owner, Some(&app))
+    let t = crate::apps::grace::target(&crate::caller_who::Who::Owner, Some(&app))
         .map_err(|_| no(404, "not_found", format!("no App '{app}' on this computer"), None))?;
     let maker = {
         let db = k2_core::db::shared();

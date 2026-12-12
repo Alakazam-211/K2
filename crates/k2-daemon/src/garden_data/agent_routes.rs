@@ -110,7 +110,7 @@ fn audit_maker_access(project_id: &str, space: &Space) {
         g.get_or_insert_with(HashSet::new).insert((project_id.to_string(), space.as_str().to_string()))
     };
     if first {
-        let user = match crate::compute_routes::ws_by_id(project_id) {
+        let user = match crate::caller_who::ws_by_id(project_id) {
             Some(ws) => format!("agent:{}", ws.handle),
             None => format!("agent:{project_id}"),
         };
@@ -129,7 +129,7 @@ fn audit_listed_access(project_id: &str, space: &Space) {
         g.get_or_insert_with(HashSet::new).insert((project_id.to_string(), space.as_str().to_string()))
     };
     if first {
-        let user = match crate::compute_routes::ws_by_id(project_id) {
+        let user = match crate::caller_who::ws_by_id(project_id) {
             Some(ws) => format!("agent:{}", ws.handle),
             None => format!("agent:{project_id}"),
         };
@@ -151,7 +151,7 @@ impl ByNames {
         }
         let w = match stored.split_once(':') {
             None if stored == "owner" => "you".to_string(),
-            Some(("agent", id)) => match crate::compute_routes::ws_by_id(id) {
+            Some(("agent", id)) => match crate::caller_who::ws_by_id(id) {
                 Some(ws) => format!("agent:{}", ws.handle),
                 None => "agent:gone".to_string(),
             },

@@ -34,7 +34,7 @@ use rusqlite::{params, Connection};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::compute_routes::Who;
+use crate::caller_who::Who;
 
 use super::SourceErr;
 use util::*;
@@ -277,7 +277,7 @@ fn pending_scoped(who: &Who, params: &HashMap<String, String>, own: Option<&str>
         if !wanted(&src.name) || !mine(t.made_by_project.as_deref()) {
             continue;
         }
-        let ws = crate::compute_routes::ws_by_id(&t.target_project_id);
+        let ws = crate::caller_who::ws_by_id(&t.target_project_id);
         triggers.push(json!({
             "id": t.id,
             "source": src.name,
@@ -296,7 +296,7 @@ fn pending_scoped(who: &Who, params: &HashMap<String, String>, own: Option<&str>
 fn maker_view(made_by: &str) -> Value {
     match k2_core::sources::Maker::parse(made_by) {
         Some(k2_core::sources::Maker::Agent { project_id }) => {
-            let ws = crate::compute_routes::ws_by_id(&project_id);
+            let ws = crate::caller_who::ws_by_id(&project_id);
             json!({"kind": "agent", "projectId": project_id, "handle": ws.map(|w| w.handle)})
         }
         Some(k2_core::sources::Maker::Login(u)) => json!({"kind": "login", "user": u}),

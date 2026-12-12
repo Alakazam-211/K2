@@ -122,7 +122,7 @@ pub(crate) fn resolve_agent(token: &str) -> Result<String, DataError> {
     if t.contains("::") {
         return Err(DataError::NotFound("agent_not_found"));
     }
-    crate::compute_routes::ws_by_token(t).map(|w| w.id).ok_or(DataError::NotFound("agent_not_found"))
+    crate::caller_who::ws_by_token(t).map(|w| w.id).ok_or(DataError::NotFound("agent_not_found"))
 }
 
 /// A K2 project by id or exact (case-insensitive) name → `(id, name)`.
@@ -151,7 +151,7 @@ fn subject(agent: Option<&str>, project: Option<&str>) -> Result<(SubjectKind, S
 
 fn subject_name(row: &GrantRow) -> String {
     match row.subject_kind {
-        SubjectKind::Workspace => crate::compute_routes::ws_by_id(&row.subject_id)
+        SubjectKind::Workspace => crate::caller_who::ws_by_id(&row.subject_id)
             .map(|w| w.handle)
             .unwrap_or_else(|| "gone".into()),
         SubjectKind::Project => {
@@ -348,7 +348,7 @@ fn made_by_view(widget: &str) -> Result<Value, DataError> {
     match k2_core::garden_data::authors::maker_of(&conn, widget, &hash) {
         Ok(k2_core::garden_data::MadeBy::Agent { project_id }) => Ok(json!({
             "kind": "agent",
-            "handle": crate::compute_routes::ws_by_id(&project_id).map(|w| w.handle).unwrap_or_else(|| "gone".into()),
+            "handle": crate::caller_who::ws_by_id(&project_id).map(|w| w.handle).unwrap_or_else(|| "gone".into()),
         })),
         Ok(m) => Ok(serde_json::to_value(m).unwrap_or(Value::Null)),
         Err(DataError::NotBuilt) => Ok(Value::Null),
@@ -391,7 +391,7 @@ fn spaces() -> Result<Value, DataError> {
             .unwrap_or((0, Vec::new()));
         let admins: Vec<String> = admins
             .iter()
-            .map(|id| crate::compute_routes::ws_by_id(id).map(|w| w.handle).unwrap_or_else(|| "gone".into()))
+            .map(|id| crate::caller_who::ws_by_id(id).map(|w| w.handle).unwrap_or_else(|| "gone".into()))
             .collect();
         rows.push(json!({
             "widget": s.widget,

@@ -300,7 +300,7 @@ pub async fn serve(
     if p == routes::SOCKETS {
         // Owner/Admin only: who holds event sockets now (0.46.20).
         let _ = stream.read(buf).await;
-        let who = crate::compute_routes::who_from_tcp(query, bearer, owner_token);
+        let who = crate::caller_who::who_from_tcp(query, bearer, owner_token);
         return answer(stream, &routes::sockets_route(&who, is_post)).await;
     }
     if p == files::FILE {

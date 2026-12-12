@@ -29,7 +29,8 @@ use k2_core::compute::proto::ci_config::{CiConfig, CI_CONFIG_PATH};
 
 use crate::ci_engine::{self as engine, Start};
 use crate::compute_manage::Manager;
-use crate::compute_routes::{audit, b, grant_target_ws, json_body, n, need_admin, need_credential, no, passport_gate, s, target_ws, Who, Ws, R};
+use crate::caller_who::{no, Who, Ws, R};
+use crate::compute_routes::{audit, b, grant_target_ws, json_body, n, need_admin, need_credential, passport_gate, s, target_ws};
 use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 use k2_core::cli_name;
 
@@ -439,7 +440,7 @@ fn monitor_json(m: &k2_core::ci_monitors::Monitor) -> serde_json::Value {
     v["watches"] = m.describe().into();
     // A workspace target by its handle, never a bare id.
     if let k2_core::ci_monitors::To::Workspace(id) = &m.to {
-        v["to"] = serde_json::json!({"kind": "workspace", "target": crate::compute_routes::ws_handle(id)});
+        v["to"] = serde_json::json!({"kind": "workspace", "target": crate::caller_who::ws_handle(id)});
     }
     if let Some(o) = v.as_object_mut() {
         o.remove("workspaceId");
@@ -585,7 +586,7 @@ fn monitor(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<serde_json::Value
                         });
                     }
                     None => {
-                        let other = crate::compute_routes::ws_by_token(t).ok_or_else(|| bad(format!("--to {t:?}: no such workspace (or thread:<addr>)")))?;
+                        let other = crate::caller_who::ws_by_token(t).ok_or_else(|| bad(format!("--to {t:?}: no such workspace (or thread:<addr>)")))?;
                         if other.id != ws.id && who.passport().is_some() {
                             return Err(no("forbidden", 403, "an agent's monitor may message only its own workspace (or its own Thread)"));
                         }
@@ -700,7 +701,7 @@ fn run(who: &Who, body: &[u8]) -> R<serde_json::Value> {
     Ok(serde_json::json!({ "workspace": ws.handle, "run": run_view(&conn, &r) }))
 }
 
-fn not_a_repo(ws: &Ws, e: &str) -> crate::compute_routes::Refusal {
+fn not_a_repo(ws: &Ws, e: &str) -> crate::caller_who::Refusal {
     no(codes::NOT_A_REPO, 409, format!("workspace {}'s folder isn't a git repo ({e}); CI checks commits of a repo", ws.handle))
 }
 
@@ -932,7 +933,7 @@ mod fence_tests {
                 conn.execute("UPDATE projects SET isolation_mode = ?1 WHERE id = ?2", rusqlite::params![mode, id]).unwrap();
             }
         }
-        let ws = |id: &str| crate::compute_routes::ws_by_id(id).expect("ws");
+        let ws = |id: &str| crate::caller_who::ws_by_id(id).expect("ws");
         let e = fenced_workspace(&ws(&on)).expect_err("fenced: refused");
         assert_eq!((e.code, e.status), (crate::agent_isolation::FENCED_GIT, 403), "{}", e.hint);
         assert!(fenced_workspace(&ws(&off)).is_ok(), "unfenced: goes on");

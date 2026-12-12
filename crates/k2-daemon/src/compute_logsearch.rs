@@ -12,7 +12,8 @@ use k2_core::compute::logs;
 use rusqlite::params;
 use serde_json::{json, Value};
 
-use crate::compute_routes::{ci_gate, need_credential, no, passport_gate, target_ws, Who, R};
+use crate::caller_who::{no, Who, R};
+use crate::compute_routes::{ci_gate, need_credential, passport_gate, target_ws};
 use k2_core::cli_name;
 
 /// `GET /cli/compute/logs/search`.

@@ -22,7 +22,7 @@ use k2_core::compute::store::GrantRow;
 use crate::compute_gpu_ask::{gpu_node_refusal, gpu_refusal, gpu_skip};
 use crate::compute_userns_ask::{is_userns_skip, userns_skip};
 use crate::compute_place::{skip, CandReport, Want};
-use crate::compute_routes::{no, Refusal, R};
+use crate::caller_who::{no, Refusal, R};
 
 /// The k2-node a job's own network ask needs on its node (its first
 /// release with `job-network` and `netns-dummy`), as every hint says it.

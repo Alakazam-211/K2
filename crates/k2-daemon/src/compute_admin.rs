@@ -49,7 +49,8 @@ use k2_core::{cli_name, log_debug, product_name};
 use serde_json::{json, Value};
 
 use crate::compute_manage::Manager;
-use crate::compute_routes::{json_body, no, node_or_404, owner_only, s, ws_by_token, Who, R};
+use crate::caller_who::{no, ws_by_token, Who, R};
+use crate::compute_routes::{json_body, node_or_404, owner_only, s};
 use k2_core::compute::proto::share as pshare;
 use k2_core::compute::share;
 use k2_core::brand::CLI_NAME;
@@ -269,7 +270,7 @@ struct Operator {
     session: Option<String>,
 }
 
-fn operate_off() -> crate::compute_routes::Refusal {
+fn operate_off() -> crate::caller_who::Refusal {
     no(
         acodes::OPERATE_OFF,
         403,
@@ -695,7 +696,7 @@ fn request_json(r: &RequestRow, node_name: Option<&str>) -> Value {
     })
     .into();
     if let Some(ws) = &r.proposer_workspace {
-        v["proposerWorkspaceName"] = crate::compute_routes::ws_handle(ws).into();
+        v["proposerWorkspaceName"] = crate::caller_who::ws_handle(ws).into();
     }
     v
 }
@@ -736,7 +737,7 @@ fn request_or_404(token: Option<&str>) -> R<RequestRow> {
     admin::find_request(&conn, t).ok_or_else(|| no(acodes::REQUEST_NOT_FOUND, 404, format!("no admin request '{t}' ({CLI_NAME} compute node admin list)")))
 }
 
-fn decide_err(code: &'static str) -> crate::compute_routes::Refusal {
+fn decide_err(code: &'static str) -> crate::caller_who::Refusal {
     match code {
         acodes::APPROVAL_EXPIRED => no(code, 410, "this request expired (24 h); ask the agent to propose it again"),
         acodes::REQUEST_NOT_FOUND => no(code, 404, "no such request"),
@@ -1019,7 +1020,7 @@ fn health(who: &Who, params: &HashMap<String, String>) -> R<Value> {
         "alertAfterSecs": cols.alert_after_secs,
         "updateRing": cols.update_ring,
         "update": cols.update,
-        "alertsTo": alerts_to.as_deref().map(crate::compute_routes::ws_handle),
+        "alertsTo": alerts_to.as_deref().map(crate::caller_who::ws_handle),
         "pendingApprovals": pending,
         "features": features(&node.id),
         "needsPin": needs_pin,
@@ -1872,7 +1873,7 @@ fn deliver(ws_id: Option<&str>, session: Option<&str>, title: &str, text: &str) 
     }
     #[cfg(not(test))]
     {
-        let ws_path = ws_id.and_then(crate::compute_routes::ws_by_id).map(|w| w.path);
+        let ws_path = ws_id.and_then(crate::caller_who::ws_by_id).map(|w| w.path);
         let session = session.map(str::to_string);
         let (title, text) = (title.to_string(), text.to_string());
         // In the daemon's runtime: a wake spawns the agent's session (`crate::rt`).

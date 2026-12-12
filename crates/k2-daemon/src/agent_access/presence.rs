@@ -476,7 +476,7 @@ pub(crate) fn db_access_raise(cred: &Credential, workspace_path: &str, access: O
 /// `/cli/compute/agents/set`: turning an agent's compute on (`on`) is a
 /// loosening, so the gate, its refusal in the compute routes' own shape.
 /// Turning it off passes.
-pub(crate) fn compute_agents_gate(who: &crate::compute_routes::Who, workspace_id: &str, on: bool, token: Option<&str>) -> Result<(), crate::compute_routes::Refusal> {
+pub(crate) fn compute_agents_gate(who: &crate::caller_who::Who, workspace_id: &str, on: bool, token: Option<&str>) -> Result<(), crate::caller_who::Refusal> {
     if !on {
         return Ok(());
     }
@@ -485,7 +485,7 @@ pub(crate) fn compute_agents_gate(who: &crate::compute_routes::Who, workspace_id
 }
 
 /// The loosening gate's refusal as the compute routes' `Refusal`.
-fn compute_refusal(r: CliResponse) -> crate::compute_routes::Refusal {
+fn compute_refusal(r: CliResponse) -> crate::caller_who::Refusal {
     let v: Json = serde_json::from_str(&r.body).unwrap_or_default();
     let code: &'static str = match v["error"]["code"].as_str().unwrap_or_default() {
         c if c == CONFIRM_REQUIRED => CONFIRM_REQUIRED,
@@ -502,7 +502,7 @@ fn compute_refusal(r: CliResponse) -> crate::compute_routes::Refusal {
             extra.insert(k.to_string(), x.clone());
         }
     }
-    crate::compute_routes::Refusal { code, status, hint: v["error"]["hint"].as_str().unwrap_or_default().to_string(), extra: (!extra.is_empty()).then_some(extra) }
+    crate::caller_who::Refusal { code, status, hint: v["error"]["hint"].as_str().unwrap_or_default().to_string(), extra: (!extra.is_empty()).then_some(extra) }
 }
 
 /// The `/cli/db/*` POST door: `/cli/db/create` through [`db_create_door`],
@@ -675,12 +675,12 @@ pub fn desk_only_bound(bound: &str) -> bool {
 /// `compute_trust::take_confirm`'s check for [`DESK_ONLY_BOUNDS`]: never
 /// from a paired phone, and never with a confirm the phone gave (`method`,
 /// once the token is taken). Any other binding passes.
-pub(crate) fn share_switch_desk(who: &crate::compute_routes::Who, bound: &str, method: Option<&str>) -> Result<(), crate::compute_routes::Refusal> {
+pub(crate) fn share_switch_desk(who: &crate::caller_who::Who, bound: &str, method: Option<&str>) -> Result<(), crate::caller_who::Refusal> {
     let phone = matches!(super::hire_gate::credential_of(who), Credential::Phone(_)) || method == Some(PHONE_CONFIRM_METHOD);
     if !desk_only_bound(bound) || !phone {
         return Ok(());
     }
-    Err(crate::compute_routes::no(
+    Err(crate::caller_who::no(
         super::DESKTOP_ONLY,
         403,
         "turning compute sharing on, or accepting a compute-share offer, is made at the desktop only (the server's own Mac with Touch ID, or a terminal with your password); a phone can turn sharing off",

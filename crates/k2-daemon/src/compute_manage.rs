@@ -32,7 +32,7 @@
 //! none is set, plus a `computeNotice` settings event (like the vault's
 //! owner notice).
 
-use crate::compute_routes::Who;
+use crate::caller_who::Who;
 use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 
 /// A local agent (or K2 shell tab) passport acting under the switch.
@@ -80,7 +80,7 @@ pub fn manager(who: &Who, local: bool) -> Option<Manager> {
         project_id: project_id.clone(),
         session_id: session_id.clone(),
         label: who.label(),
-        handle: crate::compute_routes::ws_handle(project_id),
+        handle: crate::caller_who::ws_handle(project_id),
     })
 }
 
@@ -117,7 +117,7 @@ fn notice_workspace(m: &Manager) -> Option<String> {
         k2_core::compute::admin::setting(&conn, k2_core::compute::admin::ALERTS_TO)
     };
     let id = to.unwrap_or_else(|| m.project_id.clone());
-    crate::compute_routes::ws_by_id(&id).map(|w| w.path)
+    crate::caller_who::ws_by_id(&id).map(|w| w.path)
 }
 
 /// The owner notice for `node add` / `node confirm`: one inbox note plus a

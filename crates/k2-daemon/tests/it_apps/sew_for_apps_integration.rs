@@ -428,7 +428,7 @@ async fn home_client_carries_a_fresh_owner_approval_on_sew_060() {
     k2_daemon::vault::boot(&k2_core::paths::k2_home());
     let hearth = uuid::Uuid::new_v4().to_string();
     let jobs = uuid::Uuid::new_v4().to_string();
-    let owner = k2_daemon::compute_routes::Who::Owner;
+    let owner = k2_daemon::caller_who::Who::Owner;
 
     // The flag appears after the row is planned: the first send goes
     // without the approval, Sew refuses, K2 reads the flags and retries.

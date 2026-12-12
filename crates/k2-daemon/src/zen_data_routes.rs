@@ -180,8 +180,8 @@ impl DataWho {
     pub fn audit_label(&self) -> String {
         match self {
             DataWho::Owner => "owner".into(),
-            DataWho::Agent { project_id } => format!("agent:{}", crate::compute_routes::ws_handle(project_id)),
-            DataWho::Shell { project_id } => format!("shell:{}", crate::compute_routes::ws_handle(project_id)),
+            DataWho::Agent { project_id } => format!("agent:{}", crate::caller_who::ws_handle(project_id)),
+            DataWho::Shell { project_id } => format!("shell:{}", crate::caller_who::ws_handle(project_id)),
             DataWho::Login => "login".into(),
             DataWho::Wrong => "wrong-credential".into(),
             DataWho::Invalid => "-".into(),

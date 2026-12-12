@@ -46,7 +46,8 @@ use k2_core::compute::{lane_secrets, store, trust};
 use serde_json::{json, Value};
 
 use crate::ci_engine;
-use crate::compute_routes::{audit, b, json_body, need_credential, no, passport_gate, s, target_ws, Who, Ws, R};
+use crate::caller_who::{no, Who, Ws, R};
+use crate::compute_routes::{audit, b, json_body, need_credential, passport_gate, s, target_ws};
 use k2_core::brand::CLI_NAME;
 use k2_core::cli_name;
 

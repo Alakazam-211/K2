@@ -4,7 +4,7 @@
 //! Who may do what (contract §4.1):
 //! - `role_gate` (route_policy floors) stops Connect logins below the row.
 //! - [`who_from_tcp`] / [`who_from_cell`] classify the caller with the
-//!   compute classifier (`compute_routes::Who`): app passes, API keys and
+//!   compute classifier (`caller_who::Who`): app passes, API keys and
 //!   stream tokens are 403 `apps_not_allowed`; no valid credential is 401
 //!   `invalid_token`.
 //! - Both transports refuse a GET to a POST-only path with 405 before the
@@ -36,7 +36,7 @@ use k2_core::sources::{
 use rusqlite::Connection;
 
 use crate::cli_response::CliResponse;
-use crate::compute_routes::Who;
+use crate::caller_who::Who;
 use crate::sources::{approve_routes, tinker_routes, trigger_routes, SourceErr};
 
 /// Largest request body (256 KiB).
@@ -119,12 +119,12 @@ pub fn is_post_route(p: &str) -> bool {
 
 /// Classify a TCP caller (the dispatcher's effective auth query).
 pub fn who_from_tcp(query: &str, bearer: Option<&str>, owner_token: &str) -> Who {
-    crate::compute_routes::who_from_tcp(query, bearer, owner_token)
+    crate::caller_who::who_from_tcp(query, bearer, owner_token)
 }
 
 /// Classify a per-cell socket caller (the bound session's passport).
 pub fn who_from_cell(session_id: &str, principal: &crate::session_token::HookPrincipal) -> Who {
-    crate::compute_routes::who_from_cell(session_id, principal)
+    crate::caller_who::who_from_cell(session_id, principal)
 }
 
 /// 413 for a body over [`MAX_BODY`].

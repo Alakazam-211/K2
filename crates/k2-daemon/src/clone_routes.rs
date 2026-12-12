@@ -437,7 +437,7 @@ struct UnpackBody {
 pub fn handle_clone_unpack(
     body: &[u8],
     vault_caller: Option<crate::vault::actor::VaultCaller>,
-    who: &crate::compute_routes::Who,
+    who: &crate::caller_who::Who,
     ingress: &str,
 ) -> CliResponse {
     let b: UnpackBody = match serde_json::from_slice(body) {
@@ -454,15 +454,15 @@ pub fn handle_clone_unpack(
 /// this route admits carries a federation or pairing key (see
 /// [`handle_clone_unpack`]), so it is `None` for every one: an audit row
 /// writes `null` rather than a guess.
-fn verified_peer(who: &crate::compute_routes::Who) -> Option<String> {
-    use crate::compute_routes::Who;
+fn verified_peer(who: &crate::caller_who::Who) -> Option<String> {
+    use crate::caller_who::Who;
     match who {
         Who::Owner | Who::Login { .. } | Who::Agent { .. } | Who::Shell { .. } | Who::Wrong | Who::Invalid => None,
     }
 }
 
 /// The `clone-unpack` audit row for one unpack request.
-fn audit_unpack(who: &crate::compute_routes::Who, ingress: &str, facts: &clone::BundleFacts, resp: &CliResponse) {
+fn audit_unpack(who: &crate::caller_who::Who, ingress: &str, facts: &clone::BundleFacts, resp: &CliResponse) {
     let parsed: serde_json::Value = serde_json::from_str(&resp.body).unwrap_or(serde_json::Value::Null);
     let ok = resp.status.starts_with("200");
     // `failed`: the unpack claimed a folder and stopped partway (the
@@ -476,7 +476,7 @@ fn audit_unpack(who: &crate::compute_routes::Who, ingress: &str, facts: &clone::
         "refused"
     };
     let login = match who {
-        crate::compute_routes::Who::Login { username, .. } => Some(username.clone()),
+        crate::caller_who::Who::Login { username, .. } => Some(username.clone()),
         _ => None,
     };
     let ev = k2_core::auth_audit::AuditEvent::new("clone-unpack", &who.label(), outcome, ingress, "-", "clone");

@@ -4226,7 +4226,7 @@ async fn handle_one_request(
                 let _ = stream.read(&mut buf).await;
                 Vec::new()
             };
-            let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
             let r = crate::rt::spawn_blocking(move || {
@@ -4262,7 +4262,7 @@ async fn handle_one_request(
                 let _ = stream.read(&mut buf).await;
                 Vec::new()
             };
-            let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
             let port = state.port;
@@ -4293,7 +4293,7 @@ async fn handle_one_request(
                 let _ = stream.read(&mut buf).await;
                 Vec::new()
             };
-            let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let token = super::http::extract_token(&query)
                 .filter(|t| !t.is_empty())
                 .map(str::to_string)
@@ -4324,7 +4324,7 @@ async fn handle_one_request(
         // Who (0.46.6): the firewall's people (the owner, an Admin login, a
         // shell tab); an agent is `403 owner_only` (`front_caller`).
         "/cli/front/status" => {
-            let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             if let Err(r) = crate::firewall::routes::front_caller(&who, &path) {
                 let _ = stream.read(&mut buf).await;
                 super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
@@ -4345,7 +4345,7 @@ async fn handle_one_request(
             if !super::http::require_post(&mut *stream, &mut buf, is_post).await {
                 return DispatchOutcome::Done;
             }
-            let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let actor = match crate::firewall::routes::front_caller(&who, &path) {
                 Ok(a) => a,
                 Err(r) => {
@@ -7941,7 +7941,7 @@ async fn handle_one_request(
                 .await;
                 return DispatchOutcome::Done;
             }
-            let clone_who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let clone_who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             if let Err(r) = crate::clone_gate::check(&clone_who, crate::clone_gate::Door::PackStatus, ingress.as_str()) {
                 super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
                 return DispatchOutcome::Done;
@@ -7971,7 +7971,7 @@ async fn handle_one_request(
             // Clone gate (prd-clone-carries-threads-and-vault-v1 §7.6): the
             // owner, or a login with "Can clone" (+ the master switch for
             // the personal-computer doors). Agents propose instead.
-            let clone_who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let clone_who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             if let Err(r) = crate::clone_gate::check(
                 &clone_who,
                 crate::clone_gate::Door::for_path(p).unwrap_or(crate::clone_gate::Door::Bundle),
@@ -8022,7 +8022,7 @@ async fn handle_one_request(
                 let _ = stream.read(&mut buf).await;
                 Vec::new()
             };
-            let clone_who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let clone_who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             if let Some(door) = crate::clone_gate::Door::for_path(p) {
                 if let Err(r) = crate::clone_gate::check(&clone_who, door, ingress.as_str()) {
                     super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
@@ -8066,7 +8066,7 @@ async fn handle_one_request(
                 // answers it again on this socket.
                 let _ = stream.read(&mut buf).await;
             }
-            let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
             let r = crate::rt::spawn_blocking(move || crate::db_home_routes::handle(&p_owned, is_post, &who, &params))
@@ -8098,7 +8098,7 @@ async fn handle_one_request(
                 let _ = stream.read(&mut buf).await;
                 Vec::new()
             };
-            let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
             let ingress_s = ingress.as_str().to_string();
@@ -8127,7 +8127,7 @@ async fn handle_one_request(
             // Clone gate (prd-clone-carries-threads-and-vault-v1 §7.6): the
             // owner, or a login with "Can clone" (+ the master switch for
             // the personal-computer doors). Agents propose instead.
-            let clone_who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let clone_who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             if let Err(r) = crate::clone_gate::check(
                 &clone_who,
                 crate::clone_gate::Door::for_path(p).unwrap_or(crate::clone_gate::Door::Bundle),
@@ -8179,7 +8179,7 @@ async fn handle_one_request(
                 }
             };
             // Clone gate first (CL4): the vault half of a clone is a clone door.
-            let clone_who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let clone_who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             if let Err(r) = crate::clone_gate::check(
                 &clone_who,
                 crate::clone_gate::Door::for_path(p).unwrap_or(crate::clone_gate::Door::Bundle),
@@ -8226,7 +8226,7 @@ async fn handle_one_request(
             // Clone gate (prd-clone-carries-threads-and-vault-v1 §7.6): the
             // owner, or a login with "Can clone" (+ the master switch for
             // the personal-computer doors). Agents propose instead.
-            let clone_who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let clone_who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             if let Err(r) = crate::clone_gate::check(
                 &clone_who,
                 crate::clone_gate::Door::for_path(p).unwrap_or(crate::clone_gate::Door::Bundle),
@@ -8663,7 +8663,7 @@ async fn handle_one_request(
                 let _ = stream.read(&mut buf).await;
                 Vec::new()
             };
-            let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
             let r = crate::rt::spawn_blocking(move || crate::app_push::owner_routes::handle(&p_owned, who, &body_bytes, &params))
@@ -8701,7 +8701,7 @@ async fn handle_one_request(
                 let _ = stream.read(&mut buf).await;
                 Vec::new()
             };
-            let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
             let r = crate::rt::spawn_blocking(move || {
@@ -8739,7 +8739,7 @@ async fn handle_one_request(
                 let _ = stream.read(&mut buf).await;
                 Vec::new()
             };
-            let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
             let r = crate::rt::spawn_blocking(move || {
@@ -8769,7 +8769,7 @@ async fn handle_one_request(
                 let _ = stream.read(&mut buf).await;
                 Vec::new()
             };
-            let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
             let r = crate::rt::spawn_blocking(move || crate::apps::grace::handle(&p_owned, who, &body_bytes, &params))
@@ -8787,7 +8787,7 @@ async fn handle_one_request(
                 let _ = stream.read(&mut buf).await;
                 Vec::new()
             };
-            let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let r = crate::rt::spawn_blocking(move || crate::app_profile_routes::handle_settings(&who, is_post, &body, &params))
                 .await
@@ -8814,7 +8814,7 @@ async fn handle_one_request(
                 let _ = stream.read(&mut buf).await;
                 Vec::new()
             };
-            let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
             let r = crate::rt::spawn_blocking(move || crate::apps::surfaces::handle(&p_owned, who, &body_bytes, &params))
@@ -8833,7 +8833,7 @@ async fn handle_one_request(
                 super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
                 return DispatchOutcome::Done;
             }
-            let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let r = crate::rt::spawn_blocking(move || crate::capabilities::handle(who, &params))
                 .await
@@ -8867,7 +8867,7 @@ async fn handle_one_request(
             // S28 `k2 app shell`: a WebSocket. The handler checks the caller
             // and the App before the upgrade.
             if p == crate::apps::exec::SHELL_PATH {
-                let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+                let who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
                 let params = super::http::parse_params(&path, &query);
                 let access = crate::apps::exec::ShellAccess::new(&query, bearer_token.as_deref(), state.token.as_str());
                 crate::apps::exec::serve_shell(&mut *stream, who, params, access).await;
@@ -8890,7 +8890,7 @@ async fn handle_one_request(
                 let _ = stream.read(&mut buf).await;
                 Vec::new()
             };
-            let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
             let r = crate::rt::spawn_blocking(move || crate::apps::routes::handle(&p_owned, who, &body_bytes, &params))
@@ -8928,7 +8928,7 @@ async fn handle_one_request(
                 let _ = stream.read(&mut buf).await;
                 Vec::new()
             };
-            let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let idem = super::http::extract_header(&headers_blob, "Idempotency-Key").map(str::to_string);
             let p_owned = p.to_string();
@@ -8960,7 +8960,7 @@ async fn handle_one_request(
                 let _ = stream.read(&mut buf).await;
                 Vec::new()
             };
-            let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
             let r = crate::rt::spawn_blocking(move || {
@@ -9048,7 +9048,7 @@ async fn handle_one_request(
                 let _ = stream.read(&mut buf).await;
                 Vec::new()
             };
-            let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let r = crate::voice::transcripts::handle(p, &who, is_post, &params, &body_bytes).await;
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
@@ -9111,7 +9111,7 @@ async fn handle_one_request(
                 let _ = stream.read(&mut buf).await;
                 Vec::new()
             };
-            let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
             let r = crate::rt::spawn_blocking(move || crate::sew::routes::handle(&p_owned, who, &body_bytes, &params))
@@ -9143,7 +9143,7 @@ async fn handle_one_request(
                 let _ = stream.read(&mut buf).await;
                 Vec::new()
             };
-            let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
             let r = crate::rt::spawn_blocking(move || {
@@ -9187,7 +9187,7 @@ async fn handle_one_request(
                 let _ = stream.read(&mut buf).await;
                 Vec::new()
             };
-            let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
             // "Allow managing compute nodes" only for passports on the
@@ -9720,7 +9720,7 @@ async fn handle_one_request(
                     return DispatchOutcome::Done;
                 }
             };
-            let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let a = crate::rt::spawn_blocking(move || crate::link_preview::routes::handle_fetch(true, who, &body_bytes))
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")).into());
@@ -10699,7 +10699,7 @@ async fn handle_one_request(
                 let _ = stream.read(&mut buf).await;
                 Vec::new()
             };
-            let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             // A passport over TCP is never "local" here (review #2 F10): a
             // proxy on the box can forward to the loopback listener. Agents
             // move their databases over their cell socket; the owner token
@@ -10723,7 +10723,7 @@ async fn handle_one_request(
                 let _ = stream.read(&mut buf).await;
                 Vec::new()
             };
-            let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let who = crate::sql::pgmove::k2::classify(&who, false);
             let params = super::http::parse_params(&path, &query);
             let r = crate::rt::spawn_blocking(move || {
@@ -10743,7 +10743,7 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
-            let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let who = crate::sql::pgmove::k2::classify(&who, false);
             let r = crate::rt::spawn_blocking(move || {
                 crate::sql::named_routes::handle_archive(crate::sql::routes::current_ops(), who, is_post, &body_bytes)
@@ -11610,7 +11610,7 @@ async fn handle_one_request(
                 }
             }
             // S13 (§8.2): `run` maps an agent's new --cmd onto the App rules.
-            let publish_who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let publish_who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let p_owned = p.to_string();
             let result = crate::rt::spawn_blocking(move || {
                 crate::label_owner::with_caller(label_caller, || {
@@ -12424,7 +12424,7 @@ async fn handle_one_request(
                 let _ = stream.read(&mut buf).await;
                 Vec::new()
             };
-            let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let route = p.to_string();
             let r = crate::rt::spawn_blocking(move || {
@@ -12668,7 +12668,7 @@ async fn handle_one_request(
                 let _ = stream.read(&mut buf).await;
                 Vec::new()
             };
-            let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let params = super::http::parse_params(&path, &query);
             let p_owned = p.to_string();
             let r = crate::rt::spawn_blocking(move || crate::app_pairing::owner_routes::handle(&p_owned, who, &body_bytes, &params))
@@ -12715,7 +12715,7 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             let body = super::http::read_post_body(&mut *stream, &mut buf).await;
-            let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let r = crate::rt::spawn_blocking(move || crate::app_mobile_routes::handle_access_listed(&body, &who))
                 .await
                 .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e));
@@ -13165,7 +13165,7 @@ async fn handle_one_request(
                         return DispatchOutcome::Done;
                     }
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
-                    let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+                    let who = crate::caller_who::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
                     crate::rt::spawn_blocking(move || crate::app_user_invites::handle_settings(&body, &who, is_post))
                         .await
                         .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e))

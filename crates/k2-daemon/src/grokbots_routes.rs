@@ -68,7 +68,7 @@ use k2_core::external_agents::{ExtError, ExternalAgentProvider};
 use k2_core::log_debug;
 
 use crate::cli_response::CliResponse;
-use crate::compute_routes::Who;
+use crate::caller_who::Who;
 
 pub const MAX_BODY: usize = 64 * 1024;
 
@@ -93,7 +93,7 @@ pub fn is_post_only(path: &str) -> bool {
 
 /// Classify a TCP caller (same classifier as compute / sources).
 pub fn who_from_tcp(query: &str, bearer: Option<&str>, owner_token: &str) -> Who {
-    crate::compute_routes::who_from_tcp(query, bearer, owner_token)
+    crate::caller_who::who_from_tcp(query, bearer, owner_token)
 }
 
 fn resp(status: &'static str, body: J) -> CliResponse {

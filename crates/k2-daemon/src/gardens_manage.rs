@@ -22,7 +22,7 @@
 //! who (`agent:<handle>`), what, the target, the secret's NAME (never its
 //! value) and the session.
 
-use crate::compute_routes::Who;
+use crate::caller_who::Who;
 use crate::sidecar_routes::Caller;
 
 /// Does `project_id`'s agent have the switch? Unknown workspace → false.

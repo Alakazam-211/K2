@@ -99,7 +99,7 @@ fn fields_of(b: &Map<String, Value>) -> Map<String, Value> {
 /// The caller as a person key.
 fn person_key(who: &DataWho) -> String {
     match who.project_id() {
-        Some(p) => match crate::compute_routes::ws_by_id(p) {
+        Some(p) => match crate::caller_who::ws_by_id(p) {
             Some(ws) => format!("agent:{}", ws.handle.to_lowercase()),
             None => format!("agent:{}", p.to_lowercase()),
         },

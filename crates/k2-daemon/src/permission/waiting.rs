@@ -16,7 +16,7 @@ use super::actions::Answerer;
 use super::answer::err;
 use super::{present, store};
 use crate::cli_response::CliResponse;
-use crate::compute_routes::Who;
+use crate::caller_who::Who;
 
 /// `GET /cli/permission/pending`: the open requests `who` may answer.
 pub(crate) fn pending(who: &Who) -> CliResponse {

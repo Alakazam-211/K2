@@ -17,7 +17,7 @@ use k2_core::hire::HireCaller;
 use serde_json::{json, Value};
 
 use super::*;
-use crate::compute_routes::Who;
+use crate::caller_who::Who;
 use crate::hire_routes::test_support::ensure_test_root;
 use crate::hire_routes::{handle_cli, CLI_HIRE};
 use crate::routes::http::V1Principal;

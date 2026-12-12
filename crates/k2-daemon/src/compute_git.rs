@@ -37,7 +37,8 @@ use k2_core::compute::{self as compute, store};
 use k2_vault::{Actor, Delivery, Kind, Namespace, PutMode, PutRequest, Requester, Scope, SecretBytes, SecretStore, Selector, Use};
 use serde_json::json;
 
-use crate::compute_routes::{audit, b, json_body, need_credential, no, owner_only, resolve_node_for, s, target_ws, Who, Ws, R};
+use crate::caller_who::{no, Who, Ws, R};
+use crate::compute_routes::{audit, b, json_body, need_credential, owner_only, resolve_node_for, s, target_ws};
 use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 use k2_core::{cli_name, product_name};
 

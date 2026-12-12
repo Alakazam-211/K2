@@ -447,6 +447,8 @@ mod shell_floor_e2e_tests;
 pub mod session_fence;
 /// Voice & Chat only shares (`/cli/shared*`, prd-voice-chat-only-members-v1).
 pub mod shared_routes;
+// Shared caller identity (Who) and workspace lookup helpers (G0).
+pub mod caller_who;
 // Wave 0: caller-asserted workspace must never be identity (mail/DNS grants).
 pub mod caller_workspace;
 // C2 (0.40.45): connection-required local agent msg/read/inbox.

@@ -36,7 +36,7 @@ use super::routes::{audit_first, body_json, linux_here, linux_only, ok, refuse, 
 use super::virtual_desktop::{manager, StartError};
 use super::virtual_routes::{hold_name, setting_up};
 use crate::cli_response::CliResponse;
-use crate::compute_routes::Who;
+use crate::caller_who::Who;
 use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 use k2_core::{cli_name, product_name};
 
@@ -68,7 +68,7 @@ fn address(project_id: &str, session_id: &str) -> String {
             return a.clone();
         }
     }
-    crate::cell_identity::sidecar_thread_addr(project_id, session_id).unwrap_or_else(|| crate::compute_routes::ws_handle(project_id))
+    crate::cell_identity::sidecar_thread_addr(project_id, session_id).unwrap_or_else(|| crate::caller_who::ws_handle(project_id))
 }
 
 /// The holder for a person or an agent to read: its name, and its address

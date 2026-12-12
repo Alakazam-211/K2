@@ -778,6 +778,15 @@ k2_daemon_helper_verify_signed() {
         echo "FATAL: signed k2-daemon SIGKILL'd at exec (137 = AMFI). Output: ${out:0:400}" >&2
         return 1
     fi
+    # A daemon of a brand that carries the switch to K5 (the K2 bridge),
+    # built on a Mac that already switched to K5, stops at its first check
+    # before reading any argument (exit 77, "[k5-switch] this computer runs
+    # K5 now"). It ran past AMFI to its own code, which is what this check
+    # proves, so that answer passes too.
+    if [ "$rc" -eq 77 ] && [[ "$out" == *"[k5-switch] "* ]]; then
+        echo "  signed k2-daemon ran (this Mac runs K5, so it stopped at its first check: exit 77)"
+        rc=0
+    fi
     [ "$rc" -eq 0 ] || { echo "FATAL: signed k2-daemon --version exited rc=$rc: ${out:0:400}" >&2; return 1; }
 
     # k2-ptyd: same Team ID as the daemon, hardened runtime, no

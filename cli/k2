@@ -99421,7 +99421,7 @@ App Spaces (members: the App's users who also have chat; never Connect owners/ad
           (the owner, admins) in the Space leave first: K2 removes them itself, then switches (k2 app
           chat <app> shows them leaving); their messages stay. Without the chat key it is refused
           (chat_key_required); on a Sew older than 0.6.0, sew_feature_missing. sew: back to Sew's
-          own rules. The owner or an admin, in person (Touch ID or your password), from a
+          own rules. The owner or an admin, in person, directly (no Touch ID or vault password), from a
           terminal outside K2. An agent is refused (person_only); with permission cards on it asks
           on a card: k2 permission request sew.space-governance app=<app> space=<space-id> to=app|sew.
           The <app> must be the one the Space is bound to. app-spaces shows each Space's governance.
@@ -99468,12 +99468,12 @@ server's terminal):
                                              secrets. Admins, members and agents are refused)
   k2 hostchat rotate-master --drop-prev     (the owner or an admin)
   k2 hostchat open [--print]                (the owner)
-         a one-time 60 s link to Sew's web app as its install owner. You
-         confirm first; --print prints the link instead of opening it.
+         a one-time 60 s link to Sew's web app as its install owner, directly,
+         with no Touch ID or vault password; --print prints the link instead of opening it.
          An agent with "Manage chat and voice" (chat_manage) asks the owner on a card instead:
            k2 permission request sew.owner-handoff --why "<why>"
-         The owner presses Allow and confirms (Touch ID, the vault password or
-         their Connect password) in K2 on the box's own computer or its LAN
+         The owner presses Allow, directly, with no Touch ID or vault password,
+         in K2 on the box's own computer or its LAN
          (never through the tunnel: Connect or a phone is refused and the card
          stays open); K2 then opens Sew as its owner right there (a one-time
          link, 60 s from Allow).
@@ -99548,7 +99548,7 @@ Recording (Sew, this box's chat and voice service: its recorder and transcriber;
                                             install the recorder, the transcriber and the speech
                                             model (when not installed yet), then turn recording on
                                             (Sew's own switch, recording.enabled). An Owner or Admin
-                                            does it in person, with Touch ID on a Mac or the vault
+                                            does it in person, directly, with no Touch ID or vault
                                             password. An agent never runs enable: it asks on a card
                                             (k2 permission request sew.recording-enable --why "...");
                                             the Owner or Admin who allows it there installs it and
@@ -99614,15 +99614,15 @@ Agents (alias of k2 chat access):
 
 Approvals (everyone's queued posts land here):
   k2 hostchat approvals [list] [--workspace W]
-  k2 hostchat approvals approve <out_…> [<out_…>…] [--note "…"]   (a person confirms first)
+  k2 hostchat approvals approve <out_…> [<out_…>…] [--note "…"]   (a person, directly, with no Touch ID or vault password)
   k2 hostchat approvals deny <out_…> --note "…"                   (the agent sees the note)
 
 On someone's behalf (an assistant's post is its own and goes out at once; the person reviews it later):
   k2 hostchat on-behalf [list] [--state pending|approved|declined|all] [--limit N]
-  k2 hostchat on-behalf approve <act_…|msg_…> [--note "…"]   (that person, with a confirm)
+  k2 hostchat on-behalf approve <act_…|msg_…> [--note "…"]   (that person, directly, with no Touch ID or vault password)
   k2 hostchat on-behalf decline <act_…|msg_…> [--note "…"]
 
-Owner sessions (chat opened as its owner from K2; a person ends them, with a confirm):
+Owner sessions (chat opened as its owner from K2; a person ends them, directly, with no Touch ID or vault password):
   k2 hostchat owner-sessions [list] | owner-sessions end <own_…> | owner-sessions end --all
   (Ending takes effect as soon as Sew receives it, normally within seconds; queued and retried
    if Sew is down. --all also ends the owner's linked Connect sessions. If a session isn't

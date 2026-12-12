@@ -869,7 +869,7 @@ fn allow(ctx: &Ctx, who: &Caller, mut s: State, ws: &AgentWs, sid: &str, paths: 
         let home = ctx.badge.home_of(&entry.user).ok_or("the server's service user's home is unknown")?;
         // A record session's sockets go under the record id only.
         let agent = if s.record_sessions.contains(&format!("{}:{sid}", ws.as_str())) { record_agent_of(&mut s, ws.as_str()) } else { agent_of(&mut s, ws.as_str()) };
-        let cells = format!("{}/.k2/run/cells", home.trim_end_matches('/'));
+        let cells = format!("{}/{}/run/cells", home.trim_end_matches('/'), crate::server_home::name_in(ctx, &home, uid));
         hook_path = format!("{cells}/{sid}.sock");
         let mut keys = vec![socket_key(ctx, &cells, &format!("{sid}.sock"), agent, Some(uid)).map_err(|e| format!("the hook socket: {e}"))?];
         for p in paths {
@@ -942,7 +942,7 @@ pub struct HookOwner<'a> {
 fn hook_check(ctx: &Ctx, s: &mut State, ws: &AgentWs, sid: &str, owner: &HookOwner, agent: u32) -> bool {
     let listed = (|| {
         let home = ctx.badge.home_of(owner.user)?;
-        let cells = format!("{}/.k2/run/cells", home.trim_end_matches('/'));
+        let cells = format!("{}/{}/run/cells", home.trim_end_matches('/'), crate::server_home::name_in(ctx, &home, owner.uid));
         let key = socket_key(ctx, &cells, &format!("{sid}.sock"), agent, Some(owner.uid)).ok()?;
         let keys = s.sessions.get(&format!("{}:{sid}", ws.as_str()))?;
         Some(keys.iter().any(|h| unhex16(h) == Some(key)))

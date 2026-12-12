@@ -151,6 +151,29 @@ fn a_person_outside_the_agents_resets_through_the_daemon_socket() {
     assert_ne!(second.attestation.nonce, a.nonce, "each run makes a new nonce");
 }
 
+/// The reset finds K5's own home (the folder is the daemon user's), and a
+/// server on ~/.k2 keeps its socket whatever is beside it. The fake box's
+/// daemon user is user 1001, mostly not the one running the test, whose
+/// folders these are: then ~/.k5 is another user's and is never used.
+#[test]
+fn the_reset_finds_k5s_own_home() {
+    // SAFETY: getuid has no preconditions.
+    let ours = unsafe { libc::getuid() } == K2_UID;
+    let goes_to = |make: &dyn Fn(&T)| {
+        let t = person_box();
+        std::fs::create_dir_all(t.p("/home/k2")).unwrap();
+        make(&t);
+        let (d, seen) = door((DAEMON_PID, K2_UID), ok_reply());
+        ok(&reset(&t, &ARGS, b"correct-horse-9\n", &d));
+        let p = seen.path.borrow().clone().expect("a socket");
+        p.strip_prefix(t.p("/home/k2")).unwrap().to_str().unwrap().to_string()
+    };
+    let k5 = if ours { ".k5/owner-reset.sock" } else { ".k2/owner-reset.sock" };
+    assert_eq!(goes_to(&|t| std::fs::create_dir(t.p("/home/k2/.k5")).unwrap()), k5);
+    assert_eq!(goes_to(&|t| { std::fs::create_dir(t.p("/home/k2/.k5")).unwrap(); std::os::unix::fs::symlink(".k5", t.p("/home/k2/.k2")).unwrap(); }), k5);
+    assert_eq!(goes_to(&|t| { std::fs::create_dir(t.p("/home/k2/.k2")).unwrap(); std::fs::create_dir(t.p("/home/k2/.k5")).unwrap(); }), ".k2/owner-reset.sock");
+}
+
 /// The daemon user through its own sudo rule for the helper (the default
 /// fake box: the helper's parent is sudo, whose parent is the daemon or an
 /// agent): refused before stdin is read or the socket is touched. Through

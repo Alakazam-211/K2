@@ -350,6 +350,62 @@ fn allow_lists_the_hook_socket_and_a_rebind_replaces_the_old_entry() {
     assert!(badge(&t).allow.contains(&key_of(&t, "/home/k2/.k2/run/cells/s2.sock", 17)));
 }
 
+/// K5's home is ~/.k5: on a computer that never had K2 (with the ~/.k2 link
+/// K5 makes) and after a move from K2. The hook socket there is listed and
+/// the checks stay on; naming ~/.k2 only, the first session turned them off
+/// for every agent.
+#[test]
+fn allow_finds_the_hook_socket_in_k5s_home() {
+    for link in [None, Some(".k5"), Some("/home/k2/.k5")] {
+        let t = allow_box();
+        std::fs::rename(t.p("/home/k2/.k2"), t.p("/home/k2/.k5")).unwrap();
+        if let Some(to) = link {
+            std::os::unix::fs::symlink(to, t.p("/home/k2/.k2")).unwrap();
+        }
+        let hook = "/home/k2/.k5/run/cells/s1.sock";
+        let _l = bind(&t, hook);
+        let v = json_of(&call_v(&t, &badge_argv(&["allow", WS, "s1"])));
+        assert_eq!((v["allow"].clone(), v["loaded"].clone()), ("listed".into(), true.into()), "{link:?}: {v}");
+        assert_eq!(badge(&t).allow.iter().copied().collect::<Vec<_>>(), vec![key_of(&t, hook, 16)], "{link:?}");
+        let v = json_of(&call_v(&t, &badge_argv(&["check"])));
+        assert_eq!((v["loaded"].clone(), v["sessionsDropped"].clone()), (true.into(), 0.into()), "{link:?}: still on at the next check: {v}");
+    }
+}
+
+/// A server on ~/.k2 answers the same, byte for byte, whatever appears at
+/// ~/.k5 beside it: one `mkdir` must not turn its checks off.
+#[test]
+fn a_stray_k5_beside_a_k2_server_changes_nothing() {
+    let answer = |beside: &dyn Fn(&T)| {
+        let t = allow_box();
+        beside(&t);
+        let _l = bind(&t, "/home/k2/.k2/run/cells/s1.sock");
+        let mut out = Vec::new();
+        for args in [vec!["allow", WS, "s1"], vec!["allow", WS, "gone"], vec!["status"]] {
+            let mut v = json_of(&call_v(&t, &badge_argv(&args)));
+            v.as_object_mut().unwrap().remove("at");
+            out.push(v.to_string());
+        }
+        let listed = badge(&t).allow.len();
+        (out, listed)
+    };
+    let before = answer(&|_| {});
+    assert!(before.0[0].contains("\"allow\":\"listed\""), "{before:?}");
+    let k5 = |t: &T| t.p("/home/k2/.k5");
+    let strays: [(&str, &dyn Fn(&T)); 4] = [
+        ("a folder K5 ran in", &|t| {
+            mkdirs(&t.root, &["/home/k2/.k5/run/cells"]);
+            std::fs::write(k5(t).join("k2.db"), b"db").unwrap();
+        }),
+        ("a file", &|t| std::fs::write(k5(t), b"").unwrap()),
+        ("a link to ~/.k2", &|t| std::os::unix::fs::symlink(".k2", k5(t)).unwrap()),
+        ("a dangling link", &|t| std::os::unix::fs::symlink("gone", k5(t)).unwrap()),
+    ];
+    for (what, stray) in strays {
+        assert_eq!(answer(stray), before, "{what}");
+    }
+}
+
 /// A session that ended (its hook socket gone, or another socket at its
 /// path) has its listed sockets dropped at the next check; a live one
 /// keeps them.

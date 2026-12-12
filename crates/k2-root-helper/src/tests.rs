@@ -497,15 +497,20 @@ const AGENT_PID: i32 = 5151;
 const SUDO_PID: i32 = 6000;
 const K2_UID: u32 = 1001;
 
-struct T {
+pub(crate) struct T {
     _dir: tempfile::TempDir,
     root: PathBuf,
-    ctx: Ctx,
+    pub(crate) ctx: Ctx,
     exec: FakeExec,
     procs: FakeProcs,
     audit: MemAudit,
     devices: FakeDevices,
     badge: FakeBadge,
+}
+
+/// A plain box for the tests beside this file (`server_home_tests.rs`).
+pub(crate) fn home_box() -> T {
+    box_root()
 }
 
 fn mkdirs(root: &Path, dirs: &[&str]) {
@@ -665,7 +670,7 @@ impl T {
     fn call_in(&self, args: &[&str], stdin: &[u8]) -> crate::Outcome {
         run(&self.ctx, args, stdin)
     }
-    fn p(&self, abs: &str) -> PathBuf {
+    pub(crate) fn p(&self, abs: &str) -> PathBuf {
         under(&self.root, abs)
     }
     /// The caller is the agent (a child of the daemon) via sudo.

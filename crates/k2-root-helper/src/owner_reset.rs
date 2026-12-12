@@ -325,7 +325,7 @@ fn send(
     let Some(home) = home_of(&passwd, &d.user) else {
         return refuse(exit::STATE, "reset-owner-password refused: the daemon user's home isn't in /etc/passwd");
     };
-    let sock = socket_in_home(&home);
+    let sock = socket_in_home(&home, crate::server_home::name_in(ctx, &home, daemon_uid));
     let restart = format!("restart the daemon (systemctl restart {}), then run this again", unit.rsplit('/').next().unwrap_or("its unit"));
     let mut conn = match door.connect(&ctx.p(&sock)) {
         Ok(c) => c,

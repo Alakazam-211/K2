@@ -221,9 +221,10 @@ pub fn home_of(passwd: &str, user: &str) -> Option<String> {
     })
 }
 
-/// The socket's path under a home (`<home>/.k2/owner-reset.sock`).
-pub fn socket_in_home(home: &str) -> String {
-    format!("{}/.k2/{SOCKET_NAME}", home.trim_end_matches('/'))
+/// The socket's path under a home: `<home>/<name>/owner-reset.sock`, `name`
+/// being the server's home folder there (`.k2`, or K5's own `.k5`).
+pub fn socket_in_home(home: &str, name: &str) -> String {
+    format!("{}/{name}/{SOCKET_NAME}", home.trim_end_matches('/'))
 }
 
 #[cfg(test)]
@@ -335,6 +336,7 @@ mod tests {
         assert_eq!(home_of(pw, "k2").as_deref(), Some("/home/k2"));
         assert_eq!(home_of(pw, "k2x").as_deref(), Some("/srv/k2x"));
         assert_eq!(home_of(pw, "nobody"), None);
-        assert_eq!(socket_in_home("/home/k2"), "/home/k2/.k2/owner-reset.sock");
+        assert_eq!(socket_in_home("/home/k2", ".k2"), "/home/k2/.k2/owner-reset.sock");
+        assert_eq!(socket_in_home("/home/k2/", ".k5"), "/home/k2/.k5/owner-reset.sock");
     }
 }

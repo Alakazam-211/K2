@@ -47,6 +47,7 @@ pub mod pg;
 pub mod pg_major;
 pub mod pg_dual;
 pub mod pg_restore;
+pub mod server_home;
 pub mod sew;
 pub mod sew_teardown;
 pub mod podman;

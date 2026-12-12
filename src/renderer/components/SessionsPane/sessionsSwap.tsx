@@ -9,6 +9,8 @@ export interface SessionsSwap {
   back: () => void
   /** The session shown (its row's name). */
   name: string
+  /** Its workspace (for the header's Sessions button). */
+  projectId?: string
 }
 
 export const SessionsSwapContext = createContext<SessionsSwap | null>(null)

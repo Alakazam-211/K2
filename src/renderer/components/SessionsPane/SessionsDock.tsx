@@ -5,9 +5,16 @@
 // for it: 12px under the header's button row, 12px from the right edge, as
 // tall as its rows, stopping 12px above the message box.
 //
+// The pane floats only while that margin fits it (`sessionsDockLayout`):
+// Terminal, Chatter and Split views, Full width and narrow windows get the
+// header's Sessions button instead, which opens the tray. So does a pane the
+// person minimized (remembered per workspace on this computer).
+//
 // The layer itself never takes a click; only the pane does.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { SessionsTrayView } from './SessionsTray'
+import { dockAnchor, dockKey, setDockEntry, setTrayOpen, useSessionsDockStore } from '@/stores/sessions-dock'
 import { useRoom } from '@/components/Room/RoomContext'
 import { useSessionsWorkspace, type SessionsWorkspace } from './useSessionsInThread'
 import { useSessionsModel } from './useSessionsModel'
@@ -16,7 +23,7 @@ import { useDockMeasure } from './useDockMeasure'
 import { SessionsPaneView } from './SessionsPane'
 import { clearEndedSessions, refreshSessionRoster } from '@/stores/session-roster'
 import { setSessionsPaneMinimized, useSessionsPaneMinimized, useSessionsViewing } from '@/stores/sessions-in-thread-prefs'
-import { PANE_GAP, PANE_MAX_W } from '@/lib/sessions-dock-layout'
+import { PANE_GAP, PANE_ROOM, sessionsDockLayout, type DockMode } from '@/lib/sessions-dock-layout'
 
 export function SessionsDock({
   cwd,
@@ -44,8 +51,35 @@ function SessionsDockLive({ ws, bodyTabId }: { ws: SessionsWorkspace; bodyTabId:
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const actions = useSessionsActions(room, ws, setMenuFor)
   const hostRef = useRef<HTMLDivElement>(null)
-  const showPane = on && !minimized
-  const m = useDockMeasure(hostRef, bodyTabId, showPane)
+  const m = useDockMeasure(hostRef, bodyTabId, on)
+  const prevMode = useRef<DockMode | null>(null)
+  const layout = sessionsDockLayout({ margin: m?.margin ?? 0, minimized, prev: prevMode.current })
+  // Before the first measure, nothing floats.
+  const mode: DockMode = m ? layout.mode : 'icon'
+  prevMode.current = m ? mode : prevMode.current
+  const showPane = on && mode === 'pane'
+  const key = projectId ? dockKey(room.scope.id, projectId) : null
+  const trayOpen = useSessionsDockStore((s) => (key ? s.byKey[key]?.trayOpen === true : false))
+
+  // Tell the headers whether to draw the Sessions button.
+  useEffect(() => {
+    if (!key) return
+    setDockEntry(key, { mode, count: model.all.length, needsYou: model.needsYou })
+  }, [key, mode, model.all.length, model.needsYou])
+  useEffect(() => {
+    if (!key) return
+    return () => setDockEntry(key, null)
+  }, [key])
+  // The tray opened: a fresh list.
+  useEffect(() => {
+    if (trayOpen && projectId) void refreshSessionRoster(room.scope, projectId)
+  }, [trayOpen, room.scope, projectId])
+  const closeTray = useCallback(() => {
+    if (!key) return
+    const button = dockAnchor(key)
+    setTrayOpen(key, false)
+    button?.focus()
+  }, [key])
 
   // The pane opened: a fresh list. It closed: forget the ended rows.
   useEffect(() => {
@@ -57,8 +91,13 @@ function SessionsDockLive({ ws, bodyTabId }: { ws: SessionsWorkspace; bodyTabId:
   const minimize = useCallback(() => {
     if (projectId) setSessionsPaneMinimized(room.scope, projectId, true)
   }, [room.scope, projectId])
+  const restore = useCallback(() => {
+    if (projectId) setSessionsPaneMinimized(room.scope, projectId, false)
+    closeTray()
+  }, [room.scope, projectId, closeTray])
 
   const shownAgent = viewing ?? model.primary?.agentName ?? null
+  const workspaceName = ws.path.split('/').filter(Boolean).pop() ?? 'this workspace'
   const top = (m?.headerBottom ?? 44) + PANE_GAP
   // It stops 12px above the message box; an empty Thread centres its box
   // mid-column, so there the pane may reach the column's foot instead.
@@ -73,12 +112,12 @@ function SessionsDockLive({ ws, bodyTabId }: { ws: SessionsWorkspace; bodyTabId:
           data-material="frost"
           data-k2-chamfer="surface"
           className="pointer-events-auto"
-          style={{ top, right: PANE_GAP, width: PANE_MAX_W, maxHeight }}
+          style={{ top, right: PANE_GAP, width: layout.width, maxHeight }}
         >
           <SessionsPaneView
             model={model}
             shownAgent={shownAgent}
-            workspaceName={ws.path.split('/').filter(Boolean).pop() ?? 'this workspace'}
+            workspaceName={workspaceName}
             menuFor={menuFor}
             onPick={actions.pick}
             onMenu={(item) => void actions.menu(item)}
@@ -87,6 +126,31 @@ function SessionsDockLive({ ws, bodyTabId }: { ws: SessionsWorkspace; bodyTabId:
           />
         </aside>
       ) : null}
+      {!showPane && trayOpen && key ? (
+        <SessionsTrayView
+          model={model}
+          shownAgent={shownAgent}
+          workspaceName={workspaceName}
+          anchor={anchorEdges(key)}
+          onPick={(item) => {
+            actions.pick(item)
+            closeTray()
+          }}
+          onMenu={(item) => void actions.menu(item)}
+          onNew={() => {
+            closeTray()
+            void actions.newSession()
+          }}
+          onClose={closeTray}
+          onRestorePane={minimized && (m?.margin ?? 0) >= PANE_ROOM ? restore : undefined}
+        />
+      ) : null}
     </div>
   )
+}
+
+/** The button's right and bottom edges, or the window's top right. */
+function anchorEdges(key: string): { right: number; bottom: number } {
+  const r = dockAnchor(key)?.getBoundingClientRect()
+  return r ? { right: r.right, bottom: r.bottom } : { right: document.documentElement.clientWidth - PANE_GAP, bottom: 48 }
 }

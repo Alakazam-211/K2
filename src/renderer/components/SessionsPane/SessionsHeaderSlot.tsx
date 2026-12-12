@@ -1,13 +1,20 @@
-// The header's Sessions slot (right group, last): the Sessions button when
-// the pane is minimized or has no room. A host with no Sessions dock draws
-// nothing here.
+// The header's Sessions slot (right group, last): the Sessions button while
+// the Chat tab's pane is minimized or has no room. Primary's header names its
+// workspace; a sidecar's draws it only while the Chat tab shows it (the swap).
 
-import { createContext, useContext, type ReactNode } from 'react'
+import { useOptionalRoom } from '@/components/Room/RoomContext'
+import { useSessionsSwap } from './sessionsSwap'
+import { SessionsButton } from './SessionsButton'
+import { dockKey, useSessionsDockStore } from '@/stores/sessions-dock'
 
-/** What draws the button, from the Chat tab's Sessions dock (null: none). */
-export const SessionsHeaderSlotContext = createContext<((floating: boolean) => ReactNode) | null>(null)
-
-export function SessionsHeaderSlot({ floating }: { floating: boolean }): React.JSX.Element | null {
-  const draw = useContext(SessionsHeaderSlotContext)
-  return draw ? <>{draw(floating)}</> : null
+/** A pure render until the dock asks for the button: one boolean read, no
+ *  effects, refs or listeners in the header (the button mounts only then). */
+export function SessionsHeaderSlot({ floating, projectId }: { floating: boolean; projectId?: string | null }): React.JSX.Element | null {
+  const room = useOptionalRoom()
+  const swap = useSessionsSwap()
+  const pid = projectId ?? swap?.projectId ?? null
+  const key = room && pid ? dockKey(room.scope.id, pid) : null
+  const wanted = useSessionsDockStore((s) => (key ? s.byKey[key]?.mode === 'icon' : false))
+  if (!key || !wanted) return null
+  return <SessionsButton floating={floating} dock={key} />
 }

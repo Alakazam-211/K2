@@ -665,7 +665,7 @@ function ChatHeader({
         </svg>
       </button>
       ) : null}
-      {shows('sessions') ? <SessionsHeaderSlot floating={floating} /> : null}
+      {shows('sessions') ? <SessionsHeaderSlot floating={floating} projectId={projectId} /> : null}
       </div>
     </div>
     {(moving || moveNote) && (

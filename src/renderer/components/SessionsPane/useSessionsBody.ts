@@ -45,7 +45,7 @@ export function useSessionsBody(
   const swap = useMemo<SessionsSwap | null>(
     () =>
       projectId && body.swappedTabId
-        ? { back: () => setSessionsViewing(room.scope, projectId, null), name }
+        ? { back: () => setSessionsViewing(room.scope, projectId, null), name, projectId }
         : null,
     [room.scope, projectId, body.swappedTabId, name],
   )

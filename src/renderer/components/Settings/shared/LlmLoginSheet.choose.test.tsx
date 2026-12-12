@@ -50,6 +50,8 @@ import { CHOOSE_TOOL_COPY, LlmLoginSheet, PROVIDERS_FAILED } from './LlmLoginShe
 import { primaryScope } from '@/kessel/server-scope'
 import { resetFirstRunForTests, useFirstRunStore } from '@/stores/first-run'
 import { resetLlmAccountsForTests } from '@/stores/llm-accounts'
+import { resetAgentTemplatesForTests, useAgentTemplatesStore } from '@/stores/agent-templates'
+import { resetEnsureCliForTests } from '@/lib/ensure-cli'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -76,6 +78,8 @@ const onClose = vi.fn()
 beforeEach(() => {
   resetLlmAccountsForTests()
   resetFirstRunForTests()
+  resetAgentTemplatesForTests()
+  resetEnsureCliForTests()
   onClose.mockClear()
   h.daemonCliPost.mockReset()
   h.daemonCliGet.mockReset()
@@ -110,15 +114,15 @@ describe('the choice of tools', () => {
     await open(from)
     expect(screen.getByRole('dialog', { name: CHOOSE_TOOL_COPY.title })).toBeTruthy()
     expect(screen.getByText(CHOOSE_TOOL_COPY.intro)).toBeTruthy()
-    for (const t of ['claude', 'codex', 'grok', 'gemini']) expect(screen.getByTestId(`llm-provider-${t}`)).toBeTruthy()
+    for (const t of ['claude', 'codex', 'grok', 'gemini', 'agy']) expect(screen.getByTestId(`llm-provider-${t}`)).toBeTruthy()
     expect(radios().some((r) => r.checked)).toBe(false)
   })
 
   it('a server that lists one tool: still the person’s choice', async () => {
     list = async () => ({ ...LIST, tools: [tool('claude', 'Claude')] })
     await open()
-    expect(radios()).toHaveLength(1)
-    expect(radios()[0].checked).toBe(false)
+    expect(radios()).toHaveLength(2) // Claude, and Antigravity, which no server lists
+    expect(radios().some((r) => r.checked)).toBe(false)
     expect(screen.queryByTestId('llm-login-label')).toBeNull()
   })
 
@@ -259,5 +263,157 @@ describe('Do this later', () => {
     await settled()
     expect(screen.queryByTestId('llm-do-later')).toBeNull()
     expect(screen.getByRole('dialog', { name: 'Add a token' })).toBeTruthy()
+  })
+})
+
+describe('tools Kessel can’t run on', () => {
+  type Post = (route: string, body: Record<string, unknown>) => unknown
+  const posts = (answer: Post): void => {
+    h.daemonCliPost.mockImplementation(async (route: string, body: Record<string, unknown>) => answer(route, body))
+  }
+  const sent = (route: string): unknown[] => h.daemonCliPost.mock.calls.filter((c) => c[0] === route).map((c) => c[1])
+  const label = (name: string): string => screen.getByTestId(`llm-provider-${name}`).querySelector('input')?.getAttribute('aria-label') ?? ''
+
+  it('each says what the person can do; the tools Kessel runs on say nothing of it', async () => {
+    await open()
+    expect(label('gemini')).toBe('Gemini: API tokens only. Kessel can’t run on Gemini yet; your other agents can.')
+    expect(label('agy')).toBe('Antigravity: Kessel can’t run on Antigravity yet; your other agents can.')
+    for (const t of ['claude', 'codex', 'grok']) expect(label(t)).not.toContain('Kessel')
+  })
+
+  it('the token page stays as it was: no Antigravity, no word of Kessel', async () => {
+    render(<LlmLoginSheet scope={primaryScope()} start={{ kind: 'new' }} onClose={onClose} />)
+    await settled()
+    expect(screen.queryByTestId('llm-provider-agy')).toBeNull()
+    expect(label('gemini')).toBe('Gemini: API tokens only.')
+  })
+
+  it('Gemini: paste the token, it becomes the one agents use, then Make an agent with Gemini, chosen', async () => {
+    posts((route) => {
+      if (route === 'llm/accounts/add-key') return { account: { id: 'g1' } }
+      if (route === 'llm/accounts/switch') return { ok: true }
+      if (route === 'agents/ensure-cli') return { ok: true, installed: false }
+      throw new Error(`unexpected POST ${route}`)
+    })
+    list = async () => ({ ...LIST, tools: LIST.tools.map((t) => ({ ...t, activeId: null })) })
+    await open()
+    pickTool('gemini')
+    // Nothing to make an agent with yet: the token comes first.
+    expect(screen.queryByTestId('llm-make-agent')).toBeNull()
+    fireEvent.change(screen.getByTestId('llm-login-label'), { target: { value: 'work' } })
+    fireEvent.change(screen.getByTestId('llm-key-input'), { target: { value: 'not-a-real-key-1234' } })
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('llm-key-add'))
+    })
+    await settled()
+    expect(sent('llm/accounts/switch')).toEqual([{ id: 'g1' }])
+    expect(screen.getByTestId('llm-key-use').textContent).toBe(CHOOSE_TOOL_COPY.inUse('Gemini'))
+    expect(screen.queryByTestId('kessel-offer')).toBeNull()
+    const make = screen.getByTestId('llm-make-agent')
+    expect(make.textContent).toBe('Make an agent with Gemini')
+    await act(async () => {
+      fireEvent.click(make)
+    })
+    expect(sent('agents/ensure-cli')).toEqual([{ program: 'gemini' }])
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(useAgentTemplatesStore.getState()).toMatchObject({ createOpen: true, createTool: 'gemini' })
+  })
+
+  it('a default someone chose is never moved, and a Member’s token isn’t made the default', async () => {
+    posts((route) => {
+      if (route === 'llm/accounts/add-key') return { account: { id: 'g2' } }
+      throw new Error(`unexpected POST ${route}`)
+    })
+    for (const doc of [
+      { ...LIST, tools: LIST.tools.map((t) => (t.tool === 'gemini' ? { ...t, activeId: 'g1' } : t)) },
+      { ...LIST, canChangeDefault: false },
+    ]) {
+      list = async () => doc
+      resetLlmAccountsForTests()
+      await open()
+      pickTool('gemini')
+      fireEvent.change(screen.getByTestId('llm-login-label'), { target: { value: 'work' } })
+      fireEvent.change(screen.getByTestId('llm-key-input'), { target: { value: 'not-a-real-key-1234' } })
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('llm-key-add'))
+      })
+      await settled()
+      expect(sent('llm/accounts/switch')).toEqual([])
+      expect(screen.getByTestId('llm-key-use').textContent).toContain('make it the server default')
+      cleanup()
+    }
+  })
+
+  it('the token page’s Add never moves the default, as before', async () => {
+    posts((route) => {
+      if (route === 'llm/accounts/add-key') return { account: { id: 'g1' } }
+      throw new Error(`unexpected POST ${route}`)
+    })
+    render(<LlmLoginSheet scope={primaryScope()} start={{ kind: 'new', tool: 'gemini' }} onClose={onClose} />)
+    await settled()
+    fireEvent.change(screen.getByTestId('llm-login-label'), { target: { value: 'work' } })
+    fireEvent.change(screen.getByTestId('llm-key-input'), { target: { value: 'not-a-real-key-1234' } })
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('llm-key-add'))
+    })
+    expect(sent('llm/accounts/switch')).toEqual([])
+    expect(screen.queryByTestId('llm-make-agent')).toBeNull()
+  })
+
+  it('a Gemini token saved before: an agent can be made without pasting another', async () => {
+    list = async () => ({ ...LIST, tools: LIST.tools.map((t) => (t.tool === 'gemini' ? { ...t, activeId: 'g1', accounts: [{ id: 'g1', kind: 'api_key', state: 'signed_in' }] } : t)) })
+    await open()
+    pickTool('gemini')
+    expect(screen.getByTestId('llm-already-saved').textContent).toContain(CHOOSE_TOOL_COPY.alreadySaved('Gemini'))
+    expect(screen.getByTestId('llm-make-agent')).toBeTruthy()
+  })
+
+  it('Antigravity: no form and no sign-in to start; its button installs it when missing, then goes on', async () => {
+    let installs = 0
+    posts((route) => {
+      if (route !== 'agents/ensure-cli') throw new Error(`unexpected POST ${route}`)
+      installs += 1
+      if (installs === 1) throw new Error('no network')
+      return { ok: true, installed: true }
+    })
+    await open()
+    pickTool('agy')
+    expect(screen.queryByTestId('llm-login-label')).toBeNull()
+    expect(screen.queryByTestId('llm-login-start')).toBeNull()
+    expect(screen.getByTestId('llm-signs-in-itself').textContent).toBe(CHOOSE_TOOL_COPY.signsInItself('Antigravity'))
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('llm-make-agent'))
+    })
+    // The install failed: said here, nothing closed, no agent sheet.
+    expect(screen.getByText(CHOOSE_TOOL_COPY.installFailed('Antigravity').what)).toBeTruthy()
+    expect(onClose).not.toHaveBeenCalled()
+    expect(useAgentTemplatesStore.getState().createOpen).toBe(false)
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('llm-make-agent'))
+    })
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(useAgentTemplatesStore.getState()).toMatchObject({ createOpen: true, createTool: 'agy' })
+  })
+
+  it('a pasted Codex token is used too, and setup goes on to Kessel', async () => {
+    posts((route) => {
+      if (route === 'llm/accounts/add-key') return { account: { id: 'c1' } }
+      if (route === 'llm/accounts/switch') return { ok: true }
+      throw new Error(`unexpected POST ${route}`)
+    })
+    list = async () => ({ ...LIST, tools: LIST.tools.map((t) => ({ ...t, activeId: null })) })
+    h.daemonCliGet.mockImplementation(async (route: string) => (route === 'llm/accounts/list' ? list() : { ...status(), offer: 'meet_kessel' }))
+    await useFirstRunStore.getState().load()
+    await open()
+    pickTool('codex')
+    fireEvent.click(screen.getByRole('radio', { name: 'Paste an API token' }))
+    fireEvent.change(screen.getByTestId('llm-login-label'), { target: { value: 'work' } })
+    fireEvent.change(screen.getByTestId('llm-key-input'), { target: { value: 'not-a-real-key-1234' } })
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('llm-key-add'))
+    })
+    await settled()
+    expect(sent('llm/accounts/switch')).toEqual([{ id: 'c1' }])
+    expect(screen.getByTestId('kessel-offer')).toBeTruthy()
   })
 })

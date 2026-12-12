@@ -91,6 +91,7 @@ import { setPresenceHost, type PresenceAsk } from '@/lib/presence-confirm'
 import { noteServerVersion, __resetServerScopesForTests } from '@/kessel/server-scope'
 import { resetLlmAccountsForTests, parseAccountsDoc } from '@/stores/llm-accounts'
 import { useKesselSheetStore } from '@/stores/kessel-sheet'
+import { resetAgentTemplatesForTests, useAgentTemplatesStore } from '@/stores/agent-templates'
 import { useFocusGroupsStore, type FocusGroup } from '@/stores/focus-groups'
 import { useToastStore } from '@/stores/toast'
 
@@ -124,6 +125,7 @@ let statusBody: Record<string, unknown> = status()
 beforeEach(() => {
   resetFirstRunForTests()
   resetLlmAccountsForTests()
+  resetAgentTemplatesForTests()
   h.daemonCliGet.mockReset()
   h.daemonCliPost.mockReset()
   h.openFirstAgent.mockClear()
@@ -363,7 +365,7 @@ describe('KesselSheet', () => {
     accountsBody = { tools: [tool('claude', 'Claude', [{ id: 'a1', state: 'needs_login', kind: 'subscription' }])] }
     await openSheet()
     await toStep2NoTool()
-    expect(screen.getByTestId('kessel-no-tool').textContent).toBe(KESSEL_NO_TOOL_TEXT)
+    expect(screen.getByTestId('kessel-no-tool').textContent).toBe(KESSEL_NO_TOOL_TEXT.kessel + KESSEL_NO_TOOL_TEXT.others)
     expect(screen.queryByTestId('kessel-create')).toBeNull()
     fireEvent.click(screen.getByTestId('kessel-sign-in'))
     const sheet = screen.getByRole('dialog', { name: CHOOSE_TOOL_COPY.title })
@@ -455,6 +457,25 @@ describe('KesselSheet: the signed-in tools can’t be read', () => {
     give()
     await settled()
     expect(screen.getByTestId('kessel-tool-codex')).toBeTruthy()
+  })
+})
+
+describe('KesselSheet: a tool Kessel can’t run on', () => {
+  it('a saved Gemini token isn’t one of Kessel’s tools, and Sign in leads to an agent on it: both sheets close', async () => {
+    accountsBody = { tools: [tool('claude', 'Claude', []), tool('gemini', 'Gemini', [{ id: 'g1', state: 'signed_in', kind: 'api_key' }])] }
+    h.daemonCliPost.mockImplementation(async (route: string) => {
+      if (route === 'agents/ensure-cli') return { ok: true, installed: false }
+      throw new Error(`unexpected POST ${route}`)
+    })
+    await openSheet()
+    await toStep2NoTool()
+    fireEvent.click(screen.getByTestId('kessel-sign-in'))
+    fireEvent.click(screen.getByTestId('llm-provider-gemini').querySelector('input')!)
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('llm-make-agent'))
+    })
+    expect(useKesselSheetStore.getState().isOpen).toBe(false)
+    expect(useAgentTemplatesStore.getState()).toMatchObject({ createOpen: true, createTool: 'gemini' })
   })
 })
 
@@ -664,7 +685,8 @@ describe('Kessel sheet helpers', () => {
     expect(KESSEL_EXISTS_TITLE).toBe('Kessel is already on this server')
     expect(KESSEL_EXISTS_INTRO).toBe('Open Kessel to talk with it in its Thread.')
     expect(KESSEL_BUSY_TEXT).toBe('Making Kessel\u2019s folder and starting it\u2026')
-    expect(KESSEL_NO_TOOL_TEXT.endsWith('then come back to make Kessel.')).toBe(true)
+    expect(KESSEL_NO_TOOL_TEXT.kessel).toBe('None is signed in yet. Sign in to Claude, Codex or Grok to make Kessel.')
+    expect(KESSEL_NO_TOOL_TEXT.others).toBe('Do you use Gemini or Antigravity? Press Sign in, choose yours and make another agent with it.')
     expect(KESSEL_CREATE_FAILED.what).toBe('K2 couldn\u2019t create Kessel.')
   })
 

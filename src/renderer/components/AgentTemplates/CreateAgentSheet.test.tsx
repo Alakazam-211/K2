@@ -64,6 +64,7 @@ import CreateAgentSheet, {
   CREATE_AGENT_NOT_SIGNED_IN,
   NAME_GIVES_NO_HANDLE,
   buildHireRequest,
+  createAgentToolOffText,
   paramProblem,
   nameStepProblems,
   defaultPresetFor,
@@ -72,7 +73,7 @@ import CreateAgentSheet, {
 } from './CreateAgentSheet'
 import { CREATE_UNSUPPORTED_TEXT, HIRE_STATUS_LABELS } from '@/lib/agent-templates-api'
 import { DaemonHttpError } from '@/lib/daemon-http-error'
-import { resetAgentTemplatesForTests, useAgentTemplatesStore } from '@/stores/agent-templates'
+import { openCreateAgentSheetWithTool, resetAgentTemplatesForTests, useAgentTemplatesStore } from '@/stores/agent-templates'
 import { resetLlmAccountsForTests } from '@/stores/llm-accounts'
 import type { AgentPreset } from '@/stores/presets'
 
@@ -679,6 +680,30 @@ describe('CreateAgentSheet', () => {
     expect((screen.getByTestId('create-agent-tool-p-gemini') as HTMLInputElement).checked).toBe(true)
     fireEvent.click(screen.getByTestId('create-agent-back'))
     expect((screen.getByTestId('create-agent-name') as HTMLInputElement).value).toBe('Robin')
+  })
+
+  it('opened for a tool: that tool is chosen, over the template’s suggestion and the server default', async () => {
+    h.presets = [...h.presets, { ...(h.presets[0] as object), id: 'p-agy', label: 'Antigravity', command: 'agy --dangerously-skip-permissions' }]
+    act(() => {
+      useAgentTemplatesStore.getState().closeCreate()
+      openCreateAgentSheetWithTool('agy')
+    })
+    await toName('general')
+    await next()
+    expect((screen.getByTestId('create-agent-tool-p-agy') as HTMLInputElement).checked).toBe(true)
+    expect(screen.queryByTestId('create-agent-tool-off')).toBeNull()
+  })
+
+  it('opened for a tool whose launch preset is off: says so and picks no other tool', async () => {
+    act(() => {
+      useAgentTemplatesStore.getState().closeCreate()
+      openCreateAgentSheetWithTool('agy')
+    })
+    await toName('general')
+    await next()
+    expect(screen.getByTestId('create-agent-tool-off').textContent).toBe(createAgentToolOffText('Antigravity'))
+    expect((screen.getAllByRole('radio') as HTMLInputElement[]).some((r) => r.checked)).toBe(false)
+    expect((screen.getByTestId('create-agent-next') as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('Tool: none signed in says so, and Sign in is for the chosen tool', async () => {

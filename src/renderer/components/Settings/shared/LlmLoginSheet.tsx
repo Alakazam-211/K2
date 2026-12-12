@@ -55,6 +55,9 @@ import { useFirstRunStore } from '@/stores/first-run'
 import { useSettingsStore } from '@/stores/settings'
 import { KesselOffer } from '@/components/KesselSheet/KesselOffer'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { aiToolLabel, ANTIGRAVITY, kesselCantRunText, kesselRunsOn } from '@/lib/ai-tools'
+import { ensureOneCli, installingCliLabel, isInstallableCli } from '@/lib/ensure-cli'
+import { openCreateAgentSheetWithTool } from '@/stores/agent-templates'
 
 export type LoginSheetStart =
   /** Add a token: choose the provider here (or start on `tool`) and how. */
@@ -104,7 +107,8 @@ interface Provider {
   apiKeys: boolean
 }
 
-function providerHint(p: Provider): string {
+function providerHint(p: Provider, choosing = false): string {
+  if (choosing && !kesselRunsOn(p.tool)) return [p.apiKeys ? 'API tokens only.' : null, kesselCantRunText(p.display)].filter(Boolean).join(' ')
   if (p.subscription && p.apiKeys) return 'Sign in with a subscription, or paste an API token.'
   if (p.subscription) return 'Sign in with a subscription.'
   return 'API tokens only.'
@@ -121,6 +125,16 @@ export const CHOOSE_TOOL_COPY = {
   problem: 'Choose the tool you use.',
   /** Setup's way on without a tool: the row's Skip. */
   later: 'Do this later',
+  /** The way on for a tool Kessel can't run on. */
+  makeAgent: (display: string): string => `Make an agent with ${display}`,
+  /** Such a tool that already has a token here. */
+  alreadySaved: (display: string): string => `A ${display} API token is already saved on this server, so an agent can use it now.`,
+  /** Antigravity has no form: how it signs in. */
+  signsInItself: (display: string): string =>
+    `${display} has no token to save here. Make an agent with it, then answer what it asks in that agent’s terminal.`,
+  installFailed: (display: string) => ({ what: `${PRODUCT_NAME} couldn’t install ${display}.`, next: 'No agent was made. Try again.' }),
+  /** A pasted token that is now the one agents use. */
+  inUse: (display: string): string => `It’s the ${display} server default, so your agents use it. ${display} bills it per token.`,
   laterFailed: { what: `${PRODUCT_NAME} couldn’t put this step off.`, next: 'Try again, or press Cancel to go back to setup.' },
 } as const
 
@@ -141,6 +155,7 @@ export function LlmLoginSheet({
   onClose,
   onDone,
   signedInExtra,
+  onMakeAgent,
 }: {
   scope: ServerScope
   start: LoginSheetStart
@@ -151,6 +166,9 @@ export function LlmLoginSheet({
    *  server-default question: a follow-up the caller offers (for example
    *  the Kessel offer). Brings its own buttons. */
   signedInExtra?: React.ReactNode
+  /** The person goes on to make an agent with a tool Kessel can't run on:
+   *  the caller's own sheet closes too. */
+  onMakeAgent?: () => void
 }): React.JSX.Element {
   const listEntry = useLlmAccountsStore((s) => s.entries[scope.id])
   const doc = listEntry?.doc ?? null
@@ -185,7 +203,13 @@ export function LlmLoginSheet({
       .filter((t) => t.supported && (t.subscription || t.apiKeys))
       .map((t) => ({ tool: t.tool, display: t.display, subscription: t.subscription, apiKeys: t.apiKeys }))
       .sort((a, b) => rank(a.tool) - rank(b.tool))
-    if (start.kind === 'new' || start.kind === 'choose') return fromDoc
+    // Antigravity isn't in the server's list (it has no token to save), but
+    // agents run on it, so the choice offers it too.
+    if (start.kind === 'choose')
+      return fromDoc.some((p) => p.tool === ANTIGRAVITY)
+        ? fromDoc
+        : [...fromDoc, { tool: ANTIGRAVITY, display: aiToolLabel(ANTIGRAVITY), subscription: false, apiKeys: false }]
+    if (start.kind === 'new') return fromDoc
     // Started on one provider: that one, as the list describes it (or as
     // the caller named it before the list loads).
     const known = fromDoc.find((p) => p.tool === start.tool)
@@ -200,6 +224,8 @@ export function LlmLoginSheet({
   const provider = providers.find((p) => p.tool === tool) ?? (providers.length === 1 && !choosing ? providers[0] : null)
   const [method, setMethod] = useState<AddMethod>(start.kind === 'new' && start.method ? start.method : 'signin')
   // A provider without one of the two ways uses the other.
+  /** No form: the tool signs in by itself, in an agent's terminal. */
+  const noForm = !!provider && !provider.subscription && !provider.apiKeys
   const how: AddMethod = relogin
     ? 'signin'
     : provider && !provider.subscription
@@ -216,7 +242,9 @@ export function LlmLoginSheet({
   const [error, setError] = useState<string | null>(null)
   const [login, setLogin] = useState<LlmLogin | null>(null)
   const [pollError, setPollError] = useState<string | null>(null)
-  const [keyDone, setKeyDone] = useState<{ label: string; tail: string | null } | null>(null)
+  const [keyDone, setKeyDone] = useState<{ label: string; tail: string | null; inUse: boolean } | null>(null)
+  /** "Make an agent with …": the tool's own CLI is being installed, or that failed. */
+  const [making, setMaking] = useState<null | 'busy' | { failed: string }>(null)
   const [paste, setPaste] = useState('')
   const [showTerminal, setShowTerminal] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -295,15 +323,30 @@ export function LlmLoginSheet({
     setBusy(true)
     setError(null)
     try {
-      await addApiKey(scope, provider.tool, name, sentKey)
-      setKeyDone({ label: name, tail: maskedTail(sentKey) })
+      const added = await addApiKey(scope, provider.tool, name, sentKey)
+      // A saved token is used only once it is the server default. Added for
+      // the agents being set up now, with no default yet, it becomes that;
+      // the token page keeps asking (its words say how), and a server default
+      // someone chose is never moved.
+      const tool = doc?.tools.find((t) => t.tool === provider.tool)
+      let inUse = false
+      if ((choosing || inPlace) && canChangeDefault && tool && tool.activeId === null && added?.account?.id) {
+        inUse = await switchLogin(scope, added.account.id).then(
+          () => true,
+          (e: unknown) => {
+            console.warn('[llm-login-sheet] the new token is saved but not the server default:', e)
+            return false
+          },
+        )
+      }
+      setKeyDone({ label: name, tail: maskedTail(sentKey), inUse })
       onDone?.({ tool: provider.tool, label: name, method: 'key' })
     } catch (e) {
       setError(errorText(e))
     } finally {
       setBusy(false)
     }
-  }, [scope, provider, key, label, onDone])
+  }, [scope, provider, key, label, onDone, doc, choosing, inPlace, canChangeDefault])
 
   const cancel = useCallback(async () => {
     const current = loginRef.current
@@ -406,6 +449,39 @@ export function LlmLoginSheet({
       <FailedNote what={CHOOSE_TOOL_COPY.laterFailed.what} next={CHOOSE_TOOL_COPY.laterFailed.next} detail={putOff.failed} />
     ) : null
 
+  /** "Make an agent with …": install the tool's CLI when it's missing, then
+   *  Create an agent with that tool chosen, in this sheet's place. */
+  const makeAgent = async (p: Provider): Promise<void> => {
+    if (isInstallableCli(p.tool)) {
+      setMaking('busy')
+      try {
+        await ensureOneCli(scope, p.tool)
+      } catch (e) {
+        setMaking({ failed: errorText(e) })
+        return
+      }
+    }
+    setMaking(null)
+    onClose()
+    onMakeAgent?.()
+    openCreateAgentSheetWithTool(p.tool)
+  }
+  const otherAgents = choosing && provider !== null && !kesselRunsOn(provider.tool) ? provider : null
+  const makeAgentButton = (variant: 'accent' | 'default'): React.JSX.Element | null =>
+    otherAgents ? (
+      <Button variant={variant === 'accent' ? 'accent' : undefined} size="md" disabled={making === 'busy'} onClick={() => void makeAgent(otherAgents)} data-testid="llm-make-agent">
+        {making === 'busy' && isInstallableCli(otherAgents.tool) ? installingCliLabel(otherAgents.tool) : CHOOSE_TOOL_COPY.makeAgent(otherAgents.display)}
+      </Button>
+    ) : null
+  const makingFailed =
+    otherAgents && making && making !== 'busy' ? (
+      <FailedNote {...CHOOSE_TOOL_COPY.installFailed(otherAgents.display)} detail={making.failed} />
+    ) : null
+  /** A token for such a tool was saved before: no need to paste another. */
+  const savedAlready =
+    otherAgents?.apiKeys === true &&
+    doc?.tools.find((t) => t.tool === otherAgents.tool)?.accounts.some((a) => a.kind === 'api_key' || a.state === 'signed_in') === true
+
   const name = (login?.label || label.trim() || (start.kind === 'relogin' ? start.label : '')).trim()
 
   // ── Done: an API token was added ────────────────────────────────────
@@ -416,9 +492,18 @@ export function LlmLoginSheet({
         onClose={onClose}
         testId="llm-login-sheet"
         footer={
-          <Button variant="accent" size="md" onClick={onClose} autoFocus>
-            Done
-          </Button>
+          otherAgents ? (
+            <>
+              <Button variant="ghost" size="md" onClick={onClose} disabled={making === 'busy'}>
+                Done
+              </Button>
+              {makeAgentButton('accent')}
+            </>
+          ) : (
+            <Button variant="accent" size="md" onClick={onClose} autoFocus>
+              Done
+            </Button>
+          )
         }
       >
         <Callout tone="ok" role="status" className="type-hint space-y-0.5" data-testid="llm-login-done">
@@ -427,10 +512,14 @@ export function LlmLoginSheet({
           </p>
           {keyDone.tail ? <p data-testid="llm-key-tail">Key ending {keyDone.tail}. {PRODUCT_NAME} never shows the whole key again.</p> : null}
         </Callout>
-        <p className={DIALOG_MUTED}>
-          {display} bills every chat that uses it per token. To use it, make it the server default on Subs / Tokens,
-          or pick it for one workspace or chat from its Token menu.
+        <p className={DIALOG_MUTED} data-testid="llm-key-use">
+          {keyDone.inUse
+            ? CHOOSE_TOOL_COPY.inUse(display)
+            : `${display} bills every chat that uses it per token. To use it, make it the server default on Subs / Tokens, or pick it for one workspace or chat from its Token menu.`}
         </p>
+        {/* Setup goes on to Kessel, as after a subscription's sign-in. */}
+        {choosing && start.from === 'setup' && provider && kesselRunsOn(provider.tool) ? <KesselOffer scope={scope} onMeet={onClose} /> : null}
+        {makingFailed}
       </AccessSheet>
     )
   }
@@ -670,7 +759,11 @@ export function LlmLoginSheet({
   const keyProblem = provider && how === 'key' && !key.trim() ? `Paste the API token from your ${provider.display} account.` : null
   const airgapProblem = provider && how === 'signin' && airgap && !relogin ? 'Sign-in is off while air-gap mode is on. Paste an API token instead.' : null
   const submit = (): void => {
-    if (busy) return
+    if (busy || making === 'busy') return
+    if (noForm && otherAgents) {
+      void makeAgent(otherAgents)
+      return
+    }
     if (providerProblem || nameProblem || keyProblem || airgapProblem) {
       setTried(true)
       const first = nameProblem ? ids.label : keyProblem ? ids.key : null
@@ -740,7 +833,9 @@ export function LlmLoginSheet({
           <Button variant="ghost" size="md" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          {how === 'key' ? (
+          {noForm ? (
+            makeAgentButton('accent')
+          ) : how === 'key' ? (
             <Button type="submit" form={ids.form} variant="accent" size="md" disabled={busy} data-testid="llm-key-add">
               {busy ? 'Adding…' : 'Add API token'}
             </Button>
@@ -770,7 +865,7 @@ export function LlmLoginSheet({
                     name="llm-provider"
                     className="mt-0.5"
                     checked={provider?.tool === p.tool}
-                    aria-label={`${p.display}: ${providerHint(p)}`}
+                    aria-label={`${p.display}: ${providerHint(p, choosing)}`}
                     onChange={() => setTool(p.tool)}
                   />
                   <span>
@@ -778,7 +873,7 @@ export function LlmLoginSheet({
                       <AgentIcon agent={p.display} size={14} />
                       {p.display}
                     </span>
-                    <span className={`block ${DIALOG_MUTED}`}>{providerHint(p)}</span>
+                    <span className={`block ${DIALOG_MUTED}`}>{providerHint(p, choosing)}</span>
                   </span>
                 </label>
               ))}
@@ -827,7 +922,19 @@ export function LlmLoginSheet({
           </fieldset>
         ) : null}
 
-        {provider && !relogin ? (
+        {savedAlready && otherAgents ? (
+          <Surface chamfer material="tile" className="flex items-center justify-between gap-3 px-4 py-2.5" data-testid="llm-already-saved">
+            <p className={DIALOG_MUTED}>{CHOOSE_TOOL_COPY.alreadySaved(otherAgents.display)}</p>
+            {makeAgentButton('default')}
+          </Surface>
+        ) : null}
+        {noForm && provider ? (
+          <p className={DIALOG_MUTED} data-testid="llm-signs-in-itself">
+            {CHOOSE_TOOL_COPY.signsInItself(provider.display)}
+          </p>
+        ) : null}
+
+        {provider && !relogin && !noForm ? (
           <Field label="Name" htmlFor={ids.label} hint="So you can tell your tokens apart, like work or personal." problem={tried ? nameProblem : null}>
             <Input
               id={ids.label}
@@ -870,7 +977,7 @@ export function LlmLoginSheet({
           </div>
         ) : null}
 
-        {provider && how === 'key' ? (
+        {provider && how === 'key' && !noForm ? (
           <Field
             label="API token"
             htmlFor={ids.key}
@@ -903,6 +1010,7 @@ export function LlmLoginSheet({
             <FailedNote what="The sign-in didn’t start." next="Nothing was saved. Try again in a moment." detail={error} />
           )
         ) : null}
+        {makingFailed}
         {laterFailed}
       </form>
     </AccessSheet>

@@ -15,7 +15,7 @@ export const CLI_INSTALL_COMMANDS = {
 
 export type InstallableCli = keyof typeof CLI_INSTALL_COMMANDS
 
-const CLI_INSTALL_LABELS: Record<InstallableCli, string> = {
+export const CLI_INSTALL_LABELS: Record<InstallableCli, string> = {
   claude: 'Claude',
   codex: 'Codex',
   grok: 'Grok',

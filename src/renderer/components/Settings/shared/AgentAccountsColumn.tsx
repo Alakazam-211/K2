@@ -72,6 +72,7 @@ import { AccessSheet, ConfirmSheet, DIALOG_FIELD, Field } from '../sections/Acce
 import { StatusDot, type HealthTone } from '../sections/ConnectionsParts'
 import { useReorderMotion } from './useReorderMotion'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { listWords } from '@/lib/ai-tools'
 import { useTip } from '@/lib/tip'
 
 /** The big 7 rows, in the page's order, with their icon names. */
@@ -1010,11 +1011,5 @@ function removeText(tool: LlmTool, a: LlmAccount): string {
   return a.kind === 'api_key'
     ? `${PRODUCT_NAME} stops using this ${tool.display} API token on this server. To use it again, paste the token again.`
     : `${PRODUCT_NAME} stops using this ${tool.display} subscription on this server. You can sign it in again later with Add a token.`
-}
-
-/** "Claude, Codex and Grok". */
-function listWords(words: string[]): string {
-  if (words.length <= 1) return words.join('')
-  return `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`
 }
 

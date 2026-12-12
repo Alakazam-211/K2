@@ -89,6 +89,7 @@ import { useSettingsStore } from '@/stores/settings'
 import { ReviewCard, ReviewItems, ReviewRow, ReviewSection, TemplateSheetFrame } from './TemplateSheetFrame'
 import { hireRowWords, rowNote } from './review-words'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { aiToolLabel } from '@/lib/ai-tools'
 
 // ── Copy (purpose only) ──────────────────────────────────────────────
 
@@ -122,6 +123,11 @@ export const CREATE_AGENT_NOT_SIGNED_IN = 'This tool isn’t signed in on this s
 export const CREATE_AGENT_NO_TOOL = 'No tool is signed in on this server yet. The agent can start once one is.'
 export const CREATE_AGENT_NO_TOOLS_ON = 'This server has no tools turned on. Turn one on in Settings, then come back.'
 export const CREATE_AGENT_LIBRARY_NOTE = 'Its charter is someone’s own instructions. Read it before you create the agent.'
+
+/** The sheet was opened for a tool whose launch preset is off. */
+export function createAgentToolOffText(display: string): string {
+  return `${display}’s launch preset is off on this server. Pick another tool, or turn it on in Settings → Language Models → Providers / Models → Launch presets.`
+}
 
 type Step = 'pick' | 'name' | 'tool' | 'review'
 
@@ -351,8 +357,11 @@ function CreateAgentBody(): React.JSX.Element {
   const [answers, setAnswers] = useState<Record<string, string>>({})
   const [showProblems, setShowProblems] = useState(false)
 
-  /** The person's pick; null: the template's suggestion or the server default. */
+  /** The person's pick; null: the tool the sheet was opened for, else the
+   *  template's suggestion or the server default. */
   const [toolPick, setTool] = useState<string | null>(null)
+  /** Opened for one tool ("Make an agent with Gemini"). */
+  const [startTool] = useState<string | null>(() => useAgentTemplatesStore.getState().createTool)
 
   const [plan, setPlan] = useState<Load<HireResult> | null>(null)
   // Permissions unticked on the Review (ids, as the plan's rows name them).
@@ -387,7 +396,10 @@ function CreateAgentBody(): React.JSX.Element {
   const tool =
     toolPick && enabledPresets.some((p) => p.id === toolPick)
       ? toolPick
-      : defaultPresetFor(enabledPresets, detail?.agent.tool, serverDefault)
+      : startTool
+        ? // That tool or none: never another one in its place.
+          (enabledPresets.find((p) => presetTool(p) === startTool)?.id ?? null)
+        : defaultPresetFor(enabledPresets, detail?.agent.tool, serverDefault)
 
   const pickedSummary = list.state === 'ok' ? list.value.find((t) => t.id === picked) ?? null : null
 
@@ -846,6 +858,11 @@ function CreateAgentBody(): React.JSX.Element {
             })}
           </div>
         )}
+        {startTool && presetsLoaded && enabledPresets.length > 0 && !enabledPresets.some((p) => presetTool(p) === startTool) ? (
+          <Callout tone="info" className="type-hint" data-testid="create-agent-tool-off">
+            {createAgentToolOffText(aiToolLabel(startTool))}
+          </Callout>
+        ) : null}
         {chosen && chosenSignIn === 'not_signed_in' ? (
           <Callout tone="info" className="type-hint flex items-center justify-between gap-3" data-testid="create-agent-not-signed-in">
             <span>{noneSignedIn ? CREATE_AGENT_NO_TOOL : CREATE_AGENT_NOT_SIGNED_IN}</span>

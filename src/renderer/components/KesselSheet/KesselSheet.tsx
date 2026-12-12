@@ -51,6 +51,7 @@ import { usePresetsStore } from '@/stores/presets'
 import { useSettingsStore } from '@/stores/settings'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { LEAD_AGENT_NAME } from '@/lib/brand-copy'
+import { aiToolLabel, KESSEL_TOOLS, listWords, OTHER_AGENT_TOOLS } from '@/lib/ai-tools'
 import { harnessLabel } from '@/lib/pinned-harness'
 import {
   BYPASS_CONSENT_NOT_NOW,
@@ -117,10 +118,12 @@ export const KESSEL_BYPASS_FAILED_MS = 12000
 /** The title while there's no step to show (loading, switched off). */
 export const KESSEL_SHEET_TITLE = `Meet ${LEAD_AGENT_NAME}`
 
-/** The tools Kessel can use, in the checklist's order. */
-export const KESSEL_TOOLS = ['claude', 'codex', 'grok'] as const
-
-export const KESSEL_NO_TOOL_TEXT = `None is signed in yet. Sign in to Claude, Codex or Grok, then come back to make ${LEAD_AGENT_NAME}.`
+/** Step 2 with no tool signed in: sign in to one of Kessel's, or go on to
+ *  another agent on a tool Kessel can't run on (the same button leads there). */
+export const KESSEL_NO_TOOL_TEXT = {
+  kessel: `None is signed in yet. Sign in to ${listWords(KESSEL_TOOLS.map(aiToolLabel), 'or')} to make ${LEAD_AGENT_NAME}.`,
+  others: `Do you use ${listWords(OTHER_AGENT_TOOLS.map(aiToolLabel), 'or')}? Press Sign in, choose yours and make another agent with it.`,
+} as const
 export const KESSEL_EXISTS_TEXT = `${LEAD_AGENT_NAME} is already on this server.`
 /** The already-there view: its title and line. */
 export const KESSEL_EXISTS_TITLE = `${LEAD_AGENT_NAME} is already on this server`
@@ -520,7 +523,7 @@ function KesselSheetBody(): React.JSX.Element {
    *  typed, and a tool signed in meanwhile is on the list. */
   const [signingIn, setSigningIn] = useState(false)
   if (signingIn) {
-    return <LlmLoginSheet scope={scope} start={{ kind: 'choose', from: 'kessel' }} onClose={() => setSigningIn(false)} />
+    return <LlmLoginSheet scope={scope} start={{ kind: 'choose', from: 'kessel' }} onClose={() => setSigningIn(false)} onMakeAgent={close} />
   }
 
   if (seat) {
@@ -722,9 +725,10 @@ function KesselSheetBody(): React.JSX.Element {
           />
         </div>
       ) : noTool ? (
-        <p className={DIALOG_MUTED} data-testid="kessel-no-tool">
-          {KESSEL_NO_TOOL_TEXT}
-        </p>
+        <div className="space-y-2" data-testid="kessel-no-tool">
+          <p className={DIALOG_MUTED}>{KESSEL_NO_TOOL_TEXT.kessel}</p>
+          <p className={DIALOG_MUTED}>{KESSEL_NO_TOOL_TEXT.others}</p>
+        </div>
       ) : (
         <div role="radiogroup" aria-label={KESSEL_SHEET_COPY.step2} className="space-y-2" data-testid="kessel-tools">
           {tools.map((t) => (

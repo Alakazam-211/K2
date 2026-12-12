@@ -252,20 +252,41 @@ pub(crate) fn fetch_latest_manifest() -> Result<String, String> {
 /// strings as before. The fallback: redirects only to the release repo's
 /// download paths and GitHub's asset hosts, https only.
 fn fetch_text(url: &str, fallback: bool) -> Result<String, k2_client::update_fallback::FetchFail> {
+    fetch_manifest(url, fallback).map_err(|f| f.fail)
+}
+
+/// Why a manifest GET failed: the fallback rule's kind, and the HTTP status
+/// when the host answered with one (`None`: no connection, TLS, timeout,
+/// redirect refused, broken body).
+#[derive(Debug)]
+struct ManifestFail {
+    fail: k2_client::update_fallback::FetchFail,
+    status: Option<u16>,
+}
+
+/// [`fetch_text`], keeping the status: the K5 app check tells "both feeds
+/// answered 404" (nothing published yet) from every other failure.
+fn fetch_manifest(url: &str, fallback: bool) -> Result<String, ManifestFail> {
     use k2_client::update_fallback::FetchFail;
-    let client = (if fallback { fallback_http_client() } else { update_http_client() }).map_err(FetchFail::Answered)?;
+    let client = (if fallback { fallback_http_client() } else { update_http_client() })
+        .map_err(|e| ManifestFail { fail: FetchFail::Answered(e), status: None })?;
+    get_manifest(&client, url)
+}
+
+/// One GET of `url` with `client`, its body on a success status.
+fn get_manifest(client: &reqwest::blocking::Client, url: &str) -> Result<String, ManifestFail> {
+    use k2_client::update_fallback::FetchFail;
     let response = client.get(url).send().map_err(|e: reqwest::Error| {
-        if e.is_redirect() {
-            FetchFail::Answered(e.to_string())
-        } else {
-            FetchFail::Unanswered(e.to_string())
-        }
+        let fail = if e.is_redirect() { FetchFail::Answered(e.to_string()) } else { FetchFail::Unanswered(e.to_string()) };
+        ManifestFail { fail, status: None }
     })?;
     let status = response.status().as_u16();
     let response = response
         .error_for_status()
-        .map_err(|e: reqwest::Error| FetchFail::from_status(status, e.to_string()))?;
-    response.text().map_err(|e: reqwest::Error| FetchFail::Unanswered(e.to_string()))
+        .map_err(|e: reqwest::Error| ManifestFail { fail: FetchFail::from_status(status, e.to_string()), status: Some(status) })?;
+    response
+        .text()
+        .map_err(|e: reqwest::Error| ManifestFail { fail: FetchFail::Unanswered(e.to_string()), status: None })
 }
 
 /// The client for the K5 GitHub fallback's manifests.
@@ -630,15 +651,63 @@ fn plugin_check_unanswered(e: &tauri_plugin_updater::Error) -> bool {
     }
 }
 
+/// What the K5 app feeds hold, read after the plugin's check of the app
+/// feed found nothing ([`read_fallback_feed`]).
+#[derive(Debug)]
+enum FallbackFeed {
+    /// The GitHub fallback has a latest.json, naming K5 `version`.
+    Manifest { version: String },
+    /// No update has been published yet: the app feed and the GitHub
+    /// fallback both answered HTTP 404. K5's feed (the dl.k5.dev pointers
+    /// and the `k5-feed` tag) goes up only once K2's successor note is live
+    /// (scripts/k5-feed.sh "Release order"), so before the rollout both are
+    /// 404 by design. Any other failure on either feed stays an error.
+    NotPublished,
+}
+
+/// The fallback's manifest at `fb`, or [`FallbackFeed::NotPublished`] when
+/// it answers 404 and so does the app feed (`primary`, asked only then;
+/// `None`: its status isn't wanted, the plugin's failure wasn't a status).
+/// Every other failure is the error line, as before: DNS, TLS, timeouts,
+/// 5xx, a 200 that isn't a K5 manifest, a 404 on one feed with anything
+/// else on the other.
+fn read_fallback_feed(
+    primary_error: &str,
+    fb: &str,
+    fetch_fallback: impl FnOnce(&str) -> Result<String, ManifestFail>,
+    primary: impl FnOnce() -> Option<Result<String, ManifestFail>>,
+) -> Result<FallbackFeed, String> {
+    let both = |e: &str| format!("{primary_error}; the github fallback {fb} failed too: {e}");
+    let f = match fetch_fallback(fb) {
+        Ok(body) => {
+            let version = manifest_version(&body)?;
+            k2_client::update_fallback::check_fallback_manifest_version(&version)?;
+            return Ok(FallbackFeed::Manifest { version });
+        }
+        Err(f) => f,
+    };
+    if f.status == Some(404) && matches!(primary(), Some(Err(ManifestFail { status: Some(404), .. }))) {
+        return Ok(FallbackFeed::NotPublished);
+    }
+    Err(both(f.fail.message()))
+}
+
 /// The plugin's `check()` against the K5 repo's GitHub copy of latest.json
 /// (`fb`). The plugin's own client can't take this app's redirect rule, so
 /// the copy is read here first with it (and must name a K5 version), then
 /// the plugin reads the same address; what it found must name a K5 version
 /// too. Everything after is the primary's path (the offer's gate, the
 /// signature on the downloaded bytes).
+///
+/// `primary_not_found`: the plugin's check of the app feed ended in
+/// `ReleaseNotFound` (some non-success status; the plugin doesn't say
+/// which). When the fallback then answers 404 too, the app feed is asked
+/// once more for its status: 404 on both is [`FallbackFeed::NotPublished`],
+/// and the check answers no update (`Ok(None)`).
 async fn check_via_fallback(
     app: &tauri::AppHandle,
     primary_error: &str,
+    primary_not_found: bool,
     fb: String,
 ) -> Result<Option<tauri_plugin_updater::Update>, String> {
     use tauri_plugin_updater::UpdaterExt as _;
@@ -647,12 +716,20 @@ async fn check_via_fallback(
     if !k2_client::update_fallback::is_fallback_url(&fb) {
         return Err(both("not one of the release repo's download paths".into()));
     }
-    let fb2 = fb.clone();
-    let body = tokio::task::spawn_blocking(move || fetch_text(&fb2, true))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| both(e.message().to_string()))?;
-    fallback_manifest_is_k5(&body)?;
+    let primary = LATEST_JSON_URL.ok_or_else(|| NO_UPDATE_FEED.to_string())?;
+    let (line, fb2) = (primary_error.to_string(), fb.clone());
+    let feed = tokio::task::spawn_blocking(move || {
+        read_fallback_feed(&line, &fb2, |u| fetch_manifest(u, true), || primary_not_found.then(|| fetch_manifest(primary, false)))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    match feed {
+        FallbackFeed::NotPublished => {
+            log_debug!("[updater] no update published yet: the app feed and the github fallback {fb} both answered 404");
+            return Ok(None);
+        }
+        FallbackFeed::Manifest { version } => log_debug!("[updater] the github fallback's latest.json names {version}"),
+    }
     let endpoint: url::Url = fb.parse().map_err(|e: url::ParseError| both(e.to_string()))?;
     let found = app
         .updater_builder()
@@ -687,9 +764,10 @@ pub async fn app_update_check(app: tauri::AppHandle) -> Result<Option<AppUpdateA
             // copy. Every other brand (and any answer): the error, as before.
             let line = e.to_string();
             let fb = if plugin_check_unanswered(&e) { LATEST_JSON_URL.and_then(k2_client::update_fallback::fallback_for) } else { None };
+            let not_found = matches!(e, tauri_plugin_updater::Error::ReleaseNotFound);
             drop(e);
             match fb {
-                Some(fb) => check_via_fallback(&app, &line, fb).await?,
+                Some(fb) => check_via_fallback(&app, &line, not_found, fb).await?,
                 None => return Err(line),
             }
         }
@@ -895,6 +973,129 @@ mod tests {
         assert!(fallback_manifest_is_k5(r#"{"version":"0.47.1"}"#).is_ok());
         assert!(fallback_manifest_is_k5(r#"{"platforms":{}}"#).is_err(), "no version");
         assert!(fallback_manifest_is_k5("not json").is_err());
+    }
+
+    /// A local HTTP server for the feed tests: each path answers its
+    /// `(status, body)`; any other path is a 404. Runs until the test ends.
+    fn feed_server(routes: &[(&str, u16, &str)]) -> String {
+        use std::io::{BufRead as _, BufReader, Write as _};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind a local port");
+        let base = format!("http://{}", listener.local_addr().expect("local addr"));
+        let routes: Vec<(String, u16, String)> = routes.iter().map(|(p, c, b)| (p.to_string(), *c, b.to_string())).collect();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.expect("accept");
+                let mut reader = BufReader::new(stream.try_clone().expect("clone stream"));
+                let mut first = String::new();
+                reader.read_line(&mut first).expect("request line");
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).expect("header line");
+                    if line == "\r\n" || line.is_empty() {
+                        break;
+                    }
+                }
+                let path = first.split_whitespace().nth(1).expect("request path").to_string();
+                let (code, body) = routes
+                    .iter()
+                    .find(|(p, _, _)| *p == path)
+                    .map(|(_, c, b)| (*c, b.clone()))
+                    .unwrap_or((404, "Not Found".to_string()));
+                let reply = format!("HTTP/1.1 {code} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                stream.write_all(reply.as_bytes()).expect("write reply");
+            }
+        });
+        base
+    }
+
+    /// The K5 app check after the plugin found no release on the app feed,
+    /// against `base` (the app feed at /latest.json, the fallback at
+    /// /k5-feed/latest.json). `release_not_found`: the plugin's failure was
+    /// a status (its `ReleaseNotFound`).
+    fn read_feeds(base: &str, release_not_found: bool) -> Result<FallbackFeed, String> {
+        let client = update_http_client().expect("http client");
+        let primary = format!("{base}/latest.json");
+        let fb = format!("{base}/k5-feed/latest.json");
+        read_fallback_feed(
+            "Could not fetch a valid release JSON from the remote",
+            &fb,
+            |u| get_manifest(&client, u),
+            || release_not_found.then(|| get_manifest(&client, &primary)),
+        )
+    }
+
+    const NEWER: &str = r#"{"version":"99.0.0","notes":"n","platforms":{"darwin-aarch64":{"url":"https://dl.k5.dev/k5/releases/download/v99.0.0/K5.app.tar.gz","signature":"x"}}}"#;
+
+    /// Before K5's rollout both feeds are 404 by design (scripts/k5-feed.sh
+    /// "Release order"): no update has been published, never an error.
+    #[test]
+    fn k5_both_feeds_404_is_no_update_published() {
+        let base = feed_server(&[]);
+        let got = read_feeds(&base, true).expect("both 404 is no update, not an error");
+        assert!(matches!(got, FallbackFeed::NotPublished), "{got:?}");
+    }
+
+    /// A 404 on one feed and anything else on the other stays an error.
+    #[test]
+    fn k5_a_404_with_a_500_on_the_other_feed_is_an_error() {
+        let base = feed_server(&[("/k5-feed/latest.json", 500, "boom")]);
+        let e = read_feeds(&base, true).expect_err("a 500 on the fallback");
+        assert!(e.contains("Could not fetch a valid release JSON") && e.contains("500"), "{e}");
+        let base = feed_server(&[("/latest.json", 500, "boom")]);
+        let e = read_feeds(&base, true).expect_err("a 500 on the app feed, a 404 on the fallback");
+        assert!(e.contains("404"), "{e}");
+        let base = feed_server(&[("/latest.json", 403, "no")]);
+        read_feeds(&base, true).expect_err("a 403 on the app feed is no 404");
+    }
+
+    /// The plugin's failure wasn't a status (DNS, TLS, timeout): the app feed
+    /// isn't asked again, and a 404 on the fallback is an error.
+    #[test]
+    fn k5_an_app_feed_that_never_answered_with_a_fallback_404_is_an_error() {
+        let base = feed_server(&[]);
+        let e = read_feeds(&base, false).expect_err("the app feed gave no status");
+        assert!(e.contains("404"), "{e}");
+    }
+
+    /// No connection to the fallback at all: an error, whatever the app feed says.
+    #[test]
+    fn k5_a_fallback_that_refuses_the_connection_is_an_error() {
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let base = format!("http://{}", closed.local_addr().expect("addr"));
+        drop(closed);
+        let e = read_feeds(&base, true).expect_err("connection refused");
+        assert!(e.contains("the github fallback"), "{e}");
+    }
+
+    /// The app feed 404 and the fallback with a newer K5 manifest: an update.
+    #[test]
+    fn k5_a_404_with_a_newer_fallback_manifest_is_an_update() {
+        let base = feed_server(&[("/k5-feed/latest.json", 200, NEWER)]);
+        match read_feeds(&base, true).expect("the fallback's manifest") {
+            FallbackFeed::Manifest { version } => {
+                assert_eq!(version, "99.0.0");
+                assert!(is_newer(CURRENT_VERSION, &version), "{version} is newer than {CURRENT_VERSION}");
+            }
+            other => panic!("expected the fallback's manifest, got {other:?}"),
+        }
+    }
+
+    /// A 200 whose body isn't a K5 manifest is an error, never "no update".
+    #[test]
+    fn k5_a_fallback_answering_invalid_json_is_an_error() {
+        let base = feed_server(&[("/k5-feed/latest.json", 200, "<html>not json</html>")]);
+        let asked = std::cell::Cell::new(false);
+        let client = update_http_client().expect("http client");
+        let fb = format!("{base}/k5-feed/latest.json");
+        let got = read_fallback_feed("primary", &fb, |u| get_manifest(&client, u), || {
+            asked.set(true);
+            None
+        });
+        assert!(got.is_err(), "{got:?}");
+        assert!(!asked.get(), "a fallback that answered 200 never sends the check back to the app feed");
+        let base = feed_server(&[("/k5-feed/latest.json", 200, r#"{"version":"0.46.20"}"#)]);
+        let e = read_feeds(&base, true).expect_err("a K2 release on the fallback");
+        assert!(e.contains("K2 release"), "{e}");
     }
 
     /// The fallback: only brand k5 has a fallback for its app feed; every other

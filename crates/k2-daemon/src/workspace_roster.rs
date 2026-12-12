@@ -58,11 +58,15 @@ pub struct RosterRow {
     pub opened_by: Option<String>,
     pub attached: bool,
     pub you: bool,
+    /// The model a live session is on, where K2 knows it (its last K2
+    /// switch, else its argv's `--model`); absent from the JSON otherwise
+    /// (Sessions in the Thread S2b).
+    pub model: Option<String>,
 }
 
 impl RosterRow {
     pub fn to_json(&self) -> Value {
-        json!({
+        let mut v = json!({
             "address": self.address,
             "handle": self.handle,
             "role": self.role,
@@ -83,7 +87,11 @@ impl RosterRow {
             "openedBy": self.opened_by,
             "attached": self.attached,
             "you": self.you,
-        })
+        });
+        if let (Some(model), Some(obj)) = (self.model.as_deref(), v.as_object_mut()) {
+            obj.insert("model".to_string(), json!(model));
+        }
+        v
     }
 
     pub fn is_live(&self) -> bool {
@@ -231,6 +239,11 @@ fn program_name(program: Option<&str>) -> Option<String> {
     })
 }
 
+/// The model a live session is on, where K2 knows it.
+fn model_of(s: &DaemonPtySession) -> Option<String> {
+    crate::session_model::known_model(&s.session_id.to_string(), &s.args)
+}
+
 /// Does a live session belong to this workspace?
 fn session_in_workspace(
     key: &str,
@@ -341,6 +354,7 @@ pub fn workspace_roster(project_id: &str, opts: &RosterOpts) -> Result<Roster, S
             opened_by: None,
             attached: main_live.as_ref().is_some_and(|s| s.subscriber_count() > 0),
             you: opts.caller_map_key.as_deref() == Some(project_id),
+            model: main_live.as_deref().and_then(model_of),
         });
         seen.insert(project_id.to_string());
     }
@@ -399,6 +413,7 @@ pub fn workspace_roster(project_id: &str, opts: &RosterOpts) -> Result<Roster, S
             opened_by: r.created_by.as_deref().map(crate::sidecar_routes::created_by_display),
             attached: session.as_ref().is_some_and(|s| s.subscriber_count() > 0),
             you: opts.caller_map_key.as_deref() == Some(r.agent_name.as_str()),
+            model: session.as_deref().and_then(model_of),
         });
     }
 
@@ -461,6 +476,7 @@ pub fn workspace_roster(project_id: &str, opts: &RosterOpts) -> Result<Roster, S
             opened_by: None,
             attached: s.subscriber_count() > 0,
             you: opts.caller_map_key.as_deref() == Some(key.as_str()),
+            model: model_of(s),
         });
     }
 
@@ -552,6 +568,10 @@ pub fn siblings(project_id: &str, caller_session_id: Option<&str>) -> Value {
         Err(e) => json!({ "error": e }),
     }
 }
+
+#[cfg(test)]
+#[path = "workspace_roster_model_tests.rs"]
+mod model_tests;
 
 #[cfg(test)]
 mod tests {

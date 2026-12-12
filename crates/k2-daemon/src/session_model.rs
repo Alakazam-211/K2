@@ -216,16 +216,28 @@ fn harness_of(program: &str) -> &str {
 /// The model the session is on, when K2 knows: its last K2 switch, else
 /// the model its argv names.
 fn current_model(live: &Live) -> Option<String> {
-    if let Some(m) = lock(&CURRENT).get(&live.sid.to_string()) {
+    known_model(&live.sid.to_string(), &live.args)
+}
+
+/// The model a live session is on, when K2 knows (its last K2 switch, else
+/// the model its argv names); `None` otherwise. The Thread's `/model` menu
+/// and the roster's optional `model` (Sessions in the Thread S2b) read it.
+pub(crate) fn known_model(session_id: &str, args: &[String]) -> Option<String> {
+    if let Some(m) = lock(&CURRENT).get(session_id) {
         return Some(m.clone());
     }
-    let flags = k2_core::workspace::model_splice::existing_model_flag_indices(&live.args);
+    let flags = k2_core::workspace::model_splice::existing_model_flag_indices(args);
     let f = flags.last()?;
-    let a = &live.args[f.index];
-    match a.strip_prefix("--model=") {
+    let picked = match args[f.index].strip_prefix("--model=") {
         Some(v) => Some(v.to_string()),
-        None => live.args.get(f.index + 1).cloned(),
-    }
+        None => args.get(f.index + 1).cloned(),
+    };
+    picked.map(|m| m.trim().to_string()).filter(|m| !m.is_empty())
+}
+
+/// Remember the model K2 just switched a live session to.
+pub(crate) fn note_switched(session_id: &str, model: &str) {
+    lock(&CURRENT).insert(session_id.to_string(), model.to_string());
 }
 
 fn project_of(cwd: &str) -> Option<(String, String)> {
@@ -311,7 +323,7 @@ pub(crate) fn handle_switch(caller: &Caller, body: &Value) -> Result<Value, Side
     let restore = switch_live(display, who, &pick, &settings, default.as_deref(), SAVE_WAIT, |cmd| {
         crate::workspace_msg::inject_cli_command(&sid, cmd)
     })?;
-    lock(&CURRENT).insert(live.sid.to_string(), pick.clone());
+    note_switched(&live.sid.to_string(), &pick);
     let text = note_text(&pick, &restore);
     let noted = post_note(body.get("thread").and_then(Value::as_str), project.as_ref(), &text);
     k2_core::log_debug!("[sessions-model] session={} model={pick} restore={restore:?} noted={noted}", live.sid);

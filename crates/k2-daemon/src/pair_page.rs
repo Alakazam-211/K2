@@ -110,8 +110,8 @@ pub fn pair_html(nonce: &str) -> String {
 <meta name="apple-itunes-app" content="app-id={app_store_id}">
 <title>Pair a phone with {PRODUCT_NAME}</title>
 <style nonce="{nonce}">
-:root {{ color-scheme: light dark; --bg:#f6f6f4; --fg:#1d1d1b; --muted:#6b6b66; --card:#ffffff; --line:#dcdcd6; --accent:#2f5bd3; }}
-@media (prefers-color-scheme: dark) {{ :root {{ --bg:#111214; --fg:#ececea; --muted:#9a9a94; --card:#1b1c1f; --line:#2c2d31; --accent:#7c9cff; }} }}
+:root {{ color-scheme: light dark; --bg:#f6f6f4; --fg:#1d1d1b; --muted:#6b6b66; --card:#ffffff; --line:#dcdcd6; --accent:#2f5bd3; --on-accent:#fff; }}
+@media (prefers-color-scheme: dark) {{ :root {{ --bg:#111214; --fg:#ececea; --muted:#9a9a94; --card:#1b1c1f; --line:#2c2d31; --accent:#7c9cff; --on-accent:#111214; }} }}
 * {{ box-sizing: border-box; }}
 body {{ margin:0; min-height:100vh; display:grid; place-items:center; padding:16px; background:var(--bg); color:var(--fg);
   font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }}
@@ -122,7 +122,7 @@ code {{ display:block; font: 600 18px/1.4 ui-monospace, SFMono-Regular, Menlo, m
   padding:12px; border:1px solid var(--line); border-radius:10px; word-break:break-all; margin:0 0 16px; }}
 a.button, button {{ display:block; width:100%; text-align:center; font:600 16px/1 inherit; padding:14px; border-radius:10px;
   border:1px solid var(--accent); text-decoration:none; cursor:pointer; margin:0 0 10px; }}
-a.button {{ background:var(--accent); color:#fff; }}
+a.button {{ background:var(--accent); color:var(--on-accent); }}
 button, a.store {{ background:transparent; color:var(--accent); }}
 #get {{ border-top:1px solid var(--line); padding-top:16px; margin-top:8px; }}
 #get h2 {{ font-size:16px; margin:0 0 10px; }}
@@ -234,6 +234,16 @@ mod tests {
     /// Every `href="…"` value in `html`, in order.
     fn hrefs(html: &str) -> Vec<&str> {
         html.split("href=\"").skip(1).map(|rest| rest.split('"').next().expect("closing quote")).collect()
+    }
+
+    /// guard: white can't be read on the dark look's light blue, so the
+    /// button's words change with its fill.
+    #[test]
+    fn the_button_has_its_own_ink_in_each_look() {
+        let html = pair_html("abc123");
+        assert!(html.contains("background:var(--accent); color:var(--on-accent);"));
+        assert!(html.contains("--accent:#2f5bd3; --on-accent:#fff;"));
+        assert!(html.contains("--accent:#7c9cff; --on-accent:#111214;"));
     }
 
     #[test]

@@ -324,8 +324,8 @@ fn html(title: &str, body: &str) -> String {
 <meta name="robots" content="noindex">
 <title>{t}</title>
 <style>
-:root {{ color-scheme: light dark; --bg:#f6f6f4; --fg:#1d1d1b; --muted:#6b6b66; --card:#fff; --line:#dcdcd6; --accent:#2f5bd3; }}
-@media (prefers-color-scheme: dark) {{ :root {{ --bg:#111214; --fg:#ececea; --muted:#9a9a94; --card:#1b1c1f; --line:#2c2d31; --accent:#7c9cff; }} }}
+:root {{ color-scheme: light dark; --bg:#f6f6f4; --fg:#1d1d1b; --muted:#6b6b66; --card:#fff; --line:#dcdcd6; --accent:#2f5bd3; --on-accent:#fff; }}
+@media (prefers-color-scheme: dark) {{ :root {{ --bg:#111214; --fg:#ececea; --muted:#9a9a94; --card:#1b1c1f; --line:#2c2d31; --accent:#7c9cff; --on-accent:#111214; }} }}
 body {{ margin:0; min-height:100vh; display:grid; place-items:center; padding:16px; background:var(--bg); color:var(--fg);
   font:16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }}
 main {{ width:min(440px, 100%); background:var(--card); border:1px solid var(--line); border-radius:14px; padding:24px; }}
@@ -333,7 +333,7 @@ h1 {{ font-size:20px; margin:0 0 8px; }}
 p {{ margin:0 0 16px; color:var(--muted); }}
 strong {{ color:var(--fg); word-break:break-all; }}
 button {{ width:100%; font:600 16px/1 inherit; padding:14px; border-radius:10px; border:1px solid var(--accent);
-  background:var(--accent); color:#fff; cursor:pointer; }}
+  background:var(--accent); color:var(--on-accent); cursor:pointer; }}
 </style>
 </head>
 <body><main>{body}</main></body>

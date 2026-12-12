@@ -1728,6 +1728,8 @@ fn v_a_notice_address_is_confirmed_by_post_only_and_any_stop_link_ends_it() {
     let p = verify::page_get(VERIFY_PATH, &format!("t={tok}"));
     assert!(p.status.starts_with("200") && p.html.contains("me@x.test") && p.html.contains("method=\"post\""), "{p:?}");
     assert!(!p.html.contains("<script"), "no script on the page");
+    // guard: the dark look's light blue needs dark words on the button, not white.
+    assert!(p.html.contains("color:var(--on-accent)") && p.html.contains("--accent:#7c9cff; --on-accent:#111214;"), "the button's ink follows its fill");
     let raw = verify::page_response(&p);
     for h in ["Content-Security-Policy: default-src 'none';", "Cache-Control: no-store", "X-Frame-Options: DENY", "Referrer-Policy: no-referrer"] {
         assert!(raw.contains(h), "{h} in {raw}");

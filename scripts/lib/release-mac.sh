@@ -280,8 +280,8 @@ k2_intel_app_leg() {
             fi
             printf '\033[1;33m  ⚠⚠ THE INTEL APP IS BUILT ON THIS MAC, NOT ON COMPUTE: %s. Step 7.2 takes ~45 min longer (K2_INTEL_COMPUTE_FALLBACK=stop stops instead).\033[0m\n' "$K2_INTEL_COMPUTE_FELL_BACK" >&2
         fi
-        echo "  Building the Intel app (cross, $K2_INTEL_TARGET; reusing Step 2 frontend + universal k5-cli)..."
-        K2_MAC_TARGET="$K2_INTEL_TARGET" K2_MAC_SKIP_FRONTEND_BUILD=1 K2_MAC_REUSE_K5_CLI="target/release/k5-universal/k5-cli" \
+        echo "  Building the Intel app (cross, $K2_INTEL_TARGET; reusing Step 2 frontend, thin x86_64 k5-cli in parallel)..."
+        K2_MAC_TARGET="$K2_INTEL_TARGET" K2_MAC_SKIP_FRONTEND_BUILD=1 \
             k2_build_mac_binaries "$app" || { echo "FATAL: the Intel app's build failed" >&2; return 1; }
     fi
     k2_assert_mac_app_arch "$app" x86_64 || return 1

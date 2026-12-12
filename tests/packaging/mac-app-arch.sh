@@ -127,6 +127,8 @@ ln -s "$work/arm" "$work/i7/K5.app/Contents/MacOS/link-out"
 expect "a symlink is not followed: passes" ok "$work/i7/K5.app" x86_64
 
 echo "The Apple silicon app (arm64):"
+mkapp "$work/a-thin/K5.app" "$work/arm"
+expect "every program thin arm64 including k5-cli (R1 A-V1): passes" ok "$work/a-thin/K5.app" arm64
 mkapp "$work/a/K5.app" "$work/arm" "Contents/MacOS/k5-cli=$work/fat"
 expect "thin arm64 + the universal k5-cli (as since 0.46.15): passes" ok "$work/a/K5.app" arm64
 mkapp "$work/a2/K5.app" "$work/arm" "Contents/MacOS/k2-menubar=$work/fat"
@@ -161,9 +163,13 @@ k5c() { python3 -I "$ROOT/scripts/lib/check-k5-cli.py" "$1" "$work/k2-script" "$
 if k5c "$work/cli-x64" macos-x86_64; then ok "thin x86_64 with this version's mark: passes"; else bad "thin x86_64" "$(cat "$work/k5c.out")"; fi
 if ! k5c "$work/cli-fat" macos-x86_64 && grep -q "not a thin x86_64 Mach-O" "$work/k5c.out"; then ok "the universal file: refused for the Intel app"; else bad "universal for Intel" "$(cat "$work/k5c.out")"; fi
 if ! k5c "$work/cli-arm" macos-x86_64 && grep -q "not a thin x86_64 Mach-O" "$work/k5c.out"; then ok "an arm64 file: refused for the Intel app"; else bad "arm64 for Intel" "$(cat "$work/k5c.out")"; fi
-if k5c "$work/cli-fat" macos; then ok "the Apple silicon app's check is unchanged (universal passes)"; else bad "macos universal" "$(cat "$work/k5c.out")"; fi
+if k5c "$work/cli-fat" macos; then ok "legacy universal check (macos) still passes"; else bad "macos universal" "$(cat "$work/k5c.out")"; fi
+if k5c "$work/cli-arm" macos-arm64; then ok "thin arm64 with this version's mark: passes (macos-arm64)"; else bad "thin arm64" "$(cat "$work/k5c.out")"; fi
+if ! k5c "$work/cli-fat" macos-arm64 && grep -q "not a thin arm64 Mach-O" "$work/k5c.out"; then ok "universal file: refused for macos-arm64"; else bad "universal for arm64" "$(cat "$work/k5c.out")"; fi
+if ! k5c "$work/cli-x64" macos-arm64 && grep -q "not a thin arm64 Mach-O" "$work/k5c.out"; then ok "an x86_64 file: refused for macos-arm64"; else bad "x86_64 for arm64" "$(cat "$work/k5c.out")"; fi
 printf 'K2_CLI_VERSION="1.2.4"\n' > "$work/k2-script"
 if ! k5c "$work/cli-x64" macos-x86_64 && grep -q "carries version 1.2.3, the script 1.2.4" "$work/k5c.out"; then ok "another version's mark: refused"; else bad "version mark" "$(cat "$work/k5c.out")"; fi
+if ! k5c "$work/cli-arm" macos-arm64 && grep -q "carries version 1.2.3, the script 1.2.4" "$work/k5c.out"; then ok "another version's mark (arm64): refused"; else bad "version mark arm64" "$(cat "$work/k5c.out")"; fi
 
 echo ""
 echo "mac-app-arch: $pass passed, $fail failed"

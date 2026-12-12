@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The k5-cli binary ships, off by default (K2's terms for R1 slice
-# 10c(iii)): the macOS app carries it at Contents/MacOS/k5-cli (universal),
-# and the Linux daemon artifacts and packages carry it beside the daemon.
+# 10c(iii)): the macOS app carries it at Contents/MacOS/k5-cli (thin for the
+# app's arch: arm64 or x86_64), and the Linux daemon artifacts and packages
+# carry it beside the daemon.
 # Only the owner's "New k5 command (Beta)" switch points the k2 and k5
 # links at it, and that is decided in ONE place: the guard in k2-client's
 # cli_install.rs. This fails, naming the file and line, when:
@@ -91,7 +92,7 @@ K5_WINDOWS_FILES="hooks.nsh tauri.conf.json stage.ps1"
 
 # file<TAB>a line it must still carry (fixed text, leading spaces trimmed).
 SHIPS="scripts/lib/build-binaries.sh	K2_MAC_K5_CLI_TARGETS=(aarch64-apple-darwin x86_64-apple-darwin)
-scripts/lib/build-binaries.sh	cp \"\$out/k5-universal/k5-cli\" \"\$app/Contents/MacOS/k5-cli\" || return 1
+scripts/lib/build-binaries.sh	cp \"\$k5_out\" \"\$app/Contents/MacOS/k5-cli\" || return 1
 scripts/macos-daemon-helper-app.sh	K2_K5_CLI_IDENTIFIER=\"\${K2RN_ID_CLI:-dev.k2.app.k5-cli}\"
 scripts/macos-daemon-helper-app.sh	--identifier \"\$K2_K5_CLI_IDENTIFIER\" \\
 scripts/release.sh	k2_mac_k5_cli_targets_check || exit 1

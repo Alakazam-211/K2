@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Byte checks on a built k5 command program before it ships.
 
-Usage: check-k5-cli.py <file> <cli/k2> <macos|macos-x86_64|linux-x86_64|linux-aarch64>
+Usage: check-k5-cli.py <file> <cli/k2> <macos|macos-arm64|macos-x86_64|linux-x86_64|linux-aarch64>
 
 Used by scripts/lib/build-binaries.sh (K2.app's Contents/MacOS/k5-cli),
 scripts/ci/build-linux-bins.sh, scripts/package-daemon-deb.sh and
@@ -15,7 +15,9 @@ otherwise. Checks:
   mark k2-client's cli_install::check_binary reads before the owner's switch
   may point a link at it; no version is ever written by hand;
 - macos: a universal Mach-O with exactly an arm64 and an x86_64 slice, each
-  carrying the mark (the Apple silicon app's, as since 0.46.15);
+  carrying the mark (legacy universal check);
+- macos-arm64: a thin arm64 Mach-O (the Apple silicon app, R1 A-V1),
+  carrying the mark;
 - macos-x86_64: a thin x86_64 Mach-O (the Intel Mac's own app, 0.47.0: no
   universal file in it), carrying the mark;
 - linux-<arch>: a 64-bit little-endian ELF for <arch>;
@@ -86,8 +88,8 @@ def thin_cputype(data):
 
 
 def main(argv):
-    if len(argv) != 4 or argv[3] not in ("macos", "macos-x86_64", "linux-x86_64", "linux-aarch64"):
-        print("usage: check-k5-cli.py <file> <cli/k2> <macos|macos-x86_64|linux-x86_64|linux-aarch64>", file=sys.stderr)
+    if len(argv) != 4 or argv[3] not in ("macos", "macos-arm64", "macos-x86_64", "linux-x86_64", "linux-aarch64"):
+        print("usage: check-k5-cli.py <file> <cli/k2> <macos|macos-arm64|macos-x86_64|linux-x86_64|linux-aarch64>", file=sys.stderr)
         return 2
     path, script, kind = argv[1], argv[2], argv[3]
     want = cli_version(script)
@@ -116,6 +118,9 @@ def main(argv):
             for t, b in slices:
                 if want not in marks(b):
                     problems.append(f"{path}: the {hex(t)} slice carries no K5_CLI_VERSION={want} mark")
+    elif kind == "macos-arm64":
+        if thin_cputype(data) != MACHO_ARM64:
+            problems.append(f"{path}: not a thin arm64 Mach-O")
     elif kind == "macos-x86_64":
         if thin_cputype(data) != MACHO_X86_64:
             problems.append(f"{path}: not a thin x86_64 Mach-O (the Intel app carries no universal file)")

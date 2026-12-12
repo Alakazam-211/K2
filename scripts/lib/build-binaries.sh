@@ -12,16 +12,16 @@
 #   3. Checks + copies the sidecars into K2.app (nested K2 Daemon.app for
 #      k2-daemon + k2-ptyd; nested K2 Screen.app for k2-deskd;
 #      Contents/MacOS for the rest).
-#   4. The k5 command's program, Contents/MacOS/k5-cli: universal (arm64 +
-#      x86_64), its own cargo call right after the sidecars
-#      (k2_build_mac_k5_cli below).
+#   4. The k5 command's program, Contents/MacOS/k5-cli: thin for the app's
+#      arch (arm64 for Apple silicon, x86_64 for Intel; R1 A-V1), built in
+#      parallel in its own target dir (target/k5-cli, A-V3) so its rustls/ring
+#      features never unify with the sidecars (k2_build_mac_k5_cli below).
 #
 # K2_MAC_TARGET (0.47.0, the Intel Mac): empty = the build Mac's own arch,
 # exactly as before (target/release, the Apple silicon app). x86_64-apple-darwin
-# = the Intel Mac's own app, cross-built: tauri build and the sidecars get
-# --target, everything lands in target/x86_64-apple-darwin/release (its
-# bundle in .../bundle/macos), and the k5 command's program is the x86_64
-# slice of the universal build, thinned (no universal file in the Intel app).
+# = the Intel Mac's own app, cross-built: tauri build, the sidecars and k5-cli
+# get --target, everything lands in target/x86_64-apple-darwin/release (its
+# bundle in .../bundle/macos), and k5-cli is built thin x86_64 only (no lipo).
 # k2_mac_out_dir names the folder; the callers pass the app under it.
 #
 # Every cargo call here (and Step 8.5's) runs under the release path maps
@@ -187,77 +187,92 @@ _k2_mac_sidecar_cargo() {
 # The k5 command's program (crates/k5-cli), shipped off by default: only
 # the owner's "New k5 command (Beta)" switch points the k2 and k5 links at
 # it, and only k2-client's cli_install guard decides that (never a script;
-# tests/packaging/k5_cli_shipped_off_by_default.sh). Universal, so one file
-# runs on every Mac, in its own cargo call (its two --target builds can't
-# share the sidecars' call, and its features then resolve as if built
-# alone). After the sidecars: cargo locks target/. Its version is the one
-# its build.rs reads from cli/k2, checked here, never written by hand.
+# tests/packaging/k5_cli_shipped_off_by_default.sh). Thin for the app's own
+# arch (R1 A-V1: arm64 for Apple silicon, x86_64 for Intel), built in its own
+# target dir (A-V3: target/k5-cli) so it runs in parallel with the sidecars
+# without unifying rustls/ring into k2-daemon. Its version is the one its
+# build.rs reads from cli/k2, checked here, never written by hand.
 K2_MAC_K5_CLI_TARGETS=(aarch64-apple-darwin x86_64-apple-darwin)
 
-# k2_mac_k5_cli_targets_check: rustup has both targets for the pinned Rust
-# (release.sh asks at Step 0.4, before anything is built).
+# k2_mac_k5_cli_target: the single Mach-O target for this Mac build's thin
+# k5-cli (K2_MAC_TARGET when cross-building, else the host's own arch on
+# macOS, defaulting to aarch64-apple-darwin off-macOS for stubbed tests).
+k2_mac_k5_cli_target() {
+    if [ -n "${K2_MAC_TARGET:-}" ]; then
+        printf '%s' "$K2_MAC_TARGET"
+        return 0
+    fi
+    if [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = x86_64 ]; then
+        printf 'x86_64-apple-darwin'
+    else
+        printf 'aarch64-apple-darwin'
+    fi
+}
+
+# k2_mac_k5_cli_kind <target>: check-k5-cli.py kind for a Mac target triple.
+k2_mac_k5_cli_kind() {
+    case "$1" in
+        aarch64-apple-darwin) printf 'macos-arm64' ;;
+        x86_64-apple-darwin)  printf 'macos-x86_64' ;;
+        *) echo "FATAL: k2_mac_k5_cli_kind: unexpected target '$1'" >&2; return 1 ;;
+    esac
+}
+
+# k2_mac_k5_cli_targets_check [target...]: rustup has the required Mac targets
+# for the pinned Rust (release.sh asks with no args at Step 0.4 to check both
+# Mac targets before anything is built; single-arch builds pass one target).
 k2_mac_k5_cli_targets_check() {
-    local have t missing=()
+    local have t missing=() want=()
+    if [ $# -gt 0 ]; then
+        want=("$@")
+    else
+        want=("${K2_MAC_K5_CLI_TARGETS[@]}")
+    fi
     command -v rustup >/dev/null 2>&1 \
-        || { echo "FATAL: rustup not found: the universal k5-cli needs its ${K2_MAC_K5_CLI_TARGETS[*]} targets" >&2; return 1; }
+        || { echo "FATAL: rustup not found: k5-cli needs its ${want[*]} target(s)" >&2; return 1; }
     have="$(rustup target list --installed)" \
         || { echo "FATAL: rustup target list --installed failed" >&2; return 1; }
-    for t in "${K2_MAC_K5_CLI_TARGETS[@]}"; do
+    for t in "${want[@]}"; do
         grep -qx -- "$t" <<<"$have" || missing+=("$t")
     done
     if [ "${#missing[@]}" -gt 0 ]; then
-        echo "FATAL: the pinned Rust has no ${missing[*]} target here (the universal k5-cli): rustup target add ${missing[*]}" >&2
+        echo "FATAL: the pinned Rust has no ${missing[*]} target here (k5-cli): rustup target add ${missing[*]}" >&2
         return 1
     fi
-    echo "  k5-cli targets ready: ${K2_MAC_K5_CLI_TARGETS[*]}"
+    echo "  k5-cli targets ready: ${want[*]}"
 }
 
-# k2_build_mac_k5_cli <dest>: build both slices, join them at <dest>, and
-# check the result (scripts/lib/check-k5-cli.py: a universal Mach-O with
-# exactly arm64 and x86_64, each carrying cli/k2's version).
+# k2_build_mac_k5_cli <dest> [target]: build one thin slice for <target>
+# (default: k2_mac_k5_cli_target), copy it to <dest>, and check the result
+# (scripts/lib/check-k5-cli.py: thin arm64 or x86_64 Mach-O carrying cli/k2's
+# version).
 k2_build_mac_k5_cli() {
-    local dest="$1" t tdir="${CARGO_TARGET_DIR:-target}" args=() slices=()
-    [ "${K2_MAC_K5_CLI_TARGETS_CHECKED:-0}" = 1 ] || k2_mac_k5_cli_targets_check || return 1
-    for t in "${K2_MAC_K5_CLI_TARGETS[@]}"; do
-        args+=(--target "$t")
-        slices+=("$tdir/$t/release/k5-cli")
-    done
+    local dest="$1" target="${2:-$(k2_mac_k5_cli_target)}" tdir="${CARGO_TARGET_DIR:-target}" kind args=()
+    kind="$(k2_mac_k5_cli_kind "$target")" || return 1
+    [ "${K2_MAC_K5_CLI_TARGETS_CHECKED:-0}" = 1 ] || k2_mac_k5_cli_targets_check "$target" || return 1
+    args=(--target "$target")
     # Under the release path maps (k2_release_path_maps), like every other
     # build here: the bundle's build-path check covers this file too.
     k2_path_mapped cargo build --release -p k5-cli --bin k5-cli "${args[@]}" \
-        || { echo "FATAL: k5-cli build (${K2_MAC_K5_CLI_TARGETS[*]}) failed" >&2; return 1; }
+        || { echo "FATAL: k5-cli build ($target) failed" >&2; return 1; }
     mkdir -p "$(dirname "$dest")" || return 1
-    lipo -create -output "$dest" "${slices[@]}" \
-        || { echo "FATAL: lipo could not join the k5-cli slices into $dest" >&2; return 1; }
+    cp "$tdir/$target/release/k5-cli" "$dest" \
+        || { echo "FATAL: k5-cli missing at $tdir/$target/release/k5-cli" >&2; return 1; }
     chmod 0755 "$dest" || return 1
-    python3 -I "$(dirname "${BASH_SOURCE[0]}")/check-k5-cli.py" "$dest" cli/k2 macos || return 1
+    python3 -I "$(dirname "${BASH_SOURCE[0]}")/check-k5-cli.py" "$dest" cli/k2 "$kind" || return 1
 }
 
 # `k5-cli` into its own target dir (A-V3: separate CARGO_TARGET_DIR avoids
 # rustls/ring feature unification with the sidecars and zero binary growth);
 # output prefixed "[k5-cli]".
 _k2_k5_cli_build_bg() {
-    local dir="$1" uni="$2" kind="$3" thin="$4"
+    local dir="$1" dest="$2" target="$3"
     (
         set -o pipefail
-        {
-            CARGO_TARGET_DIR="$dir" CARGO_BUILD_JOBS="$K2_MAC_K5_CLI_JOBS" \
-                K2_MAC_K5_CLI_TARGETS_CHECKED=1 k2_build_mac_k5_cli "$uni" \
-                && { [ "$kind" != x86_64 ] || k2_thin_mac_k5_cli "$uni" "$thin"; }
-        } 2>&1 | awk '{ print "  [k5-cli] " $0; fflush() }'
+        CARGO_TARGET_DIR="$dir" CARGO_BUILD_JOBS="$K2_MAC_K5_CLI_JOBS" \
+            K2_MAC_K5_CLI_TARGETS_CHECKED=1 k2_build_mac_k5_cli "$dest" "$target" 2>&1 \
+            | awk '{ print "  [k5-cli] " $0; fflush() }'
     )
-}
-
-# k2_thin_mac_k5_cli <universal> <dest>: the Intel app's k5 command program,
-# the x86_64 slice of the universal build (the same compile, no second
-# one), checked as a thin x86_64 Mach-O with this version's mark.
-k2_thin_mac_k5_cli() {
-    local uni="$1" dest="$2"
-    mkdir -p "$(dirname "$dest")" || return 1
-    lipo -thin x86_64 -output "$dest" "$uni" \
-        || { echo "FATAL: lipo could not take the x86_64 slice of $uni" >&2; return 1; }
-    chmod 0755 "$dest" || return 1
-    python3 -I "$(dirname "${BASH_SOURCE[0]}")/check-k5-cli.py" "$dest" cli/k2 macos-x86_64 || return 1
 }
 
 # k2_check_bundled_dfn3 <resource-dir>: the built app carries the four
@@ -435,10 +450,11 @@ k2_build_mac_binaries() {
 _k2_build_mac_binaries() {
     local app="$1"
     k2_mac_target_check || return 1
-    local out k5_out k5_kind="universal"
+    local out k5_target k5_arch="arm64" k5_out
     out="$(k2_mac_out_dir)"
-    k5_out="$out/k5-universal/k5-cli"
-    if [ -n "${K2_MAC_TARGET:-}" ]; then k5_kind="x86_64"; fi
+    k5_target="$(k2_mac_k5_cli_target)"
+    if [ "$k5_target" = x86_64-apple-darwin ]; then k5_arch="x86_64"; fi
+    k5_out="$out/k5-${k5_arch}/k5-cli"
     k2_mac_target_args
     # A cross build must be asked for the app it makes (its own folder), so
     # nothing later signs or packs the host-arch app by mistake.
@@ -462,14 +478,6 @@ _k2_build_mac_binaries() {
     ./scripts/fetch-dfn3.sh || { echo "FATAL: scripts/fetch-dfn3.sh failed (the DeepFilterNet3 weights)" >&2; return 1; }
     k2_mac_frontend_skip_args || return 1
 
-    # R3b: Step 7.2 (x86_64) can reuse the universal k5-cli already built in
-    # Step 2 (K2_MAC_REUSE_K5_CLI) and just lipo-thin the x86_64 slice.
-    local reuse_k5=""
-    if [ "$k5_kind" = x86_64 ] && [ -n "${K2_MAC_REUSE_K5_CLI:-}" ]; then
-        [ -x "$K2_MAC_REUSE_K5_CLI" ] || { echo "FATAL: K2_MAC_REUSE_K5_CLI=$K2_MAC_REUSE_K5_CLI missing or not executable" >&2; return 1; }
-        reuse_k5="$K2_MAC_REUSE_K5_CLI"
-    fi
-
     if [ "${K2_MAC_BUILD_PARALLEL:-1}" = "0" ]; then
         echo ""; echo "  Build 1/2: tauri build --bundles app (frontend + k2 + bundle)..."
         k2_path_mapped bun run tauri build --bundles app ${K2_MAC_TARGET_ARGS[@]+"${K2_MAC_TARGET_ARGS[@]}"} ${K2_MAC_BRAND_ARGS[@]+"${K2_MAC_BRAND_ARGS[@]}"} ${K2_MAC_FRONTEND_ARGS[@]+"${K2_MAC_FRONTEND_ARGS[@]}"} || { echo "FATAL: tauri build failed" >&2; return 1; }
@@ -478,13 +486,7 @@ _k2_build_mac_binaries() {
         echo ""; echo "  Build 2/2: k2-daemon, k2-power-helper, k2-ptyd, k2-export, k2-deckrender, k2-scenerender, k2-node, k2-menubar, k2-deskd (one cargo call)..."
         _k2_mac_sidecar_cargo \
             || { echo "FATAL: sidecar build (k2-daemon, k2-ptyd, k2-export, k2-deckrender, k2-scenerender, k2-node, k2-menubar, k2-deskd) failed" >&2; return 1; }
-        if [ -n "$reuse_k5" ]; then
-            k2_thin_mac_k5_cli "$reuse_k5" "$out/k5-x86_64/k5-cli" || return 1
-            k5_out="$out/k5-x86_64/k5-cli"
-        else
-            k2_build_mac_k5_cli "$out/k5-universal/k5-cli" || return 1
-            if [ "$k5_kind" = x86_64 ]; then k2_thin_mac_k5_cli "$out/k5-universal/k5-cli" "$out/k5-x86_64/k5-cli" || return 1; k5_out="$out/k5-x86_64/k5-cli"; fi
-        fi
+        k2_build_mac_k5_cli "$k5_out" "$k5_target" || return 1
     else
         local tdir="${K2_MAC_TAURI_TARGET_DIR:-$PWD/target/tauri}" k5dir="${K2_MAC_K5_CLI_TARGET_DIR:-$PWD/target/k5-cli}"
         local tpid k5pid="" trc=0 k5rc=0 src=0 t0 tout
@@ -495,25 +497,17 @@ _k2_build_mac_binaries() {
         [ -n "${K2_MAC_TARGET:-}" ] && tout="$tdir/$K2_MAC_TARGET/release"
         k2_mac_build_jobs
         K2_MAC_K5_CLI_JOBS="${K2_MAC_K5_CLI_JOBS:-$K2_MAC_TAURI_JOBS}"
-        if [ -z "$reuse_k5" ]; then
-            # Fail fast before spawning background builds if a k5-cli rustup target is missing.
-            k2_mac_k5_cli_targets_check || return 1
-        fi
+        # Fail fast before spawning background builds if the k5-cli rustup target is missing.
+        k2_mac_k5_cli_targets_check "$k5_target" || return 1
         t0="$(date +%s)"
         echo ""; echo "  Builds 1+2+3 at once: tauri build --bundles app (frontend + k2 + bundle; ${K2_MAC_TAURI_JOBS} jobs, target $tdir),"
-        if [ -n "$reuse_k5" ]; then
-            echo "  k5-cli (reusing $reuse_k5 -> thin x86_64), and"
-        else
-            echo "  k5-cli (universal; ${K2_MAC_K5_CLI_JOBS} jobs, target $k5dir), and"
-        fi
+        echo "  k5-cli (thin ${k5_arch}; ${K2_MAC_K5_CLI_JOBS} jobs, target $k5dir), and"
         echo "  k2-daemon, k2-power-helper, k2-ptyd, k2-export, k2-deckrender, k2-scenerender, k2-node, k2-menubar, k2-deskd (one cargo call, ${K2_MAC_SIDECAR_JOBS} jobs)..."
         rm -rf "$tout/bundle"
         _k2_tauri_build_bg "$tdir" &
         tpid=$!
-        if [ -z "$reuse_k5" ]; then
-            _k2_k5_cli_build_bg "$k5dir" "$out/k5-universal/k5-cli" "$k5_kind" "$out/k5-x86_64/k5-cli" &
-            k5pid=$!
-        fi
+        _k2_k5_cli_build_bg "$k5dir" "$k5_out" "$k5_target" &
+        k5pid=$!
         CARGO_BUILD_JOBS="$K2_MAC_SIDECAR_JOBS" _k2_mac_sidecar_cargo || src=$?
         if [ "$src" != 0 ]; then
             k2_kill_tree "$tpid"
@@ -523,25 +517,13 @@ _k2_build_mac_binaries() {
             echo "FATAL: sidecar build (k2-daemon, k2-ptyd, k2-export, k2-deckrender, k2-scenerender, k2-node, k2-menubar, k2-deskd) failed (the tauri build was stopped; k5-cli stopped)" >&2
             return 1
         fi
-        if [ -n "$reuse_k5" ]; then
-            echo "  sidecars built ($(( $(date +%s) - t0 ))s); thinning reused k5-cli and waiting for tauri..."
-            if ! k2_thin_mac_k5_cli "$reuse_k5" "$out/k5-x86_64/k5-cli"; then
-                k2_kill_tree "$tpid"
-                wait "$tpid" 2>/dev/null || true
-                echo "FATAL: thinning reused k5-cli ($reuse_k5) failed (the tauri build was stopped)" >&2
-                return 1
-            fi
-            k5_out="$out/k5-x86_64/k5-cli"
-        else
-            echo "  sidecars built ($(( $(date +%s) - t0 ))s); waiting for k5-cli and tauri..."
-            wait "$k5pid" || k5rc=$?
-            if [ "$k5rc" != 0 ]; then
-                k2_kill_tree "$tpid"
-                wait "$tpid" 2>/dev/null || true
-                echo "FATAL: the k5-cli build failed (the tauri build was stopped; its lines start with [k5-cli])" >&2
-                return 1
-            fi
-            [ "$k5_kind" = x86_64 ] && k5_out="$out/k5-x86_64/k5-cli"
+        echo "  sidecars built ($(( $(date +%s) - t0 ))s); waiting for k5-cli and tauri..."
+        wait "$k5pid" || k5rc=$?
+        if [ "$k5rc" != 0 ]; then
+            k2_kill_tree "$tpid"
+            wait "$tpid" 2>/dev/null || true
+            echo "FATAL: the k5-cli build failed (the tauri build was stopped; its lines start with [k5-cli])" >&2
+            return 1
         fi
         wait "$tpid" || trc=$?
         [ "$trc" = 0 ] || { echo "FATAL: tauri build failed (its lines start with [tauri])" >&2; return 1; }
@@ -598,17 +580,12 @@ _k2_build_mac_binaries() {
     # The k5 command's program, beside the app's executable, where
     # k2-client's cli_install looks for it (`<X>.app/Contents/MacOS`). Off
     # by default: the bundle carries it; only the owner's switch runs it.
-    if [ -z "${K2_MAC_TARGET:-}" ]; then
-        [ -x "$out/k5-universal/k5-cli" ] || { echo "FATAL: k5-cli missing at $out/k5-universal/k5-cli after its build" >&2; return 1; }
-        cp "$out/k5-universal/k5-cli" "$app/Contents/MacOS/k5-cli" || return 1
-        echo "  k5-cli (universal) copied into the bundle."
-    else
-        # The Intel app: its thinned x86_64 k5-cli, then every program in
-        # it checked a thin x86_64 Mach-O (no universal file, no arm64
-        # slice) before anything signs it.
-        [ -x "$k5_out" ] || { echo "FATAL: k5-cli missing at $k5_out after its build" >&2; return 1; }
-        cp "$k5_out" "$app/Contents/MacOS/k5-cli" || return 1
-        echo "  k5-cli ($k5_kind) copied into the bundle."
+    [ -x "$k5_out" ] || { echo "FATAL: k5-cli missing at $k5_out after its build" >&2; return 1; }
+    cp "$k5_out" "$app/Contents/MacOS/k5-cli" || return 1
+    echo "  k5-cli (thin $k5_arch) copied into the bundle."
+    if [ -n "${K2_MAC_TARGET:-}" ]; then
+        # The Intel app: every program in it checked a thin x86_64 Mach-O
+        # (no universal file, no arm64 slice) before anything signs it.
         k2_assert_mac_app_arch "$app" x86_64 || return 1
     fi
 

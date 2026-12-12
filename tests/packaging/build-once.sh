@@ -4,10 +4,11 @@
 # (k2_build_standalone_macos_daemon): every sidecar comes from ONE cargo
 # call, and the standalone rebuild uses the exact same package set, so it
 # reuses every compiled crate and only k2-daemon relinks. The k5 command's
-# program is the one other call: universal (both --target slices joined by
-# lipo) and checked to carry cli/k2's version. Stub `bun`, `cargo`, `lipo`,
-# `rustup` and `codesign` on PATH, and scripts/fetch-dfn3.sh in the stub
-# project; nothing compiles, downloads, signs or touches ~/.k2.
+# program is the one other call: thin for the app's arch (arm64 or x86_64,
+# R1 A-V1), in its own target dir (target/k5-cli, A-V3), checked to carry
+# cli/k2's version. Stub `bun`, `cargo`, `rustup` and `codesign` on PATH,
+# and scripts/fetch-dfn3.sh in the stub project; nothing compiles,
+# downloads, signs or touches ~/.k2.
 # Runs on macOS and Linux. No skips.
 set -euo pipefail
 
@@ -80,33 +81,51 @@ fi
 [ "${STUB_CARGO_FAIL:-0}" = 1 ] && { echo "stub cargo: failing on purpose" >&2; exit 101; }
 # --target T (any number): each lands in <target>/T/release, as cargo's.
 outs=()
+targets=()
 prev=""
 for a in "$@"; do
-    [ "$prev" = "--target" ] && outs+=("${CARGO_TARGET_DIR:-target}/$a/release")
+    if [ "$prev" = "--target" ]; then
+        outs+=("${CARGO_TARGET_DIR:-target}/$a/release")
+        targets+=("$a")
+    fi
     prev="$a"
 done
-[ "${#outs[@]}" -gt 0 ] || outs=("${CARGO_TARGET_DIR:-target}/release")
-for out in "${outs[@]}"; do
+if [ "${#outs[@]}" -eq 0 ]; then
+    outs=("${CARGO_TARGET_DIR:-target}/release")
+    targets=("")
+fi
+for idx in "${!outs[@]}"; do
+    out="${outs[$idx]}"
+    tgt="${targets[$idx]}"
     mkdir -p "$out"
     prev=""
     for a in "$@"; do
         if [ "$prev" = "--bin" ]; then
-            printf 'bin %s ' "$a" > "$out/$a"
-            if [ "$a" = k2-daemon ] && [ -n "${K2_PTYD_EMBED:-}" ]; then
-                shasum -a 256 "$K2_PTYD_EMBED" | cut -d' ' -f1 >> "$out/$a"
-            fi
-            if [ "$a" = k2-daemon ] && [ -n "${K2_EXPORT_EMBED:-}" ]; then
-                shasum -a 256 "$K2_EXPORT_EMBED" | cut -d' ' -f1 >> "$out/$a"
-            fi
-            # The k5 program's build.rs writes cli/k2's version mark.
             if [ "$a" = k5-cli ]; then
+                # Real 64-bit little-endian thin Mach-O header so check-k5-cli.py
+                # validates the arch slice directly (no lipo).
+                python3 - "$out/$a" "$tgt" <<'PY'
+import struct, sys
+dest, tgt = sys.argv[1], sys.argv[2]
+types = {"aarch64-apple-darwin": (0x0100000C, 0), "x86_64-apple-darwin": (0x01000007, 3)}
+cpu, sub = types.get(tgt, (0x0100000C, 0))
+open(dest, "wb").write(b"\xcf\xfa\xed\xfe" + struct.pack("<II", cpu, sub) + b"\x00" * 20 + b"bin k5-cli ")
+PY
                 v="${STUB_K5_VERSION:-$(sed -n 's/^K2_CLI_VERSION="\(.*\)"$/\1/p' cli/k2)}"
                 printf 'K5_CLI_VERSION=%s\0' "$v" >> "$out/$a"
                 # STUB_LEAK_K5=1: a k5-cli that kept the builder's home.
                 [ "${STUB_LEAK_K5:-0}" = 1 ] && printf '\0/home/%s/.cargo/registry/src/y-1.0/src/lib.rs\0' "$(id -un)" >> "$out/$a"
+            else
+                printf 'bin %s ' "$a" > "$out/$a"
+                if [ "$a" = k2-daemon ] && [ -n "${K2_PTYD_EMBED:-}" ]; then
+                    shasum -a 256 "$K2_PTYD_EMBED" | cut -d' ' -f1 >> "$out/$a"
+                fi
+                if [ "$a" = k2-daemon ] && [ -n "${K2_EXPORT_EMBED:-}" ]; then
+                    shasum -a 256 "$K2_EXPORT_EMBED" | cut -d' ' -f1 >> "$out/$a"
+                fi
+                # STUB_LEAK=1: a binary that kept the builder's home (no path maps).
+                [ "${STUB_LEAK:-0}" = 1 ] && [ "$a" = k2-node ] && printf '\0/home/%s/.cargo/registry/src/x-1.0/src/lib.rs\0' "$(id -un)" >> "$out/$a"
             fi
-            # STUB_LEAK=1: a binary that kept the builder's home (no path maps).
-            [ "${STUB_LEAK:-0}" = 1 ] && [ "$a" = k2-node ] && printf '\0/home/%s/.cargo/registry/src/x-1.0/src/lib.rs\0' "$(id -un)" >> "$out/$a"
             chmod +x "$out/$a"
         fi
         prev="$a"
@@ -157,12 +176,12 @@ for t, b in blobs:
 open(dest, "wb").write(head + body)
 PY
 EOF
-# rustup target list --installed: both Mac targets (STUB_NO_X86=1: the
-# x86_64 one is missing).
+# rustup target list --installed: both Mac targets (STUB_NO_ARM=1 / STUB_NO_X86=1
+# drop the corresponding target).
 cat > "$stub/rustup" <<'EOF'
 #!/usr/bin/env bash
 [ "$*" = "target list --installed" ] || { echo "stub rustup: unexpected: $*" >&2; exit 1; }
-echo aarch64-apple-darwin
+[ "${STUB_NO_ARM:-0}" = 1 ] || echo aarch64-apple-darwin
 [ "${STUB_NO_X86:-0}" = 1 ] || echo x86_64-apple-darwin
 echo aarch64-unknown-linux-gnu
 EOF
@@ -316,12 +335,12 @@ pass_or '[ -n "$rf_cargo" ] && [ "$rf_cargo" = "$rf_tauri" ] && [[ "$rf_cargo" =
 pass_or 'grep -q "^  no builder paths in [0-9]* file(s)" "$work/step2.log"' "Step 2 checks the whole app for build paths" "$(cat "$work/step2.log")"
 
 want="build --release -p k2-daemon --bin k2-daemon --bin k2-power-helper -p k2-ptyd --bin k2-ptyd -p k2-export --bin k2-export -p k2-deckrender --bin k2-deckrender -p k2-scenerender --bin k2-scenerender -p k2-node --bin k2-node -p k2-menubar --bin k2-menubar -p k2-deskd --bin k2-deskd -p k5-handover --bin k5-handover"
-want_k5="build --release -p k5-cli --bin k5-cli --target aarch64-apple-darwin --target x86_64-apple-darwin"
+want_k5="build --release -p k5-cli --bin k5-cli --target aarch64-apple-darwin"
 [ "$(wc -l < "$CALLS" | tr -d ' ')" = 2 ] && pass "one cargo call builds every sidecar, one the k5 program" \
     || fail "cargo calls" "$(cat "$CALLS")"
 grep -qxF "$want	embed=	export=" "$CALLS" && pass "the sidecar call is K2_MAC_SIDECAR_CARGO_ARGS, release, no embed" \
     || fail "step 2 argv" "got: $(cat "$CALLS")"
-grep -qxF "$want_k5	embed=	export=" "$CALLS" && pass "k5-cli runs in parallel, release, both Mac targets" \
+grep -qxF "$want_k5	embed=	export=" "$CALLS" && pass "k5-cli runs in parallel, release, thin arm64 target only (R1 A-V1)" \
     || fail "k5-cli argv" "got: $(cat "$CALLS")"
 app="$proj/target/release/bundle/macos/K2.app"
 helper="$app/Contents/Helpers/K2 Daemon.app/Contents/MacOS"
@@ -332,9 +351,9 @@ for f in "$helper/k2-daemon" "$helper/k2-ptyd" "$helper/k2-export" "$helper/k2-d
     [ -x "$f" ] || { ok=0; echo "        missing: $f" >&2; }
 done
 [ "$ok" = 1 ] && pass "every sidecar is in K2.app (daemon + ptyd + export + deckrender + scenerender nested, K2 Screen and k5-cli beside)" || fail "bundle" "see missing files above"
-python3 -I "$ROOT/scripts/lib/check-k5-cli.py" "$app/Contents/MacOS/k5-cli" "$proj/cli/k2" macos >/dev/null \
-    && pass "the bundled k5-cli is universal (arm64 + x86_64), each slice cli/k2's version" \
-    || fail "bundled k5-cli" "$(python3 -I "$ROOT/scripts/lib/check-k5-cli.py" "$app/Contents/MacOS/k5-cli" "$proj/cli/k2" macos 2>&1)"
+python3 -I "$ROOT/scripts/lib/check-k5-cli.py" "$app/Contents/MacOS/k5-cli" "$proj/cli/k2" macos-arm64 >/dev/null \
+    && pass "the bundled k5-cli is thin arm64 (R1 A-V1), carrying cli/k2's version" \
+    || fail "bundled k5-cli" "$(python3 -I "$ROOT/scripts/lib/check-k5-cli.py" "$app/Contents/MacOS/k5-cli" "$proj/cli/k2" macos-arm64 2>&1)"
 [ ! -L "$app/Contents/MacOS/k5" ] && [ ! -e "$app/Contents/MacOS/k5" ] && [ ! -L "$app/Contents/MacOS/k2" ] \
     && pass "the build links nothing to k5-cli (only the owner's switch does)" || fail "links" "$(ls -l "$app/Contents/MacOS")"
 grep -q "bin k2-ptyd" "$helper/k2-ptyd" && grep -q "bin k2-daemon" "$helper/k2-daemon" \
@@ -391,12 +410,16 @@ else
         "a k5-cli holding \$HOME fails Step 2: the build-path check runs after it is in the bundle" "$(cat "$work/leak-k5.log")"
 fi
 : > "$CALLS"
-if run_step2 "$work/fail-x86.log" STUB_NO_X86=1; then
-    fail "a Mac without the x86_64 target fails Step 2" "$(cat "$work/fail-x86.log")"
+if run_step2 "$work/fail-arm.log" STUB_NO_ARM=1; then
+    fail "a Mac without the arm64 target fails Step 2" "$(cat "$work/fail-arm.log")"
 else
-    pass_or 'grep -q "rustup target add x86_64-apple-darwin" "$work/fail-x86.log" && ! grep -q -- "-p k5-cli" "$CALLS"' \
-        "a Mac without the x86_64 target fails Step 2 before building k5-cli, and says how to fix it" "$(cat "$work/fail-x86.log")"
+    pass_or 'grep -q "rustup target add aarch64-apple-darwin" "$work/fail-arm.log" && ! grep -q -- "-p k5-cli" "$CALLS"' \
+        "a Mac without the arm64 target fails Step 2 before building k5-cli, and says how to fix it" "$(cat "$work/fail-arm.log")"
 fi
+# Step 2 (arm64 thin k5-cli) does NOT require x86_64-apple-darwin.
+run_step2 "$work/arm-no-x86.log" STUB_NO_X86=1 \
+    && pass "Step 2 (thin arm64 k5-cli) succeeds without x86_64-apple-darwin installed" \
+    || fail "Step 2 without x86_64" "$(cat "$work/arm-no-x86.log")"
 if run_step2 "$work/fail-k5v.log" STUB_K5_VERSION=1.2.3; then
     fail "a k5-cli of another version fails Step 2" "$(cat "$work/fail-k5v.log")"
 else
@@ -538,7 +561,7 @@ for k2dir in "" brand/k2; do
         || fail "brand k2 (${k2dir:-no K2_BRAND_DIR}) after a killed brand k5 run" "$(cat "$work/k2-heal.log")"
 done
 
-echo "R3b: Intel skip-frontend & reuse-k5-cli:"
+echo "R1 + R3b: Intel skip-frontend & thin x86_64 parallel k5-cli:"
 # Missing out/renderer/index.html refuses K2_MAC_SKIP_FRONTEND_BUILD=1 loudly.
 rm -rf "$proj/out"
 if run_step2 "$work/skip-fe-miss.log" K2_MAC_SKIP_FRONTEND_BUILD=1; then
@@ -547,14 +570,14 @@ else
     pass_or 'grep -q "out/renderer/index.html is missing" "$work/skip-fe-miss.log"' \
         "K2_MAC_SKIP_FRONTEND_BUILD=1 fails loudly when out/renderer/index.html is missing" "$(cat "$work/skip-fe-miss.log")"
 fi
-# With out/renderer/index.html + target/brand-shell/k5/k2 + universal k5-cli:
+# With out/renderer/index.html + target/brand-shell/k5/k2:
 # Intel cross-build skips duplicate vite:build (passes beforeBuildCommand override
-# keeping ./scripts/fetch-frpc.sh) and skips cargo build -p k5-cli (reuses universal k5-cli).
+# keeping ./scripts/fetch-frpc.sh) and builds thin x86_64 k5-cli ONLY in parallel
+# in target/k5-cli (never rebuilds arm64 or runs lipo).
 mkdir -p "$proj/out/renderer" "$proj/target/brand-shell/k5"
 printf '<html></html>\n' > "$proj/out/renderer/index.html"
 printf '#!/bin/sh\n' > "$proj/target/brand-shell/k5/k2"
-uni_k5="$proj/target/release/k5-universal/k5-cli"
-: > "$CALLS"
+: > "$CALLS"; : > "$CALLS.env"
 (
     # A caller with no EXIT trap of its own: bash 5's `trap -p` still prints
     # this script's in a subshell, so the build would give that one back and
@@ -563,19 +586,38 @@ uni_k5="$proj/target/release/k5-universal/k5-cli"
     set -euo pipefail
     cd "$proj"
     export PROJECT_DIR="$ROOT" PATH="$stub:$PATH" K2_BRAND_DIR=brand/k5
-    export K2_MAC_TARGET=x86_64-apple-darwin K2_MAC_SKIP_FRONTEND_BUILD=1 K2_MAC_REUSE_K5_CLI="$uni_k5"
+    export K2_MAC_TARGET=x86_64-apple-darwin K2_MAC_SKIP_FRONTEND_BUILD=1 STUB_MEET=1
     unset CARGO_TARGET_DIR SDKROOT CARGO_BUILD_JOBS
     source "$work/step2-stubs.sh"
     k2_build_mac_binaries "target/x86_64-apple-darwin/release/bundle/macos/K5.app"
 ) > "$work/r3b-intel.log" 2>&1 \
-    && pass "R3b Intel cross-build with K2_MAC_SKIP_FRONTEND_BUILD=1 + K2_MAC_REUSE_K5_CLI succeeds" \
-    || fail "R3b Intel cross-build" "$(cat "$work/r3b-intel.log")"
+    && pass "Intel cross-build with K2_MAC_SKIP_FRONTEND_BUILD=1 + parallel thin x86_64 k5-cli succeeds" \
+    || fail "Intel cross-build" "$(cat "$work/r3b-intel.log")"
 pass_or 'grep -qF -- "--config {\"build\":{\"beforeBuildCommand\":\"./scripts/fetch-frpc.sh\"}}" "$MEET/tauri.args"' \
     "R3b: Intel tauri build overrides beforeBuildCommand to ./scripts/fetch-frpc.sh only (skips duplicate vite:build)" "$(cat "$MEET/tauri.args" 2>/dev/null)"
-pass_or '[ "$(wc -l < "$CALLS" | tr -d " ")" = 1 ] && ! grep -q -- "-p k5-cli" "$CALLS"' \
-    "R3b: K2_MAC_REUSE_K5_CLI skips cargo build -p k5-cli (only sidecar cargo call ran)" "$(cat "$CALLS")"
-pass_or '[ -x "$proj/target/x86_64-apple-darwin/release/bundle/macos/K5.app/Contents/MacOS/k5-cli" ]' \
-    "R3b: thinned x86_64 k5-cli is bundled in Intel K5.app" "$(ls -la "$proj/target/x86_64-apple-darwin/release/bundle/macos/K5.app/Contents/MacOS" 2>/dev/null)"
+want_k5_x64="build --release -p k5-cli --bin k5-cli --target x86_64-apple-darwin"
+pass_or '[ "$(wc -l < "$CALLS" | tr -d " ")" = 2 ] && grep -qxF "$want_k5_x64	embed=	export=" "$CALLS" && ! grep -q "aarch64-apple-darwin" "$CALLS"' \
+    "R1 A-V1: Intel cross-build builds thin x86_64 k5-cli only (never arm64 or lipo)" "$(cat "$CALLS")"
+pass_or 'grep -q "^target=$proj/target/k5-cli " "$CALLS.env"' \
+    "R1 A-V3: Intel k5-cli runs in its own target/k5-cli dir in parallel with sidecars" "$(cat "$CALLS.env")"
+pass_or 'python3 -I "$ROOT/scripts/lib/check-k5-cli.py" "$proj/target/x86_64-apple-darwin/release/bundle/macos/K5.app/Contents/MacOS/k5-cli" "$proj/cli/k2" macos-x86_64 >/dev/null' \
+    "R1 A-V1: thin x86_64 k5-cli is bundled in Intel K5.app and passes check-k5-cli.py macos-x86_64" "$(ls -la "$proj/target/x86_64-apple-darwin/release/bundle/macos/K5.app/Contents/MacOS" 2>/dev/null)"
+# Missing x86_64 target fails Intel cross-build before building k5-cli.
+: > "$CALLS"
+if (
+    set -euo pipefail
+    cd "$proj"
+    export PROJECT_DIR="$ROOT" PATH="$stub:$PATH" K2_BRAND_DIR=brand/k5
+    export K2_MAC_TARGET=x86_64-apple-darwin K2_MAC_SKIP_FRONTEND_BUILD=1 STUB_NO_X86=1
+    unset CARGO_TARGET_DIR SDKROOT CARGO_BUILD_JOBS
+    source "$work/step2-stubs.sh"
+    k2_build_mac_binaries "target/x86_64-apple-darwin/release/bundle/macos/K5.app"
+) > "$work/fail-intel-x86.log" 2>&1; then
+    fail "Intel cross-build without x86_64 target should fail" "$(cat "$work/fail-intel-x86.log")"
+else
+    pass_or 'grep -q "rustup target add x86_64-apple-darwin" "$work/fail-intel-x86.log" && ! grep -q -- "-p k5-cli" "$CALLS"' \
+        "Intel cross-build without x86_64 target fails before building k5-cli" "$(cat "$work/fail-intel-x86.log")"
+fi
 
 grep -q 'k2_path_mapped bun run tauri build --bundles app ${K2_MAC_TARGET_ARGS\[@\]+"${K2_MAC_TARGET_ARGS\[@\]}"} ${K2_MAC_BRAND_ARGS\[@\]+"${K2_MAC_BRAND_ARGS\[@\]}"} ${K2_MAC_FRONTEND_ARGS\[@\]+"${K2_MAC_FRONTEND_ARGS\[@\]}"} ||' "$ROOT/scripts/lib/build-binaries.sh" \
     && grep -q '${K2_MAC_TARGET_ARGS\[@\]+"${K2_MAC_TARGET_ARGS\[@\]}"} ${K2_MAC_BRAND_ARGS\[@\]+"${K2_MAC_BRAND_ARGS\[@\]}"} ${K2_MAC_FRONTEND_ARGS\[@\]+"${K2_MAC_FRONTEND_ARGS\[@\]}"} 2>&1' "$ROOT/scripts/lib/build-binaries.sh" \

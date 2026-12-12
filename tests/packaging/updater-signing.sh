@@ -1292,11 +1292,39 @@ copies_line=$(grep -n '^cargo test -p k2-release-keys$' "$R" | head -1 | cut -d:
 # The first thing the release path builds (after the --gates-only branch,
 # which signs nothing and exits): a bare cargo/bun line, or since 0.46.12
 # the pre-flight gates (scripts/lib/release-gates.sh: k2rg_submit_all,
-# k2rg_local_all, k2rg_local), or Step 2. `|| true`: no match must reach
-# the check below as a FAIL, not end this script under pipefail.
+# k2rg_local_all, k2rg_local), or Step 2. A function is not run where it is
+# written: one that builds counts at the first line that calls it. No match
+# must reach the check below as a FAIL, not end this script.
 ver_line=$(grep -n '^VERSION="${1:-}"$' "$R" | head -1 | cut -d: -f1)
-first_build=$(grep -nE '^(RUSTFLAGS=.*)?cargo |^bun |^bunx |^ *(if ! )?k2rg_(submit_all|local_all|local )|^k2_build_mac_binaries ' "$R" \
-    | grep -v ':cargo test -p k2-release-keys$' | awk -F: -v v="${ver_line:-0}" '$1 > v { print $1; exit }' || true)
+first_build=$(python3 -I - "$R" "${ver_line:-0}" <<'PY'
+import re, sys
+BUILD = re.compile(r"^(RUSTFLAGS=.*)?cargo |^bun |^bunx |^ *(if ! )?k2rg_(submit_all|local_all|local )|^k2_build_mac_binaries ")
+FUNC = re.compile(r"^([A-Za-z_]\w*)\(\) *\{\s*(#.*)?$")
+fn, bodies, top = None, {}, []
+for n, l in enumerate(open(sys.argv[1], encoding="utf-8").read().split("\n"), 1):
+    m = FUNC.match(l)
+    if m:
+        fn = m.group(1)
+        bodies[fn] = []
+    elif fn is None:
+        top.append((n, l))
+    elif l == "}":
+        fn = None
+    else:
+        bodies[fn].append(l)
+def builds(l, names):
+    if l == "cargo test -p k2-release-keys":
+        return False
+    return bool(BUILD.match(l)) or any(re.match(r"^ *(if (! )?)?" + f + r"(?![\w(-])", l) for f in names)
+names = set()
+while True:  # a function that calls one that builds, builds
+    more = {f for f, body in bodies.items() if f not in names and any(builds(l, names) for l in body)}
+    if not more:
+        break
+    names |= more
+print(next((n for n, l in top if n > int(sys.argv[2]) and builds(l, names)), ""))
+PY
+)
 [ -n "$env_line" ] && [ -n "$guard_line" ] && [ -n "$pre_line" ] && [ -n "$first_build" ] \
     && [ "$guard_line" -gt "$env_line" ] && [ "$pre_line" -gt "$guard_line" ] && [ "$first_build" -gt "$pre_line" ] \
     && pass "release.sh: .env → k2u_env_guard → signing preflight → first build" || fail "release.sh order" "env=$env_line guard=$guard_line pre=$pre_line build=$first_build"

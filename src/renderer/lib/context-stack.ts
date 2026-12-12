@@ -490,7 +490,7 @@ export const DEFAULT_CATALOG_ENTRIES: ContextCatalogEntry[] = [
     kind: 'live',
     recommended: false,
     description:
-      `Live list of humans on this ${PRODUCT_NAME} box (username with their real name when set, e.g. rosita — Rosita Long; role; disabled). Regenerates whenever AGENTS.md is rewritten. Do not \`${CLI_NAME} msg\` these names.`,
+      `Live list of humans on this ${PRODUCT_NAME} box (username with their real name when set, e.g. alice — Alice Example; role; disabled). Regenerates whenever AGENTS.md is rewritten. Do not \`${CLI_NAME} msg\` these names.`,
     author: PRODUCT_NAME,
     tags: ['live', 'roster', 'users'],
   },

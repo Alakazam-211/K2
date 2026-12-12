@@ -345,7 +345,7 @@ export async function claimSubdomain(
   refuseAirgap()
   if (!isApexTunnelLabel(label)) {
     throw new Error(
-      `Only apex subdomains can be claimed as tunnels (e.g. rosita → rosita${ZONE_SUFFIX}). Nested names are not tunnel roots.`,
+      `Only apex subdomains can be claimed as tunnels (e.g. alice → alice${ZONE_SUFFIX}). Nested names are not tunnel roots.`,
     )
   }
   const base = await accountDbBase()

@@ -750,19 +750,39 @@ pub async fn handle(req: DoorRequest, ctx: &Ctx) -> DoorAnswer {
     cors(a, &origin)
 }
 
-async fn answer(req: DoorRequest, ctx: &Ctx) -> DoorAnswer {
-    let app = ctx.cfg.app_id.clone();
-    if blocking(move || crate::apps::suspend::is_suspended(&app)).await.unwrap_or(true) {
-        return refuse(401, "app_suspended", "this App is suspended; only the owner resumes it", None);
+/// What every door checks before it reads a request's credentials: a
+/// suspended App is refused (a suspension that can't be read counts as
+/// one), and on the gateway link the App's quota is taken and a `Cookie`
+/// is refused. `/rest/v1` and `/auth/v1` ([`answer`]) and `/storage/v1`
+/// ([`storage_gate`]) answer alike.
+async fn gate(app_id: &str, link: bool, has_cookie: bool) -> Option<DoorAnswer> {
+    let app = app_id.to_string();
+    if blocking(move || crate::apps::suspend::is_suspended_or_unreadable(&app)).await.unwrap_or(true) {
+        return Some(refuse(401, "app_suspended", "this App is suspended; only the owner resumes it", None));
     }
-    if ctx.ingress == Ingress::Link {
-        if let Err((wait, q)) = crate::apps::quotas::take(&ctx.cfg.app_id) {
-            return refuse(429, "rate_limited", format!("this App may make {} calls a second; retry after {wait} ms", q.rps), None)
-                .header("Retry-After", (wait / 1000).max(1).to_string());
+    if link {
+        if let Err((wait, q)) = crate::apps::quotas::take(app_id) {
+            return Some(
+                refuse(429, "rate_limited", format!("this App may make {} calls a second; retry after {wait} ms", q.rps), None)
+                    .header("Retry-After", (wait / 1000).max(1).to_string()),
+            );
         }
-        if req.header("cookie").is_some() {
-            return refuse(400, "cookies_not_allowed", "the gateway link carries no cookies: send the pass as Authorization: Bearer", None);
+        if has_cookie {
+            return Some(refuse(400, "cookies_not_allowed", "the gateway link carries no cookies: send the pass as Authorization: Bearer", None));
         }
+    }
+    None
+}
+
+/// [`gate`] for a `/storage/v1` request (`storage_door::serve` asks it
+/// before it looks the App up).
+pub(crate) async fn storage_gate(app_id: &str, via: super::storage_auth::Via, has_cookie: bool) -> Option<DoorAnswer> {
+    gate(app_id, via == super::storage_auth::Via::Link, has_cookie).await
+}
+
+async fn answer(req: DoorRequest, ctx: &Ctx) -> DoorAnswer {
+    if let Some(a) = gate(&ctx.cfg.app_id, ctx.ingress == Ingress::Link, req.header("cookie").is_some()).await {
+        return a;
     }
     let Some(door) = door_of(&req.path) else {
         return refuse(404, "not_found", "no such door", None);
@@ -834,9 +854,10 @@ pub async fn serve_one<S: AsyncRead + AsyncWrite + Unpin>(s: &mut S, head: &str,
 }
 
 /// `/storage/v1`: lane D's door (`storage_door`), which reads the head and
-/// streams its own bodies. Its caller rules are `storage_auth`'s; third-party
-/// tokens go through [`third_party_check`] like every door's. The
-/// connection closes after it.
+/// streams its own bodies. It passes [`storage_gate`] first (suspend; on
+/// the link, quota and no cookies), as the other doors pass [`gate`]. Its
+/// caller rules are `storage_auth`'s; third-party tokens go through
+/// [`third_party_check`] like every door's. The connection closes after it.
 async fn serve_storage<S: AsyncRead + AsyncWrite + Unpin>(s: &mut S, head: &str, head_len: usize, ctx: &Ctx) {
     let via = match ctx.ingress {
         Ingress::Link => super::storage_auth::Via::Link,

@@ -70,6 +70,16 @@ pub fn is_suspended(app_id: &str) -> bool {
     super::grants::is_suspended(&conn, app_id).unwrap_or(false)
 }
 
+/// [`is_suspended`] for the doors that serve an App's data and keys
+/// (`/rest/v1`, `/auth/v1`, `/storage/v1`, `/v1/apps/<service>/*`): a
+/// suspension that can't be read counts as suspended. (`false` when the
+/// App has no row.)
+pub fn is_suspended_or_unreadable(app_id: &str) -> bool {
+    let h = k2_core::db::shared();
+    let conn = h.lock();
+    super::grants::is_suspended(&conn, app_id).unwrap_or(true)
+}
+
 /// Refuse a deploy, start or rollback of a suspended App.
 pub(crate) fn refuse_if_suspended(app_id: &str) -> R<()> {
     if is_suspended(app_id) {

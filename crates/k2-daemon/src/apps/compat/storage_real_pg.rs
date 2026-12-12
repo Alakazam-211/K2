@@ -225,6 +225,32 @@ fn j(b: &[u8]) -> Value {
     serde_json::from_slice(b).unwrap_or_else(|e| panic!("not JSON ({e}): {}", String::from_utf8_lossy(b)))
 }
 
+/// Suspend (or resume) `app` in K2's own records, as `k2 app suspend`
+/// does; the first call adds the App's row (storage itself runs on the test
+/// service id, `storage_door::set_test_service`).
+fn suspend_for_test(app: &str, on: bool) {
+    let h = k2_core::db::shared();
+    let rows: i64 = h.lock().query_row("SELECT COUNT(*) FROM apps WHERE app_id = ?1", [app], |r| r.get(0)).expect("read apps");
+    if rows == 0 {
+        let ws = format!("st-ws-{app}");
+        h.lock()
+            .execute("INSERT INTO projects (id, name, path, handle) VALUES (?1, ?1, ?2, ?1)", rusqlite::params![ws, format!("/tmp/k2-storage-test/{ws}")])
+            .expect("a project");
+        super::door::tests::add_app(app, &ws);
+    }
+    let n = {
+        let conn = h.lock();
+        if on {
+            conn.execute("UPDATE apps SET suspended_at = 1700000000, suspended_by = 'owner', suspended_reason = 'test' WHERE app_id = ?1", [app])
+        } else {
+            conn.execute("UPDATE apps SET suspended_at = NULL, suspended_by = NULL, suspended_reason = NULL WHERE app_id = ?1", [app])
+        }
+        .expect("suspend")
+    };
+    assert_eq!(n, 1, "one App row for {app}");
+    assert_eq!(crate::apps::suspend::is_suspended(app), on);
+}
+
 /// A fresh database with storage on, for `app_id`.
 pub async fn storage_app(srv: &Server, app_id: &str, db: &str, anon: bool) -> DoorConfig {
     // One statement at a time: CREATE DATABASE can't run in the implicit
@@ -416,6 +442,47 @@ async fn real_pg_storage_door() {
     assert_eq!((st, j(&body)["error"].clone()), (400, json!("Bucket not found")), "a private bucket has no public URL");
     let (st, _, body) = call(app, req("POST", "/object/avatars/u/a.txt", Some("test-a"), &[("Content-Type", "text/plain")], b"no")).await;
     assert_eq!((st, j(&body)["statusCode"].clone()), (400, json!("415")), "the bucket's mime list");
+
+    // ── a suspended App: nothing of its storage answers, then all again ──
+    {
+        let (st, _, body) = call(app, req("POST", &format!("/object/sign/photos/{key}"), Some("test-a"), &[], br#"{"expiresIn": 3600}"#)).await;
+        assert_eq!(st, 200, "sign: {}", String::from_utf8_lossy(&body));
+        let fresh = j(&body)["signedURL"].as_str().expect("signedURL").to_string();
+        let reads: Vec<(&str, Vec<u8>, &[u8])> = vec![
+            ("a public bucket's object", req("GET", "/object/public/avatars/u/a.png", None, &[], b""), b"png!".as_slice()),
+            ("a signed URL", req("GET", &fresh, None, &[], b""), b"second bytes".as_slice()),
+            ("service_role", req("GET", &path, Some("test-svc"), &[], b""), b"second bytes".as_slice()),
+            ("a person", req("GET", &path, Some("test-a"), &[], b""), b"second bytes".as_slice()),
+        ];
+        let anon_public = req("GET", "/object/avatars/u/a.png", None, &[], b"");
+        let (st, _, body) = call(app, anon_public.clone()).await;
+        assert_eq!((st, body.as_slice()), (200, b"png!".as_slice()), "anon reads the public bucket by its plain path");
+        for (what, raw, want) in &reads {
+            let (st, _, body) = call(app, raw.clone()).await;
+            assert_eq!((st, body.as_slice()), (200, *want), "{what}, before the suspension");
+        }
+        suspend_for_test(app, true);
+        let sign = req("POST", &format!("/object/sign/photos/{key}"), Some("test-a"), &[], br#"{"expiresIn": 60}"#);
+        let upload = req("POST", "/object/avatars/u/b.png", Some("test-a"), &[("Content-Type", "image/png")], b"png2");
+        let svc_bucket = req("POST", "/bucket", Some("test-svc"), &[], br#"{"name": "while-suspended"}"#);
+        for (what, raw) in reads
+            .iter()
+            .map(|(w, r, _)| (*w, r.clone()))
+            .chain([("anon", anon_public.clone()), ("signing", sign), ("an upload", upload), ("service_role makes a bucket", svc_bucket)])
+        {
+            let (st, _, body) = call(app, raw).await;
+            assert_eq!((st, j(&body)["code"].clone()), (401, json!("app_suspended")), "{what}, suspended: {}", String::from_utf8_lossy(&body));
+        }
+        suspend_for_test(app, false);
+        for (what, raw, want) in &reads {
+            let (st, _, body) = call(app, raw.clone()).await;
+            assert_eq!((st, body.as_slice()), (200, *want), "{what}, resumed");
+        }
+        let (st, _, body) = call(app, anon_public).await;
+        assert_eq!((st, body.as_slice()), (200, b"png!".as_slice()), "anon, resumed");
+        let (st, _, body) = call(app, req("POST", "/object/sign/photos", Some("test-a"), &[], json!({"expiresIn": 60, "paths": [key]}).to_string().as_bytes())).await;
+        assert_eq!(st, 200, "signing, resumed: {}", String::from_utf8_lossy(&body));
+    }
 
     // ── move ──
     let (st, _, body) = call(

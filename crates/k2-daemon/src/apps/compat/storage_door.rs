@@ -724,9 +724,23 @@ pub fn set_test_service(app_id: &str, service_id: &str) {
 
 /// Serve one door request whose head is still unread on `client` (the
 /// caller only peeked). The connection closes afterwards.
+///
+/// Every request, credential or not (a public bucket's object, a signed
+/// URL), first passes the doors' gate (`door::storage_gate`): a suspended
+/// App's storage is refused as `/rest/v1` refuses it (401
+/// `app_suspended`), and on the gateway link the App's quota is taken and
+/// a `Cookie` is refused (400 `cookies_not_allowed`).
 pub async fn serve<S: AsyncRead + AsyncWrite + Unpin>(client: &mut S, head: &str, head_len: usize, app_id: &str, via: Via) {
     let mut consumed = vec![0u8; head_len];
     if client.read_exact(&mut consumed).await.is_err() {
+        return;
+    }
+    let parsed = Req::parse(head);
+    let has_cookie = parsed.as_ref().is_some_and(|r| r.h("cookie").is_some());
+    if let Some(a) = super::door::storage_gate(app_id, via, has_cookie).await {
+        let head_only = parsed.as_ref().is_some_and(|r| r.method == "HEAD");
+        super::http::write_answer(client, &a.closing(), head_only, false).await;
+        let _ = client.shutdown().await;
         return;
     }
     let app_o = app_id.to_string();

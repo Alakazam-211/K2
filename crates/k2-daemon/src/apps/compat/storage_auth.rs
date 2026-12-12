@@ -164,8 +164,13 @@ pub fn resolve(app: &AppFacts, b: &DoorConfig, via: Via, r: &ReqAuth, look: &Loo
         }
         return Err(StorageError::invalid_jwt("invalid credential"));
     }
-    // 3. The session cookie (the public host only: the link carries none).
-    let session = r.cookie.as_deref().and_then(|c| session_in_cookie(c, crate::routes::http::legacy_names_open()));
+    // 3. The session cookie, on the public host only: the link carries
+    // none (the door refuses a link request with a `Cookie` before this),
+    // and one there is never a person.
+    let session = match via {
+        Via::Public => r.cookie.as_deref().and_then(|c| session_in_cookie(c, crate::routes::http::legacy_names_open())),
+        Via::Link => None,
+    };
     if let Some(pass) = session {
         if via == Via::Public && is_write(&r.method) {
             let ok = r.origin.as_deref().is_some_and(|o| origin_ok(o, r.host.as_deref(), &b.origins));
@@ -304,6 +309,25 @@ mod tests {
         assert_eq!(c.claims["aud"], "authenticated");
         assert_eq!(c.claims["session_id"], "tok1");
         assert_eq!(c.claims["app_metadata"]["k2_app"], "jobs");
+    }
+
+    #[test]
+    fn the_cookie_is_never_a_person_on_the_link() {
+        // Anon lane off: the cookie alone is no credential there.
+        let e = run(&bind(), Via::Link, cookie_req("GET", None), Some(pass("svc-jobs")), None).expect_err("a cookie on the link");
+        assert_eq!((e.status, e.http_status()), (401, 401), "{e}");
+        let e = run(&bind(), Via::Link, cookie_req("POST", Some("https://jobs.box.k2.dev")), Some(pass("svc-jobs")), None).expect_err("a cookie write on the link");
+        assert_eq!((e.status, e.http_status()), (401, 401), "{e}");
+        // Anon lane on: anon, never the cookie's person.
+        let mut b = bind();
+        b.anon = true;
+        let c = run(&b, Via::Link, cookie_req("GET", None), Some(pass("svc-jobs")), None).expect("anon");
+        assert_eq!(c.role, DbRole::Anon);
+        assert_eq!(c.sub(), None);
+        // The same request on the public host is the person.
+        let c = run(&b, Via::Public, cookie_req("GET", None), Some(pass("svc-jobs")), None).expect("person");
+        assert_eq!(c.role, DbRole::Authenticated);
+        assert_eq!(c.sub(), Some(USER));
     }
 
     #[test]

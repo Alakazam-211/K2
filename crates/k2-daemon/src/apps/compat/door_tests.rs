@@ -43,7 +43,7 @@ pub(crate) struct Fx {
     pub other_service_key: String,
 }
 
-fn add_app(app: &str, ws: &str) -> String {
+pub(crate) fn add_app(app: &str, ws: &str) -> String {
     let h = k2_core::db::shared();
     let conn = h.lock();
     let svc = k2_core::published_services::insert(
@@ -426,4 +426,136 @@ async fn a_cross_origin_browser_is_refused_before_credentials_and_a_listed_one_g
     assert_eq!(h("Access-Control-Allow-Origin").as_deref(), Some("https://admin.example.com"));
     assert_eq!(h("Access-Control-Allow-Credentials").as_deref(), Some("true"));
     assert!(h("Access-Control-Allow-Headers").unwrap().contains("apikey"));
+}
+
+// ── /storage/v1 passes the doors' gate ───────────────────────────────
+
+fn set_suspended(app: &str, on: bool) {
+    let h = k2_core::db::shared();
+    let conn = h.lock();
+    let n = if on {
+        conn.execute(
+            "UPDATE apps SET suspended_at = 1700000000, suspended_by = 'owner', suspended_reason = 'test' WHERE app_id = ?1",
+            rusqlite::params![app],
+        )
+    } else {
+        conn.execute("UPDATE apps SET suspended_at = NULL, suspended_by = NULL, suspended_reason = NULL WHERE app_id = ?1", rusqlite::params![app])
+    }
+    .unwrap();
+    assert_eq!(n, 1, "one App row for {app}");
+    drop(conn);
+    assert_eq!(crate::apps::suspend::is_suspended(app), on);
+}
+
+/// One raw `/storage/v1` request through `serve_one`, on the test's own
+/// thread (its scoped database): `(HTTP status, body)`.
+async fn storage_call(cx: &Ctx, raw: String) -> (u16, Vec<u8>) {
+    let (head, len) = super::super::storage_door::door_head(raw.as_bytes()).expect("a storage request head");
+    let (mut client, mut server) = tokio::io::duplex(1 << 16);
+    client.write_all(raw.as_bytes()).await.unwrap();
+    let keep = serve_one(&mut server, &head, len, cx).await;
+    assert!(!keep, "a storage answer closes the connection");
+    drop(server);
+    let mut out = Vec::new();
+    tokio::time::timeout(std::time::Duration::from_secs(5), client.read_to_end(&mut out)).await.expect("the answer in time").unwrap();
+    let split = out.windows(4).position(|w| w == b"\r\n\r\n").expect("an answer head") + 4;
+    let status = String::from_utf8_lossy(&out[..split]).split_whitespace().nth(1).expect("status").parse().expect("a status number");
+    (status, out[split..].to_vec())
+}
+
+fn storage_raw(method: &str, target: &str, headers: &[(&str, &str)]) -> String {
+    let mut r = format!("{method} /storage/v1{target} HTTP/1.1\r\nHost: shop.example\r\nContent-Length: 0\r\n");
+    for (k, v) in headers {
+        r.push_str(&format!("{k}: {v}\r\n"));
+    }
+    r.push_str("\r\n");
+    r
+}
+
+fn body_json(b: &[u8]) -> Value {
+    serde_json::from_slice(b).unwrap_or_else(|e| panic!("not JSON ({e}): {}", String::from_utf8_lossy(b)))
+}
+
+/// The answer a request gets once it is past the gate here: storage is off
+/// for the test App (no database), Supabase Storage's not-found shape. A
+/// HEAD gets the same status with no body.
+fn past_the_gate(raw: &str, st: u16, b: &[u8], what: &str) {
+    if raw.starts_with("HEAD ") {
+        assert_eq!((st, b.len()), (400, 0), "{what}: past the gate, a HEAD has no body");
+        return;
+    }
+    let v = body_json(b);
+    assert_eq!((st, v["message"].clone(), v["statusCode"].clone()), (400, json!("storage is not on for this App"), json!("404")), "{what}: {v}");
+}
+
+#[tokio::test]
+async fn a_suspended_apps_storage_is_refused_as_its_data_door_is() {
+    let f = fx("stsusp");
+    let pk = publishable_key(&f.svc);
+    crate::apps::compat::storage_bind::test_seams::set_config(&f.app, None);
+    let (public_cx, link_cx) = (ctx(&f, public(), |c| c.anon = true), ctx(&f, Ingress::Link, |c| c.anon = true));
+    let bearer_service = format!("Bearer {}", f.service_key);
+    let calls: Vec<(&str, &Ctx, String)> = vec![
+        ("a public bucket's object, no credential", &public_cx, storage_raw("GET", "/object/public/avatars/u/a.png", &[])),
+        ("a public bucket's object, HEAD", &public_cx, storage_raw("HEAD", "/object/public/avatars/u/a.png", &[])),
+        ("a signed URL", &public_cx, storage_raw("GET", "/object/sign/photos/u/p.png?token=abc.def.ghi", &[])),
+        ("a signed upload URL", &public_cx, storage_raw("PUT", "/object/upload/sign/photos/u/p.png?token=abc.def.ghi", &[])),
+        ("a resized public image", &public_cx, storage_raw("GET", "/render/image/public/avatars/u/a.png?width=10", &[])),
+        ("anon, the publishable key", &public_cx, storage_raw("GET", "/object/photos/u/p.png", &[("apikey", &pk)])),
+        ("anon on the link", &link_cx, storage_raw("POST", "/object/list/photos", &[("apikey", &pk)])),
+        ("service_role on the link", &link_cx, storage_raw("GET", "/object/photos/u/p.png", &[("apikey", &f.service_key)])),
+        ("service_role signs on the link", &link_cx, storage_raw("POST", "/object/sign/photos/u/p.png", &[("authorization", &bearer_service)])),
+        ("service_role lists buckets on the link", &link_cx, storage_raw("GET", "/bucket", &[("apikey", &f.service_key)])),
+    ];
+
+    // Not suspended: every call is past the gate.
+    for (what, cx, raw) in &calls {
+        let (st, b) = storage_call(cx, raw.clone()).await;
+        past_the_gate(raw, st, &b, what);
+    }
+
+    set_suspended(&f.app, true);
+    // The data door's answer for a suspended App...
+    let rest = handle(req("GET", &[("apikey", &pk), ("host", "shop.example")]), &public_cx).await;
+    assert_eq!((rest.status, code(&rest)), (401, "app_suspended".into()), "the /rest/v1 door");
+    // ...is storage's, for every kind of call, credential or not.
+    for (what, cx, raw) in &calls {
+        let (st, b) = storage_call(cx, raw.clone()).await;
+        assert_eq!(st, 401, "{what}: {}", String::from_utf8_lossy(&b));
+        if raw.starts_with("HEAD ") {
+            assert!(b.is_empty(), "{what}: a HEAD answer has no body");
+        } else {
+            assert_eq!(body_json(&b)["code"], "app_suspended", "{what}");
+        }
+    }
+
+    // Resumed: the same calls are past the gate again.
+    set_suspended(&f.app, false);
+    for (what, cx, raw) in &calls {
+        let (st, b) = storage_call(cx, raw.clone()).await;
+        past_the_gate(raw, st, &b, what);
+    }
+}
+
+#[tokio::test]
+async fn storage_on_the_link_refuses_a_cookie_as_the_data_door_does() {
+    let f = fx("stcookie");
+    crate::apps::compat::storage_bind::test_seams::set_config(&f.app, None);
+    let cookie = format!("{SESSION_COOKIE}={}", f.web);
+    let link_cx = ctx(&f, Ingress::Link, |c| c.anon = true);
+    for (method, target) in [
+        ("GET", "/object/photos/u/p.png"),
+        ("POST", "/object/list/photos"),
+        ("GET", "/object/public/avatars/u/a.png"),
+        ("GET", "/object/sign/photos/u/p.png?token=a.b.c"),
+    ] {
+        let (st, b) = storage_call(&link_cx, storage_raw(method, target, &[("cookie", &cookie)])).await;
+        assert_eq!((st, body_json(&b)["code"].clone()), (400, json!("cookies_not_allowed")), "{method} {target} on the link with a cookie");
+    }
+    let rest = handle(req("GET", &[("cookie", &cookie)]), &link_cx).await;
+    assert_eq!((rest.status, code(&rest)), (400, "cookies_not_allowed".into()), "the /rest/v1 door says the same");
+    // The public host takes the cookie (past the gate).
+    let raw = storage_raw("GET", "/object/photos/u/p.png", &[("cookie", &cookie)]);
+    let (st, b) = storage_call(&ctx(&f, public(), |_| {}), raw.clone()).await;
+    past_the_gate(&raw, st, &b, "the cookie on the public host");
 }

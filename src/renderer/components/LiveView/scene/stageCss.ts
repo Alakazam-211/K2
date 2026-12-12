@@ -7,7 +7,20 @@
 // data-k2-chamfer) and stays flat. Also the panel's Glass tile (316 px,
 // rounded) beside the stage. Every colour, radius and duration is a token.
 
+/** Every corner token. The stage names the look again on its own element for
+ *  the dark palette, which would also declare these afresh: the look's plain
+ *  defaults, whatever the Corners and Corner shape settings say, and without
+ *  the matched corners. They come from the page instead. */
+export const STAGE_CORNER_TOKENS = [
+  '--radius-base', '--radius-box', '--radius-panel', '--radius-dialog', '--radius-menu', '--radius-field',
+  '--radius-field-multiline', '--radius-control', '--radius-selector', '--radius-tab', '--radius-cell', '--radius-bubble',
+  '--radius-thread', '--radius-pill', '--radius-badge', '--radius-status', '--radius-avatar', '--corner-k',
+  '--corner-shape-box', '--corner-shape-control', '--corner-shape-avatar', '--corner-comp', '--corner-comp-squircle',
+  '--corner-radius-box', '--corner-radius-field-multiline',
+] as const
+
 export const STAGE_CSS = `
+.lv-scene-hero .lv-sstage[data-style="glass"] { ${STAGE_CORNER_TOKENS.map((t) => `${t}: inherit;`).join(' ')} }
 .lv-scene-hero { display: flex; min-height: 0; flex: 1; flex-direction: column; }
 [data-style="glass"] .lv-scene-hero { padding: 10px; }
 .lv-scene-hero .lv-sstage { position: relative; flex: 1; min-height: 0; overflow: hidden; color: var(--color-text-primary); background: var(--lv-stage); outline: none; }

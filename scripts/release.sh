@@ -1838,9 +1838,12 @@ k2_gates_bg_collect() { # [the step it runs in, for the timings; default 3.9]
         echo "FATAL: a pre-flight gate failed (above). Nothing was notarized, tagged or published." >&2
         exit 1
     fi
+    # By now this checkout is bumped (Step 1) and branded (Step 2) and
+    # Step 3.6's build holds its target/: a rerun tests the gates' commit in
+    # a clean worktree of its own (k2rg_local_clean), like the job would.
     for g in $K2RG_INFRA; do
         echo "  $g: a node problem on K2 Compute, so it runs here instead..."
-        k2rg_local "$g"
+        k2rg_local_clean "$g"
         if [ "$g" = cargo-linux ]; then K2RG_LINUX_OK=1; K2RG_LINUX_JOB=here; fi
         echo "  ✓ $g here"
     done
@@ -1850,8 +1853,9 @@ k2_gates_bg_collect() { # [the step it runs in, for the timings; default 3.9]
     if [ "${K2RG_LINUX_OK:-0}" = 1 ]; then
         echo "  Linux build gate (Step 0.6): passed with the gates (cargo-linux, job ${K2RG_LINUX_JOB})."
     else
-        "$PROJECT_DIR/scripts/linux-build-gate.sh"
+        k2rg_local_clean cargo-linux
     fi
+    k2rg_local_clean_done
     # Every gate passed: the Windows build may sign.
     rm -f "$K2RG_STATE/windows-sign.hold"
     K2_GATES_BG_DONE=1
@@ -1890,6 +1894,7 @@ k2_arch_gate_on_exit() {
     fi
     k2_gates_bg_kill || true
     k2rg_cancel_open || true
+    k2rg_local_clean_done || true
     k2_release_restore_leftovers || true
     # The step timings: close what is open, write the end, print the table.
     _rt_finish "$rc"

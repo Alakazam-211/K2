@@ -163,6 +163,8 @@ k2rg_local_all() {
     bun run typecheck:web && bunx vitest run && bun run vite:build:web && cargo check --workspace --all-targets
 }
 k2rg_local() { echo "gate-here $1" >> "$T_LOG/ran.log"; cargo check --workspace --all-targets; }
+k2rg_local_clean() { k2rg_local "$@"; }
+k2rg_local_clean_done() { :; }
 k2rg_begin() { K2RG_STATE="$T_LOG/gates-state"; mkdir -p "$K2RG_STATE"; K2RG_T0="$(date +%s)"; }
 k2rg_submit_all() { echo "gates-submit" >> "$T_LOG/ran.log"; }
 k2rg_wait_all() {

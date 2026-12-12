@@ -73,6 +73,8 @@
 #                                 K2RG_LINUX_OK=1 once cargo-linux passed.
 #   k2rg_cancel_open              cancel the gate jobs that haven't ended
 #   k2rg_local <gate>             run one gate here, the old way
+#   k2rg_local_clean <gate>       the same in a clean worktree at K2RG_SHA
+#                                 (Step 3.9's reruns); k2rg_local_clean_done
 #   k2rg_local_all                the old Step 0.5, serial, here
 #   k2rg_gates_only <rev>         release.sh --gates-only
 
@@ -476,6 +478,55 @@ k2rg_local() {
         isolation-kernel) "$(git rev-parse --show-toplevel)/scripts/agent-isolation-kernel-gate.sh" "${K2RG_SHA:-HEAD}" ;;
         *) echo "FATAL: no gate $1" >&2; return 2 ;;
     esac
+}
+
+# k2rg_local_clean <gate>: Step 3.9's rerun here of a gate a node couldn't
+# run (K2RG_INFRA), in a clean detached worktree at the gates' commit
+# ($K2RG_SHA), never in the release checkout. By Step 3.9 that checkout has
+# Step 1's version bump and Step 2's brand-generated files (a brand k5
+# build rewrites brand.generated.ts and hosts.generated.ts: ~400 brand-text
+# vitest failures), and Step 3.6's background build holds its target/.
+# The worktree is what the compute job would have checked out: the same
+# commit, K2_BRAND_DIR as the job sets it, bun install --frozen-lockfile
+# for the bun gates, a stand-in frpc for the macOS check, and its own
+# target/ (CARGO_TARGET_DIR) so no cargo lock or cmake folder is shared.
+# One worktree serves every rerun of the run; k2rg_local_clean_done (Step
+# 3.9's end, and the EXIT trap) removes it.
+K2RG_CLEAN_WT=""
+K2RG_CLEAN_WT_TOP=""
+k2rg_local_clean() {
+    local g="$1" top brand rc=0
+    [ -n "${K2RG_SHA:-}" ] || { echo "FATAL: k2rg_local_clean $g: no gate commit (k2rg_begin didn't run)" >&2; return 1; }
+    top="$(git rev-parse --show-toplevel)" || return 1
+    brand="$(_k2rg_brand_dir)" || return 1
+    if [ -z "$K2RG_CLEAN_WT" ]; then
+        local base="${K2RG_STATE:-}"
+        [ -n "$base" ] && [ -d "$base" ] || base="$(mktemp -d -t k2-release-gates.XXXXXX)" || return 1
+        if ! git -C "$top" worktree add --detach -q "$base/clean-checkout" "$K2RG_SHA" >/dev/null; then
+            echo "FATAL: could not check out ${K2RG_SHA:0:12} clean for the $g rerun (git worktree add, above)" >&2
+            return 1
+        fi
+        K2RG_CLEAN_WT="$base/clean-checkout" K2RG_CLEAN_WT_TOP="$top"
+        echo "  (reruns here use a clean checkout of ${K2RG_SHA:0:12} at $K2RG_CLEAN_WT, not this run's bumped and branded tree)"
+    fi
+    (
+        cd "$K2RG_CLEAN_WT" || exit 1
+        wt="$(pwd -P)" || exit 1
+        if [ -n "$brand" ]; then export K2_BRAND_DIR="$wt/$brand"; else unset K2_BRAND_DIR; fi
+        export CARGO_TARGET_DIR="$wt/target"
+        case "$g" in
+            vitest|typecheck-web|vite-build-web) bun install --frozen-lockfile >/dev/null || exit 1 ;;
+            cargo-macos) FRPC_SRC=/usr/bin/true ./scripts/fetch-frpc.sh >/dev/null || exit 1 ;;
+        esac
+        k2rg_local "$g"
+    ) || rc=$?
+    return "$rc"
+}
+k2rg_local_clean_done() {
+    [ -n "$K2RG_CLEAN_WT" ] || return 0
+    git -C "$K2RG_CLEAN_WT_TOP" worktree remove --force "$K2RG_CLEAN_WT" >/dev/null 2>&1 \
+        || { rm -rf "$K2RG_CLEAN_WT"; git -C "$K2RG_CLEAN_WT_TOP" worktree prune >/dev/null 2>&1 || true; }
+    K2RG_CLEAN_WT="" K2RG_CLEAN_WT_TOP=""
 }
 
 # The old Step 0.5, serial, on this Mac (Step 0.6 then runs the Linux gate).

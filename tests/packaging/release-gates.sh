@@ -295,7 +295,9 @@ step_run() { # <name> [env…]; echoes rc
     (cd "$co" && env PATH="$tmp/bin:$PATH" PROJECT_DIR="$co" "$@" bash -c 'set -euo pipefail
         source scripts/lib/rust-pin.sh; source scripts/lib/compute-tier.sh; source scripts/lib/linux-gate-spec.sh; source scripts/lib/release-gates.sh
         source scripts/lib/release-timer.sh; source scripts/lib/release-dry.sh
-        k2rg_local() { echo "LOCAL $1" >> "$STUB_CALLS"; [ "${STUB_LOCAL_FAIL:-0}" != 1 ] || [ "$1" = cargo-macos ]; }
+        k2rg_local() { echo "LOCAL $1" >> "$STUB_CALLS"
+            echo "LOCALAT $1 $(pwd -P) $(git rev-parse HEAD) dirty=$(git status --porcelain --untracked-files=no | wc -l | tr -d " ") brand=${K2_BRAND_DIR:-none} target=${CARGO_TARGET_DIR:-none}" >> "$STUB_CALLS"
+            [ "${STUB_LOCAL_FAIL:-0}" != 1 ] || [ "$1" = cargo-macos ]; }
         on_exit() { echo "HOLD=$(cat "${K2_WIN_SIGN_HOLD:-/nonexistent}" 2>/dev/null || echo gone)"; }
         trap on_exit EXIT
         source "$1"
@@ -341,6 +343,25 @@ rc="$(step_run s-refuse STUB_REFUSE=vitest)"
 rc="$(step_run s-infra STUB_INFRA=cargo-linux)"
 [ "$rc" = 0 ] && [ "$(locals s-infra)" = "cargo-macos cargo-linux" ] && grep -q "LINUX_OK=1" "$tmp/out-s-infra" \
     && pass "a node problem: that gate runs here" || fail "s-infra rc=$rc locals=$(locals s-infra)" "$(cat "$tmp/out-s-infra")"
+# Step 3.9's reruns (a node problem) run at the gates' commit in a clean
+# worktree: by then this checkout is bumped and branded (here: a tracked
+# file changed after the gates were sent), and Step 3.6 holds its target/.
+printf '# changed after the gates were sent (Step 1 / Step 2)\n' >> "$co/rust-toolchain.toml"
+printf '#!/usr/bin/env bash\necho "BUN $* in $(pwd -P)" >> "$STUB_CALLS"\n' > "$tmp/bin/bun"; chmod +x "$tmp/bin/bun"
+rc="$(step_run s-clean STUB_INFRA=vitest,cargo-linux K2_BRAND_DIR=brand/k5)"
+coP="$(cd "$co" && pwd -P)"
+wt_vitest="$(grep '^LOCALAT vitest ' "$tmp/calls-s-clean" | cut -d' ' -f3)"
+[ "$rc" = 0 ] && [ -n "$wt_vitest" ] && [ "$wt_vitest" != "$coP" ] \
+    && grep -qx "LOCALAT vitest $wt_vitest $SHA dirty=0 brand=$wt_vitest/brand/k5 target=$wt_vitest/target" "$tmp/calls-s-clean" \
+    && grep -qx "LOCALAT cargo-linux $wt_vitest $SHA dirty=0 brand=$wt_vitest/brand/k5 target=$wt_vitest/target" "$tmp/calls-s-clean" \
+    && grep -qx "BUN install --frozen-lockfile in $wt_vitest" "$tmp/calls-s-clean" \
+    && pass "a rerun here (vitest, cargo-linux) runs at the gates' commit in a clean worktree: its brand dir, its own target/, bun install" \
+    || fail "s-clean rc=$rc" "$(grep -E '^(LOCAL|BUN)' "$tmp/calls-s-clean"; tail -5 "$tmp/out-s-clean")"
+[ "$(git -C "$co" worktree list | wc -l | tr -d ' ')" = 1 ] && [ ! -e "$wt_vitest" ] && [ -n "$(git -C "$co" status --porcelain --untracked-files=no)" ] \
+    && pass "the clean worktree is removed after Step 3.9; the release checkout is left as it was" \
+    || fail "s-clean worktree" "$(git -C "$co" worktree list)"
+git -C "$co" checkout -q -- rust-toolchain.toml
+rm -f "$tmp/bin/bun"
 rc="$(step_run s-fail STUB_FAIL=typecheck-web)"
 [ "$rc" = 1 ] && grep -q "FATAL: a pre-flight gate failed" "$tmp/out-s-fail" && [ "$(locals s-fail)" = "cargo-macos" ] \
     && grep -q "✗ typecheck-web" "$tmp/out-s-fail" && grep -q "FAILURE-SUMMARY-FOR-typecheck-web" "$tmp/out-s-fail" \

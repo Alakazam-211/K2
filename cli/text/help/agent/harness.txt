@@ -1,9 +1,9 @@
 Move a workspace's Primary to another harness (the coding CLI it runs:
 claude, codex, grok, gemini, cursor, pi or hermes).
 
-Primary (the pinned chat) is the chat heartbeats, Threads and `k2 msg` go
-to. It keeps the harness it started with: changing the workspace's Default
-Agent only changes NEW chats. This command moves Primary itself:
+Primary (the pinned chat) is the chat heartbeats, Threads and `k2 msg` go to.
+It keeps the harness it started with: changing the workspace's
+Default Agent only changes NEW chats. This command moves Primary itself:
 
   1. K2 ends Primary's current chat and starts a new one on <harness>,
      seeded with a summary of the recent conversation (the same summary as

@@ -375,7 +375,8 @@ mail-parser = { version = "0.11", default-features = false, features = ["full_en
 # imap client above). Every SMTP effect is wrapped behind
 # `mail::external_smtp::SmtpOps`, so unit tests use a scripted loopback
 # mock on an ephemeral high port — never a real mail host.
-lettre = { version = "0.11", default-features = false, features = [
+# 0.11.26 at least: RUSTSEC-2026-0665 to -0669 are fixed there.
+lettre = { version = "0.11.26", default-features = false, features = [
     "smtp-transport",
     "rustls-tls",
     "builder",

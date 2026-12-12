@@ -16,6 +16,11 @@ const ACCENT_COLORS: Record<ToastData['type'], string> = {
   warning: 'var(--color-status-warn)'
 }
 
+/** The app's own words, wrapped, whatever the host draws (a terminal pane's
+ *  monospace, no-wrap text must not reach a toast); in a pane, as wide as
+ *  the pane allows at most. */
+export const TOAST_TEXT = '[font-family:var(--font-ui)] whitespace-normal [overflow-wrap:anywhere] [[data-toast-pane]_&]:min-w-0 [[data-toast-pane]_&]:max-w-[min(360px,100%)]'
+
 function ToastItem({ toast }: { toast: ToastData }): React.JSX.Element {
   const removeToast = useToastStore((s) => s.removeToast)
   const progressRef = useRef<HTMLDivElement>(null)
@@ -39,7 +44,7 @@ function ToastItem({ toast }: { toast: ToastData }): React.JSX.Element {
       <div
         {...floatMaterial('toast')}
         data-k2-chamfer="surface"
-        className="relative bg-[var(--color-bg-elevated)] text-[var(--color-text-primary)] type-control border border-[var(--color-border)] [box-shadow:var(--shadow-3)] min-w-[240px] max-w-[360px]"
+        className={`relative bg-[var(--color-bg-elevated)] text-[var(--color-text-primary)] type-control border border-[var(--color-border)] [box-shadow:var(--shadow-3)] min-w-[240px] max-w-[360px] ${TOAST_TEXT}`}
       >
       {/* The clip lives inside, so the cut's edge (drawn just outside the
           padding box) isn't clipped with it. */}
@@ -201,10 +206,14 @@ function resolveToastAnchor(settingsOpen: boolean, page: AppPage): ToastAnchor |
   return findWorkspaceToastHost()
 }
 
+/** In a pane: its top right, and never wider than the pane (a narrow
+ *  terminal beside a Thread), so a toast wraps inside it instead of
+ *  running off both edges. */
 const PANE_STACK_STYLE: React.CSSProperties = {
   position: 'absolute',
   top: 12,
   right: 12,
+  left: 12,
   zIndex: 30,
 }
 
@@ -274,10 +283,15 @@ export default function Toast(): React.JSX.Element | null {
   const live = settingsOpen ? 'settings' : anchor
   if (live == null) return null
 
+  const paneStack =
+    live !== 'settings' &&
+    !BOTTOM_HOSTS.has(live.getAttribute('data-toast-host') ?? '') &&
+    !CORNER_HOSTS.has(live.getAttribute('data-toast-host') ?? '')
   const stack = (
     <div
       ref={stackRef}
       data-toast-stack=""
+      data-toast-pane={paneStack ? '' : undefined}
       className={
         live === 'settings'
           ? 'fixed bottom-4 z-[9999] flex flex-col items-end gap-2 pointer-events-auto'

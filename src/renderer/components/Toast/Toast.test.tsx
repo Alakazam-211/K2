@@ -8,7 +8,7 @@ import { act, cleanup, render, screen } from '@testing-library/react'
 import { useSettingsStore } from '@/stores/settings'
 import { usePageViewStore, type AppPage } from '@/stores/page-view'
 import { useToastStore } from '@/stores/toast'
-import Toast from './Toast'
+import Toast, { TOAST_TEXT } from './Toast'
 
 function stack(): HTMLElement {
   const el = document.querySelector('[data-toast-stack]')
@@ -81,6 +81,33 @@ describe('Toast stack placement', () => {
     expectTopRightOf(host)
     expect(host.contains(stack())).toBe(true)
     expect(screen.getByText('Saved')).toBeTruthy()
+  })
+
+  it('in a pane, the stack spans it and a toast wraps in the app’s words, never the terminal’s no-wrap monospace', () => {
+    render(
+      <>
+        <div data-terminal-container="" data-testid="grid" style={{ whiteSpace: 'pre', fontFamily: 'monospace' }} />
+        <Toast />
+      </>,
+    )
+    show('Answer what Antigravity asks in the terminal on the left. Your agent starts once you have.')
+    expect(stack().style.left).toBe('12px')
+    expect(stack().hasAttribute('data-toast-pane')).toBe(true)
+    const box = document.querySelector('[data-toast-item] > div') as HTMLElement
+    for (const c of TOAST_TEXT.split(' ')) expect(box.className).toContain(c)
+  })
+
+  it('not in a pane (Projects): the stack keeps to its corner, with no pane width rule', () => {
+    usePageViewStore.setState({ page: 'projects' })
+    render(
+      <>
+        <div data-toast-host="projects" data-testid="page-host" />
+        <Toast />
+      </>,
+    )
+    show('Removed Notes from Spring launch.')
+    expect(stack().hasAttribute('data-toast-pane')).toBe(false)
+    expect(stack().style.left).toBe('')
   })
 
   it('prefers the on-screen grid over the session body and a pane wrapper', () => {

@@ -46,7 +46,7 @@ export type SquircleEngine = 'native' | 'fallback' | 'none'
 export type SquircleMode = 'native' | 'fallback' | 'off'
 
 function supports(condition: string): boolean {
-  if (typeof CSS === 'undefined' || CSS === null || typeof CSS.supports !== 'function') return false
+  if (typeof CSS === 'undefined' || typeof CSS.supports !== 'function') return false
   try {
     return CSS.supports(condition)
   } catch {

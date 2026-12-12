@@ -56,7 +56,7 @@ html[data-style="terminal"] .ed-tab .ed-fmt[data-docked] { background: var(--col
 html[data-style="terminal"] .ed-tab .ed-slash { background: var(--color-bg); border-color: var(--color-border-strong); }
 .ed-tab .ed-slash-head { flex: none; margin: 0; padding: 4px 8px 6px; font-size: 11.5px; color: var(--color-text-secondary); white-space: nowrap; }
 .ed-tab .ed-slash-list { min-height: 0; overflow-y: auto; scrollbar-width: thin; }
-.ed-tab .ed-slash-opt { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: calc(var(--radius-box) - 6px); color: var(--color-text-primary); cursor: pointer; }
+.ed-tab .ed-slash-opt { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: calc(var(--radius-menu) - 6px); color: var(--color-text-primary); cursor: pointer; }
 html[data-style="terminal"] .ed-tab .ed-slash-opt { border-radius: 0; }
 .ed-tab .ed-slash-opt:hover, .ed-tab .ed-slash-on { background: var(--color-row-hover); }
 .ed-tab .ed-slash-on { box-shadow: inset 3px 0 0 var(--color-accent-text); }

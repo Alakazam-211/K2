@@ -288,7 +288,7 @@ describe('fully round shapes', () => {
       'src/renderer/lib/file-drag.ts': ['[style*="var(--radius-base) * 0.25"]'],
       'src/renderer/components/Editor/tools/toolsCss.ts': ['.ed-slash-opt'],
     }
-    const readers = files.filter(([, t]) => /[rR]adius[^;\n]*var\(--radius-base\)|rounded-\[calc\(var\(--radius-base\)|border-radius:\s*calc\(var\(--radius-box\) - [2-9]px\)/.test(t.replace(/\/\*[\s\S]*?\*\//g, ' '))).map(([p]) => p)
+    const readers = files.filter(([, t]) => /[rR]adius[^;\n]*var\(--radius-base\)|rounded-\[calc\(var\(--radius-base\)|border-radius:\s*calc\(var\(--radius-(?:box|menu)\) - [2-9]px\)/.test(t.replace(/\/\*[\s\S]*?\*\//g, ' '))).map(([p]) => p)
     expect(readers.sort()).toEqual(Object.keys(COVERED).sort())
     for (const names of Object.values(COVERED)) for (const n of names) expect([n, css.includes(n)]).toEqual([n, true])
   })

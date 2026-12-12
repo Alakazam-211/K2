@@ -139,9 +139,10 @@ html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-k2
   --k2-menu-row-radius: max(0px, calc(var(--radius-menu) - var(--inset-menu) * var(--corner-match)));
 }
 
-/* The slash menu's rows in the text editor, 6px in from its edge. */
+/* The slash menu's rows in the text editor, 6px in from its edge: parallel to
+   the menu, as every menu's are. */
 html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] .ed-slash-opt:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) {
-  border-radius: calc(var(--radius-box) - 6px * var(--corner-match));
+  border-radius: calc(var(--radius-menu) - 6px * var(--corner-match));
 }
 /* A radius plus a few pixels: the Thread's message box, 4px over the Thread's
    own corner, and the ear on its top edge, 2px over. */

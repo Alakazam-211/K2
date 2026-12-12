@@ -373,6 +373,15 @@ describe('continuous corners only where the engine draws them', () => {
     expect(dots).not.toMatch(/avatar|picture|presence|k2-switch|k2-segment|k2-checkbox|k2-radio|data-page-tab/)
   })
 
+  it("guard: the text editor's slash menu is a menu, and its rows run parallel to it on every engine", () => {
+    expect(read('src/renderer/components/Editor/tools/SlashMenu.tsx')).toContain("floatMaterial('menu', 'frost')")
+    const tools = read('src/renderer/components/Editor/tools/toolsCss.ts')
+    expect(tools).toMatch(/\.ed-slash \{[^}]*padding: 6px;/)
+    // The menu's corner less the menu's padding, not a container's.
+    expect(tools).toMatch(/\.ed-slash-opt \{[^}]*border-radius: calc\(var\(--radius-menu\) - 6px\);/)
+    expect(strip(read('src/renderer/corners-squircle-match.css'))).toMatch(/\.ed-slash-opt:not\([^{]*\{\s*border-radius: calc\(var\(--radius-menu\) - 6px \* var\(--corner-match\)\);/)
+  })
+
   it('guard: menus and small popovers take --radius-menu, and their rows stay concentric', () => {
     const menu = blockRules.find((r) => r.selector.includes('[data-k2-menu]') && /border-radius:\s*var\(--radius-menu\)/.test(r.body))
     expect(menu).toBeDefined()

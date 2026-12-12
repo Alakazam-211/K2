@@ -2743,6 +2743,15 @@ k2dry_step 7 "Notarize + staple the DMG"
 _rt_step 7 "Notarize + staple the DMG"
 echo ""
 echo "Step 7: Notarizing DMG..."
+DMG_ARM_NOTARY_ID=""
+if [ "${K2RN_MAC_X64:-0}" = 1 ]; then
+    # Rank #6: submit ARM DMG no-wait so its Apple notary wait overlaps Step 7.2
+    # (Intel leg); wait + staple right after Step 7.2 and before Step 7.5 VM smoke.
+    _rt_start 7:dmg-submit "Submit ARM DMG for notarization (collected before VM smoke)"
+    DMG_ARM_NOTARY_ID="$(k2_notary_submit_nowait "target/release/bundle/dmg/${K2RN_DMG}")" || exit 1
+    _rt_end 7:dmg-submit
+    echo "  ARM DMG submitted for notarization (${DMG_ARM_NOTARY_ID}); waiting + stapling before Step 7.5 VM smoke."
+else
 _rt_start 7:dmg-notarize "Apple notarization of the DMG (submit + wait)"
 xcrun notarytool submit "target/release/bundle/dmg/${K2RN_DMG}" \
     "${NOTARY_AUTH[@]}" --wait
@@ -2751,6 +2760,7 @@ _rt_start 7:dmg-staple "Staple the DMG"
 staple_with_retry "target/release/bundle/dmg/${K2RN_DMG}"
 _rt_end 7:dmg-staple
 echo "  DMG notarized and stapled."
+fi
 k2_standalone_poll_started || exit 1
 
 # ── Step 7.2: the Intel Mac's app (0.47.0) ──
@@ -2765,6 +2775,7 @@ k2_standalone_poll_started || exit 1
 # Brand k2 has no Intel app (K2RN_MAC_X64=0): nothing here runs.
 NODE_X64_NOTARY_ID=""
 NODE_X64_NOTARY_COPY=""
+DMG_X64_NOTARY_ID=""
 if [ "${K2RN_MAC_X64:-0}" = 1 ]; then
 k2dry_step 7.2 "The Intel Mac's app (x86_64): build, sign, notarize, update bundle, DMG, daemon"
 _rt_step 7.2 "The Intel Mac's app (x86_64)"
@@ -2783,6 +2794,14 @@ K2_STANDALONE_RC=""
 k2_intel_app_leg "$SIGNING_IDENTITY" "$ENTITLEMENTS" "$DAEMON_ENTITLEMENTS" "$PROJECT_DIR/target/release/daemon-dist" "${NOTARY_AUTH[@]}" || exit 1
 K2_STANDALONE_RC="$_k2_arm_standalone_rc"
 unset _k2_arm_standalone_rc
+fi
+if [ -n "${DMG_ARM_NOTARY_ID:-}" ]; then
+    _rt_start 7:dmg-wait "Collect ARM DMG notarization + staple"
+    k2_notary_wait_accepted "$DMG_ARM_NOTARY_ID" "ARM DMG" || exit 1
+    _arm_dmg_path="target/release/bundle/dmg/${K2RN_DMG}"
+    staple_with_retry "$_arm_dmg_path"
+    _rt_end 7:dmg-wait
+    echo "  ARM DMG notarized and stapled."
 fi
 else
     # A resumed run: the first run ran gates, bumped, built, signed and notarized.
@@ -2827,6 +2846,16 @@ fi # SKIP_SMOKE
 k2dry_step 7.9c "K2 Compute Linux builds: wait, fetch, verify"
 _rt_step 7.9c "K2 Compute Linux builds: wait, fetch, verify"
 k2_shadow_collect
+
+# Rank #6: collect Intel DMG notarization submitted no-wait in Step 7.2
+# (overlapped with Intel standalone daemon finish, Step 7.5 VM smoke, and Step 7.9c).
+if [ -n "${DMG_X64_NOTARY_ID:-}" ]; then
+    _rt_start 7.2:dmg-wait "Collect Intel DMG notarization + staple"
+    k2_notary_wait_accepted "$DMG_X64_NOTARY_ID" "Intel DMG" || exit 1
+    staple_with_retry "$(k2_intel_out)/bundle/dmg/${K2RN_DMG_X64}"
+    _rt_end 7.2:dmg-wait
+    echo "  Intel DMG notarized and stapled."
+fi
 
 # ── Step 8.5: Collect standalone macOS daemon + stage Compute Linux files (unsigned) ──
 # S1 (sign last): collect every unsigned artifact and run all verification

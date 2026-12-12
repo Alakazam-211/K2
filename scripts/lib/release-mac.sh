@@ -260,6 +260,7 @@ k2_intel_app_leg() {
     x64_stage="$PROJECT_DIR/$out/standalone-daemon"
     NODE_X64_NOTARY_ID=""
     NODE_X64_NOTARY_COPY="$PROJECT_DIR/$out/node-notary/k2-node-macos-x86_64"
+    DMG_X64_NOTARY_ID=""
     local ic_job="${K2_INTEL_COMPUTE_JOB:-}"
     if [ -n "$ic_job" ] && declare -F k2_intel_compute_collect >/dev/null 2>&1 \
         && k2_intel_compute_collect "$app"; then
@@ -327,9 +328,8 @@ k2_intel_app_leg() {
     fi
     echo "  The Intel disk image..."
     k2_mac_make_dmg "$app" "$out/bundle/dmg/${K2RN_DMG_X64}" "${K2_BUNDLE_DMG:-$PROJECT_DIR/scripts/lib/dmg/bundle_dmg.sh}" || return 1
-    xcrun notarytool submit "$out/bundle/dmg/${K2RN_DMG_X64}" "$@" --wait || return 1
-    staple_with_retry "$out/bundle/dmg/${K2RN_DMG_X64}" || return 1
-    echo "  Intel DMG notarized and stapled."
+    DMG_X64_NOTARY_ID="$(k2_notary_submit_nowait "$out/bundle/dmg/${K2RN_DMG_X64}")" || return 1
+    echo "  Intel DMG submitted for notarization (${DMG_X64_NOTARY_ID}); waiting + stapling after VM smoke and Linux collect."
     k2_standalone_macos_daemon_poll "$x64_stage" || return 1
     echo "  The Intel standalone daemon (k2-daemon-macos-x86_64)..."
     mkdir -p "$dist" || return 1

@@ -252,28 +252,20 @@ fn first_run_tours_send_first_run_changed_to_that_person_only() {
     assert!(!saw, "nothing changed");
 }
 
-/// `k2 setup`'s line: the open tours not taken, last; none when every
-/// one is taken.
+/// `k2 setup`'s text says nothing about tours: they're the app's, and off
+/// until a person turns them on there.
 #[test]
-fn first_run_setup_text_counts_the_tours_not_taken() {
+fn first_run_setup_text_says_nothing_about_tours() {
     let _env = env(true);
-    let mia = login("mia", Role::Member);
-    let text = |actor: &Actor| {
-        let r = handle_as(false, STATUS_PATH, b"", actor, true);
-        assert_eq!(r.status, "200 OK", "{}", r.body);
-        r.body
-    };
-    assert!(text(&mia).ends_with("\nTours in the app: 2 not taken\n"), "{}", text(&mia));
     make_workspace();
-    assert!(text(&mia).ends_with("\nTours in the app: 3 not taken\n"), "{}", text(&mia));
-    for t in ["tour_app", "tour_workspace", "tour_make_agent"] {
-        ok(post(TOUR_FINISH_PATH, json!({ "tour": t }), &mia));
+    let mia = login("mia", Role::Member);
+    for who in [&mia, &Actor::owner_token()] {
+        let r = handle_as(false, STATUS_PATH, b"", who, true);
+        assert_eq!(r.status, "200 OK", "{}", r.body);
+        assert!(!r.body.to_lowercase().contains("tour"), "{}: {}", who.login, r.body);
+        assert!(status_for(who)["tours"].as_array().expect("tours").iter().any(|t| t["available"] == json!(true)), "though tours are open");
     }
-    assert!(!text(&mia).contains("Tours in the app"), "{}", text(&mia));
     let r = handle_as(true, TOUR_PATH, br#"{"tour": "tour_app", "step": 1}"#, &mia, true);
     assert_eq!(r.content_type, "text/plain; charset=utf-8");
-    k2_core::app_settings::update(json!({ "setupChecklist": false })).expect("off");
-    let owner = text(&Actor::owner_token());
-    assert!(!owner.contains("Tours in the app"), "the list off: no line: {owner}");
-    assert!(status_for(&Actor::owner_token())["tours"].as_array().expect("tours").iter().any(|t| t["available"] == json!(true)), "though tours are open");
+    assert!(!r.body.to_lowercase().contains("tours in the app"), "{}", r.body);
 }

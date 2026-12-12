@@ -651,10 +651,7 @@ fn an_older_daemon_s_json() {
         ("not JSON after all", "{not json".to_string(), 1),
         ("leading spaces", format!("\n  {STATUS}"), 0),
         ("unicode", r#"{"enabled":true,"rows":[{"id":"café →","state":"todo","note":"x"}],"kessel":{"name":"Ké","path":"/é"}}"#.to_string(), 0),
-        ("tours not taken", r#"{"enabled":true,"rows":[],"offer":"meet_kessel","tours":[{"id":"tour_app","available":true,"finished":false},{"available":true,"finished":true},{"available":0},{"available":"yes"}]}"#.to_string(), 0),
-        ("every tour taken", r#"{"enabled":true,"rows":[],"tours":[{"id":"tour_app","available":true,"finished":true}]}"#.to_string(), 0),
-        ("tours empty", r#"{"enabled":true,"rows":[],"tours":{}}"#.to_string(), 0),
-        ("tours with the list off", r#"{"enabled":false,"rows":[],"tours":[{"id":"tour_app","available":true,"finished":false}]}"#.to_string(), 0),
+        ("tours, never printed", r#"{"enabled":true,"rows":[],"offer":"meet_kessel","tours":[{"id":"tour_app","available":true,"finished":false},{"available":true,"finished":true},{"available":0},{"available":"yes"}]}"#.to_string(), 0),
     ];
     let mut v = Vec::new();
     for (name, body, code) in bodies {
@@ -691,9 +688,6 @@ fn an_older_daemon_s_json() {
             r#"{"rows":[{"id":"x","note":[1]}]}"#,
         ),
         ("kessel a list", r#"{"rows":[],"kessel":[1]}"#),
-        ("tours a number", r#"{"rows":[],"tours":5}"#),
-        ("a tour that is a string", r#"{"rows":[],"tours":["tour_app"]}"#),
-        ("tours an object", r#"{"rows":[],"tours":{"a":1}}"#),
     ];
     for (name, body) in raises {
         let name: &'static str = Box::leak(format!("older daemon raises: {name}").into_boxed_str());

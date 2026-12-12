@@ -162,33 +162,16 @@ fn tour(id: &'static str, available: bool, finished: bool) -> crate::first_run::
     crate::first_run::Tour { id, available, step: 0, finished, started_at: None, stopped_at: None }
 }
 
-/// The guided tours: one line, last, counting the tours this person may
-/// take and hasn't; none when every one is taken or none is open.
+/// The guided tours are the app's, and off until a person turns them on
+/// there: the text never mentions them, taken or not.
 #[test]
-fn first_run_text_tours_line_counts_the_open_tours_not_taken() {
+fn first_run_text_says_nothing_about_the_tours() {
     let mut s = status(vec![row("llm_sign_in", State::Done, Some("llm_sign_in"), None)]);
-    s.tours = vec![tour("tour_app", true, false), tour("tour_workspace", false, false), tour("tour_make_agent", true, false)];
-    assert_eq!(render_text(&s), "Setup: 1 of 1 done\n  [x] Sign in to an AI tool\nTours in the app: 2 not taken\n");
-    // The setup list off: no line, so that server prints what it did.
-    s.enabled = false;
-    assert_eq!(
-        render_text(&s),
-        "Setup: 1 of 1 done\n  [x] Sign in to an AI tool\nThe app does not show setup lists on this server yet.\n"
-    );
-    s.enabled = true;
     s.kessel = kessel(true, false);
-    assert_eq!(
-        render_text(&s),
-        ours("Setup: 1 of 1 done\n  [x] Sign in to an AI tool\nNext: meet Kessel, the agent that runs K2: k2 setup kessel\nTours in the app: 2 not taken\n")
-    );
-    s.kessel = None;
-    s.tours[0].finished = true;
-    s.tours[1] = tour("tour_workspace", false, true);
-    assert_eq!(render_text(&s), "Setup: 1 of 1 done\n  [x] Sign in to an AI tool\nTours in the app: 1 not taken\n");
-    s.tours[2].finished = true;
-    assert_eq!(render_text(&s), "Setup: 1 of 1 done\n  [x] Sign in to an AI tool\n", "every open tour taken");
-    s.tours = crate::first_run::TOUR_IDS.iter().map(|&id| tour(id, false, false)).collect();
-    assert_eq!(render_text(&s), "Setup: 1 of 1 done\n  [x] Sign in to an AI tool\n", "none open");
+    let without = render_text(&s);
+    s.tours = vec![tour("tour_app", true, false), tour("tour_workspace", false, false), tour("tour_make_agent", true, true)];
+    assert_eq!(render_text(&s), without);
+    assert!(!without.to_lowercase().contains("tour"), "{without}");
 }
 
 #[test]

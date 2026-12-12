@@ -970,7 +970,6 @@ pub const PY_DONE: u32 = 61;
 pub const PY_LINE: u32 = 65;
 pub const PY_NOTE: u32 = 66;
 pub const PY_KESSEL: u32 = 83;
-pub const PY_TOURS: u32 = 87;
 
 /// `_setup_render_json_py <sub> 0` on `body`: the list from a daemon
 /// before `?format=text`, as the shell's Python prints it. A body that is
@@ -1181,11 +1180,6 @@ const LABELS: [(&str, &str); 7] = [
     ("phone", "Connect your phone"),
     ("own_sign_in", "Make your own sign-in"),
 ];
-
-/// The guided tours' line, around the count of tours not taken (the
-/// daemon's `first_run_text::TOURS_LEFT`).
-pub const TOURS_LEFT: &str = "Tours in the app: ";
-pub const TOURS_LEFT_TAIL: &str = " not taken";
 
 /// The notes the Python knows, in the shell's words (Kessel: printed as
 /// [`agent_in_brand`] says).
@@ -1434,23 +1428,6 @@ impl Py {
         }
         if is_str(dget(d, "offer"), "meet_kessel") {
             self.print(&meet_kessel());
-        }
-        // `sum(1 for t in tours if t.get("available") and not t.get("finished"))`.
-        let tours = or(dget(d, "tours"), &empty_list);
-        let mut left = 0;
-        for t in &py_iter(tours, PY_TOURS)? {
-            let available = py_get(t, "available", PY_TOURS).map_err(|e| in_genexpr(PY_TOURS, e))?;
-            if !available.is_some_and(py::truthy) {
-                continue;
-            }
-            let finished = py_get(t, "finished", PY_TOURS).map_err(|e| in_genexpr(PY_TOURS, e))?;
-            if !finished.is_some_and(py::truthy) {
-                left += 1;
-            }
-        }
-        // `if left and d.get("enabled"):` (the list off: no line).
-        if left > 0 && dget(d, "enabled").is_some_and(py::truthy) {
-            self.print(&format!("{TOURS_LEFT}{left}{TOURS_LEFT_TAIL}"));
         }
         Ok(Exit::Ok)
     }

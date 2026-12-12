@@ -29,8 +29,7 @@
 //! workspace: until then it is 400 `tour_not_available`, though one the
 //! person started can still be stopped and finished. Each sends
 //! `first_run_changed` to that person only. Agents can't start or finish
-//! a tour (the passport denylist), and `k2 setup` only counts them, while
-//! the setup list is on.
+//! a tour (the passport denylist), and `k2 setup` says nothing about them.
 //!
 //! **Settings → Getting started** (plan-getting-started-settings-v1). The
 //! status also carries `kesselFirstRun` and `kesselSeat` whatever the switch.

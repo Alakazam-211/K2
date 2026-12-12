@@ -61,7 +61,8 @@ function selectorsOf(sel: string): string[] {
 }
 const decls = (body: string): Map<string, string> => new Map(body.split(';').map((d) => d.split(/:(.*)/s)).filter((d) => d.length > 1).map(([k, v]) => [k.trim(), v.trim()]))
 const generatedBlock = (selector: string): Map<string, string> => decls(rulesOf(generated).find((r) => r.selector === selector)?.body ?? '')
-const matchRules = rulesOf(css.replace(/@supports[^{]*\{/g, ''))
+// A declared property is no rule: it draws nothing.
+const matchRules = rulesOf(css.replace(/@supports[^{]*\{/g, '')).filter((r) => !r.selector.startsWith('@property'))
 
 /** A px value, with nested calc(), var() and min(). */
 function px(expr: string, vars: Map<string, string>, depth = 0): number {
@@ -179,7 +180,7 @@ describe('where it applies', () => {
       for (const p of decls(r.body).keys()) {
         // A segmented track holds no text: it takes its segments' size so 1lh is their line.
         if (p === 'font-size' && /\.k2-segmented:not\(/.test(r.selector)) continue
-        expect([r.selector.slice(0, 120), p, /^(border-radius|border-bottom-(?:left|right)-radius|--k2-match-h|--k2-menu-row-radius|--k2-body-r|--zen-drawer-radius)$/.test(p)]).toEqual([r.selector.slice(0, 120), p, true])
+        expect([r.selector.slice(0, 120), p, /^(border-radius|border-bottom-(?:left|right)-radius|--k2-match-h|--k2-menu-row-radius|--k2-body-r|--zen-drawer-radius|--k2-join-radius)$/.test(p)]).toEqual([r.selector.slice(0, 120), p, true])
       }
     }
   })

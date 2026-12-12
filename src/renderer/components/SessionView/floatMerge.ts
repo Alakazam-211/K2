@@ -35,18 +35,23 @@ export const MERGE_MAX_SCALE = 4
 
 /** An axis-aligned box. */
 export type Box = { x0: number; y0: number; x1: number; y1: number }
-/** A rounded box: centre, half size, corner radius. */
-export type GlassShape = { cx: number; cy: number; hx: number; hy: number; r: number }
+/** A rounded box: centre, half size, corner radius. `join`: the rounder corner
+ *  (a larger radius) an end takes where it flows into another piece, where its
+ *  own is fuller than the one the joins were tuned on. */
+export type GlassShape = { cx: number; cy: number; hx: number; hy: number; r: number; join?: number }
 
 const w = (b: Box): number => b.x1 - b.x0
 const h = (b: Box): number => b.y1 - b.y0
 
 /** A rounded box from a box and its corner radius (a pill's 9999px is half
- *  its short side). */
-export function shapeFromBox(b: Box, radius: number): GlassShape {
+ *  its short side). `joinRadius`: the rounder corner of an end that
+ *  flows into another piece, if it has one. */
+export function shapeFromBox(b: Box, radius: number, joinRadius = 0): GlassShape {
   const hx = w(b) / 2
   const hy = h(b) / 2
-  return { cx: b.x0 + hx, cy: b.y0 + hy, hx, hy, r: Math.max(0, Math.min(radius, hx, hy)) }
+  const fit = (r: number): number => Math.max(0, Math.min(r, hx, hy))
+  const s = { cx: b.x0 + hx, cy: b.y0 + hy, hx, hy, r: fit(radius) }
+  return fit(joinRadius) > s.r ? { ...s, join: fit(joinRadius) } : s
 }
 
 /** Signed distance to a rounded box (negative inside). */
@@ -80,10 +85,82 @@ export function sminDepth(a: number, b: number, k: number, depth: number): numbe
  *  others; the others meet with a plain min. `depth`: the neck's own depth
  *  (sminDepth); smin's when left out. */
 export function mergedDistance(x: number, y: number, others: GlassShape[], plate: GlassShape | null, k = MERGE_K, depth?: number): number {
-  let d = Infinity
-  for (const s of others) d = Math.min(d, sdBox(x, y, s))
-  if (!plate) return d
-  return depth === undefined ? smin(sdBox(x, y, plate), d, k) : sminDepth(sdBox(x, y, plate), d, k, depth)
+  return mergedField(others, plate, k, depth)(x, y)
+}
+
+const ease = (t: number): number => {
+  const u = Math.max(0, Math.min(1, t))
+  return u * u * (3 - 2 * u)
+}
+/** How deep, px, pieces overlap when they melt wholly by their own corners. */
+const MELT_DEPTH = 3
+
+/** A piece as the layer draws it: how round each corner is, 0 (its own) to 1
+ *  (its `join` corner): top left, top right, bottom right, bottom left. */
+type Ends = { s: GlassShape; round: GlassShape; w: [number, number, number, number] }
+
+/**
+ * mergedDistance for many points.
+ *
+ * The joins were tuned by eye between round ends, so where two pieces flow
+ * into each other the ends that face are round, whatever the pieces' corners:
+ * neck and shoulders are then the one curve they were. Only a free end shows a
+ * fuller corner (`join` is the round one). Pieces that overlap melt by their
+ * own corners, the less the squarer they are: a melt between square corners
+ * would swell past the edge. Each of these turns into the next over a px or three of
+ * distance, so nothing jumps as a piece comes, goes or grows.
+ */
+export function mergedField(others: GlassShape[], plate: GlassShape | null, k = MERGE_K, depth?: number): (x: number, y: number) => number {
+  const join = (a: number, b: number): number => (depth === undefined ? smin(a, b, k) : sminDepth(a, b, k, depth))
+  const ends = (s: GlassShape): Ends => ({ s, round: s.join === undefined ? s : { ...s, r: s.join }, w: [0, 0, 0, 0] })
+  const pieces = others.map(ends)
+  const base = plate && ends(plate)
+  const fuller = (e: Ends): boolean => e.s.join !== undefined
+  // How much of each pair's join there is: all of it, but for pieces with a
+  // fuller corner that lie too far apart for their round ends to meet.
+  const joins = pieces.map((q) => {
+    if (!base || !(fuller(base) || fuller(q))) return 1
+    const x = Math.abs(q.s.cx - base.s.cx) - q.s.hx - base.s.hx
+    const y = Math.abs(q.s.cy - base.s.cy) - q.s.hy - base.s.hy
+    const over = ease(-Math.max(x, y) / MELT_DEPTH)
+    const meet = ease(1 + (depth ?? k / 4) - gapBetween(base.round, q.round) / 2) * (1 - over)
+    // The side of each that faces the other.
+    for (const [e, o] of [[base, q], [q, base]] as const) {
+      const side = x >= y ? (o.s.cx < e.s.cx ? [0, 3] : [1, 2]) : o.s.cy < e.s.cy ? [0, 1] : [2, 3]
+      for (const c of side) e.w[c] = Math.max(e.w[c], meet)
+    }
+    const square = Math.min(...[base, q].map((e) => e.s.r / (0.4 * Math.min(e.s.hx, e.s.hy))))
+    return Math.max(over * ease(square), meet)
+  })
+  const dist = (x: number, y: number, e: Ends): number => {
+    if (!fuller(e)) return sdBox(x, y, e.s)
+    const w = e.w[x < e.s.cx ? (y < e.s.cy ? 0 : 3) : y < e.s.cy ? 1 : 2]
+    if (w === 1) return sdBox(x, y, e.round)
+    const own = sdBox(x, y, e.s)
+    return w === 0 ? own : own + w * (sdBox(x, y, e.round) - own)
+  }
+  const whole = pieces.filter((_, i) => joins[i] === 1)
+  const partly = pieces.flatMap((q, i) => (joins[i] === 1 ? [] : [{ q, much: joins[i] }]))
+  return (x, y) => {
+    let d = Infinity
+    for (const q of whole) d = Math.min(d, dist(x, y, q))
+    if (!base) return d
+    const p = dist(x, y, base)
+    let out = whole.length > 0 ? join(p, d) : p
+    for (const { q, much } of partly) {
+      const own = dist(x, y, q)
+      const apart = Math.min(p, own)
+      out = Math.min(out, much === 0 ? apart : apart + much * (join(p, own) - apart))
+    }
+    return out
+  }
+}
+
+/** The gap between two rounded boxes' outlines (below 0 where they overlap). */
+function gapBetween(p: GlassShape, q: GlassShape): number {
+  const x = Math.max(0, Math.abs(p.cx - q.cx) - (p.hx - p.r) - (q.hx - q.r))
+  const y = Math.max(0, Math.abs(p.cy - q.cy) - (p.hy - p.r) - (q.hy - q.r))
+  return Math.hypot(x, y) - p.r - q.r
 }
 
 /** The gap between two boxes (0 when they touch or overlap). */
@@ -177,7 +254,7 @@ export function renderMergeMasks(o: Omit<MergeMaskInput, 'plate'> & { plate: Gla
   }
   const imgs = ctxs.map((c) => c.createImageData(cw, ch))
   const [fd, ed, sd, hd] = imgs.map((i) => i.data)
-  const dist = (x: number, y: number): number => mergedDistance(x, y, others, plate, k, o.depth)
+  const dist = mergedField(others, plate, k, o.depth)
   // Coverage of a device pixel whose centre is `d` CSS px outside the edge.
   const cov = (d: number): number => Math.max(0, Math.min(1, 0.5 - d * scale))
   // The shadow: a Gaussian falloff (logistic approximation) of the outline
@@ -432,14 +509,15 @@ export function renderLeaveFill(o: { width: number; height: number; scale: numbe
   if (!ctx) return null
   const img = ctx.createImageData(cw, ch)
   const cov = (d: number): number => Math.max(0, Math.min(1, 0.5 - d * scale))
-  const at = (m: MergeOutline, x: number, y: number): number => mergedDistance(x, y, m.others, m.plate, m.k, m.depth)
+  const keep = mergedField(o.keep.others, o.keep.plate, o.keep.k, o.keep.depth)
+  const gone = mergedField(o.cut.others, o.cut.plate, o.cut.k, o.cut.depth)
   for (let j = 0; j < ch; j++) {
     const y = (j + 0.5) / scale
     for (let i = 0; i < cw; i++) {
       const x = (i + 0.5) / scale
-      const a = cov(at(o.keep, x, y))
+      const a = cov(keep(x, y))
       if (a <= 0) continue
-      img.data[(j * cw + i) * 4 + 3] = a * (1 - cov(at(o.cut, x, y))) * 255
+      img.data[(j * cw + i) * 4 + 3] = a * (1 - cov(gone(x, y))) * 255
     }
   }
   ctx.putImageData(img, 0, 0)

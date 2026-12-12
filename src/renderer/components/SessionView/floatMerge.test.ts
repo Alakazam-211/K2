@@ -1,7 +1,8 @@
 // Thread view's merged objects: the phone's liquid glass (Glass) and the
 // joined bar (Terminal). The distance they merge at, which pieces take
 // part, and the shapes they make.
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { MATCH } from '@shared/shape-calc.mjs'
 import {
   MERGE_K,
   MERGE_SETTLE_MS,
@@ -10,14 +11,18 @@ import {
   joinBar,
   mergeNeighbours,
   mergedDistance,
+  mergedField,
+  renderMergeMasks,
   sdBox,
   shapeFromBox,
   smin,
+  sminDepth,
   unionLoops,
   unionPath,
   type Box,
   type GlassShape,
 } from './floatMerge'
+import { barNeckDepth } from '@/components/TopBar/top-bar-merge'
 
 const circle = (cx: number, cy: number, r: number): GlassShape => ({ cx, cy, hx: r, hy: r, r })
 const box = (x0: number, y0: number, x1: number, y1: number): Box => ({ x0, y0, x1, y1 })
@@ -74,6 +79,155 @@ describe('Glass: the phone’s SDF (src/zen/glassMerge.ts)', () => {
   it('a shape’s radius comes from its corners: a pill’s 9999px is half its height', () => {
     expect(shapeFromBox(box(10, 20, 110, 51), 9999)).toEqual({ cx: 60, cy: 35.5, hx: 50, hy: 15.5, r: 15.5 })
     expect(shapeFromBox(box(0, 0, 40, 40), 6).r).toBe(6)
+  })
+})
+
+describe('Glass: joins between matched corners', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  type Pixels = Uint8ClampedArray
+  let drawn: Pixels[] = []
+  beforeEach(() => {
+    vi.stubGlobal('document', {
+      createElement: () => ({
+        getContext: () => ({
+          createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+          putImageData: (i: { data: Pixels }) => drawn.push(i.data),
+        }),
+        toDataURL: () => '',
+      }),
+    })
+  })
+  const LAYERS = ['fill', 'edge', 'sheen', 'shadow'] as const
+  type Draw = { width: number } & Record<(typeof LAYERS)[number], Pixels>
+  const draw = (plate: GlassShape, other: GlassShape, o: { width: number; height: number; scale: number; k: number; depth?: number; edge: number; shadow: { blur: number; y: number } | null }): Draw => {
+    drawn = []
+    renderMergeMasks({ plate, others: [other], ...o })
+    return { width: Math.round(o.width * o.scale), fill: drawn[0], edge: drawn[1], sheen: drawn[2], shadow: drawn[3] }
+  }
+  // Two pieces side by side, as the app draws them: 0.47.4's round ones, and
+  // matched ones with a round joining end. The bar is 12px apart by its token,
+  // a fraction off it at a zoom; the header's one line 4 to 8px, 24 to 31 high.
+  const PAD = 20
+  const W = 60
+  const pair = (gap: number, height: number, own: number | null): [GlassShape, GlassShape] =>
+    [box(PAD, PAD, PAD + W, PAD + height), box(PAD + W + gap, PAD, PAD + 2 * W + gap, PAD + height)].map((b) => (own === null ? shapeFromBox(b, 999) : shapeFromBox(b, own, 999))) as [GlassShape, GlassShape]
+  const CORNERS = [0, 8, 16, 28]
+  const matched = (corners: number, height: number): number => MATCH * Math.min(corners, height / 2)
+  const JOINS = [
+    ...[12, 11.75, 12.25, 12.5].flatMap((gap) => [24, 31, 32, 37.25].map((height) => ({ gap, height, k: 30, depth: barNeckDepth(30, gap, 0.73) as number | undefined }))),
+    ...[4, 5.75, 6, 6.25, 8].flatMap((gap) => [24, 29, 31].map((height) => ({ gap, height, k: MERGE_K, depth: undefined as number | undefined }))),
+  ]
+
+  it('guard: from the middle of one piece to the middle of the next, every pixel is 0.47.4’s, at every Corners', () => {
+    for (const { gap, height, k, depth } of JOINS) {
+      for (const [edge, shadow] of [[0.5, null], [1, { blur: 10, y: 3 }]] as const) {
+        // 1x and 2x screens at 100% and 110%, and 2x at 90% (never below 1x).
+        for (const scale of [1, 1.1, 1.8, 2, 2.2]) {
+          const o = { width: 2 * (PAD + W) + gap, height: height + 2 * PAD, scale, k, depth, edge, shadow }
+          const was = draw(...pair(gap, height, null), o)
+          for (const corners of CORNERS) {
+            const now = draw(...pair(gap, height, matched(corners, height)), o)
+            let off = 0
+            let ends = 0
+            for (const layer of LAYERS) {
+              for (let i = 3; i < was[layer].length; i += 4) {
+                const x = ((((i - 3) / 4) % was.width) + 0.5) / scale
+                const by = Math.abs(was[layer][i] - now[layer][i])
+                if (x > PAD + W / 2 && x < PAD + W * 1.5 + gap) off = Math.max(off, by)
+                else ends = Math.max(ends, by)
+              }
+            }
+            // The free ends are the piece's own, so there is a difference to miss.
+            expect([gap, height, scale, corners, off, ends > 40]).toEqual([gap, height, scale, corners, 0, true])
+          }
+        }
+      }
+    }
+  }, 120_000)
+
+  it('guard: each slope of a join turns back once, from the straight side to the middle, and nothing swells past the side', () => {
+    for (const { gap, height, k, depth } of JOINS) {
+      for (const corners of CORNERS) {
+        const [plate, other] = pair(gap, height, matched(corners, height))
+        const [a, b] = pair(gap, height, null)
+        const middle = PAD + height / 2
+        const top = (x: number, field = mergedField([other], plate, k, depth)): number => {
+          let [lo, hi] = [0, height / 2 + 4]
+          if (field(x, middle) > 0) return 0
+          for (let i = 0; i < 40; i++) {
+            const mid = (lo + hi) / 2
+            if (field(x, middle - mid) <= 0) lo = mid
+            else hi = mid
+          }
+          return lo
+        }
+        const ys = Array.from({ length: 280 }, (_, i) => top(PAD + W / 2 + i / 10)).slice(0, Math.floor((W / 2 + gap / 2) * 10))
+        // 0.47.4 itself swells a hair at 24px high.
+        const was = mergedField([b], a, k, depth)
+        const most = Math.max(height / 2, ...Array.from({ length: 280 }, (_, i) => top(PAD + W / 2 + i / 10, was)))
+        expect([gap, height, corners, Math.max(...ys) <= most + 1e-9]).toEqual([gap, height, corners, true])
+        const way = ys.slice(1).map((y, i) => (Math.atan2(y - ys[i], 0.1) * 180) / Math.PI)
+        let turned = 0
+        let going = 0
+        let far = way[0]
+        for (const a of way) {
+          if (going === 0 && Math.abs(a - far) >= 1.5) [going, far] = [Math.sign(a - far), a]
+          else if ((a - far) * going > 0) far = a
+          else if ((far - a) * going >= 1.5) [turned, going, far] = [turned + 1, -going, a]
+        }
+        expect([gap, height, corners, turned <= 1]).toEqual([gap, height, corners, true])
+      }
+    }
+  })
+
+  it('guard: pieces that overlap melt by their own corners, square ones not at all', () => {
+    const bare = ({ join: _join, ...s }: GlassShape): GlassShape => s
+    for (const corners of [0, 16, 28]) {
+      const plate = shapeFromBox(box(20, 25.5, 130, 60.5), MATCH * 17.5, 999)
+      const other = shapeFromBox(box(90, 0, 121, 31), matched(corners, 31), 999)
+      const field = mergedField([other], plate)
+      const direct = mergedField([bare(other)], bare(plate))
+      for (let x = 0; x < 150; x += 2) for (let y = -8; y < 66; y += 2) {
+        const union = Math.min(sdBox(x, y, plate), sdBox(x, y, other))
+        expect(field(x, y)).toBe(corners === 0 ? union : direct(x, y))
+      }
+    }
+  })
+
+  it('guard: nothing jumps as a piece comes, goes or grows: an end turns from round to its own corner while the gap opens', () => {
+    const own = (b: Box): GlassShape => shapeFromBox(b, (MATCH * (b.y1 - b.y0)) / 2, 999)
+    const near = (fields: ((x: number, y: number) => number)[], x0: number, x1: number): void => {
+      let last: number[] = []
+      fields.forEach((field, n) => {
+        const now: number[] = []
+        for (let x = x0; x < x1; x += 2) for (let y = -4; y < 66; y += 2) now.push(field(x, y))
+        const most = Math.max(0, ...now.map((d, i) => (last.length > 0 && Math.min(Math.abs(d), Math.abs(last[i])) < 2.5 ? Math.abs(d - last[i]) : 0)))
+        // Each step moves an edge 0.25px.
+        expect([n, most < 1 ? 'smooth' : most]).toEqual([n, 'smooth'])
+        last = now
+      })
+    }
+    // Side by side, from touching to 18px apart; and a name growing out under a button.
+    near(Array.from({ length: 73 }, (_, i) => mergedField([own(box(80 + i / 4, 0, 140 + i / 4, 31))], own(box(20, 0, 80, 31)))), 50, 130)
+    near(Array.from({ length: 280 }, (_, i) => mergedField([own(box(90, 0, 121, 31))], own(box(20, 25.5, 60 + i / 4, 60.5)))), 60, 150)
+    // Apart, an end is the piece's own.
+    const [a, b] = [own(box(0, 0, 60, 31)), own(box(72, 0, 132, 31))]
+    const apart = mergedField([b], a)
+    for (let x = 30; x < 100; x += 1) for (let y = -4; y < 36; y += 1) expect(apart(x, y)).toBe(Math.min(sdBox(x, y, a), sdBox(x, y, b)))
+  })
+
+  it('guard: round corners are drawn as they always were', () => {
+    const [a, b] = [box(0, 0, 100, 31), box(106, 2, 137, 33)]
+    expect(shapeFromBox(a, 999, 999)).toEqual(shapeFromBox(a, 999))
+    for (const r of [999, 10, 0]) {
+      const [p, q] = [shapeFromBox(a, 999), shapeFromBox(b, r)]
+      const field = mergedField([q], p)
+      for (let x = -10; x < 145; x += 2.5) for (let y = -8; y < 42; y += 2.5) {
+        expect(field(x, y)).toBe(smin(sdBox(x, y, p), sdBox(x, y, q), MERGE_K))
+        expect(mergedField([q], p, 30, 6.8)(x, y)).toBe(sminDepth(sdBox(x, y, p), sdBox(x, y, q), 30, 6.8))
+        expect(mergedField([p, q], null)(x, y)).toBe(Math.min(sdBox(x, y, p), sdBox(x, y, q)))
+      }
+    }
   })
 })
 

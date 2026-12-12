@@ -29,6 +29,18 @@ const rules: Rule[] = []
 const having = (needle: string): Rule[] => rules.filter((r) => r.selector.includes(needle))
 const bodies = (needle: string): string => having(needle).map((r) => r.body).join(' ; ')
 
+describe('merged glass joins with round ends', () => {
+  it('guard: every piece says its joining end is fully round, at any Corners, and the engines read it', () => {
+    const own = rules.filter((r) => r.body.includes('--k2-join-radius') && !r.selector.startsWith('@property'))
+    expect(own.map((r) => r.body)).toEqual(['--k2-join-radius: 999px;'])
+    for (const piece of ['[data-top-bar-cluster]', 'button[data-nav-picker]', '[data-nav-group]', '[data-nav-people]', '[data-k2-float]']) expect(own[0].selector).toContain(piece)
+    expect(own[0].selector.startsWith('html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] ')).toBe(true)
+    // Not inherited: a control inside a piece has no join. A length: the engines read px.
+    expect(css).toContain('@property --k2-join-radius { syntax: "<length>"; inherits: false; initial-value: 0px; }')
+    expect(read('src/renderer/components/ui/merged-glass-engine.ts')).toContain("px(getComputedStyle(el).getPropertyValue('--k2-join-radius'))")
+  })
+})
+
 describe('one-line controls take the matched corner of their own height', () => {
   it('guard: a one-line field, by its padding class, never more than the field role', () => {
     const input = read('src/renderer/components/ui/Input.tsx')

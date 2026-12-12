@@ -25,6 +25,7 @@ import {
   renderMergeMasks,
   shapeFromBox,
   type Box,
+  type GlassShape,
   type MergeShadow,
 } from '@/components/SessionView/floatMerge'
 
@@ -70,6 +71,14 @@ export const px = (v: string): number => {
 }
 
 export type MergePiece = { el: HTMLElement; box: Box }
+
+/** A piece's corner, px, and the round one of an end that joins another piece
+ *  where that differs (corners-squircle-match.css), or 0: shapeFromBox's radii. */
+export function pieceCorner(el: HTMLElement): [radius: number, join: number] {
+  return [px(getComputedStyle(el).borderTopLeftRadius), px(getComputedStyle(el).getPropertyValue('--k2-join-radius'))]
+}
+/** What <html> changes when the corners do, for an engine's observer. */
+export const CORNER_ATTRS = ['data-squircle', 'data-squircle-ready']
 
 /** What a spec measures: the plate (the piece that melts into its
  *  neighbours with a smooth neck; none: every piece keeps its own outline)
@@ -135,13 +144,15 @@ export function startMergeLayer(root: HTMLElement, spec: MergeSpec): () => void 
     if (!g) return 'none'
     const q = (b: Box): number[] => [b.x0, b.y0, b.x1, b.y1].map((n) => Math.round(n * 4) / 4)
     const html = document.documentElement
+    // Terminal's bar has its own cut; Glass takes each piece's corner.
+    const corner = (p: MergePiece): unknown => (g.look === 'glass' ? pieceCorner(p.el) : null)
     return JSON.stringify([
       g.look,
       html.getAttribute('data-palette'),
       g.z,
       window.devicePixelRatio,
-      g.plate ? q(g.plate.box) : null,
-      g.pieces.map((p) => q(p.box)),
+      g.plate ? [q(g.plate.box), corner(g.plate)] : null,
+      g.pieces.map((p) => [q(p.box), corner(p)]),
     ])
   }
 
@@ -188,7 +199,7 @@ export function startMergeLayer(root: HTMLElement, spec: MergeSpec): () => void 
     const edge = px(cs.getPropertyValue('--k2-merge-edge')) || 0.5
     const blur = px(cs.getPropertyValue('--k2-merge-shadow-blur'))
     const shadow: MergeShadow | null = blur > 0 ? { blur, y: px(cs.getPropertyValue('--k2-merge-shadow-y')) } : null
-    const radius = (el: HTMLElement): number => px(getComputedStyle(el).borderTopLeftRadius)
+    const shape = (p: MergePiece): GlassShape => shapeFromBox(at(p.box), ...pieceCorner(p.el))
     const drawnPieces = near.map((i) => g.pieces[i])
     const all = [...(g.plate ? [g.plate.box] : []), ...drawnPieces.map((p) => p.box)]
     const region = boundsOf(all, maskPad(MERGE_K, shadow))
@@ -197,8 +208,8 @@ export function startMergeLayer(root: HTMLElement, spec: MergeSpec): () => void 
       width: region.x1 - region.x0,
       height: region.y1 - region.y0,
       scale: g.z * (window.devicePixelRatio || 1),
-      plate: g.plate ? shapeFromBox(at(g.plate.box), radius(g.plate.el)) : null,
-      others: drawnPieces.map((p) => shapeFromBox(at(p.box), radius(p.el))),
+      plate: g.plate ? shape(g.plate) : null,
+      others: drawnPieces.map(shape),
       k: MERGE_K,
       edge,
       shadow,
@@ -292,7 +303,7 @@ export function startMergeLayer(root: HTMLElement, spec: MergeSpec): () => void 
   const themeMo = new MutationObserver(schedule)
   themeMo.observe(document.documentElement, {
     attributes: true,
-    attributeFilter: ['data-style', 'data-palette', 'data-frost', 'style'],
+    attributeFilter: ['data-style', 'data-palette', 'data-frost', 'style', ...CORNER_ATTRS],
   })
   schedule()
   return () => {

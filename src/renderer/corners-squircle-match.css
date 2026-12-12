@@ -366,3 +366,12 @@ html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is([dat
   /* The count in a picker and beside a group's name: its line and a pixel above and below. */
   html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is([data-nav-picker] [data-picker-count], [data-group-count]):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc(1lh + 2px); border-radius: calc(var(--corner-match) * var(--k2-match-h) / 2); }
 }
+
+/* ── Where merged glass joins ──────────────────────────────────────────── */
+/* Where glass flows from one piece into the next (the top bar, Thread view's
+   header) the join was tuned by eye between round ends, and it stays as it was:
+   an end that joins is round, at any Corners, and only a free end shows the
+   piece's own corner. The script that draws the glass reads the joining end's
+   radius here (SessionView/floatMerge.ts). */
+@property --k2-join-radius { syntax: "<length>"; inherits: false; initial-value: 0px; }
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is([data-top-bar-cluster], button[data-nav-picker], [data-nav-group], [data-nav-people], [data-k2-float])[data-frost-shape]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-join-radius: 999px; }

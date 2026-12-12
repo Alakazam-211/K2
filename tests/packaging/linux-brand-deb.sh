@@ -104,9 +104,12 @@ dpkg-deb -c "$K5DEB" | awk '{print $6}' | sort > "$WORK/k5.files"
 dpkg-deb --fsys-tarfile "$K5DEB" | tar -xO ./usr/lib/systemd/user/k2-daemon.service > "$WORK/k5.unit"
 grep -qx "Description=K5 daemon — AI workspace orchestration backend" "$WORK/k5.unit" || fail "k5 unit Description"
 grep -qx "ExecStart=/usr/bin/k2-daemon" "$WORK/k5.unit" || fail "k5 unit ExecStart changed"
-diff <(grep -v '^Description=\|^Documentation=' "$WORK/k2.unit") <(grep -v '^Description=\|^Documentation=' "$WORK/k5.unit") >/dev/null \
-    || fail "the k5 unit differs beyond its Description and Documentation: $(diff "$WORK/k2.unit" "$WORK/k5.unit")"
-ok "the same paths and unit name; only the unit's Description and Documentation change"
+grep -v '^Description=\|^Documentation=\|^StandardOutput=\|^StandardError=' "$WORK/k2.unit" > "$WORK/k2.same"
+grep -v '^Description=\|^Documentation=\|^StandardOutput=\|^StandardError=' "$WORK/k5.unit" > "$WORK/k5.same"
+cmp -s "$WORK/k2.same" "$WORK/k5.same" \
+    || fail "the k5 unit differs beyond its Description, Documentation and log files: $(diff "$WORK/k2.unit" "$WORK/k5.unit")"
+! grep -v '^#' "$WORK/k5.unit" | grep -q '/\.k[25]' || fail "the k5 unit names a home: $(grep -n '/\.k[25]' "$WORK/k5.unit")"
+ok "the same paths and unit name; only the unit's Description, Documentation and log files change, and it names no home"
 dpkg-deb --ctrl-tarfile "$K5DEB" | tar -t | sort | tr '\n' ' ' | grep -qx '\./ \./control \./postinst \./postrm ' || fail "k5's control files: $(dpkg-deb --ctrl-tarfile "$K5DEB" | tar -t)"
 ok "postinst and postrm"
 

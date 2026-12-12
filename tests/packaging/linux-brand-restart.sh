@@ -62,7 +62,11 @@ cat > "$STUB/logger" <<EOF
 #!/bin/sh
 echo "logger \$*" >> "$WORK/journal"
 EOF
-chmod 0755 "$STUB/systemctl" "$STUB/logger"
+# alice has a home; runuser runs the command as this user.
+mkdir -p "$WORK/home/alice"
+printf '#!/bin/sh\n[ "$2" = alice ] && echo "alice:x:1000:1000::%s/home/alice:/bin/sh"\n' "$WORK" > "$STUB/getent"
+printf '#!/bin/sh\necho "$2" >> "%s/runuser"\nshift 3\nexec "$@"\n' "$WORK" > "$STUB/runuser"
+chmod 0755 "$STUB/systemctl" "$STUB/logger" "$STUB/getent" "$STUB/runuser"
 mk() { _u_last="$1"; mkdir -p "$S/$1"; shift; for f in "$@"; do touch "$S/$_u_last/$f"; done; }
 mk alice active
 mk bob
@@ -85,6 +89,12 @@ $out"; grep -qF -- "$1" "$WORK/journal" || fail "the journal doesn't have: $1"; 
 [ -e "$S/alice/active" ] || fail "alice's daemon went down"
 says "the daemon of alice keeps running the old program (its unit can't hand over); the new one starts at their next login or reboot, or now with: systemctl --user restart k2-daemon"
 ok "an active daemon without the hand-off is never restarted: it keeps serving, and the line gives the command to switch now"
+
+logs="$WORK/home/alice/.local/state/dev.k5.app/logs"
+[ -d "$logs" ] && [ ! -e "$WORK/home/alice/.k2" ] && [ ! -e "$WORK/home/alice/.k5" ] || fail "alice's log folder: $(find "$WORK/home/alice")"
+[ "$(cat "$WORK/runuser")" = alice ] || fail "runuser ran for: $(cat "$WORK/runuser")"
+grep -qx "StandardOutput=append:%h/${logs#"$WORK/home/alice/"}/daemon.stdout.log" "$OUT/k2-daemon.service" || fail "the unit logs elsewhere"
+ok "the log folder the new unit needs is made as the user, and no home is"
 
 [ "$(calls bob)" = "daemon-reload is-active " ] || fail "bob (stopped): $(calls bob)"
 [ ! -e "$S/bob/active" ] || fail "bob's stopped daemon was started"

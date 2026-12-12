@@ -72,5 +72,23 @@ check arch "$(unit_arch)"
 check deb "$(unit_deb)"
 [[ "$(unit_arch)" == "$(unit_deb)" ]] || die "the Arch and .deb home units differ"
 pass=$((pass + 1))
+
+# K5's own package (packaging/linux-brand.py): the unit makes the log folder
+# and never a home, whatever is there. In ~/.k2 the log files made that
+# folder on a computer that never had K2, and K5's daemon took it for K2's
+# home.
+k5="$ROOT/dist/arch-home-unit-k5"
+trap 'rm -rf "$k5"' EXIT
+K2_BRAND_DIR=brand/k5 python3 -I "$ROOT/packaging/linux-brand.py" arch --out "$k5" >/dev/null
+line="$(grep '^ExecStart=' "$k5/k2-daemon-home.service")"
+logs="$(sed -n 's|^StandardOutput=append:%h/\(.*\)/daemon.stdout.log$|\1|p' "$k5/k2-daemon.service")"
+[[ -n "$logs" && "$logs" != .k2* && "$logs" != .k5* ]] || die "k5: the log folder: $logs"
+[[ "$line" == "ExecStart=/bin/mkdir -p -m 0700 %h/${logs%/*} %h/$logs" ]] || die "k5: unexpected ExecStart: $line"
+! grep -v '^#' "$k5/k2-daemon.service" "$k5/k2-daemon-home.service" | grep -q '%h/\.k[25]' || die "k5: a unit names a home"
+t="$(mktemp -d)"
+eval "$(sed "s|^ExecStart=/bin/||; s|%h|$t|g" <<< "$line")"
+[[ -d "$t/$logs" && "$(ls -A "$t")" == .local ]] || die "k5: the unit made $(find "$t")"
+rm -rf "$t"
+pass=$((pass + 1))
 if [[ $fail -ne 0 ]]; then exit 1; fi
 echo "home-unit-k5: $pass passed"

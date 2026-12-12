@@ -74,8 +74,9 @@ pub struct DaemonPlist {
 /// at K5's daemon's spawn, before that daemon moved `~/.k2` there during
 /// K2's switch, so the move refused with both homes real (0.47.2, 12-09).
 /// Brand k2 keeps them in its home, as fielded. With the home override set
-/// (rigs, tests) they stay in that home; off a Mac (the journal, or a
-/// package unit's files) in the home as before.
+/// (rigs, tests) they stay in that home. On Linux (a package unit's files)
+/// K5's are outside both homes too ([`linux_log_dir_in`], 0.47.5); every
+/// other build's in the home as before.
 pub fn service_log_dir() -> Option<PathBuf> {
     match crate::paths::home_override() {
         Some(over) => Some(over),
@@ -88,6 +89,9 @@ pub fn service_log_dir() -> Option<PathBuf> {
 pub fn service_log_dir_in(user_home: &Path) -> PathBuf {
     if cfg!(target_os = "macos") {
         return launchd_log_dir_in(user_home);
+    }
+    if cfg!(target_os = "linux") && k2_brand::bridge::RECEIVE {
+        return linux_log_dir_in(user_home);
     }
     crate::paths::k2_home_from(None, || Some(user_home.to_path_buf()))
         .ok()
@@ -103,6 +107,14 @@ pub fn launchd_log_dir_in(user_home: &Path) -> PathBuf {
         return crate::paths::k2_home_in(user_home);
     }
     user_home.join("Library").join("Logs").join(crate::brand::ids::APP)
+}
+
+/// K5's package unit's log folder on Linux, outside both homes:
+/// `~/.local/state/<bundle id>/logs` (packaging/linux-brand.py writes it
+/// into the unit). systemd opens the files before the daemon runs, so in
+/// `~/.k2` they made that folder on a computer that never had K2.
+pub fn linux_log_dir_in(user_home: &Path) -> PathBuf {
+    user_home.join(".local").join("state").join(crate::brand::ids::APP).join("logs")
 }
 
 /// Make `dir` (and its missing parents) 0700 where it is made; a folder
@@ -552,6 +564,20 @@ mod tests {
         }
         if cfg!(target_os = "macos") {
             assert_eq!(service_log_dir_in(user), dir, "a Mac's service logs follow the launchd rule");
+        }
+    }
+
+    /// K5's Linux package unit logs where the readers look, and neither it
+    /// nor the unit before it names a home (built from the packaging script).
+    #[test]
+    fn k5s_linux_unit_logs_outside_both_homes() {
+        let user = Path::new("/home/p");
+        if k2_brand::bridge::RECEIVE {
+            assert_eq!(linux_log_dir_in(user), user.join(".local/state/dev.k5.app/logs"));
+        }
+        if cfg!(target_os = "linux") {
+            let want = if k2_brand::bridge::RECEIVE { linux_log_dir_in(user) } else { crate::paths::home_in_use(user) };
+            assert_eq!(service_log_dir_in(user), want);
         }
     }
 

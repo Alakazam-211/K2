@@ -46,13 +46,15 @@ pub enum HomeChoice {
 }
 
 /// The files K5 itself (0.47.0 to 0.47.4) left in a `~/.k2` it made by
-/// mistake on a computer that never had K2: the link heal's lock, always
-/// empty. A fixed list: a name joins it only when an earlier K5 wrote that
-/// file there before its first screen.
-pub const K5_LEFT_IN_K2_HOME: &[&str] = &[".cli-install.lock"];
+/// mistake on a computer that never had K2, and whether each is always
+/// empty: the link heal's lock, and on Linux the two log files K5's package
+/// unit had systemd open there before the daemon ran. A fixed list: a name
+/// joins it only when an earlier K5 wrote that file there before its first
+/// screen.
+pub const K5_LEFT_IN_K2_HOME: &[(&str, bool)] = &[(".cli-install.lock", true), ("daemon.stdout.log", false), ("daemon.stderr.log", false)];
 
 /// `~/.k2` is a real folder that holds nothing but what K5 left there
-/// ([`K5_LEFT_IN_K2_HOME`], each a plain, empty file), or nothing at all:
+/// ([`K5_LEFT_IN_K2_HOME`], each a plain file), or nothing at all:
 /// there is no K2 here. Any other entry, an entry that can't be read, a
 /// folder that can't be listed or a link means K2's home, which stays
 /// protected. Only ever looked at: K5 never deletes the folder.
@@ -64,10 +66,8 @@ pub fn k2_home_is_k5s_leftover(user_home: &Path) -> bool {
     for entry in entries {
         let Ok(entry) = entry else { return false };
         let name = entry.file_name();
-        if !K5_LEFT_IN_K2_HOME.iter().any(|n| name == std::ffi::OsStr::new(n)) {
-            return false;
-        }
-        if !std::fs::symlink_metadata(entry.path()).is_ok_and(|m| m.is_file() && m.len() == 0) {
+        let Some((_, empty)) = K5_LEFT_IN_K2_HOME.iter().find(|(n, _)| name == std::ffi::OsStr::new(n)) else { return false };
+        if !std::fs::symlink_metadata(entry.path()).is_ok_and(|m| m.is_file() && (m.len() == 0 || !empty)) {
             return false;
         }
     }
@@ -463,7 +463,15 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         type Make = fn(&Path);
         let lock = |d: &Path| std::fs::write(d.join(".cli-install.lock"), b"").unwrap();
-        let leftover: [(&str, Make); 2] = [("empty", |_| {}), ("the lock only", |d| std::fs::write(d.join(".cli-install.lock"), b"").unwrap())];
+        let leftover: [(&str, Make); 3] = [
+            ("empty", |_| {}),
+            ("the lock only", |d| std::fs::write(d.join(".cli-install.lock"), b"").unwrap()),
+            ("the lock and the Linux unit's logs", |d| {
+                std::fs::write(d.join(".cli-install.lock"), b"").unwrap();
+                std::fs::write(d.join("daemon.stdout.log"), b"").unwrap();
+                std::fs::write(d.join("daemon.stderr.log"), b"a line").unwrap();
+            }),
+        ];
         for (what, make) in leftover {
             let h = home();
             let k2 = h.join(".k2");

@@ -518,6 +518,14 @@ fn script_rule_against_the_binary_s(script: &str) {
         ("K5's leftover lock", Box::new(leftover)),
         ("an empty ~/.k2", Box::new(|h| std::fs::create_dir_all(h.join(".k2")).unwrap())),
         (
+            "the leftover lock and the Linux unit's logs",
+            Box::new(move |h| {
+                leftover(h);
+                std::fs::write(h.join(".k2/daemon.stdout.log"), b"").unwrap();
+                std::fs::write(h.join(".k2/daemon.stderr.log"), b"a line").unwrap();
+            }),
+        ),
+        (
             "the leftover lock and a file",
             Box::new(move |h| {
                 leftover(h);

@@ -322,14 +322,28 @@ def fill(template, b, pkg):
         "@K2PKG@": b.k2_cli,
         "@K2PRODUCT@": b.k2_product,
         "@FLOOR@": bridge_version(),
+        "@LOGS@": own_log_dir(b).removeprefix("%h/"),
     }.items():
         out = out.replace(k, v)
     return out
 
 
+# Where a brand that takes K2's place logs: outside both homes, as on a Mac
+# (k2_client::wake::linux_log_dir_in, which reads them). systemd opens the
+# files before the daemon runs: in ~/.k2 they made that folder on a computer
+# that never had K2, and the daemon took it for K2's home and stayed stopped;
+# beside K2 they were written into K2's home.
+def own_log_dir(b):
+    return f"%h/.local/state/{b.desktop_id}"
+
+
 def brand_unit(text, b, what):
-    """The units' text a person reads: the product's name and site. Unit
-    names, ExecStart, paths and the runtime dir stay."""
+    """The units' text a person reads: the product's name and site, and for
+    a brand that takes K2's place its own log files. Unit names, ExecStart,
+    other paths and the runtime dir stay."""
+    if b.takes_k2s_place:
+        for s in ("stdout", "stderr"):
+            text = sub1(text, f"append:%h/.k2/daemon.{s}.log\n", f"append:{own_log_dir(b)}/logs/daemon.{s}.log\n", what)
     text = sub1(text, f"Documentation={b.k2_site}", f"Documentation={b.site}", what)
     text = text.replace(f"Description={b.k2_product} daemon", f"Description={b.product} daemon")
     text = text.replace(f"for the {b.k2_product} daemon logs", f"for the {b.product} daemon logs")
@@ -337,6 +351,21 @@ def brand_unit(text, b, what):
 
 
 def brand_home_unit(text, b, what):
+    if b.takes_k2s_place:
+        # The same unit name (the daemon's unit requires it); it makes the
+        # log folder only, never a home.
+        d = own_log_dir(b)
+        return f"""# Creates {b.product}'s log folder before k2-daemon.service opens its files
+# there. It makes no home: the daemon does, where its home is.
+[Unit]
+Description=Create the {b.product} daemon's log folder
+Before=k2-daemon.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/mkdir -p -m 0700 {d} {d}/logs
+RemainAfterExit=yes
+"""
     return sub1(text, f"for the {b.k2_product} daemon logs", f"for the {b.product} daemon logs", what)
 
 
@@ -498,6 +527,14 @@ _k5_log() {
 _k5_restart_one() {
     _u="$1"
     systemctl --user -M "$_u@" daemon-reload >/dev/null 2>&1 || true
+    # The unit's log folder: systemd opens the files before the daemon runs,
+    # and k2-daemon-home.service already ran at this login with the older
+    # package's text, so a restart alone would find no folder.
+    _h="$(getent passwd "$_u" 2>/dev/null | cut -d: -f6)"
+    if [ -n "$_h" ] && [ -d "$_h" ]; then
+        runuser -u "$_u" -- mkdir -p -m 0700 "$_h/@LOGS@" "$_h/@LOGS@/logs" \
+            || _k5_log "could not make $_h/@LOGS@/logs for the daemon of $_u; make it before a restart"
+    fi
     if ! systemctl --user -M "$_u@" is-active --quiet k2-daemon.service 2>/dev/null; then
         _k5_log "the daemon of $_u is not running; left as it is"
         return 0

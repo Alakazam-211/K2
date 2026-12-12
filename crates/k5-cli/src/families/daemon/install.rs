@@ -911,9 +911,10 @@ WantedBy=default.target
 }
 
 /// The launchd plist the shell writes, for `bin`, with `label` and the
-/// logs under `home`'s K2 folder.
-pub fn plist_text(label: &str, bin: &str, home: &str) -> String {
-    let k2 = k2_client::paths::HOME_DIR_NAME;
+/// logs in `logs`: where the app's job file sends them
+/// ([`k2_client::wake::launchd_log_dir_in`], `~/.k2` in brand k2). launchd
+/// makes a missing log folder, so one named in a home makes that home.
+pub fn plist_text(label: &str, bin: &str, logs: &str) -> String {
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -930,9 +931,9 @@ pub fn plist_text(label: &str, bin: &str, home: &str) -> String {
     <key>RunAtLoad</key>
     <true/>
     <key>StandardOutPath</key>
-    <string>{home}/{k2}/daemon.stdout.log</string>
+    <string>{logs}/daemon.stdout.log</string>
     <key>StandardErrorPath</key>
-    <string>{home}/{k2}/daemon.stderr.log</string>
+    <string>{logs}/daemon.stderr.log</string>
 </dict>
 </plist>
 "#
@@ -1380,7 +1381,16 @@ pub fn run(s: &Settings, words: &[String]) -> Option<Exit> {
             return Some(set_e(code));
         }
         let text = if mac {
-            plist_text(launchd().0, &bin_path, &home)
+            let logs = k2_client::wake::launchd_log_dir_in(std::path::Path::new(&home));
+            // Outside the homes in every brand but k2: made here, 0700, not
+            // by launchd. (Brand k2's is its home, as the shell leaves it.)
+            if k2_client::brand::BRAND_ID != "k2" {
+                if let Err(e) = k2_client::wake::make_private_dir(&logs) {
+                    out::stderr_line(&e);
+                    return Some(Exit::Error);
+                }
+            }
+            plist_text(launchd().0, &bin_path, &logs.to_string_lossy())
         } else {
             unit_text(&bin_path)
         };
@@ -1769,11 +1779,12 @@ mod tests {
             sh_unit.contains(&format!("<<EOF\n{unit}EOF\n")),
             "the unit text moved"
         );
-        // The plist's logs sit in this brand's home folder name (.k2 in
-        // brands k2 and k5: brand/k5's machine.home).
-        let home = k2_client::paths::HOME_DIR_NAME;
-        let sh_plist = sh.replace("$HOME/.k2/daemon.", &format!("$HOME/{home}/daemon."));
-        let plist = plist_text("${_daemon_label}", "$bin_path", "$HOME");
+        // The plist's logs sit where the app's job file puts them: ~/.k2 in
+        // brand k2, outside both homes in every other.
+        let logs = k2_client::wake::launchd_log_dir_in(std::path::Path::new("$HOME")).to_string_lossy().into_owned();
+        assert_eq!(logs == "$HOME/.k2", k2_client::brand::BRAND_ID == "k2", "{logs}");
+        let sh_plist = sh.replace("$HOME/.k2/daemon.", &format!("{logs}/daemon."));
+        let plist = plist_text("${_daemon_label}", "$bin_path", &logs);
         assert!(
             sh_plist.contains(&format!("<<EOF\n{plist}EOF\n")),
             "the plist text moved"

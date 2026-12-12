@@ -4,8 +4,13 @@
 // asks for an admin user. One rule (`adminUserNeeded`), one wait: everything
 // waiting shares one question to the daemon and is let go together, in the
 // order it began to wait.
+//
+// Then one at a time: What's new (and its card) holds the first window from
+// the moment it starts waiting until it has nothing to show or is closed, and
+// the Apps offer waits behind that hold too. So the two are never up together,
+// and a press on one can't close or mark the other.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { adminUserNeeded } from './OwnerAccountPrompt'
 
 /** How often a waiting window asks again. */
@@ -55,10 +60,37 @@ export function afterAdminUser(then: () => void, firstMs = 0): () => void {
   }
 }
 
+let holds = 0
+const holdWatchers = new Set<() => void>()
+
+/** Holds the first window (What's new while it checks or is open): what
+ *  waits `behindHolds` stays away until every hold is let go. Returns the
+ *  release; calling it twice lets go once. */
+export function holdFirstWindow(): () => void {
+  holds += 1
+  holdWatchers.forEach((f) => f())
+  let held = true
+  return () => {
+    if (!held) return
+    held = false
+    holds -= 1
+    holdWatchers.forEach((f) => f())
+  }
+}
+
+function watchHolds(f: () => void): () => void {
+  holdWatchers.add(f)
+  return () => void holdWatchers.delete(f)
+}
+const nothingHeld = (): boolean => holds === 0
+
 /** False until the server no longer asks for an admin user (servers and
- *  windows that never ask turn true at the first answer). */
-export function useAdminUserSettled(): boolean {
+ *  windows that never ask turn true at the first answer). `behindHolds`:
+ *  also false while the first window is held (What's new), and again
+ *  whenever it is held later. */
+export function useAdminUserSettled({ behindHolds = false }: { behindHolds?: boolean } = {}): boolean {
   const [settled, setSettled] = useState(false)
   useEffect(() => afterAdminUser(() => setSettled(true)), [])
-  return settled
+  const free = useSyncExternalStore(watchHolds, nothingHeld, nothingHeld)
+  return settled && (!behindHolds || free)
 }

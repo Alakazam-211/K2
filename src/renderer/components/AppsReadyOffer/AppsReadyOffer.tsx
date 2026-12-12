@@ -54,8 +54,9 @@ export function AppsReadyOffer(): React.JSX.Element | null {
    *  hidden in this window, nothing recorded. */
   const [hiddenFor, setHiddenFor] = useState<string | null>(null)
   const mounted = useRef(true)
-  /** "Create your admin user" comes first: the card waits behind it. */
-  const accountFirst = !useAdminUserSettled()
+  /** "Create your admin user" comes first, then What's new: the card waits
+   *  behind both, and is never up with What's new. */
+  const accountFirst = !useAdminUserSettled({ behindHolds: true })
 
   const read = useCallback(async (): Promise<void> => {
     try {

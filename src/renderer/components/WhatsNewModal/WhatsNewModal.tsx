@@ -11,7 +11,7 @@ import { ZenGardenNewsCard } from './ZenGardenNewsCard'
 import { isEditableTarget } from '@/lib/editable-target'
 import { PRODUCT_NAME, RELEASE_REPO, RELEASE_REPO_URL, OFFERS_RELEASE_REPO } from '@/lib/brand'
 import { useTip } from '@/lib/tip'
-import { afterAdminUser } from '@/components/OwnerAccountPrompt/account-first'
+import { afterAdminUser, holdFirstWindow } from '@/components/OwnerAccountPrompt/account-first'
 
 const GITHUB_REPO_URL = RELEASE_REPO_URL
 
@@ -65,6 +65,8 @@ export default function WhatsNewModal({
   const tip = useTip()
   const [payload, setPayload] = useState<WhatsNewPayload | null>(null)
   const [visible, setVisible] = useState(false)
+  /** The first check (auto mode) has run: shown, or nothing new. */
+  const [checked, setChecked] = useState(false)
   const [dismissing, setDismissing] = useState(false)
   const [pageIdx, setPageIdx] = useState(0)
   // Settings → Read what's new opens on the newest page. The arrows
@@ -120,8 +122,14 @@ export default function WhatsNewModal({
     if (mode !== 'auto') return
     // On a brand-new computer "Create your admin user" comes first: this
     // dialog and its card wait behind it until it is done.
-    return afterAdminUser(() => void runCheck(false), 2000)
+    return afterAdminUser(() => void runCheck(false).finally(() => setChecked(true)), 2000)
   }, [mode, runCheck])
+
+  // One at a time: from the start until the first check has nothing to show,
+  // and while it is open (by itself or from Settings), What's new holds the
+  // first window, so the Apps offer waits behind it.
+  const holding = (mode === 'auto' && !checked) || visible
+  useEffect(() => (holding ? holdFirstWindow() : undefined), [holding])
 
   // Settings → Read what's new. The button does not clear the seen
   // marker. The daemon still sends the series, so the arrows work

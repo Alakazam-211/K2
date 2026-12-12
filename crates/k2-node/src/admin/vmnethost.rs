@@ -53,6 +53,7 @@ use std::process::Stdio;
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
+use k2_brand::PRODUCT_NAME;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -157,7 +158,7 @@ impl VmNetConfig {
         }
         vm_addrs(vm_range, slots - 1).map_err(|m| e(format!("{m} (the id range has {slots} slots)")))?;
         if self.infra.is_empty() {
-            return Err(e("infra: required (the pool home and every K2 server and pool node)".into()));
+            return Err(e(format!("infra: required (the pool home and every {PRODUCT_NAME} server and pool node)")));
         }
         let infra = self
             .infra
@@ -263,7 +264,7 @@ pub fn net_ready(net: Option<&VmNetConfig>, slots: u32, f: &NetFacts) -> Result<
     }
     match &f.foreign_forward {
         Ok(d) if d.is_empty() => {}
-        Ok(d) => why.push(format!("a forward drop K2 doesn't own would drop VM traffic: {}", d.join("; "))),
+        Ok(d) => why.push(format!("a forward drop {PRODUCT_NAME} doesn't own would drop VM traffic: {}", d.join("; "))),
         Err(e) => why.push(format!("the forward chains: {e}")),
     }
     match &f.tables {
@@ -541,7 +542,7 @@ pub fn at_root_start(uplink: &str) -> Vec<String> {
         )];
     }
     match foreign_forward_now() {
-        Ok(d) if !d.is_empty() => return vec![format!("VM network: a forward drop K2 doesn't own: {}; VMs get network none", d.join("; "))],
+        Ok(d) if !d.is_empty() => return vec![format!("VM network: a forward drop {PRODUCT_NAME} doesn't own: {}; VMs get network none", d.join("; "))],
         Err(e) => return vec![format!("VM network: the forward chains: {e}; VMs get network none")],
         Ok(_) => {}
     }

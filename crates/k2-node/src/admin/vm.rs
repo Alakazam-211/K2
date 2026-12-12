@@ -21,6 +21,7 @@
 
 use std::path::{Path, PathBuf};
 
+use k2_brand::PRODUCT_NAME;
 use k2_node_proto::admin::{code, AdminRefusal};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -590,10 +591,11 @@ pub fn plan(g: &VerifiedGrant, cfg: &MicroVmConfig, image: &VerifiedImage, uids:
 
     let mem_max = (size.mem_mib() as u64 + cfg.mem_overhead_mib as u64) * 1024 * 1024;
     let runtime = s.max_secs + RUNTIME_SLACK_SECS;
+    let description = format!("{PRODUCT_NAME} compute VM {}", s.key);
     let mut argv: Vec<String> = vec![
         "systemd-run".into(),
         format!("--unit={unit}"),
-        format!("--description=K2 compute VM {}", s.key),
+        format!("--description={description}"),
         "--quiet".into(),
         format!("--slice={VM_SLICE}"),
     ];
@@ -662,10 +664,11 @@ pub fn plan(g: &VerifiedGrant, cfg: &MicroVmConfig, image: &VerifiedImage, uids:
 /// are `root:<gid>` 0660, and the worker is in that group (step 8e3).
 pub fn worker_argv(key: &str, uids: VmUids, runtime_secs: u64, binary: &Path, data_dir: &Path) -> Vec<String> {
     let vm_unit = format!("{VM_UNIT_PREFIX}{key}.service");
+    let description = format!("{PRODUCT_NAME} VM frame worker {key}");
     let mut argv: Vec<String> = vec![
         "systemd-run".into(),
         format!("--unit={WORKER_UNIT_PREFIX}{key}.service"),
-        format!("--description=K2 VM frame worker {key}"),
+        format!("--description={description}"),
         "--quiet".into(),
         "--pipe".into(),
         "--collect".into(),
@@ -950,8 +953,13 @@ data_dir = "/srv/k2-vm"
         }
     }
 
+    /// `tests/golden/<name>`, brand k2's words; another brand's copy, where
+    /// its words differ, is `tests/golden/<brand id>/<name>` (brand k5:
+    /// the product's name in the unit's description).
     fn golden(name: &str) -> String {
-        let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden").join(name);
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
+        let brand = dir.join(k2_brand::BRAND_ID).join(name);
+        let p = if k2_brand::BRAND_ID != "k2" && brand.exists() { brand } else { dir.join(name) };
         std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("read golden {}: {e}", p.display()))
     }
 

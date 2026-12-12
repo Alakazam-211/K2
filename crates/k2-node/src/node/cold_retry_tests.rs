@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use k2_brand::product_name;
 use k2_node_proto::frames::{JobState, Src};
 
 use super::disk::{cold_retry_due, inherited_detail, inherited_slot, BudgetStop, DISK_BUDGET};
@@ -71,7 +72,7 @@ fn inherited(r: &crate::ledger::Row) -> bool {
     r.outputs.as_ref().is_some_and(|o| o.disk_budget_inherited)
 }
 
-const RETRY_WORDS: &str = "K2 retries it once on a clean slot (--cold-slot)";
+const RETRY_WORDS: &str = concat!(product_name!(), " retries it once on a clean slot (--cold-slot)");
 
 /// The rule on its own: the slot started with bytes in it, and the job's
 /// own growth (stop size less start size) stayed under the budget.
@@ -94,7 +95,7 @@ fn a_stop_is_inherited_only_when_the_slot_started_big_and_the_job_grew_it_less_t
     assert!(!cold_retry_due(&stop(0), false, p12));
     assert_eq!(
         inherited_detail(60 * GIB, 101 * GIB, b),
-        "The slot started at 60 GiB (left by earlier jobs) and this job grew it by 41 GiB, under the budget of 100 GiB: K2 retries it once on a clean slot (--cold-slot)"
+        format!("The slot started at 60 GiB (left by earlier jobs) and this job grew it by 41 GiB, under the budget of 100 GiB: {RETRY_WORDS}")
     );
 }
 

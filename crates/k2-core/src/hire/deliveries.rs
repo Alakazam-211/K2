@@ -14,6 +14,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
 use super::now_secs;
+use crate::product_name;
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -126,7 +127,7 @@ impl State {
         match self {
             State::Pending => "no outcome was recorded: the send is still running, or the daemon stopped during it",
             State::TypedIn => "typed in with Enter while the agent's prompt was idle",
-            State::TypedInBusy => "typed in with Enter while the agent was mid-turn: its own CLI queued it, and K2 can't see whether the agent read it",
+            State::TypedInBusy => concat!("typed in with Enter while the agent was mid-turn: its own CLI queued it, and ", product_name!(), " can't see whether the agent read it"),
             State::Failed => "not typed in",
             State::SentRemote => "the other server took it",
             State::QueuedRemote => "waiting in this server's outbox for the other server",

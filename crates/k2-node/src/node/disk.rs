@@ -82,6 +82,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use k2_brand::PRODUCT_NAME;
 use k2_node_proto::frames::JobState;
 use k2_node_proto::refusal;
 use k2_node_proto::share::Slot;
@@ -176,7 +177,7 @@ pub fn inherited_slot(start_bytes: u64, bytes: u64, budget: u64) -> bool {
 /// slot's size ([`inherited_slot`]) and K2 retries it on a clean slot.
 pub fn inherited_detail(start_bytes: u64, bytes: u64, budget: u64) -> String {
     format!(
-        "The slot started at {} (left by earlier jobs) and this job grew it by {}, under the budget of {}: K2 retries it once on a clean slot (--cold-slot)",
+        "The slot started at {} (left by earlier jobs) and this job grew it by {}, under the budget of {}: {PRODUCT_NAME} retries it once on a clean slot (--cold-slot)",
         gib(start_bytes),
         gib(bytes.saturating_sub(start_bytes)),
         gib(budget)

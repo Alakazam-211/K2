@@ -16,6 +16,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 ### Look & feel
 - **Corners, your way.** Settings → Themes → Corners (in Glass) goes from square to very round.
 - **Squircle-style corners on Mac and Linux.** Glass boxes and buttons now curve more smoothly into their sides. Windows draws the real squircle shape. Prefer plain round corners? Settings → Themes → Corner shape.
+- **Large profile pictures** on Mac and Linux follow the squircle's exact curve.
 - **Reduce glass.** Settings → Themes → Reduce glass turns the see-through surfaces into solid ones. It follows your system's setting unless you change it.
 - **Smoother chats in Glass** while an agent is writing, and the newest message always rests clear of the message box.
 - **Chats, Files and Agent drawers now match:** the same headers, rows and right-click menu, with plainer words. If your chats can't load, there's a Retry button.

@@ -128,7 +128,7 @@ export function WorkingGrid({ size = STATUS_SLOT_PX, cols = 3 }: { size?: number
 
 /** Needs-you's triangle with the "!" cut out (evenodd): the outline inset
  *  by half its stroke, then the bar and the dot widened by it. */
-export const NEEDS_YOU_TRIANGLE = 'M12 7.141 L17.81 17.6 L6.19 17.6 Z M10.3 10.3 h3.4 v4 h-3.4 Z M10.3 14.4 h3.4 v3.1 h-3.4 Z'
+export const NEEDS_YOU_TRIANGLE = 'M12 6.349 L19.256 18.3 L4.744 18.3 Z M10.2 10.2 h3.6 v4.2 h-3.6 Z M10.2 14.8 h3.6 v3.2 h-3.6 Z'
 
 /** The status glyph for a ranked status (nothing for live/reaped/idle:
  *  those are `LiveSquare` or empty). */
@@ -136,10 +136,12 @@ export function StatusGlyph({ status, size = STATUS_SLOT_PX }: { status: AgentSt
   const common = { width: size, height: size, viewBox: '0 0 24 24', 'aria-hidden': true as const }
   switch (status) {
     case 'needs-you':
-      // A warning triangle (lucide TriangleAlert's proportions) drawn as the
-      // set draws: filled, the "!" cut out, mitred. A 1.4-unit stroke of the
-      // same colour reaches the 14-unit box (x 5–19, y 5.7–18.3) and cuts the
-      // holes to a 2-unit bar and dot; Glass rounds its joins (globals.css).
+      // A warning triangle drawn as the set draws: filled, the "!" cut out,
+      // mitred. A triangle fills less of its box than a square, so it is as
+      // tall as the check's ink and nearly as wide (x 3.5–20.5, y 5–19),
+      // which makes the three read the same size in a row. A 1.4-unit stroke
+      // of the same colour reaches that outline and cuts the holes to a
+      // 2.2-unit bar and dot; Glass rounds its joins (globals.css).
       return (
         <svg {...common}>
           <path

@@ -3,6 +3,33 @@
 User-facing highlights of recent updates. Developer-facing per-version notes
 live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
+## 0.47.5 — Messages you can check, and a smoother switch
+
+### Switching from K2
+- **The `k2` command moves to K5 by itself.** After the switch, K5 points the `k2` command at K5 and adds a `k5` command, with no card and no administrator prompt.
+- **The switch works on Macs without Xcode.** K5's check that the new app is notarized used a tool that needs Xcode, so on most Macs the switch stopped with "K5 didn't pass K2's checks". It now asks macOS's own Gatekeeper.
+- **Apple's developer tools installer opens in front of K5,** not hidden behind it, when the setup list installs git on a Mac.
+
+### Messages between agents
+- **Check whether a message arrived:** `k5 msg log` lists a workspace's own messages (in and out, with what happened to each), and `k5 msg show <id>` shows one. See "Did it arrive?" in `k5 study send`.
+- When a message is typed into an agent that is busy, the answer now says so (`recipient_busy: true`), because K5 can't yet see whether the agent read it.
+- An agent that hires another with `--connect` now connects the new agent, not itself.
+
+### Agents and apps
+- **Claude Code settings stop growing.** K5 added its hook entries to `~/.claude/settings.json` again every 10 minutes, until Claude Code skipped the file and your own settings with it. K5 now finds its own entries and folds the copies into one, after a backup.
+- **Windows: K5 installs Grok** (from WinGet), as it installs Claude, Codex and Gemini.
+- A chat no longer reopens in Split view after your computer sleeps.
+- A paused App's keys stop working until the App is resumed.
+- Installing or turning on call recording waits for its own job to finish, so a new server's setup no longer stops early.
+- Agents can work with more of a Photoshop file's layers.
+
+### Compute
+- `k5 compute run --cold-slot` starts a job on a clean build folder, and a job stopped because its node's build folder started out too big is tried again once on a clean one, by itself.
+- A job's log warns when its build folder reaches 85% of the node's disk limit, before the node stops it.
+
+### Security
+- Mail: a reply or draft no longer carries a line break hidden in another message's ID into its headers, and two libraries are updated for security advisories.
+
 ## 0.47.4 — K5 opens by itself after the switch
 
 ### Switching from K2

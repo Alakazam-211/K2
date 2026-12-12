@@ -96,8 +96,8 @@
 # --shard I/N runs every Nth test starting at the Ith (1-based), so the
 # list can be split across jobs. Names after `--` run only those tests.
 #
-# Exit 0 when nothing fails on the binary only, 1 when something does or
-# a named difference no longer holds, 2 on a usage or setup error.
+# Exit 0 when nothing fails on the binary only or on both, 1 when something
+# does or a named difference no longer holds, 2 on a usage or setup error.
 
 set -euo pipefail
 

@@ -11,6 +11,7 @@ import { ZenGardenNewsCard } from './ZenGardenNewsCard'
 import { isEditableTarget } from '@/lib/editable-target'
 import { PRODUCT_NAME, RELEASE_REPO, RELEASE_REPO_URL, OFFERS_RELEASE_REPO } from '@/lib/brand'
 import { useTip } from '@/lib/tip'
+import { adminUserNeeded } from '@/components/OwnerAccountPrompt/OwnerAccountPrompt'
 
 const GITHUB_REPO_URL = RELEASE_REPO_URL
 
@@ -117,10 +118,19 @@ export default function WhatsNewModal({
   // event rather than a boot stampede contributor.
   useEffect(() => {
     if (mode !== 'auto') return
-    const id = setTimeout(() => {
-      void runCheck(false)
+    // On a brand-new computer "Create your admin user" comes first: this
+    // dialog and its card wait behind it until it is done.
+    let gone = false
+    let id = setTimeout(async function check(): Promise<void> {
+      const wait = await adminUserNeeded()
+      if (gone) return
+      if (wait) id = setTimeout(check, 2000)
+      else void runCheck(false)
     }, 2000)
-    return () => clearTimeout(id)
+    return () => {
+      gone = true
+      clearTimeout(id)
+    }
   }, [mode, runCheck])
 
   // Settings → Read what's new. The button does not clear the seen

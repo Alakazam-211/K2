@@ -116,6 +116,14 @@ export async function fetchPromptView(): Promise<PromptView | null> {
   }
 }
 
+/** "Create your admin user" is up in this window (a computer with no admin
+ *  login yet): it can't be put off, so nothing else opens over it. */
+export async function adminUserNeeded(): Promise<boolean> {
+  if (!promptEligible()) return false
+  const view = await fetchPromptView()
+  return view?.show === true && view.mode === 'create'
+}
+
 export const CREATE_TITLE = 'Create your admin user'
 
 /** Admin Access's username rule: trimmed and lower-cased (the daemon

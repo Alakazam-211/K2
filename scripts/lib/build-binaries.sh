@@ -162,13 +162,16 @@ k2_mac_build_jobs() {
 }
 
 # `tauri build --bundles app` into its own target dir (R3b: skip Tauri's
-# throwaway DMG — Step 6 / Step 7.2 build the styled DMG from the notarized
-# app with scripts/lib/dmg/bundle_dmg.sh); output prefixed "[tauri]".
+# throwaway DMG, since Step 6 / Step 7.2 build the styled DMG from the notarized
+# app with scripts/lib/dmg/bundle_dmg.sh, and unset APPLE_SIGNING_IDENTITY so
+# Tauri skips a redundant Developer ID codesign pass that Step 3 immediately
+# overwrites after bundling sidecars); output prefixed "[tauri]".
 _k2_tauri_build_bg() {
     local dir="$1"
     k2_mac_target_args
     (
         set -o pipefail
+        unset APPLE_SIGNING_IDENTITY
         CARGO_TARGET_DIR="$dir" CARGO_BUILD_JOBS="$K2_MAC_TAURI_JOBS" k2_path_mapped bun run tauri build --bundles app \
             ${K2_MAC_TARGET_ARGS[@]+"${K2_MAC_TARGET_ARGS[@]}"} ${K2_MAC_BRAND_ARGS[@]+"${K2_MAC_BRAND_ARGS[@]}"} ${K2_MAC_FRONTEND_ARGS[@]+"${K2_MAC_FRONTEND_ARGS[@]}"} 2>&1 \
             | awk '{ print "  [tauri] " $0; fflush() }'
@@ -480,7 +483,10 @@ _k2_build_mac_binaries() {
 
     if [ "${K2_MAC_BUILD_PARALLEL:-1}" = "0" ]; then
         echo ""; echo "  Build 1/2: tauri build --bundles app (frontend + k2 + bundle)..."
-        k2_path_mapped bun run tauri build --bundles app ${K2_MAC_TARGET_ARGS[@]+"${K2_MAC_TARGET_ARGS[@]}"} ${K2_MAC_BRAND_ARGS[@]+"${K2_MAC_BRAND_ARGS[@]}"} ${K2_MAC_FRONTEND_ARGS[@]+"${K2_MAC_FRONTEND_ARGS[@]}"} || { echo "FATAL: tauri build failed" >&2; return 1; }
+        (
+            unset APPLE_SIGNING_IDENTITY
+            k2_path_mapped bun run tauri build --bundles app ${K2_MAC_TARGET_ARGS[@]+"${K2_MAC_TARGET_ARGS[@]}"} ${K2_MAC_BRAND_ARGS[@]+"${K2_MAC_BRAND_ARGS[@]}"} ${K2_MAC_FRONTEND_ARGS[@]+"${K2_MAC_FRONTEND_ARGS[@]}"} || exit 1
+        ) || { echo "FATAL: tauri build failed" >&2; return 1; }
         [ -d "$app" ] || { echo "FATAL: $app missing after tauri build" >&2; return 1; }
 
         echo ""; echo "  Build 2/2: k2-daemon, k2-power-helper, k2-ptyd, k2-export, k2-deckrender, k2-scenerender, k2-node, k2-menubar, k2-deskd (one cargo call)..."

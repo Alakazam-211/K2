@@ -217,6 +217,11 @@ while [ $# -gt 0 ]; do
 done
 [ "$saw_bundles" = 1 ] || { echo "stub bun: missing --bundles app in $orig" >&2; exit 1; }
 printf '%s\n' "$orig" > "$MEET/tauri.args"
+if [ "${APPLE_SIGNING_IDENTITY+set}" = "set" ]; then
+    printf 'SET:%s\n' "$APPLE_SIGNING_IDENTITY" > "$MEET/tauri.signing_identity"
+else
+    printf 'UNSET\n' > "$MEET/tauri.signing_identity"
+fi
 [ ! -f src-tauri/Info.plist ] || cp src-tauri/Info.plist "$MEET/plist-at-build"
 printf 'tauri target=%s jobs=%s\n' "${CARGO_TARGET_DIR:-}" "${CARGO_BUILD_JOBS:-}" >> "$CALLS.env"
 printf 'tauri %s\n' "${CARGO_ENCODED_RUSTFLAGS:-none}" | tr '\037' '|' >> "$CALLS.rf"
@@ -310,9 +315,12 @@ echo "Step 2 (k2_build_mac_binaries):"
 # A stale bundle from an older build must not survive.
 mkdir -p "$proj/target/release/bundle/macos/K2.app/Contents/MacOS"
 printf 'stale' > "$proj/target/release/bundle/macos/K2.app/Contents/MacOS/stale-file"
-run_step2 "$work/step2.log" STUB_MEET=1 K2_MAC_TAURI_JOBS=3 K2_MAC_SIDECAR_JOBS=7 \
+run_step2 "$work/step2.log" STUB_MEET=1 K2_MAC_TAURI_JOBS=3 K2_MAC_SIDECAR_JOBS=7 APPLE_SIGNING_IDENTITY="Developer ID Application: Test" \
     && pass "k2_build_mac_binaries succeeds" || fail "k2_build_mac_binaries" "$(cat "$work/step2.log")"
 pass_or() { if eval "$1"; then pass "$2"; else fail "$2" "$3"; fi; }
+pass_or '[ "$(cat "$MEET/tauri.signing_identity" 2>/dev/null)" = "UNSET" ]' \
+    "R3b: APPLE_SIGNING_IDENTITY is unset during parallel tauri build (no redundant Tauri codesign pass)" \
+    "got: $(cat "$MEET/tauri.signing_identity" 2>/dev/null)"
 pass_or '[ -e "$MEET/tauri" ] && [ -e "$MEET/cargo" ] && [ -e "$MEET/k5cli" ]' "tauri build, sidecars, and k5-cli all run at the same time" "$(cat "$work/step2.log")"
 pass_or 'grep -qx "tauri target=$proj/target/tauri jobs=3" "$CALLS.env"' \
     "tauri build gets its own target dir (target/tauri) and K2_MAC_TAURI_JOBS" "$(cat "$CALLS.env")"
@@ -618,6 +626,13 @@ else
     pass_or 'grep -q "rustup target add x86_64-apple-darwin" "$work/fail-intel-x86.log" && ! grep -q -- "-p k5-cli" "$CALLS"' \
         "Intel cross-build without x86_64 target fails before building k5-cli" "$(cat "$work/fail-intel-x86.log")"
 fi
+
+# Serial path also unsets APPLE_SIGNING_IDENTITY during tauri build.
+run_step2 "$work/r3b-serial-sign.log" K2_MAC_BUILD_PARALLEL=0 APPLE_SIGNING_IDENTITY="Developer ID Application: Test" \
+    && pass_or '[ "$(cat "$MEET/tauri.signing_identity" 2>/dev/null)" = "UNSET" ]' \
+        "R3b: APPLE_SIGNING_IDENTITY is unset during serial tauri build" \
+        "got: $(cat "$MEET/tauri.signing_identity" 2>/dev/null)" \
+    || fail "R3b serial tauri build" "$(cat "$work/r3b-serial-sign.log")"
 
 grep -q 'k2_path_mapped bun run tauri build --bundles app ${K2_MAC_TARGET_ARGS\[@\]+"${K2_MAC_TARGET_ARGS\[@\]}"} ${K2_MAC_BRAND_ARGS\[@\]+"${K2_MAC_BRAND_ARGS\[@\]}"} ${K2_MAC_FRONTEND_ARGS\[@\]+"${K2_MAC_FRONTEND_ARGS\[@\]}"} ||' "$ROOT/scripts/lib/build-binaries.sh" \
     && grep -q '${K2_MAC_TARGET_ARGS\[@\]+"${K2_MAC_TARGET_ARGS\[@\]}"} ${K2_MAC_BRAND_ARGS\[@\]+"${K2_MAC_BRAND_ARGS\[@\]}"} ${K2_MAC_FRONTEND_ARGS\[@\]+"${K2_MAC_FRONTEND_ARGS\[@\]}"} 2>&1' "$ROOT/scripts/lib/build-binaries.sh" \

@@ -5593,7 +5593,7 @@ SET ONE
   --name n      Lowercase letters, digits, hyphens. Default: r-<6 chars>.
                 The name of a finished reminder can be used again.
   --file path   A file in this workspace the reminder points the agent to.
-  --session     pinned (default): the workspace's pinned chat.
+  --session     pinned (default): the workspace's Primary (the pinned chat).
                 own: a session of its own, started for this fire.
 
   Times in the past are refused. Text is at most 2000 characters; put more
@@ -6004,7 +6004,7 @@ print('true' if json.loads(sys.stdin.read()).get('instructionsKeptExisting') els
     fi
     [ -n "$wakeup_abs" ] && echo "Wakeup file (on the daemon's machine): $wakeup_abs"
     echo
-    echo "NOTE: this schedule lands in the workspace PINNED chat." >&2
+    echo "NOTE: this schedule lands in the workspace's Primary." >&2
     echo "      A sidecar + \`k2 heartbeat session $name --set sales/reviewer\`" >&2
     echo "      (or --set <session-id> --provider <p>) is often better for a trained flow." >&2
     echo
@@ -6574,7 +6574,7 @@ if row is None:
     print(f'No heartbeat named \"{name}\" in this workspace.', file=sys.stderr)
     sys.exit(1)
 if row.get('useWorkspaceSession'):
-    print('pinned  (delivers into the workspace pinned chat)')
+    print('pinned  (delivers into the workspace\'s Primary)')
 elif row.get('lastSessionId'):
     provider = row.get('sessionProvider') or 'default-agent'
     print(f\"{provider}:{row['lastSessionId']}\")
@@ -6608,7 +6608,7 @@ if not d.get('success'):
     print(f\"Error: {d.get('error', 'unknown')}\", file=sys.stderr); sys.exit(1)
 mode = d.get('mode')
 if mode == 'pinned':
-    print(f'Heartbeat \"{name}\" now delivers into the workspace pinned chat.')
+    print(f'Heartbeat \"{name}\" now delivers into the workspace\'s Primary.')
 elif mode == 'auto':
     print(f'Heartbeat \"{name}\" now uses its own session (new on next fire).')
 else:
@@ -6802,7 +6802,7 @@ if ws:
     print(f'Workspace:      {ws}')
 print(f'Frequency:      {row.get(\"frequency\")}')
 print(f'Enabled:        {enabled}')
-print(f'Pinned chat:    {pinned}')
+print(f'In Primary:     {pinned}')
 print(f'Last fired:     {last}')
 # Heartbeat S3 (HB24): daemon-owned next fire + wait reason.
 print(f'Next fire:      {row.get(\"nextFireAt\") or \"-\"}')
@@ -10442,7 +10442,7 @@ else:
     if hint:
         print(hint)
     print("The handoff file is on disk. Paste it into the new chat if it did not arrive.")
-print("Heartbeats on the pinned chat follow it; heartbeats that resume their own session were not moved.")
+print("Heartbeats on Primary follow it; heartbeats that resume their own session were not moved.")
 '
 }
 
@@ -25752,7 +25752,7 @@ print(line)'
 cmd_agent_access() {
     local usage="usage: k2 agent access set <workspace> chat_manage|chat_refresh|agents_hire|agents_manage on|off [--json]"
     case "${1:-}" in
-        -h|--help|"") echo "$usage"; echo "  chat_manage = \"Manage chat and voice\": the agent may run chat and voice here, create Spaces and bind them to its Apps. On also makes its own chat account (off keeps it)."; echo "  chat_refresh = \"Let this agent refresh its pinned chat\"."; echo "  agents_hire = \"Let this agent hire agents\": its main session may run k2 agent hire (a new agent in its own workspace)."; echo "  agents_manage = \"Let this agent manage its sidecars\": its main session may open and stop its sidecars (also k2 sidecar access on|off)."; [ -z "${1:-}" ] && exit 2; return 0 ;;
+        -h|--help|"") echo "$usage"; echo "  chat_manage = \"Manage chat and voice\": the agent may run chat and voice here, create Spaces and bind them to its Apps. On also makes its own chat account (off keeps it)."; echo "  chat_refresh = \"Let this agent refresh its Primary\"."; echo "  agents_hire = \"Let this agent hire agents\": its Primary may run k2 agent hire (a new agent in its own workspace)."; echo "  agents_manage = \"Let this agent manage its sidecars\": its Primary may open and stop its sidecars (also k2 sidecar access on|off)."; [ -z "${1:-}" ] && exit 2; return 0 ;;
         set) shift ;;
         *) echo "$usage" >&2; exit 2 ;;
     esac
@@ -25774,7 +25774,7 @@ cmd_agent_access() {
 import json, sys
 v = json.load(sys.stdin)
 if "agentsCanRefreshChat" in v:
-    print("Can refresh its own pinned chat is %s for %s" % ("on" if v.get("agentsCanRefreshChat") else "off", v.get("workspace")))
+    print("Can refresh its own Primary is %s for %s" % ("on" if v.get("agentsCanRefreshChat") else "off", v.get("workspace")))
 elif "agentsCanHire" in v:
     print("Let this agent hire agents is %s for %s" % ("on" if v.get("agentsCanHire") else "off", v.get("workspace")))
 elif v.get("toggle") == "agents_manage":
@@ -30534,7 +30534,7 @@ Usage:
 
 note        Post one Design note (same route as a Design tab's Send:
             POST /cli/browser/notes). The note lands in the workspace's
-            Thread and is delivered to its pinned Chat once. The page URL
+            Thread and is delivered to its Primary once. The page URL
             loses its query and hash; HTML is cleaned (scripts, handlers and
             secret-looking attributes removed) and clamped by the daemon.
             Without --workspace an agent posts to its own workspace.
@@ -30864,7 +30864,7 @@ import json, sys
 v = json.load(sys.stdin)
 r = v.get("report") or {}
 print("%s: imported %s line(s) into %s Thread(s) (%s already there)%s" % (v.get("workspace"), r.get("docsImported"),
-      len(r.get("conversations") or []), r.get("docsSkipped"), " — main Thread waits for the first chat" if r.get("pending") else ""))'
+      len(r.get("conversations") or []), r.get("docsSkipped"), " — Primary'"'"'s Thread waits for the first chat" if r.get("pending") else ""))'
             ;;
         imports)
             [ -n "$ws" ] || { echo "usage: k2 thread imports <ws>" >&2; exit 2; }
@@ -31920,7 +31920,7 @@ k2 thread — user-agent overlay (not PTY inject; that is k2 msg)
       (owner token or a K2 login; agents have no read state and get 403)
 
 <addr> is the same first-arg grammar as k2 msg: sales / sales/reviewer / sales/1.
-sales = live alias for pinned Chat now. sales/reviewer is durable.
+sales = live alias for Primary now. sales/reviewer is durable.
 
 gb:<bot name> (or gb:<agent id>) reads a local Grok Bot's collected messages:
 people signed in to this server only, while Local Grok Bots → Show is on. Agents
@@ -32655,12 +32655,12 @@ k2 sessions — who is working in this workspace, and past conversations to reop
   k2 sessions new <name> [--cli <cli>] [--brief <file>|-] [--brief-text "…"] [--json]
                                                start a helper (a sidecar); prints its address <ws>/<name>
   k2 sessions stop <name|address> [--force]    stop is sleep: its history stays (open or msg wakes it)
-  k2 sessions main [--json]                    which chat is pinned as this workspace's main chat, and whether K2 can find it
+  k2 sessions main [--json]                    which chat is this workspace's Primary (the pinned chat), and whether K2 can find it
   k2 sessions main set <id> [--thread keep-main|adopt-sidecar] [--json]
-                                               choose the main chat, an <id> from --past (an agent: its own workspace); takes effect the next time it starts.
-                                               --thread keep-main (default): the main chat keeps its Thread; the other chat's
+                                               choose Primary's chat, an <id> from --past (an agent: its own workspace); takes effect the next time it starts.
+                                               --thread keep-main (default): Primary keeps its Thread; the other chat's
                                                Thread stays at an address of its own. adopt-sidecar: the other chat's Thread
-                                               becomes the main Thread; the old one stays at an address. Nothing is deleted.
+                                               becomes Primary's Thread; the old one stays at an address. Nothing is deleted.
   k2 sessions model <model> [--session <id>] [--json]
                                                switch a live Claude session's model (this one, or --session <id>),
                                                at its prompt; your defaults stay as they are
@@ -32803,39 +32803,39 @@ elif verb == "open":
     elif v.get("alreadyLive"):
         sys.stderr.write("already running as %s. Message it: k2 msg %s \"…\"\n" % (v["address"], v["address"]))
     else:
-        sys.stderr.write("%s is the main session (asleep). Wake it: %s\n" % (v["address"], v.get("wakeWith") or ("k2 msg %s \"…\"" % v["address"])))
+        sys.stderr.write("%s is Primary (asleep). Wake it: %s\n" % (v["address"], v.get("wakeWith") or ("k2 msg %s \"…\"" % v["address"])))
 elif verb == "main":
     m = v.get("main") or {}
     ws = v.get("workspace") or "?"
     state = m.get("state")
     if state == "none":
-        print("%s has no main chat pinned yet (it starts on the next message)." % ws)
+        print("%s has no Primary yet (it starts on the next message)." % ws)
     elif state == "missing":
-        sys.stderr.write("%s main chat %s (%s) CANNOT BE FOUND: no conversation on disk in any of its folders.\n" % (ws, m.get("conversationId"), m.get("cli")))
+        sys.stderr.write("%s Primary %s (%s) CANNOT BE FOUND: no conversation on disk in any of its folders.\n" % (ws, m.get("conversationId"), m.get("cli")))
         sys.stderr.write("K2 kept it pinned and did not start or switch to another chat.\n")
         sys.stderr.write("Choose one: k2 sessions --past, then k2 sessions main set <id>\n")
         sys.exit(1)
     elif state == "unstarted":
-        print("%s main chat %s (%s): pre-allocated, no first turn yet." % (ws, m.get("conversationId"), m.get("cli")))
+        print("%s Primary %s (%s): pre-allocated, no first turn yet." % (ws, m.get("conversationId"), m.get("cli")))
     elif state == "custom":
-        print("%s main chat %s (%s): a custom preset; K2 cannot check it on disk." % (ws, m.get("conversationId"), m.get("cli")))
+        print("%s Primary %s (%s): a custom preset; K2 cannot check it on disk." % (ws, m.get("conversationId"), m.get("cli")))
     else:
-        print("%s main chat %s (%s)%s" % (ws, m.get("conversationId"), m.get("cli"), "\n  " + m["path"] if m.get("path") else ""))
+        print("%s Primary %s (%s)%s" % (ws, m.get("conversationId"), m.get("cli"), "\n  " + m["path"] if m.get("path") else ""))
 elif verb == "main_set":
     m = v.get("main") or {}
-    print("%s main chat is now %s (%s) \"%s\"" % (v.get("workspace"), m.get("conversationId"), m.get("cli"), cut(v.get("title"), 60)))
+    print("%s Primary is now %s (%s) \"%s\"" % (v.get("workspace"), m.get("conversationId"), m.get("cli"), cut(v.get("title"), 60)))
     if v.get("previous") and v.get("previous") != m.get("conversationId"):
         print("Was: %s (its history stays; k2 sessions open %s)" % (v["previous"], v["previous"][:8]))
     t = v.get("thread") or {}
     other = t.get("other") or {}
     if t.get("choice") == "keep_main":
-        print("Thread: the main chat kept its Thread.")
+        print("Thread: Primary kept its Thread.")
         if other.get("address"):
             print("The other chat’s Thread is kept at %s (read it: k2 thread %s)" % (other["address"], other["address"]))
     elif t.get("choice") == "adopt_sidecar":
-        print("Thread: the main chat now shows this chat’s Thread.")
+        print("Thread: Primary now shows this chat’s Thread.")
         if other.get("address"):
-            print("The old main Thread is kept at %s (read it: k2 thread %s)" % (other["address"], other["address"]))
+            print("Primary'"'"'s old Thread is kept at %s (read it: k2 thread %s)" % (other["address"], other["address"]))
     print("It takes effect the next time the chat starts. Restart it now: %s" % v.get("restartWith"))
 elif verb == "model":
     print(v.get("note"))
@@ -32889,7 +32889,7 @@ cmd_sessions_main() {
                 thread="${2:-}"
                 case "$thread" in
                     keep-main|keep_main|adopt-sidecar|adopt_sidecar) ;;
-                    *) echo "usage: --thread keep-main|adopt-sidecar (which Thread the main chat shows afterwards)" >&2; exit 2 ;;
+                    *) echo "usage: --thread keep-main|adopt-sidecar (which Thread Primary shows afterwards)" >&2; exit 2 ;;
                 esac
                 shift 2 ;;
             set)
@@ -33149,7 +33149,7 @@ name with the same harness resumes it, and k2 sessions --past finds it. It refus
 running sidecar, and a worktree sidecar (that's retire). --all-stopped skips running
 sidecars, worktree sidecars and any you may not archive, and says which.
 Harnesses: claude, grok, codex, gemini, cursor-agent, pi, hermes (any preset that runs them).
-Agents: only the main session, only with "Let this agent manage its sidecars" on.
+Agents: only Primary, only with "Let this agent manage its sidecars" on.
 Hiring a new agent (k2 agent hire) is a separate switch, "Let this agent hire agents".
 Do not put secrets in a brief. --workspace defaults to this workspace.
 
@@ -42720,7 +42720,7 @@ own installer first (Admin or Owner; anyone else is asked to ask an Admin).
 Cancelling stops the sign-in; an install that already started finishes on
 its own.
 Which token a chat uses: its own token > its workspace's token > Server
-default. A chat's own token (--session <key>: the pinned chat's key is its
+default. A chat's own token (--session <key>: Primary's key is its
 workspace id, a tab's is tab-<id>; or conversation:<id>) applies every time
 that chat starts or is revived. Otherwise a resumed chat keeps the token it
 started on. A subscription set for a workspace or chat is never also the
@@ -60531,7 +60531,7 @@ RESPONSE (JSON)
     dormant_no_wake      — canonical session is asleep + you didn't pass
                            --wake (re-run with --wake, or use `k2 talk`)
     spawn_failed         — couldn't start the recipient's agent
-    main_chat_missing    — their pinned main chat can't be found on disk;
+    main_chat_missing    — their Primary's chat can't be found on disk;
                            a person picks one (k2 sessions main set)
     pty_died             — target session crashed during delivery
 
@@ -60848,7 +60848,7 @@ cmd_schema() {
       "name": "thread",
       "usage": "k2 thread <addr> [\"text\"] [--file path[:line[-end]]]... [--json] [--limit N|--all] [--before-seq N] | k2 thread <addr> --seq N | k2 thread <addr> --reply-to N \"text\" | k2 thread ask <addr> \"prompt\" --option \"…\" [--option \"…\"]... | k2 thread ask <addr> \"prompt\" --options \"a; b\" | k2 thread secret <addr> --name NAME | k2 thread withdraw <addr> <card-id> [--why \"…\"] | k2 thread dismiss <addr> <card-id> [--why \"…\"] | k2 thread delete <addr> <seq|id> [--json]",
       "description": "User-agent overlay (not PTY inject). Write text, read/tail, or post a choice/secret card (returns immediately; do not wait). A card stays open while people discuss it (their prose is not the answer); withdraw your own card only when it is obsolete (k2 thread withdraw <addr> <card-id>; void is the old name). A person may dismiss a card without answering: you get a [thread:<addr>] dismissed card <id> turn, which means not needed now (never a yes, no or denial). Closed cards stay on the Thread as Dismissed or Withdrawn. A person may delete a message they sent (k2 thread delete; people only): you get one [thread:<addr>] line saying so; never repeat, store or act on what it said. Text and ask prompts render markdown. On a 0.45.5+ server your posts may push people's phones (name-only; see k2 study notifications). Same first-arg grammar as msg: sales / sales/reviewer / sales/1. Agent-to-agent mail stays k2 msg. Host paints cards from kind; do not emit widget JSON.",
-      "args": [{"name": "addr", "required": true, "description": "sales (pinned Chat now) or sales/reviewer (durable sidecar)"}, {"name": "text", "required": false, "description": "Overlay body; omit to read/tail. For ask this is the prompt."}],
+      "args": [{"name": "addr", "required": true, "description": "sales (Primary now) or sales/reviewer (durable sidecar)"}, {"name": "text", "required": false, "description": "Overlay body; omit to read/tail. For ask this is the prompt."}],
       "flags": [
         {"name": "--json", "arg": null, "description": "JSON output (ask: {id,prompt,options}; secret never includes the value)."},
         {"name": "--limit", "arg": "N", "description": "Read page size (daemon default 25, max 500)."},
@@ -60877,7 +60877,7 @@ cmd_schema() {
     {
       "name": "browser note",
       "usage": "k2 browser note --url <page-url> [--workspace <ws>] [--selector css] [--html-file f] [--text t] [--title t] [--intent change|question] [--json] \"what to change\" | k2 browser redeliver <threadItemId> [--workspace <ws>]",
-      "description": "Design mode: file a page note like a Design tab's Send (POST /cli/browser/notes). ONE Thread item, delivered once to the workspace's pinned Chat. The daemon strips the URL query/hash and cleans + clamps the HTML. Agents post on their own workspace only. delivered:false = in the Thread, not yet in the Chat: redeliver it (never posts twice). See k2 study design.",
+      "description": "Design mode: file a page note like a Design tab's Send (POST /cli/browser/notes). ONE Thread item, delivered once to the workspace's Primary. The daemon strips the URL query/hash and cleans + clamps the HTML. Agents post on their own workspace only. delivered:false = in the Thread, not yet in the Chat: redeliver it (never posts twice). See k2 study design.",
       "args": [{"name": "text", "required": true, "description": "The note (what to change, or a question)."}],
       "flags": [
         {"name": "--url", "arg": "url", "description": "The page (http/https). Required."},
@@ -61079,7 +61079,7 @@ cmd_schema() {
     {
       "name": "sessions open",
       "usage": "k2 sessions open <id> [--name <name>] [--brief <file>|-] [--brief-text \"...\"] [--force] [--json]",
-      "description": "Reopen a past conversation as a sidecar with the same history; prints its address. Already running: prints that address, never a second copy. Main session only, with Let this agent manage its sidecars.",
+      "description": "Reopen a past conversation as a sidecar with the same history; prints its address. Already running: prints that address, never a second copy. Primary only, with Let this agent manage its sidecars.",
       "args": [{"name": "id", "required": true}],
       "flags": [
         {"name": "--name", "arg": "name", "description": "Its address name (else a number, <ws>/<n>)."},
@@ -61091,7 +61091,7 @@ cmd_schema() {
     {
       "name": "sessions main",
       "usage": "k2 sessions main [--json]",
-      "description": "Which chat is pinned as this workspace's main chat, and whether K2 can find its conversation (state found, missing, unstarted, none or custom).",
+      "description": "Which chat is this workspace's Primary (the pinned chat), and whether K2 can find its conversation (state found, missing, unstarted, none or custom).",
       "args": [],
       "flags": [
         {"name": "--json", "arg": null, "description": "JSON (GET /cli/sessions/main)."}
@@ -61100,10 +61100,10 @@ cmd_schema() {
     {
       "name": "sessions main set",
       "usage": "k2 sessions main set <id> [--thread keep-main|adopt-sidecar] [--json]",
-      "description": "Choose the main chat: a conversation from k2 sessions --past, such as a sidecar's. A person, or the workspace's own agent for its own workspace. Takes effect the next time the chat starts. Nothing is deleted: the Thread that is not the main one stays at an address of its own (<ws>/<n>), printed after the switch.",
+      "description": "Choose Primary's chat: a conversation from k2 sessions --past, such as a sidecar's. A person, or the workspace's own agent for its own workspace. Takes effect the next time the chat starts. Nothing is deleted: the Thread that is not Primary's stays at an address of its own (<ws>/<n>), printed after the switch.",
       "args": [{"name": "id", "required": true, "description": "Short id from --past (6+ characters), full id, or an address."}],
       "flags": [
-        {"name": "--thread", "arg": "keep-main|adopt-sidecar", "description": "keep-main (default): the main chat keeps its Thread. adopt-sidecar: the chosen chat's Thread becomes the main Thread."},
+        {"name": "--thread", "arg": "keep-main|adopt-sidecar", "description": "keep-main (default): Primary keeps its Thread. adopt-sidecar: the chosen chat's Thread becomes Primary's Thread."},
         {"name": "--json", "arg": null, "description": "JSON (POST /cli/sessions/main/set)."}
       ]
     },
@@ -61182,7 +61182,7 @@ cmd_schema() {
     {
       "name": "sidecar archive",
       "usage": "k2 sidecar archive <name>|--all-stopped [--workspace <ws>] [--json]",
-      "description": "Take a stopped sidecar, or every stopped one, off k2 sidecar list. Its conversation stays: k2 sidecar new with that name and the same harness resumes it, and k2 sessions --past finds it. Refuses a running sidecar (stop it first) and a worktree sidecar (retire it). --all-stopped skips running sidecars, worktree sidecars and any you may not archive, and says which. Agents: the main session, for sidecars an agent of this workspace opened, with Let this agent manage its sidecars on.",
+      "description": "Take a stopped sidecar, or every stopped one, off k2 sidecar list. Its conversation stays: k2 sidecar new with that name and the same harness resumes it, and k2 sessions --past finds it. Refuses a running sidecar (stop it first) and a worktree sidecar (retire it). --all-stopped skips running sidecars, worktree sidecars and any you may not archive, and says which. Agents: Primary, for sidecars an agent of this workspace opened, with Let this agent manage its sidecars on.",
       "args": [{"name": "name", "required": false, "description": "The sidecar's name or <workspace>/<name> address."}],
       "flags": [
         {"name": "--all-stopped", "arg": null, "description": "Every stopped sidecar in this workspace."},
@@ -61367,7 +61367,7 @@ cmd_schema() {
     {
       "name": "llm tokens for",
       "usage": "k2 llm tokens for <agent> [--refresh] [--json]",
-      "description": "The token one chat runs on (a workspace's pinned chat, or a sidecar ws/2) and why: set for the chat, set for its workspace, the token its conversation started on, or the server default. Shows that token's usage as the top-bar chip computes it. A running chat shows the token it started on. Read-only from K2 terminals.",
+      "description": "The token one chat runs on (a workspace's Primary, or a sidecar ws/2) and why: set for the chat, set for its workspace, the token its conversation started on, or the server default. Shows that token's usage as the top-bar chip computes it. A running chat shows the token it started on. Read-only from K2 terminals.",
       "args": [{"name": "agent", "required": true}],
       "flags": [
         {"name": "--refresh", "arg": null, "description": "Re-read that token's usage first (people only; at most once a minute per token)."},
@@ -61411,7 +61411,7 @@ cmd_schema() {
     {
       "name": "agent hire",
       "usage": "k2 agent hire [<dir>] [--name <n>] [--agent <preset>] [--template <id> [--param <key>=<value>]... [--answer <question-id>=<text>]...|--persona <file.md>] [--mode <m>] [--enabled <bool>] [--connect <name>]... [--project <p>]... [--focus-group <g>] [--home-group <g>] [--color <hex|rgb>] [--context <path|catalog-id>]... [--db-access off|read|write] [--take-app <app> [--brief <file>]] [--no-wiki] [--no-agents-md] [--no-git] [--fanout] [--launch] [--onboard <msg>] [--dry-run] [--json]",
-      "description": "Provision a new agent in <dir> in ONE atomic, idempotent call: create dir, write persona, register workspace, make the folder a git repo on main with a .gitignore that keeps K2's private files out and no commit (--no-git to skip; skipped by itself inside an existing repo), seed wiki (Home + _Index; --no-wiki to skip), plant cwd AGENTS.md (--no-agents-md to skip), optionally leftover harness fan-out (--fanout), set mode + default agent program, wire connections, join projects, assign a focus group and color, put it in one of your person's Home groups (--home-group), seed context layers (--context), optionally launch + onboard. With --template <id> the agent is made from an agent template (charter, starter wiki notes, context layers; see k2 agent template list) and <dir> is optional (<hire root>/<handle>); --dry-run is the review, and only --launch starts it (it then says hello). Re-running converges (changed:false). An agent hires only from its main session, with \"Let this agent hire agents\" on (hire_off / main_only, exit 3); that also covers placing the agent it hired (an existing focus group, its person's Home group, --connect), on the hire's record. Ask your person which focus group (if focus groups are on) and which Home group first: a --dry-run without the flags ends with that line (JSON: ask). Exit codes: 0 ok, 1 refused or error, 2 bad usage, 3 not allowed, 4 not found. Templates step by step: k2 study agent-templates.",
+      "description": "Provision a new agent in <dir> in ONE atomic, idempotent call: create dir, write persona, register workspace, make the folder a git repo on main with a .gitignore that keeps K2's private files out and no commit (--no-git to skip; skipped by itself inside an existing repo), seed wiki (Home + _Index; --no-wiki to skip), plant cwd AGENTS.md (--no-agents-md to skip), optionally leftover harness fan-out (--fanout), set mode + default agent program, wire connections, join projects, assign a focus group and color, put it in one of your person's Home groups (--home-group), seed context layers (--context), optionally launch + onboard. With --template <id> the agent is made from an agent template (charter, starter wiki notes, context layers; see k2 agent template list) and <dir> is optional (<hire root>/<handle>); --dry-run is the review, and only --launch starts it (it then says hello). Re-running converges (changed:false). An agent hires only from its Primary, with \"Let this agent hire agents\" on (hire_off / main_only, exit 3); that also covers placing the agent it hired (an existing focus group, its person's Home group, --connect), on the hire's record. Ask your person which focus group (if focus groups are on) and which Home group first: a --dry-run without the flags ends with that line (JSON: ask). Exit codes: 0 ok, 1 refused or error, 2 bad usage, 3 not allowed, 4 not found. Templates step by step: k2 study agent-templates.",
       "args": [{"name": "dir", "required": false}],
       "flags": [
         {"name": "--name", "arg": "name", "description": "Display name (default: the folder's basename, as-is)."},
@@ -61531,7 +61531,7 @@ cmd_schema() {
     {
       "name": "agent access",
       "usage": "k2 agent access set <workspace> chat_manage|chat_refresh|agents_hire|agents_manage on|off [--json]",
-      "description": "One switch for one workspace's agent. chat_manage: \"Manage chat and voice\" (it may run chat and voice on this server, create Spaces and bind them to its Apps; on also makes its own chat account, as a coworker, if it has none; off keeps it). chat_refresh: \"Let this agent refresh its pinned chat\". agents_hire: \"Let this agent hire agents\" (its main session may run k2 agent hire). agents_manage: \"Let this agent manage its sidecars\" (its main session may open and stop its sidecars). The owner or an admin; an agent can't loosen its own access. POST /cli/agent-access/set.",
+      "description": "One switch for one workspace's agent. chat_manage: \"Manage chat and voice\" (it may run chat and voice on this server, create Spaces and bind them to its Apps; on also makes its own chat account, as a coworker, if it has none; off keeps it). chat_refresh: \"Let this agent refresh its Primary\". agents_hire: \"Let this agent hire agents\" (its Primary may run k2 agent hire). agents_manage: \"Let this agent manage its sidecars\" (its Primary may open and stop its sidecars). The owner or an admin; an agent can't loosen its own access. POST /cli/agent-access/set.",
       "args": [{"name": "workspace", "required": true}],
       "flags": [{"name": "--json", "arg": null, "description": "Raw JSON output."}]
     },
@@ -61604,10 +61604,10 @@ cmd_schema() {
     {
       "name": "agent restart",
       "usage": "k2 agent restart <name> [--harness <harness>] [--dry-run] [--json]",
-      "description": "Restart an agent's pinned chat session on the same conversation (resume), so it re-reads its charter and .mcp.json. Reports the old and new session ids. Sidecar tabs are not touched.",
+      "description": "Restart an agent's Primary on the same conversation (resume), so it re-reads its charter and .mcp.json. Reports the old and new session ids. Sidecar tabs are not touched.",
       "args": [{"name": "name", "required": true}],
       "flags": [
-        {"name": "--harness", "arg": "harness", "description": "For an agent that has never had a chat: the LLM CLI to start it on (claude, codex, grok, ...). On a server that has never had a pinned chat, restart without it exits 1 (harness_choice_needed) and starts nothing. Ignored once the agent has a chat."},
+        {"name": "--harness", "arg": "harness", "description": "For an agent that has never had a chat: the LLM CLI to start it on (claude, codex, grok, ...). On a server that has never had a Primary, restart without it exits 1 (harness_choice_needed) and starts nothing. Ignored once the agent has a chat."},
         {"name": "--dry-run", "arg": null, "description": "Show which session would restart; change nothing."},
         {"name": "--json", "arg": null, "description": "JSON output (ok, oldSessionId, sessionId, conversationId)."}
       ]
@@ -61615,7 +61615,7 @@ cmd_schema() {
     {
       "name": "agent harness",
       "usage": "k2 agent harness <workspace> <harness> [--full] [--notes-file <path>] [--model <id>] [--dry-run] [--json]",
-      "description": "Move a workspace's pinned chat (the one heartbeats, Threads and k2 msg go to) to another harness: claude, codex, grok, gemini, cursor, pi or hermes. Changing the workspace's default agent only changes NEW chats; this moves the existing pinned chat. K2 ends the current pinned chat, starts a new one on <harness> with a summary of the recent conversation, and points heartbeats, Threads and messages at it. The old chat stays in Chat history. Already on <harness>: nothing changes, unless you name a --model. A person runs it (owner, Admin, or a person in a K2 shell tab); an agent can't move its own pinned chat (exit 3: ask your person, or with permission cards on, k2 permission request agent.harness-switch harness=<harness>). Exit 0 ok, 1 error, 2 bad usage, 3 refused, 4 not found.",
+      "description": "Move a workspace's Primary (the pinned chat: the one heartbeats, Threads and k2 msg go to) to another harness: claude, codex, grok, gemini, cursor, pi or hermes. Changing the workspace's default agent only changes NEW chats; this moves the existing Primary. K2 ends Primary's current chat, starts a new one on <harness> with a summary of the recent conversation, and points heartbeats, Threads and messages at it. The old chat stays in Chat history. Already on <harness>: nothing changes, unless you name a --model. A person runs it (owner, Admin, or a person in a K2 shell tab); an agent can't move its own Primary (exit 3: ask your person, or with permission cards on, k2 permission request agent.harness-switch harness=<harness>). Exit 0 ok, 1 error, 2 bad usage, 3 refused, 4 not found.",
       "args": [
         {"name": "workspace", "required": true, "description": "Workspace handle, name or path."},
         {"name": "harness", "required": true, "description": "claude, codex, grok, gemini, cursor, pi or hermes."}
@@ -61631,7 +61631,7 @@ cmd_schema() {
     {
       "name": "agent refresh",
       "usage": "k2 agent refresh [<workspace>] [--note <text> | --notes-file <path>] [--full] [--dry-run] [--json]",
-      "description": "Start a new pinned chat on the same harness that carries on from the current one, for a long chat that has gone stale. K2 ends the current chat at once (anything running in it stops), starts a new one with the same launch options, and sends it a summary and your note when it is ready. The old chat stays in Chat history; the Thread, messages and heartbeats on the pinned chat carry on in the new one; sidecars keep running. A person runs it for any workspace (owner or Admin; not from a K2 shell tab). An agent's main session may run it for its own workspace with \"Let this agent refresh its pinned chat\" on; otherwise exit 3, and with permission cards on the refusal ends with the k2 permission request chat.refresh line. Read k2 study chat-refresh. Exit 0 ok, 1 error, 2 bad usage, 3 refused, 4 not found.",
+      "description": "Start Primary afresh on the same harness, carrying on from the current chat, for a long chat that has gone stale. K2 ends the current chat at once (anything running in it stops), starts a new one with the same launch options, and sends it a summary and your note when it is ready. The old chat stays in Chat history; the Thread, messages and heartbeats on Primary carry on in the new one; sidecars keep running. A person runs it for any workspace (owner or Admin; not from a K2 shell tab). An agent's Primary may run it for its own workspace with \"Let this agent refresh its Primary\" on; otherwise exit 3, and with permission cards on the refusal ends with the k2 permission request chat.refresh line. Read k2 study chat-refresh. Exit 0 ok, 1 error, 2 bad usage, 3 refused, 4 not found.",
       "args": [
         {"name": "workspace", "required": false, "description": "Workspace handle, name or path. Default: this workspace."}
       ],
@@ -63511,7 +63511,7 @@ cmd_schema() {
         {"name": "--tz", "arg": "zone", "description": "IANA zone. Default: the owner's timezone, else this computer's clock."},
         {"name": "--name", "arg": "n", "description": "Default: r-<6 chars>."},
         {"name": "--file", "arg": "path", "description": "A file in this workspace the reminder points the agent to."},
-        {"name": "--session", "arg": "pinned|own", "description": "Where it lands. Default: the pinned chat."},
+        {"name": "--session", "arg": "pinned|own", "description": "Where it lands. Default: Primary (the pinned chat)."},
         {"name": "--json", "description": "Raw JSON."}
       ]
     },
@@ -63554,10 +63554,10 @@ cmd_schema() {
     {
       "name": "heartbeat session",
       "usage": "k2 heartbeat session <name> [--pinned | --auto | --set <session-id|workspace/handle> [--provider <p>]]",
-      "description": "Show or set where a heartbeat's wake message lands: the workspace pinned chat (--pinned), the heartbeat's own session minted fresh on the next fire (--auto), or a specific saved provider session (--set + --provider). With no flags, prints the current target.",
+      "description": "Show or set where a heartbeat's wake message lands: the workspace's Primary (--pinned), the heartbeat's own session minted fresh on the next fire (--auto), or a specific saved provider session (--set + --provider). With no flags, prints the current target.",
       "args": [{"name": "name", "required": true}],
       "flags": [
-        {"name": "--pinned", "arg": null, "description": "Deliver into the workspace pinned chat session."},
+        {"name": "--pinned", "arg": null, "description": "Deliver into the workspace's Primary (the pinned chat)."},
         {"name": "--auto", "arg": null, "description": "Own session - a new one is minted on the next fire."},
         {"name": "--set", "arg": "session-id", "description": "Deliver into this saved session (must exist on disk; requires --provider)."},
         {"name": "--provider", "arg": "p", "description": "Provider owning the saved session: claude, grok, cursor, gemini, pi, codex, or hermes."}
@@ -68033,7 +68033,7 @@ cmd_schema() {
     {
       "name": "setup chief-of-staff",
       "usage": "k2 setup chief-of-staff --name N --about \"what they do\" --tool claude|codex|grok [--focus-group G] [--json]",
-      "description": "Hire this person's Chief of Staff, their lead agent. It joins Kessel's Focus Group unless --focus-group names another. For Kessel only, from Kessel's own pinned chat, never a sidecar, another agent or a person (exit 3). Ask your person for all three values first.",
+      "description": "Hire this person's Chief of Staff, their lead agent. It joins Kessel's Focus Group unless --focus-group names another. For Kessel only, from Kessel's own Primary, never a sidecar, another agent or a person (exit 3). Ask your person for all three values first.",
       "args": [],
       "flags": [
         {"name": "--name", "arg": "N", "description": "Required. Its folder comes from the name (no --handle)."},
@@ -68073,7 +68073,7 @@ cmd_schema() {
         {"name": "--tz", "arg": "Area/City", "description": "IANA zone. Default: the owner's timezone, else this computer's clock."},
         {"name": "--name", "arg": "n", "description": "Lowercase letters, digits, hyphens. Default r-<6 chars>; a finished reminder's name can be used again."},
         {"name": "--file", "arg": "path", "description": "A file in this workspace the reminder points the agent to."},
-        {"name": "--session", "arg": "pinned|own", "description": "pinned (default): the pinned chat; own: a session of its own for this fire."},
+        {"name": "--session", "arg": "pinned|own", "description": "pinned (default): Primary (the pinned chat); own: a session of its own for this fire."},
         {"name": "--workspace", "arg": "ws", "description": "The workspace (also --project). An agent reaches only its own."},
         {"name": "--json", "arg": null, "description": "The daemon's JSON."}
       ]
@@ -71302,7 +71302,7 @@ k2 setup chief-of-staff --name N --about "what they do" --tool claude|codex|grok
                         hire this person's Chief of Staff, their lead agent.
                         It joins Kessel's Focus Group unless --focus-group names
                         another (id or name).
-                        For Kessel only: it works from Kessel's own pinned chat, never a
+                        For Kessel only: it works from Kessel's own Primary, never a
                         sidecar, another agent or a person (exit 3).
 k2 setup dismiss-offer  "Not now" on the Meet Kessel offer (yours only)
 k2 setup agent-reports [--agents off|cli|all] [--attach <parts>|none|all]
@@ -75866,7 +75866,7 @@ NOT YOUR HARNESS'S SCHEDULER
 
 HEARTBEATS REPEAT
   Each one is a WAKEUP.md under .k2/heartbeats/<name>/. It fires into your
-  pinned chat by default. A missed slot catches up once within 12 hours;
+  Primary by default. A missed slot catches up once within 12 hours;
   older than that it is skipped and the schedule carries on.
   A new one's times are in the owner's timezone (Settings → General) when
   one is set, else the server's clock. --tz names a zone, --tz server the
@@ -79389,7 +79389,7 @@ ROUTES (send workspace=<room handle>; never a path)
   403 "missing capability heartbeats:read" = supported, not granted.
 
 WHAT THE K2 CORE DOES
-  Scheduling. Firing, into the room's pinned chat. Catch-up: a slot missed
+  Scheduling. Firing, into the room's Primary. Catch-up: a slot missed
   while the machine slept fires once on wake if it is under 12 h old;
   older slots are skipped. Computing nextFireAt and waitReason. The overdue
   watchdog. Waking and keeping the machine awake. Validation (frequency,
@@ -80446,7 +80446,7 @@ THREAD EAR (thread:read + activity:read; K2 0.46.3+, thread-activity-ear-v1)
   reply came yet", not from the agent's reply (a reply does NOT end the
   turn; it ends when the agent stops). No turn = no bar. Overview of every
   live surface: k2 study live.
-  Errors: 403 skin_room (not the room's pinned Chat, room not on the pass)
+  Errors: 403 skin_room (not the room's Primary, room not on the pass)
   | 403 cap_not_granted (cap thread:read or activity:read) | 401 a revoked
   pass. A pass revoked mid-turn gets no further frame (its sockets close).
 
@@ -80840,7 +80840,7 @@ RULES
   At most 8 live sidecars per workspace.
 
 WHO
-  Agents: only the main session, only with "Let this agent manage its
+  Agents: only Primary, only with "Let this agent manage its
   sidecars" on, only its own workspace, only presets, never more power
   than itself; it stops only sidecars an agent opened. Sidecars cannot
   open sidecars. Hiring a new agent (k2 agent hire) is a separate
@@ -80865,11 +80865,11 @@ WHO IS HERE
   k2 sessions            live sessions: address, role, CLI, state, what it is on
   k2 sessions --all      also the asleep ones (a message wakes them)
   k2 connections         shows the same list first ("This workspace")
-  Roles: main (the pinned chat, address <ws>), sidecar (opened by k2 sessions
-  new/open or k2 sidecar), chat (a tab a person opened), heartbeat (a
-  scheduled run). * marks you. States: working and waiting (needs a person)
-  are busy; idle is free; asleep wakes when messaged.
-  Addresses for k2 msg: <ws> is main (this workspace's name), <ws>/<name> a
+  Roles: main (Primary, the pinned chat; address <ws>), sidecar (opened by
+  k2 sessions new/open or k2 sidecar), chat (a tab a person opened),
+  heartbeat (a scheduled run). * marks you. States: working and waiting
+  (needs a person) are busy; idle is free; asleep wakes when messaged.
+  Addresses for k2 msg: <ws> is Primary (this workspace's name), <ws>/<name> a
   named one, <ws>/<n> (a number) an unnamed one.
 
 TALK TO ONE
@@ -80905,11 +80905,12 @@ START AND STOP HELPERS
   In the brief, say "when done, k2 msg <ws> with a summary". A helper works in
   your checkout: for a separate branch, tell it to make its own git worktree.
 
-THE MAIN CHAT
-  k2 sessions main               which chat is pinned as this workspace's main
-                                 chat, and whether K2 can find its conversation
-                                 (--json: state found, missing, unstarted, none
-                                 or custom; missing exits 1 without --json)
+PRIMARY
+  k2 sessions main               which chat is this workspace's Primary (the
+                                 pinned chat), and whether K2 can find its
+                                 conversation (--json: state found, missing,
+                                 unstarted, none or custom; missing exits 1
+                                 without --json)
   k2 sessions main set <id>      choose it: an <id> from k2 sessions --past (past
                                  chats are read from every LLM account's folder,
                                  so a chat run on a pinned token is listed too).
@@ -80918,12 +80919,12 @@ THE MAIN CHAT
                                  from the chat's menu. Takes effect the next
                                  time the chat starts: k2 agent restart <ws>, or
                                  the next k2 msg.
-    --thread keep-main           (default) the main chat keeps its Thread; the
+    --thread keep-main           (default) Primary keeps its Thread; the
                                  chosen chat's own Thread stays at <ws>/<n>
-    --thread adopt-sidecar       the chosen chat's Thread becomes the main
-                                 Thread; the old main Thread stays at <ws>/<n>
+    --thread adopt-sidecar       the chosen chat's Thread becomes Primary's
+                                 Thread; Primary's old Thread stays at <ws>/<n>
                                  (nothing is deleted; the answer prints <ws>/<n>)
-  If the pinned chat cannot be found anywhere, K2 keeps the pin, starts nothing
+  If Primary's chat cannot be found anywhere, K2 keeps the pin, starts nothing
   and says so (main_chat_missing) instead of picking another chat. Fix it with
   main set. To give up on it and start over: k2 agent refresh <ws>.
 
@@ -80938,8 +80939,8 @@ A SESSION'S MODEL
 WHO MAY
   Reading (list, past, show): any session, its own workspace only. A
   sandboxed session sees the list only.
-  Opening, starting, stopping: the main session only, with "Let this agent
-  manage its sidecars" on (exit 3 gated, or main_only: ask main with k2 msg <ws>).
+  Opening, starting, stopping: Primary only, with "Let this agent
+  manage its sidecars" on (exit 3 gated, or main_only: ask Primary with k2 msg <ws>).
   An agent never opens a session with more power than itself.
 
 EXIT CODES
@@ -83166,7 +83167,7 @@ FRESH TOKENS
 
 A TOKEN FOR ONE WORKSPACE OR CHAT
   The Token picker (workspace settings → Agent → LLM tokens, the chat
-  header of the pinned chat or any agent chat tab, or right-click a chat
+  header of Primary or any agent chat tab, or right-click a chat
   tab → Token) says "Use this token for this workspace / this chat". Which
   token a chat uses: its own token > its workspace's token > Server
   default. A chat's own token sticks to that chat: it applies every time
@@ -83192,7 +83193,7 @@ A TOKEN FOR ONE WORKSPACE OR CHAT
   unpin goes back to Server default.
 
 WHICH TOKEN ONE CHAT IS ON
-  k2 llm tokens for <agent> (a workspace's pinned chat, or a sidecar
+  k2 llm tokens for <agent> (a workspace's Primary, or a sidecar
   ws/2) shows the token that chat runs on and why: set for the chat, set
   for its workspace, the token its conversation started on, or the
   server default. A sidecar with no token of its own uses its
@@ -84189,7 +84190,7 @@ TABS (Workspace settings → Tabs; every window and person on this server)
 
 CANONICAL CHAT
   swap-canonical <ws> --agent <harness>
-                                    Replace the pinned chat with a new session
+                                    Replace Primary with a new session
                                     of that harness and send it a transcript seed.
                                     Does not resume the old chat. Does not move
                                     heartbeats.
@@ -84334,13 +84335,13 @@ COMMANDS
   list                    List every agent on this server with mode + live status
   retire <name>           Safely decommission an agent (guards + archive; never deletes)
   restart <name>          Restart the agent's chat session (reloads charter + MCP config; same conversation)
-  harness <name> <harness>  Move the agent's pinned chat (what heartbeats, Threads and msg reach) to
+  harness <name> <harness>  Move the agent's Primary (what heartbeats, Threads and msg reach) to
                           claude, codex, grok, gemini, cursor, pi or hermes. Changing the default
                           agent only changes NEW chats. People run it; an agent is refused (exit 3)
                           and asks its person (the refusal says how).
-  refresh [<name>]        Start a new pinned chat on the same harness that carries on from this one,
+  refresh [<name>]        Start Primary afresh on the same harness, carrying on from this chat,
                           with a note for it. The old chat stays in Chat history; the Thread comes along.
-                          An agent's main session may, for its own chat, when a person allows it.
+                          An agent's Primary may, for its own chat, when a person allows it.
   identity [<name>]       Show or change the picture, color and name (an agent: its own color and picture)
   access set <ws> chat_manage on|off
                           "Manage chat and voice" for that workspace's agent (the owner or an admin)
@@ -85408,7 +85409,7 @@ EXIT CODES (the same for k2 agent hire and k2 agent template)
 
 WHO MAY
   A person: the owner, or a login in Settings or a terminal. An agent: only
-  its main session (a sidecar gets main_only, exit 3), and only while
+  its Primary (a sidecar gets main_only, exit 3), and only while
   "Let this agent hire agents" is on for its workspace (else hire_off, exit
   3; ask with k2 permission request agents.hire; with permission cards
   off, the refusal says how a person turns them on). A --dry-run shows
@@ -85508,12 +85509,12 @@ EOF
 
 cmd_help_agent_restart() {
     cat <<'EOF'
-Restart an agent's pinned chat session. The running CLI process is stopped
+Restart an agent's Primary. The running CLI process is stopped
 and started again on the SAME conversation (resume), so it re-reads its
 charter (AGENTS.md / CLAUDE.md) and workspace config (.mcp.json) without
 losing history. Use it after editing a charter or adding an MCP server.
 
-Only the pinned chat is restarted; sidecar tabs keep running. If the agent
+Only Primary is restarted; sidecar tabs keep running. If the agent
 has no live session, restart starts one.
 
 USAGE
@@ -85525,7 +85526,7 @@ USAGE
   old handle that was retired, it exits 4 and the error names each
   workspace's handle and path: use one of those.
 
-On a server that has never had a pinned chat, the first one waits for you to
+On a server that has never had a Primary, the first one waits for you to
 pick its LLM: restart then exits 1 (harness_choice_needed), lists the
 harnesses and starts nothing. Run it again with --harness.
 
@@ -85543,17 +85544,17 @@ EOF
 
 cmd_help_agent_harness() {
     cat <<'EOF'
-Move a workspace's pinned chat to another harness (the coding CLI it runs:
+Move a workspace's Primary to another harness (the coding CLI it runs:
 claude, codex, grok, gemini, cursor, pi or hermes).
 
-The pinned chat is the chat heartbeats, Threads and `k2 msg` go to. It keeps
-the harness it started with: changing the workspace's Default Agent only
-changes NEW chats. This command moves the pinned chat itself:
+Primary (the pinned chat) is the chat heartbeats, Threads and `k2 msg` go to.
+It keeps the harness it started with: changing the workspace's
+Default Agent only changes NEW chats. This command moves Primary itself:
 
-  1. K2 ends the current pinned chat and starts a new one on <harness>,
+  1. K2 ends Primary's current chat and starts a new one on <harness>,
      seeded with a summary of the recent conversation (the same summary as
      Chat history → "Continue in a new chat…").
-  2. Heartbeats on the pinned chat, Threads and messages go to the new chat.
+  2. Heartbeats on Primary, Threads and messages go to the new chat.
   3. The old chat stays in Chat history.
 
 Already on <harness>: nothing changes (exit 0), unless you name a --model:
@@ -85580,11 +85581,11 @@ FLAGS
 WHO
   A person: the owner (the desktop app, or a terminal outside K2), an Admin
   login, or a person typing in a K2 shell tab. An agent can't move its own
-  pinned chat (that restarts its own session): it gets exit 3 and asks its
+  Primary (that restarts its own session): it gets exit 3 and asks its
   person to run this command, or, with permission cards on:
     k2 permission request agent.harness-switch harness=<harness> --why "…"
-  In the app: the pinned chat's menu → "Move pinned chat to …", or answer
-  "Also move the pinned chat?" after changing a workspace's Default Agent.
+  In the app: Primary's menu → "Move Primary to …", or answer
+  "Also move Primary?" after changing a workspace's Default Agent.
 
 EXAMPLES
   k2 agent harness sales claude
@@ -85696,18 +85697,18 @@ if as_json:
 ws = d.get("workspace") or ""
 h = d.get("harness") or ""
 if d.get("alreadyOn"):
-    print("%s: the pinned chat is already on %s. Nothing changed." % (ws, h))
+    print("%s: Primary is already on %s. Nothing changed." % (ws, h))
     sys.exit(0)
 own = d.get("ownSessionHeartbeats") or []
 def own_note():
     if own:
-        print("Heartbeats with their own session (they do not follow the pinned chat): %s." % ", ".join(own))
+        print("Heartbeats with their own session (they do not follow Primary): %s." % ", ".join(own))
         print("  Move one with: k2 heartbeat use-pinned-session on <name>")
 if d.get("dryRun"):
     if d.get("fromHarness") == h:
-        print("DRY RUN: would start %s'"'"'s pinned chat again on %s." % (ws, h))
+        print("DRY RUN: would start %s'"'"'s Primary again on %s." % (ws, h))
     else:
-        print("DRY RUN: would move %s'"'"'s pinned chat from %s to %s." % (ws, d.get("fromHarness") or "?", h))
+        print("DRY RUN: would move %s'"'"'s Primary from %s to %s." % (ws, d.get("fromHarness") or "?", h))
     if d.get("model"):
         print("Model: %s" % d["model"])
     if d.get("launches"):
@@ -85715,7 +85716,7 @@ if d.get("dryRun"):
     print("The old chat would stay in Chat history; heartbeats, Threads and messages would go to the new chat.")
     own_note()
     sys.exit(0)
-print("Moved %s'"'"'s pinned chat: %s -> %s." % (ws, d.get("fromHarness") or "?", h))
+print("Moved %s'"'"'s Primary: %s -> %s." % (ws, d.get("fromHarness") or "?", h))
 if d.get("model"):
     print("Model: %s (for this start; a later resume uses the preset or workspace model again)" % d["model"])
 conv = d.get("claudeSessionId") or ""
@@ -85729,7 +85730,7 @@ if old:
         print("Old chat: %s (not listed in Chat history: it had no saved conversation)." % old)
     else:
         print("Old chat: %s (still in Chat history)." % old)
-print("Heartbeats on the pinned chat, Threads and messages now go to the %s chat." % h)
+print("Heartbeats on Primary, Threads and messages now go to the %s chat." % h)
 own_note()
 if d.get("messageDelivered"):
     print("The handover summary was sent into the new chat.")
@@ -85746,15 +85747,15 @@ if d.get("seedError"):
 
 cmd_help_agent_refresh() {
     cat <<'EOF'
-k2 agent refresh — start a new pinned chat that carries on from this one
+k2 agent refresh — start Primary afresh, carrying on from this chat
 
-For a long chat that has gone stale. K2 ends the current pinned chat, starts a
+For a long chat that has gone stale. K2 ends Primary's current chat, starts a
 new one on the same harness with the same launch options, and sends it a summary
 of the old chat and your note once it is ready.
 
   Stops:         the current chat, at once. It does not wait: anything running
                  in it stops. If that is you, so does this command.
-  Carries on:    the Thread, messages and heartbeats on the pinned chat, in the
+  Carries on:    the Thread, messages and heartbeats on Primary, in the
                  new chat. Sidecars keep running.
   Stays:         the old chat, in Chat history.
 
@@ -85775,8 +85776,8 @@ FLAGS
 WHO
   A person: the owner (the desktop app, or a terminal outside K2) or an Admin login,
   for any workspace. A K2 shell tab is refused: refresh from your own login.
-  An agent: its main session, for its own chat, with "Let this agent refresh its
-  pinned chat" on. Off, it gets exit 3, and with permission cards on the error ends with
+  An agent: its Primary, for its own chat, with "Let this agent refresh its
+  Primary" on. Off, it gets exit 3, and with permission cards on the error ends with
   the line to ask with: k2 permission request chat.refresh … --why "…". Save your
   work first: once you've asked, the chat can end at any moment. A sidecar can't
   refresh itself.
@@ -85784,7 +85785,7 @@ WHO
   agent manage agents" is on), with permission cards on. It gets exit 3 and the
   line to ask with: k2 permission request chat.refresh-other target=<workspace> …
   --why "…". A person allows it once. Anyone else: other_workspace (exit 3).
-  In the app: the pinned chat's menu → "Continue in a new chat…".
+  In the app: Primary's menu → "Continue in a new chat…".
 
 Full page: k2 study chat-refresh
 
@@ -85898,10 +85899,10 @@ h = d.get("harness") or ""
 own = d.get("ownSessionHeartbeats") or []
 def own_note():
     if own:
-        print("Heartbeats with their own session (they do not follow the pinned chat): %s." % ", ".join(own))
+        print("Heartbeats with their own session (they do not follow Primary): %s." % ", ".join(own))
         print("  Move one with: k2 heartbeat use-pinned-session on <name>")
 if d.get("dryRun"):
-    print("DRY RUN: would start a new %s pinned chat for %s." % (h, ws))
+    print("DRY RUN: would start a new %s chat as %s'"'"'s Primary." % (h, ws))
     if d.get("needsPerson"):
         print("You can'"'"'t run it yourself: a person has to allow this. Save your work, then run this again without --dry-run, with your note, for what to do next.")
     if d.get("launches"):
@@ -85910,7 +85911,7 @@ if d.get("dryRun"):
     print("Anything running in the current chat would stop. The old chat would stay in Chat history; the Thread, heartbeats and messages would carry on in the new chat; sidecars would keep running.")
     own_note()
     sys.exit(0)
-print("Refreshed %s'"'"'s pinned chat on %s." % (ws, h))
+print("Refreshed %s'"'"'s Primary on %s." % (ws, h))
 conv = d.get("claudeSessionId") or ""
 sid = d.get("sessionId") or ""
 if conv or sid:
@@ -85922,7 +85923,7 @@ if old:
         print("Old chat: %s (not listed in Chat history: it had no saved conversation)." % old)
     else:
         print("Old chat: %s (still in Chat history)." % old)
-print("The Thread, heartbeats on the pinned chat and messages carry on in the new chat.")
+print("The Thread, heartbeats on Primary and messages carry on in the new chat.")
 own_note()
 if d.get("messageDelivered"):
     print("The summary and note were sent into the new chat.")
@@ -89517,7 +89518,7 @@ SCHEDULE (CRUD on heartbeat definitions)
          the daemon writes it on its own machine. Without it the
          heartbeat stays enabled and waits ("needs instructions"), then
          fires at the next scheduled slot after a body is added
-       New schedules land in the PINNED chat. For a trained flow prefer
+       New schedules land in Primary. For a trained flow prefer
        a sidecar: k2 heartbeat session <n> --set sales/reviewer
        (UUID form still works: --set <session-id> --provider <p>)
   heartbeat schedule list [--archived] [--json]  (--json: raw array)
@@ -89595,7 +89596,8 @@ SIGNAL (immediate one-shot triggers)
 
 DELIVERY (where a fire's wake message lands)
   heartbeat session <n>          Show the current delivery target
-  heartbeat session <n> --pinned Deliver into the workspace pinned chat
+  heartbeat session <n> --pinned Deliver into the workspace's Primary
+                                 (the pinned chat)
   heartbeat session <n> --auto   Own session (a new one on the next fire)
   heartbeat session <n> --set <session-id|workspace/handle> [--provider <p>]
                                  Deliver into a specific saved session
@@ -115523,7 +115525,7 @@ WHAT
   A person opens a page in a Design tab, clicks elements and writes a note
   for each. Send writes the details to a file in your workspace and posts
   ONE short Thread item ("Design notes (N) on <url>"), delivered to your
-  pinned Chat once, as [from <name>] [thread:<addr>]. Answer in the Thread
+  Primary once, as [from <name>] [thread:<addr>]. Answer in the Thread
   (k2 thread <addr> "..."): that is where they look.
 
 SHAPE (stable)
@@ -115713,7 +115715,7 @@ When the `[permission:]` turn says approved, they have that role on your App, an
 
 ## Refreshing your own chat
 
-A long pinned chat goes stale. `k2 agent refresh --note "<what the next chat needs>"` (or `--notes-file <path>`) starts a new chat on the same harness that carries on from this one. Your main session only; a sidecar has its own chat. With your workspace's "Let this agent refresh its pinned chat" off, the refusal ends with the line to ask with, and K2 keeps your note for the card:
+A long-running Primary goes stale. `k2 agent refresh --note "<what the next chat needs>"` (or `--notes-file <path>`) starts a new chat on the same harness that carries on from this one. Your Primary only; a sidecar has its own chat. With your workspace's "Let this agent refresh its Primary" off, the refusal ends with the line to ask with, and K2 keeps your note for the card:
 
     k2 permission request chat.refresh notes=<hash> --why "<what you need it for>"
 
@@ -115960,7 +115962,7 @@ If `k2 thread ask` or `k2 thread secret` answers `cards_general_off` (exit 3), y
 
 ## Your email waiting for approval
 
-When `k2 mail send` answers "queued for approval", K2 also puts that email on a general card on your main Thread (the answer's `card`): your person sees the draft and approves or denies it there or in Settings → Cores → Email Hosting → Approvals, and one decision settles both. While that card waits, `k2 permission request mail.approve` for the same email is refused. Don't post the email again.
+When `k2 mail send` answers "queued for approval", K2 also puts that email on a general card on your Primary's Thread (the answer's `card`): your person sees the draft and approves or denies it there or in Settings → Cores → Email Hosting → Approvals, and one decision settles both. While that card waits, `k2 permission request mail.approve` for the same email is refused. Don't post the email again.
 
 Every answer to a card, of either kind, is kept in the card answer record, which the owner and admins can read.
 EOF
@@ -117245,7 +117247,7 @@ _study_page_chat_refresh() {
     cat <<'EOF'
 k2 study chat-refresh — refreshing your own chat
 
-A long pinned chat goes stale: its context fills, its tools drift. A refresh starts a new chat on the same harness that carries on from this one. It isn't a move to another harness (`k2 agent harness`, which a person runs) and it isn't a restart of the same chat (`k2 agent restart`).
+A long-running Primary goes stale: its context fills, its tools drift. A refresh starts a new chat on the same harness that carries on from this one. It isn't a move to another harness (`k2 agent harness`, which a person runs) and it isn't a restart of the same chat (`k2 agent restart`).
 
     k2 agent refresh --note "Next: finish the import. The failing test is in tests/import.rs."
     k2 agent refresh --notes-file note.md
@@ -117256,10 +117258,10 @@ Write the note for a reader who knows nothing: what you were doing, what's next,
 
 ## Who may
 
-- Your main session, for its own chat. A sidecar can't refresh itself. A new sidecar knows nothing of this chat, so write a handover to a file first, then ask your main session (`k2 msg <workspace>`) to stop you and open a sidecar under a new name with `--brief <file>` (`k2 sidecar new` on the same name resumes the same chat).
-- With "Let this agent refresh its pinned chat" on for your workspace (Settings → Workspaces / Agents → <you> → Permissions → Agents and secrets, or the owner or an admin runs `k2 agent access set <workspace> chat_refresh on`), it just runs.
+- Your Primary, for its own chat. A sidecar can't refresh itself. A new sidecar knows nothing of this chat, so write a handover to a file first, then ask your Primary (`k2 msg <workspace>`) to stop you and open a sidecar under a new name with `--brief <file>` (`k2 sidecar new` on the same name resumes the same chat).
+- With "Let this agent refresh its Primary" on for your workspace (Settings → Workspaces / Agents → <you> → Permissions → Agents and secrets, or the owner or an admin runs `k2 agent access set <workspace> chat_refresh on`), it just runs.
 - Off, you get exit 3 (`chat_refresh_needs_person`). With permission cards on, the error ends with the line to ask with. Save your work first: once you've asked, this chat can end at any moment, maybe hours later, so don't start long work. Run the line as printed: K2 keeps your note, and the card shows the person the start of it. They allow it once, or from now on, which turns the switch on. Don't run `k2 agent refresh` again: the card does it. If it's allowed, this chat ends, and the new chat gets the summary, your note, then a `[permission:]` line saying so. If it's denied, that line comes here. To change your note: `k2 permission cancel <id>`, run `k2 agent refresh --note …` again, and ask with its new line.
-- Cards off: K2 doesn't keep your note. Finish your work first: when they run it, this chat ends at once. Save the note to a file and give your person the whole command, with the file's full path, to run from a terminal outside K2: `k2 agent refresh <workspace> --notes-file <path>`. Or ask them to pick "Continue in a new chat…" in the pinned chat's menu (tell them where the note is), or to turn the switch on.
+- Cards off: K2 doesn't keep your note. Finish your work first: when they run it, this chat ends at once. Save the note to a file and give your person the whole command, with the file's full path, to run from a terminal outside K2: `k2 agent refresh <workspace> --notes-file <path>`. Or ask them to pick "Continue in a new chat…" in Primary's menu (tell them where the note is), or to turn the switch on.
 - Another workspace's chat: only if you manage that agent (you hired it, or "Let this agent manage agents" is on for you) and your permission cards are on. `k2 agent refresh <workspace> --note …` is refused with `chat_refresh_other_needs_person` (exit 3): K2 keeps your note for that agent's new chat, and the error ends with `k2 permission request chat.refresh-other target=<workspace> notes=<hash> --why "…"`. Run it as printed. The owner or an admin allows it once (there is no "from now on" for another agent's chat); the `[permission:]` line comes to you, and that agent's new chat gets the summary and your note. One ask per chat at a time. Anyone else gets `other_workspace`, which can't be requested: a person runs `k2 agent refresh <workspace>` from a terminal outside K2.
 
 ## What happens
@@ -117272,7 +117274,7 @@ Write the note for a reader who knows nothing: what you were doing, what's next,
 
 - **The Thread:** the same conversation, in the new chat. With codex, pi and other harnesses that name their own chat, it takes a little while to move, up to about a minute. Until then it still opens at the workspace's address, and what's posted there moves with it.
 - **Files on disk** aren't touched.
-- **Messages and heartbeats on the pinned chat** go to the new chat. Heartbeats with their own session stay on theirs (`--dry-run` lists them; `k2 heartbeat use-pinned-session on <name>` moves one).
+- **Messages and heartbeats on Primary** go to the new chat. Heartbeats with their own session stay on theirs (`--dry-run` lists them; `k2 heartbeat use-pinned-session on <name>` moves one).
 - **Sidecars** keep running.
 - **The old chat** stays in Chat history, and its transcript stays on disk.
 
@@ -129042,7 +129044,7 @@ The admin agent (its own session):
   k2 admin-agent pause <workspace> --why "…" [--source …]      its heartbeats off, its session stopped
   k2 admin-agent hire <dir> --why "…" --source …  [--template <stored>]   a new agent, no permissions
   k2 admin-agent retire <workspace> --why "…" [--source …]     never forced; its name stays held
-  k2 admin-agent refresh <workspace> --why "…" --source … [--note "…"]   its pinned chat starts again
+  k2 admin-agent refresh <workspace> --why "…" --source … [--note "…"]   its Primary starts again
   k2 admin-agent cards [--json]                open cards from the agents it manages
   k2 admin-agent answer <request id> allow|deny [--reason "…"]
   k2 admin-agent records [--workspace <ws>] [--tail N] [--json]
@@ -129476,7 +129478,7 @@ elif verb == "hire":
 elif verb == "retire":
     print("Retired %s; its folder and handle stay held until a person releases them (change %s). Your person was told." % (v.get("workspace"), v.get("action")))
 else:
-    print("Refreshed %s pinned chat (change %s). Your person was told." % (v.get("workspace"), v.get("action")))'
+    print("Refreshed %s'"'"'s Primary (change %s). Your person was told." % (v.get("workspace"), v.get("action")))'
 }
 
 # k2 admin-agent release <handle|folder> [--json]   (the owner)

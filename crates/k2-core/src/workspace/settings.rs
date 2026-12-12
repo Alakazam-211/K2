@@ -510,6 +510,12 @@ pub fn update_project_setting(
 pub fn get_project_settings(project_path: &str) -> Result<serde_json::Value, String> {
     let db = crate::db::shared();
     let conn = db.lock();
+    // 0357: "Messages wait while the agent asks something". Its own query,
+    // so a database before 0357 (no column) reads on.
+    let hold_messages = conn
+        .query_row("SELECT hold_messages_at_prompt FROM projects WHERE path = ?1", rusqlite::params![project_path], |r| r.get::<_, i64>(0))
+        .map(|v| v != 0)
+        .unwrap_or(true);
 
     conn.query_row(
         // `heartbeat_enabled` computed live as a true aggregate (any enabled,
@@ -607,6 +613,8 @@ pub fn get_project_settings(project_path: &str) -> Result<serde_json::Value, Str
                 // and whether the room shows it on this server right now.
                 "mobileTab": mobile_tab_word(mobile_tab),
                 "mobileTabShown": mobile_tab_shown(mobile_tab, server_can_run_phone()),
+                // 0357: messages wait while a prompt is open (default ON).
+                "holdMessagesAtPrompt": hold_messages,
             }))
         },
     )

@@ -473,6 +473,53 @@ fn switches_answer_as_the_shell_does() {
             1,
         ),
         stop("design-tab: no workspace", &["design-tab", "get"], 2),
+        // 0357: "Messages wait while the agent asks something".
+        o(
+            "hold-messages get: on",
+            &["hold-messages", "get", "ws1"],
+            &[r#"{"holdMessagesAtPrompt":true}"#],
+            0,
+        ),
+        o(
+            "hold-messages get: off",
+            &["hold-messages", "get", "ws1"],
+            &[r#"{"holdMessagesAtPrompt":false}"#],
+            0,
+        ),
+        o(
+            "hold-messages get: an older daemon",
+            &["hold-messages", "get", "ws1"],
+            &["{}"],
+            1,
+        ),
+        o(
+            "hold-messages set off",
+            &["hold-messages", "set", "ws1", "off"],
+            &[r#"{"ok":true,"actions":[{"field":"hold_messages_at_prompt","status":"done","value":"0"}]}"#],
+            0,
+        ),
+        o(
+            "hold-messages set on: skipped",
+            &["hold-messages", "set", "ws1", "on"],
+            &[r#"{"ok":true,"actions":[{"field":"hold_messages_at_prompt","status":"skipped"}]}"#],
+            0,
+        ),
+        o(
+            "hold-messages set off: a Member is refused",
+            &["hold-messages", "set", "ws1", "off"],
+            &[r#"{"error":"role_required","required":"admin","role":"member","field":"hold_messages_at_prompt"}"#],
+            1,
+        ),
+        case(
+            "hold-messages set: auto is no hold word (after the lookup)",
+            &["hold-messages", "set", "ws1", "auto"],
+            &[],
+            vec![ok(RESOLVED)],
+            owner_and_port,
+            2,
+            1,
+        ),
+        stop("hold-messages: no workspace", &["hold-messages", "get"], 2),
         stop(
             "mobile-tab: a verb it doesn't know",
             &["mobile-tab", "flip", "ws1"],

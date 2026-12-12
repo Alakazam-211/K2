@@ -1,8 +1,9 @@
 //! The per-workspace switches: `workspace api-guest-policy`,
 //! `api-skip-permissions`, `default-model`, `force-model-on-resume`,
 //! `host-session-cell-cap` (`api-host-session-cap`)
-//! (`cli/src/talk-and-workspace.sh`), `design-tab` (`design-mode`) and
-//! `mobile-tab` (`cli/src/browser.sh`), each `get <ws>` or `set <ws> ...`.
+//! (`cli/src/talk-and-workspace.sh`), `design-tab` (`design-mode`),
+//! `mobile-tab` and `hold-messages` (`cli/src/browser.sh`), each `get <ws>`
+//! or `set <ws> ...`.
 //!
 //! `get`: the lookup ([`super::Sent::resolve`]), then `cli_request
 //! /cli/settings project=<path> | python3 …` ([`get_text`]). `set`: the
@@ -45,6 +46,8 @@ pub enum Kind {
     CellCap,
     Design,
     Mobile,
+    /// "Messages wait while the agent asks something" (0357).
+    Hold,
 }
 
 impl Kind {
@@ -58,6 +61,7 @@ impl Kind {
             Kind::CellCap => "host_session_cell_cap",
             Kind::Design => "design_mode_enabled",
             Kind::Mobile => "mobile_tab_enabled",
+            Kind::Hold => "hold_messages_at_prompt",
         }
     }
 
@@ -69,7 +73,7 @@ impl Kind {
             Kind::DefaultModel => "default-model",
             Kind::ForceModel => "force-model-on-resume",
             Kind::CellCap => "host-session-cell-cap",
-            Kind::Design | Kind::Mobile => "",
+            Kind::Design | Kind::Mobile | Kind::Hold => "",
         }
     }
 }
@@ -134,6 +138,7 @@ fn page(kind: Kind, exit: Exit) -> Top {
     let key = match kind {
         Kind::Design => "workspace/design-tab",
         Kind::Mobile => "workspace/mobile-tab",
+        Kind::Hold => "workspace/hold-messages",
         Kind::GuestPolicy => "workspace/api-guest-policy",
         Kind::SkipPermissions => "workspace/api-skip-permissions",
         Kind::DefaultModel => "workspace/default-model",
@@ -158,6 +163,7 @@ pub fn parse(verb: &str, words: &[&str]) -> Top {
         "force-model-on-resume" => Kind::ForceModel,
         "design-tab" | "design-mode" => Kind::Design,
         "mobile-tab" => Kind::Mobile,
+        "hold-messages" => Kind::Hold,
         _ => Kind::CellCap,
     };
     let sub = words.first().copied().unwrap_or("");
@@ -173,7 +179,7 @@ pub fn parse(verb: &str, words: &[&str]) -> Top {
             name: verb.to_string(),
         })
     };
-    if matches!(kind, Kind::Design | Kind::Mobile) {
+    if matches!(kind, Kind::Design | Kind::Mobile | Kind::Hold) {
         let words = if kind == Kind::Mobile {
             "on|off|auto"
         } else {
@@ -390,7 +396,7 @@ pub fn send(w: &mut Sent, a: &Ask) -> Exit {
         return pipefail(piped.exit, shown.print());
     }
     let value = match a.kind {
-        Kind::Design | Kind::Mobile => {
+        Kind::Design | Kind::Mobile | Kind::Hold => {
             let v = match value.to_ascii_lowercase().as_str() {
                 "on" | "1" | "true" | "yes" => "1",
                 "off" | "0" | "false" | "no" => "0",
@@ -688,13 +694,17 @@ fn get_body(kind: Kind, d: &Value, py: &mut Py) -> R<Exit> {
                 _ => py.print("15 (default)"),
             }
         }
-        Kind::Design => {
-            if !py_in("designModeEnabled", d).map_err(type_err(line::TAB_DESIGN_HAS))? {
-                py.eprint("Error: this daemon does not know the Design tab setting (update it)");
+        Kind::Design | Kind::Hold => {
+            let (key, what) = if kind == Kind::Hold {
+                ("holdMessagesAtPrompt", "message hold")
+            } else {
+                ("designModeEnabled", "Design tab")
+            };
+            if !py_in(key, d).map_err(type_err(line::TAB_DESIGN_HAS))? {
+                py.eprint(&format!("Error: this daemon does not know the {what} setting (update it)"));
                 return Ok(Exit::Error);
             }
-            let v =
-                py_index(d, "designModeEnabled").map_err(|e| index_err(line::TAB_DESIGN, d, e))?;
+            let v = py_index(d, key).map_err(|e| index_err(line::TAB_DESIGN, d, e))?;
             py.print(if py::truthy(v) { "on" } else { "off" });
         }
         Kind::Mobile => {
@@ -743,7 +753,7 @@ pub fn set_text(kind: Kind, value: &str, piped: &Piped) -> Shown {
 }
 
 fn set_body(kind: Kind, value: &str, raw: &str, d: &Value, py: &mut Py) -> R<Exit> {
-    let tab = matches!(kind, Kind::Design | Kind::Mobile);
+    let tab = matches!(kind, Kind::Design | Kind::Mobile | Kind::Hold);
     let err_line = if tab {
         line::TAB_SET_ERROR
     } else {
@@ -767,7 +777,7 @@ fn set_body(kind: Kind, value: &str, raw: &str, d: &Value, py: &mut Py) -> R<Exi
     }
     let (for_line, row_line) = match kind {
         Kind::CellCap => (line::CAP_FOR, line::CAP_ROW),
-        Kind::Design | Kind::Mobile => (line::TAB_FOR, line::TAB_ROW),
+        Kind::Design | Kind::Mobile | Kind::Hold => (line::TAB_FOR, line::TAB_ROW),
         _ => (line::SET_FOR, line::SET_ROW),
     };
     let actions = py_get(d, "actions").map_err(attr(for_line))?;
@@ -903,11 +913,11 @@ fn set_body(kind: Kind, value: &str, raw: &str, d: &Value, py: &mut Py) -> R<Exi
                 ));
             }
         }
-        Kind::Design | Kind::Mobile => {
-            let label = if kind == Kind::Mobile {
-                "Mobile tab"
-            } else {
-                "Design tab"
+        Kind::Design | Kind::Mobile | Kind::Hold => {
+            let label = match kind {
+                Kind::Mobile => "Mobile tab",
+                Kind::Hold => "Message hold",
+                _ => "Design tab",
             };
             let state = match value {
                 "1" => "on",

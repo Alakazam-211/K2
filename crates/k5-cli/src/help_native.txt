@@ -812,6 +812,8 @@ workspace --help|workspace|out|0
 workspace -h|workspace|out|0
 workspace design-tab --help|workspace/design-tab|out|0
 workspace design-tab -h|workspace/design-tab|out|0
+workspace hold-messages --help|workspace/hold-messages|out|0
+workspace hold-messages -h|workspace/hold-messages|out|0
 workspace mobile-tab --help|workspace/mobile-tab|out|0
 workspace mobile-tab -h|workspace/mobile-tab|out|0
 workspace trust --help|workspace/trust|out|0

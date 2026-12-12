@@ -324,6 +324,7 @@ case "${1:-help}" in
             case "${2:-}" in
                 design-tab|design-mode) _workspace_pinned_tab_help design ;;
                 mobile-tab)             _workspace_pinned_tab_help mobile ;;
+                hold-messages)          _workspace_pinned_tab_help hold ;;
                 # `k2 workspace --help` points here for folder trust.
                 trust)                  cmd_help_workspace_trust ;;
                 *)                      cmd_help_workspace ;;
@@ -364,7 +365,8 @@ case "${1:-help}" in
             force-model-on-resume) shift 2; cmd_workspace_force_model_on_resume "$@" ;;
             design-tab|design-mode) shift; cmd_workspace_pinned_tab design "$@" ;;
             mobile-tab)        shift; cmd_workspace_pinned_tab mobile "$@" ;;
-            *)                 echo "Usage: k2 workspace <list|launch|profile|update|create|open|remove|resources|trust|triage|set-agent-name|set-agent-identity|set-handle|resume-chat-args|swap-canonical|api-key|api-guest-policy|api-skip-permissions|api-host-session-cap|host-session-cell-cap|default-model|force-model-on-resume|design-tab|mobile-tab|...> [args]" >&2; exit 1 ;;
+            hold-messages)     shift; cmd_workspace_pinned_tab hold "$@" ;;
+            *)                 echo "Usage: k2 workspace <list|launch|profile|update|create|open|remove|resources|trust|triage|set-agent-name|set-agent-identity|set-handle|resume-chat-args|swap-canonical|api-key|api-guest-policy|api-skip-permissions|api-host-session-cap|host-session-cell-cap|default-model|force-model-on-resume|design-tab|mobile-tab|hold-messages|...> [args]" >&2; exit 1 ;;
         esac
         ;;
     onboarding)

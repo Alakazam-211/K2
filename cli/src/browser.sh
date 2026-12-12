@@ -139,7 +139,8 @@ cmd_browser_redeliver() {
 # The workspace's pinned Design and Mobile tabs (Workspace settings → Tabs):
 #   k2 workspace design-tab get|set <ws> [on|off]        (0179; alias design-mode)
 #   k2 workspace mobile-tab get|set <ws> [on|off|auto]   (0250; NULL = auto)
-# Both write `/cli/workspace/set`; every client of the room follows.
+#   k2 workspace hold-messages get|set <ws> [on|off]     (0357; the owner or an Admin)
+# Each writes `/cli/workspace/set`; every client of the room follows.
 _workspace_pinned_tab_help() {
     case "$1" in
         design)
@@ -150,6 +151,11 @@ EOF
         mobile)
             cat <<'EOF'
 %include cli/text/help/workspace/mobile-tab.txt
+EOF
+            ;;
+        hold)
+            cat <<'EOF'
+%include cli/text/help/workspace/hold-messages.txt
 EOF
             ;;
     esac
@@ -199,11 +205,11 @@ if isinstance(d, dict) and d.get("error"):
     err = d["error"]
     print("Error: %s" % (err.get("hint") or err.get("code") or err if isinstance(err, dict) else err), file=sys.stderr)
     sys.exit(1)
-if kind == "design":
-    if "designModeEnabled" not in d:
-        print("Error: this daemon does not know the Design tab setting (update it)", file=sys.stderr)
+if kind != "mobile":
+    if ("holdMessagesAtPrompt" if kind == "hold" else "designModeEnabled") not in d:
+        print("Error: this daemon does not know the %s setting (update it)" % ("message hold" if kind == "hold" else "Design tab"), file=sys.stderr)
         sys.exit(1)
-    print("on" if d["designModeEnabled"] else "off")
+    print("on" if d["holdMessagesAtPrompt" if kind == "hold" else "designModeEnabled"] else "off")
     sys.exit(0)
 if "mobileTab" not in d or "mobileTabShown" not in d:
     print("Error: this daemon does not know the Mobile tab setting (update it)", file=sys.stderr)
@@ -232,6 +238,7 @@ else:
     fi
     local field="design_mode_enabled" label="Design tab"
     if [ "$kind" = "mobile" ]; then field="mobile_tab_enabled"; label="Mobile tab"; fi
+    if [ "$kind" = "hold" ]; then field="hold_messages_at_prompt"; label="Message hold"; fi
     local body
     body=$(python3 -c 'import json,sys
 print(json.dumps({"project": sys.argv[1], "fields": {sys.argv[2]: sys.argv[3]}}))' "$resolved_path" "$field" "$val")

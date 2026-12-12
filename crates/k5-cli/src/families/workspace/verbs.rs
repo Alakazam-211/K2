@@ -7,7 +7,7 @@
 //!   written with `/cli/workspace/set`: `api-guest-policy`,
 //!   `api-skip-permissions`, `default-model`, `force-model-on-resume`,
 //!   `host-session-cell-cap` (and `api-host-session-cap`), `design-tab`
-//!   (and `design-mode`) and `mobile-tab`.
+//!   (and `design-mode`), `mobile-tab` and `hold-messages`.
 //! - [`named`]: the verbs on one named workspace: `agent-name`,
 //!   `set-agent-name`, `resume-chat-args`, `set-handle`, `api-key`,
 //!   `swap-canonical`, and `cleanup`.
@@ -80,7 +80,7 @@ pub mod trust;
 pub const USAGE: &str = concat!(
     "Usage: ",
     cli_name!(),
-    " workspace <list|launch|profile|update|create|open|remove|resources|trust|triage|set-agent-name|set-agent-identity|set-handle|resume-chat-args|swap-canonical|api-key|api-guest-policy|api-skip-permissions|api-host-session-cap|host-session-cell-cap|default-model|force-model-on-resume|design-tab|mobile-tab|...> [args]"
+    " workspace <list|launch|profile|update|create|open|remove|resources|trust|triage|set-agent-name|set-agent-identity|set-handle|resume-chat-args|swap-canonical|api-key|api-guest-policy|api-skip-permissions|api-host-session-cap|host-session-cell-cap|default-model|force-model-on-resume|design-tab|mobile-tab|hold-messages|...> [args]"
 );
 
 /// `cmd_workspace_set_agent_identity`'s first line.
@@ -156,7 +156,8 @@ pub fn parse(words: &[&str], here: &Here) -> Option<Ask> {
         | "api-host-session-cap"
         | "design-tab"
         | "design-mode"
-        | "mobile-tab" => switch::parse(verb, rest),
+        | "mobile-tab"
+        | "hold-messages" => switch::parse(verb, rest),
         "agent-name" | "set-agent-name" | "resume-chat-args" | "set-handle" | "api-key"
         | "swap-canonical" | "cleanup" => named::parse(verb, rest, here),
         "trust" => trust::parse(rest, here),

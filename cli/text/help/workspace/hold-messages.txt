@@ -1,0 +1,15 @@
+Usage: k2 workspace hold-messages get <workspace>
+       k2 workspace hold-messages set <workspace> on|off
+
+"Messages wait while the agent asks something": while a permission prompt
+or a question is open on the agent's screen, a message to it waits and
+goes in once that is answered. Default on.
+Off: messages go in right away, as before 0.47.5. A message could then
+answer the agent's question. Turning it off sends the messages that wait
+now, in order.
+Only the owner or an Admin of this server can set it; an agent can't.
+`get` prints `on` or `off` (`on` when nobody has set it).
+
+Examples:
+  k2 workspace hold-messages get my-site
+  k2 workspace hold-messages set my-site off

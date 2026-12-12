@@ -56,6 +56,10 @@ TABS (Workspace settings → Tabs; every window and person on this server)
   mobile-tab get <ws>               Show the Mobile tab setting and if it shows here
   mobile-tab set <ws> on|off|auto   Pin, remove, or auto (pinned where a phone can run)
 
+MESSAGES (the owner or an Admin)
+  hold-messages get <ws>            Show if messages wait while the agent asks something (default on)
+  hold-messages set <ws> on|off     Off: messages go in right away, as before 0.47.5
+
 CANONICAL CHAT
   swap-canonical <ws> --agent <harness>
                                     Replace Primary with a new session

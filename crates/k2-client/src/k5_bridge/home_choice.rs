@@ -45,6 +45,35 @@ pub enum HomeChoice {
     Kept,
 }
 
+/// The files K5 itself (0.47.0 to 0.47.4) left in a `~/.k2` it made by
+/// mistake on a computer that never had K2: the link heal's lock, always
+/// empty. A fixed list: a name joins it only when an earlier K5 wrote that
+/// file there before its first screen.
+pub const K5_LEFT_IN_K2_HOME: &[&str] = &[".cli-install.lock"];
+
+/// `~/.k2` is a real folder that holds nothing but what K5 left there
+/// ([`K5_LEFT_IN_K2_HOME`], each a plain, empty file), or nothing at all:
+/// there is no K2 here. Any other entry, an entry that can't be read, a
+/// folder that can't be listed or a link means K2's home, which stays
+/// protected. Only ever looked at: K5 never deletes the folder.
+pub fn k2_home_is_k5s_leftover(user_home: &Path) -> bool {
+    if !k2_is_real_folder(user_home) {
+        return false;
+    }
+    let Ok(entries) = std::fs::read_dir(user_home.join(crate::paths::HOME_DIR_NAME)) else { return false };
+    for entry in entries {
+        let Ok(entry) = entry else { return false };
+        let name = entry.file_name();
+        if !K5_LEFT_IN_K2_HOME.iter().any(|n| name == std::ffi::OsStr::new(n)) {
+            return false;
+        }
+        if !std::fs::symlink_metadata(entry.path()).is_ok_and(|m| m.is_file() && m.len() == 0) {
+            return false;
+        }
+    }
+    true
+}
+
 fn k2_is_real_folder(user_home: &Path) -> bool {
     std::fs::symlink_metadata(user_home.join(crate::paths::HOME_DIR_NAME)).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
 }
@@ -69,14 +98,15 @@ pub fn keep_recorded(user_home: &Path) -> bool {
     keep_path(user_home).is_some_and(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file()))
 }
 
-/// K2's home is here to be kept in place: `~/.k2` is a real folder, or a
+/// K2's home is here to be kept in place: `~/.k2` is a real folder (not
+/// one K5 left behind, [`k2_home_is_k5s_leftover`]), or a
 /// link (K2's home on another disk) that leads to a folder and isn't a
 /// move's link into `~/.k5`. A file, a dangling link or nothing at the
 /// name is no home to keep.
 pub fn k2_home_to_keep(user_home: &Path) -> bool {
     let k2 = user_home.join(crate::paths::HOME_DIR_NAME);
     match std::fs::symlink_metadata(&k2) {
-        Ok(m) if m.is_dir() && !m.file_type().is_symlink() => true,
+        Ok(m) if m.is_dir() && !m.file_type().is_symlink() => !k2_home_is_k5s_leftover(user_home),
         Ok(m) if m.file_type().is_symlink() => std::fs::metadata(&k2).is_ok_and(|t| t.is_dir()) && !k2_links_to_k5(user_home),
         _ => false,
     }
@@ -131,18 +161,27 @@ pub fn decide(user_home: &Path) -> HomeChoice {
     if keep_recorded(user_home) {
         return HomeChoice::Kept;
     }
+    if k2_home_is_k5s_leftover(user_home) {
+        // No K2 here at all, as with no folder.
+        return HomeChoice::K2Name;
+    }
     HomeChoice::Undecided
 }
 
 /// The home a brand-k5 process uses in `user_home`: `~/.k5` when fresh or
 /// undecided (nothing of K2's is ever opened then) and when there is no
-/// `~/.k2` at all (no K2 here: a writer must never make a real `~/.k2`,
-/// which would turn the next start into "undecided"); else `~/.k2` (K2's
+/// `~/.k2` at all, or only the folder an earlier K5 left (no K2 here: a
+/// writer must never make a real `~/.k2`, which would turn the next start
+/// into "undecided"); else `~/.k2` (K2's
 /// home with K5's pending flag, the link a finished move left, or the home
 /// a server kept in place).
 pub fn home_in(user_home: &Path) -> PathBuf {
     match decide(user_home) {
-        HomeChoice::K2Name if std::fs::symlink_metadata(user_home.join(crate::paths::HOME_DIR_NAME)).is_ok() => user_home.join(crate::paths::HOME_DIR_NAME),
+        HomeChoice::K2Name
+            if std::fs::symlink_metadata(user_home.join(crate::paths::HOME_DIR_NAME)).is_ok() && !k2_home_is_k5s_leftover(user_home) =>
+        {
+            user_home.join(crate::paths::HOME_DIR_NAME)
+        }
         HomeChoice::Kept => user_home.join(crate::paths::HOME_DIR_NAME),
         HomeChoice::K2Name | HomeChoice::Fresh | HomeChoice::Undecided => crate::paths::k5_home_in(user_home),
     }
@@ -330,12 +369,18 @@ mod tests {
         unsafe { libc::getuid() }
     }
 
+    /// K2's own home in `h`: the folder with its database.
+    fn k2_home_made(h: &Path) {
+        std::fs::create_dir_all(h.join(".k2")).unwrap();
+        std::fs::write(h.join(".k2/k2.db"), b"k2's").unwrap();
+    }
+
     /// F4: an idle K2 home with no switch pending is never K5's: undecided,
     /// and the home K5 resolves is its own `~/.k5` (nothing of K2's).
     #[test]
     fn an_idle_k2_home_is_never_k5s_without_the_switch() {
         let h = home();
-        std::fs::create_dir_all(h.join(".k2")).unwrap();
+        k2_home_made(&h);
         assert_eq!(decide(&h), HomeChoice::Undecided);
         assert_eq!(home_in(&h), h.join(".k5"));
         // The pending flag (K2's switch): K2's home, for the move.
@@ -374,7 +419,7 @@ mod tests {
     #[test]
     fn a_first_screen_leaves_no_k5_home_until_the_choice() {
         let h = home();
-        std::fs::create_dir_all(h.join(".k2")).unwrap();
+        k2_home_made(&h);
         std::fs::write(h.join(".k2/connect-hosts.json"), b"[\"k2's\"]").unwrap();
         assert!(writes_held_in(&h));
         // The app's server list while the first screen shows.
@@ -404,6 +449,89 @@ mod tests {
         std::os::unix::fs::symlink(h.join(".k5"), h.join(".k2")).unwrap();
         assert_eq!(decide(&h), HomeChoice::K2Name, "moved");
         assert_eq!(home_in(&h), h.join(".k2"));
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
+    /// K5 0.47.0 to 0.47.4 left a `~/.k2` with only its lock file on a
+    /// computer that never had K2. That is no K2: K5 runs on its own
+    /// `~/.k5`, nothing holds, and the folder stays as it is. Anything else
+    /// in it (an unknown file, a database, a folder or a link at the lock's
+    /// name, a lock that holds something), or a folder that can't be
+    /// listed, is K2's home: undecided and protected.
+    #[test]
+    fn only_k5s_own_leftover_is_no_k2() {
+        use std::os::unix::fs::PermissionsExt;
+        type Make = fn(&Path);
+        let lock = |d: &Path| std::fs::write(d.join(".cli-install.lock"), b"").unwrap();
+        let leftover: [(&str, Make); 2] = [("empty", |_| {}), ("the lock only", |d| std::fs::write(d.join(".cli-install.lock"), b"").unwrap())];
+        for (what, make) in leftover {
+            let h = home();
+            let k2 = h.join(".k2");
+            std::fs::create_dir_all(&k2).unwrap();
+            make(&k2);
+            assert!(k2_home_is_k5s_leftover(&h), "{what}");
+            assert_eq!(decide(&h), HomeChoice::K2Name, "{what}: no K2 here");
+            assert_eq!(home_in(&h), h.join(".k5"), "{what}: K5's own home");
+            assert!(!writes_held_in(&h) && command_line_hold_in(&h).is_none(), "{what}: nothing holds");
+            assert!(!k2_home_to_keep(&h) && keep_k2_home(&h, uid()).is_err(), "{what}: no K2 home for a server to keep");
+            // The next start decides the same with ~/.k5 in use.
+            std::fs::create_dir_all(h.join(".k5")).unwrap();
+            assert_eq!((decide(&h), home_in(&h)), (HomeChoice::K2Name, h.join(".k5")), "{what}");
+            assert!(k2.is_dir(), "{what}: never deleted");
+            std::fs::remove_dir_all(&h).unwrap();
+        }
+        let k2s: [(&str, Make); 7] = [
+            ("the lock and an unknown file", |d| std::fs::write(d.join("note.txt"), b"").unwrap()),
+            ("the lock and a database", |d| std::fs::write(d.join("k2.db"), b"db").unwrap()),
+            ("the lock and K2's old database", |d| std::fs::write(d.join("k2so.db"), b"db").unwrap()),
+            ("the lock and a folder", |d| std::fs::create_dir(d.join("bin")).unwrap()),
+            ("a lock that holds something", |d| std::fs::write(d.join(".cli-install.lock"), b"x").unwrap()),
+            ("a folder at the lock's name", |d| {
+                std::fs::remove_file(d.join(".cli-install.lock")).unwrap();
+                std::fs::create_dir(d.join(".cli-install.lock")).unwrap();
+            }),
+            ("a link at the lock's name", |d| {
+                std::fs::remove_file(d.join(".cli-install.lock")).unwrap();
+                std::os::unix::fs::symlink("/dev/null", d.join(".cli-install.lock")).unwrap();
+            }),
+        ];
+        for (what, make) in k2s {
+            let h = home();
+            let k2 = h.join(".k2");
+            std::fs::create_dir_all(&k2).unwrap();
+            lock(&k2);
+            make(&k2);
+            assert!(!k2_home_is_k5s_leftover(&h), "{what}");
+            assert_eq!(decide(&h), HomeChoice::Undecided, "{what}: K2's home");
+            assert!(writes_held_in(&h) && k2_home_to_keep(&h), "{what}: protected");
+            std::fs::remove_dir_all(&h).unwrap();
+        }
+        // A folder that can't be listed (root lists every folder).
+        if uid() != 0 {
+            let h = home();
+            let k2 = h.join(".k2");
+            std::fs::create_dir_all(&k2).unwrap();
+            lock(&k2);
+            std::fs::set_permissions(&k2, std::fs::Permissions::from_mode(0o000)).unwrap();
+            assert!(!k2_home_is_k5s_leftover(&h));
+            assert_eq!(decide(&h), HomeChoice::Undecided, "unreadable: K2's home");
+            std::fs::set_permissions(&k2, std::fs::Permissions::from_mode(0o700)).unwrap();
+            std::fs::remove_dir_all(&h).unwrap();
+        }
+        // A link to a folder with only the lock: K2's home on another disk.
+        let h = home();
+        std::fs::create_dir_all(h.join("disk")).unwrap();
+        lock(&h.join("disk"));
+        std::os::unix::fs::symlink(h.join("disk"), h.join(".k2")).unwrap();
+        assert!(!k2_home_is_k5s_leftover(&h));
+        assert_eq!(decide(&h), HomeChoice::Undecided, "a link");
+        std::fs::remove_dir_all(&h).unwrap();
+        // A switch K2 armed in it: the pending flag is one entry more.
+        let h = home();
+        std::fs::create_dir_all(h.join(".k2")).unwrap();
+        lock(&h.join(".k2"));
+        std::fs::write(h.join(".k2").join(super::super::pending::PENDING_FILE), b"{}").unwrap();
+        assert_eq!((decide(&h), home_in(&h)), (HomeChoice::K2Name, h.join(".k2")), "a pending switch");
         std::fs::remove_dir_all(&h).unwrap();
     }
 
@@ -447,7 +575,7 @@ mod tests {
     #[test]
     fn a_server_keeps_k2s_home_in_place() {
         let h = home();
-        std::fs::create_dir_all(h.join(".k2")).unwrap();
+        k2_home_made(&h);
         std::fs::write(h.join(".k2/k2.db"), b"k2's").unwrap();
         assert_eq!(decide(&h), HomeChoice::Undecided);
         keep_k2_home(&h, uid()).unwrap();
@@ -498,7 +626,7 @@ mod tests {
 
         // "Start fresh" chosen before: not undecided, never kept.
         let h = home();
-        std::fs::create_dir_all(h.join(".k2")).unwrap();
+        k2_home_made(&h);
         choose_fresh(&h, uid()).unwrap();
         assert!(keep_k2_home(&h, uid()).is_err());
         assert_eq!(decide(&h), HomeChoice::Fresh);
@@ -513,7 +641,7 @@ mod tests {
         let pending = super::super::pending::PENDING_FILE;
         let h = home();
         assert_eq!(command_line_hold_in(&h), None, "no K2: a fresh machine");
-        std::fs::create_dir_all(h.join(".k2")).unwrap();
+        k2_home_made(&h);
         assert_eq!(command_line_hold_in(&h), Some(HELD_UNDECIDED_LINE));
         std::fs::write(h.join(".k2").join(pending), b"{}").unwrap();
         assert_eq!(command_line_hold_in(&h), Some(HELD_PENDING_LINE));

@@ -485,24 +485,71 @@ fn script_rule_against_the_binary_s(script: &str) {
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, b"{}").unwrap();
     };
+    // K2's home as a person has it; and the folder an earlier K5 left on a
+    // computer with no K2 (`hc::K5_LEFT_IN_K2_HOME`).
+    let k2s_home: Setup = |h| {
+        std::fs::create_dir_all(h.join(".k2")).unwrap();
+        std::fs::write(h.join(".k2/k2.db"), b"db").unwrap();
+    };
+    let leftover: Setup = |h| {
+        std::fs::create_dir_all(h.join(".k2")).unwrap();
+        std::fs::write(h.join(".k2/.cli-install.lock"), b"").unwrap();
+    };
     let states: Vec<(&str, Box<dyn Fn(&Path)>)> = vec![
         ("nothing", Box::new(|_| {})),
         (
             "K2's home",
-            Box::new(|h| std::fs::create_dir_all(h.join(".k2")).unwrap()),
+            Box::new(k2s_home),
         ),
         (
             "K2's home, pending",
             Box::new(move |h| {
-                std::fs::create_dir_all(h.join(".k2")).unwrap();
+                k2s_home(h);
                 std::fs::write(h.join(".k2").join(pending), b"{}").unwrap();
             }),
         ),
         (
             "K2's home, Start fresh",
             Box::new(move |h| {
-                std::fs::create_dir_all(h.join(".k2")).unwrap();
+                k2s_home(h);
                 fresh_choice(h);
+            }),
+        ),
+        ("K5's leftover lock", Box::new(leftover)),
+        ("an empty ~/.k2", Box::new(|h| std::fs::create_dir_all(h.join(".k2")).unwrap())),
+        (
+            "the leftover lock and a file",
+            Box::new(move |h| {
+                leftover(h);
+                std::fs::write(h.join(".k2/note"), b"").unwrap();
+            }),
+        ),
+        (
+            "a lock that holds something",
+            Box::new(move |h| {
+                leftover(h);
+                std::fs::write(h.join(".k2/.cli-install.lock"), b"x").unwrap();
+            }),
+        ),
+        (
+            "a link at the lock's name",
+            Box::new(|h| {
+                std::fs::create_dir_all(h.join(".k2")).unwrap();
+                std::os::unix::fs::symlink("/dev/null", h.join(".k2/.cli-install.lock")).unwrap();
+            }),
+        ),
+        (
+            "the leftover lock, Start fresh",
+            Box::new(move |h| {
+                leftover(h);
+                fresh_choice(h);
+            }),
+        ),
+        (
+            "the leftover lock, pending",
+            Box::new(move |h| {
+                leftover(h);
+                std::fs::write(h.join(".k2").join(pending), b"{}").unwrap();
             }),
         ),
         (
@@ -534,14 +581,14 @@ fn script_rule_against_the_binary_s(script: &str) {
         (
             "K2's home, kept by a server",
             Box::new(move |h| {
-                std::fs::create_dir_all(h.join(".k2")).unwrap();
+                k2s_home(h);
                 kept(h);
             }),
         ),
         (
             "K2's home, kept, pending",
             Box::new(move |h| {
-                std::fs::create_dir_all(h.join(".k2")).unwrap();
+                k2s_home(h);
                 std::fs::write(h.join(".k2").join(pending), b"{}").unwrap();
                 kept(h);
             }),

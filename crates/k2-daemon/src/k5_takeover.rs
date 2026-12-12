@@ -536,6 +536,7 @@ mod tests {
     fn home() -> PathBuf {
         let d = std::env::temp_dir().join(format!("k5-gate-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(d.join(".k2")).unwrap();
+        std::fs::write(d.join(".k2/k2.db"), b"k2's").unwrap();
         d
     }
 

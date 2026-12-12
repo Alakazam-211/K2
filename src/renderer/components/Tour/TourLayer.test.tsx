@@ -35,6 +35,7 @@ import type { TourClient } from '@/lib/tours/tour-client'
 import { TOUR_CALLOUT_Z, TOUR_DIM_Z, CALL_RING_Z, SETTINGS_OVERLAY_Z } from '@/lib/overlay-layers'
 import { PANEL_Z } from '@/components/Settings/ProfilePanel/panel-layers'
 import { REDUCED_FADE_MS, RING_PULSE_MS } from './tour-motion'
+import { useSendFeedbackStore } from '@/stores/send-feedback'
 import { setLocalFlag } from '@/lib/editor/local-flag'
 import { TOURS_SWITCH_KEY } from '@/lib/tours/switch'
 
@@ -591,6 +592,39 @@ describe('Tab when a whole panel is circled', () => {
     field.setAttribute('aria-expanded', 'true')
     field.focus()
     expect(tab()).toBe('password')
+  })
+})
+
+describe('Tell us', () => {
+  afterEach(() => act(() => useSendFeedbackStore.getState().close()))
+
+  it('on every step of a tour, beside Stop tour: opens the feedback box with the tour and the step filled in; the tour waits', async () => {
+    anchor('a')
+    anchor('b')
+    render(<TourLayer />)
+    await begin({ ...TWO, id: 'tour_app' })
+    vi.mocked(client.finish).mockClear()
+    fireEvent.click(screen.getByTestId('tour-next'))
+    expect(screen.getByTestId('tour-tell-us').textContent).toBe('Tell us')
+    fireEvent.click(screen.getByTestId('tour-tell-us'))
+    expect(useSendFeedbackStore.getState()).toMatchObject({ open: true, tab: 'send', startText: 'Guided tour “Tour the app”, step 2 of 2:\n' })
+    expect(screen.queryByTestId('tour-callout')).toBeNull()
+    expect(screen.queryByTestId('tour-layer')).toBeNull()
+    expect(useTourRunner.getState().status).toBe('paused')
+    act(() => useSendFeedbackStore.getState().close())
+    await act(async () => new Promise((r) => setTimeout(r, 150)))
+    expect(screen.getByTestId('tour-count').textContent).toBe('2 of 2')
+    expect(client.stop).not.toHaveBeenCalled()
+    expect(client.finish).not.toHaveBeenCalled()
+  })
+
+  it('not on a row’s short guide', async () => {
+    anchor('a')
+    anchor('b')
+    render(<TourLayer />)
+    await begin({ ...TWO, id: 'guide_phone' })
+    expect(screen.getByTestId('tour-stop')).toBeTruthy()
+    expect(screen.queryByTestId('tour-tell-us')).toBeNull()
   })
 })
 

@@ -90,7 +90,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import SendFeedbackButton from './SendFeedbackButton'
 import SendFeedbackDialog from './SendFeedbackDialog'
 import { FeedbackIcon, TOP_BAR_ICON_ACTIVE_CLASS, TOP_BAR_ICON_REST_CLASS } from '@/components/icons/K2Icons'
-import { useSendFeedbackStore } from '@/stores/send-feedback'
+import { openSendFeedback, useSendFeedbackStore } from '@/stores/send-feedback'
 import { resetRepliesBadgeForTests, useFeedbackRepliesStore } from '@/stores/feedback-replies'
 import { openExternalLink } from '@/lib/open-external-link'
 
@@ -147,6 +147,24 @@ describe('the top-bar button', () => {
   it('the icon is one squared path', () => {
     render(<FeedbackIcon />)
     expect(document.querySelectorAll('svg path')).toHaveLength(1)
+  })
+})
+
+describe('opened with words in it already', () => {
+  it('shows them for the person to change, and sends nothing by itself', () => {
+    useSendFeedbackStore.setState({ open: false })
+    openSendFeedback('Learn your way around', 'Guided tour “Tour the app”, step 2 of 6:\n')
+    render(<SendFeedbackDialog />)
+    const field = screen.getByTestId('send-feedback-text') as HTMLTextAreaElement
+    expect(field.value).toBe('Guided tour “Tour the app”, step 2 of 6:\n')
+    fireEvent.change(field, { target: { value: '' } })
+    expect(field.value).toBe('')
+    expect(h.calls.filter((c) => c.method === 'POST')).toEqual([])
+    cleanup()
+    // The next opening starts empty.
+    openSendFeedback()
+    render(<SendFeedbackDialog />)
+    expect((screen.getByTestId('send-feedback-text') as HTMLTextAreaElement).value).toBe('')
   })
 })
 

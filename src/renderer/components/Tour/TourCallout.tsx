@@ -119,6 +119,9 @@ export function calloutFooterStacked(width: number): boolean {
   return width < CALLOUT_FOOTER_SPLIT
 }
 
+/** A callout held narrower than this has no room for "Tell us". */
+export const TELL_US_MIN_WIDTH = 300
+
 /** A bar starting this near the window's top is the top bar. */
 const TOP_BAR_REACH = 24
 
@@ -149,6 +152,8 @@ export interface TourCalloutProps {
   onNext: () => void
   onBack: () => void
   onStop: () => void
+  /** "Tell us", on the tours (not on a row's short guide). */
+  onTellUs?: () => void
   /** The step's own surface is up (a menu, Help, the profile panel): Esc
    *  is that surface's, so the callout leaves the Esc stack meanwhile. */
   surfaceUp?: boolean
@@ -158,7 +163,7 @@ export interface TourCalloutProps {
 }
 
 export function TourCallout(props: TourCalloutProps): React.JSX.Element {
-  const { copy, n, of, primary: showPrimary, action = null, keepTyping = false, ring, ringPieces, target, stepKey, reduced, onNext, onBack, onStop, surfaceUp = false } = props
+  const { copy, n, of, primary: showPrimary, action = null, keepTyping = false, ring, ringPieces, target, stepKey, reduced, onNext, onBack, onStop, onTellUs, surfaceUp = false } = props
   const compactLine = props.compactLine ?? TOUR_UI_COPY.closeToGoOn
   const ref = useRef<HTMLDivElement>(null)
   const id = useId()
@@ -347,6 +352,14 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
       {TOUR_UI_COPY.stop}
     </button>
   )
+  // Beside the count, in the full callout only, while there is room for it
+  // on the footer's one line.
+  const tellUsButton =
+    onTellUs && capWidth >= TELL_US_MIN_WIDTH ? (
+      <button type="button" data-k2-focus="" className={cx(QUIET_CLASS, 'ml-1')} data-testid="tour-tell-us" onClick={onTellUs}>
+        {TOUR_UI_COPY.tellUs}
+      </button>
+    ) : null
   const backButton =
     n > 1 ? (
       <button type="button" data-k2-focus="" className={QUIET_CLASS} data-testid="tour-back" onClick={onBack}>
@@ -460,6 +473,7 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
             >
               {tourCountText(n, of)}
             </span>
+            {tellUsButton}
             <span className="ml-auto flex flex-shrink-0 items-center gap-1 pl-3 group-data-[tour-footer=stacked]/tour:pl-0" data-testid="tour-buttons">
               {stopButton}
               {backButton}

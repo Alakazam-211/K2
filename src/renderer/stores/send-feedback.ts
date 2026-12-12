@@ -20,7 +20,10 @@ interface SendFeedbackStore {
   /** Where the dialog was opened from (Agents, Settings, Zen…): the
    *  diagnostics' "Where you were" line, only when they are included. */
   openedFrom: string | null
-  openDialog: (opts?: { tab?: SendFeedbackTab; from?: string }) => void
+  /** What the message starts with, for the person to read, change and add
+   *  to ('' mostly). Nothing is sent by opening. */
+  startText: string
+  openDialog: (opts?: { tab?: SendFeedbackTab; from?: string; text?: string }) => void
   setTab: (tab: SendFeedbackTab) => void
   close: () => void
 }
@@ -47,12 +50,13 @@ export const useSendFeedbackStore = create<SendFeedbackStore>((set) => ({
   open: false,
   tab: 'send',
   openedFrom: null,
-  openDialog: (opts) => set({ open: true, tab: opts?.tab ?? 'send', openedFrom: opts?.from ?? currentPageLabel() }),
+  startText: '',
+  openDialog: (opts) => set({ open: true, tab: opts?.tab ?? 'send', openedFrom: opts?.from ?? currentPageLabel(), startText: opts?.text ?? '' }),
   setTab: (tab) => set({ tab }),
   close: () => set({ open: false }),
 }))
 
-/** Open the dialog (menus and the button). */
-export function openSendFeedback(from?: string): void {
-  useSendFeedbackStore.getState().openDialog(from ? { from } : undefined)
+/** Open the dialog (menus and the button), `text` already in the message. */
+export function openSendFeedback(from?: string, text?: string): void {
+  useSendFeedbackStore.getState().openDialog(from || text ? { from, text } : undefined)
 }

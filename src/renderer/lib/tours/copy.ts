@@ -16,6 +16,8 @@ import { LEAD_AGENT_NAME } from '@/lib/brand-copy'
 /** The callout's own words. */
 export const TOUR_UI_COPY = {
   stop: 'Stop tour',
+  /** Opens the feedback box with the tour and the step filled in. */
+  tellUs: 'Tell us',
   back: 'Back',
   next: 'Next',
   done: 'Done',

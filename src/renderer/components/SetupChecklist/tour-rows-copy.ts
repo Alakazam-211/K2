@@ -26,6 +26,13 @@ export function tourRowLine(entry: { id: TourId; needsTool?: boolean }): string 
   return entry.needsTool ? TOUR_NEEDS_TOOL_LINE : TOUR_ROW_COPY[entry.id].line
 }
 
+/** What "Tell us" on a tour puts in the feedback message to start with; the
+ *  person adds to it, changes it or clears it. Null: not one of the tours. */
+export function tourFeedbackText(tourId: string, n: number, of: number): string | null {
+  const row = (TOUR_ROW_COPY as Record<string, { label: string } | undefined>)[tourId]
+  return row ? `Guided tour “${row.label}”, step ${n} of ${of}:\n` : null
+}
+
 /** A tour left partway: where it resumes. */
 export function tourStepText(n: number, of: number): string {
   return `Step ${n} of ${of}`

@@ -25,7 +25,9 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { useTourRunner, currentTourStep, nextStep, backStep, stopTour } from '@/lib/tours/runner'
+import { useTourRunner, currentTourStep, nextStep, backStep, stopTour, tick } from '@/lib/tours/runner'
+import { openSendFeedback } from '@/stores/send-feedback'
+import { TOURS_GROUP_TITLE, tourFeedbackText } from '@/components/SetupChecklist/tour-rows-copy'
 import {
   HOLE_PAD,
   RING_EDGE,
@@ -381,6 +383,15 @@ function Layer(): React.JSX.Element | null {
   const onNext = useCallback(() => nextStep(), [])
   const onBack = useCallback(() => backStep(), [])
   const onStop = useCallback(() => stopTour(), [])
+  // "Tell us": the app's own feedback box, with the tour and the step in the
+  // message. The tour waits while it's open; nothing is sent by itself.
+  const tourId = useTourRunner((s) => s.tour?.id ?? null)
+  const about = tourId ? tourFeedbackText(tourId, index + 1, count) : null
+  const onTellUs = useCallback(() => {
+    if (about === null) return
+    openSendFeedback(TOURS_GROUP_TITLE, about)
+    tick()
+  }, [about])
 
   if (!drawing) {
     if (!ghost) return null
@@ -471,6 +482,7 @@ function Layer(): React.JSX.Element | null {
           onNext={onNext}
           onBack={onBack}
           onStop={onStop}
+          onTellUs={about === null ? undefined : onTellUs}
           surfaceUp={surfaceUp}
         />
       )}

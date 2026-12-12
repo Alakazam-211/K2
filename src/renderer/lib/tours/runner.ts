@@ -30,6 +30,7 @@ import { mergeWindowTours, tourPartway, windowTour } from '@/stores/first-run'
 import { readTourContext } from './context'
 import { TOUR_LAYER_ATTR, pickTourTarget, targetStillShown } from './pick-target'
 import { zenShownNow } from '@/lib/zen/zen-view'
+import { useSendFeedbackStore } from '@/stores/send-feedback'
 import { subscribeToursSwitch, toursOn } from './switch'
 
 /** How long a step waits for a late target before it drops out. */
@@ -43,6 +44,8 @@ export interface TourRunnerDeps {
   client: TourClient
   context: () => Promise<TourContext>
   zenShown: () => boolean
+  /** The feedback box is open over the app ("Tell us" opens it). */
+  feedbackOpen: () => boolean
   now: () => number
 }
 
@@ -50,6 +53,7 @@ const DEFAULT_DEPS: TourRunnerDeps = {
   client: daemonTourClient,
   context: readTourContext,
   zenShown: zenShownNow,
+  feedbackOpen: () => useSendFeedbackStore.getState().open,
   now: () => Date.now(),
 }
 
@@ -332,7 +336,7 @@ export function tick(): void {
     }
   }
   const away = tour.away !== undefined && attempt(tour.away) === true
-  if (away || deps.zenShown()) {
+  if (away || deps.zenShown() || deps.feedbackOpen()) {
     wasAway = away
     if (s.status === 'running') set({ status: 'paused', phase: 'seeking', target: null })
     return

@@ -106,7 +106,7 @@ export default function SendFeedbackDialog(): React.JSX.Element {
 
   // The form.
   const [category, setCategory] = useState<FeedbackCategory>('bug')
-  const [text, setText] = useState('')
+  const [text, setText] = useState(() => useSendFeedbackStore.getState().startText)
   const [contactOn, setContactOn] = useState(false)
   const [email, setEmail] = useState('')
   const [diagOn, setDiagOn] = useState(false)

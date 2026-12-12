@@ -67,6 +67,7 @@ const SHAPES: Shape[] = [
   ["the sessions pane's +", '[data-sessions-icon-button]', '--radius-field'],
   ["a session row's …", '[data-session-more]', null],
   ['the sessions count', '[data-sessions-count]', null],
+  ["the top bar's right cluster", '[data-top-bar-cluster]', null],
   ["a call's bar", '[data-call-bar]', null],
   ["a call's round button", '[data-call-round]', '--radius-field'],
   ["the timeline's transport button", '.lv-tl-tb', null],
@@ -80,6 +81,7 @@ const MARKUP = renderToStaticMarkup(
       { key: 'sessions', 'data-sessions-pane': '', 'data-material': 'frost', style: { position: 'relative', width: 284 } },
       h(SessionsPaneView, { model: SESSIONS, shownAgent: 'p-website', workspaceName: 'website', onPick: noop, onMenu: noop, onNew: noop, onMinimize: noop }),
     ),
+    div({ key: 'cluster', 'data-material': 'frost', 'data-frost-shape': 'pill', 'data-top-bar-cluster': '', className: 'flex items-center gap-1' }, h('button', { key: 1, className: 'h-6 w-6' }, '?'), h('button', { key: 2, className: 'h-6 w-6' }, '!')),
     h(CallControlBar, { key: 'call', children: callButton(40) }),
     // The full view's bar, as CallExpanded draws it.
     div({ key: 'call-full', 'data-call-bar': 'full', 'data-k2-chamfer': 'surface', 'data-material': 'frost', 'data-frost-shape': 'pill', 'data-frost-static': '', className: 'flex items-center px-2 py-1.5' }, callButton(40)),

@@ -326,6 +326,14 @@ describe('fully round shapes', () => {
     expect(body('.lv-tl-tb')).toContain('calc(var(--corner-match) * 50%) !important')
   })
 
+  it("guard: the top bar's right cluster goes by what it holds, 31px, and the picker by the bar's height", () => {
+    const glass = read('styles/glass/overrides.css')
+    expect(glass).toMatch(/:is\(\[data-top-bar-cluster\], \[data-page-tabs\]\)[^{]*\{[^}]*padding: 3px;/)
+    expect(glass).toMatch(/\[data-top-bar-cluster\] > button,[^{]*\{\s*height: 24px;/)
+    expect(matchRules.filter((r) => r.body.includes('--k2-match-h: 31px')).map((r) => r.selector)).toEqual([`${ROOT} [data-top-bar-cluster]${EXCLUDE}`])
+    expect(matchRules.filter((r) => r.body.includes('var(--k2-topbar-height)')).map((r) => r.selector)).toEqual([`${ROOT} [data-chrome="bar"] button[data-nav-picker]${EXCLUDE}`])
+  })
+
   it('guard: a Button with an icon and no words goes by the icon, which every one of them names', () => {
     const button = read('src/renderer/components/ui/Button.tsx')
     expect(button).toContain("data-k2-icon-only={iconPx === undefined ? undefined : ''}")

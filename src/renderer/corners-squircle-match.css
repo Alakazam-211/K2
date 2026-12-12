@@ -75,7 +75,7 @@ html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [class~=
 html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] .k2-switch:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: var(--k2-sw-h); }
 html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] .k2-switch-knob:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: var(--k2-sw-k); }
 /* The top bar: its pills, then the 24px controls inside them. */
-html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is([data-top-bar-cluster], [data-chrome="bar"] button[data-nav-picker]):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: var(--k2-topbar-height); }
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-chrome="bar"] button[data-nav-picker]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: var(--k2-topbar-height); }
 html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-chrome="bar"]:has(.top-bar-merge) :is(button[data-nav-picker], [data-nav-group], [data-nav-people]):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: var(--bar-pill-h); }
 html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is([data-top-bar-cluster] > button, [data-top-bar-cluster] > div:not([data-material], [role="dialog"]) > button, [data-top-bar-cluster] [data-testid="call-topbar-controls"] > button, [data-nav-people] > button):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: 24px; }
 /* The page tabs, and the smaller ones in an agent tile's picker. */
@@ -295,3 +295,6 @@ html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-k2
   /* Half the padding: Show and Undo on a drawing's change. */
   html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-k2-button][class~="!py-0.5"]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc(1lh + var(--spacing) + 2px); }
 }
+/* The top bar's right cluster has no height of its own: its 24px controls, 3px
+   round them and the half-pixel edges. A pixel under the picker beside it. */
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-top-bar-cluster]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: 31px; }

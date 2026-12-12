@@ -22,7 +22,7 @@
 #   k2 agent identity               cli_send_json GET
 #   k2 compute run --detach         _compute_send POST
 #   k2 app install <app>            _compute_send POST
-#   k2 app exception <app> on       _compute_send POST that carries a vault
+#   k2 app uninstall <app> --purge  _compute_send POST that carries a vault
 #                                   confirmToken (a stub vault socket gives it)
 #   k2 compute get <job>            _compute_send GET
 #   k2 app exec <app> -- <cmd>      _app_rt_post_file POST (stdin from a file)
@@ -78,7 +78,7 @@ from urllib.parse import urlsplit
 
 LOG, PORTF, MODEF, SOCK, DEAD, VAULT, TOKLOG = sys.argv[1:8]
 TARGETS = ("/cli/inbox/archive", "/cli/inbox/read", "/cli/heartbeat/unarchive", "/cli/agent/identity",
-           "/cli/compute/run", "/cli/compute/jobs/get", "/cli/app/install", "/cli/app/exception",
+           "/cli/compute/run", "/cli/compute/jobs/get", "/cli/app/install", "/cli/app/uninstall",
            "/cli/app/exec", "/cli/sidecar/stop", "/cli/sidecar/list", "/cli/docs/write", "/cli/docs/show",
            "/hook/event")
 JOB = {"id": "abcd1234" * 4, "short": "abcd1234", "node": "n1", "state": "queued"}
@@ -88,10 +88,10 @@ def log(via, method, path):
     with log_lock, open(LOG, "a") as f:
         f.write("%s %s %s\n" % (via, method, path))
 
-# The confirmToken each /cli/app/exception arrival carried, and the stdin
+# The confirmToken each /cli/app/uninstall arrival carried, and the stdin
 # each /cli/app/exec arrival carried, per channel.
 def log_token(via, path, body):
-    if path == "/cli/app/exception":
+    if path == "/cli/app/uninstall":
         tok = json.loads(body or b"{}").get("confirmToken")
     elif path == "/cli/app/exec":
         tok = "stdin=%s" % json.loads(body or b"{}").get("stdin")
@@ -116,8 +116,8 @@ def answer(path, method):
         return dict(JOB, result={"job": JOB["short"], "state": "queued"})
     if path == "/cli/app/install":
         return {"app": {"appId": "shop"}, "frontPort": 4100}
-    if path == "/cli/app/exception":
-        return {"app": "shop", "label": "process exception", "changed": True}
+    if path == "/cli/app/uninstall":
+        return {"app": "shop", "purged": True}
     if path == "/cli/app/exec":
         return {"framed": "exec ran", "exitCode": 0, "timedOut": False}
     if path == "/cli/sidecar/stop":
@@ -232,7 +232,8 @@ class H(BaseHTTPRequestHandler):
     do_GET = handle_any
     do_POST = handle_any
 
-# The vault's own socket: a person's confirm (vault password) gives a token.
+# The vault's own socket: a person's confirm (their own sign-in password)
+# gives a token.
 class V(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     def log_message(self, *a):
@@ -246,7 +247,7 @@ class V(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         log("vault", "POST", path)
         if path == "/cli/vault/confirm/start":
-            out = {"methods": ["vault-password"]}
+            out = {"methods": ["owner-login-password"], "login": "admin"}
         elif path == "/cli/vault/confirm/finish":
             out = {"token": "vc-tok-1"}
         else:
@@ -540,22 +541,21 @@ post_rows /cli/compute/run abcd1234 compute run --detach --no-source -- true
 echo "== 7. _compute_send POST (k2 app install) =="
 post_rows /cli/app/install '"frontPort": 4100' app install shop --json
 
-echo "== 8. _compute_send POST with a vault confirmToken (k2 app exception on) =="
-# Before it sends, the command says what it does and asks for the vault
-# password (stdin is empty here; the stub vault takes any).
-PRE_ERR="This moves App shop out of its guarded container into the process exception (a sandboxed system process).
-Runs as a plain process, with less isolation from your other process Apps than a containerised App.
-Vault password: "
-post_rows /cli/app/exception '"changed": true' app exception shop on --json
+echo "== 8. _compute_send POST with a vault confirmToken (k2 app uninstall --purge) =="
+# Before it sends, the command says what it does and asks for the person's
+# own sign-in password (stdin is empty here; the stub vault takes any).
+PRE_ERR="This deletes App shop and its data folder (~/.k2/apps/shop). It can't be undone.
+Sign-in password for owner login admin: "
+post_rows /cli/app/uninstall '"purged": true' app uninstall shop --purge --json
 PRE_ERR=""
 # The confirm came first, and the request on each channel carried its token.
-run "$SOCK" close app exception shop on --json
-[ "$(grep -E '^(vault |uds POST /cli/app/exception$)' "$LOG" | tr '\n' ';')" = "vault POST /cli/vault/confirm/start;vault POST /cli/vault/confirm/finish;uds POST /cli/app/exception;" ] \
+run "$SOCK" close app uninstall shop --purge --json
+[ "$(grep -E '^(vault |uds POST /cli/app/uninstall$)' "$LOG" | tr '\n' ';')" = "vault POST /cli/vault/confirm/start;vault POST /cli/vault/confirm/finish;uds POST /cli/app/uninstall;" ] \
     && ok "close: one vault confirm (start, finish) before the send" \
     || bad "close: vault calls $(tr '\n' ';' < "$LOG")"
 [ "$(cat "$TOKLOG")" = "uds vc-tok-1" ] && ok "close: the socket arrival carried the confirmToken" \
     || bad "close: tokens $(tr '\n' ';' < "$TOKLOG")"
-run "$DEAD" close app exception shop on --json
+run "$DEAD" close app uninstall shop --purge --json
 [ "$(cat "$TOKLOG")" = "tcp vc-tok-1" ] && ok "curl 7: the TCP arrival carried the confirmToken" \
     || bad "curl 7: tokens $(tr '\n' ';' < "$TOKLOG")"
 

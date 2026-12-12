@@ -1727,11 +1727,12 @@ k2_windows_bg_kill() {
     wait "$K2_WIN_BG_PID" 2>/dev/null || true
     K2_WIN_BG_PID=""
     if [ "$still_running" = 1 ] && ! k2dry_on; then
-        local host="${K2_WINDOWS_SSH_HOST:-k2-win-ax41}"
-        local remote_repo="${K2_WINDOWS_REMOTE_REPO:-D:/builds/K2}"
-        ssh -o BatchMode=yes -o ConnectTimeout=5 "$host" \
-            "powershell -NoProfile -ExecutionPolicy Bypass -File \"${remote_repo}/scripts/windows/build-nsis-release.ps1\" -Version \"${VERSION}\" -Prepare" \
-            </dev/null >/dev/null 2>&1 || true
+        # The box keeps compiling when its ssh drops: stop it the way the
+        # build script itself addresses the box (K2_WINDOWS_SSH_HOST,
+        # K2_WINDOWS_REMOTE_DIR, K2_WINDOWS_TARGET_DIR: -Prepare), and say
+        # so if it can't (it then still holds the box's target folder).
+        "$PROJECT_DIR/scripts/windows-nsis-build.sh" --stop "$VERSION" </dev/null 2>&1 | sed 's/^/  /' >&2 \
+            || echo "  ⚠ the Windows build may still be running on the box: the next build's -Prepare stops it" >&2
     fi
 }
 

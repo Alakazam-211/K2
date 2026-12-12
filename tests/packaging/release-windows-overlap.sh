@@ -75,6 +75,7 @@ echo "fetch-frpc ${FRPC_TARGET_TRIPLE:-default}" >> "$T_EVENTS"
 EOF
 cat > "$repo/scripts/windows-nsis-build.sh" <<'EOF'
 #!/bin/sh
+if [ "$1" = --stop ]; then echo "windows-stop $2" >> "$T_EVENTS"; exit 0; fi
 echo "windows-start ref=${K2_WINDOWS_REF:-none} ver=$1" >> "$T_EVENTS"
 sleep "${T_WIN_SLEEP:-0}"
 mkdir -p "$PROJECT_DIR/dist-windows"
@@ -160,6 +161,21 @@ if out="$(run_win '
     pass "k2_windows_bg_kill terminates an in-flight background Windows build cleanly"
 else
     fail "bg kill" "$out"
+fi
+
+# 5b. A real (not dry) abort stops the box's build through the build
+# script's own --stop (its K2_WINDOWS_REMOTE_DIR / target; -Prepare), never
+# an ssh of its own with another path. ssh here is a stand-in that logs.
+mkdir -p "$tmp/no-ssh"
+printf '#!/bin/sh\necho "ssh $*" >> "$T_EVENTS"\n' > "$tmp/no-ssh/ssh"; chmod +x "$tmp/no-ssh/ssh"
+if out="$(run_win '
+    k2_windows_bg_start
+    k2_windows_bg_kill
+' T_WIN_SLEEP=30 PATH="$tmp/no-ssh:$PATH" 2>&1)" \
+    && grep -qx "windows-stop 0.47.4" "$tmp/events" && ! grep -q "^ssh " "$tmp/events"; then
+    pass "an abort stops the box's build with windows-nsis-build.sh --stop <version> (the build's own remote dir and target)"
+else
+    fail "bg kill stops the box" "$out; events=$(cat "$tmp/events")"
 fi
 
 # 6. K2_SKIP_WINDOWS_NSIS=1 skips pre-fetch and AX41 completely.

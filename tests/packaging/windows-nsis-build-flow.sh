@@ -102,6 +102,7 @@ case "$cmd" in
     *build-nsis-release.ps1*)
         printf '%s\n' "$cmd" > "$FLOW/build-cmd"
         echo "build" >> "$FLOW/calls"
+        [ -z "${FLOW_BUILD_SLEEP:-}" ] || sleep "$FLOW_BUILD_SLEEP"
         case "$cmd" in
             *-Sign*)
                 # What k2-sign-remote.ps1 does for one file.
@@ -385,6 +386,42 @@ if grep -q -- '--clobber' <<<"$OUT"; then fail "the re-run line says --clobber" 
 step95 R_PATCH_FAILS=1
 rc_is "latest.json can't be patched: Step 9.5 goes on, flagged" 0
 says "and says Windows installs can't update" "Windows installs cannot update"
+
+echo "== --stop, and an interrupted build stops the box's build =="
+rm -rf "$FLOW"; mkdir -p "$FLOW/box/outbox" "$FLOW/box/inbox"; : > "$FLOW/calls"
+RC=0; OUT="$(env PATH="$tmp/bin:$PATH" bash "$SCRIPT" --stop 9.9.9 2>&1)" || RC=$?
+rc_is "--stop: exit 0" 0
+if grep -qxF 'powershell -NoProfile -ExecutionPolicy Bypass -File D:\src\K2\scripts\windows\build-nsis-release.ps1 -Version 9.9.9 -Tree D:\src\K2 -Target D:\target -SignRoot D:\k2sign -Prepare' "$FLOW/ssh.log" \
+    && grep -qF 'del /Q D:\tmp\k2-served-zones.txt' "$FLOW/ssh.log"; then
+    pass "--stop runs -Prepare on the build script in the box's checkout (D:\\src\\K2, as the build), then deletes the zone list"
+else
+    fail "--stop command" "$(cat "$FLOW/ssh.log" 2>&1)"
+fi
+rm -f "$FLOW/ssh.log"
+RC=0; OUT="$(env PATH="$tmp/bin:$PATH" K2_WINDOWS_REMOTE_DIR='E:\k2' K2_WINDOWS_TARGET_DIR='E:\t' bash "$SCRIPT" --stop 9.9.9 2>&1)" || RC=$?
+grep -qF -- '-File E:\k2\scripts\windows\build-nsis-release.ps1 -Version 9.9.9 -Tree E:\k2 -Target E:\t' "$FLOW/ssh.log" \
+    && pass "--stop follows K2_WINDOWS_REMOTE_DIR / K2_WINDOWS_TARGET_DIR" || fail "--stop env" "$(cat "$FLOW/ssh.log" 2>&1)"
+RC=0; OUT="$(env PATH="$tmp/bin:$PATH" FLOW_PREPARE_FAILS=1 bash "$SCRIPT" --stop 9.9.9 2>&1)" || RC=$?
+rc_is "--stop when the box can't be stopped: exit 1" 1
+says "and says the box may still be compiling" "may still be compiling"
+# TERM to the script alone while the box builds (release.sh's abort):
+# it acts at once, stops the box's build (-Prepare after the build), and
+# exits through its cleanup (its stage folder is gone).
+rm -rf "$FLOW" "$TREE/dist-windows"; mkdir -p "$FLOW/box/outbox" "$FLOW/box/inbox" "$tmp/tmpdir"
+printf '%s\n' "$COMMIT" > "$FLOW/box-head"; : > "$FLOW/calls"
+env -u K2_SIGNER PATH="$tmp/bin:$PATH" TMPDIR="$tmp/tmpdir" K2SIGN_TEST_ROOT="$tmp/root" K2_SKIP_WINDOWS_NSIS=0 FLOW_BUILD_SLEEP=30 \
+    bash "$SCRIPT" 9.9.9 > "$tmp/term.out" 2>&1 &
+wpid=$!
+i=0; while ! grep -qx build "$FLOW/calls" 2>/dev/null && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+t0="$(date +%s)"
+kill -TERM "$wpid"
+RC=0; wait "$wpid" || RC=$?
+took=$(( $(date +%s) - t0 ))
+if [ "$RC" = 143 ] && [ "$took" -lt 10 ] && [ "$(tr '\n' ' ' < "$FLOW/calls")" = "prepare build prepare " ] && [ -z "$(ls -A "$tmp/tmpdir")" ]; then
+    pass "TERM while the box builds: exit 143 at once, the box's build stopped (-Prepare), the stage folder cleaned up"
+else
+    fail "TERM mid-build" "rc=$RC took=${took}s calls=$(tr '\n' ' ' < "$FLOW/calls") tmp=$(ls -A "$tmp/tmpdir") $(tail -5 "$tmp/term.out")"
+fi
 
 echo
 echo "windows-nsis-build-flow: $npass passed, $nfail failed"

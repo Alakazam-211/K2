@@ -36,6 +36,16 @@
 #   K2_SKIP_WINDOWS_NSIS=1  skip with a loud warning (exit 0)
 #   K2_SIGNER=keychain      the rollback path with no signer: unsigned Beta
 #
+#   windows-nsis-build.sh --stop <version>
+#       Stop a build still running on the box (build-nsis-release.ps1
+#       -Prepare: it stops an earlier build of the script and empties the
+#       signing folders) and delete the zone list copied there. A dropped
+#       ssh doesn't stop a build on Windows. release.sh's EXIT trap
+#       (k2_windows_bg_kill) runs it when it aborts a background build, and
+#       this script does the same itself when it is interrupted (INT/TERM)
+#       while the box builds, then cleans up here (stage, broker, ssh
+#       control sockets) as on any exit.
+#
 # Prerequisites on the box: Git, VS 2022 Build Tools, Rust (MSVC) under
 # D:\cargo + D:\rustup, bun, Node, CMake, Ninja, LLVM, OpenSSH. See wiki
 # "Ops - Windows Build Box".
@@ -48,6 +58,30 @@ REMOTE_DIR="${K2_WINDOWS_REMOTE_DIR:-D:\\src\\K2}"
 TARGET_DIR="${K2_WINDOWS_TARGET_DIR:-D:\\target}"
 OUT_DIR="${PROJECT_DIR}/dist-windows"
 TRIPLE="x86_64-pc-windows-msvc"
+K2_WINDOWS_SIGN_ROOT="${K2_WINDOWS_SIGN_ROOT:-D:\\k2sign}"
+
+# remote_stop <version>: build-nsis-release.ps1 -Prepare on the box (stops an
+# earlier build still running there), then the zone list's copy is deleted.
+# Short timeouts: it runs on the way out of an aborted release.
+remote_stop() {
+    local v="$1" rc=0
+    ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 "$HOST" \
+        "powershell -NoProfile -ExecutionPolicy Bypass -File ${REMOTE_DIR}\\scripts\\windows\\build-nsis-release.ps1 -Version ${v} -Tree ${REMOTE_DIR} -Target ${TARGET_DIR} -SignRoot ${K2_WINDOWS_SIGN_ROOT} -Prepare" \
+        </dev/null || rc=$?
+    ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" "cmd /c \"del /Q D:\\tmp\\k2-served-zones.txt 2>nul & exit /b 0\"" </dev/null || true
+    return "$rc"
+}
+
+if [ "${1:-}" = --stop ]; then
+    [ -n "${2:-}" ] || { echo "Usage: $0 --stop <version>" >&2; exit 2; }
+    echo "  Stopping any Windows build still running on ${HOST} (${REMOTE_DIR}, -Prepare)..."
+    if remote_stop "$2"; then
+        echo "  ✓ ${HOST}: nothing of a ${2} build is left running"
+        exit 0
+    fi
+    echo "  ⚠ could not reach ${HOST} to stop its build: it may still be compiling and holding ${TARGET_DIR}; the next build's -Prepare stops it" >&2
+    exit 1
+fi
 
 if [ "${K2_SKIP_WINDOWS_NSIS:-0}" = "1" ]; then
     echo "⚠⚠ WINDOWS NSIS BUILD SKIPPED (K2_SKIP_WINDOWS_NSIS=1) ⚠⚠"
@@ -116,6 +150,23 @@ fi
 STAGE="$(mktemp -d "${TMPDIR:-/tmp}/k2-win-nsis.XXXXXX")"
 cleanup() { rm -rf "$STAGE"; }
 trap cleanup EXIT
+# Interrupted (release.sh's abort sends TERM): stop what this run started on
+# the box, then exit through cleanup (the EXIT trap). Without these, TERM
+# killed the script before cleanup and left the box compiling.
+BUILD_PID=""
+REMOTE_BUILDING=0
+kill_tree() { local k; for k in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$k"; done; kill "$1" 2>/dev/null || true; }
+on_signal() {
+    trap - INT TERM
+    [ -z "$BUILD_PID" ] || kill_tree "$BUILD_PID"
+    if [ "$REMOTE_BUILDING" = 1 ]; then
+        echo "  interrupted: stopping the build on ${HOST}..." >&2
+        remote_stop "$VERSION" >&2 || echo "  ⚠ could not stop the build on ${HOST} (above)" >&2
+    fi
+    exit "$1"
+}
+trap 'on_signal 130' INT
+trap 'on_signal 143' TERM
 
 # ── Code: a git bundle of the release commit ──
 # Only what the box lacks: everything since the merge base with the box's
@@ -200,7 +251,6 @@ rm -f "$STAGE/served-zones.txt"
 # Start it before the build: Tauri's first sign request waits for an answer.
 SIGN_ARGS=""
 BROKER_PID=""
-K2_WINDOWS_SIGN_ROOT="${K2_WINDOWS_SIGN_ROOT:-D:\\k2sign}"
 # Stop any earlier build still running there (a dropped ssh doesn't stop one), and empty
 # the signing folders, before the broker's first look: a request left from an earlier
 # run must never be answered.
@@ -236,10 +286,19 @@ fi
 # ── Build ──
 echo "  Building on ${HOST} (several minutes)..."
 set +e
-"${SSH[@]}" "$HOST" \
-    "powershell -NoProfile -ExecutionPolicy Bypass -File ${REMOTE_DIR}\\scripts\\windows\\build-nsis-release.ps1 -Version ${VERSION} -Tree ${REMOTE_DIR} -Target ${TARGET_DIR} -ServedZonesFile D:\\tmp\\k2-served-zones.txt${SETUP_EXE_ARG}${SIGN_ARGS}" \
-    2>&1 | tee "$STAGE/build.log"
-BUILD_RC=${PIPESTATUS[0]}
+# In the background and waited on, so a TERM is acted on at once (bash runs
+# a trap only after a foreground command ends); pipefail gives ssh's code.
+REMOTE_BUILDING=1
+(
+    "${SSH[@]}" "$HOST" \
+        "powershell -NoProfile -ExecutionPolicy Bypass -File ${REMOTE_DIR}\\scripts\\windows\\build-nsis-release.ps1 -Version ${VERSION} -Tree ${REMOTE_DIR} -Target ${TARGET_DIR} -ServedZonesFile D:\\tmp\\k2-served-zones.txt${SETUP_EXE_ARG}${SIGN_ARGS}" \
+        2>&1 </dev/null | tee "$STAGE/build.log"
+) &
+BUILD_PID=$!
+wait "$BUILD_PID"
+BUILD_RC=$?
+BUILD_PID=""
+REMOTE_BUILDING=0
 set -e
 # The build deletes the zone list file when it reads it; if it stopped
 # before that, it goes now.

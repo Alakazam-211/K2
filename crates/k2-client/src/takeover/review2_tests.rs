@@ -132,7 +132,7 @@ fn r2_an_unfinished_switch_holds_every_home_write() {
 
 /// Fix 2 in the app: `recover_at_launch` holds on the decision above, and
 /// `run()` stops (K5_BRIDGE_STOP) on the hold before anything writes; the
-/// window shows "Finishing the switch to K5. Open K5 again."
+/// window shows K.11's "The switch from K2 isn't finished".
 #[test]
 fn r2_the_app_holds_after_an_unfinished_recovery() {
     let cmd = include_str!("../../../../src-tauri/src/commands/k5_takeover.rs");
@@ -147,6 +147,7 @@ fn r2_the_app_holds_after_an_unfinished_recovery() {
     let stop = run.find("if k5_home_held() {").expect("the hold check");
     assert!(recover < stop);
     assert!(run[stop..stop + 120].contains("K5_BRIDGE_STOP.store(true"), "the hold stops the app");
+    // K.11 (0.47.5): the window's line names this app by PRODUCT_NAME.
     let ui = include_str!("../../../../src/renderer/lib/k5-k2-import-apply.ts");
-    assert!(ui.contains("Finishing the switch to K5. Open K5 again."));
+    assert!(ui.contains("export const SWITCH_UNFINISHED_TEXT = `The switch from K2 isn’t finished. ${PRODUCT_NAME} tries again each time it opens.`"), "the window's line");
 }

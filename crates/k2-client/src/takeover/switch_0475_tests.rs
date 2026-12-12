@@ -109,3 +109,14 @@ fn the_app_writes_the_failed_record_for_every_failure() {
         assert!(seen > 0, "{f}");
     }
 }
+
+/// Answer 5: the Mac's `nothing` detail names this app by the build's
+/// PRODUCT_NAME, never a written-out "K5".
+#[test]
+fn the_macs_nothing_detail_names_this_app_by_the_brand() {
+    let cmd = include_str!("../../../../src-tauri/src/commands/k5_takeover.rs");
+    let at = cmd.find("outcome: \"nothing\"").expect("the Mac's nothing answer");
+    let answer = &cmd[at..at + cmd[at..].find("});").expect("its end")];
+    assert!(answer.contains("Download {}") && answer.contains("brand::PRODUCT_NAME"), "{answer}");
+    assert!(!answer.contains("K5"), "{answer}");
+}

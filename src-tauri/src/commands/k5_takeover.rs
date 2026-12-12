@@ -169,7 +169,7 @@ fn start_blocking(_password: Option<&[u8]>) -> Result<TakeoverAnswer, String> {
     if std::fs::symlink_metadata(k2_client::k5_bridge::receive::socket_in(&home)).is_err() {
         return Ok(TakeoverAnswer {
             outcome: "nothing",
-            detail: "Finish the switch in K2: open K2, then Download K5. It uses this copy.".into(),
+            detail: format!("Finish the switch in K2: open K2, then Download {}. It uses this copy.", k2_client::brand::PRODUCT_NAME),
             k2_bridge: k2_client::takeover::plan::predecessor::bridge_version(),
         });
     }

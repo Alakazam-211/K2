@@ -253,15 +253,17 @@ pub mod copies {
 /// The cleanup of K2's old copies runs by itself once K5
 /// confirmed everything arrived; when it couldn't, K5 says so plainly.
 /// `None` while nothing needs saying (not tried yet, removed, or kept for
-/// another account).
-pub fn copies_notice(rec: &ImportRecord) -> Option<&'static str> {
+/// another account). This app is named by the build's `PRODUCT_NAME`
+/// (K.11, K2's answer 5); only K2, the app it replaced, is written out.
+pub fn copies_notice(rec: &ImportRecord) -> Option<String> {
     if rec.k2_copies != copies::LEFT {
         return None;
     }
+    let me = crate::brand::PRODUCT_NAME;
     if rec.retires.is_empty() {
-        return Some("K2\u{2019}s old copies of your sign-ins are still on this Mac: K2 was removed before K5 could clear them. K5 has its own copies and doesn\u{2019}t use them.");
+        return Some(format!("K2\u{2019}s old copies of your sign-ins are still on this Mac: K2 was removed before {me} could clear them. {me} has its own copies and doesn\u{2019}t use them."));
     }
-    Some("K2\u{2019}s old copies of your sign-ins and vault key are still on this Mac. K5 couldn\u{2019}t confirm that everything arrived, so nothing was removed. K5 tries again each time it starts while K2 is here.")
+    Some(format!("K2\u{2019}s old copies of your sign-ins and vault key are still on this Mac. {me} couldn\u{2019}t confirm that everything arrived, so nothing was removed. {me} tries again each time it starts while K2 is here."))
 }
 
 fn host_label(origin: &str) -> String {
@@ -596,6 +598,23 @@ mod tests {
             assert_eq!((r.code.as_str(), r.item.as_deref()), (want, it), "{code}");
             assert_eq!(r.raw, format!("k2-refused:{code}"));
         }
+    }
+
+    /// K.11, K2's answer 5: the copies notice names this app by the
+    /// build's PRODUCT_NAME; only K2, the app it replaced, is written out.
+    #[test]
+    fn the_copies_notice_names_this_app_by_the_brand() {
+        let src = include_str!("import_record.rs");
+        let body = &src[src.find("pub fn copies_notice(").expect("copies_notice")..];
+        let body = &body[..body.find("\n}\n").expect("its end")];
+        assert!(body.contains("crate::brand::PRODUCT_NAME"), "{body}");
+        assert!(!body.contains("K5"), "this app's name is never written out: {body}");
+        let mut rec = ImportRecord::failed("x", "", "0.46.20", 0);
+        rec.k2_copies = copies::LEFT.into();
+        let me = crate::brand::PRODUCT_NAME;
+        assert!(copies_notice(&rec).is_some_and(|n| n.contains(&format!("before {me} could clear them"))));
+        rec.retires.push(serde_json::json!({"mode": "vault", "result": "refused"}));
+        assert!(copies_notice(&rec).is_some_and(|n| n.contains(&format!("{me} tries again each time it starts"))));
     }
 
     #[test]

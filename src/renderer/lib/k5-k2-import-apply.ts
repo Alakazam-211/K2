@@ -15,7 +15,7 @@
  */
 import { invoke } from '@tauri-apps/api/core'
 
-import { BRAND_ID } from './brand'
+import { BRAND_ID, PRODUCT_NAME } from './brand'
 import { hostsFromImport, type ImportedServer } from './k5-k2-import'
 import type { ConnectHost } from '../stores/connect-host'
 
@@ -124,9 +124,13 @@ export function homeWaiting(): Promise<boolean> {
   return invoke<boolean>('k5_home_waiting')
 }
 
-/** What the window says when the switch to K5 didn't finish at this
- *  launch (the app holds its home and starts nothing). */
-export const SWITCH_UNFINISHED_TEXT = 'Finishing the switch to K5. Open K5 again.'
+/** What the window says when the switch didn't finish at this launch (the
+ *  app holds its home and starts nothing), K.11's `k11-unfinished` in one
+ *  line: this app is named by the build's PRODUCT_NAME (K2's answer 5).
+ *  The first screen shows it as a title, its line and Restart. True
+ *  because the launch's recovery runs at every launch and the hold is
+ *  this process's only (switch_0475_tests). */
+export const SWITCH_UNFINISHED_TEXT = `The switch from K2 isn’t finished. ${PRODUCT_NAME} tries again each time it opens.`
 
 /**
  * The switch to K5 didn't finish at this launch (its recovery was refused

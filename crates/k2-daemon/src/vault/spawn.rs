@@ -18,6 +18,7 @@
 //! systemd-logind never deletes it, akri 2026-10-24), else
 //! `$XDG_RUNTIME_DIR/k2/secrets`, `/run/k2/secrets`,
 //! `/dev/shm/k2-<uid>/secrets`. macOS: the per-user `$TMPDIR/k2-secrets`
+//! (`k5-secrets` for a K5 with its own `~/.k5`, `runtime_dir::home_leaf`)
 //! (private, 0700). No memory filesystem → file delivery is skipped
 //! (`no_memory_fs`) and status says so.
 //! Directories are made 0700 and must not exist yet; files are created
@@ -255,14 +256,16 @@ pub fn secrets_root() -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
     {
         let t = std::env::var_os("TMPDIR").filter(|x| !x.is_empty())?;
-        let dir = PathBuf::from(t).join("k2-secrets");
+        // One folder per home: a start removes every folder in it that no
+        // session of its own kept (`sweep_at_boot`).
+        let dir = PathBuf::from(t).join(k2_core::runtime_dir::home_leaf("secrets"));
         Some(dir)
     }
     // Windows: like macOS, the per-user temp dir (TMP / TEMP); the dirs in
     // it are owner-only DACLs (k2_core::private_fs).
     #[cfg(windows)]
     {
-        Some(std::env::temp_dir().join("k2-secrets"))
+        Some(std::env::temp_dir().join(k2_core::runtime_dir::home_leaf("secrets")))
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {
@@ -1616,6 +1619,43 @@ mod tests {
         assert!(!kept.exists(), "goes when the session ends");
         std::fs::remove_dir_all(&root).unwrap();
         std::fs::remove_dir_all(&outside).unwrap();
+    }
+
+    /// K5 starting on its own ~/.k5 beside a running K2 with agents: its
+    /// boot sweep clears its own folder and touches nothing of K2's, not the
+    /// agents' secrets and not the tunnel's config. Named for K2's home,
+    /// the sweep removed every K2 agent's secrets.
+    #[cfg(all(target_os = "macos", k2_bridge_receive))]
+    #[test]
+    fn k5s_start_beside_k2_leaves_k2s_agents_secrets_and_tunnel_config() {
+        let home = k2_core::test_env::TempHome::new();
+        let _o = k2_core::test_env::EnvVar::remove("K2_HOME_OVERRIDE");
+        let _o5 = k2_core::test_env::EnvVar::remove("K5_HOME_OVERRIDE");
+        let tmp = home.path().join("tmpdir");
+        std::fs::create_dir_all(&tmp).unwrap();
+        let _t = k2_core::test_env::EnvVar::set("TMPDIR", &tmp);
+        let sid = "4f6e9a1c-1111-4222-8333-944455556666";
+        // K2 runs: its home, an agent's secrets, the tunnel's config.
+        std::fs::create_dir_all(home.path().join(".k2")).unwrap();
+        std::fs::write(home.path().join(".k2/k2.db"), b"k2's").unwrap();
+        std::fs::create_dir_all(tmp.join("k2-secrets")).unwrap();
+        let k2s = make_session_dir(&tmp.join("k2-secrets"), sid).unwrap();
+        write_secret_file(&k2s, "token", b"k2's").unwrap();
+        std::fs::create_dir_all(tmp.join("k2-runtime")).unwrap();
+        std::fs::write(tmp.join("k2-runtime/frpc.toml"), b"k2's").unwrap();
+        // Start fresh, and what a K5 that crashed left of its own.
+        k2_core::k5_bridge::home_choice::choose_fresh(home.path(), unsafe { libc::getuid() }).unwrap();
+        let root = secrets_root().expect("a Mac has one");
+        assert_eq!(root, tmp.join("k5-secrets"));
+        std::fs::create_dir_all(&root).unwrap();
+        let k5s = make_session_dir(&root, "0b4d1f7e-dead-4c66-9d11-3a3e8f6a7c21").unwrap();
+
+        sweep_at_boot_keeping(&[]);
+        assert!(!k5s.exists(), "K5's own leftover goes");
+        assert_eq!(std::fs::read(k2s.join("token")).unwrap(), b"k2's", "K2's agent keeps its secrets");
+        assert_eq!(std::fs::read(tmp.join("k2-runtime/frpc.toml")).unwrap(), b"k2's", "and K2 its tunnel's config");
+        // The tunnel's own folder (the config path's parent outside tests).
+        assert_eq!(k2_core::runtime_dir::runtime_leaf(), "k5-runtime");
     }
 
     #[cfg(unix)]

@@ -51,7 +51,34 @@ pub const RUNTIME_DIR_ENV: &str = "K2_RUNTIME_DIR";
 /// of its own, so the two never share frpc.toml or frpc.pid, and the stray
 /// frpc reap (`frpc -c <dir>/frpc.toml`) never matches the other's tunnel.
 pub fn runtime_leaf() -> String {
-    runtime_leaf_for(crate::paths::HOME_DIR_NAME)
+    home_leaf("runtime")
+}
+
+/// The name, in the per-user temp dir (macOS, Windows), of a folder one
+/// daemon has to itself: `<home without its leading dot>-<what>`, for the
+/// home in use (`paths::home_in_use`). K5 with its own `~/.k5` beside a
+/// running K2 has `k5-runtime` and `k5-secrets`; K2, and a K5 on K2's home,
+/// `k2-runtime` and `k2-secrets`. Each daemon's start removes what it finds
+/// in its own and didn't keep, so two must never share one.
+pub fn home_leaf(what: &str) -> String {
+    let used = match crate::paths::home_override() {
+        Some(_) => None,
+        None => crate::paths::home_dir().map(crate::paths::home_in_use),
+    };
+    let name = used.as_deref().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned());
+    let name = name.as_deref().unwrap_or(crate::paths::HOME_DIR_NAME);
+    format!("{}-{what}", name.strip_prefix('.').unwrap_or(name))
+}
+
+/// Every leaf this build's real runtime dir can have, for the test belt
+/// (a test's HOME says nothing about the real home's).
+#[cfg(any(test, target_os = "macos", windows))]
+fn real_leaves() -> Vec<String> {
+    let mut v = vec![runtime_leaf_for(crate::paths::HOME_DIR_NAME)];
+    if cfg!(all(unix, k2_bridge_receive)) {
+        v.push(runtime_leaf_for(crate::paths::K5_HOME_DIR_NAME));
+    }
+    v
 }
 
 /// `<home without its leading dot>-runtime`: `k2-runtime` for `.k2`,
@@ -367,13 +394,13 @@ pub fn real_runtime_dirs() -> Vec<PathBuf> {
     #[cfg(target_os = "macos")]
     {
         if let Some(t) = darwin_user_temp_dir() {
-            v.push(t.join(runtime_leaf()));
+            v.extend(real_leaves().into_iter().map(|l| t.join(l)));
         }
     }
     #[cfg(windows)]
     {
         if let Some(t) = windows_user_temp_dir() {
-            v.push(t.join(runtime_leaf()));
+            v.extend(real_leaves().into_iter().map(|l| t.join(l)));
         }
     }
     v
@@ -787,10 +814,30 @@ mod tests {
         assert_eq!(runtime_leaf_for(".k2"), "k2-runtime");
         assert_eq!(runtime_leaf_for(".k5-preview"), "k5-preview-runtime");
         assert_ne!(runtime_leaf_for(".k2"), runtime_leaf_for(".k5-preview"));
-        assert_eq!(runtime_leaf(), runtime_leaf_for(crate::paths::HOME_DIR_NAME));
+        assert!(real_leaves().contains(&runtime_leaf()), "{}", runtime_leaf());
         if crate::brand::BRAND_ID == "k2" {
             assert_eq!(runtime_leaf(), "k2-runtime", "brand/k2's dir is today's");
         }
+    }
+
+    /// K5 on its own ~/.k5 never shares the running K2's dir (its boot sweep
+    /// would remove K2's agents' secrets, its tunnel start K2's frpc config).
+    /// K2's home kept or moved: the dir it has had all along.
+    #[cfg(all(unix, k2_bridge_receive))]
+    #[test]
+    fn k5_beside_k2_has_a_runtime_dir_of_its_own() {
+        let home = crate::test_env::TempHome::new();
+        let _o = crate::test_env::EnvVar::remove("K2_HOME_OVERRIDE");
+        let _o5 = crate::test_env::EnvVar::remove("K5_HOME_OVERRIDE");
+        assert_eq!((runtime_leaf(), home_leaf("secrets")), ("k5-runtime".into(), "k5-secrets".into()), "no K2 here");
+        let h = home.path();
+        std::fs::create_dir_all(h.join(".k2")).expect("K2's home");
+        std::fs::write(h.join(".k2/k2.db"), b"k2's").expect("db");
+        crate::k5_bridge::home_choice::choose_fresh(h, unsafe { libc::getuid() }).expect("Start fresh");
+        assert_eq!((runtime_leaf(), home_leaf("secrets")), ("k5-runtime".into(), "k5-secrets".into()), "beside K2");
+        std::fs::rename(h.join(".k2"), h.join(".k5")).expect("the move");
+        std::os::unix::fs::symlink(".k5", h.join(".k2")).expect("the link");
+        assert_eq!((runtime_leaf(), home_leaf("secrets")), ("k2-runtime".into(), "k2-secrets".into()), "after the switch");
     }
 
     #[test]
@@ -949,6 +996,6 @@ mod tests {
     fn the_real_macos_runtime_dir_comes_from_confstr() {
         let t = darwin_user_temp_dir().expect("confstr user temp dir");
         assert!(t.is_dir(), "{}", t.display());
-        assert_eq!(real_runtime_dirs(), vec![t.join(runtime_leaf())]);
+        assert_eq!(real_runtime_dirs(), real_leaves().into_iter().map(|l| t.join(l)).collect::<Vec<_>>());
     }
 }

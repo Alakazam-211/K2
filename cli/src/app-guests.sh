@@ -86,7 +86,7 @@ print(line)'
 cmd_agent_access() {
     local usage="usage: k2 agent access set <workspace> chat_manage|chat_refresh|agents_hire|agents_manage on|off [--json]"
     case "${1:-}" in
-        -h|--help|"") echo "$usage"; echo "  chat_manage = \"Manage chat and voice\": the agent may run chat and voice here, create Spaces and bind them to its Apps. On also makes its own chat account (off keeps it)."; echo "  chat_refresh = \"Let this agent refresh its pinned chat\"."; echo "  agents_hire = \"Let this agent hire agents\": its main session may run k2 agent hire (a new agent in its own workspace)."; echo "  agents_manage = \"Let this agent manage its sidecars\": its main session may open and stop its sidecars (also k2 sidecar access on|off)."; [ -z "${1:-}" ] && exit 2; return 0 ;;
+        -h|--help|"") echo "$usage"; echo "  chat_manage = \"Manage chat and voice\": the agent may run chat and voice here, create Spaces and bind them to its Apps. On also makes its own chat account (off keeps it)."; echo "  chat_refresh = \"Let this agent refresh its Primary\"."; echo "  agents_hire = \"Let this agent hire agents\": its Primary may run k2 agent hire (a new agent in its own workspace)."; echo "  agents_manage = \"Let this agent manage its sidecars\": its Primary may open and stop its sidecars (also k2 sidecar access on|off)."; [ -z "${1:-}" ] && exit 2; return 0 ;;
         set) shift ;;
         *) echo "$usage" >&2; exit 2 ;;
     esac
@@ -108,7 +108,7 @@ cmd_agent_access() {
 import json, sys
 v = json.load(sys.stdin)
 if "agentsCanRefreshChat" in v:
-    print("Can refresh its own pinned chat is %s for %s" % ("on" if v.get("agentsCanRefreshChat") else "off", v.get("workspace")))
+    print("Can refresh its own Primary is %s for %s" % ("on" if v.get("agentsCanRefreshChat") else "off", v.get("workspace")))
 elif "agentsCanHire" in v:
     print("Let this agent hire agents is %s for %s" % ("on" if v.get("agentsCanHire") else "off", v.get("workspace")))
 elif v.get("toggle") == "agents_manage":

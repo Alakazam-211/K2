@@ -197,7 +197,7 @@ pub const SPAWN_REFUSAL_PREFIX: &str = "conversation_live: ";
 /// [`duplicate_refusal`] as the spawn helper's error string.
 pub fn spawn_refusal_text(r: &DuplicateRefusal) -> String {
     let who = if r.canonical_owns {
-        "the workspace's main chat".to_string()
+        "the workspace's Primary".to_string()
     } else {
         match &r.live_owner {
             Some(k) => format!("another live session ({k})"),

@@ -59,9 +59,9 @@ pub(crate) static REFRESH_OTHER: ActionSpec = ActionSpec {
     proof: Proof::Click,
     expiry: Expiry::STANDARD,
     words: Words {
-        setting: "Refresh {target}'s pinned chat",
-        what_changes: "Start a new {harness} pinned chat for {target} that carries on from this one",
-        consequences: concat!(product_name!(), " ends {target}'s current chat and starts a new one that gets only a summary of it and {ws}'s note. Anything {target} is doing right now stops, and secrets kept for that session end. Files aren't touched. The old chat stays in Chat history; the Thread, messages and heartbeats on the pinned chat carry on in the new chat. Sidecars keep running. {ws} asked for it because {manages}. {note}"),
+        setting: "Refresh {target}'s Primary",
+        what_changes: "Start {target}'s Primary afresh on {harness}, carrying on from this chat",
+        consequences: concat!(product_name!(), " ends {target}'s current chat and starts a new one that gets only a summary of it and {ws}'s note. Anything {target} is doing right now stops, and secrets kept for that session end. Files aren't touched. The old chat stays in Chat history; the Thread, messages and heartbeats on Primary carry on in the new chat. Sidecars keep running. {ws} asked for it because {manages}. {note}"),
         scope: "{target}",
         duration: "once",
         retry: "",
@@ -171,7 +171,7 @@ pub(crate) fn already_asked(other: &PermissionRequest, target: &str) -> CliRespo
         body: json!({ "ok": false, "error": {
             "code": "chat_refresh_already_asked",
             "hint": format!(
-                "a refresh of {target}'s pinned chat is already asked ({}, by {}). One at a time: two Allows would restart it twice. Wait for that card, or, if it is yours, `{CLI_NAME} permission cancel {}` and ask again.",
+                "a refresh of {target}'s Primary is already asked ({}, by {}). One at a time: two Allows would restart it twice. Wait for that card, or, if it is yours, `{CLI_NAME} permission cancel {}` and ask again.",
                 other.display_id(),
                 crate::permission::present::workspace_handle(&other.workspace_id),
                 other.display_id()
@@ -195,7 +195,7 @@ pub(crate) fn gate_ask(action: &str, workspace_id: &str, session_id: &str, value
         return Err(crate::permission::answer::named_err(
             403,
             crate::chat_refresh::MAIN_ONLY,
-            "a sandboxed session can't ask to refresh another workspace's chat: ask from the agent's main session",
+            "a sandboxed session can't ask to refresh another workspace's chat: ask from the agent's Primary",
         ));
     }
     // A target that doesn't resolve is the check's to refuse (bad_params).
@@ -272,7 +272,7 @@ fn apply(ctx: &Ctx, who: &Answerer, _confirm: Option<&str>) -> Applied {
         "The summary didn't reach it: it's in its handoff file."
     };
     Applied::Done {
-        message: format!("{}'s pinned chat started again on {harness}. {delivered} The old chat is in its Chat history.", target.handle),
+        message: format!("{}'s Primary started again on {harness}. {delivered} The old chat is in its Chat history.", target.handle),
     }
 }
 

@@ -146,7 +146,7 @@ RESPONSE (JSON)
     dormant_no_wake      — canonical session is asleep + you didn't pass
                            --wake (re-run with --wake, or use `k2 talk`)
     spawn_failed         — couldn't start the recipient's agent
-    main_chat_missing    — their pinned main chat can't be found on disk;
+    main_chat_missing    — their Primary's chat can't be found on disk;
                            a person picks one (k2 sessions main set)
     pty_died             — target session crashed during delivery
 

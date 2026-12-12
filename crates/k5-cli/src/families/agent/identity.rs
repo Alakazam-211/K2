@@ -460,7 +460,7 @@ pub fn parse_access(rest: &[&str]) -> Access {
 pub fn access_page() -> String {
     let cli = cli();
     format!(
-        "{}\n  chat_manage = \"Manage chat and voice\": the agent may run chat and voice here, create Spaces and bind them to its Apps. On also makes its own chat account (off keeps it).\n  chat_refresh = \"Let this agent refresh its pinned chat\".\n  agents_hire = \"Let this agent hire agents\": its main session may run {cli} agent hire (a new agent in its own workspace).\n  agents_manage = \"Let this agent manage its sidecars\": its main session may open and stop its sidecars (also {cli} sidecar access on|off).\n",
+        "{}\n  chat_manage = \"Manage chat and voice\": the agent may run chat and voice here, create Spaces and bind them to its Apps. On also makes its own chat account (off keeps it).\n  chat_refresh = \"Let this agent refresh its Primary\".\n  agents_hire = \"Let this agent hire agents\": its Primary may run {cli} agent hire (a new agent in its own workspace).\n  agents_manage = \"Let this agent manage its sidecars\": its Primary may open and stop its sidecars (also {cli} sidecar access on|off).\n",
         access_usage()
     )
 }
@@ -503,7 +503,7 @@ pub fn access_reader(body: &[u8]) -> Shown {
         ))
     };
     let text = if has("agentsCanRefreshChat") {
-        line("Can refresh its own pinned chat", "agentsCanRefreshChat")
+        line("Can refresh its own Primary", "agentsCanRefreshChat")
     } else if has("agentsCanHire") {
         line("Let this agent hire agents", "agentsCanHire")
     } else {

@@ -820,7 +820,7 @@ pub fn k2_heartbeat_set_session(
             // exactly that intent.
             if pinned_session_id.as_deref() == Some(session_id.as_str()) {
                 return Err(
-                    "the pinned chat session is reserved; choose mode=pinned instead"
+                    "Primary's session is reserved; choose mode=pinned instead"
                         .to_string(),
                 );
             }
@@ -2045,7 +2045,7 @@ mod tests {
         .unwrap_err();
         assert_eq!(
             err,
-            "the pinned chat session is reserved; choose mode=pinned instead"
+            "Primary's session is reserved; choose mode=pinned instead"
         );
     }
 

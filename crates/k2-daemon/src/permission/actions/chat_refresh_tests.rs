@@ -164,8 +164,8 @@ async fn the_agent_asks_with_its_note_and_allow_moves_the_chat_and_closes_the_ca
     let card = card_of(&asked);
     let id = asked["id"].as_str().expect("id").to_string();
     let vw = view(&ws, &card);
-    assert_eq!(vw["setting"], "Refresh pinned chat", "{vw}");
-    assert!(vw["whatChanges"].as_str().expect("what").contains("new grok pinned chat"), "{vw}");
+    assert_eq!(vw["setting"], "Refresh Primary", "{vw}");
+    assert!(vw["whatChanges"].as_str().expect("what").contains("Primary afresh on grok"), "{vw}");
     let cons = vw["consequences"].as_str().expect("consequences");
     assert!(cons.contains("Anything it's doing right now stops"), "{cons}");
     assert!(cons.contains("stays in Chat history"), "{cons}");
@@ -395,7 +395,7 @@ async fn only_the_main_session_can_ask_a_heartbeat_or_a_sidecar_is_refused() {
     for (sid, what) in [(heartbeat.as_str(), "a heartbeat"), (sidecar.as_str(), "a sidecar"), ("00000000-0000-4000-8000-00000000dead", "a session that is gone")] {
         let (s, v) = ask_from(&ws, sid, json!({ "notes": "a short note" }));
         assert_eq!((s.as_str(), &v["error"]["code"]), ("403 Forbidden", &json!(crate::chat_refresh::MAIN_ONLY)), "{what}: {v}");
-        assert!(v["error"]["hint"].as_str().expect("hint").starts_with("only the workspace's main session can ask to refresh the chat"), "{what}: {v}");
+        assert!(v["error"]["hint"].as_str().expect("hint").starts_with("only the workspace's Primary can ask to refresh the chat"), "{what}: {v}");
     }
     let open = crate::permission::store::open(Some(&ws.id)).expect("read");
     assert!(open.iter().all(|r| r.action != ACTION), "no card was filed");

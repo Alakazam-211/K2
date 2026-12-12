@@ -68,7 +68,7 @@ pub const MAIN_ONLY: &str = "chat_refresh_main_only";
 pub(crate) const SHELL_TAB_REFUSED: &str = concat!(
     "a ",
     product_name!(),
-    " shell tab counts as its workspace's agent (anything started in it carries the tab's passport), and only the workspace's main session \
+    " shell tab counts as its workspace's agent (anything started in it carries the tab's passport), and only the workspace's Primary \
      refreshes its chat: ask your person, or a person refreshes it from their own login (the Chat's menu in ",
     product_name!(),
     ", or ",
@@ -200,7 +200,7 @@ fn agent_may_refresh(agent: &AgentCaller, project_id: &str) -> Result<bool, CliR
             "403 Forbidden",
             OTHER_WORKSPACE,
             concat!(
-                "an agent can't refresh another workspace's pinned chat; a person runs `",
+                "an agent can't refresh another workspace's Primary; a person runs `",
                 cli_name!(),
                 " agent refresh <workspace>` from a terminal outside ",
                 product_name!(),
@@ -214,7 +214,7 @@ fn agent_may_refresh(agent: &AgentCaller, project_id: &str) -> Result<bool, CliR
         return Err(refused(
             "403 Forbidden",
             MAIN_ONLY,
-            concat!("a sidecar can't refresh itself. A new sidecar knows nothing of this chat, so write a handover to a file first, then ask your main session (`", cli_name!(), " msg <workspace>`) to stop you and open a sidecar under a new name with `--brief <file>`. `", cli_name!(), " sidecar new` on the same name resumes this chat."),
+            concat!("a sidecar can't refresh itself. A new sidecar knows nothing of this chat, so write a handover to a file first, then ask your Primary (`", cli_name!(), " msg <workspace>`) to stop you and open a sidecar under a new name with `--brief <file>`. `", cli_name!(), " sidecar new` on the same name resumes this chat."),
         ));
     }
     Ok(k2_core::workspace::settings::agents_can_refresh_chat(project_id))
@@ -249,7 +249,7 @@ fn needs_person(project_id: &str, project_path: &str, notes: &str, mode: &str) -
         "Refreshing ends this chat and starts a new one, so a person allows it. Finish your work first: when they run it, this chat ends \
          at once. Your note was not kept: save it to a file and give your person the whole command, with the file's full path, \
          `{CLI_NAME} agent refresh {ws} --notes-file <path>`, to run from a terminal outside {PRODUCT_NAME}. Or ask them to pick \"Continue in a new chat…\" in \
-         the pinned chat's menu (tell them where the note is), or to turn on \"Let this agent refresh its pinned chat\" (Settings → Workspaces / Agents \
+         Primary's menu (tell them where the note is), or to turn on \"Let this agent refresh its Primary\" (Settings → Workspaces / Agents \
          → {ws} → Permissions)."
     );
     let mut error = json!({ "code": NEEDS_PERSON, "hint": hint, "workspace": ws });
@@ -284,7 +284,7 @@ fn needs_person(project_id: &str, project_path: &str, notes: &str, mode: &str) -
 fn needs_person_other(target_id: &str, target_path: &str, notes: &str, mode: &str) -> CliResponse {
     let target = agent_name(target_id);
     let hint = format!(
-        "Refreshing {target}'s pinned chat ends its current chat at once (anything it's doing stops) and starts a new one, so a person \
+        "Refreshing {target}'s Primary ends its current chat at once (anything it's doing stops) and starts a new one, so a person \
          allows it. Ask with the line below: {PRODUCT_NAME} keeps your note for {target}'s new chat, and the person sees it on the card. \
          Don't run `{CLI_NAME} agent refresh {target}` again: the card does it. Allowed, {target}'s new chat gets a summary of the old one \
          and your note; either way a `[permission:]` line comes to you. The card is once: there is no standing switch for \
@@ -379,7 +379,7 @@ pub fn handle(body: &[u8], caller: &Caller, ingress: &str) -> CliResponse {
                     return refused(
                         "403 Forbidden",
                         "admin_only",
-                        format!("refreshing a pinned chat needs the owner or an Admin login; you are signed in as {role}"),
+                        format!("refreshing a Primary needs the owner or an Admin login; you are signed in as {role}"),
                     );
                 }
             }

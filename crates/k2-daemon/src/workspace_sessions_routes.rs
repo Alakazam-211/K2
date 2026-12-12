@@ -497,7 +497,7 @@ fn handle_main_set(caller: &Caller, body: &Value) -> Result<Value, SidecarError>
         return Err(err(
             "conversation_in_worktree",
             409,
-            format!("{} ran in the worktree {tree}, but the main chat runs in the workspace folder; reopen it with {CLI_NAME} sessions open {id} instead", row.conversation_id),
+            format!("{} ran in the worktree {tree}, but Primary runs in the workspace folder; reopen it with {CLI_NAME} sessions open {id} instead", row.conversation_id),
         ));
     }
     // Steward M1: the conversation's harness chooses the preset; an
@@ -659,7 +659,7 @@ fn open_gate(caller: &Caller, ws: &Workspace, id: &str) -> Result<(), SidecarErr
             "main_only",
             403,
             format!(
-                "only the main session may open sessions; ask it: {CLI_NAME} msg {} \"please open {id}\"",
+                "only Primary may open sessions; ask it: {CLI_NAME} msg {} \"please open {id}\"",
                 ws.handle
             ),
         ));

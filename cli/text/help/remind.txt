@@ -19,7 +19,7 @@ SET ONE
   --name n      Lowercase letters, digits, hyphens. Default: r-<6 chars>.
                 The name of a finished reminder can be used again.
   --file path   A file in this workspace the reminder points the agent to.
-  --session     pinned (default): the workspace's pinned chat.
+  --session     pinned (default): the workspace's Primary (the pinned chat).
                 own: a session of its own, started for this fire.
 
   Times in the past are refused. Text is at most 2000 characters; put more

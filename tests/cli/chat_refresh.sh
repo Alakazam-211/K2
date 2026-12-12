@@ -166,7 +166,7 @@ echo "== an agent with the switch off =="
 run as_agent agent refresh --note "the note"
 [ "$rc" = 3 ] || fail "agent refresh exit $rc: $out"
 has "$out" "chat_refresh_needs_person"
-has "$out" "Let this agent refresh its pinned chat"
+has "$out" "Let this agent refresh its Primary"
 hasnt "$out" "Ask with:"
 [ "$(starts claude)" = 1 ] || fail "a refused refresh spawned"
 run as_agent workspace swap-canonical "$A" --agent claude
@@ -225,7 +225,7 @@ echo "== the switch =="
 wait_passport claude "$PASSPORT"
 run k2 agent access set "$A" chat_refresh on
 [ "$rc" = 0 ] || fail "switch on exit $rc: $out"
-has "$out" "Can refresh its own pinned chat is on"
+has "$out" "Can refresh its own Primary is on"
 # A passport can't flip it.
 code="$(curl -s -o /dev/null -w '%{http_code}' -X POST "http://127.0.0.1:$K2SO_PORT/cli/agent-access/set?token=$PASSPORT" -H 'Content-Type: application/json' \
     -d "$(jq -n --arg w "$A" '{workspace:$w, toggle:"chat_refresh", value:false}')")"

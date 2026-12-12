@@ -212,7 +212,7 @@ fn moving_a_pinned_chat_to_antigravity_is_refused() {
     let (id, path, handle) = workspace(&home, "agy");
     let sid = uuid::Uuid::new_v4().to_string();
     pin(&id, "claude", &sid);
-    let why = "Antigravity can't be a pinned chat yet: its folder-trust question could swallow the handover";
+    let why = "Antigravity can't be a Primary yet: its folder-trust question could swallow the handover";
     for harness in ["agy", "agy --dangerously-skip-permissions", "/home/u/.local/bin/agy"] {
         for dry_run in [false, true] {
             let (s, v) = call(&Caller::Owner, json!({ "workspace": handle, "harness": harness, "dryRun": dry_run }));

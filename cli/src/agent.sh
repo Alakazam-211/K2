@@ -901,18 +901,18 @@ if as_json:
 ws = d.get("workspace") or ""
 h = d.get("harness") or ""
 if d.get("alreadyOn"):
-    print("%s: the pinned chat is already on %s. Nothing changed." % (ws, h))
+    print("%s: Primary is already on %s. Nothing changed." % (ws, h))
     sys.exit(0)
 own = d.get("ownSessionHeartbeats") or []
 def own_note():
     if own:
-        print("Heartbeats with their own session (they do not follow the pinned chat): %s." % ", ".join(own))
+        print("Heartbeats with their own session (they do not follow Primary): %s." % ", ".join(own))
         print("  Move one with: k2 heartbeat use-pinned-session on <name>")
 if d.get("dryRun"):
     if d.get("fromHarness") == h:
-        print("DRY RUN: would start %s'"'"'s pinned chat again on %s." % (ws, h))
+        print("DRY RUN: would start %s'"'"'s Primary again on %s." % (ws, h))
     else:
-        print("DRY RUN: would move %s'"'"'s pinned chat from %s to %s." % (ws, d.get("fromHarness") or "?", h))
+        print("DRY RUN: would move %s'"'"'s Primary from %s to %s." % (ws, d.get("fromHarness") or "?", h))
     if d.get("model"):
         print("Model: %s" % d["model"])
     if d.get("launches"):
@@ -920,7 +920,7 @@ if d.get("dryRun"):
     print("The old chat would stay in Chat history; heartbeats, Threads and messages would go to the new chat.")
     own_note()
     sys.exit(0)
-print("Moved %s'"'"'s pinned chat: %s -> %s." % (ws, d.get("fromHarness") or "?", h))
+print("Moved %s'"'"'s Primary: %s -> %s." % (ws, d.get("fromHarness") or "?", h))
 if d.get("model"):
     print("Model: %s (for this start; a later resume uses the preset or workspace model again)" % d["model"])
 conv = d.get("claudeSessionId") or ""
@@ -934,7 +934,7 @@ if old:
         print("Old chat: %s (not listed in Chat history: it had no saved conversation)." % old)
     else:
         print("Old chat: %s (still in Chat history)." % old)
-print("Heartbeats on the pinned chat, Threads and messages now go to the %s chat." % h)
+print("Heartbeats on Primary, Threads and messages now go to the %s chat." % h)
 own_note()
 if d.get("messageDelivered"):
     print("The handover summary was sent into the new chat.")
@@ -1055,10 +1055,10 @@ h = d.get("harness") or ""
 own = d.get("ownSessionHeartbeats") or []
 def own_note():
     if own:
-        print("Heartbeats with their own session (they do not follow the pinned chat): %s." % ", ".join(own))
+        print("Heartbeats with their own session (they do not follow Primary): %s." % ", ".join(own))
         print("  Move one with: k2 heartbeat use-pinned-session on <name>")
 if d.get("dryRun"):
-    print("DRY RUN: would start a new %s pinned chat for %s." % (h, ws))
+    print("DRY RUN: would start a new %s chat as %s'"'"'s Primary." % (h, ws))
     if d.get("needsPerson"):
         print("You can'"'"'t run it yourself: a person has to allow this. Save your work, then run this again without --dry-run, with your note, for what to do next.")
     if d.get("launches"):
@@ -1067,7 +1067,7 @@ if d.get("dryRun"):
     print("Anything running in the current chat would stop. The old chat would stay in Chat history; the Thread, heartbeats and messages would carry on in the new chat; sidecars would keep running.")
     own_note()
     sys.exit(0)
-print("Refreshed %s'"'"'s pinned chat on %s." % (ws, h))
+print("Refreshed %s'"'"'s Primary on %s." % (ws, h))
 conv = d.get("claudeSessionId") or ""
 sid = d.get("sessionId") or ""
 if conv or sid:
@@ -1079,7 +1079,7 @@ if old:
         print("Old chat: %s (not listed in Chat history: it had no saved conversation)." % old)
     else:
         print("Old chat: %s (still in Chat history)." % old)
-print("The Thread, heartbeats on the pinned chat and messages carry on in the new chat.")
+print("The Thread, heartbeats on Primary and messages carry on in the new chat.")
 own_note()
 if d.get("messageDelivered"):
     print("The summary and note were sent into the new chat.")

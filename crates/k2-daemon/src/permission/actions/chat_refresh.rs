@@ -56,9 +56,9 @@ pub(crate) static REFRESH: ActionSpec = ActionSpec {
     proof: Proof::Click,
     expiry: Expiry::STANDARD,
     words: Words {
-        setting: "Refresh pinned chat",
-        what_changes: "Start a new {harness} pinned chat for {ws} that carries on from this one",
-        consequences: concat!(product_name!(), " ends {ws}'s current chat and starts a new one that gets only a summary of it and {ws}'s note. Anything it's doing right now stops, and secrets kept for that session end. Files aren't touched. The old chat stays in Chat history; the Thread, messages and heartbeats on the pinned chat carry on in the new chat. Sidecars keep running. \"From now on\" lets it do this without asking, until someone turns off \"Let this agent refresh its pinned chat\" in Settings → Workspaces / Agents → {ws} → Permissions. {note}"),
+        setting: "Refresh Primary",
+        what_changes: "Start {ws}'s Primary afresh on {harness}, carrying on from this chat",
+        consequences: concat!(product_name!(), " ends {ws}'s current chat and starts a new one that gets only a summary of it and {ws}'s note. Anything it's doing right now stops, and secrets kept for that session end. Files aren't touched. The old chat stays in Chat history; the Thread, messages and heartbeats on Primary carry on in the new chat. Sidecars keep running. \"From now on\" lets it do this without asking, until someone turns off \"Let this agent refresh its Primary\" in Settings → Workspaces / Agents → {ws} → Permissions. {note}"),
         scope: "{ws}",
         duration: "once, unless you choose from now on",
         retry: "",
@@ -159,7 +159,7 @@ pub(crate) fn gate_ask(action: &str, workspace_id: &str, session_id: &str, filed
         return Err(refuse(
             "403 Forbidden",
             crate::chat_refresh::MAIN_ONLY,
-            concat!("only the workspace's main session can ask to refresh the chat. A new sidecar knows nothing of this chat, so write a handover to a file first, then ask your main session (`", cli_name!(), " msg <workspace>`) to stop you and open a sidecar under a new name with `--brief <file>`. `", cli_name!(), " sidecar new` on the same name resumes this chat.").to_string(),
+            concat!("only the workspace's Primary can ask to refresh the chat. A new sidecar knows nothing of this chat, so write a handover to a file first, then ask your Primary (`", cli_name!(), " msg <workspace>`) to stop you and open a sidecar under a new name with `--brief <file>`. `", cli_name!(), " sidecar new` on the same name resumes this chat.").to_string(),
         ));
     }
     // The route refuses a sandboxed session; so does its card.
@@ -167,7 +167,7 @@ pub(crate) fn gate_ask(action: &str, workspace_id: &str, session_id: &str, filed
         return Err(refuse(
             "403 Forbidden",
             crate::chat_refresh::MAIN_ONLY,
-            "a sandboxed session can't refresh a chat, on a card or itself: ask from the agent's main session".to_string(),
+            "a sandboxed session can't refresh a chat, on a card or itself: ask from the agent's Primary".to_string(),
         ));
     }
     let open = crate::permission::store::open(Some(workspace_id)).map_err(|e| refuse("500 Internal Server Error", "db", e))?;
@@ -197,7 +197,7 @@ fn check(ctx: &Ctx) -> Check {
     };
     if k2_core::workspace::settings::agents_can_refresh_chat(&ctx.workspace_id) {
         return Check::Moved(format!(
-            "\"Let this agent refresh its pinned chat\" is on for {}: run `{CLI_NAME} agent refresh` yourself",
+            "\"Let this agent refresh its Primary\" is on for {}: run `{CLI_NAME} agent refresh` yourself",
             ctx.workspace_handle
         ));
     }
@@ -249,7 +249,7 @@ fn apply(ctx: &Ctx, who: &Answerer, _confirm: Option<&str>) -> Applied {
     } else {
         "The summary didn't reach it: it's in the handoff file."
     };
-    Applied::Done { message: format!("The pinned chat started again on {harness}. {delivered} The old chat is in Chat history.") }
+    Applied::Done { message: format!("Primary started again on {harness}. {delivered} The old chat is in Chat history.") }
 }
 
 /// The card offers "from now on" while the switch is off.
@@ -275,7 +275,7 @@ pub(crate) fn turn_on_always(ctx: &Ctx, who: &Answerer) -> Result<String, String
         return Err(message);
     }
     Ok(format!(
-        "\"Let this agent refresh its pinned chat\" is now on for {}: it refreshes its chat itself next time (turn it off in Settings → Workspaces / Agents → {} → Permissions).",
+        "\"Let this agent refresh its Primary\" is now on for {}: it refreshes its chat itself next time (turn it off in Settings → Workspaces / Agents → {} → Permissions).",
         ctx.workspace_handle, ctx.workspace_handle
     ))
 }

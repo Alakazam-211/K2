@@ -58,7 +58,7 @@ TABS (Workspace settings → Tabs; every window and person on this server)
 
 CANONICAL CHAT
   swap-canonical <ws> --agent <harness>
-                                    Replace the pinned chat with a new session
+                                    Replace Primary with a new session
                                     of that harness and send it a transcript seed.
                                     Does not resume the old chat. Does not move
                                     heartbeats.

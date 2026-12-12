@@ -1184,7 +1184,7 @@ pub fn dispatch_get(
                 project_path,
                 &name,
                 if enabled {
-                    "delivery set to the pinned chat"
+                    "delivery set to Primary"
                 } else {
                     "delivery set to its own session"
                 },

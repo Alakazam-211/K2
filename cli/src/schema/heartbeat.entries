@@ -17,7 +17,7 @@
         {"name": "--tz", "arg": "zone", "description": "IANA zone. Default: the owner's timezone, else this computer's clock."},
         {"name": "--name", "arg": "n", "description": "Default: r-<6 chars>."},
         {"name": "--file", "arg": "path", "description": "A file in this workspace the reminder points the agent to."},
-        {"name": "--session", "arg": "pinned|own", "description": "Where it lands. Default: the pinned chat."},
+        {"name": "--session", "arg": "pinned|own", "description": "Where it lands. Default: Primary (the pinned chat)."},
         {"name": "--json", "description": "Raw JSON."}
       ]
     },
@@ -60,10 +60,10 @@
     {
       "name": "heartbeat session",
       "usage": "k2 heartbeat session <name> [--pinned | --auto | --set <session-id|workspace/handle> [--provider <p>]]",
-      "description": "Show or set where a heartbeat's wake message lands: the workspace pinned chat (--pinned), the heartbeat's own session minted fresh on the next fire (--auto), or a specific saved provider session (--set + --provider). With no flags, prints the current target.",
+      "description": "Show or set where a heartbeat's wake message lands: the workspace's Primary (--pinned), the heartbeat's own session minted fresh on the next fire (--auto), or a specific saved provider session (--set + --provider). With no flags, prints the current target.",
       "args": [{"name": "name", "required": true}],
       "flags": [
-        {"name": "--pinned", "arg": null, "description": "Deliver into the workspace pinned chat session."},
+        {"name": "--pinned", "arg": null, "description": "Deliver into the workspace's Primary (the pinned chat)."},
         {"name": "--auto", "arg": null, "description": "Own session - a new one is minted on the next fire."},
         {"name": "--set", "arg": "session-id", "description": "Deliver into this saved session (must exist on disk; requires --provider)."},
         {"name": "--provider", "arg": "p", "description": "Provider owning the saved session: claude, grok, cursor, gemini, pi, codex, or hermes."}

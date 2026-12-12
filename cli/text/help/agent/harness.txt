@@ -1,14 +1,14 @@
-Move a workspace's pinned chat to another harness (the coding CLI it runs:
+Move a workspace's Primary to another harness (the coding CLI it runs:
 claude, codex, grok, gemini, cursor, pi or hermes).
 
-The pinned chat is the chat heartbeats, Threads and `k2 msg` go to. It keeps
-the harness it started with: changing the workspace's Default Agent only
-changes NEW chats. This command moves the pinned chat itself:
+Primary (the pinned chat) is the chat heartbeats, Threads and `k2 msg` go
+to. It keeps the harness it started with: changing the workspace's Default
+Agent only changes NEW chats. This command moves Primary itself:
 
-  1. K2 ends the current pinned chat and starts a new one on <harness>,
+  1. K2 ends Primary's current chat and starts a new one on <harness>,
      seeded with a summary of the recent conversation (the same summary as
      Chat history → "Continue in a new chat…").
-  2. Heartbeats on the pinned chat, Threads and messages go to the new chat.
+  2. Heartbeats on Primary, Threads and messages go to the new chat.
   3. The old chat stays in Chat history.
 
 Already on <harness>: nothing changes (exit 0), unless you name a --model:
@@ -35,11 +35,11 @@ FLAGS
 WHO
   A person: the owner (the desktop app, or a terminal outside K2), an Admin
   login, or a person typing in a K2 shell tab. An agent can't move its own
-  pinned chat (that restarts its own session): it gets exit 3 and asks its
+  Primary (that restarts its own session): it gets exit 3 and asks its
   person to run this command, or, with permission cards on:
     k2 permission request agent.harness-switch harness=<harness> --why "…"
-  In the app: the pinned chat's menu → "Move pinned chat to …", or answer
-  "Also move the pinned chat?" after changing a workspace's Default Agent.
+  In the app: Primary's menu → "Move Primary to …", or answer
+  "Also move Primary?" after changing a workspace's Default Agent.
 
 EXAMPLES
   k2 agent harness sales claude

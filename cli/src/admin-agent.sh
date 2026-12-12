@@ -96,7 +96,7 @@ The admin agent (its own session):
   k2 admin-agent pause <workspace> --why "…" [--source …]      its heartbeats off, its session stopped
   k2 admin-agent hire <dir> --why "…" --source …  [--template <stored>]   a new agent, no permissions
   k2 admin-agent retire <workspace> --why "…" [--source …]     never forced; its name stays held
-  k2 admin-agent refresh <workspace> --why "…" --source … [--note "…"]   its pinned chat starts again
+  k2 admin-agent refresh <workspace> --why "…" --source … [--note "…"]   its Primary starts again
   k2 admin-agent cards [--json]                open cards from the agents it manages
   k2 admin-agent answer <request id> allow|deny [--reason "…"]
   k2 admin-agent records [--workspace <ws>] [--tail N] [--json]
@@ -530,7 +530,7 @@ elif verb == "hire":
 elif verb == "retire":
     print("Retired %s; its folder and handle stay held until a person releases them (change %s). Your person was told." % (v.get("workspace"), v.get("action")))
 else:
-    print("Refreshed %s pinned chat (change %s). Your person was told." % (v.get("workspace"), v.get("action")))'
+    print("Refreshed %s'"'"'s Primary (change %s). Your person was told." % (v.get("workspace"), v.get("action")))'
 }
 
 # k2 admin-agent release <handle|folder> [--json]   (the owner)

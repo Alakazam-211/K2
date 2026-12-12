@@ -298,7 +298,7 @@ import json, sys
 v = json.load(sys.stdin)
 r = v.get("report") or {}
 print("%s: imported %s line(s) into %s Thread(s) (%s already there)%s" % (v.get("workspace"), r.get("docsImported"),
-      len(r.get("conversations") or []), r.get("docsSkipped"), " — main Thread waits for the first chat" if r.get("pending") else ""))'
+      len(r.get("conversations") or []), r.get("docsSkipped"), " — Primary'"'"'s Thread waits for the first chat" if r.get("pending") else ""))'
             ;;
         imports)
             [ -n "$ws" ] || { echo "usage: k2 thread imports <ws>" >&2; exit 2; }

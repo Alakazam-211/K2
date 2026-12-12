@@ -10,7 +10,7 @@
         {"name": "--tz", "arg": "Area/City", "description": "IANA zone. Default: the owner's timezone, else this computer's clock."},
         {"name": "--name", "arg": "n", "description": "Lowercase letters, digits, hyphens. Default r-<6 chars>; a finished reminder's name can be used again."},
         {"name": "--file", "arg": "path", "description": "A file in this workspace the reminder points the agent to."},
-        {"name": "--session", "arg": "pinned|own", "description": "pinned (default): the pinned chat; own: a session of its own for this fire."},
+        {"name": "--session", "arg": "pinned|own", "description": "pinned (default): Primary (the pinned chat); own: a session of its own for this fire."},
         {"name": "--workspace", "arg": "ws", "description": "The workspace (also --project). An agent reaches only its own."},
         {"name": "--json", "arg": null, "description": "The daemon's JSON."}
       ]

@@ -109,7 +109,7 @@ pub fn is_main_chat_missing(error: &str) -> bool {
 
 fn main_chat_missing_error(session_id: &str, provider: &str) -> String {
     format!(
-        "{MAIN_CHAT_MISSING}: this workspace's main chat {session_id} ({provider}) has no conversation on \
+        "{MAIN_CHAT_MISSING}: this workspace's Primary {session_id} ({provider}) has no conversation on \
          disk in any {provider} folder. {PRODUCT_NAME} kept it pinned and did not start or switch to another chat. \
          List chats with `{CLI_NAME} sessions --past`, then choose one with `{CLI_NAME} sessions main set <id>` \
          or from this chat's menu."
@@ -799,11 +799,11 @@ pub fn set_main_chat(
     provider: &str,
 ) -> Result<(), String> {
     let Some(adapter) = provider_resume_for_provider(provider) else {
-        return Err(format!("this conversation's CLI ({provider:?}) can't be resumed as a main chat"));
+        return Err(format!("this conversation's CLI ({provider:?}) can't be resumed as Primary"));
     };
     if !adapter.session_file_exists(session_id, project_path) {
         return Err(format!(
-            "{session_id} ({provider}) has no conversation on disk for this workspace, so it can't be the main chat"
+            "{session_id} ({provider}) has no conversation on disk for this workspace, so it can't be Primary"
         ));
     }
     persist_session_identity(Some(project_id), Some(session_id), adapter.provider);
@@ -878,10 +878,10 @@ pub fn repin_main_chat(
 ) -> Result<MainThreadSwitch, String> {
     let new_sid = new_sid.trim();
     if new_sid.is_empty() {
-        return Err("name the conversation to make the main chat".into());
+        return Err("name the conversation to make Primary".into());
     }
     let row = crate::db::schema::WorkspaceSession::get(conn, project_id)
-        .map_err(|e| format!("read the pinned chat: {e}"))?;
+        .map_err(|e| format!("read Primary: {e}"))?;
     let previous_harness = row.as_ref().map(|r| r.harness.clone());
     let previous: Option<String> = row
         .and_then(|r| r.session_id)
@@ -909,7 +909,7 @@ pub fn repin_main_chat(
             rusqlite::params![uuid::Uuid::new_v4().to_string(), project_id, sid, harness],
         )
         .map(|_| ())
-        .map_err(|e| format!("pin the main chat: {e}"))
+        .map_err(|e| format!("pin Primary: {e}"))
     };
     let new_harness = harness
         .map(str::to_string)
@@ -963,8 +963,8 @@ pub fn repin_main_chat(
                         _ => Ok(()),
                     };
                     let why = match restore {
-                        Ok(()) => format!("move the main Thread: {e}"),
-                        Err(r) => format!("move the main Thread: {e}; the old pin was not restored: {r}"),
+                        Ok(()) => format!("move Primary's Thread: {e}"),
+                        Err(r) => format!("move Primary's Thread: {e}; the old pin was not restored: {r}"),
                     };
                     return Err(undo_park(why));
                 }
@@ -1001,11 +1001,11 @@ pub fn set_main_chat_with_thread(
     choice: MainThread,
 ) -> Result<MainThreadSwitch, String> {
     let Some(adapter) = provider_resume_for_provider(provider) else {
-        return Err(format!("this conversation's CLI ({provider:?}) can't be resumed as a main chat"));
+        return Err(format!("this conversation's CLI ({provider:?}) can't be resumed as Primary"));
     };
     if !adapter.session_file_exists(session_id, project_path) {
         return Err(format!(
-            "{session_id} ({provider}) has no conversation on disk for this workspace, so it can't be the main chat"
+            "{session_id} ({provider}) has no conversation on disk for this workspace, so it can't be Primary"
         ));
     }
     let out = {

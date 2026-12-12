@@ -632,7 +632,7 @@ pub fn swap_text(raw: &str) -> Shown {
                 "The handoff file is on disk. Paste it into the new chat if it did not arrive.",
             );
         }
-        p.print("Heartbeats on the pinned chat follow it; heartbeats that resume their own session were not moved.");
+        p.print("Heartbeats on Primary follow it; heartbeats that resume their own session were not moved.");
         Ok(Exit::Ok)
     };
     match run(&mut p) {

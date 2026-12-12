@@ -1,6 +1,6 @@
 k2 study chat-refresh — refreshing your own chat
 
-A long pinned chat goes stale: its context fills, its tools drift. A refresh starts a new chat on the same harness that carries on from this one. It isn't a move to another harness (`k2 agent harness`, which a person runs) and it isn't a restart of the same chat (`k2 agent restart`).
+A long-running Primary goes stale: its context fills, its tools drift. A refresh starts a new chat on the same harness that carries on from this one. It isn't a move to another harness (`k2 agent harness`, which a person runs) and it isn't a restart of the same chat (`k2 agent restart`).
 
     k2 agent refresh --note "Next: finish the import. The failing test is in tests/import.rs."
     k2 agent refresh --notes-file note.md
@@ -11,10 +11,10 @@ Write the note for a reader who knows nothing: what you were doing, what's next,
 
 ## Who may
 
-- Your main session, for its own chat. A sidecar can't refresh itself. A new sidecar knows nothing of this chat, so write a handover to a file first, then ask your main session (`k2 msg <workspace>`) to stop you and open a sidecar under a new name with `--brief <file>` (`k2 sidecar new` on the same name resumes the same chat).
-- With "Let this agent refresh its pinned chat" on for your workspace (Settings → Workspaces / Agents → <you> → Permissions → Agents and secrets, or the owner or an admin runs `k2 agent access set <workspace> chat_refresh on`), it just runs.
+- Your Primary, for its own chat. A sidecar can't refresh itself. A new sidecar knows nothing of this chat, so write a handover to a file first, then ask your Primary (`k2 msg <workspace>`) to stop you and open a sidecar under a new name with `--brief <file>` (`k2 sidecar new` on the same name resumes the same chat).
+- With "Let this agent refresh its Primary" on for your workspace (Settings → Workspaces / Agents → <you> → Permissions → Agents and secrets, or the owner or an admin runs `k2 agent access set <workspace> chat_refresh on`), it just runs.
 - Off, you get exit 3 (`chat_refresh_needs_person`). With permission cards on, the error ends with the line to ask with. Save your work first: once you've asked, this chat can end at any moment, maybe hours later, so don't start long work. Run the line as printed: K2 keeps your note, and the card shows the person the start of it. They allow it once, or from now on, which turns the switch on. Don't run `k2 agent refresh` again: the card does it. If it's allowed, this chat ends, and the new chat gets the summary, your note, then a `[permission:]` line saying so. If it's denied, that line comes here. To change your note: `k2 permission cancel <id>`, run `k2 agent refresh --note …` again, and ask with its new line.
-- Cards off: K2 doesn't keep your note. Finish your work first: when they run it, this chat ends at once. Save the note to a file and give your person the whole command, with the file's full path, to run from a terminal outside K2: `k2 agent refresh <workspace> --notes-file <path>`. Or ask them to pick "Continue in a new chat…" in the pinned chat's menu (tell them where the note is), or to turn the switch on.
+- Cards off: K2 doesn't keep your note. Finish your work first: when they run it, this chat ends at once. Save the note to a file and give your person the whole command, with the file's full path, to run from a terminal outside K2: `k2 agent refresh <workspace> --notes-file <path>`. Or ask them to pick "Continue in a new chat…" in Primary's menu (tell them where the note is), or to turn the switch on.
 - Another workspace's chat: only if you manage that agent (you hired it, or "Let this agent manage agents" is on for you) and your permission cards are on. `k2 agent refresh <workspace> --note …` is refused with `chat_refresh_other_needs_person` (exit 3): K2 keeps your note for that agent's new chat, and the error ends with `k2 permission request chat.refresh-other target=<workspace> notes=<hash> --why "…"`. Run it as printed. The owner or an admin allows it once (there is no "from now on" for another agent's chat); the `[permission:]` line comes to you, and that agent's new chat gets the summary and your note. One ask per chat at a time. Anyone else gets `other_workspace`, which can't be requested: a person runs `k2 agent refresh <workspace>` from a terminal outside K2.
 
 ## What happens
@@ -27,7 +27,7 @@ Write the note for a reader who knows nothing: what you were doing, what's next,
 
 - **The Thread:** the same conversation, in the new chat. With codex, pi and other harnesses that name their own chat, it takes a little while to move, up to about a minute. Until then it still opens at the workspace's address, and what's posted there moves with it.
 - **Files on disk** aren't touched.
-- **Messages and heartbeats on the pinned chat** go to the new chat. Heartbeats with their own session stay on theirs (`--dry-run` lists them; `k2 heartbeat use-pinned-session on <name>` moves one).
+- **Messages and heartbeats on Primary** go to the new chat. Heartbeats with their own session stay on theirs (`--dry-run` lists them; `k2 heartbeat use-pinned-session on <name>` moves one).
 - **Sidecars** keep running.
 - **The old chat** stays in Chat history, and its transcript stays on disk.
 

@@ -794,7 +794,7 @@ fn known_switch(toggle: &str) -> Option<&'static str> {
         "mailAgentSend" => "Let agents send email (the server-wide default)",
         "compute_manage" => "Let this agent manage compute nodes",
         "chat_manage" => "Manage chat and voice",
-        "chat_refresh" => "Let this agent refresh its pinned chat",
+        "chat_refresh" => "Let this agent refresh its Primary",
         "gardens_manage" => "Manage Gardens and data sources",
         "db_upgrade" => "Let this agent manage Postgres versions",
         "permission_cards" => "Can ask for permission cards",

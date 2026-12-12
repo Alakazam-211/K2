@@ -509,7 +509,7 @@ fn refused_params(path: &str, params: &HashMap<String, String>, own: &Own) -> Op
             let sid = name_of("session_id");
             let provider = name_of("provider");
             (!sid.is_empty() && !own_chats(own).iter().any(|(p, s)| s == sid && (provider.is_empty() || p == provider)))
-                .then(|| own_only("an agent pins one of its own workspace's conversations as its main chat"))
+                .then(|| own_only("an agent pins one of its own workspace's conversations as its Primary"))
         }
         "/cli/workspace/set-agent-display-name" => {
             let name = name_of("name");

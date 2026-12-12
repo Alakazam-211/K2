@@ -27,7 +27,7 @@ RULES
   At most 8 live sidecars per workspace.
 
 WHO
-  Agents: only the main session, only with "Let this agent manage its
+  Agents: only Primary, only with "Let this agent manage its
   sidecars" on, only its own workspace, only presets, never more power
   than itself; it stops only sidecars an agent opened. Sidecars cannot
   open sidecars. Hiring a new agent (k2 agent hire) is a separate

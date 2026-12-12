@@ -735,7 +735,7 @@ pub fn open_lines(v: &Value, o: &mut Lines) -> Result<Exit, Raise> {
             format!("{CLI} msg {addr} \"\u{2026}\"")
         };
         o.stderr.push_str(&format!(
-            "{addr} is the main session (asleep). Wake it: {wake}\n"
+            "{addr} is Primary (asleep). Wake it: {wake}\n"
         ));
     }
     Ok(Exit::Ok)
@@ -759,7 +759,7 @@ pub fn main_set_lines(v: &Value, o: &mut Lines) -> Result<Exit, Raise> {
     let title = get(v, "title", S_HEAD)?;
     let title = super::cut(Some(&title), 60, S_HEAD)?;
     o.stdout.push_str(&format!(
-        "{} main chat is now {} ({}) \"{}\"\n",
+        "{} Primary is now {} ({}) \"{}\"\n",
         str_of(&ws),
         str_of(&conv),
         str_of(&cli),
@@ -782,15 +782,15 @@ pub fn main_set_lines(v: &Value, o: &mut Lines) -> Result<Exit, Raise> {
     let choice = get(&t, "choice", S_KEEP)?;
     let lines = if choice == s("keep_main") {
         Some((
-            "Thread: the main chat kept its Thread.",
+            "Thread: Primary kept its Thread.",
             "The other chat\u{2019}s Thread is kept at",
             S_KEEP_ADDR,
             S_KEEP_LINE,
         ))
     } else if get(&t, "choice", S_ADOPT)? == s("adopt_sidecar") {
         Some((
-            "Thread: the main chat now shows this chat\u{2019}s Thread.",
-            "The old main Thread is kept at",
+            "Thread: Primary now shows this chat\u{2019}s Thread.",
+            "Primary's old Thread is kept at",
             S_ADOPT_ADDR,
             S_ADOPT_LINE,
         ))

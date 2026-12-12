@@ -425,7 +425,7 @@ pub(crate) fn with_computed(action: &str, ctx: &Ctx) -> Option<Ctx> {
             let path = ws_of(ctx).map(|w| w.path).unwrap_or_default();
             put("link", format!("Let p5, Postal's own client on this machine, deliver Postal mail to {ws}"));
             let mut effect = format!(
-                "{} makes an API key that can only message {ws}'s main chat and hands it to p5 (never shown). Mail then reaches {ws} under a [postal <sender> · m_…] label, every line quoted.",
+                "{} makes an API key that can only message {ws}'s Primary and hands it to p5 (never shown). Mail then reaches {ws} under a [postal <sender> · m_…] label, every line quoted.",
                 product_name!()
             );
             if !crate::misc_routes::api_enabled() {
@@ -715,7 +715,7 @@ fn apply_link_p5(ctx: &Ctx, who: &Answerer, confirm: Option<&str>) -> Applied {
     }
     crate::hire_routes::audit("postal-link-p5", &postal_routes::who_of(who).label(), &format!("ok {slug} key {key_id}"));
     let on = if turned_on.is_empty() { String::new() } else { format!(" Turned on: {}.", turned_on.join(", ")) };
-    Applied::Done { message: format!("p5 is linked to {slug}: Postal mail it receives reaches {slug}'s main chat.{on}") }
+    Applied::Done { message: format!("p5 is linked to {slug}: Postal mail it receives reaches {slug}'s Primary.{on}") }
 }
 
 // ── presenting ───────────────────────────────────────────────────────
@@ -774,7 +774,7 @@ fn present(ws: &Ws, action: &str, params: Map<String, Value>, why: &str, held_re
         return json!({ "card": open.card_id, "request": open.display_id(), "waiting": true, "addr": open.addr });
     }
     let Some((conversation_id, thread_addr)) = thread else {
-        return json!({ "card": null, "why": "this agent has no pinned chat Thread to put the card on" });
+        return json!({ "card": null, "why": "this agent has no Primary Thread to put the card on" });
     };
     let ctx = Ctx { workspace_id: ws.id.clone(), workspace_handle: handle.clone(), params: params.clone() };
     if let Check::Moved(why) | Check::Unavailable { why, .. } = reg.check_named(&ctx) {
@@ -916,7 +916,7 @@ pub(crate) fn ask_pair_accept(ws: &Ws, f: &k2_core::postal::store::Friend) -> Cl
         PAIR_ACCEPT,
         "the friend request card",
         &format!(
-            "a person answers the card on your pinned Thread (the Owner, or an Admin when the Owner allows it); the answer doesn't wake you: {} postal friends shows it",
+            "a person answers the card on your Primary's Thread (the Owner, or an Admin when the Owner allows it); the answer doesn't wake you: {} postal friends shows it",
             cli_name!()
         ),
     )

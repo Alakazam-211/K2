@@ -29,7 +29,7 @@ k2 setup chief-of-staff --name N --about "what they do" --tool claude|codex|grok
                         hire this person's Chief of Staff, their lead agent.
                         It joins Kessel's Focus Group unless --focus-group names
                         another (id or name).
-                        For Kessel only: it works from Kessel's own pinned chat, never a
+                        For Kessel only: it works from Kessel's own Primary, never a
                         sidecar, another agent or a person (exit 3).
 k2 setup dismiss-offer  "Not now" on the Meet Kessel offer (yours only)
 k2 setup agent-reports [--agents off|cli|all] [--attach <parts>|none|all]

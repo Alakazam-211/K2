@@ -370,7 +370,7 @@ fn lines(harness_verb: bool, d: &Value, l: u32) -> Result<String, (String, Raise
     let own_note = |out: &mut String| -> Result<(), Raise> {
         if let Some(own) = &own {
             out.push_str(&format!(
-                "Heartbeats with their own session (they do not follow the pinned chat): {}.\n",
+                "Heartbeats with their own session (they do not follow Primary): {}.\n",
                 ops::join(own, ", ", l)?
             ));
             out.push_str(&format!(
@@ -383,7 +383,7 @@ fn lines(harness_verb: bool, d: &Value, l: u32) -> Result<String, (String, Raise
     let fail = |out: String, r: Raise| (out, r);
     if harness_verb && truthy(get(d, "alreadyOn")) {
         out.push_str(&format!(
-            "{ws}: the pinned chat is already on {h}. Nothing changed.\n"
+            "{ws}: Primary is already on {h}. Nothing changed.\n"
         ));
         return Ok(out);
     }
@@ -392,7 +392,7 @@ fn lines(harness_verb: bool, d: &Value, l: u32) -> Result<String, (String, Raise
             let from = get(d, "fromHarness");
             if from.is_some_and(|f| ops::py_eq(f, &s(&h))) {
                 out.push_str(&format!(
-                    "DRY RUN: would start {ws}'s pinned chat again on {h}.\n"
+                    "DRY RUN: would start {ws}'s Primary again on {h}.\n"
                 ));
             } else {
                 let from = match from {
@@ -400,7 +400,7 @@ fn lines(harness_verb: bool, d: &Value, l: u32) -> Result<String, (String, Raise
                     _ => "?".to_string(),
                 };
                 out.push_str(&format!(
-                    "DRY RUN: would move {ws}'s pinned chat from {from} to {h}.\n"
+                    "DRY RUN: would move {ws}'s Primary from {from} to {h}.\n"
                 ));
             }
             if let Some(m) = get(d, "model").filter(|v| py::truthy(v)) {
@@ -412,7 +412,7 @@ fn lines(harness_verb: bool, d: &Value, l: u32) -> Result<String, (String, Raise
             out.push_str("The old chat would stay in Chat history; heartbeats, Threads and messages would go to the new chat.\n");
         } else {
             out.push_str(&format!(
-                "DRY RUN: would start a new {h} pinned chat for {ws}.\n"
+                "DRY RUN: would start a new {h} chat as {ws}'s Primary.\n"
             ));
             if truthy(get(d, "needsPerson")) {
                 out.push_str("You can't run it yourself: a person has to allow this. Save your work, then run this again without --dry-run, with your note, for what to do next.\n");
@@ -436,7 +436,7 @@ fn lines(harness_verb: bool, d: &Value, l: u32) -> Result<String, (String, Raise
             Some(f) if py::truthy(f) => py::str_of(f),
             _ => "?".to_string(),
         };
-        out.push_str(&format!("Moved {ws}'s pinned chat: {from} -> {h}.\n"));
+        out.push_str(&format!("Moved {ws}'s Primary: {from} -> {h}.\n"));
         if let Some(m) = get(d, "model").filter(|v| py::truthy(v)) {
             out.push_str(&format!(
                 "Model: {} (for this start; a later resume uses the preset or workspace model again)\n",
@@ -444,7 +444,7 @@ fn lines(harness_verb: bool, d: &Value, l: u32) -> Result<String, (String, Raise
             ));
         }
     } else {
-        out.push_str(&format!("Refreshed {ws}'s pinned chat on {h}.\n"));
+        out.push_str(&format!("Refreshed {ws}'s Primary on {h}.\n"));
     }
     let conv = or_empty(d, "claudeSessionId");
     let sid = or_empty(d, "sessionId");
@@ -473,11 +473,11 @@ fn lines(harness_verb: bool, d: &Value, l: u32) -> Result<String, (String, Raise
     }
     if harness_verb {
         out.push_str(&format!(
-            "Heartbeats on the pinned chat, Threads and messages now go to the {h} chat.\n"
+            "Heartbeats on Primary, Threads and messages now go to the {h} chat.\n"
         ));
     } else {
         out.push_str(
-            "The Thread, heartbeats on the pinned chat and messages carry on in the new chat.\n",
+            "The Thread, heartbeats on Primary and messages carry on in the new chat.\n",
         );
     }
     if let Err(r) = own_note(&mut out) {
@@ -549,7 +549,7 @@ mod tests {
         );
         assert_eq!(
             r.stdout,
-            "Moved qa's pinned chat: claude -> codex.\nNew chat: c1 (terminal t1)\nOld chat: old (still in Chat history).\nHeartbeats on the pinned chat, Threads and messages now go to the codex chat.\nThe new chat is up, but the handover summary was not sent (busy).\nIt is on disk: /h.md\n"
+            "Moved qa's Primary: claude -> codex.\nNew chat: c1 (terminal t1)\nOld chat: old (still in Chat history).\nHeartbeats on Primary, Threads and messages now go to the codex chat.\nThe new chat is up, but the handover summary was not sent (busy).\nIt is on disk: /h.md\n"
         );
     }
 

@@ -211,7 +211,7 @@ EXIT CODES (the same for k2 agent hire and k2 agent template)
 
 WHO MAY
   A person: the owner, or a login in Settings or a terminal. An agent: only
-  its main session (a sidecar gets main_only, exit 3), and only while
+  its Primary (a sidecar gets main_only, exit 3), and only while
   "Let this agent hire agents" is on for its workspace (else hire_off, exit
   3; ask with k2 permission request agents.hire; with permission cards
   off, the refusal says how a person turns them on). A --dry-run shows

@@ -931,6 +931,6 @@ fn refresh(me: &AdminAgentCaller, body: &[u8]) -> Result<CliResponse, CliRespons
         return Err(r);
     }
     let id = log_applied(me, &ws.id, core::kind::LOOSEN, "chat.refresh-other", why, source.as_deref(), at);
-    notice::acted(me, &ws.id, &format!("refreshed {}'s pinned chat", super::name_of(&ws.id)), why, source.as_deref(), "This can't be undone from here; the old chat is in its Chat history.");
+    notice::acted(me, &ws.id, &format!("refreshed {}'s Primary", super::name_of(&ws.id)), why, source.as_deref(), "This can't be undone from here; the old chat is in its Chat history.");
     Ok(ok(json!({ "ok": true, "applied": true, "action": id, "workspace": ws.handle })))
 }

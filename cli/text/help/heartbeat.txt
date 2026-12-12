@@ -35,7 +35,7 @@ SCHEDULE (CRUD on heartbeat definitions)
          the daemon writes it on its own machine. Without it the
          heartbeat stays enabled and waits ("needs instructions"), then
          fires at the next scheduled slot after a body is added
-       New schedules land in the PINNED chat. For a trained flow prefer
+       New schedules land in Primary. For a trained flow prefer
        a sidecar: k2 heartbeat session <n> --set sales/reviewer
        (UUID form still works: --set <session-id> --provider <p>)
   heartbeat schedule list [--archived] [--json]  (--json: raw array)
@@ -113,7 +113,8 @@ SIGNAL (immediate one-shot triggers)
 
 DELIVERY (where a fire's wake message lands)
   heartbeat session <n>          Show the current delivery target
-  heartbeat session <n> --pinned Deliver into the workspace pinned chat
+  heartbeat session <n> --pinned Deliver into the workspace's Primary
+                                 (the pinned chat)
   heartbeat session <n> --auto   Own session (a new one on the next fire)
   heartbeat session <n> --set <session-id|workspace/handle> [--provider <p>]
                                  Deliver into a specific saved session

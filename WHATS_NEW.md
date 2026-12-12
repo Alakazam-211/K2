@@ -22,6 +22,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - A paused App's keys stop working until the App is resumed.
 - Installing or turning on call recording waits for its own job to finish, so a new server's setup no longer stops early.
 - Agents can work with more of a Photoshop file's layers.
+- **A workspace's main chat is now called Primary** in K5's commands, help and messages (`k5 sessions main`, `k5 agent harness`, `k5 agent refresh`); every other session is a sidecar. The commands and flags themselves don't change.
 
 ### Kessel
 - Kessel: you can accept Claude's bypass-permissions mode once in the first-agent sheet. To have Claude ask again, go to Workspace settings → Agent.

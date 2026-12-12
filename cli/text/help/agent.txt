@@ -13,13 +13,13 @@ COMMANDS
   list                    List every agent on this server with mode + live status
   retire <name>           Safely decommission an agent (guards + archive; never deletes)
   restart <name>          Restart the agent's chat session (reloads charter + MCP config; same conversation)
-  harness <name> <harness>  Move the agent's pinned chat (what heartbeats, Threads and msg reach) to
+  harness <name> <harness>  Move the agent's Primary (what heartbeats, Threads and msg reach) to
                           claude, codex, grok, gemini, cursor, pi or hermes. Changing the default
                           agent only changes NEW chats. People run it; an agent is refused (exit 3)
                           and asks its person (the refusal says how).
-  refresh [<name>]        Start a new pinned chat on the same harness that carries on from this one,
+  refresh [<name>]        Start Primary afresh on the same harness, carrying on from this chat,
                           with a note for it. The old chat stays in Chat history; the Thread comes along.
-                          An agent's main session may, for its own chat, when a person allows it.
+                          An agent's Primary may, for its own chat, when a person allows it.
   identity [<name>]       Show or change the picture, color and name (an agent: its own color and picture)
   access set <ws> chat_manage on|off
                           "Manage chat and voice" for that workspace's agent (the owner or an admin)

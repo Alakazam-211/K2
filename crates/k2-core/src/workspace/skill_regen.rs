@@ -894,7 +894,7 @@ Start a helper:           "#, cli_name!(), r#" sessions new <name> --brief <file
 Clear stopped helpers:    "#, cli_name!(), r#" sidecar archive <name>  or  "#, cli_name!(), r#" sidecar archive --all-stopped  (the conversation stays)
 One conversation never runs twice; opening a live one prints its address.
 ```
-Only the main session may open, start or stop sessions, and only when "Let this agent manage its sidecars" is on. Hiring a new agent (`"#, cli_name!(), r#" agent hire`) is a separate switch, "Let this agent hire agents". A helper shares your checkout: for a separate branch, say in the brief to work in its own git worktree. Put the handback in the brief: "when done, `"#, cli_name!(), r#" msg <ws>` with a summary" (`<ws>` is the main session's address, this workspace's name). No secrets in a brief. `"#, cli_name!(), r#" study sessions`.
+Only Primary may open, start or stop sessions, and only when "Let this agent manage its sidecars" is on. Hiring a new agent (`"#, cli_name!(), r#" agent hire`) is a separate switch, "Let this agent hire agents". A helper shares your checkout: for a separate branch, say in the brief to work in its own git worktree. Put the handback in the brief: "when done, `"#, cli_name!(), r#" msg <ws>` with a summary" (`<ws>` is Primary's address, this workspace's name). No secrets in a brief. `"#, cli_name!(), r#" study sessions`.
 
 ## Overlay thread (side channel with the human)
 Not PTY inject — that is `"#, cli_name!(), r#" msg`. Write and read the user-agent overlay
@@ -915,7 +915,7 @@ Text and ask prompts render markdown (**bold**, lists, `code`, fences, links).
 To point your person at a card or message, reply to it: `"#, cli_name!(), r#" thread <addr> --reply-to '#<card or seq>' '…'`.
 They click the reply line to jump there; a `#N` in your text that names a message or card on this Thread is a link too.
 
-`sales` is whoever is pinned Chat *now*. `sales/reviewer` is durable.
+`sales` is whoever is Primary *now*. `sales/reviewer` is durable.
 Post and continue; you get a later turn when they answer. Do not `--wait`. Do not emit widget JSON.
 `"#, cli_name!(), r#" thread ask` prints `<card-id>  card #<seq>`; the answer names that card: `[thread:<addr>] chose "<option>" on card #<seq> ("<start of the prompt>")`.
 A card stays open until the person taps or dismisses it, or you withdraw it. People may discuss a card before answering:
@@ -1107,7 +1107,7 @@ scheduled tasks or cron jobs. One that fires once is a reminder:
 "#, cli_name!(), r#" heartbeat signal wake                       # auto-wake (no name needed)
 "#, cli_name!(), r#" heartbeat session <name>                    # show where the wake message lands
 "#, cli_name!(), r#" heartbeat session <name> --pinned | --auto | --set <session-id|workspace/handle> [--provider <p>]
-                                               # pinned chat / fresh-per-fire /
+                                               # Primary / fresh-per-fire /
                                                #   a specific trained session
 ```
 A heartbeat keeps reusing its saved session, so you can train a session on a

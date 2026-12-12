@@ -301,7 +301,7 @@ fn resolve_skin_thread_addr(addr: &str, pass: &SkinPass) -> Result<ResolvedOverl
     }
     let Some(pin) = pinned_chat_id(&conn, &project_id)? else {
         return Err(not_found(format!(
-            "no pinned Chat conversation for '{addr}'"
+            "no Primary conversation for '{addr}'"
         )));
     };
     Ok(ResolvedOverlay {
@@ -687,7 +687,7 @@ fn resolve_addr(addr: &str) -> Result<ResolvedOverlay, CliResponse> {
             };
             let Some(conversation_id) = pinned else {
                 return Err(not_found(format!(
-                    "no pinned Chat conversation for '{addr}'"
+                    "no Primary conversation for '{addr}'"
                 )));
             };
             // 0.46.5 (item 14): a workspace named by its folder answers at

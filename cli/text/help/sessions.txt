@@ -10,12 +10,12 @@ k2 sessions — who is working in this workspace, and past conversations to reop
   k2 sessions new <name> [--cli <cli>] [--brief <file>|-] [--brief-text "…"] [--json]
                                                start a helper (a sidecar); prints its address <ws>/<name>
   k2 sessions stop <name|address> [--force]    stop is sleep: its history stays (open or msg wakes it)
-  k2 sessions main [--json]                    which chat is pinned as this workspace's main chat, and whether K2 can find it
+  k2 sessions main [--json]                    which chat is this workspace's Primary (the pinned chat), and whether K2 can find it
   k2 sessions main set <id> [--thread keep-main|adopt-sidecar] [--json]
-                                               choose the main chat, an <id> from --past (an agent: its own workspace); takes effect the next time it starts.
-                                               --thread keep-main (default): the main chat keeps its Thread; the other chat's
+                                               choose Primary's chat, an <id> from --past (an agent: its own workspace); takes effect the next time it starts.
+                                               --thread keep-main (default): Primary keeps its Thread; the other chat's
                                                Thread stays at an address of its own. adopt-sidecar: the other chat's Thread
-                                               becomes the main Thread; the old one stays at an address. Nothing is deleted.
+                                               becomes Primary's Thread; the old one stays at an address. Nothing is deleted.
   k2 sessions model <model> [--session <id>] [--json]
                                                switch a live Claude session's model (this one, or --session <id>),
                                                at its prompt; your defaults stay as they are

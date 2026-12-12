@@ -565,7 +565,7 @@ pub(crate) fn agent_gate(caller: &Caller, ws: &Workspace) -> Result<(), SidecarE
         return Err(err(
             "forbidden",
             403,
-            "only the workspace's main session may open or stop sidecars; sidecars cannot",
+            "only the workspace's Primary may open or stop sidecars; sidecars cannot",
         ));
     }
     if a.sandboxed {
@@ -806,7 +806,7 @@ fn handle_new(
                 return Err(err(
                     "name_taken",
                     409,
-                    format!("'{slug}' is the workspace's main chat"),
+                    format!("'{slug}' is the workspace's Primary"),
                 ));
             }
             match tab_row_for_key(&ws.id, &key) {
@@ -1666,7 +1666,7 @@ fn sidecar_token(ws: &Workspace, raw: &str, verb: &str) -> Result<String, Sideca
         return Err(err(
             "forbidden",
             403,
-            format!("{raw} is the main session; {verb} only sidecars ({CLI_NAME} sessions shows them)"),
+            format!("{raw} is Primary; {verb} only sidecars ({CLI_NAME} sessions shows them)"),
         ));
     }
     Ok(k2_core::workspace_session_handles::slugify_custom_name(&raw).unwrap_or_else(|_| raw.to_lowercase()))

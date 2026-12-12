@@ -135,39 +135,39 @@ elif verb == "open":
     elif v.get("alreadyLive"):
         sys.stderr.write("already running as %s. Message it: k2 msg %s \"…\"\n" % (v["address"], v["address"]))
     else:
-        sys.stderr.write("%s is the main session (asleep). Wake it: %s\n" % (v["address"], v.get("wakeWith") or ("k2 msg %s \"…\"" % v["address"])))
+        sys.stderr.write("%s is Primary (asleep). Wake it: %s\n" % (v["address"], v.get("wakeWith") or ("k2 msg %s \"…\"" % v["address"])))
 elif verb == "main":
     m = v.get("main") or {}
     ws = v.get("workspace") or "?"
     state = m.get("state")
     if state == "none":
-        print("%s has no main chat pinned yet (it starts on the next message)." % ws)
+        print("%s has no Primary yet (it starts on the next message)." % ws)
     elif state == "missing":
-        sys.stderr.write("%s main chat %s (%s) CANNOT BE FOUND: no conversation on disk in any of its folders.\n" % (ws, m.get("conversationId"), m.get("cli")))
+        sys.stderr.write("%s Primary %s (%s) CANNOT BE FOUND: no conversation on disk in any of its folders.\n" % (ws, m.get("conversationId"), m.get("cli")))
         sys.stderr.write("K2 kept it pinned and did not start or switch to another chat.\n")
         sys.stderr.write("Choose one: k2 sessions --past, then k2 sessions main set <id>\n")
         sys.exit(1)
     elif state == "unstarted":
-        print("%s main chat %s (%s): pre-allocated, no first turn yet." % (ws, m.get("conversationId"), m.get("cli")))
+        print("%s Primary %s (%s): pre-allocated, no first turn yet." % (ws, m.get("conversationId"), m.get("cli")))
     elif state == "custom":
-        print("%s main chat %s (%s): a custom preset; K2 cannot check it on disk." % (ws, m.get("conversationId"), m.get("cli")))
+        print("%s Primary %s (%s): a custom preset; K2 cannot check it on disk." % (ws, m.get("conversationId"), m.get("cli")))
     else:
-        print("%s main chat %s (%s)%s" % (ws, m.get("conversationId"), m.get("cli"), "\n  " + m["path"] if m.get("path") else ""))
+        print("%s Primary %s (%s)%s" % (ws, m.get("conversationId"), m.get("cli"), "\n  " + m["path"] if m.get("path") else ""))
 elif verb == "main_set":
     m = v.get("main") or {}
-    print("%s main chat is now %s (%s) \"%s\"" % (v.get("workspace"), m.get("conversationId"), m.get("cli"), cut(v.get("title"), 60)))
+    print("%s Primary is now %s (%s) \"%s\"" % (v.get("workspace"), m.get("conversationId"), m.get("cli"), cut(v.get("title"), 60)))
     if v.get("previous") and v.get("previous") != m.get("conversationId"):
         print("Was: %s (its history stays; k2 sessions open %s)" % (v["previous"], v["previous"][:8]))
     t = v.get("thread") or {}
     other = t.get("other") or {}
     if t.get("choice") == "keep_main":
-        print("Thread: the main chat kept its Thread.")
+        print("Thread: Primary kept its Thread.")
         if other.get("address"):
             print("The other chat’s Thread is kept at %s (read it: k2 thread %s)" % (other["address"], other["address"]))
     elif t.get("choice") == "adopt_sidecar":
-        print("Thread: the main chat now shows this chat’s Thread.")
+        print("Thread: Primary now shows this chat’s Thread.")
         if other.get("address"):
-            print("The old main Thread is kept at %s (read it: k2 thread %s)" % (other["address"], other["address"]))
+            print("Primary'"'"'s old Thread is kept at %s (read it: k2 thread %s)" % (other["address"], other["address"]))
     print("It takes effect the next time the chat starts. Restart it now: %s" % v.get("restartWith"))
 elif verb == "model":
     print(v.get("note"))
@@ -221,7 +221,7 @@ cmd_sessions_main() {
                 thread="${2:-}"
                 case "$thread" in
                     keep-main|keep_main|adopt-sidecar|adopt_sidecar) ;;
-                    *) echo "usage: --thread keep-main|adopt-sidecar (which Thread the main chat shows afterwards)" >&2; exit 2 ;;
+                    *) echo "usage: --thread keep-main|adopt-sidecar (which Thread Primary shows afterwards)" >&2; exit 2 ;;
                 esac
                 shift 2 ;;
             set)

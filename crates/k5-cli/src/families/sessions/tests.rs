@@ -70,7 +70,7 @@ fn the_shell_s_lines() {
         r#"    [ "$all" = "1" ] && q="${q}&all=1""#,
         r#"    raw="$(_sidecar_send GET /cli/sessions/roster "$q")" || true"#,
         r#"                    keep-main|keep_main|adopt-sidecar|adopt_sidecar) ;;"#,
-        r#"                    *) echo "usage: --thread keep-main|adopt-sidecar (which Thread the main chat shows afterwards)" >&2; exit 2 ;;"#,
+        r#"                    *) echo "usage: --thread keep-main|adopt-sidecar (which Thread Primary shows afterwards)" >&2; exit 2 ;;"#,
         r#"                if [ -z "$action" ]; then action="set"; shift; continue; fi"#,
         r#"                    echo "usage: k2 sessions main [--json]  |  k2 sessions main set <id> [--json]" >&2; exit 2"#,
         r#"    raw="$(_sidecar_send GET /cli/sessions/main "workspace=$(urlencode "$workspace")")" || true"#,
@@ -232,12 +232,12 @@ fn the_python_s_lines() {
         r#"print("(%s)" % v["unsupported"])"#,
         r#"print("It is %s as %s. Message it: k2 msg %s \"…\"" % (run.get("state"), run["address"], run["address"]))"#,
         r#"print("Reopen: k2 sessions open %s   (or k2 msg --session %s \"…\")" % (c.get("id"), c.get("id")))"#,
-        r#"print("%s has no main chat pinned yet (it starts on the next message)." % ws)"#,
-        r#"sys.stderr.write("%s main chat %s (%s) CANNOT BE FOUND: no conversation on disk in any of its folders.\n" % (ws, m.get("conversationId"), m.get("cli")))"#,
+        r#"print("%s has no Primary yet (it starts on the next message)." % ws)"#,
+        r#"sys.stderr.write("%s Primary %s (%s) CANNOT BE FOUND: no conversation on disk in any of its folders.\n" % (ws, m.get("conversationId"), m.get("cli")))"#,
         r#"sys.stderr.write("K2 kept it pinned and did not start or switch to another chat.\n")"#,
         r#"sys.stderr.write("Choose one: k2 sessions --past, then k2 sessions main set <id>\n")"#,
-        r#"print("%s main chat %s (%s): pre-allocated, no first turn yet." % (ws, m.get("conversationId"), m.get("cli")))"#,
-        r#"print("%s main chat %s (%s): a custom preset; K2 cannot check it on disk." % (ws, m.get("conversationId"), m.get("cli")))"#,
+        r#"print("%s Primary %s (%s): pre-allocated, no first turn yet." % (ws, m.get("conversationId"), m.get("cli")))"#,
+        r#"print("%s Primary %s (%s): a custom preset; K2 cannot check it on disk." % (ws, m.get("conversationId"), m.get("cli")))"#,
         r#"if d < 60: return "now""#,
         r#"if d < 3600: return "%dm" % (d // 60)"#,
         r#"if d < 86400: return "%dh" % (d // 3600)"#,
@@ -741,7 +741,7 @@ fn the_main() {
     let r = rendered(&["main"], r#"{"workspace":"acme","main":{"state":"none"}}"#);
     assert_eq!(
         r.stdout,
-        "acme has no main chat pinned yet (it starts on the next message).\n"
+        "acme has no Primary yet (it starts on the next message).\n"
     );
     let r = rendered(
         &["main"],
@@ -751,7 +751,7 @@ fn the_main() {
     assert_eq!(r.stdout, "");
     assert_eq!(
         r.stderr,
-        crate::shell_words::of("acme main chat c1 (codex) CANNOT BE FOUND: no conversation on disk in any of its folders.\nK2 kept it pinned and did not start or switch to another chat.\nChoose one: k2 sessions --past, then k2 sessions main set <id>\n")
+        crate::shell_words::of("acme Primary c1 (codex) CANNOT BE FOUND: no conversation on disk in any of its folders.\nK2 kept it pinned and did not start or switch to another chat.\nChoose one: k2 sessions --past, then k2 sessions main set <id>\n")
     );
     let r = rendered(
         &["main"],
@@ -759,20 +759,20 @@ fn the_main() {
     );
     assert_eq!(
         r.stdout,
-        "? main chat c1 (codex): pre-allocated, no first turn yet.\n"
+        "? Primary c1 (codex): pre-allocated, no first turn yet.\n"
     );
     let r = rendered(&["main"], r#"{"main":{"state":"custom"}}"#);
     assert_eq!(
         r.stdout.replace(k2_client::brand::PRODUCT_NAME, "K2"),
-        "? main chat None (None): a custom preset; K2 cannot check it on disk.\n"
+        "? Primary None (None): a custom preset; K2 cannot check it on disk.\n"
     );
     let r = rendered(
         &["main"],
         r#"{"workspace":"w","main":{"state":"ok","conversationId":"c","cli":"claude","path":"/p/x.jsonl"}}"#,
     );
-    assert_eq!(r.stdout, "w main chat c (claude)\n  /p/x.jsonl\n");
+    assert_eq!(r.stdout, "w Primary c (claude)\n  /p/x.jsonl\n");
     let r = rendered(&["main"], r#"{"main":{}}"#);
-    assert_eq!(r.stdout, "? main chat None (None)\n");
+    assert_eq!(r.stdout, "? Primary None (None)\n");
     let r = rendered(&["main"], r#"{"main":{"path":5}}"#);
     assert_eq!(
         r.stderr.lines().last(),

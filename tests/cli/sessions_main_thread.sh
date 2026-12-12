@@ -122,7 +122,7 @@ out="$(run sessions main set 22222222 2>&1)"; rc=$?
 set -e
 assert_eq "set exits 0" "$rc" "0"
 assert_eq "default sends keep_main" "$(set_body_thread)" "keep_main"
-assert_contains "keep: says the main Thread stayed" "$out" "Thread: the main chat kept its Thread."
+assert_contains "keep: says the main Thread stayed" "$out" "Thread: Primary kept its Thread."
 assert_contains "keep: prints the other Thread's address" "$out" "kept at k2/4 (read it: k2 thread k2/4)"
 
 set +e
@@ -130,8 +130,8 @@ out="$(run sessions main set 22222222 --thread adopt-sidecar 2>&1)"; rc=$?
 set -e
 assert_eq "adopt exits 0" "$rc" "0"
 assert_eq "--thread adopt-sidecar sends adopt_sidecar" "$(set_body_thread)" "adopt_sidecar"
-assert_contains "adopt: says the main chat shows the other Thread" "$out" "Thread: the main chat now shows this chat"
-assert_contains "adopt: prints the old main Thread's address" "$out" "The old main Thread is kept at k2/4"
+assert_contains "adopt: says the main chat shows the other Thread" "$out" "Thread: Primary now shows this chat"
+assert_contains "adopt: prints the old main Thread's address" "$out" "Primary's old Thread is kept at k2/4"
 
 echo "sessions_main_thread: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

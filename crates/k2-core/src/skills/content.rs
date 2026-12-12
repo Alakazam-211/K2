@@ -1544,7 +1544,7 @@ When the `[permission:]` turn says approved, they have that role on your App, an
 
 ## Refreshing your own chat
 
-A long pinned chat goes stale. `"#, cli_name!(), r#" agent refresh --note "<what the next chat needs>"` (or `--notes-file <path>`) starts a new chat on the same harness that carries on from this one. Your main session only; a sidecar has its own chat. With your workspace's "Let this agent refresh its pinned chat" off, the refusal ends with the line to ask with, and "#, product_name!(), r#" keeps your note for the card:
+A long-running Primary goes stale. `"#, cli_name!(), r#" agent refresh --note "<what the next chat needs>"` (or `--notes-file <path>`) starts a new chat on the same harness that carries on from this one. Your Primary only; a sidecar has its own chat. With your workspace's "Let this agent refresh its Primary" off, the refusal ends with the line to ask with, and "#, product_name!(), r#" keeps your note for the card:
 
     "#, cli_name!(), r#" permission request chat.refresh notes=<hash> --why "<what you need it for>"
 

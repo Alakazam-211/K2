@@ -551,7 +551,7 @@ pub fn session_show(raw: &str, name: &str) -> Shown {
             return Ok(Exit::Error);
         };
         if py::truthy(&dget_v(&row, "useWorkspaceSession")?) {
-            p.out("pinned  (delivers into the workspace pinned chat)");
+            p.out("pinned  (delivers into the workspace's Primary)");
         } else if py::truthy(&dget_v(&row, "lastSessionId")?) {
             let provider = or(dget_v(&row, "sessionProvider")?, s("default-agent"));
             p.out(format!(
@@ -583,7 +583,7 @@ pub fn session_set(raw: &str, name: &str) -> Shown {
         let mode = dget_v(&d, "mode")?;
         if is(&mode, "pinned") {
             p.out(format!(
-                "Heartbeat \"{name}\" now delivers into the workspace pinned chat."
+                "Heartbeat \"{name}\" now delivers into the workspace's Primary."
             ));
         } else if is(&mode, "auto") {
             p.out(format!(
@@ -770,7 +770,7 @@ pub fn show(raw: &str, w: &Shows) -> Shown {
         }
         p.out(format!("Frequency:      {}", f("frequency")?));
         p.out(format!("Enabled:        {enabled}"));
-        p.out(format!("Pinned chat:    {pinned}"));
+        p.out(format!("In Primary:     {pinned}"));
         p.out(format!("Last fired:     {}", py::str_of(&last)));
         let nf = or(dget_v(&row, "nextFireAt")?, s("-"));
         p.out(format!("Next fire:      {}", py::str_of(&nf)));

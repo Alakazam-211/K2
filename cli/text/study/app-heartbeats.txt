@@ -30,7 +30,7 @@ ROUTES (send workspace=<room handle>; never a path)
   403 "missing capability heartbeats:read" = supported, not granted.
 
 WHAT THE K2 CORE DOES
-  Scheduling. Firing, into the room's pinned chat. Catch-up: a slot missed
+  Scheduling. Firing, into the room's Primary. Catch-up: a slot missed
   while the machine slept fires once on wake if it is under 12 h old;
   older slots are skipped. Computing nextFireAt and waitReason. The overdue
   watchdog. Waking and keeping the machine awake. Validation (frequency,

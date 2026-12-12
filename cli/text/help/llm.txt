@@ -47,7 +47,7 @@ own installer first (Admin or Owner; anyone else is asked to ask an Admin).
 Cancelling stops the sign-in; an install that already started finishes on
 its own.
 Which token a chat uses: its own token > its workspace's token > Server
-default. A chat's own token (--session <key>: the pinned chat's key is its
+default. A chat's own token (--session <key>: Primary's key is its
 workspace id, a tab's is tab-<id>; or conversation:<id>) applies every time
 that chat starts or is revived. Otherwise a resumed chat keeps the token it
 started on. A subscription set for a workspace or chat is never also the

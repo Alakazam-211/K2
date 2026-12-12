@@ -42,7 +42,7 @@ k2 thread — user-agent overlay (not PTY inject; that is k2 msg)
       (owner token or a K2 login; agents have no read state and get 403)
 
 <addr> is the same first-arg grammar as k2 msg: sales / sales/reviewer / sales/1.
-sales = live alias for pinned Chat now. sales/reviewer is durable.
+sales = live alias for Primary now. sales/reviewer is durable.
 
 gb:<bot name> (or gb:<agent id>) reads a local Grok Bot's collected messages:
 people signed in to this server only, while Local Grok Bots → Show is on. Agents

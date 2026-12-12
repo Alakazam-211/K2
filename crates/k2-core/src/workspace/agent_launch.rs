@@ -246,7 +246,7 @@ pub fn k2_agents_build_launch(
                             let _ = WorkspaceSession::clear_session_id(&conn, &project_id);
                         } else if heartbeat_name.is_none() {
                             missing_main = Some(format!(
-                                "{}: this workspace's main chat {sid} (claude) has no conversation on disk \
+                                "{}: this workspace's Primary {sid} (claude) has no conversation on disk \
                                  in any claude folder. {PRODUCT_NAME} kept it pinned and did not start another chat.",
                                 crate::workspace::resume_chat::MAIN_CHAT_MISSING
                             ));

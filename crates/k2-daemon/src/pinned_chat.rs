@@ -912,7 +912,7 @@ pub fn handle_swap_canonical_as(
                 return swap_refused(
                     "403 Forbidden",
                     "other_workspace",
-                    concat!("an agent can't move another workspace's pinned chat; a person runs `", cli_name!(), " agent harness <workspace> <harness>` from a terminal outside ", product_name!()),
+                    concat!("an agent can't move another workspace's Primary; a person runs `", cli_name!(), " agent harness <workspace> <harness>` from a terminal outside ", product_name!()),
                 );
             }
             None => {
@@ -991,7 +991,7 @@ pub(crate) fn preflight_harness(
                 "error": {
                     "code": HARNESS_NOT_INSTALLED,
                     "hint": format!(
-                        "{}. The pinned chat was not touched: it keeps running on its current harness.",
+                        "{}. Primary was not touched: it keeps running on its current harness.",
                         k2_core::sidecar::install_hint(&program)
                     ),
                     "harness": harness,
@@ -1054,7 +1054,7 @@ pub(crate) fn run_swap(
         return Err(swap_refused(
             "409 Conflict",
             crate::chat_refresh::SETTLING,
-            "the last refresh's new chat has no id yet, so there is nothing to summarize and its Thread hasn't moved. Try again in a minute. The pinned chat was not touched.",
+            "the last refresh's new chat has no id yet, so there is nothing to summarize and its Thread hasn't moved. Try again in a minute. Primary was not touched.",
         ));
     }
     if let Some(model) = model {
@@ -1062,7 +1062,7 @@ pub(crate) fn run_swap(
             swap_refused(
                 "400 Bad Request",
                 "model_unsupported",
-                &format!("{why}. The pinned chat was not touched."),
+                &format!("{why}. Primary was not touched."),
             )
         })?;
     }

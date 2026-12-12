@@ -1078,7 +1078,7 @@ else:
     if hint:
         print(hint)
     print("The handoff file is on disk. Paste it into the new chat if it did not arrive.")
-print("Heartbeats on the pinned chat follow it; heartbeats that resume their own session were not moved.")
+print("Heartbeats on Primary follow it; heartbeats that resume their own session were not moved.")
 '
 }
 

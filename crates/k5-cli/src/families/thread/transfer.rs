@@ -360,7 +360,7 @@ pub fn imported(body: &[u8]) -> Shown {
         Ok(format!(
             "{ws}: imported {docs} line(s) into {convs} Thread(s) ({skipped} already there){}\n",
             if pending {
-                " — main Thread waits for the first chat"
+                " — Primary's Thread waits for the first chat"
             } else {
                 ""
             }

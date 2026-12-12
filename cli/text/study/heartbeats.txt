@@ -21,7 +21,7 @@ NOT YOUR HARNESS'S SCHEDULER
 
 HEARTBEATS REPEAT
   Each one is a WAKEUP.md under .k2/heartbeats/<name>/. It fires into your
-  pinned chat by default. A missed slot catches up once within 12 hours;
+  Primary by default. A missed slot catches up once within 12 hours;
   older than that it is skipped and the schedule carries on.
   A new one's times are in the owner's timezone (Settings → General) when
   one is set, else the server's clock. --tz names a zone, --tz server the

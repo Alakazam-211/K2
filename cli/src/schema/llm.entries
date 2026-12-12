@@ -129,7 +129,7 @@
     {
       "name": "llm tokens for",
       "usage": "k2 llm tokens for <agent> [--refresh] [--json]",
-      "description": "The token one chat runs on (a workspace's pinned chat, or a sidecar ws/2) and why: set for the chat, set for its workspace, the token its conversation started on, or the server default. Shows that token's usage as the top-bar chip computes it. A running chat shows the token it started on. Read-only from K2 terminals.",
+      "description": "The token one chat runs on (a workspace's Primary, or a sidecar ws/2) and why: set for the chat, set for its workspace, the token its conversation started on, or the server default. Shows that token's usage as the top-bar chip computes it. A running chat shows the token it started on. Read-only from K2 terminals.",
       "args": [{"name": "agent", "required": true}],
       "flags": [
         {"name": "--refresh", "arg": null, "description": "Re-read that token's usage first (people only; at most once a minute per token)."},

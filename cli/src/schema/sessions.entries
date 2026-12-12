@@ -35,7 +35,7 @@
     {
       "name": "sessions open",
       "usage": "k2 sessions open <id> [--name <name>] [--brief <file>|-] [--brief-text \"...\"] [--force] [--json]",
-      "description": "Reopen a past conversation as a sidecar with the same history; prints its address. Already running: prints that address, never a second copy. Main session only, with Let this agent manage its sidecars.",
+      "description": "Reopen a past conversation as a sidecar with the same history; prints its address. Already running: prints that address, never a second copy. Primary only, with Let this agent manage its sidecars.",
       "args": [{"name": "id", "required": true}],
       "flags": [
         {"name": "--name", "arg": "name", "description": "Its address name (else a number, <ws>/<n>)."},
@@ -47,7 +47,7 @@
     {
       "name": "sessions main",
       "usage": "k2 sessions main [--json]",
-      "description": "Which chat is pinned as this workspace's main chat, and whether K2 can find its conversation (state found, missing, unstarted, none or custom).",
+      "description": "Which chat is this workspace's Primary (the pinned chat), and whether K2 can find its conversation (state found, missing, unstarted, none or custom).",
       "args": [],
       "flags": [
         {"name": "--json", "arg": null, "description": "JSON (GET /cli/sessions/main)."}
@@ -56,10 +56,10 @@
     {
       "name": "sessions main set",
       "usage": "k2 sessions main set <id> [--thread keep-main|adopt-sidecar] [--json]",
-      "description": "Choose the main chat: a conversation from k2 sessions --past, such as a sidecar's. A person, or the workspace's own agent for its own workspace. Takes effect the next time the chat starts. Nothing is deleted: the Thread that is not the main one stays at an address of its own (<ws>/<n>), printed after the switch.",
+      "description": "Choose Primary's chat: a conversation from k2 sessions --past, such as a sidecar's. A person, or the workspace's own agent for its own workspace. Takes effect the next time the chat starts. Nothing is deleted: the Thread that is not Primary's stays at an address of its own (<ws>/<n>), printed after the switch.",
       "args": [{"name": "id", "required": true, "description": "Short id from --past (6+ characters), full id, or an address."}],
       "flags": [
-        {"name": "--thread", "arg": "keep-main|adopt-sidecar", "description": "keep-main (default): the main chat keeps its Thread. adopt-sidecar: the chosen chat's Thread becomes the main Thread."},
+        {"name": "--thread", "arg": "keep-main|adopt-sidecar", "description": "keep-main (default): Primary keeps its Thread. adopt-sidecar: the chosen chat's Thread becomes Primary's Thread."},
         {"name": "--json", "arg": null, "description": "JSON (POST /cli/sessions/main/set)."}
       ]
     },
@@ -138,7 +138,7 @@
     {
       "name": "sidecar archive",
       "usage": "k2 sidecar archive <name>|--all-stopped [--workspace <ws>] [--json]",
-      "description": "Take a stopped sidecar, or every stopped one, off k2 sidecar list. Its conversation stays: k2 sidecar new with that name and the same harness resumes it, and k2 sessions --past finds it. Refuses a running sidecar (stop it first) and a worktree sidecar (retire it). --all-stopped skips running sidecars, worktree sidecars and any you may not archive, and says which. Agents: the main session, for sidecars an agent of this workspace opened, with Let this agent manage its sidecars on.",
+      "description": "Take a stopped sidecar, or every stopped one, off k2 sidecar list. Its conversation stays: k2 sidecar new with that name and the same harness resumes it, and k2 sessions --past finds it. Refuses a running sidecar (stop it first) and a worktree sidecar (retire it). --all-stopped skips running sidecars, worktree sidecars and any you may not archive, and says which. Agents: Primary, for sidecars an agent of this workspace opened, with Let this agent manage its sidecars on.",
       "args": [{"name": "name", "required": false, "description": "The sidecar's name or <workspace>/<name> address."}],
       "flags": [
         {"name": "--all-stopped", "arg": null, "description": "Every stopped sidecar in this workspace."},

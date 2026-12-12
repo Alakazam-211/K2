@@ -6,7 +6,7 @@ Usage:
 
 note        Post one Design note (same route as a Design tab's Send:
             POST /cli/browser/notes). The note lands in the workspace's
-            Thread and is delivered to its pinned Chat once. The page URL
+            Thread and is delivered to its Primary once. The page URL
             loses its query and hash; HTML is cleaned (scripts, handlers and
             secret-looking attributes removed) and clamped by the daemon.
             Without --workspace an agent posts to its own workspace.

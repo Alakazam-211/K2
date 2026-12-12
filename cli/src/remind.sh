@@ -376,7 +376,7 @@ print('true' if json.loads(sys.stdin.read()).get('instructionsKeptExisting') els
     fi
     [ -n "$wakeup_abs" ] && echo "Wakeup file (on the daemon's machine): $wakeup_abs"
     echo
-    echo "NOTE: this schedule lands in the workspace PINNED chat." >&2
+    echo "NOTE: this schedule lands in the workspace's Primary." >&2
     echo "      A sidecar + \`k2 heartbeat session $name --set sales/reviewer\`" >&2
     echo "      (or --set <session-id> --provider <p>) is often better for a trained flow." >&2
     echo
@@ -946,7 +946,7 @@ if row is None:
     print(f'No heartbeat named \"{name}\" in this workspace.', file=sys.stderr)
     sys.exit(1)
 if row.get('useWorkspaceSession'):
-    print('pinned  (delivers into the workspace pinned chat)')
+    print('pinned  (delivers into the workspace\'s Primary)')
 elif row.get('lastSessionId'):
     provider = row.get('sessionProvider') or 'default-agent'
     print(f\"{provider}:{row['lastSessionId']}\")
@@ -980,7 +980,7 @@ if not d.get('success'):
     print(f\"Error: {d.get('error', 'unknown')}\", file=sys.stderr); sys.exit(1)
 mode = d.get('mode')
 if mode == 'pinned':
-    print(f'Heartbeat \"{name}\" now delivers into the workspace pinned chat.')
+    print(f'Heartbeat \"{name}\" now delivers into the workspace\'s Primary.')
 elif mode == 'auto':
     print(f'Heartbeat \"{name}\" now uses its own session (new on next fire).')
 else:
@@ -1174,7 +1174,7 @@ if ws:
     print(f'Workspace:      {ws}')
 print(f'Frequency:      {row.get(\"frequency\")}')
 print(f'Enabled:        {enabled}')
-print(f'Pinned chat:    {pinned}')
+print(f'In Primary:     {pinned}')
 print(f'Last fired:     {last}')
 # Heartbeat S3 (HB24): daemon-owned next fire + wait reason.
 print(f'Next fire:      {row.get(\"nextFireAt\") or \"-\"}')

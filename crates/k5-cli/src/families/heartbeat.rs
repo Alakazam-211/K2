@@ -1436,7 +1436,7 @@ impl Hb {
             return out::after_stdout_error(&e);
         }
         let c = cli_name!();
-        out::stderr_line("NOTE: this schedule lands in the workspace PINNED chat.");
+        out::stderr_line("NOTE: this schedule lands in the workspace's Primary.");
         out::stderr_line(&format!(
             "      A sidecar + `{c} heartbeat session {name} --set sales/reviewer`"
         ));

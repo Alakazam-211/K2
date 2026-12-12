@@ -61,7 +61,7 @@
     {
       "name": "setup chief-of-staff",
       "usage": "k2 setup chief-of-staff --name N --about \"what they do\" --tool claude|codex|grok [--focus-group G] [--json]",
-      "description": "Hire this person's Chief of Staff, their lead agent. It joins Kessel's Focus Group unless --focus-group names another. For Kessel only, from Kessel's own pinned chat, never a sidecar, another agent or a person (exit 3). Ask your person for all three values first.",
+      "description": "Hire this person's Chief of Staff, their lead agent. It joins Kessel's Focus Group unless --focus-group names another. For Kessel only, from Kessel's own Primary, never a sidecar, another agent or a person (exit 3). Ask your person for all three values first.",
       "args": [],
       "flags": [
         {"name": "--name", "arg": "N", "description": "Required. Its folder comes from the name (no --handle)."},

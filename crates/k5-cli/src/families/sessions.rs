@@ -99,7 +99,7 @@ pub const MAIN_USAGE: &str = concat!(
 );
 /// `main --thread` with a value it doesn't take.
 pub const THREAD_USAGE: &str =
-    "usage: --thread keep-main|adopt-sidecar (which Thread the main chat shows afterwards)";
+    "usage: --thread keep-main|adopt-sidecar (which Thread Primary shows afterwards)";
 /// `show` with a second id.
 pub const SHOW_USAGE: &str = concat!(
     "usage: ",
@@ -1182,10 +1182,10 @@ fn main_lines(v: &Value, o: &mut Out) -> Result<Exit, Raise> {
     let (id, cli) = (str_at(&m, "conversationId"), str_at(&m, "cli"));
     if is("none") {
         o.line(&format!(
-            "{ws} has no main chat pinned yet (it starts on the next message)."
+            "{ws} has no Primary yet (it starts on the next message)."
         ));
     } else if is("missing") {
-        o.stderr.push_str(&format!("{ws} main chat {id} ({cli}) CANNOT BE FOUND: no conversation on disk in any of its folders.\n"));
+        o.stderr.push_str(&format!("{ws} Primary {id} ({cli}) CANNOT BE FOUND: no conversation on disk in any of its folders.\n"));
         o.stderr.push_str(concat!(
             k2_client::product_name!(),
             " kept it pinned and did not start or switch to another chat.\n"
@@ -1200,12 +1200,12 @@ fn main_lines(v: &Value, o: &mut Out) -> Result<Exit, Raise> {
         return Ok(Exit::Error);
     } else if is("unstarted") {
         o.line(&format!(
-            "{ws} main chat {id} ({cli}): pre-allocated, no first turn yet."
+            "{ws} Primary {id} ({cli}): pre-allocated, no first turn yet."
         ));
     } else if is("custom") {
         o.line(&format!(
             concat!(
-                "{} main chat {} ({}): a custom preset; ",
+                "{} Primary {} ({}): a custom preset; ",
                 k2_client::product_name!(),
                 " cannot check it on disk."
             ),
@@ -1225,7 +1225,7 @@ fn main_lines(v: &Value, o: &mut Out) -> Result<Exit, Raise> {
                 ))
             }
         };
-        o.line(&format!("{ws} main chat {id} ({cli}){path}"));
+        o.line(&format!("{ws} Primary {id} ({cli}){path}"));
     }
     Ok(Exit::Ok)
 }

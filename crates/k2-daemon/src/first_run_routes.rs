@@ -1326,12 +1326,12 @@ pub fn handle_chief_of_staff_as(body: &[u8], caller: &crate::sidecar_routes::Cal
         Ok(k) => k,
         Err(r) => return r,
     };
-    let only = &format!(concat!("only {0}'s own pinned chat can hire the Chief of Staff (", cli_name!(), " setup chief-of-staff); ask {0} on its Thread"), AGENT);
+    let only = &format!(concat!("only {0}'s own Primary can hire the Chief of Staff (", cli_name!(), " setup chief-of-staff); ask {0} on its Thread"), AGENT);
     let kessel = match (caller, kessel) {
         (Caller::Agent(a), Some(kessel)) if a.project_id == kessel.workspace_id => {
             if a.map_key.as_deref() != Some(kessel.workspace_id.as_str()) || a.sandboxed {
                 return kessel_session_only(&format!(
-                    concat!("a sidecar can't hire the Chief of Staff: ask {0}'s pinned chat (", cli_name!(), " msg <{0}'s handle>) to run ", cli_name!(), " setup chief-of-staff"),
+                    concat!("a sidecar can't hire the Chief of Staff: ask {0}'s Primary (", cli_name!(), " msg <{0}'s handle>) to run ", cli_name!(), " setup chief-of-staff"),
                     AGENT
                 ));
             }

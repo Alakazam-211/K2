@@ -35,9 +35,9 @@ pub(crate) static SWITCH: ActionSpec = ActionSpec {
     proof: Proof::Click,
     expiry: Expiry::STANDARD,
     words: Words {
-        setting: "Pinned chat on {harness}",
-        what_changes: "Move {ws}'s pinned chat to {harness}",
-        consequences: concat!(product_name!(), " ends {ws}'s current pinned chat and starts a new {harness} chat with a summary of the recent conversation. The old chat stays in Chat history. Heartbeats, Threads and messages go to the new chat."),
+        setting: "Primary on {harness}",
+        what_changes: "Move {ws}'s Primary to {harness}",
+        consequences: concat!(product_name!(), " ends the current chat of {ws}'s Primary and starts a new {harness} chat with a summary of the recent conversation. The old chat stays in Chat history. Heartbeats, Threads and messages go to the new chat."),
         scope: "{ws}",
         duration: "once",
         retry: "",
@@ -115,7 +115,7 @@ fn apply(ctx: &Ctx, who: &Answerer, _confirm: Option<&str>) -> Applied {
     if v["alreadyOn"] == true {
         return Applied::Done { message: format!("It was already on {harness}.") };
     }
-    Applied::Done { message: format!("The pinned chat runs on {harness} now; the old chat is in Chat history.") }
+    Applied::Done { message: format!("Primary runs on {harness} now; the old chat is in Chat history.") }
 }
 
 pub(crate) fn actions() -> Vec<Registered> {

@@ -1391,7 +1391,7 @@ async fn in_process_tab_spawns_ask_the_one_runner_seam() {
     // The pinned chat's conversation (asleep): refused, nothing registered.
     let err = spawn_tab(&tab_a, &canonical_sid).expect_err("a tab may not resume the main chat");
     let sentence = crate::conversation_owner::spawn_refusal_in(&err).expect("the seam's refusal");
-    assert!(sentence.contains("the workspace's main chat"), "{err}");
+    assert!(sentence.contains("the workspace's Primary"), "{err}");
     assert!(crate::v2_session_map::lookup_by_agent_name(&tab_a).is_none());
     let mapped = crate::sidecar_routes::spawn_error(&err);
     assert_eq!((mapped.code, mapped.status), ("conversation_live", 409), "{}", mapped.hint);

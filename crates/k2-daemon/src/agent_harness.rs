@@ -82,7 +82,7 @@ pub(crate) struct Target {
 /// ([`crate::pinned_chat::run_swap`]), so every door refuses alike.
 pub(crate) fn not_pinnable(harness: &str) -> Option<&'static str> {
     (harness == "agy")
-        .then_some("Antigravity can't be a pinned chat yet: its folder-trust question could swallow the handover")
+        .then_some("Antigravity can't be a Primary yet: its folder-trust question could swallow the handover")
 }
 
 fn refused(status: &'static str, code: &str, hint: impl Into<String>) -> CliResponse {
@@ -102,9 +102,9 @@ fn handle_of(project_id: &str) -> String {
 pub(crate) fn needs_person(project_id: &str, harness: &str) -> CliResponse {
     let ws = handle_of(project_id);
     let hint = format!(
-        "Moving the pinned chat restarts your own session, so a person does it. Ask your person to run \
+        "Moving Primary restarts your own session, so a person does it. Ask your person to run \
          `{CLI_NAME} agent harness {ws} {harness}` from a terminal outside {PRODUCT_NAME}, or to pick \
-         \"Move pinned chat to {harness}\" in the pinned chat's menu. After the move you continue in a \
+         \"Move Primary to {harness}\" in Primary's menu. After the move you continue in a \
          new {harness} chat that starts with a summary of this one; this chat stays in Chat history."
     );
     CliResponse {
@@ -280,7 +280,7 @@ pub fn handle_as(body: &[u8], caller: &Caller, tab: Option<&crate::session_origi
             return refused(
                 "403 Forbidden",
                 "other_workspace",
-                concat!("an agent can't move another workspace's pinned chat; a person runs `", cli_name!(), " agent harness <workspace> <harness>` from a terminal outside ", product_name!()),
+                concat!("an agent can't move another workspace's Primary; a person runs `", cli_name!(), " agent harness <workspace> <harness>` from a terminal outside ", product_name!()),
             );
         }
         Caller::Login { username } => {
@@ -293,7 +293,7 @@ pub fn handle_as(body: &[u8], caller: &Caller, tab: Option<&crate::session_origi
                     return refused(
                         "403 Forbidden",
                         "admin_only",
-                        format!("moving a pinned chat needs the owner or an Admin login; you are signed in as {role}"),
+                        format!("moving a Primary needs the owner or an Admin login; you are signed in as {role}"),
                     );
                 }
             }
@@ -329,7 +329,7 @@ pub fn handle_as(body: &[u8], caller: &Caller, tab: Option<&crate::session_origi
     };
     if let Some(model) = model {
         if let Err(why) = k2_core::workspace::resume_chat::never_chatted_takes_model(&target.path, harness, model) {
-            return refused("400 Bad Request", "model_unsupported", format!("{why}. The pinned chat was not touched."));
+            return refused("400 Bad Request", "model_unsupported", format!("{why}. Primary was not touched."));
         }
     }
     let own_session = own_session_heartbeats(&target.id);

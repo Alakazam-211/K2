@@ -184,7 +184,7 @@ run k2 agent harness "$A" claude --dry-run --json
 [ "$(starts claude)" = "$claude_before" ] || fail "dry run spawned"
 run k2 agent harness "$A" claude
 [ "$rc" = 0 ] || fail "move back exit $rc: $out"
-has "$out" "pinned chat: grok -> claude"
+has "$out" "Primary: grok -> claude"
 has "$out" "Old chat:"
 wait_starts claude $((claude_before + 1))
 last_claude="$(awk 'BEGIN{RS="--\n"} {last=$0} END{print last}' "$SHIM_DIR/claude.argv")"

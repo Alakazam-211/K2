@@ -398,7 +398,9 @@ pub const SKILL_VERSION_ZEN: u32 = 50;
 /// `cards_general_off` answer to `k2 thread ask|secret` means write to the
 /// person in the Thread instead.
 /// Bumped to 71 (0.47.1): the Study topics list names sudo.
-pub const SKILL_VERSION_WORKSPACE: u32 = 71;
+/// Bumped to 72 (0.47.5): the canonical session is "Primary" (Sessions in
+/// the Thread S7b).
+pub const SKILL_VERSION_WORKSPACE: u32 = 72;
 
 /// The `k2-permissions` skill (permission cards, Beta; PRD rev 3.1 §11.4,
 /// vs-live C8): its own constant, so the k2-cli skill (`_WORKSPACE`) and
@@ -466,7 +468,9 @@ pub const SKILL_VERSION_WORKSPACE: u32 = 71;
 /// `compute.join.approve`) and "Unpairing or blocking a paired server"
 /// (`federation.peer-unpair`, `federation.peer-block`): both lanes wrote the
 /// study page only; the skill is the same text.
-pub const SKILL_VERSION_PERMISSIONS: u32 = 36;
+/// v37 = 0.47.5: the canonical session is "Primary" ("Let this agent refresh
+/// its Primary"; Sessions in the Thread S7b).
+pub const SKILL_VERSION_PERMISSIONS: u32 = 37;
 
 /// The `k2-admin-agent` skill (the K5 Admin Agent): its own constant, so no
 /// other skill moves when it changes. Written only for an admin agent while

@@ -147,7 +147,7 @@ impl MsgReason {
                 "Spawn failed. Verify the workspace's agent CLI (e.g. `claude`) is on PATH for the daemon."
             }
             Self::MainChatMissing => {
-                concat!("This workspace's main chat can't be found on disk, so ", product_name!(), " started nothing. A person chooses a chat with `", cli_name!(), " sessions main set <id>` (list them with `", cli_name!(), " sessions --past`) or from the chat's menu.")
+                concat!("This workspace's Primary can't be found on disk, so ", product_name!(), " started nothing. A person chooses a chat with `", cli_name!(), " sessions main set <id>` (list them with `", cli_name!(), " sessions --past`) or from the chat's menu.")
             }
             Self::PtyDied => {
                 "Target session crashed during delivery. Check `~/.k2/daemon.stderr.log`."

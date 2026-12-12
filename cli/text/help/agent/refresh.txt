@@ -1,12 +1,12 @@
-k2 agent refresh — start a new pinned chat that carries on from this one
+k2 agent refresh — start Primary afresh, carrying on from this chat
 
-For a long chat that has gone stale. K2 ends the current pinned chat, starts a
+For a long chat that has gone stale. K2 ends Primary's current chat, starts a
 new one on the same harness with the same launch options, and sends it a summary
 of the old chat and your note once it is ready.
 
   Stops:         the current chat, at once. It does not wait: anything running
                  in it stops. If that is you, so does this command.
-  Carries on:    the Thread, messages and heartbeats on the pinned chat, in the
+  Carries on:    the Thread, messages and heartbeats on Primary, in the
                  new chat. Sidecars keep running.
   Stays:         the old chat, in Chat history.
 
@@ -27,8 +27,8 @@ FLAGS
 WHO
   A person: the owner (the desktop app, or a terminal outside K2) or an Admin login,
   for any workspace. A K2 shell tab is refused: refresh from your own login.
-  An agent: its main session, for its own chat, with "Let this agent refresh its
-  pinned chat" on. Off, it gets exit 3, and with permission cards on the error ends with
+  An agent: its Primary, for its own chat, with "Let this agent refresh its
+  Primary" on. Off, it gets exit 3, and with permission cards on the error ends with
   the line to ask with: k2 permission request chat.refresh … --why "…". Save your
   work first: once you've asked, the chat can end at any moment. A sidecar can't
   refresh itself.
@@ -36,7 +36,7 @@ WHO
   agent manage agents" is on), with permission cards on. It gets exit 3 and the
   line to ask with: k2 permission request chat.refresh-other target=<workspace> …
   --why "…". A person allows it once. Anyone else: other_workspace (exit 3).
-  In the app: the pinned chat's menu → "Continue in a new chat…".
+  In the app: Primary's menu → "Continue in a new chat…".
 
 Full page: k2 study chat-refresh
 

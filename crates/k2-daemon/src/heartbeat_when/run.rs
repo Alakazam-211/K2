@@ -370,7 +370,7 @@ fn release_once(heartbeat_id: &str, force_now: bool) -> Release {
         if let Err(e) = checks::woke(&conn, heartbeat_id, &held, Utc::now()) {
             log_debug!("[heartbeat-when] woke {}: {e}", hb.name);
         }
-        let how = if hb.use_workspace_session { "pinned chat" } else { "its own session" };
+        let how = if hb.use_workspace_session { "Primary" } else { "its own session" };
         drop(conn);
         after_change(&path);
         return Release::Woke { how: how.into() };

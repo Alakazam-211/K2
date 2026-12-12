@@ -1,9 +1,9 @@
-Restart an agent's pinned chat session. The running CLI process is stopped
+Restart an agent's Primary. The running CLI process is stopped
 and started again on the SAME conversation (resume), so it re-reads its
 charter (AGENTS.md / CLAUDE.md) and workspace config (.mcp.json) without
 losing history. Use it after editing a charter or adding an MCP server.
 
-Only the pinned chat is restarted; sidecar tabs keep running. If the agent
+Only Primary is restarted; sidecar tabs keep running. If the agent
 has no live session, restart starts one.
 
 USAGE
@@ -15,7 +15,7 @@ USAGE
   old handle that was retired, it exits 4 and the error names each
   workspace's handle and path: use one of those.
 
-On a server that has never had a pinned chat, the first one waits for you to
+On a server that has never had a Primary, the first one waits for you to
 pick its LLM: restart then exits 1 (harness_choice_needed), lists the
 harnesses and starts nothing. Run it again with --harness.
 

@@ -674,6 +674,18 @@ html[data-style="terminal"] [contenteditable="true"]:not([data-zen-root] *):not(
 .k2-color-well::-webkit-color-swatch-wrapper { padding: 0; border-radius: inherit; }
 .k2-color-well::-webkit-color-swatch { border: none; border-radius: inherit; }
 .k2-color-well:focus-visible { outline: 2px solid var(--color-text-primary); outline-offset: 2px; }
+/* Terminal: a well with data-k2-chamfer takes the fields' cut. The swatch lies
+   over the well's own background, where the edge on the cut and the focus ring
+   are drawn, so it's cut to leave them showing: 1px at rest, 2px in focus. */
+html[data-style="terminal"] .k2-color-well[data-k2-chamfer]:not([data-zen-root] *, [data-k2-thread-zen] *)::-webkit-color-swatch {
+  --k2-well-in: calc(var(--k2-ch-w) - 1px);
+  --k2-well-cut: max(var(--k2-well-in), calc(var(--k2-ch-cut) + 1.4142 * var(--k2-ch-w) - 2px - var(--k2-well-in)));
+  clip-path: polygon(
+    var(--k2-well-cut) var(--k2-well-in), calc(100% - var(--k2-well-cut)) var(--k2-well-in),
+    calc(100% - var(--k2-well-in)) var(--k2-well-cut), calc(100% - var(--k2-well-in)) calc(100% - var(--k2-well-cut)),
+    calc(100% - var(--k2-well-cut)) calc(100% - var(--k2-well-in)), var(--k2-well-cut) calc(100% - var(--k2-well-in)),
+    var(--k2-well-in) calc(100% - var(--k2-well-cut)), var(--k2-well-in) var(--k2-well-cut));
+}
 
 /* Light Glass: a drawer's unpicked tabs (Files | Workspace, Chats | Agent)
    take the secondary text. The muted text was 4.45:1 on the tab's hover

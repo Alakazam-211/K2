@@ -6,7 +6,7 @@
 //   - a colour well (native `<input type="color">`) and a `#RRGGBB` field
 //     (validated, case-insensitive, saved lowercase). The well's colour
 //     fills the whole control in the field shape (`k2-color-well`): a pill
-//     in Glass, a square in Terminal, like the Themes accent well;
+//     in Glass, cut corners in Terminal;
 //   - the live preview is the parent's own chip (the modal header), via onView.
 //
 // For the owner token or an owner-linked login it is the owner's colour,
@@ -20,6 +20,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import type { ServerScope } from '@/kessel/server-scope'
 import { normalizeHexColor } from './PresenceChip'
 import { fetchPersonColor, setPersonColor, type PersonColorView } from './person-color-api'
+import { Input } from '@/components/ui'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { useTip } from '@/lib/tip'
 
@@ -140,15 +141,13 @@ export function PersonColorPicker({
     void save(hex)
   }
 
-  const field =
-    'h-6 px-2 text-xs font-mono bg-[var(--color-bg-surface)] border text-[var(--color-text-primary)] outline-none focus:border-[var(--color-accent)] disabled:opacity-50'
-
   return (
     <div data-testid="person-color-picker" className="flex flex-col gap-1 min-w-0">
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Your colour">
         <button
           type="button"
           data-testid="person-color-auto"
+          data-k2-chamfer="control"
           aria-pressed={auto}
           disabled={busy || locked}
           onClick={() => {
@@ -156,10 +155,10 @@ export function PersonColorPicker({
             void save(null)
           }}
           title={tip('Automatic: a colour from your name')}
-          className={`h-6 px-2 text-[11px] border cursor-pointer disabled:cursor-default disabled:opacity-50 rounded-[var(--radius-field)] ${
+          className={`k2-focus h-6 px-2 text-[11px] border cursor-pointer disabled:cursor-default disabled:opacity-50 rounded-[var(--radius-field)] ${
             auto
               ? 'border-[var(--color-text-primary)] text-[var(--color-text-primary)]'
-              : 'border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
+              : 'border-[var(--color-control-edge)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
           }`}
         >
           Automatic
@@ -167,13 +166,14 @@ export function PersonColorPicker({
         <input
           type="color"
           data-testid="person-color-well"
+          data-k2-chamfer="control"
           aria-label="Pick a colour"
           disabled={busy || locked}
           value={effective ?? '#000000'}
           onChange={(e) => onWell(e.target.value)}
-          className="k2-color-well h-6 w-8 p-0 flex-shrink-0 overflow-hidden border border-[var(--color-border)] bg-transparent cursor-pointer disabled:cursor-default disabled:opacity-50 rounded-[var(--radius-field)]"
+          className="k2-color-well h-6 w-8 p-0 flex-shrink-0 overflow-hidden border border-[var(--color-control-edge)] bg-transparent cursor-pointer disabled:cursor-default disabled:opacity-50 rounded-[var(--radius-field)]"
         />
-        <input
+        <Input
           type="text"
           data-testid="person-color-hex"
           aria-label="Hex colour"
@@ -193,7 +193,7 @@ export function PersonColorPicker({
               setHexText(null)
             }
           }}
-          className={`${field} w-24 ${typedValid ? 'border-[var(--color-border)]' : 'border-[var(--color-status-error-soft)]'}`}
+          className="h-6 w-24 !py-0 disabled:opacity-50"
         />
       </div>
       {!typedValid ? (

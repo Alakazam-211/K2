@@ -26,7 +26,7 @@
 // focus.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Button, DialogFrame, DialogScrim, Radio } from '@/components/ui'
+import { Button, DialogFrame, DialogScrim, Input, Radio } from '@/components/ui'
 import { daemonCliGet, daemonCliPost } from '@/lib/daemon-cli'
 import { primaryScope } from '@/kessel/server-scope'
 import { getWindowLabel } from '@/lib/window-chrome'
@@ -202,8 +202,8 @@ function CreateAdminForm({
     }
   }
 
-  const input =
-    'w-full px-2 py-1 text-xs bg-[var(--color-bg-surface)] border border-[var(--color-border)] text-[var(--color-text-primary)] outline-none focus:border-[var(--color-accent)] disabled:opacity-50'
+  // The shared field (its edge, hint and focus ring); this adds only layout.
+  const input = 'w-full disabled:opacity-50'
   const field = (label: string, el: React.ReactNode): React.JSX.Element => (
     <label className="flex items-center gap-3 py-1.5">
       <span className="w-28 flex-shrink-0 text-xs text-[var(--color-text-secondary)]">{label}</span>
@@ -222,8 +222,9 @@ function CreateAdminForm({
     >
       {field(
         'Username',
-        <input
+        <Input
           className={input}
+          autoFocus
           aria-label="Username"
           autoCapitalize="none"
           autoCorrect="off"
@@ -235,20 +236,20 @@ function CreateAdminForm({
       )}
       {field(
         'Password',
-        <input className={input} aria-label="Password" placeholder={onBack ? undefined : CREATE_PASSWORD_HINT} type="password" autoComplete="new-password" value={password} disabled={busy} onChange={(e) => setPassword(e.target.value)} />,
+        <Input className={input} aria-label="Password" placeholder={onBack ? undefined : CREATE_PASSWORD_HINT} type="password" autoComplete="new-password" value={password} disabled={busy} onChange={(e) => setPassword(e.target.value)} />,
       )}
       {field(
         'Repeat password',
-        <input className={input} aria-label="Repeat password" type="password" autoComplete="new-password" value={confirm} disabled={busy} onChange={(e) => setConfirm(e.target.value)} />,
+        <Input className={input} aria-label="Repeat password" type="password" autoComplete="new-password" value={confirm} disabled={busy} onChange={(e) => setConfirm(e.target.value)} />,
       )}
       {mismatch ? <p className="m-0 text-[11px] text-[var(--color-status-error-soft)]">The passwords don’t match.</p> : null}
       {field(
         'First name',
-        <input className={input} aria-label="First name" placeholder="Optional" maxLength={PERSON_NAME_MAX} value={firstName} disabled={busy} onChange={(e) => setFirstName(e.target.value)} />,
+        <Input className={input} aria-label="First name" placeholder="Optional" maxLength={PERSON_NAME_MAX} value={firstName} disabled={busy} onChange={(e) => setFirstName(e.target.value)} />,
       )}
       {field(
         'Last name',
-        <input className={input} aria-label="Last name" placeholder="Optional" maxLength={PERSON_NAME_MAX} value={lastName} disabled={busy} onChange={(e) => setLastName(e.target.value)} />,
+        <Input className={input} aria-label="Last name" placeholder="Optional" maxLength={PERSON_NAME_MAX} value={lastName} disabled={busy} onChange={(e) => setLastName(e.target.value)} />,
       )}
       <div className="flex items-center gap-3 py-1.5" data-testid="owner-account-create-color">
         <span className="w-28 flex-shrink-0 text-xs text-[var(--color-text-secondary)]">Colour</span>

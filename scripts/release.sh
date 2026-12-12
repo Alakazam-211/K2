@@ -3866,6 +3866,13 @@ _rt_step 10.65 "K2 update feed (k2-feed) and releases/latest"
 #   bash scripts/k2-feed.sh latest
 K2_FEED_FAILED=""
 K2_LATEST_FAILED=""
+# What Step 10.5 failed to sign (space-separated; empty when it all signed).
+# No feed moves to a release with an unsigned Linux file: k2-feed (here) and
+# dl.k5.dev (Step 10.8, write-once) would point installs at it for good.
+# A held run holds both anyway, and records the same names as not green.
+k2_step105_unsigned() {
+    printf '%s' "${DAEMON_SIGN_FAILED:+linux-daemons }${ROOT_HELPER_SIGN_FAILED:+root-helper }${K2_NODE_SIGN_FAILED:+k2-node }${APP_ENGINE_SIGN_FAILED:+app-engine }"
+}
 if k2dry_on; then
     echo ""
     echo "Step 10.65: [dry] K2's update feed: the manifests as written and the installer; nothing is uploaded..."
@@ -3903,6 +3910,9 @@ else
         else
             echo "  (k2-feed is K2's feed, not brand ${RELEASE_BRAND_ID}'s: nothing to hold)"
         fi
+    elif [ "$RELEASE_BRAND_ID" = k2 ] && [ -n "$(k2_step105_unsigned)" ]; then
+        K2_FEED_FAILED=1
+        echo "  ✗ k2-feed NOT moved: Step 10.5 did not sign $(k2_step105_unsigned)(above). Sign them (the commands in the summary), then: bash scripts/k2-feed.sh publish ${VERSION} --installer scripts/install-daemon.sh --provision scripts/provision-k2-server.sh" >&2
     elif ! bash "$PROJECT_DIR/scripts/k2-feed.sh" publish "${VERSION}" --repo "$RELEASE_REPO" --installer "$PROJECT_DIR/scripts/install-daemon.sh" --provision "$PROJECT_DIR/scripts/provision-k2-server.sh"; then
         K2_FEED_FAILED=1
         echo "  ✗ K2's feed NOT updated: 0.46.20 and later K2 installs don't see ${VERSION} — re-run: bash scripts/k2-feed.sh publish ${VERSION} --installer scripts/install-daemon.sh --provision scripts/provision-k2-server.sh" >&2
@@ -3967,8 +3977,19 @@ if [ "$RELEASE_BRAND_ID" = k5 ]; then
         # not a failure: release-complete.json (the partner train's trigger,
         # not a K5 download) is still written when all else is green.
         _k5_rc=0
-        bash "$PROJECT_DIR/scripts/k5-feed.sh" dl "${VERSION}" --repo "$RELEASE_REPO" || _k5_rc=$?
-        if [ "$_k5_rc" -eq 5 ]; then
+        if [ -n "$(k2_step105_unsigned)" ]; then
+            # Nothing goes to dl.k5.dev (write-once) or k5-feed with an
+            # unsigned Linux file: fail closed; the feeds move by hand once
+            # every file is signed.
+            _k5_rc=-1
+            K5_FEEDS_FAILED="dl.k5.dev + k5-feed not moved (Step 10.5 did not sign $(k2_step105_unsigned | sed 's/ $//'))"
+            echo "  ✗ dl.k5.dev and k5-feed NOT moved: Step 10.5 did not sign $(k2_step105_unsigned)(above). Sign them, then: bash scripts/k5-feed.sh dl ${VERSION} && bash scripts/k5-feed.sh github ${VERSION}" >&2
+        else
+            bash "$PROJECT_DIR/scripts/k5-feed.sh" dl "${VERSION}" --repo "$RELEASE_REPO" || _k5_rc=$?
+        fi
+        if [ "$_k5_rc" -eq -1 ]; then
+            :
+        elif [ "$_k5_rc" -eq 5 ]; then
             # Deferred legs (scripts/release-exceptions.tsv): the versioned
             # files are up, no pointer moved, so every K5 install keeps
             # reading the previous manifests (an Intel K5 would show an

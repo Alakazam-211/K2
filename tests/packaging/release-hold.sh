@@ -234,12 +234,13 @@ run_release() {
             ASSETS=("$DIST_DIR/${P}_${VERSION}_aarch64.dmg" "$DIST_DIR/${P}_${VERSION}_aarch64.dmg.sig2" "$DIST_DIR/$P.app.tar.gz"
                 "$LATEST_JSON" "$DIST_DIR/daemon-latest.json" "$DIST_DIR/${P}_${VERSION}_amd64.deb" "$DIST_DIR/SHA256SUMS-linux-x86_64.txt")
             NOTES_SRC=/dev/null
-            VERIFY_FAILED="" WIN_PATCH_FAILED="" U2_VERIFY_FAILED="" DAEMON_SIGN_FAILED="" ROOT_HELPER_SIGN_FAILED=""
+            VERIFY_FAILED="" WIN_PATCH_FAILED="" U2_VERIFY_FAILED="" DAEMON_SIGN_FAILED="${T_DAEMON_SIGN_FAILED:-}" ROOT_HELPER_SIGN_FAILED="${T_HELPER_SIGN_FAILED:-}"
             K2_NODE_SIGN_FAILED="" APP_ENGINE_SIGN_FAILED="" LINUX_SUMS_FAILED="" ARCH_PKG_FAILED=""
             ARCH_PKG_PENDING="${T_ARCH_PENDING:-}" K5_FEEDS_FAILED="" K5_FEEDS_HELD="" K5_FEEDS_DEFERRED=""
             for f in "$@"; do source "$f"; done
             echo "VERIFY_BASE $VERIFY_BASE"
             echo "NOT_GREEN [$(k2_release_not_green)]"
+            echo "K5_FEEDS_FAILED [${K5_FEEDS_FAILED}] K2_FEED_FAILED [${K2_FEED_FAILED}]"
             echo "RECORD_FAILED [${K2RH_RECORD_FAILED}]"
             if k2rh_on; then k2rh_summary; fi' \
         _ "$tmp/step86.sh" "$tmp/step9.sh" "$tmp/step10base.sh" "$tmp/step1065.sh" "$tmp/step108.sh" "$tmp/step109.sh") \
@@ -295,6 +296,17 @@ rc="$(run_release k5live k5 "$V5")"
 check '[ "$rc" = 0 ] && called k5live "publish-web $V5 --skip-if-no-creds out=default" && called k5live "k5-feed dl $V5" && called k5live "k5-feed github $V5" && called k5live "k5-feed complete $V5 --commit"' \
     "unheld, Steps 8.6 and 10.8 publish (R2, dl, github, complete)" "rc=$rc $(cat "$tmp/calls-k5live")"
 check '[ ! -e "$tmp/audit-k5live/$V5/hold" ] && ! has k5live "HELD"' "unheld: no record, no held summary"
+
+echo "== Step 10.5 failed: no feed moves to an unsigned Linux file (S2) =="
+rc="$(run_release k5uns k5 "$V5" T_HELPER_SIGN_FAILED=1)"
+check '[ "$rc" = 0 ] && ! grep -qE "^k5-feed (dl|github|complete)" "$tmp/calls-k5uns" && has k5uns "dl.k5.dev and k5-feed NOT moved: Step 10.5 did not sign root-helper" && has k5uns "K5_FEEDS_FAILED [dl.k5.dev + k5-feed not moved (Step 10.5 did not sign root-helper), release-complete.json held]"' \
+    "brand k5, unheld, the root helper not signed: no dl.k5.dev upload, no k5-feed, no release-complete.json; the run fails (K5_FEEDS_FAILED)" "rc=$rc $(grep -E "^k5-feed" "$tmp/calls-k5uns"; tail -8 "$tmp/out-k5uns")"
+rc="$(run_release k2uns k2 "$V2" T_DAEMON_SIGN_FAILED=1)"
+check '[ "$rc" = 0 ] && ! grep -q "^k2-feed publish" "$tmp/calls-k2uns" && grep -q "^k2-feed latest" "$tmp/calls-k2uns" && has k2uns "k2-feed NOT moved: Step 10.5 did not sign linux-daemons" && has k2uns "K2_FEED_FAILED [1]"' \
+    "brand k2, unheld, the Linux daemons not signed: k2-feed not moved (the releases/latest check still reads), K2_FEED_FAILED" "rc=$rc $(grep -E "^k2-feed" "$tmp/calls-k2uns"; tail -8 "$tmp/out-k2uns")"
+rc="$(run_release k5unsh k5 "$V5" T_HELPER_SIGN_FAILED=1 K2_RELEASE_HOLD=1)"
+check '[ "$rc" = 0 ] && [ -z "$(publishing "$tmp/calls-k5unsh")" ] && [ "$(hj "$tmp/audit-k5unsh/$V5/hold" not_green)" = root-helper ]' \
+    "held: still nothing published, and root-helper is recorded not green (promote refuses it)" "rc=$rc $(publishing "$tmp/calls-k5unsh")"
 
 echo "== promote the held K5 release =="
 rc="$(promote k5 "$V5" p1 --dry-run)"

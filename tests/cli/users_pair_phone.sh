@@ -18,9 +18,22 @@ if [ "${BUILD_DAEMON:-0}" = "1" ]; then
     (cd "$PROJECT_ROOT" && cargo build -p k2-daemon)
 fi
 
+# The agent's CLI for section 2's passport: a stand-in that keeps its
+# environment in a file and waits.
+SHIM_DIR="$(mktemp -d -t k2-pair-shim-XXXXXX)"
+cat >"$SHIM_DIR/claude" <<EOF
+#!/bin/sh
+case "\$1" in --version|-v|version) echo "0.0.0-shim"; exit 0 ;; esac
+env >"$SHIM_DIR/claude.env"
+exec cat
+EOF
+chmod +x "$SHIM_DIR/claude"
+export K2_TEST_AGENT_SHIM_DIR="$SHIM_DIR"
+
 # shellcheck source=_sandbox_daemon.sh
 source "$SCRIPT_DIR/_sandbox_daemon.sh"
 sandbox_daemon_start
+trap '_sandbox_daemon_cleanup; rm -rf "$SHIM_DIR"' EXIT
 
 fail=0
 pass() { echo "  PASS: $1"; }
@@ -39,14 +52,40 @@ set -e
 contains "the hint says how to link a login" "Your account" "$out"
 contains "the code is named" "owner_login_not_linked" "$out"
 
-# 2. 0.46.20: the owner token can't pair someone else's login: refused,
-#    exit 3, and the hint says the person pairs from their own sign-in.
+# 2. 0.47.0 (as in 0.46.19): the owner token pairs a phone for any login
+#    it names.
 set +e
 out="$(k2 users pair-phone --user mobile 2>&1)"; rc=$?
 set -e
-[ "$rc" = 3 ] && pass "the owner token naming another login exits 3" || bad "owner token --user exit $rc: $out"
-contains "the refusal is named" "own_sign_in_required" "$out"
-contains "the hint says it can't be requested" "It can't be requested." "$out"
+[ "$rc" = 0 ] && pass "the owner token pairs a phone for a login it names" || bad "owner token --user exit $rc: $out"
+contains "the code is for that login" "Pairing code for mobile: K2P-" "$out"
+
+#    An agent's passport can't, for the same login on the same server:
+#    refused, exit 3, no code.
+AGENT_WS="$SANDBOX_HOME/work/pair-agent"
+mkdir -p "$SANDBOX_HOME/work"
+k2 agent hire "$AGENT_WS" --name "Pairing agent" --json >"$SANDBOX_HOME/hire.json" 2>&1 || bad "hire the agent: $(cat "$SANDBOX_HOME/hire.json")"
+k2 agent restart "$AGENT_WS" --harness claude --json >"$SANDBOX_HOME/restart.json" 2>&1 || bad "start the agent: $(cat "$SANDBOX_HOME/restart.json")"
+for _ in $(seq 1 100); do grep -q '_HOOK_TOKEN=' "$SHIM_DIR/claude.env" 2>/dev/null && break; sleep 0.1; done
+passport="$(sed -n 's/^K[25]_HOOK_TOKEN=//p' "$SHIM_DIR/claude.env" | head -1)"
+session_id="$(sed -n 's/^K[25]_SESSION_ID=//p' "$SHIM_DIR/claude.env" | head -1)"
+if [ -z "$passport" ] || [ -z "$session_id" ]; then echo "FAIL: the agent's session has no passport" >&2; exit 1; fi
+as_agent() {
+    env -i HOME="$SANDBOX_HOME" PATH="$PATH" K2_HOST=127.0.0.1 K2_PORT="$K2SO_PORT" K2_HOOK_TOKEN="$passport" \
+        K2_SESSION_ID="$session_id" K2_HOOK_SOCK="$SHIM_DIR/not-a-socket.sock" K2_PROJECT_PATH="$AGENT_WS" "$K2" "$@"
+}
+set +e
+out="$(as_agent whoami 2>&1)"; rc=$?
+set -e
+[ "$rc" = 0 ] && pass "the passport is live (whoami)" || bad "whoami with the passport exit $rc: $out"
+for words in "--user mobile" ""; do
+    set +e
+    # shellcheck disable=SC2086 # words, split on purpose
+    out="$(as_agent users pair-phone $words 2>&1)"; rc=$?
+    set -e
+    [ "$rc" = 3 ] && pass "an agent's passport can't pair a phone ($words): exit 3" || bad "agent pair-phone $words exit $rc: $out"
+    if grep -q 'K2P-' <<<"$out"; then bad "an agent got a pairing code: $out"; else pass "no code for the agent ($words)"; fi
+done
 
 #    The login pairs itself from its own sign-in (its password typed
 #    again), on the daemon route the Companion and the CLI use.
@@ -54,6 +93,12 @@ session="$(curl -sS -X POST "http://127.0.0.1:${K2SO_PORT}/cli/auth/login" -H 'C
     --data-raw '{"username":"mobile","password":"password123"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')"
 json="$(curl -sS -X POST "http://127.0.0.1:${K2SO_PORT}/cli/auth/device/pair-code" -H 'Content-Type: application/json' \
     -H "Authorization: Bearer ${session}" --data-raw '{"password":"password123"}')"
+#    A login still pairs only itself: naming anyone else's is refused.
+printf 'password123\n' | k2 users add other --role member --password-stdin --keep-password >/dev/null
+out="$(curl -sS -X POST "http://127.0.0.1:${K2SO_PORT}/cli/auth/device/pair-code" -H 'Content-Type: application/json' \
+    -H "Authorization: Bearer ${session}" --data-raw '{"user":"other","password":"password123"}')"
+contains "a login naming someone else's is refused" "own_sign_in_required" "$out"
+contains "that refusal says it can't be requested" "It can't be requested." "$out"
 code="$(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["ok"] is True and d["user"]=="mobile", d; print(d["code"])' "$json")"
 
 # 3. Redeem it like the phone would, then list and unpair.

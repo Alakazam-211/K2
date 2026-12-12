@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.3.4: pairs with k2-mpc-cad v0.6.1 and kit v0.28.0
+
+Pairs with CAD v0.6.1 and kit v0.28.0; locks only; behaviour unchanged. It builds with
+**`k2-mpc-cad` v0.6.1** (the drawing model and the DXF reader) and **`k2-mpc-base` v0.28.0**, both
+checked out beside this repo; `Cargo.lock` names them. The library's code is unchanged from
+v0.3.3. The drawing-model calls this pack makes are the same in CAD v0.6.1, whose one change is
+the finds' next-page call handed to the kit.
+
+- `Cargo.lock`: k2-mpc-base 0.28.0, k2-mpc-cad-model and k2-mpc-dxf 0.6.1 in place of 0.6.0, and
+  the crate version 0.3.4; nothing else moves.
+
 ## v0.3.3: pairs with k2-mpc-cad v0.6.0 and kit v0.27.0
 
 Pairs with CAD v0.6.0 and kit v0.27.0; locks only; behaviour unchanged. It builds with

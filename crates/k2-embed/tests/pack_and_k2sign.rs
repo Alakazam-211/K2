@@ -38,8 +38,9 @@ fn make_seg(
     sects: &[(&str, u64, u64, u32)],
 ) -> Vec<u8> {
     let mut c = vec![0u8; SEGMENT_COMMAND_64_SIZE + sects.len() * SECTION_64_SIZE];
+    let clen = c.len() as u32;
     put_u32(&mut c, 0, LC_SEGMENT_64);
-    put_u32(&mut c, 4, c.len() as u32);
+    put_u32(&mut c, 4, clen);
     c[8..24].copy_from_slice(&fixed16(name));
     put_u64(&mut c, 24, vmaddr);
     put_u64(&mut c, 32, vmsize);
@@ -92,7 +93,7 @@ fn build_fixture_macho(cputype: u32, cpusubtype: u32, tag: u8) -> Vec<u8> {
     sig[0..4].copy_from_slice(&0xFADE_0CC0u32.to_be_bytes());
     le.extend_from_slice(&sig);
 
-    let le_vmsize = ((le.len() as u64 + page - 1) / page) * page;
+    let le_vmsize = (le.len() as u64).div_ceil(page) * page;
     let mut cmds = vec![
         make_seg("__PAGEZERO", 0, 0x1_0000_0000, 0, 0, 0, &[]),
         make_seg(
@@ -193,7 +194,7 @@ fn simulate_adhoc_codesign(macho: &mut Vec<u8>, page: u64) {
 
     let old_fsize = u64::from_le_bytes(macho[le_off + 48..le_off + 56].try_into().unwrap());
     let new_fsize = old_fsize + sig_datasize as u64;
-    let new_vmsize = ((new_fsize + page - 1) / page) * page;
+    let new_vmsize = new_fsize.div_ceil(page) * page;
     put_u64(macho, le_off + 32, new_vmsize);
     put_u64(macho, le_off + 48, new_fsize);
 

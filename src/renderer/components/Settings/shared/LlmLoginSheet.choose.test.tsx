@@ -416,3 +416,22 @@ describe('tools Kessel can’t run on', () => {
     expect(screen.getByTestId('kessel-offer')).toBeTruthy()
   })
 })
+
+describe('Make an agent with Gemini, on a server with no Node.js', () => {
+  it('says Gemini needs Node.js first and where to get it, and makes nothing', async () => {
+    h.daemonCliPost.mockImplementation(async (route: string) => {
+      if (route === 'agents/ensure-cli') throw new Error('installer exited 127: sh: 1: npm: not found')
+      throw new Error(`unexpected POST ${route}`)
+    })
+    list = async () => ({ ...LIST, tools: LIST.tools.map((t) => (t.tool === 'gemini' ? { ...t, activeId: 'g1', accounts: [{ id: 'g1', kind: 'api_key', state: 'signed_in' }] } : t)) })
+    await open()
+    fireEvent.click(screen.getByTestId('llm-provider-gemini').querySelector('input')!)
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('llm-make-agent'))
+    })
+    const note = screen.getByTestId('dialog-error').textContent
+    expect(note).toBe('Gemini needs Node.js first.Install it from nodejs.org, then try again.')
+    expect(onClose).not.toHaveBeenCalled()
+    expect(useAgentTemplatesStore.getState().createOpen).toBe(false)
+  })
+})

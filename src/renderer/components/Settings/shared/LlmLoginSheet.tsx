@@ -62,7 +62,7 @@ import { useSettingsStore } from '@/stores/settings'
 import { KesselOffer } from '@/components/KesselSheet/KesselOffer'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { aiToolLabel, ANTIGRAVITY, kesselCantRunText, kesselRunsOn } from '@/lib/ai-tools'
-import { ensureOneCli, installingCliLabel, isInstallableCli } from '@/lib/ensure-cli'
+import { ensureOneCli, installingCliLabel, isInstallableCli, NeedsNodeError } from '@/lib/ensure-cli'
 import { openCreateAgentSheetWithTool } from '@/stores/agent-templates'
 
 export type LoginSheetStart =
@@ -251,7 +251,7 @@ export function LlmLoginSheet({
   const [pollError, setPollError] = useState<string | null>(null)
   const [keyDone, setKeyDone] = useState<{ label: string; tail: string | null; inUse: boolean } | null>(null)
   /** "Make an agent with …": the tool's own CLI is being installed, or that failed. */
-  const [making, setMaking] = useState<null | 'busy' | { failed: string }>(null)
+  const [making, setMaking] = useState<null | 'busy' | { failed: string; node?: string }>(null)
   const [paste, setPaste] = useState('')
   const [showTerminal, setShowTerminal] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -465,7 +465,7 @@ export function LlmLoginSheet({
       try {
         await ensureOneCli(scope, p.tool)
       } catch (e) {
-        setMaking({ failed: errorText(e) })
+        setMaking(e instanceof NeedsNodeError ? { failed: e.message, node: e.next } : { failed: errorText(e) })
         return
       }
     }
@@ -483,7 +483,11 @@ export function LlmLoginSheet({
     ) : null
   const makingFailed =
     otherAgents && making && making !== 'busy' ? (
-      <FailedNote {...CHOOSE_TOOL_COPY.installFailed(otherAgents.display)} detail={making.failed} />
+      making.node ? (
+        <FailedNote what={making.failed} next={making.node} detail={null} />
+      ) : (
+        <FailedNote {...CHOOSE_TOOL_COPY.installFailed(otherAgents.display)} detail={making.failed} />
+      )
     ) : null
   /** A token for such a tool was saved before: no need to paste another. */
   const savedAlready =

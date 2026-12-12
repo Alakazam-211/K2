@@ -60,6 +60,38 @@ export interface EnsureCliResult {
   installed: boolean
 }
 
+/** A shell's "command not found" exit code. */
+const NOT_FOUND_EXIT = 127
+
+/** What to say when `program`'s npm installer couldn't run npm: Node.js is
+ *  missing on the server. */
+export function needsNodeText(program: InstallableCli): { what: string; next: string } {
+  return { what: `${CLI_INSTALL_LABELS[program]} needs Node.js first.`, next: 'Install it from nodejs.org, then try again.' }
+}
+
+/** The installer's exit code in the daemon's refusal (`installer exited N`,
+ *  ensure_cli's own form), or null. */
+function installerExit(err: unknown): number | null {
+  const m = /^installer exited (\d+)\b/.exec(err instanceof Error ? err.message : String(err))
+  return m ? Number(m[1]) : null
+}
+
+/** `program`'s installer is npm and the shell couldn't find npm. */
+export function installNeedsNode(program: InstallableCli, err: unknown): boolean {
+  return CLI_INSTALL_COMMANDS[program].startsWith('npm ') && installerExit(err) === NOT_FOUND_EXIT
+}
+
+/** Thrown by {@link ensureOneCli} when Node.js is missing: its words. */
+export class NeedsNodeError extends Error {
+  readonly next: string
+  constructor(program: InstallableCli) {
+    const t = needsNodeText(program)
+    super(t.what)
+    this.name = 'NeedsNodeError'
+    this.next = t.next
+  }
+}
+
 /** In-flight ensures by `<scope id>|<program>`: one per server and CLI. */
 const inflight = new Map<string, Promise<EnsureCliResult>>()
 
@@ -104,6 +136,11 @@ async function runEnsure(scope: ServerScope, program: InstallableCli): Promise<E
     return { ok: true, installed: result.installed }
   } catch (err) {
     clearTimeout(timer)
+    if (installNeedsNode(program, err)) {
+      const node = new NeedsNodeError(program)
+      useToastStore.getState().addToast(`${node.message} ${node.next}`, 'error')
+      throw node
+    }
     const message = err instanceof Error && err.message ? err.message : 'CLI install failed'
     useToastStore.getState().addToast(message, 'error')
     throw err instanceof Error && err.message ? err : new Error(message)

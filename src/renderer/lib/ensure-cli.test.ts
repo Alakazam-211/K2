@@ -8,6 +8,9 @@ import {
   ensureOneCli,
   installableCliProgram,
   installingCliLabel,
+  installNeedsNode,
+  NeedsNodeError,
+  needsNodeText,
   resetEnsureCliForTests,
   useCliInstallStore,
 } from '@/lib/ensure-cli'
@@ -101,5 +104,33 @@ describe('ensureOneCli notice', () => {
       'grok installed but not on PATH',
     )
     expect(useCliInstallStore.getState().installing).toBeNull()
+  })
+})
+
+describe('an npm installer with no npm', () => {
+  const refused = (code: number): Error => new Error(`installer exited ${code}: sh: 1: npm: not found`)
+
+  it('is told by the installer and its exit code, never by the shell’s words', () => {
+    expect(installNeedsNode('gemini', refused(127))).toBe(true)
+    // Another exit code, or an installer that isn't npm: not this.
+    expect(installNeedsNode('gemini', refused(1))).toBe(false)
+    expect(installNeedsNode('claude', refused(127))).toBe(false)
+    expect(installNeedsNode('gemini', new Error('installer timed out after 180s'))).toBe(false)
+    expect(installNeedsNode('gemini', new Error('npm: command not found'))).toBe(false)
+  })
+
+  it('says Gemini needs Node.js and where to get it; other failures stay as they were', async () => {
+    const post = vi.spyOn(daemonCli, 'daemonCliPost').mockRejectedValueOnce(refused(127))
+    const err = await ensureOneCli(primaryScope(), 'gemini').catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(NeedsNodeError)
+    expect((err as NeedsNodeError).message).toBe('Gemini needs Node.js first.')
+    expect((err as NeedsNodeError).next).toBe('Install it from nodejs.org, then try again.')
+    expect(useToastStore.getState().toasts.map((t) => t.message)).toEqual(['Gemini needs Node.js first. Install it from nodejs.org, then try again.'])
+    expect(needsNodeText('gemini').what).toBe('Gemini needs Node.js first.')
+    useToastStore.setState({ toasts: [] })
+    post.mockRejectedValueOnce(refused(6))
+    const other = await ensureOneCli(primaryScope(), 'gemini').catch((e: unknown) => e)
+    expect(other).not.toBeInstanceOf(NeedsNodeError)
+    expect(useToastStore.getState().toasts.map((t) => t.message)).toEqual(['installer exited 6: sh: 1: npm: not found'])
   })
 })

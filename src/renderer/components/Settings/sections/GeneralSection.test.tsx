@@ -27,6 +27,11 @@ vi.mock('@tauri-apps/api/core', () => ({
     }
     if (cmd === 'daemon_status') return tauri.daemon
     if (cmd === 'daemon_restart') return null
+    if (cmd === 'probe_install_update') return { kind: 'dmg', version: null, has_update: false, download_url: null, can_install: false }
+    // Rust's answer when no update is published (K5 before its rollout:
+    // its feed and the GitHub fallback both 404) is the same `null` as
+    // nothing newer (src-tauri/src/commands/updater.rs FallbackFeed).
+    if (cmd === 'app_update_check') return null
     return null
   }),
 }))
@@ -56,6 +61,9 @@ import { UPDATE_LABELS } from './update-host'
 import { useConfirmDialogStore } from '@/stores/confirm-dialog'
 import { useToastStore } from '@/stores/toast'
 import { useConnectHostStore, type ConnectHost } from '@/stores/connect-host'
+
+/** The store's real check (one test below swaps in a stub). */
+const realCheckForUpdate = useUpdateStore.getState().checkForUpdate
 
 const confirm = vi.fn(async () => true)
 const reset = vi.fn(async () => {})
@@ -320,6 +328,25 @@ describe('Settings → General', () => {
       fireEvent.click(within(row('general.app-version')).getByRole('button', { name: 'Check for updates' }))
     })
     await waitFor(() => expect(screen.getByTestId('app-version-label').textContent).toContain('Up to date. Checked just now.'))
+  })
+
+  // K5 0.47.4 showed "couldn't finish the update" when no update was
+  // published yet. Rust answers that as no update (null), and the row
+  // shows the up-to-date state with the version, never the red box.
+  it('a check whose answer is no update shows up to date with the version, no error box', async () => {
+    useUpdateStore.setState({ checkForUpdate: realCheckForUpdate })
+    render(<GeneralSection />)
+    await waitFor(() => expect(row('general.app-version').textContent).toContain('Version 0.46.11.'))
+    await act(async () => {
+      fireEvent.click(within(row('general.app-version')).getByRole('button', { name: 'Check for updates' }))
+    })
+    await waitFor(() => expect(screen.getByTestId('app-version-label').textContent).toContain('Up to date. Checked just now.'))
+    expect(tauri.calls).toContain('app_update_check')
+    expect(useUpdateStore.getState().status).toBe('idle')
+    expect(useUpdateStore.getState().error).toBeNull()
+    expect(within(row('general.app-version')).queryByRole('alert')).toBeNull()
+    expect(row('general.app-version').textContent).not.toContain("couldn't finish the update")
+    expect(useToastStore.getState().toasts.map((t) => t.message)).toContain('K2 is up to date')
   })
 
   it('the tabs show keyboard focus in the theme\'s shape', () => {

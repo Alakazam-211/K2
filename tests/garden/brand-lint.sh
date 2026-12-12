@@ -645,13 +645,28 @@ PY
 ok
 # Ours keep their own: brand/k2's site is its box zone, and that is ours.
 lint "$HERE/brand/k2"; [ "$rc" = 0 ] || die "brand/k2: $out"; ok
-k2key="$(sed -n 's/.*role = "primary", key_id = "\([0-9A-F]*\)", pubkey = "\([^"]*\)".*/\1 \2/p' "$HERE/brand/k2/brand.toml")"
-[ -n "$k2key" ] || die "brand/k2 has no primary update key line"
-brand n-key q8 q8 "Initech Hub"
-set_field "$T/n-key/brand.toml" update keys "[{ role = \"primary\", key_id = \"${k2key%% *}\", pubkey = \"${k2key#* }\" }]"
-lint "$T/n-key"
-[ "$rc" = 1 ] && [[ "$out" == *"field update.keys: ours: holds the default brand's own update key ${k2key%% *}: a brand that isn't ours sets its own"* ]] \
-    || die "a brand that carries our update key: $out"; ok
+# Each of brand/k2's update keys, alone in a brand that isn't ours: every
+# primary (one per signing machine) and the backup, so a key added to
+# brand/k2 later is checked too.
+python3 -c '
+import sys, tomllib
+for k in tomllib.load(open(sys.argv[1], "rb"))["update"]["keys"]:
+    print(k["role"], k["key_id"], k["pubkey"])
+' "$HERE/brand/k2/brand.toml" > "$T/k2keys" || die "brand/k2's [update] keys don't read"
+for role in primary backup; do
+    grep -q "^$role " "$T/k2keys" || die "brand/k2 has no $role update key"
+done
+n=0
+while read -r role id pubkey; do
+    n=$((n + 1))
+    brand "n-key$n" q8 q8 "Initech Hub"
+    # As its primary: the list must start with one.
+    set_field "$T/n-key$n/brand.toml" update keys "[{ role = \"primary\", key_id = \"$id\", pubkey = \"$pubkey\" }]"
+    lint "$T/n-key$n"
+    [ "$rc" = 1 ] && [[ "$out" == *"field update.keys: ours: holds the default brand's own update key $id: a brand that isn't ours sets its own"* ]] \
+        || die "a brand that carries our $role update key $id: $out"; ok
+done < "$T/k2keys"
+[ "$n" = "$(grep -c 'role = "' "$HERE/brand/k2/brand.toml")" ] || die "checked $n of brand/k2's update keys"; ok
 # The phone app and Postal may be ours, written on purpose.
 brand n-phone q8 q8 "Initech Hub"
 for k in bundle_id team_id push_topic; do set_field "$T/n-phone/brand.toml" phone "$k" "$(k2val "phone.$k")"; done

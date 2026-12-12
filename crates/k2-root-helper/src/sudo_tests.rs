@@ -713,12 +713,15 @@ fn status_also_reads_what_sudo_itself_says_as_root() {
 }
 
 #[test]
-fn version_announces_exec_and_login_at_protocol_25() {
+fn version_announces_exec_and_login_from_protocol_25() {
     let t = box_root();
     let v = json(&t.call(&["helper", "version"]));
-    assert_eq!(v["protocol"], 25);
+    // exec and login came in 25; the walls' record mode (26) is on top.
+    assert_eq!(v["protocol"], 26);
+    assert_eq!(k2_root_proto::version::EXEC_MIN_PROTOCOL, 25);
+    assert_eq!(k2_root_proto::version::LOGIN_MIN_PROTOCOL, 25);
     assert_eq!(v["namespaces"]["exec"], true, "{v}");
     assert_eq!(v["namespaces"]["login"], true, "{v}");
     assert_eq!(v["namespaces"][rx::EXEC_CWD_FEATURE], true, "exec run compares the checked folder: {v}");
-    assert!(crate::BUILD_MARKER.contains(" proto=25 "), "{}", crate::BUILD_MARKER);
+    assert!(crate::BUILD_MARKER.contains(" proto=26 "), "{}", crate::BUILD_MARKER);
 }

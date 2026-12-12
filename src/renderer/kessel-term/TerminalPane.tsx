@@ -181,7 +181,17 @@ import {
   buildCopyText,
   copySelectionText,
   modelRowAt,
+  wholeBufferText,
 } from './copyText'
+import {
+  isTerminalMenuGesture,
+  isTerminalMenuTarget,
+  terminalMenuItems,
+  TERMINAL_MENU_COPY,
+  TERMINAL_MENU_PASTE,
+  TERMINAL_MENU_SELECT_ALL,
+} from './terminalContextMenu'
+import { useContextMenuStore } from '@/stores/context-menu'
 import { shouldApplyOsc52Frame } from './oscClipboard'
 import { pickSeamColor } from './seamColor'
 import { computeScaleLayout } from './scaleLayout'
@@ -484,6 +494,13 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
   // model itself lives outside React (per-mousemove updates).
   const webglSelectionRef = useRef<SelectionRange | null>(null)
   const [selectionVersion, setSelectionVersion] = useState(0)
+  // DOM strip: the menu's Select All selected the strip's rows natively
+  // and means the whole buffer (scrollback included), which the strip
+  // only shows part of. Copy reads the whole buffer while this is set;
+  // a press in the pane or a selection that collapses or leaves the pane
+  // clears it.
+  const domSelectAllRef = useRef(false)
+  const stripRef = useRef<HTMLDivElement>(null)
 
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' })
   const terminalLive = phase.kind === 'ready' || phase.kind === 'connecting'
@@ -3992,6 +4009,13 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
     }
 
     const onDown = (ev: MouseEvent): void => {
+      // A right-click (or macOS ⌃-click) opens the terminal's menu even
+      // while the app reports the mouse, as iTerm and Terminal do: it is
+      // never forwarded (terminalContextMenu.ts).
+      if (isTerminalMenuGesture(ev, isMacPlatform())) {
+        gestureForwardedRef.current = false
+        return
+      }
       const snap = snapshotRef.current
       const route = mouseRoute(
         { mouseReport: snap?.mouseReport, sgrMouse: snap?.sgrMouse },
@@ -4175,6 +4199,8 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
 
     const onMouseDown = (ev: MouseEvent): void => {
       if (ev.button !== 0) return
+      // macOS ⌃-click opens the menu: it keeps the selection to copy.
+      if (isTerminalMenuGesture(ev, isMacPlatform())) return
       // Mouse-report gating: a plain gesture belongs to the TUI (the
       // SGR forwarding effect owns it); shift/option-drag keeps K2's
       // canvas selection per the universal override convention. Same
@@ -4389,7 +4415,7 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
     if (hoveredLink) setHoveredLink(null)
   }, [hoveredLink])
 
-  const handleMouseDown = useCallback(() => {
+  const handleMouseDown = useCallback((e: React.MouseEvent) => {
     // Resurface-steal fix: a mousedown ON the pane is a deliberate
     // interaction — stamp the claim window BEFORE the browser's
     // focus-on-mousedown → onFocus → shadow.focus() → isFocused chain
@@ -4398,6 +4424,11 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
     lastClaimInteractionRef.current = performance.now()
     mouseDownLinkRef.current = hoveredLink?.link ?? null
     mouseDownInPaneRef.current = true
+    // A right-click opens the terminal menu (Copy works in view mode
+    // too), so it is not a pencil-required interaction.
+    if (isTerminalMenuGesture(e, isMacPlatform())) return
+    // A new press drops a Select All (the selection it makes is gone).
+    domSelectAllRef.current = false
     // Scrollbar mousedown stopPropagates; a click on the grid while
     // the eyeball is on is a pencil-required interaction.
     noteViewerBlocked()
@@ -4509,6 +4540,8 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
     if (!container || !container.contains(range.commonAncestorContainer)) {
       return null
     }
+    // The menu's Select All: the strip's rows stand for the whole buffer.
+    if (domSelectAllRef.current) return wholeBufferText(snap)
     const startDiv = rowDivFor(range.startContainer)
     const endDiv = rowDivFor(range.endContainer)
     if (!startDiv || !endDiv) return null
@@ -4530,15 +4563,95 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
     e.clipboardData.setData('text/plain', text)
   }, [selectionCopyText])
 
-  // Windows Ctrl+Shift+C: the same text, written to the OS clipboard
-  // (no copy event fires for this chord).
-  copySelectionRef.current = () => {
-    const text = selectionCopyText()
-    if (!text) return false
+  // Windows Ctrl+Shift+C and the right-click menu's Copy: the same text,
+  // written to the OS clipboard (no copy event fires for either).
+  const writeClipboardText = (text: string): void => {
     tauriClipboardWriteText(text)
       .catch(() => navigator.clipboard.writeText(text))
       .catch((err) => console.warn('[kessel-term] clipboard write failed:', err))
+  }
+  copySelectionRef.current = () => {
+    const text = selectionCopyText()
+    if (!text) return false
+    writeClipboardText(text)
     return true
+  }
+
+  // A Select All drops once its selection collapses or leaves the pane.
+  useEffect(() => {
+    const onSelectionChange = (): void => {
+      if (!domSelectAllRef.current) return
+      const sel = window.getSelection()
+      const container = containerRef.current
+      if (
+        !sel ||
+        sel.isCollapsed ||
+        sel.rangeCount === 0 ||
+        !container ||
+        !container.contains(sel.getRangeAt(0).commonAncestorContainer)
+      ) {
+        domSelectAllRef.current = false
+      }
+    }
+    document.addEventListener('selectionchange', onSelectionChange)
+    return () => document.removeEventListener('selectionchange', onSelectionChange)
+  }, [])
+
+  // The menu's Select All: the whole buffer. The painter takes it as its
+  // selection model; the DOM strip selects its rows natively (what shows)
+  // and Copy reads the whole buffer (domSelectAllRef).
+  const selectAll = (): void => {
+    const snap = snapshotRef.current
+    if (!snap) return
+    if (useWebgl) {
+      const total = snap.scrollback.length + snap.grid.length
+      if (total === 0) return
+      webglSelectionRef.current = { startAbs: 0, startCol: 0, endAbs: total - 1, endCol: snap.cols }
+      setSelectionVersion((v) => v + 1)
+      return
+    }
+    const strip = stripRef.current
+    const sel = window.getSelection()
+    if (!strip || !sel) return
+    // Focus the pane itself, not its hidden input, so the selection holds
+    // as it does after a drag (the flag keeps onFocus from handing focus
+    // to the hidden input), then select.
+    mouseDownInPaneRef.current = true
+    containerRef.current?.focus({ preventScroll: true })
+    mouseDownInPaneRef.current = false
+    sel.selectAllChildren(strip)
+    domSelectAllRef.current = true
+  }
+
+  // ── Right-click menu (terminalContextMenu.ts) ──────────────────
+  // Copy writes the text the keyboard copy builds, taken when the menu
+  // opens; Paste is the keyboard paste path (pasteClipboardRef →
+  // pasteText → sendInput). A pane that may not type shows Paste off.
+  const handleContextMenu = (e: React.MouseEvent): void => {
+    if (!isTerminalMenuTarget(e.target, shadowInputRef.current)) return
+    e.preventDefault()
+    e.stopPropagation()
+    const copyText = selectionCopyText()
+    const canPaste = !readOnlyRoom && !viewerModeActive() && !readOnlyHint
+    const rect = containerRef.current?.getBoundingClientRect()
+    void useContextMenuStore
+      .getState()
+      .show(
+        e.clientX,
+        e.clientY,
+        terminalMenuItems({ canCopy: Boolean(copyText), canPaste }),
+        rect ? { bounds: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, inset: 4 } } : undefined,
+      )
+      .then((picked) => {
+        if (picked === TERMINAL_MENU_COPY && copyText) {
+          writeClipboardText(copyText)
+        } else if (picked === TERMINAL_MENU_PASTE && canPaste) {
+          pasteClipboardRef.current()
+          shadowInputRef.current?.focus({ preventScroll: true })
+        } else if (picked === TERMINAL_MENU_SELECT_ALL) {
+          selectAll()
+        }
+      })
   }
 
   // ── Drag + drop of files (from Finder or K2 files tab) ──────
@@ -5397,6 +5510,7 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
         }
       }}
       onClick={handleClick}
+      onContextMenu={handleContextMenu}
       onCopy={handleCopy}
       onKeyDown={(e) => {
         // Windows Ctrl+Shift+C / V while a DOM selection holds focus on
@@ -5492,6 +5606,7 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
           ) : null
         ) : (
         <div
+          ref={stripRef}
           style={{
             transform: `translateY(${stripLayout.translateY}px)`,
             willChange: 'transform',

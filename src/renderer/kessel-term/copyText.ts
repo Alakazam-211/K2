@@ -106,3 +106,12 @@ export function copySelectionText(
   const end = colToTextEnd(modelRowAt(snap, sel.endAbs), sel.endCol)
   return buildCopyText(snap, sel.startAbs, start, sel.endAbs, end)
 }
+
+/** The whole buffer (scrollback, then the screen) as copy puts it on the
+ *  clipboard: the terminal menu's Select All. The blank rows below the
+ *  last line of output are left off. */
+export function wholeBufferText(snap: CopyGrid): string {
+  const total = snap.scrollback.length + snap.grid.length
+  if (total === 0) return ''
+  return buildCopyText(snap, 0, 0, total - 1, Number.MAX_SAFE_INTEGER).replace(/\n+$/, '')
+}

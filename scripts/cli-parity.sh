@@ -30,8 +30,8 @@
 # the gate too, with its FAIL lines: a broken product and a stale test look
 # the same here, and until 2026-12-12 neither made this red. The exceptions
 # are the tests in NEEDS_A_TOOL, by name, and only while both runs say the
-# thing is missing. One that fails on bash only is listed and does not fail
-# the gate (it points at a flaky test).
+# thing is missing. One that fails on bash only fails the gate too: the
+# shell CLI is what most people still run.
 #
 # Named expected differences: where the binary answers otherwise than the
 # bash on purpose, by a PRD ruling. They are not skips: before any test
@@ -96,8 +96,10 @@
 # --shard I/N runs every Nth test starting at the Ith (1-based), so the
 # list can be split across jobs. Names after `--` run only those tests.
 #
-# Exit 0 when nothing fails on the binary only or on both, 1 when something
-# does or a named difference no longer holds, 2 on a usage or setup error.
+# Exit 0 when every selected test passes on both CLIs (or is let off by
+# name in NEEDS_A_TOOL) and every named difference holds; 1 otherwise, with
+# every broken difference and every failing test listed first (none stops
+# the run); 2 on a usage or setup error.
 
 set -euo pipefail
 
@@ -2394,6 +2396,7 @@ s.serve_forever()
     return 1
 }
 
+BROKEN_DIFFS=()
 for entry in "${EXPECTED_DIFFS[@]}"; do
     IFS='|' read -r d_name d_prd d_what <<<"$entry"
     d_rc=0; why="$("check_${d_name//-/_}")" || d_rc=$?
@@ -2407,7 +2410,7 @@ for entry in "${EXPECTED_DIFFS[@]}"; do
         *)
             echo "cli-parity: FAIL: the named difference $d_name (PRD $d_prd) no longer holds: $d_what" >&2
             printf '%s\n' "$why" | sed 's/^/    /' >&2
-            exit 1
+            BROKEN_DIFFS+=("$d_name")
             ;;
     esac
 done
@@ -2426,8 +2429,8 @@ for t in "${TESTS[@]}"; do
         echo "    ── tail of its output on the binary ──"
         tail -25 "$WORK/out/$t.binary" | sed 's/^/    | /'
     elif [ "$rr" = 0 ]; then
-        BASH_ONLY+=("$t"); echo "  fails bash  $t (bash $rb, binary 0, ${took}s)"
-        tail -3 "$WORK/out/$t.bash" | sed 's/^/    bash | /'
+        BASH_ONLY+=("$t"); echo "  FAIL bash   $t (bash $rb, binary 0, ${took}s)"
+        fail_lines "$WORK/out/$t.bash" | sed 's/^/    bash | /'
     elif why="$(needs_a_tool "$t")"; then
         NEED_TOOL+=("$t"); echo "  not run     $t: needs $why"
     else
@@ -2444,7 +2447,13 @@ echo ""
 [ ${#NEED_TOOL[@]} -eq 0 ] || echo "not run here, each needs something named above: ${NEED_TOOL[*]}"
 [ ${#BASH_ONLY[@]} -eq 0 ] || echo "fail on bash only: ${BASH_ONLY[*]}"
 echo "cli-parity: ${#BOTH[@]} passed on both, ${#BINARY_ONLY[@]} fail on the binary only, ${#FAIL_BOTH[@]} fail on both, ${#BASH_ONLY[@]} fail on bash only, ${#NEED_TOOL[@]} not run ($skipped_bash_only bash-only skipped; shard $SHARD/$SHARDS)"
+if [ ${#BROKEN_DIFFS[@]} -gt 0 ]; then
+    echo "${#BROKEN_DIFFS[@]} named differences no longer hold: ${BROKEN_DIFFS[*]}"
+fi
 if [ ${#FAIL_BOTH[@]} -gt 0 ]; then
     echo "${#FAIL_BOTH[@]} scripts fail on both: look at them: ${FAIL_BOTH[*]}"
 fi
-[ ${#BINARY_ONLY[@]} -eq 0 ] && [ ${#FAIL_BOTH[@]} -eq 0 ]
+if [ ${#BASH_ONLY[@]} -gt 0 ]; then
+    echo "${#BASH_ONLY[@]} scripts fail on bash only: look at them: ${BASH_ONLY[*]}"
+fi
+[ ${#BROKEN_DIFFS[@]} -eq 0 ] && [ ${#BINARY_ONLY[@]} -eq 0 ] && [ ${#FAIL_BOTH[@]} -eq 0 ] && [ ${#BASH_ONLY[@]} -eq 0 ]

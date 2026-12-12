@@ -1914,6 +1914,44 @@ k2_gates_bg_kill() {
     K2_GATES_BG_PID=""
 }
 
+# ── Web SPA pre-build during Step 4/7 Apple notary waits (Rank #7) ──
+# Runs `publish-web-bundles.sh <ver> --build-only` strictly between Step 2
+# (finished) and Step 7.2 (joined before Intel `tauri build` starts) so
+# vite:build:web NEVER races with tauri build's brand.generated.ts /
+# hosts.generated.ts writes. Step 8.6 reuses the prepared output.
+K2_WEB_PREBUILD_PID=""
+K2_WEB_PREBUILD_LOG=""
+k2_web_prebuild_start() {
+    [ "${K2_WEB_PREBUILD_EARLY:-1}" = "1" ] || return 0
+    k2dry_on && return 0
+    k2rl_skip_web && return 0
+    K2_WEB_PREBUILD_LOG="$PROJECT_DIR/target/release/web-prebuild.log"
+    mkdir -p "$(dirname "$K2_WEB_PREBUILD_LOG")"
+    "$PROJECT_DIR/scripts/publish-web-bundles.sh" "$VERSION" --build-only \
+        >"$K2_WEB_PREBUILD_LOG" 2>&1 </dev/null &
+    K2_WEB_PREBUILD_PID=$!
+    echo "  Web SPA pre-build started in background (pid ${K2_WEB_PREBUILD_PID}; overlapped with Step 4/7 Apple notary waits)."
+}
+
+k2_web_prebuild_wait() {
+    [ -n "${K2_WEB_PREBUILD_PID:-}" ] || return 0
+    local rc=0
+    wait "$K2_WEB_PREBUILD_PID" 2>/dev/null || rc=$?
+    K2_WEB_PREBUILD_PID=""
+    if [ "$rc" -eq 0 ]; then
+        echo "  Web SPA pre-build finished (Step 8.6 will reuse it)."
+    else
+        echo "  WARNING: background web SPA pre-build exited rc=$rc (log: ${K2_WEB_PREBUILD_LOG}); Step 8.6 will retry." >&2
+    fi
+}
+
+k2_web_prebuild_kill() {
+    [ -n "${K2_WEB_PREBUILD_PID:-}" ] || return 0
+    k2_kill_tree "$K2_WEB_PREBUILD_PID"
+    wait "$K2_WEB_PREBUILD_PID" 2>/dev/null || true
+    K2_WEB_PREBUILD_PID=""
+}
+
 # EXIT trap: stop shadow jobs nobody will read, a background standalone
 # daemon build nobody will collect (Step 3.6), and drop the release lock.
 # (The name is left over from the pre-tag Arch gate.)
@@ -1922,6 +1960,7 @@ k2_arch_gate_on_exit() {
     k2_standalone_macos_daemon_kill || true
     k2_windows_bg_kill || true
     k2_step105_kill || true
+    k2_web_prebuild_kill || true
     k2_intel_compute_cancel || true
     if k2_compute_on; then
         k2cr_cancel_open || true
@@ -2600,6 +2639,9 @@ k2rn_check_app "$K2RN_APP" || exit 1
 ditto -c -k --keepParent "$K2RN_APP" "/tmp/${K2RN_NOTARY_ZIP}"
 NOTARY_AUTH=()
 while IFS= read -r arg; do NOTARY_AUTH+=("$arg"); done < <(notary_auth_args)
+# Rank #7: overlap Web SPA vite:build:web with Step 4/7 Apple notary waits
+# (Step 2 is done; joined strictly before Step 7.2 Intel tauri build starts).
+k2_web_prebuild_start
 _rt_start 4:app-notarize "Apple notarization of the app (submit + wait)"
 xcrun notarytool submit "/tmp/${K2RN_NOTARY_ZIP}" \
     "${NOTARY_AUTH[@]}" --wait
@@ -2762,6 +2804,9 @@ _rt_end 7:dmg-staple
 echo "  DMG notarized and stapled."
 fi
 k2_standalone_poll_started || exit 1
+# Rank #7: join background Web SPA pre-build strictly BEFORE Step 7.2 Intel
+# tauri build starts (so neither mutates brand.generated.ts concurrently).
+k2_web_prebuild_wait
 
 # ── Step 7.2: the Intel Mac's app (0.47.0) ──
 # Rosson 12-03: a separate x86_64 app beside the Apple silicon one, never a

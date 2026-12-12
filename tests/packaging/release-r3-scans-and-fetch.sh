@@ -354,6 +354,82 @@ for s in sign-root-helper.sh sign-k2-node.sh sign-app-engine.sh; do
     fi
 done
 
+# ── 5: Rank #7 Web SPA pre-build overlap wiring & lifecycle ────────────
+echo "== Rank #7 Web SPA pre-build during Step 4/7 Apple notary waits =="
+python3 -I - "$ROOT/scripts/release.sh" <<'PY' && pass "release.sh runs k2_web_prebuild_start after Step 2 and joins k2_web_prebuild_wait strictly before Step 7.2 (and kills in EXIT trap)" || fail "Rank #7 wiring"
+import re, sys
+s = open(sys.argv[1]).read()
+step2 = s.index('k2_build_mac_binaries "target/release/bundle/macos/${K2RN_APP}"')
+start = s.index('\nk2_web_prebuild_start\n')
+app_notary = s.index('xcrun notarytool submit "/tmp/${K2RN_NOTARY_ZIP}"')
+wait_web = s.index('\nk2_web_prebuild_wait\n')
+step72 = s.index('# ── Step 7.2: the Intel Mac')
+assert step2 < start < app_notary < wait_web < step72, (step2, start, app_notary, wait_web, step72)
+assert re.search(r'^k2_arch_gate_on_exit\(\) \{.*?k2_web_prebuild_kill \|\| true.*?k2_release_restore_leftovers', s, re.M | re.S)
+PY
+
+# Behavioral test of k2_web_prebuild_start / wait / kill extracted from release.sh.
+awk '/^# ── Web SPA pre-build/{on=1} /^# EXIT trap:/{if (on) exit} on{print}' "$ROOT/scripts/release.sh" > "$work/web-prebuild.sh"
+mkdir -p "$work/wp/scripts" "$work/wp/target/release"
+cat > "$work/wp/scripts/publish-web-bundles.sh" <<'EOF'
+#!/usr/bin/env bash
+echo "publish-web $*" >> "$WP_LOG"
+sleep "${WP_SLEEP:-0}"
+exit "${WP_RC:-0}"
+EOF
+chmod +x "$work/wp/scripts/publish-web-bundles.sh"
+
+run_wp() {
+    local code="$1"; shift
+    (
+        set -euo pipefail
+        export PROJECT_DIR="$work/wp" VERSION="0.47.6" WP_LOG="$work/wp.log"
+        : > "$WP_LOG"
+        if [ $# -gt 0 ]; then export "$@"; fi
+        k2dry_on() { [ "${TEST_DRY:-0}" = 1 ]; }
+        k2rl_skip_web() { [ "${TEST_SKIP:-0}" = 1 ]; }
+        k2_kill_tree() { kill "$1" 2>/dev/null || true; }
+        # shellcheck disable=SC1090
+        source "$work/web-prebuild.sh"
+        eval "$code"
+    )
+}
+
+if out="$(run_wp 'k2_web_prebuild_start; k2_web_prebuild_wait' 2>&1)" \
+    && grep -qx 'publish-web 0.47.6 --build-only' "$work/wp.log" \
+    && grep -q 'Web SPA pre-build finished' <<<"$out"; then
+    pass "k2_web_prebuild_start/wait runs publish-web-bundles.sh --build-only (no upload)"
+else
+    fail "web prebuild happy path" "$out; log=$(cat "$work/wp.log")"
+fi
+
+if out="$(run_wp 'k2_web_prebuild_start; k2_web_prebuild_wait' TEST_DRY=1 2>&1)" \
+    && [ ! -s "$work/wp.log" ]; then
+    pass "k2_web_prebuild_start skips under --dry-run"
+else
+    fail "web prebuild dry-run" "$out; log=$(cat "$work/wp.log")"
+fi
+
+if out="$(run_wp 'k2_web_prebuild_start; k2_web_prebuild_wait' TEST_SKIP=1 2>&1)" \
+    && [ ! -s "$work/wp.log" ]; then
+    pass "k2_web_prebuild_start skips when k2rl_skip_web is true"
+else
+    fail "web prebuild skip-web" "$out; log=$(cat "$work/wp.log")"
+fi
+
+if out="$(run_wp 'k2_web_prebuild_start; k2_web_prebuild_wait' WP_RC=1 2>&1)" \
+    && grep -q 'WARNING: background web SPA pre-build exited rc=1' <<<"$out"; then
+    pass "failed background web prebuild warns and lets Step 8.6 retry/gate"
+else
+    fail "web prebuild failure warning" "$out"
+fi
+
+if out="$(run_wp 'k2_web_prebuild_start; pid="$K2_WEB_PREBUILD_PID"; k2_web_prebuild_kill; ! kill -0 "$pid" 2>/dev/null' WP_SLEEP=30 2>&1)"; then
+    pass "k2_web_prebuild_kill stops an in-flight pre-build on abort"
+else
+    fail "web prebuild kill" "$out"
+fi
+
 echo ""
 echo "release-r3-scans-and-fetch: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

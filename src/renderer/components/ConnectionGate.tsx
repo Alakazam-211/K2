@@ -93,7 +93,7 @@ import {
 import { setConnectedAirgap } from '@/lib/airgap'
 import { RemoteSignIn } from './RemoteSignIn'
 import { StatusPill } from './StatusPill'
-import { Button } from '@/components/ui'
+import { Button, Spinner } from '@/components/ui'
 import { AppErrorBoundary } from './AppErrorBoundary'
 import GateChrome from './TopBar/GateChrome'
 import { noteServerVersion, primaryScope } from '@/kessel/server-scope'
@@ -1915,6 +1915,10 @@ function ConnectingOverlay({
     shouldShowReloadButton({ migrating, attempts, importFailed }) ||
     (localBusy && attempts >= 4)
 
+  // Something moves while K2 is still working on it, so a wait never looks
+  // stuck; nothing moves once it has given up (the words say what to do).
+  const waiting = !importFailed && updateCopy?.forceReload !== true
+
   return (
     <div
       data-gate-connecting=""
@@ -1943,6 +1947,7 @@ function ConnectingOverlay({
           fontFamily: 'var(--font-ui)',
         }}
       >
+      {waiting && <Spinner className="h-4 w-4" />}
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5rem' }}>
         <div style={{ fontSize: '1rem', fontWeight: 500 }}>{heading}</div>
         {subline !== null && (

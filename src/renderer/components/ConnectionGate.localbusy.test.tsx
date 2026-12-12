@@ -221,6 +221,8 @@ describe('a slow local first connect (a reload while the server is busy)', () =>
     )
     expect(screen.queryByText('Applying updates…')).toBeNull()
     expect(h.app.mounts).toBe(0)
+    // guard: something moves while it waits (the shared spinner, still under reduced motion).
+    expect(document.querySelector('[data-gate-connecting] [data-k2-spinner]')?.classList.contains('motion-safe:animate-spin')).toBe(true)
 
     h.localBoot = 'ok'
     await waitFor(() => expect(h.app.mounts).toBe(1), { timeout: 8_000 })

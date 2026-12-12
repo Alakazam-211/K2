@@ -103,7 +103,7 @@ export const THREAD_STARTING_WAIT_MS = 90_000
 // ── The lead agent's empty Thread, before its first message ─────────────
 
 /** What the lead agent is for. */
-export const LEAD_EMPTY_WHAT = `${LEAD_AGENT_NAME} runs ${PRODUCT_NAME} for you: setup, settings and hiring your agents.`
+export const LEAD_EMPTY_WHAT = `${LEAD_AGENT_NAME} runs ${PRODUCT_NAME} for you: its setup, its settings and your agents.`
 
 /** Only while its hello is really on the way. */
 export const LEAD_EMPTY_HELLO = 'It says hello here in a moment. You can also write first.'
@@ -112,7 +112,7 @@ export const LEAD_EMPTY_HELLO = 'It says hello here in a moment. You can also wr
  *  something the lead agent does. */
 export const LEAD_EMPTY_EXAMPLES = [
   'What can you do for me?',
-  'Hire an agent to look after my website.',
+  'Help me set up an agent for my website.',
   'Which settings should I check first?',
 ] as const
 

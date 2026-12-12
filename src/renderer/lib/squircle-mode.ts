@@ -58,7 +58,7 @@ export const SQUIRCLE_REQUIRES = `(${SQUIRCLE_NATIVE_CONDITION}) or (${SQUIRCLE_
 /** The one switch for matched corners: true draws them in WebKit. While false, the Corner shape row
  *  shows only where corner-shape works natively, and <html> never gets
  *  data-squircle-ready, which every matched-corner rule needs. */
-export const SQUIRCLE_FALLBACK_READY = false
+export const SQUIRCLE_FALLBACK_READY = true
 
 /** The choice and option that draw plain circular corners. */
 export const CORNER_SHAPE_CHOICE_ID = 'corner-shape'

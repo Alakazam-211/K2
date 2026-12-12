@@ -92,6 +92,9 @@ jobs:
       - name: Windows release build with a stub box (refusals, gate, smoke, exit codes)
         run: bash tests/packaging/windows-nsis-build-flow.sh
 
+      - name: The Windows setup added after a release (one approval, held, never Latest)
+        run: bash tests/packaging/windows-sign-after-release.sh
+
       # release.sh K2_LINUX_BUILDS=shadow: submit, receipt checks, fetch,
       # byte checks and the shadow report, with stub k2/gh (no nodes).
       - name: Linux builds on K2 Compute (stubbed)

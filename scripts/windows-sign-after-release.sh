@@ -12,6 +12,8 @@
 # asks for exactly that, for the two Windows asset names only, through the
 # same approval app (Touch ID or the login password). The macOS and Linux
 # files were signed under the first session and are not touched.
+# When release.sh ran with Windows on and its build failed, its session (12 h)
+# already names the setup: this script uses it and asks nothing.
 #
 # Where: z3mbpZ, in the owner's GUI session (the approval sheet), from the
 # main checkout, after scripts/windows-nsis-build.sh <version> brought the
@@ -111,9 +113,9 @@ if grep -qx "$WIN_ASSET" <<<"$ASSETS"; then
     say "${TAG} already has these exact setup bytes (a re-run); not uploading them again"
 fi
 
-# ── One approval for the two Windows names (a RE-APPROVAL of the base) ──
+# ── The approval: the release's own when it covers Windows, else one for the two
+# Windows names (a RE-APPROVAL of the base) ──
 WIN_NAMES=(setup.exe "$WIN_ASSET")
-names_sorted="$(printf '%s\n' "${WIN_NAMES[@]}" | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
 st="$(k2u_k2sign status "$VERSION")" || die "k2sign status failed (above)"
 [ "$(printf '%s' "$st" | k2sa_status_field approval)" = on ] || die "the signer's approval policy is off; use release.sh's rules, not this script"
 # With Authenticode on, the setup's update signatures must cover what the signer itself
@@ -132,10 +134,22 @@ fi
 sbase="$(printf '%s' "$st" | k2sa_status_field session.base_commit)"
 [ -n "$sbase" ] || die "${VERSION} has no signing session; it wasn't released through k2sign"
 [ "$sbase" = "$BASE" ] || die "${VERSION}'s session is for base ${sbase:0:12}, ${TAG}^ is ${BASE:0:12}"
-if [ "$(printf '%s' "$st" | k2sa_status_field session.assets)" = "$names_sorted" ] \
-    && [ "$(printf '%s' "$st" | k2sa_status_field session.windows)" = true ] \
-    && [ "$(printf '%s' "$st" | k2sa_status_field session.valid)" = true ]; then
-    say "using the Windows session already approved for ${VERSION} (a re-run)"
+# The session in force covers the setup when it's valid, says Windows, and lists both
+# names: the Windows-only one below (a re-run), or release.sh's own (Windows on, but its
+# build failed or came late). Then nothing new is asked. Re-approving release.sh's session
+# would also shrink its asset list to these two names, and a K2_RELEASE_RESUME run that
+# still has the Linux files to sign would stop there.
+session_covers_setup() {
+    local n list
+    [ "$(printf '%s' "$st" | k2sa_status_field session.windows)" = true ] \
+        && [ "$(printf '%s' "$st" | k2sa_status_field session.valid)" = true ] || return 1
+    list=" $(printf '%s' "$st" | k2sa_status_field session.assets) "
+    for n in "${WIN_NAMES[@]}"; do
+        case "$list" in *" $n "*) ;; *) return 1 ;; esac
+    done
+}
+if session_covers_setup; then
+    say "using the session already approved for ${VERSION}: it covers the Windows setup"
 elif [ -n "$(printf '%s' "$st" | k2sa_status_field approvers.sa1)" ]; then
     # The phone approves releases (prd-signed-approvals-v1): ask it (and the
     # Mac too when the signer's policy still takes it); the first wins.
@@ -194,8 +208,17 @@ if gh release view "$TAG" --repo "$RELEASE_REPO" --json body --jq .body > "$note
                 printf -- '- %s\n' "${KNOWN_ISSUES[@]}"
             fi
         } >> "$notes"
-        gh release edit "$TAG" --repo "$RELEASE_REPO" --notes-file "$notes" \
-            || say "WARNING: could not add the Windows (Beta) note to ${TAG}'s notes"
+        # Never moves GitHub's Latest: a held release and a K5 one aren't Latest, and the
+        # installs that read releases/latest must not land here. Not knowing which one is
+        # Latest, leave the notes alone.
+        if latest_tag="$(gh api "repos/$RELEASE_REPO/releases/latest" --jq .tag_name)"; then
+            latest_flag=()
+            [ "$latest_tag" = "$TAG" ] || latest_flag=(--latest=false)
+            gh release edit "$TAG" --repo "$RELEASE_REPO" --notes-file "$notes" ${latest_flag[@]+"${latest_flag[@]}"} \
+                || say "WARNING: could not add the Windows (Beta) note to ${TAG}'s notes"
+        else
+            say "WARNING: can't tell which release is GitHub's Latest, so ${TAG}'s notes were not edited: add the Windows (Beta) note by hand"
+        fi
     fi
 else
     say "WARNING: could not read ${TAG}'s notes to add the Windows (Beta) note"
@@ -235,3 +258,7 @@ curl -fsSL "https://github.com/${RELEASE_REPO}/releases/download/${TAG}/${WIN_AS
 [ "$(shasum -a 256 "$check/$WIN_ASSET" | awk '{print $1}')" = "$HAVE" ] || die "the published $WIN_ASSET differs from the signed bytes"
 rm -rf "$check"
 say "OK: ${TAG} has the Windows (Beta) setup, signed for the updater"
+# A held release (K2_RELEASE_HOLD=1): promote refuses assets its record doesn't have.
+if [ -f "${K2_RELEASE_AUDIT_DIR:-$HOME/k2-release-audit}/${VERSION}/hold/hold.json" ]; then
+    say "${VERSION} is held: record the new files before promoting it: bash scripts/release-promote.sh ${VERSION} --record"
+fi

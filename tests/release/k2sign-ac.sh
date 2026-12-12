@@ -46,8 +46,8 @@ mk "$tmp/worker.exe" x64 --salt export
 mk "$tmp/worker-x86.exe" x86 --salt export
 sum() { shasum -a 256 "$1" | awk '{print $1}'; }
 
-echo "== Authenticode off (the shipped policy) =="
-grep -q '^ac.enabled = off$' "$REPO/scripts/k2sign/policy" && pass "the reviewed policy ships with Authenticode off" || fail "ac.enabled in scripts/k2sign/policy" "$(grep '^ac.enabled' "$REPO/scripts/k2sign/policy")"
+echo "== Authenticode off (the fixture's policy; the shipped one has it on) =="
+grep -q '^ac.enabled = on$' "$REPO/scripts/k2sign/policy" && pass "the reviewed policy ships with Authenticode on" || fail "ac.enabled in scripts/k2sign/policy" "$(grep '^ac.enabled' "$REPO/scripts/k2sign/policy")"
 check_in "the ac verb refuses while it's off" "$tmp/gui.exe" 3 "Authenticode is off in the signer's policy (ac.enabled)" "$K" ac gui "$V"
 check "ac-selfcheck refuses while it's off" 3 "Authenticode is off in the signer's policy (ac.enabled)" "$K" ac-selfcheck
 "$K" challenge 0.46.60 "$B1" "${MAC_ASSETS[@]}" setup.exe K2_0.46.60_x64-setup.exe --windows > "$tmp/off.json"

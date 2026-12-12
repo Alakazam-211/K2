@@ -44,6 +44,10 @@ TREE="$tmp/tree"
 TROOT="$tmp/root"
 mkdir -p "$TREE/scripts" "$TREE/crates/k2-release-keys/src" "$TROOT" "$tmp/keys" "$tmp/home"
 cp -R "$REPO/scripts/k2sign" "$TREE/scripts/"
+# The shipped policy has Windows code signing on (0.47.5). These tests have no Azure and
+# no JRE, so the fixture's copy turns it off; k2sign-ac.sh turns it on with its own tools.
+grep -q '^ac\.enabled = on$' "$TREE/scripts/k2sign/policy" || { echo "FAIL: no 'ac.enabled = on' in scripts/k2sign/policy" >&2; exit 1; }
+sed -i '' 's/^ac\.enabled = on$/ac.enabled = off/' "$TREE/scripts/k2sign/policy"
 mkdir -p "$TREE/scripts/lib"
 # sign-updater.sh sources its sibling k2-signer.sh (the client path's door),
 # so the tree carries it too.

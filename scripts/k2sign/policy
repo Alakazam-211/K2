@@ -154,9 +154,12 @@ compute_dual_names_aarch64 = k2-root-helper-linux-aarch64 k2-node-linux-aarch64 
 compute_receipt_max_hours = 24
 
 # ── Windows Authenticode (prd-windows-authenticode-and-omarchy-listing-v1) ──
-# Off until Azure Artifact Signing is validated and a real signed build is proven.
-# With it off the `ac` verb refuses and Windows releases stay the unsigned Alpha.
-ac.enabled = off
+# On from 0.47.5: a release that builds Windows signs its files through Azure Artifact
+# Signing, and stops before it builds anything when ac-selfcheck fails (release.sh Step
+# 1.55). Installed with it on, the signer needs this Mac's Azure certificate on the app
+# registration (sitting.sh ac-key, then ac). Off: the `ac` verb and ac-selfcheck refuse,
+# and Windows releases go out unsigned.
+ac.enabled = on
 # THE publisher: the one place this name lives. It must be exactly the validated
 # legal name on the certificate (CN and O are set by Microsoft). The signer, the
 # release gate, the box smoke and the release notes all read this line. Confirm the
@@ -171,7 +174,7 @@ ac.issuer_prefix = Microsoft ID Verified
 # directory (the tenant id below). The client is the
 # app registration k5-release-signer (made 2026-12-05), holding only "Artifact Signing
 # Certificate Profile Signer" on k5-public: no client secret, no other role.
-# ac.enabled stays off until each Mac's ac-selfcheck has passed.
+# A Mac releases Windows only once its own ac-selfcheck passes (it needs ac.enabled = on).
 # Nothing here is per Mac: each release Mac (z3mbpZ with U2, z3mbp with U2b) makes its
 # own certificate credential inside its _k2sign (sitting.sh ac-key), and both are on
 # that one registration. A lost Mac: delete its certificate there; the other goes on.

@@ -210,9 +210,9 @@ PINS="$(sed -n 's/^ac\.pinned\.nsis_plugins = //p' "$ROOT/scripts/k2sign/policy"
 sed -n 's/^ac\.pinned\.nsis_plugins = //p' "$ROOT/scripts/k2sign/policy" | tr ' ' '\n' | grep -Eqv '^[A-Za-z_.]+:[0-9a-f]{64}$' && fail "a plugin pin isn't name:sha256" || pass "each plugin pin is name:sha256"
 sed -n 's/^ac\.pinned\.frpc = //p' "$ROOT/scripts/k2sign/policy" | grep -Eq '^0\.61\.1:[0-9a-f]{64}$' && pass "frpc is pinned to the frp version fetch-frpc.sh uses" || fail "frpc pin"
 grep -q '^FRP_VERSION="0.61.1"$' "$ROOT/scripts/fetch-frpc.sh" && pass "fetch-frpc.sh is on that version: a bump has to repin" || fail "frp version moved: repin ac.pinned.frpc" "$(grep '^FRP_VERSION' "$ROOT/scripts/fetch-frpc.sh")"
-# Windows has been on by default since 0.46.15; signing stays off until the policy says on.
+# Windows has been on by default since 0.46.15; the policy turns its signing on from 0.47.5.
 has "K2_SKIP_WINDOWS_NSIS defaults to 0 (Windows on, as since 0.46.15)" "$RS" 'export K2_SKIP_WINDOWS_NSIS="${K2_SKIP_WINDOWS_NSIS:-0}"'
-grep -q '^ac.enabled = off$' "$ROOT/scripts/k2sign/policy" && pass "Authenticode ships off" || fail "ac.enabled"
+grep -q '^ac.enabled = on$' "$ROOT/scripts/k2sign/policy" && pass "Authenticode ships on (0.47.5)" || fail "ac.enabled"
 
 echo "== the publisher is one line =="
 # shellcheck source=../../scripts/lib/windows-authenticode-gate.sh

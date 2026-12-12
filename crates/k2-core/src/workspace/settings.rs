@@ -152,6 +152,10 @@ pub fn allowed_project_setting_fields() -> &'static [&'static str] {
         // '0' | '1' | 'auto' (stored NULL, the default: shown while this
         // server can run a phone).
         "mobile_tab_enabled",
+        // 0356 — "Sessions in the Thread" (experimental): the agent-session
+        // tabs move into the Chat tab's Sessions pane for every client.
+        // Values: '0' | '1' (default 0 / OFF). Not an agent field.
+        "sessions_in_thread",
     ]
 }
 
@@ -298,6 +302,9 @@ pub fn update_project_setting(
         return Err(format!(
             "design_mode_enabled must be '0' or '1', got {value:?}"
         ));
+    }
+    if field == "sessions_in_thread" && value != "0" && value != "1" {
+        return Err(format!("sessions_in_thread must be '0' or '1', got {value:?}"));
     }
     if field == "mobile_tab_enabled" && !MOBILE_TAB_VALUES.contains(&value) {
         return Err(format!(
@@ -1995,6 +2002,10 @@ pub fn set_workspace_api_key(project_id: &str, key: &str) -> Result<(), String> 
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "settings_sessions_in_thread_tests.rs"]
+mod sessions_in_thread_tests;
 
 #[cfg(test)]
 mod tests {

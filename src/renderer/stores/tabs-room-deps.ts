@@ -19,6 +19,9 @@ export type ProjectPathEntry = {
    *  (`projects.mobile_tab_enabled`, 0250): null / missing = auto (shown
    *  while the server can run a phone), true = on, false = off. */
   mobileTab?: boolean | null
+  /** The workspace's "Sessions in the Thread" setting
+   *  (`projects.sessions_in_thread`, 0356). Missing (an older daemon) → off. */
+  sessionsInThread?: boolean
 }
 function normalizeFsPath(p: string): string {
   if (!p) return ''

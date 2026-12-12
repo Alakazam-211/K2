@@ -35,8 +35,7 @@ import { applyWorkspaceSwitchFocus } from '@/lib/workspace-switch-focus'
 import { takeHostSelect } from '@/lib/home-pending-select'
 import { primaryScope } from '@/kessel/server-scope'
 import { setAgentDisplayName } from '@/lib/workspace-agent'
-import { isDesignModeEnabled } from '@/components/Design/design-mode-setting'
-import { mobileTabIndexValue } from '@/lib/workspace-tab-settings'
+import { projectPathEntry } from './project-path-entry'
 // Speed pass P4: the last list per server login, painted at once on start.
 import {
   peekProjectsList,
@@ -71,19 +70,7 @@ registerProjectDefaultAgentGetter(
 // Host-session tab routing (Ledger sales pilot): adoptApiSandboxSession parks
 // api- cells under the project matching SessionAdded.workspace_path, not the
 // focused strip. Same cycle-avoidance pattern as activeProjectId.
-registerProjectsPathIndex(() =>
-  useProjectsStore.getState().projects.map((p) => {
-    const sorted = [...(p.workspaces ?? [])].sort((a, b) => a.tabOrder - b.tabOrder)
-    return {
-      id: p.id,
-      path: p.path,
-      primaryWorkspaceId: sorted[0]?.id ?? null,
-      hideApiSessions: (p.hideApiSessions ?? 0) === 1,
-      designMode: isDesignModeEnabled(p),
-      mobileTab: mobileTabIndexValue(p),
-    }
-  }),
-)
+registerProjectsPathIndex(() => useProjectsStore.getState().projects.map(projectPathEntry))
 
 // Debounce touchInteraction to avoid excessive DB writes (5 min per project)
 const TOUCH_DEBOUNCE_MS = 5 * 60 * 1000
@@ -317,6 +304,8 @@ interface Project {
   // 0250 — "Show the Mobile tab": null = auto (shown where the server can
   // run a phone), 0 = off, 1 = on. Missing → auto.
   mobileTabEnabled?: number | null
+  // 0356 — "Sessions in the Thread" (0/1, default 0 / OFF). Missing → off.
+  sessionsInThread?: number
   // 0103 — workspace address token. Empty until backfilled / minted.
   handle?: string
   // The agent's display name (AGENT.md `display_name`, else the folder's

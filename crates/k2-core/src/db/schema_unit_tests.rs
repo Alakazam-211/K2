@@ -2044,3 +2044,18 @@ fn subdomain_workspace_self_unclaim_drops_own_row_not_foreign() {
         SelfUnclaim::Absent
     );
 }
+
+/// 0356 "Sessions in the Thread": off by default, read on its own query,
+/// and a database before 0356 (no column) reads it as off, never fails.
+#[test]
+fn guard_project_sessions_in_thread_defaults_off_and_reads_before_0356() {
+    let conn = fresh();
+    let id = make_project_row(&conn, "/tmp/proj-website-sessions-in-thread");
+    assert_eq!(Project::get(&conn, &id).unwrap().sessions_in_thread, 0, "0356 default is off");
+    conn.execute("UPDATE projects SET sessions_in_thread = 1 WHERE id = ?1", params![id]).unwrap();
+    assert_eq!(Project::get(&conn, &id).unwrap().sessions_in_thread, 1);
+    assert_eq!(Project::list(&conn).unwrap().iter().find(|x| x.id == id).expect("listed").sessions_in_thread, 1);
+    conn.execute_batch("ALTER TABLE projects DROP COLUMN sessions_in_thread").unwrap();
+    assert_eq!(Project::get(&conn, &id).unwrap().sessions_in_thread, 0);
+    assert_eq!(Project::list(&conn).unwrap().iter().find(|x| x.id == id).expect("listed").sessions_in_thread, 0);
+}

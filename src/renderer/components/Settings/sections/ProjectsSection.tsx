@@ -66,8 +66,7 @@ import { fetchViewerRole } from '@/components/Presence/PresenceKickButton'
 import { HideApiSessionsToggle } from '@/components/WorkspacePanel/HideApiSessionsToggle'
 import { WorkspaceCompletionSoundToggle } from '@/components/WorkspacePanel/WorkspaceCompletionSoundToggle'
 import { WorkspaceTabsSettings } from '@/components/Settings/PinnedTabSettingRows'
-import { FolderTrustRow } from './FolderTrustRow'
-import { BypassConsentRow } from './BypassConsentRow'
+import { WorkspaceGroupSettings } from './WorkspaceGroupSettings'
 import { AgentEmailNoticesRow } from './AgentEmailNoticesRow'
 import { WorkspacePhonePushToggle } from '@/components/WorkspacePanel/WorkspacePhonePushToggle'
 import { workspaceGrantSlug } from './api-keys-api'
@@ -132,6 +131,7 @@ export const PROJECTS_MANIFEST: SettingEntry[] = [
   { id: 'projects.cursor-migrate', section: 'projects', label: 'Chat migrations', description: `Bring Cursor chats into ${PRODUCT_NAME}`, keywords: ['cursor', 'migrate', 'session', 'import'] },
   { id: 'projects.default-model', section: 'projects', label: 'Default model', description: 'The model new chats in this workspace start with', keywords: ['default model', 'opus', 'sonnet', 'workspace model'] },
   { id: 'projects.llm-logins', section: 'projects', label: 'LLM tokens', description: 'The subscription or API token this workspace\'s agents use for Claude, Codex, Grok or Gemini', keywords: ['token', 'tokens', 'subscription', 'api token', 'api key', 'server default', 'login', 'account', 'pin'] },
+  { id: 'projects.sessions-in-thread', section: 'projects', label: 'Sessions in the Thread', description: 'Experimental: list this workspace\'s agent sessions in the Chat tab instead of the top bar, for everyone on this server', keywords: ['sessions', 'sidecars', 'sidecar', 'tabs', 'top bar', 'thread', 'chat', 'primary', 'sessions pane', 'experimental', 'sessions_in_thread'] },
   { id: 'projects.tabs', section: 'projects', label: 'Tabs: Show the Design tab, Show the Mobile tab', description: 'Keep the Design and Mobile tabs pinned next to Chat and Inbox for this workspace. You can always open them from the + menu', keywords: ['tabs', 'pinned', 'design', 'mobile', 'phone', 'simulator', 'design mode', 'remove', 'bring back', 'show'] },
   { id: 'projects.force-model-on-resume', section: 'projects', label: 'Use the default model when a chat resumes', description: 'A chat you resume switches to this workspace\'s default model', keywords: ['resume', 'model', 'force', 'force model on resume'] },
   { id: 'projects.db-agent-create', section: 'projects', label: 'Let this agent create databases', description: 'It can make new databases; it can always use the ones this workspace owns or was granted', keywords: ['allow this agent to create databases', 'db_agent_access', 'create', 'passport', 'agent', 'write', 'database', 'sql'] },
@@ -1786,26 +1786,7 @@ function ProjectDetail({
 
                 <WorkspaceTabsSettings project={project} scope={primaryScope()} />
 
-                <SettingsGroup title="Workspace" card>
-                  {focusGroupsEnabled && (
-                    <SettingRow label="Focus group" field>
-                      <SettingDropdown
-                        fullWidth
-                        value={project.focusGroupId ?? ''}
-                        options={[
-                          { value: '', label: 'No group' },
-                          ...focusGroups.map((g) => ({ value: g.id, label: g.name })),
-                        ]}
-                        onChange={async (v) => {
-                          await assignProjectToGroup(project.id, v || null)
-                          await fetchProjects()
-                        }}
-                      />
-                    </SettingRow>
-                  )}
-                  <FolderTrustRow scope={primaryScope()} projectPath={project.path} />
-                  <BypassConsentRow scope={primaryScope()} workspace={project.id} agentName={project.name} />
-                </SettingsGroup>
+                <WorkspaceGroupSettings project={project} scope={primaryScope()} />
 
                 <SettingsGroup title="Template" card>
                   {/* prd-agent-templates-v1 §7: this agent's setup, kept as

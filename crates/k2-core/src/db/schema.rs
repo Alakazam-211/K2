@@ -266,7 +266,16 @@ pub struct Project {
     /// SELECT, so a database before 0250 reads as auto.
     #[serde(default)]
     pub mobile_tab_enabled: Option<i64>,
+    /// "Sessions in the Thread" (migration 0356, experimental). DEFAULT 0
+    /// (off): 1 moves the agent-session tabs into the Chat tab's Sessions
+    /// pane for every client. Written via `/cli/workspace/set
+    /// {sessions_in_thread}`; agents can't set it. Read by its own query.
+    #[serde(default)]
+    pub sessions_in_thread: i64,
 }
+
+#[path = "schema_sessions_in_thread.rs"]
+mod sessions_in_thread;
 
 /// Every workspace's "Show the Mobile tab" (0250), by id: `None` = auto.
 /// A database before 0250 (no column) or a read error: empty, so every
@@ -397,6 +406,7 @@ impl Project {
                 agents_can_refresh_chat: 0,
                 agents_can_hire_agents: 0,
                 mobile_tab_enabled: None,
+                sessions_in_thread: 0,
             })
         })?;
         let mut out: Vec<Project> = rows.collect::<Result<_>>()?;
@@ -404,11 +414,13 @@ impl Project {
         let refresh = chat_refresh_switches(conn);
         let hire = hire_switches(conn);
         let mobile_tabs = mobile_tab_switches(conn);
+        let in_thread = sessions_in_thread::all(conn);
         for p in out.iter_mut() {
             p.agents_can_manage_app_users = users.get(&p.id).copied().unwrap_or(0);
             p.agents_can_refresh_chat = refresh.get(&p.id).copied().unwrap_or(0);
             p.agents_can_hire_agents = hire.get(&p.id).copied().unwrap_or(0);
             p.mobile_tab_enabled = mobile_tabs.get(&p.id).copied().flatten();
+            p.sessions_in_thread = in_thread.get(&p.id).copied().unwrap_or(0);
         }
         Ok(out)
     }
@@ -479,6 +491,7 @@ impl Project {
                 agents_can_refresh_chat: 0,
                 agents_can_hire_agents: 0,
                 mobile_tab_enabled: None,
+                sessions_in_thread: 0,
                 })
             },
         )
@@ -498,6 +511,7 @@ impl Project {
             p.mobile_tab_enabled = conn
                 .query_row("SELECT mobile_tab_enabled FROM projects WHERE id = ?1", params![p.id], |r| r.get::<_, Option<i64>>(0))
                 .unwrap_or(None);
+            p.sessions_in_thread = sessions_in_thread::one(conn, &p.id);
             p
         })
     }

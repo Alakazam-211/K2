@@ -413,3 +413,19 @@ fn turning_k2s_files_off_changes_only_its_own_workspace_and_on_again_is_always_a
     }
     assert_eq!((fanout(&b), agents_md(&b)), b_before, "another workspace never moved");
 }
+
+/// "Sessions in the Thread" (0356) changes the layout for everyone on the
+/// server, so an agent can't flip it on its own workspace (PRD §10).
+#[test]
+fn guard_agent_passport_cannot_set_sessions_in_thread() {
+    assert!(!AGENT_SET_FIELDS.contains(&"sessions_in_thread"), "not an agent field");
+    let o = own();
+    for v in [serde_json::json!("1"), serde_json::json!("0"), serde_json::json!(true)] {
+        let b = serde_json::json!({ "project": o.path, "fields": { "sessions_in_thread": v } });
+        let r = refused_body("/cli/workspace/set", &b, &o).expect("sessions_in_thread must be refused");
+        assert_eq!(r.status, "403 Forbidden", "{}", r.body);
+        assert!(r.body.contains("sessions_in_thread"), "{}", r.body);
+    }
+    let mixed = serde_json::json!({ "project": o.path, "fields": { "pinned": true, "sessions_in_thread": "1" } });
+    assert!(refused_body("/cli/workspace/set", &mixed, &o).is_some(), "one refused field refuses the batch");
+}

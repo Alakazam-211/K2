@@ -17,7 +17,9 @@
 // SQUIRCLE_FALLBACK_READY is true: while it is false a fallback engine draws
 // what it always drew. The engine is asked once, when the window starts; the style
 // store restamps the attribute whenever the style or the Corner shape pick
-// changes. Every rule that reads data-squircle must stop at [data-zen-root].
+// changes. Every rule that reads data-squircle and draws must stop at
+// [data-zen-root]; one that only sets --k2-match-h (a height nothing else reads)
+// leaves the stop out, which keeps a long Thread's restyle cheap.
 //
 // The Corner shape row (Settings → Themes) shows where its corners can be
 // drawn: natively, or by the fallback once the fallback's rules ship

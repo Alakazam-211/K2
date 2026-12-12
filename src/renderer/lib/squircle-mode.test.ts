@@ -279,7 +279,11 @@ function topLevel(sel: string): string[] {
 }
 
 describe('Gardens', () => {
-  it('guard: every rule that reads data-squircle stops at a Garden', () => {
+  // A rule that only sets --k2-match-h draws nothing: the height it holds is read
+  // only by the matched-corner rules, which all stop at a Garden
+  // (squircle-match.test.ts holds both). Leaving the stop off those is what keeps
+  // a long Thread's restyle cheap in WebKit.
+  it('guard: every rule that reads data-squircle and draws stops at a Garden', () => {
     const files: string[] = []
     const walk = (dir: string): void => {
       for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -294,9 +298,11 @@ describe('Gardens', () => {
     expect(files.length).toBeGreaterThan(3)
     for (const f of files) {
       const css = readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, ' ')
-      for (const m of css.matchAll(/([^{}]*)\{/g)) {
+      for (const m of css.matchAll(/([^{}]*)\{(?=([^{}]*))/g)) {
         const sel = m[1].trim()
         if (!sel.includes('data-squircle')) continue
+        const props = Array.from(m[2].matchAll(/(?:^|;)\s*(--[\w-]+|[a-z-]+)\s*:/g), (d) => d[1])
+        if (props.length > 0 && props.every((p) => p === '--k2-match-h')) continue
         for (const one of topLevel(sel)) {
           if (!one.includes('data-squircle')) continue
           expect([f, one.trim(), one.includes('data-zen-root')]).toEqual([f, one.trim(), true])

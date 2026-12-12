@@ -14,7 +14,7 @@
 #                   In a release it runs HERE, on the release Mac, beside
 #                   the jobs (its target/ is warm and Step 2 builds here
 #                   anyway); --gates-only sends it to K2_RELEASE_MAC_CHECK_NODE.
-#                   K2_RELEASE_MAC_CHECK=local|compute picks. On k2n1-m4
+#                   K2_RELEASE_MAC_CHECK=local|compute picks. On the Mac lane
 #                   (12 GB share) it runs one crate at a time
 #                   (CARGO_BUILD_JOBS=1, K2_RELEASE_MAC_CHECK_JOBS): 4 and 2
 #                   went over 8 GB, and 1 still peaked at 7.8 GB (4m49s
@@ -22,8 +22,13 @@
 #                   (8.2 GB, 12-07), so it asks --mem 12G. A release keeps
 #                   it here: it never goes to that lane unless asked, and a
 #                   node problem there (mem_cap) reruns it here.
-#   vitest          the full suite on K2_RELEASE_VITEST_NODE (k2n1-m4, the
-#                   fast Mac lane): --cpus 7 --mem 8G, 6 workers.
+#   vitest          the full suite on a Linux x86 node K2 places (--cpus 4
+#                   --mem 8G, 3 workers), or on K2_RELEASE_VITEST_NODE when
+#                   it pins one (--cpus 7 --mem 8G, 6 workers). It used to
+#                   default to the Mac lane, which the release server's CI
+#                   jobs couldn't always use, and which an Intel compute
+#                   build (K2_INTEL_MAC_BUILD=compute, --exclusive) needs to
+#                   itself while the gates run (0.47.5).
 #   typecheck-web   bun run typecheck:web (tsc-rs) on a Linux x86 node.
 #   vite-build-web  bun run vite:build:web on a Linux x86 node.
 #   isolation-kernel  (by name only, k2rg_local) Agent Isolation's
@@ -48,8 +53,9 @@
 #                                path on this Mac, plus Step 0.6's own job)
 #   K2_RELEASE_MAC_CHECK         local | compute (default: local in a
 #                                release, compute for --gates-only)
-#   K2_RELEASE_MAC_CHECK_NODE    default k2n1-m4
-#   K2_RELEASE_VITEST_NODE       default k2n1-m4
+#   K2_RELEASE_MAC_CHECK_NODE    default K2RG_MAC_CHECK_NODE_DEFAULT
+#   K2_RELEASE_VITEST_NODE       pins the vitest gate to that node; unset
+#                                (the default): a Linux x86 node K2 places
 #   K2_RELEASE_GATES_TIER        default ci (the release grant has --ci)
 #   K2_RELEASE_GATES_WORKSPACE   sends --workspace
 #   K2_RELEASE_GATES_CACHE       1 (default): the cargo gates keep their
@@ -78,9 +84,11 @@
 #   k2rg_local_all                the old Step 0.5, serial, here
 #   k2rg_gates_only <rev>         release.sh --gates-only
 
-# Sent in this order: vitest first, so on k2n1-m4 (one slot) it queues ahead
-# of the macOS check when --gates-only sends both there.
+# Sent in this order: vitest first, so on a one-slot Mac node it queues
+# ahead of the macOS check when --gates-only sends both there.
 K2RG_GATES_ALL="vitest cargo-linux cargo-macos typecheck-web vite-build-web ratchet"
+# Where K2_RELEASE_MAC_CHECK=compute (and --gates-only) sends the macOS check.
+K2RG_MAC_CHECK_NODE_DEFAULT="k2n1-m4"
 # The ratchet gate's commands, the same on compute and here. The ratchet is
 # last: its "ratchet: ok." is the line the gate's log must end with. Joined
 # with &&, so a list check that fails stops the gate there even where the
@@ -143,9 +151,9 @@ k2rg_reachable() {
         return 1
     fi
     rm -f "$errf"
-    pinned="${K2_RELEASE_VITEST_NODE:-k2n1-m4}"
+    pinned="${K2_RELEASE_VITEST_NODE:-}"
     if [ "$(_k2rg_mac_where)" = compute ]; then
-        pinned="$pinned,${K2_RELEASE_MAC_CHECK_NODE:-k2n1-m4}"
+        pinned="$pinned,${K2_RELEASE_MAC_CHECK_NODE:-$K2RG_MAC_CHECK_NODE_DEFAULT}"
     fi
     K2RG_WHY="$(printf '%s' "$json" | python3 -c '
 import json, sys
@@ -289,14 +297,20 @@ k2rg_submit_all() {
                 # The k2 crate's build script wants the frpc sidecar staged;
                 # a check needs only a file there, so a stand-in is staged.
                 _k2rg_submit cargo-macos "macOS, cargo check -D warnings" \
-                    "${K2_RELEASE_MAC_CHECK_NODE:-k2n1-m4}" ${cache[@]+"${cache[@]}"} \
+                    "${K2_RELEASE_MAC_CHECK_NODE:-$K2RG_MAC_CHECK_NODE_DEFAULT}" ${cache[@]+"${cache[@]}"} \
                     --needs "$rust,cmake@3" --cpus 2 --mem 12G --env CARGO_BUILD_JOBS="${K2_RELEASE_MAC_CHECK_JOBS:-1}" --timeout 90m \
                     -- "set -euo pipefail; $target; FRPC_SRC=/usr/bin/true ./scripts/fetch-frpc.sh; source scripts/lib/build-binaries.sh; k2_mac_build_env; if [ -n \"\${K2_JOB_CACHE:-}\" ]; then (cd \"\$K2_JOB_CACHE\" && k2_clear_failed_cmake_dirs); else k2_clear_failed_cmake_dirs; fi; RUSTFLAGS='-D warnings' cargo check --workspace --all-targets" || rc=1
                 ;;
             vitest)
-                _k2rg_submit vitest "full vitest" \
-                    "${K2_RELEASE_VITEST_NODE:-k2n1-m4}" --cpus 7 --mem 8G --needs node@22,bun --timeout 45m \
-                    -- "set -euo pipefail; bun install --frozen-lockfile >/dev/null; bunx vitest run --reporter=dot --minWorkers=1 --maxWorkers=6" || rc=1
+                if [ -n "${K2_RELEASE_VITEST_NODE:-}" ]; then
+                    _k2rg_submit vitest "full vitest" \
+                        "$K2_RELEASE_VITEST_NODE" --cpus 7 --mem 8G --needs node@22,bun --timeout 45m \
+                        -- "set -euo pipefail; bun install --frozen-lockfile >/dev/null; bunx vitest run --reporter=dot --minWorkers=1 --maxWorkers=6" || rc=1
+                else
+                    _k2rg_submit vitest "full vitest (Linux x86)" \
+                        --any --os linux --arch x86_64 ${placement[@]+"${placement[@]}"} --cpus 4 --mem 8G --needs node@22,bun --timeout 45m \
+                        -- "set -euo pipefail; bun install --frozen-lockfile >/dev/null; bunx vitest run --reporter=dot --minWorkers=1 --maxWorkers=3" || rc=1
+                fi
                 ;;
             typecheck-web)
                 _k2rg_submit typecheck-web "bun run typecheck:web (tsc-rs)" \

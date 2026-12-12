@@ -276,6 +276,9 @@ assert pairs(run_argv, "--workspace") == ["k2-rel-ws"], run_argv
 assert pairs(run_argv, "--needs") == ["node@22,bun,cmake@3"], run_argv
 assert pairs(run_argv, "--cpus") == ["7"] and pairs(run_argv, "--mem") == ["12G"], run_argv
 assert pairs(run_argv, "--artifact") == ["dist-intel-unsigned/*"], run_argv
+# Bounded and first in the queue (0.47.5): it must end well inside the 12 h approval.
+assert pairs(run_argv, "--queue-timeout") == ["45m"] and pairs(run_argv, "--timeout") == ["90m"], run_argv
+assert pairs(run_argv, "--tier") == ["ci"], run_argv
 envs = pairs(run_argv, "--env")
 assert f"BUILD_COMMIT={base}" in envs and f"BUILD_TREE={base_tree}" in envs, envs
 assert "BUILD_BRAND_DIR=brand/k5" in envs and f"BUILD_BRAND_TREE={brand_tree}" in envs, envs
@@ -289,9 +292,10 @@ assert len(pairs(run_argv, "--why")) == 1 and pairs(run_argv, "--why")[0], run_a
 # Then wait, fetch, the signed receipt and the job record (which node ran it).
 cmds = [l[:2] for l in lines[1:]]
 assert cmds == [["compute", "wait"], ["compute", "fetch"], ["compute", "receipt"], ["compute", "get"]], cmds
+assert lines[1] == ["compute", "wait", "j-intel-123", "--timeout", "90m"], lines[1]
 PY
 then
-    pass "macOS: argv pins the node with --exclusive (no --os), --preset, cmake@3, the zones sha256, and no --secret"
+    pass "macOS: argv pins the node with --exclusive (no --os), --tier ci, --queue-timeout 45m, --timeout 90m, --preset, cmake@3, the zones sha256, no --secret; the wait is bounded (--timeout 90m)"
 else
     fail "macOS submit argv" "$(cat "$tmp/out"); argv=$(head -1 "$tmp/k2.argv.jsonl")"
 fi
@@ -333,20 +337,20 @@ no_values "existing file: no value left in .k2/" "$repo/.k2/compute.toml"
 # 3. Our preset name already taken in that file: nothing submitted, file untouched.
 printf '[presets.k2-release-intel]\nmem = "4G"\n' > "$repo/.k2/compute.toml"
 cp -p "$repo/.k2/compute.toml" "$tmp/orig.toml"
-if run_ic 'k2_intel_compute_start; [ -z "$K2_INTEL_COMPUTE_JOB" ]' \
+if ! run_ic 'k2_intel_compute_start' \
     && [ ! -s "$tmp/k2.log" ] && cmp -s "$tmp/orig.toml" "$repo/.k2/compute.toml" \
-    && grep -q "already has \[presets.k2-release-intel\]" "$tmp/out"; then
-    pass "a .k2/compute.toml that already has the preset: no submit, file untouched, Step 7.2 builds here"
+    && grep -q "already has \[presets.k2-release-intel\]" "$tmp/out" && grep -q "Nothing is built on this Mac in its place" "$tmp/out"; then
+    pass "a .k2/compute.toml that already has the preset: no submit, file untouched, the release stops (no quiet local build)"
 else
     fail "preset name taken" "$(cat "$tmp/out")"
 fi
 rm -rf "$repo/.k2"
 
 # 4. A submit error that quotes the values: printed redacted; preset gone.
-if run_ic 'k2_intel_compute_start; [ -z "$K2_INTEL_COMPUTE_JOB" ]' STUB_RUN_FAIL=1 \
-    && grep -q "Intel compute offload submit failed" "$tmp/out" && grep -q "\[redacted\]" "$tmp/out" \
-    && [ ! -e "$repo/.k2" ]; then
-    pass "a failed submit prints its error with the values redacted and removes the preset"
+if ! run_ic 'k2_intel_compute_start' STUB_RUN_FAIL=1 \
+    && grep -q "the submit failed" "$tmp/out" && grep -q "\[redacted\]" "$tmp/out" \
+    && grep -q "Nothing is built on this Mac in its place" "$tmp/out" && [ ! -e "$repo/.k2" ]; then
+    pass "a failed submit stops the release, its error printed with the values redacted, the preset removed"
 else
     fail "submit failure" "$(cat "$tmp/out")"
 fi
@@ -361,21 +365,21 @@ fi
 no_values "wait: no value printed" "$tmp/out"
 
 # 6. Missing or placeholder values on this Mac: nothing is submitted (no
-#    placeholder build); Step 7.2's local build is where release.sh fails.
+#    placeholder build), and the opted-in leg stops the release.
 for case_ in "K2_GMAIL_CLIENT_ID=" "K2_GMAIL_CLIENT_SECRET=" "K2_GMAIL_CLIENT_ID=REPLACE_ME.apps.googleusercontent.com"; do
-    if run_ic 'k2_intel_compute_start; [ -z "$K2_INTEL_COMPUTE_JOB" ]' "$case_" \
+    if ! run_ic 'k2_intel_compute_start' "$case_" \
         && [ ! -s "$tmp/k2.log" ] && [ ! -e "$repo/.k2" ] \
         && grep -q "no Gmail OAuth values on this Mac" "$tmp/out"; then
-        pass "${case_%%=*} missing/placeholder (${case_#*=}): nothing submitted, said loudly"
+        pass "${case_%%=*} missing/placeholder (${case_#*=}): nothing submitted, the release stops"
     else
         fail "missing values: $case_" "$(cat "$tmp/out"); log=$(cat "$tmp/k2.log")"
     fi
 done
 
 # 7. K2_COMPUTE_OAUTH=placeholder never ships: no offload.
-if run_ic 'k2_intel_compute_start; [ -z "$K2_INTEL_COMPUTE_JOB" ]' K2_COMPUTE_OAUTH=placeholder \
-    && [ ! -s "$tmp/k2.log" ] && ! grep -q BUILD_OAUTH "$tmp/k2.argv.jsonl"; then
-    pass "K2_COMPUTE_OAUTH=placeholder: no offload (the Intel app always bakes the real values)"
+if ! run_ic 'k2_intel_compute_start' K2_COMPUTE_OAUTH=placeholder \
+    && [ ! -s "$tmp/k2.log" ] && ! grep -q BUILD_OAUTH "$tmp/k2.argv.jsonl" && grep -q "K2_COMPUTE_OAUTH=placeholder" "$tmp/out"; then
+    pass "K2_COMPUTE_OAUTH=placeholder: no offload, the release stops (the Intel app always bakes the real values)"
 else
     fail "placeholder mode" "$(cat "$tmp/out")"
 fi
@@ -390,9 +394,9 @@ else
 fi
 
 # 9. The zone list goes to a macOS node only with K2_INTEL_COMPUTE_ZONES=env.
-if run_ic 'k2_intel_compute_start; [ -z "$K2_INTEL_COMPUTE_JOB" ]' K2_INTEL_COMPUTE_ZONES= \
-    && [ ! -s "$tmp/k2.log" ] && grep -q "K2_INTEL_COMPUTE_ZONES=env" "$tmp/out"; then
-    pass "a zone list without K2_INTEL_COMPUTE_ZONES=env: no offload, says which switch"
+if ! run_ic 'k2_intel_compute_start' K2_INTEL_COMPUTE_ZONES= \
+    && [ ! -s "$tmp/k2.log" ] && grep -q "set K2_INTEL_COMPUTE_ZONES=env too" "$tmp/out"; then
+    pass "a zone list without K2_INTEL_COMPUTE_ZONES=env: no offload, the release stops and says which switch (no quiet local build)"
 else
     fail "zones gate" "$(cat "$tmp/out")"
 fi
@@ -456,6 +460,88 @@ refuse "build-info not in the signed receipt" "signed receipt lists no sha256 fo
 refuse "build-info sha256 not the receipt's" "build-info.json sha256 mismatch" STUB_BAD_BI_RECEIPT=1
 refuse "build-info oauth placeholder" "build-info says oauth 'placeholder'" FAKE_ART="$tmp/art-bi-placeholder"
 refuse "daemon without this Mac's values" "does not contain the real K2_GMAIL_CLIENT_ID" FAKE_ART="$tmp/art-placeholder-daemon"
+
+# 11b. A job still running at Step 7.2's limit: cancelled, the reason kept for
+#      the summary; a failed job the same (both return 1: Step 7.2 decides).
+if run_ic 'k2_intel_compute_start; if k2_intel_compute_collect "'"$APP_REL"'"; then echo COLLECTED; fi' STUB_WAIT_RC=124 K2_INTEL_COMPUTE_WAIT_MIN=5 \
+    && ! grep -qx COLLECTED "$tmp/out" \
+    && grep -qx "k2 compute wait j-intel-123 --timeout 5m" "$tmp/k2.log" && grep -qx "k2 compute cancel j-intel-123 --force" "$tmp/k2.log" \
+    && ! grep -q "^k2 compute fetch" "$tmp/k2.log" && grep -q "not done after 5 min" "$tmp/out"; then
+    pass "a job not done in K2_INTEL_COMPUTE_WAIT_MIN: the wait is bounded, the job cancelled, nothing fetched"
+else
+    fail "wait timeout" "$(cat "$tmp/out"); log=$(cat "$tmp/k2.log")"
+fi
+if run_ic 'k2_intel_compute_start; k2_intel_compute_collect "'"$APP_REL"'" || true; echo "FELL_BACK=$K2_INTEL_COMPUTE_FELL_BACK"' STUB_WAIT_RC=124 \
+    && grep -q "FELL_BACK=job j-intel-123 not done in 90 min (cancelled)" "$tmp/out"; then
+    pass "and the reason is kept for Step 7.2's banner and the summary (K2_INTEL_COMPUTE_FELL_BACK)"
+else
+    fail "wait timeout reason" "$(cat "$tmp/out")"
+fi
+if run_ic 'k2_intel_compute_start; k2_intel_compute_collect "'"$APP_REL"'" || true; echo "FELL_BACK=$K2_INTEL_COMPUTE_FELL_BACK"' STUB_WAIT_RC=1 \
+    && grep -q "FELL_BACK=job j-intel-123 failed (k2 compute wait exit 1)" "$tmp/out" && ! grep -q "^k2 compute fetch" "$tmp/k2.log"; then
+    pass "a failed job: not fetched, the reason kept"
+else
+    fail "wait failure reason" "$(cat "$tmp/out")"
+fi
+
+# 11c. Step 7.2 (release-mac.sh, as written): a compute job that didn't give
+#      a verified app is built here only with a banner, or stops with
+#      K2_INTEL_COMPUTE_FALLBACK=stop. The build itself is a stand-in.
+LEG_STUBS='k2_build_mac_binaries() { echo "LOCAL-BUILD $1"; }; k2_assert_mac_app_arch() { echo "ARCH-CHECK"; return 1; }
+source "$ROOT/scripts/lib/release-mac.sh"'
+if run_ic "$LEG_STUBS"'; k2_intel_compute_start; k2_intel_app_leg id ent dent dist || true' STUB_WAIT_RC=1 \
+    && grep -q "THE INTEL APP IS BUILT ON THIS MAC, NOT ON COMPUTE: job j-intel-123 failed" "$tmp/out" && grep -q "^LOCAL-BUILD " "$tmp/out"; then
+    pass "Step 7.2: a failed compute job: built here, with a banner naming why (not quietly)"
+else
+    fail "7.2 fallback banner" "$(cat "$tmp/out")"
+fi
+if run_ic "$LEG_STUBS"'; k2_intel_compute_start; if k2_intel_app_leg id ent dent dist; then echo LEG-OK; else echo LEG-FAILED; fi' STUB_WAIT_RC=1 K2_INTEL_COMPUTE_FALLBACK=stop \
+    && grep -qx LEG-FAILED "$tmp/out" && grep -q "K2_INTEL_COMPUTE_FALLBACK=stop, so it is not built here" "$tmp/out" && ! grep -q "^LOCAL-BUILD " "$tmp/out"; then
+    pass "Step 7.2 with K2_INTEL_COMPUTE_FALLBACK=stop: the release stops, nothing built here"
+else
+    fail "7.2 fallback stop" "$(cat "$tmp/out")"
+fi
+if run_ic "$LEG_STUBS"'; unset K2_INTEL_MAC_BUILD; k2_intel_app_leg id ent dent dist || true' \
+    && ! grep -q "THE INTEL APP IS BUILT ON THIS MAC" "$tmp/out" && grep -q "^LOCAL-BUILD " "$tmp/out"; then
+    pass "Step 7.2 on the default (local): built here, no banner"
+else
+    fail "7.2 local" "$(cat "$tmp/out")"
+fi
+
+# 11d. The preflight (release.sh, before the approval and the gate jobs): an
+#      opt-in that can't run stops there; no gate job on the Intel node.
+pre_stops() {
+    local label="$1" want="$2"; shift 2
+    if run_ic 'k2_intel_compute_preflight' "$@"; then
+        fail "$label should stop" "$(cat "$tmp/out")"
+    elif grep -q -- "$want" "$tmp/out" && [ ! -s "$tmp/k2.log" ]; then
+        pass "preflight: $label: stops before anything is sent"
+    else
+        fail "preflight $label" "$(cat "$tmp/out")"
+    fi
+}
+pre_stops "the vitest gate pinned to the Intel node" "pins the vitest gate to the Intel node" K2_RELEASE_VITEST_NODE=mac-node-1
+pre_stops "the macOS check sent to the Intel node" "sends the macOS cargo check to the Intel node" K2_RELEASE_MAC_CHECK=compute K2_RELEASE_MAC_CHECK_NODE=mac-node-1
+pre_stops "a zone list without K2_INTEL_COMPUTE_ZONES=env" "set K2_INTEL_COMPUTE_ZONES=env too" K2_INTEL_COMPUTE_ZONES=
+pre_stops "no node" "needs K2_INTEL_MAC_NODE" K2_INTEL_MAC_NODE=
+if run_ic 'k2_intel_compute_preflight' K2_RELEASE_VITEST_NODE=linux-node-1 && grep -q "Intel Mac app: on compute node mac-node-1" "$tmp/out" && [ ! -s "$tmp/k2.log" ]; then
+    pass "preflight: a good opt-in (vitest on another node) passes and says where Intel builds"
+else
+    fail "preflight ok" "$(cat "$tmp/out")"
+fi
+if run_ic 'k2_intel_compute_preflight' K2_INTEL_MAC_BUILD= K2_INTEL_COMPUTE_ZONES= K2_GMAIL_CLIENT_ID= && [ ! -s "$tmp/out" ]; then
+    pass "preflight: the default (local) checks nothing and says nothing"
+else
+    fail "preflight local" "$(cat "$tmp/out")"
+fi
+
+# 11e. On an older k2 CLI (no --tier), the ci queue tier is --gate.
+if run_ic 'source "$ROOT/scripts/lib/compute-tier.sh"; K2_COMPUTE_CLI_HAS_TIER=0; k2_intel_compute_start' \
+    && python3 -I -c 'import json,sys; a=json.loads(open(sys.argv[1]).readline()); assert "--gate" in a and "--tier" not in a, a' "$tmp/k2.argv.jsonl"; then
+    pass "an older k2 CLI: --gate (the same first place in the queue) instead of --tier ci"
+else
+    fail "tier on old CLI" "$(cat "$tmp/out"); $(head -1 "$tmp/k2.argv.jsonl")"
+fi
 
 # 12. Abort cancels the in-flight job with --force.
 if run_ic 'k2_intel_compute_start; k2_intel_compute_cancel' && grep -qx "k2 compute cancel j-intel-123 --force" "$tmp/k2.log"; then

@@ -16,9 +16,44 @@
 #     values; needs a grant with --ci). Collect also checks that the job's
 #     plan says exclusive and that it ran on the pinned node, then the signed
 #     receipt, build-info.json and every archive member (below).
-# Runs at Step 1.6c (strictly AFTER Step 0.5 vitest has passed) so it never
-# blocks the vitest gate. The release launcher for a release that offloads
-# sets K2_INTEL_MAC_BUILD=compute and K2_INTEL_MAC_NODE itself.
+# The release launcher for a release that offloads sets
+# K2_INTEL_MAC_BUILD=compute, K2_INTEL_MAC_NODE and K2_INTEL_COMPUTE_ZONES=env.
+#
+# No silent fallback (0.47.5): once opted in, the leg runs or the release
+# stops, with the reason and the way out (unset K2_INTEL_MAC_BUILD to build
+# Intel on this Mac). k2_intel_compute_preflight checks everything it can
+# before the approval (release.sh, beside the leftovers preflight); Step
+# 1.6c (k2_intel_compute_start, also on a K2_RELEASE_RESUME run) stops on
+# anything else: no OAuth values, K2_COMPUTE_OAUTH=placeholder, a zone list
+# without K2_INTEL_COMPUTE_ZONES=env, no preview commit, the preset, a
+# refused submit. What it needs:
+#   - K2_INTEL_COMPUTE_ZONES=env whenever VITE_K2_SERVED_ZONES is set, and a
+#     release always sets it (release.sh requires the zone list): so in
+#     practice every compute opt-in needs it (it was a separate yes, below,
+#     and without it the leg used to build here without a word);
+#   - no gate job on the same node: the vitest gate goes to a Linux node K2
+#     places unless K2_RELEASE_VITEST_NODE pins one (scripts/lib/release-
+#     gates.sh), and a pin to the Intel node is refused, as is
+#     K2_RELEASE_MAC_CHECK=compute on it. The gates run while the Intel job
+#     does (Steps 1-3), and the job is --exclusive: it would wait behind a
+#     gate, or hold a gate rerun up.
+# Bounded (it must end well inside the signing approval's 12 h): the job
+#   goes --tier ci (first in the node's queue; --gate on an older CLI),
+#   --queue-timeout K2_INTEL_COMPUTE_QUEUE_TIMEOUT (default 45m) and
+#   --timeout K2_INTEL_COMPUTE_RUN_TIMEOUT (default 90m); Step 7.2 waits at
+#   most K2_INTEL_COMPUTE_WAIT_MIN (default 90) minutes, then cancels it.
+# A job that fails, times out or doesn't verify at Step 7.2: by default the
+#   Intel app is built here after all, said in a banner at once and again in
+#   the run's summary (K2_INTEL_COMPUTE_FELL_BACK). By then the Apple
+#   silicon app is signed, so building here beats stopping;
+#   K2_INTEL_COMPUTE_FALLBACK=stop stops the release instead.
+# Step 7.2 still builds the Intel standalone daemon (k2-daemon-macos-x86_64)
+#   here, in the background during the notarization waits: it embeds the
+#   k2-ptyd and k2-export signed here, so it can't be built before them,
+#   and the node's target/ is not this Mac's. With the app from compute that
+#   build starts from a cold target/x86_64-apple-darwin (every sidecar
+#   crate). Moving it to the node needs the signed helpers sent to a second
+#   job (K2 Compute has no job inputs yet) or the post-link embed (R4).
 #
 # Workspace & brand in compute mode, as scripts/lib/compute-release.sh:
 #   - --workspace "$K2_COMPUTE_WORKSPACE" (so the job runs as that workspace)
@@ -73,6 +108,7 @@
 # error after a valid opt-in falls back to the local Intel cross-build.
 
 K2_INTEL_MAC_BUILD="${K2_INTEL_MAC_BUILD:-local}"
+K2_INTEL_COMPUTE_FELL_BACK=""
 K2_INTEL_COMPUTE_JOB=""
 K2_INTEL_COMPUTE_COMMIT=""
 K2_INTEL_COMPUTE_TREE=""
@@ -227,11 +263,19 @@ _k2ic_brand_args() {
     printf '%s\n' --env "BUILD_BRAND_DIR=$dir" --env "BUILD_BRAND_TREE=$tree"
 }
 
-k2_intel_compute_start() {
-    K2_INTEL_COMPUTE_JOB=""
-    K2_INTEL_COMPUTE_COMMIT=""
-    K2_INTEL_COMPUTE_TREE=""
-    K2_INTEL_COMPUTE_ZONES_SHA=""
+# _k2ic_stop <why>: the opted-in leg can't run; the release stops (no
+# quiet local build in its place).
+_k2ic_stop() {
+    echo "ERROR: K2_INTEL_MAC_BUILD=compute (node ${K2_INTEL_MAC_NODE:-none}): $*" >&2
+    echo "  Nothing is built on this Mac in its place. Fix it and re-run, or unset K2_INTEL_MAC_BUILD to build the Intel app here (Step 7.2)." >&2
+    return 1
+}
+
+# k2_intel_compute_check: everything about the opt-in that can be known
+# before anything is sent (the node, the OAuth values and mode, the zone
+# list's switch, no gate job pinned to the same node). 0 when the default
+# (local) is in force or the opt-in can run; else why, non-zero.
+k2_intel_compute_check() {
     [ "${K2RN_MAC_X64:-0}" = 1 ] || return 0
     case "${K2_INTEL_MAC_BUILD:-local}" in
         local) return 0 ;;
@@ -252,39 +296,66 @@ k2_intel_compute_start() {
             echo "ERROR: K2_INTEL_MAC_NODE=${K2_INTEL_MAC_NODE} is not a node name." >&2
             return 1 ;;
     esac
+    # Mail OAuth goes to the macOS node as job env (header). secret (the
+    # Linux default) and env both mean "bake the real values"; a macOS node
+    # can't take --secret.
+    case "${K2_COMPUTE_OAUTH:-secret}" in
+        secret|env) ;;
+        *) _k2ic_stop "K2_COMPUTE_OAUTH=${K2_COMPUTE_OAUTH}: the Intel app always bakes the real OAuth values, so it can't go to compute this way"; return 1 ;;
+    esac
+    if _k2ic_placeholder "${K2_GMAIL_CLIENT_ID:-}" || _k2ic_placeholder "${K2_GMAIL_CLIENT_SECRET:-}"; then
+        _k2ic_stop "no Gmail OAuth values on this Mac (K2_GMAIL_CLIENT_ID / K2_GMAIL_CLIENT_SECRET unset or REPLACE_ME): the job would build a placeholder daemon"
+        return 1
+    fi
+    if [ -n "${VITE_K2_SERVED_ZONES:-}" ] && [ "${K2_INTEL_COMPUTE_ZONES:-}" != env ]; then
+        _k2ic_stop "this release's partner zone list (VITE_K2_SERVED_ZONES, which every release has) reaches a macOS node only as job env: set K2_INTEL_COMPUTE_ZONES=env too (the plan keeps only its sha256)"
+        return 1
+    fi
+    # No gate job on the Intel node: the gates run while it builds, and the
+    # Intel job is --exclusive (it would queue behind a gate, or hold a
+    # gate's rerun up past Step 3.9).
+    if [ -n "${K2_RELEASE_VITEST_NODE:-}" ] && [ "$K2_RELEASE_VITEST_NODE" = "$K2_INTEL_MAC_NODE" ]; then
+        _k2ic_stop "K2_RELEASE_VITEST_NODE pins the vitest gate to the Intel node too: unset it (the gate then goes to a Linux node) or pin another"
+        return 1
+    fi
+    if [ "${K2_RELEASE_MAC_CHECK:-local}" = compute ] \
+        && [ "${K2_RELEASE_MAC_CHECK_NODE:-${K2RG_MAC_CHECK_NODE_DEFAULT:-}}" = "$K2_INTEL_MAC_NODE" ]; then
+        _k2ic_stop "K2_RELEASE_MAC_CHECK=compute sends the macOS cargo check to the Intel node too: unset it (the check runs here) or set K2_RELEASE_MAC_CHECK_NODE to another node"
+        return 1
+    fi
+}
+
+# k2_intel_compute_preflight: release.sh, before the approval and the gate
+# jobs: an opt-in that can't run stops the release there.
+k2_intel_compute_preflight() {
+    k2_intel_compute_check || return 1
+    if [ "${K2RN_MAC_X64:-0}" = 1 ] && [ "${K2_INTEL_MAC_BUILD:-local}" = compute ]; then
+        echo "  Intel Mac app: on compute node ${K2_INTEL_MAC_NODE} (sent at Step 1.6c, --exclusive, --tier ci; queue ${K2_INTEL_COMPUTE_QUEUE_TIMEOUT:-45m}, run ${K2_INTEL_COMPUTE_RUN_TIMEOUT:-90m}, Step 7.2 waits ${K2_INTEL_COMPUTE_WAIT_MIN:-90} min)."
+    fi
+}
+
+k2_intel_compute_start() {
+    K2_INTEL_COMPUTE_JOB=""
+    K2_INTEL_COMPUTE_COMMIT=""
+    K2_INTEL_COMPUTE_TREE=""
+    K2_INTEL_COMPUTE_ZONES_SHA=""
+    [ "${K2RN_MAC_X64:-0}" = 1 ] || return 0
+    [ "${K2_INTEL_MAC_BUILD:-local}" != local ] || return 0
+    k2_intel_compute_check || return 1
     if declare -F k2dry_on >/dev/null 2>&1 && k2dry_on; then
         return 0
     fi
-    # Mail OAuth goes to the macOS node as job env (header). secret (the
-    # Linux default) and env both mean "bake the real values"; a macOS node
-    # can't take --secret. Checked first: a missing value submits nothing.
-    case "${K2_COMPUTE_OAUTH:-secret}" in
-        secret|env) ;;
-        *)
-            echo "  Intel compute offload: K2_COMPUTE_OAUTH=${K2_COMPUTE_OAUTH}: the Intel app always bakes the real OAuth values; Step 7.2 will cross-build Intel locally."
-            return 0 ;;
-    esac
-    if _k2ic_placeholder "${K2_GMAIL_CLIENT_ID:-}" || _k2ic_placeholder "${K2_GMAIL_CLIENT_SECRET:-}"; then
-        echo "  ⚠ Intel compute offload: no Gmail OAuth values on this Mac (K2_GMAIL_CLIENT_ID / K2_GMAIL_CLIENT_SECRET unset or REPLACE_ME); nothing submitted. Step 7.2 builds Intel locally, and its OAuth check refuses a placeholder daemon." >&2
-        return 0
-    fi
     local zones=0
-    if [ -n "${VITE_K2_SERVED_ZONES:-}" ]; then
-        if [ "${K2_INTEL_COMPUTE_ZONES:-}" != env ]; then
-            echo "  Intel compute offload: this release's partner zone list can reach a macOS node only as job env; set K2_INTEL_COMPUTE_ZONES=env to send it (the plan keeps only its sha256). Step 7.2 will build Intel locally."
-            return 0
-        fi
-        zones=1
-    fi
+    [ -z "${VITE_K2_SERVED_ZONES:-}" ] || zones=1
     local commit="${K2_SHADOW_COMMIT:-${K2_WIN_BUILD_COMMIT:-}}"
     if [ -z "$commit" ]; then
         if ! cargo update --workspace --offline >/dev/null 2>"/tmp/k2-intel-lock-${VERSION}.err"; then
-            echo "  ⚠ Intel compute offload: cargo update failed; Step 7.2 will build Intel locally." >&2
-            return 0
+            _k2ic_stop "cargo update --workspace --offline failed ($(head -c 200 "/tmp/k2-intel-lock-${VERSION}.err"))"
+            return 1
         fi
         if ! commit="$(k2_release_preview_commit)"; then
-            echo "  ⚠ Intel compute offload: could not create preview commit; Step 7.2 will build Intel locally." >&2
-            return 0
+            _k2ic_stop "could not make the release preview commit to build"
+            return 1
         fi
     fi
     K2_INTEL_COMPUTE_COMMIT="$commit"
@@ -296,14 +367,25 @@ k2_intel_compute_start() {
     local -a args=(compute run "$K2_INTEL_MAC_NODE")
     args+=(--sha "$commit" --cpus 7 --mem 12G --needs node@22,bun,cmake@3 --detach --json --expect 25m)
     args+=(--exclusive --why "K2 release build: Intel Mac app, alone on the node while it holds the OAuth values")
+    # Bounded, and first in the node's queue (header): it has to end well
+    # inside the signing approval's 12 h, whatever the node is doing.
+    args+=(--queue-timeout "${K2_INTEL_COMPUTE_QUEUE_TIMEOUT:-45m}" --timeout "${K2_INTEL_COMPUTE_RUN_TIMEOUT:-90m}")
+    local t
+    if declare -F k2_compute_tier_args >/dev/null 2>&1; then
+        local tier_out
+        tier_out="$(K2_BIN="${K2_BIN:-k2}" k2_compute_tier_args ci)" || { _k2ic_stop "can't ask the k2 CLI for the ci tier (above)"; return 1; }
+        while IFS= read -r t; do [ -n "$t" ] && args+=("$t"); done <<< "$tier_out"
+    else
+        args+=(--tier ci)
+    fi
     args+=(--artifact 'dist-intel-unsigned/*')
     args+=(--env "BUILD_COMMIT=$commit" --env "BUILD_TREE=$K2_INTEL_COMPUTE_TREE")
     [ -n "${K2_COMPUTE_WORKSPACE:-}" ] && args+=(--workspace "$K2_COMPUTE_WORKSPACE")
 
-    local brand_out t
+    local brand_out
     if ! brand_out="$(_k2ic_brand_args "$commit")"; then
-        echo "  ⚠ Intel compute offload: brand args failed; Step 7.2 will build Intel locally." >&2
-        return 0
+        _k2ic_stop "K2_BRAND_DIR=${K2_BRAND_DIR:-} can't be sent to the node (above)"
+        return 1
     fi
     if [ -n "$brand_out" ]; then
         while IFS= read -r t; do [ -n "$t" ] && args+=("$t"); done <<< "$brand_out"
@@ -316,8 +398,8 @@ k2_intel_compute_start() {
     if [ "$zones" = 1 ]; then
         local zsha
         if ! zsha="$(VITE_K2_SERVED_ZONES="$VITE_K2_SERVED_ZONES" python3 -I -c 'import hashlib, os; print(hashlib.sha256(os.environ["VITE_K2_SERVED_ZONES"].encode()).hexdigest())')"; then
-            echo "  ⚠ Intel compute offload: could not hash VITE_K2_SERVED_ZONES; Step 7.2 will build Intel locally." >&2
-            return 0
+            _k2ic_stop "could not hash VITE_K2_SERVED_ZONES"
+            return 1
         fi
         args+=(--env "BUILD_SERVED_ZONES_SHA256=$zsha")
         K2_INTEL_COMPUTE_ZONES_SHA="$zsha"
@@ -326,20 +408,20 @@ k2_intel_compute_start() {
     # The k2 CLI reads .k2/compute.toml from its checkout (git toplevel).
     local top out job rc=0
     if ! top="$(git rev-parse --show-toplevel 2>/dev/null)" || [ -z "$top" ]; then
-        echo "  ⚠ Intel compute offload: not in a git checkout; Step 7.2 will build Intel locally." >&2
-        return 0
+        _k2ic_stop "not in a git checkout"
+        return 1
     fi
-    _k2ic_preset_put "$top" "$zones" || return 0
+    _k2ic_preset_put "$top" "$zones" || { _k2ic_stop "the OAuth preset could not be written (above)"; return 1; }
     out="$(cd "$top" && _k2ic_k2 "${args[@]}" -- bash scripts/ci/build-macos-intel-unsigned.sh "$VERSION" </dev/null 2>&1)" || rc=$?
     _k2ic_preset_undo || true
     if [ "$rc" -ne 0 ]; then
-        echo "  ⚠ Intel compute offload submit failed ($(printf '%s\n' "$out" | _k2ic_redact | head -c 300)); Step 7.2 will build Intel locally." >&2
-        return 0
+        _k2ic_stop "the submit failed ($(printf '%s\n' "$out" | _k2ic_redact | head -c 300))"
+        return 1
     fi
     job="$(printf '%s' "$out" | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("job",""))' 2>/dev/null || true)"
     if [ -z "$job" ]; then
-        echo "  ⚠ Intel compute offload returned no job id; Step 7.2 will build Intel locally." >&2
-        return 0
+        _k2ic_stop "the submit gave no job id"
+        return 1
     fi
     K2_INTEL_COMPUTE_JOB="$job"
     echo "  Intel Mac (x86_64, unsigned) submitted to macOS compute (job ${job}, commit ${commit:0:12}; mail OAuth as job env, preset ${K2IC_PRESET}); collected at Step 7.2."
@@ -366,10 +448,23 @@ k2_intel_compute_collect() {
     local job="$K2_INTEL_COMPUTE_JOB"
     K2_INTEL_COMPUTE_JOB=""
 
-    echo "  Waiting for unsigned Intel Mac compute job ${job}..."
+    local wait_min="${K2_INTEL_COMPUTE_WAIT_MIN:-90}" wrc rcf
+    echo "  Waiting for unsigned Intel Mac compute job ${job} (at most ${wait_min} min)..."
     # Its output passes through the redaction (the job's env holds the values).
-    if ! { _k2ic_k2 compute wait "$job" 2>&1 | _k2ic_redact && [ "${PIPESTATUS[0]}" = 0 ]; }; then
-        echo "  ⚠ Intel compute job ${job} failed; falling back to local Intel cross-build." >&2
+    # Exit 124: --timeout passed first (the job is still running).
+    rcf="$(mktemp "${TMPDIR:-/tmp}/k2ic-wait.XXXXXX")" || return 1
+    { _k2ic_k2 compute wait "$job" --timeout "${wait_min}m" 2>&1 && echo 0 > "$rcf" || echo "$?" > "$rcf"; } | _k2ic_redact || true
+    wrc="$(cat "$rcf")"
+    rm -f "$rcf"
+    if [ "$wrc" = 124 ]; then
+        _k2ic_k2 compute cancel "$job" --force >/dev/null 2>&1 || true
+        K2_INTEL_COMPUTE_FELL_BACK="job ${job} not done in ${wait_min} min (cancelled)"
+        echo "  ⚠ Intel compute job ${job} is not done after ${wait_min} min (K2_INTEL_COMPUTE_WAIT_MIN): cancelled." >&2
+        return 1
+    fi
+    if [ "$wrc" != 0 ]; then
+        K2_INTEL_COMPUTE_FELL_BACK="job ${job} failed (k2 compute wait exit ${wrc})"
+        echo "  ⚠ Intel compute job ${job} failed (exit ${wrc})." >&2
         return 1
     fi
 

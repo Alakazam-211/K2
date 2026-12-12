@@ -233,13 +233,19 @@
 #   binary anyway (the owner, 2026-12-10). They go in a short-lived 0600
 #   .k2/compute.toml preset, never argv or the log; Linux jobs keep
 #   --secret. The partner zone list goes the same way only with
-#   K2_INTEL_COMPUTE_ZONES=env (else Intel builds here). Any failure builds
-#   Intel here. Settings: scripts/lib/release-intel-compute.sh.
+#   K2_INTEL_COMPUTE_ZONES=env, which a compute opt-in therefore needs (a
+#   release always has the list). An opt-in that can't run stops the release
+#   before the approval (k2_intel_compute_preflight) or at Step 1.6c, never
+#   a quiet build here; the job is --tier ci with bounded queue, run and
+#   Step 7.2 waits; one that fails or doesn't verify at Step 7.2 is built
+#   here with a banner and a summary line (K2_INTEL_COMPUTE_FALLBACK=stop
+#   stops instead). Settings: scripts/lib/release-intel-compute.sh.
 #
 # Pre-flight gates (Step 0.5 + the Linux gate of 0.6), switch K2_RELEASE_GATES:
 #   compute (default)  every gate is its own K2 Compute job at HEAD (plus
 #                      uncommitted changes), all at once: cargo check -D
-#                      warnings on Linux, full vitest on k2n1-m4,
+#                      warnings on Linux, full vitest on a Linux node
+#                      (K2_RELEASE_VITEST_NODE pins one),
 #                      typecheck:web and vite:build:web on Linux nodes; the
 #                      macOS cargo check runs here beside them. One pass/fail
 #                      line per gate with its job id; a failed gate stops the
@@ -2025,6 +2031,9 @@ fi
 # Catch leftover bump/brand files from an earlier failed/killed release run
 # BEFORE Step 0.5 submits compute jobs or Step 1.55 prompts for approval.
 k2_release_leftovers_preflight || exit 1
+# An opted-in Intel compute leg (K2_INTEL_MAC_BUILD=compute) that can't run
+# stops the release here, not with a quiet local build at Step 7.2.
+k2_intel_compute_preflight || exit 1
 
 # ── Step 0.5 (submit): fast local checks + submit remote compute gates ──
 # No private name in what the CLI prints; the release needs the list
@@ -4073,6 +4082,7 @@ fi
 [ -n "$ARCH_PKG_FAILED" ] && echo "  ⚠  ARCH PACKAGE NOT PUBLISHED, THE ARCH BUILD FAILED (the release itself is live; Step 10.6 above has the re-run) — ${ARCH_PKG_RUN_URL}"
 [ -n "${ARCH_PKG_PENDING:-}" ] && echo "  …  Arch package still building on k2-arch (not waited for): bash scripts/linux-sums.sh check ${VERSION} --wait-min 60"
 [ -n "$K2_COMPUTE_FELL_BACK" ] && echo "  ⚠  K2 COMPUTE FELL BACK TO GITHUB — ${K2_COMPUTE_FELL_BACK}"
+[ -n "${K2_INTEL_COMPUTE_FELL_BACK:-}" ] && echo "  ⚠  THE INTEL MAC APP WAS BUILT ON THIS MAC, NOT ON COMPUTE — ${K2_INTEL_COMPUTE_FELL_BACK}"
 [ -n "$K5_FEEDS_DEFERRED" ] && echo "  ⏸  K5 FEEDS HELD FOR THE DEFERRED LEGS: ${VERSION}'s files are on dl.k5.dev; latest.json, daemon-latest.json, k5-feed and release-complete.json did not move."
 # Deferred legs (scripts/release-exceptions.tsv): said again, last.
 if [ "$K2RN_INTEL_DEFERRED" = 1 ]; then echo "  ⚠ NO INTEL MAC APP for ${VERSION} (exception file)"; fi

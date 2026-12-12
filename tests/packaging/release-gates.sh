@@ -156,8 +156,12 @@ for g in cargo-linux cargo-macos vitest typecheck-web vite-build-web ratchet; do
     [[ "$line" == *--dirty* ]] && fail "$g: --gates-only tests the commit, never --dirty" "$line"
     printf '%s\n' "$out" | grep -qE "^  ✓ $g +job $(printf "%s00000000" "$g" | cut -c1-8) " && pass "$g: a pass line with its job id" || fail "$g pass line" "$out"
 done
-[[ "$(runs ok vitest)" == *"compute run k2n1-m4 "* && "$(runs ok vitest)" == *"--cpus 7"* && "$(runs ok vitest)" == *"--mem 8G"* \
-    && "$(runs ok vitest)" == *"--needs node@22,bun"* ]] && pass "vitest on k2n1-m4, --cpus 7 --mem 8G" || fail "vitest placement" "$(runs ok vitest)"
+[[ "$(runs ok vitest)" == *"--any --os linux --arch x86_64"* && "$(runs ok vitest)" == *"--avoid k2-arch"* && "$(runs ok vitest)" == *"--cpus 4 --mem 8G"* \
+    && "$(runs ok vitest)" == *"--needs node@22,bun"* && "$(runs ok vitest)" == *"--maxWorkers=3"* && "$(runs ok vitest)" != *"compute run k2n1-m4 "* ]] \
+    && pass "vitest by default on a Linux x86 node K2 places (--cpus 4 --mem 8G, 3 workers), never the Mac lane an Intel compute build needs" || fail "vitest placement" "$(runs ok vitest)"
+rc="$(gates_only vpin K2_RELEASE_VITEST_NODE=k2n7-vin)"
+[[ "$rc" = 0 && "$(runs vpin vitest)" == *"compute run k2n7-vin "* && "$(runs vpin vitest)" == *"--cpus 7"* && "$(runs vpin vitest)" == *"--maxWorkers=6"* ]] \
+    && pass "K2_RELEASE_VITEST_NODE pins the vitest gate to that node" || fail "vitest pin rc=$rc" "$(runs vpin vitest)"
 [[ "$(runs ok cargo-linux)" == *"--os linux --arch x86_64"* && "$(runs ok cargo-linux)" == *"--needs rust@1.98.7,cmake@3,"* \
     && "$(runs ok cargo-linux)" == *"RUSTFLAGS='-D warnings' cargo check --workspace --all-targets"* \
     && "$(runs ok cargo-linux)" == *"--avoid k2-arch"* ]] && pass "cargo-linux: a Linux x86 node, the pinned Rust, -D warnings, never k2-arch" || fail "cargo-linux" "$(runs ok cargo-linux)"

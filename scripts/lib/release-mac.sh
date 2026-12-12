@@ -257,10 +257,21 @@ k2_intel_app_leg() {
     x64_stage="$PROJECT_DIR/$out/standalone-daemon"
     NODE_X64_NOTARY_ID=""
     NODE_X64_NOTARY_COPY="$PROJECT_DIR/$out/node-notary/k2-node-macos-x86_64"
-    if [ -n "${K2_INTEL_COMPUTE_JOB:-}" ] && declare -F k2_intel_compute_collect >/dev/null 2>&1 \
+    local ic_job="${K2_INTEL_COMPUTE_JOB:-}"
+    if [ -n "$ic_job" ] && declare -F k2_intel_compute_collect >/dev/null 2>&1 \
         && k2_intel_compute_collect "$app"; then
         echo "  Using unsigned Intel app built on macOS compute (skipping local cross-compile)."
     else
+        if [ -n "$ic_job" ]; then
+            # The opted-in compute leg ran and didn't give a verified app:
+            # never a quiet local build (release-intel-compute.sh header).
+            K2_INTEL_COMPUTE_FELL_BACK="${K2_INTEL_COMPUTE_FELL_BACK:-job ${ic_job}: its app did not verify (above)}"
+            if [ "${K2_INTEL_COMPUTE_FALLBACK:-local}" = stop ]; then
+                echo "FATAL: the Intel app from compute: ${K2_INTEL_COMPUTE_FELL_BACK}; K2_INTEL_COMPUTE_FALLBACK=stop, so it is not built here" >&2
+                return 1
+            fi
+            printf '\033[1;33m  ⚠⚠ THE INTEL APP IS BUILT ON THIS MAC, NOT ON COMPUTE: %s. Step 7.2 takes ~45 min longer (K2_INTEL_COMPUTE_FALLBACK=stop stops instead).\033[0m\n' "$K2_INTEL_COMPUTE_FELL_BACK" >&2
+        fi
         echo "  Building the Intel app (cross, $K2_INTEL_TARGET; reusing Step 2 frontend + universal k5-cli)..."
         K2_MAC_TARGET="$K2_INTEL_TARGET" K2_MAC_SKIP_FRONTEND_BUILD=1 K2_MAC_REUSE_K5_CLI="target/release/k5-universal/k5-cli" \
             k2_build_mac_binaries "$app" || { echo "FATAL: the Intel app's build failed" >&2; return 1; }

@@ -1631,8 +1631,7 @@ fn prewarm(who: &Who, body: &[u8]) -> R<serde_json::Value> {
         gpu: None,
         gpu_mem: None,
         network: None,
-        userns: false, no_addr_filter: false,
-        cold_slot: false,
+        userns: false, no_addr_filter: false, cold_slot: false,
         est_secs: None,
     };
     // Every matching node: each one's package states are reported, and the
@@ -1863,8 +1862,7 @@ fn submit_one(who: &Who, v: &serde_json::Value, ws: &Ws, client_id: &str, reques
     let network = job_net::from_body(v)?;
     // 0.46.18 (`--userns`, `--no-addr-filter`): only where the node's owner granted it (below).
     let (userns, no_addr_filter) = crate::compute_userns_ask::from_body(v, network.as_ref())?;
-    // Protocol 12 (`--cold-slot`): an empty target, only on a protocol-12 node.
-    let cold_slot = crate::compute_cold_slot::from_body(v)?;
+    let cold_slot = crate::compute_cold_slot::from_body(v)?; // protocol 12: an empty target, protocol-12 nodes only
     if cache.is_some() && !secret_asks.is_empty() {
         return Err(no(pcache::codes::CACHE_WITH_SECRET, 400, "--cache and --secret don't mix: a job with secret env keeps nothing between runs on the node"));
     }
@@ -1984,8 +1982,7 @@ fn submit_one(who: &Who, v: &serde_json::Value, ws: &Ws, client_id: &str, reques
         gpu,
         gpu_mem,
         network,
-        userns, no_addr_filter,
-        cold_slot,
+        userns, no_addr_filter, cold_slot,
         est_secs: None,
     };
     // `--mem auto` never asks more than the largest node this job could
@@ -2014,15 +2011,7 @@ fn submit_one(who: &Who, v: &serde_json::Value, ws: &Ws, client_id: &str, reques
     // The node list again, whichever way the node was picked (auto never
     // offers a node off it; a pinned one was checked in pick_node).
     crate::compute_allow::check_node(ws, &node, "node")?;
-    // Protocol 12 (`--cold-slot`): a named node must know the field (auto
-    // placement already left older ones out), and the line says so.
-    if want.cold_slot {
-        let offer = compute_ws::live_view(&node.id).2.or_else(|| node.last_offer.clone());
-        if let Some(r) = crate::compute_cold_slot::named_refusal(&want, &node, offer.as_ref()) {
-            return Err(r);
-        }
-        placement.why = crate::compute_cold_slot::with_words(&placement.why);
-    }
+    crate::compute_cold_slot::check_placed(&want, &node, &mut placement.why)?; // protocol 12 (`--cold-slot`)
     // What `.k2/compute.toml` and `--preset` set, and from where (CE-3;
     // `run` always writes it).
     let mut effective: Option<serde_json::Value> = v.get("effective").filter(|e| e.is_object()).cloned();
@@ -2496,8 +2485,7 @@ fn submit_one(who: &Who, v: &serde_json::Value, ws: &Ws, client_id: &str, reques
     } else {
         crate::compute_fenced::refusal(who, &ws)?;
         let (mut src, info) = source_for(&ws, &v, &compute_ws::dirty_blob_path(&job_id), &mut warnings)?;
-        // Protocol 12: only ever placed where the node knows it (above).
-        src.cold_slot = want.cold_slot;
+        src.cold_slot = want.cold_slot; // protocol 12: only ever placed where the node knows it (above)
         let repo = info.repo.clone();
         let with = with_for(&ws, &v, repo.as_deref().unwrap_or(""), &mut warnings)?;
         let src_path = (!with.is_empty()).then(|| repo.clone().unwrap_or_default());
@@ -2628,8 +2616,7 @@ fn submit_one(who: &Who, v: &serde_json::Value, ws: &Ws, client_id: &str, reques
         // 0.46.15: only ever placed where it runs at that network.
         network: want.network.clone(),
         userns: want.userns, // 0.46.18: only ever placed where it may have it
-        no_addr_filter: want.no_addr_filter,
-        vm: None,
+        no_addr_filter: want.no_addr_filter, vm: None,
     };
     let job = {
         let db = k2_core::db::shared();
@@ -3212,8 +3199,7 @@ fn plan_preview(f: &PlanFacts<'_>) -> serde_json::Value {
     let (queued_ws, load) =
         k2_core::db::read(|conn| (store::queued_count(conn, &n.id, &f.ws.id), compute_ws::queued_view_for(conn, &n.id, offer.as_ref()).1));
     let running_ws = load.running_by_workspace.get(&f.ws.id).copied().unwrap_or(0);
-    // Warm slot: the commit this run would use, against the node's slots
-    // (`--cold-slot`: the node cleans it first).
+    // Warm slot: the commit this run would use, against the node's slots (`--cold-slot`: cleaned first).
     let warm = warm_key(f.ws, f.v)
         .map(|(pk, commit)| {
             if f.want.cold_slot {
@@ -3274,10 +3260,7 @@ fn plan_preview(f: &PlanFacts<'_>) -> serde_json::Value {
     out["tier"] = f.tier.as_str().into();
     // 0.46.15: the job's own network ask, 0.46.18 its `--userns` and `--no-addr-filter`.
     crate::compute_userns_ask::plan_view(&mut out, f.want);
-    // Protocol 12: `--cold-slot`.
-    if f.want.cold_slot {
-        out["coldSlot"] = true.into();
-    }
+    crate::compute_cold_slot::plan_view(&mut out, f.want); // protocol 12: `--cold-slot`
     // GPU jobs (0.46.11): the ask, the GPUs there open to this server, and
     // how many are free now (root picks the device at the start).
     if let Some(g) = f.want.gpu {
@@ -3466,10 +3449,7 @@ fn pick_node(
             ),
         ));
     }
-    // Protocol 12 (`--cold-slot`): no node left that knows it.
-    if let Some(r) = crate::compute_cold_slot::auto_refusal(want, &report) {
-        return Err(r);
-    }
+    crate::compute_cold_slot::check_auto(want, &report)?; // protocol 12 (`--cold-slot`): no node left that knows it
     if report.cands.is_empty() {
         return Err(no(codes::NO_NODE_FITS, 404, no_fit_hint(ws, want, &report)));
     }
@@ -3927,8 +3907,7 @@ fn run_sharded(who: &Who, v: &serde_json::Value, ws: &Ws, client_id: &str, reque
         src_path: None, submitter: None, submitter_max_running: None, packages: Vec::new(), git_access: Vec::new(), receipt_v: None, gpu: None, gpu_mem: None, cache_commit: None, cache_ref: None, setup: Vec::new(), cpus_burst: None, provenance: None,
         network: None,
         userns: false,
-        no_addr_filter: false,
-        vm: None,
+        no_addr_filter: false, vm: None,
         with: Vec::new(),
     };
     let session = who.passport().map(|(_, sid)| sid.to_string());

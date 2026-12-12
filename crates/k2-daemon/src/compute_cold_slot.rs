@@ -99,6 +99,28 @@ pub(crate) fn named_refusal(w: &Want, node: &NodeRow, offer: Option<&Offer>) -> 
     Some(no(codes::COLD_SLOT_NEEDS_UPDATE, 409, needs_update_hint(Some(&node.name))).with("node", node.name.clone()))
 }
 
+/// At submit, after placement: a named node must know the field (auto
+/// placement already left older ones out), and the placement line says
+/// "clean slot". No ask: nothing.
+pub(crate) fn check_placed(w: &Want, node: &NodeRow, why: &mut String) -> R<()> {
+    if !w.cold_slot {
+        return Ok(());
+    }
+    let offer = crate::compute_ws::live_view(&node.id).2.or_else(|| node.last_offer.clone());
+    if let Some(r) = named_refusal(w, node, offer.as_ref()) {
+        return Err(r);
+    }
+    *why = with_words(why);
+    Ok(())
+}
+
+/// `--plan`'s view: `coldSlot: true` with the ask, nothing without it.
+pub(crate) fn plan_view(out: &mut serde_json::Value, w: &Want) {
+    if w.cold_slot {
+        out["coldSlot"] = true.into();
+    }
+}
+
 /// Auto-placement with no node left, some only for being older than
 /// protocol 12. `None`: no ask, nodes are left, or none was left out for it.
 pub(crate) fn auto_refusal(w: &Want, report: &CandReport) -> Option<Refusal> {
@@ -106,6 +128,14 @@ pub(crate) fn auto_refusal(w: &Want, report: &CandReport) -> Option<Refusal> {
         return None;
     }
     Some(no(codes::COLD_SLOT_NEEDS_UPDATE, 409, needs_update_hint(None)))
+}
+
+/// [`auto_refusal`] as a result, for `?` in placement.
+pub(crate) fn check_auto(w: &Want, report: &CandReport) -> R<()> {
+    match auto_refusal(w, report) {
+        Some(r) => Err(r),
+        None => Ok(()),
+    }
 }
 
 /// At assign: a `--cold-slot` plan goes only to a node whose offer says

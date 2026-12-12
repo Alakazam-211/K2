@@ -956,7 +956,7 @@ export function WakeSchedulerSection(): React.JSX.Element {
                 onClick={() => {
                   void openHeartbeatTarget(useTabsStore, row.projectPath, row.name, target.mode)
                 }}
-                title={target.mode === 'pinned' ? 'Open the workspace’s pinned chat' : 'Open this heartbeat’s chat'}
+                title={target.mode === 'pinned' ? 'Open the workspace’s Primary' : 'Open this heartbeat’s chat'}
                 aria-label={`Open the chat ${row.name} runs in`}
               >
                 Open chat

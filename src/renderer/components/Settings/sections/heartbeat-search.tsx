@@ -76,7 +76,7 @@ function scheduleWords(row: SearchableHeartbeat, scheduleText: string): string {
 
 function runsInWords(row: SearchableHeartbeat): string {
   const mode = deriveDeliveryTarget(row).mode
-  return mode === 'pinned' ? 'runs in pinned chat' : mode === 'session' ? 'runs in saved session' : 'runs in own session'
+  return mode === 'pinned' ? 'runs in Primary (the pinned chat)' : mode === 'session' ? 'runs in saved session' : 'runs in own session'
 }
 
 /** Where a heartbeat's instructions file is: stored relative to its

@@ -1235,7 +1235,7 @@ export function HeartbeatsPanel({
                       onClick={() => { void openHeartbeatTarget(useTabsStore, project.path, r.name, deriveDeliveryTarget(r).mode) }}
                       title={
                         tip(deriveDeliveryTarget(r).mode === 'pinned'
-                          ? 'Open the workspace’s pinned chat tab'
+                          ? 'Open the workspace’s Primary tab'
                           : 'Open this heartbeat’s chat session')
                       }
                       aria-label="Open this heartbeat's wakeup destination"

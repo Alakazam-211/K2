@@ -145,7 +145,7 @@ export const PROJECTS_MANIFEST: SettingEntry[] = [
   { id: 'projects.agents-can-manage-compute', section: 'projects', label: 'Let this agent manage compute nodes', description: 'It can add, rename, pause, retire and route compute machines and grant them to any workspace, without asking. Turning compute on or off and removing a machine stay with you. Only the owner can switch it', keywords: ['allow managing compute nodes', 'agents_can_manage_compute', 'compute_manage', 'manage', 'compute', 'compute nodes', 'node', 'machines', 'enroll', 'confirm', 'grant', 'revoke', 'retire', `${CLI_NAME} compute`, 'passport', 'agent'] },
   { id: 'projects.agents-can-upgrade-postgres', section: 'projects', label: 'Let this agent manage Postgres versions', description: 'It can create databases on a chosen Postgres version, move them to a newer one and roll back. Deleting the old copy stays with you', keywords: ['allow this agent to manage postgres versions', 'agents_can_upgrade_postgres', 'db_upgrade', 'postgres', 'postgresql', 'pg', 'pg 17', 'version', 'major', 'upgrade', 'database', 'rollback', `${CLI_NAME} db upgrade`, 'live', 'dual-run', 'agent'] },
   { id: 'projects.agents-can-request-permissions', section: 'projects', label: 'Let this agent ask for permission', description: 'Beta: it can post a card in its Thread asking you or an admin to change a setting; nothing changes until someone allows it', keywords: ['can ask for permission cards', 'agents_can_request_permissions', 'permission_cards', 'permission cards', 'permission', 'card', 'ask', 'request', 'approve', 'beta', `${CLI_NAME} permission`, 'agent', 'can ask its person', 'can ask for admin permission', 'general_cards', 'agents_can_ask_person', 'general cards', 'admin permission cards', 'two kinds of card'] },
-  { id: 'projects.agents-can-refresh-chat', section: 'projects', label: 'Let this agent refresh its pinned chat', description: 'It can start a fresh pinned chat when its chat goes stale; the old chat stays in Chat history. Off: it asks you first', keywords: ['can refresh its own pinned chat', 'agents_can_refresh_chat', 'chat_refresh', 'refresh', 'pinned chat', 'new chat', `${CLI_NAME} agent refresh`, 'chat.refresh', 'stale'] },
+  { id: 'projects.agents-can-refresh-chat', section: 'projects', label: 'Let this agent refresh its Primary', description: 'It can start Primary afresh when its chat goes stale; the old chat stays in Chat history. Off: it asks you first', keywords: ['let this agent refresh its pinned chat', 'can refresh its own pinned chat', 'agents_can_refresh_chat', 'chat_refresh', 'refresh', 'pinned chat', 'new chat', `${CLI_NAME} agent refresh`, 'chat.refresh', 'stale'] },
   { id: 'projects.agents-can-operate-compute', section: 'projects', label: 'Let this agent operate compute nodes', description: 'It can pause, resume, update and restart your compute machines without asking; changes that need full control of a machine still ask you', keywords: ['allow this agent to operate compute nodes', 'agents_can_operate_compute', 'compute_operate', 'operate', 'compute', 'compute nodes', 'node', 'machines', 'pause', 'update', `${CLI_NAME} compute`, 'passport', 'agent'] },
   { id: 'projects.agents-can-manage-projects', section: 'projects', label: `Let this agent manage ${PRODUCT_NAME} projects`, description: `It can create, rename and delete ${PRODUCT_NAME} projects and change their members. Off: it can still read them and post in its project chat`, keywords: [`manage ${CLI_NAME} projects`, 'agents_can_manage_projects', 'projects_manage', 'project', 'projects', `${CLI_NAME} project`, 'members', 'project chat', 'passport', 'agent'] },
   { id: 'projects.agents-can-use-desktop', section: 'projects', label: 'Allow a virtual desktop', description: 'On a Linux server: it can start a desktop of its own and put windows on it, such as a browser, so you can watch and help in a Desktop tab. Separate, not private', keywords: ['allow a virtual desktop', 'virtual desktop', 'desktop', 'xvfb', 'screen', 'browser', 'windows', 'agents_can_use_desktop', 'desktop.use', `${CLI_NAME} desktop env`, 'linux', 'agent'] },
@@ -3153,17 +3153,17 @@ export function AgentsRefreshChatToggle({
         <Toggle
           checked={enabled}
           onChange={toggle}
-          aria-label="Let this agent refresh its pinned chat"
+          aria-label="Let this agent refresh its Primary"
           disabled={busy}
           data-settings-id="projects.agents-can-refresh-chat"
-          title={enabled ? 'This agent starts a new pinned chat itself' : 'This agent asks before it starts a new pinned chat'}
+          title={enabled ? 'This agent starts Primary afresh itself' : 'This agent asks before it starts Primary afresh'}
         />
         </>
       }
     >
-      <div className={SETTING_ROW_LABEL}>Let this agent refresh its pinned chat</div>
+      <div className={SETTING_ROW_LABEL}>Let this agent refresh its Primary</div>
       <div className={SETTING_ROW_HINT}>
-            It can start a fresh pinned chat when its chat goes stale. What it&apos;s doing then stops; the old chat stays in Chat history. Off: it asks you first.
+            It can start Primary afresh when its chat goes stale. What it&apos;s doing then stops; the old chat stays in Chat history. Off: it asks you first.
           </div>
       {error && <p className="type-hint text-[var(--color-status-error-soft)] mt-1">{error}</p>}
     </SettingSwitchRow>
@@ -3649,7 +3649,7 @@ function DefaultAgentSelector({ projectId, currentDefaultAgent }: { projectId: s
       setMoveNote(movePinnedChatMessage(r))
       setOfferMove(null)
     } catch (err) {
-      setMoveNote(`The pinned chat was not moved: ${err instanceof Error ? err.message : String(err)}`)
+      setMoveNote(`Primary was not moved: ${err instanceof Error ? err.message : String(err)}`)
     } finally {
       setMoving(false)
     }
@@ -3667,7 +3667,7 @@ function DefaultAgentSelector({ projectId, currentDefaultAgent }: { projectId: s
             {offerMove && (
               <div className="flex items-center justify-between gap-4" data-testid="default-agent-move-pinned">
                 <span className="type-hint text-[var(--color-text-secondary)] leading-relaxed">
-                  Move the pinned chat to {harnessLabel(offerMove)} too? New chats use it now. The pinned chat, which gets heartbeats and messages, stays on its current agent until you move it.
+                  Also move Primary to {harnessLabel(offerMove)}? New chats use it now. Primary, which gets heartbeats and messages, stays on its current agent until you move it.
                 </span>
                 <div className="flex gap-2 flex-shrink-0">
                   <Button variant="accent" disabled={moving} onClick={() => { void handleMove(offerMove) }}>

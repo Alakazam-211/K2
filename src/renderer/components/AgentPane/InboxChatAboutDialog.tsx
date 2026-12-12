@@ -46,10 +46,10 @@ export async function saveInboxChatAboutForLater(args: {
 
 function sendFailureMessage(status: ComposeStatus): string {
   if (status.kind === 'pty_died') {
-    return status.hint?.trim() || 'Pinned chat PTY is not live (pty_died)'
+    return status.hint?.trim() || 'Primary PTY is not live (pty_died)'
   }
   if (status.kind === 'pty_stalled') {
-    return status.hint?.trim() || 'Pinned chat PTY stalled'
+    return status.hint?.trim() || 'Primary PTY stalled'
   }
   if (status.kind === 'busy') {
     return status.hint?.trim() || status.reason?.trim() || 'Message was not delivered'
@@ -78,7 +78,7 @@ export async function sendInboxChatAbout(args: {
   })
   const sessionId = typeof ensured?.sessionId === 'string' ? ensured.sessionId.trim() : ''
   if (!sessionId) {
-    throw new Error('Pinned chat did not return sessionId')
+    throw new Error('Primary did not return sessionId')
   }
   const text = formatChatAboutPayload(args.stamp, note)
   const resp = await daemonCliPost<MsgResponse>(args.scope, 'terminal/send-message', {
@@ -209,7 +209,7 @@ export function InboxChatAboutDialog({
             disabled={sending}
             onChange={(e) => setNote(e.target.value)}
             onKeyDown={onKeyDown}
-            placeholder="Note for pinned Chat"
+            placeholder="Note for Primary"
             className="w-full min-h-[88px] resize-y rounded-[var(--radius-field-multiline)] bg-[var(--color-bg)] text-xs text-[var(--color-text-primary)] px-2 py-1.5 border border-[var(--color-border)] outline-none"
           />
           {error && (

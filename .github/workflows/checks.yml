@@ -111,6 +111,8 @@ jobs:
       # the test fails on drift), run-checks, statuses, poller; stub k2.
       - name: CI gate on K2 Compute (stubbed)
         run: bash tests/packaging/ci-gate.sh
+      - name: checks.sh runs every step and lists every red
+        run: bash tests/packaging/checks-collect.sh
 
       # k2-daemon's grouped integration tests (tests/it_*/main.rs): every
       # module file is declared, so none drops out of the build silently.

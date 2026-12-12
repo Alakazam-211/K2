@@ -3,7 +3,7 @@
 # the K2 Compute CI gate (scripts/ci/run-checks.sh) runs exactly what
 # GitHub runs (plan-ci-release-on-k2-compute-v1 §3).
 #
-#   scripts/ci/checks.sh web|rust-check|rust-test|audit|all|brand-xy
+#   scripts/ci/checks.sh [--fail-fast] web|rust-check|rust-test|audit|all|brand-xy
 #
 #   web         packaging tests, bun install, gates, typecheck, vitest,
 #               SDK typecheck, zen widget CLI, vite build   (checks.yml web)
@@ -39,15 +39,41 @@
 # checks.yml → dispatch-only, these statuses are the gate). A step added
 # there and not here makes the compute gate weaker than GitHub's.
 #
-# Tests fail loudly: `set -e`, the first failing step stops the part and
-# its exit code is the part's. Never touches ~/.k2 (every suite uses temp
-# homes; a compute job's HOME is its own dir and no K2_* reaches it).
-set -euo pipefail
+# Every step runs, even after one fails: one red never hides the next. A
+# command that fails is recorded with its step, and the part ends with all
+# of them listed ("checks: <part> FAILED, N step(s):") and exit 1. With
+# --fail-fast the first failing command stops the part instead (`set -e`),
+# as before. Tests fail loudly either way. Never touches ~/.k2 (every suite
+# uses temp homes; a compute job's HOME is its own dir and no K2_* reaches
+# it).
+set -Euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
-step() { echo ""; echo "── checks: $* ──"; }
+CHECKS_STEP="(before the first step)"
+CHECKS_FAILED=()
+step() { CHECKS_STEP="$*"; echo ""; echo "── checks: $* ──"; }
+# The ERR trap sees each failing command (not one tested by if, while, ||
+# or &&, except the last of an && or || list); -E carries it into the part
+# functions. A test script's own failures stay inside its process: only its
+# exit code is seen here.
+_checks_failed() {
+    local rc="$1" cmd="$2"
+    CHECKS_FAILED+=("$CHECKS_STEP: ${cmd:0:200} (exit $rc)")
+    echo "── checks: FAILED (exit $rc): $CHECKS_STEP ──" >&2
+}
+# checks_finish <part>: the summary, and the part's exit code.
+checks_finish() {
+    echo ""
+    if [ ${#CHECKS_FAILED[@]} -eq 0 ]; then
+        echo "checks: $1 passed"
+        return 0
+    fi
+    echo "checks: $1 FAILED, ${#CHECKS_FAILED[@]} step(s):"
+    printf '  FAIL %s\n' "${CHECKS_FAILED[@]}"
+    return 1
+}
 
 part_web() {
     step "Arch/Omarchy packaging lock";            bash tests/packaging/arch-omarchy-bundle.sh
@@ -71,6 +97,7 @@ part_web() {
     step "Linux builds on K2 Compute (stubbed)";   bash tests/packaging/compute-release.sh
     step "Update signing on the signing host (stubbed)";     bash tests/packaging/updater-signing.sh
     step "CI gate scripts (stubbed)";              bash tests/packaging/ci-gate.sh
+    step "checks.sh runs every step and lists every red"; bash tests/packaging/checks-collect.sh
     step "k2-daemon test groups (no cargo)";       bash scripts/check-daemon-test-targets.sh
     step "Test-group check on broken layouts";     bash tests/packaging/daemon-test-targets.sh
     step "k2-node Mac wall test list (no cargo)";  bash scripts/ci/k2-node-mac-tests.sh check
@@ -306,6 +333,12 @@ part_brand_xy() {
     bash tests/garden/renderer-partner-leaks.sh
 }
 
+if [ "${1:-}" = --fail-fast ]; then
+    set -e
+    shift
+else
+    trap '_checks_failed "$?" "$BASH_COMMAND"' ERR
+fi
 case "${1:-}" in
     web) part_web ;;
     rust-check) part_rust_check ;;
@@ -313,7 +346,10 @@ case "${1:-}" in
     audit) part_audit ;;
     all) part_web; part_rust_check; part_rust_test; part_audit; part_brand_xy ;;
     brand-xy) part_brand_xy ;;
-    *) echo "usage: scripts/ci/checks.sh web|rust-check|rust-test|audit|all|brand-xy" >&2; exit 2 ;;
+    # tests/packaging/checks-collect.sh: a part it exports (export -f), to
+    # check the runner itself. Absent, it is a usage error.
+    selftest) declare -F part_selftest >/dev/null || { echo "checks: no part_selftest" >&2; exit 2; }; part_selftest ;;
+    *) echo "usage: scripts/ci/checks.sh [--fail-fast] web|rust-check|rust-test|audit|all|brand-xy" >&2; exit 2 ;;
 esac
-echo ""
-echo "checks: ${1} passed"
+trap - ERR
+checks_finish "$1"

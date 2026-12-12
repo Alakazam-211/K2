@@ -58,7 +58,7 @@ export interface PasswordRotationStepProps {
 }
 
 // The overlay (the sign-in page) draws its fields and buttons through
-// sign-in-look, so Glass gets the shared ones; these are the extra classes.
+// sign-in-look (the shared field and button); these are the extra classes.
 const CLS = {
   overlay: {
     input: 'disabled:opacity-60',

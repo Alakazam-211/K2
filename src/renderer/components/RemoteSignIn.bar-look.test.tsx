@@ -8,13 +8,12 @@
 // management sign-in, which never moves the window. GateChrome itself is
 // tested in TopBar/PendingNavBar.test.tsx.
 //
-// Look: in Glass the card is the shared Surface on the dialog's material
-// (rounded by the box radius) and the fields and buttons are the shared
-// Input and Button; in Terminal the page is exactly as it was: square, no cut
-// corners, the same classes on every field and button.
+// Look: in both looks the card is the shared Surface on the dialog's
+// material and the fields and buttons are the shared Input and Button:
+// rounded in Glass, cut in Terminal.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(async (cmd: string) => {
@@ -157,69 +156,45 @@ describe('Glass: the card, fields and buttons read as Glass', () => {
     expect(buttonNamed(ROTATION_COPY.submit).className).toContain('bg-[var(--color-accent-fill)]')
     expect(buttonNamed('Cancel').className).toContain('rounded-[var(--radius-field)]')
   })
-
-  it('follows a change of look while open', async () => {
-    document.documentElement.setAttribute('data-style', 'terminal')
-    const host = makeHost()
-    useConnectHostStore.getState().requestSignIn(host)
-    render(<RemoteSignIn host={host} swap />)
-    expect(fields()[0].hasAttribute('data-k2-chamfer')).toBe(false)
-    act(() => {
-      document.documentElement.setAttribute('data-style', 'glass')
-    })
-    await waitFor(() => expect(fields()[0].getAttribute('data-k2-chamfer')).toBe('control'))
-  })
 })
 
-// Today's classes, written out, so any drift in Terminal fails here.
-const FIELD =
-  'w-full px-2.5 py-1.5 text-[13px] bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text-primary)] outline-none focus:border-[var(--color-accent)]'
-const PRIMARY =
-  'flex-1 px-4 py-1.5 text-[13px] text-[var(--color-on-accent)] bg-[var(--color-accent)] hover:opacity-90 cursor-pointer disabled:opacity-60 disabled:cursor-progress'
-const SECONDARY =
-  'px-4 py-1.5 text-[13px] border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-elevated)] cursor-pointer disabled:opacity-60'
-const classes = (el: Element): string[] => el.className.split(/\s+/).filter(Boolean).sort()
-
-describe('Terminal: the page is as it was', () => {
+describe('Terminal: the same shared card, fields and buttons, cut like every other Terminal form', () => {
   beforeEach(() => {
     document.documentElement.setAttribute('data-style', 'terminal')
   })
 
-  it('the sign-in form: square card, today\'s fields and buttons, nothing cut', () => {
+  it('guard: the sign-in form has the cut card, the shared fields (3:1 edge) and the accent fill', () => {
     const host = makeHost()
     useConnectHostStore.getState().requestSignIn(host)
     render(<RemoteSignIn host={host} swap />)
-    const c = card()
-    // Today's card classes, plus the Surface's radius and ring, which are 0
-    // and none in Terminal; no chamfer anywhere on the page.
-    expect(classes(c)).toEqual(
-      classes({
-        className:
-          'w-[360px] max-w-[calc(var(--k2-vw)*0.9)] p-7 border border-[var(--color-border)] bg-[var(--color-bg-surface)] rounded-[var(--radius-box)] [box-shadow:var(--ring-surface)]',
-      } as Element),
-    )
-    expect(c.hasAttribute('data-k2-chamfer')).toBe(false)
-    expect(document.querySelector('[data-k2-chamfer]:not([type="checkbox"])')).toBe(null)
-    expect(classes(c.querySelector('form')!)).toEqual(['flex', 'flex-col', 'gap-3.5'])
-    const [user, pw] = fields()
-    expect(classes(user)).toEqual(classes({ className: `${FIELD} opacity-70 disabled:opacity-60` } as Element))
-    expect(classes(pw)).toEqual(classes({ className: `${FIELD} disabled:opacity-60` } as Element))
-    expect(classes(buttonNamed('Connect'))).toEqual(classes({ className: PRIMARY } as Element))
-    expect(buttonNamed('Connect').type).toBe('submit')
-    expect(classes(buttonNamed('Cancel'))).toEqual(classes({ className: SECONDARY } as Element))
-    expect(buttonNamed('Cancel').type).toBe('button')
+    expect(card().getAttribute('data-k2-chamfer')).toBe('surface')
+    expect(fields()).toHaveLength(2)
+    for (const f of fields()) {
+      expect(f.getAttribute('data-k2-chamfer')).toBe('control')
+      expect(f.className).toContain('border-[var(--color-control-edge)]')
+      expect(f.className).toContain('placeholder:text-[var(--color-text-muted)]')
+    }
+    // The locked username keeps its edge at full strength (no fading).
+    expect(fields()[0].readOnly).toBe(true)
+    expect(fields()[0].className).not.toMatch(/(^|\s)opacity-\d/)
+    expect(fields()[0].className).toContain('text-[var(--color-text-secondary)]')
+    const connect = buttonNamed('Connect')
+    expect(connect.getAttribute('data-k2-chamfer')).toBe('control')
+    expect(connect.className).toContain('bg-[var(--color-accent-fill)]')
+    expect(connect.className).not.toContain('bg-[var(--color-accent)]')
+    expect(buttonNamed('Cancel').getAttribute('data-k2-chamfer')).toBe('control')
   })
 
-  it('the password-change step: today\'s fields and buttons', async () => {
+  it('guard: the password-change step too, and its long label never wraps', async () => {
     const host = makeHost({ token: 'restricted' })
     useConnectHostStore.getState().requestPasswordRotation(host)
     render(<RemoteSignIn host={host} swap />)
     await screen.findByText(ROTATION_COPY.title)
-    expect(classes(card())).toContain('gap-3.5')
-    expect(document.querySelector('[data-k2-chamfer]:not([type="checkbox"])')).toBe(null)
+    expect(card().getAttribute('data-k2-chamfer')).toBe('surface')
     expect(fields()).toHaveLength(3)
-    for (const f of fields()) expect(classes(f)).toEqual(classes({ className: `${FIELD} disabled:opacity-60` } as Element))
-    expect(classes(buttonNamed(ROTATION_COPY.submit))).toEqual(classes({ className: PRIMARY } as Element))
-    expect(classes(buttonNamed('Cancel'))).toEqual(classes({ className: SECONDARY } as Element))
+    for (const f of fields()) expect(f.getAttribute('data-k2-chamfer')).toBe('control')
+    const submit = buttonNamed(ROTATION_COPY.submit)
+    expect(submit.className).toContain('bg-[var(--color-accent-fill)]')
+    expect(submit.className).toContain('whitespace-nowrap')
   })
 })

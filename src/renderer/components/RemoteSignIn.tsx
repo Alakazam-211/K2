@@ -30,7 +30,7 @@
 // already showing a bar (`swap`) draws the pending bar for this server, as
 // the connecting screen does, so the bar stays put through the hand-off.
 // The startup sign-in and the tile's management sign-in keep today's bar.
-// The card, fields and buttons come from sign-in-look (Glass-aware).
+// The card, fields and buttons come from sign-in-look (the shared ones).
 
 import { applyStartPage } from '@/stores/page-view'
 import React, { useEffect, useRef, useState } from 'react'
@@ -368,7 +368,9 @@ export function RemoteSignIn({
             autoCapitalize="none"
             autoCorrect="off"
             spellCheck={false}
-            className={`${usernameLocked ? 'opacity-70 ' : ''}disabled:opacity-60`}
+            // Locked to this server's login: the name reads quieter, the
+            // field keeps its full edge (3:1), as a read-only field does.
+            className={`${usernameLocked ? 'text-[var(--color-text-secondary)] ' : ''}disabled:opacity-60`}
           />
         </label>
 

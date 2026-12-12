@@ -2048,6 +2048,76 @@ pub fn find_all_names_its_version() {
     println!("find_all_names_its_version: {} rows of v{v}", rows.len());
 }
 
+/// find_next_call: a paged `entity find` through the kit gives its next page's call, in text
+/// (`ToolOutput::next_call`) and with the result asked for (the same, and the result's
+/// `page.next`): the find's words and the data's `next`. Each next call reads the next page, the
+/// pages together are the whole answer, and the last page gives none. Plant: `NextPageDropped`
+/// (the next page left in the data only).
+#[test]
+pub fn find_next_call() {
+    let f = fx("nextcall");
+    let b = testgen::edit_sampler(Ver::R2018).build();
+    let s = f.open("plan.dxf", &b.bytes);
+    let bot = f.join(&s, "bot", ParticipantKind::Agent);
+    let find = ["entity", "find", "--layer", "A-WALL"];
+    let all = found(&call(&s, bot, &[&find[..], &["--all"][..]].concat()));
+    assert!(all.len() > 2, "find_next_call: more than one page: {all:?}");
+    let next = |o: &ToolOutput| o.next_call().map(|n| n.argv());
+    let mut argv: Vec<String> = [&find[..], &["--limit", "2"][..]]
+        .concat()
+        .iter()
+        .map(|x| (*x).to_owned())
+        .collect();
+    let (mut pages, mut seen) = (0, Vec::new());
+    loop {
+        let words: Vec<&str> = argv.iter().map(String::as_str).collect();
+        let t = s
+            .run_tool(bot, &argv, &ToolOptions::new())
+            .expect("in text");
+        let j = call(&s, bot, &words);
+        pages += 1;
+        assert_eq!(
+            (t.exit, j.exit),
+            (0, 0),
+            "find_next_call: page {pages}: {}",
+            res(&j).to_json()
+        );
+        seen.extend(found(&j));
+        let data = strings(get(res(&j), &["data", "next"]));
+        let want: Option<Vec<String>> = data.clone().map(|n| {
+            let mut w = vec!["entity".to_owned(), "find".to_owned()];
+            w.extend(n);
+            w
+        });
+        let page = (
+            get(res(&j), &["page", "next", "verb"])
+                .as_str()
+                .map(str::to_owned),
+            strings(get(res(&j), &["page", "next", "args"])),
+        );
+        assert_eq!(
+            (next(&t), next(&j), page),
+            (
+                want.clone(),
+                want.clone(),
+                (data.as_ref().map(|_| "entity find".to_owned()), data)
+            ),
+            "find_next_call: page {pages}: the next call, in text and as data"
+        );
+        match want {
+            Some(w) => argv = w,
+            None => break,
+        }
+    }
+    assert_eq!(
+        (seen.len(), pages > 1),
+        (all.len(), true),
+        "find_next_call: the pages are the whole answer"
+    );
+    assert_eq!(seen, all, "find_next_call: each row once, in order");
+    println!("find_next_call: {pages} pages, {} rows", seen.len());
+}
+
 /// text_set_rotate_undo: an agent's `text set --rotate` through the kit, undone: the bytes are
 /// the drawing's before it.
 #[test]

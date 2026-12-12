@@ -468,13 +468,18 @@ fn read_verb(
         Value::Obj(kv) => fields.extend(kv),
         other => fields.push(("value".into(), other)),
     }
-    if let Some(next) = o.next {
+    if let Some(next) = &o.next {
         fields.push((
             "next".into(),
-            Value::List(next.into_iter().map(Value::from).collect()),
+            Value::List(next.iter().map(|a| Value::from(a.as_str())).collect()),
         ));
     }
-    Ok(BlobVerbOut::read(o.stdout).with_data(Value::Obj(fields)))
+    let out = BlobVerbOut::read(o.stdout).with_data(Value::Obj(fields));
+    // the next page's call, for the kit to hand the host in text too (`ToolOutput::next_call`)
+    match o.next {
+        Some(next) if !mutant::active("NextPageDropped") => Ok(out.next_page(next)),
+        _ => Ok(out),
+    }
 }
 
 macro_rules! read_verbs {

@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.6.1: pairs with kit v0.28.0
+
+**Requires `k2-mpc-base` v0.28.0**: the finds hand the kit their next page's call
+(`BlobVerbOut::next_page`, read back by a host with `ToolOutput::next_call`), which is new in it.
+Crate versions: `k2-mpc-cad-model`, `k2-mpc-dxf`, `k2-mpc-dwg` and `k2-mpc-cad-measure` 0.6.1
+(`dwg-format` stays 0.1.0, unchanged). `Cargo.lock` and `fuzz/Cargo.lock` record k2-mpc-base
+0.28.0 and the crate versions. Drawings behave as in v0.6.0 but for the addition below; nothing
+breaks.
+
+- **A paged read's next call reaches the host in text too** (`k2-mpc-dxf`). `entity find`,
+  `text find`, `attrib find` and `draw page` hand the kit the arguments of the call that reads
+  their next page (`BlobVerbOut::next_page`), so the kit's `ToolOutput::next_call()` gives that
+  call whether or not the call asked for its result as data, for a host to print after the rows;
+  with the result asked for it is also the result's `page.next`. The last page gives none.
+  The text and the data's `next` are unchanged. **Needs kit v0.28.0**
+  (`BlobVerbOut::next_page`, `ToolOutput::next_call`).
+
 ## v0.6.0: pairs with kit v0.27.0
 
 **Requires `k2-mpc-base` v0.27.0**: `entity delete --mine` and the doc's mint floor use the kit's

@@ -100,6 +100,7 @@ const PLANTS: &[(&str, Row)] = &[
     ("AfterInclusive", verbs::find_live_loop_ends),
     ("AllCapsSilently", verbs::find_all),
     ("AfterLooksUp", edit_session::find_after_deleted_anchor),
+    ("NextPageDropped", edit_session::find_next_call),
     // the drawing-model read
     ("DrawByLayerUnresolved", draw::draw_style_resolved),
     ("ByBlockResolvedInBlock", draw::draw_block_scope_insert),

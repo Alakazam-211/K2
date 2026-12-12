@@ -83,14 +83,15 @@ handle at most once and ends (a deleted anchor is no refusal; a new entity shows
 page). Limit: an entity that starts matching behind the cursor (moved into the window) isn't
 seen; `--all` gives one version's every match in one call, and says which version (`version` in
 its data, and its last line), and refuses past 10,000 (`DXF-E014`). The text carries rows
-only: the next call is in the data (`next`), for the host to show.
+only: the next call is in the data (`next`), and the kit hands it to the host in text too
+(`ToolOutput::next_call`), for the host to show.
 
 **Inside the kit**, each read verb is a blob verb (`BlobPack::verbs`) run through
 `BlobSession::run_tool` on the version the kit hands it; its data names its shape (`schema`) and,
-for a paged read, the next call (`next`). `draw header` and `draw page` take that version as
-their `--version` (another is refused). The pack's refusals are listed by id
-(`BlobPack::errors`): the reader's `DXF-E001` to `DXF-E003`, and the shared model's `CAD-E0nn`
-under the pack's name as `DXF-E0nn`.
+for a paged read, the next call (`next`, and `BlobVerbOut::next_page` for the kit). `draw header`
+and `draw page` take that version as their `--version` (another is refused). The pack's refusals
+are listed by id (`BlobPack::errors`): the reader's `DXF-E001` to `DXF-E003`, and the shared
+model's `CAD-E0nn` under the pack's name as `DXF-E0nn`.
 
 **Holds** (claims on nodes) reach, under `ClaimPolicy::Respect`: on a layer, every entity on it;
 on a block definition, model space or a layout, everything in it; on anything else, the node.

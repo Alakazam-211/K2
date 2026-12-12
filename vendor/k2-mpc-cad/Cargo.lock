@@ -150,7 +150,7 @@ dependencies = [
 
 [[package]]
 name = "k2-mpc-base"
-version = "0.27.0"
+version = "0.28.0"
 dependencies = [
  "libc",
  "redb",
@@ -161,7 +161,7 @@ dependencies = [
 
 [[package]]
 name = "k2-mpc-cad-measure"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "dwg-format",
  "k2-mpc-base",
@@ -172,14 +172,14 @@ dependencies = [
 
 [[package]]
 name = "k2-mpc-cad-model"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "k2-mpc-base",
 ]
 
 [[package]]
 name = "k2-mpc-dwg"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "dwg-format",
  "k2-mpc-base",
@@ -188,7 +188,7 @@ dependencies = [
 
 [[package]]
 name = "k2-mpc-dxf"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "k2-mpc-base",
  "k2-mpc-cad-model",

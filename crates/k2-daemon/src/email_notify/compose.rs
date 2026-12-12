@@ -708,4 +708,37 @@ mod tests {
         assert!(s.contains("Message-ID: <mid-1@brand.test>"), "{s}");
         assert!(!s.to_ascii_lowercase().contains("\r\nbcc:"), "{s}");
     }
+
+    /// lettre 0.11.26 (RUSTSEC-2026-0666): a String body's LF -> CRLF
+    /// conversion was quadratic in the number of lines on 0.11.24. An App's
+    /// email.send text and html (an App guest's words, like a contact form's)
+    /// reach `SinglePart::plain`/`html`, so bodies of bare line feeds at the
+    /// size caps must compose at once. Fails on lettre 0.11.24.
+    #[test]
+    fn bodies_of_line_feeds_at_the_caps_compose_in_linear_time() {
+        let text = "\n".repeat(MAX_TEXT_BYTES);
+        let html = "\n".repeat(MAX_HTML_BYTES);
+        let headers = BTreeMap::new();
+        let start = std::time::Instant::now();
+        let raw = rfc822(
+            &Message {
+                from_name: "Brand",
+                from: "noreply@brand.test",
+                to: &["a@x.test".to_string()],
+                cc: &[],
+                subject: "Hello",
+                text: Some(&text),
+                html: Some(&html),
+                reply_to: &[],
+                headers: &headers,
+                message_id: "mid-1@brand.test",
+            },
+            std::time::SystemTime::UNIX_EPOCH,
+        )
+        .expect("compose");
+        let took = start.elapsed();
+        assert!(took < std::time::Duration::from_secs(2), "{} KiB of line feeds took {took:?}", (MAX_TEXT_BYTES + MAX_HTML_BYTES) / 1024);
+        let crlfs = raw.windows(2).filter(|w| w == b"\r\n").count();
+        assert!(crlfs >= MAX_TEXT_BYTES + MAX_HTML_BYTES, "every line feed became a CRLF ({crlfs})");
+    }
 }

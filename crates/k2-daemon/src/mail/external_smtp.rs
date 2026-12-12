@@ -821,6 +821,125 @@ mod tests {
         assert!(parsed.bcc().is_none(), "no Bcc header: {text}");
     }
 
+    fn one_attachment() -> OutAttachment {
+        OutAttachment {
+            scanned: false,
+            filename: "notes.txt".to_string(),
+            content_type: "text/plain".to_string(),
+            bytes: b"x".to_vec(),
+        }
+    }
+
+    /// Every byte of a composed message is printable ASCII, a tab, or half
+    /// of a CRLF. Panics with the offset of the first that isn't.
+    fn assert_no_raw_control_bytes(raw: &[u8]) {
+        for (i, &b) in raw.iter().enumerate() {
+            let ok = match b {
+                b'\t' | 0x20..=0x7e => true,
+                b'\r' => raw.get(i + 1) == Some(&b'\n'),
+                b'\n' => i > 0 && raw[i - 1] == b'\r',
+                _ => false,
+            };
+            assert!(ok, "raw byte {b:#04x} at offset {i}: {}", String::from_utf8_lossy(raw));
+        }
+    }
+
+    /// lettre 0.11.26 encodes the other control characters in header values
+    /// too: 0.11.24 wrote VT, FF, the C0 separators and DEL as they were, and
+    /// some readers split lines on them. A reply's subject and thread ids
+    /// come from the source message, which anyone can send, so none of them
+    /// may reach the wire raw. Fails on lettre 0.11.24 (the subject's VT).
+    #[test]
+    fn multipart_send_writes_no_raw_control_characters_in_headers() {
+        let inbox = external::tests::test_inbox("X1", "p1", "rosita@example.com");
+        let hostile = "hi\u{b}Bcc: attacker@evil.example\u{c}\u{1c}\u{1d}\u{1e}\u{1f}\u{7f}x";
+        let mut att = one_attachment();
+        att.filename = format!("{hostile}.txt");
+        let in_reply_to = format!("<a@b{hostile}>");
+        let references = format!("<z@y> <q@r{hostile}>");
+        let raw = compose_outgoing_multipart(
+            &inbox,
+            &[MailAddr { name: Some(hostile.to_string()), email: "pat@dest.example".into() }],
+            &[],
+            hostile,
+            "body",
+            std::time::SystemTime::UNIX_EPOCH,
+            "<mid-1@example.com>",
+            Some(&in_reply_to),
+            Some(&references),
+            &[att],
+        )
+        .expect("composes");
+        assert_no_raw_control_bytes(&raw);
+        let parsed = mail_parser::MessageParser::default().parse(raw.as_slice()).expect("parses back");
+        assert!(parsed.bcc().is_none(), "no Bcc header: {}", String::from_utf8_lossy(&raw));
+    }
+
+    /// A CR or LF in an address is refused, in the headers and in the SMTP
+    /// envelope (RCPT TO), so it can't add a header or an SMTP command. lettre's
+    /// `Address` refused these before 0.11.26 too: this pins it.
+    #[test]
+    fn a_line_break_in_an_address_is_refused() {
+        for bad in [
+            "pat@dest.example\r\nBcc: attacker@evil.example",
+            "pat@dest.example\nRCPT TO:<attacker@evil.example>",
+            "pat\r@dest.example",
+            "pat@dest.example\r",
+        ] {
+            assert!(mailbox_of(None, bad).is_err(), "header address {bad:?} was accepted");
+            assert!(
+                build_envelope("rosita@example.com", &[bad.to_string()]).is_err(),
+                "envelope recipient {bad:?} was accepted"
+            );
+            assert!(build_envelope(bad, &["pat@dest.example".to_string()]).is_err(), "envelope sender {bad:?} was accepted");
+            let inbox = external::tests::test_inbox("X1", "p1", "rosita@example.com");
+            let err = compose_outgoing_multipart(
+                &inbox,
+                &[MailAddr { name: None, email: bad.to_string() }],
+                &[],
+                "hi",
+                "body",
+                std::time::SystemTime::UNIX_EPOCH,
+                "<mid-1@example.com>",
+                None,
+                None,
+                &[one_attachment()],
+            )
+            .expect_err("a recipient with a line break is refused");
+            assert!(err.contains("message address"), "{err}");
+        }
+    }
+
+    /// lettre 0.11.26 (RUSTSEC-2026-0666): converting a String body's LF line
+    /// endings to CRLF took time quadratic in the number of lines (seconds of
+    /// CPU per MB of line feeds on 0.11.24). The attachment path hands an
+    /// agent's or person's text body (up to send::MAX_MESSAGE_BYTES) to
+    /// `SinglePart::plain`, so 1 MiB of bare line feeds must compose at once.
+    /// Fails on lettre 0.11.24.
+    #[test]
+    fn multipart_send_converts_a_body_of_line_feeds_in_linear_time() {
+        let inbox = external::tests::test_inbox("X1", "p1", "rosita@example.com");
+        let body = "\n".repeat(1024 * 1024);
+        let start = std::time::Instant::now();
+        let raw = compose_outgoing_multipart(
+            &inbox,
+            &[MailAddr { name: None, email: "pat@dest.example".into() }],
+            &[],
+            "hi",
+            &body,
+            std::time::SystemTime::UNIX_EPOCH,
+            "<mid-1@example.com>",
+            None,
+            None,
+            &[one_attachment()],
+        )
+        .expect("composes");
+        let took = start.elapsed();
+        assert!(took < std::time::Duration::from_secs(2), "1 MiB of line feeds took {took:?} to compose");
+        let crlfs = raw.windows(2).filter(|w| w == b"\r\n").count();
+        assert!(crlfs >= 1024 * 1024, "every line feed became a CRLF ({crlfs})");
+    }
+
     #[test]
     fn derive_smtp_route_covers_providers_generic_and_overrides() {
         let g = derive_smtp_route(&inbox_with("imap.gmail.com", None, None, None)).unwrap();

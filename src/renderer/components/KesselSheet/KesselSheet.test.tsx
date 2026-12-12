@@ -115,6 +115,8 @@ const ACCOUNTS = {
 }
 
 let who: Record<string, unknown> = { owner: true, role: 'owner' }
+/** Set by `holdWho`: the whoami answer waits for the test. */
+let heldWho: Promise<Record<string, unknown>> | null = null
 let accountsBody: Record<string, unknown> = ACCOUNTS
 let statusBody: Record<string, unknown> = status()
 
@@ -127,12 +129,13 @@ beforeEach(() => {
   h.requestLlmSignIn.mockClear()
   h.defaultAgent = 'codex'
   who = { owner: true, role: 'owner' }
+  heldWho = null
   statusBody = status()
   accountsBody = ACCOUNTS
   h.daemonCliGet.mockImplementation(async (route: string) => {
     if (route === 'first-run/status') return statusBody
     if (route === 'llm/accounts/list') return accountsBody
-    if (route === 'auth/whoami') return who
+    if (route === 'auth/whoami') return heldWho ?? who
     throw new Error(`unexpected GET ${route}`)
   })
   // A server without Kessel's setup line, unless a test says otherwise.
@@ -148,14 +151,38 @@ afterEach(() => {
   __resetServerScopesForTests()
 })
 
+/** Let every answer already given reach the sheet. The daemon is a mock that
+ *  answers at once, so one turn of the event loop runs all that follows; no
+ *  clock to beat on a busy machine, as `waitFor`'s one second is. */
+async function settled(): Promise<void> {
+  await act(async () => {
+    await new Promise((done) => setTimeout(done, 0))
+  })
+}
+
 async function openSheet(): Promise<void> {
   render(<KesselSheet />)
-  await waitFor(() => expect(screen.getByTestId('kessel-name')).toBeTruthy())
+  await settled()
+  expect(screen.getByTestId('kessel-name')).toBeTruthy()
 }
 
 async function toStep2(): Promise<void> {
   fireEvent.click(screen.getByTestId('kessel-next'))
-  await waitFor(() => expect(screen.getByTestId('kessel-create')).toBeTruthy())
+  await settled()
+  expect(screen.getByTestId('kessel-create')).toBeTruthy()
+}
+
+/** Hold the daemon's "who is this" answer; the result gives it and lets the
+ *  sheet draw it. */
+function holdWho(answer: Record<string, unknown>): () => Promise<void> {
+  let give: (v: Record<string, unknown>) => void = () => {}
+  heldWho = new Promise((resolve) => {
+    give = resolve
+  })
+  return async () => {
+    give(answer)
+    await settled()
+  }
 }
 
 describe('KesselSheet', () => {
@@ -198,10 +225,11 @@ describe('KesselSheet', () => {
   })
 
   it('an Admin creator is told Kessel asks an Owner', async () => {
-    who = { owner: false, role: 'admin' }
+    const answerWho = holdWho({ owner: false, role: 'admin' })
     await openSheet()
     await toStep2()
-    await waitFor(() => expect(screen.getByTestId('kessel-admin-line').textContent).toBe(KESSEL_SHEET_COPY.adminCreator))
+    await answerWho()
+    expect(screen.getByTestId('kessel-admin-line').textContent).toBe(KESSEL_SHEET_COPY.adminCreator)
   })
 
   it('Create Kessel posts the pick, closes and opens Kessel in Split', async () => {
@@ -667,12 +695,16 @@ describe('Kessel sheet helpers', () => {
     })
 
     it('an Admin gets no tick box, only the line that an Owner can', async () => {
-      who = { owner: false, role: 'admin' }
+      const answerWho = holdWho({ owner: false, role: 'admin' })
       await openSheet()
       await toStep2()
-      await waitFor(() => expect(screen.getByTestId('kessel-admin-agent-admin-line').textContent).toBe(
+      // Until the daemon says who this is, neither shows.
+      expect(screen.queryByTestId('kessel-admin-agent-line')).toBeNull()
+      expect(screen.queryByTestId('kessel-admin-agent-admin-line')).toBeNull()
+      await answerWho()
+      expect(screen.getByTestId('kessel-admin-agent-admin-line').textContent).toBe(
         "An Owner can let Kessel manage your other agents' permissions, in Kessel's Agent tab.",
-      ))
+      )
       expect(screen.queryByTestId('kessel-admin-agent-line')).toBeNull()
     })
 

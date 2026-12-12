@@ -120,3 +120,26 @@ fn the_macs_nothing_detail_names_this_app_by_the_brand() {
     assert!(answer.contains("Download {}") && answer.contains("brand::PRODUCT_NAME"), "{answer}");
     assert!(!answer.contains("K5"), "{answer}");
 }
+
+/// "You're in K5 now" (0.47.5) follows a switch this version finished here,
+/// and nothing else: not an unfinished one, not a new install or "Start
+/// fresh" (no record), not the first start after a normal update.
+#[test]
+fn only_a_finished_switch_by_this_version_is_one_to_tell_of() {
+    use super::super::journal::{switched_by, Journal};
+    let mut j = Journal::new(1_800_000_000);
+    assert_eq!(switched_by(Some(&j), Some("0.47.5"), "0.47.5"), None, "not finished");
+    j.finished = true;
+    assert_eq!(switched_by(Some(&j), Some("0.47.5"), "0.47.5"), Some(1_800_000_000));
+    assert_eq!(switched_by(Some(&j), Some("0.47.4"), "0.47.5"), None, "switched by 0.47.4, updated since");
+    assert_eq!(switched_by(Some(&j), None, "0.47.5"), None, "no commit marker");
+    assert_eq!(switched_by(None, Some("0.47.5"), "0.47.5"), None, "no switch here");
+
+    // The app answers it from the engine's record and K5's marker.
+    let cmd = include_str!("../../../../src-tauri/src/commands/k5_takeover.rs");
+    let f = &cmd[cmd.find("pub fn k5_takeover_status(").expect("the status")..];
+    let f = &f[..f.find("\n}\n").expect("its end")];
+    for part in ["JOURNAL_FILE", "MARKER_FILE", "read_marker_at(", "journal::switched_by(", "\"switchedAt\""] {
+        assert!(f.contains(part), "{part}: {f}");
+    }
+}

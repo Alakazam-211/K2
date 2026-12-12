@@ -206,6 +206,11 @@ function resolveToastAnchor(settingsOpen: boolean, page: AppPage): ToastAnchor |
   return findWorkspaceToastHost()
 }
 
+/** Whether a toast added now has a visible place to show. */
+export function toastHasPlace(): boolean {
+  return resolveToastAnchor(useSettingsStore.getState().settingsOpen, usePageViewStore.getState().page) !== null
+}
+
 /** In a pane: its top right, and never wider than the pane (a narrow
  *  terminal beside a Thread), so a toast wraps inside it instead of
  *  running off both edges. */

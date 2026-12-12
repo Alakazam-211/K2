@@ -127,3 +127,13 @@ impl Journal {
         out
     }
 }
+
+/// The switch `version` (this app's) finished on this computer: when it
+/// began, unix seconds, which names that one switch. `None` without one.
+/// `journal` is this module's record, set `finished` only once K5 committed
+/// and the takeover's last step ran; a new install and "Start fresh" have
+/// none. `marker_version` is the commit marker's `byVersion`, written once
+/// by the version that switched, so an update later is no switch.
+pub fn switched_by(journal: Option<&Journal>, marker_version: Option<&str>, version: &str) -> Option<u64> {
+    journal.filter(|j| j.finished && marker_version == Some(version)).map(|j| j.started_at)
+}

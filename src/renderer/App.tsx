@@ -122,6 +122,7 @@ import { PRODUCT_NAME } from '@/lib/brand'
 import { GETTING_READY_TEXT } from '@/lib/getting-ready'
 import { K5BridgeHostLazy } from '@/lib/k5-bridge/entry'
 import { applyK2Import } from '@/lib/k5-k2-import-apply'
+import { watchForSwitchedNotice } from '@/lib/k5-switched-notice'
 import { trashK2WhenRetired } from '@/lib/k5-k2-trash'
 import { useHostSwitchPaints } from './hooks/useHostSwitchPaints'
 
@@ -454,7 +455,10 @@ function AppRoot(): React.JSX.Element {
     } catch {
       main = false
     }
-    if (main) void trashK2WhenRetired()
+    if (!main) return
+    void trashK2WhenRetired()
+    // The first start after the switch: "You're in K5 now", once.
+    return watchForSwitchedNotice()
   }, [])
 
   // Both Shift keys together opens Send feedback.

@@ -110,6 +110,10 @@ export async function startK2Takeover(password?: string): Promise<TakeoverAnswer
 export interface TakeoverStatus {
   finished: boolean
   started: boolean
+  /** This version finished a switch on this computer: when it began (unix
+   *  seconds, which names that switch). Null after a normal update, a new
+   *  install or Start fresh. */
+  switchedAt?: number | null
 }
 
 /** The first screen's watchdog: has the switch finished? (The same record

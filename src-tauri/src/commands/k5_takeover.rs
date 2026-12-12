@@ -457,15 +457,20 @@ fn failed_for_the_screen(rec: &k2_client::k5_bridge::import_record::ImportRecord
 /// on a Mac and on Linux `<the journal folder>/takeover-progress.json`),
 /// read here without building a plan: Linux's plan runs the switch's
 /// preflight, which a read must not depend on. `started`: a record is
-/// there. Reads only.
+/// there. `switchedAt`: this version finished a switch here, and when it
+/// began (`journal::switched_by`; the app says so once), else `null`. Reads
+/// only.
 #[tauri::command]
 pub fn k5_takeover_status() -> Result<serde_json::Value, String> {
     let home = k2_client::k5_bridge::real_home::real_user_home().ok_or("this user has no home in the user record")?;
     let dir = k2_client::k5_bridge::handoff::journal_dir(&home).ok_or("the switch's journal folder can't be named")?;
     let os = k2_client::takeover::real_os::RealOs::new();
     let j = k2_client::takeover::journal::Journal::load(&os, &dir.join(k2_client::takeover::plan::JOURNAL_FILE))?;
+    let marker = k2_client::takeover_marker::read_marker_at(&k2_client::paths::k5_home_in(&home).join(k2_client::takeover_marker::MARKER_FILE)).ok().flatten();
+    let by = marker.as_ref().and_then(|m| m.by_version.as_deref());
     Ok(serde_json::json!({
         "finished": j.as_ref().is_some_and(|j| j.finished),
+        "switchedAt": k2_client::takeover::journal::switched_by(j.as_ref(), by, env!("CARGO_PKG_VERSION")),
         "started": j.is_some(),
         "cliLinks": cli_links_recorded(),
     }))

@@ -330,6 +330,9 @@ const PRIMARY_SCOPE_CALLERS: readonly string[] = [
   // server (Settings → General row, Add Workspace / Git Init banners).
   'lib/git-tools.ts',
   'lib/heartbeat-delivery.ts',
+  // 0.47.5 "You're in K5 now": waits until this window's own "What's new"
+  // (its server's, as WhatsNewModal) was read.
+  'lib/k5-switched-notice.ts',
   'lib/pick-remote-image.ts',
   'lib/start-clone-to.ts',
   // 0.45.4: the landing-tab pref is keyed by the window's server + login.

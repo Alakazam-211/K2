@@ -18,7 +18,14 @@
 
 import { create } from 'zustand'
 import { invoke } from '@tauri-apps/api/core'
-import { STYLES, type StyleMeta, type StylePaletteMeta, type StyleScheme } from '@/styles.generated'
+import {
+  STYLES,
+  getStyle,
+  type StyleChoiceMeta,
+  type StyleMeta,
+  type StylePaletteMeta,
+  type StyleScheme,
+} from '@/styles.generated'
 import {
   DAEMON_STYLE_DEFAULT,
   DEFAULT_PALETTE_ACCENTS,
@@ -31,6 +38,7 @@ import {
   type StyleSelection,
 } from '@/lib/style-resolve'
 import { dialStorageKey, formatDialValue, resolveDialValue } from '@/lib/style-dials'
+import { choiceStorageKey, resolveChoiceOption } from '@/lib/style-choices'
 import {
   ACCENT_VARS,
   accentStorageKey,
@@ -116,9 +124,14 @@ interface StyleState extends StyleSelection {
   setAccent: (choice: AccentChoice) => void
   /** The applied palette back to its own accent, at once. */
   resetAccent: () => void
+  /** Pick an option of one of the active style's choices (Glass's Corner
+   *  shape), live and saved. Returns whether storage kept it; an unknown
+   *  choice or option changes nothing and returns false. */
+  setChoice: (choiceId: string, optionId: string) => boolean
   /** This computer back to the look K2 ships: DEFAULT_SELECTION (style,
-   *  mode, Auto palettes, spacing), every palette's own accent, every dial
-   *  and every text weight at its default. Returns whether storage kept it. */
+   *  mode, Auto palettes, spacing), every palette's own accent, every dial,
+   *  every choice and every text weight at its default. Returns whether
+   *  storage kept it. */
   resetToDefaults: () => boolean
 }
 
@@ -151,6 +164,38 @@ function stampDialProperties(style: StyleMeta): void {
     }
     if (raw == null || raw.trim() === '' || !Number.isFinite(Number(raw))) continue
     html.style.setProperty(dial.token, formatDialValue(dial, resolveDialValue(dial, raw)))
+  }
+}
+
+/** Write one choice's option onto <html>: that choice's tokens are cleared,
+ *  then the option's are stamped, unless it is the default (which stamps
+ *  nothing, so the token file shows through). */
+function stampChoiceOption(choice: StyleChoiceMeta, optionId: string | null): void {
+  const html = document.documentElement
+  for (const o of choice.options) for (const name of Object.keys(o.tokens ?? {})) html.style.removeProperty(name)
+  const option = resolveChoiceOption(choice, optionId)
+  if (option === null || option.id === choice.default) return
+  for (const [name, value] of Object.entries(option.tokens ?? {})) html.style.setProperty(name, value)
+}
+
+/** Stamp the style's saved choices, the way dials are stamped: every token
+ *  any option of any style's choices declares is cleared first, so switching
+ *  styles never leaves one behind; then only a saved option other than the
+ *  default is stamped (`k2.choice.<styleId>.<choiceId>`). An unknown value or
+ *  a storage failure leaves the default. */
+function stampChoiceProperties(style: StyleMeta): void {
+  const html = document.documentElement
+  for (const s of STYLES) {
+    for (const c of s.choices) for (const o of c.options) for (const name of Object.keys(o.tokens ?? {})) html.style.removeProperty(name)
+  }
+  for (const choice of style.choices) {
+    let raw: string | null = null
+    try {
+      raw = localStorage.getItem(choiceStorageKey(style.id, choice.id))
+    } catch {
+      // Privacy-mode storage failure → the default.
+    }
+    stampChoiceOption(choice, raw)
   }
 }
 
@@ -195,6 +240,7 @@ export function stampStyleAttributes(sel: StyleSelection): void {
   if (gapsPreset) html.setAttribute('data-gaps', gapsPreset)
   else html.removeAttribute('data-gaps')
   stampDialProperties(style)
+  stampChoiceProperties(style)
   stampAccentProperties(style, resolvedPalette, resolvedScheme)
   syncTrafficLights()
   syncWindowCorners()
@@ -709,7 +755,7 @@ function selectionOf(s: StyleSelection): StyleSelection {
 }
 
 /** Every saved piece of the look a style keeps per client, for every style:
- *  each palette's accent (and the old shared key), each dial, and the text
+ *  each palette's accent (and the old shared key), each dial, each choice, and the text
  *  weight and remembered palette for both appearances. Settings → Styles'
  *  "Reset to defaults". */
 export function lookStorageKeys(): string[] {
@@ -718,6 +764,7 @@ export function lookStorageKeys(): string[] {
     keys.push(legacyAccentStorageKey(style.id))
     for (const p of style.palettes) keys.push(accentStorageKey(style.id, p.id))
     for (const d of style.dials) keys.push(dialStorageKey(style.id, d.id))
+    for (const c of style.choices) keys.push(choiceStorageKey(style.id, c.id))
     for (const scheme of ['dark', 'light'] as const) {
       keys.push(textGammaStorageKey(style.id, scheme), lsStylePaletteFor(style.id, scheme))
     }
@@ -826,6 +873,23 @@ export const useStyleStore = create<StyleState>((set, get) => ({
     }
     set({ accent: null })
     applyAccent(sel, null)
+  },
+
+  setChoice: (choiceId: string, optionId: string) => {
+    const style = getStyle(get().styleId)
+    const choice = style?.choices.find((c) => c.id === choiceId)
+    if (!style || !choice || resolveChoiceOption(choice, optionId) === null) return false
+    let saved = true
+    try {
+      const key = choiceStorageKey(style.id, choice.id)
+      localStorage.setItem(key, optionId)
+      saved = localStorage.getItem(key) === optionId
+    } catch {
+      // Still applies below for this session; it just won't survive a relaunch.
+      saved = false
+    }
+    if (typeof document !== 'undefined') stampChoiceOption(choice, optionId)
+    return saved
   },
 
   resetToDefaults: () => {

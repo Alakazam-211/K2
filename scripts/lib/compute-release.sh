@@ -547,6 +547,32 @@ k2cr_wait() {
     done
 }
 
+# Fetch one compute job's status, receipt, and artifacts into its own
+# state/files subdirs (safe to run concurrently across jobs in jobs.tsv).
+_k2cr_fetch_one() {
+    local label="$1" job="$2" d="$K2CR_STATE/$1"
+    mkdir -p "$d"
+    rm -f "$d/fetch.status"
+    if ! k2cr_k2 compute get "$job" --json > "$d/get.json" 2>"$d/get.err"; then
+        # A failed job still has a result object; get exits with the job's code.
+        if [ ! -s "$d/get.json" ]; then
+            printf 'get_failed\n' > "$d/fetch.status"
+            return 1
+        fi
+    fi
+    if ! k2cr_k2 compute receipt "$job" --json > "$d/receipt.json" 2>"$d/receipt.err"; then
+        printf 'receipt_failed\n' > "$d/fetch.status"
+        return 1
+    fi
+    rm -rf "${K2CR_FILES:?}/$label"
+    if ! k2cr_k2 compute fetch "$job" --out "$K2CR_FILES/$label" --over-relay --json > "$d/fetch.json" 2>"$d/fetch.err"; then
+        printf 'fetch_failed\n' > "$d/fetch.status"
+        return 1
+    fi
+    printf 'ok\n' > "$d/fetch.status"
+    return 0
+}
+
 # Fetch and verify every job. 0 = every job verified.
 k2cr_collect() {
     local label job node kind arch argv_json bad=0 d require="" cross=""
@@ -558,21 +584,44 @@ k2cr_collect() {
     pins="$(git show "${K2CR_COMMIT}:scripts/ci/cross-pins.sh" 2>/dev/null || true)"
     zsha="$(printf '%s\n' "$pins" | sed -n 's/^K2_CROSS_ZIG_SHA256_X86_64="\([0-9a-f]*\)"$/\1/p')"
     zbsha="$(printf '%s\n' "$pins" | sed -n 's/^K2_CROSS_ZIGBUILD_CRATE_SHA256="\([0-9a-f]*\)"$/\1/p')"
+    # Phase 1: fetch all jobs concurrently so relay transfers overlap
+    # (K2_COMPUTE_COLLECT_PARALLEL=0 restores the serial loop).
+    local pids=() pid fetch_status
+    if [ "${K2_COMPUTE_COLLECT_PARALLEL:-1}" = "0" ]; then
+        while IFS=$'\t' read -r label job node kind arch argv_json; do
+            [ -n "$label" ] || continue
+            _k2cr_fetch_one "$label" "$job" || true
+        done < "$K2CR_STATE/jobs.tsv"
+    else
+        while IFS=$'\t' read -r label job node kind arch argv_json; do
+            [ -n "$label" ] || continue
+            _k2cr_fetch_one "$label" "$job" &
+            pids+=("$!")
+        done < "$K2CR_STATE/jobs.tsv"
+        for pid in ${pids[@]+"${pids[@]}"}; do
+            wait "$pid" || true
+        done
+    fi
+    # Phase 2: check every job's fetch status and verdict in deterministic order.
     while IFS=$'\t' read -r label job node kind arch argv_json; do
         [ -n "$label" ] || continue
         d="$K2CR_STATE/$label"
-        mkdir -p "$d"
-        if ! k2cr_k2 compute get "$job" --json > "$d/get.json" 2>"$d/get.err"; then
-            # A failed job still has a result object; get exits with the job's code.
-            [ -s "$d/get.json" ] || { echo "  ✗ $label: k2 compute get failed: $(head -c 300 "$d/get.err")" >&2; bad=1; continue; }
-        fi
-        if ! k2cr_k2 compute receipt "$job" --json > "$d/receipt.json" 2>"$d/receipt.err"; then
-            echo "  ✗ $label: no receipt: $(head -c 300 "$d/receipt.err")" >&2; bad=1; continue
-        fi
-        rm -rf "${K2CR_FILES:?}/$label"
-        if ! k2cr_k2 compute fetch "$job" --out "$K2CR_FILES/$label" --over-relay --json > "$d/fetch.json" 2>"$d/fetch.err"; then
-            echo "  ✗ $label: fetch failed: $(tail -c 300 "$d/fetch.err")" >&2; bad=1; continue
-        fi
+        fetch_status="$(cat "$d/fetch.status" 2>/dev/null || true)"
+        case "$fetch_status" in
+            ok) ;;
+            get_failed)
+                echo "  ✗ $label: k2 compute get failed: $(head -c 300 "$d/get.err")" >&2
+                bad=1; continue ;;
+            receipt_failed)
+                echo "  ✗ $label: no receipt: $(head -c 300 "$d/receipt.err")" >&2
+                bad=1; continue ;;
+            fetch_failed)
+                echo "  ✗ $label: fetch failed: $(tail -c 300 "$d/fetch.err")" >&2
+                bad=1; continue ;;
+            *)
+                echo "  ✗ $label: compute collect worker failed (no status)" >&2
+                bad=1; continue ;;
+        esac
         cross=""
         [ "$arch" = aarch64 ] && [ -n "$zsha" ] && [ -n "$zbsha" ] && cross="--cross-zig-sha256 $zsha --cross-zigbuild-sha256 $zbsha"
         # The fetched build-info.json, kept with the receipt: the signer

@@ -1,5 +1,5 @@
 import { useCallback, useState, useRef, useEffect, useLayoutEffect, useMemo, type ReactNode } from 'react'
-import type { BrowserItemData, TerminalItemData } from '@/stores/tabs'
+import type { BrowserItemData, Tab, TerminalItemData } from '@/stores/tabs'
 import { useRoom, useRoomProjects, useRoomTabs } from '@/components/Room/RoomContext'
 import { workingAgentsInTab } from '@/lib/room-close-guard'
 import { reportedSupports, scopeMayWrite } from '@/kessel/server-scope'
@@ -40,7 +40,7 @@ import {
   type ChatTokenTarget,
 } from '@/components/Settings/shared/LlmLoginPicker'
 import { errorText, useLlmAccountsStore, type LlmAccountsDoc } from '@/stores/llm-accounts'
-import type { Tab } from '@/stores/tabs'
+import { useSessionsStrip, useStripReorder } from '@/components/SessionsPane/useSessionsInThread'
 import { BrowserTabGlyph } from '@/components/TabBar/BrowserTabGlyph'
 import { cachedChangesMenuState, probeChangesMenuState, type ChangesMenuState } from '@/stores/git-changes'
 import { PinnedTabMark } from '@/components/TabBar/TabPin'
@@ -238,7 +238,7 @@ export function TabBar({ cwd, groupIndex = 0 }: TabBarProps): React.JSX.Element 
   const tip = useTip()
   perfCount('tabbar.render')
   const room = useRoom()
-  const tabs = useRoomTabs((s) => groupIndex === 0 ? s.tabs : s.extraGroups[groupIndex - 1]?.tabs) ?? NO_TABS
+  const tabs = useSessionsStrip(useRoomTabs((s) => groupIndex === 0 ? s.tabs : s.extraGroups[groupIndex - 1]?.tabs) ?? NO_TABS, groupIndex, cwd)
   const activeTabId = useRoomTabs((s) => groupIndex === 0 ? s.activeTabId : s.extraGroups[groupIndex - 1]?.activeTabId ?? null)
   const splitCount = useRoomTabs((s) => s.splitCount)
   const removeTabFromGroupRaw = useRoomTabs((s) => s.removeTabFromGroup)
@@ -254,7 +254,7 @@ export function TabBar({ cwd, groupIndex = 0 }: TabBarProps): React.JSX.Element 
   const setActiveTabInGroup = useRoomTabs((s) => s.setActiveTabInGroup)
   const splitTerminalArea = useRoomTabs((s) => s.splitTerminalArea)
   const unsplitTerminalArea = useRoomTabs((s) => s.unsplitTerminalArea)
-  const reorderTabs = useRoomTabs((s) => s.reorderTabs)
+  const reorderTabs = useStripReorder(useRoomTabs((s) => s.reorderTabs), tabs)
   // A closed workspace drawer's » / « toggle takes its own slot at the far
   // left of the leftmost column's bar and the far right of the rightmost one.
   const showLeftDrawerToggle = useRoomTabBarDrawerToggle('left') && groupIndex === 0

@@ -88,7 +88,7 @@ describe('TerminalArea retained view', () => {
       activeWorkspaceKey: 'p1:w1',
       setActiveGroup: (i) => set({ activeGroupIndex: i }),
     }))
-    const room = testRoom({ tabs: store, scope: fakeScope('local', { remote: false }), isPrimary: false, cwd: '/ws' })
+    const room = testRoom({ tabs: store, scope: fakeScope('local', { remote: false }), isPrimary: false, cwd: '/ws', projects: [] })
     const { container } = renderInRoom(room, <TerminalArea cwd="/ws" />)
     // The tab on screen first; the others once it has painted.
     expect(h.mounts).toEqual(['b'])
@@ -132,7 +132,7 @@ describe('TerminalArea retained view', () => {
       activeWorkspaceKey: 'p1:w1',
       setActiveGroup: (i) => set({ activeGroupIndex: i }),
     }))
-    const room = testRoom({ tabs: store, scope: fakeScope('local', { remote: false }), isPrimary: false, cwd: '/ws' })
+    const room = testRoom({ tabs: store, scope: fakeScope('local', { remote: false }), isPrimary: false, cwd: '/ws', projects: [] })
     const { container } = renderInRoom(room, <TerminalArea cwd="/ws" />)
     expect(h.mounts).toEqual(['a'])
 

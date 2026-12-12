@@ -31,7 +31,7 @@ interface FakeTabs {
 }
 
 function roomFor(store: StoreApi<FakeTabs>): Room {
-  return testRoom({ tabs: store, scope: fakeScope('local', { remote: false }), isPrimary: false, cwd: '/ws' })
+  return testRoom({ tabs: store, scope: fakeScope('local', { remote: false }), isPrimary: false, cwd: '/ws', projects: [] })
 }
 
 function column(container: HTMLElement, index: number): HTMLElement {

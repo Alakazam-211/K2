@@ -151,6 +151,7 @@ function serializeTab(tab: Tab): SerializedTab {
     ...(tab.isPinnedFile ? { isPinnedFile: true } : {}),
     ...(tab.isPinnedDesign ? { isPinnedDesign: true } : {}),
     ...(tab.isPinnedMobile ? { isPinnedMobile: true } : {}),
+    ...(tab.asTab ? { asTab: true } : {}),
     // T15 — emit locked: false when unlocked so overlay can tell omit vs false.
     locked: tab.locked === true,
   }

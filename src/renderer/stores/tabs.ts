@@ -1390,6 +1390,7 @@ export function createTabsStore(binding: TabsRoomBinding): TabsStore {
       ...(serializedTab.isPinnedFile ? { isPinnedFile: true } : {}),
       ...(serializedTab.isPinnedDesign ? { isPinnedDesign: true } : {}),
       ...(serializedTab.isPinnedMobile ? { isPinnedMobile: true } : {}),
+      ...(serializedTab.asTab ? { asTab: true } : {}),
       // Tab-rename stickiness — restore the locked flag so a user-renamed tab
       // stays sticky after relaunch.
       ...(serializedTab.locked ? { locked: true } : {}),

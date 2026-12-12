@@ -49,7 +49,7 @@ function tabsStore(splitCount: number, key: string | null): StoreApi<FakeTabs> {
 }
 
 function roomFor(store: StoreApi<FakeTabs>, hostKey = 'local'): Room {
-  return testRoom({ tabs: store, scope: fakeScope(hostKey, { remote: false }), isPrimary: false, cwd: '/ws' })
+  return testRoom({ tabs: store, scope: fakeScope(hostKey, { remote: false }), isPrimary: false, cwd: '/ws', projects: [] })
 }
 
 /** Each column's flex-grow, read off the rendered style. */

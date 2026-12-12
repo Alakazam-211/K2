@@ -9,7 +9,7 @@
 //
 // The marks themselves are drawn by TabStatus.tsx, exactly as before.
 
-import { memo, type ReactNode } from 'react'
+import { memo, useMemo, type ReactNode } from 'react'
 import { useStore } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
 import { perfCount } from '@/lib/perf/perf-count'
@@ -24,6 +24,7 @@ import {
 import { TabSlotRest, terminalsStatus, type StatusTerminal } from '@/components/TabBar/TabStatus'
 import { PinnedTabMark } from '@/components/TabBar/TabPin'
 import { useTip } from '@/lib/tip'
+import { useHiddenSessionTerminals } from '@/components/SessionsPane/useSessionsInThread'
 
 /** What a tab draws: the shared status view, plus whether any of its
  *  sessions is working or waiting (the close button's warning). */
@@ -76,8 +77,15 @@ export const LiveTabStatus = memo(function LiveTabStatus({
   children: (status: TabStatusFields | null) => ReactNode
 }): React.JSX.Element {
   perfCount('tabstatus.render')
+  // Sessions in the Thread: the pinned Chat tab also sums the sessions whose
+  // tabs left the strip (none with the switch off).
+  const hidden = useHiddenSessionTerminals(chatProjectId)
+  const folded = useMemo(
+    () => (terminals && hidden.length > 0 ? [...terminals, ...hidden] : terminals),
+    [terminals, hidden],
+  )
   const status = useTabStatus(store, {
-    terminals,
+    terminals: folded,
     chat: chatProjectId === undefined ? undefined : { projectId: chatProjectId },
   })
   return <>{children(status)}</>

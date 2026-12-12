@@ -14,6 +14,7 @@ import { applyColumnResize } from './columnResize'
 import { readColumnFlexes, writeColumnFlexes } from '@/lib/column-sizes'
 import { scopedKey } from '@/kessel/server-scope'
 import { beginBrowserMotion } from '@/lib/browser-overlay'
+import { SessionsInThreadController } from '@/components/SessionsPane/SessionsInThreadController'
 
 interface TerminalAreaProps {
   cwd: string
@@ -201,6 +202,7 @@ function TabGroupColumn({
       data-clip=""
     >
       <TabBar cwd={cwd} groupIndex={groupIndex} />
+      {groupIndex === 0 && <SessionsInThreadController cwd={cwd} />}
       <div className="relative flex-1 overflow-hidden" data-toast-host="workspace">
         {/*
           Retained-view model (see Zed/VS Code): every open tab's tree

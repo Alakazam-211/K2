@@ -381,6 +381,9 @@ export interface SerializedTab {
    *  locked tab stays locked (PTY/session titles still can't clobber it
    *  after restore). Mirrors `Tab.locked`. */
   locked?: boolean
+  /** Sessions in the Thread: this agent session's tab stays in the strip
+   *  ("Open as a tab"). Mirrors `Tab.asTab`. */
+  asTab?: boolean
 }
 
 export interface SerializedLayout {
@@ -447,4 +450,9 @@ export interface Tab {
    *  user's chosen label. Hydrated from the daemon `tab-titles` snapshot /
    *  `tab_title_changed` broadcast and preserved across layout restore. */
   locked?: boolean
+  /** Sessions in the Thread: with the workspace's switch on, an agent
+   *  session's tab leaves the main strip for the Chat tab's Sessions pane,
+   *  unless the person chose "Open as a tab" for it. Saved in the layout,
+   *  so every client agrees (`lib/sessions-in-thread.ts`). */
+  asTab?: boolean
 }

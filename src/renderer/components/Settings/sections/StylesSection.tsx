@@ -31,11 +31,13 @@ import {
 import { useTerminalSettingsStore } from '@/stores/terminal-settings'
 import { DEFAULT_SELECTION, type StyleSelection } from '@/lib/style-resolve'
 import { dialDefault, dialStorageKey, formatDialValue, resolveDialValue } from '@/lib/style-dials'
+import { choiceStorageKey, choiceSupported, resolveChoiceOption } from '@/lib/style-choices'
 import { accentFillHex, accentStorageKey } from '@/lib/style-accent'
 import { selectionForStyle } from '@/lib/style-remembered-palettes'
 import { readStoredTextGamma, TEXT_GAMMA_MAX, TEXT_GAMMA_MIN, textGammaStorageKey } from '@/lib/text-gamma'
 import {
   STYLES,
+  type StyleChoiceMeta,
   type StyleDialMeta,
   type StyleMeta,
   type StylePaletteMeta,
@@ -63,9 +65,10 @@ export const STYLES_MANIFEST: SettingEntry[] = [
   { id: 'styles.accent', section: 'styles', label: 'Accent colour', description: 'The colour of buttons, switches, links and focus rings, for each palette, with a reset', keywords: ['accent', 'colour', 'color', 'tint', 'highlight', 'custom', 'reset', 'picker', 'hex', 'palette'] },
   { id: 'styles.density', section: 'styles', label: 'Spacing', description: 'Compact, Regular or Spacious room between panes and tiles', keywords: ['density', 'gaps', 'spacing', 'compact', 'regular', 'spacious', 'padding', 'tiles'] },
   { id: 'styles.dials', section: 'styles', label: 'Frost', description: 'How much Glass blurs what is behind menus and popovers', keywords: ['dials', 'frost', 'blur', 'adjust', 'tweak', 'slider', 'glass', 'effects', 'translucency'] },
+  { id: 'styles.corner-shape', section: 'styles', label: 'Corner shape', description: 'Round or Squircle corners in Glass', keywords: ['corner', 'corners', 'shape', 'squircle', 'round', 'rounded', 'superellipse', 'continuous', 'smooth', 'glass'] },
   { id: 'styles.corners', section: 'styles', label: 'Corners', description: 'How round corners are in Glass, from square to soft', keywords: ['corners', 'corner', 'radius', 'round', 'square', 'soft', 'sharp', 'glass', 'shape'] },
   { id: 'styles.text-weight', section: 'styles', label: 'Terminal text weight', description: 'How thick text looks in terminals, saved for each theme', keywords: ['gamma', 'weight', 'thickness', 'bold', 'thin', 'chonky', 'webgl', 'text', 'terminal'] },
-  { id: 'styles.reset-defaults', section: 'styles', label: 'Reset to defaults', description: `Put the theme, light and dark, palettes, accent colours, spacing, Frost, Corners and text weight back to how ${PRODUCT_NAME} ships`, keywords: ['reset', 'defaults', 'default', 'restore', 'factory', 'start over', 'undo', 'original', 'theme', 'style', 'look'] },
+  { id: 'styles.reset-defaults', section: 'styles', label: 'Reset to defaults', description: `Put the theme, light and dark, palettes, accent colours, spacing, Frost, Corners, Corner shape and text weight back to how ${PRODUCT_NAME} ships`, keywords: ['reset', 'defaults', 'default', 'restore', 'factory', 'start over', 'undo', 'original', 'theme', 'style', 'look'] },
 ]
 
 /** A palette's accent as its swatch shows it: its saved choice, else its own. */
@@ -98,6 +101,18 @@ const DIAL_HINTS: Record<string, string> = {
 
 /** The search entry (STYLES_MANIFEST) each dial's row answers to. */
 const DIAL_SETTING_IDS: Record<string, string> = { frost: 'styles.dials', corners: 'styles.corners' }
+
+/** What a choice changes, in plain words, by `<style>.<choice>`. */
+const CHOICE_HINTS: Record<string, string> = {
+  'glass.corner-shape': 'Squircle corners curve smoothly into the sides. Round corners are plain arcs.',
+}
+
+/** The search entry (STYLES_MANIFEST) each choice's row answers to. */
+const CHOICE_SETTING_IDS: Record<string, string> = { 'corner-shape': 'styles.corner-shape' }
+
+/** The dial a choice's row sits directly above, by `<style>.<choice>`.
+ *  A choice not listed here goes after the dials. */
+const CHOICE_ABOVE_DIAL: Record<string, string> = { 'glass.corner-shape': 'corners' }
 
 const NOT_SAVED =
   `This shows now, but ${PRODUCT_NAME} couldn't save it on this computer, so it won't last. Try the change again.`
@@ -170,7 +185,17 @@ function densityOptions(style: StyleMeta): { id: string; label: string }[] {
 }
 
 /** Where a change was made, so a save that failed is reported in its row. */
-type SaveSpot = 'style' | 'palette' | 'scheme' | 'auto' | 'accent' | 'density' | 'dials' | 'text-weight' | 'defaults'
+type SaveSpot =
+  | 'style'
+  | 'palette'
+  | 'scheme'
+  | 'auto'
+  | 'accent'
+  | 'density'
+  | 'dials'
+  | `choice:${string}`
+  | 'text-weight'
+  | 'defaults'
 
 export function StylesSection(): React.JSX.Element {
   const tip = useTip()
@@ -189,6 +214,7 @@ export function StylesSection(): React.JSX.Element {
   const setAccent = useStyleStore((s) => s.setAccent)
   const resetAccent = useStyleStore((s) => s.resetAccent)
   const resetToDefaults = useStyleStore((s) => s.resetToDefaults)
+  const setChoice = useStyleStore((s) => s.setChoice)
   const updateStyleSettings = useSettingsStore((s) => s.updateStyleSettings)
   const openSettings = useSettingsStore((s) => s.openSettings)
   const painter = useTerminalSettingsStore((s) => s.painter)
@@ -370,6 +396,24 @@ export function StylesSection(): React.JSX.Element {
     setDialValues((m) => ({ ...m, [key]: value }))
   }
 
+  // ── Choices — the active style's manifest-advertised option sets ──
+  // Saved per-user, per-style (localStorage k2.choice.<style>.<choice>); the
+  // store stamps the option's tokens and re-stamps them on every apply. Local
+  // state mirrors the pick, so it shows even when storage refused it.
+  const [choiceValues, setChoiceValues] = useState<Record<string, string>>({})
+
+  const choiceValue = (choice: StyleChoiceMeta): string => {
+    const key = choiceStorageKey(selectedStyle.id, choice.id)
+    if (key in choiceValues) return choiceValues[key]
+    return resolveChoiceOption(choice, readKey(key) ?? null)?.id ?? choice.default
+  }
+
+  const handleChoice = (choice: StyleChoiceMeta, optionId: string): void => {
+    const saved = setChoice(choice.id, optionId)
+    noteSave(`choice:${choice.id}`, saved)
+    setChoiceValues((m) => ({ ...m, [choiceStorageKey(selectedStyle.id, choice.id)]: optionId }))
+  }
+
   // ── Terminal text weight ───────────────────────────────────────────
   // Stored as the WebGL glyph gamma, where lower is thicker. The slider
   // runs the other way, so dragging right makes text thicker.
@@ -389,7 +433,7 @@ export function StylesSection(): React.JSX.Element {
 
   // ── Reset to defaults ──────────────────────────────────────────────
   // After a confirm: the look K2 ships, on this computer. The store clears
-  // every palette's accent, dial and text weight and applies DEFAULT_SELECTION.
+  // every palette's accent, dial, choice and text weight and applies DEFAULT_SELECTION.
   const handleResetToDefaults = async (): Promise<void> => {
     const ok = await useConfirmDialogStore.getState().confirm({
       title: `Put Themes back to how ${PRODUCT_NAME} ships?`,
@@ -404,6 +448,7 @@ export function StylesSection(): React.JSX.Element {
     setHexDraft(null)
     setHexError(false)
     setDialValues({})
+    setChoiceValues({})
     noteSave('defaults', saved)
   }
 
@@ -417,8 +462,38 @@ export function StylesSection(): React.JSX.Element {
 
   const showDensity = selectedStyle.capabilities.gaps
   const showDials = selectedIsActive && selectedStyle.dials.length > 0
-  const layoutTitle = showDensity && showDials ? 'Layout and effects' : showDensity ? 'Layout' : 'Effects'
+  // A choice tweaks the LIVE style too, and shows only where the engine can draw it.
+  const shownChoices = selectedIsActive ? selectedStyle.choices.filter(choiceSupported) : []
+  const showEffects = showDials || shownChoices.length > 0
+  const layoutTitle = showDensity && showEffects ? 'Layout and effects' : showDensity ? 'Layout' : 'Effects'
   const savedHere = `Saved for ${activeStyle.name} on this computer.`
+  const choicesAbove = (dialId: string | null): StyleChoiceMeta[] =>
+    shownChoices.filter((c) => {
+      const above = CHOICE_ABOVE_DIAL[`${selectedStyle.id}.${c.id}`]
+      const placed = above !== undefined && showDials && selectedStyle.dials.some((d) => d.id === above)
+      return dialId === null ? !placed : placed && above === dialId
+    })
+  const choiceRow = (choice: StyleChoiceMeta): React.JSX.Element => {
+    const spot: SaveSpot = `choice:${choice.id}`
+    return (
+      <SettingRow
+        key={`choice:${choice.id}`}
+        settingId={CHOICE_SETTING_IDS[choice.id]}
+        label={choice.label}
+        hint={`${CHOICE_HINTS[`${selectedStyle.id}.${choice.id}`] ?? `Adjusts ${selectedStyle.name}.`} ${savedHere}`}
+        below={unsaved === spot ? <RowError>{NOT_SAVED}</RowError> : undefined}
+      >
+        {savedNote(spot)}
+        <Segmented
+          aria-label={choice.label}
+          activation="manual"
+          value={choiceValue(choice)}
+          onChange={(id) => handleChoice(choice, id)}
+          options={choice.options.map((o) => ({ value: o.id, label: o.label }))}
+        />
+      </SettingRow>
+    )
+  }
   // Browsing the other style, the row still edits the palette in use: say whose.
   const accentPaletteName = selectedIsActive ? activePalette.name : `${activeStyle.name} ${activePalette.name}`
 
@@ -707,7 +782,7 @@ export function StylesSection(): React.JSX.Element {
             </SettingRow>
           </SettingsGroup>
 
-          {(showDensity || showDials) && (
+          {(showDensity || showEffects) && (
             <SettingsGroup title={layoutTitle} card>
               {/* Density (gap presets) — only when the style declares gaps */}
               {showDensity && (
@@ -742,36 +817,39 @@ export function StylesSection(): React.JSX.Element {
                   const value = dialValue(dial)
                   const custom = (readKey(dialStorageKey(selectedStyle.id, dial.id)) ?? null) !== null
                   return (
-                    <SettingRow
-                      key={dial.id}
-                      settingId={DIAL_SETTING_IDS[dial.id] ?? (i === 0 ? 'styles.dials' : undefined)}
-                      label={dial.label}
-                      hint={`${DIAL_HINTS[`${selectedStyle.id}.${dial.id}`] ?? `Adjusts ${selectedStyle.name}.`} ${savedHere}`}
-                      below={unsaved === 'dials' && i === selectedStyle.dials.length - 1 ? <RowError>{NOT_SAVED}</RowError> : undefined}
-                    >
-                      {i === selectedStyle.dials.length - 1 ? savedNote('dials') : null}
-                      <Slider
-                        aria-label={dial.label}
-                        min={dial.min}
-                        max={dial.max}
-                        step={dial.step ?? 1}
-                        value={value}
-                        onChange={(e) => handleDialInput(dial, Number(e.target.value))}
-                        className="w-40"
-                      />
-                      <span className={VALUE_SLOT}>{formatDialValue(dial, value)}</span>
-                      <Button
-                        variant="quiet"
-                        className="flex-shrink-0"
-                        disabled={!custom}
-                        aria-label={`Reset ${dial.label}`}
-                        onClick={() => handleDialReset(dial)}
+                    <React.Fragment key={dial.id}>
+                      {choicesAbove(dial.id).map(choiceRow)}
+                      <SettingRow
+                        settingId={DIAL_SETTING_IDS[dial.id] ?? (i === 0 ? 'styles.dials' : undefined)}
+                        label={dial.label}
+                        hint={`${DIAL_HINTS[`${selectedStyle.id}.${dial.id}`] ?? `Adjusts ${selectedStyle.name}.`} ${savedHere}`}
+                        below={unsaved === 'dials' && i === selectedStyle.dials.length - 1 ? <RowError>{NOT_SAVED}</RowError> : undefined}
                       >
-                        Reset
-                      </Button>
-                    </SettingRow>
+                        {i === selectedStyle.dials.length - 1 ? savedNote('dials') : null}
+                        <Slider
+                          aria-label={dial.label}
+                          min={dial.min}
+                          max={dial.max}
+                          step={dial.step ?? 1}
+                          value={value}
+                          onChange={(e) => handleDialInput(dial, Number(e.target.value))}
+                          className="w-40"
+                        />
+                        <span className={VALUE_SLOT}>{formatDialValue(dial, value)}</span>
+                        <Button
+                          variant="quiet"
+                          className="flex-shrink-0"
+                          disabled={!custom}
+                          aria-label={`Reset ${dial.label}`}
+                          onClick={() => handleDialReset(dial)}
+                        >
+                          Reset
+                        </Button>
+                      </SettingRow>
+                    </React.Fragment>
                   )
                 })}
+              {choicesAbove(null).map(choiceRow)}
             </SettingsGroup>
           )}
 
@@ -920,7 +998,7 @@ export function StylesSection(): React.JSX.Element {
             <SettingRow
               settingId="styles.reset-defaults"
               label="Reset to defaults"
-              hint={`The theme, light and dark, palettes, accent colours, spacing, Frost, Corners and text weight, as ${PRODUCT_NAME} ships them. Only on this computer.`}
+              hint={`The theme, light and dark, palettes, accent colours, spacing, Frost, Corners, Corner shape and text weight, as ${PRODUCT_NAME} ships them. Only on this computer.`}
               below={unsaved === 'defaults' ? <RowError>{NOT_SAVED}</RowError> : undefined}
             >
               {savedNote('defaults')}

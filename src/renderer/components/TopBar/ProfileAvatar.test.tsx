@@ -88,7 +88,7 @@ function hasIcon(el: Element): boolean {
 
 function switchOn(on: boolean): void {
   if (on) localStorage.setItem(NAV_HOME_SERVER_KEY, '1')
-  // Off is '0' (unset is on since 0.47.0).
+  // Off is '0' (unset is on since 0.47.5).
   else localStorage.setItem(NAV_HOME_SERVER_KEY, '0')
 }
 

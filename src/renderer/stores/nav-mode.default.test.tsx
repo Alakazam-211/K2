@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// The Home | Server top bar is on by default (0.47.0): an unset switch is on,
+// The Home | Server top bar is on by default (0.47.5): an unset switch is on,
 // '0' on this computer turns it off (the earlier bar), '1' is on. It still
 // never applies where Zen doesn't exist: the hosted web client, a Focus
 // window or a ticket window. Settings → General → This computer → "Home and

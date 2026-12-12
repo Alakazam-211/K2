@@ -1034,7 +1034,7 @@ pub const FEATURE_HOMES_SYNC: &str = k2_core::homes_sync::FEATURE;
 /// is on; clients never make the group themselves on a server that lists it.
 pub const FEATURE_HOMES_PEOPLE_GROUP: &str = k2_core::homes_sync::PEOPLE_FEATURE;
 
-/// homes-projects-v1 (0.47.0, migration 0349): Home sync keeps `project`
+/// homes-projects-v1 (0.47.5, migration 0349): Home sync keeps `project`
 /// items, the projects a person added to Home from their other servers
 /// (addresses and labels only). Listed with `homes-sync-v1` (its tables
 /// include 0349's). A client without it on its home server keeps those
@@ -1776,7 +1776,7 @@ mod tests {
                 "homes-sync-v1",
                 // 0.46.16: the People group, while its switch is on (default).
                 "homes-people-group-v1",
-                // 0.47.0: projects added to Home (0349).
+                // 0.47.5: projects added to Home (0349).
                 "homes-projects-v1",
                 "stash-sync-v1",
                 "inbox-catchup-v1",

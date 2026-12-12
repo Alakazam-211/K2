@@ -289,7 +289,7 @@ describe('the sign-in page for a server the window is moving to: the same pendin
   })
 
   it('switch off: exactly today\'s sign-in bar', () => {
-    // The earlier bar: '0' (unset is on since 0.47.0).
+    // The earlier bar: '0' (unset is on since 0.47.5).
     localStorage.setItem(NAV_HOME_SERVER_KEY, '0')
     signInOnLocal()
     const today = render(<GateChrome />)
@@ -303,7 +303,7 @@ describe('the sign-in page for a server the window is moving to: the same pendin
 
 describe('switch off, startup and sign-in keep today\'s bar', () => {
   it('switch off: a swap renders exactly today\'s connecting bar', () => {
-    // The earlier bar: '0' (unset is on since 0.47.0).
+    // The earlier bar: '0' (unset is on since 0.47.5).
     localStorage.setItem(NAV_HOME_SERVER_KEY, '0')
     swapTo(studio)
     const today = render(<GateChrome />)

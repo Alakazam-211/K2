@@ -2,7 +2,7 @@
 //
 // Today's top bar, recorded before the Home | Server bar was built behind its
 // switch (home-server-bar.ts). With the switch off ('0' on this computer; the
-// bar is on by default since 0.47.0), nothing a person sees may change: the same elements, in the same order, with the same names. The
+// bar is on by default since 0.47.5), nothing a person sees may change: the same elements, in the same order, with the same names. The
 // snapshots below were taken from the bar as it was, so any drift fails here.
 //
 // The leaf buttons (timer, usage, help and so on) are stubs: they are not part
@@ -167,7 +167,7 @@ describe('the top bar with the Home | Server switch off is today\'s bar', () => 
     }
   })
 
-  it('the switch is on unless this computer stored "0" (on by default since 0.47.0)', async () => {
+  it('the switch is on unless this computer stored "0" (on by default since 0.47.5)', async () => {
     const { homeServerNavOn, NAV_HOME_SERVER_KEY } = await import('@/stores/nav-mode')
     localStorage.removeItem(NAV_HOME_SERVER_KEY)
     expect(homeServerNavOn()).toBe(true)

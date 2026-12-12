@@ -377,7 +377,7 @@ pub(crate) fn watchdog_tick(
     out
 }
 
-/// Append one line to `~/.k2/webview-watchdog.log` — the field log we ask
+/// Append one line to `webview-watchdog.log` in the home this build uses — the field log we ask
 /// users for when the window comes up black. Every reload, recovery, cap
 /// and give-up writes here with a UTC timestamp, so the reloads per day can
 /// be counted. Best-effort: never fails the watchdog.
@@ -388,7 +388,7 @@ fn watchdog_field_log(line: &str) {
         return;
     }
     if let Ok(home) = std::env::var("HOME") {
-        let log_path = k2_client::paths::k2_home_in(&home).join("webview-watchdog.log");
+        let log_path = k2_client::paths::home_in_use(&home).join("webview-watchdog.log");
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&log_path) {
             use std::io::Write;
             let _ = writeln!(f, "{} {line}", k2_client::log_timestamp());

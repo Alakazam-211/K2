@@ -266,7 +266,8 @@ fn log_tail_of(path: &std::path::Path, lines: Option<u32>) -> Result<String, Str
 /// renderer so React can compose the Session Stream WebSocket URL
 /// (`ws://127.0.0.1:<port>/cli/sessions/subscribe?session=<uuid>&token=<token>`).
 ///
-/// Reads `~/.k2/heartbeat.port` + `~/.k2/heartbeat.token` —
+/// Reads `heartbeat.port` + `heartbeat.token` in the home this build uses
+/// (`paths::home_in_use`) —
 /// the Phase 4 H7 files the daemon eagerly writes on startup.
 /// Intentionally reads the `heartbeat.*` pair (the public CLI-
 /// facing address) rather than `daemon.*` (the Tauri-internal
@@ -304,9 +305,11 @@ pub fn daemon_ws_url() -> DaemonWsUrlResponse {
 /// a test's existence-check and its assertion (TOCTOU), which made the
 /// old `ws_url_not_installed_when_files_missing` test flaky.
 fn daemon_ws_url_in(home: &std::path::Path) -> DaemonWsUrlResponse {
-    let k2 = k2_client::paths::k2_home_in(home);
-    let port_path = k2.join("heartbeat.port");
-    let token_path = k2.join("heartbeat.token");
+    // The home this build uses: K5 on a Mac with no K2, or after "Start
+    // fresh", has its own ~/.k5, and K2's port is never K5's to read.
+    let used = k2_client::paths::home_in_use(home);
+    let port_path = used.join("heartbeat.port");
+    let token_path = used.join("heartbeat.token");
 
     let port_raw = match std::fs::read_to_string(&port_path) {
         Ok(s) => s,
@@ -391,6 +394,43 @@ mod tests {
         assert!(json.contains("\"state\":\"available\""), "got: {json}");
         assert!(json.contains("\"port\":58211"), "got: {json}");
         assert!(json.contains("\"token\":\"abc123\""), "got: {json}");
+    }
+
+    /// The app connects to its own daemon: the port it reads is the one in
+    /// the home this build uses, where its daemon writes it. Beside K2's
+    /// home, K5 never takes K2's port, before the choice or after "Start
+    /// fresh" (the window stayed on "Connecting…": it read `~/.k2`).
+    #[cfg(unix)]
+    #[test]
+    fn ws_url_is_read_from_the_home_this_build_uses() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let home = dir.path();
+        let put = |d: std::path::PathBuf, port: &str| {
+            std::fs::create_dir_all(&d).expect("home");
+            std::fs::write(d.join("heartbeat.port"), port).expect("port");
+            std::fs::write(d.join("heartbeat.token"), "t").expect("token");
+        };
+        let port = || match daemon_ws_url_in(home) {
+            DaemonWsUrlResponse::Available { port, .. } => Some(port),
+            DaemonWsUrlResponse::NotInstalled { .. } => None,
+        };
+        // No K2 here: the daemon's own home.
+        put(k2_client::paths::home_in_use(home), "4711");
+        assert_eq!(port(), Some(4711));
+
+        // K2's home beside it, with K2 running.
+        #[cfg(k2_bridge_receive)]
+        {
+            std::fs::remove_dir_all(k2_client::paths::k5_home_in(home)).expect("clean");
+            let k2 = k2_client::paths::k2_home_in(home);
+            put(k2.clone(), "5822");
+            std::fs::write(k2.join("k2.db"), b"k2's").expect("db");
+            assert_eq!(port(), None, "nothing chosen yet: K2's port is never read");
+            k2_client::k5_bridge::home_choice::choose_fresh(home, unsafe { libc::getuid() }).expect("Start fresh");
+            assert_eq!(port(), None, "Start fresh, K5's daemon not up yet");
+            put(k2_client::paths::k5_home_in(home), "4711");
+            assert_eq!(port(), Some(4711), "K5's daemon, not K2's");
+        }
     }
 
     #[test]

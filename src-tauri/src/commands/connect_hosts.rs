@@ -269,7 +269,7 @@ mod tests {
         let stop = run.find("if k5_home_held() {").expect("run() stops the daemon and the migration");
         assert!(stop < run.find("migrate_home_dir()").expect("the home migration"), "held before the home migration");
         gated(include_str!("../event_faults.rs"), "if let Some(path) = log_path()", "the fault log");
-        gated(include_str!("../webview_watchdog.rs"), "let log_path = k2_client::paths::k2_home_in", "the watchdog log");
+        gated(include_str!("../webview_watchdog.rs"), "let log_path = k2_client::paths::home_in_use", "the watchdog log");
     }
 
     // connect-hosts.json is HOME-relative. Serialize these tests against

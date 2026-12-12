@@ -54,6 +54,10 @@ pub fn record_line(what: &str) {
         env!("CARGO_PKG_VERSION"),
     );
     log::error!("{line}");
+    // As in [`on_fault`].
+    if crate::k5_home_held() {
+        return;
+    }
     if let Some(path) = log_path() {
         append_capped(&path, &line, MAX_LOG_BYTES);
     }
@@ -63,7 +67,7 @@ fn log_path() -> Option<PathBuf> {
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .or_else(k2_client::paths::home_dir)?;
-    Some(k2_client::paths::k2_home_in(&home).join(LOG_FILE_NAME))
+    Some(k2_client::paths::home_in_use(&home).join(LOG_FILE_NAME))
 }
 
 /// One record: `<rfc3339> k2=<version> <tao fault>`. Newlines in the detail

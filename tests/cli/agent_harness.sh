@@ -8,8 +8,9 @@
 # are `exec cat` shims that record argv + env, so nothing real runs.
 #
 #   1. help + usage (exit 2), unknown harness (2), unknown workspace (4);
-#   2. sessions live: the owner gets the table; an agent's passport gets a
-#      clean refusal (exit 3), never a python traceback;
+#   2. sessions live: the owner gets the table; an agent gets it for its
+#      OWN workspace (since 0.47.0) and a clean refusal (exit 3) for any
+#      other one, never a python traceback;
 #   3. heartbeat show --workspace reads THAT workspace (owner); an agent
 #      naming another workspace is refused (exit 3);
 #   4. an agent can't move its own pinned chat (exit 3, harness_needs_person,
@@ -112,12 +113,20 @@ has "$out" "live session(s)"
 hasnt "$out" "Traceback"
 [ "$(k2 sessions live "$A" --count)" -ge 1 ] || fail "count"
 run as_agent sessions live "$A"
-[ "$rc" = 3 ] || fail "agent sessions live exit $rc: $out"
+[ "$rc" = 0 ] || fail "agent sessions live on its own workspace exit $rc: $out"
+has "$out" "live session(s)"
+hasnt "$out" "Traceback"
+# B has a live session too, so a leak would have something to show.
+k2 agent restart "$B" --harness claude --json >/dev/null || fail "start B's chat"
+wait_starts claude 2
+[ "$(k2 sessions live "$B" --count)" -ge 1 ] || fail "B has no live session to hide"
+run as_agent sessions live "$B"
+[ "$rc" = 3 ] || fail "agent sessions live on another workspace exit $rc: $out"
 has "$out" "Error:"
+hasnt "$out" "live session(s)"
 hasnt "$out" "Traceback"
 hasnt "$out" "AttributeError"
-hasnt "$out" "live session(s)"
-ok "owner table; agent refused cleanly (exit 3)"
+ok "owner table; an agent reads its own workspace, another one is refused (exit 3)"
 
 echo "== heartbeat show --workspace =="
 K2_PROJECT_PATH="$B" k2 heartbeat schedule add --name nightly --daily --time 07:00 --instructions "B-NIGHTLY-$$" >/dev/null \

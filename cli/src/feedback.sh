@@ -929,8 +929,8 @@ if err is not None:
     sys.stderr.write(json.dumps({"error": err}) + "\n")
     code = err.get("code")
     sys.exit(3 if code in ("person_only", "own_workspace_only", "not_this_agent") else 4 if code in ("not_found", "ambiguous_id") else 2 if code == "usage" else 1)
-# Warnings (assignee_unknown: a name that is not a user on this server)
-# print as JSON on stderr and never change the exit code.
+# Warnings (assignee_unknown: a name kept from before that is no user here
+# now) print as JSON on stderr and never change the exit code.
 for w in d.get("warnings") or []:
     if isinstance(w, dict):
         sys.stderr.write(json.dumps({"warning": {"code": str(w.get("code") or "warning"), "hint": str(w.get("hint") or "")}}) + "\n")

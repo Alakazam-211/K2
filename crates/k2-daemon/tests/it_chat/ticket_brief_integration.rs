@@ -14,7 +14,9 @@
 //!   H30 a 3 MiB create body gets 413 through the REAL dispatcher
 //!   H29 the door comes from the token: owner warns, a Connect member does not
 //!   A1  assignee policy through the real dispatcher: no assignee warns,
-//!       a Connect user / owner does not, an unknown name warns, fyi exempt
+//!       a Connect user / owner does not, an unknown name warns, fyi exempt;
+//!       `assign` refuses a new unknown name on the owner door, keeps one
+//!       already on the ticket, and only warns an App pass
 //!   T12 teaching: the brief AND `--assign <user>`
 //!   S1  Settings → Tickets (0.45.4): GET/POST /cli/tickets/settings, the
 //!       role floor, and the rules enforced at off / warn / require plus
@@ -625,19 +627,67 @@ async fn assignee_policy_through_the_dispatcher() {
         assert_eq!(r.status, 200, "{}", r.body);
         assert!(codes(&r).is_empty(), "people never must assign: {}", r.body);
 
-        // assign: POST warns on an unknown name; GET is 405.
-        let id = json(&create(OWNER_TOKEN, serde_json::json!({ "assignees": ["owner"] })).body)["id"]
-            .as_str()
-            .expect("id")
-            .to_string();
-        let r = http(
-            d.port,
-            "POST",
-            &format!("/cli/feedback/assign?token={OWNER_TOKEN}"),
-            Some(&serde_json::json!({ "id": id, "usernames": ["tb_nobody"] }).to_string()),
-        );
+        // assign, one ticket through three cases.
+        connect_users::add_user("tb_left", "password123").expect("add_user");
+        let r = create(OWNER_TOKEN, serde_json::json!({ "assignees": ["owner", "tb_left"] }));
+        assert_eq!(r.status, 200, "{}", r.body);
+        assert!(codes(&r).is_empty(), "{}", r.body);
+        let id = json(&r.body)["id"].as_str().expect("id").to_string();
+        let assign = |token: &str, names: serde_json::Value| -> Resp {
+            http(
+                d.port,
+                "POST",
+                &format!("/cli/feedback/assign?token={token}"),
+                Some(&serde_json::json!({ "id": id, "usernames": names }).to_string()),
+            )
+        };
+        let stored = || -> std::collections::BTreeSet<String> {
+            feedback::get_item(&id).expect("the ticket").assignees.into_iter().collect()
+        };
+        let set = |names: &[&str]| -> std::collections::BTreeSet<String> {
+            names.iter().map(|n| n.to_string()).collect()
+        };
+
+        // 1. A new name that is not a user here, on the owner door and on a
+        //    Connect login's: refused, naming it, and nothing is stored.
+        for token in [OWNER_TOKEN, member.as_str()] {
+            let r = assign(token, serde_json::json!(["owner", "tb_nobody"]));
+            assert_eq!(r.status, 400, "{}", r.body);
+            let v = json(&r.body);
+            assert_eq!(v["error"]["code"], "assignee_unknown", "{}", r.body);
+            let hint = v["error"]["hint"].as_str().expect("hint");
+            assert!(hint.starts_with("`tb_nobody` is not a user on this server"), "{hint}");
+            assert_eq!(stored(), set(&["owner", "tb_left"]), "a refusal stores nothing");
+        }
+
+        // 2. A name already on the ticket whose login is gone: it may stay,
+        //    with the warning; a new one beside it is still refused.
+        connect_users::remove_user("tb_left").expect("remove_user");
+        let r = assign(OWNER_TOKEN, serde_json::json!(["tb_julie", "tb_left"]));
         assert_eq!(r.status, 200, "{}", r.body);
         assert_eq!(codes(&r), vec!["assignee_unknown"], "{}", r.body);
+        assert_eq!(stored(), set(&["tb_julie", "tb_left"]));
+        let r = assign(OWNER_TOKEN, serde_json::json!(["tb_left", "tb_nobody"]));
+        assert_eq!(r.status, 400, "{}", r.body);
+        let hint = json(&r.body)["error"]["hint"].as_str().expect("hint").to_string();
+        assert!(hint.contains("tb_nobody") && !hint.contains("tb_left"), "only the new name: {hint}");
+        assert_eq!(stored(), set(&["tb_julie", "tb_left"]), "a refusal stores nothing");
+
+        // 3. An App pass may name its own users, who aren't logins here:
+        //    stored, with the warning.
+        let room = feedback::get_item(&id).expect("the ticket").project_id;
+        let (_, app) = k2_core::skin::create_token(
+            "tb-assign-app",
+            Some(&["tickets:read".to_string(), "tickets:post".to_string()]),
+            &[room],
+        )
+        .expect("App pass");
+        let r = assign(&app, serde_json::json!(["owner", "tb_nobody"]));
+        assert_eq!(r.status, 200, "{}", r.body);
+        assert_eq!(codes(&r), vec!["assignee_unknown"], "{}", r.body);
+        assert_eq!(stored(), set(&["owner", "tb_nobody"]));
+
+        // A GET is 405.
         let r = http(d.port, "GET", &format!("/cli/feedback/assign?token={OWNER_TOKEN}"), None);
         assert_eq!(r.status, 405, "{}", r.body);
     });

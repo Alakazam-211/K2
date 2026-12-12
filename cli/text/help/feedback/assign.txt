@@ -1,6 +1,7 @@
 Set who a ticket is assigned to. Usernames are snapshots (owner, or names from
 `k2 users list`) — they do not have to exist forever; removed users still show
-on the board and still match push targeting.
+on the board and still match push targeting. A NEW name that is not a user on
+this server is refused (assignee_unknown), and the ticket keeps who it had.
 
 Replaces the full assignee set (not additive). Prefer assigning at create time
 with `k2 tickets ask … --assign user` when you already know who should own it.

@@ -14,7 +14,8 @@
 //  7. The drawers. Both start open (stores/panels), so a step rings a
 //     drawer's tab while its drawer is open, and the drawer's toggle first
 //     only when it was closed. Files; Chats, then its list; Agent, then its
-//     permissions.
+//     permissions, then (an Owner, when the lead agent is an admin agent)
+//     its admin-agent switch.
 //  8. Settings for the rest.
 //
 // Drawer tabs read "Chats, tab, 1 of 2" to a screen reader, so the copy
@@ -101,6 +102,9 @@ export function tourWorkspace(): Tour {
     { id: 'agent', target: 'drawer-tab-agent', copy: C.agent, advance: 'click' },
     { id: 'permissions', target: 'agent-panel-permissions', copy: C.permissions(true), advance: 'next', when: admin },
     { id: 'permissions-read', target: 'agent-panel-permissions', copy: C.permissions(false), advance: 'next', when: (c) => !admin(c) },
+    // The admin-agent switch: an Owner (the only one who flips it), on the
+    // lead agent the tour opened, when it is an admin agent.
+    { id: 'admin-agent', target: 'agent-panel-admin-agent', copy: C.adminAgent, advance: 'next', when: (c) => c.role === 'owner' && c.leadAdminAgent },
     { id: 'settings', target: 'nav-tab-settings', copy: C.settings, advance: 'next' },
   ]
   return { id: 'tour_workspace', steps }

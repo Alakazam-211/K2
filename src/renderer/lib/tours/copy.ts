@@ -11,6 +11,7 @@
 //  - A `click` step's sentence ends by saying what to click.
 
 import { CLI_NAME, PRODUCT_NAME } from '@/lib/brand'
+import { LEAD_AGENT_NAME } from '@/lib/brand-copy'
 
 /** The callout's own words. */
 export const TOUR_UI_COPY = {
@@ -118,6 +119,9 @@ export const TOUR_WORKSPACE_COPY = {
   /** Owners and admins can change the switches; everyone else reads them. */
   permissions: (mayChange: boolean): string =>
     mayChange ? 'What this agent may do: its permissions.' : 'What this agent may do: its permissions. An owner or admin can change them.',
+  /** The admin-agent switch, for an Owner on the lead agent when it is an
+   *  admin agent (the owner, 12-05). */
+  adminAgent: `Lets ${LEAD_AGENT_NAME} manage your other agents’ permissions. Only an Owner turns it on or off.`,
   settings: 'Settings has the rest of this agent’s settings, under Workspaces / Agents.',
 } as const
 

@@ -28,6 +28,10 @@ export interface TourContext {
    *  with no Home | Server toggle. The bar's own `oneServer` input
    *  (NavLeft, `navTabsInOrder`). */
   oneServer: boolean
+  /** The window's server's lead agent is an admin agent (the switch row in
+   *  its agent panel is on), read only for an Owner (`live.ts`
+   *  `leadIsAdminAgent`); false for everyone else. */
+  leadAdminAgent: boolean
 }
 
 /** How a step moves on.

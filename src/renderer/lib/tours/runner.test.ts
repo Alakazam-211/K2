@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/zen/zen-view', () => ({ zenShownNow: () => false }))
-vi.mock('./context', () => ({ readTourContext: async () => ({ role: 'owner', web: false, multiHost: true, mail: false, orgChart: false, homeServerNav: true, oneServer: true }) }))
+vi.mock('./context', () => ({ readTourContext: async () => ({ role: 'owner', web: false, multiHost: true, mail: false, orgChart: false, homeServerNav: true, oneServer: true, leadAdminAgent: false }) }))
 vi.mock('@/lib/daemon-cli', () => ({ daemonCliGet: vi.fn(), daemonCliPost: vi.fn() }))
 
 import {
@@ -32,7 +32,7 @@ function seedTours(tours: unknown[] = []): void {
   useFirstRunStore.setState({ entries: { [primaryScope().id]: { doc: parseFirstRunDoc({ tours }), error: null } } })
 }
 
-const CTX: TourContext = { role: 'member', web: false, multiHost: true, mail: false, orgChart: false, homeServerNav: true, oneServer: true }
+const CTX: TourContext = { role: 'member', web: false, multiHost: true, mail: false, orgChart: false, homeServerNav: true, oneServer: true, leadAdminAgent: false }
 
 function anchor(id: string, tag = 'button'): HTMLElement {
   const el = document.createElement(tag)

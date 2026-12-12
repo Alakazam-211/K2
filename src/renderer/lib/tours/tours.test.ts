@@ -41,6 +41,7 @@ import { tourMakeAgent } from './tour-make-agent'
 import { TOUR_IDS, tourById } from './registry'
 import { EXTERNAL_TOUR_ANCHORS, missingTourTargets } from './target-walk'
 import { TOUR_APP_COPY, TOUR_MAKE_AGENT_COPY, TOUR_WORKSPACE_COPY } from './copy'
+import { LEAD_AGENT_NAME } from '@/lib/brand-copy'
 
 const CTX: TourContext = {
   role: 'owner',
@@ -50,6 +51,7 @@ const CTX: TourContext = {
   orgChart: false,
   homeServerNav: true,
   oneServer: true,
+  leadAdminAgent: false,
 }
 
 /** The step ids a window with `ctx` gets, in order. */
@@ -263,6 +265,21 @@ describe('tour B: a workspace', () => {
     }
   })
 
+  it('the admin-agent switch: an Owner on a lead agent that is an admin agent, right after the permissions', () => {
+    const got = ids(tourWorkspace(), { leadAdminAgent: true })
+    expect(got).toEqual([...BASE.slice(0, BASE.indexOf('permissions') + 1), 'admin-agent', 'settings'])
+    const step = tourWorkspace().steps.find((s) => s.id === 'admin-agent')!
+    expect(step.target).toBe('agent-panel-admin-agent')
+    expect(step.advance).toBe('next')
+    expect(step.copy).toBe(`Lets ${LEAD_AGENT_NAME} manage your other agents’ permissions. Only an Owner turns it on or off.`)
+    // Without it, the list is the base list, unchanged.
+    expect(ids(tourWorkspace())).toEqual(BASE)
+    // Only an Owner turns it on or off; nobody else gets the step.
+    for (const role of ['admin', 'member', null] as const) {
+      expect(ids(tourWorkspace(), { role, leadAdminAgent: true })).not.toContain('admin-agent')
+    }
+  })
+
   it('the view menu waits for Thread view, and the tour closes the menus it rings', () => {
     const steps = tourWorkspace().steps
     expect(steps.find((s) => s.id === 'view-menu')!.copy).toMatch(/choose Thread to go on\.$/)
@@ -301,6 +318,12 @@ describe('the tours’ anchors and words', () => {
       win.sides = { files: side, workspace: side, history: side, agent: side }
       for (const tour of [tourApp(), tourWorkspace(), tourMakeAgent()]) expect([tour.id, missingTourTargets(tour)]).toEqual([tour.id, []])
     }
+  })
+
+  it('the admin-agent step’s anchor is on the switch row the agent panel draws', () => {
+    expect(missingTourTargets({ id: 'x', steps: tourWorkspace().steps.filter((s) => s.id === 'admin-agent') })).toEqual([])
+    const panel = readFileSync(join(__dirname, '..', '..', 'components', 'AgentPanel', 'AgentPanel.tsx'), 'utf8')
+    expect(panel).toMatch(/<AgentAdminAgentToggle\b/)
   })
 
   it('only the drawer tabs are external, and TabbedPanel builds them from its tab', () => {

@@ -9,7 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
-  ctx: { role: 'member', web: false, multiHost: true, mail: false, orgChart: false, homeServerNav: true, oneServer: true },
+  ctx: { role: 'member', web: false, multiHost: true, mail: false, orgChart: false, homeServerNav: true, oneServer: true, leadAdminAgent: false },
   contextReads: 0,
   tours: new Map<string, unknown>(),
 }))
@@ -82,7 +82,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   calls.length = 0
   h.contextReads = 0
-  h.ctx = { role: 'member', web: false, multiHost: true, mail: false, orgChart: false, homeServerNav: true, oneServer: true }
+  h.ctx = { role: 'member', web: false, multiHost: true, mail: false, orgChart: false, homeServerNav: true, oneServer: true, leadAdminAgent: false }
   before = vi.fn()
   h.tours = new Map([['tour_app', appTour()]])
   __setTourDepsForTests({ client, zenShown: () => false })
@@ -176,7 +176,7 @@ describe('another window', () => {
 })
 
 describe('tourEntries', () => {
-  const CTX = { role: 'member', web: false, multiHost: true, mail: false, orgChart: false, homeServerNav: true, oneServer: true } as const
+  const CTX = { role: 'member', web: false, multiHost: true, mail: false, orgChart: false, homeServerNav: true, oneServer: true, leadAdminAgent: false } as const
 
   it('lists available tours this app has steps for, in the registry’s order', () => {
     h.tours.set('tour_make_agent', { id: 'tour_make_agent', steps: [{ id: 'x', target: 'x', copy: 'X.', advance: 'next' }] })
@@ -250,5 +250,38 @@ describe('tourEntries', () => {
     expect(liveTourCount()).toEqual({ id: 'tour_app', n: 1, of: 1 })
     __resetTourRunnerForTests()
     expect(liveTourCount()).toBeNull()
+  })
+})
+
+describe('the workspace tour’s admin-agent step: the row and the callout agree', () => {
+  async function counts(leadAdminAgent: boolean): Promise<{ row: number; live: number; ids: string[] }> {
+    const { tourWorkspace } = await import('./tour-workspace')
+    const tour = tourWorkspace()
+    h.tours.set('tour_workspace', tour)
+    for (const st of tour.steps) if (!document.querySelector(`[data-tour="${st.target}"]`)) anchor(st.target)
+    h.ctx = { ...h.ctx, role: 'owner', leadAdminAgent }
+    const progress = [{ id: 'tour_workspace', available: true, step: 0, finished: false }]
+    seedTours(progress)
+    const build = (id: string): Tour | null => (h.tours.get(id) as Tour | undefined) ?? null
+    const row = tourEntries(progress, h.ctx as TourContext, build)[0].of
+    await beginTour('tour_workspace')
+    const live = liveTourCount()
+    const ids = useTourRunner.getState().steps.map((s) => s.id)
+    __resetTourRunnerForTests()
+    return { row, live: live?.of ?? -1, ids }
+  }
+
+  it('with and without the step, the row’s count is the runner’s step list', async () => {
+    const without = await counts(false)
+    const withStep = await counts(true)
+    expect(without.row).toBe(without.live)
+    expect(withStep.row).toBe(withStep.live)
+    expect(withStep.live).toBe(without.live + 1)
+    expect(without.ids).not.toContain('admin-agent')
+    expect(withStep.ids.slice(withStep.ids.indexOf('permissions'), withStep.ids.indexOf('permissions') + 3)).toEqual([
+      'permissions',
+      'admin-agent',
+      'settings',
+    ])
   })
 })

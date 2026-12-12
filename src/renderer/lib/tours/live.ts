@@ -15,6 +15,7 @@ import { primaryScope } from '@/kessel/server-scope'
 import { isMacPlatform } from '@/lib/desktop-chrome'
 import { effectiveKeybinding, formatKeyCombo } from '@shared/hotkeys'
 import { useFirstRunStore } from '@/stores/first-run'
+import { daemonCliGet } from '@/lib/daemon-cli'
 import { leadAgentOf } from './first-agent'
 import { pickTourTarget } from './pick-target'
 
@@ -71,6 +72,23 @@ export function navToggleChord(): string | null {
  *  list last heard it). */
 export function leadAgentName(): string | null {
   return leadAgentOf(useFirstRunStore.getState().entries[primaryScope().id]?.doc)?.name ?? null
+}
+
+/** The window's server's lead agent is an admin agent: the server lists
+ *  `admin-agents-v1` (the switch row's own feature, AgentAdminAgentToggle)
+ *  and `GET /cli/admin-agent/list` names the lead agent's workspace, the
+ *  read the switch row makes. False when there's no lead agent or the read
+ *  fails. Read once, when a tour starts (`context.ts`). */
+export async function leadIsAdminAgent(): Promise<boolean> {
+  try {
+    const scope = primaryScope()
+    const lead = leadAgentOf(useFirstRunStore.getState().entries[scope.id]?.doc)
+    if (!lead || !scope.serverSupports('admin-agents-v1')) return false
+    const list = await daemonCliGet<{ agents?: { workspace?: unknown }[] }>(scope, 'admin-agent/list')
+    return (list.agents ?? []).some((a) => a.workspace === lead.id)
+  } catch {
+    return false
+  }
 }
 
 /** The window's server can run a simulated phone (the pinned Mobile tab). */

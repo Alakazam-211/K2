@@ -36,7 +36,7 @@ import { TOUR_CALLOUT_Z, TOUR_DIM_Z, CALL_RING_Z, SETTINGS_OVERLAY_Z } from '@/l
 import { PANEL_Z } from '@/components/Settings/ProfilePanel/panel-layers'
 import { REDUCED_FADE_MS, RING_PULSE_MS } from './tour-motion'
 
-const CTX: TourContext = { role: 'owner', web: false, multiHost: true, mail: false, orgChart: false, homeServerNav: true, oneServer: true }
+const CTX: TourContext = { role: 'owner', web: false, multiHost: true, mail: false, orgChart: false, homeServerNav: true, oneServer: true, leadAdminAgent: false }
 
 type Rect = { left: number; top: number; width: number; height: number }
 function place(el: Element, r: Rect): void {

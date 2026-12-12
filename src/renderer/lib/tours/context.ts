@@ -14,6 +14,9 @@
 //    (off in Focus and ticket windows and on the hosted web).
 //  - oneServer: no other server saved (`openableHosts(hosts)` is empty), the
 //    same test NavLeft makes to draw one list with no Home | Server toggle.
+//  - leadAdminAgent: for an Owner only, `leadIsAdminAgent()` (live.ts): the
+//    lead agent is on `GET /cli/admin-agent/list`, the read the agent
+//    panel's admin-agent switch makes.
 
 import type { TourContext } from './types'
 import { fetchViewerRole } from '@/components/Presence/PresenceKickButton'
@@ -24,6 +27,7 @@ import { useSettingsStore } from '@/stores/settings'
 import { homeServerNavOn } from '@/stores/nav-mode'
 import { useConnectHostStore } from '@/stores/connect-host'
 import { openableHosts } from '@/lib/voice-chat-only'
+import { leadIsAdminAgent } from './live'
 
 export async function readTourContext(): Promise<TourContext> {
   const role = await fetchViewerRole().catch(() => null)
@@ -36,5 +40,6 @@ export async function readTourContext(): Promise<TourContext> {
     orgChart: useSettingsStore.getState().orgChart === true,
     homeServerNav: homeServerNavOn(),
     oneServer: openableHosts(useConnectHostStore.getState().hosts).length === 0,
+    leadAdminAgent: role === 'owner' ? await leadIsAdminAgent() : false,
   }
 }

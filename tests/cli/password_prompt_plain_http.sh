@@ -80,7 +80,7 @@ mkdir -p "$KH" "$W/proj" "$W/backup" "$W/bin"
 # ── The stubs: stub.py NAME tcp PORTFILE | NAME unix SOCKPATH. Each logs
 # every request (method, path, body) to $W/log-NAME.jsonl. $W/scn.json
 # (read on every request) sets the vault knobs: placements (vault show),
-# methods and login (confirm/start).
+# methods and login (confirm/start); no methods is the old vault password.
 cat >"$W/stub.py" <<'PYEOF'
 import http.server, json, os, socketserver, sys, threading
 name, kind, addr = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -106,6 +106,12 @@ def answer(path, body, s):
         return {"confirmPassword": False}
     if path == "/cli/vault/restore":
         return {"vaultId": "vault-1", "secrets": 1, "previous": "/tmp/old.db"}
+    if path == "/cli/vault/reveal":
+        return {"valueB64": "dmFsdWU="}
+    if path == "/cli/vault/systemd-cred":
+        return {"confirmText": "Seal API_KEY v1 into acme.service", "version": 1, "authorIsPerson": True,
+                "helperReady": True, "allowed": True, "plan": {"secret": "API_KEY", "unit": "acme.service",
+                "credPath": "/etc/credstore.encrypted/API_KEY.cred", "readAs": "$CREDENTIALS_DIRECTORY/API_KEY"}}
     if path == "/cli/vault/set":
         return {"created": True, "secret": {"name": "API_KEY", "latestVersion": 1}, "ref": "k2v:API_KEY", "use": "-"}
     if path == "/cli/auth/device/pair-code":
@@ -393,6 +399,20 @@ rm -f "$W"/log-*.jsonl
 "$REAL_CURL" -s -o /dev/null --max-time 5 --noproxy '*' "http://x.localhost:$DPORT/probe" || true
 if [ "$(reqs)" = "daemon GET /probe" ]; then ok "curl sends x.localhost to loopback"; else bad "curl did not send x.localhost to the stub: $(reqs | tr '\n' ';')"; fi
 
+# unasked LABEL WANT_RC WANT_ERR WANT_REQS: no password prompt, the typed
+# line never read and never sent, exit WANT_RC, WANT_ERR on stderr, and
+# exactly WANT_REQS, none of them the daemon's.
+unasked() {
+    local label="$1" want_rc="$2" want_err="$3" want_reqs="$4" got_reqs
+    [ "$RC" = "$want_rc" ] && ok "$label: exit $want_rc" || bad "$label: exit $RC, want $want_rc (stderr: $(printf %q "$ERR"))"
+    case "$ERR" in *assword*": ") bad "$label: a password prompt was shown: $(printf %q "$ERR")" ;; *) ok "$label: no password prompt" ;; esac
+    case "$ERR" in *"$want_err"*) ok "$label: says ${want_err:-nothing more}" ;; *) bad "$label: stderr lacks '$want_err': $(printf %q "$ERR")" ;; esac
+    if [ "$UNREAD" = "$(tr -d '\r' <"$W/typed")" ]; then ok "$label: nothing was read from the terminal"; else bad "$label: the CLI read from the terminal (left: $(printf %q "$UNREAD"))"; fi
+    if secret_sent; then bad "$label: the typed value was sent"; else ok "$label: the typed value was not sent"; fi
+    got_reqs="$(reqs)"
+    [ "$got_reqs" = "$want_reqs" ] && ok "$label: only its own requests, to the vault socket" || bad "$label: requests $(printf %q "$got_reqs"), want $(printf %q "$want_reqs")"
+}
+
 # exempt LABEL PROMPT ROUTE: with the plain-http K2_HOST, the prompt was
 # shown, no refusal, the typed line was read, the value reached the vault
 # socket's ROUTE and the daemon stub got no request at all.
@@ -402,21 +422,37 @@ exempt() {
     if [ -s "$W/log-daemon.jsonl" ]; then bad "$label: the daemon (K2_HOST) got $(reqs | grep '^daemon' | tr '\n' ';')"; else ok "$label: the daemon (K2_HOST) got nothing"; fi
 }
 
-echo "== exempt: the vault plan confirm (job.sh; vault rollback of a secret a root unit loads) =="
-scn '{"placements": [{"target": "systemd_cred", "version": 1}], "methods": ["vault-password"]}'
-STEPS="$(at_prompt 'Vault password: ')"; run "${PLAIN[@]}" -- vault rollback API_KEY --to 1; STEPS=-
-exempt "plan confirm, vault password, remote plain http" 'Vault password: ' /cli/vault/confirm/finish
-scn '{"placements": [{"target": "systemd_cred", "version": 1}], "methods": ["connect-password"]}'
-STEPS="$(at_prompt 'Your K2 Connect password: ')"; run "${PLAIN[@]}" -- vault rollback API_KEY --to 1; STEPS=-
-exempt "plan confirm, Connect password, remote plain http" 'Your K2 Connect password: ' /cli/vault/confirm/finish
+# Since 0.47.0 a confirm takes a person's own sign-in password, never the
+# vault password, and a rollback takes none (_vault_confirm_removed). The
+# commands here still take one.
+echo "== exempt: the vault plan confirm (job.sh; vault systemd-cred, Linux only) =="
+CRED=(vault systemd-cred API_KEY --unit acme.service)
+if [ "$(uname -s)" = Linux ]; then
+    scn '{"methods": ["owner-login-password"], "login": "admin"}'
+    STEPS="$(at_prompt 'Sign-in password for owner login admin: ')"; run "${PLAIN[@]}" -- "${CRED[@]}"; STEPS=-
+    exempt "plan confirm, owner login password, remote plain http" 'Sign-in password for owner login admin: ' /cli/vault/confirm/finish
+    scn '{"methods": ["connect-password"]}'
+    STEPS="$(at_prompt 'Your sign-in password: ')"; run "${PLAIN[@]}" -- "${CRED[@]}"; STEPS=-
+    exempt "plan confirm, Connect password, remote plain http" 'Your sign-in password: ' /cli/vault/confirm/finish
+else
+    run "${PLAIN[@]}" -- "${CRED[@]}"
+    unasked "plan confirm off Linux" 2 "linux_only: " ""
+fi
 
-echo "== exempt: the vault confirm (vault.sh; vault rollback) =="
-scn '{"placements": [], "methods": ["vault-password"]}'
-STEPS="$(at_prompt 'Vault password: ')"; run "${PLAIN[@]}" -- vault rollback API_KEY --to 1; STEPS=-
-exempt "confirm, vault password, remote plain http" 'Vault password: ' /cli/vault/confirm/finish
-scn '{"placements": [], "methods": ["owner-login-password"], "login": "admin"}'
-STEPS="$(at_prompt 'Sign-in password for owner login admin: ')"; run "${PLAIN[@]}" -- vault rollback API_KEY --to 1; STEPS=-
+echo "== exempt: the vault confirm (vault.sh; vault reveal) =="
+scn '{"methods": ["owner-login-password"], "login": "admin"}'
+STEPS="$(at_prompt 'Sign-in password for owner login admin: ')"; run "${PLAIN[@]}" -- vault reveal API_KEY; STEPS=-
 exempt "confirm, owner login password, remote plain http" 'Sign-in password for owner login admin: ' /cli/vault/confirm/finish
+scn '{"methods": ["vault-password"]}'
+run "${PLAIN[@]}" -- vault reveal API_KEY
+unasked "confirm where only the vault password is offered" 3 "no_confirm_method: " "vault GET /cli/vault/show
+vault POST /cli/vault/confirm/start"
+
+echo "== a rollback takes no confirm: no password is asked for =="
+scn '{"methods": ["owner-login-password"], "login": "admin"}'
+run "${PLAIN[@]}" -- vault rollback API_KEY --to 1
+unasked "rollback, remote plain http" 0 "" "vault GET /cli/vault/show
+vault POST /cli/vault/rollback"
 
 echo "== exempt: a value for vault send --stdin (vault.sh) =="
 scn '{}'
@@ -424,10 +460,12 @@ STEPS="$(at_prompt 'Value (not shown): ')"; run "${PLAIN[@]}" -- vault send API_
 exempt "vault send --stdin value, remote plain http" 'Value (not shown): ' /cli/vault/send
 
 echo "== exempt: a new vault password (migrate.sh; vault confirm-password set) =="
-scn '{"methods": ["terminal"]}'
-TYPED_LINES=2
-STEPS="$(at_prompt 'New vault password' 'Again: ')"; run "${PLAIN[@]}" -- vault confirm-password set; STEPS=-
-exempt "new vault password, remote plain http" 'New vault password' /cli/vault/confirm-password/set
+scn '{}'
+TYPED_LINES=3
+# Your own sign-in password first, then the new one twice (0.47.0).
+STEPS="$(at_prompt "Your sign-in password (your Owner login's): " 'New vault password (' 'New vault password, again: ')"; run "${PLAIN[@]}" -- vault confirm-password set; STEPS=-
+exempt "new vault password, remote plain http" 'New vault password (' /cli/vault/confirm-password/set
+case "$ERR" in *"Your sign-in password (your Owner login's): "*) ok "new vault password: your own sign-in password is asked for first" ;; *) bad "new vault password: no sign-in prompt: $(printf %q "$ERR")" ;; esac
 TYPED_LINES=1
 
 echo "== exempt: recovery words (migrate.sh; vault restore) =="

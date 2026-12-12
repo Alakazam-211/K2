@@ -38,6 +38,6 @@ resources/notices/shiki-hcl-CONVERTED-tm-grammars-*.json	MPL-2.0	hcl as tm-gramm
 resources/notices/shiki-terraform-SOURCE.tmGrammar.json	MPL-2.0	terraform's Source Code Form, shipped in the app
 resources/notices/shiki-terraform-CONVERTED-tm-grammars-*.json	MPL-2.0	terraform as tm-grammars converted it, shipped in the app
 # DOMPurify, dual licensed; K2 ships it under Apache-2.0.
-npm:dompurify@3.4.17/dist/**	MPL-2.0 OR Apache-2.0	the renderer bundles it (docx sanitizing)
+npm:dompurify@3.5.0/dist/**	MPL-2.0 OR Apache-2.0	the renderer bundles it (docx sanitizing)
 src/renderer/zen-lib/dompurify@*/purify.min.js	MPL-2.0 OR Apache-2.0	the zen library copy the app ships
 src/renderer/public/vendor/mermaid.min.js	MPL-2.0 OR Apache-2.0	mermaid's build inlines DOMPurify; the app ships it as is

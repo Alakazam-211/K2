@@ -71,6 +71,7 @@ import KesselSheet, {
   KESSEL_EXISTS_TITLE,
   KESSEL_EXISTS_INTRO,
   KESSEL_NO_TOOL_TEXT,
+  KESSEL_TOOLS_FAILED,
   KESSEL_SHEET_COPY,
   KESSEL_STEP_INTRO,
   KESSEL_ADMIN_AGENT_COPY,
@@ -368,6 +369,55 @@ describe('KesselSheet', () => {
     fireEvent.click(screen.getByTestId('kessel-sign-in'))
     expect(h.requestLlmSignIn).toHaveBeenCalledTimes(1)
     expect(useKesselSheetStore.getState().isOpen).toBe(false)
+  })
+})
+
+describe('KesselSheet: the signed-in tools can’t be read', () => {
+  it('says so with the reason and Try again, never Loading for good; Try again recovers', async () => {
+    let down = true
+    const answer = h.daemonCliGet.getMockImplementation()!
+    h.daemonCliGet.mockImplementation(async (route: string) => {
+      if (route === 'llm/accounts/list' && down) throw new Error('the token list is locked')
+      return answer(route)
+    })
+    await openSheet()
+    fireEvent.click(screen.getByTestId('kessel-next'))
+    await settled()
+    expect(screen.queryByTestId('kessel-tools-loading')).toBeNull()
+    const failed = screen.getByTestId('kessel-tools-failed')
+    expect(failed.textContent).toContain(KESSEL_TOOLS_FAILED.what)
+    expect(failed.textContent).toContain('the token list is locked')
+    expect(screen.queryByTestId('kessel-create')).toBeNull()
+    expect(screen.queryByTestId('kessel-bypass')).toBeNull()
+    // Still down: the same words again, not a spinner.
+    fireEvent.click(screen.getByTestId('kessel-tools-retry'))
+    expect(screen.getByTestId('kessel-tools-loading')).toBeTruthy()
+    await settled()
+    expect(screen.getByTestId('kessel-tools-failed')).toBeTruthy()
+    down = false
+    fireEvent.click(screen.getByTestId('kessel-tools-retry'))
+    await settled()
+    expect(screen.queryByTestId('kessel-tools-failed')).toBeNull()
+    expect(screen.getByTestId('kessel-tool-codex')).toBeTruthy()
+    expect(screen.getByTestId('kessel-create')).toBeTruthy()
+  })
+
+  it('a slow list says Loading until it answers', async () => {
+    const answer = h.daemonCliGet.getMockImplementation()!
+    let give: () => void = () => {}
+    const held = new Promise<void>((done) => (give = done))
+    h.daemonCliGet.mockImplementation(async (route: string) => {
+      if (route === 'llm/accounts/list') await held
+      return answer(route)
+    })
+    await openSheet()
+    fireEvent.click(screen.getByTestId('kessel-next'))
+    await settled()
+    expect(screen.getByTestId('kessel-tools-loading')).toBeTruthy()
+    expect((screen.getByTestId('kessel-create') as HTMLButtonElement).disabled).toBe(true)
+    give()
+    await settled()
+    expect(screen.getByTestId('kessel-tool-codex')).toBeTruthy()
   })
 })
 

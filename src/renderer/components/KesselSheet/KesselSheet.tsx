@@ -126,6 +126,11 @@ export const KESSEL_EXISTS_TEXT = `${LEAD_AGENT_NAME} is already on this server.
 export const KESSEL_EXISTS_TITLE = `${LEAD_AGENT_NAME} is already on this server`
 export const KESSEL_EXISTS_INTRO = `Open ${LEAD_AGENT_NAME} to talk with it in its Thread.`
 export const KESSEL_OFF_TEXT = `${LEAD_AGENT_NAME} isn’t turned on for this server.`
+/** Step 2 couldn't read which tools are signed in. */
+export const KESSEL_TOOLS_FAILED = {
+  what: `${PRODUCT_NAME} couldn’t load the tools signed in on this server.`,
+  next: `Try again to choose ${LEAD_AGENT_NAME}’s tool.`,
+} as const
 /** Kessel was made by someone else while this person was on step 2. */
 export const KESSEL_MADE_ELSEWHERE = {
   title: `Someone else just made ${LEAD_AGENT_NAME}`,
@@ -383,7 +388,8 @@ function KesselSheetBody(): React.JSX.Element {
   const doc = firstRun?.doc ?? null
   const defaults = doc?.kesselDefaults ?? null
   const seat = doc?.kessel ?? null
-  const accounts = useLlmAccountsStore((s) => s.entries[scope.id]?.doc)
+  const accountsEntry = useLlmAccountsStore((s) => s.entries[scope.id])
+  const accounts = accountsEntry?.doc
   const tools = useMemo(() => signedInKesselTools(accounts), [accounts])
   const serverDefault = useServerDefaultTool()
   const focusGroups = useFocusGroupsStore((s) => s.focusGroups)
@@ -445,7 +451,18 @@ function KesselSheetBody(): React.JSX.Element {
   const problem = handleProblem(handle)
   const noName = nameProblem(name)
   const loading = !doc && !firstRun?.error
-  const accountsLoading = !accounts
+  /** Try again on a failed list is under way. */
+  const [accountsRetrying, setAccountsRetrying] = useState(false)
+  // The list failed with nothing read before: say so, never "Loading…" for good.
+  const accountsFailed = !accounts && !!accountsEntry?.error && !accountsRetrying
+  const accountsLoading = !accounts && !accountsFailed
+  const retryAccounts = (): void => {
+    setAccountsRetrying(true)
+    void useLlmAccountsStore
+      .getState()
+      .load(scope)
+      .finally(() => setAccountsRetrying(false))
+  }
 
   const next = (): void => {
     if (problem || noName) {
@@ -642,7 +659,7 @@ function KesselSheetBody(): React.JSX.Element {
     )
   }
 
-  const noTool = !accountsLoading && tools.length === 0
+  const noTool = !!accounts && tools.length === 0
   const failed = !!error && !error.exists
   return (
     <KesselFrame
@@ -651,7 +668,7 @@ function KesselSheetBody(): React.JSX.Element {
       intro={KESSEL_STEP_INTRO.step2}
       busy={busy}
       onCancel={close}
-      onSubmit={() => (noTool ? signIn() : void create())}
+      onSubmit={() => (accountsFailed ? retryAccounts() : noTool ? signIn() : void create())}
       onKeyDown={(e) => {
         // Enter on a tool makes Kessel, as it would in a text field.
         if (e.key === 'Enter' && (e.target as HTMLInputElement).type === 'radio') {
@@ -672,7 +689,11 @@ function KesselSheetBody(): React.JSX.Element {
           <Button variant="ghost" size="md" disabled={busy} onClick={() => setStep(1)} data-testid="kessel-back">
             Back
           </Button>
-          {noTool ? (
+          {accountsFailed ? (
+            <Button type="submit" variant="accent" size="md" autoFocus data-testid="kessel-tools-retry">
+              {KESSEL_TRY_AGAIN}
+            </Button>
+          ) : noTool ? (
             <Button type="submit" variant="accent" size="md" autoFocus data-testid="kessel-sign-in">
               Sign in
             </Button>
@@ -688,6 +709,17 @@ function KesselSheetBody(): React.JSX.Element {
         <div className="flex items-center gap-2" role="status" data-testid="kessel-tools-loading">
           <Spinner />
           <span className={DIALOG_MUTED}>Loading…</span>
+        </div>
+      ) : accountsFailed ? (
+        <div data-testid="kessel-tools-failed">
+          {accountsEntry?.reason ? (
+            <FailedNote what={KESSEL_TOOLS_FAILED.what} next={KESSEL_TOOLS_FAILED.next} detail={accountsEntry.reason} />
+          ) : (
+            <Callout tone="error" role="alert" className="type-hint space-y-0.5">
+              <p className="font-medium">{KESSEL_TOOLS_FAILED.what}</p>
+              <p>{accountsEntry?.error}</p>
+            </Callout>
+          )}
         </div>
       ) : noTool ? (
         <p className={DIALOG_MUTED} data-testid="kessel-no-tool">
@@ -718,7 +750,7 @@ function KesselSheetBody(): React.JSX.Element {
           ))}
         </div>
       )}
-      {tool === BYPASS_CONSENT_TOOL && !accountsLoading && !noTool ? (
+      {tool === BYPASS_CONSENT_TOOL && accounts && !noTool ? (
         <Surface
           chamfer
           material="tile"
@@ -767,7 +799,7 @@ function KesselSheetBody(): React.JSX.Element {
           </p>
         </Surface>
       ) : null}
-      {setupLine && owner && !noTool && !accountsLoading ? (
+      {setupLine && owner && accounts && !noTool ? (
         <div className="space-y-1.5" data-testid="kessel-admin-agent">
           <p className={DIALOG_LABEL}>{KESSEL_ADMIN_AGENT_COPY.heading}</p>
           <label className="flex items-start gap-2 cursor-pointer">

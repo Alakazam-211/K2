@@ -37,12 +37,13 @@ use std::collections::{BTreeMap, HashMap};
 use std::io::{self, Read};
 
 use k2_mpc_base::anchor::{AnchorJudgment, AnchorRules, CandidateWhy};
+use k2_mpc_base::errors::ErrorEntry;
 use k2_mpc_base::index::{
     cut_text, Digest, DigestStream, DraftNode, IndexDraft, IndexLimits, IndexRefused, IndexSpec,
     IndexVerbs, NodeRect, INDEX_ATTR_VALUE_MAX, INDEX_NAME_MAX, INDEX_TEXT_MAX,
 };
 use k2_mpc_base::index::{Fingerprint, IndexNode};
-use k2_mpc_base::session::{AgentWrites, BlobPack};
+use k2_mpc_base::session::{AgentWrites, BlobPack, BlobVerb, HoldReach};
 use photocraft_psd::compression::Compression;
 use photocraft_psd::descriptor::{Value, VersionedDescriptor};
 use photocraft_psd::layer::{LayerRecord, MaskData};
@@ -91,7 +92,7 @@ const STYLE_KEYS: &[&[u8; 4]] = &[b"lfx2", b"lmfx", b"lrFX"];
 /// Global blocks that list linked and embedded files.
 const LINK_KEYS: &[&[u8; 4]] = &[b"lnk2", b"lnk3", b"lnkD", b"lnkE"];
 
-/// The pack for PSD and PSB files: an index, and no agent writes.
+/// The pack for PSD and PSB files: an index, and the layer verbs ([`crate::verbs`]).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PsdPack;
 
@@ -129,9 +130,39 @@ impl BlobPack for PsdPack {
         crate::anchor::candidate(was, hint, node)
     }
 
-    /// Agents never write a PSD file: they propose a new file and a comment.
+    /// Agents change a PSD file through the layer verbs only: the kit refuses an agent's
+    /// whole-file `write` and `expect_save` (`MPC-E715`, the file unchanged) and runs its verbs,
+    /// each a new version by the agent. A person's write and any restore are unaffected.
     fn agent_writes(&self) -> AgentWrites {
-        AgentWrites::Refused
+        AgentWrites::VerbsOnly
+    }
+
+    /// The layer verbs ([`crate::verbs::VERB_SET`]).
+    fn verbs(&self) -> &'static [BlobVerb] {
+        crate::verbs::VERB_SET
+    }
+
+    /// Each version the layer verbs make keeps its verb log: [`crate::command::run`] hands the
+    /// kit the calls, with their arguments, and the layers each read and wrote
+    /// (`BlobSession::record_verb_log`); anyone with history reads it back
+    /// (`BlobSession::verb_log`). It holds content (a layer's new name, its pixels), so the kit
+    /// removes it with the version's content: a purge, an erasure, retention.
+    fn keeps_verb_log(&self) -> bool {
+        true
+    }
+
+    /// The verbs' refusals ([`crate::verbs::PSD_ERRORS`]).
+    fn errors(&self) -> &'static [ErrorEntry] {
+        crate::verbs::PSD_ERRORS
+    }
+
+    /// A hold on a group or an artboard reaches every layer in it; on any other layer, the layer
+    /// alone.
+    fn hold_reach(&self, kind: &str) -> HoldReach {
+        match kind {
+            "group" | "artboard" => HoldReach::Subtree,
+            _ => HoldReach::Node,
+        }
     }
 }
 

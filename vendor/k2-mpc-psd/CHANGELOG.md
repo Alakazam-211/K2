@@ -1,5 +1,52 @@
 # Changelog
 
+## v0.1.16: pairs with kit v0.28.0
+
+**Requires `k2-mpc-base` v0.28.0**: the pack keeps the kit's verb log of a version
+(`BlobPack::keeps_verb_log`, `BlobSession::record_verb_log`), which is new in it. The crate
+version is `0.1.16`; `Cargo.lock` and `fuzz/Cargo.lock` record k2-mpc-base 0.28.0 and
+`crates/psd/Cargo.toml`'s kit comment names v0.28.0. As for v0.1.15, the tag is a cut commit that
+leaves out `fuzz/` and `scripts/oracle/`.
+
+- **Agents edit PSD layers through verbs** (README; `verbs`, `command`). The pack now gives its
+  blob docs ten layer verbs: `layer hide`, `layer unhide`, `layer rename`, `layer opacity`,
+  `layer blend`, `layer raise`, `layer lower`, `layer reorder`, `layer move` and `layer pixels`,
+  each addressed by the layer's own ID, with typed refusals (`PSD-E001` to `PSD-E005`). Each reads
+  the whole file, makes its edit through the edit path the round-trip gate tests (`edit`, no
+  longer test-only), and writes the whole file with the vendored writer; the kit stores it as a
+  new version by the caller. `PsdPack::agent_writes` is now `AgentWrites::VerbsOnly`: an agent's
+  whole-file write is still refused (`MPC-E715`), its verbs run. Every verb is
+  `VerbMerge::Lease` (no three-way merge of PSD bytes). `command::run` runs them for a host: one
+  writer per file (the lease), claims (an agent's verb on a layer someone else claims is refused
+  naming the holder; an agent must hold a claim on the layer it names), a call made on an older
+  version run again on the current one or held as a conflict when a save since changed a layer
+  it reads or writes, and a verb log with each version it makes. `PsdPack::hold_reach`: a hold on
+  a group or an artboard reaches every layer in it.
+- **The verb log is kept with each version** (`PsdPack::keeps_verb_log`, `command`). The pack
+  opts into the kit's per-version verb log: after each version its layer verbs make,
+  `command::run` hands the kit that version's log (the calls with their arguments, the layers each
+  read and wrote, the version they were made on and the one they ran on), and anyone with
+  history reads it back with `BlobSession::verb_log`. It goes with the version's content: a
+  purge, an erasure of its author, retention. A refusal, a dry run and a person's save have none.
+  Every version a call makes gets its log: there each pixel payload (the value of `--samples`,
+  `--rgb` or `--rgba`) and any argument over `command::BULK_ARG_BYTES` (1 KiB) is its digest
+  record, `{"sha256":HEX,"bytes":N,"arg":NAME}` (`command::logged_argv`), so a verb's longest
+  call keeps a log well within the kit's 1 MiB limit; the version's bytes hold the payload. Calls
+  whose log would still be over it (a batch of many long calls) are refused before anything runs
+  (a usage error). A `layer pixels` call replaces at most 59 channels
+  (`verbs::PIXEL_CHANNELS_MAX`; a 60th is a usage error). **Needs kit v0.28.0**
+  (`BlobPack::keeps_verb_log`, `BlobSession::record_verb_log`).
+- **Known limits.** The verbs don't render the file's composite preview again: after a visible
+  change it shows the image as it was until an app that renders layers saves the file. Across
+  another program's save the kit pairs no layer by its ID (the pack proves no writer keeps them),
+  so a call made on a version before such a save is held (`MPC-E719`).
+- The round-trip gate, test tooling only (README, "The round-trip gate"): the identity round trip
+  and one-layer edits on generated files and on the public corpus, a fuzz target for the full
+  reader's round trip, and the same table through the verbs (`tests/verbs_corpus.rs`), with each
+  call checked to make one new version by its caller and keep the version it read.
+  `tests/verbs_session.rs` checks the runner's rules. The test-only `edit` feature is gone (the
+  module is the verbs' own); `mutants` is a new test-only feature for the verb path's plants.
+
 ## v0.1.15: pairs with kit v0.27.0
 
 **Requires `k2-mpc-base` v0.27.0**. PSD and PSB files behave as in v0.1.14.

@@ -80,8 +80,8 @@ fn the_spec_names_the_pack_its_format_and_verbs() {
     );
     assert_eq!(
         PsdPack.agent_writes(),
-        AgentWrites::Refused,
-        "agents never write a PSD file"
+        AgentWrites::VerbsOnly,
+        "agents write a PSD file through its verbs only"
     );
     assert!(!PsdPack.can_merge(), "no three-way merge of PSD bytes");
 }

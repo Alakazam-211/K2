@@ -1,0 +1,19 @@
+file | identity | visibility | rename | opacity | blend | reorder | offset | pixels
+type-layer.psd | OK | OK 1 | OK 1 | OK 1 | OK 1 | UNSUPPORTED 1 | UNSUPPORTED 1 | UNSUPPORTED 1
+green-1x1-one-group-with-two-subgroups.psd | OK | OK 12 | OK 12 | OK 12 | OK 12 | OK 9 U 3 | OK 6 U 6 | OK 6 U 6
+placedLayer.psd | OK | OK 4 | OK 4 | OK 4 | OK 4 | OK 4 | OK 1 U 3 | OK 1 U 3
+smart-object-v8.psd | OK | OK 2 | OK 2 | OK 2 | OK 2 | OK 2 | OK 1 U 1 | OK 1 U 1
+fill_adjustments.psd | OK | OK 20 | OK 20 | OK 20 | OK 20 | OK 20 | OK 1 U 19 | OK 1 U 19
+artboard.psd | OK | OK 4 | OK 4 | OK 4 | OK 4 | OK 3 U 1 | OK 2 U 2 | OK 2 U 2
+layer_mask_data.psd | OK | OK 5 | OK 5 | OK 5 | OK 5 | OK 5 | OK 1 U 4 | OK 1 U 4
+vector-mask2.psd | OK | OK 10 | OK 10 | OK 10 | OK 10 | OK 10 | UNSUPPORTED 10 | UNSUPPORTED 10
+layer_effects.psd | OK | OK 12 | OK 12 | OK 12 | OK 12 | OK 12 | OK 1 U 11 | OK 1 U 11
+32bit.psd | OK | OK 2 | OK 2 | OK 2 | OK 2 | OK 2 | OK 1 U 1 | OK 1 U 1
+cmyk-alpha-spot.psd | OK | NONE (no layers) | NONE (no layers) | NONE (no layers) | NONE (no layers) | NONE (no layers) | NONE (no layers) | NONE (no layers)
+smart-object-slice.psb | OK | OK 3 | OK 3 | OK 3 | OK 3 | OK 3 | OK 1 U 2 | OK 1 U 2
+example16.psd | OK | OK 24 | OK 24 | OK 24 | OK 24 | OK 24 | OK 6 U 18 | OK 6 U 18
+example-cmyk.psd | OK | OK 24 | OK 24 | OK 24 | OK 24 | OK 24 | OK 6 U 18 | OK 6 U 18
+Sample.psd | OK | OK 4 | OK 4 | OK 4 | OK 4 | OK 4 | OK 4 | OK 4
+ADOM-OGA-UI-Deploy.psd | OK | OK 8 | OK 8 | OK 8 | OK 8 | OK 8 | OK 1 U 7 | OK 1 U 7
+some-box.psd | OK | OK 56 | OK 56 | OK 56 | OK 56 | OK 55 U 1 | OK 12 U 44 | OK 11 U 45
+cczero.psd | OK | OK 20 | OK 20 | OK 20 | OK 20 | OK 20 | OK 18 U 2 | OK 18 U 2

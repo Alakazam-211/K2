@@ -9,6 +9,7 @@
 k2-mpc-psd|lib|k2_mpc_psd||check
 k2-mpc-psd|doctest|k2_mpc_psd||check
 k2-mpc-psd|feature|differential||check
+k2-mpc-psd|feature|mutants||check
 k2-mpc-psd|example|fuzz_seeds||built-only:check: writes the fuzz seed corpus
 k2-mpc-psd|example|layers||built-only:check: lists a file's layers as the pack indexes them, run by hand
 k2-mpc-psd|test|pack||check
@@ -20,6 +21,10 @@ k2-mpc-psd|test|pack_session||check
 k2-mpc-psd|test|records||check
 k2-mpc-psd|test|records_corpus||check
 k2-mpc-psd|test|records_memory||check
+k2-mpc-psd|test|roundtrip||check
+k2-mpc-psd|test|roundtrip_corpus||check
+k2-mpc-psd|test|verbs_corpus||check
+k2-mpc-psd|test|verbs_session||check
 
 # ---- photocraft-psd (vendor/photocraft-psd, VENDORED.md) ------------------------------------------
 photocraft-psd|lib|photocraft_psd||check
@@ -47,3 +52,4 @@ k2-mpc-psd-fuzz|fuzz-bin|index_draft||built-only:check: checked under the fuzzin
 k2-mpc-psd-fuzz|fuzz-bin|records_diff||built-only:check: checked under the fuzzing cfg; cargo fuzz builds and runs it
 k2-mpc-psd-fuzz|fuzz-bin|records_limits||built-only:check: checked under the fuzzing cfg; cargo fuzz builds and runs it
 k2-mpc-psd-fuzz|fuzz-bin|records_walk||built-only:check: checked under the fuzzing cfg; cargo fuzz builds and runs it
+k2-mpc-psd-fuzz|fuzz-bin|roundtrip||built-only:check: checked under the fuzzing cfg; cargo fuzz builds and runs it

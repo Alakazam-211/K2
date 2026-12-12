@@ -1,7 +1,7 @@
 [package]
 name = "k2-mpc-psd"
-version = "0.1.15"
-description = "Reads PSD and PSB files: a type pack for the multiplayer kit."
+version = "0.1.16"
+description = "Reads PSD and PSB files, and edits their layers through verbs: a type pack for the multiplayer kit."
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
@@ -11,15 +11,19 @@ license.workspace = true
 # Test-only: the comparison of a records-only walk with the full reader (tests, and the fuzz
 # targets on the main branch).
 differential = []
+# Test-only: planted bugs in the verb path (`k2_mpc_psd::mutant`), for the rows that prove its
+# checks can fail (tests/verbs_session.rs, tests/verbs_corpus.rs). No host turns it on.
+mutants = []
 
 [dependencies]
 photocraft-psd = { path = "../../vendor/photocraft-psd" }
 # The kit (k2-mpc-base), by path: its checkout sits beside this repo's (a host vendors both side
 # by side: vendor/k2-mpc-base beside vendor/k2-mpc-psd), at the kit release CHANGELOG.md names,
-# v0.27.0. Run `cargo update -p k2-mpc-base` and commit the lock when it moves.
+# v0.28.0. Run `cargo update -p k2-mpc-base` and commit the lock when it moves.
 k2-mpc-base = { path = "../../../k2-mpc-base/crates/base" }
 
 [dev-dependencies]
-# testgen builds the generated test files; differential is this crate's own test-only module.
+# testgen builds the generated test files; differential and mutants are this crate's own
+# test-only modules.
 photocraft-psd = { path = "../../vendor/photocraft-psd", features = ["testgen"] }
-k2-mpc-psd = { path = ".", features = ["differential"] }
+k2-mpc-psd = { path = ".", features = ["differential", "mutants"] }

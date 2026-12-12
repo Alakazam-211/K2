@@ -7,7 +7,12 @@ use std::path::{Path, PathBuf};
 use photocraft_psd::descriptor::{Descriptor, UnicodeString, Value, VersionedDescriptor};
 use photocraft_psd::{testgen, GroupSpec, LayerSpec, PixelData, PsdBuilder, TaggedBlock};
 
-const TARGETS: &[&str] = &["records_walk", "records_diff", "records_limits"];
+const TARGETS: &[&str] = &[
+    "records_walk",
+    "records_diff",
+    "records_limits",
+    "roundtrip",
+];
 /// `index_draft` reads a read size and two caps first: a 64-byte step, the most nodes, depth 64.
 const INDEX_PREFIX: [u8; 3] = [63, 255, 64];
 

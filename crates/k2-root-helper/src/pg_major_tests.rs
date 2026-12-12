@@ -1050,7 +1050,9 @@ fn dump_restore_use_the_targets_binaries_as_postgres() {
     let install = sql.iter().position(|(p, s)| *p == 5433 && s.starts_with("SET check_function_bodies = off;\nCREATE SCHEMA k2;\n")).expect("K2's install");
     let s = &sql[install].1;
     assert!(s.contains("CREATE OR REPLACE FUNCTION k2.actor() RETURNS text") && s.contains("CREATE OR REPLACE FUNCTION k2.skin_uid()"), "{s}");
-    assert!(!s.contains("whoami") && !s.contains("set_principal"), "only K2's listed helpers: {s}");
+    // skin_uid's body names set_principal (it asks who may run it); the dump
+    // doesn't list that function, so the install neither makes nor grants it.
+    assert!(!s.contains("whoami") && !s.contains("FUNCTION k2.set_principal"), "only K2's listed helpers: {s}");
     assert!(s.contains("ALTER FUNCTION k2.skin_uid() OWNER TO \"ws_jobs_migrator\";") && s.contains("ALTER SCHEMA k2 OWNER TO \"ws_jobs_migrator\";"), "{s}");
     let force_read = sql.iter().position(|(_, s)| s.contains("WHERE c.relforcerowsecurity")).unwrap();
     assert!(install < force_read, "before the owner's pre-data");

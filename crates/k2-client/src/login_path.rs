@@ -261,6 +261,7 @@ fn capture_login_shell_path() -> Option<String> {
 ///   - `%USERPROFILE%\.local\bin`, `.cargo\bin`, `.bun\bin`
 ///   - `%APPDATA%\npm` — npm global bin (Windows default)
 ///   - `%LOCALAPPDATA%\Programs` common tool roots when present
+///   - `%LOCALAPPDATA%\Microsoft\WinGet\Links` — WinGet's command links
 #[cfg(unix)]
 pub fn known_fallback_dirs() -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = vec![
@@ -306,6 +307,10 @@ pub fn known_fallback_dirs() -> Vec<PathBuf> {
         let local = PathBuf::from(local);
         // Volta, fnm, and some Node installers put shims here.
         dirs.push(local.join("fnm_multishells"));
+        // WinGet's command links (portable packages such as xAI.GrokBuild,
+        // which K2 installs for `grok`). WinGet adds it to the User Path,
+        // which this process read before the install.
+        dirs.push(local.join("Microsoft").join("WinGet").join("Links"));
         dirs.push(local.join("Programs").join("Microsoft VS Code").join("bin"));
         dirs.push(local.join("Programs").join("cursor").join("resources").join("app").join("bin"));
     }

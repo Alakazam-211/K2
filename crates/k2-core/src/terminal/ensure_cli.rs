@@ -31,7 +31,7 @@ pub struct EnsureCliResult {
 }
 
 /// The agent CLIs K2 knows how to install. Every entry has a
-/// [`fixed_install_command`] (on Windows, all but `grok` and `agy`); a test
+/// [`fixed_install_command`] (on Windows, all but `agy`); a test
 /// pins the two together. [`super::cli_status`] reports on every
 /// launchable harness, a superset of these.
 pub const HARNESSES: &[&str] = &["claude", "codex", "grok", "gemini", "agy"];
@@ -55,25 +55,32 @@ pub fn fixed_install_command(program: &str) -> Option<&'static str> {
 }
 
 /// Windows: the vendors' own Windows installs, run by PowerShell. Claude's
-/// native installer lands in `~\.local\bin`; npm globals in `%APPDATA%\npm`
-/// (both on the spawn PATH). Grok publishes no Windows installer K2 can
-/// run, so it is not in the table: asking for it says so. Neither does
-/// Antigravity that K2 has checked (its `install.sh` is macOS and Linux).
-#[cfg(windows)]
-pub fn fixed_install_command(program: &str) -> Option<&'static str> {
+/// native installer lands in `~\.local\bin`; npm globals in `%APPDATA%\npm`;
+/// Grok comes from WinGet (`xAI.GrokBuild`), whose command link lands in
+/// `%LOCALAPPDATA%\Microsoft\WinGet\Links` (all on the spawn PATH).
+/// Antigravity publishes no Windows install K2 has checked (its
+/// `install.sh` is macOS and Linux), so it is not in the table: asking for
+/// it says so. Pure and on every OS, so any OS's tests pin the table.
+pub fn windows_install_command(program: &str) -> Option<&'static str> {
     match program {
         "claude" => Some("irm https://claude.ai/install.ps1 | iex"),
         "codex" => Some("npm install -g @openai/codex"),
+        "grok" => Some(WINGET_GROK),
         "gemini" => Some("npm install -g @google/gemini-cli"),
         _ => None,
     }
 }
 
+/// Grok on Windows: xAI's WinGet package, exact id, no prompts.
+pub const WINGET_GROK: &str = "winget install --id xAI.GrokBuild --exact --source winget --silent --accept-source-agreements --accept-package-agreements --disable-interactivity";
+
+#[cfg(windows)]
+pub fn fixed_install_command(program: &str) -> Option<&'static str> {
+    windows_install_command(program)
+}
+
 /// Why there is nothing to run for `program`.
 fn no_installer(program: &str) -> String {
-    if cfg!(windows) && program == "grok" {
-        return concat!("grok has no Windows installer ", product_name!(), " can run; install it from x.ai, then try again").to_string();
-    }
     if cfg!(windows) && program == "agy" {
         return format!(
             "agy has no Windows installer {PRODUCT_NAME} can run; install it from antigravity.google, then try again"
@@ -399,9 +406,7 @@ mod tests {
         assert_eq!(fixed_install_command("claude"), Some("irm https://claude.ai/install.ps1 | iex"));
         assert_eq!(fixed_install_command("codex"), Some("npm install -g @openai/codex"));
         assert_eq!(fixed_install_command("gemini"), Some("npm install -g @google/gemini-cli"));
-        assert!(fixed_install_command("grok").is_none());
-        let err = ensure_cli("grok").unwrap_err();
-        assert!(err.contains("no Windows installer"), "{err}");
+        assert_eq!(fixed_install_command("grok"), Some(WINGET_GROK));
         assert!(fixed_install_command("agy").is_none());
         let err = ensure_cli("agy").unwrap_err();
         assert!(err.contains("no Windows installer"), "{err}");
@@ -431,6 +436,26 @@ mod tests {
         let err = ensure_cli_with_shell("claude", "exit 7", || path.clone()).unwrap_err();
         assert!(err.contains("installer exited 7"), "{err}");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The Windows table on every OS: grok is xAI's WinGet package (0.47.5),
+    /// by exact id, from the winget source, with no prompt to answer.
+    #[test]
+    fn cli_install_windows_table_installs_grok_from_winget() {
+        let grok = windows_install_command("grok").expect("grok has a Windows install");
+        assert_eq!(grok, WINGET_GROK);
+        assert!(grok.starts_with("winget install --id xAI.GrokBuild "), "{grok}");
+        for flag in ["--exact", "--source winget", "--silent", "--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity"] {
+            assert!(grok.contains(flag), "{flag} missing: {grok}");
+        }
+        assert_eq!(windows_install_command("claude"), Some("irm https://claude.ai/install.ps1 | iex"));
+        assert_eq!(windows_install_command("codex"), Some("npm install -g @openai/codex"));
+        assert_eq!(windows_install_command("gemini"), Some("npm install -g @google/gemini-cli"));
+        assert!(windows_install_command("agy").is_none(), "agy: no Windows install K2 has checked");
+        assert!(windows_install_command("vim").is_none());
+        // Every harness but agy has a Windows install.
+        let missing: Vec<_> = HARNESSES.iter().filter(|h| windows_install_command(h).is_none()).collect();
+        assert_eq!(missing, [&"agy"]);
     }
 
     #[cfg(not(windows))]

@@ -111,9 +111,8 @@ fn a_new_server_with_no_llm_cli_asks_instead_of_failing_the_spawn() {
     let c = choices(&v);
     for h in ["claude", "codex", "grok"] {
         assert_eq!(c[h]["installed"], false, "{h}: {v}");
-        // Grok has no Windows installer K2 can run (ensure_cli's table).
-        let can = !(cfg!(windows) && h == "grok");
-        assert_eq!(c[h]["install"], can, "K2 can install {h}: {v}");
+        // All three install on every OS (grok on Windows from WinGet, 0.47.5).
+        assert_eq!(c[h]["install"], true, "K2 can install {h}: {v}");
     }
 }
 

@@ -224,10 +224,10 @@ describe('Zen data verbs on two real daemons', () => {
     // Nothing about B's agent went to A.
     expect(h.requests.some((u) => u.startsWith(`http://127.0.0.1:${A_PORT}/cli/sessions/list-for-workspace`))).toBe(false)
 
-    // No pinned Chat on B yet: B itself says so (the read went to B).
+    // No Primary on B yet: B itself says so (the read went to B).
     h.requests.length = 0
     await expect(bridge.call('thread.read', bRow.address, { limit: 5 }) as Promise<unknown>).rejects.toThrow(
-      /no pinned Chat conversation/,
+      /no Primary conversation/,
     )
     const reads = h.requests.filter((u) => u.includes('/cli/thread?'))
     expect(reads.length).toBe(1)

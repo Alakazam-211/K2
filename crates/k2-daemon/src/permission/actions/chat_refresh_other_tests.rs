@@ -192,7 +192,7 @@ async fn t_ro_1_a_hirer_asks_and_an_admin_allow_refreshes_the_hire() {
     let card = card_of(&asked);
     let id = id_of(&asked);
     let vw = view(&a, &card);
-    assert!(vw["whatChanges"].as_str().expect("what").contains(&format!("new grok pinned chat for {}", b.handle)), "{vw}");
+    assert!(vw["whatChanges"].as_str().expect("what").contains(&format!("{}'s Primary afresh on grok", b.handle)), "{vw}");
     let cons = vw["consequences"].as_str().expect("consequences");
     assert!(cons.contains(&format!("{} asked for it because it hired {}", a.handle, b.handle)), "{cons}");
     assert!(cons.contains("Next: rerun the import. The fixture is in tests/data."), "the note, on one line: {cons}");

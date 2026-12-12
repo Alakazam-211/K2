@@ -80,8 +80,8 @@ async fn an_agent_asks_a_member_cant_answer_and_the_owner_allow_moves_the_pinned
     let v = ask_ok(&ws, "agent.harness-switch", json!({ "harness": "claude" }));
     let card = card_of(&v);
     let vw = view(&ws, &card);
-    assert_eq!(vw["setting"], "Pinned chat on claude", "{vw}");
-    assert!(vw["whatChanges"].as_str().unwrap_or("").contains("pinned chat to claude"), "{vw}");
+    assert_eq!(vw["setting"], "Primary on claude", "{vw}");
+    assert!(vw["whatChanges"].as_str().unwrap_or("").contains("Primary to claude"), "{vw}");
     assert!(vw["consequences"].as_str().unwrap_or("").contains("The old chat stays in Chat history"), "{vw}");
 
     // A Member is below the floor; nothing moves.

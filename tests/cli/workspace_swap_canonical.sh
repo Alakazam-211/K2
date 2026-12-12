@@ -173,7 +173,7 @@ owner() {
 
 capture agent workspace swap-canonical swapb --agent grok
 assert_eq "agent cannot swap another workspace (exit 3)" "$rc" "3"
-assert_contains "refusal names the rule" "$out" "another workspace's pinned chat"
+assert_contains "refusal names the rule" "$out" "another workspace's Primary"
 [ ! -e "$WSB/.k2/handoffs" ] && ok "nothing written into the other workspace" || bad "handoff written into swapb"
 [ ! -e "$SB/grok.argv" ] && ok "no grok spawned for the refused swap" || bad "grok spawned for a refused swap"
 

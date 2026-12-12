@@ -14,7 +14,7 @@ vi.mock('@/lib/brand', async (orig) => ({ ...(await orig<typeof import('@/lib/br
 import { invoke } from '@tauri-apps/api/core'
 import K5FirstScreen, { HANDING_POLL_MS, WAIT_POLL_MS, WATCHDOG_MS } from './K5FirstScreen'
 import { F } from '@/lib/k5-first/words'
-import { PRODUCT_NAME } from '@/lib/brand'
+import { PRODUCT_NAME, SUPPORT_EMAIL } from '@/lib/brand'
 
 const P = PRODUCT_NAME
 let answer: (cmd: string, args?: unknown) => unknown
@@ -100,7 +100,12 @@ describe('the words, word for word as K.11.2', () => {
       `This is taking longer than usual. ${P} restarts by itself when it’s done.`,
       `You can also restart ${P} now: it finishes the switch, or undoes it, as it opens.`,
     ])
-    expect([F.unfinishedTitle, F.unfinishedBody]).toEqual(['The switch from K2 isn’t finished', `${P} tries again each time it opens.`])
+    expect([F.unfinishedTitle, F.unfinishedBody, F.unfinishedSafe, F.unfinishedHelp]).toEqual([
+      'The switch from K2 isn’t finished',
+      `${P} couldn’t finish the switch, or put K2 back as it was. Each time ${P} opens, it tries again to put K2 back.`,
+      'Nothing of yours was deleted: K2 is still on this computer with your chats and settings, and your agents’ own folders weren’t touched.',
+      `If it stops here again, tell us what happened: write to ${SUPPORT_EMAIL}.`,
+    ])
   })
 
   it('only K2 is written out: this app\'s name always comes from PRODUCT_NAME', async () => {
@@ -364,6 +369,11 @@ describe('k11-unfinished', () => {
     expect(phase()).toBe('unfinished')
     expect(title()).toBe(F.unfinishedTitle)
     expect(screen.getByTestId('k5-first-unfinished').textContent).toContain(F.unfinishedBody)
+    // What is safe, then where to get help, then Restart K5 (still the one button, the main one).
+    const lines = [...screen.getByTestId('k5-first-unfinished').querySelectorAll('p')].map((p) => p.textContent)
+    expect(lines).toEqual([F.unfinishedBody, F.unfinishedSafe, F.unfinishedHelp])
+    expect(screen.getByTestId('k5-first-unfinished').querySelectorAll('button')).toHaveLength(1)
+    expect(screen.getByTestId('k5-first-open').className).toContain('accent-fill')
     expect(screen.getByTestId('k5-first-screen').textContent).not.toContain('not undone')
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: F.restart }))
@@ -376,6 +386,8 @@ describe('k11-unfinished', () => {
     await open({ unfinished: true })
     expect(phase()).toBe('unfinished')
     expect(title()).toBe(F.unfinishedTitle)
+    expect(screen.getByTestId('k5-first-unfinished-safe').textContent).toBe(F.unfinishedSafe)
+    expect(screen.getByTestId('k5-first-unfinished-help').textContent).toBe(F.unfinishedHelp)
     expect(calls('k5_switch_failed')).toEqual([])
     expect(calls('k5_switch_wait')).toEqual([])
   })

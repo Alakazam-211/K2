@@ -471,6 +471,8 @@ export default function K5FirstScreen({ unfinished = false }: { unfinished?: boo
           {phase === 'unfinished' && (
             <div className="flex flex-col items-center gap-4" data-testid="k5-first-unfinished">
               <p className={BODY}>{F.unfinishedBody}</p>
+              <p className={BODY} data-testid="k5-first-unfinished-safe">{F.unfinishedSafe}</p>
+              <p className={MUTED} data-testid="k5-first-unfinished-help">{F.unfinishedHelp}</p>
               <Button variant="accent" size="md" onClick={() => void reopen()} data-testid="k5-first-open">
                 {F.restart}
               </Button>

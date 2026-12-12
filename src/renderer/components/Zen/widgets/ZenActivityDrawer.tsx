@@ -151,6 +151,13 @@ export const ZEN_DRAWER_EAR_FILL = 'var(--zen-surface)'
 /** A Zen root, or the desktop Thread's box (it draws this drawer too). */
 const DRAWER_SCOPE = `:is([data-zen-root], [${THREAD_ZEN_SCOPE_ATTR}])`
 
+/** The desktop Thread in a light look. A Garden keeps its own tags. */
+const LIGHT_THREAD = `html[data-scheme="light"] [${THREAD_ZEN_SCOPE_ATTR}]`
+/** How much of its hue a count's ink keeps there. At the 70% the dark looks
+ *  use, the bright teal (files read) and the amber (files edited) are 2.6 to
+ *  4.6:1 on their own tint; at this every count clears 4.5:1. */
+export const LIGHT_COUNT_HUE_PCT = 40
+
 // The ear's fill is the darker surface, always (the
 // shade it used to take on hover). It had a hover fill on the raised fill,
 // and the message box grows upward and pushes the ear up, so a pointer
@@ -172,6 +179,7 @@ ${DRAWER_SCOPE} [data-zen-drawer][data-phase="out"] { animation: zen-drawer-out 
 ${DRAWER_SCOPE} [data-zen-drawer] [data-zen-pulse], ${DRAWER_SCOPE} [data-zen-drawer] .zen-drawer-pulse-text { animation: ${ZEN_DRAWER_PULSE_ANIMATION}; }
 ${DRAWER_SCOPE} [data-zen-drawer] [data-zen-pulse], ${DRAWER_SCOPE} [data-zen-drawer] .zen-drawer-pulse-text { will-change: opacity; }
 ${DRAWER_SCOPE} .zen-drawer-tag { border-radius: 9999px; background: color-mix(in srgb, var(--zen-tag-hue) 16%, transparent); color: color-mix(in srgb, var(--zen-tag-hue) 70%, var(--zen-text)); }
+${LIGHT_THREAD} .zen-drawer-count { color: color-mix(in srgb, var(--zen-tag-hue) ${LIGHT_COUNT_HUE_PCT}%, var(--zen-text)); }
 ${DRAWER_SCOPE} .zen-drawer-count { display: inline-flex; align-items: center; flex: none; white-space: nowrap; line-height: 18px; }
 ${DRAWER_SCOPE} .zen-drawer-code { --zen-tag-hue: var(--zen-text-muted); color: inherit; padding: 1px 5px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 ${DRAWER_SCOPE} .zen-drawer-tag-subagents { --zen-tag-hue: var(--zen-accent); }

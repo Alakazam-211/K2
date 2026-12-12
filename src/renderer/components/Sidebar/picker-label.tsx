@@ -20,7 +20,7 @@ export function PickerTriggerLabel({ name, count }: { name: string; count?: numb
       </span>
       {count !== undefined && (
         <span
-          className="flex-shrink-0 text-[10px] text-[var(--color-text-muted)] tabular-nums px-1.5 py-0.5 bg-white/[0.06] font-mono"
+          className="flex-shrink-0 text-[10px] text-[var(--color-text-secondary)] tabular-nums px-1.5 py-0.5 bg-white/[0.06] font-mono"
           data-picker-count=""
         >
           {count}

@@ -1165,6 +1165,9 @@ mod retire_tests {
         ));
         fs::create_dir_all(d.join("Library/LaunchAgents")).expect("create LaunchAgents");
         fs::create_dir_all(d.join(".k2")).expect("create .k2");
+        // The script's folder in the home this build uses (an empty ~/.k2
+        // is no K2 to K5, whose script is in ~/.k5).
+        fs::create_dir_all(script_path(&d).parent().expect("a folder")).expect("the script's folder");
         d
     }
 

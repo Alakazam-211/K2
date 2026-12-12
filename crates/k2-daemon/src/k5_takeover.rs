@@ -542,7 +542,9 @@ mod tests {
     fn home() -> PathBuf {
         let d = std::env::temp_dir().join(format!("k5-gate-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(d.join(".k2")).unwrap();
-        std::fs::write(d.join(".k2/k2.db"), b"k2's").unwrap();
+        // Something of K2's (an empty ~/.k2 is no K2 to K5). Not a database:
+        // the move's path rewrite opens those.
+        std::fs::write(d.join(".k2/k2-was-here.txt"), b"k2's").unwrap();
         d
     }
 

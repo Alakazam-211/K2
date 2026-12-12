@@ -1421,9 +1421,13 @@ mod tests {
     }
 
     /// T-S1a+ (A2): malformed stays byte-identical, an old-format K2 entry
-    /// is upgraded in place, uninstall keeps Superset.
+    /// is upgraded in place, uninstall keeps Superset. K2's own pass (the
+    /// `.k2so` entries are K2's); K5 on its own home leaves them alone
+    /// ([`k5s_own_home_leaves_k2s_old_entries`]).
     #[test]
     fn t_s1a_plus_upgrades_in_place_and_uninstalls_only_k2() {
+        let k2 = Owner::for_home_dir(".k2");
+        let run = |r: &InstallRequest<'_>| run_for(r, &k2);
         let home = TempHome::new("a2");
         let h = home.path();
         std::fs::create_dir_all(h.join(".claude")).unwrap();
@@ -1456,7 +1460,7 @@ mod tests {
         assert_eq!(ptu.len(), 2);
         assert_eq!(ptu[0]["hooks"][0]["command"], SUPERSET.to_string());
         assert_eq!(ptu[0]["matcher"], "Bash");
-        assert!(is_k2_command(h, ptu[1]["hooks"][0]["command"].as_str().unwrap()));
+        assert!(k2.owns_command(ptu[1]["hooks"][0]["command"].as_str().unwrap()));
         // Base set (unknown version): no full-set-only event.
         assert!(v["hooks"].get("StopFailure").is_none());
         assert!(v["hooks"]["PreToolUse"][0]["hooks"][0].get("async").is_none(), "no async below the floor");
@@ -1471,7 +1475,24 @@ mod tests {
         assert_eq!(hooks["Stop"][0]["hooks"][0]["command"], SUPERSET);
         assert_eq!(hooks["PostToolUse"][0]["hooks"][0]["command"], SUPERSET);
         assert!(!serde_json::to_string(&v).unwrap().contains("notify.sh"));
-        assert!(script_path(h).exists(), "uninstall leaves the script");
+        assert!(k2.script(h).exists(), "uninstall leaves the script");
+    }
+
+    /// K5 on its own `~/.k5` (a computer with no K2): K2's old `.k2so`
+    /// entries are K2's, kept as they are beside K5's own.
+    #[cfg(all(unix, k2_bridge_receive))]
+    #[test]
+    fn k5s_own_home_leaves_k2s_old_entries() {
+        let home = TempHome::new("k5-k2so");
+        let h = home.path();
+        std::fs::create_dir_all(h.join(".claude")).unwrap();
+        let old_cmd = format!("[ -x '{p}' ] && '{p}' \"$@\" || true", p = h.join(".k2so/hooks/notify.sh").display());
+        std::fs::write(claude_settings_path(h), serde_json::to_string(&json!({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": old_cmd}]}]}})).unwrap()).unwrap();
+        run(&req(h, "0.44.3", None));
+        let stop = read_json(&claude_settings_path(h))["hooks"]["Stop"].as_array().unwrap().clone();
+        assert_eq!(stop.len(), 2, "{stop:?}");
+        assert_eq!(stop[0]["hooks"][0]["command"], old_cmd, "K2's entry, as it was");
+        assert!(stop[1]["hooks"][0]["command"].as_str().unwrap().contains("/.k5/hooks/notify.sh"), "K5's own");
     }
 
     #[test]
@@ -2320,7 +2341,7 @@ mod tests {
         assert_eq!(r.statusline, Some(StatusLineState::Installed));
         let v = read_json(&claude_settings_path(home.path()));
         let cmd = v["statusLine"]["command"].as_str().expect("statusLine command");
-        assert!(cmd.contains(STATUSLINE_FRAGMENT), "{cmd}");
+        assert!(cmd.contains(&format!("/{OWN_HOME}/hooks/statusline.sh")), "the home this build uses: {cmd}");
         assert_eq!(v["statusLine"]["type"], json!("command"));
         assert_eq!(v["model"], json!("opus"), "other settings kept");
         let feed = statusline_script_path(home.path());

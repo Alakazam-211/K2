@@ -179,7 +179,7 @@ describe('where it applies', () => {
       for (const p of decls(r.body).keys()) {
         // A segmented track holds no text: it takes its segments' size so 1lh is their line.
         if (p === 'font-size' && /\.k2-segmented:not\(/.test(r.selector)) continue
-        expect([r.selector.slice(0, 120), p, /^(border-radius|--k2-match-h|--k2-menu-row-radius|--k2-body-r|--zen-drawer-radius)$/.test(p)]).toEqual([r.selector.slice(0, 120), p, true])
+        expect([r.selector.slice(0, 120), p, /^(border-radius|border-bottom-(?:left|right)-radius|--k2-match-h|--k2-menu-row-radius|--k2-body-r|--zen-drawer-radius)$/.test(p)]).toEqual([r.selector.slice(0, 120), p, true])
       }
     }
   })
@@ -300,6 +300,16 @@ describe('fully round shapes', () => {
     for (const r of using) expect([r.selector.slice(0, 80), r.body.includes(formula)]).toEqual([r.selector.slice(0, 80), true])
     expect(body('.k2-switch')).toContain('var(--k2-sw-h)')
     expect(body('[data-k2-float')).toContain('var(--k2-float-h)')
+  })
+
+  it("guard: the corner under a bubble's tail keeps the circle the tail was drawn for, whatever the engine", () => {
+    const native = strip(read('src/renderer/corners-squircle.css'))
+    for (const [who, side] of [['mine', 'right'], ['theirs', 'left']]) {
+      // The Thread's own corner before the share (radius.thread), never wider than the tail's 14px base.
+      expect(body(`[data-zen-tail="${who}"]`)).toBe(`border-bottom-${side}-radius: min(calc(var(--radius-base) * 0.875), 14px) !important;`)
+      expect(native).toMatch(new RegExp(`\\[data-zen-tail="${who}"\\][^{]*\\{\\s*corner-bottom-${side}-shape: round;`))
+    }
+    expect(JSON.parse(read('styles/glass/tokens.json')).radius.thread.$value).toBe('calc(var(--radius-base) * 0.875)')
   })
 
   it("guard: the sessions' round buttons and their count follow; their dots have no rule", () => {

@@ -140,6 +140,16 @@
     corner-shape: round;
   }
 
+  /* ── Under a bubble's tail ─────────────────────────────────────────── */
+  /* The tail is a fixed drawing made for a circular corner above it: a
+     continuous one fills the notch between the two. */
+  html[data-style="glass"] [data-k2-thread-zen] [data-zen-tail="mine"]:not([data-zen-root] *) {
+    corner-bottom-right-shape: round;
+  }
+  html[data-style="glass"] [data-k2-thread-zen] [data-zen-tail="theirs"]:not([data-zen-root] *) {
+    corner-bottom-left-shape: round;
+  }
+
   /* ── Menus and small popovers ──────────────────────────────────────── */
   /* The container radius looks bubbly on a small menu, so menus, flyouts and
      popovers take --radius-menu. One that sets a radius of its own (other

@@ -342,3 +342,7 @@ html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-ho
   /* A permission card's tags: the shared Tag, with the card controls' radius inline. */
   html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] .k2-tag[data-chamfer]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { border-radius: calc(var(--corner-match) * var(--k2-match-h) / 2) !important; }
 }
+/* Under a bubble's tail the corner is the circle the tail was drawn for, never
+   the share of it: a smaller one fills the notch beneath. */
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-k2-thread-zen] [data-zen-tail="mine"]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { border-bottom-right-radius: min(calc(var(--radius-base) * 0.875), 14px) !important; }
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-k2-thread-zen] [data-zen-tail="theirs"]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { border-bottom-left-radius: min(calc(var(--radius-base) * 0.875), 14px) !important; }

@@ -274,7 +274,7 @@ struct Proxy {
 
 impl Proxy {
     fn lines(&self) -> Vec<Decision> {
-        fold::parse_lines(&std::fs::read_to_string(&self.log_path).unwrap_or_default())
+        fold::parse_lines(&std::fs::read_to_string(&self.log_path).expect("the egress log (proxy() creates it)"))
     }
 
     async fn wait_lines(&self, n: usize) -> Vec<Decision> {
@@ -471,7 +471,8 @@ async fn stopping_closes_open_tunnels_with_their_bytes() {
     let _ = p.stop.send(true);
     tokio::time::timeout(Duration::from_secs(10), p.done).await.unwrap().unwrap();
     let mut b = [0u8; 1];
-    assert_eq!(tokio::time::timeout(Duration::from_secs(5), s.read(&mut b)).await.unwrap().unwrap_or(0), 0, "the tunnel closed with the proxy");
+    let n = tokio::time::timeout(Duration::from_secs(5), s.read(&mut b)).await.unwrap().expect("reading the tunnel after the proxy stopped");
+    assert_eq!(n, 0, "the tunnel closed with the proxy");
     let close = fold::parse_lines(&std::fs::read_to_string(&p.log_path).unwrap()).into_iter().find(|d| d.ev == "close").expect("a close line");
     assert_eq!((close.bytes_out, close.bytes_in), (3, 9));
 }

@@ -1172,7 +1172,8 @@ fn past_the_burst_new_forwards_wait_their_turn_with_the_notice_first() {
     let waiting_mailbox = got[0].1["address"].as_str().expect("address").to_string();
     assert!(crate::mail::forward_outcomes::take_notices().is_empty(), "these are past the hour's first few");
     // Nothing goes there yet.
-    assert!(!t.io.src(&format!("acc-{}", waiting_mailbox.split('@').next().expect("local"))).unwrap_or_default().contains(&format!("d{burst}@outside.test")));
+    let waiting_src = t.io.src(&format!("acc-{}", waiting_mailbox.split('@').next().expect("local"))).expect("the waiting mailbox's script (its first forwards are on)");
+    assert!(!waiting_src.contains(&format!("d{burst}@outside.test")), "{waiting_src}");
     // They count against the cap, and asking again doesn't queue a second row.
     let used = db(|c| store::new_outside_since(c, 0)).ok().expect("count");
     assert_eq!(used, burst + 3);
@@ -2554,14 +2555,16 @@ fn text_tricks_neither_make_a_forward_nor_hide_a_redirect() {
     assert!(sieve_user::parse(&src).forward.is_none(), "{src}");
     let (st, _) = ooo_unset(MB);
     assert_eq!(st, 200);
-    assert!(!t.io.src(ACC).unwrap_or_default().contains("evil@"));
+    let src = t.io.src(ACC).expect("the script after the unset");
+    assert!(!src.contains("evil@"), "{src}");
     // A comment ending in text: hides a redirect from the parser; the strip's tokenizer still sees it.
     let hide = "# text:\nredirect \"evil@outside.test\";\n";
     t.io.put(ACC, hide);
     assert!(sieve_user::parse(hide).forward.is_none());
     let ctx = crate::mail::forward_sync::ctx();
     crate::mail::forward_sync::reconcile_with(t.io.as_ref(), false, &ctx);
-    assert!(!t.io.src(ACC).unwrap_or_default().contains("evil@"), "stripped");
+    let src = t.io.src(ACC).expect("the script after the strip");
+    assert!(!src.contains("evil@"), "stripped: {src}");
 }
 
 // ── the last review round ───────────────────────────────────────────

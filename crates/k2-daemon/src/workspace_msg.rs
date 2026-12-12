@@ -97,12 +97,11 @@ pub enum MsgReason {
     /// caller just opted out. Permanent for THIS call (re-firing without
     /// `--wake` won't change anything); the remedy is `--wake` / `k2 talk`.
     DormantNoWake,
-    /// Slice 5 hard-safety rule: the recipient grok pane is sitting on
-    /// an OPEN permission gate whose default selection is
-    /// "always-approve" — any submit keystroke we inject (the trailing
-    /// CR, or the insurance CR) could grant blanket approval. Delivery
-    /// is HELD (nothing written); transient like [`Self::PtyStalled`] —
-    /// re-fire once a human resolves the gate.
+    /// A prompt is open on the recipient's screen ([`crate::prompt_gate`]):
+    /// text typed into it is dropped and the Enter answers it (grok's
+    /// gate defaults to "always-approve"). Nothing was written. A message
+    /// that can wait is held instead ([`crate::held_messages`]); this is
+    /// for a send that can't (the compose box, a CLI command).
     HitlGateOpen,
     /// prd-security-sweep-0464-v1 SS11: the recipient's folder has settings
     /// that run commands and waits for a person to trust it (a card is on
@@ -159,7 +158,7 @@ impl MsgReason {
                 concat!("Peer's canonical session is asleep. Re-run with `--wake` (or use `", cli_name!(), " talk`, which auto-wakes) to wake it and deliver.")
             }
             Self::HitlGateOpen => {
-                concat!("Recipient is sitting on an open permission gate where Enter would answer for it (grok `⚠ Action Required`, whose default is always-approve; or Claude's Bypass Permissions accept menu, whose default is No, exit), so ", product_name!(), " held the message. Resolve it in the terminal, then re-send.")
+                concat!("The recipient has a question open on its screen (a permission prompt or a menu), where Enter would answer for it, so ", product_name!(), " typed nothing. Answer it in the terminal, then send again.")
             }
             Self::FolderTrustPending => {
                 concat!("Waiting for the owner to trust the recipient's folder (it has settings that run commands when AI tools start). ", product_name!(), " starts the session and delivers this message when they answer Trust on Thread (or: ", cli_name!(), " workspace trust <folder> --yes).")
@@ -264,6 +263,32 @@ pub struct MsgResponse {
     /// Internal (0355): the Chatter doc this send wrote (its text).
     #[serde(skip)]
     pub chatter_doc_id: Option<String>,
+
+    /// `held_at_prompt` (0.47.5) when a prompt is open on the agent's
+    /// screen: `success` is true, nothing was typed, and the message goes
+    /// in when the prompt is answered ([`crate::held_messages`]). Absent
+    /// on every other answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+
+    /// Why, in plain words, beside [`Self::state`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state_reason: Option<String>,
+
+    /// Internal: the prompt that stopped this send, until it is held or
+    /// refused.
+    #[serde(skip)]
+    pub at_prompt: Option<Box<AtPrompt>>,
+}
+
+/// A send a prompt stopped: what would have been typed, and where.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AtPrompt {
+    session: String,
+    payload: String,
+    untrusted: bool,
+    /// The text went in before the prompt opened; its Enter didn't.
+    typed: bool,
 }
 
 /// serde `skip_serializing_if` helper — keep `woke: false` out of the wire.
@@ -291,6 +316,9 @@ impl MsgResponse {
             moved_from: None,
             recipient_busy: None,
             chatter_doc_id: None,
+            state: None,
+            state_reason: None,
+            at_prompt: None,
         }
     }
 
@@ -302,6 +330,73 @@ impl MsgResponse {
         r.woke = true;
         r.wake_ms = Some(wake_ms);
         r
+    }
+
+    /// Did the text reach the terminal? A held message is a `success`, not
+    /// yet a delivery.
+    pub fn delivered(&self) -> bool {
+        self.success && !self.held()
+    }
+
+    /// Does it wait for a prompt to be answered?
+    pub fn held(&self) -> bool {
+        self.state.as_deref() == Some(crate::held_messages::STATE)
+    }
+
+    /// What one inject into `live` came to. `payload` and `untrusted` are
+    /// kept only when a prompt stopped it.
+    fn of_inject(live: &session_lookup::LiveSession, outcome: InjectOutcome, busy: Option<bool>, branch: &str, payload: &str, untrusted: bool) -> Self {
+        let session = live.session_id().to_string();
+        match outcome {
+            InjectOutcome::Delivered => {
+                let mut ok = Self::ok(session, branch);
+                ok.recipient_busy = busy;
+                ok
+            }
+            InjectOutcome::PtyDied => Self::fail(MsgReason::PtyDied),
+            InjectOutcome::Stalled => Self::fail(MsgReason::PtyStalled),
+            InjectOutcome::PasteOff => Self::fail(MsgReason::HitlGateOpen),
+            InjectOutcome::MemberFloor => Self::fail(MsgReason::ShellTabNeedsAdmin),
+            InjectOutcome::GateHold | InjectOutcome::TypedAtPrompt => {
+                log_debug!("[msg/inject] session={session} a prompt is open; nothing answers it ({branch})");
+                let mut f = Self::fail(MsgReason::HitlGateOpen);
+                f.at_prompt = Some(Box::new(AtPrompt {
+                    session,
+                    payload: payload.to_string(),
+                    untrusted,
+                    typed: outcome == InjectOutcome::TypedAtPrompt,
+                }));
+                f
+            }
+        }
+    }
+
+    /// Hold the message a prompt stopped, when it can be: its sender is
+    /// told it waits. Otherwise the refusal stays.
+    fn or_held(mut self, address: Option<&str>, wake: bool, from: &str, via: &str, delivery_id: Option<&str>) -> Self {
+        let Some(p) = self.at_prompt.take() else { return self };
+        let held = crate::held_messages::hold(crate::held_messages::Hold {
+            session: &p.session,
+            payload: &p.payload,
+            untrusted: p.untrusted,
+            typed: p.typed,
+            address,
+            wake,
+            from,
+            via,
+            delivery_id,
+            attempts: Some(i64::from(self.attempts)),
+        });
+        if !held {
+            return self;
+        }
+        let attempts = self.attempts;
+        let mut ok = Self::ok(p.session, crate::held_messages::STATE);
+        ok.attempts = attempts;
+        ok.state = Some(crate::held_messages::STATE.to_string());
+        ok.state_reason = Some(k2_core::msg_hold::HELD_AT_PROMPT.to_string());
+        ok.hint = Some(k2_core::msg_hold::HELD_AT_PROMPT_HINT.to_string());
+        ok
     }
 
     pub(crate) fn fail(reason: MsgReason) -> Self {
@@ -318,6 +413,9 @@ impl MsgResponse {
             moved_from: None,
             recipient_busy: None,
             chatter_doc_id: None,
+            state: None,
+            state_reason: None,
+            at_prompt: None,
         }
     }
 }
@@ -700,19 +798,23 @@ pub enum Sender<'a> {
     /// every control, bidi and invisible character, and the inject
     /// chokepoint holds it when the terminal has bracketed paste off.
     Postal(&'a str),
+    /// A message held since before ([`crate::held_messages`]): its payload,
+    /// stamped and cleaned when it was sent, typed in as it is.
+    Held { payload: &'a str, untrusted: bool },
 }
 
 impl<'a> Sender<'a> {
     fn name(self) -> &'a str {
         match self {
             Sender::Named(n) | Sender::Guest(n) | Sender::Postal(n) => n,
+            Sender::Held { .. } => "held",
         }
     }
 
     /// Text from outside this server's people and agents, which the inject
     /// chokepoint treats as untrusted by type (never by sniffing the line).
     pub fn is_untrusted(self) -> bool {
-        matches!(self, Sender::Postal(_))
+        matches!(self, Sender::Postal(_) | Sender::Held { untrusted: true, .. })
     }
 }
 
@@ -761,6 +863,7 @@ pub fn format_sender(sender: Sender<'_>, text: &str, command: &str) -> String {
     match sender {
         Sender::Named(from) => format_message(from, text, command),
         Sender::Guest(label) => format!("[{label}] {}", clean_person_text(text)),
+        Sender::Held { payload, .. } => payload.to_string(),
         Sender::Postal(label) => {
             format!("[{label}]\n{}", quote_every_line(&crate::overlay_routes::strip_untrusted_controls(&sanitize_inject_text(text))))
         }
@@ -951,13 +1054,16 @@ enum InjectOutcome {
     /// (D2) → caller reports `pty_stalled`. The waiter never acquired
     /// the lock, so it holds nothing.
     Stalled,
-    /// Slice 5 hard-safety rule (a): the recipient grok pane's screen
-    /// shows an OPEN permission gate — NOTHING was written (the gate's
-    /// default selection is always-approve; our submit CRs could grant
-    /// it) → caller reports `hitl_gate_open`. Held, not eaten. The same
-    /// for Claude's Bypass Permissions accept menu (0.46.19), whose
-    /// default is "No, exit".
+    /// A prompt is open on the recipient's screen ([`crate::prompt_gate`]),
+    /// or an earlier message waits for one there: NOTHING was written (the
+    /// submit CR would answer it).
     GateHold,
+    /// The prompt opened after the text was written and before its first
+    /// Enter: no Enter was sent. The text may still be in the input box.
+    TypedAtPrompt,
+    /// An untrusted line and a terminal with bracketed paste off: nothing
+    /// was written → `hitl_gate_open`.
+    PasteOff,
     /// 0.46.20: the request is a login below Admin's and it may not type
     /// into this session ([`crate::session_origin::member_may_deliver`]).
     /// Nothing was written.
@@ -1282,6 +1388,12 @@ fn deliver_live_inner(
             }
         };
         result.attempts = attempt;
+        if result.at_prompt.is_some() {
+            // A prompt is open on the agent's screen: the message waits for
+            // its answer, or (a caller that can't wait) is refused below.
+            let delivery_id = receipt.and_then(|r| r.delivery_id);
+            result = result.or_held(Some(workspace_token), wake, from.name(), via, delivery_id);
+        }
         if let MsgTarget::Sidecar { handle, current_handle, .. } = &target {
             if handle != current_handle {
                 result.addr = Some(current_sidecar_address(workspace_token, current_handle));
@@ -1307,6 +1419,13 @@ fn deliver_live_inner(
                     delivery_id,
                     summary,
                 );
+                if let (true, Some(id), Some(doc)) = (result.held(), delivery_id, result.chatter_doc_id.as_deref()) {
+                    let db = k2_core::db::shared();
+                    let conn = db.lock();
+                    if let Err(e) = k2_core::hire::deliveries::set_chatter_doc(&conn, id, doc) {
+                        log_debug!("[msg] delivery {id}: its text isn't linked: {e}");
+                    }
+                }
             }
             return result;
         }
@@ -1609,7 +1728,7 @@ const GROK_GATE_SCAN_ROWS: usize = 15;
 /// consulted here because the daemon's label state machine may hold a
 /// user-locked label; the screen markers are always present while the
 /// gate is open.
-fn grok_gate_open(live: &session_lookup::LiveSession) -> bool {
+pub(crate) fn grok_gate_open(live: &session_lookup::LiveSession) -> bool {
     let is_grok = live
         .command()
         .and_then(|c| k2_core::workspace::provider_resume::provider_resume_for_command(&c))
@@ -1912,12 +2031,150 @@ pub(crate) fn deliver_heartbeat_wake(
         Some((profile, ceiling)) => deliver_post_wake(live, payload, ceiling, profile),
         None => inject_and_submit(live, payload),
     };
+    // The same prompt waits once, however often it fires meanwhile.
+    crate::held_messages::once(payload, || into_session(live, outcome, payload, "heartbeat", "heartbeat"))
+}
+
+/// What an inject addressed to the session itself came to: typed in, or
+/// held for the prompt open there (`Ok`), or the canonical reason code.
+fn into_session(
+    live: &session_lookup::LiveSession,
+    outcome: InjectOutcome,
+    payload: &str,
+    from: &str,
+    via: &str,
+) -> Result<(), &'static str> {
+    let r = MsgResponse::of_inject(live, outcome, None, via, payload, false).or_held(None, false, from, via, None);
+    if r.success {
+        return Ok(());
+    }
+    Err(match outcome {
+        InjectOutcome::PtyDied => MsgReason::PtyDied,
+        InjectOutcome::Stalled => MsgReason::PtyStalled,
+        InjectOutcome::MemberFloor => MsgReason::ShellTabNeedsAdmin,
+        _ => MsgReason::HitlGateOpen,
+    }
+    .code())
+}
+
+/// The first turn of a session that just started, for a CLI that takes none
+/// on its command line: typed in once its screen is ready, held while a
+/// prompt is open there (its sender has been answered already).
+pub(crate) fn type_first_turn(session_id: &SessionId, payload: &str, ceiling: Duration, profile: &k2_core::workspace::provider_resume::InjectionProfile) -> bool {
+    let Some(live) = session_lookup::lookup_by_session_id(session_id) else {
+        return false;
+    };
+    let outcome = deliver_post_wake(&live, payload, ceiling, profile);
+    into_session(&live, outcome, payload, k2_core::brand::CLI_NAME, "first_turn").is_ok()
+}
+
+/// A signal another agent sent (the awareness bus), into a live session:
+/// the line, a short settle, then Enter, as ever; held while a prompt is
+/// open there.
+pub(crate) fn type_signal(live: &session_lookup::LiveSession, line: &str) -> Result<(), &'static str> {
+    let outcome = {
+        let lock = lock_for(&live.session_id());
+        let _guard = lock.try_lock_for(INJECT_LOCK_TIMEOUT).ok_or(MsgReason::PtyStalled.code())?;
+        if crate::held_messages::queue_behind(&live.session_id()) || crate::prompt_gate::open_prompt_in(live).is_some() {
+            InjectOutcome::GateHold
+        } else {
+            let wrote = live.write(line.as_bytes()).and_then(|()| {
+                std::thread::sleep(Duration::from_millis(150));
+                if crate::prompt_gate::open_prompt_in(live).is_some() {
+                    return Ok(false);
+                }
+                live.write(b"\r").map(|()| true)
+            });
+            match wrote {
+                Ok(true) => InjectOutcome::Delivered,
+                Ok(false) => InjectOutcome::TypedAtPrompt,
+                Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => InjectOutcome::MemberFloor,
+                Err(_) => InjectOutcome::PtyDied,
+            }
+        }
+    };
+    into_session(live, outcome, line, "signal", "signal")
+}
+
+/// A message for exactly this session, typed as it was given
+/// (`/cli/terminal/write` with `as=message`): held while a prompt is open.
+pub(crate) fn type_message(live: &session_lookup::LiveSession, text: &str) -> MsgResponse {
+    let payload = clean_person_text(text);
+    let outcome = inject_and_submit(live, &payload);
+    MsgResponse::of_inject(live, outcome, None, "terminal_write", &payload, false).or_held(None, false, "talk", "talk", None)
+}
+
+/// [`inject_and_submit`] for a send that can't wait (the compose box, a CLI
+/// command, an API call): refused while a prompt is open, typed ahead of
+/// what waits otherwise. Only when the prompt opened after its text went in
+/// is it held, for its Enter.
+fn inject_or_refuse(live: &session_lookup::LiveSession, payload: &str) -> InjectOutcome {
+    crate::held_messages::refusing(|| settle_refused(live, payload, inject_and_submit(live, payload)))
+}
+
+/// The end of [`inject_or_refuse`], for an outcome another path made.
+fn settle_refused(live: &session_lookup::LiveSession, payload: &str, outcome: InjectOutcome) -> InjectOutcome {
+    if outcome != InjectOutcome::TypedAtPrompt {
+        return outcome;
+    }
+    let held = crate::held_messages::refusing(|| {
+        MsgResponse::of_inject(live, outcome, None, "direct", payload, false).or_held(None, false, "you", "direct", None)
+    });
+    if held.success {
+        InjectOutcome::Delivered
+    } else {
+        outcome
+    }
+}
+
+/// Type in a message held for a prompt that has been answered
+/// ([`crate::held_messages`]). `typed`: its text went in before the prompt
+/// opened.
+pub(crate) fn type_held(live: &session_lookup::LiveSession, payload: &str, untrusted: bool, typed: bool) -> crate::held_messages::Tried {
+    use crate::held_messages::Tried;
+    let session = live.session_id();
+    if !crate::session_origin::member_may_deliver(&session, live.0.program.as_deref()) {
+        return Tried::Never(MsgReason::ShellTabNeedsAdmin.hint().to_string(), crate::held_messages::SAY_NOT_ALLOWED);
+    }
+    let lock = lock_for(&session);
+    let Some(_guard) = lock.try_lock_for(INJECT_LOCK_TIMEOUT) else { return Tried::Later("the terminal is busy") };
+    let (outcome, busy) = inject_framed_locked_as(live, payload, untrusted, typed);
+    let session = session.to_string();
     match outcome {
-        InjectOutcome::Delivered => Ok(()),
-        InjectOutcome::PtyDied => Err(MsgReason::PtyDied.code()),
-        InjectOutcome::Stalled => Err(MsgReason::PtyStalled.code()),
-        InjectOutcome::GateHold => Err(MsgReason::HitlGateOpen.code()),
-        InjectOutcome::MemberFloor => Err(MsgReason::ShellTabNeedsAdmin.code()),
+        InjectOutcome::Delivered => Tried::Typed { session, busy, woke: false, wake_ms: None },
+        InjectOutcome::GateHold => Tried::Open { session: Some(session), typed: false },
+        InjectOutcome::TypedAtPrompt => Tried::Open { session: Some(session), typed: true },
+        InjectOutcome::PasteOff => Tried::Later("the terminal has bracketed paste off"),
+        InjectOutcome::Stalled => Tried::Later("the terminal is busy"),
+        InjectOutcome::PtyDied => Tried::Later("the agent's session ended"),
+        InjectOutcome::MemberFloor => Tried::Never(MsgReason::ShellTabNeedsAdmin.hint().to_string(), crate::held_messages::SAY_NOT_ALLOWED),
+    }
+}
+
+/// Send a held message to the address it was sent to: the session it was
+/// held for has ended. Wakes the agent only when the send asked for it.
+pub(crate) fn send_held(to: &str, payload: &str, untrusted: bool, wake: bool) -> crate::held_messages::Tried {
+    use crate::held_messages::Tried;
+    let from = Sender::Held { payload, untrusted };
+    let r = match resolve_msg_target(to) {
+        Some(MsgTarget::WorkspaceCanonical { path }) => attempt_delivery(&path, "", from, "", wake, DEFAULT_WAKE_TIMEOUT),
+        Some(MsgTarget::Sidecar { path, handle, conversation_key, .. }) => {
+            attempt_sidecar_delivery(&path, &handle, &conversation_key, "", from, "", wake, DEFAULT_WAKE_TIMEOUT)
+        }
+        Some(MsgTarget::Session { session_id }) => attempt_session_delivery(&session_id, "", from, "", wake, DEFAULT_WAKE_TIMEOUT),
+        None => return Tried::Never(format!("the agent it was sent to ({to}) isn't there any more"), crate::held_messages::SAY_UNREACHABLE),
+    };
+    if let Some(p) = r.at_prompt {
+        return Tried::Open { session: Some(p.session), typed: p.typed };
+    }
+    if r.success {
+        return Tried::Typed { session: r.target_session_id.unwrap_or_default(), busy: r.recipient_busy, woke: r.woke, wake_ms: r.wake_ms };
+    }
+    match r.reason.as_deref() {
+        Some("workspace_not_found" | "no_agent_mode" | "main_chat_missing" | "folder_trust_denied" | "shell_tab_needs_admin") => {
+            Tried::Never(format!("the agent can't be reached: {}", r.hint.or(r.reason).unwrap_or_default()), crate::held_messages::SAY_UNREACHABLE)
+        }
+        _ => Tried::Later("the agent isn't running"),
     }
 }
 
@@ -1925,7 +2182,9 @@ pub(crate) fn deliver_heartbeat_wake(
 /// same serialized inject + submit as a `k2 msg` live delivery. Never
 /// wakes, records no Chatter, starts no Thread turn, is not stored.
 pub(crate) fn inject_notice(live: &session_lookup::LiveSession, line: &str) -> bool {
-    matches!(inject_and_submit(live, &notice_payload(line)), InjectOutcome::Delivered)
+    let payload = notice_payload(line);
+    let outcome = inject_and_submit(live, &payload);
+    into_session(live, outcome, &payload, k2_core::brand::CLI_NAME, "notice").is_ok()
 }
 
 /// What a notice types in (0.46.20): one clean line ([`clean_inline`]); a
@@ -2049,44 +2308,34 @@ fn inject_framed_locked_observed(
     payload: &str,
     untrusted: bool,
 ) -> (InjectOutcome, Option<bool>) {
-    // Slice 5 hard-safety rule (a): NEVER write into a grok pane whose
-    // screen shows an open permission gate. Grok's gate default is
-    // "1 (●) Yes, and don't ask again for anything (always-approve
-    // mode)" — the submit CR (or the insurance CR) landing on it would
-    // grant blanket approval. Hold instead; the caller reports
-    // `hitl_gate_open` and the sender re-fires after a human resolves
-    // the gate. Checked INSIDE the lock so a gate that opens while a
-    // send is queued is still caught.
-    if grok_gate_open(live) {
-        log_debug!(
-            "[msg/inject] session={} grok permission gate open — holding delivery (hitl_gate_open)",
-            live.session_id()
-        );
+    inject_framed_locked_as(live, payload, untrusted, false)
+}
+
+/// The one place text is typed into a session. `typed`: this payload went
+/// in once already and a prompt opened before its Enter
+/// ([`InjectOutcome::TypedAtPrompt`]).
+fn inject_framed_locked_as(
+    live: &session_lookup::LiveSession,
+    payload: &str,
+    untrusted: bool,
+    typed: bool,
+) -> (InjectOutcome, Option<bool>) {
+    // Never into an open prompt: text typed there is dropped and the Enter
+    // answers it (a command approved that nobody looked at; grok's
+    // always-approve; "No, exit" of Claude's start-up menus). Nothing at
+    // all is written: a key alone stops Claude's two-minute countdown.
+    // Checked INSIDE the lock so a prompt that opens while a send is
+    // queued is still caught, and again before the Enter below. A message
+    // also waits behind one that already waits here, to keep the order.
+    if crate::held_messages::queue_behind(&live.session_id()) {
         return (InjectOutcome::GateHold, None);
     }
-    // 0.46.19: never into Claude's Bypass Permissions accept menu, whose
-    // default is "No, exit": the submit CR would quit the agent. Held
-    // until a person answers it in the terminal.
-    let screen = live.visible_text_rows();
-    let busy = Some(screen_shows_agent_busy(&screen));
-    if screen_shows_claude_bypass_menu(&screen) {
-        log_debug!(
-            "[msg/inject] session={} Claude's Bypass Permissions menu is open — holding delivery (hitl_gate_open)",
-            live.session_id()
-        );
-        return (InjectOutcome::GateHold, busy);
+    let look = crate::prompt_gate::look(live);
+    if let Some(open) = look.open {
+        log_debug!("[msg/inject] session={} a prompt is open ({open:?}); nothing typed", live.session_id());
+        return (InjectOutcome::GateHold, None);
     }
-    // 0.46.20: never into a CLI's own folder trust dialog either. Typed
-    // text answers it (a raw "2", as in "K2", picks "No, exit" and the
-    // session closes; Enter picks the default), and trusting a folder is a
-    // person's call. Held until a person answers it in the terminal.
-    if crate::classify_routes::screen_shows_cli_trust_dialog(&screen) {
-        log_debug!(
-            "[msg/inject] session={} a folder trust dialog is open — holding delivery (hitl_gate_open); a person answers it in the terminal",
-            live.session_id()
-        );
-        return (InjectOutcome::GateHold, busy);
-    }
+    let busy = Some(screen_shows_agent_busy(&look.rows));
     // Security review M4: a Voice & Chat only post (an untrusted person) is
     // typed in only inside bracketed paste, so none of its lines can submit
     // on its own; without it the line is held, never typed raw.
@@ -2098,11 +2347,11 @@ fn inject_framed_locked_observed(
             "[msg/inject] session={} untrusted line (Voice & Chat only or Postal) held: the terminal has bracketed paste off",
             live.session_id()
         );
-        return (InjectOutcome::GateHold, busy);
+        return (InjectOutcome::PasteOff, busy);
     }
     // D5 — strip raw ESC BEFORE framing so an embedded `ESC[201~` can't
     // close the paste early and splice live keystrokes. Sanitize at the
-    // paste payload, not at Return; grok_gate_open ran once before step 1.
+    // paste payload, not at Return.
     // M4: a Voice & Chat only line also loses every other C0/C1 control
     // (but `\n`) and the bidi overrides, here at the one chokepoint.
     let clean = if untrusted {
@@ -2120,7 +2369,7 @@ fn inject_framed_locked_observed(
         b.extend_from_slice(b"\x1b[201~");
         b
     } else {
-        clean.into_bytes()
+        clean.as_bytes().to_vec()
     };
 
     let flow = match k2_core::db_ops::resolve_inject_flow_for_program(live.command().as_deref()) {
@@ -2133,13 +2382,43 @@ fn inject_framed_locked_observed(
             k2_core::inject_flow::default_inject_flow()
         }
     };
-    let actions = k2_core::inject_flow::compile_inject_flow(&flow, &body);
+    let mut actions = k2_core::inject_flow::compile_inject_flow(&flow, &body);
+    // The text is in, its Enter isn't: where is it now?
+    let mut text_in = false;
+    if typed {
+        match where_is(&clean, &look) {
+            TextIs::InTheBox => {
+                // Enter alone: the steps after the paste.
+                let paste = actions.iter().position(|a| matches!(a, k2_core::inject_flow::InjectAction::Write(w) if *w == body));
+                if let Some(i) = paste {
+                    actions.drain(..=i);
+                }
+                text_in = true;
+            }
+            // Someone sent it from the terminal meanwhile: never twice.
+            TextIs::Sent => return (InjectOutcome::Delivered, busy),
+            // The prompt swallowed it: typed again, whole.
+            TextIs::Gone => {}
+        }
+    }
+    let mut entered = false;
     for action in actions {
         match action {
             k2_core::inject_flow::InjectAction::Write(bytes) => {
+                // After the text, each key is checked: a prompt that opened
+                // since never gets our Enter.
+                if text_in && crate::prompt_gate::open_prompt_in(live).is_some() {
+                    log_debug!("[msg/inject] session={} a prompt opened after the text went in; no Enter (entered={entered})", live.session_id());
+                    return if entered { (InjectOutcome::Delivered, busy) } else { (InjectOutcome::TypedAtPrompt, busy) };
+                }
+                let key = bytes.as_slice() == b"\r";
+                if bytes == body {
+                    text_in = true;
+                }
                 if live.write(&bytes).is_err() {
                     return (InjectOutcome::PtyDied, busy);
                 }
+                entered |= key && text_in;
             }
             k2_core::inject_flow::InjectAction::Sleep(ms) => {
                 if ms > 0 {
@@ -2154,6 +2433,42 @@ fn inject_framed_locked_observed(
         }
     }
     (InjectOutcome::Delivered, busy)
+}
+
+/// Where a text typed before a prompt opened is once it is answered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TextIs {
+    /// In the input box: it needs its Enter.
+    InTheBox,
+    /// Above the input box: it was sent already.
+    Sent,
+    /// Not on the screen: the prompt swallowed it.
+    Gone,
+}
+
+/// Find `text`'s first words on the screen, whitespace and box edges
+/// dropped (a TUI wraps and pads).
+fn where_is(text: &str, look: &crate::prompt_gate::Look) -> TextIs {
+    use k2_core::activity::prompt_screen::ScreenSays;
+    let squash = |s: &str| s.chars().filter(|c| !c.is_whitespace() && !matches!(c, '│' | '┃')).collect::<String>();
+    let first: String = squash(text.lines().find(|l| !l.trim().is_empty()).unwrap_or("")).chars().take(48).collect();
+    let rows = &look.rows;
+    let (from, to) = match look.says {
+        ScreenSays::InputBox { from, to } => (from.min(rows.len()), to.min(rows.len())),
+        // No input box recognised: the last rows are its likeliest place.
+        _ => (rows.iter().rposition(|r| !r.trim().is_empty()).map_or(0, |i| i.saturating_sub(11)), rows.len()),
+    };
+    let joined = |r: &[String]| r.iter().map(|r| squash(r)).collect::<String>();
+    let has = |s: &str| !first.is_empty() && s.contains(&first);
+    let in_box = joined(&rows[from..to]);
+    // A CLI shows a long paste as a short mark.
+    if has(&in_box) || in_box.to_lowercase().contains("[pasted") {
+        TextIs::InTheBox
+    } else if has(&joined(&rows[..from])) {
+        TextIs::Sent
+    } else {
+        TextIs::Gone
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -2182,8 +2497,12 @@ fn inject_framed_locked_observed(
 /// [`send_message_to_session_with_command`]. `k2 workspace swap-canonical`
 /// sends its handoff through this form.
 pub fn send_message_to_session(session_id: &str, from: &str, text: &str) -> MsgResponse {
-    send_message_to_session_with_command(session_id, from, text, "")
-        .expect("empty composer slash command is always allowed")
+    let payload = format_message_user_with_command(from, text, "").expect("empty composer slash command is always allowed");
+    let Some(live) = SessionId::parse(session_id).and_then(|sid| session_lookup::lookup_by_session_id(&sid)) else {
+        return MsgResponse::fail(MsgReason::PtyDied);
+    };
+    let outcome = inject_and_submit(&live, &payload);
+    MsgResponse::of_inject(&live, outcome, None, "send_message", &payload, false).or_held(None, false, from, "send_message", None)
 }
 
 /// [`send_message_to_session`] for a session that has only just started:
@@ -2199,19 +2518,15 @@ pub fn send_message_after_spawn(session_id: &str, from: &str, text: &str, provid
     };
     let profile = k2_core::workspace::provider_resume::injection_profile_for_provider(provider);
     let ceiling = if cfg!(test) { Duration::from_millis(300) } else { DEFAULT_WAKE_TIMEOUT };
-    match deliver_post_wake(&live, &payload, ceiling, &profile) {
-        InjectOutcome::Delivered => MsgResponse::ok(live.session_id().to_string(), "send_message"),
-        InjectOutcome::PtyDied => MsgResponse::fail(MsgReason::PtyDied),
-        InjectOutcome::Stalled => MsgResponse::fail(MsgReason::PtyStalled),
-        InjectOutcome::GateHold => MsgResponse::fail(MsgReason::HitlGateOpen),
-        InjectOutcome::MemberFloor => MsgResponse::fail(MsgReason::ShellTabNeedsAdmin),
-    }
+    let outcome = deliver_post_wake(&live, &payload, ceiling, &profile);
+    MsgResponse::of_inject(&live, outcome, None, "send_message", &payload, false).or_held(None, false, from, "send_message", None)
 }
 
 /// Composer `send-message` with an allowlisted slash-command.
 ///
-/// Unknown commands return `Err` and do **not** inject. Empty/whitespace
-/// command is identical to [`send_message_to_session`].
+/// Unknown commands return `Err` and do **not** inject. With a prompt open
+/// in the terminal it is refused (`hitl_gate_open`), not held: the person is
+/// at that terminal, and the box gives them their words back.
 pub fn send_message_to_session_with_command(
     session_id: &str,
     from: &str,
@@ -2229,13 +2544,10 @@ pub fn send_message_to_session_with_command(
         None => return Ok(MsgResponse::fail(MsgReason::PtyDied)),
     };
 
-    Ok(match inject_and_submit(&live, &payload) {
-        InjectOutcome::Delivered => MsgResponse::ok(live.session_id().to_string(), "send_message"),
-        InjectOutcome::PtyDied => MsgResponse::fail(MsgReason::PtyDied),
-        InjectOutcome::Stalled => MsgResponse::fail(MsgReason::PtyStalled),
-        InjectOutcome::GateHold => MsgResponse::fail(MsgReason::HitlGateOpen),
-        InjectOutcome::MemberFloor => MsgResponse::fail(MsgReason::ShellTabNeedsAdmin),
-    })
+    let outcome = inject_or_refuse(&live, &payload);
+    let mut r = MsgResponse::of_inject(&live, outcome, None, "send_message", &payload, false);
+    r.at_prompt = None;
+    Ok(r)
 }
 
 /// Type one of the CLI's own commands (`/model opus`) into a LIVE session
@@ -2246,13 +2558,8 @@ pub fn send_message_to_session_with_command(
 /// `Err` is the refusal code (`pty_died`, `pty_stalled`, `hitl_gate_open`).
 pub fn inject_cli_command(session_id: &SessionId, command: &str) -> Result<(), &'static str> {
     let live = session_lookup::lookup_by_session_id(session_id).ok_or(MsgReason::PtyDied.code())?;
-    match inject_and_submit(&live, command) {
-        InjectOutcome::Delivered => Ok(()),
-        InjectOutcome::PtyDied => Err(MsgReason::PtyDied.code()),
-        InjectOutcome::Stalled => Err(MsgReason::PtyStalled.code()),
-        InjectOutcome::GateHold => Err(MsgReason::HitlGateOpen.code()),
-        InjectOutcome::MemberFloor => Err(MsgReason::ShellTabNeedsAdmin.code()),
-    }
+    let outcome = inject_or_refuse(&live, command);
+    crate::held_messages::refusing(|| into_session(&live, outcome, command, "you", "command"))
 }
 
 /// Persist compose-bar send history. Called after a successful
@@ -2349,13 +2656,11 @@ pub fn inject_raw_into_session_with_profile(
         return false;
     };
     if wait_ready.is_zero() {
-        return matches!(inject_and_submit(&live, payload), InjectOutcome::Delivered);
+        return matches!(inject_or_refuse(&live, payload), InjectOutcome::Delivered);
     }
     // Single chokepoint with k2 msg post-wake (Issue #9 + d8f80db quiescence).
-    matches!(
-        deliver_post_wake(&live, payload, wait_ready, profile),
-        InjectOutcome::Delivered
-    )
+    let outcome = crate::held_messages::refusing(|| deliver_post_wake(&live, payload, wait_ready, profile));
+    matches!(settle_refused(&live, payload, outcome), InjectOutcome::Delivered)
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -2517,17 +2822,7 @@ fn inject_cell(
 ) -> MsgResponse {
     let payload = format_sender(from, text, command);
     let (outcome, busy) = inject_and_submit_observed(live, &payload, from.is_untrusted());
-    match outcome {
-        InjectOutcome::Delivered => {
-            let mut ok = MsgResponse::ok(live.session_id().to_string(), branch);
-            ok.recipient_busy = busy;
-            ok
-        }
-        InjectOutcome::PtyDied => MsgResponse::fail(MsgReason::PtyDied),
-        InjectOutcome::Stalled => MsgResponse::fail(MsgReason::PtyStalled),
-        InjectOutcome::GateHold => MsgResponse::fail(MsgReason::HitlGateOpen),
-        InjectOutcome::MemberFloor => MsgResponse::fail(MsgReason::ShellTabNeedsAdmin),
-    }
+    MsgResponse::of_inject(live, outcome, busy, branch, &payload, from.is_untrusted())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2805,10 +3100,7 @@ fn wake_sidecar_and_fire(
             "sidecar_wake",
             wake_start.elapsed().as_millis() as u64,
         ),
-        InjectOutcome::PtyDied => MsgResponse::fail(MsgReason::PtyDied),
-        InjectOutcome::Stalled => MsgResponse::fail(MsgReason::PtyStalled),
-        InjectOutcome::GateHold => MsgResponse::fail(MsgReason::HitlGateOpen),
-        InjectOutcome::MemberFloor => MsgResponse::fail(MsgReason::ShellTabNeedsAdmin),
+        other => MsgResponse::of_inject(&live, other, None, "sidecar_wake", &first_turn, from.is_untrusted()),
     }
 }
 
@@ -2823,21 +3115,8 @@ fn inject_live(
 ) -> MsgResponse {
     let payload = format_sender(from, text, command);
     let (outcome, busy) = inject_and_submit_observed(live, &payload, from.is_untrusted());
-    match outcome {
-        InjectOutcome::Delivered => {}
-        InjectOutcome::PtyDied => {
-            log_debug!("[msg/inject_live] PTY died during injection — pty_died");
-            return MsgResponse::fail(MsgReason::PtyDied);
-        }
-        InjectOutcome::Stalled => {
-            log_debug!("[msg/inject_live] injection lock stalled — pty_stalled");
-            return MsgResponse::fail(MsgReason::PtyStalled);
-        }
-        InjectOutcome::MemberFloor => return MsgResponse::fail(MsgReason::ShellTabNeedsAdmin),
-        InjectOutcome::GateHold => {
-            log_debug!("[msg/inject_live] a menu where Enter would answer is open (grok's gate, Claude's Bypass Permissions accept) — hitl_gate_open");
-            return MsgResponse::fail(MsgReason::HitlGateOpen);
-        }
+    if outcome != InjectOutcome::Delivered {
+        return MsgResponse::of_inject(live, outcome, busy, branch, &payload, from.is_untrusted());
     }
 
     let target_id = live.session_id().to_string();
@@ -3146,18 +3425,10 @@ fn wake_and_fire(
     if let Some(live) = relookup_live(project_id, saved_session.as_deref()) {
         let payload = format_sender(from, text, command);
         let (outcome, busy) = inject_and_submit_observed(&live, &payload, from.is_untrusted());
-        return match outcome {
-            InjectOutcome::Delivered => {
-                crate::active_reaper::note_workspace_need(project_id);
-                let mut ok = MsgResponse::ok(live.session_id().to_string(), "wake_coalesced");
-                ok.recipient_busy = busy;
-                ok
-            }
-            InjectOutcome::PtyDied => MsgResponse::fail(MsgReason::PtyDied),
-            InjectOutcome::Stalled => MsgResponse::fail(MsgReason::PtyStalled),
-            InjectOutcome::GateHold => MsgResponse::fail(MsgReason::HitlGateOpen),
-            InjectOutcome::MemberFloor => MsgResponse::fail(MsgReason::ShellTabNeedsAdmin),
-        };
+        if outcome == InjectOutcome::Delivered {
+            crate::active_reaper::note_workspace_need(project_id);
+        }
+        return MsgResponse::of_inject(&live, outcome, busy, "wake_coalesced", &payload, from.is_untrusted());
     }
 
     // Resolve command + argv + session identity (see fn doc). Held
@@ -3338,28 +3609,10 @@ fn wake_and_fire(
             crate::active_reaper::note_workspace_need(project_id);
             MsgResponse::ok_woke(target_id, branch, wake_ms)
         }
-        InjectOutcome::PtyDied => {
-            log_debug!(
-                "[daemon/workspace-msg] PTY died during post-wake inject for session={}",
-                target_id
-            );
-            MsgResponse::fail(MsgReason::PtyDied)
+        other => {
+            log_debug!("[daemon/workspace-msg] post-wake inject for session={target_id}: {other:?}");
+            MsgResponse::of_inject(&live, other, None, branch, &payload, from.is_untrusted())
         }
-        InjectOutcome::Stalled => {
-            log_debug!(
-                "[daemon/workspace-msg] injection lock stalled during post-wake inject for session={}",
-                target_id
-            );
-            MsgResponse::fail(MsgReason::PtyStalled)
-        }
-        InjectOutcome::GateHold => {
-            log_debug!(
-                "[daemon/workspace-msg] grok permission gate open during post-wake inject for session={}",
-                target_id
-            );
-            MsgResponse::fail(MsgReason::HitlGateOpen)
-        }
-        InjectOutcome::MemberFloor => MsgResponse::fail(MsgReason::ShellTabNeedsAdmin),
     }
 }
 

@@ -999,7 +999,7 @@ pub fn handle_open(caller: &Caller, v: &Value, extra: OpenExtra) -> Result<Opene
             let payload = p.clone();
             let profile = k2_core::workspace::provider_resume::injection_profile_for_provider(preset.provider);
             std::thread::spawn(move || {
-                let ok = crate::workspace_msg::inject_raw_into_session_with_profile(&sid, &payload, Duration::from_secs(60), &profile);
+                let ok = crate::workspace_msg::type_first_turn(&sid, &payload, Duration::from_secs(60), &profile);
                 log_debug!("[sessions-open] first-turn inject session={sid} delivered={ok}");
             });
             "inject"

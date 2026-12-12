@@ -141,6 +141,11 @@ pub fn is_live(session_id: &str) -> bool {
     live_session_ids().contains(session_id)
 }
 
+/// Tests that set what ptyd reports ([`k2_core::terminal::ptyd::adopt`]'s
+/// process-wide scan) take this, so one never reads another's.
+#[cfg(all(test, unix))]
+pub(crate) static SCAN_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -223,6 +228,7 @@ mod tests {
     fn a_session_waiting_for_adoption_is_live() {
         use k2_core::terminal::ptyd::adopt;
         use k2_ptyd::proto::{SessionInfo, SessionState};
+        let _scan = SCAN_TESTS.lock().unwrap_or_else(|e| e.into_inner());
         let sid = format!("adopt-{}", std::process::id());
         adopt::set_scan_for_tests(adopt::Scan {
             running: vec![SessionInfo {

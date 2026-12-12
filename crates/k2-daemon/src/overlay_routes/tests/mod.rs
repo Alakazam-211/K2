@@ -4297,6 +4297,11 @@ mod journal;
 #[path = "card_dismiss_tests.rs"]
 mod card_dismiss;
 
+// 0.47.5: a person's message says while it waits (thread-delivery-state-v1).
+#[cfg(unix)]
+#[path = "delivery_state_tests.rs"]
+mod delivery_state_tests;
+
 // 0.46.11: Delete message (thread-message-delete-v1).
 #[path = "message_delete_tests.rs"]
 mod message_delete_route;

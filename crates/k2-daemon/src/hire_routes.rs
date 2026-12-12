@@ -654,7 +654,9 @@ fn deliver_recorded_inner(
             crate::workspace_msg::deliver_live_with_receipt(target, text, stamp, chatter, None, command, wake, wake_timeout, via, None)
         }
     };
-    if recorded {
+    // A held message has no outcome yet: its row was written with the hold,
+    // and the release writes the rest, maybe before this line.
+    if recorded && !resp.held() {
         let db = k2_core::db::shared();
         let conn = db.lock();
         if let Err(e) = k2_core::hire::deliveries::finish(&conn, &id, &delivery_outcome(&resp)) {

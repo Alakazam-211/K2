@@ -339,8 +339,12 @@ pub(crate) mod delivery_journal;
 /// 0.46.9: the Thread take check: a delivered line the agent never read in
 /// is typed in once more, then the Thread is told.
 pub(crate) mod delivery_take;
+/// 0.47.5: is a permission prompt or a question open on a session's screen?
+pub mod prompt_gate;
+/// 0.47.5: messages that wait for that prompt to be answered.
+pub(crate) mod held_messages;
 #[cfg(all(test, unix))]
-mod held_messages_tests;
+pub(crate) mod held_messages_tests;
 // Thread push trigger + per-(Thread, person) coalescer (S3).
 pub mod thread_push;
 // push-content-available-v1 (0.46.7): stale hints for Thread changes that never alert.

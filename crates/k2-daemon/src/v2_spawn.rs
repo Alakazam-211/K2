@@ -2048,10 +2048,10 @@ fn spawn_session_locked(req: SpawnRequest) -> HandlerResult {
     let pending = pending_live::drain_for_agent(&req.agent_name);
     let pending_drained = pending.len();
     for signal in pending {
-        let bytes = signal_format::inject_bytes(&signal);
-        session.write(bytes.into_bytes());
-        std::thread::sleep(std::time::Duration::from_millis(150));
-        session.write(b"\r".to_vec());
+        let line = signal_format::inject_bytes(&signal);
+        if let Err(e) = crate::workspace_msg::type_signal(&crate::session_lookup::LiveSession(session.clone()), &line) {
+            log_debug!("[v2_spawn] a queued signal for {} wasn't typed in: {e}", req.agent_name);
+        }
     }
 
     steps.step("after spawn");

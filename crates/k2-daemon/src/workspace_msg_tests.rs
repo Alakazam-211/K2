@@ -1619,7 +1619,7 @@ fn hitl_gate_open_reason_serializes_with_actionable_hint() {
     assert_eq!(json["reason"], "hitl_gate_open");
     let hint = json["hint"].as_str().expect("hint present");
     assert!(
-        hint.contains("permission gate"),
+        hint.contains("permission prompt"),
         "hint must explain the hold: {hint}"
     );
     // Transient (retry-eligible), like pty_stalled — NOT permanent.

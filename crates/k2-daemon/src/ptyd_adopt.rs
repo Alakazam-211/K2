@@ -395,9 +395,10 @@ fn adopt_one(owner: &std::sync::Arc<k2_core::terminal::ptyd::client::Owner>, inf
     // P39: signals queued for this key while it had no session.
     let pending = crate::pending_live::drain_for_agent(&key);
     for signal in &pending {
-        session.write(crate::signal_format::inject_bytes(signal).into_bytes());
-        std::thread::sleep(Duration::from_millis(150));
-        session.write(b"\r".to_vec());
+        let live = crate::session_lookup::LiveSession(session.clone());
+        if let Err(e) = crate::workspace_msg::type_signal(&live, &crate::signal_format::inject_bytes(signal)) {
+            log_debug!("[ptyd] a queued signal for {key} wasn't typed in: {e}");
+        }
     }
     adopt::mark_settled(&sid);
     update_report(|r| r.adopted += 1);

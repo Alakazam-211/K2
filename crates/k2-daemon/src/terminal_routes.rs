@@ -942,6 +942,12 @@ pub fn handle_write(params: &HashMap<String, String>) -> CliResponse {
     if crate::classify_routes::screen_shows_cli_trust_dialog(&session.visible_text_rows()) {
         return trust_dialog_refusal();
     }
+    // `as=message` (`k2 talk --session <id> "text"`): a message, not keys.
+    // It never answers an open prompt: it is held until that is answered.
+    // Keys sent to drive a prompt on purpose come without it.
+    if params.get("as").map(String::as_str) == Some("message") {
+        return CliResponse::ok_json(serde_json::to_string(&crate::workspace_msg::type_message(&session, &message)).unwrap_or_default());
+    }
     // DA26 / A15: a client's lone Esc / Ctrl-C feeds interrupt inference.
     crate::activity_store::note_client_input(&session_id.to_string(), message.as_bytes());
     if let Err(e) = session.write(message.as_bytes()) {

@@ -1567,6 +1567,23 @@ pub fn delete_thread_message(
     Ok(DeletedMessage { conversation_id: conversation_id.to_string(), seq: item.seq, doc, before: Some(item.doc) })
 }
 
+/// thread-delivery-state-v1: what a person's message says about its
+/// delivery (`None`: it is in the agent's terminal, nothing to say). The
+/// changed item, or `None` when nothing changed: the same state, a deleted
+/// message, or one that has already ended ([`doc::DocDelivery::is_final`]).
+pub fn set_delivery(conversation_id: &str, doc_id: &str, delivery: Option<doc::DocDelivery>) -> Result<Option<OverlayItem>, String> {
+    let _guard = WRITE.lock();
+    let item = find_thread_message(conversation_id, &MessageRef::Id(doc_id.to_string()))?.ok_or_else(|| DELETE_NOT_FOUND.to_string())?;
+    let mut doc = item.doc;
+    let state = |d: &Option<doc::DocDelivery>| d.as_ref().map(|d| d.state.clone());
+    if doc.deleted || doc.delivery.as_ref().is_some_and(doc::DocDelivery::is_final) || state(&doc.delivery) == state(&delivery) {
+        return Ok(None);
+    }
+    doc.delivery = delivery;
+    store::put_card_doc(conversation_id, item.seq, &doc)?;
+    Ok(Some(OverlayItem { doc, ..item }))
+}
+
 /// Snapshot JSON must never contain these secret bytes.
 pub fn snapshot_contains_secret(items: &[OverlayItem], secret: &str) -> bool {
     let blob = serde_json::to_string(items).unwrap_or_default();

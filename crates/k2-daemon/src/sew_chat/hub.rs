@@ -106,7 +106,9 @@ pub struct LiveInjector;
 impl Injector for LiveInjector {
     fn inject(&self, project_path: &str, text: &str, wake: bool) -> Outcome {
         let _slot = InjectSlot::take();
-        let r = crate::workspace_msg::deliver_live_with_via(project_path, text, FROM, "", wake, WAKE_TIMEOUT, VIA);
+        // Chat text never goes on disk, so it is never held there: an open
+        // prompt refuses it and this hub tries again (`Failure::Retry`).
+        let r = crate::held_messages::refusing(|| crate::workspace_msg::deliver_live_with_via(project_path, text, FROM, "", wake, WAKE_TIMEOUT, VIA));
         Outcome { delivered: r.success, reason: r.reason }
     }
 }

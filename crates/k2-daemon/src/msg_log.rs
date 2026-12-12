@@ -458,9 +458,12 @@ fn show(scope: Option<Ws>, params: &HashMap<String, String>) -> CliResponse {
         }),
     );
     push("path", d.branch.clone());
+    // A held message has no error: why it waits, when the state's own
+    // words don't say it already.
+    let held = deliveries::is_held(&d);
     push(
-        "error",
-        d.reason.clone().map(|r| match d.hint.as_deref() {
+        if held { "why" } else { "error" },
+        d.reason.clone().filter(|r| !held || *r != state_hint).map(|r| match d.hint.as_deref() {
             Some(h) if !h.is_empty() => format!("{r}: {h}"),
             _ => r,
         }),
@@ -515,6 +518,8 @@ fn text_of(d: &Delivery) -> (Option<String>, Option<String>) {
             "kept by the other server only"
         } else if d.state.is_none() {
             "not linked: the record is older than msg show (0.47.5)"
+        } else if deliveries::is_held(d) {
+            "shown once it is typed in"
         } else if !d.delivered {
             "not kept: the message was not typed in"
         } else {

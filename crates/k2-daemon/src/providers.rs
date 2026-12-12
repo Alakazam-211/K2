@@ -43,9 +43,9 @@ impl InjectProvider for DaemonInjectProvider {
         // combined `body+\r` single write lands typed-but-not-sent
         // because raw-mode input widgets treat fast-arriving bytes
         // as paste content (claude code, codex, gemini all do this).
-        session.write(bytes)?;
-        std::thread::sleep(std::time::Duration::from_millis(150));
-        session.write(b"\r")
+        // Held while a prompt is open on its screen (an Enter would
+        // answer it), like every message.
+        crate::workspace_msg::type_signal(&session, &String::from_utf8_lossy(bytes)).map_err(std::io::Error::other)
     }
 
     /// Daemon-side liveness probe. Walks both legacy `session_map`

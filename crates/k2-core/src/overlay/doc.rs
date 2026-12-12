@@ -689,6 +689,13 @@ pub struct OverlayDoc {
     /// doc and on docs from before it.
     #[serde(default, rename = "linkPreview", skip_serializing_if = "Option::is_none")]
     pub link_preview: Option<super::link_preview::LinkPreview>,
+    /// thread-delivery-state-v1 (0.47.5): a person's message that isn't in
+    /// the agent's terminal yet, or never got there ([`DocDelivery`]).
+    /// Gone once it is typed in, so a message with nothing to say has no
+    /// field, like every other doc and those from before it. Everyone who
+    /// reads the Thread sees it. A tombstone and an import drop it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delivery: Option<DocDelivery>,
     /// Chatter only: the sender as it was sent, when the daemon showed
     /// another name in `from` (the CLI's reserved default sender, an empty
     /// one or `owner` read as the owner's display name). For audit; no
@@ -706,6 +713,58 @@ pub struct OverlayDoc {
     /// doc and on docs from before it.
     #[serde(default, rename = "apiKeyId", skip_serializing_if = "Option::is_none")]
     pub api_key_id: Option<String>,
+}
+
+/// [`OverlayDoc::delivery`]. `state` is an open set (a client shows nothing
+/// for one it doesn't know):
+/// - [`DELIVERY_HELD_AT_PROMPT`]: the agent has a prompt or a question open
+///   on its screen; it goes in when that is answered;
+/// - [`DELIVERY_HELD_IN_TURN`]: the agent's pane holds it until its turn
+///   ends (written from 0.47.7; clients know it before);
+/// - [`DELIVERY_IN_INBOX`]: the agent never took it; it is in the agent's
+///   inbox. Final;
+/// - [`DELIVERY_FAILED`]: it reached neither. Final.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DocDelivery {
+    pub state: String,
+    /// When that state began: unix **milliseconds** (the doc's own times
+    /// are seconds).
+    pub since: i64,
+    /// Why, for a final state: one short plain sentence in the product's
+    /// words, at most [`DELIVERY_REASON_MAX_CHARS`] characters. Never any
+    /// of the message's text. Absent when there is nothing to add.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+pub const DELIVERY_HELD_AT_PROMPT: &str = "held_at_prompt";
+pub const DELIVERY_HELD_IN_TURN: &str = "held_in_turn";
+pub const DELIVERY_IN_INBOX: &str = "in_inbox";
+pub const DELIVERY_FAILED: &str = "failed";
+/// The longest [`DocDelivery::reason`], in characters.
+pub const DELIVERY_REASON_MAX_CHARS: usize = 200;
+
+impl DocDelivery {
+    /// A state that begins now. `reason` is kept on a final state only, on
+    /// one line and cut to its length.
+    pub fn now(state: &str, reason: Option<&str>) -> Self {
+        let mut d = Self { state: state.to_string(), since: chrono::Utc::now().timestamp_millis(), reason: None };
+        if d.is_final() {
+            let line = reason.unwrap_or("").split(|c: char| c.is_whitespace() || c.is_control()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
+            let cut = if line.chars().count() > DELIVERY_REASON_MAX_CHARS {
+                format!("{}…", line.chars().take(DELIVERY_REASON_MAX_CHARS - 1).collect::<String>().trim_end())
+            } else {
+                line
+            };
+            d.reason = Some(cut).filter(|r| !r.is_empty());
+        }
+        d
+    }
+
+    /// Neither changes afterwards: sending again posts a new message.
+    pub fn is_final(&self) -> bool {
+        matches!(self.state.as_str(), DELIVERY_IN_INBOX | DELIVERY_FAILED)
+    }
 }
 
 /// [`OverlayDoc::reply_to`]: what a reply points at. `seq` is the target's
@@ -1122,6 +1181,7 @@ impl OverlayDoc {
             system_notice: None,
             reply_to: None,
             link_preview: None,
+            delivery: None,
             from_raw: None,
             sender_kind: None,
             api_key_id: None,
@@ -1188,6 +1248,7 @@ impl OverlayDoc {
             system_notice: None,
             reply_to: None,
             link_preview: None,
+            delivery: None,
             from_raw: None,
             sender_kind: None,
             api_key_id: None,
@@ -1254,6 +1315,7 @@ impl OverlayDoc {
             system_notice: None,
             reply_to: None,
             link_preview: None,
+            delivery: None,
             from_raw: None,
             sender_kind: None,
             api_key_id: None,
@@ -1301,6 +1363,7 @@ impl OverlayDoc {
             system_notice: None,
             reply_to: None,
             link_preview: None,
+            delivery: None,
             from_raw: None,
             sender_kind: None,
             api_key_id: None,
@@ -1370,6 +1433,7 @@ impl OverlayDoc {
             system_notice: None,
             reply_to: None,
             link_preview: None,
+            delivery: None,
             from_raw: None,
             sender_kind: None,
             api_key_id: None,
@@ -1450,6 +1514,7 @@ impl OverlayDoc {
             deleted_by: Some(by),
             ticket: self.ticket.clone(),
             link_preview: None,
+            delivery: None,
         }
     }
 }

@@ -397,18 +397,22 @@ pub fn notify(i: &Inbound) -> Notified {
                     l.terminal_started = true;
                     save_landed(&i.delivery_id, &l, false);
                     let stamp = crate::workspace_msg::postal_label(&i.from, &i.badge);
-                    let r = crate::workspace_msg::deliver_live_with_receipt(
-                        &ws.path,
-                        &text,
-                        crate::workspace_msg::Sender::Postal(&stamp),
-                        crate::overlay_routes::sender::ChatterFrom::as_sent(&i.from),
-                        Some(&i.delivery_id),
-                        "",
-                        plan.wake,
-                        crate::workspace_msg::DEFAULT_WAKE_TIMEOUT,
-                        "postal",
-                        None,
-                    );
+                    // A prompt that opened since the look above: not held,
+                    // the inbox has it at once.
+                    let r = crate::held_messages::refusing(|| {
+                        crate::workspace_msg::deliver_live_with_receipt(
+                            &ws.path,
+                            &text,
+                            crate::workspace_msg::Sender::Postal(&stamp),
+                            crate::overlay_routes::sender::ChatterFrom::as_sent(&i.from),
+                            Some(&i.delivery_id),
+                            "",
+                            plan.wake,
+                            crate::workspace_msg::DEFAULT_WAKE_TIMEOUT,
+                            "postal",
+                            None,
+                        )
+                    });
                     if !r.success {
                         // No agent, or it couldn't start: stored in the inbox.
                         inbox(i, &ws, &text, &mut l, false, plan.wake);

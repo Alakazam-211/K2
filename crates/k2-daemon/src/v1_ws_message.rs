@@ -188,7 +188,8 @@ pub(crate) fn handle_v1_ws_message(principal: &V1Principal, ws_raw: &str, body: 
     );
     CliResponse::ok_json(
         serde_json::json!({
-            "delivered": result.success,
+            // A held message is taken, not typed in yet: `result.state`.
+            "delivered": result.delivered(),
             "mode": "live",
             "result": public_result(&result),
             "deliveryId": delivery,

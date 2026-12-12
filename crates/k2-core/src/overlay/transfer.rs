@@ -837,6 +837,8 @@ impl Rewrite<'_> {
         // thread-reply-to-v1: the target's seq names a row of the source
         // Thread, not this one; the reply keeps its visible header as history.
         doc.reply_to = None;
+        // thread-delivery-state-v1: nothing waits for an agent here.
+        doc.delivery = None;
         // link-preview-v1: an export is a file a person can edit, so the
         // preview is cleaned again, keeps only its text (no picture) and
         // stays only while its link is in the message's own words.
@@ -950,6 +952,7 @@ impl Rewrite<'_> {
             system_notice: Some(super::doc::SystemNotice::info(super::doc::NOTICE_CODE_THREAD_IMPORTED)),
             reply_to: None,
             link_preview: None,
+            delivery: None,
             from_raw: None,
             sender_kind: None,
             api_key_id: None,

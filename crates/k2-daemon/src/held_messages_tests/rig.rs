@@ -13,7 +13,7 @@ static RUNTIME: std::sync::LazyLock<tokio::runtime::Runtime> = std::sync::LazyLo
 
 const HARNESS: &str = include_str!("fake_agent_cli.py");
 
-pub(super) struct Rig {
+pub(crate) struct Rig {
     pub live: LiveSession,
     pub key: String,
     pub dir: PathBuf,
@@ -23,7 +23,7 @@ pub(super) struct Rig {
 
 /// What the fake CLI wrote down.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Event {
+pub(crate) enum Event {
     /// Bytes (hex) typed while a prompt was open.
     Key(String),
     /// An Enter picked the open prompt's option.
@@ -90,7 +90,7 @@ impl Rig {
     /// Show `scene` and wait until it is drawn: `idle`, `rm` (a permission
     /// prompt), `question` (a question menu), `quoted` (idle, under a
     /// transcript that quotes a prompt), `trap` (idle until text lands in
-    /// the input box, then a prompt opens).
+    /// the input box, then a prompt opens), `other` (a view with neither).
     pub fn scene(&mut self, scene: &str) {
         self.n += 1;
         let tmp = self.dir.join("scene.new");

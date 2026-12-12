@@ -73,6 +73,8 @@ pub const KNOWN_FEATURES: &[&str] = &[
     "thread-author-agent-v1",
     // 0.46.18: a reply carries `replyTo {seq, cardId?}`.
     "thread-reply-to-v1",
+    // 0.47.5: a message that waits for the agent carries `delivery`.
+    "thread-delivery-state-v1",
     // 0.46.3: the Garden bridge's person rows (tickets, activity, files,
     // thread.catchup/unread/mute through `/cli/zen/call`).
     "garden-person-rows-v1",

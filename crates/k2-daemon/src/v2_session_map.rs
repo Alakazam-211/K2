@@ -488,6 +488,14 @@ pub fn list_agents() -> Vec<String> {
     shared().lock().unwrap().keys().cloned().collect()
 }
 
+/// Tests: the map forgets `agent_name` while its process runs on, as a
+/// restarted daemon's does for a session k2-ptyd kept ([`unregister`]
+/// ends the process).
+#[cfg(all(test, unix))]
+pub(crate) fn forget_for_tests(agent_name: &str) {
+    shared().lock().unwrap().remove(agent_name);
+}
+
 /// Test helper — drop every registered entry. Keeps tests that
 /// share the global map from contaminating each other.
 /// Drop every registered entry. Available to both unit tests

@@ -1222,7 +1222,7 @@ fn handle_new(
                 preset.provider,
             );
             std::thread::spawn(move || {
-                let ok = crate::workspace_msg::inject_raw_into_session_with_profile(
+                let ok = crate::workspace_msg::type_first_turn(
                     &sid,
                     &payload,
                     Duration::from_secs(60),

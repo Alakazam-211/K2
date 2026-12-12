@@ -81,6 +81,12 @@ pub(crate) fn as_person<R>(msg: &str, f: impl FnOnce() -> R) -> R {
     f()
 }
 
+/// The post the current work types in for its person ([`as_person`]): a
+/// held line keeps it, and is typed in under it later.
+pub(crate) fn current_person() -> Option<String> {
+    PERSON.with(|p| p.borrow().clone())
+}
+
 /// The chokepoint typed a line into `session`.
 pub(crate) fn note(session: &str, untrusted: bool) {
     let input = match PERSON.with(|p| p.borrow().clone()) {

@@ -818,7 +818,7 @@ pub(crate) fn spawn_host_session_after_acquire(
         // settle floor instead, still capped by the ceiling above.
         let inject_profile = policy::resolve_host_injection_profile(ws_path);
         std::thread::spawn(move || {
-            let ok = crate::workspace_msg::inject_raw_into_session_with_profile(
+            let ok = crate::workspace_msg::type_first_turn(
                 &sid_for_inject,
                 &payload,
                 ready_timeout,

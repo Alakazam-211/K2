@@ -1402,6 +1402,10 @@ pub fn features() -> Vec<&'static str> {
     // thread-system-notice-v1 (0.46.15): K2's own Thread lines carry the
     // `system` author and `systemNotice`; `POST /cli/thread/resend`.
     out.push(crate::overlay_routes::FEATURE_THREAD_SYSTEM_NOTICE);
+    // thread-delivery-state-v1 (0.47.5): a person's Thread message carries
+    // `delivery {state, since}` while it waits for the agent, and after it
+    // never got there.
+    out.push(crate::overlay_routes::FEATURE_THREAD_DELIVERY_STATE);
     // thread-author-agent-v1 (0.46.13): every Thread post and card says who
     // sent it; an agent's carries `author {kind: "agent", login: <address>}`
     // (rows from before carry none), a person's is theirs whatever the `via`.
@@ -1777,6 +1781,7 @@ mod tests {
                 "thread-delta-v1",
                 "thread-message-delete-v1",
                 "thread-system-notice-v1",
+                "thread-delivery-state-v1",
                 "thread-author-agent-v1",
                 "thread-reply-to-v1",
                 "link-preview-v1",

@@ -98,7 +98,8 @@ pub(crate) fn handle(principal: &V1Principal, project_path: &str, v: &serde_json
         let (result, delivery) = crate::hire_routes::deliver_recorded_postal(project_path, text, &address, wake, &sender, key);
         CliResponse::ok_json(
             serde_json::json!({
-                "delivered": result.success,
+                "delivered": result.delivered(),
+                "state": result.state,
                 "mode": "live",
                 "kind": "postal",
                 "from": address,
@@ -117,17 +118,22 @@ fn already_delivered(postal_msg_id: &str, address: &str) -> Option<CliResponse> 
     let db = k2_core::db::shared();
     let conn = db.lock();
     let d = k2_core::hire::deliveries::by_postal_msg_id(&conn, postal_msg_id)?;
-    if !d.delivered {
+    // Held while a prompt is open on the agent's screen, or in its inbox:
+    // it has arrived once already, so the same message is a duplicate.
+    let held = k2_core::hire::deliveries::is_held(&d);
+    if !d.delivered && !held && !k2_core::hire::deliveries::in_inbox(&d) {
         k2_core::hire::deliveries::release_postal_msg_id(&conn, &d.id);
         return None;
     }
     Some(CliResponse::ok_json(
         serde_json::json!({
-            "delivered": true,
+            "delivered": !held,
             "mode": "live",
             "kind": "postal",
             "from": address,
             "duplicate": true,
+            "inFlight": held,
+            "state": d.state.filter(|_| held),
             "deliveryId": d.id,
         })
         .to_string(),

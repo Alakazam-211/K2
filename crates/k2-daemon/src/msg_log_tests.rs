@@ -317,3 +317,43 @@ fn a_sends_answer_sets_its_state() {
         assert_eq!((o.delivered, o.state, o.recipient_busy, o.target_session_id.as_deref()), (true, Some(want), busy, Some("sess")));
     }
 }
+
+/// A held message (0.47.5): the log says held, `show` says why in plain
+/// words and calls nothing an error, and each end says where it is now.
+#[test]
+fn a_held_message_says_why_it_waits_and_where_it_went() {
+    use k2_core::msg_hold::{Landed, HELD_AT_PROMPT, HELD_TOO_LONG, MOVING_REASON};
+    let (me, _) = workspace("me");
+    let (ops, ops_h) = workspace("ops");
+    let m = Delivery { delivered: false, state: Some("pending".into()), ..msg(Some(&me), Some(&ops), &ops_h, 1_800_030_000) };
+    let id = m.id.clone();
+    seed(&m);
+    let db = k2_core::db::shared();
+    let shown = |who: &str| {
+        let (_, v) = call(SHOW_PATH, &agent(who), &[("id", &id)]);
+        let rows: Vec<(String, String)> = v["view"].as_array().expect("view").iter().map(|r| (r[0].as_str().unwrap().into(), r[1].as_str().unwrap().into())).collect();
+        (v, rows)
+    };
+    let get = |rows: &[(String, String)], k: &str| rows.iter().find(|(key, _)| key == k).map(|(_, v)| v.clone());
+
+    deliveries::hold_at_prompt(&db.lock(), &id, Some("sess-ops"), HELD_AT_PROMPT, Some(1)).expect("hold");
+    for who in [&me, &ops] {
+        let (_, v) = call(LOG_PATH, &agent(who), &[]);
+        assert_eq!((v["items"][0]["state"].as_str(), v["items"][0]["delivered"].as_bool()), (Some("held_at_prompt"), Some(false)), "{v}");
+        let (_, rows) = shown(who);
+        assert_eq!(get(&rows, "state").as_deref(), Some("held_at_prompt: waiting for a permission prompt to be answered"));
+        assert_eq!((get(&rows, "error"), get(&rows, "why")), (None, None), "said once: {rows:?}");
+    }
+    deliveries::hold_at_prompt(&db.lock(), &id, None, MOVING_REASON, None).expect("moving");
+    let (_, rows) = shown(&me);
+    assert_eq!(get(&rows, "why").as_deref(), Some(MOVING_REASON));
+    assert_eq!(get(&rows, "session").as_deref(), Some("sess-ops"), "kept");
+
+    deliveries::finish_held(&db.lock(), &id, HELD_TOO_LONG, Landed::Inbox).expect("outcome");
+    let (v, rows) = shown(&me);
+    assert_eq!(v["state"], "failed");
+    assert_eq!(
+        get(&rows, "error").as_deref(),
+        Some("held over 24 hours and never taken by the agent; the message is in the recipient's inbox, so it needn't be sent again")
+    );
+}

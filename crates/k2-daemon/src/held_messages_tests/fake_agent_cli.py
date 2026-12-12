@@ -85,7 +85,7 @@ def note(**event):
 
 
 def prompt():
-    if scene in ("idle", "quoted", "trap"):
+    if scene in ("idle", "quoted", "trap", "other"):
         return None
     if KIND == "codex":
         return CODEX_RM
@@ -105,7 +105,7 @@ def draw():
     if scene == "quoted":
         rows += QUOTED
     rows += history[-4:]
-    rows += prompt() or input_box()
+    rows += ["  Background tasks", "", "  (none)"] if scene == "other" else prompt() or input_box()
     sys.stdout.write("\x1b[2J\x1b[H" + "\r\n".join(rows))
     sys.stdout.flush()
 

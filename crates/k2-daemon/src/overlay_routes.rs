@@ -37,6 +37,8 @@ use context_line::thread_context_line;
 use context_line::context_label;
 use body::{merge_body, restore_param, thread_post_body_type_error};
 mod system_notice;
+mod delivery_state;
+pub(crate) use delivery_state::{set_delivery_state, FEATURE_THREAD_DELIVERY_STATE};
 mod ask_once;
 mod closed_cards;
 mod secret_delivery;
@@ -4710,7 +4712,8 @@ impl ThreadDeliveryJob {
             started_at: t.started_at,
         });
         let sender = if self.guest { workspace_msg::Sender::Guest(&self.from) } else { workspace_msg::Sender::Named(&self.from) };
-        let deliver = || deliver_thread_to_pty(self.sink, &self.addr, self.target.as_deref(), &self.payload, sender, &self.via, &self.command, turn, self.retry);
+        // `for_thread`: while a prompt is open on the agent's screen the post says so.
+        let deliver = || crate::held_messages::for_thread(&self.addr, self.source_id.as_deref(), || deliver_thread_to_pty(self.sink, &self.addr, self.target.as_deref(), &self.payload, sender, &self.via, &self.command, turn, self.retry));
         // The agent's own person's post from the compose bar (set only by
         // the compose arm, S2): the line a K5 Admin Agent may act on.
         let out = match self.person.as_deref() {
@@ -4944,10 +4947,10 @@ fn deliver_thread_to_pty(
         let now_conversation = resolve_addr(addr).ok().map(|r| r.conversation_id);
         crate::thread_activity::delivered(t.conversation_id, t.turn_id, target, now_conversation.as_deref());
     }
-    ThreadDelivery {
-        success: resp.success,
-        target_session_id: resp.target_session_id.filter(|_| resp.success),
-    }
+    // A held line isn't in the terminal yet: the take check must not look
+    // for it (and type it again).
+    let typed = resp.delivered();
+    ThreadDelivery { success: resp.success, target_session_id: resp.target_session_id.filter(|_| typed) }
 }
 
 /// What [`deliver_thread_to_pty`] did: whether the wake + inject reached a
@@ -4963,7 +4966,9 @@ pub(crate) struct ThreadDelivery {
 fn thread_delivery_log_line(addr: &str, via: &str, resp: &workspace_msg::MsgResponse, ms: u128, retry: bool) -> String {
     let session = resp.target_session_id.as_deref().unwrap_or("-");
     let path = resp.branch.as_deref().unwrap_or("-");
-    let outcome = if resp.success {
+    let outcome = if resp.held() {
+        "held at a prompt".to_string()
+    } else if resp.success {
         "delivered".to_string()
     } else {
         format!("not delivered reason={}", resp.reason.as_deref().unwrap_or("unknown"))

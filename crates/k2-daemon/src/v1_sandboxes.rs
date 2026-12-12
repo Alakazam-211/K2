@@ -611,6 +611,14 @@ pub(crate) fn address_session(
         if !prompt.is_empty() {
             let mut bytes = prompt.into_bytes();
             bytes.push(b'\r');
+            // Never into an open prompt: the Enter would answer it.
+            if crate::prompt_gate::open_prompt(&parsed).is_some() {
+                return CliResponse {
+                    status: "409 Conflict",
+                    content_type: "application/json",
+                    body: serde_json::json!({ "delivered": false, "reason": "agent_busy", "agentStatus": "permission" }).to_string(),
+                };
+            }
             live.write(bytes);
         }
         // Audit: who, where, which session, how many bytes; never the text.

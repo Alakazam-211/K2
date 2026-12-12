@@ -17,6 +17,9 @@
 //! - a row older than [`REPLAY_MAX_AGE_MS`] is not sent so late: the
 //!   Thread gets a notice instead.
 //!
+//! A message held because a prompt is open on the agent's screen is a row
+//! of this journal too; [`crate::held_messages::restore`] takes those.
+//!
 //! A journal write that fails is logged and the delivery still runs (in
 //! memory, as before 0.46.9).
 
@@ -133,6 +136,9 @@ pub(crate) fn replay_on_boot() -> ReplaySummary {
             }
         }
     };
+    let (held, rows): (Vec<_>, Vec<_>) = rows.into_iter().partition(store::is_held);
+    // Held ones first: a line queued behind them finds them waiting.
+    crate::held_messages::restore(&db, held);
     replay(rows, now_ms())
 }
 

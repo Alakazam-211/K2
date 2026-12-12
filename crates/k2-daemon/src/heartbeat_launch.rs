@@ -1147,7 +1147,8 @@ fn run_workspace_session_delivery(
     // wake a dormant canonical session (that's the whole point of the
     // schedule firing), so pass `wake: true` with the default bounded
     // readiness timeout.
-    let result = if hb.kind != k2_core::db::schema::HEARTBEAT_KIND {
+    // A prompt left open holds one copy of this, not one per fire.
+    let result = crate::held_messages::once(&delivery.prompt, || if hb.kind != k2_core::db::schema::HEARTBEAT_KIND {
         // W14: one stamp, not `[from heartbeat] [reminder:…]`. The live
         // path frames the note as `[from <stamp>] <text>`, so the stamp
         // moves into `from` (the sources pattern, `sources::wake::live_text`).
@@ -1170,7 +1171,7 @@ fn run_workspace_session_delivery(
             true,
             crate::workspace_msg::DEFAULT_WAKE_TIMEOUT,
         )
-    };
+    });
 
     if result.success {
         crate::active_reaper::note_workspace_need(project_id);

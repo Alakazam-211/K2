@@ -22,10 +22,10 @@ use k2_core::domains::{BoundZone, ZONE_STATUS_ACTIVE, ZONE_STATUS_PENDING_NS};
 use crate::dns::proxy::{proxy_request, DnsHttpResponse};
 
 /// Plain words for the "route isn't deployed" case (UI + CLI copy).
-pub const BIND_API_UNAVAILABLE_MESSAGE: &str = "Domain linking isn't live on k2.dev yet";
+pub const BIND_API_UNAVAILABLE_MESSAGE: &str = concat!("Domain linking isn't live on ", k2_core::box_zone!(), " yet");
 
 /// Default copy when k2.dev 409s without a hint.
-pub const ZONE_OWNED_ELSEWHERE_MESSAGE: &str = "This domain belongs to another k2.dev account.";
+pub const ZONE_OWNED_ELSEWHERE_MESSAGE: &str = concat!("This domain belongs to another ", k2_core::box_zone!(), " account.");
 
 /// Result of talking to `/api/dns/zones/bind` (or unbind).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -198,7 +198,8 @@ fn api_missing(detail: &str) -> BindOutcome {
     BindOutcome::ApiMissing {
         hint: format!(
             "{BIND_API_UNAVAILABLE_MESSAGE} (POST /api/dns/zones/bind answered {detail}). \
-Try again after k2.dev ships it; the domain was not attached."
+Try again after {} ships it; the domain was not attached.",
+            k2_core::box_zone!()
         ),
     }
 }

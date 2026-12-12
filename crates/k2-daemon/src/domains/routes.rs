@@ -1145,7 +1145,7 @@ mod tests {
             assert_ne!(resp.status, "502 Bad Gateway");
             assert_eq!(error_code(&resp), "bind_api_unavailable");
             let hint = json(&resp)["error"]["hint"].as_str().expect("hint").to_string();
-            assert!(hint.starts_with("Domain linking isn't live on k2.dev yet"), "{hint}");
+            assert!(hint.starts_with(concat!("Domain linking isn't live on ", k2_core::box_zone!(), " yet")), "{hint}");
             assert!(binding("api-missing.example").is_none(), "nothing stored on API-missing");
             assert_eq!(fake_bind_calls().len(), 1, "one bind call");
         }

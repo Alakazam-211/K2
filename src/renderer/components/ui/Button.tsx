@@ -75,6 +75,9 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       ref={attach}
       type={type}
       data-k2-chamfer="control"
+      // Its padding step: the matched squircle corner is worked out from it and
+      // the line height (corners-squircle-match.css). Keep the two in step.
+      data-k2-button={size}
       className={cx(
         // A label never wraps: a squeezed row overflows rather than breaking
         // "Try again" over two lines. Give the button flex-shrink-0 in a row.

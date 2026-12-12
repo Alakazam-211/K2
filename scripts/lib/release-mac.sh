@@ -131,10 +131,9 @@ k2_mac_launch_check() {
 }
 
 # k2_mac_update_bundle <macos dir> <tarball name>
-# Step 5: the update bundle (tar.gz of the notarized, stapled app), its
-# contents checked, then signed with the update keys: U1 base64-wrapped
-# (.sig, the Tauri `signature` field installs older than 0.46.6 read) and
-# U2 raw (.sig2, `k2_signatures`, the only one 0.46.6+ apps read).
+# Step 5 (Intel): create and verify the update bundle (tar.gz of the
+# notarized, stapled app). Update-key U1/U2 signing is deferred to the single
+# final signing stage after VM smoke, Linux Compute, and k2_brand_mark_gate (S1).
 k2_mac_update_bundle() {
     local dir="$1" tb="$2"
     COPYFILE_DISABLE=1 tar -czf "$dir/$tb" \
@@ -147,11 +146,7 @@ k2_mac_update_bundle() {
     k2_daemon_helper_verify_tarball_scenerender "$dir/$tb" || return 1
     k2_screen_helper_verify_tarball "$dir/$tb" || return 1
     k2_k5_cli_verify_tarball "$dir/$tb" || return 1
-    k2u_sign u1 "$dir/$tb" "$tb" "$VERSION" \
-        "$dir/$tb.sig" b64 || return 1
-    k2u_sign u2 "$dir/$tb" "$tb" "$VERSION" \
-        "$dir/$tb.sig2" raw || return 1
-    echo "  Update bundle signed (U1 + U2)."
+    echo "  Intel update bundle created and verified (U1 + U2 signatures deferred until final signing stage)."
 }
 
 # k2_dmg_background: the disk image's background, for bundle_dmg.sh's

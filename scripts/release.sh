@@ -2646,15 +2646,15 @@ else
 fi
 
 if [ "${RESUME_STEP:-0}" -le 5 ]; then
-# ── Step 5: Create update bundle (tar.gz) from notarized app + sign it ──
-k2dry_step 5 "Update bundle (tar.gz) + its signatures"
-_rt_step 5 "Update bundle (tar.gz) + its signatures"
+# ── Step 5: Create update bundle (tar.gz) from notarized app ──
+k2dry_step 5 "Update bundle (tar.gz)"
+_rt_step 5 "Update bundle (tar.gz)"
 echo ""
-echo "Step 5: Creating and signing update bundle..."
+echo "Step 5: Creating update bundle..."
 cd "$PROJECT_DIR"
 # The brand mark gate (0.47.3; scripts/lib/brand-mark-gate.sh): every program
-# in the app carries this release's brand mark (or none) before the update
-# key signs the bundle. Fails the release, never warns.
+# in the app carries this release's brand mark (or none) before the tarball
+# is packaged. Fails the release, never warns.
 # shellcheck source=scripts/lib/brand-mark-gate.sh
 source "$PROJECT_DIR/scripts/lib/brand-mark-gate.sh"
 K2BM_BRAND="$(k2bm_release_brand "$VERSION")" || exit 1
@@ -2673,18 +2673,11 @@ k2_daemon_helper_verify_tarball_scenerender "target/release/bundle/macos/${K2RN_
 k2_screen_helper_verify_tarball "target/release/bundle/macos/${K2RN_APP_TARBALL}"
 k2_k5_cli_verify_tarball "target/release/bundle/macos/${K2RN_APP_TARBALL}" || exit 1
 
-# Sign the update bundle with the update key. The Tauri app updater reads
-# the signature base64-wrapped (b64), exactly as the tauri signer wrote it.
-k2u_sign u1 "target/release/bundle/macos/${K2RN_APP_TARBALL}" "$K2RN_APP_TARBALL" "$VERSION" \
-    "target/release/bundle/macos/${K2RN_APP_TARBALL}.sig" b64
-# U2 (SS5): the only signature 0.46.6+ apps accept; goes into latest.json
-# `k2_signatures` at Step 8.
-k2u_sign u2 "target/release/bundle/macos/${K2RN_APP_TARBALL}" "$K2RN_APP_TARBALL" "$VERSION" \
-    "target/release/bundle/macos/${K2RN_APP_TARBALL}.sig2" raw
-echo "  Update bundle signed (U1 + U2)."
+# S1 (sign last): U1/U2 minisign signatures are deferred to the single final
+# signing stage after VM smoke, Linux Compute, and k2_brand_mark_gate so a
+# failure in Steps 6-9a never burns <VERSION> in _k2sign.
+echo "  Update bundle created and verified (U1 + U2 signatures deferred to final signing stage)."
 k2_resume_record_artifact "$K2_BUILD_RECORD" tarball_sha256 "$PROJECT_DIR/target/release/bundle/macos/${K2RN_APP_TARBALL}"
-k2_resume_record_artifact "$K2_BUILD_RECORD" tarball_sig_sha256 "$PROJECT_DIR/target/release/bundle/macos/${K2RN_APP_TARBALL}.sig"
-k2_resume_record_artifact "$K2_BUILD_RECORD" tarball_sig2_sha256 "$PROJECT_DIR/target/release/bundle/macos/${K2RN_APP_TARBALL}.sig2"
 else
     _rt_skip 5
 fi
@@ -2835,114 +2828,14 @@ k2dry_step 7.9c "K2 Compute Linux builds: wait, fetch, verify"
 _rt_step 7.9c "K2 Compute Linux builds: wait, fetch, verify"
 k2_shadow_collect
 
-# ── Step 8: Generate latest.json ──
-k2dry_step 8 "latest.json"
-_rt_step 8 "latest.json"
+# ── Step 8.5: Collect standalone macOS daemon + stage Compute Linux files (unsigned) ──
+# S1 (sign last): collect every unsigned artifact and run all verification
+# gates (standalone daemon, k2-node notary, source archives, release notes,
+# and k2_brand_mark_gate) BEFORE a single _k2sign U1/U2 call runs.
+k2dry_step 8.5 "Standalone macOS daemon (+ compute stage)"
+_rt_step 8.5 "Standalone macOS daemon (+ compute stage)"
 echo ""
-echo "Step 8: Generating latest.json..."
-# Dual-signing is fail closed both ways: without the U1 (bridge) signature
-# every install on 0.46.5 or older is stranded, so a missing or bad one is
-# fatal here, never an empty "signature" field.
-SIG_FILE="target/release/bundle/macos/${K2RN_APP_TARBALL}.sig"
-[ -s "$SIG_FILE" ] || { echo "FATAL: $SIG_FILE missing or empty (Step 5 signs the bundle with U1)" >&2; exit 1; }
-k2u_verify_u1 "target/release/bundle/macos/${K2RN_APP_TARBALL}" "$SIG_FILE" "$K2RN_APP_TARBALL" \
-    || { echo "FATAL: the bundle's U1 signature does not verify; installs on 0.46.5 or older could not update" >&2; exit 1; }
-SIG_CONTENT=$(cat "$SIG_FILE")
-
-# U2 (SS4/SS5): `k2_signatures` = {"<U2 key id>": "<base64 of the minisig>"},
-# the only signature 0.46.6+ apps read. Checked here the way they check it.
-APP_SIG2_FILE="target/release/bundle/macos/${K2RN_APP_TARBALL}.sig2"
-[ -f "$APP_SIG2_FILE" ] || { echo "FATAL: $APP_SIG2_FILE missing (Step 5 signs the bundle with U2)" >&2; exit 1; }
-k2u_verify_u2 "target/release/bundle/macos/${K2RN_APP_TARBALL}" "$APP_SIG2_FILE" "$K2RN_APP_TARBALL" "$VERSION" \
-    || { echo "FATAL: the bundle's U2 signature does not verify; no 0.46.6+ app could update" >&2; exit 1; }
-U2_KEY_ID="$(k2u_slot_key_id u2)"
-APP_SIG2_B64="$(k2u_b64 "$APP_SIG2_FILE")"
-
-# The Intel app's update bundle (Step 7.2): the same two signatures, the
-# same checks, its own entry (darwin-x86_64) beside darwin-aarch64.
-X64_PLATFORM=""
-if [ "${K2RN_MAC_X64:-0}" = 1 ]; then
-    X64_DIR="$(k2_intel_out)/bundle/macos"
-    X64_SIG_FILE="$X64_DIR/${K2RN_APP_TARBALL_X64}.sig"
-    [ -s "$X64_SIG_FILE" ] || { echo "FATAL: $X64_SIG_FILE missing or empty (Step 7.2 signs the Intel bundle with U1)" >&2; exit 1; }
-    k2u_verify_u1 "$X64_DIR/${K2RN_APP_TARBALL_X64}" "$X64_SIG_FILE" "$K2RN_APP_TARBALL_X64" \
-        || { echo "FATAL: the Intel bundle's U1 signature does not verify" >&2; exit 1; }
-    [ -f "$X64_DIR/${K2RN_APP_TARBALL_X64}.sig2" ] || { echo "FATAL: $X64_DIR/${K2RN_APP_TARBALL_X64}.sig2 missing (Step 7.2 signs the Intel bundle with U2)" >&2; exit 1; }
-    k2u_verify_u2 "$X64_DIR/${K2RN_APP_TARBALL_X64}" "$X64_DIR/${K2RN_APP_TARBALL_X64}.sig2" "$K2RN_APP_TARBALL_X64" "$VERSION" \
-        || { echo "FATAL: the Intel bundle's U2 signature does not verify; no Intel install could update" >&2; exit 1; }
-    X64_PLATFORM=",
-    \"darwin-x86_64\": {
-      \"signature\": \"$(cat "$X64_SIG_FILE")\",
-      \"url\": \"https://github.com/${RELEASE_REPO}/releases/download/${TAG}/${K2RN_APP_TARBALL_X64}\",
-      \"k2_signatures\": { \"${U2_KEY_ID}\": \"$(k2u_b64 "$X64_DIR/${K2RN_APP_TARBALL_X64}.sig2")\" }
-    }"
-fi
-
-PUB_DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-# App updater manifest. Initially macOS only — Windows `windows-x86_64` is
-# merged in Step 9.5 after NSIS build + minisign (see windows-nsis-build /
-# patch). Publishing darwin-only is fine for Mac; Windows "Check for
-# updates" fails with "None of the fallback platforms windows-x86_64 were
-# found" until that merge (0.40.95 incident).
-# A dry run writes it to its run dir (never uploaded).
-# Named for the brand's update feed (latest.json for K2): the asset is the file's name.
-LATEST_JSON="/tmp/${K2RN_APP_MANIFEST}"
-if k2dry_on; then LATEST_JSON="$K2_RELEASE_DRY_RUN_DIR/${K2RN_APP_MANIFEST}"; fi
-cat > "$LATEST_JSON" <<MANIFEST
-{
-  "version": "${VERSION}",
-  "notes": "${K2RN_PRODUCT} ${TAG}",
-  "pub_date": "${PUB_DATE}",
-  "platforms": {
-    "darwin-aarch64": {
-      "signature": "${SIG_CONTENT}",
-      "url": "https://github.com/${RELEASE_REPO}/releases/download/${TAG}/${K2RN_APP_TARBALL}",
-      "k2_signatures": { "${U2_KEY_ID}": "${APP_SIG2_B64}" }
-    }${X64_PLATFORM}
-  }
-}
-MANIFEST
-echo "  latest.json generated (darwin-aarch64$([ "${K2RN_MAC_X64:-0}" = 1 ] && echo ", darwin-x86_64"); windows-x86_64 added after NSIS if present)."
-
-# ── Step 8.5: Standalone per-OS daemon binary + signature + manifest ──
-k2dry_step 8.5 "Standalone macOS daemon + daemon-latest.json (+ compute stage)"
-_rt_step 8.5 "Standalone macOS daemon + daemon-latest.json (+ compute stage)"
-#
-# Remote-update P1: publish a STANDALONE k2-daemon binary (no .app
-# wrapper) so headless servers and the daemon self-update path (P3) can
-# fetch + verify + install the daemon on its own.
-#
-# This step produces the NATIVE macos-aarch64 standalone daemon, signs it
-# with the SAME minisign key the Tauri updater uses (so P3 verifies it
-# against `plugins.updater.pubkey` in tauri.conf.json), computes sha256,
-# and emits `daemon-latest.json` (schema below).
-#
-# Linux binaries are NOT cross-built here — clang/ggml cross-compilation on
-# macOS is the wrong tool. `.github/workflows/daemon-binaries.yml` builds
-# the linux-x86_64 / linux-aarch64 daemons UNSIGNED after the tag, and
-# Step 10.5 (scripts/sign-daemon.sh) signs them here and merges them into
-# daemon-latest.json. Until then the manifest is macos-only (P2/P3 treat a
-# missing artifact key as "no build for that platform yet"). A
-# `--features airgap` daemon is custom/enterprise only (no GitHub update
-# ping) and is never a GitHub Release asset.
-#
-# daemon-latest.json schema (P2/P3 consume this):
-#   {
-#     "version":  "<x.y.z>",
-#     "pub_date": "<iso8601 UTC>",
-#     "artifacts": {
-#       "<platform-key>": {
-#         "url":    "https://github.com/.../releases/download/v<ver>/<asset>",
-#         "sig":    "<URL to the .sig asset>",   (U1, for installs < 0.46.6)
-#         "sha256": "<hex>",
-#         "sig2":   "<URL to the .sig2 asset>"   (U2; 0.46.6+ read only this)
-#       }, ...
-#     },
-#     "notes": "<this version's WHATS_NEW.md section, markdown>"   (0.46.3)
-#   }
-# platform-key ∈ { macos-aarch64, linux-x86_64, linux-aarch64 }.
-echo ""
-echo "Step 8.5: Building + signing standalone daemon + daemon-latest.json..."
+echo "Step 8.5: Collecting standalone macOS daemon (+ compute stage)..."
 
 DIST_DIR="$PROJECT_DIR/target/release/daemon-dist"
 mkdir -p "$DIST_DIR"
@@ -2950,14 +2843,7 @@ mkdir -p "$DIST_DIR"
 # The native standalone daemon: the Step 2 daemon rebuilt with the k2-ptyd
 # that Step 3 signed inside K2.app embedded (prd-k2-ptyd-v1 P84, as the
 # Linux daemons do), because the standalone install and the daemon
-# self-update fetch only `k2-daemon`. The app's own nested daemon was
-# already copied and signed and is NOT changed by this rebuild.
-# It is not a relink: build.rs reruns on the embed, the whole k2-daemon
-# crate recompiles and fat LTO re-optimizes the program (15–18 min on
-# z3mbpZ). Since 0.46.13 it builds in the background from Step 3.6, during
-# the notarization waits; here it is collected and checked against the
-# shipped app. A resumed run (K2_RELEASE_RESUME, no Step 3.6) or
-# K2_STANDALONE_DAEMON_EARLY=0 builds it here in the foreground.
+# self-update fetch only `k2-daemon`.
 MAC_ASSET="k2-daemon-macos-aarch64"
 _rt_start 8.5:standalone-daemon "Standalone daemon: collect the background build (or build it here)"
 if [ -n "$K2_STANDALONE_PID" ] || [ -n "$K2_STANDALONE_RC" ]; then
@@ -2966,108 +2852,21 @@ else
 k2_build_standalone_macos_daemon "$PROJECT_DIR/target/release/bundle/macos/${K2RN_APP}" "$DIST_DIR/$MAC_ASSET" "$PROJECT_DIR"
 fi
 _rt_end 8.5:standalone-daemon
-
-# Sign with the update key. The daemon self-updater and plain minisign
-# read the RAW minisig text (Shape B e2e finding, 2026-07-06; the app
-# bundle's .sig stays base64-wrapped for the Tauri updater).
-k2u_sign u1 "$DIST_DIR/$MAC_ASSET" "$MAC_ASSET" "$VERSION" "$DIST_DIR/$MAC_ASSET.sig" raw
-# U2 (SS5): `.sig2`, the only signature 0.46.6+ daemons and installers accept.
-k2u_sign u2 "$DIST_DIR/$MAC_ASSET" "$MAC_ASSET" "$VERSION" "$DIST_DIR/$MAC_ASSET.sig2" raw
 MAC_SHA256=$(shasum -a 256 "$DIST_DIR/$MAC_ASSET" | awk '{print $1}')
-echo "  macos-aarch64 daemon built, signed, hashed."
 
-DL_BASE="https://github.com/${RELEASE_REPO}/releases/download/${TAG}"
-
-# Compute mode: the verified x86 files (Step 7.9c) join the release here.
-# The x86 daemon is signed at Step 10.5 by sign-daemon.sh --from-dir, which
-# checks it against the compute verdicts first (SS1: no provenance, no
-# signature).
+# Compute mode: the verified x86/aarch64 files (Step 7.9c) join the release here.
 k2_compute_stage
 
-# Build the artifacts object incrementally. macos-aarch64 is always present.
-ARTIFACTS_JSON=$(cat <<JSON
-    "macos-aarch64": {
-      "url": "${DL_BASE}/${MAC_ASSET}",
-      "sig": "${DL_BASE}/${MAC_ASSET}.sig",
-      "sha256": "${MAC_SHA256}",
-      "sig2": "${DL_BASE}/${MAC_ASSET}.sig2"
-    }
-JSON
-)
-# The Intel Mac's standalone daemon (Step 7.2 built it): the same two
-# signatures, its own entry, macos-x86_64.
 MAC_X64_ASSET="k2-daemon-macos-x86_64"
+MAC_X64_SHA256=""
 if [ "${K2RN_MAC_X64:-0}" = 1 ]; then
     [ -s "$DIST_DIR/$MAC_X64_ASSET" ] || { echo "FATAL: $DIST_DIR/$MAC_X64_ASSET missing (Step 7.2 builds it)" >&2; exit 1; }
-    k2u_sign u1 "$DIST_DIR/$MAC_X64_ASSET" "$MAC_X64_ASSET" "$VERSION" "$DIST_DIR/$MAC_X64_ASSET.sig" raw
-    k2u_sign u2 "$DIST_DIR/$MAC_X64_ASSET" "$MAC_X64_ASSET" "$VERSION" "$DIST_DIR/$MAC_X64_ASSET.sig2" raw
     MAC_X64_SHA256=$(shasum -a 256 "$DIST_DIR/$MAC_X64_ASSET" | awk '{print $1}')
-    ARTIFACTS_JSON="${ARTIFACTS_JSON},
-    \"macos-x86_64\": {
-      \"url\": \"${DL_BASE}/${MAC_X64_ASSET}\",
-      \"sig\": \"${DL_BASE}/${MAC_X64_ASSET}.sig\",
-      \"sha256\": \"${MAC_X64_SHA256}\",
-      \"sig2\": \"${DL_BASE}/${MAC_X64_ASSET}.sig2\"
-    }"
-    echo "  macos-x86_64 daemon signed, hashed."
-fi
-
-# The Linux entries are added at Step 10.5, by sign-daemon.sh after it has
-# signed them (SS1); a Linux daemon staged in $DIST_DIR is not merged here.
-
-# 0.46.3: the manifest also carries `notes` (this version's WHATS_NEW.md
-# section), so a phone or remote host can show what's new before it
-# updates. scripts/daemon-manifest.sh, dry-tested by
-# tests/packaging/daemon-manifest.sh.
-# shellcheck source=daemon-manifest.sh
-source "$PROJECT_DIR/scripts/daemon-manifest.sh"
-k2_daemon_manifest "${VERSION}" "${PUB_DATE}" "${ARTIFACTS_JSON}" "$PROJECT_DIR/WHATS_NEW.md" \
-    > "$DIST_DIR/daemon-latest.json"
-grep -q '"notes"' "$DIST_DIR/daemon-latest.json" \
-    || { echo "ERROR: daemon-latest.json has no notes (WHATS_NEW.md '## ${VERSION}' section?)" >&2; exit 1; }
-echo "  daemon-latest.json generated at $DIST_DIR/daemon-latest.json (with notes)"
-if k2dry_on; then cp "$DIST_DIR/daemon-latest.json" "$K2_RELEASE_DRY_RUN_DIR/daemon-latest.json"; fi
-
-# ── Step 8.6: the successor block (only with K2_SUCCESSOR_JSON) ──
-# The update keys sign only the payloads, not the manifests around them, so
-# the block gets its own U2 signature over its canonical bytes
-# (file:k2-successor.json, version:<this release>), checked here the way
-# installs check it, then goes into both manifests. Steps 9.5 and 10.5
-# rewrite the manifests and keep it.
-if [ -n "${K2_SUCCESSOR_JSON:-}" ]; then
-    echo ""
-    echo "Step 8.6: Signing the successor block into both manifests..."
-    python3 -I "$PROJECT_DIR/scripts/successor-block.py" canonical "$K2_SUCCESSOR_JSON" > "$DIST_DIR/k2-successor.json" \
-        || { echo "FATAL: the successor block was refused (above)" >&2; exit 1; }
-    k2u_sign u2 "$DIST_DIR/k2-successor.json" k2-successor.json "$VERSION" "$DIST_DIR/k2-successor.json.sig2" raw \
-        || { echo "FATAL: the successor block could not be signed (above)" >&2; exit 1; }
-    k2u_bridge_sig_check "$DIST_DIR/k2-successor.json.sig2" "the successor block" \
-        || { echo "FATAL: the successor block's signature is not one K2 0.46.20 trusts: successor signing runs on z3mbpZ (above)" >&2; exit 1; }
-    for _m in "$LATEST_JSON" "$DIST_DIR/daemon-latest.json"; do
-        python3 -I "$PROJECT_DIR/scripts/successor-block.py" embed "$_m" "$K2_SUCCESSOR_JSON" "$U2_KEY_ID" \
-            "$DIST_DIR/k2-successor.json.sig2" \
-            || { echo "FATAL: could not add the successor block to $_m" >&2; exit 1; }
-    done
-    echo "  successor block signed (U2 $U2_KEY_ID) and added to latest.json and daemon-latest.json."
 fi
 
 # ── Step 8.55: Standalone k2-node for macOS (prd-k2-node-admin-v1 §8.2) ──
 k2dry_step 8.55 "Standalone macOS k2-node (notarization collected)"
 _rt_step 8.55 "Standalone macOS k2-node (notarization collected)"
-# A Mac compute node runs /Library/Application Support/K2/node/k2-node,
-# outside K2.app, and self-updates from the release asset
-# k2-node-macos-aarch64 (the bare Mach-O; the controller downloads it,
-# checks it and sends the bytes to the node). It is the SAME binary that
-# Step 3 codesigned inside K2.app (Developer ID + hardened runtime, the
-# Team ID the node's executor requires). Step 4 already notarized it as
-# part of the app; it is ALSO submitted on its own (a zip holding the
-# bare binary; a bare Mach-O can't be stapled, so Gatekeeper finds the
-# ticket online by cdhash): at Step 4 beside the app since 0.46.13, and
-# collected here (must end Accepted); a resumed run submits it here and
-# waits, as before. The minisign .sig is added at Step 10.5 by
-# sign-k2-node.sh with the root-helper key. Escape for a resumed or
-# offline run: K2_SKIP_NODE_NOTARIZE=1 (the app's notarization still
-# covers the same cdhash).
 echo ""
 echo "Step 8.55: Standalone macOS k2-node asset..."
 NODE_MAC_ASSET="k2-node-macos-aarch64"
@@ -3079,15 +2878,11 @@ codesign --verify --strict \
     -R '=anchor apple generic and certificate leaf[subject.OU] = "36B8R93HXV"' \
     "$DIST_DIR/$NODE_MAC_ASSET" \
     || { echo "  FATAL: $NODE_MAC_ASSET is not signed with K2's Developer ID" >&2; exit 1; }
-# Same byte checks sign-k2-node.sh runs at Step 10.5 (marker = this
-# release, not a test-keys build), so a bad build stops here, not after
-# the tag is out.
 bash "$PROJECT_DIR/scripts/sign-k2-node.sh" --check "$DIST_DIR/$NODE_MAC_ASSET" macos aarch64 "$VERSION" >/dev/null
 _rt_start 8.55:node-notarize "Apple notarization of k2-node (wait for the Step 4 submission, or submit + wait)"
 if [ "${K2_SKIP_NODE_NOTARIZE:-0}" = "1" ]; then
     echo "  WARNING: K2_SKIP_NODE_NOTARIZE=1 — standalone k2-node not submitted on its own (the app's ticket covers it)." >&2
 elif [ -n "${NODE_NOTARY_ID:-}" ]; then
-    # Submitted at Step 4 (0.46.13): the bytes it notarized must be these.
     cmp -s "$NODE_NOTARY_COPY" "$DIST_DIR/$NODE_MAC_ASSET" \
         || { echo "  FATAL: the k2-node submitted at Step 4 is not the k2-node staged here" >&2; exit 1; }
     k2_notary_wait_accepted "$NODE_NOTARY_ID" "k2-node" || exit 1
@@ -3105,9 +2900,6 @@ fi
 _rt_end 8.55:node-notarize
 ( cd "$DIST_DIR" && shasum -a 256 "$NODE_MAC_ASSET" > "$NODE_MAC_ASSET.sha256" )
 echo "  $NODE_MAC_ASSET staged (+ .sha256); minisign .sig comes at Step 10.5."
-# The Intel Mac's k2-node (an Intel compute node updates from it): the one
-# Step 7.2 signed inside the Intel app, the same checks, notarized on its
-# own (submit + wait).
 NODE_MAC_X64_ASSET="k2-node-macos-x86_64"
 if [ "${K2RN_MAC_X64:-0}" = 1 ]; then
     cp "$PROJECT_DIR/$(k2_intel_app)/Contents/MacOS/k2-node" "$DIST_DIR/$NODE_MAC_X64_ASSET"
@@ -3140,13 +2932,6 @@ fi
 # ── Step 8.6: Publish hosted-web SPA to Cloudflare R2 ──
 k2dry_step 8.6 "Web SPA bundle to R2 (--dry-run)"
 _rt_step 8.6 "Web SPA bundle to R2"
-#
-# Additive, versioned layout: app/<ver>/index.html + content-hashed assets.
-# Separate artifact from the DMG — desktop release must not die on R2 TLS
-# warmup (brand-new endpoint) or missing laptop creds. Fail only when
-# K2_REQUIRE_WEB_PUBLISH=1. See scripts/publish-web-bundles.sh header.
-# A maintenance release (release lines) never publishes: the bucket's
-# loader and app/current.json serve the newest line's web client.
 echo ""
 if k2rl_skip_web; then
     if k2rl_maintenance; then
@@ -3164,7 +2949,6 @@ if [ "${K2_WEB_BUNDLE_PRUNE:-0}" = "1" ]; then
     WEB_PUBLISH_ARGS+=(--prune)
 fi
 if k2dry_on; then
-    # The script's own dry run: it prints each upload, writes nothing.
     k2dry_would "bash scripts/publish-web-bundles.sh ${WEB_PUBLISH_ARGS[*]} (uploads app/${VERSION}/, the loader and app/current.json to R2); its --dry-run below lists them"
     WEB_PUBLISH_ARGS+=(--dry-run)
 fi
@@ -3185,219 +2969,23 @@ else
 fi
 fi
 
-# ── Step 8.65: K5 web bundle + its signed manifest (K2_WEB_MANIFEST_K5=1) ──
+# ── Step 8.65: K5 web bundle (unsigned build; signed in Step 8 after brand-mark gate) ──
 if [ "${K2_WEB_MANIFEST_K5:-0}" = 1 ]; then
-k2dry_step 8.65 "K5 web bundle + signed manifest (placeholder signature)"
-_rt_step 8.65 "K5 web bundle + signed manifest"
-# The relays (k2-connect PR #86) serve the K5 web client from a tree listed
-# in a manifest signed with our update keys. scripts/lib/web-manifest.sh
-# builds the tree and the manifest; the signer checks the manifest (schema,
-# brand, release = this version, paths, hashes, sizes, a serial above the
-# last) and signs those exact bytes with U2, in this run's session.
+k2dry_step 8.65 "K5 web bundle (build)"
+_rt_step 8.65 "K5 web bundle (build)"
 echo ""
-echo "Step 8.65: K5 web bundle and its signed manifest..."
+echo "Step 8.65: Building K5 web bundle and manifest..."
 # shellcheck source=scripts/lib/web-manifest.sh
 source "$PROJECT_DIR/scripts/lib/web-manifest.sh"
 K2WM_OUT="$PROJECT_DIR/out/web-bundles/k5"
 k2wm_build k5 "$VERSION" "$K2WM_OUT" || exit 1
-k2u_sign u2 "$K2WM_OUT/manifest.json" web-bundle-manifest-k5.json "$VERSION" \
-    "$K2WM_OUT/manifest.json.sig2" raw || exit 1
-echo "  K5 web bundle: $K2WM_OUT/tree, manifest.json + manifest.json.sig2 (not uploaded; signed as web-bundle-manifest-k5.json, trusted comment file:manifest.json)."
 fi
 
-# ── Step 9: Create GitHub Release ──
-k2dry_step 9a "Release assets and notes"
-_rt_step 9a "Release assets and notes"
-echo ""
-echo "Step 9: Creating GitHub release ${TAG}..."
-ASSETS=(
-    "target/release/bundle/dmg/${K2RN_DMG}"
-    "target/release/bundle/macos/${K2RN_APP_TARBALL}"
-)
-[ -f "$SIG_FILE" ] && ASSETS+=("$SIG_FILE")
-ASSETS+=("$LATEST_JSON")
-# Brand k5: the disk image's own U2 signature (file:<its name>,
-# version:<this release>), what K2 0.46.20 checks before it mounts the
-# image from the successor note (scripts/k2-successor.sh make reads it).
-# k2sign mounts the image and checks the app inside before it signs.
-if [ -n "$K5_DMG_ASSET" ]; then
-    _k5_dmgs=("target/release/bundle/dmg/$K5_DMG_ASSET")
-    if [ "$K2RN_MAC_X64" = 1 ]; then _k5_dmgs+=("$(k2_intel_out)/bundle/dmg/${K2RN_DMG_X64}"); fi
-    for _k5_dmg in "${_k5_dmgs[@]}"; do
-        _k5_name="$(basename "$_k5_dmg")"
-        if k2dry_on; then
-            k2dry_would "U2-sign $_k5_dmg (k2sign mounts it and checks the app inside) and attach $_k5_name.sig2"
-            k2dry_evidence_check u2 "$_k5_dmg" "$_k5_name" "$VERSION"
-        else
-            [ -s "$_k5_dmg" ] || { echo "FATAL: $_k5_dmg is missing (the brand's disk image)" >&2; exit 1; }
-            k2u_sign u2 "$_k5_dmg" "$_k5_name" "$VERSION" "$DIST_DIR/$_k5_name.sig2" raw \
-                || { echo "FATAL: the disk image $_k5_name was not signed (above)" >&2; exit 1; }
-            # With a successor note in this release, its download must carry
-            # a key K2 0.46.20 trusts (the bridge set: U2, U3).
-            if [ -n "${K2_SUCCESSOR_JSON:-}" ]; then
-                k2u_bridge_sig_check "$DIST_DIR/$_k5_name.sig2" "the disk image $_k5_name (the successor note's download)" \
-                    || { echo "FATAL: $_k5_name.sig2 is not one K2 0.46.20 trusts: successor signing runs on z3mbpZ (above)" >&2; exit 1; }
-            fi
-            ASSETS+=("$DIST_DIR/$_k5_name.sig2")
-            echo "  Asset: $_k5_name.sig2 (U2, the successor note's macOS download)"
-        fi
-    done
-fi
-
-# Standalone daemon assets (remote-update P1): the native macos-aarch64
-# binary + its .sig, plus the daemon manifest. The Linux daemons come from
-# daemon-binaries.yml (unsigned) and get their .sig at Step 10.5.
-ASSETS+=(
-    "$DIST_DIR/${MAC_ASSET}"
-    "$DIST_DIR/${MAC_ASSET}.sig"
-    "$DIST_DIR/${MAC_ASSET}.sig2"
-    "$DIST_DIR/daemon-latest.json"
-)
-# Brand k5: its own copy of the root helper's installer, which fetches the
-# helper from dl.k5.dev first and from this GitHub release only when
-# dl.k5.dev gives no answer (scripts/brand/root-helper-copy.sh; the minisign
-# and sha256 checks are the script's own). daemon-binaries.yml uploads the
-# same bytes for a K5 tag, and Step 10.8 (k5-feed.sh) puts it on dl.k5.dev
-# and refuses any other copy. Brand k2's stays daemon-binaries.yml's upload
-# of the committed scripts/install-root-helper.sh, unchanged.
-if [ "$RELEASE_BRAND_ID" = k5 ]; then
-    bash "$PROJECT_DIR/scripts/brand/root-helper-copy.sh" "$DIST_DIR/install-root-helper.sh" \
-        || { echo "FATAL: brand k5's install-root-helper.sh could not be made (above)" >&2; exit 1; }
-    ASSETS+=("$DIST_DIR/install-root-helper.sh")
-    # ...and the one-train wrapper around it, install-mail-helper.sh, with the
-    # same rule (scripts/brand/mail-helper-copy.sh; 0.47.0's still fetched the
-    # installer from GitHub). daemon-binaries.yml uploads the same bytes.
-    bash "$PROJECT_DIR/scripts/brand/mail-helper-copy.sh" "$DIST_DIR/install-mail-helper.sh" \
-        || { echo "FATAL: brand k5's install-mail-helper.sh could not be made (above)" >&2; exit 1; }
-    ASSETS+=("$DIST_DIR/install-mail-helper.sh")
-fi
-# Compute mode: every staged file (node, root helper and engine with their
-# .sha256, x86_64 and, unless it fell back, aarch64; deb/rpm/AppImage,
-# SHA256SUMS-linux-x86_64.txt) but the daemons and k5-cli (the update key
-# signs them): sign-daemon.sh uploads each at Step 10.5, after it has
-# checked and signed it. The root-helper-key .sig files come at Step 10.5 as
-# for GitHub's uploads; the Arch package's SUMS line is merged in by
-# arch-package.yml after the tag.
-if [ "$K2_LINUX_BUILDS" = "compute" ]; then
-    while IFS= read -r f; do
-        case "$f" in
-            ""|*/*|k2-daemon-linux-x86_64|k2-daemon-linux-x86_64.sha256|k2-daemon-linux-aarch64|k2-daemon-linux-aarch64.sha256) continue ;;
-            k5-cli-linux-x86_64|k5-cli-linux-x86_64.sha256|k5-cli-linux-aarch64|k5-cli-linux-aarch64.sha256) continue ;;
-        esac
-        [ -s "$DIST_DIR/$f" ] || { echo "ERROR: staged compute file $f is missing" >&2; exit 1; }
-        ASSETS+=("$DIST_DIR/$f")
-    done < "$DIST_DIR/.compute-staged"
-    echo "  Assets include the K2 Compute x86 set ($(grep -c . "$DIST_DIR/.compute-staged") files; the daemon and k5-cli go up at Step 10.5)."
-fi
-# Standalone macOS k2-node (Step 8.55): bare binary + .sha256. Its .sig
-# (root-helper key) is uploaded at Step 10.5.
-ASSETS+=(
-    "$DIST_DIR/${NODE_MAC_ASSET}"
-    "$DIST_DIR/${NODE_MAC_ASSET}.sha256"
-)
-# The Intel Mac's app (Step 7.2): its DMG, update bundle (+ U1 .sig; U2 is
-# in latest.json), daemon (+ .sig, .sig2) and k2-node (+ .sha256).
-if [ "${K2RN_MAC_X64:-0}" = 1 ]; then
-    ASSETS+=("$(k2_intel_out)/bundle/dmg/${K2RN_DMG_X64}")
-    if [ -n "$K2RN_APP_TARBALL_X64" ]; then
-        ASSETS+=("$(k2_intel_out)/bundle/macos/${K2RN_APP_TARBALL_X64}" "$(k2_intel_out)/bundle/macos/${K2RN_APP_TARBALL_X64}.sig")
-    fi
-    ASSETS+=(
-        "$DIST_DIR/${MAC_X64_ASSET}"
-        "$DIST_DIR/${MAC_X64_ASSET}.sig"
-        "$DIST_DIR/${MAC_X64_ASSET}.sig2"
-        "$DIST_DIR/${NODE_MAC_X64_ASSET}"
-        "$DIST_DIR/${NODE_MAC_X64_ASSET}.sha256"
-    )
-fi
-
-# Arch/Omarchy pacman package. The k2-arch runner builds this after the
-# tag and uploads it (arch-package.yml). If a file is already in DIST_DIR,
-# attach it here. A missing file does not stop the release. No .sig.
-# Its SHA256SUMS-linux-x86_64.txt line comes from arch-package.yml's `sums`
-# job either way (a hand-attached file here gets none); Step 10.6 checks it.
-# The brand's Arch package (k2-<v>-… for brand k2, as always; k5-<v>-… for
-# K5): scripts/lib/linux-names.sh.
-# shellcheck source=scripts/lib/linux-names.sh
-source "$PROJECT_DIR/scripts/lib/linux-names.sh"
-k2ln_load "$VERSION" || exit 1
-ARCH_PKG_NAME="$K2LN_ARCH"
-if [ "$K2RN_LINUX_DEFERRED" = 1 ]; then
-    echo "  ⚠ No Arch package: ${VERSION}'s Linux builds are deferred (scripts/release-exceptions.tsv); arch-package.yml exits at its gate."
-elif [ -s "$DIST_DIR/$ARCH_PKG_NAME" ]; then
-    ASSETS+=("$DIST_DIR/$ARCH_PKG_NAME")
-    echo "  Asset: ${ARCH_PKG_NAME}"
-else
-    echo "  WARNING: ${ARCH_PKG_NAME} not in ${DIST_DIR}." >&2
-    echo "  WARNING: arch-package.yml on the k2-arch runner uploads it after the tag." >&2
-fi
-
-# Source archives (release sign-off area): earlier
-# releases included libgit2, so every release attaches its source: an archive
-# of libgit2's v1.8.1 tag (commit and tar sha256 pinned) and the libgit2-sys
-# .crate (sha256 pinned), both in scripts/lib/release-source-archives.sh. A
-# failure stops the release before the tag is pushed.
-# shellcheck source=scripts/lib/release-source-archives.sh
-source "$PROJECT_DIR/scripts/lib/release-source-archives.sh"
-if k2dry_on; then
-    k2dry_would "fetch $K2_LIBGIT2_TAG from $K2_LIBGIT2_REPO, check commit $K2_LIBGIT2_COMMIT, git archive it as $K2_LIBGIT2_ASSET (tar sha256 pinned) and attach it to $TAG"
-    for _sa in "${K2_SOURCE_ARCHIVES[@]}"; do
-        k2dry_would "download ${_sa%%|*} ($(cut -d'|' -f2 <<<"$_sa")), check its pinned sha256 and attach it to $TAG"
-    done
-else
-    _sa_list="$(k2_fetch_source_archives "$DIST_DIR/source-archives")" \
-        || { echo "ERROR: the source archives (above) did not download or did not match their pins" >&2; exit 1; }
-    while IFS= read -r _sa; do
-        ASSETS+=("$_sa")
-        echo "  Asset: ${_sa%%#*} (source archive, sha256 checked)"
-    done <<<"$_sa_list"
-fi
-
-if [ -n "$NOTES_FILE" ] && [ -f "$NOTES_FILE" ]; then
-    NOTES_SRC="$NOTES_FILE"
-else
-    # No explicit notes file → auto-extract this version's WHATS_NEW.md
-    # section (the same `## <version>` block Step 1.5 already verified
-    # exists) and use it as the GitHub release body. The public
-    # "What's New" site mirrors the GH release body, so leaving a
-    # placeholder here silently empties the site — this makes the notes
-    # impossible to forget.
-    NOTES_SRC="$(mktemp -t k2-relnotes)"
-    awk -v ver="$VERSION" '
-        $0 ~ "^## " ver " " { inblock = 1; print; next }
-        inblock && /^## / { exit }
-        inblock { print }
-    ' WHATS_NEW.md > "$NOTES_SRC"
-    echo "  Using WHATS_NEW.md '## ${VERSION}' section as the release body."
-fi
-# The Intel Mac app deferred (scripts/release-exceptions.tsv): the release
-# body says so in exactly one sentence, and nothing else about platforms,
-# servers or later releases (Kessel Steward 12-09). A notes file given on
-# the command line is copied, never edited. With Windows on in the same
-# release (K2_SKIP_WINDOWS_NSIS=0), the sentence names the Mac only, so it
-# never reads as "Macs only" beside a Windows installer.
-K2_APPLE_SILICON_LINE="This release is for Apple silicon Macs."
-[ "${K2_SKIP_WINDOWS_NSIS:-0}" = 1 ] || K2_APPLE_SILICON_LINE="On Mac, this release is for Apple silicon only."
-if [ "$K2RN_INTEL_DEFERRED" = 1 ] && ! grep -qxF "$K2_APPLE_SILICON_LINE" "$NOTES_SRC"; then
-    _k2_notes="$(mktemp -t k2-relnotes-arm)"
-    cat "$NOTES_SRC" > "$_k2_notes"
-    printf '\n%s\n' "$K2_APPLE_SILICON_LINE" >> "$_k2_notes"
-    NOTES_SRC="$_k2_notes"
-    echo "  Release body: + \"${K2_APPLE_SILICON_LINE}\" (the Intel Mac app is deferred)."
-fi
-if k2dry_on; then
-    cp "$NOTES_SRC" "$K2_RELEASE_DRY_RUN_DIR/release-notes.md"
-    [ -s "$NOTES_SRC" ] || k2dry_fail "the release body would be empty ($NOTES_SRC): WHATS_NEW.md has no '## ${VERSION} — <title>' section"
-    echo "  [dry] what Step 9 would upload:"
-    k2dry_release_assets_check "${ASSETS[@]}" || true
-fi
-# ── Step 9a (end): the brand mark gate, before the tag and any upload ──
-# Every binary this release ships carries its brand's mark alone (0.47.3:
-# 0.47.0-0.47.2 shipped K2-marked Linux binaries in K5 releases): the Mac
-# apps with their nested helpers, the standalone macOS daemons and k2-node,
-# and every staged Linux build (the daemons and k5-cli go up at Step 10.5,
-# the rest at Step 9). The sign-* scripts check again before they sign.
-# Fails the release (nothing tagged, nothing uploaded); never warns.
+# ── Step 9a (pre-sign): brand mark gate, source archives, release notes ──
+# Every binary this release ships carries its brand's mark alone (0.47.3)
+# BEFORE a single _k2sign U1/U2 signature is minted (S1: sign last).
+k2dry_step 9a "Release gates (brand mark, source archives, notes)"
+_rt_step 9a "Release gates (brand mark, source archives, notes)"
 k2_brand_mark_gate() {
     local brand apps=() files=() f
     # shellcheck source=scripts/lib/brand-mark-gate.sh
@@ -3426,8 +3014,279 @@ k2_brand_mark_gate() {
     k2bm_release_gate "$brand" "${apps[@]}" -- "${files[@]}"
 }
 if ! k2_brand_mark_gate; then
-    echo "FATAL: the brand mark gate refused this release (above): nothing was tagged, signed for Linux or uploaded." >&2
+    echo "FATAL: the brand mark gate refused this release (above): nothing was signed, tagged or uploaded." >&2
     exit 1
+fi
+
+# Source archives (pinned sha256) verified before any _k2sign call.
+# shellcheck source=scripts/lib/release-source-archives.sh
+source "$PROJECT_DIR/scripts/lib/release-source-archives.sh"
+SOURCE_ARCHIVE_ASSETS=()
+if k2dry_on; then
+    k2dry_would "fetch $K2_LIBGIT2_TAG from $K2_LIBGIT2_REPO, check commit $K2_LIBGIT2_COMMIT, git archive it as $K2_LIBGIT2_ASSET (tar sha256 pinned) and attach it to $TAG"
+    for _sa in "${K2_SOURCE_ARCHIVES[@]}"; do
+        k2dry_would "download ${_sa%%|*} ($(cut -d'|' -f2 <<<"$_sa")), check its pinned sha256 and attach it to $TAG"
+    done
+else
+    _sa_list="$(k2_fetch_source_archives "$DIST_DIR/source-archives")" \
+        || { echo "ERROR: the source archives (above) did not download or did not match their pins" >&2; exit 1; }
+    while IFS= read -r _sa; do
+        SOURCE_ARCHIVE_ASSETS+=("$_sa")
+        echo "  Asset: ${_sa%%#*} (source archive, sha256 checked)"
+    done <<<"$_sa_list"
+fi
+
+if [ -n "$NOTES_FILE" ] && [ -f "$NOTES_FILE" ]; then
+    NOTES_SRC="$NOTES_FILE"
+else
+    NOTES_SRC="$(mktemp -t k2-relnotes)"
+    awk -v ver="$VERSION" '
+        $0 ~ "^## " ver " " { inblock = 1; print; next }
+        inblock && /^## / { exit }
+        inblock { print }
+    ' WHATS_NEW.md > "$NOTES_SRC"
+    echo "  Using WHATS_NEW.md '## ${VERSION}' section as the release body."
+fi
+K2_APPLE_SILICON_LINE="This release is for Apple silicon Macs."
+[ "${K2_SKIP_WINDOWS_NSIS:-0}" = 1 ] || K2_APPLE_SILICON_LINE="On Mac, this release is for Apple silicon only."
+if [ "$K2RN_INTEL_DEFERRED" = 1 ] && ! grep -qxF "$K2_APPLE_SILICON_LINE" "$NOTES_SRC"; then
+    _k2_notes="$(mktemp -t k2-relnotes-arm)"
+    cat "$NOTES_SRC" > "$_k2_notes"
+    printf '\n%s\n' "$K2_APPLE_SILICON_LINE" >> "$_k2_notes"
+    NOTES_SRC="$_k2_notes"
+    echo "  Release body: + \"${K2_APPLE_SILICON_LINE}\" (the Intel Mac app is deferred)."
+fi
+if k2dry_on; then
+    cp "$NOTES_SRC" "$K2_RELEASE_DRY_RUN_DIR/release-notes.md"
+    [ -s "$NOTES_SRC" ] || k2dry_fail "the release body would be empty ($NOTES_SRC): WHATS_NEW.md has no '## ${VERSION} — <title>' section"
+fi
+
+# ── Step 8: Generate latest.json (S1 final U1/U2 signing stage, right before Step 8.9) ──
+# Every build, notarization, VM smoke, Linux Compute verification, standalone
+# daemon, k2-node check, source archive, release note, and brand-mark gate has
+# passed. Mint all pre-tag _k2sign U1/U2 signatures here in one stage so no
+# earlier failure burns <VERSION> in _k2sign.
+k2dry_step 8 "Final U1/U2 signing + latest.json + daemon-latest.json"
+_rt_step 8 "Final U1/U2 signing + latest.json + daemon-latest.json"
+echo ""
+echo "Step 8: Signing verified release artifacts (U1 + U2) and generating manifests..."
+
+# 1. ARM64 update bundle (U1 b64 + U2 raw).
+k2u_sign u1 "target/release/bundle/macos/${K2RN_APP_TARBALL}" "$K2RN_APP_TARBALL" "$VERSION" \
+    "target/release/bundle/macos/${K2RN_APP_TARBALL}.sig" b64
+k2u_sign u2 "target/release/bundle/macos/${K2RN_APP_TARBALL}" "$K2RN_APP_TARBALL" "$VERSION" \
+    "target/release/bundle/macos/${K2RN_APP_TARBALL}.sig2" raw
+if [ -f "${K2_BUILD_RECORD:-}" ]; then
+    k2_resume_record_artifact "$K2_BUILD_RECORD" tarball_sig_sha256 "$PROJECT_DIR/target/release/bundle/macos/${K2RN_APP_TARBALL}.sig"
+    k2_resume_record_artifact "$K2_BUILD_RECORD" tarball_sig2_sha256 "$PROJECT_DIR/target/release/bundle/macos/${K2RN_APP_TARBALL}.sig2"
+fi
+
+SIG_FILE="target/release/bundle/macos/${K2RN_APP_TARBALL}.sig"
+[ -s "$SIG_FILE" ] || { echo "FATAL: $SIG_FILE missing or empty (Step 8 signs the bundle with U1)" >&2; exit 1; }
+k2u_verify_u1 "target/release/bundle/macos/${K2RN_APP_TARBALL}" "$SIG_FILE" "$K2RN_APP_TARBALL" \
+    || { echo "FATAL: the bundle's U1 signature does not verify; installs on 0.46.5 or older could not update" >&2; exit 1; }
+SIG_CONTENT=$(cat "$SIG_FILE")
+
+APP_SIG2_FILE="target/release/bundle/macos/${K2RN_APP_TARBALL}.sig2"
+[ -f "$APP_SIG2_FILE" ] || { echo "FATAL: $APP_SIG2_FILE missing (Step 8 signs the bundle with U2)" >&2; exit 1; }
+k2u_verify_u2 "target/release/bundle/macos/${K2RN_APP_TARBALL}" "$APP_SIG2_FILE" "$K2RN_APP_TARBALL" "$VERSION" \
+    || { echo "FATAL: the bundle's U2 signature does not verify; no 0.46.6+ app could update" >&2; exit 1; }
+U2_KEY_ID="$(k2u_slot_key_id u2)"
+APP_SIG2_B64="$(k2u_b64 "$APP_SIG2_FILE")"
+
+# 2. Intel update bundle (U1 b64 + U2 raw).
+X64_PLATFORM=""
+if [ "${K2RN_MAC_X64:-0}" = 1 ]; then
+    X64_DIR="$(k2_intel_out)/bundle/macos"
+    k2u_sign u1 "$X64_DIR/${K2RN_APP_TARBALL_X64}" "$K2RN_APP_TARBALL_X64" "$VERSION" \
+        "$X64_DIR/${K2RN_APP_TARBALL_X64}.sig" b64
+    k2u_sign u2 "$X64_DIR/${K2RN_APP_TARBALL_X64}" "$K2RN_APP_TARBALL_X64" "$VERSION" \
+        "$X64_DIR/${K2RN_APP_TARBALL_X64}.sig2" raw
+    X64_SIG_FILE="$X64_DIR/${K2RN_APP_TARBALL_X64}.sig"
+    [ -s "$X64_SIG_FILE" ] || { echo "FATAL: $X64_SIG_FILE missing or empty (Step 8 signs the Intel bundle with U1)" >&2; exit 1; }
+    k2u_verify_u1 "$X64_DIR/${K2RN_APP_TARBALL_X64}" "$X64_SIG_FILE" "$K2RN_APP_TARBALL_X64" \
+        || { echo "FATAL: the Intel bundle's U1 signature does not verify" >&2; exit 1; }
+    [ -f "$X64_DIR/${K2RN_APP_TARBALL_X64}.sig2" ] || { echo "FATAL: $X64_DIR/${K2RN_APP_TARBALL_X64}.sig2 missing (Step 8 signs the Intel bundle with U2)" >&2; exit 1; }
+    k2u_verify_u2 "$X64_DIR/${K2RN_APP_TARBALL_X64}" "$X64_DIR/${K2RN_APP_TARBALL_X64}.sig2" "$K2RN_APP_TARBALL_X64" "$VERSION" \
+        || { echo "FATAL: the Intel bundle's U2 signature does not verify; no Intel install could update" >&2; exit 1; }
+    X64_PLATFORM=",
+    \"darwin-x86_64\": {
+      \"signature\": \"$(cat "$X64_SIG_FILE")\",
+      \"url\": \"https://github.com/${RELEASE_REPO}/releases/download/${TAG}/${K2RN_APP_TARBALL_X64}\",
+      \"k2_signatures\": { \"${U2_KEY_ID}\": \"$(k2u_b64 "$X64_DIR/${K2RN_APP_TARBALL_X64}.sig2")\" }
+    }"
+fi
+
+PUB_DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+LATEST_JSON="/tmp/${K2RN_APP_MANIFEST}"
+if k2dry_on; then LATEST_JSON="$K2_RELEASE_DRY_RUN_DIR/${K2RN_APP_MANIFEST}"; fi
+cat > "$LATEST_JSON" <<MANIFEST
+{
+  "version": "${VERSION}",
+  "notes": "${K2RN_PRODUCT} ${TAG}",
+  "pub_date": "${PUB_DATE}",
+  "platforms": {
+    "darwin-aarch64": {
+      "signature": "${SIG_CONTENT}",
+      "url": "https://github.com/${RELEASE_REPO}/releases/download/${TAG}/${K2RN_APP_TARBALL}",
+      "k2_signatures": { "${U2_KEY_ID}": "${APP_SIG2_B64}" }
+    }${X64_PLATFORM}
+  }
+}
+MANIFEST
+echo "  latest.json generated (darwin-aarch64$([ "${K2RN_MAC_X64:-0}" = 1 ] && echo ", darwin-x86_64"); windows-x86_64 added after NSIS if present)."
+
+# 3. Standalone macOS daemons (ARM64 + Intel, U1 raw + U2 raw) + daemon-latest.json.
+k2u_sign u1 "$DIST_DIR/$MAC_ASSET" "$MAC_ASSET" "$VERSION" "$DIST_DIR/$MAC_ASSET.sig" raw
+k2u_sign u2 "$DIST_DIR/$MAC_ASSET" "$MAC_ASSET" "$VERSION" "$DIST_DIR/$MAC_ASSET.sig2" raw
+echo "  macos-aarch64 daemon signed, hashed."
+
+DL_BASE="https://github.com/${RELEASE_REPO}/releases/download/${TAG}"
+ARTIFACTS_JSON=$(cat <<JSON
+    "macos-aarch64": {
+      "url": "${DL_BASE}/${MAC_ASSET}",
+      "sig": "${DL_BASE}/${MAC_ASSET}.sig",
+      "sha256": "${MAC_SHA256}",
+      "sig2": "${DL_BASE}/${MAC_ASSET}.sig2"
+    }
+JSON
+)
+if [ "${K2RN_MAC_X64:-0}" = 1 ]; then
+    k2u_sign u1 "$DIST_DIR/$MAC_X64_ASSET" "$MAC_X64_ASSET" "$VERSION" "$DIST_DIR/$MAC_X64_ASSET.sig" raw
+    k2u_sign u2 "$DIST_DIR/$MAC_X64_ASSET" "$MAC_X64_ASSET" "$VERSION" "$DIST_DIR/$MAC_X64_ASSET.sig2" raw
+    ARTIFACTS_JSON="${ARTIFACTS_JSON},
+    \"macos-x86_64\": {
+      \"url\": \"${DL_BASE}/${MAC_X64_ASSET}\",
+      \"sig\": \"${DL_BASE}/${MAC_X64_ASSET}.sig\",
+      \"sha256\": \"${MAC_X64_SHA256}\",
+      \"sig2\": \"${DL_BASE}/${MAC_X64_ASSET}.sig2\"
+    }"
+    echo "  macos-x86_64 daemon signed, hashed."
+fi
+
+# shellcheck source=daemon-manifest.sh
+source "$PROJECT_DIR/scripts/daemon-manifest.sh"
+k2_daemon_manifest "${VERSION}" "${PUB_DATE}" "${ARTIFACTS_JSON}" "$PROJECT_DIR/WHATS_NEW.md" \
+    > "$DIST_DIR/daemon-latest.json"
+grep -q '"notes"' "$DIST_DIR/daemon-latest.json" \
+    || { echo "ERROR: daemon-latest.json has no notes (WHATS_NEW.md '## ${VERSION}' section?)" >&2; exit 1; }
+echo "  daemon-latest.json generated at $DIST_DIR/daemon-latest.json (with notes)"
+if k2dry_on; then cp "$DIST_DIR/daemon-latest.json" "$K2_RELEASE_DRY_RUN_DIR/daemon-latest.json"; fi
+
+# ── Step 8.6: the successor block (only with K2_SUCCESSOR_JSON) ──
+if [ -n "${K2_SUCCESSOR_JSON:-}" ]; then
+    echo ""
+    echo "Step 8.6: Signing the successor block into both manifests..."
+    python3 -I "$PROJECT_DIR/scripts/successor-block.py" canonical "$K2_SUCCESSOR_JSON" > "$DIST_DIR/k2-successor.json" \
+        || { echo "FATAL: the successor block was refused (above)" >&2; exit 1; }
+    k2u_sign u2 "$DIST_DIR/k2-successor.json" k2-successor.json "$VERSION" "$DIST_DIR/k2-successor.json.sig2" raw \
+        || { echo "FATAL: the successor block could not be signed (above)" >&2; exit 1; }
+    k2u_bridge_sig_check "$DIST_DIR/k2-successor.json.sig2" "the successor block" \
+        || { echo "FATAL: the successor block's signature is not one K2 0.46.20 trusts: successor signing runs on z3mbpZ (above)" >&2; exit 1; }
+    for _m in "$LATEST_JSON" "$DIST_DIR/daemon-latest.json"; do
+        python3 -I "$PROJECT_DIR/scripts/successor-block.py" embed "$_m" "$K2_SUCCESSOR_JSON" "$U2_KEY_ID" \
+            "$DIST_DIR/k2-successor.json.sig2" \
+            || { echo "FATAL: could not add the successor block to $_m" >&2; exit 1; }
+    done
+    echo "  successor block signed (U2 $U2_KEY_ID) and added to latest.json and daemon-latest.json."
+fi
+
+# 4. K5 web manifest U2 signature (if K2_WEB_MANIFEST_K5=1).
+if [ "${K2_WEB_MANIFEST_K5:-0}" = 1 ]; then
+    k2u_sign u2 "$K2WM_OUT/manifest.json" web-bundle-manifest-k5.json "$VERSION" \
+        "$K2WM_OUT/manifest.json.sig2" raw || exit 1
+    echo "  K5 web bundle: $K2WM_OUT/tree, manifest.json + manifest.json.sig2 (not uploaded; signed as web-bundle-manifest-k5.json, trusted comment file:manifest.json)."
+fi
+
+# 5. Assemble release ASSETS and U2-sign K5 DMGs (if K5_DMG_ASSET).
+ASSETS=(
+    "target/release/bundle/dmg/${K2RN_DMG}"
+    "target/release/bundle/macos/${K2RN_APP_TARBALL}"
+)
+[ -f "$SIG_FILE" ] && ASSETS+=("$SIG_FILE")
+ASSETS+=("$LATEST_JSON")
+if [ -n "$K5_DMG_ASSET" ]; then
+    _k5_dmgs=("target/release/bundle/dmg/$K5_DMG_ASSET")
+    if [ "$K2RN_MAC_X64" = 1 ]; then _k5_dmgs+=("$(k2_intel_out)/bundle/dmg/${K2RN_DMG_X64}"); fi
+    for _k5_dmg in "${_k5_dmgs[@]}"; do
+        _k5_name="$(basename "$_k5_dmg")"
+        if k2dry_on; then
+            k2dry_would "U2-sign $_k5_dmg (k2sign mounts it and checks the app inside) and attach $_k5_name.sig2"
+            k2dry_evidence_check u2 "$_k5_dmg" "$_k5_name" "$VERSION"
+        else
+            [ -s "$_k5_dmg" ] || { echo "FATAL: $_k5_dmg is missing (the brand's disk image)" >&2; exit 1; }
+            k2u_sign u2 "$_k5_dmg" "$_k5_name" "$VERSION" "$DIST_DIR/$_k5_name.sig2" raw \
+                || { echo "FATAL: the disk image $_k5_name was not signed (above)" >&2; exit 1; }
+            if [ -n "${K2_SUCCESSOR_JSON:-}" ]; then
+                k2u_bridge_sig_check "$DIST_DIR/$_k5_name.sig2" "the disk image $_k5_name (the successor note's download)" \
+                    || { echo "FATAL: $_k5_name.sig2 is not one K2 0.46.20 trusts: successor signing runs on z3mbpZ (above)" >&2; exit 1; }
+            fi
+            ASSETS+=("$DIST_DIR/$_k5_name.sig2")
+            echo "  Asset: $_k5_name.sig2 (U2, the successor note's macOS download)"
+        fi
+    done
+fi
+ASSETS+=(
+    "$DIST_DIR/${MAC_ASSET}"
+    "$DIST_DIR/${MAC_ASSET}.sig"
+    "$DIST_DIR/${MAC_ASSET}.sig2"
+    "$DIST_DIR/daemon-latest.json"
+)
+if [ "$RELEASE_BRAND_ID" = k5 ]; then
+    bash "$PROJECT_DIR/scripts/brand/root-helper-copy.sh" "$DIST_DIR/install-root-helper.sh" \
+        || { echo "FATAL: brand k5's install-root-helper.sh could not be made (above)" >&2; exit 1; }
+    ASSETS+=("$DIST_DIR/install-root-helper.sh")
+    bash "$PROJECT_DIR/scripts/brand/mail-helper-copy.sh" "$DIST_DIR/install-mail-helper.sh" \
+        || { echo "FATAL: brand k5's install-mail-helper.sh could not be made (above)" >&2; exit 1; }
+    ASSETS+=("$DIST_DIR/install-mail-helper.sh")
+fi
+if [ "$K2_LINUX_BUILDS" = "compute" ]; then
+    while IFS= read -r f; do
+        case "$f" in
+            ""|*/*|k2-daemon-linux-x86_64|k2-daemon-linux-x86_64.sha256|k2-daemon-linux-aarch64|k2-daemon-linux-aarch64.sha256) continue ;;
+            k5-cli-linux-x86_64|k5-cli-linux-x86_64.sha256|k5-cli-linux-aarch64|k5-cli-linux-aarch64.sha256) continue ;;
+        esac
+        [ -s "$DIST_DIR/$f" ] || { echo "ERROR: staged compute file $f is missing" >&2; exit 1; }
+        ASSETS+=("$DIST_DIR/$f")
+    done < "$DIST_DIR/.compute-staged"
+    echo "  Assets include the K2 Compute x86 set ($(grep -c . "$DIST_DIR/.compute-staged") files; the daemon and k5-cli go up at Step 10.5)."
+fi
+ASSETS+=(
+    "$DIST_DIR/${NODE_MAC_ASSET}"
+    "$DIST_DIR/${NODE_MAC_ASSET}.sha256"
+)
+if [ "${K2RN_MAC_X64:-0}" = 1 ]; then
+    ASSETS+=("$(k2_intel_out)/bundle/dmg/${K2RN_DMG_X64}")
+    if [ -n "$K2RN_APP_TARBALL_X64" ]; then
+        ASSETS+=("$(k2_intel_out)/bundle/macos/${K2RN_APP_TARBALL_X64}" "$(k2_intel_out)/bundle/macos/${K2RN_APP_TARBALL_X64}.sig")
+    fi
+    ASSETS+=(
+        "$DIST_DIR/${MAC_X64_ASSET}"
+        "$DIST_DIR/${MAC_X64_ASSET}.sig"
+        "$DIST_DIR/${MAC_X64_ASSET}.sig2"
+        "$DIST_DIR/${NODE_MAC_X64_ASSET}"
+        "$DIST_DIR/${NODE_MAC_X64_ASSET}.sha256"
+    )
+fi
+# shellcheck source=scripts/lib/linux-names.sh
+source "$PROJECT_DIR/scripts/lib/linux-names.sh"
+k2ln_load "$VERSION" || exit 1
+ARCH_PKG_NAME="$K2LN_ARCH"
+if [ "$K2RN_LINUX_DEFERRED" = 1 ]; then
+    echo "  ⚠ No Arch package: ${VERSION}'s Linux builds are deferred (scripts/release-exceptions.tsv); arch-package.yml exits at its gate."
+elif [ -s "$DIST_DIR/$ARCH_PKG_NAME" ]; then
+    ASSETS+=("$DIST_DIR/$ARCH_PKG_NAME")
+    echo "  Asset: ${ARCH_PKG_NAME}"
+else
+    echo "  WARNING: ${ARCH_PKG_NAME} not in ${DIST_DIR}." >&2
+    echo "  WARNING: arch-package.yml on the k2-arch runner uploads it after the tag." >&2
+fi
+if [ "${#SOURCE_ARCHIVE_ASSETS[@]}" -gt 0 ]; then
+    ASSETS+=("${SOURCE_ARCHIVE_ASSETS[@]}")
+fi
+if k2dry_on; then
+    echo "  [dry] what Step 9 would upload:"
+    k2dry_release_assets_check "${ASSETS[@]}" || true
 fi
 
 # ── Step 8.9: Commit + push the version bump, then create + push the tag ──

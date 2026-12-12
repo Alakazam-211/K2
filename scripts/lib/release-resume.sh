@@ -246,15 +246,24 @@ if actual != recorded:
     fail(f"{app_rel} does not match the build record (missing={missing[:5]}, extra={extra[:5]}, changed={changed[:5]})")
 
 if rstep >= 6:
+    want = doc.get("tarball_sha256")
+    full = os.path.join(root, tb_rel)
+    if not want or not os.path.isfile(full):
+        fail(f"Step 5 artifact missing or unrecorded ({tb_rel})")
+    if sha256_file(full) != want:
+        fail(f"Step 5 artifact {tb_rel} does not match recorded tarball_sha256")
+    # S1 defers .sig/.sig2 signing until the final signing stage; verify them
+    # whenever a build record already carries their digests.
     for field, rel in (
-        ("tarball_sha256", tb_rel),
         ("tarball_sig_sha256", tb_rel + ".sig"),
         ("tarball_sig2_sha256", tb_rel + ".sig2"),
     ):
         want = doc.get(field)
+        if not want:
+            continue
         full = os.path.join(root, rel)
-        if not want or not os.path.isfile(full):
-            fail(f"Step 5 artifact missing or unrecorded ({rel})")
+        if not os.path.isfile(full):
+            fail(f"Step 5 artifact missing ({rel})")
         if sha256_file(full) != want:
             fail(f"Step 5 artifact {rel} does not match recorded {field}")
 

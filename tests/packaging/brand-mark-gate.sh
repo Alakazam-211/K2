@@ -282,7 +282,7 @@ echo "== release.sh: the gates before the update key signs and before the tag ==
 python3 -I - "$HERE/scripts/release.sh" <<'PY' && ok "the brand is decided in the pre-flight (before any compute job or Mac build); Step 5 checks the app (--app) before the tarball is made and signed; Step 9a checks the apps, standalone macOS daemons and k2-node, and every staged Linux binary, before Step 8.9 tags; the signer pre-flight wants the brand folder" || bad "release wiring" ""
 import sys
 s = open(sys.argv[1]).read()
-s5 = s.index('echo "Step 5: Creating and signing update bundle..."')
+s5 = s.index('echo "Step 5: Creating update bundle..."')
 g5 = s.index('k2bm_check_app "$K2BM_BRAND" "${K2RN_APP}" "target/release/bundle/macos/${K2RN_APP}"', s5)
 pre = s.index('K2BM_PREFLIGHT_BRAND="$(k2bm_release_brand "$VERSION")"')
 assert s.index("k2rn_release_check || exit 1") < pre < s.index("k2_linux_builds_preflight\n") < s5, "the brand is decided before any build"
@@ -291,6 +291,12 @@ assert g5 < s.index('COPYFILE_DISABLE=1 tar -czf "target/release/bundle/macos/${
 fn = s.index("k2_brand_mark_gate() {")
 call = s.index("if ! k2_brand_mark_gate; then")
 assert fn < call < s.index('echo "Step 8.9: Committing version bump + pushing tag ${TAG}..."')
+# S1 (sign last): every k2u_sign call in release.sh runs AFTER k2_brand_mark_gate,
+# VM smoke (Step 7.5), and Linux Compute collect (Step 7.9c).
+first_sign = s.index('k2u_sign ')
+assert s.index('vm-newuser-pair-smoke.sh') < s.index('\nk2_shadow_collect\n') < call < first_sign < s.index('echo "Step 8.9: Committing version bump + pushing tag ${TAG}..."'), (
+    "S1: all pre-tag k2u_sign calls must run after VM smoke, Linux collect, and k2_brand_mark_gate"
+)
 body = s[fn:call]
 for n in ("k2-daemon-linux-aarch64", "k5-cli-linux-x86_64", "k2-node-linux-aarch64", "k2-root-helper-linux-x86_64",
           "k2-app-engine-linux-aarch64", "${MAC_ASSET}", "${NODE_MAC_ASSET}", "${MAC_X64_ASSET}", "${NODE_MAC_X64_ASSET}", "k2_intel_app"):

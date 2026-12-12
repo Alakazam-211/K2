@@ -82,7 +82,8 @@ fn fake_claude_then(home: &crate::test_support::TempHome, rest: &str) -> (k2_cor
     std::fs::create_dir_all(&dir).expect("shim dir");
     let out = home.path().join("argv");
     std::fs::create_dir_all(&out).expect("argv dir");
-    let script = format!("#!/bin/sh\nprintf '%s\\0' \"$@\" > \"{}/argv-$$\"\n{rest}\n", out.display());
+    // `--help` is K2 asking the CLI what it takes (a sidecar's start), not a session.
+    let script = format!("#!/bin/sh\n[ \"$1\" = \"--help\" ] && exit 0\nprintf '%s\\0' \"$@\" > \"{}/argv-$$\"\n{rest}\n", out.display());
     k2_core::test_env::write_executable(&dir.join("claude"), &script);
     (k2_core::test_env::EnvVar::set("K2_TEST_AGENT_SHIM_DIR", &dir), out)
 }
@@ -477,6 +478,91 @@ async fn the_accept_used_is_the_passports_workspaces_whatever_the_folder() {
         assert_eq!(holds.as_ref(), Some(passport), "the passport of {named:?} in {cwd}");
         assert_eq!(pair_at(&argv).is_some(), holds.as_ref() == Some(&a), "the pair follows the passport ({named:?} in {cwd}): {argv:?}");
     }
+}
+
+/// Make `ws` a git repository on `main` with one commit, as `sidecar new
+/// --worktree` needs.
+fn make_repo(id: &str, path: &str) {
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .args(["-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(path)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .expect("git");
+        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    };
+    git(&["init", "-q"]);
+    git(&["config", "user.name", "Test"]);
+    git(&["config", "user.email", "test@example.com"]);
+    std::fs::write(std::path::Path::new(path).join("a.txt"), "one\n").expect("file");
+    git(&["add", "-A"]);
+    git(&["commit", "-q", "-m", "init"]);
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    conn.execute("INSERT INTO workspaces (id, project_id, name) VALUES (?1, ?2, 'main')", rusqlite::params![uuid::Uuid::new_v4().to_string(), id])
+        .expect("workspaces row");
+}
+
+/// `k2 sidecar new <name> --worktree` as the owner, through its route: the
+/// answer (`address`, `sessionId`, `paneGroupId`).
+fn new_worktree_sidecar(handle: &str, name: &str) -> serde_json::Value {
+    let body = serde_json::json!({ "workspace": handle, "name": name, "harness": "claude", "worktree": true }).to_string();
+    let r = crate::sidecar_routes::handle("/cli/sidecar/new", crate::sidecar_routes::Caller::Owner, body.as_bytes(), &std::collections::HashMap::new(), "test");
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    let v: serde_json::Value = serde_json::from_str(&r.body).expect("json");
+    assert!(v["worktree"]["dir"].is_string(), "it runs in a worktree of its own: {v}");
+    v
+}
+
+/// A sidecar K2 starts in a worktree is its workspace's own session: with
+/// the workspace's accept it carries the pair (its passport names the
+/// workspace, its folder doesn't), and it is watched: its stop at start
+/// reaches its own Thread.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_worktree_sidecar_of_an_accepted_workspace_carries_the_pair_and_is_watched() {
+    let home = crate::test_support::TempHome::new();
+    k2_core::db::init_for_tests();
+    crate::vault::ensure_test_vault();
+    let (_shim, out) = fake_claude(&home);
+    let (id, path, handle) = workspace(&home, "bpwa");
+    make_repo(&id, &path);
+    bypass_consent::accept(&id, "rosita").expect("accept");
+    let before = files(&out);
+    let made = new_worktree_sidecar(&handle, "feature");
+    let holds = crate::session_token::workspace_for_session(made["sessionId"].as_str().expect("session"));
+    let argv = argv_written(&out, &before);
+    let i = pair_at(&argv).unwrap_or_else(|| panic!("no {SETTINGS_FLAG}: {argv:?}"));
+    assert_eq!(argv[i + 1].as_bytes(), SKIP_PROMPT_SETTINGS.as_bytes(), "{argv:?}");
+    assert_eq!(holds.as_deref(), Some(id.as_str()), "its passport is the workspace's");
+    let thread = made["address"].as_str().expect("address");
+    let row = wait_for_row(thread);
+    assert_plain_row(thread, &row);
+    assert!(stop_rows(&handle).is_empty(), "told on its own Thread only");
+}
+
+/// The same sidecar of a workspace that hasn't accepted, while another one
+/// has: no pair, and no row when it stops at start.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_worktree_sidecar_of_a_workspace_without_the_accept_gets_no_pair() {
+    let home = crate::test_support::TempHome::new();
+    k2_core::db::init_for_tests();
+    crate::vault::ensure_test_vault();
+    let (_shim, out) = fake_claude(&home);
+    let (accepted, _, _) = workspace(&home, "bpwy");
+    bypass_consent::accept(&accepted, "rosita").expect("accept");
+    let (id, path, handle) = workspace(&home, "bpwn");
+    make_repo(&id, &path);
+    let before = files(&out);
+    let made = new_worktree_sidecar(&handle, "feature");
+    let argv = argv_written(&out, &before);
+    assert!(argv.iter().any(|a| a == "--dangerously-skip-permissions"), "in bypass mode: {argv:?}");
+    assert!(pair_at(&argv).is_none(), "another workspace's accept is not its own: {argv:?}");
+    wait_gone(&format!("tab-{}", made["paneGroupId"].as_str().expect("pane group")));
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(stop_rows(made["address"].as_str().expect("address")).is_empty() && stop_rows(&handle).is_empty(), "no pair, no notice");
 }
 
 /// "Ask again" while a Claude of the workspace runs: the running session

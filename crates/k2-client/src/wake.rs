@@ -92,7 +92,7 @@ pub fn service_log_dir_in(user_home: &Path) -> PathBuf {
     crate::paths::k2_home_from(None, || Some(user_home.to_path_buf()))
         .ok()
         .flatten()
-        .unwrap_or_else(|| crate::paths::k2_home_in(user_home))
+        .unwrap_or_else(|| crate::paths::home_in_use(user_home))
 }
 
 /// The Mac rule of [`service_log_dir_in`], on any OS (the takeover's Mac

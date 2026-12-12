@@ -67,7 +67,13 @@ pub fn migrate_home_dir_at(home: &Path) -> Result<HomeMigration, String> {
 /// makes or heals `~/.k2so`: that folder or link is the installed K2's.
 /// It only makes its own home when that is missing.
 pub fn migrate_home_dir_at_for(home: &Path, legacy: bool) -> Result<HomeMigration, String> {
-    let new = crate::paths::k2_home_in(home);
+    // The K2SO-era move is K2's, into ~/.k2. Any other brand only makes its
+    // own home: K5 its ~/.k5 on a computer with no K2 (a ~/.k2 made here
+    // would be taken for K2's), and nothing beside K2 before the choice.
+    let new = if legacy { crate::paths::k2_home_in(home) } else { crate::paths::home_in_use(home) };
+    if !legacy && crate::paths::writes_allowed_in(home).is_err() {
+        return Ok(HomeMigration::AlreadyDone);
+    }
     // K5's home move (the Steward's S4): while ~/.k5 is there and ~/.k2 is
     // not (K5's rename-to-link window, or a Move back between its steps),
     // never make or move a ~/.k2 here: a fresh one would strand the data
@@ -204,8 +210,11 @@ mod tests {
     fn a_brand_without_the_k2so_names_never_touches_k2so() {
         let home = tmp_home("not-legacy-fresh");
         assert_eq!(migrate_home_dir_at_for(&home, false), Ok(HomeMigration::FreshInit));
-        assert!(crate::paths::k2_home_in(&home).is_dir(), "its own home is made");
+        assert!(crate::paths::home_in_use(&home).is_dir(), "its own home is made");
         assert!(home.join(".k2so").symlink_metadata().is_err(), "no ~/.k2so link is made");
+        if cfg!(k2_bridge_receive) {
+            assert!(std::fs::symlink_metadata(crate::paths::k2_home_in(&home)).is_err(), "K5 makes no ~/.k2");
+        }
         assert_eq!(migrate_home_dir_at_for(&home, false), Ok(HomeMigration::AlreadyDone));
 
         let home = tmp_home("not-legacy-old");
@@ -216,7 +225,7 @@ mod tests {
         let m = old.symlink_metadata().expect("~/.k2so is still there");
         assert!(m.is_dir() && !m.file_type().is_symlink(), "still K2's real folder");
         assert_eq!(std::fs::read_to_string(old.join("daemon.port")).expect("read"), "1234");
-        assert!(!crate::paths::k2_home_in(&home).join("daemon.port").exists(), "nothing moved in");
+        assert!(!crate::paths::home_in_use(&home).join("daemon.port").exists(), "nothing moved in");
     }
 
     /// The K2SO-era move as brand/k2 runs it: brand k2's own run
@@ -240,8 +249,20 @@ mod tests {
     fn the_brands_own_run_follows_its_k2so_switch() {
         let home = tmp_home("own-run");
         assert_eq!(migrate_home_dir_at(&home), Ok(HomeMigration::FreshInit));
-        assert!(crate::paths::k2_home_in(&home).is_dir());
+        assert!(crate::paths::home_in_use(&home).is_dir());
         assert_eq!(home.join(".k2so").symlink_metadata().is_ok(), crate::brand::ids::K2SO_LEGACY, "a ~/.k2so link only where the brand owns the K2SO-era names");
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    /// Beside K2's home with nothing chosen, K5 makes no home at all.
+    #[cfg(all(unix, k2_bridge_receive))]
+    #[test]
+    fn beside_k2_nothing_is_made_before_the_choice() {
+        let home = tmp_home("held");
+        std::fs::create_dir_all(crate::paths::k2_home_in(&home)).unwrap();
+        std::fs::write(crate::paths::k2_home_in(&home).join("k2.db"), b"k2's").unwrap();
+        assert_eq!(migrate_home_dir_at(&home), Ok(HomeMigration::AlreadyDone));
+        assert!(std::fs::symlink_metadata(crate::paths::k5_home_in(&home)).is_err(), "no ~/.k5 yet");
         std::fs::remove_dir_all(&home).unwrap();
     }
 

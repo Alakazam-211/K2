@@ -894,6 +894,11 @@ pub(super) const ROWS: &[Route] = &[
     post("/cli/migrate/secrets/undo", Owner),
     post("/cli/migrate/secrets/unfreeze", Owner),
     both("/cli/mode", Member),
+    // `k2 msg log` / `k2 msg show` (0.47.5): a passport reads its own
+    // workspace's messages; a person below Admin is refused in the
+    // handler, the owner and Admins name a workspace.
+    get("/cli/msg/log", Member),
+    get("/cli/msg/show", Member),
     // `k2 msg verify <code>` (prd-postal-in-k2-v1 S2): the same floor and
     // rule as `msg who`, plus whether a text is the one delivered.
     get("/cli/msg/verify", Member),

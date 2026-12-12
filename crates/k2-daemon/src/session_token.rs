@@ -883,6 +883,10 @@ pub(crate) fn on_agent_allow_list(path: &str) -> bool {
         "/cli/msg/who",
         // 0.46.16 `k2 msg verify` (Postal S2): the same rule as msg who.
         "/cli/msg/verify",
+        // 0.47.5 `k2 msg log` / `k2 msg show`: the passport's own
+        // workspace's messages only (the handler never takes another).
+        "/cli/msg/log",
+        "/cli/msg/show",
         // 0.46.16 Postal (Beta): an agent reads its own address and friends,
         // asks for the switch, its address, a friend or the p5 link (cards
         // K2 puts up), and removes, blocks or rejects its own friends and

@@ -556,6 +556,10 @@ printf '#!/bin/sh\n' > "$proj/target/brand-shell/k5/k2"
 uni_k5="$proj/target/release/k5-universal/k5-cli"
 : > "$CALLS"
 (
+    # A caller with no EXIT trap of its own: bash 5's `trap -p` still prints
+    # this script's in a subshell, so the build would give that one back and
+    # it would remove $work under the checks below.
+    trap - EXIT
     set -euo pipefail
     cd "$proj"
     export PROJECT_DIR="$ROOT" PATH="$stub:$PATH" K2_BRAND_DIR=brand/k5

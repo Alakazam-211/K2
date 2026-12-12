@@ -10,14 +10,32 @@ use k2_core::terminal::ptyd::{status_line, Switch};
 // `K2_PTYD_EMBED=<path>`, else `None`.
 include!(concat!(env!("OUT_DIR"), "/ptyd_embed.rs"));
 
+/// Resolve the embedded k2-ptyd bytes and sha256: on macOS, prefer the
+/// Mach-O `__K2EMBED,__payload` section when present (failing loudly if
+/// corrupt), falling back to `PTYD_EMBED` (`include_bytes!`) when absent.
+/// On Linux and Windows, `PTYD_EMBED` is used unchanged.
+#[cfg(unix)]
+fn resolve_embedded_ptyd() -> Result<Option<(&'static [u8], &'static str)>, String> {
+    k2_embed::reader::resolve_current_or_fallback(PTYD_EMBED, k2_embed::format::EmbedKind::Ptyd)
+}
+
 /// Hand the embedded ptyd (if this build carries one) to k2-core, which
 /// writes it to the versioned path on first use. Call once at boot.
 pub fn register_embedded() {
     // k2-ptyd is Unix-only until its Windows port (0.47: ConPTY, named
     // pipe, Job Objects); a Windows build embeds none.
     #[cfg(unix)]
-    if let Some((bytes, sha)) = PTYD_EMBED {
-        k2_core::terminal::ptyd::client::set_embedded(bytes, sha);
+    match resolve_embedded_ptyd() {
+        Ok(Some((bytes, sha))) => {
+            k2_core::terminal::ptyd::client::set_embedded(bytes, sha);
+        }
+        Ok(None) => {}
+        Err(err) => {
+            k2_core::log_debug!("[ptyd] embedded __K2EMBED section invalid: {err}");
+            // Register a mismatching sentinel so ptyd placement fails loudly
+            // with `embed_hash_mismatch` instead of falling back to a sibling.
+            k2_core::terminal::ptyd::client::set_embedded(b"", "k2_embed_section_corrupt");
+        }
     }
 }
 
@@ -140,5 +158,33 @@ mod tests {
         let out = decorate_with(serde_json::json!({"version": "x"}), Switch::Off, || "on".into(), Some(3));
         assert_eq!(out["ptyd"], "on");
         assert_eq!(out["adopted"], 3);
+    }
+
+    #[test]
+    fn macho_embed_section_precedence_fallback_and_corruption_bite() {
+        use k2_embed::format::{encode_v1, sha256_hex, EmbedKind};
+        use k2_embed::reader::resolve_from_section_or_fallback;
+
+        let ptyd: &'static [u8] = Box::leak(vec![0x5Au8; 4200].into_boxed_slice());
+        let export: &'static [u8] = Box::leak(vec![0xA5u8; 4200].into_boxed_slice());
+        let section: &'static [u8] = Box::leak(encode_v1(ptyd, export).expect("encode").into_boxed_slice());
+        let fb: Option<(&'static [u8], &'static str)> = Some((b"fallback-ptyd", "0000"));
+
+        let got = resolve_from_section_or_fallback(Some(section), fb, EmbedKind::Ptyd)
+            .expect("valid section")
+            .expect("present");
+        assert_eq!(got.0, ptyd);
+        assert_eq!(got.1, sha256_hex(ptyd));
+
+        // Absent section falls back to compile-time include_bytes! value.
+        assert_eq!(resolve_from_section_or_fallback(None, fb, EmbedKind::Ptyd).expect("fallback"), fb);
+
+        // Corrupt section fails loudly and never falls back.
+        let mut corrupt_vec = section.to_vec();
+        corrupt_vec[120] ^= 0x01;
+        let corrupt: &'static [u8] = Box::leak(corrupt_vec.into_boxed_slice());
+        let err = resolve_from_section_or_fallback(Some(corrupt), fb, EmbedKind::Ptyd)
+            .expect_err("corrupt section must fail loudly");
+        assert!(err.contains("SHA-256 mismatch"), "got: {err}");
     }
 }

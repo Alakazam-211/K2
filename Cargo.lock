@@ -5871,6 +5871,7 @@ dependencies = [
  "k2-core",
  "k2-deckrender",
  "k2-deskd-proto",
+ "k2-embed",
  "k2-export",
  "k2-mpc-av",
  "k2-mpc-base",
@@ -5988,6 +5989,13 @@ dependencies = [
  "libc",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "k2-embed"
+version = "0.1.0"
+dependencies = [
+ "sha2 0.10.9",
 ]
 
 [[package]]

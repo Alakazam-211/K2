@@ -89,6 +89,9 @@ members = [
     # K5's handover helper (K5 Handover.app): receives what K2 0.46.20
     # serves and writes K5's keychain items. Brand k5 only does anything.
     "crates/k5-handover",
+    # Deterministic Mach-O __K2EMBED/__payload packer and runtime reader for
+    # standalone macOS daemon helper embeds (k2-ptyd + k2-export).
+    "crates/k2-embed",
 ]
 # Sew's vendored client crates (S30 K15, third_party/SEW-VENDOR.txt) keep
 # their own manifests and lints: never workspace members. Vendored repos

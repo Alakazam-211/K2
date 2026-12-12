@@ -108,6 +108,8 @@ k2-release-keys = { path = "../k2-release-keys" }
 # K2 vault (prd-k2-vault-v1): the store and its pure fetch policy; the daemon
 # does the I/O (`egress`, `vault_fetch`).
 k2-vault = { path = "../k2-vault" }
+# Runtime reader for the macOS Mach-O __K2EMBED/__payload section (k2-ptyd + k2-export).
+k2-embed = { path = "../k2-embed" }
 # Markdown multiplayer v1 (K1): the multiplayer kit and its Markdown pack,
 # vendored side by side with `git subtree` (vendor/, pinned shas until they
 # tag). Their own workspaces are excluded from ours; they resolve into our

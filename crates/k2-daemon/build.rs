@@ -32,6 +32,14 @@ fn main() {
     // while a switch is pending) only in a brand-k2 build.
     k2_brand::bridge::print_cargo_cfgs();
 
+    // Reserve 1 KiB of Mach-O header padding in `k2-daemon` on macOS so
+    // post-link `__K2EMBED,__payload` segment injection (152 B + 16 B for
+    // `codesign`'s `LC_CODE_SIGNATURE`) always fits before `__TEXT,__text`
+    // without a second compile or link.
+    if target_os == "macos" {
+        println!("cargo:rustc-link-arg-bin=k2-daemon=-Wl,-headerpad,400");
+    }
+
     // Link libkrun ONLY for linux + sandbox-microvm. Anywhere else: do nothing.
     if target_os != "linux" || !feature_on {
         return;

@@ -1,0 +1,19 @@
+[package]
+name = "k2-embed"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Deterministic Mach-O __K2EMBED/__payload segment packer and runtime reader for embedded release helpers."
+
+[lib]
+name = "k2_embed"
+path = "src/lib.rs"
+
+[[bin]]
+name = "k2-embed-pack"
+path = "src/bin/k2-embed-pack.rs"
+
+[dependencies]
+# Pure-Rust SHA-256, already in Cargo.lock (MIT OR Apache-2.0).
+sha2 = "0.10"

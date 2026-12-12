@@ -86,21 +86,32 @@ pub fn as_is_in_worker() -> bool {
     debug_env(ENV_AS_IS_IN_WORKER).is_some_and(|v| v == "1")
 }
 
+/// Resolve the embedded k2-export bytes and sha256: on macOS, prefer the
+/// Mach-O `__K2EMBED,__payload` section when present (failing loudly if
+/// corrupt), falling back to `EXPORT_EMBED` (`include_bytes!`) when absent.
+fn resolve_embedded_export() -> Result<Option<(&'static [u8], &'static str)>, String> {
+    k2_embed::reader::resolve_current_or_fallback(EXPORT_EMBED, k2_embed::format::EmbedKind::Export)
+}
+
 /// The worker binary to run, or why there is none (`no_binary`,
-/// `bin_env_missing`, `embed_hash_mismatch`, `copy_bin:<kind>`).
+/// `bin_env_missing`, `embed_hash_mismatch`, `embed_corrupt:<reason>`, `copy_bin:<kind>`).
 pub fn binary() -> Result<PathBuf, String> {
     if let Some(p) = debug_env(ENV_BIN) {
         let p = PathBuf::from(p);
         return if p.is_file() { Ok(p) } else { Err("bin_env_missing".into()) };
     }
-    if let Some((bytes, sha)) = EXPORT_EMBED {
-        if sha256_hex(bytes) != sha {
-            return Err("embed_hash_mismatch".into());
+    match resolve_embedded_export() {
+        Ok(Some((bytes, sha))) => {
+            if sha256_hex(bytes) != sha {
+                return Err("embed_hash_mismatch".into());
+            }
+            static PLACED: OnceLock<Result<PathBuf, String>> = OnceLock::new();
+            return PLACED
+                .get_or_init(|| versioned_copy(&k2_core::paths::k2_home(), bytes, sha).map_err(|e| format!("copy_bin:{}", e.kind())))
+                .clone();
         }
-        static PLACED: OnceLock<Result<PathBuf, String>> = OnceLock::new();
-        return PLACED
-            .get_or_init(|| versioned_copy(&k2_core::paths::k2_home(), bytes, sha).map_err(|e| format!("copy_bin:{}", e.kind())))
-            .clone();
+        Err(err) => return Err(format!("embed_corrupt:{err}")),
+        Ok(None) => {}
     }
     let exe = std::env::current_exe().map_err(|_| "no_current_exe".to_string())?;
     let sib = exe.parent().map(|d| d.join(k2_export::proto::BINARY_NAME)).ok_or("no_exe_dir")?;
@@ -357,5 +368,30 @@ mod tests {
         assert_eq!(held.len() + base, QUEUE, "the line fills to {QUEUE}");
         drop(held);
         assert!(enqueue("person:test-line").is_some(), "dropped tickets free the line");
+    }
+
+    #[test]
+    fn macho_export_embed_precedence_fallback_and_corruption_bite() {
+        use k2_embed::format::{encode_v1, EmbedKind};
+        use k2_embed::reader::resolve_from_section_or_fallback;
+
+        let ptyd: &'static [u8] = Box::leak(vec![0x11u8; 4200].into_boxed_slice());
+        let export: &'static [u8] = Box::leak(vec![0x22u8; 4300].into_boxed_slice());
+        let section: &'static [u8] = Box::leak(encode_v1(ptyd, export).expect("encode").into_boxed_slice());
+        let fb: Option<(&'static [u8], &'static str)> = Some((b"fallback-export", "1111"));
+
+        let got = resolve_from_section_or_fallback(Some(section), fb, EmbedKind::Export)
+            .expect("valid section")
+            .expect("present");
+        assert_eq!(got.0, export);
+        assert_eq!(got.1, sha256_hex(export));
+
+        assert_eq!(resolve_from_section_or_fallback(None, fb, EmbedKind::Export).expect("fallback"), fb);
+
+        // Truncated section fails loudly.
+        let truncated: &'static [u8] = &section[..section.len() - 4];
+        let err = resolve_from_section_or_fallback(Some(truncated), fb, EmbedKind::Export)
+            .expect_err("truncated section must fail loudly");
+        assert!(err.contains("total_len mismatch"), "got: {err}");
     }
 }

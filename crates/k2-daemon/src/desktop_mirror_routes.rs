@@ -16,63 +16,22 @@
 //! floor (Member) and its scoped-inbox gate.
 
 use crate::cli_response::CliResponse;
-use k2_core::product_name;
 
-/// Every desktop mirror route (all POST).
-pub const ROUTES: &[&str] = &[
-    "/cli/agents/build-launch",
-    "/cli/agents/editor-context",
-    "/cli/agents/teardown-workspace",
-    "/cli/heartbeat/preview-schedule",
-    "/cli/heartbeat/show-sessions",
-    "/cli/skills/list",
-    "/cli/workspace/session-get",
-];
-
-/// Body cap: the largest body is build-launch's few optional strings.
-pub const MAX_BODY: usize = 64 * 1024;
-
-pub fn is_route(path: &str) -> bool {
-    ROUTES.contains(&path)
-}
-
-fn resp(status: &'static str, body: serde_json::Value) -> CliResponse {
-    CliResponse { status, content_type: "application/json", body: body.to_string() }
-}
-
-pub fn local_only() -> CliResponse {
-    resp(
-        "403 Forbidden",
-        serde_json::json!({
-            "error": "desktop_local_only",
-            "message": concat!("This route belongs to this computer's own ", product_name!(), " app. Only this computer's owner token may call it."),
-        }),
-    )
-}
-
-pub fn too_large() -> CliResponse {
-    resp(
-        "413 Payload Too Large",
-        serde_json::json!({ "error": "body_too_large", "max_bytes": MAX_BODY }),
-    )
-}
+pub use k2_desktop::mirror_routes::{is_route, local_only, too_large, MAX_BODY, ROUTES};
 
 /// Run one desktop mirror. `owner` = the request carried the LOCAL owner
 /// token (`token_is_owner`); anything else is refused before any work.
 pub fn handle(path: &str, owner: bool, body: &[u8]) -> CliResponse {
-    if !owner {
-        return local_only();
-    }
-    match path {
-        "/cli/agents/build-launch" => crate::agents_routes::handle_build_launch(body),
-        "/cli/agents/editor-context" => crate::agents_routes::handle_editor_context(body),
-        "/cli/agents/teardown-workspace" => crate::agents_routes::handle_teardown_workspace(body),
-        "/cli/heartbeat/preview-schedule" => crate::heartbeat_routes::handle_preview_schedule(body),
-        "/cli/heartbeat/show-sessions" => crate::heartbeat_routes::handle_show_heartbeat_sessions(body),
-        "/cli/skills/list" => crate::skills_routes::handle_list(body),
-        "/cli/workspace/session-get" => crate::agents_routes::handle_workspace_session_get(body),
+    k2_desktop::mirror_routes::handle_with(path, owner, body, |p, b| match p {
+        "/cli/agents/build-launch" => crate::agents_routes::handle_build_launch(b),
+        "/cli/agents/editor-context" => crate::agents_routes::handle_editor_context(b),
+        "/cli/agents/teardown-workspace" => crate::agents_routes::handle_teardown_workspace(b),
+        "/cli/heartbeat/preview-schedule" => crate::heartbeat_routes::handle_preview_schedule(b),
+        "/cli/heartbeat/show-sessions" => crate::heartbeat_routes::handle_show_heartbeat_sessions(b),
+        "/cli/skills/list" => crate::skills_routes::handle_list(b),
+        "/cli/workspace/session-get" => crate::agents_routes::handle_workspace_session_get(b),
         _ => CliResponse::not_found(),
-    }
+    })
 }
 
 #[cfg(test)]

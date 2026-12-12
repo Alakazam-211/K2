@@ -14,7 +14,9 @@ use k2_core::desktop::wire::Display;
 use serde_json::{json, Value};
 
 use super::*;
-use crate::caller_who::Who;
+use crate::caller::Who;
+use crate::host::test_host::RecordingHost;
+use crate::host::SessionPrincipal;
 use crate::desktop::deskd::{self, Deskd};
 use crate::desktop::routes::{handle, platform_for_test, PlatformGuard, Req};
 use crate::desktop::virtual_desktop::tests::Rig;
@@ -50,6 +52,8 @@ struct E {
     _m: TestManager,
     _screens: Vec<deskd::TestDesktopDeskd>,
     _addr: AddressGuard,
+    host: Arc<RecordingHost>,
+    _host: crate::host::TestHostGuard,
     /// Last: fields drop in order, and the env lock must outlive the
     /// process-wide guards above it, or the next test (waiting on the lock)
     /// installs its own and then has them put back from under it.
@@ -59,6 +63,8 @@ struct E {
 fn env() -> E {
     let home = k2_core::test_env::TempHome::new();
     let db = k2_core::db::scoped_for_test();
+    let host = RecordingHost::new();
+    let host_guard = crate::host::set_for_test(host.clone());
     let p = platform_for_test(true, false);
     let rig = Rig::new(true, true);
     super::super::virtual_routes::install_hooks(&rig.m);
@@ -80,7 +86,7 @@ fn env() -> E {
         ("s-side".to_string(), "scientist/helper".to_string()),
         ("s-atlas".to_string(), "atlas".to_string()),
     ]));
-    E { _home: home, _db: db, _p: p, rig, _m: m, _screens: screens, _addr: addr }
+    E { _home: home, _db: db, _p: p, rig, _m: m, _screens: screens, _addr: addr, host, _host: host_guard }
 }
 
 fn agent(ws: &str, session: &str) -> Who {
@@ -332,15 +338,12 @@ fn a_waiting_desktop_says_so_with_no_display() {
 
 // ── 0.46.18: a terminal the daemon spawned for an agent ──────────────
 
-/// A real passport in the process registry (this test's temp home).
-fn passport(workspace: &str, agent_address: &str) -> String {
+/// Register a session passport principal in the test host.
+fn passport(host: &RecordingHost, workspace: &str, agent_address: &str) -> String {
     let sid = k2_core::session::SessionId::new();
-    crate::session_token::mint_session_token(
-        &sid,
-        &sid.to_string(),
-        crate::session_token::HookPrincipal { workspace_uuid: workspace.into(), agent_address: agent_address.into() },
-        crate::session_token::CredMode::ApiKey,
-        crate::session_token::Provider::Anthropic,
+    host.register_principal(
+        sid.to_string(),
+        SessionPrincipal { workspace_uuid: workspace.into(), agent_address: agent_address.into() },
     );
     sid.to_string()
 }
@@ -381,7 +384,7 @@ fn spawn_sources() -> Vec<(String, String, bool)> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let markers = ["SpawnWorkspaceSessionRequest {", "v2_session_map::register(", "\"agent_name\":"];
     let mut out = Vec::new();
-    let mut dirs = vec![root.join("src"), root.join("../k2-core/src")];
+    let mut dirs = vec![root.join("../k2-daemon/src"), root.join("../k2-core/src")];
     while let Some(d) = dirs.pop() {
         for e in std::fs::read_dir(&d).unwrap_or_else(|e| panic!("{}: {e}", d.display())) {
             let p = e.unwrap().path();
@@ -472,7 +475,7 @@ fn every_session_name_prefix_k2_generates_is_classified() {
     for &(prefix, example, agent) in GENERATED_PREFIXES {
         assert!(example.starts_with(prefix));
         assert_eq!(names_an_agent(example, "w1"), agent, "{example}");
-        let p = crate::session_token::HookPrincipal { workspace_uuid: "w1".into(), agent_address: example.to_string() };
+        let p = SessionPrincipal { workspace_uuid: "w1".into(), agent_address: example.to_string() };
         assert_eq!(passport_agent("w1", Some(&p), Some(example)).is_some(), agent, "{example}");
     }
 }
@@ -481,8 +484,7 @@ fn every_session_name_prefix_k2_generates_is_classified() {
 /// session was spawned under, never the program it runs.
 #[test]
 fn a_passport_names_an_agent_only_for_the_session_spawned_as_that_agent() {
-    use crate::session_token::HookPrincipal;
-    let p = |ws: &str, a: &str| HookPrincipal { workspace_uuid: ws.into(), agent_address: a.into() };
+    let p = |ws: &str, a: &str| SessionPrincipal { workspace_uuid: ws.into(), agent_address: a.into() };
     // `k2 terminal spawn --agent builder`: spawned as builder, passport for builder.
     assert_eq!(passport_agent("w1", Some(&p("w1", "builder")), Some("builder")).as_deref(), Some("builder"));
     // The workspace's canonical slot (its own id).
@@ -513,10 +515,10 @@ fn a_passport_names_an_agent_only_for_the_session_spawned_as_that_agent() {
 /// a person's own shell tab is still refused.
 #[test]
 fn a_shell_spawned_for_an_agent_gets_its_desktop_and_a_persons_shell_tab_is_refused() {
-    let _e = env();
-    let built = passport("w1", "builder");
-    let tab = passport("w1", "scientist");
-    let other = passport("w2", "builder");
+    let e = env();
+    let built = passport(&e.host, "w1", "builder");
+    let tab = passport(&e.host, "w1", "scientist");
+    let other = passport(&e.host, "w2", "builder");
     let gone = k2_core::session::SessionId::new().to_string();
     let _spawns = spawns_for_test(HashMap::from([
         (built.clone(), "builder".to_string()),

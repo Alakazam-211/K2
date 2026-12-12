@@ -360,6 +360,7 @@ fn k2_screen_is_nested_beside_the_daemon_by_every_build_script() {
     let names: Vec<&str> = names.lines().map(str::trim).collect();
     assert!(names.contains(&"K2RN_SCREEN_APP=\"${BRAND_PRODUCT} Screen.app\""), "release-names.sh no longer names K2 Screen <product> Screen.app");
     assert!(names.contains(&"K2RN_ID_SCREEN=\"${BRAND_BUNDLE_ID}.screen\""), "release-names.sh no longer gives K2 Screen <bundle id>.screen");
+    use k2_desktop::k2_deskd_proto;
     assert_eq!(k2_deskd_proto::APP_NAME, format!("{} Screen.app", k2_core::brand::PRODUCT_NAME));
     assert_eq!(k2_deskd_proto::BUNDLE_ID, format!("{}.screen", k2_core::brand::ids::APP));
     for (key, want) in [

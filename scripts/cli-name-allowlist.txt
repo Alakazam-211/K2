@@ -104,7 +104,7 @@
 3 value crates/k2-core/src/jscheck/inventory.rs keeper: wire; the k2 global that App scripts use
 3 value crates/k2-core/src/jscheck/lint.rs keeper: wire; the k2 global that App scripts use
 3 value crates/k2-core/src/sim/manager.rs keeper: stored; sim_audit.actor
-3 value crates/k2-daemon/src/desktop/virtual_routes.rs keeper: stored; the desktop audit line's actor
+3 value crates/k2-desktop/src/desktop/virtual_routes.rs keeper: stored; the desktop audit line's actor
 3 value crates/k2-docs/src/docs/mod.rs keeper: stored; the docs audit's actor
 3 value crates/k2-daemon/src/garden_data/call.rs keeper: wire; madeBy, in the Garden data JSON
 3 value crates/k2-daemon/src/mail/defaults.rs keeper: wire; setBy, in the mail defaults JSON

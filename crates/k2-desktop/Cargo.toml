@@ -1,0 +1,44 @@
+[package]
+name = "k2-desktop"
+# Independent version line, like k2-daemon-ctx and k2-rest: release.sh does not bump it.
+# Never use env!("CARGO_PKG_VERSION") in this crate.
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+description = "Remote desktop subsystem (routes, virtual desktops, k2-deskd link, launch agent, macOS permission flow) and device stream engine (hub + viewer loop) extracted from k2-daemon."
+
+[features]
+# Forward k2-core airgap mode when k2-daemon builds with --features airgap.
+airgap = ["k2-core/airgap"]
+# TEST ONLY (prd-linux-virtual-desktop-v1 L3): virtual desktop tests that
+# start a real Xvfb (Linux, Xvfb installed). xvfb-systemd-tests adds the
+# freeze/thaw test, which needs a systemd user manager.
+xvfb-tests = []
+xvfb-systemd-tests = ["xvfb-tests"]
+
+[dependencies]
+k2-core = { path = "../k2-core" }
+k2-daemon-ctx = { path = "../k2-daemon-ctx" }
+# Wire protocol to k2-deskd ("K2 Screen"). Isolated in this crate so
+# k2-daemon no longer depends on k2-deskd-proto directly.
+k2-deskd-proto = { path = "../k2-deskd-proto" }
+k2-root-proto = { path = "../k2-root-proto" }
+chrono = { version = "0.4", features = ["serde"] }
+futures-util = "0.3"
+getrandom = "0.2"
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["full"] }
+tokio-tungstenite = "0.23"
+uuid = { version = "1", features = ["v4"] }
+
+[build-dependencies]
+sha2 = "0.10"
+
+[dev-dependencies]
+k2-core = { path = "../k2-core", features = ["test-util"] }
+tokio = { version = "1", features = ["full", "test-util"] }
+image = { version = "0.25", default-features = false, features = ["jpeg"] }

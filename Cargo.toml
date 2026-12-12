@@ -15,6 +15,8 @@ members = [
     "crates/k2-docs",
     # Supervised Postgres sidecar subsystem extracted from k2-daemon (isolates pg_query).
     "crates/k2-sql",
+    # Remote desktop subsystem + device stream engine (G2). Isolates k2-deskd-proto.
+    "crates/k2-desktop",
     "crates/k2-daemon",
     "crates/k2-menubar",
     "crates/k2-node-proto",

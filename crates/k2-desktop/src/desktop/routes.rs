@@ -63,8 +63,8 @@ use k2_core::desktop::{grants, store, ticket, viewers, CONSOLE, ENABLE_CARD, VIR
 use serde_json::{json, Value};
 
 use super::deskd;
-use crate::cli_response::CliResponse;
-use crate::caller_who::Who;
+use k2_daemon_ctx::CliResponse;
+use crate::caller::Who;
 use k2_core::brand::CLI_NAME;
 use k2_core::{cli_name, product_name};
 
@@ -244,7 +244,7 @@ pub(crate) fn person(p: &Principal) -> String {
 }
 
 pub(crate) fn machine() -> String {
-    crate::connect_device_routes::server_display_name(None)
+    crate::host::current().server_display_name()
 }
 
 pub(crate) fn line(event: Event, desktop: &str, p: &Principal, req: &Req<'_>) -> AuditLine {
@@ -340,10 +340,10 @@ fn resolve_desktop(req: &Req<'_>, body: &Value) -> Result<String, CliResponse> {
         if !linux_here() {
             return Err(linux_only());
         }
-        let Some(w) = crate::sidecar_routes::workspace_by_token(ws) else {
+        let Some(ws_id) = crate::host::current().workspace_id_by_token(ws) else {
             return Err(refuse(404, "workspace_not_found", format!("no workspace '{ws}'")));
         };
-        return vd::agent_desktop(&w.id).ok_or_else(|| refuse(404, "workspace_not_found", format!("no workspace '{ws}'")));
+        return vd::agent_desktop(&ws_id).ok_or_else(|| refuse(404, "workspace_not_found", format!("no workspace '{ws}'")));
     }
     let Some(id) = asked else { return Ok(current_desktop()) };
     if !vd::valid_id(&id) || !(id == CONSOLE || vd::is_virtual(&id)) {
@@ -364,7 +364,7 @@ pub fn emit_state_for(desktop: &str) {
         let s = deskd::current().state();
         (s.as_wire().to_string(), s.message())
     };
-    crate::session_events::emit_desktop(
+    crate::host::current().emit_desktop(
         "desktop_state",
         json!({"desktop": desktop, "enabled": enabled, "state": state, "message": message, "viewers": viewers::count(desktop)}),
     );
@@ -388,7 +388,7 @@ pub(crate) fn owner_logins() -> Vec<String> {
 /// A phone push to every paired Owner (P3). `kind_id`: enable | disable |
 /// policy | grant | viewer.
 pub fn notify(kind_id: &str, text: String) {
-    crate::push_routes::notify_desktop(kind_id, &text, owner_logins());
+    crate::host::current().notify_desktop(kind_id, &text, owner_logins());
 }
 
 /// D6 calls this when a viewer connects (a new viewer is a P3 notice).
@@ -464,7 +464,7 @@ pub(crate) fn handle_as(p: Principal, via_tab: bool, req: &Req<'_>) -> CliRespon
     // own user check is no proof of its person: no ticket, no management,
     // until it pairs again from the person's own sign-in.
     if matches!(p, Principal::Login { .. }) && k2_core::connect_users::device_session_needs_own_pairing(req.token) {
-        return crate::connect_device_routes::pair_again();
+        return crate::host::current().pair_again();
     }
     let body = if req.is_post {
         match body_json(req.body) {
@@ -594,7 +594,7 @@ fn enable_check(p: &Principal, body: &Value, req: &Req<'_>, desktop: &str) -> Re
         Err(e) => return Err(refuse(500, "store_error", e)),
     }
     let token = str_field(body, "confirmToken");
-    crate::connect_users_routes::owner_login_gate("desktop", switch, token).map_err(|r| {
+    crate::host::current().owner_login_gate("desktop", switch, token).map_err(|r| {
         if let Err(a) = audit_first(&line(Event::Enable, switch, p, req).outcome("refused_confirm")) {
             return a;
         }
@@ -793,7 +793,7 @@ fn grant(p: &Principal, via_tab: bool, body: &Value, req: &Req<'_>, desktop: &st
         return grant_error(&e);
     }
     if matches!(p, Principal::OwnerToken) {
-        if let Err(r) = crate::connect_users_routes::owner_login_gate("grant", &facts.username, str_field(body, "confirmToken")) {
+        if let Err(r) = crate::host::current().owner_login_gate("grant", &facts.username, str_field(body, "confirmToken")) {
             if let Err(a) = audit_first(&line(Event::Grant, desktop, p, req).target(&facts.username).mode(mode.as_str()).outcome("refused_confirm")) {
                 return a;
             }
@@ -889,7 +889,7 @@ fn open(p: &Principal, a: &Access, body: &Value, req: &Req<'_>, desktop: &str) -
     if !owners.is_empty() {
         ev["owners"] = json!(owners);
     }
-    crate::session_events::emit_desktop("open_desktop", ev);
+    crate::host::current().emit_desktop("open_desktop", ev);
     ok(json!({"ok": true, "opened": true, "desktop": desktop, "for": for_whom}))
 }
 

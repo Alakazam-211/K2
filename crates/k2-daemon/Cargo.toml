@@ -53,7 +53,7 @@ sandbox-microvm = ["k2-core/sandbox-microvm", "dep:nix", "dep:seccompiler"]
 # Custom/enterprise air-gap compile (not a GitHub Release asset). Forwards
 # k2-core's baked air-gap and compiles the GitHub daemon-latest.json URL
 # out of this crate (see update_routes).
-airgap = ["k2-core/airgap"]
+airgap = ["k2-core/airgap", "k2-desktop/airgap"]
 
 # 0.47.2 agent live docs: the CAD core's `doc new` / `doc view` hooks
 # (`docs/core_hooks/cad.rs`) against K2 Cores' `k2_mpc_dxf::hooks`. Off until
@@ -79,8 +79,8 @@ sew-test-pin-next = ["sew-test-pins", "k2-root-proto/sew-test-pin-next"]
 # that start a real Xvfb (Linux, `Xvfb` installed). `xvfb-systemd-tests`
 # adds the freeze/thaw test, which needs a systemd user manager (a fleet box
 # as its K2 user, not a compute job).
-xvfb-tests = []
-xvfb-systemd-tests = ["xvfb-tests"]
+xvfb-tests = ["k2-desktop/xvfb-tests"]
+xvfb-systemd-tests = ["xvfb-tests", "k2-desktop/xvfb-systemd-tests"]
 
 [dependencies]
 # Sew chat (S30 K15): the real `SewChat` backend talks to Sew's mgmt
@@ -229,10 +229,9 @@ k2-ptyd = { path = "../k2-ptyd" }
 
 hmac = "0.12"
 
-# Remote desktop (prd-remote-desktop-tab-v1 D3): the wire to k2-deskd ("K2
-# Screen"). Only the protocol crate: k2-deskd itself (AppKit, x11rb, zbus)
-# is never linked; Linux release daemons embed its binary (build.rs).
-k2-deskd-proto = { path = "../k2-deskd-proto" }
+# Remote desktop subsystem + device stream engine (G2). Isolates
+# k2-deskd-proto so k2-daemon no longer depends on it directly.
+k2-desktop = { path = "../k2-desktop" }
 
 # base64 — Phase 2 Unit 6 `/cli/fs/read-binary` encodes file bytes
 # into the JSON response so the existing `/cli/*` dispatcher (JSON

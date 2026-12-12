@@ -60,7 +60,7 @@ import re
 import subprocess
 import sys
 
-CRATES = ("crates/k2-daemon/src", "crates/k2-daemon-ctx/src", "crates/k2-docs/src", "crates/k2-sql/src", "crates/k2-core/src", "crates/k2-client/src")
+CRATES = ("crates/k2-daemon/src", "crates/k2-daemon-ctx/src", "crates/k2-docs/src", "crates/k2-sql/src", "crates/k2-desktop/src", "crates/k2-core/src", "crates/k2-client/src")
 LITERAL = re.compile(r"(?:^|[^A-Za-z0-9_./$-])(k2 [a-z])")
 TEST_FILE = re.compile(r"(^tests?\.rs$|_tests?\.rs$|^tests?_.*\.rs$|^testkit\.rs$)")
 TEST_DECL = re.compile(r"#\[cfg\((?:all\()?test[,)][^\]]*\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([a-z]+\))?\s+)?mod\s+(\w+)\s*;")
@@ -104,7 +104,7 @@ def family(rel):
         return "k2-client"
     if rel.startswith("crates/k2-sql/"):
         return "db"
-    tail = re.sub(r"^crates/k2-(daemon-ctx|daemon|docs|core)/src/", "", rel)
+    tail = re.sub(r"^crates/k2-(daemon-ctx|daemon|docs|desktop|core)/src/", "", rel)
     for key, name in FAMILY:
         if tail.startswith(key) or ("/" not in key and key in tail.split("/")[0]):
             return name

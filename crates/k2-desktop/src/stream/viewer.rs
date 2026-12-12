@@ -314,7 +314,7 @@ pub fn unit_codec(c: Codec) -> UnitCodec {
 /// (M-1), so this is a no-op there. `K2_TUNNEL_NODELAY=0` (the existing
 /// switch) leaves Nagle on.
 pub fn stream_socket_setup(stream: &TcpStream) {
-    crate::tunnel_tls_listener::no_nagle(stream);
+    crate::host::current().no_nagle(stream);
 }
 
 /// How long a served socket stays open after a close we sent (see the end

@@ -5869,7 +5869,7 @@ dependencies = [
  "k2-brand",
  "k2-core",
  "k2-daemon-ctx",
- "k2-deskd-proto",
+ "k2-desktop",
  "k2-docs",
  "k2-embed",
  "k2-mpc-blend",
@@ -5984,6 +5984,27 @@ dependencies = [
  "libc",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "k2-desktop"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "futures-util",
+ "getrandom 0.2.17",
+ "image",
+ "k2-core",
+ "k2-daemon-ctx",
+ "k2-deskd-proto",
+ "k2-root-proto",
+ "libc",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tokio-tungstenite 0.23.1",
+ "uuid",
 ]
 
 [[package]]

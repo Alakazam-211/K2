@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 use super::deskd;
 use super::routes::{audit_first, current_desktop, line, linux_here, linux_only, may_start, ok, person, refuse, refuse_with, Req};
 use super::virtual_desktop::{manager, Screen};
-use crate::cli_response::CliResponse;
+use k2_daemon_ctx::CliResponse;
 use k2_core::brand::PRODUCT_NAME;
 use k2_core::{cli_name, product_name};
 
@@ -266,12 +266,10 @@ struct RealDoor;
 
 impl SetupDoor for RealDoor {
     fn helper_ok(&self) -> bool {
-        let st = crate::root_helper::state();
-        let ns = st.version_json.as_ref().and_then(|v| v.pointer("/namespaces/desktop")).and_then(Value::as_bool) == Some(true);
-        st.usable(k2_root_proto::version::DESKTOP_MIN_PROTOCOL) && ns
+        crate::host::current().root_helper_desktop_ok()
     }
     fn install(&self) -> Result<String, String> {
-        crate::root_helper::call_text(&["desktop".to_string(), "packages".to_string(), "install".to_string()], None)
+        crate::host::current().root_helper_install_desktop_packages()
     }
 }
 

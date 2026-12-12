@@ -13,8 +13,9 @@ use k2_core::desktop::{store, ticket, MachineState, CONSOLE};
 use serde_json::{json, Value};
 
 use super::*;
-use crate::caller_who::Who;
+use crate::caller::Who;
 use crate::desktop::deskd::{self, Deskd};
+use crate::host::test_host::{DesktopEvent, RecordingHost};
 
 struct FakeDeskd {
     calls: Mutex<Vec<&'static str>>,
@@ -67,6 +68,8 @@ struct Env {
     _deskd: deskd::TestDeskd,
     _platform: PlatformGuard,
     fake: Arc<FakeDeskd>,
+    host: Arc<RecordingHost>,
+    _host: crate::host::TestHostGuard,
     /// Last: fields drop in order, and the env lock must outlive the
     /// process-wide guards above it, or the next test (waiting on the lock)
     /// installs its own and then has them put back from under it.
@@ -76,12 +79,14 @@ struct Env {
 fn env() -> Env {
     let home = k2_core::test_env::TempHome::new();
     let db = k2_core::db::scoped_for_test();
+    let host = RecordingHost::new();
+    let host_guard = crate::host::set_for_test(host.clone());
     let fake = Arc::new(FakeDeskd { calls: Mutex::new(Vec::new()), perm: Mutex::new(None), asks: Mutex::new(Vec::new()) });
     let guard = deskd::set_for_test(fake.clone());
     // The console desktop (a Mac, or a Linux box with someone at its
     // screen); the virtual desktop tests below pick Linux with no screen.
     let platform = platform_for_test(false, true);
-    Env { _home: home, _db: db, _deskd: guard, _platform: platform, fake }
+    Env { _home: home, _db: db, _deskd: guard, _platform: platform, fake, host, _host: host_guard }
 }
 
 fn login(name: &str, role: Role) -> Who {
@@ -211,8 +216,8 @@ fn an_owner_turns_it_on_and_off_and_off_closes_every_viewer() {
     let e = env();
     let owner = login("oona", Role::Owner);
     login("ann", Role::Admin);
-    let mark = crate::push_routes::test_push_capture::mark();
-    let mut events = crate::session_events::subscribe();
+    let mark = e.host.push_mark();
+    let mut events = e.host.subscribe();
 
     let (s, v) = call(&owner, "/cli/desktop/enable", json!({}));
     assert_eq!(s, 200, "{v}");
@@ -221,7 +226,9 @@ fn an_owner_turns_it_on_and_off_and_off_closes_every_viewer() {
     assert!(store::is_enabled(CONSOLE).unwrap());
     assert_eq!(*e.fake.calls.lock().unwrap(), vec!["enable"]);
 
-    let pushes: Vec<_> = crate::push_routes::test_push_capture::since(mark)
+    let pushes: Vec<_> = e
+        .host
+        .pushes_since(mark)
         .into_iter()
         .filter_map(|p| match p {
             k2_core::push::PushEvent::DesktopNotice { line, kind_id, owners } => Some((line, kind_id, owners)),
@@ -235,9 +242,9 @@ fn an_owner_turns_it_on_and_off_and_off_closes_every_viewer() {
 
     let mut kinds = Vec::new();
     while let Ok(ev) = events.try_recv() {
-        kinds.push(ev.kind_name());
+        kinds.push(ev.kind);
     }
-    assert!(kinds.contains(&"desktop_state"), "{kinds:?}");
+    assert!(kinds.iter().any(|k| k == "desktop_state"), "{kinds:?}");
 
     // Two viewers watching; off closes both with 4410.
     let a = Arc::new(FakeViewer::default());
@@ -297,7 +304,7 @@ fn an_admin_watches_and_drives_but_never_manages() {
 /// shows only itself. A control grant is refused.
 #[test]
 fn a_member_needs_a_grant_and_only_watches() {
-    let _e = env();
+    let e = env();
     let owner = login("oona", Role::Owner);
     let mel = login("mel", Role::Member);
     let (s, v) = call(&mel, "/cli/desktop/status", json!({}));
@@ -310,11 +317,13 @@ fn a_member_needs_a_grant_and_only_watches() {
     assert_eq!((s, code(&v)), (400, "member_view_only"), "{v}");
     assert!(k2_core::desktop::grants::list(CONSOLE).unwrap().is_empty(), "refused grant stored nothing");
 
-    let mark = crate::push_routes::test_push_capture::mark();
+    let mark = e.host.push_mark();
     let (s, v) = call(&owner, "/cli/desktop/grant", json!({"user": "mel"}));
     assert_eq!(s, 200, "{v}");
     assert_eq!((v["grant"]["user"].as_str(), v["grant"]["mode"].as_str()), (Some("mel"), Some("view")), "{v}");
-    let pushed = crate::push_routes::test_push_capture::since(mark)
+    let pushed = e
+        .host
+        .pushes_since(mark)
         .into_iter()
         .any(|p| matches!(p, k2_core::push::PushEvent::DesktopNotice { kind_id, .. } if kind_id == "grant"));
     assert!(pushed, "a new grant pushes to the Owners");
@@ -408,7 +417,6 @@ fn a_ticket_is_for_a_remote_login_that_may_watch_and_works_once() {
 #[test]
 fn a_shell_tab_manages_and_an_agent_doesnt() {
     let _e = env();
-    let _c = Check::answers(Some(crate::vault_routes::presence::LOCAL_AUTH), true);
     login("mel", Role::Member);
     let (s, v) = call_at(&shell(), "/cli/desktop/enable", json!({}), "cell");
     assert_eq!(s, 200, "{v}");
@@ -444,16 +452,18 @@ fn no_access_log_no_change() {
 /// pushes to the Owners.
 #[test]
 fn the_hide_list_is_the_owners() {
-    let _e = env();
+    let e = env();
     let owner = login("oona", Role::Owner);
     let (s, v) = call(&owner, "/cli/desktop/status", json!({}));
     assert_eq!(s, 200);
     assert_eq!(v["hideApps"].as_array().unwrap().len(), store::DEFAULT_HIDE_APPS.len(), "{v}");
-    let mark = crate::push_routes::test_push_capture::mark();
+    let mark = e.host.push_mark();
     let (s, v) = call(&owner, "/cli/desktop/policy", json!({"hideApps": ["com.apple.Passwords", "com.example.Vault"]}));
     assert_eq!(s, 200, "{v}");
     assert_eq!(v["hideApps"], json!(["com.apple.Passwords", "com.example.Vault"]));
-    assert!(crate::push_routes::test_push_capture::since(mark)
+    assert!(e
+        .host
+        .pushes_since(mark)
         .iter()
         .any(|p| matches!(p, k2_core::push::PushEvent::DesktopNotice { kind_id, .. } if kind_id == "policy")));
     let (s, v) = call(&owner, "/cli/desktop/policy", json!({"hideApps": ["not a bundle"]}));
@@ -466,7 +476,7 @@ fn the_hide_list_is_the_owners() {
 /// Kick closes 4403 `kicked`; open emits `open_desktop` for the caller.
 #[test]
 fn kick_and_open() {
-    let _e = env();
+    let e = env();
     let owner = login("oona", Role::Owner);
     let ann_id = {
         login("ann", Role::Admin);
@@ -483,26 +493,26 @@ fn kick_and_open() {
     let (s, v) = call(&owner, "/cli/desktop/kick", json!({}));
     assert_eq!((s, code(&v)), (400, "bad_request"), "{v}");
 
-    let mut events = crate::session_events::subscribe();
+    let mut events = e.host.subscribe();
     let (s, v) = call(&owner, "/cli/desktop/open", json!({"display": "1"}));
     assert_eq!(s, 200, "{v}");
     let mut opened = None;
     while let Ok(ev) = events.try_recv() {
-        if let crate::session_events::SessionEvent::OpenDesktop { payload } = ev {
-            opened = Some(payload);
+        if ev.kind == "open_desktop" {
+            opened = Some(ev.payload);
         }
     }
     let opened = opened.expect("open_desktop emitted");
     assert_eq!((opened["for"].as_str(), opened["display"].as_str(), opened["desktop"].as_str()), (Some("oona"), Some("1"), Some("console")));
     assert!(opened.get("owners").is_none(), "a login's open is its own: {opened:?}");
     // From a K2 shell tab: this computer's app and every Owner login.
-    let mut events = crate::session_events::subscribe();
+    let mut events = e.host.subscribe();
     let (s, v) = call_at(&shell(), "/cli/desktop/open", json!({}), "cell");
     assert_eq!((s, v["for"].as_str()), (200, Some("owner")), "{v}");
     let mut opened = None;
     while let Ok(ev) = events.try_recv() {
-        if let crate::session_events::SessionEvent::OpenDesktop { payload } = ev {
-            opened = Some(payload);
+        if ev.kind == "open_desktop" {
+            opened = Some(ev.payload);
         }
     }
     assert_eq!(opened.expect("open_desktop")["owners"], json!(["oona"]), "Owner logins only, not the Admin");
@@ -877,13 +887,12 @@ fn setup_settles(who: &Who) -> Value {
 }
 
 /// The `desktop_state` events seen so far: (desktop, state, message).
-fn desktop_states(rx: &mut tokio::sync::broadcast::Receiver<crate::session_events::SessionEvent>) -> Vec<(String, String, String)> {
+fn desktop_states(rx: &mut tokio::sync::broadcast::Receiver<DesktopEvent>) -> Vec<(String, String, String)> {
     let mut out = Vec::new();
     while let Ok(ev) = rx.try_recv() {
-        if ev.kind_name() == "desktop_state" {
-            let j = serde_json::to_value(&ev).unwrap();
-            let p = j.get("payload").cloned().unwrap_or_else(|| j.clone());
-            let f = |k: &str| p[k].as_str().unwrap_or_else(|| panic!("desktop_state without {k}: {j}")).to_string();
+        if ev.kind == "desktop_state" {
+            let p = ev.payload;
+            let f = |k: &str| p[k].as_str().unwrap_or_else(|| panic!("desktop_state without {k}: {p}")).to_string();
             out.push((f("desktop"), f("state"), f("message")));
         }
     }
@@ -892,7 +901,7 @@ fn desktop_states(rx: &mut tokio::sync::broadcast::Receiver<crate::session_event
 
 /// `virtual`'s `desktop_state` events until one says `end` (the install's
 /// thread emits after status already reads the outcome): 5 s at most.
-fn virtual_states_until(rx: &mut tokio::sync::broadcast::Receiver<crate::session_events::SessionEvent>, end: &str) -> Vec<(String, String, String)> {
+fn virtual_states_until(rx: &mut tokio::sync::broadcast::Receiver<DesktopEvent>, end: &str) -> Vec<(String, String, String)> {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     let mut out = Vec::new();
     loop {
@@ -932,7 +941,7 @@ fn setup_answers_at_once_and_installs_in_the_background() {
     let helper = FakeDoor::new(true, Some(v.rig.host.clone()));
     helper.hold();
     let _g = super::super::virtual_routes::door_for_test(helper.clone());
-    let mut rx = crate::session_events::subscribe();
+    let mut rx = v._e.host.subscribe();
 
     let (s, r) = call(&owner, "/cli/desktop/setup", json!({}));
     assert_eq!((s, r["state"].as_str()), (200, Some("setting_up")), "answered before the install ends: {r}");
@@ -970,7 +979,7 @@ fn a_failed_setup_ends_not_set_up_with_why() {
     let helper = FakeDoor::new(true, None);
     *helper.result.lock().unwrap() = Err("apt-get: E: Unable to locate package xvfb".into());
     let _g = super::super::virtual_routes::door_for_test(helper.clone());
-    let mut rx = crate::session_events::subscribe();
+    let mut rx = v._e.host.subscribe();
     let (s, r) = call(&owner, "/cli/desktop/setup", json!({}));
     assert_eq!((s, r["state"].as_str()), (200, Some("setting_up")), "{r}");
     let st = setup_settles(&owner);
@@ -1013,16 +1022,15 @@ fn on_macos_status_never_reports_a_virtual_state_and_start_or_setup_is_linux_onl
 
 #[test]
 fn open_desktop_carries_the_id() {
-    let _v = venv();
+    let v = venv();
     let owner = login("oona", Role::Owner);
-    let mut events = crate::session_events::subscribe();
+    let mut events = v._e.host.subscribe();
     let (s, r) = call(&owner, "/cli/desktop/open", json!({"desktop": "virtual:w1"}));
     assert_eq!((s, r["desktop"].as_str()), (200, Some("virtual:w1")), "{r}");
     let mut found = false;
     while let Ok(ev) = events.try_recv() {
-        if ev.kind_name() == "open_desktop" {
-            let j = serde_json::to_value(&ev).unwrap();
-            assert!(j.to_string().contains("virtual:w1"), "{j}");
+        if ev.kind == "open_desktop" {
+            assert!(ev.payload.to_string().contains("virtual:w1"), "{}", ev.payload);
             found = true;
         }
     }
@@ -1105,16 +1113,16 @@ fn ask_is_the_owners_and_needs_the_switch_on() {
 
     let (s, _) = call(&owner, "/cli/desktop/enable", json!({}));
     assert_eq!(s, 200);
-    let mut events = crate::session_events::subscribe();
+    let mut events = e.host.subscribe();
     let (s, v) = call(&owner, "/cli/desktop/ask", json!({}));
     assert_eq!(s, 200, "{v}");
     assert_eq!((v["asked"].as_str(), v["desktop"].as_str()), (Some("prompt"), Some("console")), "{v}");
     assert_eq!(v["macPermission"]["step"], "waiting_screen", "{v}");
     let mut kinds = Vec::new();
     while let Ok(ev) = events.try_recv() {
-        kinds.push(ev.kind_name());
+        kinds.push(ev.kind);
     }
-    assert!(kinds.contains(&"desktop_state"), "{kinds:?}");
+    assert!(kinds.iter().any(|k| k == "desktop_state"), "{kinds:?}");
 
     let (s, v) = call(&owner, "/cli/desktop/ask", json!({"open": "screen"}));
     assert_eq!((s, v["asked"].as_str()), (200, Some("open_screen")), "{v}");
@@ -1210,8 +1218,8 @@ fn status_and_enable_carry_the_permission_steps() {
 #[test]
 fn people_only_carries_feedback_only_while_agents_may_report() {
     use k2_core::product_feedback::settings::{save, Settings};
-    let _home = crate::test_support::TempHome::new();
-    let body = |r: crate::cli_response::CliResponse| serde_json::from_str::<Value>(&r.body).unwrap();
+    let _home = k2_core::test_env::TempHome::new();
+    let body = |r: k2_daemon_ctx::CliResponse| serde_json::from_str::<Value>(&r.body).unwrap();
     let v = body(super::people_only());
     assert_eq!((v["error"]["code"].as_str(), v.get("feedback")), (Some(super::PEOPLE_ONLY), None), "not asked: {v}");
     let mut s = Settings { enabled: true, ..Settings::default() };
@@ -1225,23 +1233,6 @@ fn people_only_carries_feedback_only_while_agents_may_report() {
 }
 
 // ── 0.46.20: a person's own check ────────────────────────────────────
-
-/// This computer's own user check for the test thread (never a real
-/// prompt), cleared on drop.
-struct Check;
-
-impl Check {
-    fn answers(method: Option<&'static str>, approve: bool) -> Check {
-        crate::vault_routes::presence::fake::set(Some(crate::vault_routes::presence::fake::Fake { method, approve }));
-        Check
-    }
-}
-
-impl Drop for Check {
-    fn drop(&mut self) {
-        crate::vault_routes::presence::fake::set(None);
-    }
-}
 
 /// A phone paired for `user`, its code made by `by` (`owner-token` or
 /// `user:<name>`); its device session token.
@@ -1269,7 +1260,6 @@ fn call_tok(who: &Who, path: &str, body: Value, token: &str) -> (u16, Value) {
 #[test]
 fn the_owner_token_turns_it_on_with_no_check() {
     let _e = env();
-    let _c = Check::answers(None, false);
     let (s, v) = call_at(&Who::Owner, "/cli/desktop/enable", json!({}), "loopback");
     assert_eq!(s, 200, "no check: {v}");
     assert!(store::is_enabled(CONSOLE).unwrap());
@@ -1312,7 +1302,6 @@ fn after_the_update_every_phone_keeps_its_desktop_ticket() {
     store::enable(CONSOLE, true, "owner").unwrap();
     let boss_phone = paired_phone("upboss", "owner-token");
     let ada_phone = paired_phone("upada", "owner-token");
-    crate::connect_device_routes::review_at_boot();
     let (s, v) = call_tok(&boss, "/cli/desktop/ticket", json!({}), &boss_phone);
     assert_eq!(s, 200, "the owner's own phone: {v}");
     let (s, v) = call_tok(&ada, "/cli/desktop/ticket", json!({}), &ada_phone);
@@ -1330,7 +1319,6 @@ fn a_desktop_grant_from_the_owner_token_needs_no_check_and_never_a_passport() {
     let _e = env();
     login("mel", Role::Member);
     let owner = login("oona", Role::Owner);
-    let _c = Check::answers(None, false);
     for (who, ingress) in [(shell(), "cell"), (shell(), "loopback"), (agent(), "cell")] {
         let (s, v) = call_at(&who, "/cli/desktop/grant", json!({"user": "mel"}), ingress);
         assert_eq!(s, 403, "{who:?}: {v}");

@@ -1321,7 +1321,7 @@ impl Host for RealHost {
         c.args(args).stdin(std::process::Stdio::null());
         #[cfg(unix)]
         {
-            for (k, v) in crate::publish_dev::user_manager_env() {
+            for (k, v) in crate::host::current().user_manager_env() {
                 if std::env::var_os(k).is_none() {
                     c.env(k, v);
                 }
@@ -1408,7 +1408,7 @@ impl Host for RealHost {
         *self.systemd_user.get_or_init(|| {
             #[cfg(target_os = "linux")]
             {
-                crate::publish_dev::user_services().is_ok()
+                crate::host::current().user_services_ok()
             }
             #[cfg(not(target_os = "linux"))]
             {

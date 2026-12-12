@@ -102,17 +102,15 @@ xvfb_tests() {
 
 case "$mode" in
     linux)
-        step "check deskd crates" cargo check -p k2-deskd-proto -p k2-deskd --all-targets
-        step "nextest deskd crates" test_env cargo nextest run -p k2-deskd-proto -p k2-deskd --no-fail-fast
-        step "nextest daemon desktop module" test_env cargo nextest run -p k2-daemon --lib --no-fail-fast -E 'test(/desktop::/)'
+        step "check deskd crates" cargo check -p k2-deskd-proto -p k2-deskd -p k2-desktop --all-targets
+        step "nextest deskd crates" test_env cargo nextest run -p k2-deskd-proto -p k2-deskd -p k2-desktop --no-fail-fast
         step "nextest bundle layout (K2 Screen beside K2 Daemon)" test_env cargo nextest run -p k2-daemon --test it_misc --no-fail-fast -E 'test(/macos_daemon_helper_app_layout::/)'
         xvfb_tests
         ;;
     linux-unit)
         # linux without the Xvfb tests (for nodes that don't offer Xvfb).
-        step "check deskd crates" cargo check -p k2-deskd-proto -p k2-deskd --all-targets
-        step "nextest deskd crates" test_env cargo nextest run -p k2-deskd-proto -p k2-deskd --no-fail-fast
-        step "nextest daemon desktop module" test_env cargo nextest run -p k2-daemon --lib --no-fail-fast -E 'test(/desktop::/)'
+        step "check deskd crates" cargo check -p k2-deskd-proto -p k2-deskd -p k2-desktop --all-targets
+        step "nextest deskd crates" test_env cargo nextest run -p k2-deskd-proto -p k2-deskd -p k2-desktop --no-fail-fast
         step "nextest bundle layout (K2 Screen beside K2 Daemon)" test_env cargo nextest run -p k2-daemon --test it_misc --no-fail-fast -E 'test(/macos_daemon_helper_app_layout::/)'
         ;;
     macos)
@@ -141,9 +139,9 @@ case "$mode" in
         # clipboard).
         x11_socket_dir
         step "check deskd + daemon (xvfb-tests, -D warnings, as checks.sh)" \
-            env RUSTFLAGS="-D warnings" cargo check -p k2-deskd -p k2-daemon --all-targets --features k2-daemon/xvfb-tests,k2-deskd/xvfb-tests
-        step "virtual desktops with Xvfb (k2-daemon --features xvfb-tests)" \
-            test_env cargo nextest run -p k2-daemon --lib --features xvfb-tests --no-fail-fast -E 'test(/virtual_desktop::tests::xvfb::/) | test(/desktop::env_routes/)'
+            env RUSTFLAGS="-D warnings" cargo check -p k2-deskd -p k2-desktop -p k2-daemon --all-targets --features k2-desktop/xvfb-tests,k2-daemon/xvfb-tests,k2-deskd/xvfb-tests
+        step "virtual desktops with Xvfb (k2-desktop --features xvfb-tests)" \
+            test_env cargo nextest run -p k2-desktop --lib --features xvfb-tests --no-fail-fast -E 'test(/virtual_desktop::tests::xvfb::/) | test(/desktop::env_routes/)'
         xvfb_tests
         ;;
     x11)
@@ -162,12 +160,12 @@ case "$mode" in
         live_filter='test(/desktop::stream::tests::live::/)'
         if command -v dbus-run-session >/dev/null 2>&1; then
             step "live desktop stream (session bus, no notification server)" \
-                live_env dbus-run-session -- cargo nextest run -p k2-daemon --lib --run-ignored only --no-fail-fast -j 1 --no-capture -E "$live_filter"
+                live_env dbus-run-session -- cargo nextest run -p k2-desktop --lib --run-ignored only --no-fail-fast -j 1 --no-capture -E "$live_filter"
         else
             echo "dbus-run-session not installed: the bus case is not run"
         fi
         step "live desktop stream (no session bus)" \
-            live_env env -u DBUS_SESSION_BUS_ADDRESS cargo nextest run -p k2-daemon --lib --run-ignored only --no-fail-fast -j 1 --no-capture -E "$live_filter"
+            live_env env -u DBUS_SESSION_BUS_ADDRESS cargo nextest run -p k2-desktop --lib --run-ignored only --no-fail-fast -j 1 --no-capture -E "$live_filter"
         ;;
     deny)
         # One run covers macOS and Linux: crates/k2-deskd/deny.toml lists both

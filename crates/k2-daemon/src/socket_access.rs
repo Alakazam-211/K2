@@ -174,7 +174,13 @@ mod incoming_tests {
         // the route's `Auth::frame` before acting on a client frame (it is a
         // required field, so a new stream route must give one), and each
         // route builds that from the check.
-        let engine = std::fs::read_to_string(src.join("stream/viewer.rs")).expect("stream/viewer.rs");
+        assert_eq!(
+            crate::presence::WS_CLOSE_ACCESS_LOST,
+            k2_desktop::socket_access::WS_CLOSE_ACCESS_LOST,
+            "desktop close code matches daemon presence"
+        );
+        let desktop_src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../k2-desktop/src");
+        let engine = std::fs::read_to_string(desktop_src.join("stream/viewer.rs")).expect("stream/viewer.rs");
         assert_eq!(engine.matches("read.next()").count(), 1, "stream/viewer.rs: one read path, so none skips the check");
         let at = engine.find("msg = read.next() => {").expect("stream/viewer.rs: its read branch");
         let check = engine[at..].find("(auth.frame)(&msg)").map(|i| at + i + "(auth.frame)(&msg)".len()).expect("stream/viewer.rs: the read branch asks the route's frame check");
@@ -192,10 +198,13 @@ mod incoming_tests {
         assert_eq!(head, want, "stream/viewer.rs: the route's frame check must be the first thing the read branch does with a client frame");
         let after = &engine[check..check + 200.min(engine.len() - check)];
         assert!(after.contains("break 'serve;"), "stream/viewer.rs: a refused frame ends the socket");
-        for f in ["sim_stream_ws.rs", "desktop/stream.rs"] {
-            let s = std::fs::read_to_string(src.join(f)).unwrap_or_else(|e| panic!("{f}: {e}"));
-            assert!(s.contains("crate::socket_access::IncomingCheck::new("), "{f} builds the check");
-            assert!(s.contains("if incoming.frame_ok(f)"), "{f}: its Auth::frame asks the check");
+        for (label, path) in [
+            ("sim_stream_ws.rs", src.join("sim_stream_ws.rs")),
+            ("desktop/stream.rs", desktop_src.join("desktop/stream.rs")),
+        ] {
+            let s = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{label}: {e}"));
+            assert!(s.contains("crate::socket_access::IncomingCheck::new("), "{label} builds the check");
+            assert!(s.contains("if incoming.frame_ok(f)"), "{label}: its Auth::frame asks the check");
         }
     }
 }

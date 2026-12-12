@@ -210,6 +210,7 @@ pub mod home_avatar_routes;
 pub mod desktop_mirror_routes;
 // Remote desktop (prd-remote-desktop-tab-v1 D2, 0.46.11): `/cli/desktop/*`.
 pub mod desktop;
+pub mod desktop_host;
 // Local Grok Bots (0.45.7): `/cli/grokbots/*` + the change poller.
 pub mod grokbots_routes;
 pub mod grokbots_watch;
@@ -682,7 +683,7 @@ pub mod sim_stream_ws;
 /// The device stream engine's hub (fix 10, S2): one capture and one encode
 /// per layer per source, fanned out to viewers; the sim and desktop routes
 /// sit on it.
-pub mod stream;
+pub use k2_desktop::stream;
 pub mod llm_accounts_runtime;
 pub mod person_wallet_routes;
 pub mod person_wallet_runtime;

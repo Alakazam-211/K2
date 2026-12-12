@@ -483,8 +483,9 @@ pub fn admit(params: &HashMap<String, String>, ingress: &str) -> Result<Admitted
     // checks again (a ticket made before the check existed, or any other
     // door).
     if connect_users::device_session_needs_own_pairing(&claim.session_token) {
-        let mut r = Refused::new(403, crate::connect_device_routes::PAIR_AGAIN, crate::connect_device_routes::PAIR_AGAIN_HINT);
-        r.details = Some(crate::connect_device_routes::pair_again_details());
+        let h = crate::host::current();
+        let mut r = Refused::new(403, h.pair_again_code(), h.pair_again_hint());
+        r.details = Some(h.pair_again_details());
         return Err(r);
     }
     let facts = match grants::user_facts(&username) {
@@ -866,7 +867,7 @@ fn new_viewer_id() -> String {
 async fn refuse_http(stream: &mut TcpStream, r: &Refused) {
     let mut buf = vec![0u8; 16 * 1024];
     let _ = tokio::time::timeout(Duration::from_millis(200), stream.read(&mut buf)).await;
-    crate::routes::http::send_response(stream, r.status_line(), "application/json", &r.body()).await;
+    crate::host::current().send_http_response(stream, r.status_line(), "application/json", &r.body()).await;
 }
 
 fn wire_codec(c: Codec) -> wire::Codec {
@@ -1035,7 +1036,7 @@ pub(crate) async fn serve_with(stream: &mut TcpStream, req: StreamReq, limits: L
         Ok(()) => {}
         Err(ServeError::Join(JoinError::Open(e))) | Err(ServeError::Join(JoinError::Thread(e))) | Err(ServeError::Task(e)) => {
             let r = Refused { status: 409, code: "desktop_unavailable", hint: format!("K2 Screen isn't streaming: {e}"), state: None, details: None };
-            crate::routes::http::send_response(stream, r.status_line(), "application/json", &r.body()).await;
+            crate::host::current().send_http_response(stream, r.status_line(), "application/json", &r.body()).await;
         }
     }
 }
@@ -1097,7 +1098,7 @@ fn hooks(
                     note_frame(&c_frame, f);
                     Verdict::Keep
                 } else {
-                    Verdict::Close { code: crate::presence::WS_CLOSE_ACCESS_LOST, reason: "access_lost".into() }
+                    Verdict::Close { code: crate::socket_access::WS_CLOSE_ACCESS_LOST, reason: "access_lost".into() }
                 }
             }),
             may_input: Box::new(move |m: &ViewerMsg| may_input(&c_input, m)),

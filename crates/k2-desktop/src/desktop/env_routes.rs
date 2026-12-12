@@ -35,8 +35,9 @@ use serde_json::{json, Map, Value};
 use super::routes::{audit_first, body_json, linux_here, linux_only, ok, refuse, refuse_with, str_field, Req};
 use super::virtual_desktop::{manager, StartError};
 use super::virtual_routes::{hold_name, setting_up};
-use crate::cli_response::CliResponse;
-use crate::caller_who::Who;
+use k2_daemon_ctx::CliResponse;
+use crate::caller::Who;
+use crate::host::SessionPrincipal;
 use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 use k2_core::{cli_name, product_name};
 
@@ -68,7 +69,9 @@ fn address(project_id: &str, session_id: &str) -> String {
             return a.clone();
         }
     }
-    crate::cell_identity::sidecar_thread_addr(project_id, session_id).unwrap_or_else(|| crate::caller_who::ws_handle(project_id))
+    crate::host::current()
+        .sidecar_thread_addr(project_id, session_id)
+        .unwrap_or_else(|| crate::caller::ws_handle(project_id))
 }
 
 /// The holder for a person or an agent to read: its name, and its address
@@ -116,7 +119,8 @@ fn spawn_name(session_id: &str) -> Option<String> {
     if let Some(m) = SPAWNS_FOR_TEST.read().unwrap_or_else(|p| p.into_inner()).as_ref() {
         return m.get(session_id).cloned();
     }
-    k2_core::session::SessionId::parse(session_id).and_then(|id| crate::v2_session_map::agent_name_for_session_id(&id))
+    k2_core::session::SessionId::parse(session_id)
+        .and_then(|id| crate::host::current().agent_name_for_session_id(&id))
 }
 
 /// Does a session's spawn name name an agent? Not a person's own tab
@@ -149,14 +153,14 @@ pub(crate) fn names_an_agent(name: &str, project_id: &str) -> bool {
 /// this workspace, its agent is the name its session was spawned under,
 /// and that name is an agent's ([`names_an_agent`]). A person's own shell
 /// tab (`tab-*`, the passport naming the workspace) names none.
-pub(crate) fn passport_agent(project_id: &str, principal: Option<&crate::session_token::HookPrincipal>, spawned_as: Option<&str>) -> Option<String> {
+pub(crate) fn passport_agent(project_id: &str, principal: Option<&SessionPrincipal>, spawned_as: Option<&str>) -> Option<String> {
     let (p, name) = (principal?, spawned_as?);
     (p.workspace_uuid == project_id && p.agent_address == name && names_an_agent(name, project_id)).then(|| name.to_string())
 }
 
 /// A K2 terminal's passport that a daemon spawn minted for an agent.
 fn shell_is_an_agents(project_id: &str, session_id: &str) -> bool {
-    let principal = crate::session_token::principal_for_session(session_id);
+    let principal = crate::host::current().session_principal(session_id);
     passport_agent(project_id, principal.as_ref(), spawn_name(session_id).as_deref()).is_some()
 }
 

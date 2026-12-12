@@ -1086,6 +1086,16 @@ mod tests {
         if sql_import.is_file() {
             files.push(sql_import);
         }
+        let desktop_src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../k2-desktop/src");
+        for sub in [
+            "mirror_routes.rs",
+            "desktop/routes.rs",
+            "desktop/env_routes.rs",
+            "desktop/virtual_routes.rs",
+            "desktop/stream.rs",
+        ] {
+            files.push(desktop_src.join(sub));
+        }
         files.sort();
         files.dedup();
         files

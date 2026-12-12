@@ -48,6 +48,8 @@ use k2_core::brand::PRODUCT_NAME;
 
 /// 2: `cli-link` (0.47.5).
 pub const PROTOCOL_VERSION: u32 = 2;
+// The app asks for cli-link only from a helper whose protocol has it.
+const _: () = assert!(PROTOCOL_VERSION >= k2_core::cli_root_link::MIN_PROTOCOL);
 pub const HELPER_PATH: &str = k2_core::brand::ids::POWER_HELPER_PATH;
 pub const SUDOERS_PATH: &str = k2_core::brand::ids::POWER_SUDOERS_PATH;
 pub const SUDO_PATH: &str = "/usr/bin/sudo";
@@ -539,8 +541,6 @@ mod tests {
         assert_eq!(parse_argv(&["wake-clear"]), Ok(HelperCommand::WakeClear));
         assert_eq!(parse_argv(&["cli-link", "k2"]), Ok(HelperCommand::CliLink { name: "k2" }));
         assert_eq!(parse_argv(&["cli-link", "k5"]), Ok(HelperCommand::CliLink { name: "k5" }));
-        // The app asks for cli-link only from a helper that has it.
-        assert!(PROTOCOL_VERSION >= k2_core::cli_root_link::MIN_PROTOCOL);
         assert_eq!(
             parse_argv(&["awake-hold", "--pid", "42", "--max", "600"]),
             Ok(HelperCommand::AwakeHold { pid: 42, max_secs: 600 })

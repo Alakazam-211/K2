@@ -55,11 +55,11 @@ cleanup() {
 trap cleanup EXIT
 
 DHOME="$SANDBOX/home"
-mkdir -p "$DHOME" "$SANDBOX/tmp"
+mkdir -p "$DHOME" "$SANDBOX/tmp" "$SANDBOX/run"
 echo "== sandbox daemon =="
-# Its own TMPDIR too: the daemon keeps runtime files (frpc.toml) there,
-# and its shutdown reaps strays matching that path.
-HOME="$DHOME" TMPDIR="$SANDBOX/tmp" K2_APPS=1 K2_APPS_PROCESS=1 K2_AIRGAP=1 K2_APPS_WATCH_SECS=120 K2_APPS_DEPLOY_TIMEOUT_SECS=10 K2_APPS_DRAIN_SECS=2 K2_APPS_STOP_GRACE_SECS=2 \
+# Its own TMPDIR and XDG_RUNTIME_DIR too: the daemon keeps runtime files
+# (frpc.toml) there, and its shutdown reaps strays matching that path.
+HOME="$DHOME" TMPDIR="$SANDBOX/tmp" XDG_RUNTIME_DIR="$SANDBOX/run" K2_RUNTIME_DIR= K2_APPS=1 K2_APPS_PROCESS=1 K2_AIRGAP=1 K2_APPS_WATCH_SECS=120 K2_APPS_DEPLOY_TIMEOUT_SECS=10 K2_APPS_DRAIN_SECS=2 K2_APPS_STOP_GRACE_SECS=2 \
     "$DAEMON" > "$SANDBOX/daemon.log" 2>&1 &
 DAEMON_PID=$!
 for _ in $(seq 1 150); do
@@ -201,15 +201,6 @@ set -e
 expect_eq "shell into a preview App is refused before the upgrade (exit 3)" "$rc" "3"
 expect_has "shell says why" "$(cat "$SANDBOX/out")" "exec_unavailable"
 expect_has "exception off on a guarded/preview App is a no-op" "$(k2 app exception smoke off)" "(no change)"
-resp="$(curl -s -X POST -H 'Content-Type: application/json' --data '{"app":"smoke","on":true}' "http://127.0.0.1:$PORT/cli/app/exception?token=$OWNER_TOKEN")"
-# One confirm code: vault_confirm_required on Linux;
-# off Linux the process exception isn't available at all.
-if [ "$(uname -s)" = Linux ]; then want_code=vault_confirm_required; else want_code=engine_unavailable; fi
-case "$resp" in
-    *owner_confirm_required*) bad "exception on answers the retired owner_confirm_required: $resp" ;;
-    *"\"$want_code\""*) ok "exception on without an owner confirm is refused ($want_code)" ;;
-    *) bad "exception on without a confirm: $resp" ;;
-esac
 expect_has "audit has the io change" "$(k2 app history smoke --json)" '"event":"config"'
 
 expect_has "stop" "$(k2 app stop smoke)" "smoke: stopped"
@@ -349,6 +340,21 @@ if [ "$proto" -lt 6 ]; then
     esac
 fi
 expect_has "a second App for the engine checks" "$(k2 app install walled --memory none)" "App walled installed"
+# The process exception: since 0.47.0 the owner's role decides, with no
+# confirm (that an agent or an Admin can't is exception.rs's own test). On,
+# then off again, before the guarded deploy below. Linux only.
+set +e
+out="$(k2 app exception walled on --reason smoke 2>&1)"; rc=$?
+set -e
+if [ "$(uname -s)" = Linux ]; then
+    expect_eq "the owner turns the process exception on (exit 0)" "$rc" "0"
+    expect_has "and is told what it lowers" "$out" "with less isolation"
+    expect_has "the audit has it" "$(k2 app history walled --json)" '"event":"exception_on"'
+    expect_has "and off: back to the guarded container" "$(k2 app exception walled off --json)" '"changed":true'
+else
+    expect_eq "the process exception is refused off Linux (exit 3)" "$rc" "3"
+    expect_has "and says why" "$out" "engine_unavailable"
+fi
 set +e
 k2 app deploy walled "$WS/v1" --engine vm > "$SANDBOX/out" 2>&1; rc=$?
 set -e

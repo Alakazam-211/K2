@@ -5,8 +5,9 @@
 //   - its state is whether GET admin-agent/list names this workspace;
 //   - the Owner flips it with POST admin-agent/switch {workspace, mode};
 //   - an Admin sees it read-only; a Member never sees it;
-//   - the daemon's "needs this computer's own check" goes through the vault
-//     confirm and the same post again with its token.
+//   - the daemon's "needs this computer's own check" raises the app's confirm
+//     sheet (a password where there's no Touch ID), then the same post goes
+//     again with its token; Cancel changes nothing.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }))
@@ -16,6 +17,8 @@ const cli = vi.hoisted(() => ({
   listed: [] as string[],
   posts: [] as { route: string; body: unknown }[],
   needCheck: false,
+  confirmed: 'tok-1' as string | null,
+  asks: [] as unknown[],
 }))
 vi.mock('@/lib/daemon-cli', async () => {
   const { DaemonHttpError } = await import('@/lib/daemon-http-error')
@@ -26,13 +29,15 @@ vi.mock('@/lib/daemon-cli', async () => {
     }),
     daemonCliPost: vi.fn(async (_s: unknown, route: string, body: Record<string, unknown>) => {
       cli.posts.push({ route, body })
-      if (route === 'vault/confirm/start') return { methods: ['local-auth'] }
-      if (route === 'vault/confirm/finish') return { token: 'tok-1' }
       if (cli.needCheck && !body.confirmToken) {
         const answer = { ok: false, error: { code: 'vault_presence_required', hint: 'check' }, confirm: { action: 'admin-agent', secretId: `${body.workspace}:on` } }
         throw new DaemonHttpError('check', 409, 'vault_presence_required', answer.error, answer)
       }
       return { ok: true }
+    }),
+    presenceConfirm: vi.fn(async (_s: unknown, ask: unknown) => {
+      cli.asks.push(ask)
+      return cli.confirmed
     }),
     isHostSwitchedError: () => false,
   }
@@ -64,6 +69,8 @@ afterEach(() => {
   cli.listed = []
   cli.posts = []
   cli.needCheck = false
+  cli.confirmed = 'tok-1'
+  cli.asks = []
   role.current = 'owner'
 })
 
@@ -104,9 +111,25 @@ describe('the admin-agent row (per agent)', () => {
     await waitFor(() => expect((sw as HTMLButtonElement).disabled).toBe(false))
     fireEvent.click(sw)
     await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('true'))
-    expect(cli.posts.map((p) => p.route)).toEqual(['admin-agent/switch', 'vault/confirm/start', 'vault/confirm/finish', 'admin-agent/switch'])
-    expect(cli.posts[1].body).toEqual({ action: 'admin-agent', secretId: 'ws-ada:on' })
-    expect(cli.posts[3].body).toEqual({ workspace: 'ws-ada', mode: 'on', confirmToken: 'tok-1' })
+    expect(cli.asks).toEqual([{ action: 'admin-agent', secretId: 'ws-ada:on' }])
+    expect(cli.posts.map((p) => p.body)).toEqual([
+      { workspace: 'ws-ada', mode: 'on' },
+      { workspace: 'ws-ada', mode: 'on', confirmToken: 'tok-1' },
+    ])
+  })
+
+  it('cancelling the confirm sheet leaves the switch as it was, with no error', async () => {
+    cli.needCheck = true
+    cli.confirmed = null
+    mount()
+    const sw = await screen.findByRole('switch', { name: ADMIN_AGENT_LABEL })
+    await waitFor(() => expect((sw as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(sw)
+    await waitFor(() => expect(cli.asks).toHaveLength(1))
+    await waitFor(() => expect((sw as HTMLButtonElement).disabled).toBe(false))
+    expect(sw.getAttribute('aria-checked')).toBe('false')
+    expect(screen.queryByTestId('admin-agent-error')).toBeNull()
+    expect(cli.posts).toHaveLength(1)
   })
 
   it('an Admin sees it read-only; a Member never sees it', async () => {

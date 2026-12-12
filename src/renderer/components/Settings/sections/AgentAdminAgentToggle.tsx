@@ -20,9 +20,8 @@ import { useCallback, useEffect, useId, useState } from 'react'
 import { Toggle } from '@/components/ui'
 import { fetchViewerRole } from '@/components/Presence/PresenceKickButton'
 import { daemonErrorText } from '@/lib/daemon-error'
-import { daemonCliGet, daemonCliPost } from '@/lib/daemon-cli'
+import { daemonCliGet, daemonCliPost, presenceConfirm } from '@/lib/daemon-cli'
 import { DaemonHttpError } from '@/lib/daemon-http-error'
-import { presenceToken } from '@/lib/presence-confirm'
 import { PRODUCT_NAME } from '@/lib/brand'
 import type { ServerScope } from '@/kessel/server-scope'
 import type { ProjectWithWorkspaces } from '@/stores/projects'
@@ -123,8 +122,10 @@ export function AgentAdminAgentToggle({
       } catch (e) {
         const ask = adminConfirmOf(e)
         if (!ask) throw e
-        const token = await presenceToken((r, b) => daemonCliPost(scope, r, b), ask)
-        if (!token) throw e
+        // The app's "Confirm it's you" sheet, as the other switches raise it.
+        const token = await presenceConfirm(scope, ask)
+        // Cancelled: nothing changed, nothing to report.
+        if (!token) return
         await post(mode, token)
       }
       setOn(mode === 'on')

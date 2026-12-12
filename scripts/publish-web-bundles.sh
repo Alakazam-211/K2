@@ -32,6 +32,7 @@
 # Usage:
 #   bash scripts/publish-web-bundles.sh [version] [--dry-run] [--prune]
 #                                       [--skip-if-no-creds]
+#                                       [--build-only | --prepared]
 #
 #   version               default: package.json "version"
 #   --dry-run             print the aws/boto commands; no network writes
@@ -39,8 +40,17 @@
 #                         delete app/<ver>/ prefixes strictly below the floor
 #   --skip-if-no-creds    exit 0 with a loud warning if creds missing
 #                         (used by release.sh so desktop release is not blocked)
+#   --build-only          build the web client and prepare the loader, then
+#                         stop: no credentials needed, nothing uploaded
+#                         (release.sh Step 8.6 under K2_RELEASE_HOLD=1)
+#   --prepared            upload what is already in the out folder as it is:
+#                         no build and no loader preparation; refuses when
+#                         app/<ver>/index.html or loader/index.html is missing
+#                         (scripts/release-promote.sh, from the held copy)
 #
 # Env:
+#   K2_WEB_OUT_DIR              with --prepared: the out folder to upload
+#                               (app/<ver>/, loader/), default <repo>/out/web
 #   K2_WEB_BUNDLE_MIN_VERSION   prune floor (default: 0.40.0 = loader
 #                               MIN_SUPPORT_VERSION in web/loader/loader.js)
 #   R2_BUCKET                   default k2-web-bundles
@@ -71,14 +81,18 @@ VERSION=""
 DRY_RUN=0
 DO_PRUNE=0
 SKIP_IF_NO_CREDS=0
+BUILD_ONLY=0
+PREPARED=0
 
 for a in "$@"; do
   case "$a" in
     --dry-run) DRY_RUN=1 ;;
     --prune) DO_PRUNE=1 ;;
     --skip-if-no-creds) SKIP_IF_NO_CREDS=1 ;;
+    --build-only) BUILD_ONLY=1 ;;
+    --prepared) PREPARED=1 ;;
     -h|--help)
-      sed -n '2,50p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,60p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     -*)
@@ -110,6 +124,21 @@ if [ -z "$VERSION" ]; then
   echo "ERROR: could not determine version (pass as arg or set package.json)" >&2
   exit 1
 fi
+if [ "$BUILD_ONLY" -eq 1 ] && [ "$PREPARED" -eq 1 ]; then
+  echo "ERROR: --build-only and --prepared don't go together" >&2
+  exit 2
+fi
+if [ "$BUILD_ONLY" -eq 1 ] && [ "$DO_PRUNE" -eq 1 ]; then
+  echo "ERROR: --build-only uploads nothing, so it prunes nothing (drop --prune)" >&2
+  exit 2
+fi
+# A build always writes <repo>/out/web (vite.config.web.ts): another out
+# folder is only for uploading one already prepared.
+if [ -n "${K2_WEB_OUT_DIR:-}" ] && [ "$PREPARED" -eq 0 ]; then
+  echo "ERROR: K2_WEB_OUT_DIR is for --prepared only (a build writes $ROOT/out/web)" >&2
+  exit 2
+fi
+OUT_DIR="${K2_WEB_OUT_DIR:-$ROOT/out/web}"
 
 # Strip leading v if present
 VERSION="${VERSION#v}"
@@ -137,6 +166,8 @@ else
 fi
 
 missing=()
+# --build-only uploads nothing: it needs no credentials.
+if [ "$BUILD_ONLY" -eq 0 ]; then
 [ -z "${R2_ACCESS_KEY_ID:-}" ] && missing+=(R2_ACCESS_KEY_ID)
 [ -z "${R2_SECRET_ACCESS_KEY:-}" ] && missing+=(R2_SECRET_ACCESS_KEY)
 
@@ -163,11 +194,12 @@ fi
 # Prefer a clean AWS region for the S3 client talking to R2
 export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-auto}"
 export AWS_EC2_METADATA_DISABLED=true
+fi
 
-LOCAL_DIR="$ROOT/out/web/app/${VERSION}"
+LOCAL_DIR="$OUT_DIR/app/${VERSION}"
 LOADER_SRC_HTML="$ROOT/web/loader/index.html"
 LOADER_SRC_JS="$ROOT/web/loader/loader.js"
-LOADER_OUT_DIR="$ROOT/out/web/loader"
+LOADER_OUT_DIR="$OUT_DIR/loader"
 LOADER_OUT_HTML="${LOADER_OUT_DIR}/index.html"
 S3_URI="s3://${BUCKET}/app/${VERSION}/"
 S3_LOADER_URI="s3://${BUCKET}/loader/index.html"
@@ -183,6 +215,8 @@ echo "  endpoint: ${ENDPOINT}"
 echo "  cache   : app=${CACHE_CONTROL}"
 echo "            loader=${LOADER_CACHE_CONTROL}"
 [ "$DRY_RUN" -eq 1 ] && echo "  mode    : DRY-RUN"
+[ "$BUILD_ONLY" -eq 1 ] && echo "  mode    : BUILD ONLY (nothing is uploaded)"
+[ "$PREPARED" -eq 1 ] && echo "  mode    : PREPARED (uploads ${OUT_DIR} as it is: no build)"
 [ "$DO_PRUNE" -eq 1 ] && echo "  prune   : below ${MIN_VERSION} (keep ${VERSION})"
 echo "═══════════════════════════════════════════════════"
 
@@ -194,7 +228,7 @@ echo "════════════════════════�
 # list's sha256 sits beside it, outside the uploaded folder.
 # shellcheck source=scripts/require-served-zones-build-env.sh
 source "$ROOT/scripts/require-served-zones-build-env.sh"
-ZONES_STAMP="$ROOT/out/web/served-zones-${VERSION}.sha256"
+ZONES_STAMP="$OUT_DIR/served-zones-${VERSION}.sha256"
 ensure_build() {
   if [ "$DRY_RUN" -eq 1 ]; then
     if [ -f "${LOCAL_DIR}/index.html" ]; then
@@ -440,7 +474,7 @@ elif python3 -c 'import boto3' 2>/dev/null; then
   have_boto=1
 fi
 
-if [ "$have_aws" -eq 0 ] && [ "$have_boto" -eq 0 ]; then
+if [ "$BUILD_ONLY" -eq 0 ] && [ "$have_aws" -eq 0 ] && [ "$have_boto" -eq 0 ]; then
   cat >&2 <<'EOF'
 ERROR: neither `aws` CLI nor Python boto3 is available.
 
@@ -850,12 +884,29 @@ PY
 }
 
 # ── main ──────────────────────────────────────────────────────────────────
-ensure_build
-prepare_loader
+if [ "$PREPARED" -eq 1 ]; then
+  # The held copy (release-promote.sh): uploaded as it is, never rebuilt.
+  for f in "${LOCAL_DIR}/index.html" "${LOADER_OUT_HTML}"; do
+    if [ ! -f "$f" ]; then
+      echo "ERROR: --prepared: $f is missing (nothing was uploaded)." >&2
+      exit 1
+    fi
+  done
+  echo "  Prepared: ${LOCAL_DIR} and ${LOADER_OUT_DIR} (no build, no loader preparation)"
+else
+  ensure_build
+  prepare_loader
+fi
 
 if [ "$DRY_RUN" -eq 0 ] && [ ! -f "${LOCAL_DIR}/index.html" ]; then
   echo "ERROR: ${LOCAL_DIR}/index.html not found after build." >&2
   exit 1
+fi
+
+if [ "$BUILD_ONLY" -eq 1 ]; then
+  echo ""
+  echo "✓ Built (not uploaded): ${LOCAL_DIR} and ${LOADER_OUT_DIR}"
+  exit 0
 fi
 
 if [ "$have_aws" -eq 1 ]; then

@@ -118,19 +118,35 @@ pub fn file_key_dir(home: &Path) -> PathBuf {
     vault_dir(home).join("key")
 }
 
-/// True when `k2_home` is the account's own `~/.k2` (password-database
-/// home, not `$HOME`) and no test harness marker is set.
+/// True when `k2_home` is the account's own home of this build
+/// (`paths::home_in_use` in the password-database home, not `$HOME`: K2's
+/// `~/.k2`, K5's `~/.k5` on a computer with no K2 or after "Start fresh")
+/// and no test harness marker is set.
 #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 fn keychain_home(k2_home: &Path, real_home: Option<&Path>) -> bool {
     if std::env::var_os("K2_TEST_AGENT_SHIM_DIR").is_some() {
         return false;
     }
     let Some(real) = real_home else { return false };
-    let want = k2_core::paths::k2_home_in(real);
+    let want = k2_core::paths::home_in_use(real);
     match (dunce::canonicalize(&k2_home), dunce::canonicalize(&want)) {
         (Ok(a), Ok(b)) => a == b,
         _ => k2_home == want,
     }
+}
+
+/// K5's own `~/.k5` whose box key is already in a file there: K5 0.47.0 to
+/// 0.47.4 kept it so (they asked for `~/.k2` by name, so K5's own home was
+/// "another home"). That home stays on its file: the vault is wrapped to
+/// that key, and nothing moves it to the Keychain unasked. Anything at a key
+/// name counts (a key of the wrong length, one that can't be read): the file
+/// store then answers as it always has, and nothing is written over it.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn key_stays_in_its_file(k2_home: &Path, real_home: Option<&Path>) -> bool {
+    let own = real_home.is_some_and(|r| k2_core::paths::home_in_use(r) != k2_core::paths::k2_home_in(r));
+    own && ["kek", "kek.next"].iter().any(|n| {
+        !matches!(std::fs::symlink_metadata(file_key_dir(k2_home).join(n)), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+    })
 }
 
 /// The key store this box should use now.
@@ -141,7 +157,8 @@ pub fn select_key_store(home: &Path) -> Arc<dyn KeyStore> {
         // started with another HOME (a test harness, a temp home) keeps its
         // box key in a file there instead, so it never reads or replaces
         // the account's real vault key.
-        if keychain_home(home, k2_core::agent_hooks::install::passwd_home().as_deref()) {
+        let real = k2_core::agent_hooks::install::passwd_home();
+        if keychain_home(home, real.as_deref()) && !key_stays_in_its_file(home, real.as_deref()) {
             return Arc::new(keychain::KeychainKeyStore::new());
         }
         Arc::new(FileKeyStore::new(file_key_dir(home)))
@@ -1015,13 +1032,69 @@ mod tests {
     fn only_the_accounts_own_home_uses_the_keychain() {
         let d = k2_vault::fsutil::TestDir::new("kc-home");
         let real = d.path().join("real");
-        std::fs::create_dir_all(k2_core::paths::k2_home_in(&real)).expect("mkdir");
+        std::fs::create_dir_all(k2_core::paths::home_in_use(&real)).expect("mkdir");
         let other = d.path().join("other").join(".k2");
         std::fs::create_dir_all(&other).expect("mkdir");
         assert!(!super::keychain_home(&other, Some(&real)));
-        assert!(!super::keychain_home(&k2_core::paths::k2_home_in(&real), None));
+        assert!(!super::keychain_home(&k2_core::paths::home_in_use(&real), None));
         let marked = std::env::var_os("K2_TEST_AGENT_SHIM_DIR").is_some();
-        assert_eq!(super::keychain_home(&k2_core::paths::k2_home_in(&real), Some(&real)), !marked);
+        assert_eq!(super::keychain_home(&k2_core::paths::home_in_use(&real), Some(&real)), !marked);
+    }
+
+    /// K5 on its own ~/.k5 (no K2 here): the Keychain, unless the home has
+    /// its key in a file already. K2's home beside it is never K5's, so it
+    /// never opens on K5's Keychain item.
+    #[cfg(all(unix, k2_bridge_receive))]
+    #[test]
+    fn k5s_own_home_uses_the_keychain_and_an_existing_file_key_stays() {
+        let d = k2_vault::fsutil::TestDir::new("kc-k5");
+        let real = d.path().join("real");
+        let k5 = k2_core::paths::k5_home_in(&real);
+        std::fs::create_dir_all(&k5).expect("mkdir");
+        let marked = std::env::var_os("K2_TEST_AGENT_SHIM_DIR").is_some();
+        let kc = |h: &std::path::Path| super::keychain_home(h, Some(&real)) && !super::key_stays_in_its_file(h, Some(&real));
+        assert_eq!(kc(&k5), !marked, "a fresh K5: the Keychain");
+
+        // K2's home beside it, Start fresh chosen: K5's own only.
+        let k2 = k2_core::paths::k2_home_in(&real);
+        std::fs::create_dir_all(&k2).expect("mkdir");
+        std::fs::write(k2.join("k2.db"), b"k2's").expect("db");
+        k2_core::k5_bridge::home_choice::choose_fresh(&real, unsafe { libc::getuid() }).expect("Start fresh");
+        assert_eq!(kc(&k5), !marked);
+        assert!(!super::keychain_home(&k2, Some(&real)), "never K2's home");
+
+        // A vault 0.47.4 made there, its key in a file.
+        let key_dir = super::file_key_dir(&k5);
+        let made = k2_vault::keystore::file::FileKeyStore::new(key_dir.clone());
+        drop(k2_vault::LocalVault::open(super::vault_dir(&k5), std::sync::Arc::new(made), k2_vault::OpenOptions { kdf: k2_vault::confirm::KdfCost::Floor }).expect("0.47.4's vault"));
+        assert!(super::key_stays_in_its_file(&k5, Some(&real)));
+        // Nothing readable as a key counts too: the file store answers.
+        std::fs::write(key_dir.join("kek"), b"short").expect("write");
+        assert!(super::key_stays_in_its_file(&k5, Some(&real)));
+        std::fs::remove_file(key_dir.join("kek")).expect("rm");
+        assert!(!super::key_stays_in_its_file(&k5, Some(&real)), "no file key");
+    }
+
+    /// K5 removed and installed again: `dev.k5.vault` still holds the old
+    /// key, and the home has no vault. The key is used, never replaced, the
+    /// new vault says it was made in place of a missing one, and a vault.db
+    /// the item's key doesn't open is refused with the item as it was.
+    #[test]
+    fn a_leftover_keychain_key_is_kept() {
+        use k2_vault::KeyStore as _;
+        let d = k2_vault::fsutil::TestDir::new("kc-left");
+        let opts = || k2_vault::OpenOptions { kdf: k2_vault::confirm::KdfCost::Floor };
+        let items = std::sync::Arc::new(k2_core::keychain_exact::fake::FakeItems::default());
+        let ks = || std::sync::Arc::new(super::keychain::KeychainKeyStore::with(items.clone(), vec!["/Applications/K5.app/daemon".into()]));
+        drop(k2_vault::LocalVault::open(d.path().join("first"), ks(), opts()).expect("the first install"));
+        let key = ks().load().expect("read").expect("a key");
+        let second = k2_vault::LocalVault::open(d.path().join("second"), ks(), opts()).expect("installed again");
+        assert!(ks().load().expect("read").expect("a key") == key, "the key is the same one");
+        drop(second);
+        // The first vault is another one now: refused, and nothing changed.
+        let e = k2_vault::LocalVault::open(d.path().join("first"), ks(), opts()).err().expect("another vault");
+        assert_eq!(e.code, "vault_substituted");
+        assert!(ks().load().expect("read").expect("a key") == key);
     }
 
     /// KV33: text K2 stores (here a ticket comment and an inbox note) never

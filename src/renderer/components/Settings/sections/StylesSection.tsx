@@ -465,7 +465,7 @@ export function StylesSection(): React.JSX.Element {
   const showDensity = selectedStyle.capabilities.gaps
   const showDials = selectedIsActive && selectedStyle.dials.length > 0
   // A choice tweaks the LIVE style too, and shows only where the engine can draw it.
-  const shownChoices = selectedIsActive ? selectedStyle.choices.filter(choiceSupported) : []
+  const shownChoices = selectedIsActive ? selectedStyle.choices.filter((c) => choiceSupported(c)) : []
   // Reduce glass only changes Glass, so it shows in Glass's detail. Unlike a
   // dial it is per computer, not per style, so it needs no "in use" check.
   const showReduceGlass = selectedStyle.id === 'glass'

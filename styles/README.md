@@ -73,7 +73,14 @@ one of a few named options, the way `dials` add sliders. Glass's **Corner shape*
   so the token file shows through and an edit to `tokens.json` shows at once;
 - `requires` (optional): a CSS `@supports` condition, such as
   `corner-shape: superellipse(2)`. The row shows only where `CSS.supports(requires)` is
-  true, so nobody picks something their engine can't draw.
+  true, so nobody picks something their engine can't draw. Corner shape's condition is
+  native `corner-shape` or the squircle mask fallback (`src/renderer/lib/squircle-mode.ts`);
+  the fallback counts only once it draws (`SQUIRCLE_FALLBACK_READY`).
+
+Picking Round in Corner shape also sets `<html data-squircle="off">`, which turns off the
+mask fallback as the Round tokens turn off the native shapes. The fallback's mask images are
+generated (`scripts/squircle-svg.mjs`) and emitted on `:root` as `--sq-fill` and
+`--sq-ring-<role>`; never write one by hand.
 
 The pick is saved per user in `localStorage` (`k2.choice.<styleId>.<choiceId>`). Only a
 saved option other than the default is stamped; an unknown value, or storage that can't be

@@ -35,6 +35,12 @@
  * picks Round by writing round to the three shapes and 1 to
  * --corner-comp-squircle inline on <html>; Squircle, the default, writes nothing.
  *
+ * Engines without corner-shape (WebKit) get a mask fallback instead: rules
+ * scoped to html[data-squircle="fallback"] (lib/squircle-mode stamps it; Round
+ * and Terminal make it "off") that read the generated mask images
+ * (var(--sq-fill), var(--sq-ring-<role>), scripts/squircle-svg.mjs). Until
+ * they ship, such an engine draws exactly what it drew before.
+ *
  * Scope: only what carries a radius. Glass's rounded classes and attributes,
  * the classes that read a radius token, inline radii, the materials, and the
  * form controls. Never a universal selector, and never inside a Garden, a

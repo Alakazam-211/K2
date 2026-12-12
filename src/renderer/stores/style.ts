@@ -39,6 +39,7 @@ import {
 } from '@/lib/style-resolve'
 import { dialStorageKey, formatDialValue, resolveDialValue } from '@/lib/style-dials'
 import { choiceStorageKey, resolveChoiceOption } from '@/lib/style-choices'
+import { stampSquircleMode, stylePlainCorners } from '@/lib/squircle-mode'
 import {
   ACCENT_VARS,
   accentStorageKey,
@@ -182,20 +183,29 @@ function stampChoiceOption(choice: StyleChoiceMeta, optionId: string | null): vo
  *  any option of any style's choices declares is cleared first, so switching
  *  styles never leaves one behind; then only a saved option other than the
  *  default is stamped (`k2.choice.<styleId>.<choiceId>`). An unknown value or
- *  a storage failure leaves the default. */
+ *  a storage failure leaves the default. <html data-squircle> follows the
+ *  Corner shape pick (lib/squircle-mode). */
 function stampChoiceProperties(style: StyleMeta): void {
   const html = document.documentElement
   for (const s of STYLES) {
     for (const c of s.choices) for (const o of c.options) for (const name of Object.keys(o.tokens ?? {})) html.style.removeProperty(name)
   }
+  const saved: Record<string, string | null> = {}
   for (const choice of style.choices) {
-    let raw: string | null = null
-    try {
-      raw = localStorage.getItem(choiceStorageKey(style.id, choice.id))
-    } catch {
-      // Privacy-mode storage failure → the default.
-    }
+    // Privacy-mode storage failure → null, the default.
+    const raw = readChoice(style.id, choice.id)
+    saved[choice.id] = raw
     stampChoiceOption(choice, raw)
+  }
+  stampSquircleMode(stylePlainCorners(style, (c) => saved[c.id] ?? null))
+}
+
+/** A choice's saved option id, or null (none, or storage unavailable). */
+function readChoice(styleId: string, choiceId: string): string | null {
+  try {
+    return localStorage.getItem(choiceStorageKey(styleId, choiceId))
+  } catch {
+    return null
   }
 }
 
@@ -888,7 +898,11 @@ export const useStyleStore = create<StyleState>((set, get) => ({
       // Still applies below for this session; it just won't survive a relaunch.
       saved = false
     }
-    if (typeof document !== 'undefined') stampChoiceOption(choice, optionId)
+    if (typeof document !== 'undefined') {
+      stampChoiceOption(choice, optionId)
+      // The pick just made counts even when storage refused it.
+      stampSquircleMode(stylePlainCorners(style, (c) => (c.id === choice.id ? optionId : readChoice(style.id, c.id))))
+    }
     return saved
   },
 

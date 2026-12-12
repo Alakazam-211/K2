@@ -1459,11 +1459,22 @@ async fn update_check_owner_and_admin_pass_the_gate() {
     let _g = lock();
     with_temp_home(|| {
         // Point the manifest fetch at a LOCAL stub so no external network is
-        // touched. STUB_MANIFEST publishes 0.46.999 with an artifact for this
-        // platform, so check returns 200 with available:true. It is a K2
-        // version on purpose: 0.47.0 and above are K5, which K2's updater
-        // refuses as another product.
-        let base = start_stub_manifest_server(STUB_MANIFEST);
+        // touched. The stub publishes the release after this daemon's own
+        // (derived, never pinned: a pinned "newer" version stops being newer
+        // once the repo passes it) with an artifact for every platform. It is
+        // offered when this brand's updater takes it: brand k5 always, brand
+        // k2 only below 0.47.0 (K5's versions), so from 0.47.x a brand-k2
+        // build answers 200 with available:false.
+        let current = k2_daemon::update_routes::current_version();
+        let newer = {
+            let core = current.split(['-', '+']).next().expect("a version");
+            let p: Vec<u64> = core.split('.').map(|x| x.parse().expect("x.y.z")).collect();
+            format!("{}.{}.{}", p[0], p[1], p[2] + 1)
+        };
+        let offered = k2_core::update_gate::check_update_version(&newer).is_ok();
+        let manifest = STUB_MANIFEST.replace("\"version\":\"0.46.999\"", &format!("\"version\":\"{newer}\""));
+        assert!(manifest.contains(&newer), "the stub names {newer}");
+        let base = start_stub_manifest_server(Box::leak(manifest.into_boxed_str()));
         std::env::set_var("K2SO_DAEMON_MANIFEST_URL", format!("{base}daemon-latest.json"));
 
         let admin = seed_user_session("upd_admin", "password123", Role::Admin);
@@ -1478,8 +1489,8 @@ async fn update_check_owner_and_admin_pass_the_gate() {
         );
         assert_eq!(r.status, 200, "owner check must 200; body={}", r.body);
         let v: serde_json::Value = serde_json::from_str(&r.body).expect("check json");
-        assert_eq!(v["latest"], serde_json::json!("0.46.999"), "latest from stub; body={}", r.body);
-        assert_eq!(v["available"], serde_json::json!(true), "0.46.999 is newer; body={}", r.body);
+        assert_eq!(v["latest"], serde_json::json!(newer), "latest from stub; body={}", r.body);
+        assert_eq!(v["available"], serde_json::json!(offered), "{newer} is newer than {current}; offered by this brand: {offered}; body={}", r.body);
 
         // Admin session → 200 too (#660 owner-or-admin tier).
         let r = http(

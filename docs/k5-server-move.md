@@ -1,6 +1,6 @@
 # Moving a headless Linux server from K2 to K5
 
-A K2 server (0.46.20 or newer, run by the systemd system unit
+A K2 server (0.46.21 or newer, run by the systemd system unit
 `k2-daemon.service` as its own user, data in that user's `~/.k2`) moves to K5
 **in place**: the daemon, the `k5` program beside it and the root helper are
 replaced; the home and everything in `~/.k2` stay where they are, and the
@@ -25,9 +25,9 @@ In the commands below, `<version>` is the K5 release (0.47.0 or newer) and
 
 ## Before
 
-1. **K2 0.46.20 or newer, running and answering.** `k2 daemon status` as the
+1. **K2 0.46.21 or newer, running and answering.** `k2 daemon status` as the
    daemon user. An older K2 is refused: update K2 first
-   (`sudo sh install-daemon.sh --user k2 --version 0.46.20`).
+   (`sudo sh install-daemon.sh --user k2 --version 0.46.21`).
 2. **`sqlite3`.** `sudo apt-get install -y sqlite3`. Without it, back up
    `~/.k2` yourself and pass `--backup-done <path>`. (The signatures are
    checked inside the program; no `minisign` is needed.)
@@ -74,7 +74,7 @@ In order, with nothing changed until every check passes:
    or newer, not a test build, its sha256. The bytes checked are the bytes
    installed.
 2. **The server.** The unit is loaded, runs as a normal user (`User=`), from
-   `<dir>/k2-daemon`, and is running; K2 at or above 0.46.20 answers its
+   `<dir>/k2-daemon`, and is running; K2 at or above 0.46.21 answers its
    `/boot-status`; no user unit for the daemon competes with the system unit
    (a server run by a user unit is refused); `~/.k2` is a real folder and
    there is no `~/.k5`; nothing of K5 is there yet (a half-moved server is
@@ -134,7 +134,7 @@ waits for K2's version, and checks that every saved file is as the backup has
 it. Run on a server that already matches the backup and runs K2, it says
 "Nothing to do".
 
-Nothing moved, so it is a binary swap: K2 0.46.20 ignores
+Nothing moved, so it is a binary swap: K2 0.46.21 ignores
 `keep-k2-home.json` (it stays, so a later move finds the decision made) and
 opens a database K5 changed (it logs the changes it doesn't know). The
 database copies stay in `<backup>/db/` (root's); restoring them (daemon
@@ -142,7 +142,7 @@ stopped, then owned by the daemon user again) gives back the data as it was
 before the move, without what K5 wrote since.
 
 The alternative, without the backup: K2's `install-daemon.sh` with an
-explicit downgrade, `sudo sh install-daemon.sh --user k2 --version 0.46.20
+explicit downgrade, `sudo sh install-daemon.sh --user k2 --version 0.46.21
 --no-service`, then `sudo systemctl restart k2-daemon.service`.
 
 ## Exit codes

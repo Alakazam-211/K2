@@ -72553,7 +72553,7 @@ WHO RUNS IT
   release). K2's install-daemon.sh never installs K5; it points here. A
   desktop doesn't use this: it moves with Upgrade to K5 in the K2 app.
 
-BEFORE (K2 0.46.20 or newer, running; K5's files at hand)
+BEFORE (K2 0.46.21 or newer, running; K5's files at hand)
   1. One folder under /root (only root may write it: the program runs as
      root and refuses any other place) with K5's release files for this
      computer (x86_64 or aarch64):
@@ -72587,7 +72587,7 @@ THE MOVE
     not root; the program not in a root-only folder; a file missing,
     unsigned, the wrong version or not K5's; no unit, a unit run as root, or
     a daemon that isn't running;
-    a K2 older than 0.46.20, the floor K5 moves from (update K2 first);
+    a K2 older than 0.46.21, the floor K5 moves from (update K2 first);
     a desktop app, a display, or a display manager
     without K2's server unit (a desktop: Upgrade to K5 there); a user unit
     beside the system unit; a home of K5's own already there; a half-moved
@@ -72608,7 +72608,7 @@ GOING BACK
     waits until K2's version answers instead of K5's, and checks every file
     is as saved.
     Nothing moved, so it is a binary swap:
-    K2 0.46.20 ignores K5's keep-k2-home.json and opens a database K5 changed
+    K2 0.46.21 ignores K5's keep-k2-home.json and opens a database K5 changed
     (it logs what it doesn't know). The database copies stay in <backup>/db/.
 
 AGENTS

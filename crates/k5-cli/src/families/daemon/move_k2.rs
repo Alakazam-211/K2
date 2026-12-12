@@ -117,13 +117,14 @@ pub const MANIFEST: &str = "daemon-latest.json";
 
 /// The usage, for agents and people (`k5 daemon install --from-k2 --help`).
 pub fn help() -> String {
+    let bridge = k2_client::takeover_marker::bridge_version();
     format!(
         "Usage: {CLI} daemon install --from-k2 <release folder> [--unit <name>]
                           [--backup-dir <dir> | --backup-done <path>]
                           [--wait <seconds>] [--dry-run]
        {CLI} daemon install --back-to-k2 <backup folder> [--wait <seconds>] [--dry-run]
 
-  Move a headless Linux server from K2 (0.46.20 or newer) to {PRODUCT}, in place,
+  Move a headless Linux server from K2 ({bridge} or newer) to {PRODUCT}, in place,
   and back. Run it as root on the server, with {PRODUCT}'s own {CLI} program
   (k5-cli-linux-<arch> from the release folder), from a folder only root can
   write (under /root): a program run as root never runs from a folder anyone
@@ -147,7 +148,7 @@ pub fn help() -> String {
        brand mark in both; the root helper signed by a root-helper key, its
        build marker equal to the signed comment, its sha256.
     2. Checks the server, and says which fact failed: the system unit runs
-       K2's daemon as a normal user (User=), from <dir>/k2-daemon; K2 0.46.20
+       K2's daemon as a normal user (User=), from <dir>/k2-daemon; K2 {bridge}
        or newer answers on its /boot-status; no user unit competes; ~/.k2 is
        a real folder and there is no ~/.k5; nothing of {PRODUCT} is there yet
        (a half-moved server is pointed at its backup); and this is a server by
@@ -174,7 +175,7 @@ pub fn help() -> String {
   (unit and drop-ins, root helper, {CLI} program, daemon) and says so, takes
   the exit-77 drop-in off if the move added it, restarts, waits for K2's
   version, and checks every file is as the backup has it. Nothing moved, so
-  this is a binary swap: K2 0.46.20
+  this is a binary swap: K2 {bridge}
   ignores keep-k2-home.json and opens a database {PRODUCT} changed (it logs the
   changes it doesn't know). The database copies stay in <backup>/db/.
 
@@ -2029,6 +2030,21 @@ mod tests {
             assert!(h.contains(want), "help lacks {want:?}:\n{h}");
         }
         assert!(h.lines().all(|l| l.chars().count() <= 84), "a help line is too long:\n{h}");
+    }
+
+    /// The floor is the one file's (`brand/k2-bridge-version.txt`): the help,
+    /// the study page and the server guide name no other K2 0.46.x.
+    #[test]
+    fn every_text_of_the_move_names_the_bridge_version() {
+        let bridge = k2_client::takeover_marker::bridge_version();
+        let help = help();
+        let study = include_str!("../../../../../cli/text/study/server-move.txt");
+        let guide = include_str!("../../../../../docs/k5-server-move.md");
+        for (name, text) in [("help", help.as_str()), ("study page", study), ("docs/k5-server-move.md", guide)] {
+            assert!(text.contains(&format!("{bridge} or newer")), "{name} doesn't name the floor {bridge}");
+            let rest = text.replace(bridge, "");
+            assert!(!rest.contains("0.46."), "{name} names a K2 0.46.x other than the bridge {bridge}");
+        }
     }
 
     #[test]

@@ -1,10 +1,9 @@
 // The bridge moments' two marks, [K2] → [K5] (K2 Design: the sheet's
 // header at 28px, the full-window screens at 64px), always the same size
-// and corner radius. The K2 mark is the app's own logo. K5's logo stays
-// private until 0.47.0 (never in this public repo), so its tile carries
-// the name in text until then.
+// and corner radius. The K2 mark is the app's own logo; the K5 mark is
+// K5's app icon (brand/k5/icons/128x128.png, public since K5 0.47.0).
 import { APP_LOGO } from '@/lib/app-logo'
-import { NEW_APP } from '@/lib/k5-bridge/words'
+import k5Logo from '../../assets/k5-logo.png'
 
 export type BetweenGlyph = 'arrow' | 'warn'
 
@@ -24,12 +23,15 @@ export function BridgeMarks({ size, between = 'arrow' }: { size: 28 | 64; betwee
           <path d="M2 8h11M9 4l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       )}
-      <span
-        className="inline-flex items-center justify-center border border-[var(--color-border)] bg-[var(--color-bg-elevated)] font-semibold text-[var(--color-text-primary)]"
-        style={{ width: size, height: size, borderRadius: radius, fontSize: Math.round(size * 0.38) }}
-      >
-        {NEW_APP}
-      </span>
+      <img
+        src={k5Logo}
+        alt=""
+        width={size}
+        height={size}
+        draggable={false}
+        style={{ borderRadius: radius }}
+        data-testid="k5-bridge-k5-mark"
+      />
     </div>
   )
 }

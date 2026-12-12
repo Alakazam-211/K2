@@ -170,3 +170,14 @@ describe('the sheet opens by itself', () => {
     expect(typingNow(document.body)).toBe(false)
   })
 })
+
+describe('the bridge marks', () => {
+  it('draw K5 as its logo, not a text tile', async () => {
+    const { BridgeMarks } = await import('./BridgeMarks')
+    render(<BridgeMarks size={28} />)
+    const mark = screen.getByTestId('k5-bridge-k5-mark')
+    expect(mark.tagName).toBe('IMG')
+    expect(mark.getAttribute('src')).toMatch(/k5-logo/)
+    expect(screen.getByTestId('k5-bridge-marks').textContent).toBe('')
+  })
+})

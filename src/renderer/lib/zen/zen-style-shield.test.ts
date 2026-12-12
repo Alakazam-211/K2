@@ -81,6 +81,7 @@ describe('Styles shield coverage', () => {
       'inset',
       'divider',
       'ring',
+      'accent',
       'shadow',
       'material',
       'tile',

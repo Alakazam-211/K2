@@ -6,7 +6,8 @@
 //      focus groups on, the focus group Kessel joins: Workspace settings' own
 //      Focus group picker, the active group chosen.
 //   2. What Kessel thinks with: the claude, codex and grok tools signed in on
-//      this server, with the server default chosen. With Claude chosen, the
+//      this server, and Use another tool to sign in to one more; the only one
+//      is chosen, one of several is the person's choice. With Claude chosen, the
 //      person may accept Claude's bypass-permissions question for Kessel here
 //      (plan 4b v6): two answers of equal weight, neither focused first, and a
 //      line under them that says what the chosen one does. The
@@ -70,6 +71,8 @@ export const KESSEL_SHEET_COPY = {
   step2: `Choose ${LEAD_AGENT_NAME}’s tool`,
   adminCreator: `${LEAD_AGENT_NAME} will ask an Owner before changing your Org Chart, which sets who leads which agents.`,
   create: `Create ${LEAD_AGENT_NAME}`,
+  /** Under the tools signed in: sign in to one that isn't on the list. */
+  otherTool: 'Use another tool',
 } as const
 
 /** Step 2's "Your other agents" line (prd-k5-admin-agent-v3 C-16): K5
@@ -180,10 +183,10 @@ export function signedInKesselTools(doc: LlmAccountsDoc | null | undefined): Kes
   return out
 }
 
-/** The server default when it's one of `tools`, else the first of them. */
-export function defaultKesselTool(tools: readonly KesselTool[], serverDefault: string | null | undefined): string | null {
-  if (serverDefault && tools.some((t) => t.tool === serverDefault)) return serverDefault
-  return tools[0]?.tool ?? null
+/** The tool chosen for the person: the only one there is. With several, they
+ *  choose (the server default keeps its tag, and is picked for nobody). */
+export function onlyKesselTool(tools: readonly KesselTool[]): string | null {
+  return tools.length === 1 ? tools[0].tool : null
 }
 
 /** The folder Kessel gets for `handle`: the default folder's parent plus the
@@ -403,7 +406,9 @@ function KesselSheetBody(): React.JSX.Element {
   const [name, setName] = useState('')
   const [handle, setHandle] = useState('')
   const [touched, setTouched] = useState(false)
-  const [tool, setTool] = useState<string | null>(null)
+  const [pickedTool, setTool] = useState<string | null>(null)
+  // The person's pick while it's still signed in, else the only tool.
+  const tool = pickedTool && tools.some((t) => t.tool === pickedTool) ? pickedTool : onlyKesselTool(tools)
   /** The person's pick; null follows the active group. */
   const [pickedGroup, setPickedGroup] = useState<string | null>(null)
   const group = pickedGroup !== null && (pickedGroup === '' || focusGroups.some((g) => g.id === pickedGroup))
@@ -427,12 +432,6 @@ function KesselSheetBody(): React.JSX.Element {
     setName(defaults.name)
     setHandle(defaults.handle)
   }, [defaults, touched])
-
-  // The server default, until the person picks (or it stops being signed in).
-  useEffect(() => {
-    if (tool && tools.some((t) => t.tool === tool)) return
-    setTool(defaultKesselTool(tools, serverDefault))
-  }, [tools, serverDefault, tool])
 
   // Who is making Kessel: the daemon's own answer, as other surfaces read it.
   useEffect(() => {
@@ -731,14 +730,14 @@ function KesselSheetBody(): React.JSX.Element {
         </div>
       ) : (
         <div role="radiogroup" aria-label={KESSEL_SHEET_COPY.step2} className="space-y-2" data-testid="kessel-tools">
-          {tools.map((t) => (
+          {tools.map((t, i) => (
             <label key={t.tool} className="flex items-start gap-2 cursor-pointer" data-kessel-tool={t.tool}>
               <Radio
                 name="kessel-tool"
                 className="mt-0.5"
                 value={t.tool}
                 checked={tool === t.tool}
-                autoFocus={tool === t.tool}
+                autoFocus={tool ? tool === t.tool : i === 0}
                 disabled={busy}
                 onChange={() => setTool(t.tool)}
                 data-testid={`kessel-tool-${t.tool}`}
@@ -754,6 +753,11 @@ function KesselSheetBody(): React.JSX.Element {
           ))}
         </div>
       )}
+      {accounts && !noTool ? (
+        <Button variant="quiet" size="md" disabled={busy} onClick={() => setSigningIn(true)} data-testid="kessel-other-tool">
+          {KESSEL_SHEET_COPY.otherTool}
+        </Button>
+      ) : null}
       {tool === BYPASS_CONSENT_TOOL && accounts && !noTool ? (
         <Surface
           chamfer

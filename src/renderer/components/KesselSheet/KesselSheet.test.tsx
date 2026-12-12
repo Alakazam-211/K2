@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 //
 // The Kessel sheet: step 1 starts from the daemon's kesselDefaults (editable), step
-// 2 lists the signed-in claude, codex and grok tools with the server default
-// chosen, an Admin creator is told Kessel asks an Owner, Create Kessel posts and then
+// 2 lists the signed-in claude, codex and grok tools (the only one chosen, one
+// of several left to the person) with Use another tool, an Admin creator is told Kessel asks an Owner, Create Kessel posts and then
 // opens Kessel's Chat tab in Split (terminal and Thread), and a refusal is shown plainly.
 // Each step is a form (Enter moves on), a server with no tool signed in
 // offers Sign in, and Kessel already there says so and opens it. The sheet
@@ -77,7 +77,7 @@ import KesselSheet, {
   KESSEL_ADMIN_AGENT_COPY,
   isOwnerCreator,
   KESSEL_BYPASS,
-  defaultKesselTool,
+  onlyKesselTool,
   defaultKesselFocusGroup,
   focusGroupOptions,
   isAdminCreator,
@@ -168,10 +168,13 @@ async function openSheet(): Promise<void> {
   expect(screen.getByTestId('kessel-name')).toBeTruthy()
 }
 
-async function toStep2(): Promise<void> {
+/** On to step 2, with `pick` chosen (null: nothing touched there). */
+async function toStep2(pick: string | null = 'codex'): Promise<void> {
   fireEvent.click(screen.getByTestId('kessel-next'))
   await settled()
   expect(screen.getByTestId('kessel-create')).toBeTruthy()
+  const radio = pick ? screen.queryByTestId(`kessel-tool-${pick}`) : null
+  if (radio) fireEvent.click(radio)
 }
 
 /** Hold the daemon's "who is this" answer; the result gives it and lets the
@@ -207,16 +210,68 @@ describe('KesselSheet', () => {
     expect((screen.getByTestId('kessel-next') as HTMLButtonElement).disabled).toBe(true)
   })
 
-  it('step 2 lists only signed-in claude, codex and grok, with the server default chosen', async () => {
+  it('step 2 lists only signed-in claude, codex and grok; with several, none is chosen and nothing can be made until one is', async () => {
     await openSheet()
-    await toStep2()
+    await toStep2(null)
     expect(screen.getByText(KESSEL_SHEET_COPY.step2)).toBeTruthy()
     expect(screen.getByTestId('kessel-tool-claude')).toBeTruthy()
     expect(screen.getByTestId('kessel-tool-codex')).toBeTruthy()
     expect(screen.queryByTestId('kessel-tool-grok')).toBeNull()
     expect(screen.queryByTestId('kessel-tool-gemini')).toBeNull()
-    expect((screen.getByTestId('kessel-tool-codex') as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByTestId('kessel-tool-codex') as HTMLInputElement).checked).toBe(false)
     expect((screen.getByTestId('kessel-tool-claude') as HTMLInputElement).checked).toBe(false)
+    // The server default keeps its tag; Claude's question waits for Claude.
+    expect(screen.getByTestId('kessel-tools').querySelector('[data-kessel-tool=codex]')?.textContent).toContain('Server default')
+    expect(screen.queryByTestId('kessel-bypass')).toBeNull()
+    expect((screen.getByTestId('kessel-create') as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.submit(screen.getByTestId('kessel-create').closest('form')!)
+    expect(h.daemonCliPost).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByTestId('kessel-tool-codex'))
+    expect((screen.getByTestId('kessel-create') as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('only one signed in: it is chosen', async () => {
+    accountsBody = { tools: [tool('claude', 'Claude', [{ id: 'a1', state: 'signed_in', kind: 'subscription' }]), tool('codex', 'Codex', [])] }
+    await openSheet()
+    await toStep2(null)
+    expect((screen.getByTestId('kessel-tool-claude') as HTMLInputElement).checked).toBe(true)
+  })
+
+  it('Use another tool: Claude is signed in, Codex is wanted. The choice opens in this sheet’s place and comes back with both, neither chosen, and what was typed', async () => {
+    const claude = tool('claude', 'Claude', [{ id: 'a1', state: 'signed_in', kind: 'subscription' }])
+    accountsBody = { tools: [claude, tool('codex', 'Codex', [])] }
+    await openSheet()
+    fireEvent.change(screen.getByTestId('kessel-name'), { target: { value: 'Ada' } })
+    await toStep2(null)
+    fireEvent.click(screen.getByTestId('kessel-other-tool'))
+    expect(screen.getByRole('dialog', { name: CHOOSE_TOOL_COPY.title })).toBeTruthy()
+    expect(screen.queryByTestId('llm-do-later')).toBeNull()
+    // Esc, with nothing signed in: back where the person was.
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect((screen.getByTestId('kessel-tool-claude') as HTMLInputElement).checked).toBe(true)
+    fireEvent.click(screen.getByTestId('kessel-other-tool'))
+    fireEvent.click(screen.getByTestId('llm-provider-codex').querySelector('input')!)
+    fireEvent.change(screen.getByTestId('llm-login-label'), { target: { value: 'work' } })
+    h.daemonCliPost.mockImplementation(async (route: string) => {
+      if (route === 'llm/accounts/add') {
+        accountsBody = { tools: [claude, tool('codex', 'Codex', [{ id: 'a9', state: 'signed_in', kind: 'subscription' }])] }
+        return { account: { id: 'a9' }, login: { loginId: 'l1', accountId: 'a9', tool: 'codex', label: 'work', state: 'signed_in', done: true, screen: [] } }
+      }
+      return { workspaceId: 'ws-kessel', name: 'Ada', path: '/home/r/k2-agents/kessel' }
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('llm-login-start'))
+    })
+    await settled()
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    await settled()
+    expect((screen.getByTestId('kessel-tool-claude') as HTMLInputElement).checked).toBe(false)
+    expect((screen.getByTestId('kessel-tool-codex') as HTMLInputElement).checked).toBe(false)
+    fireEvent.click(screen.getByTestId('kessel-tool-codex'))
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('kessel-create'))
+    })
+    expect(h.daemonCliPost).toHaveBeenCalledWith('first-run/kessel', { tool: 'codex', name: 'Ada', handle: 'kessel' })
   })
 
   it('an Owner or the owner token sees no Admin line', async () => {
@@ -327,6 +382,7 @@ describe('KesselSheet', () => {
     await openSheet()
     fireEvent.submit(screen.getByTestId('kessel-name').closest('form')!)
     await waitFor(() => expect(screen.getByTestId('kessel-create')).toBeTruthy())
+    fireEvent.click(await screen.findByTestId('kessel-tool-codex'))
     await act(async () => {
       fireEvent.keyDown(screen.getByTestId('kessel-tool-codex'), { key: 'Enter' })
     })
@@ -712,14 +768,11 @@ describe('Kessel sheet helpers', () => {
     expect(signedInKesselTools(null)).toEqual([])
   })
 
-  it('the server default is chosen when signed in, else the first tool', () => {
-    const tools = [
-      { tool: 'claude', display: 'Claude' },
-      { tool: 'codex', display: 'Codex' },
-    ]
-    expect(defaultKesselTool(tools, 'codex')).toBe('codex')
-    expect(defaultKesselTool(tools, 'grok')).toBe('claude')
-    expect(defaultKesselTool([], 'claude')).toBeNull()
+  it('the only tool is chosen; with none or several the person chooses', () => {
+    const [claude, codex] = [{ tool: 'claude', display: 'Claude' }, { tool: 'codex', display: 'Codex' }]
+    expect(onlyKesselTool([codex])).toBe('codex')
+    expect(onlyKesselTool([claude, codex])).toBeNull()
+    expect(onlyKesselTool([])).toBeNull()
   })
 
   it('an Admin creator is an Admin login, not an Owner or the owner token', () => {

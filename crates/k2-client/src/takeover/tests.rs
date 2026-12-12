@@ -724,3 +724,6 @@ mod review2;
 
 #[path = "switch_0473_tests.rs"]
 mod switch_0473;
+
+#[path = "switch_0475_tests.rs"]
+mod switch_0475;

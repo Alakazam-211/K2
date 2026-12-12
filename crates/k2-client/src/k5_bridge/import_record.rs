@@ -343,22 +343,92 @@ pub fn path_in(k5_home: &Path) -> PathBuf {
 
 /// Read it: `Ok(None)` no record. A link or a non-file isn't a record.
 pub fn read(k5_home: &Path) -> Result<Option<ImportRecord>, String> {
-    let p = path_in(k5_home);
+    read_at(&path_in(k5_home))
+}
+
+fn read_at(p: &Path) -> Result<Option<ImportRecord>, String> {
     match std::fs::symlink_metadata(&p) {
         Ok(m) if m.is_file() && m.len() <= 1 << 20 => {}
         Ok(_) => return Err(format!("{} isn't a record", p.display())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("{} ({e})", p.display())),
     }
-    let b = std::fs::read(&p).map_err(|e| format!("{} ({e})", p.display()))?;
+    let b = std::fs::read(p).map_err(|e| format!("{} ({e})", p.display()))?;
     serde_json::from_slice(&b).map(Some).map_err(|e| format!("{} is malformed ({e})", p.display()))
 }
 
 /// Write it atomically, 0600 (temp file in the folder, fsync, rename).
 pub fn write(k5_home: &Path, rec: &ImportRecord) -> std::io::Result<()> {
     let p = path_in(k5_home);
+    std::fs::create_dir_all(p.parent().expect("a folder"))?;
+    write_at(&p, rec)
+}
+
+/// The record of a switch that didn't finish (K.11, K2's answer 2): its
+/// reason, for K5's first screen when it opens again. In K5's journal
+/// folder, never in a home: a `~/.k5` made before the switch would make
+/// the next switch refuse (both homes real, the takeover's preflight), and
+/// K2's home is K2's. The first screen is the only reader
+/// (`k5_switch_failed`); a later switch replaces it, and once a switch is
+/// done or Start fresh is chosen that screen never shows again.
+pub const FAILED_FILE: &str = "k2-handover-failed.json";
+
+/// [`FAILED_FILE`] in K5's journal folder `journal_dir`.
+pub fn failed_path_in(journal_dir: &Path) -> PathBuf {
+    journal_dir.join(FAILED_FILE)
+}
+
+/// Write a failed switch's record in `journal_dir` (made `0700` when
+/// missing, as the takeover's preflight wants it), `0600`, atomically.
+pub fn write_failed_in(journal_dir: &Path, rec: &ImportRecord) -> std::io::Result<()> {
+    if std::fs::symlink_metadata(journal_dir).is_err() {
+        let mut b = std::fs::DirBuilder::new();
+        b.recursive(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            b.mode(0o700);
+        }
+        b.create(journal_dir)?;
+    }
+    write_at(&failed_path_in(journal_dir), rec)
+}
+
+/// The failed switch's record in `journal_dir`: `Ok(None)` none.
+pub fn read_failed_in(journal_dir: &Path) -> Result<Option<ImportRecord>, String> {
+    read_at(&failed_path_in(journal_dir))
+}
+
+/// Remove it (a new switch began). Not there is fine.
+pub fn clear_failed_in(journal_dir: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(failed_path_in(journal_dir)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
+/// [`write_failed_in`] K5's journal folder for the user record's home.
+pub fn write_failed(rec: &ImportRecord) -> Result<PathBuf, String> {
+    let dir = failed_journal_dir()?;
+    write_failed_in(&dir, rec).map_err(|e| format!("write {}: {e}", failed_path_in(&dir).display()))?;
+    Ok(failed_path_in(&dir))
+}
+
+/// K5's journal folder for the user record's home.
+pub fn failed_journal_dir() -> Result<PathBuf, String> {
+    let home = super::real_home::real_user_home().ok_or("this user has no home in the user record")?;
+    super::handoff::journal_dir(&home).ok_or_else(|| "K5's journal folder can't be named".to_string())
+}
+
+/// The failed record for K2's refusal while K5 waited (the wait's
+/// `failed`, K2's raw serve code): classified as `k2-refused:<code>`.
+pub fn failed_in_k2(k2_code: &str, from_version: &str, now: u64) -> ImportRecord {
+    ImportRecord::failed(&format!("k2-refused:{k2_code}"), "", from_version, now)
+}
+
+/// Write `rec` at `p` atomically, 0600.
+fn write_at(p: &Path, rec: &ImportRecord) -> std::io::Result<()> {
     let dir = p.parent().expect("a folder");
-    std::fs::create_dir_all(dir)?;
     let body = serde_json::to_vec_pretty(rec).map_err(std::io::Error::other)?;
     // A new file under a name nobody can guess: never an existing file,
     // never through a link a same-user program left there.
@@ -376,7 +446,7 @@ pub fn write(k5_home: &Path, rec: &ImportRecord) -> std::io::Result<()> {
         f.write_all(&body)?;
         f.sync_all()?;
     }
-    std::fs::rename(&tmp, &p)?;
+    std::fs::rename(&tmp, p)?;
     if let Ok(d) = std::fs::File::open(dir) {
         let _ = d.sync_all();
     }
@@ -500,6 +570,32 @@ mod tests {
         let f = ImportRecord::failed("k2-refused:peer-check:requirement", "", "0.46.20", 9);
         assert_eq!(f.outcome, "failed");
         assert_eq!(f.reason.unwrap().code, reason::K5_NOT_GENUINE);
+    }
+
+    /// K.11's `k11-k2-stopped` table: K2's raw serve code from the wait
+    /// becomes one final reason (the screen's words are keyed by it, never
+    /// by the raw code).
+    #[test]
+    fn k2s_serve_codes_from_the_wait_map_to_the_k11_reasons() {
+        let cases = [
+            ("peer-check:flags", reason::K5_NOT_GENUINE, None),
+            ("peer-check:requirement", reason::K5_NOT_GENUINE, None),
+            ("k5-too-old", reason::K5_TOO_OLD, None),
+            ("keychain-would-prompt", reason::KEYCHAIN_WOULD_PROMPT, Some(item::VAULT_KEY)),
+            ("keychain-error", reason::KEYCHAIN_ERROR, Some(item::VAULT_KEY)),
+            ("connect-read", reason::KEYCHAIN_ERROR, Some(item::CONNECT)),
+            ("no-app-set", reason::K2_NOT_WAITING, None),
+            ("already-served", reason::K2_NOT_WAITING, None),
+            ("refused", reason::UNEXPECTED, None),
+            ("", reason::UNEXPECTED, None),
+        ];
+        for (code, want, it) in cases {
+            let rec = failed_in_k2(code, "0.46.20", 4);
+            assert_eq!(rec.result, "failed");
+            let r = rec.reason.expect("a reason");
+            assert_eq!((r.code.as_str(), r.item.as_deref()), (want, it), "{code}");
+            assert_eq!(r.raw, format!("k2-refused:{code}"));
+        }
     }
 
     #[test]

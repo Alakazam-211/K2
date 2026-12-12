@@ -47,6 +47,27 @@ impl SwitchError {
         SwitchError { outcome: "error", step: None, error: error.to_string(), undo_errors: Vec::new() }
     }
 
+    /// The import record's raw code for this failure (K.11, K2's answer 2):
+    /// `k2-too-old` for that refusal, `undone` for a switch that was undone
+    /// or stopped part-way, `refused` for anything else that changed
+    /// nothing. The engine's text stays out of the code; it is the detail.
+    pub fn record_raw(&self) -> &'static str {
+        match self.outcome {
+            "rolled-back" | "rollback-incomplete" => "undone",
+            _ if self.error.starts_with("k2-too-old") => "k2-too-old",
+            _ => "refused",
+        }
+    }
+
+    /// The failed switch's import record (`ImportRecord::failed`), with
+    /// `rollbackIncomplete` when the undo didn't finish. `from_version`:
+    /// K2's, when it could be read.
+    pub fn import_record(&self, from_version: &str, now: u64) -> crate::k5_bridge::import_record::ImportRecord {
+        let mut rec = crate::k5_bridge::import_record::ImportRecord::failed(self.record_raw(), &self.error, from_version, now);
+        rec.rollback_incomplete = self.outcome == "rollback-incomplete";
+        rec
+    }
+
     /// The file's JSON: `at` (unix seconds) and `version` (this app's).
     pub fn to_json(&self, version: &str, at: u64) -> serde_json::Value {
         serde_json::json!({
@@ -154,6 +175,49 @@ mod tests {
         let mut keys = keys;
         keys.sort();
         assert_eq!(keys, want, "names only: no other field");
+    }
+
+    /// K.11, K2's answer 2: every failure becomes an import record whose
+    /// reason the first screen can show, `rollbackIncomplete` only for an
+    /// undo that didn't finish, and the engine's text never as the code.
+    #[test]
+    fn every_failure_becomes_a_failed_import_record() {
+        use crate::k5_bridge::import_record::reason;
+        let cases: [(Outcome, &str, bool); 5] = [
+            (Outcome::Refused("k2-too-old: K2 is 0.46.19; update K2 to 0.46.20 first".into()), reason::K2_TOO_OLD, false),
+            (Outcome::Refused("this app runs from a translocated copy; it must be in Applications first".into()), reason::UNEXPECTED, false),
+            (Outcome::RolledBack { step: "receive-handover".into(), why: "k2-refused:peer-check:flags".into() }, reason::UNDONE, false),
+            (Outcome::RollbackIncomplete { step: "start-new".into(), why: "no answer".into(), undo_errors: vec!["x".into()] }, reason::UNDONE, true),
+            (Outcome::Killed("stop-old".into()), reason::UNDONE, true),
+        ];
+        for (o, code, incomplete) in cases {
+            let e = SwitchError::from_outcome(&o).expect("a failure");
+            let rec = e.import_record("0.46.20", 5);
+            assert_eq!((rec.result.as_str(), rec.outcome.as_str()), ("failed", "failed"), "{o:?}");
+            let r = rec.reason.as_ref().expect("a reason");
+            assert_eq!(r.code, code, "{o:?}");
+            assert_eq!(rec.rollback_incomplete, incomplete, "{o:?}");
+            assert!(!r.raw.contains(' '), "the raw code is a code, never the engine's text: {:?}", r.raw);
+        }
+        let before = SwitchError::before_the_engine("this app runs from a temporary place; install it first").import_record("", 1);
+        assert_eq!(before.reason.unwrap().code, reason::UNEXPECTED);
+    }
+
+    /// The record lands in K5's journal folder (made 0700), never in a
+    /// home, and reads back; a new switch clears it.
+    #[test]
+    fn the_failed_record_is_written_in_the_journal_folder() {
+        use crate::k5_bridge::import_record::{clear_failed_in, failed_path_in, read_failed_in, write_failed_in};
+        let d = dir();
+        let rec = SwitchError::from_outcome(&Outcome::RolledBack { step: "s".into(), why: "w".into() }).unwrap().import_record("0.46.20", 3);
+        write_failed_in(&d, &rec).expect("written");
+        assert_eq!(std::fs::metadata(&d).unwrap().permissions().mode() & 0o777, 0o700);
+        assert_eq!(std::fs::metadata(failed_path_in(&d)).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(read_failed_in(&d).unwrap().as_ref(), Some(&rec));
+        clear_failed_in(&d).unwrap();
+        assert_eq!(read_failed_in(&d).unwrap(), None);
+        clear_failed_in(&d).expect("clearing nothing is fine");
+        std::fs::remove_dir_all(d.parent().unwrap()).unwrap();
     }
 
     /// A link at the file's name is never written through.

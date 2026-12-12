@@ -25,8 +25,11 @@ pub struct TakeoverAnswer {
     /// `done`, `nothing`, `already`, `refused`, `rolled-back`,
     /// `rollback-incomplete`.
     pub outcome: &'static str,
-    /// For the screen's callout (6d) and the log; never secret.
+    /// For the log and the screen's mapping (K.11: the screen never shows
+    /// the engine's text as it is); never secret.
     pub detail: String,
+    /// The K2 version the switch needs (`k2-too-old`'s line, K.11).
+    pub k2_bridge: &'static str,
 }
 
 fn answer(o: &k2_client::takeover::Outcome) -> TakeoverAnswer {
@@ -40,7 +43,7 @@ fn answer(o: &k2_client::takeover::Outcome) -> TakeoverAnswer {
         O::RollbackIncomplete { step, why, undo_errors } => ("rollback-incomplete", format!("{step}: {why}; not undone: {}", undo_errors.join("; "))),
         O::Killed(step) => ("rollback-incomplete", format!("stopped after {step}")),
     };
-    TakeoverAnswer { outcome, detail }
+    TakeoverAnswer { outcome, detail, k2_bridge: k2_client::takeover::plan::predecessor::bridge_version() }
 }
 
 /// What the person reads when this app can't name its own parts (the
@@ -164,7 +167,11 @@ fn start_blocking(_password: Option<&[u8]>) -> Result<TakeoverAnswer, String> {
     // there, in the user record's home); else the person finishes it in K2.
     let home = k2_client::k5_bridge::real_home::real_user_home().ok_or("this user has no home in the user record")?;
     if std::fs::symlink_metadata(k2_client::k5_bridge::receive::socket_in(&home)).is_err() {
-        return Ok(TakeoverAnswer { outcome: "nothing", detail: "Finish the switch in K2: open K2, then Download K5. It uses this copy.".into() });
+        return Ok(TakeoverAnswer {
+            outcome: "nothing",
+            detail: "Finish the switch in K2: open K2, then Download K5. It uses this copy.".into(),
+            k2_bridge: k2_client::takeover::plan::predecessor::bridge_version(),
+        });
     }
     // The receiver's two steps on K5 Handover.app (the receiver lane).
     let report = k2_client::takeover::entry::run_on_mac_with_handover(&ctx);
@@ -175,7 +182,9 @@ fn start_blocking(_password: Option<&[u8]>) -> Result<TakeoverAnswer, String> {
 /// A switch that didn't finish: its step and error on stderr and in K5's
 /// support folder (`last-switch-error.json`, 0600; 0.47.2), so a K5 opened
 /// from Finder, whose stderr goes nowhere, leaves a readable reason. Step
-/// names and the engine's error text only.
+/// names and the engine's error text only. And its import record, `failed`
+/// with the reason (K.11, K2's answer 2), which the first screen reads
+/// when it opens again ([`k5_switch_failed`]).
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn record_failure(e: Option<SwitchError>) {
     let Some(e) = e else { return };
@@ -184,6 +193,27 @@ fn record_failure(e: Option<SwitchError>) {
         Ok(path) => eprintln!("[k5-takeover] written to {}", path.display()),
         Err(why) => eprintln!("[k5-takeover] the reason couldn't be written: {why}"),
     }
+    write_failed_record(&e.import_record(&k2_version_here(), now_secs()));
+}
+
+/// The failed switch's import record, in K5's journal folder.
+fn write_failed_record(rec: &k2_client::k5_bridge::import_record::ImportRecord) {
+    match k2_client::k5_bridge::import_record::write_failed(rec) {
+        Ok(path) => eprintln!("[k5-takeover] the failed switch's record: {}", path.display()),
+        Err(why) => eprintln!("[k5-takeover] the failed switch's record couldn't be written: {why}"),
+    }
+}
+
+/// K2's version on this computer (its app's), for the record; empty when
+/// it can't be read.
+fn k2_version_here() -> String {
+    let Some(home) = k2_client::k5_bridge::real_home::real_user_home() else { return String::new() };
+    let app = std::path::Path::new(k2_client::takeover::plan::predecessor::APP_PATH);
+    k2_client::k5_bridge::import_record::first_launch(&home, app.is_dir().then_some(app)).k2_version.unwrap_or_default()
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
@@ -197,6 +227,13 @@ fn start_blocking(_password: Option<&[u8]>) -> Result<TakeoverAnswer, String> {
 /// wiped); a Mac passes none.
 #[tauri::command]
 pub async fn k5_takeover_start(password: Option<String>) -> Result<TakeoverAnswer, String> {
+    // A new switch: an earlier one's failed record goes (this one writes
+    // its own if it fails too).
+    if let Ok(dir) = k2_client::k5_bridge::import_record::failed_journal_dir() {
+        if let Err(e) = k2_client::k5_bridge::import_record::clear_failed_in(&dir) {
+            eprintln!("[k5-takeover] the earlier failed switch's record couldn't be removed: {e}");
+        }
+    }
     let a = tauri::async_runtime::spawn_blocking(move || {
         let mut password = password.map(String::into_bytes);
         let r = start_blocking(password.as_deref());
@@ -356,17 +393,54 @@ pub fn k5_switch_wait(since: u64) -> Result<serde_json::Value, String> {
     };
     #[cfg(not(target_os = "macos"))]
     let k2_running = true;
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let now = now_secs();
     let v = match observe(&facts_in(&home, k2_running, now), since) {
         WaitState::Waiting => serde_json::json!({"state": "waiting"}),
         WaitState::Armed => serde_json::json!({"state": "armed"}),
         WaitState::Cancelled { why } => serde_json::json!({"state": "cancelled", "detail": why}),
-        WaitState::Failed { reason } => serde_json::json!({"state": "failed", "reason": reason}),
+        WaitState::Failed { reason } => {
+            // K.11: K2's raw code is classified here (`code`, `item`: the
+            // screen's words are keyed by them, never by `reason`), and the
+            // failed switch's record is written for the next first screen.
+            let rec = k2_client::k5_bridge::import_record::failed_in_k2(&reason, &k2_version_here(), now);
+            write_failed_record(&rec);
+            let why = rec.reason.unwrap_or_else(|| k2_client::k5_bridge::import_record::classify("", ""));
+            serde_json::json!({"state": "failed", "reason": reason, "code": why.code, "item": why.item})
+        }
         WaitState::Expired => serde_json::json!({"state": "expired"}),
         WaitState::K2Closed => serde_json::json!({"state": "k2-closed"}),
         WaitState::TimedOut => serde_json::json!({"state": "timed-out"}),
     };
     Ok(v)
+}
+
+/// The last switch that didn't finish, for the first screen when it opens
+/// (K.11, K2's answer 2): `null` when none, else its reason's `code` and
+/// `item` (never the raw code or the engine's text), whether K2 refused it
+/// (`fromK2`: the `k11-k2-stopped` words), whether its undo didn't finish
+/// (`rollbackIncomplete`), when (`at`), and the K2 version a switch needs
+/// (`k2Bridge`). Reads only.
+#[tauri::command]
+pub fn k5_switch_failed() -> Result<serde_json::Value, String> {
+    let dir = k2_client::k5_bridge::import_record::failed_journal_dir()?;
+    let Some(rec) = k2_client::k5_bridge::import_record::read_failed_in(&dir)? else { return Ok(serde_json::Value::Null) };
+    Ok(failed_for_the_screen(&rec))
+}
+
+/// [`k5_switch_failed`]'s answer for a record.
+fn failed_for_the_screen(rec: &k2_client::k5_bridge::import_record::ImportRecord) -> serde_json::Value {
+    if rec.result != "failed" {
+        return serde_json::Value::Null;
+    }
+    let reason = rec.reason.clone().unwrap_or_else(|| k2_client::k5_bridge::import_record::classify("", ""));
+    serde_json::json!({
+        "code": reason.code,
+        "item": reason.item,
+        "fromK2": reason.raw.starts_with("k2-refused:"),
+        "rollbackIncomplete": rec.rollback_incomplete,
+        "at": rec.received_at,
+        "k2Bridge": k2_client::takeover::plan::predecessor::bridge_version(),
+    })
 }
 
 /// The first screen's watchdog (0.47.3: a finished switch stayed on

@@ -25,6 +25,11 @@ pub fn k5_takeover_status() -> Result<(), String> {
 }
 
 #[tauri::command]
+pub fn k5_switch_failed() -> Result<(), String> {
+    Err(OFF.into())
+}
+
+#[tauri::command]
 pub fn k5_home_waiting() -> bool {
     false
 }

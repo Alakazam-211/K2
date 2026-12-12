@@ -160,6 +160,9 @@ export function useAnchoredMenu<A extends HTMLElement = HTMLElement>({
   const place = useCallback(() => {
     const anchor = anchorRef.current
     if (!anchor) return
+    // Its trigger is no longer drawn (another tab, Settings over the page):
+    // the menu would stay on top of whatever is there now.
+    if (typeof anchor.checkVisibility === 'function' && !anchor.checkVisibility()) return onCloseRef.current()
     // Measured rects and innerWidth/innerHeight are window px; the menu's
     // fixed top/left are CSS px, which the app zoom scales. Place in CSS px.
     const rect = clientRectToCss(anchor.getBoundingClientRect())

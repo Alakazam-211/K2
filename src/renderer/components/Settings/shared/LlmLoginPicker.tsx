@@ -23,6 +23,7 @@ import React from 'react'
 import { floatMaterial } from '@/components/ui/float-material'
 import { floatProps } from '@/components/SessionView/threadFloats'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useAnchoredMenu } from '@/hooks/useAnchoredMenu'
 import { useDismissOnOutside } from '@/hooks/useDismissOnOutside'
 import type { ServerScope } from '@/kessel/server-scope'
 import { SETTING_FIELD_WIDTH, SettingDropdown } from '../controls/SettingControls'
@@ -437,8 +438,12 @@ export function SessionTokenPicker({
 }): React.JSX.Element | null {
   const doc = useDoc(scope)
   const [open, setOpen] = useState(false)
-  const wrapper = useRef<HTMLDivElement>(null)
-  useDismissOnOutside(wrapper, open, useCallback(() => setOpen(false), []))
+  const close = useCallback(() => setOpen(false), [])
+  // On the app's menu layer: in the pane, Split view's floating Thread
+  // buttons lay over it.
+  const menu = useAnchoredMenu<HTMLDivElement>({ open, onClose: close, gap: 4, width: 'min', align: 'end', tabOrder: true })
+  const menuEl = useRef<HTMLDivElement | null>(null)
+  useDismissOnOutside([menu.anchorRef, menuEl], open, close)
   const tool = chatTokenTool(doc, provider)
   const key = sessionKey || projectId || ''
   if (!doc || !tool || !key) return null
@@ -449,7 +454,7 @@ export function SessionTokenPicker({
   }
   const { value, workspaceDefaultId } = chatTokenState(doc, tool, target)
   return (
-    <div ref={wrapper} className="relative self-center flex items-center" data-testid="chat-login-picker">
+    <div ref={menu.anchorRef} className="relative self-center flex items-center" data-testid="chat-login-picker">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
@@ -471,10 +476,16 @@ export function SessionTokenPicker({
           <path d={open ? 'M18 15l-6-6-6 6' : 'M6 9l6 6 6-6'} />
         </svg>
       </button>
-      {open && (
-        <div {...floatMaterial('menu')} data-k2-float-menu="" className="absolute right-0 top-full mt-1 z-30 w-[40ch] bg-[var(--color-bg)] border border-[var(--color-border)] shadow-2xl p-2">
+      {open && menu.portal(
+        <div
+          ref={(el) => {
+            menuEl.current = el
+            menu.menuRef(el)
+          }}
+          style={menu.style}
+          {...floatMaterial('menu')} data-k2-float-menu="" className="w-[40ch] bg-[var(--color-bg)] border border-[var(--color-border)] shadow-2xl p-2">
           <SessionTokenMenu scope={scope} doc={doc} tool={tool} target={target} />
-        </div>
+        </div>,
       )}
     </div>
   )

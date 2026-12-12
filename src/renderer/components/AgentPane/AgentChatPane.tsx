@@ -86,7 +86,7 @@ import {
 } from '@/lib/chat-spawn-breaker'
 import type { ServerScope } from '@/kessel/server-scope'
 import { SessionTokenPicker } from '@/components/Settings/shared/LlmLoginPicker'
-import { useBrowserOverlay } from '@/lib/browser-overlay'
+import { useAnchoredMenu } from '@/hooks/useAnchoredMenu'
 import { harnessLabel, harnessOfCommand, movePinnedChat, movePinnedChatMessage, PINNED_HARNESSES } from '@/lib/pinned-harness'
 import { usePresetsStore } from '@/stores/presets'
 import { harnessMissingMessage, isMainChatMissing, MAIN_CHAT_MISSING_MESSAGE } from '@/lib/harness-missing'
@@ -304,11 +304,12 @@ function ChatHeader({
   const [historySessions, setHistorySessions] = useState<HistorySession[]>([])
   const [historyOpen, setHistoryOpen] = useState(false)
   const closeHistory = useCallback(() => setHistoryOpen(false), [])
-  // The history dropdown can hang over a Browser pane beside this one.
-  const historyMenuRef = useRef<HTMLDivElement>(null)
+  // On the app's menu layer: in the pane, Split view's floating Thread
+  // buttons lay over it. It can also hang over a Browser pane beside this one.
+  const historyMenu = useAnchoredMenu<HTMLDivElement>({ open: historyOpen, onClose: closeHistory, gap: 4, width: 'min', align: 'end', tabOrder: true })
+  const historyMenuRef = useRef<HTMLDivElement | null>(null)
   const historyButtonRef = useRef<HTMLButtonElement>(null)
   useDismissOnOutside([historyMenuRef, historyButtonRef], historyOpen, closeHistory)
-  useBrowserOverlay({ active: historyOpen, ref: historyMenuRef, kind: 'menu' })
   const [historyEpoch, setHistoryEpoch] = useState(0)
 
   useEffect(() => onChatHistoryChanged(room.scope, () => {
@@ -516,7 +517,7 @@ function ChatHeader({
           pinned chat to a different past session (escape hatch for
           orphaned/deleted sessions or just to revisit). */}
       {shows('history') ? (
-      <div className="relative self-center flex items-center">
+      <div ref={historyMenu.anchorRef} className="relative self-center flex items-center">
       <button
         ref={historyButtonRef}
         type="button"
@@ -536,8 +537,14 @@ function ChatHeader({
           <path d={historyOpen ? 'M18 15l-6-6-6 6' : 'M6 9l6 6 6-6'} />
         </svg>
       </button>
-      {historyOpen && (
-        <div ref={historyMenuRef} {...floatMaterial('menu')} {...MENU_LIST} data-k2-float-menu="" className="absolute right-0 top-full mt-1 z-20 w-[36ch] bg-[var(--color-bg)] border border-[var(--color-border)] shadow-2xl">
+      {historyOpen && historyMenu.portal(
+        <div
+          ref={(el) => {
+            historyMenuRef.current = el
+            historyMenu.menuRef(el)
+          }}
+          style={historyMenu.style}
+          {...floatMaterial('menu')} {...MENU_LIST} data-k2-float-menu="" className="w-[36ch] bg-[var(--color-bg)] border border-[var(--color-border)] shadow-2xl">
           <button
             type="button"
             data-testid="pinned-continue-new-chat"
@@ -630,7 +637,7 @@ function ChatHeader({
             })
           )}
           </div>
-        </div>
+        </div>,
       )}
       </div>
       ) : null}

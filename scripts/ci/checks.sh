@@ -12,7 +12,9 @@
 #   rust-test   the test subsets of checks.yml's rust job, run with
 #               cargo-nextest (profile ci, .config/nextest.toml; the node
 #               needs cargo-nextest: run-checks.sh asks for it)
-#   audit       cargo audit + osv-scanner over Cargo.lock and bun.lock,
+#   audit       cargo audit + osv-scanner over Cargo.lock, bun.lock and
+#               the widget library's own lock, bundled libraries no older
+#               than the app's (scripts/ci/bundled-libs.py),
 #               pinned tools, the allow-list rules and a canary (checks.yml
 #               audit; prd-security-sweep-0464-v1 SS14), and cargo deny:
 #               the root deny.toml against every shipped crate
@@ -77,6 +79,7 @@ part_web() {
     step "macOS test run script (stubbed)";        bash tests/garden/mac-tests.sh
     step "Embedded Python compiles (cli/k2, tests, scripts)"; bash tests/check-embedded-python.sh
     step "Rust pin (rust-toolchain.toml)";         bash tests/packaging/rust-pin.sh
+    step "bundled libraries check on made-up trees (offline)"; bash tests/packaging/bundled-libs.sh
     step "cargo-deny policy and git pins (no cargo)"; bash tests/packaging/cargo-deny-policy.sh
     step "advisory build guards on broken trees (no cargo)"; bash tests/packaging/audit-build-guard.sh
     step "release.sh compute mode (stubbed)";      bash tests/packaging/release-compute-mode.sh
@@ -212,12 +215,13 @@ part_rust_check() {
 # doesn't check and why, and says how it is scoped.
 part_audit() {
     step "advisory allow-list rules";              python3 scripts/ci/audit-ignores.py check
+    step "bundled libraries keep up with the app's"; python3 -I scripts/ci/bundled-libs.py
     step "install cargo-audit (pinned)";           cargo install cargo-audit --locked --version =0.22.2 --root target/audit-tools
     step "install osv-scanner (pinned, sha256)";   bash scripts/ci/install-osv-scanner.sh target/audit-tools
     step "install cargo-deny (pinned)";            bash scripts/ci/cargo-deny.sh install target/audit-tools
     step "scanners catch a known advisory";        bash tests/packaging/audit-canary.sh target/audit-tools
     step "cargo audit";                            target/audit-tools/bin/cargo-audit audit --deny unmaintained --deny unsound --file Cargo.lock
-    step "osv-scanner";                            target/audit-tools/osv-scanner scan source --lockfile bun.lock --lockfile Cargo.lock --config osv-scanner.toml
+    step "osv-scanner";                            target/audit-tools/osv-scanner scan source --lockfile bun.lock --lockfile Cargo.lock --lockfile package-lock.json:scripts/zen-lib/vendor-package-lock.json --config osv-scanner.toml
     step "cargo deny (deny.toml, shipped crates and side locks)"; bash scripts/ci/cargo-deny.sh check target/audit-tools/bin/cargo-deny
 }
 

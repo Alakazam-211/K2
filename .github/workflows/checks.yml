@@ -147,6 +147,11 @@ jobs:
       - name: Rust pin (rust-toolchain.toml)
         run: bash tests/packaging/rust-pin.sh
 
+      # The check that the widget library's and the prebuilt files' copies of
+      # an npm package are no older than the app's, on made-up trees.
+      - name: Bundled libraries check on made-up trees (offline)
+        run: bash tests/packaging/bundled-libs.sh
+
       # The app-wide cargo-deny policy (deny.toml) holds the Kessel
       # Steward's rulings, every git dependency is pinned by full sha, and
       # every crate a release builds is under the gate. No cargo.
@@ -539,6 +544,11 @@ jobs:
       - name: Advisory allow-list rules (reason, review date, expiry)
         run: python3 scripts/ci/audit-ignores.py check
 
+      # The widget library and the prebuilt files in public/vendor are in no
+      # lock the app's is checked with: an older copy there fails here.
+      - name: Bundled libraries keep up with the app's
+        run: python3 -I scripts/ci/bundled-libs.py
+
       - name: Install cargo-audit (pinned)
         run: cargo install cargo-audit --locked --version =0.22.2 --root target/audit-tools
 
@@ -554,8 +564,8 @@ jobs:
       - name: cargo audit
         run: target/audit-tools/bin/cargo-audit audit --deny unmaintained --deny unsound --file Cargo.lock
 
-      - name: osv-scanner (bun.lock + Cargo.lock)
-        run: target/audit-tools/osv-scanner scan source --lockfile bun.lock --lockfile Cargo.lock --config osv-scanner.toml
+      - name: osv-scanner (bun.lock, Cargo.lock, the widget library's lock)
+        run: target/audit-tools/osv-scanner scan source --lockfile bun.lock --lockfile Cargo.lock --lockfile package-lock.json:scripts/zen-lib/vendor-package-lock.json --config osv-scanner.toml
 
       # The app-wide policy (root deny.toml: Kessel licence allowlist,
       # RustSec, git sources) against every shipped crate, each with its

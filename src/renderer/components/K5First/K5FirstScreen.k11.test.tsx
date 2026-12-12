@@ -187,6 +187,10 @@ describe('k11-confirm-in-k2 and k11-switching (a Mac)', () => {
     })
     expect(phase()).toBe('waiting')
     expect(title()).toBe(F.confirmInK2Title)
+    // guard: the two steps' numbers are cut chips in Terminal, like every other small label.
+    const steps = [...screen.getByTestId('k5-first-waiting').querySelectorAll<HTMLElement>('ol [data-k2-chamfer]')]
+    expect(steps.map((el) => [el.textContent, el.dataset.k2Chamfer])).toEqual([['1', 'chip'], ['2', 'chip']])
+    expect(screen.getByTestId('k5-first-screen').innerHTML).not.toContain('rounded-full')
     const w = screen.getByTestId('k5-first-waiting').textContent ?? ''
     for (const line of [`${F.stepOneBefore}${F.stepOneBold}${F.stepOneAfter}`, F.stepTwo, F.carriesOn, F.waitingForK2]) expect(w).toContain(line)
     fireEvent.click(screen.getByTestId('k5-first-cancel'))

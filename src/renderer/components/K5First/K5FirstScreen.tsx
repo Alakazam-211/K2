@@ -95,6 +95,19 @@ function Marks(): React.JSX.Element {
   )
 }
 
+/** A step's number: round in Glass, a cut chip in Terminal. The see-through
+ *  border keeps the cut's diagonal edge invisible. */
+function StepNumber({ n }: { n: number }): React.JSX.Element {
+  return (
+    <span
+      data-k2-chamfer="chip"
+      className="type-hint flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-[var(--radius-pill)] border border-transparent bg-[var(--color-bg-hover)] text-[var(--color-text-secondary)]"
+    >
+      {n}
+    </span>
+  )
+}
+
 function NoteCallout({ note }: { note: Note }): React.JSX.Element {
   const Icon = note.tone === 'warn' ? TriangleAlertIcon : InfoIcon
   return (
@@ -384,7 +397,7 @@ export default function K5FirstScreen({ unfinished = false }: { unfinished?: boo
             <div className="flex flex-col items-center gap-4" data-testid="k5-first-waiting">
               <ol className="flex flex-col gap-2 text-left">
                 <li className="flex items-start gap-3">
-                  <span className="type-hint flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full bg-[var(--color-bg-hover)] text-[var(--color-text-secondary)]">1</span>
+                  <StepNumber n={1} />
                   <span className="type-row text-[var(--color-text-primary)]">
                     {F.stepOneBefore}
                     <strong className="font-semibold">{F.stepOneBold}</strong>
@@ -392,7 +405,7 @@ export default function K5FirstScreen({ unfinished = false }: { unfinished?: boo
                   </span>
                 </li>
                 <li className="flex items-start gap-3">
-                  <span className="type-hint flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full bg-[var(--color-bg-hover)] text-[var(--color-text-secondary)]">2</span>
+                  <StepNumber n={2} />
                   <span className="type-row text-[var(--color-text-primary)]">{F.stepTwo}</span>
                 </li>
               </ol>

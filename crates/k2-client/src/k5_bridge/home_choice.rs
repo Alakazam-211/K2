@@ -112,6 +112,26 @@ pub fn k2_home_to_keep(user_home: &Path) -> bool {
     }
 }
 
+/// This K5's data was made by K5, in its own `~/.k5`, and never was K2's: a
+/// computer with no K2, or "Start fresh". The same answer before and after
+/// the `~/.k2` link a fresh K5 makes, so whatever is named by it keeps its
+/// name from one start to the next (`runtime_dir::home_leaf`). K2's home
+/// moved here by the switch says so itself: the move's journal (not a
+/// fresh one) or K5's takeover marker. One that can't be read counts as
+/// moved.
+#[cfg(k2_bridge_receive)]
+pub fn home_is_k5s_from_the_start(user_home: &Path) -> bool {
+    let own = crate::paths::k5_home_in(user_home);
+    if home_in(user_home) != own && !k2_links_to_k5(user_home) {
+        return false;
+    }
+    match crate::home_move::read_record(&own) {
+        Ok(Some(rec)) => rec.fresh,
+        Ok(None) => matches!(std::fs::symlink_metadata(own.join(crate::takeover_marker::MARKER_FILE)), Err(e) if e.kind() == std::io::ErrorKind::NotFound),
+        Err(_) => false,
+    }
+}
+
 /// `~/.k2` is a link that a move left: its target is this home's own
 /// `~/.k5` (compared canonically). The Steward's M3: any other link (K2's
 /// home on another disk, say) is K2's, never K5's. N1 (round 2): `~/.k5`

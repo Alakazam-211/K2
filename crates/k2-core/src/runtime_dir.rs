@@ -57,10 +57,19 @@ pub fn runtime_leaf() -> String {
 /// The name, in the per-user temp dir (macOS, Windows), of a folder one
 /// daemon has to itself: `<home without its leading dot>-<what>`, for the
 /// home in use (`paths::home_in_use`). K5 with its own `~/.k5` beside a
-/// running K2 has `k5-runtime` and `k5-secrets`; K2, and a K5 on K2's home,
-/// `k2-runtime` and `k2-secrets`. Each daemon's start removes what it finds
-/// in its own and didn't keep, so two must never share one.
+/// running K2 has `k5-runtime` and `k5-secrets`; K2, and a K5 on K2's home
+/// (moved or kept), `k2-runtime` and `k2-secrets`. Each daemon's start
+/// removes what it finds in its own and didn't keep, so two must never
+/// share one, and one daemon's name never changes from start to start: it
+/// goes by whose data the home holds, not by the `~/.k2` link a fresh K5
+/// makes (`home_choice::home_is_k5s_from_the_start`).
 pub fn home_leaf(what: &str) -> String {
+    #[cfg(all(unix, k2_bridge_receive))]
+    if crate::paths::home_override().is_none()
+        && crate::paths::home_dir().is_some_and(|h| crate::k5_bridge::home_choice::home_is_k5s_from_the_start(&h))
+    {
+        return format!("{}-{what}", crate::paths::K5_HOME_DIR_NAME.trim_start_matches('.'));
+    }
     let used = match crate::paths::home_override() {
         Some(_) => None,
         None => crate::paths::home_dir().map(crate::paths::home_in_use),
@@ -835,7 +844,19 @@ mod tests {
         std::fs::write(h.join(".k2/k2.db"), b"k2's").expect("db");
         crate::k5_bridge::home_choice::choose_fresh(h, unsafe { libc::getuid() }).expect("Start fresh");
         assert_eq!((runtime_leaf(), home_leaf("secrets")), ("k5-runtime".into(), "k5-secrets".into()), "beside K2");
-        std::fs::rename(h.join(".k2"), h.join(".k5")).expect("the move");
+        // K2 removed by hand: K5's next start makes the ~/.k2 link. The
+        // names stay, so agents that live through the restart keep theirs.
+        std::fs::create_dir_all(h.join(".k5")).expect("K5's home");
+        std::fs::rename(h.join(".k2"), h.join("k2-away")).expect("K2 removed");
+        assert_eq!((runtime_leaf(), home_leaf("secrets")), ("k5-runtime".into(), "k5-secrets".into()), "no ~/.k2");
+        std::os::unix::fs::symlink(h.join(".k5"), h.join(".k2")).expect("the link");
+        assert_eq!((runtime_leaf(), home_leaf("secrets")), ("k5-runtime".into(), "k5-secrets".into()), "a fresh K5's link changes nothing");
+        // K2's own home moved by the switch, its agents still running on
+        // k2-secrets: the marker K5 writes in it says so.
+        std::fs::remove_file(h.join(".k2")).expect("the link goes");
+        std::fs::remove_dir_all(h.join(".k5")).expect("K5's home goes");
+        std::fs::rename(h.join("k2-away"), h.join(".k5")).expect("the move");
+        std::fs::write(h.join(".k5").join(crate::takeover_marker::MARKER_FILE), b"{}").expect("the marker");
         std::os::unix::fs::symlink(".k5", h.join(".k2")).expect("the link");
         assert_eq!((runtime_leaf(), home_leaf("secrets")), ("k2-runtime".into(), "k2-secrets".into()), "after the switch");
     }

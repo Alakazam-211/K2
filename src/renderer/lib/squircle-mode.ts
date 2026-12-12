@@ -14,14 +14,14 @@
 // The matched corners scope to [data-squircle="fallback"], so Round turns them
 // off as it turns the native shapes off, and tests can force each path. They
 // also need <html data-squircle-ready>, stamped only once
-// SQUIRCLE_FALLBACK_READY is true: until then a fallback engine draws what it
-// always drew. The engine is asked once, when the window starts; the style
+// SQUIRCLE_FALLBACK_READY is true: while it is false a fallback engine draws
+// what it always drew. The engine is asked once, when the window starts; the style
 // store restamps the attribute whenever the style or the Corner shape pick
 // changes. Every rule that reads data-squircle must stop at [data-zen-root].
 //
 // The Corner shape row (Settings → Themes) shows where its corners can be
 // drawn: natively, or by the fallback once the fallback's rules ship
-// (SQUIRCLE_FALLBACK_READY). Until then, a fallback-only engine would offer a
+// (SQUIRCLE_FALLBACK_READY). Otherwise a fallback-only engine would offer a
 // pick that changes nothing.
 
 import type { StyleChoiceMeta, StyleMeta } from '@/styles.generated'
@@ -55,7 +55,7 @@ export const HOLD_APPLE_NATIVE = true
 /** Where Corner shape can work at all: Glass's `requires` for it. */
 export const SQUIRCLE_REQUIRES = `(${SQUIRCLE_NATIVE_CONDITION}) or (${SQUIRCLE_FALLBACK_CONDITION})`
 
-/** Whether the fallback draws anything yet. While false, the Corner shape row
+/** The one switch for matched corners: true draws them in WebKit. While false, the Corner shape row
  *  shows only where corner-shape works natively, and <html> never gets
  *  data-squircle-ready, which every matched-corner rule needs. */
 export const SQUIRCLE_FALLBACK_READY = false

@@ -256,10 +256,10 @@ describe('the Corner shape row', () => {
     }
   })
 
-  it('guard: the fallback is not ready yet, so the row needs native for now', () => {
-    expect(SQUIRCLE_FALLBACK_READY).toBe(false)
+  it('guard: asked plainly, the row follows SQUIRCLE_FALLBACK_READY, whichever way it is set', () => {
     engine(false, true)
-    expect(choiceSupported(cornerShape())).toBe(false)
+    expect(choiceSupported(cornerShape())).toBe(SQUIRCLE_FALLBACK_READY)
+    expect(choiceSupported(cornerShape())).toBe(choiceSupported(cornerShape(), SQUIRCLE_FALLBACK_READY))
     engine(true, false)
     expect(choiceSupported(cornerShape())).toBe(true)
   })

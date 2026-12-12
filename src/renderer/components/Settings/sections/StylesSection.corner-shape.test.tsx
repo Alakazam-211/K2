@@ -17,6 +17,7 @@ vi.mock('@/stores/settings', () => ({
     pick({ updateStyleSettings: async () => undefined, openSettings: () => {} }),
 }))
 
+import { SQUIRCLE_FALLBACK_READY } from '@/lib/squircle-mode'
 import { useStyleStore } from '@/stores/style'
 import { STYLES, getStyle } from '@/styles.generated'
 import { STYLES_MANIFEST, StylesSection } from './StylesSection'
@@ -202,11 +203,11 @@ describe('the Corner shape row', () => {
     expect(document.querySelector('[data-settings-id="styles.corner-shape"]')).toBeNull()
   })
 
-  it('guard: hidden where only the mask fallback works, until the fallback draws', () => {
+  it('guard: in WebKit, shown exactly while the matched corners are switched on', () => {
     vi.stubGlobal('CSS', { supports: (cond: string, value?: string) => value === undefined && /^-webkit-mask-box-image:/.test(cond) })
     useGlass()
     render(<StylesSection />)
-    expect(document.querySelector('[data-settings-id="styles.corner-shape"]')).toBeNull()
+    expect(document.querySelector('[data-settings-id="styles.corner-shape"]') !== null).toBe(SQUIRCLE_FALLBACK_READY)
     expect(document.querySelector('[data-settings-id="styles.corners"]')).not.toBeNull()
   })
 

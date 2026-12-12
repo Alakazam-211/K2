@@ -195,19 +195,21 @@ describe('<html data-squircle-ready>', () => {
   const html = document.documentElement
   afterEach(() => html.removeAttribute('data-squircle-ready'))
 
-  it('guard: stamped only once the fallback is ready, which it is not yet', () => {
-    expect(squircle.SQUIRCLE_FALLBACK_READY).toBe(false)
-    squircle.stampSquircleMode(false)
-    expect(html.hasAttribute('data-squircle-ready')).toBe(false)
-    ;(squircle.stampSquircleMode as (plain: boolean, ready?: boolean) => void)(false, true)
-    expect(html.hasAttribute('data-squircle-ready')).toBe(true)
-    // Not ready takes it away again, so nothing left over can turn the rules on.
-    squircle.stampSquircleMode(false)
-    expect(html.hasAttribute('data-squircle-ready')).toBe(false)
+  it('guard: there while the fallback is ready and gone while it is not, whichever way SQUIRCLE_FALLBACK_READY is set', () => {
+    for (const ready of [true, false, true, false]) {
+      squircle.stampSquircleMode(false, ready)
+      expect([ready, html.hasAttribute('data-squircle-ready')]).toEqual([ready, ready])
+    }
+    // Left alone, the stamp follows the constant, from either start.
+    for (const before of [true, false]) {
+      squircle.stampSquircleMode(false, before)
+      squircle.stampSquircleMode(false)
+      expect([before, html.hasAttribute('data-squircle-ready')]).toEqual([before, squircle.SQUIRCLE_FALLBACK_READY])
+    }
   })
 
   it('guard: Round is off, so no rule matches, ready or not', () => {
-    ;(squircle.stampSquircleMode as (plain: boolean, ready?: boolean) => void)(true, true)
+    squircle.stampSquircleMode(true, true)
     expect(html.getAttribute('data-squircle')).toBe('off')
   })
 })

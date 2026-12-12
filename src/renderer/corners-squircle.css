@@ -37,8 +37,9 @@
  *
  * Engines without corner-shape (WebKit) get plain radii matched to the curve
  * instead (corners-squircle-match.css), scoped to html[data-squircle="fallback"]
- * (lib/squircle-mode stamps it; Round and Terminal make it "off"). Until that
- * ships, such an engine draws exactly what it drew before.
+ * (lib/squircle-mode stamps it; Round and Terminal make it "off"). With
+ * SQUIRCLE_FALLBACK_READY false, such an engine draws exactly what it drew
+ * before they existed.
  *
  * Scope: only what carries a radius. Glass's rounded classes and attributes,
  * the classes that read a radius token, inline radii, the materials, and the

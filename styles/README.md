@@ -37,8 +37,7 @@ slot must never emit those: the type scale is `type.*` (`--type-xs`), and the co
 spacing utility follows it. The `corner` group (`--corner-k`, `--corner-shape-*`) is
 read only where the engine supports CSS `corner-shape` (`src/renderer/corners-squircle.css`,
 inside `@supports (corner-shape: superellipse(2))`, the form the tokens use): Glass draws
-continuous corners there, and every other engine draws plain radii (matched ones, below,
-once they ship). Inside a Garden,
+continuous corners there, and every other engine draws plain radii (matched ones, below). Inside a Garden,
 `ZEN_STYLE_SHIELD` must map every new slot (`zen-style-shield.test.ts` fails otherwise).
 
 ### Corners
@@ -76,7 +75,7 @@ one of a few named options, the way `dials` add sliders. Glass's **Corner shape*
   `corner-shape: superellipse(2)`. The row shows only where `CSS.supports(requires)` is
   true, so nobody picks something their engine can't draw. Corner shape's condition is
   native `corner-shape`, or WebKit, which draws matched corners instead
-  (`src/renderer/lib/squircle-mode.ts`); those count only once they ship
+  (`src/renderer/lib/squircle-mode.ts`); those count only while switched on
   (`SQUIRCLE_FALLBACK_READY`).
 
 Picking Round in Corner shape also sets `<html data-squircle="off">`, which turns off the

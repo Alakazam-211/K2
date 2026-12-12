@@ -312,6 +312,19 @@ describe('fully round shapes', () => {
     expect(JSON.parse(read('styles/glass/tokens.json')).radius.thread.$value).toBe('calc(var(--radius-base) * 0.875)')
   })
 
+  it("guard: a split pane's corner runs parallel to the column's, and both engines draw the same pane", () => {
+    expect(body('.mosaic-dark')).toBe('border-radius: calc(var(--radius-box) - 8px);')
+    expect(body('[data-pane-group-id][data-material="tile"]:not([data-pane-solo])')).toBe('--k2-body-r: calc(var(--radius-box) - 9px);')
+    const native = strip(read('src/renderer/corners-squircle.css'))
+    const factor = (px: number): number => Number(native.match(new RegExp(`calc\\(var\\(--radius-box\\) - ${px}px \\* \\(1 \\+ \\(var\\(--corner-comp\\) - 1\\) \\* ([\\d.]+)\\)\\)`))?.[1])
+    const comp = JSON.parse(read('styles/glass/tokens.json')).corner['comp-squircle'].$value as number
+    for (const px of [8, 9]) {
+      const inset = px * (1 + (comp - 1) * factor(px))
+      // The share of the native pane's corner is the plain one drawn here, at any Corners setting.
+      for (const base of [16, 28]) expect(Math.abs((base * comp - inset) * MATCH - (base * comp * MATCH - px))).toBeLessThan(0.01)
+    }
+  })
+
   it("guard: the sessions' round buttons and their count follow; their dots have no rule", () => {
     const pane = read('src/renderer/components/SessionsPane/sessions-pane.css')
     expect(pane).toMatch(/\[data-sessions-count\] \{[^}]*line-height: 16px;\s*padding: 0 6px;/)

@@ -162,6 +162,19 @@
     --k2-menu-row-radius: max(0px, calc(var(--radius-menu) - var(--inset-menu)));
   }
 
+  /* ── Split panes ───────────────────────────────────────────────────── */
+  /* Parallel to the column round them. A continuous corner cuts less off than
+     a circle of its radius, so the same gap all the way round takes more off
+     the radius: the inset over the matched corners' share (1 / 0.723 is 1.383,
+     which is what this comes to at corner.comp-squircle's 1.5). Round's
+     corner.comp is 1, and leaves the plain inset. */
+  html[data-style="glass"] .mosaic-dark :is(.mosaic-window, [data-material="tile"][data-pane-group-id]):not([data-zen-root] *) {
+    border-radius: calc(var(--radius-box) - 8px * (1 + (var(--corner-comp) - 1) * 0.766));
+  }
+  html[data-style="glass"] [data-pane-group-id][data-material="tile"]:not([data-pane-solo]):not([data-zen-root] *) {
+    --k2-body-r: calc(var(--radius-box) - 9px * (1 + (var(--corner-comp) - 1) * 0.766));
+  }
+
   /* ── Frost inner layers ────────────────────────────────────────────── */
   /* These clip a backdrop blur to their container's inner curve. Outside
      this block they use clip-path: inset(... round r), which is always a

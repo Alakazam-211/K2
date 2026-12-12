@@ -122,13 +122,14 @@ html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is(
 html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is([data-room-tab-bar] [data-tab-id][data-selected], [data-pane-tab-bar] [data-pane-tab-id][data-selected]):is([data-tab-id], [data-pane-tab-id]):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) {
   border-radius: calc(var(--k2-wave-r) * var(--corner-match)) calc(var(--k2-wave-r) * var(--corner-match)) 0 0;
 }
-/* A radius less an inset: the inset takes the share too. Split panes, 8px in
-   from the column's corner, and their bodies, 9px. */
+/* Split panes run parallel to the column round them: its drawn corner less the
+   same 8px as a plain corner's, and their bodies 9px. The whole inset, not the
+   share of it: these are circles, and circles nest by the gap itself. */
 html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] .mosaic-dark :is(.mosaic-window, [data-material="tile"][data-pane-group-id]):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) {
-  border-radius: calc(var(--radius-box) - 8px * var(--corner-match));
+  border-radius: calc(var(--radius-box) - 8px);
 }
 html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-pane-group-id][data-material="tile"]:not([data-pane-solo]):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) {
-  --k2-body-r: calc(var(--radius-box) - 9px * var(--corner-match));
+  --k2-body-r: calc(var(--radius-box) - 9px);
 }
 /* Menus and small popovers take --radius-menu, as where corner-shape works,
    and their rows run parallel to them. */

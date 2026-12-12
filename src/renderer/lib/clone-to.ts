@@ -100,6 +100,29 @@ export interface CloneFsInfo {
   home: string
   separator: string
   os: string
+  /** The folder under `home` the server keeps its own files in (0.47.5 on;
+   *  an older server sends none and uses `.k2`). */
+  k2Home?: unknown
+}
+
+/**
+ * Where a clone's bundle goes on the server: `clone-tmp` in the folder the
+ * server names (`k2Home`), taken only as a plain absolute path inside the
+ * home it names. An older server names none: `.k2`. Null when it named one
+ * that isn't: nothing may be sent then.
+ */
+export function cloneUploadDir(info: CloneFsInfo): string | null {
+  const sep = info.separator || '/'
+  const home = info.home.endsWith(sep) ? info.home.slice(0, -sep.length) : info.home
+  const root = `${home}${sep}`
+  const named = info.k2Home
+  if (named === undefined || named === null) return `${root}.k2${sep}clone-tmp`
+  const absolute = sep === '/' ? root.startsWith('/') : sep === '\\' && /^[A-Za-z]:\\/.test(root)
+  if (typeof named !== 'string' || !absolute || !named.startsWith(root)) return null
+  const parts = named.slice(root.length).split(sep === '/' ? '/' : /[\\/]/)
+  // eslint-disable-next-line no-control-regex
+  if (parts.some((p) => p === '' || p === '.' || p === '..' || /[\u0000-\u001f\u007f]/.test(p))) return null
+  return `${named}${sep}clone-tmp`
 }
 
 /** The stages the progress UI moves through. Kept in this module so the
@@ -321,19 +344,18 @@ export async function cloneWorkspaceTo(
     }
 
     // 3b. Pick a temp dir on the host for the bundle upload. Prefer
-    //     `~/.k2/clone-tmp` (via fs/info home); fall back to dest_parent
-    //     if fs/info isn't available, so the upload still lands somewhere
-    //     writable on the host. The daemon create_dir_all's it on first write.
-    let uploadDir = destParent
+    //     `clone-tmp` in the folder the server says it uses (fs/info); fall
+    //     back to dest_parent if fs/info isn't available, so the upload still
+    //     lands somewhere writable on the host. The daemon create_dir_all's it on first write.
+    let uploadDir: string | null = destParent
     try {
       const info = await deps.daemonCliGet<CloneFsInfo>(scope, 'fs/info')
-      if (info?.home) {
-        const sep = info.separator || '/'
-        const home = info.home.endsWith(sep) ? info.home.slice(0, -sep.length) : info.home
-        uploadDir = `${home}${sep}.k2${sep}clone-tmp`
-      }
+      if (info?.home) uploadDir = cloneUploadDir(info)
     } catch {
       // fs/info unavailable (old host) — upload alongside the dest parent.
+    }
+    if (uploadDir === null) {
+      throw new Error("The other server named a folder for its files that isn't inside its home folder. Nothing was sent.")
     }
 
     // ── 4. Upload the bundle to the destination ─────────────────────────

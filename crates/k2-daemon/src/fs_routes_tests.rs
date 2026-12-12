@@ -514,6 +514,11 @@ fn info_returns_home_separator_and_os() {
         std::env::consts::OS,
     );
 
+    // k2Home: the folder this server uses, inside the home it names.
+    let home = k2_core::paths::home_dir().expect("a home in tests");
+    assert_eq!(v["k2Home"].as_str().expect("k2Home"), k2_core::paths::home_in_use(&home).to_string_lossy());
+    assert!(v["k2Home"].as_str().expect("k2Home").starts_with(v["home"].as_str().expect("home")));
+
     // home is present as a string (may be empty if unavailable, but the
     // key must exist and be string-typed — not null/missing).
     assert!(

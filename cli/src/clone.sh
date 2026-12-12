@@ -739,7 +739,23 @@ def remote_home(side):
     home = (info.get("home") or "").rstrip(sep)
     if not home:
         raise Fail("remote_home_unknown", "the remote server didn't say its home folder; pass --dest", 3)
-    return home, sep
+    return home, sep, server_folder(info.get("k2Home"), home, sep)
+
+
+def server_folder(named, home, sep):
+    """The folder the server keeps its own files in: the one it names
+    (k2Home, 0.47.5 on), only as a plain absolute path inside the home it
+    names; an older server names none, and its folder is .k2."""
+    if named is None:
+        return home + sep + ".k2"
+    root = home + sep
+    absolute = (sep == "/" and root.startswith("/")) or (
+        sep == "\\" and root[:1].isascii() and root[:1].isalpha() and root[1:3] == ":\\")
+    if isinstance(named, str) and absolute and named.startswith(root):
+        rest = named[len(root):]
+        if all(p not in ("", ".", "..") and p.isprintable() for p in (rest.replace("\\", "/") if sep == "\\" else rest).split("/")):
+            return named
+    raise Fail("remote_home_invalid", "the remote server named a folder for its files that isn't inside its home folder; nothing was sent", 3)
 
 
 def result_json(mode, pv, choices, unpacked, extra=None):
@@ -790,10 +806,10 @@ def push(ws):
     body = bundle_body(LOCAL, pv, choices, target)
     say("Building the bundle…")
     b = call(LOCAL, "POST", "/cli/clone/bundle", body, timeout=3600)
-    home, sep = remote_home(REMOTE)
+    home, sep, folder = remote_home(REMOTE)
     dest = OPTS.get("dest") or home
     say("Uploading %s…" % os.path.basename(b["bundle_path"]))
-    remote_bundle = upload(REMOTE, b["bundle_path"], home + sep + ".k2" + sep + "clone-tmp")
+    remote_bundle = upload(REMOTE, b["bundle_path"], folder + sep + "clone-tmp")
     try:
         os.unlink(b["bundle_path"])
     except OSError:

@@ -148,6 +148,34 @@ fn pad(v: &Value, w: usize) -> String {
     ljust(&st(v), w)
 }
 
+/// `server_folder(named, home, sep)`: the folder the server keeps its own
+/// files in. The one it names (`k2Home`, 0.47.5 on), only as a plain
+/// absolute path inside the home it names; an older server names none, and
+/// its folder is `.k2`.
+fn server_folder(named: &Value, home: &str, sep: &str) -> E<String> {
+    let root = format!("{home}{sep}");
+    if matches!(named, Value::Null) {
+        return Ok(format!("{root}.k2"));
+    }
+    let b = root.as_bytes();
+    let absolute = (sep == "/" && root.starts_with('/'))
+        || (sep == "\\" && b.len() > 2 && b[0].is_ascii_alphabetic() && &b[1..3] == b":\\");
+    if let (Value::Str(_), true) = (named, absolute) {
+        let text = st(named);
+        let plain = |p: &str| !matches!(p, "" | "." | "..") && p.chars().all(py::isprintable);
+        if let Some(rest) = text.strip_prefix(&root) {
+            if rest.split(|c| c == '/' || (sep == "\\" && c == '\\')).all(plain) {
+                return Ok(text);
+            }
+        }
+    }
+    Err(Stop::fail(
+        "remote_home_invalid",
+        "the remote server named a folder for its files that isn't inside its home folder; nothing was sent",
+        3,
+    ))
+}
+
 /// A value that must be a string (`str` methods on it): its text, or the
 /// `AttributeError` Python raises for `method`.
 fn need_str(v: &Value, method: &str) -> E<String> {
@@ -1323,7 +1351,7 @@ impl Engine {
     }
 
     /// `remote_home(side)`.
-    fn remote_home(&self) -> E<(String, String)> {
+    fn remote_home(&self) -> E<(String, String, String)> {
         let info = self.get(Which::Remote, "/cli/fs/info", &[], 120)?;
         let sep = or(dget_v(&info, "separator")?, s("/"));
         let home = or(dget_v(&info, "home")?, s(""));
@@ -1347,7 +1375,8 @@ impl Engine {
                 3,
             ));
         }
-        Ok((home_s, sep_s))
+        let folder = server_folder(&dget_v(&info, "k2Home")?, &home_s, &sep_s)?;
+        Ok((home_s, sep_s, folder))
     }
 
     /// `result_json(mode, pv, choices, unpacked, extra)`.
@@ -1464,7 +1493,7 @@ impl Engine {
         let body = self.bundle_body(Which::Local, &pv, &choices, &target, true)?;
         self.say("Building the bundle\u{2026}");
         let b = self.post(Which::Local, "/cli/clone/bundle", &body, 3600)?;
-        let (home, sep) = self.remote_home()?;
+        let (home, sep, folder) = self.remote_home()?;
         let dest = or(self.opts.dest.clone(), s(&home));
         let bp = index(&b, "bundle_path")?;
         let bps = need_str(&bp, "rfind")?;
@@ -1472,7 +1501,7 @@ impl Engine {
             "Uploading {}\u{2026}",
             bps.rsplit('/').next().unwrap_or("")
         ));
-        let remote_bundle = self.upload(&bp, &format!("{home}{sep}.k2{sep}clone-tmp"))?;
+        let remote_bundle = self.upload(&bp, &format!("{folder}{sep}clone-tmp"))?;
         let _ = std::fs::remove_file(&bps);
         let mut ub = obj(vec![("bundle_path", remote_bundle), ("dest_parent", dest)]);
         if truthy_get(&b, "vault_carry_b64")? {

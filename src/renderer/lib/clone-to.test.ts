@@ -16,6 +16,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 import {
+  cloneUploadDir,
   cloneWorkspaceTo,
   CloneCancelledError,
   basename,
@@ -220,6 +221,33 @@ describe('cloneWorkspaceTo — happy path', () => {
       'unpacking',
       'done',
     ])
+  })
+
+  it("uploads into the folder the server says it uses, and into .k2 when an older server says none", () => {
+    const info = (k2Home?: unknown, home = '/home/rosita', separator = '/') => ({ home, separator, os: 'linux', k2Home })
+    // K5 on a computer that never had K2.
+    expect(cloneUploadDir(info('/home/rosita/.k5'))).toBe('/home/rosita/.k5/clone-tmp')
+    // K2, or a server that moved from K2.
+    expect(cloneUploadDir(info('/home/rosita/.k2'))).toBe('/home/rosita/.k2/clone-tmp')
+    // An older server: no such field.
+    expect(cloneUploadDir(info())).toBe('/home/rosita/.k2/clone-tmp')
+    expect(cloneUploadDir(info('C:\\Users\\r\\.k2', 'C:\\Users\\r\\', '\\'))).toBe('C:\\Users\\r\\.k2\\clone-tmp')
+    // Anything that isn't a plain folder inside the home it names.
+    for (const bad of ['', '.k5', '/etc', '/home/rosita', '/home/rosita/', '/home/rosita/../other/.k5', '/home/rosita/./.k5', '/home/rosita2/.k5', '/home/rosita/.k5/', '/home/rosita/a\nb', 5, {}]) {
+      expect(cloneUploadDir(info(bad)), JSON.stringify(bad)).toBeNull()
+    }
+    expect(cloneUploadDir(info('rel/.k5', 'rel'))).toBeNull()
+  })
+
+  it('sends nothing when the server names a folder outside its home', async () => {
+    const get = deps.daemonCliGet
+    deps.daemonCliGet = (async (scope: never, route: string) =>
+      route === 'fs/info'
+        ? { home: '/home/rosita', separator: '/', os: 'linux', k2Home: '/etc' }
+        : get(scope, route as never)) as typeof deps.daemonCliGet
+    await expect(cloneWorkspaceTo(primaryScope(), '/Users/rosita/myworkspace', DEST, deps)).rejects.toThrow('Nothing was sent')
+    expect(order).not.toContain('post:fs/upload-binary')
+    expect(order).not.toContain('post:clone/unpack')
   })
 
   it('sizes the bundle while local is active, then reads bytes lazily after the switch', async () => {

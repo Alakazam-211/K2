@@ -172,20 +172,28 @@ pub fn handle_read_range(params: &HashMap<String, String>) -> CliResponse {
 /// seed a folder browser at the host's home dir (instead of a hardcoded
 /// `/`) and render paths with the host's separator. No path input — purely
 /// describes the host. Gated like the other `fs/*` reads (`token_ok`).
+///
+/// `k2Home` (0.47.5): the folder under `home` this server uses for its own
+/// files (`paths::home_in_use`: `~/.k2`, or K5's `~/.k5`). "Clone to"
+/// uploads into its `clone-tmp`; a client that gets no such field talks to
+/// an older server, whose folder is `~/.k2`. Left out when the server knows
+/// no home.
 pub fn handle_info(_params: &HashMap<String, String>) -> CliResponse {
-    let home = k2_core::paths::home_dir()
+    let user_home = k2_core::paths::home_dir();
+    let home = user_home.as_ref()
         .map(|p| p.to_string_lossy().to_string())
         .unwrap_or_default();
     let separator = std::path::MAIN_SEPARATOR.to_string();
     let os = std::env::consts::OS.to_string();
-    CliResponse::ok_json(
-        serde_json::json!({
-            "home": home,
-            "separator": separator,
-            "os": os,
-        })
-        .to_string(),
-    )
+    let mut v = serde_json::json!({
+        "home": home,
+        "separator": separator,
+        "os": os,
+    });
+    if let Some(h) = &user_home {
+        v["k2Home"] = serde_json::json!(k2_core::paths::home_in_use(h).to_string_lossy());
+    }
+    CliResponse::ok_json(v.to_string())
 }
 
 pub fn handle_clipboard_paths(_params: &HashMap<String, String>) -> CliResponse {
@@ -3066,6 +3074,43 @@ struct UploadBinaryBody {
     base64: String,
 }
 
+/// The folder an upload goes to: `dir` as asked, except the staging folder
+/// "Clone to" of a client before 0.47.5 names itself, `<home>/.k2/clone-tmp`
+/// (later ones ask for `k2Home`, [`handle_info`]). On a server with its own
+/// home (K5 with `~/.k5`) that is the same folder in
+/// the home in use: an upload makes no `~/.k2` on a computer that never had
+/// K2, and writes nothing into K2's beside it. The answer carries the path,
+/// which is what the client unpacks.
+fn clone_tmp_in_use(dir: &str) -> String {
+    match k2_core::paths::home_dir() {
+        Some(home) => clone_tmp_in(&home, dir),
+        None => dir.to_string(),
+    }
+}
+
+fn clone_tmp_in(home: &std::path::Path, dir: &str) -> String {
+    const CLONE_TMP: &str = "clone-tmp";
+    let (named, used) = (k2_core::paths::k2_home_in(home), k2_core::paths::home_in_use(home));
+    if used != named && std::path::Path::new(dir) == named.join(CLONE_TMP) {
+        return used.join(CLONE_TMP).to_string_lossy().into_owned();
+    }
+    dir.to_string()
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn a_clones_staging_folder_is_in_the_home_in_use() {
+    let h = std::env::temp_dir().join(format!("k2-clone-tmp-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&h).expect("temp home");
+    let named = k2_core::paths::k2_home_in(&h).join("clone-tmp");
+    let want = k2_core::paths::home_in_use(&h).join("clone-tmp");
+    assert_eq!(clone_tmp_in(&h, &named.to_string_lossy()), want.to_string_lossy());
+    assert_eq!(want == named, !cfg!(k2_bridge_receive), "K5 with no K2: its own home");
+    let other = h.join("projects").to_string_lossy().into_owned();
+    assert_eq!(clone_tmp_in(&h, &other), other, "any other folder as asked");
+    std::fs::remove_dir_all(&h).expect("clean");
+}
+
 /// Decode a base64 payload and write it into `dir` under a sanitized,
 /// collision-free name. The renderer (or any remote client) chooses the
 /// destination `dir` — for the terminal-drop case it's
@@ -3085,7 +3130,7 @@ pub fn handle_upload_binary(body: &[u8]) -> CliResponse {
         Ok(b) => b,
         Err(e) => return CliResponse::bad_request(format!("invalid base64: {e}")),
     };
-    match fsc::write_upload(&parsed.dir, &parsed.filename, &bytes) {
+    match fsc::write_upload(&clone_tmp_in_use(&parsed.dir), &parsed.filename, &bytes) {
         Ok(path) => {
             crate::session_events::emit_fs_changed_for_paths([path.to_string_lossy().to_string()]);
             CliResponse::ok_json(serde_json::json!({ "path": path.to_string_lossy() }).to_string())
@@ -3130,7 +3175,7 @@ pub fn handle_upload_chunk(body: &[u8]) -> CliResponse {
         Err(e) => return CliResponse::bad_request(format!("invalid base64: {e}")),
     };
     match fsc::write_upload_chunk(
-        &parsed.dir,
+        &clone_tmp_in_use(&parsed.dir),
         &parsed.filename,
         &parsed.upload_id,
         parsed.offset,

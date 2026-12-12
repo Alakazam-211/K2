@@ -1014,6 +1014,71 @@ fn clone_to_and_from() {
                 ],
             )
         },
+        // The folder the server says it uses (k2Home): K5's own on a
+        // computer that never had K2, and .k2 on K2 or a moved server.
+        CCase {
+            local: to_local.clone(),
+            remote: vec![
+                ok(RECIPIENT),
+                ok(r#"{"home":"/rhome","separator":"/","k2Home":"/rhome/.k5"}"#),
+                ok(r#"{"path":"/rhome/.k5/clone-tmp/bundle-1.tar"}"#),
+                ok(UNPACKED),
+            ],
+            files: vec![("bundle-1.tar", DATA)],
+            local_requests: 2,
+            remote_requests: 4,
+            ..case(
+                "to: the server keeps its files in .k5",
+                &["to", "{remote}", "ws1", "--token", "t2"],
+            )
+        },
+        CCase {
+            local: to_local.clone(),
+            remote: vec![
+                ok(RECIPIENT),
+                ok(r#"{"home":"/rhome","separator":"/","k2Home":"/rhome/.k2"}"#),
+                ok(r#"{"path":"/rhome/.k2/clone-tmp/bundle-1.tar"}"#),
+                ok(UNPACKED),
+            ],
+            files: vec![("bundle-1.tar", DATA)],
+            local_requests: 2,
+            remote_requests: 4,
+            ..case(
+                "to: the server keeps its files in .k2",
+                &["to", "{remote}", "ws1", "--token", "t2"],
+            )
+        },
+        // Named outside its own home, or not a plain path: refused, nothing sent.
+        CCase {
+            local: to_local.clone(),
+            remote: vec![
+                ok(RECIPIENT),
+                ok(r#"{"home":"/rhome","separator":"/","k2Home":"/rhome/../etc"}"#),
+            ],
+            files: vec![("bundle-1.tar", DATA)],
+            local_requests: 2,
+            remote_requests: 2,
+            code: 3,
+            ..case(
+                "to: the server's folder leaves its home",
+                &["to", "{remote}", "ws1", "--token", "t2"],
+            )
+        },
+        CCase {
+            local: to_local.clone(),
+            remote: vec![
+                ok(RECIPIENT),
+                ok(r#"{"home":"/rhome","separator":"/","k2Home":"/elsewhere/.k5"}"#),
+            ],
+            files: vec![("bundle-1.tar", DATA)],
+            local_requests: 2,
+            remote_requests: 2,
+            code: 3,
+            ..case(
+                "to: the server's folder is elsewhere",
+                &["to", "{remote}", "ws1", "--token", "t2"],
+            )
+        },
         CCase {
             local: to_local.clone(),
             remote: vec![ok(RECIPIENT), ok(r#"{"separator":"/"}"#)],

@@ -48,6 +48,10 @@ describe('what the radius lint counts', () => {
     expect(ts("const t = { '--zen-radius': 'var(--radius-thread)' }")).toBe(0)
     expect(css('.x { border-radius: 50%; } .y { border-radius: 9999px; } .z { border-radius: inherit; } .w { border-radius: 0; }')).toBe(0)
     expect(css('.x { --k2-body-r: calc(var(--radius-box) - 1px); clip-path: inset(0 round calc(var(--radius-box) - 1px)); }')).toBe(0)
+    // A search entry's keywords are words, not classes; a class list still counts.
+    expect(ts("const e = { label: 'Corner shape', keywords: ['round', 'rounded', \"rounded\"] }")).toBe(0)
+    expect(ts("const e = { keywords: ['rounded'], className: 'rounded p-2' }")).toBe(1)
+    expect(ts('const e = { keywords: [`rounded`] }')).toBe(1)
     // A CSS attribute selector names the class; it isn't one.
     expect(css('html :where([class*="rounded"], [class^="rounded-"]) { corner-shape: round; }')).toBe(0)
     // Comments aren't code.

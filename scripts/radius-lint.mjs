@@ -149,6 +149,8 @@ const PRE = '(?:^|[\\s"\'`:!{])'
 const POST = '(?=[\\s"\'`}!]|$)'
 const CORNER = '(?:-(?:t|r|b|l|s|e|ss|se|ee|es|tl|tr|br|bl))?'
 const ROUNDED_RE = new RegExp(`${PRE}rounded${CORNER}(?:-(\\[[^\\]\\s]*\\]|[a-z0-9][a-z0-9-]*))?${POST}`, 'g')
+/** A keywords array of plain quoted words: `keywords: ['a', "b"]`. */
+const KEYWORDS_RE = /\bkeywords\s*:\s*\[(?:\s*(?:'[^'\n]*'|"[^"\n]*")\s*,?)*\s*\]/g
 const CSS_RADIUS_RE = /(?<![\w-])border(?:-(?:top|bottom|start|end)-(?:left|right|start|end))?-radius['"]?\s*:\s*/g
 const JS_RADIUS_RE = /\bborder(?:Top|Bottom|Start|End)?(?:Left|Right|Start|End)?Radius\s*(?::|=(?!=))\s*/g
 const CUSTOM_RE = /(?<![\w-])(--[\w-]*(?:radius|-r))(?![\w-])['"]?\s*:\s*/g
@@ -157,9 +159,13 @@ const CLIP_RE = /(?<![\w-])(?:clip-path|clipPath)['"]?\s*:\s*/g
 /** Each fixed-size radius in comment-free code: [index, text]. */
 export function radiusSites(code) {
   const sites = []
+  // A search entry's keywords (keywords: ['round', 'rounded']) are words people
+  // type, not classes.
+  const keywordSpans = Array.from(code.matchAll(KEYWORDS_RE), (k) => [k.index, k.index + k[0].length])
   for (const m of code.matchAll(ROUNDED_RE)) {
     // A CSS attribute selector ([class*="rounded"]) names the class, it isn't one.
     if (/[*^~|$]=$/.test(code.slice(Math.max(0, m.index - 2), m.index)) && /^['"]/.test(m[0])) continue
+    if (keywordSpans.some(([from, to]) => m.index >= from && m.index < to)) continue
     const suffix = m[1]
     let literal
     if (suffix === undefined) literal = true

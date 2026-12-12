@@ -40,8 +40,9 @@ vi.mock('@/lib/daemon-cli', async () => {
 const role = vi.hoisted(() => ({ current: 'owner' as string | null }))
 vi.mock('@/components/Presence/PresenceKickButton', () => ({ fetchViewerRole: vi.fn(async () => role.current) }))
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { ADMIN_AGENTS_FEATURE, ADMIN_AGENT_HINT, ADMIN_AGENT_LABEL, ADMIN_AGENT_TOUR, AgentAdminAgentToggle, adminAgentRights } from './AgentAdminAgentToggle'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fetchViewerRole } from '@/components/Presence/PresenceKickButton'
+import { ADMIN_AGENTS_FEATURE, ADMIN_AGENT_DRAWER_LABEL, ADMIN_AGENT_HINT, ADMIN_AGENT_LABEL, ADMIN_AGENT_LOCKED_LINE, ADMIN_AGENT_TOUR, AgentAdminAgentToggle, adminAgentRights } from './AgentAdminAgentToggle'
 import { PRODUCT_NAME } from '@/lib/brand'
 import type { ServerScope } from '@/kessel/server-scope'
 import type { ProjectWithWorkspaces } from '@/stores/projects'
@@ -124,5 +125,65 @@ describe('the admin-agent row (per agent)', () => {
     expect(adminAgentRights('member')).toEqual({ show: false, canFlip: false })
     expect(adminAgentRights('admin')).toEqual({ show: true, canFlip: false })
     expect(adminAgentRights('owner')).toEqual({ show: true, canFlip: true })
+  })
+})
+
+describe('the admin-agent row in the Agent drawer (compact)', () => {
+  function mountCompact(rows = 1): void {
+    render(
+      <>
+        {Array.from({ length: rows }, (_, i) => (
+          <AgentAdminAgentToggle key={i} project={project} scope={scopeWith([ADMIN_AGENTS_FEATURE])} compact />
+        ))}
+      </>,
+    )
+  }
+  const locked = (): HTMLElement | null => screen.queryByTestId('admin-agent-locked')
+
+  it('says what the switch does, on the label and to a screen reader, with the hint hidden', async () => {
+    mountCompact()
+    const sw = await screen.findByRole('switch', { name: 'Let this agent manage other agents’ permissions' })
+    expect(ADMIN_AGENT_DRAWER_LABEL).toBe('Let this agent manage other agents’ permissions')
+    expect(sw.getAttribute('aria-label')).toBe(ADMIN_AGENT_DRAWER_LABEL)
+    expect(screen.getByText(ADMIN_AGENT_DRAWER_LABEL)).toBeTruthy()
+    expect(screen.queryByText(ADMIN_AGENT_LABEL)).toBeNull()
+    expect(screen.getByText(ADMIN_AGENT_HINT).className).toBe('hidden')
+  })
+
+  it('an Admin reads who can change it, tied to the switch by an id of its own per row', async () => {
+    role.current = 'admin'
+    mountCompact(2)
+    const lines = await screen.findAllByTestId('admin-agent-locked')
+    expect(lines.map((l) => l.textContent)).toEqual(['Only an Owner can change this.', 'Only an Owner can change this.'])
+    const ids = lines.map((l) => l.id)
+    expect(new Set(ids).size).toBe(2)
+    const switches = screen.getAllByRole('switch') as HTMLButtonElement[]
+    expect(switches.map((sw) => sw.getAttribute('aria-describedby'))).toEqual(ids)
+    await waitFor(() => expect(switches.map((sw) => sw.title)).toEqual(Array(2).fill('Only an Owner turns this on or off')))
+    expect(switches.every((sw) => sw.disabled)).toBe(true)
+  })
+
+  it('an Owner gets no line, before the role is known or after', async () => {
+    let answer: (r: 'owner') => void = () => undefined
+    vi.mocked(fetchViewerRole).mockReturnValueOnce(new Promise((r) => { answer = r }))
+    mountCompact()
+    const sw = (await screen.findByRole('switch')) as HTMLButtonElement
+    await act(async () => {})
+    expect([locked(), sw.getAttribute('aria-describedby'), sw.disabled]).toEqual([null, null, true])
+    await act(async () => answer('owner'))
+    await waitFor(() => expect(sw.disabled).toBe(false))
+    expect([locked(), sw.getAttribute('aria-describedby')]).toEqual([null, null])
+  })
+
+  it('Settings keeps the product name and its hint, and no line for an Admin', async () => {
+    role.current = 'admin'
+    mount()
+    const sw = await screen.findByRole('switch', { name: `${PRODUCT_NAME} Admin Agent` })
+    await waitFor(() => expect(sw.title).toBe('Only an Owner turns this on or off'))
+    expect(screen.getByText(ADMIN_AGENT_LABEL)).toBeTruthy()
+    expect(screen.getByText(ADMIN_AGENT_HINT).className).not.toContain('hidden')
+    expect([locked(), sw.getAttribute('aria-describedby')]).toEqual([null, null])
+    expect(screen.queryByText(ADMIN_AGENT_DRAWER_LABEL)).toBeNull()
+    expect(ADMIN_AGENT_LOCKED_LINE).toBe('Only an Owner can change this.')
   })
 })

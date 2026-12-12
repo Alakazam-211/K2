@@ -440,6 +440,8 @@ describe('Agent tab: the admin-agent switch', () => {
     const first = perms.querySelector('[data-settings-id]')
     expect(first?.getAttribute('data-settings-id')).toBe('projects.admin-agent')
     await waitFor(() => expect(row.querySelector('[role="switch"]')?.getAttribute('aria-checked')).toBe('true'))
+    // The drawer's own words (Settings calls the row by its name).
+    expect(row.querySelector('[role="switch"]')?.getAttribute('aria-label')).toBe('Let this agent manage other agents’ permissions')
   })
 
   it('is not drawn where the server does not list it', async () => {

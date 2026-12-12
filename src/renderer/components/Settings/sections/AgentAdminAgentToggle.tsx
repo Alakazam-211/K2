@@ -11,8 +11,12 @@
 // with no prompt of its own it answers `vault_presence_required` with the
 // step's `confirm`, which this row takes through the vault confirm (an owner
 // login's password) and sends again with its token.
+//
+// In the Agent drawer (`compact`) there's no room for the hint, so the row's
+// label says what the switch does, as the rows below it do, and an Admin
+// gets one line saying who can change it. Settings keeps the name and hint.
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useId, useState } from 'react'
 import { Toggle } from '@/components/ui'
 import { fetchViewerRole } from '@/components/Presence/PresenceKickButton'
 import { daemonErrorText } from '@/lib/daemon-error'
@@ -28,6 +32,10 @@ import { SETTING_ROW_HINT, SETTING_ROW_LABEL, SaveNote, SettingSwitchRow, useSav
 export const ADMIN_AGENTS_FEATURE = 'admin-agents-v1' as const
 export const ADMIN_AGENT_ROW = 'projects.admin-agent'
 export const ADMIN_AGENT_LABEL = `${PRODUCT_NAME} Admin Agent`
+/** The row's label in the Agent drawer, which hides the hint. */
+export const ADMIN_AGENT_DRAWER_LABEL = 'Let this agent manage other agents’ permissions'
+/** In the drawer, under the label, for someone who sees the row but can't change it. */
+export const ADMIN_AGENT_LOCKED_LINE = 'Only an Owner can change this.'
 /** K5 Onboarding's tour anchor on the row. */
 export const ADMIN_AGENT_TOUR = 'agent-panel-admin-agent'
 export const ADMIN_AGENT_HINT =
@@ -68,6 +76,7 @@ export function AgentAdminAgentToggle({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const save = useSaveStatus()
+  const lockedId = useId()
 
   const load = useCallback(async (): Promise<void> => {
     try {
@@ -93,6 +102,9 @@ export function AgentAdminAgentToggle({
   if (!listed) return null
   const { show, canFlip } = adminAgentRights(role)
   if (!show) return null
+  const label = compact ? ADMIN_AGENT_DRAWER_LABEL : ADMIN_AGENT_LABEL
+  // Only once the role is known, so it never flashes for an Owner.
+  const locked = compact && role !== null && !canFlip
 
   const post = async (mode: 'on' | 'off', confirmToken?: string): Promise<void> => {
     const body: Record<string, unknown> = { workspace: project.id, mode }
@@ -136,7 +148,8 @@ export function AgentAdminAgentToggle({
               size={compact ? 'sm' : 'md'}
               checked={on === true}
               onChange={toggle}
-              aria-label={ADMIN_AGENT_LABEL}
+              aria-label={label}
+              aria-describedby={locked ? lockedId : undefined}
               disabled={busy || !canFlip || on === null}
               data-settings-id={ADMIN_AGENT_ROW}
               data-testid="admin-agent-toggle"
@@ -144,7 +157,7 @@ export function AgentAdminAgentToggle({
                 role === null || on === null
                   ? 'Checking this server'
                   : !canFlip
-                    ? "Only the server's owner turns this on or off"
+                    ? 'Only an Owner turns this on or off'
                     : on
                       ? "This agent manages your other agents' permissions"
                       : "This agent doesn't manage other agents"
@@ -153,8 +166,13 @@ export function AgentAdminAgentToggle({
           </>
         }
       >
-        <div className={SETTING_ROW_LABEL}>{ADMIN_AGENT_LABEL}</div>
+        <div className={SETTING_ROW_LABEL}>{label}</div>
         <div className={compact ? 'hidden' : SETTING_ROW_HINT}>{ADMIN_AGENT_HINT}</div>
+        {locked ? (
+          <p id={lockedId} className="type-hint text-[var(--color-text-secondary)]" data-testid="admin-agent-locked">
+            {ADMIN_AGENT_LOCKED_LINE}
+          </p>
+        ) : null}
         {error ? (
           <div className="type-hint text-[var(--color-status-error-soft)] mt-1" data-testid="admin-agent-error">
             {error}

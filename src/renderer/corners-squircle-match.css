@@ -312,3 +312,6 @@ html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is(butt
   html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-status-pill]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc(1lh + 0.8rem + 2px); border-radius: min(var(--radius-box), calc(var(--corner-match) * var(--k2-match-h) / 2)); }
   html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-status-pill]:has(> [data-k2-button]):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc(1lh + 0.8rem + 9px); }
 }
+/* A colour swatch that isn't a button (the agent's and the project's colour,
+   20px): empty, but a colour to look at, not a dot. */
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-k2-chamfer="chip"][class~="h-5"][class*="rounded-[var(--radius-pill)]"]:empty:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { border-radius: calc(var(--corner-match) * var(--k2-match-h) / 2); }

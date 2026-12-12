@@ -254,7 +254,11 @@ describe('fully round shapes', () => {
     // By class, a dot and a badge read the same roles; only the badge holds
     // anything, so every rule for those roles leaves an empty element alone
     // (but not an empty button: a colour swatch is a control).
-    const byRole = matchRules.filter((r) => /border-radius/.test(r.body) && /radius-(badge|status|pill)\)/.test(r.selector))
+    const SWATCH = '[data-k2-chamfer="chip"][class~="h-5"][class*="rounded-[var(--radius-pill)]"]:empty'
+    const byRole = matchRules.filter((r) => /border-radius/.test(r.body) && /radius-(badge|status|pill)\)/.test(r.selector) && !r.selector.includes(SWATCH))
+    // The one exception: a 20px colour swatch, which Terminal cuts as a chip. Windows draws it so too.
+    expect(body(SWATCH)).toBe('border-radius: calc(var(--corner-match) * var(--k2-match-h) / 2);')
+    for (const f of ['AgentPanel/AgentPanel.tsx', 'Projects/ProjectSettings.tsx']) expect([f, /data-k2-chamfer="chip"[^>]{0,80}className="w-5 h-5 [^"]*rounded-\[var\(--radius-pill\)\]/.test(read(`src/renderer/components/${f}`))]).toEqual([f, true])
     expect(byRole.length).toBeGreaterThan(0)
     for (const r of byRole) {
       for (const role of ['badge', 'status', 'pill']) expect([role, r.selector.includes(`[class*="rounded-[var(--radius-${role})]"]`)]).toEqual([role, true])

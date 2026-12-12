@@ -875,6 +875,38 @@ mod tests {
         assert!(parsed.bcc().is_none(), "no Bcc header: {}", String::from_utf8_lossy(&raw));
     }
 
+    /// A reply with an attachment (lettre) and one without (K2's own header
+    /// writer) carry the same subject and display name for the same source.
+    /// CR and LF aside: K2's writer turns them into spaces, lettre encodes them.
+    #[test]
+    fn both_send_paths_write_the_same_subject_and_name() {
+        let inbox = external::tests::test_inbox("X1", "p1", "rosita@example.com");
+        let mut texts: Vec<String> = (0u32..=0x9f)
+            .filter_map(char::from_u32)
+            .filter(|c| c.is_control() && !matches!(c, '\r' | '\n'))
+            .map(|c| format!("Hi{c}there you"))
+            .collect();
+        texts.extend(["Quarterly numbers", "Überweisung für Zoë", "Launch 🚀 today", "日本語の件名"].map(String::from));
+        for text in texts {
+            let to = [MailAddr { name: Some(text.clone()), email: "pat@dest.example".into() }];
+            let mid = "<mid-1@example.com>";
+            let with = compose_outgoing_multipart(
+                &inbox, &to, &[], &text, "ok", std::time::SystemTime::UNIX_EPOCH, mid, None, None, &[one_attachment()],
+            )
+            .expect("composes");
+            let date = "Thu, 01 Jan 1970 00:00:00 +0000";
+            let without = external::compose_outgoing_rfc822(&inbox, &to, &[], &text, "ok", date, mid, None, None)
+                .expect("composes");
+            assert_no_raw_control_bytes(&without);
+            for raw in [&with, &without] {
+                let back = mail_parser::MessageParser::default().parse(raw.as_slice()).expect("parses back");
+                assert_eq!(back.subject(), Some(text.as_str()));
+                let name = back.to().and_then(|a| a.first()).and_then(|a| a.name.as_deref().map(str::to_string));
+                assert_eq!(name.as_deref(), Some(text.as_str()));
+            }
+        }
+    }
+
     /// A CR or LF in an address is refused, in the headers and in the SMTP
     /// envelope (RCPT TO), so it can't add a header or an SMTP command. lettre's
     /// `Address` refused these before 0.11.26 too: this pins it.

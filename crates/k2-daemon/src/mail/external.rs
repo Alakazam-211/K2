@@ -908,39 +908,65 @@ pub fn draft_source_from_raw(raw: &[u8]) -> Result<DraftSource, String> {
     })
 }
 
-/// RFC 2047 B-encoding for header text that isn't plain ASCII (one
-/// encoded word — fine for draft-sized subjects/names).
+/// Text a header may hold as it is: printable ASCII and spaces.
+fn is_plain_header_text(s: &str) -> bool {
+    s.bytes().all(|b| matches!(b, b' '..=b'~'))
+}
+
+/// RFC 2047 B-encoding for header text that isn't printable ASCII (one
+/// encoded word — fine for draft-sized subjects/names). CR and LF become
+/// spaces; every other control character is encoded, as lettre does on the
+/// attachment path, so both paths carry the same text and none goes raw.
 fn encode_header_text(s: &str) -> String {
     let s = s.replace(['\r', '\n'], " ");
-    if s.is_ascii() {
+    if is_plain_header_text(&s) {
         return s;
     }
     format!("=?UTF-8?B?{}?=", B64.encode(s.as_bytes()))
 }
 
-/// `"Display Name" <addr>` with RFC 2047 for non-ASCII names; header-
-/// injection-proof (CR/LF stripped by [`encode_header_text`]).
-fn format_mailbox(name: Option<&str>, email: &str) -> String {
-    match name.map(str::trim).filter(|n| !n.is_empty()) {
-        Some(n) if n.is_ascii() => {
-            format!("\"{}\" <{email}>", n.replace(['\r', '\n'], " ").replace('"', "'"))
-        }
-        Some(n) => format!("{} <{email}>", encode_header_text(n)),
-        None => format!("<{email}>"),
+/// In-Reply-To / References (another sender's text): an id that isn't
+/// printable ASCII is encoded on its own, so the others still thread. The
+/// callers refuse a line break first.
+fn encode_thread_ids(ids: &str) -> String {
+    ids.split(' ').map(encode_header_text).collect::<Vec<_>>().join(" ")
+}
+
+/// `"Display Name" <addr>` with RFC 2047 for a name that isn't printable
+/// ASCII; header-injection-proof (CR/LF stripped by [`encode_header_text`]).
+/// An address holding a control character is refused, as on a send: a reply
+/// draft's recipient is the source message's own text.
+fn format_mailbox(name: Option<&str>, email: &str) -> Result<String, String> {
+    if email.chars().any(char::is_control) {
+        return Err("an address can't hold a line break or another control character".to_string());
     }
+    let name = name.map(str::trim).filter(|n| !n.is_empty()).map(quote_or_encode_name);
+    Ok(match name {
+        Some(n) => format!("{n} <{email}>"),
+        None => format!("<{email}>"),
+    })
+}
+
+/// A display name: quoted when printable ASCII, else one encoded word.
+fn quote_or_encode_name(name: &str) -> String {
+    let flat = name.replace(['\r', '\n'], " ");
+    if is_plain_header_text(&flat) {
+        return format!("\"{}\"", flat.replace('"', "'"));
+    }
+    encode_header_text(&flat)
 }
 
 /// `"A" <a@x>, "B" <b@y>` — a header-injection-proof address list (each
-/// mailbox goes through [`format_mailbox`], which strips CR/LF).
-fn format_addr_list(list: &[MailAddr]) -> String {
-    let parts: Vec<String> = list.iter().map(|a| format_mailbox(a.name.as_deref(), &a.email)).collect();
+/// mailbox goes through [`format_mailbox`]).
+fn format_addr_list(list: &[MailAddr]) -> Result<String, String> {
+    let parts = list.iter().map(|a| format_mailbox(a.name.as_deref(), &a.email)).collect::<Result<Vec<_>, _>>()?;
     let one_line = parts.join(", ");
     // RFC 5322 caps a line at 998 octets: a long list (a draft's 500 Bcc)
     // folds after each comma instead. Short lists stay on one line.
     if one_line.len() + "Bcc: ".len() <= 998 {
-        return one_line;
+        return Ok(one_line);
     }
-    parts.join(",\r\n ")
+    Ok(parts.join(",\r\n "))
 }
 
 /// Base64 body wrapped at 76 columns with CRLF (fully-ASCII output —
@@ -969,8 +995,9 @@ pub struct Rfc822Attachment {
     pub bytes: Vec<u8>,
 }
 
+/// A quoted MIME parameter: a quote or any control character is a space.
 fn sanitize_mime_param(s: &str) -> String {
-    s.replace(['\r', '\n', '"'], " ").trim().to_string()
+    s.replace(|c: char| c == '"' || c.is_control(), " ").trim().to_string()
 }
 
 /// HTML twin of a plain-text draft body, for the draft's `text/html`
@@ -1161,26 +1188,26 @@ pub fn compose_reply_draft_rfc822(
     h.push_str(&format!("Date: {date_rfc2822}\r\n"));
     h.push_str(&format!(
         "From: {}\r\n",
-        format_mailbox(inbox.display_name.as_deref(), &inbox.email_address)
+        format_mailbox(inbox.display_name.as_deref(), &inbox.email_address)?
     ));
-    h.push_str(&format!("To: {}\r\n", format_addr_list(&parties.to)));
+    h.push_str(&format!("To: {}\r\n", format_addr_list(&parties.to)?));
     if !parties.cc.is_empty() {
-        h.push_str(&format!("Cc: {}\r\n", format_addr_list(&parties.cc)));
+        h.push_str(&format!("Cc: {}\r\n", format_addr_list(&parties.cc)?));
     }
     if !parties.bcc.is_empty() {
-        h.push_str(&format!("Bcc: {}\r\n", format_addr_list(&parties.bcc)));
+        h.push_str(&format!("Bcc: {}\r\n", format_addr_list(&parties.bcc)?));
     }
     h.push_str(&format!(
         "Subject: {}\r\n",
         encode_header_text(&crate::mail::send::reply_subject(&src.subject))
     ));
     if let Some(irt) = src.message_id.as_deref() {
-        h.push_str(&format!("In-Reply-To: {irt}\r\n"));
+        h.push_str(&format!("In-Reply-To: {}\r\n", encode_thread_ids(irt)));
     }
     if let Some(refs) =
         crate::mail::send::build_out_references(src.references.as_deref(), src.message_id.as_deref())
     {
-        h.push_str(&format!("References: {refs}\r\n"));
+        h.push_str(&format!("References: {}\r\n", encode_thread_ids(&refs)));
     }
     emit_draft_payload(&mut h, body, attachments, boundary);
     Ok(h.into_bytes())
@@ -1211,14 +1238,14 @@ pub fn compose_new_draft_rfc822(
     h.push_str(&format!("Date: {date_rfc2822}\r\n"));
     h.push_str(&format!(
         "From: {}\r\n",
-        format_mailbox(inbox.display_name.as_deref(), &inbox.email_address)
+        format_mailbox(inbox.display_name.as_deref(), &inbox.email_address)?
     ));
-    h.push_str(&format!("To: {}\r\n", format_addr_list(to)));
+    h.push_str(&format!("To: {}\r\n", format_addr_list(to)?));
     if !cc.is_empty() {
-        h.push_str(&format!("Cc: {}\r\n", format_addr_list(cc)));
+        h.push_str(&format!("Cc: {}\r\n", format_addr_list(cc)?));
     }
     if !bcc.is_empty() {
-        h.push_str(&format!("Bcc: {}\r\n", format_addr_list(bcc)));
+        h.push_str(&format!("Bcc: {}\r\n", format_addr_list(bcc)?));
     }
     h.push_str(&format!("Subject: {}\r\n", encode_header_text(subject)));
     emit_draft_payload(&mut h, body, attachments, boundary);
@@ -1271,19 +1298,19 @@ pub fn compose_outgoing_rfc822(
     h.push_str(&format!("Date: {date_rfc2822}\r\n"));
     h.push_str(&format!(
         "From: {}\r\n",
-        format_mailbox(inbox.display_name.as_deref(), &inbox.email_address)
+        format_mailbox(inbox.display_name.as_deref(), &inbox.email_address)?
     ));
-    h.push_str(&format!("To: {}\r\n", format_addr_list(to)));
+    h.push_str(&format!("To: {}\r\n", format_addr_list(to)?));
     if !cc.is_empty() {
-        h.push_str(&format!("Cc: {}\r\n", format_addr_list(cc)));
+        h.push_str(&format!("Cc: {}\r\n", format_addr_list(cc)?));
     }
     h.push_str(&format!("Subject: {}\r\n", encode_header_text(subject)));
     h.push_str(&format!("Message-ID: {}\r\n", bracketed(message_id)));
     if let Some(irt) = in_reply_to {
-        h.push_str(&format!("In-Reply-To: {}\r\n", bracketed(irt)));
+        h.push_str(&format!("In-Reply-To: {}\r\n", encode_thread_ids(&bracketed(irt))));
     }
     if let Some(refs) = references.filter(|s| !s.trim().is_empty()) {
-        h.push_str(&format!("References: {refs}\r\n"));
+        h.push_str(&format!("References: {}\r\n", encode_thread_ids(&refs)));
     }
     h.push_str("MIME-Version: 1.0\r\n");
     h.push_str("Content-Type: text/plain; charset=utf-8\r\n");
@@ -2186,14 +2213,14 @@ pub fn compose_threaded_draft_rfc822(
     h.push_str(&format!("Date: {date_rfc2822}\r\n"));
     h.push_str(&format!(
         "From: {}\r\n",
-        format_mailbox(inbox.display_name.as_deref(), &inbox.email_address)
+        format_mailbox(inbox.display_name.as_deref(), &inbox.email_address)?
     ));
-    h.push_str(&format!("To: {}\r\n", format_addr_list(to)));
+    h.push_str(&format!("To: {}\r\n", format_addr_list(to)?));
     if !cc.is_empty() {
-        h.push_str(&format!("Cc: {}\r\n", format_addr_list(cc)));
+        h.push_str(&format!("Cc: {}\r\n", format_addr_list(cc)?));
     }
     if !bcc.is_empty() {
-        h.push_str(&format!("Bcc: {}\r\n", format_addr_list(bcc)));
+        h.push_str(&format!("Bcc: {}\r\n", format_addr_list(bcc)?));
     }
     h.push_str(&format!("Subject: {}\r\n", encode_header_text(subject)));
     for v in [in_reply_to, references].into_iter().flatten() {
@@ -2202,10 +2229,10 @@ pub fn compose_threaded_draft_rfc822(
         }
     }
     if let Some(irt) = in_reply_to.filter(|s| !s.trim().is_empty()) {
-        h.push_str(&format!("In-Reply-To: {}\r\n", bracketed(irt)));
+        h.push_str(&format!("In-Reply-To: {}\r\n", encode_thread_ids(&bracketed(irt))));
     }
     if let Some(refs) = references.filter(|s| !s.trim().is_empty()) {
-        h.push_str(&format!("References: {refs}\r\n"));
+        h.push_str(&format!("References: {}\r\n", encode_thread_ids(&refs)));
     }
     emit_draft_payload(&mut h, body, &[], boundary);
     Ok(h.into_bytes())

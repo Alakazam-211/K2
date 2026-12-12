@@ -447,7 +447,7 @@
     },
     {
       "id": "dompurify",
-      "version": "3.4.17",
+      "version": "3.5.0",
       "line": "3",
       "fingerprints": [
         "@license DOMPurify "
@@ -461,9 +461,9 @@
       "files": [
         {
           "name": "purify.min.js",
-          "bytes": 29902,
-          "sha256": "02cbc28787d8422609ed965ae533b40b5389691bed59acfa9d4df20953f58117",
-          "upstreamSha256": "cd37898f9782adf54820c413191b5691803f0f137c799d6edcfd38523b4c2c31"
+          "bytes": 30912,
+          "sha256": "9097f47ab8952404dd3a3f1734b5784134fbb42f7f230b6aa02f2325858d6b98",
+          "upstreamSha256": "f69a46022ab1f53e969c8ebbca98172c8995785a9b3be72ea4a12d25b1a1bf67"
         }
       ],
       "notes": "Dual-licensed MPL-2.0 OR Apache-2.0 upstream; K2 ships it under Apache-2.0."

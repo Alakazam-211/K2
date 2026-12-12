@@ -42,7 +42,7 @@ pub static FILES: &[(&str, &str, &[u8])] = &[
     ("leaflet@1.9.4", "leaflet-style.js", include_bytes!("../../../src/renderer/zen-lib/leaflet@1.9.4/leaflet-style.js")),
     ("leaflet@1.9.4", "leaflet-k2.js", include_bytes!("../../../src/renderer/zen-lib/leaflet@1.9.4/leaflet-k2.js")),
     ("marked@18.0.14", "marked.umd.js", include_bytes!("../../../src/renderer/zen-lib/marked@18.0.14/marked.umd.js")),
-    ("dompurify@3.4.17", "purify.min.js", include_bytes!("../../../src/renderer/zen-lib/dompurify@3.4.17/purify.min.js")),
+    ("dompurify@3.5.0", "purify.min.js", include_bytes!("../../../src/renderer/zen-lib/dompurify@3.5.0/purify.min.js")),
     ("highlight.js@11.12.0", "highlight.min.js", include_bytes!("../../../src/renderer/zen-lib/highlight.js@11.12.0/highlight.min.js")),
     ("highlight.js@11.12.0", "highlight-style.js", include_bytes!("../../../src/renderer/zen-lib/highlight.js@11.12.0/highlight-style.js")),
     ("katex@0.18.9", "katex.min.js", include_bytes!("../../../src/renderer/zen-lib/katex@0.18.9/katex.min.js")),

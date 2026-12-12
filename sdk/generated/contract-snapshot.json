@@ -9,7 +9,7 @@
     "cli/k2#refusals": "d09a87610f4f14f0184d84c6895491b28edd17dcd44d67ced427987f6bcd825f",
     "cli/k2#study app-api": "b0656e28b9f7fa1a49ac38d9efaf014b0b33a9ccffab96529880afc090c177d0",
     "cli/k2#study live": "7f314f6dcdbee2c019329bbfaf2e35ed524f9e067d738c44addc18b4ec91487e",
-    "cli/k2#zen guide libs": "8d95b2660d186fd0855139d0db589b68c21730790baab4dd62ef2663d3049033",
+    "cli/k2#zen guide libs": "dfd400e0341d386db5fed7f396b972b57c94c4b6091e8b30df6dd67771cd1889",
     "crates/k2-core/src/app_surface.rs": "fe955af06866289b7fd83904805d13e4923a8fcf2a0a7307adc53ec3ab5887da",
     "sdk/generated/k2-frame.js": "6154d90f6618f567fa6ad99e216916b8bc4704f222c81278b445077f025a06f3",
     "sdk/generated/k2.d.ts": "2f3cdbff9e87c044845fc384a030a3151d26b9ea3be4c76dccc4a83ba5c3b9d6",

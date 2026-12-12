@@ -1009,7 +1009,7 @@ EVERY LIBRARY: request, global, licence, size
   tone@15               Tone             MIT                  337 KB
   leaflet@1             L                BSD-2-Clause         172 KB
   marked@18             marked           MIT                   46 KB
-  dompurify@3           DOMPurify        Apache-2.0            29 KB
+  dompurify@3           DOMPurify        Apache-2.0            30 KB
   highlight.js@11       hljs             BSD-3-Clause         129 KB
   katex@0.18            katex            MIT                  631 KB
   preact@10             preact           MIT AND Apache-2.0    17 KB

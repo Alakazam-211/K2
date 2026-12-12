@@ -4681,7 +4681,7 @@ text in `LICENSE.txt` (Apache-2.0 libraries include their upstream NOTICE).
 | Tone.js (`tone`) | 15.1.22 | MIT | Copyright (c) 2014-2020 Yotam Mann | shipped in the app, `src/renderer/zen-lib/tone@15.1.22/` |
 | Leaflet (`leaflet`) | 1.9.4 | BSD-2-Clause | Copyright (c) 2010-2023, Volodymyr Agafonkin | shipped in the app, `src/renderer/zen-lib/leaflet@1.9.4/` |
 | marked (`marked`) | 18.0.14 | MIT | Copyright (c) 2018+, MarkedJS (https://github.com/markedjs/) | shipped in the app, `src/renderer/zen-lib/marked@18.0.14/` |
-| DOMPurify (`dompurify`) | 3.4.17 | Apache-2.0 | (c) Cure53 and other contributors | shipped in the app, `src/renderer/zen-lib/dompurify@3.4.17/` |
+| DOMPurify (`dompurify`) | 3.5.0 | Apache-2.0 | (c) Cure53 and other contributors | shipped in the app, `src/renderer/zen-lib/dompurify@3.5.0/` |
 | highlight.js (`highlight.js`) | 11.12.0 | BSD-3-Clause | Copyright (c) 2006, Ivan Sagalaev. | shipped in the app, `src/renderer/zen-lib/highlight.js@11.12.0/` |
 | KaTeX (`katex`) | 0.18.9 | MIT | Copyright (c) 2013-2020 Khan Academy and other contributors | shipped in the app, `src/renderer/zen-lib/katex@0.18.9/` |
 | Preact + htm (`preact`) | 10.29.8 | MIT AND Apache-2.0 | Copyright (c) 2015-present Jason Miller; htm: Copyright 2018 Google Inc. | shipped in the app, `src/renderer/zen-lib/preact@10.29.8/` |
@@ -11158,19 +11158,19 @@ SOFTWARE.
 ~~~~
 <!-- END FILE -->
 
-DOMPurify 3.4.17 (this copy) and 3.5.0 (the npm package `dompurify` the app's
-renderer bundles, with the same licence text) are offered under the Mozilla Public License 2.0 OR the
-Apache License 2.0; K2 takes them under the **Apache License 2.0**, so they
-need no MPL-2.0 source line.
+DOMPurify 3.5.0 (this copy, and the npm package `dompurify` 3.5.0 the app's
+renderer bundles) is offered under the Mozilla Public License 2.0 OR the
+Apache License 2.0; K2 takes it under the **Apache License 2.0**, so it needs
+no MPL-2.0 source line.
 
-<!-- BEGIN FILE: src/renderer/zen-lib/dompurify@3.4.17/LICENSE.txt -->
+<!-- BEGIN FILE: src/renderer/zen-lib/dompurify@3.5.0/LICENSE.txt -->
 ~~~~text
-DOMPurify 3.4.17 — licence texts, as shipped upstream.
+DOMPurify 3.5.0 — licence texts, as shipped upstream.
 SPDX-License-Identifier: Apache-2.0
 
 ==== dompurify/dist/purify.min.js (licence header) ====
 
-/*! @license DOMPurify 3.4.17 | (c) Cure53 and other contributors | Released under the Apache license 2.0 and Mozilla Public License 2.0 | github.com/cure53/DOMPurify/blob/3.4.17/LICENSE */
+/*! @license DOMPurify 3.5.0 | (c) Cure53 and other contributors | Released under the Apache license 2.0 and Mozilla Public License 2.0 | github.com/cure53/DOMPurify/blob/3.5.0/LICENSE */
 
 ==== dompurify/LICENSE ====
 

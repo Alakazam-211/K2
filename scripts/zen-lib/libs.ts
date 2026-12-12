@@ -448,7 +448,7 @@ export const LIBS: LibSpec[] = [
   },
   {
     id: 'dompurify',
-    version: '3.4.17',
+    version: '3.5.0',
     fingerprints: ['@license DOMPurify '],
     title: 'DOMPurify',
     global: 'DOMPurify',

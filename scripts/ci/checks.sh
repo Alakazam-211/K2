@@ -119,7 +119,7 @@ part_web() {
     step "interop Postal test plane, no sockets";  python3 -B tests/interop/test_postal_plane.py
     step "private-docs gate";                      bash scripts/private-docs-gate.sh
     step "typecheck:web";                          bun run typecheck:web
-    step "vitest";                                 bunx vitest run --reporter=dot
+    step "vitest";                                 bash scripts/ci/vitest.sh
     step "App server SDK typecheck";               bunx tsc -p sdk/server/tsconfig.json
     # Every generated file this part can check: the App server SDK dist,
     # the CLI explorer catalog, the styles and the CLI goldens. No cargo

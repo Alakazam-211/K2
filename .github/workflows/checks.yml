@@ -279,7 +279,7 @@ jobs:
         run: bun run typecheck:web
 
       - name: Vitest
-        run: bunx vitest run --reporter=dot
+        run: bash scripts/ci/vitest.sh
 
       # Runtime S23: the App server SDK (sdk/server) and the must-not-break
       # contract suite typecheck on their own (Node, not the renderer).

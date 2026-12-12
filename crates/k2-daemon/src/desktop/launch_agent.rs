@@ -99,9 +99,12 @@ pub fn screen_exe_for(daemon_exe: &Path) -> Option<PathBuf> {
     Some(helpers.join(APP_NAME).join("Contents").join("MacOS").join(BINARY_NAME))
 }
 
-pub fn plist_xml(program: &Path, log: &Path) -> String {
+/// `own_home`: the daemon's home is K5's own `~/.k5`, so deskd is told to
+/// put its socket there ([`k2_deskd_proto::OWN_HOME_ARG`]).
+pub fn plist_xml(program: &Path, log: &Path, own_home: bool) -> String {
     let p = xml_escape(&program.to_string_lossy());
     let log = xml_escape(&log.to_string_lossy());
+    let arg = if own_home { format!("\n        <string>{}</string>", k2_deskd_proto::OWN_HOME_ARG) } else { String::new() };
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -113,7 +116,7 @@ pub fn plist_xml(program: &Path, log: &Path) -> String {
     <string>{p}</string>
     <key>ProgramArguments</key>
     <array>
-        <string>{p}</string>
+        <string>{p}</string>{arg}
     </array>
     <key>RunAtLoad</key>
     <true/>
@@ -165,6 +168,11 @@ pub struct Agent {
     pub runner: Arc<dyn Runner>,
 }
 
+/// Whether this build's home in `user_home` is K5's own `~/.k5`.
+fn uses_own_home(user_home: &Path) -> bool {
+    k2_core::paths::home_in_use(user_home) != k2_core::paths::k2_home_in(user_home)
+}
+
 impl Agent {
     fn launchctl(&self, args: &[&str]) -> Result<Output, AgentError> {
         let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
@@ -182,12 +190,12 @@ impl Agent {
         let path = self.plist();
         let dir = path.parent().expect("plist has a folder");
         std::fs::create_dir_all(dir).map_err(|e| AgentError::Failed(format!("{}: {e}", dir.display())))?;
-        let log = k2_core::paths::k2_home_in(&self.home).join("logs").join("deskd.log");
+        let log = k2_core::paths::home_in_use(&self.home).join("logs").join("deskd.log");
         if let Some(d) = log.parent() {
             let _ = std::fs::create_dir_all(d);
         }
         let tmp = dir.join(format!(".{LAUNCH_AGENT_LABEL}.plist.{}.tmp", std::process::id()));
-        std::fs::write(&tmp, plist_xml(&self.program, &log)).map_err(|e| AgentError::Failed(format!("{}: {e}", tmp.display())))?;
+        std::fs::write(&tmp, plist_xml(&self.program, &log, uses_own_home(&self.home))).map_err(|e| AgentError::Failed(format!("{}: {e}", tmp.display())))?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -323,7 +331,7 @@ pub(crate) mod tests {
 
     #[test]
     fn plist_has_the_r25_keys_and_escapes_the_path() {
-        let x = plist_xml(Path::new("/A&B/K2 Screen.app/Contents/MacOS/k2-deskd"), Path::new("/h/.k2/logs/deskd.log"));
+        let x = plist_xml(Path::new("/A&B/K2 Screen.app/Contents/MacOS/k2-deskd"), Path::new("/h/.k2/logs/deskd.log"), false);
         // The brand's label and app id (dev.k2.deskd / dev.k2.app in ours).
         let label = format!("<string>{LAUNCH_AGENT_LABEL}</string>");
         let app = format!("<string>{APP_BUNDLE_ID}</string>");
@@ -338,6 +346,25 @@ pub(crate) mod tests {
             assert!(x.contains(want), "missing {want:?} in\n{x}");
         }
         assert!(!x.contains("/A&B"));
+    }
+
+    /// deskd listens where the daemon looks: told only when the home is
+    /// K5's own, and a K2 build's plist is as it always was.
+    #[test]
+    fn deskd_is_told_of_k5s_own_home_only() {
+        let told = format!("<string>{}</string>", k2_deskd_proto::OWN_HOME_ARG);
+        let (p, log) = (Path::new("/a/k2-deskd"), Path::new("/h/logs/deskd.log"));
+        assert!(!plist_xml(p, log, false).contains(&told));
+        assert!(plist_xml(p, log, true).contains(&format!("<string>/a/k2-deskd</string>\n        {told}\n    </array>")));
+        assert_eq!(k2_core::paths::k5_home_in("/h"), Path::new("/h").join(k2_brand::bridge::OWN_HOME));
+        let home = tmp_home("own");
+        assert_eq!(uses_own_home(&home), cfg!(all(unix, k2_bridge_receive)), "a computer with no K2");
+        let fake = Arc::new(FakeLaunchctl::default());
+        agent(&home, fake).install().unwrap();
+        let written = std::fs::read_to_string(plist_path(&home)).unwrap();
+        assert_eq!(written.contains(&told), uses_own_home(&home));
+        assert!(written.contains(&*k2_core::paths::home_in_use(&home).join("logs/deskd.log").to_string_lossy()));
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]

@@ -834,7 +834,7 @@ fn default_transport() -> Arc<dyn Transport> {
         match exe.filter(|p| p.is_file()) {
             Some(program) => Arc::new(MacTransport {
                 agent: super::launch_agent::Agent { home: home(), uid: uid(), program, runner: Arc::new(SystemRunner) },
-                socket: k2_core::paths::k2_home_in(home()).join("run").join(k2_deskd_proto::SOCKET_NAME),
+                socket: k2_core::paths::home_in_use(home()).join("run").join(k2_deskd_proto::SOCKET_NAME),
             }),
             None => Arc::new(Unavailable(OpenError::NeedsApp)),
         }

@@ -94,12 +94,14 @@ pub fn displays() -> Result<Vec<Display>, String> {
         .collect())
 }
 
-/// deskd's socket: `$HOME/.k2/run/deskd.sock` (the daemon's `~/.k2`).
-pub fn socket_path() -> std::path::PathBuf {
-    crate::home_dir().join(crate::K2_HOME_DIR_NAME).join("run").join(k2_deskd_proto::SOCKET_NAME)
+/// deskd's socket: `$HOME/.k2/run/deskd.sock` (the daemon's `~/.k2`), or
+/// in `~/.k5` when the daemon's LaunchAgent said so (`own_home`,
+/// [`k2_deskd_proto::OWN_HOME_ARG`]).
+pub fn socket_path(own_home: bool) -> std::path::PathBuf {
+    crate::home_dir().join(if own_home { k2_brand::bridge::OWN_HOME } else { crate::K2_HOME_DIR_NAME }).join("run").join(k2_deskd_proto::SOCKET_NAME)
 }
 
-pub fn run() -> ! {
+pub fn run(own_home: bool) -> ! {
     let hold = Arc::new(crate::hold::LocalHold::default());
     let poster = match inject::MacPoster::new() {
         Ok(p) => p,
@@ -146,7 +148,7 @@ pub fn run() -> ! {
     std::thread::Builder::new()
         .name("k2-deskd-socket".into())
         .spawn(move || {
-            let path = socket_path();
+            let path = socket_path(own_home);
             let req = peer::requirement();
             let check: &'static crate::sock::PeerCheck = Box::leak(Box::new(move |s: &std::os::unix::net::UnixStream| peer::check_peer(s, &req)));
             if let Err(e) = crate::sock::serve_socket(&path, check, &d) {

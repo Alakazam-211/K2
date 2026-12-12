@@ -129,6 +129,12 @@ pub mod bridge {
     pub const SERVE_BRAND: &str = "k2";
     /// The brand that receives: K5, and only with `install.takeover` on.
     pub const RECEIVE_BRAND: &str = "k5";
+    /// The folder K5 keeps its files in when it has a home of its own
+    /// (`~/.k5`: no K2 on the computer, or "Start fresh"), for the two small
+    /// programs that link no k2-client. Which home is in use is
+    /// `k2_client::paths::home_in_use`'s rule alone: k2-deskd is told, and
+    /// the menu-bar helper runs from that home's `bin/`.
+    pub const OWN_HOME: &str = ".k5";
     /// This build serves the handover (arm, serve, the retire modes, the
     /// refusal while a switch is pending).
     pub const SERVE: bool = same(crate::BRAND_ID, SERVE_BRAND);

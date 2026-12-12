@@ -170,6 +170,27 @@ pub fn home_dir() -> Option<PathBuf> {
         .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
 }
 
+/// The home this build's daemon uses: the folder this helper was staged in
+/// (`<home>/bin/k2-menubar`), when that is one of the two names a home has
+/// ([`K2_HOME_DIR_NAME`], or K5's own [`k2_brand::bridge::OWN_HOME`] in a
+/// build that can have one). From anywhere else (a dev run) the home by its
+/// name, as before. K5 beside K2 so reads its own daemon's port, and its
+/// "Quit daemon" never leaves a note in K2's home.
+pub fn home_of_helper(exe: Option<&Path>, user_home: &Path) -> PathBuf {
+    let staged = exe.and_then(|e| e.parent()).filter(|bin| bin.file_name().is_some_and(|n| n == "bin")).and_then(Path::parent);
+    if let Some(home) = staged {
+        let named = |n: &str| home.file_name().is_some_and(|f| f == n);
+        if named(K2_HOME_DIR_NAME) || (k2_brand::bridge::RECEIVE && named(k2_brand::bridge::OWN_HOME)) {
+            return home.to_path_buf();
+        }
+    }
+    user_home.join(K2_HOME_DIR_NAME)
+}
+
+fn k2_home() -> Option<PathBuf> {
+    home_dir().map(|h| home_of_helper(std::env::current_exe().ok().as_deref(), &h))
+}
+
 pub fn daemon_plist_path() -> Option<PathBuf> {
     home_dir().map(|home| daemon_plist_path_under(&home))
 }
@@ -218,8 +239,8 @@ pub fn quit_daemon() -> Result<(), String> {
         return Err("home directory unavailable".to_string());
     };
     if path.exists() {
-        if let Some(home) = home_dir() {
-            if let Err(e) = write_stop_intent(&home.join(K2_HOME_DIR_NAME), "menubar", unix_now()) {
+        if let Some(home) = k2_home() {
+            if let Err(e) = write_stop_intent(&home, "menubar", unix_now()) {
                 eprintln!("[k2-menubar] stop intent not written ({e}); the daemon will keep its agents");
             }
         }
@@ -338,8 +359,8 @@ pub fn launchctl_print_stdout(uid: u32) -> String {
 #[cfg(unix)]
 pub fn probe_live() -> DaemonState {
     let print_stdout = launchctl_print_stdout(current_uid());
-    let port = home_dir()
-        .and_then(|home| std::fs::read_to_string(home.join(K2_HOME_DIR_NAME).join("daemon.port")).ok())
+    let port = k2_home()
+        .and_then(|home| std::fs::read_to_string(home.join("daemon.port")).ok())
         .as_deref()
         .and_then(read_daemon_port);
     let boot = match port {
@@ -374,6 +395,22 @@ gui/501/dev.k2.daemon = {\n\
     /// P53: the intent the daemon reads at shutdown (same shape as
     /// `k2_daemon::daemon_stop::intent_fresh` parses).
     #[cfg(unix)]
+    /// The helper works for the home it is staged in. K5's own `~/.k5`
+    /// counts only in K5's build.
+    #[test]
+    fn the_helper_uses_the_home_it_is_staged_in() {
+        let user = Path::new("/Users/someone");
+        let by_name = user.join(K2_HOME_DIR_NAME);
+        let own = user.join(k2_brand::bridge::OWN_HOME);
+        let of = |p: PathBuf| home_of_helper(Some(&p), user);
+        assert_eq!(of(by_name.join("bin/k2-menubar")), by_name);
+        assert_eq!(of(own.join("bin/k2-menubar")), if k2_brand::bridge::RECEIVE { own } else { by_name.clone() });
+        for elsewhere in ["/x/target/debug/k2-menubar", "/usr/local/bin/k2-menubar", "/k2-menubar"] {
+            assert_eq!(of(elsewhere.into()), by_name, "{elsewhere}");
+        }
+        assert_eq!(home_of_helper(None, user), by_name);
+    }
+
     #[test]
     fn stop_intent_is_private_and_well_formed() {
         use std::os::unix::fs::PermissionsExt;

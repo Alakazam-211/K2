@@ -57,8 +57,13 @@ pub const BUNDLE_ID: &str = k2_brand::ids::SCREEN;
 /// responsible process (TCC credits the grant to it, not the daemon): the
 /// brand's (`dev.k2.deskd` in brand/k2).
 pub const LAUNCH_AGENT_LABEL: &str = k2_brand::ids::LAUNCHD_DESKD;
-/// The socket's file name under `~/.k2/run`.
+/// The socket's file name under `run/` in the home this build uses.
 pub const SOCKET_NAME: &str = "deskd.sock";
+/// The one argument the LaunchAgent may carry: the daemon's home is this
+/// build's own ([`k2_brand::bridge::OWN_HOME`]), so the socket is there. A
+/// fixed word, never a path, and only a build that can have such a home
+/// knows it.
+pub const OWN_HOME_ARG: &str = "--own-home";
 
 /// The peer deskd serves on macOS: the brand's signed daemon
 /// (`<bundle id>.daemon`, `dev.k2.app.daemon` in brand/k2), never another

@@ -245,13 +245,13 @@ function TimelineContent({ p, view }: { p: ShellHeroProps; view: TimelineView })
 
   const zoomNode = (
     <span role="group" aria-label="Zoom" data-zoom="" className="inline-flex items-center gap-1">
-      <Button variant="quiet" size="sm" className="!px-1.5" aria-label="Zoom out" title="Zoom out ( - )" data-testid="lv-zoom-out" onClick={() => zoom(-1)}>
+      <Button variant="quiet" size="sm" iconPx={14} className="!px-1.5" aria-label="Zoom out" title="Zoom out ( - )" data-testid="lv-zoom-out" onClick={() => zoom(-1)}>
         <ZoomOutGlyph size={14} />
       </Button>
-      <Button variant="quiet" size="sm" className="!px-1.5" aria-label="Zoom in" title="Zoom in ( = )" data-testid="lv-zoom-in" onClick={() => zoom(1)}>
+      <Button variant="quiet" size="sm" iconPx={14} className="!px-1.5" aria-label="Zoom in" title="Zoom in ( = )" data-testid="lv-zoom-in" onClick={() => zoom(1)}>
         <ZoomInGlyph size={14} />
       </Button>
-      <Button variant="quiet" size="sm" className="!px-1.5" aria-label="Fit the whole edit" title="Fit the whole edit ( \ )" data-testid="lv-zoom-fit" onClick={fit}>
+      <Button variant="quiet" size="sm" iconPx={14} className="!px-1.5" aria-label="Fit the whole edit" title="Fit the whole edit ( \ )" data-testid="lv-zoom-fit" onClick={fit}>
         <FitGlyph size={14} />
       </Button>
     </span>

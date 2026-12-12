@@ -70,6 +70,8 @@ const SHAPES: Shape[] = [
   ["a call's bar", '[data-call-bar]', null],
   ["a call's round button", '[data-call-round]', '--radius-field'],
   ["the timeline's transport button", '.lv-tl-tb', null],
+  ['a Button with an icon and no words', '[data-k2-icon-only]', '--radius-field'],
+  ['a Button with half the padding', '[data-k2-button][class~="!py-0.5"]', '--radius-field'],
 ]
 const MARKUP = renderToStaticMarkup(
   div(
@@ -83,6 +85,12 @@ const MARKUP = renderToStaticMarkup(
     div({ key: 'call-full', 'data-call-bar': 'full', 'data-k2-chamfer': 'surface', 'data-material': 'frost', 'data-frost-shape': 'pill', 'data-frost-static': '', className: 'flex items-center px-2 py-1.5' }, callButton(40)),
     h(CallPanelButton, { key: 'call-panel', label: 'Mute', testId: 'mute', onPress: noop, children: icon(18) }),
     ...[{}, { 'data-size': 'sm' }, { 'data-play': '' }].map((size, i) => h(Button, { key: `transport${i}`, className: 'lv-tl-tb', ...size } as never, icon(14))),
+    h(Button, { key: 'more', iconPx: 14, className: 'flex-shrink-0 !px-2' }, icon(14)),
+    h(Button, { key: 'settings', iconPx: 14, className: '!px-0 w-7 flex items-center justify-center' }, icon(14)),
+    h(Button, { key: 'play', iconPx: 12, variant: 'ghost' }, icon(12)),
+    h(Button, { key: 'close', iconPx: 14, size: 'md', className: 'inline-flex flex-none items-center' }, icon(14)),
+    h(Button, { key: 'show', className: '!px-2 !py-0.5' }, 'Show'),
+    h(Button, { key: 'undo', className: 'inline-flex items-center gap-1 !px-2 !py-0.5' }, icon(12), 'Undo'),
   ),
 )
 const classes = Array.from(new Set(Array.from(MARKUP.matchAll(/class="([^"]*)"/g), (m) => m[1].replace(/&amp;/g, '&').split(/\s+/)).flat()))

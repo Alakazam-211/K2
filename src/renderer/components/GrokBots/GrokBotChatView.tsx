@@ -416,6 +416,7 @@ export default function GrokBotChatView({ hostKey, agentId }: { hostKey: string;
               {draft.length === 0 ? (
                 // The stash, left of Send, only while the box is empty.
                 <Button
+                  iconPx={14}
                   data-testid="stash-button"
                   data-stash-button=""
                   aria-label={stashButtonLabel(stashCount)}

@@ -326,6 +326,22 @@ describe('fully round shapes', () => {
     expect(body('.lv-tl-tb')).toContain('calc(var(--corner-match) * 50%) !important')
   })
 
+  it('guard: a Button with an icon and no words goes by the icon, which every one of them names', () => {
+    const button = read('src/renderer/components/ui/Button.tsx')
+    expect(button).toContain("data-k2-icon-only={iconPx === undefined ? undefined : ''}")
+    expect(button).toContain("'--k2-icon': `${iconPx}px`")
+    for (const [size, n] of [['sm', 2], ['md', 3]]) expect(body(`[data-k2-button="${size}"][data-k2-icon-only]`)).toContain(`--k2-match-h: calc(var(--k2-icon) + var(--spacing) * ${n} + 2px)`)
+    // Every "…" menu, and the rest: how many Buttons in each file say it.
+    const SAID: Record<string, number> = {
+      'ui/OverflowMenu.tsx': 1, 'Projects/ProjectBar.tsx': 2, 'LiveView/shell/SayBar.tsx': 1, 'LiveView/shell/SampleBanner.tsx': 3,
+      'LiveView/timeline/TimelineHero.tsx': 3, 'GrokBots/GrokBotChatView.tsx': 1,
+    }
+    for (const [f, n] of Object.entries(SAID)) expect([f, read(`src/renderer/components/${f}`).match(/\biconPx=\{(?:1[24]|trigger \? triggerIconPx : 14)\}/g)?.length]).toEqual([f, n])
+    // Half the padding, over the size's own: Show and Undo on a drawing's change.
+    expect(read('src/renderer/components/FileViewerPane/dxf/CadChangeLayer.tsx').match(/!px-2 !py-0\.5"/g)).toHaveLength(2)
+    expect(body('[data-k2-button][class~="!py-0.5"]')).toContain('--k2-match-h: calc(1lh + var(--spacing) + 2px)')
+  })
+
   it('guard: the shared Button follows its own line height and padding, only where lh works', () => {
     const at = css.indexOf('@supports (height: 1lh)')
     expect(at).toBeGreaterThan(-1)

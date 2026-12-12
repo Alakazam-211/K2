@@ -286,3 +286,12 @@ html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-ca
    radius is !important. */
 html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-call-round]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { border-radius: min(var(--radius-field), calc(var(--corner-match) * 50%)); }
 html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] .lv-tl-tb:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { border-radius: calc(var(--corner-match) * 50%) !important; }
+/* A shared Button with an icon and no words (Button's iconPx): the icon, its
+   padding and the 1px border; there is no line of text in it. */
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-k2-button][data-k2-icon-only]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { border-radius: min(var(--radius-field), calc(var(--corner-match) * var(--k2-match-h) / 2)); }
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-k2-button="sm"][data-k2-icon-only]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc(var(--k2-icon) + var(--spacing) * 2 + 2px); }
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-k2-button="md"][data-k2-icon-only]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc(var(--k2-icon) + var(--spacing) * 3 + 2px); }
+@supports (height: 1lh) {
+  /* Half the padding: Show and Undo on a drawing's change. */
+  html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-k2-button][class~="!py-0.5"]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc(1lh + var(--spacing) + 2px); }
+}

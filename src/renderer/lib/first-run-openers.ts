@@ -108,7 +108,7 @@ export async function copyDevToolsCommand(command: string): Promise<void> {
 
 const OPENERS: Record<FirstRunOpens, () => void> = {
   dev_tools: () => void startDevToolsInstall(),
-  llm_sign_in: () => requestLlmSignIn(),
+  llm_sign_in: () => requestLlmSignIn({ choose: true }),
   agent_reports: () => openAgentReportsCard('row'),
   add_workspace: () => void startAddWorkspace(),
   // Tunnel and phone: the page, then its short guide once the page draws

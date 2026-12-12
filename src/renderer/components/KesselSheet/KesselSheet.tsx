@@ -37,6 +37,7 @@ import { Button, Callout, Checkbox, DialogFrame, DialogScrim, Input, Radio, Spin
 import AgentIcon from '@/components/AgentIcon/AgentIcon'
 import { AgentsIcon, CheckIcon, FolderIcon } from '@/components/icons/K2Icons'
 import { DIALOG_FIELD, DIALOG_LABEL, DIALOG_MUTED, FailedNote } from '@/components/Settings/sections/AccessDialogs'
+import { LlmLoginSheet } from '@/components/Settings/shared/LlmLoginSheet'
 import { SETTING_ROW_LABEL, SettingDropdown } from '@/components/Settings/controls/SettingControls'
 import { daemonCliGet } from '@/lib/daemon-cli'
 import { openFirstAgent } from '@/lib/open-workspace-thread'
@@ -46,7 +47,6 @@ import { useFirstRunStore, watchFirstRun, type KesselDefaults } from '@/stores/f
 import { useFocusGroupsStore, type FocusGroup } from '@/stores/focus-groups'
 import { useKesselSheetStore } from '@/stores/kessel-sheet'
 import { useLlmAccountsStore, watchLlmAccounts, type LlmAccountsDoc } from '@/stores/llm-accounts'
-import { requestLlmSignIn } from '@/stores/llm-sign-in-request'
 import { usePresetsStore } from '@/stores/presets'
 import { useSettingsStore } from '@/stores/settings'
 import { PRODUCT_NAME } from '@/lib/brand'
@@ -515,9 +515,12 @@ function KesselSheetBody(): React.JSX.Element {
     void openFirstAgent(seat.workspaceId)
   }
 
-  const signIn = (): void => {
-    close()
-    requestLlmSignIn()
+  /** The sign-in sheet is up in this sheet's place: every tool to choose
+   *  from. However it closes, the person is back on this step with what they
+   *  typed, and a tool signed in meanwhile is on the list. */
+  const [signingIn, setSigningIn] = useState(false)
+  if (signingIn) {
+    return <LlmLoginSheet scope={scope} start={{ kind: 'choose', from: 'kessel' }} onClose={() => setSigningIn(false)} />
   }
 
   if (seat) {
@@ -668,7 +671,7 @@ function KesselSheetBody(): React.JSX.Element {
       intro={KESSEL_STEP_INTRO.step2}
       busy={busy}
       onCancel={close}
-      onSubmit={() => (accountsFailed ? retryAccounts() : noTool ? signIn() : void create())}
+      onSubmit={() => (accountsFailed ? retryAccounts() : noTool ? setSigningIn(true) : void create())}
       onKeyDown={(e) => {
         // Enter on a tool makes Kessel, as it would in a text field.
         if (e.key === 'Enter' && (e.target as HTMLInputElement).type === 'radio') {
@@ -712,14 +715,11 @@ function KesselSheetBody(): React.JSX.Element {
         </div>
       ) : accountsFailed ? (
         <div data-testid="kessel-tools-failed">
-          {accountsEntry?.reason ? (
-            <FailedNote what={KESSEL_TOOLS_FAILED.what} next={KESSEL_TOOLS_FAILED.next} detail={accountsEntry.reason} />
-          ) : (
-            <Callout tone="error" role="alert" className="type-hint space-y-0.5">
-              <p className="font-medium">{KESSEL_TOOLS_FAILED.what}</p>
-              <p>{accountsEntry?.error}</p>
-            </Callout>
-          )}
+          <FailedNote
+            what={KESSEL_TOOLS_FAILED.what}
+            next={accountsEntry?.reason ? KESSEL_TOOLS_FAILED.next : (accountsEntry?.error ?? KESSEL_TOOLS_FAILED.next)}
+            detail={accountsEntry?.reason ?? null}
+          />
         </div>
       ) : noTool ? (
         <p className={DIALOG_MUTED} data-testid="kessel-no-tool">

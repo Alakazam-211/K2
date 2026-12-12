@@ -159,10 +159,10 @@ describe('openFirstRunTarget', () => {
     expect(h.addToast).toHaveBeenCalledWith(`${DEV_TOOLS_COPY_FAILED_TEXT}: clipboard refused`, 'error', 6000)
   })
 
-  it('llm_sign_in opens LLM tokens with a Claude sign-in asked for', () => {
+  it('llm_sign_in opens LLM tokens on the choice of tools, with none named', () => {
     expect(openFirstRunTarget('llm_sign_in')).toBe(true)
     expect(h.openSettings).toHaveBeenCalledWith('llm-tokens')
-    expect(useLlmSignInRequestStore.getState().pending).toEqual({ tool: 'claude', toolLabel: 'Claude' })
+    expect(useLlmSignInRequestStore.getState().pending).toEqual({ choose: true })
   })
 
   it('add_workspace starts the folder pick and the Add Workspace dialog', () => {

@@ -49,6 +49,7 @@ import {
   type LlmLogin,
   type LoginMode,
   useLlmAccountsStore,
+  watchLlmAccounts,
 } from '@/stores/llm-accounts'
 import { KesselOffer } from '@/components/KesselSheet/KesselOffer'
 import { PRODUCT_NAME } from '@/lib/brand'
@@ -56,8 +57,12 @@ import { PRODUCT_NAME } from '@/lib/brand'
 export type LoginSheetStart =
   /** Add a token: choose the provider here (or start on `tool`) and how. */
   | { kind: 'new'; tool?: string; method?: AddMethod }
-  /** Add a subscription for `tool` (the provider and sign-in chosen). */
-  | { kind: 'add'; tool: string; toolLabel: string }
+  /** Sign in to an AI tool: every tool side by side and none picked, from
+   *  setup's sign-in row or from Kessel's tool step. */
+  | { kind: 'choose'; from: 'setup' | 'kessel' }
+  /** Add a subscription for `tool` (the provider and sign-in chosen).
+   *  `from: 'agent'`: up in the Create an agent sheet's place. */
+  | { kind: 'add'; tool: string; toolLabel: string; from?: 'agent' }
   /** Sign a saved subscription in again. */
   | { kind: 'relogin'; tool: string; toolLabel: string; accountId: string; label: string }
 
@@ -105,6 +110,26 @@ function providerHint(p: Provider): string {
 
 const ORDER: readonly string[] = WALLET_TOOLS
 
+/** The sheet's words when a person chooses the tool their agents think
+ *  with (setup, Kessel), rather than adding one more token. */
+export const CHOOSE_TOOL_COPY = {
+  title: 'Sign in to an AI tool',
+  intro: 'Your agents think with it. Choose the one you use.',
+  legend: 'AI tool',
+  problem: 'Choose the tool you use.',
+} as const
+
+/** The list of providers couldn't be read. */
+export const PROVIDERS_FAILED = {
+  what: `${PRODUCT_NAME} couldn’t load the tools this server can sign in to.`,
+  next: 'Nothing was changed. Try again.',
+} as const
+
+/** A tool the server can't sign in to or hold a token for: what to do. */
+export function noSignInHereText(display: string): string {
+  return `${PRODUCT_NAME} can’t sign in to ${display} for you. Make an agent with it, then sign in from that agent’s terminal.`
+}
+
 export function LlmLoginSheet({
   scope,
   start,
@@ -122,7 +147,23 @@ export function LlmLoginSheet({
    *  the Kessel offer). Brings its own buttons. */
   signedInExtra?: React.ReactNode
 }): React.JSX.Element {
-  const doc = useLlmAccountsStore((s) => s.entries[scope.id]?.doc ?? null)
+  const listEntry = useLlmAccountsStore((s) => s.entries[scope.id])
+  const doc = listEntry?.doc ?? null
+  const choosing = start.kind === 'choose'
+  const inPlace = (start.kind === 'choose' && start.from === 'kessel') || (start.kind === 'add' && start.from === 'agent')
+  // A sheet that offers the providers reads the list itself: it can open
+  // where nothing else has (a notice, Kessel's tool step).
+  const offersList = choosing || start.kind === 'new'
+  useEffect(() => (offersList ? watchLlmAccounts(scope) : undefined), [offersList, scope])
+  const [listRetrying, setListRetrying] = useState(false)
+  const listFailed = !doc && !!listEntry?.error && !listRetrying
+  const retryList = (): void => {
+    setListRetrying(true)
+    void useLlmAccountsStore
+      .getState()
+      .load(scope)
+      .finally(() => setListRetrying(false))
+  }
   // Only Admin and above may make it the server default (the daemon says
   // so in the list doc); a Member never sees the offer.
   const canChangeDefault = doc?.canChangeDefault !== false
@@ -134,15 +175,19 @@ export function LlmLoginSheet({
       .filter((t) => t.supported && (t.subscription || t.apiKeys))
       .map((t) => ({ tool: t.tool, display: t.display, subscription: t.subscription, apiKeys: t.apiKeys }))
       .sort((a, b) => rank(a.tool) - rank(b.tool))
-    if (start.kind === 'new') return fromDoc
+    if (start.kind === 'new' || start.kind === 'choose') return fromDoc
     // Started on one provider: that one, as the list describes it (or as
     // the caller named it before the list loads).
     const known = fromDoc.find((p) => p.tool === start.tool)
-    return [known ?? { tool: start.tool, display: start.toolLabel, subscription: true, apiKeys: false }]
+    if (known) return [known]
+    // The list is here and this tool isn't one it can sign in to or hold a
+    // token for: no form (and never another tool's).
+    return doc && start.kind === 'add' ? [] : [{ tool: start.tool, display: start.toolLabel, subscription: true, apiKeys: false }]
   })()
+  const noSignInHere = start.kind === 'add' && providers.length === 0
 
-  const [tool, setTool] = useState<string | null>(start.kind === 'new' ? (start.tool ?? null) : start.tool)
-  const provider = providers.find((p) => p.tool === tool) ?? (providers.length === 1 ? providers[0] : null)
+  const [tool, setTool] = useState<string | null>(start.kind === 'choose' ? null : start.kind === 'new' ? (start.tool ?? null) : start.tool)
+  const provider = providers.find((p) => p.tool === tool) ?? (providers.length === 1 && !choosing ? providers[0] : null)
   const [method, setMethod] = useState<AddMethod>(start.kind === 'new' && start.method ? start.method : 'signin')
   // A provider without one of the two ways uses the other.
   const how: AddMethod = relogin
@@ -179,7 +224,7 @@ export function LlmLoginSheet({
 
   const done = login ? login.done || FINAL.has(login.state) : false
   const signedIn = login?.state === 'signed_in'
-  const display = provider?.display ?? (start.kind === 'new' ? 'the provider' : start.toolLabel)
+  const display = provider?.display ?? (start.kind === 'new' || start.kind === 'choose' ? 'the provider' : start.toolLabel)
   const server = serverInSentence(scope)
 
   // Poll the login while it runs (no terminal needed on a phone).
@@ -529,7 +574,8 @@ export function LlmLoginSheet({
                 when to offer it), then `signedInExtra` from the caller.
                 Nothing below says "Not now", so the two never sit side by
                 side. */}
-            <KesselOffer scope={scope} onMeet={onClose} />
+            {/* Up in another sheet's place, Done goes back to that sheet. */}
+            {inPlace ? null : <KesselOffer scope={scope} onMeet={onClose} />}
             {signedInExtra ? <div data-testid="llm-login-signed-in-extra">{signedInExtra}</div> : null}
             {login.offerMakeActive && canChangeDefault && madeActive === null ? (
               <div data-testid="llm-login-offer">
@@ -583,7 +629,7 @@ export function LlmLoginSheet({
   }
 
   // ── The form: provider, how, name, then the sign-in or the key ──────
-  const providerProblem = !relogin && !provider ? 'Choose a provider.' : null
+  const providerProblem = !relogin && !provider ? (choosing ? CHOOSE_TOOL_COPY.problem : 'Choose a provider.') : null
   const nameProblem = provider && !relogin && !label.trim() ? 'Give it a name, like work or personal.' : null
   const keyProblem = provider && how === 'key' && !key.trim() ? `Paste the API token from your ${provider.display} account.` : null
   const airgapProblem = provider && how === 'signin' && airgap && !relogin ? 'Sign-in is off while air-gap mode is on. Paste an API token instead.' : null
@@ -598,11 +644,50 @@ export function LlmLoginSheet({
     if (how === 'key') void addKey()
     else void begin()
   }
-  const title = start.kind === 'relogin' ? `Sign “${start.label}” in again` : 'Add a token'
+  const title = start.kind === 'relogin' ? `Sign “${start.label}” in again` : choosing ? CHOOSE_TOOL_COPY.title : 'Add a token'
   const intro =
     start.kind === 'relogin'
       ? `${display} runs its own sign-in on the server. ${PRODUCT_NAME} never sees your password.`
-      : `A subscription or API token your agents can use on ${server}. Adding one doesn’t change the server default.`
+      : choosing
+        ? CHOOSE_TOOL_COPY.intro
+        : `A subscription or API token your agents can use on ${server}. Adding one doesn’t change the server default.`
+
+  // ── The list isn't here yet, or this tool has no sign-in here ────────
+  if ((offersList && !doc) || noSignInHere) {
+    return (
+      <AccessSheet
+        title={title}
+        intro={noSignInHere ? undefined : intro}
+        onClose={onClose}
+        testId="llm-login-sheet"
+        footer={
+          <>
+            <Button variant="ghost" size="md" onClick={onClose}>
+              {noSignInHere ? 'Close' : 'Cancel'}
+            </Button>
+            {listFailed && !noSignInHere ? (
+              <Button variant="accent" size="md" onClick={retryList} autoFocus data-testid="llm-list-retry">
+                Try again
+              </Button>
+            ) : null}
+          </>
+        }
+      >
+        {noSignInHere ? (
+          <p className={DIALOG_MUTED} data-testid="llm-no-sign-in-here">
+            {noSignInHereText(display)}
+          </p>
+        ) : listFailed ? (
+          <FailedNote what={PROVIDERS_FAILED.what} next={listEntry?.reason ? PROVIDERS_FAILED.next : (listEntry?.error ?? PROVIDERS_FAILED.next)} detail={listEntry?.reason ?? null} />
+        ) : (
+          <div className="flex items-center gap-2" role="status" data-testid="llm-list-loading">
+            <Spinner />
+            <span className={DIALOG_MUTED}>Loading…</span>
+          </div>
+        )}
+      </AccessSheet>
+    )
+  }
 
   return (
     <AccessSheet
@@ -636,10 +721,10 @@ export function LlmLoginSheet({
           submit()
         }}
       >
-        {!relogin && providers.length > 1 ? (
+        {!relogin && (choosing || providers.length > 1) && providers.length > 0 ? (
           <fieldset className="space-y-2">
-            <legend className={DIALOG_LABEL}>Provider</legend>
-            <div role="radiogroup" aria-label="Provider" className="space-y-2">
+            <legend className={DIALOG_LABEL}>{choosing ? CHOOSE_TOOL_COPY.legend : 'Provider'}</legend>
+            <div role="radiogroup" aria-label={choosing ? CHOOSE_TOOL_COPY.legend : 'Provider'} className="space-y-2">
               {providers.map((p) => (
                 <label key={p.tool} className="flex items-start gap-2 cursor-pointer" data-testid={`llm-provider-${p.tool}`}>
                   <Radio
@@ -708,7 +793,7 @@ export function LlmLoginSheet({
             <Input
               id={ids.label}
               aria-invalid={tried && nameProblem ? true : undefined}
-              autoFocus={start.kind !== 'new'}
+              autoFocus={start.kind === 'add'}
               className={DIALOG_FIELD}
               value={label}
               onChange={(e) => setLabel(e.target.value)}

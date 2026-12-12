@@ -39,6 +39,7 @@ import { DaemonHttpError } from '@/lib/daemon-http-error'
 import { AGENTS_MANIFEST } from '../sections/AgentsSection'
 import { LLM_TOKENS_MANIFEST, LlmTokensSection } from '../sections/LlmTokensSection'
 import { useLlmSignInRequestStore } from '@/stores/llm-sign-in-request'
+import { CHOOSE_TOOL_COPY, noSignInHereText } from './LlmLoginSheet'
 
 function account(over: Record<string, unknown>): Record<string, unknown> {
   return {
@@ -581,18 +582,49 @@ describe('Sign-in sheet', () => {
     expect(useLlmSignInRequestStore.getState().pending).toBeNull()
   })
 
-  it('a request for a tool that cannot sign in falls back to the first of Claude, Codex and Grok that can', async () => {
+  it('setup’s request opens the choice: every tool side by side, none picked, and Start sign-in starts nothing until one is', async () => {
+    act(() => useLlmSignInRequestStore.getState().request({ choose: true }))
+    await renderColumn()
+    const sheet = await screen.findByRole('dialog', { name: CHOOSE_TOOL_COPY.title })
+    expect(within(sheet).getByText(CHOOSE_TOOL_COPY.intro)).toBeTruthy()
+    const group = within(sheet).getByRole('radiogroup', { name: CHOOSE_TOOL_COPY.legend })
+    const radios = within(group).getAllByRole('radio') as HTMLInputElement[]
+    expect(radios.map((r) => r.getAttribute('aria-label')?.split(':')[0]).slice(0, 4)).toEqual(['Claude', 'Codex', 'Grok', 'Gemini'])
+    expect(radios.some((r) => r.checked)).toBe(false)
+    expect(within(sheet).queryByTestId('llm-login-label')).toBeNull()
+    fireEvent.click(screen.getByTestId('llm-login-start'))
+    expect(within(sheet).getByText(CHOOSE_TOOL_COPY.problem)).toBeTruthy()
+    expect(h.daemonCliPost).not.toHaveBeenCalledWith('llm/accounts/add', expect.anything())
+    // Picking one opens that tool's own form.
+    fireEvent.click(radios[1])
+    expect(within(sheet).getByText('Codex runs its own sign-in on the server. K2 never sees your password.')).toBeTruthy()
+  })
+
+  it('a request for Gemini keeps Gemini: its API token form, never Claude’s sign-in', async () => {
     act(() => useLlmSignInRequestStore.getState().request({ tool: 'gemini', toolLabel: 'Gemini' }))
     await renderColumn()
     const sheet = await screen.findByRole('dialog', { name: 'Add a token' })
-    expect(within(sheet).getByText('Claude runs its own sign-in on the server. K2 never sees your password.')).toBeTruthy()
+    expect(within(sheet).getByTestId('llm-key-input')).toBeTruthy()
+    expect(within(sheet).getByTestId('llm-key-add')).toBeTruthy()
+    expect(sheet.textContent).toContain('From your Gemini account.')
+    expect(sheet.textContent).not.toContain('Claude')
+  })
+
+  it('a request for a tool with no sign-in here says what to do, with no form and no other tool’s', async () => {
+    act(() => useLlmSignInRequestStore.getState().request({ tool: 'agy', toolLabel: 'Antigravity' }))
+    await renderColumn()
+    const sheet = await screen.findByRole('dialog', { name: 'Add a token' })
+    expect(within(sheet).getByTestId('llm-no-sign-in-here').textContent).toBe(noSignInHereText('Antigravity'))
+    expect(within(sheet).queryByTestId('llm-login-start')).toBeNull()
+    expect(within(sheet).queryByTestId('llm-key-input')).toBeNull()
+    expect(sheet.textContent).not.toContain('Claude')
   })
 
   it('in air-gap mode a request opens no sheet', async () => {
     h.daemonCliGet.mockImplementation(async (route: string, params?: Record<string, string>) =>
       route === 'llm/accounts/list' ? { ...(doc() as object), airgap: true } : routeGet(route, params),
     )
-    act(() => useLlmSignInRequestStore.getState().request())
+    act(() => useLlmSignInRequestStore.getState().request({ choose: true }))
     await renderColumn()
     await waitFor(() => expect(useLlmSignInRequestStore.getState().pending).toBeNull())
     expect(screen.queryByTestId('llm-login-sheet')).toBeNull()

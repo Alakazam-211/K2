@@ -16,7 +16,6 @@ const h = vi.hoisted(() => ({
   daemonCliPost: vi.fn(),
   daemonCliPostQuery: vi.fn(),
   openWorkspaceThread: vi.fn(async (_id: string) => true),
-  requestLlmSignIn: vi.fn(),
   defaultAgent: 'claude',
   presets: [] as unknown[],
 }))
@@ -31,9 +30,18 @@ vi.mock('@/lib/daemon-cli', async () => {
 })
 vi.mock('@/stores/session-events', () => {
   const off = () => () => {}
-  return { onLlmAccountsChanged: off, onSubscriptionUsageChanged: off }
+  return {
+    onLlmAccountsChanged: off,
+    onSubscriptionUsageChanged: off,
+    onFirstRunChanged: off,
+    onProjectsChanged: off,
+    onTunnelStatusChanged: off,
+    onTunnelIdentityChanged: off,
+    onPairCodeChanged: off,
+    onAppHello: off,
+  }
 })
-vi.mock('@/stores/llm-sign-in-request', () => ({ requestLlmSignIn: (r: unknown) => h.requestLlmSignIn(r) }))
+vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: async () => {} }))
 vi.mock('@/lib/open-workspace-thread', () => ({ openWorkspaceThread: (id: string) => h.openWorkspaceThread(id) }))
 vi.mock('@/stores/settings', () => ({
   useSettingsStore: (sel: (s: { defaultAgent: string }) => unknown) => sel({ defaultAgent: h.defaultAgent }),
@@ -172,7 +180,6 @@ beforeEach(() => {
   h.daemonCliPostQuery.mockReset()
   h.daemonCliPostQuery.mockResolvedValue({ success: true })
   h.openWorkspaceThread.mockClear()
-  h.requestLlmSignIn.mockClear()
   h.defaultAgent = 'claude'
   h.presets = [preset('p-claude', 'Claude', 'claude'), preset('p-codex', 'Codex', 'codex --yolo'), preset('p-aider', 'Aider', 'aider')]
   listBody = LIST
@@ -651,7 +658,30 @@ describe('CreateAgentSheet', () => {
     expect(document.getElementById(r.getAttribute('aria-describedby')!)?.textContent).toBe('writer summary')
   })
 
-  it('Tool: none signed in says so, and Sign in asks for the chosen tool', async () => {
+  it('Tool: Sign in on Gemini opens Gemini’s API token form, never Claude’s sign-in, and comes back with everything typed', async () => {
+    const tools = [
+      { tool: 'claude', display: 'Claude', supported: true, subscription: true, apiKeys: true, accounts: [] as unknown[] },
+      { tool: 'gemini', display: 'Gemini', supported: true, subscription: false, apiKeys: true, accounts: [] as unknown[] },
+    ]
+    h.presets = [...h.presets, { ...(h.presets[0] as object), id: 'p-gemini', label: 'Gemini', command: 'gemini --yolo' }]
+    const answer = h.daemonCliGet.getMockImplementation()!
+    h.daemonCliGet.mockImplementation(async (route: string, params?: unknown) => (route === 'llm/accounts/list' ? { tools } : answer(route, params)))
+    await toName('general')
+    fireEvent.change(screen.getByTestId('create-agent-name'), { target: { value: 'Robin' } })
+    await next()
+    fireEvent.click(await screen.findByTestId('create-agent-tool-p-gemini'))
+    fireEvent.click(await screen.findByTestId('create-agent-sign-in'))
+    const sheet = screen.getByTestId('llm-login-sheet')
+    expect(within(sheet).getByTestId('llm-key-input')).toBeTruthy()
+    expect(sheet.textContent).toContain('From your Gemini account.')
+    expect(sheet.textContent).not.toContain('Claude')
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }))
+    expect((screen.getByTestId('create-agent-tool-p-gemini') as HTMLInputElement).checked).toBe(true)
+    fireEvent.click(screen.getByTestId('create-agent-back'))
+    expect((screen.getByTestId('create-agent-name') as HTMLInputElement).value).toBe('Robin')
+  })
+
+  it('Tool: none signed in says so, and Sign in is for the chosen tool', async () => {
     h.daemonCliGet.mockImplementation(async (route: string, params?: { id?: string }) => {
       if (route === 'agent-templates') return LIST
       if (route === 'agent-templates/show') return { ok: true, template: DETAILS[params?.id ?? ''] }
@@ -664,8 +694,8 @@ describe('CreateAgentSheet', () => {
     await waitFor(() => expect(screen.getByTestId('create-agent-not-signed-in')).toBeTruthy())
     expect(screen.getByTestId('create-agent-not-signed-in').textContent).toContain(CREATE_AGENT_NO_TOOL)
     fireEvent.click(screen.getByTestId('create-agent-sign-in'))
-    expect(h.requestLlmSignIn).toHaveBeenCalledWith({ tool: 'claude', toolLabel: 'Claude' })
-    expect(useAgentTemplatesStore.getState().createOpen).toBe(false)
+    expect(screen.getByTestId('llm-login-sheet').textContent).toContain('Claude runs its own sign-in on the server.')
+    expect(useAgentTemplatesStore.getState().createOpen).toBe(true)
   })
 
   it('Review: one card of the agent, each row’s Edit going back to its step', async () => {

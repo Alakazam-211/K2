@@ -176,7 +176,7 @@ export function Field({
 
 /** A failed write: what failed, what to do now, then the server's own
  *  reason, quietly. */
-export function FailedNote({ what, detail, next }: { what: string; detail: string; next: string }): React.JSX.Element {
+export function FailedNote({ what, detail, next }: { what: string; detail: string | null; next: string }): React.JSX.Element {
   // At the foot of a long form: bring it into view so the failure is seen.
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -187,7 +187,7 @@ export function FailedNote({ what, detail, next }: { what: string; detail: strin
       <Callout tone="error" role="alert" className="type-hint space-y-0.5" data-testid="dialog-error">
         <p className="font-medium">{what}</p>
         <p>{next}</p>
-        <p>The server said: {detail.trim().replace(/[.\s]+$/, '')}.</p>
+        {detail ? <p>The server said: {detail.trim().replace(/[.\s]+$/, '')}.</p> : null}
       </Callout>
     </div>
   )

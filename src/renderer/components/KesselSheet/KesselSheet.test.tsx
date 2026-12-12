@@ -15,7 +15,6 @@ const h = vi.hoisted(() => ({
   daemonCliPost: vi.fn(),
   openFirstAgent: vi.fn(async (_id: string) => true),
   defaultAgent: 'codex',
-  requestLlmSignIn: vi.fn(),
 }))
 
 vi.mock('@/lib/daemon-cli', async () => {
@@ -50,7 +49,7 @@ vi.mock('@/stores/focus-groups', async () => {
     })),
   }
 })
-vi.mock('@/stores/llm-sign-in-request', () => ({ requestLlmSignIn: () => h.requestLlmSignIn() }))
+vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: async () => {} }))
 vi.mock('@/lib/open-workspace-thread', () => ({ openFirstAgent: (id: string) => h.openFirstAgent(id) }))
 vi.mock('@/stores/settings', () => ({
   useSettingsStore: (sel: (s: { defaultAgent: string }) => unknown) => sel({ defaultAgent: h.defaultAgent }),
@@ -60,7 +59,8 @@ vi.mock('@/stores/presets', () => ({
 }))
 
 import { act } from 'react'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { CHOOSE_TOOL_COPY } from '@/components/Settings/shared/LlmLoginSheet'
 import KesselSheet, {
   KESSEL_CREATE_FAILED,
   createFailedNext,
@@ -103,7 +103,7 @@ function status(over: Record<string, unknown> = {}): Record<string, unknown> {
 }
 
 function tool(name: string, display: string, accounts: Array<Record<string, unknown>>): Record<string, unknown> {
-  return { tool: name, display, supported: true, accounts }
+  return { tool: name, display, supported: true, subscription: name !== 'gemini', apiKeys: true, accounts }
 }
 
 const ACCOUNTS = {
@@ -127,7 +127,6 @@ beforeEach(() => {
   h.daemonCliGet.mockReset()
   h.daemonCliPost.mockReset()
   h.openFirstAgent.mockClear()
-  h.requestLlmSignIn.mockClear()
   h.defaultAgent = 'codex'
   who = { owner: true, role: 'owner' }
   heldWho = null
@@ -367,8 +366,46 @@ describe('KesselSheet', () => {
     expect(screen.getByTestId('kessel-no-tool').textContent).toBe(KESSEL_NO_TOOL_TEXT)
     expect(screen.queryByTestId('kessel-create')).toBeNull()
     fireEvent.click(screen.getByTestId('kessel-sign-in'))
-    expect(h.requestLlmSignIn).toHaveBeenCalledTimes(1)
-    expect(useKesselSheetStore.getState().isOpen).toBe(false)
+    const sheet = screen.getByRole('dialog', { name: CHOOSE_TOOL_COPY.title })
+    expect(within(sheet).getAllByRole('radio').some((r) => (r as HTMLInputElement).checked)).toBe(false)
+  })
+
+  it('Sign in opens the choice in this sheet’s place and comes back to the step, with what was typed and the tool signed in', async () => {
+    const none = [tool('claude', 'Claude', []), tool('codex', 'Codex', []), tool('grok', 'Grok', []), tool('gemini', 'Gemini', [])]
+    accountsBody = { tools: none }
+    await openSheet()
+    fireEvent.change(screen.getByTestId('kessel-name'), { target: { value: 'Ada' } })
+    fireEvent.change(screen.getByTestId('kessel-handle'), { target: { value: 'ada' } })
+    await toStep2NoTool()
+    // Closing with nothing signed in: the same step.
+    fireEvent.click(screen.getByTestId('kessel-sign-in'))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.getByTestId('kessel-no-tool')).toBeTruthy()
+    // Codex, signed in with a subscription.
+    fireEvent.click(screen.getByTestId('kessel-sign-in'))
+    fireEvent.click(screen.getByTestId('llm-provider-codex').querySelector('input')!)
+    fireEvent.change(screen.getByTestId('llm-login-label'), { target: { value: 'work' } })
+    h.daemonCliPost.mockImplementation(async (route: string) => {
+      if (route === 'llm/accounts/add') {
+        accountsBody = { tools: none.map((t) => (t.tool === 'codex' ? tool('codex', 'Codex', [{ id: 'a9', state: 'signed_in', kind: 'subscription' }]) : t)) }
+        return { account: { id: 'a9' }, login: { loginId: 'l1', accountId: 'a9', tool: 'codex', label: 'work', state: 'signed_in', done: true, screen: [] } }
+      }
+      return { workspaceId: 'ws-kessel', name: 'Ada', path: '/home/r/k2-agents/ada' }
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('llm-login-start'))
+    })
+    await settled()
+    expect(h.daemonCliPost).toHaveBeenCalledWith('llm/accounts/add', { tool: 'codex', label: 'work', mode: 'this_computer' })
+    // The Kessel offer would open the sheet the person is in.
+    expect(screen.queryByTestId('kessel-offer')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    await settled()
+    expect((screen.getByTestId('kessel-tool-codex') as HTMLInputElement).checked).toBe(true)
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('kessel-create'))
+    })
+    expect(h.daemonCliPost).toHaveBeenCalledWith('first-run/kessel', { tool: 'codex', name: 'Ada', handle: 'ada' })
   })
 })
 

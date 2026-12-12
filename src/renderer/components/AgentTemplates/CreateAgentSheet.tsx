@@ -83,7 +83,7 @@ import { slugifyAddressToken } from '@/lib/federation'
 import { openWorkspaceThread } from '@/lib/open-workspace-thread'
 import { useAgentTemplatesStore } from '@/stores/agent-templates'
 import { useLlmAccountsStore, watchLlmAccounts, type LlmAccountsDoc } from '@/stores/llm-accounts'
-import { requestLlmSignIn } from '@/stores/llm-sign-in-request'
+import { LlmLoginSheet, type LoginSheetStart } from '@/components/Settings/shared/LlmLoginSheet'
 import { usePresetsStore, type AgentPreset } from '@/stores/presets'
 import { useSettingsStore } from '@/stores/settings'
 import { ReviewCard, ReviewItems, ReviewRow, ReviewSection, TemplateSheetFrame } from './TemplateSheetFrame'
@@ -487,11 +487,10 @@ function CreateAgentBody(): React.JSX.Element {
     }
   }
 
-  const signIn = (): void => {
-    const p = enabledPresets.find((x) => x.id === tool)
-    close()
-    requestLlmSignIn(p ? { tool: presetTool(p), toolLabel: p.label } : undefined)
-  }
+  /** The sign-in sheet for the chosen tool, up in this sheet's place: it
+   *  closes back onto the tool step, with everything typed so far. */
+  const [signIn, setSignIn] = useState<LoginSheetStart | null>(null)
+  const openSignIn = (p: AgentPreset): void => setSignIn({ kind: 'add', tool: presetTool(p), toolLabel: p.label, from: 'agent' })
 
   const ids = { name: useId(), handle: useId(), handleHint: useId(), folder: useId() }
   const paramId = useId()
@@ -773,6 +772,8 @@ function CreateAgentBody(): React.JSX.Element {
     )
   }
 
+  if (signIn) return <LlmLoginSheet scope={scope} start={signIn} onClose={() => setSignIn(null)} />
+
   // ── 3. Tool ──
   if (step === 'tool') {
     const chosen = enabledPresets.find((p) => p.id === tool) ?? null
@@ -845,10 +846,10 @@ function CreateAgentBody(): React.JSX.Element {
             })}
           </div>
         )}
-        {chosenSignIn === 'not_signed_in' ? (
+        {chosen && chosenSignIn === 'not_signed_in' ? (
           <Callout tone="info" className="type-hint flex items-center justify-between gap-3" data-testid="create-agent-not-signed-in">
             <span>{noneSignedIn ? CREATE_AGENT_NO_TOOL : CREATE_AGENT_NOT_SIGNED_IN}</span>
-            <Button variant="quiet" className="flex-shrink-0" onClick={signIn} data-testid="create-agent-sign-in">
+            <Button variant="quiet" className="flex-shrink-0" onClick={() => openSignIn(chosen)} data-testid="create-agent-sign-in">
               Sign in
             </Button>
           </Callout>

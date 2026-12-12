@@ -64,7 +64,7 @@ import {
 } from '@/stores/llm-accounts'
 import { LlmLoginSheet, type LoginSheetResult, type LoginSheetStart } from './LlmLoginSheet'
 import { AutoNextRow } from './AutoNextRow'
-import { SIGN_IN_TOOLS, useLlmSignInRequestStore } from '@/stores/llm-sign-in-request'
+import { useLlmSignInRequestStore } from '@/stores/llm-sign-in-request'
 import { useClaudeRefresher } from '@/stores/claude-refresher'
 import { Button, Callout, Input, OverflowMenu, Tag, type OverflowMenuItem } from '@/components/ui'
 import { SETTING_ROW_HINT, SettingRow, SettingsGroup, SettingsLoadState, SETTING_LIST_ROW_HOVER } from '../controls/SettingControls'
@@ -629,21 +629,21 @@ export function AgentAccountsColumn(): React.JSX.Element {
     setAnnounce('')
   }, [hostKey])
   // A sign-in asked for from outside Settings (the setup checklist): once
-  // the list is here, open the sheet for that tool, or for the first of
-  // Claude, Codex and Grok that can sign in. Declared after the reset
-  // above, so a request that arrives with the page's first render wins.
+  // the list is here, open the sheet on the choice of tools, or for the tool
+  // the request names (the sheet says so when that one can't sign in here;
+  // it never becomes another tool's). Declared after the reset above, so a
+  // request that arrives with the page's first render wins.
   const signInRequest = useLlmSignInRequestStore((s) => s.pending)
   const loadedDoc = entry?.doc ?? null
   useEffect(() => {
     if (!signInRequest || !loadedDoc) return
     useLlmSignInRequestStore.getState().take()
     if (loadedDoc.airgap) return
-    const canSignIn = (tool: string): boolean => {
-      const t = loadedDoc.tools.find((x) => x.tool === tool)
-      return t?.supported === true && t.subscription === true
-    }
-    const pick = [signInRequest, ...SIGN_IN_TOOLS].find((r) => canSignIn(r.tool))
-    if (pick) setSheet({ kind: 'add', tool: pick.tool, toolLabel: pick.toolLabel })
+    setSheet(
+      'choose' in signInRequest
+        ? { kind: 'choose', from: 'setup' }
+        : { kind: 'add', tool: signInRequest.tool, toolLabel: signInRequest.toolLabel },
+    )
   }, [signInRequest, loadedDoc])
   // Opening the page re-reads every token's usage on that server (the
   // daemon runs it at most once a minute); the list reloads when the

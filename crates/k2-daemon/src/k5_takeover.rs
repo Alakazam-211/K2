@@ -70,6 +70,12 @@ pub fn decide(real_home: Option<&Path>, own_app_id: &str, ask: &dyn Fn(&Path) ->
         Pending::No if k2_core::k5_bridge::home_choice::decide(home) != k2_core::k5_bridge::home_choice::HomeChoice::K2Name => {
             Gate::Hold("K2's home is here and no switch is pending: K5 never moves it without K2's switch".into())
         }
+        // The folder an earlier K5 left at ~/.k2 on a computer with no K2:
+        // no home, and nothing to move. It stays as it is (never renamed,
+        // never deleted) and K5 runs on its own ~/.k5.
+        Pending::No if k2_core::k5_bridge::home_choice::k2_home_is_k5s_leftover(home) => {
+            Gate::Hold("~/.k2 holds only what an earlier K5 left there: it stays as it is, and K5's home is ~/.k5".into())
+        }
         Pending::No => Gate::NoTakeover,
         Pending::Yes { record: Some(r), .. } if r.by.as_deref() == Some(own_app_id) => {
             let Some(dir) = k2_core::k5_bridge::handoff::journal_dir(home) else {
@@ -538,6 +544,23 @@ mod tests {
         std::fs::create_dir_all(d.join(".k2")).unwrap();
         std::fs::write(d.join(".k2/k2.db"), b"k2's").unwrap();
         d
+    }
+
+    /// The folder 0.47.0 to 0.47.4 left on a Mac with no K2 (its lock file,
+    /// and on Linux two logs) is never moved into ~/.k5 as if it were K2's
+    /// home; with no ~/.k2 at all the fresh layout is made as before.
+    #[test]
+    fn a_leftover_k2_folder_is_never_moved() {
+        let h = home();
+        std::fs::remove_file(h.join(".k2/k2.db")).unwrap();
+        std::fs::write(h.join(".k2/.cli-install.lock"), b"").unwrap();
+        let ask = |_: &Path| -> Result<(), String> { panic!("nothing to ask") };
+        assert!(matches!(decide(Some(&h), "dev.k5.app", &ask), Gate::Hold(w) if w.contains("an earlier K5 left")), "held");
+        std::fs::write(h.join(".k2/k2.db"), b"db").unwrap();
+        assert!(matches!(decide(Some(&h), "dev.k5.app", &ask), Gate::Hold(w) if w.contains("K2's home is here")), "K2's home: held as before");
+        std::fs::remove_dir_all(h.join(".k2")).unwrap();
+        assert!(matches!(decide(Some(&h), "dev.k5.app", &ask), Gate::NoTakeover), "no K2: the fresh layout");
+        std::fs::remove_dir_all(&h).unwrap();
     }
 
     fn flag(home: &Path, by: &str) {

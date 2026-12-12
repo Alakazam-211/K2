@@ -1305,8 +1305,9 @@ async fn the_owner_token_still_works_every_ticket() {
 /// it (`keep_client_project`), so the add is made for the hired agent and
 /// `msg` (`are_local_peers`) can use it. Before, the stamp made it the
 /// hirer's own add (a noop, "edge exists") and nothing was connected. With
-/// "Let this agent hire agents" off it's refused, never made from the
-/// hirer's own workspace instead. Its hire also lets it read the hired
+/// "Let this agent hire agents" off it's refused (by the 0.47.5 rule: its
+/// own "add connections" is off), never made from the hirer's own
+/// workspace instead. Its hire also lets it read the hired
 /// agent's conf (`k2 focus-group add <g> <it>` does that first).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_hire_connect_connects_the_agent_it_hired() {
@@ -1325,8 +1326,10 @@ async fn a_hire_connect_connects_the_agent_it_hired() {
     let conf = format!("/cli/agent/conf?q={}", enc(&e.other));
     assert!(!k2_core::connections::are_local_peers(&e.other_id, &e.own_id));
 
+    // Hire switch off: the hire's placement step doesn't cover it, so the
+    // 0.47.5 rule decides (the hirer's own "add connections", off here).
     let r = http(e.port, "POST", &add, Some(e.passport.as_str()));
-    assert_eq!((r.status, code(&r, "add, switch off")), (403, "connections_other_workspace".to_string()), "{}", r.raw);
+    assert_eq!((r.status, code(&r, "add, switch off")), (403, "agents_create_connections_disabled".to_string()), "{}", r.raw);
     assert!(!k2_core::connections::are_local_peers(&e.other_id, &e.own_id), "switch off: not connected");
     assert_eq!(http(e.port, "GET", &conf, Some(e.passport.as_str())).status, 404, "switch off: its conf is out of reach");
 
@@ -1347,6 +1350,6 @@ async fn a_hire_connect_connects_the_agent_it_hired() {
     // A workspace it didn't hire (its connected peer): refused, never its own add.
     let peer_add = format!("/cli/connections?action=add&project={}&target={}", enc(&e.peer), enc(&e.other));
     let r = http(e.port, "POST", &peer_add, Some(e.passport.as_str()));
-    assert_eq!((r.status, code(&r, "add for a peer")), (403, "connections_other_workspace".to_string()), "{}", r.raw);
+    assert_eq!((r.status, code(&r, "add for a peer")), (403, "own_workspace_only".to_string()), "{}", r.raw);
     assert!(!k2_core::connections::are_local_peers(&e.peer_id, &e.other_id), "nothing made for the peer");
 }

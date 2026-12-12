@@ -235,12 +235,13 @@ describe('fully round shapes', () => {
     expect(dots.length).toBeGreaterThan(8)
     for (const d of [...dots, '[data-live-square]', 'style*="radius-status"', 'style*="radius-badge"']) expect([d, css.includes(d)]).toEqual([d, false])
     // By class, a dot and a badge read the same roles; only the badge holds
-    // anything, so every rule for those roles leaves an empty element alone.
+    // anything, so every rule for those roles leaves an empty element alone
+    // (but not an empty button: a colour swatch is a control).
     const byRole = matchRules.filter((r) => /border-radius/.test(r.body) && /radius-(badge|status|pill)\)/.test(r.selector))
     expect(byRole.length).toBeGreaterThan(0)
     for (const r of byRole) {
       for (const role of ['badge', 'status', 'pill']) expect([role, r.selector.includes(`[class*="rounded-[var(--radius-${role})]"]`)]).toEqual([role, true])
-      expect(r.selector).toMatch(/\):not\(:empty\)/)
+      expect(r.selector).toMatch(/\):is\(button, :not\(:empty\)\)/)
     }
     expect(css).toContain('[class~="h-[14px]"]')
   })

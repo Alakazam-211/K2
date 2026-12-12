@@ -136,7 +136,13 @@ const labButtons = box(
   { id: 'buttons', style: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8, fontSize: 13, lineHeight: 1.5 } },
   ...BUTTONS.map(([id, props, label]) => h(Button, { key: id, id, ...props }, label)),
   ...TWO_LINES.map(([id, , props]) => h(Button, { key: id, id, ...props }, LONG)),
+  // Written by hand: a bordered icon button, a filled one, and a colour swatch
+  // (an empty button is a control, not a dot).
+  h('button', { key: 'hand', id: 'hand', className: 'w-7 h-7 border' }, '+'),
+  h('button', { key: 'hand-accent', id: 'hand-accent', className: 'w-6 h-6 bg-[var(--color-accent-fill)]' }, '+'),
+  h('button', { key: 'swatch', id: 'swatch', className: 'w-5 h-5 rounded-[var(--radius-pill)]' }),
 )
+const BY_HAND = ['hand', 'hand-accent', 'swatch']
 
 /** Corners inside corners, as the app nests them. data-outer and data-inner
  *  name each pair; data-ring marks a focus ring drawn by ::after. */
@@ -256,12 +262,12 @@ describe('matched corners in WebKit', () => {
     }
   })
 
-  it('guard: the shared Button draws the share of half its height at every size', async () => {
+  it('guard: the shared Button, and a button with a height class, draws the share of half its height at every size', async () => {
     expect(await page.evaluate(() => CSS.supports('height: 1lh'))).toBe(true)
     const b = await buttons()
-    for (const [id] of BUTTONS) {
+    for (const id of [...BUTTONS.map(([x]) => x), ...BY_HAND]) {
       const { h: height, r } = b[id]
-      expect([id, height > 20 && height < 40]).toEqual([id, true])
+      expect([id, height >= 20 && height < 40]).toEqual([id, true])
       // Never more than half a pixel of radius out: a sixth of a pixel at the curve.
       expect([id, height, r, Math.abs(parseFloat(r) - (SQUIRCLE_MATCH * height) / 2) < 0.5]).toEqual([id, height, r, true])
     }

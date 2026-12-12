@@ -18,7 +18,8 @@ import { useEffect, useMemo, useState } from 'react'
 import type { Tour, TourContext } from './types'
 import { TOUR_IDS, tourById, type TourId } from './registry'
 import { readTourContext } from './context'
-import { liveTourCount, shownSteps, useTourRunner, type LiveTourCount } from './runner'
+import { liveTourCount, resumeIndex, shownSteps, useTourRunner, type LiveTourCount } from './runner'
+import type { HelloToolState } from './hello-progress'
 import { useToursOn } from './switch'
 import { tourPartway, useWindowTours, type TourProgress } from '@/stores/first-run'
 
@@ -33,23 +34,29 @@ export interface TourEntry {
   state: TourEntryState
   /** The steps this window shows. */
   of: number
+  /** No AI tool can answer yet: the row says to connect one, and opens that
+   *  step (`tour_hello`). */
+  needsTool?: boolean
 }
 
-/** Indices (in the full definition) of the steps this window shows: the
- *  runner's own list (`shownSteps`), so a start and the row agree. */
-function shown(tour: Tour, ctx: TourContext): number[] {
-  return shownSteps(tour, ctx).map((st) => tour.steps.indexOf(st))
+/** Who "Say hello to your agent" would be about, and its AI tool. */
+export interface HelloRow {
+  agent: boolean
+  tool: HelloToolState
 }
 
 /** The entries for `tours` in this window's context, in the registry's
  *  order. `build` is the registry's lookup (tests pass their own). `live`
  *  is the tour running in this window (`liveTourCount`): its row reads the
- *  callout's own count while it runs. */
+ *  callout's own count while it runs. `hello`: the agent and its AI tool;
+ *  the row for saying hello waits until that's known, and isn't there while
+ *  a tool is connected and there is no agent yet. */
 export function tourEntries(
   tours: readonly TourProgress[],
   ctx: TourContext,
   build: (id: string) => Tour | null = tourById,
   live: LiveTourCount | null = null,
+  hello: HelloRow | null = null,
 ): TourEntry[] {
   const out: TourEntry[] = []
   for (const id of TOUR_IDS) {
@@ -57,21 +64,21 @@ export function tourEntries(
     if (!p || !p.available) continue
     const tour = build(id)
     if (!tour) continue
-    const steps = shown(tour, ctx)
+    const steps = shownSteps(tour, ctx)
     if (steps.length === 0) continue
+    const needsTool = id === 'tour_hello' && hello?.tool === 'signed_out'
+    if (id === 'tour_hello' && !needsTool && !hello?.agent) continue
     let state: TourEntryState
     if (live && live.id === id) {
       out.push({ id, state: { kind: 'partway', n: live.n, of: live.of }, of: live.of })
       continue
     }
     if (tourPartway(p)) {
-      // The runner resumes at the first shown step at or after the kept one.
-      const at = steps.findIndex((i) => i >= p.step)
-      state = { kind: 'partway', n: (at < 0 ? 0 : at) + 1, of: steps.length }
+      state = { kind: 'partway', n: resumeIndex(tour, steps, p.step) + 1, of: steps.length }
     } else {
       state = p.finished ? { kind: 'done' } : { kind: 'new' }
     }
-    out.push({ id, state, of: steps.length })
+    out.push({ id, state, of: steps.length, ...(needsTool ? { needsTool } : {}) })
   }
   return out
 }
@@ -82,6 +89,37 @@ function anyCandidate(tours: readonly TourProgress[]): boolean {
   return tours.some((t) => t.available && tourById(t.id) !== null)
 }
 
+/** The hello row's agent and AI tool, live; null until read, and while the
+ *  row isn't wanted (then nothing is loaded or read for it). */
+function useHelloRow(wanted: boolean): HelloRow | null {
+  const [row, setRow] = useState<HelloRow | null>(null)
+  useEffect(() => {
+    if (!wanted) {
+      setRow(null)
+      return
+    }
+    let live = true
+    let off: (() => void) | null = null
+    void import('./hello-agent').then(async (a) => {
+      if (!live) return
+      const read = (): void => {
+        const agent = a.helloAgent()
+        const next: HelloRow = { agent: agent !== null, tool: a.helloTool(agent) }
+        setRow((prev) => (prev && prev.agent === next.agent && prev.tool === next.tool ? prev : next))
+      }
+      const offs = [a.watchHelloLogins(), a.onHelloChange(read)]
+      off = () => offs.forEach((x) => x())
+      await a.readHelloLogins()
+      if (live) read()
+    })
+    return () => {
+      live = false
+      off?.()
+    }
+  }, [wanted])
+  return row
+}
+
 /** The tours to offer in this window, live: the status's `tours` as the
  *  store has them (`first_run_changed` refreshes it), counted against this
  *  window's context. Empty while the context is read, and when none is
@@ -90,6 +128,7 @@ export function useTourEntries(): TourEntry[] {
   const tours = useWindowTours()
   const on = useToursOn()
   const wanted = on && anyCandidate(tours)
+  const hello = useHelloRow(on && tours.some((t) => t.id === 'tour_hello' && t.available))
   // The live run's count, as one string so the selector stays stable.
   const liveKey = useTourRunner((s) => {
     const c = liveTourCount(s)
@@ -113,6 +152,6 @@ export function useTourEntries(): TourEntry[] {
     if (!ctx || !wanted) return []
     const [id, n, of] = liveKey ? liveKey.split('\u0000') : []
     const live = id ? { id, n: Number(n), of: Number(of) } : null
-    return tourEntries(tours, ctx, tourById, live)
-  }, [tours, ctx, wanted, liveKey])
+    return tourEntries(tours, ctx, tourById, live, hello)
+  }, [tours, ctx, wanted, liveKey, hello])
 }

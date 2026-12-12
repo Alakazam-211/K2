@@ -24,7 +24,7 @@
 // Steps whose `when` is false for this window are left out at the start.
 
 import { create } from 'zustand'
-import type { Tour, TourContext, TourStatus, TourStep } from './types'
+import type { Tour, TourContext, TourStatus, TourStep, TourStepAction } from './types'
 import { daemonTourClient, type TourClient, type TourProgress } from './tour-client'
 import { mergeWindowTours, tourPartway, windowTour } from '@/stores/first-run'
 import { readTourContext } from './context'
@@ -68,6 +68,15 @@ export interface TourRunnerState {
   /** The step's own surface (a menu, Help, the profile panel) is on screen:
    *  Esc is that surface's to close, not Stop tour (`stepSurface`). */
   surfaceUp: boolean
+  /** The step's words now (`TourStep.copy` may follow what happens). */
+  copy: string
+  /** The callout shows Next (Done on the last step). */
+  primary: boolean
+  /** The button the step offers now. */
+  action: TourStepAction | null
+  /** The step rings what the step before it ringed: someone typing in there
+   *  keeps the focus. */
+  sameTarget: boolean
 }
 
 const IDLE: Omit<TourRunnerState, 'stepKey'> = {
@@ -78,6 +87,10 @@ const IDLE: Omit<TourRunnerState, 'stepKey'> = {
   phase: 'seeking',
   target: null,
   surfaceUp: false,
+  copy: '',
+  primary: false,
+  action: null,
+  sameTarget: false,
 }
 
 export const useTourRunner = create<TourRunnerState>(() => ({ ...IDLE, stepKey: 0 }))
@@ -103,16 +116,31 @@ let tracked = true
 /** Bumped by every start and stop: a start still reading its context when
  *  another begins (or the tour stops) lands nowhere. */
 let generation = 0
+/** Ends what the running tour listens to (`Tour.run`). */
+let offRun: (() => void) | null = null
+/** The running tour was finished already, on the step it is still on. */
+let completed = false
+/** Paused because the person is away (`Tour.away`), not for Zen. */
+let wasAway = false
 
 /** The current step, or null. */
 export function currentTourStep(s: TourRunnerState = get()): TourStep | null {
   return s.tour ? (s.steps[s.index] ?? null) : null
 }
 
-/** The step's index in the tour's full definition (what the daemon keeps). */
-function fullIndex(s: TourRunnerState, step: TourStep | null): number {
-  if (!s.tour || !step) return 0
-  return Math.max(0, s.tour.steps.indexOf(step))
+/** The step's own number (what the daemon keeps): `num`, or its index in
+ *  the tour's full definition where it has none. */
+export function stepNumber(tour: Tour, step: TourStep | null): number {
+  if (!step) return 0
+  return step.num ?? Math.max(0, tour.steps.indexOf(step))
+}
+
+/** Where a tour left at step `kept` goes on, among the steps this window
+ *  shows: the first with that number or a higher one; past them all, the
+ *  last. */
+export function resumeIndex(tour: Tour, steps: readonly TourStep[], kept: number): number {
+  const at = steps.findIndex((st) => stepNumber(tour, st) >= kept)
+  return at < 0 ? Math.max(0, steps.length - 1) : at
 }
 
 function mergeProgress(list: TourProgress[] | null): void {
@@ -194,11 +222,49 @@ function uninstall(): void {
   if (typeof document !== 'undefined') document.removeEventListener('click', onDocumentClick, true)
 }
 
-function enterStep(): void {
+function enterStep(sameTarget = false): void {
   seekStartedAt = deps.now()
   appeared = false
-  set((s) => ({ phase: 'seeking', target: null, stepKey: s.stepKey + 1, surfaceUp: false }))
+  set((s) => ({ phase: 'seeking', target: null, stepKey: s.stepKey + 1, surfaceUp: false, sameTarget }))
+  const step = currentTourStep()
+  attempt(() => step?.enter?.())
+  if (step) noteWords(step)
   tick()
+}
+
+/** Run one of a tour's hooks; a failure never stops the tour. */
+function attempt<T>(fn: () => T): T | undefined {
+  try {
+    return fn()
+  } catch (err) {
+    if (import.meta.env.DEV) console.warn('[tours] a step’s hook failed', err)
+    return undefined
+  }
+}
+
+/** The step's words, its Next and its button, as they stand now. */
+function noteWords(step: TourStep): void {
+  const s = get()
+  const copy = typeof step.copy === 'string' ? step.copy : (attempt(step.copy) ?? s.copy)
+  const last = s.index + 1 >= s.steps.length
+  const primary = step.primary ? attempt(step.primary) === true : step.advance === 'next' || last
+  const action = step.action ? (attempt(step.action) ?? null) : null
+  if (s.copy !== copy || s.primary !== primary || s.action?.label !== action?.label) set({ copy, primary, action })
+}
+
+/** Moving between two steps that ring the same element. */
+function ringsSame(a: TourStep | null | undefined, b: TourStep | null | undefined): boolean {
+  return !!a && !!b && a.target === b.target
+}
+
+/** What the tour is for has happened: finished now (kept by the daemon),
+ *  whether or not the tour stays on its step. */
+function complete(tour: Tour): void {
+  if (completed) return
+  completed = true
+  if (!tracked) return
+  noteLocal(tour.id, { finished: true, step: 0, stoppedAt: undefined })
+  void deps.client.finish(tour.id).then(mergeProgress)
 }
 
 /** The surface a step opens, by selector: its `opened`, else what its
@@ -242,33 +308,55 @@ function conditionMet(step: TourStep): boolean {
 export function tick(): void {
   const s = get()
   if (!s.tour || s.status === 'stopped') return
-  if (deps.zenShown()) {
+  const tour = s.tour
+  attempt(() => tour.look?.())
+  if (tour.done && !completed && attempt(tour.done) === true) {
+    complete(tour)
+    if (!tour.stayWhenDone) {
+      teardown()
+      return
+    }
+  }
+  const away = tour.away !== undefined && attempt(tour.away) === true
+  if (away || deps.zenShown()) {
+    wasAway = away
     if (s.status === 'running') set({ status: 'paused', phase: 'seeking', target: null })
     return
   }
   if (s.status === 'paused') {
+    if (wasAway && tour.stopAfterAway) {
+      stopTour()
+      return
+    }
     set({ status: 'running' })
     enterStep()
     return
   }
   const step = currentTourStep(s)
   if (!step) return
+  if (s.index > 0 && step.backWhen && attempt(step.backWhen) === true) {
+    backStep()
+    return
+  }
   noteSurface(step)
+  noteWords(step)
   if (s.phase === 'seeking') {
     const pick = pickTourTarget(step.target)
     if (pick.kind === 'found') {
       shownAny = true
       set({ phase: 'shown', target: pick.element })
-      const tour = s.tour
-      if (tracked) {
-        const at = fullIndex(s, step)
+      if (tracked && !completed) {
+        const at = stepNumber(tour, step)
         noteLocal(tour.id, { step: at, stoppedAt: undefined, startedAt: windowTour(tour.id)?.startedAt ?? nowSeconds() })
         void deps.client.progress(tour.id, at).then(mergeProgress)
       }
       if (conditionMet(step)) advanceFrom(get().stepKey)
       return
     }
-    if (deps.now() - seekStartedAt >= TARGET_WAIT_MS) dropStep()
+    if (deps.now() - seekStartedAt >= (step.wait ?? TARGET_WAIT_MS)) {
+      if (step.required && shownAny) stopTour()
+      else dropStep()
+    }
     return
   }
   // Shown. The step's condition first: what it waits for may take the
@@ -305,8 +393,9 @@ function dropStep(): void {
 /** The last step is behind us: finished if anything was drawn, else the
  *  tour had nothing for this window and ends without a word. */
 function endRun(): void {
-  if (shownAny) finishTour()
-  else teardown()
+  if (!shownAny) teardown()
+  else if (get().tour?.done && !completed) stopTour()
+  else finishTour()
 }
 
 function restoreFocus(): void {
@@ -322,9 +411,14 @@ function teardown(): void {
   generation++
   restoreFocus()
   uninstall()
+  const off = offRun
+  offRun = null
+  if (off) attempt(off)
   shownAny = false
   appeared = false
   tracked = true
+  completed = false
+  wasAway = false
   set({ ...IDLE })
 }
 
@@ -345,26 +439,33 @@ export function nextStep(): void {
     // A surface that is already gone.
   }
   if (s.index + 1 >= s.steps.length) {
-    finishTour()
+    const counts = !s.tour?.done || completed || (s.tour.doneCounts !== undefined && attempt(s.tour.doneCounts) === true)
+    if (counts) finishTour()
+    else stopTour()
     return
   }
   set({ index: s.index + 1 })
-  enterStep()
+  enterStep(ringsSame(step, s.steps[s.index + 1]))
 }
 
 export function backStep(): void {
   const s = get()
   if (s.status !== 'running' || s.index === 0) return
   set({ index: s.index - 1 })
-  enterStep()
+  enterStep(ringsSame(s.steps[s.index], s.steps[s.index - 1]))
 }
 
-/** Stop tour (or Esc): the daemon keeps the step, so the tour resumes here. */
+/** Stop tour (or Esc): the daemon keeps the step, so the tour resumes here.
+ *  One that is finished already just closes. */
 export function stopTour(): void {
   const s = get()
   if (!s.tour) return
+  if (completed) {
+    teardown()
+    return
+  }
   const id = s.tour.id
-  const step = fullIndex(s, currentTourStep(s))
+  const step = stepNumber(s.tour, currentTourStep(s))
   const report = tracked
   noteLocal(id, { step, stoppedAt: nowSeconds() })
   teardown()
@@ -375,11 +476,8 @@ export function stopTour(): void {
 export function finishTour(): void {
   const s = get()
   if (!s.tour) return
-  const id = s.tour.id
-  const report = tracked
-  noteLocal(id, { finished: true, step: 0, stoppedAt: undefined })
+  complete(s.tour)
   teardown()
-  if (report) void deps.client.finish(id).then(mergeProgress)
 }
 
 /** Start `tour` in this window. Resumes at the step the daemon (or this
@@ -401,12 +499,14 @@ export async function startTour(
   tracked = opts.track !== false
   const kept = tracked ? windowTour(tour.id) : null
   const from = opts.step ?? (kept && tourPartway(kept) ? kept.step : 0)
-  let index = steps.findIndex((st) => tour.steps.indexOf(st) >= from)
-  if (index < 0) index = 0
+  const index = resumeIndex(tour, steps, from)
   shownAny = false
   focusBefore = document.activeElement
+  completed = false
+  wasAway = false
   set({ tour, steps, index, status: 'running', phase: 'seeking', target: null })
   install()
+  offRun = attempt(() => tour.run?.(steps[index])) ?? null
   // Resuming mid-tour: put the step's context back (a first run never
   // does; the person clicks).
   if (index > 0) {

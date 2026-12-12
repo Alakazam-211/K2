@@ -33,6 +33,9 @@ import {
   useThreadViewer,
   type ThreadViewer,
 } from '@/lib/thread-viewer'
+import { useTourChatAgent } from '@/lib/tours/anchor-scope'
+import { useToursOn } from '@/lib/tours/switch'
+import { noteWatchedThread } from '@/lib/tours/thread-watch'
 import {
   THREAD_LIST_GAP,
   THREAD_LIST_PADDING,
@@ -370,7 +373,7 @@ export const ThreadOverlayPane = memo(function ThreadOverlayPane({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const viewer = useMemo(() => viewerNow, [viewerKey])
   const isTabVisible = useIsTabVisible()
-  const { items, outbox, error, readFailed, retry, lead, starting, answer, voidCard, hasMore, loadOlder, loadAll, loadBack, loadingOlder, loaded, turn, currentAddr, pastAddresses } = useOverlayThread({
+  const { items, outbox, error, readFailed, retry, lead, starting, answer, voidCard, hasMore, loadOlder, loadAll, loadBack, loadingOlder, loaded, fromCache, turn, currentAddr, pastAddresses } = useOverlayThread({
     // Home M4: the room's server (B's thread in B's room).
     scope: roomScope,
     addr,
@@ -381,6 +384,21 @@ export const ThreadOverlayPane = memo(function ThreadOverlayPane({
     // A project's chat reads on the project's cursor.
     ...(composeExtras?.readAs ? { readAs: composeExtras.readAs } : {}),
   })
+
+  // The pinned Chat on screen: a guided tour that waits for the agent's
+  // answer reads this list and turn (lib/tours/thread-watch).
+  const tourAgent = useTourChatAgent()
+  const toursOn = useToursOn()
+  useEffect(() => {
+    if (!tourAgent || !toursOn || !active || !isTabVisible) return
+    return noteWatchedThread({
+      agentId: tourAgent,
+      items,
+      turn,
+      read: loaded && !fromCache && !error,
+      mine: (it) => isOwnThreadPost(it.doc, viewer),
+    })
+  }, [tourAgent, toursOn, active, isTabVisible, items, turn, loaded, fromCache, error, viewer])
 
   // This window's unconfirmed sends draw last, as pending bubbles (Fix 3).
   const visible = useMemo(() => {

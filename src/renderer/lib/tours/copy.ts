@@ -57,6 +57,25 @@ function clickOrPress(what: string, chord: string | null): string {
 
 const HOME_AND_SERVER = 'Home is yours, across every server; Server is one server’s agents and pages.'
 
+/** Say hello to your agent (`tour_hello`). `name` is the agent's. */
+export const TOUR_HELLO_COPY = {
+  /** The lead agent is the person's first. */
+  agent: (name: string, lead: boolean): string =>
+    `This is ${name}, your ${lead ? 'first agent' : 'agent'}: an AI helper with its own folder. You write to it, and it does the work. Open ${name} to go on.`,
+  write: 'Write to it here. Try: What can you do for me?',
+  working: (name: string): string => `${name} is working on your answer. It shows here.`,
+  answered: (name: string): string => `That’s ${name}’s answer. Write to it whenever you like.`,
+  /** More than a minute. */
+  late: (name: string): string => `${name} is still working. The answer shows here when it’s ready.`,
+  signedOut: (name: string): string =>
+    `${name} can’t answer yet: its AI tool isn’t signed in. Choose Sign in, then write to it again.`,
+  signIn: 'Sign in',
+  failed: (name: string): string =>
+    `${name} couldn’t answer. The reason is in the conversation. Write to it again when that’s fixed.`,
+  /** An agent whose name isn't known yet. */
+  someAgent: 'your agent',
+} as const
+
 /** Tour the app (`tour_app`): the Home | Server top bar. */
 export const TOUR_APP_COPY = {
   picker: 'The server this window works on. Open it to switch to another server you’re connected to, or to add one.',

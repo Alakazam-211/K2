@@ -40,6 +40,7 @@ import {
   type CalloutPlacement,
 } from '@/lib/tours/hole'
 import { TOUR_LAYER_ATTR } from '@/lib/tours/pick-target'
+import type { TourStepAction } from '@/lib/tours/types'
 import { TOUR_UI_COPY, tourCountText } from '@/lib/tours/copy'
 import { calloutArrival } from './tour-motion'
 
@@ -56,6 +57,13 @@ const TABBABLE =
 
 function isTabbable(el: Element | null): el is HTMLElement {
   return el instanceof HTMLElement && el.matches(TABBABLE) && !el.closest('[inert]')
+}
+
+/** Someone is typing in `box` (the Thread's message field). */
+function typingIn(box: HTMLElement): boolean {
+  const at = document.activeElement
+  if (!(at instanceof HTMLElement) || !box.contains(at)) return false
+  return at.isContentEditable || at.matches('textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="button"])')
 }
 
 /** The top bar's box: the callout never sits over it (later steps point
@@ -95,8 +103,13 @@ export interface TourCalloutProps {
   /** 1-based, among the steps this window shows. */
   n: number
   of: number
-  /** The step moves on with Next (nothing to click). */
-  nextStep: boolean
+  /** Next (Done on the last step) is on the callout. */
+  primary: boolean
+  /** A button the step offers now ("Sign in"). */
+  action?: TourStepAction | null
+  /** The step rings what the last one did: someone typing in there keeps
+   *  the focus, and hears the new words instead. */
+  keepTyping?: boolean
   /** The ring's outer box, in CSS px. */
   ring: Box
   /** Each piece of the ring (the target's, an opened surface's), when it
@@ -117,7 +130,7 @@ export interface TourCalloutProps {
 }
 
 export function TourCallout(props: TourCalloutProps): React.JSX.Element {
-  const { copy, n, of, nextStep, ring, ringPieces, target, stepKey, reduced, onNext, onBack, onStop, surfaceUp = false } = props
+  const { copy, n, of, primary: showPrimary, action = null, keepTyping = false, ring, ringPieces, target, stepKey, reduced, onNext, onBack, onStop, surfaceUp = false } = props
   const compactLine = props.compactLine ?? TOUR_UI_COPY.closeToGoOn
   const ref = useRef<HTMLDivElement>(null)
   const id = useId()
@@ -125,7 +138,8 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
   const labelId = `tour-callout-label-${id}`
   const [first, rest] = splitFirstSentence(copy)
   const last = n >= of
-  const showPrimary = nextStep || last
+  /** New words to say without moving the focus ('' when none). */
+  const [heard, setHeard] = useState('')
   const [pos, setPos] = useState<CalloutPlacement | null>(null)
   /** The target's piece of the ring the current spot was chosen for. */
   const placedFor = useRef<Box | null>(null)
@@ -222,18 +236,26 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
         : placed,
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ring.left, ring.top, ring.width, ring.height, piecesKey, copy, n, of, showPrimary, compact])
+  }, [ring.left, ring.top, ring.width, ring.height, piecesKey, copy, n, of, showPrimary, action?.label, compact])
 
   // Each step: focus the callout, then its arrival.
   const side = pos?.side ?? 'down'
   /** The widest the callout may be now: held to a band, or its own cap. */
   const capWidth = pos?.width ?? Math.min(CALLOUT_MAX_WIDTH, cssViewport().width - 2 * CALLOUT_MARGIN)
   useLayoutEffect(() => {
-    ref.current?.focus({ preventScroll: true })
+    if (keepTyping && typingIn(target)) setHeard(copy)
+    else ref.current?.focus({ preventScroll: true })
     calloutArrival(ref.current, side, reduced)
     // Only on a new step; a move of the ring doesn't replay it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stepKey])
+
+  // The step's words changed while it's open ("is working on your answer",
+  // then the answer): said politely, with the focus left where it is.
+  const firstCopy = useRef(copy)
+  useEffect(() => {
+    if (copy !== firstCopy.current) setHeard(copy)
+  }, [copy])
 
   // The circled control is described by the callout while the step is open.
   useEffect(() => {
@@ -296,6 +318,12 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
         {TOUR_UI_COPY.back}
       </button>
     ) : null
+  // What the step offers now, after Back ("Sign in").
+  const actionButton = action ? (
+    <Button variant="accent" size="sm" className={cx('ml-1 whitespace-nowrap')} data-testid="tour-action" onClick={action.run}>
+      {action.label}
+    </Button>
+  ) : null
   // Next (Done on the last step), after Back, in both forms. On the bar it
   // does what → does: the step's close shuts the surface and the tour moves
   // on (the bar holds under the press, so Next stays put for the click).
@@ -307,8 +335,9 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
   // One polite live region, kept in both forms (the same node, by its key),
   // so the switch to the bar is heard once: the step's own line ("Close it
   // to go on.", "Choose Thread to go on."). It's the
-  // bar's own visible line, and empty (and unseen) in the full callout,
-  // whose text the dialog's label already gives.
+  // bar's own visible line. In the full callout it's unseen, and empty
+  // until the words change on an open step (the dialog's label gives the
+  // first ones).
   const statusLine = (
     <span
       key="status"
@@ -317,7 +346,7 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
       data-testid="tour-status"
       className={compact ? 'type-row whitespace-nowrap text-[var(--color-text-primary)]' : 'sr-only'}
     >
-      {compact ? compactLine : ''}
+      {compact ? compactLine : heard}
     </span>
   )
 
@@ -369,6 +398,7 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
           <span key="buttons" className="ml-auto flex flex-shrink-0 items-center gap-1" data-testid="tour-buttons">
             {stopButton}
             {backButton}
+            {actionButton}
             {nextButton}
           </span>,
         ]
@@ -398,6 +428,7 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
             <span className="ml-auto flex flex-shrink-0 items-center gap-1 pl-3 group-data-[tour-footer=stacked]/tour:pl-0" data-testid="tour-buttons">
               {stopButton}
               {backButton}
+              {actionButton}
               {nextButton}
             </span>
           </div>,

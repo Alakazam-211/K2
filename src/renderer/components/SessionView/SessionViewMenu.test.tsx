@@ -268,7 +268,7 @@ describe('the workspace tour’s anchor', () => {
 
   it('is on the pinned Chat’s View button only', () => {
     render(
-      <TourAnchorScope.Provider value={true}>
+      <TourAnchorScope.Provider value="p-lead">
         <Harness initial="split" />
       </TourAnchorScope.Provider>,
     )

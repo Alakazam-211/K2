@@ -47,14 +47,28 @@ export type StepAdvance =
   | { until: () => boolean }
   | { appearsThenGone: string }
 
+/** A button a step offers beside Stop tour ("Sign in"). */
+export interface TourStepAction {
+  label: string
+  run: () => void
+}
+
 export interface TourStep {
   /** Stable within its tour (tests, logs). */
   id: string
+  /** The step's own number: what the daemon keeps, and where a tour left
+   *  partway resumes. Fixed for good: a step keeps it whatever is added,
+   *  taken out or reworded around it, a removed step's number is never used
+   *  again, and numbers rise along the tour. Left out by the untracked
+   *  guides, which keep no progress. */
+  num?: number
   /** The `data-tour` id of the element to circle. */
   target: string
   /** One or two sentences on what the part is for. The first sentence
-   *  labels the callout. On a `click` step it ends by saying what to click. */
-  copy: string
+   *  labels the callout. On a `click` step it ends by saying what to click.
+   *  A function is read again on every look, for words that follow what is
+   *  happening; a change is announced. */
+  copy: string | (() => string)
   advance: StepAdvance
   /** Leave the step out for this window when false. */
   when?: (ctx: TourContext) => boolean
@@ -70,12 +84,49 @@ export interface TourStep {
   /** The one-line bar's sentence while the step's own surface is open
    *  ("Choose Thread to go on."). Default: `TOUR_UI_COPY.closeToGoOn`. */
   compact?: string
+  /** Whether the callout shows Next (Done on the last step) now. Default:
+   *  on a `next` step, and on the last step. */
+  primary?: () => boolean
+  /** A button the callout offers now, or null. */
+  action?: () => TourStepAction | null
+  /** True: go back to the step before (what this one waits for needs it
+   *  done again). */
+  backWhen?: () => boolean
+  /** Called each time the step is entered, before its target is looked for. */
+  enter?: () => void
+  /** The tour can't go on without this step: when its target never comes
+   *  the tour stops here, keeping the place, instead of leaving it out. */
+  required?: boolean
+  /** How long to wait for its target. Default: the runner's. */
+  wait?: number
 }
 
 export interface Tour {
   /** The daemon's tour id (`POST /cli/first-run/tour {tour}`). */
   id: string
   steps: TourStep[]
+  /** Before it starts (or resumes): bring the window to where it begins.
+   *  False: don't start (what it needs was opened instead). */
+  prepare?: () => Promise<boolean>
+  /** While it runs: what it listens to; the answer stops listening. */
+  run?: (from: TourStep) => () => void
+  /** Called on every look while it runs, before the step is read. */
+  look?: () => void
+  /** The person is busy with something the tour opened (a sheet, Settings):
+   *  nothing is drawn, and the step is picked up again after. */
+  away?: () => boolean
+  /** With `away`: when that closes, the tour stops there instead of picking
+   *  the step up again. */
+  stopAfterAway?: boolean
+  /** For a tour that is finished by what the person did, not by reaching
+   *  its last step: true once it happened. Finished at that moment; until
+   *  then a tour that runs out of steps stops, keeping its place. */
+  done?: () => boolean
+  /** With `done`: stay on the step once it happened (Done closes it).
+   *  Default: the tour ends. */
+  stayWhenDone?: boolean
+  /** With `done`: Done was pressed first. Whether that finishes it too. */
+  doneCounts?: () => boolean
 }
 
 /** The runner's state. */

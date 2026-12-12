@@ -662,7 +662,7 @@ describe('the callout holds its place', () => {
         copy: 'New tabs.',
         n: 2,
         of: 5,
-        nextStep: true,
+        primary: true,
         target,
         stepKey: 1,
         reduced: true,
@@ -717,7 +717,7 @@ describe('the callout’s footer', () => {
           copy="Your profile and this device’s settings. Open it, then close it to go on."
           n={11}
           of={12}
-          nextStep={false}
+          primary={false}
           ring={ring}
           ringPieces={ringPieces}
           target={target}

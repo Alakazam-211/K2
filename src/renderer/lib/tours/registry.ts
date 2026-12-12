@@ -3,15 +3,17 @@
 // Getting started → Tours start a tour through here.
 
 import type { Tour } from './types'
+import { tourHello } from './tour-hello'
 import { tourApp } from './tour-app'
 import { tourWorkspace } from './tour-workspace'
 import { tourMakeAgent } from './tour-make-agent'
 
 /** The daemon's tour ids, in the order they're offered. */
-export const TOUR_IDS = ['tour_app', 'tour_workspace', 'tour_make_agent'] as const
+export const TOUR_IDS = ['tour_hello', 'tour_app', 'tour_workspace', 'tour_make_agent'] as const
 export type TourId = (typeof TOUR_IDS)[number]
 
 const BUILDERS: Record<TourId, () => Tour> = {
+  tour_hello: tourHello,
   tour_app: tourApp,
   tour_workspace: tourWorkspace,
   tour_make_agent: tourMakeAgent,

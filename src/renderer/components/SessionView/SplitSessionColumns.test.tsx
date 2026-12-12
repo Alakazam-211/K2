@@ -123,7 +123,7 @@ describe('the workspace tour’s anchors', () => {
 
   it('in the pinned Chat: the terminal column and the Thread column, once each', () => {
     render(
-      <TourAnchorScope.Provider value={true}>
+      <TourAnchorScope.Provider value="p-lead">
         <Frame showSplit left="thread" right="terminal" />
       </TourAnchorScope.Provider>,
     )
@@ -134,7 +134,7 @@ describe('the workspace tour’s anchors', () => {
 
   it('two Thread columns: only the first is rung', () => {
     render(
-      <TourAnchorScope.Provider value={true}>
+      <TourAnchorScope.Provider value="p-lead">
         <Frame showSplit left="thread" right="thread" />
       </TourAnchorScope.Provider>,
     )
@@ -146,7 +146,7 @@ describe('the workspace tour’s anchors', () => {
     expect(document.querySelectorAll('[data-tour]')).toHaveLength(0)
     cleanup()
     render(
-      <TourAnchorScope.Provider value={true}>
+      <TourAnchorScope.Provider value="p-lead">
         <Frame showSplit={false} left="terminal" right="thread" />
       </TourAnchorScope.Provider>,
     )

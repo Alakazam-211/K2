@@ -193,7 +193,7 @@ export function AgentChatPane({ agentName, projectPath, restoredSessionId, onDae
   // The workspace tour rings this Chat's view menu, columns and Show
   // Chatter, never a sidecar's (lib/tours/anchor-scope).
   return (
-    <TourAnchorScope.Provider value={true}>
+    <TourAnchorScope.Provider value={projectId}>
     {daemonOwnsChat ? (
     <AgentChatTerminalDaemon
       key={key}

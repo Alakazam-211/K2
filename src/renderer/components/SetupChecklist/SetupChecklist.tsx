@@ -91,7 +91,7 @@ import { useTip } from '@/lib/tip'
 import { useTourEntries, type TourEntry } from '@/lib/tours/entries'
 import { beginTour } from '@/lib/tours/begin'
 import { useToursOn } from '@/lib/tours/switch'
-import { TOURS_GROUP_TITLE, TOUR_ROW_COPY, tourStateText } from './tour-rows-copy'
+import { TOURS_GROUP_TITLE, TOUR_ROW_COPY, tourRowLine, tourStateText } from './tour-rows-copy'
 
 export { TOURS_GROUP_TITLE, TOUR_ROW_COPY, tourStateText, tourStepText } from './tour-rows-copy'
 
@@ -446,7 +446,7 @@ function TourRow({ entry }: { entry: TourEntry }): React.JSX.Element {
               </span>
             ) : null}
           </span>
-          {!done && <span className={cx('block type-hint leading-snug text-balance mt-0.5', muted)}>{copy.line}</span>}
+          {(!done || entry.needsTool) && <span className={cx('block type-hint leading-snug text-balance mt-0.5', muted)}>{tourRowLine(entry)}</span>}
         </span>
         {!partway && <span className="sr-only">{tourStateText(entry.state)}</span>}
       </button>

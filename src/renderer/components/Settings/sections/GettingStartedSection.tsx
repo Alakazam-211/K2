@@ -33,7 +33,7 @@ import { openKesselSheet } from '@/stores/kessel-sheet'
 import { useSettingsStore } from '@/stores/settings'
 import type { SettingEntry } from '../searchManifest'
 import { LEAD_AGENT_NAME } from '@/lib/brand-copy'
-import { TOUR_ROW_COPY } from '@/components/SetupChecklist/tour-rows-copy'
+import { TOUR_ROW_COPY, tourRowLine } from '@/components/SetupChecklist/tour-rows-copy'
 import { useTourEntries, type TourEntryState } from '@/lib/tours/entries'
 import { beginTour } from '@/lib/tours/begin'
 import { useToursSwitch } from '@/lib/tours/switch'
@@ -117,7 +117,7 @@ function ToursPart(): React.JSX.Element {
         <Toggle checked={on} onChange={setOn} aria-label={GETTING_STARTED_COPY.tours} data-testid="getting-started-tours-switch" />
       </Row>
       {entries.map((entry) => (
-        <Row key={entry.id} id={`getting-started.tour.${entry.id}`} label={TOUR_ROW_COPY[entry.id].label} hint={TOUR_ROW_COPY[entry.id].line}>
+        <Row key={entry.id} id={`getting-started.tour.${entry.id}`} label={TOUR_ROW_COPY[entry.id].label} hint={tourRowLine(entry)}>
           <ActionButton testId={`getting-started-tour-${entry.id}`} onClick={() => startTourFromSettings(entry.id)}>
             {tourActionText(entry.state)}
           </ActionButton>

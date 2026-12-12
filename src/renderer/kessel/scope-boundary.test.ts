@@ -344,6 +344,9 @@ const PRIMARY_SCOPE_CALLERS: readonly string[] = [
   // copy), whether it runs phones (its Mobile step) and whether the lead
   // agent is an admin agent (its admin-agent step).
   'lib/tours/live.ts',
+  // Guided tours: the agent "Say hello to your agent" is about, its AI
+  // tool and its session, on the window's own server.
+  'lib/tours/hello-agent.ts',
   'stores/active-agents.ts',
   // 0.46.4 Settings → App Approvals badge: the window's server's held App
   // requests (its push on that server's events bus; a server switch reloads).

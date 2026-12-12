@@ -31,10 +31,12 @@ vi.mock('./live', () => ({
   createAgentSheetOpen: () => false,
   openPickedAgentInSplit: () => undefined,
   serverSwitcherOpen: () => false,
+  spotNow: () => win.spot,
 }))
 vi.mock('./closers', () => ({ closeTourContextMenu: () => undefined, closeTourServerSwitcher: () => undefined }))
 
 import type { Tour, TourContext } from './types'
+import { tourHello } from './tour-hello'
 import { tourApp } from './tour-app'
 import { tourWorkspace } from './tour-workspace'
 import { tourMakeAgent } from './tour-make-agent'
@@ -53,6 +55,9 @@ const CTX: TourContext = {
   oneServer: true,
   leadAdminAgent: false,
 }
+
+/** A step's words now. */
+const words = (s: Tour['steps'][number]): string => (typeof s.copy === 'string' ? s.copy : s.copy())
 
 /** The step ids a window with `ctx` gets, in order. */
 function ids(tour: Tour, ctx: Partial<TourContext> = {}): string[] {
@@ -142,7 +147,7 @@ describe('tour A: the top bar', () => {
   })
 
   it('the toggle and the flip name the person’s chord, or none', () => {
-    const copy = (id: string): string => tourApp().steps.find((s) => s.id === id)!.copy
+    const copy = (id: string): string => words(tourApp().steps.find((s) => s.id === id)!)
     expect(copy('toggle')).toMatch(/\(⌃⌘0\)\.$/)
     expect(copy('toggle-to-home')).toMatch(/Click it, or press ⌃⌘0, to switch to Home\.$/)
     expect(copy('to-server')).toMatch(/Click it, or press ⌃⌘0, to switch to Server\.$/)
@@ -313,7 +318,8 @@ describe('tour C: make an agent', () => {
 })
 
 describe('the tours’ anchors and words', () => {
-  it('every target of the three tours is on a component', () => {
+  it('every target of the tours is on a component', () => {
+    expect(missingTourTargets(tourHello())).toEqual([])
     for (const side of ['left', 'right'] as const) {
       win.sides = { files: side, workspace: side, history: side, agent: side }
       for (const tour of [tourApp(), tourWorkspace(), tourMakeAgent()]) expect([tour.id, missingTourTargets(tour)]).toEqual([tour.id, []])
@@ -336,13 +342,13 @@ describe('the tours’ anchors and words', () => {
     for (const tour of [tourApp(), tourWorkspace(), tourMakeAgent()]) {
       for (const s of tour.steps) {
         if (s.advance === 'next') continue
-        expect([tour.id, s.id, s.copy]).toEqual([tour.id, s.id, expect.stringMatching(/\b(Open|Click|choose)\b[^.]*\.$/)])
+        expect([tour.id, s.id, words(s)]).toEqual([tour.id, s.id, expect.stringMatching(/\b(Open|Click|choose)\b[^.]*\.$/)])
       }
     }
   })
 
   it('copy is one or two sentences and names no place on screen', () => {
-    const all = [tourApp(), tourWorkspace(), tourMakeAgent()].flatMap((t) => t.steps.map((s) => s.copy))
+    const all = [tourApp(), tourWorkspace(), tourMakeAgent()].flatMap((t) => t.steps.map(words))
     for (const copy of all) {
       expect(copy.split(/(?<=[.!?])\s+(?=[A-Z])/).length).toBeLessThanOrEqual(2)
       expect(copy).not.toMatch(/\b(left|right|top|bottom|corner|above|below|sidebar)\b/i)
@@ -359,7 +365,8 @@ describe('the tours’ anchors and words', () => {
 })
 
 describe('the registry', () => {
-  it('hands out all three tours, each with steps', () => {
+  it('hands out every tour, saying hello first, each with steps', () => {
+    expect(TOUR_IDS[0]).toBe('tour_hello')
     for (const id of TOUR_IDS) {
       const tour = tourById(id)
       expect(tour?.id).toBe(id)

@@ -15,6 +15,22 @@ const h = vi.hoisted(() => ({
   contextReads: 0,
   ready: new Set<string>(['tour_app', 'tour_workspace', 'tour_make_agent']),
   handlers: new Map<string, Array<() => void>>(),
+  hello: { agent: null as { id: string } | null, tool: 'unknown' as string },
+  helloReads: 0,
+  helloChange: (): void => {},
+}))
+
+vi.mock('@/lib/tours/hello-agent', () => ({
+  helloAgent: () => h.hello.agent,
+  helloTool: () => h.hello.tool,
+  readHelloLogins: async () => {
+    h.helloReads += 1
+  },
+  watchHelloLogins: () => () => {},
+  onHelloChange: (cb: () => void) => {
+    h.helloChange = cb
+    return () => {}
+  },
 }))
 
 vi.mock('@/lib/daemon-cli', async () => {
@@ -64,12 +80,13 @@ vi.mock('@/lib/tours/context', () => ({
 vi.mock('@/lib/tours/registry', () => {
   const step = (id: string, extra: object = {}) => ({ id, target: id, copy: `${id}.`, advance: 'next', ...extra })
   const tours: Record<string, unknown> = {
+    tour_hello: { id: 'tour_hello', steps: [step('h1'), step('h2'), step('h3')] },
     tour_app: { id: 'tour_app', steps: [step('a'), step('b', { when: (c: { role: string }) => c.role === 'owner' }), step('c'), step('d')] },
     tour_workspace: { id: 'tour_workspace', steps: [step('w1'), step('w2'), step('w3'), step('w4'), step('w5')] },
     tour_make_agent: { id: 'tour_make_agent', steps: [step('m1'), step('m2')] },
   }
   return {
-    TOUR_IDS: ['tour_app', 'tour_workspace', 'tour_make_agent'],
+    TOUR_IDS: ['tour_hello', 'tour_app', 'tour_workspace', 'tour_make_agent'],
     isTourId: (id: string) => id in tours,
     tourById: (id: string) => (h.ready.has(id) ? (tours[id] ?? null) : null),
   }
@@ -128,6 +145,7 @@ beforeEach(() => {
   h.daemonCliPost.mockReset()
   h.begin.mockClear()
   h.contextReads = 0
+  h.helloReads = 0
   h.ready = new Set(['tour_app', 'tour_workspace', 'tour_make_agent'])
   h.handlers.clear()
   status = body()
@@ -158,6 +176,7 @@ describe('Learn your way around', () => {
       'tour_make_agent',
     ])
     expect(TOUR_ROW_COPY).toEqual({
+      tour_hello: { label: 'Say hello to your agent', line: 'Write to it and get your first answer.' },
       tour_app: { label: 'Tour the app', line: 'What the top bar is for, by using it.' },
       tour_workspace: { label: 'Get around a workspace', line: 'Thread, terminal, tabs and drawers.' },
       tour_make_agent: { label: 'Make an agent', line: 'Where new agents come from.' },
@@ -272,6 +291,46 @@ describe('Learn your way around', () => {
     expect(useTourRunner.getState().tour).toBeNull()
     expect(screen.queryByTestId('tour-layer')).toBeNull()
     expect(h.begin).not.toHaveBeenCalled()
+  })
+})
+
+describe('Say hello to your agent', () => {
+  const HELLO = { id: 'tour_hello', available: true, step: 0, finished: false }
+  const line = async (): Promise<string> => (await screen.findByTestId('setup-tour-tour_hello')).textContent ?? ''
+
+  it('is first; its line asks for an AI tool while none can answer; not there while neither is so', async () => {
+    h.ready.add('tour_hello')
+    h.hello = { agent: { id: 'p1' }, tool: 'ready' }
+    status = body({ tours: [HELLO, ...TOURS] })
+    render(<SetupChecklist />)
+    expect(await line()).toContain('Write to it and get your first answer.')
+    expect(group()!.querySelector('[data-setup-tour]')!.getAttribute('data-setup-tour')).toBe('tour_hello')
+    // The tool is signed out while the list is open.
+    h.hello = { agent: { id: 'p1' }, tool: 'signed_out' }
+    act(() => h.helloChange())
+    expect(await line()).toContain('Connect an AI tool first.')
+    expect(await line()).not.toContain('first answer')
+    fireEvent.click(screen.getByTestId('setup-tour-tour_hello'))
+    expect(h.begin).toHaveBeenCalledWith('tour_hello')
+    // No agent yet: the line stands until a tool is connected, then no row.
+    h.hello = { agent: null, tool: 'signed_out' }
+    act(() => h.helloChange())
+    expect(await line()).toContain('Connect an AI tool first.')
+    h.hello = { agent: null, tool: 'ready' }
+    act(() => h.helloChange())
+    expect(tourRow('tour_hello')).toBeNull()
+    // A tool the app can't check: the agent may answer.
+    h.hello = { agent: { id: 'p1' }, tool: 'unknown' }
+    act(() => h.helloChange())
+    expect(await line()).toContain('first answer')
+  })
+
+  it('reads nothing about agents or tools while the server doesn’t offer it', async () => {
+    status = body({ tours: [{ ...HELLO, available: false }, ...TOURS] })
+    render(<SetupChecklist />)
+    await waitFor(() => expect(group()).not.toBeNull())
+    await settled()
+    expect(h.helloReads).toBe(0)
   })
 })
 

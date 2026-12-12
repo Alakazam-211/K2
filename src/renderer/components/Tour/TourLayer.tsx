@@ -238,6 +238,10 @@ function Layer(): React.JSX.Element | null {
   const count = useTourRunner((s) => s.steps.length)
   const step = useTourRunner((s) => currentTourStep(s))
   const surfaceUp = useTourRunner((s) => s.surfaceUp)
+  const copy = useTourRunner((s) => s.copy)
+  const primary = useTourRunner((s) => s.primary)
+  const action = useTourRunner((s) => s.action)
+  const sameTarget = useTourRunner((s) => s.sameTarget)
   const reduced = useReducedMotion()
   const active = status === 'running' && step !== null
   const shown = active && phase === 'shown' && target !== null
@@ -443,11 +447,13 @@ function Layer(): React.JSX.Element | null {
       {paths && step && target && (
         <TourCallout
           key={stepKey}
-          copy={step.copy}
+          copy={copy}
           compactLine={step.compact}
           n={index + 1}
           of={count}
-          nextStep={step.advance === 'next'}
+          primary={primary}
+          action={action}
+          keepTyping={sameTarget}
           ring={paths.ring}
           ringPieces={paths.pieces}
           target={target}

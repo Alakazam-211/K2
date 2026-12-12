@@ -50,8 +50,9 @@ export function WebBundleBarView({
         position: 'fixed',
         left: 0,
         right: 0,
-        // Above the RecoveryBanner pill (bottom 1.25rem) so both can show.
-        bottom: '3.75rem',
+        // Clear of the RecoveryBanner pill (bottom 1.25rem, 41.3px tall with a
+        // button in it), so both can show.
+        bottom: '4rem',
         zIndex: 9999,
         display: 'flex',
         justifyContent: 'center',
@@ -61,6 +62,7 @@ export function WebBundleBarView({
       <div
         ref={shortBox}
         {...floatMaterial('toast')}
+        data-k2-chamfer="surface"
         className={`${STATUS_PILL_SURFACE} type-control`}
         style={{
           display: 'flex',

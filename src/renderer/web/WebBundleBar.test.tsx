@@ -36,9 +36,9 @@ describe('the web version bar', () => {
     for (const c of STATUS_PILL_SURFACE.split(' ')) expect(box.classList.contains(c), c).toBe(true)
     expect(box.getAttribute('data-material')).toBe('raised')
     expect(box.getAttribute('data-floating')).toBe('menu')
-    // Terminal's drop shadow comes from the strip. The bar itself stays square there.
+    // Cut in Terminal as the pill is, so its drop shadow comes from the strip.
     expect(strip.getAttribute('data-k2-chamfer-float')).toBe('menu')
-    expect(box.hasAttribute('data-k2-chamfer')).toBe(false)
+    expect(box.getAttribute('data-k2-chamfer')).toBe('surface')
     for (const p of ['background', 'color', 'border', 'borderRadius', 'boxShadow', 'fontFamily', 'fontSize'] as const) {
       expect([p, box.style[p]]).toEqual([p, ''])
     }
@@ -63,10 +63,10 @@ describe('the web version bar', () => {
     expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Dismiss'])
   })
 
-  it('guard: it stays above the status pill, and only the bar itself takes clicks', () => {
+  it('guard: it sits clear of the status pill, and only the bar itself takes clicks', () => {
     const { strip, box } = show(UPDATED)
     expect(strip.style.position).toBe('fixed')
-    expect(strip.style.bottom).toBe('3.75rem')
+    expect(strip.style.bottom).toBe('4rem')
     expect(strip.style.pointerEvents).toBe('none')
     expect(box.style.pointerEvents).toBe('auto')
   })

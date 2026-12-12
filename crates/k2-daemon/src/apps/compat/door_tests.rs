@@ -477,13 +477,10 @@ fn body_json(b: &[u8]) -> Value {
 }
 
 /// The answer a request gets once it is past the gate here: storage is off
-/// for the test App (no database), Supabase Storage's not-found shape. A
-/// HEAD gets the same status with no body.
-fn past_the_gate(raw: &str, st: u16, b: &[u8], what: &str) {
-    if raw.starts_with("HEAD ") {
-        assert_eq!((st, b.len()), (400, 0), "{what}: past the gate, a HEAD has no body");
-        return;
-    }
+/// for the test App (no database), Supabase Storage's not-found shape
+/// (that answer is written before the request line is read, so a HEAD gets
+/// it whole too).
+fn past_the_gate(_raw: &str, st: u16, b: &[u8], what: &str) {
     let v = body_json(b);
     assert_eq!((st, v["message"].clone(), v["statusCode"].clone()), (400, json!("storage is not on for this App"), json!("404")), "{what}: {v}");
 }

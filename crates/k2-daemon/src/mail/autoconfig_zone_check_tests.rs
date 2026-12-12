@@ -117,7 +117,7 @@ fn autoconfig_apply_on_a_wound_down_zone_is_refused() {
     let _fake = fake_k2dev("winddown");
     let resp = apply();
     assert_refused(&resp, "zone_readonly");
-    assert!(resp.body.contains("winddown on k2.dev"), "{}", resp.body);
+    assert!(resp.body.contains(concat!("winddown on ", k2_core::box_zone!())), "{}", resp.body);
 }
 
 #[test]
@@ -128,7 +128,7 @@ fn autoconfig_apply_on_a_suspended_zone_is_refused() {
     let _fake = fake_k2dev("suspended");
     let resp = apply();
     assert_refused(&resp, "zone_readonly");
-    assert!(resp.body.contains("suspended on k2.dev"), "{}", resp.body);
+    assert!(resp.body.contains(concat!("suspended on ", k2_core::box_zone!())), "{}", resp.body);
 }
 
 #[test]

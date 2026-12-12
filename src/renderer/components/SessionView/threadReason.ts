@@ -4,10 +4,13 @@
 // thread_reason.rs); an older server's refusal is placed by its HTTP status,
 // and no answer at all is `offline`. Never the server's raw text.
 //
-// The words are placeholders until K5 Onboarding writes them: each key has
-// one line for a read and one for a post.
+// The words say what happened and what the person can do. Each key has one
+// line for a read and one for a post. "Conversation", not "Thread": these
+// are the first errors a new person may meet.
 
 import { httpDetailsOf, httpStatusOf } from '@/lib/daemon-http-error'
+import { PRODUCT_NAME } from '@/lib/brand'
+import { LEAD_AGENT_NAME } from '@/lib/brand-copy'
 
 export const THREAD_REASONS = [
   'not_found',
@@ -47,41 +50,58 @@ export function threadReasonGiven(err: unknown): ThreadReason | null {
 }
 
 /** The heading over a Thread that couldn't be read. */
-export const THREAD_READ_FAILED = 'This Thread couldn’t be loaded.'
+export const THREAD_READ_FAILED = 'This conversation couldn’t be loaded.'
 
-/** Why a read failed. */
+/** Why a read failed (after the heading; Try again sits under it). */
 export const THREAD_READ_WORDS: Record<ThreadReason, string> = {
-  not_found: 'It isn’t on this server any more.',
-  not_allowed: 'You don’t have access to it on this server.',
-  read_only: 'It can be read here, but the server didn’t send it.',
-  busy: 'The server is busy right now.',
-  server_problem: 'The server had a problem reading it.',
+  not_found: 'It isn’t on this server, or it has moved.',
+  not_allowed: 'This sign-in can’t open it. Sign in again, or ask an Owner or Admin for access.',
+  read_only: 'The server didn’t send it.',
+  busy: 'The server is busy. Try again in a moment.',
+  server_problem: 'Something went wrong on the server while reading it.',
   files: 'The server didn’t send it.',
   not_accepted: 'The server didn’t send it.',
   offline: 'The server can’t be reached right now.',
 }
 
-/** Why a person's message wasn't posted. */
+/** Why a person's message wasn't posted. The message stays in the
+ *  conversation as "Not sent", with Retry. */
 export const THREAD_POST_WORDS: Record<ThreadReason, string> = {
-  not_found: 'Not sent: this Thread isn’t on this server any more.',
-  not_allowed: 'Not sent: you can’t send messages in this Thread.',
-  read_only: 'Not sent: this Thread can be read, but it takes no messages.',
+  not_found: 'Not sent: this conversation isn’t on this server any more.',
+  not_allowed: 'Not sent: this sign-in can’t send messages here.',
+  read_only: 'Not sent: this conversation can only be read.',
   busy: 'Not sent yet: the server is busy.',
-  server_problem: 'Not sent: the server had a problem saving it.',
-  files: 'Not sent: a file with it wasn’t accepted.',
+  server_problem: 'Not sent: something went wrong on the server while saving it.',
+  files: 'Not sent: a file with it wasn’t accepted. Remove the file, then send again.',
   not_accepted: 'Not sent: the server didn’t accept it.',
   offline: 'Not sent yet: the server can’t be reached.',
 }
 
-/** The message box's hint while the Thread can't be read. */
-export const THREAD_BOX_UNREADABLE = 'You can send once the Thread loads.'
+/** The message box's hint while the Thread can't be read (a draft stays). */
+export const THREAD_BOX_UNREADABLE = 'You can send once the conversation loads.'
 
 /** The label of the read failure's button. */
 export const THREAD_TRY_AGAIN = 'Try again'
 
 /** What shows while a Thread loads (after THREAD_LOADING_DELAY_MS). */
-export const THREAD_LOADING = 'Loading the Thread…'
+export const THREAD_LOADING = 'Loading the conversation…'
 
 /** How long a read may take before its loading state shows: a fast read
  *  never flashes it. */
 export const THREAD_LOADING_DELAY_MS = 400
+
+// ── The lead agent's empty Thread, before its first message ─────────────
+
+/** What the lead agent is for. */
+export const LEAD_EMPTY_WHAT = `${LEAD_AGENT_NAME} runs ${PRODUCT_NAME} for you: setup, settings and hiring your agents.`
+
+/** Only while its hello is really on the way. */
+export const LEAD_EMPTY_HELLO = 'It says hello here in a moment. You can also write first.'
+
+/** Messages to try: pressing one puts it in the box, unsent. Each is
+ *  something the lead agent does. */
+export const LEAD_EMPTY_EXAMPLES = [
+  'What can you do for me?',
+  'Hire an agent to look after my website.',
+  'Which settings should I check first?',
+] as const

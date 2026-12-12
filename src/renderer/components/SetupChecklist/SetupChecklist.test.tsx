@@ -144,6 +144,19 @@ describe('SetupChecklist', () => {
     expect(document.querySelector('[data-setup-row="phone"] [data-step-mark="todo"]')?.className).not.toContain('--color-accent')
   })
 
+  it('guard: the rows scroll in the shared fading frame, so no line is cut in half at the bar', async () => {
+    render(<SetupChecklist />)
+    await waitFor(() => expect(document.querySelector('[data-setup-row]')).not.toBeNull())
+    const frame = screen.getByTestId('setup-scroll')
+    expect(frame.hasAttribute('data-scroll-edges')).toBe(true)
+    // It melts into the nav's own fill, in every Style.
+    expect(frame.style.getPropertyValue('--k2-edge-tint')).toBe('var(--tile-fill, var(--color-bg-surface))')
+    const list = frame.querySelector('[data-scroll-edges-list]')
+    for (const row of document.querySelectorAll('[data-setup-row]')) expect(list?.contains(row)).toBe(true)
+    // In the flow: the list gives the section its height, up to its cap.
+    expect(list?.classList.contains('absolute')).toBe(false)
+  })
+
   it('a skipped row reads through its mark and tag, not by fading', async () => {
     h.daemonCliGet.mockResolvedValue(body({ rows: [{ id: 'tunnel', state: 'skipped', opens: 'tunnel' }, { id: 'phone', state: 'todo', opens: 'tunnel' }] }))
     render(<SetupChecklist />)

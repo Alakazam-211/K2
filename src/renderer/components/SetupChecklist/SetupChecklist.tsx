@@ -63,7 +63,7 @@
 // with the list open, "You're set up" shows for a moment, then nothing.
 
 import { forwardRef, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Button, Spinner, Tag, cx } from '@/components/ui'
+import { Button, ScrollEdgeFrame, Spinner, Tag, cx } from '@/components/ui'
 import { ChecklistIcon } from '@/components/icons/K2Icons'
 import { NavSectionLabel } from '@/components/Sidebar/NavSection'
 import { primaryScope } from '@/kessel/server-scope'
@@ -751,6 +751,9 @@ function GetStartedSlot({
   )
 }
 
+/** What the list's ends fade into: the nav tile's own fill, in every Style. */
+const NAV_EDGE_TINT = 'var(--tile-fill, var(--color-bg-surface))'
+
 /** The open list: its head (Get started, the count, Hide), the progress
  *  bar, a failed gesture's note, and the rows. The separator above it is
  *  the list's own; the folded button has none. */
@@ -813,15 +816,17 @@ const ChecklistList = forwardRef<
           </button>
         </div>
       )}
-      {/* The setup rows, then the tours group, scrolling together. */}
-      <div className="min-h-0 overflow-y-auto pb-1" data-setup-scroll="">
+      {/* The setup rows, then the tours group, scrolling together. An end
+          with more past it fades, so no line is cut in half and the list
+          shows that it scrolls. */}
+      <ScrollEdgeFrame fit className="min-h-0" scrollClassName="overflow-y-auto overflow-x-hidden pb-1" tint={NAV_EDGE_TINT} testId="setup-scroll">
         <ul className="m-0 p-0 list-none">
           {rows.map((row) => (
             <ChecklistRow key={row.id} row={row} current={row.id === current} />
           ))}
         </ul>
         <ToursGroup />
-      </div>
+      </ScrollEdgeFrame>
     </section>
   )
 })

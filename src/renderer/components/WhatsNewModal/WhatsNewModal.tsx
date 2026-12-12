@@ -2,7 +2,7 @@ import { useEffect, useState, useCallback, useMemo, useRef } from 'react'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { daemonCliGet, daemonCliPostQuery } from '@/lib/daemon-cli'
 import { isAirgap } from '@/lib/airgap'
-import { DialogCloseButton, DialogScrim, Surface, useDialogCancel } from '@/components/ui'
+import { Button, DialogCloseButton, DialogScrim, Surface, Tag, useDialogCancel } from '@/components/ui'
 import Markdown from '../Markdown/Markdown'
 import { APP_LOGO } from '@/lib/app-logo'
 import { primaryScope } from '@/kessel/server-scope'
@@ -242,15 +242,13 @@ export default function WhatsNewModal({
       {/* Scoped styles for the markdown body. */}
       <style>{`
         .whats-new-body {
-          font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text',
-            'Inter', system-ui, 'Segoe UI', sans-serif;
+          font-family: var(--font-ui);
           font-size: 13.5px;
           line-height: 1.6;
           color: var(--color-text-primary);
         }
         .whats-new-body .wn-title {
-          font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display',
-            'Inter', system-ui, sans-serif;
+          font-family: var(--font-display, var(--font-ui));
           font-size: 17px;
           font-weight: 600;
           color: var(--color-text-primary);
@@ -269,57 +267,21 @@ export default function WhatsNewModal({
           margin: 3px 0;
         }
         .whats-new-body code {
-          font-family: 'MesloLGM Nerd Font', Menlo, Monaco, monospace;
+          font-family: var(--font-code);
           font-size: 12px;
           background: var(--color-overlay-soft-bg);
           padding: 1px 5px;
           color: var(--color-text-primary);
+          border-radius: var(--radius-box);
         }
         .whats-new-body strong { font-weight: 600; }
         .whats-new-body em { font-style: italic; opacity: 0.92; }
         .whats-new-body a {
-          color: var(--color-accent, #4a9eff);
+          color: var(--color-accent-text);
           text-decoration: underline;
         }
         .whats-new-body hr {
           display: none;
-        }
-        .wn-nav-btn {
-          background: transparent;
-          border: 1px solid var(--color-border);
-          color: var(--color-text-primary);
-          font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text',
-            'Inter', system-ui, sans-serif;
-          font-size: 13px;
-          padding: 5px 12px;
-          cursor: pointer;
-          transition: opacity 0.12s ease;
-        }
-        .wn-nav-btn:disabled {
-          opacity: 0.35;
-          cursor: not-allowed;
-        }
-        .wn-nav-btn:not(:disabled):hover {
-          background: color-mix(in srgb, var(--color-text-primary) 6%, transparent);
-        }
-        .wn-star-btn {
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          gap: 6px;
-          width: 100%;
-          padding: 7px 12px;
-          font-size: 12.5px;
-          font-family: inherit;
-          font-weight: 600;
-          border: 1px solid var(--color-accent, #4a9eff);
-          background: var(--color-accent, #4a9eff);
-          color: var(--color-on-accent);
-          cursor: pointer;
-          line-height: 1.4;
-        }
-        .wn-star-btn:hover {
-          opacity: 0.9;
         }
       `}</style>
 
@@ -366,9 +328,8 @@ export default function WhatsNewModal({
             justifyContent: 'space-between',
             gap: 12,
             background:
-              'linear-gradient(180deg, color-mix(in srgb, var(--color-accent, #4a9eff) 6%, transparent) 0%, transparent 100%)',
-            fontFamily:
-              "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', system-ui, sans-serif"
+              'linear-gradient(180deg, color-mix(in srgb, var(--color-accent) 6%, transparent) 0%, transparent 100%)',
+            fontFamily: 'var(--font-display, var(--font-ui))'
           }}
         >
           <div
@@ -389,33 +350,15 @@ export default function WhatsNewModal({
             }}
           >
             {/* Version chip — the version of the CURRENT page */}
-            <span
-              style={{
-                fontFamily:
-                  "'MesloLGM Nerd Font', Menlo, Monaco, monospace",
-                fontSize: '12px',
-                fontWeight: 500,
-                color: 'var(--color-accent, #4a9eff)',
-                background:
-                  'color-mix(in srgb, var(--color-accent, #4a9eff) 14%, transparent)',
-                padding: '3px 9px'
-              }}
-            >
+            <Tag tone="accent" data-case="as-written">
               v{currentPage.version}
-            </span>
+            </Tag>
 
             {/* Page-count badge (only when there's more than one) */}
             {totalPages > 1 && (
-              <span
-                style={{
-                  fontSize: '11.5px',
-                  color: 'var(--color-text-secondary)',
-                  fontFamily:
-                    "'MesloLGM Nerd Font', Menlo, Monaco, monospace"
-                }}
-              >
+              <Tag tone="muted" data-case="as-written">
                 {pageIdx + 1} / {totalPages}
-              </span>
+              </Tag>
             )}
             <DialogCloseButton className="-mr-3.5" onClick={dismissDialog} />
           </div>
@@ -448,15 +391,16 @@ export default function WhatsNewModal({
             alignItems: 'center',
             gap: 8,
             background: 'var(--color-bg-surface)',
-            fontFamily:
-              "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif"
+            fontFamily: 'var(--font-ui)'
           }}
         >
           {/* Pagination only shows when there's more than one page */}
           {totalPages > 1 ? (
             <div style={{ display: 'flex', gap: 6 }}>
-              <button
-                className="wn-nav-btn"
+              <Button
+                variant="ghost"
+                size="md"
+                className="leading-[1.4]"
                 onClick={(e) => {
                   e.stopPropagation()
                   goPrev()
@@ -466,9 +410,11 @@ export default function WhatsNewModal({
                 title={tip('Previous version (←)')}
               >
                 ←
-              </button>
-              <button
-                className="wn-nav-btn"
+              </Button>
+              <Button
+                variant="ghost"
+                size="md"
+                className="leading-[1.4]"
                 onClick={(e) => {
                   e.stopPropagation()
                   goNext()
@@ -478,33 +424,24 @@ export default function WhatsNewModal({
                 title={tip('Next version (→)')}
               >
                 →
-              </button>
+              </Button>
             </div>
           ) : (
             <span />
           )}
 
-          <button
+          <Button
+            variant="accent"
+            size="md"
+            className="leading-[1.4] font-medium"
             onClick={(e) => {
               e.stopPropagation()
               void handleDismiss()
             }}
             disabled={dismissing}
-            style={{
-              padding: '7px 22px',
-              fontSize: '13px',
-              fontFamily: 'inherit',
-              fontWeight: 500,
-              border: '1px solid var(--color-accent, #4a9eff)',
-              background: 'var(--color-accent, #4a9eff)',
-              color: 'var(--color-on-accent)',
-              cursor: dismissing ? 'wait' : 'pointer',
-              opacity: dismissing ? 0.6 : 1,
-              lineHeight: '1.4'
-            }}
           >
             Got it
-          </button>
+          </Button>
         </div>
       </Surface>
       {showStarDrawer && <GithubStarDrawer />}
@@ -541,8 +478,7 @@ function GithubStarDrawer(): React.JSX.Element {
         alignItems: 'flex-start',
         gap: 10,
         boxShadow: '4px 8px 20px rgba(0, 0, 0, 0.28)',
-        fontFamily:
-          "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif",
+        fontFamily: 'var(--font-ui)',
       }}
     >
       <img
@@ -551,7 +487,7 @@ function GithubStarDrawer(): React.JSX.Element {
         width={28}
         height={28}
         aria-hidden="true"
-        style={{ borderRadius: 6, display: 'block' }}
+        className="block rounded-[var(--radius-cell)]"
       />
       <div
         style={{
@@ -573,9 +509,10 @@ function GithubStarDrawer(): React.JSX.Element {
         Go give us a star on GitHub! It helps us a ton and we really
         appreciate it.
       </div>
-      <button
-        type="button"
-        className="wn-star-btn"
+      <Button
+        variant="accent"
+        size="md"
+        className="leading-[1.4] font-medium w-full inline-flex items-center justify-center gap-1.5 !px-2"
         onClick={openRepo}
         title={tip(`Open github.com/${RELEASE_REPO}`)}
       >
@@ -583,7 +520,7 @@ function GithubStarDrawer(): React.JSX.Element {
           <path d="M12 2.5l2.76 6.05 6.6.72-4.92 4.5 1.36 6.48L12 16.9 6.2 20.25l1.36-6.48-4.92-4.5 6.6-.72L12 2.5z" />
         </svg>
         Star on GitHub
-      </button>
+      </Button>
     </Surface>
   )
 }

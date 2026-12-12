@@ -41,11 +41,6 @@
       "reason": "mark",
       "why": "the 3px notice mark"
     },
-    "src/renderer/components/WhatsNewModal/WhatsNewModal.tsx": {
-      "count": 1,
-      "reason": "art",
-      "why": "the logo tile"
-    },
     "src/renderer/globals.css": {
       "count": 1,
       "reason": "mark",

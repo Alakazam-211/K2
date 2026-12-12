@@ -1151,7 +1151,7 @@ mod tests {
         let resp = handle_record_add(&ws.params);
         assert_eq!(resp.status, "403 Forbidden", "{}", resp.body);
         assert_eq!(code_of(&resp), "zone_readonly", "not zone_not_attached");
-        assert!(resp.body.contains("winddown on k2.dev"), "{}", resp.body);
+        assert!(resp.body.contains(concat!("winddown on ", k2_core::box_zone!())), "{}", resp.body);
         assert!(fake_dns_api_calls().is_empty(), "{:?}", fake_dns_api_calls());
         // A read-only zone still serves: reads stay open.
         if let Err(r) = crate::domains::routes::require_zone_attached_for_read("zone-p2-winddown") {

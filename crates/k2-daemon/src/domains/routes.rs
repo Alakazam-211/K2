@@ -168,16 +168,19 @@ fn domain_json(conn: &rusqlite::Connection, b: &DomainBinding) -> serde_json::Va
     })
 }
 
+/// The zone service's name in the hints below: the brand's box zone.
+const ZONE: &str = k2_core::box_zone!();
+
 /// Teaching text for a `pending_ns` zone (CLI + record-write refusal).
 pub fn pending_ns_hint(b: &DomainBinding) -> String {
     let ns = if b.nameservers.is_empty() {
-        "the k2.dev nameservers shown in your k2.dev dashboard".to_string()
+        format!("the {ZONE} nameservers shown in your {} dashboard", k2_core::site_host!())
     } else {
         b.nameservers.join(", ")
     };
     format!(
         "Pending: point nameservers to {ns} at the registrar for {apex}. This server re-checks \
-with k2.dev by itself and opens DNS record writes once the zone is active (to check now: \
+with {ZONE} by itself and opens DNS record writes once the zone is active (to check now: \
 Settings → Network → Custom Domains → Check again, or `{CLI_NAME} domain refresh {apex}`).",
         apex = b.apex
     )
@@ -187,8 +190,9 @@ Settings → Network → Custom Domains → Check again, or `{CLI_NAME} domain r
 pub fn zone_readonly_hint(b: &DomainBinding) -> String {
     let state = b.status.as_deref().unwrap_or("read-only");
     format!(
-        "{apex} is {state} on k2.dev, so its DNS records are read-only. The owner can check the \
-plan in the k2.dev dashboard, then `{CLI_NAME} domain refresh {apex}`.",
+        "{apex} is {state} on {ZONE}, so its DNS records are read-only. The owner can check the \
+plan in the {site} dashboard, then `{CLI_NAME} domain refresh {apex}`.",
+        site = k2_core::site_host!(),
         apex = b.apex
     )
 }

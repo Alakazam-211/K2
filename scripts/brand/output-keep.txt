@@ -13,6 +13,8 @@
 # as the command.
 keep	\.k2(?![A-Za-z0-9_])	a dotted name: the home and a workspace's private folder (~/.k2, .k2/), a file suffix (.env.k2), a bundle id (dev.k2.<box>): paths and ids programs read; they move with the home work (tier 2), not with the command
 keep	(?<![A-Za-z0-9_])k2/	a folder named k2 in a path (an App repo's k2/ folder, /etc/k2/, /opt/k2/): a path a program reads
+keep	(?<=--from-)k2(?![A-Za-z0-9_])|(?<=--back-to-)k2(?![A-Za-z0-9_])	the server move's two flags (daemon install --from-k2, --back-to-k2): flag names the program reads (crates/k5-cli/src/families/daemon/move_k2.rs), the same in every brand
+keep	/var/backups/k2-to-k5(?![A-Za-z0-9_])	the server move's backup folder (/var/backups/k2-to-k5/<time>, BACKUP_BASE in move_k2.rs): a path the program writes and reads back, the same in every brand; before the /k2 row, which would split it
 keep	/k2(?![A-Za-z0-9_])	a path that ends in a folder or user named k2 (/home/k2, a backup folder in an example)
 keep	(?<![A-Za-z0-9_])k2\.dev(?![A-Za-z0-9_-])	our zone and public site: the zone gate (scripts/garden/zone-gate.py) owns it
 keep	(?<![A-Za-z0-9_])k5\.dev(?![A-Za-z0-9_-])	the zone of our shared services, which a brand that is not ours names in its own file ([control], [zones] nameservers); judge f holds each such host to the brand file

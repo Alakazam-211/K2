@@ -30,6 +30,7 @@ import { mergeWindowTours, tourPartway, windowTour } from '@/stores/first-run'
 import { readTourContext } from './context'
 import { TOUR_LAYER_ATTR, pickTourTarget, targetStillShown } from './pick-target'
 import { zenShownNow } from '@/lib/zen/zen-view'
+import { subscribeToursSwitch, toursOn } from './switch'
 
 /** How long a step waits for a late target before it drops out. */
 export const TARGET_WAIT_MS = 5000
@@ -86,6 +87,7 @@ const set = useTourRunner.setState
 
 // The running tour's machinery (not state anyone draws).
 let timer: ReturnType<typeof setInterval> | null = null
+let offSwitch: (() => void) | null = null
 let seekStartedAt = 0
 /** An `appearsThenGone` step's element has appeared. */
 let appeared = false
@@ -171,8 +173,15 @@ function onDocumentClick(e: MouseEvent): void {
   setTimeout(() => advanceFrom(key), 0)
 }
 
+/** Tours were turned off (in any window of this computer): the tour stops
+ *  as Stop tour does, so the person's place is kept. */
+function onSwitch(): void {
+  if (!toursOn()) stopTour()
+}
+
 function install(): void {
   uninstall()
+  offSwitch = subscribeToursSwitch(onSwitch)
   timer = setInterval(tick, TOUR_TICK_MS)
   document.addEventListener('click', onDocumentClick, true)
 }
@@ -180,6 +189,8 @@ function install(): void {
 function uninstall(): void {
   if (timer !== null) clearInterval(timer)
   timer = null
+  offSwitch?.()
+  offSwitch = null
   if (typeof document !== 'undefined') document.removeEventListener('click', onDocumentClick, true)
 }
 
@@ -374,15 +385,17 @@ export function finishTour(): void {
 /** Start `tour` in this window. Resumes at the step the daemon (or this
  *  window) last kept when it was left partway, unless `step` says where; a
  *  finished tour starts again from the top. `track: false` (a row guide)
- *  makes no progress calls and notes nothing. */
+ *  makes no progress calls and notes nothing. Nothing starts while tours
+ *  are off (`switch.ts`). */
 export async function startTour(
   tour: Tour,
   opts: { ctx?: TourContext; step?: number; track?: boolean } = {},
 ): Promise<void> {
+  if (!toursOn()) return
   if (get().tour) stopTour()
   const mine = ++generation
   const ctx = opts.ctx ?? (await deps.context())
-  if (mine !== generation) return
+  if (mine !== generation || !toursOn()) return
   const steps = shownSteps(tour, ctx)
   if (steps.length === 0) return
   tracked = opts.track !== false
@@ -406,8 +419,10 @@ export async function startTour(
   enterStep()
 }
 
-/** Read the daemon's `tours[]` again (the setup list's status read). */
+/** Read the daemon's `tours[]` again (the setup list's status read);
+ *  nothing while tours are off. */
 export async function loadTourProgress(): Promise<void> {
+  if (!toursOn()) return
   mergeProgress(await deps.client.load())
 }
 

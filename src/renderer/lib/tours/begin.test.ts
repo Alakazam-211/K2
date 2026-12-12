@@ -35,6 +35,8 @@ import type { Tour, TourContext } from './types'
 import type { TourClient } from './tour-client'
 import { parseFirstRunDoc, resetFirstRunForTests, useFirstRunStore } from '@/stores/first-run'
 import { primaryScope } from '@/kessel/server-scope'
+import { setLocalFlag } from '@/lib/editor/local-flag'
+import { TOURS_SWITCH_KEY } from './switch'
 
 function anchor(id: string): HTMLElement {
   const el = document.createElement('button')
@@ -79,6 +81,7 @@ function appTour(): Tour {
 }
 
 beforeEach(() => {
+  setLocalFlag(TOURS_SWITCH_KEY, true)
   vi.useFakeTimers()
   calls.length = 0
   h.contextReads = 0

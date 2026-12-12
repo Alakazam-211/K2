@@ -37,6 +37,8 @@ vi.mock('@/kessel/daemon-ws', () => ({
 import { PhonePairing } from './PhonePairing'
 import { parseDevices, parsePairCode, parsePairCodeStatus, secondsLeft } from './phone-pairing-api'
 import type { ServerScope } from '@/kessel/server-scope'
+import { setLocalFlag } from '@/lib/editor/local-flag'
+import { TOURS_SWITCH_KEY } from '@/lib/tours/switch'
 
 const SCOPE = { label: 'This computer', isRemote: false } as unknown as ServerScope
 
@@ -45,6 +47,7 @@ let handler: Handler
 const calls: Array<{ url: string; init?: RequestInit }> = []
 
 beforeEach(() => {
+  setLocalFlag(TOURS_SWITCH_KEY, false)
   calls.length = 0
   vi.stubGlobal(
     'fetch',
@@ -365,6 +368,7 @@ describe('PhonePairing in the profile modal (mode="mine")', () => {
 
   // The "Connect your phone" guide takes no press outside what it circles.
   it.each(['all', 'mine'] as const)('the guide circles the button alone, or everything a code needs first (%s)', async (mode) => {
+    setLocalFlag(TOURS_SWITCH_KEY, true)
     const anchorFor = async (pairAs: unknown): Promise<Element> => {
       handler = () => ({ status: 200, body: { ok: true, devices: [], pairAs } })
       render(<PhonePairing scope={SCOPE} mode={mode} />)
@@ -383,6 +387,19 @@ describe('PhonePairing in the profile modal (mode="mine")', () => {
     const server = await anchorFor(CONFIRMING(['owner-login-password'], 'rosa'))
     expect(server.contains(screen.getByLabelText('Owner login password'))).toBe(true)
     expect(server.contains(button())).toBe(true)
+  })
+
+  it('with tours off the rows sit in the card itself, with no box around them', async () => {
+    handler = () => ({ status: 200, body: { ok: true, devices: [], pairAs: { user: 'ada', source: 'self', needsPassword: true } } })
+    const box = async (): Promise<Element | null> => {
+      cleanup()
+      render(<PhonePairing scope={SCOPE} mode="all" />)
+      await screen.findByRole('button', { name: 'Pair a phone' })
+      return document.querySelector('[data-tour="phone-pair"]')
+    }
+    expect(await box()).toBeNull()
+    setLocalFlag(TOURS_SWITCH_KEY, true)
+    expect(await box()).not.toBeNull()
   })
 
   it('a refused owner confirm shows the reason and makes no code', async () => {

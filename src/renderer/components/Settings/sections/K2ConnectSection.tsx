@@ -46,6 +46,7 @@ import { parseK2Role, type K2Role } from './connect-user-roles'
 import { AdminAccessPanel } from './AdminAccessPanel'
 import { errText, whoamiGet } from './admin-access-api'
 import { Toggle, Button, Callout, cx } from '@/components/ui'
+import { TourBox } from '@/components/Tour/TourBox'
 import { TunnelUrlsPanel } from './TunnelUrlsPanel'
 import { TunnelPolicies } from './TunnelPolicies'
 import { TunnelAdvanced } from './TunnelAdvanced'
@@ -1059,7 +1060,7 @@ export function K2ConnectSection({
           onSignOut={handleSignOut}
           address={
             // The setup row's guide rings this (lib/tours/guide-tunnel).
-            <div data-tour="tunnel-address">
+            <TourBox data-tour="tunnel-address">
               <SettingRow
                 settingId="k2-connect.subdomain-list"
                 label="Address"
@@ -1098,7 +1099,7 @@ export function K2ConnectSection({
                   />
                 ) : null}
               </SettingRow>
-            </div>
+            </TourBox>
           }
         />
           </>

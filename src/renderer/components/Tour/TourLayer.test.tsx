@@ -35,6 +35,8 @@ import type { TourClient } from '@/lib/tours/tour-client'
 import { TOUR_CALLOUT_Z, TOUR_DIM_Z, CALL_RING_Z, SETTINGS_OVERLAY_Z } from '@/lib/overlay-layers'
 import { PANEL_Z } from '@/components/Settings/ProfilePanel/panel-layers'
 import { REDUCED_FADE_MS, RING_PULSE_MS } from './tour-motion'
+import { setLocalFlag } from '@/lib/editor/local-flag'
+import { TOURS_SWITCH_KEY } from '@/lib/tours/switch'
 
 const CTX: TourContext = { role: 'owner', web: false, multiHost: true, mail: false, orgChart: false, homeServerNav: true, oneServer: true, leadAdminAgent: false }
 
@@ -85,6 +87,7 @@ async function begin(tour: Tour = TWO): Promise<void> {
 }
 
 beforeEach(() => {
+  setLocalFlag(TOURS_SWITCH_KEY, true)
   reduced = false
   claims.length = 0
   animations.length = 0

@@ -51,6 +51,7 @@ import { mediumMotionTiming } from '@/lib/motion-timing'
 import { TOUR_DIM_Z } from '@/lib/overlay-layers'
 import { useReducedMotion } from '@/hooks/useReducedMotion'
 import { useDialogCancel } from '@/components/ui/dialog-cancel'
+import { useToursOn } from '@/lib/tours/switch'
 import { TourCallout } from './TourCallout'
 import { fadeIn, fadeOut, pulseRing } from './tour-motion'
 
@@ -222,7 +223,13 @@ const swallow = (e: React.SyntheticEvent): void => {
   e.stopPropagation()
 }
 
+/** The layer, only while tours are on (`lib/tours/switch`): off, nothing is
+ *  mounted and nothing listens. */
 export default function TourLayer(): React.JSX.Element | null {
+  return useToursOn() ? <Layer /> : null
+}
+
+function Layer(): React.JSX.Element | null {
   const status = useTourRunner((s) => s.status)
   const phase = useTourRunner((s) => s.phase)
   const target = useTourRunner((s) => s.target)

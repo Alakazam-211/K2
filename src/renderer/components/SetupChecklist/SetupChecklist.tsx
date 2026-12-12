@@ -49,12 +49,14 @@
 // by itself once git runs.
 //
 // Learn your way around: the guided tours the daemon offers this person
-// (`tours`), as a small group under the setup rows, in the same row style.
+// (`tours`), as a small group under the setup rows, in the same row style,
+// only while the person has tours on (Settings → Getting started → Guided
+// tours, off until then; off, the list is drawn as it was without them).
 // It shows only while the list itself is shown, isn't counted in "N left",
 // and never holds the list open (the daemon's finish rule leaves tours
 // out). A row starts its tour, or resumes it at the step it was left on
 // ("Step N of M"); a done tour can be taken again. A tour this app has no
-// steps for yet isn't offered. Settings → Getting started → Tours lists the
+// steps for yet isn't offered. Settings → Getting started lists the
 // same tours whether or not the list is on.
 //
 // States: nothing until the first answer (the switch may be off, so there is
@@ -88,6 +90,7 @@ import { LEAD_AGENT_NAME } from '@/lib/brand-copy'
 import { useTip } from '@/lib/tip'
 import { useTourEntries, type TourEntry } from '@/lib/tours/entries'
 import { beginTour } from '@/lib/tours/begin'
+import { useToursOn } from '@/lib/tours/switch'
 import { TOURS_GROUP_TITLE, TOUR_ROW_COPY, tourStateText } from './tour-rows-copy'
 
 export { TOURS_GROUP_TITLE, TOUR_ROW_COPY, tourStateText, tourStepText } from './tour-rows-copy'
@@ -764,6 +767,8 @@ const ChecklistList = forwardRef<
   const tip = useTip()
   const left = rowsLeft(rows)
   const current = currentRowId(rows)
+  const tours = useToursOn()
+  const stepRows = rows.map((row) => <ChecklistRow key={row.id} row={row} current={row.id === current} />)
   const progress = rows.length === 0 ? 0 : (rows.length - left) / rows.length
   return (
     <section
@@ -816,16 +821,12 @@ const ChecklistList = forwardRef<
           </button>
         </div>
       )}
-      {/* The setup rows, then the tours group, scrolling together. An end
-          with more past it fades, so no line is cut in half and the list
-          shows that it scrolls. */}
+      {/* The setup rows, then (with guided tours on) the tours group,
+          scrolling together. An end with more past it fades, so no line is
+          cut in half and the list shows that it scrolls. */}
       <ScrollEdgeFrame fit className="min-h-0" scrollClassName="overflow-y-auto overflow-x-hidden pb-1" tint={NAV_EDGE_TINT} testId="setup-scroll">
-        <ul className="m-0 p-0 list-none">
-          {rows.map((row) => (
-            <ChecklistRow key={row.id} row={row} current={row.id === current} />
-          ))}
-        </ul>
-        <ToursGroup />
+        <ul className="m-0 p-0 list-none">{stepRows}</ul>
+        {tours ? <ToursGroup /> : null}
       </ScrollEdgeFrame>
     </section>
   )

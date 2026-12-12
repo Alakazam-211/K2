@@ -14,6 +14,7 @@
 
 import type { Tour } from './types'
 import { startTour } from './runner'
+import { toursOn } from './switch'
 
 /** How long a guide waits for its page to draw. */
 export const GUIDE_READY_WAIT_MS = 5000
@@ -43,9 +44,11 @@ export function waitForAny(selectors: readonly string[], waitMs: number = GUIDE_
 }
 
 /** Start the guide `build` makes once its page shows one of `ready`.
- *  True when it started. */
+ *  True when it started. Never while tours are off (`switch.ts`): the
+ *  row then only opens its page. */
 export async function startGuideWhenReady(build: () => Tour, ready: readonly string[]): Promise<boolean> {
-  if (!(await waitForAny(ready))) return false
+  if (!toursOn()) return false
+  if (!(await waitForAny(ready)) || !toursOn()) return false
   await startTour(build(), { step: 0, track: false })
   return true
 }

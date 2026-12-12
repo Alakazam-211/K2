@@ -85,6 +85,8 @@ import { SetupChecklist, TOUR_ROW_COPY, TOURS_GROUP_TITLE, tourStateText } from 
 import TourLayer from '@/components/Tour/TourLayer'
 import { resetFirstRunForTests } from '@/stores/first-run'
 import { useTourRunner } from '@/lib/tours/runner'
+import { setLocalFlag } from '@/lib/editor/local-flag'
+import { TOURS_SWITCH_KEY } from '@/lib/tours/switch'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -120,6 +122,7 @@ const group = (): HTMLElement | null => document.querySelector('[data-setup-tour
 const tourRow = (id: string): HTMLElement | null => document.querySelector(`[data-setup-tour="${id}"]`)
 
 beforeEach(() => {
+  setLocalFlag(TOURS_SWITCH_KEY, true)
   resetFirstRunForTests()
   h.daemonCliGet.mockReset()
   h.daemonCliPost.mockReset()
@@ -269,5 +272,41 @@ describe('Learn your way around', () => {
     expect(useTourRunner.getState().tour).toBeNull()
     expect(screen.queryByTestId('tour-layer')).toBeNull()
     expect(h.begin).not.toHaveBeenCalled()
+  })
+})
+
+describe('with tours off (Settings → Getting started → Guided tours)', () => {
+  const list = (): HTMLElement => document.querySelector('[data-setup-checklist]')!
+
+  it('draws the setup rows alone: no group, no second scroller, no context read', async () => {
+    setLocalFlag(TOURS_SWITCH_KEY, false)
+    render(<SetupChecklist />)
+    await screen.findByTestId('setup-row-tunnel')
+    await settled()
+    expect(group()).toBeNull()
+    expect(h.contextReads).toBe(0)
+    // The one scroller is the shared fading frame, the panel's last part,
+    // and it holds the setup rows' list alone.
+    const frame = screen.getByTestId('setup-scroll')
+    expect(list().lastElementChild).toBe(frame)
+    const lists = frame.querySelectorAll('ul')
+    expect(lists).toHaveLength(1)
+    expect(lists[0].children).toHaveLength(ROWS.length)
+  })
+
+  it('turned on, the group is there at once; turned off, gone again', async () => {
+    setLocalFlag(TOURS_SWITCH_KEY, false)
+    render(<SetupChecklist />)
+    await screen.findByTestId('setup-row-tunnel')
+    await act(async () => setLocalFlag(TOURS_SWITCH_KEY, true))
+    await waitFor(() => expect(group()).not.toBeNull())
+    expect(screen.getByTestId('setup-scroll').contains(group())).toBe(true)
+    // Another window of this computer turns it off.
+    await act(async () => {
+      localStorage.removeItem(TOURS_SWITCH_KEY)
+      window.dispatchEvent(new StorageEvent('storage', { key: TOURS_SWITCH_KEY }))
+    })
+    expect(group()).toBeNull()
+    expect(screen.getByTestId('setup-row-tunnel')).toBeTruthy()
   })
 })

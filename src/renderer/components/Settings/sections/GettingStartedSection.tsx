@@ -12,10 +12,13 @@
 // - Open Kessel: its Chat tab (the sheet's helper). Start Kessel's welcome
 //   again: behind a short confirm.
 //
-// - Tours: the guided tours the daemon offers this person, each with Start,
-//   Resume (Step N of M) or Take it again. Every role that reaches this page
-//   (Member and up) sees them, whether or not the setup list is on.
-//   Starting one closes Settings first, so the tour runs on the app itself.
+// - Guided tours (experimental): a switch right under Start setup again, in
+//   every state and for every role that reaches this page (Member and up),
+//   whether or not the setup list is on. Off until the person turns it on;
+//   kept on this computer (`lib/tours/switch`), so Start setup again never
+//   changes it. On, the tours the daemon offers this person follow it, each
+//   with Start, Resume (Step N of M) or Take it again. Starting one closes
+//   Settings first, so the tour runs on the app itself.
 //
 // Rows and buttons are the Settings ones (SendFeedbackRows); no new look.
 
@@ -33,6 +36,8 @@ import { LEAD_AGENT_NAME } from '@/lib/brand-copy'
 import { TOUR_ROW_COPY } from '@/components/SetupChecklist/tour-rows-copy'
 import { useTourEntries, type TourEntryState } from '@/lib/tours/entries'
 import { beginTour } from '@/lib/tours/begin'
+import { useToursSwitch } from '@/lib/tours/switch'
+import { Tag, Toggle } from '@/components/ui'
 
 export const GETTING_STARTED_MANIFEST: SettingEntry[] = [
   {
@@ -52,9 +57,9 @@ export const GETTING_STARTED_MANIFEST: SettingEntry[] = [
   {
     id: 'getting-started.tours',
     section: 'getting-started',
-    label: 'Tours',
-    description: 'Learn your way around by using the app: start, resume or take a tour again',
-    keywords: ['tour', 'tours', 'guide', 'walkthrough', 'learn', 'help', 'onboarding'],
+    label: 'Guided tours',
+    description: 'Experimental. Short tours that show you around by doing',
+    keywords: ['tour', 'tours', 'guide', 'walkthrough', 'learn', 'help', 'onboarding', 'experimental'],
   },
 ]
 
@@ -72,7 +77,9 @@ export const GETTING_STARTED_COPY = {
   welcomeAgain: `Start ${LEAD_AGENT_NAME}’s welcome again`,
   welcomeConfirm: `${LEAD_AGENT_NAME} greets you again and asks its first questions. Its notes, chats and permissions stay.`,
   welcomeSent: `${LEAD_AGENT_NAME} is starting its welcome again in its Thread.`,
-  toursHeading: 'Tours',
+  tours: 'Guided tours',
+  toursTag: 'Experimental',
+  toursLine: 'Experimental. Short tours that show you around by doing. When this is on, you’ll find them in Get started and on this page.',
   tourStart: 'Start',
   tourAgain: 'Take it again',
 } as const
@@ -90,13 +97,25 @@ export function startTourFromSettings(id: string): void {
   void beginTour(id)
 }
 
-/** Tours: every tour offered in this window, for every role here. */
-function ToursPart(): React.JSX.Element | null {
+/** The Guided tours switch, and under it, while it's on, every tour offered
+ *  in this window. For every role here. */
+function ToursPart(): React.JSX.Element {
+  const [on, setOn] = useToursSwitch()
   const entries = useTourEntries()
-  if (entries.length === 0) return null
   return (
-    <div data-settings-group="getting-started-tours" data-settings-id="getting-started.tours">
-      <h3 className="type-section uppercase tracking-wider text-[var(--color-text-muted)] m-0 mb-1">{GETTING_STARTED_COPY.toursHeading}</h3>
+    <div data-settings-group="getting-started-tours">
+      <Row
+        id="getting-started.tours"
+        label={GETTING_STARTED_COPY.tours}
+        tag={
+          <Tag tone="muted" data-experimental-tag="">
+            {GETTING_STARTED_COPY.toursTag}
+          </Tag>
+        }
+        hint={GETTING_STARTED_COPY.toursLine}
+      >
+        <Toggle checked={on} onChange={setOn} aria-label={GETTING_STARTED_COPY.tours} data-testid="getting-started-tours-switch" />
+      </Row>
       {entries.map((entry) => (
         <Row key={entry.id} id={`getting-started.tour.${entry.id}`} label={TOUR_ROW_COPY[entry.id].label} hint={TOUR_ROW_COPY[entry.id].line}>
           <ActionButton testId={`getting-started-tour-${entry.id}`} onClick={() => startTourFromSettings(entry.id)}>
@@ -160,11 +179,31 @@ function ActionButton({
   )
 }
 
-function Row({ id, label, hint, children }: { id: string; label: string; hint: string; children: React.ReactNode }): React.JSX.Element {
+function Row({
+  id,
+  label,
+  tag,
+  hint,
+  children,
+}: {
+  id: string
+  label: string
+  /** A mark after the label ("Experimental"). */
+  tag?: React.ReactNode
+  hint: string
+  children: React.ReactNode
+}): React.JSX.Element {
   return (
     <div className="flex items-center justify-between py-2 border-b border-[var(--color-border)]" data-settings-id={id}>
       <div className="flex-1 min-w-0 mr-3">
-        <span className="type-row text-[var(--color-text-secondary)]">{label}</span>
+        {tag ? (
+          <span className="type-row text-[var(--color-text-secondary)] flex items-center gap-2">
+            {label}
+            {tag}
+          </span>
+        ) : (
+          <span className="type-row text-[var(--color-text-secondary)]">{label}</span>
+        )}
         <p className="type-hint text-[var(--color-text-muted)] mt-0.5" data-testid={`${id}-line`}>
           {hint}
         </p>
@@ -255,8 +294,8 @@ export function GettingStartedSection(): React.JSX.Element {
             {GETTING_STARTED_COPY.startAgain}
           </ActionButton>
         </Row>
+        <ToursPart />
       </div>
-      <ToursPart />
       {manages ? (
         <div data-settings-group="getting-started-kessel">
           <h3 className="type-section uppercase tracking-wider text-[var(--color-text-muted)] m-0 mb-1">{GETTING_STARTED_COPY.kesselHeading}</h3>

@@ -26,6 +26,8 @@ import type { Tour, TourContext } from './types'
 import type { TourClient } from './tour-client'
 import { parseFirstRunDoc, resetFirstRunForTests, useFirstRunStore, windowTour } from '@/stores/first-run'
 import { primaryScope } from '@/kessel/server-scope'
+import { setLocalFlag } from '@/lib/editor/local-flag'
+import { TOURS_SWITCH_KEY } from './switch'
 
 /** The window's first-run answer, carrying `tours` (the runner's one copy). */
 function seedTours(tours: unknown[] = []): void {
@@ -66,6 +68,7 @@ let client: ReturnType<typeof fakeClient>
 let zen = false
 
 beforeEach(() => {
+  setLocalFlag(TOURS_SWITCH_KEY, true)
   vi.useFakeTimers()
   client = fakeClient()
   zen = false

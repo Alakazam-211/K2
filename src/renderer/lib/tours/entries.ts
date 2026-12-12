@@ -19,6 +19,7 @@ import type { Tour, TourContext } from './types'
 import { TOUR_IDS, tourById, type TourId } from './registry'
 import { readTourContext } from './context'
 import { liveTourCount, shownSteps, useTourRunner, type LiveTourCount } from './runner'
+import { useToursOn } from './switch'
 import { tourPartway, useWindowTours, type TourProgress } from '@/stores/first-run'
 
 export type TourEntryState =
@@ -84,10 +85,11 @@ function anyCandidate(tours: readonly TourProgress[]): boolean {
 /** The tours to offer in this window, live: the status's `tours` as the
  *  store has them (`first_run_changed` refreshes it), counted against this
  *  window's context. Empty while the context is read, and when none is
- *  offered (then no context is read at all). */
+ *  offered or tours are off (then no context is read at all). */
 export function useTourEntries(): TourEntry[] {
   const tours = useWindowTours()
-  const wanted = anyCandidate(tours)
+  const on = useToursOn()
+  const wanted = on && anyCandidate(tours)
   // The live run's count, as one string so the selector stays stable.
   const liveKey = useTourRunner((s) => {
     const c = liveTourCount(s)

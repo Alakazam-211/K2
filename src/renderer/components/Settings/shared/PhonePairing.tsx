@@ -40,6 +40,7 @@ import { renderSVG } from 'uqr'
 import type { ServerScope } from '@/kessel/server-scope'
 import { onPairCodeChanged } from '@/stores/session-events'
 import { Button, Callout, Input } from '@/components/ui'
+import { TourBox } from '@/components/Tour/TourBox'
 import {
   SETTING_FIELD_WIDTH,
   SETTING_ROW_HINT,
@@ -567,7 +568,7 @@ function PairingCards({ p }: { p: Pairing }): React.JSX.Element {
     )
   } else {
     pairBody = (
-      <div className="divide-y divide-[var(--color-border)]" data-tour={p.pressOnly ? undefined : 'phone-pair'}>
+      <TourBox className="divide-y divide-[var(--color-border)]" data-tour={p.pressOnly ? undefined : 'phone-pair'}>
         {choices ? (
           <SettingRow
             label="Pairs as"
@@ -663,7 +664,7 @@ function PairingCards({ p }: { p: Pairing }): React.JSX.Element {
             {p.busy ? (p.asksHere ? 'Confirm on this computer…' : 'Making a code…') : 'Pair a phone'}
           </Button>
         </SettingRow>
-      </div>
+      </TourBox>
     )
   }
 

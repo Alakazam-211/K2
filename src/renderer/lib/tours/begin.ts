@@ -12,13 +12,16 @@
 // their rows' "Step N of M"; nothing there starts drawing.
 
 import { tourById } from './registry'
+import { toursOn } from './switch'
 import { readTourContext } from './context'
 import { startTour } from './runner'
 import { tourPartway, windowTour } from '@/stores/first-run'
 
-/** Start (or resume) tour `id` in this window. False when this app has no
- *  steps for it yet (its entry is hidden then, so this is a stale click). */
+/** Start (or resume) tour `id` in this window. False when tours are off
+ *  (`switch.ts`), and when this app has no steps for it yet (its entry is
+ *  hidden then, so this is a stale click). */
 export async function beginTour(id: string): Promise<boolean> {
+  if (!toursOn()) return false
   const tour = tourById(id)
   if (!tour) return false
   const ctx = await readTourContext()

@@ -64,6 +64,8 @@ vi.mock('@/lib/tours/begin', () => ({
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { resetFirstRunForTests } from '@/stores/first-run'
 import { useSettingsStore } from '@/stores/settings'
+import { readLocalFlag, setLocalFlag } from '@/lib/editor/local-flag'
+import { TOURS_SWITCH_KEY } from '@/lib/tours/switch'
 import { GETTING_STARTED_COPY, GETTING_STARTED_MANIFEST, GettingStartedSection, tourActionText } from './GettingStartedSection'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -90,6 +92,8 @@ function status(over: Record<string, unknown> = {}): Record<string, unknown> {
 }
 
 beforeEach(() => {
+  setLocalFlag(TOURS_SWITCH_KEY, true)
+  h.daemonCliPost.mockReset()
   resetFirstRunForTests()
   h.log.length = 0
   h.role = 'owner'
@@ -114,9 +118,8 @@ describe('Settings → Getting started → Tours', () => {
   ])('%s sees every tour offered, with Start, Resume or Take it again', async (role, resume) => {
     h.role = role
     render(<GettingStartedSection />)
-    await waitFor(() => expect(document.querySelector('[data-settings-group="getting-started-tours"]')).not.toBeNull())
+    await waitFor(() => expect(screen.queryByTestId('getting-started-tour-tour_app')).not.toBeNull())
     const group = document.querySelector('[data-settings-group="getting-started-tours"]')!
-    expect(group.querySelector('h3')?.textContent).toBe(GETTING_STARTED_COPY.toursHeading)
     expect([...group.querySelectorAll('[data-settings-id^="getting-started.tour."]')].map((el) => el.getAttribute('data-settings-id'))).toEqual([
       'getting-started.tour.tour_app',
       'getting-started.tour.tour_workspace',
@@ -145,14 +148,14 @@ describe('Settings → Getting started → Tours', () => {
     render(<GettingStartedSection />)
     await screen.findByTestId('getting-started-restart')
     await new Promise((r) => setTimeout(r, 0))
-    expect(document.querySelector('[data-settings-group="getting-started-tours"]')).toBeNull()
+    expect(document.querySelector('[data-settings-id^="getting-started.tour."]')).toBeNull()
     cleanup()
     resetFirstRunForTests()
     current = status({ tours: TOURS.map((t) => ({ ...t, available: false })) })
     render(<GettingStartedSection />)
     await screen.findByTestId('getting-started-restart')
     await new Promise((r) => setTimeout(r, 0))
-    expect(document.querySelector('[data-settings-group="getting-started-tours"]')).toBeNull()
+    expect(document.querySelector('[data-settings-id^="getting-started.tour."]')).toBeNull()
   })
 
   it('starting a tour closes Settings first, then begins it', async () => {
@@ -168,5 +171,87 @@ describe('Settings → Getting started → Tours', () => {
     expect(tourActionText({ kind: 'partway', n: 4, of: 9 })).toBe('Resume (Step 4 of 9)')
     expect(tourActionText({ kind: 'done' })).toBe('Take it again')
     expect(GETTING_STARTED_MANIFEST.find((e) => e.id === 'getting-started.tours')?.section).toBe('getting-started')
+  })
+})
+
+describe('the Guided tours switch', () => {
+  const row = (): HTMLElement => document.querySelector('[data-settings-id="getting-started.tours"]')!
+  const toggle = (): HTMLElement => screen.getByRole('switch', { name: 'Guided tours' })
+  const tourRows = (): number => document.querySelectorAll('[data-settings-id^="getting-started.tour."]').length
+
+  beforeEach(() => setLocalFlag(TOURS_SWITCH_KEY, false))
+
+  it('is off by default, tagged Experimental, with no tour under it', async () => {
+    render(<GettingStartedSection />)
+    await screen.findByText('1 step left')
+    expect(toggle().getAttribute('aria-checked')).toBe('false')
+    expect(row().querySelector('[data-experimental-tag]')?.textContent).toBe('Experimental')
+    expect(row().querySelector('[data-beta-tag]')).toBeNull()
+    expect(screen.getByTestId('getting-started.tours-line').textContent).toBe(
+      'Experimental. Short tours that show you around by doing. When this is on, you’ll find them in Get started and on this page.',
+    )
+    expect(tourRows()).toBe(0)
+  })
+
+  it('on: the tours follow it at once, kept on this computer; off: gone', async () => {
+    render(<GettingStartedSection />)
+    await screen.findByText('1 step left')
+    fireEvent.click(toggle())
+    await waitFor(() => expect(tourRows()).toBe(3))
+    expect(readLocalFlag(TOURS_SWITCH_KEY)).toBe(true)
+    expect(row().nextElementSibling?.getAttribute('data-settings-id')).toBe('getting-started.tour.tour_app')
+    fireEvent.click(toggle())
+    expect(tourRows()).toBe(0)
+    expect(readLocalFlag(TOURS_SWITCH_KEY)).toBe(false)
+    expect(h.daemonCliPost).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['owner', {}],
+    ['admin', { finished: true }],
+    ['member', { enabled: false, rows: [] }],
+    ['member', { tours: undefined }],
+    ['owner', { hidden: true, kesselSeat: { exists: true, workspaceId: 'w1', name: 'Lead' } }],
+  ])('right under Start setup again for %s %o', async (role, over) => {
+    h.role = role
+    current = status(over)
+    render(<GettingStartedSection />)
+    await waitFor(() => expect(h.daemonCliGet).toHaveBeenCalled())
+    await new Promise((r) => setTimeout(r, 0))
+    const setup = document.querySelector('[data-settings-id="getting-started.setup-list"]')!
+    expect(setup.nextElementSibling?.contains(row())).toBe(true)
+    expect(setup.nextElementSibling?.firstElementChild).toBe(row())
+  })
+
+  it('keeps its place before the first answer, and when the read fails', async () => {
+    h.daemonCliGet.mockImplementation(async () => {
+      throw new Error('unreachable')
+    })
+    render(<GettingStartedSection />)
+    expect(toggle()).toBeTruthy()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(document.querySelector('[data-settings-id="getting-started.setup-list"]')!.nextElementSibling?.contains(row())).toBe(true)
+  })
+
+  it.each([true, false])('Start setup again leaves it as it is (%s)', async (on) => {
+    setLocalFlag(TOURS_SWITCH_KEY, on)
+    // The server forgets the person's tour progress on a restart.
+    h.daemonCliPost.mockImplementation(async (route: string) => {
+      expect(route).toBe('first-run/restart')
+      current = status({ tours: TOURS.map((t) => ({ id: t.id, available: true, step: 0, finished: false })) })
+      return current
+    })
+    render(<GettingStartedSection />)
+    await screen.findByText('1 step left')
+    fireEvent.click(screen.getByTestId('getting-started-restart'))
+    await waitFor(() => expect(h.log).toEqual(['close settings']))
+    expect(readLocalFlag(TOURS_SWITCH_KEY)).toBe(on)
+    expect(toggle().getAttribute('aria-checked')).toBe(String(on))
+    expect(tourRows()).toBe(on ? 3 : 0)
+  })
+
+  it('search finds the switch, and no other entry about tours', () => {
+    const about = GETTING_STARTED_MANIFEST.filter((e) => /tour/i.test(`${e.id} ${e.label} ${e.description}`))
+    expect(about.map((e) => [e.id, e.label])).toEqual([['getting-started.tours', 'Guided tours']])
   })
 })

@@ -25,6 +25,8 @@ import { __resetTourRunnerForTests, __setTourDepsForTests, currentTourStep, next
 import { missingTourTargets } from './target-walk'
 import type { TourClient } from './tour-client'
 import type { TourContext } from './types'
+import { setLocalFlag } from '@/lib/editor/local-flag'
+import { TOURS_SWITCH_KEY } from './switch'
 import { PRODUCT_NAME, SERVER_AGENT_NAME } from '@/lib/brand'
 import { ACCOUNT_NAME, LEAD_AGENT_NAME } from '@/lib/brand-copy'
 
@@ -60,6 +62,7 @@ const stepId = (): string | null => currentTourStep()?.id ?? null
 const CTX = (role: TourContext['role']): TourContext => ({ role, web: false, multiHost: true, mail: false, orgChart: false, homeServerNav: true, oneServer: true, leadAdminAgent: false })
 
 beforeEach(() => {
+  setLocalFlag(TOURS_SWITCH_KEY, true)
   vi.useFakeTimers()
   calls.length = 0
   h.role = 'owner'

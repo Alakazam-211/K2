@@ -2350,3 +2350,54 @@ fn a_send_into_a_busy_screen_is_observed_as_busy() {
     idle.0.kill();
 }
 
+
+// ── msg-busy-drop: `success` is "handed to the PTY", not "the agent took it" ──
+
+/// A live `k2 msg` reports `success` once the text and Enter are handed to
+/// the session's writer ([`inject_framed_locked_observed`] returns
+/// `Delivered` after `LiveSession::write`, which queues and returns). It
+/// can't know what the program in the terminal does with them. A
+/// recipient that is mid-turn and throws away what was typed meanwhile
+/// (here: a program that flushes its tty input when its "turn" ends, as a
+/// TUI may when it redraws its prompt) loses the message, and the send
+/// still says delivered. This is the shape of the lost message that was
+/// `success=true` while its session was busy (m_… of 2026-12-11): only the
+/// recipient's busy state (0355, `typed_in_busy`) marks it.
+#[cfg(unix)]
+#[test]
+fn a_busy_recipient_that_drops_typed_input_still_reports_delivered() {
+    let live = spawn_program_live(
+        "sh",
+        &[
+            "-c",
+            "stty raw -echo && printf '\\033[20;1HWorking (esc to interrupt)\\r\\n' && sleep 3 \
+             && python3 -c 'import termios; termios.tcflush(0, termios.TCIFLUSH)' \
+             && printf 'k2-fixture-idle\\r\\n' && exec cat",
+        ],
+    );
+    let wait_for = |needle: &str| {
+        let deadline = std::time::Instant::now() + Duration::from_secs(15);
+        while !live.visible_text_rows().iter().any(|r| r.contains(needle)) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the fixture never showed {needle:?}:\n{}",
+                live.visible_text_rows().join("\n")
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    wait_for("esc to interrupt");
+    let (outcome, busy) = inject_and_submit_observed(&live, "[from sender · m_BUSYDROP01] the second message", false);
+    assert_eq!((outcome, busy), (InjectOutcome::Delivered, Some(true)), "K2 calls it delivered, into a busy session");
+    wait_for("k2-fixture-idle");
+    // What is typed after the turn reaches the program (it echoes it).
+    let (outcome, _) = inject_and_submit_observed(&live, "after the turn", false);
+    assert_eq!(outcome, InjectOutcome::Delivered);
+    wait_for("after the turn");
+    let screen = live.visible_text_rows().join("\n");
+    assert!(
+        !screen.contains("the second message"),
+        "the message typed in mid-turn never reached the program, yet the send was Delivered:\n{screen}"
+    );
+    live.0.kill();
+}

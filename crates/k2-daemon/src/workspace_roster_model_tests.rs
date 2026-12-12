@@ -59,8 +59,9 @@ fn main_row(project_id: &str) -> RosterRow {
     roster.rows.into_iter().find(|r| r.role == "main").expect("a live main row")
 }
 
-#[test]
-fn guard_roster_model_is_the_known_model_and_absent_otherwise() {
+/// Registering a live session starts its activity watch, so a runtime.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn guard_roster_model_is_the_known_model_and_absent_otherwise() {
     let _db = k2_core::db::scoped_for_test();
     let scratch = crate::test_support::Scratch::new();
     let pid = website(&scratch);

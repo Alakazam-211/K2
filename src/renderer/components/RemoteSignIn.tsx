@@ -363,7 +363,7 @@ export function RemoteSignIn({
             readOnly={usernameLocked}
             disabled={busy}
             onChange={(e) => setUsername(e.target.value)}
-            placeholder="e.g. rosita"
+            placeholder="Your username on this server"
             autoComplete="username"
             autoCapitalize="none"
             autoCorrect="off"

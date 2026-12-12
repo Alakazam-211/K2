@@ -202,6 +202,9 @@ fi
 NEEDS_A_TOOL=(
     "app_sdk_sew_real_kit.sh|usage: |Sew's released App kit as an argument, and the npm registry; by hand when the pinned kit changes"
     "node_admin_linux_container.sh|scratch output dir|a scratch folder as an argument, and podman as root on a throwaway box; by hand when the node's root executor changes"
+    "approve_verify.sh|set K2_APPROVE_BIN to a built k2-approve|a built k2-approve; tests/approve/run.sh builds one and runs this"
+    "board_file_blind_1.sh|k2: command not found|k2 on PATH: it is an agent's own script, and board_file_headless.sh runs it that way"
+    "docs_export_headless.sh|k2-export not built beside the daemon|a k2-export built with --features test-hostile; nothing runs it, so by hand when document export changes"
     "sign_app_engine.sh|minisign is required|the real minisign; by hand on a Mac that has it (both pass there) when the signing scripts change"
     "sign_k2_node.sh|minisign is required|the real minisign; by hand on a Mac that has it (both pass there) when the signing scripts change"
 )

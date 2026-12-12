@@ -153,7 +153,7 @@ check tunnel boot-status -h
 echo "== k2 connections help =="
 ref connections --help
 case "$REF" in
-    "k2 connections [list|add|remove]"*) ok "k2 connections --help is the connections help" ;;
+    "k2 connections [list|add|remove|unpair|block|unblock]"*) ok "k2 connections --help is the connections help" ;;
     *) bad "k2 connections --help is not the connections help"; printf '%s\n' "$REF" | sed 's/^/      | /' >&2 ;;
 esac
 check connections help

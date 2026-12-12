@@ -41,7 +41,6 @@
 4219 crates/k2-core/src/chat_history.rs
 4164 crates/k2-daemon/src/mail/supervisor.rs
 4206 crates/k2-core/src/workspace/skill_regen.rs
-4303 crates/k2-daemon/src/update_routes.rs
 4088 crates/k2-daemon/src/routes/http.rs
 4051 crates/k2-daemon/src/daemon_main.rs
 4012 crates/k2-core/src/app_settings.rs

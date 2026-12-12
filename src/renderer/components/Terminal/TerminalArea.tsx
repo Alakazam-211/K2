@@ -1,7 +1,7 @@
 import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react'
 import { useBackgroundTabLoad } from './backgroundTabs'
 import { TabBar } from '@/components/TabBar/TabBar'
-import { PaneLayout } from '@/components/PaneLayout/PaneLayout'
+import { TabBodies } from './TabBodies'
 import { PresetsBar } from '@/components/PresetsBar/PresetsBar'
 import { useRoom, useRoomTabs } from '@/components/Room/RoomContext'
 import type { Room } from '@/stores/room'
@@ -9,12 +9,12 @@ import type { Tab } from '@/stores/tabs'
 import { useRoomResolvedAgentCommand } from '@/hooks/useResolvedAgentCommand'
 import { useTerminalShortcuts } from '@/hooks/useTerminalShortcuts'
 import { KeyCombo } from '@/components/KeySymbol'
-import { TabVisibilityContext } from '@/contexts/TabVisibilityContext'
 import { applyColumnResize } from './columnResize'
 import { readColumnFlexes, writeColumnFlexes } from '@/lib/column-sizes'
 import { scopedKey } from '@/kessel/server-scope'
 import { beginBrowserMotion } from '@/lib/browser-overlay'
 import { SessionsInThreadController } from '@/components/SessionsPane/SessionsInThreadController'
+import { useSessionsBody } from '@/components/SessionsPane/useSessionsBody'
 
 interface TerminalAreaProps {
   cwd: string
@@ -183,7 +183,9 @@ function TabGroupColumn({
   const tabIds = useMemo(() => tabs.map((t) => t.id), [tabs])
   // The tab on screen mounts now; the rest after it has painted
   // (backgroundTabs.ts).
-  const isLoaded = useBackgroundTabLoad(tabIds, activeTabId, workspaceKey)
+  // Sessions in the Thread: the Chat tab may show another session's body.
+  const { bodyTabId, swappedTabId, swap } = useSessionsBody(room, groupIndex, cwd, tabs, activeTabId)
+  const isLoaded = useBackgroundTabLoad(tabIds, bodyTabId, workspaceKey)
   const dragState = useTabDragState()
 
   // Show drop highlight when dragging a tab from a different group
@@ -204,30 +206,8 @@ function TabGroupColumn({
       <TabBar cwd={cwd} groupIndex={groupIndex} />
       {groupIndex === 0 && <SessionsInThreadController cwd={cwd} />}
       <div className="relative flex-1 overflow-hidden" data-toast-host="workspace">
-        {/*
-          Retained-view model (see Zed/VS Code): every open tab's tree
-          stays mounted so scroll/cursor/focus state lives naturally on
-          the DOM across tab switches. Only the active tab is visible;
-          the rest are hidden via display:none, which preserves their
-          state without consuming paint cycles. After a workspace switch
-          the hidden ones load only once the tab on screen has painted
-          (useBackgroundTabLoad).
-        */}
-        {tabs.map((tab) => {
-          const isActiveTab = tab.id === activeTabId
-          return (
-            <TabVisibilityContext.Provider key={tab.id} value={isActiveTab}>
-              <div
-                data-tab-id={tab.id}
-                className="absolute inset-0"
-                style={{ display: isActiveTab ? 'block' : 'none' }}
-                aria-hidden={!isActiveTab}
-              >
-                {isLoaded(tab.id) ? <PaneLayout tabId={tab.id} /> : null}
-              </div>
-            </TabVisibilityContext.Provider>
-          )
-        })}
+        {/* Retained tab bodies: only the shown one is visible (TabBodies.tsx). */}
+        <TabBodies tabs={tabs} bodyTabId={bodyTabId} swappedTabId={swappedTabId} isLoaded={isLoaded} swap={swap} />
         {tabs.length === 0 && (groupIndex > 0 ? <EmptySplitColumnHint /> : <EmptyWorkspaceHints />)}
 
         {/* Drop highlight */}

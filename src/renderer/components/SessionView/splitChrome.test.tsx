@@ -88,7 +88,7 @@ const room = testRoom({
   projects: [{ id: 'p1', path: '/ws/one', completionSoundEnabled: 1, workspaces: [] } as never],
 })
 
-const EVERY_FLOAT: ThreadFloatId[] = ['view', 'drawers', 'bell', 'search', 'identity', 'token', 'history', 'refresh']
+const EVERY_FLOAT: ThreadFloatId[] = ['view', 'drawers', 'bell', 'search', 'identity', 'token', 'history', 'refresh', 'back', 'sessions']
 const SIDES: SplitPaneView[] = ['terminal', 'thread', 'chatter']
 const ORDERS: Array<[SplitPaneView, SplitPaneView]> = SIDES.flatMap((l) => SIDES.map((r) => [l, r] as [SplitPaneView, SplitPaneView]))
 
@@ -103,7 +103,7 @@ afterEach(() => {
 
 describe('what each header draws', () => {
   it("split view's bar: the view menu, picture and name, Token, session and restart; no search or bell", () => {
-    expect([...SPLIT_BAR_CONTROLS].sort()).toEqual(['history', 'identity', 'refresh', 'token', 'view'])
+    expect([...SPLIT_BAR_CONTROLS].sort()).toEqual(['back', 'history', 'identity', 'refresh', 'sessions', 'token', 'view'])
     expect(sessionHeaderShows('search', 'split')).toBe(false)
     expect(sessionHeaderShows('bell', 'split')).toBe(false)
     // The drawers' selector stays in Thread view: split view picks its sides.
@@ -132,9 +132,9 @@ describe('what each header draws', () => {
 
   it('Thread view shows every object; Chatter view its own list; Terminal view its bar', () => {
     for (const id of EVERY_FLOAT) expect(threadFloatShown(id, 'thread'), id).toBe(true)
-    expect([...CHATTER_VIEW_FLOATS].sort()).toEqual(['history', 'identity', 'refresh', 'search', 'token', 'view'])
+    expect([...CHATTER_VIEW_FLOATS].sort()).toEqual(['back', 'history', 'identity', 'refresh', 'search', 'sessions', 'token', 'view'])
     expect(EVERY_FLOAT.filter((id) => sessionHeaderShows(id, 'chatter')).sort()).toEqual([...CHATTER_VIEW_FLOATS].sort())
-    expect([...BAR_CONTROLS].sort()).toEqual(['history', 'refresh', 'token', 'view'])
+    expect([...BAR_CONTROLS].sort()).toEqual(['back', 'history', 'refresh', 'sessions', 'token', 'view'])
     expect(EVERY_FLOAT.filter((id) => sessionHeaderShows(id, 'terminal')).sort()).toEqual([...BAR_CONTROLS].sort())
   })
 

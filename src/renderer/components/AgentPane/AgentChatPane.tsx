@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
+import { SessionsHeaderSlot } from '@/components/SessionsPane/SessionsHeaderSlot'
 import { useDismissOnOutside } from '@/hooks/useDismissOnOutside'
 import { floatMaterial, MENU_LIST, MENU_ROW } from '@/components/ui/float-material'
 import { ProgressiveHeaderBlur } from '@/components/ui'
@@ -663,6 +664,7 @@ function ChatHeader({
         </svg>
       </button>
       ) : null}
+      {shows('sessions') ? <SessionsHeaderSlot floating={floating} /> : null}
       </div>
     </div>
     {(moving || moveNote) && (

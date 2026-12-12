@@ -41,6 +41,8 @@ import { roomProjectForCwd } from '@/stores/room'
 import type { ServerScope } from '@/kessel/server-scope'
 import ModeToggle, { ModeToggleSessionContext, type ModeToggleSession } from '@/components/Presence/ModeToggle'
 import { useTip } from '@/lib/tip'
+import { BackToPrimary } from '@/components/SessionsPane/BackToPrimary'
+import { SessionsHeaderSlot } from '@/components/SessionsPane/SessionsHeaderSlot'
 
 interface AgentSessionChromeProps {
   /** Sidecar handle (`sales/reviewer`) or pinned workspace handle. */
@@ -263,7 +265,7 @@ function Remount({ children }: { children: ReactNode }): JSX.Element {
 
 /** The controls Terminal view's bar draws. Thread view's objects that have
  *  no bar form (the terminal toggle, the bell, search) are not among them. */
-export const BAR_CONTROLS: ReadonlySet<ThreadFloatId> = new Set<ThreadFloatId>(['view', 'token', 'history', 'refresh'])
+export const BAR_CONTROLS: ReadonlySet<ThreadFloatId> = new Set<ThreadFloatId>(['view', 'token', 'history', 'refresh', 'back', 'sessions'])
 
 /** The eye/pencil (`ModeToggle`) sits on Terminal view's bar only: where a
  *  terminal is shown. Not Thread view's floats (its slide-out terminal has
@@ -285,6 +287,8 @@ export const SPLIT_BAR_CONTROLS: ReadonlySet<ThreadFloatId> = new Set<ThreadFloa
   'token',
   'history',
   'refresh',
+  'back',
+  'sessions',
 ])
 
 /** Where a session header floats: Thread view or Chatter view; null is a
@@ -428,6 +432,7 @@ export function SidecarSessionHeader({
         ) : null}
         {floating && shows('bell') ? bell : null}
         {floating && shows('search') ? <ThreadFloatSearch /> : null}
+        {splitBar && shows('back') ? <BackToPrimary floating={false} /> : null}
         </div>
         {floating ? (
           <div className={THREAD_FLOAT_CENTRE_CLASS}>
@@ -455,6 +460,7 @@ export function SidecarSessionHeader({
           }
           data-split-bar-group={splitBar ? 'right' : undefined}
         >
+        {!splitBar && shows('back') ? <BackToPrimary floating={floating} /> : null}
         {barShowsModeToggle(viewTab, sessionFloatsPlace(viewTab)) ? <ModeToggle /> : null}
         {splitBarModeToggle(viewTab, splitLeft, splitRight) ? <ModeToggle /> : null}
         {shows('token') ? tokenPicker : null}
@@ -488,6 +494,7 @@ export function SidecarSessionHeader({
             </svg>
           </button>
         ) : null}
+        {shows('sessions') ? <SessionsHeaderSlot floating={floating} /> : null}
         </div>
     </div>
   )

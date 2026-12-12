@@ -196,3 +196,24 @@ export function installHiddenTabRedirect(
   })
   return { check, dispose: unsub }
 }
+
+/** The Chat tab's body. With a session chosen ("viewing") and the Chat tab
+ *  active, the column shows that session's own retained tab body (already
+ *  mounted, with its terminal, Thread and scroll) while the strip keeps
+ *  Chat lit: nothing remounts and no second terminal attaches. A choice
+ *  with no hidden tab (the session ended, or it was popped out to its own
+ *  tab) shows Primary. Any other active tab shows itself. */
+export function sessionsBodyOf(opts: {
+  tabs: readonly Tab[]
+  activeTabId: string | null
+  hidden: HiddenSessions
+  viewing: string | null
+}): { bodyTabId: string | null; swappedTabId: string | null } {
+  const { tabs, activeTabId, hidden, viewing } = opts
+  const plain = { bodyTabId: activeTabId, swappedTabId: null }
+  if (!viewing || hidden === NO_HIDDEN || !activeTabId || activeTabId !== chatTabIdOf(tabs)) return plain
+  for (const t of tabs) {
+    if (sessionOfHiddenTab(t, hidden)?.agentName === viewing) return { bodyTabId: t.id, swappedTabId: t.id }
+  }
+  return plain
+}

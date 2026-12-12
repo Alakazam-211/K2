@@ -57,6 +57,10 @@ export type ThreadFloatId =
   | 'token'
   | 'history'
   | 'refresh'
+  /** Sessions in the Thread: "Back to Primary" (a sidecar shown in the Chat
+   *  tab) and the Sessions button (the pane minimized or out of room). */
+  | 'back'
+  | 'sessions'
 
 /** The only objects split view's Thread column shows (the
  *  agent name and image stay in the thread as they were, and so do
@@ -81,6 +85,8 @@ export const CHATTER_VIEW_FLOATS: ReadonlySet<ThreadFloatId> = new Set<ThreadFlo
   'token',
   'history',
   'refresh',
+  'back',
+  'sessions',
 ])
 
 /** An agent tile on the Projects page, in Thread view (prd-projects-threads-v1

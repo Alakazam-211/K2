@@ -6,6 +6,8 @@
 // ancestor can cut them off: the focus-group dropdown (Agents sidebar, Zen's
 // Agents view) and the Home picker (Home sidebar).
 
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { join, relative } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 
@@ -401,23 +403,63 @@ describe('a popover on the popover layer', () => {
 })
 
 describe('guard: a menu goes with its trigger', () => {
-  function Menu({ onClose }: { onClose: () => void }): React.JSX.Element {
+  function Menu({ onClose, style }: { onClose: () => void; style?: React.CSSProperties }): React.JSX.Element {
     const menu = useAnchoredMenu<HTMLButtonElement>({ open: true, onClose })
     return (
       <>
-        <button ref={menu.anchorRef}>Open</button>
+        <button ref={menu.anchorRef} style={style}>Open</button>
         {menu.portal(<div ref={menu.menuRef} style={menu.style} data-went="">Rename</div>)}
       </>
     )
+  }
+  /** What the engine answers: without options only `display: none` counts. */
+  function engineSays(el: HTMLElement, state: { display?: boolean; hiddenByLook?: boolean }): void {
+    el.checkVisibility = (o) => state.display !== false && !(state.hiddenByLook && (o?.visibilityProperty || o?.opacityProperty || o?.checkOpacity || o?.checkVisibilityCSS))
   }
 
   it('guard: it closes when its trigger is no longer drawn (another tab, Settings over the page)', () => {
     const onClose = vi.fn()
     const { getByRole } = render(<Menu onClose={onClose} />)
+    engineSays(getByRole('button'), {})
     relayout()
     expect(onClose).not.toHaveBeenCalled()
-    getByRole('button').checkVisibility = () => false
+    engineSays(getByRole('button'), { display: false })
     relayout()
     expect(onClose).toHaveBeenCalled()
+  })
+
+  it('guard: a “…” button that shows only on its row’s hover keeps its menu when the pointer leaves the row for it', () => {
+    const onClose = vi.fn()
+    const { getByRole } = render(<Menu onClose={onClose} />)
+    engineSays(getByRole('button'), { hiddenByLook: true })
+    relayout()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('guard: a trigger wrapper with no box of its own (display: contents) doesn’t close it', () => {
+    const onClose = vi.fn()
+    const { getByRole } = render(<Menu onClose={onClose} style={{ display: 'contents' }} />)
+    engineSays(getByRole('button'), { display: false })
+    relayout()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  // Every file that opens an anchored menu, its own or through OverflowMenu or
+  // the bar's menu: no trigger may come and go with `display` on hover.
+  it('guard: no file with a menu shows or hides anything by display on hover', () => {
+    const root = join(__dirname, '..')
+    const files: string[] = []
+    const walk = (dir: string): void => {
+      for (const name of readdirSync(dir)) {
+        const p = join(dir, name)
+        if (statSync(p).isDirectory()) walk(p)
+        else if (/\.tsx$/.test(name) && !/\.test\.tsx$/.test(name)) files.push(p)
+      }
+    }
+    walk(root)
+    const withMenu = files.map((p) => [p, readFileSync(p, 'utf8')] as const).filter(([, src]) => /\buseAnchoredMenu[<(]|<OverflowMenu\b|bar-menu'/.test(src))
+    expect(withMenu.length).toBeGreaterThan(40)
+    const byDisplay = /\b(group|peer)?-?(hover|focus-within|focus-visible|focus)(\/[\w-]+)?:(hidden|block|flex|grid|contents|inline(-flex|-block|-grid)?)(?![\w-])/
+    expect(withMenu.filter(([, src]) => byDisplay.test(src)).map(([p]) => relative(root, p))).toEqual([])
   })
 })

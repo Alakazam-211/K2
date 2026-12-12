@@ -55,6 +55,17 @@ function tabbables(root: ParentNode): HTMLElement[] {
   return [...root.querySelectorAll<HTMLElement>(TABBABLE)].filter((el) => el.tabIndex >= 0 && !el.closest('[inert]'))
 }
 
+/** A trigger that is no longer drawn (another tab, Settings over the page):
+ *  its menu would stay on top of whatever is there now. Only `display: none`
+ *  counts, its own or around it: a "…" button that shows on its row's hover
+ *  by opacity or visibility keeps its menu when the pointer moves into it.
+ *  Never reveal a trigger with `display` (`hidden group-hover:flex`): the menu
+ *  would close under the pointer. A `display: contents` wrapper has no box of
+ *  its own, so the engine can't say: it counts as drawn. */
+function notDrawn(trigger: HTMLElement): boolean {
+  return typeof trigger.checkVisibility === 'function' && !trigger.checkVisibility() && getComputedStyle(trigger).display !== 'contents'
+}
+
 export interface AnchoredMenuBox {
   placement: 'down' | 'up'
   top?: number
@@ -160,9 +171,7 @@ export function useAnchoredMenu<A extends HTMLElement = HTMLElement>({
   const place = useCallback(() => {
     const anchor = anchorRef.current
     if (!anchor) return
-    // Its trigger is no longer drawn (another tab, Settings over the page):
-    // the menu would stay on top of whatever is there now.
-    if (typeof anchor.checkVisibility === 'function' && !anchor.checkVisibility()) return onCloseRef.current()
+    if (notDrawn(anchor)) return onCloseRef.current()
     // Measured rects and innerWidth/innerHeight are window px; the menu's
     // fixed top/left are CSS px, which the app zoom scales. Place in CSS px.
     const rect = clientRectToCss(anchor.getBoundingClientRect())

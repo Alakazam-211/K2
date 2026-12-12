@@ -183,8 +183,11 @@ describe('continuous corners only where the engine draws them', () => {
     expect(root?.body).toMatch(/--corner-comp:\s*var\(--corner-comp-squircle\)/)
     expect(root?.body).not.toMatch(/--radius-/)
     // No other source sets a corner-shape or reads a corner token.
-    for (const { path, text } of renderCssSources()) {
+    for (const { path, text: source } of renderCssSources()) {
       if (path === SQUIRCLE_FILE) continue
+      // The squircle gate asks CSS.supports about corner-shape; that string is a
+      // condition, not a declaration, and is the only one allowed.
+      const text = path === 'src/renderer/lib/squircle-mode.ts' ? source.replace("'corner-shape: superellipse(2)'", "''") : source
       expect([path, /corner-shape\s*:/.test(text)]).toEqual([path, false])
       expect([path, /var\(--corner-[a-z-]+\)/.test(text)]).toEqual([path, false])
     }

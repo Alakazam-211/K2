@@ -6,13 +6,14 @@
 
 import type { JSX } from 'react'
 import { Button } from '@/components/ui/Button'
-import { LEAD_EMPTY_EXAMPLES, LEAD_EMPTY_HELLO, LEAD_EMPTY_WHAT, fillThreadCompose, type ThreadLead } from './threadReason'
+import { LEAD_EMPTY_EXAMPLES, LEAD_EMPTY_HELLO, fillThreadCompose, leadEmptyWhat, type ThreadLead } from './threadReason'
 
-export function LeadEmptyIntro({ lead }: { lead: ThreadLead }): JSX.Element {
+/** `name`: the agent's name in this view (it may have been renamed). */
+export function LeadEmptyIntro({ lead, name }: { lead: ThreadLead; name?: string }): JSX.Element {
   return (
     <div data-testid="lead-empty-intro" className="pointer-events-auto mt-3 flex max-w-[44ch] flex-col items-center gap-2 text-center">
       <p data-testid="lead-empty-what" className="text-[var(--color-text-secondary)]">
-        {LEAD_EMPTY_WHAT}
+        {leadEmptyWhat(name ?? '')}
       </p>
       {lead.helloPending ? (
         <p data-testid="lead-empty-hello" className="text-[var(--color-text-muted)]">

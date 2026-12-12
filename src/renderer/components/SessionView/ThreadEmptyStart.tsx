@@ -102,7 +102,7 @@ export const ThreadEmptyStart = forwardRef<
           {server}
         </span>
       ) : null}
-      {lead ? <LeadEmptyIntro lead={lead} /> : null}
+      {lead ? <LeadEmptyIntro lead={lead} name={name} /> : null}
     </div>
   )
 })

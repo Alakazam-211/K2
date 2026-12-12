@@ -856,7 +856,7 @@ export const ThreadOverlayPane = memo(function ThreadOverlayPane({
                 <Spinner />
                 <span>{THREAD_LOADING}</span>
               </div>
-              {leadNow ? <LeadEmptyIntro lead={leadNow} /> : null}
+              {leadNow ? <LeadEmptyIntro lead={leadNow} name={agentName} /> : null}
             </div>
           </div>
         )}
@@ -871,7 +871,7 @@ export const ThreadOverlayPane = memo(function ThreadOverlayPane({
             style={{ color: 'var(--zen-text-muted)' }}
           >
             <div className="max-w-[40ch]">{zenEmptyThreadText(agentName?.trim() || 'the agent')}</div>
-            {leadNow ? <LeadEmptyIntro lead={leadNow} /> : null}
+            {leadNow ? <LeadEmptyIntro lead={leadNow} name={agentName} /> : null}
           </div>
         )}
         <ThreadAttachmentSourceProvider value={attachmentSource}>

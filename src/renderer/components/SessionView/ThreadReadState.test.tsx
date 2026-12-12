@@ -10,7 +10,7 @@ import {
   COMPOSE_FILL_EVENT,
   LEAD_EMPTY_EXAMPLES,
   LEAD_EMPTY_HELLO,
-  LEAD_EMPTY_WHAT,
+  leadEmptyWhat,
   THREAD_LOADING,
   THREAD_LOADING_DELAY_MS,
   THREAD_READ_FAILED,
@@ -183,7 +183,7 @@ describe('the lead agent’s empty conversation', () => {
   it('says what the lead agent does, that its hello is on the way, and offers three messages to try', () => {
     threadHook.lead = { helloPending: true }
     render()
-    expect(screen.getByTestId('lead-empty-what').textContent).toBe(LEAD_EMPTY_WHAT)
+    expect(screen.getByTestId('lead-empty-what').textContent).toBe(leadEmptyWhat('Kessel'))
     expect(screen.getByTestId('lead-empty-hello').textContent).toBe(LEAD_EMPTY_HELLO)
     const tries = screen.getAllByTestId('lead-empty-example')
     expect(tries.map((b) => b.textContent)).toEqual([...LEAD_EMPTY_EXAMPLES])
@@ -191,6 +191,13 @@ describe('the lead agent’s empty conversation', () => {
     fireEvent.click(tries[1])
     expect(filled).toEqual([LEAD_EMPTY_EXAMPLES[1]])
     expect(threadHook.post).not.toHaveBeenCalled()
+  })
+
+  it('says the name the lead agent has now, not the template’s', () => {
+    threadHook.lead = { helloPending: false }
+    renderInRoom(room, <ThreadOverlayColumn addr="kessel" conversationId="c" active agentName="Atlas" composeBar={<FillProbe />} />)
+    expect(screen.getByTestId('lead-empty-what').textContent).toBe(leadEmptyWhat('Atlas'))
+    expect(screen.getByTestId('lead-empty-what').textContent?.startsWith('Atlas ')).toBe(true)
   })
 
   it('the hello line shows only while the hello is really pending', () => {

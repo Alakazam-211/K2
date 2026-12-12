@@ -160,7 +160,7 @@ check_needs = (
 steps = {
     "k2_k5_cli_verify_signed": ('"$bin" --version',),
     "k2_k5_cli_verify_shipped": ("spctl --assess",),
-    "k2_k5_cli_verify_tarball": ('tar -xzf "$tgz" -C "$dir" "$K2_MAC_APP_NAME"', CHECK + ' "$dir/$K2_MAC_APP_NAME"'),
+    "k2_k5_cli_verify_tarball": ('tar -xzf "$tgz" -C "$dir" "$want" "$dexe"', CHECK + ' "$dir/$K2_MAC_APP_NAME"'),
 }
 def no_identifier(name, lines):
     for n, t in lines:

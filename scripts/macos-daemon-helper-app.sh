@@ -615,6 +615,90 @@ k2_standalone_macos_daemon_kill() {
     K2_STANDALONE_PID=""
 }
 
+# ── Scan memoization (R3f) ─────────────────────────────────────────────
+# Step 4 / Step 7.2 call six *_verify_shipped* helpers back-to-back on the
+# same stapled .app, and Step 5 / Step 7.2 call six *_verify_tarball* helpers
+# back-to-back on the same update .tar.gz. Memoize the passing `spctl
+# --assess` verdict and the `tar -tvzf` listing per (canonical path + stat
+# fingerprint + binary path/stat) so each runs once per arch instead of 6x.
+# Failures are never cached; any change on disk or stub swap invalidates the
+# key; K2_NO_SCAN_CACHE=1 disables caching.
+_K2_SPCTL_CACHE_KEY=""
+_K2_TAR_LIST_CACHE_KEY=""
+_K2_TAR_LISTING=""
+
+_k2_stat_fp() {
+    local p="$1"
+    [ -e "$p" ] || { printf 'missing'; return 0; }
+    stat -f '%d:%i:%z:%Fm' "$p" 2>/dev/null \
+        || stat -c '%d:%i:%s:%y' "$p" 2>/dev/null \
+        || printf 'unknown'
+}
+
+_k2_spctl_key() {
+    local app="$1" canon bin fp_app fp_macos fp_plist fp_cr1 fp_cr2 fp_bin
+    canon="$(cd "$app" 2>/dev/null && pwd -P)" || return 1
+    bin="$(command -v spctl 2>/dev/null || true)"
+    fp_app="$(_k2_stat_fp "$canon")"
+    fp_macos="$(_k2_stat_fp "$canon/Contents/MacOS")"
+    fp_plist="$(_k2_stat_fp "$canon/Contents/Info.plist")"
+    fp_cr1="$(_k2_stat_fp "$canon/Contents/_CodeSignature/CodeResources")"
+    fp_cr2="$(_k2_stat_fp "$canon/Contents/CodeResources")"
+    fp_bin="$(_k2_stat_fp "$bin")"
+    case "$fp_app|$fp_macos|$fp_plist|$fp_cr1|$fp_cr2|$fp_bin" in *unknown*) return 1 ;; esac
+    printf '%s|%s|%s|%s|%s|%s|%s|%s' "$canon" "$fp_app" "$fp_macos" "$fp_plist" "$fp_cr1" "$fp_cr2" "$bin" "$fp_bin"
+}
+
+_k2_spctl_cached_ok() {
+    [ "${K2_NO_SCAN_CACHE:-0}" = "1" ] && return 1
+    local key
+    key="$(_k2_spctl_key "$1")" || return 1
+    [ -n "$_K2_SPCTL_CACHE_KEY" ] && [ "$_K2_SPCTL_CACHE_KEY" = "$key" ]
+}
+
+_k2_spctl_cache_mark() {
+    [ "${K2_NO_SCAN_CACHE:-0}" = "1" ] && return 0
+    local key
+    key="$(_k2_spctl_key "$1")" || return 0
+    _K2_SPCTL_CACHE_KEY="$key"
+}
+
+_k2_spctl_assess_cached() {
+    local app="$1" what="$2"
+    if _k2_spctl_cached_ok "$app"; then
+        return 0
+    fi
+    spctl --assess --type execute "$app" \
+        || { echo "FATAL: Gatekeeper rejects the notarized app (${what})" >&2; return 1; }
+    _k2_spctl_cache_mark "$app"
+}
+
+# Populates _K2_TAR_LISTING in the caller's shell (do not call inside $(...)).
+_k2_tar_list_cached() {
+    local tgz="$1" dir base canon bin fp_tgz fp_bin key="" listing
+    dir="$(dirname "$tgz")"
+    base="$(basename "$tgz")"
+    if canon="$(cd "$dir" 2>/dev/null && printf '%s/%s' "$(pwd -P)" "$base")"; then
+        bin="$(command -v tar 2>/dev/null || true)"
+        fp_tgz="$(_k2_stat_fp "$canon")"
+        fp_bin="$(_k2_stat_fp "$bin")"
+        case "$fp_tgz|$fp_bin" in
+            *unknown*) key="" ;;
+            *) key="$canon|$fp_tgz|$bin|$fp_bin" ;;
+        esac
+    fi
+    if [ "${K2_NO_SCAN_CACHE:-0}" != "1" ] && [ -n "$key" ] && [ "$_K2_TAR_LIST_CACHE_KEY" = "$key" ]; then
+        return 0
+    fi
+    listing="$(tar -tvzf "$tgz")" || return 1
+    _K2_TAR_LISTING="$listing"
+    if [ "${K2_NO_SCAN_CACHE:-0}" != "1" ] && [ -n "$key" ]; then
+        _K2_TAR_LIST_CACHE_KEY="$key"
+    else
+        _K2_TAR_LIST_CACHE_KEY=""
+    fi
+}
+
 # k2_daemon_helper_verify_shipped_ptyd APP
 # k2-ptyd (prd-k2-ptyd-v1 P2): after notarization + staple, the app users
 # install still carries the nested k2-ptyd intact — same identifier, a
@@ -631,8 +715,7 @@ k2_daemon_helper_verify_shipped_ptyd() {
         || { echo "FATAL: codesign -dv $ptyd failed: $pinfo" >&2; return 1; }
     grep -q "^Identifier=${K2_PTYD_IDENTIFIER}\$" <<<"$pinfo" \
         || { echo "FATAL: k2-ptyd in the notarized app is not ${K2_PTYD_IDENTIFIER}" >&2; return 1; }
-    spctl --assess --type execute "$app" \
-        || { echo "FATAL: Gatekeeper rejects the notarized app (with its k2-ptyd)" >&2; return 1; }
+    _k2_spctl_assess_cached "$app" "with its k2-ptyd" || return 1
     echo "  ✓ Notarized app ships a signed k2-ptyd (Gatekeeper accepts it)."
 }
 
@@ -650,8 +733,7 @@ k2_daemon_helper_verify_shipped_export() {
         || { echo "FATAL: codesign -dv $exp failed: $einfo" >&2; return 1; }
     grep -q "^Identifier=${K2_EXPORT_IDENTIFIER}\$" <<<"$einfo" \
         || { echo "FATAL: k2-export in the notarized app is not ${K2_EXPORT_IDENTIFIER}" >&2; return 1; }
-    spctl --assess --type execute "$app" \
-        || { echo "FATAL: Gatekeeper rejects the notarized app (with its k2-export)" >&2; return 1; }
+    _k2_spctl_assess_cached "$app" "with its k2-export" || return 1
     echo "  ✓ Notarized app ships a signed k2-export (Gatekeeper accepts it)."
 }
 
@@ -669,8 +751,7 @@ k2_daemon_helper_verify_shipped_deckrender() {
         || { echo "FATAL: codesign -dv $dr failed: $dinfo" >&2; return 1; }
     grep -q "^Identifier=${K2_DECKRENDER_IDENTIFIER}\$" <<<"$dinfo" \
         || { echo "FATAL: k2-deckrender in the notarized app is not ${K2_DECKRENDER_IDENTIFIER}" >&2; return 1; }
-    spctl --assess --type execute "$app" \
-        || { echo "FATAL: Gatekeeper rejects the notarized app (with its k2-deckrender)" >&2; return 1; }
+    _k2_spctl_assess_cached "$app" "with its k2-deckrender" || return 1
     echo "  ✓ Notarized app ships a signed k2-deckrender (Gatekeeper accepts it)."
 }
 
@@ -688,19 +769,18 @@ k2_daemon_helper_verify_shipped_scenerender() {
         || { echo "FATAL: codesign -dv $sr failed: $sinfo" >&2; return 1; }
     grep -q "^Identifier=${K2_SCENERENDER_IDENTIFIER}\$" <<<"$sinfo" \
         || { echo "FATAL: k2-scenerender in the notarized app is not ${K2_SCENERENDER_IDENTIFIER}" >&2; return 1; }
-    spctl --assess --type execute "$app" \
-        || { echo "FATAL: Gatekeeper rejects the notarized app (with its k2-scenerender)" >&2; return 1; }
+    _k2_spctl_assess_cached "$app" "with its k2-scenerender" || return 1
     echo "  ✓ Notarized app ships a signed k2-scenerender (Gatekeeper accepts it)."
 }
 
 # k2_daemon_helper_verify_tarball_scenerender TARBALL
 # The update bundle holds the nested k2-scenerender beside the daemon, executable.
 k2_daemon_helper_verify_tarball_scenerender() {
-    local tgz="$1" want listing
+    local tgz="$1" want
     want="${K2_MAC_APP_NAME}/Contents/Helpers/${K2_DAEMON_HELPER_APP}/Contents/MacOS/${K2_DAEMON_HELPER_SCENERENDER}"
-    listing="$(tar -tvzf "$tgz")" \
+    _k2_tar_list_cached "$tgz" \
         || { echo "FATAL: cannot list $tgz" >&2; return 1; }
-    grep -F -- "$want" <<<"$listing" | grep -q '^-rwx' \
+    grep -F -- "$want" <<<"$_K2_TAR_LISTING" | grep -q '^-rwx' \
         || { echo "FATAL: $tgz has no executable $want" >&2; return 1; }
     echo "  ✓ Update bundle carries ${want}."
 }
@@ -708,11 +788,11 @@ k2_daemon_helper_verify_tarball_scenerender() {
 # k2_daemon_helper_verify_tarball_deckrender TARBALL
 # The update bundle holds the nested k2-deckrender beside the daemon, executable.
 k2_daemon_helper_verify_tarball_deckrender() {
-    local tgz="$1" want listing
+    local tgz="$1" want
     want="${K2_MAC_APP_NAME}/Contents/Helpers/${K2_DAEMON_HELPER_APP}/Contents/MacOS/${K2_DAEMON_HELPER_DECKRENDER}"
-    listing="$(tar -tvzf "$tgz")" \
+    _k2_tar_list_cached "$tgz" \
         || { echo "FATAL: cannot list $tgz" >&2; return 1; }
-    grep -F -- "$want" <<<"$listing" | grep -q '^-rwx' \
+    grep -F -- "$want" <<<"$_K2_TAR_LISTING" | grep -q '^-rwx' \
         || { echo "FATAL: $tgz has no executable $want" >&2; return 1; }
     echo "  ✓ Update bundle carries ${want}."
 }
@@ -720,11 +800,11 @@ k2_daemon_helper_verify_tarball_deckrender() {
 # k2_daemon_helper_verify_tarball_export TARBALL
 # The update bundle holds the nested k2-export beside the daemon, executable.
 k2_daemon_helper_verify_tarball_export() {
-    local tgz="$1" want listing
+    local tgz="$1" want
     want="${K2_MAC_APP_NAME}/Contents/Helpers/${K2_DAEMON_HELPER_APP}/Contents/MacOS/${K2_DAEMON_HELPER_EXPORT}"
-    listing="$(tar -tvzf "$tgz")" \
+    _k2_tar_list_cached "$tgz" \
         || { echo "FATAL: cannot list $tgz" >&2; return 1; }
-    grep -F -- "$want" <<<"$listing" | grep -q '^-rwx' \
+    grep -F -- "$want" <<<"$_K2_TAR_LISTING" | grep -q '^-rwx' \
         || { echo "FATAL: $tgz has no executable $want" >&2; return 1; }
     echo "  ✓ Update bundle carries ${want}."
 }
@@ -733,11 +813,11 @@ k2_daemon_helper_verify_tarball_export() {
 # The update bundle (K2.app.tar.gz, what the desktop updater installs) holds
 # the nested k2-ptyd at the path the daemon looks for, executable.
 k2_daemon_helper_verify_tarball_ptyd() {
-    local tgz="$1" want listing
+    local tgz="$1" want
     want="${K2_MAC_APP_NAME}/Contents/Helpers/${K2_DAEMON_HELPER_APP}/Contents/MacOS/${K2_DAEMON_HELPER_PTYD}"
-    listing="$(tar -tvzf "$tgz")" \
+    _k2_tar_list_cached "$tgz" \
         || { echo "FATAL: cannot list $tgz" >&2; return 1; }
-    grep -F -- "$want" <<<"$listing" | grep -q '^-rwx' \
+    grep -F -- "$want" <<<"$_K2_TAR_LISTING" | grep -q '^-rwx' \
         || { echo "FATAL: $tgz has no executable $want" >&2; return 1; }
     echo "  ✓ Update bundle carries ${want}."
 }
@@ -999,24 +1079,28 @@ k2_k5_cli_verify_signed() {
 k2_k5_cli_verify_shipped() {
     local app="$1"
     k2_k5_cli_check_signature "$app" " in the notarized app" || return 1
+    if ! _k2_spctl_cached_ok "$app"; then
     spctl --assess --type execute "$app" \
         || { echo "FATAL: Gatekeeper rejects the notarized app (with its k5-cli)" >&2; return 1; }
+        _k2_spctl_cache_mark "$app"
+    fi
     echo "  ✓ Notarized app ships a signed k5-cli (Gatekeeper accepts it)."
 }
 
 # k2_k5_cli_verify_tarball TARBALL: the update bundle holds k5-cli,
-# executable, where cli_install looks for it, and the app unpacked from
-# it (in a temporary folder, removed after) passes the signature check.
+# executable, where cli_install looks for it, and the unpacked k5-cli +
+# daemon (in a temporary folder, removed after) pass the signature check.
 k2_k5_cli_verify_tarball() {
-    local tgz="$1" want listing dir rc=0
+    local tgz="$1" want dexe dir rc=0
     want="${K2_MAC_APP_NAME}/Contents/MacOS/${K2_K5_CLI_EXE}"
-    listing="$(tar -tvzf "$tgz")" \
+    dexe="${K2_MAC_APP_NAME}/Contents/Helpers/${K2_DAEMON_HELPER_APP}/Contents/MacOS/${K2_DAEMON_HELPER_EXE}"
+    _k2_tar_list_cached "$tgz" \
         || { echo "FATAL: cannot list $tgz" >&2; return 1; }
-    grep -F -- "$want" <<<"$listing" | grep -q '^-rwx' \
+    grep -F -- "$want" <<<"$_K2_TAR_LISTING" | grep -q '^-rwx' \
         || { echo "FATAL: $tgz has no executable $want" >&2; return 1; }
     dir="$(mktemp -d "${TMPDIR:-/tmp}/k2-k5-tarball.XXXXXX")" \
         || { echo "FATAL: cannot make a folder to unpack $tgz" >&2; return 1; }
-    if tar -xzf "$tgz" -C "$dir" "$K2_MAC_APP_NAME"; then
+    if tar -xzf "$tgz" -C "$dir" "$want" "$dexe"; then
         k2_k5_cli_check_signature "$dir/$K2_MAC_APP_NAME" " in the update bundle" || rc=1
     else
         echo "FATAL: cannot unpack $tgz" >&2

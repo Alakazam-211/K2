@@ -257,8 +257,12 @@ k2_screen_helper_verify_shipped() {
         || { echo "FATAL: codesign -dv $helper failed: $info" >&2; return 1; }
     grep -q "^Identifier=${K2_SCREEN_HELPER_BUNDLE_ID}\$" <<<"$info" \
         || { echo "FATAL: K2 Screen in the notarized app is not ${K2_SCREEN_HELPER_BUNDLE_ID}" >&2; return 1; }
-    spctl --assess --type execute "$app" \
-        || { echo "FATAL: Gatekeeper rejects the notarized app (with K2 Screen)" >&2; return 1; }
+    if declare -F _k2_spctl_assess_cached >/dev/null 2>&1; then
+        _k2_spctl_assess_cached "$app" "with K2 Screen" || return 1
+    else
+        spctl --assess --type execute "$app" \
+            || { echo "FATAL: Gatekeeper rejects the notarized app (with K2 Screen)" >&2; return 1; }
+    fi
     echo "  ✓ Notarized app ships a signed K2 Screen.app (Gatekeeper accepts it)."
 }
 
@@ -266,8 +270,14 @@ k2_screen_helper_verify_shipped() {
 k2_screen_helper_verify_tarball() {
     local tgz="$1" want listing
     want="${K2RN_APP:-K2.app}/Contents/Helpers/${K2_SCREEN_HELPER_APP}/Contents/MacOS/${K2_SCREEN_HELPER_EXE}"
-    listing="$(tar -tvzf "$tgz")" \
-        || { echo "FATAL: cannot list $tgz" >&2; return 1; }
+    if declare -F _k2_tar_list_cached >/dev/null 2>&1; then
+        _k2_tar_list_cached "$tgz" \
+            || { echo "FATAL: cannot list $tgz" >&2; return 1; }
+        listing="$_K2_TAR_LISTING"
+    else
+        listing="$(tar -tvzf "$tgz")" \
+            || { echo "FATAL: cannot list $tgz" >&2; return 1; }
+    fi
     grep -F -- "$want" <<<"$listing" | grep -q '^-rwx' \
         || { echo "FATAL: $tgz has no executable $want" >&2; return 1; }
     echo "  ✓ Update bundle carries ${want}."

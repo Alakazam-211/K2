@@ -240,6 +240,32 @@ describe('fully round shapes', () => {
     expect(css).toContain('[class~="h-[14px]"]')
   })
 
+  it('guard: every corner that reads radius.base, or a role less an inset, takes the share too', () => {
+    const files: [string, string][] = []
+    const walk = (dir: string): void => {
+      for (const e of readdirSync(join(repo, dir), { withFileTypes: true })) {
+        const p = `${dir}/${e.name}`
+        if (e.isDirectory()) {
+          if (!/^(node_modules|public|zen-lib|Zen|zen)$/.test(e.name)) walk(p)
+        } else if (/\.(css|tsx?)$/.test(e.name) && !/\.(test|wktest)\.|generated/.test(e.name) && p !== FILE) files.push([p, read(p)])
+      }
+    }
+    walk('src/renderer')
+    // What each reader is called in the matched-corner file.
+    const COVERED: Record<string, string[]> = {
+      'src/renderer/components/Home/groups/home-groups.css': ['[data-group-float]'],
+      'src/renderer/components/TopBar/nav-home-server.css': ['[data-nav-toggle]', '[data-nav-card]'],
+      'src/renderer/components/LiveEditor/theme.ts': ['.mpc-editor .mpc-roster button'],
+      'src/renderer/components/Terminal/TerminalComposeBar.tsx': ['[style*="var(--radius-base) * 0.75"]', '[style*="var(--radius-base) * 0.5"]'],
+      'src/renderer/components/Mobile/MobilePane.tsx': ['[class*="rounded-[calc(var(--radius-base)*0.25)]"]'],
+      'src/renderer/lib/file-drag.ts': ['[style*="var(--radius-base) * 0.25"]'],
+      'src/renderer/components/Editor/tools/toolsCss.ts': ['.ed-slash-opt'],
+    }
+    const readers = files.filter(([, t]) => /radius[^;\n]*var\(--radius-base\)|border-radius:\s*calc\(var\(--radius-box\) - [2-9]px\)/.test(t.replace(/\/\*[\s\S]*?\*\//g, ' '))).map(([p]) => p)
+    expect(readers.sort()).toEqual(Object.keys(COVERED).sort())
+    for (const names of Object.values(COVERED)) for (const n of names) expect([n, css.includes(n)]).toEqual([n, true])
+  })
+
   it('guard: a control of fixed height takes the share of half that height, never more than its role', () => {
     const formula = 'calc(var(--corner-match) * var(--k2-match-h) / 2)'
     const using = matchRules.filter((r) => r.body.includes('var(--k2-match-h)'))
@@ -256,6 +282,10 @@ describe('fully round shapes', () => {
     const button = read('src/renderer/components/ui/Button.tsx')
     expect(button).toMatch(/data-k2-button=\{size\}/)
     // Tailwind's py-1 and py-1.5, twice, and the 1px border, twice.
+    // Its class list always starts with k2-focus, so [class^=...] can never match.
+    expect(button).toMatch(/className=\{cx\([\s\S]{0,260}'k2-focus /)
+    expect(css).not.toContain('[class^="h-"]')
+    for (const h of ['h-7', 'h-8', 'h-9', 'h-[30px]', 'h-[34px]', 'min-h-8']) expect([h, css.includes(`[class~="${h}"]`)]).toEqual([h, true])
     const pads: Record<string, [string, string]> = { sm: ['py-1', '2'], md: ['py-1.5', '3'] }
     for (const [size, [py, spacing]] of Object.entries(pads)) {
       expect([size, new RegExp(`${size}: '[^']*\\b${py.replace('.', '\\.')}'`).test(button)]).toEqual([size, true])

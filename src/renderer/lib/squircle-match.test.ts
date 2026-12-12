@@ -214,8 +214,30 @@ describe('<html data-squircle-ready>', () => {
 describe('fully round shapes', () => {
   const body = (needle: string): string => matchRules.filter((r) => r.selector.includes(needle)).map((r) => r.body).join(' ; ')
 
-  it('guard: pictures and dots are square, so half the share as a percentage', () => {
-    for (const n of ['[data-k2-avatar]', '[data-status-dot]', '[data-page-tab]', '[data-zen-send]']) expect([n, /border-radius: calc\(var\(--corner-match\) \* 50%\)/.test(body(n))]).toEqual([n, true])
+  it('guard: pictures and round square controls take half the share as a percentage', () => {
+    for (const n of ['[data-k2-avatar]', '[data-page-tab]', '[data-zen-send]']) expect([n, /border-radius: calc\(var\(--corner-match\) \* 50%\)/.test(body(n))]).toEqual([n, true])
+  })
+
+  it('guard: one rule draws every picture, and nothing but pictures', () => {
+    const rules = matchRules.filter((r) => /\[data-(k2-avatar|avatar|home-chat-avatar|k2-float-picture|presence-chip|presence-more)\]|\.lv-av\b/.test(r.selector))
+    expect(rules).toHaveLength(1)
+    expect(rules[0].selector).not.toMatch(/button|\[data-page-tab\]|\[data-zen-send\]/)
+  })
+
+  it('guard: a mark with no text (a status, unread, presence or needs-you dot) stays a circle; a badge with a number follows', () => {
+    const native = strip(read('src/renderer/corners-squircle.css'))
+    const dots = Array.from(new Set(Array.from(native.matchAll(/\[data-[a-z-]*dot\]/g), (m) => m[0])))
+    expect(dots.length).toBeGreaterThan(8)
+    for (const d of [...dots, '[data-live-square]', 'style*="radius-status"', 'style*="radius-badge"']) expect([d, css.includes(d)]).toEqual([d, false])
+    // By class, a dot and a badge read the same roles; only the badge holds
+    // anything, so every rule for those roles leaves an empty element alone.
+    const byRole = matchRules.filter((r) => /border-radius/.test(r.body) && /radius-(badge|status|pill)\)/.test(r.selector))
+    expect(byRole.length).toBeGreaterThan(0)
+    for (const r of byRole) {
+      for (const role of ['badge', 'status', 'pill']) expect([role, r.selector.includes(`[class*="rounded-[var(--radius-${role})]"]`)]).toEqual([role, true])
+      expect(r.selector).toMatch(/\):not\(:empty\)/)
+    }
+    expect(css).toContain('[class~="h-[14px]"]')
   })
 
   it('guard: a control of fixed height takes the share of half that height, never more than its role', () => {

@@ -87,7 +87,7 @@
     "key_reasons": [
       {
         "reason": "device_quota_exceeded",
-        "cause": "Sew refused to enrol this device because the account has too many call devices (the errors event has the same code); tell the person to ask an admin to clear old devices, or to sign out on another device",
+        "cause": "Sew refused to enrol this device because the account has too many call devices (the errors event has the same code); tell the person to ask an admin to clear old devices, to sign out on another device, or to end one of their own device sessions (tauri-plugin-sew-app's revoke_device), which frees a call device at once",
         "payload": { "state": "ended", "reason": "device_quota_exceeded", "target": "k2:acme", "room": "48831765147549698" }
       }
     ]

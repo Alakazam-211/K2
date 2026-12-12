@@ -36,7 +36,7 @@ fn a_degrade_file_only_where_the_session_can_run_unplaced() {
 
 #[test]
 fn the_helper_runs_unplaced_once_the_file_is_there_and_removes_it() {
-    let dir = std::env::temp_dir().join(format!("k2-degrade-{}-{:?}", std::process::id(), std::thread::current().id()));
+    let dir = crate::test_env::unique_temp_path("degrade");
     std::fs::create_dir_all(&dir).unwrap();
     let f = dir.join("unplaced-0123456789abcdef");
     std::fs::write(&f, b"").unwrap();

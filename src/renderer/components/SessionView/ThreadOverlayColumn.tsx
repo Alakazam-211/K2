@@ -114,7 +114,10 @@ export function ThreadOverlayColumn({
   const headerBlur = composeExtras?.headerBlur
   const footInFlow = composeExtras?.footInFlow === true
   const drawerTurn = turnOverride !== undefined ? turnOverride : turn
-  const drawer = useMemo<ThreadComposeDrawer>(() => ({ turn: drawerTurn, onStop }), [drawerTurn, onStop])
+  // thread-reasons-v1: the box is off while the Thread can't be read.
+  const [unreadable, setUnreadable] = useState(false)
+  const onReadFailed = useCallback((reason: string | null) => setUnreadable(reason !== null), [])
+  const drawer = useMemo<ThreadComposeDrawer>(() => ({ turn: drawerTurn, onStop, unreadable }), [drawerTurn, onStop, unreadable])
   const reducedMotion = useReducedMotion()
   const { handler: dropHandler, slot: dropSlot } = useThreadComposeDropSlot()
   const drop = useThreadDropZone(rootRef, hasCompose ? dropHandler : null)
@@ -259,6 +262,7 @@ export function ThreadOverlayColumn({
             textCapPx={textCapPx}
             onFill={centreEmpty ? onFill : undefined}
             emptyLine={!centred}
+            onReadFailed={onReadFailed}
           />
         </SelectableRegion>
       </div>

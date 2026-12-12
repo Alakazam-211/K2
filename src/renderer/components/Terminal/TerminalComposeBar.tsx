@@ -98,6 +98,7 @@ import { scopedKey } from '@/kessel/server-scope'
 import { useBrowserOverlay } from '@/lib/browser-overlay'
 import { COMPOSE_TOOL, ComposeAttachButton, ComposeAttachmentChip, ComposeImageThumb } from '@/components/Thread/ComposeAttach'
 import { useThreadComposeDrawer } from '@/components/SessionView/threadComposeDrawer'
+import { THREAD_BOX_UNREADABLE } from '@/components/SessionView/threadReason'
 import { useThreadComposeDropSource } from '@/components/Thread/threadDropZone'
 import { ZenActivityDrawer } from '@/components/Zen/widgets/ZenActivityDrawer'
 import {
@@ -278,7 +279,7 @@ export function TerminalComposeBar({
   const slashOn = extras?.slash !== false
   // The agent by the name its view shows ("Message Atlas", as its tile's bar
   // and the Thread's empty state say), else the Agents-list name.
-  const messagePlaceholder = extras?.placeholder ?? composeMessagePlaceholder(sessionChrome?.displayName || agentName)
+  const basePlaceholder = extras?.placeholder ?? composeMessagePlaceholder(sessionChrome?.displayName || agentName)
   // The Thread's bar wears the Zen Thread widget's look (2026-10-16); the
   // terminal's bar keeps its own. Same keys, same commands, same send.
   const zenLook = sendDestination === 'thread'
@@ -287,6 +288,12 @@ export function TerminalComposeBar({
     sendDestination === 'thread' ||
     (sendDestination !== 'pty' && sessionChrome?.viewTab === 'thread')
   const threadAddr = sessionChrome?.overlayAddr ?? ''
+  // thread-reasons-v1: while the Thread can't be read, the box takes nothing
+  // and says why (the draft stays); Try again is on the Thread.
+  const threadUnreadable = sendOnThread && threadDrawer?.unreadable === true
+  const threadUnreadableRef = useRef(threadUnreadable)
+  threadUnreadableRef.current = threadUnreadable
+  const messagePlaceholder = threadUnreadable ? THREAD_BOX_UNREADABLE : basePlaceholder
   const [threadAddrError, setThreadAddrError] = useState<string | null>(null)
   // A waiting send that gave up (THREAD_ADDR_WAIT_MS): the bar says why and
   // offers Try again. The draft stays.
@@ -1144,6 +1151,7 @@ export function TerminalComposeBar({
     const replyTo = sendOnThread ? reply.target : null
     const linkField = sendOnThread ? linkPreviewField() : undefined
     if (sending) return
+    if (threadUnreadableRef.current) return
     // S4: files alone are a message.
     if (!composeCanSend({ draft: raw, sending, command }) && files.length === 0) return
     if (sessionChrome?.viewTab === 'chatter') return
@@ -1567,12 +1575,13 @@ export function TerminalComposeBar({
   // min-w-0 on the flex row + field so app zoom (Cmd+=) reflows width
   // instead of pinning content-min-width and growing a horizontal scrollbar.
   const canSend =
-    composeCanSend({
+    !threadUnreadable &&
+    (composeCanSend({
       draft,
       sending,
       command: slashCommand,
     }) ||
-    (pendingFiles.length > 0 && !sending)
+      (pendingFiles.length > 0 && !sending))
   // S4: the files waiting to ride the Thread post (a picture for images).
   const fileChips = pendingFiles.map((f) => (
     <ComposeAttachmentChip
@@ -1765,6 +1774,8 @@ export function TerminalComposeBar({
     <textarea
       ref={textareaRef}
       value={draft}
+      disabled={threadUnreadable}
+      data-thread-unreadable={threadUnreadable ? '' : undefined}
       onChange={(e) => {
         const value = e.target.value
         writeComposeCaret(draftKey, e.target.selectionStart, e.target.selectionEnd, value)
@@ -1854,7 +1865,7 @@ export function TerminalComposeBar({
       data-zen-compose-input={zenLook ? '' : undefined}
       // The placeholder never wraps (`fitPlaceholder` cuts it to fit, and
       // nowrap holds it to one line while a resize is measured).
-      className="block w-full resize-none overflow-x-hidden bg-transparent text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] placeholder:whitespace-nowrap focus:outline-none"
+      className="block w-full resize-none overflow-x-hidden bg-transparent text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] placeholder:whitespace-nowrap focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
       style={{
         display: 'block',
         width: '100%',

@@ -11,6 +11,9 @@ export interface ThreadComposeDrawer {
   turn: ThreadTurn | null
   /** Sends Esc to the agent's session. Absent: no Stop (view-only). */
   onStop?: () => void
+  /** thread-reasons-v1: the Thread couldn't be read; the box takes nothing
+   *  until it is (the draft stays). */
+  unreadable?: boolean
 }
 
 export const ThreadComposeDrawerContext = createContext<ThreadComposeDrawer | null>(null)

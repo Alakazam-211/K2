@@ -78,6 +78,16 @@ import { CloneProposalsBanner } from '@/components/CloneToDialog/CloneProposalsB
 import { useThreadComposeExtras } from './threadComposeExtras'
 import { markSwitchStageOnPaint, switchInFlight } from '@/lib/switch-timing'
 import { perfCount } from '@/lib/perf/perf-count'
+import { Button } from '@/components/ui/Button'
+import { Spinner } from '@/components/ui/Spinner'
+import {
+  THREAD_LOADING,
+  THREAD_LOADING_DELAY_MS,
+  THREAD_READ_FAILED,
+  THREAD_READ_WORDS,
+  THREAD_TRY_AGAIN,
+  type ThreadReason,
+} from './threadReason'
 import { useTip } from '@/lib/tip'
 export { ChoiceCard, choiceLetter } from './ChoiceCard'
 
@@ -253,6 +263,49 @@ interface ThreadOverlayPaneProps {
   /** Draw the empty line over an empty list. Off while the column draws
    *  its own start (ThreadEmptyStart). */
   emptyLine?: boolean
+  /** thread-reasons-v1: told when the Thread can't be read (and why), and
+   *  null again once it is; the column turns its message box off meanwhile. */
+  onReadFailed?: (reason: ThreadReason | null) => void
+}
+
+/** True once `on` has held for `ms` (false again as soon as it doesn't): a
+ *  wait shows its loading state only when it is a real wait. */
+export function useAfterDelay(on: boolean, ms: number): boolean {
+  const [late, setLate] = useState(false)
+  useEffect(() => {
+    if (!on) {
+      setLate(false)
+      return
+    }
+    const t = setTimeout(() => setLate(true), ms)
+    return () => clearTimeout(t)
+  }, [on, ms])
+  return on && late
+}
+
+/** A Thread that couldn't be read: why, and Try again. `over`: drawn over an
+ *  empty list, centred; otherwise a line above the messages still shown. */
+export function ThreadReadFailed({ reason, onRetry, over }: { reason: ThreadReason; onRetry: () => void; over: boolean }): JSX.Element {
+  return (
+    <div
+      data-testid="thread-read-failed"
+      data-reason={reason}
+      role="alert"
+      className={
+        over
+          ? 'absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center'
+          : 'flex flex-col items-center gap-2 px-6 py-2 text-center'
+      }
+      style={{ color: 'var(--zen-text-muted)' }}
+    >
+      <p className="max-w-[44ch]">
+        {THREAD_READ_FAILED} <span data-testid="thread-read-failed-reason">{THREAD_READ_WORDS[reason]}</span>
+      </p>
+      <Button variant="quiet" onClick={onRetry} data-testid="thread-read-retry">
+        {THREAD_TRY_AGAIN}
+      </Button>
+    </div>
+  )
 }
 
 /** What a Thread holds, for the column's empty start: `loading` until the
@@ -271,6 +324,7 @@ export const ThreadOverlayPane = memo(function ThreadOverlayPane({
   textCapPx = null,
   onFill,
   emptyLine = true,
+  onReadFailed,
 }: ThreadOverlayPaneProps): JSX.Element {
   const room = useRoom()
   const roomScope = room.scope
@@ -310,7 +364,7 @@ export const ThreadOverlayPane = memo(function ThreadOverlayPane({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const viewer = useMemo(() => viewerNow, [viewerKey])
   const isTabVisible = useIsTabVisible()
-  const { items, outbox, error, answer, voidCard, hasMore, loadOlder, loadAll, loadBack, loadingOlder, loaded, turn, currentAddr, pastAddresses } = useOverlayThread({
+  const { items, outbox, error, readFailed, retry, answer, voidCard, hasMore, loadOlder, loadAll, loadBack, loadingOlder, loaded, turn, currentAddr, pastAddresses } = useOverlayThread({
     // Home M4: the room's server (B's thread in B's room).
     scope: roomScope,
     addr,
@@ -336,6 +390,13 @@ export const ThreadOverlayPane = memo(function ThreadOverlayPane({
   useLayoutEffect(() => {
     onFill?.(fill)
   }, [onFill, fill])
+  // thread-reasons-v1: the column's message box is off while this is set.
+  const failedReason = readFailed ?? null
+  useLayoutEffect(() => {
+    onReadFailed?.(failedReason)
+  }, [onReadFailed, failedReason])
+  // Loading: shown only when the read takes a while, never for a fast one.
+  const showLoading = useAfterDelay(fill === 'loading' && failedReason === null && active, THREAD_LOADING_DELAY_MS)
   // Switch timing (lib/switch-timing.ts): the first frame this Thread drew
   // its messages (or its empty start) after a switch, from the cached copy
   // or the server's read.
@@ -769,6 +830,18 @@ export const ThreadOverlayPane = memo(function ThreadOverlayPane({
           win.onScroll()
         }}
       >
+        {showLoading && (
+          <div
+            data-testid="thread-loading"
+            role="status"
+            className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 px-6 text-center"
+            style={{ color: 'var(--zen-text-muted)' }}
+          >
+            <Spinner />
+            <span>{THREAD_LOADING}</span>
+          </div>
+        )}
+        {failedReason !== null && visible.length === 0 && <ThreadReadFailed reason={failedReason} onRetry={retry} over />}
         {emptyLine && fill === 'empty' && (
           // Absolute over the list so it centers without adding scroll
           // height; pointer-events-none keeps Earlier messages clickable.
@@ -800,8 +873,13 @@ export const ThreadOverlayPane = memo(function ThreadOverlayPane({
             {hasMore && win.drawsOldest && (
               <ThreadLoadOlder loading={loadingOlder} onClick={() => requestOlder()} testId="overlay-load-older" />
             )}
-            {error && (
-              <div style={{ color: 'var(--zen-text-muted)', fontSize: '0.85em', textAlign: 'center' }}>{error}</div>
+            {failedReason !== null && visible.length > 0 ? (
+              <ThreadReadFailed reason={failedReason} onRetry={retry} over={false} />
+            ) : (
+              error &&
+              failedReason === null && (
+                <div style={{ color: 'var(--zen-text-muted)', fontSize: '0.85em', textAlign: 'center' }}>{error}</div>
+              )
             )}
             <ThreadWindowSpacer px={win.above} gap={THREAD_LIST_GAP} edge="top" />
             {visible.slice(win.lo, win.hi).map((it) => (

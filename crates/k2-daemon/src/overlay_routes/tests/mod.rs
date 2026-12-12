@@ -4376,3 +4376,7 @@ fn action_card_person_only_carries_feedback_only_while_agents_may_report() {
 // for the daemon's own notes, anyone else as its credential says.
 #[path = "chatter_sender_tests.rs"]
 mod chatter_sender;
+
+// thread-reasons-v1: a failed read or post says why, as a key the app words.
+#[path = "thread_reason_tests.rs"]
+mod thread_reason_tests;

@@ -9,6 +9,7 @@ import {
 import type { ServerScope } from '@/kessel/server-scope'
 import { httpCodeOf, httpStatusOf } from '@/lib/daemon-http-error'
 import { threadAttachmentRefusalText } from '@/lib/thread-compose-attachments'
+import { THREAD_POST_WORDS, threadReasonGiven } from './threadReason'
 import { isSystemThreadAuthor, parseThreadAuthor, systemAuthorOf, type SystemThreadAuthor, type ThreadAuthor } from '@/lib/thread-viewer'
 import {
   kickOutbox,
@@ -973,6 +974,14 @@ function contextRefusedOf(resp: Record<string, unknown>): { code: string; messag
   }
 }
 
+/** thread-reasons-v1: a refused post in the app's words, when the server
+ *  said why (`error.reason`); null from an older server (its own text
+ *  stays). A refused file keeps its rule's words (threadAttachmentRefusalText). */
+export function postRefusalWords(err: unknown): string | null {
+  const reason = threadReasonGiven(err)
+  return reason ? THREAD_POST_WORDS[reason] : null
+}
+
 /** One try of an outbox entry, classified (the outbox keeps the state). */
 export async function sendOutboxEntry(e: OutboxEntry): Promise<OutboxSendOutcome> {
   const scope = e.scope
@@ -990,7 +999,7 @@ export async function sendOutboxEntry(e: OutboxEntry): Promise<OutboxSendOutcome
     }
     const errText = threadErrorText(err)
     const code = httpCodeOf(err) ?? undefined
-    const error = threadAttachmentRefusalText(err, errText) ?? errText
+    const error = threadAttachmentRefusalText(err, errText) ?? postRefusalWords(err) ?? errText
     if (code === 'client_msg_id_reused') return { kind: 'final', error, code }
     if (isRetryableThreadSendError(err)) return { kind: 'transient', error, ...(code ? { code } : {}) }
     return { kind: 'refused', error, ...(code ? { code } : {}) }
@@ -1029,7 +1038,7 @@ async function sendThreadPost(
     const code = httpCodeOf(e)
     // S4: a refused file says which rule, in words (the daemon's hint).
     const refusal = threadAttachmentRefusalText(e, errText)
-    const error = refusal ?? errText
+    const error = refusal ?? postRefusalWords(e) ?? errText
     return { ok: false, error, ...(code ? { code } : {}) }
   }
   if (resp?.ok === false) {

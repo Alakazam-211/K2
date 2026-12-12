@@ -23,6 +23,7 @@ pub(crate) mod catchup;
 pub(crate) mod message_delete;
 pub(crate) mod notice_resend;
 pub(crate) mod reply_to;
+pub(crate) mod thread_reason; // thread-reasons-v1: `error.reason` on a failed read or post
 mod card_gates; // who answers or dismisses an action card (the person gates)
 pub(crate) use card_gates::require_action_card_person;
 use card_gates::{action_card_gate, action_card_person_only, refuse_action_card_non_person};
@@ -5447,7 +5448,7 @@ pub(crate) fn resolve_card_room(addr: &str) -> Result<(String, String, String), 
 
 pub fn dispatch(path: &str, params: &HashMap<String, String>) -> Option<CliResponse> {
     let resp = match path {
-        "/cli/thread" => handle_get_thread(params),
+        "/cli/thread" => thread_reason::with_reason(handle_get_thread(params)),
         crate::thread_attachments::ROUTE => handle_get_attachment(params),
         link_preview_post::door::ROUTE => link_preview_post::door::handle_get(params),
         "/cli/thread/latest" => handle_get_thread_latest(params),
@@ -5472,6 +5473,20 @@ pub fn dispatch_post(path: &str, params: &HashMap<String, String>, body: &[u8]) 
 /// username — same as project chat / feedback. Used only for
 /// `via=compose` human posts (D3: never trust body `from`).
 pub fn dispatch_post_as(
+    path: &str,
+    params: &HashMap<String, String>,
+    body: &[u8],
+    session_author: &str,
+) -> CliResponse {
+    let r = dispatch_post_as_inner(path, params, body, session_author);
+    // thread-reasons-v1: a person's refused post says why, as a key.
+    if path == "/cli/thread/post" {
+        return thread_reason::with_reason(r);
+    }
+    r
+}
+
+fn dispatch_post_as_inner(
     path: &str,
     params: &HashMap<String, String>,
     body: &[u8],

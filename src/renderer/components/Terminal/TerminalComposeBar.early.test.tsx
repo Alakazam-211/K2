@@ -44,6 +44,9 @@ import { composeWaitingLabel } from './terminalCompose'
 import { SessionViewChromeContext, type SessionViewChromeValue } from '@/components/SessionView/sessionViewChrome'
 import { primaryRoom } from '@/stores/room'
 import { scopedKey } from '@/kessel/server-scope'
+import { ThreadComposeDrawerContext } from '@/components/SessionView/threadComposeDrawer'
+import { THREAD_BOX_UNREADABLE, THREAD_POST_WORDS } from '@/components/SessionView/threadReason'
+import { DaemonHttpError } from '@/lib/daemon-http-error'
 
 const CHROME: SessionViewChromeValue = {
   viewTab: 'thread',
@@ -320,5 +323,59 @@ describe('the Thread box before the session is ready', () => {
     localStorage.setItem(scopedKey(primaryRoom().scope, 'k2:composer:draft:sess-1:thread'), 'older words')
     renderInPrimaryRoom(<Chrome>{bar('sess-1')}</Chrome>)
     expect(box().value).toBe('newer words')
+  })
+})
+
+// thread-reasons-v1 (0.47.5): a Thread that can't be read turns its box
+// off, and a refused post says why in the app's words.
+describe('the Thread box when the Thread can’t be read or a post is refused', () => {
+  beforeEach(() => {
+    cleanup()
+    localStorage.clear()
+    h.daemonCliPost.mockReset()
+    h.daemonCliPost.mockImplementation(async () => ({ ok: true }))
+  })
+  afterEach(() => cleanup())
+
+  it('while the Thread can’t be read the box takes nothing, says why, and keeps the draft', async () => {
+    localStorage.setItem(draftKey(), 'kept for later')
+    const r = renderInPrimaryRoom(
+      <ThreadComposeDrawerContext.Provider value={{ turn: null, unreadable: true }}>
+        <Chrome>{bar('sess-1')}</Chrome>
+      </ThreadComposeDrawerContext.Provider>,
+    )
+    expect(box().disabled).toBe(true)
+    expect(box().getAttribute('aria-placeholder') ?? box().placeholder).toBe(THREAD_BOX_UNREADABLE)
+    expect(box().value).toBe('kept for later')
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    expect(screen.getByRole('button', { name: 'Send message' }).hasAttribute('disabled')).toBe(true)
+    await new Promise((res) => setTimeout(res, 50))
+    expect(threadPosts()).toEqual([])
+    // Read again: the box works as before, with the draft.
+    r.rerender(
+      <ThreadComposeDrawerContext.Provider value={{ turn: null, unreadable: false }}>
+        <Chrome>{bar('sess-1')}</Chrome>
+      </ThreadComposeDrawerContext.Provider>,
+    )
+    expect(box().disabled).toBe(false)
+    expect(box().value).toBe('kept for later')
+  })
+
+  it('a refused post shows the server’s reason in the app’s words, never its raw text', async () => {
+    // As the server answers a login that may not post there: 403 with its
+    // reason key (a 5xx is not a refusal: the post waits and goes again).
+    h.daemonCliPost.mockImplementation(async () => {
+      throw new DaemonHttpError('no access to /home/someone/agents/sales', 403, 'forbidden', {
+        code: 'forbidden',
+        hint: 'no access to /home/someone/agents/sales',
+        reason: 'not_allowed',
+      })
+    })
+    renderInPrimaryRoom(<Chrome>{bar('')}</Chrome>)
+    fireEvent.change(box(), { target: { value: 'are you there' } })
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    await waitFor(() => expect(screen.getByTestId('compose-thread-addr-error').textContent).toBe(THREAD_POST_WORDS.not_allowed))
+    expect(document.body.textContent).not.toContain('/home/someone')
+    expect(box().value).toBe('are you there')
   })
 })

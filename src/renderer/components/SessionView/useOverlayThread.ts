@@ -117,6 +117,7 @@ import { peekThreadView, readThreadView, saveThreadView, type CachedThreadView }
 import { newestSeq as cacheCursor } from './threadCacheMerge'
 import { markThreadOpen } from './chatCatchup'
 import { readThreadFirstPage } from './threadRead'
+import { threadReasonOf, type ThreadReason } from './threadReason'
 import { clearThreadTypist, noteThreadTyping, parseThreadTypingFrame, registerThreadTypingSocket } from '@/lib/thread-typing'
 import { parseThreadAuthor } from '@/lib/thread-viewer'
 import {
@@ -202,6 +203,11 @@ export function useOverlayThread(opts: {
   items: OverlayThreadItem[]
   conversationId: string
   error: string | null
+  /** thread-reasons-v1: the first read of this Thread failed, and why. Null
+   *  while it loads and once it has been read. */
+  readFailed: ThreadReason | null
+  /** Read it again after a failed first read. */
+  retry: () => void
   posting: boolean
   /** A compose post; `attachments` (thread-attachments-v1) ride it as file
    *  objects, and then `text` may be empty. */
@@ -247,6 +253,8 @@ export function useOverlayThread(opts: {
   const [items, setItems] = useState<OverlayThreadItem[]>(() => firstPaint?.items ?? [])
   const [resolvedConv, setResolvedConv] = useState(conversationId ?? '')
   const [error, setError] = useState<string | null>(null)
+  /** thread-reasons-v1: why the first read failed (null: it didn't). */
+  const [readFailed, setReadFailed] = useState<ThreadReason | null>(null)
   const [posting, setPosting] = useState(false)
   const [hasMore, setHasMore] = useState(() => firstPaint?.hasMore ?? false)
   const [loadingOlder, setLoadingOlder] = useState(false)
@@ -316,6 +324,7 @@ export function useOverlayThread(opts: {
     }
     setLoaded(false)
     setFromCache(false)
+    setReadFailed(null)
     serverReadRef.current = false
     setTurn(null)
     // Activity frames land at most once a frame; a reset or catch-up at once.
@@ -685,6 +694,7 @@ export function useOverlayThread(opts: {
       setHasMore(cached.hasMore)
       setResolvedConv(conv)
       setError(null)
+      setReadFailed(null)
       setLoaded(true)
       noteSnapshotAddress(raw)
       noteMovedFrom(sent, raw)
@@ -711,6 +721,7 @@ export function useOverlayThread(opts: {
         setHasMore(snap.has_more)
         setResolvedConv(conv)
         setError(null)
+        setReadFailed(null)
         setLoaded(true)
         noteSnapshotAddress(raw)
         noteMovedFrom(sent, raw)
@@ -725,6 +736,7 @@ export function useOverlayThread(opts: {
           snapshotIn = true
           if (isThreadAddressMiss(e)) requestThreadAddressRelookup(sent)
           setError(e instanceof Error ? e.message : String(e))
+          setReadFailed(threadReasonOf(e))
           setLoaded(true)
         }
       }
@@ -771,6 +783,14 @@ export function useOverlayThread(opts: {
     // `addr` is read through addrRef: a rename keeps this view (S4).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope, conversationId, enabled, epoch])
+
+  // thread-reasons-v1: Try again after a failed first read starts the read
+  // over (the loading state shows again while it runs).
+  const retry = useCallback(() => {
+    setReadFailed(null)
+    setError(null)
+    setEpoch((e) => e + 1)
+  }, [])
 
   // §6.4: the pane shown or hidden (tab switch, overlay closed) re-reads
   // the viewing rule at once.
@@ -1101,6 +1121,8 @@ export function useOverlayThread(opts: {
     items,
     conversationId: resolvedConv,
     error,
+    readFailed,
+    retry,
     posting,
     post,
     answer,

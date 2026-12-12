@@ -181,6 +181,10 @@ PS="$ROOT/scripts/windows/build-nsis-release.ps1"
 RS="$ROOT/scripts/release.sh"
 has() { if grep -qF -- "$3" "$2"; then pass "$1"; else fail "$1" "no: $3"; fi; }
 # What the build script does with each answer is tests/packaging/windows-nsis-build-flow.sh.
+# The box's wait for one signature outlasts the gates' slowest pass so far (43 min).
+WAIT="$(sed -n 's/^    \[int\]\$TimeoutSec = \([0-9]*\)$/\1/p' "$ROOT/scripts/windows/k2-sign-remote.ps1")"
+[ "${WAIT:-0}" -ge 3600 ] && pass "the box waits an hour for a signature ($WAIT s): longer than the release's gates" || fail "the box's wait" "TimeoutSec = ${WAIT:-missing}"
+if grep -n 'k2-sign-remote.ps1' "$PS" | grep -q TimeoutSec; then fail "the build shortens the wait"; else pass "the build passes no shorter wait"; fi
 has "dev and test builds get no sign command: only -Sign adds it" "$PS" 'if ($Sign) {'
 if grep -q 'signCommand' "$ROOT/src-tauri/tauri.conf.json" "$ROOT/src-tauri/tauri.windows.conf.json"; then fail "a sign command is in the checked-in Tauri config"; else pass "no sign command in the checked-in Tauri config"; fi
 has "release.sh takes signing from the signer's policy" "$RS" 'K2_AC_STATUS="$(k2u_k2sign status "$VERSION")" || {'

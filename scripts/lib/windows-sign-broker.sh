@@ -30,7 +30,7 @@
 #   K2_WIN_SIGN_HOLD        a file release.sh keeps while its pre-flight gates still
 #                           run (the Windows build starts before they end, 0.47.5).
 #                           While it exists nothing is fetched or signed (the box's
-#                           request waits, up to its 900 s); "failed" in it refuses
+#                           request waits, up to its hour); "failed" in it refuses
 #                           the build. Gone: the gates passed, sign as asked.
 
 _k2wsb_log() { printf '[sign-broker] %s\n' "$*" >&2; }

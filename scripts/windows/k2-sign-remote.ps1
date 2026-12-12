@@ -13,7 +13,11 @@
 param(
     [Parameter(Mandatory = $true, Position = 0)][string]$File,
     [string]$Root = 'D:\k2sign',
-    [int]$TimeoutSec = 900
+    # How long one file may wait. In a release nothing is signed until the pre-flight gates
+    # pass (K2_WIN_SIGN_HOLD), and on a busy evening they took 43 minutes (0.46.21); a build
+    # that gives up here has used one of the version's two. A refusal comes back at once, and
+    # an aborted release stops this box's build itself, so waiting long costs nothing.
+    [int]$TimeoutSec = 3600
 )
 $ErrorActionPreference = 'Stop'
 

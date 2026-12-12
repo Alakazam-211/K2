@@ -459,7 +459,9 @@ fn every_shared_answer_holds_no_secret_shaped_field() {
         }
         walked += 1;
     }
-    assert!(walked >= 30, "every Shared route walked: {walked}");
+    // 28 in a build without the bridge, 29 with it (the handover status);
+    // 30 and 31 before the two /cli/users reads left.
+    assert!(walked >= 28, "every Shared route walked: {walked}");
     // The seeds reached the answers next to them (so the walk read rows,
     // not empty lists).
     for mark in &seeded.shown {

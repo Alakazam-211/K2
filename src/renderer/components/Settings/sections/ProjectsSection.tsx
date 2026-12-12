@@ -3973,6 +3973,7 @@ function ContextLayerFileEditor({
               <div className="flex border border-[var(--color-border)]">
                 <button
                   onClick={() => setPreviewMode('preview')}
+                  data-accent-picked=""
                   className={`px-2 py-0.5 type-control no-drag cursor-pointer ${
                     previewMode === 'preview'
                       ? 'bg-[var(--color-accent-fill)] text-[var(--color-on-accent)]'
@@ -3983,6 +3984,7 @@ function ContextLayerFileEditor({
                 </button>
                 <button
                   onClick={() => setPreviewMode('edit')}
+                  data-accent-picked=""
                   className={`px-2 py-0.5 type-control no-drag cursor-pointer ${
                     previewMode === 'edit'
                       ? 'bg-[var(--color-accent-fill)] text-[var(--color-on-accent)]'
@@ -4134,6 +4136,7 @@ function ClaudeMdEditor({ projectPath, projectName, onClose }: { projectPath: st
                   <button
                     key={mode}
                     onClick={() => setPreviewMode(mode)}
+                    data-accent-picked=""
                     className={`px-2 py-1 type-control transition-colors no-drag cursor-pointer ${
                       previewMode === mode
                         ? 'bg-[var(--color-accent-fill)] text-[var(--color-on-accent)]'

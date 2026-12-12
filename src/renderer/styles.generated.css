@@ -54,6 +54,9 @@
   --ring-surface: 0 0 #0000;
   --ring-field: 0 0 #0000;
   --ring-focus: 0 0 0 2px var(--color-accent-text);
+  --accent-light-width: 0px;
+  --accent-light-top: transparent;
+  --accent-light-end: 0%;
   --shadow-1: 0 0 #0000;
   --shadow-2: 0 0 #0000;
   --shadow-3: 0 0 #0000;
@@ -247,6 +250,9 @@
   --ring-surface: 0 -1px 0 0 var(--color-ring-edge), 0 0 0 1px var(--color-ring-hairline), 0 2px 4px var(--color-ring-shadow), 0 0 0 3px var(--color-ring-gap), 0 0 0 4px var(--color-ring-hairline-outer);
   --ring-field: inset 0 1px 0 var(--color-ring-edge-strong), inset 0 -2px 0 var(--color-ring-key-shade), 0 0 0 1px var(--color-ring-key-line);
   --ring-focus: 0 0 0 1px var(--color-bg-canvas), 0 0 0 3px var(--color-accent);
+  --accent-light-width: 0px;
+  --accent-light-top: transparent;
+  --accent-light-end: 0%;
   --shadow-1: 0 1px 1px -0.5px rgba(0, 0, 0, 0.25);
   --shadow-2: 0 3px 3px -1.5px rgba(0, 0, 0, 0.22), 0 1px 1px -0.5px rgba(0, 0, 0, 0.25);
   --shadow-3: 0 6px 6px -3px rgba(0, 0, 0, 0.22), 0 3px 3px -1.5px rgba(0, 0, 0, 0.22), 0 1px 1px -0.5px rgba(0, 0, 0, 0.25);
@@ -554,6 +560,9 @@
   --ring-surface: 0 0 #0000;
   --ring-field: inset 0 1px 0 0 var(--color-ring-edge);
   --ring-focus: 0 0 0 2px var(--color-accent-text);
+  --accent-light-width: 1.5px;
+  --accent-light-top: rgba(255, 255, 255, 0.34);
+  --accent-light-end: 55%;
   --shadow-1: 0 1px 2px var(--color-shadow-soft);
   --shadow-2: 0 4px 12px var(--color-shadow-soft);
   --shadow-3: 0 8px 24px var(--color-shadow);
@@ -1368,6 +1377,103 @@ html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is(.xte
   background: color-mix(in srgb, var(--color-accent-fill) 80%, black);
 }
 
+/* ── The light on an accent button ──────────────────────────────────────
+   A band at the very edge, over the border and along the outline, fading out
+   on the way down, as on the phone: --accent-light-width, -top and -end
+   (tokens.json). Every button filled with the accent has it, in place of the
+   light every control catches (--ring-field, a tile's sheen). It is a layer
+   over the button, so the button's size, its fill in every state and its
+   border stay as they are: an inset shadow, which follows the corner on every
+   engine, faded by height with a mask.
+   The rule, on the phone too: filled with the accent and you press it, it has
+   the light; it only tells you something, it is flat (a badge, a bar, your own
+   bubble, the open half of Preview | Edit). A button written with the accent's
+   class to show a choice says so with data-accent-picked. */
+[data-style="glass"] {
+  /* One dot of the screen, and how many of them a 1px border and Veil's
+     half-pixel one are drawn as: always whole ones, and fewer rather than more.
+     The layer starts exactly there. Any less and a strip of plain accent shows
+     above the light; any more and the light hangs out of the button. Each step
+     is right at the scales Windows offers. */
+  --k2-accent-light-dot: 0.5px;
+  --k2-accent-light-border: calc(var(--k2-accent-light-dot) * 2);
+  --k2-accent-light-hairline: var(--k2-accent-light-dot);
+  --k2-accent-light-band: inset 0 0 0 var(--accent-light-width) var(--accent-light-top);
+}
+@media (max-resolution: 1.99dppx) { [data-style="glass"] { --k2-accent-light-border: var(--k2-accent-light-dot); } }
+@media (max-resolution: 1.99dppx) { [data-style="glass"] { --k2-accent-light-dot: calc(1px / 1.75); } }
+@media (max-resolution: 1.62dppx) { [data-style="glass"] { --k2-accent-light-dot: calc(1px / 1.5); } }
+@media (max-resolution: 1.37dppx) { [data-style="glass"] { --k2-accent-light-dot: calc(1px / 1.25); } }
+@media (max-resolution: 1.12dppx) { [data-style="glass"] { --k2-accent-light-dot: 1px; } }
+@media (min-resolution: 2.01dppx) { [data-style="glass"] { --k2-accent-light-dot: calc(1px / 2.25); } }
+@media (min-resolution: 2.38dppx) { [data-style="glass"] { --k2-accent-light-dot: calc(1px / 2.5); } }
+@media (min-resolution: 2.99dppx) { [data-style="glass"] { --k2-accent-light-dot: calc(1px / 3); --k2-accent-light-border: 1px; } }
+@media (max-resolution: 1dppx) {
+  /* Half a dot can't be drawn here, and WebKit made the band one dot or two, by
+     where the button stood. So it is made of whole ones, a half dot being a
+     whole one at half the strength, as Chromium draws it: the two rings add up
+     to the light's own colour. */
+  @supports (width: round(down, 1.5px, 1px)) {
+    [data-style="glass"] {
+      --k2-accent-light-band:
+        inset 0 0 0 round(down, var(--accent-light-width), 1px) color-mix(in srgb, var(--accent-light-top) 60%, transparent),
+        inset 0 0 0 round(up, var(--accent-light-width), 1px) color-mix(in srgb, var(--accent-light-top) 50%, transparent);
+    }
+  }
+}
+/* The layer needs a positioned box; the button's own position class wins (as
+   Veil's glass, above). */
+@layer k2-material-base {
+  [data-style="glass"] button.bg-\[var\(--color-accent-fill\)\]:not([data-accent-picked]):not([data-zen-root] *),
+  [data-style="glass"] button.bg-\[var\(--color-accent\)\]:not([data-accent-picked]):not([data-zen-root] *),
+  [data-style="glass"] [data-zen-send]:enabled:not([data-zen-root] *),
+  [data-style="glass"] .lv-mon-btn[data-primary]:not([data-zen-root] *),
+  [data-style="glass"] [data-card-primary]:not([data-zen-root] *),
+  [data-style="glass"] [data-pin-apply]:not([data-zen-root] *) { position: relative; }
+}
+[data-style="glass"] button.bg-\[var\(--color-accent-fill\)\]:not([data-accent-picked]):not([data-zen-root] *),
+[data-style="glass"] button.bg-\[var\(--color-accent\)\]:not([data-accent-picked]):not([data-zen-root] *),
+[data-style="glass"] [data-zen-send]:enabled:not([data-zen-root] *),
+[data-style="glass"] .lv-mon-btn[data-primary]:not([data-zen-root] *),
+[data-style="glass"] [data-card-primary]:not([data-zen-root] *),
+[data-style="glass"] [data-pin-apply]:not([data-zen-root] *) {
+  --ring-field: 0 0 #0000;
+  --tile-sheen: 0 0 #0000;
+  --k2-accent-light-out: 0px;
+}
+[data-style="glass"] button.border.bg-\[var\(--color-accent-fill\)\]:not([data-accent-picked]):not([data-zen-root] *),
+[data-style="glass"] button.border[data-card-primary]:not([data-zen-root] *) { --k2-accent-light-out: var(--k2-accent-light-border); }
+/* Send, when there is something to send: its edge is the accent too, not the
+   tile's, so the light lies on the fill. */
+[data-style="glass"] [data-k2-thread-zen] [data-zen-send]:enabled:not([data-zen-root] *) {
+  border-color: transparent;
+  --k2-accent-light-out: var(--k2-accent-light-border);
+}
+[data-style="glass"][data-palette="veil"] [data-k2-thread-zen] [data-zen-send]:enabled:not([data-zen-root] *) { --k2-accent-light-out: var(--k2-accent-light-hairline); }
+/* A control whose keyboard ring is its own ::after (data-k2-focus) shows the
+   ring there instead. The two ids are on no element; they are for their weight:
+   where the true curve patches a border's inner corners on ::after, this is the
+   layer drawn, and needs no patch: the light covers the border, and the curve's
+   clip trims it with the button, whose plain corner it takes. */
+[data-style="glass"] button.bg-\[var\(--color-accent-fill\)\]:not([data-accent-picked]):not([data-k2-focus]:focus-visible):not(#accent-light #over-the-edge-patch):not([data-zen-root] *)::after,
+[data-style="glass"] button.bg-\[var\(--color-accent\)\]:not([data-accent-picked]):not([data-k2-focus]:focus-visible):not(#accent-light #over-the-edge-patch):not([data-zen-root] *)::after,
+[data-style="glass"] [data-zen-send]:enabled:not([data-k2-focus]:focus-visible):not(#accent-light #over-the-edge-patch):not([data-zen-root] *)::after,
+[data-style="glass"] .lv-mon-btn[data-primary]:not([data-k2-focus]:focus-visible):not(#accent-light #over-the-edge-patch):not([data-zen-root] *)::after,
+[data-style="glass"] [data-card-primary]:not([data-k2-focus]:focus-visible):not(#accent-light #over-the-edge-patch):not([data-zen-root] *)::after,
+[data-style="glass"] [data-pin-apply]:not([data-k2-focus]:focus-visible):not(#accent-light #over-the-edge-patch):not([data-zen-root] *)::after {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--k2-accent-light-out));
+  box-sizing: border-box;
+  pointer-events: none;
+  border: 0;
+  border-radius: inherit;
+  clip-path: none;
+  box-shadow: var(--k2-accent-light-band);
+  -webkit-mask-image: linear-gradient(to bottom, #000, transparent var(--accent-light-end));
+  mask-image: linear-gradient(to bottom, #000, transparent var(--accent-light-end));
+}
+
 /* The Settings page: a nav tile and small cards on the near-black page, as on
    the phone. The content pane is the page, not one more big tile. */
 [data-style="glass"] [data-settings-shell]:not([data-zen-root] *) { gap: var(--gap-pane); }
@@ -2040,6 +2146,9 @@ html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is(.xte
   --ring-surface: inset 0 1px 0 0 var(--color-ring-edge-strong), inset 0 0 0 1px var(--color-ring-hairline);
   --ring-field: inset 0 1px 0 0 var(--color-ring-edge), inset 0 0 0 1px var(--color-ring-hairline-soft);
   --ring-focus: 0 0 0 2px rgba(90, 162, 255, 0.35);
+  --accent-light-width: 0px;
+  --accent-light-top: transparent;
+  --accent-light-end: 0%;
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.25);
   --shadow-2: 0 4px 12px rgba(0, 0, 0, 0.35);
   --shadow-3: 0 8px 24px rgba(0, 0, 0, 0.45);
@@ -2499,6 +2608,9 @@ html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is(.xte
   --ring-surface: 0 0 #0000;
   --ring-field: 0 0 #0000;
   --ring-focus: 0 0 0 2px var(--color-accent-text);
+  --accent-light-width: 0px;
+  --accent-light-top: transparent;
+  --accent-light-end: 0%;
   --shadow-1: 0 0 #0000;
   --shadow-2: 0 0 #0000;
   --shadow-3: 0 0 #0000;

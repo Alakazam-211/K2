@@ -40,6 +40,17 @@ inside `@supports (corner-shape: superellipse(2))`, the form the tokens use): Gl
 continuous corners there, and every other engine draws plain radii (matched ones, below). Inside a Garden,
 `ZEN_STYLE_SHIELD` must map every new slot (`zen-style-shield.test.ts` fails otherwise).
 
+### The light on accent buttons
+
+In Glass every button filled with the accent has a light along its edge, fading out on
+the way down, as on the phone. Three tokens draw it: `accent.light-width` (the band, from
+the outer edge in), `accent.light-top` (its colour at the top) and `accent.light-end` (how
+far down the button it is gone, a share of the height). The other styles turn it off with
+0px, transparent and 0%. The shared `Button` has it, and so does a button written with the
+accent's class (`bg-[var(--color-accent)]`, `bg-[var(--color-accent-fill)]`). A button
+that wears the accent to show a choice, such as a picked day, isn't lit: give it
+`data-accent-picked`. `accent-light.test.ts` fails on one that isn't sorted.
+
 ### Corners
 
 `radius.base` is the one knob. Every corner role is `calc(var(--radius-base) * factor)`:

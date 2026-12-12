@@ -307,6 +307,7 @@ function ScheduleEditor({ initial, onCancel, onSave, isEdit }: ScheduleEditorPro
                   <button
                     key={d}
                     onClick={() => toggleDay(d)}
+                    data-accent-picked=""
                     className={`px-2 py-1 type-control cursor-pointer no-drag ${
                       on
                         ? 'bg-[var(--color-accent-fill)] text-[var(--color-on-accent)]'
@@ -353,6 +354,7 @@ function ScheduleEditor({ initial, onCancel, onSave, isEdit }: ScheduleEditorPro
                   <button
                     key={m}
                     onClick={() => toggleMonth(m)}
+                    data-accent-picked=""
                     className={`px-2 py-1 type-control cursor-pointer no-drag ${
                       on
                         ? 'bg-[var(--color-accent-fill)] text-[var(--color-on-accent)]'

@@ -249,6 +249,10 @@ export const ZEN_STYLE_SHIELD: Readonly<Record<string, string>> = {
   '--ring-surface': '0 0 #0000',
   '--ring-field': '0 0 #0000',
   '--ring-focus': '0 0 0 2px var(--zen-accent)',
+  // No light along an accent button's edge.
+  '--accent-light-width': '0px',
+  '--accent-light-top': 'transparent',
+  '--accent-light-end': '0%',
   // Layout: the Garden's own gap, no window inset, a small menu inset.
   '--gap-pane': zen('gap'),
   '--gap-tile': 'calc(var(--zen-gap) / 2)',

@@ -97,6 +97,7 @@ export function RoleSkillEditor({
                 <button
                   key={mode}
                   onClick={() => setPreviewMode(mode)}
+                  data-accent-picked=""
                   className={`px-2 py-1 type-control transition-colors no-drag cursor-pointer ${
                     previewMode === mode
                       ? 'bg-[var(--color-accent-fill)] text-[var(--color-on-accent)]'

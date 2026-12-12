@@ -244,6 +244,7 @@ export function StashSquareButton({
       title={tip(`Stash: ${chord} saves what you're writing; ${chord} on an empty box opens this`)}
       onMouseDown={(e) => e.preventDefault()}
       onClick={onToggle}
+      data-accent-picked=""
       className={`inline-flex flex-shrink-0 items-center justify-center transition-colors ${
         open
           ? 'bg-[var(--color-accent)] text-[var(--color-on-accent)]'

@@ -2100,6 +2100,7 @@ export function TerminalComposeBar({
           data-testid="compose-slash-button"
           disabled={sending}
           onClick={toggleSlashMenu}
+          data-accent-picked=""
           className={`inline-flex flex-shrink-0 items-center justify-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
             slashCommand
               ? 'bg-[var(--color-accent)] text-[var(--color-on-accent)] hover:opacity-90'

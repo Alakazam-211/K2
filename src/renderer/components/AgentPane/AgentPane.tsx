@@ -261,6 +261,7 @@ function WorktreeDetailPane({ worktreeId, projectPath }: { worktreeId: string; p
                 }
               }}
               disabled={disabled}
+              data-accent-picked=""
               className={`px-3 py-1 text-[10px] font-medium transition-colors no-drag cursor-pointer ${
                 activeTab === key
                   ? 'bg-[var(--color-accent)] text-[var(--color-on-accent)]'

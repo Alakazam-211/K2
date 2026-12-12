@@ -348,6 +348,7 @@ function ScheduledForm({
                     : [...state.days, d.key]
                   update({ days: next })
                 }}
+                data-accent-picked=""
                 className={`w-7 h-7 text-[10px] font-medium transition-colors cursor-pointer ${
                   state.days.includes(d.key)
                     ? 'bg-[var(--color-accent)] text-[var(--color-on-accent)]'
@@ -385,6 +386,7 @@ function ScheduledForm({
                       : [...state.daysOfMonth, d]
                     update({ daysOfMonth: next })
                   }}
+                  data-accent-picked=""
                   className={`w-full aspect-square text-[10px] font-medium transition-colors cursor-pointer ${
                     state.daysOfMonth.includes(d)
                       ? 'bg-[var(--color-accent)] text-[var(--color-on-accent)]'
@@ -439,6 +441,7 @@ function ScheduledForm({
                       : [...state.months, m.key]
                     update({ months: next })
                   }}
+                  data-accent-picked=""
                   className={`px-2 py-1.5 text-[10px] font-medium transition-colors cursor-pointer ${
                     state.months.includes(m.key)
                       ? 'bg-[var(--color-accent)] text-[var(--color-on-accent)]'

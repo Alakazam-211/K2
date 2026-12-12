@@ -820,7 +820,7 @@ function FileViewerPaneInner({ filePath, paneId, paneGroupId, tabId, initialScro
         {/* View mode toggle (Preview | Edit; Preview | Source for DXF) */}
         {showViewToggle && (
           <div className="flex border border-[var(--color-border)]">
-            <button
+            <button data-accent-picked=""
               className={`px-2 py-0.5 text-[10px] font-medium transition-colors ${
                 viewMode === 'rendered'
                   ? 'bg-[var(--color-accent)] text-[var(--color-on-accent)]'
@@ -830,7 +830,7 @@ function FileViewerPaneInner({ filePath, paneId, paneGroupId, tabId, initialScro
             >
               Preview
             </button>
-            <button
+            <button data-accent-picked=""
               className={`px-2 py-0.5 text-[10px] font-medium transition-colors ${
                 viewMode === 'raw'
                   ? 'bg-[var(--color-accent)] text-[var(--color-on-accent)]'

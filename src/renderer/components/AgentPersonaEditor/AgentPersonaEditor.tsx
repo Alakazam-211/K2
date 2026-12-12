@@ -304,6 +304,7 @@ export function AgentPersonaEditor({ agentName, projectPath, onClose }: AgentPer
                   <button
                     key={mode}
                     onClick={() => setPreviewMode(mode)}
+                    data-accent-picked=""
                     className={`px-2 py-1 text-[10px] font-medium transition-colors no-drag cursor-pointer ${
                       previewMode === mode
                         ? 'bg-[var(--color-accent)] text-[var(--color-on-accent)]'

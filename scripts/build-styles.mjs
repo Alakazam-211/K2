@@ -52,6 +52,8 @@ const REQUIRED_TOKEN_SLOTS = {
   inset: ['window', 'menu'],
   divider: ['width', 'color'],
   ring: ['surface', 'field', 'focus'],
+  // The light along an accent button's edge (Glass's; 0px, transparent and 0% elsewhere).
+  accent: ['light-width', 'light-top', 'light-end'],
   shadow: ['1', '2', '3', '4', '5'],
   material: ['blur', 'saturate', 'tint', 'tint-opacity', 'edge', 'sheen'],
   tile: ['fill', 'raised', 'edge', 'sheen', 'shadow'],

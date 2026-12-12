@@ -131,8 +131,12 @@ unit_prefix = "k2"
 # icon, icons/menubar/k5-template-blocks-22@2x.png (k2_brand::tray); the
 # release the disk image background, icons/dmg-background.png (no words;
 # scripts/brand/dmg-background.py makes it from K2's and icons/icon.png).
+# mark: the logo the renderer draws (the top-left menu button, What's New,
+# the switch's first screen and its [K2] -> [K5] marks), the app icon's own
+# artwork (icons/icon.png, 512x512); left out, the app's own (K2's).
 [look]
 icons = "icons"
+mark = "icons/icon.png"
 
 # Where people are sent. The site and the account dashboard are K5's own,
 # on k5.dev (the same site k2.dev serves). repo stays the release repo's

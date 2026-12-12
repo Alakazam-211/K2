@@ -22,7 +22,9 @@
 #    or a variable or shell function that holds or returns it (followed
 #    through every shipping file), must not run `ln` or `symlink`, and must
 #    not name a path ending in /k2 or /k5 (cli/k2, the script it reads its
-#    version from, aside). The binary keeps its own name everywhere.
+#    version from, aside). CARGO_TARGET_DIR is no such variable: it is the
+#    folder cargo builds every program in, set per script (build-linux-bins.sh
+#    gives k5-cli one of its own). The binary keeps its own name everywhere.
 # 3. A shipping file stops shipping it: each line in SHIPS below must still
 #    be in its file.
 # 4. A Windows file names it at all: Windows keeps the script (Authenticode
@@ -213,6 +215,8 @@ for f in files:
 # What holds the binary's name: a variable set to a value that names it
 # (inside a function, only for that function), and a function that prints
 # it (a path helper). Followed until nothing new turns up.
+FOLDERS = {"CARGO_TARGET_DIR"}  # a build folder, never the binary: a path to
+# the binary in it names k5-cli itself
 glob_vars, fn_vars, funcs = set(), set(), set()
 def names(text, f, fn):
     if "k5-cli" in text:
@@ -226,7 +230,7 @@ while grew:
     grew = False
     for f, n, l, fn in code:
         for v, val in ASSIGN.findall(l):
-            if names(val, f, fn):
+            if v not in FOLDERS and names(val, f, fn):
                 key = v if fn is None else (f, fn, v)
                 pool = glob_vars if fn is None else fn_vars
                 if key not in pool:
@@ -375,6 +379,13 @@ K=packaging/arch/PKGBUILD
 echo '    install -Dm755 "${target}/release/k5-cli" "${pkgdir}/usr/bin/k5"' >>"$T/$K"
 expect_fail "a package that installs k5-cli as k5" "RENAMES k5-cli: $K:"
 fresh "$K"
+echo '    install -Dm755 "${CARGO_TARGET_DIR}/release/k5-cli" "${pkgdir}/usr/bin/k2"' >>"$T/$K"
+expect_fail "a package that installs k5-cli from cargo's folder as k2" "RENAMES k5-cli: $K:"
+fresh "$K"
+L=scripts/ci/build-linux-bins.sh
+echo 'cp "$K5_REL/$K5CLI" "$OUT/k2"' >>"$T/$L"
+expect_fail "build-linux-bins.sh putting its k5-cli under another name" "RENAMES k5-cli: $L:"
+fresh "$L"
 W=.github/workflows/daemon-binaries.yml
 echo '          cp k5-cli-linux-x86_64 dist/k2' >>"$T/$W"
 expect_fail "a workflow that copies k5-cli to k2" "RENAMES k5-cli: $W:"

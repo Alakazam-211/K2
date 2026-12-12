@@ -25,15 +25,14 @@
 // pick that changes nothing.
 
 import type { StyleChoiceMeta, StyleMeta } from '@/styles.generated'
+import { APPLE_SIGNS, HOLD_APPLE_NATIVE } from '@shared/shape-calc.mjs'
 
 /** corner-shape in its functional form, the form Glass's tokens use. */
 export const SQUIRCLE_NATIVE_CONDITION = 'corner-shape: superellipse(2)'
 /** The WebKit engines the matched corners are for: they know this 9-slice mask. */
 export const SQUIRCLE_FALLBACK_CONDITION = '-webkit-mask-box-image: url("data:image/svg+xml,") 1 fill / 1px'
-/** WebKit, by two declarations only it knows: Apple's font keyword (macOS and
- *  iOS) and a prefix it alone kept (Linux has only this one). Either is enough.
- *  Chromium has neither. */
-export const SQUIRCLE_APPLE_CONDITION = '(font: -apple-system-body) or (-webkit-initial-letter: 1)'
+/** WebKit, by declarations only it knows. Chromium has neither. */
+export const SQUIRCLE_APPLE_CONDITION = APPLE_SIGNS
 
 /** HOLD: WebKit draws matched corners even where it says it has corner-shape.
  *
@@ -43,14 +42,15 @@ export const SQUIRCLE_APPLE_CONDITION = '(font: -apple-system-body) or (-webkit-
  *  equal (corners-squircle.test.ts):
  *    1. the `and (not ...)` in the @supports gate of corners-squircle.css,
  *       which keeps the native rules out of WebKit;
- *    2. this constant, which sends WebKit to the matched corners.
- *  To lift it, drop the first and set this to false, in one change. First look,
+ *    2. HOLD_APPLE_NATIVE in src/shared/shape-calc.mjs, read here, which sends
+ *       WebKit to the matched corners.
+ *  To lift it, drop the first and set the second to false, in one change. First look,
  *  in the app on a Mac whose WebKit has corner-shape, at: borders, shadows, the
  *  top sheen and focus rings on the curve; blur that stays inside it (menus,
  *  toasts, the header bands); the merged glass against its buttons; a long
  *  Thread and a window resize for smoothness. The phone app has the same hold
  *  under the same name. */
-export const HOLD_APPLE_NATIVE = true
+export { HOLD_APPLE_NATIVE }
 
 /** Where Corner shape can work at all: Glass's `requires` for it. */
 export const SQUIRCLE_REQUIRES = `(${SQUIRCLE_NATIVE_CONDITION}) or (${SQUIRCLE_FALLBACK_CONDITION})`

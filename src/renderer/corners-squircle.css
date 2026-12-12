@@ -59,7 +59,7 @@
  * plain corners instead (corners-squircle-match.css). Only WebKit knows its two
  * declarations; either is enough. The hold is in TWO places, which a test keeps
  * equal: to lift it, drop the `and (not ...)` here and set HOLD_APPLE_NATIVE to
- * false in lib/squircle-mode, in one change. */
+ * false in src/shared/shape-calc.mjs, in one change. */
 @supports (corner-shape: superellipse(2)) and (not ((font: -apple-system-body) or (-webkit-initial-letter: 1))) {
   /* ── The radii a continuous corner needs ───────────────────────────── */
   html[data-style="glass"] {

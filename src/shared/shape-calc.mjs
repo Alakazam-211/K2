@@ -88,14 +88,17 @@ export function classifyShape({ width, height, fullyRound, hasText, isSignal }) 
  *  and change every stylesheet that writes the condition out, in one change. */
 export const HOLD_APPLE_NATIVE = true
 
+/** Apple's engine, told by two declarations only it knows: its font keyword,
+ *  and a prefix it alone kept (its Linux builds have only that one). Either is
+ *  enough. */
+export const APPLE_SIGNS = '(font: -apple-system-body) or (-webkit-initial-letter: 1)'
+
 /** The @supports condition for drawing with the engine's own corner-shape.
- *  Held, it leaves out Apple's engine, told by two declarations only it
- *  knows: its font keyword, and a prefix it alone kept (its Linux builds have
- *  only that one). It asks for the functional form: an engine that knew only
- *  the `squircle` keyword would drop superellipse(). */
+ *  Held, it leaves out Apple's engine. It asks for the functional form: an
+ *  engine that knew only the `squircle` keyword would drop superellipse(). */
 export function nativeCondition(hold = HOLD_APPLE_NATIVE) {
   const native = '(corner-shape: superellipse(2))'
-  return hold ? `${native} and (not ((font: -apple-system-body) or (-webkit-initial-letter: 1)))` : native
+  return hold ? `${native} and (not (${APPLE_SIGNS}))` : native
 }
 
 // -- The outline of a box, as an SVG path ------------------------------------

@@ -7,6 +7,7 @@ export const A: number
 export const MATCH: number
 export const TRUE_CURVE_MIN_PX: number
 export const HOLD_APPLE_NATIVE: boolean
+export const APPLE_SIGNS: string
 export const PATH_SIZE: number
 export const PATH_SPAN: number
 export const SEAM: number

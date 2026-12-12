@@ -20,6 +20,7 @@ import { CLI_NAME, PRODUCT_NAME } from '@/lib/brand'
 import { daemonErrorText } from '@/lib/daemon-error'
 import { useConnectHostStore } from '@/stores/connect-host'
 import { AccessSheet, DIALOG_MUTED } from '@/components/Settings/sections/AccessDialogs'
+import { useAdminUserSettled } from '@/components/OwnerAccountPrompt/account-first'
 import {
   APPS_PAGE_EVENT,
   OPEN_EVENT,
@@ -53,6 +54,8 @@ export function AppsReadyOffer(): React.JSX.Element | null {
    *  hidden in this window, nothing recorded. */
   const [hiddenFor, setHiddenFor] = useState<string | null>(null)
   const mounted = useRef(true)
+  /** "Create your admin user" comes first: the card waits behind it. */
+  const accountFirst = !useAdminUserSettled()
 
   const read = useCallback(async (): Promise<void> => {
     try {
@@ -115,7 +118,7 @@ export function AppsReadyOffer(): React.JSX.Element | null {
     }
   }
 
-  if (!status || !status.owner) return null
+  if (!status || !status.owner || accountFirst) return null
   const offer = status.offer && status.offer.trigger !== hiddenFor ? status.offer : null
   if (!open && !offer) return null
 

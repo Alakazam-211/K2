@@ -72,7 +72,7 @@ function Bar(): React.JSX.Element {
     >
       <div className="flex items-center gap-2">
         <DesktopChromeLeft />
-        <img src={APP_LOGO} alt="" className="h-4 w-4 rounded-[3px]" data-testid="k5-first-bar-mark" />
+        <img src={APP_LOGO} alt="" className="h-4 w-4" data-testid="k5-first-bar-mark" />
         <span className="type-row font-medium text-[var(--color-text-primary)]">{PRODUCT_NAME}</span>
       </div>
       <DesktopChromeRight />
@@ -84,9 +84,9 @@ function Bar(): React.JSX.Element {
 function Marks(): React.JSX.Element {
   return (
     <div className="flex items-center gap-4" data-testid="k5-first-marks" aria-hidden="true">
-      <img src={k2Logo} alt="" className="h-16 w-16 rounded-[14px]" />
+      <img src={k2Logo} alt="" className="h-16 w-16 rounded-[calc(var(--radius-box)*1.75)]" />
       <ArrowRightIcon className="h-5 w-5 text-[var(--color-text-secondary)]" />
-      <img src={APP_LOGO} alt="" className="h-16 w-16 rounded-[14px]" />
+      <img src={APP_LOGO} alt="" className="h-16 w-16 rounded-[calc(var(--radius-box)*1.75)]" />
     </div>
   )
 }
@@ -452,11 +452,12 @@ export default function K5FirstScreen({ unfinished = false }: { unfinished?: boo
             </div>
             <p className="mb-5 text-[12px] leading-normal text-[var(--color-text-secondary)]">{F.freshConfirmBody}</p>
             <div className="flex justify-end gap-2">
-              <Button variant="quiet" onClick={() => setPhase('choice')} data-testid="k5-first-fresh-cancel">
+              <Button variant="quiet" size="md" onClick={() => setPhase('choice')} data-testid="k5-first-fresh-cancel">
                 {F.cancel}
               </Button>
               <Button
                 variant="accent"
+                size="md"
                 autoFocus
                 onClick={() => {
                   void chooseHome('fresh').catch(() => setPhase('choice'))

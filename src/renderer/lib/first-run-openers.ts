@@ -12,7 +12,7 @@ import { promptEligible } from '@/components/OwnerAccountPrompt/OwnerAccountProm
 import { startAddWorkspace } from '@/lib/start-add-workspace'
 import { useFirstRunStore, type FirstRunOpens } from '@/stores/first-run'
 import { openKesselSheet } from '@/stores/kessel-sheet'
-import { openFirstAgent } from '@/lib/open-workspace-thread'
+import { openWorkspaceChat } from '@/lib/open-workspace-thread'
 import { useToastStore } from '@/stores/toast'
 import { installGitTools, recheckGitTools } from '@/lib/git-tools'
 import { copyToClipboard } from '@/components/common/chat-copy'
@@ -25,12 +25,12 @@ import { startPhoneGuide } from '@/lib/tours/guide-phone'
 export const COS_START_FAILED_TEXT = "Couldn't start hiring your Chief of Staff"
 
 /** Post "Let's hire my Chief of Staff." into Kessel's Thread as this person,
- *  then open Kessel's Chat tab in Split (terminal and Thread side by side).
+ *  then open Kessel's Chat tab in the view the person last had it in.
  *  A refusal is a toast. */
 export async function startChiefOfStaffHire(): Promise<void> {
   try {
     const workspaceId = await useFirstRunStore.getState().startChiefOfStaff()
-    await openFirstAgent(workspaceId)
+    await openWorkspaceChat(workspaceId)
   } catch (e) {
     const why = (e instanceof Error ? e.message : String(e)).replace(/^Error:\s*/, '')
     useToastStore.getState().addToast(why ? `${COS_START_FAILED_TEXT}: ${why}` : `${COS_START_FAILED_TEXT}.`, 'error', 6000)

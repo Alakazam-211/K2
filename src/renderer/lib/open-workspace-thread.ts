@@ -1,9 +1,10 @@
 // Open a workspace's Chat tab in the Thread view, on the window's server.
-// `openWorkspaceView` opens it in another view the same way: Kessel, the
-// first agent, opens in Split (its terminal on the left, the Thread on the
-// right) right after it's made and when the person starts hiring their
-// Chief of Staff (prd-setup-checklist-v1 §10, `kessel-first-run-contract.md`,
-// `openFirstAgent`); and
+// `openWorkspaceView` opens it in another view the same way: a first agent
+// (Kessel, or one made with a tool that asks things in its terminal first)
+// opens once in the view its maker picks, Thread unless something waits in
+// its terminal, then Split with the terminal beside the Thread
+// (`openFirstAgent`); `openWorkspaceChat` opens it again in whatever view the
+// person left it in (hiring the Chief of Staff, Open Kessel); and
 // `openAgentTerminal` opens an agent's terminal by its address (a K2
 // notice's "Open its terminal" on another workspace's agent).
 //
@@ -66,17 +67,25 @@ export function openWorkspaceThread(projectId: string): Promise<boolean> {
   return openWorkspaceView(projectId, 'thread')
 }
 
-/** Open the first agent (Kessel) in Split: its terminal (the agent's
- *  thoughts) on the left, the Thread (your talk with it) on the right. */
-export function openFirstAgent(projectId: string): Promise<boolean> {
-  return openWorkspaceView(projectId, 'split')
+/** Open a just-made agent's Chat tab the first time, in `view`: the Thread,
+ *  or Split (its terminal, the agent's thoughts, beside the Thread) when it
+ *  asks something in its terminal before it can answer. Remembered like a
+ *  pick the person made. */
+export function openFirstAgent(projectId: string, view: 'thread' | 'split'): Promise<boolean> {
+  return openWorkspaceView(projectId, view)
+}
+
+/** Open `projectId`'s Chat tab again, in the view the person last had there
+ *  (else this client's "New agents open in"). */
+export function openWorkspaceChat(projectId: string): Promise<boolean> {
+  return openWorkspaceView(projectId, null)
 }
 
 /** Open `projectId`'s Chat tab in `view` (a K2 notice's "Open its
  *  terminal" asks for `terminal`), as {@link openWorkspaceThread} does. */
-export async function openWorkspaceView(projectId: string, view: SessionViewTab): Promise<boolean> {
+export async function openWorkspaceView(projectId: string, view: SessionViewTab | null): Promise<boolean> {
   if (!projectId) return false
-  requestSessionView(projectId, view)
+  if (view) requestSessionView(projectId, view)
   useSettingsStore.getState().closeSettings()
   const find = () => useProjectsStore.getState().projects.find((p) => p.id === projectId)
   let project = find()

@@ -89,7 +89,9 @@ import { useSettingsStore } from '@/stores/settings'
 import { ReviewCard, ReviewItems, ReviewRow, ReviewSection, TemplateSheetFrame } from './TemplateSheetFrame'
 import { hireRowWords, rowNote } from './review-words'
 import { PRODUCT_NAME } from '@/lib/brand'
-import { aiToolLabel, ASKS_IN_TERMINAL } from '@/lib/ai-tools'
+import { aiToolLabel, ASKS_IN_TERMINAL, CREATE_AGENT_TERMINAL_MS, createAgentTerminalFirst } from '@/lib/ai-tools'
+
+export { CREATE_AGENT_TERMINAL_MS, createAgentTerminalFirst }
 import { useToastStore } from '@/stores/toast'
 
 // ── Copy (purpose only) ──────────────────────────────────────────────
@@ -129,18 +131,6 @@ export const CREATE_AGENT_LIBRARY_NOTE = 'Its charter is someone’s own instruc
 export function createAgentToolOffText(display: string): string {
   return `${display}’s launch preset is off on this server. Pick another tool, or turn it on in Settings → Language Models → Providers / Models → Launch presets.`
 }
-
-/** A tool that asks to be signed in, and about its folder, in its own
- *  terminal: said on the tool step, and again as the agent opens. */
-export function createAgentTerminalFirst(display: string): { before: string; after: string } {
-  return {
-    before: `${display} may ask you to sign in, or whether you trust the agent’s folder. ${PRODUCT_NAME} opens its terminal so you can answer.`,
-    after: `Answer what ${display} asks in the terminal on the left. Your agent starts once you have.`,
-  }
-}
-
-/** How long the second of those stays (long enough to read, then act on). */
-export const CREATE_AGENT_TERMINAL_MS = 20000
 
 type Step = 'pick' | 'name' | 'tool' | 'review'
 
@@ -511,7 +501,7 @@ function CreateAgentBody(): React.JSX.Element {
       if (asksInTerminal) {
         // Its sign-in and its folder question wait in its terminal: open it
         // beside the Thread, and say so.
-        void openFirstAgent(made.id || made.workspaceId)
+        void openFirstAgent(made.id || made.workspaceId, 'split')
         useToastStore.getState().addToast(createAgentTerminalFirst(asksInTerminal).after, 'info', CREATE_AGENT_TERMINAL_MS)
       } else {
         void openWorkspaceThread(made.id || made.workspaceId)

@@ -15,9 +15,11 @@
 //      before Kessel's first start; Not now (or no answer) leaves Claude to
 //      ask in its terminal.
 //
-// Create Kessel posts `first-run/kessel` (with `focusGroup` when one is chosen), then opens Kessel's Chat tab in Split,
-// its terminal beside the Thread (asked for explicitly, not this client's
-// "New agents open in"). The
+// Create Kessel posts `first-run/kessel` (with `focusGroup` when one is chosen), then opens Kessel's Chat tab
+// the first time in Thread view, or in Split (its terminal beside the Thread,
+// with a line saying to answer there) when its tool may wait in its terminal
+// first: Claude (`kesselFirstView`). Asked for explicitly, not this client's
+// "New agents open in"; later opens keep the person's view. The
 // daemon decides who may (owner token, Owner, Admin) and refuses anything
 // else; its refusal is shown as it says it. An Admin creator is told Kessel asks
 // an Owner before changing the organization (the daemon leaves
@@ -41,7 +43,7 @@ import { DIALOG_FIELD, DIALOG_LABEL, DIALOG_MUTED, FailedNote } from '@/componen
 import { LlmLoginSheet } from '@/components/Settings/shared/LlmLoginSheet'
 import { SETTING_ROW_LABEL, SettingDropdown } from '@/components/Settings/controls/SettingControls'
 import { daemonCliGet } from '@/lib/daemon-cli'
-import { openFirstAgent } from '@/lib/open-workspace-thread'
+import { openFirstAgent, openWorkspaceChat } from '@/lib/open-workspace-thread'
 import { primaryScope } from '@/kessel/server-scope'
 import { resolveAgentCommand } from '@/lib/agent-resolve'
 import { useFirstRunStore, watchFirstRun, type KesselDefaults } from '@/stores/first-run'
@@ -52,7 +54,7 @@ import { usePresetsStore } from '@/stores/presets'
 import { useSettingsStore } from '@/stores/settings'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { LEAD_AGENT_NAME } from '@/lib/brand-copy'
-import { aiToolLabel, KESSEL_TOOLS, listWords, OTHER_AGENT_TOOLS } from '@/lib/ai-tools'
+import { aiToolLabel, CREATE_AGENT_TERMINAL_MS, createAgentTerminalFirst, kesselFirstView, KESSEL_TOOLS, listWords, OTHER_AGENT_TOOLS } from '@/lib/ai-tools'
 import { harnessLabel } from '@/lib/pinned-harness'
 import {
   BYPASS_CONSENT_NOT_NOW,
@@ -491,7 +493,12 @@ function KesselSheetBody(): React.JSX.Element {
       }
       const made = await useFirstRunStore.getState().createKessel(req, scope)
       close()
-      void openFirstAgent(made.workspaceId)
+      // Its first open: Thread view, or Split with the line when Claude may
+      // wait in its terminal.
+      const first = kesselFirstView(tool, made.bypassConsent === 'accepted' || made.bypassConsent === 'failed' || made.bypassConsent === 'not_claude' ? made.bypassConsent : null)
+      void openFirstAgent(made.workspaceId, first.view)
+      // A failed accept's own toast says Claude asks in its terminal.
+      if (first.asks && made.bypassConsent !== 'failed') useToastStore.getState().addToast(createAgentTerminalFirst(toolName(tool)).after, 'info', CREATE_AGENT_TERMINAL_MS)
       // Kessel is made either way; without the record Claude asks in its
       // terminal. Say so, and where to accept again.
       if (made.bypassConsent === 'failed') {
@@ -514,7 +521,7 @@ function KesselSheetBody(): React.JSX.Element {
   const openKessel = (): void => {
     if (!seat) return
     close()
-    void openFirstAgent(seat.workspaceId)
+    void openWorkspaceChat(seat.workspaceId)
   }
 
   /** The sign-in sheet is up in this sheet's place: every tool to choose

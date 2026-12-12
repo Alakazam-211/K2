@@ -5,6 +5,7 @@
 
 import { CLI_INSTALL_LABELS, isInstallableCli } from '@/lib/ensure-cli'
 import { LEAD_AGENT_NAME } from '@/lib/brand-copy'
+import { PRODUCT_NAME } from '@/lib/brand'
 
 /** The tools Kessel can use, in the checklist's order. */
 export const KESSEL_TOOLS: readonly string[] = ['claude', 'codex', 'grok']
@@ -41,4 +42,27 @@ export function kesselCantRunText(display: string): string {
 export function listWords(words: readonly string[], last: 'and' | 'or' = 'and'): string {
   if (words.length <= 1) return words.join('')
   return `${words.slice(0, -1).join(', ')} ${last} ${words[words.length - 1]}`
+}
+
+/** A tool that asks to be signed in, and about its folder, in its own
+ *  terminal: said on the tool step, and again as the agent opens. */
+export function createAgentTerminalFirst(display: string): { before: string; after: string } {
+  return {
+    before: `${display} may ask you to sign in, or whether you trust the agent’s folder. ${PRODUCT_NAME} opens its terminal so you can answer.`,
+    after: `Answer what ${display} asks in the terminal on the left. Your agent starts once you have.`,
+  }
+}
+
+/** How long the second of those stays (long enough to read, then act on). */
+export const CREATE_AGENT_TERMINAL_MS = 20000
+
+
+/** Kessel's first open: Thread view, unless its tool waits in its terminal
+ *  first. Claude may (its Bypass Permissions menu when it wasn't accepted in
+ *  the sheet, and K5 can't rule out a first-run screen of its own), so Claude
+ *  opens in Split; `asks` is true when the menu is sure to show (the line
+ *  then says to answer it). */
+export function kesselFirstView(tool: string, bypass: 'accepted' | 'not_claude' | 'failed' | null): { view: 'thread' | 'split'; asks: boolean } {
+  if (tool !== 'claude') return { view: 'thread', asks: false }
+  return { view: 'split', asks: bypass !== 'accepted' }
 }

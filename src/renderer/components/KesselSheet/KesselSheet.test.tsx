@@ -13,7 +13,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const h = vi.hoisted(() => ({
   daemonCliGet: vi.fn(),
   daemonCliPost: vi.fn(),
-  openFirstAgent: vi.fn(async (_id: string) => true),
+  openFirstAgent: vi.fn(async (_id: string, _view?: string) => true),
+  openWorkspaceChat: vi.fn(async (_id: string) => true),
   defaultAgent: 'codex',
 }))
 
@@ -50,7 +51,10 @@ vi.mock('@/stores/focus-groups', async () => {
   }
 })
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: async () => {} }))
-vi.mock('@/lib/open-workspace-thread', () => ({ openFirstAgent: (id: string) => h.openFirstAgent(id) }))
+vi.mock('@/lib/open-workspace-thread', () => ({
+  openFirstAgent: (id: string, view: string) => h.openFirstAgent(id, view),
+  openWorkspaceChat: (id: string) => h.openWorkspaceChat(id),
+}))
 vi.mock('@/stores/settings', () => ({
   useSettingsStore: (sel: (s: { defaultAgent: string }) => unknown) => sel({ defaultAgent: h.defaultAgent }),
 }))
@@ -61,6 +65,7 @@ vi.mock('@/stores/presets', () => ({
 import { act } from 'react'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { CHOOSE_TOOL_COPY } from '@/components/Settings/shared/LlmLoginSheet'
+import { kesselFirstView } from '@/lib/ai-tools'
 import KesselSheet, {
   KESSEL_CREATE_FAILED,
   createFailedNext,
@@ -129,6 +134,7 @@ beforeEach(() => {
   h.daemonCliGet.mockReset()
   h.daemonCliPost.mockReset()
   h.openFirstAgent.mockClear()
+  h.openWorkspaceChat.mockClear()
   h.defaultAgent = 'codex'
   who = { owner: true, role: 'owner' }
   heldWho = null
@@ -301,7 +307,7 @@ describe('KesselSheet', () => {
       fireEvent.click(screen.getByTestId('kessel-create'))
     })
     expect(h.daemonCliPost).toHaveBeenCalledWith('first-run/kessel', { tool: 'claude', name: 'Kay', handle: 'kay' })
-    await waitFor(() => expect(h.openFirstAgent).toHaveBeenCalledWith('ws-kessel'))
+    await waitFor(() => expect(h.openFirstAgent).toHaveBeenCalledWith('ws-kessel', expect.any(String)))
     expect(useKesselSheetStore.getState().isOpen).toBe(false)
   })
 
@@ -340,7 +346,8 @@ describe('KesselSheet', () => {
     expect(screen.getByRole('heading').textContent).toBe(KESSEL_EXISTS_TITLE)
     expect(screen.queryByTestId('kessel-step')).toBeNull()
     fireEvent.click(screen.getByTestId('kessel-open'))
-    expect(h.openFirstAgent).toHaveBeenCalledWith('ws-kessel')
+    expect(h.openWorkspaceChat).toHaveBeenCalledWith('ws-kessel')
+    expect(h.openFirstAgent).not.toHaveBeenCalled()
   })
 
   it('Kessel made meanwhile: Create Kessel turns into the Kessel that is there', async () => {
@@ -513,6 +520,47 @@ describe('KesselSheet: the signed-in tools can’t be read', () => {
     give()
     await settled()
     expect(screen.getByTestId('kessel-tool-codex')).toBeTruthy()
+  })
+})
+
+describe('KesselSheet: the first open of Kessel’s chat', () => {
+  const created = async (pick: string, over: Record<string, unknown> = {}, accept = false): Promise<void> => {
+    accountsBody = { tools: [tool('claude', 'Claude', [{ id: 'a1', state: 'signed_in', kind: 'subscription' }]), tool('codex', 'Codex', [{ id: 'a2', state: 'signed_in', kind: 'subscription' }]), tool('grok', 'Grok', [{ id: 'a4', state: 'signed_in', kind: 'subscription' }])] }
+    h.daemonCliPost.mockResolvedValue({ workspaceId: 'ws-kessel', name: 'Kessel', path: '/p', ...over })
+    useToastStore.setState({ toasts: [] })
+    await openSheet()
+    await toStep2(pick)
+    if (accept) fireEvent.click(screen.getByTestId('kessel-bypass-accept'))
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('kessel-create'))
+    })
+  }
+  const lines = (): string[] => useToastStore.getState().toasts.map((t) => t.message)
+
+  it.each(['codex', 'grok'])('%s: Thread view, nothing said of a terminal', async (pick) => {
+    await created(pick)
+    expect(h.openFirstAgent).toHaveBeenCalledWith('ws-kessel', 'thread')
+    expect(lines()).toEqual([])
+  })
+
+  it('Claude, its bypass question not accepted: Split, and the line says to answer in the terminal', async () => {
+    await created('claude')
+    expect(h.openFirstAgent).toHaveBeenCalledWith('ws-kessel', 'split')
+    expect(lines()).toEqual(['Answer what Claude asks in the terminal on the left. Your agent starts once you have.'])
+  })
+
+  it('Claude, accepted and recorded: still Split, as Claude may ask something of its own first, with no line', async () => {
+    await created('claude', { bypassConsent: 'accepted' }, true)
+    expect(h.openFirstAgent).toHaveBeenCalledWith('ws-kessel', 'split')
+    expect(lines()).toEqual([])
+  })
+
+  it('the first-view rule', () => {
+    expect(kesselFirstView('codex', null)).toEqual({ view: 'thread', asks: false })
+    expect(kesselFirstView('grok', 'not_claude')).toEqual({ view: 'thread', asks: false })
+    expect(kesselFirstView('claude', null)).toEqual({ view: 'split', asks: true })
+    expect(kesselFirstView('claude', 'failed')).toEqual({ view: 'split', asks: true })
+    expect(kesselFirstView('claude', 'accepted')).toEqual({ view: 'split', asks: false })
   })
 })
 
@@ -696,7 +744,7 @@ describe('KesselSheet bypass question (step 2, Claude only)', () => {
     await act(async () => {
       fireEvent.click(screen.getByTestId('kessel-create'))
     })
-    await waitFor(() => expect(h.openFirstAgent).toHaveBeenCalledWith('ws-kessel'))
+    await waitFor(() => expect(h.openFirstAgent).toHaveBeenCalledWith('ws-kessel', expect.any(String)))
     const line = "Your accept for Kessel didn't save. Claude asks in its terminal instead. You can accept again in Workspace settings → Agent."
     expect(KESSEL_BYPASS.failed('Claude')).toBe(line)
     const toasts = useToastStore.getState().toasts
@@ -714,7 +762,7 @@ describe('KesselSheet bypass question (step 2, Claude only)', () => {
     await act(async () => {
       fireEvent.click(screen.getByTestId('kessel-create'))
     })
-    await waitFor(() => expect(h.openFirstAgent).toHaveBeenCalledWith('ws-kessel'))
+    await waitFor(() => expect(h.openFirstAgent).toHaveBeenCalledWith('ws-kessel', expect.any(String)))
     expect(useToastStore.getState().toasts.filter((t) => t.message.includes('accept'))).toEqual([])
   })
 
@@ -899,7 +947,7 @@ describe('Kessel sheet helpers', () => {
       expect(asks).toEqual([{ action: 'admin-agents', secretId: 'setup:kessel', reason: KESSEL_ADMIN_AGENT_PASSWORD_REASON }])
       expect(h.daemonCliPost).toHaveBeenCalledTimes(2)
       expect(h.daemonCliPost.mock.calls[1][1]).toMatchObject({ adminAgent: true, adminAgentConfirmToken: 'tok-1' })
-      await waitFor(() => expect(h.openFirstAgent).toHaveBeenCalledWith('ws-kessel'))
+      await waitFor(() => expect(h.openFirstAgent).toHaveBeenCalledWith('ws-kessel', expect.any(String)))
     })
 
     it('a cancelled password makes nothing and the sheet stays', async () => {

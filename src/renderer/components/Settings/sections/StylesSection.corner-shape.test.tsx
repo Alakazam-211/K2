@@ -66,8 +66,8 @@ describe('the Corner shape choice: manifest', () => {
     expect(choice).toBeDefined()
     expect(choice!.label).toBe('Corner shape')
     expect(choice!.default).toBe('squircle')
-    // The stylesheet's own gate: corners-squircle.test.ts pins the two together.
-    expect(choice!.requires).toContain('(corner-shape: superellipse(2))')
+    // Native corner-shape, or the mask fallback (the row waits for the fallback to draw).
+    expect(choice!.requires).toBe('(corner-shape: superellipse(2)) or (-webkit-mask-box-image: url("data:image/svg+xml,") 1 fill / 1px)')
     expect(choice!.options.map((o) => [o.id, o.label])).toEqual([
       ['round', 'Round'],
       ['squircle', 'Squircle'],
@@ -200,6 +200,14 @@ describe('the Corner shape row', () => {
     useTerminal()
     render(<StylesSection />)
     expect(document.querySelector('[data-settings-id="styles.corner-shape"]')).toBeNull()
+  })
+
+  it('guard: hidden where only the mask fallback works, until the fallback draws', () => {
+    vi.stubGlobal('CSS', { supports: (cond: string, value?: string) => value === undefined && /^-webkit-mask-box-image:/.test(cond) })
+    useGlass()
+    render(<StylesSection />)
+    expect(document.querySelector('[data-settings-id="styles.corner-shape"]')).toBeNull()
+    expect(document.querySelector('[data-settings-id="styles.corners"]')).not.toBeNull()
   })
 
   it('guard: search finds Corner shape, and Reset to defaults names it', () => {

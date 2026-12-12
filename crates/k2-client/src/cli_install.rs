@@ -213,8 +213,51 @@ impl Names {
         let name = target.file_name().and_then(|n| n.to_str());
         let dir = target.parent().and_then(|p| p.file_name()).and_then(|n| n.to_str());
         let ours = |n: &str| self.owns_file_name(n) || (self.ships_script && n == crate::bundled_script::SCRIPT_FILE);
-        (name.is_some_and(ours) && dir == Some("cli")) || is_binary_target(target)
+        (name.is_some_and(ours) && dir == Some("cli")) || is_binary_target(target) || is_own_home_command(target)
     }
+}
+
+/// `…/.k5/bin/k5`: the command in K5's own home ([`commands_in_own_home`]),
+/// in a build that can have one. Shape only, like the rest.
+fn is_own_home_command(target: &Path) -> bool {
+    k2_brand::bridge::RECEIVE && target.ends_with(Path::new(k2_brand::bridge::OWN_HOME).join("bin").join(K5_NAME))
+}
+
+/// K5 with its own `~/.k5` beside a real K2 home: both programs are in use
+/// in this user account ("Start fresh").
+#[cfg(unix)]
+fn beside_k2(home: &Path) -> bool {
+    #[cfg(k2_bridge_receive)]
+    {
+        crate::paths::home_in_use(home) != crate::paths::k2_home_in(home) && crate::k5_bridge::home_choice::k2_home_to_keep(home)
+    }
+    #[cfg(not(k2_bridge_receive))]
+    {
+        let _ = home;
+        false
+    }
+}
+
+/// Beside K2, K5's commands in its own home's `bin/`, which comes first on
+/// a K5 session's PATH: `k5`, and `k2` as the other name agents type.
+/// Returns the `k5` there, for `~/.local/bin/k5` to point at.
+///
+/// Why not at the app: K2 takes a `k5` link for its own by the shape of
+/// what it points at, and puts K2's program behind it at every start. A
+/// `k5` typed in a K5 session then ran K2's program, which read K2's port
+/// and owner token from `~/.k2` once K5's port had moved, so it worked on
+/// K2, as K2's owner. It doesn't know this shape and leaves it alone.
+#[cfg(unix)]
+fn commands_in_own_home(home: &Path, target: &Path, shim: Option<&Path>) -> Result<PathBuf, String> {
+    let bin = crate::paths::home_in_use(home).join("bin");
+    fs::create_dir_all(&bin).map_err(|e| format!("create {}: {e}", bin.display()))?;
+    let k5 = bin.join(K5_NAME);
+    for (link, to) in [(k5.clone(), target), (bin.join(crate::bundled_script::SCRIPT_FILE), shim.unwrap_or(target))] {
+        if fs::read_link(&link).ok().as_deref() != Some(to) {
+            replace_symlink(to, &link).map_err(|e| format!("link {}: {e}", link.display()))?;
+        }
+    }
+    Ok(k5)
 }
 
 // ── Which files are K2's ────────────────────────────────────────────────
@@ -1395,8 +1438,15 @@ impl Names {
     /// `~/.local/bin` and then in the system bin folder (its `k5` and
     /// aliases only over this build's own link there). The aliases run the
     /// shim either way.
+    ///
+    /// K5 beside a K2 in use ([`beside_k2`]): the `k5` link goes through
+    /// K5's own home ([`commands_in_own_home`]), and K2's command and its
+    /// PATH block are K2's, left as they are.
     #[cfg(unix)]
     pub fn heal_at(&self, home: &Path, input: &HealInput, runs: &Choice) -> Result<HealReport, String> {
+        if !self.aliases.is_empty() && beside_k2(home) {
+            return Names { aliases: &[], retired: &[], ..*self }.heal_at(home, input, runs);
+        }
         if !self.path_links {
             return Err(format!(
                 "{} is not put on PATH by this build: it runs in the app's own terminals",
@@ -1416,7 +1466,18 @@ impl Names {
         let bin = user_bin_dir(home);
         let mut swept = self.sweep_temp_links(&bin);
         let user_link_path = bin.join(self.name);
-        let user_link = self.ensure_link(&user_link_path, target, true);
+        // Beside K2, through K5's own home; a link straight to the app runs
+        // the same program, so it is swapped here, not by `ensure_link`.
+        let through = if binary && beside_k2(home) { Some(commands_in_own_home(home, target, input.legacy_shim)?) } else { None };
+        let user_target = through.as_deref().unwrap_or(target);
+        let mut user_link = self.ensure_link(&user_link_path, user_target, true);
+        if through.is_some() && user_link == LinkOutcome::Current && fs::read_link(&user_link_path).ok().as_deref() != Some(user_target) {
+            let from = fs::read_link(&user_link_path).unwrap_or_default();
+            user_link = match replace_symlink(user_target, &user_link_path) {
+                Ok(()) => LinkOutcome::Repointed { from },
+                Err(e) => LinkOutcome::NotWritable { reason: format!("link {}: {e}", user_link_path.display()) },
+            };
+        }
         // A build whose own name is `k5` has no second link to make.
         let k5_beside = self.name != K5_NAME;
         let user_k5 = (k5_beside && user_link.is_ours())

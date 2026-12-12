@@ -426,3 +426,23 @@ describe('a bottom band of its own height', () => {
     expect(list.style.scrollPaddingBottom).toBe('26px')
   })
 })
+
+describe('a frame that fits its list', () => {
+  const parts = (el: HTMLElement): { frame: HTMLElement; list: HTMLElement } => {
+    const frame = el.querySelector<HTMLElement>('[data-scroll-edges]')
+    const list = el.querySelector<HTMLElement>('[data-scroll-edges-list]')
+    if (!frame || !list) throw new Error('no frame')
+    return { frame, list }
+  }
+  it('guard: with `fit` the list is in the flow, so it gives the frame its height', () => {
+    const { frame, list } = parts(render(<ScrollEdgeFrame fit className="min-h-0">rows</ScrollEdgeFrame>).container)
+    expect([...frame.classList]).toEqual(expect.arrayContaining(['relative', 'flex', 'flex-col', 'min-h-0']))
+    expect([...list.classList]).toContain('min-h-0')
+    expect([...list.classList]).not.toContain('absolute')
+  })
+  it('guard: without it the list fills the frame, as before', () => {
+    const { frame, list } = parts(render(<ScrollEdgeFrame>rows</ScrollEdgeFrame>).container)
+    expect([...frame.classList]).toEqual(['relative'])
+    expect([...list.classList]).toEqual(['absolute', 'inset-0'])
+  })
+})

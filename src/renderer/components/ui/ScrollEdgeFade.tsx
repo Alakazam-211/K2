@@ -209,12 +209,17 @@ export interface ScrollEdgeFrameProps {
   /** Inline styles for the scroller (e.g. room at the end for a bar drawn
    *  over the list's foot). */
   scrollStyle?: CSSProperties
+  /** The frame is as tall as its list, and shrinks (then scrolls) only when
+   *  its flex column runs out of room: for a short list or a form in a box
+   *  sized by what's in it. Give it `min-h-0`. Without it the list fills a
+   *  frame sized from outside. */
+  fit?: boolean
   testId?: string
   children: ReactNode
 }
 
 /** A scrolling list whose ends fade softly under the bars beside it. */
-export function ScrollEdgeFrame({ className, scrollClassName, tint, heavy = false, blur = true, bottomEdgeHeight, scrollStyle, testId, children }: ScrollEdgeFrameProps): JSX.Element {
+export function ScrollEdgeFrame({ className, scrollClassName, tint, heavy = false, blur = true, bottomEdgeHeight, scrollStyle, fit = false, testId, children }: ScrollEdgeFrameProps): JSX.Element {
   const frame = useRef<HTMLDivElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
@@ -224,9 +229,9 @@ export function ScrollEdgeFrame({ className, scrollClassName, tint, heavy = fals
       ? ({ ...(tint ? { [SCROLL_EDGE_TINT_VAR]: tint } : null), ...(bottomEdgeHeight ? { [SCROLL_EDGE_BOTTOM_VAR]: bottomEdgeHeight } : null) } as CSSProperties)
       : undefined
   return (
-    <div ref={frame} className={cx('relative', className)} data-scroll-edges="" data-edge-heavy={heavy ? '' : undefined} data-edge-noblur={blur ? undefined : ''} data-edge-bottom-height={bottomEdgeHeight ? '' : undefined} data-testid={testId} style={style}>
+    <div ref={frame} className={cx('relative', fit && 'flex flex-col', className)} data-scroll-edges="" data-edge-heavy={heavy ? '' : undefined} data-edge-noblur={blur ? undefined : ''} data-edge-bottom-height={bottomEdgeHeight ? '' : undefined} data-testid={testId} style={style}>
       <style data-scroll-edge-styles="">{SCROLL_EDGE_CSS}</style>
-      <div ref={scroller} className={cx('absolute inset-0', scrollClassName)} style={scrollStyle} data-scroll-edges-list="">
+      <div ref={scroller} className={cx(fit ? 'min-h-0' : 'absolute inset-0', scrollClassName)} style={scrollStyle} data-scroll-edges-list="">
         <div ref={content}>{children}</div>
       </div>
       <ScrollEdgeFade edge="top" />

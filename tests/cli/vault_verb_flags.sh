@@ -45,7 +45,7 @@ import json, os, socketserver, sys, threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import urlparse, parse_qs
 
-LOG, PORTFILE, SOCK = sys.argv[1], sys.argv[2], sys.argv[3]
+LOG, PORTFILE, SOCK, OWNER_LOGIN = sys.argv[1:5]
 
 # One answer for every route: enough for each verb to finish or to have
 # sent what this test reads.
@@ -68,7 +68,12 @@ class H(BaseHTTPRequestHandler):
         q.pop("token", None)
         with open(LOG, "a") as f:
             f.write(json.dumps({"via": self.channel, "method": self.command, "path": u.path, "query": q, "body": body}, sort_keys=True) + "\n")
-        b = json.dumps(dict(ANSWER, stub=u.path)).encode()
+        out = dict(ANSWER, stub=u.path)
+        # `owner-login` there: this server has an Owner login, so a confirm
+        # can be given (its own sign-in password).
+        if u.path == "/cli/vault/confirm/start" and os.path.exists(OWNER_LOGIN):
+            out.update(methods=["owner-login-password"], login="ada")
+        b = json.dumps(out).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(b)))
@@ -103,7 +108,7 @@ LOG="$SANDBOX/requests.jsonl"
 export HOME="$SANDBOX/h"
 mkdir -p "$HOME/.k2"
 SOCK="$HOME/.k2/vault.sock"
-python3 "$SANDBOX/stub.py" "$LOG" "$SANDBOX/port" "$SOCK" &
+python3 "$SANDBOX/stub.py" "$LOG" "$SANDBOX/port" "$SOCK" "$SANDBOX/owner-login" &
 STUB_PID=$!
 for _ in $(seq 1 50); do [ -s "$SANDBOX/port" ] && [ -S "$SOCK" ] && break; sleep 0.1; done
 [ -s "$SANDBOX/port" ] || { echo "FAIL: the stub daemon did not start" >&2; exit 1; }
@@ -116,12 +121,13 @@ printf 'X=1\n' > "$SANDBOX/carry.age"
 printf 'STRIPE_KEY=sk_live_x\n' > "$SANDBOX/.env"
 
 # reaches <path> <python check on v (the request)> <k2 args…>: run k2 with a
-# value on stdin; the last request to <path> must pass the check.
+# value on stdin (STDIN_TEXT, else v4lue with no newline); the last request
+# to <path> must pass the check.
 reaches() {
     local path="$1" check="$2"; shift 2
     local before r
     before="$(wc -l < "$LOG")"
-    printf 'v4lue' | "$K2" "$@" >/dev/null 2>"$SANDBOX/err" || true
+    printf '%s' "${STDIN_TEXT-v4lue}" | "$K2" "$@" >/dev/null 2>"$SANDBOX/err" || true
     r="$(tail -n +"$((before + 1))" "$LOG" | grep "\"path\": \"$path\"" | tail -1 || true)"
     if [ -z "$r" ]; then
         bad "k2 $*: no request to $path ($(head -c 300 "$SANDBOX/err"))"
@@ -195,8 +201,29 @@ reaches /cli/vault/service 'b == {"service": "api", "mode": "clean", "envFile": 
 reaches /cli/vault/show 'v["via"] == "unix" and q["name"] == "K" and q["scope"] == "server"' vault reveal K --scope server
 reaches /cli/vault/rollback 'v["via"] == "unix" and b["version"] == 1 and b["acceptAgentValue"] is True and b["scope"] == "server"' vault rollback K --to 1 --scope server --accept-agent-value
 reaches /cli/vault/recipient 'True' vault recipient --json
+# 0.47.0: a confirm takes a person's own sign-in password, never the vault
+# password (the stub's one method). With no Owner login there is none to
+# give: exit 3, the way to make one, and no export asked for.
+before="$(wc -l < "$LOG")"
+set +e
+printf 'v4lue' | "$K2" vault carry export --recipient age1x --target v_2 --workspace acme --out "$SANDBOX/no-login.age" >/dev/null 2>"$SANDBOX/err"
+rc=$?
+set -e
+expect_eq "carry export with no Owner login: exit 3" "$rc" 3
+expect_eq "carry export with no Owner login: only the confirm was asked for" \
+    "$(tail -n +"$((before + 1))" "$LOG" | python3 -c 'import json, sys; print(" ".join(json.loads(l)["path"] for l in sys.stdin))')" /cli/vault/confirm/start
+if grep -q '^no_confirm_method: .*no owner login yet: k2 users add <your-name> --role owner' "$SANDBOX/err"; then
+    ok "carry export with no Owner login: says how to make one"
+else
+    bad "carry export with no Owner login: stderr $(printf %q "$(head -c 300 "$SANDBOX/err")")"
+fi
+[ ! -e "$SANDBOX/no-login.age" ] && ok "carry export with no Owner login: writes no file" || bad "carry export with no Owner login wrote a file"
+: > "$SANDBOX/owner-login"
+STDIN_TEXT=$'pass-ada\n' reaches /cli/vault/confirm/finish 'b["method"] == "owner-login-password" and b["username"] == "ada" and b["password"] == "pass-ada" and v["via"] == "unix"' \
+    vault carry export --recipient age1x --target v_2 --workspace acme --out "$SANDBOX/confirmed.age"
 reaches /cli/vault/carry/export 'b == {"targetRecipient": "age1x", "targetVaultId": "v_2", "ownBoxMove": True, "workspaces": ["acme"], "server": ["S"], "targetWorkspaceId": "ws_2", "confirmToken": "tok_1"} and v["via"] == "unix"' \
     vault carry export --recipient age1x --target v_2 --workspace acme --target-workspace ws_2 --server S --own-box-move --out "$SANDBOX/out-$RANDOM.age"
+rm -f "$SANDBOX/owner-login"
 reaches /cli/vault/carry/import 'b["apply"] is True and b["workspace"] == "ws_2"' vault carry import carry.age --workspace ws_2 --apply --json
 reaches /cli/vault/restore 'v["via"] == "unix" and b["holder"] == "backup" and b["dryRun"] is True and b["replace"] is True and b["identity"] == "v4lue"' vault restore --from bk --holder backup --dry-run --replace
 

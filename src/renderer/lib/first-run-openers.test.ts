@@ -16,6 +16,16 @@ const h = vi.hoisted(() => ({
   daemonCliPost: vi.fn(),
   load: vi.fn(async () => {}),
   copy: vi.fn(async (_text: string) => {}),
+  setAlwaysOnTop: vi.fn(async (_on: boolean) => {}),
+}))
+
+vi.mock('@tauri-apps/api/window', () => ({
+  getCurrentWindow: () => ({
+    setAlwaysOnTop: (on: boolean) => {
+      h.calls.push(`onTop:${on}`)
+      return h.setAlwaysOnTop(on)
+    },
+  }),
 }))
 
 vi.mock('@/stores/settings', () => ({
@@ -76,6 +86,8 @@ beforeEach(() => {
   h.load.mockClear()
   h.copy.mockReset()
   h.copy.mockResolvedValue(undefined)
+  h.setAlwaysOnTop.mockReset()
+  h.setAlwaysOnTop.mockResolvedValue(undefined)
 })
 
 describe('openFirstRunTarget', () => {
@@ -86,6 +98,24 @@ describe('openFirstRunTarget', () => {
     expect(h.daemonCliPost.mock.calls[0][1]).toBe('git-tools/install')
     expect(h.addToast).not.toHaveBeenCalled()
     expect(h.openSettings).not.toHaveBeenCalled()
+  })
+
+  it("dev_tools drops this window's always-on-top before Apple's installer opens, so the installer isn't behind it", async () => {
+    h.daemonCliPost.mockImplementation(async () => {
+      h.calls.push('install')
+      return { state: 'installing', started: 'started', howTo: [], waiting: [] }
+    })
+    await startDevToolsInstall()
+    expect(h.setAlwaysOnTop).toHaveBeenCalledWith(false)
+    expect(h.calls).toEqual(['onTop:false', 'install'])
+  })
+
+  it('dev_tools: a client with no native window still opens the installer', async () => {
+    h.setAlwaysOnTop.mockRejectedValue(new Error('not a Tauri window'))
+    await startDevToolsInstall()
+    expect(h.daemonCliPost).toHaveBeenCalledTimes(1)
+    expect(h.daemonCliPost.mock.calls[0][1]).toBe('git-tools/install')
+    expect(h.addToast).not.toHaveBeenCalled()
   })
 
   it('dev_tools: a refusal is a toast, and the list is read again', async () => {

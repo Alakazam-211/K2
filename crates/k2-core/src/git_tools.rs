@@ -507,6 +507,67 @@ pub fn apple_installer_running() -> bool {
         .is_ok_and(|s| s.success())
 }
 
+/// The installer's bundle id (`/System/Library/CoreServices/Install Command
+/// Line Developer Tools.app`, an agent app with no Dock icon).
+pub const APPLE_INSTALLER_BUNDLE_ID: &str = "com.apple.dt.CommandLineTools.installondemand";
+
+/// The command that brings Apple's installer to the front: LaunchServices
+/// activates the running app by bundle id (no Apple Events, so no
+/// Automation prompt). Pure.
+pub fn installer_front_argv() -> [&'static str; 3] {
+    ["/usr/bin/open", "-b", APPLE_INSTALLER_BUNDLE_ID]
+}
+
+/// Pure: bring the installer forward only once it runs. `open -b` on an
+/// installer that isn't running would start it on its own, outside
+/// `xcode-select --install`.
+pub fn should_bring_installer_forward(installer_running: bool) -> bool {
+    installer_running
+}
+
+/// Test builds (k2-core's own and `test-util`): how many times a click
+/// asked for the installer to come forward. Nothing runs.
+#[cfg(any(test, feature = "test-util"))]
+pub static INSTALLER_FRONT_CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// `xcode-select --install` opens Apple's installer behind the app that
+/// asked (the K5 window keeps the front, and onboarding looked stuck).
+/// Wait for it to come up, then activate it. In the background; never
+/// fails the click. Test builds count the call and run nothing.
+fn bring_installer_forward() {
+    #[cfg(any(test, feature = "test-util"))]
+    {
+        INSTALLER_FRONT_CALLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+    #[cfg(not(any(test, feature = "test-util")))]
+    {
+        // How long to wait for Apple's installer to come up.
+        const INSTALLER_FRONT_WAIT: Duration = Duration::from_secs(6);
+        if !cfg!(target_os = "macos") {
+            return;
+        }
+        let _ = std::thread::Builder::new().name("clt-installer-front".into()).spawn(|| {
+            let deadline = Instant::now() + INSTALLER_FRONT_WAIT;
+            loop {
+                if should_bring_installer_forward(apple_installer_running()) {
+                    let [prog, flag, id] = installer_front_argv();
+                    let _ = crate::bg_proc::command(prog)
+                        .args([flag, id])
+                        .stdin(std::process::Stdio::null())
+                        .stdout(std::process::Stdio::null())
+                        .stderr(std::process::Stdio::null())
+                        .status();
+                    return;
+                }
+                if Instant::now() >= deadline {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(200));
+            }
+        });
+    }
+}
+
 /// What [`start_apple_install`] did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -556,6 +617,8 @@ pub fn start_apple_install() -> Result<InstallStart, String> {
     // after the first): run nothing again and say it is open.
     let started = install_started_at();
     if install_already_running(&probe, started, SystemTime::now(), started.is_some() && apple_installer_running()) {
+        // It may be behind other windows: bring it forward again.
+        bring_installer_forward();
         return Ok(InstallStart::AlreadyInstalling);
     }
     let pair = git_safe::apple_pair().ok_or("Apple's command line tools are macOS only")?;
@@ -608,6 +671,7 @@ pub fn start_apple_install() -> Result<InstallStart, String> {
         }
     }
     *INSTALL_STARTED.lock().unwrap_or_else(|e| e.into_inner()) = Some(SystemTime::now());
+    bring_installer_forward();
     Ok(InstallStart::Started)
 }
 

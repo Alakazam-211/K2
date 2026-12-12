@@ -17,6 +17,7 @@ import { useToastStore } from '@/stores/toast'
 import { installGitTools, recheckGitTools } from '@/lib/git-tools'
 import { copyToClipboard } from '@/components/common/chat-copy'
 import { openAgentReportsCard } from '@/stores/agent-reports-card'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 
 /** `kessel_thread_cos` failed to start the hire; the daemon's reason follows. */
 export const COS_START_FAILED_TEXT = "Couldn't start hiring your Chief of Staff"
@@ -43,6 +44,10 @@ export const DEV_TOOLS_INSTALL_FAILED_TEXT = "Couldn't open Apple's installer"
  *  runs. A click while it is already open runs nothing again (the daemon
  *  answers `started: already_installing`). A refusal is a toast. */
 export async function startDevToolsInstall(): Promise<void> {
+  // Apple's installer must come up in front of this window: drop
+  // always-on-top before it opens (the daemon then brings the installer
+  // forward once it is up).
+  await dropAlwaysOnTop()
   try {
     await installGitTools()
   } catch (e) {
@@ -50,6 +55,16 @@ export async function startDevToolsInstall(): Promise<void> {
     useToastStore.getState().addToast(why ? `${DEV_TOOLS_INSTALL_FAILED_TEXT}: ${why}` : `${DEV_TOOLS_INSTALL_FAILED_TEXT}.`, 'error', 6000)
   } finally {
     void useFirstRunStore.getState().load()
+  }
+}
+
+/** This window stops floating over other apps' windows. A client with no
+ *  native window (the web client) has nothing to change. */
+async function dropAlwaysOnTop(): Promise<void> {
+  try {
+    await getCurrentWindow().setAlwaysOnTop(false)
+  } catch {
+    // No native window here: nothing floats.
   }
 }
 

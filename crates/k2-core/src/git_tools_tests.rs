@@ -491,3 +491,43 @@ fn shim_quotes_its_values() {
     assert!(wait_shim_script("x", None).contains("\napple_git=''\n"));
     assert!(s.contains("self_dir=$(cd \"${0%/*}\" && pwd -P)"), "{s}");
 }
+
+// ── Apple's installer comes to the front (0.47.5) ───────────────────────
+
+#[test]
+fn installer_front_activates_apples_installer_by_bundle_id_through_launch_services() {
+    // `open -b`, not osascript: no Apple Events, so no Automation prompt.
+    assert_eq!(installer_front_argv(), ["/usr/bin/open", "-b", "com.apple.dt.CommandLineTools.installondemand"]);
+    assert_eq!(APPLE_INSTALLER_BUNDLE_ID, "com.apple.dt.CommandLineTools.installondemand");
+}
+
+#[test]
+fn installer_comes_forward_only_once_it_runs() {
+    // `open -b` on an installer that isn't up would start it on its own.
+    assert!(should_bring_installer_forward(true));
+    assert!(!should_bring_installer_forward(false));
+}
+
+#[test]
+fn bring_installer_forward_runs_nothing_in_test_builds_and_counts_the_ask() {
+    use std::sync::atomic::Ordering;
+    let before = INSTALLER_FRONT_CALLS.load(Ordering::SeqCst);
+    bring_installer_forward();
+    assert!(INSTALLER_FRONT_CALLS.load(Ordering::SeqCst) > before);
+}
+
+/// The bundle id and process name are Apple's own: the installer app on
+/// every Mac says so.
+#[cfg(target_os = "macos")]
+#[test]
+fn installer_bundle_id_and_name_match_the_app_on_this_mac() {
+    let plist = Path::new("/System/Library/CoreServices/Install Command Line Developer Tools.app/Contents/Info.plist");
+    let out = std::process::Command::new("/usr/bin/plutil")
+        .args(["-extract", "CFBundleIdentifier", "raw", "-o", "-"])
+        .arg(plist)
+        .output()
+        .expect("plutil runs");
+    assert!(out.status.success(), "plutil: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), APPLE_INSTALLER_BUNDLE_ID);
+    assert!(plist.to_string_lossy().contains(APPLE_INSTALLER));
+}

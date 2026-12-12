@@ -2479,7 +2479,16 @@ else
         head -c 400 /tmp/k2-smoke.out >&2; echo "" >&2
         exit 1
     fi
-    echo "  ✓ App exec exited rc=$SMOKE_RC (not SIGKILL) — launchable past AMFI."
+    # `--version` exits 0 and prints "k2 <version>" (version_flag_output).
+    # Any other exit (a Rust panic's 101, SIGSEGV's 139, 1) or another
+    # version is a bundle that does not work, not one that launched.
+    if [ "$SMOKE_RC" -ne 0 ] || ! grep -qwF -- "$VERSION" /tmp/k2-smoke.out; then
+        echo "  FATAL: the signed app's \`k2 --version\` exited rc=$SMOKE_RC; it must exit 0 and print ${VERSION}." >&2
+        echo "  NOT releasing. smoke output:" >&2
+        head -c 400 /tmp/k2-smoke.out >&2; echo "" >&2
+        exit 1
+    fi
+    echo "  ✓ App exec exited 0 and printed ${VERSION} — launchable past AMFI."
 fi
 
 # ── Step 3.6: Start what can run during the notarization waits (0.46.13) ──
@@ -3006,7 +3015,7 @@ if [ -n "${K2_SUCCESSOR_JSON:-}" ]; then
         || { echo "FATAL: the successor block could not be signed (above)" >&2; exit 1; }
     k2u_bridge_sig_check "$DIST_DIR/k2-successor.json.sig2" "the successor block" \
         || { echo "FATAL: the successor block's signature is not one K2 0.46.20 trusts: successor signing runs on z3mbpZ (above)" >&2; exit 1; }
-    for _m in /tmp/latest.json "$DIST_DIR/daemon-latest.json"; do
+    for _m in "$LATEST_JSON" "$DIST_DIR/daemon-latest.json"; do
         python3 -I "$PROJECT_DIR/scripts/successor-block.py" embed "$_m" "$K2_SUCCESSOR_JSON" "$U2_KEY_ID" \
             "$DIST_DIR/k2-successor.json.sig2" \
             || { echo "FATAL: could not add the successor block to $_m" >&2; exit 1; }
@@ -4105,4 +4114,4 @@ if k2rh_on; then k2rh_summary; fi
 echo "═══════════════════════════════════════════════════"
 # Dry run: a failed check ends it DRY_EXIT=1 (the EXIT trap prints the summary).
 if k2dry_on && k2dry_failed; then exit 1; fi
-[ -z "$K2RH_RECORD_FAILED" ] && [ -z "$WIN_PATCH_FAILED" ] && [ -z "$U2_VERIFY_FAILED" ] && [ -z "$DAEMON_SIGN_FAILED" ] && [ -z "$ROOT_HELPER_SIGN_FAILED" ] && [ -z "$K2_NODE_SIGN_FAILED" ] && [ -z "$APP_ENGINE_SIGN_FAILED" ] && [ -z "$LINUX_SUMS_FAILED" ] && [ -z "$ARCH_PKG_FAILED" ] && [ -z "$K2_FEED_FAILED" ] && [ -z "$K2_LATEST_FAILED" ] && [ -z "$K5_FEEDS_FAILED" ] || exit 1
+[ -z "$K2RH_RECORD_FAILED" ] && [ -z "$VERIFY_FAILED" ] && [ -z "$WIN_PATCH_FAILED" ] && [ -z "$U2_VERIFY_FAILED" ] && [ -z "$DAEMON_SIGN_FAILED" ] && [ -z "$ROOT_HELPER_SIGN_FAILED" ] && [ -z "$K2_NODE_SIGN_FAILED" ] && [ -z "$APP_ENGINE_SIGN_FAILED" ] && [ -z "$LINUX_SUMS_FAILED" ] && [ -z "$ARCH_PKG_FAILED" ] && [ -z "$K2_FEED_FAILED" ] && [ -z "$K2_LATEST_FAILED" ] && [ -z "$K5_FEEDS_FAILED" ] || exit 1

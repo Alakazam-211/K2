@@ -295,7 +295,8 @@ k2_build_mac_binaries() {
     [ "${T_BUILD_FAIL:-0}" != 1 ] || { echo "stub build failing on purpose" >&2; return 1; }
     bun run tauri build && cargo build --release -p k2-daemon || return 1
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers/K2 Daemon.app"
-    printf '#!/bin/sh\nexit 0\n' > "$app/Contents/MacOS/k2"
+    # As main.rs: `k2 --version` prints "k2 <version>" and exits 0 (Step 3.5).
+    printf '#!/bin/sh\necho "k2 %s"\nexit 0\n' "$VERSION" > "$app/Contents/MacOS/k2"
     # What tauri build writes for the brand (T_APP_ID: a build that came out
     # with another id).
     printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>%s</string></dict></plist>\n' \

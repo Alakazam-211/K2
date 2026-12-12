@@ -95,9 +95,9 @@ k2_mac_sign_app() {
 # Step 3.5: exec the freshly signed program and fail if AMFI kills it (rc
 # 137): a restricted entitlement with no provisioning profile notarizes
 # fine but never opens. `k2 --version` prints and exits before the app
-# starts (0.46.6). A GUI app ignores SIGTERM: SIGKILL it and its children,
-# never `wait` on it. The runner (the Intel app: /usr/bin/arch -x86_64)
-# goes in front of the program.
+# starts (0.46.6); it must exit 0 and print $VERSION. A GUI app ignores
+# SIGTERM: SIGKILL it and its children, never `wait` on it. The runner
+# (the Intel app: /usr/bin/arch -x86_64) goes in front of the program.
 k2_mac_launch_check() {
     local bin="$1" pid rc
     shift
@@ -119,7 +119,15 @@ k2_mac_launch_check() {
         head -c 400 /tmp/k2-smoke.out >&2; echo "" >&2
         return 1
     fi
-    echo "  ✓ App exec exited rc=$rc (not SIGKILL) — launchable past AMFI."
+    # `--version` exits 0 and prints "k2 <version>"; any other exit (a
+    # panic's 101, SIGSEGV's 139, 1) or another version is a broken bundle.
+    if [ "$rc" -ne 0 ] || ! grep -qwF -- "$VERSION" /tmp/k2-smoke.out; then
+        echo "  FATAL: the signed app's \`k2 --version\` exited rc=$rc; it must exit 0 and print ${VERSION}." >&2
+        echo "  NOT releasing. smoke output:" >&2
+        head -c 400 /tmp/k2-smoke.out >&2; echo "" >&2
+        return 1
+    fi
+    echo "  ✓ App exec exited 0 and printed ${VERSION} — launchable past AMFI."
 }
 
 # k2_mac_update_bundle <macos dir> <tarball name>

@@ -1,7 +1,6 @@
-// The squircle mask images: a continuous corner (superellipse, k 1.6) drawn as
-// two cubic Béziers per corner, for engines without corner-shape. One
-// generator (scripts/squircle-svg.mjs) writes them, and the style build emits
-// them as custom properties, so no path is ever written by hand.
+// The squircle path: a continuous corner (superellipse, k 1.6) drawn as two
+// cubic Béziers per corner (scripts/squircle-svg.mjs), so no path is ever
+// written by hand.
 //
 // The reference: the true curve |1 − x|^n + |1 − y|^n = 1 with n = 2^1.6,
 // sampled as x = 1 − cos(t)^(2/n), y = 1 − sin(t)^(2/n) at t = i·π/16. The
@@ -15,13 +14,8 @@ import {
   SQUIRCLE_A,
   SQUIRCLE_K,
   SQUIRCLE_M,
-  SQUIRCLE_RING_ROLES,
   SQUIRCLE_SLICE,
-  squircleCustomProperties,
-  squircleFillSvg,
   squirclePath,
-  squircleRingSvg,
-  svgDataUrl,
 } from '../../../scripts/squircle-svg.mjs'
 
 const repo = join(__dirname, '..', '..', '..')
@@ -127,18 +121,6 @@ function distToPolyline(p: Pt, line: Pt[]): number {
 
 const scale = (c: [Pt, Pt, Pt, Pt], s: number): [Pt, Pt, Pt, Pt] => c.map(([x, y]) => [x * s, y * s]) as [Pt, Pt, Pt, Pt]
 
-/** The path inside an SVG document's d attribute. */
-const dOf = (svg: string): string => {
-  const m = /\sd='([^']+)'/.exec(svg)
-  if (!m) throw new Error(`no d in ${svg}`)
-  return m[1]
-}
-const decode = (url: string): string => {
-  const m = /^url\("data:image\/svg\+xml,(.*)"\)$/.exec(url)
-  if (!m) throw new Error(`not an svg data url: ${url.slice(0, 60)}`)
-  return decodeURIComponent(m[1])
-}
-
 // ── The constants ─────────────────────────────────────────────────────────
 
 describe('the curve constants', () => {
@@ -166,21 +148,20 @@ describe('the curve constants', () => {
   })
 })
 
-// ── The fill image ────────────────────────────────────────────────────────
+// ── The path ──────────────────────────────────────────────────────────────
 
-describe('the fill image (100 × 100, slice 48)', () => {
-  const FILL =
+describe('the path (100 × 100, 48-unit corners)', () => {
+  const PATH =
     'M 0 48 C 0 34.613 0 19.622 9.811 9.811 C 19.622 0 34.613 0 48 0 L 52 0 ' +
     'C 65.387 0 80.378 0 90.189 9.811 C 100 19.622 100 34.613 100 48 L 100 52 ' +
     'C 100 65.387 100 80.378 90.189 90.189 C 80.378 100 65.387 100 52 100 L 48 100 ' +
     'C 34.613 100 19.622 100 9.811 90.189 C 0 80.378 0 65.387 0 52 Z'
 
   it('guard: is the published path, written from a = 0.7211 (48a = 34.613)', () => {
-    expect(squirclePath()).toBe(FILL)
-    expect(dOf(squircleFillSvg())).toBe(FILL)
+    expect(squirclePath()).toBe(PATH)
     // Starts at the left edge, and the 45° point is (48m, 48m).
-    expect(FILL.startsWith('M 0 48')).toBe(true)
-    const tl = (segments(FILL)[0].pts as [Pt, Pt, Pt, Pt])[3]
+    expect(PATH.startsWith('M 0 48')).toBe(true)
+    const tl = (segments(PATH)[0].pts as [Pt, Pt, Pt, Pt])[3]
     expect(Math.abs(tl[0] - 48 * SQUIRCLE_M)).toBeLessThan(0.001)
     expect(Math.abs(tl[1] - 48 * SQUIRCLE_M)).toBeLessThan(0.001)
   })
@@ -192,7 +173,7 @@ describe('the fill image (100 × 100, slice 48)', () => {
       return s.pts as [Pt, Pt, Pt, Pt]
     })
     for (const r of [16, 24, 42]) {
-      // One slice unit is r / 48 px.
+      // One unit is r / 48 px.
       const line = polyline(corner.map((c) => scale(c, r / SQUIRCLE_SLICE)))
       const worst = Math.max(...SCALED[r].map((p) => distToPolyline(p, line)))
       expect([r, worst <= 0.01]).toEqual([r, true])
@@ -217,85 +198,11 @@ describe('the fill image (100 × 100, slice 48)', () => {
   })
 })
 
-// ── The rings ─────────────────────────────────────────────────────────────
-
-describe('the edge rings: one per radius role', () => {
-  it('guard: the roles and their default radii (comp already applied)', () => {
-    expect(SQUIRCLE_RING_ROLES.map((r) => [r.role, r.radius])).toEqual([
-      ['box', 24],
-      ['multiline', 18],
-      ['menu', 16],
-      ['control', 10],
-      ['cell', 8],
-    ])
-  })
-
-  it('guard: each ring draws a 1px edge at its role radius (±0.05px), inset by half its stroke', () => {
-    for (const { role, radius } of SQUIRCLE_RING_ROLES) {
-      const svg = squircleRingSvg(radius)
-      const w = Number(/stroke-width='([0-9.]+)'/.exec(svg)?.[1])
-      expect([role, /fill='none'/.test(svg)]).toEqual([role, true])
-      const px = (w * radius) / SQUIRCLE_SLICE
-      expect([role, Math.abs(px - 1) <= 0.05]).toEqual([role, true])
-      // The centreline sits w / 2 in, so the stroke's outer edge is the box edge.
-      const first = segments(dOf(svg))[0].pts[0]
-      expect([role, Math.abs(first[0] - w / 2) < 0.002, first[1]]).toEqual([role, true, 48])
-    }
-  })
-
-  it('guard: the box ring is the published path', () => {
-    expect(dOf(squircleRingSvg(24))).toBe(
-      'M 1 48 C 1 34.892 1 20.213 10.607 10.607 C 20.213 1 34.892 1 48 1 L 52 1 ' +
-        'C 65.108 1 79.787 1 89.393 10.607 C 99 20.213 99 34.892 99 48 L 99 52 ' +
-        'C 99 65.108 99 79.787 89.393 89.393 C 79.787 99 65.108 99 52 99 L 48 99 ' +
-        'C 34.892 99 20.213 99 10.607 89.393 C 1 79.787 1 65.108 1 52 Z',
-    )
-    expect(/stroke-width='2'/.test(squircleRingSvg(24))).toBe(true)
-  })
-})
-
-// ── The custom properties the build emits ────────────────────────────────
-
-describe('the generated custom properties', () => {
-  const generated = read('src/renderer/styles.generated.css')
-
-  it('guard: the generator names --sq-fill and one --sq-ring-<role> per role', () => {
-    const props = squircleCustomProperties()
-    expect(props.map(([name]) => name)).toEqual([
-      '--sq-fill',
-      '--sq-ring-box',
-      '--sq-ring-multiline',
-      '--sq-ring-menu',
-      '--sq-ring-control',
-      '--sq-ring-cell',
-    ])
-    expect(decode(props[0][1])).toBe(squircleFillSvg())
-    SQUIRCLE_RING_ROLES.forEach(({ radius }, i) => expect(decode(props[i + 1][1])).toBe(squircleRingSvg(radius)))
-  })
-
-  it('guard: the data URLs are safe inside url("…") and decode back', () => {
-    for (const [name, value] of squircleCustomProperties()) {
-      const body = value.slice('url("'.length, -'")'.length)
-      expect([name, /["<>#\s]/.test(body.replace(/%20/g, ''))]).toEqual([name, false])
-      expect(svgDataUrl(decode(value))).toBe(body)
-    }
-  })
-
-  it('guard: the generated styles carry each one exactly as the generator writes it, on :root', () => {
-    for (const [name, value] of squircleCustomProperties()) {
-      const decls = generated.split('\n').filter((l) => l.trim().startsWith(`${name}:`))
-      expect([name, decls.map((l) => l.trim())]).toEqual([name, [`${name}: ${value};`]])
-    }
-    const at = generated.indexOf('  --sq-fill:')
-    const open = generated.lastIndexOf('{', at)
-    expect(generated.slice(generated.lastIndexOf('\n', open) + 1, open).trim()).toBe(':root')
-    expect(read('scripts/build-styles.mjs')).toMatch(/from '\.\/squircle-svg\.mjs'/)
-  })
-
+describe('by hand', () => {
   it('guard: no source writes a squircle path by hand', () => {
-    for (const p of ['src/renderer/corners-squircle.css', 'src/renderer/globals.css', 'styles/glass/overrides.css']) {
+    for (const p of ['src/renderer/corners-squircle.css', 'src/renderer/corners-squircle-match.css', 'src/renderer/globals.css', 'styles/glass/overrides.css']) {
       const text = read(p)
-      expect([p, /data:image\/svg\+xml/.test(text) && /9\.811|34\.613/.test(text)]).toEqual([p, false])
+      expect([p, /9\.811|34\.613/.test(text)]).toEqual([p, false])
     }
   })
 })

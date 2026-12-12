@@ -191,14 +191,6 @@ export const ZEN_STYLE_SHIELD: Readonly<Record<string, string>> = {
   '--corner-match': '1',
   '--corner-radius-box': 'calc(var(--zen-radius) / 2)',
   '--corner-radius-field-multiline': 'calc(var(--zen-radius) / 2)',
-  // The squircle mask images (scripts/squircle-svg.mjs): none, so a mask
-  // rule that reached into a Garden would draw nothing.
-  '--sq-fill': 'none',
-  '--sq-ring-box': 'none',
-  '--sq-ring-multiline': 'none',
-  '--sq-ring-menu': 'none',
-  '--sq-ring-control': 'none',
-  '--sq-ring-cell': 'none',
   '--font-code': zen('terminal-font-family'),
   '--chamfer-surface': '0px',
   '--chamfer-control': '0px',

@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 //
 // The squircle gate. Glass draws continuous corners natively where the engine
-// knows corner-shape; elsewhere a 9-slice mask image can draw them, where the
-// engine knows -webkit-mask-box-image. <html data-squircle> says which path is
-// live, so mask rules can scope to it and tests can force each one:
+// knows corner-shape; WebKit, which doesn't, draws plain corners matched to
+// them (told by its -webkit-mask-box-image). <html data-squircle> says which
+// path is live, so those rules can scope to it and tests can force each one:
 //   native    corner-shape works;
-//   fallback  no corner-shape, but the mask works;
+//   fallback  no corner-shape, in WebKit;
 //   off       neither works, Round is chosen in Corner shape, or the style
 //             has no Corner shape (Terminal).
 // The engine is asked once, at start. The Corner shape row shows where native
@@ -244,13 +244,6 @@ function topLevel(sel: string): string[] {
 }
 
 describe('Gardens', () => {
-  it('guard: the mask images read as none inside a Garden', () => {
-    const css = readFileSync(join(repo, 'src/renderer/styles.generated.css'), 'utf8')
-    const names = Array.from(css.matchAll(/^\s*(--sq-[a-z0-9-]+)\s*:/gm), (m) => m[1])
-    expect(names.length).toBeGreaterThan(5)
-    for (const n of names) expect([n, ZEN_STYLE_SHIELD[n]]).toEqual([n, 'none'])
-  })
-
   it('guard: every rule that reads data-squircle stops at a Garden', () => {
     const files: string[] = []
     const walk = (dir: string): void => {

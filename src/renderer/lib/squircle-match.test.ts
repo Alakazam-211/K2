@@ -180,14 +180,14 @@ describe('where it applies', () => {
     }
   })
 
-  it('guard: no source uses the mask images, and the native rules know nothing of the share', () => {
+  it('guard: no stylesheet masks a corner, and the native rules know nothing of the share', () => {
     const native = strip(read('src/renderer/corners-squircle.css'))
     expect(native).not.toMatch(/corner-match|data-squircle/)
     const walk = (dir: string): string[] =>
       readdirSync(join(repo, dir), { withFileTypes: true }).flatMap((e) =>
         e.isDirectory() ? (e.name === 'node_modules' ? [] : walk(`${dir}/${e.name}`)) : /\.css$/.test(e.name) ? [`${dir}/${e.name}`] : [],
       )
-    for (const f of [...walk('src/renderer'), ...walk('styles')]) expect([f, /var\(--sq-/.test(strip(read(f)))]).toEqual([f, false])
+    for (const f of [...walk('src/renderer'), ...walk('styles')]) expect([f, /--sq-|mask-box-image/.test(strip(read(f)))]).toEqual([f, false])
   })
 })
 

@@ -320,3 +320,8 @@ html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-k2
    keeps running parallel to it. */
 html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-k2-short]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { border-radius: min(var(--radius-box), calc(var(--corner-match) * var(--k2-match-h) / 2)); }
 html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-settings-card][data-k2-short] > :only-child:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { border-radius: calc(min(var(--radius-box), calc(var(--corner-match) * var(--k2-match-h) / 2)) - var(--tile-edge-width) * var(--corner-match)); }
+/* A closed drawer's toggle with no tab strip round it: as wide as ever, 32px,
+   and taller than it is wide. */
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-no-tabbar-drawer-toggle] [data-drawer-tabbar-toggle]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: 32px; }
+/* An asleep tile's Wake bar and the view-only note where a message box goes. */
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is([data-tile-wake], [data-testid="project-chat-readonly"]):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc(var(--spacing) * 9); border-radius: min(var(--radius-field), calc(var(--corner-match) * var(--k2-match-h) / 2)); }

@@ -84,6 +84,8 @@ const SHAPES: Shape[] = [
   ["an unsaved tab's tip", '[data-tab-unsaved-tip]', '--radius-field'],
   ['the status pill', '[data-status-pill]', '--radius-box'],
   ['a box marked short', '[data-k2-short]', '--radius-box'],
+  ["a closed drawer's toggle", '[data-no-tabbar-drawer-toggle] button', null],
+  ["an asleep tile's Wake bar", '[data-tile-wake]', '--radius-field'],
   ['a colour swatch', '.swatch', null],
 ]
 const MARKUP = renderToStaticMarkup(
@@ -113,6 +115,9 @@ const MARKUP = renderToStaticMarkup(
     h('span', { key: 'swatch', 'data-k2-chamfer': 'chip', className: 'swatch w-5 h-5 flex-shrink-0 rounded-[var(--radius-pill)] border-transparent', style: { background: 'var(--color-presence-1)' } }),
     ...['One line.', LONG].map((text) => h(Callout, { key: text, tone: 'info', className: 'box' }, text)),
     div({ key: 'card', 'data-settings-card': '', 'data-material': 'tile', className: 'box rounded-[var(--radius-box)] border' }, div({ className: 'row px-4 py-3 type-row' }, 'One row')),
+    // DrawerTabBarToggle.tsx in a main area with no tab strip, and DashboardAgentTile.tsx's Wake bar.
+    div({ key: 'no-tabs', 'data-no-tabbar-drawer-toggle': 'left', className: 'flex h-9 border-b' }, h('button', { 'data-drawer-tabbar-toggle': '', className: 'relative isolate flex h-full w-8 items-center justify-center' }, icon(16))),
+    div({ key: 'wake', 'data-tile-wake': '', className: 'flex items-center gap-3 min-h-9 pl-3.5 pr-1.5 py-1 border border-dashed rounded-[var(--radius-field)] type-control' }, h('span', { key: 1 }, 'Harbor is asleep.'), h(Button, { key: 2, variant: 'accent' }, 'Wake')),
     // The 3D stage, which names the look again for its dark palette (SceneStage.tsx).
     div(
       { key: 'stage', className: 'lv-scene-hero', style: { width: 560, height: 420, flex: 'none' } },

@@ -330,6 +330,15 @@ describe('fully round shapes', () => {
     expect(body('.lv-tl-tb')).toContain('calc(var(--corner-match) * 50%) !important')
   })
 
+  it("guard: a drawer's toggle with no tab strip goes by its width, and the bars in a message box's place by their least height", () => {
+    const toggle = read('src/renderer/components/Layout/DrawerTabBarToggle.tsx')
+    expect(toggle.match(/data-no-tabbar-drawer-toggle=/g)).toHaveLength(2)
+    expect(body('[data-no-tabbar-drawer-toggle] [data-drawer-tabbar-toggle]')).toBe('--k2-match-h: 32px;')
+    expect(read('src/renderer/components/Projects/DashboardAgentTile.tsx')).toMatch(/data-tile-wake=""[\s\S]{0,80}className="[^"]* min-h-9 [^"]*rounded-\[var\(--radius-field\)\]/)
+    expect(read('src/renderer/components/Projects/ProjectChatPanel.tsx')).toMatch(/data-testid="project-chat-readonly"[\s\S]{0,80}className="[^"]* min-h-9 [^"]*rounded-\[var\(--radius-field\)\]/)
+    expect(body('[data-tile-wake]')).toContain('--k2-match-h: calc(var(--spacing) * 9)')
+  })
+
   it("guard: a small control with the list rows' corner, a one-line tip and the status pill never pass half their height", () => {
     const small = body('[class*="rounded-[var(--radius-selector)]"]')
     expect(small).toContain('border-radius: min(var(--radius-selector), calc(var(--corner-match) * var(--k2-match-h) / 2))')

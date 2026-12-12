@@ -37,6 +37,8 @@ vi.mock('@/lib/daemon-cli', async (orig) => {
     ...real,
     daemonCliGet: vi.fn(async (scope: { hostKey: string }, route: string, body: Json = {}) => {
       cli.gets.push({ host: scope.hostKey, route, body })
+      // The admin-agent row's read (only where the scope lists admin-agents-v1).
+      if (route === 'admin-agent/list') return { ok: true, agents: [{ workspace: 'p1', direct: [] }] }
       if (route !== 'workspace/agent-display-name' && route !== 'workspace/handle') {
         throw new Error(`unexpected GET ${route}`)
       }
@@ -75,7 +77,7 @@ vi.mock('@/hooks/useTunnelUrls', () => ({
 import AgentPanel from './AgentPanel'
 import { useProjectsStore, type ProjectWithWorkspaces } from '@/stores/projects'
 import { useConfirmDialogStore } from '@/stores/confirm-dialog'
-import { primaryScope } from '@/kessel/server-scope'
+import { primaryScope, type ServerScope } from '@/kessel/server-scope'
 import { renderInRoom, testRoom } from '@/test-utils/room'
 import { fakeScope } from '@/test-utils/fake-scope'
 import type { RoomProjectsStore } from '@/stores/room'
@@ -189,7 +191,10 @@ describe('Agent tab: a local agent (the window’s room)', () => {
   it('reads name and handle from the room’s server', async () => {
     renderPrimary()
     await waitFor(() => expect(cli.gets.map((g) => g.route)).toContain('workspace/handle'))
-    expect(cli.gets.every((g) => g.host === PRIMARY_HOST && g.body.project === '/ws/corvina')).toBe(true)
+    expect(cli.gets.every((g) => g.host === PRIMARY_HOST)).toBe(true)
+    // The admin-agent row's list read is server-wide; the identity reads name the agent.
+    const identityGets = cli.gets.filter((g) => g.route.startsWith('workspace/'))
+    expect(identityGets.every((g) => g.body.project === '/ws/corvina')).toBe(true)
   })
 
   it('a rename saves through workspace/set-agent-display-name', async () => {
@@ -399,6 +404,48 @@ describe('Agent tab: a local agent (the window’s room)', () => {
       }
     })
     expect(input.value).toBe('Corvina II')
+  })
+})
+
+describe('Agent tab: the admin-agent switch', () => {
+  // Settings' row (AgentAdminAgentToggle), compact, at the top of
+  // Permissions, carrying the workspace tour's anchor.
+  function renderWithAdminAgents(over: Partial<ServerScope> = {}): void {
+    const p = project()
+    useProjectsStore.setState({ projects: [p], fetchProjects })
+    const base = primaryScope()
+    const scope = Object.assign(Object.create(base) as ServerScope, {
+      serverSupports: (f: string) => f === 'admin-agents-v1' || base.serverSupports(f as never),
+      ...over,
+    })
+    const room = testRoom({
+      tabs: {},
+      isPrimary: true,
+      projects: useProjectsStore as unknown as RoomProjectsStore,
+      activeProjectId: p.id,
+      scope,
+    })
+    renderInRoom(room, <AgentPanel />)
+  }
+
+  it('is the first permission row, with the tour anchor, while the server lists admin-agents-v1', async () => {
+    renderWithAdminAgents()
+    const row = await waitFor(() => {
+      const el = document.querySelector('[data-tour="agent-panel-admin-agent"]')
+      if (!el) throw new Error('no admin-agent row')
+      return el
+    })
+    const perms = document.querySelector('[data-tour="agent-panel-permissions"]')!
+    expect(perms.contains(row)).toBe(true)
+    const first = perms.querySelector('[data-settings-id]')
+    expect(first?.getAttribute('data-settings-id')).toBe('projects.admin-agent')
+    await waitFor(() => expect(row.querySelector('[role="switch"]')?.getAttribute('aria-checked')).toBe('true'))
+  })
+
+  it('is not drawn where the server does not list it', async () => {
+    renderWithAdminAgents({ serverSupports: (f: string) => f !== 'admin-agents-v1' && primaryScope().serverSupports(f as never) })
+    await waitFor(() => expect(document.querySelector('[data-settings-id="projects.agents-can-operate-compute"]')).not.toBeNull())
+    expect(document.querySelector('[data-tour="agent-panel-admin-agent"]')).toBeNull()
   })
 })
 

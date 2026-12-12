@@ -52,6 +52,7 @@ import {
   MailManageToggle,
 } from '@/components/Settings/sections/ProjectsSection'
 import { AgentAppsAccess } from '@/components/Settings/sections/AgentAppsAccess'
+import { AgentAdminAgentToggle } from '@/components/Settings/sections/AgentAdminAgentToggle'
 import { RemoteInstructToggle } from '@/components/Settings/shared/RemoteInstructToggle'
 import { DRAWER_SECTION_LABEL } from '@/components/WorkspacePanel/drawer-section'
 
@@ -208,6 +209,10 @@ export default function AgentPanel(): React.JSX.Element {
       <section className="py-3" aria-label="Permissions" data-tour="agent-panel-permissions">
         <div className="px-3"><SectionTitle>Permissions</SectionTitle></div>
         <div className="divide-y divide-[var(--color-border)]">
+          {/* The admin-agent switch, the top row as in Settings: drawn only
+              while the server lists admin-agents-v1, Owner-flipped, and only
+              in the window's own room (it reads this window's role). */}
+          {editable && <AgentAdminAgentToggle project={project} scope={room.scope} compact />}
           <RemoteInstructToggle project={project} fetchProjects={refetchProjects} compact readOnly={ro('admin')} />
           <DnsManageToggle project={project} fetchProjects={refetchProjects} compact readOnly={ro('admin')} />
           <MailManageToggle project={project} compact readOnly={ro('admin')} />

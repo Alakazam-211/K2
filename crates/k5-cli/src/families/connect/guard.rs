@@ -11,7 +11,9 @@
 //!   ([`k2_client::account_db::guard_applies`]).
 //! - [`ask_daemon`]: `GET /cli/tunnel/account-db` from this computer's
 //!   daemon, silent: `None` when there is no daemon here to ask (no port or
-//!   token, another computer, no answer, an answer that is not one).
+//!   token, another computer, no answer, an answer that is not one). In an
+//!   identity session the passport goes over the cell socket, as the
+//!   shell's block sends it.
 //!
 //! The check catches a base that isn't our account server (a typo, an
 //! expired domain, a parked page); it is NOT proof against a hostile
@@ -26,7 +28,7 @@ use crate::daemon::Settings;
 use crate::families::{get, py_space};
 use crate::out::json::{self, Value};
 use crate::out::py;
-use crate::transport::urllib::{self, Method, Outcome, Place, Request};
+use crate::transport::urllib::{self, Method, Opener, Outcome, Place, Request};
 use crate::transport::Auth;
 use k2_client::account_db::{self, Failed};
 use std::time::Duration;
@@ -120,7 +122,9 @@ pub fn ask_daemon(s: &Settings) -> Option<(String, String)> {
         .header("Authorization", format!("Bearer {}", token.trim()))
         .header("Accept", "application/json")
         .header("User-Agent", format!("k2-cli/{}", crate::embedded::version()));
-    let Outcome::Answer { status: 200, body: Ok(body) } = urllib::open_url(&place, &req) else {
+    let opener = Opener::from_client(&s.client_on(port, false));
+    let sock = opener.session_sock_for(false, &place.netloc, &req);
+    let Outcome::Answer { status: 200, body: Ok(body) } = urllib::open_daemon_url(sock, &place, &req) else {
         return None;
     };
     parse_answer(&body)
@@ -174,6 +178,75 @@ mod tests {
             br#"{"url":7,"source":"served"}"#,
         ] {
             assert_eq!(parse_answer(bad), None, "{}", String::from_utf8_lossy(bad));
+        }
+    }
+
+    /// The daemon's question in an identity session: over the cell socket,
+    /// marked, nothing on TCP. Outside one (or with `K2_VIA_TCP=1`): over
+    /// TCP, unmarked. Bite: `open_url` in place of `open_daemon_url` sends
+    /// the passport over TCP.
+    #[cfg(unix)]
+    #[test]
+    fn the_passport_goes_over_the_cell_socket_in_an_identity_session() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::os::unix::net::UnixListener;
+        const ANSWER: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 47\r\n\r\n{\"url\":\"https://db.example\",\"source\":\"setting\"}";
+        fn serve(mut c: impl Read + Write) -> String {
+            let mut got = Vec::new();
+            let mut buf = [0u8; 4096];
+            while !got.windows(4).any(|w| w == b"\r\n\r\n") {
+                match c.read(&mut buf).expect("read the request") {
+                    0 => break,
+                    n => got.extend_from_slice(&buf[..n]),
+                }
+            }
+            c.write_all(ANSWER).expect("answer");
+            String::from_utf8(got).expect("a text request")
+        }
+        for (cgroup, via_tcp, on_socket) in [(true, false, true), (true, true, false), (false, false, false)] {
+            let dir = std::path::PathBuf::from(format!("/tmp/k5guard-{}-{cgroup}-{via_tcp}", std::process::id()));
+            if dir.exists() {
+                std::fs::remove_dir_all(&dir).expect("clear the scratch folder");
+            }
+            std::fs::create_dir_all(&dir).expect("the scratch folder");
+            let sock = dir.join("c.sock");
+            let uds = UnixListener::bind(&sock).expect("the cell socket");
+            let tcp = TcpListener::bind("127.0.0.1:0").expect("the daemon's port");
+            let port = tcp.local_addr().expect("its address").port().to_string();
+            let sock_text = sock.to_str().expect("a UTF-8 path").to_string();
+            let mut pairs = vec![("K2_PORT", port), ("K2_HOOK_TOKEN", "sess9.pass".into()), ("K2_HOOK_SOCK", sock_text)];
+            if cgroup {
+                pairs.push(("K2_AGENT_CGROUP", "/a.scope".into()));
+            }
+            if via_tcp {
+                pairs.push(("K2_VIA_TCP", "1".into()));
+            }
+            let s = crate::daemon::settings(
+                |name| pairs.iter().find(|(n, _)| *n == name).map(|(_, v)| v.into()),
+                &dir,
+                &dir,
+            );
+            // The listener that must not be used answers nothing.
+            let served = std::thread::spawn(move || {
+                if on_socket {
+                    let head = serve(uds.accept().expect("a call on the socket").0);
+                    tcp.set_nonblocking(true).expect("nonblocking");
+                    assert!(tcp.accept().is_err(), "a TCP connection too");
+                    head
+                } else {
+                    let head = serve(tcp.accept().expect("a call over TCP").0);
+                    uds.set_nonblocking(true).expect("nonblocking");
+                    assert!(uds.accept().is_err(), "a socket connection too");
+                    head
+                }
+            });
+            assert_eq!(ask_daemon(&s), Some(("https://db.example".into(), "setting".into())), "{cgroup} {via_tcp}");
+            let head = served.join().expect("the stand-in daemon");
+            assert!(head.starts_with("GET /cli/tunnel/account-db HTTP/1.1\r\n"), "{head}");
+            assert!(head.contains("\r\nAuthorization: Bearer sess9.pass\r\n"), "{head}");
+            assert_eq!(head.contains("\r\nX-K2-Via-Tcp: 1\r\n"), on_socket, "{head}");
+            std::fs::remove_dir_all(&dir).expect("remove the scratch folder");
         }
     }
 

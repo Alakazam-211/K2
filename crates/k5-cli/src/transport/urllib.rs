@@ -1627,10 +1627,37 @@ pub fn open_url(place: &Place, req: &Request) -> Outcome {
 /// http.client keeps them (the Connect account server check,
 /// connect-db-guard-v1). `None`s when no answer came.
 pub fn open_url_marked(place: &Place, req: &Request) -> (Outcome, Option<String>, Option<String>) {
+    open_url_on(None, place, req)
+}
+
+/// [`open_url`] for a block of that shape that asks this machine's daemon
+/// (`_connect_db_from_daemon`, whose `_K5_PY_HTTP` puts its
+/// `_K5SessionSock` handler on the opener): over `sock` first, the cell
+/// socket [`Opener::session_sock_for`] gives for the request, with
+/// `X-K2-Via-Tcp: 1` before the request's own headers (the handler adds it
+/// unredirected, and urllib writes those first). A connect there that
+/// fails goes on over TCP, unmarked. `None` is [`open_url`].
+pub fn open_daemon_url(sock: Option<&Path>, place: &Place, req: &Request) -> Outcome {
+    open_url_on(sock, place, req).0
+}
+
+fn open_url_on(
+    sock: Option<&Path>,
+    place: &Place,
+    req: &Request,
+) -> (Outcome, Option<String>, Option<String>) {
     let tls = place.tls.then_some(place.host.as_str());
-    let bytes = encode_plain(&place.netloc, req);
     let via = place.via.as_ref().filter(|_| place.tls);
-    let mut reader = match start(&place.host, place.port, tls, via, &bytes, req.timeout) {
+    let on_sock = sock.and_then(|s| {
+        let mut marked = req.clone();
+        marked.headers.insert(0, (VIA_TCP_HEADER.into(), "1".into()));
+        start_on_socket(s, &encode_plain(&place.netloc, &marked), req.timeout)
+    });
+    let started = on_sock.unwrap_or_else(|| {
+        let bytes = encode_plain(&place.netloc, req);
+        start(&place.host, place.port, tls, via, &bytes, req.timeout)
+    });
+    let mut reader = match started {
         Ok(r) => r,
         Err(r) => return (Outcome::Raised(r), None, None),
     };

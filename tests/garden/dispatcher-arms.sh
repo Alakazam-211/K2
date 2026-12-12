@@ -233,8 +233,11 @@ pass=$((pass + 1))
 run 0 "same heads ($n arms, same order)." same-heads "$REAL" "$REAL"
 # Every block arm's body can be read back and ends where the next arm starts.
 # Arm 1 is D1's passport arm (an agent's scoped passport on agent routes,
-# ahead of every other arm); the pair page comes right after it.
+# ahead of every other arm), arm 2 the routes an agent may use itself
+# (0.47.2: only with a live passport, and only under /cli/), and the pair
+# page comes right after them.
 python3 "$TOOL" body 1 "$REAL" | grep -q "passport_routes::serve_tcp" || { echo "FAIL: arm 1 of the real match is not the passport arm" >&2; exit 1; }; pass=$((pass + 1))
-python3 "$TOOL" body 2 "$REAL" | grep -q "send_pair_page" || { echo "FAIL: arm 2 of the real match is not the pair page" >&2; exit 1; }; pass=$((pass + 1))
+python3 "$TOOL" body 2 "$REAL" | grep -q "agent_allow::serve_tcp" || { echo "FAIL: arm 2 of the real match is not the agent's own routes" >&2; exit 1; }; pass=$((pass + 1))
+python3 "$TOOL" body 3 "$REAL" | grep -q "send_pair_page" || { echo "FAIL: arm 3 of the real match is not the pair page" >&2; exit 1; }; pass=$((pass + 1))
 
 echo "dispatcher-arms tests: $pass passed"

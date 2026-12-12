@@ -108,6 +108,8 @@ const SQUARES: ReactElement = box(
   // A session's picture, in the pane's rows (26px) and the tray's (24px).
   ...[28, 36, 40].map((px) => h('button', { key: `call${px}`, 'data-call-round': '', style: { width: px, height: px } })),
   ...[{}, { 'data-size': 'sm' }, { 'data-play': '' }].map((size, i) => h(Button, { key: `transport${i}`, className: 'lv-tl-tb', ...size } as never)),
+  h('button', { key: 'reply-cancel', 'data-reply-cancel': '', className: 'flex flex-shrink-0', style: { width: 24, height: 24, borderRadius: 999 } }),
+  h('span', { key: 'file', 'data-zen-attachment': 'notes.md', className: 'inline-flex' }, h('button', { 'data-zen-soft-button': '', className: 'flex flex-shrink-0', style: { width: 18, height: 18, borderRadius: 999 } })),
   h('button', { key: 'sessions-new', 'data-sessions-icon-button': '' }),
   h('button', { key: 'sessions-more', 'data-session-more': '', style: { display: 'inline-flex' } }),
   ...['data-session-row', 'data-tray-row'].map((row) => box({ key: row, [row]: '' }, h(SessionAvatar, { item: { name: 'reviewer' }, color: 'var(--color-presence-1)' } as never))),

@@ -25,15 +25,23 @@ import { SessionsPaneView } from '../SessionsPane/SessionsPane'
 import { ThreadAttachmentChip } from '../Thread/ThreadZenKit'
 import { CallControlBar, CallPanelButton } from '../Voice/CallControls'
 import { MachineChip } from '../Home/MachineChip'
+import { GROUP_COUNT_TAG_CLASS } from '../Home/groups/GroupNameHeader'
+import { THREAD_REPLY_BAR_CSS } from '../Thread/ThreadReplyBar'
+import { PageTab } from '../TopBar/PageTab'
 import { StatusPill } from '../StatusPill'
 import { Button } from './Button'
 import { Callout } from './Callout'
+import { Segmented } from './Segmented'
 import { floatMaterial } from './float-material'
 import { Tag } from './Tag'
+import { Toggle } from './Toggle'
 
 const require = createRequire(import.meta.url)
 const renderer = resolve(__dirname, '../..')
-const OWN_CSS = [readFileSync(resolve(renderer, 'components/SessionsPane/sessions-pane.css'), 'utf8'), MONITOR_CSS, STAGE_CSS]
+const own = (file: string): string => readFileSync(resolve(renderer, 'components', file), 'utf8')
+const OWN_CSS = [own('SessionsPane/sessions-pane.css'), own('TopBar/top-bar-merge.css'), THREAD_REPLY_BAR_CSS, MONITOR_CSS, STAGE_CSS]
+/** The server picker's own classes (TopBar/ServerSwitcher.tsx). */
+const CHIP = Array.from(own('TopBar/ServerSwitcher.tsx').matchAll(/SERVER_CHIP_(?:BASE|REST)_CLASS =\s*'([^']+)'/g), (m) => m[1]).join(' ')
 
 async function appCss(classes: string[]): Promise<string> {
   const file = resolve(renderer, 'globals.css')
@@ -98,6 +106,10 @@ const SHAPES: Shape[] = [
   ["a closed drawer's toggle", '[data-no-tabbar-drawer-toggle] button', null],
   ["an asleep tile's Wake bar", '[data-tile-wake]', '--radius-field'],
   ['a colour swatch', '.swatch', null],
+  ['the reply bar', '[data-thread-reply-bar]', null],
+  ["a ×, the reply bar's or a file chip's", '[data-reply-cancel], [data-zen-attachment] > button', null],
+  ["the activity bar's Stop and a notice's label", '[data-zen-drawer-stop], [data-notice-label]', null],
+  ["a picker's or a group's count", '[data-nav-picker] [data-picker-count], [data-group-count]', null],
 ]
 const MARKUP = renderToStaticMarkup(
   div(
@@ -148,6 +160,26 @@ const MARKUP = renderToStaticMarkup(
         div({ key: 2, className: 'lv-card', style: { height: 120 } }, 'No picture'),
       ),
     ),
+    // The top bar's pills, joined as the bar draws them (ServerSwitcher, NavLeft, NavPeopleBubble), and the
+    // other pills a role must never square.
+    div(
+      { key: 'bar', 'data-chrome': 'bar', className: 'flex items-center gap-2' },
+      div({ key: 0, className: 'top-bar-merge' }),
+      h('button', { key: 1, 'data-material': 'frost', 'data-frost-shape': 'pill', 'data-nav-picker': '', className: `${CHIP} flex items-center h-6 px-1.5 text-[11px]` }, 'studio'),
+      div({ key: 2, 'data-material': 'frost', 'data-frost-shape': 'pill', 'data-page-tabs': '', 'data-nav-group': 'all', className: 'flex items-center' }, h(PageTab, { key: 1, selected: true, onSelect: noop, title: 'Home', badge: 12, children: icon(14) } as never), h(PageTab, { key: 2, selected: false, onSelect: noop, title: 'Agents', children: icon(14) } as never)),
+      div({ key: 3, 'data-nav-people': '', 'data-material': 'frost', 'data-frost-shape': 'pill', className: 'flex items-center' }, h('button', { className: 'flex h-6 items-center px-1' }, 'Four people')),
+    ),
+    h('span', { key: 'group-count', 'data-group-count': '', 'data-picker-count': '', className: GROUP_COUNT_TAG_CLASS }, '4 agents'),
+    div({ key: 'reply', 'data-k2-thread-zen': '' }, div({ 'data-thread-reply-bar': '' }, h('span', { key: 1, 'data-reply-chip-text': '' }, 'The draft is ready.'), h('button', { key: 2, 'data-reply-cancel': '' }, '×'))),
+    div({ key: 'notice', 'data-k2-thread-zen': '' }, h('span', { 'data-notice-label': '', style: { display: 'inline-flex', padding: '1px 8px 1px 4px', lineHeight: '16px', border: '1px solid', borderRadius: 999 } }, 'system')),
+    h('button', { key: 'stop', 'data-zen-drawer-stop': '', style: { height: 20, padding: '0 9px', borderRadius: 999, fontSize: 11, lineHeight: '18px', border: '1px solid' } }, 'Stop'),
+    h('button', { key: 'focus-group', 'data-focus-group-trigger': '', 'data-material': 'frost', 'data-frost-shape': 'pill', 'data-nav-picker': '', className: 'flex items-center gap-2 px-2 py-1.5 bg-[var(--color-bg)] border border-[var(--color-border)]' }, 'All', h('span', { 'data-picker-count': '' }, '4 agents')),
+    ...['pill', 'round'].map((shape) => h('button', { key: `nav-${shape}`, 'data-nav-control': '', 'data-material': 'frost', 'data-frost-shape': shape, className: shape === 'pill' ? 'flex items-center h-8 px-3 border' : 'flex items-center justify-center h-8 w-8 border' }, '+')),
+    h('input', { key: 'radio', type: 'radio', className: 'k2-radio', defaultChecked: true }),
+    h('input', { key: 'checkbox', type: 'checkbox', className: 'k2-checkbox', defaultChecked: true }),
+    h('span', { key: 'badge', className: 'inline-flex items-center justify-center h-4 min-w-4 px-1 rounded-[var(--radius-badge)]' }, '12'),
+    h(Toggle, { key: 'switch', checked: true, onChange: noop, 'aria-label': 'On' } as never),
+    h(Segmented, { key: 'segmented', value: 'a', onChange: noop, options: [{ value: 'a', label: 'Thread' }, { value: 'b', label: 'Agent' }], 'aria-label': 'View' } as never),
     h(StatusPill, { key: 'pill', tone: 'warn', children: h('span', null, 'Reconnecting…') }),
     h(StatusPill, { key: 'pill-button', tone: 'error', interactive: true, children: [h('span', { key: 1 }, 'Sign in again'), h(Button, { key: 2, variant: 'accent' }, 'Sign in')] }),
   ),
@@ -226,6 +258,74 @@ describe('the shapes named one by one, in WebKit', () => {
       }
     })
   }
+
+  // The rule: Corners moves a matched shape exactly as it moves the same shape in Round. The server picker is a
+  // pill whatever the setting; a bordered nav button (Add) reads the field role, so at 0 both are square.
+  it('guard: what Round draws fully round is the matched pill at every Corners setting, and what Round squares is square', async () => {
+    // Every element with a drawn corner, in one mode: its size, and the corner after the box's own limit.
+    const draw = (mode: string): Promise<{ what: string; h: number; r: number; dot: boolean }[]> =>
+      page.evaluate((m) => {
+        document.documentElement.setAttribute('data-squircle', m)
+        return Array.from(document.querySelectorAll<HTMLElement>('#lab, #lab *'), (e) => {
+          const b = e.getBoundingClientRect()
+          const half = Math.min(b.width, b.height) / 2
+          const px = Math.min(...Array.from(getComputedStyle(e).borderTopLeftRadius.matchAll(/([\d.]+)(px|%)/g), (x) => (x[2] === '%' ? (parseFloat(x[1]) / 100) * b.width : parseFloat(x[1]))))
+          const data = Array.from(e.attributes).filter((a) => a.name.startsWith('data-')).map((a) => `[${a.name}="${a.value}"]`).join('')
+          return { what: `${e.tagName.toLowerCase()}${data}.${e.getAttribute('class') ?? ''}`.slice(0, 160), h: half * 2, r: Math.min(px, half), dot: e.childNodes.length === 0 && e.tagName !== 'BUTTON' }
+        })
+      }, mode)
+    try {
+      let onPurpose: boolean[] = []
+      for (const base of ['0px', '8px', null, '28px']) {
+        await setCorners(base)
+        const round = await draw('off')
+        if (base === '0px') onPurpose = round.map((x) => x.r > 0 && x.r > x.h / 2 - 0.05)
+        const matched = await draw('fallback')
+        const wrong: string[] = []
+        let pills = 0
+        round.forEach((was, i) => {
+          const is = matched[i]
+          if (was.h < 4) return
+          const say = `${was.what} at ${base ?? '16px'}: ${was.h.toFixed(1)} tall, Round ${was.r.toFixed(2)}, matched ${is.r.toFixed(2)}`
+          if (onPurpose[i]) {
+            pills++
+            // A dot stays a circle; a one-line box is the share of its height, whatever its line.
+            if (!was.dot && Math.abs(is.r - (SQUIRCLE_MATCH * was.h) / 2) >= 0.5) wrong.push(say)
+          }
+          else if (was.r === 0 && is.r > 0) wrong.push(say)
+        })
+        expect(pills).toBeGreaterThan(20)
+        expect(wrong).toEqual([])
+        if (base !== '0px') continue
+        const at = (name: string): number[] => matched.filter((x) => x.what.includes(name)).map((x) => x.r)
+        for (const r of at('[data-nav-picker=')) expect(r).toBeGreaterThan(10)
+        expect(at('[data-nav-control=""][data-material="frost"][data-frost-shape="pill"]')).toEqual([0])
+      }
+    } finally {
+      await page.evaluate(() => document.documentElement.setAttribute('data-squircle', 'fallback'))
+      await setCorners(null)
+    }
+  })
+
+  it('guard: a radio button is a circle at every Corners setting, its focus ring too, and a checkbox is not', async () => {
+    for (const base of ['0px', null, '28px']) {
+      await setCorners(base)
+      const [radio] = await measure('.k2-radio', null)
+      const [check] = await measure('.k2-checkbox', null)
+      expect([base, radio.w === radio.h, radio.r === radio.h / 2, check.r < check.h / 2 - 1]).toEqual([base, true, true, true])
+    }
+    await setCorners(null)
+    // The ring is an outline: it follows the box's own corner, so nothing else may set one.
+    await page.keyboard.press('Tab')
+    const ring = await page.evaluate(() => {
+      const e = document.querySelector('.k2-radio') as HTMLElement
+      e.focus()
+      const s = getComputedStyle(e)
+      return { on: e.matches(':focus-visible'), outline: s.outlineStyle, width: s.outlineWidth, dot: s.backgroundImage }
+    })
+    expect(ring).toMatchObject({ on: true, outline: 'solid', width: '2px' })
+    expect(ring.dot).toMatch(/^radial-gradient\(circle/)
+  })
 
   it("guard: a callout on one line is no pill, a longer one keeps a box's corner, and a one-row card's row stays inside the card's", async () => {
     const [one, long, card] = await measure('.box', '--radius-box')

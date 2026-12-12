@@ -325,6 +325,34 @@ describe('fully round shapes', () => {
     }
   })
 
+  it('guard: a radio button has no matched corner, so it stays the circle it is, and a checkbox has one', () => {
+    expect(css).not.toContain('k2-radio')
+    expect(body('.k2-checkbox')).toContain('calc(var(--corner-match) * 50%)')
+    expect(read('src/renderer/globals.css')).toMatch(/\n\.k2-radio \{ border-radius: var\(--radius-pill\); \}/)
+  })
+
+  it('guard: the reply bar is a squircle on every engine, and its ×, a file chip\'s ×, Stop and the pickers\' counts follow', () => {
+    expect(strip(read('src/renderer/corners-squircle.css'))).toContain('[data-thread-reply-bar]')
+    // The heights their own code gives them.
+    expect(read('src/renderer/components/Thread/ThreadReplyBar.tsx')).toMatch(/\{ min-height: var\(--k2-jump-h\);/)
+    expect(body('[data-thread-reply-bar]')).toContain('--k2-match-h: var(--k2-jump-h)')
+    expect(read('src/renderer/components/Zen/widgets/ZenActivityDrawer.tsx')).toMatch(/const ZEN_DRAWER_STOP_H_PX = 20\b/)
+    expect(body('[data-zen-drawer-stop], [data-notice-label]')).toContain('--k2-match-h: 20px')
+    expect(read('src/renderer/components/Thread/ThreadSystemNotice.tsx')).toMatch(/\[data-notice-label\] \{[^;]*;[^;]*;[^;]*;[^;]*; padding: 1px 8px 1px 4px;[^}]*line-height: 16px;[^}]*border: 1px solid/)
+    expect(body('[data-reply-cancel]')).toBe('border-radius: calc(var(--corner-match) * 50%) !important;')
+    expect(body('[data-group-count]')).toContain('--k2-match-h: calc(1lh + 2px)')
+  })
+
+  it("guard: the nav's pickers are pills at every Corners setting: the rule that caps a bordered button at its role leaves them out", () => {
+    const capped = matchRules.filter((r) => r.selector.includes('button[class~="border"]'))
+    expect(capped).toHaveLength(1)
+    expect(capped[0].body).toContain('min(var(--radius-field),')
+    expect(capped[0].selector).toContain(':not([data-nav-control], [data-nav-picker])')
+    expect(read('src/renderer/components/TopBar/ServerSwitcher.tsx')).toMatch(/data-frost-shape="pill"\s+data-nav-picker=""/)
+    // Its neighbour the bordered nav button (Add) is square at 0, as in Round: it has the field role's corner.
+    expect(body('[data-nav-control][data-frost-shape="pill"][class~="border"]')).toBe('border-radius: min(var(--radius-field), calc(var(--corner-match) * var(--k2-match-h) / 2));')
+  })
+
   it("guard: the sessions' round buttons and their count follow; their dots have no rule", () => {
     const pane = read('src/renderer/components/SessionsPane/sessions-pane.css')
     expect(pane).toMatch(/\[data-sessions-count\] \{[^}]*line-height: 16px;\s*padding: 0 6px;/)

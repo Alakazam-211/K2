@@ -45,7 +45,9 @@ html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is(
   ):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) {
   border-radius: calc(var(--corner-match) * 50%) !important;
 }
-html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is(.k2-checkbox, .k2-radio):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) {
+/* A checkbox. A radio button has no rule here: it stays a true circle, so "pick
+   one" never looks like "pick any". */
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] .k2-checkbox:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) {
   border-radius: min(var(--radius-selector), calc(var(--corner-match) * 50%));
 }
 /* The hover fill and focus ring a glyph button draws, and the group bar's ring. */
@@ -103,15 +105,21 @@ html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is(
   ):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) {
   border-radius: calc(var(--corner-match) * var(--k2-match-h) / 2);
 }
+/* A bordered nav button (Add) takes its corner from the field role, so at
+   Corners 0 it is square, as in Round; a picker is a pill and stays one. */
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-nav-control][data-frost-shape="pill"][class~="border"]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) {
+  border-radius: min(var(--radius-field), calc(var(--corner-match) * var(--k2-match-h) / 2));
+}
 /* Round and one-line controls, the hand-written buttons that Glass gives the
    field radius (styles/glass/overrides.css) among them: never more than their role, so the Corners
-   setting still squares them. */
+   setting still squares them. Not the nav's pickers: bordered buttons too, but
+   pills by a rule of their own, and a pill stays one at every Corners setting. */
 html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is([data-nav-control], [data-k2-float])[data-frost-shape="round"]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) {
   border-radius: min(var(--radius-selector), calc(var(--corner-match) * var(--k2-match-h) / 2));
 }
 html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is(
     [data-k2-search],
-    :is([class*="rounded-[var(--radius-field)]"], button[class~="border"], button[class~="bg-[var(--color-accent)]"], button[class~="bg-[var(--color-accent-fill)]"], select):is([class~="h-3.5"], [class~="h-4"], [class~="h-5"], [class~="h-6"], [class~="h-7"], [class~="h-8"], [class~="h-9"], [class~="h-10"], [class~="h-[14px]"], [class~="h-[30px]"], [class~="h-[34px]"]):not([data-nav-control])
+    :is([class*="rounded-[var(--radius-field)]"], button[class~="border"], button[class~="bg-[var(--color-accent)]"], button[class~="bg-[var(--color-accent-fill)]"], select):is([class~="h-3.5"], [class~="h-4"], [class~="h-5"], [class~="h-6"], [class~="h-7"], [class~="h-8"], [class~="h-9"], [class~="h-10"], [class~="h-[14px]"], [class~="h-[30px]"], [class~="h-[34px]"]):not([data-nav-control], [data-nav-picker])
   ):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) {
   border-radius: min(var(--radius-field), calc(var(--corner-match) * var(--k2-match-h) / 2));
 }
@@ -348,3 +356,13 @@ html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-ho
    the share of it: a smaller one fills the notch beneath. */
 html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-k2-thread-zen] [data-zen-tail="mine"]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { border-bottom-right-radius: min(calc(var(--radius-base) * 0.875), 14px) !important; }
 html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-k2-thread-zen] [data-zen-tail="theirs"]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { border-bottom-left-radius: min(calc(var(--radius-base) * 0.875), 14px) !important; }
+/* The reply bar, a pill the height of Jump to bottom; its ×, a file chip's ×,
+   the activity bar's Stop and a system notice's label (20px). Their radii are
+   inline or the kit's. */
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-thread-reply-bar]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: var(--k2-jump-h); border-radius: calc(var(--corner-match) * var(--k2-match-h) / 2); }
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is([data-reply-cancel], [data-zen-attachment] > [data-zen-soft-button]):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { border-radius: calc(var(--corner-match) * 50%) !important; }
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is([data-zen-drawer-stop], [data-notice-label]):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: 20px; border-radius: calc(var(--corner-match) * var(--k2-match-h) / 2) !important; }
+@supports (height: 1lh) {
+  /* The count in a picker and beside a group's name: its line and a pixel above and below. */
+  html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is([data-nav-picker] [data-picker-count], [data-group-count]):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc(1lh + 2px); border-radius: calc(var(--corner-match) * var(--k2-match-h) / 2); }
+}

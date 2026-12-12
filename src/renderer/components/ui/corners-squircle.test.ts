@@ -370,7 +370,9 @@ describe('continuous corners only where the engine draws them', () => {
     expect(named.length).toBeGreaterThan(12)
     for (const n of named) expect([n, dots.includes(n)]).toEqual([n, true])
     // People, agents and controls are never in it.
-    expect(dots).not.toMatch(/avatar|picture|presence|k2-switch|k2-segment|k2-checkbox|k2-radio|data-page-tab/)
+    expect(dots).not.toMatch(/avatar|picture|presence|k2-switch|k2-segment|k2-checkbox|data-page-tab/)
+    // A radio button is: a circle says "pick one", a checkbox's shape "pick any".
+    expect(dots).toContain('input[type="radio"]')
   })
 
   it("guard: the text editor's slash menu is a menu, and its rows run parallel to it on every engine", () => {

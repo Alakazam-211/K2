@@ -68,8 +68,13 @@ cat > "$tmp/bin/curl" <<'STUB'
 while [ $# -gt 0 ]; do [ "$1" = -o ] && o="$2"; shift; done
 cp "$T/setup.bytes" "$o"
 STUB
-# The script runs only on the release Mac; this test runs anywhere.
+# The script runs only on the release Mac; this test runs anywhere (some Linux boxes have
+# sha256sum but no shasum).
 printf '#!/bin/sh\necho Darwin\n' > "$tmp/bin/uname"
+if ! command -v shasum >/dev/null 2>&1; then
+    printf '#!/bin/sh\n[ "$1 $2" = "-a 256" ] || exit 9\nshift 2\nexec sha256sum "$@"\n' > "$tmp/bin/shasum"
+    PATH="$PATH:$tmp/bin"
+fi
 chmod +x "$tmp/bin/"*
 git -C "$src" init -q -b main .
 git -C "$src" commit -q --allow-empty -m base

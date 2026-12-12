@@ -129,6 +129,7 @@ pub mod fs_scope;
 /// Live docs (Markdown multiplayer v1): the vendored multiplayer kit's
 /// sessions, K2 as its host, `/cli/docs/*`.
 pub mod docs;
+pub(crate) mod docs_host;
 /// prd-app-caps-0464-v1 AC16/AC17 (0.46.4): `files.downloads` / `files.download`.
 pub mod fs_download;
 /// Resumable transfers (0.46.9): the pass side (`/cli/fs/upload/*`, the

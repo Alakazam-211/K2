@@ -81,7 +81,7 @@
 19 value src/renderer/components/Wiki/WikiPage.tsx keeper: wire+inert; the wiki index's scope (daemon); the page's own view mode (also read when a kept page is shown again)
 11 value crates/k2-signer/src/verbs.rs keeper: outside; k2sign's project id for this repo's releases
 10 value crates/k2-daemon/src/sql/cluster.rs keeper: stored; the Postgres cluster record's role
-7 value crates/k2-daemon/src/docs/host.rs keeper: stored; the docs audit's actor
+7 value crates/k2-docs/src/docs/host.rs keeper: stored; the docs audit's actor
 7 value src-tauri/src/commands/settings.rs debt: command (6 lines); B9; keeps: outside; the package's lib folder
 6 value src/renderer/lib/zen/garden-access-api.ts keeper: wire; the Garden access actor and signer kind from the daemon
 5 value cli/src/agent.sh keeper: stored; the agent mode (--mode, settings.rs:26) and an old pack id in a context stack (context_layers.rs:1780), as the daemon reads them
@@ -105,7 +105,7 @@
 3 value crates/k2-core/src/jscheck/lint.rs keeper: wire; the k2 global that App scripts use
 3 value crates/k2-core/src/sim/manager.rs keeper: stored; sim_audit.actor
 3 value crates/k2-daemon/src/desktop/virtual_routes.rs keeper: stored; the desktop audit line's actor
-3 value crates/k2-daemon/src/docs/mod.rs keeper: stored; the docs audit's actor
+3 value crates/k2-docs/src/docs/mod.rs keeper: stored; the docs audit's actor
 3 value crates/k2-daemon/src/garden_data/call.rs keeper: wire; madeBy, in the Garden data JSON
 3 value crates/k2-daemon/src/mail/defaults.rs keeper: wire; setBy, in the mail defaults JSON
 3 value crates/k2-daemon/src/mail/jmap.rs keeper: outside; Stalwart: the creation id, the sieve script name, the app password label
@@ -128,7 +128,7 @@
 2 value crates/k2-daemon/src/apps/compat/door.rs keeper: wire; the App (supabase-js) reads app_metadata.provider and providers in the anon and service claims
 2 value crates/k2-daemon/src/apps/db_connect.rs keeper: stored; the Postgres cluster record's role
 2 value crates/k2-daemon/src/compute_rollout.rs keeper: stored; the compute event's actor
-2 value crates/k2-daemon/src/docs/preview/service.rs keeper: stored; the docs audit's actor
+2 value crates/k2-docs/src/docs/preview/service.rs keeper: stored; the docs audit's actor
 2 value crates/k2-daemon/src/permission/actions/vault_incoming.rs keeper: stored; the permission audit's actor
 2 value crates/k2-daemon/src/sql/pgmove/k2.rs keeper: stored; the Postgres cluster record's role
 2 value crates/k2-daemon/src/sql/pgmove/real_move.rs keeper: outside; Postgres, the schema's name
@@ -203,7 +203,7 @@
 1 value crates/k2-daemon/src/connection_note.rs keeper: stored; an inbox note's from (frontmatter)
 1 value crates/k2-daemon/src/cross_brand_clients.rs keeper: wire; our brand ids (k2-brand ours::OUR_IDS), matched against a login's app claim
 1 value crates/k2-daemon/src/daemon_stop.rs keeper: outside; launchd's job label (dev.k2.daemon); B9 reads it again
-1 value crates/k2-daemon/src/docs/annotations.rs keeper: wire; a key in the purge answer, read by the CLI
+1 value crates/k2-docs/src/docs/annotations.rs keeper: wire; a key in the purge answer, read by the CLI
 1 value crates/k2-daemon/src/domains/renew.rs keeper: stored; the domain renew record's source; the app reads it
 1 value crates/k2-daemon/src/email_notify/outcomes.rs keeper: stored; the email audit line's actor
 1 value crates/k2-daemon/src/firewall/mod.rs keeper: stored+wire; the firewall config's managedBy, as the app sends it (firewall/routes.rs)

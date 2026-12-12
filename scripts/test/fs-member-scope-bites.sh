@@ -216,7 +216,7 @@ bite r2 "an agent name may be a path" k2-core lib crates/k2-core/src/workspace/a
 bite r2 "a work item may be a path" k2-core lib crates/k2-core/src/workspace/reviews.rs \
     "    if !crate::workspace::agent_identity::is_plain_name(&filename) {" "    if false {" \
     "workspace::reviews::tests::agent_complete_takes_one_file_name"
-bite r2 "a Member edits the agent folder in docs" k2-daemon lib crates/k2-daemon/src/docs/host.rs \
+bite r2 "a Member edits the agent folder in docs" k2-docs lib crates/k2-docs/src/docs/host.rs \
     "    if r.owner || !is_agent_folder(rel) {" "    if true {" \
     "docs::host::tests::a_member_never_edits_the_agent_folder"
 bite r2 "worktree watch and workspace removal are a Member's" k2-daemon "$IT" "$G" \

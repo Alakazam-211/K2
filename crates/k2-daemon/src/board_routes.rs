@@ -40,7 +40,7 @@ pub const ROUTE: &str = "/cli/zen/data/board";
 
 /// Most ops one command writes (a template is ~60; a delete cascade of a
 /// big mind map can be more).
-pub const MAX_OPS: usize = 2000;
+pub const MAX_OPS: usize = k2_docs::board_file::routes::MAX_OPS;
 
 /// What a command answers: JSON, or a refusal.
 enum Fail {

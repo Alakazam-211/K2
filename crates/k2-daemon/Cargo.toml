@@ -58,7 +58,7 @@ airgap = ["k2-core/airgap"]
 # 0.47.2 agent live docs: the CAD core's `doc new` / `doc view` hooks
 # (`docs/core_hooks/cad.rs`) against K2 Cores' `k2_mpc_dxf::hooks`. Off until
 # the vendored CAD pack carries them (k2-mpc-cad v0.5.0); then on by default.
-cad-hooks = []
+cad-hooks = ["k2-docs/cad-hooks"]
 
 # TEST ONLY (Sew S29 cycle in a throwaway VM): pin Sew's test builds
 # instead of the placeholder pin table. Release builds never enable it;
@@ -96,6 +96,9 @@ k2-core = { path = "../k2-core" }
 # Shared leaf response, refusal and pure HTTP/CLI helpers shared with
 # extracted subsystem crates (G0).
 k2-daemon-ctx = { path = "../k2-daemon-ctx" }
+# Multiplayer live docs and board files subsystem (G2): isolates k2-mpc-*
+# packs, k2-export/k2-deckrender/k2-scenerender, and chacha20poly1305.
+k2-docs = { path = "../k2-docs" }
 # Signed approvals (prd-signed-approvals-v1 S1): the payload and record shape
 # checks only. The daemon never verifies a signature, so no `verify`.
 # `verify` (aws-lc-rs, already in the tree through rustls): the daemon is
@@ -113,53 +116,6 @@ k2-release-keys = { path = "../k2-release-keys" }
 k2-vault = { path = "../k2-vault" }
 # Runtime reader for the macOS Mach-O __K2EMBED/__payload section (k2-ptyd + k2-export).
 k2-embed = { path = "../k2-embed" }
-# Markdown multiplayer v1 (K1): the multiplayer kit and its Markdown pack,
-# vendored side by side with `git subtree` (vendor/, pinned shas until they
-# tag). Their own workspaces are excluded from ours; they resolve into our
-# Cargo.lock. Licences in NOTICE.md (yrs MIT, similar Apache-2.0, thiserror
-# MIT/Apache-2.0; redb is the copy k2-core already links).
-k2-mpc-base = { path = "../../vendor/k2-mpc-base/crates/base" }
-k2-mpc-board = { path = "../../vendor/k2-mpc-board/crates/board" }
-# The board pack's bridge (v0.1.2): its parser, the kit's rows (MPC-E830 to E859),
-# dry runs and the file registry for capabilities. Its own workspace, as the
-# pack's; it resolves into our Cargo.lock with the kit and the board crate above.
-k2-mpc-board-bridge = { path = "../../vendor/k2-mpc-board/bridge" }
-k2-mpc-markdown = { path = "../../vendor/k2-mpc-markdown/crates/markdown" }
-# The PSD/PSB pack (K2 Cores): reads a layered image's versions into the kit's
-# structure index, beside the blob; agents never write these files. Its own
-# workspace (vendor/k2-mpc-psd, without its fuzz/), as the other packs.
-k2-mpc-psd = { path = "../../vendor/k2-mpc-psd/crates/psd" }
-# The pptx pack (K2 Cores): a deck as a live keyed doc (`PptxLive`), written back by splicing
-# into the file's own bytes; behind the Slides core. It names its package layer,
-# k2-mpc-ooxml's `k2-mpc-opc`, by path beside it (vendor/k2-mpc-ooxml). Both are their own
-# workspaces (without their fuzz/ and checkers/), as the other packs.
-k2-mpc-pptx = { path = "../../vendor/k2-mpc-pptx/crates/pptx" }
-# The xlsx pack (K2 Cores, v0.1.0): a workbook's structure index, the merge of an app's
-# save by row, agent verbs and the live keyed doc, over the same package layer as the
-# pptx pack (vendor/k2-mpc-ooxml, beside it). Its own workspace (without its fuzz/), as
-# the other packs. Not used by any core yet: a Sheets core would wire it as the Slides
-# core wires the pptx pack.
-k2-mpc-xlsx = { path = "../../vendor/k2-mpc-xlsx/crates/xlsx" }
-k2-mpc-text ={ path = "../../vendor/k2-mpc-text/crates/text" }
-# File-type packs (K2 Cores, kit v0.21.0), each behind its own core and off by
-# default. Their own workspaces (without their fuzz/), as the other packs.
-# The timeline pack: OTIO, FCPXML and PRPROJ read into a structure index, and
-# OTIO as a live keyed doc (`TimelineLive`).
-k2-mpc-timeline = { path = "../../vendor/k2-mpc-timeline/crates/timeline" }
-# The fab pack: photoplot and drill files read into a structure index; read-only.
-k2-mpc-fab = { path = "../../vendor/k2-mpc-fab/crates/fab" }
-# The BLEND pack: a structure index, a live keyed doc (`BlendLive`) and the
-# mesh read the 3D previews draw from. It brings ruzstd (MIT) for zstd saves.
-k2-mpc-blend = { path = "../../vendor/k2-mpc-blend/crates/blend" }
-# The CAD packs (read-only in K2 for now): the drawing model and its shared
-# reads, the DXF reader (a structure index) and the DWG reader (2004 to 2018),
-# and the drawing-model read the viewer draws from. The kit only, no other dep.
-k2-mpc-cad-model = { path = "../../vendor/k2-mpc-cad/crates/cad-model" }
-k2-mpc-dxf = { path = "../../vendor/k2-mpc-cad/crates/dxf" }
-k2-mpc-dwg = { path = "../../vendor/k2-mpc-cad/crates/dwg" }
-# The AV reading of a set of drawings (devices, cables, pulls, flags, the
-# sheet index) over the CAD pack's model, behind the CAD core.
-k2-mpc-av = { path = "../../vendor/k2-mpc-av/crates/av" }
 # URL hosts for the egress gate; the same `url` 2 k2-vault and reqwest use.
 url = "2"
 
@@ -268,22 +224,6 @@ parking_lot = "0.12"
 # already linked through k2-core — no new crate).
 k2-ptyd = { path = "../k2-ptyd" }
 
-# Exports (prd-k2-core-exports-v1, vs-live §3): the worker's wire and the
-# host-side runner (spawn, limits, watchdog). The worker binary itself never
-# links k2-core; the daemon embeds it like k2-ptyd (build.rs).
-k2-export = { path = "../k2-export" }
-
-# Live .pptx previews (rendering-data contract Item 8): the renderer's wire and
-# host-side runner (spawn, limits, watchdog). The worker binary rides beside the
-# daemon; one process per render, never in this one.
-k2-deckrender = { path = "../k2-deckrender" }
-# Live BLEND previews (3D stills): the scene renderer's wire, digests and
-# host-side runner (posix_spawn, limits on argv, watchdog). The worker binary
-# rides beside the daemon; one process per request, never in this one.
-k2-scenerender = { path = "../k2-scenerender" }
-# The preview cache is sealed at rest under the space's host cache key (kit
-# v0.15.0): the same AEAD and HMAC versions k2-vault links (no new crates).
-chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
 hmac = "0.12"
 
 # Remote desktop (prd-remote-desktop-tab-v1 D3): the wire to k2-deskd ("K2
@@ -489,6 +429,8 @@ k2-core = { path = "../k2-core", features = ["test-util"] }
 k2-brand = { path = "../k2-brand", features = ["test-support"] }
 # Vault route tests run on a temp vault with the fake key store.
 k2-vault = { path = "../k2-vault", features = ["test-util"] }
+# Docs core-mirror test helpers for settings_routes and board_core unit tests.
+k2-docs = { path = "../k2-docs", features = ["test-util"] }
 # The pptx pack's deck generator (`testgen`, test-only) for the Slides core's tests.
 k2-mpc-pptx = { path = "../../vendor/k2-mpc-pptx/crates/pptx", features = ["testgen"] }
 # The BLEND pack's scene generator (`testgen`, test-only) for the Blend core's tests.
@@ -525,14 +467,13 @@ k2-ptyd = { path = "../k2-ptyd" }
 # the header back with mail-parser. Test-only, no transitive deps
 # (gethostname feature off).
 mail-builder = { version = "1.0", default-features = false }
-# Docs test (kit v0.9.5 rollback): writes a newer kit's table into a temp
-# docs store, as that kit would. The redb k2-core and the kit already link.
-redb = "2"
 # Files gate tests (0.46.20): archives with entries that climb out. The
 # version and features k2-core pins (already in the lock tree).
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 # The compat doors' real-Postgres tests: k2-rest's throwaway server.
 k2-rest = { path = "../k2-rest", features = ["testkit"] }
+# Document integration tests (writers, renames) open/damage the redb store directly.
+redb = "2"
 
 # K2 compute nodes: the headless contract test drives the REAL node runtime
 # (a separate crate that never links k2-core) against the in-process daemon.

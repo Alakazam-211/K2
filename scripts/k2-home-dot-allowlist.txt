@@ -11,9 +11,9 @@
 crates/k2-core/src/clone/inventory.rs :: (w[0] == ".k2" || w[0] == ".k2so") :: folder guard (is_vault_path / is_llm_wallet_path); Amendment 4 rows 1-2
 crates/k2-core/src/clone/inventory.rs :: const AGENT_DOT_DIRS :: folder guard list (clone inventory's agent config folders); Amendment 4
 crates/k2-core/src/clone/scrub.rs :: has_dir_component(rel_path, ".k2") :: folder guard (clone scrub); Amendment 4
-crates/k2-daemon/src/board_file/routes.rs :: let k2_ok = rel == ".k2" :: folder guard (walk_boards); Amendment 4 row 8
-crates/k2-daemon/src/board_file/routes.rs :: rel.starts_with(".k2") && !k2_ok :: folder guard (walk_boards); Amendment 4 row 8
-crates/k2-daemon/src/docs/target.rs :: None => ".k2".to_string() :: folder guard's spelling (is_k2_config normalises every name to .k2); Amendment 4 rows 9-10
+crates/k2-docs/src/board_file/routes.rs :: let k2_ok = rel == ".k2" :: folder guard (walk_boards); Amendment 4 row 8
+crates/k2-docs/src/board_file/routes.rs :: rel.starts_with(".k2") && !k2_ok :: folder guard (walk_boards); Amendment 4 row 8
+crates/k2-docs/src/docs/target.rs :: None => ".k2".to_string() :: folder guard's spelling (is_k2_config normalises every name to .k2); Amendment 4 rows 9-10
 crates/k2-daemon/src/heartbeat_app_routes.rs :: if k2 == ".k2" && hbs == "heartbeats" :: folder guard (exact_wakeup_name); Amendment 4 rows 11-13
 crates/k2-daemon/src/mail/routes_send.rs :: p.eq_ignore_ascii_case(".k2") :: folder guard (attachment_path_refusal); Amendment 4 row 14
 crates/k2-node-proto/src/frames.rs :: c != ".k2") :: folder guard (valid_layout_path), node protocol: links no K2 crate; Amendment 4 row 16
@@ -21,7 +21,7 @@ crates/k2-root-proto/src/sew.rs :: seg == ".k2" || seg == ".k2so" :: folder guar
 crates/k2-daemon/src/fs_routes.rs :: .map(|r| r.join(".k2").join("heartbeats") :: jail check: a heartbeat file's parent must be that heartbeat's folder; moves with the heartbeat guards (Amendment 4 rows 11-13)
 crates/k2-core/src/workspace/onboarding.rs :: matches!(parent, Some(".k2") | Some(".k2so")) :: folder guard (is the AGENTS.md ours); Amendment 4 behaviour site
 crates/k2-core/src/workspace/onboarding.rs :: [".k2", ".k2so"] :: folder guard (a link target inside the workspace folder); Amendment 4 behaviour site
-crates/k2-daemon/src/docs/host.rs :: d.join(".k2").is_dir() :: probe: finds the workspace root by its folder; learns .k5 with the readers (Amendment 4 G3 step 5)
+crates/k2-docs/src/docs/host.rs :: d.join(".k2").is_dir() :: probe: finds the workspace root by its folder; learns .k5 with the readers (Amendment 4 G3 step 5)
 crates/k2-core/src/compute/sync.rs :: const K2_DIR: &str = ".k2"; :: folder guard (compute sync never sends a workspace's .k2); Amendment 4
 crates/k2-core/src/deploy/seed.rs :: pub const ALWAYS_EXCLUDED :: folder guard (a deploy never ships a workspace's .k2); Amendment 4
 

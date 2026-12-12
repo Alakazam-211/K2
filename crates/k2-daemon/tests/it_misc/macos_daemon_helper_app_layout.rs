@@ -278,7 +278,7 @@ fn ptyd_is_nested_beside_the_daemon_by_every_build_script() {
     // The export worker (vs-live §3.1) rides the same way: built in the one
     // sidecar call and nested beside the daemon, under the name the daemon
     // looks for (`docs::export_worker::binary`).
-    let export_name = k2_export::proto::BINARY_NAME;
+    let export_name = k2_docs::docs::export_worker::BINARY_NAME;
     assert!(
         helper.contains(&format!("K2_DAEMON_HELPER_EXPORT=\"{export_name}\"")),
         "scripts/macos-daemon-helper-app.sh export name drifted from k2_export::proto::BINARY_NAME"

@@ -1,0 +1,69 @@
+[package]
+name = "k2-docs"
+# Independent version line, like k2-daemon-ctx and k2-rest: release.sh does not bump it.
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+description = "Multiplayer live docs and board files subsystem for k2-daemon: document runtime, pack cores, tier-0 blob docs, previews, exports, and .k5board file routes."
+
+[features]
+# Exposes test-only core-mirror helpers (`docs::cores::test_helpers`) for
+# k2-daemon unit tests. Never enabled in release builds.
+test-util = []
+# Compile CAD pack hooks (`docs/core_hooks/cad.rs`) against `k2_mpc_dxf::hooks`.
+cad-hooks = []
+
+[dependencies]
+k2-core = { path = "../k2-core" }
+k2-daemon-ctx = { path = "../k2-daemon-ctx" }
+
+# Vendored multiplayer kit and file-type packs (git subtree under vendor/).
+k2-mpc-base = { path = "../../vendor/k2-mpc-base/crates/base" }
+k2-mpc-board = { path = "../../vendor/k2-mpc-board/crates/board" }
+k2-mpc-board-bridge = { path = "../../vendor/k2-mpc-board/bridge" }
+k2-mpc-markdown = { path = "../../vendor/k2-mpc-markdown/crates/markdown" }
+k2-mpc-psd = { path = "../../vendor/k2-mpc-psd/crates/psd" }
+k2-mpc-pptx = { path = "../../vendor/k2-mpc-pptx/crates/pptx" }
+k2-mpc-xlsx = { path = "../../vendor/k2-mpc-xlsx/crates/xlsx" }
+k2-mpc-text = { path = "../../vendor/k2-mpc-text/crates/text" }
+k2-mpc-timeline = { path = "../../vendor/k2-mpc-timeline/crates/timeline" }
+k2-mpc-fab = { path = "../../vendor/k2-mpc-fab/crates/fab" }
+k2-mpc-blend = { path = "../../vendor/k2-mpc-blend/crates/blend" }
+k2-mpc-cad-model = { path = "../../vendor/k2-mpc-cad/crates/cad-model" }
+k2-mpc-dxf = { path = "../../vendor/k2-mpc-cad/crates/dxf" }
+k2-mpc-dwg = { path = "../../vendor/k2-mpc-cad/crates/dwg" }
+k2-mpc-av = { path = "../../vendor/k2-mpc-av/crates/av" }
+
+# Out-of-process export and preview worker wire + host runners.
+k2-export = { path = "../k2-export" }
+k2-deckrender = { path = "../k2-deckrender" }
+k2-scenerender = { path = "../k2-scenerender" }
+
+# Preview cache sealing at rest (AEAD + HMAC).
+chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
+hmac = "0.12"
+sha2 = "0.10"
+getrandom = "0.2"
+
+# Shared workspace dependencies (versions and features match k2-daemon).
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+dunce = "1"
+futures-util = "0.3"
+libc = "0.2"
+notify = { version = "7", features = ["macos_fsevent"] }
+rusqlite = { version = "0.41", features = ["bundled", "hooks"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+tokio-tungstenite = "0.23"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
+k2-core = { path = "../k2-core", features = ["test-util"] }
+k2-mpc-pptx = { path = "../../vendor/k2-mpc-pptx/crates/pptx", features = ["testgen"] }
+k2-mpc-blend = { path = "../../vendor/k2-mpc-blend/crates/blend", features = ["testgen"] }
+k2-mpc-dxf = { path = "../../vendor/k2-mpc-cad/crates/dxf", features = ["testgen"] }
+redb = "2"

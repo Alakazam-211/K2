@@ -10,6 +10,9 @@ members = [
     # Shared leaf response, refusal and pure HTTP/CLI helpers for k2-daemon
     # and its extracted subsystem crates. Zero k2-core or k2-daemon deps.
     "crates/k2-daemon-ctx",
+    # Multiplayer live docs and board files subsystem for k2-daemon (G2):
+    # isolates k2-mpc-* packs, export/preview worker runners, and cache AEAD.
+    "crates/k2-docs",
     "crates/k2-daemon",
     "crates/k2-menubar",
     "crates/k2-node-proto",

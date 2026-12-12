@@ -23,8 +23,8 @@ use std::time::Duration;
 
 use k2_daemon::docs::caller::DocCaller;
 use k2_daemon::test_harness;
-use k2_mpc_base::session::{Stay, WriteOutcome};
-use k2_mpc_base::store::{DocKey, BLOB_DOC_PACK};
+use k2_docs::mpc_base::session::{Stay, WriteOutcome};
+use k2_docs::mpc_base::store::{DocKey, BLOB_DOC_PACK};
 use rusqlite::params;
 use serde_json::Value as J;
 
@@ -141,12 +141,12 @@ async fn a_kicad_schematic_live_as_text_opens_at_tier_0_headless() {
         let (key, file, ws_dir, live) = (key.clone(), file.clone(), ws_dir.clone(), live.clone());
         tokio::task::spawn_blocking(move || {
             let rt = k2_daemon::docs::runtime().expect("the runtime");
-            let s = rt.open(&key, &file, &ws_dir, Arc::new(k2_mpc_text::PACK)).expect("a text open");
+            let s = rt.open(&key, &file, &ws_dir, Arc::new(k2_docs::mpc_text::PACK)).expect("a text open");
             let person = DocCaller::Person { key: "owner".into(), via: "cli" }.participant(None);
             let c = s.join(person, Stay::Held).expect("the owner joins").conn;
             let write = |to: &str| {
                 let v = s.read(c).expect("read").version;
-                let out = s.write_base(c, k2_mpc_text::ROOT, v, to).expect("write");
+                let out = s.write_base(c, k2_docs::mpc_text::ROOT, v, to).expect("write");
                 assert!(matches!(out, WriteOutcome::Applied(_)), "{out:?}");
             };
             write(&sch_with(&[R1]));
@@ -190,7 +190,7 @@ async fn a_kicad_schematic_live_as_text_opens_at_tier_0_headless() {
             let blob = rt.get_blob(&key).expect("the tier-0 doc is loaded");
             let person = DocCaller::Person { key: "owner".into(), via: "cli" }.participant(None);
             let c = blob.join(person, Stay::Held).expect("join").conn;
-            let read = |r: k2_mpc_base::session::BlobRead| {
+            let read = |r: k2_docs::mpc_base::session::BlobRead| {
                 let mut out = Vec::new();
                 let mut reader = r.reader;
                 reader.read_to_end(&mut out).expect("bytes");

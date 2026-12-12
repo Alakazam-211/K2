@@ -189,8 +189,8 @@ run 1 "apps is listed twice"
 # and it fails at a ceiling of 0; take it out and it passes, and --tighten
 # then changes nothing.
 C="$T/real"
-mkdir -p "$C/crates/k2-daemon" "$C/crates/k2-daemon-ctx" "$C/crates/k2-core" "$C/crates/k2-client" "$C/scripts/garden"
-for k in k2-daemon k2-daemon-ctx k2-core k2-client; do cp -R "$HERE/crates/$k/src" "$C/crates/$k/src"; done
+mkdir -p "$C/crates/k2-daemon" "$C/crates/k2-daemon-ctx" "$C/crates/k2-docs" "$C/crates/k2-core" "$C/crates/k2-client" "$C/scripts/garden"
+for k in k2-daemon k2-daemon-ctx k2-docs k2-core k2-client; do cp -R "$HERE/crates/$k/src" "$C/crates/$k/src"; done
 cp "$HERE/scripts/garden/k2-literal-ceilings.txt" "$C/c.txt"
 crun() {
     local want="$1" text="$2" out code; shift 2

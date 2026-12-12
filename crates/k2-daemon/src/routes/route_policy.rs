@@ -1049,22 +1049,25 @@ mod tests {
     /// dns, domains), and the dispatcher. Not this file, not `http.rs`.
     fn route_source_files() -> Vec<PathBuf> {
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let docs_src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../k2-docs/src");
         let mut files = vec![src.join("cli.rs"), src.join("routes").join("dispatcher.rs")];
-        let top = std::fs::read_dir(&src).expect("read src dir");
-        for entry in top {
-            let entry = entry.expect("dir entry");
-            let path = entry.path();
-            let name = entry.file_name().to_string_lossy().to_string();
-            if path.is_file() && (name.ends_with("_routes.rs") || name.ends_with("_ws.rs")) {
-                files.push(path);
-            } else if path.is_dir() {
-                for sub in std::fs::read_dir(&path).expect("read sub dir") {
-                    let sub = sub.expect("sub entry");
-                    let sname = sub.file_name().to_string_lossy().to_string();
-                    if sub.path().is_file()
-                        && (sname.ends_with("_routes.rs") || sname.starts_with("routes"))
-                    {
-                        files.push(sub.path());
+        for root in [&src, &docs_src] {
+            let top = std::fs::read_dir(root).expect("read src dir");
+            for entry in top {
+                let entry = entry.expect("dir entry");
+                let path = entry.path();
+                let name = entry.file_name().to_string_lossy().to_string();
+                if path.is_file() && (name.ends_with("_routes.rs") || name.ends_with("_ws.rs")) {
+                    files.push(path);
+                } else if path.is_dir() {
+                    for sub in std::fs::read_dir(&path).expect("read sub dir") {
+                        let sub = sub.expect("sub entry");
+                        let sname = sub.file_name().to_string_lossy().to_string();
+                        if sub.path().is_file()
+                            && (sname.ends_with("_routes.rs") || sname.starts_with("routes"))
+                        {
+                            files.push(sub.path());
+                        }
                     }
                 }
             }

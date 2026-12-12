@@ -156,7 +156,7 @@ async fn next_frame(ws: &mut Ws, what: &str) -> J {
 
 /// The worker binary, built for this test (`cargo build -p k2-deckrender`).
 fn deckrender_bin() -> std::path::PathBuf {
-    k2_core::test_env::built_workspace_bin("k2-deckrender", k2_deckrender::proto::BINARY_NAME)
+    k2_core::test_env::built_workspace_bin("k2-deckrender", k2_docs::docs::preview::deck::BINARY_NAME)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

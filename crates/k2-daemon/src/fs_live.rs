@@ -229,7 +229,7 @@ pub(crate) fn is_noisy(path: &str) -> bool {
     let lower = p.to_ascii_lowercase();
 
     // A save's temp file: the file it replaces gets its own event.
-    if p.rsplit('/').next().is_some_and(k2_mpc_base::session::is_write_temp) {
+    if p.rsplit('/').next().is_some_and(k2_docs::is_write_temp) {
         return true;
     }
 

@@ -50,7 +50,12 @@ Server:
                                              .media.state is rolled_back, unchanged, not_installed or left
                                              (done); manual (exit 0: run the one sew media upgrade line it
                                              prints, .mediaCommand); failed (exit 3, media_rollback_failed:
-                                             Sew itself is rolled back and running). Never run it again)
+                                             Sew itself is rolled back and running). Never run it again.
+                                             Where the recorder is installed, recording stays on the newer
+                                             recorder and transcriber after either rollback, and sew doctor flags
+                                             them until they are put back with the old release's recorder and
+                                             transcriber files (a later K2 update does that; until then
+                                             k2 hostchat upgrade clears it). The answer says so)
   k2 hostchat rollback --accept-data-loss [--media-tarball FILE] [--json]
                                             (after an upgrade that changed how Sew stores chat, the plain
                                              rollback refuses. This one goes back anyway: chat written since the

@@ -1205,7 +1205,8 @@ pub fn needs_reconfigure(from: &str, to: &str) -> bool {
 #[path = "supervisor_upgrade.rs"]
 mod upgrade_steps;
 pub use upgrade_steps::units_note;
-use upgrade_steps::{recording_only_machine, restore_failed_words};
+use upgrade_steps::{recording_only_machine, restore_failed_words, with_recorder_note};
+pub use upgrade_steps::RECORDING_NEEDS_OLD_RELEASE;
 
 /// The helper serves `engine sew install reconfigure`: protocol 11 AND
 /// `namespaces.sewreconf`.
@@ -3150,6 +3151,10 @@ pub const ROLLBACK_ACROSS_SCHEMA_HINT: &str = concat!("Nothing changed. The upgr
 /// check of the old core, the row, then (voice) the OLD core reinstalls its
 /// own voice engine and `sew doctor`'s media checks go in the answer.
 fn after_rollback(env: &Env, previous: Option<String>, v: &Value, media_to: Option<String>) -> Value {
+    with_recorder_note(env, after_rollback_steps(env, previous, v, media_to))
+}
+
+fn after_rollback_steps(env: &Env, previous: Option<String>, v: &Value, media_to: Option<String>) -> Value {
     let to = v.pointer("/sew/to").and_then(Value::as_str).filter(|s| k2_root_proto::version::Semver::parse(s).is_some()).map(str::to_string);
     let want = to.clone().or(previous).unwrap_or_default();
     let healthy = health_check(env, &want);
@@ -3487,7 +3492,15 @@ pub fn rollback_accept_data_loss(env: &Env, req: &RollbackRequest, bundle: &str)
             // Sew's `manual`: doctor fails media.* until its line runs, and the
             // answer names that line; only the other checks count here.
             let engine_pending = body["mediaNote"].is_string();
-            let clean = fails.as_ref().is_some_and(|f| f.iter().all(|c| engine_pending && c.starts_with("media.")));
+            // The recorder stays on the newer release (`recorderNote`): doctor
+            // flags its two checks until chat is upgraded again, as said.
+            let recorder_pending = body["recorderNote"].is_string();
+            let clean = fails.as_ref().is_some_and(|f| {
+                f.iter().all(|c| {
+                    (engine_pending && c.starts_with("media."))
+                        || (recorder_pending && matches!(c.as_str(), "recording.recorder" | "recording.transcriber"))
+                })
+            });
             let engine_failed = body["code"].as_str().filter(|c| *c != MEDIA_NOT_ROLLED_BACK).map(str::to_string);
             // Spent once the old core runs (Sew's `failed` engine included).
             if healthy || (engine_failed.is_some() && body["state"] == "running") {
@@ -3506,7 +3519,11 @@ pub fn rollback_accept_data_loss(env: &Env, req: &RollbackRequest, bundle: &str)
                      later: {CLI_NAME} hostchat upgrade, then {CLI_NAME} hostchat restore {kept_id} --confirm.",
                     bundle_time_text(bundle)
                 );
-                match body["mediaNote"].as_str() {
+                let done = match body["mediaNote"].as_str() {
+                    Some(n) => format!("{done} {n}."),
+                    None => done,
+                };
+                match body["recorderNote"].as_str() {
                     Some(n) => format!("{done} {n}."),
                     None => done,
                 }

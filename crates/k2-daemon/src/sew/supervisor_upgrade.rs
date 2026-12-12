@@ -50,6 +50,40 @@ pub(super) fn restore_failed_words(exit: i64, said: &str, on_box: Option<&str>) 
     )
 }
 
+/// `recording` in a rollback's answer when the recorder is left on the newer
+/// release (absent when nothing is left behind).
+pub const RECORDING_NEEDS_OLD_RELEASE: &str = "needs_old_release";
+
+/// A rollback's answer where the recorder is installed: `sew upgrade
+/// --rollback` puts back Sew and its voice engine, not the recorder and
+/// transcriber, and the root helper stages only the pin's, so they stay on
+/// the newer release and `sew doctor` flags them. Said in `recorderNote` and
+/// as a warning (both rollbacks print warnings), never a failed rollback.
+pub(super) fn with_recorder_note(env: &Env, mut body: Value) -> Value {
+    let rec = crate::sew::recording::load(env);
+    if !rec.installed {
+        return body;
+    }
+    let to = body["version"].as_str().map(str::to_string);
+    if rec.recorder_version.is_some() && rec.recorder_version == to {
+        return body;
+    }
+    let from = rec.recorder_version.map(|v| format!("Sew {v}'s")).unwrap_or_else(|| "the newer release's".into());
+    let note = format!(
+        "Recording stays on {from} recorder and transcriber: the rollback put back Sew and its voice engine, not them, \
+         so sew doctor flags recording.recorder and recording.transcriber until they are put back with the old release's \
+         recorder and transcriber files (a later {PRODUCT_NAME} update does that; until then {CLI_NAME} hostchat upgrade clears it)"
+    );
+    match body["warnings"].as_array_mut() {
+        Some(w) => w.push(json!(note)),
+        None => body["warnings"] = json!([note]),
+    }
+    body["recorderNote"] = json!(note);
+    // For automation: ok means the rollback did what it can, not that all is healthy.
+    body["recording"] = json!(RECORDING_NEEDS_OLD_RELEASE);
+    body
+}
+
 /// The core is already the pin but the recording step isn't done (Sew
 /// 0.11.7's speech model): only that step, with the upgrade's full wait for
 /// no live recording; the row's status stays as it was.

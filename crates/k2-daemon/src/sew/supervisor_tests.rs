@@ -1230,6 +1230,69 @@ fn manual_rollback_never_passes_a_data_loss_flag_and_explains_a_schema_refusal()
     assert_eq!(t.row().installed_version.as_deref(), Some("0.0.1"));
 }
 
+/// Where the recorder is installed, a rollback says it stays on the newer
+/// release (Sew puts back only the core and its voice engine); without the
+/// recorder, or with it already on the release rolled back to, nothing.
+#[test]
+fn a_rollback_says_the_recorder_stays_on_the_newer_release() {
+    let rec = |t: &T, v: Value| t.ops.record_save(crate::sew::recording::RECORD, Some(&v)).unwrap();
+    let back = |t: &T| {
+        t.ops.queue("engine sew rollback", Ok(json!({"sewExit": 0, "sew": {"state": "rolled_back", "to": "0.0.1"}})));
+        *t.ops.on_disk.lock().unwrap() = Some("0.0.1".into());
+        rollback(&t.env()).unwrap()
+    };
+    let t1 = t();
+    t1.enabled();
+    let r = back(&t1);
+    assert!(r.get("warnings").is_none() && r.get("recorderNote").is_none() && r.get("recording").is_none(), "no recorder, no note: {r}");
+    let t2 = t();
+    t2.enabled();
+    rec(&t2, json!({"installed": true, "recorderVersion": "0.0.2"}));
+    let r = back(&t2);
+    assert_eq!(r["state"], "running", "{r}");
+    assert_eq!(r["recording"], RECORDING_NEEDS_OLD_RELEASE, "{r}");
+    let w = r["warnings"].as_array().expect("a warning").iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" ");
+    for needle in ["Recording stays on Sew 0.0.2's recorder and transcriber", "sew doctor flags recording.recorder", &format!("{CLI_NAME} hostchat upgrade")] {
+        assert!(w.contains(needle), "{needle}: {w}");
+    }
+    assert!(!t2.ops.effects().iter().any(|e| e.contains("recording")), "no recorder step runs: {:?}", t2.ops.effects());
+    let t3 = t();
+    t3.enabled();
+    rec(&t3, json!({"installed": true, "recorderVersion": "0.0.1"}));
+    let r = back(&t3);
+    assert!(r.get("recorderNote").is_none() && r.get("recording").is_none(), "already on the release rolled back to: {r}");
+}
+
+/// The emergency rollback says it too, and doctor's two recorder failures
+/// are the ones the note names: still a clean rollback. Any other failure
+/// is not.
+#[test]
+fn the_emergency_rollback_says_the_recorder_stays_and_counts_its_doctor_checks_as_said() {
+    let checks = |extra: &str| json!({"sewExit": 1, "sew": {"ok": false, "checks": [
+        {"id": "media.binary", "status": "ok", "detail": "matches the pin", "hint": ""},
+        {"id": "media.version", "status": "ok", "detail": "sew-media 0.0.1", "hint": ""},
+        {"id": "recording.recorder", "status": "fail", "detail": "version", "hint": ""},
+        {"id": "recording.transcriber", "status": "fail", "detail": "version", "hint": ""},
+        {"id": extra, "status": "fail", "detail": "", "hint": ""},
+    ]}});
+    let run = |extra: &str| {
+        let t = upgraded_with_voice_and_rbloss();
+        t.ops.record_save(crate::sew::recording::RECORD, Some(&json!({"installed": true, "recorderVersion": pinned().version}))).unwrap();
+        t.ops.queue("engine sew doctor", Ok(checks(extra)));
+        t.ops.queue("engine sew doctor", Ok(checks(extra)));
+        rollback_accept_data_loss(&t.env(), &rollback_req(Some(OLD_MEDIA_TARBALL)), PRE_BUNDLE).unwrap()
+    };
+    let r = run("recording.recorder");
+    assert_eq!((r["result"].as_str(), r["ok"].as_bool()), (Some("rolled_back"), Some(true)), "{r}");
+    assert_eq!(r["recording"], "needs_old_release", "ok, but the recorder is left behind: {r}");
+    let note = format!("Recording stays on Sew {}'s recorder", pinned().version);
+    assert!(r["recorderNote"].as_str().is_some_and(|n| n.starts_with(&note)), "{r}");
+    assert!(r["message"].as_str().is_some_and(|m| m.contains(&note)), "{r}");
+    let r = run("db.schema");
+    assert_eq!((r["result"].as_str(), r["ok"].as_bool()), (Some("rolled_back_unhealthy"), Some(false)), "{r}");
+    assert!(r["message"].as_str().is_some_and(|m| m.contains("db.schema")), "{r}");
+}
+
 /// A helper that serves the emergency rollback (protocol 11 +
 /// `namespaces.sewrbloss`).
 fn helper_with_rbloss(t: &T) {

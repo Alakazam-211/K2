@@ -13,11 +13,11 @@
 #      the verb, prints the recording help and makes no request.
 #   3. show: GET /cli/sew/recording/policies with the owner token; the
 #      flags line, one row per policy, the locks; --json is the daemon's.
-#   4. set: POST /cli/sew/recording/policy {changes}, a 403
-#      owner_confirm_required, the person's confirm over vault.sock bound
-#      to this install (action recording-policy), then the same body with
-#      confirmToken. Short keys take the recording. prefix; on/off are
-#      booleans, audio_max_days a number (a trailing d is dropped).
+#   4. set: POST /cli/sew/recording/policy {changes} with the owner token,
+#      once: since 0.47.0 the role decides and no confirm is asked (no
+#      vault.sock confirm, no confirmToken). Short keys take the recording.
+#      prefix; on/off are booleans, audio_max_days a number (a trailing d
+#      is dropped).
 #   5. Bad usage: an unknown key, a bad value, a key with no value, no
 #      key, a word after policy, an unknown flag: exit 2, nothing sent.
 #   6. A K2 terminal (agent passport): the daemon's person_only refusal is
@@ -89,6 +89,8 @@ echo "$OWNER" > "$HOME2/.k2/heartbeat.token"
 chmod 600 "$HOME2/.k2/heartbeat.token"
 # How the stub answers a passport's change: person_only (the daemon's
 # answer) or owner_confirm_required (a confirm a session must never give).
+# A person's change (the owner token) is saved on the first POST: since
+# 0.47.0 the daemon asks no confirm for it (the role decides).
 echo person_only > "$WORK/mode"
 
 python3 - "$WORK" "$SCOPED" "$HOME2/.k2/vault.sock" <<'PYEOF' &
@@ -96,7 +98,6 @@ import json, os, socketserver, sys, threading, urllib.parse
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 work, scoped, vsock = sys.argv[1], sys.argv[2], sys.argv[3]
-ACTION = "recording-policy"
 INSTALL = "inst-recpol-1"
 POLICIES = {"ok": True,
             "flags": {"appRecording": True, "voiceRecordCap": True, "recordingRequired": True, "mgmtRecordingReads": False},
@@ -142,10 +143,6 @@ class H(BaseHTTPRequestHandler):
                     status, out = err(403, "person_only", "nothing changed: a person does this, never an agent or a K2 terminal")
                 else:
                     status, out = err(403, "owner_confirm_required", "a person confirms this")
-            elif not b.get("confirmToken"):
-                status, out = err(403, "owner_confirm_required", "a person confirms this, in person")
-            elif b["confirmToken"] != "tok-%s-%s" % (ACTION, INSTALL):
-                status, out = err(403, "owner_confirm_required", "wrong confirm")
             else:
                 rows = [dict(r) for r in POLICIES["policies"]]
                 for r in rows:
@@ -259,16 +256,14 @@ echo "== set =="
 n0="$(count_path /cli/sew/recording/policy)"
 run owner hostchat recording policy set dm_enabled on
 assert_eq "set dm_enabled on exit 0" "$rc" "0"
-assert_eq "set: two POSTs" "$(( $(count_path /cli/sew/recording/policy) - n0 ))" "2"
+assert_eq "set: one POST" "$(( $(count_path /cli/sew/recording/policy) - n0 ))" "1"
 assert_eq "set: first POST with the owner token" "$(req_where /cli/sew/recording/policy token "$n0")" "$OWNER"
 assert_eq "set: the first body, no token" "$(req_where /cli/sew/recording/policy body "$n0")" \
     '{"changes": {"recording.dm_enabled": true}}'
-assert_eq "set: confirm started for this install" "$(req_where /cli/vault/confirm/start body)" \
-    '{"action": "recording-policy", "secretId": "inst-recpol-1"}'
-assert_eq "set: confirm bound to this install" "$(req_where /cli/vault/confirm/finish body)" \
-    '{"action": "recording-policy", "method": "vault-password", "password": "", "secretId": "inst-recpol-1"}'
-assert_eq "set: resent with the token" "$(req_where /cli/sew/recording/policy body)" \
-    '{"changes": {"recording.dm_enabled": true}, "confirmToken": "tok-recording-policy-inst-recpol-1"}'
+assert_eq "set: no confirm started" "$(count_path /cli/vault/confirm/start)" "0"
+assert_eq "set: no confirm finished" "$(count_path /cli/vault/confirm/finish)" "0"
+assert_eq "set: the last body has no confirmToken" "$(req_where /cli/sew/recording/policy body)" \
+    '{"changes": {"recording.dm_enabled": true}}'
 assert_contains "set: what was saved" "$out" "saved: recording.dm_enabled"
 assert_contains "set: the new row" "$out" "$(row recording.dm_enabled on off "not yet delivered (by owner)")"
 

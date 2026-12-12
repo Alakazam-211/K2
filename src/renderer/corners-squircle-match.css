@@ -34,7 +34,8 @@ html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is(
 }
 /* A mark with no text (a status, unread, presence or needs-you dot) stays a
    circle: matched, it reads as a small square. So no rule here names one, and
-   the rules by class leave empty elements alone. A badge with a number or
+   the rules by class leave empty elements alone (an empty button, such as a
+   colour swatch, is a control and follows). A badge with a number or
    letters in it follows Corner shape as every pill does. */
 /* Round controls: the tab strip's +, split and drawer buttons, the pencil and
    eye, the message bar's send and +. The inline radii need !important. */
@@ -57,18 +58,19 @@ html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-ho
 /* ── Pills of a fixed height ───────────────────────────────────────────── */
 /* --k2-match-h is the element's own height, set here from the token or the
    rule that fixes it; the two rules after the list draw the corner. */
-/* A height class on a rounded element. */
-html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [class*="rounded-"][class~="h-3.5"]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc(var(--spacing) * 3.5); }
-html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [class*="rounded-"][class~="h-4"]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc(var(--spacing) * 4); }
-html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [class*="rounded-"][class~="h-5"]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc(var(--spacing) * 5); }
-html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [class*="rounded-"][class~="h-6"]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc(var(--spacing) * 6); }
-html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [class*="rounded-"][class~="h-7"]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc(var(--spacing) * 7); }
-html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [class*="rounded-"][class~="h-8"]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc(var(--spacing) * 8); }
-html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [class*="rounded-"][class~="h-9"]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc(var(--spacing) * 9); }
-html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [class*="rounded-"][class~="h-10"]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc(var(--spacing) * 10); }
-html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [class*="rounded-"][class~="h-[14px]"]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: 14px; }
-html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [class*="rounded-"][class~="h-[30px]"]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: 30px; }
-html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [class*="rounded-"][class~="h-[34px]"]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: 34px; }
+/* A height class. (The rules after it are more particular: a nav control
+   takes the height the nav gives it, whatever its class says.) */
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [class~="h-3.5"]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc(var(--spacing) * 3.5); }
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [class~="h-4"]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc(var(--spacing) * 4); }
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [class~="h-5"]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc(var(--spacing) * 5); }
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [class~="h-6"]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc(var(--spacing) * 6); }
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [class~="h-7"]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc(var(--spacing) * 7); }
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [class~="h-8"]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc(var(--spacing) * 8); }
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [class~="h-9"]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc(var(--spacing) * 9); }
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [class~="h-10"]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc(var(--spacing) * 10); }
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [class~="h-[14px]"]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: 14px; }
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [class~="h-[30px]"]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: 30px; }
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [class~="h-[34px]"]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: 34px; }
 /* The switch and its knob. */
 html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] .k2-switch:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: var(--k2-sw-h); }
 html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] .k2-switch-knob:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: var(--k2-sw-k); }
@@ -91,7 +93,7 @@ html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-ho
 
 /* Pills and other shapes with no role of their own size. */
 html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is(
-    :is([class*="rounded-[var(--radius-pill)]"], [class*="rounded-[var(--radius-badge)]"], [class*="rounded-[var(--radius-status)]"], [class~="rounded-full"]):is([class~="h-3.5"], [class~="h-4"], [class~="h-5"], [class~="h-6"], [class~="h-7"], [class~="h-8"], [class~="h-9"], [class~="h-10"], [class~="h-[14px]"], [class~="h-[30px]"], [class~="h-[34px]"]):not(:empty),
+    :is([class*="rounded-[var(--radius-pill)]"], [class*="rounded-[var(--radius-badge)]"], [class*="rounded-[var(--radius-status)]"], [class~="rounded-full"]):is([class~="h-3.5"], [class~="h-4"], [class~="h-5"], [class~="h-6"], [class~="h-7"], [class~="h-8"], [class~="h-9"], [class~="h-10"], [class~="h-[14px]"], [class~="h-[30px]"], [class~="h-[34px]"]):is(button, :not(:empty)),
     .k2-switch, .k2-switch-knob,
     [data-top-bar-cluster], button[data-nav-picker], [data-chrome="bar"]:has(.top-bar-merge) :is([data-nav-group], [data-nav-people]),
     [data-top-bar-cluster] > button, [data-top-bar-cluster] > div:not([data-material], [role="dialog"]) > button, [data-top-bar-cluster] [data-testid="call-topbar-controls"] > button, [data-nav-people] > button,
@@ -100,14 +102,15 @@ html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is(
   ):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) {
   border-radius: calc(var(--corner-match) * var(--k2-match-h) / 2);
 }
-/* Round and one-line controls: never more than their role, so the Corners
+/* Round and one-line controls, the hand-written buttons that Glass gives the
+   field radius (styles/glass/overrides.css) among them: never more than their role, so the Corners
    setting still squares them. */
 html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is([data-nav-control], [data-k2-float])[data-frost-shape="round"]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) {
   border-radius: min(var(--radius-selector), calc(var(--corner-match) * var(--k2-match-h) / 2));
 }
 html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is(
     [data-k2-search],
-    [class*="rounded-[var(--radius-field)]"]:is([class~="h-3.5"], [class~="h-4"], [class~="h-5"], [class~="h-6"], [class~="h-7"], [class~="h-8"], [class~="h-9"], [class~="h-10"], [class~="h-[14px]"], [class~="h-[30px]"], [class~="h-[34px]"]):not([data-nav-control])
+    :is([class*="rounded-[var(--radius-field)]"], button[class~="border"], button[class~="bg-[var(--color-accent)]"], button[class~="bg-[var(--color-accent-fill)]"], select):is([class~="h-3.5"], [class~="h-4"], [class~="h-5"], [class~="h-6"], [class~="h-7"], [class~="h-8"], [class~="h-9"], [class~="h-10"], [class~="h-[14px]"], [class~="h-[30px]"], [class~="h-[34px]"]):not([data-nav-control])
   ):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) {
   border-radius: min(var(--radius-field), calc(var(--corner-match) * var(--k2-match-h) / 2));
 }

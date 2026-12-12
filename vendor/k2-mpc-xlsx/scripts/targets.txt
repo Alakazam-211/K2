@@ -1,0 +1,43 @@
+# Measurements (the #[ignore]d measurement tests) are run by scripts/measure.sh, not scripts/check.sh.
+# Every test target, test-only feature and pending #[ignore] of the pack and its fuzz crate
+# (fuzz/, its own workspace); scripts/check-targets.sh reads this file and checks it. One row per
+# line: PACKAGE|KIND|NAME|FEATURES|PARTS, the format and the rules in scripts/check-targets.sh's
+# header. The part is `check`: scripts/check.sh. A row whose PARTS holds "pending ruling" waits on
+# a decision; none may be left when a change lands (CHECK_TARGETS_LANDING=1).
+
+# ---- k2-mpc-xlsx ------------------------------------------------------------------------------
+k2-mpc-xlsx|lib|k2_mpc_xlsx||check
+k2-mpc-xlsx|doctest|k2_mpc_xlsx||check
+k2-mpc-xlsx|feature|mutants||check
+k2-mpc-xlsx|test|carry||check
+k2-mpc-xlsx|test|corpus_xlsxwriter||check
+k2-mpc-xlsx|test|emit||check
+k2-mpc-xlsx|test|empty_doc||check
+k2-mpc-xlsx|test|index||check
+k2-mpc-xlsx|test|live||check
+k2-mpc-xlsx|test|live_carrier_corpus||check
+k2-mpc-xlsx|test|live_census||check
+k2-mpc-xlsx|test|live_costs||check
+k2-mpc-xlsx|test|live_formula_identity||check
+k2-mpc-xlsx|test|live_splice||check
+k2-mpc-xlsx|test|live_verbs||check
+k2-mpc-xlsx|test|matrix||check
+k2-mpc-xlsx|test|merge||check
+# the planted bugs: the file is empty without the feature
+k2-mpc-xlsx|test|mutants|mutants|check
+k2-mpc-xlsx|test|pack_session||check
+k2-mpc-xlsx|test|passthrough||check
+k2-mpc-xlsx|test|read||check
+k2-mpc-xlsx|test|refusals||check
+k2-mpc-xlsx|test|shift_drawings||check
+k2-mpc-xlsx|test|shift_notes||check
+k2-mpc-xlsx|test|structure||check
+k2-mpc-xlsx|test|verbs||check
+
+# ---- k2-mpc-xlsx-fuzz (fuzz/, its own workspace; cargo fuzz runs the targets) ------------------
+k2-mpc-xlsx-fuzz|lib|k2_mpc_xlsx_fuzz||excluded: the fuzz targets' shared code, with no tests of its own; cargo check --bins compiles it only as their dependency, which the scan doesn't count as building it
+k2-mpc-xlsx-fuzz|doctest|k2_mpc_xlsx_fuzz||excluded: the crate's docs hold no runnable example
+k2-mpc-xlsx-fuzz|fuzz-bin|formula||built-only:check: checked (cargo check --bins); cargo fuzz builds and runs it
+k2-mpc-xlsx-fuzz|fuzz-bin|merge_verbs||built-only:check: checked (cargo check --bins); cargo fuzz builds and runs it
+k2-mpc-xlsx-fuzz|fuzz-bin|read_workbook||built-only:check: checked (cargo check --bins); cargo fuzz builds and runs it
+k2-mpc-xlsx-fuzz|fuzz-bin|xlsx_verbs||built-only:check: checked (cargo check --bins); cargo fuzz builds and runs it

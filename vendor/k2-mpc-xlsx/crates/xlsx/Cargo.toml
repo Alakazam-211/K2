@@ -1,0 +1,37 @@
+[package]
+name = "k2-mpc-xlsx"
+version = "0.1.0"
+description = "Reads xlsx workbooks: a type pack for the multiplayer kit."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "k2_mpc_xlsx"
+
+[features]
+# Test-only: planted bugs (`mutant::active`), to prove the tests catch them. Never in a build.
+# The switch is the package layer's, so its own planted bugs come on too.
+mutants = ["k2-mpc-opc/mutants"]
+
+[dependencies]
+# The shared package layer (k2-mpc-ooxml), by path: its checkout sits beside this repo's, as the
+# kit's does, at k2-mpc-ooxml's v0.1.2 (306d3938, its cut): a host vendors it beside this repo,
+# and a build job ships it with `--with k2-mpc-ooxml@306d3938`.
+k2-mpc-opc = { path = "../../../k2-mpc-ooxml/crates/opc" }
+# The kit (k2-mpc-base), by path, beside this repo, for the structure index (`BlobPack`), at the
+# kit's v0.28.0 (bbf8dfaa, its public cut). Run `cargo update -p k2-mpc-base` and commit both locks
+# (this one and fuzz/'s) when the pin moves.
+k2-mpc-base = { path = "../../../k2-mpc-base/crates/base" }
+# XML with byte ranges per node (MIT OR Apache-2.0); the version the package layer uses.
+roxmltree = "0.21"
+
+[dev-dependencies]
+# The kit's test-only API: the carrier pack's byte-exact row
+# (`session::test_support::carrier_judge`), which the pack contract requires of a pack that
+# keeps a carrier.
+k2-mpc-base = { path = "../../../k2-mpc-base/crates/base", features = ["test-support"] }
+# The test-only zip writer for our generated workbooks (tests/support): deflate (MIT OR
+# Apache-2.0) on miniz_oxide, already in the package layer's tree.
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }

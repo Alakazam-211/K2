@@ -12,7 +12,7 @@ import type { ReactElement } from 'react'
 import {
   BAND_BLUR_FILTER,
   BAND_BLUR_LAYER_COUNT,
-  BAND_BLUR_RADIUS_PX,
+  BAND_BLUR_SIZE_PX,
   GLASS_BANDS,
   GLASS_BANDS_ATTR,
   GLASS_BANDS_KEY,
@@ -127,7 +127,7 @@ describe('Glass: one blur per band', () => {
     for (const [band, filters] of Object.entries(all)) {
       expect(filters.length, band).toBeLessThanOrEqual(2)
       expect(filters, band).toHaveLength(1)
-      expect(tokenBlur(BAND_BLUR_RADIUS_PX), band).toContain(filters[0])
+      expect(tokenBlur(BAND_BLUR_SIZE_PX), band).toContain(filters[0])
     }
     // The header and edge bands render one blur element; the strip keeps its
     // four for Terminal and draws only the first in Glass.
@@ -138,8 +138,8 @@ describe('Glass: one blur per band', () => {
 
   it('the tokens drive the radius and the mask: no band hard-codes a blur', () => {
     // The token, on Glass's root, and its fallback agree.
-    expect(BAND_BLUR_FILTER).toBe(`blur(var(--band-blur-radius, ${BAND_BLUR_RADIUS_PX}px))`)
-    expect(BAND_CSS).toMatch(/html\[data-style="glass"\] \{\n {2}--band-blur-radius: 12px;\n {2}--band-blur-solid: 40%;\n {2}--band-blur-clear: 100%;\n\}/)
+    expect(BAND_BLUR_FILTER).toBe(`blur(var(--band-blur-size, ${BAND_BLUR_SIZE_PX}px))`)
+    expect(BAND_CSS).toMatch(/html\[data-style="glass"\] \{\n {2}--band-blur-size: 12px;\n {2}--band-blur-solid: 40%;\n {2}--band-blur-clear: 100%;\n\}/)
     // Every lean layer rule (none gated by the classic switch) reads the tokens.
     const lean = [BAND_CSS, THREAD_FOOTER_FADE_CSS, SCROLL_EDGE_CSS]
       .join('\n')
@@ -158,7 +158,7 @@ describe('Glass: one blur per band', () => {
     expect(BAND_CSS).toContain('--band-blur-solid: calc(var(--k2-blur-h) * 0.75);')
     // Tuned live on <html>, every band follows.
     stamp({ style: 'glass' }, PARTS)
-    document.documentElement.style.setProperty('--band-blur-radius', '7px')
+    document.documentElement.style.setProperty('--band-blur-size', '7px')
     const band = render(<div><ProgressiveHeaderBlur /></div>).container.querySelector('.k2-header-blur') as HTMLElement
     band.dataset.scrolled = '1'
     expect(tokenBlur(7)).toContain(drawn(band)[0])

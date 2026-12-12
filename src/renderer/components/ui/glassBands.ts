@@ -50,22 +50,22 @@ if (GLASS_BANDS === 'classic' && typeof document !== 'undefined') applyGlassBand
 
 // ── The tokens (Glass's, on <html>: globals.css) ─────────────────────────
 // Live-tunable in dev: document.documentElement.style.setProperty(
-// '--band-blur-radius', '8px').
+// '--band-blur-size', '8px').
 
-/** The one blur's radius. */
-export const BAND_BLUR_RADIUS_VAR = '--band-blur-radius'
+/** The one blur's size (its blur radius; named "size" so the corner-radius lint never reads it as a corner). */
+export const BAND_BLUR_SIZE_VAR = '--band-blur-size'
 /** Solid from the bar until this far into the band. */
 export const BAND_BLUR_SOLID_VAR = '--band-blur-solid'
 /** Clear by this far into the band. */
 export const BAND_BLUR_CLEAR_VAR = '--band-blur-clear'
 
 /** The tokens' defaults (the fallbacks where a band reads them). */
-export const BAND_BLUR_RADIUS_PX = 12
+export const BAND_BLUR_SIZE_PX = 12
 export const BAND_BLUR_SOLID_PCT = 40
 export const BAND_BLUR_CLEAR_PCT = 100
 
 /** The lean layer's backdrop filter. */
-export const BAND_BLUR_FILTER = `blur(var(${BAND_BLUR_RADIUS_VAR}, ${BAND_BLUR_RADIUS_PX}px))`
+export const BAND_BLUR_FILTER = `blur(var(${BAND_BLUR_SIZE_VAR}, ${BAND_BLUR_SIZE_PX}px))`
 
 /** The lean layer's mask, solid at the bar and clear away from it.
  *  `fromBar`: the gradient's direction from the bar into the band. */

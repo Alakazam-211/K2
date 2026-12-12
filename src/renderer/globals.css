@@ -2484,7 +2484,7 @@ html[data-style="glass"] :is([data-presence-chip], [data-presence-more]) > span:
    The tokens tune it live. Glass only. At most two on screen.
    Also meant for: the agent/inbox list header and the Tickets board header. */
 html[data-style="glass"] {
-  --band-blur-radius: 12px;
+  --band-blur-size: 12px;
   --band-blur-solid: 40%;
   --band-blur-clear: 100%;
 }
@@ -2507,8 +2507,8 @@ html[data-style="glass"] .k2-header-blur:not([data-scrolled="1"]):not([data-zen-
   pointer-events: none;
 }
 .k2-header-blur-1 {
-  -webkit-backdrop-filter: blur(var(--band-blur-radius, 12px));
-  backdrop-filter: blur(var(--band-blur-radius, 12px));
+  -webkit-backdrop-filter: blur(var(--band-blur-size, 12px));
+  backdrop-filter: blur(var(--band-blur-size, 12px));
   -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 var(--band-blur-solid, 40%), transparent var(--band-blur-clear, 100%));
   mask-image: linear-gradient(to bottom, #000 0%, #000 var(--band-blur-solid, 40%), transparent var(--band-blur-clear, 100%));
 }

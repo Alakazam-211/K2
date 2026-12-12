@@ -52,11 +52,13 @@
 /* HOLD_APPLE_NATIVE. Apple's engine (the Mac's web view, Safari) gains
  * corner-shape with macOS and iOS 27.3, and these rules have only ever been
  * drawn by Chromium. Until they have been looked at there (blur under the
- * curve first, then edges, shadows and focus rings), Apple's engine keeps the
- * round corners it draws today: the `not` below holds the whole block, sizes
- * and blur clips included. Only WebKit knows its two declarations; either is
- * enough. To release it, drop the `and (not ...)` here and in Glass's Corner
- * shape (styles/glass/style.json, `requires`), which must stay the same. */
+ * curve first, then edges, shadows and focus rings), Apple's engine keeps
+ * plain round corners: the `not` below holds the whole block, sizes
+ * and blur clips included, and lib/squircle-mode sends it to the matched
+ * plain corners instead (corners-squircle-match.css). Only WebKit knows its two
+ * declarations; either is enough. The hold is in TWO places, which a test keeps
+ * equal: to lift it, drop the `and (not ...)` here and set HOLD_APPLE_NATIVE to
+ * false in lib/squircle-mode, in one change. */
 @supports (corner-shape: superellipse(2)) and (not ((font: -apple-system-body) or (-webkit-initial-letter: 1))) {
   /* ── The radii a continuous corner needs ───────────────────────────── */
   html[data-style="glass"] {

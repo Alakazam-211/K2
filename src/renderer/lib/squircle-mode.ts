@@ -7,8 +7,8 @@
 // (corners-squircle-match.css). Elsewhere corners stay as they were.
 //
 // The answer is stamped as <html data-squircle>:
-//   native    corner-shape works;
-//   fallback  no corner-shape, in WebKit (told by -webkit-mask-box-image);
+//   native    corner-shape works, and isn't held off (HOLD_APPLE_NATIVE);
+//   fallback  WebKit: no corner-shape (told by -webkit-mask-box-image), or held;
 //   off       neither, Round is picked in Corner shape, or the style has
 //             no Corner shape (Terminal draws square and cut corners).
 // The matched corners scope to [data-squircle="fallback"], so Round turns them
@@ -30,6 +30,28 @@ import type { StyleChoiceMeta, StyleMeta } from '@/styles.generated'
 export const SQUIRCLE_NATIVE_CONDITION = 'corner-shape: superellipse(2)'
 /** The WebKit engines the matched corners are for: they know this 9-slice mask. */
 export const SQUIRCLE_FALLBACK_CONDITION = '-webkit-mask-box-image: url("data:image/svg+xml,") 1 fill / 1px'
+/** WebKit, by two declarations only it knows: Apple's font keyword (macOS and
+ *  iOS) and a prefix it alone kept (Linux has only this one). Either is enough.
+ *  Chromium has neither. */
+export const SQUIRCLE_APPLE_CONDITION = '(font: -apple-system-body) or (-webkit-initial-letter: 1)'
+
+/** HOLD: WebKit draws matched corners even where it says it has corner-shape.
+ *
+ *  macOS and iOS 27.3 give the Mac's web view corner-shape, so without this a
+ *  system update would switch every Mac to the native rules, which only
+ *  Chromium has ever drawn. The hold is in TWO places, which a test keeps
+ *  equal (corners-squircle.test.ts):
+ *    1. the `and (not ...)` in the @supports gate of corners-squircle.css,
+ *       which keeps the native rules out of WebKit;
+ *    2. this constant, which sends WebKit to the matched corners.
+ *  To lift it, drop the first and set this to false, in one change. First look,
+ *  in the app on a Mac whose WebKit has corner-shape, at: borders, shadows, the
+ *  top sheen and focus rings on the curve; blur that stays inside it (menus,
+ *  toasts, the header bands); the merged glass against its buttons; a long
+ *  Thread and a window resize for smoothness. The phone app has the same hold
+ *  under the same name. */
+export const HOLD_APPLE_NATIVE = true
+
 /** Where Corner shape can work at all: Glass's `requires` for it. */
 export const SQUIRCLE_REQUIRES = `(${SQUIRCLE_NATIVE_CONDITION}) or (${SQUIRCLE_FALLBACK_CONDITION})`
 
@@ -54,9 +76,9 @@ function supports(condition: string): boolean {
   }
 }
 
-/** Ask the engine now. */
-export function probeSquircleEngine(): SquircleEngine {
-  if (supports(SQUIRCLE_NATIVE_CONDITION)) return 'native'
+/** Ask the engine now. `hold` keeps WebKit on matched corners (above). */
+export function probeSquircleEngine(hold: boolean = HOLD_APPLE_NATIVE): SquircleEngine {
+  if (supports(SQUIRCLE_NATIVE_CONDITION)) return hold && supports(SQUIRCLE_APPLE_CONDITION) ? 'fallback' : 'native'
   if (supports(SQUIRCLE_FALLBACK_CONDITION)) return 'fallback'
   return 'none'
 }

@@ -21,6 +21,8 @@ import { useStyleStore } from '@/stores/style'
 import { getStyle } from '@/styles.generated'
 import { choiceSupported } from './style-choices'
 import {
+  HOLD_APPLE_NATIVE,
+  SQUIRCLE_APPLE_CONDITION,
   SQUIRCLE_FALLBACK_CONDITION,
   SQUIRCLE_FALLBACK_READY,
   SQUIRCLE_NATIVE_CONDITION,
@@ -38,13 +40,15 @@ const html = document.documentElement
 const KEY = 'k2.choice.glass.corner-shape'
 const repo = join(__dirname, '..', '..', '..')
 
-/** An engine that answers CSS.supports for the native and the fallback conditions. */
-function engine(native: boolean, fallback: boolean): void {
+/** An engine that answers CSS.supports for the native and the fallback
+ *  conditions, and whether it is WebKit. */
+function engine(native: boolean, fallback: boolean, webkit = false): void {
   vi.stubGlobal('CSS', {
     supports: (cond: string, value?: string) => {
       if (value !== undefined) return false
       if (cond === SQUIRCLE_NATIVE_CONDITION) return native
       if (cond === SQUIRCLE_FALLBACK_CONDITION) return fallback
+      if (cond === SQUIRCLE_APPLE_CONDITION) return webkit
       return false
     },
   })
@@ -95,7 +99,8 @@ describe('the engine probe', () => {
   it('guard: the engine is asked once, then remembered', () => {
     engine(false, true)
     expect(squircleEngine()).toBe('fallback')
-    vi.stubGlobal('CSS', { supports: () => true })
+    // A Chromium: everything but the WebKit-only test.
+    vi.stubGlobal('CSS', { supports: (cond: string) => cond !== SQUIRCLE_APPLE_CONDITION })
     expect(squircleEngine()).toBe('fallback')
     forgetSquircleEngine()
     expect(squircleEngine()).toBe('native')
@@ -106,6 +111,36 @@ describe('the engine probe', () => {
     expect(squircleMode('fallback', false)).toBe('fallback')
     expect(squircleMode('none', false)).toBe('off')
     for (const e of ['native', 'fallback', 'none'] as const) expect([e, squircleMode(e, true)]).toEqual([e, 'off'])
+  })
+})
+
+describe('corner-shape held off in WebKit', () => {
+  it('guard: WebKit takes the matched corners even when it says it draws corner-shape', () => {
+    engine(true, true, true)
+    expect(probeSquircleEngine(true)).toBe('fallback')
+    // Matched corners are plain radii: they need no mask support either.
+    engine(true, false, true)
+    expect(probeSquircleEngine(true)).toBe('fallback')
+    engine(true, true, true)
+    useGlass()
+    expect(mode()).toBe(HOLD_APPLE_NATIVE ? 'fallback' : 'native')
+  })
+
+  it('guard: Chromium draws them itself, held or not; without the hold WebKit does too', () => {
+    engine(true, true, false)
+    expect([probeSquircleEngine(true), probeSquircleEngine(false)]).toEqual(['native', 'native'])
+    useGlass()
+    expect(mode()).toBe('native')
+    engine(true, true, true)
+    expect(probeSquircleEngine(false)).toBe('native')
+  })
+
+  it('guard: in any WebKit the Corner shape row waits for the matched corners', () => {
+    for (const shape of [true, false]) {
+      engine(shape, true, true)
+      const native = shape && !HOLD_APPLE_NATIVE
+      expect([shape, choiceSupported(cornerShape(), false), choiceSupported(cornerShape(), true)]).toEqual([shape, native, true])
+    }
   })
 })
 

@@ -121,7 +121,6 @@ export function useSessionViewTab(
   const lastHostRef = useRef(hostKey)
   const carryPendingRef = useRef(false)
   const shownRef = useRef({ tab: viewTab, sides })
-  shownRef.current = { tab: viewTab, sides }
 
   // Keyed during render, so a change of conversation lands in one commit
   // with its own memory (and never reads as a toggle: no animation).
@@ -134,6 +133,9 @@ export function useSessionViewTab(
     key: terminalKey,
     panel: null,
   }))
+  // What this render shows: the state, or a new conversation's own view.
+  let shownTab = viewTab
+  let shownSides = sides
   if (revealMemo.key !== terminalKey) {
     // Same server, same pane, and a view the person set or a conversation
     // this client has never shown: what is on screen stays (never the "New
@@ -145,11 +147,22 @@ export function useSessionViewTab(
       (touchedRef.current || !hasRememberedSessionView(storageKey))
     carryPendingRef.current = carry
     lastHostRef.current = hostKey
+    if (!carry) {
+      // The new conversation's own view, in this render: the first frame for
+      // it is already right (never one frame of the last view or the
+      // default, then a jump).
+      const resolved = resolveSessionView(storageKey, splitKey, paneKey)
+      shownTab = resolved.tab
+      shownSides = resolved.sides
+      setViewTabState(resolved.tab)
+      setSides(resolved.sides)
+    }
     setRevealMemo({ key: terminalKey, revealed: carry ? revealMemo.revealed : readSessionTerminalRevealed(terminalKey) })
     setPanelMemo({ key: terminalKey, panel: carry ? panelMemo.panel : null })
   } else if (panelMemo.key !== terminalKey) {
     setPanelMemo({ key: terminalKey, panel: null })
   }
+  shownRef.current = { tab: shownTab, sides: shownSides }
   const revealedRef = useRef(revealMemo.revealed)
   revealedRef.current = revealMemo.revealed
 
@@ -162,9 +175,8 @@ export function useSessionViewTab(
       if (terminalKey) writeSessionTerminalRevealed(terminalKey, revealedRef.current)
       return
     }
+    // The view was resolved in render (above); remember it here.
     const resolved = resolveSessionView(storageKey, splitKey, paneKey)
-    setViewTabState(resolved.tab)
-    setSides(resolved.sides)
     // Remember the first view so a later change to the setting does not
     // move a conversation the user has already seen. A saved Chat view
     // (retired) was read as the Thread; write that back so `chat` is gone.
@@ -268,10 +280,10 @@ export function useSessionViewTab(
   }, [setTerminalRevealed, setViewTab])
 
   return {
-    viewTab,
+    viewTab: shownTab,
     setViewTab,
-    splitLeft: sides.left,
-    splitRight: sides.right,
+    splitLeft: shownSides.left,
+    splitRight: shownSides.right,
     setSplitLeft,
     setSplitRight,
     terminalRevealed: revealMemo.revealed,

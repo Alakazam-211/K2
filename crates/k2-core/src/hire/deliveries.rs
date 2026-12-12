@@ -93,15 +93,15 @@ pub enum State {
     QueuedRemote,
     /// To another server: it answered and declined it.
     DeclinedRemote,
-    /// The agent pane holds it until the agent can take it (0.47.6's pane;
+    /// The agent pane holds it until the agent can take it (0.47.7's pane;
     /// named in 0355 so that release writes it without a migration).
     HeldInPane,
     /// The agent pane waits for the agent's turn to end before it hands
-    /// the message over (0.47.6).
+    /// the message over (0.47.7).
     WaitingInTurn,
-    /// The agent took it (0.47.6's pane answers for it).
+    /// The agent took it (0.47.7's pane answers for it).
     Accepted,
-    /// The agent refused it (0.47.6's pane answers for it).
+    /// The agent refused it (0.47.7's pane answers for it).
     Refused,
 }
 
@@ -669,7 +669,7 @@ mod tests {
     }
 
     /// 0355's state list also names the agent pane's hold states (written
-    /// from 0.47.6): each one is stored and read back, parses to its
+    /// from 0.47.7): each one is stored and read back, parses to its
     /// [`State`] with its plain words, and a value outside the list is
     /// still refused.
     #[test]

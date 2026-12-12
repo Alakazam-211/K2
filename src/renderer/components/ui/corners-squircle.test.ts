@@ -440,16 +440,56 @@ describe('frost inner layers follow the corner', () => {
     expect(rulesOf(squircleCss).find((r) => r.selector.includes('[data-ticket-thread-pane]'))?.body).toMatch(/corner-shape: var\(--corner-shape-box\)/)
   })
 
-  it('guard: a geometry-box clip inside @supports, the rounded inset outside it', () => {
+  // The bodies under a tab strip: round at the top only.
+  const TOP_ONLY = FROST.filter((s) => s.includes('data-toast-host'))
+
+  it('guard: the right clip inside @supports, the rounded inset outside it', () => {
+    expect(TOP_ONLY).toHaveLength(2)
     for (const s of FROST) {
+      // WebKit's path: it paints a backdrop blur square inside a rounded overflow.
       const fallback = outer.filter((r) => r.selector === `[data-style="glass"] ${s}`).map((r) => r.body).join('')
       expect([s, /clip-path:\s*inset\(0 round [^;]+\)/.test(fallback)]).toEqual([s, true])
-      const shaped = blockRules.filter((r) => selectorsOf(r.selector).includes(`html[data-style="glass"] ${s}`)).map((r) => r.body).join('')
-      expect([s, /clip-path:\s*(border-box|padding-box)\s*;/.test(shaped)]).toEqual([s, true])
-      // Never an overflow clip: WebKit paints a backdrop blur square inside one.
-      expect([s, /overflow\s*:/.test(shaped)]).toEqual([s, false])
+      const shaped = norm(blockRules.filter((r) => selectorsOf(r.selector).includes(`html[data-style="glass"] ${s}`)).map((r) => r.body).join(''))
+      if (TOP_ONLY.includes(s)) {
+        expect([s, shaped]).toEqual([s, 'clip-path: border-box;'])
+        // Their bottom right corner is square, the one corner Chromium got wrong.
+        expect([s, /border-radius:\s*var\(--k2-body-r\) var\(--k2-body-r\) 0 0;/.test(fallback)]).toEqual([s, true])
+      } else {
+        // Overflow draws the corners; the rectangle holds a blur to them where the container clips too.
+        expect([s, /overflow: (hidden|clip);/.test(shaped)]).toEqual([s, true])
+        expect([s, /clip-path: inset\(0\);/.test(shaped)]).toEqual([s, true])
+      }
     }
-    expect(inside).not.toMatch(/clip-path:\s*none/)
+  })
+
+  // clip-path: <geometry-box> follows corner-shape, but Chromium 139 to 154 drew
+  // its bottom right corner in the wrong place: a slanted piece of the layer was
+  // missing, half a Send button with it. Overflow draws that corner right. So no
+  // geometry box clips anything, in a stylesheet, a class or a style, but the two
+  // bodies under a tab strip: their bottom right corner is square (above).
+  it('guard: no clip-path is a geometry box, but on the two layers with a square bottom right', () => {
+    const BOX = '(?:border|padding|content|margin|fill|stroke|view)-box'
+    const CLIP = new RegExp(`(?:clip-path|clipPath)['"]?\\s*[:=]\\s*['"\`{]*\\s*${BOX}|clip-path['"]\\s*,\\s*['"\`]${BOX}|\\[clip-path:_*${BOX}`, 'i')
+    // Never spelled out as a class: Tailwind reads this file too, and would build the rule.
+    const asClass = `[clip-path:${'border'}-box]`
+    for (const bad of ['clip-path: border-box;', '-webkit-clip-path:padding-box', "clipPath: 'content-box'", 'style={{ clipPath: "border-box" }}', "setProperty('clip-path', 'border-box')", asClass]) expect([bad, CLIP.test(bad)]).toEqual([bad, true])
+    for (const good of ['clip-path: inset(0 round 8px)', 'box-sizing: border-box', 'clip-path: none; background-clip: padding-box']) expect([good, CLIP.test(good)]).toEqual([good, false])
+
+    const allowed = rulesOf(inside).filter((r) => CLIP.test(r.body))
+    expect(allowed.map((r) => selectorsOf(r.selector))).toEqual([TOP_ONLY.map((s) => `html[data-style="glass"] ${s}`)])
+    const hits: string[] = []
+    const walk = (dir: string): void => {
+      for (const e of readdirSync(join(repo, dir), { withFileTypes: true })) {
+        const p = `${dir}/${e.name}`
+        if (e.isDirectory()) {
+          if (!/^(node_modules|public|zen-lib|vendor)$/.test(e.name)) walk(p)
+        } else if (/\.(css|tsx?|mjs|json)$/.test(e.name) && !/\.(test|wktest)\.tsx?$/.test(e.name)) {
+          for (const at of strip(read(p)).matchAll(new RegExp(CLIP, 'gi'))) hits.push(`${p}: ${norm(at[0])}`)
+        }
+      }
+    }
+    for (const d of ['src/renderer', 'src/shared', 'styles']) walk(d)
+    expect(hits).toEqual([`${SQUIRCLE_FILE}: clip-path: border-box`])
   })
 })
 

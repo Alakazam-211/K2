@@ -17,6 +17,8 @@ export default defineConfig({
   },
   test: {
     include: ['src/**/*.wktest.ts'],
+    // Chromium's own checks: vitest.chromium.config.ts.
+    exclude: ['**/node_modules/**', 'src/**/*.chromium.wktest.ts'],
     environment: 'node',
     testTimeout: 60_000,
     hookTimeout: 60_000,

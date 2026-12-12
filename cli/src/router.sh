@@ -590,6 +590,12 @@ case "${1:-help}" in
         elif [ "${2:-}" = "verify" ]; then
             # 0.46.16 (Postal S2): who sent it, and is this its text.
             shift 2; cmd_msg_verify "$@"
+        elif [ "${2:-}" = "log" ]; then
+            # 0.47.5: this workspace's own messages, newest first.
+            shift 2; cmd_msg_log "$@"
+        elif [ "${2:-}" = "show" ]; then
+            # 0.47.5: one of them in full, with its delivery record.
+            shift 2; cmd_msg_show "$@"
         else
             # Phase 2.1: msg now has --inbox and --signal flag forms.
             shift; cmd_msg_v2 "$@"

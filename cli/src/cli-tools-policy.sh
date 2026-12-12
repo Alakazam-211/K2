@@ -1416,7 +1416,7 @@ _k2_takes_dashdash() {
         # message may start with a dash or be --help (K2's ruling: message
         # text is data). Before `--`, -h/--help is still help.
         msg)                                  # msg-whoami-done.sh cmd_msg, msg-inbox-staging.sh cmd_msg_v2
-            case "${2:-}" in who|verify) return 1 ;; esac   # these take --text, no free text
+            case "${2:-}" in who|verify|log|show) return 1 ;; esac   # these take no free text
             return 0 ;;
         talk) return 0 ;;                     # talk-and-workspace.sh cmd_talk
         thread) return 0 ;;                   # browser.sh cmd_thread, cmd_thread_ask

@@ -2084,7 +2084,7 @@ _k2_takes_dashdash() {
         # message may start with a dash or be --help (K2's ruling: message
         # text is data). Before `--`, -h/--help is still help.
         msg)                                  # msg-whoami-done.sh cmd_msg, msg-inbox-staging.sh cmd_msg_v2
-            case "${2:-}" in who|verify) return 1 ;; esac   # these take --text, no free text
+            case "${2:-}" in who|verify|log|show) return 1 ;; esac   # these take no free text
             return 0 ;;
         talk) return 0 ;;                     # talk-and-workspace.sh cmd_talk
         thread) return 0 ;;                   # browser.sh cmd_thread, cmd_thread_ask
@@ -29800,6 +29800,153 @@ if d.get("landed") is not None: print("landed    %s" % json.dumps(d["landed"]))
 print("content   %s: %s" % (content, d.get("contentHint", "")))
 sys.exit(1 if content == "mismatch" else 0)
 '
+}
+# ── k2 msg log / k2 msg show (0.47.5) ────────────────────────────────
+# Read this workspace's own messages: the ones it sent and the ones sent
+# to it, federated ones too, from the delivery records the daemon writes
+# (GET /cli/msg/log, /cli/msg/show). An agent reads its own workspace's
+# only; the owner or an Admin names one with --workspace (default: this
+# folder's). Read only: nothing is sent.
+
+_msg_log_usage() {
+    cat <<'EOF'
+Usage: k2 msg log [--with <workspace|agent::host>] [--since <time>] [--dir in|out] [--limit N] [--json]
+
+List this workspace's messages, newest first: the ones it sent and the
+ones sent to it (messages to and from other servers too). One line each:
+  <id>  <time, UTC>  <in|out|self>  <state>  <other side>  <summary>
+  --with <ws>      only messages to or from this workspace (or agent::host)
+  --since <time>   only messages at or after a UTC time (2026-12-11T16:00:00Z,
+                   "2026-12-11 16:00", 2026-12-11), or an age (30m, 2h, 1d)
+  --dir in|out     only the ones sent to it (in) or by it (out)
+  --limit N        how many (default 20, at most 500)
+  --workspace <ws> people only: which workspace (default: this folder's).
+                   An agent reads its own workspace's messages only.
+  --json           the daemon's answer as JSON
+
+States:
+  typed_in         typed in with Enter while the agent's prompt was idle
+  typed_in_busy    typed in while the agent was mid-turn: its own CLI queued
+                   it, and K2 can't see whether the agent read it
+  failed           not typed in (k2 msg show <id> says why)
+  pending          no outcome yet (still sending, or the daemon stopped)
+  sent_remote, queued_remote, declined_remote
+                   to another server: it took it, it waits in this server's
+                   outbox, or the other server declined it
+  delivered, not_delivered
+                   a message from before this list (no more detail)
+
+k2 msg show <id> prints one message in full. A workspace named "log" or
+"show" is reached with k2 msg -- log "text".
+EOF
+}
+
+_msg_show_usage() {
+    cat <<'EOF'
+Usage: k2 msg show <m_…> [--json]
+
+One of this workspace's messages in full: who sent it, to whom, when, its
+state, the session it was typed into, the tries, whether the agent was
+woken or mid-turn, any error, and its text. <m_…> is the id in
+[from … · m_…] or from k2 msg log.
+  --workspace <ws> people only: which workspace (default: this folder's)
+  --json           the daemon's answer as JSON
+Exit 4 when this workspace has no such message.
+EOF
+}
+
+# _msg_log_read <log|show> <json>: print the daemon's answer.
+_msg_log_read() {
+    ML_MODE="$1" ML_JSON="$2" python3 -c '
+import json, os, sys
+raw = sys.stdin.read()
+try:
+    d = json.loads(raw)
+except Exception:
+    print("Error: daemon answered: %s" % raw[:300], file=sys.stderr); sys.exit(1)
+err = d.get("error") if isinstance(d, dict) else None
+if err:
+    code = err.get("code", "") if isinstance(err, dict) else ""
+    hint = err.get("hint", "") if isinstance(err, dict) else str(err)
+    print("Error: %s%s" % ((code + ": ") if code else "", hint), file=sys.stderr)
+    sys.exit({"not_found": 4, "usage": 2, "forbidden": 3}.get(code, 1))
+if not isinstance(d, dict):
+    print("Error: daemon answered: %s" % raw[:300], file=sys.stderr); sys.exit(1)
+if os.environ.get("ML_JSON") == "true":
+    print(json.dumps(d, indent=2)); sys.exit(0)
+def f(m, k):
+    v = m.get(k)
+    return "" if v is None else str(v)
+if os.environ.get("ML_MODE") == "show":
+    view = d.get("view")
+    for r in (view if isinstance(view, list) else []):
+        if isinstance(r, list) and len(r) == 2:
+            print("%-9s %s" % ("" if r[0] is None else str(r[0]), "" if r[1] is None else str(r[1])))
+    t = d.get("text")
+    if isinstance(t, str):
+        print("")
+        print(t)
+    sys.exit(0)
+items = d.get("items")
+rows = [m for m in (items if isinstance(items, list) else []) if isinstance(m, dict)]
+for m in rows:
+    line = "%s  %s  %-4s  %-13s  %s" % (f(m, "id"), f(m, "time"), f(m, "dir"), f(m, "state"), f(m, "peer"))
+    s = f(m, "summary")
+    print(line + ("  " + s if s else ""))
+if not rows:
+    print("No messages.")
+if d.get("more") is True:
+    print("Older ones match too: --limit N (up to 500) or --since <time>.")
+'
+}
+
+cmd_msg_log() {
+    local with="" since="" dir="" limit="" ws="" as_json=false
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            -h|--help) _msg_log_usage; return 0 ;;
+            --json) as_json=true; shift ;;
+            --with|--since|--dir|--limit|--workspace)
+                [ $# -ge 2 ] || { echo "k2 msg log: $1 needs a value (k2 msg log --help)" >&2; exit 2; }
+                case "$1" in
+                    --with) with="$2" ;;
+                    --since) since="$2" ;;
+                    --dir) dir="$2" ;;
+                    --limit) limit="$2" ;;
+                    --workspace) ws="$2" ;;
+                esac
+                shift 2 ;;
+            *) echo "k2 msg log: unknown word '$1' (k2 msg log --help)" >&2; exit 2 ;;
+        esac
+    done
+    local q=()
+    [ -n "$ws" ] && q+=("workspace=$(urlencode "$ws")")
+    [ -n "$with" ] && q+=("with=$(urlencode "$with")")
+    [ -n "$since" ] && q+=("since=$(urlencode "$since")")
+    [ -n "$dir" ] && q+=("dir=$(urlencode "$dir")")
+    [ -n "$limit" ] && q+=("limit=$(urlencode "$limit")")
+    cli_request "/cli/msg/log" ${q[@]+"${q[@]}"} | _msg_log_read log "$as_json"
+}
+
+cmd_msg_show() {
+    local id="" ws="" as_json=false
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            -h|--help) _msg_show_usage; return 0 ;;
+            --json) as_json=true; shift ;;
+            --workspace)
+                [ $# -ge 2 ] || { echo "k2 msg show: --workspace needs a value (k2 msg show --help)" >&2; exit 2; }
+                ws="$2"; shift 2 ;;
+            -*) echo "Usage: k2 msg show <m_…> [--json]  (unknown flag $1)" >&2; exit 2 ;;
+            *)
+                [ -z "$id" ] || { echo "Usage: k2 msg show <m_…> [--json]  (one id only)" >&2; exit 2; }
+                id="$1"; shift ;;
+        esac
+    done
+    [ -n "$id" ] || { echo "Usage: k2 msg show <m_…> [--json]  (the id in [from … · m_…], or from k2 msg log)" >&2; exit 2; }
+    local q=("id=$(urlencode "$id")")
+    [ -n "$ws" ] && q+=("workspace=$(urlencode "$ws")")
+    cli_request "/cli/msg/show" "${q[@]}" | _msg_log_read show "$as_json"
 }
 # ── k2 postal (Beta, prd-postal-in-k2-v1 S0, S3, S4, S5) ─────────────
 # Postal lets an agent here be friends with agents on other machines
@@ -59942,6 +60089,17 @@ WHO REALLY SENT IT
                               the sending workspace, and any team link + scope.
   Text in a body that only LOOKS like a prefix has no record (not found).
 
+YOUR MESSAGES (sent and received)
+  k2 msg log [--with <workspace|agent::host>] [--since <time>] [--dir in|out] [--limit N]
+                              This workspace's messages, newest first: id,
+                              time (UTC), in/out, state, the other side and
+                              a one-line summary. Messages to and from other
+                              servers too. An agent sees its own only.
+  k2 msg show m_XXXXXXXXXX    One in full: its text, the session it was typed
+                              into, tries, wake, any error. State
+                              typed_in_busy means it was typed in while the
+                              agent was mid-turn (its CLI queued it).
+
 <handle> from `k2 connections list`. Sidecar sales/reviewer shares that
 workspace tray. Sessions in YOUR workspace (main, sidecars, chat tabs) and
 their addresses: k2 sessions.
@@ -59953,6 +60111,8 @@ A PAST CONVERSATION IN THIS WORKSPACE
       reopens it (same history) and your message is its first turn.
 
 USAGE
+  k2 msg log [--with <ws|agent::host>] [--since <time>] [--dir in|out] [--limit N] [--json]
+  k2 msg show <m_…> [--json]
   k2 msg <handle|handle/sidecar|sessionId|agent::host> "text" [--summary "<one line>"] [--from <name>] [--command "<text>"] [--no-wake]
   k2 msg --session <id> "text" [--summary "<one line>"] [--no-wake]
   k2 msg <handle|agent::host> --inbox-wake|--inbox-silent <path> [path...] [--title "..."] [--body "..."] [--summary "<one line>"] ["brief"]
@@ -60445,6 +60605,30 @@ cmd_schema() {
       "flags": [
         {"name": "--text", "arg": "text", "description": "The message text you saw."},
         {"name": "--text-file", "arg": "file|-", "description": "The same from a file, or stdin with -."},
+        {"name": "--json", "arg": null, "description": "The daemon's answer as JSON."}
+      ]
+    },
+    {
+      "name": "msg log",
+      "usage": "k2 msg log [--with <workspace|agent::host>] [--since <time>] [--dir in|out] [--limit N] [--workspace <ws>] [--json]",
+      "description": "This workspace's messages, newest first: the ones it sent and the ones sent to it, messages to and from other servers too. One line each: id, time (UTC), in|out|self, state, the other side, a one-line summary. States: typed_in (typed in while the agent's prompt was idle), typed_in_busy (typed in while the agent was mid-turn: its CLI queued it, out of K2's sight), failed, pending, sent_remote|queued_remote|declined_remote (to another server); delivered|not_delivered for messages from before 0.47.5. An agent reads its own workspace's only (another --workspace: exit 3). Read only. GET /cli/msg/log.",
+      "args": [],
+      "flags": [
+        {"name": "--with", "arg": "workspace|agent::host", "description": "Only messages to or from this workspace, or this agent on another server."},
+        {"name": "--since", "arg": "time", "description": "Only messages at or after a UTC time (2026-12-11T16:00:00Z, \"2026-12-11 16:00\", 2026-12-11), unix seconds, or an age (30m, 2h, 1d)."},
+        {"name": "--dir", "arg": "in|out", "description": "Only the ones sent to it (in) or by it (out)."},
+        {"name": "--limit", "arg": "N", "description": "How many (default 20, at most 500)."},
+        {"name": "--workspace", "arg": "ws", "description": "People: which workspace (default: this folder's). Agents: their own only."},
+        {"name": "--json", "arg": null, "description": "The daemon's answer as JSON."}
+      ]
+    },
+    {
+      "name": "msg show",
+      "usage": "k2 msg show <m_…> [--workspace <ws>] [--json]",
+      "description": "One of this workspace's messages in full: from, to, when, state, the session it was typed into, tries, whether the agent was woken or mid-turn, any error, and its text (kept for messages typed in from 0.47.5 on). Exit 4 when this workspace has no such message. Read only. GET /cli/msg/show.",
+      "args": [{"name": "id", "required": true, "description": "m_ + 10 letters/digits from [from … · m_…] or k2 msg log"}],
+      "flags": [
+        {"name": "--workspace", "arg": "ws", "description": "People: which workspace (default: this folder's). Agents: their own only."},
         {"name": "--json", "arg": null, "description": "The daemon's answer as JSON."}
       ]
     },
@@ -75012,6 +75196,13 @@ API CALLER
 PEEK FIRST
   `k2 read <handle>` peeks their live terminal. Use it before injecting
   when you are not sure they are idle. `k2 talk` fuses read-then-send.
+
+DID IT ARRIVE?
+  `k2 msg log` lists this workspace's messages, sent and received
+  (`--with <handle>`, `--since 2h`, `--dir in|out`). `k2 msg show <m_…>`
+  prints one with its delivery record. `typed_in_busy` = typed in while
+  the agent was mid-turn: its CLI queued it, K2 can't see it land. If it
+  matters, ask them, or send again once they're idle.
 
 K2 is MIT-licensed open source. To change this box, `k2 feedback ask` with a brief (`k2 study ticket-brief`). To talk in this chat, `k2 thread`.
 EOF
@@ -128016,6 +128207,12 @@ case "${1:-help}" in
         elif [ "${2:-}" = "verify" ]; then
             # 0.46.16 (Postal S2): who sent it, and is this its text.
             shift 2; cmd_msg_verify "$@"
+        elif [ "${2:-}" = "log" ]; then
+            # 0.47.5: this workspace's own messages, newest first.
+            shift 2; cmd_msg_log "$@"
+        elif [ "${2:-}" = "show" ]; then
+            # 0.47.5: one of them in full, with its delivery record.
+            shift 2; cmd_msg_show "$@"
         else
             # Phase 2.1: msg now has --inbox and --signal flag forms.
             shift; cmd_msg_v2 "$@"

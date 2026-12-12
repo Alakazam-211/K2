@@ -1169,6 +1169,77 @@ fn msg_who_and_verify_as_the_shell_does() {
     }
 }
 
+const LOG: &str = r#"{"ok":true,"items":[{"id":"m_1","time":"2026-12-11 16:06:13Z","dir":"out","state":"typed_in_busy","peer":"ops","summary":"Need a review é"},{"id":"m_2","time":"2026-12-11 16:05:00Z","dir":"in","state":"failed","peer":"ada::box.example","summary":null},{"id":3,"dir":true},"x"],"more":true}"#;
+const SHOW: &str = r#"{"ok":true,"id":"m_1","view":[["id","m_1"],["state","typed_in_busy: queued"],["attempts","1"],[1,null],["odd"]],"text":"hello\nsecond line"}"#;
+
+/// `msg log` and `msg show` (0.47.5): the words, the query in the shell's
+/// order, the rows and the view, --json, the refusals and no answer.
+#[test]
+fn msg_log_and_show_as_the_shell_does() {
+    let rig = Rig::new(VERB, "log");
+    let v = vec![
+        // covers: msg log
+        plain("log", &["log"], vec![ok(LOG)], 0, 1),
+        plain(
+            "log, every filter",
+            &["log", "--with", "ops team", "--since", "2026-12-11T16:00:00Z", "--dir", "in", "--limit", "5", "--workspace", "ws1"],
+            vec![ok(LOG)],
+            0,
+            1,
+        ),
+        // covers: msg log --json
+        plain("log --json", &["log", "--json", "--dir", "out"], vec![ok(LOG)], 0, 1),
+        plain("log, none", &["log"], vec![ok(r#"{"items":[]}"#)], 0, 1),
+        plain("log, a bare answer", &["log"], vec![ok("{}")], 0, 1),
+        plain("log, a list", &["log"], vec![ok("[1,2]")], 1, 1),
+        plain("log, not JSON", &["log"], vec![ok("oops")], 1, 1),
+        plain(
+            "log, refused",
+            &["log", "--workspace", "other"],
+            vec![Reply::Answer(
+                403,
+                r#"{"ok":false,"error":{"code":"forbidden","hint":"an agent reads its own workspace's messages only"}}"#.into(),
+            )],
+            3,
+            1,
+        ),
+        plain(
+            "log, a bad time",
+            &["log", "--since", "soon"],
+            vec![Reply::Answer(400, r#"{"ok":false,"error":{"code":"usage","hint":"--since takes a UTC time"}}"#.into())],
+            2,
+            1,
+        ),
+        plain("log, a value missing", &["log", "--since"], vec![], 2, 0),
+        plain("log, a stray word", &["log", "ops"], vec![], 2, 0),
+        session(case("log, an agent", &["log", "--dir", "in"], &[], vec![ok(LOG)], nothing, 0, 1)),
+        Case {
+            compare: Compare::Waited,
+            ..plain("log, no answer", &["log"], vec![Reply::Close], 141, 1)
+        },
+        // covers: msg show
+        plain("show", &["show", "m_1"], vec![ok(SHOW)], 0, 1),
+        // covers: msg show --json
+        plain("show --json", &["show", "--json", "m_1", "--workspace", "w s"], vec![ok(SHOW)], 0, 1),
+        plain("show, no text", &["show", "m_1"], vec![ok(r#"{"view":[["text","kept by the other server only"]],"text":null}"#)], 0, 1),
+        plain(
+            "show, not found",
+            &["show", "m_x"],
+            vec![Reply::Answer(404, r#"{"ok":false,"error":{"code":"not_found","hint":"no message m_x"}}"#.into())],
+            4,
+            1,
+        ),
+        plain("show, no id", &["show"], vec![], 2, 0),
+        plain("show, two ids", &["show", "a", "b"], vec![], 2, 0),
+        plain("show, a flag", &["show", "a", "-x"], vec![], 2, 0),
+        plain("show, --workspace alone", &["show", "a", "--workspace"], vec![], 2, 0),
+        session(case("show, an agent", &["show", "m_1"], &[], vec![ok(SHOW)], nothing, 0, 1)),
+    ];
+    for c in &v {
+        rig.check(c);
+    }
+}
+
 /// A value flag as the last word: bash's `_need_value` and the binary
 /// print the same line, "Error: <flag> takes a value", and exit 2.
 /// Neither sends anything.

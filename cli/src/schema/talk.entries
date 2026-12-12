@@ -101,6 +101,30 @@
       ]
     },
     {
+      "name": "msg log",
+      "usage": "k2 msg log [--with <workspace|agent::host>] [--since <time>] [--dir in|out] [--limit N] [--workspace <ws>] [--json]",
+      "description": "This workspace's messages, newest first: the ones it sent and the ones sent to it, messages to and from other servers too. One line each: id, time (UTC), in|out|self, state, the other side, a one-line summary. States: typed_in (typed in while the agent's prompt was idle), typed_in_busy (typed in while the agent was mid-turn: its CLI queued it, out of K2's sight), failed, pending, sent_remote|queued_remote|declined_remote (to another server); delivered|not_delivered for messages from before 0.47.5. An agent reads its own workspace's only (another --workspace: exit 3). Read only. GET /cli/msg/log.",
+      "args": [],
+      "flags": [
+        {"name": "--with", "arg": "workspace|agent::host", "description": "Only messages to or from this workspace, or this agent on another server."},
+        {"name": "--since", "arg": "time", "description": "Only messages at or after a UTC time (2026-12-11T16:00:00Z, \"2026-12-11 16:00\", 2026-12-11), unix seconds, or an age (30m, 2h, 1d)."},
+        {"name": "--dir", "arg": "in|out", "description": "Only the ones sent to it (in) or by it (out)."},
+        {"name": "--limit", "arg": "N", "description": "How many (default 20, at most 500)."},
+        {"name": "--workspace", "arg": "ws", "description": "People: which workspace (default: this folder's). Agents: their own only."},
+        {"name": "--json", "arg": null, "description": "The daemon's answer as JSON."}
+      ]
+    },
+    {
+      "name": "msg show",
+      "usage": "k2 msg show <m_…> [--workspace <ws>] [--json]",
+      "description": "One of this workspace's messages in full: from, to, when, state, the session it was typed into, tries, whether the agent was woken or mid-turn, any error, and its text (kept for messages typed in from 0.47.5 on). Exit 4 when this workspace has no such message. Read only. GET /cli/msg/show.",
+      "args": [{"name": "id", "required": true, "description": "m_ + 10 letters/digits from [from … · m_…] or k2 msg log"}],
+      "flags": [
+        {"name": "--workspace", "arg": "ws", "description": "People: which workspace (default: this folder's). Agents: their own only."},
+        {"name": "--json", "arg": null, "description": "The daemon's answer as JSON."}
+      ]
+    },
+    {
       "name": "talk",
       "usage": "k2 talk <workspace> [\"text\"] [--read-only] [--answer <N>|--respond <y|n>] [--scout] [--answers <a,b,c>] [--from <name>] [--lines N] [--agent <name>] [--command \"<text>\"]",
       "description": "BETA. Fused read+send. Reads the peer's live screen FIRST (so you can't inject into a HITL blind), then delivers via msg. --answer/--respond DRIVE a single HITL; --scout surfaces a whole multi-Q form, --answers drives it (N digits + submit) in one call.",

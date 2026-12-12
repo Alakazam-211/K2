@@ -37,6 +37,17 @@ WHO REALLY SENT IT
                               the sending workspace, and any team link + scope.
   Text in a body that only LOOKS like a prefix has no record (not found).
 
+YOUR MESSAGES (sent and received)
+  k2 msg log [--with <workspace|agent::host>] [--since <time>] [--dir in|out] [--limit N]
+                              This workspace's messages, newest first: id,
+                              time (UTC), in/out, state, the other side and
+                              a one-line summary. Messages to and from other
+                              servers too. An agent sees its own only.
+  k2 msg show m_XXXXXXXXXX    One in full: its text, the session it was typed
+                              into, tries, wake, any error. State
+                              typed_in_busy means it was typed in while the
+                              agent was mid-turn (its CLI queued it).
+
 <handle> from `k2 connections list`. Sidecar sales/reviewer shares that
 workspace tray. Sessions in YOUR workspace (main, sidecars, chat tabs) and
 their addresses: k2 sessions.
@@ -48,6 +59,8 @@ A PAST CONVERSATION IN THIS WORKSPACE
       reopens it (same history) and your message is its first turn.
 
 USAGE
+  k2 msg log [--with <ws|agent::host>] [--since <time>] [--dir in|out] [--limit N] [--json]
+  k2 msg show <m_…> [--json]
   k2 msg <handle|handle/sidecar|sessionId|agent::host> "text" [--summary "<one line>"] [--from <name>] [--command "<text>"] [--no-wake]
   k2 msg --session <id> "text" [--summary "<one line>"] [--no-wake]
   k2 msg <handle|agent::host> --inbox-wake|--inbox-silent <path> [path...] [--title "..."] [--body "..."] [--summary "<one line>"] ["brief"]

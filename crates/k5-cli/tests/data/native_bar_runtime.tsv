@@ -137,6 +137,8 @@ H4	workspace trust status (port curl won't take)	workspace trust status	k2home-p
 H4	msg <ws> <text> (port curl won't take)	msg w1 hi	k2home-port-bad	families/msg.rs:123 client_for from msg/send.rs:554
 H4	msg who (port curl won't take)	msg who	k2home-port-bad	families/msg.rs:123 client_for from msg/who.rs:62
 H4	msg verify (port curl won't take)	msg verify a1	k2home-port-bad	families/msg.rs:123 client_for from msg/verify.rs:147
+H4	msg log (port curl won't take)	msg log	k2home-port-bad	families/msg.rs:123 client_for from msg/log.rs:142
+H4	msg show (port curl won't take)	msg show m1	k2home-port-bad	families/msg.rs:123 client_for from msg/log.rs:142
 H4	talk <ws> <text> (port curl won't take)	talk w1 hello	k2home-port-bad	families/msg.rs:123 client_for from talk.rs:323
 H4	thread export (port curl won't take)	thread export	k2home-port-bad	families/msg.rs:123 client_for from thread.rs:142 (transfer verbs)
 H4	thread <ws> <text> (port curl won't take)	thread w1 hi	k2home-port-bad	families/msg.rs:123 client_for from thread.rs:164 (a post)
@@ -250,6 +252,8 @@ env:timeouts	hostchat users list (max time)	hostchat users list	timeout-cp-max-t
 env:timeouts	msg <ws> <text> (post max time)	msg w1 hi	timeout-post-max-time-bad	msg.rs:124 client_for via msg/send.rs:554
 env:timeouts	msg who <id> (post max time)	msg who m1	timeout-post-max-time-bad	msg.rs:124 client_for via msg/who.rs:62
 env:timeouts	msg verify <code> (post max time)	msg verify m_1	timeout-post-max-time-bad	msg.rs:124 client_for via msg/verify.rs:147
+env:timeouts	msg log (post max time)	msg log	timeout-post-max-time-bad	msg.rs:124 client_for via msg/log.rs:142
+env:timeouts	msg show <id> (post max time)	msg show m_1	timeout-post-max-time-bad	msg.rs:124 client_for via msg/log.rs:142
 env:timeouts	thread imports (post max time)	thread imports	timeout-post-max-time-bad	msg.rs:124 client_for via thread.rs:142
 env:timeouts	thread <addr> <text> (post max time)	thread w1 hi	timeout-post-max-time-bad	msg.rs:124 client_for via thread.rs:164
 env:timeouts	talk <ws> <text> (post max time)	talk w1 hi	timeout-post-max-time-bad	msg.rs:124 client_for via talk.rs:323

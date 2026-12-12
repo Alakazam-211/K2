@@ -46,6 +46,13 @@ PEEK FIRST
   `k2 read <handle>` peeks their live terminal. Use it before injecting
   when you are not sure they are idle. `k2 talk` fuses read-then-send.
 
+DID IT ARRIVE?
+  `k2 msg log` lists this workspace's messages, sent and received
+  (`--with <handle>`, `--since 2h`, `--dir in|out`). `k2 msg show <m_…>`
+  prints one with its delivery record. `typed_in_busy` = typed in while
+  the agent was mid-turn: its CLI queued it, K2 can't see it land. If it
+  matters, ask them, or send again once they're idle.
+
 K2 is MIT-licensed open source. To change this box, `k2 feedback ask` with a brief (`k2 study ticket-brief`). To talk in this chat, `k2 thread`.
 --- stderr
 --- requests

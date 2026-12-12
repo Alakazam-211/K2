@@ -6,6 +6,9 @@
 //! - [`verify`]: `k5 msg verify <code> [--text … | --text-file …] [--json]`,
 //!   who sent it and whether the text is the one delivered
 //!   (`cmd_msg_verify`, `cli/src/msg-verify.sh`).
+//! - [`log`]: `k5 msg log [--with …] [--since …] [--dir in|out] [--limit N]
+//!   [--json]` and `k5 msg show <m_…> [--json]`, this workspace's own
+//!   messages (`cmd_msg_log`, `cmd_msg_show`, `cli/src/msg-log.sh`).
 //! - [`send`]: everything else, `cmd_msg_v2` (`cli/src/msg-inbox-staging.sh`)
 //!   and its live form `cmd_msg` (`cli/src/msg-whoami-done.sh`), sent once
 //!   by its idempotency key ([`send_once`]), Postal mail ([`postal`]) and
@@ -43,6 +46,7 @@ use k2_client::env_names;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+pub mod log;
 pub mod postal;
 pub mod py;
 pub mod remote;
@@ -81,6 +85,8 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
     match words.first().copied() {
         Some("who") => who::run(args, &words[1..], hook_sock.as_deref()),
         Some("verify") => verify::run(args, &words[1..], hook_sock.as_deref()),
+        Some("log") => log::run(log::Mode::Log, args, &words[1..], hook_sock.as_deref()),
+        Some("show") => log::run(log::Mode::Show, args, &words[1..], hook_sock.as_deref()),
         _ => send::run(args, &words, hook_sock.as_deref()),
     }
 }

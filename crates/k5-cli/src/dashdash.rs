@@ -25,7 +25,7 @@ pub const WORDS: &[&str] = &[
     "send-feedback",
     "respond",
     "done",
-    // `msg who` and `msg verify` take none ([`takes`]).
+    // `msg who`, `msg verify`, `msg log` and `msg show` take none ([`takes`]).
     "msg",
     "talk",
     "thread",
@@ -150,7 +150,7 @@ pub const PAIRS: &[(&str, &str)] = &[
 /// `_k2_takes_dashdash "$1" "$2"`: whether a line that starts with these
 /// words may hold a bare `--`.
 pub fn takes(first: &str, second: &str) -> bool {
-    if first == "msg" && matches!(second, "who" | "verify") {
+    if first == "msg" && matches!(second, "who" | "verify" | "log" | "show") {
         return false;
     }
     WORDS.contains(&first) || PAIRS.contains(&(first, second))
@@ -189,8 +189,8 @@ pub fn stray(args: &[OsString]) -> Stray {
     };
     let taken = match word(1) {
         Some(second) => takes(first, second),
-        // A second word that is not UTF-8 matches no pair, and is neither
-        // `who` nor `verify`.
+        // A second word that is not UTF-8 matches no pair, and is none of
+        // `who`, `verify`, `log` and `show`.
         None => WORDS.contains(&first),
     };
     if taken {
@@ -251,7 +251,7 @@ mod tests {
                 block = 2;
                 continue;
             }
-            // The nested `case "${2:-}" in who|verify) return 1 ;; esac`.
+            // The nested `case "${2:-}" in who|verify|log|show) return 1 ;; esac`.
             if t.is_empty() || t.starts_with('#') || t.starts_with("case ") || t == "esac" {
                 continue;
             }
@@ -291,7 +291,7 @@ mod tests {
         assert_eq!(ours, pairs);
         // The one exception, as the shell spells it.
         assert!(shell_source("cli-tools-policy.sh").contains(
-            "            case \"${2:-}\" in who|verify) return 1 ;; esac   # these take --text, no free text\n"
+            "            case \"${2:-}\" in who|verify|log|show) return 1 ;; esac   # these take no free text\n"
         ));
     }
 
@@ -312,6 +312,8 @@ mod tests {
         for (a, b) in [
             ("msg", "who"),
             ("msg", "verify"),
+            ("msg", "log"),
+            ("msg", "show"),
             ("compute", "status"),
             ("vault", "list"),
             ("whoami", ""),

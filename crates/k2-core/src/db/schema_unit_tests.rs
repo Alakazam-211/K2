@@ -2055,7 +2055,10 @@ fn guard_project_sessions_in_thread_defaults_off_and_reads_before_0356() {
     conn.execute("UPDATE projects SET sessions_in_thread = 1 WHERE id = ?1", params![id]).unwrap();
     assert_eq!(Project::get(&conn, &id).unwrap().sessions_in_thread, 1);
     assert_eq!(Project::list(&conn).unwrap().iter().find(|x| x.id == id).expect("listed").sessions_in_thread, 1);
+    // The list reads it with the Mobile tab's switch: before 0356 that one still reads.
+    conn.execute("UPDATE projects SET mobile_tab_enabled = 0 WHERE id = ?1", params![id]).unwrap();
     conn.execute_batch("ALTER TABLE projects DROP COLUMN sessions_in_thread").unwrap();
     assert_eq!(Project::get(&conn, &id).unwrap().sessions_in_thread, 0);
     assert_eq!(Project::list(&conn).unwrap().iter().find(|x| x.id == id).expect("listed").sessions_in_thread, 0);
+    assert_eq!(Project::list(&conn).unwrap().iter().find(|x| x.id == id).expect("listed").mobile_tab_enabled, Some(0));
 }

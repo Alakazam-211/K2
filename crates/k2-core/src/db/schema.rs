@@ -269,7 +269,8 @@ pub struct Project {
     /// "Sessions in the Thread" (migration 0356, experimental). DEFAULT 0
     /// (off): 1 moves the agent-session tabs into the Chat tab's Sessions
     /// pane for every client. Written via `/cli/workspace/set
-    /// {sessions_in_thread}`; agents can't set it. Read by its own query.
+    /// {sessions_in_thread}`; agents can't set it. Never in the main SELECT
+    /// (`schema_sessions_in_thread.rs`), so a database before 0356 reads off.
     #[serde(default)]
     pub sessions_in_thread: i64,
 }
@@ -413,14 +414,12 @@ impl Project {
         let users = app_users_switches(conn);
         let refresh = chat_refresh_switches(conn);
         let hire = hire_switches(conn);
-        let mobile_tabs = mobile_tab_switches(conn);
-        let in_thread = sessions_in_thread::all(conn);
+        let tab_switches = sessions_in_thread::with_mobile_tabs(conn);
         for p in out.iter_mut() {
             p.agents_can_manage_app_users = users.get(&p.id).copied().unwrap_or(0);
             p.agents_can_refresh_chat = refresh.get(&p.id).copied().unwrap_or(0);
             p.agents_can_hire_agents = hire.get(&p.id).copied().unwrap_or(0);
-            p.mobile_tab_enabled = mobile_tabs.get(&p.id).copied().flatten();
-            p.sessions_in_thread = in_thread.get(&p.id).copied().unwrap_or(0);
+            (p.mobile_tab_enabled, p.sessions_in_thread) = tab_switches.get(&p.id).copied().unwrap_or((None, 0));
         }
         Ok(out)
     }

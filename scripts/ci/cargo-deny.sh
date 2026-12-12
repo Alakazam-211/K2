@@ -259,24 +259,55 @@ check() {
     fi
     case "$max_jobs" in ''|*[!0-9]*|0) echo "cargo-deny: CARGO_DENY_JOBS must be a positive integer (got $max_jobs)" >&2; return 2 ;; esac
 
+    local cargo_bin="${CARGO_BIN:-cargo}"
     local s dir pkg lockdir copy rc=0 logs side_dir
-    local -a failed=() pids=() active=() labels=() headers=() logfiles=() rcfiles=() fetch_args=()
+    local -a failed=() pids=() active=() labels=() headers=() logfiles=() rcfiles=() fetch_args=() side_works=()
     logs="$(mktemp -d "${TMPDIR:-/tmp}/k2-cargo-deny.XXXXXX")"
     side_dir="$(mktemp -d "${TMPDIR:-/tmp}/k2-cargo-deny-side.XXXXXX")"
     offline
     "$deny" --version
 
-    # Pre-fetch the RustSec advisory DB once before spawning parallel workers
-    # so concurrent cargo-deny processes never race on updating the shared DB.
+    # Prepare isolated copies of every SIDE tree up front (used by both
+    # pre-fetch in parallel mode and the check step itself).
+    local idx=0
+    for s in "${SIDE[@]}"; do
+        lockdir="${s%%|*}" copy="${s#*|}"
+        [ "$copy" = "$s" ] && copy="$lockdir"
+        local work="$side_dir/side-$idx"
+        mkdir -p "$work/$copy"
+        cp -R "$ROOT/$copy/." "$work/$copy/"
+        side_works+=("$work")
+        idx=$((idx + 1))
+    done
+
+    # Pre-fetch the RustSec advisory DB and all locked crate sources once
+    # before spawning parallel --offline workers so concurrent cargo-deny
+    # processes never race on the shared advisory DB and still succeed on a
+    # node with a cold CARGO_HOME cache.
     if [ "$max_jobs" -gt 1 ]; then
         echo ""
-        echo "── cargo deny: fetch advisories (once before parallel checks, jobs=$max_jobs) ──"
-        if ! "$deny" --locked --manifest-path "$ROOT/Cargo.toml" --config "$ROOT/deny.toml" fetch advisories 2>&1; then
+        echo "── cargo deny: prefetch db and locked crates (once before parallel checks, jobs=$max_jobs) ──"
+        if ! "$deny" --locked --manifest-path "$ROOT/Cargo.toml" --config "$ROOT/deny.toml" fetch db 2>&1; then
             rm -rf "$side_dir" "$logs"
             echo "cargo-deny: FAILED fetching advisory database" >&2
             return 1
         fi
-        fetch_args=(--disable-fetch)
+        if ! "$cargo_bin" fetch --locked --manifest-path "$ROOT/Cargo.toml" 2>&1; then
+            rm -rf "$side_dir" "$logs"
+            echo "cargo-deny: FAILED fetching locked crates for Cargo.lock" >&2
+            return 1
+        fi
+        idx=0
+        for s in "${SIDE[@]}"; do
+            lockdir="${s%%|*}"
+            if ! "$cargo_bin" fetch --locked --manifest-path "${side_works[$idx]}/$lockdir/Cargo.toml" 2>&1; then
+                rm -rf "$side_dir" "$logs"
+                echo "cargo-deny: FAILED fetching locked crates for $lockdir" >&2
+                return 1
+            fi
+            idx=$((idx + 1))
+        done
+        fetch_args=(--offline)
     fi
 
     _wait_slot() {
@@ -299,7 +330,6 @@ check() {
         done
     }
 
-    local idx=0
     for s in "${SHIPPED[@]}"; do
         dir="${s%%:*}" pkg="${s#*:}"
         local logf="$logs/$pkg.log" rcf="$logs/$pkg.rc"
@@ -312,23 +342,22 @@ check() {
             set +e
             # cargo-deny writes its findings to stderr: captured per tree in
             # $logf for deterministic printing and the stale-entry check.
-            "$deny" --locked --manifest-path "$ROOT/$dir/Cargo.toml" --config "$ROOT/deny.toml" \
-                check ${fetch_args[@]+"${fetch_args[@]}"} advisories bans licenses sources > "$logf" 2>&1
+            "$deny" ${fetch_args[@]+"${fetch_args[@]}"} --locked --manifest-path "$ROOT/$dir/Cargo.toml" --config "$ROOT/deny.toml" \
+                check advisories bans licenses sources > "$logf" 2>&1
             wrc=$?
             printf '%s\n' "$wrc" > "$rcf"
             exit "$wrc"
         ) &
         pids+=("$!")
         active+=("$!")
-        idx=$((idx + 1))
     done
 
+    idx=0
     for s in "${SIDE[@]}"; do
-        lockdir="${s%%|*}" copy="${s#*|}"
-        [ "$copy" = "$s" ] && copy="$lockdir"
+        lockdir="${s%%|*}"
         local key="side-${lockdir//\//_}"
         local logf="$logs/$key.log" rcf="$logs/$key.rc"
-        local work="$side_dir/side-$idx"
+        local work="${side_works[$idx]}"
         labels+=("$lockdir")
         headers+=("── cargo deny: $lockdir (its own Cargo.lock, on a copy outside the repo) ──")
         logfiles+=("$logf")
@@ -336,11 +365,8 @@ check() {
         _wait_slot
         (
             set +e
-            {
-                mkdir -p "$work/$copy" && cp -R "$ROOT/$copy/." "$work/$copy/" \
-                    && "$deny" --locked --manifest-path "$work/$lockdir/Cargo.toml" --config "$ROOT/deny.toml" \
-                        check ${fetch_args[@]+"${fetch_args[@]}"} advisories bans licenses sources
-            } > "$logf" 2>&1
+            "$deny" ${fetch_args[@]+"${fetch_args[@]}"} --locked --manifest-path "$work/$lockdir/Cargo.toml" --config "$ROOT/deny.toml" \
+                check advisories bans licenses sources > "$logf" 2>&1
             wrc=$?
             printf '%s\n' "$wrc" > "$rcf"
             exit "$wrc"

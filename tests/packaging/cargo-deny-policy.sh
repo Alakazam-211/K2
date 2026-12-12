@@ -250,48 +250,66 @@ fi
 echo "advisories ok, bans ok, licenses ok, sources ok"
 STUB
 chmod +x "$tmp/stub-deny"
+cat > "$tmp/stub-cargo" <<'STUBC'
+#!/usr/bin/env bash
+set -euo pipefail
+echo "CARGO $*" >> "$STUB_DENY_LOG"
+[ "${STUB_CARGO_FAIL:-0}" = 1 ] && { echo "cargo fetch boom" >&2; exit 1; }
+exit 0
+STUBC
+chmod +x "$tmp/stub-cargo"
 
 for bad_j in 0 nope; do
-    rc=0; CARGO_DENY_JOBS="$bad_j" STUB_DENY_LOG="$tmp/d-bad.log" bash "$SCRIPT" check "$tmp/stub-deny" >/dev/null 2>&1 || rc=$?
+    rc=0; CARGO_BIN="$tmp/stub-cargo" CARGO_DENY_JOBS="$bad_j" STUB_DENY_LOG="$tmp/d-bad.log" bash "$SCRIPT" check "$tmp/stub-deny" >/dev/null 2>&1 || rc=$?
     [ "$rc" = 2 ] && pass "CARGO_DENY_JOBS=$bad_j refused" || fail "bad jobs $bad_j" "rc=$rc"
 done
 
 : > "$tmp/d-par.log"
-rc=0; out="$(CARGO_DENY_JOBS=4 STUB_DENY_LOG="$tmp/d-par.log" bash "$SCRIPT" check "$tmp/stub-deny" 2>&1)" || rc=$?
+rc=0; out="$(CARGO_BIN="$tmp/stub-cargo" CARGO_DENY_JOBS=4 STUB_DENY_LOG="$tmp/d-par.log" bash "$SCRIPT" check "$tmp/stub-deny" 2>&1)" || rc=$?
 n_total=$(( ${#pkgs[@]} + ${#side[@]} ))
+n_locks=$(( 1 + ${#side[@]} ))
 [ "$rc" = 0 ] \
-    && [ "$(grep -c ' fetch advisories$' "$tmp/d-par.log")" = 1 ] \
-    && [ "$(grep -c ' check --disable-fetch advisories bans licenses sources$' "$tmp/d-par.log")" = "$n_total" ] \
+    && [ "$(grep -c ' fetch db$' "$tmp/d-par.log")" = 1 ] \
+    && [ "$(grep -c '^CARGO fetch --locked --manifest-path ' "$tmp/d-par.log")" = "$n_locks" ] \
+    && [ "$(grep -c 'DENY --offline --locked .* check advisories bans licenses sources$' "$tmp/d-par.log")" = "$n_total" ] \
     && [[ "$out" == *"${#pkgs[@]} shipped crates and ${#side[@]} SIDE trees pass"* ]] \
-    && pass "parallel check (jobs=4): 1 prefetch + all $n_total trees checked with --disable-fetch" \
+    && pass "parallel check (jobs=4): 1 db prefetch + $n_locks locked cargo fetches + all $n_total trees checked with --offline" \
     || fail "parallel check ok" "rc=$rc $(cat "$tmp/d-par.log") $out"
 
 : > "$tmp/d-ser.log"
-rc=0; out="$(CARGO_DENY_JOBS=1 STUB_DENY_LOG="$tmp/d-ser.log" bash "$SCRIPT" check "$tmp/stub-deny" 2>&1)" || rc=$?
+rc=0; out="$(CARGO_BIN="$tmp/stub-cargo" CARGO_DENY_JOBS=1 STUB_DENY_LOG="$tmp/d-ser.log" bash "$SCRIPT" check "$tmp/stub-deny" 2>&1)" || rc=$?
 [ "$rc" = 0 ] \
-    && [ "$(grep -c ' fetch advisories$' "$tmp/d-ser.log")" = 0 ] \
-    && [ "$(grep -c ' check advisories bans licenses sources$' "$tmp/d-ser.log")" = "$n_total" ] \
+    && [ "$(grep -c ' fetch db$' "$tmp/d-ser.log")" = 0 ] \
+    && [ "$(grep -c '^CARGO fetch ' "$tmp/d-ser.log")" = 0 ] \
+    && [ "$(grep -c 'DENY --locked .* check advisories bans licenses sources$' "$tmp/d-ser.log")" = "$n_total" ] \
     && pass "serial check (jobs=1): skips prefetch and runs all $n_total trees" \
     || fail "serial check" "rc=$rc $(cat "$tmp/d-ser.log") $out"
 
 : > "$tmp/d-fship.log"
-rc=0; out="$(CARGO_DENY_JOBS=4 STUB_DENY_FAIL_MATCH="crates/k2-node/Cargo.toml" STUB_DENY_LOG="$tmp/d-fship.log" bash "$SCRIPT" check "$tmp/stub-deny" 2>&1)" || rc=$?
+rc=0; out="$(CARGO_BIN="$tmp/stub-cargo" CARGO_DENY_JOBS=4 STUB_DENY_FAIL_MATCH="crates/k2-node/Cargo.toml" STUB_DENY_LOG="$tmp/d-fship.log" bash "$SCRIPT" check "$tmp/stub-deny" 2>&1)" || rc=$?
 [ "$rc" = 1 ] && [[ "$out" == *"FAILED for k2-node"* ]] && [[ "$out" == *"stub failure"* ]] \
     && pass "parallel check fails loudly when a shipped crate fails" \
     || fail "shipped fail" "rc=$rc $out"
 
 : > "$tmp/d-fside.log"
-rc=0; out="$(CARGO_DENY_JOBS=4 STUB_DENY_FAIL_MATCH="third_party/sew-proto/Cargo.toml" STUB_DENY_LOG="$tmp/d-fside.log" bash "$SCRIPT" check "$tmp/stub-deny" 2>&1)" || rc=$?
+rc=0; out="$(CARGO_BIN="$tmp/stub-cargo" CARGO_DENY_JOBS=4 STUB_DENY_FAIL_MATCH="third_party/sew-proto/Cargo.toml" STUB_DENY_LOG="$tmp/d-fside.log" bash "$SCRIPT" check "$tmp/stub-deny" 2>&1)" || rc=$?
 [ "$rc" = 1 ] && [[ "$out" == *"FAILED for third_party/sew-proto"* ]] \
     && pass "parallel check fails loudly when a SIDE tree fails" \
     || fail "side fail" "rc=$rc $out"
 
 : > "$tmp/d-ffetch.log"
-rc=0; out="$(CARGO_DENY_JOBS=4 STUB_DENY_FAIL_FETCH=1 STUB_DENY_LOG="$tmp/d-ffetch.log" bash "$SCRIPT" check "$tmp/stub-deny" 2>&1)" || rc=$?
+rc=0; out="$(CARGO_BIN="$tmp/stub-cargo" CARGO_DENY_JOBS=4 STUB_DENY_FAIL_FETCH=1 STUB_DENY_LOG="$tmp/d-ffetch.log" bash "$SCRIPT" check "$tmp/stub-deny" 2>&1)" || rc=$?
 [ "$rc" = 1 ] && [[ "$out" == *"FAILED fetching advisory database"* ]] \
     && [ "$(grep -c ' check ' "$tmp/d-ffetch.log")" = 0 ] \
     && pass "parallel check fails loudly when advisory prefetch fails" \
     || fail "fetch fail" "rc=$rc $out"
+
+: > "$tmp/d-fcargo.log"
+rc=0; out="$(CARGO_BIN="$tmp/stub-cargo" CARGO_DENY_JOBS=4 STUB_CARGO_FAIL=1 STUB_DENY_LOG="$tmp/d-fcargo.log" bash "$SCRIPT" check "$tmp/stub-deny" 2>&1)" || rc=$?
+[ "$rc" = 1 ] && [[ "$out" == *"FAILED fetching locked crates"* ]] \
+    && [ "$(grep -c ' check ' "$tmp/d-fcargo.log")" = 0 ] \
+    && pass "parallel check fails loudly when locked cargo prefetch fails" \
+    || fail "cargo fetch fail" "rc=$rc $out"
 
 bash -n "$SCRIPT" && pass "bash -n cargo-deny.sh" || fail "bash -n" "syntax"
 

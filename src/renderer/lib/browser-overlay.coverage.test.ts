@@ -64,7 +64,6 @@ const NO_CLAIM_NEEDED: Record<string, string> = {
   'components/Projects/ProjectsPage.tsx': 'Projects page: the room is hidden',
   'components/Projects/ProjectChatPanel.tsx': 'Projects page: the room is hidden',
   'components/FileViewerPane/BoardFilePane.tsx': 'the chip and sheets stay in the pane, beside a Browser column, never over it',
-  'components/LiveView/timeline/ViewMenu.tsx': 'the live timeline’s View menu opens inside its own tab (absolute, clipped by the tab), never over another pane',
   'components/LiveView/timeline/Monitor.tsx': 'the monitor’s details sheet portals into its own tab’s upper row (absolute, clipped by the tab), never over another pane',
   'components/Editor/tools/SlashMenu.tsx': 'the file editor’s / menu opens inside its own tab’s text (absolute, clipped by the tab), never over another pane',
   'components/Pdf/PdfZoomMenu.tsx': 'the PDF tab’s zoom menu opens under its own header, inside its tab (absolute, clipped by the tab), never over another pane',

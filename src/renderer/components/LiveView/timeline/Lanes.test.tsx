@@ -10,6 +10,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { shortNames } from '@/lib/live-view/timeline/labels'
 import TimelineSample from './TimelineSample'
+import { expectOnPopoverLayer } from '@/test-utils/popover-layer'
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
@@ -126,6 +127,9 @@ describe('the View menu', () => {
     await mount()
     fireEvent.click(screen.getByTestId('lv-view-btn'))
     const menu = screen.getByRole('dialog', { name: 'View' })
+    // On the app's menu layer: the transport row hides what reaches past it.
+    expect(screen.getByTestId('lv-transport-right').contains(menu)).toBe(false)
+    expectOnPopoverLayer(menu.parentElement!)
     const groups = within(menu).getAllByRole('group')
     expect(groups.map((g) => g.querySelector('legend')!.textContent)).toEqual(['Lane height', 'Pictures on clips', 'While playing'])
     expect(within(groups[0]).getAllByRole('radio').map((r) => (r as HTMLInputElement).checked)).toEqual([false, true, false])

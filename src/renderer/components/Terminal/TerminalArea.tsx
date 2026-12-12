@@ -210,7 +210,7 @@ function TabGroupColumn({
       <div className="relative flex-1 overflow-hidden" data-toast-host="workspace">
         {/* Retained tab bodies: only the shown one is visible (TabBodies.tsx). */}
         <TabBodies tabs={tabs} bodyTabId={bodyTabId} swappedTabId={swappedTabId} isLoaded={isLoaded} swap={swap} />
-        {groupIndex === 0 && <SessionsDock cwd={cwd} chatActive={activeTabId !== null && activeTabId === chatTabIdOf(tabs)} bodyTabId={bodyTabId} />}
+        {groupIndex === 0 && <SessionsDock cwd={cwd} chatActive={activeTabId !== null && activeTabId === chatTabIdOf(tabs)} bodyTabId={bodyTabId} shownName={swap?.name ?? null} />}
         {tabs.length === 0 && (groupIndex > 0 ? <EmptySplitColumnHint /> : <EmptyWorkspaceHints />)}
 
         {/* Drop highlight */}

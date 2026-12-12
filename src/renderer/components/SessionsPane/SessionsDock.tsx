@@ -14,7 +14,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { SessionsTrayView } from './SessionsTray'
-import { dockAnchor, dockKey, setDockEntry, setTrayOpen, useSessionsDockStore } from '@/stores/sessions-dock'
+import { dockAnchor, dockKey, setDockEntry, setTrayOpen, setWindowShownSession, useSessionsDockStore, windowTitleSession } from '@/stores/sessions-dock'
 import { useRoom } from '@/components/Room/RoomContext'
 import { useSessionsWorkspace, type SessionsWorkspace } from './useSessionsInThread'
 import { useSessionsModel } from './useSessionsModel'
@@ -29,20 +29,29 @@ export function SessionsDock({
   cwd,
   chatActive,
   bodyTabId,
+  shownName = null,
 }: {
   cwd: string
   /** The Chat tab is the main column's active tab. */
   chatActive: boolean
   bodyTabId: string | null
+  /** The sidecar the Chat tab shows in place of Primary (null: Primary). */
+  shownName?: string | null
 }): React.JSX.Element | null {
   const ws = useSessionsWorkspace(cwd)
   // With the switch off nothing below runs: no roster, no activity reads.
   if (!ws?.on || !chatActive) return null
-  return <SessionsDockLive ws={ws} bodyTabId={bodyTabId} />
+  return <SessionsDockLive ws={ws} bodyTabId={bodyTabId} shownName={shownName} />
 }
 
-function SessionsDockLive({ ws, bodyTabId }: { ws: SessionsWorkspace; bodyTabId: string | null }): React.JSX.Element | null {
+function SessionsDockLive({ ws, bodyTabId, shownName }: { ws: SessionsWorkspace; bodyTabId: string | null; shownName: string | null }): React.JSX.Element | null {
   const room = useRoom()
+  // The window's own room: the title bar names the session on screen.
+  useEffect(() => {
+    if (!room.isPrimary) return
+    setWindowShownSession(windowTitleSession(shownName))
+    return () => setWindowShownSession(null)
+  }, [room.isPrimary, shownName])
   const on = true
   const projectId = ws.projectId
   const model = useSessionsModel(room, ws, on)

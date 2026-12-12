@@ -15,9 +15,23 @@ export interface DockEntry {
 
 interface DockState {
   byKey: Record<string, DockEntry>
+  /** The window's own Chat tab shows this sidecar (its name), for the title
+   *  bar; null while it shows Primary or anything else. */
+  windowShown: string | null
 }
 
-export const useSessionsDockStore = create<DockState>(() => ({ byKey: {} }))
+export const useSessionsDockStore = create<DockState>(() => ({ byKey: {}, windowShown: null }))
+
+/** What the title bar names while the window's Chat tab shows the Sessions
+ *  dock: the sidecar shown, else Primary (never the workspace's own label). */
+export function windowTitleSession(shownName: string | null): string {
+  return shownName ?? 'Primary'
+}
+
+/** The window's Chat tab shows `name` (null: no Sessions dock there). */
+export function setWindowShownSession(name: string | null): void {
+  if (useSessionsDockStore.getState().windowShown !== name) useSessionsDockStore.setState({ windowShown: name })
+}
 
 export function dockKey(scopeId: string, projectId: string): string {
   return `${scopeId}|${projectId}`

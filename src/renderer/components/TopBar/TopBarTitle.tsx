@@ -25,6 +25,7 @@ import { useHomeServerNav } from '@/stores/nav-mode'
 import NavTitle from './NavTitle'
 import { useTip } from '@/lib/tip'
 import { showTitleIfCutOff } from '@/lib/cut-off-title'
+import { useSessionsDockStore } from '@/stores/sessions-dock'
 
 /** The other server a Home room is on, for the centre title. */
 export interface TopBarRemoteServer {
@@ -115,6 +116,11 @@ export default function TopBarTitle({
   /** Home shows a DM or channel: no agent is expected, so no title. */
   homeChatOpen?: boolean
 }): React.JSX.Element | null {
+  // Sessions in the Thread: while the window's Chat tab shows a sidecar in
+  // place of Primary, the title names that session (what is on screen). A
+  // room on another server keeps its own title.
+  const shown = useSessionsDockStore((s) => s.windowShown)
+  if (shown && !remoteServer) branch = shown
   // The Home | Server bar (switch off by default): the shared title, which
   // always starts with the server (the room's own, when it is elsewhere).
   const homeServerNav = useHomeServerNav()

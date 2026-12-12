@@ -288,14 +288,19 @@ fn a_hire_connect_leaves_a_connection_msg_can_use() {
         "still nothing from the hirer's own"
     );
 
-    // Hire switch off: another workspace named is refused, never made
-    // from the caller's own.
+    // Hire switch off: the placement step no longer covers it, and an add
+    // naming the hired workspace follows the 0.47.5 rule
+    // (`misc_routes::connections_hire_target`): the hirer's own "add
+    // connections" switch (on here) decides, the edge is the hired
+    // workspace's, and nothing is made from the caller's own.
     switch(&boss, false);
-    let (st, v) = connect(&stamped(&boss, &boss_path, &dev_path, &peer_handle));
-    assert_eq!(
-        (st.as_str(), v["error"]["code"].as_str()),
-        ("403 Forbidden", Some("connections_other_workspace")),
-        "{v}"
+    let (third, third_handle, _) = seed(home.path(), "thd");
+    let (st, v) = connect(&stamped(&boss, &boss_path, &dev_path, &third_handle));
+    assert_eq!(st, "200 OK", "{v}");
+    assert!(k2_core::connections::are_local_peers(&dev, &third), "the hired workspace's edge");
+    assert!(
+        !k2_core::connections::are_local_peers(&boss, &third),
+        "not silently the caller's own"
     );
     assert!(
         !k2_core::connections::are_local_peers(&boss, &peer),

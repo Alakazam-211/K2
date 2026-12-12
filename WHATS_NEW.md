@@ -30,6 +30,33 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - `k5 compute run --cold-slot` starts a job on a clean build folder, and a job stopped because its node's build folder started out too big is tried again once on a clean one, by itself.
 - A job's log warns when its build folder reaches 85% of the node's disk limit, before the node stops it.
 
+### Agents do more for themselves
+- **An agent that hires agents can now place its own hires.** While "Let this agent hire agents" is on, it can put an agent it hired in an existing focus group or one of your Home groups, and connect it, with no card: `k5 agent hire … --focus-group <group> --home-group <group> --connect <agent>`, or later `k5 focus-group add` and `k5 home-group add`. Each placement shows on that hire's record. It 
+- Any other Home group placement by an agent is a permission card, `home-groups.add`. Only the person whose Home it is can answer it, and their Allow puts the agent in their own Home group.
+- **Agents now look things up themselves instead of asking you.** From its own terminal an agent reads the server's logins and password rules, the workspace list (its own and connected workspaces only), who is online, Keep awake, update and handoff status, whether a handover to K5 is armed, the K2 Connect names and settings (no secrets), API key names, remote-session grants (no tokens), this serve
+- **`k5 push log --json`: a phone change's `token` field is now `tokenFingerprint`.** It always held a short fingerprint of the phone's push token, never the token; the new name says so and matches the phone list.
+
+### Live docs
+- **Watch your agent build a live doc.** Your agent can now build a live doc while you watch and join in. It makes the file and its live doc in one step (a drawing starts as an empty drawing), opens it as a tab in your app without taking you away from what you're looking at, and leaves a line in your Thread with a link to it. It can also see what it built: it draws the doc as an image, or exactly the part you have on screen, so it can check its work the way you see it. When it edits faster than the doc allows, it waits its turn and tries again instead of failing.
+
+### Phones
+- **A phone that signs in with a password now stays signed in like a paired phone.** The Companion can ask for a phone sign-in when it signs in with a username and password: the sign-in lasts 30 days from the phone's last use (at most 180 days), instead of a fixed 7. Signing in again on the same phone replaces its earlier sign-in, and a person can have up to 20 phones signed in, as with pairing. A
+- **When a phone is signed out, the server now says why**: it expired, went unused for 30 days, reached 180 days, the password or role changed, the login was turned off or removed, someone signed it out, the same phone paired or signed in again, it was the person's 21st phone, or the person signed out. The answer is otherwise the same as before, so older phones keep working. The server remembers w
+- **You hear about every phone that signs in with your password**, the same way you hear about a paired phone: the notice names the phone and the time. Changing the password, turning the login off or changing its role signs those phones out too.
+- **With web access off, a phone's password sign-in says why it was refused** ("Web sign-in is off on this server") and where to find a pairing code instead.
+
+### Cards
+- **An agent refused something no other card covers can now ask you to run that exact request once.** Its refusal ends with `Ask with: k5 permission request request.once ref=… hash=…`. The card shows the exact request (its method, its route, a plain line about what it does, its query and body) and who can allow it: the owner for the owner's routes, else an Owner or Admin. Allow runs it once, as yo
+- **What can't be asked for on this card now says why in one line**, never "go to Settings": secrets an agent must never hold (anything whose answer hands back a secret value, key, token or link, such as showing a vault secret, recovery keys, minted passes and keys, mailbox passwords), steps at a machine (root helper, Podman, pairing a signer), safety deny lists (boot-changing packages, ports that
+- Each run of this card is in the Access Audit: who allowed it, which agent and workspace asked, the card and the request's hash, and what it ran (never its body or answer).
+- An agent can never answer a card, least of all one it or its own workspace asked for.
+
+### Vault
+- An agent that asks for a secret in another workspace now gets the same answer whether or not that secret exists.
+
+### Fixes
+- Mail autoconfig apply and DNS record removal now run the same zone checks as adding a record.
+
 ### Security
 - Mail: a reply or draft no longer carries a line break hidden in another message's ID into its headers, and two libraries are updated for security advisories.
 

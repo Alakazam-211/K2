@@ -53,6 +53,7 @@ cat "$ROOT/scripts/lib/release-timer.sh" >> "$tmp/fns.sh"
 # A resume re-applies the version bump before resubmitting (k2_shadow_collect);
 # the real bump edits the checkout, so here it only records that it ran.
 echo 'k2_release_apply_version_bump() { echo bump >> "$STUB_CALLS"; }' >> "$tmp/fns.sh"
+echo 'k2_release_resume_bump_once() { echo bump >> "$STUB_CALLS"; }' >> "$tmp/fns.sh"
 
 # Stubs: gh variable get/set (the value lives in $STUB_VAR_FILE, seeded from
 # $STUB_VAR), gh api repos/... (admin from $STUB_ADMIN, default true), and

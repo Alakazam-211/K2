@@ -827,6 +827,40 @@ k2_release_apply_version_bump() {
     bash scripts/check-third-party-notices.sh --set-tag "${VERSION}"
 }
 
+# A resumed run (K2_RELEASE_RESUME=5|6|7|7.5|8) starts from a checkout the
+# failed run put back (pre-8.9 cleanup: the bump files and WHATS_NEW.md), so
+# before any step builds, sends or checks something at this version it
+# brings back everything Steps 1 and 1.5 did, once: the version bump,
+# Cargo.lock (cargo update --workspace --offline; fatal, never a stale lock)
+# and WHATS_NEW.md (whatsnew.sh build). Nothing to do on the release commit
+# itself (a resume after Step 8.9). Every caller goes through here: the
+# resume paths before Step 1.6c / 7.5, and Step 7.9c before it resubmits.
+K2_RELEASE_RESUME_BUMPED=0
+k2_release_resume_bump_once() {
+    [ "$K2_RELEASE_RESUME_BUMPED" = 0 ] || return 0
+    if [ "$(git log -1 --format=%s HEAD)" = "chore(release): ${TAG}" ]; then
+        K2_RELEASE_RESUME_BUMPED=1
+        return 0
+    fi
+    if ! grep -q "\"version\": \"${VERSION}\"" package.json; then
+        echo "  Resumed run: re-applying the version bump for ${VERSION} (the failed run put it back)..."
+        k2_release_apply_version_bump
+    fi
+    local err
+    err="$(mktemp "${TMPDIR:-/tmp}/k2-resume-lock.XXXXXX")"
+    if ! cargo update --workspace --offline >/dev/null 2>"$err"; then
+        echo "FATAL: cargo update --workspace --offline failed on the resumed run ($(head -c 300 "$err")): nothing is built at ${VERSION} with a stale Cargo.lock" >&2
+        rm -f "$err"
+        return 1
+    fi
+    rm -f "$err"
+    if [ -d "whatsnew.d/${VERSION}" ]; then
+        K2_RELEASE_TOUCHED_WHATSNEW=1
+        bash scripts/whatsnew.sh build "${VERSION}" || { echo "FATAL: whatsnew.sh build ${VERSION} failed on the resumed run (above)" >&2; return 1; }
+    fi
+    K2_RELEASE_RESUME_BUMPED=1
+}
+
 # On any pre-8.9 exit (non-dry-run), restore tracked bump files Step 1 / 1.5
 # mutated so the next run's Step 0.5 gates never see dirty bump leftovers.
 # Also always restore tracked brand-generated files (brand.generated.ts,
@@ -1381,6 +1415,8 @@ k2_ci_client_collect() {
     if [ -z "$K2_SHADOW_STATE" ] || [ -z "$(k2ccr_runs 2>/dev/null)" ]; then
         if [ "$K2_LINUX_BUILDS" = "compute" ]; then
             echo "  No k2 ci release runs from this run (a K2_RELEASE_RESUME run): submitting them now."
+            # At this version, never the put-back one (as k2_shadow_collect).
+            k2_release_resume_bump_once || exit 1
             k2_shadow_start
             k2_compute_on || return 0
         else
@@ -1432,12 +1468,10 @@ k2_shadow_collect() {
             # The preview commit is HEAD plus the working tree's bump files,
             # and a resume starts from a clean checkout (the failed run put
             # them back), so bump first or the jobs build the old version
-            # (0.47.4's first resume: every Linux file said 0.47.3). Step
-            # 8.9 sees the bump already there and doesn't apply it again.
-            if ! grep -q "\"version\": \"${VERSION}\"" package.json; then
-                echo "  Re-applying the version bump for ${VERSION} first, so the Linux builds are ${VERSION}..."
-                k2_release_apply_version_bump
-            fi
+            # (0.47.4's first resume: every Linux file said 0.47.3). The
+            # resume path already did (k2_release_resume_bump_once: bump,
+            # Cargo.lock, WHATS_NEW.md); this only makes sure.
+            k2_release_resume_bump_once || exit 1
             k2_shadow_start
             k2_compute_on || return 0
         else
@@ -2541,13 +2575,7 @@ else
         codesign --verify --deep --strict "target/release/bundle/macos/${K2RN_APP}" \
             || { echo "FATAL: K2_RELEASE_RESUME=${RESUME_STEP}: ${K2RN_APP} failed codesign --verify" >&2; exit 1; }
     fi
-    if ! grep -q "\"version\": \"${VERSION}\"" package.json; then
-        k2_release_apply_version_bump
-        if [ -d "whatsnew.d/${VERSION}" ]; then
-            K2_RELEASE_TOUCHED_WHATSNEW=1
-            bash scripts/whatsnew.sh build "${VERSION}"
-        fi
-    fi
+    k2_release_resume_bump_once || exit 1
     _rt_skip 0.5 0.6 1 1.5 2 3 3.5 3.6 3.9 4
     k2dry_step 1.6c "Linux (K2 Compute) + Windows (AX41) builds (submit, resumed)"
     _rt_step 1.6c "Linux (K2 Compute) + Windows (AX41) builds (submit)"
@@ -2709,6 +2737,10 @@ fi
 else
     # A resumed run: the first run ran gates, bumped, built, signed and notarized.
     _rt_skip 0.5 0.6 1 1.5 1.6c 2 3 3.5 3.6 3.9 4 5 6 7 7.2
+    # ...and its exit put the bump back: bring it back once, before Steps
+    # 7.5-9a build, send or check anything at this version (7.9c's Linux
+    # jobs, 8.5's daemon, 8.6's web client, 9a's gate, 8.9's commit).
+    k2_release_resume_bump_once || exit 1
 fi # SKIP_BUILD
 
 # ── Step 7.5: Clean-VM new-user pairing smoke (0.40.33/34 regression class) ──
@@ -3360,16 +3392,7 @@ if k2dry_on; then
     echo "  [dry] release commit ${K2_RELEASE_TREE_REF:0:12} (tree $(git rev-parse --short "${K2_RELEASE_TREE_REF}^{tree}")): a commit object only; no branch or tag points at it"
     k2dry_would "git add + git commit -m \"chore(release): ${TAG}\" on $(git rev-parse --short HEAD) (the release commit above)"
 else
-if [ "$SKIP_BUILD" = 1 ] && [ "$(git log -1 --format=%s HEAD)" != "chore(release): ${TAG}" ] \
-    && ! grep -q "\"version\": \"${VERSION}\"" package.json; then
-    echo "  Resumed run after pre-8.9 cleanup: re-applying version bump for ${VERSION}..."
-    k2_release_apply_version_bump
-    cargo update --workspace --offline >/dev/null
-    if [ -d "whatsnew.d/${VERSION}" ]; then
-        K2_RELEASE_TOUCHED_WHATSNEW=1
-        bash scripts/whatsnew.sh build "${VERSION}"
-    fi
-fi
+# A resumed run brought the bump back before Step 7.5 (k2_release_resume_bump_once).
 git add -- "${RELEASE_COMMIT_FILES[@]}"
 if git diff --cached --quiet; then
     echo "  (version files already committed — nothing new to commit)"

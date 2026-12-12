@@ -189,27 +189,38 @@ start = 'echo "  K2_SIGNER=keychain (rollback): no approval session; the stopgap
 i = s.index(start) + len(start)
 j = s.index("# ── Step 7.5: Clean-VM new-user pairing smoke", i)
 open(sys.argv[2], "w").write(s[i:j])
+# The one bump a resume brings back (B3), as written; its bump itself is a
+# stand-in below (the real one edits nine files).
+import re
+m = re.search(r"^K2_RELEASE_RESUME_BUMPED=0\nk2_release_resume_bump_once\(\) \{\n.*?^\}\n", s, re.S | re.M)
+open(sys.argv[2] + ".bump", "w").write(m.group(0) if m else "echo 'release.sh has no k2_release_resume_bump_once' >&2; exit 3\n")
 PY
 rs="$tmp/resume-run"
 mkdir -p "$rs/bin" "$rs/proj/target/release/bundle/dmg"
-for t in xcrun codesign; do
+for t in xcrun codesign cargo; do
     printf '#!/bin/bash\necho "%s $*" >> "$T_EVENTS"\n' "$t" > "$rs/bin/$t"
     chmod +x "$rs/bin/$t"
 done
-printf '{"version": "0.47.4"}\n' > "$rs/proj/package.json"
-resume_steps() { # <resume step>
-    local rc=0
+mkdir -p "$rs/proj/scripts" "$rs/proj/whatsnew.d/0.47.4"
+printf '#!/bin/bash\necho "whatsnew $*" >> "$T_EVENTS"\n' > "$rs/proj/scripts/whatsnew.sh"
+git -C "$rs/proj" init -q -b main
+git -C "$rs/proj" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m "the queue tip"
+resume_steps() { # <resume step: 5|6|7|7.5|8> [package.json version, default the old 0.47.3]
+    local rc=0 skip=0 step="$1"
+    case "$1" in 7.5|8) skip=1 step=0 ;; esac
     : > "$rs/events"
-    (cd "$rs/proj" && env PATH="$rs/bin:$PATH" T_EVENTS="$rs/events" PROJECT_DIR="$rs/proj" RESUME_STEP="$1" K2_RELEASE_RESUME="$1" \
+    printf '{"version": "%s"}\n' "${2:-0.47.3}" > "$rs/proj/package.json"
+    (cd "$rs/proj" && env PATH="$rs/bin:$PATH" T_EVENTS="$rs/events" PROJECT_DIR="$rs/proj" RESUME_STEP="$step" K2_RELEASE_RESUME="$1" SKIP_BUILD="$skip" \
         bash -c 'set -euo pipefail
-            SKIP_BUILD=0 VERSION=0.47.4 TAG=v0.47.4 K2RN_APP=K5.app K2RN_DMG=K5_0.47.4_aarch64.dmg K2RN_MAC_X64=1 K2RN_DMG_X64=K5_0.47.4_x64.dmg
+            VERSION=0.47.4 TAG=v0.47.4 K2RN_APP=K5.app K2RN_DMG=K5_0.47.4_aarch64.dmg K2RN_MAC_X64=1 K2RN_DMG_X64=K5_0.47.4_x64.dmg
             K2RN_APP_TARBALL=K5.app.tar.gz K2_BUILD_RECORD=/dev/null SIGNING_IDENTITY="Developer ID Application: Test" KEYCHAIN_PROFILE=test-profile
             K2_STANDALONE_PID="" K2_STANDALONE_RC=""
             ev() { echo "$*" >> "$T_EVENTS"; }
             notary_auth_args() { printf "%s\n" --keychain-profile "$KEYCHAIN_PROFILE"; }
             k2dry_on() { return 1; }; k2dry_step() { :; }; _rt_step() { :; }; _rt_skip() { :; }; _rt_start() { :; }; _rt_end() { :; }
             k2_shadow_start() { ev shadow-start; }; k2_windows_bg_start() { ev windows-start; }; k2_intel_compute_start() { ev intel-compute-start; }
-            k2_release_apply_version_bump() { ev bump; }
+            k2_release_apply_version_bump() { ev bump; printf "{\"version\": \"%s\"}\n" "$VERSION" > package.json; K2_RELEASE_TOUCHED_BUMP=1; }
+            source "$0.bump"
             staple_with_retry() { ev "staple $1"; }
             k2_resume_record_artifact() { :; }
             k2_standalone_macos_daemon_poll() { ev "standalone-poll $*"; }
@@ -227,11 +238,48 @@ if [ "$rc" = 0 ] && grep -qx "xcrun notarytool submit target/release/bundle/dmg/
 else
     fail "resume 7 under set -u" "rc=$rc $(tail -5 "$rs/out") events: $(tr '\n' '|' < "$rs/events")"
 fi
-if [ "$(grep -v "^codesign" "$rs/events" | head -n 3 | tr '\n' '|')" = "shadow-start|windows-start|intel-compute-start|" ]; then
-    pass "a resumed run sends Linux, then Windows (reuse checked inside), then the opted-in Intel compute leg"
+if [ "$(grep -v "^codesign" "$rs/events" | head -n 6 | tr '\n' '|')" = "bump|cargo update --workspace --offline|whatsnew build 0.47.4|shadow-start|windows-start|intel-compute-start|" ]; then
+    pass "a resumed run brings back the bump, Cargo.lock and WHATS_NEW.md, then sends Linux, Windows (reuse checked inside) and the opted-in Intel leg"
 else
     fail "resume submits" "$(tr '\n' '|' < "$rs/events")"
 fi
+for r in 7.5 8; do
+    rc="$(resume_steps "$r")"
+    if [ "$rc" = 0 ] && [ "$(tr '\n' '|' < "$rs/events")" = "bump|cargo update --workspace --offline|whatsnew build 0.47.4|done|" ]; then
+        pass "K2_RELEASE_RESUME=$r: the bump, cargo update and whatsnew.sh build, once, before Step 7.5 (nothing at the old version)"
+    else
+        fail "resume $r bump" "rc=$rc $(tail -3 "$rs/out") events: $(tr '\n' '|' < "$rs/events")"
+    fi
+done
+rc="$(resume_steps 7.5 0.47.4)"
+if [ "$rc" = 0 ] && [ "$(tr '\n' '|' < "$rs/events")" = "cargo update --workspace --offline|whatsnew build 0.47.4|done|" ]; then
+    pass "K2_RELEASE_RESUME=7.5 with package.json already bumped: still Cargo.lock and WHATS_NEW.md (the old Step 8.9 skipped whatsnew then)"
+else
+    fail "resume 7.5 bumped" "rc=$rc events: $(tr '\n' '|' < "$rs/events")"
+fi
+printf '#!/bin/bash\necho "cargo $*" >> "$T_EVENTS"\necho "error: no matching package" >&2\nexit 101\n' > "$rs/bin/cargo"
+rc="$(resume_steps 7.5)"
+if [ "$rc" != 0 ] && grep -q "cargo update --workspace --offline failed on the resumed run" "$rs/out" && ! grep -qx done "$rs/events"; then
+    pass "a failed cargo update on a resume is fatal (no build at the version with a stale Cargo.lock)"
+else
+    fail "resume cargo fail" "rc=$rc $(tail -3 "$rs/out")"
+fi
+printf '#!/bin/bash\necho "cargo $*" >> "$T_EVENTS"\n' > "$rs/bin/cargo"
+git -C "$rs/proj" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m "chore(release): v0.47.4"
+rc="$(resume_steps 8)"
+if [ "$rc" = 0 ] && [ "$(tr '\n' '|' < "$rs/events")" = "done|" ]; then
+    pass "a resume on the release commit itself (after Step 8.9): nothing re-applied"
+else
+    fail "resume on release commit" "rc=$rc events: $(tr '\n' '|' < "$rs/events")"
+fi
+python3 -I - "$REL" <<'PY' && pass "release.sh: one bump for every resume, before Steps 7.5-9a; Step 8.9 no longer has its own (which skipped whatsnew)" || fail "resume bump wiring"
+import sys
+s = open(sys.argv[1]).read()
+call = s.index("    k2_release_resume_bump_once || exit 1\nfi # SKIP_BUILD")
+assert call < s.index("# ── Step 7.5: Clean-VM") < s.index("# ── Step 8.6: Publish hosted-web SPA") < s.index('git commit -m "chore(release): ${TAG}"')
+assert "Resumed run after pre-8.9 cleanup" not in s
+assert s.count("k2_release_resume_bump_once || exit 1") == 4, s.count("k2_release_resume_bump_once || exit 1")
+PY
 
 echo ""
 echo "release-resume-and-check-bundle: $pass passed, $fail failed"

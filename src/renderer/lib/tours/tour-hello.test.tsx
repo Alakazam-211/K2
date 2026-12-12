@@ -11,6 +11,8 @@ const h = vi.hoisted(() => ({
   tool: 'ready' as string,
   session: 'working' as string,
   spot: 'agents' as string,
+  /** The chat's view (Split shows the terminal). */
+  view: 'split' as string,
   log: [] as string[],
 }))
 vi.mock('./hello-agent', () => ({
@@ -21,6 +23,12 @@ vi.mock('./hello-agent', () => ({
   openAiToolStep: () => h.log.push('sign in'),
   goToAgents: () => h.log.push('agents'),
   openHelloAgent: (id: string) => h.log.push(`open ${id}`),
+  terminalShown: () => h.view === 'split',
+  chatView: () => h.view,
+  showChatView: (id: string, v: string) => {
+    h.log.push(`view ${id} ${v}`)
+    h.view = v
+  },
   readHelloLogins: async () => {},
   watchHelloLogins: () => {
     h.log.push('watch')
@@ -132,6 +140,7 @@ beforeEach(() => {
   h.tool = 'ready'
   h.session = 'working'
   h.spot = 'agents'
+  h.view = 'split'
   h.log.length = 0
   calls.length = 0
   items = []
@@ -257,11 +266,11 @@ describe('the answer', () => {
 })
 
 describe('no answer', () => {
-  it('not signed in: back on step 2 with Sign in; after signing in it asks for the message again', async () => {
+  it('not signed in: says so on step 3 with Sign in; after signing in it asks for the message again, still on step 3', async () => {
     await toWaiting()
     h.tool = 'signed_out'
     await tick(300)
-    expect(count()).toBe('2 of 3')
+    expect(count()).toBe('3 of 3')
     expect(words()).toBe('Iris can’t answer yet: its AI tool isn’t signed in. Choose Sign in, then write to it again.')
     expect(calls).not.toContain('finish')
     const signIn = button('tour-action')!
@@ -276,7 +285,7 @@ describe('no answer', () => {
     h.tool = 'ready'
     h.spot = 'agents'
     await tick(300)
-    expect(count()).toBe('2 of 3')
+    expect(count()).toBe('3 of 3')
     expect(words()).toBe(C.write)
     expect(button('tour-action')).toBeNull()
     act(() => post(true))
@@ -284,15 +293,15 @@ describe('no answer', () => {
     expect(words()).toBe(C.working('Iris'))
   })
 
-  it('anything else: says where the reason is, on step 2, and isn’t finished', async () => {
+  it('anything else: says where the reason is, still on step 3, and isn’t finished', async () => {
     await toWaiting()
     act(() => post(false, { author: { kind: 'system', login: 'k2' }, systemNotice: { kind: 'delivery', code: 'delivery.not_taken.never_read_in' } }))
     await tick(300)
-    expect(count()).toBe('2 of 3')
+    expect(count()).toBe('3 of 3')
     expect(words()).toBe('Iris couldn’t answer. The reason is in the conversation. Write to it again when that’s fixed.')
     expect(button('tour-action')).toBeNull()
     fireEvent.click(button('tour-stop')!)
-    expect(calls.at(-1)).toBe('stop 1')
+    expect(calls.at(-1)).toBe('stop 2')
     expect(windowTour('tour_hello')).toMatchObject({ finished: false })
   })
 
@@ -300,10 +309,61 @@ describe('no answer', () => {
     await toWaiting()
     h.session = 'none'
     await tick(5_000)
-    expect(count()).toBe('2 of 3')
-    expect(words()).toBe('Iris didn’t answer here. Look in the terminal to see what happened, then write to it again.')
+    expect(count()).toBe('3 of 3')
+    expect(words()).toBe('Iris didn’t answer. Look in the terminal to see why, then write to it again.')
     expect(useTourRunner.getState().also).toBe('[data-tour="session-split-terminal"]')
     expect(calls).not.toContain('finish')
+    // Written to again: working, on from step 3.
+    h.session = 'working'
+    act(() => post(true))
+    await tick(300)
+    expect(count()).toBe('3 of 3')
+    expect(words()).toBe(C.working('Iris'))
+  })
+
+  it.each([
+    ['didn’t answer', () => (h.session = 'none'), 5_000],
+    ['needs you in the terminal', () => (h.session = 'waiting'), 300],
+  ])('Thread view, %s: Split shows the terminal first, then the words; the person’s view comes back after', async (_what, happen, ms) => {
+    h.view = 'thread'
+    await toWaiting()
+    expect(h.log.filter((l) => l.startsWith('view'))).toEqual([])
+    const seen: string[] = []
+    const off = useTourRunner.subscribe((st) => {
+      if (st.copy.includes('terminal')) seen.push(`${h.view} ${document.querySelectorAll('[data-testid="tour-callout"]').length}`)
+    })
+    happen()
+    await tick(ms)
+    off()
+    expect(h.log.filter((l) => l.startsWith('view'))).toEqual(['view p1 split'])
+    expect(words()).toContain('terminal')
+    // Never those words while the terminal was hidden.
+    expect(seen.length).toBeGreaterThan(0)
+    expect(seen.every((x) => x.startsWith('split'))).toBe(true)
+    // It answers: their Thread view again.
+    h.session = 'working'
+    act(() => post(false))
+    await tick(300)
+    expect(words()).toBe(C.answered('Iris'))
+    expect(h.log.filter((l) => l.startsWith('view'))).toEqual(['view p1 split', 'view p1 thread'])
+  })
+
+  it('a view the person chose meanwhile is theirs: not set back', async () => {
+    h.view = 'thread'
+    await toWaiting()
+    h.session = 'none'
+    await tick(5_200)
+    h.view = 'terminal'
+    fireEvent.click(button('tour-stop')!)
+    expect(h.log.filter((l) => l.startsWith('view'))).toEqual(['view p1 split'])
+  })
+
+  it('in Split view already, nothing about the view changes', async () => {
+    await toWaiting()
+    h.session = 'none'
+    await tick(5_200)
+    expect(words()).toContain('terminal')
+    expect(h.log.filter((l) => l.startsWith('view'))).toEqual([])
   })
 
   it.each([
@@ -362,12 +422,12 @@ describe('left partway', () => {
     expect(words()).toBe(C.answered('Iris'))
   })
 
-  it('at the answer with no message there: back to writing', async () => {
+  it('at the answer with no message there: asks for one, still on step 3', async () => {
     box('div', 'session-split-thread')
     show()
     await begin(2)
     await tick(300)
-    expect(currentTourStep()?.id).toBe('write')
+    expect(currentTourStep()?.id).toBe('answer')
     expect(words()).toBe(C.write)
   })
 })

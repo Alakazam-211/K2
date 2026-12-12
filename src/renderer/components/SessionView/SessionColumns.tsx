@@ -187,6 +187,7 @@ export function SessionColumns({
     <SplitSessionColumns
       showSplit={showSplit}
       hidePty={hidePty}
+      threadOnly={showThreadOnly}
       left={splitLeft}
       right={splitRight}
       reveal={

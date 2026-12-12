@@ -82,7 +82,8 @@ export function openWorkspaceChat(projectId: string): Promise<boolean> {
 }
 
 /** Open `projectId`'s Chat tab in `view` (a K2 notice's "Open its
- *  terminal" asks for `terminal`), as {@link openWorkspaceThread} does. */
+ *  terminal" asks for `terminal`), as {@link openWorkspaceThread} does;
+ *  `null` keeps the view the person last chose for it. */
 export async function openWorkspaceView(projectId: string, view: SessionViewTab | null): Promise<boolean> {
   if (!projectId) return false
   if (view) requestSessionView(projectId, view)

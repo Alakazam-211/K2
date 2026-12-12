@@ -8,8 +8,12 @@
 //  2. Its Thread: moves on when the person's message is really there.
 //  3. The answer. The words follow what happens (`hello-progress.ts`): it's
 //     working, it answered, it needs the person first, it's taking longer.
-//     When no answer can come the
-//     tour says so, back on step 2, where the person writes again.
+//     When no answer can come it says why and waits, still on step 3, for
+//     the next message. Words that send the person to the terminal show
+//     only once the terminal is on screen: in Thread view the chat shows
+//     Split for that moment, and the person's own view comes back after.
+//  Steps 2 and 3 ring the Thread in whichever view the chat is in (Split
+//  or Thread view); the tour never changes the view but for that moment.
 //
 // Finished at the answer, or at Done after a minute without one; never
 // before a message was sent, and never by an error.
@@ -19,6 +23,7 @@ import { TOUR_HELLO_COPY as C } from './copy'
 import { spotNow } from './live'
 import { HELLO_PICK_UP, HELLO_START, helloLate, helloNext, helloWriteAgain, type HelloProblem, type HelloState } from './hello-progress'
 import { watchedThread } from './thread-watch'
+import type { SessionViewTab } from '@/components/SessionView/sessionViewTab'
 
 const PROBLEM: Record<HelloProblem, (name: string) => string> = { sign_in: C.signedOut, said: C.failed, silent: C.silent }
 
@@ -34,10 +39,26 @@ export function tourHello(): Tour {
   let agent: ReturnType<AgentFile['helloAgent']> = null
   let s: HelloState = HELLO_START
   let onRow = true
+  /** The view the person had, while the tour shows Split for the terminal. */
+  let theirView: SessionViewTab | null = null
 
   const name = (): string => agent?.name ?? C.someAgent
   const openAgent = (): void => {
     if (agent && !watchedThread(agent.id)) a?.openHelloAgent(agent.id)
+  }
+  /** The words send the person to the terminal. */
+  const sendsToTerminal = (): boolean => !s.answered && (s.problem === 'silent' || (s.problem === null && s.waiting === 'terminal'))
+  /** Show the terminal for those words, and give the person their view back
+   *  when the words move on (or the tour ends) and the view is still ours. */
+  const keepTerminal = (want: boolean): void => {
+    if (!a || !agent) return
+    if (want && theirView === null && !a.terminalShown()) {
+      theirView = (a.chatView() as SessionViewTab | null) ?? 'thread'
+      a.showChatView(agent.id, 'split')
+    } else if (!want && theirView !== null) {
+      if (a.chatView() === 'split') a.showChatView(agent.id, theirView)
+      theirView = null
+    }
   }
 
   const steps: TourStep[] = [
@@ -56,10 +77,8 @@ export function tourHello(): Tour {
       id: 'write',
       num: 1,
       target: 'session-split-thread',
-      copy: () => (s.problem ? PROBLEM[s.problem](name()) : C.write),
+      copy: C.write,
       advance: { until: () => s.at === 'wait' },
-      also: () => (s.problem === 'silent' ? TERMINAL : null),
-      action: () => (s.problem === 'sign_in' ? { label: C.signIn, run: () => a?.openAiToolStep(agent) } : null),
       enter: () => {
         onRow = false
         s = helloWriteAgain(s)
@@ -69,18 +88,22 @@ export function tourHello(): Tour {
       wait: HELLO_OPEN_WAIT_MS,
     },
     {
+      // What became of the message. After an error it stays here, waiting
+      // for the next message, and goes on from "working" when it's sent.
       id: 'answer',
       num: 2,
       target: 'session-split-thread',
       copy: () => {
         if (s.answered) return C.answered(name())
+        if (s.problem) return PROBLEM[s.problem](name())
+        if (s.at === 'write') return C.write
         if (s.waiting) return C.needsYou(name(), s.waiting)
         return helloLate(s, Date.now()) ? C.late(name()) : C.working(name())
       },
       advance: 'next',
-      primary: () => s.answered || (!s.waiting && helloLate(s, Date.now())),
-      also: () => (s.waiting === 'terminal' ? TERMINAL : null),
-      backWhen: () => s.at === 'write',
+      primary: () => s.answered || (s.at === 'wait' && !s.waiting && helloLate(s, Date.now())),
+      also: () => (sendsToTerminal() ? TERMINAL : null),
+      action: () => (s.problem === 'sign_in' && !s.answered ? { label: C.signIn, run: () => a?.openAiToolStep(agent) } : null),
       enter: () => {
         onRow = false
         openAgent()
@@ -106,7 +129,12 @@ export function tourHello(): Tour {
     },
     run: (from) => {
       s = from.id === 'answer' ? HELLO_PICK_UP : HELLO_START
-      return a?.watchHelloLogins() ?? (() => {})
+      theirView = null
+      const off = a?.watchHelloLogins() ?? (() => {})
+      return () => {
+        off()
+        keepTerminal(false)
+      }
     },
     look: () => {
       if (!a) return
@@ -114,8 +142,11 @@ export function tourHello(): Tour {
       if (onRow) agent = a.ringedAgent() ?? agent
       if (!agent || onRow) return
       s = helloNext(s, { now: Date.now(), thread: watchedThread(agent.id), tool: a.helloTool(agent), session: a.helloSession(agent.id) })
+      keepTerminal(sendsToTerminal())
     },
-    away: () => spotNow() === 'settings',
+    // In Settings (Sign in), and while the terminal those words point to
+    // isn't on screen yet: nothing drawn.
+    away: () => spotNow() === 'settings' || (sendsToTerminal() && a !== null && !a.terminalShown()),
     done: () => s.answered,
     stayWhenDone: true,
     doneCounts: () => s.at === 'wait' && s.sent !== null,

@@ -21,6 +21,8 @@ import {
 } from '@/stores/llm-accounts'
 import { requestLlmSignIn } from '@/stores/llm-sign-in-request'
 import { usePageViewStore } from '@/stores/page-view'
+import { requestSessionView } from '@/stores/session-view-request'
+import type { SessionViewTab } from '@/components/SessionView/sessionViewTab'
 import { usePresetsStore } from '@/stores/presets'
 import { useProjectsStore } from '@/stores/projects'
 import { useSettingsStore } from '@/stores/settings'
@@ -134,9 +136,22 @@ export function goToAgents(): void {
   if (usePageViewStore.getState().page !== 'agents') usePageViewStore.getState().setPage('agents')
 }
 
-/** Open the agent with its terminal and its Thread side by side. */
+/** Open the agent's chat in the view the person last chose for it. */
 export function openHelloAgent(agentId: string): void {
-  void openWorkspaceView(agentId, 'split')
+  void openWorkspaceView(agentId, null)
+}
+
+/** The agent's terminal is on screen beside its Thread. */
+export function terminalShown(): boolean {
+  return pickTourTarget('session-split-terminal').kind === 'found'
+}
+
+/** The view its chat shows now (its view menu's own), or null. */
+export { pinnedChatView as chatView } from './live'
+
+/** Show its chat in `view`; the view is remembered for it as usual. */
+export function showChatView(agentId: string, view: SessionViewTab): void {
+  requestSessionView(agentId, view)
 }
 
 /** The logins, once. */

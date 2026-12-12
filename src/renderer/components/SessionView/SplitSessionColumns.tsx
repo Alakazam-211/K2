@@ -39,6 +39,7 @@ export function SplitSessionColumns({
   single,
   reveal,
   panel,
+  threadOnly = false,
 }: {
   showSplit: boolean
   hidePty: boolean
@@ -52,6 +53,8 @@ export function SplitSessionColumns({
   reveal?: TerminalReveal | null
   /** Thread view's open panel, shown when `reveal.kind` is one. */
   panel?: ReactNode
+  /** The one view shown is the Thread (Thread view). */
+  threadOnly?: boolean
 }): React.JSX.Element {
   const containerRef = useRef<HTMLDivElement>(null)
   // The workspace tour rings the pinned Chat's split columns: the terminal
@@ -132,6 +135,8 @@ export function SplitSessionColumns({
     <div
       ref={containerRef}
       data-testid="session-split-columns"
+      // Thread view without a slot box of its own: the whole of it is the Thread.
+      data-tour={tourAnchors && threadOnly && !showSplit && !reveal ? 'session-split-thread' : undefined}
       data-reveal-placement={revealShown ? revealLayout.placement : undefined}
       data-reveal-drawer={revealShown ? drawerKind : undefined}
       style={{
@@ -210,6 +215,7 @@ export function SplitSessionColumns({
         <div
           ref={singleRef}
           data-testid="session-single-slot"
+          data-tour={tourAnchors && threadOnly && reveal ? 'session-split-thread' : undefined}
           style={
             reveal
               ? { position: 'relative', display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0 }

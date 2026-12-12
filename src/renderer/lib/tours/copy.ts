@@ -77,7 +77,7 @@ export const TOUR_HELLO_COPY = {
   signIn: 'Sign in',
   /** Something went wrong and the conversation says nothing about it. */
   silent: (name: string): string =>
-    `${name} didn’t answer here. Look in the terminal to see what happened, then write to it again.`,
+    `${name} didn’t answer. Look in the terminal to see why, then write to it again.`,
   /** Something went wrong and a notice in the conversation says what. */
   failed: (name: string): string =>
     `${name} couldn’t answer. The reason is in the conversation. Write to it again when that’s fixed.`,

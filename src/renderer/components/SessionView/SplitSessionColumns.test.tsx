@@ -14,11 +14,15 @@ function Frame({
   left,
   right,
   hidePty = false,
+  threadOnly,
+  reveal,
 }: {
   showSplit: boolean
   left: SplitPaneView
   right: SplitPaneView
   hidePty?: boolean
+  threadOnly?: boolean
+  reveal?: { open: boolean; shown: boolean }
 }) {
   return (
     <SplitSessionColumns
@@ -30,6 +34,8 @@ function Frame({
       sharedTerminal={<div data-testid="shared">shared</div>}
       renderView={(view) => <div data-testid={`view-${view}`}>{view}</div>}
       single={<div data-testid="single">single</div>}
+      threadOnly={threadOnly}
+      reveal={reveal ? { ...reveal, motionKey: null, onClosed: () => {} } : undefined}
     />
   )
 }
@@ -141,7 +147,33 @@ describe('the workspace tour’s anchors', () => {
     expect(tour('session-split-thread')).toEqual([screen.getByTestId('session-split-left')])
   })
 
-  it('outside the pinned Chat (a sidecar, a tile), or not split: none', () => {
+  it('Thread view: the Thread is rung there too (its slot, or the whole when it has none); the hidden terminal is not', () => {
+    render(
+      <TourAnchorScope.Provider value="p-lead">
+        <Frame showSplit={false} hidePty threadOnly left="terminal" right="thread" reveal={{ open: false, shown: false }} />
+      </TourAnchorScope.Provider>,
+    )
+    expect(tour('session-split-thread')).toEqual([screen.getByTestId('session-single-slot')])
+    expect(tour('session-split-terminal')).toHaveLength(0)
+    cleanup()
+    render(
+      <TourAnchorScope.Provider value="p-lead">
+        <Frame showSplit={false} hidePty threadOnly left="terminal" right="thread" />
+      </TourAnchorScope.Provider>,
+    )
+    expect(tour('session-split-thread')).toEqual([screen.getByTestId('session-split-columns')])
+  })
+
+  it('not split: none', () => {
+    render(
+      <TourAnchorScope.Provider value="p-lead">
+        <Frame showSplit={false} left="terminal" right="thread" />
+      </TourAnchorScope.Provider>,
+    )
+    expect(document.querySelectorAll('[data-tour]')).toHaveLength(0)
+  })
+
+  it('outside the pinned Chat (a sidecar, a tile): none', () => {
     render(<Frame showSplit left="terminal" right="thread" />)
     expect(document.querySelectorAll('[data-tour]')).toHaveLength(0)
     cleanup()

@@ -130,13 +130,13 @@ describe('its session', () => {
 })
 
 describe('getting there', () => {
-  it('closes Settings and opens Agents; opens the agent beside its Thread', () => {
+  it('closes Settings and opens Agents; opens the agent in the view the person last chose', () => {
     usePageViewStore.setState({ page: 'home' } as never)
     useSettingsStore.setState({ settingsOpen: true } as never)
     goToAgents()
     expect(usePageViewStore.getState().page).toBe('agents')
     expect(useSettingsStore.getState().settingsOpen).toBe(false)
     openHelloAgent('p1')
-    expect(h.opened).toEqual([['p1', 'split']])
+    expect(h.opened).toEqual([['p1', null]])
   })
 })

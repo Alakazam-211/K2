@@ -16333,7 +16333,7 @@ _study_page_chat_voice() {
 k2 study chat-voice — Voice rooms and channels in your App: the setup
 
 Chat and voice is this box's chat and voice core (core id sew),
-powered by Sew; this K2 pins Sew 0.11.7. Your App gets ONE Space, bound to
+powered by Sew; this K2 pins Sew 0.11.9. Your App gets ONE Space, bound to
 it. There your server keeps static rooms (say, two voice meeting rooms)
 and makes a text and a voice channel per project; calls are end-to-end
 encrypted. Hearth (Sew's own client) is optional: nothing here needs it;
@@ -16572,7 +16572,7 @@ LIMITS (Sew 0.5.0). 5,000 channels per Space, archived included (about
 default channels · 100 members per create or add · names 1–100 characters
 · no delete, no public↔private, no type change. K2 sets no App quotas.
 K2's door: request heads over 64 KiB → 431; 120 writes a minute per
-visitor per App (the Owner: k2 firewall guard). Sew 0.11.7, this K2's
+visitor per App (the Owner: k2 firewall guard). Sew 0.11.9, this K2's
 pin, has the quota limits Sew added in 0.5.1 (call limits on moves and
 DM calls, upload and message-rate quotas) and its unbound-Space checks.
 
@@ -101025,6 +101025,8 @@ Server:
                                             (after an upgrade that changed how Sew stores chat, the plain
                                              rollback refuses. This one goes back anyway: chat written since the
                                              upgrade is lost from the live chat and stays only in a backup.
+                                             Sew's own name for it is --accept-data-loss-since=<backup>; here
+                                             you name no backup: K2 finds the right one.
                                              Run it as the owner, in a terminal outside K2; it shows what will
                                              happen and asks you to confirm (Touch ID or your password).
                                              K2 backs up the current chat, rolls back to the backup taken just
@@ -101047,7 +101049,9 @@ Server:
                                              Sew needs this rollback too; K2 0.46.16: Sew 0.10.6's 1000601
                                              too, so going back from 0.10.6 needs it as well; K2 0.46.17:
                                              Sew 0.11.0's two migrations too, so going back from 0.11.7 to
-                                             0.10.6 or older needs it as well; 0.11.3, 0.11.4, 0.11.5 and 0.11.7 add none)
+                                             0.10.6 or older needs it as well (0.11.3, 0.11.4, 0.11.5 and 0.11.7 add
+                                             none); K2 0.47.5: Sew 0.11.9's 1100801 too, so going back from 0.11.9
+                                             to 0.11.7 or older needs it as well)
   k2 hostchat upgrade [--tarball FILE] [--media-tarball FILE] [--dry-run] [--no-wait] [--json]
                                             (no flags: downloads the pin, as enable does; --tarball and
                                              --media-tarball (the sew-media release, used when voice is on)
@@ -101056,18 +101060,18 @@ Server:
                                              The order: Sew itself, then (voice on) its voice engine, then
                                              (only where the recorder is installed) the recorder and
                                              transcriber, when no call is being recorded.
-                                             To Sew 0.11.7 (K2 0.46.19): no new config (Sew 0.11.0's optional
+                                             To Sew 0.11.9 (K2 0.47.5): no new config (Sew 0.11.0's optional
                                              [voice.notify] settings keep Sew's defaults); Sew and its voice
-                                             engine upgrade together. Sew's new systemd units are written just
-                                             before Sew restarts (no second restart); where the recorder is
-                                             installed, Sew's new speech model file (the same weights) goes in
-                                             first, when no call is being recorded. 0.11.7 adds no migration, so from 0.11.5,
-                                             0.11.4, 0.11.3 or 0.11.1 the way back is the plain rollback. From 0.10.6 or older Sew runs
-                                             0.11.0's two migrations when it starts, so the way back there is
-                                             k2 hostchat rollback --accept-data-loss, never the plain one (from
-                                             0.9.x it also crosses 0.10.0's 1000101). A box on Sew 0.8.2, 0.8.3,
-                                             0.9.0, 0.9.2, 0.9.3, 0.10.0, 0.10.2, 0.10.3, 0.10.4, 0.10.5, 0.10.6,
-                                             0.11.1, 0.11.3, 0.11.4 or 0.11.5 upgrades like any release)
+                                             engine upgrade together. From 0.11.5 or older, Sew's new systemd units
+                                             are written just before Sew restarts (no second restart) and, where the
+                                             recorder is installed, Sew's new speech model file (the same weights)
+                                             goes in first, when no call is being recorded; 0.11.9 has 0.11.7's units
+                                             and model. Sew runs one migration (1100801) when it starts, so from any
+                                             older Sew the way back is k2 hostchat rollback --accept-data-loss, never
+                                             the plain one (from 0.10.6 or older it also crosses 0.11.0's two, from
+                                             0.9.x also 0.10.0's 1000101). A box on Sew 0.8.2, 0.8.3, 0.9.0, 0.9.2,
+                                             0.9.3, 0.10.0, 0.10.2, 0.10.3, 0.10.4, 0.10.5, 0.10.6, 0.11.1, 0.11.3,
+                                             0.11.4, 0.11.5 or 0.11.7 upgrades like any release)
   k2 hostchat upgrade --accept-binary SHA256 [--tarball FILE] [...]
                                             (the owner, from a terminal outside K2, with a confirm: upgrade
                                              FROM a /usr/local/bin/sew K2 doesn't know, only if its sha256 is
@@ -118693,7 +118697,7 @@ EVERY LIBRARY: request, global, licence, size
   tone@15               Tone             MIT                  337 KB
   leaflet@1             L                BSD-2-Clause         172 KB
   marked@18             marked           MIT                   46 KB
-  dompurify@3           DOMPurify        Apache-2.0            29 KB
+  dompurify@3           DOMPurify        Apache-2.0            30 KB
   highlight.js@11       hljs             BSD-3-Clause         129 KB
   katex@0.18            katex            MIT                  631 KB
   preact@10             preact           MIT AND Apache-2.0    17 KB

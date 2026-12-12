@@ -297,12 +297,13 @@ env -u K2SA_HELPER -u K2_SIGN_APPROVE_CMD bash -c 'source "$1"; source "$2"; shi
 # - fast local preflights and remote compute gate submission run BEFORE the approval
 #   (inside SKIP_BUILD block 0, so resumed runs skip them);
 # - waiting on Step 0.5 / 0.6 gates, the Step 1 bump, Step 1.5 whatsnew build, Step 1.6c
-#   and every build/sign/notarize/publish step run strictly AFTER the approval, and gates
-#   still fail BEFORE Step 1 so nothing failing is ever bumped, built, tagged or signed;
+#   and every build/sign/notarize/publish step run strictly AFTER the approval (a resumed
+#   run's bump too, by every way it can be called), and the gates are in before anything
+#   goes to Apple, gets an update or Windows signature, is tagged or published;
 # - the approval sits outside both SKIP_BUILD blocks (K2_RELEASE_RESUME reaches it before
 #   and after Step 8.9's release commit) and its failure exits 1.
 python3 -I - "$REPO/scripts/release.sh" <<'PY' && pass "release.sh: exceptions + fast preflights + remote submit before approval; gate wait/0.6/bump/build/sign/publish after; outside SKIP_BUILD; exits 1 on failure" || fail "release.sh order"
-import re, sys
+import glob, os, re, sys
 s = open(sys.argv[1]).read()
 def at(needle):
     assert s.count(needle) == 1, (needle, s.count(needle))
@@ -333,26 +334,101 @@ for b in before:
 assert s.index('else K2_PRIVATE_NAMES_REQUIRED=1 bash scripts/private-docs-gate.sh') < approve
 # Read-only WHATS_NEW check comes before approval; mutating whatsnew.sh build comes after.
 assert s.index('bash scripts/whatsnew.sh check "${VERSION}"') < approve
-wn_builds = [m.start() for m in re.finditer(r'bash scripts/whatsnew\.sh build "\$\{VERSION\}"', s)]
-assert wn_builds and all(pos > approve for pos in wn_builds), wn_builds
+# One copy sits in k2_release_resume_bump_once, defined above the approval for resumed runs:
+# what counts there is when it runs, so every way to it is followed to the top level.
+RESUME_BUMP = 'k2_release_resume_bump_once'
+APPROVE = 'k2sa_open_session "$VERSION" "$K2_SIGN_BASE" "${K2_SIGN_ASSETS[@]}" || exit 1'
+WN_BUILD = r'bash scripts/whatsnew\.sh build "\$\{VERSION\}"'
+def shell_lines(src):
+    """[(offset, the function it's in or None, text)], comment lines left out."""
+    out, fn, pos = [], None, 0
+    for line in src.splitlines(True):
+        m = re.match(r'([A-Za-z_][A-Za-z0-9_]*)\(\)\s*\{', line)
+        if m:
+            fn = m.group(1)
+            out.append((pos, fn, line[m.end():]))
+            if line.rstrip().endswith('}'):  # a one-line function
+                fn = None
+        elif fn and re.match(r'\}', line):
+            fn = None
+        elif not line.lstrip().startswith('#'):
+            out.append((pos, fn, line))
+        pos += len(line)
+    return out
+def ways_to(name, rel, libs):
+    """Every top-level line of release.sh that can end in a call of <name>: a call, a trap,
+    or a call of a function that gets there. A library's top level counts as offset 0: it
+    runs when release.sh sources it."""
+    code = [(pos, fn, t) for pos, fn, t in shell_lines(rel)]
+    code += [(0, fn, t) for lib in libs for _, fn, t in shell_lines(lib)]
+    seen, todo, found = set(), [name], []
+    while todo:
+        f = todo.pop()
+        if f in seen:
+            continue
+        seen.add(f)
+        for pos, fn, t in code:
+            if fn != f and re.search(r'(?<![A-Za-z0-9_./-])%s(?![A-Za-z0-9_./-])' % re.escape(f), t):
+                if fn is None:
+                    found.append((pos, t.strip()))
+                else:
+                    todo.append(fn)
+    return found
+def resume_bump_faults(rel, libs):
+    ok = rel.index(APPROVE)
+    ways = ways_to(RESUME_BUMP, rel, libs)
+    bad = [w for w in ways if w[0] <= ok]
+    return bad if ways else ["nothing calls " + RESUME_BUMP]
+libs = [open(p).read() for p in sorted(glob.glob(os.path.join(os.path.dirname(sys.argv[1]), 'lib', '*.sh')))]
+assert len(libs) > 20, len(libs)
+assert not resume_bump_faults(s, libs), ("the resumed run's bump can run before the approval", resume_bump_faults(s, libs))
+# The check itself catches a call placed too early, whichever way it gets there.
+def planted(text, lib=None):
+    return resume_bump_faults(s.replace('if ! k2rg_submit_all; then', text + '\nif ! k2rg_submit_all; then', 1), libs + ([lib] if lib else []))
+assert planted('k2_release_resume_bump_once || exit 1'), "a direct call before the approval was missed"
+assert planted('k2_shadow_collect'), "a call through two functions was missed"
+assert planted("trap 'k2_release_resume_bump_once' TERM"), "a trap set before the approval was missed"
+assert planted('k2x_early', 'k2x_early() {\n    k2_release_resume_bump_once\n}\n'), "a call through a library was missed"
+assert planted('', 'k2_release_resume_bump_once\n'), "a library that calls it when sourced was missed"
+assert not planted('# k2_release_resume_bump_once'), "a comment was taken for a call"
+# Any other whatsnew.sh build comes after the approval, by its place in the file.
+wn_builds = [(m.start(), next((fn for pos, fn, t in shell_lines(s) if pos <= m.start() < pos + len(t)), None)) for m in re.finditer(WN_BUILD, s)]
+assert [fn for _, fn in wn_builds].count(RESUME_BUMP) == 1, wn_builds
+direct = [pos for pos, fn in wn_builds if fn != RESUME_BUMP]
+assert direct and all(pos > approve for pos in direct), wn_builds
 # The Windows decision (the approval's asset list names it): its first copy.
 assert s.index('export K2_SKIP_WINDOWS_NSIS="${K2_SKIP_WINDOWS_NSIS:-0}"') < approve
 # Blocking gate waits, local fallback, Linux gate, version bump and WHATS_NEW build come AFTER approval.
-wait_all = at('k2rg_wait_all || K2_GATES_RC=$?')
+wait_start = at('    k2_gates_bg_start || exit 1')
+collect = at('if [ "$K2_GATES_WHERE" = compute ]; then\n    k2_gates_bg_collect\nelse')
 linux_gate = at('"$PROJECT_DIR/scripts/linux-build-gate.sh"')
 bump = at('echo "Step 1: Bumping version to ${VERSION}..."')
 after_approve = [
     'if [ "$K2_GATES_WHERE" = local ]; then\n    k2rg_local_all',
     'k2rg_local cargo-macos',
-    'k2rg_wait_all || K2_GATES_RC=$?',
+    '    k2_gates_bg_start || exit 1',
     '"$PROJECT_DIR/scripts/linux-build-gate.sh"',
     'echo "Step 1: Bumping version to ${VERSION}..."',
     'echo "  Found \'## ${VERSION}\' entry. OK to proceed."',
 ]
 for a in after_approve:
     assert at(a) > approve, ("must come after the approval", a)
-# Never sign code that didn't pass: Step 0.5 wait and Step 0.6 still precede Step 1 and any build.
-assert wait_all < linux_gate < bump, ("gates must finish before Step 1 bump", wait_all, linux_gate, bump)
+# Never send or sign code that didn't pass. The local gates and Step 0.6 still precede Step 1
+# and any build; the gate jobs on K2 Compute run on beside Steps 1-3 (0.47.5) and Step 3.9
+# collects them before anything leaves our machines: Apple's notary, the update signatures,
+# the push, the release. A Developer ID signature (Step 3) is local and stays in target/.
+assert wait_start < linux_gate < bump < collect, ("the gates' order", wait_start, linux_gate, bump, collect)
+outside = [(pos, t.strip()) for pos, fn, t in shell_lines(s) if fn is None and re.match(
+    r'\s*(?:if ! )?(?:xcrun notarytool submit|[A-Z_]+="\$\(k2_notary_submit_nowait |k2u_sign |git push |gh release (?:create|upload|edit))', t)]
+for what in ('xcrun notarytool submit', 'k2_notary_submit_nowait', 'k2u_sign ', 'git push ', 'gh release create'):
+    assert any(what in t for _, t in outside), ("no such step found", what)
+assert min(outside)[0] > collect, ("before Step 3.9 has collected the gates", min(outside))
+# The Windows build starts before that, so it may sign nothing yet: the hold is set when the
+# wait starts, which is before the build does, and only a full pass lifts it.
+hold = at('    export K2_WIN_SIGN_HOLD="$K2RG_STATE/windows-sign.hold"')
+assert [fn for pos, fn, t in shell_lines(s) if pos == hold] == ['k2_gates_bg_start'], "the Windows hold isn't set by k2_gates_bg_start"
+win_starts = [pos for pos, fn, t in shell_lines(s) if fn is None and t.strip() == 'k2_windows_bg_start']
+assert win_starts and min(win_starts) > wait_start, ("the Windows build starts before the hold is set", win_starts, wait_start)
 # Top-level lines (column 0, so not a comment or a function body): the first
 # of each comes after the approval and after the Step 1 bump.
 for pat in (r'^k2_shadow_start$', r'^k2_build_mac_binaries ', r'^codesign --force', r'^k2u_sign ',
@@ -360,14 +436,14 @@ for pat in (r'^k2_shadow_start$', r'^k2_build_mac_binaries ', r'^codesign --forc
     m = re.search(pat, s, re.M)
     assert m and m.start() > bump > approve, ("must come after bump and approval", pat)
 # Outside every `if [ "$SKIP_BUILD" = 0 ]` block: resumed runs open or reuse the session,
-# while SKIP_BUILD=1 skips BOTH k2rg_submit_all (block 0) and k2rg_wait_all/builds (block 1).
+# while SKIP_BUILD=1 skips BOTH k2rg_submit_all (block 0) and the gates' wait/builds (block 1).
 opens = [m.start() for m in re.finditer(r'^if \[ "\$SKIP_BUILD" = 0 \]; then$', s, re.M)]
 closes = [m.start() for m in re.finditer(r'^fi # SKIP_BUILD\b', s, re.M)]
 assert len(opens) == len(closes) == 2, (opens, closes)
 submit = at('if ! k2rg_submit_all; then')
-assert opens[0] < submit < closes[0] < approve < opens[1] < wait_all < closes[1], (opens, closes, submit, approve, wait_all)
+assert opens[0] < submit < closes[0] < approve < opens[1] < wait_start < collect < closes[1], (opens, closes, submit, approve, wait_start, collect)
 # Steward check #3: K2_SIGN_BASE resolves HEAD (pre-Step 8.9) or HEAD^ (post-Step 8.9 release commit).
-assert at('K2_SIGN_BASE="$(git rev-parse HEAD)"') < at('if [ "$(git log -1 --format=%s HEAD)" = "chore(release): ${TAG}" ]; then') < approve
+assert at('K2_SIGN_BASE="$(git rev-parse HEAD)"') < at('    if [ "$(git log -1 --format=%s HEAD)" = "chore(release): ${TAG}" ]; then\n        K2_SIGN_BASE="$(git rev-parse HEAD^)"') < approve
 assert re.search(r'for _k2_seam in [^;]*K2SIGN_TEST_ROOT[^;]*K2_SIGN_APPROVE_CMD K2SA_HELPER K2SA_OPEN K2SA_NOTIFY[^;]*; do', s)
 assert 'Step 0.46' not in s, "a stale Step 0.46 label"
 PY

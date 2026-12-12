@@ -102,7 +102,8 @@
       [data-settings-card], [data-settings-card] > :first-child, [data-settings-card] > :last-child, [data-settings-card] .k2-row-band,
       [data-drawer-side], [data-tab-group-index], [data-pane-group-id], [data-toast-host],
       [data-home-chat-tile], [data-home-chat-pane],
-      .mosaic-window, .mosaic-preview, .k2-tile-clip, .k2-tile-foot, .markdown-content pre
+      .mosaic-window, .mosaic-preview, .k2-tile-clip, .k2-tile-foot, .markdown-content pre,
+      [data-ticket-thread-pane], [data-ticket-thread-pane] :is([class^="thread-footer-blur-"], .thread-footer-tint)
     ):where(:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *)) {
     corner-shape: var(--corner-shape-box);
   }

@@ -424,6 +424,20 @@ describe('frost inner layers follow the corner', () => {
   ]
   const outer = rulesOf(overrides)
 
+  it("guard: the ticket pane's foot takes its tile's inner corners, and nothing round its frosted bands clips", () => {
+    const css = strip(read('src/renderer/globals.css'))
+    const rules = rulesOf(css).filter((r) => r.selector.includes('html[data-style="glass"] [data-ticket-thread-pane]'))
+    const foot = rules.find((r) => r.body.includes('border-radius'))!
+    expect(norm(foot.body)).toBe('border-radius: 0 0 calc(var(--radius-box) - var(--tile-edge-width)) calc(var(--radius-box) - var(--tile-edge-width));')
+    for (const n of ['[class^="thread-footer-blur-"]', '.thread-footer-tint']) expect(foot.selector).toContain(n)
+    // One ground, the pane's own: a square one over it would cover the rim again.
+    expect(rules.some((r) => /background: var\(--color-bg\)/.test(r.body))).toBe(true)
+    expect(rules.find((r) => /background: none/.test(r.body))?.selector).toMatch(/\[data-testid="thread-overlay-pane"\], \[data-thread-foot-in-flow\]/)
+    for (const r of rules) expect([r.selector, /overflow|clip-path|mask/.test(r.body)]).toEqual([r.selector, false])
+    expect(read('src/renderer/components/Feedback/TicketThreadPane.tsx')).not.toMatch(/data-ticket-thread-pane=""[^>]*overflow/)
+    expect(rulesOf(squircleCss).find((r) => r.selector.includes('[data-ticket-thread-pane]'))?.body).toMatch(/corner-shape: var\(--corner-shape-box\)/)
+  })
+
   it('guard: a geometry-box clip inside @supports, the rounded inset outside it', () => {
     for (const s of FROST) {
       const fallback = outer.filter((r) => r.selector === `[data-style="glass"] ${s}`).map((r) => r.body).join('')

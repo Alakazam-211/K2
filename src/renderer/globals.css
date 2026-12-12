@@ -3126,6 +3126,17 @@ html:not([data-style="glass"]) [data-ticket-thread-pane],
    8px). Without them the box floats over the list as in an agent chat, with
    the bar's own fade. */
 [data-ticket-thread-pane] [data-thread-foot-in-flow] { background: var(--color-bg); }
+/* Glass: the pane is the foot of its tile, so its two bottom corners follow
+   the tile's inner curve; square, they covered the rim there. It paints the
+   ground once, rounded, in place of the thread's and the foot's own square
+   ones, and the bar's bands take the same corners. Never a clip round them: a
+   frosted band inside a rounded clip loses its fade and ends in a hard line. */
+html[data-style="glass"] [data-ticket-thread-pane]:not([data-zen-root] *),
+html[data-style="glass"] [data-ticket-thread-pane]:not([data-zen-root] *) :is([class^="thread-footer-blur-"], .thread-footer-tint) {
+  border-radius: 0 0 calc(var(--radius-box) - var(--tile-edge-width)) calc(var(--radius-box) - var(--tile-edge-width));
+}
+html[data-style="glass"] [data-ticket-thread-pane]:not([data-zen-root] *) { background: var(--color-bg); }
+html[data-style="glass"] [data-ticket-thread-pane]:not([data-zen-root] *) :is([data-testid="thread-overlay-pane"], [data-thread-foot-in-flow]) { background: none; }
 html:not([data-style="glass"]) [data-ticket-thread-pane] [data-thread-foot-in-flow],
 [data-zen-root] [data-ticket-thread-pane] [data-thread-foot-in-flow] { border-top: 1px solid var(--color-border); }
 [data-ticket-thread-pane][data-ticket-foot-in-flow] [data-testid="thread-overlay-list-frame"]::after {

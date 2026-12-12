@@ -179,8 +179,8 @@ function TicketThreadBody({
 
   return (
     // Not the tile's foot clip (a clip-path): under one, the Thread's frosted
-    // bands lose their fade and end in a hard line. globals.css rounds the
-    // pane's foot with a plain overflow clip instead.
+    // bands lose their fade and end in a hard line. globals.css rounds what
+    // the pane paints at its foot instead, and clips nothing.
     <div
       className="relative flex-1 min-h-0 flex flex-col"
       data-testid="ticket-thread-pane"

@@ -296,6 +296,35 @@ describe('no answer', () => {
     expect(windowTour('tour_hello')).toMatchObject({ finished: false })
   })
 
+  it('it stopped without a word here: says to look in the terminal', async () => {
+    await toWaiting()
+    h.session = 'none'
+    await tick(5_000)
+    expect(count()).toBe('2 of 3')
+    expect(words()).toBe('Iris didn’t answer here. Look in the terminal to see what happened, then write to it again.')
+    expect(calls).not.toContain('finish')
+  })
+
+  it.each([
+    ['terminal', null],
+    ['conversation', { kind: 'choice', choice: { status: 'pending' } }],
+  ])('it waits for the person, its question in the %s: says so, with no Done, until it answers', async (where, card) => {
+    await toWaiting()
+    if (card) act(() => post(false, card))
+    else h.session = 'waiting'
+    await tick(300)
+    expect(words()).toBe(`Iris needs an answer from you first. Its question is in the ${where}.`)
+    await tick(61_000)
+    expect(count()).toBe('3 of 3')
+    expect(words()).toBe(C.needsYou('Iris', where as 'terminal'))
+    expect(button('tour-next')).toBeNull()
+    expect(calls).not.toContain('finish')
+    act(() => post(false))
+    await tick()
+    expect(words()).toBe(C.answered('Iris'))
+    expect(button('tour-next')!.textContent).toBe('Done')
+  })
+
   it('an error that comes after the minute takes Done away; an answer after it wins', async () => {
     await toWaiting()
     await tick(61_000)

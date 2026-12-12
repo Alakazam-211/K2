@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, afterEach, beforeEach, vi } from 'vitest'
 import { screen, fireEvent, cleanup, act } from '@testing-library/react'
-import { createElement, useState, type ReactNode } from 'react'
+import { createElement, useState, type JSX, type ReactNode } from 'react'
 import { TabVisibilityContext } from '@/contexts/TabVisibilityContext'
 import {
   choiceLetter,
@@ -15,6 +15,10 @@ import { primaryScope as overlayPrimaryScope } from '@/kessel/server-scope'
 import { resetThreadViewersForTests, setThreadViewerForTests, type ThreadViewer } from '@/lib/thread-viewer'
 import { zenEmptyThreadText } from '@/components/Thread/ThreadZenKit'
 import { SUPERSEDE_HOLD_MS } from '@/components/Zen/widgets/ZenActivityDrawer'
+import { TourAnchorScope } from '@/lib/tours/anchor-scope'
+import { TOURS_SWITCH_KEY } from '@/lib/tours/switch'
+import { watchedThread } from '@/lib/tours/thread-watch'
+import { setLocalFlag } from '@/lib/editor/local-flag'
 import { clearCallTileRest, setCallTileRest } from '@/stores/call-tile-place'
 
 // Home M4: room components read their scope from their room.
@@ -64,6 +68,30 @@ describe('Thread overlay pane', () => {
     threadHook.loadingOlder = false
     threadHook.loadOlder = async () => {}
     threadHook.loaded = true
+  })
+
+  it('hands the pinned Chat’s list to a guided tour, only while tours are on and it is on screen', () => {
+    const post = (seq: number, mine: boolean): OverlayThreadItem => ({ collection: 'thread', seq, id: `m${seq}`, doc: { id: `m${seq}`, kind: 'text', from: '', body: 'x', mine } })
+    threadHook.items = [post(1, true), post(2, false)]
+    const pane = (agent: string | null): JSX.Element => (
+      <TourAnchorScope.Provider value={agent}>
+        <ThreadOverlayPane addr="sales" conversationId="c" />
+      </TourAnchorScope.Provider>
+    )
+    renderInRoom(overlayRoom, pane('p1'))
+    expect(watchedThread('p1')).toBeNull()
+    act(() => setLocalFlag(TOURS_SWITCH_KEY, true))
+    const seen = watchedThread('p1')!
+    expect(seen.items).toBe(threadHook.items)
+    expect(seen.read).toBe(true)
+    expect(seen.items.map(seen.mine)).toEqual([true, false])
+    expect(watchedThread('p2')).toBeNull()
+    cleanup()
+    expect(watchedThread('p1')).toBeNull()
+    // A sidecar's or a tile's Thread: never.
+    renderInRoom(overlayRoom, pane(null))
+    expect(watchedThread('p1')).toBeNull()
+    act(() => setLocalFlag(TOURS_SWITCH_KEY, false))
   })
 
   it('has no compose box — Message-the-agent stays on the terminal bar', () => {

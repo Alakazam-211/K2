@@ -86,6 +86,7 @@ describe('the answer', () => {
       notice(3, 'info', 'job.added'),
       agent(3, { kind: 'changes' }),
       agent(3, { kind: 'choice', via: 'permission' }),
+      agent(3, { kind: 'choice', choice: { status: 'answered' } as never }),
       agent(3, { deleted: true }),
       me(3),
     ])
@@ -114,9 +115,9 @@ describe('why no answer is coming', () => {
     ['the tool stopped at start', notice(3, 'info', 'agent.stopped_at_start')],
     ['the plan is used up, no other login', notice(3, 'action', 'llm.out_of_usage.no_login')],
     ['the plan is used up, a person must switch', notice(3, 'action', 'llm.out_of_usage.switch_available')],
-  ])('a notice in the Thread: %s', (_what, n) => {
+  ])('a notice in the Thread says why: %s', (_what, n) => {
     for (const now of [T0 + 100, T0 + HELLO_LATE_MS * 2])
-      expect(run(sent(), look([...OLD, me(2), n], { now }))).toMatchObject({ at: 'write', problem: 'other' })
+      expect(run(sent(), look([...OLD, me(2), n], { now }))).toMatchObject({ at: 'write', problem: 'said' })
   })
 
   it('a notice from before the message, or one that says it goes on, is no problem', () => {
@@ -126,14 +127,14 @@ describe('why no answer is coming', () => {
   })
 
   it.each(['failed', 'session_gone', 'delivery_failed'])('the turn on the message ended: %s', (reason) => {
-    expect(run(sent(), look([...OLD, me(2)], { turn: ended(reason) }))).toMatchObject({ at: 'write', problem: 'other' })
+    expect(run(sent(), look([...OLD, me(2)], { turn: ended(reason) }))).toMatchObject({ at: 'write', problem: 'silent' })
   })
 
   it.each(['done', 'interrupted', 'stale'])('the turn ended %s and no answer came with it', (reason) => {
     const at = (ms: number, over = {}): HelloLook => look([...OLD, me(2)], { now: T0 + ms, turn: ended(reason), session: 'quiet', ...over })
     const s = run(sent(), at(1000), at(1000 + HELLO_QUIET_MS - 1))
     expect(s.problem).toBeNull()
-    expect(run(s, at(1000 + HELLO_QUIET_MS))).toMatchObject({ at: 'write', problem: 'other' })
+    expect(run(s, at(1000 + HELLO_QUIET_MS))).toMatchObject({ at: 'write', problem: 'silent' })
     // Still at work (a new turn of its own): not over.
     expect(run(s, at(1000 + HELLO_QUIET_MS, { session: 'working' }))).toMatchObject({ at: 'wait', problem: null })
   })
@@ -148,11 +149,11 @@ describe('why no answer is coming', () => {
     const at = (ms: number, session: HelloLook['session']): HelloLook => look([...OLD, me(2)], { now: T0 + ms, session })
     const gone = run(sent(), at(1000, 'working'), at(2000, 'none'))
     expect(gone.problem).toBeNull()
-    expect(run(gone, at(2000 + HELLO_QUIET_MS, 'none'))).toMatchObject({ at: 'write', problem: 'other' })
+    expect(run(gone, at(2000 + HELLO_QUIET_MS, 'none'))).toMatchObject({ at: 'write', problem: 'silent' })
 
     const fresh = run(HELLO_START, { ...look(OLD), session: 'none' }, { ...look([...OLD, me(2)]), session: 'none' })
     expect(run(fresh, at(HELLO_LATE_MS - 1, 'none')).problem).toBeNull()
-    expect(run(fresh, at(HELLO_LATE_MS, 'none'))).toMatchObject({ at: 'write', problem: 'other' })
+    expect(run(fresh, at(HELLO_LATE_MS, 'none'))).toMatchObject({ at: 'write', problem: 'silent' })
     // It started after all.
     expect(run(fresh, at(30_000, 'working'), at(HELLO_LATE_MS, 'working')).problem).toBeNull()
     // A server that doesn't say: no guess.
@@ -173,11 +174,59 @@ describe('why no answer is coming', () => {
     expect(s).toMatchObject({ at: 'write', problem: 'sign_in' })
   })
 
+  it('a notice that follows the failed turn says more than silence: it takes over, never back', () => {
+    const n = notice(3, 'info', 'agent.stopped_at_start')
+    const s = run(sent(), look([...OLD, me(2)], { turn: ended('session_gone') }))
+    expect(s.problem).toBe('silent')
+    const told = run(s, look([...OLD, me(2), n], { turn: ended('session_gone') }))
+    expect(told.problem).toBe('said')
+    expect(run(told, look([...OLD, me(2)], { turn: ended('session_gone') })).problem).toBe('said')
+  })
+
   it('an old notice stays an old one after the next message', () => {
     const n = notice(3, 'delivery', 'delivery.not_taken.never_read_in')
     const s = run(sent(), look([...OLD, me(2), n]), look([...OLD, me(2), n, me(4)]))
     expect(s).toMatchObject({ at: 'wait', problem: null, sent: { seq: 4 } })
     expect(run(s, look([...OLD, me(2), n, me(4), agent(5)])).answered).toBe(true)
+  })
+})
+
+describe('waiting for the person', () => {
+  const live = { ...ended('done'), end: null, phase: 'waiting' as const, state: 'needs-you' as const, waitingOn: 'permission' as const }
+  const card = (status: string): OverlayThreadItem => agent(3, { kind: 'choice', choice: { status } as never })
+  const at = (ms: number, items: OverlayThreadItem[], over: Partial<HelloLook> & { turn?: ThreadTurn } = {}): HelloLook => look([...OLD, me(2), ...items], { now: T0 + ms, ...over })
+
+  it('its prompt is in the terminal: the session waits on them, or its turn does', () => {
+    expect(run(sent(), at(100, [], { session: 'waiting' }))).toMatchObject({ at: 'wait', waiting: 'terminal', problem: null })
+    expect(run(sent(), at(100, [], { session: 'unknown', turn: live }))).toMatchObject({ at: 'wait', waiting: 'terminal' })
+    // Not for a turn on an earlier message.
+    expect(run(sent(), at(100, [], { session: 'unknown', turn: { ...live, turnId: 'd1', startedAt: T0 - 60_000 } })).waiting).toBeNull()
+  })
+
+  it('its question shows in the conversation: an unanswered card, whatever the session says', () => {
+    expect(run(sent(), at(100, [card('pending')], { session: 'waiting' }))).toMatchObject({ waiting: 'conversation' })
+    expect(run(sent(), at(100, [card('pending')], { session: 'quiet' }))).toMatchObject({ waiting: 'conversation', answered: false })
+    expect(run(sent(), at(100, [card('answered')]))).toMatchObject({ waiting: null, answered: false })
+  })
+
+  it('stays through the minute and a turn that ends on the question; goes on when they answered', () => {
+    const asked = [card('pending')]
+    const end = { turn: ended('done'), session: 'quiet' as const }
+    let s = run(sent(), at(100, asked, end), at(HELLO_LATE_MS * 3, asked, end))
+    expect(s).toMatchObject({ at: 'wait', waiting: 'conversation', problem: null })
+    // Answered: the old turn's end isn't news, while the agent wakes up.
+    const t = HELLO_LATE_MS * 3
+    s = run(s, at(t + 1000, [card('answered')], end), at(t + 30_000, [card('answered')], end))
+    expect(s).toMatchObject({ at: 'wait', waiting: null, problem: null })
+    expect(run(s, at(t + 31_000, [card('answered'), agent(4)], end))).toMatchObject({ answered: true, waiting: null })
+  })
+
+  it('an answer or an error wins over it', () => {
+    expect(run(sent(), at(100, [agent(3)], { session: 'waiting' }))).toMatchObject({ answered: true, waiting: null })
+    const s = run(sent(), at(100, [], { session: 'waiting' }))
+    expect(run(s, at(200, [], { session: 'waiting', tool: 'signed_out' }))).toMatchObject({ at: 'write', problem: 'sign_in' })
+    expect(run(s, at(200, [notice(3, 'delivery', 'delivery.not_taken.never_read_in')], { session: 'waiting' }))).toMatchObject({ at: 'write', problem: 'said' })
+    expect(run(s, at(200, [], { session: 'none' }), at(200 + HELLO_QUIET_MS, [], { session: 'none' }))).toMatchObject({ at: 'write', problem: 'silent' })
   })
 })
 

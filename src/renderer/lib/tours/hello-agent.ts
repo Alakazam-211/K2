@@ -116,6 +116,7 @@ export function helloSession(agentId: string): HelloSession {
   if (!view.supported) return 'unknown'
   const row = rowForAgentName(view, agentId)
   if (!row) return 'none'
+  if (row.lead.state === 'waiting' || row.display === 'waiting') return 'waiting'
   return row.lead.state === 'idle' ? 'quiet' : 'working'
 }
 

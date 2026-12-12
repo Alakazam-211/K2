@@ -122,6 +122,8 @@ describe('its session', () => {
     expect(helloSession('p1')).toBe('working')
     expect(toolOfAgent('p1')).toBe('codex')
     expect(helloSession('p2')).toBe('none')
+    __seedActivityForTests(primaryScope(), { supported: true, rows: [row('waiting')] } as never)
+    expect(helloSession('p1')).toBe('waiting')
     __seedActivityForTests(primaryScope(), { supported: true, rows: [row('idle')] } as never)
     expect(helloSession('p1')).toBe('quiet')
   })

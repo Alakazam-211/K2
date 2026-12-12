@@ -67,9 +67,16 @@ export const TOUR_HELLO_COPY = {
   answered: (name: string): string => `That’s ${name}’s answer. Write to it whenever you like.`,
   /** More than a minute. */
   late: (name: string): string => `${name} is still working. The answer shows here when it’s ready.`,
+  /** It waits for the person: a permission prompt or a question. */
+  needsYou: (name: string, where: 'terminal' | 'conversation'): string =>
+    `${name} needs an answer from you first. Its question is in the ${where}.`,
   signedOut: (name: string): string =>
     `${name} can’t answer yet: its AI tool isn’t signed in. Choose Sign in, then write to it again.`,
   signIn: 'Sign in',
+  /** Something went wrong and the conversation says nothing about it. */
+  silent: (name: string): string =>
+    `${name} didn’t answer here. Look in the terminal to see what happened, then write to it again.`,
+  /** Something went wrong and a notice in the conversation says what. */
   failed: (name: string): string =>
     `${name} couldn’t answer. The reason is in the conversation. Write to it again when that’s fixed.`,
   /** An agent whose name isn't known yet. */

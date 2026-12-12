@@ -7,7 +7,8 @@
 //  1. The agent's row: the lead agent's, else the first one's.
 //  2. Its Thread: moves on when the person's message is really there.
 //  3. The answer. The words follow what happens (`hello-progress.ts`): it's
-//     working, it answered, it's taking longer. When no answer can come the
+//     working, it answered, it needs the person first, it's taking longer.
+//     When no answer can come the
 //     tour says so, back on step 2, where the person writes again.
 //
 // Finished at the answer, or at Done after a minute without one; never
@@ -16,8 +17,10 @@
 import type { Tour, TourStep } from './types'
 import { TOUR_HELLO_COPY as C } from './copy'
 import { spotNow } from './live'
-import { HELLO_PICK_UP, HELLO_START, helloLate, helloNext, helloWriteAgain, type HelloState } from './hello-progress'
+import { HELLO_PICK_UP, HELLO_START, helloLate, helloNext, helloWriteAgain, type HelloProblem, type HelloState } from './hello-progress'
 import { watchedThread } from './thread-watch'
+
+const PROBLEM: Record<HelloProblem, (name: string) => string> = { sign_in: C.signedOut, said: C.failed, silent: C.silent }
 
 type AgentFile = typeof import('./hello-agent')
 
@@ -48,7 +51,7 @@ export function tourHello(): Tour {
       id: 'write',
       num: 1,
       target: 'session-split-thread',
-      copy: () => (s.problem === 'sign_in' ? C.signedOut(name()) : s.problem === 'other' ? C.failed(name()) : C.write),
+      copy: () => (s.problem ? PROBLEM[s.problem](name()) : C.write),
       advance: { until: () => s.at === 'wait' },
       action: () => (s.problem === 'sign_in' ? { label: C.signIn, run: () => a?.openAiToolStep(agent) } : null),
       enter: () => {
@@ -63,9 +66,13 @@ export function tourHello(): Tour {
       id: 'answer',
       num: 2,
       target: 'session-split-thread',
-      copy: () => (s.answered ? C.answered(name()) : helloLate(s, Date.now()) ? C.late(name()) : C.working(name())),
+      copy: () => {
+        if (s.answered) return C.answered(name())
+        if (s.waiting) return C.needsYou(name(), s.waiting)
+        return helloLate(s, Date.now()) ? C.late(name()) : C.working(name())
+      },
       advance: 'next',
-      primary: () => s.answered || helloLate(s, Date.now()),
+      primary: () => s.answered || (!s.waiting && helloLate(s, Date.now())),
       backWhen: () => s.at === 'write',
       enter: () => {
         onRow = false

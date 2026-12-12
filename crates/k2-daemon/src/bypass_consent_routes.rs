@@ -16,7 +16,7 @@
 //! **Who.** The writes: the owner token, or an Owner or Admin login (the
 //! Agent tab's floor, `route_policy`'s Admin row; checked here again with
 //! the login's current role). A Member login: 403 `admin_only`. A
-//! passport (an agent's or a shell tab's), an app pass or an API key: 403
+//! passport (an agent's, the admin agent's or a shell tab's), an app pass or an API key: 403
 //! `wrong_credential` (none of these is an agent verb). Every accept,
 //! removal and refused write leaves an auth-audit line `bypass-consent`.
 
@@ -86,7 +86,10 @@ fn person_at_floor(caller: &Caller) -> Result<String, CliResponse> {
             }
         }
         Caller::Invalid => Err(refused("403 Forbidden", "invalid_token", "invalid or missing token")),
-        Caller::Agent(_) | Caller::Shell { .. } | Caller::WrongCredential => Err(wrong_credential()),
+        // An agent of any kind, the admin agent too (it is an agent, and
+        // this is a person's accept), a shell passport, an app pass or an
+        // API key. No catch-all: a new kind of caller must be placed here.
+        Caller::Agent(_) | Caller::AdminAgent(_) | Caller::Shell { .. } | Caller::WrongCredential => Err(wrong_credential()),
     }
 }
 
@@ -183,7 +186,7 @@ pub fn handle(is_post: bool, path: &str, caller: &Caller, body: &[u8], params: &
                     }
                 }
                 Caller::Invalid => return refused("403 Forbidden", "invalid_token", "invalid or missing token"),
-                _ => return wrong_credential(),
+                Caller::Agent(_) | Caller::AdminAgent(_) | Caller::Shell { .. } | Caller::WrongCredential => return wrong_credential(),
             }
             let ws = match workspace_of(params, body) {
                 Ok(w) => w,

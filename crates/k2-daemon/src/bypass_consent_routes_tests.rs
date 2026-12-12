@@ -151,6 +151,26 @@ fn passports_agents_and_api_keys_are_refused() {
     }
 }
 
+/// The admin agent is an agent: refused on the read and both writes, as
+/// any agent is, and its refused writes are audited. The accept stands.
+#[test]
+fn an_admin_agent_is_refused_on_the_read_and_the_writes() {
+    let e = env();
+    let (id, handle) = workspace(&e, "bpaa");
+    bypass_consent::accept(&id, "rosita").expect("accept");
+    let admin = Caller::AdminAgent(crate::admin_agent::AdminAgentCaller::for_tests(&id, "s-admin"));
+    for path in [STATE_PATH, ACCEPT_PATH, ASK_AGAIN_PATH] {
+        let (s, v) = call(path, &admin, &handle);
+        assert_eq!((s.as_str(), v["error"]["code"].as_str()), ("403 Forbidden", Some("wrong_credential")), "{path}: {v}");
+        assert!(v.get("accepted").is_none() && v.get("by").is_none(), "nothing of the accept: {v}");
+    }
+    assert_eq!(bypass_consent::read(&id).unwrap().map(|r| r.by), Some("rosita".to_string()), "unchanged");
+    assert!(
+        lines(&handle).iter().any(|e| e["user"].as_str().is_some_and(|u| u.starts_with("admin-agent:")) && e["outcome"] == "refused:wrong_credential ask-again"),
+        "the refused write is audited as the admin agent"
+    );
+}
+
 #[test]
 fn the_writes_are_post_only_and_need_a_workspace() {
     let e = env();

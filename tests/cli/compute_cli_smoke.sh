@@ -385,7 +385,11 @@ k2 compute move "$JOB2" --to mini --avoid mini >/dev/null 2>&1; rc=$?
 set -e
 expect_eq "--avoid with --to is a bad request (exit 2)" "$rc" "2"
 expect_has "move --auto releases it" "$(k2 compute move "$JOB2" --auto)" "job $JOB2: auto-placed now"
-expect_has "jobs marks it (auto)" "$(k2 compute jobs --state queued)" "queued (auto)"
+# An auto job waits on this server, on no node, until one that fits has
+# a free slot (0.46.17); the node it names is only where it would go.
+jq_out="$(k2 compute jobs --state queued)"
+expect_has "jobs marks it held (auto)" "$jq_out" "held (auto)"
+expect_has "and names the node it would go to" "$jq_out" "would go to mini"
 set +e
 k2 compute move "$JOB2" --auto >/dev/null 2>"$SANDBOX/err"; rc=$?
 set -e

@@ -68,6 +68,39 @@ fn another_workspace_never_gets_it() {
     assert!(read(&a).expect("read a").is_some());
 }
 
+/// The spawn finds its workspace by its cwd, exactly (`projects.path`): a
+/// folder inside the accepted workspace (a worktree, a subfolder) or a
+/// sibling named like it resolves to no workspace, so it has no accept.
+#[test]
+fn only_the_workspaces_own_folder_resolves_to_its_accept() {
+    let w = ws();
+    let path = format!("/srv/bypass-scope-{w}");
+    {
+        let db = crate::db::shared();
+        let conn = db.lock();
+        conn.execute(
+            "INSERT INTO projects (id, name, path, handle) VALUES (?1, ?2, ?3, ?2)",
+            params![w, format!("bps{}", &w[..8]), path],
+        )
+        .expect("insert project");
+    }
+    accept(&w, "rosita").expect("accept");
+    let resolve = |cwd: &str| {
+        let db = crate::db::shared();
+        let conn = db.lock();
+        crate::workspace::agent_identity::resolve_project_id(&conn, cwd)
+    };
+    let mut args = argv(CLAUDE_ARGV);
+    assert!(apply_to_spawn(resolve(&path).as_deref(), Some("claude"), &mut args), "its own folder carries it");
+    for cwd in [format!("{path}/.worktrees/feature"), format!("{path}/sub"), format!("{path}-wt"), format!("{path}/")] {
+        let found = resolve(&cwd);
+        assert!(found.is_none(), "{cwd} resolves to no workspace: {found:?}");
+        let mut args = argv(CLAUDE_ARGV);
+        assert!(!apply_to_spawn(found.as_deref(), Some("claude"), &mut args), "{cwd}");
+        assert_eq!(args, argv(CLAUDE_ARGV));
+    }
+}
+
 #[test]
 fn a_tool_other_than_claude_never_gets_it() {
     let w = ws();

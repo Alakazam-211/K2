@@ -382,6 +382,76 @@ async fn fenced_and_unfenced_spawns_both_carry_the_pair() {
     assert_eq!(fenced.iter().filter(|a| a.as_str() == SETTINGS_FLAG).count(), 1, "{fenced:?}");
 }
 
+/// The accept is keyed by the workspace whose folder is the spawn's cwd,
+/// exactly (`projects.path`): a worktree inside the accepted workspace's
+/// folder, opened as a workspace of its own, has its own id and no accept,
+/// so its Claude gets no pair, while the accepted workspace's own tab does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_worktree_of_an_accepted_workspace_gets_no_pair() {
+    let home = crate::test_support::TempHome::new();
+    k2_core::db::init_for_tests();
+    crate::vault::ensure_test_vault();
+    let (_shim, out) = fake_claude_running(&home);
+    let (id, path, _handle) = workspace(&home, "bpw");
+    bypass_consent::accept(&id, "rosita").expect("accept");
+    let wt_dir = std::path::Path::new(&path).join(".worktrees").join("feature");
+    std::fs::create_dir_all(&wt_dir).expect("worktree dir");
+    let wt_path = dunce::canonicalize(&wt_dir).expect("canonical").to_string_lossy().into_owned();
+    let wt_id = uuid::Uuid::new_v4().to_string();
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        let wt_handle = format!("bpwt{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+        conn.execute(
+            "INSERT INTO projects (id, name, path, handle) VALUES (?1, ?2, ?3, ?2)",
+            rusqlite::params![wt_id, wt_handle, wt_path],
+        )
+        .expect("insert worktree workspace");
+    }
+
+    let before = files(&out);
+    let (wt_agent, _) = v2_tab(&wt_path);
+    let argv = argv_written(&out, &before);
+    kill(&wt_agent);
+    assert!(pair_at(&argv).is_none(), "a worktree's spawn carries nothing of its parent's accept: {argv:?}");
+    assert!(bypass_consent::read(&wt_id).expect("read").is_none(), "the worktree has no record of its own");
+
+    // The accepted workspace's own tab still does.
+    let before = files(&out);
+    let (agent, _) = v2_tab(&path);
+    let argv = argv_written(&out, &before);
+    kill(&agent);
+    assert!(pair_at(&argv).is_some(), "the accepted workspace's tab carries it: {argv:?}");
+}
+
+/// "Ask again" while a Claude of the workspace runs: the running session
+/// keeps the argv it was started with (nothing reaches into a live
+/// process); the next spawn reads the record again and has no pair.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn after_ask_again_the_next_spawn_has_no_pair_and_a_running_one_is_left_as_it_started() {
+    let home = crate::test_support::TempHome::new();
+    k2_core::db::init_for_tests();
+    crate::vault::ensure_test_vault();
+    let (_shim, out) = fake_claude_running(&home);
+    let (id, path, _handle) = workspace(&home, "bpk");
+    bypass_consent::accept(&id, "rosita").expect("accept");
+    let before = files(&out);
+    let (running, _) = v2_tab(&path);
+    let first = argv_written(&out, &before);
+    assert!(pair_at(&first).is_some(), "started with the pair: {first:?}");
+
+    assert!(bypass_consent::remove(&id).expect("ask again").is_some(), "the record was there");
+    assert!(crate::v2_session_map::lookup_by_agent_name(&running).is_some(), "the running session is left running");
+
+    let before = files(&out);
+    let (next, _) = v2_tab(&path);
+    let second = argv_written(&out, &before);
+    kill(&next);
+    kill(&running);
+    assert!(pair_at(&second).is_none(), "the next spawn after Ask again has no pair: {second:?}");
+    assert!(!second.iter().any(|a| a.contains("skipDangerousModePermissionPrompt")), "{second:?}");
+}
+
 /// No log line carries the pair, at run time: the daemon's log (its
 /// stderr) during an accepted spawn on both paths holds neither the
 /// constant nor its key, only the flag's name.

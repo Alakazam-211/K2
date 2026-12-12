@@ -87,8 +87,11 @@ describe('k11-refused and k11-undone: the takeover\'s answer picks a fixed line'
     const a = { outcome: 'refused', detail: 'k2-too-old: K2 is 0.46.19; update K2 to 0.46.20 first', k2Bridge: '0.46.20' }
     expect(takeoverNote(a).text).toBe('Update K2 to 0.46.20 first: in K2, open Settings → General, check for updates and install it. Then come back here and switch.')
     expect(updateK2First('0.46.20')).toBe('Update K2 to 0.46.20 first: in K2, open Settings → General, check for updates and install it. Then come back here and switch.')
+    // The screen quietens Switch from K2 under this note only.
+    expect(takeoverNote(a).k2TooOld).toBe(true)
     // No version sent: the generic line, never the engine's.
     expect(takeoverNote({ ...a, k2Bridge: undefined }).text).toBe(F.refused)
+    expect(takeoverNote({ ...a, k2Bridge: undefined }).k2TooOld).toBeUndefined()
   })
 
   it('anything else: the generic line, and the engine\'s text is never shown', () => {
@@ -117,7 +120,9 @@ describe('the last failed switch, when the screen opens (k5_switch_failed)', () 
     expect(failedRecordNote({ code: 'k2-too-old', fromK2: false, rollbackIncomplete: false, k2Bridge: '0.46.20' })?.text).toBe(
       'Update K2 to 0.46.20 first: in K2, open Settings → General, check for updates and install it. Then come back here and switch.',
     )
+    expect(failedRecordNote({ code: 'k2-too-old', fromK2: false, rollbackIncomplete: false, k2Bridge: '0.46.20' })?.k2TooOld).toBe(true)
     expect(failedRecordNote({ code: 'unexpected', fromK2: false, rollbackIncomplete: false })?.text).toBe(F.refused)
+    expect(failedRecordNote({ code: 'unexpected', fromK2: false, rollbackIncomplete: false })?.k2TooOld).toBeUndefined()
   })
 
   it('none: no Callout', () => {

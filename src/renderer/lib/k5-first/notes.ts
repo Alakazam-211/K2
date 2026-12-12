@@ -13,6 +13,14 @@ import { F, STOPPED_CLAUSES, updateK2First } from './words'
 export interface Note {
   tone: 'info' | 'warn'
   text: string
+  /** `k2-too-old`: K2 must be updated before a switch can work (the
+   *  screen quietens Switch from K2 while this note shows). */
+  k2TooOld?: true
+}
+
+/** The k2-too-old note: the update leads. */
+function tooOldNote(version: string): Note {
+  return { tone: 'warn', text: updateK2First(version), k2TooOld: true }
 }
 
 /** `k11-k2-stopped`: "The switch stopped: <clause>", or "The switch
@@ -52,7 +60,7 @@ export function refusedNote(detail: string | null | undefined, k2Bridge?: string
   const latest = `Get the latest ${PRODUCT_NAME} from `
   const end = d.indexOf('try again.')
   if (d.startsWith(latest) && end > 0) return { tone: 'warn', text: d.slice(0, end + 'try again.'.length) }
-  if (d.startsWith('k2-too-old') && k2Bridge) return { tone: 'warn', text: updateK2First(k2Bridge) }
+  if (d.startsWith('k2-too-old') && k2Bridge) return tooOldNote(k2Bridge)
   return { tone: 'warn', text: F.refused }
 }
 
@@ -95,7 +103,7 @@ export function failedRecordNote(rec: FailedSwitch | null | undefined): Note | n
   if (rec.rollbackIncomplete || rec.code === 'undone' || rec.code === 'k2-restored' || rec.code === 'moved-home-rollback') {
     return { tone: 'warn', text: F.undone }
   }
-  if (rec.code === 'k2-too-old' && rec.k2Bridge) return { tone: 'warn', text: updateK2First(rec.k2Bridge) }
+  if (rec.code === 'k2-too-old' && rec.k2Bridge) return tooOldNote(rec.k2Bridge)
   return { tone: 'warn', text: F.refused }
 }
 

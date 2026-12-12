@@ -13,7 +13,7 @@ vi.mock('@/lib/brand', async (orig) => ({ ...(await orig<typeof import('@/lib/br
 
 import { invoke } from '@tauri-apps/api/core'
 import K5FirstScreen, { HANDING_POLL_MS, WAIT_POLL_MS, WATCHDOG_MS } from './K5FirstScreen'
-import { F } from '@/lib/k5-first/words'
+import { F, updateK2First } from '@/lib/k5-first/words'
 import { PRODUCT_NAME, SUPPORT_EMAIL } from '@/lib/brand'
 
 const P = PRODUCT_NAME
@@ -340,6 +340,29 @@ describe('the last failed switch when the screen opens (answer 2)', () => {
     await open()
     expect(calls('k5_switch_failed')).toHaveLength(1)
     expect(noteText()).toBe(`The switch stopped: this copy of ${P} is older than K2 accepts.`)
+  })
+
+  it('K2 too old: the update line leads and Switch from K2 goes quiet, still in its place and pressable', async () => {
+    mac({ k5_switch_failed: () => ({ code: 'k2-too-old', item: null, fromK2: false, rollbackIncomplete: false, at: 1, k2Bridge: '0.46.21' }) })
+    await open()
+    expect(noteText()).toBe(updateK2First('0.46.21'))
+    const sw = screen.getByTestId('k5-first-switch') as HTMLButtonElement
+    expect(sw.className).toContain('bg-transparent')
+    expect(sw.className).not.toContain('accent-fill')
+    expect(sw.disabled).toBe(false)
+    expect(sw.textContent).toBe(F.switchFromK2)
+    const row = [...sw.parentElement!.querySelectorAll('button')].map((b) => b.getAttribute('data-testid'))
+    expect(row).toEqual(['k5-first-fresh', 'k5-first-switch'])
+    await act(async () => {
+      fireEvent.click(sw)
+    })
+    expect(phase()).toBe('waiting')
+  })
+
+  it('any other note keeps Switch from K2 the main button', async () => {
+    mac({ k5_switch_failed: () => ({ code: 'k5-too-old', item: null, fromK2: true, rollbackIncomplete: false, at: 1, k2Bridge: '0.46.21' }) })
+    await open()
+    expect(screen.getByTestId('k5-first-switch').className).toContain('accent-fill')
   })
 
   it('a switch pressed before the read answers keeps its own state', async () => {

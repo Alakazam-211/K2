@@ -365,7 +365,8 @@ export default function K5FirstScreen({ unfinished = false }: { unfinished?: boo
                 >
                   {F.fresh}
                 </Button>
-                <Button variant="accent" size="md" onClick={() => void switchFromK2()} data-testid="k5-first-switch">
+                {/* K2 too old: the update leads, so the switch goes quiet (still there, still pressable). */}
+                <Button variant={note?.k2TooOld ? 'quiet' : 'accent'} size="md" onClick={() => void switchFromK2()} data-testid="k5-first-switch">
                   {F.switchFromK2}
                 </Button>
               </div>

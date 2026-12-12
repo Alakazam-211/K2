@@ -245,7 +245,7 @@ export const STYLES: readonly StyleMeta[] = [
         "id": "corner-shape",
         "label": "Corner shape",
         "default": "squircle",
-        "requires": "corner-shape: superellipse(2)",
+        "requires": "(corner-shape: superellipse(2)) and (not ((font: -apple-system-body) or (-webkit-initial-letter: 1)))",
         "options": [
           {
             "id": "round",

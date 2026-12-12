@@ -6,9 +6,9 @@
  * toggles, tabs, the send button) and avatars. Terminal is square and cut, so
  * it is never touched; Gardens theme themselves.
  *
- * Native CSS only: corner-shape. Everything below sits inside
- * @supports (corner-shape: superellipse(2)), the larger radii included, so an
- * engine without corner-shape draws exactly what it drew before. Nothing
+ * Native CSS only: corner-shape. Everything below sits inside one @supports
+ * gate, the larger radii included, so an engine without corner-shape draws
+ * exactly what it drew before. Nothing
  * outside that block may set a corner-shape or change a radius. The gate tests
  * superellipse(), the form the tokens use: an engine that knew only the
  * squircle keyword would take the larger radii and drop the shape.
@@ -44,7 +44,15 @@
  * the same and their order decides: controls, then containers, then avatars.
  */
 
-@supports (corner-shape: superellipse(2)) {
+/* HOLD_APPLE_NATIVE. Apple's engine (the Mac's web view, Safari) gains
+ * corner-shape with macOS and iOS 27.3, and these rules have only ever been
+ * drawn by Chromium. Until they have been looked at there (blur under the
+ * curve first, then edges, shadows and focus rings), Apple's engine keeps the
+ * round corners it draws today: the `not` below holds the whole block, sizes
+ * and blur clips included. Only WebKit knows its two declarations; either is
+ * enough. To release it, drop the `and (not ...)` here and in Glass's Corner
+ * shape (styles/glass/style.json, `requires`), which must stay the same. */
+@supports (corner-shape: superellipse(2)) and (not ((font: -apple-system-body) or (-webkit-initial-letter: 1))) {
   /* ── The radii a continuous corner needs ───────────────────────────── */
   html[data-style="glass"] {
     --corner-comp: var(--corner-comp-squircle);

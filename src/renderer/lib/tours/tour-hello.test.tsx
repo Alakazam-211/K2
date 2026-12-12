@@ -42,7 +42,7 @@ import { setLocalFlag } from '@/lib/editor/local-flag'
 import { parseFirstRunDoc, resetFirstRunForTests, useFirstRunStore, windowTour } from '@/stores/first-run'
 import { beginTour } from './begin'
 import { TOUR_HELLO_COPY as C } from './copy'
-import { __resetTourRunnerForTests, __setTourDepsForTests, currentTourStep, useTourRunner } from './runner'
+import { PAGE_HOLD_MS, __resetTourRunnerForTests, __setTourDepsForTests, currentTourStep, useTourRunner } from './runner'
 import { TOURS_SWITCH_KEY } from './switch'
 import { noteWatchedThread } from './thread-watch'
 import { HELLO_OPEN_WAIT_MS } from './tour-hello'
@@ -115,7 +115,7 @@ async function toWriting(): Promise<void> {
   box('div', 'session-split-thread').appendChild(document.createElement('textarea'))
   show()
   fireEvent.click(document.querySelector('[data-tour="sidebar-agent"]')!)
-  await tick(200)
+  await tick(PAGE_HOLD_MS + 200)
 }
 async function toWaiting(): Promise<void> {
   await toWriting()

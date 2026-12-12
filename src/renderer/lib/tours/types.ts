@@ -84,6 +84,9 @@ export interface TourStep {
   /** The one-line bar's sentence while the step's own surface is open
    *  ("Choose Thread to go on."). Default: `TOUR_UI_COPY.closeToGoOn`. */
   compact?: string
+  /** The step opens another page (or an agent): the next step waits a
+   *  moment before it draws, so the person sees what they opened. */
+  opensPage?: boolean
   /** Whether the callout shows Next (Done on the last step) now. Default:
    *  on a `next` step, and on the last step. */
   primary?: () => boolean

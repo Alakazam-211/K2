@@ -11,6 +11,7 @@ import { useSettingsStore } from '@/stores/settings'
 import { modeForSpot, useNavModeStore, type NavMode, type NavSpot } from '@/stores/nav-mode'
 import { useServerSwitcherStore } from '@/stores/server-switcher'
 import { useAgentTemplatesStore } from '@/stores/agent-templates'
+import { useSessionViewRequestStore } from '@/stores/session-view-request'
 import { primaryScope } from '@/kessel/server-scope'
 import { isMacPlatform } from '@/lib/desktop-chrome'
 import { effectiveKeybinding, formatKeyCombo } from '@shared/hotkeys'
@@ -109,6 +110,28 @@ export function serverSwitcherOpen(): boolean {
 export function createAgentSheetOpen(): boolean {
   return useAgentTemplatesStore.getState().createOpen
 }
+
+/** `cb` when Create an agent has made one. The sheet closes and, in the same
+ *  moment, opens the new agent's Thread; closed any other way it opens
+ *  nothing. */
+export function onAgentMadeInSheet(cb: () => void): () => void {
+  let closedAt: number | null = null
+  const offs = [
+    useAgentTemplatesStore.subscribe((s, prev) => {
+      if (prev.createOpen && !s.createOpen) closedAt = Date.now()
+      else if (s.createOpen) closedAt = null
+    }),
+    useSessionViewRequestStore.subscribe((s, prev) => {
+      if (s.pending === prev.pending || !s.pending || closedAt === null) return
+      const atOnce = Date.now() - closedAt < SHEET_OPENS_WITHIN_MS
+      closedAt = null
+      if (atOnce) cb()
+    }),
+  ]
+  return () => offs.forEach((off) => off())
+}
+
+const SHEET_OPENS_WITHIN_MS = 1_000
 
 /** The view the pinned Chat shows (its view menu's own `data-view`). */
 export function pinnedChatView(): string | null {

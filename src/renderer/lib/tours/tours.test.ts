@@ -29,6 +29,7 @@ vi.mock('./live', () => ({
   pinnedChatView: () => null,
   shown: () => false,
   createAgentSheetOpen: () => false,
+  onAgentMadeInSheet: () => () => undefined,
   openPickedAgentInSplit: () => undefined,
   serverSwitcherOpen: () => false,
   spotNow: () => win.spot,
@@ -42,7 +43,8 @@ import { tourWorkspace } from './tour-workspace'
 import { tourMakeAgent } from './tour-make-agent'
 import { TOUR_IDS, tourById } from './registry'
 import { EXTERNAL_TOUR_ANCHORS, missingTourTargets } from './target-walk'
-import { TOUR_APP_COPY, TOUR_MAKE_AGENT_COPY, TOUR_WORKSPACE_COPY } from './copy'
+import { TOUR_APP_COPY, TOUR_WORKSPACE_COPY } from './copy'
+import { CLI_NAME } from '@/lib/brand'
 import { LEAD_AGENT_NAME } from '@/lib/brand-copy'
 
 const CTX: TourContext = {
@@ -76,74 +78,42 @@ beforeEach(() => {
 })
 
 describe('tour A: the top bar', () => {
-  it('one server: the picker, the one list, then the right cluster and Settings', () => {
-    expect(ids(tourApp())).toEqual([
-      'one-picker',
-      'one-chats',
-      'one-agents',
-      'one-projects',
-      'one-tickets',
-      'one-library',
-      'one-gardens',
-      'usage',
-      'keep-awake',
-      'help',
-      'profile',
-      'settings',
-    ])
+  it('one server: six steps, in the bar’s order', () => {
+    expect(ids(tourApp())).toEqual(['one-agents', 'one-projects', 'one-tickets', 'usage', 'help', 'settings'])
+    // Whatever else the bar shows, it isn't toured.
+    expect(ids(tourApp(), { mail: true, orgChart: true })).toHaveLength(6)
   })
 
-  it('one server with Mail and Org on: Mail after Tickets, Org after the Library', () => {
-    const got = ids(tourApp(), { mail: true, orgChart: true })
-    expect(got.slice(4, 8)).toEqual(['one-tickets', 'one-mail', 'one-library', 'one-org'])
-  })
-
-  it('a Member: their own inboxes, Keep awake read-only, Settings without people', () => {
-    const tour = tourApp()
-    const got = ids(tour, { role: 'member', mail: true })
-    expect(got).toContain('one-mail-own')
-    expect(got).not.toContain('one-mail')
-    expect(got).toContain('keep-awake-read')
-    expect(got).not.toContain('keep-awake')
-    expect(got.at(-1)).toBe('settings-member')
-    const settings = tour.steps.find((s) => s.id === 'settings-member')!
-    expect(settings.copy).not.toMatch(/people/)
-    expect(tour.steps.find((s) => s.id === 'settings')!.copy).toMatch(/people/)
-  })
-
-  it('an unknown role reads as a Member', () => {
-    const got = ids(tourApp(), { role: null })
-    expect(got).toContain('keep-awake-read')
-    expect(got.at(-1)).toBe('settings-member')
-  })
-
-  it('several servers, started in Home: the toggle, Home’s tabs, the flip, Server’s picker and tabs', () => {
+  it('several servers, two more: the toggle first, and the flip to Server before Agents', () => {
     win.mode = 'home'
-    expect(ids(tourApp(), { oneServer: false, mail: true, orgChart: true })).toEqual([
+    expect(ids(tourApp(), { oneServer: false })).toEqual([
       'toggle',
-      'home-chats',
       'home-projects',
       'home-tickets',
-      'home-mail',
-      'home-gardens',
       'to-server',
-      'server-picker',
       'server-agents',
-      'server-library',
-      'server-org',
       'usage',
-      'keep-awake',
       'help',
-      'profile',
       'settings',
     ])
+    win.mode = 'server'
+    expect(ids(tourApp(), { oneServer: false }).slice(0, 2)).toEqual(['toggle-to-home', 'home-projects'])
+    expect(ids(tourApp(), { oneServer: false })).toHaveLength(8)
   })
 
-  it('several servers, started in Server: the toggle asks for Home first', () => {
-    win.mode = 'server'
-    const got = ids(tourApp(), { oneServer: false })
-    expect(got.slice(0, 2)).toEqual(['toggle-to-home', 'home-chats'])
-    expect(got).not.toContain('toggle')
+  it('a Member, or an unknown role: Settings without people', () => {
+    for (const role of ['member', null] as const) expect(ids(tourApp(), { role }).at(-1)).toBe('settings-member')
+    for (const role of ['owner', 'admin'] as const) expect(ids(tourApp(), { role }).at(-1)).toBe('settings')
+  })
+
+  it('says what was agreed', () => {
+    const say = (id: string): string => words(tourApp().steps.find((s) => s.id === id)!)
+    expect(say('one-agents')).toBe('Agents has every agent on this server. Open one to write to it or see its work. Open Agents to go on.')
+    expect(say('server-agents')).toBe(say('one-agents'))
+    expect(say('usage')).toBe('How much of your AI plans you’ve used, and when each limit starts over. Open Usage, then close it to go on.')
+    expect(say('help')).toBe(`Help has a glossary, guides and every ${CLI_NAME} command, and you can search it. Open Help, then close it to go on.`)
+    expect(say('settings')).toBe('Settings has the rest: your AI tools, people, servers and each agent’s settings. Open Settings to finish.')
+    expect(say('settings-member')).toBe('Settings has the rest: your AI tools, servers and each agent’s settings. Open Settings to finish.')
   })
 
   it('the toggle and the flip name the person’s chord, or none', () => {
@@ -156,32 +126,25 @@ describe('tour A: the top bar', () => {
     expect(copy('to-server')).toMatch(/Click it to switch to Server\.$/)
   })
 
-  it('no picker where the window can’t switch servers', () => {
-    expect(ids(tourApp(), { multiHost: false })).not.toContain('one-picker')
-    win.mode = 'home'
-    expect(ids(tourApp(), { multiHost: false, oneServer: false })).not.toContain('server-picker')
-  })
-
   it('the old bar (or a window without the bar): no steps at all', () => {
     expect(ids(tourApp(), { homeServerNav: false })).toEqual([])
-    expect(ids(tourApp(), { homeServerNav: false, oneServer: false, role: 'member', mail: true, orgChart: true })).toEqual([])
+    expect(ids(tourApp(), { homeServerNav: false, oneServer: false, role: 'member' })).toEqual([])
   })
 
-  it('Gardens, Mail, Org and the picker are Next-only; the tabs and the cog are clicks', () => {
+  it('Usage and Help move on once opened and closed again, with the surface in the hole', () => {
     const steps = tourApp().steps
-    for (const id of ['one-gardens', 'home-gardens', 'one-mail', 'one-org', 'server-org', 'one-picker', 'server-picker', 'toggle', 'keep-awake'])
-      expect([id, steps.find((s) => s.id === id)!.advance]).toEqual([id, 'next'])
-    for (const id of ['one-chats', 'one-agents', 'one-library', 'server-agents', 'settings', 'settings-member'])
-      expect([id, steps.find((s) => s.id === id)!.advance]).toEqual([id, 'click'])
-  })
-
-  it('Usage, Help and the profile move on once opened and closed again, with the surface in the hole', () => {
-    const steps = tourApp().steps
-    for (const id of ['usage', 'help', 'profile']) {
+    for (const id of ['usage', 'help']) {
       const s = steps.find((x) => x.id === id)!
       expect(typeof s.advance === 'object' && 'appearsThenGone' in s.advance).toBe(true)
       expect(s.opened).toBe((s.advance as { appearsThenGone: string }).appearsThenGone)
     }
+  })
+
+  it('every step that opens a page gives it a moment before the next one draws; the last one ends the tour', () => {
+    expect(tourApp().steps.filter((s) => s.opensPage).map((s) => s.id)).toEqual([
+      'one-agents', 'one-projects', 'one-tickets', 'toggle-to-home', 'home-projects', 'home-tickets', 'to-server', 'server-agents',
+    ])
+    expect(tourWorkspace().steps.filter((s) => s.opensPage).map((s) => s.id)).toEqual(['to-server', 'to-agents', 'agent-row'])
   })
 
   it('the Settings step is the last and rings the bar’s cog (Home’s carries no anchor)', () => {
@@ -210,6 +173,14 @@ describe('tour B: a workspace', () => {
   it('in Settings: open Agents (it closes Settings)', () => {
     win.spot = 'settings'
     expect(ids(tourWorkspace())[0]).toBe('to-agents')
+  })
+
+  it('says what was agreed', () => {
+    const say = (id: string): string => words(tourWorkspace().steps.find((s) => s.id === id)!)
+    expect(say('to-agents')).toBe('Your agents are in Agents. Open Agents to go on.')
+    expect(say('agent-row')).toBe('Each row is one agent. Open Lead to go on.')
+    expect(say('permissions')).toBe('What this agent may do: its permissions. You can leave them as they are for now.')
+    expect(say('permissions-read')).toBe('What this agent may do: its permissions. An owner or admin can change them.')
   })
 
   it('the row names the lead agent, or asks for the circled one', () => {
@@ -298,11 +269,20 @@ describe('tour C: make an agent', () => {
     expect(ids(tourMakeAgent())).toEqual(['add', 'create'])
   })
 
-  it('on Home: Home’s + first, then to Agents (flipping to Server with two servers)', () => {
+  it('off Agents: a step there first (after the flip to Server with two servers)', () => {
     win.spot = 'home'
-    expect(ids(tourMakeAgent())).toEqual(['home-add', 'to-agents', 'add', 'create'])
+    expect(ids(tourMakeAgent())).toEqual(['to-agents', 'add', 'create'])
     win.mode = 'home'
-    expect(ids(tourMakeAgent(), { oneServer: false })).toEqual(['home-add', 'to-server', 'to-agents', 'add', 'create'])
+    expect(ids(tourMakeAgent(), { oneServer: false })).toEqual(['to-server', 'to-agents', 'add', 'create'])
+  })
+
+  it('says what was agreed, with no Done on the last step', () => {
+    const steps = tourMakeAgent().steps
+    const say = (id: string): string => words(steps.find((s) => s.id === id)!)
+    expect(say('to-agents')).toBe('New agents are made in Agents. Open Agents to go on.')
+    expect(say('add')).toBe('Add makes a new agent, or turns a folder you already have into one. Click Add to go on.')
+    expect(say('create')).toBe('You choose what kind of agent it is, its name and its AI tool. It gets a folder of its own. Click Create an agent to go on.')
+    expect(steps.at(-1)!.primary?.()).toBe(false)
   })
 
   it('every role at Member and up gets it, on the web too', () => {
@@ -347,18 +327,16 @@ describe('the tours’ anchors and words', () => {
     }
   })
 
-  it('copy is one or two sentences and names no place on screen', () => {
+  it('copy is at most three sentences and names no place on screen', () => {
     const all = [tourApp(), tourWorkspace(), tourMakeAgent()].flatMap((t) => t.steps.map(words))
     for (const copy of all) {
-      expect(copy.split(/(?<=[.!?])\s+(?=[A-Z])/).length).toBeLessThanOrEqual(2)
+      expect(copy.split(/(?<=[.!?])\s+(?=[A-Z])/).length).toBeLessThanOrEqual(3)
       expect(copy).not.toMatch(/\b(left|right|top|bottom|corner|above|below|sidebar)\b/i)
     }
-    expect(TOUR_APP_COPY.help).toMatch(/study pages and a glossary/)
-    expect(TOUR_MAKE_AGENT_COPY.homeAdd).toMatch(/doesn’t make new ones/)
   })
 
-  it('Home’s Projects, Tickets and Mail promise nothing across servers', () => {
-    for (const copy of [TOUR_APP_COPY.projects, TOUR_APP_COPY.tickets, TOUR_APP_COPY.mail(true), TOUR_APP_COPY.mail(false)]) {
+  it('Home’s Projects and Tickets promise nothing across servers', () => {
+    for (const copy of [TOUR_APP_COPY.projects, TOUR_APP_COPY.tickets]) {
       expect(copy).not.toMatch(/server(s)? you|every server|any server|across/i)
     }
   })
@@ -393,13 +371,66 @@ describe('the one-line bar’s line, per step', () => {
       for (const st of tour.steps) if (stepSurface(st)) lines[st.id] = st.compact ?? TOUR_UI_COPY.closeToGoOn
     }
     expect(lines).toEqual({
-      'one-picker': 'Close it, or press Next.',
-      'server-picker': 'Close it, or press Next.',
       usage: 'Close it to go on.',
       help: 'Close it to go on.',
-      profile: 'Close it to go on.',
       'view-menu': 'Choose Thread to go on.',
       'new-tab': 'Close it, or press Next.',
     })
+  })
+})
+
+describe('each step’s own number', () => {
+  /** What the daemon may hold from before 0.47.5: the step's place in the
+   *  lists as they were then. A number here never moves to another step. */
+  const KEPT: Record<string, Record<string, number>> = {
+    tour_app: {
+      'one-agents': 2, 'one-projects': 3, 'one-tickets': 4, toggle: 10, 'toggle-to-home': 11, 'home-projects': 13, 'home-tickets': 14,
+      'to-server': 18, 'server-agents': 20, usage: 23, help: 26, settings: 28, 'settings-member': 29,
+    },
+    tour_workspace: {
+      'to-server': 0, 'to-agents': 1, 'agent-row': 2, terminal: 3, thread: 4, 'view-menu': 5, chatter: 6, 'new-tab': 7, design: 8, mobile: 9,
+      'mobile-watch': 10, 'open-files': 11, files: 12, 'open-chats': 13, chats: 14, 'chats-list': 15, 'open-agent': 16, agent: 17, permissions: 18,
+      'permissions-read': 19, 'admin-agent': 20, settings: 21,
+    },
+    tour_make_agent: { 'to-server': 1, 'to-agents': 2, add: 3, create: 4 },
+    tour_hello: { agent: 0, write: 1, answer: 2 },
+  }
+
+  it('is as it always was, is its own, rises along the tour, and fits what the daemon keeps', () => {
+    for (const id of TOUR_IDS) {
+      const steps = tourById(id)!.steps
+      expect([id, Object.fromEntries(steps.map((s) => [s.id, s.num]))]).toEqual([id, KEPT[id]])
+      const nums = steps.map((s) => s.num!)
+      expect([...nums].sort((a, b) => a - b)).toEqual(nums)
+      expect(new Set(nums).size).toBe(nums.length)
+      expect(Math.max(...nums)).toBeLessThanOrEqual(64)
+    }
+  })
+
+  it('a tour left partway before goes on at the first step still there, or the last one', async () => {
+    const { resumeIndex } = await import('./runner')
+    const at = (tour: Tour, kept: number, ctx: Partial<TourContext> = {}): string => {
+      const steps = tour.steps.filter((s) => !s.when || s.when({ ...CTX, ...ctx }))
+      return steps[resumeIndex(tour, steps, kept)].id
+    }
+    // One server: the picker (0), Chats (1), Agents, Projects, Tickets, then
+    // Mail, the Library, Org, Gardens (5-9); Keep awake (24) and the profile (27).
+    expect([0, 1, 2, 3, 4, 5, 7, 9, 23, 24, 26, 27, 28].map((n) => at(tourApp(), n))).toEqual([
+      'one-agents', 'one-agents', 'one-agents', 'one-projects', 'one-tickets', 'usage', 'usage', 'usage', 'usage', 'help', 'help', 'settings', 'settings',
+    ])
+    // A Member whose kept step was the Owner's Settings step.
+    expect(at(tourApp(), 28, { role: 'member' })).toBe('settings-member')
+    // Two servers: Home's Chats (12), Mail, Gardens (15-17), Server's picker (19), Library, Org.
+    win.mode = 'home'
+    expect([10, 12, 15, 17, 18, 19, 21, 22].map((n) => at(tourApp(), n, { oneServer: false }))).toEqual([
+      'toggle', 'home-projects', 'to-server', 'to-server', 'to-server', 'server-agents', 'usage', 'usage',
+    ])
+    // Home's + (0) of making an agent.
+    win.mode = 'server'
+    win.spot = 'home'
+    expect([0, 2, 3, 4].map((n) => at(tourMakeAgent(), n))).toEqual(['to-agents', 'to-agents', 'add', 'create'])
+    // Past the end: the last step shown.
+    expect(at(tourApp(), 64)).toBe('settings')
+    expect(at(tourMakeAgent(), 40)).toBe('create')
   })
 })

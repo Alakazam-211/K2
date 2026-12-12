@@ -34,6 +34,8 @@ import { subscribeToursSwitch, toursOn } from './switch'
 
 /** How long a step waits for a late target before it drops out. */
 export const TARGET_WAIT_MS = 5000
+/** After a step that opened a page, how long the next one waits to draw. */
+export const PAGE_HOLD_MS = 1000
 /** How often the runner looks (targets, conditions, Zen). */
 export const TOUR_TICK_MS = 100
 
@@ -68,6 +70,9 @@ export interface TourRunnerState {
   /** The step's own surface (a menu, Help, the profile panel) is on screen:
    *  Esc is that surface's to close, not Stop tour (`stepSurface`). */
   surfaceUp: boolean
+  /** Nothing is drawn for a moment, and nothing is in the way: the last
+   *  step opened a page (`PAGE_HOLD_MS`). */
+  holding: boolean
   /** The step's words now (`TourStep.copy` may follow what happens). */
   copy: string
   /** The callout shows Next (Done on the last step). */
@@ -87,6 +92,7 @@ const IDLE: Omit<TourRunnerState, 'stepKey'> = {
   phase: 'seeking',
   target: null,
   surfaceUp: false,
+  holding: false,
   copy: '',
   primary: false,
   action: null,
@@ -102,6 +108,8 @@ const set = useTourRunner.setState
 let timer: ReturnType<typeof setInterval> | null = null
 let offSwitch: (() => void) | null = null
 let seekStartedAt = 0
+/** When the moment before this step draws is over. */
+let holdUntil = 0
 /** An `appearsThenGone` step's element has appeared. */
 let appeared = false
 /** Some step of this run was drawn. */
@@ -194,8 +202,11 @@ export function liveTourCount(s: TourRunnerState = get()): LiveTourCount | null 
 function onDocumentClick(e: MouseEvent): void {
   const s = get()
   const step = currentTourStep(s)
-  if (s.status !== 'running' || s.phase !== 'shown' || !step || step.advance !== 'click' || !s.target) return
-  if (!(e.target instanceof Node) || !s.target.contains(e.target)) return
+  if (s.status !== 'running' || !step || step.advance !== 'click') return
+  // Before the step draws, the press still counts: the person went ahead.
+  const pick = s.holding ? pickTourTarget(step.target) : null
+  const target = pick?.kind === 'found' ? pick.element : s.phase === 'shown' ? s.target : null
+  if (!target || !(e.target instanceof Node) || !target.contains(e.target)) return
   // Never stop the real click: move on after it has done its work.
   const key = s.stepKey
   setTimeout(() => advanceFrom(key), 0)
@@ -222,10 +233,11 @@ function uninstall(): void {
   if (typeof document !== 'undefined') document.removeEventListener('click', onDocumentClick, true)
 }
 
-function enterStep(sameTarget = false): void {
+function enterStep(sameTarget = false, hold = false): void {
   seekStartedAt = deps.now()
+  holdUntil = hold ? seekStartedAt + PAGE_HOLD_MS : 0
   appeared = false
-  set((s) => ({ phase: 'seeking', target: null, stepKey: s.stepKey + 1, surfaceUp: false, sameTarget }))
+  set((s) => ({ phase: 'seeking', target: null, stepKey: s.stepKey + 1, surfaceUp: false, sameTarget, holding: hold }))
   const step = currentTourStep()
   attempt(() => step?.enter?.())
   if (step) noteWords(step)
@@ -313,6 +325,8 @@ export function tick(): void {
   if (tour.done && !completed && attempt(tour.done) === true) {
     complete(tour)
     if (!tour.stayWhenDone) {
+      // What they made has the window now: the focus stays with it.
+      focusBefore = null
       teardown()
       return
     }
@@ -337,6 +351,14 @@ export function tick(): void {
   if (s.index > 0 && step.backWhen && attempt(step.backWhen) === true) {
     backStep()
     return
+  }
+  if (s.holding) {
+    if (deps.now() < holdUntil) {
+      if (conditionMet(step)) advanceFrom(s.stepKey)
+      return
+    }
+    seekStartedAt = deps.now()
+    set({ holding: false })
   }
   noteSurface(step)
   noteWords(step)
@@ -445,7 +467,7 @@ export function nextStep(): void {
     return
   }
   set({ index: s.index + 1 })
-  enterStep(ringsSame(step, s.steps[s.index + 1]))
+  enterStep(ringsSame(step, s.steps[s.index + 1]), step.opensPage === true)
 }
 
 export function backStep(): void {

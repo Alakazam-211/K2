@@ -43,6 +43,7 @@ export function tourHello(): Tour {
       target: 'sidebar-agent',
       copy: () => C.agent(name(), agent?.lead === true),
       advance: 'click',
+      opensPage: true,
       enter: () => {
         onRow = true
       },

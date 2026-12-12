@@ -242,9 +242,13 @@ function Layer(): React.JSX.Element | null {
   const primary = useTourRunner((s) => s.primary)
   const action = useTourRunner((s) => s.action)
   const sameTarget = useTourRunner((s) => s.sameTarget)
+  const holding = useTourRunner((s) => s.holding)
   const reduced = useReducedMotion()
   const active = status === 'running' && step !== null
-  const shown = active && phase === 'shown' && target !== null
+  // A moment with nothing drawn, after a step opened a page: the dim and the
+  // ring go as at the end of a tour, and come back with the next step.
+  const drawing = active && !holding
+  const shown = drawing && phase === 'shown' && target !== null
 
   const [frame, setFrame] = useState<TourFrame | null>(null)
   /** The last frame, kept for the dim's fade-out after the tour ends. */
@@ -313,10 +317,13 @@ function Layer(): React.JSX.Element | null {
 
   // The dim fades in once, when the tour first draws.
   const dimUp = useRef(false)
+  /** Nothing was drawn for a moment before this step. */
+  const held = useRef(false)
   useLayoutEffect(() => {
     if (ready && !dimUp.current) {
       dimUp.current = true
-      fadeIn(layerRef.current, reduced)
+      if (!(reduced && held.current)) fadeIn(layerRef.current, reduced)
+      held.current = false
     }
   }, [ready, reduced])
 
@@ -340,17 +347,19 @@ function Layer(): React.JSX.Element | null {
     return () => document.removeEventListener('keydown', onKey)
   }, [active, surfaceUp])
 
-  // The tour ended (Stop, Done, Zen): fade the dim out from its last frame.
-  useEffect(() => {
-    if (active) return
+  // The tour ended (Stop, Done, Zen), or holds for a moment: fade the dim out
+  // from its last frame (in a hold under reduced motion it just goes).
+  useLayoutEffect(() => {
+    if (drawing) return
+    held.current = holding
     dimUp.current = false
     prev.current = null
     setFrame(null)
     if (lastFrame.current) {
-      setGhost(lastFrame.current)
+      if (!(holding && reduced)) setGhost(lastFrame.current)
       lastFrame.current = null
     }
-  }, [active])
+  }, [drawing, holding, reduced])
   const ghostRef = useRef<SVGSVGElement>(null)
   useLayoutEffect(() => {
     if (!ghost) return
@@ -373,7 +382,7 @@ function Layer(): React.JSX.Element | null {
   const onBack = useCallback(() => backStep(), [])
   const onStop = useCallback(() => stopTour(), [])
 
-  if (!active) {
+  if (!drawing) {
     if (!ghost) return null
     return createPortal(
       <svg

@@ -26,7 +26,7 @@ vi.mock('@/lib/federation', async (orig) => ({
   isTrustedPeerHost: vi.fn(async () => true),
   listAllRemoteConnections: vi.fn(async () => [
     { remote: true, address: 'ai::partner.k2.dev', host: 'partner.k2.dev', agent: 'ai', gone: false, sourceWorkspace: 'Corvina', sourcePath: '/srv/corvina' },
-    { remote: true, address: 'old::rpm.k2.dev', host: 'rpm.k2.dev', agent: 'old', gone: true, sourceWorkspace: 'Atlas', sourcePath: '/srv/atlas' },
+    { remote: true, address: 'old::partner.k2.dev', host: 'partner.k2.dev', agent: 'old', gone: true, sourceWorkspace: 'Atlas', sourcePath: '/srv/atlas' },
   ]),
 }))
 
@@ -79,7 +79,7 @@ function column(name: 'servers' | 'agents'): HTMLElement {
 async function show(): Promise<void> {
   useConnectHostStore.setState({ activeHost: 'local', hosts: [HOST], connectionStatus: 'connected' })
   render(<ConnectionsSection />)
-  await waitFor(() => expect(document.querySelector('[data-agent-row="ai::rpm.k2.dev"]')).not.toBeNull())
+  await waitFor(() => expect(document.querySelector('[data-agent-row="ai::partner.k2.dev"]')).not.toBeNull())
 }
 
 beforeEach(() => {
@@ -134,11 +134,11 @@ describe('Connected Servers layout', () => {
     paneWidth = CONNECTED_SERVERS_TWO_COLUMN_MIN_PX - 40
     await show()
     const serverRow = document.querySelector('[data-server-row="z3"]')
-    const agentRow = document.querySelector('[data-agent-row="ai::rpm.k2.dev"]')
+    const agentRow = document.querySelector('[data-agent-row="ai::partner.k2.dev"]')
     resizePane(CONNECTED_SERVERS_TWO_COLUMN_MIN_PX)
     expect(root().getAttribute('data-servers-layout')).toBe('two-column')
     expect(document.querySelector('[data-server-row="z3"]')).toBe(serverRow)
-    expect(document.querySelector('[data-agent-row="ai::rpm.k2.dev"]')).toBe(agentRow)
+    expect(document.querySelector('[data-agent-row="ai::partner.k2.dev"]')).toBe(agentRow)
     resizePane(600)
     expect(root().getAttribute('data-servers-layout')).toBe('stacked')
     expect(document.querySelector('[data-server-row="z3"]')).toBe(serverRow)
@@ -146,17 +146,17 @@ describe('Connected Servers layout', () => {
 
   it('agent rows use the server rows’ chips: Connected, or Gone with the reason', async () => {
     await show()
-    const ok = document.querySelector<HTMLElement>('[data-agent-row="ai::rpm.k2.dev"]')!
+    const ok = document.querySelector<HTMLElement>('[data-agent-row="ai::partner.k2.dev"]')!
     const okChip = ok.querySelector<HTMLElement>('[data-server-status="health"]')!
     expect(okChip.textContent).toBe('Connected')
     expect(okChip.dataset.tone).toBe('ok')
-    expect(ok.textContent).toContain('rpm.k2.dev')
+    expect(ok.textContent).toContain('partner.k2.dev')
     expect(ok.textContent).toContain('Workspace Corvina')
-    const gone = document.querySelector<HTMLElement>('[data-agent-row="old::rpm.k2.dev"]')!
+    const gone = document.querySelector<HTMLElement>('[data-agent-row="old::partner.k2.dev"]')!
     const goneChip = gone.querySelector<HTMLElement>('[data-server-status="health"]')!
     expect(goneChip.textContent).toBe('Gone')
     expect(goneChip.dataset.tone).toBe('warn')
-    expect(gone.querySelector('[data-gone="true"]')?.textContent).toContain('Its workspace is no longer on rpm.k2.dev.')
+    expect(gone.querySelector('[data-gone="true"]')?.textContent).toContain('Its workspace is no longer on partner.k2.dev.')
     expect(gone.querySelector('[data-gone="true"]')?.textContent).toContain('Add it again from Atlas’s Connections tab.')
   })
 })

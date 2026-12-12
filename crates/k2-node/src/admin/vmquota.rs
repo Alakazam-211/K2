@@ -6,7 +6,7 @@
 //! gid, its hard limit the disks' apparent sizes plus [`PROJECT_HEADROOM`],
 //! set before any file of the VM exists ([`super::vmdisk::prepare`]). A
 //! file's owner can change its project id without any capability
-//! (`FS_IOC_FSSETXATTR`, a pool host), so the disks are root's (`root:gid`
+//! (`FS_IOC_FSSETXATTR`, seen on a pool host), so the disks are root's (`root:gid`
 //! 0660) and the VMM owns none of them. The VMM does own its jail folder
 //! (the jailer makes it so) and could re-project that; anything it creates
 //! there is its uid's, so a small **user quota** on the VMM's uid

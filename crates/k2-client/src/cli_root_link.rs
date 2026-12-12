@@ -6,7 +6,7 @@
 //! Install CLI, with macOS's administrator prompt, so the link is in a
 //! root-owned folder. After the switch to K5 that link still runs K2's
 //! command, and the app may not ask the person for an admin password to
-//! change it (the owner, 12-11: the move from K2 to K5 just happens). When
+//! change it (12-11: the move from K2 to K5 just happens). When
 //! this brand's signed power helper is installed (a root copy in
 //! `/Library/PrivilegedHelperTools`, run with `sudo -n` through its one
 //! sudoers line), the app asks it instead. This module is that verb's

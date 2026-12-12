@@ -58,7 +58,7 @@ pub const NODE_FD: i32 = 1;
 /// `SetLoginEnvironment=no` and `MemoryPressureWatch=off` and unsets the
 /// rest of what systemd passes (`PATH LANG INVOCATION_ID SYSTEMD_EXEC_PID
 /// JOURNAL_STREAM USER LOGNAME HOME SHELL`); this one systemd 255 adds after
-/// that (a pool host, 12-03). The worker never reads it.
+/// that (seen on a pool host, 12-03). The worker never reads it.
 pub const ENV_ALLOWED: &[&str] = &["MEMORY_PRESSURE_WATCH"];
 
 /// Is this environment root's: every name on [`ENV_ALLOWED`], none twice?
@@ -720,7 +720,7 @@ mod tests {
         }
     }
 
-    /// `/proc/self/status` as setpriv leaves it (a pool host, 12-03).
+    /// `/proc/self/status` as setpriv leaves it (seen on a pool host, 12-03).
     const GOOD: &str = "Name:\tk2-node\nUmask:\t0022\nUid:\t2000000002\t2000000002\t2000000002\t2000000002\n\
 Gid:\t2000000000\t2000000000\t2000000000\t2000000000\nGroups:\t2000000000 \nNoNewPrivs:\t1\nSeccomp:\t0\n\
 CapInh:\t0000000000000000\nCapPrm:\t0000000000000000\nCapEff:\t0000000000000000\n\

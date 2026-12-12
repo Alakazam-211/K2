@@ -1933,7 +1933,7 @@ mod tests {
     }
 
     /// The root test's ids (`K2_VMW_TEST_IDS=worker:gid`; the VMM's one
-    /// below; default a pool host's spike ids).
+    /// below; default the spike's ids on a pool host).
     fn root_ids(_u: VmUids) -> VmUids {
         let (w, g) = std::env::var("K2_VMW_TEST_IDS")
             .ok()

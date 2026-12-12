@@ -2159,8 +2159,8 @@ mod tests {
             (403, "POST", "/cli/compute/grants/revoke", vec![], None, json!({"error":{"code":"owner_only"}}), "compute.use"),
             // 0.46.18: an agent's `k2 compute node pinned-only <node> on|off`.
             (403, "POST", "/cli/compute/nodes/pinned-only", vec![], Some(json!({"node":"rig4","on":true})), json!({"error":{"code":"owner_only","hint":"x"}}), "compute.node.pinned-only"),
-            (403, "POST", "/cli/federation/peers/unpair", vec![], Some(json!({"peer":"partner.k2.dev"})), json!({"error":{"code":"owner_only"}}), "federation.peer-unpair"),
-            (403, "POST", "/cli/federation/peers/block", vec![], Some(json!({"peer":"partner.k2.dev"})), json!({"error":{"code":"owner_only"}}), "federation.peer-block"),
+            (403, "POST", "/cli/federation/peers/unpair", vec![], Some(json!({"peer":"peer.example"})), json!({"error":{"code":"owner_only"}}), "federation.peer-unpair"),
+            (403, "POST", "/cli/federation/peers/block", vec![], Some(json!({"peer":"peer.example"})), json!({"error":{"code":"owner_only"}}), "federation.peer-block"),
             (403, "POST", "/cli/compute/nodes/pinned-only", vec![], Some(json!({"node":"rig4","on":false})), json!({"error":{"code":"owner_only","hint":"x"}}), "compute.node.pinned-only"),
             // 0.46.20: an agent's `k2 compute node remove <node>`.
             (403, "POST", "/cli/compute/nodes/remove", vec![], Some(json!({"node":"rig4"})), json!({"error":{"code":"owner_only","hint":"x"}}), "compute.node.remove"),

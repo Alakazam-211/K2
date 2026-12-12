@@ -221,7 +221,7 @@ async fn unpair_block_and_unblock_over_the_port_and_the_agents_card() {
         let db = k2_core::db::shared();
         let conn = db.lock();
         let id = uuid::Uuid::new_v4().to_string();
-        k2_core::db::schema::WorkspaceRemoteConnection::create(&conn, &id, &a.id, "bob::partner.k2.dev", "partner.k2.dev", "bob", Some(&fp)).expect("remote row");
+        k2_core::db::schema::WorkspaceRemoteConnection::create(&conn, &id, &a.id, "bob::peer.example", "peer.example", "bob", Some(&fp)).expect("remote row");
     }
     let r = call(port, "GET", &format!("/cli/connections?action=list&project={}", enc(&a.path)), OWNER, None).await;
     assert_eq!(r.status, 200, "{}", r.body);

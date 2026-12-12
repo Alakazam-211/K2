@@ -98,7 +98,7 @@ fn own_ids() -> Vec<String> {
 }
 
 /// Ids nothing on the host uses (`K2_VMW_TEST_IDS=uid:gid`; default
-/// a pool host's spike ids).
+/// the spike's ids on a pool host).
 fn test_ids() -> (u32, u32) {
     std::env::var("K2_VMW_TEST_IDS")
         .ok()

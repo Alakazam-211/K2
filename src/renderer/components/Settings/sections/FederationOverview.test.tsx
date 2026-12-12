@@ -26,8 +26,8 @@ import { useSettingsStore } from '@/stores/settings'
 
 const CONN = {
   remote: true,
-  address: 'ai::rpm.k2.dev',
-  host: 'rpm.k2.dev',
+  address: 'ai::partner.k2.dev',
+  host: 'partner.k2.dev',
   agent: 'ai',
   gone: false,
   sourceWorkspace: 'Corvina',
@@ -100,7 +100,7 @@ describe('FederationOverview', () => {
       list.mockResolvedValue([{ ...CONN, gone: true }])
       render(<FederationOverview />)
       const note = await screen.findByText(/Add it again from Corvina’s Connections tab\./)
-      expect(note.textContent).toContain('Its workspace is no longer on rpm.k2.dev.')
+      expect(note.textContent).toContain('Its workspace is no longer on partner.k2.dev.')
       fireEvent.click(screen.getByRole('button', { name: 'Open Corvina’s Connections tab' }))
       expect(open).toHaveBeenCalledWith('projects', 'p-corvina', 'connections')
     } finally {
@@ -114,8 +114,8 @@ describe('FederationOverview', () => {
     await clickRemove()
     act(() => useConfirmDialogStore.getState().onResolve?.(true))
     const problem = await screen.findByTestId('connections-agent-remove-error')
-    expect(problem.textContent).toContain('Couldn’t remove ai::rpm.k2.dev.')
+    expect(problem.textContent).toContain('Couldn’t remove ai::partner.k2.dev.')
     expect(problem.textContent).toContain('The server said: database is locked.')
-    expect(document.querySelector('[data-agent-row="ai::rpm.k2.dev"]')).not.toBeNull()
+    expect(document.querySelector('[data-agent-row="ai::partner.k2.dev"]')).not.toBeNull()
   })
 })

@@ -103,16 +103,16 @@ const ROSTERS = {
     },
     {
       kind: 'peer',
-      key: 'fp-rpm',
-      fingerprint: 'fp-rpm',
+      key: 'fp-partner',
+      fingerprint: 'fp-partner',
       label: 'RPM',
-      subdomain: 'rpm',
+      subdomain: 'partner',
       base_url: '',
-      host: 'rpm.k2.dev',
+      host: 'partner.k2.dev',
       repair_recommended: false,
       status: 'ok',
       error: null,
-      agents: [agent('r1', 'Argus', 'argus'), agent('r2', 'Corvina', 'corvina', ['cora']), agent('r3', 'globex', 'globex')],
+      agents: [agent('r1', 'Argus', 'atlas'), agent('r2', 'Corvina', 'corvina', ['cora']), agent('r3', 'globex', 'globex')],
     },
   ],
   timeout_secs: 5,
@@ -195,14 +195,14 @@ describe('AddConnectionPicker: sections in the daemon order', () => {
   it('shows This server first, then each paired server, rows A to Z, without the workspace itself', async () => {
     render(<Harness />)
     await screen.findByText('RPM')
-    expect(sectionKeys()).toEqual(['local', 'peer:fp-acme', 'peer:fp-old', 'peer:fp-rpm'])
+    expect(sectionKeys()).toEqual(['local', 'peer:fp-acme', 'peer:fp-old', 'peer:fp-partner'])
     expect(rowLabels('local')).toEqual(['Billing', 'Corvina'])
-    expect(rowLabels('peer:fp-rpm')).toEqual(['Argus', 'Corvina', 'globex'])
+    expect(rowLabels('peer:fp-partner')).toEqual(['Argus', 'Corvina', 'globex'])
     // The handle and the server are the row's detail (a peer names its
     // workspace freely; the server is always beside it); the host also sits
     // beside the server name.
-    expect(within(option('peer:fp-rpm', 'Argus')).getByText('argus · rpm.k2.dev')).toBeTruthy()
-    expect(within(sectionEl('peer:fp-rpm')).getByText('· rpm.k2.dev')).toBeTruthy()
+    expect(within(option('peer:fp-partner', 'Argus')).getByText('atlas · partner.k2.dev')).toBeTruthy()
+    expect(within(sectionEl('peer:fp-partner')).getByText('· partner.k2.dev')).toBeTruthy()
     // One request paints it all.
     expect(cli.calls.filter((c) => c.route.startsWith('federation/')).map((c) => c.route)).toEqual(['federation/peer-rosters'])
   })
@@ -223,7 +223,7 @@ describe('AddConnectionPicker: sections in the daemon order', () => {
     fireEvent.click(within(status).getByRole('button', { name: 'Retry' }))
     await waitFor(() => expect(rowLabels('peer:fp-old')).toEqual(['Laptop agent']))
     expect(sectionEl('peer:fp-old').hasAttribute('data-dim')).toBe(false)
-    expect(sectionKeys()).toEqual(['local', 'peer:fp-acme', 'peer:fp-old', 'peer:fp-rpm'])
+    expect(sectionKeys()).toEqual(['local', 'peer:fp-acme', 'peer:fp-old', 'peer:fp-partner'])
   })
 
   it('shows the re-pair hint inline, and Re-pair opens Connected Servers', async () => {
@@ -232,7 +232,7 @@ describe('AddConnectionPicker: sections in the daemon order', () => {
     const hint = sectionEl('peer:fp-acme').querySelector('[data-repair-hint]') as HTMLElement
     expect(hint.textContent).toContain('older pairing')
     expect(hint.getAttribute('title')).toContain('Paired with the older pairing code')
-    expect(sectionEl('peer:fp-rpm').querySelector('[data-repair-hint]')).toBeNull()
+    expect(sectionEl('peer:fp-partner').querySelector('[data-repair-hint]')).toBeNull()
     fireEvent.click(within(hint).getByRole('button', { name: 'Re-pair' }))
     expect(useSettingsStore.getState().activeSection).toBe('connections')
   })
@@ -249,7 +249,7 @@ describe('AddConnectionPicker: sections in the daemon order', () => {
     await screen.findByText('RPM')
     expect(sectionEl('peer:fp-acme').querySelector('[data-listing="rejected"]')?.textContent).toContain('Acme refused this server')
     expect(sectionEl('peer:fp-acme').hasAttribute('data-dim')).toBe(true)
-    expect(sectionEl('peer:fp-rpm').querySelector('[data-listing="empty"]')?.textContent).toContain('No connectable agents on this server')
+    expect(sectionEl('peer:fp-partner').querySelector('[data-listing="empty"]')?.textContent).toContain('No connectable agents on this server')
   })
 })
 
@@ -257,12 +257,12 @@ describe('AddConnectionPicker: search and keyboard', () => {
   it('matches every token across name, handle, alias and server', async () => {
     render(<Harness />)
     await screen.findByText('RPM')
-    fireEvent.change(search(), { target: { value: 'rpm corv' } })
-    expect(sectionKeys()).toEqual(['peer:fp-rpm'])
-    expect(rowLabels('peer:fp-rpm')).toEqual(['Corvina'])
+    fireEvent.change(search(), { target: { value: 'partner corv' } })
+    expect(sectionKeys()).toEqual(['peer:fp-partner'])
+    expect(rowLabels('peer:fp-partner')).toEqual(['Corvina'])
 
     fireEvent.change(search(), { target: { value: 'cora' } })
-    expect(rowLabels('peer:fp-rpm')).toEqual(['Corvina'])
+    expect(rowLabels('peer:fp-partner')).toEqual(['Corvina'])
 
     fireEvent.change(search(), { target: { value: 'acme.k2' } })
     expect(sectionKeys()).toEqual(['peer:fp-acme'])
@@ -316,14 +316,14 @@ describe('AddConnectionPicker: search and keyboard', () => {
 describe('AddConnectionPicker: connected agents and adding', () => {
   it('shows agents already connected checked, and clicking one does nothing', async () => {
     const onAddRemote = vi.fn(async () => null)
-    render(<Harness local={['ws-corvina']} remote={['argus::partner.k2.dev']} onAddRemote={onAddRemote} />)
+    render(<Harness local={['ws-corvina']} remote={['atlas::partner.k2.dev']} onAddRemote={onAddRemote} />)
     await screen.findByText('RPM')
-    const argus = option('peer:fp-rpm', 'Argus')
-    expect(argus.getAttribute('data-row-state')).toBe('checked')
-    expect(argus.getAttribute('title')).toBe('Already connected to argus::rpm.k2.dev')
+    const atlas = option('peer:fp-partner', 'Argus')
+    expect(atlas.getAttribute('data-row-state')).toBe('checked')
+    expect(atlas.getAttribute('title')).toBe('Already connected to atlas::partner.k2.dev')
     expect(option('local', 'Corvina').getAttribute('data-row-state')).toBe('checked')
-    expect(option('peer:fp-rpm', 'Corvina').getAttribute('data-row-state')).toBe('pickable')
-    fireEvent.click(argus)
+    expect(option('peer:fp-partner', 'Corvina').getAttribute('data-row-state')).toBe('pickable')
+    fireEvent.click(atlas)
     expect(onAddRemote).not.toHaveBeenCalled()
   })
 
@@ -331,10 +331,10 @@ describe('AddConnectionPicker: connected agents and adding', () => {
     const onAddRemote = vi.fn(async () => null)
     render(<Harness onAddRemote={onAddRemote} />)
     await screen.findByText('RPM')
-    fireEvent.click(option('peer:fp-rpm', 'globex'))
-    fireEvent.click(option('peer:fp-rpm', 'globex'))
-    await waitFor(() => expect(option('peer:fp-rpm', 'globex').getAttribute('data-row-state')).toBe('checked'))
-    expect(onAddRemote).toHaveBeenCalledWith('globex::rpm.k2.dev')
+    fireEvent.click(option('peer:fp-partner', 'globex'))
+    fireEvent.click(option('peer:fp-partner', 'globex'))
+    await waitFor(() => expect(option('peer:fp-partner', 'globex').getAttribute('data-row-state')).toBe('checked'))
+    expect(onAddRemote).toHaveBeenCalledWith('globex::partner.k2.dev')
     fireEvent.click(option('peer:fp-acme', 'Jobs'))
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
     await waitFor(() => expect(option('peer:fp-acme', 'Jobs').getAttribute('data-row-state')).toBe('checked'))
@@ -347,10 +347,10 @@ describe('AddConnectionPicker: connected agents and adding', () => {
     render(<Harness />)
     await screen.findByText('RPM')
     // RPM has a workspace called Corvina, as This server does.
-    fireEvent.click(option('peer:fp-rpm', 'Corvina'))
+    fireEvent.click(option('peer:fp-partner', 'Corvina'))
     const confirm = document.querySelector('[data-picker-confirm]') as HTMLElement
     expect(confirm.textContent).toContain('Connect News desk ↔ Corvina · partner.k2.dev?')
-    expect(within(option('peer:fp-rpm', 'Corvina')).getByText('corvina · partner.k2.dev')).toBeTruthy()
+    expect(within(option('peer:fp-partner', 'Corvina')).getByText('corvina · partner.k2.dev')).toBeTruthy()
   })
 
   it('shows an add error in the footer and keeps the picker open', async () => {
@@ -362,11 +362,11 @@ describe('AddConnectionPicker: connected agents and adding', () => {
       />,
     )
     await screen.findByText('RPM')
-    fireEvent.click(option('peer:fp-rpm', 'Argus'))
-    fireEvent.click(option('peer:fp-rpm', 'Argus'))
+    fireEvent.click(option('peer:fp-partner', 'Argus'))
+    fireEvent.click(option('peer:fp-partner', 'Argus'))
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toBe('Couldn’t connect to Argus · rpm.k2.dev: peer is not trusted')
-    expect(option('peer:fp-rpm', 'Argus').getAttribute('data-row-state')).toBe('pickable')
+    expect(alert.textContent).toBe('Couldn’t connect to Argus · partner.k2.dev: peer is not trusted')
+    expect(option('peer:fp-partner', 'Argus').getAttribute('data-row-state')).toBe('pickable')
   })
 })
 
@@ -560,7 +560,7 @@ describe('Connections panel: the + picker closes like a popover', () => {
     if (!list) throw new Error('no listbox in the picker')
     press(list)
     expect(picker()).toBe(el)
-    press(sectionEl('peer:fp-rpm'))
+    press(sectionEl('peer:fp-partner'))
     expect(picker()).toBe(el)
   })
 

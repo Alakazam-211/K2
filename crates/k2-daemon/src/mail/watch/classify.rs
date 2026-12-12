@@ -124,7 +124,7 @@ mod tests {
         MailAddr { name: None, email: e.to_string() }
     }
     fn host() -> AuthAuthority {
-        AuthAuthority::ThisBox(Some("mx.lztek.io".to_string()))
+        AuthAuthority::ThisBox(Some("mx.example.com".to_string()))
     }
     fn lines(s: &[&str]) -> Vec<String> {
         s.iter().map(|x| x.to_string()).collect()
@@ -152,7 +152,7 @@ mod tests {
         )
     }
 
-    const PASS: &str = "mx.lztek.io; dmarc=pass header.from=acme.com";
+    const PASS: &str = "mx.example.com; dmarc=pass header.from=acme.com";
 
     #[test]
     fn a_vip_who_passes_dmarc_is_vip() {
@@ -162,7 +162,7 @@ mod tests {
 
     #[test]
     fn a_vip_who_fails_dmarc_is_a_flagged_digest_item_not_an_interrupt() {
-        let c = run(&[addr("jane@acme.com")], &lines(&["mx.lztek.io; dmarc=fail header.from=acme.com"]), &host(), &[vip("jane@acme.com")], Wake::All);
+        let c = run(&[addr("jane@acme.com")], &lines(&["mx.example.com; dmarc=fail header.from=acme.com"]), &host(), &[vip("jane@acme.com")], Wake::All);
         assert_eq!(c, Class::Digest { flag: Some("claimed VIP, failed authentication".to_string()) });
     }
 
@@ -172,7 +172,7 @@ mod tests {
         // lower one says pass. Nothing vouches for this sender.
         let c = run(
             &[addr("ceo@acme.com")],
-            &lines(&["mx.lztek.io; spf=pass", "evil.example; dmarc=pass header.from=acme.com"]),
+            &lines(&["mx.example.com; spf=pass", "evil.example; dmarc=pass header.from=acme.com"]),
             &host(),
             &[vip("ceo@acme.com")],
             Wake::All,
@@ -182,13 +182,13 @@ mod tests {
 
     #[test]
     fn a_header_from_naming_another_domain_vouches_for_nobody() {
-        let c = run(&[addr("jane@acme.com")], &lines(&["mx.lztek.io; dmarc=pass header.from=evil.example"]), &host(), &[vip("jane@acme.com")], Wake::All);
+        let c = run(&[addr("jane@acme.com")], &lines(&["mx.example.com; dmarc=pass header.from=evil.example"]), &host(), &[vip("jane@acme.com")], Wake::All);
         assert!(matches!(c, Class::Digest { flag: Some(_) }), "{c:?}");
     }
 
     #[test]
     fn a_domain_entry_matches_exactly_not_subdomains_unless_asked() {
-        let al = lines(&["mx.lztek.io; dmarc=pass header.from=mail.acme.com"]);
+        let al = lines(&["mx.example.com; dmarc=pass header.from=mail.acme.com"]);
         assert!(matches!(run(&[addr("x@mail.acme.com")], &al, &host(), &[vip("@acme.com")], Wake::All), Class::Digest { flag: None }));
         assert!(matches!(run(&[addr("x@mail.acme.com")], &al, &host(), &[vip("@*.acme.com")], Wake::All), Class::Vip { .. }));
     }
@@ -228,7 +228,7 @@ mod tests {
         let facts = Facts {
             from: &from,
             auth_lines: &no_lines,
-            authority: &AuthAuthority::ThisBox(Some("mx.lztek.io".into())),
+            authority: &AuthAuthority::ThisBox(Some("mx.example.com".into())),
             auto_submitted: false,
             own_mail: false,
             sender_on_this_box: true,

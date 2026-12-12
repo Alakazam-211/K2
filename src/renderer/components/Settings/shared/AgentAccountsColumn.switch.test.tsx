@@ -58,20 +58,20 @@ const usage = (windows: Array<{ label: string; used: number; resetsAt: string }>
   harness: 'claude', plan: 'Max', windows, checkedAt: '', status: '', ...extra,
 })
 
-const RAKRI = account({
-  id: 'acc_rakri', label: 'rAKRI', active: true, plan: 'max',
+const HARBOR = account({
+  id: 'acc_harbor', label: 'Harbor', active: true, plan: 'max',
   usage: usage([{ label: 'Session', used: 0.95, resetsAt: IN_TWO_DAYS }, { label: 'Weekly', used: 0.27, resetsAt: IN_TWO_DAYS }], {
     error: 'usage endpoint status 429',
   }),
   usageCheckedAt: NOW_S - 5 * 60,
 })
-const AFSROW = account({
-  id: 'acc_afsrow', label: 'afsrow', plan: 'max',
+const BEACON = account({
+  id: 'acc_beacon', label: 'beacon', plan: 'max',
   usage: usage([{ label: 'Session', used: 0.79, resetsAt: IN_TWO_DAYS }, { label: 'Weekly', used: 0.23, resetsAt: IN_TWO_DAYS }]),
   usageCheckedAt: NOW_S - 3 * 3600,
 })
-const LUMON = account({
-  id: 'acc_lumon', label: 'lumon', plan: 'max',
+const SUMMIT = account({
+  id: 'acc_summit', label: 'summit', plan: 'max',
   usage: usage([{ label: 'Session', used: 0, resetsAt: IN_TWO_DAYS }, { label: 'Weekly', used: 1, resetsAt: IN_TWO_DAYS }]),
   usageCheckedAt: NOW_S - 30,
 })
@@ -80,7 +80,7 @@ const SWITCHED_AT = NOW_S - 2 * 3600
 let logins: unknown[] = []
 let docExtra: Record<string, unknown> = {}
 /** The daemon's server default for Claude (a switch moves it). */
-let defaultId = 'acc_rakri'
+let defaultId = 'acc_harbor'
 
 function doc(): Record<string, unknown> {
   const notYet = (tool: string, display: string) => ({
@@ -91,7 +91,7 @@ function doc(): Record<string, unknown> {
       {
         tool: 'claude', display: 'Claude', supported: true, subscription: true, apiKeys: true, activeId: defaultId,
         liveAccountId: defaultId, switchedAt: SWITCHED_AT, switchedBy: 'owner-token', loginMethod: 'temp_home',
-        accounts: [RAKRI, AFSROW, LUMON].map((a) => ({ ...a, active: a.id === defaultId })), pins: [],
+        accounts: [HARBOR, BEACON, SUMMIT].map((a) => ({ ...a, active: a.id === defaultId })), pins: [],
       },
       notYet('codex', 'Codex'), notYet('grok', 'Grok'), notYet('gemini', 'Gemini'),
       notYet('cursor', 'Cursor Agent'), notYet('pi', 'Pi'), notYet('hermes', 'Hermes'),
@@ -107,7 +107,7 @@ beforeEach(() => {
   resetLlmAccountsForTests()
   logins = []
   docExtra = {}
-  defaultId = 'acc_rakri'
+  defaultId = 'acc_harbor'
   h.daemonCliGet.mockReset()
   h.daemonCliPost.mockReset()
   h.daemonCliGet.mockImplementation(async (route: string) => {
@@ -115,7 +115,7 @@ beforeEach(() => {
     throw new Error(`unexpected GET ${route}`)
   })
   h.daemonCliPost.mockImplementation(async (route: string) => {
-    if (route === 'llm/accounts/login') return { account: account({ id: 'acc_afsrow' }), login: { loginId: 'l1', accountId: 'acc_afsrow', tool: 'claude', label: 'afsrow', mode: 'this_computer', method: 'temp_home', state: 'signing_in', url: null, code: null, error: null, screen: [], startedAt: 1, done: false, banner: null, offerMakeActive: false } }
+    if (route === 'llm/accounts/login') return { account: account({ id: 'acc_beacon' }), login: { loginId: 'l1', accountId: 'acc_beacon', tool: 'claude', label: 'beacon', mode: 'this_computer', method: 'temp_home', state: 'signing_in', url: null, code: null, error: null, screen: [], startedAt: 1, done: false, banner: null, offerMakeActive: false } }
     if (route.startsWith('llm/accounts/')) return {}
     throw new Error(`unexpected POST ${route}`)
   })
@@ -125,7 +125,7 @@ afterEach(() => cleanup())
 
 async function renderColumn(): Promise<void> {
   render(<AgentAccountsColumn />)
-  await screen.findByTestId('llm-account-acc_rakri')
+  await screen.findByTestId('llm-account-acc_harbor')
 }
 
 const makeDefault = (id: string): HTMLButtonElement =>
@@ -136,10 +136,10 @@ const confirmButton = (name: string): HTMLElement => within(screen.getByTestId('
 describe('switching the server default', () => {
   it('asks first, naming from → to; Cancel sends nothing', async () => {
     await renderColumn()
-    fireEvent.click(makeDefault('acc_afsrow'))
-    const dialog = screen.getByRole('dialog', { name: 'Make “afsrow” the Claude server default?' })
-    expect(dialog.textContent).toContain('From: Claude · Max · rAKRI')
-    expect(dialog.textContent).toContain('To: Claude · Max · afsrow')
+    fireEvent.click(makeDefault('acc_beacon'))
+    const dialog = screen.getByRole('dialog', { name: 'Make “beacon” the Claude server default?' })
+    expect(dialog.textContent).toContain('From: Claude · Max · Harbor')
+    expect(dialog.textContent).toContain('To: Claude · Max · beacon')
     expect(dialog.textContent).not.toContain('Warning')
     expect(confirmButton('Make default')).toBeTruthy()
     fireEvent.click(confirmButton('Cancel'))
@@ -150,16 +150,16 @@ describe('switching the server default', () => {
 
   it('warns, but still switches, when the target is at 100%', async () => {
     await renderColumn()
-    fireEvent.click(makeDefault('acc_lumon'))
-    expect(screen.getByTestId('llm-switch-confirm').textContent).toMatch(/Warning: lumon is at 100% of its Weekly limit until /)
+    fireEvent.click(makeDefault('acc_summit'))
+    expect(screen.getByTestId('llm-switch-confirm').textContent).toMatch(/Warning: summit is at 100% of its Weekly limit until /)
     fireEvent.click(confirmButton('Make default'))
-    await waitFor(() => expect(h.daemonCliPost).toHaveBeenCalledWith('llm/accounts/switch', { id: 'acc_lumon' }))
+    await waitFor(() => expect(h.daemonCliPost).toHaveBeenCalledWith('llm/accounts/switch', { id: 'acc_summit' }))
   })
 
   it('a token that is signing in cannot be switched to', async () => {
-    logins = [{ loginId: 'l9', accountId: 'acc_afsrow', tool: 'claude', label: 'afsrow', state: 'waiting_for_browser', done: false }]
+    logins = [{ loginId: 'l9', accountId: 'acc_beacon', tool: 'claude', label: 'beacon', state: 'waiting_for_browser', done: false }]
     await renderColumn()
-    const btn = makeDefault('acc_afsrow')
+    const btn = makeDefault('acc_beacon')
     expect(btn.disabled).toBe(true)
     expect(btn.title).toBe(SIGNING_IN_SWITCH_REASON)
     fireEvent.click(btn)
@@ -179,13 +179,13 @@ describe('switching the server default', () => {
       throw new Error(`unexpected POST ${route}`)
     })
     await renderColumn()
-    fireEvent.click(makeDefault('acc_afsrow'))
+    fireEvent.click(makeDefault('acc_beacon'))
     fireEvent.click(confirmButton('Make default'))
     expect((await screen.findByTestId('llm-row-error')).textContent).toContain(hint.replace(/\.$/, ''))
     // Still usable: another switch asks again.
-    fireEvent.click(makeDefault('acc_lumon'))
+    fireEvent.click(makeDefault('acc_summit'))
     fireEvent.click(confirmButton('Make default'))
-    await waitFor(() => expect(h.daemonCliPost).toHaveBeenCalledWith('llm/accounts/switch', { id: 'acc_lumon' }))
+    await waitFor(() => expect(h.daemonCliPost).toHaveBeenCalledWith('llm/accounts/switch', { id: 'acc_summit' }))
   })
 })
 
@@ -205,7 +205,7 @@ describe('Make default shows the change on the screen', () => {
         return new Promise((resolve, reject) => {
           answer = () => {
             defaultId = body.id ?? ''
-            resolve({ switch: { to: body.id, alreadyActive: false }, account: { ...AFSROW, active: true } })
+            resolve({ switch: { to: body.id, alreadyActive: false }, account: { ...BEACON, active: true } })
           }
           fail = (msg) => reject(new Error(msg))
         })
@@ -219,31 +219,31 @@ describe('Make default shows the change on the screen', () => {
   it('the first confirm sends the switch exactly once', async () => {
     const sw = holdSwitch()
     await renderColumn()
-    fireEvent.click(makeDefault('acc_afsrow'))
+    fireEvent.click(makeDefault('acc_beacon'))
     fireEvent.click(confirmButton('Make default'))
     await waitFor(() => expect(switches()).toBe(1))
     sw.answer()
-    expect(h.daemonCliPost).toHaveBeenCalledWith('llm/accounts/switch', { id: 'acc_afsrow' })
-    await waitFor(() => expect(isDefault('acc_afsrow')).toBe(true))
+    expect(h.daemonCliPost).toHaveBeenCalledWith('llm/accounts/switch', { id: 'acc_beacon' })
+    await waitFor(() => expect(isDefault('acc_beacon')).toBe(true))
     expect(switches()).toBe(1)
   })
 
   it('the badge moves at once, before the daemon answers, and stays after', async () => {
     const sw = holdSwitch()
     await renderColumn()
-    expect(isDefault('acc_rakri')).toBe(true)
-    fireEvent.click(makeDefault('acc_afsrow'))
+    expect(isDefault('acc_harbor')).toBe(true)
+    fireEvent.click(makeDefault('acc_beacon'))
     fireEvent.click(confirmButton('Make default'))
-    await waitFor(() => expect(isDefault('acc_afsrow')).toBe(true))
-    expect(isDefault('acc_rakri')).toBe(false)
+    await waitFor(() => expect(isDefault('acc_beacon')).toBe(true))
+    expect(isDefault('acc_harbor')).toBe(false)
     // The old default now offers Make default; the new one doesn't.
-    expect(makeDefault('acc_rakri').disabled).toBe(false)
-    expect(within(screen.getByTestId('llm-account-acc_afsrow')).queryByRole('button', { name: 'Make default' })).toBeNull()
+    expect(makeDefault('acc_harbor').disabled).toBe(false)
+    expect(within(screen.getByTestId('llm-account-acc_beacon')).queryByRole('button', { name: 'Make default' })).toBeNull()
     sw.answer()
-    expect((await screen.findByText('“afsrow” is now the Claude server default.'))).toBeTruthy()
+    expect((await screen.findByText('“beacon” is now the Claude server default.'))).toBeTruthy()
     await waitFor(() => expect(h.daemonCliGet.mock.calls.filter((c) => c[0] === 'llm/accounts/list').length).toBeGreaterThan(1))
-    expect(isDefault('acc_afsrow')).toBe(true)
-    expect(isDefault('acc_rakri')).toBe(false)
+    expect(isDefault('acc_beacon')).toBe(true)
+    expect(isDefault('acc_harbor')).toBe(false)
   })
 
   it('a list read that began before the switch cannot put the old default back', async () => {
@@ -257,29 +257,29 @@ describe('Make default shows the change on the screen', () => {
     h.daemonCliGet.mockImplementationOnce(() => new Promise((r) => (answerOld = r)))
     void useLlmAccountsStore.getState().load(primaryScope())
     const sw = holdSwitch()
-    fireEvent.click(makeDefault('acc_afsrow'))
+    fireEvent.click(makeDefault('acc_beacon'))
     fireEvent.click(confirmButton('Make default'))
     sw.answer()
-    await screen.findByText('“afsrow” is now the Claude server default.')
+    await screen.findByText('“beacon” is now the Claude server default.')
     answerOld(old)
     const reads = h.daemonCliGet.mock.calls.length
     await waitFor(() => expect(h.daemonCliGet.mock.calls.length).toBeGreaterThan(reads))
     await new Promise((r) => setTimeout(r, 0))
-    expect(isDefault('acc_afsrow')).toBe(true)
-    expect(isDefault('acc_rakri')).toBe(false)
+    expect(isDefault('acc_beacon')).toBe(true)
+    expect(isDefault('acc_harbor')).toBe(false)
     expect(switches()).toBe(1)
   })
 
   it('a refused switch puts the badge back and says why', async () => {
     const sw = holdSwitch()
     await renderColumn()
-    fireEvent.click(makeDefault('acc_afsrow'))
+    fireEvent.click(makeDefault('acc_beacon'))
     fireEvent.click(confirmButton('Make default'))
-    await waitFor(() => expect(isDefault('acc_afsrow')).toBe(true))
+    await waitFor(() => expect(isDefault('acc_beacon')).toBe(true))
     sw.fail('the server is busy')
     expect((await screen.findByTestId('llm-row-error')).textContent).toContain('the server is busy')
-    expect(isDefault('acc_rakri')).toBe(true)
-    expect(isDefault('acc_afsrow')).toBe(false)
+    expect(isDefault('acc_harbor')).toBe(true)
+    expect(isDefault('acc_beacon')).toBe(false)
   })
 })
 
@@ -290,7 +290,7 @@ describe('the server default is Admin and above', () => {
     docExtra = { canChangeDefault: false, changeDefaultReason: REASON }
     await renderColumn()
     expect(screen.getByTestId('llm-default-admin-only').textContent).toBe(REASON)
-    const use = makeDefault('acc_afsrow')
+    const use = makeDefault('acc_beacon')
     expect(use.disabled).toBe(true)
     expect(use.title).toBe(REASON)
     fireEvent.click(use)
@@ -307,7 +307,7 @@ describe('the server default is Admin and above', () => {
     docExtra = { canChangeDefault: true, changeDefaultReason: null }
     await renderColumn()
     expect(screen.queryByTestId('llm-default-admin-only')).toBeNull()
-    expect(makeDefault('acc_afsrow').disabled).toBe(false)
+    expect(makeDefault('acc_beacon').disabled).toBe(false)
     expect((screen.getByRole('button', { name: 'Use next token' }) as HTMLButtonElement).disabled).toBe(false)
   })
 
@@ -323,14 +323,14 @@ describe('the server default is Admin and above', () => {
 describe('what each row says', () => {
   it('the server default says since when and, in its menu, how to sign it in again', async () => {
     await renderColumn()
-    const since = screen.getByTestId('llm-facts-acc_rakri').textContent ?? ''
+    const since = screen.getByTestId('llm-facts-acc_harbor').textContent ?? ''
     expect(since.startsWith('Server default since ')).toBe(true)
     expect(since.length).toBeGreaterThan('Server default since '.length)
-    const row = screen.getByTestId('llm-account-acc_rakri')
+    const row = screen.getByTestId('llm-account-acc_harbor')
     expect(within(row).queryByRole('button', { name: 'Sign in again' })).toBeNull()
     expect(within(row).queryByRole('button', { name: 'Make default' })).toBeNull()
-    expect(screen.queryByTestId('llm-facts-acc_afsrow')).toBeNull()
-    fireEvent.click(within(row).getByRole('button', { name: 'More actions for rAKRI' }))
+    expect(screen.queryByTestId('llm-facts-acc_beacon')).toBeNull()
+    fireEvent.click(within(row).getByRole('button', { name: 'More actions for Harbor' }))
     const relogin = screen.getByRole('menuitem', { name: /^Sign in again/ })
     expect(relogin.getAttribute('aria-disabled')).toBe('true')
     expect(relogin.textContent).toContain(ACTIVE_RELOGIN_HINT)
@@ -338,24 +338,24 @@ describe('what each row says', () => {
 
   it('each row says how old its usage is, and a failed check says so', async () => {
     await renderColumn()
-    expect(screen.getByTestId('llm-usage-age-acc_rakri').textContent).toContain('Usage checked 5 min ago')
-    expect(screen.getByTestId('llm-usage-error-acc_rakri').textContent).toContain('last check failed (usage endpoint status 429)')
-    expect(screen.getByTestId('llm-usage-age-acc_afsrow').textContent).toContain('Usage checked 3 h ago')
-    expect(screen.queryByTestId('llm-usage-error-acc_afsrow')).toBeNull()
-    expect(screen.getByTestId('llm-usage-age-acc_lumon').textContent).toContain('Usage checked just now')
+    expect(screen.getByTestId('llm-usage-age-acc_harbor').textContent).toContain('Usage checked 5 min ago')
+    expect(screen.getByTestId('llm-usage-error-acc_harbor').textContent).toContain('last check failed (usage endpoint status 429)')
+    expect(screen.getByTestId('llm-usage-age-acc_beacon').textContent).toContain('Usage checked 3 h ago')
+    expect(screen.queryByTestId('llm-usage-error-acc_beacon')).toBeNull()
+    expect(screen.getByTestId('llm-usage-age-acc_summit').textContent).toContain('Usage checked just now')
   })
 
   it('Sign in again is on every subscription that is not the default and opens the sign-in', async () => {
     await renderColumn()
-    const row = screen.getByTestId('llm-account-acc_afsrow')
-    fireEvent.click(within(row).getByRole('button', { name: 'More actions for afsrow' }))
+    const row = screen.getByTestId('llm-account-acc_beacon')
+    fireEvent.click(within(row).getByRole('button', { name: 'More actions for beacon' }))
     fireEvent.click(screen.getByRole('menuitem', { name: /^Sign in again/ }))
-    expect(screen.getByRole('dialog', { name: 'Sign “afsrow” in again' })).toBeTruthy()
+    expect(screen.getByRole('dialog', { name: 'Sign “beacon” in again' })).toBeTruthy()
     fireEvent.click(screen.getByTestId('llm-login-start'))
     await waitFor(() =>
-      expect(h.daemonCliPost).toHaveBeenCalledWith('llm/accounts/login', { id: 'acc_afsrow', mode: 'this_computer' }),
+      expect(h.daemonCliPost).toHaveBeenCalledWith('llm/accounts/login', { id: 'acc_beacon', mode: 'this_computer' }),
     )
-    fireEvent.click(within(screen.getByTestId('llm-account-acc_lumon')).getByRole('button', { name: 'More actions for lumon' }))
+    fireEvent.click(within(screen.getByTestId('llm-account-acc_summit')).getByRole('button', { name: 'More actions for summit' }))
     expect(screen.getByRole('menuitem', { name: /^Sign in again/ }).getAttribute('aria-disabled')).toBeNull()
   })
 
@@ -376,9 +376,9 @@ describe('helpers', () => {
   })
 
   it('exhaustedWarnings skips windows that already reset', () => {
-    const a = { ...LUMON, usage: usage([{ label: 'Weekly', used: 1, resetsAt: '2020-01-01T00:00:00Z' }]) } as unknown as LlmAccount
+    const a = { ...SUMMIT, usage: usage([{ label: 'Weekly', used: 1, resetsAt: '2020-01-01T00:00:00Z' }]) } as unknown as LlmAccount
     expect(exhaustedWarnings(a)).toEqual([])
-    expect(exhaustedWarnings(LUMON as unknown as LlmAccount)).toHaveLength(1)
+    expect(exhaustedWarnings(SUMMIT as unknown as LlmAccount)).toHaveLength(1)
   })
 
   it('switchConfirmText names "no token" when nothing is the default yet', () => {

@@ -68,8 +68,8 @@ const PACK = {
 }
 const CONN = {
   remote: true,
-  address: 'ai::rpm.k2.dev',
-  host: 'rpm.k2.dev',
+  address: 'ai::partner.k2.dev',
+  host: 'partner.k2.dev',
   agent: 'ai',
   gone: false,
   sourceWorkspace: 'Corvina',
@@ -174,7 +174,7 @@ describe('the section cache and the window’s server', () => {
     expect(readSectionCache('tickets')).toBeDefined()
 
     useConnectHostStore.setState({
-      activeHost: { id: 'rpm', label: 'rpm', hostname: 'rpm.k2.dev', port: 443, secure: true, token: 't', remember: false } as never,
+      activeHost: { id: 'partner', label: 'partner', hostname: 'partner.k2.dev', port: 443, secure: true, token: 't', remember: false } as never,
     })
     expect(readSectionCache('tickets')).toBeUndefined()
     expect(readSectionCache('context-catalog')).toBeUndefined()

@@ -5861,6 +5861,7 @@ dependencies = [
  "k2-mpc-psd",
  "k2-mpc-text",
  "k2-mpc-timeline",
+ "k2-mpc-xlsx",
  "k2-node",
  "k2-node-proto",
  "k2-ptyd",
@@ -6130,6 +6131,15 @@ dependencies = [
  "k2-mpc-base",
  "roxmltree",
  "thiserror 2.0.18",
+]
+
+[[package]]
+name = "k2-mpc-xlsx"
+version = "0.1.0"
+dependencies = [
+ "k2-mpc-base",
+ "k2-mpc-opc",
+ "roxmltree",
 ]
 
 [[package]]

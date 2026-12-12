@@ -615,6 +615,22 @@ the kit from its public cut, which has no `fuzz/`.
 | **Dependencies** | the kit and k2-mpc-opc (above), and roxmltree 0.21 (MIT OR Apache-2.0) |
 | **Formats** | docx, pptx and xlsx are file formats specified by ECMA-376 and ISO/IEC 29500. The pack is not affiliated with, endorsed by or sponsored by the formats' original vendor |
 
+## Multiplayer kit: k2-mpc-xlsx v0.1.0 (vendored)
+
+The kit's pack for `.xlsx` workbooks: a workbook read into a keyed model and the kit's structure
+index, an app's save merged with an agent's edits by row, targeted agent verbs with a version
+check, and the workbook as a live keyed doc; every write splices only what it changes. K2 builds
+it into the daemon, but no core uses it yet. Vendored beside the kit from its public cut, which
+has no `fuzz/`.
+
+| | |
+|--|--|
+| **What** | `vendor/k2-mpc-xlsx` (depends on `../k2-mpc-base/crates/base` and `../k2-mpc-ooxml/crates/opc`), with its own `NOTICE.md` and `CHANGELOG.md`. `corpus/` is a manifest of test files fetched for a test run, never committed or built |
+| **Upstream** | Alakazam Labs (K2 Cores), `Alakazam-211/k2-mpc-xlsx`, tag `v0.1.0` (the cut `b905635`) |
+| **License** | **MIT OR Apache-2.0** (Copyright (c) 2026 Alakazam Labs), full texts in the vendored repo's `LICENSE-MIT` and `LICENSE-APACHE` |
+| **Dependencies** | the kit and k2-mpc-opc (above), and roxmltree 0.21 (MIT OR Apache-2.0) |
+| **Formats** | docx, pptx and xlsx are file formats specified by ECMA-376 and ISO/IEC 29500. The pack is not affiliated with, endorsed by or sponsored by the formats' original vendor |
+
 ## Multiplayer kit: k2-mpc-timeline v0.1.5 (vendored)
 
 The kit's pack for video timelines: OTIO, FCPXML and PRPROJ files are read into the kit's

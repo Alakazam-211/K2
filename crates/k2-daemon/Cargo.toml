@@ -124,7 +124,13 @@ k2-mpc-psd = { path = "../../vendor/k2-mpc-psd/crates/psd" }
 # k2-mpc-ooxml's `k2-mpc-opc`, by path beside it (vendor/k2-mpc-ooxml). Both are their own
 # workspaces (without their fuzz/ and checkers/), as the other packs.
 k2-mpc-pptx = { path = "../../vendor/k2-mpc-pptx/crates/pptx" }
-k2-mpc-text = { path = "../../vendor/k2-mpc-text/crates/text" }
+# The xlsx pack (K2 Cores, v0.1.0): a workbook's structure index, the merge of an app's
+# save by row, agent verbs and the live keyed doc, over the same package layer as the
+# pptx pack (vendor/k2-mpc-ooxml, beside it). Its own workspace (without its fuzz/), as
+# the other packs. Not used by any core yet: a Sheets core would wire it as the Slides
+# core wires the pptx pack.
+k2-mpc-xlsx = { path = "../../vendor/k2-mpc-xlsx/crates/xlsx" }
+k2-mpc-text ={ path = "../../vendor/k2-mpc-text/crates/text" }
 # File-type packs (K2 Cores, kit v0.21.0), each behind its own core and off by
 # default. Their own workspaces (without their fuzz/), as the other packs.
 # The timeline pack: OTIO, FCPXML and PRPROJ read into a structure index, and

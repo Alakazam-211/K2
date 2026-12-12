@@ -109,6 +109,7 @@ exclude = [
     "vendor/k2-mpc-psd",
     "vendor/k2-mpc-text",
     "vendor/k2-mpc-timeline",
+    "vendor/k2-mpc-xlsx",
     # deckcraft (git subtree, vendor/deckcraft/VENDORED.md): its pptx and render crates are
     # path dependencies of k2-deckrender, never members.
     "vendor/deckcraft",

@@ -389,6 +389,34 @@ describe('PhonePairing in the profile modal (mode="mine")', () => {
     expect(server.contains(button())).toBe(true)
   })
 
+  it.each([
+    ['this computer asks', CONFIRMING(['local-auth']), null],
+    ['a login’s own password', { user: 'ada', source: 'self', needsPassword: true }, 'password'],
+    ['an owner login’s password', CONFIRMING(['owner-login-password'], 'rosa'), 'password'],
+    ['no check on this server', CONFIRMING([]), 'cannot'],
+    ['no login to pair as', { user: null, choices: null, error: { code: 'no_login', hint: 'Make a login first.' } }, 'cannot'],
+    ['several logins, none chosen yet', { user: null, choices: ['ada', 'sam'], needsPassword: true }, null],
+  ])('tells the guide what comes before the press: %s', async (_what, pairAs, needs) => {
+    setLocalFlag(TOURS_SWITCH_KEY, true)
+    handler = () => ({ status: 200, body: { ok: true, devices: [], pairAs } })
+    render(<PhonePairing scope={SCOPE} mode="all" />)
+    await screen.findByRole('button', { name: 'Pair a phone' })
+    expect(document.querySelectorAll('[data-tour="phone-pair"]')).toHaveLength(1)
+    expect(document.querySelector('[data-pair-needs]')?.getAttribute('data-pair-needs') ?? null).toBe(needs)
+  })
+
+  it('several logins: once one that needs a password is chosen, it says so', async () => {
+    setLocalFlag(TOURS_SWITCH_KEY, true)
+    handler = () => ({ status: 200, body: { ok: true, devices: [], pairAs: { user: null, choices: ['ada', 'sam'], needsPassword: true } } })
+    render(<PhonePairing scope={SCOPE} mode="all" />)
+    await screen.findByRole('button', { name: 'Pair a phone' })
+    const panel = document.querySelector('[data-tour="phone-pair"]')!
+    expect(panel.contains(screen.getByLabelText('Pairs as'))).toBe(true)
+    pickValue(screen.getByLabelText('Pairs as'), 'sam')
+    expect(panel.getAttribute('data-pair-needs')).toBe('password')
+    expect(panel.contains(screen.getByLabelText('Your password'))).toBe(true)
+  })
+
   it('with tours off the rows sit in the card itself, with no box around them', async () => {
     handler = () => ({ status: 200, body: { ok: true, devices: [], pairAs: { user: 'ada', source: 'self', needsPassword: true } } })
     const box = async (): Promise<Element | null> => {

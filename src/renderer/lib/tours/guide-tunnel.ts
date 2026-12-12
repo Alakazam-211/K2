@@ -8,7 +8,7 @@
 
 import type { Tour, TourContext } from './types'
 import { anyPresent, startGuideWhenReady, tourAnchor } from './guides'
-import { ACCOUNT_NAME } from '@/lib/brand-copy'
+import { ACCOUNT_SITE } from '@/lib/brand-copy'
 
 export const GUIDE_TUNNEL_ID = 'guide_tunnel'
 
@@ -18,9 +18,9 @@ export const TUNNEL_ADDRESS_ANCHOR = 'tunnel-address'
 
 /** Every word the guide shows (purpose only; names from the brand). */
 export const GUIDE_TUNNEL_COPY = {
-  signIn: `Your ${ACCOUNT_NAME} account holds the addresses you’ve bought. Sign in to choose this server’s address.`,
+  signIn: `Your phone and other people reach this server at an address you buy at ${ACCOUNT_SITE}. If you have one, sign in to choose it. If not, buy one there first.`,
   address:
-    'Choose the address this server uses, from the ones you’ve bought. Your phone and other people reach the server there once the tunnel is on.',
+    'Choose the address this server uses. Your phone and other people reach the server there once the tunnel is on.',
 } as const
 
 const ownerOnly = (ctx: TourContext): boolean => ctx.role === 'owner'

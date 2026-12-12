@@ -362,6 +362,10 @@ function usePhonePairing(mode: PhonePairingMode, scope: ServerScope, nowMs: () =
   // most). Else the guide circles the whole panel: a tour takes no press
   // outside its ring, and the login or password comes first.
   const pressOnly = target !== '' && !needsPassword && !asksOwnerPassword && !noCheckHere && (choices?.length ?? 0) < 2
+  // For the guide's words: no code can be made here at all, or a password
+  // comes before the press (once a login is chosen).
+  const needs: 'cannot' | 'password' | undefined =
+    noCheckHere || (target === '' && !choices?.length) ? 'cannot' : target !== '' && (needsPassword || asksOwnerPassword) ? 'password' : undefined
 
   return {
     view,
@@ -396,6 +400,7 @@ function usePhonePairing(mode: PhonePairingMode, scope: ServerScope, nowMs: () =
     again,
     canPair,
     pressOnly,
+    needs,
   }
 }
 
@@ -568,7 +573,7 @@ function PairingCards({ p }: { p: Pairing }): React.JSX.Element {
     )
   } else {
     pairBody = (
-      <TourBox className="divide-y divide-[var(--color-border)]" data-tour={p.pressOnly ? undefined : 'phone-pair'}>
+      <TourBox className="divide-y divide-[var(--color-border)]" data-tour={p.pressOnly ? undefined : 'phone-pair'} data-pair-needs={p.needs}>
         {choices ? (
           <SettingRow
             label="Pairs as"
@@ -928,7 +933,7 @@ function PairingCompact({ p }: { p: Pairing }): React.JSX.Element {
       )}
 
       {pairAs && !code && !outcome && (
-        <div className="space-y-2" data-pair-as="" data-tour={p.pressOnly ? undefined : 'phone-pair'}>
+        <div className="space-y-2" data-pair-as="" data-tour={p.pressOnly ? undefined : 'phone-pair'} data-pair-needs={p.needs}>
           {pairAs.user ? (
             <p className="m-0 type-hint text-[var(--color-text-secondary)]">
               A new code pairs as <span className="font-mono">{pairAs.user}</span>.

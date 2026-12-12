@@ -9,14 +9,17 @@ export function TourBox({
   children,
   className,
   'data-tour': anchor,
+  'data-pair-needs': needs,
 }: {
   children: ReactNode
   className?: string
   'data-tour'?: string
+  /** The pairing panel's (lib/tours/guide-phone). */
+  'data-pair-needs'?: string
 }): React.JSX.Element {
   if (!useToursOn()) return <>{children}</>
   return (
-    <div className={className} data-tour={anchor}>
+    <div className={className} data-tour={anchor} data-pair-needs={needs}>
       {children}
     </div>
   )

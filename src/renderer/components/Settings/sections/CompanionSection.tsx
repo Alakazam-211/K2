@@ -9,6 +9,7 @@ import googlePlayBadge from '@/assets/google-play-badge.png'
 import { primaryScope } from '@/kessel/server-scope'
 import { PhonePairing, QrCode } from '../shared/PhonePairing'
 import { BetaTag, Button } from '@/components/ui'
+import { TourBox } from '@/components/Tour/TourBox'
 import { SETTING_ROW_HINT, SettingRow, SettingsGroup, SettingsLoadState } from '../controls/SettingControls'
 import { HealthWord, StatusDot } from './ConnectionsParts'
 import { usePhonePairingFocus, usePhonePairingFocusStore } from '@/stores/phone-pairing-focus'
@@ -218,46 +219,49 @@ export function CompanionSection(): React.JSX.Element {
       </header>
 
       <SettingsGroup title="Status" card settingId="companion.status" testId="companion-status" state={statusState}>
-        <SettingRow
-          testId="companion-status-row"
-          label={
-            <span className="inline-flex items-center gap-2 flex-wrap" aria-live="polite">
-              <StatusDot tone={reachable ? 'ok' : 'neutral'} />
-              <HealthWord tone={reachable ? 'ok' : 'neutral'}>{reachable ? 'Reachable' : 'Not reachable from a phone'}</HealthWord>
-              {reachable && (
-                <a
-                  href={publicUrl as string}
-                  target="_blank"
-                  rel="noreferrer"
-                  data-k2-focus=""
-                  className="relative px-0.5 -mx-0.5 font-mono text-[var(--color-accent-text)] hover:underline no-drag"
-                >
-                  {publicUrl}
-                </a>
-              )}
-            </span>
-          }
-          hint={
-            <>
-              {reachable ? 'Your phone reaches this server at this address, at home or away.' : notReachableHint}
-              {copied === 'failed' && (
-                <span role="alert" className="block text-[var(--color-status-error-soft)]">
-                  Couldn&apos;t copy the address. Select it and copy it by hand.
-                </span>
-              )}
-            </>
-          }
-        >
-          {reachable ? (
-            <Button variant="quiet" className="flex-shrink-0" onClick={() => void copyAddress(publicUrl as string)}>
-              {copied === 'done' ? 'Copied' : 'Copy address'}
-            </Button>
-          ) : (
-            <Button variant="accent" className="flex-shrink-0" onClick={goToTunnel}>
-              Open Tunnel
-            </Button>
-          )}
-        </SettingRow>
+        {/* Not reachable: the Connect your phone guide is about this row. */}
+        <TourBox data-tour={reachable ? undefined : 'phone-tunnel-off'}>
+          <SettingRow
+            testId="companion-status-row"
+            label={
+              <span className="inline-flex items-center gap-2 flex-wrap" aria-live="polite">
+                <StatusDot tone={reachable ? 'ok' : 'neutral'} />
+                <HealthWord tone={reachable ? 'ok' : 'neutral'}>{reachable ? 'Reachable' : 'Not reachable from a phone'}</HealthWord>
+                {reachable && (
+                  <a
+                    href={publicUrl as string}
+                    target="_blank"
+                    rel="noreferrer"
+                    data-k2-focus=""
+                    className="relative px-0.5 -mx-0.5 font-mono text-[var(--color-accent-text)] hover:underline no-drag"
+                  >
+                    {publicUrl}
+                  </a>
+                )}
+              </span>
+            }
+            hint={
+              <>
+                {reachable ? 'Your phone reaches this server at this address, at home or away.' : notReachableHint}
+                {copied === 'failed' && (
+                  <span role="alert" className="block text-[var(--color-status-error-soft)]">
+                    Couldn&apos;t copy the address. Select it and copy it by hand.
+                  </span>
+                )}
+              </>
+            }
+          >
+            {reachable ? (
+              <Button variant="quiet" className="flex-shrink-0" onClick={() => void copyAddress(publicUrl as string)}>
+                {copied === 'done' ? 'Copied' : 'Copy address'}
+              </Button>
+            ) : (
+              <Button variant="accent" className="flex-shrink-0" data-tour="phone-open-tunnel" onClick={goToTunnel}>
+                Open Tunnel
+              </Button>
+            )}
+          </SettingRow>
+        </TourBox>
       </SettingsGroup>
 
       <SettingsGroup

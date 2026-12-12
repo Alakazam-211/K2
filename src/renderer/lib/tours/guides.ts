@@ -25,14 +25,15 @@ export function anyPresent(selectors: readonly string[]): boolean {
   return selectors.some((sel) => document.querySelector(sel) !== null)
 }
 
-/** Resolves true once any of `selectors` is in the document, false after
- *  `waitMs` without one. */
-export function waitForAny(selectors: readonly string[], waitMs: number = GUIDE_READY_WAIT_MS): Promise<boolean> {
-  if (anyPresent(selectors)) return Promise.resolve(true)
+/** Resolves true once `ready` says so (any of its selectors is in the
+ *  document, or the function is true), false after `waitMs` without. */
+export function waitForPage(ready: readonly string[] | (() => boolean), waitMs: number = GUIDE_READY_WAIT_MS): Promise<boolean> {
+  const isReady = typeof ready === 'function' ? ready : (): boolean => anyPresent(ready)
+  if (isReady()) return Promise.resolve(true)
   return new Promise((resolve) => {
     const started = Date.now()
     const timer = setInterval(() => {
-      if (anyPresent(selectors)) {
+      if (isReady()) {
         clearInterval(timer)
         resolve(true)
       } else if (Date.now() - started >= waitMs) {
@@ -43,12 +44,12 @@ export function waitForAny(selectors: readonly string[], waitMs: number = GUIDE_
   })
 }
 
-/** Start the guide `build` makes once its page shows one of `ready`.
+/** Start the guide `build` makes once its page is `ready`.
  *  True when it started. Never while tours are off (`switch.ts`): the
  *  row then only opens its page. */
-export async function startGuideWhenReady(build: () => Tour, ready: readonly string[]): Promise<boolean> {
+export async function startGuideWhenReady(build: () => Tour, ready: readonly string[] | (() => boolean)): Promise<boolean> {
   if (!toursOn()) return false
-  if (!(await waitForAny(ready)) || !toursOn()) return false
+  if (!(await waitForPage(ready)) || !toursOn()) return false
   await startTour(build(), { step: 0, track: false })
   return true
 }

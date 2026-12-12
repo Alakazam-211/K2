@@ -3,7 +3,9 @@
 // status, with a way to Tunnel when it can't), the store codes, then the
 // shared pairing cards.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { setLocalFlag } from '@/lib/editor/local-flag'
+import { TOURS_SWITCH_KEY } from '@/lib/tours/switch'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }))
 vi.mock('@tauri-apps/api/event', () => ({ emit: vi.fn(async () => {}), listen: vi.fn(async () => () => {}) }))
@@ -65,6 +67,23 @@ describe('Settings → K2 Companion', () => {
     expect(statusCard().textContent).toContain('which is off')
     fireEvent.click(within(statusCard()).getByRole('button', { name: 'Open Tunnel' }))
     expect(setSection).toHaveBeenCalledWith('k2-connect')
+  })
+
+  it('the Connect your phone guide’s anchors are there only while a phone can’t reach it, and only with tours on', async () => {
+    const off = (): Element | null => document.querySelector('[data-tour="phone-tunnel-off"]')
+    tunnel = { status: 200, body: STOPPED }
+    render(<CompanionSection />)
+    await screen.findByText('Not reachable from a phone')
+    expect(off()).toBeNull()
+    act(() => setLocalFlag(TOURS_SWITCH_KEY, true))
+    expect(off()!.contains(screen.getByRole('button', { name: 'Open Tunnel' }))).toBe(true)
+    expect(screen.getByRole('button', { name: 'Open Tunnel' }).getAttribute('data-tour')).toBe('phone-open-tunnel')
+    cleanup()
+    tunnel = { status: 200, body: RUNNING }
+    render(<CompanionSection />)
+    await screen.findByText('Reachable')
+    expect(off()).toBeNull()
+    setLocalFlag(TOURS_SWITCH_KEY, false)
   })
 
   it('a failed status read says what failed, the server’s reason, and Try again', async () => {

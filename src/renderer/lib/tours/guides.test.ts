@@ -28,7 +28,7 @@ import type { TourContext } from './types'
 import { setLocalFlag } from '@/lib/editor/local-flag'
 import { TOURS_SWITCH_KEY } from './switch'
 import { PRODUCT_NAME, SERVER_AGENT_NAME } from '@/lib/brand'
-import { ACCOUNT_NAME, LEAD_AGENT_NAME } from '@/lib/brand-copy'
+import { ACCOUNT_SITE, LEAD_AGENT_NAME } from '@/lib/brand-copy'
 
 const calls: string[] = []
 const client: TourClient = {
@@ -84,11 +84,11 @@ describe('Link your subdomain', () => {
       ['address', 'tunnel-address'],
     ])
     expect(GUIDE_TUNNEL_COPY.signIn).toBe(
-      `Your ${ACCOUNT_NAME} account holds the addresses you’ve bought. Sign in to choose this server’s address.`,
+      `Your phone and other people reach this server at an address you buy at ${ACCOUNT_SITE}. If you have one, sign in to choose it. If not, buy one there first.`,
     )
-    // No free name to pick: an address you've bought, chosen after sign-in.
-    expect(GUIDE_TUNNEL_COPY.address).toMatch(/^Choose the address this server uses, from the ones you’ve bought\./)
-    expect(`${GUIDE_TUNNEL_COPY.signIn} ${GUIDE_TUNNEL_COPY.address}`).not.toMatch(/pick a name/i)
+    expect(GUIDE_TUNNEL_COPY.address).toBe(
+      'Choose the address this server uses. Your phone and other people reach the server there once the tunnel is on.',
+    )
     expect(tour.steps[0].advance).not.toBe('next')
     expect(tour.steps[1].advance).toBe('next')
   })
@@ -144,41 +144,105 @@ describe('Link your subdomain', () => {
 })
 
 describe('Connect your phone', () => {
-  it('rings Pair a phone, then the code, with the scan line', () => {
-    const tour = phoneGuide()
-    expect(tour.id).toBe(GUIDE_PHONE_ID)
-    expect(tour.steps.map((s) => [s.id, s.target])).toEqual([
-      ['pair', 'phone-pair'],
-      ['code', 'phone-pair-code'],
-    ])
-    expect(GUIDE_PHONE_COPY.pair).toBe('A one-time code signs your phone in to this server. Choose Pair a phone to make one.')
-    expect(GUIDE_PHONE_COPY.code).toBe(`Scan this with ${PRODUCT_NAME} Companion on your phone.`)
-    expect(tour.steps[1].advance).toBe('next')
-  })
+  const words = (): string => useTourRunner.getState().copy
+  const steps = (): string[] => useTourRunner.getState().steps.map((s) => s.id)
+  /** The Companion page has read that a phone can reach the server. */
+  const reachable = (): HTMLElement => {
+    const el = document.createElement('div')
+    el.setAttribute('data-testid', 'companion-status-row')
+    document.body.appendChild(el)
+    return el
+  }
+  /** ...or that it can't: the tunnel is off. */
+  const off = (): void => {
+    reachable()
+    anchor('phone-tunnel-off')
+    anchor('phone-open-tunnel')
+  }
 
-  it('is for every role, as the row is', () => {
-    const tour = phoneGuide()
-    for (const role of ['owner', 'admin', 'member'] as const) {
-      expect(tour.steps.filter((s) => !s.when || s.when(CTX(role))).map((s) => s.id)).toEqual(['pair', 'code'])
-    }
-  })
-
-  it('moves on to the code once it shows, untracked', async () => {
+  it.each(['owner', 'admin', 'member'] as const)('the tunnel is on: what makes a code, then the code (%s)', async (role) => {
+    h.role = role
+    reachable()
     anchor('phone-pair')
+    expect(phoneGuide().id).toBe(GUIDE_PHONE_ID)
     expect(await startPhoneGuide()).toBe(true)
-    expect(stepId()).toBe('pair')
+    expect(steps()).toEqual(['pair', 'code'])
+    expect(words()).toBe('A one-time code signs your phone in to this server. Choose Pair a phone to make one.')
     anchor('phone-pair-code', { 'data-pair-code': '' })
     await vi.advanceTimersByTimeAsync(150)
     expect(stepId()).toBe('code')
+    expect(words()).toBe(`Scan this with your phone’s camera, or type the code in the ${PRODUCT_NAME} app.`)
     nextStep()
     expect(useTourRunner.getState().status).toBe('stopped')
     expect(calls).toEqual([])
   })
 
+  it.each(['owner', 'admin'] as const)('the tunnel is off: an %s is taken to Open Tunnel, and the guide ends there', async (role) => {
+    h.role = role
+    off()
+    anchor('phone-pair')
+    expect(await startPhoneGuide()).toBe(true)
+    expect(steps()).toEqual(['tunnel-off'])
+    expect(currentTourStep()).toMatchObject({ target: 'phone-open-tunnel', advance: 'click' })
+    expect(words()).toBe(
+      'Your phone reaches this server through its tunnel, which is off. Open Tunnel and turn it on, then choose Connect your phone again.',
+    )
+    document.querySelector<HTMLElement>('[data-tour="phone-open-tunnel"]')!.click()
+    await vi.advanceTimersByTimeAsync(50)
+    expect(useTourRunner.getState().tour).toBeNull()
+  })
+
+  it.each(['member', null] as const)('the tunnel is off: a Member (or an unknown role: %s) is told who turns it on', async (role) => {
+    h.role = role
+    off()
+    expect(await startPhoneGuide()).toBe(true)
+    expect(steps()).toEqual(['tunnel-off-member'])
+    expect(currentTourStep()).toMatchObject({ target: 'phone-tunnel-off', advance: 'next' })
+    expect(words()).toBe('Your phone reaches this server through its tunnel, which is off. Ask an Owner or Admin to turn it on.')
+  })
+
+  it('waits until the page has read the tunnel, whichever part draws first', async () => {
+    anchor('phone-pair')
+    const started = startPhoneGuide()
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(useTourRunner.getState().tour).toBeNull()
+    off()
+    await vi.advanceTimersByTimeAsync(150)
+    expect(await started).toBe(true)
+    expect(steps()).toEqual(['tunnel-off'])
+  })
+
+  it('the tunnel couldn’t be read: pairing as usual', async () => {
+    const el = document.createElement('div')
+    el.setAttribute('data-testid', 'companion-status-error')
+    document.body.appendChild(el)
+    anchor('phone-pair')
+    expect(await startPhoneGuide()).toBe(true)
+    expect(steps()).toEqual(['pair', 'code'])
+  })
+
+  it('a password comes first: says so, also once a login that needs one is chosen', async () => {
+    reachable()
+    const panel = anchor('phone-pair', { 'data-pair-needs': 'password' })
+    await startPhoneGuide()
+    expect(words()).toBe('A one-time code signs your phone in to this server. Type your password, then choose Pair a phone.')
+    panel.removeAttribute('data-pair-needs')
+    await vi.advanceTimersByTimeAsync(150)
+    expect(words()).toBe(GUIDE_PHONE_COPY.pair)
+  })
+
+  it('no code can be made here: the page says how to pair instead, and nothing is drawn', async () => {
+    reachable()
+    anchor('phone-pair', { 'data-pair-needs': 'cannot' })
+    await startPhoneGuide()
+    expect(useTourRunner.getState().tour).toBeNull()
+  })
+
   it('a code already up: starts at the code', async () => {
+    reachable()
     anchor('phone-pair-code', { 'data-pair-code': '' })
     await startPhoneGuide()
-    expect(useTourRunner.getState().steps.map((s) => s.id)).toEqual(['code'])
+    expect(steps()).toEqual(['code'])
   })
 })
 

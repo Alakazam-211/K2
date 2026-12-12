@@ -3,7 +3,7 @@
 User-facing highlights of recent updates. Developer-facing per-version notes
 live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
-## 0.47.5 — A smoother switch, Home across your servers, and guided tours
+## 0.47.5 — A smoother switch, and Home across your servers
 
 ### Switching from K2
 - **A clearer first screen.** K5's first screen now walks you through the switch step by step: confirm once in K2, wait while K5 takes over, and K5 restarts by itself. If something stops the switch, it says why in plain words and what to do next. If it can't finish, K5 puts K2 back as it was, or tries again the next time it opens.
@@ -23,19 +23,13 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - **Esc closes one thing at a time.** With a menu open over a page, panel or dialog, the first Esc closes only the menu.
 - **More by keyboard:** arrow keys move between drawer tabs and through right-click submenus, and Enter in a dialog presses the button you're on.
 
-### Sessions in the Thread (experimental)
-- **See all of a workspace's agent sessions inside its Chat tab,** instead of as tabs along the top: the agent's Primary chat, its sidecars and the rest, with a dot on the ones that need you. Choose one to show it in the Chat tab, and **Back to Primary** shows the agent's Primary chat again. You can still open a session as its own tab.
-- It's off until you turn it on in Workspace settings → **Sessions in the Thread**. It changes that workspace for everyone on the server.
-
 ### Home, across your servers
 - **Home and Server, side by side in the top bar.** Home is yours: chats, projects and tickets from every server you're signed in to. Server is the one you have open. Switch at the left of the bar, or press ⌃⌘0 (Ctrl+Alt+0 on Windows and Linux). Prefer the earlier bar? Settings → General → This computer → **Home and Server top bar**.
 - **Your tickets from every server in one list,** with the ones waiting on you first. Answer them there, without switching servers.
 - **Add projects from your other servers to Home,** read them and chat in them. Your list follows you to your other devices.
 - If you edit a saved server to use another login or address, K5 no longer keeps the old password with it. You sign in again.
 
-### Guided tours and setup
-- **Learn your way around.** Get started has three short tours you take on the app itself: **Tour the app**, **Get around a workspace** and **Make an agent**. Stop whenever you like and pick up where you left off, or take one again from Settings → Getting started → Tours.
-- **Short guides** show you each step of linking your subdomain and connecting your phone.
+### Setup
 - **Answer Claude's bypass-permissions question once.** When you make your first agent with Claude, you can accept it there for every session in that agent's workspace. To change your answer, go to Workspace settings → Agent.
 - **Apple's developer tools installer opens in front of K5,** not hidden behind it.
 - **The Agent drawer shows who can manage other agents' permissions.** Only an Owner can change it.
@@ -75,6 +69,11 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - **One stuck message to another server no longer holds up the rest.** If a message can't be delivered, the agent that sent it is told why, and you can drop it with `k5 fed outbox drop`.
 - **Unpair or block another server:** `k5 connections unpair <server>` or `k5 connections block <server>`. Messages from a blocked server stop right away, and it can't pair again until you unblock it.
 - Turning on call recording on a new server now waits for its own setup to finish, instead of stopping early.
+
+### Experimental features
+These are off until you turn them on.
+- **Sessions in the Thread (experimental).** See all of a workspace's agent sessions inside its Chat tab, instead of as tabs along the top: the agent's Primary chat, its sidecars and the rest, with a dot on the ones that need you. Choose one to show it in the Chat tab, and **Back to Primary** shows the agent's Primary chat again. You can still open a session as its own tab. Turn it on in Workspace settings → **Sessions in the Thread**. It changes that workspace for everyone on the server.
+- **Guided tours (experimental).** Short walks through the app, on the app itself. Turn them on in Settings → Getting started.
 
 ### Security
 - **Email:** a crafted sender name or address could slip hidden text into the headers of a reply draft, and a very large email sent with an attachment could keep the server busy for a long time. Both are fixed.

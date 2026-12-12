@@ -44,12 +44,15 @@ function message(e: unknown): string {
 export function PersonColorPicker({
   scope,
   onView,
+  ownerNote = 'Your linked logins show this colour too.',
 }: {
   scope: ServerScope
   /** The current view, live while editing (null: an older daemon without
    *  the route). The parent's own chip is the preview (one avatar,
    *  not a second one beside the picker). */
   onView?: (view: PersonColorView | null) => void
+  /** The line under the owner's own colour. */
+  ownerNote?: string
 }): React.JSX.Element | null {
   const tip = useTip()
   const [state, setState] = useState<State>({ kind: 'loading' })
@@ -204,7 +207,7 @@ export function PersonColorPicker({
         </p>
       ) : null}
       {view?.person === 'owner' ? (
-        <p className="m-0 text-[11px] text-[var(--color-text-muted)]">Your linked logins show this colour too.</p>
+        <p className="m-0 text-[11px] text-[var(--color-text-muted)]">{ownerNote}</p>
       ) : null}
       {writeError ? (
         <p role="alert" className="m-0 text-[11px] text-[var(--color-status-error-soft)]">

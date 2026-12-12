@@ -48,7 +48,7 @@ vi.mock('@/lib/daemon-cli', () => ({
 
 import { act } from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import OwnerAccountPrompt, { CREATE_TITLE, PROMPT_TITLE, PROMPT_WHY, parsePromptView } from './OwnerAccountPrompt'
+import OwnerAccountPrompt, { CREATE_ACTION, CREATE_COLOR_NOTE, CREATE_TITLE, CREATE_WHY, PROMPT_TITLE, PROMPT_WHY, parsePromptView } from './OwnerAccountPrompt'
 import { RADIO_CLASS } from '@/components/ui'
 import { useOwnerAccountPromptReopenStore } from '@/stores/owner-account-prompt-reopen'
 
@@ -257,9 +257,9 @@ describe('owner account prompt: create a new account (admins exist)', () => {
     act(() => void fireEvent.click(screen.getByTestId('owner-account-create-option')))
     fill('Username', '  Rosita-Mac ')
     fill('Password', 'pass-1234')
-    fill('Confirm password', 'pass-1234')
+    fill('Repeat password', 'pass-1234')
     fill('First name', 'Rosita')
-    act(() => void fireEvent.click(screen.getByRole('button', { name: 'Create and use this account' })))
+    act(() => void fireEvent.click(screen.getByRole('button', { name: CREATE_ACTION })))
     await waitFor(() => expect(prompt()).toBeNull())
     expect(h.posts).toEqual([
       { route: 'users/add', body: { username: 'rosita-mac', password: 'pass-1234', mustChangePassword: false, firstName: 'Rosita' } },
@@ -278,13 +278,18 @@ describe('owner account prompt: no admins (create is required)', () => {
     const el = await shown()
     expect(el.getAttribute('data-mode')).toBe('create')
     expect(el.textContent).toContain(CREATE_TITLE)
-    expect(CREATE_TITLE).toBe('Create your admin user')
+    expect(CREATE_TITLE).toBe('Create your account')
+    expect(CREATE_ACTION).toBe('Create account')
+    expect(el.textContent).toContain(CREATE_WHY)
+    expect(el.textContent).not.toContain(PROMPT_WHY)
     expect(screen.getByTestId('owner-account-create')).toBeTruthy()
     expect(document.querySelector('[data-testid="owner-account-not-now"]')).toBeNull()
     expect(document.querySelector('[data-testid="owner-account-back"]')).toBeNull()
     // The colour picker is part of the form (Automatic by default).
     await screen.findByTestId('person-color-picker')
     expect(screen.getByTestId('person-color-auto').getAttribute('aria-pressed')).toBe('true')
+    await waitFor(() => expect(screen.getByTestId('owner-account-create-color').textContent).toContain(CREATE_COLOR_NOTE))
+    expect(el.textContent).not.toContain('linked logins')
   })
 
   it('Esc and a click outside do not close it', async () => {
@@ -300,14 +305,14 @@ describe('owner account prompt: no admins (create is required)', () => {
 
   it('the create button waits for a username and matching passwords', async () => {
     await shown()
-    const create = screen.getByRole('button', { name: 'Create and use this account' }) as HTMLButtonElement
+    const create = screen.getByRole('button', { name: CREATE_ACTION }) as HTMLButtonElement
     expect(create.disabled).toBe(true)
     fill('Username', 'rosita')
     fill('Password', 'pass-1234')
-    fill('Confirm password', 'pass-9999')
+    fill('Repeat password', 'pass-9999')
     expect(screen.getByText('The passwords don’t match.')).toBeTruthy()
     expect(create.disabled).toBe(true)
-    fill('Confirm password', 'pass-1234')
+    fill('Repeat password', 'pass-1234')
     expect(create.disabled).toBe(false)
   })
 
@@ -315,8 +320,8 @@ describe('owner account prompt: no admins (create is required)', () => {
     await shown()
     fill('Username', 'rosita')
     fill('Password', 'pass-1234')
-    fill('Confirm password', 'pass-1234')
-    act(() => void fireEvent.click(screen.getByRole('button', { name: 'Create and use this account' })))
+    fill('Repeat password', 'pass-1234')
+    act(() => void fireEvent.click(screen.getByRole('button', { name: CREATE_ACTION })))
     await waitFor(() => expect(prompt()).toBeNull())
     expect(h.posts.map((p) => p.route)).toEqual(['users/add', 'users/set-role', 'owner/accounts'])
     // 0.46.8: the owner's own login is never a temporary password.
@@ -331,8 +336,8 @@ describe('owner account prompt: no admins (create is required)', () => {
     await shown()
     fill('Username', 'rosita')
     fill('Password', 'pass-1234')
-    fill('Confirm password', 'pass-1234')
-    act(() => void fireEvent.click(screen.getByRole('button', { name: 'Create and use this account' })))
+    fill('Repeat password', 'pass-1234')
+    act(() => void fireEvent.click(screen.getByRole('button', { name: CREATE_ACTION })))
     expect((await screen.findByRole('alert')).textContent).toContain('already exists')
     expect(prompt()).toBeTruthy()
     expect(h.posts.map((p) => p.route)).toEqual(['users/add'])
@@ -347,11 +352,11 @@ describe('owner account prompt: no admins (create is required)', () => {
     await shown()
     fill('Username', 'rosita')
     fill('Password', 'pass-1234')
-    fill('Confirm password', 'pass-1234')
-    act(() => void fireEvent.click(screen.getByRole('button', { name: 'Create and use this account' })))
+    fill('Repeat password', 'pass-1234')
+    act(() => void fireEvent.click(screen.getByRole('button', { name: CREATE_ACTION })))
     expect((await screen.findByRole('alert')).textContent).toContain('link refused')
     fail = false
-    act(() => void fireEvent.click(screen.getByRole('button', { name: 'Create and use this account' })))
+    act(() => void fireEvent.click(screen.getByRole('button', { name: CREATE_ACTION })))
     await waitFor(() => expect(prompt()).toBeNull())
     expect(h.posts.map((p) => p.route)).toEqual(['users/add', 'users/set-role', 'owner/accounts', 'users/set-role', 'owner/accounts'])
   })

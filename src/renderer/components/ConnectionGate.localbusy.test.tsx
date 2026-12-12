@@ -79,6 +79,7 @@ import {
   resetLocalHealthForTests,
 } from '@/lib/local-health'
 import { gridDialBackoffRemainingMs, noteGridDialFailure, resetGridDialQueueForTests } from '@/lib/grid-dial-queue'
+import { GETTING_READY_TEXT } from '@/lib/getting-ready'
 
 const B_KEY = 'b.k2.dev'
 const B: ConnectHost = {
@@ -211,7 +212,7 @@ describe('a slow local server shows the light note, never the blocking overlay (
 })
 
 describe('a slow local first connect (a reload while the server is busy)', () => {
-  it('says the server is busy, not “Applying updates”, and mounts once it answers', async () => {
+  it('says the server is busy, not “Getting things ready”, and mounts once it answers', async () => {
     h.localBoot = 'hang'
     render(<ConnectionGate />)
     await screen.findByText(
@@ -219,7 +220,7 @@ describe('a slow local first connect (a reload while the server is busy)', () =>
       undefined,
       { timeout: 4_000 },
     )
-    expect(screen.queryByText('Applying updates…')).toBeNull()
+    expect(screen.queryByText(GETTING_READY_TEXT)).toBeNull()
     expect(h.app.mounts).toBe(0)
     // guard: something moves while it waits (the shared spinner, still under reduced motion).
     expect(document.querySelector('[data-gate-connecting] [data-k2-spinner]')?.classList.contains('motion-safe:animate-spin')).toBe(true)

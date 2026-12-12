@@ -1670,7 +1670,7 @@ async fn async_main() {
     // ── First-boot migrations (now AFTER bind; gated by the 503 above) ──
     // Route handlers never observe partial state: the dispatcher returns
     // 503 for every non-liveness route until set_ready() at the end of boot.
-    boot_status::set_detail("Applying updates…");
+    boot_status::set_detail("Getting things ready…");
 
     // 0.46.4: boot never waits on Finder. The migrations below send
     // leftovers to the Trash; inside this scope that goes through a
@@ -2044,7 +2044,7 @@ async fn async_main() {
     // Everything a route handler depends on is now in place — open the
     // gate. The dispatcher stops 503ing real routes, and the renderer's
     // /boot-status poll flips to phase=ready, mounts the app against the
-    // correctly-paired daemon, and stops showing "Applying updates…".
+    // correctly-paired daemon, and stops showing "Getting things ready…".
     // S2: the activity store consumes the hook plane and runs its timers
     // (row deadlines, 10 s liveness sweep) before any route can take a hook.
     activity_store::spawn();

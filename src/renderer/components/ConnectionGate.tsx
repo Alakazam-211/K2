@@ -54,6 +54,7 @@ import {
   tokenNotAccepted,
 } from '@/lib/boot-status-view'
 import { noteReportedBrand, PRODUCT_NAME } from '@/lib/brand'
+import { GETTING_READY_TEXT } from '@/lib/getting-ready'
 import { useConnectHostStore, activeHostKey, hostBaseUrl, type ConnectHost } from '@/stores/connect-host'
 import { hostPool, installHostSessionSync, postLogout } from '@/lib/host-pool-instance'
 import { hostIsVoiceChatOnly } from '@/lib/voice-chat-only'
@@ -282,7 +283,7 @@ export function holdAcceptIfCliNotReady(
   cliReady: boolean,
 ): GateDecision {
   if (decision.kind === 'accept' && !cliReady) {
-    return { kind: 'migrating', detail: 'Applying updates…' }
+    return { kind: 'migrating', detail: GETTING_READY_TEXT }
   }
   return decision
 }
@@ -587,7 +588,7 @@ export const LOCAL_BUSY_REASON = 'local-busy'
  * 0.46.18 — the LOCAL first connect (launch, or a reload) against a slow
  * daemon. Before, every probe had a fixed 2 s budget, so a daemon taking
  * 12 s per answer was asked again every 2.5 s, never answered in time, and
- * the window read "Connecting…" (or "Applying updates…" when only the
+ * the window read "Connecting…" (or "Getting things ready…" when only the
  * /cli probe was slow) for as long as it stayed busy. Now:
  *   - a timed-out probe counts as SLOW (the next one waits longer:
  *     `localProbeTimeoutMs`, 2 s → 4 s → 8 s → 15 s); a refusal or an
@@ -1900,7 +1901,7 @@ function ConnectingOverlay({
     : localBusy
       ? `This computer’s ${PRODUCT_NAME} server is busy. Waiting for it to answer…`
     : migrating
-      ? (decision.detail && decision.detail.length > 0 ? decision.detail : 'Applying updates…')
+      ? (decision.detail && decision.detail.length > 0 ? decision.detail : GETTING_READY_TEXT)
       : null
 
   // Reload escape hatch. A big upgrade's migration sweep can legitimately
@@ -1979,7 +1980,7 @@ function ConnectingOverlay({
               : updateCopy?.forceReload
                 ? 'After fixing it, reload to connect.'
               : migrating
-                ? `${PRODUCT_NAME} is still applying updates. This can take a minute on a large update — you can keep waiting, or reload below.`
+                ? `${PRODUCT_NAME} is still getting things ready. After a large update this can take a few minutes. You can keep waiting, or reload below.`
                 : `Your ${PRODUCT_NAME} daemon may still be loading. If you're unsure, quit and relaunch the app, or try reloading with the button below.`}
           </div>
           <button

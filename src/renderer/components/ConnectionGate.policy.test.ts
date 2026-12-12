@@ -506,7 +506,7 @@ describe('localFirstConnectStep', () => {
     expect(r).toEqual({ slowStreak: 2, decision: { kind: 'wait', reason: LOCAL_BUSY_REASON } })
   })
 
-  it('a ready /boot-status with a slow /cli probe is busy, never "Applying updates"', () => {
+  it('a ready /boot-status with a slow /cli probe is busy, never "Getting things ready"', () => {
     const r = localFirstConnectStep({ slowStreak: 0, boot: ok, cli: 'slow', decision: { kind: 'accept' } })
     expect(r.decision).toEqual({ kind: 'wait', reason: LOCAL_BUSY_REASON })
     expect(r.slowStreak).toBe(1)

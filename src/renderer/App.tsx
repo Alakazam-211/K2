@@ -119,6 +119,7 @@ import { installBothShifts } from '@/lib/both-shifts'
 import { bootAppStores } from './boot-app-stores'
 import { appZoomKey, applyAppZoomToDocument } from '@/lib/app-zoom'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { GETTING_READY_TEXT } from '@/lib/getting-ready'
 import { K5BridgeHostLazy } from '@/lib/k5-bridge/entry'
 import { applyK2Import } from '@/lib/k5-k2-import-apply'
 import { trashK2WhenRetired } from '@/lib/k5-k2-trash'
@@ -308,7 +309,7 @@ function BootSplash(): React.JSX.Element {
         }}
       >
         <div style={{ fontSize: '1rem', fontWeight: 500 }}>Setting up {PRODUCT_NAME}…</div>
-        <div style={{ fontSize: '0.85rem', opacity: 0.7 }}>Applying updates…</div>
+        <div style={{ fontSize: '0.85rem', opacity: 0.7 }}>{GETTING_READY_TEXT}</div>
         {showReload && (
           <button
             type="button"

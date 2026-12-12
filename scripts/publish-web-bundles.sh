@@ -224,11 +224,40 @@ echo "════════════════════════�
 # Cross-brand sign-in (0.46.20): the web client this publishes is a release
 # app, so it needs the partner zone list (VITE_K2_SERVED_ZONES, from the
 # release Mac's .env; scripts/require-served-zones-build-env.sh, which never
-# prints it). A build made with another list (or none) is built again: its
-# list's sha256 sits beside it, outside the uploaded folder.
+# prints it).
+# A build already in out/web/app/<ver> is reused only when it was built from
+# exactly these inputs (a key beside it, outside the uploaded folder): the
+# commit, the checkout's changes on top of it (tracked and untracked; the
+# brand-generated files are left out: the build writes them from the
+# brand), the brand (K2_BRAND_DIR, and its files when it lives outside the
+# checkout) and the zone list's sha256. Anything else is built again from
+# an empty folder: a re-run of the same version after a fix commit or with
+# another brand never packages the earlier build (0.47.5 review, B6).
 # shellcheck source=scripts/require-served-zones-build-env.sh
 source "$ROOT/scripts/require-served-zones-build-env.sh"
-ZONES_STAMP="$OUT_DIR/served-zones-${VERSION}.sha256"
+BUILD_KEY_FILE="$OUT_DIR/app-${VERSION}.build-key"
+BUILD_KEY_EXCLUDE=(':(exclude)src/renderer/lib/brand.generated.ts' ':(exclude)src/renderer/lib/hosts.generated.ts' ':(exclude)src-tauri/Info.plist')
+build_key() { # <zones sha256>
+  local brand="${K2_BRAND_DIR:-}" phys=""
+  {
+    printf 'commit %s\n' "$(git -C "$ROOT" rev-parse HEAD)"
+    printf 'changes '
+    git -C "$ROOT" diff HEAD --binary -- . "${BUILD_KEY_EXCLUDE[@]}" | shasum -a 256 | awk '{print $1}'
+    printf 'untracked\n'
+    (cd "$ROOT" && git ls-files -o --exclude-standard -z -- . "${BUILD_KEY_EXCLUDE[@]}" | xargs -0 shasum -a 256 2>/dev/null | LC_ALL=C sort)
+    if [ -n "$brand" ]; then
+      [ -d "$brand" ] && phys="$(cd "$brand" && pwd -P)"
+      printf 'brand %s\n' "${phys:-$brand}"
+      case "$phys/" in
+        "$(cd "$ROOT" && pwd -P)"/*) ;;
+        /?*) (cd "$phys" && find . -type f -print0 | xargs -0 shasum -a 256 | LC_ALL=C sort) ;;
+      esac
+    else
+      printf 'brand (default)\n'
+    fi
+    printf 'zones %s\n' "$1"
+  } | shasum -a 256 | awk '{print $1}'
+}
 ensure_build() {
   if [ "$DRY_RUN" -eq 1 ]; then
     if [ -f "${LOCAL_DIR}/index.html" ]; then
@@ -240,25 +269,25 @@ ensure_build() {
   fi
   require_served_zones_build_env
   local want
-  want="$(served_zones_sha256)"
+  want="$(build_key "$(served_zones_sha256)")"
   if [ -f "${LOCAL_DIR}/index.html" ]; then
-    if [ "$(cat "$ZONES_STAMP" 2>/dev/null || true)" = "$want" ]; then
-      echo "  Found ${LOCAL_DIR}/index.html (built with this partner zone list)"
+    if [ "$(cat "$BUILD_KEY_FILE" 2>/dev/null || true)" = "$want" ]; then
+      echo "  Found ${LOCAL_DIR}/index.html (built from this commit, these changes, this brand and partner zone list)"
       return 0
     fi
-    echo "  ${LOCAL_DIR}/index.html was built with another partner zone list (or none): building again"
-    rm -rf "${LOCAL_DIR}"
+    echo "  ${LOCAL_DIR} was built from another commit, changes, brand or partner zone list (or isn't keyed): building again"
   fi
-  echo "  ${LOCAL_DIR}/index.html missing — running bun run vite:build:web ..."
-  rm -f "$ZONES_STAMP"
+  rm -rf "${LOCAL_DIR}"
+  rm -f "$BUILD_KEY_FILE" "$OUT_DIR/served-zones-${VERSION}.sha256"
+  echo "  building ${LOCAL_DIR}: bun run vite:build:web ..."
   bun run vite:build:web
-  mkdir -p "$(dirname "$ZONES_STAMP")"
-  printf '%s' "$want" > "$ZONES_STAMP"
   if [ ! -f "${LOCAL_DIR}/index.html" ]; then
     echo "ERROR: build finished but ${LOCAL_DIR}/index.html still missing." >&2
     echo "  Check vite.config.web.ts outDir / package.json version match (${VERSION})." >&2
     exit 1
   fi
+  mkdir -p "$(dirname "$BUILD_KEY_FILE")"
+  printf '%s' "$want" > "$BUILD_KEY_FILE"
 }
 
 # Edge Worker serves only R2 key loader/index.html at /. Local index.html loads
@@ -273,6 +302,9 @@ prepare_loader() {
     echo "  [dry-run] would prepare self-contained ${LOADER_OUT_HTML} + favicons"
     return 0
   fi
+  # From an empty folder: a run for another brand left its tab icons here,
+  # and everything in it is uploaded beside the loader.
+  rm -rf "$LOADER_OUT_DIR"
   mkdir -p "$LOADER_OUT_DIR"
   # The loader with the brand's product name (K2_BRAND_DIR, else brand/k2,
   # whose files are the sources as they are): its title and its messages.

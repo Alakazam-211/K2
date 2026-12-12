@@ -10,7 +10,9 @@ Packed by: Sew, on lztek with GNU tar 1.35, using its own scripts/vendor-sew-pro
 Tarballs (sha256, verified before unpacking; the pin):
   ea9e33ac06d1b0d892eeb47154ce1d087d4befaa35653b083214683ed67386d0  sew-proto-0.3.0.tar.gz
   247d36c8c5eb6e718a8cbcd40a9274b0d5d06ddba37e1c9c2bd752e638c2e7c5  sew-client-0.3.0.tar.gz
-Unpacked byte-for-byte into third_party/sew-proto and third_party/sew-client. No K2 edits.
+Unpacked byte-for-byte into third_party/sew-proto and third_party/sew-client. One K2 edit:
+sew-proto/Cargo.lock's serde_json is 1.0.157 (version and checksum only; 7bb9ba8f36, so
+cargo-deny's advisory check passes on that lock), and its line below is that file's hash.
 
 History: the first vendoring (2026-10-20) was packed on macOS with the script's python tar
 fallback (sew-proto ce5b9725..., sew-client f29103ac...). Those archive bytes differ from
@@ -79,7 +81,7 @@ d003b6bc215adf4dfaa860491f9062c6393c332328238ea966f5cb2a56c96633  sew-client/src
 9ce5993db3b5101fa6cff812b4cf80cc4130e4bd05f5bba002a18bcf84dbbfa6  sew-client/src/transport/tcp.rs
 72bf4ee2949181bb2a90daba0f6a81814da90c3baa66ecf12348fc826a8cbbc1  sew-client/src/transport/uds.rs
 9601e480cd81727443e4df386a2b9ecc423cdb0f33bdc7b06b1928d6e8457a4b  sew-client/src/voice.rs
-56456b684bceb606f65cf2a3e82e306b28a9f73656c09b824244d2088dbd88ce  sew-proto/Cargo.lock
+d3c9f0ee043ec7d7bb7731110b0e39a9da3e11cd9ebadb6287a175713d4d7549  sew-proto/Cargo.lock
 f4d954b65138ee51153c2479ecc71ec708206b8a923f1031a961d7aa83e94f87  sew-proto/Cargo.toml
 6211105a8df454417704741daadb0d3f6b4ca6a3cab10edbd8ad0d2cfd85ca3e  sew-proto/Cargo.toml.orig
 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30  sew-proto/LICENSE

@@ -432,8 +432,16 @@ fn spawn_agent_session_v2_with_inner(
     let mut ptyd_meta = serde_json::Map::new();
     // Agent Isolation M1 (set with the passport below).
     let spawn_isolation;
-    // The workspace the bypass-consent record is keyed by (set below).
-    let workspace_uuid_for_consent;
+    // The session's workspace: the one its caller names, else the one whose
+    // folder it starts in, exactly. One value for the whole spawn: the
+    // passport is made from it and Claude's bypass consent is read by it
+    // (plan 4b v6). So an accept follows the session's own workspace, not
+    // the folder it runs in: a sidecar in a worktree is its workspace's.
+    let workspace_uuid = req.project_id.clone().filter(|p| !p.is_empty()).unwrap_or_else(|| {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        k2_core::workspace::agent_identity::resolve_project_id(&conn, &req.cwd).unwrap_or_default()
+    });
 
     // COMPAT-58 (#58 Phase 1 / PR-A) — real passport at every agent spawn
     // path (wake / heartbeat / canonical / agents launch). Same seam as
@@ -441,17 +449,6 @@ fn spawn_agent_session_v2_with_inner(
     // leave the owner token in child env. Bare-PTY only here (no microVM).
     {
         let pane_id = session_id.to_string();
-        let workspace_uuid = req
-            .project_id
-            .clone()
-            .filter(|p| !p.is_empty())
-            .unwrap_or_else(|| {
-                let db = k2_core::db::shared();
-                let conn = db.lock();
-                k2_core::workspace::agent_identity::resolve_project_id(&conn, &req.cwd)
-                    .unwrap_or_default()
-            });
-        workspace_uuid_for_consent = workspace_uuid.clone();
         let principal = crate::session_token::HookPrincipal {
             workspace_uuid: workspace_uuid.clone(),
             agent_address: req.agent_name.clone(),
@@ -571,14 +568,15 @@ fn spawn_agent_session_v2_with_inner(
         log_args,
         attached,
     );
-    // Plan 4b v6: the workspace's accept of Claude's bypass-permissions
-    // question adds `--settings <const>` to the exec argv only; the durable
+    // Plan 4b v6: the accept of Claude's bypass-permissions question by the
+    // session's own workspace (`workspace_uuid`, as its passport says)
+    // adds `--settings <const>` to the exec argv only; the durable
     // argv (recovery, adoption) stays without it. Added after the log line
     // above, so no log carries the pair (`apply_to_spawn` logs the flag's
     // name only).
     let mut exec = exec;
     let consent = k2_core::cli_folder_trust::bypass_consent::apply_to_spawn(
-        Some(workspace_uuid_for_consent.as_str()),
+        Some(workspace_uuid.as_str()),
         exempt_program.as_deref().or(req.command.as_deref()),
         &mut exec,
     );
@@ -705,7 +703,7 @@ fn spawn_agent_session_v2_with_inner(
         // uid was allocated → nothing to free.
         None,
         // Plan 4b v6: the workspace whose accept put the pair on, if one did.
-        consent.then_some(workspace_uuid_for_consent),
+        consent.then_some(workspace_uuid),
     );
 
     // Drain any pending-live signals queued for this canonical key

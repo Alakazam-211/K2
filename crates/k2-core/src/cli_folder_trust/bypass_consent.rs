@@ -214,6 +214,13 @@ fn pair_slot<'a>(workspace_id: Option<&'a str>, program: Option<&str>, args: &[S
 /// [`SKIP_PROMPT_SETTINGS`] right after the bypass flag and return `true`.
 /// Anything else (another tool, no bypass flag, no record, an argv with
 /// settings of its own, an unreadable store) leaves `args` as they are.
+///
+/// **Whose accept.** `workspace_id` is the session's own workspace: the id
+/// its passport is made from, not whatever folder it runs in. A sidecar K2
+/// starts in a worktree is a session of its workspace and follows that
+/// workspace's accept; a worktree opened as a workspace of its own has its
+/// own id and needs its own. Callers pass the passport's id, never another.
+///
 /// The record is read under the workspace's lock. Callers add the pair to
 /// the exec argv only, never to the durable argv a restart replays.
 pub fn apply_to_spawn(workspace_id: Option<&str>, program: Option<&str>, args: &mut Vec<String>) -> bool {

@@ -389,12 +389,13 @@ async fn fenced_and_unfenced_spawns_both_carry_the_pair() {
     assert_eq!(fenced.iter().filter(|a| a.as_str() == SETTINGS_FLAG).count(), 1, "{fenced:?}");
 }
 
-/// The accept is keyed by the workspace whose folder is the spawn's cwd,
-/// exactly (`projects.path`): a worktree inside the accepted workspace's
-/// folder, opened as a workspace of its own, has its own id and no accept,
-/// so its Claude gets no pair, while the accepted workspace's own tab does.
+/// An accept is one workspace's. A worktree inside the accepted workspace's
+/// folder that is **opened as a workspace of its own** has its own id and no
+/// accept, so its Claude gets no pair, while the accepted workspace's own
+/// tab does. (A sidecar K2 starts in a worktree is the workspace's own
+/// session and does follow its accept.)
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_worktree_of_an_accepted_workspace_gets_no_pair() {
+async fn a_worktree_opened_as_its_own_workspace_gets_no_pair() {
     let home = crate::test_support::TempHome::new();
     k2_core::db::init_for_tests();
     crate::vault::ensure_test_vault();
@@ -429,6 +430,53 @@ async fn a_worktree_of_an_accepted_workspace_gets_no_pair() {
     let argv = argv_written(&out, &before);
     kill(&agent);
     assert!(pair_at(&argv).is_some(), "the accepted workspace's tab carries it: {argv:?}");
+}
+
+/// The rule `apply_to_spawn` states, on `spawn.rs`: the accept a session
+/// starts under is its passport's workspace's, whatever folder it runs in.
+/// Only A has accepted, so a pair means A's accept was used; the passport
+/// must then name A. Reading either id from anywhere else fails a row.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_accept_used_is_the_passports_workspaces_whatever_the_folder() {
+    let home = crate::test_support::TempHome::new();
+    k2_core::db::init_for_tests();
+    crate::vault::ensure_test_vault();
+    let (_shim, out) = fake_claude_running(&home);
+    let (a, a_path, _) = workspace(&home, "bpia");
+    let (b, b_path, _) = workspace(&home, "bpib");
+    bypass_consent::accept(&a, "rosita").expect("accept");
+    let elsewhere = home.path().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).expect("folder");
+    let elsewhere = elsewhere.to_string_lossy().into_owned();
+    // (the workspace named, the folder, the passport's workspace)
+    for (named, cwd, passport) in [
+        (Some(&a), &a_path, &a),
+        (Some(&a), &elsewhere, &a),
+        (Some(&a), &b_path, &a),
+        (None, &a_path, &a),
+        (Some(&b), &a_path, &b),
+        (None, &b_path, &b),
+    ] {
+        let agent = format!("tab-{}", uuid::Uuid::new_v4());
+        let before = files(&out);
+        let started = crate::spawn::spawn_agent_session_v2_blocking(crate::spawn::SpawnWorkspaceSessionRequest {
+            agent_name: agent.clone(),
+            project_id: named.cloned(),
+            cwd: cwd.clone(),
+            command: Some("claude".into()),
+            args: Some(vec!["--dangerously-skip-permissions".into()]),
+            cols: 80,
+            rows: 24,
+            canonical_key: Some(agent.clone()),
+            ..Default::default()
+        })
+        .expect("spawn");
+        let argv = argv_written(&out, &before);
+        let holds = crate::session_token::workspace_for_session(&started.session_id.to_string());
+        kill(&agent);
+        assert_eq!(holds.as_ref(), Some(passport), "the passport of {named:?} in {cwd}");
+        assert_eq!(pair_at(&argv).is_some(), holds.as_ref() == Some(&a), "the pair follows the passport ({named:?} in {cwd}): {argv:?}");
+    }
 }
 
 /// "Ask again" while a Claude of the workspace runs: the running session

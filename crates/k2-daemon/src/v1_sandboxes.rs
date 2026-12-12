@@ -612,7 +612,9 @@ pub(crate) fn address_session(
             let mut bytes = prompt.into_bytes();
             bytes.push(b'\r');
             // Never into an open prompt: the Enter would answer it.
-            if crate::prompt_gate::open_prompt(&parsed).is_some() {
+            // 0357 off: as before 0.47.5, no look.
+            let hold_on = crate::workspace_msg::hold_on_for_cwd(&live.cwd.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default());
+            if hold_on && crate::prompt_gate::open_prompt(&parsed).is_some() {
                 return CliResponse {
                     status: "409 Conflict",
                     content_type: "application/json",

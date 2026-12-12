@@ -480,6 +480,10 @@ fn may_go(e: &Entry) -> bool {
         return false;
     }
     let Some(live) = known.filter(|l| l.is_child_alive()) else { return true };
+    // 0357 off: what waits goes in now, in order, as before 0.47.5.
+    if !crate::workspace_msg::hold_on(&live) {
+        return true;
+    }
     if crate::prompt_gate::open_prompt_in(&live).is_some() {
         waiting().clear_since.remove(session);
         return false;
@@ -529,6 +533,7 @@ fn release(session: &str) {
         match tried {
             Tried::Typed { session, busy, woke, wake_ms } => {
                 log_debug!("[held] {} typed in: session={session} after {} s", e.id, (now_ms() - e.sent_at) / 1000);
+                let branch = if turned_off(&session) { BRANCH_TURNED_OFF } else { "after_a_prompt" };
                 let outcome = deliveries::Outcome {
                     delivered: true,
                     state: Some(if busy == Some(true) { deliveries::State::TypedInBusy } else { deliveries::State::TypedIn }),
@@ -538,7 +543,7 @@ fn release(session: &str) {
                     target_session_id: Some(session),
                     reason: None,
                     hint: None,
-                    branch: Some("after_a_prompt".into()),
+                    branch: Some(branch.into()),
                     recipient_busy: busy,
                     chatter_doc_id: None,
                 };
@@ -751,6 +756,26 @@ fn show_on_thread(t: &ThreadDoc, state: Option<&str>, reason: Option<&str>) {
     if let Err(e) = crate::overlay_routes::set_delivery_state(&t.addr, &t.doc_id, state, reason) {
         log_debug!("[held] {}: the Thread doesn't show it: {e}", t.doc_id);
     }
+}
+
+/// The delivery path of a held message the workspace's switch let go
+/// (0357 turned off): `k5 msg show` says so.
+pub(crate) const BRANCH_TURNED_OFF: &str = "hold_turned_off";
+
+/// The workspace `session` runs in has the hold off now.
+fn turned_off(session: &str) -> bool {
+    SessionId::parse(session)
+        .and_then(|s| crate::session_lookup::lookup_by_session_id(&s))
+        .is_some_and(|l| !crate::workspace_msg::hold_on(&l))
+}
+
+/// 0357: a workspace's hold was turned off. What waits there goes in now,
+/// in order, the way messages went before 0.47.5.
+pub(crate) fn hold_turned_off() {
+    if waiting().entries.is_empty() {
+        return;
+    }
+    start();
 }
 
 // ── Boot ──────────────────────────────────────────────────────────────

@@ -357,6 +357,8 @@ impl MsgResponse {
             InjectOutcome::Stalled => Self::fail(MsgReason::PtyStalled),
             InjectOutcome::PasteOff => Self::fail(MsgReason::HitlGateOpen),
             InjectOutcome::MemberFloor => Self::fail(MsgReason::ShellTabNeedsAdmin),
+            // 0357 off: the refusal as before 0.47.5, never held.
+            InjectOutcome::GateHold if !hold_on(live) => Self::fail(MsgReason::HitlGateOpen),
             InjectOutcome::GateHold | InjectOutcome::TypedAtPrompt => {
                 log_debug!("[msg/inject] session={session} a prompt is open; nothing answers it ({branch})");
                 let mut f = Self::fail(MsgReason::HitlGateOpen);
@@ -2072,6 +2074,16 @@ pub(crate) fn type_first_turn(session_id: &SessionId, payload: &str, ceiling: Du
 /// the line, a short settle, then Enter, as ever; held while a prompt is
 /// open there.
 pub(crate) fn type_signal(live: &session_lookup::LiveSession, line: &str) -> Result<(), &'static str> {
+    // 0357 off: as before 0.47.5, the line, 150 ms, Enter, with no look.
+    if !hold_on(live) {
+        return live
+            .write(line.as_bytes())
+            .and_then(|()| {
+                std::thread::sleep(Duration::from_millis(150));
+                live.write(b"\r")
+            })
+            .map_err(|_| MsgReason::PtyDied.code());
+    }
     let outcome = {
         let lock = lock_for(&live.session_id());
         let _guard = lock.try_lock_for(INJECT_LOCK_TIMEOUT).ok_or(MsgReason::PtyStalled.code())?;
@@ -2320,6 +2332,11 @@ fn inject_framed_locked_as(
     untrusted: bool,
     typed: bool,
 ) -> (InjectOutcome, Option<bool>) {
+    // 0357: the workspace turned the hold off ("Messages wait while the
+    // agent asks something"): every message goes in as before 0.47.5.
+    if !hold_on(live) {
+        return inject_framed_locked_before_0475(live, payload, untrusted);
+    }
     // Never into an open prompt: text typed there is dropped and the Enter
     // answers it (a command approved that nobody looked at; grok's
     // always-approve; "No, exit" of Claude's start-up menus). Nothing at
@@ -2433,6 +2450,138 @@ fn inject_framed_locked_as(
         }
     }
     (InjectOutcome::Delivered, busy)
+}
+
+/// 0357 off: the chokepoint exactly as it was before 0.47.5 (c69abfea7c's
+/// `inject_framed_locked_observed`, unchanged but its name): grok's gate,
+/// Claude's Bypass Permissions menu and a folder trust dialog refuse
+/// (`hitl_gate_open`, never held), then the text and its Enter, with no
+/// look at any other prompt.
+fn inject_framed_locked_before_0475(
+    live: &session_lookup::LiveSession,
+    payload: &str,
+    untrusted: bool,
+) -> (InjectOutcome, Option<bool>) {
+    // Slice 5 hard-safety rule (a): NEVER write into a grok pane whose
+    // screen shows an open permission gate. Grok's gate default is
+    // "1 (●) Yes, and don't ask again for anything (always-approve
+    // mode)" — the submit CR (or the insurance CR) landing on it would
+    // grant blanket approval. Hold instead; the caller reports
+    // `hitl_gate_open` and the sender re-fires after a human resolves
+    // the gate. Checked INSIDE the lock so a gate that opens while a
+    // send is queued is still caught.
+    if grok_gate_open(live) {
+        log_debug!(
+            "[msg/inject] session={} grok permission gate open — holding delivery (hitl_gate_open)",
+            live.session_id()
+        );
+        return (InjectOutcome::GateHold, None);
+    }
+    // 0.46.19: never into Claude's Bypass Permissions accept menu, whose
+    // default is "No, exit": the submit CR would quit the agent. Held
+    // until a person answers it in the terminal.
+    let screen = live.visible_text_rows();
+    let busy = Some(screen_shows_agent_busy(&screen));
+    if screen_shows_claude_bypass_menu(&screen) {
+        log_debug!(
+            "[msg/inject] session={} Claude's Bypass Permissions menu is open — holding delivery (hitl_gate_open)",
+            live.session_id()
+        );
+        return (InjectOutcome::GateHold, busy);
+    }
+    // 0.46.20: never into a CLI's own folder trust dialog either. Typed
+    // text answers it (a raw "2", as in "K2", picks "No, exit" and the
+    // session closes; Enter picks the default), and trusting a folder is a
+    // person's call. Held until a person answers it in the terminal.
+    if crate::classify_routes::screen_shows_cli_trust_dialog(&screen) {
+        log_debug!(
+            "[msg/inject] session={} a folder trust dialog is open — holding delivery (hitl_gate_open); a person answers it in the terminal",
+            live.session_id()
+        );
+        return (InjectOutcome::GateHold, busy);
+    }
+    // Security review M4: a Voice & Chat only post (an untrusted person) is
+    // typed in only inside bracketed paste, so none of its lines can submit
+    // on its own; without it the line is held, never typed raw.
+    // P17: a Postal message is untrusted by its sender's type; a Voice &
+    // Chat only post by its stamp.
+    let untrusted = untrusted || is_voice_chat_line(payload);
+    if untrusted && !live.bracketed_paste_active() {
+        log_debug!(
+            "[msg/inject] session={} untrusted line (Voice & Chat only or Postal) held: the terminal has bracketed paste off",
+            live.session_id()
+        );
+        return (InjectOutcome::GateHold, busy);
+    }
+    // D5 — strip raw ESC BEFORE framing so an embedded `ESC[201~` can't
+    // close the paste early and splice live keystrokes. Sanitize at the
+    // paste payload, not at Return; grok_gate_open ran once before step 1.
+    // M4: a Voice & Chat only line also loses every other C0/C1 control
+    // (but `\n`) and the bidi overrides, here at the one chokepoint.
+    let clean = if untrusted {
+        crate::overlay_routes::strip_untrusted_controls(&sanitize_inject_text(payload))
+    } else {
+        sanitize_inject_text(payload)
+    };
+    // What this session read last (a K5 Admin Agent's loosenings need its
+    // person's own words or its policy, never reader content).
+    crate::admin_agent::provenance::note(&live.session_id().to_string(), untrusted);
+    let body: Vec<u8> = if live.bracketed_paste_active() {
+        let mut b = Vec::with_capacity(clean.len() + 12);
+        b.extend_from_slice(b"\x1b[200~");
+        b.extend_from_slice(clean.as_bytes());
+        b.extend_from_slice(b"\x1b[201~");
+        b
+    } else {
+        clean.into_bytes()
+    };
+
+    let flow = match k2_core::db_ops::resolve_inject_flow_for_program(live.command().as_deref()) {
+        Ok(steps) => steps,
+        Err(e) => {
+            log_debug!(
+                "[msg/inject] session={} inject_flow resolve failed ({e}) — using default",
+                live.session_id()
+            );
+            k2_core::inject_flow::default_inject_flow()
+        }
+    };
+    let actions = k2_core::inject_flow::compile_inject_flow(&flow, &body);
+    for action in actions {
+        match action {
+            k2_core::inject_flow::InjectAction::Write(bytes) => {
+                if live.write(&bytes).is_err() {
+                    return (InjectOutcome::PtyDied, busy);
+                }
+            }
+            k2_core::inject_flow::InjectAction::Sleep(ms) => {
+                if ms > 0 {
+                    std::thread::sleep(Duration::from_millis(ms));
+                }
+            }
+            k2_core::inject_flow::InjectAction::CheckAlive => {
+                if !live.is_child_alive() {
+                    return (InjectOutcome::PtyDied, busy);
+                }
+            }
+        }
+    }
+    (InjectOutcome::Delivered, busy)
+}
+
+/// "Messages wait while the agent asks something" (0357) for the workspace
+/// `live` runs in: on unless that workspace turned it off. A session K2
+/// can't place in a workspace: on.
+pub(crate) fn hold_on(live: &session_lookup::LiveSession) -> bool {
+    hold_on_for_cwd(&live.cwd())
+}
+
+/// [`hold_on`] for a session's folder.
+pub(crate) fn hold_on_for_cwd(cwd: &str) -> bool {
+    match crate::activity_store::project_for_cwd(cwd) {
+        Some((id, _)) => k2_core::workspace::settings::hold_messages_at_prompt(&id),
+        None => true,
+    }
 }
 
 /// Where a text typed before a prompt opened is once it is answered.

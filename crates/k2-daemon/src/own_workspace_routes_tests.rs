@@ -429,3 +429,20 @@ fn guard_agent_passport_cannot_set_sessions_in_thread() {
     let mixed = serde_json::json!({ "project": o.path, "fields": { "pinned": true, "sessions_in_thread": "1" } });
     assert!(refused_body("/cli/workspace/set", &mixed, &o).is_some(), "one refused field refuses the batch");
 }
+
+/// The message hold's switch (0357) is the owner's or an Admin's: an
+/// agent's passport can't turn its own off, and a Member login meets the
+/// dispatcher's Admin floor.
+#[test]
+fn guard_agent_passport_cannot_set_the_message_hold() {
+    assert!(!AGENT_SET_FIELDS.contains(&"hold_messages_at_prompt"), "not an agent field");
+    let o = own();
+    for v in [serde_json::json!("0"), serde_json::json!("1"), serde_json::json!(false)] {
+        let b = serde_json::json!({ "project": o.path, "fields": { "hold_messages_at_prompt": v } });
+        let r = refused_body("/cli/workspace/set", &b, &o).expect("hold_messages_at_prompt must be refused");
+        assert_eq!(r.status, "403 Forbidden", "{}", r.body);
+        assert!(r.body.contains("hold_messages_at_prompt"), "{}", r.body);
+    }
+    let body = serde_json::json!({ "project": o.path, "fields": { "hold_messages_at_prompt": "0" } }).to_string();
+    assert_eq!(crate::workspace_routes::agent_switch_fields_in(body.as_bytes()), vec!["hold_messages_at_prompt".to_string()], "the Admin floor covers it");
+}

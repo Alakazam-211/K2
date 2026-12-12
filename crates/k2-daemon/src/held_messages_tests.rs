@@ -456,3 +456,67 @@ fn a_waiting_row_holds_on_a_screen_nothing_recognises() {
     rig.scene("idle");
     assert_eq!(rig.wait_received(1), vec!["[from sales] hello".to_string()], "the input box wins over a row that missed its end");
 }
+
+// ── 0357: the workspace's switch ("Messages wait while the agent asks something") ──
+// These run on the process-wide test database: the held queue's own thread
+// reads the switch there.
+
+fn set_hold(dir: &std::path::Path, on: bool) {
+    let body = serde_json::json!({ "project": dir.to_string_lossy(), "fields": { "hold_messages_at_prompt": if on { "1" } else { "0" } } });
+    let r = crate::workspace_routes::handle_workspace_set(body.to_string().as_bytes());
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+}
+
+/// Off: every message goes straight in, as before 0.47.5. At Claude's rm
+/// prompt its text and Enter go in (and answer the prompt, the fault the
+/// hold exists for), nothing waits and no state says held.
+#[test]
+fn with_the_hold_off_a_message_goes_straight_in_as_before() {
+    let (mut rig, dir) = workspace_rig("claude");
+    set_hold(&dir, false);
+    rig.scene("rm");
+    let answer = send(&rig, "please rebase");
+    assert_eq!((answer["success"].as_bool(), answer.get("state")), (Some(true), None), "{answer}");
+    assert_eq!(testing::count(&rig.id()), 0, "nothing waits");
+    wait_for("the Enter at the prompt", || rig.events().contains(&Event::Answered));
+}
+
+/// On, the default: the same message waits.
+#[test]
+fn with_the_hold_on_by_default_a_message_waits() {
+    let (mut rig, dir) = workspace_rig("claude");
+    let project = crate::activity_store::project_for_cwd(&dir.to_string_lossy()).expect("registered").0;
+    assert!(k2_core::workspace::settings::hold_messages_at_prompt(&project), "on by default");
+    rig.scene("rm");
+    assert_held(&send(&rig, "please rebase"));
+    assert_untouched(&rig, "a prompt is open");
+}
+
+/// Turned off while messages wait: they go in now, in order, the old way
+/// (the first answers the prompt, the second is a message), and the log
+/// says why.
+#[test]
+fn turning_the_hold_off_sends_what_waits_in_order_the_old_way() {
+    let (mut rig, dir) = workspace_rig("claude");
+    rig.scene("rm");
+    let (a, first) = send_recorded(&rig, "first");
+    let (b, second) = send_recorded(&rig, "second");
+    assert_held(&a);
+    assert_held(&b);
+    assert_untouched(&rig, "a prompt is open");
+    set_hold(&dir, false);
+    wait_for("both outcomes", || row(&first).delivered && row(&second).delivered);
+    assert_eq!(rig.wait_received(1), vec![format!("[from sales · {second}] second")], "the second as a message");
+    let ev = rig.events();
+    let answered = ev.iter().position(|e| *e == Event::Answered).expect("the first answered the prompt, as before 0.47.5");
+    assert!(ev[..answered].iter().any(|e| matches!(e, Event::Key(h) if h.contains(&hex("first")))), "the first went in first: {ev:?}");
+    for id in [&first, &second] {
+        let r = row(id);
+        assert_eq!((r.state.as_deref(), r.branch.as_deref()), (Some("typed_in"), Some(held_messages::BRANCH_TURNED_OFF)), "{id}");
+    }
+    assert_eq!(testing::count(&rig.id()), 0);
+}
+
+fn hex(s: &str) -> String {
+    s.bytes().map(|b| format!("{b:02x}")).collect()
+}

@@ -156,6 +156,11 @@ pub fn allowed_project_setting_fields() -> &'static [&'static str] {
         // tabs move into the Chat tab's Sessions pane for every client.
         // Values: '0' | '1' (default 0 / OFF). Not an agent field.
         "sessions_in_thread",
+        // 0357 — "Messages wait while the agent asks something": '1' (the
+        // default) holds a message while a prompt is open on the agent's
+        // screen; '0' types it straight in, as before 0.47.5. The owner or an
+        // Admin only (the dispatcher's gate); not an agent field.
+        "hold_messages_at_prompt",
     ]
 }
 
@@ -302,6 +307,9 @@ pub fn update_project_setting(
         return Err(format!(
             "design_mode_enabled must be '0' or '1', got {value:?}"
         ));
+    }
+    if field == "hold_messages_at_prompt" && value != "0" && value != "1" {
+        return Err(format!("hold_messages_at_prompt must be '0' or '1', got {value:?}"));
     }
     if field == "sessions_in_thread" && value != "0" && value != "1" {
         return Err(format!("sessions_in_thread must be '0' or '1', got {value:?}"));
@@ -1637,6 +1645,17 @@ pub fn agents_can_refresh_chat(project_id: &str) -> bool {
 /// Persist `projects.agents_can_refresh_chat` (0/1). Dedicated writer for
 /// `POST /cli/agent-access/set {toggle: "chat_refresh"}` (an Owner or Admin
 /// login, or the owner token), so an agent can never turn it on.
+/// "Messages wait while the agent asks something" (0357) for the workspace
+/// `project_id`: on unless it was turned off. A database before 0357, a
+/// missing row or a read error: on (the hold as built).
+pub fn hold_messages_at_prompt(project_id: &str) -> bool {
+    let db = crate::db::shared();
+    let conn = db.lock();
+    conn.query_row("SELECT hold_messages_at_prompt FROM projects WHERE id = ?1", rusqlite::params![project_id], |r| r.get::<_, i64>(0))
+        .map(|v| v != 0)
+        .unwrap_or(true)
+}
+
 pub fn set_agents_can_refresh_chat(project_id: &str, enable: bool) -> Result<(), String> {
     let db = crate::db::shared();
     let conn = db.lock();

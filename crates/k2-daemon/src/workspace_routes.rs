@@ -728,7 +728,16 @@ pub const AGENT_SWITCH_FIELDS: &[&str] = &[
     "wiki_public_chat",
 ];
 
-/// The [`AGENT_SWITCH_FIELDS`] a `/cli/workspace/set` body names, in
+/// Workspace fields only the owner or an Admin writes on `/cli/workspace/set`
+/// that aren't agent permissions (so never on a permission card): the
+/// dispatcher's same Admin floor ([`agent_switch_fields_in`]). An agent's
+/// passport never writes them either (not in `AGENT_SET_FIELDS`).
+pub const ADMIN_ONLY_FIELDS: &[&str] = &[
+    // 0357: "Messages wait while the agent asks something".
+    "hold_messages_at_prompt",
+];
+
+/// The [`AGENT_SWITCH_FIELDS`] (and [`ADMIN_ONLY_FIELDS`]) a `/cli/workspace/set` body names, in
 /// body order. An unparseable body returns an empty list — the handler's
 /// own parser rejects it with 400 right after.
 pub fn agent_switch_fields_in(body: &[u8]) -> Vec<String> {
@@ -737,7 +746,7 @@ pub fn agent_switch_fields_in(body: &[u8]) -> Vec<String> {
     };
     b.fields
         .keys()
-        .filter(|k| AGENT_SWITCH_FIELDS.contains(&k.as_str()))
+        .filter(|k| AGENT_SWITCH_FIELDS.contains(&k.as_str()) || ADMIN_ONLY_FIELDS.contains(&k.as_str()))
         .cloned()
         .collect()
 }
@@ -931,6 +940,11 @@ pub fn handle_workspace_set(body: &[u8]) -> CliResponse {
     // A person's choice (even the value already there) clears the mark.
     if let Some(id) = choice_ws.as_deref() {
         crate::agent_runtime_choice::clear_after(id, by_agent);
+    }
+
+    // 0357: the hold turned off here: what waits goes in now, in order.
+    if pending.iter().any(|(f, v)| f == "hold_messages_at_prompt" && v == "0") && changed_fields.iter().any(|f| f == "hold_messages_at_prompt") {
+        crate::held_messages::hold_turned_off();
     }
 
     if changed {

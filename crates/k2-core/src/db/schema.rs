@@ -273,6 +273,18 @@ pub struct Project {
     /// (`schema_sessions_in_thread.rs`), so a database before 0356 reads off.
     #[serde(default)]
     pub sessions_in_thread: i64,
+    /// "Messages wait while the agent asks something" (migration 0357).
+    /// DEFAULT 1 (on): a message waits while a prompt is open on the
+    /// agent's screen; 0 types it straight in, as before 0.47.5. Written via
+    /// `/cli/workspace/set {hold_messages_at_prompt}` by the owner or an
+    /// Admin. Read with the other switches (`schema_sessions_in_thread.rs`),
+    /// so a database before 0357 reads on.
+    #[serde(default = "hold_on_by_default")]
+    pub hold_messages_at_prompt: i64,
+}
+
+fn hold_on_by_default() -> i64 {
+    1
 }
 
 #[path = "schema_sessions_in_thread.rs"]
@@ -408,6 +420,7 @@ impl Project {
                 agents_can_hire_agents: 0,
                 mobile_tab_enabled: None,
                 sessions_in_thread: 0,
+                hold_messages_at_prompt: 1,
             })
         })?;
         let mut out: Vec<Project> = rows.collect::<Result<_>>()?;
@@ -419,7 +432,7 @@ impl Project {
             p.agents_can_manage_app_users = users.get(&p.id).copied().unwrap_or(0);
             p.agents_can_refresh_chat = refresh.get(&p.id).copied().unwrap_or(0);
             p.agents_can_hire_agents = hire.get(&p.id).copied().unwrap_or(0);
-            (p.mobile_tab_enabled, p.sessions_in_thread) = tab_switches.get(&p.id).copied().unwrap_or((None, 0));
+            (p.mobile_tab_enabled, p.sessions_in_thread, p.hold_messages_at_prompt) = tab_switches.get(&p.id).copied().unwrap_or((None, 0, 1));
         }
         Ok(out)
     }
@@ -491,6 +504,7 @@ impl Project {
                 agents_can_hire_agents: 0,
                 mobile_tab_enabled: None,
                 sessions_in_thread: 0,
+                hold_messages_at_prompt: 1,
                 })
             },
         )
@@ -511,6 +525,7 @@ impl Project {
                 .query_row("SELECT mobile_tab_enabled FROM projects WHERE id = ?1", params![p.id], |r| r.get::<_, Option<i64>>(0))
                 .unwrap_or(None);
             p.sessions_in_thread = sessions_in_thread::one(conn, &p.id);
+            p.hold_messages_at_prompt = sessions_in_thread::hold_one(conn, &p.id);
             p
         })
     }

@@ -945,7 +945,8 @@ pub fn handle_write(params: &HashMap<String, String>) -> CliResponse {
     // `as=message` (`k2 talk --session <id> "text"`): a message, not keys.
     // It never answers an open prompt: it is held until that is answered.
     // Keys sent to drive a prompt on purpose come without it.
-    if params.get("as").map(String::as_str) == Some("message") {
+    // 0357 off: written as before 0.47.5 (the plain write below).
+    if params.get("as").map(String::as_str) == Some("message") && crate::workspace_msg::hold_on(&session) {
         return CliResponse::ok_json(serde_json::to_string(&crate::workspace_msg::type_message(&session, &message)).unwrap_or_default());
     }
     // DA26 / A15: a client's lone Esc / Ctrl-C feeds interrupt inference.

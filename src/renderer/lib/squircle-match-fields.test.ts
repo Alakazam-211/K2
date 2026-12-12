@@ -72,4 +72,17 @@ describe('one-line controls take the matched corner of their own height', () => 
     for (const r of rules) if (/\dlh\b/.test(r.body)) expect([r.selector.slice(60, 160), r.lh]).toEqual([r.selector.slice(60, 160), true])
     for (const n of ['.k2-segment', '.k2-tag']) for (const r of having(n)) expect([n, r.lh]).toEqual([n, true])
   })
+
+  it("guard: the name in Thread view's header, on one line and with its server's line", () => {
+    const identity = read('src/renderer/components/SessionView/ThreadViewIdentity.tsx')
+    expect(identity).toContain("style={{ fontSize: 'var(--type-lg)', lineHeight: 1.2 }}")
+    expect(identity).toContain("style={{ fontSize: 'var(--type-xs)', lineHeight: 1.2 }}")
+    expect(read('src/renderer/globals.css')).toContain('[data-k2-float="name"] { flex-shrink: 1; height: auto; padding: 11px 14px 6px;')
+    const name = having('[data-thread-view-identity]:not([data-compact]) > [data-k2-float="name"]')
+    expect(name.map((r) => r.body).join(' ; ')).toContain(`border-radius: ${FORMULA}`)
+    expect(name.filter((r) => !r.selector.includes('span + span')).map((r) => r.body).join(' ; ')).toContain('--k2-match-h: calc(var(--type-lg) * 1.2 + 18px)')
+    expect(name.filter((r) => r.selector.includes(':has(> span + span)')).map((r) => r.body).join(' ; ')).toContain('--k2-match-h: calc((var(--type-lg) + var(--type-xs)) * 1.2 + 18px)')
+    // The merged glass takes each object's corner from its computed style.
+    expect(read('src/renderer/components/ui/merged-glass-engine.ts')).toContain('px(getComputedStyle(el).borderTopLeftRadius)')
+  })
 })

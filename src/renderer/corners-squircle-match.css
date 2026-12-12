@@ -82,7 +82,8 @@ html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is([dat
 html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-page-tab]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc(24px * var(--k2-tab-scale, 1)); }
 /* The nav's controls and pickers. */
 html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is([data-nav-control], button[data-nav-picker]:not([data-chrome="bar"] *)):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: 30px; }
-/* Thread view's floating objects (the name's object only on one line). */
+/* Thread view's floating objects (the name's object here only beside its
+   picture; under it, see the end of this file). */
 html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is([data-k2-float]:not([data-k2-float="name"]), [data-compact] > [data-k2-float="name"]):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: var(--k2-float-h); }
 /* The strips' tabs: the strip's 36px less its 4px above and below. */
 html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is([data-drawer-tab], [data-drawer-tabbar-toggle], [data-room-tab-bar] [data-tab-id]):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: 28px; }
@@ -250,3 +251,14 @@ html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] .mpc-edi
 html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] input:not([type="checkbox"], [type="radio"], [type="range"], [data-k2-search]):is([class~="rounded-[var(--radius-field)]"], :not([data-k2-thread-zen] *))[class~="border"]:is([class~="h-6"], [class~="h-7"]):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) {
   border-radius: min(var(--radius-field), calc(var(--corner-match) * var(--k2-match-h) / 2));
 }
+
+/* ── The name in Thread view's header ──────────────────────────────────── */
+/* The picture over it, so it has no height of its own (ThreadViewIdentity):
+   the name's line (1.2 of --type-lg), 11px above and 6px below and Glass's
+   half-pixel edges; on another server, that server's line too (1.2 of
+   --type-xs). The merged glass behind it reads this corner off it. */
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-thread-view-identity]:not([data-compact]) > [data-k2-float="name"]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) {
+  --k2-match-h: calc(var(--type-lg) * 1.2 + 18px);
+  border-radius: calc(var(--corner-match) * var(--k2-match-h) / 2);
+}
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-thread-view-identity]:not([data-compact]) > [data-k2-float="name"]:has(> span + span):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc((var(--type-lg) + var(--type-xs)) * 1.2 + 18px); }

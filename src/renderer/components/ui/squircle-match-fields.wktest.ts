@@ -1,6 +1,6 @@
 // The matched corner, measured in WebKit on the one-line controls beside a
-// Button: text fields, tags and segmented controls, at every size the app
-// draws. The app's globals.css, compiled as the build does, around the app's
+// Button: text fields, tags, segmented controls and the name in Thread view's
+// header, at every size the app draws. The app's globals.css, compiled as the build does, around the app's
 // own components (the segmented control's markup is Segmented.tsx's).
 //   - Each corner is the share of half the control's own measured height.
 //   - Turning the corners on moves and resizes nothing.
@@ -82,6 +82,14 @@ const segmented = (id: string, className = ''): ReactElement =>
       h('button', { key: label, ...lab(`segment-${id}-${i}`), type: 'button', role: 'radio', 'aria-checked': i === 0, 'data-k2-segment': label, className: 'k2-segment no-drag' }, h('span', { className: 'k2-segment-label' }, label)),
     ),
   )
+/** ThreadViewIdentity.tsx's markup: the picture over the name's object. */
+const line = (text: string, size: string): ReactElement => h('span', { key: text, className: 'min-w-0 max-w-full truncate', style: { fontSize: `var(${size})`, lineHeight: 1.2 } }, text)
+const identity = (id: string, ...lines: ReactElement[]): ReactElement =>
+  div(
+    { key: id, 'data-thread-view-identity': '', className: 'min-w-0 max-w-full flex items-center justify-center text-center flex-col' },
+    h('span', { key: 'picture', 'data-k2-float-picture': '', className: 'flex-shrink-0 block', style: { width: 36, height: 36 } }),
+    div({ key: 'name', ...lab(id), 'data-k2-float': 'name', 'data-k2-chamfer': 'control', 'data-material': 'frost', 'data-frost-shape': 'pill', className: 'min-w-0 max-w-full flex items-center flex-col' }, ...lines),
+  )
 const MARKUP = renderToStaticMarkup(
   div(
     { id: 'lab', style: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8, width: 400, fontSize: 13, lineHeight: 1.5 } },
@@ -97,6 +105,8 @@ const MARKUP = renderToStaticMarkup(
     div({ key: 'xs', className: 'text-xs' }, segmented('in-small-text')),
     div({ key: 'row', className: 'type-row' }, segmented('in-a-row')),
     div({ key: 'ed', className: 'ed-tab' }, segmented('editor', 'ed-modes')),
+    identity('name-one-line', line('Harbor', '--type-lg')),
+    identity('name-and-server', line('Harbor', '--type-lg'), line('studio.example.k2.dev', '--type-xs')),
   ),
 )
 const classes = Array.from(new Set(Array.from(MARKUP.matchAll(/class="([^"]*)"/g), (m) => m[1].replace(/&amp;/g, '&').split(/\s+/)).flat()))
@@ -163,6 +173,14 @@ describe('one-line controls in WebKit', () => {
     }
   })
 
+  it("guard: the name in Thread view's header, on one line and with its server's", async () => {
+    const rows = await measure()
+    expectMatched(rows, /^name/, 2)
+    const [one, two] = ['name-one-line', 'name-and-server'].map((id) => rows.find((r) => r.id === id) as Row)
+    expect(two.h).toBeGreaterThan(one.h + 10)
+    expect(two.r).toBeGreaterThan(one.r + 3)
+  })
+
   it('guard: turning matched corners on moves and resizes nothing', async () => {
     const on = await measure()
     await page.evaluate(() => document.documentElement.removeAttribute('data-squircle-ready'))
@@ -171,7 +189,7 @@ describe('one-line controls in WebKit', () => {
     const boxes = (rows: Row[]): unknown[] => rows.map(({ id, x, y, w, h: height }) => ({ id, x, y, w, height }))
     expect(boxes(on)).toEqual(boxes(off))
     // And off is today's: fully round ends.
-    for (const r of off.filter((x) => /^(field|tag|track|thumb|segment)/.test(x.id))) expect([r.id, Math.abs(r.r - r.h / 2) < 0.01]).toEqual([r.id, true])
+    for (const r of off.filter((x) => /^(field|tag|track|thumb|segment|name)/.test(x.id))) expect([r.id, Math.abs(r.r - r.h / 2) < 0.01]).toEqual([r.id, true])
   })
 
   it('guard: a field and the Button beside it agree, and the Corners setting still works on both', async () => {

@@ -704,6 +704,8 @@ fn spawn_agent_session_v2_with_inner(
         // P4-H6: daemon-internal spawns are never microVM-backed → no per-session
         // uid was allocated → nothing to free.
         None,
+        // Plan 4b v6: the workspace whose accept put the pair on, if one did.
+        consent.then_some(workspace_uuid_for_consent),
     );
 
     // Drain any pending-live signals queued for this canonical key

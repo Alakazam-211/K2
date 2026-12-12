@@ -370,7 +370,7 @@ fn adopt_one(owner: &std::sync::Arc<k2_core::terminal::ptyd::client::Owner>, inf
     // prd-vault-gaps-v1 item 3: its ssh-agent socket, from the daemon's own
     // record (bound to this ptyd instance and process), now that it is adopted.
     crate::vault::ssh_agent::on_adopted(info, &owner.boot_id);
-    crate::v2_spawn::spawn_child_exit_observer(key.clone(), std::sync::Arc::clone(&session), None, None, None, None);
+    crate::v2_spawn::spawn_child_exit_observer(key.clone(), std::sync::Arc::clone(&session), None, None, None, None, None);
     // P80: the slot is in use by this (same) agent process.
     if let Some(llm) = meta.get("llm_slot").filter(|v| !v.is_null()) {
         crate::llm_accounts_runtime::reseed_after_adoption(llm, info.pid);

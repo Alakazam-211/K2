@@ -1612,7 +1612,12 @@ fn spawn_session_locked(req: SpawnRequest) -> HandlerResult {
     // Plan 4b v6: the workspace's accept of Claude's bypass-permissions
     // question adds `--settings <const>` to the exec argv only (never the
     // durable argv a restart replays), read under the workspace's lock.
-    k2_core::cli_folder_trust::bypass_consent::apply_to_spawn(project_id.as_deref(), cfg.program.as_deref(), &mut cfg.args);
+    // The workspace whose accept put the pair on, for the exit observer.
+    let bypass_workspace = if k2_core::cli_folder_trust::bypass_consent::apply_to_spawn(project_id.as_deref(), cfg.program.as_deref(), &mut cfg.args) {
+        project_id.clone()
+    } else {
+        None
+    };
     // P4-H6 — PER-SESSION worker uid + fail-closed PER-SESSION egress, set up
     // BEFORE the cell boots. Each microVM cell now drops to its OWN distinct uid
     // (allocated here from the reserved range) instead of the shared `k2cell`, so
@@ -1990,6 +1995,7 @@ fn spawn_session_locked(req: SpawnRequest) -> HandlerResult {
         // so neither the uid nor the nft rule can ever leak. `None` for every
         // non-microVM session → no-op.
         per_session_uid,
+        bypass_workspace,
     );
 
     // Drain any pending-live signals that were queued while this
@@ -2531,6 +2537,10 @@ pub fn spawn_child_exit_observer(
     // authoritative teardown point (fires on clean exit AND crash/OOM/kill-9), so
     // the uid + nft rule can never leak. `None` for every non-microVM session.
     cell_uid: Option<u32>,
+    // Plan 4b v6: the workspace whose accept put the bypass pair on this
+    // spawn, as the spawn itself resolved it. `None`: the spawn had no pair,
+    // or the session was adopted (it didn't start now).
+    bypass_workspace: Option<String>,
 ) {
     use k2_core::terminal::AlacEvent;
     // Capture the session id BEFORE downgrading so the teardown path can
@@ -2547,10 +2557,9 @@ pub fn spawn_child_exit_observer(
         allow(unused_variables)
     )]
     let is_microvm = matches!(session.sandbox, k2_core::terminal::SandboxSpec::Microvm);
-    // Plan 4b v6: a Claude session started with the bypass pair (its
-    // workspace's accept stands) that stops at start says why on its Thread.
-    // A session adopted after a restart didn't start now: not watched.
-    let start_watch = if session.is_ptyd_adopted() { None } else { crate::start_exit_notice::Watch::for_started(&agent_name, &session) };
+    // Plan 4b v6: a Claude session started with the bypass pair that stops
+    // at start is told on its Thread.
+    let start_watch = crate::start_exit_notice::Watch::for_spawn(&agent_name, bypass_workspace.as_deref(), &session.args);
     let weak = std::sync::Arc::downgrade(&session);
     drop(session);
     tokio::spawn(async move {
@@ -2584,7 +2593,7 @@ pub fn spawn_child_exit_observer(
                         // Before it leaves the live map: a sidecar's Thread
                         // is found through it.
                         if let Some(w) = start_watch.as_ref() {
-                            crate::start_exit_notice::on_child_exit(&agent_name, s, status.code(), w);
+                            crate::start_exit_notice::on_child_exit(&agent_name, session_id, status.code(), w);
                         }
                     }
                     // Host-session durable index: clear null-sid orphans always;

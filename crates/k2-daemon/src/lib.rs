@@ -386,7 +386,8 @@ pub mod response_wire;
 // The k5 CLI's usage counters (X-K5-* headers, migration 0308).
 pub mod cli_usage;
 pub mod spawn_steps;
-/// Plan 4b v6: a Claude session that stops at start says why on its Thread.
+/// Plan 4b v6: a Claude started with the bypass pair that stops at start
+/// is told on its Thread.
 pub mod start_exit_notice;
 // The daemon's own stdout/stderr log files rotate at 50 MB (3 kept).
 pub mod stderr_log;

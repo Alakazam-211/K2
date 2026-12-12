@@ -1,9 +1,9 @@
 //! Plan 4b v6 in the daemon: a Claude spawn of a workspace that accepted
 //! carries `--settings <const>` (both spawn paths, fenced or not, exec argv
 //! only, in no log line), and a Claude started that way that stops at start
-//! says why on its Thread. The "Claude" is a fake (`K2_TEST_AGENT_SHIM_DIR`):
-//! it writes its argv to a file, then prints a managed-policy refusal and
-//! exits 1, or stays running.
+//! is told on its Thread, in words that never quote its screen. The "Claude"
+//! is a fake (`K2_TEST_AGENT_SHIM_DIR`): it writes its argv to a file, then
+//! prints a managed-policy refusal and exits 1, or stays running.
 //!
 //! **The managed-policy case (plan v6: "a policy file in the temp HOME, if
 //! Claude honours one there; otherwise say so").** Claude Code reads its
@@ -22,59 +22,29 @@ use super::*;
 use k2_core::cli_folder_trust::bypass_consent::{self, SETTINGS_FLAG, SKIP_PROMPT_SETTINGS};
 use k2_core::db::schema::WorkspaceSession;
 
-const REFUSAL: &str = "Bypass Permissions mode is disabled by your organization's managed settings.";
+/// What the fake Claude prints before it exits: Claude's kind of words and
+/// a mark found nowhere else, so a test can look for either in the row.
+const REFUSAL: &str = "Bypass Permissions mode is disabled by your organization's managed settings. screen-mark-7f3a91";
+const ROW: &str = "Claude stopped at start.";
 
 #[test]
-fn last_words_are_the_last_plain_lines_bounded() {
-    let rows: Vec<String> = ["", "╭──────────╮", "│ Welcome  │", "╰──────────╯", "", "Error: settings refused", "   ", "bye\u{7}"]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
-    assert_eq!(last_words(&rows).as_deref(), Some("Welcome Error: settings refused bye"));
-    assert_eq!(last_words(&["".into(), "──".into()]), None);
-    let many: Vec<String> = (0..20).map(|i| format!("line {i}")).collect();
-    assert_eq!(last_words(&many).as_deref(), Some("line 14 line 15 line 16 line 17 line 18 line 19"), "at most {MAX_LINES} lines");
-    let long = vec!["x".repeat(2000)];
-    let w = last_words(&long).expect("words");
-    assert_eq!(w.chars().count(), MAX_CHARS);
-    assert!(w.ends_with('…'));
+fn the_row_says_claude_stopped_at_start_and_nothing_more() {
+    assert_eq!(notice_text(Tool::Claude), ROW);
 }
 
 #[test]
-fn the_row_says_claude_stopped_at_start_in_its_words() {
-    assert_eq!(notice_text(Tool::Claude, Some(REFUSAL)), format!("Claude stopped at start: {REFUSAL}"));
-    assert_eq!(notice_text(Tool::Claude, None), "Claude stopped at start and said nothing on its screen.");
-}
-
-#[test]
-fn only_claude_and_only_a_failing_exit_inside_the_window() {
-    assert!(Watch::for_program(Some("codex")).is_none());
-    assert!(Watch::for_program(Some("zsh")).is_none());
-    assert!(Watch::for_program(None).is_none());
-    let w = Watch::for_program(Some("/usr/local/bin/claude")).expect("claude is watched");
+fn only_a_spawn_with_the_pair_and_only_a_failing_exit_inside_the_window() {
+    let interactive = vec!["--dangerously-skip-permissions".to_string()];
+    let w = Watch::for_spawn("tab-x", Some("w-1"), &interactive).expect("a spawn with the pair is watched");
     let now = Instant::now();
     assert!(w.stopped_at_start(Some(1), now));
     assert!(!w.stopped_at_start(Some(0), now), "a clean exit says nothing");
     assert!(!w.stopped_at_start(None, now), "a session K2 ended (a signal) says nothing");
     assert!(!w.stopped_at_start(Some(1), now + START_WINDOW + Duration::from_secs(1)), "later is not at start");
-    k2_core::db::init_for_tests();
-    let (ws, other) = (uuid::Uuid::new_v4().to_string(), uuid::Uuid::new_v4().to_string());
-    bypass_consent::accept(&ws, "rosita").expect("accept");
-    let (w, o) = (Some(ws.as_str()), Some(other.as_str()));
-    let interactive = vec!["--dangerously-skip-permissions".to_string()];
-    assert!(Watch::for_session(&ws, w, Some("claude"), &interactive).is_some());
-    assert!(Watch::for_session("tab-x", w, Some("claude"), &interactive).is_some());
-    assert!(Watch::for_session("ws:hb:daily", w, Some("claude"), &interactive).is_none(), "a heartbeat lane has its own notice");
-    assert!(Watch::for_session("api-owner-1", w, Some("claude"), &interactive).is_none());
-    assert!(Watch::for_session("tab-x", w, Some("claude"), &["--dangerously-skip-permissions".to_string(), "--print".to_string()]).is_none(), "a one-shot run");
-    // Only the bypass case: a workspace whose accept stands, an argv the
-    // pair goes on.
-    assert!(Watch::for_session("tab-x", o, Some("claude"), &interactive).is_none(), "no accept, no watch");
-    assert!(Watch::for_session("tab-x", None, Some("claude"), &interactive).is_none(), "no workspace, no watch");
-    assert!(Watch::for_session("tab-x", w, Some("claude"), &["--resume".to_string(), "x".to_string()]).is_none(), "not in bypass mode");
-    assert!(Watch::for_session("tab-x", w, Some("codex"), &interactive).is_none());
-    bypass_consent::remove(&ws).expect("ask again");
-    assert!(Watch::for_session("tab-x", w, Some("claude"), &interactive).is_none(), "after Ask again");
+    assert!(Watch::for_spawn("tab-x", None, &interactive).is_none(), "no pair, no watch");
+    assert!(Watch::for_spawn("ws:hb:daily", Some("w-1"), &interactive).is_none(), "a heartbeat lane has its own notice");
+    assert!(Watch::for_spawn("api-owner-1", Some("w-1"), &interactive).is_none());
+    assert!(Watch::for_spawn("tab-x", Some("w-1"), &["--dangerously-skip-permissions".to_string(), "--print".to_string()]).is_none(), "a one-shot run");
 }
 
 /// A registered workspace with a pinned chat (its Thread), under the temp HOME.
@@ -158,6 +128,21 @@ fn wait_for_row(handle: &str) -> serde_json::Value {
     panic!("no stop-at-start row on {handle}'s Thread");
 }
 
+/// The row is K2's one plain line with "Open its terminal", and nothing the
+/// fake printed is anywhere in it: not in its body, its notice or its
+/// button, nor in anything else the Thread serves with it.
+fn assert_plain_row(addr: &str, row: &serde_json::Value) {
+    assert_eq!(row["doc"]["body"], ROW, "{row}");
+    assert_eq!(row["doc"]["systemNotice"]["actions"][0]["id"], "open_terminal", "{row}");
+    let params: std::collections::HashMap<String, String> = [("addr".to_string(), addr.to_string())].into_iter().collect();
+    let served = crate::overlay_routes::dispatch("/cli/thread", &params).expect("the thread route").body;
+    assert!(served.contains(ROW), "{served}");
+    for screen in ["screen-mark-7f3a91", "Bypass Permissions", "managed settings"] {
+        assert!(!row.to_string().contains(screen), "the row quotes the screen ({screen}): {row}");
+        assert!(!served.contains(screen), "the Thread quotes the screen ({screen}): {served}");
+    }
+}
+
 fn pair_at(args: &[String]) -> Option<usize> {
     args.iter().position(|a| a == SETTINGS_FLAG)
 }
@@ -222,9 +207,8 @@ async fn an_accepted_workspace_spawns_with_the_pair_and_a_stop_at_start_reaches_
     assert_eq!(argv[i + 1].as_bytes(), SKIP_PROMPT_SETTINGS.as_bytes(), "{argv:?}");
     assert_eq!(argv.iter().filter(|a| a.as_str() == SETTINGS_FLAG).count(), 1);
     let row = wait_for_row(&handle);
-    assert_eq!(row["doc"]["body"], format!("Claude stopped at start: {REFUSAL}"), "{row}");
+    assert_plain_row(&handle, &row);
     assert_eq!(row["doc"]["author"], serde_json::json!({"kind": "system", "login": "k2"}), "{row}");
-    assert_eq!(row["doc"]["systemNotice"]["actions"][0]["id"], "open_terminal", "{row}");
     assert_eq!(stop_rows(&handle).len(), 1, "one row");
 }
 
@@ -250,7 +234,7 @@ async fn an_accepted_workspace_spawned_through_v2_spawn_carries_the_pair_and_its
     assert_eq!(argv[i + 1].as_bytes(), SKIP_PROMPT_SETTINGS.as_bytes(), "{argv:?}");
     assert_eq!(argv.iter().filter(|a| a.as_str() == SETTINGS_FLAG).count(), 1, "{argv:?}");
     let row = wait_for_row(&thread);
-    assert_eq!(row["doc"]["body"], format!("Claude stopped at start: {REFUSAL}"), "{row}");
+    assert_plain_row(&thread, &row);
     assert_eq!(stop_rows(&thread).len(), 1, "one row");
 }
 
@@ -293,10 +277,33 @@ async fn a_workspace_without_the_accept_gets_no_pair_and_no_stop_at_start_notice
     assert!(pair_at(&argv).is_none(), "no record, no option: {argv:?}");
     wait_gone(&agent);
 
-    // Both exited 1 within the window; after the settle time, nothing.
-    std::thread::sleep(SETTLE + Duration::from_secs(2));
+    // Both exited 1 within the window; a while later, still nothing.
+    std::thread::sleep(Duration::from_secs(2));
     assert!(stop_rows(&handle).is_empty(), "no notice on the workspace's Thread: {:?}", stop_rows(&handle));
     assert!(stop_rows(&thread).is_empty(), "no notice on the tab's Thread: {:?}", stop_rows(&thread));
+}
+
+/// A folder inside an accepted workspace is no workspace's folder: a Claude
+/// started there gets no pair, so its stop at start posts no row either.
+/// The watch takes the spawn's own answer, never a look at the folder above.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_claude_started_in_a_subfolder_gets_no_pair_and_posts_no_row() {
+    let home = crate::test_support::TempHome::new();
+    k2_core::db::init_for_tests();
+    crate::vault::ensure_test_vault();
+    let (_shim, out) = fake_claude(&home);
+    let (id, path, handle) = workspace(&home, "bps");
+    bypass_consent::accept(&id, "rosita").expect("accept");
+    let sub = std::path::Path::new(&path).join("sub");
+    std::fs::create_dir_all(&sub).expect("subfolder");
+    let before = files(&out);
+    let (agent, _) = v2_tab(&sub.to_string_lossy());
+    let argv = argv_written(&out, &before);
+    assert_eq!(argv[0], "--dangerously-skip-permissions", "in bypass mode: {argv:?}");
+    assert!(pair_at(&argv).is_none(), "a subfolder isn't the workspace: {argv:?}");
+    wait_gone(&agent);
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(stop_rows(&handle).is_empty(), "no pair, no notice: {:?}", stop_rows(&handle));
 }
 
 /// `v2_spawn.rs`'s durable argv (the session's args, what a restart

@@ -209,14 +209,6 @@ fn pair_slot<'a>(workspace_id: Option<&'a str>, program: Option<&str>, args: &[S
     Some((ws, bypass_end(args)?))
 }
 
-/// [`apply_to_spawn`]'s answer without changing anything: a spawn of
-/// `program` with `args` (the exec argv, or the durable argv it was made
-/// from) in `workspace_id` carries the pair while the accept stands. Read
-/// under the workspace's lock; an unreadable store is `false`.
-pub fn applies_to(workspace_id: Option<&str>, program: Option<&str>, args: &[String]) -> bool {
-    pair_slot(workspace_id, program, args).is_some_and(|(ws, _)| matches!(with_record(ws, |r| r.is_some()), Ok(true)))
-}
-
 /// The spawn's one decision. For a Claude spawn in bypass mode of a
 /// workspace whose accept stands, insert [`SETTINGS_FLAG`] and
 /// [`SKIP_PROMPT_SETTINGS`] right after the bypass flag and return `true`.

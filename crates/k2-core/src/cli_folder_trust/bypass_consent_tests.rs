@@ -68,9 +68,10 @@ fn another_workspace_never_gets_it() {
     assert!(read(&a).expect("read a").is_some());
 }
 
-/// The spawn finds its workspace by its cwd, exactly (`projects.path`): a
-/// folder inside the accepted workspace (a worktree, a subfolder) or a
-/// sibling named like it resolves to no workspace, so it has no accept.
+/// A spawn that isn't told its workspace finds it by its cwd, exactly
+/// (`projects.path`): a folder inside the accepted workspace or a sibling
+/// named like it resolves to no workspace, so it has no accept. (A spawn
+/// that is told, as a worktree sidecar's is, follows what it was told.)
 #[test]
 fn only_the_workspaces_own_folder_resolves_to_its_accept() {
     let w = ws();
@@ -219,20 +220,4 @@ fn ask_again_waits_for_a_spawn_read_in_progress() {
     assert!(ask_again.join().unwrap().is_some());
     assert!(removed.load(Ordering::SeqCst));
     assert!(read(&w).unwrap().is_none(), "and the next read sees none");
-}
-
-#[test]
-fn applies_to_answers_as_the_spawn_would_and_changes_nothing() {
-    let (w, other) = (ws(), ws());
-    accept(&w, "rosita").expect("accept");
-    let args = argv(CLAUDE_ARGV);
-    assert!(applies_to(Some(&w), Some("claude"), &args));
-    assert_eq!(args, argv(CLAUDE_ARGV), "nothing added");
-    assert!(!applies_to(Some(&other), Some("claude"), &args), "no record");
-    assert!(!applies_to(Some(&w), Some("codex"), &args), "not Claude");
-    assert!(!applies_to(Some(&w), Some("claude"), &argv(&["--resume", "x"])), "not in bypass mode");
-    assert!(!applies_to(Some(&w), Some("claude"), &argv(&["--dangerously-skip-permissions", "--settings", "/m.json"])), "its own settings");
-    assert!(!applies_to(None, Some("claude"), &args));
-    remove(&w).expect("ask again");
-    assert!(!applies_to(Some(&w), Some("claude"), &args), "after Ask again");
 }

@@ -21,6 +21,10 @@ cli/src/prelude.sh :: K2_HOME="${HOME}/.k2so"
 # k5's fresh install makes none (~/.k5, ~/.k2 a link to it). Not app code.
 scripts/vm-newuser-pair-guest.sh :: *
 scripts/vm-newuser-pair-smoke.sh :: *
+# The K2 -> K5 rehearsal, in a throwaway VM: after K2's first launch it
+# reads the compat link K2 makes and prints where it points. Never creates
+# or writes it. Not app code.
+scripts/rehearsal/k2-k5-vm.sh :: [ -L "$HOME/.k2so" ] && ok "~/.k2so -> $(readlink "$HOME/.k2so")"
 # Owner-only permission sweep (0.45.1): a REAL legacy ~/.k2so dir from a
 # mixed-version install still holds an old k2so.db, so the sweep tightens
 # it too. Reads/chmods only; never creates or writes ~/.k2so.

@@ -230,6 +230,19 @@ describe('the Corner shape row', () => {
   })
 })
 
+/** A selector list split at its own commas, not those inside :is() or :not(). */
+function topLevel(sel: string): string[] {
+  const out = ['']
+  let depth = 0
+  for (const ch of sel) {
+    if (ch === '(' || ch === '[') depth++
+    else if (ch === ')' || ch === ']') depth--
+    if (ch === ',' && depth === 0) out.push('')
+    else out[out.length - 1] += ch
+  }
+  return out
+}
+
 describe('Gardens', () => {
   it('guard: the mask images read as none inside a Garden', () => {
     const css = readFileSync(join(repo, 'src/renderer/styles.generated.css'), 'utf8')
@@ -256,7 +269,7 @@ describe('Gardens', () => {
       for (const m of css.matchAll(/([^{}]*)\{/g)) {
         const sel = m[1].trim()
         if (!sel.includes('data-squircle')) continue
-        for (const one of sel.split(/,(?![^()[\]]*[)\]])/)) {
+        for (const one of topLevel(sel)) {
           if (!one.includes('data-squircle')) continue
           expect([f, one.trim(), one.includes('data-zen-root')]).toEqual([f, one.trim(), true])
         }

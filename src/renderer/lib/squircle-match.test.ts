@@ -143,7 +143,7 @@ describe('the corner roles', () => {
     const b = generatedBlock(ROOT_BLOCK)
     expect(b.size).toBeGreaterThan(10)
     for (const n of ['--radius-base', '--radius-tab', '--radius-pill', '--radius-badge', '--radius-status', '--radius-avatar']) expect([n, b.has(n)]).toEqual([n, false])
-    const tab = matchRules.find((r) => r.selector.includes('[data-tab-id]') && r.selector.includes('[data-selected]'))
+    const tab = matchRules.find((r) => r.selector.includes('[data-tab-id][data-selected]'))
     expect(tab?.body).toMatch(/border-radius: calc\(var\(--k2-wave-r\) \* var\(--corner-match\)\) calc\(var\(--k2-wave-r\) \* var\(--corner-match\)\) 0 0/)
     // Layout measures from these, so no rule may change them.
     expect(css).not.toMatch(/--k2-wave-r\s*:|--k2-tab-lead\s*:|--radius-[a-z-]+\s*:/)

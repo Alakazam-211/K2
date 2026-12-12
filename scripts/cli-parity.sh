@@ -198,15 +198,17 @@ fi
 # Tests that can't run here without something this script doesn't provide:
 #   <test>|<what its output says then>|<what it needs, and who runs it>
 # A test is let off only when both its outputs say it. Keep the last field
-# true: a test nobody runs proves nothing.
+# true.
 NEEDS_A_TOOL=(
-    "app_sdk_sew_real_kit.sh|usage: |Sew's released App kit as an argument, and the npm registry; by hand when the pinned kit changes"
-    "node_admin_linux_container.sh|scratch output dir|a scratch folder as an argument, and podman as root on a throwaway box; by hand when the node's root executor changes"
+    # Nothing runs these five, here or anywhere else: each needs a home.
+    "app_sdk_sew_real_kit.sh|usage: |Sew's released App kit (a .tar.gz) as an argument, and the npm registry; nothing runs it yet"
+    "docs_export_headless.sh|k2-export not built beside the daemon|a k2-export built with --features test-hostile beside the daemon; nothing runs it yet"
+    "node_admin_linux_container.sh|scratch output dir|a scratch folder as an argument, and podman as root on a throwaway box; nothing runs it yet"
+    "sign_app_engine.sh|minisign is required|the real minisign on PATH; nothing runs it yet"
+    "sign_k2_node.sh|minisign is required|the real minisign on PATH; nothing runs it yet"
+    # These two run elsewhere.
     "approve_verify.sh|set K2_APPROVE_BIN to a built k2-approve|a built k2-approve; tests/approve/run.sh builds one and runs this"
     "board_file_blind_1.sh|k2: command not found|k2 on PATH: it is an agent's own script, and board_file_headless.sh runs it that way"
-    "docs_export_headless.sh|k2-export not built beside the daemon|a k2-export built with --features test-hostile; nothing runs it, so by hand when document export changes"
-    "sign_app_engine.sh|minisign is required|the real minisign; by hand on a Mac that has it (both pass there) when the signing scripts change"
-    "sign_k2_node.sh|minisign is required|the real minisign; by hand on a Mac that has it (both pass there) when the signing scripts change"
 )
 # needs_a_tool <test>: prints the reason when both runs of it say so.
 needs_a_tool() {

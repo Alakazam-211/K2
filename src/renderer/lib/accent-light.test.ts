@@ -22,6 +22,7 @@ const LIT = [
   '[data-card-primary]',
   String.raw`button.bg-\[var\(--color-danger\)\]`,
   String.raw`button.bg-\[var\(--color-status-error\)\]`,
+  String.raw`button.bg-\[var\(--color-danger-muted\)\]`,
   '[data-card-danger]',
   '[data-pin-apply]',
 ]
@@ -85,7 +86,7 @@ describe('the light on an accent button', () => {
   it('guard: where corners are native squircles the band takes the button\'s corner', () => {
     const sheet = read('src/renderer/corners-squircle.css')
     const rule = /:where\(([^{}]*\[data-card-primary\][^{}]*)\):where\([^{}]*::after \{\s*corner-shape: inherit;/.exec(sheet)
-    expect(rule?.[1]).toBe('button[class~="bg-[var(--color-accent-fill)]"], button[class~="bg-[var(--color-accent)]"], [data-zen-send], .lv-mon-btn[data-primary], [data-card-primary], button[class~="bg-[var(--color-danger)]"], button[class~="bg-[var(--color-status-error)]"], [data-card-danger], [data-pin-apply]')
+    expect(rule?.[1]).toBe('button[class~="bg-[var(--color-accent-fill)]"], button[class~="bg-[var(--color-accent)]"], [data-zen-send], .lv-mon-btn[data-primary], [data-card-primary], button[class~="bg-[var(--color-danger)]"], button[class~="bg-[var(--color-status-error)]"], button[class~="bg-[var(--color-danger-muted)]"], [data-card-danger], [data-pin-apply]')
   })
 
   it('guard: every button that takes the accent only while it is picked says so, and no other does', () => {
@@ -130,7 +131,7 @@ describe('the light on an accent button', () => {
     }
     walk('src/renderer/components')
     // A solid red fill at rest: not a wash (color-mix), not on hover only.
-    const fill = /(?<![\w:-])bg-\[var\(--color-(danger|status-error)\)\](?![\w/])/
+    const fill = /(?<![\w:-])bg-\[var\(--color-(danger|danger-muted|status-error)\)\](?![\w/])/
     const buttons: string[] = []
     const rest: string[] = []
     for (const f of files) {
@@ -158,7 +159,7 @@ describe('the light on an accent button', () => {
       'WorkspacePanel/UrlsPortsSection.tsx',
       'ui/Button.tsx',
     ])
-    // The muted red has its own class, which the rule never names.
-    expect(read('styles/glass/overrides.css')).not.toMatch(/bg-\\\[var\\\(--color-danger-muted/)
+    // A quiet red button only fills on hover: its class is a hover class, which the rule never names.
+    expect(read('styles/glass/overrides.css')).not.toMatch(/hover\\:bg-/)
   })
 })

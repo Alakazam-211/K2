@@ -91,7 +91,7 @@
     corner-shape: var(--corner-shape-control);
   }
   /* An accent or red button's light (styles/glass/overrides.css) takes the button's. */
-  html[data-style="glass"] :where(button[class~="bg-[var(--color-accent-fill)]"], button[class~="bg-[var(--color-accent)]"], [data-zen-send], .lv-mon-btn[data-primary], [data-card-primary], button[class~="bg-[var(--color-danger)]"], button[class~="bg-[var(--color-status-error)]"], [data-card-danger], [data-pin-apply]):where(:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *))::after {
+  html[data-style="glass"] :where(button[class~="bg-[var(--color-accent-fill)]"], button[class~="bg-[var(--color-accent)]"], [data-zen-send], .lv-mon-btn[data-primary], [data-card-primary], button[class~="bg-[var(--color-danger)]"], button[class~="bg-[var(--color-status-error)]"], button[class~="bg-[var(--color-danger-muted)]"], [data-card-danger], [data-pin-apply]):where(:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *))::after {
     corner-shape: inherit;
   }
 

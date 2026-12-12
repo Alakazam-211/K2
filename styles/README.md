@@ -51,7 +51,7 @@ accent's class (`bg-[var(--color-accent)]`, `bg-[var(--color-accent-fill)]`). A 
 that wears the accent to show a choice, such as a picked day, isn't lit: give it
 `data-accent-picked`. A button filled with red (`bg-[var(--color-danger)]`,
 `bg-[var(--color-status-error)]`, a card's Delete) has the same light from the same three
-tokens; the muted red of `danger-muted` doesn't. `accent-light.test.ts` fails on a button
+tokens, the muted red of `danger-muted` too. `accent-light.test.ts` fails on a button
 that isn't sorted.
 
 ### Corners

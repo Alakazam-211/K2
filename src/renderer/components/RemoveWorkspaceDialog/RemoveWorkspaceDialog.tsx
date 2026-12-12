@@ -230,7 +230,7 @@ export default function RemoveWorkspaceDialog(): React.JSX.Element | null {
                   key={`${r.action}-${r.path}`}
                   className="flex items-start gap-2 py-1.5 px-2 border border-[var(--color-border)] bg-[var(--color-bg)]/30"
                 >
-                  <div className="px-1.5 py-0.5 text-[9px] uppercase tracking-wider border border-sky-500/30 bg-sky-500/10 text-sky-200 whitespace-nowrap">
+                  <div className="px-1.5 py-0.5 text-[9px] uppercase tracking-wider border border-[color-mix(in_srgb,var(--color-accent-text)_30%,transparent)] bg-[color-mix(in_srgb,var(--color-accent-text)_10%,transparent)] text-[var(--color-accent-text)] whitespace-nowrap">
                     {r.action}
                   </div>
                   <div className="flex-1 min-w-0">

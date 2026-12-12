@@ -487,7 +487,7 @@ export default function RunningAgentsPanel(): React.JSX.Element | null {
 
                     {/* Send message */}
                     <button
-                      className="flex h-6 w-6 items-center justify-center text-[var(--color-accent)] hover:text-white hover:bg-[var(--color-accent)]/20 transition-colors flex-shrink-0"
+                      className="flex h-6 w-6 items-center justify-center text-[var(--color-accent)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-accent)]/20 transition-colors flex-shrink-0"
                       onClick={(e) => {
                         e.stopPropagation()
                         setSendingTo(agent.terminalId)

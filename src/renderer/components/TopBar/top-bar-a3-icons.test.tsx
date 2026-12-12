@@ -217,7 +217,7 @@ describe('TopBar Run draws its A3 icon; no drawer toggles', () => {
     const svg = svgIn(run)
     expect([svg.getAttribute('data-k2-icon'), svg.getAttribute('width')]).toEqual(['run', '16'])
     expect(svg.querySelector('path')?.getAttribute('d')).toBe('M5 3l14 9-14 9Z')
-    for (const cls of ['h-6', 'w-6', 'hover:bg-[var(--color-bg-elevated)]', 'hover:text-[#4ec9b0]']) {
+    for (const cls of ['h-6', 'w-6', 'hover:bg-[var(--color-bg-elevated)]', 'hover:text-[var(--color-status-ok-soft)]']) {
       expect([cls, run.classList.contains(cls)]).toEqual([cls, true])
     }
     fireEvent.click(run)

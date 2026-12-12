@@ -77,6 +77,22 @@ afterEach(() => {
   })
 })
 
+describe('PresetsBar colours', () => {
+  it('guard: every text on the bar and in its form is a theme colour, at rest and under the pointer', () => {
+    // The ground is the theme's, so a fixed grey can't be read in a light look.
+    renderInClip(<PresetsBar cwd="/ws" />)
+    const plus = screen.getByTitle('Add agent preset')
+    expect(plus.style.color).toBe('var(--color-text-muted)')
+    fireEvent.mouseEnter(plus)
+    expect(plus.style.color).toBe('var(--color-text-primary)')
+    fireEvent.click(plus)
+    for (const name of ['Icon', 'Label', /Command/]) {
+      expect(screen.getByPlaceholderText(name).style.color).toBe('var(--color-text-primary)')
+    }
+    expect(screen.getByRole('button', { name: 'Cancel' }).style.color).toBe('var(--color-text-muted)')
+  })
+})
+
 describe('PresetsBar add form', () => {
   it('portals the add form under the plus button, above the clipping bar', async () => {
     const clip = renderInClip(<PresetsBar cwd="/ws" />)

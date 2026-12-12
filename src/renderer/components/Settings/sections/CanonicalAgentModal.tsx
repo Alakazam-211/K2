@@ -27,10 +27,10 @@ interface SetupManifest {
 }
 
 const ACTION_BADGE: Record<string, string> = {
-  created: 'text-emerald-300 bg-emerald-500/10 border-emerald-500/30',
-  backed_up_then_wrote: 'text-amber-300 bg-amber-500/10 border-amber-500/30',
-  merge: 'text-sky-300 bg-sky-500/10 border-sky-500/30',
-  marker_injected: 'text-purple-300 bg-purple-500/10 border-purple-500/30',
+  created: 'text-[var(--color-status-ok-soft)] bg-[color-mix(in_srgb,var(--color-status-ok-soft)_10%,transparent)] border-[color-mix(in_srgb,var(--color-status-ok-soft)_30%,transparent)]',
+  backed_up_then_wrote: 'text-[var(--color-status-warn-text)] bg-[color-mix(in_srgb,var(--color-status-warn-text)_10%,transparent)] border-[color-mix(in_srgb,var(--color-status-warn-text)_30%,transparent)]',
+  merge: 'text-[var(--color-accent-text)] bg-[color-mix(in_srgb,var(--color-accent-text)_10%,transparent)] border-[color-mix(in_srgb,var(--color-accent-text)_30%,transparent)]',
+  marker_injected: 'text-[var(--color-text-primary)] bg-[var(--color-bg-elevated)] border-[var(--color-border)]',
   skip: 'text-[var(--color-text-muted)] bg-[var(--color-bg-elevated)] border-[var(--color-border)]',
 }
 

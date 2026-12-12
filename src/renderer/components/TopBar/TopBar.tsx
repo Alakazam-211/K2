@@ -122,7 +122,7 @@ export default function TopBar({
             hasRun ? (
               <button
                 onClick={handleRun}
-                className="flex h-6 w-6 items-center justify-center text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-elevated)] hover:text-[#4ec9b0] transition-colors no-drag"
+                className="flex h-6 w-6 items-center justify-center text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-elevated)] hover:text-[var(--color-status-ok-soft)] transition-colors no-drag"
                 style={{
                   // @ts-expect-error -- Electron-specific CSS property
                   WebkitAppRegion: 'no-drag'

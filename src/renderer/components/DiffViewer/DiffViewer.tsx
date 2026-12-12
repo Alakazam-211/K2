@@ -123,7 +123,7 @@ export function DiffViewer({ filePath, className }: DiffViewerProps): React.JSX.
         {hunks.map((hunk, hunkIdx) => (
           <div key={hunkIdx}>
             {/* Hunk header */}
-            <div className="diff-hunk-header px-4 py-1 text-[var(--color-text-muted)] bg-[#1a1a2e] select-none">
+            <div className="diff-hunk-header px-4 py-1 text-[var(--color-text-muted)] bg-[var(--color-bg-elevated)] select-none">
               @@ -{hunk.oldStart},{hunk.oldCount} +{hunk.newStart},{hunk.newCount} @@
             </div>
 

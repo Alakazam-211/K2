@@ -306,7 +306,7 @@ export function PresetsBar({ cwd }: PresetsBarProps): React.JSX.Element | null {
               transition: 'background-color 120ms ease, color 120ms ease',
               opacity: isDragged ? 0.3 : 1,
               backgroundColor: isHovered ? 'var(--color-bg-inset)' : 'transparent',
-              color: isHovered ? '#e0e0e0' : '#808080',
+              color: isHovered ? 'var(--color-text-primary)' : 'var(--color-text-muted)',
             }}
           >
             {showDropBefore && (
@@ -330,11 +330,11 @@ export function PresetsBar({ cwd }: PresetsBarProps): React.JSX.Element | null {
         ref={addButtonRef}
         onClick={openNewForm}
         onMouseEnter={(e) => {
-          ;(e.currentTarget as HTMLButtonElement).style.color = '#e0e0e0'
+          ;(e.currentTarget as HTMLButtonElement).style.color = 'var(--color-text-primary)'
           ;(e.currentTarget as HTMLButtonElement).style.backgroundColor = 'var(--color-bg-inset)'
         }}
         onMouseLeave={(e) => {
-          ;(e.currentTarget as HTMLButtonElement).style.color = '#505050'
+          ;(e.currentTarget as HTMLButtonElement).style.color = 'var(--color-text-muted)'
           ;(e.currentTarget as HTMLButtonElement).style.backgroundColor = 'transparent'
         }}
         aria-label="Add agent preset"
@@ -350,7 +350,7 @@ export function PresetsBar({ cwd }: PresetsBarProps): React.JSX.Element | null {
           cursor: 'pointer',
           fontSize: '14px',
           fontFamily: 'inherit',
-          color: '#505050',
+          color: 'var(--color-text-muted)',
           backgroundColor: 'transparent',
           transition: 'background-color 120ms ease, color 120ms ease',
           marginLeft: '2px',
@@ -396,7 +396,7 @@ export function PresetsBar({ cwd }: PresetsBarProps): React.JSX.Element | null {
               textAlign: 'center',
               fontSize: '11px',
               fontFamily: 'inherit',
-              color: '#e0e0e0',
+              color: 'var(--color-text-primary)',
               outline: 'none',
             }}
           />
@@ -413,7 +413,7 @@ export function PresetsBar({ cwd }: PresetsBarProps): React.JSX.Element | null {
               padding: '0 6px',
               fontSize: '11px',
               fontFamily: 'inherit',
-              color: '#e0e0e0',
+              color: 'var(--color-text-primary)',
               outline: 'none',
             }}
           />
@@ -430,7 +430,7 @@ export function PresetsBar({ cwd }: PresetsBarProps): React.JSX.Element | null {
               padding: '0 6px',
               fontSize: '11px',
               fontFamily: 'inherit',
-              color: '#e0e0e0',
+              color: 'var(--color-text-primary)',
               outline: 'none',
             }}
           />
@@ -456,7 +456,7 @@ export function PresetsBar({ cwd }: PresetsBarProps): React.JSX.Element | null {
               padding: '0 8px',
               fontSize: '11px',
               fontFamily: 'inherit',
-              color: '#808080',
+              color: 'var(--color-text-muted)',
               backgroundColor: 'transparent',
               border: 'none',
               cursor: 'pointer',

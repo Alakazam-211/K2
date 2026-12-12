@@ -42,7 +42,7 @@ export function TerminalErrorBox({ message }: { message: string }): React.JSX.El
       data-testid="terminal-pane-error"
       style={{
         padding: 16,
-        color: '#ff6666',
+        color: 'var(--color-status-error-text)',
         fontFamily: 'monospace',
         fontSize: 12,
         whiteSpace: 'pre-wrap',

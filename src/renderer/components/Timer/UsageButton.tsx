@@ -236,7 +236,7 @@ export default function UsageButton(): React.JSX.Element {
         )}
         {chips.length > 0 && serverState !== 'offline' && serverState !== 'signin' && !airgap ? null : <UsageGauge />}
         {warn ? (
-          <span data-testid="usage-warning" aria-label="Usage check needs attention" className="text-amber-400">
+          <span data-testid="usage-warning" aria-label="Usage check needs attention" className="text-[var(--color-status-warn-text)]">
             ⚠
           </span>
         ) : null}
@@ -269,7 +269,7 @@ export default function UsageButton(): React.JSX.Element {
             </p>
           ) : null}
           {readFailed !== null ? (
-            <p data-testid="subscription-usage-read-error" className="mb-1 text-[11px] text-amber-400">
+            <p data-testid="subscription-usage-read-error" className="mb-1 text-[11px] text-[var(--color-status-warn-text)]">
               Couldn&apos;t read usage: {readFailed}
             </p>
           ) : null}
@@ -369,7 +369,7 @@ function MenuRowState({
   return (
     <div data-testid={`usage-row-state-${row.harness}`}>
       {why ? (
-        <p className={`text-[11px] ${attention ? 'text-amber-400' : 'text-[var(--color-text-muted)]'}`}>
+        <p className={`text-[11px] ${attention ? 'text-[var(--color-status-warn-text)]' : 'text-[var(--color-text-muted)]'}`}>
           {attention ? '⚠ ' : ''}
           {why}
         </p>

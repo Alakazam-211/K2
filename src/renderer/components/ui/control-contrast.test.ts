@@ -51,6 +51,16 @@ function rule(css: string, sel: string): string {
   return css.slice(at, css.indexOf('}', at))
 }
 
+describe('a row picked with a solid accent', () => {
+  it.each(LOOKS)('guard: its edge stands out from the panel, and its words read on the fill (%s %s)', (style, id) => {
+    const row = readFileSync(join(__dirname, 'on-accent.ts'), 'utf8')
+    expect(row).toContain("'bg-[var(--color-accent-fill)] text-[var(--color-on-accent)] [box-shadow:inset_0_0_0_1px_var(--color-accent-edge,var(--color-accent))]'")
+    const p = palette(style, id)
+    expect(contrast(resolve(style, id, 'var(--color-accent)'), hex(p['bg-elevated']))).toBeGreaterThanOrEqual(3)
+    expect(contrast(resolve(style, id, 'var(--color-accent-fill)'), resolve(style, id, p['on-accent']))).toBeGreaterThanOrEqual(4.5)
+  })
+})
+
 describe('Slider', () => {
   it('draws the unfilled track in the control edge', () => {
     expect(rule(globals, '.k2-slider::-webkit-slider-runnable-track')).toMatch(

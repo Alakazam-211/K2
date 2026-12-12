@@ -250,3 +250,39 @@ describe('Cmd+K scrim', () => {
     }
   })
 })
+
+describe('the picked row', () => {
+  const SWAP = '[--color-text-muted:var(--color-on-accent)]'
+  const FILL = 'bg-[var(--color-accent-fill)]'
+
+  // jsdom can't scroll; the palette scrolls the picked row into view.
+  const scroll = Element.prototype.scrollIntoView
+  beforeEach(() => { Element.prototype.scrollIntoView = () => {} })
+  afterEach(() => { Element.prototype.scrollIntoView = scroll })
+
+  it('guard: every word on it is the ink made for its fill, and the other rows keep the page’s quiet text', () => {
+    act(() => useCommandPaletteStore.getState().open())
+    const paths = screen.getAllByText(/^\/ws\//)
+    expect(paths).toHaveLength(3)
+    const rows = paths.map((p) => p.closest<HTMLElement>('[data-palette-project]')!)
+    fireEvent.mouseEnter(rows[1])
+    for (const [i, p] of paths.entries()) {
+      expect(p.className).toContain('text-[var(--color-text-muted)]')
+      expect(p.getAttribute('style')).toBeNull()
+      expect(p.parentElement!.classList.contains(SWAP)).toBe(i === 1)
+      expect(rows[i].classList.contains(FILL)).toBe(i === 1)
+    }
+  })
+
+  it('guard: the icon beside an address keeps the page’s ink on the page’s ground', () => {
+    act(() => useCommandPaletteStore.getState().open())
+    fireEvent.change(screen.getByPlaceholderText(/Search workspaces/), { target: { value: 'https://example.com' } })
+    const words = screen.getByText('Open in browser tab').parentElement!
+    const tile = words.previousElementSibling as HTMLElement
+    expect(words.classList.contains(SWAP)).toBe(true)
+    expect(words.parentElement!.classList.contains(FILL)).toBe(true)
+    expect(tile.style.background).toBe('var(--color-bg)')
+    expect(tile.className).toContain('text-[var(--color-text-primary)]')
+    expect(tile.classList.contains(SWAP)).toBe(false)
+  })
+})

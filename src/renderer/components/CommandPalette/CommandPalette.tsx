@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { floatMaterial } from '@/components/ui/float-material'
-import { DialogCloseButton, DialogScrim, Surface, useDialogCancel } from '@/components/ui'
+import { ACCENT_ROW, ON_ACCENT_QUIET } from '@/components/ui/on-accent'
+import { cx, DialogCloseButton, DialogScrim, Surface, useDialogCancel } from '@/components/ui'
 import { useCommandPaletteStore } from '../../stores/command-palette'
 import { useProjectsStore } from '../../stores/projects'
 import { useFocusGroupsStore } from '../../stores/focus-groups'
@@ -58,6 +59,12 @@ export function queryAsUrl(raw: string): string | null {
   }
   return null
 }
+
+/** A result's row; the picked one is filled with the accent. */
+const rowClass = (picked: boolean): string =>
+  cx('flex items-center gap-3 px-4 py-2 cursor-pointer', picked ? ACCENT_ROW : 'text-[var(--color-text-primary)]')
+/** Its words: a name, and a quieter line under it. */
+const wordsClass = (picked: boolean): string => cx('flex-1 min-w-0', picked && ON_ACCENT_QUIET)
 
 export default function CommandPalette(): React.JSX.Element | null {
   const isOpen = useCommandPaletteStore((s) => s.isOpen)
@@ -333,16 +340,12 @@ export default function CommandPalette(): React.JSX.Element | null {
                   Browser
                 </div>
                 <div
-                  className="flex items-center gap-3 px-4 py-2 cursor-pointer"
-                  style={{
-                    background: isSelected ? 'var(--color-accent)' : 'transparent',
-                    color: isSelected ? 'var(--color-on-accent)' : 'var(--color-text-primary)'
-                  }}
+                  className={rowClass(isSelected)}
                   onClick={() => selectResult(result)}
                   onMouseEnter={() => setSelectedIndex(i)}
                 >
                   <div
-                    className="w-6 h-6 flex items-center justify-center flex-shrink-0 border border-[var(--color-border)]"
+                    className="w-6 h-6 flex items-center justify-center flex-shrink-0 border border-[var(--color-border)] text-[var(--color-text-primary)]"
                     style={{ background: 'var(--color-bg)' }}
                   >
                     <svg width="12" height="12" viewBox="0 0 16 16" fill="none">
@@ -353,11 +356,10 @@ export default function CommandPalette(): React.JSX.Element | null {
                       />
                     </svg>
                   </div>
-                  <div className="flex-1 min-w-0">
+                  <div className={wordsClass(isSelected)}>
                     <span className="text-xs truncate block">Open in browser tab</span>
                     <span
-                      className="text-[10px] truncate block"
-                      style={{ color: isSelected ? 'rgba(255,255,255,0.5)' : 'var(--color-text-muted)' }}
+                      className="text-[10px] truncate block text-[var(--color-text-muted)]"
                     >
                       {result.url}
                     </span>
@@ -379,11 +381,7 @@ export default function CommandPalette(): React.JSX.Element | null {
                 return (
                   <div
                     key={`fg-${result.id}`}
-                    className="flex items-center gap-3 px-4 py-2 cursor-pointer"
-                    style={{
-                      background: isSelected ? 'var(--color-accent)' : 'transparent',
-                      color: isSelected ? 'var(--color-on-accent)' : 'var(--color-text-primary)'
-                    }}
+                    className={rowClass(isSelected)}
                     onClick={() => selectResult(result)}
                     onMouseEnter={() => setSelectedIndex(globalIndex)}
                   >
@@ -392,7 +390,8 @@ export default function CommandPalette(): React.JSX.Element | null {
                       className="w-6 h-6 flex items-center justify-center flex-shrink-0"
                       style={{
                         border: `1px solid ${result.color || 'var(--color-border)'}`,
-                        background: result.color ? `${result.color}18` : 'var(--color-bg)'
+                        // Opaque, so the colour keeps its ground on a picked row.
+                        background: result.color ? `color-mix(in srgb, ${result.color} 9%, var(--color-bg))` : 'var(--color-bg)'
                       }}
                     >
                       <svg width="12" height="12" viewBox="0 0 16 16" fill="none">
@@ -407,8 +406,7 @@ export default function CommandPalette(): React.JSX.Element | null {
                       <span className="text-xs truncate block">{result.name}</span>
                     </div>
                     <span
-                      className="text-[10px] flex-shrink-0"
-                      style={{ color: isSelected ? 'color-mix(in srgb, var(--color-on-accent) 70%, transparent)' : 'var(--color-text-muted)' }}
+                      className={cx('text-[10px] flex-shrink-0 text-[var(--color-text-muted)]', isSelected && ON_ACCENT_QUIET)}
                     >
                       {result.projectCount} workspace{result.projectCount !== 1 ? 's' : ''}
                     </span>
@@ -439,11 +437,7 @@ export default function CommandPalette(): React.JSX.Element | null {
                   <div
                     key={`proj-${result.id}`}
                     data-palette-project={result.id}
-                    className="flex items-center gap-3 px-4 py-2 cursor-pointer"
-                    style={{
-                      background: isSelected ? 'var(--color-accent)' : 'transparent',
-                      color: isSelected ? 'var(--color-on-accent)' : 'var(--color-text-primary)'
-                    }}
+                    className={rowClass(isSelected)}
                     onClick={() => selectResult(result)}
                     onMouseEnter={() => setSelectedIndex(globalIndex)}
                   >
@@ -455,11 +449,10 @@ export default function CommandPalette(): React.JSX.Element | null {
                       iconUrl={result.iconUrl}
                       size={24}
                     />
-                    <div className="flex-1 min-w-0">
+                    <div className={wordsClass(isSelected)}>
                       <span className="text-xs truncate block">{result.name}</span>
                       <span
-                        className="text-[10px] truncate block"
-                        style={{ color: isSelected ? 'color-mix(in srgb, var(--color-on-accent) 50%, transparent)' : 'var(--color-text-muted)' }}
+                        className="text-[10px] truncate block text-[var(--color-text-muted)]"
                       >
                         {result.path}
                       </span>

@@ -498,7 +498,7 @@ viewer above).
 | **License** | **MIT** (Copyright (c) 2017-2024 Vasco Asturiano; Brian Hough and Maximilian Stoiber; Sebastian McKenzie and other contributors; Tween.js authors; Andrei Kashcha for ngraph.merge) and **BSD-3-Clause** for ngraph.forcelayout, ngraph.graph, ngraph.events and ngraph.random (Copyright (c) Andrei Kashcha) — full texts in `src/renderer/components/Wiki/THIRD_PARTY_NOTICES.txt` |
 | **K2 code** | Is **MIT**. These packages do **not** relicense the product. |
 
-## Multiplayer kit: k2-mpc-base v0.27.0 (vendored)
+## Multiplayer kit: k2-mpc-base v0.28.0 (vendored)
 
 Live docs (Markdown, plain text and any file) run on Alakazam Labs' multiplayer kit,
 vendored with `git subtree`.
@@ -506,7 +506,7 @@ vendored with `git subtree`.
 | | |
 |--|--|
 | **What** | `vendor/k2-mpc-base` (sessions, presence, store, disk sync, history, blame, erasure, text tools, parity, the export contract, the structure index, comments and claims by node), with its own `NOTICE.md` and `CHANGELOG.md`; and its JS client `k2-mpc-client` 0.27.0 (`vendor/k2-mpc-base/client/src`: the library under the app's Live editor, `src/renderer/components/LiveEditor`) |
-| **Upstream** | Alakazam Labs (K2 Cores), `Alakazam-211/k2-mpc-base`, `v0.27.0`, its cut `a39014f` (crate version `0.27.0`, client `0.27.0`; its native engine stays off: K2 builds no `native` feature) |
+| **Upstream** | Alakazam Labs (K2 Cores), `Alakazam-211/k2-mpc-base`, `v0.28.0`, its cut `bbf8dfa` (crate version `0.28.0`, client `0.27.0`, unchanged since v0.27.0; its native engine stays off: K2 builds no `native` feature) |
 | **License** | **MIT OR Apache-2.0** (Copyright (c) 2026 Alakazam Labs), full texts in the vendored repo's `LICENSE-MIT` and `LICENSE-APACHE` |
 
 Its Rust dependencies, in K2's `Cargo.lock`:
@@ -569,17 +569,19 @@ beside the kit.
 | **Credit** | Parts of this crate come from Board, Copyright (c) 2026 Baden Ballard, MIT: the schema tables, the templates, the verbs' rules, the parity list, and the shapes the widget conversion pairs describe. See `THIRD-PARTY-NOTICES.md` for which files, and the licence. |
 | **Dependencies** | miniz_oxide (MIT OR Zlib OR Apache-2.0), sha2 (MIT OR Apache-2.0); its `bridge/` adds the kit (k2-mpc-base, above) |
 
-## Multiplayer kit: k2-mpc-psd v0.1.15 (vendored)
+## Multiplayer kit: k2-mpc-psd v0.1.16 (vendored)
 
 The kit's pack that reads PSD and PSB files: each version is read into the
-kit's structure index (a tree of layers), streaming, never holding pixels; it
-never writes a file. Vendored beside the kit from its public cut, which has no
+kit's structure index (a tree of layers), streaming, never holding pixels.
+Agents change a file only through its layer verbs: each writes the whole file
+again, stored as a new version, and an agent's whole-file write is refused
+(since v0.1.16). Vendored beside the kit from its public cut, which has no
 `fuzz/` and no test-only checker scripts.
 
 | | |
 |--|--|
 | **What** | `vendor/k2-mpc-psd` (depends on `../k2-mpc-base/crates/base`), with its own `NOTICE.md` and `CHANGELOG.md` |
-| **Upstream** | Alakazam Labs (K2 Cores), `Alakazam-211/k2-mpc-psd`, tag `v0.1.15` (the cut `982d94b`) |
+| **Upstream** | Alakazam Labs (K2 Cores), `Alakazam-211/k2-mpc-psd`, tag `v0.1.16` (the cut `b039f81`) |
 | **License** | **MIT OR Apache-2.0** (Copyright (c) 2026 Alakazam Labs), full texts in the vendored repo's `LICENSE-MIT` and `LICENSE-APACHE` |
 | **Credit** | Its file reader is a copy of the PSD crate of PhotoCraft 0.9.0 (Copyright (c) 2026 ArtCraft Team and the PhotoCraft contributors, MIT OR Apache-2.0), with the changes listed in `vendor/k2-mpc-psd/vendor/photocraft-psd/VENDORED.md` (since v0.1.2 also one change from upstream commit `a7301f1d`: the `UnFl` count's reservation cap); its licence texts and `NOTICE` are beside it |
 | **Dependencies** | flate2 (MIT OR Apache-2.0, with miniz_oxide: MIT OR Zlib OR Apache-2.0), thiserror (MIT OR Apache-2.0), and the kit (above) |
@@ -598,7 +600,7 @@ checkers.
 | **License** | **MIT OR Apache-2.0** (Copyright (c) 2026 Alakazam Labs), full texts in the vendored repo's `LICENSE-MIT` and `LICENSE-APACHE` |
 | **Dependencies** | roxmltree 0.21 (MIT OR Apache-2.0), flate2 (MIT OR Apache-2.0, with miniz_oxide: MIT OR Zlib OR Apache-2.0), crc32fast (MIT OR Apache-2.0) |
 
-## Multiplayer kit: k2-mpc-pptx v0.1.14 (vendored)
+## Multiplayer kit: k2-mpc-pptx v0.1.15 (vendored)
 
 The kit's pack for `.pptx` decks: a deck as a live keyed doc (slides and shapes by their own
 ids), agent verbs, and the file written back by splicing only what changed into its own
@@ -608,7 +610,7 @@ the kit from its public cut, which has no `fuzz/`.
 | | |
 |--|--|
 | **What** | `vendor/k2-mpc-pptx` (depends on `../k2-mpc-base/crates/base` and `../k2-mpc-ooxml/crates/opc`), with its own `NOTICE.md` and `CHANGELOG.md` |
-| **Upstream** | Alakazam Labs (K2 Cores), `Alakazam-211/k2-mpc-pptx`, tag `v0.1.14` (the cut `7a25292`) |
+| **Upstream** | Alakazam Labs (K2 Cores), `Alakazam-211/k2-mpc-pptx`, tag `v0.1.15` (the cut `2ec5f1b`) |
 | **License** | **MIT OR Apache-2.0** (Copyright (c) 2026 Alakazam Labs), full texts in the vendored repo's `LICENSE-MIT` and `LICENSE-APACHE` |
 | **Dependencies** | the kit and k2-mpc-opc (above), and roxmltree 0.21 (MIT OR Apache-2.0) |
 | **Formats** | docx, pptx and xlsx are file formats specified by ECMA-376 and ISO/IEC 29500. The pack is not affiliated with, endorsed by or sponsored by the formats' original vendor |
@@ -659,7 +661,7 @@ worker, behind the 3D scene core (off by default).
 | **Dependencies** | the kit (above), thiserror 2 and flate2 1 (MIT OR Apache-2.0), and ruzstd 0.9 (MIT, with twox-hash 2: MIT; files saved zstd-compressed, in pure Rust) |
 | **Formats** | BLEND is the file format of Blender, a project of the Blender Foundation. "Blender" is a trademark of its owner, named here only to say whose file format this is. This project is not affiliated with, endorsed by or sponsored by it |
 
-## Multiplayer kit: k2-mpc-cad v0.6.0 (vendored)
+## Multiplayer kit: k2-mpc-cad v0.6.1 (vendored)
 
 The kit's packs for 2D drawings: a format-neutral drawing model (`k2-mpc-cad-model`), the ASCII
 DXF reader (`k2-mpc-dxf`, every version from R12 to 2018, into the kit's structure index, with its
@@ -674,7 +676,7 @@ through its edit verbs; nobody saves a drawing whole through K2, and a `.dwg` is
 | | |
 |--|--|
 | **What** | `vendor/k2-mpc-cad` (depends on `../k2-mpc-base/crates/base`), with its own `NOTICE.md`, `PROVENANCE.md` and `CHANGELOG.md` |
-| **Upstream** | Alakazam Labs (K2 Cores), `Alakazam-211/k2-mpc-cad`, tag `v0.6.0` (`3bcaf34`) |
+| **Upstream** | Alakazam Labs (K2 Cores), `Alakazam-211/k2-mpc-cad`, tag `v0.6.1` (`d8930fe`) |
 | **License** | **MIT OR Apache-2.0** (Copyright (c) 2026 Alakazam Labs), full texts in the vendored repo's `LICENSE-MIT` and `LICENSE-APACHE`. It holds no code copied from another project, and one table of data taken from one (below); `PROVENANCE.md` says what each part was written from. Its tables are written in its own words from the DXF reference and the Open Design Specification for .dwg files, read as sources of facts; no text or tables are copied from them |
 | **Dependencies** | the kit only (above) |
 | **Test data** | The test drawings are generated by the pack's own generator (`k2_mpc_dxf::testgen`) when the tests run. One DWG drawing is committed: `vendor/k2-mpc-cad/crates/dwg/tests/data/draw_sampler.dwg`, the generator's own sampler drawing as a 2018 DWG, made once by Cores' own test tooling (not by any vendor's software) and cleared by its sha256; its `MANIFEST.md` beside it and the pack's `PROVENANCE.md` say what it is and where it came from. The format reader's fuzz seeds (`vendor/k2-mpc-cad/crates/dwg-format/fuzz/seeds/`) are a copy of it and container files with no drawing objects written by the pack's own test builder, each listed with its sha256 in the `MANIFEST.md` beside them. No sample drawing from anyone else is committed. K2 doesn't build or ship it: it is a test input of the pack's own suite |
@@ -709,7 +711,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## Multiplayer kit: k2-mpc-av v0.3.3 (vendored)
+## Multiplayer kit: k2-mpc-av v0.3.4 (vendored)
 
 The kit's reading of a set of AV system drawings over the CAD pack's drawing model: devices
 across sheets, cables and the boundaries they are pulled through, off-sheet flag pairs, title
@@ -720,7 +722,7 @@ daemon, behind the CAD core (off by default).
 | | |
 |--|--|
 | **What** | `vendor/k2-mpc-av` (depends on `../k2-mpc-cad` and `../k2-mpc-base`), with its own `NOTICE.md`, `PROVENANCE.md` and `CHANGELOG.md` |
-| **Upstream** | Alakazam Labs (K2 Cores), `Alakazam-211/k2-mpc-av`, tag `v0.3.3` (`e418238`, paired with k2-mpc-cad v0.6.0) |
+| **Upstream** | Alakazam Labs (K2 Cores), `Alakazam-211/k2-mpc-av`, tag `v0.3.4` (`bb99f84`, paired with k2-mpc-cad v0.6.1) |
 | **License** | **MIT OR Apache-2.0** (Copyright (c) 2026 Alakazam Labs), full texts in the vendored repo's `LICENSE-MIT` and `LICENSE-APACHE`. It holds no code copied from another project; `PROVENANCE.md` says what each part was written from |
 | **Dependencies** | the kit and the CAD pack (above) |
 | **Formats** | DXF and DWG are trademarks of their owner; they are named here only to name the file formats |

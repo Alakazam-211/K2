@@ -166,7 +166,17 @@ export function AppsReadyOffer(): React.JSX.Element | null {
   )
 
   return (
-    <AccessSheet title={offer?.title || TITLE} onClose={running ? () => setOpen(false) : closeForNow} busy={busy !== null} testId="apps-ready-offer" footer={footer}>
+    // The offer that opened by itself has no scrim: the window stays usable
+    // (Get started, the sidebar), and a press there closes it for now. Opened
+    // from Settings, or watching a run, it is a sheet like the others.
+    <AccessSheet
+      title={offer?.title || TITLE}
+      onClose={running ? () => setOpen(false) : closeForNow}
+      busy={busy !== null}
+      modal={!offerView}
+      testId="apps-ready-offer"
+      footer={footer}
+    >
       <div className="space-y-3">
         {offerView || !run ? (
           <p className={DIALOG_MUTED} data-testid="apps-ready-line">

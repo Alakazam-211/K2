@@ -63,6 +63,7 @@ export function AccessSheet({
   onClose,
   busy = false,
   pressOutside = true,
+  modal = true,
   testId,
   footer,
   children,
@@ -75,6 +76,9 @@ export function AccessSheet({
   busy?: boolean
   /** False: a press outside does nothing (Esc and the × still close). */
   pressOutside?: boolean
+  /** False: no scrim, so the window behind stays usable (an offer that
+   *  opened by itself); a press there closes it as any press outside. */
+  modal?: boolean
   testId: string
   /** The buttons, kept in view under the scrolling body. A submit button
    *  here names its form with `form="<id>"`. */
@@ -93,14 +97,14 @@ export function AccessSheet({
   // A tall one scrolls between its title and its buttons.
   return createPortal(
     <>
-      <DialogScrim />
+      {modal ? <DialogScrim /> : null}
       <DialogFrame
         onCancel={onClose}
         cancelHeld={busy}
         cancelHeldReason="Can’t close while this change saves"
         cancelOnPressOutside={pressOutside}
         role="dialog"
-        aria-modal="true"
+        aria-modal={modal}
         aria-labelledby={titleId}
         data-testid={testId}
         className="w-[min(36rem,calc(var(--k2-vw)-2.5rem))] max-h-[calc(var(--k2-vh)-2.5rem)] flex flex-col"

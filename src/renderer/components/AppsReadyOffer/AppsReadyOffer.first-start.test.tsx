@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 // On a brand-new computer "Create your admin user" comes first. "Get this
-// server ready for Apps" opened over it and covered its fields.
+// server ready for Apps" opened over it and covered its fields, and its
+// scrim then kept Get started out of reach until it was answered.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 
 const answer = vi.hoisted(() => ({
   prompt: {} as Record<string, unknown> | 'none',
@@ -31,6 +32,7 @@ vi.mock('@/lib/daemon-cli', () => ({
 vi.mock('@/lib/window-chrome', async (orig) => ({ ...(await orig<object>()), getWindowLabel: () => 'main' }))
 
 import { AppsReadyOffer } from './AppsReadyOffer'
+import { OPEN_EVENT } from './apps-ready-api'
 
 const pass = (ms: number): Promise<void> => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
 const sheet = (): HTMLElement | null => screen.queryByTestId('apps-ready-offer')
@@ -76,5 +78,56 @@ describe('the Apps offer on a first start', () => {
     const n = answer.asked.length
     await pass(9000)
     expect(answer.asked.length).toBe(n)
+  })
+})
+
+describe('the Apps offer leaves the window usable', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    answer.prompt = { show: false, reason: 'linked' }
+    answer.posted = []
+  })
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+  })
+
+  it('opened by itself: no scrim, not modal, and a press on the page reaches it and closes the offer for now', async () => {
+    const pressed = vi.fn()
+    render(
+      <>
+        <button type="button" data-testid="get-started" onPointerDown={pressed}>
+          Get started
+        </button>
+        <AppsReadyOffer />
+      </>,
+    )
+    await pass(50)
+    const card = sheet()
+    expect(card).not.toBeNull()
+    expect(document.querySelector('[data-scrim]')).toBeNull()
+    expect(card?.getAttribute('aria-modal')).toBe('false')
+    fireEvent.pointerDown(screen.getByTestId('get-started'))
+    expect(pressed).toHaveBeenCalledTimes(1)
+    await pass(0)
+    expect(sheet()).toBeNull()
+    expect(answer.posted).toEqual([])
+  })
+
+  it('opened from Settings, or once a run starts, it is a sheet with a scrim as before', async () => {
+    render(<AppsReadyOffer />)
+    await pass(50)
+    fireEvent.click(screen.getByRole('button', { name: 'Get ready' }))
+    await pass(0)
+    expect(answer.posted).toEqual(['app/box/ready-offer/run'])
+    expect(document.querySelector('[data-scrim]')).not.toBeNull()
+    expect(sheet()?.getAttribute('aria-modal')).toBe('true')
+    cleanup()
+    render(<AppsReadyOffer />)
+    await pass(50)
+    await act(async () => void window.dispatchEvent(new Event(OPEN_EVENT)))
+    await pass(0)
+    expect(document.querySelector('[data-scrim]')).not.toBeNull()
+    expect(sheet()?.getAttribute('aria-modal')).toBe('true')
   })
 })

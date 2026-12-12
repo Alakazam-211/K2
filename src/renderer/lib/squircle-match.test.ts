@@ -309,6 +309,23 @@ describe('fully round shapes', () => {
     for (const n of ['data-session-unread', 'data-sessions-button-ny', 'data-tray-state']) expect([n, css.includes(n)]).toEqual([n, false])
   })
 
+  it("guard: a call's bar goes by its buttons' height and its padding, and the round buttons by their own size", () => {
+    const bar = read('src/renderer/components/Voice/CallControls.tsx')
+    const full = read('src/renderer/components/Voice/CallExpanded.tsx')
+    // The numbers the corner is worked out from.
+    expect(bar).toMatch(/export const CALL_BAR_BUTTON = 40\b/)
+    expect(bar).toMatch(/data-call-bar=""[\s\S]{0,160}className=\{`flex items-center px-2\.5 py-2 /)
+    expect(full).toMatch(/data-call-bar="full" [^>]*className="flex items-center px-2 py-1\.5"/)
+    expect(body('[data-call-bar]')).toContain('--k2-match-h: calc(40px + var(--spacing) * 4 + 1px)')
+    expect(body('[data-call-bar="full"]')).toContain('--k2-match-h: calc(40px + var(--spacing) * 3 + 1px)')
+    // Both kinds of round button, and neither in the top bar (a 24px pill there, matched as one).
+    expect(bar.match(/data-call-round=/g)).toHaveLength(2)
+    expect(bar).toContain("data-call-round={variant !== 'topbar' ? '' : undefined}")
+    expect(body('[data-call-round]')).toContain('min(var(--radius-field), calc(var(--corner-match) * 50%))')
+    expect(read('src/renderer/components/LiveView/timeline/monitorCss.ts')).toMatch(/\.lv-tl-tb \{ width: 30px; height: 30px;[^}]*border-radius: var\(--radius-pill\) !important/)
+    expect(body('.lv-tl-tb')).toContain('calc(var(--corner-match) * 50%) !important')
+  })
+
   it('guard: the shared Button follows its own line height and padding, only where lh works', () => {
     const at = css.indexOf('@supports (height: 1lh)')
     expect(at).toBeGreaterThan(-1)

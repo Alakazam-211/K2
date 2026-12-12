@@ -128,7 +128,7 @@ function View({ call, video, actions, noiseRemoval }: CallExpandedProps): React.
         </header>
         <CallStage ctl={video} people={call.participants} callId={call.callId} className="flex-1" />
         <footer data-testid="call-expanded-controls" className="flex flex-shrink-0 flex-col items-center gap-1 px-3 pb-3 pt-1">
-          <Surface role2="elevated" chamfer data-material="frost" data-frost-shape="pill" data-frost-static="" className="flex items-center px-2 py-1.5">
+          <Surface role2="elevated" chamfer data-call-bar="full" data-material="frost" data-frost-shape="pill" data-frost-static="" className="flex items-center px-2 py-1.5">
             <CallControls variant="overlay" call={call} actions={actions} video={video} noiseRemoval={noiseRemoval} />
           </Surface>
           <ScreenPicker ctl={video} />

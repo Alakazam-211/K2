@@ -95,6 +95,9 @@ export function CallControlBar({ children, className = '' }: { children: ReactNo
       role2="elevated"
       chamfer
       data-testid="call-control-bar"
+      // Its height, for the matched corner: the buttons and this padding
+      // (corners-squircle-match.css). Keep the two in step.
+      data-call-bar=""
       data-material="frost"
       data-frost-shape="pill"
       data-frost-static=""
@@ -143,6 +146,7 @@ export function CallPanelButton({
       data-testid={testId}
       {...data}
       disabled={disabled}
+      data-call-round=""
       data-k2-chamfer="control"
       className={`flex shrink-0 items-center justify-center transition-colors disabled:cursor-default disabled:opacity-50 ${SHAPE} ${look}`}
       style={{ width: CALL_PANEL_BUTTON, height: CALL_PANEL_BUTTON, ...noDrag }}
@@ -205,6 +209,7 @@ function CallButton({
       data-on={on ? 'true' : 'false'}
       data-call-optional={optional ? '' : undefined}
       data-k2-chamfer={variant !== 'topbar' ? 'control' : undefined}
+      data-call-round={variant !== 'topbar' ? '' : undefined}
       // The top bar's small icon buttons take the same ring with no cut:
       // square in Terminal (its radius tokens are 0), a circle in Glass.
       className={`relative flex shrink-0 items-center justify-center transition-colors ${SHAPE} ${look} ${dead ? 'opacity-50' : ''}`}

@@ -22,6 +22,7 @@ import { compile } from 'tailwindcss'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { SQUIRCLE_MATCH } from '../../../../scripts/squircle-svg.mjs'
 import { PresenceChip, PresenceMoreChip } from '../Presence/PresenceChip'
+import { MONITOR_CSS } from '../LiveView/timeline/monitorCss'
 import { SessionAvatar } from '../SessionsPane/SessionRow'
 import { PageTab } from '../TopBar/PageTab'
 import { Button } from './Button'
@@ -41,9 +42,9 @@ async function appCss(classes: string[]): Promise<string> {
       return { path, base: dirname(path), content: readFileSync(path, 'utf8') }
     },
   })
-  // The top bar's toggle and its ring, and the sessions, live in their components' own files.
+  // The top bar's toggle and its ring, the sessions and the timeline's buttons live in their components' own files.
   const own = ['TopBar/nav-home-server.css', 'SessionsPane/sessions-pane.css'].map((f) => readFileSync(resolve(renderer, 'components', f), 'utf8'))
-  return [compiler.build(classes).replace(/@font-face\s*\{[^}]*\}/g, ''), ...own].join('\n')
+  return [compiler.build(classes).replace(/@font-face\s*\{[^}]*\}/g, ''), ...own, MONITOR_CSS].join('\n')
 }
 
 /** The selectors that draw a corner as a percentage of the box, on the box itself. */
@@ -105,6 +106,8 @@ const SQUARES: ReactElement = box(
     h(PresenceMoreChip, { key: `m${px}`, count: 12, size: px }),
   ]),
   // A session's picture, in the pane's rows (26px) and the tray's (24px).
+  ...[28, 36, 40].map((px) => h('button', { key: `call${px}`, 'data-call-round': '', style: { width: px, height: px } })),
+  ...[{}, { 'data-size': 'sm' }, { 'data-play': '' }].map((size, i) => h(Button, { key: `transport${i}`, className: 'lv-tl-tb', ...size } as never)),
   h('button', { key: 'sessions-new', 'data-sessions-icon-button': '' }),
   h('button', { key: 'sessions-more', 'data-session-more': '', style: { display: 'inline-flex' } }),
   ...['data-session-row', 'data-tray-row'].map((row) => box({ key: row, [row]: '' }, h(SessionAvatar, { item: { name: 'reviewer' }, color: 'var(--color-presence-1)' } as never))),

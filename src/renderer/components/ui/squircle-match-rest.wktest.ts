@@ -18,11 +18,14 @@ import { compile } from 'tailwindcss'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { SQUIRCLE_MATCH } from '../../../../scripts/squircle-svg.mjs'
 import { buildSessionsModel } from '@/lib/sessions-model'
+import { MONITOR_CSS } from '../LiveView/timeline/monitorCss'
 import { SessionsPaneView } from '../SessionsPane/SessionsPane'
+import { CallControlBar, CallPanelButton } from '../Voice/CallControls'
+import { Button } from './Button'
 
 const require = createRequire(import.meta.url)
 const renderer = resolve(__dirname, '../..')
-const OWN_CSS = [readFileSync(resolve(renderer, 'components/SessionsPane/sessions-pane.css'), 'utf8')]
+const OWN_CSS = [readFileSync(resolve(renderer, 'components/SessionsPane/sessions-pane.css'), 'utf8'), MONITOR_CSS]
 
 async function appCss(classes: string[]): Promise<string> {
   const file = resolve(renderer, 'globals.css')
@@ -38,6 +41,10 @@ async function appCss(classes: string[]): Promise<string> {
 
 const div = (attrs: Record<string, unknown>, ...kids: (ReactElement | string)[]): ReactElement => h('div', attrs, ...kids)
 const noop = (): void => {}
+const icon = (px: number): ReactElement => h('svg', { width: px, height: px, className: 'block' })
+/** A call button's markup at the bar's size (CallControls.tsx, CallButton). */
+const callButton = (px: number): ReactElement =>
+  h('button', { 'data-call-round': '', 'data-k2-chamfer': 'control', className: 'flex shrink-0 items-center justify-center rounded-[var(--radius-pill)] border', style: { width: px, height: px } }, icon(18))
 
 const session = (over: Record<string, unknown>): never =>
   ({
@@ -60,6 +67,9 @@ const SHAPES: Shape[] = [
   ["the sessions pane's +", '[data-sessions-icon-button]', '--radius-field'],
   ["a session row's …", '[data-session-more]', null],
   ['the sessions count', '[data-sessions-count]', null],
+  ["a call's bar", '[data-call-bar]', null],
+  ["a call's round button", '[data-call-round]', '--radius-field'],
+  ["the timeline's transport button", '.lv-tl-tb', null],
 ]
 const MARKUP = renderToStaticMarkup(
   div(
@@ -68,6 +78,11 @@ const MARKUP = renderToStaticMarkup(
       { key: 'sessions', 'data-sessions-pane': '', 'data-material': 'frost', style: { position: 'relative', width: 284 } },
       h(SessionsPaneView, { model: SESSIONS, shownAgent: 'p-website', workspaceName: 'website', onPick: noop, onMenu: noop, onNew: noop, onMinimize: noop }),
     ),
+    h(CallControlBar, { key: 'call', children: callButton(40) }),
+    // The full view's bar, as CallExpanded draws it.
+    div({ key: 'call-full', 'data-call-bar': 'full', 'data-k2-chamfer': 'surface', 'data-material': 'frost', 'data-frost-shape': 'pill', 'data-frost-static': '', className: 'flex items-center px-2 py-1.5' }, callButton(40)),
+    h(CallPanelButton, { key: 'call-panel', label: 'Mute', testId: 'mute', onPress: noop, children: icon(18) }),
+    ...[{}, { 'data-size': 'sm' }, { 'data-play': '' }].map((size, i) => h(Button, { key: `transport${i}`, className: 'lv-tl-tb', ...size } as never, icon(14))),
   ),
 )
 const classes = Array.from(new Set(Array.from(MARKUP.matchAll(/class="([^"]*)"/g), (m) => m[1].replace(/&amp;/g, '&').split(/\s+/)).flat()))

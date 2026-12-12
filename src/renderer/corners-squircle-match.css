@@ -275,3 +275,14 @@ html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-se
   --k2-match-h: 16px;
   border-radius: calc(var(--corner-match) * var(--k2-match-h) / 2);
 }
+/* A call's bar, a pill round its 40px buttons: 8px above and below, 6px in full
+   screen, and Glass's half-pixel edges. */
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-call-bar]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) {
+  --k2-match-h: calc(40px + var(--spacing) * 4 + 1px);
+  border-radius: calc(var(--corner-match) * var(--k2-match-h) / 2);
+}
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-call-bar="full"]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc(40px + var(--spacing) * 3 + 1px); }
+/* Its buttons, at each size, and the timeline's transport buttons, whose pill
+   radius is !important. */
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-call-round]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { border-radius: min(var(--radius-field), calc(var(--corner-match) * 50%)); }
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] .lv-tl-tb:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { border-radius: calc(var(--corner-match) * 50%) !important; }

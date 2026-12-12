@@ -39,6 +39,8 @@ import { ThreadFileObjects } from './ThreadFileObjects'
 import { THREAD_SENDER_CSS, ThreadSenderFrame, sameSenderSlot, threadSenderRootProps, type ThreadSenderSlot } from './threadSenders'
 import { useThreadAttachmentSource } from './ThreadImageObjects'
 import { RECEIPT_LABEL, type ThreadReceipt } from './threadReceipt'
+import { sameDelivery, type ThreadDelivery } from './threadDelivery'
+import { THREAD_DELIVERY_CSS, THREAD_UNDELIVERED_COLOR, ThreadDeliveryLine, ThreadDeliveryReason } from './ThreadDeliveryLine'
 import {
   permissionCardActions,
   permissionClient,
@@ -401,7 +403,7 @@ export function ThreadFooterFade({ top }: { top?: number | null }): JSX.Element 
 }
 
 export function ThreadZenStyles(): JSX.Element {
-  return <style data-thread-zen-styles="">{THREAD_ZEN_CSS + THREAD_CHAMFER_CSS + THREAD_PLUS_ROUND_CSS + THREAD_TAIL_CSS + THREAD_FOOTER_FADE_CSS + THREAD_SENDER_CSS + THREAD_JUMP_PILL_CSS + THREAD_SYSTEM_NOTICE_CSS + THREAD_FOLD_CSS + LINK_PREVIEW_CSS}</style>
+  return <style data-thread-zen-styles="">{THREAD_ZEN_CSS + THREAD_CHAMFER_CSS + THREAD_PLUS_ROUND_CSS + THREAD_TAIL_CSS + THREAD_FOOTER_FADE_CSS + THREAD_SENDER_CSS + THREAD_JUMP_PILL_CSS + THREAD_SYSTEM_NOTICE_CSS + THREAD_DELIVERY_CSS + THREAD_FOLD_CSS + LINK_PREVIEW_CSS}</style>
 }
 
 /** The message list's padding and the space between messages (the
@@ -538,6 +540,9 @@ export interface ThreadBubbleProps {
   /** The Thread's one receipt (threadReceipt), on your newest confirmed
    *  message: its status line says it instead of the time. */
   receipt?: ThreadReceipt | null
+  /** The agent hasn't got this message (threadDelivery): its status line
+   *  says so instead of the receipt and the time, under anyone's message. */
+  delivery?: ThreadDelivery | null
   /** Who your message went to, where a chat has many recipients (the
    *  Chatter view): your status line leads with it ("to ops · 2m ago"). */
   to?: string | null
@@ -584,6 +589,8 @@ const META_STATUS_STYLE: CSSProperties = {
   padding: '0 10px',
   textAlign: 'right',
 }
+/** The same line under another person's message, on their side. */
+const META_STATUS_THEIRS: CSSProperties = { ...META_STATUS_STYLE, alignSelf: 'flex-start', padding: '0 14px', textAlign: 'left' }
 /** The hover status line's corners (the Thread's small radius). */
 const THREAD_HOVER_STATUS_RADIUS = 'calc(var(--zen-radius) / 2)'
 /** Yours: the menu's button at the status line's inner end (before the
@@ -673,6 +680,7 @@ export function sameBubbleProps(a: ThreadBubbleProps, b: ThreadBubbleProps): boo
     a.tail === b.tail &&
     a.runStart === b.runStart &&
     (a.receipt ?? null) === (b.receipt ?? null) &&
+    sameDelivery(a.delivery, b.delivery) &&
     (a.to ?? null) === (b.to ?? null) &&
     !!a.noReply === !!b.noReply &&
     !!a.highlighted === !!b.highlighted &&
@@ -703,6 +711,7 @@ export const ThreadBubble = memo(function ThreadBubble({
   tail,
   runStart,
   receipt = null,
+  delivery = null,
   to = null,
   noReply = false,
   dimClosedCards = false,
@@ -789,11 +798,11 @@ export const ThreadBubble = memo(function ThreadBubble({
   // Runs (the phone's layout): which details this bubble carries.
   const runs = runStart !== undefined
   const nameAbove = runs && !mine && runStart
-  const statusBelow = runs && mine && (!!tail || pending != null || footer != null)
+  const statusBelow = runs && mine && (!!tail || pending != null || footer != null || delivery != null)
   const hoverStatus = runs && mine && !statusBelow
   // "You · via Notes": the widget part stays on your status line.
   const via = mine ? author.split(' · via ')[1] : undefined
-  const shownReceipt = statusBelow && !pending && receipt ? receipt : null
+  const shownReceipt = statusBelow && !pending && !delivery && receipt ? receipt : null
   // (A post that is only files has no words to act on: no menu, no bubble.)
   const more = menuOn ? <ThreadMessageMoreButton onOpen={(x, y) => openMenu(x, y, null)} /> : null
   // The sender's picture (the last of a run): against the bubble itself.
@@ -994,6 +1003,9 @@ export const ThreadBubble = memo(function ThreadBubble({
         gap: 3,
         ...(runs && !runStart ? { marginTop: THREAD_RUN_GAP - THREAD_LIST_GAP } : {}),
         ...(hoverStatus ? { position: 'relative' } : {}),
+        // The line can be wider than a short message: its bubble keeps its
+        // own width, on its sender's side.
+        ...(delivery && runs ? { alignItems: mine ? 'flex-end' : 'flex-start' } : {}),
         ...(pending === 'sending' ? { opacity: 0.6 } : {}),
         ...column.style,
         // A row with no bubble (files only) wears a rounded ring instead.
@@ -1037,12 +1049,14 @@ export const ThreadBubble = memo(function ThreadBubble({
           data-thread-meta="status"
           data-send-status={pending ?? 'sent'}
           data-receipt={shownReceipt ?? undefined}
-          style={META_STATUS_STYLE}
+          style={pending === 'failed' ? { ...META_STATUS_STYLE, color: THREAD_UNDELIVERED_COLOR } : META_STATUS_STYLE}
         >
           {more && <span data-zen-message-more-slot="" style={MORE_STATUS_SLOT}>{more}</span>}
           {to ? <><span data-thread-recipient="">to {to}</span> · </> : null}
           {via ? <>via {via} · </> : null}
-          {shownReceipt ? (
+          {delivery ? (
+            <ThreadDeliveryLine item={item} delivery={delivery} timeLabel={timeLabel} mine />
+          ) : shownReceipt ? (
             <span data-thread-receipt="" title={tip(timeLabel)}>
               {RECEIPT_LABEL[shownReceipt]}
             </span>
@@ -1056,6 +1070,14 @@ export const ThreadBubble = memo(function ThreadBubble({
             </>
           )}
         </span>
+      )}
+      {runs && !mine && delivery && (
+        <span data-zen-message-meta="" data-thread-meta="status" style={META_STATUS_THEIRS}>
+          <ThreadDeliveryLine item={item} delivery={delivery} timeLabel={timeLabel} mine={false} />
+        </span>
+      )}
+      {runs && delivery?.reason && (
+        <ThreadDeliveryReason text={delivery.reason} style={mine ? META_STATUS_STYLE : META_STATUS_THEIRS} />
       )}
       {hoverStatus && more && (
         <span data-thread-meta="status-hover" data-thread-hover-status="" style={HOVER_STATUS_STYLE}>

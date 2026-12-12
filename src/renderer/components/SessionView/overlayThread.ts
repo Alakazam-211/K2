@@ -75,7 +75,7 @@ export const OVERLAY_SEARCH_PAGE_SIZE = 500
  *  bubble). */
 type DocExtras = Pick<
   OverlayDoc,
-  'widget' | 'author' | 'mine' | 'design' | 'attachments' | 'context' | 'stash' | 'clientMsgId' | 'deleted' | 'deletedAt' | 'deletedBy' | 'systemNotice' | 'imported' | 'linkPreview'
+  'widget' | 'author' | 'mine' | 'design' | 'attachments' | 'context' | 'stash' | 'clientMsgId' | 'deleted' | 'deletedAt' | 'deletedBy' | 'systemNotice' | 'imported' | 'linkPreview' | 'delivery'
 >
 function docExtras(src: Record<string, unknown>): DocExtras {
   const out: DocExtras = {}
@@ -87,6 +87,8 @@ function docExtras(src: Record<string, unknown>): DocExtras {
     const by = parseThreadAuthor(src.deletedBy)
     if (by) out.deletedBy = by
   }
+  // thread-delivery-state-v1: carried as sent, read by `deliveryOf`.
+  if (src.delivery && typeof src.delivery === 'object' && !Array.isArray(src.delivery)) out.delivery = src.delivery
   // thread-mine-v1: the server's answer for whoever read this doc.
   if (typeof src.mine === 'boolean') out.mine = src.mine
   // post-idempotency-v1: the sender's own id (a pending bubble matches it).
@@ -488,6 +490,12 @@ export interface OverlayDoc {
    *  a socket frame hands it through as sent, so `LinkPreviewCard` cleans
    *  it again (`coerceLinkPreview`). Absent on older servers. */
   linkPreview?: LinkPreview | null
+  /** thread-delivery-state-v1 (0.47.5): `{state, since, reason?}` (unix ms) on a
+   *  person's message the agent hasn't got: it waits for a prompt on the
+   *  agent's screen, or it ended in the agent's inbox, or nowhere. Absent
+   *  once it is typed in. Read only by `deliveryOf`
+   *  (components/Thread/threadDelivery). */
+  delivery?: unknown
   /** Set by the renderer, never sent: the sender is this name, drawn as
    *  text only (no person or agent lookup). */
   senderName?: string

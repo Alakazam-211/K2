@@ -65,6 +65,9 @@ import {
 import { threadRunEnds, threadRunStarts } from '@/components/Thread/threadRuns'
 import { isSystemNoticeItem } from '@/components/Thread/systemNotice'
 import { threadReceiptFor, threadReceiptRow, type ThreadReceipt } from '@/components/Thread/threadReceipt'
+import { THREAD_LINE_ACTION } from '@/components/Thread/ThreadDeliveryLine'
+import { deliveryLines, deliveryOf, deliverySpoken, sameDelivery, type ThreadDelivery } from '@/components/Thread/threadDelivery'
+import { useTurnWaits } from '@/components/Thread/useTurnWaits'
 import { useReducedMotion } from '@/hooks/useReducedMotion'
 import { ZenActivityDrawer } from '@/components/Zen/widgets/ZenActivityDrawer'
 import { handoffApi, type HandoffDecideBody, type HandoffDecideResult } from '@/components/Settings/sections/handoff-api'
@@ -171,7 +174,10 @@ export function threadPaneReceipt(
 ): { id: string; state: ThreadReceipt } | null {
   const rows = visible.map((it) => ({
     mine: it.pending ? true : threadAuthorLabel(it.doc, o.viewer, o.currentAddr, o.pastAddresses).mine,
-    confirmed: !it.pending,
+    // A message the agent hasn't got (threadDelivery) is neither read nor
+    // delivered: the one before it keeps the receipt, as with a send on
+    // its way.
+    confirmed: !it.pending && !deliveryOf(it.doc),
     // A K2 notice (say, "didn't take the message") is not the agent reading it.
     agent: !it.pending && !isPersonPost(it.doc) && !isSystemNoticeItem(it),
     at: it.doc.created_at,
@@ -182,6 +188,27 @@ export function threadPaneReceipt(
   const state = i >= 0 ? threadReceiptFor(rows, i, o.turn) : null
   return state ? { id: visible[i].id, state } : null
 }
+
+/** Which messages say the agent hasn't got them (threadDelivery), over
+ *  every message in memory but the `early` ones (useTurnWaits), and the
+ *  words of your newest one (read aloud once by a screen reader; other
+ *  people's aren't). */
+export function threadPaneDeliveries(
+  visible: readonly OverlayThreadItem[],
+  o: { viewer: ThreadViewer | null; currentAddr?: string; pastAddresses?: readonly string[]; early?: ReadonlySet<string> },
+): { lines: Map<string, ThreadDelivery>; spoken: string } {
+  const waits = visible.some((it) => it.doc.delivery != null)
+  if (!waits) return NO_DELIVERIES
+  const rows = visible.map((it) => ({
+    id: it.id,
+    from: paneRow(it, o.viewer, o.currentAddr, o.pastAddresses).sender.key,
+    delivery: it.pending || o.early?.has(it.id) ? null : deliveryOf(it.doc),
+  }))
+  const lines = deliveryLines(rows)
+  const mine = visible.findLast((it) => lines.has(it.id) && threadAuthorLabel(it.doc, o.viewer, o.currentAddr, o.pastAddresses).mine)
+  return { lines, spoken: mine ? deliverySpoken(lines.get(mine.id)!) : '' }
+}
+const NO_DELIVERIES: { lines: Map<string, ThreadDelivery>; spoken: string } = { lines: new Map(), spoken: '' }
 
 /** The `--zen-*` tokens + the scope attribute for a desktop Thread box. */
 export function threadZenScopeProps(fontSize?: number): Record<string, unknown> & { style: CSSProperties } {
@@ -647,6 +674,11 @@ export const ThreadOverlayPane = memo(function ThreadOverlayPane({
     () => threadPaneReceipt(visible, { viewer, currentAddr, pastAddresses, turn: liveTurn }),
     [visible, viewer, currentAddr, pastAddresses, liveTurn],
   )
+  const early = useTurnWaits(visible)
+  const deliveries = useMemo(
+    () => threadPaneDeliveries(visible, { viewer, currentAddr, pastAddresses, early }),
+    [visible, viewer, currentAddr, pastAddresses, early],
+  )
   useThreadSenderAnchor(
     senders.on,
     () => listRef.current,
@@ -790,6 +822,7 @@ export const ThreadOverlayPane = memo(function ThreadOverlayPane({
                 tail={tails.has(it.id)}
                 runStart={starts.has(it.id)}
                 receipt={receipt?.id === it.id ? receipt.state : null}
+                delivery={deliveries.lines.get(it.id) ?? null}
                 highlighted={highlight != null && it.seq === highlight && !it.pending}
               />
             ))}
@@ -803,6 +836,9 @@ export const ThreadOverlayPane = memo(function ThreadOverlayPane({
         </ThreadSenderAvatarContext.Provider>
         </ThreadAttachmentSourceProvider>
       </div>
+      <span aria-live="polite" className="sr-only" data-thread-delivery-live="">
+        {deliveries.spoken}
+      </span>
       <ThreadJumpPill
         shown={away && fill === 'some'}
         unseen={unseen}
@@ -872,6 +908,7 @@ interface OverlayRowProps {
   tail: boolean
   runStart: boolean
   receipt: ThreadReceipt | null
+  delivery: ThreadDelivery | null
   highlighted: boolean
 }
 
@@ -901,6 +938,7 @@ const OverlayRow = memo(
     a.tail === b.tail &&
     a.runStart === b.runStart &&
     a.receipt === b.receipt &&
+    sameDelivery(a.delivery, b.delivery) &&
     a.highlighted === b.highlighted &&
     sameSenderSlot(a.sender, b.sender),
 )
@@ -921,6 +959,7 @@ export function ThreadItemRow({
   tail,
   runStart,
   receipt = null,
+  delivery = null,
   highlighted = false,
 }: {
   item: OverlayThreadItem
@@ -952,6 +991,8 @@ export function ThreadItemRow({
   runStart?: boolean
   /** The Thread's receipt sits on this row (threadReceipt). */
   receipt?: ThreadReceipt | null
+  /** The agent hasn't got it (threadDelivery). */
+  delivery?: ThreadDelivery | null
   /** Just jumped to (threadFocus): highlighted for a moment. */
   highlighted?: boolean
 }): JSX.Element {
@@ -983,6 +1024,7 @@ export function ThreadItemRow({
       tail={tail}
       runStart={runStart}
       receipt={receipt}
+      delivery={delivery}
       highlighted={highlighted}
       pending={pending ? (pending.state === 'failed' ? 'failed' : 'sending') : undefined}
       footer={pending && pending.state !== 'sending' ? <PendingSendActions clientMsgId={pending.clientMsgId} error={pending.error} waiting={pending.state === 'waiting'} /> : undefined}
@@ -1002,20 +1044,12 @@ export function pendingTimeLabel(state: 'sending' | 'waiting' | 'failed'): strin
  *  same id) and Delete. The reason is the hover text. */
 function PendingSendActions({ clientMsgId, error, waiting }: { clientMsgId: string; error?: string; waiting?: boolean }): JSX.Element {
   const tip = useTip()
-  const link: CSSProperties = {
-    background: 'none',
-    border: 'none',
-    padding: 0,
-    color: 'inherit',
-    font: 'inherit',
-    textDecoration: 'underline',
-    cursor: 'pointer',
-  }
   return (
     <span data-thread-pending-actions="" title={tip(error)}>
       <button
         type="button"
-        style={link}
+        style={THREAD_LINE_ACTION}
+        data-thread-line-action=""
         data-thread-retry=""
         onClick={() => {
           void retryThreadPost(clientMsgId)
@@ -1024,7 +1058,7 @@ function PendingSendActions({ clientMsgId, error, waiting }: { clientMsgId: stri
         {waiting ? 'Retry now' : 'Retry'}
       </button>
       {' · '}
-      <button type="button" style={link} data-thread-discard="" onClick={() => discardThreadPost(clientMsgId)}>
+      <button type="button" style={THREAD_LINE_ACTION} data-thread-line-action="" data-thread-discard="" onClick={() => discardThreadPost(clientMsgId)}>
         Delete
       </button>
     </span>

@@ -32,7 +32,9 @@ SRC="$WORK/src"; KEYS="$WORK/keys"; SIGNROOT="$WORK/k2sign"
 mkdir -p "$FAKE" "$WEB" "$STUBS" "$SRC/crates/k2-release-keys/src" "$KEYS" "$SIGNROOT/usr/local/libexec/k2sign"
 REPO="Alakazam-211/K2"
 BRIDGE="$(grep -v '^#' "$ROOT/brand/k2-bridge-version.txt" | grep -v '^$' | head -n1)"
-[ "$BRIDGE" = 0.46.20 ] && ok "the bridge is 0.46.20" || bad "brand/k2-bridge-version.txt says $BRIDGE"
+# The bridge is whatever brand/k2-bridge-version.txt says (0.46.20, then
+# 0.46.21 from 0.47.5): one x.y.z line, never pinned here.
+printf '%s\n' "$BRIDGE" | grep -Eq '^0\.46\.[0-9]+$' && ok "the bridge is $BRIDGE (a K2 0.46.x)" || bad "brand/k2-bridge-version.txt says $BRIDGE"
 
 # The test update key (unencrypted) and the fixture tree that trusts it.
 minisign -G -W -p "$KEYS/u2.pub" -s "$KEYS/u2.key" >/dev/null 2>&1

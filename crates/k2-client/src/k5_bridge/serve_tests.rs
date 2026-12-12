@@ -136,7 +136,7 @@ fn with_deps<R>(w: &World, f: impl FnOnce(&Deps) -> R) -> R {
         own_uid: UID,
         floor: Version::parse("0.47.0").unwrap(),
         k5_app: K5.into(),
-        from_version: "0.46.20".into(),
+        from_version: crate::takeover_marker::bridge_version().into(),
         vault_service: "dev.k2.vault".into(),
         connect_service: "dev.k2.connect.account".into(),
         read_connect: &read_connect,
@@ -244,7 +244,7 @@ fn the_whole_serve_app_set_then_receive() {
     let tok = bundle.entries.iter().find(|(e, _)| e.tag == tag::HOST_TOKEN).unwrap();
     assert_eq!(tok.0.origin.as_deref(), Some("https://box-a.example:8443"));
     assert_eq!(bundle.header["hosts"], hosts());
-    assert_eq!(bundle.str_field("fromVersion"), Some("0.46.20"));
+    assert_eq!(bundle.str_field("fromVersion"), Some(crate::takeover_marker::bridge_version()));
     // The record: serving (with the freeze) before the ack.
     let ev = w.events.lock().unwrap().clone();
     match &ev[0] {

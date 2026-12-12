@@ -42,14 +42,14 @@ fn scene() -> FakeOs {
     os.put(&format!("{OLD}/k2.db"), "db");
     os.put(&format!("{OLD}/daemon.port"), "38000");
     os.put(&format!("{K2_APP}/Contents/MacOS/k2"), "app");
-    os.put(K2_CLI, "#!/bin/bash\nK2_CLI_VERSION=0.46.20\n");
+    os.put(K2_CLI, &format!("#!/bin/bash\nK2_CLI_VERSION={}\n", crate::takeover_marker::bridge_version()));
     os.put(K5_CLI, "k5");
     os.put(K5_DAEMON, "k5d");
     os.put(&format!("{AGENTS}/dev.k2.daemon.plist"), "k2 daemon plist");
     os.put(&format!("{AGENTS}/dev.k2.menubar.plist"), "k2 menubar plist");
     os.loaded.borrow_mut().extend(["dev.k2.daemon".to_string(), "dev.k2.menubar".to_string()]);
     os.daemon_homes.borrow_mut().insert("dev.k2.daemon".into(), PathBuf::from(OLD));
-    os.daemon_versions.borrow_mut().insert(PathBuf::from(OLD), "0.46.20".into());
+    os.daemon_versions.borrow_mut().insert(PathBuf::from(OLD), crate::takeover_marker::bridge_version().into());
     os.k5_daemons.borrow_mut().insert("dev.k5.daemon".into(), k5_daemon());
     os.link(&format!("{HOME}/.local/bin/k2"), K2_CLI);
     os.link("/usr/local/bin/k2", K2_CLI);
@@ -523,7 +523,7 @@ fn preconditions_refuse_with_nothing_changed() {
 fn k2s_version_from_the_app_when_the_daemon_is_down() {
     let os = scene();
     os.daemon_versions.borrow_mut().clear();
-    os.app_versions.borrow_mut().insert(PathBuf::from(K2_APP), "0.46.20".into());
+    os.app_versions.borrow_mut().insert(PathBuf::from(K2_APP), crate::takeover_marker::bridge_version().into());
     assert!(matches!(Takeover::new(plan(), &os, vec![]).run(), Outcome::Done(_)));
 }
 

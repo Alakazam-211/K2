@@ -98,12 +98,12 @@ fn k5_home() -> PathBuf {
 
 fn received(vault: bool) -> ImportRecord {
     let got = Received {
-        from_version: "0.46.20".into(),
+        from_version: crate::takeover_marker::bridge_version().into(),
         hosts: vec![Host { host_id: "a".into(), origin: "https://lab.k2.dev:443".into(), secure: true, server_id: None, has_token: true, has_password: false }],
         written: vec!["dev.k5.connect.account/session".into()],
         vault,
         session_sha256: None,
-        k2_version: "0.46.20".into(),
+        k2_version: crate::takeover_marker::bridge_version().into(),
         k2_cdhash: "00".into(),
     };
     ImportRecord::received(&got, 1)

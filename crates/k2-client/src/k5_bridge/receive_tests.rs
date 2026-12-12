@@ -61,7 +61,7 @@ fn k2_facts() -> PeerFacts {
         cs_status: cs::VALID | cs::RUNTIME,
         // K2's daemon keeps this one (it loads plugins).
         entitlements: vec![crate::k5_bridge::peer::DISABLE_LIBRARY_VALIDATION.into()],
-        signed_version: Some("0.46.20".into()),
+        signed_version: Some(crate::takeover_marker::bridge_version().into()),
         running_cdhash: Some(vec![3; 20]),
         static_cdhash: Some(vec![3; 20]),
         brand_mark: Some("k2".into()),
@@ -188,7 +188,7 @@ fn good_items() -> Vec<(SecretEntry, Vec<u8>)> {
 }
 
 fn good_header() -> Value {
-    json!({"v": 1, "handover": 1, "fromVersion": "0.46.20", "hosts": hosts(), "counts": {}})
+    json!({"v": 1, "handover": 1, "fromVersion": crate::takeover_marker::bridge_version(), "hosts": hosts(), "counts": {}})
 }
 
 /// What the made-up K2 saw: the request, and the ack (`None`: the helper
@@ -253,8 +253,8 @@ fn the_whole_handover_writes_k5s_items_by_delete_add_check() {
     assert!(env.item("dev.k5.vault", "anchor").is_none());
     // The answer: names, the server list, the session's hash, no secret.
     assert!(got.vault);
-    assert_eq!(got.from_version, "0.46.20");
-    assert_eq!(got.k2_version, "0.46.20");
+    assert_eq!(got.from_version, crate::takeover_marker::bridge_version());
+    assert_eq!(got.k2_version, crate::takeover_marker::bridge_version());
     assert_eq!(got.session_sha256.as_deref(), Some(crate::k5_bridge::records::session_sha256(SESSION).as_str()));
     assert_eq!(got.hosts.len(), 2);
     assert_eq!(got.hosts[0].origin, ORIGIN_A);
@@ -709,7 +709,7 @@ mod against_k2s_serve {
             own_uid: UID,
             floor: Version::parse("0.47.0").unwrap(),
             k5_app: "/Applications/K5.app".into(),
-            from_version: "0.46.20".into(),
+            from_version: crate::takeover_marker::bridge_version().into(),
             vault_service: "dev.k2.vault".into(),
             connect_service: "dev.k2.connect.account".into(),
             read_connect: &read_connect,

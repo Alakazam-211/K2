@@ -2122,13 +2122,18 @@ mod tests {
 
     #[test]
     fn the_running_daemon_must_be_k2_at_or_above_the_bridge() {
+        // The bridge from its one place (brand/k2-bridge-version.txt), never
+        // a pinned number: 0.46.20, then 0.46.21 from 0.47.5.
         let bridge = k2_client::takeover_marker::bridge_version();
-        assert_eq!(bridge, "0.46.20", "the successor note's minFrom");
-        assert!(check_running("K2", "0.46.20", bridge).is_ok());
-        assert!(check_running("K2", "0.46.21", bridge).is_ok());
-        for old in ["0.46.19", "0.45.9", "", "junk"] {
+        let parts: Vec<u32> = bridge.split('.').map(|p| p.parse().expect("x.y.z")).collect();
+        let (major, minor, patch) = (parts[0], parts[1], parts[2]);
+        assert!(major == 0 && minor == 46 && patch >= 20, "the bridge is a K2 0.46.x: {bridge}");
+        assert!(check_running("K2", bridge, bridge).is_ok());
+        assert!(check_running("K2", &format!("{major}.{minor}.{}", patch + 1), bridge).is_ok());
+        let below = format!("{major}.{minor}.{}", patch - 1);
+        for old in [below.as_str(), "0.45.9", "", "junk"] {
             let e = check_running("K2", old, bridge).unwrap_err();
-            assert!(e[0].contains("0.46.20"), "{old}: {e:?}");
+            assert!(e[0].contains(bridge), "{old}: {e:?}");
         }
         let e = check_running(PRODUCT, "0.47.2", bridge).unwrap_err();
         assert!(e[0].contains("already"), "{e:?}");

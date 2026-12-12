@@ -90,12 +90,12 @@ impl HelperPipe for Helper {
     fn start(&mut self) -> Result<Answer<Received>, String> {
         self.0.lock().unwrap().insert((CONNECT.into(), "session".into()), (b"session".to_vec(), vec!["app", "daemon"]));
         Ok(Answer::Ok(Received {
-            from_version: "0.46.20".into(),
+            from_version: crate::takeover_marker::bridge_version().into(),
             hosts: Vec::new(),
             written: vec![format!("{CONNECT}/session")],
             vault: true,
             session_sha256: Some("d".repeat(64)),
-            k2_version: "0.46.20".into(),
+            k2_version: crate::takeover_marker::bridge_version().into(),
             k2_cdhash: "ab".into(),
         }))
     }

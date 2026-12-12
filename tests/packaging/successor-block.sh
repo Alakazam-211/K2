@@ -13,6 +13,23 @@ T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
+# The bridge from its one place (the script reads the same file): a block's
+# minFrom must be at least it. The Rust verifier's fixture keeps its own
+# minFrom (the verifier never reads the bridge), so this test works on a
+# copy whose minFrom is today's bridge, in block.json and block.canonical
+# alike; the rest of the bytes stay the fixture's.
+BRIDGE="$(grep -v '^[[:space:]]*#' "$ROOT/brand/k2-bridge-version.txt" | grep -v '^[[:space:]]*$' | head -n 1 | tr -d ' ')"
+printf '%s\n' "$BRIDGE" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || fail "brand/k2-bridge-version.txt names no x.y.z"
+BELOW="$(python3 -I -c 'import sys; a, b, c = map(int, sys.argv[1].split(".")); print("%d.%d.%d" % ((a, b, c - 1) if c else (a, b - 1, 99) if b else (a - 1, 99, 99)))' "$BRIDGE")"
+FIXMIN="$(sed -n 's/.*"minFrom":"\([0-9.]*\)".*/\1/p' "$FIX/block.canonical")"
+[ -n "$FIXMIN" ] || fail "the fixture's block.canonical has no minFrom"
+mkdir "$T/fixture"
+sed "s/\"minFrom\": \"$FIXMIN\"/\"minFrom\": \"$BRIDGE\"/" "$FIX/block.json" > "$T/fixture/block.json"
+sed "s/\"minFrom\":\"$FIXMIN\"/\"minFrom\":\"$BRIDGE\"/" "$FIX/block.canonical" > "$T/fixture/block.canonical"
+grep -q "\"minFrom\": \"$BRIDGE\"" "$T/fixture/block.json" && grep -q "\"minFrom\":\"$BRIDGE\"" "$T/fixture/block.canonical" \
+    || fail "the fixture copy doesn't carry minFrom $BRIDGE"
+FIX="$T/fixture"
+
 # 1. Canonical bytes = the fixture (the Rust test reads the same file).
 python3 -I "$PY" canonical "$FIX/block.json" > "$T/canon"
 cmp -s "$T/canon" "$FIX/block.canonical" || fail "canonical bytes differ from $FIX/block.canonical"
@@ -38,16 +55,16 @@ bad "no platforms"      "{$base,\"whyUrl\":\"https://k5.dev/x\"}"
 bad "bad version"       "{\"name\":\"K5\",\"version\":\"0.47\",\"bundleId\":\"dev.k5.app\",\"whyUrl\":\"https://k5.dev/x\",$plat}"
 bad "raw signature"     "{$base,\"whyUrl\":\"https://k5.dev/x\",\"platforms\":{\"darwin-aarch64\":{\"url\":\"https://k5.dev/K5.dmg\",\"signature\":\"not base64!\"}}}"
 # minFrom is required and at least the bridge; minReceiver is a version.
-good="{$base,\"whyUrl\":\"https://k5.dev/x\",\"minFrom\":\"0.46.20\",$plat}"
+good="{$base,\"whyUrl\":\"https://k5.dev/x\",\"minFrom\":\"$BRIDGE\",$plat}"
 printf '%s' "$good" > "$T/good.json"
-python3 -I "$PY" canonical "$T/good.json" > /dev/null || fail "a minimal block with minFrom 0.46.20 was refused"
+python3 -I "$PY" canonical "$T/good.json" > /dev/null || fail "a minimal block with minFrom $BRIDGE (the bridge) was refused"
 bad "no minFrom"        "{$base,\"whyUrl\":\"https://k5.dev/x\",$plat}"
-bad "minFrom below"     "{$base,\"whyUrl\":\"https://k5.dev/x\",\"minFrom\":\"0.46.19\",$plat}"
-bad "minReceiver v"     "{$base,\"whyUrl\":\"https://k5.dev/x\",\"minFrom\":\"0.46.20\",\"minReceiver\":\"v0.47.0\",$plat}"
-bad "minReceiver zero"  "{$base,\"whyUrl\":\"https://k5.dev/x\",\"minFrom\":\"0.46.20\",\"minReceiver\":\"0.47.0-01\",$plat}"
-bad "minReceiver int"   "{$base,\"whyUrl\":\"https://k5.dev/x\",\"minFrom\":\"0.46.20\",\"minReceiver\":47,$plat}"
+bad "minFrom below"     "{$base,\"whyUrl\":\"https://k5.dev/x\",\"minFrom\":\"$BELOW\",$plat}"
+bad "minReceiver v"     "{$base,\"whyUrl\":\"https://k5.dev/x\",\"minFrom\":\"$BRIDGE\",\"minReceiver\":\"v0.47.0\",$plat}"
+bad "minReceiver zero"  "{$base,\"whyUrl\":\"https://k5.dev/x\",\"minFrom\":\"$BRIDGE\",\"minReceiver\":\"0.47.0-01\",$plat}"
+bad "minReceiver int"   "{$base,\"whyUrl\":\"https://k5.dev/x\",\"minFrom\":\"$BRIDGE\",\"minReceiver\":47,$plat}"
 for ok in 0.47.0 0.47.0-rc.3 1.0.0-alpha.beta-1+build.7; do
-    printf '%s' "{$base,\"whyUrl\":\"https://k5.dev/x\",\"minFrom\":\"0.46.20\",\"minReceiver\":\"$ok\",$plat}" > "$T/ok.json"
+    printf '%s' "{$base,\"whyUrl\":\"https://k5.dev/x\",\"minFrom\":\"$BRIDGE\",\"minReceiver\":\"$ok\",$plat}" > "$T/ok.json"
     python3 -I "$PY" canonical "$T/ok.json" > /dev/null || fail "minReceiver $ok was refused"
 done
 
@@ -111,8 +128,8 @@ tcsig x other-key.sig K5_0.47.0_aarch64.dmg 0.47.0
 tcsig u2 other-file.sig K5.app.tar.gz 0.47.0
 tcsig u2 other-version.sig K5_0.47.0_aarch64.dmg 0.47.1
 minisign -S -l -s "$T/u2.key" -m "$T/dmg" -x "$T/legacy.sig" -t "timestamp:1"$'\t'"file:K5_0.47.0_aarch64.dmg"$'\t'"version:0.47.0" >/dev/null 2>&1 </dev/null
-python3 -I - "$K2SIGN_PY" "$T" "$(sed -n 2p "$T/u2.pub")" <<'PY' || fail "k2sign successor_note_problems"
-import base64, importlib.util, sys
+BRIDGE_VERSION="$BRIDGE" python3 -I - "$K2SIGN_PY" "$T" "$(sed -n 2p "$T/u2.pub")" <<'PY' || fail "k2sign successor_note_problems"
+import base64, importlib.util, os, sys
 spec = importlib.util.spec_from_file_location("k2sign", sys.argv[1])
 k = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(k)
@@ -124,7 +141,7 @@ NOW = 1900000000
 sig = lambda f: base64.b64encode(open("%s/%s" % (T, f), "rb").read()).decode()
 def note(**ch):
     b = {"name": "K5", "version": "0.47.0", "bundleId": "dev.k5.app", "whyUrl": "https://k5.dev/k2-to-k5",
-         "minFrom": "0.46.20", "minReceiver": "0.47.0", "notBefore": NOW + 48 * 3600,
+         "minFrom": os.environ["BRIDGE_VERSION"], "minReceiver": "0.47.0", "notBefore": NOW + 48 * 3600,
          "platforms": {"darwin-aarch64": {"url": "https://k5.dev/download/v0.47.0/K5_0.47.0_aarch64.dmg",
                                           "signature": sig("good.sig")}}}
     for key, v in ch.items():

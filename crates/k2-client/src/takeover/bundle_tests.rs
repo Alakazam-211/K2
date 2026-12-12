@@ -132,13 +132,13 @@ fn scene() -> FakeOs {
     os.put(&format!("{OLD}/k2.db"), "db");
     os.put(&format!("{OLD}/daemon.port"), "38000");
     os.put(&format!("{K2_APP}/Contents/MacOS/k2"), "app");
-    os.put(K2_CLI, "#!/bin/bash\nK2_CLI_VERSION=0.46.20\n");
+    os.put(K2_CLI, &format!("#!/bin/bash\nK2_CLI_VERSION={}\n", crate::takeover_marker::bridge_version()));
     os.put(K5_CLI, "k5");
     os.put(K5_DAEMON, "k5d");
     os.put(&format!("{HOME}/Library/LaunchAgents/dev.k2.daemon.plist"), "k2 daemon plist");
     os.loaded.borrow_mut().insert("dev.k2.daemon".to_string());
     os.daemon_homes.borrow_mut().insert("dev.k2.daemon".into(), PathBuf::from(OLD));
-    os.daemon_versions.borrow_mut().insert(PathBuf::from(OLD), "0.46.20".into());
+    os.daemon_versions.borrow_mut().insert(PathBuf::from(OLD), crate::takeover_marker::bridge_version().into());
     os.k5_daemons.borrow_mut().insert("dev.k5.daemon".into(), K5Daemon { old: OLD.into(), new: NEW.into(), passes_peer_check: true, commits: true, leaves_flag: false });
     os.apps.borrow_mut().push((PathBuf::from(K2_APP), 100, true));
     os

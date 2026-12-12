@@ -35,6 +35,7 @@ import {
   type AddedRowView,
 } from '@/lib/home-projects-view'
 import { useToastStore } from '@/stores/toast'
+import { useTip } from '@/lib/tip'
 
 /** Focus an Added row by its address (after a move or an add). */
 export function focusAddedRow(address: string): void {
@@ -144,6 +145,7 @@ function AddedRow({
   /** px the row is lifted by while dragged (transform only), else null. */
   dragOffset: number | null
 }): React.JSX.Element {
+  const tip = useTip()
   const server = homeServerLabel(view.hostKey)
   const dim = view.state !== 'live'
   const onMenu = async (e: React.MouseEvent): Promise<void> => {
@@ -182,7 +184,7 @@ function AddedRow({
       </span>
       <button
         type="button"
-        title={title}
+        title={tip(title)}
         aria-label={rowAriaLabel(title, view)}
         data-added-project={view.address}
         data-added-state={view.state}
@@ -352,6 +354,7 @@ export function HomeServerProjects({
   selected: string | null
   onOpen: (address: string) => void
 }): React.JSX.Element {
+  const tip = useTip()
   const read = useStore(homeProjectsLive().store, (s) => s.servers[homeKey])
   const label = homeServerLabel(homeKey)
   const groups = read?.groups ?? []
@@ -376,7 +379,7 @@ export function HomeServerProjects({
             <button
               key={view.address}
               type="button"
-              title={title}
+              title={tip(title)}
               aria-label={rowAriaLabel(title, view)}
               aria-current={isSel ? 'true' : undefined}
               data-home-server-project={view.address}
@@ -432,12 +435,13 @@ export function AddedRailIcon({
   selected: boolean
   onOpen: () => void
 }): React.JSX.Element {
+  const tip = useTip()
   const server = homeServerLabel(view.hostKey)
   const title = rowTitle(view, server)
   return (
     <button
       type="button"
-      title={title}
+      title={tip(title)}
       aria-label={rowAriaLabel(title, view)}
       aria-current={selected ? 'true' : undefined}
       data-added-rail={view.address}

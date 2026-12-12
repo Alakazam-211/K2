@@ -28,6 +28,7 @@ import { roomFailureActions } from '@/components/Home/room/RoomFailure'
 import { serverReach } from '@/components/Feedback/HomeTicketsView'
 import ProjectGroupAvatar from './ProjectGroupAvatar'
 import { agentCountText } from './project-settings'
+import { useTip } from '@/lib/tip'
 import { addedProjectAddress, useHomeProjectsStore } from '@/stores/home-projects'
 import { homeProjectsLive, pickerServers } from '@/stores/home-projects-live-instance'
 import { addProjectsButtonText, pickerNote, pickerServerWord, plainLabel, tagState } from '@/lib/home-projects-view'
@@ -43,6 +44,7 @@ export function AddProjectsPicker({
   /** The addresses added, in order (the nav focuses the first). */
   onAdded: (addresses: string[]) => void
 }): JSX.Element {
+  const tip = useTip()
   const titleId = useId()
   const servers = useMemo(() => pickerServers(), [])
   const live = homeProjectsLive()
@@ -193,7 +195,7 @@ export function AddProjectsPicker({
                     aria-selected={selected}
                     aria-label={`${s.label}, ${word}`}
                     tabIndex={selected ? 0 : -1}
-                    title={s.label}
+                    title={tip(s.label)}
                     data-picker-server={s.hostKey}
                     data-k2-focus=""
                     onClick={() => pick(s.hostKey)}

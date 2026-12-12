@@ -77,7 +77,8 @@ expect_not() { if <<<"$2" grep -Fq -- "$3"; then bad "$1 (found $(printf %q "$3"
 # defaults; $W/scn-NAME.json (read on every request) overrides a route
 # ({"routes": {path: {"status": n, "body": {...}, "location": url}}}) and
 # sets the knobs:
-#   methods          what confirm/start offers (vault socket and TCP)
+#   methods          what confirm/start offers (vault socket and TCP): an
+#                    Owner login's own sign-in password unless it says else
 #   confirm_methods  what the clone preview offers for a carry confirm
 #   rows             the preview's secret rows
 #   target           the clone proposal's target
@@ -109,7 +110,7 @@ def answer(path, q, body, s):
         r = s["routes"][path]
         return r.get("status", 200), r.get("body", {})
     if path.endswith("/cli/vault/confirm/start"):
-        return 200, {"methods": s.get("methods", ["vault-password"]), "expiresIn": 60}
+        return 200, {"methods": s.get("methods", ["owner-login-password"]), "expiresIn": 60}
     if path.endswith("/cli/vault/confirm/finish") or path == "/cli/clone/vault/confirm":
         return 200, {"token": "VT-1", "approveToken": "AT-1", "expiresIn": 60}
     if path == "/cli/vault/recipient":
@@ -589,16 +590,30 @@ expect_not "no controlling terminal: no confirm finished" "$(paths vault)" "conf
 expect_not "no controlling terminal: nothing bundled" "$(paths local)" "/cli/clone/bundle"
 fresh
 save_token "$REMOTE" "$REMOTE_TOKEN"
-k2pty ctty '[["Vault password", "pw-CLONESEC-typed\n"]]' clone to "$REMOTE" ws1 --copy API_KEY --json
+k2pty ctty '[["Sign-in password for your owner login", "pw-CLONESEC-typed\n"]]' clone to "$REMOTE" ws1 --copy API_KEY --json
 expect_eq "at a terminal: the push finishes" "$RC" "0"
 expect_has "at a terminal: the typed password reached the vault socket" "$(body vault /cli/vault/confirm/finish)" "pw-CLONESEC-typed"
 expect_not "at a terminal: the password was not echoed" "$TTY" "pw-CLONESEC-typed"
 expect_eq "at a terminal: echo is on again after" "$ECHO" "on"
+expect_not "at a terminal: the password went to the vault socket only" "$(cat "$W/log-local.jsonl" "$W/log-remote.jsonl")" "pw-CLONESEC-typed"
+# Since 0.47.0 a confirm never takes the vault password: a server with no
+# Owner login has no way to confirm, asks nothing and copies nothing.
+fresh
+save_token "$REMOTE" "$REMOTE_TOKEN"
+scn vault '{"methods": ["vault-password"]}'
+k2pty ctty '[]' clone to "$REMOTE" ws1 --copy API_KEY --json
+expect_eq "no Owner login here: exit 3" "$RC" "3"
+expect_has "no Owner login here: no_confirm_method" "$ERR" '"error": "no_confirm_method"'
+expect_not "no Owner login here: no password prompt" "$TTY" "Sign-in password for"
+expect_not "no Owner login here: nor for the vault password" "$TTY" "Vault password"
+expect_not "no Owner login here: no confirm finished" "$(paths vault)" "confirm/finish"
+expect_not "no Owner login here: nothing bundled" "$(paths local)" "/cli/clone/bundle"
+expect_not "no Owner login here: nothing uploaded" "$(paths remote)" "/cli/fs/upload-chunk"
 
 echo "== Ctrl-C at the password prompt =="
 fresh
 save_token "$REMOTE" "$REMOTE_TOKEN"
-k2pty ctty '[["Vault password", "\u0003"]]' clone to "$REMOTE" ws1 --copy API_KEY --json
+k2pty ctty '[["Sign-in password for your owner login", "\u0003"]]' clone to "$REMOTE" ws1 --copy API_KEY --json
 expect_eq "Ctrl-C: exit 130" "$RC" "130"
 expect_has "Ctrl-C: the cancelled line" "$ERR" '{"error": "cancelled", "hint": "stopped"}'
 expect_eq "Ctrl-C: echo is on again after" "$ECHO" "on"
@@ -701,7 +716,7 @@ fresh
 # No secret rows, so the only questions are the host and the approve.
 scn local "{\"target\": \"$REMOTE\", \"rows\": []}"
 save_token "$REMOTE" "$REMOTE_TOKEN"
-k2pty ctty '[["Send your token to ", "y\n"], ["Vault password", "pw-CLONESEC-typed\n"]]' clone approve prop-1abc --json
+k2pty ctty '[["Send your token to ", "y\n"], ["Sign-in password for your owner login", "pw-CLONESEC-typed\n"]]' clone approve prop-1abc --json
 expect_eq "the person says yes: the clone runs" "$RC" "0"
 expect_has "the person says yes: the remote got the upload" "$(paths remote)" "POST /cli/fs/upload-chunk"
 expect_eq "the person says yes: the remote got the saved token" "$(auth remote /cli/fs/info)" "Bearer $REMOTE_TOKEN"

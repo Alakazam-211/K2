@@ -572,7 +572,10 @@ mod tests {
         }
         // A folder with no read permission. Whether it can still be listed
         // is this process's (root, or a capability a job runner grants):
-        // tried, and each outcome asserted. Can't list: K2's home. Lists
+        // tried, and each outcome asserted. Can't list: never K5's leftover,
+        // and K2's switch flag in it can't be looked at either, which counts
+        // as a switch pending (the flag check fails closed): K2's name, and
+        // K5's daemon stops there without the takeover engine's go. Lists
         // anyway: the lock alone, as any readable folder with only it.
         {
             let h = home();
@@ -581,8 +584,10 @@ mod tests {
             lock(&k2);
             std::fs::set_permissions(&k2, std::fs::Permissions::from_mode(0o000)).unwrap();
             if std::fs::read_dir(&k2).is_err() {
-                assert!(!k2_home_is_k5s_leftover(&h));
-                assert_eq!(decide(&h), HomeChoice::Undecided, "unreadable: K2's home");
+                assert!(!k2_home_is_k5s_leftover(&h), "unreadable: never K5's leftover");
+                assert!(super::super::pending::pending_in(&h).is_pending(), "unreadable: the flag can't be looked at");
+                assert_eq!(decide(&h), HomeChoice::K2Name, "unreadable: a switch counts as pending");
+                assert_eq!(home_in(&h), k2, "and never K5's own home");
             } else {
                 assert!(k2_home_is_k5s_leftover(&h), "listed anyway: only the lock");
                 assert_eq!(decide(&h), HomeChoice::K2Name, "listed anyway: no K2");

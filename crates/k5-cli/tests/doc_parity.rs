@@ -353,6 +353,20 @@ fn doc_answers_as_the_shell_does() {
         stop("say --to last", &["say", "a.md", "--to"], 2),
         // covers: doc open
         r("open", &["open", "a.md"], vec![ok(&doc(r#""version":3"#))], 0),
+        // covers: doc open --json
+        r("open --json", &["open", "a.md", "--json"], vec![ok(&doc(r#""version":3"#))], 0),
+        // covers: doc new
+        r(
+            "new: a drawing from its core's empty doc",
+            &["new", "plan.dxf", "--type", "dxf", "--opt", "units=mm"],
+            vec![ok(r#"{"path":"/w/plan.dxf","bytes":120,"version":1,"fromHook":true}"#)],
+            0,
+        ),
+        r("new: an empty file", &["new", "notes.md"], vec![ok(r#"{"path":"/w/notes.md","bytes":0,"version":1,"fromHook":false}"#)], 0),
+        stop("new with no file: the usage", &["new"], 2),
+        stop("new with an --opt that isn't key=value", &["new", "plan.dxf", "--opt", "units"], 2),
+        // covers: doc new --json
+        r("new --json", &["new", "plan.dxf", "--json"], vec![ok(r#"{"path":"/w/plan.dxf","bytes":120,"version":1,"fromHook":true}"#)], 0),
         // covers: doc leave
         r("leave", &["leave", "a.md"], vec![ok(&doc("\"left\":true"))], 0),
         // covers: doc flush

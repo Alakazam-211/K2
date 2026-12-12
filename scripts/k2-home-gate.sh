@@ -54,7 +54,7 @@ if [ "$fail" -ne 0 ]; then
 fi
 
 # The .k2 half: a path into the K2 home comes from k2_core::paths::k2_home()
-# (k2_home_in / k2_home_opt), one into a workspace's folder from
+# (home_in_use / k2_home_opt), one into a workspace's folder from
 # k2_core::workspace_dot_dir(). Rust lines that still spell `.k2` are listed,
 # each with its reason, in scripts/k2-home-dot-allowlist.txt.
 python3 scripts/k2-home-dot-gate.py

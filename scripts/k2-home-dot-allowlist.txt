@@ -58,8 +58,6 @@ crates/k2-brand/src/brand_text.rs :: pub const SOURCE_HOME: &str = ".k2"; :: the
 crates/k2-client/src/home_move.rs :: ".k2" :: K5 home move: names the old K2 folder it moves from (and the older .k2so); the path helpers give the new home, not the old one
 crates/k2-core/src/home_rewrite/mod.rs :: if old_name == ".k2" { :: K5 home move: names the old K2 folder it moves from (and the older .k2so); the path helpers give the new home, not the old one
 crates/k2-core/src/home_rewrite/mod.rs :: let old_names: Vec<String> = [".k2", ".k2so"] :: K5 home move: names the old K2 folder it moves from (and the older .k2so); the path helpers give the new home, not the old one
-crates/k2-daemon/src/docs/home_move.rs :: std::os::unix::fs::symlink(ws.join(".k5"), ws.join(".k2")).unwrap(); :: test fixture for the K5 home move: the old folder name is the input
-crates/k2-daemon/src/docs/home_move.rs :: old_names: vec![".k2".into()], new_name: ".k5".into() :: test fixture for the K5 home move: the old folder name is the input
 
 # ── K2's own names, pinned for the K5 switch (takeover, receiver, brand file):
 # the folder K2 0.46.20 has, spelled as K2 serves it; never a new path.
@@ -67,3 +65,28 @@ crates/k2-client/src/k5_bridge/receive.rs :: pub const HOME_DIR: &str = ".k2"; :
 crates/k2-client/src/takeover/plan.rs :: pub const HOME_DIR: &str = ".k2"; :: the takeover engine's K2 names (the home the move renames to ~/.k5 and links back); the path helpers give the brand's home, not K2's
 crates/k2-brand/src/brand_file_takeover.rs :: pub const TAKEOVER_HOME: &str = ".k2"; :: the brand-file rule: install.takeover = true needs machine.home = ".k2" (the name the move leaves as a link); a value the brand lint compares, never a path
 crates/k2-core/src/agent_hooks/install.rs :: legacy: home_dir == ".k2", :: whose hook entries the old .k2so ones are: K2's home only, whatever brand is built, so a compare with K2's own folder name (HOME_DIR_NAME would be the building brand's); a compare, never a path
+
+# ── K2's home by its name (`k2_home_in`, `join(HOME_DIR_NAME)`). K5 can have
+# its own ~/.k5: code for this build's own files asks paths::home_in_use, and
+# only these mean K2's folder itself.
+crates/k2-client/src/k5_bridge/home_choice.rs :: crate::paths::HOME_DIR_NAME :: the rule itself: it looks at ~/.k2 to say which home is in use
+crates/k2-client/src/k5_bridge/move_back.rs :: crate::paths::k2_home_in( :: the switch: Move back names K2's home and K5's
+crates/k2-client/src/k5_bridge/moved.rs :: crate::paths::k2_home_in( :: the switch: whether ~/.k2 is the link a move leaves
+crates/k2-client/src/k5_bridge/pending.rs :: crate::paths::k2_home_in( :: the switch: the pending flag, looked for in both homes
+crates/k2-client/src/k5_bridge/restore.rs :: crate::paths::k2_home_in( :: the switch: Restore from facts looks at K2's home
+crates/k2-client/src/k5_bridge/retire.rs :: crate::paths::k2_home_in( :: the switch: K2's retirement, in K2's home
+crates/k2-client/src/k5_bridge/switch_wait.rs :: crate::paths::k2_home_in( :: the switch: waits on K2's home
+crates/k2-client/src/migration_home.rs :: if legacy { crate::paths::k2_home_in(home) } :: K2's own 0.40 move from the older folder; any other brand asks home_in_use there
+crates/k2-client/src/wake.rs :: return crate::paths::k2_home_in(user_home); :: brand k2's log folder, as fielded (under a brand check); every other brand's logs are outside the homes
+crates/k2-core/src/private_home.rs :: canonical == crate::paths::k2_home_in(home) :: a compare: the older .k2so folder is tightened only by the build whose home is ~/.k2
+crates/k2-core/src/zen/sync.rs :: let real_zens = [crate::paths::k2_home_in(real) :: a test guard: a test may reach neither K2's real home nor this build's
+crates/k2-daemon/src/boot_move_lock.rs :: [k2_core::paths::k2_home_in(h), k2_core::paths::k5_home_in(h)] :: a check that the lock's folder is inside neither home
+crates/k2-daemon/src/daemon_main.rs :: k2_core::paths::k2_home_in(home).display() :: a log line about K2's home, kept in place on a server
+crates/k2-daemon/src/desktop/launch_agent.rs :: != k2_core::paths::k2_home_in(user_home) :: a compare: is the home in use K5's own
+crates/k2-daemon/src/fs_routes.rs :: let (named, used) = (k2_core::paths::k2_home_in(home) :: the folder a clone client before 0.47.5 names, turned into the home in use
+crates/k2-daemon/src/fs_scope.rs :: std::iter::once(k2_core::paths::k2_home_in(&home)) :: a guard: keeps a login out of K2's home as well as this build's
+crates/k2-daemon/src/k5_takeover.rs :: join(k2_core::paths::HOME_DIR_NAME) :: the switch: looks at K2's home beside K5's
+crates/k2-daemon/src/vault/mod.rs :: != k2_core::paths::k2_home_in(r) :: a compare: is the home in use K5's own
+crates/k2-menubar/src/lib.rs :: user_home.join(K2_HOME_DIR_NAME) :: the helper run from outside a home (a dev run); the staged one uses the home it sits in
+crates/k5-cli/src/families/daemon/move_k2.rs :: user.home.join(k2_client::paths::HOME_DIR_NAME) :: the switch on a server: names the K2 home it moves from
+src-tauri/src/commands/k5_bridge.rs :: k2_client::paths::k2_home_in(&home).join(RUN_DIR) :: the switch: K2's own daemon's socket, in K2's home

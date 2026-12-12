@@ -6,7 +6,7 @@ in Rust code. Run by scripts/k2-home-gate.sh.
     python3 scripts/k2-home-dot-gate.py --list    print every counted line
 
 A path into the K2 home comes from `k2_core::paths::k2_home()` (or
-`k2_home_in(home)` for a given user home, `k2_home_opt()` with a fallback);
+`home_in_use(home)` for a given user home, `k2_home_opt()` with a fallback);
 a path into a workspace's folder comes from `k2_core::workspace_dot_dir()`.
 Those two modules (crates/k2-client/src/paths.rs and
 crates/k2-client/src/workspace_dir.rs) are the only places that spell the
@@ -22,10 +22,16 @@ Three rules:
 
 What is counted: a line of a .rs file under crates/ or src-tauri/src that,
 outside a `//` comment, joins `.k2` onto a path (`join(".k2")`,
-`join(".k2/…")`) or has the exact literal `".k2"`. Not counted: test files
+`join(".k2/…")`), has the exact literal `".k2"`, calls `k2_home_in(`,
+spells `$HOME/.k2/` (a script it writes), or joins the brand's
+`HOME_DIR_NAME` itself. The last three because K5 can have
+its own `~/.k5`: code that names K2's home makes a real `~/.k2` on a
+computer that never had K2 (K5 then says "K2 is on this Mac" and stops), or
+reads and writes K2's own files beside it. Not counted: test files
 (a path part named tests, benches, fuzz or fixtures, or a file named
 tests.rs, *_tests.rs, *_test.rs or test_*.rs), and test-only items
-(`#[cfg(test)]` modules and functions, to their closing brace). Tests keep
+(`#[cfg(test)]` or `#[cfg(all(test, …))]` modules and functions, to their
+closing brace). Tests keep
 the literal on purpose where they pin a layout.
 
 For tests: --root DIR and --allowlist FILE point it at another tree.
@@ -37,7 +43,8 @@ import sys
 SKIP_DIRS = {"target", "node_modules", ".git", "binaries", "tests", "benches", "fuzz", "fixtures"}
 TEST_FILE = re.compile(r"(^tests\.rs$|_tests?\.rs$|^test_.*\.rs$)")
 HELPERS = {"crates/k2-client/src/paths.rs", "crates/k2-client/src/workspace_dir.rs"}
-COUNTED = re.compile(r'join\("\.k2["/]|"\.k2"')
+COUNTED = re.compile(r'join\("\.k2["/]|"\.k2"|\bk2_home_in\(|\$(HOME|\{HOME\})/\.k2/|join\((\w+::)*(K2_)?HOME_DIR_NAME\)')
+TEST_ONLY = re.compile(r"#\[cfg\((test|all\((test,[^()]*|[^()]*, test(, [^()]*)?)\))\)\]")
 STRINGS = re.compile(r'"(\\.|[^"\\])*"')
 
 
@@ -71,7 +78,7 @@ def test_only(lines):
     out = set()
     i = 0
     while i < len(lines):
-        if not lines[i].strip().startswith("#[cfg(test)]"):
+        if not TEST_ONLY.match(lines[i].strip()):
             i += 1
             continue
         j = i + 1
@@ -82,7 +89,9 @@ def test_only(lines):
         item = lines[j]
         indent = item[: len(item) - len(item.lstrip())]
         k = j
-        if not code_of(item).rstrip().endswith(";"):
+        code = code_of(item).rstrip()
+        one_line = code.endswith("}") and "{" in code and code.count("{") == code.count("}")
+        if not code.endswith(";") and not one_line:
             k = j + 1
             while k < len(lines) and not lines[k].rstrip() == indent + "}":
                 k += 1
@@ -176,7 +185,7 @@ def main(argv):
     if bad:
         print("")
         print("k2-home-gate: a .k2 path spelled out. Use k2_core::paths::k2_home() (or")
-        print("k2_home_in / k2_home_opt) for the K2 home, k2_core::workspace_dot_dir() for")
+        print("home_in_use / k2_home_opt) for the K2 home, k2_core::workspace_dot_dir() for")
         print("a workspace's folder, or list the line in scripts/k2-home-dot-allowlist.txt")
         print("with the reason it stays.")
     if bad or stale:

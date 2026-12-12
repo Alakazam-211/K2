@@ -248,14 +248,40 @@ pub const PROD_FILES: &[&str] = &["daemon.port", "daemon.token", "heartbeat.port
 /// `paths::HOME_DIR_NAME` reads too; k2-node links no k2-client).
 pub const K2_HOME_DIR_NAME: &str = k2_brand::machine::HOME_DIR_NAME;
 
-/// Which of [`PROD_FILES`] exist under `<home>/.k2`.
+/// Which of [`PROD_FILES`] exist under `<home>/.k2`, or under K5's own
+/// `<home>/.k5` when that is a home of its own (after a switch from K2 one
+/// is a link to the other: named once).
 pub fn k2_files_in(home: &Path) -> Vec<String> {
-    PROD_FILES
+    let mut seen: Vec<PathBuf> = Vec::new();
+    [K2_HOME_DIR_NAME, k2_brand::bridge::OWN_HOME]
         .iter()
-        .map(|f| home.join(K2_HOME_DIR_NAME).join(f))
+        .map(|n| home.join(n))
+        .filter(|d| match std::fs::canonicalize(d) {
+            Ok(real) if seen.contains(&real) => false,
+            Ok(real) => {
+                seen.push(real);
+                true
+            }
+            Err(_) => false,
+        })
+        .flat_map(|d| PROD_FILES.iter().map(move |f| d.join(f)).collect::<Vec<_>>())
         .filter(|p| p.exists())
         .map(|p| p.display().to_string())
         .collect()
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn a_k5_home_marks_its_user_too() {
+    let h = std::env::temp_dir().join(format!("k2-node-homes-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&h);
+    std::fs::create_dir_all(h.join(".k5")).expect("mkdir");
+    assert!(k2_files_in(&h).is_empty());
+    std::fs::write(h.join(".k5/daemon.port"), "1").expect("write");
+    assert_eq!(k2_files_in(&h), vec![h.join(".k5/daemon.port").display().to_string()]);
+    std::os::unix::fs::symlink(".k5", h.join(K2_HOME_DIR_NAME)).expect("link");
+    assert_eq!(k2_files_in(&h).len(), 1, "a moved home is named once");
+    std::fs::remove_dir_all(&h).expect("clean");
 }
 
 /// Validate a job's relative working directory: relative, no `..`, no NUL.

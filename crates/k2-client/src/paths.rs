@@ -155,8 +155,8 @@ pub fn writes_allowed_in(user_home: impl AsRef<std::path::Path>) -> Result<(), S
 /// K2's home by its name in the user home `home`: `<home>/.k2`, whoever's
 /// it is. For the K2 to K5 switch, for checks that keep something out of
 /// K2's home, and for tests. Anything that reads or writes this build's own
-/// files asks [`home_in_use`]; `tests/garden/k2-home-by-name.sh` keeps the
-/// list of who may call this.
+/// files asks [`home_in_use`]; `scripts/k2-home-dot-gate.py` fails on a new
+/// caller, and its allowlist says why each one is there.
 pub fn k2_home_in(home: impl AsRef<std::path::Path>) -> PathBuf {
     home.as_ref().join(HOME_DIR_NAME)
 }

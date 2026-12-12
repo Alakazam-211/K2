@@ -67,6 +67,23 @@ lacks "it.rs" --list
 lacks "old_tests.rs" --list
 lacks "built.rs" --list
 
+# Calls that name K2's home, a script that spells it, and a join of the
+# brand's folder name are counted too, outside test-only items.
+cat > "$T/crates/a/src/named.rs" <<'RS'
+fn a(h: &Path) -> PathBuf { paths::k2_home_in(h).join("x") }
+fn b() -> &'static str { "cat \"$HOME/.k2/heartbeat.port\"" }
+fn c(h: &Path) -> PathBuf { h.join(crate::paths::HOME_DIR_NAME) }
+fn d(h: &Path) -> PathBuf { paths::home_in_use(h).join("x") }
+#[cfg(all(test, unix))]
+fn t(h: &Path) -> PathBuf { paths::k2_home_in(h) }
+fn e() -> &'static str { "cat \"${HOME}/.k2/daemon.token\"" }
+#[cfg(not(test))]
+fn f(h: &Path) -> PathBuf { paths::k2_home_in(h) }
+RS
+for n in 1 2 3 7 9; do run 0 "crates/a/src/named.rs:$n: " --list; done
+for n in 4 6; do lacks "named.rs:$n:" --list; done
+rm "$T/crates/a/src/named.rs"
+
 # Nothing listed: every counted line fails, naming the file and line.
 : > "$T/allow.txt"
 run 1 "k2-home-gate VIOLATION: crates/a/src/old.rs:3: fn a("

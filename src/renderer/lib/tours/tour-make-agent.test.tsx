@@ -18,6 +18,7 @@ import { setLocalFlag } from '@/lib/editor/local-flag'
 import { useAgentTemplatesStore } from '@/stores/agent-templates'
 import { parseFirstRunDoc, resetFirstRunForTests, useFirstRunStore, windowTour } from '@/stores/first-run'
 import { usePageViewStore } from '@/stores/page-view'
+import { useProjectsStore } from '@/stores/projects'
 import { requestSessionView } from '@/stores/session-view-request'
 import { PAGE_HOLD_MS, __resetTourRunnerForTests, __setTourDepsForTests, currentTourStep, startTour, useTourRunner } from './runner'
 import { TOURS_SWITCH_KEY } from './switch'
@@ -85,6 +86,8 @@ afterEach(() => {
 
 describe('making an agent', () => {
   const sheet = (open: boolean): void => act(() => useAgentTemplatesStore.setState({ createOpen: open }))
+  const agents = (...ids: string[]): void => act(() => useProjectsStore.setState({ projects: ids.map((id) => ({ id, name: id, pinned: 0 })) as never }))
+  let server: string[] = []
   async function toCreate(): Promise<void> {
     anchor('sidebar-add')
     await begin(tourMakeAgent())
@@ -97,7 +100,13 @@ describe('making an agent', () => {
     menu.remove()
   }
 
-  it('the sheet opening finishes nothing and has the window to itself; the agent made does', async () => {
+  beforeEach(() => {
+    server = ['p1']
+    agents('p1')
+    useProjectsStore.setState({ fetchProjects: async () => agents(...server) } as never)
+  })
+
+  it('an agent made: finished when it appears in the list, with the sheet open or after it closed; nothing drawn over the sheet', async () => {
     await toCreate()
     sheet(true)
     await tick(5_000)
@@ -105,11 +114,7 @@ describe('making an agent', () => {
     expect(calls).toEqual(['at 3', 'at 4'])
     const field = anchor('new-agent')
     field.focus()
-    // As the sheet does it: close, then open the new agent, at once.
-    act(() => {
-      useAgentTemplatesStore.setState({ createOpen: false })
-      requestSessionView('p9', 'thread')
-    })
+    agents('p1', 'p2')
     await tick(200)
     expect(useTourRunner.getState().tour).toBeNull()
     expect(calls).toEqual(['at 3', 'at 4', 'finish'])
@@ -117,19 +122,41 @@ describe('making an agent', () => {
     expect(document.activeElement).toBe(field)
   })
 
-  it('the sheet closed without an agent: partway, at this step; nothing drawn again', async () => {
+  it('slow to show: the sheet closes first, and the list read then brings it', async () => {
+    await toCreate()
+    sheet(true)
+    await tick(500)
+    server = ['p1', 'p9']
+    sheet(false)
+    await tick(300)
+    expect(calls).toEqual(['at 3', 'at 4', 'finish'])
+    expect(drawn()).toBe(0)
+  })
+
+  it('no agent made: the sheet closed leaves it partway at this step, whatever else opens', async () => {
     await toCreate()
     sheet(true)
     await tick(500)
     sheet(false)
-    await tick(200)
+    // Another agent's Thread opening counts for nothing.
+    act(() => requestSessionView('p1', 'thread'))
+    await tick(300)
     expect(useTourRunner.getState().tour).toBeNull()
     expect(drawn()).toBe(0)
     expect(calls.at(-1)).toBe('stop 4')
     expect(windowTour('tour_make_agent')).toMatchObject({ finished: false, step: 4 })
-    // An agent opened later is not one the tour made.
-    act(() => requestSessionView('p1', 'thread'))
-    await tick(200)
+    // An agent made later, with the tour gone, is not the tour's.
+    agents('p1', 'p3')
+    await tick(300)
+    expect(calls).not.toContain('finish')
+  })
+
+  it('an agent that was there before the step counts for nothing', async () => {
+    agents('p1', 'p2')
+    await toCreate()
+    agents('p1', 'p2')
+    sheet(true)
+    await tick(300)
     expect(calls).not.toContain('finish')
   })
 })

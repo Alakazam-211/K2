@@ -29,7 +29,7 @@ vi.mock('./live', () => ({
   pinnedChatView: () => null,
   shown: () => false,
   createAgentSheetOpen: () => false,
-  onAgentMadeInSheet: () => () => undefined,
+  agentList: async () => ({ ids: () => new Set(), onChange: () => () => undefined, refresh: async () => undefined }),
   openPickedAgentInSplit: () => undefined,
   serverSwitcherOpen: () => false,
   spotNow: () => win.spot,

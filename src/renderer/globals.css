@@ -247,6 +247,12 @@ html[data-scheme="dark"] input:is([type="date"], [type="time"], [type="datetime-
 html[data-scheme="light"] input:is([type="date"], [type="time"], [type="datetime-local"], [type="month"], [type="week"]):not([data-zen-root] *) {
   color-scheme: light;
 }
+/* Get started's list: where the system always shows scrollbars, its track was
+   white on a dark nav, because the page doesn't say it is dark. Only the
+   scroller takes the app's scheme; what's in it stays as it is. */
+html[data-scheme="dark"] [data-setup-checklist] [data-scroll-edges-list] { color-scheme: dark; }
+html[data-scheme="light"] [data-setup-checklist] [data-scroll-edges-list] { color-scheme: light; }
+html [data-setup-checklist] [data-scroll-edges-list] > * { color-scheme: normal; }
 html[data-os]:not([data-os="mac"]) select option,
 html[data-os]:not([data-os="mac"]) select optgroup {
   background-color: var(--color-bg-elevated);

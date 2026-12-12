@@ -5,6 +5,9 @@
 // draws nothing while the switch is off or once finished, and once hidden
 // sits as a "Get started" bubble that brings the list back.
 
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
@@ -155,6 +158,18 @@ describe('SetupChecklist', () => {
     for (const row of document.querySelectorAll('[data-setup-row]')) expect(list?.contains(row)).toBe(true)
     // In the flow: the list gives the section its height, up to its cap.
     expect(list?.classList.contains('absolute')).toBe(false)
+  })
+
+  it('guard: its scrollbar follows the app’s scheme, and nothing in the list does', async () => {
+    render(<SetupChecklist />)
+    await waitFor(() => expect(document.querySelector('[data-setup-row]')).not.toBeNull())
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../globals.css'), 'utf8')
+    const list = '[data-setup-checklist] [data-scroll-edges-list]'
+    for (const scheme of ['dark', 'light']) expect(css).toContain(`html[data-scheme="${scheme}"] ${list} { color-scheme: ${scheme}; }`)
+    expect(css).toContain(`html ${list} > * { color-scheme: normal; }`)
+    // The one scroller there, holding every row.
+    expect(document.querySelectorAll(list)).toHaveLength(1)
+    expect(document.querySelectorAll(`${list} > *`)).toHaveLength(1)
   })
 
   it('a skipped row reads through its mark and tag, not by fading', async () => {

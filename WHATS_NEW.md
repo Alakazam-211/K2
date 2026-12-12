@@ -30,6 +30,8 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - If you edit a saved server to use another login or address, K5 no longer keeps the old password with it. You sign in again.
 
 ### Setup
+- **K5 starts right away on a computer that never had K2.** It could say K2 was there, or stay on "Connecting…".
+- **K5 and K2 can run side by side** after Start fresh. K5 keeps all its files in its own folder and leaves K2's alone.
 - **Answer Claude's bypass-permissions question once.** When you make your first agent with Claude, you can accept it there for every session in that agent's workspace. To change your answer, go to Workspace settings → Agent.
 - **Apple's developer tools installer opens in front of K5,** not hidden behind it.
 - **The Agent drawer shows who can manage other agents' permissions.** Only an Owner can change it.
@@ -76,6 +78,7 @@ These are off until you turn them on.
 - **Guided tours (experimental).** Short tours that show you around by doing. Turn them on in Settings → Getting started.
 
 ### Security
+- **On a Mac where K5 is new, the vault's key is kept in your Mac's Keychain.** If K5 already made its key as a file on your Mac, it stays there for now.
 - **Email:** a crafted sender name or address could slip hidden text into the headers of a reply draft, and a very large email sent with an attachment could keep the server busy for a long time. Both are fixed.
 - **Pausing an App now stops all of it:** its keys and its file storage are refused until you resume it.
 - An agent that asks for a secret in another workspace gets the same answer whether or not that secret exists.

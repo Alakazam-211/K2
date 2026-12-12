@@ -1,0 +1,243 @@
+// @vitest-environment jsdom
+//
+// The matched corner: how Glass draws its continuous corners in an engine
+// without corner-shape (WebKit). An ordinary circular corner at a fixed share
+// of the squircle's radius follows the curve to about a hundredth of that
+// radius, so those engines draw plain radii: no mask, no clip, and shadows,
+// borders, blur and focus outlines work as they always do. These pin the
+// share (derived from the curve), where it applies, what stays untouched, and
+// the shared Button's corner, which follows its own line height.
+
+import { readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }))
+
+import * as svg from '../../../scripts/squircle-svg.mjs'
+import * as squircle from './squircle-mode'
+import { ZEN_STYLE_SHIELD } from './zen/zen-style-shield'
+
+const repo = join(__dirname, '..', '..', '..')
+const read = (p: string): string => readFileSync(join(repo, p), 'utf8')
+const readOr = (p: string): string => {
+  try {
+    return read(p)
+  } catch {
+    return ''
+  }
+}
+const strip = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, ' ')
+const norm = (s: string): string => s.trim().replace(/\s+/g, ' ')
+
+const MATCH = (svg as Record<string, unknown>).SQUIRCLE_MATCH as number
+const FILE = 'src/renderer/corners-squircle-match.css'
+const css = strip(readOr(FILE))
+const generated = strip(read('src/renderer/styles.generated.css'))
+
+/** What every rule starts with: Glass, no corner-shape, and the fallback ready. */
+const ROOT = 'html[data-style="glass"][data-squircle="fallback"][data-squircle-ready]'
+const ROOT_BLOCK = `${ROOT}:not([data-zen-root])`
+/** A Garden, the terminal, the code and text editors and the PDF layers. */
+const EXCLUDE = ':not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *)'
+const KEEP_BLOCK = `${ROOT} :is(.xterm, .cm-editor, .textLayer, .annotationLayer):not([data-zen-root], [data-zen-root] *)`
+
+type Rule = { selector: string; body: string }
+const rulesOf = (text: string): Rule[] => Array.from(text.matchAll(/([^{}]+)\{([^{}]*)\}/g), (m) => ({ selector: norm(m[1]), body: norm(m[2]) }))
+/** Split at top-level commas. */
+function selectorsOf(sel: string): string[] {
+  const out: string[] = []
+  let depth = 0
+  let cur = ''
+  for (const ch of sel) {
+    if (ch === '(' || ch === '[') depth++
+    else if (ch === ')' || ch === ']') depth--
+    if (ch === ',' && depth === 0) {
+      out.push(cur.trim())
+      cur = ''
+    } else cur += ch
+  }
+  return [...out, cur.trim()].filter(Boolean)
+}
+const decls = (body: string): Map<string, string> => new Map(body.split(';').map((d) => d.split(/:(.*)/s)).filter((d) => d.length > 1).map(([k, v]) => [k.trim(), v.trim()]))
+const generatedBlock = (selector: string): Map<string, string> => decls(rulesOf(generated).find((r) => r.selector === selector)?.body ?? '')
+const matchRules = rulesOf(css.replace(/@supports[^{]*\{/g, ''))
+
+/** A px value, with nested calc(), var() and min(). */
+function px(expr: string, vars: Map<string, string>, depth = 0): number {
+  if (depth > 20) throw new Error(`var() cycle in ${expr}`)
+  const flat = expr.replace(/var\((--[a-z0-9-]+)\)/g, (_m, n: string) => {
+    const v = vars.get(n)
+    if (v === undefined) throw new Error(`${n} is not defined`)
+    return `(${px(v, vars, depth + 1)})`
+  })
+  const js = flat.replace(/calc\(/g, '(').replace(/\bmin\(/g, 'Math.min(').replace(/\bmax\(/g, 'Math.max(').replace(/(\d)px\b/g, '$1')
+  if (!/^[\d\s.+\-*/(),Mathinx]*$/.test(js)) throw new Error(`cannot evaluate ${expr}`)
+  return Number(new Function(`return (${js})`)())
+}
+const ROLES: Record<string, number> = { box: 24, panel: 24, dialog: 24, menu: 16, field: 22, 'field-multiline': 18, control: 22, selector: 16, cell: 8, bubble: 18, thread: 14 }
+const TODAY: Record<string, number> = { ...ROLES, box: 16, panel: 16, dialog: 16, 'field-multiline': 12 }
+const glass = (over: Record<string, string> = {}): Map<string, string> =>
+  new Map([...generatedBlock('[data-style="glass"]'), ...generatedBlock(ROOT_BLOCK), ...Object.entries(over)])
+
+// ── The share ────────────────────────────────────────────────────────────
+
+/** The largest distance, in corner radii, between the squircle and a circular corner of radius q. */
+function gap(q: number): number {
+  const n = svg.SQUIRCLE_N
+  let worst = 0
+  for (let i = 0; i <= 2000; i++) {
+    // Dense toward the edge, where the curve leaves it slowly.
+    const x = (i / 2000) ** 1.5
+    const y = 1 - (1 - (1 - x) ** n) ** (1 / n)
+    const d = x < q && y < q ? Math.hypot(q - x, q - y) - q : Math.min(x, y)
+    worst = Math.max(worst, Math.abs(d))
+  }
+  return worst
+}
+
+describe('the matched corner', () => {
+  it('guard: the share is 0.723, the circle nearest the curve', () => {
+    expect(MATCH).toBe(0.723)
+    let best = { q: 0, d: 1 }
+    for (let q = 0.68; q <= 0.77; q += 0.0005) {
+      const d = gap(q)
+      if (d < best.d) best = { q, d }
+    }
+    expect(Math.abs(best.q - MATCH)).toBeLessThanOrEqual(0.0015)
+    expect(gap(MATCH) - best.d).toBeLessThan(0.0003)
+    // About a quarter of a pixel on a container, well under it on a menu.
+    expect(gap(MATCH) * 24).toBeLessThan(0.27)
+    expect(gap(MATCH) * 16).toBeLessThan(0.18)
+    // Today's fully round pill or picture is ten times further away.
+    expect(gap(1)).toBeGreaterThan(10 * gap(MATCH))
+  })
+
+  it('guard: it is written once; everything else reads --corner-match', () => {
+    expect(generatedBlock(ROOT_BLOCK).get('--corner-match')).toBe('0.723')
+    expect(css).not.toMatch(/0?\.723|0?\.3615|36\.15/)
+    expect(generated.match(/0\.723/g)).toHaveLength(1)
+    expect(ZEN_STYLE_SHIELD['--corner-match']).toBe('1')
+  })
+})
+
+// ── The roles ────────────────────────────────────────────────────────────
+
+describe('the corner roles', () => {
+  it('guard: each role draws at the share of the radius corner-shape would use', () => {
+    const v = glass()
+    expect(generatedBlock(ROOT_BLOCK).get('--corner-comp')).toBe('var(--corner-comp-squircle)')
+    for (const [role, native] of Object.entries(ROLES)) expect([role, Math.abs(px(`var(--radius-${role})`, v) - native * 0.723) < 1e-6]).toEqual([role, true])
+    expect(px('var(--radius-box)', v)).toBeCloseTo(17.352, 6)
+    expect(px('var(--radius-menu)', v)).toBeCloseTo(11.568, 6)
+  })
+
+  it('guard: they follow the Corners setting, square at 0', () => {
+    for (const base of [0, 4, 28]) {
+      const v = glass({ '--radius-base': `${base}px` })
+      for (const [role, native] of Object.entries(ROLES)) expect([base, role, Math.abs(px(`var(--radius-${role})`, v) - ((native * base) / 16) * 0.723) < 1e-6]).toEqual([base, role, true])
+    }
+  })
+
+  it('guard: the base and the tab radius stay, so no tab moves; the selected tab takes the share itself', () => {
+    const b = generatedBlock(ROOT_BLOCK)
+    expect(b.size).toBeGreaterThan(10)
+    for (const n of ['--radius-base', '--radius-tab', '--radius-pill', '--radius-badge', '--radius-status', '--radius-avatar']) expect([n, b.has(n)]).toEqual([n, false])
+    const tab = matchRules.find((r) => r.selector.includes('[data-tab-id]') && r.selector.includes('[data-selected]'))
+    expect(tab?.body).toMatch(/border-radius: calc\(var\(--k2-wave-r\) \* var\(--corner-match\)\) calc\(var\(--k2-wave-r\) \* var\(--corner-match\)\) 0 0/)
+    // Layout measures from these, so no rule may change them.
+    expect(css).not.toMatch(/--k2-wave-r\s*:|--k2-tab-lead\s*:|--radius-[a-z-]+\s*:/)
+  })
+
+  it('guard: the terminal, the editors and the PDF layers keep the radii they had', () => {
+    const keep = generatedBlock(KEEP_BLOCK)
+    expect(keep.get('--corner-match')).toBe('1')
+    const v = new Map([...glass(), ...keep])
+    for (const [role, px0] of Object.entries(TODAY)) expect([role, px(`var(--radius-${role})`, v)]).toEqual([role, px0])
+  })
+})
+
+// ── Where it applies ─────────────────────────────────────────────────────
+
+describe('where it applies', () => {
+  it('guard: every rule needs Glass, the fallback and ready, and stops at Gardens, terminals, editors and PDF layers', () => {
+    expect(matchRules.length).toBeGreaterThan(8)
+    for (const r of matchRules) {
+      for (const s of selectorsOf(r.selector)) {
+        expect([s, s.startsWith(`${ROOT} `)]).toEqual([s, true])
+        expect([s, s.includes(EXCLUDE)]).toEqual([s, true])
+      }
+    }
+    for (const r of rulesOf(generated).filter((x) => x.selector.includes('data-squircle'))) expect([ROOT_BLOCK, KEEP_BLOCK]).toContain(r.selector)
+    // Imported after the native rules, and only there.
+    expect(read('src/renderer/globals.css')).toContain('@import "./corners-squircle-match.css";')
+  })
+
+  it('guard: plain radii only: no mask, clip, filter, blur, outline, border, shadow or corner-shape', () => {
+    expect(css).not.toBe('')
+    for (const r of matchRules) {
+      for (const p of decls(r.body).keys()) expect([r.selector.slice(0, 120), p, /^(border-radius|--k2-match-h|--k2-menu-row-radius|--k2-body-r)$/.test(p)]).toEqual([r.selector.slice(0, 120), p, true])
+    }
+  })
+
+  it('guard: no source uses the mask images, and the native rules know nothing of the share', () => {
+    const native = strip(read('src/renderer/corners-squircle.css'))
+    expect(native).not.toMatch(/corner-match|data-squircle/)
+    const walk = (dir: string): string[] =>
+      readdirSync(join(repo, dir), { withFileTypes: true }).flatMap((e) =>
+        e.isDirectory() ? (e.name === 'node_modules' ? [] : walk(`${dir}/${e.name}`)) : /\.css$/.test(e.name) ? [`${dir}/${e.name}`] : [],
+      )
+    for (const f of [...walk('src/renderer'), ...walk('styles')]) expect([f, /var\(--sq-/.test(strip(read(f)))]).toEqual([f, false])
+  })
+})
+
+describe('<html data-squircle-ready>', () => {
+  const html = document.documentElement
+  afterEach(() => html.removeAttribute('data-squircle-ready'))
+
+  it('guard: stamped only once the fallback is ready, which it is not yet', () => {
+    expect(squircle.SQUIRCLE_FALLBACK_READY).toBe(false)
+    squircle.stampSquircleMode(false)
+    expect(html.hasAttribute('data-squircle-ready')).toBe(false)
+    ;(squircle.stampSquircleMode as (plain: boolean, ready?: boolean) => void)(false, true)
+    expect(html.hasAttribute('data-squircle-ready')).toBe(true)
+  })
+
+  it('guard: Round is off, so no rule matches, ready or not', () => {
+    ;(squircle.stampSquircleMode as (plain: boolean, ready?: boolean) => void)(true, true)
+    expect(html.getAttribute('data-squircle')).toBe('off')
+  })
+})
+
+// ── Shapes a token can't reach ───────────────────────────────────────────
+
+describe('fully round shapes', () => {
+  const body = (needle: string): string => matchRules.filter((r) => r.selector.includes(needle)).map((r) => r.body).join(' ; ')
+
+  it('guard: pictures and dots are square, so half the share as a percentage', () => {
+    for (const n of ['[data-k2-avatar]', '[data-status-dot]', '[data-page-tab]', '[data-zen-send]']) expect([n, /border-radius: calc\(var\(--corner-match\) \* 50%\)/.test(body(n))]).toEqual([n, true])
+  })
+
+  it('guard: a control of fixed height takes the share of half that height, never more than its role', () => {
+    const formula = 'calc(var(--corner-match) * var(--k2-match-h) / 2)'
+    const using = matchRules.filter((r) => r.body.includes('var(--k2-match-h)'))
+    expect(using.length).toBeGreaterThan(0)
+    for (const r of using) expect([r.selector.slice(0, 80), r.body.includes(formula)]).toEqual([r.selector.slice(0, 80), true])
+    expect(body('.k2-switch')).toContain('var(--k2-sw-h)')
+    expect(body('[data-k2-float')).toContain('var(--k2-float-h)')
+  })
+
+  it('guard: the shared Button follows its own line height and padding, only where lh works', () => {
+    const at = css.indexOf('@supports (height: 1lh)')
+    expect(at).toBeGreaterThan(-1)
+    expect(css.slice(0, at)).not.toMatch(/\d\s*lh\b/)
+    const button = read('src/renderer/components/ui/Button.tsx')
+    expect(button).toMatch(/data-k2-button=\{size\}/)
+    // Tailwind's py-1 and py-1.5, twice, and the 1px border, twice.
+    const pads: Record<string, [string, string]> = { sm: ['py-1', '2'], md: ['py-1.5', '3'] }
+    for (const [size, [py, spacing]] of Object.entries(pads)) {
+      expect([size, new RegExp(`${size}: '[^']*\\b${py.replace('.', '\\.')}'`).test(button)]).toEqual([size, true])
+      expect(body(`[data-k2-button="${size}"]`)).toContain(`--k2-match-h: calc(1lh + var(--spacing) * ${spacing} + 2px)`)
+    }
+  })
+})

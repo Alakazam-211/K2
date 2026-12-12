@@ -81,6 +81,12 @@ class H(BaseHTTPRequestHandler):
                 self._send(400, {"ok": False, "error": {"code": "usage", "hint": "--since takes a UTC time"}})
             elif q.get("with") == "nobody":
                 self._send(200, {"ok": True, "items": [], "more": False})
+            elif q.get("with") == "pane":
+                # The agent pane's hold states (written from 0.47.6).
+                self._send(200, {"ok": True, "more": False, "items": [
+                    {"id": "m_AAAAAAAAB%d" % i, "time": "2026-12-11 17:00:0%dZ" % i, "dir": "out", "state": st,
+                     "peer": "ops", "summary": ""}
+                    for i, st in enumerate(["held_in_pane", "waiting_in_turn", "accepted", "refused", "later_state"])]})
             else:
                 self._send(200, {"ok": True, "items": ROWS, "more": q.get("limit") == "2"})
         elif u.path == "/cli/msg/show":
@@ -221,6 +227,15 @@ run_rc msg show a -x
 assert_eq "a flag: exit 2" "$RC" "2"
 assert_contains "a flag line" "$ERR" "(unknown flag -x)"
 assert_eq "nothing sent for usage lines" "$(count_for /cli/msg/show)" "$before"
+
+echo "== msg log: the agent pane's hold states read as plain words =="
+run_rc msg log --with pane
+assert_eq "pane exit" "$RC" "0"
+assert_eq "pane rows" "$OUT" "m_AAAAAAAAB0  2026-12-11 17:00:00Z  out   held in the agent's pane  ops
+m_AAAAAAAAB1  2026-12-11 17:00:01Z  out   waiting for the agent's turn  ops
+m_AAAAAAAAB2  2026-12-11 17:00:02Z  out   accepted by the agent  ops
+m_AAAAAAAAB3  2026-12-11 17:00:03Z  out   refused by the agent  ops
+m_AAAAAAAAB4  2026-12-11 17:00:04Z  out   later_state    ops"
 
 echo "== a workspace named log is still reachable after -- =="
 run_rc msg --from tester -- log "hello there"

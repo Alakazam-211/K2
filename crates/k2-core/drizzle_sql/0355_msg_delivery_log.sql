@@ -11,7 +11,9 @@
 --     typed_in_busy (written with Enter while the agent was mid-turn: its
 --     own CLI holds it in its queue, out of K2's sight), failed, and for a
 --     message to another server sent_remote, queued_remote,
---     declined_remote.
+--     declined_remote. The agent pane's hold states are named here too
+--     (written from 0.47.6): held_in_pane, waiting_in_turn, accepted,
+--     refused.
 --   * attempts, woke, wake_ms, target_session_id, reason, hint, branch:
 --     the send's answer, as `k2 msg` printed it.
 --   * recipient_busy: the recipient's screen showed it mid-turn when the
@@ -26,7 +28,7 @@ ALTER TABLE msg_deliveries ADD COLUMN summary TEXT;
 --> statement-breakpoint
 ALTER TABLE msg_deliveries ADD COLUMN chatter_doc_id TEXT;
 --> statement-breakpoint
-ALTER TABLE msg_deliveries ADD COLUMN state TEXT CHECK (state IS NULL OR state IN ('pending', 'typed_in', 'typed_in_busy', 'failed', 'sent_remote', 'queued_remote', 'declined_remote'));
+ALTER TABLE msg_deliveries ADD COLUMN state TEXT CHECK (state IS NULL OR state IN ('pending', 'typed_in', 'typed_in_busy', 'failed', 'sent_remote', 'queued_remote', 'declined_remote', 'held_in_pane', 'waiting_in_turn', 'accepted', 'refused'));
 --> statement-breakpoint
 ALTER TABLE msg_deliveries ADD COLUMN attempts INTEGER;
 --> statement-breakpoint

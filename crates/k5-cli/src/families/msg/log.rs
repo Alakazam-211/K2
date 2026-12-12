@@ -197,6 +197,20 @@ fn text_of(v: Option<&Value>) -> (String, usize) {
     }
 }
 
+/// The agent pane's hold states (written from 0.47.6) as plain words, as
+/// the shell's `WORDS`; any other state as it is. The pair is the text and
+/// its width in characters, as [`text_of`] gives it.
+fn state_words((s, n): (String, usize)) -> (String, usize) {
+    let words = match s.as_str() {
+        "held_in_pane" => "held in the agent's pane",
+        "waiting_in_turn" => "waiting for the agent's turn",
+        "accepted" => "accepted by the agent",
+        "refused" => "refused by the agent",
+        _ => return (s, n),
+    };
+    (words.to_string(), words.chars().count())
+}
+
 /// `"%-<width>s" % s`.
 fn pad((s, n): (String, usize), width: usize) -> String {
     format!("{s}{}", " ".repeat(width.saturating_sub(n)))
@@ -249,7 +263,7 @@ fn lines(d: &Value, raw: &[u8], mode: Mode, json: bool, p: &mut Printed) -> Resu
             f("id").0,
             f("time").0,
             pad(f("dir"), 4),
-            pad(f("state"), 13),
+            pad(state_words(f("state")), 13),
             f("peer").0
         );
         let summary = f("summary").0;
@@ -292,6 +306,21 @@ mod tests {
         assert_eq!(parse_show(&["a", "b"]), Err(k("Usage: k2 msg show <m_…> [--json]  (one id only)")));
         assert_eq!(parse_show(&["a", "-x"]), Err(k("Usage: k2 msg show <m_…> [--json]  (unknown flag -x)")));
         assert_eq!(parse_show(&["--workspace"]), Err(k("k2 msg show: --workspace needs a value (k2 msg show --help)")));
+    }
+
+    /// The agent pane's hold states (written from 0.47.6) print as plain
+    /// words, as the shell prints them; an unknown state prints as it is.
+    #[test]
+    fn the_reader_prints_the_agent_panes_hold_states_as_words() {
+        let log = br#"{"items":[{"id":"m_1","time":"t","dir":"out","state":"held_in_pane","peer":"ops"},{"id":"m_2","time":"t","dir":"out","state":"waiting_in_turn","peer":"ops"},{"id":"m_3","time":"t","dir":"in","state":"accepted","peer":"qa"},{"id":"m_4","time":"t","dir":"in","state":"refused","peer":"qa"},{"id":"m_5","time":"t","dir":"in","state":"later","peer":"qa"}]}"#;
+        assert_eq!(
+            reader(log, Mode::Log, false).stdout,
+            "m_1  t  out   held in the agent's pane  ops\n\
+             m_2  t  out   waiting for the agent's turn  ops\n\
+             m_3  t  in    accepted by the agent  qa\n\
+             m_4  t  in    refused by the agent  qa\n\
+             m_5  t  in    later          qa\n"
+        );
     }
 
     #[test]

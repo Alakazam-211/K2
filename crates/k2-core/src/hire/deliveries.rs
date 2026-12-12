@@ -92,6 +92,16 @@ pub enum State {
     QueuedRemote,
     /// To another server: it answered and declined it.
     DeclinedRemote,
+    /// The agent pane holds it until the agent can take it (0.47.6's pane;
+    /// named in 0355 so that release writes it without a migration).
+    HeldInPane,
+    /// The agent pane waits for the agent's turn to end before it hands
+    /// the message over (0.47.6).
+    WaitingInTurn,
+    /// The agent took it (0.47.6's pane answers for it).
+    Accepted,
+    /// The agent refused it (0.47.6's pane answers for it).
+    Refused,
 }
 
 impl State {
@@ -104,6 +114,10 @@ impl State {
             State::SentRemote => "sent_remote",
             State::QueuedRemote => "queued_remote",
             State::DeclinedRemote => "declined_remote",
+            State::HeldInPane => "held_in_pane",
+            State::WaitingInTurn => "waiting_in_turn",
+            State::Accepted => "accepted",
+            State::Refused => "refused",
         }
     }
 
@@ -117,6 +131,10 @@ impl State {
             State::SentRemote => "the other server took it",
             State::QueuedRemote => "waiting in this server's outbox for the other server",
             State::DeclinedRemote => "the other server declined it",
+            State::HeldInPane => "held in the agent's pane",
+            State::WaitingInTurn => "waiting for the agent's turn",
+            State::Accepted => "accepted by the agent",
+            State::Refused => "refused by the agent",
         }
     }
 }
@@ -141,6 +159,10 @@ pub fn parse_state(s: &str) -> Option<State> {
         State::SentRemote,
         State::QueuedRemote,
         State::DeclinedRemote,
+        State::HeldInPane,
+        State::WaitingInTurn,
+        State::Accepted,
+        State::Refused,
     ]
     .into_iter()
     .find(|st| st.as_str() == s)
@@ -643,6 +665,45 @@ mod tests {
             conn.execute("UPDATE msg_deliveries SET state = 'lost' WHERE id = ?1", params![id]).is_err(),
             "state stays a closed set"
         );
+    }
+
+    /// 0355's state list also names the agent pane's hold states (written
+    /// from 0.47.6): each one is stored and read back, parses to its
+    /// [`State`] with its plain words, and a value outside the list is
+    /// still refused.
+    #[test]
+    fn migration_0355_takes_the_agent_panes_hold_states_and_still_refuses_others() {
+        let conn = Connection::open_in_memory().expect("memory db");
+        crate::db::run_migrations(&conn).expect("migrate");
+        let words = [
+            ("held_in_pane", State::HeldInPane, "held in the agent's pane"),
+            ("waiting_in_turn", State::WaitingInTurn, "waiting for the agent's turn"),
+            ("accepted", State::Accepted, "accepted by the agent"),
+            ("refused", State::Refused, "refused by the agent"),
+        ];
+        for (value, state, hint) in words {
+            let id = new_id();
+            record(&conn, &Delivery { id: id.clone(), via: "passport".into(), target: "b".into(), ..Default::default() })
+                .expect("row");
+            conn.execute("UPDATE msg_deliveries SET state = ?1 WHERE id = ?2", params![value, id])
+                .unwrap_or_else(|e| panic!("{value} is in 0355's list: {e}"));
+            let d = get(&conn, &id).expect("row");
+            assert_eq!(state_of(&d), value);
+            assert_eq!(parse_state(value), Some(state));
+            assert_eq!((state.as_str(), state.hint()), (value, hint));
+            // finish() writes it as any other state.
+            finish(&conn, &id, &Outcome { state: Some(state), ..Default::default() }).expect("finish");
+            assert_eq!(get(&conn, &id).expect("row").state.as_deref(), Some(value));
+        }
+        let id = new_id();
+        record(&conn, &Delivery { id: id.clone(), via: "passport".into(), target: "b".into(), ..Default::default() }).expect("row");
+        for bad in ["held", "in_pane", "Accepted", "refused_by_agent", "delivered"] {
+            assert!(
+                conn.execute("UPDATE msg_deliveries SET state = ?1 WHERE id = ?2", params![bad, id]).is_err(),
+                "{bad} is not in 0355's list"
+            );
+            assert_eq!(parse_state(bad), None, "{bad}");
+        }
     }
 
     /// `k2 msg log`'s rows: in, out, a message to itself, the other side

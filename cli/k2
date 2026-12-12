@@ -29887,10 +29887,15 @@ if os.environ.get("ML_MODE") == "show":
         print("")
         print(t)
     sys.exit(0)
+# The agent pane hold states (written from 0.47.6) read as plain words
+# (\x27: an apostrophe inside this single-quoted program).
+WORDS = {"held_in_pane": "held in the agent\x27s pane", "waiting_in_turn": "waiting for the agent\x27s turn",
+         "accepted": "accepted by the agent", "refused": "refused by the agent"}
 items = d.get("items")
 rows = [m for m in (items if isinstance(items, list) else []) if isinstance(m, dict)]
 for m in rows:
-    line = "%s  %s  %-4s  %-13s  %s" % (f(m, "id"), f(m, "time"), f(m, "dir"), f(m, "state"), f(m, "peer"))
+    st = f(m, "state")
+    line = "%s  %s  %-4s  %-13s  %s" % (f(m, "id"), f(m, "time"), f(m, "dir"), WORDS.get(st, st), f(m, "peer"))
     s = f(m, "summary")
     print(line + ("  " + s if s else ""))
 if not rows:

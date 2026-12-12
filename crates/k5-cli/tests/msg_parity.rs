@@ -1169,7 +1169,7 @@ fn msg_who_and_verify_as_the_shell_does() {
     }
 }
 
-const LOG: &str = r#"{"ok":true,"items":[{"id":"m_1","time":"2026-12-11 16:06:13Z","dir":"out","state":"typed_in_busy","peer":"ops","summary":"Need a review é"},{"id":"m_2","time":"2026-12-11 16:05:00Z","dir":"in","state":"failed","peer":"ada::box.example","summary":null},{"id":3,"dir":true},"x"],"more":true}"#;
+const LOG: &str = r#"{"ok":true,"items":[{"id":"m_1","time":"2026-12-11 16:06:13Z","dir":"out","state":"typed_in_busy","peer":"ops","summary":"Need a review é"},{"id":"m_2","time":"2026-12-11 16:05:00Z","dir":"in","state":"failed","peer":"ada::box.example","summary":null},{"id":"m_3","time":"2026-12-11 16:04:00Z","dir":"out","state":"held_in_pane","peer":"ops","summary":"pane"},{"id":"m_4","time":"2026-12-11 16:03:00Z","dir":"out","state":"refused","peer":"ops","summary":""},{"id":3,"dir":true},"x"],"more":true}"#;
 const SHOW: &str = r#"{"ok":true,"id":"m_1","view":[["id","m_1"],["state","typed_in_busy: queued"],["attempts","1"],[1,null],["odd"]],"text":"hello\nsecond line"}"#;
 
 /// `msg log` and `msg show` (0.47.5): the words, the query in the shell's

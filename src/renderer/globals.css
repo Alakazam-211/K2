@@ -675,6 +675,14 @@ html[data-style="terminal"] [contenteditable="true"]:not([data-zen-root] *):not(
 .k2-color-well::-webkit-color-swatch { border: none; border-radius: inherit; }
 .k2-color-well:focus-visible { outline: 2px solid var(--color-text-primary); outline-offset: 2px; }
 
+/* Light Glass: a drawer's unpicked tabs (Files | Workspace, Chats | Agent)
+   take the secondary text. The muted text was 4.45:1 on the tab's hover
+   wash; this is 6:1 or more on the strip and on the wash. The picked tab
+   keeps the primary text on its fill. */
+html[data-style="glass"][data-palette="veil"] [data-drawer-tab]:not([data-selected]):not([data-zen-root] *) {
+  color: var(--color-text-secondary);
+}
+
 /* Thread file links (components/common/file-links.tsx): a path the daemon
    says is in this workspace. Link colour from the Style (inside a Thread
    bubble the shield points --color-accent at a readable colour per side);

@@ -185,6 +185,12 @@ has() { if grep -qF -- "$3" "$2"; then pass "$1"; else fail "$1" "no: $3"; fi; }
 # k2-sign-remote.ps1's own default: a build in another folder waited the hour for nothing.
 grep -qF "k2-sign-remote.ps1'), '-Root', \$SignRoot, '%1')" "$PS" && pass "the sign command is told the build's -SignRoot" || fail "the sign command's -Root" "$(grep -n 'k2-sign-remote.ps1' "$PS")"
 grep -q '^    \[string\]\$Root = ' "$ROOT/scripts/windows/k2-sign-remote.ps1" && pass "k2-sign-remote.ps1 takes -Root" || fail "k2-sign-remote.ps1 has no -Root"
+# The broker's size limit: under the signer's own (max_stdin_mb), and well above the biggest
+# file a build hands over (k2-daemon.exe, 203 MiB in 0.47.5: the old 200 refused it).
+MAXMB="$(sed -n 's/^    max_mb="\${K2_WIN_SIGN_MAX_MB:-\([0-9]*\)}"$/\1/p' "$ROOT/scripts/lib/windows-sign-broker.sh")"
+STDIN_MB="$(sed -n 's/^max_stdin_mb = \([0-9]*\)$/\1/p' "$ROOT/scripts/k2sign/policy")"
+[ "${MAXMB:-0}" -ge 400 ] && [ "${MAXMB:-0}" -le "${STDIN_MB:-0}" ] && pass "the broker takes files up to $MAXMB MB: twice 0.47.5's daemon, within the signer's $STDIN_MB" || fail "the broker's size limit" "max ${MAXMB:-?} MB, signer ${STDIN_MB:-?} MB"
+if grep -rn 'K2_WIN_SIGN_MAX_MB=' "$ROOT/scripts" | grep -v '^[^:]*:[0-9]*:#'; then fail "a release script sets a smaller limit"; else pass "no release script sets its own limit"; fi
 # The box's wait for one signature outlasts the gates' slowest pass so far (43 min).
 WAIT="$(sed -n 's/^    \[int\]\$TimeoutSec = \([0-9]*\)$/\1/p' "$ROOT/scripts/windows/k2-sign-remote.ps1")"
 [ "${WAIT:-0}" -ge 3600 ] && pass "the box waits an hour for a signature ($WAIT s): longer than the release's gates" || fail "the box's wait" "TimeoutSec = ${WAIT:-missing}"

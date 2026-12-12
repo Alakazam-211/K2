@@ -23,7 +23,8 @@
 # Settings (env):
 #   K2_WINDOWS_SSH_HOST     the box (default k2-win-ax41)
 #   K2_WINDOWS_SIGN_ROOT    default D:\k2sign
-#   K2_WIN_SIGN_MAX_MB      largest file accepted, default 200
+#   K2_WIN_SIGN_MAX_MB      largest file accepted, default 600 (0.47.5's k2-daemon.exe is
+#                           203 MiB; the signer itself takes up to its policy's max_stdin_mb)
 #   K2_WIN_SIGN_POLL_SECS   default 2
 #   K2_WIN_SIGN_CMD         tests only (release.sh refuses it): run instead of
 #                           the signer, as: <cmd> <role> <version> <name> < in > out
@@ -111,7 +112,7 @@ _k2wsb_refuse() {
 # Handle one outbox entry. Returns 0 when signed, 1 when refused (stop the loop).
 k2wsb_one() {
     local version="$1" fail_file="$2" work="$3" req="$4" id name role max_mb size
-    max_mb="${K2_WIN_SIGN_MAX_MB:-200}"
+    max_mb="${K2_WIN_SIGN_MAX_MB:-600}"
     # <id>__<name>.req with a plain name. Anything else from the box is refused
     # before its name is used for anything.
     if ! printf '%s\n' "$req" | grep -Eq '^[0-9]{1,24}-[0-9]{1,10}__[A-Za-z0-9._~-]{1,128}\.req$'; then

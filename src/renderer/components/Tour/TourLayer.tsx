@@ -67,6 +67,8 @@ export interface TourFrame {
   ringTarget?: Box
   /** The opened surface's box while it's up. */
   opened: Box | null
+  /** What the callout must leave in view (`TourStep.keepFree`). */
+  free?: Box[]
   shape: CornerShape
 }
 
@@ -155,7 +157,7 @@ function openedBox(selector: string | undefined): Box | null {
 }
 
 /** Everything the layer draws for `target` right now. */
-export function measureFrame(target: HTMLElement, opened: string | undefined): TourFrame {
+export function measureFrame(target: HTMLElement, opened: string | undefined, keepFree?: () => Element[]): TourFrame {
   const box = visibleBox(target)
   const cs = getComputedStyle(target)
   const radiusRaw = cs.borderTopLeftRadius ?? ''
@@ -172,14 +174,20 @@ export function measureFrame(target: HTMLElement, opened: string | undefined): T
       radiusSelector: px(root.getPropertyValue('--radius-selector')),
     },
   })
-  return { viewport: cssViewport(), target: box, opened: openedBox(opened), shape }
+  let free: Box[] = []
+  try {
+    free = (keepFree?.() ?? []).map(cssBox).filter((b) => b.width > 0 && b.height > 0)
+  } catch {
+    free = []
+  }
+  return { viewport: cssViewport(), target: box, opened: openedBox(opened), shape, ...(free.length ? { free } : {}) }
 }
 
 function frameKey(f: TourFrame | null): string {
   if (!f) return ''
   const b = (x: Box | null): string => (x ? `${x.left},${x.top},${x.width},${x.height}` : '-')
   const s = f.shape.kind === 'round' ? `r${f.shape.r}` : `c${f.shape.c}`
-  return `${f.viewport.width}x${f.viewport.height}|${b(f.target)}|${b(f.ringTarget ?? null)}|${b(f.opened)}|${s}`
+  return `${f.viewport.width}x${f.viewport.height}|${b(f.target)}|${b(f.ringTarget ?? null)}|${b(f.opened)}|${s}|${(f.free ?? []).map(b).join(';')}`
 }
 
 function onScreen(b: Box, vp: { width: number; height: number }): boolean {
@@ -286,7 +294,7 @@ function Layer(): React.JSX.Element | null {
     let raf = 0
     let key = ''
     const loop = (): void => {
-      const measured = measureFrame(target, step?.opened ?? also ?? undefined)
+      const measured = measureFrame(target, step?.opened ?? also ?? undefined, step?.keepFree)
       let drawn = measured
       const g = glide.current
       if (g) {
@@ -305,7 +313,7 @@ function Layer(): React.JSX.Element | null {
     }
     loop()
     return () => cancelAnimationFrame(raf)
-  }, [shown, target, step?.opened, also])
+  }, [shown, target, step?.opened, step?.keepFree, also])
 
   // Drawn: a step is shown and measured (the ring and dim are in the DOM).
   const ready = shown && frame !== null
@@ -477,6 +485,7 @@ function Layer(): React.JSX.Element | null {
           keepTyping={sameTarget}
           also={also}
           ring={paths.ring}
+          keepFree={drawn?.free}
           ringPieces={paths.pieces}
           target={target}
           stepKey={stepKey}

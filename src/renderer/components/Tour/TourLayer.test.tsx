@@ -19,7 +19,7 @@ vi.mock('@/lib/zen/zen-view', () => ({ zenShownNow: () => false }))
 vi.mock('@/lib/tours/context', () => ({ readTourContext: async () => CTX }))
 vi.mock('@/lib/daemon-cli', () => ({ daemonCliGet: vi.fn(), daemonCliPost: vi.fn() }))
 
-import TourLayer, { framePaths, revealDelta, type TourFrame } from './TourLayer'
+import TourLayer, { framePaths, measureFrame, revealDelta, type TourFrame } from './TourLayer'
 import { CALLOUT_FOOTER_SPLIT, TourCallout, calloutFooterStacked } from './TourCallout'
 import type { Box } from '@/lib/tours/hole'
 import {
@@ -615,6 +615,31 @@ describe('something else the step needs beside its target', () => {
     thread.focus()
     fireEvent.keyDown(thread, { key: 'Tab' })
     expect(document.activeElement).toBe(screen.getByTestId('tour-stop'))
+  })
+})
+
+describe('what the callout leaves in view', () => {
+  it('a step’s keepFree is measured with the frame, and the callout keeps off it', async () => {
+    const big = anchor('big', { left: 300, top: 100, width: 600, height: 660 })
+    const newest = anchor('newest', { left: 320, top: 190, width: 500, height: 60 })
+    big.appendChild(newest)
+    expect(measureFrame(big, undefined, () => [newest]).free).toEqual([{ left: 320, top: 190, width: 500, height: 60 }])
+    expect(measureFrame(big, undefined).free).toBeUndefined()
+    const real = HTMLElement.prototype.getBoundingClientRect
+    const own = real
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      if (this.getAttribute('data-testid') === 'tour-callout') return { left: 0, top: 0, width: 300, height: 80, right: 300, bottom: 80, x: 0, y: 0, toJSON: () => ({}) } as DOMRect
+      return own.call(this)
+    }
+    try {
+      render(<TourLayer />)
+      await begin({ id: 't', steps: [{ id: 'b', target: 'big', copy: 'Big. More.', advance: { until: () => false }, keepFree: () => [newest] }, { id: 'z', target: 'z', copy: 'Z.', advance: 'next' }] })
+      const el = screen.getByTestId('tour-callout')
+      expect(el.getAttribute('data-tour-side')).toBe('dock')
+      expect(parseFloat(el.style.top)).toBeGreaterThanOrEqual(250)
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = real
+    }
   })
 })
 

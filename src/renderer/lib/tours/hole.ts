@@ -352,11 +352,21 @@ export function placeCallout(
     return null
   }
 
-  // 0. A ring over the room's whole middle: docked at its top, over it.
+  // 0. A ring over the room's whole middle: docked over it, at its top;
+  // else just under something it must leave in view (a short chat's newest
+  // message); else at its bottom. Never over what it must leave in view.
   if (r.top >= BIG_RING.below && r.width >= vw * BIG_RING.width && r.height >= vh * BIG_RING.height) {
     const left = clampTo(r.left + r.width / 2 - w / 2, m, vw - m - w)
-    const top = clampTo(r.top + BIG_RING_DOCK_TOP, m, vh - m - h)
-    return { left, top, side: 'dock' }
+    const tops = [
+      r.top + BIG_RING_DOCK_TOP,
+      ...clear.filter((c) => c.top >= r.top).sort((a, b) => a.top - b.top).map((c) => c.top + c.height + g),
+      rBottom - CALLOUT_DOCK_BOTTOM - h,
+    ]
+    for (const t of tops) {
+      const spot = { left, top: clampTo(t, m, vh - m - h), width: w, height: h }
+      const inRing = spot.top >= r.top && spot.top + h <= rBottom
+      if (inRing && !clear.some((c) => overlaps(spot, c))) return { left, top: spot.top, side: 'dock' }
+    }
   }
 
   // 1. Beside the ring.

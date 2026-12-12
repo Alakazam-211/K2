@@ -141,6 +141,9 @@ export interface TourCalloutProps {
   /** The step rings what the last one did: someone typing in there keeps
    *  the focus, and hears the new words instead. */
   keepTyping?: boolean
+  /** What inside the ring it leaves in view (the newest message, the
+   *  message box). */
+  keepFree?: Box[]
   /** What else the hole takes in (a selector): its keys are its own. */
   also?: string | null
   /** The ring's outer box, in CSS px. */
@@ -165,7 +168,7 @@ export interface TourCalloutProps {
 }
 
 export function TourCallout(props: TourCalloutProps): React.JSX.Element {
-  const { copy, n, of, primary: showPrimary, action = null, keepTyping = false, also = null, ring, ringPieces, target, stepKey, reduced, onNext, onBack, onStop, onTellUs, surfaceUp = false } = props
+  const { copy, n, of, primary: showPrimary, action = null, keepTyping = false, also = null, keepFree, ring, ringPieces, target, stepKey, reduced, onNext, onBack, onStop, onTellUs, surfaceUp = false } = props
   const compactLine = props.compactLine ?? TOUR_UI_COPY.closeToGoOn
   const ref = useRef<HTMLDivElement>(null)
   const id = useId()
@@ -219,6 +222,7 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
   // Place it against the ring, once measured (and again as the ring moves).
   // It's measured at its own width (at most 320) whatever it is held to
   // now, so a narrowed callout doesn't feed its own narrowing back.
+  const freeKey = (keepFree ?? []).map((b) => `${b.left},${b.top},${b.width},${b.height}`).join(';')
   const piecesKey = (ringPieces ?? []).map((b) => `${b.left},${b.top},${b.width},${b.height}`).join(';')
   useLayoutEffect(() => {
     const el = ref.current
@@ -233,7 +237,7 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
     }
     const own = sizeAt(compact ? vp.width - 2 * CALLOUT_MARGIN : Math.min(CALLOUT_MAX_WIDTH, vp.width - 2 * CALLOUT_MARGIN))
     const rings = ringPieces && ringPieces.length > 1 ? ringPieces : ring
-    const keepClear = topBarBox()
+    const keepClear = [...topBarBox(), ...(keepFree ?? [])]
     // A switch between the bar and the full callout places it afresh.
     if (placedMode.current !== compact) {
       placedMode.current = compact
@@ -271,7 +275,7 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
         : placed,
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ring.left, ring.top, ring.width, ring.height, piecesKey, copy, n, of, showPrimary, action?.label, compact])
+  }, [ring.left, ring.top, ring.width, ring.height, piecesKey, freeKey, copy, n, of, showPrimary, action?.label, compact])
 
   // Each step: focus the callout, then its arrival.
   const side = pos?.side ?? 'down'

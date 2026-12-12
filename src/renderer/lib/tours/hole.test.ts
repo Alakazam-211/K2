@@ -118,6 +118,21 @@ describe('a ring over the window’s whole middle', () => {
     expect(p).toEqual({ side: 'dock', left: 492 + 355 - 160, top: 98 + 84 })
   })
 
+  it('never over what it must leave in view: under a short chat’s newest message, else at the bottom, else beside', () => {
+    const ring = { left: 492, top: 98, width: 710, height: 800 }
+    const vp = { width: 1440, height: 900 }
+    const size = { width: 320, height: 90 }
+    const compose = { left: 520, top: 820, width: 650, height: 40 }
+    // A long chat: the newest message just above the box. The top is free.
+    expect(placeCallout(ring, vp, size, { keepClear: [{ left: 520, top: 600, width: 600, height: 200 }, compose] })).toEqual({ side: 'dock', left: 687, top: 182 })
+    // A short chat: the newest message near the top: just under it.
+    expect(placeCallout(ring, vp, size, { keepClear: [{ left: 520, top: 190, width: 600, height: 60 }, compose] })).toEqual({ side: 'dock', left: 687, top: 260 })
+    // Messages all the way down: not over any of them.
+    const full = [{ left: 520, top: 150, width: 600, height: 660 }, compose]
+    const p = placeCallout(ring, vp, size, { keepClear: full })
+    expect(full.some((c) => p.top < c.top + c.height && c.top < p.top + 90 && p.left < c.left + c.width && c.left < p.left + 320)).toBe(false)
+  })
+
   it('not for a tall narrow ring, nor a big dialog that leaves the window’s bottom', () => {
     expect(placeCallout({ left: 492, top: 98, width: 360, height: 800 }, { width: 1440, height: 900 }, { width: 320, height: 90 }).side).not.toBe('dock')
     expect(placeCallout({ left: 270, top: 125, width: 900, height: 650 }, { width: 1440, height: 900 }, { width: 320, height: 90 }).side).not.toBe('dock')

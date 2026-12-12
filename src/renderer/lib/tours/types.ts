@@ -81,6 +81,9 @@ export interface TourStep {
   /** Something beside the target the person needs on this step now, by
    *  selector, or null: it joins the hole, so it can be used too. */
   also?: () => string | null
+  /** What inside the ring the callout must leave in view (the newest
+   *  message, the message box), read on every frame. */
+  keepFree?: () => Element[]
   /** Closes what the step opened, for surfaces the tour can close (a
    *  ContextMenu, the server switcher). Called when the tour moves on. */
   close?: () => void

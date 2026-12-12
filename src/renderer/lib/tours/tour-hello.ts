@@ -31,6 +31,16 @@ const PROBLEM: Record<HelloProblem, (name: string) => string> = { sign_in: C.sig
  *  there it's inside the ring too, so they can answer in it. */
 const TERMINAL = '[data-tour="session-split-terminal"]'
 
+/** In the Thread the tour rings, what its callout leaves in view: the
+ *  newest message and the message box. */
+function threadFree(): Element[] {
+  const thread = document.querySelector('[data-tour="session-split-thread"]')
+  if (!thread) return []
+  const messages = thread.querySelectorAll('[data-zen-message]')
+  const box = thread.querySelector('[data-zen-compose]')
+  return [messages[messages.length - 1], box].filter((x): x is Element => x !== null && x !== undefined)
+}
+
 type AgentFile = typeof import('./hello-agent')
 
 export function tourHello(): Tour {
@@ -78,6 +88,7 @@ export function tourHello(): Tour {
       num: 1,
       target: 'session-split-thread',
       copy: C.write,
+      keepFree: threadFree,
       advance: { until: () => s.at === 'wait' },
       enter: () => {
         onRow = false
@@ -101,6 +112,7 @@ export function tourHello(): Tour {
         return helloLate(s, Date.now()) ? C.late(name()) : C.working(name())
       },
       advance: 'next',
+      keepFree: threadFree,
       primary: () => s.answered || (s.at === 'wait' && !s.waiting && helloLate(s, Date.now())),
       also: () => (sendsToTerminal() ? TERMINAL : null),
       action: () => (s.problem === 'sign_in' && !s.answered ? { label: C.signIn, run: () => a?.openAiToolStep(agent) } : null),

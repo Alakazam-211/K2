@@ -342,6 +342,23 @@ describe('continuous corners only where the engine draws them', () => {
     expect(i).toBeGreaterThan(last('box'))
   })
 
+  it('guard: a mark with no text is a true circle, and only that: a badge with a number, a button and a swatch follow', () => {
+    const i = shapeRules.findIndex((r) => /corner-shape:\s*round\b/.test(r.body))
+    expect(i).toBeGreaterThanOrEqual(0)
+    expect(shapeRules.filter((r) => /corner-shape:\s*round\b/.test(r.body))).toHaveLength(1)
+    // Last, so it has the final word over the controls' and the avatars' rules.
+    expect(i).toBe(shapeRules.length - 1)
+    const dots = shapeRules[i].selector
+    // Empty, and not a button: what the matched corners call a dot.
+    expect(dots).toContain(':where(:empty:not(button))')
+    const avatar = shapeRules.find((r) => r.selector.includes('[data-k2-avatar]'))!.selector
+    const named = Array.from(avatar.matchAll(/\[data-[a-z-]*dot\]|\[(?:class|style)\*="radius-(?:badge|status)"\]/g), (m) => m[0])
+    expect(named.length).toBeGreaterThan(12)
+    for (const n of named) expect([n, dots.includes(n)]).toEqual([n, true])
+    // People, agents and controls are never in it.
+    expect(dots).not.toMatch(/avatar|picture|presence|k2-switch|k2-segment|k2-checkbox|k2-radio|data-page-tab/)
+  })
+
   it('guard: menus and small popovers take --radius-menu, and their rows stay concentric', () => {
     const menu = blockRules.find((r) => r.selector.includes('[data-k2-menu]') && /border-radius:\s*var\(--radius-menu\)/.test(r.body))
     expect(menu).toBeDefined()

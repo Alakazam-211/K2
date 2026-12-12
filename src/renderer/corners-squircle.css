@@ -125,6 +125,21 @@
     corner-shape: var(--corner-shape-avatar);
   }
 
+  /* ── Dots ──────────────────────────────────────────────────────────── */
+  /* A mark with no text (a status, unread, presence or needs-you dot, a small
+     spinner) is a true circle: at 6 to 12px a continuous corner reads as a
+     little square. By the same rule as the matched corners: it is an empty
+     element. An empty button (a colour swatch) is a control, and a badge with a
+     number or letters in it follows Corner shape. */
+  html[data-style="glass"] :where(
+      [data-status-dot], [data-status-pill-dot], [data-recording-dot], [data-app-dot], [data-health-dot],
+      [data-org-dot], [data-group-dot], [data-lv-dot], [data-garden-editor-dot], [data-zen-status-dot],
+      [class*="radius-badge"], [class*="radius-status"], [style*="radius-badge"], [style*="radius-status"], .lv-av,
+      :is([class*="radius-pill"], [class*="rounded-full"]):is([class~="w-1.5"][class~="h-1.5"], [class~="w-2"][class~="h-2"], [class~="w-2.5"][class~="h-2.5"], [class~="w-3"][class~="h-3"])
+    ):where(:empty:not(button)):where(:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *)) {
+    corner-shape: round;
+  }
+
   /* ── Menus and small popovers ──────────────────────────────────────── */
   /* The container radius looks bubbly on a small menu, so menus, flyouts and
      popovers take --radius-menu. One that sets a radius of its own (other

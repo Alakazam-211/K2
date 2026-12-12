@@ -60122,8 +60122,9 @@ session is asleep, msg resumes/spawns it, waits until READY, then
 delivers (the legacy wake-on-message behavior). Pass `--no-wake` for a
 blind live-only send (returns `dormant_no_wake` instead of waking). A
 workspace with no configured agent returns `no_agent_mode` and is never
-spawned. Returns success only when the live message has landed in the
-agent's session.
+spawned. Returns success when the message and Enter were typed into the
+agent's session; whether the agent read it is its CLI's (see
+`recipient_busy` below).
 
 ARGUMENTS
   <workspace>    Local workspace name (preferred — see `k2 connections
@@ -60184,6 +60185,10 @@ RESPONSE (JSON)
     "target_session_id": "<uuid>",
     "attempts": 1
   }
+
+  `"recipient_busy": true` means the agent was mid-turn: its CLI queued
+  the message and K2 can't see whether it read it. Check later with
+  `k2 msg show <deliveryId>`, or ask.
 
   Failures include `reason` + `hint` fields:
     workspace_not_found  — token didn't match a registered workspace

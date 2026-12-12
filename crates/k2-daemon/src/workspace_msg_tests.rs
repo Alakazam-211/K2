@@ -2401,3 +2401,19 @@ fn a_busy_recipient_that_drops_typed_input_still_reports_delivered() {
     );
     live.0.kill();
 }
+
+/// msg-busy-drop: a send typed into a busy session says so on the wire
+/// (`recipient_busy: true`); an idle or unread one keeps the canonical
+/// shape.
+#[test]
+fn a_busy_send_says_so_in_its_answer() {
+    let mut r = MsgResponse::ok("sid".into(), "active_terminal_id");
+    r.recipient_busy = Some(true);
+    let v = serde_json::to_value(&r).unwrap();
+    assert_eq!((v["success"].as_bool(), v["recipient_busy"].as_bool()), (Some(true), Some(true)), "{v}");
+    for quiet in [Some(false), None] {
+        r.recipient_busy = quiet;
+        let v = serde_json::to_value(&r).unwrap();
+        assert!(v.get("recipient_busy").is_none(), "{quiet:?}: {v}");
+    }
+}

@@ -249,11 +249,16 @@ pub struct MsgResponse {
     #[serde(rename = "movedFrom", default, skip_serializing_if = "Option::is_none")]
     pub moved_from: Option<String>,
 
-    /// Internal (0355, `k2 msg log`): whether the recipient's screen showed
-    /// it mid-turn when the text was written (`None`: not looked at, as on
-    /// a path that doesn't read the screen). Not part of the canonical
-    /// JSON; the delivery record keeps it.
-    #[serde(skip)]
+    /// Whether the recipient's screen showed it mid-turn when the text was
+    /// written (`None`: not looked at, as on a path that doesn't read the
+    /// screen). The delivery record keeps it (0355, `k2 msg log`).
+    ///
+    /// msg-busy-drop: on the wire only when true, as `recipient_busy:
+    /// true`, so a sender told `success: true` also learns the message
+    /// went into a busy session: the agent's CLI queued it, and K2 can't
+    /// see whether the agent read it (`k2 msg show <deliveryId>`). Kept
+    /// out otherwise, so every other answer keeps its canonical shape.
+    #[serde(default, skip_serializing_if = "is_not_true")]
     pub recipient_busy: Option<bool>,
 
     /// Internal (0355): the Chatter doc this send wrote (its text).
@@ -264,6 +269,11 @@ pub struct MsgResponse {
 /// serde `skip_serializing_if` helper — keep `woke: false` out of the wire.
 fn is_false(b: &bool) -> bool {
     !*b
+}
+
+/// serde `skip_serializing_if` helper — `recipient_busy` only when true.
+fn is_not_true(b: &Option<bool>) -> bool {
+    *b != Some(true)
 }
 
 impl MsgResponse {

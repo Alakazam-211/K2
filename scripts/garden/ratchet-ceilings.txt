@@ -23,27 +23,29 @@
 # app_settings.rs 4012 (new row), K2's ruling extended: the Antigravity usage lane's two server settings (79aa53d3aa, 6cba47201e); split in 0.47.1.
 # skill_regen.rs +14 (4192 to 4206) and update_routes.rs +3 (4111 to 4114), K2's ruling extended: the brand-k5 test fixes in their inline test modules (fx-dlib-0470, test-only); split in 0.47.1.
 # update_routes.rs +189 (4114 to 4303) and daemon_main.rs +34 (4017 to 4051), K2's ruling 12-09: 0.47.3's K5 Linux daemon fixes (the updater's brand check at apply/rollback, wrong_brand job failure, server-hold reason line; linux-k5-daemon-0473) for the fix-only release; the update_routes split (Gardener, queued) takes it back in 0.47.4.
-16916 crates/k2-daemon/src/routes/dispatcher.rs
-6253 src/renderer/stores/tabs.ts
+17097 crates/k2-daemon/src/routes/dispatcher.rs
+6277 src/renderer/stores/tabs.ts
 6617 crates/k2-core/src/skin.rs
 4778 crates/k2-daemon/src/mail/jmap.rs
 5727 src/renderer/kessel-term/TerminalPane.tsx
 5703 crates/k2-daemon/src/overlay_routes.rs
-5178 src/renderer/components/Settings/sections/ProjectsSection.tsx
+5182 src/renderer/components/Settings/sections/ProjectsSection.tsx
 4593 crates/k2-daemon/src/sql/ops.rs
 4901 crates/k2-daemon/src/project_group_routes.rs
-4896 crates/k2-daemon/src/compute_routes.rs
+4951 crates/k2-daemon/src/compute_routes.rs
 4358 crates/k2-daemon/src/skin_routes.rs
-5253 crates/k2-vault/src/vault.rs
+5326 crates/k2-vault/src/vault.rs
 4490 crates/k2-daemon/src/sql/mod.rs
 4404 crates/k2-daemon/src/feedback_routes.rs
 4275 crates/k2-root-proto/src/sew.rs
 4219 crates/k2-core/src/chat_history.rs
 4164 crates/k2-daemon/src/mail/supervisor.rs
-4206 crates/k2-core/src/workspace/skill_regen.rs
-4088 crates/k2-daemon/src/routes/http.rs
-4051 crates/k2-daemon/src/daemon_main.rs
-4012 crates/k2-core/src/app_settings.rs
+4212 crates/k2-core/src/workspace/skill_regen.rs
+4126 crates/k2-daemon/src/routes/http.rs
+4124 crates/k2-daemon/src/permission/walls.rs
+4059 crates/k2-daemon/src/daemon_main.rs
+4042 crates/k2-daemon/src/compute_ws.rs
+4021 crates/k2-core/src/app_settings.rs
 # The k5 transport core, split after 0.46.17: under the limit, kept shrink-only.
 3520 crates/k5-cli/src/transport/client.rs keep
 # The file editors (build-editors.md): under the limit, but every editors
@@ -57,5 +59,16 @@
 # Held: a lane is still adding to these. Both rules skip them.
 # When the lane lands: scripts/garden/ratchet.sh --release <path>
 # sql/ops.rs +4 and sql/mod.rs +7, K2's ruling (0.47.4): the App DB principal fix's role checks (efb84daf14) must sit beside the principal helpers they guard; split sql/ with the next sql work.
+# dispatcher.rs 16916->17097 (+181), 0.47.5 roster integration (queue-0.47.5-roster): allow-56, owner notices, hire groups, agent sudo, W-B3's connection scope, fed outbox, fed peer revoke, phone sign-in, MFA M1, the shell tab sweep; split after 0.47.5.
+# tabs.ts 6253->6277 (+24), 0.47.5 roster integration (queue-0.47.5-roster): terminal spawn's run-once tabs and live docs' doc open; split after 0.47.5.
+# ProjectsSection.tsx 5178->5182 (+4), 0.47.5 roster integration (queue-0.47.5-roster): agent sudo's No root row; split after 0.47.5.
+# compute_routes.rs 4896->4951 (+55), 0.47.5 roster integration (queue-0.47.5-roster): allow-56's compute reads and compute join links' routes; split after 0.47.5.
+# vault.rs 5253->5326 (+73), 0.47.5 roster integration (queue-0.47.5-roster): vault same-answer and agent sudo's server_login kind; split after 0.47.5.
+# skill_regen.rs 4206->4212 (+6), 0.47.5 roster integration (queue-0.47.5-roster): agent sudo's teaching line (k2-cli skill v71); split after 0.47.5.
+# http.rs 4088->4126 (+38), 0.47.5 roster integration (queue-0.47.5-roster): phone sign-in (sessionEndReason, loginAsDevice); split after 0.47.5.
+# daemon_main.rs 4051->4059 (+8), 0.47.5 roster integration (queue-0.47.5-roster): agent sudo and owner notices' boot lines; split after 0.47.5.
+# app_settings.rs 4012->4021 (+9), 0.47.5 roster integration (queue-0.47.5-roster): MFA M1's connectMfa switch; split after 0.47.5.
+# compute_ws.rs new row at 4042, 0.47.5 roster integration (queue-0.47.5-roster): compute join links (new row); split after 0.47.5.
+# walls.rs new row at 4124, 0.47.5 roster integration (queue-0.47.5-roster): the roster's cards: generic card, owner cards, home groups, live docs, sudo, fed outbox, peer revoke, join links (new row); split after 0.47.5.
 held crates/k2-core/src/db/schema.rs migrations in flight
 held crates/k2-core/src/db/mod.rs migrations in flight until migrations come from build.rs

@@ -209,3 +209,44 @@ html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] .mpc-edi
     --k2-match-h: max(calc(1lh + var(--spacing) * 3 + 2px), calc(var(--spacing) * 8));
   }
 }
+
+/* ── One-line fields, tags and segmented controls ──────────────────────── */
+/* As the Button: one line of text, the padding and the 1px border; without lh
+   they keep their round ends. ui/Input is py-1; the fields still written by
+   hand get Glass's field radius (styles/glass/overrides.css) and carry one of
+   these padding classes. A field with another height or padding stays round. */
+@supports (height: 1lh) {
+  html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] input:not([type="checkbox"], [type="radio"], [type="range"], [data-k2-search]):is([class~="rounded-[var(--radius-field)]"], :not([data-k2-thread-zen] *))[class~="border"][class~="py-0"]:not([class*=" h-"]):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc(1lh + 2px); }
+  html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] input:not([type="checkbox"], [type="radio"], [type="range"], [data-k2-search]):is([class~="rounded-[var(--radius-field)]"], :not([data-k2-thread-zen] *))[class~="border"][class~="py-0.5"]:not([class*=" h-"]):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc(1lh + var(--spacing) + 2px); }
+  html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] input:not([type="checkbox"], [type="radio"], [type="range"], [data-k2-search]):is([class~="rounded-[var(--radius-field)]"], :not([data-k2-thread-zen] *))[class~="border"][class~="py-1"]:not([class*=" h-"]):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc(1lh + var(--spacing) * 2 + 2px); }
+  html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] input:not([type="checkbox"], [type="radio"], [type="range"], [data-k2-search]):is([class~="rounded-[var(--radius-field)]"], :not([data-k2-thread-zen] *))[class~="border"][class~="py-1.5"]:not([class*=" h-"]):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc(1lh + var(--spacing) * 3 + 2px); }
+  html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] input:not([type="checkbox"], [type="radio"], [type="range"], [data-k2-search]):is([class~="rounded-[var(--radius-field)]"], :not([data-k2-thread-zen] *))[class~="border"][class~="py-2"]:not([class*=" h-"]):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc(1lh + var(--spacing) * 4 + 2px); }
+  html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] input:not([type="checkbox"], [type="radio"], [type="range"], [data-k2-search]):is([class~="rounded-[var(--radius-field)]"], :not([data-k2-thread-zen] *))[class~="border"]:is([class~="py-0"], [class~="py-0.5"], [class~="py-1"], [class~="py-1.5"], [class~="py-2"]):not([class*=" h-"]):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) {
+    border-radius: min(var(--radius-field), calc(var(--corner-match) * var(--k2-match-h) / 2));
+  }
+  /* A segmented control: the segment's line and its 2px above and below; the
+     track adds its 3px of padding and 1px edge. The track has no text of its
+     own, so it takes its segments' size: that is what makes 1lh their line.
+     WebKit may reuse the first track's corner for one that inherits another
+     line height: under a fifth of a pixel at the curve. */
+  html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] .k2-segmented:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) {
+    font-size: var(--type-sm);
+    --k2-match-h: calc(1lh + 12px);
+    border-radius: calc(var(--corner-match) * var(--k2-match-h) / 2);
+  }
+  /* The text editor sets its Write | Read segments larger. */
+  html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] .ed-tab .ed-modes.k2-segmented:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { font-size: 12.5px; }
+  html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is(.k2-segment, .k2-segment-thumb):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) {
+    --k2-match-h: calc(1lh + 4px);
+    border-radius: calc(var(--corner-match) * var(--k2-match-h) / 2);
+  }
+  /* A tag: 1px of padding and a 1px edge, above and below. */
+  html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] .k2-tag:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) {
+    --k2-match-h: calc(1lh + 4px);
+    border-radius: calc(var(--corner-match) * var(--k2-match-h) / 2);
+  }
+}
+/* A hand-written field with a height class. */
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] input:not([type="checkbox"], [type="radio"], [type="range"], [data-k2-search]):is([class~="rounded-[var(--radius-field)]"], :not([data-k2-thread-zen] *))[class~="border"]:is([class~="h-6"], [class~="h-7"]):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) {
+  border-radius: min(var(--radius-field), calc(var(--corner-match) * var(--k2-match-h) / 2));
+}

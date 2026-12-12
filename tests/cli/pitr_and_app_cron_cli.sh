@@ -109,14 +109,19 @@ run() {
 }
 last_body() { tail -1 "$FAKE_DIR/requests.log" | cut -d' ' -f4-; }
 
-# Help and study name the verbs.
+# Help and study name the verbs. Each page is read whole before it is
+# searched: grep -q leaves at its match, and under pipefail the shell CLI's
+# next write to that closed pipe (exit 141) would count as a failure.
 help="$("$CLI" db --help)"
 for v in 'cluster basebackup <name>' 'cluster backups <name>' 'cluster restore <name> --to <time> --as <new>' 'cluster restore-drill <name>' 'cluster drop-drill <name>'; do
-    echo "$help" | grep -qF "$v" || fail "k2 db --help must list $v"
+    grep -qF "$v" <<<"$help" || fail "k2 db --help must list $v"
 done
-"$CLI" app cron --help | grep -q 'Authorization: Bearer \$CRON_SECRET' || fail "k2 app cron --help names the header"
-"$CLI" study app-cron | grep -q 'skipped_overlap' || fail "k2 study app-cron explains overlap"
-"$CLI" study | grep -q 'app-cron' || fail "k2 study lists app-cron"
+page="$("$CLI" app cron --help)"
+grep -q 'Authorization: Bearer \$CRON_SECRET' <<<"$page" || fail "k2 app cron --help names the header"
+page="$("$CLI" study app-cron)"
+grep -q 'skipped_overlap' <<<"$page" || fail "k2 study app-cron explains overlap"
+page="$("$CLI" study)"
+grep -q 'app-cron' <<<"$page" || fail "k2 study lists app-cron"
 
 # Usage errors before any request.
 : >"$FAKE_DIR/requests.log"

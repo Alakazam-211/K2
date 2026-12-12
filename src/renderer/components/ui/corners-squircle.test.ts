@@ -7,6 +7,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { getStyle } from '../../styles.generated'
 import { ZEN_STYLE_SHIELD } from '../../lib/zen/zen-style-shield'
 
 const repo = join(__dirname, '..', '..', '..', '..')
@@ -14,7 +15,9 @@ const read = (p: string): string => readFileSync(join(repo, p), 'utf8')
 const strip = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, ' ')
 const norm = (s: string): string => s.trim().replace(/\s+/g, ' ').replace(/\( /g, '(').replace(/ \)/g, ')')
 
-const SUPPORTS = '@supports (corner-shape: superellipse(2))'
+// The gate: the engine has corner-shape, and it isn't Apple's (held, see below).
+const GATE = '(corner-shape: superellipse(2)) and (not ((font: -apple-system-body) or (-webkit-initial-letter: 1)))'
+const SUPPORTS = `@supports ${GATE}`
 const SQUIRCLE_FILE = 'src/renderer/corners-squircle.css'
 const readOr = (p: string): string => {
   try {
@@ -61,6 +64,52 @@ function topLevel(sel: string, seps: RegExp): string[] {
   out.push(cur)
   return out.map((s) => s.trim()).filter(Boolean)
 }
+/** Evaluate an @supports condition for an engine that has only these declarations. */
+function evalSupports(condition: string, has: string[]): boolean {
+  let i = 0
+  const ws = (): void => {
+    while (condition[i] === ' ') i++
+  }
+  const word = (w: string): boolean => {
+    ws()
+    if (!condition.startsWith(w, i) || /[\w-]/.test(condition[i + w.length] ?? '')) return false
+    i += w.length
+    return true
+  }
+  const group = (): boolean => {
+    ws()
+    if (condition[i] !== '(') throw new Error(`expected ( at ${i} in ${condition}`)
+    let end = i
+    for (let depth = 0; end < condition.length; end++) {
+      if (condition[end] === '(') depth++
+      else if (condition[end] === ')' && --depth === 0) break
+    }
+    const inner = condition.slice(i + 1, end).trim()
+    if (inner.startsWith('(') || inner.startsWith('not ')) {
+      i++
+      const v = expr()
+      ws()
+      i++
+      return v
+    }
+    i = end + 1
+    return has.includes(inner)
+  }
+  const expr = (): boolean => {
+    if (word('not')) return !group()
+    let v = group()
+    for (;;) {
+      if (word('and')) v = group() && v
+      else if (word('or')) v = group() || v
+      else return v
+    }
+  }
+  const v = expr()
+  ws()
+  if (i !== condition.length) throw new Error(`unread: ${condition.slice(i)}`)
+  return v
+}
+
 const selectorsOf = (sel: string): string[] => topLevel(sel, /,/)
 
 /** Drop every :not(...) group (balanced), so what's left is what a rule targets. */
@@ -124,7 +173,7 @@ function renderCssSources(): { path: string; text: string }[] {
 }
 
 describe('continuous corners only where the engine draws them', () => {
-  it('guard: every corner-shape and every radius change sits inside @supports (corner-shape: superellipse(2))', () => {
+  it('guard: every corner-shape and every radius change sits inside the one @supports gate', () => {
     expect(squircleCss.split(SUPPORTS).length - 1).toBe(1)
     // Nothing outside the block: an engine without corner-shape gets nothing.
     expect(outside.trim()).toBe('')
@@ -152,10 +201,30 @@ describe('continuous corners only where the engine draws them', () => {
     // pass a keyword gate, take the larger radii and drop the token's shape.
     const fn = /^([a-z-]+)\(/.exec(String(glass.corner['shape-box'].$value))?.[1]
     expect(fn).toBe('superellipse')
-    const gates = Array.from(squircleCss.matchAll(/@supports\s*\(([^{]*)\)\s*\{/g), (m) => m[1])
-    expect(gates).toEqual(['corner-shape: superellipse(2)'])
+    const gates = Array.from(squircleCss.matchAll(/@supports\s*([^{]*?)\s*\{/g), (m) => m[1])
+    expect(gates).toEqual([GATE])
     expect(gates[0]).toContain(`${fn}(`)
     expect(squircleCss).not.toMatch(/@supports\s*\(\s*corner-shape\s*:\s*squircle\s*\)/)
+  })
+
+  // Apple's engine gets corner-shape from macOS and iOS 27.3. Until these
+  // corners have been looked at there, it draws the round ones, frost clips
+  // and container size included, and Settings offers no Corner shape.
+  it("guard: Apple's engine is held on round corners even when it has corner-shape", () => {
+    const requires = getStyle('glass')!.choices.find((c) => c.id === 'corner-shape')!.requires!
+    for (const condition of [GATE, requires]) {
+      const on = (has: string[]): boolean => evalSupports(condition, has)
+      const shape = 'corner-shape: superellipse(2)'
+      expect(on([shape])).toBe(true) // Chromium
+      expect(on([])).toBe(false) // Chromium before corner-shape
+      expect(on(['font: -apple-system-body', '-webkit-initial-letter: 1'])).toBe(false) // Apple before 27.3
+      expect(on([shape, 'font: -apple-system-body', '-webkit-initial-letter: 1'])).toBe(false) // Apple from 27.3
+      // Either sign of the engine is enough.
+      expect(on([shape, 'font: -apple-system-body'])).toBe(false)
+      expect(on([shape, '-webkit-initial-letter: 1'])).toBe(false)
+    }
+    // The stylesheet and the Settings row can't disagree.
+    expect(requires).toBe(GATE)
   })
 
   it('guard: Terminal and Garden subtrees never get corner-shape', () => {

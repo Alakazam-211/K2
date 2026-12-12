@@ -476,7 +476,7 @@ describe('search', () => {
     expect(document.querySelector('[data-settings-id="styles.corners"]')).not.toBeNull()
     expect(document.querySelector('[data-settings-id="styles.reduce-glass"]')).not.toBeNull()
     cleanup()
-    vi.stubGlobal('CSS', { supports: (cond: string) => cond === 'corner-shape: superellipse(2)' })
+    vi.stubGlobal('CSS', { supports: (cond: string) => cond.includes('corner-shape: superellipse(2)') })
     try {
       render(<StylesSection />)
       expect(document.querySelector('[data-settings-id="styles.corner-shape"]')).not.toBeNull()

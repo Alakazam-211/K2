@@ -42,7 +42,7 @@ const inlineCornerTokens = (): Record<string, string> => {
   return out
 }
 
-/** The engine's answer for `corner-shape: superellipse(2)`. */
+/** The engine's answer for the choice's whole condition. */
 const supportsCornerShape = (yes: boolean): void => {
   vi.stubGlobal('CSS', { supports: (cond: string, value?: string) => (value === undefined ? yes && /corner-shape/.test(cond) : false) })
 }
@@ -66,7 +66,8 @@ describe('the Corner shape choice: manifest', () => {
     expect(choice).toBeDefined()
     expect(choice!.label).toBe('Corner shape')
     expect(choice!.default).toBe('squircle')
-    expect(choice!.requires).toBe('corner-shape: superellipse(2)')
+    // The stylesheet's own gate: corners-squircle.test.ts pins the two together.
+    expect(choice!.requires).toContain('(corner-shape: superellipse(2))')
     expect(choice!.options.map((o) => [o.id, o.label])).toEqual([
       ['round', 'Round'],
       ['squircle', 'Squircle'],

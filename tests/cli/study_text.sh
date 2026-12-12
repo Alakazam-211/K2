@@ -409,16 +409,21 @@ PY
     else
         bad "the stub's on and off read the same to bash"
     fi
-    # No passport: nothing is asked, and the pages are the binary's.
+    # No passport: nothing is asked, and the pages are the binary's: the
+    # list bash prints there, which is the catalog and the bridge line.
     n0="$(requests)"
+    RUN_ENV=("K2_HOOK_SOCK=$SANDBOX/cards-on.sock")
+    run "$CLI_BASH_SOURCE" "$SANDBOX/out/bash" study list
     RUN_ENV=("K2_HOOK_SOCK=$SANDBOX/cards-on.sock" "$BROKEN")
     run "$NEW" "$SANDBOX/out/bin" study list
     RUN_ENV=()
-    if [ "$(requests)" = "$n0" ] && cmp -s "$SANDBOX/out/bin" <(cli_page "$TEXT/_catalog.txt"); then
-        ok "no passport: the binary's own list, nothing asked"
+    if [ "$(requests)" = "$n0" ]; then
+        ok "no passport: k2 study list asks nothing, on both"
     else
-        bad "no passport: k2 study list asked the stub or was not the plain list"
+        bad "no passport: k2 study list asked the stub"
     fi
+    same "no passport: bash's list is the catalog and the bridge line" "$SANDBOX/out/bash" "$SANDBOX/out/catalog.want"
+    same "no passport: the binary's own list is bash's" "$SANDBOX/out/bin" "$SANDBOX/out/bash"
 fi
 
 echo ""

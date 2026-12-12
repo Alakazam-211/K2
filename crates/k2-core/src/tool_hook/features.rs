@@ -19,7 +19,14 @@
 //! | [`CHANNEL_MEMBER_ADD_REMOVE`], [`CHANNEL_MEMBERS_CAN_LEAVE`], [`HTTP_TYPING`], [`READ_STATE_UNREAD_COUNT`], [`MEMBER_CHANNELS_LEVEL_ONLY`], [`AGENTS_DM_WITH_BOX_PEOPLE`], [`CALL_CANCEL`] | Sew 0.10.0 (people and channels on Home, HOME1; DM call cancel): read together as [`HomeChatFeatures`] (`tool_hook::sew_home_chat_features()`). Before 0.10.0 each Home path takes its fallback |
 //! | [`FEED_HEAD`], [`PERSON_CHANNEL_NOTIFY`], [`FEED_ALL_MESSAGES`] | Home chat pushes: read together as [`HomePushFeatures`] (`tool_hook::sew_home_push_features()`). Sew 0.10.6 has the first two; 0.11.0 adds the third |
 //!
-//! The pin, Sew 0.11.7, reports exactly 0.11.5's fifty-three flags
+//! The pin, Sew 0.11.9, reports fifty-four flags ([`SEW_0_11_9_REPORTED`]):
+//! its published x86_64 release binary's `sew version --json` (binary sha256
+//! e795ed56…a53e, git ab529725, run on a compute node) lists 0.11.7's
+//! fifty-three plus `sender_link_previews` (a sender's own link preview on a
+//! message; K2 gates on it nowhere). Its schema is max 1100801, min 30001,
+//! 84 migrations: one more than 0.11.7, 1100801 (0.11.8, never pinned,
+//! brought it and the flag).
+//! Sew 0.11.7 reports exactly 0.11.5's fifty-three flags
 //! ([`SEW_0_11_5_REPORTED`]): its published x86_64 release binary's `sew
 //! version --json` (binary sha256 4775b595…e2b8, git c7fcecb9, run on a
 //! compute node) lists the same set, and the same schema (max 1100101, min
@@ -265,7 +272,7 @@ pub const SEW_0_11_3_REPORTED: [&str; 51] = [
     "voice_started_feed", "voice_video_cap",
 ];
 
-/// The pin's flags (Sew 0.11.7, whose release binary reports the same
+/// Sew 0.11.5's flags (and 0.11.7's, whose release binary reports the same
 /// fifty-three): Sew 0.11.5's exactly as its published x86_64 release
 /// binary reports them (`sew version --json`, binary sha256 d147b708…a61d,
 /// git 52f53768, run on a compute node 2026-11-25; fifty-three), sorted.
@@ -285,6 +292,26 @@ pub const SEW_0_11_5_REPORTED: [&str; 53] = [
     "read_state_unread_count", "recording_controls", "recording_required", "server_governed_space", "space_unbind",
     "turn_relay_only", "voice_channel_closing", "voice_invites", "voice_media_path", "voice_record_cap",
     "voice_started_feed", "voice_video_cap",
+];
+
+/// The pin's flags (Sew 0.11.9), exactly as its published x86_64 release
+/// binary reports them (`sew version --json`, binary sha256 e795ed56…a53e,
+/// git ab529725, run on a compute node 2026-12-12; fifty-four), sorted.
+/// 0.11.7's fifty-three plus `sender_link_previews`; K2 gates on it nowhere.
+/// Its schema is max 1100801, min 30001, 84 migrations.
+#[cfg(any(test, feature = "test-util"))]
+pub const SEW_0_11_9_REPORTED: [&str; 54] = [
+    "agents_dm_with_box_people", "app_channel_create", "app_controls", "app_governed_spaces", "app_member_channels",
+    "app_mode_gate", "app_origin", "app_origins", "app_participant_links", "app_quotas", "app_recording",
+    "app_scoped_sessions", "app_session_member_role", "app_voice_channel_create", "call_cancel", "call_credential",
+    "call_stats_native", "channel_member_add_remove", "channel_members_can_leave", "dm_order_activity",
+    "dm_read_receipts", "feed_all_messages", "feed_attachment_info", "feed_head", "group_dm_names", "home_client",
+    "home_client_owner_approval", "http_typing", "import_identity_map", "k2_managed_avatar", "k2_managed_guard",
+    "member_channels_level_only", "member_external_id", "message_get", "mgmt_recording_reads", "mgmt_voice_states",
+    "person_channel_notify", "person_notifications", "principal_erase", "principal_relink", "private_spaces",
+    "read_state_unread_count", "recording_controls", "recording_required", "sender_link_previews",
+    "server_governed_space", "space_unbind", "turn_relay_only", "voice_channel_closing", "voice_invites",
+    "voice_media_path", "voice_record_cap", "voice_started_feed", "voice_video_cap",
 ];
 
 /// The Home chat push flags, read together from ONE feature list.
@@ -877,7 +904,7 @@ mod tests {
         assert_eq!(HomePushFeatures::from_flags(&SEW_0_11_3_REPORTED), all);
     }
 
-    /// Sew 0.11.5 (and the pin, 0.11.7, which reports the same fifty-three),
+    /// Sew 0.11.5 (and 0.11.7, which reports the same fifty-three),
     /// as 0.11.5's published release binary reports its
     /// flags ([`SEW_0_11_5_REPORTED`]): fifty-three, 0.11.3's (and 0.11.4's)
     /// fifty-one plus `feed_attachment_info` and `message_get`. K2 gates on
@@ -909,6 +936,43 @@ mod tests {
         assert!(note(&conn, "chat", &after, 2).unwrap());
         assert_eq!(list(&conn, "chat").unwrap().len(), 53);
         assert!(has(&conn, "chat", "feed_attachment_info").unwrap() && has(&conn, "chat", "message_get").unwrap());
+        assert_eq!(HomePushFeatures::read(&conn, "chat").unwrap(), all);
+        assert_eq!(RecordingFeatures::read(&conn, "chat").unwrap(), rec);
+        assert_eq!(VoiceFeatures::read(&conn, "chat").unwrap(), voice);
+        assert_eq!(HomeChatFeatures::read(&conn, "chat").unwrap(), home);
+    }
+
+    /// The pin, Sew 0.11.9, as its published release binary reports its
+    /// flags ([`SEW_0_11_9_REPORTED`]): fifty-four, 0.11.7's fifty-three plus
+    /// `sender_link_previews`. K2 gates on it nowhere: every gate reads as it
+    /// did on 0.11.7, and the new name is only kept in the recorded list.
+    #[test]
+    fn sew_0_11_9_reports_sender_link_previews_beside_0_11_7s_flags() {
+        let got: Vec<&str> = SEW_0_11_9_REPORTED.to_vec();
+        let mut sorted = got.clone();
+        sorted.sort();
+        assert_eq!(got, sorted, "Sew lists its flags sorted");
+        assert_eq!(got.len(), 54);
+        let mut want: Vec<&str> = SEW_0_11_5_REPORTED.to_vec();
+        want.push("sender_link_previews");
+        want.sort();
+        assert_eq!(got, want, "0.11.7's fifty-three plus the new flag");
+        let all = HomePushFeatures { feed_head: true, person_channel_notify: true, feed_all_messages: true };
+        assert_eq!(HomePushFeatures::from_flags(&SEW_0_11_9_REPORTED), all);
+        let conn = Connection::open_in_memory().unwrap();
+        ensure_schema(&conn).unwrap();
+        let before: Vec<String> = SEW_0_11_5_REPORTED.iter().map(|s| s.to_string()).collect();
+        let after: Vec<String> = SEW_0_11_9_REPORTED.iter().map(|s| s.to_string()).collect();
+        assert!(note(&conn, "chat", &before, 1).unwrap());
+        let (rec, voice, home) = (
+            RecordingFeatures::read(&conn, "chat").unwrap(),
+            VoiceFeatures::read(&conn, "chat").unwrap(),
+            HomeChatFeatures::read(&conn, "chat").unwrap(),
+        );
+        assert!(!has(&conn, "chat", "sender_link_previews").unwrap());
+        assert!(note(&conn, "chat", &after, 2).unwrap());
+        assert_eq!(list(&conn, "chat").unwrap().len(), 54);
+        assert!(has(&conn, "chat", "sender_link_previews").unwrap());
         assert_eq!(HomePushFeatures::read(&conn, "chat").unwrap(), all);
         assert_eq!(RecordingFeatures::read(&conn, "chat").unwrap(), rec);
         assert_eq!(VoiceFeatures::read(&conn, "chat").unwrap(), voice);

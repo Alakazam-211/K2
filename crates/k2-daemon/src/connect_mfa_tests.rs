@@ -279,6 +279,40 @@ fn sign_in_owes_a_second_step_and_verify_signs_in_once() {
     assert_eq!(r.outcome, "ok");
 }
 
+/// A phone's device sign-in (`device`, loginAsDevice) with a second step
+/// owed gets `mfaRequired` like any login: no device session (and no
+/// session at all) is minted before `/cli/auth/mfa/verify`, and the verify
+/// answers with an ordinary session, never a device one.
+#[test]
+fn a_device_login_meets_the_second_step_and_mints_no_device_session_first() {
+    let w = world(true);
+    login_with_session("mfa_dev");
+    let (seed, _) = enrol(&w, "mfa_dev", w.t0);
+    let devices = || connect_users::device_sessions(Some("mfa_dev")).expect("device sessions").len();
+    assert_eq!(devices(), 0, "no phone yet");
+    let r = crate::connect_users_routes::handle_login_full(
+        json!({ "username": "mfa_dev", "password": PW, "device": { "id": "phone-1", "name": "Test phone" } }).to_string().as_bytes(),
+        Some("10.0.0.9"),
+        None,
+        false,
+        false,
+        INGRESS,
+    );
+    assert_eq!((r.response.status, r.outcome), ("200 OK", "mfa_required"), "{}", r.response.body);
+    let v = body(&r.response);
+    assert_eq!(v["mfaRequired"], json!(true), "{v}");
+    assert!(v.get("token").is_none() && v.get("deviceToken").is_none() && v.get("username").is_none(), "no session of any kind before the second step: {v}");
+    assert_eq!(devices(), 0, "no device session before the second step");
+    let tok = v["mfaToken"].as_str().expect("mfaToken").to_string();
+    let t = w.t0 + 30;
+    let r = verify(&w, &tok, &totp_at(&seed, t), t, "10.0.0.9");
+    assert_eq!((r.response.status, r.outcome), ("200 OK", "ok"), "{}", r.response.body);
+    let session = body(&r.response)["token"].as_str().expect("token").to_string();
+    assert_eq!(connect_users::validate_session(&session).as_deref(), Some("mfa_dev"), "an ordinary session");
+    assert!(connect_users::validate_device_session(&session).is_none(), "not a device session");
+    assert_eq!(devices(), 0, "the verify mints no device session either");
+}
+
 /// A recovery code passes the second step once and says how many are
 /// left.
 #[test]

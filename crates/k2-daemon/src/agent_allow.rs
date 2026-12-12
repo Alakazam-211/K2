@@ -136,9 +136,9 @@ pub(crate) const ROUTES: &[Route] = &[
     // Subscription windows, and their single-flight re-check.
     get("/cli/usage/subscriptions", View::Shared, "C-25"),
     post("/cli/usage/subscriptions/refresh", "C-25"),
-    // `k2 users list` (redacted: no hashes) and the password policy.
-    get("/cli/users", View::Shared, "C-17"),
-    get("/cli/users/policy", View::Shared, "C-17"),
+    // Not `k2 users list` or the password policy (C-17): no agent
+    // credential reaches a /cli/users arm (the users-admins-only contract,
+    // it_contract t1_1); a person reads them.
 ];
 
 /// The admitted route for `path` with this method.
@@ -329,8 +329,6 @@ fn answer(route: &Route, params: &HashMap<String, String>, principal: &HookPrinc
         "/cli/tunnel/subdomains/refresh" => crate::misc_routes::handle_subdomain_refresh(),
         "/cli/usage/subscriptions" => crate::subscription_usage::handle_get(),
         "/cli/usage/subscriptions/refresh" => crate::subscription_usage::handle_refresh_route(if flag("wait") { "wait=1" } else { "" }),
-        "/cli/users" => crate::connect_users_routes::handle_list(),
-        "/cli/users/policy" => crate::connect_users_routes::handle_get_policy(),
         // `misc_routes` / `mail_routes` reads, the same handler the
         // catch-all runs for a login: companion/projects, hooks/status,
         // mail/oauth-config, projects/list, tunnel/subdomains.

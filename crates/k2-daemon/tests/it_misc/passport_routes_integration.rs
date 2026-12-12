@@ -440,7 +440,13 @@ async fn agent_allow_answers_a_passport_on_its_own_workspace_only() {
     let ids: Vec<String> = r.json("projects/list").as_array().expect("rows").iter().filter_map(|w| w["id"].as_str().map(str::to_string)).collect();
     assert!(ids.contains(&e.own_id) && ids.contains(&e.peer_id), "own and connected: {ids:?}");
     assert!(!ids.contains(&e.other_id), "never another workspace: {ids:?}");
-    for path in ["/cli/users/policy", "/cli/users", "/cli/tunnel/subdomains", "/cli/companion/projects", "/cli/presence/roster", "/cli/hooks/status"] {
+    // The users list and the password policy stay people's (t1_1): no
+    // agent credential reaches a /cli/users arm.
+    for path in ["/cli/users", "/cli/users/policy"] {
+        let r = http(e.port, "GET", &format!("{path}?project={own}"), Some(e.passport.as_str()));
+        assert_eq!(r.status, 403, "{path} is a person's: {}", r.raw);
+    }
+    for path in ["/cli/tunnel/subdomains", "/cli/companion/projects", "/cli/presence/roster", "/cli/hooks/status"] {
         let r = http(e.port, "GET", &format!("{path}?project={own}"), Some(e.passport.as_str()));
         assert_eq!(r.status, 200, "{path}: {}", r.raw);
         let r = http(e.port, "GET", &format!("{path}?project={other}"), Some(e.passport.as_str()));
@@ -456,7 +462,7 @@ async fn agent_allow_answers_a_passport_on_its_own_workspace_only() {
     let r = http(e.port, "GET", "/cli/federation/outbox", Some(e.passport.as_str()));
     // Refused (403), or not here at all while federation is off (404).
     assert!(matches!(r.status, 403 | 404) && !r.raw.contains("total_queued"), "every workspace's federated traffic stays the owner's: {} {}", r.status, r.raw);
-    let r = http(e.tunnel_port, "GET", "/cli/users/policy", Some(e.passport.as_str()));
+    let r = http(e.tunnel_port, "GET", "/cli/tunnel/subdomains", Some(e.passport.as_str()));
     assert_ne!(r.status, 200, "never through the tunnel: {}", r.raw);
 }
 

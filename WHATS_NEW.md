@@ -33,7 +33,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 ### Agents do more for themselves
 - **An agent that hires agents can now place its own hires.** While "Let this agent hire agents" is on, it can put an agent it hired in an existing focus group or one of your Home groups, and connect it, with no card: `k5 agent hire … --focus-group <group> --home-group <group> --connect <agent>`, or later `k5 focus-group add` and `k5 home-group add`. Each placement shows on that hire's record. It 
 - Any other Home group placement by an agent is a permission card, `home-groups.add`. Only the person whose Home it is can answer it, and their Allow puts the agent in their own Home group.
-- **Agents now look things up themselves instead of asking you.** From its own terminal an agent reads the server's logins and password rules, the workspace list (its own and connected workspaces only), who is online, Keep awake, update and handoff status, whether a handover to K5 is armed, the K2 Connect names and settings (no secrets), API key names, remote-session grants (no tokens), this serve
+- **Agents now look things up themselves instead of asking you.** From its own terminal an agent reads the workspace list (its own and connected workspaces only), who is online, Keep awake, update and handoff status, whether a handover to K5 is armed, the K2 Connect names and settings (no secrets), API key names, remote-session grants (no tokens), this serve
 - **`k5 push log --json`: a phone change's `token` field is now `tokenFingerprint`.** It always held a short fingerprint of the phone's push token, never the token; the new name says so and matches the phone list.
 
 ### Live docs

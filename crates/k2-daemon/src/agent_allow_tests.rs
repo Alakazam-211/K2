@@ -85,6 +85,8 @@ fn only_the_cell_routes_are_agent_verbs() {
 #[test]
 fn the_neighbours_stay_people_only() {
     for p in [
+        "/cli/users",
+        "/cli/users/policy",
         "/cli/users/add",
         "/cli/users/audit",
         "/cli/users/set-role",
@@ -112,7 +114,7 @@ fn the_neighbours_stay_people_only() {
     ] {
         assert!(!is_route(p), "{p} must not be admitted here");
     }
-    // The policy write is the owner's; only its read is here.
+    // Neither the users list nor the policy, read or write (t1_1).
     assert!(route("/cli/users/policy", true).is_none());
     assert!(route("/cli/tunnel/config", true).is_none());
 }
@@ -204,8 +206,6 @@ fn own_workspace_reads_answer_200() {
         "/cli/remote-session/status",
         "/cli/tunnel/account-db",
         "/cli/tunnel/subdomains",
-        "/cli/users",
-        "/cli/users/policy",
     ] {
         let r = serve_request(path, false, own_q(), HashMap::new(), &p);
         assert_eq!(r.status, "200 OK", "{path}: {}", r.body);
@@ -223,7 +223,7 @@ fn own_workspace_reads_answer_200() {
         assert!(!r.body.contains("own_workspace_only") && r.body != CliResponse::forbidden().body, "{path}: the gate refused: {} {}", r.status, r.body);
     }
     // A GET route's POST (and a POST route's GET) is 405, not the handler.
-    assert_eq!(serve_request("/cli/users", true, own_q(), HashMap::new(), &p).status, "405 Method Not Allowed");
+    assert_eq!(serve_request("/cli/presence/roster", true, own_q(), HashMap::new(), &p).status, "405 Method Not Allowed");
     assert_eq!(serve_request("/cli/tunnel/subdomains/refresh", false, own_q(), HashMap::new(), &p).status, "405 Method Not Allowed");
 }
 

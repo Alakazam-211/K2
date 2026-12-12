@@ -31,6 +31,33 @@ assert ev < par < d < h < n < e < wd < end_par, (ev, par, d, h, n, e, wd, end_pa
 assert re.search(r'^k2_arch_gate_on_exit\(\) \{.*?k2_step105_kill \|\| true', s, re.M | re.S)
 PY
 
+echo "== The re-run commands Step 10.5 prints (S6) =="
+python3 -I - "$ROOT/scripts/release.sh" "$tmp/rerun.sh" <<'PY'
+import re, sys
+s = open(sys.argv[1]).read()
+m = re.search(r"^k2_root_key_rerun\(\) \{.*?^\}\n", s, re.S | re.M)
+open(sys.argv[2], "w").write(m.group(0) if m else "k2_root_key_rerun() { echo 'release.sh has no k2_root_key_rerun'; }\n")
+bad = [l for l in s.splitlines() if re.search(r'(re-run:|NOT SIGNED —) bash scripts/sign-(k2-node|root-helper|app-engine)\.sh \$\{VERSION\}"', l)]
+open(sys.argv[2] + ".bad", "w").write("\n".join(bad))
+PY
+got="$(bash -c 'set -euo pipefail; VERSION=0.47.5 K2RN_MAC_X64=1; ROOT_KEY_SIGN_ARGS=(--verdict x86_64,aarch64 --from-dir "/tmp/dist dir"); source "$1"; k2_root_key_rerun sign-k2-node.sh' _ "$tmp/rerun.sh" 2>&1)"
+if [ "$got" = "K2_NODE_MAC_X64=1 bash scripts/sign-k2-node.sh 0.47.5 --verdict x86_64,aarch64 --from-dir '/tmp/dist dir'" ]; then
+    pass "k2-node's re-run keeps K2_NODE_MAC_X64 (the Intel Mac's .sig) and this run's --verdict / --from-dir"
+else
+    fail "k2-node re-run" "$got"
+fi
+got="$(bash -c 'set -euo pipefail; VERSION=0.47.5; ROOT_KEY_SIGN_ARGS=(); source "$1"; k2_root_key_rerun sign-root-helper.sh; echo; k2_root_key_rerun sign-k2-node.sh' _ "$tmp/rerun.sh" 2>&1)"
+if [ "$got" = "$(printf 'bash scripts/sign-root-helper.sh 0.47.5\nK2_NODE_MAC_X64=0 bash scripts/sign-k2-node.sh 0.47.5')" ]; then
+    pass "no arguments (set -u, bash 3.2): the plain commands"
+else
+    fail "plain re-run" "$got"
+fi
+if [ ! -s "$tmp/rerun.sh.bad" ]; then
+    pass "no re-run line or summary line still prints a bare 'bash scripts/sign-*.sh \${VERSION}'"
+else
+    fail "bare re-run lines left" "$(cat "$tmp/rerun.sh.bad")"
+fi
+
 echo "== Behavioral --from-dir tests (sign-root-helper, sign-k2-node, sign-app-engine) =="
 # Set up stub binaries and fake keypair matching a temp keys.rs.
 stub="$tmp/stub"

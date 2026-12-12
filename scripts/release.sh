@@ -3705,6 +3705,19 @@ fi
 ROOT_HELPER_SIGN_FAILED=""
 K2_NODE_SIGN_FAILED=""
 APP_ENGINE_SIGN_FAILED=""
+# The by-hand re-run of a root-key signer, as this run called it: its
+# arguments (--verdict on the client path, --from-dir) and, for k2-node,
+# K2_NODE_MAC_X64 (without it the Intel Mac's k2-node-macos-x86_64.sig is
+# never made).
+k2_root_key_rerun() { # sign-root-helper.sh | sign-k2-node.sh | sign-app-engine.sh
+    local pre=""
+    [ "$1" != sign-k2-node.sh ] || pre="K2_NODE_MAC_X64=${K2RN_MAC_X64:-0} "
+    printf '%sbash scripts/%s %s' "$pre" "$1" "${VERSION}"
+    local a q="'\\''"
+    for a in ${ROOT_KEY_SIGN_ARGS[@]+"${ROOT_KEY_SIGN_ARGS[@]}"}; do
+        if [[ "$a" =~ ^[A-Za-z0-9._/,=:@+-]+$ ]]; then printf ' %s' "$a"; else printf " '%s'" "${a//\'/$q}"; fi
+    done
+}
 if [ "$K2RN_LINUX_DEFERRED" = 1 ]; then
     # Deferred Linux (scripts/release-exceptions.tsv): nothing Linux was
     # built, so nothing is waited for or signed here: no daemons, root
@@ -3721,7 +3734,7 @@ if [ "$K2RN_LINUX_DEFERRED" = 1 ]; then
         _rt_start 10.5:k2-node "Sign k2-node (sign-k2-node.sh, Mac only)"
         if ! K2_NODE_MAC_X64="${K2RN_MAC_X64:-0}" bash "$PROJECT_DIR/scripts/sign-k2-node.sh" "${VERSION}" ${ROOT_KEY_SIGN_ARGS[@]+"${ROOT_KEY_SIGN_ARGS[@]}"}; then
             K2_NODE_SIGN_FAILED=1
-            echo "  ✗ k2-node NOT signed — re-run: bash scripts/sign-k2-node.sh ${VERSION}" >&2
+            echo "  ✗ k2-node NOT signed — re-run: $(k2_root_key_rerun sign-k2-node.sh)" >&2
         fi
         _rt_end 10.5:k2-node "${K2_NODE_SIGN_FAILED:+fail}"
     fi
@@ -3784,21 +3797,21 @@ fi
 if [ -n "$_k2_s105_helper_pid" ]; then
     if ! wait "$_k2_s105_helper_pid"; then
         ROOT_HELPER_SIGN_FAILED=1
-        echo "  ✗ root helper NOT signed — re-run: bash scripts/sign-root-helper.sh ${VERSION}" >&2
+        echo "  ✗ root helper NOT signed — re-run: $(k2_root_key_rerun sign-root-helper.sh)" >&2
     fi
     cat "$_k2_s105_dir/root-helper.log"
 fi
 if [ -n "$_k2_s105_node_pid" ]; then
     if ! wait "$_k2_s105_node_pid"; then
         K2_NODE_SIGN_FAILED=1
-        echo "  ✗ k2-node NOT signed — re-run: bash scripts/sign-k2-node.sh ${VERSION}" >&2
+        echo "  ✗ k2-node NOT signed — re-run: $(k2_root_key_rerun sign-k2-node.sh)" >&2
     fi
     cat "$_k2_s105_dir/k2-node.log"
 fi
 if [ -n "$_k2_s105_engine_pid" ]; then
     if ! wait "$_k2_s105_engine_pid"; then
         APP_ENGINE_SIGN_FAILED=1
-        echo "  ✗ k2-app-engine NOT signed — re-run: bash scripts/sign-app-engine.sh ${VERSION}" >&2
+        echo "  ✗ k2-app-engine NOT signed — re-run: $(k2_root_key_rerun sign-app-engine.sh)" >&2
     fi
     cat "$_k2_s105_dir/app-engine.log"
 fi
@@ -4049,9 +4062,9 @@ fi
 [ -n "$WIN_PATCH_FAILED" ] && echo "  ⚠  WINDOWS latest.json NOT PATCHED — bash scripts/windows-patch-latest-json.sh ${VERSION} dist-windows/${K2RN_SETUP_EXE}"
 [ -n "$U2_VERIFY_FAILED" ] && echo "  ⚠  U2 OR U1 SIGNATURES MISSING OR BAD IN THE PUBLISHED MANIFESTS — some installs can't update (Step 10)"
 [ -n "$DAEMON_SIGN_FAILED" ] && echo "  ⚠  LINUX DAEMONS NOT SIGNED — bash scripts/sign-daemon.sh ${DAEMON_SIGN_ARGS[*]}"
-[ -n "$ROOT_HELPER_SIGN_FAILED" ] && echo "  ⚠  ROOT HELPER NOT SIGNED — bash scripts/sign-root-helper.sh ${VERSION}"
-[ -n "$K2_NODE_SIGN_FAILED" ] && echo "  ⚠  K2-NODE NOT SIGNED — bash scripts/sign-k2-node.sh ${VERSION}"
-[ -n "$APP_ENGINE_SIGN_FAILED" ] && echo "  ⚠  K2-APP-ENGINE NOT SIGNED — bash scripts/sign-app-engine.sh ${VERSION}"
+[ -n "$ROOT_HELPER_SIGN_FAILED" ] && echo "  ⚠  ROOT HELPER NOT SIGNED — $(k2_root_key_rerun sign-root-helper.sh)"
+[ -n "$K2_NODE_SIGN_FAILED" ] && echo "  ⚠  K2-NODE NOT SIGNED — $(k2_root_key_rerun sign-k2-node.sh)"
+[ -n "$APP_ENGINE_SIGN_FAILED" ] && echo "  ⚠  K2-APP-ENGINE NOT SIGNED — $(k2_root_key_rerun sign-app-engine.sh)"
 [ -n "$K2_FEED_FAILED" ] && echo "  ⚠  K2 UPDATE FEED NOT UPDATED (k2-feed): 0.46.20+ installs don't see ${VERSION} — bash scripts/k2-feed.sh publish ${VERSION} --installer scripts/install-daemon.sh --provision scripts/provision-k2-server.sh"
 [ -n "$K5_FEEDS_FAILED" ] && echo "  ⚠  K5 FEEDS NOT COMPLETE ($K5_FEEDS_FAILED) — see Step 10.8; bash scripts/k5-feed.sh dl|github|complete ${VERSION}"
 [ -n "$K5_FEEDS_HELD" ] && echo "  ⏸  K5 FEEDS HELD FOR K2'S SUCCESSOR NOTE: ${VERSION}'s files are on dl.k5.dev, its pointers and k5-feed did not move (K5's download never goes live before the note). Publish the note (runbook 4.1/4.2), let its notBefore pass, then: bash scripts/k5-feed.sh dl ${VERSION} && bash scripts/k5-feed.sh github ${VERSION}"

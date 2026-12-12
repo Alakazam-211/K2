@@ -23,11 +23,11 @@
 # app_settings.rs 4012 (new row), K2's ruling extended: the Antigravity usage lane's two server settings (79aa53d3aa, 6cba47201e); split in 0.47.1.
 # skill_regen.rs +14 (4192 to 4206) and update_routes.rs +3 (4111 to 4114), K2's ruling extended: the brand-k5 test fixes in their inline test modules (fx-dlib-0470, test-only); split in 0.47.1.
 # update_routes.rs +189 (4114 to 4303) and daemon_main.rs +34 (4017 to 4051), K2's ruling 12-09: 0.47.3's K5 Linux daemon fixes (the updater's brand check at apply/rollback, wrong_brand job failure, server-hold reason line; linux-k5-daemon-0473) for the fix-only release; the update_routes split (Gardener, queued) takes it back in 0.47.4.
-17097 crates/k2-daemon/src/routes/dispatcher.rs
-6277 src/renderer/stores/tabs.ts
+17156 crates/k2-daemon/src/routes/dispatcher.rs
+6278 src/renderer/stores/tabs.ts
 6617 crates/k2-core/src/skin.rs
 4778 crates/k2-daemon/src/mail/jmap.rs
-5727 src/renderer/kessel-term/TerminalPane.tsx
+5838 src/renderer/kessel-term/TerminalPane.tsx
 5703 crates/k2-daemon/src/overlay_routes.rs
 5182 src/renderer/components/Settings/sections/ProjectsSection.tsx
 4593 crates/k2-daemon/src/sql/ops.rs
@@ -36,7 +36,7 @@
 4358 crates/k2-daemon/src/skin_routes.rs
 5326 crates/k2-vault/src/vault.rs
 4490 crates/k2-daemon/src/sql/mod.rs
-4404 crates/k2-daemon/src/feedback_routes.rs
+4458 crates/k2-daemon/src/feedback_routes.rs
 4275 crates/k2-root-proto/src/sew.rs
 4219 crates/k2-core/src/chat_history.rs
 4164 crates/k2-daemon/src/mail/supervisor.rs
@@ -44,14 +44,14 @@
 4126 crates/k2-daemon/src/routes/http.rs
 4124 crates/k2-daemon/src/permission/walls.rs
 4059 crates/k2-daemon/src/daemon_main.rs
-4042 crates/k2-daemon/src/compute_ws.rs
+4049 crates/k2-daemon/src/compute_ws.rs
 4021 crates/k2-core/src/app_settings.rs
 # The k5 transport core, split after 0.46.17: under the limit, kept shrink-only.
 3520 crates/k5-cli/src/transport/client.rs keep
 # The file editors (build-editors.md): under the limit, but every editors
 # phase touches them, so they only shrink from here. New editor code goes in
 # lib/editor/ or components/Editor/.
-1578 src/renderer/components/TabBar/TabBar.tsx keep
+1581 src/renderer/components/TabBar/TabBar.tsx keep
 1061 src/renderer/components/LiveEditor/mount.ts keep
 1103 src/renderer/components/FileViewerPane/FileViewerPane.tsx keep
 1078 src/renderer/components/FileViewerPane/CodeEditor.tsx keep
@@ -72,3 +72,9 @@
 # walls.rs new row at 4124, 0.47.5 roster integration (queue-0.47.5-roster): the roster's cards: generic card, owner cards, home groups, live docs, sudo, fed outbox, peer revoke, join links (new row); split after 0.47.5.
 held crates/k2-core/src/db/schema.rs migrations in flight
 held crates/k2-core/src/db/mod.rs migrations in flight until migrations come from build.rs
+# dispatcher.rs 17097->17156 (+59), 0.47.5 join: the guided tours', bypass consent's and Sessions' route arms beside the 0.47.1 lanes'; split in 0.47.6.
+# tabs.ts 6277->6278 (+1), 0.47.5 join: Sessions in the Thread's hidden sidecar tabs beside terminal spawn's run-once tabs; split in 0.47.6.
+# TerminalPane.tsx 5727->5838 (+111), 0.47.5 join: the terminal's right-click menu (Copy, Paste, Select All, Clear) and its whole-buffer selection; split in 0.47.6.
+# feedback_routes.rs 4404->4458 (+54), 0.47.5 join: owner notices beside Home's tickets-list-me; split in 0.47.6.
+# compute_ws.rs 4042->4049 (+7), 0.47.5 join: the 100 MB relay cap's refusal beside join links; split in 0.47.6.
+# TabBar.tsx 1578->1581 (+3), 0.47.5 join: the guided tours' anchors; split in 0.47.6.

@@ -188,6 +188,7 @@ export const ZEN_STYLE_SHIELD: Readonly<Record<string, string>> = {
   '--corner-shape-avatar': 'round',
   '--corner-comp': '1',
   '--corner-comp-squircle': '1',
+  '--corner-match': '1',
   '--corner-radius-box': 'calc(var(--zen-radius) / 2)',
   '--corner-radius-field-multiline': 'calc(var(--zen-radius) / 2)',
   // The squircle mask images (scripts/squircle-svg.mjs): none, so a mask

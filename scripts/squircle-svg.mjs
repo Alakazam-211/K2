@@ -32,6 +32,12 @@ export const SQUIRCLE_N = 2 ** SQUIRCLE_K
 export const SQUIRCLE_M = 1 - 2 ** (-1 / SQUIRCLE_N)
 /** The Bézier handle along each edge, in unit corners. */
 export const SQUIRCLE_A = 0.7211
+/** The matched corner: a circular corner of this many squircle radii is the
+ *  circle nearest the curve, never more than 0.0105 of a radius from it (a
+ *  quarter of a pixel at r 24). An engine without corner-shape draws plain
+ *  radii at this share of the squircle's: scripts/build-styles.mjs writes it
+ *  as --corner-match, and src/renderer/corners-squircle-match.css reads it. */
+export const SQUIRCLE_MATCH = 0.723
 /** The image's side, and each corner's span in it (the 9-slice slice). */
 export const SQUIRCLE_SIZE = 100
 export const SQUIRCLE_SLICE = 48

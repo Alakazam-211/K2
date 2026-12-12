@@ -3,6 +3,7 @@ export const SQUIRCLE_K: number
 export const SQUIRCLE_N: number
 export const SQUIRCLE_M: number
 export const SQUIRCLE_A: number
+export const SQUIRCLE_MATCH: number
 export const SQUIRCLE_SIZE: number
 export const SQUIRCLE_SLICE: number
 export const SQUIRCLE_RING_ROLES: readonly { readonly role: string; readonly radius: number }[]

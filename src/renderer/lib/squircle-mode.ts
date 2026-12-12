@@ -2,22 +2,22 @@
 //
 // Glass draws its corners as a superellipse. Where the engine knows
 // corner-shape, CSS draws them natively (corners-squircle.css). Where it
-// doesn't but knows -webkit-mask-box-image (WebKit: macOS, iOS, Linux), a
-// 9-slice mask image can draw the same curve; the images are generated
-// (scripts/squircle-svg.mjs) and read as var(--sq-*). Elsewhere corners stay
-// circular.
+// doesn't (WebKit: macOS, iOS, Linux), plain circular corners matched to the
+// curve stand in: --corner-match of the squircle's radius
+// (corners-squircle-match.css). Elsewhere corners stay as they were.
 //
 // The answer is stamped as <html data-squircle>:
 //   native    corner-shape works;
-//   fallback  no corner-shape, but the mask works;
-//   off       neither works, Round is picked in Corner shape, or the style has
+//   fallback  no corner-shape, in WebKit (told by -webkit-mask-box-image);
+//   off       neither, Round is picked in Corner shape, or the style has
 //             no Corner shape (Terminal draws square and cut corners).
-// Mask rules scope to [data-squircle="fallback"], so Round turns them off as
-// it turns the native shapes off, and tests can force each path. The engine is
-// asked once, when the window starts; the style store restamps the attribute
-// whenever the style or the Corner shape pick changes. A Garden never takes
-// the masks: inside one, every --sq-* reads none (lib/zen/zen-style-shield),
-// and every rule that reads data-squircle must stop at [data-zen-root].
+// The matched corners scope to [data-squircle="fallback"], so Round turns them
+// off as it turns the native shapes off, and tests can force each path. They
+// also need <html data-squircle-ready>, stamped only once
+// SQUIRCLE_FALLBACK_READY is true: until then a fallback engine draws what it
+// always drew. The engine is asked once, when the window starts; the style
+// store restamps the attribute whenever the style or the Corner shape pick
+// changes. Every rule that reads data-squircle must stop at [data-zen-root].
 //
 // The Corner shape row (Settings → Themes) shows where its corners can be
 // drawn: natively, or by the fallback once the fallback's rules ship
@@ -28,14 +28,14 @@ import type { StyleChoiceMeta, StyleMeta } from '@/styles.generated'
 
 /** corner-shape in its functional form, the form Glass's tokens use. */
 export const SQUIRCLE_NATIVE_CONDITION = 'corner-shape: superellipse(2)'
-/** A 9-slice mask with a fill slice and a width: what the fallback writes. */
+/** The WebKit engines the matched corners are for: they know this 9-slice mask. */
 export const SQUIRCLE_FALLBACK_CONDITION = '-webkit-mask-box-image: url("data:image/svg+xml,") 1 fill / 1px'
 /** Where Corner shape can work at all: Glass's `requires` for it. */
 export const SQUIRCLE_REQUIRES = `(${SQUIRCLE_NATIVE_CONDITION}) or (${SQUIRCLE_FALLBACK_CONDITION})`
 
 /** Whether the fallback draws anything yet. While false, the Corner shape row
- *  shows only where corner-shape works natively. Set to true with the rules
- *  that apply the masks. */
+ *  shows only where corner-shape works natively, and <html> never gets
+ *  data-squircle-ready, which every matched-corner rule needs. */
 export const SQUIRCLE_FALLBACK_READY = false
 
 /** The choice and option that draw plain circular corners. */
@@ -92,9 +92,11 @@ export function stylePlainCorners(style: StyleMeta, pick: (choice: StyleChoiceMe
   return option?.id === CORNER_SHAPE_ROUND_ID
 }
 
-/** Write the path onto <html data-squircle>. */
-export function stampSquircleMode(plainCorners: boolean): void {
+/** Write the path onto <html data-squircle>, and data-squircle-ready once the
+ *  fallback's rules may apply. */
+export function stampSquircleMode(plainCorners: boolean, ready: boolean = SQUIRCLE_FALLBACK_READY): void {
   if (typeof document === 'undefined') return
+  if (ready) document.documentElement.setAttribute('data-squircle-ready', '')
   document.documentElement.setAttribute('data-squircle', squircleMode(squircleEngine(), plainCorners))
 }
 

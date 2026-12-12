@@ -37,7 +37,8 @@ slot must never emit those: the type scale is `type.*` (`--type-xs`), and the co
 spacing utility follows it. The `corner` group (`--corner-k`, `--corner-shape-*`) is
 read only where the engine supports CSS `corner-shape` (`src/renderer/corners-squircle.css`,
 inside `@supports (corner-shape: superellipse(2))`, the form the tokens use): Glass draws
-continuous corners there, and every other engine keeps the plain radii. Inside a Garden,
+continuous corners there, and every other engine draws plain radii (matched ones, below,
+once they ship). Inside a Garden,
 `ZEN_STYLE_SHIELD` must map every new slot (`zen-style-shield.test.ts` fails otherwise).
 
 ### Corners
@@ -74,13 +75,20 @@ one of a few named options, the way `dials` add sliders. Glass's **Corner shape*
 - `requires` (optional): a CSS `@supports` condition, such as
   `corner-shape: superellipse(2)`. The row shows only where `CSS.supports(requires)` is
   true, so nobody picks something their engine can't draw. Corner shape's condition is
-  native `corner-shape` or the squircle mask fallback (`src/renderer/lib/squircle-mode.ts`);
-  the fallback counts only once it draws (`SQUIRCLE_FALLBACK_READY`).
+  native `corner-shape`, or WebKit, which draws matched corners instead
+  (`src/renderer/lib/squircle-mode.ts`); those count only once they ship
+  (`SQUIRCLE_FALLBACK_READY`).
 
 Picking Round in Corner shape also sets `<html data-squircle="off">`, which turns off the
-mask fallback as the Round tokens turn off the native shapes. The fallback's mask images are
-generated (`scripts/squircle-svg.mjs`) and emitted on `:root` as `--sq-fill` and
-`--sq-ring-<role>`; never write one by hand.
+matched corners as the Round tokens turn off the native shapes.
+
+**Matched corners.** An engine without `corner-shape` draws ordinary round corners at 0.723
+of the squircle's radius (`SQUIRCLE_MATCH` in `scripts/squircle-svg.mjs`): the circle nearest
+the curve, within a quarter of a pixel on a container. The build writes the corner roles at
+that share, so an edit to a role or to `radius.base`, and the Corners setting, move them too.
+A fully round shape can't take a role, so `src/renderer/corners-squircle-match.css` gives
+each one half its height times the same share, `--corner-match`. A round shape whose height
+isn't known stays round.
 
 The pick is saved per user in `localStorage` (`k2.choice.<styleId>.<choiceId>`). Only a
 saved option other than the default is stamped; an unknown value, or storage that can't be

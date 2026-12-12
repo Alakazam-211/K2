@@ -10,6 +10,10 @@
 //   :root                                → the default style's default palette (pre-stamp fallback)
 //   [data-style="<id>"]                  → the style's non-color tokens
 //   [data-style="<id>"][data-palette=…]  → each palette's color + terminal slots
+//   html[data-style="<id>"][data-squircle="fallback"][data-squircle-ready]
+//                                        → the corner roles as plain radii
+//                                          matched to the squircle, for an
+//                                          engine without corner-shape
 //   :root (last)                         → the squircle mask images (--sq-*,
 //                                          scripts/squircle-svg.mjs), the same
 //                                          in every style
@@ -22,7 +26,7 @@ import { join, dirname, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import { choiceErrors } from './style-choices.mjs'
-import { squircleCustomProperties } from './squircle-svg.mjs'
+import { SQUIRCLE_MATCH, squircleCustomProperties } from './squircle-svg.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const STYLES_DIR = join(ROOT, 'styles')
@@ -306,7 +310,26 @@ function loadStyle(id) {
       fail(`${manifestFile}: defaultPalettes.${scheme} set but capabilities.schemes lacks "${scheme}"`)
   }
 
-  return { manifest, dials, choices, tokenDecls, gapPresets, palettes, overridesCss }
+  return { manifest, dials, choices, tokenDecls, matchedCorners: matchedCornerDecls(tokensFile, tokensJson), gapPresets, palettes, overridesCss }
+}
+
+/** The corner roles for an engine without corner-shape, or null for a style
+ *  whose corners aren't squircles (corner.comp-squircle 1). Each role is drawn
+ *  at --corner-match of the radius corner-shape would use; `keep` gives the
+ *  text editors, the terminal and the PDF layers the style's own radii back.
+ *  radius.tab stays: the tab strip measures its spacing from it. */
+function matchedCornerDecls(file, json) {
+  if (json.corner['comp-squircle'].$value === 1) return null
+  const match = [`  --corner-match: ${SQUIRCLE_MATCH};`, '  --corner-comp: var(--corner-comp-squircle);']
+  const keep = ['  --corner-match: 1;', `  --corner-comp: ${json.corner.comp.$value};`]
+  for (const [role, { $value }] of Object.entries(json.radius)) {
+    const value = String($value)
+    if (role === 'base' || role === 'tab' || !value.includes('var(')) continue
+    if (/var\(--radius-(?!base\b)/.test(value)) fail(`${file}: radius.${role} reads another role; read radius.base, or its matched corner is scaled twice`)
+    match.push(`  --radius-${role}: calc(${value} * var(--corner-match));`)
+    keep.push(`  --radius-${role}: ${value};`)
+  }
+  return { match, keep }
 }
 
 // ── Build ────────────────────────────────────────────────────────────
@@ -348,6 +371,12 @@ for (const style of styles) {
     out.push(`[data-style="${style.manifest.id}"][data-palette="${palette.id}"] {`)
     out.push(...palette.decls)
     out.push('}')
+  }
+  if (style.matchedCorners) {
+    const root = `html[data-style="${style.manifest.id}"][data-squircle="fallback"][data-squircle-ready]`
+    out.push('/* Squircle corners without corner-shape: each role as a plain radius matched to the curve (corners-squircle-match.css). */')
+    out.push(`${root}:not([data-zen-root]) {`, ...style.matchedCorners.match, '}')
+    out.push(`${root} :is(.xterm, .cm-editor, .textLayer, .annotationLayer):not([data-zen-root], [data-zen-root] *) {`, ...style.matchedCorners.keep, '}')
   }
   if (style.overridesCss) {
     out.push(`/* ── ${style.manifest.id}/overrides.css (policy-checked: scoped, no !important/url/@import) ── */`)

@@ -331,13 +331,14 @@ export function LlmLoginSheet({
     setError(null)
     try {
       const added = await addApiKey(scope, provider.tool, name, sentKey)
-      // A saved token is used only once it is the server default. Added for
-      // the agents being set up now, with no default yet, it becomes that;
-      // the token page keeps asking (its words say how), and a server default
-      // someone chose is never moved.
+      // A saved token is used only once it is the server default. A Gemini
+      // token added here, for the agent made right after, becomes that when
+      // the tool has none (and only for an Admin or Owner, who may change it).
+      // Claude, Codex and Grok are left as they are: their server default
+      // changes only where the person says so. The token page keeps asking.
       const tool = doc?.tools.find((t) => t.tool === provider.tool)
       let inUse = false
-      if ((choosing || inPlace) && canChangeDefault && tool && tool.activeId === null && added?.account?.id) {
+      if (choosing && !kesselRunsOn(provider.tool) && canChangeDefault && tool && tool.activeId === null && added?.account?.id) {
         inUse = await switchLogin(scope, added.account.id).then(
           () => true,
           (e: unknown) => {

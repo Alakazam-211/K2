@@ -395,10 +395,9 @@ describe('tools Kessel can’t run on', () => {
     expect(useAgentTemplatesStore.getState()).toMatchObject({ createOpen: true, createTool: 'agy' })
   })
 
-  it('a pasted Codex token is used too, and setup goes on to Kessel', async () => {
+  it('a pasted Codex token never moves the server default, and setup goes on to Kessel', async () => {
     posts((route) => {
       if (route === 'llm/accounts/add-key') return { account: { id: 'c1' } }
-      if (route === 'llm/accounts/switch') return { ok: true }
       throw new Error(`unexpected POST ${route}`)
     })
     list = async () => ({ ...LIST, tools: LIST.tools.map((t) => ({ ...t, activeId: null })) })
@@ -413,7 +412,7 @@ describe('tools Kessel can’t run on', () => {
       fireEvent.click(screen.getByTestId('llm-key-add'))
     })
     await settled()
-    expect(sent('llm/accounts/switch')).toEqual([{ id: 'c1' }])
+    expect(sent('llm/accounts/switch')).toEqual([])
     expect(screen.getByTestId('kessel-offer')).toBeTruthy()
   })
 })

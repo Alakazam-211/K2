@@ -1505,10 +1505,10 @@ mod ll {
     }
 }
 
-/// Tests only: this thread (or, by [`TEST_NO_LANDLOCK_ENV`], this test
-/// process) acts as a kernel without Landlock.
 #[cfg(test)]
 thread_local! {
+    /// Tests only: this thread (or, by [`TEST_NO_LANDLOCK_ENV`], this test
+    /// process) acts as a kernel without Landlock.
     pub(crate) static TEST_NO_LANDLOCK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 #[cfg(test)]

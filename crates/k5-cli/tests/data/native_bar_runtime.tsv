@@ -137,6 +137,9 @@ H4	workspace trust status (port curl won't take)	workspace trust status	k2home-p
 H4	msg <ws> <text> (port curl won't take)	msg w1 hi	k2home-port-bad	families/msg.rs:123 client_for from msg/send.rs:554
 H4	msg who (port curl won't take)	msg who	k2home-port-bad	families/msg.rs:123 client_for from msg/who.rs:62
 H4	msg verify (port curl won't take)	msg verify a1	k2home-port-bad	families/msg.rs:123 client_for from msg/verify.rs:147
+# msg log and msg show (the next two rows, and two under env:timeouts) hand off only where every
+# msg form does: in the step they share, client_for, for a port or a post max time curl won't
+# take. Their own flags are all native. A native answer there is for the whole family: 0.47.6.
 H4	msg log (port curl won't take)	msg log	k2home-port-bad	families/msg.rs:123 client_for from msg/log.rs:142
 H4	msg show (port curl won't take)	msg show m1	k2home-port-bad	families/msg.rs:123 client_for from msg/log.rs:142
 H4	talk <ws> <text> (port curl won't take)	talk w1 hello	k2home-port-bad	families/msg.rs:123 client_for from talk.rs:323

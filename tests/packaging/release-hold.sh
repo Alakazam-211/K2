@@ -414,8 +414,58 @@ check '[ "$rc" = 1 ] && phas archsums "changed since the hold: SHA256SUMS-linux-
 cp "$tmp/gh-k5/assets/SHA256SUMS-linux-x86_64.txt" "$tmp/gh-k5b/assets/" 2>/dev/null || true
 cp "$tmp/dist-k5a/SHA256SUMS-linux-x86_64.txt" "$tmp/gh-k5b/assets/"
 rc="$(STUB_SUMS_RC=1 promote k5b "$V5" archwait)"
-check '[ "$rc" = 1 ] && phas archwait "release-complete.json NOT written (not green: arch-pending)" && pcalled archwait "k5-feed github" && ! pcalled archwait "k5-feed complete"' \
-    "still no Arch package: the feeds move as release.sh would, release-complete.json waits, exit 1" "rc=$rc $(tail -10 "$tmp/pout-archwait")"
+check '[ "$rc" = 1 ] && phas archwait "not promoted: not green (arch-pending)" && phas archwait "Nothing was published" && [ -z "$(writes archwait | grep -v "^linux-sums check")" ]' \
+    "still no Arch package: refused before the first upload (no R2, dl.k5.dev, k5-feed or release-complete.json)" "rc=$rc; got: $(writes archwait); $(tail -10 "$tmp/pout-archwait")"
+rc="$(STUB_SUMS_RC=1 promote k5b "$V5" archwaitdry --dry-run)"
+check '[ "$rc" = 1 ] && phas archwaitdry "not promoted: not green (arch-pending)" && ! pcalled archwaitdry "k5-feed dl" && ! pcalled archwaitdry "publish-web"' \
+    "--dry-run refuses it too (the rehearsal says what the real promote would do)" "rc=$rc $(tail -6 "$tmp/pout-archwaitdry")"
+rc="$(STUB_SUMS_RC=1 promote k5b "$V5" archclear --clear arch-pending)"
+check '[ "$rc" = 1 ] && phas archclear "does not check out on v$V5 yet" && [ "$(hj "$tmp/audit-k5b/$V5/hold" not_green)" = arch-pending ] && [ -z "$(writes archclear | grep -v "^linux-sums check")" ]' \
+    "--clear arch-pending while linux-sums.sh check still fails: refused, the entry stays" "rc=$rc $(tail -6 "$tmp/pout-archclear")"
+rc="$(promote k5b "$V5" clearother --clear windows)"
+check '[ "$rc" = 1 ] && phas clearother "'"'"'windows'"'"' is not on $V5'"'"'s not-green list"' "--clear of an entry the run didn't record: refused" "rc=$rc $(tail -4 "$tmp/pout-clearother")"
+
+echo "== a held run with a failed signer is not promoted (only --clear after a verified fix) =="
+cp -R "$tmp/gh-k5" "$tmp/gh-k5r"; cp -R "$tmp/audit-k5" "$tmp/audit-k5r"
+rm -f "$tmp/gh-k5r/assets/release-complete.json" "$tmp/audit-k5r/$V5/hold/promoted.json"
+Hr="$tmp/audit-k5r/$V5/hold"
+python3 -I "$ROOT/scripts/lib/release-hold.py" write "$Hr/hold.json" 'not_green:=["root-helper"]'
+rc="$(promote k5r "$V5" sig1)"
+check '[ "$rc" = 1 ] && phas sig1 "not promoted: not green (root-helper)" && phas sig1 "--clear root-helper" && [ -z "$(writes sig1)" ]' \
+    "not_green root-helper: refused before anything is published (no R2, dl.k5.dev, k5-feed)" "rc=$rc; got: $(writes sig1); $(tail -8 "$tmp/pout-sig1")"
+rc="$(promote k5r "$V5" sig1dry --dry-run)"
+check '[ "$rc" = 1 ] && [ -z "$(writes sig1dry | grep -v -- "--dry-run")" ] && ! pcalled sig1dry "k5-feed dl"' "and its --dry-run refuses too" "rc=$rc $(tail -4 "$tmp/pout-sig1dry")"
+rc="$(promote k5r "$V5" sig2 --clear root-helper)"
+check '[ "$rc" = 1 ] && [ "$(hj "$Hr" not_green)" = root-helper ] && [ -z "$(writes sig2)" ]' \
+    "--clear root-helper with no signed helper on the release: refused, the entry stays" "rc=$rc $(tail -6 "$tmp/pout-sig2")"
+if command -v minisign >/dev/null 2>&1; then
+    K="$tmp/rhkey"; mkdir -p "$K"
+    minisign -G -W -p "$K/k.pub" -s "$K/k.key" >/dev/null 2>&1
+    echo "helper bytes" > "$tmp/gh-k5r/assets/k2-root-helper-linux-x86_64"
+    minisign -S -s "$K/k.key" -m "$tmp/gh-k5r/assets/k2-root-helper-linux-x86_64" -x "$tmp/gh-k5r/assets/k2-root-helper-linux-x86_64.sig" \
+        -t "file:k2-root-helper-linux-x86_64 version:0.0.1 protocol:9" >/dev/null 2>&1
+    rc="$(promote k5r "$V5" sig3 --clear root-helper)"
+    check '[ "$rc" = 1 ] && phas sig3 "new since the hold: k2-root-helper-linux-x86_64" && [ "$(hj "$Hr" not_green)" = root-helper ]' "a fix by hand that isn't --record'ed first: --clear refuses (the release isn't the held one)" "rc=$rc $(tail -6 "$tmp/pout-sig3")"
+    promote k5r "$V5" sig4 --record >/dev/null
+    rc="$(K2_ROOT_HELPER_PUB="$K/k.pub" promote k5r "$V5" sig5 --clear root-helper)"
+    check '[ "$rc" = 1 ] && phas sig5 "does not name file:k2-root-helper-linux-x86_64 and version:$V5" && [ "$(hj "$Hr" not_green)" = root-helper ]' \
+        "a signature for another version: refused, the entry stays" "rc=$rc $(tail -6 "$tmp/pout-sig5")"
+    minisign -S -s "$K/k.key" -m "$tmp/gh-k5r/assets/k2-root-helper-linux-x86_64" -x "$tmp/gh-k5r/assets/k2-root-helper-linux-x86_64.sig" \
+        -t "file:k2-root-helper-linux-x86_64 version:$V5 protocol:9" >/dev/null 2>&1
+    promote k5r "$V5" sig6 --record >/dev/null
+    rc="$(K2_ROOT_HELPER_PUB="$tmp/no.pub" promote k5r "$V5" sig7 --clear root-helper)"
+    check '[ "$rc" = 1 ] && phas sig7 "no root-helper public key" && [ "$(hj "$Hr" not_green)" = root-helper ]' "no public key to check with: refused" "rc=$rc $(tail -4 "$tmp/pout-sig7")"
+    rc="$(K2_ROOT_HELPER_PUB="$K/k.pub" promote k5r "$V5" sig8 --clear root-helper)"
+    check '[ "$rc" = 0 ] && phas sig8 "k2-root-helper-linux-x86_64.sig verifies" && [ -z "$(hj "$Hr" not_green)" ] && [ -n "$(hj "$Hr" cleared.root-helper)" ] && [ -z "$(writes sig8)" ] && ls "$Hr/history/"*/hold.json >/dev/null' \
+        "a verified fix: --clear takes it off (the old record kept), publishing nothing" "rc=$rc $(tail -6 "$tmp/pout-sig8")"
+    rc="$(promote k5r "$V5" sig9)"
+    check '[ "$rc" = 0 ] && pcalled sig9 "k5-feed dl $V5" && pcalled sig9 "k5-feed complete $V5"' "then promote runs" "rc=$rc $(tail -8 "$tmp/pout-sig9")"
+else
+    fail "minisign is needed for the --clear root-helper checks"
+fi
+python3 -I "$ROOT/scripts/lib/release-hold.py" write "$Hr/hold.json" 'not_green:=["mystery"]'
+rc="$(promote k5r "$V5" sig10 --clear mystery)"
+check '[ "$rc" = 1 ] && phas sig10 "there is no check for '"'"'mystery'"'"' here"' "an entry with no check can't be cleared" "rc=$rc $(tail -4 "$tmp/pout-sig10")"
 
 echo "== held K2 release (brand k2, newest line: it would be Latest) =="
 rc="$(run_release k2 k2 "$V2" K2_RELEASE_HOLD=1)"

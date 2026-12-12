@@ -7,6 +7,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
 ### Updates
 - Fixed: the switch to K5 no longer stops with "K5 didn't pass K2's checks" on Macs without Xcode. K2 now checks that K5 is notarized with macOS's own Gatekeeper, which needs no developer tools, so it no longer asks you to install them either.
+- The screens that move you to K5 now show K5's logo.
 
 ## 0.46.20 — A new Settings, the way to K5, and safer agents
 

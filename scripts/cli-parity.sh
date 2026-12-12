@@ -19,6 +19,11 @@
 # and gets that many seconds when they are more than CLI_PARITY_TIMEOUT
 # (tests/cli/help_captured.sh: 2400, it runs 730-800 s on a busy node).
 #
+# A selected test that starts the real daemon needs a built one: this
+# builds k2-ptyd and k2-daemon (debug, CARGO_TARGET_DIR honoured) before any
+# test runs, outside every test's time, so the daemon is this tree's. With
+# no cargo on PATH it says so and uses the one that is there.
+#
 # A test that passes on bash and fails on the binary fails the gate: its
 # name and the tail of its output are printed. One that fails on both is
 # listed as "fails on both" and does not fail the gate; nor does one that
@@ -161,6 +166,27 @@ else
     done < <(find "$ROOT/tests/cli" -maxdepth 1 -name '*.sh' -type f | LC_ALL=C sort)
 fi
 [ ${#TESTS[@]} -gt 0 ] || { echo "cli-parity: no tests selected" >&2; exit 2; }
+
+# The real daemon, for the tests that start one: from the target folder by
+# name, or through tests/cli/_sandbox_daemon.sh.
+DAEMON_TESTS=0
+for t in "${TESTS[@]}"; do
+    if grep -qE '(debug|release)/k2-daemon|_sandbox_daemon\.sh|cargo build -p k2-daemon' "$ROOT/tests/cli/$t"; then
+        DAEMON_TESTS=$((DAEMON_TESTS + 1))
+    fi
+done
+if [ "$DAEMON_TESTS" -gt 0 ]; then
+    if command -v cargo >/dev/null 2>&1; then
+        echo "cli-parity: $DAEMON_TESTS selected test(s) start the real daemon: building k2-ptyd and k2-daemon"
+        (cd "$ROOT" && cargo build -p k2-ptyd --bins && cargo build -p k2-daemon) >"$WORK/daemon-build" 2>&1 || {
+            echo "cli-parity: FAIL: the daemon build failed:" >&2
+            tail -40 "$WORK/daemon-build" | sed 's/^/    | /' >&2
+            exit 1
+        }
+    else
+        echo "cli-parity: no cargo here: the $DAEMON_TESTS selected test(s) that start the real daemon use the one already built, if any"
+    fi
+fi
 
 # run_one <test> <bash|binary>: the test's exit code; its output goes to
 # $WORK/out/<test>.<mode>.
@@ -2359,6 +2385,7 @@ for t in "${TESTS[@]}"; do
         tail -25 "$WORK/out/$t.binary" | sed 's/^/    | /'
     elif [ "$rr" = 0 ]; then
         BASH_ONLY+=("$t"); echo "  fails bash  $t (bash $rb, binary 0, ${took}s)"
+        tail -3 "$WORK/out/$t.bash" | sed 's/^/    bash | /'
     else
         FAIL_BOTH+=("$t"); echo "  fails both  $t (bash $rb, binary $rr, ${took}s)"
         tail -3 "$WORK/out/$t.bash" | sed 's/^/    bash | /'

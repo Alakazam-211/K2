@@ -128,7 +128,8 @@ export function useTourEntries(): TourEntry[] {
   const tours = useWindowTours()
   const on = useToursOn()
   const wanted = on && anyCandidate(tours)
-  const hello = useHelloRow(on && tours.some((t) => t.id === 'tour_hello' && t.available))
+  const helloOffered = on && tours.some((t) => t.id === 'tour_hello' && t.available)
+  const hello = useHelloRow(helloOffered)
   // The live run's count, as one string so the selector stays stable.
   const liveKey = useTourRunner((s) => {
     const c = liveTourCount(s)
@@ -149,9 +150,11 @@ export function useTourEntries(): TourEntry[] {
     }
   }, [wanted, ctx])
   return useMemo(() => {
-    if (!ctx || !wanted) return []
+    // The first row waits for the agent and its tool: the rest wait with it,
+    // so nothing is pushed down a moment later.
+    if (!ctx || !wanted || (helloOffered && !hello)) return []
     const [id, n, of] = liveKey ? liveKey.split('\u0000') : []
     const live = id ? { id, n: Number(n), of: Number(of) } : null
     return tourEntries(tours, ctx, tourById, live, hello)
-  }, [tours, ctx, wanted, liveKey, hello])
+  }, [tours, ctx, wanted, liveKey, hello, helloOffered])
 }

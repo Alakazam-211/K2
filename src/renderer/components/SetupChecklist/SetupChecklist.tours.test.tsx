@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   handlers: new Map<string, Array<() => void>>(),
   hello: { agent: null as { id: string } | null, tool: 'unknown' as string },
   helloReads: 0,
+  logins: Promise.resolve() as Promise<void>,
   helloChange: (): void => {},
 }))
 
@@ -25,6 +26,7 @@ vi.mock('@/lib/tours/hello-agent', () => ({
   helloTool: () => h.hello.tool,
   readHelloLogins: async () => {
     h.helloReads += 1
+    await h.logins
   },
   watchHelloLogins: () => () => {},
   onHelloChange: (cb: () => void) => {
@@ -146,6 +148,7 @@ beforeEach(() => {
   h.begin.mockClear()
   h.contextReads = 0
   h.helloReads = 0
+  h.logins = Promise.resolve()
   h.ready = new Set(['tour_app', 'tour_workspace', 'tour_make_agent'])
   h.handlers.clear()
   status = body()
@@ -323,6 +326,23 @@ describe('Say hello to your agent', () => {
     h.hello = { agent: { id: 'p1' }, tool: 'unknown' }
     act(() => h.helloChange())
     expect(await line()).toContain('first answer')
+  })
+
+  it('the rows come together: none is pushed down when the first one is known', async () => {
+    h.ready.add('tour_hello')
+    h.hello = { agent: { id: 'p1' }, tool: 'ready' }
+    let known = (): void => {}
+    h.logins = new Promise<void>((done) => {
+      known = done
+    })
+    status = body({ tours: [HELLO, ...TOURS] })
+    render(<SetupChecklist />)
+    await screen.findByTestId('setup-row-tunnel')
+    await waitFor(() => expect(h.helloReads).toBe(1))
+    await settled()
+    expect(group()).toBeNull()
+    await act(async () => known())
+    await waitFor(() => expect(group()?.querySelectorAll('[data-setup-tour]')).toHaveLength(4))
   })
 
   it('reads nothing about agents or tools while the server doesn’t offer it', async () => {

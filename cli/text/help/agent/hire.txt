@@ -118,11 +118,14 @@ FLAGS
                           pass --agent codex.
   --enabled <bool>        true | false (default: true). false pauses the agent
                           without changing its configured mode.
-  --connect <name>        Wire a connection to another agent (repeatable): a
-                          workspace here, or agent::host on a paired server.
-                          Connections are always mutual (bidirectional). The
-                          daemon resolves each one first (dry run too); one it
-                          can't find is not_found (exit 4).
+  --connect <name>        Wire a connection from the new agent to another agent
+                          (repeatable): a workspace here, or agent::host on a
+                          paired server. The connection is the new agent's,
+                          and its line names it; connections are always
+                          mutual (bidirectional). The daemon resolves each one
+                          first (dry run too); one it can't find is not_found
+                          (exit 4). An agent hiring needs its own "Let this
+                          agent add connections" (else exit 3).
   --project <p>           Add the new agent to a project (name or id; repeatable —
                           see `k2 project list`). Already a member = reported
                           no-op. The FIRST member of an empty project becomes

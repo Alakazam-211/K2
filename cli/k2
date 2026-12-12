@@ -60900,7 +60900,7 @@ cmd_schema() {
         {"name": "--persona", "arg": "file.md", "description": "Use this file as the agent's persona (copied to <dir>/.k2/agent/ROLE.md)."},
         {"name": "--mode", "arg": "mode", "description": "off | custom | manager | k2 (default: custom). 'off' also sets enabled=false."},
         {"name": "--enabled", "arg": "bool", "description": "true | false (default: true). false pauses without changing mode."},
-        {"name": "--connect", "arg": "name", "description": "Wire a connection to another agent (repeatable). Connections are always mutual (bidirectional)."},
+        {"name": "--connect", "arg": "name", "description": "Wire a connection from the new agent to another agent (repeatable); the connection is the new agent's. Connections are always mutual (bidirectional)."},
         {"name": "--project", "arg": "project", "description": "Add the new agent to a project (name or id, repeatable; see k2 project list). Already a member = reported no-op; the FIRST member of an empty project becomes its Point of Contact (becamePoc)."},
         {"name": "--focus-group", "arg": "group", "description": "Assign the workspace to a Focus Group (name or id). none/off clears. Unknown group = exit 4."},
         {"name": "--color", "arg": "hex|rgb", "description": "Workspace color as #rrggbb, #rgb, rgb(r,g,b), or r,g,b. Not limited to the GUI swatches."},
@@ -83801,11 +83801,14 @@ FLAGS
                           pass --agent codex.
   --enabled <bool>        true | false (default: true). false pauses the agent
                           without changing its configured mode.
-  --connect <name>        Wire a connection to another agent (repeatable): a
-                          workspace here, or agent::host on a paired server.
-                          Connections are always mutual (bidirectional). The
-                          daemon resolves each one first (dry run too); one it
-                          can't find is not_found (exit 4).
+  --connect <name>        Wire a connection from the new agent to another agent
+                          (repeatable): a workspace here, or agent::host on a
+                          paired server. The connection is the new agent's,
+                          and its line names it; connections are always
+                          mutual (bidirectional). The daemon resolves each one
+                          first (dry run too); one it can't find is not_found
+                          (exit 4). An agent hiring needs its own "Let this
+                          agent add connections" (else exit 3).
   --project <p>           Add the new agent to a project (name or id; repeatable —
                           see `k2 project list`). Already a member = reported
                           no-op. The FIRST member of an empty project becomes
@@ -85391,7 +85394,8 @@ def emit(ok, changed):
         elif step == "set-db-access":
             line = "db-access: %s" % a["access"]
         elif step == "connect":
-            line = "connect: %s (bidirectional)" % a["peer"]
+            # The workspace the connection is for: the hire's, always.
+            line = "connect: %s to %s (bidirectional)" % (display_name, a["peer"])
             if a.get("warn"):
                 line += "  (warn: %s)" % a["warn"]
         elif step == "join-project":
@@ -85876,7 +85880,21 @@ for a in by_step.get("connect", []):
         code = err.get("code") if isinstance(err, dict) else None
         hint = err.get("hint") if isinstance(err, dict) else str(err)
         step_failed(a, code or "daemon_error", "connect %s failed: %s" % (peer, hint),
-                    3 if code == "agents_create_connections_disabled" else None)
+                    3 if code in ("agents_create_connections_disabled", "own_workspace_only") else None)
+        continue
+    # The daemon names the workspace whose connection it is (0.47.5): it
+    # must be the hire's. In a session an answer naming none is an older
+    # daemon, which made it this agent's own, so the hire has no edge.
+    made = resp.get("workspace")
+    made = made.get("path") if isinstance(made, dict) else None
+    if not isinstance(made, str) or not made:
+        made = "this agent's own workspace" if in_session else None
+    elif os.path.realpath(made) == os.path.realpath(path):
+        made = None
+    if made:
+        step_failed(a, "wrong_workspace",
+                    "connect %s: the connection was made for %s, not for %s, which can't use it; from %s, run: k2 connections add %s"
+                    % (peer, made, display_name, display_name, peer))
         continue
     if resp.get("noop"):
         a["status"] = "skipped"

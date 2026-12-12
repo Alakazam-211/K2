@@ -815,6 +815,39 @@ pub fn connections_for_actor(
     {
         return Err(CONNECTIONS_MUTATE_DENIED_HINT.to_string());
     }
+    connections_unchecked(project_path, action, target, rel_type, actor_is_privileged)
+}
+
+/// An agent's add or remove for a workspace it hired (`k2 agent hire
+/// --connect`, 0.47.5): the connection is `project_path`'s (the hired
+/// workspace's), and the switch that allows it is the HIRER's own "Let
+/// this agent add connections" (`hirer_path`), since the hirer is the one
+/// acting. Never privileged: a gone remote binding stays a person's to
+/// re-add. The caller has checked that the hirer hired `project_path`.
+pub fn connections_for_hirer(
+    project_path: &str,
+    hirer_path: &str,
+    action: &str,
+    target: Option<&str>,
+    rel_type: Option<&str>,
+) -> Result<String, String> {
+    if !matches!(action, "add" | "remove") {
+        return Err(format!("an agent changes a hired agent's connections by add or remove, not '{action}'"));
+    }
+    if !crate::workspace::settings::agents_can_create_connections_for_path(hirer_path) {
+        return Err(CONNECTIONS_MUTATE_DENIED_HINT.to_string());
+    }
+    connections_unchecked(project_path, action, target, rel_type, false)
+}
+
+/// The actions themselves, after the caller's switch check.
+fn connections_unchecked(
+    project_path: &str,
+    action: &str,
+    target: Option<&str>,
+    rel_type: Option<&str>,
+    actor_is_privileged: bool,
+) -> Result<String, String> {
     match action {
         "list" => {
             let peers = list_peers(project_path)?;

@@ -2069,7 +2069,8 @@ def emit(ok, changed):
         elif step == "set-db-access":
             line = "db-access: %s" % a["access"]
         elif step == "connect":
-            line = "connect: %s (bidirectional)" % a["peer"]
+            # The workspace the connection is for: the hire's, always.
+            line = "connect: %s to %s (bidirectional)" % (display_name, a["peer"])
             if a.get("warn"):
                 line += "  (warn: %s)" % a["warn"]
         elif step == "join-project":
@@ -2554,7 +2555,21 @@ for a in by_step.get("connect", []):
         code = err.get("code") if isinstance(err, dict) else None
         hint = err.get("hint") if isinstance(err, dict) else str(err)
         step_failed(a, code or "daemon_error", "connect %s failed: %s" % (peer, hint),
-                    3 if code == "agents_create_connections_disabled" else None)
+                    3 if code in ("agents_create_connections_disabled", "own_workspace_only") else None)
+        continue
+    # The daemon names the workspace whose connection it is (0.47.5): it
+    # must be the hire's. In a session an answer naming none is an older
+    # daemon, which made it this agent's own, so the hire has no edge.
+    made = resp.get("workspace")
+    made = made.get("path") if isinstance(made, dict) else None
+    if not isinstance(made, str) or not made:
+        made = "this agent's own workspace" if in_session else None
+    elif os.path.realpath(made) == os.path.realpath(path):
+        made = None
+    if made:
+        step_failed(a, "wrong_workspace",
+                    "connect %s: the connection was made for %s, not for %s, which can't use it; from %s, run: k2 connections add %s"
+                    % (peer, made, display_name, display_name, peer))
         continue
     if resp.get("noop"):
         a["status"] = "skipped"

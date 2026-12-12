@@ -82,7 +82,7 @@ ok "dry run: FAILED not_found for k2::nowhere.k2.dev, would-apply for the local 
 set +e
 human="$(k2 agent hire "$dir" --connect "k2::nowhere.k2.dev" --dry-run 2>/dev/null)"
 set -e
-grep -q '\[FAILED\] *connect: k2::nowhere.k2.dev' <<<"$human" || fail "text plan shows FAILED: $human"
+grep -q '\[FAILED\] *connect: [^ ]* to k2::nowhere.k2.dev' <<<"$human" || fail "text plan shows FAILED: $human"
 grep -q 'would fail' <<<"$human" || fail "text plan says it would fail: $human"
 ok "text plan shows the FAILED step"
 

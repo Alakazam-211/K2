@@ -528,12 +528,43 @@ pub fn apply(h: &mut Hire) -> R<()> {
                 ),
                 other => (Value::Null, s(&py::str_of(other))),
             };
-            let exit = ops::py_eq(&code, &s("agents_create_connections_disabled")).then_some(3);
+            let exit = (ops::py_eq(&code, &s("agents_create_connections_disabled"))
+                || ops::py_eq(&code, &s("own_workspace_only")))
+            .then_some(3);
             step_failed_on(
                 &mut h.actions[i],
                 or(Some(&code), s("daemon_error")),
                 s(&format!("connect {peer} failed: {}", py::str_of(&hint))),
                 exit,
+            );
+            continue;
+        }
+        // The daemon names the workspace whose connection it is (0.47.5):
+        // it must be the hire's. In a session an answer naming none is an
+        // older daemon, which made it this agent's own, so the hire has no
+        // edge.
+        let named = match act::get(&resp, "workspace") {
+            Some(w @ Value::Object(_)) => match act::get(w, "path") {
+                Some(p @ Value::Str(_)) => Some(py::str_of(p)).filter(|p| !p.is_empty()),
+                _ => None,
+            },
+            _ => None,
+        };
+        let made = match named {
+            None => h.in_session.then(|| "this agent's own workspace".to_string()),
+            Some(m) if pypath::realpath(&m) == pypath::realpath(&path) => None,
+            Some(m) => Some(m),
+        };
+        if let Some(made) = made {
+            let name = py::str_of(&h.display_name);
+            step_failed_on(
+                &mut h.actions[i],
+                s("wrong_workspace"),
+                s(&format!(
+                    "connect {peer}: the connection was made for {made}, not for {name}, which can't use it; from {name}, run: {} connections add {peer}",
+                    cli()
+                )),
+                None,
             );
             continue;
         }

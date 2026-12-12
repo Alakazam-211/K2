@@ -15774,7 +15774,7 @@ async fn handle_one_request(
             // Never trust a query/body stamp (verification 0.46.4: a Member
             // sent `principal_bound=1&project_id=…` and was read as an
             // agent): only a validated passport sets it, below.
-            params.remove(crate::caller_workspace::PRINCIPAL_BOUND_KEY);
+            crate::caller_workspace::strip_request_stamps(&mut params);
             // Scoped agent principal is never privileged for mutate.
             let privileged = scoped_principal.is_none()
                 && super::http::token_is_owner_or_admin(&query, state.token.as_str());
@@ -15787,6 +15787,11 @@ async fn handle_one_request(
                 },
             );
             if let Some(ref principal) = scoped_principal {
+                // Its own `project=` claim survives the stamp (0.47.5): an
+                // add or remove for a workspace it hired is that workspace's,
+                // any other is refused, never made its own
+                // (`misc_routes::connections_hire_target`).
+                crate::caller_workspace::keep_client_project(&mut params);
                 crate::caller_workspace::stamp_principal(&mut params, principal);
             }
             let p_owned = p.to_string();

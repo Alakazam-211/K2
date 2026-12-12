@@ -67,13 +67,14 @@ EXISTING="$WORK/hired-by-someone-else"
 cat >"$WORK/stub.py" <<'PY'
 import json, os, socketserver, threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 LOG_FILE = os.environ["LOG_FILE"]
 MODE_FILE = os.environ["MODE_FILE"]
 OWNER = os.environ["OWNER"]
 PASSPORT = os.environ["PASSPORT"]
 EXISTING = os.environ["EXISTING"]
+WS_PATH = os.environ["WS_PATH"]
 REFUSED = '{"error":"Invalid or missing auth token"}'
 # The hire's routes a passport is admitted on (session_token.rs
 # is_agent_verb). Any other route answers a passport the daemon's 403.
@@ -131,7 +132,20 @@ def answer(path, method, query, who, body):
     if path == "/cli/connections":
         if "action=resolve" in query:
             return 200, {"ok": True, "kind": "local", "path": "/srv/peer"}
-        return 200, {"ok": True}
+        # An add names the workspace whose connection it is (0.47.5): the
+        # one `project=` named. The daemon before it made a passport's add
+        # the agent's own and named none (connect-old); connect-own names
+        # the agent's own; connect-refused is the 0.47.5 daemon's refusal
+        # of a workspace the agent didn't hire.
+        made = (parse_qs(query).get("project") or [""])[0]
+        if mode() == "connect-refused":
+            return 403, {"ok": False, "error": {"code": "own_workspace_only",
+                         "hint": "an agent changes the connections of its own workspace or of an agent it hired"}}
+        if mode() == "connect-old":
+            return 200, {"ok": True, "success": True}
+        if mode() == "connect-own":
+            made = WS_PATH
+        return 200, {"ok": True, "success": True, "workspace": {"path": made}}
     if path == "/cli/workspace/msg":
         return 200, {"success": True}
     if path == "/cli/presets/list":
@@ -209,7 +223,7 @@ PORT="$("$PY" -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); pri
 : >"$LOG_FILE"
 : >"$MODE_FILE"
 LOG_FILE="$LOG_FILE" MODE_FILE="$MODE_FILE" PORT="$PORT" SOCK_PATH="$SOCK" OWNER="$OWNER" PASSPORT="$PASSPORT" \
-    EXISTING="$EXISTING" "$PY" "$WORK/stub.py" &
+    EXISTING="$EXISTING" WS_PATH="$WORK/ws" "$PY" "$WORK/stub.py" &
 STUB_PID=$!
 up=0
 for _i in $(seq 1 50); do
@@ -312,6 +326,61 @@ for s in set-name set-default-agent seed-context join-project connect onboard; d
 done
 st="$("$PY" -c 'import json,sys; d=json.loads(sys.argv[1]); print([a["step"] for a in d["actions"] if a["step"] in ("set-mode","launch")])' "$out")"
 assert_eq "session hire: no mode write and no launch route" "$st" "[]"
+# The connection is the hire's: the add names the hired folder (0.47.5).
+cq="$("$PY" -c 'import json, sys
+from urllib.parse import parse_qs
+for line in open(sys.argv[1]):
+    r = json.loads(line)
+    if r.get("path") == "/cli/connections" and "action=add" in r.get("query", ""):
+        print(parse_qs(r["query"])["project"][0]); break' "$LOG_FILE")"
+assert_eq "session hire: the add is for the hired folder" "$cq" "$WORK/scout"
+
+# connect_status: the connect step's "status code" from the JSON in $out.
+connect_status() {
+    "$PY" -c 'import json,sys; d=json.loads(sys.argv[1]); print(" ".join("%s %s" % (a["status"], (a.get("error") or {}).get("code", "-")) for a in d["actions"] if a["step"]=="connect"))' "$out"
+}
+
+echo "== in a session: the connect line names the hired agent =="
+run "${SESSION[@]}" -- agent hire "$WORK/scout-text" --name "Scout Text" --connect peer
+assert_eq "connect line: exit 0 ($err)" "$rc" "0"
+assert_contains "connect line: done, for the hired agent" "$out" "connect: Scout Text to peer (bidirectional)"
+case "$(printf '%s\n' "$out" | grep 'connect: ' | sed 's/^ *//')" in
+    "[done]"*) ok "connect line: [done]" ;;
+    *) bad "connect line: not [done]: $(printf %q "$out")" ;;
+esac
+
+echo "== in a session: a connection made for the agent's own workspace is a failure =="
+# The 0.46.17 to 0.47.4 daemon made a passport's add the agent's own and
+# named no workspace: the hire printed [done] and the new agent had no
+# connection. The CLI now fails that step, naming whose it was.
+for m in connect-old connect-own; do
+    printf '%s' "$m" >"$MODE_FILE"
+    run "${SESSION[@]}" -- agent hire "$WORK/scout-$m" --name "Scout Old" --connect peer --json
+    : >"$MODE_FILE"
+    assert_eq "$m: exit 1" "$rc" "1"
+    assert_eq "$m: the connect step failed" "$(connect_status)" "failed wrong_workspace"
+    hint="$("$PY" -c 'import json,sys; d=json.loads(sys.argv[1]); print([a for a in d["actions"] if a["step"]=="connect"][0]["error"]["hint"])' "$out")"
+    assert_contains "$m: the hint names the hired agent and the fix" "$hint" "not for Scout Old, which can't use it; from Scout Old, run: k2 connections add peer"
+done
+assert_contains "connect-own: the hint names whose it was" "$hint" "made for $WORK/ws,"
+printf 'connect-old' >"$MODE_FILE"
+run "${SESSION[@]}" -- agent hire "$WORK/scout-old-text" --name "Scout Old" --connect peer
+: >"$MODE_FILE"
+assert_eq "connect-old, text: exit 1" "$rc" "1"
+cline="$(printf '%s\n' "$out" | grep 'connect: ' | sed 's/^ *//')"
+case "$cline" in
+    "[FAILED]"*"connect: Scout Old to peer (bidirectional)  (wrong_workspace: "*) ok "connect-old, text: the FAILED connect line" ;;
+    *) bad "connect-old, text: want a FAILED connect line, got $(printf %q "$cline")" ;;
+esac
+assert_lacks "connect-old, text: no [done] connect line" "$cline" "[done]"
+assert_contains "connect-old, text: says it was this agent's own" "$out$err" "made for this agent's own workspace"
+
+echo "== in a session: the daemon's refusal of a workspace the agent didn't hire =="
+printf 'connect-refused' >"$MODE_FILE"
+run "${SESSION[@]}" -- agent hire "$WORK/scout-refused" --name "Scout R" --connect peer --json
+: >"$MODE_FILE"
+assert_eq "connect refused: exit 3" "$rc" "3"
+assert_eq "connect refused: the connect step failed" "$(connect_status)" "failed own_workspace_only"
 
 echo "== in a session: catalog --context with no --agent =="
 # The core's own done steps and the stacked context both count as a change.
@@ -458,6 +527,22 @@ paths="$(field path | tr '\n' ' ')"
 for p in /cli/agent/conf /cli/agents/hire /cli/workspace/set /cli/workspace/set-agent-display-name; do
     assert_contains "owner hire: asks $p" "$paths" "$p"
 done
+
+echo "== outside a session: the owner token's connect is the hire's, as before =="
+# The owner's add was always the named workspace's; an older daemon that
+# names none is still believed. One that names another workspace is not.
+for m in "" connect-old; do
+    printf '%s' "$m" >"$MODE_FILE"
+    run -- agent hire "$WORK/owner-connect${m:+-$m}" --name Owned --connect peer --json
+    : >"$MODE_FILE"
+    assert_eq "owner connect ${m:-new}: exit 0 ($err)" "$rc" "0"
+    assert_eq "owner connect ${m:-new}: done" "$(connect_status)" "done -"
+done
+printf 'connect-own' >"$MODE_FILE"
+run -- agent hire "$WORK/owner-connect-own" --name Owned --connect peer --json
+: >"$MODE_FILE"
+assert_eq "owner connect, another workspace named: exit 1" "$rc" "1"
+assert_eq "owner connect, another workspace named: failed" "$(connect_status)" "failed wrong_workspace"
 
 echo "== outside a session: the core's own steps count as a change =="
 # The stub's settings write answers the mode as already set, so the hire

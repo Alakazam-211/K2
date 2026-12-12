@@ -671,6 +671,24 @@ pub fn dispatch(path: &str, params: &HashMap<String, String>) -> Option<CliRespo
                         }
                     }
                 }
+                // An agent's add or remove naming another workspace with
+                // `project=` (0.47.5): a workspace it hired is acted on,
+                // under the agent's own switch (`k2 agent hire --connect`
+                // from a session); any other is refused. Before, the stamp
+                // made every one the agent's own workspace's, and the hire
+                // printed [done] for an edge the hired agent didn't have.
+                let (p, hirer_path) = if is_agent && matches!(action.as_str(), "add" | "remove") {
+                    match crate::caller_workspace::principal_from_params(params) {
+                        Some(pr) => match connections_hire_target(params, &p, &pr.workspace_uuid) {
+                            Ok(Some(hired)) => (hired, Some(p)),
+                            Ok(None) => (p, None),
+                            Err(r) => return Some(r),
+                        },
+                        None => (p, None),
+                    }
+                } else {
+                    (p, None)
+                };
                 // 0.46.18 papercut 8: an add's note, checked before the add.
                 let note = if action == "add" {
                     match crate::connection_note::checked(params.get("note").map(String::as_str)) {
@@ -680,14 +698,27 @@ pub fn dispatch(path: &str, params: &HashMap<String, String>) -> Option<CliRespo
                 } else {
                     None
                 };
-                match k2_core::connections::connections_for_actor(
-                    &p,
-                    &action,
-                    target.as_deref(),
-                    rel_type.as_deref(),
-                    actor_is_privileged,
-                ) {
+                let result = match hirer_path.as_deref() {
+                    Some(hirer) => k2_core::connections::connections_for_hirer(
+                        &p,
+                        hirer,
+                        &action,
+                        target.as_deref(),
+                        rel_type.as_deref(),
+                    ),
+                    None => k2_core::connections::connections_for_actor(
+                        &p,
+                        &action,
+                        target.as_deref(),
+                        rel_type.as_deref(),
+                        actor_is_privileged,
+                    ),
+                };
+                match result {
                     Ok(body) => {
+                        // An add names the workspace whose connection it is
+                        // (0.47.5): `k2 agent hire` checks it is the hire's.
+                        let body = if action == "add" { with_workspace(&body, &p) } else { body };
                         // The note, once, to both agents of a NEW local
                         // connection (never on a noop or a remote add).
                         if let Some(n) = note.as_deref() {
@@ -1692,6 +1723,82 @@ pub fn dispatch(path: &str, params: &HashMap<String, String>) -> Option<CliRespo
 // connections, the dispatcher's `actor_privileged` stamp), so each entry
 // checks that floor again with the answerer's current role, then runs the
 // route's own arm above. Card and Settings stay one door.
+
+/// The workspace an agent's `/cli/connections` add or remove is for, when
+/// its own `project=` claim (kept under
+/// [`crate::caller_workspace::CLIENT_PROJECT_KEY`] before the stamp) names
+/// another registered workspace (0.47.5). `own` is the agent's own path
+/// (the stamped `project`), `hirer_id` its workspace id.
+///
+/// - No claim, its own workspace, or a folder that is no workspace (a
+///   subfolder of its own): `Ok(None)`, the agent's own, as before.
+/// - A workspace this agent hired, still a live member of the hire
+///   (`hire::ledger::hired_by_agent`), and not an admin agent it may not
+///   touch: `Ok(Some(path))`.
+/// - Any other workspace: refused (403 `own_workspace_only`), never
+///   silently made the agent's own connection.
+fn connections_hire_target(
+    params: &HashMap<String, String>,
+    own: &str,
+    hirer_id: &str,
+) -> Result<Option<String>, CliResponse> {
+    let Some(claim) = params
+        .get(crate::caller_workspace::CLIENT_PROJECT_KEY)
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+    else {
+        return Ok(None);
+    };
+    let path = match crate::workspace_msg::resolve_workspace_detailed(claim) {
+        crate::workspace_msg::WorkspaceResolve::Found(path) => path,
+        _ => return Ok(None),
+    };
+    if path == own {
+        return Ok(None);
+    }
+    let hired = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        k2_core::workspace::agent_identity::resolve_project_id(&conn, &path)
+            .is_some_and(|id| {
+                k2_core::hire::ledger::hired_by_agent(&conn, hirer_id, &id)
+                    && !crate::admin_agent::ordinary::withholds(hirer_id, &id)
+            })
+    };
+    if hired {
+        return Ok(Some(path));
+    }
+    Err(CliResponse {
+        status: "403 Forbidden",
+        content_type: "application/json",
+        body: serde_json::json!({
+            "ok": false,
+            "error": {
+                "code": "own_workspace_only",
+                "hint": format!(
+                    "an agent changes the connections of its own workspace or of an agent it hired, and {path} is neither; a person can do this for another workspace"
+                ),
+            },
+        })
+        .to_string(),
+    })
+}
+
+#[cfg(test)]
+#[path = "connections_hire_target_tests.rs"]
+mod connections_hire_target_tests;
+
+/// An add's answer with `workspace: {path}`, the workspace whose
+/// connection it is. An answer that is not a JSON object is left as it is.
+fn with_workspace(body: &str, path: &str) -> String {
+    match serde_json::from_str::<serde_json::Value>(body) {
+        Ok(mut v) if v.is_object() => {
+            v["workspace"] = serde_json::json!({ "path": path });
+            v.to_string()
+        }
+        _ => body.to_string(),
+    }
+}
 
 fn entry_params(pairs: &[(&str, &str)]) -> HashMap<String, String> {
     pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()

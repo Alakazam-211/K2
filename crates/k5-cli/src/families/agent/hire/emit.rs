@@ -122,7 +122,8 @@ pub fn emit(h: &mut Hire, ok: bool, changed: bool, from: &[Frame]) -> R<()> {
             ),
             "set-db-access" => format!("db-access: {}", line_of(g("access"))),
             "connect" => {
-                let mut l = format!("connect: {} (bidirectional)", line_of(g("peer")));
+                // The workspace the connection is for: the hire's, always.
+                let mut l = format!("connect: {name_s} to {} (bidirectional)", line_of(g("peer")));
                 if truthy(g("warn")) {
                     l.push_str(&format!("  (warn: {})", line_of(g("warn"))));
                 }

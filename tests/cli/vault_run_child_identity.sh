@@ -79,6 +79,10 @@ def handler(chan):
             elif path == "/cli/vault/run":
                 out = {"runId": "r1", "items": [{"name": "KEY", "env": "KEY", "how": "env",
                         "valueB64": base64.b64encode(value.encode()).decode()}]}
+            elif path == "/cli/permission/enabled":
+                # Permission cards on: off, `k2 permission status` is refused
+                # (exit 3) before it sends anything.
+                out = {"enabled": True}
             else:
                 out = {"ok": True}
             data = json.dumps(out).encode()

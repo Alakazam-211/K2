@@ -306,6 +306,9 @@ interface Project {
   mobileTabEnabled?: number | null
   // 0356 — "Sessions in the Thread" (0/1, default 0 / OFF). Missing → off.
   sessionsInThread?: number
+  // 0357 — "Messages wait while the agent asks something" (0/1, default 1 /
+  // ON). Missing → on.
+  holdMessagesAtPrompt?: number
   // 0103 — workspace address token. Empty until backfilled / minted.
   handle?: string
   // The agent's display name (AGENT.md `display_name`, else the folder's

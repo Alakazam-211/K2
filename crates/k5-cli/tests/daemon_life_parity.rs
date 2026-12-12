@@ -1923,13 +1923,24 @@ fn daemon_life_lines_say_the_brand_s_name() {
 const FIX_VERSION: &str = "0.46.9";
 /// The stand-in daemon binary.
 const FIX_BIN: &str = "#!/bin/sh\necho stand-in k2-daemon\n";
-/// The update keys, U2 then U3 (the shell's `_DAEMON_UPDATE_PUBKEYS`): the
-/// first primary and the last key, the offline backup (one key in a brand
-/// that has only one).
+/// The first and the last update key, U2 and U3 (the shell's
+/// `_DAEMON_UPDATE_PUBKEYS`; U2b sits between them): the first primary and
+/// the offline backup (one key in a brand that has only one).
 const U2: &str = k5_cli::families::daemon::install::UPDATE_KEYS[0].public_key_b64;
 const U3: &str = k5_cli::families::daemon::install::UPDATE_KEYS
     [k5_cli::families::daemon::install::UPDATE_KEYS.len() - 1]
     .public_key_b64;
+
+/// `verify`'s call with every update key in order, as both sides try them
+/// when none before the last one signed it (a backup-key release, or a
+/// signature no update key made): U2, U2b, U3 in brands k2 and k5. Neither
+/// side scopes a key by the release's version.
+fn every_key(verify: fn(&str) -> String) -> Vec<String> {
+    k5_cli::families::daemon::install::UPDATE_KEYS
+        .iter()
+        .map(|k| verify(k.public_key_b64))
+        .collect()
+}
 
 fn tagged_manifest(v: &str) -> String {
     format!(
@@ -2691,8 +2702,7 @@ fn daemon_install_downloads_verifies_and_installs_as_the_shell_does() {
             ),
             cat_then(vec![tagged.clone()], {
                 let mut v = downloads("linux-x86_64");
-                v.push(verify_with(U2));
-                v.push(verify_with(U3));
+                v.extend(every_key(verify_with));
                 v
             }),
         ),
@@ -2708,8 +2718,7 @@ fn daemon_install_downloads_verifies_and_installs_as_the_shell_does() {
             ),
             cat_then(vec![latest.clone()], {
                 let mut v = downloads("linux-x86_64");
-                v.push(verify_with(U2));
-                v.push(verify_with(U3));
+                v.extend(every_key(verify_with));
                 v
             }),
         ),
@@ -2965,8 +2974,7 @@ fn daemon_install_downloads_verifies_and_installs_as_the_shell_does() {
             cat_then(vec![latest.clone()], {
                 let mut v = good.clone();
                 v.extend(k5_downloads());
-                v.push(k5_verify_with(U2));
-                v.push(k5_verify_with(U3));
+                v.extend(every_key(k5_verify_with));
                 v
             }),
         ),

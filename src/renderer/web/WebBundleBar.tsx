@@ -4,24 +4,25 @@
  * to a newer published bundle while this tab was open; a plain note when
  * the server's bundle isn't published. Clicks and keys fall through
  * everywhere except the bar's own buttons.
+ *
+ * It looks like the status pill it sits above (components/StatusPill): the
+ * toast's surface and the shared Button, all from the theme's tokens. A page
+ * with no theme chosen yet gets the tokens' own defaults (:root), where ground
+ * and text still belong together. Only its place and layout are set here.
  */
 
 import React from 'react'
+import { STATUS_PILL_SURFACE } from '@/components/StatusPill'
+import { Button } from '@/components/ui/Button'
+import { floatMaterial } from '@/components/ui/float-material'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { shortBox } from '@/lib/short-box'
 import { reloadOntoOfferedBundle, useWebBundleBar, type BundleBar } from './bundle-version'
 
 /** The bar's words (exported for tests). */
 export function webBundleBarText(bar: BundleBar): string {
   if (bar.kind === 'updated') return `${PRODUCT_NAME} was updated to ${bar.version}.`
   return `This server runs ${PRODUCT_NAME} ${bar.version}, but its web client isn't published yet. You're on ${bar.bundleVersion || 'an older client'}, so some things may not work.`
-}
-
-const buttonStyle: React.CSSProperties = {
-  padding: '0.15rem 0.6rem',
-  fontSize: '0.75rem',
-  borderRadius: 0,
-  border: '1px solid var(--color-border, rgba(255,255,255,0.25))',
-  cursor: 'pointer',
 }
 
 export function WebBundleBar(): React.ReactElement | null {
@@ -44,6 +45,7 @@ export function WebBundleBarView({
       role="status"
       aria-live="polite"
       data-testid="web-bundle-bar"
+      data-k2-chamfer-float="menu"
       style={{
         position: 'fixed',
         left: 0,
@@ -57,40 +59,27 @@ export function WebBundleBarView({
       }}
     >
       <div
+        ref={shortBox}
+        {...floatMaterial('toast')}
+        className={`${STATUS_PILL_SURFACE} type-control`}
         style={{
           display: 'flex',
           alignItems: 'center',
           gap: '0.5rem',
           maxWidth: 'min(40rem, calc(var(--k2-vw) - 2rem))',
           padding: '0.4rem 0.85rem',
-          borderRadius: 'var(--radius-box, 0px)',
-          background: 'rgba(20,20,20,0.92)',
-          border: '1px solid var(--color-border, rgba(255,255,255,0.12))',
-          boxShadow: '0 2px 12px rgba(0,0,0,0.35)',
-          color: 'var(--color-text-primary, #e0e0e0)',
-          fontFamily: 'system-ui, -apple-system, sans-serif',
-          fontSize: '0.8rem',
           pointerEvents: 'auto',
         }}
       >
         <span>{webBundleBarText(bar)}</span>
         {bar.kind === 'updated' && (
-          <button
-            type="button"
-            onClick={() => reloadOntoOfferedBundle(bar.version, bar.via)}
-            style={{ ...buttonStyle, background: 'var(--color-accent, #2f6feb)', color: 'var(--color-on-accent)' }}
-          >
+          <Button variant="accent" className="flex-shrink-0" onClick={() => reloadOntoOfferedBundle(bar.version, bar.via)}>
             Reload
-          </button>
+          </Button>
         )}
-        <button
-          type="button"
-          aria-label="Dismiss"
-          onClick={onDismiss}
-          style={{ ...buttonStyle, background: 'transparent', color: 'inherit' }}
-        >
+        <Button variant="ghost" className="flex-shrink-0" aria-label="Dismiss" onClick={onDismiss}>
           ×
-        </button>
+        </Button>
       </div>
     </div>
   )

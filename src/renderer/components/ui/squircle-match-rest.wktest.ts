@@ -18,12 +18,14 @@ import { compile } from 'tailwindcss'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { SQUIRCLE_MATCH } from '../../../../scripts/squircle-svg.mjs'
 import { buildSessionsModel } from '@/lib/sessions-model'
+import { SHORT_BOX_PX } from '@/lib/short-box'
 import { STAGE_CSS } from '../LiveView/scene/stageCss'
 import { MONITOR_CSS } from '../LiveView/timeline/monitorCss'
 import { SessionsPaneView } from '../SessionsPane/SessionsPane'
 import { CallControlBar, CallPanelButton } from '../Voice/CallControls'
 import { StatusPill } from '../StatusPill'
 import { Button } from './Button'
+import { Callout } from './Callout'
 import { floatMaterial } from './float-material'
 
 const require = createRequire(import.meta.url)
@@ -44,6 +46,7 @@ async function appCss(classes: string[]): Promise<string> {
 
 const div = (attrs: Record<string, unknown>, ...kids: (ReactElement | string)[]): ReactElement => h('div', attrs, ...kids)
 const noop = (): void => {}
+const LONG = 'A callout long enough to run over several lines, so it has room for the whole corner of a box. '.repeat(9)
 const icon = (px: number): ReactElement => h('svg', { width: px, height: px, className: 'block' })
 /** A call button's markup at the bar's size (CallControls.tsx, CallButton). */
 const callButton = (px: number): ReactElement =>
@@ -80,6 +83,7 @@ const SHAPES: Shape[] = [
   ["a segment's tip", '.k2-segment-tip', '--radius-menu'],
   ["an unsaved tab's tip", '[data-tab-unsaved-tip]', '--radius-field'],
   ['the status pill', '[data-status-pill]', '--radius-box'],
+  ['a box marked short', '[data-k2-short]', '--radius-box'],
   ['a colour swatch', '.swatch', null],
 ]
 const MARKUP = renderToStaticMarkup(
@@ -107,6 +111,8 @@ const MARKUP = renderToStaticMarkup(
     // TabUnsavedDot's tip, which it shows on hover.
     h('span', { key: 'unsaved', role: 'tooltip', 'data-tab-unsaved-tip': '', style: { position: 'fixed', padding: '4px 8px', whiteSpace: 'nowrap', fontSize: 'var(--type-sm)', border: '1px solid', borderRadius: 'var(--radius-field)' }, ...floatMaterial('popover') }, 'Unsaved changes. Close saves them first.'),
     h('span', { key: 'swatch', 'data-k2-chamfer': 'chip', className: 'swatch w-5 h-5 flex-shrink-0 rounded-[var(--radius-pill)] border-transparent', style: { background: 'var(--color-presence-1)' } }),
+    ...['One line.', LONG].map((text) => h(Callout, { key: text, tone: 'info', className: 'box' }, text)),
+    div({ key: 'card', 'data-settings-card': '', 'data-material': 'tile', className: 'box rounded-[var(--radius-box)] border' }, div({ className: 'row px-4 py-3 type-row' }, 'One row')),
     // The 3D stage, which names the look again for its dark palette (SceneStage.tsx).
     div(
       { key: 'stage', className: 'lv-scene-hero', style: { width: 560, height: 420, flex: 'none' } },
@@ -131,7 +137,17 @@ beforeAll(async () => {
   await page.setContent(
     `<!doctype html><html data-style="glass" data-palette="obsidian" data-scheme="dark" data-squircle="fallback" data-squircle-ready><head><meta charset="utf-8"><style>${css}</style></head><body style="margin:16px">${MARKUP}</body></html>`,
   )
+  await markShort()
 })
+/** What lib/short-box does in the app: mark the boxes that are short. */
+const markShort = (): Promise<void> =>
+  page.evaluate((limit) => {
+    for (const e of document.querySelectorAll<HTMLElement>('.box')) {
+      const height = e.getBoundingClientRect().height
+      e.toggleAttribute('data-k2-short', height < limit)
+      if (height < limit) e.style.setProperty('--k2-match-h', `${height}px`)
+    }
+  }, SHORT_BOX_PX)
 afterAll(async () => {
   await browser?.close()
 })
@@ -181,6 +197,14 @@ describe('the shapes named one by one, in WebKit', () => {
       }
     })
   }
+
+  it("guard: a callout on one line is no pill, a longer one keeps a box's corner, and a one-row card's row stays inside the card's", async () => {
+    const [one, long, card] = await measure('.box', '--radius-box')
+    expect([one.h < 40, one.r < one.h / 2 - 3]).toEqual([true, true])
+    expect([long.h > SHORT_BOX_PX, Math.abs(long.r - long.role) < 0.01]).toEqual([true, true])
+    const [row] = await measure('.box > .row', null)
+    expect([card.r < card.role, row.r < card.r, card.r - row.r < 1]).toEqual([true, true, true])
+  })
 
   it("guard: the 3D stage and everything on it take the page's corners, and follow the Corners setting", async () => {
     for (const base of [null, '8px', '0px']) {

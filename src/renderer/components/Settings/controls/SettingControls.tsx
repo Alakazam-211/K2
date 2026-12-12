@@ -24,6 +24,7 @@ import { Spinner } from '@/components/ui/Spinner'
 import { useBrowserOverlay } from '@/lib/browser-overlay'
 import { clientRectToCss, cssViewport } from '@/lib/app-zoom'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { shortBox } from '@/lib/short-box'
 import { useTip } from '@/lib/tip'
 
 /** Set inside a card group, so a row paints the card's padding and leaves its
@@ -256,6 +257,7 @@ export function SettingsLoadState({
   const reason = detail?.trim().replace(/[.\s]+$/, '')
   return (
     <Surface
+      ref={shortBox}
       chamfer
       material="tile"
       role={kind === 'error' ? 'alert' : 'status'}
@@ -373,7 +375,7 @@ export function SettingsGroup({
           // Rounds or cuts its corners without clipping (a row's inline menu
           // can hang past it). data-settings-card lets a Style that rounds
           // tiles round the first and last rows' fills to match.
-          <Surface chamfer material="tile" data-settings-card="" className="divide-y divide-[var(--color-border)]">
+          <Surface ref={shortBox} chamfer material="tile" data-settings-card="" className="divide-y divide-[var(--color-border)]">
             <SettingsCardContext.Provider value={true}>{children}</SettingsCardContext.Provider>
           </Surface>
         )}

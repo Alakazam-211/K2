@@ -50,6 +50,7 @@ import {
 } from './VaultDialogs'
 import { groupSecrets, kindLabel, sitesShort, whenWords } from './vault-copy'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { shortBox } from '@/lib/short-box'
 import { useTip } from '@/lib/tip'
 
 export {
@@ -632,7 +633,7 @@ export function VaultSection({ scope }: { scope: ServerScope }): React.JSX.Eleme
       </div>
 
       {notice ? (
-        <Surface chamfer material="tile" className="px-4 py-2.5" data-testid="vault-notice">
+        <Surface ref={shortBox} chamfer material="tile" className="px-4 py-2.5" data-testid="vault-notice">
           <div className="flex items-start justify-between gap-4">
             {notice.tone === 'ok' ? (
               <p role="status" className="flex items-start gap-1.5 type-hint text-[var(--color-status-ok-soft)]">

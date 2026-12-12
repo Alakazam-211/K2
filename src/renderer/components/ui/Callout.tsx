@@ -1,3 +1,4 @@
+import { shortBox } from '@/lib/short-box'
 import { cx } from './cx'
 
 /** The recurring banner pattern: 30% border wash + 10% fill wash + soft text.
@@ -26,6 +27,7 @@ export const CALLOUT_QUIET_TEXT = '[--color-text-muted:var(--color-text-secondar
 export function Callout({ tone = 'error', className, ...rest }: CalloutProps): React.JSX.Element {
   return (
     <div
+      ref={shortBox}
       data-k2-chamfer="surface"
       className={cx('border rounded-[var(--radius-box)] px-3 py-2 text-[11px]', CALLOUT_QUIET_TEXT, TONES[tone], className)}
       {...rest}

@@ -350,7 +350,7 @@ describe('continuous corners only where the engine draws them', () => {
     expect(i).toBeGreaterThanOrEqual(0)
     const avatar = shapeRules[i]
     expect(avatar.body).toMatch(/corner-shape:\s*var\(--corner-shape-avatar\)/)
-    for (const n of ['[data-status-dot]', '[class*="radius-badge"]', '[class*="radius-status"]']) expect(avatar.selector).toContain(n)
+    for (const n of ['[data-session-avatar]', '[data-status-dot]', '[class*="radius-badge"]', '[class*="radius-status"]']) expect(avatar.selector).toContain(n)
     const last = (shape: string): number => shapeRules.map((r) => r.body.includes(`var(--corner-shape-${shape})`)).lastIndexOf(true)
     expect(i).toBeGreaterThan(last('control'))
     expect(i).toBeGreaterThan(last('box'))

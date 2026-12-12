@@ -22,6 +22,7 @@ import { compile } from 'tailwindcss'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { SQUIRCLE_MATCH } from '../../../../scripts/squircle-svg.mjs'
 import { PresenceChip, PresenceMoreChip } from '../Presence/PresenceChip'
+import { SessionAvatar } from '../SessionsPane/SessionRow'
 import { PageTab } from '../TopBar/PageTab'
 import { Button } from './Button'
 
@@ -40,9 +41,9 @@ async function appCss(classes: string[]): Promise<string> {
       return { path, base: dirname(path), content: readFileSync(path, 'utf8') }
     },
   })
-  // The top bar's toggle and its ring live in the component's own file.
-  const toggle = readFileSync(resolve(renderer, 'components/TopBar/nav-home-server.css'), 'utf8')
-  return `${compiler.build(classes).replace(/@font-face\s*\{[^}]*\}/g, '')}\n${toggle}`
+  // The top bar's toggle and its ring, and the sessions, live in their components' own files.
+  const own = ['TopBar/nav-home-server.css', 'SessionsPane/sessions-pane.css'].map((f) => readFileSync(resolve(renderer, 'components', f), 'utf8'))
+  return [compiler.build(classes).replace(/@font-face\s*\{[^}]*\}/g, ''), ...own].join('\n')
 }
 
 /** The selectors that draw a corner as a percentage of the box, on the box itself. */
@@ -103,6 +104,8 @@ const SQUARES: ReactElement = box(
     h(PresenceChip, { key: `p${px}`, name: 'alice', role: 'member', size: px, you: px === 20 }),
     h(PresenceMoreChip, { key: `m${px}`, count: 12, size: px }),
   ]),
+  // A session's picture, in the pane's rows (26px) and the tray's (24px).
+  ...['data-session-row', 'data-tray-row'].map((row) => box({ key: row, [row]: '' }, h(SessionAvatar, { item: { name: 'reviewer' }, color: 'var(--color-presence-1)' } as never))),
   h('span', { className: 'lv-av', style: { display: 'inline-flex', width: 20, height: 20 } }, 'A'),
   h('input', { type: 'checkbox', className: 'k2-checkbox' }),
   h('input', { type: 'radio', className: 'k2-radio' }),

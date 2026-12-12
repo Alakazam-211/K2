@@ -117,7 +117,7 @@
 
   /* ── Avatars and status dots ───────────────────────────────────────── */
   html[data-style="glass"] :where(
-      [data-k2-avatar], [data-avatar], [data-sender-avatar], [data-home-chat-avatar], [data-conn-avatar], [data-zen-avatar],
+      [data-k2-avatar], [data-avatar], [data-sender-avatar], [data-home-chat-avatar], [data-session-avatar], [data-conn-avatar], [data-zen-avatar],
       [data-status-dot], [data-status-pill-dot], [data-recording-dot], [data-app-dot], [data-health-dot],
       [data-org-dot], [data-group-dot], [data-lv-dot], [data-garden-editor-dot], [data-zen-status-dot],
       [class*="radius-badge"], [class*="radius-status"], [style*="radius-badge"], [style*="radius-status"]

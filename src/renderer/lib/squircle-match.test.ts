@@ -228,9 +228,17 @@ describe('fully round shapes', () => {
   })
 
   it('guard: one rule draws every picture, and nothing but pictures', () => {
-    const rules = matchRules.filter((r) => /\[data-(k2-avatar|avatar|home-chat-avatar|k2-float-picture|presence-chip|presence-more)\]|\.lv-av\b/.test(r.selector))
+    const rules = matchRules.filter((r) => /\[data-(k2-avatar|avatar|home-chat-avatar|session-avatar|k2-float-picture|presence-chip|presence-more)\]|\.lv-av\b/.test(r.selector))
     expect(rules).toHaveLength(1)
     expect(rules[0].selector).not.toMatch(/button|\[data-page-tab\]|\[data-zen-send\]/)
+  })
+
+  it('guard: every picture the native shapes name by hand is in it too: Home chat\'s people and the sessions, not only the shared avatar', () => {
+    const picture = matchRules.find((r) => r.selector.includes('[data-k2-avatar]'))?.selector ?? ''
+    const native = strip(read('src/renderer/corners-squircle.css'))
+    for (const n of ['[data-home-chat-avatar]', '[data-session-avatar]']) expect([n, picture.includes(n), native.includes(n)]).toEqual([n, true, true])
+    // The pane's and the tray's one picture, with no class or inline radius to go by.
+    expect(read('src/renderer/components/SessionsPane/SessionRow.tsx')).toMatch(/<span data-session-avatar="" [^>]*style=\{\{ background: color \}\}>/)
   })
 
   it('guard: a page tab, which may carry a label, goes by its height, never by a percentage', () => {

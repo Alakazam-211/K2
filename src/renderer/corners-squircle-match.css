@@ -27,7 +27,7 @@
 /* People and agents, every size. Their one rule, so a picture can be treated
    on its own. (An empty .lv-av is a dot: below.) */
 html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is(
-    [data-k2-avatar], [data-home-chat-avatar], [data-k2-float-picture],
+    [data-k2-avatar], [data-home-chat-avatar], [data-session-avatar], [data-k2-float-picture],
     [data-presence-chip] > span, [data-presence-more] > span, .lv-av:not(:empty)
   ):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) {
   border-radius: calc(var(--corner-match) * 50%) !important;

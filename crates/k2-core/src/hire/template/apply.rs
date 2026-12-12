@@ -698,17 +698,23 @@ pub fn workspace_steps(inp: &StepInput<'_>) -> Result<WorkspaceOutcome, HireErro
         // What the text was rendered with: the first apply's, kept after.
         vars: prev.as_ref().map(|l| l.vars.clone()).unwrap_or_else(|| vars.clone()),
         answers: prev.as_ref().map(|l| l.answers.clone()).unwrap_or_else(|| inp.answers.clone()),
-        // First apply: the hello waits here for the agent's first start.
-        // After: as it was (pending, or sent).
+        // A first create (a new workspace, also one made again in a folder
+        // this template made before): its hello waits here for the agent's
+        // first start. After: as it was (pending, or sent).
         hello_pending: match prev.as_ref() {
-            Some(l) => l.hello_pending.clone(),
-            None => hello_text.clone(),
+            Some(l) if !inp.created => l.hello_pending.clone(),
+            _ => hello_text.clone(),
         },
-        hello_sent_at: prev.as_ref().and_then(|l| l.hello_sent_at),
+        hello_sent_at: match prev.as_ref() {
+            Some(l) if !inp.created => l.hello_sent_at,
+            _ => None,
+        },
     };
-    // A hello this first apply puts in the lock: its sha256 goes in the
-    // daemon's record, the only proof at the first start that K2 wrote it.
-    if let (false, None, Some(h)) = (dry, prev.as_ref(), next.hello_pending.as_deref()) {
+    // A hello this first create puts in the lock: its sha256 goes in the
+    // daemon's record (under the new workspace), the only proof at the first
+    // start that K2 wrote it.
+    let fresh_hello = prev.is_none() || inp.created;
+    if let (false, true, Some(h)) = (dry, fresh_hello, next.hello_pending.as_deref()) {
         let ws = converge::lookup_project_row(inp.path)
             .map(|(_, r)| r.id)
             .ok_or_else(|| HireError::internal(format!("{}: not registered; the hello can't be recorded", inp.path)))?;

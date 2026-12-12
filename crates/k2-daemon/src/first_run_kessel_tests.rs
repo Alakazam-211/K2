@@ -606,6 +606,8 @@ fn deleting_kessels_workspace_clears_the_seat_and_the_offer_comes_back_and_kesse
     assert_eq!(status_for(&Actor::owner_token())["kessel"]["workspaceId"], json!(id), "the seat names it");
     let launches = TEST_LAUNCHES.lock().clone();
     assert!(launches.len() == 1 && launches[0].1.is_some(), "{launches:?}");
+    // Once: the new Kessel's start finds nothing more to send.
+    assert_hello_taken(&kessel_path, &id);
 }
 
 // ── The first chat (0.46.11's picker) ────────────────────────────────

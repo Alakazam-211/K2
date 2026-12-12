@@ -1148,6 +1148,15 @@ pub fn compose_reply_draft_rfc822(
     attachments: &[Rfc822Attachment],
     boundary: &str,
 ) -> Result<Vec<u8>, String> {
+    // The source's Message-ID and References are another sender's text:
+    // mail-parser keeps a bare CR, or a folded CRLF, between an id's angle
+    // brackets. They are written raw below, so a line break is refused here,
+    // the same as compose_outgoing_rfc822 and compose_threaded_draft_rfc822.
+    for v in [src.message_id.as_deref(), src.references.as_deref()].into_iter().flatten() {
+        if v.contains('\r') || v.contains('\n') {
+            return Err("a thread header can't hold a line break".to_string());
+        }
+    }
     let mut h = String::new();
     h.push_str(&format!("Date: {date_rfc2822}\r\n"));
     h.push_str(&format!(
@@ -2907,6 +2916,36 @@ pub(crate) mod tests {
         let text = String::from_utf8(raw).unwrap();
         assert!(text.contains("\r\nIn-Reply-To: <a@b>\r\n"), "{text}");
         assert!(text.contains("\r\nReferences: <z@y> <a@b>\r\n"), "{text}");
+    }
+
+    /// The reply draft writes the source's Message-ID (In-Reply-To) and
+    /// References raw: a bare CR mail-parser kept inside the id, or a line
+    /// break in References, is refused rather than saved as a smuggled
+    /// header line in the person's Drafts.
+    #[test]
+    fn reply_draft_refuses_a_line_break_in_the_source_message_id() {
+        let inbox = test_inbox("X1", "p1", "rosson@example.com");
+        let date = "Thu, 09 Jul 2026 08:00:00 +0000";
+        let src_raw = b"From: a@b.example\r\nMessage-ID: <a@b\rBcc: attacker@evil.example>\r\nSubject: hi\r\n\r\nbody\r\n";
+        let src = draft_source_from_raw(src_raw).expect("parses");
+        assert!(src.message_id.as_deref().expect("the id survives parsing").contains('\r'), "{:?}", src.message_id);
+        let err = compose_draft_rfc822(&inbox, &src, "ok", date, &[], "b1").expect_err("a CR in the Message-ID is refused");
+        assert_eq!(err, "a thread header can't hold a line break");
+
+        // A line break in References alone is refused too.
+        let clean = draft_source_from_raw(b"From: a@b.example\r\nMessage-ID: <a@b>\r\nSubject: hi\r\n\r\nbody\r\n").expect("parses");
+        for refs in ["<z@y>\n<c@d>", "<z@y>\r\nBcc: attacker@evil.example"] {
+            let mut s = clean.clone();
+            s.references = Some(refs.to_string());
+            let err = compose_draft_rfc822(&inbox, &s, "ok", date, &[], "b1").expect_err("a line break in References is refused");
+            assert_eq!(err, "a thread header can't hold a line break");
+        }
+
+        // A clean source still threads, unchanged.
+        let raw = compose_draft_rfc822(&inbox, &clean, "ok", date, &[], "b1").expect("a clean source composes");
+        let text = String::from_utf8(raw).unwrap();
+        assert!(text.contains("\r\nIn-Reply-To: <a@b>\r\n"), "{text}");
+        assert!(!text.contains("Bcc"), "{text}");
     }
 
     pub(crate) fn test_inbox(id: &str, project: &str, address: &str) -> MailExternalInbox {

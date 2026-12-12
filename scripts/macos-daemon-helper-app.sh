@@ -983,6 +983,10 @@ k2_k5_cli_verify_signed() {
         echo "FATAL: signed k5-cli SIGKILL'd at exec (137 = AMFI). Output: ${out:0:400} $(head -c 400 "$err")" >&2
         rm -f "$err"; return 1
     fi
+    # The note goes to stderr on this line; a CLI that prints it on stdout
+    # (the K2 bridge's, "note: this k2 command is another brand's…") still
+    # answers its version on the line after it.
+    out="$(printf '%s\n' "$out" | grep -v '^note: ' || true)"
     [ "$rc" -eq 0 ] && [ "$out" = "$K2_K5_CLI_NAME $want" ] \
         || { echo "FATAL: signed k5-cli --version said '${out:0:200}' (stderr: $(head -c 200 "$err")) (rc=$rc), want '$K2_K5_CLI_NAME $want'" >&2; rm -f "$err"; return 1; }
     rm -f "$err"

@@ -86,6 +86,7 @@ const PROJECT_ROW_KEYS: &[&str] = &[
     "name",
     "path",
     "pinned",
+    "sessionsInThread",
     "stateId",
     "tabOrder",
     "workspaces",

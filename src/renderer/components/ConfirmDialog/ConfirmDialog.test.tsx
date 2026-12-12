@@ -177,3 +177,26 @@ describe('ConfirmDialog with a safe default', () => {
     await expect(pending).resolves.toBe(false)
   })
 })
+
+describe('a choice with a hint', () => {
+  it('guard: the hint is in the page’s quiet text, and the filled button swaps that for its own ink', () => {
+    render(<ConfirmDialog />)
+    act(() => {
+      void useConfirmDialogStore.getState().choose({
+        title: 'Which one?',
+        message: 'Pick one.',
+        choices: [
+          { id: 'a', label: 'First', hint: 'What the first one does.', primary: true },
+          { id: 'b', label: 'Second', hint: 'What the second one does.' },
+        ],
+      })
+    })
+    const SWAP = '[--color-text-secondary:var(--color-on-accent)]'
+    const button = (hint: string): HTMLElement => screen.getByText(hint).closest('button')!
+    for (const hint of ['What the first one does.', 'What the second one does.']) {
+      expect(screen.getByText(hint).style.color).toBe('var(--color-text-secondary)')
+    }
+    expect(button('What the first one does.').classList.contains(SWAP)).toBe(true)
+    expect(button('What the second one does.').classList.contains(SWAP)).toBe(false)
+  })
+})

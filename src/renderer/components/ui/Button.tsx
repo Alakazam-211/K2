@@ -26,9 +26,12 @@ const VARIANTS: Record<string, string> = {
    *  reads better), and press goes a little further. The edge is the fill,
    *  unless a custom accent's fill is too close to the page (under 3:1):
    *  then --color-accent-edge (lib/style-accent) draws it in the accent text
-   *  colour, at rest, on hover and on press. */
+   *  colour, at rest, on hover and on press. The quiet text tiers take the
+   *  fill's own ink, so a second line inside (a hint) reads: the page's greys
+   *  are made for the page. That line is quiet by its size and weight; a
+   *  softened ink would drop under 4.5:1, the label has no room to spare. */
   accent:
-    'bg-[var(--color-accent-fill)] border border-[var(--color-accent-edge,var(--color-accent-fill))] text-[var(--color-on-accent)] hover:bg-[var(--color-accent-fill-hover)] hover:border-[var(--color-accent-edge,var(--color-accent-fill-hover))] active:bg-[color-mix(in_srgb,var(--color-accent-fill-hover)_90%,black)] active:border-[var(--color-accent-edge,color-mix(in_srgb,var(--color-accent-fill-hover)_90%,black))] [--k2-ch-focus-inner:var(--color-on-accent)]',
+    'bg-[var(--color-accent-fill)] border border-[var(--color-accent-edge,var(--color-accent-fill))] text-[var(--color-on-accent)] hover:bg-[var(--color-accent-fill-hover)] hover:border-[var(--color-accent-edge,var(--color-accent-fill-hover))] active:bg-[color-mix(in_srgb,var(--color-accent-fill-hover)_90%,black)] active:border-[var(--color-accent-edge,color-mix(in_srgb,var(--color-accent-fill-hover)_90%,black))] [--k2-ch-focus-inner:var(--color-on-accent)] [--color-text-secondary:var(--color-on-accent)] [--color-text-muted:var(--color-on-accent)]',
   /** Destructive action (red-600/700 idiom). */
   danger:
     'bg-[var(--color-danger)] border border-[var(--color-danger)] text-[var(--color-on-danger)] hover:bg-[var(--color-danger-active)] hover:border-[var(--color-danger-active)] [--k2-ch-focus-inner:var(--color-on-danger)]',

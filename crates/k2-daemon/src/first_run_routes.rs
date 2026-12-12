@@ -967,12 +967,23 @@ fn start_chat(path: &str, tool: &str) -> Result<String, String> {
 }
 
 /// Start the new agent's pinned chat on the chosen tool ([`start_chat`]),
-/// then deliver its first-start `hello` off the request thread
+/// then deliver its first-start hello off the request thread
 /// (`hire_routes`' launch pattern), once its prompt is ready
 /// (`workspace_msg::hello_may_go`): a fresh Claude opens on its Bypass
 /// Permissions menu, whose default is "No, exit", and the hello's Enter
 /// must never answer it. The agent stands whether or not this works.
-fn launch(path: String, handle: String, tool: &str, hello: Option<String>, from: String, sender: crate::hire_routes::Sender) {
+///
+/// The hello stays in the template lock until it is typed in, and the
+/// launch holds it ([`crate::template_hello::Claim`]) from before the chat
+/// starts: the chat's start reaches `template_hello::on_session_registered`,
+/// which sends whatever hello the lock holds unless a launch holds it.
+/// (Delivering `report.hello` and leaving it pending there sent the first
+/// words twice.) A start that fails, a prompt that never comes, a delivery
+/// that fails or a restart leaves it pending, so the next start sends it; a
+/// folder the trust gate holds keeps it pending the same way.
+fn launch(report: &k2_core::hire::template::ApplyReport, tool: &str, from: String, sender: crate::hire_routes::Sender) {
+    let (path, handle) = (report.path.clone(), report.handle.clone());
+    let claim = report.hello.as_ref().map(|_| crate::template_hello::Claim::new(&report.workspace_id, &report.path));
     let started = start_chat(&path, tool);
     if let Err(e) = &started {
         k2_core::log_debug!("[first-run] chat {handle} on {tool}: {e}");
@@ -980,6 +991,16 @@ fn launch(path: String, handle: String, tool: &str, hello: Option<String>, from:
     #[cfg(test)]
     {
         let _ = (path, from, sender, started);
+        let fail = TEST_FAIL.with(|f| f.get());
+        let mut hello = None;
+        if fail != Some(TestFail::Start) {
+            if let Some(c) = claim {
+                c.send(|text| {
+                    hello = Some(text.to_string());
+                    fail != Some(TestFail::Delivery)
+                });
+            }
+        }
         TEST_LAUNCHES.lock().push((handle, hello));
     }
     #[cfg(not(test))]
@@ -987,15 +1008,16 @@ fn launch(path: String, handle: String, tool: &str, hello: Option<String>, from:
         let Ok(session_id) = started else {
             return;
         };
+        let Some(claim) = claim else { return };
         let spawned = crate::rt::spawn("first-run-launch", move || {
-            if let Some(brief) = hello {
-                if !crate::workspace_msg::hello_may_go(&session_id) {
-                    k2_core::log_debug!("[first-run] hello {handle}: not sent (the agent exited, or its prompt never came)");
-                    return;
-                }
+            if !crate::workspace_msg::hello_may_go(&session_id) {
+                k2_core::log_debug!("[first-run] hello {handle}: not sent yet (the agent exited, or its prompt never came); it goes at the next start");
+                return;
+            }
+            claim.send(|brief| {
                 let (r, _) = crate::hire_routes::deliver_recorded(
                     &handle,
-                    &brief,
+                    brief,
                     &from,
                     "",
                     true,
@@ -1004,14 +1026,28 @@ fn launch(path: String, handle: String, tool: &str, hello: Option<String>, from:
                     &sender,
                 );
                 if !r.success {
-                    k2_core::log_debug!("[first-run] hello {handle}: {}", r.reason.unwrap_or_default());
+                    k2_core::log_debug!("[first-run] hello {handle}: {}; it goes at the next start", r.reason.unwrap_or_default());
                 }
-            }
+                r.success
+            });
         });
         if let Err(e) = spawned {
             k2_core::log_debug!("[first-run] launch not started: {e}");
         }
     }
+}
+
+/// Tests: make a launch fail at its start or at its delivery (this thread).
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TestFail {
+    Start,
+    Delivery,
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static TEST_FAIL: std::cell::Cell<Option<TestFail>> = const { std::cell::Cell::new(None) };
 }
 
 fn audit(event: &str, actor: &str, outcome: String) {
@@ -1205,7 +1241,7 @@ fn handle_kessel(body: &[u8], actor: &Actor, text: bool) -> CliResponse {
     let consent = kessel_bypass_consent(bypass_consent, &tool, &report, &created_by, &from);
     emit_changed(None);
     crate::v1_hire::emit_hire_watches();
-    launch(report.path.clone(), report.handle.clone(), &tool, report.hello.clone(), from, crate::hire_routes::Sender::from_hire_caller(&caller, None));
+    launch(&report, &tool, from, crate::hire_routes::Sender::from_hire_caller(&caller, None));
     let mut r = crate::agent_access::hire_gate::with_notice(made(&report, group, &granted, &cards, text.then_some(k2_core::first_run_text::Made::Kessel)), &left);
     if let (Some(c), Ok(mut body)) = (consent, serde_json::from_str::<Value>(&r.body)) {
         body["bypassConsent"] = json!(c);
@@ -1440,7 +1476,7 @@ pub fn handle_chief_of_staff_as(body: &[u8], caller: &crate::sidecar_routes::Cal
     );
     emit_changed(None);
     crate::v1_hire::emit_hire_watches();
-    launch(report.path.clone(), report.handle.clone(), &tool, report.hello.clone(), kessel_handle, crate::hire_routes::Sender::from_hire_caller(&caller, None));
+    launch(&report, &tool, kessel_handle, crate::hire_routes::Sender::from_hire_caller(&caller, None));
     made(&report, group, &granted, &cards, text.then_some(k2_core::first_run_text::Made::ChiefOfStaff))
 }
 

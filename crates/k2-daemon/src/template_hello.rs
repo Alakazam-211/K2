@@ -126,6 +126,55 @@ pub(crate) fn send(path: &str, handle: &str, hello: String, onboard: Option<Stri
     }
 }
 
+/// Workspaces whose hello a launch is about to send ([`Claim`]): the start
+/// hook leaves those alone.
+static CLAIMED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// A launch's hold on a workspace's pending hello, from before its chat
+/// starts to the end of the delivery. While it is held the start hook
+/// ([`launch_hello`]) sends nothing. The hello stays pending in the lock
+/// until [`Claim::send`] types it: a start that fails, a prompt that never
+/// comes or a restart leaves it there for the agent's next start.
+pub(crate) struct Claim {
+    workspace_id: String,
+    path: String,
+}
+
+impl Claim {
+    pub(crate) fn new(workspace_id: &str, path: &str) -> Self {
+        CLAIMED.lock().unwrap_or_else(|p| p.into_inner()).push(workspace_id.to_string());
+        Self { workspace_id: workspace_id.to_string(), path: path.to_string() }
+    }
+
+    /// Take the hello (recorded as sent) and hand it to `deliver`; when
+    /// that says it didn't reach the agent, it is put back. `None`:
+    /// nothing was pending (or the folder isn't trusted now), so nothing
+    /// was delivered. `Some(sent)`: `deliver` ran.
+    pub(crate) fn send(self, deliver: impl FnOnce(&str) -> bool) -> Option<bool> {
+        let hello = take(&self.workspace_id, &self.path)?;
+        let sent = deliver(&hello);
+        if !sent {
+            if let Err(e) = lock::put_back_hello(&self.workspace_id, &self.path, &hello) {
+                k2_core::log_debug!("[template-hello] {}: not sent, and couldn't be kept for the next start: {}", self.path, e.hint);
+            }
+        }
+        Some(sent)
+    }
+}
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        let mut c = CLAIMED.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(i) = c.iter().position(|w| *w == self.workspace_id) {
+            c.remove(i);
+        }
+    }
+}
+
+fn claimed(workspace_id: &str) -> bool {
+    CLAIMED.lock().unwrap_or_else(|p| p.into_inner()).iter().any(|w| w == workspace_id)
+}
+
 /// A workspace's chat session key is its bare project id (a UUID); a
 /// heartbeat lane (`<id>:hb:<name>`), a tab or a sidecar is not.
 fn is_chat_key(key: &str) -> bool {
@@ -164,6 +213,9 @@ pub(crate) fn launch_hello(workspace: &str) -> bool {
         links::resolve_workspace(&conn, workspace)
     };
     let Some(ws) = ws else { return false };
+    if claimed(&ws.id) {
+        return false;
+    }
     let Some(hello) = take(&ws.id, &ws.path) else { return false };
     let from = k2_core::person_name::sender_identity_now(k2_core::person_name::Sender::OwnerToken);
     send(&ws.path, &ws.handle, hello, None, from, Sender::from_hire_caller(&HireCaller::Owner, None));

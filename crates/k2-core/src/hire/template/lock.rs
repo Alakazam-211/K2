@@ -129,6 +129,26 @@ pub fn take_pending_hello(workspace_id: &str, workspace: &str) -> Result<Option<
     Ok(Some(text))
 }
 
+/// A hello [`take_pending_hello`] gave out that never reached the agent:
+/// pending again, with its record, so the agent's next start sends it.
+/// Nothing changes when the lock no longer exists or holds another hello
+/// meanwhile (a welcome sent again since, or a new pending one).
+pub fn put_back_hello(workspace_id: &str, workspace: &str, text: &str) -> Result<(), HireError> {
+    let _g = HELLO_TAKE.lock().unwrap_or_else(|p| p.into_inner());
+    let Some(mut l) = read(workspace)? else { return Ok(()) };
+    if l.hello_pending.is_some() {
+        return Ok(());
+    }
+    {
+        let db = crate::db::shared();
+        let conn = db.lock();
+        super::hello_record::record(&conn, workspace_id, text, super::super::now_secs()).map_err(HireError::internal)?;
+    }
+    l.hello_pending = Some(text.to_string());
+    l.hello_sent_at = None;
+    write(workspace, &l)
+}
+
 /// The welcome again (Settings → Getting started's "Start Kessel's welcome
 /// again", plan-getting-started-settings-v1): the template's hello
 /// re-rendered with the values this lock kept (`vars`, then `answers` for

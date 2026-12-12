@@ -54,6 +54,38 @@ fn login(name: &str, role: k2_core::connect_users::Role) -> Actor {
     Actor::login(name)
 }
 
+/// The launch took the agent's hello from its template lock: nothing is
+/// pending there, and the start hook every new chat session passes
+/// (`template_hello::launch_hello`) sends nothing more.
+fn assert_hello_taken(path: &str, workspace_id: &str) {
+    let lock = k2_core::hire::template::lock::read(path).expect("read the lock").expect("a template lock");
+    assert!(lock.hello_pending.is_none() && lock.hello_sent_at.is_some(), "{lock:?}");
+    assert!(!crate::template_hello::launch_hello(workspace_id), "the chat's start sends no second hello");
+}
+
+/// A launch that fails (the chat doesn't start, or the hello isn't typed
+/// in) leaves the hello pending, so the next start sends it, once.
+#[test]
+fn a_failed_launch_leaves_the_hello_for_the_next_start() {
+    for fail in [TestFail::Start, TestFail::Delivery] {
+        let _e = env(true, &["codex"]);
+        TEST_FAIL.with(|f| f.set(Some(fail)));
+        let r = post(KESSEL_PATH, json!({ "tool": "codex" }), &Actor::owner_token());
+        TEST_FAIL.with(|f| f.set(None));
+        assert_eq!(r.status, "200 OK", "{fail:?}: {}", r.body);
+        let out = json_of(&r);
+        let (id, path) = (out["workspaceId"].as_str().expect("id").to_string(), out["path"].as_str().expect("path").to_string());
+        let lock = k2_core::hire::template::lock::read(&path).expect("read the lock").expect("a template lock");
+        assert!(lock.hello_pending.as_deref().is_some_and(|h| h.contains("first start")) && lock.hello_sent_at.is_none(), "{fail:?}: {lock:?}");
+        let before = crate::template_hello::TEST_HELLOS.lock().unwrap_or_else(|p| p.into_inner()).iter().filter(|(h, _, _)| *h == out["handle"]).count();
+        assert!(crate::template_hello::launch_hello(&id), "{fail:?}: the next start sends it");
+        assert!(!crate::template_hello::launch_hello(&id), "{fail:?}: once");
+        let after = crate::template_hello::TEST_HELLOS.lock().unwrap_or_else(|p| p.into_inner()).iter().filter(|(h, _, _)| *h == out["handle"]).count();
+        assert_eq!(after - before, 1, "{fail:?}");
+        assert_hello_taken(&path, &id);
+    }
+}
+
 fn json_of(r: &CliResponse) -> Value {
     serde_json::from_str(&r.body).unwrap_or_else(|e| panic!("{}: {e}: {}", r.status, r.body))
 }
@@ -179,6 +211,9 @@ fn the_kessel_route_makes_the_seat_workspace_harness_pinned_chat_cards_and_grant
     let launches = TEST_LAUNCHES.lock().clone();
     assert_eq!(launches.len(), 1, "{launches:?}");
     assert!(launches[0].1.as_deref().is_some_and(|h| h.contains("first start")), "{launches:?}");
+    // Sent once: the launch took it from the lock, so the chat's start (the
+    // template hello's start hook) finds nothing left to send.
+    assert_hello_taken(&path, &id);
     // Events: first_run_changed to everyone, and projects_changed.
     let (mut changed, mut projects) = (false, false);
     while let Ok(ev) = rx.try_recv() {
@@ -388,6 +423,7 @@ fn kessels_pinned_chat_hires_the_chief_of_staff_with_only_what_kessel_holds() {
     let launches = TEST_LAUNCHES.lock().clone();
     assert_eq!(launches.iter().map(|(h, _)| h.as_str()).collect::<Vec<_>>(), vec!["max"], "{launches:?}");
     assert!(launches[0].1.is_some());
+    assert_hello_taken(&cos_path, &cos);
     let mut events = (false, false);
     while let Ok(ev) = rx.try_recv() {
         match ev {

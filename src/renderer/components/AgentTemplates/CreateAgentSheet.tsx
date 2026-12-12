@@ -80,7 +80,7 @@ import {
 import { turnOnAfterHire } from '@/lib/hire-turn-on'
 import { asArray } from '@/lib/as-array'
 import { slugifyAddressToken } from '@/lib/federation'
-import { openWorkspaceThread } from '@/lib/open-workspace-thread'
+import { openFirstAgent, openWorkspaceThread } from '@/lib/open-workspace-thread'
 import { useAgentTemplatesStore } from '@/stores/agent-templates'
 import { useLlmAccountsStore, watchLlmAccounts, type LlmAccountsDoc } from '@/stores/llm-accounts'
 import { LlmLoginSheet, type LoginSheetStart } from '@/components/Settings/shared/LlmLoginSheet'
@@ -89,7 +89,8 @@ import { useSettingsStore } from '@/stores/settings'
 import { ReviewCard, ReviewItems, ReviewRow, ReviewSection, TemplateSheetFrame } from './TemplateSheetFrame'
 import { hireRowWords, rowNote } from './review-words'
 import { PRODUCT_NAME } from '@/lib/brand'
-import { aiToolLabel } from '@/lib/ai-tools'
+import { aiToolLabel, ASKS_IN_TERMINAL } from '@/lib/ai-tools'
+import { useToastStore } from '@/stores/toast'
 
 // ── Copy (purpose only) ──────────────────────────────────────────────
 
@@ -128,6 +129,18 @@ export const CREATE_AGENT_LIBRARY_NOTE = 'Its charter is someone’s own instruc
 export function createAgentToolOffText(display: string): string {
   return `${display}’s launch preset is off on this server. Pick another tool, or turn it on in Settings → Language Models → Providers / Models → Launch presets.`
 }
+
+/** A tool that asks to be signed in, and about its folder, in its own
+ *  terminal: said on the tool step, and again as the agent opens. */
+export function createAgentTerminalFirst(display: string): { before: string; after: string } {
+  return {
+    before: `${display} may ask you to sign in, or whether you trust the agent’s folder. ${PRODUCT_NAME} opens its terminal so you can answer.`,
+    after: `Answer what ${display} asks in the terminal on the left. Your agent starts once you have.`,
+  }
+}
+
+/** How long the second of those stays (long enough to read, then act on). */
+export const CREATE_AGENT_TERMINAL_MS = 20000
 
 type Step = 'pick' | 'name' | 'tool' | 'review'
 
@@ -401,6 +414,14 @@ function CreateAgentBody(): React.JSX.Element {
           (enabledPresets.find((p) => presetTool(p) === startTool)?.id ?? null)
         : defaultPresetFor(enabledPresets, detail?.agent.tool, serverDefault)
 
+  /** Opened for a tool that asks things in its own terminal before its
+   *  first answer (Antigravity's sign-in and folder question; Gemini's
+   *  sign-in), and making it with that tool: the person lands there. Its name. */
+  const asksInTerminal = ((): string | null => {
+    const p = enabledPresets.find((x) => x.id === tool)
+    return p && startTool && ASKS_IN_TERMINAL.includes(startTool) && presetTool(p) === startTool ? p.label : null
+  })()
+
   const pickedSummary = list.state === 'ok' ? list.value.find((t) => t.id === picked) ?? null : null
 
   const goName = async (): Promise<void> => {
@@ -487,7 +508,14 @@ function CreateAgentBody(): React.JSX.Element {
       // 0.46.20: the hire made its switches off; one confirm turns them on.
       await turnOnAfterHire(scope, made)
       close()
-      void openWorkspaceThread(made.id || made.workspaceId)
+      if (asksInTerminal) {
+        // Its sign-in and its folder question wait in its terminal: open it
+        // beside the Thread, and say so.
+        void openFirstAgent(made.id || made.workspaceId)
+        useToastStore.getState().addToast(createAgentTerminalFirst(asksInTerminal).after, 'info', CREATE_AGENT_TERMINAL_MS)
+      } else {
+        void openWorkspaceThread(made.id || made.workspaceId)
+      }
       // Fallback for an older daemon only: a newer one has already said hello.
       if (made.hello && made.helloDelivered !== true) {
         sayHello(scope, made.path, made.hello).catch((e) => console.warn('[create-agent] hello not delivered:', e))
@@ -861,6 +889,11 @@ function CreateAgentBody(): React.JSX.Element {
         {startTool && presetsLoaded && enabledPresets.length > 0 && !enabledPresets.some((p) => presetTool(p) === startTool) ? (
           <Callout tone="info" className="type-hint" data-testid="create-agent-tool-off">
             {createAgentToolOffText(aiToolLabel(startTool))}
+          </Callout>
+        ) : null}
+        {asksInTerminal ? (
+          <Callout tone="info" className="type-hint" data-testid="create-agent-terminal-first">
+            {createAgentTerminalFirst(asksInTerminal).before}
           </Callout>
         ) : null}
         {chosen && chosenSignIn === 'not_signed_in' ? (

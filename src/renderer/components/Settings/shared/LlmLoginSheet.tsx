@@ -21,6 +21,12 @@
 // Signed in: when the daemon offers Kessel (`offer: "meet_kessel"`, prd-setup-checklist-v1
 // §10.1), the success state leads to it (`KesselOffer`).
 //
+// Sign in to an AI tool (`kind: 'choose'`): the same sheet opened by setup's
+// row or Kessel's tool step, with every tool side by side and none picked,
+// Antigravity too (it signs in by itself, so it has no form). A tool Kessel
+// can't run on (lib/ai-tools) says so and goes on to making another agent
+// with it. Setup's also has Do this later, the row's Skip.
+//
 // An API token is a password field with Show; it is sent once and cleared
 // from state right after. Afterwards the sheet shows at most its last four
 // characters.
@@ -129,9 +135,10 @@ export const CHOOSE_TOOL_COPY = {
   makeAgent: (display: string): string => `Make an agent with ${display}`,
   /** Such a tool that already has a token here. */
   alreadySaved: (display: string): string => `A ${display} API token is already saved on this server, so an agent can use it now.`,
-  /** Antigravity has no form: how it signs in. */
+  /** Antigravity has no form: it signs in with a Google account, in its own
+   *  terminal (its first screen: Continue with Google, or enterprise SSO). */
   signsInItself: (display: string): string =>
-    `${display} has no token to save here. Make an agent with it, then answer what it asks in that agent’s terminal.`,
+    `${display} signs in with your Google account in its own terminal, so there’s nothing to save here. Make an agent with it, then sign in there.`,
   installFailed: (display: string) => ({ what: `${PRODUCT_NAME} couldn’t install ${display}.`, next: 'No agent was made. Try again.' }),
   /** A pasted token that is now the one agents use. */
   inUse: (display: string): string => `It’s the ${display} server default, so your agents use it. ${display} bills it per token.`,

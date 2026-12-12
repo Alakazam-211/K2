@@ -17,6 +17,12 @@ export const OTHER_AGENT_TOOLS: readonly string[] = ['gemini', 'agy']
  *  it; it signs in by itself, in the agent's terminal. */
 export const ANTIGRAVITY = 'agy'
 
+/** Tools that ask something in their own terminal before an agent's first
+ *  answer: Antigravity signs in there (Continue with Google, or enterprise
+ *  SSO) and asks whether to trust the folder; the Gemini CLI waits for its
+ *  sign-in there even with an API key on the server. */
+export const ASKS_IN_TERMINAL: readonly string[] = ['agy', 'gemini']
+
 export function kesselRunsOn(tool: string): boolean {
   return KESSEL_TOOLS.includes(tool)
 }

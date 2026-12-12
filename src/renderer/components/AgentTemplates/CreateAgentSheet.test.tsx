@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   daemonCliPost: vi.fn(),
   daemonCliPostQuery: vi.fn(),
   openWorkspaceThread: vi.fn(async (_id: string) => true),
+  openFirstAgent: vi.fn(async (_id: string) => true),
   defaultAgent: 'claude',
   presets: [] as unknown[],
 }))
@@ -42,7 +43,7 @@ vi.mock('@/stores/session-events', () => {
   }
 })
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: async () => {} }))
-vi.mock('@/lib/open-workspace-thread', () => ({ openWorkspaceThread: (id: string) => h.openWorkspaceThread(id) }))
+vi.mock('@/lib/open-workspace-thread', () => ({ openWorkspaceThread: (id: string) => h.openWorkspaceThread(id), openFirstAgent: (id: string) => h.openFirstAgent(id) }))
 vi.mock('@/stores/settings', () => ({
   useSettingsStore: (sel: (s: { defaultAgent: string }) => unknown) => sel({ defaultAgent: h.defaultAgent }),
 }))
@@ -64,6 +65,7 @@ import CreateAgentSheet, {
   CREATE_AGENT_NOT_SIGNED_IN,
   NAME_GIVES_NO_HANDLE,
   buildHireRequest,
+  createAgentTerminalFirst,
   createAgentToolOffText,
   paramProblem,
   nameStepProblems,
@@ -73,6 +75,7 @@ import CreateAgentSheet, {
 } from './CreateAgentSheet'
 import { CREATE_UNSUPPORTED_TEXT, HIRE_STATUS_LABELS } from '@/lib/agent-templates-api'
 import { DaemonHttpError } from '@/lib/daemon-http-error'
+import { useToastStore } from '@/stores/toast'
 import { openCreateAgentSheetWithTool, resetAgentTemplatesForTests, useAgentTemplatesStore } from '@/stores/agent-templates'
 import { resetLlmAccountsForTests } from '@/stores/llm-accounts'
 import type { AgentPreset } from '@/stores/presets'
@@ -176,6 +179,8 @@ let listBody: unknown = LIST
 beforeEach(() => {
   resetAgentTemplatesForTests()
   resetLlmAccountsForTests()
+  useToastStore.setState({ toasts: [] })
+  h.openFirstAgent.mockClear()
   h.daemonCliGet.mockReset()
   h.daemonCliPost.mockReset()
   h.daemonCliPostQuery.mockReset()
@@ -692,6 +697,42 @@ describe('CreateAgentSheet', () => {
     await next()
     expect((screen.getByTestId('create-agent-tool-p-agy') as HTMLInputElement).checked).toBe(true)
     expect(screen.queryByTestId('create-agent-tool-off')).toBeNull()
+    // It asks things in its own terminal: said before, and the person lands there.
+    const words = createAgentTerminalFirst('Antigravity')
+    expect(screen.getByTestId('create-agent-terminal-first').textContent).toBe(words.before)
+    await next()
+    await waitFor(() => expect(screen.getByTestId('create-agent-rows')).toBeTruthy())
+    h.daemonCliPost.mockImplementation(async (_r: string, body: { dryRun: boolean }) => ({ ...plan(body.dryRun), helloDelivered: true }))
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('create-agent-create'))
+    })
+    expect(h.daemonCliPost.mock.calls.at(-1)![1]).toMatchObject({ preset: 'p-agy', dryRun: false, launch: true })
+    expect(h.openFirstAgent).toHaveBeenCalledWith('ws-max')
+    expect(h.openWorkspaceThread).not.toHaveBeenCalled()
+    expect(useToastStore.getState().toasts.map((t) => t.message)).toContain(words.after)
+  })
+
+  it('opened for Gemini: the same, as its CLI waits for its sign-in in its terminal', async () => {
+    h.presets = [...h.presets, { ...(h.presets[0] as object), id: 'p-gemini', label: 'Gemini', command: 'gemini --yolo' }]
+    act(() => {
+      useAgentTemplatesStore.getState().closeCreate()
+      openCreateAgentSheetWithTool('gemini')
+    })
+    await toName('general')
+    await next()
+    expect(screen.getByTestId('create-agent-terminal-first').textContent).toBe(createAgentTerminalFirst('Gemini').before)
+  })
+
+  it('opened for Antigravity but another tool picked: it opens its Thread, with nothing said of a terminal', async () => {
+    h.presets = [...h.presets, { ...(h.presets[0] as object), id: 'p-agy', label: 'Antigravity', command: 'agy --dangerously-skip-permissions' }]
+    act(() => {
+      useAgentTemplatesStore.getState().closeCreate()
+      openCreateAgentSheetWithTool('agy')
+    })
+    await toName('general')
+    await next()
+    fireEvent.click((screen.getAllByRole('radio') as HTMLInputElement[]).find((r) => !r.checked)!)
+    expect(screen.queryByTestId('create-agent-terminal-first')).toBeNull()
   })
 
   it('opened for a tool whose launch preset is off: says so and picks no other tool', async () => {

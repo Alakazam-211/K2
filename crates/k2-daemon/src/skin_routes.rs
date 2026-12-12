@@ -504,8 +504,6 @@ pub fn app_users_off_response() -> CliResponse {
 }
 
 pub mod grants_role;
-#[cfg(test)]
-mod agent_scoped_routes_tests;
 /// The words App-role answers carry (0.46.18 papercuts 2 to 5).
 pub mod role_words;
 pub use role_words::{role_json, BOX_WIDE_HINT};
@@ -4344,3 +4342,9 @@ pub fn current_password_throttled(retry_after_secs: i64) -> CliResponse {
 #[cfg(test)]
 #[path = "skin_routes_tests.rs"]
 mod tests;
+
+// The AGENT_SCOPED_ROUTES lists against the routes the guard wraps (at the
+// file's end, with its other test modules: the agent-access writer scan
+// reads a file up to its first test module).
+#[cfg(test)]
+mod agent_scoped_routes_tests;

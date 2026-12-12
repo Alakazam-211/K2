@@ -411,7 +411,7 @@ fn ensure_brackets(id: &str) -> String {
 
 fn mailbox_of(name: Option<&str>, email: &str) -> Result<Mailbox, String> {
     let addr: Address = email.parse().map_err(|e| smtp_err("message address", e))?;
-    Ok(Mailbox::new(name.map(|s| s.to_string()), addr))
+    Ok(Mailbox::new(external::clean_name(name), addr))
 }
 
 /// Compose an outgoing RFC 822 **multipart/mixed** message for a LINKED
@@ -878,6 +878,8 @@ mod tests {
     /// A reply with an attachment (lettre) and one without (K2's own header
     /// writer) carry the same subject and display name for the same source.
     /// CR and LF aside: K2's writer turns them into spaces, lettre encodes them.
+    /// In a name, both drop a NUL (lettre lost that recipient) and write a
+    /// tab as a space.
     #[test]
     fn both_send_paths_write_the_same_subject_and_name() {
         let inbox = external::tests::test_inbox("X1", "p1", "rosita@example.com");
@@ -888,21 +890,26 @@ mod tests {
             .collect();
         texts.extend(["Quarterly numbers", "Überweisung für Zoë", "Launch 🚀 today", "日本語の件名"].map(String::from));
         for text in texts {
-            let to = [MailAddr { name: Some(text.clone()), email: "pat@dest.example".into() }];
+            let to = [
+                MailAddr { name: Some(text.clone()), email: "pat@dest.example".into() },
+                MailAddr { name: None, email: "lee@dest.example".into() },
+            ];
             let mid = "<mid-1@example.com>";
-            let with = compose_outgoing_multipart(
-                &inbox, &to, &[], &text, "ok", std::time::SystemTime::UNIX_EPOCH, mid, None, None, &[one_attachment()],
-            )
-            .expect("composes");
             let date = "Thu, 01 Jan 1970 00:00:00 +0000";
             let without = external::compose_outgoing_rfc822(&inbox, &to, &[], &text, "ok", date, mid, None, None)
                 .expect("composes");
             assert_no_raw_control_bytes(&without);
+            let with = compose_outgoing_multipart(
+                &inbox, &to, &[], &text, "ok", std::time::SystemTime::UNIX_EPOCH, mid, None, None, &[one_attachment()],
+            )
+            .expect("composes");
+            assert_no_raw_control_bytes(&with);
             for raw in [&with, &without] {
                 let back = mail_parser::MessageParser::default().parse(raw.as_slice()).expect("parses back");
                 assert_eq!(back.subject(), Some(text.as_str()));
-                let name = back.to().and_then(|a| a.first()).and_then(|a| a.name.as_deref().map(str::to_string));
-                assert_eq!(name.as_deref(), Some(text.as_str()));
+                let to: Vec<_> = back.to().expect("a To header").iter().collect();
+                assert_eq!(to.len(), 2, "both recipients are shown: {text:?}");
+                assert_eq!(to[0].name.as_deref(), Some(text.replace('\0', "").replace('\t', " ").as_str()));
             }
         }
     }

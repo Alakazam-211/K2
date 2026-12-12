@@ -90,7 +90,8 @@ fn assert_clean_headers(raw: &[u8], what: &str) {
 /// An outside sender's message whose subject and display name hold one
 /// control character (in an encoded word, the way one survives transport):
 /// the reply, the reply draft and an edited draft all write it encoded, and
-/// it reads back as sent. CR and LF become a space.
+/// it reads back as sent. CR and LF become a space; a name drops
+/// a NUL and writes a tab as a space.
 #[test]
 fn a_reply_never_writes_a_raw_control_character_from_the_source_headers() {
     let inbox = test_inbox("X1", "p1", "rosita@example.com");
@@ -124,7 +125,7 @@ fn a_reply_never_writes_a_raw_control_character_from_the_source_headers() {
             let back = MessageParser::default().parse(raw.as_slice()).expect("parses back");
             assert_eq!(back.subject(), Some(format!("Re: Hi{shown}there").as_str()), "{what}");
             let name = addr_list(back.to())[0].name.clone();
-            assert_eq!(name, Some(format!("Pat{shown}Lee")), "{what}");
+            assert_eq!(name, Some(format!("Pat{shown}Lee").replace('\0', "").replace('\t', " ")), "{what}");
         }
     }
 }

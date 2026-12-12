@@ -932,6 +932,13 @@ fn encode_thread_ids(ids: &str) -> String {
     ids.split(' ').map(encode_header_text).collect::<Vec<_>>().join(" ")
 }
 
+/// A display name for either header writer, if there is one. A NUL is
+/// dropped (lettre can't read one back from a name and loses the recipient)
+/// and a tab is a space (lettre makes it one when it adds a recipient).
+pub(super) fn clean_name(name: Option<&str>) -> Option<String> {
+    name.map(|n| n.replace('\0', "").replace('\t', " ").trim().to_string()).filter(|n| !n.is_empty())
+}
+
 /// `"Display Name" <addr>` with RFC 2047 for a name that isn't printable
 /// ASCII; header-injection-proof (CR/LF stripped by [`encode_header_text`]).
 /// An address holding a control character is refused, as on a send: a reply
@@ -940,9 +947,8 @@ fn format_mailbox(name: Option<&str>, email: &str) -> Result<String, String> {
     if email.chars().any(char::is_control) {
         return Err("an address can't hold a line break or another control character".to_string());
     }
-    let name = name.map(str::trim).filter(|n| !n.is_empty()).map(quote_or_encode_name);
-    Ok(match name {
-        Some(n) => format!("{n} <{email}>"),
+    Ok(match clean_name(name) {
+        Some(n) => format!("{} <{email}>", quote_or_encode_name(&n)),
         None => format!("<{email}>"),
     })
 }

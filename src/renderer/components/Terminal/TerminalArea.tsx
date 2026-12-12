@@ -15,6 +15,8 @@ import { scopedKey } from '@/kessel/server-scope'
 import { beginBrowserMotion } from '@/lib/browser-overlay'
 import { SessionsInThreadController } from '@/components/SessionsPane/SessionsInThreadController'
 import { useSessionsBody } from '@/components/SessionsPane/useSessionsBody'
+import { SessionsDock } from '@/components/SessionsPane/SessionsDock'
+import { chatTabIdOf } from '@/lib/sessions-in-thread'
 
 interface TerminalAreaProps {
   cwd: string
@@ -208,6 +210,7 @@ function TabGroupColumn({
       <div className="relative flex-1 overflow-hidden" data-toast-host="workspace">
         {/* Retained tab bodies: only the shown one is visible (TabBodies.tsx). */}
         <TabBodies tabs={tabs} bodyTabId={bodyTabId} swappedTabId={swappedTabId} isLoaded={isLoaded} swap={swap} />
+        {groupIndex === 0 && <SessionsDock cwd={cwd} chatActive={activeTabId !== null && activeTabId === chatTabIdOf(tabs)} bodyTabId={bodyTabId} />}
         {tabs.length === 0 && (groupIndex > 0 ? <EmptySplitColumnHint /> : <EmptyWorkspaceHints />)}
 
         {/* Drop highlight */}

@@ -185,6 +185,13 @@ export function clearEndedSessions(scope: Pick<ServerScope, 'id'>, projectId: st
   if (cur && cur.ended.length > 0) patch(key, { ended: [] })
 }
 
+/** Forget one ended row now (its menu's Remove). */
+export function clearEndedSession(scope: Pick<ServerScope, 'id'>, projectId: string, agentName: string): void {
+  const key = rosterKey(scope, projectId)
+  const cur = useSessionRosterStore.getState().byKey[key]
+  if (cur && cur.ended.some((r) => r.agentName === agentName)) patch(key, { ended: cur.ended.filter((r) => r.agentName !== agentName) })
+}
+
 // ── Event wiring (ref-counted per workspace) ─────────────────────────────
 
 interface Attachment {

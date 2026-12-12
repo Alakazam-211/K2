@@ -42,6 +42,7 @@ import type { ServerScope } from '@/kessel/server-scope'
 import ModeToggle, { ModeToggleSessionContext, type ModeToggleSession } from '@/components/Presence/ModeToggle'
 import { useTip } from '@/lib/tip'
 import { BackToPrimary } from '@/components/SessionsPane/BackToPrimary'
+import { registerSessionPaneActions } from '@/lib/session-actions-registry'
 import { SessionsHeaderSlot } from '@/components/SessionsPane/SessionsHeaderSlot'
 
 interface AgentSessionChromeProps {
@@ -166,6 +167,10 @@ export function AgentSessionChrome({
       setRefreshing(false)
     }
   }, [room, refreshing, onRefresh, agentName, cwd])
+  // The Sessions pane's row menu asks for this session's restart.
+  const refreshRef = useRef(handleRefresh)
+  refreshRef.current = handleRefresh
+  useEffect(() => registerSessionPaneActions(room.scope.id, agentName, { refresh: () => void refreshRef.current() }), [room.scope.id, agentName])
 
   const chrome = useMemo<SessionViewChromeValue>(
     () => ({

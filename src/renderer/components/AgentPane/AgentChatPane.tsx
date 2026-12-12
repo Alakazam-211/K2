@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { SessionsHeaderSlot } from '@/components/SessionsPane/SessionsHeaderSlot'
+import { registerSessionPaneActions } from '@/lib/session-actions-registry'
 import { useDismissOnOutside } from '@/hooks/useDismissOnOutside'
 import { floatMaterial, MENU_LIST, MENU_ROW } from '@/components/ui/float-material'
 import { ProgressiveHeaderBlur } from '@/components/ui'
@@ -985,6 +986,10 @@ function AgentChatTerminalDaemon({ agentName, projectId, projectPath, restoredSe
     // client never showed, the agent's last view here, not the default.
     paneKey: projectId,
   })
+  // The Sessions pane's Heartbeats row opens this Thread's Heartbeats drawer.
+  const openHeartbeatsRef = useRef(() => { setViewTab('thread'); setThreadPanel('heartbeats') })
+  openHeartbeatsRef.current = () => { setViewTab('thread'); setThreadPanel('heartbeats') }
+  useEffect(() => (projectId ? registerSessionPaneActions(room.scope.id, projectId, { openHeartbeats: () => openHeartbeatsRef.current() }) : undefined), [room.scope.id, projectId])
   // The view shows the terminal: Terminal view, a Split with a terminal side,
   // or Thread view's peek. Only then does opening the agent start its session.
   const overlayShown = overlayViewer(viewTab, { left: splitLeft, right: splitRight })
@@ -1854,6 +1859,10 @@ function AgentChatTerminalLegacy({ agentName, projectId, projectPath, restoredSe
     setThreadPanel,
     openTerminal,
   } = useSessionViewTab(overlayConv, room.scope, projectId, { paneKey: projectId })
+  // The Sessions pane's Heartbeats row opens this Thread's Heartbeats drawer.
+  const openHeartbeatsRef = useRef(() => { setViewTab('thread'); setThreadPanel('heartbeats') })
+  openHeartbeatsRef.current = () => { setViewTab('thread'); setThreadPanel('heartbeats') }
+  useEffect(() => (projectId ? registerSessionPaneActions(room.scope.id, projectId, { openHeartbeats: () => openHeartbeatsRef.current() }) : undefined), [room.scope.id, projectId])
   // Split view's Thread column floats the picture and name, search and the
   // workspace's bell (SplitColumnFloats).
   const splitBell = useMemo(() => (projectId ? <ThreadFloatBell projectId={projectId} /> : null), [projectId])

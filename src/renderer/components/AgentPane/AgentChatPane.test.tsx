@@ -434,7 +434,7 @@ describe('#683 daemon-owned path — refresh & switch issue forceRespawn', () =>
     h.daemonCliGet.mockClear()
 
     // open the dropdown, click the other session.
-    fireEvent.click(screen.getByLabelText('Switch pinned chat session'))
+    fireEvent.click(screen.getByLabelText('Switch Primary session'))
     await waitFor(() => expect(screen.queryByText('Older chat')).not.toBeNull())
     fireEvent.click(screen.getByText('Older chat'))
 
@@ -470,7 +470,7 @@ describe('Slice 4 — multi-agent canonical-session dropdown', () => {
     renderInRoom(room, <AgentChatPane agentName="agent" projectPath="/ws" />)
     await waitFor(() => expect(screen.queryByTestId('terminal-pane')).not.toBeNull())
 
-    fireEvent.click(screen.getByLabelText('Switch pinned chat session'))
+    fireEvent.click(screen.getByLabelText('Switch Primary session'))
     await waitFor(() => expect(screen.queryByText('Pi chat')).not.toBeNull())
 
     // Every provider's session renders — the old filter dropped pi/codex.
@@ -498,7 +498,7 @@ describe('Slice 4 — multi-agent canonical-session dropdown', () => {
     renderInRoom(room, <AgentChatPane agentName="agent" projectPath="/ws" />)
     await waitFor(() => expect(screen.queryByTestId('terminal-pane')).not.toBeNull())
 
-    const trigger = screen.getByLabelText('Switch pinned chat session')
+    const trigger = screen.getByLabelText('Switch Primary session')
     await waitFor(() => {
       const icon = trigger.querySelector('[data-testid="provider-icon"]')
       expect(icon).not.toBeNull()
@@ -516,7 +516,7 @@ describe('Slice 4 — multi-agent canonical-session dropdown', () => {
     await waitFor(() => expect(screen.queryByTestId('terminal-pane')).not.toBeNull())
     h.daemonCliPost.mockClear()
 
-    fireEvent.click(screen.getByLabelText('Switch pinned chat session'))
+    fireEvent.click(screen.getByLabelText('Switch Primary session'))
     await waitFor(() => expect(screen.queryByText('Pi chat')).not.toBeNull())
     fireEvent.click(screen.getByText('Pi chat'))
 
@@ -541,7 +541,7 @@ describe('Slice 4 — multi-agent canonical-session dropdown', () => {
     renderInRoom(room, <AgentChatPane agentName="agent" projectPath="/ws" />)
     await waitFor(() => expect(screen.queryByTestId('terminal-pane')).not.toBeNull())
 
-    fireEvent.click(screen.getByLabelText('Switch pinned chat session'))
+    fireEvent.click(screen.getByLabelText('Switch Primary session'))
     await waitFor(() => expect(screen.queryByText('Legacy chat')).not.toBeNull())
     expect(screen.getByTestId('provider-icon').getAttribute('data-provider')).toBe('claude')
 
@@ -579,7 +579,7 @@ describe('picking a chat that has its own Thread asks which Thread the main chat
     await openAndPick()
   }
   async function openAndPick(): Promise<void> {
-    fireEvent.click(screen.getByLabelText('Switch pinned chat session'))
+    fireEvent.click(screen.getByLabelText('Switch Primary session'))
     await waitFor(() => expect(screen.queryByText('Reviewer')).not.toBeNull())
     fireEvent.click(screen.getByText('Reviewer'))
   }
@@ -590,10 +590,10 @@ describe('picking a chat that has its own Thread asks which Thread the main chat
     threads(true, true)
     await pick()
     await waitFor(() => expect(answer('keep_main')).not.toBeNull())
-    expect(screen.getByText('Make Reviewer the main chat?')).not.toBeNull()
-    expect(screen.getByText('Choose which Thread the main chat keeps.')).not.toBeNull()
-    expect(answer('keep_main')?.textContent).toBe("Keep the main chat's ThreadMoves Reviewer's Thread to its own address.")
-    expect(answer('adopt_sidecar')?.textContent).toBe("Use Reviewer's ThreadMoves the main chat's Thread to its own address.")
+    expect(screen.getByText('Make Reviewer Primary?')).not.toBeNull()
+    expect(screen.getByText('Choose which Thread Primary keeps.')).not.toBeNull()
+    expect(answer('keep_main')?.textContent).toBe("Keep Primary's ThreadMoves Reviewer's Thread to its own address.")
+    expect(answer('adopt_sidecar')?.textContent).toBe("Use Reviewer's ThreadMoves Primary's Thread to its own address.")
     // Enter presses the focused answer: keeping the main chat's Thread.
     expect(document.activeElement).toBe(answer('keep_main'))
     expect(h.setChatSession).not.toHaveBeenCalled()
@@ -826,7 +826,7 @@ describe('S2 overlay chrome (C3/C4/C10)', () => {
     expect(floating.hasAttribute('data-thread-floats')).toBe(true)
     expect(floating.className).not.toContain('border-b')
     expect(screen.getByTestId('session-view-button').getAttribute('data-k2-float')).toBe('pill')
-    expect(screen.getByLabelText('Switch pinned chat session').getAttribute('data-k2-float')).toBe('pill')
+    expect(screen.getByLabelText('Switch Primary session').getAttribute('data-k2-float')).toBe('pill')
     expect(screen.getByLabelText('Refresh chat session').getAttribute('data-k2-float')).toBe('round')
     // Terminal, Chatter and Heartbeats: one capsule after the view menu.
     const capsule = screen.getByTestId('thread-drawer-selector')
@@ -875,7 +875,7 @@ describe('S2 overlay chrome (C3/C4/C10)', () => {
     expect(screen.getByTestId('session-view-menu').getAttribute('data-view')).toBe('terminal')
     expect(screen.queryByTestId('session-view-tabs')).toBeNull()
     expect(screen.queryByTestId('session-view-chat')).toBeNull()
-    expect(screen.getByLabelText('Switch pinned chat session')).not.toBeNull()
+    expect(screen.getByLabelText('Switch Primary session')).not.toBeNull()
     expect(screen.getByTestId('pinned-chat-header')).not.toBeNull()
     const header = screen.getByTestId('pinned-chat-header')
     const menu = screen.getByTestId('session-view-menu')
@@ -903,7 +903,7 @@ describe('S2 overlay chrome (C3/C4/C10)', () => {
     expect(screen.queryByTestId('thread-compose')).toBeNull()
     expect(h.terminalProps.current).not.toBeNull()
     expect(h.terminalProps.current!.showComposeBar).toBe(true)
-    expect(screen.getByLabelText('Switch pinned chat session')).not.toBeNull()
+    expect(screen.getByLabelText('Switch Primary session')).not.toBeNull()
     expect(screen.getByLabelText('Refresh chat session')).not.toBeNull()
     localStorage.clear()
   })
@@ -981,7 +981,7 @@ describe('Continue in a new chat — pinned session switcher', () => {
   }
 
   async function openSwitcher(): Promise<void> {
-    fireEvent.click(screen.getByLabelText('Switch pinned chat session'))
+    fireEvent.click(screen.getByLabelText('Switch Primary session'))
     await screen.findByTestId('pinned-continue-new-chat')
   }
 
@@ -1033,7 +1033,7 @@ describe('Continue in a new chat — pinned session switcher', () => {
     listRows()
     h.daemonCliPost.mockRejectedValueOnce(new Error('ensure failed'))
     renderInRoom(room, <AgentChatPane agentName="agent" projectPath="/ws" />)
-    await screen.findByLabelText('Switch pinned chat session')
+    await screen.findByLabelText('Switch Primary session')
     await openSwitcher()
     expect(continueRow().disabled).toBe(true)
     expect(continueRow().getAttribute('title')).toBe('No chat to continue.')
@@ -1046,7 +1046,7 @@ describe('Continue in a new chat — pinned session switcher', () => {
     renderInRoom(room, <AgentChatPane agentName="agent" projectPath="/ws" />)
     await waitAttached()
     await openSwitcher()
-    expect(screen.getByLabelText('Switch pinned chat session').textContent).toContain('New chat')
+    expect(screen.getByLabelText('Switch Primary session').textContent).toContain('New chat')
     expect(continueRow().disabled).toBe(true)
     expect(continueRow().getAttribute('title')).toBe('No chat to continue.')
     fireEvent.click(continueRow())
@@ -1066,7 +1066,7 @@ describe('Continue in a new chat — pinned session switcher', () => {
     renderInRoom(room, <AgentChatPane agentName="agent" projectPath="/ws" />)
     await waitAttached()
     await openSwitcher()
-    expect(screen.getByLabelText('Switch pinned chat session').textContent).toContain('New chat')
+    expect(screen.getByLabelText('Switch Primary session').textContent).toContain('New chat')
     expect(continueRow().disabled).toBe(false)
     expect(continueRow().getAttribute('title')).not.toBe('No chat to continue.')
     fireEvent.click(continueRow())
@@ -1224,7 +1224,7 @@ describe('Continue in a new chat — pinned session switcher', () => {
     expect(screen.getByRole('button', { name: 'Copy text' })).toBeTruthy()
     expect(h.setChatSession).not.toHaveBeenCalled()
     await waitFor(() => {
-      expect(screen.getByLabelText('Switch pinned chat session').textContent).toContain('Finish the editor')
+      expect(screen.getByLabelText('Switch Primary session').textContent).toContain('Finish the editor')
     })
     expect(screen.queryByText('pty-uuid-not-a-chat')).toBeNull()
   })
@@ -1303,7 +1303,7 @@ describe('Continue in a new chat — pinned session switcher', () => {
     fireEvent.click(continueRow())
     fireEvent.click(await screen.findByRole('button', { name: 'Start' }))
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toContain('cannot continue a pinned chat in place')
+    expect(alert.textContent).toContain('cannot continue Primary in place')
     expect(screen.getByTestId('continue-new-chat')).toBeTruthy()
     expect(h.daemonCliPost.mock.calls.some((call) => call[0] === 'terminal/send-message')).toBe(false)
     expect(h.resumeChatArgs).not.toHaveBeenCalled()
@@ -1380,7 +1380,7 @@ describe('Continue in a new chat — pinned session switcher', () => {
     await screen.findByTestId('continue-new-chat')
     fireEvent.click(screen.getByRole('button', { name: 'Start' }))
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toContain('cannot continue a pinned chat in place')
+    expect(alert.textContent).toContain('cannot continue Primary in place')
     expect(h.resumeChatArgs).not.toHaveBeenCalled()
     expect(h.daemonCliPost.mock.calls.some((call) => call[0] === 'workspace/ensure-pinned-chat')).toBe(false)
     expect(h.daemonCliPost.mock.calls.some((call) => call[0] === 'terminal/send-message')).toBe(false)
@@ -1866,14 +1866,14 @@ describe('remote Thread load Fix 1 — the Thread starts beside the ensure', () 
       // The bar's right group: session and restart, no search or bell.
       const rightGroup = bar.querySelector('[data-split-bar-group="right"]')!
       expect(bar.querySelector('[data-testid="thread-search-button"], [data-testid="workspace-completion-bell"]')).toBeNull()
-      const history = screen.getByLabelText('Switch pinned chat session')
+      const history = screen.getByLabelText('Switch Primary session')
       const refresh = screen.getByLabelText('Refresh chat session')
       expect(rightGroup.contains(history)).toBe(true)
       expect(rightGroup.contains(refresh)).toBe(true)
       expect(history.hasAttribute('data-k2-float')).toBe(false)
       expect(refresh.hasAttribute('data-k2-float')).toBe(false)
       expect(history.compareDocumentPosition(refresh) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-      for (const label of ['Switch pinned chat session', 'Refresh chat session']) {
+      for (const label of ['Switch Primary session', 'Refresh chat session']) {
         expect(screen.getAllByLabelText(label)).toHaveLength(1)
       }
       expect(screen.getAllByTestId('thread-search-button')).toHaveLength(1)

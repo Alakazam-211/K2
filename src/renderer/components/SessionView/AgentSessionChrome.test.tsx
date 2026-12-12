@@ -297,7 +297,7 @@ describe('sidecar chrome (C4/C6/C10)', () => {
     renderChrome()
     const bar = screen.getByTestId('sidecar-session-header')
     expect(within(bar).getByTestId('thread-view-name').textContent).toBe('sales/reviewer')
-    expect(screen.queryByLabelText('Switch pinned chat session')).toBeNull()
+    expect(screen.queryByLabelText('Switch Primary session')).toBeNull()
     expect(screen.getByLabelText('Refresh session')).not.toBeNull()
     expect(screen.queryByTestId('session-view-tabs')).toBeNull()
     expect(screen.queryByTestId('session-view-chat')).toBeNull()

@@ -45,7 +45,7 @@ describe('a sidecar in the Chat tab', () => {
   it('guard: sidecar header has no history control and says Refresh session', () => {
     for (const view of ['thread', 'terminal', 'split', 'chatter'] as const) {
       renderInRoom(room, header(view, { back: () => {}, name: 'reviewer' }))
-      expect(screen.queryByRole('button', { name: 'Switch pinned chat session' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Switch Primary session' })).toBeNull()
       expect(screen.queryByRole('button', { name: /Switch Primary/ })).toBeNull()
       expect(screen.getByRole('button', { name: 'Refresh session' })).not.toBeNull()
       cleanup()

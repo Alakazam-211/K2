@@ -51,7 +51,7 @@ describe('movePinnedChat', () => {
 describe('movePinnedChatMessage', () => {
   it('says already-on, and names heartbeats that stay on their own session', () => {
     expect(movePinnedChatMessage({ switched: false, alreadyOn: true, harness: 'claude' })).toBe(
-      'The pinned chat is already on Claude.',
+      'Primary is already on Claude.',
     )
     const moved = movePinnedChatMessage({ switched: true, harness: 'claude', ownSessionHeartbeats: ['nightly'] })
     expect(moved).toContain('now runs on Claude')

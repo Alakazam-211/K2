@@ -51,20 +51,20 @@ export async function askMainThreadChoice(name: string): Promise<MainThreadChoic
   const full = name.trim() || 'this chat'
   const short = full.length > TITLE_NAME_MAX ? `${full.slice(0, TITLE_NAME_MAX - 1).trimEnd()}…` : full
   const id = await useConfirmDialogStore.getState().choose({
-    title: `Make ${short} the main chat?`,
-    titleTooltip: short === full ? undefined : `Make ${full} the main chat?`,
-    message: 'Choose which Thread the main chat keeps.',
+    title: `Make ${short} Primary?`,
+    titleTooltip: short === full ? undefined : `Make ${full} Primary?`,
+    message: 'Choose which Thread Primary keeps.',
     choices: [
       {
         id: 'keep_main',
-        label: "Keep the main chat's Thread",
+        label: "Keep Primary's Thread",
         hint: `Moves ${full}'s Thread to its own address.`,
         safeDefault: true,
       },
       {
         id: 'adopt_sidecar',
         label: `Use ${full}'s Thread`,
-        hint: "Moves the main chat's Thread to its own address.",
+        hint: "Moves Primary's Thread to its own address.",
       },
     ],
   })

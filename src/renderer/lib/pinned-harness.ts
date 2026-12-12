@@ -63,10 +63,10 @@ export function movePinnedChat(scope: ServerScope, workspace: string, harness: s
 /** One line for the person after a move. */
 export function movePinnedChatMessage(r: MovePinnedChatResult): string {
   const to = harnessLabel(r.harness)
-  if (r.alreadyOn) return `The pinned chat is already on ${to}.`
+  if (r.alreadyOn) return `Primary is already on ${to}.`
   const own = r.ownSessionHeartbeats ?? []
   const tail = own.length > 0
     ? ` Heartbeats with their own session stay where they are: ${own.join(', ')}.`
     : ''
-  return `The pinned chat now runs on ${to}; heartbeats, Threads and messages go there. The old chat is in Chat history.${tail}`
+  return `Primary now runs on ${to}; heartbeats, Threads and messages go there. The old chat is in Chat history.${tail}`
 }

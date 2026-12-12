@@ -53,7 +53,7 @@ export function FirstChatPicker({
     <div className="flex-1 min-h-0 overflow-y-auto flex flex-col items-center justify-center gap-3 px-6 py-6" data-testid="first-chat-picker">
       <div className="text-xs font-semibold text-[var(--color-text-primary)] text-center">Choose the LLM this agent starts with</div>
       <div className="text-[11px] text-[var(--color-text-muted)] max-w-[52ch] text-center leading-relaxed">
-        This agent's chat runs on the LLM you pick. Sign in to it here, or start and sign in inside the chat. To change it later, use "Move pinned chat to…" in the chat menu.
+        This agent's chat runs on the LLM you pick. Sign in to it here, or start and sign in inside the chat. To change it later, use "Move Primary to…" in the chat menu.
       </div>
       <div className="w-full max-w-md border border-[var(--color-border)]">
         {harnesses.length === 0 && (

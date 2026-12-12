@@ -414,7 +414,7 @@ function ChatHeader({
       const r = await movePinnedChat(room.scope, projectPath, harness)
       setMoveNote(movePinnedChatMessage(r))
     } catch (err) {
-      setMoveNote(`The pinned chat was not moved: ${err instanceof Error ? err.message : String(err)}`)
+      setMoveNote(`Primary was not moved: ${err instanceof Error ? err.message : String(err)}`)
     } finally {
       setMoving(false)
     }
@@ -521,8 +521,8 @@ function ChatHeader({
         ref={historyButtonRef}
         type="button"
         onClick={() => setHistoryOpen((v) => !v)}
-        title={tip('Switch pinned chat to a different past session (any agent)')}
-        aria-label="Switch pinned chat session"
+        title={tip('Switch Primary to a different past session (any agent)')}
+        aria-label="Switch Primary session"
         aria-haspopup="listbox"
         aria-expanded={historyOpen}
         {...floatProps(floating, 'pill')}
@@ -575,12 +575,12 @@ function ChatHeader({
                   data-testid={`pinned-move-${h}`}
                   {...MENU_ROW}
                   disabled={moving}
-                  title={tip('Ends this pinned chat and starts a new one on that harness with a summary. Heartbeats, Threads and messages follow; this chat stays in the list below.')}
+                  title={tip('Ends Primary and starts a new one on that harness with a summary. Heartbeats, Threads and messages follow; this chat stays in the list below.')}
                   onClick={() => { void moveTo(h) }}
                   className="w-full text-left px-3 py-1.5 text-[11px] flex items-center gap-2 text-[var(--color-text-primary)] hover:bg-[var(--color-bg-hover)] cursor-pointer no-drag disabled:opacity-50"
                 >
                   <ProviderIcon provider={h} size={12} />
-                  <span>Move pinned chat to {harnessLabel(h)}</span>
+                  <span>Move Primary to {harnessLabel(h)}</span>
                 </button>
               ))}
             </div>
@@ -677,7 +677,7 @@ function ChatHeader({
         {...floatProps(floating, 'note')}
         className="w-full text-left px-3 pb-1 text-[10px] text-[var(--color-text-muted)] no-drag cursor-pointer"
       >
-        {moving ? 'Moving the pinned chat…' : moveNote}
+        {moving ? 'Moving Primary…' : moveNote}
       </button>
     )}
     </div>
@@ -1438,7 +1438,7 @@ function AgentChatTerminalDaemon({ agentName, projectId, projectPath, restoredSe
         return
       }
       if (res.freshSpawn !== true) {
-        throw new Error('This server cannot continue a pinned chat in place.')
+        throw new Error('This server cannot continue Primary in place.')
       }
       const argvError = freshArgvProblem(res.args, source.sessionId)
       if (argvError) throw new Error(argvError)
@@ -1890,7 +1890,7 @@ function AgentChatTerminalLegacy({ agentName, projectId, projectPath, restoredSe
     _stillOpen: () => boolean,
   ): Promise<void> => {
     // No fresh mode on this daemon. Do not refresh and do not resume.
-    throw new Error('This server cannot continue a pinned chat in place.')
+    throw new Error('This server cannot continue Primary in place.')
   }, [])
 
   // Listen for chat:refreshed broadcasts (cross-window remount).

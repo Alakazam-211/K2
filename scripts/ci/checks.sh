@@ -3,7 +3,13 @@
 # the K2 Compute CI gate (scripts/ci/run-checks.sh) runs exactly what
 # GitHub runs (plan-ci-release-on-k2-compute-v1 §3).
 #
-#   scripts/ci/checks.sh [--fail-fast] web|rust-check|rust-test|audit|all|brand-xy
+#   scripts/ci/checks.sh [--fail-fast] web|rust-check|rust-test|audit|all|brand-xy [--shard I/N]
+#
+#   --shard I/N  (rust-test / all only; or K2_CI_SHARD=I/N) split every
+#                cargo-nextest run with --partition count:I/N --no-tests=pass
+#                so N parallel compute jobs share the suite; one-shot steps
+#                (cargo check examples and the hermetic shell tests) run on
+#                shard 1 only.
 #
 #   web         packaging tests, bun install, gates, typecheck, vitest,
 #               SDK typecheck, zen widget CLI, vite build   (checks.yml web)
@@ -53,6 +59,7 @@ cd "$ROOT"
 
 CHECKS_STEP="(before the first step)"
 CHECKS_FAILED=()
+CHECKS_FAIL_FAST=0
 step() { CHECKS_STEP="$*"; echo ""; echo "── checks: $* ──"; }
 # The ERR trap sees each failing command (not one tested by if, while, ||
 # or &&, except the last of an && or || list); -E carries it into the part
@@ -73,6 +80,83 @@ checks_finish() {
     echo "checks: $1 FAILED, ${#CHECKS_FAILED[@]} step(s):"
     printf '  FAIL %s\n' "${CHECKS_FAILED[@]}"
     return 1
+}
+
+# Run independent commands in parallel with bounded concurrency (default: CPU
+# count capped at 8, overridable via K2_CI_PARALLEL_JOBS). Output is buffered
+# per command and printed in deterministic input order. Fails loudly if any
+# command exits non-zero (in default run-to-end mode each failed command is
+# recorded in CHECKS_FAILED without double-counting; under --fail-fast returns
+# 1 to stop immediately). Compatible with macOS bash 3.2 (no `wait -n`).
+run_parallel_cmds() {
+    local max_jobs="${K2_CI_PARALLEL_JOBS:-}"
+    if [ -z "$max_jobs" ]; then
+        max_jobs="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)"
+        if [ "$max_jobs" -gt 8 ]; then
+            max_jobs=8
+        fi
+    fi
+    case "$max_jobs" in ''|*[!0-9]*|0) echo "checks: K2_CI_PARALLEL_JOBS must be a positive integer (got $max_jobs)" >&2; exit 2 ;; esac
+    local work cmd idx=0 rc=0 p
+    local -a cmds=("$@") pids=() active=() failed=()
+    work="$(mktemp -d "${TMPDIR:-/tmp}/k2-checks-par.XXXXXX")"
+    for cmd in "${cmds[@]}"; do
+        while [ "${#active[@]}" -ge "$max_jobs" ]; do
+            local -a next=()
+            local reaped=0
+            for p in "${active[@]}"; do
+                if kill -0 "$p" 2>/dev/null; then
+                    next+=("$p")
+                else
+                    wait "$p" || true
+                    reaped=1
+                fi
+            done
+            if [ "$reaped" = 0 ] && [ "${#next[@]}" -gt 0 ]; then
+                wait "${next[0]}" || true
+                next=("${next[@]:1}")
+            fi
+            active=("${next[@]+"${next[@]}"}")
+        done
+        (
+            trap - ERR
+            set +e
+            bash -euo pipefail -c "$cmd" > "$work/$idx.log" 2>&1
+            wrc=$?
+            printf '%s\n' "$wrc" > "$work/$idx.rc"
+            exit "$wrc"
+        ) &
+        pids+=("$!")
+        active+=("$!")
+        idx=$((idx + 1))
+    done
+    for p in "${pids[@]}"; do
+        wait "$p" || true
+    done
+    for idx in "${!cmds[@]}"; do
+        echo ""
+        echo "── checks (parallel): ${cmds[$idx]} ──"
+        if [ -f "$work/$idx.log" ]; then
+            cat "$work/$idx.log"
+        fi
+        local wrc
+        wrc="$(cat "$work/$idx.rc" 2>/dev/null || echo 1)"
+        if [ "$wrc" != 0 ]; then
+            echo "checks: FAILED (exit $wrc): ${cmds[$idx]}" >&2
+            failed+=("${cmds[$idx]}")
+            if [ "$CHECKS_FAIL_FAST" = 0 ]; then
+                _checks_failed "$wrc" "${cmds[$idx]}"
+            fi
+            rc=1
+        fi
+    done
+    rm -rf "$work"
+    if [ "$rc" != 0 ]; then
+        echo "checks: ${#failed[@]} parallel step(s) failed" >&2
+        if [ "$CHECKS_FAIL_FAST" = 1 ]; then
+            return 1
+        fi
+    fi
 }
 
 part_web() {
@@ -244,13 +328,18 @@ part_rust_check() {
 part_audit() {
     step "advisory allow-list rules";              python3 scripts/ci/audit-ignores.py check
     step "bundled libraries keep up with the app's"; python3 -I scripts/ci/bundled-libs.py
-    step "install cargo-audit (pinned)";           cargo install cargo-audit --locked --version =0.22.2 --root target/audit-tools
-    step "install osv-scanner (pinned, sha256)";   bash scripts/ci/install-osv-scanner.sh target/audit-tools
-    step "install cargo-deny (pinned)";            bash scripts/ci/cargo-deny.sh install target/audit-tools
+    step "install audit tools (cargo-audit, cargo-deny, osv-scanner)"
+    # osv-scanner downloads a standalone binary and does not touch cargo's
+    # install metadata, so it overlaps safely with the cargo-install chain.
+    run_parallel_cmds \
+        "cargo install cargo-audit --locked --version =0.22.2 --root target/audit-tools && bash scripts/ci/cargo-deny.sh install target/audit-tools" \
+        "bash scripts/ci/install-osv-scanner.sh target/audit-tools"
     step "scanners catch a known advisory";        bash tests/packaging/audit-canary.sh target/audit-tools
-    step "cargo audit";                            target/audit-tools/bin/cargo-audit audit --deny unmaintained --deny unsound --file Cargo.lock
-    step "osv-scanner";                            target/audit-tools/osv-scanner scan source --lockfile bun.lock --lockfile Cargo.lock --lockfile package-lock.json:scripts/zen-lib/vendor-package-lock.json --config osv-scanner.toml
-    step "cargo deny (deny.toml, shipped crates and side locks)"; bash scripts/ci/cargo-deny.sh check target/audit-tools/bin/cargo-deny
+    step "cargo audit + osv-scanner + cargo deny (parallel)"
+    run_parallel_cmds \
+        "target/audit-tools/bin/cargo-audit audit --deny unmaintained --deny unsound --file Cargo.lock" \
+        "target/audit-tools/osv-scanner scan source --lockfile bun.lock --lockfile Cargo.lock --lockfile package-lock.json:scripts/zen-lib/vendor-package-lock.json --config osv-scanner.toml" \
+        "bash scripts/ci/cargo-deny.sh check target/audit-tools/bin/cargo-deny"
 }
 
 part_rust_test() {
@@ -260,65 +349,69 @@ part_rust_test() {
     # and the k2-client / k2-ptyd steps used to run without it, so k2-core
     # and its tree compiled twice per run. rust-check already holds every
     # crate here to -D warnings, so the flag changes no outcome.
+    #
+    # Invocations are consolidated by feature set and target boundary (6
+    # nextest runs instead of 22 serial ones) so cargo compiles and nextest
+    # schedules each group in one pass. When --shard I/N (or K2_CI_SHARD=I/N)
+    # is set, every nextest call gets --partition count:I/N --no-tests=pass
+    # and one-shot steps run on shard 1 only.
     export RUSTFLAGS="-D warnings"
-    step "cargo nextest k2-client"
-    cargo nextest run --profile ci -p k2-client -p k2-brand
-    step "cargo nextest k2-ptyd (Linux)"
+    local -a shard_args=()
+    if [ "$SHARD_TOTAL" -gt 1 ]; then
+        step "rust-test shard ${SHARD_INDEX}/${SHARD_TOTAL}"
+        shard_args=(--partition "count:${SHARD_INDEX}/${SHARD_TOTAL}" --no-tests=pass)
+    fi
+
+    # Build the k2-ptyd binary first: both k2-ptyd tests and k2-core's
+    # ptyd_backend integration test spawn it.
+    step "build k2-ptyd binary"
     cargo build -p k2-ptyd --bin k2-ptyd
-    cargo nextest run --profile ci -p k2-ptyd
-    # The remote desktop helper and its wire (prd-remote-desktop-tab-v1 D3/D4);
-    # the Xvfb integration tests need a display: scripts/test/deskd-checks.sh xvfb.
-    step "cargo nextest k2-deskd (Linux)"
-    cargo nextest run --profile ci -p k2-deskd-proto -p k2-deskd
-    # The export worker's limits against the real binary (hostile exporters).
-    step "cargo nextest k2-export (Linux)"
-    cargo nextest run --profile ci -p k2-export --features test-hostile
-    # The .pptx slide renderer's limits against the real binary (test-hostile
-    # worker), its renders, and the licence listing of what it ships.
-    step "cargo nextest k2-deckrender (Linux)"
-    cargo nextest run --profile ci -p k2-deckrender --features test-hostile
-    # The 3D stills renderer: its limits against the real binary (test-hostile
-    # worker), its renders, the determinism digests and the licence listing.
-    step "cargo nextest k2-scenerender (Linux)"
-    cargo nextest run --profile ci -p k2-scenerender --features test-hostile
-    cargo nextest run --profile ci -p k2-core --test ptyd_backend
 
-    step "cargo nextest root helper"
-    cargo nextest run --profile ci -p k2-root-proto --features test-signer
-    cargo nextest run --profile ci -p k2-release-keys
-    cargo nextest run --profile ci -p k2-root-helper
-    cargo check -p k2-root-helper --features test-keys --examples
-    cargo nextest run --profile ci -p k2-daemon --lib root_helper:: root_helper_routes::update_version_tests:: mail::helper:: update_routes::tests::daemon_update cell_server:: front443:: mail::front_listener::
-    bash tests/cli/install_root_helper.sh
-    bash tests/cli/root_helper_cli.sh
-    bash tests/cli/front_cli.sh
-    bash tests/cli/provision_mail_helper.sh
-    bash tests/cli/provision_sew.sh
-    bash tests/packaging/install-daemon-root-helper.sh
-    bash tests/cli/daemon_unit_oompolicy.sh
-    bash tests/cli/daemon_unit_runtime_dir.sh
-    bash tests/cli/daemon_install_systemd_unit.sh
-    bash tests/cli/daemon_status_ptyd.sh
-    bash tests/cli/daemon_survive_switch.sh
+    # Whole-crate suites with default features: one cargo build graph and one
+    # unified nextest pool across all 11 crates.
+    step "cargo nextest workspace crates (default features)"
+    cargo nextest run --profile ci -p k2-client -p k2-brand -p k2-ptyd -p k2-deskd-proto -p k2-deskd -p k2-release-keys -p k2-root-helper -p k2-node-proto -p k2-node -p k2-redact -p k2-app-engine ${shard_args[@]+"${shard_args[@]}"}
 
-    step "cargo nextest verb catalog + Zen"
-    cargo nextest run --profile ci -p k2-core --lib contract:: zen:: app_surface::
-    cargo nextest run --profile ci -p k2-daemon --test it_contract -E 'test(/^(contract_routes|app_api_integration)::/)'
+    # Hostile-worker suites (k2-export, k2-deckrender, k2-scenerender all
+    # share the empty marker feature test-hostile).
+    step "cargo nextest hostile-worker crates (test-hostile)"
+    cargo nextest run --profile ci -p k2-export -p k2-deckrender -p k2-scenerender --features test-hostile ${shard_args[@]+"${shard_args[@]}"}
 
-    step "cargo nextest compute nodes"
-    cargo nextest run --profile ci -p k2-node-proto -p k2-node -p k2-redact
-    cargo nextest run --profile ci -p k2-core --lib compute::
-    cargo nextest run --profile ci -p k2-daemon --lib --test it_compute -E '(kind(lib) & (test(compute_) | test(route_policy))) | (kind(test) & test(/^(compute_integration|compute_results_integration|compute_secret_integration|compute_place_integration)::/))'
-    cargo nextest run --profile ci -p k2-vault --test compute_grant --test redact_pin
+    # k2-root-proto's test-signer feature pulls test-only crypto deps; keep it
+    # isolated from the default-feature batch.
+    step "cargo nextest k2-root-proto (test-signer)"
+    cargo nextest run --profile ci -p k2-root-proto --features test-signer ${shard_args[@]+"${shard_args[@]}"}
 
-    step "cargo nextest App runtime"
-    cargo nextest run --profile ci -p k2-core --lib deploy:: app_audit skin_link app_door app_grace::requests
-    cargo nextest run --profile ci -p k2-daemon --lib --test it_apps -E '(kind(lib) & test(apps::)) | (kind(test) & test(/^(apps_runtime_integration|apps_door_integration|apps_gateway_link_integration)::/))'
-    cargo nextest run --profile ci -p k2-app-engine
+    # k2-vault targeted integration tests (compiles only these two test bins).
+    step "cargo nextest k2-vault"
+    cargo nextest run --profile ci -p k2-vault --test compute_grant --test redact_pin ${shard_args[@]+"${shard_args[@]}"}
 
-    step "cargo nextest Sew (grant hook, chat pass)"
-    cargo nextest run --profile ci -p k2-core --lib tool_hook:: sew_revoke:: skin::sew_tests connect_users::
-    cargo nextest run --profile ci -p k2-daemon --lib --test it_chat --test grant_hook_integration -E '(kind(lib) & (test(chat_pass::) | test(tool_hook_worker::) | test(sew_mgmt::))) | binary(grant_hook_integration) | (kind(test) & test(/^(chat_pass_integration|chat_pass_mint_integration)::/))'
+    # k2-core targeted lib + ptyd_backend suite (replaces 5 serial calls).
+    step "cargo nextest k2-core (ptyd, contract, zen, compute, apps, sew)"
+    cargo nextest run --profile ci -p k2-core --lib --test ptyd_backend -E 'binary(ptyd_backend) | (kind(lib) & (test(contract::) | test(zen::) | test(app_surface::) | test(compute::) | test(deploy::) | test(app_audit) | test(skin_link) | test(app_door) | test(app_grace::requests) | test(tool_hook::) | test(sew_revoke::) | test(skin::sew_tests) | test(connect_users::)))' ${shard_args[@]+"${shard_args[@]}"}
+
+    # k2-daemon targeted lib + 5 integration binaries (replaces 5 serial calls
+    # without compiling any unrequested standalone test binaries).
+    step "cargo nextest k2-daemon (root helper, contract, compute, apps, sew)"
+    cargo nextest run --profile ci -p k2-daemon --lib --test it_contract --test it_compute --test it_apps --test it_chat --test grant_hook_integration -E '(kind(lib) & (test(root_helper::) | test(root_helper_routes::update_version_tests::) | test(mail::helper::) | test(update_routes::tests::daemon_update) | test(cell_server::) | test(front443::) | test(mail::front_listener::) | test(compute_) | test(route_policy) | test(apps::) | test(chat_pass::) | test(tool_hook_worker::) | test(sew_mgmt::))) | binary(grant_hook_integration) | (binary(it_contract) & test(/^(contract_routes|app_api_integration)::/)) | (binary(it_compute) & test(/^(compute_integration|compute_results_integration|compute_secret_integration|compute_place_integration)::/)) | (binary(it_apps) & test(/^(apps_runtime_integration|apps_door_integration|apps_gateway_link_integration)::/)) | (binary(it_chat) & test(/^(chat_pass_integration|chat_pass_mint_integration)::/))' ${shard_args[@]+"${shard_args[@]}"}
+
+    if [ "$SHARD_INDEX" -eq 1 ]; then
+        step "cargo check k2-root-helper test-keys examples"
+        cargo check -p k2-root-helper --features test-keys --examples
+        step "root helper and daemon unit shell tests (parallel)"
+        run_parallel_cmds \
+            "bash tests/cli/install_root_helper.sh" \
+            "bash tests/cli/root_helper_cli.sh" \
+            "bash tests/cli/front_cli.sh" \
+            "bash tests/cli/provision_mail_helper.sh" \
+            "bash tests/cli/provision_sew.sh" \
+            "bash tests/packaging/install-daemon-root-helper.sh" \
+            "bash tests/cli/daemon_unit_oompolicy.sh" \
+            "bash tests/cli/daemon_unit_runtime_dir.sh" \
+            "bash tests/cli/daemon_install_systemd_unit.sh" \
+            "bash tests/cli/daemon_status_ptyd.sh" \
+            "bash tests/cli/daemon_survive_switch.sh"
+    fi
     unset RUSTFLAGS
 }
 
@@ -333,13 +426,54 @@ part_brand_xy() {
     bash tests/garden/renderer-partner-leaks.sh
 }
 
-if [ "${1:-}" = --fail-fast ]; then
+PART=""
+SHARD_SPEC="${K2_CI_SHARD:-}"
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --fail-fast) CHECKS_FAIL_FAST=1; shift ;;
+        --shard)
+            if [ $# -lt 2 ]; then
+                echo "checks: --shard requires a value I/N" >&2
+                exit 2
+            fi
+            SHARD_SPEC="$2"; shift 2
+            ;;
+        --shard=*) SHARD_SPEC="${1#--shard=}"; shift ;;
+        -*) echo "usage: scripts/ci/checks.sh [--fail-fast] web|rust-check|rust-test|audit|all|brand-xy [--shard I/N]" >&2; exit 2 ;;
+        *)
+            if [ -n "$PART" ]; then
+                echo "usage: scripts/ci/checks.sh [--fail-fast] web|rust-check|rust-test|audit|all|brand-xy [--shard I/N]" >&2
+                exit 2
+            fi
+            PART="$1"; shift
+            ;;
+    esac
+done
+SHARD_INDEX=1
+SHARD_TOTAL=1
+if [ -n "$SHARD_SPEC" ]; then
+    if [[ ! "$SHARD_SPEC" =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]]; then
+        echo "checks: --shard must be I/N with 1 <= I <= N (got $SHARD_SPEC)" >&2
+        exit 2
+    fi
+    SHARD_INDEX="${BASH_REMATCH[1]}"
+    SHARD_TOTAL="${BASH_REMATCH[2]}"
+    if [ "$SHARD_INDEX" -gt "$SHARD_TOTAL" ]; then
+        echo "checks: --shard must be I/N with 1 <= I <= N (got $SHARD_SPEC)" >&2
+        exit 2
+    fi
+    case "$PART" in
+        rust-test|all) ;;
+        *) echo "checks: --shard is only supported for rust-test or all (got $PART)" >&2; exit 2 ;;
+    esac
+fi
+
+if [ "$CHECKS_FAIL_FAST" = 1 ]; then
     set -e
-    shift
 else
     trap '_checks_failed "$?" "$BASH_COMMAND"' ERR
 fi
-case "${1:-}" in
+case "$PART" in
     web) part_web ;;
     rust-check) part_rust_check ;;
     rust-test) part_rust_test ;;
@@ -349,7 +483,11 @@ case "${1:-}" in
     # tests/packaging/checks-collect.sh: a part it exports (export -f), to
     # check the runner itself. Absent, it is a usage error.
     selftest) declare -F part_selftest >/dev/null || { echo "checks: no part_selftest" >&2; exit 2; }; part_selftest ;;
-    *) echo "usage: scripts/ci/checks.sh [--fail-fast] web|rust-check|rust-test|audit|all|brand-xy" >&2; exit 2 ;;
+    *) echo "usage: scripts/ci/checks.sh [--fail-fast] web|rust-check|rust-test|audit|all|brand-xy [--shard I/N]" >&2; exit 2 ;;
 esac
 trap - ERR
-checks_finish "$1"
+PART_LABEL="$PART"
+if [ "$SHARD_TOTAL" -gt 1 ]; then
+    PART_LABEL="${PART} (shard ${SHARD_INDEX}/${SHARD_TOTAL})"
+fi
+checks_finish "$PART_LABEL"

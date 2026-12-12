@@ -378,75 +378,54 @@ jobs:
       # (.config/nextest.toml: every test in its own process, no retries,
       # JUnit). They all share RUSTFLAGS=-D warnings: a RUSTFLAGS change
       # rebuilds every crate, so mixing flags compiled the tree twice.
-      # scripts/ci/checks.sh rust-test runs these same commands on K2
-      # Compute (tests/packaging/ci-gate.sh fails on drift).
+      # Invocations are consolidated by feature set and target boundary (6
+      # nextest runs instead of 22 serial ones) to match scripts/ci/checks.sh
+      # rust-test (tests/packaging/ci-gate.sh fails on drift).
+      # The node-api template test runs node 22+ and fails without it.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
 
-      # k2-client (0.46.3 build-speed): the thin client's leaf code that
-      # moved out of k2-core (paths, migration, wake, perf, release sums…);
-      # its tests no longer run under k2-core. Temp homes only. k2-brand:
-      # the brand's names it re-exports, and the brand file reader's tests.
-      - name: cargo nextest k2-client
+      - name: build k2-ptyd binary (required by k2-ptyd and ptyd_backend tests)
         env:
           RUSTFLAGS: -D warnings
-        run: cargo nextest run --profile ci -p k2-client -p k2-brand
+        run: cargo build -p k2-ptyd --bin k2-ptyd
 
-      # k2-ptyd (prd-k2-ptyd-v1 R1: single point of failure for every
-      # agent): the PTY host's own suite incl. the bounded protocol fuzz,
-      # plus the daemon-side backend against the real binary. Runs the
-      # binary against temp homes only; never ~/.k2.
-      - name: cargo nextest k2-ptyd (Linux)
+      - name: cargo nextest workspace crates (default features)
         env:
           RUSTFLAGS: -D warnings
-        run: |
-          cargo build -p k2-ptyd --bin k2-ptyd
-          cargo nextest run --profile ci -p k2-ptyd
-          cargo nextest run --profile ci -p k2-core --test ptyd_backend
+        run: cargo nextest run --profile ci -p k2-client -p k2-brand -p k2-ptyd -p k2-deskd-proto -p k2-deskd -p k2-release-keys -p k2-root-helper -p k2-node-proto -p k2-node -p k2-redact -p k2-app-engine
 
-      # The remote desktop helper and its wire (prd-remote-desktop-tab-v1
-      # D3/D4). The Xvfb integration tests need a display; they run on a
-      # node via scripts/test/deskd-checks.sh xvfb.
-      - name: cargo nextest k2-deskd (Linux)
+      - name: cargo nextest hostile-worker crates (test-hostile)
         env:
           RUSTFLAGS: -D warnings
-        run: cargo nextest run --profile ci -p k2-deskd-proto -p k2-deskd
+        run: cargo nextest run --profile ci -p k2-export -p k2-deckrender -p k2-scenerender --features test-hostile
 
-      # The export worker (prd-k2-core-exports-v1, vs-live E4): every limit
-      # proven against the real binary with the hostile exporters (a test
-      # build only; release builds never enable test-hostile).
-      - name: cargo nextest k2-export (Linux)
+      - name: cargo nextest k2-root-proto (test-signer)
         env:
           RUSTFLAGS: -D warnings
-        run: cargo nextest run --profile ci -p k2-export --features test-hostile
+        run: cargo nextest run --profile ci -p k2-root-proto --features test-signer
 
-      # The .pptx slide renderer (vendor/deckcraft): every limit proven
-      # against the real binary (a test-hostile build; release builds never
-      # enable it), its renders, and the licence listing of what it ships.
-      - name: cargo nextest k2-deckrender (Linux)
+      - name: cargo nextest k2-vault
         env:
           RUSTFLAGS: -D warnings
-        run: cargo nextest run --profile ci -p k2-deckrender --features test-hostile
+        run: cargo nextest run --profile ci -p k2-vault --test compute_grant --test redact_pin
 
-      # The 3D stills renderer (all our own code): every limit proven against
-      # the real binary (a test-hostile build; release builds never enable it),
-      # its renders, the determinism digests and the licence listing.
-      - name: cargo nextest k2-scenerender (Linux)
+      - name: cargo nextest k2-core (ptyd, contract, zen, compute, apps, sew)
         env:
           RUSTFLAGS: -D warnings
-        run: cargo nextest run --profile ci -p k2-scenerender --features test-hostile
+        run: cargo nextest run --profile ci -p k2-core --lib --test ptyd_backend -E 'binary(ptyd_backend) | (kind(lib) & (test(contract::) | test(zen::) | test(app_surface::) | test(compute::) | test(deploy::) | test(app_audit) | test(skin_link) | test(app_door) | test(app_grace::requests) | test(tool_hook::) | test(sew_revoke::) | test(skin::sew_tests) | test(connect_users::)))'
 
-      # K2 root helper (prd-k2-root-helper-v1 RH16): a REQUIRED test step —
-      # a bug here is a root bug. Pure unit tests over temp roots + the
-      # built binary (never sudo, never root, never real /etc). Plus the
-      # hermetic installer/provisioner tests and the test-keys example.
-      - name: cargo nextest root helper
+      - name: cargo nextest k2-daemon (root helper, contract, compute, apps, sew)
+        env:
+          RUSTFLAGS: -D warnings
+        run: cargo nextest run --profile ci -p k2-daemon --lib --test it_contract --test it_compute --test it_apps --test it_chat --test grant_hook_integration -E '(kind(lib) & (test(root_helper::) | test(root_helper_routes::update_version_tests::) | test(mail::helper::) | test(update_routes::tests::daemon_update) | test(cell_server::) | test(front443::) | test(mail::front_listener::) | test(compute_) | test(route_policy) | test(apps::) | test(chat_pass::) | test(tool_hook_worker::) | test(sew_mgmt::))) | binary(grant_hook_integration) | (binary(it_contract) & test(/^(contract_routes|app_api_integration)::/)) | (binary(it_compute) & test(/^(compute_integration|compute_results_integration|compute_secret_integration|compute_place_integration)::/)) | (binary(it_apps) & test(/^(apps_runtime_integration|apps_door_integration|apps_gateway_link_integration)::/)) | (binary(it_chat) & test(/^(chat_pass_integration|chat_pass_mint_integration)::/))'
+
+      - name: cargo check k2-root-helper examples + hermetic root helper and daemon unit shell tests
         env:
           RUSTFLAGS: -D warnings
         run: |
-          cargo nextest run --profile ci -p k2-root-proto --features test-signer
-          cargo nextest run --profile ci -p k2-release-keys
-          cargo nextest run --profile ci -p k2-root-helper
           cargo check -p k2-root-helper --features test-keys --examples
-          cargo nextest run --profile ci -p k2-daemon --lib root_helper:: root_helper_routes::update_version_tests:: mail::helper:: update_routes::tests::daemon_update cell_server:: front443:: mail::front_listener::
           bash tests/cli/install_root_helper.sh
           bash tests/cli/root_helper_cli.sh
           bash tests/cli/front_cli.sh
@@ -458,62 +437,6 @@ jobs:
           bash tests/cli/daemon_install_systemd_unit.sh
           bash tests/cli/daemon_status_ptyd.sh
           bash tests/cli/daemon_survive_switch.sh
-
-      # Zen v2 (prd-zen-user-widgets-v2 UWB28): the verb catalog's lint,
-      # the generated-file freshness check and the catalog-vs-ROUTES tests,
-      # plus k2-core's Zen tests. Stale generated files: run
-      # `cargo run -p k2-core --bin contract-gen`.
-      - name: cargo nextest verb catalog + Zen
-        env:
-          RUSTFLAGS: -D warnings
-        run: |
-          cargo nextest run --profile ci -p k2-core --lib contract:: zen:: app_surface::
-          cargo nextest run --profile ci -p k2-daemon --test it_contract -E 'test(/^(contract_routes|app_api_integration)::/)'
-
-      # K2 compute nodes (prd-k2-compute-nodes-v1 CN28): the wire, the node
-      # runtime (real processes in temp dirs, loopback fakes only), the
-      # controller core, and the headless daemon + real node contract test.
-      # One daemon run: its lib tests named compute_/route_policy plus both
-      # integration binaries (-E: kind(test) runs those binaries whole).
-      - name: cargo nextest compute nodes
-        env:
-          RUSTFLAGS: -D warnings
-        run: |
-          cargo nextest run --profile ci -p k2-node-proto -p k2-node -p k2-redact
-          cargo nextest run --profile ci -p k2-core --lib compute::
-          cargo nextest run --profile ci -p k2-daemon --lib --test it_compute -E '(kind(lib) & (test(compute_) | test(route_policy))) | (kind(test) & test(/^(compute_integration|compute_results_integration|compute_secret_integration|compute_place_integration)::/))'
-          cargo nextest run --profile ci -p k2-vault --test compute_grant --test redact_pin
-
-      # App runtime stage 1 (prd-k2-app-runtime-v1 §12.1, AR27): the Seed
-      # store, validate, the deploy audit chain, the deploy pipeline and
-      # the headless daemon contract (fixture Apps are python3 servers on
-      # loopback; never a real agent CLI, never the real ~/.k2). The 0.46.1
-      # door (lane 2): app-audit.db, remote passes, 0183, and
-      # quotas/audit/suspend on a live gateway link. The guarded engine's
-      # k2app-side binary (S11/S12): wire, caller check over socket pairs,
-      # Quadlet rendering, seccomp, Seeds.
-      # The node-api template test runs node 22+ and fails without it.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
-      - name: cargo nextest App runtime
-        env:
-          RUSTFLAGS: -D warnings
-        run: |
-          cargo nextest run --profile ci -p k2-core --lib deploy:: app_audit skin_link app_door app_grace::requests
-          cargo nextest run --profile ci -p k2-daemon --lib --test it_apps -E '(kind(lib) & test(apps::)) | (kind(test) & test(/^(apps_runtime_integration|apps_door_integration|apps_gateway_link_integration)::/))'
-          cargo nextest run --profile ci -p k2-app-engine
-
-      # Sew on K2, 0.46.1 (S27 grant hook + S28 chat pass + K6 keyring):
-      # the chat grant, outbox and reconcile (link guests ignored, K-M6),
-      # session revokes on the outbox, the pass mint per App link (K-M4),
-      # the keyring and JWKS, and a fake Sew mgmt socket end to end.
-      - name: cargo nextest Sew (grant hook, chat pass)
-        env:
-          RUSTFLAGS: -D warnings
-        run: |
-          cargo nextest run --profile ci -p k2-core --lib tool_hook:: sew_revoke:: skin::sew_tests connect_users::
-          cargo nextest run --profile ci -p k2-daemon --lib --test it_chat --test grant_hook_integration -E '(kind(lib) & (test(chat_pass::) | test(tool_hook_worker::) | test(sew_mgmt::))) | binary(grant_hook_integration) | (kind(test) & test(/^(chat_pass_integration|chat_pass_mint_integration)::/))'
 
       # Custom/enterprise air-gap compile (`--features airgap`). Compiles
       # the GitHub update-ping URL out of k2-daemon; baked air-gap cannot

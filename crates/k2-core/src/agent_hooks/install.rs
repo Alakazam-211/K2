@@ -15,9 +15,20 @@
 //! Config writes are safe (DA8 / A2): a file that doesn't parse, or whose
 //! root or `hooks` isn't an object, is left byte-identical and reported
 //! `config_unreadable`. A K2 entry is any hook command containing
-//! `/.k2/hooks/notify.sh` (or the pre-0.40.37 `/.k2so/` path); K2 entries
-//! are replaced in place and every other tool's entries are kept. A write
-//! is temp-file + rename, and only when the parsed content changed.
+//! `/<home>/hooks/notify.sh`, where `<home>` is THIS build's home folder
+//! (`.k2`, or a brand's own, e.g. `.k5-preview`), or the pre-0.40.37
+//! `/.k2so/` path; K2 entries are replaced in place and every other tool's
+//! entries are kept. A write is temp-file + rename, and only when the
+//! parsed content changed.
+//!
+//! The match follows the brand (0.47.5): 0.46.18–0.47.4 matched only
+//! `/.k2/hooks/notify.sh`, so a brand whose home is not `.k2` never found
+//! its own entries and appended a full set on every pass (boot + every
+//! 10 minutes), until `~/.claude/settings.json` passed Claude Code's size
+//! limit and Claude skipped the whole file. A pass that finds more than one
+//! of this build's entries for an event keeps one, after copying the file
+//! to `settings.json.hooks-backup-<ms>` beside it (once: the next pass
+//! finds no duplicates).
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -30,14 +41,65 @@ use serde_json::{json, Map, Value};
 use super::envelope::HookSource;
 use crate::brand::PRODUCT_NAME;
 
-/// Marks a K2 hook command.
+/// Marks a K2 hook command in the K2 brand (home `.k2`). Other brands'
+/// marks come from their home folder: [`Owner`].
 pub const NOTIFY_FRAGMENT: &str = "/.k2/hooks/notify.sh";
 /// The pre-0.40.37 path, still a K2 entry (replaced in place).
 pub const LEGACY_NOTIFY_FRAGMENT: &str = "/.k2so/hooks/notify.sh";
 /// The script's version stamp line prefix.
 pub const VERSION_STAMP: &str = "# k2-hook-version: ";
-/// Marks K2's Claude `statusLine` command (Usage v2, live limits).
+/// Marks K2's Claude `statusLine` command (Usage v2, live limits) in the K2
+/// brand; other brands: [`Owner`].
 pub const STATUSLINE_FRAGMENT: &str = "/.k2/hooks/statusline.sh";
+
+/// Whose entries a pass owns: the hook scripts under one home folder name
+/// (`.k2`, or a brand's own). Built from the brand at run time, never
+/// from the K2-only [`NOTIFY_FRAGMENT`], so a brand with its own home
+/// finds (and replaces) the entries it wrote.
+#[derive(Debug, Clone)]
+pub struct Owner {
+    home_dir: String,
+    notify: String,
+    statusline: String,
+    /// K2's pre-0.40.37 `.k2so` entries are K2's too (the K2 home only).
+    legacy: bool,
+}
+
+impl Owner {
+    /// This build: the brand's home folder (`paths::HOME_DIR_NAME`).
+    pub fn this_build() -> Self {
+        Self::for_home_dir(crate::paths::HOME_DIR_NAME)
+    }
+
+    /// The owner of the scripts under `<home>/<home_dir>/hooks/`.
+    pub fn for_home_dir(home_dir: &str) -> Self {
+        Self {
+            home_dir: home_dir.to_string(),
+            notify: format!("/{home_dir}/hooks/notify.sh"),
+            statusline: format!("/{home_dir}/hooks/statusline.sh"),
+            legacy: home_dir == ".k2",
+        }
+    }
+
+    fn script(&self, home: &Path) -> PathBuf {
+        home.join(&self.home_dir).join("hooks").join("notify.sh")
+    }
+
+    fn statusline_script(&self, home: &Path) -> PathBuf {
+        home.join(&self.home_dir).join("hooks").join("statusline.sh")
+    }
+
+    /// A hook command that runs this owner's `notify.sh`.
+    pub fn owns_command(&self, cmd: &str) -> bool {
+        let cmd = fold_separators(cmd);
+        cmd.contains(&self.notify) || (self.legacy && cmd.contains(LEGACY_NOTIFY_FRAGMENT))
+    }
+
+    /// A `statusLine.command` that runs this owner's `statusline.sh`.
+    pub fn owns_statusline(&self, cmd: &str) -> bool {
+        fold_separators(cmd).contains(&self.statusline)
+    }
+}
 /// At most one live-limits post per pane per this many seconds.
 pub const STATUSLINE_MIN_POST_SECS: u32 = 15;
 /// `X-K2-Hook-Version` the script sends.
@@ -359,12 +421,12 @@ pub enum StatusLineState {
 
 /// Install K2's statusLine only into an empty slot; never replace a
 /// user's. On `remove`, take out only K2's.
-fn apply_statusline(root: &mut Map<String, Value>, command: &str, remove: bool) -> StatusLineState {
+fn apply_statusline(root: &mut Map<String, Value>, command: &str, remove: bool, owner: &Owner) -> StatusLineState {
     let current = root.get("statusLine").filter(|v| !v.is_null());
     let ours = current
         .and_then(|v| v.get("command"))
         .and_then(Value::as_str)
-        .is_some_and(|c| fold_separators(c).contains(STATUSLINE_FRAGMENT));
+        .is_some_and(|c| owner.owns_statusline(c));
     if remove {
         if ours {
             root.remove("statusLine");
@@ -646,6 +708,17 @@ pub struct CliReport {
     pub events: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Extra copies of K2's own entries this run removed (more than one
+    /// per event: the 0.46.18–0.47.4 brand-home growth).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub duplicates_removed: usize,
+    /// Where the file was copied before those were removed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub backup: Option<String>,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -703,8 +776,14 @@ pub struct InstallRequest<'a> {
 
 /// Install (or remove) K2's hooks under `req.home`.
 pub fn run(req: &InstallRequest<'_>) -> InstallReport {
+    run_for(req, &Owner::this_build())
+}
+
+/// [`run`] for the scripts (and entries) of `owner`: this build's home
+/// folder in the daemon, a brand's home in tests.
+pub fn run_for(req: &InstallRequest<'_>, owner: &Owner) -> InstallReport {
     let (claude_events, full) = claude_events_for(req.claude_version.as_deref());
-    let script = script_path(req.home);
+    let script = owner.script(req.home);
     let mut report = InstallReport {
         action: if req.remove { "remove" } else { "install" },
         daemon_version: req.daemon_version.to_string(),
@@ -794,6 +873,8 @@ pub fn run(req: &InstallRequest<'_>) -> InstallReport {
             state,
             events: Vec::new(),
             error: None,
+            duplicates_removed: 0,
+            backup: None,
         };
         if skip_newer {
             report.clis.push(state_only(ConfigState::SkippedNewer));
@@ -810,29 +891,31 @@ pub fn run(req: &InstallRequest<'_>) -> InstallReport {
         let desired = if req.remove { desired.emptied() } else { desired };
         let mut statusline: Option<StatusLineState> = None;
         if cli == "claude" && !req.remove {
-            let feed = statusline_script_path(req.home);
+            let feed = owner.statusline_script(req.home);
             if let Err(e) = write_script(&feed, req.daemon_version, generate_statusline_script(req.daemon_version)) {
                 crate::log_debug!("[hooks] statusline script: {e}");
             }
         }
-        let feed_command = statusline_command(&statusline_script_path(req.home));
+        let feed_command = statusline_command(&owner.statusline_script(req.home));
         let result = edit_config(&path, |root| {
-            apply(root, &desired)?;
+            let dupes = apply(root, &desired, owner)?;
             if cli == "claude" {
-                statusline = Some(apply_statusline(root, &feed_command, req.remove));
+                statusline = Some(apply_statusline(root, &feed_command, req.remove, owner));
             }
-            Ok(())
+            Ok(dupes)
         });
         if cli == "claude" && result.is_ok() {
             report.statusline = statusline;
         }
         match result {
-            Ok((state, root)) => report.clis.push(CliReport {
+            Ok(edit) => report.clis.push(CliReport {
                 cli,
                 path: path_str,
-                state,
-                events: k2_events(&root, desired.is_flat()),
+                state: edit.state,
+                events: k2_events(&edit.root, desired.is_flat(), owner),
                 error: None,
+                duplicates_removed: edit.duplicates_removed,
+                backup: edit.backup.map(|b| b.to_string_lossy().into_owned()),
             }),
             Err(EditError::Unreadable) => report.clis.push(state_only(ConfigState::ConfigUnreadable)),
             Err(EditError::Io(e)) => {
@@ -905,13 +988,13 @@ fn claude_group(command: &str, async_: bool) -> Value {
     json!({ "hooks": [hook] })
 }
 
-fn is_k2_command(cmd: &str) -> bool {
-    let cmd = fold_separators(cmd);
-    cmd.contains(NOTIFY_FRAGMENT) || cmd.contains(LEGACY_NOTIFY_FRAGMENT)
+/// A command that runs this build's `notify.sh`.
+pub fn is_k2_command(cmd: &str) -> bool {
+    Owner::this_build().owns_command(cmd)
 }
 
-fn hook_is_k2(hook: &Value) -> bool {
-    hook.get("command").and_then(Value::as_str).is_some_and(is_k2_command)
+fn hook_is_k2(hook: &Value, owner: &Owner) -> bool {
+    hook.get("command").and_then(Value::as_str).is_some_and(|c| owner.owns_command(c))
 }
 
 enum EditError {
@@ -919,12 +1002,23 @@ enum EditError {
     Io(String),
 }
 
+/// What [`edit_config`] did.
+struct Edit {
+    state: ConfigState,
+    root: Value,
+    duplicates_removed: usize,
+    backup: Option<PathBuf>,
+}
+
 /// Read → mutate → write-if-changed. A missing file starts as `{}`.
-/// Returns the state and the resulting root.
+/// `mutate` returns how many duplicate K2 entries it removed; when that is
+/// more than none, the file is first copied to
+/// `<name>.hooks-backup-<ms>` beside it, and nothing is written if the
+/// copy fails.
 fn edit_config(
     path: &Path,
-    mutate: impl FnOnce(&mut Map<String, Value>) -> Result<(), EditError>,
-) -> Result<(ConfigState, Value), EditError> {
+    mutate: impl FnOnce(&mut Map<String, Value>) -> Result<usize, EditError>,
+) -> Result<Edit, EditError> {
     let original: Option<Value> = match std::fs::read(path) {
         Ok(bytes) => {
             let v: Value = serde_json::from_slice(&bytes).map_err(|_| EditError::Unreadable)?;
@@ -941,7 +1035,7 @@ fn edit_config(
     if root.get("hooks").is_some_and(|h| !h.is_object()) {
         return Err(EditError::Unreadable);
     }
-    mutate(&mut root)?;
+    let duplicates_removed = mutate(&mut root)?;
     let after = Value::Object(root);
     let unchanged = match &original {
         Some(orig) => *orig == after,
@@ -949,18 +1043,50 @@ fn edit_config(
         None => after.as_object().is_some_and(|m| m.is_empty()),
     };
     if unchanged {
-        return Ok((ConfigState::Unchanged, after));
+        return Ok(Edit { state: ConfigState::Unchanged, root: after, duplicates_removed: 0, backup: None });
     }
     let mut text = serde_json::to_string_pretty(&after).map_err(|e| EditError::Io(e.to_string()))?;
     text.push('\n');
     // Write through a symlinked config (dotfiles) instead of replacing the link.
     let target = dunce::canonicalize(&path).unwrap_or_else(|_| path.to_path_buf());
+    let backup = if duplicates_removed > 0 && original.is_some() {
+        Some(backup_copy(&target).map_err(EditError::Io)?)
+    } else {
+        None
+    };
     crate::fs_atomic::atomic_write_str(&target, &text).map_err(|e| EditError::Io(e.to_string()))?;
-    Ok((ConfigState::Written, after))
+    Ok(Edit { state: ConfigState::Written, root: after, duplicates_removed, backup })
+}
+
+/// Copy `target` to `<name>.hooks-backup-<ms>` beside it (a fresh name,
+/// never over an earlier backup), keeping its mode. The path of the copy.
+fn backup_copy(target: &Path) -> Result<PathBuf, String> {
+    let name = target
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .ok_or_else(|| format!("no file name: {}", target.display()))?;
+    let ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| e.to_string())?
+        .as_millis();
+    let mut n = 0u32;
+    let backup = loop {
+        let suffix = if n == 0 { String::new() } else { format!("-{n}") };
+        let candidate = target.with_file_name(format!("{name}.hooks-backup-{ms}{suffix}"));
+        if !candidate.exists() {
+            break candidate;
+        }
+        n += 1;
+    };
+    std::fs::copy(target, &backup).map_err(|e| format!("backup {}: {e}", backup.display()))?;
+    Ok(backup)
 }
 
 /// Make `root.hooks` hold exactly `desired`'s K2 entries, in place.
-fn apply(root: &mut Map<String, Value>, desired: &Desired) -> Result<(), EditError> {
+/// Returns how many duplicate K2 entries were dropped (more than one in
+/// one event's list; 0 on a healthy file).
+fn apply(root: &mut Map<String, Value>, desired: &Desired, owner: &Owner) -> Result<usize, EditError> {
+    let mut dupes = 0usize;
     let (wanted, flat) = match desired {
         Desired::Nested(w) => (w, false),
         Desired::Flat(w) => (w, true),
@@ -974,7 +1100,9 @@ fn apply(root: &mut Map<String, Value>, desired: &Desired) -> Result<(), EditErr
             .collect();
         for k in legacy {
             if let Some(Value::Array(arr)) = root.get_mut(&k) {
-                if replace_k2(arr, None, true) && arr.is_empty() {
+                let found = replace_k2(arr, None, true, owner);
+                dupes += found.saturating_sub(1);
+                if found > 0 && arr.is_empty() {
                     root.remove(&k);
                 }
             }
@@ -982,7 +1110,7 @@ fn apply(root: &mut Map<String, Value>, desired: &Desired) -> Result<(), EditErr
     }
     let has_hooks = root.contains_key("hooks");
     if wanted.is_empty() && !has_hooks {
-        return Ok(());
+        return Ok(dupes);
     }
     let hooks = root
         .entry("hooks")
@@ -998,14 +1126,16 @@ fn apply(root: &mut Map<String, Value>, desired: &Desired) -> Result<(), EditErr
     for k in stale {
         let Some(v) = hooks.get_mut(&k) else { continue };
         let Some(arr) = v.as_array_mut() else { continue };
-        if replace_k2(arr, None, flat) && arr.is_empty() {
+        let found = replace_k2(arr, None, flat, owner);
+        dupes += found.saturating_sub(1);
+        if found > 0 && arr.is_empty() {
             hooks.remove(&k);
         }
     }
     for (event, entry) in wanted {
         match hooks.get_mut(event) {
             Some(Value::Array(arr)) => {
-                replace_k2(arr, Some(entry.clone()), flat);
+                dupes += replace_k2(arr, Some(entry.clone()), flat, owner).saturating_sub(1);
             }
             // Another tool's non-array value: not ours to rewrite.
             Some(_) => return Err(EditError::Unreadable),
@@ -1018,18 +1148,20 @@ fn apply(root: &mut Map<String, Value>, desired: &Desired) -> Result<(), EditErr
         root.insert("version".to_string(), json!(1));
     }
     // An uninstall may leave `hooks: {}`; the key is the user's, so it stays.
-    Ok(())
+    Ok(dupes)
 }
 
 /// Drop every K2 hook from `arr` and put `new` where the first one was (or
-/// at the end). A group left with no hooks is dropped. Returns whether a
-/// K2 entry was found.
-fn replace_k2(arr: &mut Vec<Value>, new: Option<Value>, flat: bool) -> bool {
+/// at the end). A group left with no hooks is dropped. Returns how many K2
+/// hooks were found (0 = none; more than 1 = duplicates, all dropped).
+fn replace_k2(arr: &mut Vec<Value>, new: Option<Value>, flat: bool, owner: &Owner) -> usize {
     let mut first: Option<usize> = None;
+    let mut found = 0usize;
     let mut out: Vec<Value> = Vec::with_capacity(arr.len() + 1);
     for item in arr.drain(..) {
         if flat {
-            if hook_is_k2(&item) {
+            if hook_is_k2(&item, owner) {
+                found += 1;
                 first.get_or_insert(out.len());
                 continue;
             }
@@ -1040,11 +1172,12 @@ fn replace_k2(arr: &mut Vec<Value>, new: Option<Value>, flat: bool) -> bool {
             out.push(item);
             continue;
         };
-        let kept: Vec<Value> = hooks.iter().filter(|h| !hook_is_k2(h)).cloned().collect();
+        let kept: Vec<Value> = hooks.iter().filter(|h| !hook_is_k2(h, owner)).cloned().collect();
         if kept.len() == hooks.len() {
             out.push(item);
             continue;
         }
+        found += hooks.len() - kept.len();
         // A mixed group keeps its other hooks (and matcher); the K2 group
         // goes right after it.
         first.get_or_insert(if kept.is_empty() { out.len() } else { out.len() + 1 });
@@ -1054,7 +1187,6 @@ fn replace_k2(arr: &mut Vec<Value>, new: Option<Value>, flat: bool) -> bool {
             out.push(group);
         }
     }
-    let found = first.is_some();
     if let Some(entry) = new {
         let at = first.unwrap_or(out.len());
         out.insert(at, entry);
@@ -1064,7 +1196,8 @@ fn replace_k2(arr: &mut Vec<Value>, new: Option<Value>, flat: bool) -> bool {
 }
 
 /// Event names holding a K2 entry in `root.hooks`, sorted.
-fn k2_events(root: &Value, flat: bool) -> Vec<String> {
+fn k2_events(root: &Value, flat: bool, owner: &Owner) -> Vec<String> {
+    let is_k2 = |h: &Value| hook_is_k2(h, owner);
     let Some(hooks) = root.get("hooks").and_then(Value::as_object) else {
         return Vec::new();
     };
@@ -1074,11 +1207,11 @@ fn k2_events(root: &Value, flat: bool) -> Vec<String> {
             v.as_array().is_some_and(|arr| {
                 arr.iter().any(|item| {
                     if flat {
-                        hook_is_k2(item)
+                        is_k2(item)
                     } else {
                         item.get("hooks")
                             .and_then(Value::as_array)
-                            .is_some_and(|h| h.iter().any(hook_is_k2))
+                            .is_some_and(|h| h.iter().any(is_k2))
                     }
                 })
             })
@@ -1103,7 +1236,7 @@ pub fn check_hook_injections(home: &Path) -> Value {
         };
         match serde_json::from_slice::<Value>(&bytes) {
             Ok(v) if v.is_object() => {
-                let events = k2_events(&v, flat);
+                let events = k2_events(&v, flat, &Owner::this_build());
                 json!({
                     "cli": cli,
                     "path": path_str,
@@ -2251,3 +2384,7 @@ mod tests {
         assert_eq!(script_stamp(&generate_statusline_script("0.46.0")).as_deref(), Some("0.46.0"));
     }
 }
+
+#[cfg(test)]
+#[path = "install_brand_tests.rs"]
+mod brand_tests;

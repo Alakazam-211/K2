@@ -116,6 +116,16 @@ pub fn run_once(trigger: Trigger, remove: bool) -> LastRun {
         ),
         (None, None) => {}
     }
+    if let Some(r) = &run.report {
+        for c in r.clis.iter().filter(|c| c.duplicates_removed > 0) {
+            log_debug!(
+                "[agent-hooks] {}: removed {} duplicate hook entries; the file before is at {}",
+                c.path,
+                c.duplicates_removed,
+                c.backup.as_deref().unwrap_or("(no backup: the file was new)")
+            );
+        }
+    }
     *last().lock() = Some(run.clone());
     if let Some(report) = &run.report {
         emit_failures_once(report);

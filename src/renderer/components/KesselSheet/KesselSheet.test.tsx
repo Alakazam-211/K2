@@ -598,6 +598,33 @@ describe('Kessel sheet helpers', () => {
       expect(KESSEL_ADMIN_AGENT_PASSWORD_REASON).toBe("Confirm with your password to let Kessel manage your other agents' permissions.")
     })
 
+    it('with Claude, step 2 reads: the tools, the bypass tile, Your other agents, then Back and Create', async () => {
+      await openSheet()
+      await toStep2()
+      fireEvent.click(screen.getByTestId('kessel-tool-claude'))
+      await screen.findByTestId('kessel-admin-agent')
+      const order = ['kessel-tools', 'kessel-bypass', 'kessel-admin-agent', 'kessel-back', 'kessel-create'].map((id) => screen.getByTestId(id))
+      for (let i = 1; i < order.length; i++) {
+        expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      }
+    })
+
+    it('ticked with Accept for Kessel: the create after the password carries both', async () => {
+      setPresenceHost(async () => 'tok-2')
+      h.daemonCliPost.mockRejectedValueOnce(needsPassword()).mockResolvedValueOnce(MADE)
+      await openSheet()
+      await toStep2()
+      fireEvent.click(screen.getByTestId('kessel-tool-claude'))
+      fireEvent.click(screen.getByTestId('kessel-bypass-accept'))
+      await screen.findByTestId('kessel-admin-agent-line')
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('kessel-create'))
+      })
+      expect(h.daemonCliPost).toHaveBeenCalledTimes(2)
+      expect(h.daemonCliPost.mock.calls[0][1]).toMatchObject({ adminAgent: true, bypassConsent: true })
+      expect(h.daemonCliPost.mock.calls[1][1]).toMatchObject({ adminAgent: true, bypassConsent: true, adminAgentConfirmToken: 'tok-2' })
+    })
+
     it('unticked, Create Kessel sends no adminAgent', async () => {
       h.daemonCliPost.mockResolvedValue(MADE)
       await openSheet()

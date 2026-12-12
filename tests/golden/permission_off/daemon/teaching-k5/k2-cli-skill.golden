@@ -1,7 +1,7 @@
 ---
 k2_skill: k5-cli
-skill_version: 70
-skill_checksum: 71df0fd52c795673
+skill_version: 71
+skill_checksum: aec7a15d35740909
 skill_brand: 042aa0f7e8022829
 name: k5-cli
 description: K5 CLI reference — msg, inbox, activity, connections, heartbeat, remind. Use it for remind me, reminder, alarm, follow up later, at <time>, every morning, schedule, cron
@@ -102,7 +102,7 @@ Start a helper:           k5 sessions new <name> --brief <file>   ; stop: k5 ses
 Clear stopped helpers:    k5 sidecar archive <name>  or  k5 sidecar archive --all-stopped  (the conversation stays)
 One conversation never runs twice; opening a live one prints its address.
 ```
-Only the main session may open, start or stop sessions, and only when "Let this agent manage its sidecars" is on. Hiring a new agent (`k5 agent hire`) is a separate switch, "Let this agent hire agents". A helper shares your checkout: for a separate branch, say in the brief to work in its own git worktree. Put the handback in the brief: "when done, `k5 msg <ws>` with a summary" (`<ws>` is the main session's address, this workspace's name). No secrets in a brief. `k5 study sessions`.
+Only Primary may open, start or stop sessions, and only when "Let this agent manage its sidecars" is on. Hiring a new agent (`k5 agent hire`) is a separate switch, "Let this agent hire agents". A helper shares your checkout: for a separate branch, say in the brief to work in its own git worktree. Put the handback in the brief: "when done, `k5 msg <ws>` with a summary" (`<ws>` is Primary's address, this workspace's name). No secrets in a brief. `k5 study sessions`.
 
 ## Overlay thread (side channel with the human)
 Not PTY inject — that is `k5 msg`. Write and read the user-agent overlay
@@ -123,7 +123,7 @@ Text and ask prompts render markdown (**bold**, lists, `code`, fences, links).
 To point your person at a card or message, reply to it: `k5 thread <addr> --reply-to '#<card or seq>' '…'`.
 They click the reply line to jump there; a `#N` in your text that names a message or card on this Thread is a link too.
 
-`sales` is whoever is pinned Chat *now*. `sales/reviewer` is durable.
+`sales` is whoever is Primary *now*. `sales/reviewer` is durable.
 Post and continue; you get a later turn when they answer. Do not `--wait`. Do not emit widget JSON.
 `k5 thread ask` prints `<card-id>  card #<seq>`; the answer names that card: `[thread:<addr>] chose "<option>" on card #<seq> ("<start of the prompt>")`.
 A card stays open until the person taps or dismisses it, or you withdraw it. People may discuss a card before answering:
@@ -315,7 +315,7 @@ k5 heartbeat signal fire <name>                # fire now (skip schedule window)
 k5 heartbeat signal wake                       # auto-wake (no name needed)
 k5 heartbeat session <name>                    # show where the wake message lands
 k5 heartbeat session <name> --pinned | --auto | --set <session-id|workspace/handle> [--provider <p>]
-                                               # pinned chat / fresh-per-fire /
+                                               # Primary / fresh-per-fire /
                                                #   a specific trained session
 ```
 A heartbeat keeps reusing its saved session, so you can train a session on a

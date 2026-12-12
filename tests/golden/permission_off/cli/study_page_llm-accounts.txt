@@ -83,7 +83,7 @@ FRESH TOKENS
 
 A TOKEN FOR ONE WORKSPACE OR CHAT
   The Token picker (workspace settings → Agent → LLM tokens, the chat
-  header of the pinned chat or any agent chat tab, or right-click a chat
+  header of Primary or any agent chat tab, or right-click a chat
   tab → Token) says "Use this token for this workspace / this chat". Which
   token a chat uses: its own token > its workspace's token > Server
   default. A chat's own token sticks to that chat: it applies every time
@@ -109,7 +109,7 @@ A TOKEN FOR ONE WORKSPACE OR CHAT
   unpin goes back to Server default.
 
 WHICH TOKEN ONE CHAT IS ON
-  k2 llm tokens for <agent> (a workspace's pinned chat, or a sidecar
+  k2 llm tokens for <agent> (a workspace's Primary, or a sidecar
   ws/2) shows the token that chat runs on and why: set for the chat, set
   for its workspace, the token its conversation started on, or the
   server default. A sidecar with no token of its own uses its

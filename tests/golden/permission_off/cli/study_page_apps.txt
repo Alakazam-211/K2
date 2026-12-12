@@ -655,7 +655,7 @@ THREAD EAR (thread:read + activity:read; K2 0.46.3+, thread-activity-ear-v1)
   reply came yet", not from the agent's reply (a reply does NOT end the
   turn; it ends when the agent stops). No turn = no bar. Overview of every
   live surface: k2 study live.
-  Errors: 403 skin_room (not the room's pinned Chat, room not on the pass)
+  Errors: 403 skin_room (not the room's Primary, room not on the pass)
   | 403 cap_not_granted (cap thread:read or activity:read) | 401 a revoked
   pass. A pass revoked mid-turn gets no further frame (its sockets close).
 

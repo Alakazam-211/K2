@@ -7,7 +7,7 @@ WHAT
   A person opens a page in a Design tab, clicks elements and writes a note
   for each. Send writes the details to a file in your workspace and posts
   ONE short Thread item ("Design notes (N) on <url>"), delivered to your
-  pinned Chat once, as [from <name>] [thread:<addr>]. Answer in the Thread
+  Primary once, as [from <name>] [thread:<addr>]. Answer in the Thread
   (k2 thread <addr> "..."): that is where they look.
 
 SHAPE (stable)

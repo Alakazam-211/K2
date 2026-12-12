@@ -7,11 +7,11 @@ WHO IS HERE
   k2 sessions            live sessions: address, role, CLI, state, what it is on
   k2 sessions --all      also the asleep ones (a message wakes them)
   k2 connections         shows the same list first ("This workspace")
-  Roles: main (the pinned chat, address <ws>), sidecar (opened by k2 sessions
-  new/open or k2 sidecar), chat (a tab a person opened), heartbeat (a
-  scheduled run). * marks you. States: working and waiting (needs a person)
-  are busy; idle is free; asleep wakes when messaged.
-  Addresses for k2 msg: <ws> is main (this workspace's name), <ws>/<name> a
+  Roles: main (Primary, the pinned chat; address <ws>), sidecar (opened by
+  k2 sessions new/open or k2 sidecar), chat (a tab a person opened),
+  heartbeat (a scheduled run). * marks you. States: working and waiting
+  (needs a person) are busy; idle is free; asleep wakes when messaged.
+  Addresses for k2 msg: <ws> is Primary (this workspace's name), <ws>/<name> a
   named one, <ws>/<n> (a number) an unnamed one.
 
 TALK TO ONE
@@ -47,11 +47,12 @@ START AND STOP HELPERS
   In the brief, say "when done, k2 msg <ws> with a summary". A helper works in
   your checkout: for a separate branch, tell it to make its own git worktree.
 
-THE MAIN CHAT
-  k2 sessions main               which chat is pinned as this workspace's main
-                                 chat, and whether K2 can find its conversation
-                                 (--json: state found, missing, unstarted, none
-                                 or custom; missing exits 1 without --json)
+PRIMARY
+  k2 sessions main               which chat is this workspace's Primary (the
+                                 pinned chat), and whether K2 can find its
+                                 conversation (--json: state found, missing,
+                                 unstarted, none or custom; missing exits 1
+                                 without --json)
   k2 sessions main set <id>      choose it: an <id> from k2 sessions --past (past
                                  chats are read from every LLM account's folder,
                                  so a chat run on a pinned token is listed too).
@@ -60,12 +61,12 @@ THE MAIN CHAT
                                  from the chat's menu. Takes effect the next
                                  time the chat starts: k2 agent restart <ws>, or
                                  the next k2 msg.
-    --thread keep-main           (default) the main chat keeps its Thread; the
+    --thread keep-main           (default) Primary keeps its Thread; the
                                  chosen chat's own Thread stays at <ws>/<n>
-    --thread adopt-sidecar       the chosen chat's Thread becomes the main
-                                 Thread; the old main Thread stays at <ws>/<n>
+    --thread adopt-sidecar       the chosen chat's Thread becomes Primary's
+                                 Thread; Primary's old Thread stays at <ws>/<n>
                                  (nothing is deleted; the answer prints <ws>/<n>)
-  If the pinned chat cannot be found anywhere, K2 keeps the pin, starts nothing
+  If Primary's chat cannot be found anywhere, K2 keeps the pin, starts nothing
   and says so (main_chat_missing) instead of picking another chat. Fix it with
   main set. To give up on it and start over: k2 agent refresh <ws>.
 
@@ -80,8 +81,8 @@ A SESSION'S MODEL
 WHO MAY
   Reading (list, past, show): any session, its own workspace only. A
   sandboxed session sees the list only.
-  Opening, starting, stopping: the main session only, with "Let this agent
-  manage its sidecars" on (exit 3 gated, or main_only: ask main with k2 msg <ws>).
+  Opening, starting, stopping: Primary only, with "Let this agent
+  manage its sidecars" on (exit 3 gated, or main_only: ask Primary with k2 msg <ws>).
   An agent never opens a session with more power than itself.
 
 EXIT CODES

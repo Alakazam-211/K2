@@ -1834,9 +1834,11 @@ k2_gates_bg_start() {
         printf 'K2RG_INFRA=%q\nK2RG_LINUX_OK=%q\nK2RG_LINUX_JOB=%q\n' "$K2RG_INFRA" "$K2RG_LINUX_OK" "$K2RG_LINUX_JOB" > "$K2RG_STATE/wait.vars"
         if [ "$_rc" != 0 ]; then
             echo failed > "$K2_WIN_SIGN_HOLD"
-        elif [ -z "$K2RG_INFRA" ]; then
-            rm -f "$K2_WIN_SIGN_HOLD"
         fi
+        # Keep K2_WIN_SIGN_HOLD pending even if compute gates pass mid-Step 2:
+        # Step 3.9 (k2_gates_bg_collect) releases the hold only after Mac Step 2,
+        # Step 3 signing, Step 3.5 AMFI launch check, and all gates have passed
+        # (B8: prevents the Windows build box burning k2sign unused=false while Mac is still building).
         # Last: its presence says the rest is written.
         echo "$_rc" > "$K2RG_STATE/wait.rc"
     ) > "$K2RG_STATE/wait.log" 2>&1 </dev/null &

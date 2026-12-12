@@ -193,6 +193,19 @@ k2wsb_loop() {
         if [ "$hold" = 2 ]; then
             printf '%s\n' "the release's pre-flight gates failed: nothing is signed for this build" >> "$fail_file"
             _k2wsb_log "REFUSED: the release's pre-flight gates failed; nothing is signed"
+            # Notify any waiting remote sign request immediately so the Windows
+            # build box fails right away instead of waiting for TimeoutSec (B8).
+            if list="$(k2wsb_box_list)"; then
+                printf 'refused; the release pre-flight gates failed on the release Mac\n' > "$work/refused"
+                for req in $list; do
+                    local _rid
+                    _rid="$(printf '%s' "$req" | sed -n 's/^\([0-9]\{1,24\}-[0-9]\{1,10\}\)__.*/\1/p')"
+                    if [ -n "$_rid" ]; then
+                        k2wsb_box_put "$work/refused" "${_rid}.refused" || true
+                    fi
+                    k2wsb_box_rm "$req" || true
+                done
+            fi
             rm -rf "$work"
             return 1
         fi

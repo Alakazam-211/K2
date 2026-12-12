@@ -164,14 +164,17 @@ wait
 [ "$LRC" = 0 ] && [ -s "$BOX/inbox/$ID.signed" ] && grep -qF "gates passed" "$tmp/loop.err" \
     && pass "hold released: the waiting request is signed" || fail "hold release" "rc $LRC: $(ls "$BOX/inbox"); $(cat "$tmp/loop.err")"
 rm -f "$tmp/held-ok"
-# Failed: the loop refuses with the reason on file and signs nothing.
+# Failed: the loop refuses with the reason on file, writes <id>.refused so
+# the Windows build box fails immediately instead of waiting for TimeoutSec (B8), and signs nothing.
 rm -rf "$BOX/outbox" "$BOX/inbox"; mkdir -p "$BOX/outbox" "$BOX/inbox"
 : > "$SIGNER_LOG"
 printf 'A' > "$BOX/outbox/${ID}__k2.exe.req"
 echo failed > "$tmp/hold"
 loop_with
-[ "$LRC" = 1 ] && grep -qF "pre-flight gates failed" "$tmp/fail" && [ ! -s "$SIGNER_LOG" ] && [ -z "$(ls "$BOX/inbox")" ] \
-    && pass "gates failed: the loop stops with exit 1, the reason on file, nothing signed" || fail "hold failed" "rc $LRC: $(cat "$tmp/fail" 2>/dev/null); signer: $(cat "$SIGNER_LOG")"
+[ "$LRC" = 1 ] && grep -qF "pre-flight gates failed" "$tmp/fail" && [ ! -s "$SIGNER_LOG" ] \
+    && [ ! -e "$BOX/inbox/$ID.signed" ] && [ -s "$BOX/inbox/$ID.refused" ] && [ ! -e "$BOX/outbox/${ID}__k2.exe.req" ] \
+    && pass "gates failed: the loop stops with exit 1, writes <id>.refused immediately, nothing signed" \
+    || fail "hold failed" "rc $LRC: $(cat "$tmp/fail" 2>/dev/null); inbox=$(ls "$BOX/inbox"); outbox=$(ls "$BOX/outbox"); signer: $(cat "$SIGNER_LOG")"
 rm -f "$tmp/hold"
 unset K2_WIN_SIGN_HOLD
 
@@ -213,6 +216,18 @@ has "release.sh proves the Azure path before any build" "$RS" 'k2u_k2sign ac-sel
 has "the signed release note names the publisher from the policy" "$RS" 'WIN_SIGN_NOTE="Signed by $(k2_ac_publisher).'
 has "the unsigned note is still there for an unsigned build" "$RS" 'It is not code-signed yet, so Windows SmartScreen will ask before it runs.'
 has "release.sh refuses the broker's test seam" "$RS" 'K2_WIN_SIGN_CMD'
+has "k2-sign-remote.ps1 timeout covers Mac Step 2-3.9 hold (3600s, B8)" "$ROOT/scripts/windows/k2-sign-remote.ps1" '[int]$TimeoutSec = 3600'
+python3 -I - "$RS" <<'PY' && pass "release.sh keeps K2_WIN_SIGN_HOLD pending until Step 3.9 k2_gates_bg_collect (never clears mid-Step 2, B8)" || fail "B8 hold release placement"
+import re, sys
+s = open(sys.argv[1]).read()
+m = re.search(r'^k2_gates_bg_start\(\) \{.*?^\}', s, re.M | re.S)
+assert m, "k2_gates_bg_start not found"
+body = m.group(0)
+assert 'echo failed > "$K2_WIN_SIGN_HOLD"' in body
+assert 'rm -f "$K2_WIN_SIGN_HOLD"' not in body, "watcher must not clear K2_WIN_SIGN_HOLD mid-Step 2"
+m2 = re.search(r'^k2_gates_bg_collect\(\) \{.*?^\}', s, re.M | re.S)
+assert m2 and 'rm -f "$K2RG_STATE/windows-sign.hold"' in m2.group(0)
+PY
 # A plugin outside Tauri's five never gets signed and the release gate stops it.
 HOOKS="$ROOT/src-tauri/windows/hooks.nsh"
 if grep -Eq '^[[:space:]]*[A-Za-z_]+::[A-Za-z]' "$HOOKS"; then fail "the NSIS hooks call a plugin" "$(grep -E '^[[:space:]]*[A-Za-z_]+::[A-Za-z]' "$HOOKS")"; else pass "the NSIS hooks call no plugin"; fi

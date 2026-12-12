@@ -96,13 +96,19 @@ fn owner_on_disk(home: &Path) -> bool {
 
 /// Sends the request, if there is one, and reads the answer.
 pub fn listed(ask: Ask) -> bool {
+    listed_feature(ask, FEATURE)
+}
+
+/// [`listed`] for another feature of the same answer (`_card_tiers_listed`
+/// sends the same request and reads it the same way).
+pub fn listed_feature(ask: Ask, feature: &str) -> bool {
     match ask {
         Ask::Off => false,
         Ask::Request { mut client, reader } => match client.admin_agents_boot() {
             Ok(r) => match reader {
-                Reader::Python(decode) => lists(&r.body, decode),
+                Reader::Python(decode) => lists_feature(&r.body, decode, feature),
                 Reader::ShellWithout => false,
-                Reader::Own => lists(&r.body, Decode::Lossy),
+                Reader::Own => lists_feature(&r.body, Decode::Lossy, feature),
             },
             Err(_) => false,
         },
@@ -112,10 +118,15 @@ pub fn listed(ask: Ask) -> bool {
 /// The shell's Python on the body: a `dict` whose `"features"` is a
 /// `list` with [`FEATURE`] in it.
 pub fn lists(body: &[u8], decode: Decode) -> bool {
+    lists_feature(body, decode, FEATURE)
+}
+
+/// [`lists`] for `feature`.
+pub fn lists_feature(body: &[u8], decode: Decode, feature: &str) -> bool {
     cards::object(body, decode).is_some_and(|o| match cards::get(&o, "features") {
         Some(Value::Array(items)) => items
             .iter()
-            .any(|v| matches!(v, Value::Str(s) if s.as_str() == Some(FEATURE))),
+            .any(|v| matches!(v, Value::Str(s) if s.as_str() == Some(feature))),
         _ => false,
     })
 }

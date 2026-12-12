@@ -414,3 +414,28 @@ fn the_owner_probe_asks_nothing_in_a_session_without_a_passport() {
     assert!(OwnerProbe::new(&with_passport, &env, false).is_none());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// The words `_permission_tier_words` takes, and the feature
+/// `_card_tiers_listed` looks for.
+#[test]
+fn the_tier_words_are_the_shell_s() {
+    for (words, want) in [
+        (&["general"][..], true),
+        (&["general", "on"][..], true),
+        (&["answers"][..], true),
+        (&["agent", "ws", "general", "on"][..], true),
+        (&["agent", "ws", "admin", "on"][..], false),
+        (&["agent", "ws", "on"][..], false),
+        (&["agent", "general"][..], false),
+        (&["request", "compute.use"][..], false),
+        (&["beta", "on"][..], false),
+        (&[][..], false),
+    ] {
+        assert_eq!(tier_words(words), want, "{words:?}");
+    }
+    let text = src();
+    assert!(text.contains("        general|answers) return 0 ;;\n        agent) [ \"${3:-}\" = general ] ;;\n"));
+    assert!(text.contains(&format!("isinstance(f, list) and \"{TIERS_FEATURE}\" in f else 1")));
+    assert!(admin_agents::lists_feature(br#"{"features":["send-once","card-tiers-v1"]}"#, Decode::Strict, TIERS_FEATURE));
+    assert!(!admin_agents::lists_feature(br#"{"features":["admin-agents-v1"]}"#, Decode::Strict, TIERS_FEATURE));
+}

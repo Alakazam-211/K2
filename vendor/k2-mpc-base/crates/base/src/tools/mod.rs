@@ -82,7 +82,7 @@ pub(crate) use args::take_guards;
 pub use error::{exit, session_exit, ToolError, ToolRunError};
 pub use fence::{random_nonce, Fence};
 pub(crate) use result::{units_of as result_units, Capture, ResultData};
-pub use result::{ChangedUnit, RESULT_FIELDS, UNITS_MAX};
+pub use result::{ChangedUnit, NextCall, RESULT_FIELDS, UNITS_MAX};
 pub(crate) use run::with_result;
 pub use run::{
     positional_note, PositionalMode, ToolOptions, ToolOutput, Warnings, POSITIONAL_DEFAULT,
@@ -638,7 +638,9 @@ impl StructOutput {
     }
 
     /// The call that reads the next page, as data (the result's `page.next`): the verb by its
-    /// registry name and its arguments. The verb still prints its own `next:` line in text.
+    /// registry name and its arguments. A read's is the host's in text too
+    /// ([`ToolOutput::next_call`]), so it can print its own paging hint; stdout is the verb's
+    /// own either way.
     pub fn next_page(mut self, verb: &'static str, args: Vec<String>) -> Self {
         self.result.get_or_insert_with(Box::default).next_page = Some((verb, args));
         self

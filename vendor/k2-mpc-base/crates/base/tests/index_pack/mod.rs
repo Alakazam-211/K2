@@ -79,6 +79,8 @@ pub struct IxPack {
     /// stale-save guard, as the DOCX and PPTX packs' merges have: an app's save made on a
     /// version older than the base), before any line merge.
     pub stale_guard: bool,
+    /// [`BlobPack::keeps_verb_log`]: the pack keeps a verb log per version.
+    pub verb_log: bool,
 }
 
 impl Default for IxPack {
@@ -101,6 +103,7 @@ impl Default for IxPack {
             containers: false,
             floor: false,
             stale_guard: false,
+            verb_log: false,
         }
     }
 }
@@ -222,6 +225,9 @@ impl BlobPack for IxPack {
 
     fn verbs(&self) -> &'static [BlobVerb] {
         self.verbs
+    }
+    fn keeps_verb_log(&self) -> bool {
+        self.verb_log
     }
 
     fn hold_reach(&self, kind: &str) -> HoldReach {

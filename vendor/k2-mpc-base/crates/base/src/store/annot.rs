@@ -1068,6 +1068,10 @@ impl DocStore {
             if !keep {
                 super::turns::remove_in(&w, super::verbs::BLOB_VERBS, doc, &theirs)?;
             }
+            // and their verb logs, which hold the calls' arguments (`verb_logs.rs`)
+            if !super::verb_logs::planted_kept_on_erase() {
+                super::turns::remove_in(&w, super::verb_logs::BLOB_VERB_LOGS, doc, &theirs)?;
+            }
         }
         {
             let mut t = w.open_table(BLOB_APPROVALS)?;

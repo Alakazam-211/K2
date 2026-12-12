@@ -517,6 +517,12 @@ fn the_orphan_sweep_covers_every_table_on_its_list() {
                 "an open left a deleted doc's row in {}",
                 t.rows.name()
             );
+            // a verb log's row is kept only while its version is there (and not purged): the
+            // planted row names no version, so the open's version sweep takes it too
+            // (`verb_logs.rs`; `verb_log_retention_and_open` keeps a live version's)
+            if t.rows.name() == verb_logs::BLOB_VERB_LOGS.name() {
+                continue;
+            }
             assert!(
                 t.rows.holds(&r, live).unwrap(),
                 "an open took {}'s live row",
@@ -1540,6 +1546,8 @@ fn every_table_is_listed_once() {
         "change_verbs".to_owned(),
         // the verb that made a tier-0 version, with the first version a verb made
         "blob_verbs".to_owned(),
+        // a file type's verb log of a tier-0 version, with the first log a pack records
+        "blob_verb_logs".to_owned(),
         // a live doc's carrier and its versions', with the first
         "live_carriers".to_owned(),
         "version_carriers".to_owned(),

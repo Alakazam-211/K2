@@ -660,6 +660,21 @@ pub enum Tier0VerbMutant {
     /// `last_changed_by_caller` counts a blame row the walk didn't settle as the caller's when
     /// the oldest version it looked at is theirs.
     MineCountsUnsettled,
+    /// A read verb's next page is dropped (`BlobVerbOut::next_page`): the call gives no next
+    /// call, in text or as data, as before the kit carried it.
+    NextPageDropped,
+    /// A pack's verb log is taken and not stored (`blob_verb_logs`): the call answers as if it
+    /// were, and nothing reads back.
+    VerbLogNotStored,
+    /// A purge leaves the purged version's verb log (its calls' arguments) in the store.
+    VerbLogKeptOnPurge,
+    /// An erasure leaves the verb logs of the erased participant's versions.
+    VerbLogKeptOnErase,
+    /// Retention (`delete_blob_version`) leaves the deleted version's verb log, as an older
+    /// kit's does.
+    VerbLogKeptOnDelete,
+    /// The open leaves a verb log whose version is gone or purged.
+    VerbLogStaleKept,
 }
 
 impl Tier0VerbMutant {
@@ -732,6 +747,12 @@ impl Tier0VerbMutant {
             "floor-ignored" => Self::FloorIgnored,
             "floor-not-persisted" => Self::FloorNotPersisted,
             "mine-counts-unsettled" => Self::MineCountsUnsettled,
+            "next-page-dropped" => Self::NextPageDropped,
+            "verb-log-not-stored" => Self::VerbLogNotStored,
+            "verb-log-kept-on-purge" => Self::VerbLogKeptOnPurge,
+            "verb-log-kept-on-erase" => Self::VerbLogKeptOnErase,
+            "verb-log-kept-on-delete" => Self::VerbLogKeptOnDelete,
+            "verb-log-stale-kept" => Self::VerbLogStaleKept,
             _ => return None,
         })
     }
@@ -1523,6 +1544,9 @@ pub enum ErgoMutant {
     ViewSectionOuter,
     /// A verb's own view address is taken unchecked by the grammar.
     ViewAddressUnchecked,
+    /// A structured read's next call is dropped from its output in text
+    /// (`ToolOutput::next_call`), as before the kit kept it there.
+    NextCallDroppedInText,
 }
 
 impl ErgoMutant {
@@ -1540,6 +1564,7 @@ impl ErgoMutant {
             "view-moves-person" => Self::ViewMovesPerson,
             "view-section-outer" => Self::ViewSectionOuter,
             "view-address-unchecked" => Self::ViewAddressUnchecked,
+            "next-call-dropped-in-text" => Self::NextCallDroppedInText,
             _ => return None,
         })
     }

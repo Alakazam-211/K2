@@ -341,7 +341,7 @@ dependencies = [
 
 [[package]]
 name = "k2-mpc-base"
-version = "0.27.0"
+version = "0.28.0"
 dependencies = [
  "hmac",
  "k2-mpc-base",

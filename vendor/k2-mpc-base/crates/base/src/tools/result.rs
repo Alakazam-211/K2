@@ -17,8 +17,9 @@
 //!   `{"text": ...}` (`text`), so an agent can always tell typed data from text. `data_spec` names
 //!   the typed data's shape and its version, `<name>/<version>`
 //!   ([`super::StructOutput::data_spec`]), or is null (text, or a shape the verb doesn't name).
-//! - `page`: `{next}`, the call that reads the next page ([`super::StructOutput::next_page`]),
-//!   or null.
+//! - `page`: `{next}`, the call that reads the next page ([`super::StructOutput::next_page`],
+//!   a tier-0 verb's [`crate::session::BlobVerbOut::next_page`]), or null. A call in text has
+//!   the same call as [`super::ToolOutput::next_call`].
 //! - `error`: the refusal as `explain` has it ([`crate::errors::ErrorReport::to_value`]), or
 //!   null. A refusal the call returns as an error is this field too, with its exit: with the
 //!   result asked for, every outcome is one object.
@@ -103,6 +104,30 @@ impl ChangedUnit {
             ("before", Value::from(self.before.as_deref())),
             ("after", Value::from(self.after.as_deref())),
         ])
+    }
+}
+
+/// **The call that reads the next page** of a paged read ([`super::ToolOutput::next_call`]):
+/// the verb by its registry name (one or two words) and its arguments, the verb's own words
+/// not among them. The same call the result's `page.next` holds as data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct NextCall<'a> {
+    /// The verb's registry name (`entity find`, `shape page`).
+    pub verb: &'static str,
+    /// Its arguments, after the verb's words.
+    pub args: &'a [String],
+}
+
+impl NextCall<'_> {
+    /// The call as one argument list: the verb's words, then its arguments (what a host puts
+    /// after its own command and the doc's path to print a paging hint).
+    pub fn argv(&self) -> Vec<String> {
+        self.verb
+            .split(' ')
+            .map(str::to_owned)
+            .chain(self.args.iter().cloned())
+            .collect()
     }
 }
 

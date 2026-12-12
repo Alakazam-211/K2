@@ -25,9 +25,11 @@ use k2_mpc_base::parity::{PersonAction, Registry, Source, VerbKind};
 use k2_mpc_base::session::{
     AgentWrites, AuditEvent, BlobPack, BlobPlan, BlobSession, BlobVerb, BlobVerbCtx, BlobVerbOut,
     BlobVerbRefused, ClaimPolicy, Config, ConnId, Host, Participant, ParticipantKind, Rights,
-    SessionManager, Stay, VerbInput, VerbMerge,
+    SessionError, SessionManager, Stay, VerbInput, VerbMerge,
 };
-use k2_mpc_base::store::{DocKey, DocStore, VersionId};
+use k2_mpc_base::store::{
+    DocKey, DocStore, LoggedCall, StoreError, VerbLog, VerbLogEntry, VersionId, VERB_LOG_MAX_BYTES,
+};
 use k2_mpc_base::tools::{ToolOptions, ToolOutput};
 
 // ---------- the fixture ----------
@@ -1811,4 +1813,359 @@ fn n1_verbs_after() {
         "N-1 VERBS (this build) OK (the previous release: {outcome}; rows byte for byte: {})",
         kept_before.len()
     );
+}
+
+// ---------- a paged read's next call ----------
+
+/// `[--limit N] [--after KEY]`: the doc's node keys (`@n:N`), one a line, at most N (default 1)
+/// past KEY; with more left, the next page's call ([`BlobVerbOut::next_page`]): the same
+/// arguments, `--after` the last key shown. No paging line of its own: that is the host's.
+fn part_page(
+    _: &BlobVerbCtx<'_>,
+    src: &mut dyn Read,
+    args: &[String],
+) -> Result<BlobVerbOut, BlobVerbRefused> {
+    let mut limit = 1usize;
+    let mut after: Option<String> = None;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match (a.as_str(), it.next()) {
+            ("--limit", Some(n)) => {
+                limit = n.parse().map_err(|_| BlobVerbRefused::usage("--limit N"))?
+            }
+            ("--after", Some(k)) => after = Some(k.clone()),
+            _ => return Err(BlobVerbRefused::usage("[--limit N] [--after KEY]")),
+        }
+    }
+    let mut text = String::new();
+    src.read_to_string(&mut text)
+        .map_err(|_| BlobVerbRefused::usage("the version can't be read"))?;
+    let keys: Vec<&str> = text
+        .lines()
+        .filter(|l| l.starts_with("@n:"))
+        .filter_map(|l| l.split('|').next())
+        .collect();
+    let start = match &after {
+        Some(k) => keys.iter().position(|x| x == k).map_or(0, |i| i + 1),
+        None => 0,
+    };
+    let page: Vec<&str> = keys.iter().skip(start).take(limit).copied().collect();
+    let out: String = page.iter().map(|k| format!("{k}\n")).collect();
+    let o = BlobVerbOut::read(out);
+    Ok(match page.last() {
+        Some(last) if start + page.len() < keys.len() => o.next_page(vec![
+            "--limit".into(),
+            limit.to_string(),
+            "--after".into(),
+            (*last).to_owned(),
+        ]),
+        _ => o,
+    })
+}
+
+/// A read that doesn't page: how many node lines the doc has.
+fn part_count(
+    _: &BlobVerbCtx<'_>,
+    src: &mut dyn Read,
+    _: &[String],
+) -> Result<BlobVerbOut, BlobVerbRefused> {
+    let mut text = String::new();
+    src.read_to_string(&mut text)
+        .map_err(|_| BlobVerbRefused::usage("the version can't be read"))?;
+    let n = text.lines().filter(|l| l.starts_with("@n:")).count();
+    Ok(BlobVerbOut::read(format!("{n}\n")))
+}
+
+const R: &[PersonAction] = &[PersonAction::ReadAll];
+
+/// next_page_on_blob_doc: a paged read on a blob doc hands the host its next call
+/// (`ToolOutput::next_call`), in text and as data (the result's `page.next`, the same call):
+/// the verb and the arguments that read the next page, its stdout the verb's own. No next call
+/// on the last page, nor for a read that doesn't page. Plant: `next-page-dropped`.
+#[test]
+fn next_page_on_blob_doc() {
+    let f = fx("next-page", |_| {});
+    let page_verbs = verbs![
+        BlobVerb::read(
+            "part page",
+            "[--limit N] [--after KEY]",
+            R,
+            VerbInput::Whole,
+            part_page
+        ),
+        BlobVerb::read("part count", "", R, VerbInput::Whole, part_count),
+    ];
+    let s = f.open(
+        "p.idx",
+        DOC,
+        IxPack {
+            verbs: page_verbs,
+            ..pack()
+        },
+    );
+    let c = f.join(&s, "bot", ParticipantKind::Agent);
+    // each call in text and with the result asked for
+    let both = |a: &[&str]| {
+        let t = s.run_tool(c, &argv(a), &ToolOptions::new()).unwrap();
+        (t, call(&s, c, a))
+    };
+    let next = |o: &ToolOutput| o.next_call().map(|n| n.argv());
+    let page = |o: &ToolOutput| at(res(o), &["page"]).to_json();
+    let out = |o: &ToolOutput| String::from_utf8_lossy(&o.stdout).into_owned();
+    let (t, j) = both(&["part", "page", "--limit", "2"]);
+    assert_eq!(
+        (t.exit, out(&t), t.result().is_none()),
+        (0, "@n:1\n@n:2\n".to_owned(), true),
+        "next_page_on_blob_doc: the read's own lines, in text"
+    );
+    let want = Some(argv(&["part", "page", "--limit", "2", "--after", "@n:2"]));
+    let data = r#"{"next":{"verb":"part page","args":["--limit","2","--after","@n:2"]}}"#;
+    assert_eq!(
+        (next(&t), next(&j), page(&j)),
+        (want.clone(), want, data.to_owned()),
+        "next_page_on_blob_doc: the next call, in text and as data"
+    );
+    // the last page, and a read that doesn't page
+    let (tl, jl) = both(&["part", "page", "--limit", "2", "--after", "@n:2"]);
+    let (tc, jc) = both(&["part", "count"]);
+    let none: (Option<Vec<String>>, Option<Vec<String>>, String) = (None, None, "null".to_owned());
+    assert_eq!(
+        (
+            (out(&tl), out(&tc)),
+            (next(&tl), next(&jl), page(&jl)),
+            (next(&tc), next(&jc), page(&jc))
+        ),
+        (("@n:3\n".to_owned(), "3\n".to_owned()), none.clone(), none),
+        "next_page_on_blob_doc: no next call without a next page"
+    );
+    println!("next_page_on_blob_doc: 3 calls, each in text and as data");
+}
+
+// ---------- the verb log of a version ----------
+
+/// A string no doc here holds: what the stored logs' arguments carry, looked for in the store
+/// file's bytes.
+const LOG_SECRET: &str = "zq81LOGSECRETk4";
+const LOG_OTHER: &str = "zq81OTHERLOGk7";
+
+/// A log of one `part set` call made on `base`, its value `value`.
+fn log_of(base: VersionId, value: &str) -> VerbLog {
+    VerbLog::new(
+        Some(base),
+        base,
+        vec![LoggedCall::new(
+            argv(&["part", "set", "@n:2", "note", value]),
+            vec!["@n:2".into()],
+            vec!["@n:2".into()],
+        )],
+    )
+}
+
+/// How many times `needle` is in the store file's bytes.
+fn store_hits(f: &Fx, needle: &str) -> usize {
+    let b = fs::read(f.dir.join("docs.redb")).unwrap();
+    b.windows(needle.len())
+        .filter(|w| *w == needle.as_bytes())
+        .count()
+}
+
+/// The test pack, keeping a verb log.
+fn log_pack() -> IxPack {
+    IxPack {
+        verb_log: true,
+        ..pack()
+    }
+}
+
+/// An entry as `(version, agent, log)`.
+fn entry_of(e: Option<VerbLogEntry>) -> Option<(VersionId, String, VerbLog)> {
+    e.map(|e| (e.version, e.agent, e.log))
+}
+
+/// verb_log_stored_and_read_back: a pack that keeps a verb log records one for the version its
+/// verb made (the caller's own), and it reads back with the version and its author, after a
+/// restart too. Refused, nothing written: a second log, another's version, a version no verb
+/// made, a log over the size limit, a version the doc doesn't have, and a pack that keeps
+/// none. Plant: `verb-log-not-stored`.
+#[test]
+fn verb_log_stored_and_read_back() {
+    let f = fx("vlog", |_| {});
+    let s = f.open("a.idx", DOC, log_pack());
+    let own = f.join(&s, "own", ParticipantKind::Person);
+    let bot = f.join(&s, "bot", ParticipantKind::Agent);
+    let head = s.status().unwrap().version;
+    let o = call(&s, bot, &["part", "set", "@n:2", "note", "x"]);
+    assert_eq!(o.exit, 0, "verb_log_stored: lands: {}", res(&o).to_json());
+    let v = after_of(&o).unwrap();
+    let log = log_of(head, LOG_SECRET);
+    let mut checks: Vec<(&str, bool)> = Vec::new();
+    checks.push(("recorded", s.record_verb_log(bot, v, &log).is_ok()));
+    let want = Some((v, "bot".to_owned(), log.clone()));
+    checks.push((
+        "the log reads back",
+        entry_of(s.verb_log(own, v).unwrap()) == want,
+    ));
+    let bad_edit = |r: Result<(), SessionError>, why: &str| matches!(r, Err(SessionError::BadEdit(ref m)) if m.contains(why));
+    checks.push((
+        "a second log is refused",
+        bad_edit(s.record_verb_log(bot, v, &log), "written once"),
+    ));
+    checks.push((
+        "another's version is refused",
+        bad_edit(s.record_verb_log(own, v, &log), "only the version's author"),
+    ));
+    let big = VerbLog::new(
+        None,
+        head,
+        vec![LoggedCall::new(
+            vec!["x".repeat(VERB_LOG_MAX_BYTES)],
+            vec![],
+            vec![],
+        )],
+    );
+    checks.push((
+        "a log over the limit is refused",
+        matches!(
+            s.record_verb_log(bot, v, &big),
+            Err(SessionError::VerbTooLarge {
+                what: "verb log",
+                ..
+            })
+        ),
+    ));
+    checks.push((
+        "a version the doc doesn't have is refused",
+        matches!(
+            s.record_verb_log(bot, 999, &log),
+            Err(SessionError::Store(StoreError::NoVersion(_, 999)))
+        ),
+    ));
+    // a version no verb made: the agent's own whole-file write
+    let h = s.status().unwrap().version;
+    let w = s.write_bytes(bot, DOC.as_bytes(), h).unwrap().version;
+    checks.push((
+        "a version no verb made is refused",
+        bad_edit(s.record_verb_log(bot, w, &log), "wasn't made by a verb"),
+    ));
+    checks.push((
+        "refusals wrote nothing",
+        entry_of(s.verb_log(own, v).unwrap()) == want && s.verb_log(own, w).unwrap().is_none(),
+    ));
+    // another manager over the same store reads it back
+    drop(s);
+    f.mgr.release().unwrap();
+    let mgr = SessionManager::new(f.store.clone(), f.host.clone(), f.config.clone())
+        .with_blob_store(f.blobs.clone());
+    let s = mgr
+        .open_blob(Arc::new(log_pack()), &key("a.idx"), None)
+        .unwrap();
+    let own = f.join(&s, "own", ParticipantKind::Person);
+    checks.push((
+        "after a restart",
+        entry_of(s.verb_log(own, v).unwrap()) == want,
+    ));
+    // a pack that keeps none
+    let p = mgr
+        .open_blob(Arc::new(pack()), &key("b.idx"), Some(&mut DOC.as_bytes()))
+        .unwrap();
+    index(&p);
+    let pbot = f.join(&p, "bot", ParticipantKind::Agent);
+    let ph = p.status().unwrap().version;
+    let po = call(&p, pbot, &["part", "set", "@n:2", "note", "x"]);
+    let pv = after_of(&po).unwrap();
+    checks.push((
+        "a pack that keeps none refuses it",
+        bad_edit(
+            p.record_verb_log(pbot, pv, &log_of(ph, "y")),
+            "keeps no verb log",
+        ),
+    ));
+    let failed: Vec<&str> = checks
+        .iter()
+        .filter(|(_, ok)| !ok)
+        .map(|(n, _)| *n)
+        .collect();
+    assert_eq!(
+        failed,
+        Vec::<&str>::new(),
+        "verb_log_stored_and_read_back: the log is stored and reads back; refusals write nothing"
+    );
+    println!("verb_log_stored_and_read_back: {} checks", checks.len());
+}
+
+/// verb_log_purge_removes: a purge of the version leaves no verb-log argument behind: its log
+/// reads as none, and the store file holds none of its bytes. Plant: `verb-log-kept-on-purge`.
+#[test]
+fn verb_log_purge_removes() {
+    let f = fx("vlog-purge", |_| {});
+    let s = f.open("a.idx", DOC, log_pack());
+    let own = f.join(&s, "own", ParticipantKind::Person);
+    let bot = f.join(&s, "bot", ParticipantKind::Agent);
+    let head = s.status().unwrap().version;
+    let o = call(&s, bot, &["part", "set", "@n:2", "note", "x"]);
+    let v = after_of(&o).unwrap();
+    let log = log_of(head, LOG_SECRET);
+    let recorded = s.record_verb_log(bot, v, &log).is_ok();
+    let before = (
+        recorded,
+        s.verb_log(own, v).unwrap().is_some(),
+        store_hits(&f, LOG_SECRET) > 0,
+    );
+    // a version on top, so v isn't the current one
+    let h = s.status().unwrap().version;
+    s.write_bytes(own, DOC.as_bytes(), h).unwrap();
+    s.purge(own, Some(v)).unwrap();
+    let after = (
+        s.verb_log(own, v).unwrap().is_none(),
+        store_hits(&f, LOG_SECRET),
+    );
+    assert_eq!(
+        (before, after),
+        ((true, true, true), (true, 0)),
+        "verb_log_purge_removes: a purge leaves no verb-log argument behind"
+    );
+    println!("verb_log_purge_removes: v{v} purged, its log gone from the store file");
+}
+
+/// verb_log_erasure_removes: an erasure leaves no verb-log argument of the erased participant's
+/// versions behind (its log reads as none, the store file holds none of its bytes), and keeps
+/// another participant's. Plant: `verb-log-kept-on-erase`.
+#[test]
+fn verb_log_erasure_removes() {
+    let f = fx("vlog-erase", |_| {});
+    let s = f.open("a.idx", DOC, log_pack());
+    let own = f.join(&s, "own", ParticipantKind::Person);
+    let bot = f.join(&s, "bot", ParticipantKind::Agent);
+    let other = f.join(&s, "other", ParticipantKind::Agent);
+    let h1 = s.status().unwrap().version;
+    let v = after_of(&call(&s, bot, &["part", "set", "@n:2", "note", "x"])).unwrap();
+    let log = log_of(h1, LOG_SECRET);
+    let mine = s.record_verb_log(bot, v, &log).is_ok();
+    // the next verb runs on an indexed head whether or not the version's index was seeded
+    index(&s);
+    let h2 = s.status().unwrap().version;
+    let v2 = after_of(&call(&s, other, &["part", "set", "@n:3", "note", "y"])).unwrap();
+    let log2 = log_of(h2, LOG_OTHER);
+    let theirs = s.record_verb_log(other, v2, &log2).is_ok();
+    let before = (
+        mine && theirs,
+        store_hits(&f, LOG_SECRET) > 0,
+        store_hits(&f, LOG_OTHER) > 0,
+    );
+    s.erase_participant(own, "bot", "erased-1").unwrap();
+    let after = (
+        s.verb_log(own, v).unwrap().is_none(),
+        store_hits(&f, LOG_SECRET),
+        s.verb_log(own, v2).unwrap().map(|e| e.agent),
+        store_hits(&f, LOG_OTHER) > 0,
+    );
+    assert_eq!(
+        (before, after),
+        (
+            (true, true, true),
+            (true, 0, Some("other".to_owned()), true)
+        ),
+        "verb_log_erasure_removes: an erasure leaves no verb-log argument of their versions behind"
+    );
+    println!("verb_log_erasure_removes: v{v} erased, v{v2} kept");
 }

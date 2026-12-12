@@ -114,6 +114,7 @@ pub(super) const SWITCH_TABLES: &[(&str, SwitchRows)] = {
         ("blob_turns", NeverOnText),
         ("change_verbs", Kept),
         ("blob_verbs", NeverOnText),
+        ("blob_verb_logs", NeverOnText),
         // a pack's carrier
         ("live_carriers", NeverOnText),
         ("version_carriers", NeverOnText),

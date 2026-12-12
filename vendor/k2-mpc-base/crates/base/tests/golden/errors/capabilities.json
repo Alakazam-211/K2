@@ -1,6 +1,6 @@
 {
   "kit": "k2-mpc-base",
-  "version": "0.27.0",
+  "version": "0.28.0",
   "error_ids": {
     "kit": "MPC-E",
     "engine": "MPCE-E",

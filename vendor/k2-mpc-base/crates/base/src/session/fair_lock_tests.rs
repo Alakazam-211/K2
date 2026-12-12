@@ -3,12 +3,16 @@
 //! writer turn), a person's call is passed over by at most one agent call, and every agent
 //! call by at most the bound ([`crate::fair::OVERTAKES_MAX`]).
 //!
-//! Plants (`MPC_BETA_PLANT`): `session-lock-barging` (the session lock's order skipped: whoever
-//! is first, as before) fails `overtakes_a_person_behind_31_agents_at_most_once_each` at its
-//! overtake assert; `store-gate-barging` (the store's writer turn skipped: the store library's
-//! own writer lock decides) fails `overtakes_a_person_behind_31_agents_on_31_other_docs` at its
-//! store assert; `fair-lane-skipped` (a person's call in the agents' lane) fails
-//! `overtakes_a_person_behind_31_agents_at_most_once_each` at its person assert.
+//! Plants (`MPC_BETA_PLANT`), each caught in every run, not by luck of scheduling: the two
+//! overtake rows first script one person's edit ([`slow_person`], through `fair::probe`'s
+//! stops): it waits at the lock without running while the 30 agents after it edit in turn, so
+//! a lock that doesn't hand itself on to her lets every one of them in.
+//! `session-lock-barging` (the session lock's order skipped: whoever is first, as before) and
+//! `fair-lane-skipped` (a person's call in the agents' lane) fail
+//! `overtakes_a_person_behind_31_agents_at_most_once_each` at that scripted overtake assert;
+//! `store-gate-barging` (the store's writer turn skipped: the store library's own writer lock
+//! decides) fails `overtakes_a_person_behind_31_agents_on_31_other_docs` at its own. The floods
+//! after them check the same bounds under real scheduling.
 //!
 //! The typist rows print what each order costs (`COST` lines: the agents' edits a second, the
 //! typist's and the tick's waits), flat out and at the kit's default rate limit, on one doc and
@@ -292,6 +296,115 @@ fn flood(r: &Room, label: &str, person_edits: u64) -> Overtaken {
     o
 }
 
+/// The agents' round in the scripted part ([`slow_person`]): one the flood never writes (its
+/// agents stop at 400 rounds), so each flood edit still changes its line.
+const SCRIPTED_ROUND: u64 = 10_000_000;
+
+/// A scripted thread's stops marked as returned when its call ends, unwinding included.
+struct Returned(Vec<Arc<probe::Stop>>);
+
+impl Drop for Returned {
+    fn drop(&mut self) {
+        self.0.iter().for_each(|s| s.returned());
+    }
+}
+
+/// `f` on a scoped thread whose calls to a lock of kind `lock` stop at each of `ats`
+/// ([`probe::stop_at`]): the stops, armed before `f` runs, and the thread.
+fn scripted<'scope, T: Send + 'scope>(
+    sc: &'scope std::thread::Scope<'scope, '_>,
+    lock: Lock,
+    ats: &[probe::At],
+    f: impl FnOnce() -> T + Send + 'scope,
+) -> (
+    Vec<Arc<probe::Stop>>,
+    std::thread::ScopedJoinHandle<'scope, T>,
+) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let ats = ats.to_vec();
+    let h = sc.spawn(move || {
+        let stops: Vec<_> = ats.into_iter().map(|at| probe::stop_at(lock, at)).collect();
+        let _returned = Returned(stops.clone());
+        tx.send(stops).expect("the row waits for the stops");
+        f()
+    });
+    (rx.recv().expect("the scripted thread armed its stops"), h)
+}
+
+/// Forced, timing-free: agent 0 takes `lock` and stops holding it; the person's edit arrives
+/// and stops there as a waiter whose thread doesn't run; agent 0 goes on until its edit returns
+/// (or, if it asks for `lock` again, joins the queue); then each of the other 30 agents edits
+/// in turn, until its edit returns or it joins the lock's queue (decided by those events, never
+/// by a clock); only then does the person's thread run again. A lock that hands itself on to
+/// the waiter that is due lets none of the 30 in ahead of her (each joins the queue behind
+/// her); one that lets in whoever asks first (the plants: the order skipped, or her call in the
+/// agents' lane) lets all 30 in. So the order the row checks is the lock's, not the
+/// scheduler's: a plant is caught here in every run.
+fn slow_person(r: &Room, lock: Lock, at: &str) {
+    use probe::{At, Seen};
+    let later = (AGENTS - 1) as u64;
+    let (worst, ahead, queued) = std::thread::scope(|sc| {
+        let (s0, c0) = (&r.agents[0].0, r.agents[0].1);
+        let ats = [At::Holding, At::Queued];
+        let (holder, holder_t) = scripted(sc, lock, &ats, move || {
+            agent_edit(s0, c0, 0, SCRIPTED_ROUND)
+        });
+        assert_eq!(
+            holder[0].seen(),
+            Seen::Stopped,
+            "control: agent 0 holds the {at}"
+        );
+        let (s, person) = (&r.s, r.person);
+        let (waiter, person_t) = scripted(sc, lock, &[At::Waiting], move || {
+            probe::take(lock);
+            keystroke(s, person, 0);
+            probe::take(lock).0
+        });
+        assert_eq!(
+            waiter[0].seen(),
+            Seen::Stopped,
+            "control: the person's edit waits behind agent 0 at the {at}"
+        );
+        holder[0].release();
+        // agent 0's edit returned, or it asked for the lock again and queued behind her
+        holder[1].seen();
+        let (mut ahead, mut queued) = (0u64, 0u64);
+        let mut agents = vec![holder_t];
+        for (i, (d, c)) in r.agents.iter().enumerate().skip(1) {
+            let c = *c;
+            let (note, t) = scripted(sc, lock, &[At::Queued], move || {
+                agent_edit(d, c, i, SCRIPTED_ROUND)
+            });
+            match note[0].seen() {
+                Seen::Stopped => queued += 1,
+                Seen::Returned => ahead += 1,
+            }
+            agents.push(t);
+        }
+        waiter[0].release();
+        let worst = person_t.join().expect("the person's edit");
+        for t in agents {
+            t.join().expect("an agent's edit");
+        }
+        (worst, ahead, queued)
+    });
+    eprintln!(
+        "SLOW-PERSON {at}: of the {later} agent edits arriving after the person's while her \
+         thread didn't run, {ahead} went in ahead of her and {queued} queued behind her; she \
+         was overtaken {worst} times"
+    );
+    assert_eq!(
+        ahead + queued,
+        later,
+        "control: every later agent's edit went in or queued at the {at}"
+    );
+    assert!(
+        worst <= 1,
+        "row: a person's call that waited without running was overtaken {worst} times at the \
+         {at} by agent calls that arrived after it (bound 1; {ahead} of {later} went in ahead)"
+    );
+}
+
 /// The bound on an agent's call: overtaken by at most this many agent calls.
 fn agent_bound() -> u64 {
     u64::from(crate::fair::overtakes_max())
@@ -325,12 +438,15 @@ fn assert_bounds(o: &Overtaken, which: usize, at: &str) {
     );
 }
 
-/// 31 agents flat out on the person's doc, the person making 100 edits: at the doc's session
-/// lock, every person edit is overtaken by at most one agent call and every agent call by at
-/// most the bound.
+/// The person's edit at the doc's session lock while her thread doesn't run, behind agent 0
+/// and ahead of the other 30 ([`slow_person`]: forced, so the plants `session-lock-barging` and
+/// `fair-lane-skipped` are caught there in every run); then 31 agents flat out on her doc, the
+/// person making 100 edits: at the doc's session lock, every person edit is overtaken by at
+/// most one agent call and every agent call by at most the bound.
 #[test]
 fn overtakes_a_person_behind_31_agents_at_most_once_each() {
     let r = room("overtakes", Docs::Same, Pace::Flat);
+    slow_person(&r, Lock::Session, "session lock");
     let o = flood(&r, "same doc", 100);
     assert_bounds(&o, 0, "session lock");
     r.mgr.release().unwrap();
@@ -348,11 +464,15 @@ fn overtakes_a_person_on_one_doc_behind_31_agents_on_another() {
     let _ = std::fs::remove_dir_all(&r.dir);
 }
 
-/// 31 agents flat out each on its own doc in the same store (31 writers at the store at once),
-/// the person alone on hers, making 200 edits: at the store's writer turn.
+/// The person's edit at the store's writer turn while her thread doesn't run, behind agent 0
+/// and ahead of the other 30, each on its own doc ([`slow_person`]: forced, so the plant
+/// `store-gate-barging` is caught there in every run); then 31 agents flat out each on its own
+/// doc in the same store (31 writers at the store at once), the person alone on hers, making
+/// 200 edits: at the store's writer turn.
 #[test]
 fn overtakes_a_person_behind_31_agents_on_31_other_docs() {
     let r = room("other-docs", Docs::EachOwn, Pace::Flat);
+    slow_person(&r, Lock::Store, "store's writer turn");
     let o = flood(&r, "31 other docs", 200);
     assert_bounds(&o, 1, "store's writer turn");
     r.mgr.release().unwrap();

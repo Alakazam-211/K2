@@ -423,6 +423,9 @@ pub struct BlobVerbOut {
     pub created: Vec<String>,
     /// The address its result is about, when the pack knows better than the kit.
     pub viewing: Option<String>,
+    /// A read's next page: the arguments of the same verb's call that reads it
+    /// ([`BlobVerbOut::next_page`]); `None` on its last page and for a read that doesn't page.
+    pub next_page: Option<Vec<String>>,
 }
 
 impl BlobVerbOut {
@@ -464,6 +467,16 @@ impl BlobVerbOut {
     /// The address its result is about.
     pub fn viewing(mut self, addr: impl Into<String>) -> Self {
         self.viewing = Some(addr.into());
+        self
+    }
+
+    /// **A read's next page**: the arguments (after the verb's words) of this verb's call that
+    /// reads it, as `--after ADDR` or a cursor in place of this page's. The kit hands it to the
+    /// host as the call's [`crate::tools::ToolOutput::next_call`], in text and as data (the
+    /// result's `page.next`), so the host can print its own paging hint; stdout is unchanged. An
+    /// edit verb's is ignored.
+    pub fn next_page(mut self, args: Vec<String>) -> Self {
+        self.next_page = Some(args);
         self
     }
 }
@@ -1264,8 +1277,14 @@ impl BlobSession {
             exit::OK,
             t.version,
         );
+        // the next page's call: kept in text too ([`ToolOutput::next_call`])
+        let next_page = out
+            .next_page
+            .filter(|_| !planted!(NextPageDropped))
+            .map(|args| (verb.name, args));
         let rd = crate::tools::ResultData {
             data: out.data,
+            next_page,
             ..Default::default()
         };
         Ok(with_notes(

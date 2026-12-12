@@ -64,6 +64,7 @@ pub(super) const KEPT: &[&str] = &[
     "blob_mint_floor",
     "blob_turns",
     "blob_verbs",
+    "blob_verb_logs",
     "annot_threads",
     "annot_comments",
     "annot_log",

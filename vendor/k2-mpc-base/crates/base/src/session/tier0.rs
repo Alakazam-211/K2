@@ -41,6 +41,7 @@ mod opened;
 mod promote;
 mod revert;
 mod struct_index;
+mod verb_log;
 mod verbs;
 use crate::anchor::{AnchorJudgment, AnchorRules, CandidateWhy};
 use crate::blob::{
@@ -287,6 +288,16 @@ pub trait BlobPack: Send + Sync {
     /// [`crate::parity::Registry::for_blob_pack`] lists them and checks them. Default: none.
     fn verbs(&self) -> &'static [BlobVerb] {
         &[]
+    }
+
+    /// **Whether this file type keeps a verb log per version** (`docs/SESSIONS.md`, "The verb
+    /// log of a version"): the calls its verbs made a version with, their arguments included,
+    /// which the pack records once the version is made ([`BlobSession::record_verb_log`]) and
+    /// anyone with history reads back ([`BlobSession::verb_log`]). A log holds content (a
+    /// call's arguments), so the kit removes it with a purge, an erasure and retention, as it
+    /// removes the version's content. Default `false`: the kit refuses a log, and stores none.
+    fn keeps_verb_log(&self) -> bool {
+        false
     }
 
     /// **Whether an outside save keeps this file type's node keys** (`docs/SESSIONS.md`, "Across

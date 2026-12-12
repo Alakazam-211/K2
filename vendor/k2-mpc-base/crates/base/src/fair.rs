@@ -36,7 +36,11 @@
 //! Test builds: [`probe::Overtakes`] numbers each call on arrival (in the same step as it joins
 //! the queue) and counts, at each admission of an agents'-lane call, the calls still waiting
 //! that arrived before it, so a row can bound how often a waiter is passed over by agents
-//! without reading a clock (`session/fair_lock_tests.rs`).
+//! without reading a clock (`session/fair_lock_tests.rs`). [`probe::stop_at`] scripts a
+//! thread's next call at one lock: stopped holding it, stopped as a waiter that doesn't run
+//! (in the queue, or with the order skipped before it asks for the lock), or noted as it joins
+//! the queue; so a row can put a person behind a holder and the agents after her in a fixed
+//! order, and see who goes in while she can't, by construction rather than by the scheduler.
 //! Plants (`MPC_BETA_PLANT`): `session-lock-barging` and `store-gate-barging` (that lock's
 //! order skipped: whoever is first, as before), `fair-lane-skipped` (every call in the agents'
 //! lane). Measurement modes (test builds, `MPC_FAIR_MODE`): `barging` (both locks as before),
@@ -418,6 +422,9 @@ impl<T> FairMutex<T> {
         let Some((max, lanes)) = self.order() else {
             #[cfg(test)]
             let _arrival = self.probe.arrive(lane);
+            // test builds: a scripted waiter stops here, arrived but not yet asking
+            #[cfg(test)]
+            probe::reach(self.probe.lock(), probe::At::Waiting);
             return self.guard(false, lane);
         };
         let lane = if lanes { lane } else { Lane::Agent };
@@ -450,6 +457,16 @@ impl<T> FairMutex<T> {
                 wake: wake.clone(),
                 boost,
             });
+            // test builds: a scripted call is noted as queued, or stops as a waiter that
+            // doesn't run, with the queue let go; the loop's first pass then looks at the queue
+            // as it stands (it may have been handed the lock meanwhile)
+            #[cfg(test)]
+            if probe::armed(self.probe.lock()) {
+                drop(q);
+                probe::reach(self.probe.lock(), probe::At::Queued);
+                probe::reach(self.probe.lock(), probe::At::Waiting);
+                q = self.queue();
+            }
             // every pass holds the queue from its checks to its wait, and acts on the queue's
             // state, never on a wake-up alone (a wake-up may come early, late or twice)
             let mut wait_first = false;
@@ -515,6 +532,9 @@ impl<T> FairMutex<T> {
             queued,
             _lane: LaneRaised::to(lane),
         };
+        // test builds: a scripted holder stops here, holding the lock
+        #[cfg(test)]
+        probe::reach(self.probe.lock(), probe::At::Holding);
         match poisoned {
             false => Ok(g),
             true => Err(Poisoned(g)),
@@ -569,14 +589,15 @@ impl<T> DerefMut for FairGuard<'_, T> {
 
 #[cfg(test)]
 pub(crate) mod probe {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
     use std::collections::BTreeMap;
-    use std::sync::{Mutex, PoisonError};
+    use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+    use std::time::{Duration, Instant};
 
     use super::Lane;
 
     /// Which lock a probe counts for.
-    #[derive(Clone, Copy, Debug)]
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
     pub(crate) enum Lock {
         /// A doc's session lock.
         Session = 0,
@@ -611,6 +632,11 @@ pub(crate) mod probe {
                 lock,
                 waiting: Mutex::default(),
             }
+        }
+
+        /// The lock it counts for.
+        pub(crate) fn lock(&self) -> Lock {
+            self.lock
         }
 
         /// A call in `lane` arrives at the lock (before it waits): its arrival, which counts
@@ -669,5 +695,146 @@ pub(crate) mod probe {
             WORST.with(|c| c[i].replace(0)),
             TOTAL.with(|c| c[i].replace(0)),
         )
+    }
+
+    /// Where a scripted call stops at a lock ([`stop_at`]).
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub(crate) enum At {
+        /// It holds the lock (its guard made, not yet returned): it stays there, holding it,
+        /// until released.
+        Holding,
+        /// It has arrived and waits: in the lock's queue, or, with the order skipped (a plant),
+        /// arrived but not yet asking for the inner mutex. It stays there until released: a
+        /// waiter whose thread doesn't run, so whoever takes the lock meanwhile goes in ahead
+        /// of it unless the lock hands it on to the waiter.
+        Waiting,
+        /// It joined the lock's queue to wait (never with the order skipped, which has no
+        /// queue): only noted, it goes on at once.
+        Queued,
+    }
+
+    /// What became of a scripted call ([`Stop::seen`]).
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub(crate) enum Seen {
+        /// It reached its stop.
+        Stopped,
+        /// Its caller says the call returned without reaching it ([`Stop::returned`]).
+        Returned,
+    }
+
+    /// One scripted stop of one thread's next call at one lock ([`stop_at`]).
+    pub(crate) struct Stop {
+        lock: Lock,
+        at: At,
+        state: Mutex<StopState>,
+        cv: Condvar,
+    }
+
+    #[derive(Default)]
+    struct StopState {
+        reached: bool,
+        released: bool,
+        returned: bool,
+    }
+
+    thread_local! {
+        /// This thread's armed stops, each fired once.
+        static STOPS: RefCell<Vec<Arc<Stop>>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// How long a scripted wait may last before the run is stopped: a hang, never a verdict
+    /// (a scripted row's order is fixed by its stops, not by how long anything takes).
+    const STUCK: Duration = Duration::from_secs(60);
+    /// How often a scripted wait looks at the clock for [`STUCK`].
+    const POLL: Duration = Duration::from_millis(100);
+
+    /// One wait on a stop's condition variable, of at most [`POLL`].
+    fn wait<'a>(cv: &Condvar, st: MutexGuard<'a, StopState>) -> MutexGuard<'a, StopState> {
+        cv.wait_timeout(st, POLL)
+            .unwrap_or_else(PoisonError::into_inner)
+            .0
+    }
+
+    /// Arm a stop on the calling thread: its next call to a lock of kind `lock` that reaches
+    /// `at` stops (or, for [`At::Queued`], is noted) there, once.
+    pub(crate) fn stop_at(lock: Lock, at: At) -> Arc<Stop> {
+        let s = Arc::new(Stop {
+            lock,
+            at,
+            state: Mutex::default(),
+            cv: Condvar::new(),
+        });
+        STOPS.with(|v| v.borrow_mut().push(s.clone()));
+        s
+    }
+
+    /// Whether the calling thread has a stop armed at a lock of kind `lock`.
+    pub(crate) fn armed(lock: Lock) -> bool {
+        STOPS.with(|v| v.borrow().iter().any(|s| s.lock == lock))
+    }
+
+    /// A call at a lock of kind `lock` reaches `at`: the calling thread's first stop armed
+    /// there, if any, fires (and is disarmed); a stop other than [`At::Queued`] then waits to
+    /// be released.
+    pub(crate) fn reach(lock: Lock, at: At) {
+        let hit = STOPS.with(|v| {
+            let mut v = v.borrow_mut();
+            let i = v.iter().position(|s| s.lock == lock && s.at == at)?;
+            Some(v.remove(i))
+        });
+        let Some(s) = hit else { return };
+        let mut st = s.state.lock().unwrap_or_else(PoisonError::into_inner);
+        st.reached = true;
+        s.cv.notify_all();
+        if at == At::Queued {
+            return;
+        }
+        let t0 = Instant::now();
+        while !st.released {
+            if t0.elapsed() > STUCK {
+                eprintln!("row: a scripted call stopped at {at:?} was never released (a hang)");
+                std::process::abort();
+            }
+            st = wait(&s.cv, st);
+        }
+    }
+
+    impl Stop {
+        /// The stopped call goes on.
+        pub(crate) fn release(&self) {
+            let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            st.released = true;
+            self.cv.notify_all();
+        }
+
+        /// The scripted thread's call returned (its caller says so after it).
+        pub(crate) fn returned(&self) {
+            let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            st.returned = true;
+            self.cv.notify_all();
+        }
+
+        /// Waits until the call reached its stop or returned, whichever came first: decided
+        /// by the order of events alone (a call stuck for a minute stops the run as a hang).
+        pub(crate) fn seen(&self) -> Seen {
+            let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let t0 = Instant::now();
+            loop {
+                if st.reached {
+                    return Seen::Stopped;
+                }
+                if st.returned {
+                    return Seen::Returned;
+                }
+                if t0.elapsed() > STUCK {
+                    eprintln!(
+                        "row: a scripted call neither reached {:?} nor returned (a hang)",
+                        self.at
+                    );
+                    std::process::abort();
+                }
+                st = wait(&self.cv, st);
+            }
+        }
     }
 }

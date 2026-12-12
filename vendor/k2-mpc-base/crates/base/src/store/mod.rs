@@ -53,6 +53,7 @@ mod seq_floor;
 mod settings;
 mod structured;
 mod turns;
+mod verb_logs;
 mod verbs;
 
 pub(crate) use annot::{AnnotFail, Committed, Observed};
@@ -69,6 +70,8 @@ pub(crate) use chunks::{
 pub(crate) use demoted::DemoteRows;
 pub use demoted::DemotedChange;
 pub use engine_switch::SwitchCheck;
+pub(crate) use verb_logs::LogRefused;
+pub use verb_logs::{LoggedCall, VerbLog, VerbLogEntry, VERB_LOG_CALLS_MAX, VERB_LOG_MAX_BYTES};
 // the session layer's API (`engine_switch.rs`): its rows use part of it until the session layer
 // does
 #[cfg(feature = "native")]
@@ -246,6 +249,16 @@ use enc::{R, W};
 ///
 ///   One more on the same terms, `blob_verbs` (the verb the kit ran to make a tier-0 version, and
 ///   a batch's calls; `verbs.rs`), created lazily by the first version a verb made.
+///
+///   One more on the same terms, `blob_verb_logs` (a file type's verb log of a tier-0 version:
+///   its calls **with their arguments**, the nodes each read and wrote, its base and the version
+///   it ran on; `verb_logs.rs`), created lazily by the first log a pack that keeps one
+///   records. Its rows hold content, so they go with the version's content: a purge removes the
+///   version's row in its own transaction, as do an erasure (their versions) and retention,
+///   and every open removes a row whose version is gone or purged (an older kit's retention
+///   leaves them) and asks for the file's rewrite when one went. An older kit refuses a
+///   rewrite, and so a purge or an erasure, naming the table (`MPC-E502`), before changing
+///   anything.
 ///
 ///   Two more on the same terms (after v0.24.0), `change_author_kinds` and
 ///   `demoted_author_kinds` (the kind of participant that made a live change, and the same for
@@ -493,6 +506,10 @@ pub(super) const ADDITIVE_TABLES: &[Additive] = &[
         on_orphan: None,
     },
     Additive {
+        rows: DocRows::Pair(verb_logs::BLOB_VERB_LOGS),
+        on_orphan: None,
+    },
+    Additive {
         rows: DocRows::One(live_carrier::LIVE_CARRIERS),
         on_orphan: Some(live_carrier::release_orphan),
     },
@@ -704,6 +721,7 @@ pub(super) const DOC_TABLES: &[(DocRows, Erase)] = &[
     (DocRows::Pair(turns::BLOB_TURNS), Erase::Range),
     (DocRows::Pair(verbs::CHANGE_VERBS), Erase::Range),
     (DocRows::Pair(verbs::BLOB_VERBS), Erase::Range),
+    (DocRows::Pair(verb_logs::BLOB_VERB_LOGS), Erase::Range),
     (DocRows::One(live_carrier::LIVE_CARRIERS), Erase::Blob),
     (DocRows::Pair(live_carrier::VERSION_CARRIERS), Erase::Blob),
     (DocRows::Pair(live_carrier::CARRIER_PAIRINGS), Erase::Range),
@@ -2886,6 +2904,11 @@ impl DocStore {
                 meta.insert(AUTHORED_SWEPT, 1)?;
             }
             sweep_orphans(&w, ADDITIVE_TABLES)?;
+            // a verb log whose version is gone (an older kit's retention) or purged: it holds
+            // content, so the file is rewritten once one went (`verb_logs.rs`)
+            if verb_logs::sweep_stale(&w)? > 0 {
+                meta.insert(REWRITE_PENDING, 1)?;
+            }
         }
         // grouped commits: an open after a grouped opener's unclean close is a recovery, and
         // a grouped open sets the mark its clean close removes (`seq_floor.rs`)

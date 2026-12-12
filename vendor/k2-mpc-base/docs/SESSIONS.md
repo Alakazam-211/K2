@@ -2231,7 +2231,7 @@ order):
 | `version` | a read's `{read}`; an edit's `{base, after, if_version, base_given}`: the version the verb computed on, the version it made (null when it made none), the call's `--if-version` and `--base` |
 | `changed` | null when nothing changed; else `{counts, units, units_more, lines, bytes}`: counts per structured root; each unit the change wrote (at most `tools::UNITS_MAX`, the rest counted); a text edit's line ranges and counts; `bytes` null (a tier-0 verb's: [Verbs on a blob doc](#verbs-on-a-blob-doc)) |
 | `data`, `data_schema`, `data_spec` | the verb's payload (`StructOutput::data`; `data_schema` is `typed`), else its stdout as `{"text": ...}` (`text`); `data_spec` names the typed data's shape and its version, `<name>/<version>` (`StructOutput::data_spec`), or is null |
-| `page` | `{next: {verb, args}}`, the call that reads the next page (`StructOutput::next_page`), or null |
+| `page` | `{next: {verb, args}}`, the call that reads the next page (`StructOutput::next_page`; a tier-0 verb's `BlobVerbOut::next_page`), or null. A call in text has it too: `ToolOutput::next_call` |
 | `error` | the refusal as `explain --json` has it (`ErrorReport::to_value`), or null |
 | `conflicts` | a `--base` conflict's units: `{address, root, key, field, facet, by, change}` |
 | `notes`, `warnings` | each heads-up note as data (its line in `text`); the call's warnings |
@@ -2251,8 +2251,9 @@ A tier-0 batch's result has one more field, `batch`, after `dry_run` ([A batch o
 - `StructOutput::data(value)` and `VerbCtx::json()` let a verb return typed rows; its stdout is
   unchanged. `StructOutput::data_spec(name, version)` names their shape, as `timeline.clip-list/1`:
   the version changes when a field of the shape is renamed, removed or given another type, never
-  for a new field. A name is 1 to 64 bytes of `[a-z0-9._-]`, starting with a letter or digit. `StructOutput::next_page(verb, args)` gives the next page as data; the verb still
-  prints its own `next:` line.
+  for a new field. A name is 1 to 64 bytes of `[a-z0-9._-]`, starting with a letter or digit. `StructOutput::next_page(verb, args)` gives the next page's call: as data (`page.next`), and
+  in text as `ToolOutput::next_call` (`NextCall`: the verb and its arguments; `argv()` the two as
+  one list), so a host can print its own paging hint; the verb's stdout is its own either way.
 - **Versioning.** A new field never changes `mpc.result/1`; a field renamed, removed or given
   another type does. `capabilities` names it (`result_schema`).
 - **Where a change is: `view`** (`session::ViewAt`, also `EditResult::view`). The addresses a
@@ -3964,8 +3965,10 @@ The function gets a `BlobVerbCtx` (the version, its size, its structure index as
 `node(addr)`, `json()`, the merge bound and the plan caps) and the arguments after the verb's
 words, with the kit's own flags taken out (`--if-version`, `--base`, `--dry-run`, `--expect`,
 `--json`, before any `--`). It returns `BlobVerbOut`: the plan (none for a read), stdout, `data`,
-the node keys it changes (`touched`) and adds (`created`), and optionally the address it is
-about (`viewing`); or `BlobVerbRefused`: a usage error (exit 2), or one of the pack's own
+the node keys it changes (`touched`) and adds (`created`), optionally the address it is
+about (`viewing`), and a read's next page (`next_page`: the arguments of the same verb's call
+that reads it, which the host gets as `ToolOutput::next_call` in text and as the result's
+`page.next`); or `BlobVerbRefused`: a usage error (exit 2), or one of the pack's own
 refusals by id (`BlobPack::errors`, `<PACK>-Ennn` under the index's pack name), reported as a
 live pack's are.
 
@@ -4106,7 +4109,9 @@ stores exactly those bytes or refuses `MPC-E729`. A read verb refuses `--dry-run
 `--if-version` and `--base` (exit 2).
 
 **Records:** `blob_verbs` `(doc, version)` holds the verb's name and, for a batch, its calls (for a revert, also the version it took away: [Revert, undo and redo](#revert-undo-and-redo-on-a-blob-doc))
-(names only: **no arguments are stored**, they can hold content). It is written in the version's
+(names only: **no arguments are stored**, they can hold content; a file type that keeps a verb log
+keeps them in it, which goes with the content: [The verb log of a version](#the-verb-log-of-a-version)).
+It is written in the version's
 own transaction, created lazily, removed with a version retention deletes and by a participant's
 erasure (their versions and those made on their behalf), and kept by a content purge; a
 promotion's tier-0 history carries it. An older kit reads and writes such a store as before and
@@ -4272,6 +4277,48 @@ Whole-file writes and restores are never undo steps.
 
 **Older kits:** a revert's `blob_verbs` row is record version 2. A kit before this one reads
 it as a version with no verb, never as another verb.
+
+### The verb log of a version
+
+A file type can keep a **verb log** per version: the calls its verbs made the version with,
+**with their arguments**, the nodes each read and wrote (by key), the version the caller read
+(`base`) and the one the calls ran on. Enough to see exactly what an agent did, or to run it
+again. `blob_verbs` keeps the verb's name only; the log is the rest, and since a call's arguments
+can hold the doc's content (a layer's name, a value), the kit keeps it as it keeps content.
+
+- **Opt-in per file type:** `BlobPack::keeps_verb_log()` (default `false`). A pack that keeps
+  none has every log refused, and its store holds none.
+- **Recorded by the pack, once the version is made:**
+  `BlobSession::record_verb_log(conn, version, &VerbLog)`, with `ToolOutput::version_made()`'s
+  version. Needs edit. Written once, in one transaction that checks the version is there
+  (`StoreError::NoVersion`), isn't purged (`StoreError::PurgedVersion`), was made by a pack's
+  verb, is the caller's own, and has no log yet (each `SessionError::BadEdit`); a log over
+  `store::VERB_LOG_MAX_BYTES` (1 MiB) encoded, or with more than `store::VERB_LOG_CALLS_MAX`
+  calls, is `SessionError::VerbTooLarge` (`MPC-E728`). Nothing is written on a refusal.
+- **Read back:** `BlobSession::verb_log(conn, version)` gives a `VerbLogEntry` (`version`, the
+  version's author as `agent`, by handle for an App viewer, and the `VerbLog`: `base`,
+  `ran_on`, `calls`, each a `LoggedCall` with `argv`, `read` and `wrote`), or `None`. Needs
+  history, as reading the version's bytes does.
+- **Purge:** a purge of the version (`BlobSession::purge`, and a promoted doc's tier-0 purge)
+  removes its log in the purge's own transaction, before the store file is rewritten: a purged
+  version has no log, and the file holds none of its bytes. (`blob_verbs` stays with a purge;
+  the log doesn't.)
+- **Erasure:** a participant's erasure removes the logs of the versions they made or that were
+  made on their behalf, in the erasure's own transaction, as it removes those versions' verbs
+  and turns. A text doc promoted from tier 0 reaches its kept tier-0 history only with a tier-0
+  purge, as for the versions' other data, and its erasure says so
+  (`NotReached::Tier0History`).
+- **Retention and delete:** a version retention deletes, and a deleted doc, take their logs.
+- **At every open**, a log whose version is gone or purged is removed (what an older kit's
+  retention, which doesn't know the table, leaves), and the store file is rewritten when one
+  went.
+
+**Store:** one additive per-doc table, `blob_verb_logs` `(doc, version)`, with no format bump,
+on the terms of `blob_verbs`: created lazily by the first log recorded, so a store whose packs
+keep none has no such table. **Older kits (N−1)** read and write such a store as before (they
+record no logs), refuse its rewrite, and so a purge or an erasure, before changing anything
+(`MPC-E502`, naming `blob_verb_logs`), and leave the rows of a doc they delete and of a version
+their retention deletes; the next open here removes them.
 
 ### Tier 0 → text (v0.9.2)
 

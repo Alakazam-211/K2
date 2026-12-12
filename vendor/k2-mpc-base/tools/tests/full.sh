@@ -182,25 +182,27 @@ case ${PART:?PART: base-a1, base-a2, base-b, base-c, base-d, errors, spec-undo, 
             crates/base/src/session/undo_budget_tests.rs "in one slot" MPC_BETA_PLANT=undo-batch-unshrunk \
             -- tests -p k2-mpc-base --lib undo_budget_tests
           # the write locks' bounded order (MPC_BETA_PLANT, the kit's lib): the session lock taken
-          # as it comes free, whoever is first, fails the overtake row at its overtake assert;
-          # a person's call in the agents' lane fails it at its person assert (the timed typist
-          # rows and the store rows are left out of these runs)
+          # as it comes free, whoever is first, and a person's call in the agents' lane each fail
+          # the overtake row at its scripted overtake assert (a person's call waiting without
+          # running while 30 agents go in turn: forced, never by luck of scheduling; MSG is that
+          # assert's own text, so a catch by the flood after it would be a FINDING); the timed
+          # typist rows and the store rows are left out of these runs
           timed control_fair_lock control fair-lock -- tests -p k2-mpc-base --lib fair_lock_tests::overtakes_a_person_behind_31_agents_at_most
           timed plant_session_lock_barging plant session-lock-barging \
             'k2-mpc-base/session::fair_lock_tests::overtakes_a_person_behind_31_agents_at_most_once_each' \
-            crates/base/src/session/fair_lock_tests.rs "overtaken" MPC_BETA_PLANT=session-lock-barging \
+            crates/base/src/session/fair_lock_tests.rs "waited without running was overtaken" MPC_BETA_PLANT=session-lock-barging \
             -- tests -p k2-mpc-base --lib fair_lock_tests::overtakes_a_person_behind_31_agents_at_most
           timed plant_fair_lane_skipped plant fair-lane-skipped \
             'k2-mpc-base/session::fair_lock_tests::overtakes_a_person_behind_31_agents_at_most_once_each' \
-            crates/base/src/session/fair_lock_tests.rs "overtaken" MPC_BETA_PLANT=fair-lane-skipped \
+            crates/base/src/session/fair_lock_tests.rs "waited without running was overtaken" MPC_BETA_PLANT=fair-lane-skipped \
             -- tests -p k2-mpc-base --lib fair_lock_tests::overtakes_a_person_behind_31_agents_at_most
           # the store's writer turn (MPC_BETA_PLANT, the kit's lib): the turn skipped (the store
           # library's own writer lock lets in whoever is first) fails the 31-docs row at its
-          # person assert
+          # scripted overtake assert (forced, as above)
           timed control_store_turn control store-turn -- tests -p k2-mpc-base --lib fair_lock_tests::overtakes_a_person_behind_31_agents_on_31
           timed plant_store_gate_barging plant store-gate-barging \
             'k2-mpc-base/session::fair_lock_tests::overtakes_a_person_behind_31_agents_on_31_other_docs' \
-            crates/base/src/session/fair_lock_tests.rs "overtaken" MPC_BETA_PLANT=store-gate-barging \
+            crates/base/src/session/fair_lock_tests.rs "waited without running was overtaken" MPC_BETA_PLANT=store-gate-barging \
             -- tests -p k2-mpc-base --lib fair_lock_tests::overtakes_a_person_behind_31_agents_on_31
           # the session-owned texts (v0.24, MPC_BETA_PLANT, the kit's lib): an edit planned on a
           # stale copy of the session's text fails the lockstep against the engine's cache at
@@ -891,6 +893,10 @@ case ${PART:?PART: base-a1, base-a2, base-b, base-c, base-d, errors, spec-undo, 
             'k2-mpc-base::agent_results/text_unchanged_with_json_off' \
             crates/base/tests/agent_results.rs 'text stays the default' MPC_ERGO_MUTANT=json-leaks-to-text \
             -- tests -p k2-mpc-base --test agent_results text_unchanged_with_json_off
+          timed plant_next_call_dropped_in_text plant next-call-dropped-in-text \
+            'k2-mpc-base::agent_results/paged_read_next_call_in_text' \
+            crates/base/tests/agent_results.rs 'the next call, in text' MPC_ERGO_MUTANT=next-call-dropped-in-text \
+            -- tests -p k2-mpc-base --test agent_results
           # the view plants (differential::ErgoMutant, MPC_ERGO_MUTANT): each fails the rows of
           # tests/view_address.rs that read what it breaks, at their own assertions
           timed control_view_address control view-address -- tests -p k2-mpc-base --test view_address
@@ -961,7 +967,10 @@ case ${PART:?PART: base-a1, base-a2, base-b, base-c, base-d, errors, spec-undo, 
             crates/base/tests/tier0_verbs.rs "without the caller's own lease, E718" MPC_T0V_MUTANT=lease-only-ignored \
             -- tests -p k2-mpc-base --test tier0_verbs
           timed plant_t0v_verb_not_recorded_blob plant t0v-verb-not-recorded-blob \
-            'k2-mpc-base::tier0_verbs/verb_recorded' \
+            'k2-mpc-base::tier0_verbs/verb_recorded
+             k2-mpc-base::tier0_verbs/verb_log_stored_and_read_back | crates/base/tests/tier0_verbs.rs | the log is stored and reads back
+             k2-mpc-base::tier0_verbs/verb_log_purge_removes | crates/base/tests/tier0_verbs.rs | a purge leaves no verb-log argument behind
+             k2-mpc-base::tier0_verbs/verb_log_erasure_removes | crates/base/tests/tier0_verbs.rs | leaves no verb-log argument of their versions behind' \
             crates/base/tests/tier0_verbs.rs "the verb's record holds" MPC_T0V_MUTANT=verb-not-recorded-blob \
             -- tests -p k2-mpc-base --test tier0_verbs
           timed plant_t0v_commit_without_recheck plant t0v-commit-without-recheck \
@@ -1027,9 +1036,38 @@ case ${PART:?PART: base-a1, base-a2, base-b, base-c, base-d, errors, spec-undo, 
             'k2-mpc-base::tier0_verbs/verb_recorded' \
             crates/base/tests/tier0_verbs.rs "the verb's record holds" MPC_T0V_MUTANT=verb-kept-on-erase \
             -- tests -p k2-mpc-base --test tier0_verbs
+          # the verb log of a version (store/verb_logs.rs): stored and read back, gone with a
+          # purge, an erasure, retention, and at the open when its version is gone
+          timed plant_t0v_verb_log_not_stored plant t0v-verb-log-not-stored \
+            'k2-mpc-base::tier0_verbs/verb_log_stored_and_read_back
+             k2-mpc-base::tier0_verbs/verb_log_purge_removes | crates/base/tests/tier0_verbs.rs | a purge leaves no verb-log argument behind
+             k2-mpc-base::tier0_verbs/verb_log_erasure_removes | crates/base/tests/tier0_verbs.rs | leaves no verb-log argument of their versions behind' \
+            crates/base/tests/tier0_verbs.rs 'the log is stored and reads back' MPC_T0V_MUTANT=verb-log-not-stored \
+            -- tests -p k2-mpc-base --test tier0_verbs
+          timed plant_t0v_verb_log_kept_on_purge plant t0v-verb-log-kept-on-purge \
+            'k2-mpc-base::tier0_verbs/verb_log_purge_removes' \
+            crates/base/tests/tier0_verbs.rs 'a purge leaves no verb-log argument behind' MPC_T0V_MUTANT=verb-log-kept-on-purge \
+            -- tests -p k2-mpc-base --test tier0_verbs
+          timed plant_t0v_verb_log_kept_on_erase plant t0v-verb-log-kept-on-erase \
+            'k2-mpc-base::tier0_verbs/verb_log_erasure_removes' \
+            crates/base/tests/tier0_verbs.rs 'leaves no verb-log argument of their versions behind' MPC_T0V_MUTANT=verb-log-kept-on-erase \
+            -- tests -p k2-mpc-base --test tier0_verbs
+          timed control_store_verb_logs control store-verb-logs -- tests -p k2-mpc-base --lib store::verb_logs
+          timed plant_t0v_verb_log_kept_on_delete plant t0v-verb-log-kept-on-delete \
+            'k2-mpc-base/store::verb_logs::tests::verb_log_retention_and_open' \
+            crates/base/src/store/verb_logs.rs "row: retention removes the version's verb log with it" MPC_T0V_MUTANT=verb-log-kept-on-delete \
+            -- tests -p k2-mpc-base --lib store::verb_logs
+          timed plant_t0v_verb_log_stale_kept plant t0v-verb-log-stale-kept \
+            'k2-mpc-base/store::verb_logs::tests::verb_log_retention_and_open' \
+            crates/base/src/store/verb_logs.rs 'row: an open removes a log whose version is gone' MPC_T0V_MUTANT=verb-log-stale-kept \
+            -- tests -p k2-mpc-base --lib store::verb_logs
           timed plant_t0v_version_made_hidden plant t0v-version-made-hidden \
             'k2-mpc-base::tier0_verbs/verb_version_event' \
             crates/base/tests/tier0_verbs.rs "a verb's version is told as a write's" MPC_T0V_MUTANT=version-made-hidden \
+            -- tests -p k2-mpc-base --test tier0_verbs
+          timed plant_t0v_next_page_dropped plant t0v-next-page-dropped \
+            'k2-mpc-base::tier0_verbs/next_page_on_blob_doc' \
+            crates/base/tests/tier0_verbs.rs 'the next call, in text and as data' MPC_T0V_MUTANT=next-page-dropped \
             -- tests -p k2-mpc-base --test tier0_verbs
           timed plant_t0v_view_first_node plant t0v-view-first-node \
             'k2-mpc-base::tier0_verbs/view_on_blob_doc' \

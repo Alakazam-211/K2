@@ -273,6 +273,20 @@ impl ToolOutput {
         self.changed.as_ref().map(|c| c.version)
     }
 
+    /// **The call that reads the next page** of a paged read: what a pack's read verb gave
+    /// ([`super::StructOutput::next_page`] on a live doc, [`crate::session::BlobVerbOut::next_page`]
+    /// on a blob doc), in text and with the result asked for alike, so a host can print its own
+    /// paging hint (`more: ...`) after the verb's output. `None` on a read's last page, on a read
+    /// that doesn't page, and on every other call. With the result asked for, it is the
+    /// result's `page.next` too.
+    pub fn next_call(&self) -> Option<super::NextCall<'_>> {
+        let (verb, args) = self.result.as_deref()?.next_page.as_ref()?;
+        Some(super::NextCall {
+            verb,
+            args: args.as_slice(),
+        })
+    }
+
     /// The units the call's change wrote, by address and field, when the call asked for its
     /// result (at most [`super::UNITS_MAX`]); empty otherwise.
     pub fn changed_units(&self) -> &[super::ChangedUnit] {
@@ -288,6 +302,32 @@ fn planted_json_leaks() -> bool {
         crate::differential::ergo_mutant()
             == Some(crate::differential::ErgoMutant::JsonLeaksToText)
     )
+}
+
+/// Whether a structured read's next call is planted as dropped in text (test-only).
+fn planted_next_call_dropped_in_text() -> bool {
+    plant_on!(
+        crate::differential::ergo_mutant()
+            == Some(crate::differential::ErgoMutant::NextCallDroppedInText)
+    )
+}
+
+/// A structured read's result parts: every one with the result asked for; in text only the next
+/// page's call ([`ToolOutput::next_call`]), which a host prints its own way (`None` without
+/// one, so a call in text stays as small as before).
+fn read_parts(parts: Option<Box<super::ResultData>>, json: bool) -> Option<Box<super::ResultData>> {
+    let parts = parts?;
+    if json {
+        return Some(parts);
+    }
+    if planted_next_call_dropped_in_text() {
+        return None;
+    }
+    let next_page = parts.next_page?;
+    Some(Box::new(super::ResultData {
+        next_page: Some(next_page),
+        ..Default::default()
+    }))
 }
 
 /// `argv` without the kit's `--json` when its verb is a pack verb that doesn't take `--json`
@@ -632,7 +672,7 @@ impl Session {
                 for_edit: for_edit.map(Box::new),
                 refusal,
                 warnings,
-                result: out.result.filter(|_| opts.result_json),
+                result: read_parts(out.result, opts.result_json),
             });
         }
         let mut seen = Addressed::default();

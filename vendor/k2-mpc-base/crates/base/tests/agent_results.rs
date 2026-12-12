@@ -229,6 +229,51 @@ fn shape_fields(args: &[String]) -> Result<StructEdit, ToolError> {
     }))
 }
 
+/// `shape page [--limit N] [--after S]`: the shapes' addresses, one a line, at most N (one by
+/// default) past shape S; with more left, the next page's call as data
+/// ([`StructOutput::next_page`]): the same arguments, `--after` the last one shown. It prints
+/// no paging line of its own: that is the host's.
+fn shape_page(args: &[String]) -> Result<StructEdit, ToolError> {
+    let mut limit = 1usize;
+    let mut after: Option<String> = None;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match (a.as_str(), it.next()) {
+            ("--limit", Some(n)) => limit = n.parse().map_err(|_| usage("--limit N"))?,
+            ("--after", Some(s)) => after = Some(s.clone()),
+            _ => return Err(usage("shape page [--limit N] [--after S]")),
+        }
+    }
+    Ok(Box::new(move |ctx| {
+        let shapes: Vec<String> = ctx
+            .view()
+            .list(SHAPES)
+            .unwrap_or(&[])
+            .iter()
+            .map(|(k, _)| k.as_str().to_owned())
+            .collect();
+        let start = match &after {
+            Some(s) => shapes.iter().position(|k| k == s).map_or(0, |i| i + 1),
+            None => 0,
+        };
+        let page: Vec<&String> = shapes.iter().skip(start).take(limit).collect();
+        let out: String = page.iter().map(|k| format!("@s:{k}\n")).collect();
+        let o = StructOutput::new(Vec::new(), out.into_bytes(), 0);
+        match page.last() {
+            Some(last) if start + page.len() < shapes.len() => Ok(o.next_page(
+                "shape page",
+                vec![
+                    "--limit".into(),
+                    limit.to_string(),
+                    "--after".into(),
+                    (*last).clone(),
+                ],
+            )),
+            _ => Ok(o),
+        }
+    }))
+}
+
 /// `shape set <shape> <field> <value>`: one field (exit 4: no such shape).
 fn shape_set(args: &[String]) -> Result<StructEdit, ToolError> {
     let [shape, field, value] = args else {
@@ -346,6 +391,14 @@ const VERBS: &[PackVerb] = &[
         &[PersonAction::ReadAll],
         &[0, 4],
         shape_fields,
+    )
+    .positions(&[]),
+    PackVerb::structured_read(
+        "shape page",
+        "shape page [--limit N] [--after S]",
+        &[PersonAction::ReadAll],
+        &[0],
+        shape_page,
     )
     .positions(&[]),
     PackVerb::structured_edit(
@@ -1056,6 +1109,95 @@ fn result_of_a_typed_read() {
             .unwrap();
     assert_eq!(String::from_utf8_lossy(&o.stdout), "color=blue\nw=10\n");
     assert!(o.result().is_none());
+}
+
+// ---------- a paged read's next call ----------
+
+/// The next call `o` carries ([`ToolOutput::next_call`]), as its argument list.
+fn next_argv(o: &ToolOutput) -> Option<Vec<String>> {
+    o.next_call().map(|n| n.argv())
+}
+
+/// A paged read in **text** hands the host its next call (`ToolOutput::next_call`): the verb and
+/// the arguments that read the next page, so the host can print its own paging hint. stdout is
+/// the verb's own lines, and the result as data stays off. Plant: `next-call-dropped-in-text`.
+#[test]
+fn paged_read_next_call_in_text() {
+    let f = fx("page-text");
+    let a = agent(&f.s, "bot");
+    let o =
+        f.s.run_tool(a, FIELDS, &argv("shape page --limit 1"), b"")
+            .unwrap();
+    assert_eq!(o.exit, 0);
+    assert_eq!(String::from_utf8_lossy(&o.stdout), "@s:s1\n");
+    assert!(o.result().is_none(), "text stays text");
+    let n = o.next_call();
+    assert_eq!(
+        (n.map(|n| n.verb), n.map(|n| n.args.to_vec()), next_argv(&o)),
+        (
+            Some("shape page"),
+            Some(argv("--limit 1 --after s1")),
+            Some(argv("shape page --limit 1 --after s1"))
+        ),
+        "the next call, in text: the verb and the arguments that read the next page"
+    );
+}
+
+/// The same paged read with the result asked for: the result's `page.next` is that call, and
+/// `next_call` gives it too.
+#[test]
+fn paged_read_next_call_as_data() {
+    let f = fx("page-json");
+    let a = agent(&f.s, "bot");
+    let o = run_json(&f, a, "shape page --limit 1");
+    assert_eq!(o.exit, 0);
+    let r = result_of(&o);
+    assert_eq!(
+        (at(r, "page"), next_argv(&o)),
+        (
+            r#"{"next":{"verb":"shape page","args":["--limit","1","--after","s1"]}}"#.to_owned(),
+            Some(argv("shape page --limit 1 --after s1"))
+        ),
+        "the next call, as data: the result's page.next and next_call agree"
+    );
+}
+
+/// No next call where there is no next page: a paged read's last page, and a read that doesn't
+/// page, in text and as data alike.
+#[test]
+fn no_next_call_without_a_next_page() {
+    let f = fx("page-none");
+    let a = agent(&f.s, "bot");
+    let mut got = Vec::new();
+    for call in [
+        "shape page --limit 1 --after s1",
+        "shape page --limit 5",
+        "shape get s1",
+    ] {
+        let t = f.s.run_tool(a, FIELDS, &argv(call), b"").unwrap();
+        assert_eq!(t.exit, 0, "{call}");
+        let j = run_json(&f, a, call);
+        got.push((
+            call,
+            next_argv(&t),
+            next_argv(&j),
+            at(result_of(&j), "page"),
+        ));
+    }
+    assert_eq!(
+        got,
+        vec![
+            (
+                "shape page --limit 1 --after s1",
+                None,
+                None,
+                "null".to_owned()
+            ),
+            ("shape page --limit 5", None, None, "null".to_owned()),
+            ("shape get s1", None, None, "null".to_owned()),
+        ],
+        "no next call without a next page (the last page; a read that doesn't page)"
+    );
 }
 
 /// A verb that prints JSON today (a grid's `cell get --json`) keeps its form: `--json` is its

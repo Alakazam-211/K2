@@ -17,7 +17,9 @@
 //!   pack's verb on the doc (`BlobSession::run_tool`: `part set`, a batch and its calls). The same
 //!   terms: created lazily by the first verb-made version, in that version's own transaction; a
 //!   version no verb made (a whole-file write, a restore, an outside save, a merge, the import)
-//!   has none. **No arguments are stored**: they can hold the doc's content.
+//!   has none. **No arguments are stored**: they can hold the doc's content. (A file type that
+//!   keeps a verb log keeps them in `blob_verb_logs`, which goes with the content:
+//!   `verb_logs.rs`.)
 //!
 //! **An older kit** reads and writes such a store as before (its changes get no rows), refuses a
 //! rewrite, and so a purge or an erasure, before changing anything (`StoreError::NewerData`,

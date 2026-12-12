@@ -1143,6 +1143,10 @@ impl DocStore {
             t.remove((id, vid))?;
             turns::remove_in(&w, turns::BLOB_TURNS, id, &[vid])?;
             turns::remove_in(&w, super::verbs::BLOB_VERBS, id, &[vid])?;
+            // its verb log holds content: it goes with the version (`verb_logs.rs`)
+            if !super::verb_logs::planted_kept_on_delete() {
+                turns::remove_in(&w, super::verb_logs::BLOB_VERB_LOGS, id, &[vid])?;
+            }
             #[cfg(any(test, feature = "differential"))]
             let keep_keys = crate::differential::index_mutant()
                 == Some(crate::differential::IndexMutant::DeleteKeepsKeys);
@@ -1255,6 +1259,8 @@ impl DocStore {
                 // the key overlay of a purged version goes with it; the row stays if the
                 // blob is still held elsewhere (a shared blob keeps its row)
                 super::blob_struct::remove_keys(&w, id, vid)?;
+                // its verb log holds content (the calls' arguments): it goes with the content
+                super::verb_logs::purge_in(&w, id, vid)?;
                 if let Some(a) = w.open_table(BLOB_APPROVALS)?.get((id, vid))? {
                     // decoded: a damaged record stops the purge rather than riding along
                     dec_approval(a.value())?;

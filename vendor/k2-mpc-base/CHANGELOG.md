@@ -1,5 +1,56 @@
 # Changelog
 
+## v0.28.0
+
+A host release on v0.27.0. The crate version is `0.28.0`; the client stays `0.27.0`, with no
+change of its own. The live wire stays version 3. No store needs a migration: `STORE_FORMAT`
+stays 6, `STORE_FORMAT_BASE` 5 and `STORE_FORMAT_READ` 8. Pairs with the pack tags of this release.
+
+The tag's tree carries the native-engine adapter and its feature `native`, off by default, as
+v0.27.0's did, on `kessel-crdt = "=0.0.5"` from crates.io. A host's default build gains no
+dependency. The native engine stays off. Nothing here breaks a host or a pack: each addition is
+opt-in.
+
+### Added
+
+- **A paged read's next call, in text too** (additive): `ToolOutput::next_call()` gives the call
+  that reads a pack read's next page, a `NextCall` (`verb`, `args`; `argv()` the two as one
+  list), whether or not the call asked for its result as data, so a host can print its own
+  paging hint after the verb's output. On a live doc it is what the verb gave with
+  `StructOutput::next_page` (until now a call in text dropped it); on a blob doc a file type's
+  read verb gives it with the new `BlobVerbOut::next_page(args)` (the same verb, the arguments
+  that read the next page). With the result asked for it is also the result's `page.next`, as
+  before for a live doc and now on a blob doc too. `None` on a read's last page, for a read that
+  doesn't page, and for every other call. stdout, the exit and every existing field are
+  unchanged; `mpc.result/1` keeps its version.
+- **The verb log of a version, on a blob doc** (opt-in per file type; `docs/SESSIONS.md`, "The
+  verb log of a version"): a file type that keeps one (`BlobPack::keeps_verb_log()`, default
+  `false`) records, once its verbs made a version, the calls with their arguments, the nodes
+  each read and wrote, the version the caller read and the one they ran on
+  (`BlobSession::record_verb_log(conn, version, &VerbLog)`: the version's author, once, on a
+  version a verb made); anyone with history reads it back (`BlobSession::verb_log`, a
+  `VerbLogEntry`). New types `store::VerbLog`, `store::LoggedCall`, `store::VerbLogEntry`, and
+  the limits `store::VERB_LOG_MAX_BYTES` (1 MiB) and `store::VERB_LOG_CALLS_MAX`. A log holds
+  content, so it goes with the version's content: a purge of the version, a participant's
+  erasure (their versions), retention and a doc delete remove it, and every open removes one
+  whose version is gone or purged. Nothing else changes: the verb's name stays in the
+  version's record as before.
+- **Store (no format bump):** one additive per-doc table, `blob_verb_logs`, created by the
+  first log a pack records; a store whose packs keep none has no such table and is unchanged.
+  **Rolling back:** an earlier kit reads and writes a store holding it as before, refuses its
+  rewrite, and so a purge or an erasure, before changing anything (`MPC-E502`, naming the
+  table); the logs its retention or doc delete leave behind are removed at the next open by
+  this kit.
+
+### Changed
+
+- Tests only: the write locks' overtake rows (`session/fair_lock_tests.rs`) now catch their plants
+  (`session-lock-barging`, `fair-lane-skipped`, `store-gate-barging`) in every run, not by luck of
+  scheduling. Each row first scripts one person's call through test-only stops in the locks' probe:
+  it waits at the lock without running while the 30 agent calls after it go in turn, so the order
+  checked is the lock's, not the scheduler's; the flood after it is unchanged. Nothing changes
+  outside test builds.
+
 ## v0.27.0
 
 A host release on v0.26.0. The crate version is `0.27.0`; the client's is `0.27.0`, with no

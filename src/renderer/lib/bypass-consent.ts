@@ -24,13 +24,31 @@ export function bypassConsentHeading(agent: string): string {
   return `Let ${agent} work without asking first`
 }
 
-/** The body, said before any accept. */
-export function bypassConsentBody(tool: string, agent: string): string {
+/** What both bodies say before any accept: what the mode does, and what an
+ *  accept covers. */
+function bypassConsentShared(tool: string, agent: string): string {
   return (
     `${agent} runs ${tool} in a mode where it can run commands and change or delete files without asking you first. ` +
     `${tool} asks you to accept this once. You can accept it here instead of in the terminal. ` +
-    `This applies to ${agent} only, and you can turn it off in Workspace settings → Agent.`
+    `This covers every ${tool} session in ${agent}'s workspace.`
   )
+}
+
+/** The sheet's body: it ends with where to take the accept back. */
+export function bypassConsentSheetBody(tool: string, agent: string): string {
+  return `${bypassConsentShared(tool, agent)} To have ${tool} ask again the next time one starts, go to Workspace settings → Agent.`
+}
+
+/** The Settings row's body: the same, said by someone already there. */
+export function bypassConsentRowBody(tool: string, agent: string): string {
+  return `${bypassConsentShared(tool, agent)} You can have ${tool} ask again here at any time.`
+}
+
+/** The sheet's line under the two answers: what the chosen one does. */
+export function bypassConsentChoiceLine(answer: 'accept' | 'not-now', tool: string, agent: string): string {
+  return answer === 'accept'
+    ? `${tool} won't ask. This is saved when you create ${agent}.`
+    : `${tool} will ask in its terminal.`
 }
 
 /** The two answers (equal weight; neither is focused first). */
@@ -45,16 +63,17 @@ export function bypassConsentFailedLine(tool: string, agent: string): string {
   return `Your accept for ${agent} didn't save. ${tool} asks in its terminal instead. You can accept again in Workspace settings → Agent.`
 }
 
-/** Workspace settings → Agent: the row's label and its two states. */
-export function bypassConsentRowLabel(tool: string): string {
-  return `${tool} asks before running in bypass-permissions mode`
+/** Workspace settings → Agent: the row's title and line in its two states. */
+export function bypassConsentRowLabel(tool: string, accepted: boolean): string {
+  return accepted ? `${tool} starts in bypass-permissions mode without asking` : `${tool} asks before running in bypass-permissions mode`
 }
-export function bypassConsentAcceptedLine(at: number, by: string): string {
-  return `Accepted on ${dateOf(at)} by ${by}`
+/** When and who; a record without a name says only when. */
+export function bypassConsentAcceptedLine(at: number | null, by: string | null): string {
+  const when = at ? `Accepted on ${dateOf(at)}` : 'Accepted'
+  const who = by?.trim()
+  return who ? `${when} by ${who}` : when
 }
-export function bypassConsentAsksLine(tool: string): string {
-  return `${tool} asks in its terminal`
-}
+export const BYPASS_CONSENT_ASKS_LINE = 'It asks once, in its terminal.'
 export const BYPASS_CONSENT_ASK_AGAIN = 'Ask again'
 export const BYPASS_CONSENT_ACCEPT = 'Accept'
 

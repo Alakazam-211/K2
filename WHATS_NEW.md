@@ -24,7 +24,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - Agents can work with more of a Photoshop file's layers.
 
 ### Kessel
-- Kessel: you can accept Claude's bypass-permissions mode once in the first-agent sheet; turn it off in Workspace settings.
+- Kessel: you can accept Claude's bypass-permissions mode once in the first-agent sheet. To have Claude ask again, go to Workspace settings → Agent.
 
 ### Compute
 - `k5 compute run --cold-slot` starts a job on a clean build folder, and a job stopped because its node's build folder started out too big is tried again once on a clean one, by itself.

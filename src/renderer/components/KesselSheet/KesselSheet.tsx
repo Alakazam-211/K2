@@ -8,7 +8,8 @@
 //   2. What Kessel thinks with: the claude, codex and grok tools signed in on
 //      this server, with the server default chosen. With Claude chosen, the
 //      person may accept Claude's bypass-permissions question for Kessel here
-//      (plan 4b v6): two answers of equal weight, neither focused first. The
+//      (plan 4b v6): two answers of equal weight, neither focused first, and a
+//      line under them that says what the chosen one does. The
 //      accept rides the create call (`bypassConsent: true`), which records it
 //      before Kessel's first start; Not now (or no answer) leaves Claude to
 //      ask in its terminal.
@@ -34,7 +35,7 @@
 import { useEffect, useId, useMemo, useState } from 'react'
 import { Button, Callout, Checkbox, DialogFrame, DialogScrim, Input, Radio, Spinner, Surface, Tag } from '@/components/ui'
 import AgentIcon from '@/components/AgentIcon/AgentIcon'
-import { AgentsIcon, FolderIcon } from '@/components/icons/K2Icons'
+import { AgentsIcon, CheckIcon, FolderIcon } from '@/components/icons/K2Icons'
 import { DIALOG_FIELD, DIALOG_LABEL, DIALOG_MUTED, FailedNote } from '@/components/Settings/sections/AccessDialogs'
 import { SETTING_ROW_LABEL, SettingDropdown } from '@/components/Settings/controls/SettingControls'
 import { daemonCliGet } from '@/lib/daemon-cli'
@@ -55,9 +56,10 @@ import {
   BYPASS_CONSENT_NOT_NOW,
   BYPASS_CONSENT_TOOL,
   bypassConsentAcceptLabel,
-  bypassConsentBody,
+  bypassConsentChoiceLine,
   bypassConsentFailedLine,
   bypassConsentHeading,
+  bypassConsentSheetBody,
 } from '@/lib/bypass-consent'
 import { useToastStore } from '@/stores/toast'
 
@@ -100,9 +102,11 @@ export const KESSEL_STEP_INTRO = {
 /** Step 2's accept of Claude's bypass-permissions question (plan 4b v6). */
 export const KESSEL_BYPASS = {
   heading: bypassConsentHeading(LEAD_AGENT_NAME),
-  body: (tool: string): string => bypassConsentBody(tool, LEAD_AGENT_NAME),
+  body: (tool: string): string => bypassConsentSheetBody(tool, LEAD_AGENT_NAME),
   accept: bypassConsentAcceptLabel(LEAD_AGENT_NAME),
   notNow: BYPASS_CONSENT_NOT_NOW,
+  /** Under the answers, once one is chosen. */
+  choice: (answer: 'accept' | 'not-now', tool: string): string => bypassConsentChoiceLine(answer, tool, LEAD_AGENT_NAME),
   /** The toast when Kessel was made but the accept wasn't recorded. */
   failed: (tool: string): string => bypassConsentFailedLine(tool, LEAD_AGENT_NAME),
 } as const
@@ -338,7 +342,8 @@ function KesselFrame({
   )
 }
 
-/** Both answers to the bypass question look alike; the chosen one shows it. */
+/** Both answers to the bypass question look alike; the chosen one shows it
+ *  with a check mark (and its edge), never by colour alone. */
 const BYPASS_ANSWER_CLASS =
   'aria-pressed:border-[var(--color-accent-edge,var(--color-accent-fill))] aria-pressed:text-[var(--color-text-primary)]'
 
@@ -450,6 +455,8 @@ function KesselSheetBody(): React.JSX.Element {
     setStep(2)
   }
 
+  const toolName = (t: string): string => tools.find((x) => x.tool === t)?.display || harnessLabel(t)
+
   const create = async (): Promise<void> => {
     if (!tool || problem || noName || busy) return
     setBusy(true)
@@ -469,8 +476,7 @@ function KesselSheetBody(): React.JSX.Element {
       // Kessel is made either way; without the record Claude asks in its
       // terminal. Say so, and where to accept again.
       if (made.bypassConsent === 'failed') {
-        const toolName = tools.find((t) => t.tool === tool)?.display || harnessLabel(tool)
-        useToastStore.getState().addToast(KESSEL_BYPASS.failed(toolName), 'warning', KESSEL_BYPASS_FAILED_MS)
+        useToastStore.getState().addToast(KESSEL_BYPASS.failed(toolName(tool)), 'warning', KESSEL_BYPASS_FAILED_MS)
       }
     } catch (e) {
       const why = refusal(e)
@@ -725,7 +731,7 @@ function KesselSheetBody(): React.JSX.Element {
             {KESSEL_BYPASS.heading}
           </p>
           <p className={DIALOG_MUTED} data-testid="kessel-bypass-body">
-            {KESSEL_BYPASS.body(tools.find((t) => t.tool === tool)?.display || harnessLabel(tool))}
+            {KESSEL_BYPASS.body(toolName(tool))}
           </p>
           <div className="flex flex-wrap gap-2">
             {(
@@ -744,10 +750,21 @@ function KesselSheetBody(): React.JSX.Element {
                 onClick={() => setBypass(answer)}
                 data-testid={testId}
               >
-                {label}
+                {/* Room for the check mark on both sides, chosen or not: the
+                    label stays centred and nothing moves when it appears. */}
+                <span className="relative inline-block px-3">
+                  {bypass === answer ? (
+                    <CheckIcon size={12} className="absolute -left-1 top-1/2 -translate-y-1/2" />
+                  ) : null}
+                  {label}
+                </span>
               </Button>
             ))}
           </div>
+          {/* In the page (one line high) before any choice, so a choice is announced. */}
+          <p role="status" className={`${DIALOG_MUTED} min-h-[1lh]`} data-testid="kessel-bypass-choice">
+            {bypass ? KESSEL_BYPASS.choice(bypass, toolName(tool)) : null}
+          </p>
         </Surface>
       ) : null}
       {setupLine && owner && !noTool && !accountsLoading ? (

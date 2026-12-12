@@ -2,11 +2,14 @@
 // for this agent or not (plan 4b v6). The daemon owns the record
 // (`/cli/agent-access/bypass-consent`); this row reads it and asks.
 //
-//   accepted:     "Accepted on {date} by {who}"  [Ask again]
-//   not accepted: "Claude asks in its terminal"   [Accept]
+//   accepted:     "Claude starts in bypass-permissions mode without asking"
+//                 "Accepted on {date} by {who}"      [Ask again]
+//   not accepted: "Claude asks before running in bypass-permissions mode"
+//                 "It asks once, in its terminal."   [Accept]
 //
-// Accept shows the same words as the Kessel sheet first, with the same two
-// answers of equal weight (neither focused). Shown for an agent that runs
+// Accept first says what the mode does, as the Kessel sheet does (its last
+// line names this row), with the same two answers of equal weight (neither
+// focused). Shown for an agent that runs
 // Claude, or one that has an accept to take back; a daemon without the
 // route shows nothing. A person below the floor sees the line without
 // buttons (the daemon's `canDecide`).
@@ -19,15 +22,15 @@ import { daemonErrorText } from '@/lib/daemon-error'
 import { harnessLabel } from '@/lib/pinned-harness'
 import {
   BYPASS_CONSENT_ACCEPT,
+  BYPASS_CONSENT_ASKS_LINE,
   BYPASS_CONSENT_ASK_AGAIN,
   BYPASS_CONSENT_NOT_NOW,
   acceptBypassConsent,
   askBypassConsentAgain,
   bypassConsentAcceptLabel,
   bypassConsentAcceptedLine,
-  bypassConsentAsksLine,
-  bypassConsentBody,
   bypassConsentHeading,
+  bypassConsentRowBody,
   bypassConsentRowLabel,
   readBypassConsent,
   type BypassConsentState,
@@ -86,7 +89,7 @@ export function BypassConsentRow({
 
   if (!state || !(state.applies || state.accepted)) return null
   const tool = harnessLabel(state.tool)
-  const line = state.accepted && state.at ? bypassConsentAcceptedLine(state.at, state.by ?? '') : bypassConsentAsksLine(tool)
+  const line = state.accepted ? bypassConsentAcceptedLine(state.at, state.by) : BYPASS_CONSENT_ASKS_LINE
 
   return (
     <SettingSwitchRow
@@ -105,7 +108,9 @@ export function BypassConsentRow({
         ) : null
       }
     >
-      <div className={SETTING_ROW_LABEL}>{bypassConsentRowLabel(tool)}</div>
+      <div className={SETTING_ROW_LABEL} data-testid="bypass-consent-title">
+        {bypassConsentRowLabel(tool, state.accepted)}
+      </div>
       <div className={SETTING_ROW_HINT} data-testid="bypass-consent-line">
         {line}
       </div>
@@ -115,7 +120,7 @@ export function BypassConsentRow({
             {bypassConsentHeading(agentName)}
           </div>
           <div className={SETTING_ROW_HINT} data-testid="bypass-consent-body">
-            {bypassConsentBody(tool, agentName)}
+            {bypassConsentRowBody(tool, agentName)}
           </div>
           <div className="flex flex-wrap gap-1.5">
             <Button variant="quiet" onClick={() => void change(true)} disabled={busy} data-testid="bypass-consent-confirm">

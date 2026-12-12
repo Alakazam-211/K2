@@ -416,7 +416,8 @@ describe('KesselSheet bypass question (step 2, Claude only)', () => {
   const BODY =
     'Kessel runs Claude in a mode where it can run commands and change or delete files without asking you first. ' +
     'Claude asks you to accept this once. You can accept it here instead of in the terminal. ' +
-    'This applies to Kessel only, and you can turn it off in Workspace settings → Agent.'
+    "This covers every Claude session in Kessel's workspace. " +
+    'To have Claude ask again the next time one starts, go to Workspace settings → Agent.'
 
   it('shows for Claude only, in the plan’s words, with two equal answers and nothing focused', async () => {
     h.daemonCliPost.mockResolvedValue({ workspaceId: 'ws-kessel', name: 'Kessel', path: '/home/r/k2-agents/kessel' })
@@ -446,6 +447,34 @@ describe('KesselSheet bypass question (step 2, Claude only)', () => {
     // Another tool: gone again.
     fireEvent.click(screen.getByTestId('kessel-tool-codex'))
     expect(screen.queryByTestId('kessel-bypass')).toBeNull()
+  })
+
+  it('the chosen answer has a check mark and the status line says what it does; before a choice, neither', async () => {
+    await openSheet()
+    await toStep2()
+    fireEvent.click(screen.getByTestId('kessel-tool-claude'))
+    const accept = screen.getByTestId('kessel-bypass-accept')
+    const notNow = screen.getByTestId('kessel-bypass-not-now')
+    // The line is there, empty, before any choice (so a change is announced).
+    const line = screen.getByTestId('kessel-bypass-choice')
+    const checks = (el: Element): Element[] => [...el.querySelectorAll('[data-k2-icon="check"]')]
+    expect(line.getAttribute('role')).toBe('status')
+    expect(line.textContent).toBe('')
+    expect(checks(screen.getByTestId('kessel-bypass'))).toHaveLength(0)
+
+    fireEvent.click(accept)
+    expect(checks(accept)).toHaveLength(1)
+    expect(checks(accept)[0].getAttribute('aria-hidden')).toBe('true')
+    expect(checks(notNow)).toHaveLength(0)
+    expect(accept.textContent).toBe('Accept for Kessel')
+    expect(screen.getByTestId('kessel-bypass-choice')).toBe(line)
+    expect(line.textContent).toBe("Claude won't ask. This is saved when you create Kessel.")
+
+    fireEvent.click(notNow)
+    expect(checks(notNow)).toHaveLength(1)
+    expect(checks(accept)).toHaveLength(0)
+    expect(line.textContent).toBe('Claude will ask in its terminal.')
+    expect(accept.className).toBe(notNow.className)
   })
 
   it('Accept for Kessel rides the create call; Not now takes it back', async () => {

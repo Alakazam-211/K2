@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 //
 // Workspace settings → Agent: Claude's bypass-permissions question for this
-// agent (plan 4b v6). Accepted: "Accepted on {date} by {who}" with Ask again.
-// Not accepted: "Claude asks in its terminal" with Accept, which first shows
-// the sheet's words and two equal answers (neither focused). The daemon owns
+// agent (plan 4b v6). The title says which state it is in. Accepted:
+// "Accepted on {date} by {who}" with Ask again. Not accepted: "It asks once,
+// in its terminal." with Accept, which first says what the mode does, with
+// two equal answers (neither focused). The daemon owns
 // the record; a person below the floor sees the line without buttons; an
 // agent that doesn't run Claude, or an older daemon, shows no row.
 
@@ -32,7 +33,11 @@ function state(over: Record<string, unknown> = {}): Record<string, unknown> {
 const BODY =
   'Kessel runs Claude in a mode where it can run commands and change or delete files without asking you first. ' +
   'Claude asks you to accept this once. You can accept it here instead of in the terminal. ' +
-  'This applies to Kessel only, and you can turn it off in Workspace settings → Agent.'
+  "This covers every Claude session in Kessel's workspace. " +
+  'You can have Claude ask again here at any time.'
+const ASKS_TITLE = 'Claude asks before running in bypass-permissions mode'
+const ACCEPTED_TITLE = 'Claude starts in bypass-permissions mode without asking'
+const ASKS_LINE = 'It asks once, in its terminal.'
 
 beforeEach(() => {
   h.get.mockReset()
@@ -52,8 +57,8 @@ describe('BypassConsentRow', () => {
     h.post.mockResolvedValue(state({ accepted: true, by: 'rosita', at: AT }))
     await renderRow()
     expect(h.get).toHaveBeenCalledWith(scope, 'agent-access/bypass-consent', { workspace: 'ws-1' })
-    expect(screen.getByText('Claude asks before running in bypass-permissions mode')).toBeTruthy()
-    expect(screen.getByTestId('bypass-consent-line').textContent).toBe('Claude asks in its terminal')
+    expect(screen.getByTestId('bypass-consent-title').textContent).toBe(ASKS_TITLE)
+    expect(screen.getByTestId('bypass-consent-line').textContent).toBe(ASKS_LINE)
     fireEvent.click(screen.getByTestId('bypass-consent-accept'))
     expect(h.post).not.toHaveBeenCalled()
     expect(screen.getByText('Let Kessel work without asking first')).toBeTruthy()
@@ -72,6 +77,7 @@ describe('BypassConsentRow', () => {
     const line = screen.getByTestId('bypass-consent-line').textContent ?? ''
     expect(line.startsWith('Accepted on ')).toBe(true)
     expect(line.endsWith(' by rosita')).toBe(true)
+    expect(screen.getByTestId('bypass-consent-title').textContent).toBe(ACCEPTED_TITLE)
     expect(screen.queryByTestId('bypass-consent-ask')).toBeNull()
     expect(screen.getByTestId('bypass-consent-ask-again')).toBeTruthy()
   })
@@ -95,7 +101,17 @@ describe('BypassConsentRow', () => {
       fireEvent.click(screen.getByTestId('bypass-consent-ask-again'))
     })
     expect(h.post).toHaveBeenCalledWith(scope, 'agent-access/bypass-consent/ask-again', { workspace: 'ws-1' })
-    await waitFor(() => expect(screen.getByTestId('bypass-consent-line').textContent).toBe('Claude asks in its terminal'))
+    await waitFor(() => expect(screen.getByTestId('bypass-consent-line').textContent).toBe(ASKS_LINE))
+    expect(screen.getByTestId('bypass-consent-title').textContent).toBe(ASKS_TITLE)
+  })
+
+  it.each([null, '', '  '])('accepted with no name (%j): says when, with no "by"', async (by) => {
+    h.get.mockResolvedValue(state({ accepted: true, by, at: AT }))
+    await renderRow()
+    expect(screen.getByTestId('bypass-consent-title').textContent).toBe(ACCEPTED_TITLE)
+    expect(screen.getByTestId('bypass-consent-line').textContent).toBe(
+      `Accepted on ${new Date(AT * 1000).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}`,
+    )
   })
 
   it('below the floor: the line, no buttons', async () => {

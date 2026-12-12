@@ -84,7 +84,7 @@ crates/k2-core/src/private_home.rs :: canonical == crate::paths::k2_home_in(home
 crates/k2-core/src/zen/sync.rs :: let real_zens = [crate::paths::k2_home_in(real) :: a test guard: a test may reach neither K2's real home nor this build's
 crates/k2-daemon/src/boot_move_lock.rs :: [k2_core::paths::k2_home_in(h), k2_core::paths::k5_home_in(h)] :: a check that the lock's folder is inside neither home
 crates/k2-daemon/src/daemon_main.rs :: k2_core::paths::k2_home_in(home).display() :: a log line about K2's home, kept in place on a server
-crates/k2-daemon/src/desktop/launch_agent.rs :: != k2_core::paths::k2_home_in(user_home) :: a compare: is the home in use K5's own
+crates/k2-desktop/src/desktop/launch_agent.rs :: != k2_core::paths::k2_home_in(user_home) :: a compare: is the home in use K5's own
 crates/k2-daemon/src/fs_routes.rs :: let (named, used) = (k2_core::paths::k2_home_in(home) :: the folder a clone client before 0.47.5 names, turned into the home in use
 crates/k2-daemon/src/fs_scope.rs :: std::iter::once(k2_core::paths::k2_home_in(&home)) :: a guard: keeps a login out of K2's home as well as this build's
 crates/k2-daemon/src/k5_takeover.rs :: join(k2_core::paths::HOME_DIR_NAME) :: the switch: looks at K2's home beside K5's

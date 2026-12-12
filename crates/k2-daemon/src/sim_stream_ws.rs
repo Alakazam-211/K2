@@ -71,7 +71,7 @@ use k2_core::stream::{EncodedSource, SourceKey, SourceKind};
 
 use crate::sidecar_routes::Caller;
 use crate::stream::viewer::WsFrame;
-use crate::stream::{Auth, Coalesce, EngineMsg, Hooks, InputSink, JoinError, Negotiated, Offer, Push, Refusal, ServeError, Source, StreamMsg, Subscription, Verdict, Want, AUTH_TICK};
+use crate::stream::{Auth, Coalesce, Hooks, InputSink, JoinError, Negotiated, Offer, Push, Refusal, ServeError, Source, Subscription, Verdict, Want, AUTH_TICK};
 #[cfg(test)]
 use crate::stream::rates;
 #[cfg(test)]
@@ -179,26 +179,6 @@ fn to_action(m: &ViewerMsg) -> Option<Action> {
         }
         _ => return None,
     })
-}
-
-/// The sim's viewer messages on the engine: `ack`, `fps` and `keyframe`
-/// are the engine's; a `touch` with an `id` is a stats probe.
-impl StreamMsg for ViewerMsg {
-    fn engine(&self) -> Option<EngineMsg> {
-        match self {
-            ViewerMsg::Ack { seq } => Some(EngineMsg::Ack { seq: *seq }),
-            ViewerMsg::Fps { fps } => Some(EngineMsg::Fps { fps: *fps }),
-            ViewerMsg::Keyframe => Some(EngineMsg::Keyframe),
-            _ => None,
-        }
-    }
-
-    fn probe(&self) -> Option<u32> {
-        match self {
-            ViewerMsg::Touch { id, .. } => *id,
-            _ => None,
-        }
-    }
 }
 
 /// The sim's coalescing rule (fix 3): backed-up moves collapse to the

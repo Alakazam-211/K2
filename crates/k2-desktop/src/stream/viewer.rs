@@ -117,6 +117,28 @@ pub trait StreamMsg: DeserializeOwned + Send + 'static {
     }
 }
 
+/// The sim's viewer messages on the engine: `ack`, `fps` and `keyframe`
+/// are the engine's; a `touch` with an `id` is a stats probe.
+impl StreamMsg for k2_core::sim::stream::ViewerMsg {
+    fn engine(&self) -> Option<EngineMsg> {
+        use k2_core::sim::stream::ViewerMsg;
+        match self {
+            ViewerMsg::Ack { seq } => Some(EngineMsg::Ack { seq: *seq }),
+            ViewerMsg::Fps { fps } => Some(EngineMsg::Fps { fps: *fps }),
+            ViewerMsg::Keyframe => Some(EngineMsg::Keyframe),
+            _ => None,
+        }
+    }
+
+    fn probe(&self) -> Option<u32> {
+        use k2_core::sim::stream::ViewerMsg;
+        match self {
+            ViewerMsg::Touch { id, .. } => *id,
+            _ => None,
+        }
+    }
+}
+
 /// The route's auth hooks.
 pub struct Auth<M> {
     /// How often [`Self::recheck`] runs ([`AUTH_TICK`]; tests go shorter).

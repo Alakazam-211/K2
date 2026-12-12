@@ -15,8 +15,8 @@
 --     (written from 0.47.7): held_in_pane, waiting_in_turn, accepted,
 --     refused.
 --     held_at_prompt: a permission prompt or a question is open in the
---     agent's terminal; typed in once it is answered (written from
---     0.47.6).
+--     agent's terminal; typed in once it is answered (written by
+--     the message hold).
 --   * attempts, woke, wake_ms, target_session_id, reason, hint, branch:
 --     the send's answer, as `k2 msg` printed it.
 --   * recipient_busy: the recipient's screen showed it mid-turn when the

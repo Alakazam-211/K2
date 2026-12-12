@@ -176,7 +176,11 @@ describe('where it applies', () => {
   it('guard: plain radii only: no mask, clip, filter, blur, outline, border, shadow or corner-shape', () => {
     expect(css).not.toBe('')
     for (const r of matchRules) {
-      for (const p of decls(r.body).keys()) expect([r.selector.slice(0, 120), p, /^(border-radius|--k2-match-h|--k2-menu-row-radius|--k2-body-r|--zen-drawer-radius)$/.test(p)]).toEqual([r.selector.slice(0, 120), p, true])
+      for (const p of decls(r.body).keys()) {
+        // A segmented track holds no text: it takes its segments' size so 1lh is their line.
+        if (p === 'font-size' && /\.k2-segmented:not\(/.test(r.selector)) continue
+        expect([r.selector.slice(0, 120), p, /^(border-radius|--k2-match-h|--k2-menu-row-radius|--k2-body-r|--zen-drawer-radius)$/.test(p)]).toEqual([r.selector.slice(0, 120), p, true])
+      }
     }
   })
 

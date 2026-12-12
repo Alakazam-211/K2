@@ -44,7 +44,7 @@ import { useTip } from '@/lib/tip'
  * explicit session's title, `chat/list` also loads once on mount.
  */
 
-const TRIGGER_TITLE = "Where this heartbeat's wakeup is delivered — the workspace's pinned chat, its own session, or a saved session"
+const TRIGGER_TITLE = "Where this heartbeat's wakeup is delivered — the workspace's Primary, its own session, or a saved session"
 
 interface HeartbeatSessionPickerProps {
   projectPath: string
@@ -177,7 +177,7 @@ export function HeartbeatSessionPicker({
   )
 
   const label = useMemo<string>(() => {
-    if (value.mode === 'pinned') return 'Pinned chat'
+    if (value.mode === 'pinned') return 'Primary'
     if (value.mode === 'session') {
       const found = sessions?.find((s) => s.sessionId === value.sessionId)
       return (found ? chatDisplayName(found) : '') || 'Saved session'
@@ -261,7 +261,7 @@ export function HeartbeatSessionPicker({
               <path d="M12 17v5" />
               <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1z" />
             </svg>
-            <span className="flex-1 truncate">Pinned chat</span>
+            <span className="flex-1 truncate">Primary</span>
             {value.mode === 'pinned' && (
               <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="flex-shrink-0 text-[var(--color-accent)]">
                 <path d="M5 12l5 5 9-11" />

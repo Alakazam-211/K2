@@ -17,6 +17,7 @@ const FILES = [
   'components/Settings/sections/HeartbeatsSection.tsx',
   'components/Settings/sections/ProjectsSection.tsx',
   'components/Settings/sections/WakeSchedulerSection.tsx',
+  'components/common/HeartbeatSessionPicker.tsx',
 ]
 
 const OLD = /\b(main|pinned) chat\b/i

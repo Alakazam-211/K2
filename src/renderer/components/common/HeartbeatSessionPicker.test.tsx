@@ -95,7 +95,7 @@ describe('HeartbeatSessionPicker menu', () => {
     fireEvent.click(trigger)
     const menu = screen.getByTestId('heartbeat-wakeup-menu')
     expectLifted(menu, trigger, clip)
-    expect(screen.getByRole('option', { name: /Pinned chat/ })).toBeTruthy()
+    expect(screen.getByRole('option', { name: /Primary/ })).toBeTruthy()
     expect(screen.getByRole('option', { name: /Own session/ })).toBeTruthy()
 
     fireEvent.mouseDown(menu)
@@ -108,7 +108,7 @@ describe('HeartbeatSessionPicker menu', () => {
     expect(screen.queryByTestId('heartbeat-wakeup-menu')).toBeNull()
 
     fireEvent.click(trigger)
-    fireEvent.click(screen.getByRole('option', { name: /Pinned chat/ }))
+    fireEvent.click(screen.getByRole('option', { name: /Primary/ }))
     expect(onSelect).toHaveBeenCalledWith({ mode: 'pinned' })
     expect(screen.queryByTestId('heartbeat-wakeup-menu')).toBeNull()
   })

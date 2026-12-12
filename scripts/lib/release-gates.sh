@@ -311,11 +311,11 @@ k2rg_submit_all() {
                 if [ -n "${K2_RELEASE_VITEST_NODE:-}" ]; then
                     _k2rg_submit vitest "full vitest" \
                         "$K2_RELEASE_VITEST_NODE" --cpus 7 --mem 8G --needs node@22,bun --timeout 45m \
-                        -- "set -euo pipefail; bun install --frozen-lockfile >/dev/null; bunx vitest run --reporter=dot --minWorkers=1 --maxWorkers=6" || rc=1
+                        -- "set -euo pipefail; bun install --frozen-lockfile >/dev/null; bash scripts/ci/vitest.sh --minWorkers=1 --maxWorkers=6" || rc=1
                 else
                     _k2rg_submit vitest "full vitest (Linux x86)" \
                         --any --os linux --arch x86_64 ${placement[@]+"${placement[@]}"} --cpus 4 --mem 8G --needs node@22,bun --timeout 45m \
-                        -- "set -euo pipefail; bun install --frozen-lockfile >/dev/null; bunx vitest run --reporter=dot --minWorkers=1 --maxWorkers=3" || rc=1
+                        -- "set -euo pipefail; bun install --frozen-lockfile >/dev/null; bash scripts/ci/vitest.sh --minWorkers=1 --maxWorkers=3" || rc=1
                 fi
                 ;;
             typecheck-web)
@@ -488,7 +488,7 @@ k2rg_local() {
             RUSTFLAGS="-D warnings" cargo check --workspace --all-targets
             ;;
         typecheck-web) bun run typecheck:web ;;
-        vitest) bunx vitest run --reporter=dot ;;
+        vitest) bash "$(git rev-parse --show-toplevel)/scripts/ci/vitest.sh" ;;
         vite-build-web) bun run vite:build:web ;;
         cargo-linux) "$(git rev-parse --show-toplevel)/scripts/linux-build-gate.sh" ;;
         ratchet) eval "$K2RG_NO_BUILD_CHECKS" ;;

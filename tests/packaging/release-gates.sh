@@ -177,6 +177,9 @@ done
 rc="$(gates_only vpin K2_RELEASE_VITEST_NODE=k2n7-vin)"
 [[ "$rc" = 0 && "$(runs vpin vitest)" == *"compute run k2n7-vin "* && "$(runs vpin vitest)" == *"--cpus 7"* && "$(runs vpin vitest)" == *"--maxWorkers=6"* ]] \
     && pass "K2_RELEASE_VITEST_NODE pins the vitest gate to that node" || fail "vitest pin rc=$rc" "$(runs vpin vitest)"
+[[ "$(runs ok vitest)" == *"bash scripts/ci/vitest.sh --minWorkers=1"* && "$(runs vpin vitest)" == *"bash scripts/ci/vitest.sh --minWorkers=1"* \
+    && "$(runs ok vitest)$(runs vpin vitest)" != *"bunx vitest"* ]] \
+    && pass "the vitest gate runs scripts/ci/vitest.sh (failing test names at the end of its log)" || fail "vitest command" "$(runs ok vitest)"
 [[ "$(runs ok cargo-linux)" == *"--os linux --arch x86_64"* && "$(runs ok cargo-linux)" == *"--needs rust@1.98.7,cmake@3,"* \
     && "$(runs ok cargo-linux)" == *"RUSTFLAGS='-D warnings' cargo check --workspace --all-targets"* \
     && "$(runs ok cargo-linux)" == *"--avoid k2-arch"* ]] && pass "cargo-linux: a Linux x86 node, the pinned Rust, -D warnings, never k2-arch" || fail "cargo-linux" "$(runs ok cargo-linux)"

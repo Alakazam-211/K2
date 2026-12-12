@@ -117,6 +117,14 @@ describe('server switcher trigger: fixed width, ellipsis', () => {
     expect(screen.getByTestId('server-switcher-trigger').getAttribute('aria-expanded')).toBe('true')
   })
 
+  it('guard: on its own (the connecting screen) it has the buttons’ cut; in the bar its group has it', () => {
+    render(<ServerSwitcher standalone />)
+    expect(screen.getByTestId('server-switcher-trigger').dataset.k2Chamfer).toBe('control')
+    cleanup()
+    render(<ServerSwitcher navSlot />)
+    expect(screen.getByTestId('server-switcher-trigger').dataset.k2Chamfer).toBeUndefined()
+  })
+
   it('serverChipClass: rest vs open, never a dashed border', () => {
     const rest = serverChipClass({ open: false }).split(' ')
     const lifted = serverChipClass({ open: true }).split(' ')

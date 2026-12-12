@@ -94,6 +94,8 @@ ${CHAMFER_SCOPE} [data-card-primary][data-chamfer]:hover:not(:disabled) { --ch-f
 ${CHAMFER_SCOPE} [data-card-field][data-chamfer]:focus-within { --ch-edge: var(--thread-card-accent, var(--color-accent)) !important; }
 ${CHAMFER_SCOPE} [data-zen-drawer-dot] { border-radius: 0 !important; }
 ${CHAMFER_SCOPE} [data-sender-avatar] { border-radius: 0 !important; ${allCorners(chamferCutFor(SENDER_PICTURE_PX))} clip-path: ${chamferPolygon('0px')}; }
+/* The empty Thread's large picture (ThreadEmptyStart): a card's size, so a card's cut. */
+${CHAMFER_SCOPE} [data-thread-empty-start] [data-k2-float-picture] { border: 0; ${allCorners(CHAMFER_CUT.surface)} clip-path: ${chamferPolygon('0px')}; }
 ${CHAMFER_SCOPE} button[data-chamfer]:focus-visible { outline: none; --ch-edge: var(--zen-focus-ring) !important; --ch-bw: 2px !important; }
 ${CHAMFER_SCOPE} [data-thread-chat-chip=""][data-chamfer]:hover:not(:disabled) { --ch-edge: var(--zen-control-edge, var(--zen-border)) !important; }
 /* A quick answer truncates its label, so it clips what paints outside its box:

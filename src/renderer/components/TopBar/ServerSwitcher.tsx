@@ -252,18 +252,20 @@ export default function ServerSwitcher({
   // aside. Off, every bar is today's.
   const homeServerNav = useHomeServerNav()
   if (homeServerNav && !navSlot && !standalone) return null
-  return <ServerSwitcherBody {...props} navSlot={navSlot} />
+  return <ServerSwitcherBody {...props} navSlot={navSlot} standalone={standalone} />
 }
 
 function ServerSwitcherBody({
   followRoom = false,
   triggerHidden = false,
   navSlot = false,
+  standalone = false,
 }: {
   followRoom?: boolean
   triggerHidden?: boolean
   /** The Home | Server bar's picker: it carries the guided tours' anchors. */
   navSlot?: boolean
+  standalone?: boolean
 }): React.JSX.Element | null {
   const tip = useTip()
   const followed = useTopBarScope(followRoom)
@@ -503,6 +505,9 @@ function ServerSwitcherBody({
           data-material="frost"
           data-frost-shape="pill"
           data-nav-picker=""
+          // On its own (the connecting screen) it takes the buttons' cut in
+          // Terminal; in the bar, the group it sits in has it.
+          data-k2-chamfer={standalone ? 'control' : undefined}
           // Guided tours ring the bar's picker, never Home's hidden one.
           data-tour={navSlot && !triggerHidden ? 'nav-picker' : undefined}
           data-follows-room={roomServer !== null ? 'true' : undefined}

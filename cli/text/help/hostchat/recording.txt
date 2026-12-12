@@ -23,7 +23,7 @@ Recording (Sew, this box's chat and voice service: its recorder and transcriber;
                                             install the recorder, the transcriber and the speech
                                             model (when not installed yet), then turn recording on
                                             (Sew's own switch, recording.enabled). An Owner or Admin
-                                            does it in person, with Touch ID on a Mac or the vault
+                                            does it in person, directly, with no Touch ID or vault
                                             password. An agent never runs enable: it asks on a card
                                             (k2 permission request sew.recording-enable --why "...");
                                             the Owner or Admin who allows it there installs it and
@@ -67,8 +67,8 @@ still answers their own consent notice):
           the owner, an admin, or the App's own agent (its "…and manage them end to end"
           switch; "Manage chat and voice" isn't needed). Up (a start level above
           none): the owner or an admin, in person. --required on: the owner only, in
-          person. In person = from a terminal outside K2, with a confirm (Touch ID or the
-          vault password); an agent is refused (person_only). A locked Space takes no
+          person. In person = from a terminal outside K2, directly, with no Touch ID or
+          vault password; an agent is refused (person_only). A locked Space takes no
           change up (space_locked). Refused too: space_unbound (bound to no App) and
           app_mismatch (another App's Space).
   k2 hostchat app-space recording-lock <space-id> on|off [--json]

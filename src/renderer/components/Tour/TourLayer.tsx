@@ -244,6 +244,7 @@ function Layer(): React.JSX.Element | null {
   const primary = useTourRunner((s) => s.primary)
   const action = useTourRunner((s) => s.action)
   const sameTarget = useTourRunner((s) => s.sameTarget)
+  const also = useTourRunner((s) => s.also)
   const holding = useTourRunner((s) => s.holding)
   const reduced = useReducedMotion()
   const active = status === 'running' && step !== null
@@ -285,7 +286,7 @@ function Layer(): React.JSX.Element | null {
     let raf = 0
     let key = ''
     const loop = (): void => {
-      const measured = measureFrame(target, step?.opened)
+      const measured = measureFrame(target, step?.opened ?? also ?? undefined)
       let drawn = measured
       const g = glide.current
       if (g) {
@@ -304,7 +305,7 @@ function Layer(): React.JSX.Element | null {
     }
     loop()
     return () => cancelAnimationFrame(raf)
-  }, [shown, target, step?.opened])
+  }, [shown, target, step?.opened, also])
 
   // Drawn: a step is shown and measured (the ring and dim are in the DOM).
   const ready = shown && frame !== null
@@ -474,6 +475,7 @@ function Layer(): React.JSX.Element | null {
           primary={primary}
           action={action}
           keepTyping={sameTarget}
+          also={also}
           ring={paths.ring}
           ringPieces={paths.pieces}
           target={target}

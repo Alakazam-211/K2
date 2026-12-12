@@ -302,6 +302,7 @@ describe('no answer', () => {
     await tick(5_000)
     expect(count()).toBe('2 of 3')
     expect(words()).toBe('Iris didn’t answer here. Look in the terminal to see what happened, then write to it again.')
+    expect(useTourRunner.getState().also).toBe('[data-tour="session-split-terminal"]')
     expect(calls).not.toContain('finish')
   })
 
@@ -319,8 +320,11 @@ describe('no answer', () => {
     expect(words()).toBe(C.needsYou('Iris', where as 'terminal'))
     expect(button('tour-next')).toBeNull()
     expect(calls).not.toContain('finish')
+    // Sent to the terminal, they can use it: it's in the ring too.
+    expect(useTourRunner.getState().also).toBe(where === 'terminal' ? '[data-tour="session-split-terminal"]' : null)
     act(() => post(false))
     await tick()
+    expect(useTourRunner.getState().also).toBeNull()
     expect(words()).toBe(C.answered('Iris'))
     expect(button('tour-next')!.textContent).toBe('Done')
   })

@@ -83,6 +83,8 @@ export interface TourRunnerState {
   primary: boolean
   /** The button the step offers now. */
   action: TourStepAction | null
+  /** What else the hole takes in now (`TourStep.also`). */
+  also: string | null
   /** The step rings what the step before it ringed: someone typing in there
    *  keeps the focus. */
   sameTarget: boolean
@@ -100,6 +102,7 @@ const IDLE: Omit<TourRunnerState, 'stepKey'> = {
   copy: '',
   primary: false,
   action: null,
+  also: null,
   sameTarget: false,
 }
 
@@ -265,7 +268,8 @@ function noteWords(step: TourStep): void {
   const last = s.index + 1 >= s.steps.length
   const primary = step.primary ? attempt(step.primary) === true : step.advance === 'next' || last
   const action = step.action ? (attempt(step.action) ?? null) : null
-  if (s.copy !== copy || s.primary !== primary || s.action?.label !== action?.label) set({ copy, primary, action })
+  const also = step.also ? (attempt(step.also) ?? null) : null
+  if (s.copy !== copy || s.primary !== primary || s.action?.label !== action?.label || s.also !== also) set({ copy, primary, action, also })
 }
 
 /** Moving between two steps that ring the same element. */

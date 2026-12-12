@@ -595,6 +595,29 @@ describe('Tab when a whole panel is circled', () => {
   })
 })
 
+describe('something else the step needs beside its target', () => {
+  it('joins the hole, with its own keys; the callout keeps clear of both', async () => {
+    const thread = anchor('a', { left: 800, top: 100, width: 300, height: 500 })
+    const terminal = anchor('term', { left: 480, top: 100, width: 320, height: 500 })
+    let also: string | null = null
+    render(<TourLayer />)
+    await begin({ id: 't', steps: [{ id: 'a', target: 'a', copy: 'A. More.', advance: { until: () => false }, also: () => also }, { id: 'b', target: 'b', copy: 'B.', advance: 'next' }] })
+    const hole = (): string => screen.getByTestId('tour-dim').getAttribute('d') ?? ''
+    const alone = hole()
+    also = '[data-tour="term"]'
+    await act(async () => new Promise((r) => setTimeout(r, 250)))
+    expect(hole()).not.toBe(alone)
+    expect(screen.getByTestId('tour-callout').hasAttribute('data-tour-compact')).toBe(false)
+    // Tab in the terminal is the terminal's.
+    terminal.focus()
+    fireEvent.keyDown(terminal, { key: 'Tab' })
+    expect(document.activeElement).toBe(terminal)
+    thread.focus()
+    fireEvent.keyDown(thread, { key: 'Tab' })
+    expect(document.activeElement).toBe(screen.getByTestId('tour-stop'))
+  })
+})
+
 describe('Tell us', () => {
   afterEach(() => act(() => useSendFeedbackStore.getState().close()))
 

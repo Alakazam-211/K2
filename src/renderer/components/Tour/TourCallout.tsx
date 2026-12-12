@@ -141,6 +141,8 @@ export interface TourCalloutProps {
   /** The step rings what the last one did: someone typing in there keeps
    *  the focus, and hears the new words instead. */
   keepTyping?: boolean
+  /** What else the hole takes in (a selector): its keys are its own. */
+  also?: string | null
   /** The ring's outer box, in CSS px. */
   ring: Box
   /** Each piece of the ring (the target's, an opened surface's), when it
@@ -163,7 +165,7 @@ export interface TourCalloutProps {
 }
 
 export function TourCallout(props: TourCalloutProps): React.JSX.Element {
-  const { copy, n, of, primary: showPrimary, action = null, keepTyping = false, ring, ringPieces, target, stepKey, reduced, onNext, onBack, onStop, onTellUs, surfaceUp = false } = props
+  const { copy, n, of, primary: showPrimary, action = null, keepTyping = false, also = null, ring, ringPieces, target, stepKey, reduced, onNext, onBack, onStop, onTellUs, surfaceUp = false } = props
   const compactLine = props.compactLine ?? TOUR_UI_COPY.closeToGoOn
   const ref = useRef<HTMLDivElement>(null)
   const id = useId()
@@ -312,7 +314,7 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
       if (e.key === 'Tab' && !e.altKey && !e.ctrlKey && !e.metaKey) {
         // The step's own surface, a dialog over the tour, or a list open on
         // a field in the panel (a suggestion Tab takes): theirs.
-        if (surfaceUp || (!inBox && ownsTab(active, target))) return
+        if (surfaceUp || (!inBox && ownsTab(active, target)) || (also !== null && active?.closest(also))) return
         if (!inBox && active?.getAttribute('aria-expanded') === 'true' && active.matches('input, textarea, [contenteditable="true"]')) return
         const buttons = [...box.querySelectorAll<HTMLElement>('button:not([disabled])')]
         const stops: HTMLElement[] = [...ringStops(target), ...buttons]
@@ -345,7 +347,7 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [target, n, showPrimary, surfaceUp, onBack, onNext])
+  }, [target, n, showPrimary, surfaceUp, also, onBack, onNext])
 
   const stopButton = (
     <button type="button" data-k2-focus="" className={QUIET_CLASS} data-testid="tour-stop" onClick={onStop}>
@@ -460,11 +462,12 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
           /* One line: count, then the buttons on the right. Narrower than
              CALLOUT_FOOTER_SPLIT (the root's data-tour-footer="stacked"): the
              count alone, then the buttons on one line, right-aligned. The
-             layout follows the attribute in CSS, so a measure at a trial
+             layout follows the attribute in CSS (and at any width the
+             buttons take a line of their own when one doesn't hold it all), so a measure at a trial
              width (sizeAt) sees the footer it would get. */
           <div
             key="footer"
-            className="mt-2.5 flex items-center gap-x-1 gap-y-1.5 group-data-[tour-footer=stacked]/tour:flex-wrap"
+            className="mt-2.5 flex flex-wrap items-center gap-x-1 gap-y-1.5"
             data-testid="tour-footer"
           >
             <span

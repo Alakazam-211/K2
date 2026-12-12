@@ -22,6 +22,10 @@ import { watchedThread } from './thread-watch'
 
 const PROBLEM: Record<HelloProblem, (name: string) => string> = { sign_in: C.signedOut, said: C.failed, silent: C.silent }
 
+/** The agent's terminal, beside its Thread. When the words send the person
+ *  there it's inside the ring too, so they can answer in it. */
+const TERMINAL = '[data-tour="session-split-terminal"]'
+
 type AgentFile = typeof import('./hello-agent')
 
 export function tourHello(): Tour {
@@ -54,6 +58,7 @@ export function tourHello(): Tour {
       target: 'session-split-thread',
       copy: () => (s.problem ? PROBLEM[s.problem](name()) : C.write),
       advance: { until: () => s.at === 'wait' },
+      also: () => (s.problem === 'silent' ? TERMINAL : null),
       action: () => (s.problem === 'sign_in' ? { label: C.signIn, run: () => a?.openAiToolStep(agent) } : null),
       enter: () => {
         onRow = false
@@ -74,6 +79,7 @@ export function tourHello(): Tour {
       },
       advance: 'next',
       primary: () => s.answered || (!s.waiting && helloLate(s, Date.now())),
+      also: () => (s.waiting === 'terminal' ? TERMINAL : null),
       backWhen: () => s.at === 'write',
       enter: () => {
         onRow = false

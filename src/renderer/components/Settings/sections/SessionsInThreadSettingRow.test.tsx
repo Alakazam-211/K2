@@ -51,7 +51,7 @@ afterEach(() => cleanup())
 
 describe('Sessions in the Thread switch', () => {
   it('guard: sits in the Workspace group, experimental, off when the row has no value', () => {
-    render(<WorkspaceGroupSettings scope={scope()} project={{ id: 'p-website', path: '/w/website', focusGroupId: null }} />)
+    render(<WorkspaceGroupSettings scope={scope()} project={{ id: 'p-website', name: 'website', path: '/w/website', focusGroupId: null }} />)
     expect(screen.getByText('Workspace')).toBeTruthy()
     expect(screen.getByTestId('folder-trust')).toBeTruthy()
     const sw = theSwitch()

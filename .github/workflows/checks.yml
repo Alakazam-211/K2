@@ -114,6 +114,13 @@ jobs:
       - name: checks.sh runs every step and lists every red
         run: bash tests/packaging/checks-collect.sh
 
+      # Fat LTO only where it ships: no undocumented cargo --release in CI
+      # or test scripts, plus its fixture self-test. No cargo.
+      - name: Release-profile gate (no undocumented --release in CI/test scripts)
+        run: python3 -B scripts/ci/release-profile-gate.py
+      - name: Release-profile gate self-test
+        run: bash tests/packaging/release-profile-gate.sh
+
       # k2-daemon's grouped integration tests (tests/it_*/main.rs): every
       # module file is declared, so none drops out of the build silently.
       - name: k2-daemon test groups (no cargo)

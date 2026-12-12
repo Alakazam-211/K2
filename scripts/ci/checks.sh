@@ -182,6 +182,8 @@ part_web() {
     step "Update signing on the signing host (stubbed)";     bash tests/packaging/updater-signing.sh
     step "CI gate scripts (stubbed)";              bash tests/packaging/ci-gate.sh
     step "checks.sh runs every step and lists every red"; bash tests/packaging/checks-collect.sh
+    step "release-profile gate (no undocumented --release in CI/test scripts)"; python3 -B scripts/ci/release-profile-gate.py
+    step "release-profile gate self-test";         bash tests/packaging/release-profile-gate.sh
     step "k2-daemon test groups (no cargo)";       bash scripts/check-daemon-test-targets.sh
     step "Test-group check on broken layouts";     bash tests/packaging/daemon-test-targets.sh
     step "k2-node Mac wall test list (no cargo)";  bash scripts/ci/k2-node-mac-tests.sh check

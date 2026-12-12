@@ -51,6 +51,8 @@ import {
   useLlmAccountsStore,
   watchLlmAccounts,
 } from '@/stores/llm-accounts'
+import { useFirstRunStore } from '@/stores/first-run'
+import { useSettingsStore } from '@/stores/settings'
 import { KesselOffer } from '@/components/KesselSheet/KesselOffer'
 import { PRODUCT_NAME } from '@/lib/brand'
 
@@ -117,6 +119,9 @@ export const CHOOSE_TOOL_COPY = {
   intro: 'Your agents think with it. Choose the one you use.',
   legend: 'AI tool',
   problem: 'Choose the tool you use.',
+  /** Setup's way on without a tool: the row's Skip. */
+  later: 'Do this later',
+  laterFailed: { what: `${PRODUCT_NAME} couldn’t put this step off.`, next: 'Try again, or press Cancel to go back to setup.' },
 } as const
 
 /** The list of providers couldn't be read. */
@@ -164,6 +169,11 @@ export function LlmLoginSheet({
       .load(scope)
       .finally(() => setListRetrying(false))
   }
+  // Setup's own way on: only from its row, and only while the step is still
+  // to do (a done step has nothing to put off).
+  const stepToDo = useFirstRunStore((s) => s.entries[scope.id]?.doc?.rows.some((r) => r.id === 'llm_sign_in' && r.state === 'todo') === true)
+  const offersLater = start.kind === 'choose' && start.from === 'setup' && stepToDo
+  const [putOff, setPutOff] = useState<null | 'busy' | { failed: string }>(null)
   // Only Admin and above may make it the server default (the daemon says
   // so in the list doc); a Member never sees the offer.
   const canChangeDefault = doc?.canChangeDefault !== false
@@ -369,6 +379,32 @@ export function LlmLoginSheet({
     setActionError(null)
     setMethod('key')
   }
+
+  /** "Do this later": this person's Skip of setup's sign-in row, then back
+   *  to the setup list, on its next step. */
+  const doLater = async (): Promise<void> => {
+    setPutOff('busy')
+    await useFirstRunStore.getState().skip('llm_sign_in', scope)
+    const failed = useFirstRunStore.getState().entries[scope.id]?.error
+    if (failed) {
+      setPutOff({ failed })
+      return
+    }
+    onClose()
+    useSettingsStore.getState().closeSettings()
+    requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>('[data-setup-checklist] [aria-current="step"]')?.focus({ preventScroll: true })
+    })
+  }
+  const laterButton = offersLater ? (
+    <Button variant="ghost" size="md" className="mr-auto" onClick={() => void doLater()} disabled={busy || putOff === 'busy'} data-testid="llm-do-later">
+      {CHOOSE_TOOL_COPY.later}
+    </Button>
+  ) : null
+  const laterFailed =
+    putOff && putOff !== 'busy' ? (
+      <FailedNote what={CHOOSE_TOOL_COPY.laterFailed.what} next={CHOOSE_TOOL_COPY.laterFailed.next} detail={putOff.failed} />
+    ) : null
 
   const name = (login?.label || label.trim() || (start.kind === 'relogin' ? start.label : '')).trim()
 
@@ -662,6 +698,7 @@ export function LlmLoginSheet({
         testId="llm-login-sheet"
         footer={
           <>
+            {laterButton}
             <Button variant="ghost" size="md" onClick={onClose}>
               {noSignInHere ? 'Close' : 'Cancel'}
             </Button>
@@ -685,6 +722,7 @@ export function LlmLoginSheet({
             <span className={DIALOG_MUTED}>Loading…</span>
           </div>
         )}
+        {laterFailed}
       </AccessSheet>
     )
   }
@@ -698,6 +736,7 @@ export function LlmLoginSheet({
       testId="llm-login-sheet"
       footer={
         <>
+          {laterButton}
           <Button variant="ghost" size="md" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
@@ -864,6 +903,7 @@ export function LlmLoginSheet({
             <FailedNote what="The sign-in didn’t start." next="Nothing was saved. Try again in a moment." detail={error} />
           )
         ) : null}
+        {laterFailed}
       </form>
     </AccessSheet>
   )

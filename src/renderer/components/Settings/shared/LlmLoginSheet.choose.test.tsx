@@ -12,6 +12,13 @@ const h = vi.hoisted(() => ({
   changed: null as null | (() => void),
 }))
 
+const closeSettings = vi.hoisted(() => vi.fn())
+vi.mock('@/stores/settings', () => {
+  const state = { closeSettings, defaultAgent: 'claude' }
+  const useSettingsStore = (sel: (s: typeof state) => unknown) => sel(state)
+  useSettingsStore.getState = () => state
+  return { useSettingsStore }
+})
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: async () => {} }))
 vi.mock('@/lib/daemon-cli', async () => {
   const { primaryOnly } = await import('@/test-utils/scope')
@@ -41,7 +48,7 @@ import { act } from 'react'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { CHOOSE_TOOL_COPY, LlmLoginSheet, PROVIDERS_FAILED } from './LlmLoginSheet'
 import { primaryScope } from '@/kessel/server-scope'
-import { resetFirstRunForTests } from '@/stores/first-run'
+import { resetFirstRunForTests, useFirstRunStore } from '@/stores/first-run'
 import { resetLlmAccountsForTests } from '@/stores/llm-accounts'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -50,6 +57,18 @@ function tool(name: string, display: string, over: Record<string, unknown> = {})
   return { tool: name, display, supported: true, subscription: name !== 'gemini', apiKeys: true, accounts: [], ...over }
 }
 const LIST = { canChangeDefault: true, tools: [tool('claude', 'Claude'), tool('codex', 'Codex'), tool('grok', 'Grok'), tool('gemini', 'Gemini')] }
+
+let signInRow = 'todo'
+const status = (): Record<string, unknown> => ({
+  enabled: true,
+  hidden: false,
+  finished: false,
+  offer: null,
+  rows: [
+    { id: 'llm_sign_in', state: signInRow, opens: 'llm_sign_in' },
+    { id: 'agent_reports', state: 'todo', opens: 'agent_reports' },
+  ],
+})
 
 let list: () => Promise<unknown>
 const onClose = vi.fn()
@@ -61,9 +80,11 @@ beforeEach(() => {
   h.daemonCliPost.mockReset()
   h.daemonCliGet.mockReset()
   list = async () => LIST
+  signInRow = 'todo'
+  closeSettings.mockClear()
   h.daemonCliGet.mockImplementation(async (route: string) => {
     if (route === 'llm/accounts/list') return list()
-    if (route === 'first-run/status') return { enabled: true, hidden: false, finished: false, offer: null, rows: [] }
+    if (route === 'first-run/status') return status()
     throw new Error(`unexpected GET ${route}`)
   })
 })
@@ -165,5 +186,78 @@ describe('the choice of tools', () => {
     give()
     await settled()
     expect((screen.getByTestId('llm-provider-codex').querySelector('input') as HTMLInputElement).checked).toBe(true)
+  })
+})
+
+describe('Do this later', () => {
+  async function openFromSetup(): Promise<void> {
+    await useFirstRunStore.getState().load()
+    await open('setup')
+  }
+
+  it('skips setup’s step for this person, closes, and goes back to the list', async () => {
+    h.daemonCliPost.mockImplementation(async (route: string, body: { row?: string }) => {
+      if (route !== 'first-run/skip') throw new Error(`unexpected POST ${route}`)
+      signInRow = 'skipped'
+      expect(body).toEqual({ row: 'llm_sign_in' })
+      return status()
+    })
+    await openFromSetup()
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('llm-do-later'))
+    })
+    await settled()
+    expect(h.daemonCliPost).toHaveBeenCalledTimes(1)
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(closeSettings).toHaveBeenCalledTimes(1)
+    expect(useFirstRunStore.getState().entries[primaryScope().id]?.doc?.rows[0].state).toBe('skipped')
+  })
+
+  it('a refusal stays on the sheet and says so; nothing is closed', async () => {
+    h.daemonCliPost.mockRejectedValue(new Error('the setup list is busy'))
+    await openFromSetup()
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('llm-do-later'))
+    })
+    await settled()
+    expect(screen.getByText(CHOOSE_TOOL_COPY.laterFailed.what)).toBeTruthy()
+    expect(onClose).not.toHaveBeenCalled()
+    expect(closeSettings).not.toHaveBeenCalled()
+    expect((screen.getByTestId('llm-do-later') as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('Cancel and the × only close: nothing is skipped', async () => {
+    await openFromSetup()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    fireEvent.click(screen.getByTestId('dialog-close'))
+    expect(onClose).toHaveBeenCalledTimes(2)
+    expect(h.daemonCliPost).not.toHaveBeenCalled()
+    expect(closeSettings).not.toHaveBeenCalled()
+  })
+
+  it('is there while the list is slow or failing too', async () => {
+    list = async () => {
+      throw new Error('down')
+    }
+    await openFromSetup()
+    expect(screen.getByText(PROVIDERS_FAILED.what)).toBeTruthy()
+    expect(screen.getByTestId('llm-do-later')).toBeTruthy()
+  })
+
+  it('isn’t offered from Kessel, on a step already done, or on the token page', async () => {
+    await useFirstRunStore.getState().load()
+    await open('kessel')
+    expect(screen.queryByTestId('llm-do-later')).toBeNull()
+    cleanup()
+    signInRow = 'done'
+    await openFromSetup()
+    expect(screen.queryByTestId('llm-do-later')).toBeNull()
+    cleanup()
+    signInRow = 'todo'
+    await useFirstRunStore.getState().load()
+    render(<LlmLoginSheet scope={primaryScope()} start={{ kind: 'new' }} onClose={onClose} />)
+    await settled()
+    expect(screen.queryByTestId('llm-do-later')).toBeNull()
+    expect(screen.getByRole('dialog', { name: 'Add a token' })).toBeTruthy()
   })
 })

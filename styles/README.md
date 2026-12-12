@@ -60,6 +60,27 @@ circle stays a circle at any base.
   fine: `calc(var(--radius-base) * 0.625)`. `corner.radius-box` and
   `corner.radius-field-multiline` are the old names, kept for one release.
 
+### Choices
+
+A manifest's optional `choices` list adds rows to Settings → Themes where the user picks
+one of a few named options, the way `dials` add sliders. Glass's **Corner shape**
+(Round | Squircle) is one. Each choice has:
+
+- `id` (kebab-case) and `label` (the row's name);
+- `options`: two or more `{ id, label, tokens? }`, shown in that order. `tokens` maps CSS
+  custom properties to the values the option writes inline on `<html>` when chosen;
+- `default`: the id of the option in use when nothing is saved. The default stamps nothing,
+  so the token file shows through and an edit to `tokens.json` shows at once;
+- `requires` (optional): a CSS `@supports` condition, such as
+  `corner-shape: superellipse(2)`. The row shows only where `CSS.supports(requires)` is
+  true, so nobody picks something their engine can't draw.
+
+The pick is saved per user in `localStorage` (`k2.choice.<styleId>.<choiceId>`). Only a
+saved option other than the default is stamped; an unknown value, or storage that can't be
+read, leaves the default. Switching styles clears every token any choice declares, and
+Reset to defaults clears the saved picks. The build fails when ids repeat, when `default`
+names no option, or when an option writes a token one of the style's dials writes.
+
 ## Lint ratchet
 
 `bun run styles:lint` counts colors and shapes (raw `shadow-*`, `backdrop-blur*`, inline

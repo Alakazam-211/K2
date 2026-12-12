@@ -105,6 +105,7 @@ describe('resolveTextGammaPreset', () => {
     capabilities: { gaps: false, backdrop: false, schemes: ['dark', 'light'] },
     gapPresets: [],
     dials: [],
+    choices: [],
     palettes: [darkPal, lightPal],
   }
 
@@ -148,6 +149,7 @@ describe('per-style storage keys', () => {
       capabilities: { gaps: false, backdrop: false, schemes: ['dark' as const] },
       gapPresets: [],
       dials: [],
+      choices: [],
       palettes: [],
     }
     const darkPal = {

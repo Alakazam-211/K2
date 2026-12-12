@@ -19,5 +19,26 @@
   "dials": [
     { "id": "frost", "label": "Frost", "token": "--material-blur", "min": 0, "max": 40, "step": 1, "unit": "px", "default": 28 },
     { "id": "corners", "label": "Corners", "token": "--radius-base", "min": 0, "max": 28, "step": 1, "unit": "px", "default": 16 }
+  ],
+  "choices": [
+    {
+      "id": "corner-shape",
+      "label": "Corner shape",
+      "default": "squircle",
+      "requires": "corner-shape: superellipse(2)",
+      "options": [
+        {
+          "id": "round",
+          "label": "Round",
+          "tokens": {
+            "--corner-shape-box": "round",
+            "--corner-shape-control": "round",
+            "--corner-shape-avatar": "round",
+            "--corner-comp-squircle": "1"
+          }
+        },
+        { "id": "squircle", "label": "Squircle" }
+      ]
+    }
   ]
 }

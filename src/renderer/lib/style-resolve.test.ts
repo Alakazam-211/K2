@@ -45,6 +45,7 @@ const fake: StyleMeta = {
   capabilities: { gaps: true, backdrop: false, schemes: ['dark', 'light'] },
   gapPresets: ['regular', 'spacious'],
   dials: [],
+  choices: [],
   palettes: [
     { id: 'ink', name: 'Ink', schemes: ['dark'], swatch: swatchStub, terminal: terminalStub },
     { id: 'chalk', name: 'Chalk', schemes: ['light'], swatch: swatchStub, terminal: terminalStub },

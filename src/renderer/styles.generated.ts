@@ -38,6 +38,29 @@ export interface StyleDialMeta {
   default?: number
 }
 
+/** One option of a style choice. `tokens` are the CSS custom properties
+ *  it writes inline on <html> when chosen (none for the default). */
+export interface StyleChoiceOptionMeta {
+  id: string
+  label: string
+  tokens?: Readonly<Record<string, string>>
+}
+
+/** A set of named options the style's manifest advertises (Settings →
+ *  Themes), e.g. Glass's Corner shape. The pick is per-user (localStorage
+ *  `k2.choice.<styleId>.<choiceId>`); only a saved option other than the
+ *  default is stamped, so with none the token file shows through. */
+export interface StyleChoiceMeta {
+  id: string
+  label: string
+  /** The option in use when nothing is saved. It stamps nothing. */
+  default: string
+  /** A CSS @supports condition: the choice is offered only where
+   *  CSS.supports(requires) is true. */
+  requires?: string
+  options: readonly StyleChoiceOptionMeta[]
+}
+
 export interface StyleMeta {
   id: string
   name: string
@@ -48,6 +71,7 @@ export interface StyleMeta {
   capabilities: { gaps: boolean; backdrop: boolean; schemes: readonly StyleScheme[] }
   gapPresets: readonly string[]
   dials: readonly StyleDialMeta[]
+  choices: readonly StyleChoiceMeta[]
   palettes: readonly StylePaletteMeta[]
   /** Optional WebGL text-weight gamma override. When absent, derived
    *  from the resolved palette's terminal background luminance
@@ -80,6 +104,7 @@ export const STYLES: readonly StyleMeta[] = [
     },
     "gapPresets": [],
     "dials": [],
+    "choices": [],
     "palettes": [
       {
         "id": "graphite",
@@ -213,6 +238,30 @@ export const STYLES: readonly StyleMeta[] = [
         "step": 1,
         "unit": "px",
         "default": 16
+      }
+    ],
+    "choices": [
+      {
+        "id": "corner-shape",
+        "label": "Corner shape",
+        "default": "squircle",
+        "requires": "corner-shape: superellipse(2)",
+        "options": [
+          {
+            "id": "round",
+            "label": "Round",
+            "tokens": {
+              "--corner-shape-box": "round",
+              "--corner-shape-control": "round",
+              "--corner-shape-avatar": "round",
+              "--corner-comp-squircle": "1"
+            }
+          },
+          {
+            "id": "squircle",
+            "label": "Squircle"
+          }
+        ]
       }
     ],
     "palettes": [
@@ -384,6 +433,7 @@ export const STYLES: readonly StyleMeta[] = [
         "default": 18
       }
     ],
+    "choices": [],
     "palettes": [
       {
         "id": "obsidian",
@@ -546,6 +596,7 @@ export const STYLES: readonly StyleMeta[] = [
       "spacious"
     ],
     "dials": [],
+    "choices": [],
     "palettes": [
       {
         "id": "charcoal",

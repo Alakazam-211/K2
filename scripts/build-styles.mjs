@@ -18,6 +18,7 @@ import { readdirSync, readFileSync, writeFileSync, statSync, watch } from 'node:
 import { join, dirname, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
+import { choiceErrors } from './style-choices.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const STYLES_DIR = join(ROOT, 'styles')
@@ -236,6 +237,10 @@ function loadStyle(id) {
     fail(`${manifestFile}: "hidden" must be a boolean`)
   if (manifest.hidden === true && id === DEFAULT_STYLE) fail(`${manifestFile}: the default style cannot be hidden`)
   const dials = buildDials(manifestFile, manifest)
+  // Choices (Settings → Themes, e.g. Glass's Corner shape): see style-choices.mjs.
+  const choiceProblems = choiceErrors(manifestFile, manifest)
+  if (choiceProblems.length > 0) fail(choiceProblems[0])
+  const choices = manifest.choices ?? []
 
   const tokensFile = relative(ROOT, join(dir, 'tokens.json'))
   const tokensJson = readJson(join(dir, 'tokens.json'))
@@ -297,7 +302,7 @@ function loadStyle(id) {
       fail(`${manifestFile}: defaultPalettes.${scheme} set but capabilities.schemes lacks "${scheme}"`)
   }
 
-  return { manifest, dials, tokenDecls, gapPresets, palettes, overridesCss }
+  return { manifest, dials, choices, tokenDecls, gapPresets, palettes, overridesCss }
 }
 
 // ── Build ────────────────────────────────────────────────────────────
@@ -391,6 +396,7 @@ const registry = styles.map((s) => {
     capabilities: s.manifest.capabilities,
     gapPresets: Object.keys(s.gapPresets),
     dials: s.dials,
+    choices: s.choices,
     palettes: s.palettes.map(paletteMeta),
   }
   // Optional WebGL text-weight override from style.json. Omitted when
@@ -443,6 +449,29 @@ export interface StyleDialMeta {
   default?: number
 }
 
+/** One option of a style choice. \`tokens\` are the CSS custom properties
+ *  it writes inline on <html> when chosen (none for the default). */
+export interface StyleChoiceOptionMeta {
+  id: string
+  label: string
+  tokens?: Readonly<Record<string, string>>
+}
+
+/** A set of named options the style's manifest advertises (Settings →
+ *  Themes), e.g. Glass's Corner shape. The pick is per-user (localStorage
+ *  \`k2.choice.<styleId>.<choiceId>\`); only a saved option other than the
+ *  default is stamped, so with none the token file shows through. */
+export interface StyleChoiceMeta {
+  id: string
+  label: string
+  /** The option in use when nothing is saved. It stamps nothing. */
+  default: string
+  /** A CSS @supports condition: the choice is offered only where
+   *  CSS.supports(requires) is true. */
+  requires?: string
+  options: readonly StyleChoiceOptionMeta[]
+}
+
 export interface StyleMeta {
   id: string
   name: string
@@ -453,6 +482,7 @@ export interface StyleMeta {
   capabilities: { gaps: boolean; backdrop: boolean; schemes: readonly StyleScheme[] }
   gapPresets: readonly string[]
   dials: readonly StyleDialMeta[]
+  choices: readonly StyleChoiceMeta[]
   palettes: readonly StylePaletteMeta[]
   /** Optional WebGL text-weight gamma override. When absent, derived
    *  from the resolved palette's terminal background luminance

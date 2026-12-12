@@ -65,6 +65,40 @@
               "default": { "type": "number", "description": "Value used when the user hasn't adjusted the dial. Must lie within [min, max]." }
             }
           }
+        },
+        "choices": {
+          "type": "array",
+          "description": "Optional sets of named options surfaced in your settings (the avatar → Settings…) → Themes, picked like a dial is set (e.g. Glass's Corner shape: Round or Squircle). The pick is saved per user (localStorage k2.choice.<styleId>.<choiceId>); a saved option other than the default stamps its tokens inline on <html>. The build also fails when ids repeat, when default names no option, or when a token is one a dial writes.",
+          "items": {
+            "type": "object",
+            "required": ["id", "label", "default", "options"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+              "label": { "type": "string", "description": "The row's name in Settings." },
+              "default": { "type": "string", "description": "The id of the option in use when nothing is saved. It stamps nothing, so the token file shows through." },
+              "requires": { "type": "string", "description": "A CSS @supports condition, e.g. \"corner-shape: superellipse(2)\". The choice is offered only where CSS.supports(requires) is true." },
+              "options": {
+                "type": "array",
+                "minItems": 2,
+                "items": {
+                  "type": "object",
+                  "required": ["id", "label"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+                    "label": { "type": "string" },
+                    "tokens": {
+                      "type": "object",
+                      "description": "CSS custom properties this option writes inline on <html> when chosen, and their values.",
+                      "propertyNames": { "pattern": "^--" },
+                      "additionalProperties": { "type": "string" }
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },

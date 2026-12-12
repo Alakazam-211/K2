@@ -63,7 +63,7 @@ export const THREAD_READ_WORDS: Record<ThreadReason, string> = {
   files: 'The server didn’t send it.',
   not_accepted: 'The server didn’t send it.',
   offline: 'The server can’t be reached right now.',
-  starting: 'Its chat is still starting.',
+  starting: 'Its AI tool hasn’t finished starting. Look in the terminal: it may be asking you something.',
 }
 
 /** Why a person's message wasn't posted. The message stays in the
@@ -77,7 +77,7 @@ export const THREAD_POST_WORDS: Record<ThreadReason, string> = {
   files: 'Not sent: a file with it wasn’t accepted. Remove the file, then send again.',
   not_accepted: 'Not sent: the server didn’t accept it.',
   offline: 'Not sent yet: the server can’t be reached.',
-  starting: 'Not sent yet: the chat is still starting.',
+  starting: 'Not sent yet: its AI tool is still starting.',
 }
 
 /** The message box's hint while the Thread can't be read (a draft stays). */

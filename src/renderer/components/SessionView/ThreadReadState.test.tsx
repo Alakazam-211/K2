@@ -28,6 +28,7 @@ const threadHook = vi.hoisted(() => ({
   readFailed: null as string | null,
   retry: (() => {}) as () => void,
   lead: null as { helloPending: boolean } | null,
+  starting: false,
   post: vi.fn(async () => {}),
   posting: false,
   answer: async () => {},
@@ -209,5 +210,27 @@ describe('the lead agent’s empty conversation', () => {
     expect(threadLeadOf({ lead: true })).toEqual({ helloPending: false })
     expect(threadLeadOf({ helloPending: true })).toBeNull()
     expect(threadLeadOf({ items: [] })).toBeNull()
+  })
+})
+
+describe('while the agent’s chat starts', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    Object.assign(threadHook, { items: [], outbox: [], loaded: false, error: null, readFailed: null, lead: { helloPending: true }, starting: true })
+  })
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+    Object.assign(threadHook, { starting: false, lead: null })
+  })
+
+  it('it shows the loading state with the lead’s intro under it, no failure, and the box off', () => {
+    renderInRoom(room, <ThreadOverlayColumn addr="kessel" conversationId="c" active agentName="Kessel" composeBar={<BoxProbe />} />)
+    act(() => vi.advanceTimersByTime(THREAD_LOADING_DELAY_MS + 10))
+    const loading = screen.getByTestId('thread-loading')
+    expect(loading.textContent).toContain(THREAD_LOADING)
+    expect(loading.querySelector('[data-testid="lead-empty-intro"]')).not.toBeNull()
+    expect(screen.queryByTestId('thread-read-failed')).toBeNull()
+    expect(screen.getByTestId('box-probe').dataset.unreadable).toBe('yes')
   })
 })

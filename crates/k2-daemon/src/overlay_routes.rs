@@ -639,7 +639,7 @@ fn resolve_addr(addr: &str) -> Result<ResolvedOverlay, CliResponse> {
         k2_core::workspace_session_handles::split_workspace_handle(addr).is_none();
     match workspace_msg::resolve_msg_target(addr) {
         Some(MsgTarget::WorkspaceCanonical { path }) => {
-            let (project_id, pinned, custom_harness) = {
+            let (project_id, pinned, custom_harness, starting) = {
                 let db = k2_core::db::shared();
                 let conn = db.lock();
                 let Some(project_id) = resolve_project_id(&conn, &path) else {
@@ -647,6 +647,11 @@ fn resolve_addr(addr: &str) -> Result<ResolvedOverlay, CliResponse> {
                 };
                 let row = WorkspaceSession::get(&conn, &project_id)
                     .map_err(|e| error_json("500 Internal Server Error", "db", e))?;
+                // Its Primary chat runs (a live terminal is stamped on the
+                // row; the PTY's exit clears it) but its AI tool hasn't
+                // named its conversation yet (Codex, Gemini, Cursor, Pi and
+                // Hermes name their own, seconds after the start).
+                let starting = row.as_ref().is_some_and(|r| r.active_terminal_id.as_deref().is_some_and(|t| !t.trim().is_empty()));
                 let custom_harness = row.as_ref().is_some_and(|r| {
                     k2_core::workspace::provider_resume::provider_resume_for_provider(&r.harness)
                         .is_none()
@@ -655,7 +660,7 @@ fn resolve_addr(addr: &str) -> Result<ResolvedOverlay, CliResponse> {
                     .and_then(|s| s.session_id)
                     .map(|s| s.trim().to_string())
                     .filter(|s| !s.is_empty());
-                (project_id, pinned, custom_harness)
+                (project_id, pinned, custom_harness, starting)
             };
             // GL44: a custom-preset agent (no model CLI, e.g. a keeper
             // program) has no provider conversation to pin; K2 owns its
@@ -689,6 +694,14 @@ fn resolve_addr(addr: &str) -> Result<ResolvedOverlay, CliResponse> {
                 }
             };
             let Some(conversation_id) = pinned else {
+                // thread-reasons-v1: a chat that is starting says so (the app
+                // waits); the status and code stay as they were.
+                if starting {
+                    return Err(thread_reason::starting(
+                        format!("no Primary conversation for '{addr}' yet: its chat is starting"),
+                        &project_id,
+                    ));
+                }
                 return Err(not_found(format!(
                     "no Primary conversation for '{addr}'"
                 )));

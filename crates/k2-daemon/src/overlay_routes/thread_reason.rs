@@ -22,9 +22,26 @@ pub(crate) const SERVER_PROBLEM: &str = "server_problem";
 pub(crate) const FILES: &str = "files";
 /// The message itself was refused as sent.
 pub(crate) const NOT_ACCEPTED: &str = "not_accepted";
+/// The workspace's Primary chat is starting and its AI tool hasn't named
+/// its conversation yet: the app waits and reads again. Answered as the
+/// not-found it was before (404, `not_found`), so an older app is unchanged.
+pub(crate) const STARTING: &str = "starting";
 
 /// Every key, in the order the app words them.
-pub(crate) const REASONS: &[&str] = &[NOT_FOUND, NOT_ALLOWED, READ_ONLY, BUSY, SERVER_PROBLEM, FILES, NOT_ACCEPTED];
+pub(crate) const REASONS: &[&str] = &[NOT_FOUND, NOT_ALLOWED, READ_ONLY, BUSY, SERVER_PROBLEM, FILES, NOT_ACCEPTED, STARTING];
+
+/// The 404 of a workspace whose Primary chat is starting ([`STARTING`]).
+/// The lead agent's says so too (`lead`, `helloPending`): the app shows his
+/// intro while it waits.
+pub(crate) fn starting(hint: String, project_id: &str) -> CliResponse {
+    let mut error = serde_json::json!({ "code": "not_found", "hint": hint, "reason": STARTING });
+    super::add_lead_fields(&mut error, project_id);
+    CliResponse {
+        status: "404 Not Found",
+        content_type: "application/json",
+        body: serde_json::json!({ "ok": false, "error": error }).to_string(),
+    }
+}
 
 /// The key for a refusal's HTTP `status` line and its `code`.
 pub(crate) fn reason_for(status: &str, code: &str) -> &'static str {

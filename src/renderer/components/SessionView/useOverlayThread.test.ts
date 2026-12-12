@@ -450,3 +450,84 @@ describe('useOverlayThread secret answers', () => {
     expect(JSON.stringify(result.current.items)).not.toContain(VALUE)
   })
 })
+
+// thread-reasons-v1: the agent's chat is starting (its AI tool hasn't named
+// the conversation yet): the Thread keeps loading and reads again every few
+// seconds, for up to a minute and a half; then the failure with Try again.
+describe('useOverlayThread while the agent’s chat starts', () => {
+  const startingRefusal = async () => {
+    const { DaemonHttpError } = await import('@/lib/daemon-http-error')
+    return new DaemonHttpError('no Primary conversation for kessel yet', 404, 'not_found', {
+      code: 'not_found',
+      hint: 'no Primary conversation for kessel yet: its chat is starting',
+      reason: 'starting',
+      lead: true,
+      helloPending: true,
+    })
+  }
+  beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }))
+  afterEach(() => {
+    vi.useRealTimers()
+    daemonCliGet.mockReset()
+  })
+
+  it('keeps loading, reads again, and shows the Thread once its chat has an id', async () => {
+    const { THREAD_STARTING_RETRY_MS } = await import('./threadReason')
+    const refusal = await startingRefusal()
+    daemonCliGet
+      .mockRejectedValueOnce(refusal)
+      .mockRejectedValueOnce(refusal)
+      .mockResolvedValueOnce({ conversation_id: '', has_more: false, items: pageItems(1, 2, 'thread') })
+    const { result } = renderHook(() => useOverlayThread({ scope: primaryScope(), addr: 'kessel', conversationId: null, enabled: true }))
+    await waitFor(() => expect(result.current.starting).toBe(true))
+    expect(result.current.readFailed).toBeNull()
+    expect(result.current.loaded).toBe(false)
+    expect(result.current.lead).toEqual({ helloPending: true })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(THREAD_STARTING_RETRY_MS)
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(THREAD_STARTING_RETRY_MS)
+    })
+    await waitFor(() => expect(result.current.items).toHaveLength(2))
+    expect(result.current.starting).toBe(false)
+    expect(result.current.readFailed).toBeNull()
+    expect(daemonCliGet.mock.calls.filter((c) => c[0] === 'thread')).toHaveLength(3)
+  })
+
+  it('after the wait it fails with starting, and Try again starts the wait over', async () => {
+    const { THREAD_STARTING_RETRY_MS, THREAD_STARTING_WAIT_MS } = await import('./threadReason')
+    const refusal = await startingRefusal()
+    daemonCliGet.mockRejectedValue(refusal)
+    const { result } = renderHook(() => useOverlayThread({ scope: primaryScope(), addr: 'kessel', conversationId: null, enabled: true }))
+    await waitFor(() => expect(result.current.starting).toBe(true))
+    for (let t = 0; t <= THREAD_STARTING_WAIT_MS; t += THREAD_STARTING_RETRY_MS) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(THREAD_STARTING_RETRY_MS)
+      })
+    }
+    await waitFor(() => expect(result.current.readFailed).toBe('starting'))
+    expect(result.current.starting).toBe(false)
+    expect(result.current.loaded).toBe(true)
+    const reads = daemonCliGet.mock.calls.length
+    expect(reads).toBeGreaterThanOrEqual(THREAD_STARTING_WAIT_MS / THREAD_STARTING_RETRY_MS)
+    // No more reads by themselves once it has failed.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(THREAD_STARTING_RETRY_MS * 3)
+    })
+    expect(daemonCliGet.mock.calls.length).toBe(reads)
+    act(() => result.current.retry())
+    await waitFor(() => expect(result.current.starting).toBe(true))
+    expect(result.current.readFailed).toBeNull()
+  })
+
+  it('a Thread that is missing (not_found, no starting) fails at once', async () => {
+    const { DaemonHttpError } = await import('@/lib/daemon-http-error')
+    daemonCliGet.mockRejectedValue(
+      new DaemonHttpError('no Primary conversation', 404, 'not_found', { code: 'not_found', hint: 'no Primary conversation', reason: 'not_found' }),
+    )
+    const { result } = renderHook(() => useOverlayThread({ scope: primaryScope(), addr: 'gone', conversationId: null, enabled: true }))
+    await waitFor(() => expect(result.current.readFailed).toBe('not_found'))
+    expect(result.current.starting).toBe(false)
+  })
+})

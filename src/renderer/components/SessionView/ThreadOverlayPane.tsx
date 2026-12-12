@@ -370,7 +370,7 @@ export const ThreadOverlayPane = memo(function ThreadOverlayPane({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const viewer = useMemo(() => viewerNow, [viewerKey])
   const isTabVisible = useIsTabVisible()
-  const { items, outbox, error, readFailed, retry, lead, answer, voidCard, hasMore, loadOlder, loadAll, loadBack, loadingOlder, loaded, turn, currentAddr, pastAddresses } = useOverlayThread({
+  const { items, outbox, error, readFailed, retry, lead, starting, answer, voidCard, hasMore, loadOlder, loadAll, loadBack, loadingOlder, loaded, turn, currentAddr, pastAddresses } = useOverlayThread({
     // Home M4: the room's server (B's thread in B's room).
     scope: roomScope,
     addr,
@@ -398,9 +398,11 @@ export const ThreadOverlayPane = memo(function ThreadOverlayPane({
   }, [onFill, fill])
   // thread-reasons-v1: the column's message box is off while this is set.
   const failedReason = readFailed ?? null
+  // While the agent's chat starts the box is off too (it still loads).
+  const boxOff: ThreadReason | null = failedReason ?? (starting ? 'starting' : null)
   useLayoutEffect(() => {
-    onReadFailed?.(failedReason)
-  }, [onReadFailed, failedReason])
+    onReadFailed?.(boxOff)
+  }, [onReadFailed, boxOff])
   const leadNow = lead ?? null
   const leadKey = leadNow ? (leadNow.helloPending ? 'pending' : 'lead') : ''
   useLayoutEffect(() => {
@@ -849,8 +851,13 @@ export const ThreadOverlayPane = memo(function ThreadOverlayPane({
             className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 px-6 text-center"
             style={{ color: 'var(--zen-text-muted)' }}
           >
-            <Spinner />
-            <span>{THREAD_LOADING}</span>
+            <div className="flex flex-col items-center">
+              <div className="flex items-center gap-2">
+                <Spinner />
+                <span>{THREAD_LOADING}</span>
+              </div>
+              {leadNow ? <LeadEmptyIntro lead={leadNow} /> : null}
+            </div>
           </div>
         )}
         {failedReason !== null && visible.length === 0 && <ThreadReadFailed reason={failedReason} onRetry={retry} over />}

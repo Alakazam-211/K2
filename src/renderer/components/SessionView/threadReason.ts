@@ -21,6 +21,7 @@ export const THREAD_REASONS = [
   'files',
   'not_accepted',
   'offline',
+  'starting',
 ] as const
 export type ThreadReason = (typeof THREAD_REASONS)[number]
 
@@ -62,6 +63,7 @@ export const THREAD_READ_WORDS: Record<ThreadReason, string> = {
   files: 'The server didn’t send it.',
   not_accepted: 'The server didn’t send it.',
   offline: 'The server can’t be reached right now.',
+  starting: 'Its chat is still starting.',
 }
 
 /** Why a person's message wasn't posted. The message stays in the
@@ -75,6 +77,7 @@ export const THREAD_POST_WORDS: Record<ThreadReason, string> = {
   files: 'Not sent: a file with it wasn’t accepted. Remove the file, then send again.',
   not_accepted: 'Not sent: the server didn’t accept it.',
   offline: 'Not sent yet: the server can’t be reached.',
+  starting: 'Not sent yet: the chat is still starting.',
 }
 
 /** The message box's hint while the Thread can't be read (a draft stays). */
@@ -89,6 +92,13 @@ export const THREAD_LOADING = 'Loading the conversation…'
 /** How long a read may take before its loading state shows: a fast read
  *  never flashes it. */
 export const THREAD_LOADING_DELAY_MS = 400
+
+/** `starting` (the agent's chat runs, its AI tool hasn't named the
+ *  conversation yet): the Thread keeps loading and reads again every
+ *  THREAD_STARTING_RETRY_MS, for up to THREAD_STARTING_WAIT_MS; then the
+ *  failure with Try again. */
+export const THREAD_STARTING_RETRY_MS = 3_000
+export const THREAD_STARTING_WAIT_MS = 90_000
 
 // ── The lead agent's empty Thread, before its first message ─────────────
 

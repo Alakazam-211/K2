@@ -77,3 +77,41 @@ fn with_reason_only_adds_a_missing_key() {
     let given = CliResponse { body: v.to_string(), ..given };
     assert_eq!(reason_of(&with_reason(given)).as_deref(), Some("busy"));
 }
+
+/// A workspace whose Primary chat runs but has no conversation id yet (its
+/// AI tool names it a few seconds after the start) answers `starting`; one
+/// with no chat running stays `not_found`. Both keep the 404 and its code.
+#[test]
+fn a_starting_chat_says_starting_and_a_missing_one_not_found() {
+    let _home = crate::test_support::TempHome::new();
+    let handle = format!("ovlstart{}", &uuid::Uuid::new_v4().to_string()[..8]);
+    let (project_id, _) = seed(&handle);
+    let read = || dispatch("/cli/thread", &params_of(&[("addr", &handle)])).expect("GET /cli/thread");
+    let post = || {
+        let body = serde_json::json!({ "addr": handle, "text": "hi", "via": "compose" }).to_string();
+        dispatch_post_as("/cli/thread/post", &HashMap::new(), body.as_bytes(), "owner")
+    };
+    // No chat at all: not found.
+    for r in [read(), post()] {
+        assert!(r.status.starts_with("404"), "{} {}", r.status, r.body);
+        assert_eq!((json_body(&r)["error"]["code"].as_str(), reason_of(&r).as_deref()), (Some("not_found"), Some("not_found")), "{}", r.body);
+    }
+    // Its chat runs, with no conversation id yet: starting.
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        WorkspaceSession::upsert(&conn, &format!("ws-{project_id}"), &project_id, None, None, "codex", "system", "running").expect("row");
+        conn.execute("UPDATE workspace_sessions SET active_terminal_id = ?1 WHERE project_id = ?2", rusqlite::params![uuid::Uuid::new_v4().to_string(), project_id]).expect("live terminal");
+    }
+    for r in [read(), post()] {
+        assert!(r.status.starts_with("404"), "{} {}", r.status, r.body);
+        assert_eq!((json_body(&r)["error"]["code"].as_str(), reason_of(&r).as_deref()), (Some("not_found"), Some("starting")), "{}", r.body);
+    }
+    // The chat ended (its terminal cleared): not found again.
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        conn.execute("UPDATE workspace_sessions SET active_terminal_id = NULL WHERE project_id = ?1", rusqlite::params![project_id]).expect("ended");
+    }
+    assert_eq!(reason_of(&read()).as_deref(), Some("not_found"));
+}

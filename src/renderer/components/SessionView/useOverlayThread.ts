@@ -117,7 +117,15 @@ import { peekThreadView, readThreadView, saveThreadView, type CachedThreadView }
 import { newestSeq as cacheCursor } from './threadCacheMerge'
 import { markThreadOpen } from './chatCatchup'
 import { readThreadFirstPage } from './threadRead'
-import { threadLeadOf, threadReasonOf, type ThreadLead, type ThreadReason } from './threadReason'
+import {
+  THREAD_STARTING_RETRY_MS,
+  THREAD_STARTING_WAIT_MS,
+  threadLeadOf,
+  threadReasonOf,
+  type ThreadLead,
+  type ThreadReason,
+} from './threadReason'
+import { httpDetailsOf } from '@/lib/daemon-http-error'
 import { clearThreadTypist, noteThreadTyping, parseThreadTypingFrame, registerThreadTypingSocket } from '@/lib/thread-typing'
 import { parseThreadAuthor } from '@/lib/thread-viewer'
 import {
@@ -211,6 +219,9 @@ export function useOverlayThread(opts: {
   /** The lead agent's empty conversation (0.47.5): set when the first read
    *  says this is the lead's Thread; null otherwise (and on older servers). */
   lead: ThreadLead | null
+  /** The agent's chat is starting: the Thread still loads (and reads again);
+   *  its message box takes nothing yet. */
+  starting: boolean
   posting: boolean
   /** A compose post; `attachments` (thread-attachments-v1) ride it as file
    *  objects, and then `text` may be empty. */
@@ -260,6 +271,10 @@ export function useOverlayThread(opts: {
   const [readFailed, setReadFailed] = useState<ThreadReason | null>(null)
   /** The lead agent's Thread, and whether its hello is still on the way. */
   const [lead, setLead] = useState<ThreadLead | null>(null)
+  /** The agent's chat is starting (`starting`): the Thread keeps loading and
+   *  reads again; when that began, across the re-reads. */
+  const [starting, setStarting] = useState(false)
+  const startingSinceRef = useRef<number | null>(null)
   const [posting, setPosting] = useState(false)
   const [hasMore, setHasMore] = useState(() => firstPaint?.hasMore ?? false)
   const [loadingOlder, setLoadingOlder] = useState(false)
@@ -330,12 +345,14 @@ export function useOverlayThread(opts: {
     setLoaded(false)
     setFromCache(false)
     setReadFailed(null)
-    setLead(null)
+    // A re-read while the chat starts keeps the lead's intro up.
+    if (startingSinceRef.current === null) setLead(null)
     serverReadRef.current = false
     setTurn(null)
     // Activity frames land at most once a frame; a reset or catch-up at once.
     const turnBatch = createTurnFrameBatch(setTurn)
     let cancelled = false
+    let startingRetry: ReturnType<typeof setTimeout> | null = null
     /** The snapshot landed: the cache no longer paints. */
     let snapshotIn = false
     let ws: WebSocket | null = null
@@ -728,6 +745,8 @@ export function useOverlayThread(opts: {
         setResolvedConv(conv)
         setError(null)
         setReadFailed(null)
+        setStarting(false)
+        startingSinceRef.current = null
         setLead(threadLeadOf(raw))
         setLoaded(true)
         noteSnapshotAddress(raw)
@@ -741,9 +760,26 @@ export function useOverlayThread(opts: {
           // A cached view stays up under the error (it is still marked as
           // the cache's: nothing is marked read from it).
           snapshotIn = true
+          const reason = threadReasonOf(e)
+          // thread-reasons-v1: a chat that is starting is still loading: read
+          // again in a moment, for up to THREAD_STARTING_WAIT_MS.
+          if (reason === 'starting') {
+            const since = startingSinceRef.current ?? Date.now()
+            startingSinceRef.current = since
+            if (Date.now() - since < THREAD_STARTING_WAIT_MS) {
+              setStarting(true)
+              setLead(threadLeadOf(httpDetailsOf(e)))
+              startingRetry = setTimeout(() => {
+                if (!cancelled) setEpoch((n) => n + 1)
+              }, THREAD_STARTING_RETRY_MS)
+              return
+            }
+          }
           if (isThreadAddressMiss(e)) requestThreadAddressRelookup(sent)
+          setStarting(false)
+          startingSinceRef.current = null
           setError(e instanceof Error ? e.message : String(e))
-          setReadFailed(threadReasonOf(e))
+          setReadFailed(reason)
           setLoaded(true)
         }
       }
@@ -775,6 +811,7 @@ export function useOverlayThread(opts: {
       bootedConvRef.current = ''
       resyncRef.current = null
       if (retryTimer !== null) clearTimeout(retryTimer)
+      if (startingRetry !== null) clearTimeout(startingRetry)
       if (typeof window !== 'undefined') {
         window.removeEventListener('focus', onFocus)
         window.removeEventListener('blur', onBlur)
@@ -794,6 +831,7 @@ export function useOverlayThread(opts: {
   // thread-reasons-v1: Try again after a failed first read starts the read
   // over (the loading state shows again while it runs).
   const retry = useCallback(() => {
+    startingSinceRef.current = null
     setReadFailed(null)
     setError(null)
     setEpoch((e) => e + 1)
@@ -1131,6 +1169,7 @@ export function useOverlayThread(opts: {
     readFailed,
     retry,
     lead,
+    starting,
     posting,
     post,
     answer,

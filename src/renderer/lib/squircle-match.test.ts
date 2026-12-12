@@ -298,6 +298,17 @@ describe('fully round shapes', () => {
     expect(body('[data-k2-float')).toContain('var(--k2-float-h)')
   })
 
+  it("guard: the sessions' round buttons and their count follow; their dots have no rule", () => {
+    const pane = read('src/renderer/components/SessionsPane/sessions-pane.css')
+    expect(pane).toMatch(/\[data-sessions-count\] \{[^}]*line-height: 16px;\s*padding: 0 6px;/)
+    // As wide as they are tall. The first reads the field role, so the Corners setting still squares it.
+    expect(body('[data-sessions-icon-button]')).toBe('border-radius: min(var(--radius-field), calc(var(--corner-match) * 50%));')
+    expect(body('[data-session-more]')).toBe('border-radius: calc(var(--corner-match) * 50%);')
+    expect(body('[data-sessions-count]')).toContain('--k2-match-h: 16px')
+    expect(strip(read('src/renderer/corners-squircle.css'))).toContain('[data-sessions-count]')
+    for (const n of ['data-session-unread', 'data-sessions-button-ny', 'data-tray-state']) expect([n, css.includes(n)]).toEqual([n, false])
+  })
+
   it('guard: the shared Button follows its own line height and padding, only where lh works', () => {
     const at = css.indexOf('@supports (height: 1lh)')
     expect(at).toBeGreaterThan(-1)

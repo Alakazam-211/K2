@@ -262,3 +262,16 @@ html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-th
   border-radius: calc(var(--corner-match) * var(--k2-match-h) / 2);
 }
 html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-thread-view-identity]:not([data-compact]) > [data-k2-float="name"]:has(> span + span):not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-match-h: calc((var(--type-lg) + var(--type-xs)) * 1.2 + 18px); }
+
+/* ── Shapes no rule above reaches, one by one ──────────────────────────── */
+/* Each draws the share of half its own height, or of its role where that is
+   smaller, as everything above does. squircle-match-rest.wktest.ts measures
+   them all. */
+/* The sessions pane and tray: the + and the other icon buttons (26px), a row's
+   … (22px), and the count, one 16px line. The dots there are empty: circles. */
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-sessions-icon-button]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { border-radius: min(var(--radius-field), calc(var(--corner-match) * 50%)); }
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-session-more]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { border-radius: calc(var(--corner-match) * 50%); }
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-sessions-count]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) {
+  --k2-match-h: 16px;
+  border-radius: calc(var(--corner-match) * var(--k2-match-h) / 2);
+}

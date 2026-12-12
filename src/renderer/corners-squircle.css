@@ -78,7 +78,7 @@
       [data-tab-close-slot], [data-tab-status-slot], [data-pane-tab-close-slot],
       [data-nav-chip], [data-nav-picker], [data-picker-count], [data-nav-toggle], [data-nav-toggle-footprint],
       [data-presence-chip] > span, [data-presence-more] > span, [data-pane-action], [data-compose-model],
-      [data-limit-track], [data-stash-row], [data-notice-look], [data-thread-chat-chip], [data-reply-cancel],
+      [data-limit-track], [data-sessions-count], [data-stash-row], [data-notice-look], [data-thread-chat-chip], [data-reply-cancel],
       .k2-checkbox, .k2-radio, .k2-switch, .k2-switch-knob, .k2-segmented, .k2-segment, .k2-segment-thumb,
       .k2-segment-tip, .k2-tag, .k2-row-band, .k2-file-link, .chat-md-copy, .chat-md-link-copy, .settings-search-pulse
     ):where(:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *)) {

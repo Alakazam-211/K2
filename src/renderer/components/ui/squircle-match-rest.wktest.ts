@@ -1,0 +1,140 @@
+// The matched corner, measured in WebKit on the shapes no general rule
+// reaches: each is named at the end of corners-squircle-match.css. The app's
+// globals.css, compiled as the build does, around the app's own components or
+// their markup.
+//   - Each corner is the share of half the shape's own measured height, or of
+//     its role where that is smaller.
+//   - The Corners setting still moves the ones that read a role.
+//
+//   bun run test:webkit   (npx playwright install webkit first)
+
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, resolve } from 'node:path'
+import { webkit, type Browser, type Page } from 'playwright'
+import { createElement as h, type ReactElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { compile } from 'tailwindcss'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { SQUIRCLE_MATCH } from '../../../../scripts/squircle-svg.mjs'
+import { buildSessionsModel } from '@/lib/sessions-model'
+import { SessionsPaneView } from '../SessionsPane/SessionsPane'
+
+const require = createRequire(import.meta.url)
+const renderer = resolve(__dirname, '../..')
+const OWN_CSS = [readFileSync(resolve(renderer, 'components/SessionsPane/sessions-pane.css'), 'utf8')]
+
+async function appCss(classes: string[]): Promise<string> {
+  const file = resolve(renderer, 'globals.css')
+  const compiler = await compile(readFileSync(file, 'utf8'), {
+    base: renderer,
+    loadStylesheet: async (id: string, base: string) => {
+      const path = id === 'tailwindcss' ? require.resolve('tailwindcss/index.css') : resolve(base, id)
+      return { path, base: dirname(path), content: readFileSync(path, 'utf8') }
+    },
+  })
+  return [compiler.build(classes).replace(/@font-face\s*\{[^}]*\}/g, ''), ...OWN_CSS].join('\n')
+}
+
+const div = (attrs: Record<string, unknown>, ...kids: (ReactElement | string)[]): ReactElement => h('div', attrs, ...kids)
+const noop = (): void => {}
+
+const session = (over: Record<string, unknown>): never =>
+  ({
+    address: null, handle: null, role: 'sidecar', cli: 'claude', preset: 'claude', state: 'idle', lastActiveAt: null,
+    title: null, brief: null, conversationId: null, sessionId: null, agentName: 'tab-x', paneGroupId: null,
+    worktree: null, branch: null, openedBy: null, attached: false, you: false, ...over,
+  }) as never
+const SESSIONS = buildSessionsModel({
+  rows: [session({ role: 'main', agentName: 'p-website' }), session({ agentName: 'tab-pg1', handle: 'reviewer', state: 'waiting', conversationId: 'c-reviewer' })],
+  ended: [],
+  sidecars: { live: 1, cap: 8 },
+  activity: { rows: new Map(), unseenDone: new Map() },
+  unread: () => ({ unread: 2, muted: false }) as never,
+  nowMs: 0,
+})
+
+/** [what, its selector, the role that caps it, or null for a pill] */
+type Shape = [string, string, string | null]
+const SHAPES: Shape[] = [
+  ["the sessions pane's +", '[data-sessions-icon-button]', '--radius-field'],
+  ["a session row's …", '[data-session-more]', null],
+  ['the sessions count', '[data-sessions-count]', null],
+]
+const MARKUP = renderToStaticMarkup(
+  div(
+    { id: 'lab', style: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8, width: 600, fontSize: 13, lineHeight: 1.5 } },
+    div(
+      { key: 'sessions', 'data-sessions-pane': '', 'data-material': 'frost', style: { position: 'relative', width: 284 } },
+      h(SessionsPaneView, { model: SESSIONS, shownAgent: 'p-website', workspaceName: 'website', onPick: noop, onMenu: noop, onNew: noop, onMinimize: noop }),
+    ),
+  ),
+)
+const classes = Array.from(new Set(Array.from(MARKUP.matchAll(/class="([^"]*)"/g), (m) => m[1].replace(/&amp;/g, '&').split(/\s+/)).flat()))
+
+let browser: Browser
+let page: Page
+beforeAll(async () => {
+  const css = await appCss(classes)
+  browser = await webkit.launch()
+  page = await browser.newPage({ viewport: { width: 900, height: 1600 } })
+  await page.setContent(
+    `<!doctype html><html data-style="glass" data-palette="obsidian" data-scheme="dark" data-squircle="fallback" data-squircle-ready><head><meta charset="utf-8"><style>${css}</style></head><body style="margin:16px">${MARKUP}</body></html>`,
+  )
+})
+afterAll(async () => {
+  await browser?.close()
+})
+
+type Row = { w: number; h: number; r: number; role: number }
+/** Every drawn element a shape's selector finds, with its corner as drawn. */
+async function measure(selector: string, role: string | null): Promise<Row[]> {
+  return page.evaluate(
+    ([sel, token]) =>
+      Array.from(document.querySelectorAll<HTMLElement>(sel as string), (e) => {
+        // A row's … shows on hover; it is measured as it shows.
+        if (getComputedStyle(e).display === 'none') e.style.display = 'inline-flex'
+        const b = e.getBoundingClientRect()
+        const s = getComputedStyle(e)
+        // A length, a percentage, or both in a min(): WebKit keeps that one as written.
+        const px = Math.min(...Array.from(s.borderTopLeftRadius.matchAll(/([\d.]+)(px|%)/g), (m) => (m[2] === '%' ? (parseFloat(m[1]) / 100) * b.width : parseFloat(m[1]))))
+        const probe = document.createElement('i')
+        probe.style.cssText = `position:absolute;width:${token ? `var(${token})` : '9999px'}`
+        document.body.append(probe)
+        const cap = parseFloat(getComputedStyle(probe).width)
+        probe.remove()
+        return { w: b.width, h: b.height, r: Math.min(px, b.width / 2, b.height / 2), role: cap }
+      }),
+    [selector, role] as const,
+  )
+}
+const setCorners = (base: string | null): Promise<void> =>
+  page.evaluate((v) => (v === null ? document.documentElement.style.removeProperty('--radius-base') : document.documentElement.style.setProperty('--radius-base', v)) as void, base)
+
+describe('the shapes named one by one, in WebKit', () => {
+  for (const base of [null, '8px', '28px'] as const) {
+    it(`guard: each draws the share of half its own size, never more than its role (Corners ${base ?? 'at its default'})`, async () => {
+      await setCorners(base)
+      try {
+        for (const [what, selector, role] of SHAPES) {
+          const rows = await measure(selector, role)
+          expect([what, rows.length > 0]).toEqual([what, true])
+          for (const r of rows) {
+            const want = Math.min((SQUIRCLE_MATCH * Math.min(r.w, r.h)) / 2, r.role)
+            console.log(`CORNER ${what} at ${base ?? '16px'}: ${r.w.toFixed(1)} x ${r.h.toFixed(1)}, corner ${r.r.toFixed(2)}, share ${want.toFixed(2)}`)
+            // Half a pixel of radius is a sixth of a pixel at the curve.
+            expect([what, r.h, r.r, Math.abs(r.r - want) < 0.5]).toEqual([what, r.h, r.r, true])
+          }
+        }
+      } finally {
+        await setCorners(null)
+      }
+    })
+  }
+
+  it('guard: the empty dots beside them stay circles', async () => {
+    const dots = await measure('[data-session-unread]', null)
+    expect(dots.length).toBeGreaterThan(0)
+    for (const d of dots) expect(Math.abs(d.r - d.h / 2)).toBeLessThan(0.01)
+  })
+})

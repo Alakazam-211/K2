@@ -105,6 +105,8 @@ const SQUARES: ReactElement = box(
     h(PresenceMoreChip, { key: `m${px}`, count: 12, size: px }),
   ]),
   // A session's picture, in the pane's rows (26px) and the tray's (24px).
+  h('button', { key: 'sessions-new', 'data-sessions-icon-button': '' }),
+  h('button', { key: 'sessions-more', 'data-session-more': '', style: { display: 'inline-flex' } }),
   ...['data-session-row', 'data-tray-row'].map((row) => box({ key: row, [row]: '' }, h(SessionAvatar, { item: { name: 'reviewer' }, color: 'var(--color-presence-1)' } as never))),
   h('span', { className: 'lv-av', style: { display: 'inline-flex', width: 20, height: 20 } }, 'A'),
   h('input', { type: 'checkbox', className: 'k2-checkbox' }),

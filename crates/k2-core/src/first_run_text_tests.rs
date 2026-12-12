@@ -179,7 +179,7 @@ fn first_run_text_tours_line_counts_the_open_tours_not_taken() {
     s.kessel = kessel(true, false);
     assert_eq!(
         render_text(&s),
-        "Setup: 1 of 1 done\n  [x] Sign in to an AI tool\nNext: meet Kessel, the agent that runs K2: k2 setup kessel\nTours in the app: 2 not taken\n"
+        ours("Setup: 1 of 1 done\n  [x] Sign in to an AI tool\nNext: meet Kessel, the agent that runs K2: k2 setup kessel\nTours in the app: 2 not taken\n")
     );
     s.kessel = None;
     s.tours[0].finished = true;

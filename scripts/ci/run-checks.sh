@@ -3,10 +3,10 @@
 # nodes and post GitHub commit statuses (plan-ci-release-on-k2-compute-v1
 # §3; prd-ci-release-on-compute-stage1-v1 §4).
 #
-#   scripts/ci/run-checks.sh <sha> [--parts web,rust-check,rust-test,audit] [--ref REF] [--wait-min N]
+#   scripts/ci/run-checks.sh <sha> [--parts web,rust-check,rust-test,audit] [--ref REF] [--wait-min N] [--rust-test-shards N]
 #       Submit every part, then wait and collect until each job ended (or
 #       N minutes, default 150). By hand, or release.sh.
-#   scripts/ci/run-checks.sh <sha> --submit-only [--parts …] [--ref REF] [--wait-min N]
+#   scripts/ci/run-checks.sh <sha> --submit-only [--parts …] [--ref REF] [--wait-min N] [--rust-test-shards N]
 #       Submit and return at once: the run is "in flight". The poller
 #       (k2-ci-poll.sh) does this, so no run of it ever waits for a job.
 #   scripts/ci/run-checks.sh --reap <sha>
@@ -57,11 +57,20 @@
 #
 # Env: K2_CI_TIER (default ci; standard for a by-hand run from a workspace
 # whose grants lack --ci), K2_CI_WORKSPACE (--workspace), K2_CI_MEM
-# (default 24G), K2_CI_RUST_NEEDS / K2_CI_WEB_NEEDS / K2_CI_AUDIT_NEEDS.
+# (default 24G), K2_CI_RUST_NEEDS / K2_CI_WEB_NEEDS / K2_CI_AUDIT_NEEDS,
+# K2_CI_RUST_TEST_SHARDS (default 1; 2..16 splits rust-test across N
+# parallel compute jobs via `checks.sh rust-test --shard I/N` and combines
+# their verdict into one k2-compute/rust-test status).
+#
+# Cache generations (Blacksmith, prd-compute-blacksmith-class-v1): plain
+# non-release CI jobs submitted here use --sha with no --secret and no
+# release receipt, so they automatically fork CoW target generations on
+# any node whose owner enabled `sudo k2-node admin cache-gens on`. Release
+# builds (receipt v2) never use cache generations and always stay private.
 set -euo pipefail
 
 usage() {
-    echo "usage: run-checks.sh <40-hex sha> [--parts a,b] [--ref REF] [--wait-min N] [--submit-only]" >&2
+    echo "usage: run-checks.sh <40-hex sha> [--parts a,b] [--ref REF] [--wait-min N] [--rust-test-shards N] [--submit-only]" >&2
     echo "       run-checks.sh --reap <40-hex sha>" >&2
     exit 2
 }
@@ -80,17 +89,21 @@ fi
 [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || usage
 PARTS="web,rust-check,rust-test,audit"
 WAIT_MIN="${K2_CI_WAIT_MIN:-150}"
+RUST_TEST_SHARDS="${K2_CI_RUST_TEST_SHARDS:-1}"
 REF=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --parts) PARTS="${2:-}"; shift 2 ;;
         --wait-min) WAIT_MIN="${2:-}"; shift 2 ;;
+        --rust-test-shards) RUST_TEST_SHARDS="${2:-}"; shift 2 ;;
         --ref) REF="${2:-}"; shift 2 ;;
         --submit-only) MODE=submit; shift ;;
         *) usage ;;
     esac
 done
 case "$WAIT_MIN" in ''|*[!0-9]*) usage ;; esac
+case "$RUST_TEST_SHARDS" in ''|*[!0-9]*|0) usage ;; esac
+[ "$RUST_TEST_SHARDS" -le 16 ] || usage
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 CI="$ROOT/scripts/ci"
@@ -148,6 +161,41 @@ submit() {
     for p in "${parts[@]}"; do
         node="$(node_for "$p")"
         needs="$rust_needs"; [ "$p" = web ] && needs="$web_needs"; [ "$p" = audit ] && needs="$audit_needs"
+        if [ "$p" = "rust-test" ] && [ "$RUST_TEST_SHARDS" -gt 1 ]; then
+            status pending "$p" "submitting ($RUST_TEST_SHARDS shards)"
+            local i submitted=0 err_code=""
+            for ((i = 1; i <= RUST_TEST_SHARDS; i++)); do
+                args=(compute run)
+                if [ "$node" = any ]; then
+                    args+=(--any --os linux --arch x86_64 ${avoid_args[@]+"${avoid_args[@]}"})
+                else
+                    args+=("$node")
+                fi
+                args+=(--sha "$SHA" ${tier_args[@]+"${tier_args[@]}"} --detach --json --needs "$needs" --mem "${K2_CI_MEM:-24G}"
+                    --timeout 2h --queue-timeout 2h --retries 1)
+                [ -n "$REF" ] && args+=(--supersede "k2-ci/${REF#refs/heads/}/rust-test-s$i")
+                [ -n "${K2_CI_WORKSPACE:-}" ] && args+=(--workspace "$K2_CI_WORKSPACE")
+                if out="$(cd "$ROOT" && "$K2" "${args[@]}" -- bash scripts/ci/checks.sh rust-test --shard "$i/$RUST_TEST_SHARDS" 2>"$WORK/$p-s$i.err")" \
+                    && job="$(printf '%s' "$out" | python3 -c 'import json,sys; print(json.load(sys.stdin)["job"])' 2>/dev/null)"; then
+                    printf 'rust-test/%s\t%s\n' "$i" "$job" >> "$INFLIGHT.new"
+                    submitted=$((submitted + 1))
+                    echo "  rust-test ($i/$RUST_TEST_SHARDS) -> job ${job:0:8}"
+                else
+                    code="$(python3 -c 'import json,sys
+try: print(json.loads(open(sys.argv[1]).read().strip().splitlines()[-1]).get("error","submit_failed"))
+except Exception: print("submit_failed")' "$WORK/$p-s$i.err")"
+                    printf 'rust-test/%s\t-\t%s\n' "$i" "$code" >> "$INFLIGHT.new"
+                    err_code="$code"
+                    echo "  ✗ rust-test ($i/$RUST_TEST_SHARDS): not submitted ($code)" >&2
+                fi
+            done
+            if [ -n "$err_code" ]; then
+                status error "$p" "not submitted: $submitted/$RUST_TEST_SHARDS shards ($err_code)"
+            else
+                status pending "$p" "$RUST_TEST_SHARDS shards queued ($rust)"
+            fi
+            continue
+        fi
         status pending "$p" "submitting ($([ "$node" = any ] && echo "K2 picks the node" || echo "$node"))"
         args=(compute run)
         if [ "$node" = any ]; then
@@ -192,8 +240,9 @@ reap() {
             printf '%s\t-\terror\tnot submitted: %s\tnot-submitted\n' "$p" "$extra" >> "$WORK/lines"
             continue
         fi
-        "$K2" compute get "$job" --json > "$WORK/$p.json" 2>/dev/null < /dev/null || true
-        python3 - "$WORK/$p.json" "$p" "$job" "$late" >> "$WORK/lines" <<'PY'
+        local safe_p="${p//\//_}"
+        "$K2" compute get "$job" --json > "$WORK/$safe_p.json" 2>/dev/null < /dev/null || true
+        python3 - "$WORK/$safe_p.json" "$p" "$job" "$late" >> "$WORK/lines" <<'PY'
 import json, sys
 path, part, job, late = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4] == "1"
 try:
@@ -228,21 +277,73 @@ PY
         echo "  ${SHA:0:12}: $pending part(s) still running"
         return 10
     fi
-    local rc=0 state desc
-    while IFS=$'\t' read -r p job state desc _; do
-        status "$state" "$p" "$desc"
-        echo "  $p: $state — $desc"
-        [ "$state" = success ] || rc=1
-    done < "$WORK/lines"
-    python3 - "$WORK/lines" "$SHA" "$rc" "$STATE/runs/$SHA.json" <<'PY'
+    # Collapse sharded part rows (e.g. rust-test/1..rust-test/N) into one
+    # combined status and run-record entry with per-shard job ids preserved.
+    python3 - "$WORK/lines" "$WORK/final.tsv" "$SHA" "$STATE/runs/$SHA.json" <<'PY'
 import json, sys, time
-parts = []
+rows = []
 for line in open(sys.argv[1]):
     p, job, state, desc, raw = line.rstrip("\n").split("\t")
-    parts.append({"part": p, "job": job, "state": state, "description": desc})
-json.dump({"sha": sys.argv[2], "at": int(time.time()), "parts": parts, "ok": sys.argv[3] == "0"},
+    rows.append((p, job, state, desc, raw))
+
+order = []
+grouped = {}
+plain = {}
+for p, job, state, desc, raw in rows:
+    if "/" in p:
+        base = p.split("/", 1)[0]
+        if base not in grouped:
+            order.append(("sharded", base))
+            grouped[base] = []
+        grouped[base].append({"part": p, "job": job, "state": state, "description": desc})
+    else:
+        order.append(("plain", p))
+        plain[p] = (job, state, desc)
+
+final_lines = []
+parts_json = []
+all_ok = True
+for kind, name in order:
+    if kind == "plain":
+        job, state, desc = plain[name]
+        final_lines.append((name, job, state, desc))
+        parts_json.append({"part": name, "job": job, "state": state, "description": desc})
+        if state != "success":
+            all_ok = False
+    else:
+        shards = grouped[name]
+        n = len(shards)
+        fails = [s for s in shards if s["state"] == "failure"]
+        errs = [s for s in shards if s["state"] == "error"]
+        if fails:
+            state = "failure"
+            first = fails[0]
+            desc = "%d/%d shards failed (%s)" % (len(fails), n, first["description"])
+        elif errs:
+            state = "error"
+            first = errs[0]
+            desc = "%d/%d shards errored (%s)" % (len(errs), n, first["description"])
+        else:
+            state = "success"
+            shorts = ",".join(s["job"][:8] for s in shards)
+            desc = "%d/%d shards passed (jobs %s)" % (n, n, shorts)
+        if state != "success":
+            all_ok = False
+        final_lines.append((name, shards[0]["job"], state, desc))
+        parts_json.append({"part": name, "job": shards[0]["job"], "state": state, "description": desc, "shards": shards})
+
+with open(sys.argv[2], "w") as f:
+    for name, job, state, desc in final_lines:
+        f.write("%s\t%s\t%s\t%s\n" % (name, job, state, desc))
+json.dump({"sha": sys.argv[3], "at": int(time.time()), "parts": parts_json, "ok": all_ok},
           open(sys.argv[4], "w"), indent=2)
 PY
+    local rc=0 state desc
+    while IFS=$'\t' read -r p job state desc; do
+        status "$state" "$p" "$desc"
+        echo "  $p: $state - $desc"
+        [ "$state" = success ] || rc=1
+    done < "$WORK/final.tsv"
     rm -f "$INFLIGHT"
     return "$rc"
 }

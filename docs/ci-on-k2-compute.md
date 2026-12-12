@@ -103,8 +103,19 @@ push to main / integ/*
   running is never stopped.
 - **Statuses carry no link.** The description names the job and the
   node. The logs stay in K2: `k2 compute logs <job> --failures`.
-- **By hand:** `scripts/ci/run-checks.sh <full 40-character sha> [--parts rust-test]`
+- **By hand:** `scripts/ci/run-checks.sh <full 40-character sha> [--parts rust-test] [--rust-test-shards N]`
   submits, waits and posts, for any commit, pushed or not.
+  - `--rust-test-shards N` (or `K2_CI_RUST_TEST_SHARDS=N`, 2..16) splits
+    `rust-test` across `N` parallel compute jobs via
+    `scripts/ci/checks.sh rust-test --shard I/N` (`--partition count:I/N`)
+    and aggregates their verdicts into one `k2-compute/rust-test` status
+    with every shard job id kept in the run record.
+  - Inside `checks.sh rust-test`, the 22 serial `cargo nextest` calls are
+    consolidated into 6 grouped runs by feature set and target boundary,
+    and the hermetic shell tests run in parallel. Inside `checks.sh audit`,
+    `cargo-audit`, `osv-scanner` and `cargo-deny` run in parallel, and
+    `scripts/ci/cargo-deny.sh` checks shipped crates and `SIDE` lockfiles
+    in parallel (`CARGO_DENY_JOBS`).
   - It runs as the workspace you call it from (a K2 terminal of that
     workspace, or `K2_CI_WORKSPACE=<name>`), on that workspace's granted
     nodes.
@@ -561,6 +572,12 @@ or GUI shell on mac-q. Nothing here needs a GitHub runner.
   the node owner's `sudo k2-node admin cache-gens on`, protocol 10): a CI
   check of a trusted branch (`k2 ci cache trust`, default `main`), from a
   watched push or a commit the remote's branch has, saves the shared
-  "trusted" build cache when it passes; every other job saves only its own
-  scratch copy. Placement prefers the node whose trusted head is the
-  commit, or an ancestor within 50 commits.
+  "trusted" build cache when it passes; every other non-release job
+  (including `run-checks.sh`) saves only its own scratch copy and forks
+  automatically once a node advertises `cache-gens`. Placement prefers
+  the node whose trusted head is the commit, or an ancestor within 50
+  commits. On Linux, O(1)/CoW forks require btrfs or XFS with `reflink=1`
+  under `/var/lib/k2node` (ext4 falls back to full copy) and a current
+  `k2-node-admin` executor advertising `gens_wall`; macOS APFS uses
+  `clonefile` natively. Release builds (`receipt_v = 2`) never use cache
+  generations and always keep `warmth == "private"`.

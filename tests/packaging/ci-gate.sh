@@ -89,6 +89,82 @@ sys.exit(1 if bad else 0)
 PY
 out="$(bash "$ROOT/scripts/ci/checks.sh" nope 2>&1 || true)"
 [[ "$out" == *usage* ]] && pass "checks.sh refuses an unknown part" || fail "checks usage" "$out"
+for bad_shard in "0/4" "5/4" "01/4" "abc" "1/0"; do
+    rc=0; out="$(bash "$ROOT/scripts/ci/checks.sh" rust-test --shard "$bad_shard" 2>&1)" || rc=$?
+    [ "$rc" = 2 ] && [[ "$out" == *"--shard must be I/N"* ]] && pass "checks.sh refuses bad --shard $bad_shard" || fail "bad shard $bad_shard" "rc=$rc $out"
+done
+rc=0; out="$(bash "$ROOT/scripts/ci/checks.sh" web --shard 1/2 2>&1)" || rc=$?
+[ "$rc" = 2 ] && [[ "$out" == *"only supported for rust-test"* ]] && pass "checks.sh refuses --shard on non-rust-test part" || fail "shard on web" "rc=$rc $out"
+
+echo "checks.sh rust-test sharding and parallel fail-loud (stubbed cargo + shell tests):"
+mkdir -p "$tmp/shco/scripts/ci" "$tmp/shco/tests/cli" "$tmp/shco/tests/packaging" "$tmp/shbin"
+cp "$ROOT/scripts/ci/checks.sh" "$tmp/shco/scripts/ci/"
+for t in install_root_helper.sh root_helper_cli.sh front_cli.sh provision_mail_helper.sh provision_sew.sh \
+         daemon_unit_oompolicy.sh daemon_unit_runtime_dir.sh daemon_install_systemd_unit.sh daemon_status_ptyd.sh daemon_survive_switch.sh; do
+    cat > "$tmp/shco/tests/cli/$t" <<'SH'
+#!/usr/bin/env bash
+echo "SHELL $(basename "$0")" >> "$SH_CALLS"
+[ "${SH_FAIL_SCRIPT:-}" = "$(basename "$0")" ] && { echo "boom from $(basename "$0")" >&2; exit 42; }
+[ "${SH_FAIL_SCRIPT2:-}" = "$(basename "$0")" ] && { echo "boom2 from $(basename "$0")" >&2; exit 7; }
+exit 0
+SH
+done
+cat > "$tmp/shco/tests/packaging/install-daemon-root-helper.sh" <<'SH'
+#!/usr/bin/env bash
+echo "SHELL $(basename "$0")" >> "$SH_CALLS"
+exit 0
+SH
+cat > "$tmp/shbin/cargo" <<'CARGO'
+#!/usr/bin/env bash
+echo "CARGO $*" >> "$SH_CALLS"
+[ "${SH_FAIL_CARGO_MATCH:-}" != "" ] && [[ "$*" == *"$SH_FAIL_CARGO_MATCH"* ]] && exit 9
+exit 0
+CARGO
+chmod +x "$tmp/shbin/cargo"
+SH_CALLS="$tmp/sh-s1" : > "$tmp/sh-s1"
+rc=0; SH_CALLS="$tmp/sh-s1" PATH="$tmp/shbin:$PATH" bash "$tmp/shco/scripts/ci/checks.sh" rust-test --shard 1/3 > "$tmp/sh-s1.out" 2>&1 || rc=$?
+[ "$rc" = 0 ] && [ "$(grep -c -- "^CARGO nextest run --profile ci .*--partition count:1/3 --no-tests=pass$" "$tmp/sh-s1")" = 6 ] \
+    && [ "$(grep -c '^CARGO check -p k2-root-helper --features test-keys --examples$' "$tmp/sh-s1")" = 1 ] \
+    && [ "$(grep -c '^SHELL ' "$tmp/sh-s1")" = 11 ] \
+    && pass "shard 1/3: all 6 consolidated nextest calls get --partition count:1/3 --no-tests=pass + one-shot checks run" \
+    || fail "shard 1/3" "rc=$rc $(cat "$tmp/sh-s1" "$tmp/sh-s1.out")"
+SH_CALLS="$tmp/sh-s2" : > "$tmp/sh-s2"
+rc=0; SH_CALLS="$tmp/sh-s2" PATH="$tmp/shbin:$PATH" bash "$tmp/shco/scripts/ci/checks.sh" rust-test --shard 2/3 > "$tmp/sh-s2.out" 2>&1 || rc=$?
+[ "$rc" = 0 ] && [ "$(grep -c -- "^CARGO nextest run --profile ci .*--partition count:2/3 --no-tests=pass$" "$tmp/sh-s2")" = 6 ] \
+    && [ "$(grep -c '^CARGO check ' "$tmp/sh-s2")" = 0 ] \
+    && [ "$(grep -c '^SHELL ' "$tmp/sh-s2")" = 0 ] \
+    && pass "shard 2/3: gets --partition count:2/3 --no-tests=pass and skips one-shot checks" \
+    || fail "shard 2/3" "rc=$rc $(cat "$tmp/sh-s2" "$tmp/sh-s2.out")"
+SH_CALLS="$tmp/sh-pfail" : > "$tmp/sh-pfail"
+rc=0; SH_CALLS="$tmp/sh-pfail" SH_FAIL_SCRIPT="front_cli.sh" PATH="$tmp/shbin:$PATH" bash "$tmp/shco/scripts/ci/checks.sh" rust-test --shard 1/3 > "$tmp/sh-pfail.out" 2>&1 || rc=$?
+[ "$rc" = 1 ] && grep -q "FAILED (exit 42): bash tests/cli/front_cli.sh" "$tmp/sh-pfail.out" \
+    && grep -q "boom from front_cli.sh" "$tmp/sh-pfail.out" \
+    && grep -q "^checks: rust-test (shard 1/3) FAILED, 1 step(s):$" "$tmp/sh-pfail.out" \
+    && grep -q "^  FAIL root helper and daemon unit shell tests (parallel): bash tests/cli/front_cli.sh (exit 42)$" "$tmp/sh-pfail.out" \
+    && pass "parallel shell tests fail loudly in run-to-end mode with exact count (no double-count)" \
+    || fail "parallel shell fail" "rc=$rc $(cat "$tmp/sh-pfail.out")"
+SH_CALLS="$tmp/sh-pfail2" : > "$tmp/sh-pfail2"
+rc=0; SH_CALLS="$tmp/sh-pfail2" SH_FAIL_CARGO_MATCH="k2-vault" SH_FAIL_SCRIPT="front_cli.sh" SH_FAIL_SCRIPT2="provision_sew.sh" \
+    PATH="$tmp/shbin:$PATH" bash "$tmp/shco/scripts/ci/checks.sh" rust-test --shard 1/3 > "$tmp/sh-pfail2.out" 2>&1 || rc=$?
+[ "$rc" = 1 ] && grep -q "^checks: rust-test (shard 1/3) FAILED, 3 step(s):$" "$tmp/sh-pfail2.out" \
+    && grep -q "bash tests/cli/front_cli.sh (exit 42)" "$tmp/sh-pfail2.out" \
+    && grep -q "bash tests/cli/provision_sew.sh (exit 7)" "$tmp/sh-pfail2.out" \
+    && [ "$(grep -c '^SHELL ' "$tmp/sh-pfail2")" = 11 ] \
+    && pass "run-to-end collects cargo + multiple parallel shell failures without stopping early" \
+    || fail "parallel shell multi fail" "rc=$rc $(cat "$tmp/sh-pfail2.out")"
+SH_CALLS="$tmp/sh-pff" : > "$tmp/sh-pff"
+rc=0; SH_CALLS="$tmp/sh-pff" SH_FAIL_CARGO_MATCH="k2-vault" PATH="$tmp/shbin:$PATH" \
+    bash "$tmp/shco/scripts/ci/checks.sh" --fail-fast rust-test --shard 1/3 > "$tmp/sh-pff.out" 2>&1 || rc=$?
+[ "$rc" = 9 ] && [ "$(grep -c '^SHELL ' "$tmp/sh-pff")" = 0 ] \
+    && pass "--fail-fast works alongside --shard and stops at the first red step" \
+    || fail "fail-fast with shard" "rc=$rc $(cat "$tmp/sh-pff.out")"
+SH_CALLS="$tmp/sh-pff2" : > "$tmp/sh-pff2"
+rc=0; SH_CALLS="$tmp/sh-pff2" SH_FAIL_SCRIPT="front_cli.sh" PATH="$tmp/shbin:$PATH" \
+    bash "$tmp/shco/scripts/ci/checks.sh" --fail-fast rust-test --shard 1/3 > "$tmp/sh-pff2.out" 2>&1 || rc=$?
+[ "$rc" = 1 ] && grep -q "FAILED (exit 42): bash tests/cli/front_cli.sh" "$tmp/sh-pff2.out" \
+    && ! grep -q "passed" "$tmp/sh-pff2.out" \
+    && pass "--fail-fast with parallel shell failure exits 1 loudly" \
+    || fail "fail-fast parallel shell" "rc=$rc $(cat "$tmp/sh-pff2.out")"
 
 echo "post-status.sh:"
 # The scripts under test run from a scratch repo of this test's own (copies
@@ -179,6 +255,10 @@ echo "k2 $*" >> "$STUB_CALLS"
 case "$2" in
     run)
         part="${*: -1}"
+        if [ "$#" -ge 3 ] && [ "${*: -2:1}" = "--shard" ]; then
+            shard_idx="${part%%/*}"
+            part="${*: -3:1}/$shard_idx"
+        fi
         if [ "${STUB_REFUSE:-}" = "$part" ]; then
             echo '{"error": "not_granted", "hint": "no grant"}' >&2; exit 3
         fi
@@ -323,6 +403,43 @@ unset STUB_RUNNING
     && pass "past the deadline: error \"still running at the deadline\"" || fail "deadline" "rc=$rc $(cat "$tmp/o-reap3")"
 rc=0; bash "$tmp/rc/scripts/ci/run-checks.sh" --reap "$SHA" > /dev/null 2>&1 || rc=$?
 [ "$rc" = 1 ] && pass "--reap with nothing in flight fails loudly" || fail "reap nothing" "rc=$rc"
+
+echo "run-checks.sh --rust-test-shards N (sharded dispatch + aggregated verdict):"
+for bad_n in 0 17 nope; do
+    rc=0; bash "$tmp/rc/scripts/ci/run-checks.sh" "$SHA" --parts rust-test --rust-test-shards "$bad_n" >/dev/null 2>&1 || rc=$?
+    [ "$rc" = 2 ] && pass "--rust-test-shards refuses $bad_n" || fail "bad shards $bad_n" "rc=$rc"
+done
+rc="$(RC_SHA="$SHA" run_checks sh-ok --parts web,rust-test --rust-test-shards 3 --ref refs/heads/main)"
+[ "$rc" = 0 ] && [ "$(grep -c "checks.sh rust-test --shard [1-3]/3" "$tmp/c-sh-ok")" = 3 ] \
+    && grep -q -- "--supersede k2-ci/main/rust-test-s1 " "$tmp/c-sh-ok" \
+    && grep -q -- "--supersede k2-ci/main/rust-test-s3 " "$tmp/c-sh-ok" \
+    && [[ "$(final sh-ok rust-test)" == *'"state": "success"'* ]] \
+    && [[ "$(final sh-ok rust-test)" == *"3/3 shards passed"* ]] \
+    && python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); rt=[p for p in v["parts"] if p["part"]=="rust-test"][0]; assert v["ok"] and len(rt["shards"])==3, v' "$tmp/state-sh-ok/runs/$SHA.json" \
+    && pass "--rust-test-shards 3: 3 shard jobs, per-shard supersede keys, 1 combined success status and 3 shard receipts" \
+    || fail "sh-ok" "rc=$rc $(cat "$tmp/c-sh-ok" "$tmp/o-sh-ok")"
+export STUB_FAIL="rust-test/2"
+rc="$(run_checks sh-fail --parts rust-test --rust-test-shards 3)"
+unset STUB_FAIL
+[ "$rc" = 1 ] && [[ "$(final sh-fail rust-test)" == *'"state": "failure"'* ]] && [[ "$(final sh-fail rust-test)" == *"1/3 shards failed"* ]] \
+    && pass "one failing shard -> combined rust-test failure status, exit 1" || fail "sh-fail" "rc=$rc $(cat "$tmp/o-sh-fail")"
+export STUB_LOST="rust-test/3"
+rc="$(run_checks sh-lost --parts rust-test --rust-test-shards 3)"
+unset STUB_LOST
+[ "$rc" = 1 ] && [[ "$(final sh-lost rust-test)" == *'"state": "error"'* ]] && [[ "$(final sh-lost rust-test)" == *"1/3 shards errored"* ]] \
+    && pass "one lost shard -> combined rust-test error status, exit 1" || fail "sh-lost" "rc=$rc $(cat "$tmp/o-sh-lost")"
+export STUB_DIR="$tmp/s-sh-split" STUB_CALLS="$tmp/c-sh-split" K2_CI_STATE="$tmp/state-sh-split" STUB_RUNNING="rust-test/2"
+mkdir -p "$STUB_DIR"; : > "$STUB_CALLS"
+bash "$tmp/rc/scripts/ci/run-checks.sh" "$SHA" --submit-only --parts rust-test --rust-test-shards 3 > "$tmp/o-sh-split" 2>&1
+rc=0; bash "$tmp/rc/scripts/ci/run-checks.sh" --reap "$SHA" > "$tmp/o-sh-reap1" 2>&1 || rc=$?
+[ "$rc" = 10 ] && [ -s "$K2_CI_STATE/inflight/$SHA.tsv" ] \
+    && pass "sharded --reap waits while any shard is still running (exit 10)" || fail "sh-reap1" "rc=$rc $(cat "$tmp/o-sh-reap1")"
+touch "$STUB_DIR/done-rust-test/2" 2>/dev/null || { mkdir -p "$STUB_DIR/done-rust-test"; touch "$STUB_DIR/done-rust-test/2"; }
+rc=0; bash "$tmp/rc/scripts/ci/run-checks.sh" --reap "$SHA" > "$tmp/o-sh-reap2" 2>&1 || rc=$?
+unset STUB_RUNNING
+[ "$rc" = 0 ] && [[ "$(grep 'context": "k2-compute/rust-test"' "$tmp/o-sh-reap2" | tail -1)" == *'"state": "success"'* ]] \
+    && [ ! -e "$K2_CI_STATE/inflight/$SHA.tsv" ] \
+    && pass "sharded --reap posts combined success once all shards finish" || fail "sh-reap2" "rc=$rc $(cat "$tmp/o-sh-reap2")"
 
 echo "k2-ci-poll.sh (local origin):"
 git init -q --bare "$tmp/origin.git"

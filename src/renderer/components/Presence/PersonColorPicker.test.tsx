@@ -57,6 +57,14 @@ describe('the colour well', () => {
     expect(swatch).toMatch(/border-radius:\s*inherit/)
   })
 
+  it('guard: in Glass the colour takes the well’s curve, so no gap shows inside its corners', () => {
+    const squircle = readFileSync(join(dir, '../../corners-squircle.css'), 'utf8')
+    for (const part of ['color-swatch-wrapper,', 'color-swatch {\n    corner-shape: var(--corner-shape-control);']) {
+      expect(squircle).toMatch(/:where\(\.k2-color-well\)/)
+      expect(squircle).toContain(`::-webkit-${part}`)
+    }
+  })
+
   it('so Glass draws a pill (the field radius is at least half the 24px well) and Terminal a square', () => {
     expect(fieldRadius('glass')).toBeGreaterThanOrEqual(12)
     expect(fieldRadius('terminal')).toBe(0)

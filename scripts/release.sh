@@ -1595,13 +1595,24 @@ K2_WIN_BG_LOG=""
 K2_WIN_BUILD_COMMIT=""
 K2_WIN_BUILD_TREE=""
 
+# k2_windows_write_meta <tree>: dist-windows/.built-<v>.meta for the setup
+# just built from <tree> (its sha256), so a K2_RELEASE_RESUME run reuses it
+# (k2_windows_reuse_check) instead of building it again.
+k2_windows_write_meta() {
+    local tree="$1" setup_path="$PROJECT_DIR/dist-windows/${K2RN_SETUP_EXE}" sha
+    [ -n "$tree" ] && [ -f "$setup_path" ] && ! k2dry_on || return 0
+    sha="$(shasum -a 256 "$setup_path" | awk '{print $1}')"
+    printf 'version=%s\nbrand=%s\ntree=%s\nsetup=%s\nsha256=%s\n' \
+        "$VERSION" "${K2RN_BRAND_ID:-k2}" "$tree" "$K2RN_SETUP_EXE" "$sha" \
+        > "$PROJECT_DIR/dist-windows/.built-${VERSION}.meta"
+}
+
 k2_windows_bg_start() {
     [ "${K2_SKIP_WINDOWS_NSIS:-0}" != "1" ] || return 0
     [ "${K2_WINDOWS_EARLY:-1}" = "1" ] || return 0
     K2_WIN_BG_STARTED=1
     K2_WIN_BG_PID=""
     K2_WIN_BG_RC=""
-    rm -f "$PROJECT_DIR/dist-windows/.built-${VERSION}.meta"
 
     local commit="${K2_SHADOW_COMMIT:-}"
     if [ -z "$commit" ]; then
@@ -1618,6 +1629,14 @@ k2_windows_bg_start() {
     fi
     K2_WIN_BUILD_COMMIT="$commit"
     K2_WIN_BUILD_TREE="$(git rev-parse "${commit}^{tree}")"
+    # A resumed run (K2_RELEASE_RESUME): the first run's finished setup, when
+    # it was built from this same tree, is the one to ship. Its build used
+    # the same signing session, so the box isn't asked a second time.
+    if [ -n "${K2_RELEASE_RESUME:-}" ] && k2_windows_reuse_check "$K2_WIN_BUILD_TREE"; then
+        K2_WIN_BG_RC=0
+        return 0
+    fi
+    rm -f "$PROJECT_DIR/dist-windows/.built-${VERSION}.meta"
 
     echo ""
     echo "Step 1.6c: Pre-fetching dfn3 + Windows frpc, then starting Windows NSIS on ${K2_WINDOWS_SSH_HOST:-k2-win-ax41} in background..."
@@ -1635,14 +1654,17 @@ k2_windows_bg_start() {
     K2_WIN_BG_LOG="$PROJECT_DIR/dist-windows/.build-${VERSION}.log"
     : > "$K2_WIN_BG_LOG"
     (
-        K2_WINDOWS_REF="$K2_WIN_BUILD_COMMIT" exec "$PROJECT_DIR/scripts/windows-nsis-build.sh" "$VERSION"
+        K2_WINDOWS_REF="$K2_WIN_BUILD_COMMIT" "$PROJECT_DIR/scripts/windows-nsis-build.sh" "$VERSION" || exit $?
+        # Finished: recorded now, not only at Step 9.5, so a run that stops
+        # in between can resume without a second build.
+        k2_windows_write_meta "$K2_WIN_BUILD_TREE"
     ) >"$K2_WIN_BG_LOG" 2>&1 </dev/null &
     K2_WIN_BG_PID=$!
     echo "  Windows NSIS (AX41) started in background (pid ${K2_WIN_BG_PID}, commit ${K2_WIN_BUILD_COMMIT:0:12}, tree ${K2_WIN_BUILD_TREE:0:12}); collected at Step 9.5."
 }
 
 k2_windows_bg_wait() {
-    local rc=0 tagged_tree setup_path sha
+    local rc=0 tagged_tree
     if [ -n "${K2_WIN_BG_PID:-}" ]; then
         echo "  Waiting for background Windows NSIS build (pid ${K2_WIN_BG_PID})..."
         wait "$K2_WIN_BG_PID" || rc=$?
@@ -1659,13 +1681,7 @@ k2_windows_bg_wait() {
         echo "  WARNING: Windows NSIS built tree ${K2_WIN_BUILD_TREE:0:12} at Step 1.6c, but Step 8.9 tagged ${tagged_tree:0:12}; refusing to upload (not spawning a second AX41 build)." >&2
         rc=1
     fi
-    setup_path="$PROJECT_DIR/dist-windows/${K2RN_SETUP_EXE}"
-    if [ "$rc" -eq 0 ] && [ -f "$setup_path" ] && ! k2dry_on; then
-        sha="$(shasum -a 256 "$setup_path" | awk '{print $1}')"
-        printf 'version=%s\nbrand=%s\ntree=%s\nsetup=%s\nsha256=%s\n' \
-            "$VERSION" "${K2RN_BRAND_ID:-k2}" "$tagged_tree" "$K2RN_SETUP_EXE" "$sha" \
-            > "$PROJECT_DIR/dist-windows/.built-${VERSION}.meta"
-    fi
+    if [ "$rc" -eq 0 ]; then k2_windows_write_meta "$tagged_tree"; fi
     return "$rc"
 }
 
@@ -1685,7 +1701,11 @@ k2_windows_bg_kill() {
     fi
 }
 
+# k2_windows_reuse_check [tree]: 0 when dist-windows holds a finished setup
+# for this version and brand, built from [tree] (default: the tagged tree),
+# with the recorded sha256.
 k2_windows_reuse_check() {
+    local want_tree="${1:-}"
     local meta="$PROJECT_DIR/dist-windows/.built-${VERSION}.meta"
     local setup_path="$PROJECT_DIR/dist-windows/${K2RN_SETUP_EXE}"
     local sums_path="$PROJECT_DIR/dist-windows/SHA256SUMS-windows-x86_64.txt"
@@ -1696,7 +1716,7 @@ k2_windows_reuse_check() {
     m_tree="$(sed -n 's/^tree=//p' "$meta")"
     m_setup="$(sed -n 's/^setup=//p' "$meta")"
     m_sha="$(sed -n 's/^sha256=//p' "$meta")"
-    tagged_tree="$(git rev-parse "${K2_RELEASE_TREE_REF:-HEAD}^{tree}" 2>/dev/null || true)"
+    tagged_tree="${want_tree:-$(git rev-parse "${K2_RELEASE_TREE_REF:-HEAD}^{tree}" 2>/dev/null || true)}"
     got_sha="$(shasum -a 256 "$setup_path" | awk '{print $1}')"
     [ "$m_ver" = "$VERSION" ] && [ "$m_brand" = "${K2RN_BRAND_ID:-k2}" ] \
         && [ "$m_tree" = "$tagged_tree" ] && [ "$m_setup" = "$K2RN_SETUP_EXE" ] \
@@ -2095,6 +2115,24 @@ if [ "$K2_SIGNER" = k2sign ]; then
 else
     echo "  K2_SIGNER=keychain (rollback): no approval session; the stopgap signs as this user."
 fi
+
+# ── The names Steps 3–7.2 share ──
+# Set here, before the fresh-run and K2_RELEASE_RESUME=5|6|7 paths split:
+# a resumed run skips Steps 3–4, where they used to be set first, and under
+# set -u its Step 7 notarization and Step 7.2 (the Intel app) then stopped
+# on an unbound name, after Step 1.6c had already sent the Linux and
+# Windows builds. Steps 3, 3.6 and 4 still set (and check) them as before.
+ENTITLEMENTS="${PROJECT_DIR}/src-tauri/entitlements.plist"
+DAEMON_ENTITLEMENTS="${PROJECT_DIR}/src-tauri/entitlements-daemon.plist"
+STANDALONE_STAGE="$PROJECT_DIR/target/release/standalone-daemon"
+NOTARY_AUTH=()
+while IFS= read -r arg; do NOTARY_AUTH+=("$arg"); done < <(notary_auth_args)
+# Poll the background standalone daemon build only when one was started
+# (Step 3.6 of this run): a resumed run has none, and builds it at Step 8.5.
+k2_standalone_poll_started() {
+    [ -n "${K2_STANDALONE_PID:-}" ] || [ -n "${K2_STANDALONE_RC:-}" ] || return 0
+    k2_standalone_macos_daemon_poll "$STANDALONE_STAGE"
+}
 
 if [ "$SKIP_BUILD" = 0 ]; then
 if [ "${RESUME_STEP:-0}" -lt 5 ]; then
@@ -2514,7 +2552,12 @@ else
     k2dry_step 1.6c "Linux (K2 Compute) + Windows (AX41) builds (submit, resumed)"
     _rt_step 1.6c "Linux (K2 Compute) + Windows (AX41) builds (submit)"
     k2_shadow_start
+    # Reuses the first run's finished Windows build when it is this tree's
+    # (.built-<v>.meta, k2_windows_bg_start); else builds it once.
     k2_windows_bg_start
+    # The opted-in Intel compute leg (K2_INTEL_MAC_BUILD=compute) is sent
+    # again too: Step 7.2 would otherwise build Intel here without a word.
+    k2_intel_compute_start || exit 1
 fi
 
 if [ "${RESUME_STEP:-0}" -le 5 ]; then
@@ -2630,7 +2673,7 @@ _rt_start 7:dmg-staple "Staple the DMG"
 staple_with_retry "target/release/bundle/dmg/${K2RN_DMG}"
 _rt_end 7:dmg-staple
 echo "  DMG notarized and stapled."
-k2_standalone_macos_daemon_poll "$STANDALONE_STAGE" || exit 1
+k2_standalone_poll_started || exit 1
 
 # ── Step 7.2: the Intel Mac's app (0.47.0) ──
 # Rosson 12-03: a separate x86_64 app beside the Apple silicon one, never a

@@ -177,6 +177,62 @@ else
     fail "--check-bundle wrong-brand message" "$out"
 fi
 
+echo "== K2_RELEASE_RESUME=5|6|7 runs Steps 5-7.2 under set -u (release.sh as written, stubbed) =="
+# release.sh from the end of Step 1.55 to Step 7.5, as written: the fresh-run
+# path (Steps 0.5-4) is skipped by a resume, and what Steps 5-7.2 read
+# must still be set. Nothing real runs: xcrun and codesign are stand-ins,
+# the build and signing steps are functions that log.
+python3 -I - "$REL" "$tmp/resume-steps.sh" <<'PY'
+import sys
+s = open(sys.argv[1]).read()
+start = 'echo "  K2_SIGNER=keychain (rollback): no approval session; the stopgap signs as this user."\nfi\n'
+i = s.index(start) + len(start)
+j = s.index("# ── Step 7.5: Clean-VM new-user pairing smoke", i)
+open(sys.argv[2], "w").write(s[i:j])
+PY
+rs="$tmp/resume-run"
+mkdir -p "$rs/bin" "$rs/proj/target/release/bundle/dmg"
+for t in xcrun codesign; do
+    printf '#!/bin/bash\necho "%s $*" >> "$T_EVENTS"\n' "$t" > "$rs/bin/$t"
+    chmod +x "$rs/bin/$t"
+done
+printf '{"version": "0.47.4"}\n' > "$rs/proj/package.json"
+resume_steps() { # <resume step>
+    local rc=0
+    : > "$rs/events"
+    (cd "$rs/proj" && env PATH="$rs/bin:$PATH" T_EVENTS="$rs/events" PROJECT_DIR="$rs/proj" RESUME_STEP="$1" K2_RELEASE_RESUME="$1" \
+        bash -c 'set -euo pipefail
+            SKIP_BUILD=0 VERSION=0.47.4 TAG=v0.47.4 K2RN_APP=K5.app K2RN_DMG=K5_0.47.4_aarch64.dmg K2RN_MAC_X64=1 K2RN_DMG_X64=K5_0.47.4_x64.dmg
+            K2RN_APP_TARBALL=K5.app.tar.gz K2_BUILD_RECORD=/dev/null SIGNING_IDENTITY="Developer ID Application: Test" KEYCHAIN_PROFILE=test-profile
+            K2_STANDALONE_PID="" K2_STANDALONE_RC=""
+            ev() { echo "$*" >> "$T_EVENTS"; }
+            notary_auth_args() { printf "%s\n" --keychain-profile "$KEYCHAIN_PROFILE"; }
+            k2dry_on() { return 1; }; k2dry_step() { :; }; _rt_step() { :; }; _rt_skip() { :; }; _rt_start() { :; }; _rt_end() { :; }
+            k2_shadow_start() { ev shadow-start; }; k2_windows_bg_start() { ev windows-start; }; k2_intel_compute_start() { ev intel-compute-start; }
+            k2_release_apply_version_bump() { ev bump; }
+            staple_with_retry() { ev "staple $1"; }
+            k2_resume_record_artifact() { :; }
+            k2_standalone_macos_daemon_poll() { ev "standalone-poll $*"; }
+            k2_standalone_macos_daemon_wait() { ev "standalone-wait $*"; }
+            k2_intel_app_leg() { ev "intel-leg $*"; }
+            source "$0"
+            ev done' "$tmp/resume-steps.sh") > "$rs/out" 2>&1 || rc=$?
+    echo "$rc"
+}
+rc="$(resume_steps 7)"
+if [ "$rc" = 0 ] && grep -qx "xcrun notarytool submit target/release/bundle/dmg/K5_0.47.4_aarch64.dmg --keychain-profile test-profile --wait" "$rs/events" \
+    && grep -qx "intel-leg Developer ID Application: Test $rs/proj/src-tauri/entitlements.plist $rs/proj/src-tauri/entitlements-daemon.plist $rs/proj/target/release/daemon-dist --keychain-profile test-profile" "$rs/events" \
+    && ! grep -q "^standalone-poll" "$rs/events" && grep -qx done "$rs/events"; then
+    pass "K2_RELEASE_RESUME=7: Step 7 notarizes with the notary auth, Step 7.2 gets both entitlements (no unbound name under set -u)"
+else
+    fail "resume 7 under set -u" "rc=$rc $(tail -5 "$rs/out") events: $(tr '\n' '|' < "$rs/events")"
+fi
+if [ "$(grep -v "^codesign" "$rs/events" | head -n 3 | tr '\n' '|')" = "shadow-start|windows-start|intel-compute-start|" ]; then
+    pass "a resumed run sends Linux, then Windows (reuse checked inside), then the opted-in Intel compute leg"
+else
+    fail "resume submits" "$(tr '\n' '|' < "$rs/events")"
+fi
+
 echo ""
 echo "release-resume-and-check-bundle: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

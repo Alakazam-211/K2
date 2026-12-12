@@ -206,7 +206,8 @@ node_chk  = at('bash "$PROJECT_DIR/scripts/sign-k2-node.sh" --check "$NODE_NOTAR
 node_sub  = at('NODE_NOTARY_ID="$(k2_notary_submit_nowait "$NODE_ZIP")" || exit 1')
 app_sub   = at('xcrun notarytool submit "/tmp/${K2RN_NOTARY_ZIP}" \\\n    "${NOTARY_AUTH[@]}" --wait')
 app_stap  = at('staple_with_retry "$K2RN_APP"')
-poll      = [m.start() for m in re.finditer(r'^k2_standalone_macos_daemon_poll "\$STANDALONE_STAGE" \|\| exit 1$', s, re.M)]
+# Step 7's poll goes through k2_standalone_poll_started (a resumed run has no build to poll).
+poll      = [m.start() for m in re.finditer(r'^(k2_standalone_macos_daemon_poll "\$STANDALONE_STAGE"|k2_standalone_poll_started) \|\| exit 1$', s, re.M)]
 dmg_sub   = at('xcrun notarytool submit "target/release/bundle/dmg/${K2RN_DMG}" \\\n    "${NOTARY_AUTH[@]}" --wait')
 dmg_stap  = at('staple_with_retry "target/release/bundle/dmg/${K2RN_DMG}"')
 vm        = at('"$PROJECT_DIR/scripts/vm-newuser-pair-smoke.sh"')

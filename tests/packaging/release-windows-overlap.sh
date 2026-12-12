@@ -170,6 +170,30 @@ else
     fail "skip windows" "$out; events=$(cat "$tmp/events")"
 fi
 
+# 7. A run that stops after its Windows build finished (before Step 9.5)
+# leaves a meta for that build's tree; the K2_RELEASE_RESUME run's Step
+# 1.6c reuses it and never asks the box for a second build.
+rm -rf "$repo/dist-windows"
+if out="$(run_win 'k2_windows_bg_start; wait "$K2_WIN_BG_PID"' 2>&1)" && [ -f "$repo/dist-windows/.built-0.47.4.meta" ] \
+    && grep -qx "tree=$(git -C "$repo" rev-parse 'HEAD^{tree}')" "$repo/dist-windows/.built-0.47.4.meta"; then
+    pass "a finished background Windows build records its tree at once (not only at Step 9.5)"
+else
+    fail "meta at build end" "$out; $(cat "$repo/dist-windows/.built-0.47.4.meta" 2>&1)"
+fi
+if out="$(run_win 'k2_windows_bg_start; k2_windows_bg_wait' K2_RELEASE_RESUME=6 2>&1)" \
+    && ! grep -q '^windows-start ' "$tmp/events" && grep -q "Reusing finished Windows NSIS setup" <<<"$out"; then
+    pass "K2_RELEASE_RESUME=6: Step 1.6c reuses the finished setup of the same tree (no second build on the Windows box); Step 9.5 takes it"
+else
+    fail "resume reuse at 1.6c" "$out; events=$(cat "$tmp/events")"
+fi
+git -C "$repo" commit -q --allow-empty -m "a fix" && printf 'x\n' > "$repo/fix.txt" && git -C "$repo" add fix.txt && git -C "$repo" commit -qm fix
+if out="$(run_win 'k2_windows_bg_start; k2_windows_bg_wait' K2_RELEASE_RESUME=6 2>&1)" \
+    && [ "$(grep -c '^windows-start ' "$tmp/events")" = 1 ]; then
+    pass "K2_RELEASE_RESUME on another tree: built once again, the old setup not reused"
+else
+    fail "resume other tree" "$out; events=$(cat "$tmp/events")"
+fi
+
 echo "== fetch-frpc.sh Windows short-circuit =="
 # Verify stage_windows_from_github short-circuits without curl/unzip when pinned binary already exists.
 stub_bin="$tmp/stub-bin"

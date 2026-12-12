@@ -287,8 +287,9 @@ Debug it (guarded Apps; agents need "Build and run Apps"):
 Leave the container (owner only, Linux):
   k2 app exception <app-id> on [--device dri-render128]... [--reason TEXT]
                                        Run it as a sandboxed system process for a
-                                       device a container can't reach. Asks for
-                                       an owner confirm. Label: Open (process).
+                                       device a container can't reach. From a
+                                       terminal outside K2; no confirm.
+                                       Label: Open (process).
                                        Runs as a plain process, with less
                                        isolation from your other process Apps
                                        than a containerised App.

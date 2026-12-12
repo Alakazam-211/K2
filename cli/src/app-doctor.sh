@@ -2200,7 +2200,7 @@ sys.exit(code if isinstance(code, int) and 0 <= code <= 255 else (0 if code is N
 # k2 app exception <app-id> on [--device D]... [--reason TEXT] | off
 # The process exception (§4.3): the App leaves its guarded container and
 # runs as a sandboxed system process (for a device a container can't
-# reach). `on` is the server owner's, in person, with an owner confirm;
+# reach). `on` is the server owner's, in person (no confirm since 0.47.0);
 # agents get owner_only. `off` (back to the guarded container) is anyone
 # who may manage the App.
 cmd_app_exception() {

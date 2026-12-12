@@ -1,8 +1,7 @@
 //! The `process` exception (`prd-k2-app-runtime-v1` §4.3, AR45): the one
 //! App kind systemd runs directly. The owner moves an App out of the
 //! guarded container (for a device a container can't reach, §4.1), in
-//! person, with an owner confirm (`POST /cli/app/exception`); its label is
-//! "Open (process)".
+//! person (`POST /cli/app/exception`); its label is "Open (process)".
 //!
 //! It is still walled, just differently:
 //! - a **system** unit `k2app-process@<id>.service` (root helper template)

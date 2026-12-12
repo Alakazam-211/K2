@@ -3,9 +3,9 @@
 //!
 //! Turning it **on** loosens the App's wall (a sandboxed system unit
 //! instead of the guarded container, plus device grants): only the
-//! server's owner, in person, with a fresh owner confirm bound to this App
-//! (vault action `app-process-exception`; "lowering to process always
-//! needs a per-event approval"). Agents never: they get `owner_only` with
+//! server's owner (the owner token or an Owner login), each time, with no
+//! confirm since 0.47.0: the role decides, and a `confirmToken` from an
+//! older client is ignored. Agents never: they get `owner_only` with
 //! the command to hand to their human. Turning it **off** (back to the
 //! guarded container) is a tightening: anyone who may manage the App.
 //!
@@ -121,7 +121,7 @@ pub(crate) fn route(who: &Who, body: &[u8]) -> R<J> {
             codes::OWNER_ONLY,
             403,
             concat!("moving an App out of its guarded container is the server owner's call, in person: ask your owner to run \
-             `", cli_name!(), " app exception <app> on [--device …]` from a terminal outside ", product_name!(), " (it asks for an owner confirm)"),
+             `", cli_name!(), " app exception <app> on [--device …]` from a terminal outside ", product_name!()),
         ));
     }
     let app = app_for(who, s(&v, "app"))?;

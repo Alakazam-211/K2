@@ -3,63 +3,84 @@
 User-facing highlights of recent updates. Developer-facing per-version notes
 live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
-## 0.47.5 — Messages you can check, and a smoother switch
+## 0.47.5 — A smoother switch, Home across your servers, and guided tours
 
 ### Switching from K2
-- **The `k2` command moves to K5 by itself.** After the switch, K5 points the `k2` command at K5 and adds a `k5` command, with no card and no administrator prompt.
-- **The switch works on Macs without Xcode.** K5's check that the new app is notarized used a tool that needs Xcode, so on most Macs the switch stopped with "K5 didn't pass K2's checks". It now asks macOS's own Gatekeeper.
-- **Apple's developer tools installer opens in front of K5,** not hidden behind it, when the setup list installs git on a Mac.
+- **A clearer first screen.** K5's first screen now walks you through the switch step by step: confirm once in K2, wait while K5 takes over, and K5 restarts by itself. If something stops the switch, it says why in plain words and what to do next. If it can't finish, K5 puts K2 back as it was, or tries again the next time it opens.
+- **Start fresh asks first,** because you can't switch from K2 later if you do.
+- **The switch works on Macs without Xcode.** On most Macs it used to stop with "K5 didn't pass K2's checks".
+- **The `k2` command moves to K5 by itself,** with a `k5` command beside it and no administrator prompt.
+- **K5 has its own logo** inside the app, where some screens still showed K2's.
+- Switching needs K2 0.46.21 or newer. Update K2 first if K5 asks you to.
 
-### Messages between agents
-- **Check whether a message arrived:** `k5 msg log` lists a workspace's own messages (in and out, with what happened to each), and `k5 msg show <id>` shows one. See "Did it arrive?" in `k5 study send`.
-- When a message is typed into an agent that is busy, the answer now says so (`recipient_busy: true`), because K5 can't yet see whether the agent read it.
-- An agent that hires another with `--connect` now connects the new agent, not itself.
+### Look & feel
+- **Corners, your way.** Settings → Themes → Corners (in Glass) goes from square to very round.
+- **Squircle-style corners on Mac and Linux.** Glass boxes and buttons now curve more smoothly into their sides. Windows draws the real squircle shape. Prefer plain round corners? Settings → Themes → Corner shape.
+- **Reduce glass.** Settings → Themes → Reduce glass turns the see-through surfaces into solid ones. It follows your system's setting unless you change it.
+- **Smoother chats in Glass** while an agent is writing, and the newest message always rests clear of the message box.
+- **Chats, Files and Agent drawers now match:** the same headers, rows and right-click menu, with plainer words. If your chats can't load, there's a Retry button.
+- **Esc closes one thing at a time.** With a menu open over a page, panel or dialog, the first Esc closes only the menu.
+- **More by keyboard:** arrow keys move between drawer tabs and through right-click submenus, and Enter in a dialog presses the button you're on.
 
-### Agents and apps
-- **Claude Code settings stop growing.** K5 added its hook entries to `~/.claude/settings.json` again every 10 minutes, until Claude Code skipped the file and your own settings with it. K5 now finds its own entries and folds the copies into one, after a backup.
-- **Windows: K5 installs Grok** (from WinGet), as it installs Claude, Codex and Gemini.
-- A chat no longer reopens in Split view after your computer sleeps.
-- A paused App's keys stop working until the App is resumed.
-- Installing or turning on call recording waits for its own job to finish, so a new server's setup no longer stops early.
-- Agents can work with more of a Photoshop file's layers.
-- **A workspace's main chat is now called Primary** in K5's commands, help and messages (`k5 sessions main`, `k5 agent harness`, `k5 agent refresh`); every other session is a sidecar. The commands and flags themselves don't change.
+### Sessions in the Thread (experimental)
+- **See all of a workspace's agent sessions inside its Chat tab,** instead of as tabs along the top: the agent's Primary chat, its sidecars and the rest, with a dot on the ones that need you. Choose one to show it in the Chat tab, and **Back to Primary** shows the agent's Primary chat again. You can still open a session as its own tab.
+- It's off until you turn it on in Workspace settings → **Sessions in the Thread**. It changes that workspace for everyone on the server.
 
-### Kessel
-- Kessel: you can accept Claude's bypass-permissions mode once in the first-agent sheet. To have Claude ask again, go to Workspace settings → Agent.
+### Home, across your servers
+- **Home and Server, side by side in the top bar.** Home is yours: chats, projects and tickets from every server you're signed in to. Server is the one you have open. Switch at the left of the bar, or press ⌃⌘0 (Ctrl+Alt+0 on Windows and Linux). Prefer the earlier bar? Settings → General → This computer → **Home and Server top bar**.
+- **Your tickets from every server in one list,** with the ones waiting on you first. Answer them there, without switching servers.
+- **Add projects from your other servers to Home,** read them and chat in them. Your list follows you to your other devices.
+- If you edit a saved server to use another login or address, K5 no longer keeps the old password with it. You sign in again.
 
-### Compute
-- `k5 compute run --cold-slot` starts a job on a clean build folder, and a job stopped because its node's build folder started out too big is tried again once on a clean one, by itself.
-- A job's log warns when its build folder reaches 85% of the node's disk limit, before the node stops it.
+### Guided tours and setup
+- **Learn your way around.** Get started has three short tours you take on the app itself: **Tour the app**, **Get around a workspace** and **Make an agent**. Stop whenever you like and pick up where you left off, or take one again from Settings → Getting started → Tours.
+- **Short guides** show you each step of linking your subdomain and connecting your phone.
+- **Answer Claude's bypass-permissions question once.** When you make your first agent with Claude, you can accept it there for every session in that agent's workspace. To change your answer, go to Workspace settings → Agent.
+- **Apple's developer tools installer opens in front of K5,** not hidden behind it.
+- **The Agent drawer shows who can manage other agents' permissions.** Only an Owner can change it.
 
 ### Agents do more for themselves
-- **An agent that hires agents can now place its own hires.** While "Let this agent hire agents" is on, it can put an agent it hired in an existing focus group or one of your Home groups, and connect it, with no card: `k5 agent hire … --focus-group <group> --home-group <group> --connect <agent>`, or later `k5 focus-group add` and `k5 home-group add`. Each placement shows on that hire's record. It 
-- Any other Home group placement by an agent is a permission card, `home-groups.add`. Only the person whose Home it is can answer it, and their Allow puts the agent in their own Home group.
-- **Agents now look things up themselves instead of asking you.** From its own terminal an agent reads the workspace list (its own and connected workspaces only), who is online, Keep awake, update and handoff status, whether a handover to K5 is armed, the K2 Connect names and settings (no secrets), API key names, remote-session grants (no tokens), this serve
-- **`k5 push log --json`: a phone change's `token` field is now `tokenFingerprint`.** It always held a short fingerprint of the phone's push token, never the token; the new name says so and matches the phone list.
+- **Agents can install what they need on a Linux server.** Packages from the server's own software sources just install. For any other administrator command, the agent shows you a card with that exact command, and it runs only if you allow it. An isolated agent still gets no administrator access at all.
+- **Say yes to one exact request.** When an agent is refused something no other card covers, it can ask you to run that one request, once. The card shows what it would do and who can allow it. If something can't be asked for, the agent is told why.
+- **More steps you can approve with one click:** which person an agent acts for, the server's extra isolation checks, and giving an agent its own Anthropic key.
+- **Agents place the agents they hire.** An agent you let hire others can put its new agents in one of your existing groups and connect them, without a card for each step.
+- **Agents look things up instead of asking you,** such as who is online, whether an update is ready, or their own usage. They can't read your server's logins or any secret.
 
-### Live docs
-- **Watch your agent build a live doc.** Your agent can now build a live doc while you watch and join in. It makes the file and its live doc in one step (a drawing starts as an empty drawing), opens it as a tab in your app without taking you away from what you're looking at, and leaves a line in your Thread with a link to it. It can also see what it built: it draws the doc as an image, or exactly the part you have on screen, so it can check its work the way you see it. When it edits faster than the doc allows, it waits its turn and tries again instead of failing.
+### Documents you build together
+- **Watch your agent build a document.** It opens as a tab without taking you away from what you're doing, with a link in your Thread, and you can join in. When it edits faster than the document allows, it waits its turn and tries again instead of failing.
 
 ### Phones
-- **A phone that signs in with a password now stays signed in like a paired phone.** The Companion can ask for a phone sign-in when it signs in with a username and password: the sign-in lasts 30 days from the phone's last use (at most 180 days), instead of a fixed 7. Signing in again on the same phone replaces its earlier sign-in, and a person can have up to 20 phones signed in, as with pairing. A
-- **When a phone is signed out, the server now says why**: it expired, went unused for 30 days, reached 180 days, the password or role changed, the login was turned off or removed, someone signed it out, the same phone paired or signed in again, it was the person's 21st phone, or the person signed out. The answer is otherwise the same as before, so older phones keep working. The server remembers w
-- **You hear about every phone that signs in with your password**, the same way you hear about a paired phone: the notice names the phone and the time. Changing the password, turning the login off or changing its role signs those phones out too.
-- **With web access off, a phone's password sign-in says why it was refused** ("Web sign-in is off on this server") and where to find a pairing code instead.
+- **Signing in with a password now keeps your phone signed in** for 30 days from its last use (180 days at most), instead of 7 days in all. Your phone needs an up-to-date Companion app.
+- **You're told about every phone that signs in with your password,** and a phone that's been signed out says why.
 
-### Cards
-- **An agent refused something no other card covers can now ask you to run that exact request once.** Its refusal ends with `Ask with: k5 permission request request.once ref=… hash=…`. The card shows the exact request (its method, its route, a plain line about what it does, its query and body) and who can allow it: the owner for the owner's routes, else an Owner or Admin. Allow runs it once, as yo
-- **What can't be asked for on this card now says why in one line**, never "go to Settings": secrets an agent must never hold (anything whose answer hands back a secret value, key, token or link, such as showing a vault secret, recovery keys, minted passes and keys, mailbox passwords), steps at a machine (root helper, Podman, pairing a signer), safety deny lists (boot-changing packages, ports that
-- Each run of this card is in the Access Audit: who allowed it, which agent and workspace asked, the card and the request's hash, and what it ran (never its body or answer).
-- An agent can never answer a card, least of all one it or its own workspace asked for.
+### Terminal and everyday fixes
+- **Right-click in a terminal** for Copy, Paste, Select All and Clear. It works inside tools like tmux and vim too.
+- **Check whether a message arrived.** Agents can list a workspace's messages and see what happened to each one (`k5 msg log`), and are told when the agent they wrote to is busy.
+- **An agent's main chat is now called Primary** everywhere in K5.
+- **Claude Code settings stop growing.** K5 could add the same entries to Claude Code's settings file again and again, until Claude Code skipped the file and your own settings with it. K5 now cleans up the copies, after a backup.
+- **A command an agent starts in a new terminal runs once,** in one tab in its own workspace. It used to open a copy in every window and could run again later.
+- **Less noise in your chats.** When an agent adds or removes a scheduled job, that now shows in the agent's Chatter. You still see it in the chat when a job fails.
+- **Notices from K5 itself** (a full disk, an App that won't start, a security notice) now count on the Tickets badge, so you don't miss them.
+- A chat no longer reopens in Split view after your computer sleeps.
+- When an agent hires another and connects it, the connection now goes to the new agent.
+- Checking for updates no longer shows a red error when there's simply no update yet.
+- On Windows, K5 can install Grok, as it does Claude, Codex and Gemini.
+- Agents can work with more of a Photoshop file's layers.
 
-### Vault
-- An agent that asks for a secret in another workspace now gets the same answer whether or not that secret exists.
-
-### Fixes
-- Mail autoconfig apply and DNS record removal now run the same zone checks as adding a record.
+### Servers and compute
+- **Bigger projects can run on your compute machines from anywhere.** The first copy of a project's source can now be up to 100 MB over the internet (it was 50 MB).
+- **Fewer failed builds on a full machine.** A job that stopped because earlier jobs left its build folder too big is tried again once on a clean one, and a job's log warns you before it runs out of room. To start clean yourself, add `--cold-slot`.
+- **Add machines with a link.** Settings → Compute → Add machines makes a link you can use on several computers. You choose how many can join, for how long, and whether you approve each one.
+- **One stuck message to another server no longer holds up the rest.** If a message can't be delivered, the agent that sent it is told why, and you can drop it with `k5 fed outbox drop`.
+- **Unpair or block another server:** `k5 connections unpair <server>` or `k5 connections block <server>`. Messages from a blocked server stop right away, and it can't pair again until you unblock it.
+- Turning on call recording on a new server now waits for its own setup to finish, instead of stopping early.
 
 ### Security
-- Mail: a reply or draft no longer carries a line break hidden in another message's ID into its headers, and two libraries are updated for security advisories.
+- **Email:** a crafted sender name or address could slip hidden text into the headers of a reply draft, and a very large email sent with an attachment could keep the server busy for a long time. Both are fixed.
+- **Pausing an App now stops all of it:** its keys and its file storage are refused until you resume it.
+- An agent that asks for a secret in another workspace gets the same answer whether or not that secret exists.
+- Automatic mail setup and removing a DNS record now make the same ownership checks as adding a record.
+- **Recovery keys stay hidden** until you choose Show, hide again after 30 seconds, and have no Copy button.
 
 ## 0.47.4 — K5 opens by itself after the switch
 

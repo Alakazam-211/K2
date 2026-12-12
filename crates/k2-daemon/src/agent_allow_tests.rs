@@ -348,10 +348,11 @@ fn seed_secrets(f: &Fixture) -> Seeded {
         v
     };
 
-    // A login (its password hash lives in the people store).
+    // A login (its password hash lives in the people store). No Shared
+    // route lists logins (no agent reads /cli/users, t1_1), so its name is
+    // not one the walk must see; its password must still appear nowhere.
     k2_core::connect_users::add_user("allow-scan", "a password 12345").expect("a login");
     secrets.push(("a login's password", "a password 12345".to_string()));
-    shown.push("allow-scan".to_string());
 
     // A push phone: its vendor token and its E2E key (public key + psk).
     let vendor = "k2fake-apns-vendor-token-5f3a9c0e7b1d24688e0f1a2b3c4d5e6f".to_string();

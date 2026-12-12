@@ -821,7 +821,10 @@ fn a_block_cancels_the_servers_pending_handoffs_and_refuses_new_ones() {
         assert_eq!(r.status, "403 Forbidden", "{}", r.body);
         assert!(v.handoff_get(&id3, "in").is_err(), "no row for a refused copy");
         let (_sws, label) = sales_with_secret(&v, "STRIPE_KEY", &secret, &Actor::System("seed".into()));
-        let (st, j, raw) = send(&v, &owner, json!({ "name": "STRIPE_KEY", "scope": "workspace", "workspace": label, "to": "bob::peer.k2.dev" }));
+        // The server by its label in this brand's zone (peer.k2.dev in brand
+        // k2, peer.k5.dev in brand k5): label shorthand means that zone only.
+        let to = format!("bob::peer{}", k2_core::federation::dial::peer_label_suffix());
+        let (st, j, raw) = send(&v, &owner, json!({ "name": "STRIPE_KEY", "scope": "workspace", "workspace": label, "to": to }));
         assert_eq!(st, 403, "{raw}");
         assert_eq!(j["error"]["code"], "not_connected", "{raw}");
         assert!(!raw.contains(&secret));

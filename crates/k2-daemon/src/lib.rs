@@ -339,6 +339,8 @@ pub(crate) mod delivery_journal;
 /// 0.46.9: the Thread take check: a delivered line the agent never read in
 /// is typed in once more, then the Thread is told.
 pub(crate) mod delivery_take;
+#[cfg(all(test, unix))]
+mod held_messages_tests;
 // Thread push trigger + per-(Thread, person) coalescer (S3).
 pub mod thread_push;
 // push-content-available-v1 (0.46.7): stale hints for Thread changes that never alert.

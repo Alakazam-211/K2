@@ -5563,6 +5563,8 @@ pub fn dispatch_post_as(
 /// Record a successful `k2 msg` / `k2 talk` / inject sibling as chatter, its
 /// sender as [`ChatterFrom`] vouches. Best-effort: a store error is logged,
 /// never a delivery failure. `delivery_id`: the receipt (`m_…`), `deliveryId`.
+/// Returns the Chatter doc's id (0355: the delivery record points at it,
+/// for `k2 msg show`), `None` when nothing was written.
 pub(crate) fn record_inject_chatter(
     workspace_token: &str,
     from: ChatterFrom<'_>,
@@ -5570,10 +5572,10 @@ pub(crate) fn record_inject_chatter(
     via: &str,
     delivery_id: Option<&str>,
     summary: Option<&str>,
-) {
+) -> Option<String> {
     let recipient = match resolve_addr(workspace_token) {
         Ok(r) => r,
-        Err(_) => return,
+        Err(_) => return None,
     };
     let sender = from.sent().and_then(resolve_local_sender);
     let sender_pair = sender
@@ -5596,8 +5598,14 @@ pub(crate) fn record_inject_chatter(
         summary,
         overlay::ChatterSenderMeta { from_raw: shown.raw.as_deref(), kind: shown.kind, api_key_id: shown.api_key_id.as_deref() },
     ) {
-        Ok((doc, links)) => crate::overlay_ws::emit_links(&links, &doc),
-        Err(e) => k2_core::log_debug!("[overlay] record chatter failed: {e}"),
+        Ok((doc, links)) => {
+            crate::overlay_ws::emit_links(&links, &doc);
+            Some(doc.id.clone())
+        }
+        Err(e) => {
+            k2_core::log_debug!("[overlay] record chatter failed: {e}");
+            None
+        }
     }
 }
 

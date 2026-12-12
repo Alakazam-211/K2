@@ -2313,3 +2313,40 @@ fn an_approval_device_name_is_one_clean_line() {
     assert!(d.starts_with("Ada's phone [approval:x] approved"), "{d:?}");
 }
 
+// ── 0355: was the recipient mid-turn when the text was written? ──────
+
+#[test]
+fn the_busy_check_reads_an_agent_clis_working_line() {
+    let rows = |lines: &[&str]| lines.iter().map(|l| l.to_string()).collect::<Vec<_>>();
+    assert!(screen_shows_agent_busy(&rows(&["> earlier", "✻ Working… (12s · esc to interrupt)", "╭────╮", "│ >  │"])));
+    assert!(screen_shows_agent_busy(&rows(&["• Working (5s • Esc to interrupt)"])), "Codex");
+    assert!(screen_shows_agent_busy(&rows(&["⠋ Thinking (esc to cancel, 3s)"])), "Gemini");
+    assert!(!screen_shows_agent_busy(&rows(&["> ready", "│ >  │", "? for shortcuts"])));
+    // Only the bottom of the screen: an old line high in the transcript
+    // that quoted it is not a working line.
+    let mut old = vec!["esc to interrupt".to_string()];
+    old.extend((0..20).map(|i| format!("line {i}")));
+    assert!(!screen_shows_agent_busy(&old));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_send_into_a_busy_screen_is_observed_as_busy() {
+    let live = spawn_program_live(
+        "sh",
+        &["-c", "stty raw -echo && printf '\\033[20;1HWorking (esc to interrupt)\\r\\n' && exec cat >/dev/null"],
+    );
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while !live.visible_text_rows().iter().any(|r| r.contains("esc to interrupt")) {
+        assert!(std::time::Instant::now() < deadline, "the fixture never drew its working line");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let (outcome, busy) = inject_and_submit_observed(&live, "[from owner] hello", false);
+    assert_eq!((outcome, busy), (InjectOutcome::Delivered, Some(true)));
+    let idle = spawn_raw_cat_live();
+    let (outcome, busy) = inject_and_submit_observed(&idle, "[from owner] hello", false);
+    assert_eq!((outcome, busy), (InjectOutcome::Delivered, Some(false)));
+    live.0.kill();
+    idle.0.kill();
+}
+

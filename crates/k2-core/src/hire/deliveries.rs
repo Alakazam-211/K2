@@ -45,6 +45,121 @@ pub struct Delivery {
     pub sender_fingerprint: Option<String>,
     /// Where it landed (JSON), for Postal routing.
     pub landed: Option<String>,
+    /// 0355 (`k2 msg log`): the sender's one-line summary, else the text's
+    /// first line. NULL on older rows.
+    pub summary: Option<String>,
+    /// 0355: the overlay Chatter doc that holds the text (a message that
+    /// was typed in). The text is kept there only.
+    pub chatter_doc_id: Option<String>,
+    /// 0355: [`State`] as stored; NULL on older rows ([`state_of`]).
+    pub state: Option<String>,
+    /// 0355: the send's answer, as `k2 msg` printed it.
+    pub attempts: Option<i64>,
+    pub woke: Option<bool>,
+    pub wake_ms: Option<i64>,
+    pub target_session_id: Option<String>,
+    pub reason: Option<String>,
+    pub hint: Option<String>,
+    /// Which delivery path typed it in (`active_terminal_id`, `argv_scan`,
+    /// a wake …).
+    pub branch: Option<String>,
+    /// The recipient's screen showed it mid-turn when the text was written
+    /// (`None`: not looked at).
+    pub recipient_busy: Option<bool>,
+    /// When the outcome was written (ms since the epoch).
+    pub finished_at_ms: Option<i64>,
+    /// A message to another server: the peer's pinned key's fingerprint.
+    pub remote_peer: Option<String>,
+    /// A message to another server: the envelope's id the peer dedupes on.
+    pub remote_msg_uuid: Option<String>,
+}
+
+/// Where a delivery stands (0355). Stored as [`State::as_str`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    /// Recorded, no outcome yet (or the daemon stopped mid-send).
+    Pending,
+    /// The text and Enter were written into a prompt that was idle.
+    TypedIn,
+    /// The text and Enter were written while the agent was mid-turn: its
+    /// own CLI holds the message in its queue, where K2 can't see it land.
+    TypedInBusy,
+    /// Not typed in (`reason` and `hint` say why).
+    Failed,
+    /// To another server: it took the message.
+    SentRemote,
+    /// To another server: waiting in this server's outbox.
+    QueuedRemote,
+    /// To another server: it answered and declined it.
+    DeclinedRemote,
+}
+
+impl State {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            State::Pending => "pending",
+            State::TypedIn => "typed_in",
+            State::TypedInBusy => "typed_in_busy",
+            State::Failed => "failed",
+            State::SentRemote => "sent_remote",
+            State::QueuedRemote => "queued_remote",
+            State::DeclinedRemote => "declined_remote",
+        }
+    }
+
+    /// What the state means, in one line, for people and agents.
+    pub fn hint(self) -> &'static str {
+        match self {
+            State::Pending => "no outcome was recorded: the send is still running, or the daemon stopped during it",
+            State::TypedIn => "typed in with Enter while the agent's prompt was idle",
+            State::TypedInBusy => "typed in with Enter while the agent was mid-turn: its own CLI queued it, and K2 can't see whether the agent read it",
+            State::Failed => "not typed in",
+            State::SentRemote => "the other server took it",
+            State::QueuedRemote => "waiting in this server's outbox for the other server",
+            State::DeclinedRemote => "the other server declined it",
+        }
+    }
+}
+
+/// A row's state: the stored one, else (a row from before 0355) what its
+/// `delivered` flag says, as `delivered` or `not_delivered`.
+pub fn state_of(d: &Delivery) -> String {
+    match d.state.as_deref() {
+        Some(s) => s.to_string(),
+        None if d.delivered => "delivered".into(),
+        None => "not_delivered".into(),
+    }
+}
+
+/// [`State`] for a stored state string (`None` for an older row's).
+pub fn parse_state(s: &str) -> Option<State> {
+    [
+        State::Pending,
+        State::TypedIn,
+        State::TypedInBusy,
+        State::Failed,
+        State::SentRemote,
+        State::QueuedRemote,
+        State::DeclinedRemote,
+    ]
+    .into_iter()
+    .find(|st| st.as_str() == s)
+}
+
+/// The outcome of one send, written onto its row by [`finish`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Outcome {
+    pub delivered: bool,
+    pub state: Option<State>,
+    pub attempts: Option<i64>,
+    pub woke: bool,
+    pub wake_ms: Option<i64>,
+    pub target_session_id: Option<String>,
+    pub reason: Option<String>,
+    pub hint: Option<String>,
+    pub branch: Option<String>,
+    pub recipient_busy: Option<bool>,
+    pub chatter_doc_id: Option<String>,
 }
 
 /// `m_` + 10 base62 characters (≈ 59 bits).
@@ -95,7 +210,10 @@ pub fn record(conn: &Connection, d: &Delivery) -> Result<(), String> {
     conn.execute(
         "INSERT INTO msg_deliveries (id, sender_workspace_id, sender_label, via, actor, on_behalf_of, \
          target_workspace_id, target, delivered, at, body_sha256, badge, postal_msg_id, sender_address, \
-         sender_fingerprint, landed) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+         sender_fingerprint, landed, summary, chatter_doc_id, state, attempts, woke, wake_ms, \
+         target_session_id, reason, hint, branch, recipient_busy, finished_at_ms, remote_peer, remote_msg_uuid) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, \
+         ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30)",
         params![
             d.id,
             d.sender_workspace_id,
@@ -113,6 +231,20 @@ pub fn record(conn: &Connection, d: &Delivery) -> Result<(), String> {
             d.sender_address,
             d.sender_fingerprint,
             d.landed,
+            d.summary,
+            d.chatter_doc_id,
+            d.state,
+            d.attempts,
+            d.woke.map(|b| b as i64),
+            d.wake_ms,
+            d.target_session_id,
+            d.reason,
+            d.hint,
+            d.branch,
+            d.recipient_busy.map(|b| b as i64),
+            d.finished_at_ms,
+            d.remote_peer,
+            d.remote_msg_uuid,
         ],
     )
     .map(|_| ())
@@ -126,8 +258,122 @@ pub fn mark_delivered(conn: &Connection, id: &str, delivered: bool) {
     );
 }
 
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+/// Write a send's outcome onto its row (0355): `delivered` as before, and
+/// the state, attempts, wake, target session, error, delivery path, whether
+/// the recipient was mid-turn and the Chatter doc that holds the text.
+pub fn finish(conn: &Connection, id: &str, o: &Outcome) -> Result<(), String> {
+    let state = o.state.unwrap_or(if o.delivered { State::TypedIn } else { State::Failed });
+    conn.execute(
+        "UPDATE msg_deliveries SET delivered = ?2, state = ?3, attempts = ?4, woke = ?5, wake_ms = ?6, \
+         target_session_id = ?7, reason = ?8, hint = ?9, branch = ?10, recipient_busy = ?11, \
+         chatter_doc_id = COALESCE(?12, chatter_doc_id), finished_at_ms = ?13 WHERE id = ?1",
+        params![
+            id,
+            o.delivered as i64,
+            state.as_str(),
+            o.attempts,
+            o.woke as i64,
+            o.wake_ms,
+            o.target_session_id,
+            o.reason,
+            o.hint,
+            o.branch,
+            o.recipient_busy.map(|b| b as i64),
+            o.chatter_doc_id,
+            now_ms(),
+        ],
+    )
+    .map(|_| ())
+    .map_err(|e| format!("msg_deliveries finish: {e}"))
+}
+
+/// Which side of a workspace's messages [`list`] returns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dir {
+    /// Sent to it.
+    In,
+    /// Sent by it.
+    Out,
+    Both,
+}
+
+/// The other side [`list`] keeps to (`--with`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum With {
+    /// A workspace on this server, by id.
+    Workspace(String),
+    /// An address outside this server (`agent::host`, a Postal address),
+    /// matched without case.
+    Address(String),
+}
+
+/// `k2 msg log`'s question about one workspace's messages.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LogQuery {
+    pub workspace_id: String,
+    pub dir: Dir,
+    pub with: Option<With>,
+    /// Unix seconds: only rows at or after it.
+    pub since: Option<i64>,
+    pub limit: usize,
+}
+
+/// One workspace's messages, newest first (at most `q.limit`), and whether
+/// older ones match too. A message a workspace sent to itself (one of its
+/// own chats) is both in and out.
+pub fn list(conn: &Connection, q: &LogQuery) -> Result<(Vec<Delivery>, bool), String> {
+    let mut sql = format!("SELECT {COLS} FROM msg_deliveries WHERE ");
+    sql.push_str(match q.dir {
+        Dir::In => "target_workspace_id = ?1",
+        Dir::Out => "sender_workspace_id = ?1",
+        Dir::Both => "(target_workspace_id = ?1 OR sender_workspace_id = ?1)",
+    });
+    let with_value = match &q.with {
+        None => String::new(),
+        Some(With::Workspace(id)) => {
+            sql.push_str(
+                " AND ((sender_workspace_id = ?1 AND target_workspace_id = ?2) \
+                 OR (target_workspace_id = ?1 AND sender_workspace_id = ?2))",
+            );
+            id.clone()
+        }
+        Some(With::Address(a)) => {
+            sql.push_str(
+                " AND ((sender_workspace_id = ?1 AND lower(target) = ?2) \
+                 OR (target_workspace_id = ?1 AND lower(sender_address) = ?2))",
+            );
+            a.trim().to_lowercase()
+        }
+    };
+    sql.push_str(" AND at >= ?3 ORDER BY at DESC, rowid DESC LIMIT ?4");
+    let limit = q.limit.max(1);
+    let mut stmt = conn.prepare(&sql).map_err(|e| format!("msg_deliveries list: {e}"))?;
+    let rows = stmt
+        .query_map(
+            params![q.workspace_id, with_value, q.since.unwrap_or(i64::MIN), (limit + 1) as i64],
+            row,
+        )
+        .map_err(|e| format!("msg_deliveries list: {e}"))?;
+    let mut out = Vec::new();
+    for r in rows {
+        out.push(r.map_err(|e| format!("msg_deliveries list: {e}"))?);
+    }
+    let more = out.len() > limit;
+    out.truncate(limit);
+    Ok((out, more))
+}
+
 const COLS: &str = "id, sender_workspace_id, sender_label, via, actor, on_behalf_of, target_workspace_id, \
-     target, delivered, at, body_sha256, badge, postal_msg_id, sender_address, sender_fingerprint, landed";
+     target, delivered, at, body_sha256, badge, postal_msg_id, sender_address, sender_fingerprint, landed, \
+     summary, chatter_doc_id, state, attempts, woke, wake_ms, target_session_id, reason, hint, branch, \
+     recipient_busy, finished_at_ms, remote_peer, remote_msg_uuid";
 
 fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Delivery> {
     Ok(Delivery {
@@ -147,6 +393,20 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Delivery> {
         sender_address: r.get(13)?,
         sender_fingerprint: r.get(14)?,
         landed: r.get(15)?,
+        summary: r.get(16)?,
+        chatter_doc_id: r.get(17)?,
+        state: r.get(18)?,
+        attempts: r.get(19)?,
+        woke: r.get::<_, Option<i64>>(20)?.map(|v| v != 0),
+        wake_ms: r.get(21)?,
+        target_session_id: r.get(22)?,
+        reason: r.get(23)?,
+        hint: r.get(24)?,
+        branch: r.get(25)?,
+        recipient_busy: r.get::<_, Option<i64>>(26)?.map(|v| v != 0),
+        finished_at_ms: r.get(27)?,
+        remote_peer: r.get(28)?,
+        remote_msg_uuid: r.get(29)?,
     })
 }
 
@@ -317,5 +577,123 @@ mod tests {
         assert!(record(&conn, &fed).is_err(), "a hash is 64 hex");
         let n: i64 = conn.query_row("SELECT COUNT(*) FROM msg_deliveries", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 5);
+    }
+
+    /// 0355 on a database from before it: old rows keep every value and
+    /// read NULL in the new columns (their state is what `delivered` says);
+    /// a new row takes its outcome; a state outside the set is refused.
+    #[test]
+    fn migration_0355_keeps_old_rows_and_finish_writes_the_outcome() {
+        let conn = migrated_through("0354_folder_trust_parts");
+        conn.execute(
+            "INSERT INTO msg_deliveries (id, sender_workspace_id, sender_label, via, actor, target_workspace_id, \
+             target, delivered, at) VALUES ('m_OLD0000003', 'ws-a', 'a', 'passport', 'agent:a', 'ws-b', 'b', 1, 1700000000)",
+            [],
+        )
+        .expect("0354 row");
+        crate::db::run_migrations(&conn).expect("0355");
+        let old = get(&conn, "m_OLD0000003").expect("kept");
+        assert_eq!((old.state.as_deref(), old.summary.as_deref(), old.attempts), (None, None, None));
+        assert_eq!(state_of(&old), "delivered");
+        assert_eq!((old.delivered, old.at, old.target_workspace_id.as_deref()), (true, 1700000000, Some("ws-b")));
+
+        let id = new_id();
+        record(
+            &conn,
+            &Delivery {
+                id: id.clone(),
+                sender_workspace_id: Some("ws-a".into()),
+                via: "passport".into(),
+                target_workspace_id: Some("ws-b".into()),
+                target: "b".into(),
+                summary: Some("Need a review".into()),
+                state: Some(State::Pending.as_str().into()),
+                ..Default::default()
+            },
+        )
+        .expect("new row");
+        assert_eq!(state_of(&get(&conn, &id).unwrap()), "pending");
+        finish(
+            &conn,
+            &id,
+            &Outcome {
+                delivered: true,
+                state: Some(State::TypedInBusy),
+                attempts: Some(1),
+                target_session_id: Some("sess-1".into()),
+                branch: Some("active_terminal_id".into()),
+                recipient_busy: Some(true),
+                chatter_doc_id: Some("doc-1".into()),
+                ..Default::default()
+            },
+        )
+        .expect("finish");
+        let d = get(&conn, &id).unwrap();
+        assert_eq!(
+            (d.delivered, d.state.as_deref(), d.attempts, d.woke, d.recipient_busy, d.chatter_doc_id.as_deref()),
+            (true, Some("typed_in_busy"), Some(1), Some(false), Some(true), Some("doc-1"))
+        );
+        assert_eq!(d.target_session_id.as_deref(), Some("sess-1"));
+        assert!(d.finished_at_ms.unwrap() > 0);
+        // A failure with no state given is `failed`, and keeps its doc id.
+        finish(&conn, &id, &Outcome { reason: Some("pty_died".into()), ..Default::default() }).expect("finish");
+        let d = get(&conn, &id).unwrap();
+        assert_eq!((d.state.as_deref(), d.reason.as_deref(), d.chatter_doc_id.as_deref()), (Some("failed"), Some("pty_died"), Some("doc-1")));
+        assert!(
+            conn.execute("UPDATE msg_deliveries SET state = 'lost' WHERE id = ?1", params![id]).is_err(),
+            "state stays a closed set"
+        );
+    }
+
+    /// `k2 msg log`'s rows: in, out, a message to itself, the other side
+    /// (a workspace, or an address outside this server), since, newest
+    /// first, and the limit.
+    #[test]
+    fn list_keeps_to_one_workspace_and_its_filters() {
+        let conn = Connection::open_in_memory().expect("memory db");
+        crate::db::run_migrations(&conn).expect("migrate");
+        let row = |id: &str, from: Option<&str>, to: Option<&str>, target: &str, addr: Option<&str>, at: i64| Delivery {
+            id: id.into(),
+            sender_workspace_id: from.map(str::to_string),
+            via: if from.is_some() { "passport".into() } else { "federation".into() },
+            target_workspace_id: to.map(str::to_string),
+            target: target.into(),
+            sender_address: addr.map(str::to_string),
+            at,
+            ..Default::default()
+        };
+        for d in [
+            row("m_A000000001", Some("me"), Some("ops"), "ops", None, 100),
+            row("m_A000000002", Some("ops"), Some("me"), "me", None, 200),
+            row("m_A000000003", None, Some("me"), "me", Some("Ada::Box.Example"), 300),
+            row("m_A000000004", Some("me"), None, "ada::box.example", None, 400),
+            row("m_A000000005", Some("other"), Some("ops"), "ops", None, 500),
+            row("m_A000000006", Some("me"), Some("me"), "me/notes", None, 600),
+        ] {
+            record(&conn, &d).expect("row");
+        }
+        let q = |dir, with, since, limit| LogQuery { workspace_id: "me".into(), dir, with, since, limit };
+        let ids = |q: LogQuery| -> (Vec<String>, bool) {
+            let (rows, more) = list(&conn, &q).expect("list");
+            (rows.into_iter().map(|d| d.id).collect(), more)
+        };
+        assert_eq!(
+            ids(q(Dir::Both, None, None, 20)),
+            (vec!["m_A000000006", "m_A000000004", "m_A000000003", "m_A000000002", "m_A000000001"].into_iter().map(String::from).collect(), false),
+            "newest first, never another workspace's"
+        );
+        assert_eq!(ids(q(Dir::In, None, None, 20)).0, ["m_A000000006", "m_A000000003", "m_A000000002"]);
+        assert_eq!(ids(q(Dir::Out, None, None, 20)).0, ["m_A000000006", "m_A000000004", "m_A000000001"]);
+        assert_eq!(ids(q(Dir::Both, Some(With::Workspace("ops".into())), None, 20)).0, ["m_A000000002", "m_A000000001"]);
+        assert_eq!(
+            ids(q(Dir::Both, Some(With::Address("ada::box.example".into())), None, 20)).0,
+            ["m_A000000004", "m_A000000003"],
+            "both ways, without case"
+        );
+        assert_eq!(ids(q(Dir::In, Some(With::Address("ADA::box.example".into())), None, 20)).0, ["m_A000000003"]);
+        assert_eq!(ids(q(Dir::Both, None, Some(300), 20)).0, ["m_A000000006", "m_A000000004", "m_A000000003"]);
+        assert_eq!(ids(q(Dir::Both, None, None, 2)), (vec!["m_A000000006".to_string(), "m_A000000004".to_string()], true));
+        let other = LogQuery { workspace_id: "nobody".into(), dir: Dir::Both, with: None, since: None, limit: 20 };
+        assert_eq!(ids(other), (Vec::<String>::new(), false));
     }
 }

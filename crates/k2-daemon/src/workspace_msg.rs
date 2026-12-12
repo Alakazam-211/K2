@@ -248,6 +248,17 @@ pub struct MsgResponse {
     /// `note: <movedFrom> is now <addr>`.
     #[serde(rename = "movedFrom", default, skip_serializing_if = "Option::is_none")]
     pub moved_from: Option<String>,
+
+    /// Internal (0355, `k2 msg log`): whether the recipient's screen showed
+    /// it mid-turn when the text was written (`None`: not looked at, as on
+    /// a path that doesn't read the screen). Not part of the canonical
+    /// JSON; the delivery record keeps it.
+    #[serde(skip)]
+    pub recipient_busy: Option<bool>,
+
+    /// Internal (0355): the Chatter doc this send wrote (its text).
+    #[serde(skip)]
+    pub chatter_doc_id: Option<String>,
 }
 
 /// serde `skip_serializing_if` helper — keep `woke: false` out of the wire.
@@ -268,6 +279,8 @@ impl MsgResponse {
             branch: Some(branch.to_string()),
             addr: None,
             moved_from: None,
+            recipient_busy: None,
+            chatter_doc_id: None,
         }
     }
 
@@ -293,6 +306,8 @@ impl MsgResponse {
             branch: None,
             addr: None,
             moved_from: None,
+            recipient_busy: None,
+            chatter_doc_id: None,
         }
     }
 }
@@ -1274,7 +1289,7 @@ fn deliver_live_inner(
                     Some(r) => (r.from, r.delivery_id, r.summary),
                     None => (ChatterFrom::as_sent(from.name()), None, None),
                 };
-                crate::overlay_routes::record_inject_chatter(
+                result.chatter_doc_id = crate::overlay_routes::record_inject_chatter(
                     workspace_token,
                     chatter_from,
                     text,
@@ -1975,6 +1990,55 @@ fn inject_and_submit_with_timeout_as(
 /// catastrophic. Pinned by
 /// `framed_injection_payload_cannot_escape_the_paste_frame`.
 fn inject_framed_locked(live: &session_lookup::LiveSession, payload: &str, untrusted: bool) -> InjectOutcome {
+    inject_framed_locked_observed(live, payload, untrusted).0
+}
+
+/// How many bottom screen rows [`screen_shows_agent_busy`] reads: an agent
+/// CLI's working line sits just above its prompt box.
+const BUSY_SCAN_ROWS: usize = 15;
+
+/// Does the screen show an agent CLI mid-turn? Claude Code and Codex print
+/// "esc to interrupt" on their working line while a turn runs, Gemini
+/// "esc to cancel". A message typed in then is queued by the CLI itself
+/// (0355: `typed_in_busy`), where K2 can't see whether the agent read it.
+pub(crate) fn screen_shows_agent_busy(rows: &[String]) -> bool {
+    let start = rows.len().saturating_sub(BUSY_SCAN_ROWS);
+    rows[start..].iter().any(|r| {
+        let l = r.to_lowercase();
+        l.contains("esc to interrupt") || l.contains("esc to cancel")
+    })
+}
+
+/// [`inject_and_submit_as`], and whether the recipient's screen showed it
+/// mid-turn ([`screen_shows_agent_busy`]) when the text was written: read
+/// under the same lock, from the screen the gate checks read (`None` when
+/// the send stopped before that read).
+fn inject_and_submit_observed(
+    live: &session_lookup::LiveSession,
+    payload: &str,
+    untrusted: bool,
+) -> (InjectOutcome, Option<bool>) {
+    if !crate::session_origin::member_may_deliver(&live.session_id(), live.0.program.as_deref()) {
+        return (InjectOutcome::MemberFloor, None);
+    }
+    let lock = lock_for(&live.session_id());
+    let Some(_guard) = lock.try_lock_for(INJECT_LOCK_TIMEOUT) else {
+        log_debug!(
+            "[msg/inject] session={} injection lock held past deadline — pty_stalled",
+            live.session_id()
+        );
+        return (InjectOutcome::Stalled, None);
+    };
+    inject_framed_locked_observed(live, payload, untrusted)
+}
+
+/// [`inject_framed_locked`], and whether the screen it read showed the
+/// agent mid-turn.
+fn inject_framed_locked_observed(
+    live: &session_lookup::LiveSession,
+    payload: &str,
+    untrusted: bool,
+) -> (InjectOutcome, Option<bool>) {
     // Slice 5 hard-safety rule (a): NEVER write into a grok pane whose
     // screen shows an open permission gate. Grok's gate default is
     // "1 (●) Yes, and don't ask again for anything (always-approve
@@ -1988,18 +2052,19 @@ fn inject_framed_locked(live: &session_lookup::LiveSession, payload: &str, untru
             "[msg/inject] session={} grok permission gate open — holding delivery (hitl_gate_open)",
             live.session_id()
         );
-        return InjectOutcome::GateHold;
+        return (InjectOutcome::GateHold, None);
     }
     // 0.46.19: never into Claude's Bypass Permissions accept menu, whose
     // default is "No, exit": the submit CR would quit the agent. Held
     // until a person answers it in the terminal.
     let screen = live.visible_text_rows();
+    let busy = Some(screen_shows_agent_busy(&screen));
     if screen_shows_claude_bypass_menu(&screen) {
         log_debug!(
             "[msg/inject] session={} Claude's Bypass Permissions menu is open — holding delivery (hitl_gate_open)",
             live.session_id()
         );
-        return InjectOutcome::GateHold;
+        return (InjectOutcome::GateHold, busy);
     }
     // 0.46.20: never into a CLI's own folder trust dialog either. Typed
     // text answers it (a raw "2", as in "K2", picks "No, exit" and the
@@ -2010,7 +2075,7 @@ fn inject_framed_locked(live: &session_lookup::LiveSession, payload: &str, untru
             "[msg/inject] session={} a folder trust dialog is open — holding delivery (hitl_gate_open); a person answers it in the terminal",
             live.session_id()
         );
-        return InjectOutcome::GateHold;
+        return (InjectOutcome::GateHold, busy);
     }
     // Security review M4: a Voice & Chat only post (an untrusted person) is
     // typed in only inside bracketed paste, so none of its lines can submit
@@ -2023,7 +2088,7 @@ fn inject_framed_locked(live: &session_lookup::LiveSession, payload: &str, untru
             "[msg/inject] session={} untrusted line (Voice & Chat only or Postal) held: the terminal has bracketed paste off",
             live.session_id()
         );
-        return InjectOutcome::GateHold;
+        return (InjectOutcome::GateHold, busy);
     }
     // D5 — strip raw ESC BEFORE framing so an embedded `ESC[201~` can't
     // close the paste early and splice live keystrokes. Sanitize at the
@@ -2063,7 +2128,7 @@ fn inject_framed_locked(live: &session_lookup::LiveSession, payload: &str, untru
         match action {
             k2_core::inject_flow::InjectAction::Write(bytes) => {
                 if live.write(&bytes).is_err() {
-                    return InjectOutcome::PtyDied;
+                    return (InjectOutcome::PtyDied, busy);
                 }
             }
             k2_core::inject_flow::InjectAction::Sleep(ms) => {
@@ -2073,12 +2138,12 @@ fn inject_framed_locked(live: &session_lookup::LiveSession, payload: &str, untru
             }
             k2_core::inject_flow::InjectAction::CheckAlive => {
                 if !live.is_child_alive() {
-                    return InjectOutcome::PtyDied;
+                    return (InjectOutcome::PtyDied, busy);
                 }
             }
         }
     }
-    InjectOutcome::Delivered
+    (InjectOutcome::Delivered, busy)
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -2441,8 +2506,13 @@ fn inject_cell(
     branch: &str,
 ) -> MsgResponse {
     let payload = format_sender(from, text, command);
-    match inject_and_submit_as(live, &payload, from.is_untrusted()) {
-        InjectOutcome::Delivered => MsgResponse::ok(live.session_id().to_string(), branch),
+    let (outcome, busy) = inject_and_submit_observed(live, &payload, from.is_untrusted());
+    match outcome {
+        InjectOutcome::Delivered => {
+            let mut ok = MsgResponse::ok(live.session_id().to_string(), branch);
+            ok.recipient_busy = busy;
+            ok
+        }
         InjectOutcome::PtyDied => MsgResponse::fail(MsgReason::PtyDied),
         InjectOutcome::Stalled => MsgResponse::fail(MsgReason::PtyStalled),
         InjectOutcome::GateHold => MsgResponse::fail(MsgReason::HitlGateOpen),
@@ -2742,7 +2812,8 @@ fn inject_live(
     project_id: &str,
 ) -> MsgResponse {
     let payload = format_sender(from, text, command);
-    match inject_and_submit_as(live, &payload, from.is_untrusted()) {
+    let (outcome, busy) = inject_and_submit_observed(live, &payload, from.is_untrusted());
+    match outcome {
         InjectOutcome::Delivered => {}
         InjectOutcome::PtyDied => {
             log_debug!("[msg/inject_live] PTY died during injection — pty_died");
@@ -2770,7 +2841,9 @@ fn inject_live(
     }
 
     crate::active_reaper::note_workspace_need(project_id);
-    MsgResponse::ok(target_id, branch)
+    let mut ok = MsgResponse::ok(target_id, branch);
+    ok.recipient_busy = busy;
+    ok
 }
 
 /// Issue #9 — re-resolve a now-live session for `project_id` AFTER taking
@@ -3062,10 +3135,13 @@ fn wake_and_fire(
     };
     if let Some(live) = relookup_live(project_id, saved_session.as_deref()) {
         let payload = format_sender(from, text, command);
-        return match inject_and_submit_as(&live, &payload, from.is_untrusted()) {
+        let (outcome, busy) = inject_and_submit_observed(&live, &payload, from.is_untrusted());
+        return match outcome {
             InjectOutcome::Delivered => {
                 crate::active_reaper::note_workspace_need(project_id);
-                MsgResponse::ok(live.session_id().to_string(), "wake_coalesced")
+                let mut ok = MsgResponse::ok(live.session_id().to_string(), "wake_coalesced");
+                ok.recipient_busy = busy;
+                ok
             }
             InjectOutcome::PtyDied => MsgResponse::fail(MsgReason::PtyDied),
             InjectOutcome::Stalled => MsgResponse::fail(MsgReason::PtyStalled),

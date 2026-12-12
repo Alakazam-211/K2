@@ -238,6 +238,8 @@ fn the_delivery_log_line_names_session_path_and_attempts() {
         branch: Some("send_message".into()),
         addr: None,
         moved_from: None,
+        recipient_busy: None,
+        chatter_doc_id: None,
     };
     assert_eq!(
         thread_delivery_log_line("sales", "compose", &ok, 1234, false),
@@ -254,6 +256,8 @@ fn the_delivery_log_line_names_session_path_and_attempts() {
         branch: None,
         addr: None,
         moved_from: None,
+        recipient_busy: None,
+        chatter_doc_id: None,
     };
     assert_eq!(
         thread_delivery_log_line("sales/rev", "thread", &failed, 8000, true),

@@ -1295,7 +1295,98 @@ pub fn handle_send(body: &[u8]) -> CliResponse {
 
 /// [`handle_send`], its dial tries bounded by `deadline` (a caller that
 /// looked up the roster first passes what is left of its own budget).
+///
+/// 0355 (`k2 msg log`): a live text message gets a delivery record on
+/// this server too, as the sender's: who sent it, to `agent::host`, the
+/// peer, the envelope's id and how the send ended ([`record_outbound`]).
 pub(crate) fn handle_send_until(body: &[u8], deadline: std::time::Instant) -> CliResponse {
+    let mut out = None;
+    let at = unix_ms() / 1000;
+    let resp = handle_send_inner(body, deadline, &mut out);
+    if let Some(o) = out {
+        record_outbound(&o, at, &resp);
+    }
+    resp
+}
+
+fn unix_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+/// What [`record_outbound`] keeps of a live message to another server.
+pub(crate) struct Outbound {
+    pub sender_workspace_id: Option<String>,
+    pub sender_label: String,
+    pub via: &'static str,
+    pub actor: String,
+    /// `agent::host`, as the sender would write it.
+    pub target: String,
+    pub peer: String,
+    pub msg_uuid: String,
+    pub text: String,
+}
+
+/// The state a send's answer gives its record: the other server took it
+/// (`sent`), declined it, or it waits in the outbox (`queued`); anything
+/// else is a failure with its hint.
+pub(crate) fn outbound_outcome(resp: &CliResponse) -> k2_core::hire::deliveries::Outcome {
+    use k2_core::hire::deliveries::{Outcome, State};
+    let v: serde_json::Value = serde_json::from_str(&resp.body).unwrap_or(serde_json::Value::Null);
+    let text = |k: &str| v.get(k).and_then(|x| x.as_str()).map(str::to_string);
+    let ok = resp.status.starts_with("200");
+    let state = match (ok, v.get("status").and_then(|x| x.as_str())) {
+        (true, Some("sent")) => State::SentRemote,
+        (true, Some("queued")) => State::QueuedRemote,
+        (true, Some("declined")) => State::DeclinedRemote,
+        _ => State::Failed,
+    };
+    let err_hint = v.get("error").and_then(|e| e.get("hint").or(Some(e))).and_then(|h| h.as_str()).map(str::to_string);
+    Outcome {
+        delivered: state == State::SentRemote,
+        state: Some(state),
+        attempts: v.get("attempts").and_then(|x| x.as_i64()),
+        reason: text("reason").or_else(|| (state == State::Failed).then(|| resp.status.to_string())),
+        hint: text("hint").or(err_hint),
+        ..Outcome::default()
+    }
+}
+
+/// Write the sender's record of a live message to another server (0355).
+/// Best effort: a record that can't be written never fails the send.
+pub(crate) fn record_outbound(o: &Outbound, at: i64, resp: &CliResponse) {
+    use k2_core::hire::deliveries;
+    let outcome = outbound_outcome(resp);
+    let d = deliveries::Delivery {
+        id: deliveries::new_id(),
+        sender_workspace_id: o.sender_workspace_id.clone(),
+        sender_label: Some(o.sender_label.clone()),
+        via: o.via.to_string(),
+        actor: Some(o.actor.clone()),
+        target: o.target.clone(),
+        delivered: outcome.delivered,
+        at,
+        body_sha256: Some(deliveries::body_sha256(&o.text)),
+        summary: crate::hire_routes::record_summary(None, &o.text),
+        state: outcome.state.map(|s| s.as_str().to_string()),
+        attempts: outcome.attempts,
+        reason: outcome.reason.clone(),
+        hint: outcome.hint.clone(),
+        remote_peer: Some(o.peer.clone()),
+        remote_msg_uuid: Some(o.msg_uuid.clone()).filter(|u| !u.is_empty()),
+        finished_at_ms: Some(unix_ms()),
+        ..Default::default()
+    };
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    if let Err(e) = deliveries::record(&conn, &d) {
+        k2_core::log_debug!("[federation/send] outbound record: {e}");
+    }
+}
+
+fn handle_send_inner(body: &[u8], deadline: std::time::Instant, out: &mut Option<Outbound>) -> CliResponse {
     #[derive(serde::Deserialize)]
     struct Req {
         to: String,
@@ -1522,6 +1613,30 @@ pub(crate) fn handle_send_until(body: &[u8], deadline: std::time::Instant) -> Cl
     let msg_uuid = serde_json::from_slice::<federation::FederationEnvelope>(&bytes)
         .map(|e| e.payload.msg_uuid)
         .unwrap_or_default();
+    // 0355: a live text message is recorded as the sender's (a tray
+    // package has its own inbox id).
+    if req.tray.is_none() {
+        let (sender_workspace_id, sender_label) = match &signal.from {
+            AgentAddress::Agent { workspace, name } => {
+                (Some(workspace.0.clone()).filter(|w| !w.starts_with("peer:")), name.clone())
+            }
+            _ => (None, "owner".to_string()),
+        };
+        let (via, actor) = match crate::caller_workspace::request_principal() {
+            Some(p) => ("passport", crate::routes::http::agent_actor_label(&p)),
+            None => ("owner", "owner-token".to_string()),
+        };
+        *out = Some(Outbound {
+            sender_workspace_id,
+            sender_label,
+            via,
+            actor,
+            target: format!("{agent}::{}", peer_host(&peer)),
+            peer: peer.fingerprint.clone(),
+            msg_uuid: msg_uuid.clone(),
+            text: req.text.clone(),
+        });
+    }
 
     // Durable enqueue BEFORE the dial (restart-survival; Risk M1).
     let queued_path = match outbox::enqueue(&peer.fingerprint, &bytes) {

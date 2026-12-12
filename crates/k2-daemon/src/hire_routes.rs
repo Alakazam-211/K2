@@ -91,7 +91,7 @@ const CLI_PATHS: &[&str] = &[
 const CLI_POST_ONLY: &[&str] = &[CLI_HIRE, CLI_INSTANCES_HIRE, CLI_INSTANCES_RETIRE, CLI_LINK, CLI_UNLINK];
 
 pub fn is_route(p: &str) -> bool {
-    CLI_PATHS.contains(&p) || crate::template_routes::PATHS.contains(&p)
+    CLI_PATHS.contains(&p) || crate::template_routes::PATHS.contains(&p) || crate::msg_log::PATHS.contains(&p)
 }
 
 pub fn is_post_route(p: &str) -> bool {
@@ -619,6 +619,9 @@ fn deliver_recorded_inner(
                 postal_msg_id: outside.postal_msg_id.clone(),
                 sender_address: outside.address.clone(),
                 sender_fingerprint: outside.fingerprint.clone(),
+                // 0355 (`k2 msg log`): the line people and agents see.
+                summary: record_summary(summary, text),
+                state: Some(k2_core::hire::deliveries::State::Pending.as_str().to_string()),
                 ..Default::default()
             },
         )
@@ -651,9 +654,45 @@ fn deliver_recorded_inner(
     if recorded {
         let db = k2_core::db::shared();
         let conn = db.lock();
-        k2_core::hire::deliveries::mark_delivered(&conn, &id, resp.success);
+        if let Err(e) = k2_core::hire::deliveries::finish(&conn, &id, &delivery_outcome(&resp)) {
+            k2_core::log_debug!("[msg] delivery {id}: {e}");
+            k2_core::hire::deliveries::mark_delivered(&conn, &id, resp.success);
+        }
     }
     (resp, recorded.then_some(id))
+}
+
+/// A delivery record's summary (0355): the sender's, cleaned, else the
+/// text's first prose line.
+pub(crate) fn record_summary(sender: Option<&str>, text: &str) -> Option<String> {
+    sender
+        .and_then(k2_core::overlay::summary::clean_sender_summary)
+        .or_else(|| k2_core::overlay::summary::derive_summary(text))
+}
+
+/// What a send's answer writes onto its delivery record (0355). A message
+/// typed in while the recipient's screen showed it mid-turn is
+/// `typed_in_busy`: the agent CLI queued it, out of K2's sight.
+pub(crate) fn delivery_outcome(resp: &crate::workspace_msg::MsgResponse) -> k2_core::hire::deliveries::Outcome {
+    use k2_core::hire::deliveries::{Outcome, State};
+    let state = match (resp.success, resp.recipient_busy) {
+        (false, _) => State::Failed,
+        (true, Some(true)) => State::TypedInBusy,
+        (true, _) => State::TypedIn,
+    };
+    Outcome {
+        delivered: resp.success,
+        state: Some(state),
+        attempts: Some(i64::from(resp.attempts)),
+        woke: resp.woke,
+        wake_ms: resp.wake_ms.map(|ms| ms as i64),
+        target_session_id: resp.target_session_id.clone(),
+        reason: resp.reason.clone(),
+        hint: resp.hint.clone(),
+        branch: resp.branch.clone(),
+        recipient_busy: resp.recipient_busy,
+        chatter_doc_id: resp.chatter_doc_id.clone(),
+    }
 }
 
 // ── /v1 ──────────────────────────────────────────────────────────────
@@ -1078,6 +1117,8 @@ pub fn handle_cli(
         CLI_HIRE_ROOT => hire_root(&who, is_post, body),
         CLI_MSG_WHO => msg_who(&who, params),
         crate::msg_verify::PATH => crate::msg_verify::handle(&who, is_post, params),
+        // 0.47.5 `k2 msg log` / `k2 msg show`: a workspace's own messages.
+        p if crate::msg_log::PATHS.contains(&p) => crate::msg_log::handle(p, &who, is_post, params),
         // prd-agent-templates-v1 T6/T5: save, add, remove, upgrade, diff.
         p if crate::template_routes::PATHS.contains(&p) => crate::template_routes::handle(p, &who, is_post, body),
         CLI_TEMPLATES | CLI_TEMPLATES_SHOW => {

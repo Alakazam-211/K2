@@ -795,6 +795,50 @@ fn the_sheets_accept_is_recorded_before_a_claude_kessel_starts() {
     assert_eq!(audit[0]["ingress"], "first-run");
 }
 
+/// The first real start of a Kessel made with "Accept for Kessel": the
+/// Claude it runs is started with the pair, not only the record saved.
+/// Made without the accept, it isn't.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_kessel_made_with_the_sheets_accept_really_starts_with_the_pair() {
+    use k2_core::cli_folder_trust::bypass_consent::{SETTINGS_FLAG, SKIP_PROMPT_SETTINGS};
+    for accept in [true, false] {
+        let e = env(true, &["claude"]);
+        let out = e._home.path().join("argv");
+        std::fs::create_dir_all(&out).expect("argv dir");
+        let dir = e._home.path().join("agent-shims");
+        std::fs::create_dir_all(&dir).expect("shim dir");
+        // The argv is whole once its file has its final name.
+        k2_core::test_env::write_executable(
+            &dir.join("claude"),
+            &format!("#!/bin/sh\n[ \"$1\" = \"--help\" ] && exit 0\nprintf '%s\\0' \"$@\" > \"{0}/part\"\nmv \"{0}/part\" \"{0}/argv\"\nexec cat\n", out.display()),
+        );
+        let _claude = k2_core::test_env::EnvVar::set(k2_core::terminal::agent_spawn_guard::SHIM_DIR_ENV, &dir);
+
+        let r = post(KESSEL_PATH, json!({ "tool": "claude", "bypassConsent": accept }), &Actor::owner_token());
+        assert_eq!(r.status, "200 OK", "{}", r.body);
+        let id = json_of(&r)["workspaceId"].as_str().expect("id").to_string();
+        assert!(chat_is_live(&id), "Kessel's chat started");
+        let written = out.join("argv");
+        for _ in 0..100 {
+            if written.exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        let raw = std::fs::read(&written).expect("Kessel's claude ran");
+        let argv: Vec<String> = raw.split(|b| *b == 0).filter(|s| !s.is_empty()).map(|s| String::from_utf8_lossy(s).into_owned()).collect();
+        stop_chat(&id);
+        assert!(argv.iter().any(|a| a == "--dangerously-skip-permissions"), "in bypass mode: {argv:?}");
+        match argv.iter().position(|a| a == SETTINGS_FLAG) {
+            Some(i) => {
+                assert!(accept, "no accept, no pair: {argv:?}");
+                assert_eq!(argv[i + 1], SKIP_PROMPT_SETTINGS, "{argv:?}");
+            }
+            None => assert!(!accept, "its first start carries the pair: {argv:?}"),
+        }
+    }
+}
+
 #[test]
 fn the_sheets_accept_is_claude_only() {
     use k2_core::cli_folder_trust::bypass_consent;

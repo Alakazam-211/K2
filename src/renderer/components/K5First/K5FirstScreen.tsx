@@ -1,31 +1,44 @@
-// K5's first screen beside an idle K2 home (ruling (a)): the
-// app wrote nothing and started no daemon, so everything here is a Tauri
-// command. Exactly two actions:
-// - Start fresh: K5 starts on its own home; K2's stays K2's (the app
-//   restarts, `k5_home_choose("fresh")`).
+// K5's first screen beside an idle K2 home (ruling (a)), as K.11 (K5
+// Design, the restart flow, 0.47.5) draws it: the app wrote nothing and
+// started no daemon, so everything here is a Tauri command.
+// - Start fresh, after a confirm (`k11-fresh-confirm`): K5 starts on its
+//   own home; K2's stays K2's (`k5_home_choose("fresh")`, the app restarts).
 // - Switch from K2, with its ONE confirm:
-//   - a Mac: K2's own switch (it opens; Touch ID or the login password
-//     there), then this screen waits for K2's arm and runs the takeover;
-//   - Linux: K5 takes over from its own app, so the one confirm is here:
-//     the login password (never the vault password), handed to Rust once
-//     and cleared, then the takeover.
-//   When the switch is done the app starts again, now with its daemon.
+//   - a Mac: K2's own (`k11-confirm-in-k2`: Download K5 in K2, then Touch
+//     ID or the password there); this screen waits for K2's arm and runs
+//     the takeover. K2 already armed when the screen opened (K2 0.46.20
+//     opens K5 after its arm): no bounce to K2, the takeover runs at once;
+//   - Linux: the login password here (never the vault password), handed to
+//     Rust once and cleared, then the takeover.
+//   Then `k11-switching`, and the app starts again, now with its daemon.
 //   Nothing else is awaited first: this screen runs without ConnectionGate,
-//   so the address book never loads here (0.47.3: a finished switch stayed
-//   on "Switching from K2…"); the servers that came over join at the next
-//   start. If the restart fails, or the switch runs past WATCHDOG_MS, the
-//   screen asks the takeover's record and restarts or offers Open K5.
-import { useEffect, useRef, useState } from 'react'
+//   so the address book never loads here (0.47.3); the servers that came
+//   over join at the next start. If the restart fails: `k11-restart-failed`;
+//   past WATCHDOG_MS the screen asks the takeover's record: finished,
+//   restart; not, `k11-still`.
+// - Every return goes back to the choice with one Callout (cancelled, timed
+//   out, K2 stopped with its reason, undone, refused), never K2's raw code
+//   or the engine's text (lib/k5-first/notes.ts). An undo that didn't
+//   finish, and the launch's hold (index.tsx), are `k11-unfinished`.
+// - When it opens, the screen shows the last failed switch's reason (its
+//   failed import record, `k5_switch_failed`).
+import { useEffect, useId, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { Button, Input, Spinner, Surface } from '@/components/ui'
+import { ArrowRightIcon, InfoIcon, TriangleAlertIcon } from 'lucide-react'
+import { Button, Callout, DialogFrame, DialogScrim, Input, Spinner, Surface } from '@/components/ui'
 import { desktopOsFromNavigator } from '@/lib/desktop-chrome'
 import { TOPBAR_HEIGHT_CSS } from '../../../shared/constants'
 import { titleBarDragOnMouseDown, titleBarOnContextMenu, titleBarOnDoubleClick } from '@/lib/titlebar-drag'
 import DesktopChromeLeft from '@/components/TopBar/DesktopChromeLeft'
 import DesktopChromeRight from '@/components/TopBar/DesktopChromeRight'
-import { chooseHome, startK2Takeover, switchWait, takeoverStatus, type TakeoverAnswer } from '@/lib/k5-k2-import-apply'
+import { chooseHome, startK2Takeover, switchFailed, switchWait, takeoverStatus, type TakeoverAnswer } from '@/lib/k5-k2-import-apply'
 import { F } from '@/lib/k5-first/words'
+import { failedRecordNote, isPasswordAnswer, refusedNote, takeoverNote, waitNote, type Note } from '@/lib/k5-first/notes'
+import { APP_LOGO } from '@/lib/app-logo'
+import { PRODUCT_NAME } from '@/lib/brand'
+import k2Logo from '@/assets/k2-logo.png'
 
+const BODY = 'type-row text-[var(--color-text-secondary)] [text-wrap:pretty]'
 const MUTED = 'type-hint text-[var(--color-text-secondary)] leading-relaxed [text-wrap:pretty]'
 /** How often the Mac wait asks whether K2 armed the switch. */
 export const WAIT_POLL_MS = 3000
@@ -33,9 +46,17 @@ export const WAIT_POLL_MS = 3000
  *  takeover's record itself (finished: start again; not: say so). */
 export const WATCHDOG_MS = 90_000
 
-/** `reopen`: the switch is done but the app didn't start again (Open K5).
- *  `still`: the watchdog found the switch not finished yet. */
-type Phase = 'choice' | 'password' | 'waiting' | 'working' | 'failed' | 'reopen' | 'still'
+/** The screen's states (K.11.2; `data-phase`):
+ *  - `choice`: k11-choice, and every return with its Callout;
+ *  - `fresh-confirm`: k11-fresh-confirm, the dialog over the choice;
+ *  - `password`: Linux's login password;
+ *  - `waiting`: k11-confirm-in-k2 (Mac);
+ *  - `working`: k11-switching;
+ *  - `reopen`: k11-restart-failed (the switch is done, no restart);
+ *  - `still`: k11-still (the watchdog found it not finished);
+ *  - `unfinished`: k11-unfinished (an undo that didn't finish, or the
+ *    launch's hold). */
+export type Phase = 'choice' | 'fresh-confirm' | 'password' | 'waiting' | 'working' | 'reopen' | 'still' | 'unfinished'
 
 function Bar(): React.JSX.Element {
   return (
@@ -49,67 +70,131 @@ function Bar(): React.JSX.Element {
       onContextMenu={titleBarOnContextMenu}
       style={{ height: TOPBAR_HEIGHT_CSS, minHeight: TOPBAR_HEIGHT_CSS }}
     >
-      <DesktopChromeLeft />
+      <div className="flex items-center gap-2">
+        <DesktopChromeLeft />
+        <img src={APP_LOGO} alt="" className="h-4 w-4 rounded-[3px]" data-testid="k5-first-bar-mark" />
+        <span className="type-row font-medium text-[var(--color-text-primary)]">{PRODUCT_NAME}</span>
+      </div>
       <DesktopChromeRight />
     </Surface>
   )
 }
 
-/** A finished switch's answer, or why not in plain words. */
-function failWords(a: TakeoverAnswer): string {
-  if (a.outcome === 'rolled-back') return F.rolledBack
-  return a.detail.trim() || F.notDone
+/** The [K2] → [K5] marks, 64px. */
+function Marks(): React.JSX.Element {
+  return (
+    <div className="flex items-center gap-4" data-testid="k5-first-marks" aria-hidden="true">
+      <img src={k2Logo} alt="" className="h-16 w-16 rounded-[14px]" />
+      <ArrowRightIcon className="h-5 w-5 text-[var(--color-text-secondary)]" />
+      <img src={APP_LOGO} alt="" className="h-16 w-16 rounded-[14px]" />
+    </div>
+  )
 }
 
-export default function K5FirstScreen(): React.JSX.Element {
+function NoteCallout({ note }: { note: Note }): React.JSX.Element {
+  const Icon = note.tone === 'warn' ? TriangleAlertIcon : InfoIcon
+  return (
+    <Callout tone={note.tone} role="status" data-testid="k5-first-note" data-tone={note.tone} className="flex w-full items-start gap-2 text-left type-row">
+      <Icon aria-hidden="true" className="mt-[2px] h-3.5 w-3.5 flex-shrink-0" />
+      <span data-testid="k5-first-note-text" className="text-[var(--color-text-primary)] [text-wrap:pretty]">
+        {note.text}
+      </span>
+    </Callout>
+  )
+}
+
+export default function K5FirstScreen({ unfinished = false }: { unfinished?: boolean }): React.JSX.Element {
   const os = desktopOsFromNavigator(typeof navigator === 'undefined' ? null : navigator)
-  const [phase, setPhase] = useState<Phase>('choice')
-  const [note, setNote] = useState<string | null>(null)
+  const linux = os === 'linux'
+  const [phase, setPhase] = useState<Phase>(unfinished ? 'unfinished' : 'choice')
+  const [note, setNote] = useState<Note | null>(null)
+  /** Linux's confirm answer on the password screen (Rust's own words). */
+  const [passwordNote, setPasswordNote] = useState<string | null>(null)
   const [password, setPassword] = useState('')
   const since = useRef(0)
-  /** The takeover call hasn't answered yet (no Back while it runs). */
-  const [running, setRunning] = useState(false)
+  /** K2 was already armed when the screen opened (Mac): Switch from K2
+   *  takes over at once, with no bounce to K2. */
+  const armedAtLoad = useRef(false)
+  /** The person did something: the load's reads no longer set the note. */
+  const touched = useRef(false)
   /** Re-arms the watchdog after it asked for a restart. */
   const [watch, setWatch] = useState(0)
+  const freshTitleId = useId()
+
+  // When the screen opens: the last failed switch's reason, and (a Mac)
+  // whether K2 is armed already. Each once; either may be missing.
+  useEffect(() => {
+    if (unfinished) return
+    let gone = false
+    void switchFailed()
+      .then((rec) => {
+        const n = failedRecordNote(rec)
+        if (!gone && n && !touched.current) setNote(n)
+      })
+      .catch(() => {})
+    if (!linux) {
+      void switchWait(Date.now() / 1000)
+        .then((st) => {
+          if (!gone && st.state === 'armed') armedAtLoad.current = true
+        })
+        .catch(() => {})
+    }
+    return () => {
+      gone = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   /** The app starts again, now with its daemon. When that works this
-   *  process exits and the call never answers; when it fails, Open K5. */
-  const reopen = async (): Promise<void> => {
+   *  process exits and the call never answers; when it fails, `onFail`
+   *  (the switch is done: k11-restart-failed), or the phase stays. */
+  const reopen = async (onFail?: Phase): Promise<void> => {
     try {
       await invoke('restart_app')
     } catch {
-      setNote(F.reopenFailed)
-      setPhase('reopen')
+      if (onFail) setPhase(onFail)
     }
+  }
+
+  /** Back to the choice, with one Callout (or none). */
+  const back = (n: Note | null): void => {
+    setNote(n)
+    setPhase('choice')
   }
 
   /** The takeover, then the app starts again (or why not). */
   const takeOver = async (typed?: string): Promise<void> => {
     setPhase('working')
     setNote(null)
-    setRunning(true)
+    setPasswordNote(null)
     let a: TakeoverAnswer
     try {
       a = await startK2Takeover(typed)
     } catch (e) {
+      const text = typeof e === 'string' ? e.trim() : ''
       // Linux: a wrong or missing password changes nothing; ask again.
-      setNote(typeof e === 'string' && e.trim() ? e : F.notDone)
-      setPhase(os === 'linux' ? 'password' : 'failed')
+      if (linux && isPasswordAnswer(text)) {
+        setPasswordNote(text)
+        setPhase('password')
+        return
+      }
+      back(refusedNote(text))
       return
-    } finally {
-      setRunning(false)
     }
     if (a.outcome === 'done' || a.outcome === 'already') {
-      await reopen()
+      await reopen('reopen')
       return
     }
-    setNote(failWords(a))
-    setPhase(a.outcome === 'nothing' ? 'choice' : 'failed')
+    if (a.outcome === 'rollback-incomplete') {
+      setPhase('unfinished')
+      return
+    }
+    back(takeoverNote(a))
   }
 
   // The watchdog: "Switching from K2…" past WATCHDOG_MS. The takeover's
   // record finished: start again (the restart was lost or hung); not
-  // finished: say so, with Open K5 (the next launch finishes or undoes it).
+  // finished: k11-still (the next launch finishes or undoes it).
   useEffect(() => {
     if (phase !== 'working') return
     let stopped = false
@@ -124,10 +209,9 @@ export default function K5FirstScreen(): React.JSX.Element {
         if (stopped) return
         if (finished) {
           setWatch((n) => n + 1)
-          await reopen()
+          await reopen('reopen')
           return
         }
-        setNote(F.stillSwitching)
         setPhase('still')
       })()
     }, WATCHDOG_MS)
@@ -139,15 +223,22 @@ export default function K5FirstScreen(): React.JSX.Element {
   }, [phase, watch])
 
   const switchFromK2 = async (): Promise<void> => {
+    touched.current = true
     setNote(null)
-    if (os === 'linux') {
+    if (linux) {
+      setPasswordNote(null)
       setPhase('password')
+      return
+    }
+    if (armedAtLoad.current) {
+      armedAtLoad.current = false
+      await takeOver()
       return
     }
     try {
       await chooseHome('switch')
-    } catch (e) {
-      setNote(typeof e === 'string' && e.trim() ? e : F.k2NotOpened)
+    } catch {
+      setNote({ tone: 'warn', text: F.k2NotOpened })
       return
     }
     since.current = Date.now() / 1000
@@ -172,14 +263,8 @@ export default function K5FirstScreen(): React.JSX.Element {
         void takeOver()
         return
       }
-      if (st.state === 'failed') {
-        setNote(st.reason ? `${F.k2Failed} ${st.reason}` : F.k2Failed)
-        setPhase('failed')
-        return
-      }
       if (st.state !== 'waiting') {
-        setNote(F.k2Stopped)
-        setPhase('choice')
+        back(waitNote(st))
         return
       }
       timer = setTimeout(() => void tick(), WAIT_POLL_MS)
@@ -192,110 +277,198 @@ export default function K5FirstScreen(): React.JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase])
 
+  const title =
+    phase === 'waiting'
+      ? F.confirmInK2Title
+      : phase === 'working'
+        ? F.switchingTitle
+        : phase === 'reopen'
+          ? F.doneTitle
+          : phase === 'still'
+            ? F.stillTitle
+            : phase === 'unfinished'
+              ? F.unfinishedTitle
+              : os === 'mac'
+                ? F.titleMac
+                : F.titleOther
+  const choosing = phase === 'choice' || phase === 'fresh-confirm'
+
   return (
     <div className="fixed inset-0 flex flex-col bg-[var(--color-bg)] text-[var(--color-text-primary)]" data-testid="k5-first-screen" data-phase={phase}>
       <Bar />
-      <main className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
-        <h1 className="type-title text-[var(--color-text-primary)]">{F.title}</h1>
-        {phase === 'choice' && (
-          <>
-            <p className="type-row max-w-md text-[var(--color-text-secondary)] [text-wrap:pretty]">{F.body}</p>
-            <div className="flex items-center gap-2">
-              <Button variant="quiet" size="md" onClick={() => void chooseHome('fresh')} data-testid="k5-first-fresh">
-                {F.fresh}
-              </Button>
-              <Button variant="accent" size="md" onClick={() => void switchFromK2()} data-testid="k5-first-switch">
-                {F.switchFromK2}
-              </Button>
-            </div>
-          </>
-        )}
-        {phase === 'password' && (
-          <form
-            className="flex w-72 flex-col gap-2"
-            data-testid="k5-first-password"
-            onSubmit={(e) => {
-              e.preventDefault()
-              const typed = password
-              setPassword('')
-              if (typed) void takeOver(typed)
-            }}
-          >
-            <p className={MUTED}>{F.passwordLine}</p>
-            <label className="type-hint text-left text-[var(--color-text-secondary)]" htmlFor="k5-first-password-input">
-              {F.loginPassword}
-            </label>
-            <Input
-              id="k5-first-password-input"
-              type="password"
-              autoComplete="current-password"
-              autoFocus
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-            <div className="flex justify-end gap-2">
-              <Button
-                variant="quiet"
-                onClick={() => {
-                  setPassword('')
-                  setNote(null)
-                  setPhase('choice')
-                }}
-              >
+      <main className="flex flex-1 flex-col items-center justify-center px-6 text-center">
+        <div className="flex w-full max-w-[24rem] flex-col items-center gap-4">
+          <Marks />
+          <h1 className="type-title text-[var(--color-text-primary)]" data-testid="k5-first-title">
+            {title}
+          </h1>
+          {choosing && note && <NoteCallout note={note} />}
+          {choosing && (
+            <>
+              <div className="flex flex-col gap-2" data-testid="k5-first-choice">
+                <p className={BODY}>
+                  <strong className="font-semibold text-[var(--color-text-primary)]">{F.switchLead}</strong> {linux ? F.switchBodyLinux : F.switchBodyMac}
+                </p>
+                <p className={BODY}>
+                  <strong className="font-semibold text-[var(--color-text-primary)]">{F.freshLead}</strong> {F.freshBody}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="quiet"
+                  size="md"
+                  onClick={() => {
+                    touched.current = true
+                    setPhase('fresh-confirm')
+                  }}
+                  data-testid="k5-first-fresh"
+                >
+                  {F.fresh}
+                </Button>
+                <Button variant="accent" size="md" onClick={() => void switchFromK2()} data-testid="k5-first-switch">
+                  {F.switchFromK2}
+                </Button>
+              </div>
+            </>
+          )}
+          {phase === 'password' && (
+            <form
+              className="flex w-72 flex-col gap-2"
+              data-testid="k5-first-password"
+              onSubmit={(e) => {
+                e.preventDefault()
+                const typed = password
+                setPassword('')
+                if (typed) void takeOver(typed)
+              }}
+            >
+              <p className={MUTED}>{F.passwordLine}</p>
+              <label className="type-hint text-left text-[var(--color-text-secondary)]" htmlFor="k5-first-password-input">
+                {F.loginPassword}
+              </label>
+              <Input
+                id="k5-first-password-input"
+                type="password"
+                autoComplete="current-password"
+                autoFocus
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+              {passwordNote && (
+                <p className={MUTED} role="status" data-testid="k5-first-password-note">
+                  {passwordNote}
+                </p>
+              )}
+              <div className="flex justify-end gap-2">
+                <Button
+                  variant="quiet"
+                  onClick={() => {
+                    setPassword('')
+                    setPasswordNote(null)
+                    back(null)
+                  }}
+                >
+                  {F.cancel}
+                </Button>
+                <Button variant="accent" type="submit" disabled={!password} data-testid="k5-first-confirm">
+                  {F.confirmWithPassword}
+                </Button>
+              </div>
+            </form>
+          )}
+          {phase === 'waiting' && (
+            <div className="flex flex-col items-center gap-4" data-testid="k5-first-waiting">
+              <ol className="flex flex-col gap-2 text-left">
+                <li className="flex items-start gap-3">
+                  <span className="type-hint flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full bg-[var(--color-bg-hover)] text-[var(--color-text-secondary)]">1</span>
+                  <span className="type-row text-[var(--color-text-primary)]">
+                    {F.stepOneBefore}
+                    <strong className="font-semibold">{F.stepOneBold}</strong>
+                    {F.stepOneAfter}
+                  </span>
+                </li>
+                <li className="flex items-start gap-3">
+                  <span className="type-hint flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full bg-[var(--color-bg-hover)] text-[var(--color-text-secondary)]">2</span>
+                  <span className="type-row text-[var(--color-text-primary)]">{F.stepTwo}</span>
+                </li>
+              </ol>
+              <p className={BODY}>{F.carriesOn}</p>
+              <div className="flex items-center gap-2" role="status">
+                <Spinner className="h-4 w-4" />
+                <span className={BODY}>{F.waitingForK2}</span>
+              </div>
+              <Button variant="quiet" size="md" onClick={() => back(null)} data-testid="k5-first-cancel">
                 {F.cancel}
               </Button>
-              <Button variant="accent" type="submit" disabled={!password} data-testid="k5-first-confirm">
-                {F.confirmWithPassword}
+            </div>
+          )}
+          {phase === 'working' && (
+            <div className="flex flex-col items-center gap-4" data-testid="k5-first-working">
+              <p className={BODY}>{F.switchingBody}</p>
+              <Spinner className="h-4 w-4" />
+            </div>
+          )}
+          {phase === 'reopen' && (
+            <div className="flex flex-col items-center gap-4" data-testid="k5-first-reopen">
+              <p className={BODY}>{F.restartFailed}</p>
+              <Button variant="accent" size="md" onClick={() => void reopen('reopen')} data-testid="k5-first-open">
+                {F.restart}
               </Button>
             </div>
-          </form>
-        )}
-        {phase === 'waiting' && (
-          <div className="flex flex-col items-center gap-3" data-testid="k5-first-waiting">
-            <p className="type-row max-w-md text-[var(--color-text-secondary)] [text-wrap:pretty]">{F.waitingInK2}</p>
-            <Spinner className="h-4 w-4" />
-            <Button variant="quiet" onClick={() => setPhase('choice')}>
-              {F.cancel}
-            </Button>
-          </div>
-        )}
-        {phase === 'working' && (
-          <div className="flex items-center gap-2" data-testid="k5-first-working">
-            <Spinner className="h-4 w-4" />
-            <span className={MUTED}>{F.working}</span>
-          </div>
-        )}
-        {phase === 'failed' && (
-          <Button variant="quiet" size="md" onClick={() => setPhase('choice')} data-testid="k5-first-back">
-            {F.back}
-          </Button>
-        )}
-        {(phase === 'reopen' || phase === 'still') && (
-          <div className="flex items-center gap-2" data-testid="k5-first-reopen">
-            {phase === 'still' && !running && (
-              <Button
-                variant="quiet"
-                size="md"
-                onClick={() => {
-                  setNote(null)
-                  setPhase('choice')
-                }}
-                data-testid="k5-first-back"
-              >
-                {F.back}
+          )}
+          {phase === 'still' && (
+            <div className="flex flex-col items-center gap-4" data-testid="k5-first-still">
+              <p className={BODY}>{F.stillBody}</p>
+              <Spinner className="h-4 w-4" />
+              <p className={MUTED}>{F.stillHint}</p>
+              <Button variant="quiet" size="md" onClick={() => void reopen()} data-testid="k5-first-open">
+                {F.restart}
               </Button>
-            )}
-            <Button variant="accent" size="md" onClick={() => void reopen()} data-testid="k5-first-open">
-              {F.openNew}
-            </Button>
-          </div>
-        )}
-        {note && (
-          <p className={MUTED} role="status" data-testid="k5-first-note">
-            {note}
-          </p>
-        )}
+            </div>
+          )}
+          {phase === 'unfinished' && (
+            <div className="flex flex-col items-center gap-4" data-testid="k5-first-unfinished">
+              <p className={BODY}>{F.unfinishedBody}</p>
+              <Button variant="accent" size="md" onClick={() => void reopen()} data-testid="k5-first-open">
+                {F.restart}
+              </Button>
+            </div>
+          )}
+        </div>
       </main>
+      {phase === 'fresh-confirm' && (
+        <>
+          <DialogScrim />
+          <DialogFrame
+            onCancel={() => setPhase('choice')}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={freshTitleId}
+            data-testid="k5-first-fresh-confirm"
+            style={{ minWidth: 340, maxWidth: 420, padding: '20px 24px' }}
+          >
+            <div id={freshTitleId} className="mb-2 pr-6 text-[14px] font-semibold text-[var(--color-text-primary)]">
+              {F.freshConfirmTitle}
+            </div>
+            <p className="mb-5 text-[12px] leading-normal text-[var(--color-text-secondary)]">{F.freshConfirmBody}</p>
+            <div className="flex justify-end gap-2">
+              <Button variant="quiet" onClick={() => setPhase('choice')} data-testid="k5-first-fresh-cancel">
+                {F.cancel}
+              </Button>
+              <Button
+                variant="accent"
+                autoFocus
+                onClick={() => {
+                  void chooseHome('fresh').catch(() => setPhase('choice'))
+                }}
+                data-testid="k5-first-fresh-confirm-button"
+              >
+                {F.fresh}
+              </Button>
+            </div>
+          </DialogFrame>
+        </>
+      )}
     </div>
   )
 }

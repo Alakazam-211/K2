@@ -175,10 +175,20 @@ if (roomFrameProbe) {
     })
   }
   // K5 (brand k5): a switch from K2 this launch didn't finish. The app
-  // holds its home and started nothing; the window says only that.
+  // holds its home and started nothing; the window says only that: the
+  // first screen's k11-unfinished (K.11), with Restart, where that screen
+  // is built, else the same words in one line.
   void switchUnfinished().then((unfinished) => {
     if (!unfinished) {
       startOrFirst()
+      return
+    }
+    if (First) {
+      ReactDOM.createRoot(root).render(
+        <Suspense fallback={null}>
+          <First unfinished />
+        </Suspense>
+      )
       return
     }
     ReactDOM.createRoot(root).render(

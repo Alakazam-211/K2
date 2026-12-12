@@ -5,7 +5,8 @@
 // (connectHostsLoaded), which only ConnectionGate loads and this screen
 // runs without. K5FirstScreen.test.tsx runs as brand k2, where that wait
 // returned at once, so it missed it. Here: the restart after a finished
-// switch, a failed restart (Open K5), and the watchdog.
+// switch, a failed restart (k11-restart-failed), and the watchdog
+// (k11-still). The K.11 states and their words: K5FirstScreen.k11.test.tsx.
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -65,6 +66,13 @@ beforeEach(() => {
     throw new Error(`unexpected invoke ${cmd}`)
   }
 })
+
+/** The screen's two reads when it opens: no failed switch, K2 not armed. */
+function opening(cmd: string): unknown {
+  if (cmd === 'k5_switch_failed') return null
+  if (cmd === 'k5_switch_wait') return { state: 'waiting' }
+  return undefined
+}
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
@@ -80,6 +88,7 @@ describe('a finished switch starts the app again (brand k5)', () => {
     platform('MacIntel')
     let armed = false
     answer = (cmd) => {
+      if (cmd === 'k5_switch_failed') return null
       if (cmd === 'k5_switch_wait') return { state: armed ? 'armed' : 'waiting' }
       if (cmd === 'k5_takeover_start') return { outcome: 'done', detail: '' }
       if (cmd === 'k5_home_choose') return null
@@ -102,6 +111,7 @@ describe('a finished switch starts the app again (brand k5)', () => {
 
   it('Linux: done, then restart_app exactly once', async () => {
     answer = (cmd) => {
+      if (opening(cmd) !== undefined) return opening(cmd)
       if (cmd === 'k5_takeover_start') return { outcome: 'done', detail: '' }
       if (cmd === 'restart_app') return never()
       throw new Error(`unexpected invoke ${cmd}`)
@@ -112,9 +122,10 @@ describe('a finished switch starts the app again (brand k5)', () => {
     expect(connectHostsLoaded).not.toHaveBeenCalled()
   })
 
-  it('the restart fails: the screen leaves Switching and offers Open K5, which tries again', async () => {
+  it('the restart fails: k11-restart-failed, whose Restart K5 tries again', async () => {
     let restarts = 0
     answer = (cmd) => {
+      if (opening(cmd) !== undefined) return opening(cmd)
       if (cmd === 'k5_takeover_start') return { outcome: 'done', detail: '' }
       if (cmd === 'restart_app') {
         restarts++
@@ -126,11 +137,12 @@ describe('a finished switch starts the app again (brand k5)', () => {
     await confirmOnLinux()
     expect(phase()).toBe('reopen')
     expect(screen.queryByTestId('k5-first-working')).toBe(null)
-    expect(screen.getByTestId('k5-first-note').textContent).toBe(F.reopenFailed)
-    // The switch is done: no Back to the choice.
-    expect(screen.queryByTestId('k5-first-back')).toBe(null)
+    expect(screen.getByTestId('k5-first-title').textContent).toBe(F.doneTitle)
+    expect(screen.getByTestId('k5-first-reopen').textContent).toContain(F.restartFailed)
+    // The switch is done: nothing goes back to the choice.
+    expect(screen.queryByTestId('k5-first-switch')).toBe(null)
     const open = screen.getByTestId('k5-first-open')
-    expect(open.textContent).toBe(F.openNew)
+    expect(open.textContent).toBe(F.restart)
     await act(async () => {
       fireEvent.click(open)
     })
@@ -169,12 +181,13 @@ describe('the watchdog on Switching from K2…', () => {
     expect(connectHostsLoaded).not.toHaveBeenCalled()
   })
 
-  it('the record says not finished: Still switching, with Open K5 (no Back while the switch runs)', async () => {
+  it('the record says not finished: k11-still, with Restart K5 and no Back', async () => {
     vi.useFakeTimers()
     let finishTakeover: (a: { outcome: string; detail: string }) => void = () => {
       throw new Error('the takeover never started')
     }
     answer = (cmd) => {
+      if (opening(cmd) !== undefined) return opening(cmd)
       if (cmd === 'k5_takeover_start') return new Promise((r) => (finishTakeover = r))
       if (cmd === 'k5_takeover_status') return { finished: false, started: true }
       if (cmd === 'restart_app') return never()
@@ -187,21 +200,24 @@ describe('the watchdog on Switching from K2…', () => {
     expect(calls('k5_takeover_status')).toHaveLength(1)
     expect(calls('restart_app')).toEqual([])
     expect(phase()).toBe('still')
-    expect(screen.getByTestId('k5-first-note').textContent).toBe(F.stillSwitching)
-    expect(screen.getByTestId('k5-first-open').textContent).toBe(F.openNew)
-    expect(screen.queryByTestId('k5-first-back')).toBe(null)
-    // The switch fails late: the plain line and Back, no restart.
+    expect(screen.getByTestId('k5-first-title').textContent).toBe(F.stillTitle)
+    expect(screen.getByTestId('k5-first-still').textContent).toContain(F.stillBody)
+    expect(screen.getByTestId('k5-first-still').textContent).toContain(F.stillHint)
+    expect(screen.getByTestId('k5-first-open').textContent).toBe(F.restart)
+    expect(screen.queryByText('Back')).toBe(null)
+    // The switch fails late: back to the choice with k11-undone, no restart.
     await act(async () => {
       finishTakeover({ outcome: 'rolled-back', detail: 'x' })
     })
-    expect(phase()).toBe('failed')
-    expect(screen.getByTestId('k5-first-note').textContent).toBe(F.rolledBack)
+    expect(phase()).toBe('choice')
+    expect(screen.getByTestId('k5-first-note-text').textContent).toBe(F.undone)
     expect(calls('restart_app')).toEqual([])
   })
 
-  it('not finished, and the switch call already answered: Back as well; Open K5 restarts', async () => {
+  it('not finished, and the switch call already answered: still no Back; Restart K5 restarts', async () => {
     vi.useFakeTimers()
     answer = (cmd) => {
+      if (opening(cmd) !== undefined) return opening(cmd)
       if (cmd === 'k5_takeover_start') return { outcome: 'done', detail: '' }
       if (cmd === 'k5_takeover_status') return { finished: false, started: true }
       // The restart hangs: the call neither exits nor answers.
@@ -214,7 +230,7 @@ describe('the watchdog on Switching from K2…', () => {
       await vi.advanceTimersByTimeAsync(WATCHDOG_MS)
     })
     expect(phase()).toBe('still')
-    expect(screen.getByTestId('k5-first-back').textContent).toBe(F.back)
+    expect(screen.queryByText('Back')).toBe(null)
     await act(async () => {
       fireEvent.click(screen.getByTestId('k5-first-open'))
     })
@@ -224,6 +240,7 @@ describe('the watchdog on Switching from K2…', () => {
   it('the record can\'t be read: Still switching, never a restart on a guess', async () => {
     vi.useFakeTimers()
     answer = (cmd) => {
+      if (opening(cmd) !== undefined) return opening(cmd)
       if (cmd === 'k5_takeover_start') return never()
       if (cmd === 'k5_takeover_status') throw 'the progress record can\'t be read'
       throw new Error(`unexpected invoke ${cmd}`)
@@ -239,11 +256,12 @@ describe('the watchdog on Switching from K2…', () => {
   it('a switch that answers before the watchdog never asks the record', async () => {
     vi.useFakeTimers()
     answer = (cmd) => {
+      if (opening(cmd) !== undefined) return opening(cmd)
       if (cmd === 'k5_takeover_start') return { outcome: 'rolled-back', detail: 'x' }
       throw new Error(`unexpected invoke ${cmd}`)
     }
     await confirmOnLinux()
-    expect(phase()).toBe('failed')
+    expect(phase()).toBe('choice')
     await act(async () => {
       await vi.advanceTimersByTimeAsync(WATCHDOG_MS * 2)
     })

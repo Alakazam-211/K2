@@ -1,8 +1,8 @@
 /**
- * The words of K5's first screen beside an idle K2 home (one
- * confirm, a password on every system, never the vault password). Built
- * only for the brand that takes over (`entry.ts`), so the app replaced is
- * named as such and this app by its own name.
+ * The words of K5's first screen beside an idle K2 home, as K.11 (K5
+ * Design's restart-flow redraw, 0.47.5) gives them. Built only for the
+ * brand that takes over (`entry.ts`), so the app replaced is named as such
+ * and this app by its own name (PRODUCT_NAME): only "K2" is written out.
  */
 import { PRODUCT_NAME } from '@/lib/brand'
 
@@ -11,23 +11,75 @@ const OLD = 'K2'
 const NEW = PRODUCT_NAME
 
 export const F = {
-  title: `${OLD} is on this computer`,
-  body: `Switch from ${OLD} to bring your server list, sign-ins and vault into ${NEW}, or start fresh with nothing of ${OLD}’s.`,
+  // k11-choice
+  titleMac: `${OLD} is on this Mac`,
+  titleOther: `${OLD} is on this computer`,
+  switchLead: `Switch from ${OLD}:`,
+  switchBodyMac: `confirm once in ${OLD}, and ${NEW} takes over your server list, sign-ins and vault, then restarts.`,
+  /** Linux: the one confirm is the login password, on this screen. */
+  switchBodyLinux: `confirm once with your login password, and ${NEW} takes over your server list, sign-ins and vault, then restarts.`,
+  freshLead: 'Start fresh:',
+  freshBody: `${NEW} starts empty, and ${OLD} stays as it is.`,
   switchFromK2: `Switch from ${OLD}`,
   fresh: 'Start fresh',
+  // k11-fresh-confirm
+  freshConfirmTitle: 'Start fresh?',
+  freshConfirmBody: `${OLD} stays as it is, but you can’t switch from it later.`,
+  // Linux: the login password
   passwordLine: `Confirm the switch with your login password. ${NEW} moves ${OLD}’s home and starts in its place.`,
   loginPassword: 'Your login password',
   confirmWithPassword: 'Confirm with your password',
-  waitingInK2: `Finish the switch in ${OLD}: confirm there with Touch ID or your password.`,
-  working: `Switching from ${OLD}…`,
-  rolledBack: `The switch didn’t finish, so ${OLD} is back as it was. Nothing was lost.`,
   notDone: 'Not confirmed, so nothing was changed.',
+  // k11-confirm-in-k2
+  confirmInK2Title: `Confirm the switch in ${OLD}`,
+  stepOneBefore: `In ${OLD}, choose `,
+  stepOneBold: `Download ${NEW}`,
+  stepOneAfter: '. It uses this copy, so nothing downloads.',
+  stepTwo: 'Confirm with Touch ID or your password.',
+  carriesOn: `${NEW} carries on by itself.`,
+  waitingForK2: `Waiting for ${OLD}…`,
   k2NotOpened: `${OLD} couldn’t be opened. Open ${OLD} and pick Download ${NEW} there.`,
-  k2Failed: `${OLD} couldn’t finish the switch.`,
-  k2Stopped: `The switch in ${OLD} was cancelled or timed out. Nothing was changed.`,
+  // k11-switching
+  switchingTitle: `Switching from ${OLD}…`,
+  switchingBody: `${OLD} closes while ${NEW} takes over. Then ${NEW} restarts by itself.`,
+  // k11-restart-failed
+  doneTitle: 'The switch is done',
+  restartFailed: `${NEW} couldn’t restart by itself.`,
+  restart: `Restart ${NEW}`,
+  // k11-still
+  stillTitle: `Still switching from ${OLD}…`,
+  stillBody: `This is taking longer than usual. ${NEW} restarts by itself when it’s done.`,
+  stillHint: `You can also restart ${NEW} now: it finishes the switch, or undoes it, as it opens.`,
+  // The returns to the choice (Callouts)
+  cancelled: `The switch was cancelled in ${OLD}.`,
+  timedOut: `The switch didn’t start in ${OLD} within 10 minutes.`,
+  k2Closed: `${OLD} was closed before the switch started.`,
+  expired: `${OLD} stopped waiting for ${NEW}.`,
+  stoppedPrefix: 'The switch stopped: ',
+  stoppedPlain: `The switch stopped in ${OLD}.`,
+  undone: `The switch didn’t finish, so ${NEW} put ${OLD} back as it was.`,
+  refused: `${NEW} couldn’t start the switch, so nothing was changed.`,
+  moveToApplications: `Move ${NEW} to your Applications folder, then open it again.`,
+  // k11-unfinished
+  unfinishedTitle: `The switch from ${OLD} isn’t finished`,
+  unfinishedBody: `${NEW} tries again each time it opens.`,
   cancel: 'Cancel',
-  back: 'Back',
-  openNew: `Open ${NEW}`,
-  reopenFailed: `The switch is done, but ${NEW} couldn’t start again by itself. Open ${NEW} to finish.`,
-  stillSwitching: `Still switching… If it doesn’t finish, open ${NEW} again: it picks up where it stopped.`,
+}
+
+/** `k11-k2-stopped`: the clause after "The switch stopped: ", keyed by the
+ *  final reason K5 classified K2's code to (`import_record::classify`),
+ *  never by K2's raw code. A reason not here gets "The switch stopped in
+ *  K2." with no colon. */
+export const STOPPED_CLAUSES: Readonly<Record<string, string>> = {
+  'k5-not-genuine': `${OLD} couldn’t confirm that this copy of ${NEW} is genuine.`,
+  'k5-too-old': `this copy of ${NEW} is older than ${OLD} accepts.`,
+  'keychain-would-prompt': 'this Mac would have asked for your password to read the vault key.',
+  'keychain-error': 'this Mac’s keychain returned an error.',
+  'k2-not-waiting': `${OLD} had stopped waiting for ${NEW}.`,
+}
+
+/** `k11-refused`'s k2-too-old line; `version` is the K2 a switch needs
+ *  (`plan::predecessor::bridge_version()`, sent as `k2Bridge`). */
+export function updateK2First(version: string): string {
+  return `Update ${OLD} to ${version} first, then switch.`
 }

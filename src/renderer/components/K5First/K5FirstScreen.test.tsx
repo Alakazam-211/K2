@@ -29,6 +29,7 @@ beforeEach(() => {
   vi.mocked(invoke).mockReset()
   vi.mocked(invoke).mockImplementation(async (cmd: string, args?: unknown) => answer(cmd, args))
   answer = (cmd) => {
+    if (cmd === 'k5_switch_failed') return null
     if (cmd === 'k5_takeover_start') return { outcome: 'done', detail: '' }
     if (cmd === 'restart_app' || cmd === 'k5_home_choose') return null
     throw new Error(`unexpected invoke ${cmd}`)
@@ -61,6 +62,7 @@ describe('Linux: Switch from K2 asks the login password once', () => {
 
   it('a wrong password changes nothing and asks again, with the plain line', async () => {
     answer = (cmd) => {
+      if (cmd === 'k5_switch_failed') return null
       if (cmd === 'k5_takeover_start') throw 'Not confirmed, so nothing was changed.'
       throw new Error(`unexpected invoke ${cmd}`)
     }
@@ -75,7 +77,7 @@ describe('Linux: Switch from K2 asks the login password once', () => {
     expect(screen.getByTestId('k5-first-password')).toBeTruthy()
     // The field is cleared.
     expect((screen.getByLabelText(F.loginPassword) as HTMLInputElement).value).toBe('')
-    expect(screen.getByTestId('k5-first-note').textContent).toBe('Not confirmed, so nothing was changed.')
+    expect(screen.getByTestId('k5-first-password-note').textContent).toBe('Not confirmed, so nothing was changed.')
   })
 })
 
@@ -86,6 +88,7 @@ describe('a Mac: Switch from K2 is K2\'s own confirm, then the takeover', () => 
     vi.useFakeTimers()
     let armed = false
     answer = (cmd) => {
+      if (cmd === 'k5_switch_failed') return null
       if (cmd === 'k5_switch_wait') return { state: armed ? 'armed' : 'waiting' }
       if (cmd === 'k5_takeover_start') return { outcome: 'done', detail: '' }
       if (cmd === 'restart_app' || cmd === 'k5_home_choose') return null
@@ -110,14 +113,17 @@ describe('a Mac: Switch from K2 is K2\'s own confirm, then the takeover', () => 
     expect(calls('restart_app')).toHaveLength(1)
   })
 
-  it('K2 cancelled or timed out: back to the choice, nothing changed', async () => {
+  it('K2 cancelled: back to the choice with k11-cancelled, nothing changed', async () => {
     vi.useFakeTimers()
+    let pressed = false
     answer = (cmd) => {
-      if (cmd === 'k5_switch_wait') return { state: 'cancelled' }
+      if (cmd === 'k5_switch_failed') return null
+      if (cmd === 'k5_switch_wait') return { state: pressed ? 'cancelled' : 'waiting' }
       if (cmd === 'k5_home_choose') return null
       throw new Error(`unexpected invoke ${cmd}`)
     }
     render(<K5FirstScreen />)
+    pressed = true
     await act(async () => {
       fireEvent.click(screen.getByTestId('k5-first-switch'))
     })
@@ -125,17 +131,23 @@ describe('a Mac: Switch from K2 is K2\'s own confirm, then the takeover', () => 
       await vi.advanceTimersByTimeAsync(WAIT_POLL_MS)
     })
     expect(screen.getByTestId('k5-first-switch')).toBeTruthy()
-    expect(screen.getByTestId('k5-first-note').textContent).toBe(F.k2Stopped)
+    expect(screen.getByTestId('k5-first-note-text').textContent).toBe(F.cancelled)
+    expect(screen.getByTestId('k5-first-note').getAttribute('data-tone')).toBe('info')
     expect(calls('k5_takeover_start')).toEqual([])
   })
 })
 
 describe('Start fresh and the other brands', () => {
-  it('Start fresh records the choice and takes nothing over', async () => {
+  it('Start fresh asks first (k11-fresh-confirm), then records the choice and takes nothing over', async () => {
     platform('Linux x86_64')
     render(<K5FirstScreen />)
     await act(async () => {
       fireEvent.click(screen.getByTestId('k5-first-fresh'))
+    })
+    expect(calls('k5_home_choose')).toEqual([])
+    expect(screen.getByRole('dialog').textContent).toContain(F.freshConfirmBody)
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('k5-first-fresh-confirm-button'))
     })
     expect(calls('k5_home_choose')).toEqual([{ choice: 'fresh' }])
     expect(calls('k5_takeover_start')).toEqual([])

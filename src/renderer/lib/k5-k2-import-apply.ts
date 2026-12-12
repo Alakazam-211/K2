@@ -18,6 +18,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { BRAND_ID, PRODUCT_NAME } from './brand'
 import { hostsFromImport, type ImportedServer } from './k5-k2-import'
 import type { ConnectHost } from '../stores/connect-host'
+import type { FailedSwitch } from './k5-first/notes'
 
 /** This build takes over from K2 (brand k5): the import, the home wait,
  *  the unfinished-switch check and the old app's trash run only here. */
@@ -78,7 +79,10 @@ function defaultNotify(message: string): void {
  *  refused, rolled-back, rollback-incomplete). */
 export interface TakeoverAnswer {
   outcome: string
+  /** For the log; the screen only picks a fixed line by it (K.11). */
   detail: string
+  /** The K2 version a switch needs (the k2-too-old line). */
+  k2Bridge?: string
 }
 
 /**
@@ -155,18 +159,30 @@ export function chooseHome(choice: 'fresh' | 'switch'): Promise<void> {
   return invoke<void>('k5_home_choose', { choice })
 }
 
-/** The "Finish the switch in K2" wait (poll every few seconds). `armed`:
- *  call {@link startK2Takeover}; `failed`: 6d with `reason`; `cancelled`,
- *  `expired`, `k2-closed`, `timed-out`: back to the choice screen. */
+/** The "Confirm the switch in K2" wait (poll every few seconds). `armed`:
+ *  call {@link startK2Takeover}; `failed`: K2 refused, with `code` and
+ *  `item` (K2's `reason` as K5 classified it: the screen's words are keyed
+ *  by `code`, never by the raw `reason`); `cancelled`, `expired`,
+ *  `k2-closed`, `timed-out`: back to the choice screen. */
 export interface SwitchWait {
   state: 'waiting' | 'armed' | 'cancelled' | 'failed' | 'expired' | 'k2-closed' | 'timed-out'
   detail?: string
+  /** K2's raw serve code: for the log, never shown. */
   reason?: string
+  code?: string
+  item?: string | null
 }
 
 /** `since`: unix seconds when "Switch from K2" was pressed. */
 export function switchWait(since: number): Promise<SwitchWait> {
   return invoke<SwitchWait>('k5_switch_wait', { since: Math.floor(since) })
+}
+
+/** The last switch that didn't finish (its failed import record, in K5's
+ *  journal folder), for the first screen when it opens: `null` when none
+ *  (K.11, K2's answer 2). */
+export function switchFailed(): Promise<FailedSwitch | null> {
+  return invoke<FailedSwitch | null>('k5_switch_failed')
 }
 
 async function defaultStore(): Promise<NonNullable<Parameters<typeof applyK2Import>[0]>> {

@@ -14,8 +14,9 @@ export const FIRST_SCREEN_BUILT: boolean = import.meta.env.VITE_K2_BRIDGE_RECEIV
 
 const on = FIRST_SCREEN_BUILT && BRAND_ID === 'k5' && !isWebClient()
 
-/** The screen (index.tsx, before ConnectionGate). */
-export const K5FirstScreenLazy: LazyExoticComponent<ComponentType> | null = on
+/** The screen (index.tsx, before ConnectionGate). `unfinished`: the
+ *  launch's hold (k11-unfinished) instead of the choice. */
+export const K5FirstScreenLazy: LazyExoticComponent<ComponentType<{ unfinished?: boolean }>> | null = on
   ? lazy(() => import('@/components/K5First/K5FirstScreen'))
   : null
 

@@ -76,14 +76,17 @@
 //! this person's progress from `first_run_tour` (migration 0350). A tour
 //! never counts toward `finished`, so it never holds the setup list (or
 //! the sidebar) open. Available ([`tour_available`]) whatever the
-//! setup list's switch (they replay from Settings → Getting started → Tours
-//! on any server; the app shows them inside Get started only while the
-//! list is shown), for the owner token and every login at the Member
-//! floor: `tour_app` and `tour_make_agent` always (the hire route is
-//! Member-level), `tour_workspace` once there is a workspace (`has_agent`,
-//! or Kessel). The steps live in the app; the daemon keeps a plain index
-//! (0 to [`MAX_TOUR_STEP`]). [`Action::Restart`] also deletes the person's
-//! tours.
+//! setup list's switch (they replay from Settings → Getting started
+//! on any server; the app shows them only to a person who turned them on
+//! there, and inside Get started only while the list is shown), for the
+//! owner token and every login at the Member floor: `tour_app` and
+//! `tour_make_agent` always (the hire route is Member-level),
+//! `tour_workspace` once there is a workspace (`has_agent`, or Kessel), and
+//! `tour_hello` (write to your agent) then too, or while no AI tool is
+//! signed in: its row then asks for one. The steps live in the app, each
+//! with a number of its own that never changes; the daemon keeps that
+//! number (0 to [`MAX_TOUR_STEP`]) and gives it no meaning.
+//! [`Action::Restart`] also deletes the person's tours.
 //!
 //! The evaluators are pure ([`rows`], [`status_on`], [`dev_tools_from`]);
 //! [`load_facts`] reads the existing readers (`llm_accounts::list`,
@@ -138,12 +141,13 @@ pub const OFFER_MEET_KESSEL: &str = "meet_kessel";
 pub const AGENT_REPORTS: &str = "agent_reports";
 
 /// The guided tours, in the order the app lists them.
+pub const TOUR_HELLO: &str = "tour_hello";
 pub const TOUR_APP: &str = "tour_app";
 pub const TOUR_WORKSPACE: &str = "tour_workspace";
 pub const TOUR_MAKE_AGENT: &str = "tour_make_agent";
-pub const TOUR_IDS: &[&str] = &[TOUR_APP, TOUR_WORKSPACE, TOUR_MAKE_AGENT];
+pub const TOUR_IDS: &[&str] = &[TOUR_HELLO, TOUR_APP, TOUR_WORKSPACE, TOUR_MAKE_AGENT];
 
-/// The highest step index a tour may record.
+/// The highest step number a tour may record.
 pub const MAX_TOUR_STEP: u32 = 64;
 
 /// One row's state on the wire.
@@ -694,14 +698,17 @@ pub fn status_on(
 
 /// Whether `viewer` may take `tour` now (module docs, Guided tours): at
 /// the Member floor, whatever the setup list's switch; the workspace tour
-/// once there is a workspace.
+/// once there is a workspace, and so does saying hello to your agent, which
+/// is also open while no AI tool is signed in (its row asks for one first).
 pub fn tour_available(tour: &str, viewer: Viewer, facts: &Facts) -> bool {
     if !viewer.at_least(Role::Member) {
         return false;
     }
+    let has_agent = facts.has_agent || facts.kessel.is_some();
     match tour {
         TOUR_APP | TOUR_MAKE_AGENT => true,
-        TOUR_WORKSPACE => facts.has_agent || facts.kessel.is_some(),
+        TOUR_WORKSPACE => has_agent,
+        TOUR_HELLO => has_agent || !facts.llm_signed_in,
         _ => false,
     }
 }

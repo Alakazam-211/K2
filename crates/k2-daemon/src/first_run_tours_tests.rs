@@ -104,7 +104,7 @@ fn first_run_tours_refuse_an_unknown_tour_or_a_bad_step_with_400() {
     for p in TOUR_ROUTES {
         assert_eq!(code(&post(p, json!({ "tour": "tour_nope", "step": 1 }), &me)), "unknown_tour", "{p}");
         let r = post(p, json!({ "tour": "first_agent", "step": 1 }), &me);
-        assert!(json_of(&r)["error"]["hint"].as_str().expect("hint").contains("tour_app, tour_workspace, tour_make_agent"), "{}", r.body);
+        assert!(json_of(&r)["error"]["hint"].as_str().expect("hint").contains("tour_hello, tour_app, tour_workspace, tour_make_agent"), "{}", r.body);
         for body in [json!({}), json!({ "tour": 3, "step": 0 }), json!({ "step": 0 })] {
             assert_eq!(code(&post(p, body.clone(), &me)), "usage", "{p} {body}");
         }
@@ -135,6 +135,7 @@ fn first_run_tours_through_the_routes_are_each_persons_own() {
     assert_eq!(
         before["tours"],
         json!([
+            { "id": "tour_hello", "available": true, "step": 0, "finished": false },
             { "id": "tour_app", "available": true, "step": 0, "finished": false },
             { "id": "tour_workspace", "available": false, "step": 0, "finished": false },
             { "id": "tour_make_agent", "available": true, "step": 0, "finished": false }
@@ -167,7 +168,7 @@ fn first_run_tours_through_the_routes_are_each_persons_own() {
 }
 
 /// Availability by role: the owner token, an Owner, an Admin and a
-/// Member each get the three tours, with the setup list on or off.
+/// Member each get every tour, with the setup list on or off.
 #[test]
 fn first_run_tours_availability_per_role_whatever_the_switch() {
     let _env = env(true);
@@ -176,7 +177,7 @@ fn first_run_tours_availability_per_role_whatever_the_switch() {
     for who in &people {
         let v = status_for(who);
         let open: Vec<bool> = v["tours"].as_array().expect("tours").iter().map(|t| t["available"].as_bool().expect("bool")).collect();
-        assert_eq!(open, vec![true, true, true], "{}", who.login);
+        assert_eq!(open, vec![true; 4], "{}", who.login);
     }
     k2_core::app_settings::update(json!({ "setupChecklist": false })).expect("off");
     for who in &people {

@@ -387,6 +387,7 @@ fn the_wire_shape_is_the_contracts() {
             "kesselSeat": { "exists": false },
             "offers": ["agent_reports"],
             "tours": [
+                { "id": "tour_hello", "available": true, "step": 0, "finished": false },
                 { "id": "tour_app", "available": true, "step": 0, "finished": false },
                 { "id": "tour_workspace", "available": true, "step": 0, "finished": false },
                 { "id": "tour_make_agent", "available": true, "step": 0, "finished": false }
@@ -966,21 +967,26 @@ fn migration_0350_first_run_tour_upgrades_an_older_database() {
     assert_eq!(tour_rows(&conn, "anna"), 1, "a second run changes nothing");
 }
 
-/// Every status lists the three tours in order; who may take each,
+/// Every status lists the tours in order; who may take each,
 /// whatever the setup list's switch.
 #[test]
 fn first_run_tours_availability_by_role_and_a_workspace_not_the_switch() {
-    assert_eq!(TOUR_IDS, &["tour_app", "tour_workspace", "tour_make_agent"]);
+    assert_eq!(TOUR_IDS, &["tour_hello", "tour_app", "tour_workspace", "tour_make_agent"]);
     let none_yet = Facts::default();
     let with_agent = Facts { has_agent: true, ..Facts::default() };
     let with_kessel = Facts { kessel: Some(kessel_live()), ..Facts::default() };
     let people_at_member = [Viewer::OwnerToken, Viewer::Login(Role::Owner), Viewer::Login(Role::Admin), Viewer::Login(Role::Member)];
     for v in people_at_member {
         let open: Vec<bool> = tours(v, &none_yet, &BTreeMap::new()).iter().map(|t| t.available).collect();
-        assert_eq!(open, vec![true, false, true], "{v:?}: no workspace yet");
+        assert_eq!(open, vec![true, true, false, true], "{v:?}: no workspace yet, and no AI tool to say hello with");
+        let signed_in = Facts { llm_signed_in: true, ..Facts::default() };
+        let open: Vec<bool> = tours(v, &signed_in, &BTreeMap::new()).iter().map(|t| t.available).collect();
+        assert_eq!(open, vec![false, true, false, true], "{v:?}: an AI tool, and no agent to say hello to");
         for f in [&with_agent, &with_kessel] {
             let open: Vec<bool> = tours(v, f, &BTreeMap::new()).iter().map(|t| t.available).collect();
-            assert_eq!(open, vec![true, true, true], "{v:?}: a workspace (or Kessel) opens the workspace tour");
+            assert_eq!(open, vec![true; 4], "{v:?}: a workspace (or Kessel) opens the workspace tour and the hello tour");
+            let f = Facts { llm_signed_in: true, ..f.clone() };
+            assert!(tour_available(TOUR_HELLO, v, &f), "{v:?}: with the AI tool signed in too");
         }
     }
     // The setup list off: the tours stay open (Settings → Getting started

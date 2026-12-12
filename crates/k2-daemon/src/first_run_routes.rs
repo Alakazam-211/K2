@@ -22,12 +22,13 @@
 //! are `k2_core::first_run`'s: not rows, never part of `finished`. The
 //! three tour routes are a person's at the Member floor, like `skip`: the
 //! person is the credential's, never the body's. `tour` is one of
-//! `tour_app`, `tour_workspace`, `tour_make_agent`, and `step` a whole
-//! number from 0 to 64; anything else is 400 `unknown_tour` or `usage`.
-//! Tours are open whatever the setup list's switch (they replay from
-//! Settings → Getting started → Tours). `tour_workspace` waits for a
-//! workspace: until then it is 400 `tour_not_available`, though one the
-//! person started can still be stopped and finished. Each sends
+//! `tour_hello`, `tour_app`, `tour_workspace`, `tour_make_agent`, and
+//! `step` a whole number from 0 to 64 (the step's own number in the app);
+//! anything else is 400 `unknown_tour` or `usage`. Tours are open whatever
+//! the setup list's switch (they replay from Settings → Getting started).
+//! `tour_workspace` waits for a workspace, and so does `tour_hello` once an
+//! AI tool is signed in: until then they are 400 `tour_not_available`,
+//! though one the person started can still be stopped and finished. Each sends
 //! `first_run_changed` to that person only. Agents can't start or finish
 //! a tour (the passport denylist), and `k2 setup` says nothing about them.
 //!
@@ -424,7 +425,7 @@ fn status_answer(person: String, viewer: Viewer, action: Option<Action>, text: b
             return error(
                 "400 Bad Request",
                 "tour_not_available",
-                format!("{e}: the workspace tour opens once there is a workspace"),
+                format!("{e}: it opens once there is a workspace"),
             )
         }
         Err(first_run::Error::Store(e)) => return error("500 Internal Server Error", "store", e),

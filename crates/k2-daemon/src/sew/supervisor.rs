@@ -1205,7 +1205,7 @@ pub fn needs_reconfigure(from: &str, to: &str) -> bool {
 #[path = "supervisor_upgrade.rs"]
 mod upgrade_steps;
 pub use upgrade_steps::units_note;
-use upgrade_steps::recording_only_machine;
+use upgrade_steps::{recording_only_machine, restore_failed_words};
 
 /// The helper serves `engine sew install reconfigure`: protocol 11 AND
 /// `namespaces.sewreconf`.
@@ -1621,7 +1621,7 @@ pub fn move_off_k2(row: &Row, launch_key: bool, box_backup: bool) -> Value {
     }
     let copy = if external { format!(" (bundles off the box in {})", super::offbox::LABEL) } else { String::new() };
     let line = if missing.is_empty() {
-        format!("Ready to move off {PRODUCT_NAME}: a backup bundle{copy}, the keyring mirror and the owner's sew-launch-key are enough")
+        format!("Ready to move off {PRODUCT_NAME}: a backup bundle{copy}, the keyring mirror and the owner's sew-launch-key are enough (for a Sew of the same version or newer)")
     } else {
         format!("Not ready to move off {PRODUCT_NAME}{copy}: missing {}", words.join("; "))
     };
@@ -3142,7 +3142,7 @@ pub const ROLLBACK_ACROSS_SCHEMA_HINT: &str = concat!("Nothing changed. The upgr
      would lose everything written since the upgrade, and it refuses to go back past it. To go back anyway (that chat \
      leaves the live chat; ", product_name!(), " backs it up first), the owner runs ", cli_name!(), " hostchat rollback --accept-data-loss in a terminal \
      outside ", product_name!(), ": ", product_name!(), " then runs Sew's rollback with --accept-data-loss-since=<the backup taken just before the upgrade> \
-     (an upgrade to Sew 0.9.0 or later from 0.8.x, to 0.9.2 or 0.9.3 from 0.9.0, or to 0.10.0 or later from any 0.9.x, is one of \
+     (an upgrade to Sew 0.9.0 or later from 0.8.x, to 0.9.2 or 0.9.3 from 0.9.0, to 0.10.0 or later from any 0.9.x, or to 0.11.9 from any older Sew, is one of \
      these). An agent asks the owner on a card: ", cli_name!(), " permission request \
      sew.rollback-data-loss --why \"<why>\"");
 
@@ -3739,7 +3739,7 @@ pub fn restore(env: &Env, bundle_id: &str) -> R<Value> {
                  bundle{safety} with {CLI_NAME} hostchat restore <bundle-id> --confirm; {CLI_NAME} hostchat backups lists it)"
             )
         };
-        Some(format!("sew restore: exit {exit}: {} {tail}", sew_message(&v)))
+        Some(format!("{} {tail}", restore_failed_words(exit, &sew_message(&v), row.installed_version.as_deref())))
     } else {
         healthy.err().map(|e| format!("restored, but Sew is unhealthy: {e}"))
     };

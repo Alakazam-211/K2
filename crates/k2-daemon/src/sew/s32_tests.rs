@@ -528,7 +528,7 @@ fn picking_a_ship_folder_ties_the_keyring_mirror_and_clearing_it_unties() {
     assert_eq!(s["moveOffK2"], json!({
         "ready": true,
         "missing": [],
-        "line": format!("Ready to move off {PRODUCT_NAME}: a backup bundle, the keyring mirror and the owner's sew-launch-key are enough"),
+        "line": format!("Ready to move off {PRODUCT_NAME}: a backup bundle, the keyring mirror and the owner's sew-launch-key are enough (for a Sew of the same version or newer)"),
         "offbox": null,
     }));
     // The same folder again: nothing to make, no restart.

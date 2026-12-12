@@ -1,6 +1,7 @@
 //! Sew 0.11.7's additions to the upgrade machine, beside it: the note when
 //! Sew's new units weren't written before its restart, and the run with the
-//! core already at the pin and only the recording step to do.
+//! core already at the pin and only the recording step to do. Also what a
+//! refused restore says.
 
 use super::*;
 
@@ -26,6 +27,27 @@ pub fn units_note(env: &Env, from: &str, to: &str, upgrade: &Value) -> Option<St
         Some(r) if r.is_object() => Some(format!("{later} (sew install --reconfigure: {})", sew_message(r))),
         _ => Some(format!("{later} (the root helper did not say it rewrote them)")),
     }
+}
+
+/// What a `sew restore` that Sew refused or failed says (`said` = Sew's own
+/// message). A backup made by a newer Sew (the one kept by the rollback with
+/// `--accept-data-loss`, or one carried over from an updated server) is
+/// refused as "bundle is from a newer Sew (schema …": name the way forward
+/// instead of an exit code.
+pub(super) fn restore_failed_words(exit: i64, said: &str, on_box: Option<&str>) -> String {
+    if !said.contains("is from a newer Sew") {
+        return format!("sew restore: exit {exit}: {said}");
+    }
+    let runs = on_box.map(|v| format!(" ({v})")).unwrap_or_default();
+    let first = if on_box == Some(pinned().version) {
+        format!("update {PRODUCT_NAME} on this server, then chat ({CLI_NAME} hostchat upgrade)")
+    } else {
+        format!("update chat first ({CLI_NAME} hostchat upgrade)")
+    };
+    format!(
+        "this backup was made by a newer Sew than the one on this server{runs}, so it can't be restored here yet: {first}, \
+         then restore it again. Sew said: {said}"
+    )
 }
 
 /// The core is already the pin but the recording step isn't done (Sew

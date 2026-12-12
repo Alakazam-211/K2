@@ -1219,7 +1219,7 @@ fn manual_rollback_never_passes_a_data_loss_flag_and_explains_a_schema_refusal()
     // Sew 0.9.0 (3 migrations): the way back is Sew's own flag, which K2
     // passes for the person; the hint names both and that 0.9.0 is one.
     assert!(f.hint.contains("--accept-data-loss-since=<the backup taken just before the upgrade>"), "{}", f.hint);
-    assert!(f.hint.contains("Sew 0.9.0"), "{}", f.hint);
+    assert!(f.hint.contains("Sew 0.9.0") && f.hint.contains("to 0.11.9 from any older Sew"), "{}", f.hint);
     assert!(!f.hint.contains("backup list") && !f.hint.contains("backup restore"), "no invented verbs: {}", f.hint);
     assert!(t.ops.argvs().iter().all(|a| !a.contains("accept-data-loss")));
     // Success: the version Sew reports is recorded.
@@ -1509,6 +1509,40 @@ fn restore_relies_on_sews_safety_bundle_and_never_takes_a_manual_backup() {
     assert!(!f.hint.contains("not replaced"), "{}", f.hint);
     assert!(f.hint.contains("safety") && f.hint.contains("may be changed or empty"), "{}", f.hint);
     assert_eq!(t.row().status, "error");
+}
+
+/// A backup a newer Sew made (Sew 0.11.9's, after going back to 0.11.7): the
+/// refusal says which step comes first, not an exit code, and that nothing
+/// was replaced. Any other refusal keeps Sew's exit and words.
+#[test]
+fn a_backup_from_a_newer_sew_is_refused_in_plain_words() {
+    let t = t();
+    t.enabled();
+    let refuse = || {
+        t.ops.queue(
+            "engine sew restore 20260101T031500Z",
+            Ok(json!({"sewExit": 3, "sew": {"error": {"message": "bundle is from a newer Sew (schema 1100801)"}}, "restarted": true})),
+        );
+        restore(&t.env(), "20260101T031500Z").unwrap_err()
+    };
+    // This build's own pin is on the box: the product is updated first.
+    store::update(1, |r| r.installed_version = Some(pinned().version.into())).unwrap();
+    let f = refuse();
+    assert_eq!(f.code, "restore_failed");
+    assert!(f.hint.contains(&format!("update {PRODUCT_NAME} on this server, then chat ({CLI_NAME} hostchat upgrade)")), "{}", f.hint);
+    // An older Sew than the pin: only chat is updated.
+    store::update(1, |r| r.installed_version = Some("0.0.1".into())).unwrap();
+    let f = refuse();
+    for needle in [
+        "made by a newer Sew than the one on this server (0.0.1)",
+        &format!("update chat first ({CLI_NAME} hostchat upgrade), then restore it again"),
+        "Sew said: bundle is from a newer Sew (schema 1100801)",
+        "(the data was not replaced)",
+    ] {
+        assert!(f.hint.contains(needle), "{needle}: {}", f.hint);
+    }
+    assert!(!f.hint.contains("exit 3"), "{}", f.hint);
+    assert_eq!(restore_failed_words(4, "no such bundle", Some("0.0.1")), "sew restore: exit 4: no such bundle");
 }
 
 /// S29 VM cycle: a failed restore left Sew's schema empty and sew.service

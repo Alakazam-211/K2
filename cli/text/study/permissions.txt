@@ -244,7 +244,7 @@ Run it as printed. The owner sees the uses, the expiry and your reason, and taps
 
 Each machine that joins waits for approval. Approving is the owner's alone too: `k2 compute node approve <node>…` is refused with `owner_only` and ends with:
 
-    k2 permission request compute.join.approve nodes=<n1,n2> --why "<what you need it for>"
+    k2 permission request compute.join.approve nodes=<node>[,<node>…] --why "<what you need it for>"
 
 The card shows what each machine says about itself (system, CPUs, memory, disk, missing tools), marked unverified, beside what the server saw (when it joined, with which link, over which route). A machine approved or removed since you asked is skipped.
 

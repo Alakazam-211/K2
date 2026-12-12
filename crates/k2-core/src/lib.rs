@@ -132,6 +132,8 @@ pub mod cli_usage;
 /// On every OS (the Linux stage, `cli_stage`, names its types); the links
 /// and the PATH heal inside it are Unix only.
 pub use k2_client::cli_install;
+/// The power helper's `cli-link` verb (0.47.5), for `k2-power-helper`.
+pub use k2_client::cli_root_link;
 /// Windows' commands in `%LOCALAPPDATA%\K2\bin` (the launchers or the k5
 /// program): the daemon re-points them when the owner's k5 switch flips.
 pub use k2_client::win_cli;

@@ -32,6 +32,11 @@
 //! - `awake-release` — S6: `pmset -a disablesleep 0` now.
 //! - `awake-watch --pid <pid> --max <secs> --gen <n>` — the watcher the
 //!   hold forks. Internal.
+//! - `cli-link k2|k5` — protocol 2 (0.47.5): points `/usr/local/bin/<name>`
+//!   at this brand's app's CLI in `/Applications`, replacing only a link
+//!   into K2.app or this app, creating a missing one, never touching
+//!   anything else (`k2_core::cli_root_link`). K5's switch asks it so the
+//!   system `k2` moves to K5 with no admin prompt.
 //!
 //! The helper runs no agent code and reads no K2 data. Tests never exec
 //! it, never run sudo, and never touch powerd: they cover the argv
@@ -41,7 +46,8 @@
 
 use k2_core::brand::PRODUCT_NAME;
 
-pub const PROTOCOL_VERSION: u32 = 1;
+/// 2: `cli-link` (0.47.5).
+pub const PROTOCOL_VERSION: u32 = 2;
 pub const HELPER_PATH: &str = k2_core::brand::ids::POWER_HELPER_PATH;
 pub const SUDOERS_PATH: &str = k2_core::brand::ids::POWER_SUDOERS_PATH;
 pub const SUDO_PATH: &str = "/usr/bin/sudo";
@@ -66,6 +72,9 @@ pub enum HelperCommand {
     AwakeHold { pid: u32, max_secs: u64 },
     AwakeRelease,
     AwakeWatch { pid: u32, max_secs: u64, gen: u64 },
+    /// `/usr/local/bin/<name>` at this app's CLI (one of
+    /// `cli_root_link::NAMES`).
+    CliLink { name: &'static str },
 }
 
 fn parse_num<T: std::str::FromStr>(s: &str, what: &str) -> Result<T, String> {
@@ -101,6 +110,9 @@ pub fn parse_argv(args: &[&str]) -> Result<HelperCommand, String> {
                 gen: parse_num(gen, "gen")?,
             })
         }
+        [verb, name] if *verb == k2_core::cli_root_link::VERB => k2_core::cli_root_link::known_name(name)
+            .map(|name| HelperCommand::CliLink { name })
+            .ok_or_else(|| format!("power helper: cli-link links only {:?}", k2_core::cli_root_link::NAMES)),
         _ => Err(format!("power helper: unknown command {args:?}")),
     }
 }
@@ -218,6 +230,13 @@ pub fn execute(cmd: HelperCommand) -> Result<(), String> {
         HelperCommand::AwakeHold { pid, max_secs } => mac::awake_hold(pid, max_secs),
         HelperCommand::AwakeRelease => mac::awake_release(),
         HelperCommand::AwakeWatch { pid, max_secs, gen } => mac::awake_watch(pid, max_secs, gen),
+        HelperCommand::CliLink { name } => {
+            use k2_core::cli_root_link::{answer_line, apply, Rules};
+            let rules = Rules::system();
+            let done = apply(&rules, name)?;
+            println!("{}", answer_line(&rules.dir.join(name), &done));
+            Ok(())
+        }
     }
 }
 
@@ -518,6 +537,10 @@ mod tests {
         assert_eq!(parse_argv(&["version"]), Ok(HelperCommand::Version));
         assert_eq!(parse_argv(&["wake-set", "1790000000"]), Ok(HelperCommand::WakeSet { unix: 1_790_000_000 }));
         assert_eq!(parse_argv(&["wake-clear"]), Ok(HelperCommand::WakeClear));
+        assert_eq!(parse_argv(&["cli-link", "k2"]), Ok(HelperCommand::CliLink { name: "k2" }));
+        assert_eq!(parse_argv(&["cli-link", "k5"]), Ok(HelperCommand::CliLink { name: "k5" }));
+        // The app asks for cli-link only from a helper that has it.
+        assert!(PROTOCOL_VERSION >= k2_core::cli_root_link::MIN_PROTOCOL);
         assert_eq!(
             parse_argv(&["awake-hold", "--pid", "42", "--max", "600"]),
             Ok(HelperCommand::AwakeHold { pid: 42, max_secs: 600 })
@@ -532,6 +555,11 @@ mod tests {
             vec!["awake-hold", "--pid", "42", "--max", "999999"],
             vec!["awake-hold", "--max", "60", "--pid", "42"],
             vec!["sh", "-c", "id"],
+            vec!["cli-link"],
+            vec!["cli-link", "k2so"],
+            vec!["cli-link", "/usr/local/bin/k2"],
+            vec!["cli-link", "k2", "/tmp/evil"],
+            vec!["cli-link", "k2", "k5"],
         ] {
             let e = parse_argv(&bad).expect_err(&format!("{bad:?} must be refused"));
             assert!(e.starts_with("power helper:"), "{e}");

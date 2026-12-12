@@ -62,6 +62,9 @@ pub mod cli_copy;
 /// are Unix only (Windows keeps its Install CLI, `k2.cmd` in
 /// `%LOCALAPPDATA%\K2\bin`).
 pub mod cli_install;
+/// The macOS power helper's `cli-link` verb (protocol 2, 0.47.5): its
+/// contract and its root side, shared by the helper and the app.
+pub mod cli_root_link;
 /// Where an installed app's shell CLI is (`cli/k2` in every brand), and a
 /// Linux package's programs (0.47.1).
 pub mod bundled_script;

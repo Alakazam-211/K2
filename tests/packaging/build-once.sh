@@ -101,6 +101,40 @@ for idx in "${!outs[@]}"; do
     prev=""
     for a in "$@"; do
         if [ "$prev" = "--bin" ]; then
+            if [ "$a" = k2-embed-pack ]; then
+                cat > "$out/$a" <<'PACK'
+#!/usr/bin/env bash
+set -euo pipefail
+sub="$1"; shift
+daemon="" ptyd="" exp="" out=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --daemon) daemon="$2"; shift 2 ;;
+        --ptyd) ptyd="$2"; shift 2 ;;
+        --export) exp="$2"; shift 2 ;;
+        --out) out="$2"; shift 2 ;;
+        --require-codesign) shift ;;
+        *) exit 2 ;;
+    esac
+done
+if [ "$sub" = pack ]; then
+    cat "$daemon" > "$out"
+    shasum -a 256 "$ptyd" | cut -d' ' -f1 >> "$out"
+    shasum -a 256 "$exp" | cut -d' ' -f1 >> "$out"
+    chmod +x "$out"
+    echo "k2-embed-pack: packed $daemon -> $out"
+elif [ "$sub" = verify ]; then
+    grep -q "$(shasum -a 256 "$ptyd" | cut -d' ' -f1)" "$daemon"
+    grep -q "$(shasum -a 256 "$exp" | cut -d' ' -f1)" "$daemon"
+    echo "k2-embed-pack: verified $daemon"
+else
+    exit 2
+fi
+PACK
+                chmod +x "$out/$a"
+                prev="$a"
+                continue
+            fi
             if [ "$a" = k5-cli ]; then
                 # Real 64-bit little-endian thin Mach-O header so check-k5-cli.py
                 # validates the arch slice directly (no lipo).
@@ -247,6 +281,7 @@ cat > "$stub/codesign" <<'EOF'
 #!/usr/bin/env bash
 case "$1" in
     --verify) exit 0 ;;
+    -s) exit 0 ;;
     -dv) case "$2" in *k2-export) echo "Identifier=dev.k2.app.export" >&2 ;; *) echo "Identifier=dev.k2.app.ptyd" >&2 ;; esac; exit 0 ;;
 esac
 exit 1
@@ -367,7 +402,7 @@ python3 -I "$ROOT/scripts/lib/check-k5-cli.py" "$app/Contents/MacOS/k5-cli" "$pr
 grep -q "bin k2-ptyd" "$helper/k2-ptyd" && grep -q "bin k2-daemon" "$helper/k2-daemon" \
     && pass "the nested binaries are the ones that call built" || fail "nested bytes" "$(cat "$helper/k2-daemon")"
 
-echo "Step 8.5 (k2_build_standalone_macos_daemon):"
+echo "Step 8.5 (k2_build_standalone_macos_daemon — R4 Mach-O pack default + cargo fallback):"
 : > "$CALLS"
 : > "$CALLS.rf"
 mkdir -p "$proj/scripts"
@@ -382,17 +417,33 @@ esha="$(shasum -a 256 "$helper/k2-export" | cut -d' ' -f1)"
     # shellcheck source=scripts/macos-daemon-helper-app.sh
     source "$ROOT/scripts/macos-daemon-helper-app.sh"
     k2_build_standalone_macos_daemon "$app" "$work/standalone" "$proj" > "$work/step85.log" 2>&1
-) && pass "the standalone build succeeds" || fail "standalone" "$(cat "$work/step85.log")"
+) && pass "the standalone Mach-O pack succeeds" || fail "standalone" "$(cat "$work/step85.log")"
+[ "$(wc -l < "$CALLS" | tr -d ' ')" = 1 ] && [ "$(cut -f1 "$CALLS")" = "build --release -p k2-embed --bin k2-embed-pack" ] \
+    && pass "default macho mode builds only host k2-embed-pack (zero 2nd k2-daemon compile)" \
+    || fail "standalone macho argv" "got: $(cat "$CALLS")"
+grep -q "$sha" "$work/standalone" && grep -q "$esha" "$work/standalone" \
+    && pass "packed standalone daemon carries both signed k2-ptyd and k2-export sha256s" || fail "embed" "$(cat "$work/step85.log")"
+grep -q "^  no builder paths in 1 file(s)" "$work/step85.log" && pass "and its daemon is checked for build paths" || fail "standalone check" "$(cat "$work/step85.log")"
+
+# Legacy cargo fallback (K2_STANDALONE_EMBED_MODE=cargo) still reuses Step 2's package set and path maps.
+: > "$CALLS"
+: > "$CALLS.rf"
+(
+    export PATH="$stub:$PATH" K2_STANDALONE_EMBED_MODE=cargo
+    unset CARGO_TARGET_DIR SDKROOT
+    # shellcheck source=scripts/macos-daemon-helper-app.sh
+    source "$ROOT/scripts/macos-daemon-helper-app.sh"
+    k2_build_standalone_macos_daemon "$app" "$work/standalone-cargo" "$proj" > "$work/step85-cargo.log" 2>&1
+) && pass "the legacy cargo fallback succeeds" || fail "standalone cargo" "$(cat "$work/step85-cargo.log")"
 [ "$(wc -l < "$CALLS" | tr -d ' ')" = 1 ] && [ "$(cut -f1 "$CALLS")" = "$want" ] \
-    && pass "the standalone rebuild uses Step 2's exact package set (k2-core is reused)" \
+    && pass "the legacy cargo fallback uses Step 2's exact package set (k2-core is reused)" \
     || fail "standalone argv" "want: $want / got: $(cat "$CALLS")"
-[ "$(cut -f2 "$CALLS")" = "embed=$helper/k2-ptyd" ] && grep -q "$sha" "$work/standalone" \
-    && pass "only the embed differs: the signed nested k2-ptyd" || fail "embed" "$(cat "$CALLS")"
-[ "$(cut -f3 "$CALLS")" = "export=$helper/k2-export" ] && grep -q "$esha" "$work/standalone" \
+[ "$(cut -f2 "$CALLS")" = "embed=$helper/k2-ptyd" ] && grep -q "$sha" "$work/standalone-cargo" \
+    && pass "cargo fallback embeds the signed nested k2-ptyd" || fail "embed" "$(cat "$CALLS")"
+[ "$(cut -f3 "$CALLS")" = "export=$helper/k2-export" ] && grep -q "$esha" "$work/standalone-cargo" \
     && pass "and the signed nested k2-export" || fail "export embed" "$(cat "$CALLS")"
 [ "$(sed -n 's/^cargo //p' "$CALLS.rf")" = "$rf_cargo" ] \
-    && pass "the standalone rebuild runs under Step 2's exact path maps (no full rebuild)" || fail "standalone maps" "step 2: $rf_cargo / 8.5: $(cat "$CALLS.rf")"
-grep -q "^  no builder paths in 1 file(s)" "$work/step85.log" && pass "and its daemon is checked for build paths" || fail "standalone check" "$(cat "$work/step85.log")"
+    && pass "the legacy cargo fallback runs under Step 2's exact path maps" || fail "standalone maps" "step 2: $rf_cargo / 8.5: $(cat "$CALLS.rf")"
 
 echo "Step 2 failures and the serial order:"
 : > "$CALLS"; : > "$CALLS.env"

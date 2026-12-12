@@ -90,6 +90,8 @@ SHIPPED=(
     "crates/k5-cli:k5-cli"
     "crates/k2-signer:k2-signer"
     "crates/k5-handover:k5-handover"
+    # Release-time Mach-O __K2EMBED packer + daemon runtime reader.
+    "crates/k2-embed:k2-embed"
     # Not shipped on its own yet: the pool microVM guest wire, checked from its
     # first commit (K2, 12-03), before k2-node and k5-guest take it on.
     "crates/k5-guest-proto:k5-guest-proto"

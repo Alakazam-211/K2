@@ -139,24 +139,70 @@ EOF
 grep -q '^k2_k5_cli_verify_shipped "$K2RN_APP" || exit 1$' "$here/scripts/release.sh" || { echo "FAIL: release.sh doesn't check the notarized app's k5-cli"; exit 1; }
 grep -q '^k2_k5_cli_verify_tarball "target/release/bundle/macos/${K2RN_APP_TARBALL}" || exit 1$' "$here/scripts/release.sh" || { echo "FAIL: release.sh doesn't check the update bundle's k5-cli"; exit 1; }
 
-# ── The standalone macOS daemon embeds the signed k2-ptyd (P84) ──
+# ── The standalone macOS daemon embeds the signed k2-ptyd and k2-export (P84 / R4) ──
 # Stubs on PATH: `codesign` accepts the nested k2-ptyd as dev.k2.app.ptyd
-# (or not, with STUB_BAD_SIG=1); `cargo` plays build.rs: it writes a daemon
-# that carries the sha256 of $K2_PTYD_EMBED, but only when
-# K2_REQUIRE_PTYD_EMBED=1 (or one without it, with STUB_NO_EMBED=1).
+# and k2-export as dev.k2.app.export (or refuses with STUB_BAD_SIG=1) and
+# accepts ad-hoc re-signing (`codesign -s - --force`); `cargo` builds a stub
+# host `k2-embed-pack` (default macho mode, never recompiling k2-daemon) or
+# plays build.rs under K2_STANDALONE_EMBED_MODE=cargo.
 stub="$work/stub"; mkdir -p "$stub" "$work/proj/scripts" "$work/proj/target/release"
 cp "$here/scripts/linux-ptyd-embed.sh" "$work/proj/scripts/"
+printf 'base-daemon-bytes ' > "$work/proj/target/release/k2-daemon"
+chmod 0755 "$work/proj/target/release/k2-daemon"
 cat > "$stub/codesign" <<'EOF'
 #!/bin/bash
 [ "${STUB_BAD_SIG:-0}" = 1 ] && { echo "invalid signature" >&2; exit 1; }
 case "$1" in
     --verify) exit 0 ;;
+    -s) [ -n "${STUB_RESIGN_LOG:-}" ] && echo "$*" >> "$STUB_RESIGN_LOG"; exit 0 ;;
     -dv) case "$2" in *k2-export) echo "Identifier=dev.k2.app.export" >&2 ;; *) echo "Identifier=dev.k2.app.ptyd" >&2 ;; esac; echo "TeamIdentifier=TEAM" >&2; exit 0 ;;
 esac
 exit 1
 EOF
 cat > "$stub/cargo" <<'EOF'
 #!/bin/bash
+set -euo pipefail
+[ -n "${STUB_CARGO_LOG:-}" ] && echo "$*" >> "$STUB_CARGO_LOG"
+case " $* " in
+    *" -p k2-embed --bin k2-embed-pack "*)
+        pdir="${CARGO_TARGET_DIR:-target}/release"
+        mkdir -p "$pdir"
+        cat > "$pdir/k2-embed-pack" <<'PACK'
+#!/bin/bash
+set -euo pipefail
+sub="$1"; shift
+daemon="" ptyd="" exp="" out="" req_cs=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --daemon) daemon="$2"; shift 2 ;;
+        --ptyd) ptyd="$2"; shift 2 ;;
+        --export) exp="$2"; shift 2 ;;
+        --out) out="$2"; shift 2 ;;
+        --require-codesign) req_cs=1; shift ;;
+        *) exit 2 ;;
+    esac
+done
+if [ "$sub" = pack ]; then
+    [ -f "$daemon" ] && [ -f "$ptyd" ] && [ -f "$exp" ] || exit 1
+    cat "$daemon" > "$out"
+    printf ' __K2EMBED ' >> "$out"
+    [ "${STUB_NO_EMBED:-0}" = 1 ] || shasum -a 256 "$ptyd" | cut -d' ' -f1 >> "$out"
+    [ "${STUB_NO_EXPORT_EMBED:-0}" = 1 ] || shasum -a 256 "$exp" | cut -d' ' -f1 >> "$out"
+    chmod +x "$out"
+    echo "k2-embed-pack: packed $daemon -> $out"
+elif [ "$sub" = verify ]; then
+    [ -f "$daemon" ] && [ "$req_cs" = 1 ] || exit 1
+    [ "${STUB_NO_EMBED:-0}" = 1 ] || grep -q "$(shasum -a 256 "$ptyd" | cut -d' ' -f1)" "$daemon"
+    [ "${STUB_NO_EXPORT_EMBED:-0}" = 1 ] || grep -q "$(shasum -a 256 "$exp" | cut -d' ' -f1)" "$daemon"
+    echo "k2-embed-pack: verified $daemon"
+else
+    exit 2
+fi
+PACK
+        chmod +x "$pdir/k2-embed-pack"
+        exit 0
+        ;;
+esac
 out="${CARGO_TARGET_DIR:-target}/release/k2-daemon"
 [ "${K2_REQUIRE_PTYD_EMBED:-}" = 1 ] && [ -f "${K2_PTYD_EMBED:-/nonexistent}" ] || { echo "stub cargo: no embed requested" >&2; exit 1; }
 [ "${K2_REQUIRE_EXPORT_EMBED:-}" = 1 ] && [ -f "${K2_EXPORT_EMBED:-/nonexistent}" ] || { echo "stub cargo: no export embed requested" >&2; exit 1; }
@@ -169,15 +215,36 @@ chmod +x "$stub/codesign" "$stub/cargo"
 app="$work/app/K2.app"
 pdir="$app/Contents/Helpers/$K2_DAEMON_HELPER_APP/Contents/MacOS"
 mkdir -p "$pdir"
+printf 'nested-daemon-bytes ' > "$pdir/k2-daemon"; chmod 0755 "$pdir/k2-daemon"
 head -c 8192 /dev/urandom > "$pdir/$K2_DAEMON_HELPER_PTYD"; chmod 0755 "$pdir/$K2_DAEMON_HELPER_PTYD"
 sha="$(shasum -a 256 "$pdir/$K2_DAEMON_HELPER_PTYD" | cut -d' ' -f1)"
 head -c 8192 /dev/urandom > "$pdir/$K2_DAEMON_HELPER_EXPORT"; chmod 0755 "$pdir/$K2_DAEMON_HELPER_EXPORT"
 esha="$(shasum -a 256 "$pdir/$K2_DAEMON_HELPER_EXPORT" | cut -d' ' -f1)"
-CARGO_TARGET_DIR="$work/proj/target" PATH="$stub:$PATH" k2_build_standalone_macos_daemon "$app" "$work/standalone" "$work/proj" >/dev/null \
-    || { echo "FAIL: the standalone build with a signed k2-ptyd was refused"; exit 1; }
+: > "$work/cargo.log"
+: > "$work/resign.log"
+STUB_CARGO_LOG="$work/cargo.log" STUB_RESIGN_LOG="$work/resign.log" CARGO_TARGET_DIR="$work/proj/target" PATH="$stub:$PATH" \
+    k2_build_standalone_macos_daemon "$app" "$work/standalone" "$work/proj" >/dev/null \
+    || { echo "FAIL: the standalone pack with a signed k2-ptyd and k2-export was refused"; exit 1; }
 grep -q "$sha" "$work/standalone" || { echo "FAIL: the standalone daemon does not carry the signed k2-ptyd's sha256"; exit 1; }
 grep -q "$esha" "$work/standalone" || { echo "FAIL: the standalone daemon does not carry the signed k2-export's sha256"; exit 1; }
+if grep -q -- "-p k2-daemon" "$work/cargo.log"; then
+    echo "FAIL: default macho mode unexpectedly recompiled k2-daemon: $(cat "$work/cargo.log")"; exit 1
+fi
+grep -q -- "^-s - --force " "$work/resign.log" \
+    || { echo "FAIL: default macho mode did not ad-hoc re-sign the packed daemon"; exit 1; }
 rm -f "$work/standalone"
+# Compute-Intel path: target/x86_64-apple-darwin/release/k2-daemon absent;
+# packs directly from APP's nested k2-daemon with zero Intel cargo compile.
+: > "$work/cargo.log"
+STUB_CARGO_LOG="$work/cargo.log" K2_MAC_TARGET="x86_64-apple-darwin" CARGO_TARGET_DIR="$work/proj/target" PATH="$stub:$PATH" \
+    k2_build_standalone_macos_daemon "$app" "$work/standalone-x64" "$work/proj" >/dev/null \
+    || { echo "FAIL: compute-Intel fallback from APP nested k2-daemon failed"; exit 1; }
+grep -q "nested-daemon-bytes" "$work/standalone-x64" && grep -q "$sha" "$work/standalone-x64" && grep -q "$esha" "$work/standalone-x64" \
+    || { echo "FAIL: compute-Intel standalone daemon did not pack APP's nested k2-daemon"; exit 1; }
+if grep -q -- "x86_64-apple-darwin" "$work/cargo.log"; then
+    echo "FAIL: compute-Intel standalone pack cross-compiled for x86_64: $(cat "$work/cargo.log")"; exit 1
+fi
+rm -f "$work/standalone-x64"
 if STUB_NO_EMBED=1 CARGO_TARGET_DIR="$work/proj/target" PATH="$stub:$PATH" k2_build_standalone_macos_daemon "$app" "$work/standalone" "$work/proj" >/dev/null 2>&1; then
     echo "FAIL: a standalone daemon without the embed passed"; exit 1
 fi
@@ -189,6 +256,13 @@ fi
 if STUB_BAD_SIG=1 CARGO_TARGET_DIR="$work/proj/target" PATH="$stub:$PATH" k2_build_standalone_macos_daemon "$app" "$work/standalone" "$work/proj" >/dev/null 2>&1; then
     echo "FAIL: an unsigned k2-ptyd was embedded"; exit 1
 fi
+# Legacy cargo fallback mode stays functional behind K2_STANDALONE_EMBED_MODE=cargo.
+K2_STANDALONE_EMBED_MODE=cargo CARGO_TARGET_DIR="$work/proj/target" PATH="$stub:$PATH" \
+    k2_build_standalone_macos_daemon "$app" "$work/standalone-cargo" "$work/proj" >/dev/null \
+    || { echo "FAIL: K2_STANDALONE_EMBED_MODE=cargo fallback failed"; exit 1; }
+grep -q "$sha" "$work/standalone-cargo" && grep -q "$esha" "$work/standalone-cargo" \
+    || { echo "FAIL: cargo fallback daemon missing embeds"; exit 1; }
+rm -f "$work/standalone-cargo"
 grep -q '^k2_build_standalone_macos_daemon "$PROJECT_DIR/target/release/bundle/macos/${K2RN_APP}" "$DIST_DIR/$MAC_ASSET" "$PROJECT_DIR"$' "$here/scripts/release.sh" \
     || { echo "FAIL: release.sh doesn't build the standalone daemon with the embedded k2-ptyd"; exit 1; }
 if grep -q 'cp "$PROJECT_DIR/target/release/k2-daemon" "$DIST_DIR/$MAC_ASSET"' "$here/scripts/release.sh"; then

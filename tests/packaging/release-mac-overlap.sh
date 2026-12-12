@@ -23,13 +23,57 @@ stub="$work/stub"
 proj="$work/proj"
 mkdir -p "$stub" "$proj/scripts" "$proj/target/release"
 cp "$ROOT/scripts/linux-ptyd-embed.sh" "$proj/scripts/"
+printf 'base-daemon-bytes ' > "$proj/target/release/k2-daemon"
+chmod +x "$proj/target/release/k2-daemon"
 
-# cargo plays build.rs: the daemon carries the sha256 of the embeds.
+# cargo builds stub host k2-embed-pack (default macho mode) or plays build.rs
+# under K2_STANDALONE_EMBED_MODE=cargo.
 # STUB_SLEEP: take that long. STUB_FAIL=1: fail. Its pid goes to $work/cargo.pid.
 cat > "$stub/cargo" <<'EOF'
 #!/bin/bash
 echo $$ > "$STUB_DIR/cargo.pid"
 printf '%s\tembed=%s\texport=%s\n' "$*" "${K2_PTYD_EMBED:-}" "${K2_EXPORT_EMBED:-}" >> "$STUB_DIR/cargo.calls"
+case " $* " in
+    *" -p k2-embed --bin k2-embed-pack "*)
+        echo "   Compiling k2-embed v0.1.0 (stub)"
+        [ -z "${STUB_SLEEP:-}" ] || sleep "$STUB_SLEEP"
+        [ "${STUB_FAIL:-0}" = 1 ] && { echo "error: stub cargo failing on purpose"; exit 101; }
+        pdir="${CARGO_TARGET_DIR:-target}/release"
+        mkdir -p "$pdir"
+        cat > "$pdir/k2-embed-pack" <<'PACK'
+#!/bin/bash
+set -euo pipefail
+sub="$1"; shift
+daemon="" ptyd="" exp="" out=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --daemon) daemon="$2"; shift 2 ;;
+        --ptyd) ptyd="$2"; shift 2 ;;
+        --export) exp="$2"; shift 2 ;;
+        --out) out="$2"; shift 2 ;;
+        --require-codesign) shift ;;
+        *) exit 2 ;;
+    esac
+done
+if [ "$sub" = pack ]; then
+    cat "$daemon" > "$out"
+    shasum -a 256 "$ptyd" | cut -d' ' -f1 >> "$out"
+    shasum -a 256 "$exp" | cut -d' ' -f1 >> "$out"
+    chmod +x "$out"
+    echo "k2-embed-pack: packed $daemon -> $out"
+elif [ "$sub" = verify ]; then
+    grep -q "$(shasum -a 256 "$ptyd" | cut -d' ' -f1)" "$daemon"
+    grep -q "$(shasum -a 256 "$exp" | cut -d' ' -f1)" "$daemon"
+    echo "k2-embed-pack: verified $daemon"
+else
+    exit 2
+fi
+PACK
+        chmod +x "$pdir/k2-embed-pack"
+        echo "    Finished \`release\` profile [optimized] target(s) in 0.01s"
+        exit 0
+        ;;
+esac
 echo "   Compiling k2-daemon v0.0.0 (stub)"
 [ -z "${STUB_SLEEP:-}" ] || sleep "$STUB_SLEEP"
 [ "${STUB_FAIL:-0}" = 1 ] && { echo "error: stub cargo failing on purpose"; exit 101; }
@@ -45,6 +89,7 @@ cat > "$stub/codesign" <<'EOF'
 #!/bin/bash
 case "$1" in
     --verify) exit 0 ;;
+    -s) exit 0 ;;
     -dv) case "$2" in *k2-export) echo "Identifier=dev.k2.app.export" >&2 ;; *) echo "Identifier=dev.k2.app.ptyd" >&2 ;; esac; exit 0 ;;
 esac
 exit 1
@@ -90,14 +135,14 @@ check '[ $(( $(date +%s) - t0 )) -lt 2 ] && [ -n "$K2_STANDALONE_PID" ] && kill 
 check 'k2_standalone_macos_daemon_poll "$stage"' "poll while it runs: 0"
 check 'cmp -s "$stage/embed/k2-ptyd" "$pdir/k2-ptyd" && cmp -s "$stage/embed/k2-export" "$pdir/k2-export"' \
     "it embeds COPIES of the signed k2-ptyd and k2-export"
-want="build --release -p k2-daemon --bin k2-daemon --bin k2-power-helper -p k2-ptyd --bin k2-ptyd -p k2-export --bin k2-export -p k2-deckrender --bin k2-deckrender -p k2-scenerender --bin k2-scenerender -p k2-node --bin k2-node -p k2-menubar --bin k2-menubar -p k2-deskd --bin k2-deskd -p k5-handover --bin k5-handover"
+want_pack="build --release -p k2-embed --bin k2-embed-pack"
 k2_standalone_macos_daemon_finish "$app" "$stage" "$work/out-daemon" > "$work/finish.log" 2>&1 \
     && pass "finish waits and succeeds" || fail "finish waits and succeeds" "$(cat "$work/finish.log")"
-check '[ "$(cut -f1 "$work/cargo.calls")" = "$want" ] && [ "$(cut -f2 "$work/cargo.calls")" = "embed=$stage/embed/k2-ptyd" ]' \
-    "the build is Step 2's package set with the staged embeds" "$(cat "$work/cargo.calls")"
+check '[ "$(cut -f1 "$work/cargo.calls")" = "$want_pack" ]' \
+    "default macho mode builds only host k2-embed-pack (no 2nd k2-daemon compile)" "$(cat "$work/cargo.calls")"
 check 'grep -q "$sha" "$work/out-daemon" && grep -q "$esha" "$work/out-daemon"' "the published daemon embeds the shipped ptyd and export"
-check 'grep -q "build: Compiling k2-daemon" "$work/finish.log" && grep -q "waiting for the background" "$work/finish.log"' \
-    "finish shows what the build compiled" "$(cat "$work/finish.log")"
+check 'grep -q "build: k2-embed-pack: packed" "$work/finish.log" && grep -q "waiting for the background" "$work/finish.log"' \
+    "finish shows the __K2EMBED pack summary" "$(cat "$work/finish.log")"
 
 # The app's k2-ptyd changes after the start (what Step 4's staple must
 # never do): finish refuses to publish.

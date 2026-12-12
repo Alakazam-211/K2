@@ -327,7 +327,7 @@ pub fn who_from_cell(session_id: &str, principal: &crate::session_token::HookPri
 // ── responses ────────────────────────────────────────────────────────
 #[path = "compute_routes_expect.rs"]
 mod expect;
-use expect::{estimate_for, expect_from, status_line};
+use expect::{estimate_for, expect_from};
 #[path = "compute_routes_repo.rs"]
 mod repo_choice;
 pub(crate) use repo_choice::repo_pick;
@@ -338,45 +338,7 @@ use submit::submitted_json;
 use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 use k2_core::{cli_name, product_name};
 
-
-#[derive(Debug)]
-pub(crate) struct Refusal {
-    pub(crate) code: &'static str,
-    pub(crate) status: u16,
-    pub(crate) hint: String,
-    /// More fields of the `error` object (after `code` and `hint`), for a
-    /// refusal the permission-card walls read values from
-    /// (`node_not_allowed`'s `nodes`).
-    pub(crate) extra: Option<serde_json::Map<String, serde_json::Value>>,
-}
-
-impl Refusal {
-    /// Add one field to the `error` object.
-    pub(crate) fn with(mut self, key: &str, value: impl Into<serde_json::Value>) -> Self {
-        self.extra.get_or_insert_with(serde_json::Map::new).insert(key.to_string(), value.into());
-        self
-    }
-}
-
-pub(crate) type R<T> = Result<T, Refusal>;
-
-pub(crate) fn no(code: &'static str, status: u16, hint: impl Into<String>) -> Refusal {
-    Refusal { code, status, hint: hint.into(), extra: None }
-}
-
-pub(crate) fn refusal_response(r: &Refusal) -> CliResponse {
-    let mut error = serde_json::json!({ "code": r.code, "hint": r.hint });
-    if let (Some(extra), Some(e)) = (r.extra.as_ref(), error.as_object_mut()) {
-        for (k, v) in extra {
-            e.insert(k.clone(), v.clone());
-        }
-    }
-    CliResponse {
-        status: status_line(r.status),
-        content_type: "application/json",
-        body: serde_json::json!({ "error": error }).to_string(),
-    }
-}
+pub(crate) use k2_daemon_ctx::refusal::{no, refusal_response, Refusal, R};
 
 pub fn too_large() -> CliResponse {
     refusal_response(&no(codes::BAD_REQUEST, 413, format!("request bodies here are at most {} KiB", MAX_BODY / 1024)))

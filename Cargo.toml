@@ -7,6 +7,9 @@ members = [
     "crates/k2-brand",
     "crates/k2-client",
     "crates/k2-core",
+    # Shared leaf response, refusal and pure HTTP/CLI helpers for k2-daemon
+    # and its extracted subsystem crates. Zero k2-core or k2-daemon deps.
+    "crates/k2-daemon-ctx",
     "crates/k2-daemon",
     "crates/k2-menubar",
     "crates/k2-node-proto",

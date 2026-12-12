@@ -299,7 +299,7 @@ part_web() {
 
 part_rust_check() {
     step "cargo check -D warnings, all targets"
-    RUSTFLAGS="-D warnings" cargo check -p k2-core -p k2-client -p k2-daemon -p k2-embed -p k2-node-proto -p k2-node \
+    RUSTFLAGS="-D warnings" cargo check -p k2-core -p k2-client -p k2-daemon-ctx -p k2-daemon -p k2-embed -p k2-node-proto -p k2-node \
         -p k2-root-proto -p k2-root-helper -p k2-app-engine -p k2-ptyd -p k2-release-keys -p k2-export \
         -p k2-deskd-proto -p k2-deskd -p k2-deckrender -p k2-scenerender --all-targets
     step "cargo check airgap feature"
@@ -309,6 +309,8 @@ part_rust_check() {
     # trailing -W warnings puts clippy's own warnings back to warnings.
     step "clippy deny-level lints, k2-core"
     RUSTFLAGS="-D warnings" cargo clippy --locked -p k2-core --all-targets --no-deps -- -W warnings
+    step "clippy deny-level lints, k2-daemon-ctx"
+    RUSTFLAGS="-D warnings" cargo clippy --locked -p k2-daemon-ctx --all-targets --no-deps -- -W warnings
     step "clippy deny-level lints, k2-daemon"
     RUSTFLAGS="-D warnings" cargo clippy --locked -p k2-daemon --all-targets --no-deps -- -W warnings
 }
@@ -372,9 +374,9 @@ part_rust_test() {
     cargo build -p k2-ptyd --bin k2-ptyd
 
     # Whole-crate suites with default features: one cargo build graph and one
-    # unified nextest pool across all 12 crates.
+    # unified nextest pool across all 13 crates.
     step "cargo nextest workspace crates (default features)"
-    cargo nextest run --profile ci -p k2-client -p k2-brand -p k2-embed -p k2-ptyd -p k2-deskd-proto -p k2-deskd -p k2-release-keys -p k2-root-helper -p k2-node-proto -p k2-node -p k2-redact -p k2-app-engine ${shard_args[@]+"${shard_args[@]}"}
+    cargo nextest run --profile ci -p k2-client -p k2-brand -p k2-daemon-ctx -p k2-embed -p k2-ptyd -p k2-deskd-proto -p k2-deskd -p k2-release-keys -p k2-root-helper -p k2-node-proto -p k2-node -p k2-redact -p k2-app-engine ${shard_args[@]+"${shard_args[@]}"}
 
     # Hostile-worker suites (k2-export, k2-deckrender, k2-scenerender all
     # share the empty marker feature test-hostile).

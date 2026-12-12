@@ -1,0 +1,13 @@
+[package]
+name = "k2-daemon-ctx"
+# Independent version line, like k2-rest and k2-redact: release.sh does not bump it.
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+description = "Shared leaf context and response types for the daemon and its extracted subsystem crates: CliResponse, pure /cli/* parameter and response helpers, Refusal, and pure HTTP token/header parsing. No daemon or core dependencies."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+subtle = "2.6"

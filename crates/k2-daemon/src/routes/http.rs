@@ -10,55 +10,13 @@
 //! moving them under `routes/` keeps `main.rs` focused on boot +
 //! migrations + watchdog.
 
-use subtle::ConstantTimeEq;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use k2_core::cli_name;
 
-/// Constant-time equality for the OWNER token compare — the crown-jewel
-/// credential. A plain `==` on `&str` short-circuits on the first byte that
-/// differs, so an attacker measuring response time could recover the token
-/// one byte at a time. `subtle::ConstantTimeEq` compares every byte
-/// regardless. Unequal lengths can't be equal (and length is not secret —
-/// the owner token is a fixed-width hex string), so we short-circuit only
-/// on length, then do the data compare in constant time.
-///
-/// Every owner-token check in the daemon (`token_is_owner`, the owner arm of
-/// `token_ok`/`token_still_valid`/`actor_role`, and the `state.token`
-/// compares in the dispatcher) routes through here.
-pub(crate) fn ct_eq_token(a: &str, b: &str) -> bool {
-    let (a, b) = (a.as_bytes(), b.as_bytes());
-    a.len() == b.len() && a.ct_eq(b).into()
-}
-
-/// Presented bearer for dual-auth failure classification (query token or
-/// Authorization header). Empty when neither is present.
-pub(crate) fn presented_bearer<'a>(query: &'a str, bearer: Option<&'a str>) -> &'a str {
-    bearer
-        .filter(|s| !s.is_empty())
-        .or_else(|| extract_token(query))
-        .unwrap_or("")
-}
-
-/// Extract the raw `token=<value>` from a URL-encoded query string. No
-/// full urlencoded decoding — the token is always hex so there's nothing
-/// to decode. A query that names `token` more than once has no token
-/// (`None`): the dispatcher refuses such a request before any gate
-/// ([`repeated_security_key`]), and every other reader agrees.
-pub(crate) fn extract_token(query: &str) -> Option<&str> {
-    let mut found = None;
-    let mut named = false;
-    for pair in query.split('&') {
-        if pair == "token" || pair.starts_with("token=") {
-            if named {
-                return None;
-            }
-            named = true;
-            found = pair.strip_prefix("token=");
-        }
-    }
-    found
-}
+pub(crate) use k2_daemon_ctx::http::{
+    ct_eq_token, extract_bearer, extract_token, presented_bearer, request_is_chunked,
+};
 
 /// Query keys that name a credential, a caller or what a request acts on.
 /// A request may name each of these keys at most once, so every reader
@@ -134,48 +92,7 @@ pub(crate) fn repeated_key_body(key: &str) -> String {
     .to_string()
 }
 
-/// COMPAT-58: extract the `Authorization: Bearer <token>` credential from a
-/// request-headers blob (the peeked request head, up through `\r\n\r\n`).
-///
-/// The scoped per-cell hook channel (#58) authenticates with a Bearer
-/// HEADER, not `?token=`, so the credential never lands in the query string
-/// — which would be captured in the daemon's recorded transcript AND any
-/// access log (PRD §3.4). This is tried FIRST at the `/hook/complete` call
-/// site; [`extract_token`] (`?token=`) remains the back-compat fallback, so
-/// every existing query-param caller is unchanged.
-///
-/// The least-invasive integration choice (per the issue brief): a SIBLING
-/// helper tried at the call site, rather than threading the headers blob
-/// into [`extract_token`]'s `&str query` signature — which is shared by
-/// `token_ok` / `token_is_owner` / `actor_role` and would ripple through
-/// every owner-token caller for zero Phase-0 benefit.
-///
-/// Field name matched case-insensitively (RFC 9110 §5.6); the `Bearer`
-/// scheme token likewise; the credential itself is case-SENSITIVE.
-pub(crate) fn extract_bearer(headers_blob: &str) -> Option<&str> {
-    for line in headers_blob.lines() {
-        let Some(colon) = line.find(':') else { continue };
-        let (name, rest) = line.split_at(colon);
-        if !name.eq_ignore_ascii_case("authorization") {
-            continue;
-        }
-        // Drop the ':' then split "<scheme> <credential>" on the first run
-        // of whitespace.
-        let value = rest[1..].trim();
-        let mut parts = value.splitn(2, char::is_whitespace);
-        let Some(scheme) = parts.next() else { continue };
-        if !scheme.eq_ignore_ascii_case("bearer") {
-            continue;
-        }
-        let Some(cred) = parts.next() else { continue };
-        let cred = cred.trim();
-        if cred.is_empty() {
-            continue;
-        }
-        return Some(cred);
-    }
-    None
-}
+// `extract_bearer` lives in `k2_daemon_ctx::http` and is re-exported above.
 
 // ── Hosted web client cookie auth (PRD hosted-web-client §2.3 / §9.2) ──
 //
@@ -1865,33 +1782,7 @@ pub(crate) fn request_wants_close(headers_blob: &str) -> bool {
 /// ([`read_post_body`]) is **Content-Length-driven only** — it does not
 /// decode chunked framing. Accepting a chunked POST would leave the
 /// chunk size-lines + trailers unconsumed in the keep-alive stream, and
-/// the dispatcher would mis-parse those bytes as the next request
-/// (request smuggling / keep-alive desync). The dispatcher rejects any
-/// request for which this returns `true` with a 400 + connection close.
-///
-/// Per RFC 9112 a `Transfer-Encoding` header makes the message chunked
-/// when `chunked` is the final encoding; in practice clients only ever
-/// send the bare `chunked` token, but we match it token-wise to be safe
-/// and case-insensitively per RFC 9110 §5.6.
-pub(crate) fn request_is_chunked(headers_blob: &str) -> bool {
-    for line in headers_blob.lines() {
-        let Some(colon) = line.find(':') else { continue };
-        let name = &line[..colon];
-        if !name.eq_ignore_ascii_case("transfer-encoding") {
-            continue;
-        }
-        let value = line[colon + 1..].trim();
-        // `Transfer-Encoding` is a comma-separated list; chunked, when
-        // present, is the data-framing coding. Treat ANY `chunked` token
-        // as "we can't frame this" — we refuse rather than try to decode.
-        for tok in value.split(',') {
-            if tok.trim().eq_ignore_ascii_case("chunked") {
-                return true;
-            }
-        }
-    }
-    false
-}
+// `request_is_chunked` lives in `k2_daemon_ctx::http` and is re-exported above.
 
 /// Method-gate guard for POST-only `/cli/*` routes.
 ///

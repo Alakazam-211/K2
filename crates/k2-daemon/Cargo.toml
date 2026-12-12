@@ -93,6 +93,9 @@ sew-client = { path = "../../third_party/sew-client", default-features = false, 
 # into k2-core (the `session_stream` feature flag was retired in
 # 0.39.0e).
 k2-core = { path = "../k2-core" }
+# Shared leaf response, refusal and pure HTTP/CLI helpers shared with
+# extracted subsystem crates (G0).
+k2-daemon-ctx = { path = "../k2-daemon-ctx" }
 # Signed approvals (prd-signed-approvals-v1 S1): the payload and record shape
 # checks only. The daemon never verifies a signature, so no `verify`.
 # `verify` (aws-lc-rs, already in the tree through rustls): the daemon is

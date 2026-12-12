@@ -5869,6 +5869,7 @@ dependencies = [
  "k2-approve",
  "k2-brand",
  "k2-core",
+ "k2-daemon-ctx",
  "k2-deckrender",
  "k2-deskd-proto",
  "k2-embed",
@@ -5940,6 +5941,15 @@ dependencies = [
  "x509-parser",
  "zeroize",
  "zip 9.0.5",
+]
+
+[[package]]
+name = "k2-daemon-ctx"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "subtle",
 ]
 
 [[package]]

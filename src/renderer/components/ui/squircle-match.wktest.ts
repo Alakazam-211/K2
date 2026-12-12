@@ -4,6 +4,7 @@
 //   - The percentage rule (corners-squircle-match.css) only suits a square: on
 //     anything wider it draws an oval corner. So every selector in it is
 //     measured here, in every variant, and a selector with no element fails.
+//   - A corner inside another is never the rounder of the two.
 //   - The shared Button's corner follows its own height at every size, and a
 //     label on two lines keeps a one-line button's corner.
 // Computed sizes only: headless WebKit on the build Macs returns empty
@@ -39,7 +40,9 @@ async function appCss(classes: string[]): Promise<string> {
       return { path, base: dirname(path), content: readFileSync(path, 'utf8') }
     },
   })
-  return compiler.build(classes).replace(/@font-face\s*\{[^}]*\}/g, '')
+  // The top bar's toggle and its ring live in the component's own file.
+  const toggle = readFileSync(resolve(renderer, 'components/TopBar/nav-home-server.css'), 'utf8')
+  return `${compiler.build(classes).replace(/@font-face\s*\{[^}]*\}/g, '')}\n${toggle}`
 }
 
 /** The selectors that draw a corner as a percentage of the box, on the box itself. */
@@ -135,7 +138,33 @@ const labButtons = box(
   ...TWO_LINES.map(([id, , props]) => h(Button, { key: id, id, ...props }, LONG)),
 )
 
-const markup = renderToStaticMarkup(box({}, box({ id: 'squares' }, SQUARES), labButtons))
+/** Corners inside corners, as the app nests them. data-outer and data-inner
+ *  name each pair; data-ring marks a focus ring drawn by ::after. */
+const pair = (name: string, outer: Record<string, unknown>, inner: ReactElement): ReactElement => box({ key: name, 'data-outer': name, ...outer }, inner)
+const inner = (name: string, attrs: Record<string, unknown>): ReactElement => box({ 'data-inner': name, ...attrs }, 'x')
+const bare = { width: 260, height: 120, boxSizing: 'border-box' }
+const NESTED: ReactElement = box(
+  { id: 'nested' },
+  pair('segmented track and thumb', { className: 'k2-segmented relative', 'data-material': 'frost', 'data-frost-shape': 'pill', style: { width: 160, height: 29 } }, h('span', { 'data-inner': 'segmented track and thumb', className: 'k2-segment-thumb', style: { width: 60 } })),
+  pair('menu and its row', { 'data-k2-menu': '', 'data-k2-menu-list': '', 'data-float': 'menu', 'data-material': 'frost', style: bare }, inner('menu and its row', { 'data-k2-menu-row': '', style: { height: 28 } })),
+  pair('dialog and a card', { 'data-material': 'tile', 'data-floating': '', style: { ...bare, padding: 16 } }, inner('dialog and a card', { 'data-material': 'tile', style: { height: 60 } })),
+  pair('card and a button', { 'data-material': 'tile', style: { ...bare, padding: 12 } }, h(Button, { 'data-inner': 'card and a button' } as never, LABEL)),
+  pair('settings card and its first row', { 'data-material': 'tile', 'data-settings-card': '', style: bare }, inner('settings card and its first row', { className: 'k2-row-band' })),
+  pair('column and the body under its tabs', { 'data-material': 'tile', 'data-tab-group-index': '0', style: bare }, inner('column and the body under its tabs', { 'data-toast-host': 'workspace' })),
+  box({ 'data-k2-thread-zen': '', style: { '--zen-radius': 'var(--radius-thread)' } }, [
+    pair('message box and send', { 'data-zen-compose-box': '', style: { ...bare, height: 40, padding: 6, borderRadius: 'calc(var(--zen-radius) + 4px)' } }, h('button', { 'data-inner': 'message box and send', 'data-zen-send': '', style: { width: 26, height: 26, borderRadius: 999 } })),
+    pair('stash ear and its row', { style: { ...bare, padding: 4, borderRadius: 'var(--zen-drawer-radius, calc(var(--zen-radius) + 2px))' } }, inner('stash ear and its row', { 'data-stash-row': '', style: { borderRadius: 8 } })),
+  ]),
+)
+/** Controls whose focus ring is drawn inside them. */
+const RINGS: [string, ReactElement][] = [
+  ['nav toggle', h('button', { 'data-ring': 'nav toggle', 'data-nav-toggle': '', 'data-k2-focus': '' })],
+  ['search clear', h('button', { 'data-ring': 'search clear', 'data-k2-focus': '', className: 'w-6 h-6 rounded-[var(--radius-pill)]' }, '×')],
+  ['menu row', box({ 'data-k2-menu': '', 'data-float': 'menu', 'data-material': 'frost', style: bare }, h('button', { 'data-ring': 'menu row', 'data-k2-focus': '', 'data-k2-menu-row': '', style: { width: 200, height: 28 } }))],
+  ['tile you press', h('button', { 'data-ring': 'tile you press', 'data-k2-focus': '', 'data-material': 'tile', style: { width: 200, height: 60 } })],
+]
+
+const markup = renderToStaticMarkup(box({}, box({ id: 'squares' }, SQUARES), labButtons, NESTED, box({ id: 'rings' }, h('input', { id: 'before' }), ...RINGS.map(([, e]) => e))))
 const classes = Array.from(new Set(Array.from(markup.matchAll(/class="([^"]*)"/g), (m) => m[1].replace(/&amp;/g, '&').split(/\s+/)).flat()))
 
 let browser: Browser
@@ -189,6 +218,42 @@ describe('matched corners in WebKit', () => {
     const sizes = await page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('#squares [data-page-tab]'), (e) => [e.textContent, e.offsetWidth, e.offsetHeight]))
     expect(sizes.length).toBeGreaterThan(6)
     for (const [text, w, height] of sizes) expect([text, w, height === w]).toEqual([text, w, true])
+  })
+
+  it('guard: a corner inside another is never the rounder of the two', async () => {
+    const pairs = await page.evaluate(() => {
+      const radius = (e: Element): number => {
+        const b = e.getBoundingClientRect()
+        const r = getComputedStyle(e).borderTopLeftRadius
+        return Math.min(r.endsWith('%') ? (parseFloat(r) / 100) * b.width : parseFloat(r), b.width / 2, b.height / 2)
+      }
+      return Array.from(document.querySelectorAll('#nested [data-inner]'), (e) => {
+        const name = e.getAttribute('data-inner') as string
+        const o = document.querySelector(`#nested [data-outer="${name}"]`) as Element
+        return { name, outer: radius(o), inner: radius(e), gap: e.getBoundingClientRect().top - o.getBoundingClientRect().top }
+      })
+    })
+    expect(pairs.length).toBeGreaterThan(7)
+    for (const p of pairs) {
+      console.log(`PAIR ${p.name}: outer ${p.outer.toFixed(2)} inner ${p.inner.toFixed(2)} gap ${p.gap.toFixed(1)}`)
+      expect([p.name, p.outer > 0 && p.inner > 0, p.inner <= p.outer + 0.05]).toEqual([p.name, true, true])
+    }
+  })
+
+  it('guard: a focus ring drawn inside a control is never rounder than the control', async () => {
+    for (const [name] of RINGS) {
+      await page.evaluate(() => (document.getElementById('before') as HTMLElement).focus())
+      await page.keyboard.press('Shift')
+      const r = await page.evaluate((n) => {
+        const e = document.querySelector(`[data-ring="${n}"]`) as HTMLElement
+        e.focus()
+        const b = e.getBoundingClientRect()
+        const cap = Math.min(b.width, b.height) / 2
+        return { on: e.matches(':focus-visible'), host: Math.min(parseFloat(getComputedStyle(e).borderTopLeftRadius), cap), ring: Math.min(parseFloat(getComputedStyle(e, '::after').borderTopLeftRadius), cap) }
+      }, name)
+      console.log(`RING ${name}: control ${r.host.toFixed(2)} ring ${r.ring.toFixed(2)}`)
+      expect([name, r.on, r.ring > 0, r.ring <= r.host + 0.05]).toEqual([name, true, true, true])
+    }
   })
 
   it('guard: the shared Button draws the share of half its height at every size', async () => {

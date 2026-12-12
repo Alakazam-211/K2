@@ -176,7 +176,7 @@ describe('where it applies', () => {
   it('guard: plain radii only: no mask, clip, filter, blur, outline, border, shadow or corner-shape', () => {
     expect(css).not.toBe('')
     for (const r of matchRules) {
-      for (const p of decls(r.body).keys()) expect([r.selector.slice(0, 120), p, /^(border-radius|--k2-match-h|--k2-menu-row-radius|--k2-body-r)$/.test(p)]).toEqual([r.selector.slice(0, 120), p, true])
+      for (const p of decls(r.body).keys()) expect([r.selector.slice(0, 120), p, /^(border-radius|--k2-match-h|--k2-menu-row-radius|--k2-body-r|--zen-drawer-radius)$/.test(p)]).toEqual([r.selector.slice(0, 120), p, true])
     }
   })
 
@@ -215,13 +215,18 @@ describe('fully round shapes', () => {
   const body = (needle: string): string => matchRules.filter((r) => r.selector.includes(needle)).map((r) => r.body).join(' ; ')
 
   it('guard: pictures and round square controls take half the share as a percentage', () => {
-    for (const n of ['[data-k2-avatar]', '[data-page-tab]', '[data-zen-send]']) expect([n, /border-radius: calc\(var\(--corner-match\) \* 50%\)/.test(body(n))]).toEqual([n, true])
+    for (const n of ['[data-k2-avatar]', '[data-mode-toggle]', '[data-zen-send]']) expect([n, /border-radius: calc\(var\(--corner-match\) \* 50%\)/.test(body(n))]).toEqual([n, true])
   })
 
   it('guard: one rule draws every picture, and nothing but pictures', () => {
     const rules = matchRules.filter((r) => /\[data-(k2-avatar|avatar|home-chat-avatar|k2-float-picture|presence-chip|presence-more)\]|\.lv-av\b/.test(r.selector))
     expect(rules).toHaveLength(1)
     expect(rules[0].selector).not.toMatch(/button|\[data-page-tab\]|\[data-zen-send\]/)
+  })
+
+  it('guard: a page tab, which may carry a label, goes by its height, never by a percentage', () => {
+    for (const r of matchRules.filter((x) => x.body.includes('50%'))) expect(r.selector).not.toContain('[data-page-tab]')
+    expect(body('[data-page-tab]')).toContain('--k2-match-h: calc(24px * var(--k2-tab-scale, 1))')
   })
 
   it('guard: a mark with no text (a status, unread, presence or needs-you dot) stays a circle; a badge with a number follows', () => {
@@ -261,7 +266,7 @@ describe('fully round shapes', () => {
       'src/renderer/lib/file-drag.ts': ['[style*="var(--radius-base) * 0.25"]'],
       'src/renderer/components/Editor/tools/toolsCss.ts': ['.ed-slash-opt'],
     }
-    const readers = files.filter(([, t]) => /radius[^;\n]*var\(--radius-base\)|border-radius:\s*calc\(var\(--radius-box\) - [2-9]px\)/.test(t.replace(/\/\*[\s\S]*?\*\//g, ' '))).map(([p]) => p)
+    const readers = files.filter(([, t]) => /[rR]adius[^;\n]*var\(--radius-base\)|rounded-\[calc\(var\(--radius-base\)|border-radius:\s*calc\(var\(--radius-box\) - [2-9]px\)/.test(t.replace(/\/\*[\s\S]*?\*\//g, ' '))).map(([p]) => p)
     expect(readers.sort()).toEqual(Object.keys(COVERED).sort())
     for (const names of Object.values(COVERED)) for (const n of names) expect([n, css.includes(n)]).toEqual([n, true])
   })

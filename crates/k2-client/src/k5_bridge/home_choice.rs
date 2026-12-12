@@ -570,15 +570,23 @@ mod tests {
             assert!(writes_held_in(&h) && k2_home_to_keep(&h), "the three and {what}: protected");
             std::fs::remove_dir_all(&h).unwrap();
         }
-        // A folder that can't be listed (root lists every folder).
-        if uid() != 0 {
+        // A folder with no read permission. Whether it can still be listed
+        // is this process's (root, or a capability a job runner grants):
+        // tried, and each outcome asserted. Can't list: K2's home. Lists
+        // anyway: the lock alone, as any readable folder with only it.
+        {
             let h = home();
             let k2 = h.join(".k2");
             std::fs::create_dir_all(&k2).unwrap();
             lock(&k2);
             std::fs::set_permissions(&k2, std::fs::Permissions::from_mode(0o000)).unwrap();
-            assert!(!k2_home_is_k5s_leftover(&h));
-            assert_eq!(decide(&h), HomeChoice::Undecided, "unreadable: K2's home");
+            if std::fs::read_dir(&k2).is_err() {
+                assert!(!k2_home_is_k5s_leftover(&h));
+                assert_eq!(decide(&h), HomeChoice::Undecided, "unreadable: K2's home");
+            } else {
+                assert!(k2_home_is_k5s_leftover(&h), "listed anyway: only the lock");
+                assert_eq!(decide(&h), HomeChoice::K2Name, "listed anyway: no K2");
+            }
             std::fs::set_permissions(&k2, std::fs::Permissions::from_mode(0o700)).unwrap();
             std::fs::remove_dir_all(&h).unwrap();
         }

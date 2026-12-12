@@ -20,8 +20,10 @@
 //! Rules:
 //! - Only an App key opens these, and only for its own App: no key, an
 //!   ordinary key, the owner token, a revoked key, a key of another App or
-//!   a scope the key lacks all get the same `404` (no oracle). These routes
-//!   are open whether or not the `/v1` surface is (Apps run on every box).
+//!   a scope the key lacks all get the same `404` (no oracle). So does
+//!   every verb of a suspended App (`k2 app suspend`), until it is resumed.
+//!   These routes are open whether or not the `/v1` surface is (Apps run
+//!   on every box).
 //! - A user is "this App's" when it holds a `kind=app` grant on it. Rooms,
 //!   disable/enable and remove act on that grant only. A password reset and
 //!   removing the person outright need the person to belong to this App
@@ -204,11 +206,24 @@ pub fn handle(path: &str, is_post: bool, presented: Option<&str>, body: &[u8], p
     let workspace = {
         let db = k2_core::db::shared();
         let conn = db.lock();
-        match k2_core::published_services::get_by_id(&conn, app) {
+        let workspace = match k2_core::published_services::get_by_id(&conn, app) {
             Ok(Some(row)) => row.project_id,
             // The App was removed: its keys open nothing.
             _ => return not_found(),
+        };
+        // A suspended App's keys open nothing either, whatever the verb
+        // (`k2 app suspend`; the owner resumes it). A lookup that fails
+        // counts as suspended. Same uniform 404 as above.
+        let suspended = match k2_core::deploy::store::get_app_by_service(&conn, app) {
+            Ok(Some(runtime)) => super::grants::is_suspended(&conn, &runtime.app_id).unwrap_or(true),
+            // A published service with no runtime App: nothing to suspend.
+            Ok(None) => false,
+            Err(_) => true,
+        };
+        if suspended {
+            return not_found();
         }
+        workspace
     };
     let c = Ctx { key_id: key.id.clone(), app: app.to_string(), workspace, grant };
     // The sign-in door's exchange keeps its own answers (`bad_code`, the
@@ -686,5 +701,87 @@ mod tests {
         assert_eq!(body_cap("/v1/apps/x/fetch"), MAX_BODY, "other verbs keep the small cap");
         let g = AppKeyGrant::from_stored(Some(r#"{"scopes":["service","links"]}"#));
         assert!(!g.has(keys::SCOPE_MIGRATE), "the server key doesn't migrate");
+    }
+
+    fn set_suspended(app: &str, on: bool) {
+        let h = k2_core::db::shared();
+        let n = {
+            let conn = h.lock();
+            if on {
+                conn.execute("UPDATE apps SET suspended_at = 1700000000, suspended_by = 'owner', suspended_reason = 'test' WHERE app_id = ?1", [app])
+            } else {
+                conn.execute("UPDATE apps SET suspended_at = NULL, suspended_by = NULL, suspended_reason = NULL WHERE app_id = ?1", [app])
+            }
+            .unwrap()
+        };
+        assert_eq!(n, 1, "one App row for {app}");
+        assert_eq!(crate::apps::suspend::is_suspended(app), on);
+    }
+
+    /// A suspended App's key opens no verb (the uniform 404), and every
+    /// verb answers as before once the App is resumed.
+    #[test]
+    fn a_suspended_apps_key_opens_nothing_until_it_is_resumed() {
+        let _home = crate::test_support::TempHome::new();
+        let _db = k2_core::db::scoped_for_test();
+        crate::email_notify::set_test_switch(Some(true));
+        let ws = "aks-ws";
+        {
+            let h = k2_core::db::shared();
+            let conn = h.lock();
+            conn.execute("INSERT INTO projects (id, name, path, handle) VALUES (?1, ?1, ?2, ?1)", rusqlite::params![ws, "/tmp/k2-app-key-test/aks-ws"]).unwrap();
+        }
+        let app = "aks-app";
+        let svc = crate::apps::compat::door::tests::add_app(app, ws);
+        let all = json!({ "scopes": keys::SCOPES }).to_string();
+        let (_, key) = k2_core::api_keys::create_app_key("all", &svc, &all).unwrap();
+        let verbs: &[(bool, &str)] = &[
+            (false, "whoami"),
+            (false, "users"),
+            (true, "users"),
+            (true, "users/rooms"),
+            (true, "users/disable"),
+            (true, "users/enable"),
+            (true, "users/remove"),
+            (true, "users/unlock"),
+            (true, "users/password-reset"),
+            (true, "fetch"),
+            (true, "auth/exchange"),
+            (true, "push/send"),
+            (false, "push/status"),
+            (true, "email/send"),
+            (false, "email/status"),
+            (false, "email/log"),
+            (true, "db/migrate"),
+        ];
+        for (post, verb) in verbs {
+            assert!(scope_for(*post, verb).is_some(), "{verb} is a verb of this door");
+        }
+        let call = |post: bool, verb: &str| handle(&format!("/v1/apps/{svc}/{verb}"), post, Some(key.as_str()), b"{}", &HashMap::new());
+        let uniform = not_found();
+        let is_uniform = |r: &CliResponse| r.status == uniform.status && r.body == uniform.body;
+
+        let before: Vec<&'static str> = verbs
+            .iter()
+            .map(|(post, verb)| {
+                let r = call(*post, verb);
+                assert!(!is_uniform(&r), "{verb}: the live App's key reaches the verb ({} {})", r.status, r.body);
+                r.status
+            })
+            .collect();
+
+        set_suspended(app, true);
+        for (post, verb) in verbs {
+            let r = call(*post, verb);
+            assert!(is_uniform(&r), "{verb}: a suspended App's key gets the uniform 404, got {} {}", r.status, r.body);
+        }
+
+        set_suspended(app, false);
+        for ((post, verb), was) in verbs.iter().zip(before) {
+            let r = call(*post, verb);
+            assert!(!is_uniform(&r), "{verb}: resumed, the key reaches the verb again ({} {})", r.status, r.body);
+            assert_eq!(r.status, was, "{verb}: resumed, the same answer as before the suspension: {}", r.body);
+        }
+        crate::email_notify::set_test_switch(None);
     }
 }

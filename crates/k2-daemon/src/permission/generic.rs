@@ -371,6 +371,10 @@ pub(crate) const NEVER: &[Never] = &[
         matches: NeverMatch::OtherWorkspace,
         reason: "It acts for another workspace, and an agent acts only for its own: message that workspace's agent to do it.",
     },
+    // A route's own refusal for another workspace (`own_workspace_only`,
+    // whatever names it: `q`, `path`, `project`): the same rule, never a
+    // card (permission_own_workspace pins it).
+    code("C-35", NotAPermission, "own_workspace_only", "It acts for another workspace, and an agent acts only for its own: message that workspace's agent to do it."),
     route("C-117", NotAPermission, "/cli/notify/", ANY, "This is each person's own notice settings, and an agent has no person's settings."),
     route("C-117", NotAPermission, "/cli/owner/account", ANY, "This is the owner's own linked accounts."),
     route("C-117", NotAPermission, "/cli/people/name", POST, "This is a person's own display name."),

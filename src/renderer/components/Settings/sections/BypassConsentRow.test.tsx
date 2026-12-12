@@ -49,7 +49,7 @@ async function renderRow(): Promise<void> {
 describe('BypassConsentRow', () => {
   it('not accepted: Claude asks in its terminal; Accept shows the words first, then records it', async () => {
     h.get.mockResolvedValue(state())
-    h.post.mockResolvedValue(state({ accepted: true, by: 'rosa', at: AT }))
+    h.post.mockResolvedValue(state({ accepted: true, by: 'rosita', at: AT }))
     await renderRow()
     expect(h.get).toHaveBeenCalledWith(scope, 'agent-access/bypass-consent', { workspace: 'ws-1' })
     expect(screen.getByText('Claude asks before running in bypass-permissions mode')).toBeTruthy()
@@ -71,7 +71,7 @@ describe('BypassConsentRow', () => {
     expect(h.post).toHaveBeenCalledWith(scope, 'agent-access/bypass-consent/accept', { workspace: 'ws-1' })
     const line = screen.getByTestId('bypass-consent-line').textContent ?? ''
     expect(line.startsWith('Accepted on ')).toBe(true)
-    expect(line.endsWith(' by rosa')).toBe(true)
+    expect(line.endsWith(' by rosita')).toBe(true)
     expect(screen.queryByTestId('bypass-consent-ask')).toBeNull()
     expect(screen.getByTestId('bypass-consent-ask-again')).toBeTruthy()
   })
@@ -86,11 +86,11 @@ describe('BypassConsentRow', () => {
   })
 
   it('accepted: says when and who; Ask again removes it', async () => {
-    h.get.mockResolvedValue(state({ accepted: true, by: 'rosa', at: AT }))
+    h.get.mockResolvedValue(state({ accepted: true, by: 'rosita', at: AT }))
     h.post.mockResolvedValue(state())
     await renderRow()
     const line = screen.getByTestId('bypass-consent-line').textContent ?? ''
-    expect(line).toBe(`Accepted on ${new Date(AT * 1000).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })} by rosa`)
+    expect(line).toBe(`Accepted on ${new Date(AT * 1000).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })} by rosita`)
     await act(async () => {
       fireEvent.click(screen.getByTestId('bypass-consent-ask-again'))
     })
@@ -99,7 +99,7 @@ describe('BypassConsentRow', () => {
   })
 
   it('below the floor: the line, no buttons', async () => {
-    h.get.mockResolvedValue(state({ accepted: true, by: 'rosa', at: AT, canDecide: false }))
+    h.get.mockResolvedValue(state({ accepted: true, by: 'rosita', at: AT, canDecide: false }))
     await renderRow()
     expect(screen.getByTestId('bypass-consent-line')).toBeTruthy()
     expect(screen.queryByTestId('bypass-consent-ask-again')).toBeNull()

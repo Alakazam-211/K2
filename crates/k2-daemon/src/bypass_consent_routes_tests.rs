@@ -132,7 +132,7 @@ fn a_member_reads_but_never_changes_it() {
 fn passports_agents_and_api_keys_are_refused() {
     let e = env();
     let (id, handle) = workspace(&e, "bpp");
-    bypass_consent::accept(&id, "rosa").expect("accept");
+    bypass_consent::accept(&id, "rosita").expect("accept");
     for (caller, code) in [
         (agent(&id), "wrong_credential"),
         (Caller::Shell { project_id: id.clone() }, "wrong_credential"),
@@ -175,17 +175,17 @@ fn the_writes_are_post_only_and_need_a_workspace() {
 fn a_login_that_cant_see_the_workspace_never_reads_who_accepted() {
     let e = env();
     let (id, handle) = workspace(&e, "bpv");
-    bypass_consent::accept(&id, "rosa").expect("accept");
+    bypass_consent::accept(&id, "rosita").expect("accept");
     let voice = login("bpvoice", Role::VoiceChat);
     let (s, v) = call(STATE_PATH, &voice, &handle);
     assert_eq!((s.as_str(), v["error"]["code"].as_str()), ("403 Forbidden", Some("role_required")), "{v}");
     let body = v.to_string();
-    assert!(!body.contains("rosa") && v.get("accepted").is_none() && v.get("by").is_none(), "nothing of the accept: {v}");
+    assert!(!body.contains("rosita") && v.get("accepted").is_none() && v.get("by").is_none(), "nothing of the accept: {v}");
     for path in [ACCEPT_PATH, ASK_AGAIN_PATH] {
         let (s, _) = call(path, &voice, &handle);
         assert_eq!(s, "403 Forbidden", "{path}");
     }
-    assert_eq!(bypass_consent::read(&id).unwrap().map(|r| r.by), Some("rosa".to_string()), "unchanged");
+    assert_eq!(bypass_consent::read(&id).unwrap().map(|r| r.by), Some("rosita".to_string()), "unchanged");
     // The route's floor refuses that login before the handler, too.
     let row = crate::routes::route_policy::lookup(STATE_PATH).expect("classified");
     assert_eq!(row.get, Some(crate::routes::route_policy::Floor::Member));

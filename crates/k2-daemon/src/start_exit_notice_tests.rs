@@ -59,7 +59,7 @@ fn only_claude_and_only_a_failing_exit_inside_the_window() {
     assert!(!w.stopped_at_start(Some(1), now + START_WINDOW + Duration::from_secs(1)), "later is not at start");
     k2_core::db::init_for_tests();
     let (ws, other) = (uuid::Uuid::new_v4().to_string(), uuid::Uuid::new_v4().to_string());
-    bypass_consent::accept(&ws, "rosa").expect("accept");
+    bypass_consent::accept(&ws, "rosita").expect("accept");
     let (w, o) = (Some(ws.as_str()), Some(other.as_str()));
     let interactive = vec!["--dangerously-skip-permissions".to_string()];
     assert!(Watch::for_session(&ws, w, Some("claude"), &interactive).is_some());
@@ -203,7 +203,7 @@ async fn an_accepted_workspace_spawns_with_the_pair_and_a_stop_at_start_reaches_
     // The pinned chat's path (spawn.rs), with the accept: exactly the pair,
     // byte-equal to the const, right after the bypass flag.
     let (id, path, handle) = workspace(&home, "bpa");
-    bypass_consent::accept(&id, "rosa").expect("accept");
+    bypass_consent::accept(&id, "rosita").expect("accept");
     let before = files(&out);
     let started = crate::spawn::spawn_agent_session_v2_blocking(crate::spawn::SpawnWorkspaceSessionRequest {
         agent_name: id.clone(),
@@ -238,7 +238,7 @@ async fn an_accepted_workspace_spawned_through_v2_spawn_carries_the_pair_and_its
     crate::vault::ensure_test_vault();
     let (_shim, out) = fake_claude(&home);
     let (id, path, handle) = workspace(&home, "bpv");
-    bypass_consent::accept(&id, "rosa").expect("accept");
+    bypass_consent::accept(&id, "rosita").expect("accept");
     let before = files(&out);
     let (_agent, sid) = v2_tab(&path);
     // While it runs: the Thread its agent reads (a tab of Claude is a
@@ -265,7 +265,7 @@ async fn a_workspace_without_the_accept_gets_no_pair_and_no_stop_at_start_notice
     let (id, path, handle) = workspace(&home, "bpn");
     // A different workspace's accept never counts for this one.
     let (accepted, _, _) = workspace(&home, "bpy");
-    bypass_consent::accept(&accepted, "rosa").expect("accept");
+    bypass_consent::accept(&accepted, "rosita").expect("accept");
 
     // The pinned chat (spawn.rs).
     let before = files(&out);
@@ -308,7 +308,7 @@ async fn the_v2_durable_argv_never_carries_the_pair() {
     crate::vault::ensure_test_vault();
     let (_shim, out) = fake_claude_running(&home);
     let (id, path, _handle) = workspace(&home, "bpr");
-    bypass_consent::accept(&id, "rosa").expect("accept");
+    bypass_consent::accept(&id, "rosita").expect("accept");
     let before = files(&out);
     let (agent, _sid) = v2_tab(&path);
     let argv = argv_written(&out, &before);
@@ -336,7 +336,7 @@ async fn fenced_and_unfenced_spawns_both_carry_the_pair() {
     crate::vault::ensure_test_vault();
     let (_shim, out) = fake_claude_running(&home);
     let (id, path, _handle) = workspace(&home, "bpf");
-    bypass_consent::accept(&id, "rosa").expect("accept");
+    bypass_consent::accept(&id, "rosita").expect("accept");
     let set_mode = |mode: &str| {
         let db = k2_core::db::shared();
         let conn = db.lock();
@@ -393,7 +393,7 @@ async fn no_log_line_carries_the_pair_at_run_time() {
     crate::vault::ensure_test_vault();
     let (_shim, out) = fake_claude_running(&home);
     let (id, path, _handle) = workspace(&home, "bpl");
-    bypass_consent::accept(&id, "rosa").expect("accept");
+    bypass_consent::accept(&id, "rosita").expect("accept");
     let capture = home.path().join("stderr.log");
     let (log, canonical, tab) = {
         let redirect = StderrTo::file(&capture);
@@ -465,7 +465,7 @@ async fn the_durable_argv_never_carries_the_pair() {
     k2_core::test_env::write_executable(&dir.join("claude"), "#!/bin/sh\nexec cat\n");
     let _shim = k2_core::test_env::EnvVar::set("K2_TEST_AGENT_SHIM_DIR", &dir);
     let (id, path, _handle) = workspace(&home, "bpd");
-    bypass_consent::accept(&id, "rosa").expect("accept");
+    bypass_consent::accept(&id, "rosita").expect("accept");
     let out = crate::spawn::spawn_agent_session_v2_blocking(crate::spawn::SpawnWorkspaceSessionRequest {
         agent_name: id.clone(),
         project_id: Some(id.clone()),

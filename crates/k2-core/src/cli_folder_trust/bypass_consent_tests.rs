@@ -28,7 +28,7 @@ fn the_constant_is_exactly_claudes_key() {
 #[test]
 fn with_a_record_the_spawn_carries_exactly_the_pair_after_the_bypass_flag() {
     let w = ws();
-    accept(&w, "rosa").expect("accept");
+    accept(&w, "rosita").expect("accept");
     let mut args = argv(CLAUDE_ARGV);
     assert!(apply_to_spawn(Some(&w), Some("claude"), &mut args));
     assert_eq!(args.len(), CLAUDE_ARGV.len() + 2, "exactly two arguments added: {args:?}");
@@ -60,7 +60,7 @@ fn without_a_record_nothing_is_added() {
 #[test]
 fn another_workspace_never_gets_it() {
     let (a, b) = (ws(), ws());
-    accept(&a, "rosa").expect("accept a");
+    accept(&a, "rosita").expect("accept a");
     let mut args = argv(CLAUDE_ARGV);
     assert!(!apply_to_spawn(Some(&b), Some("claude"), &mut args), "b has no record");
     assert_eq!(args, argv(CLAUDE_ARGV));
@@ -71,7 +71,7 @@ fn another_workspace_never_gets_it() {
 #[test]
 fn a_tool_other_than_claude_never_gets_it() {
     let w = ws();
-    accept(&w, "rosa").expect("accept");
+    accept(&w, "rosita").expect("accept");
     for program in ["codex", "grok", "gemini", "/usr/bin/claude-wrapper", "bash", "claudex", ""] {
         let mut args = argv(CLAUDE_ARGV);
         assert!(!apply_to_spawn(Some(&w), Some(program), &mut args), "{program}");
@@ -84,7 +84,7 @@ fn a_tool_other_than_claude_never_gets_it() {
 #[test]
 fn claude_without_bypass_mode_or_with_its_own_settings_gets_nothing() {
     let w = ws();
-    accept(&w, "rosa").expect("accept");
+    accept(&w, "rosita").expect("accept");
     for a in [
         argv(&["--resume", "x"]),
         argv(&["--permission-mode", "plan"]),
@@ -104,7 +104,7 @@ fn nothing_in_the_argument_comes_from_the_workspace_or_the_agent() {
     // record carries hostile who-text; the agent's argv is full of JSON and
     // quotes. The added argument is still the const, byte for byte.
     assert!(!valid_workspace_id("ws\",\"hooks\":{}"));
-    assert!(accept("a\"b", "rosa").is_err());
+    assert!(accept("a\"b", "rosita").is_err());
     let w = ws();
     accept(&w, "\"},\"hooks\":{\"x\":\"rm -rf /\"},\"a\":{\"").expect("accept");
     let hostile = argv(&[
@@ -129,8 +129,8 @@ fn the_record_says_who_when_and_the_tool_and_ask_again_removes_it() {
     let w = ws();
     assert!(read(&w).unwrap().is_none());
     let before = chrono::Utc::now().timestamp();
-    let rec = accept(&w, "rosa").expect("accept");
-    assert_eq!(rec.by, "rosa");
+    let rec = accept(&w, "rosita").expect("accept");
+    assert_eq!(rec.by, "rosita");
     assert_eq!(rec.tool, TOOL_CLAUDE);
     assert!(rec.at >= before);
     assert_eq!(read(&w).unwrap(), Some(rec.clone()));
@@ -147,7 +147,7 @@ fn the_record_says_who_when_and_the_tool_and_ask_again_removes_it() {
 #[test]
 fn the_record_never_reads_as_a_folder_decision() {
     let w = ws();
-    accept(&w, "rosa").expect("accept");
+    accept(&w, "rosita").expect("accept");
     let db = crate::db::shared();
     let conn = db.lock();
     let row = super::super::gate::load_row(&conn, &format!("{SCOPE_PREFIX}{w}")).expect("load").expect("row");
@@ -158,7 +158,7 @@ fn the_record_never_reads_as_a_folder_decision() {
 #[test]
 fn ask_again_waits_for_a_spawn_read_in_progress() {
     let w = ws();
-    accept(&w, "rosa").expect("accept");
+    accept(&w, "rosita").expect("accept");
     let (inside_tx, inside_rx) = mpsc::channel();
     let (release_tx, release_rx) = mpsc::channel::<()>();
     let removed = std::sync::Arc::new(AtomicBool::new(false));
@@ -191,7 +191,7 @@ fn ask_again_waits_for_a_spawn_read_in_progress() {
 #[test]
 fn applies_to_answers_as_the_spawn_would_and_changes_nothing() {
     let (w, other) = (ws(), ws());
-    accept(&w, "rosa").expect("accept");
+    accept(&w, "rosita").expect("accept");
     let args = argv(CLAUDE_ARGV);
     assert!(applies_to(Some(&w), Some("claude"), &args));
     assert_eq!(args, argv(CLAUDE_ARGV), "nothing added");

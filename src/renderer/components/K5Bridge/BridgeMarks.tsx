@@ -3,14 +3,14 @@
 // and corner radius. The K2 mark is the app's own logo. K5's logo stays
 // private until 0.47.0 (never in this public repo), so its tile carries
 // the name in text until then.
-import { APP_LOGO } from '@/lib/app-logo'
+import { APP_LOGO, logoRadius } from '@/lib/app-logo'
 import { NEW_APP } from '@/lib/k5-bridge/words'
 
 export type BetweenGlyph = 'arrow' | 'warn'
 
 export function BridgeMarks({ size, between = 'arrow' }: { size: 28 | 64; between?: BetweenGlyph }): React.JSX.Element {
   const glyph = size === 64 ? 20 : 12
-  const radius = Math.round(size * 0.2)
+  const radius = logoRadius(size)
   return (
     <div className="flex items-center gap-3" data-testid="k5-bridge-marks" aria-hidden="true">
       <img src={APP_LOGO} alt="" width={size} height={size} draggable={false} style={{ borderRadius: radius }} />

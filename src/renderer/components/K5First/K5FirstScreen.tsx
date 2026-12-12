@@ -34,7 +34,7 @@ import DesktopChromeRight from '@/components/TopBar/DesktopChromeRight'
 import { chooseHome, startK2Takeover, switchFailed, switchWait, takeoverStatus, type TakeoverAnswer } from '@/lib/k5-k2-import-apply'
 import { F } from '@/lib/k5-first/words'
 import { failedRecordNote, isPasswordAnswer, refusedNote, takeoverNote, waitNote, type Note } from '@/lib/k5-first/notes'
-import { APP_LOGO } from '@/lib/app-logo'
+import { APP_LOGO, logoRadius } from '@/lib/app-logo'
 import { PRODUCT_NAME } from '@/lib/brand'
 import k2Logo from '@/assets/k2-logo.png'
 
@@ -80,13 +80,17 @@ function Bar(): React.JSX.Element {
   )
 }
 
+const MARK_PX = 64
+/** The logos' own corner, as K2's half of the switch draws the same pair. */
+const MARK_CORNER = { borderRadius: logoRadius(MARK_PX) }
+
 /** The [K2] → [K5] marks, 64px. */
 function Marks(): React.JSX.Element {
   return (
     <div className="flex items-center gap-4" data-testid="k5-first-marks" aria-hidden="true">
-      <img src={k2Logo} alt="" className="h-16 w-16 rounded-[calc(var(--radius-box)*1.75)]" />
+      <img src={k2Logo} alt="" className="h-16 w-16" style={MARK_CORNER} />
       <ArrowRightIcon className="h-5 w-5 text-[var(--color-text-secondary)]" />
-      <img src={APP_LOGO} alt="" className="h-16 w-16 rounded-[calc(var(--radius-box)*1.75)]" />
+      <img src={APP_LOGO} alt="" className="h-16 w-16" style={MARK_CORNER} />
     </div>
   )
 }

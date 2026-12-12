@@ -129,6 +129,18 @@ describe('k11-choice and k11-fresh-confirm', () => {
     expect(screen.queryByTestId('k5-first-note')).toBe(null)
   })
 
+  it("guard: the marks keep the logos' own corner, a fifth of their size, as the other half of the switch draws the pair", async () => {
+    mac()
+    await open()
+    const marks = [...screen.getByTestId('k5-first-marks').querySelectorAll('img')]
+    expect(marks.map((m) => m.style.borderRadius)).toEqual(['13px', '13px'])
+    // No corner role: a container's corner cuts into the artwork.
+    for (const m of marks) expect(m.className).not.toMatch(/rounded/)
+    const { renderToStaticMarkup } = await import('react-dom/server')
+    const { BridgeMarks } = await import('../K5Bridge/BridgeMarks')
+    expect(renderToStaticMarkup(<BridgeMarks size={64} />).match(/border-radius:13px/g)).toHaveLength(2)
+  })
+
   it('Linux: "this computer", and the confirm is the login password', async () => {
     platform('Linux x86_64')
     answer = (cmd) => {

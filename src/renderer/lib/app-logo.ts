@@ -14,3 +14,12 @@ export function appLogoSrc(mark: string | null = BRAND_MARK): string {
 
 /** The logo for this build. */
 export const APP_LOGO: string = appLogoSrc()
+
+/**
+ * The corner of a logo drawn as a tile of its own, px: a fifth of its size.
+ * The artwork has that corner already, so this follows it. A larger corner
+ * (a container's) would cut into the drawing.
+ */
+export function logoRadius(size: number): number {
+  return Math.round(size * 0.2)
+}

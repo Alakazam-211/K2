@@ -46,6 +46,8 @@ import { useZenShown } from '@/lib/zen/zen-view'
 import { homeAvatarSync, useHomeAvatarSync } from '@/lib/home-avatars'
 import { grokBotIdFromAddress, grokRowStatus } from '@/lib/grokbots'
 import { useGrokBotsStore, type GrokHostState } from '@/stores/grokbots'
+import { useHomeChatStore } from '@/stores/home-chat'
+import { homeChatTarget } from '@/lib/home-chat/address'
 import { useSelectTopHomeRowOnEnter } from './home-auto-select'
 import { roomFactsOf, type RoomFacts } from '@/lib/home-agent-status'
 
@@ -256,8 +258,19 @@ export function computeRowStatus(
 
 /** Would clicking this row open it right now? The row's own click rule
  *  (`OtherHomeRow`'s `canOpen`; a connected-server row always opens), read
- *  from the stores without a render — for the Cmd+1–9 shortcut on Home. */
+ *  from the stores without a render — for the Cmd+1–9 shortcut on Home.
+ *
+ *  A person or channel row is not a workspace: its click opens the chat
+ *  unless its server says it has no chat (`HomeChatHomeRow`). Read through
+ *  the workspace rule it was "not found" on the connected server, so ⌘N
+ *  skipped every person and channel (0.47.5). */
 export function homeRowOpenableNow(row: HomeRow): boolean {
+  const chat = homeChatTarget(row)
+  if (chat) {
+    const status = useHomeChatStore.getState().byHost[chat.hostKey]?.status
+    return !(status !== null && status !== undefined && !status.on)
+  }
+  if (row.kind === 'person' || row.kind === 'channel') return false
   const parsed = parseHomeAddress(row.address)
   const hostKey = parsed?.host ?? ''
   const host = useConnectHostStore.getState()

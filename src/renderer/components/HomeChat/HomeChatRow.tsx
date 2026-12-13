@@ -32,6 +32,7 @@ import {
 } from '@/stores/home-chat'
 import { MAX_PINS, isPinned, pinnedRows } from '@/lib/home-row-order'
 import { AgentRowButton } from '@/components/Sidebar/Sidebar'
+import { NumberColumn } from '@/components/AgentStatus/AgentStatusCluster'
 import { UnreadBadge } from '@/components/common/UnreadBadge'
 import { MachineChip } from '@/components/Home/MachineChip'
 import { HomeRowPinMark } from '@/components/Home/groups/HomeRowCaption'
@@ -111,9 +112,10 @@ async function homeChatRowMenu(
   }
 }
 
-/** `index` is the row's ⌘ number slot (unused: chat rows show no agent
- *  status cluster; ⌘N still opens them through the Home shortcuts). */
-export function HomeChatHomeRow({ home, row }: { home: Home; row: HomeRow; index?: number }): JSX.Element | null {
+/** `index` is the row's ⌘ number slot (`shortcutIndexFor`, the same order
+ *  ⌘N opens through the Home shortcuts): drawn in the agent rows' number
+ *  column, so people and channels carry their number like agents. */
+export function HomeChatHomeRow({ home, row, index }: { home: Home; row: HomeRow; index?: number }): JSX.Element | null {
   const target = homeChatTarget(row)
   const hostKey = target?.hostKey ?? null
   const host = useHomeChatHost(hostKey)
@@ -196,10 +198,17 @@ export function HomeChatHomeRow({ home, row }: { home: Home; row: HomeRow; index
           )
         }
         subline={
-          <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden">
-            {showChip && <MachineChip place={place} reach={unreachable ? 'off' : undefined} />}
-            {noChat && <span className="text-[10px] text-[var(--color-text-muted)]">No chat on this server</span>}
-          </div>
+          <>
+            <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden">
+              {showChip && <MachineChip place={place} reach={unreachable ? 'off' : undefined} />}
+              {noChat && <span className="text-[10px] text-[var(--color-text-muted)]">No chat on this server</span>}
+            </div>
+            {typeof index === 'number' && (
+              <span className="inline-flex flex-none items-center" style={{ gap: 'var(--clu-gap)' }} data-home-chat-number="">
+                <NumberColumn index={index} />
+              </span>
+            )}
+          </>
         }
       />
     </div>

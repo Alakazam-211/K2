@@ -448,6 +448,35 @@ describe('#683 daemon-owned path — refresh & switch issue forceRespawn', () =>
   })
 })
 
+describe('guard: the Switch Primary session menu floats on the shared menu layer', () => {
+  it('portals to the page, fixed, outside the header (floating Thread buttons never cover it), and Escape closes it', async () => {
+    h.daemonCliGet.mockImplementation(async (route: string): Promise<unknown> => {
+      if (route === 'chat/list') {
+        return [{ sessionId: 'other-sess', title: 'Older chat', timestamp: 2, messageCount: 3, provider: 'claude' }]
+      }
+      return undefined
+    })
+    renderInRoom(room, <AgentChatPane agentName="agent" projectPath="/ws" />)
+    await waitFor(() => expect(screen.queryByTestId('terminal-pane')).not.toBeNull())
+
+    const trigger = screen.getByLabelText('Switch Primary session')
+    fireEvent.click(trigger)
+    const list = await screen.findByTestId('pinned-session-list')
+    const menu = list.closest('[data-k2-float-menu]') as HTMLElement
+    expect(menu).not.toBeNull()
+    // Not drawn in place: a child of the page itself, not of the header the floats live in.
+    expect(menu.parentElement).toBe(document.body)
+    expect(screen.getByTestId('pinned-chat-header').contains(menu)).toBe(false)
+    expect(menu.style.position).toBe('fixed')
+    expect(Number(menu.style.zIndex)).toBeGreaterThanOrEqual(400)
+    expect(trigger.getAttribute('aria-expanded')).toBe('true')
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByTestId('pinned-session-list')).toBeNull())
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+  })
+})
+
 // ── Slice 4 (agent-degeneralization) — multi-agent canonical dropdown ─────
 //
 // The picker lists EVERY provider's sessions for the workspace (the

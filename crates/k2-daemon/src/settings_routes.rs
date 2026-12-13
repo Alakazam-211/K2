@@ -774,6 +774,9 @@ pub fn handle_settings_update_as(body: &[u8], actor: SettingsActor, by: &str) ->
     if let Err(r) = crate::cross_brand_clients::check_write(&mut partial, cross_brand_was, by) {
         return r;
     }
+    if let Some(r) = crate::update_routes::beta_updates_write_refusal(&partial, crate::boot_status::install_kind()) {
+        return r;
+    }
     let channel_was = partial.get(k2_core::update_channel::SETTING_KEY).is_some().then(crate::update_routes::update_channel);
     let org_chart_was = k2_core::org_chart::enabled();
     let agent_hooks_touched = partial.get("agentHooks").is_some();

@@ -1943,20 +1943,29 @@ fn the_beta_switch_picks_the_daemon_feed() {
 /// person chose, the build's default, whether the brand has the channel.
 #[test]
 fn the_channel_route_says_what_the_updaters_read() {
-    let v = channel_value(None, "0.47.6");
+    let sa = "standalone";
+    let v = channel_value(None, "0.47.6", sa);
     assert_eq!(v["channel"], "stable");
     assert_eq!(v["beta"], false);
     assert_eq!(v["set"], false);
     assert_eq!(v["default"], false);
     assert_eq!(v["available"], k2_core::update_channel::AVAILABLE);
-    let v = channel_value(None, "0.47.6-rc.1");
+    assert_eq!((v["appliesHere"].as_bool(), v["installKind"].as_str()), (Some(true), Some(sa)));
+    let v = channel_value(None, "0.47.6-rc.1", sa);
     assert_eq!(v["default"], true, "an rc build defaults on");
     assert_eq!(v["beta"], k2_core::update_channel::AVAILABLE);
     assert_eq!(v["set"], false);
-    let v = channel_value(Some(false), "0.47.6-rc.1");
+    let v = channel_value(Some(false), "0.47.6-rc.1", "bundled-app");
     assert_eq!((v["channel"].as_str(), v["beta"].as_bool(), v["set"].as_bool()), (Some("stable"), Some(false), Some(true)));
-    let v = channel_value(Some(true), "0.47.6");
+    let v = channel_value(Some(true), "0.47.6", "bundled-app");
     assert_eq!(v["channel"], if k2_core::update_channel::AVAILABLE { "beta" } else { "stable" });
+    // A package install: always stable, whatever the file or the build says.
+    for (stored, running) in [(Some(true), "0.47.6"), (None, "0.47.6-rc.1")] {
+        let v = channel_value(stored, running, crate::boot_status::INSTALL_KIND_PACKAGE);
+        assert_eq!((v["channel"].as_str(), v["beta"].as_bool()), (Some("stable"), Some(false)), "{v}");
+        assert_eq!(v["appliesHere"], false, "{v}");
+        assert_eq!(v["installKind"], "package");
+    }
 
     let _home = crate::test_support::TempHome::new();
     let r = handle_channel();
@@ -1964,6 +1973,27 @@ fn the_channel_route_says_what_the_updaters_read() {
     let v: serde_json::Value = serde_json::from_str(&r.body).expect("json");
     assert_eq!(v["set"], false, "{v}");
     assert_eq!(v["channel"], update_channel().as_wire());
+    assert_eq!(v["installKind"], crate::boot_status::install_kind());
+}
+
+/// A package install refuses turning beta on (409, nothing written): its
+/// package manager has no beta channel. Off, another key, another install
+/// kind, or a value already stored on, pass.
+#[test]
+fn a_package_install_refuses_beta_on() {
+    let _home = crate::test_support::TempHome::new();
+    let pkg = crate::boot_status::INSTALL_KIND_PACKAGE;
+    let on = serde_json::json!({"betaUpdates": true});
+    let r = beta_updates_write_refusal(&on, pkg).expect("refused");
+    assert_eq!(r.status, "409 Conflict");
+    assert!(r.body.contains("beta_updates_package") && r.body.contains("package manager"), "{}", r.body);
+    assert!(beta_updates_write_refusal(&serde_json::json!({"betaUpdates": false}), pkg).is_none());
+    assert!(beta_updates_write_refusal(&serde_json::json!({"defaultAgent": "codex"}), pkg).is_none());
+    for kind in ["standalone", "bundled-app", "unknown"] {
+        assert!(beta_updates_write_refusal(&on, kind).is_none(), "{kind}");
+    }
+    k2_core::app_settings::update(on.clone()).expect("stored on before the package install");
+    assert!(beta_updates_write_refusal(&on, pkg).is_none(), "an echo of what is stored passes");
 }
 
 /// A channel change forgets the other feed's `latestKnown` (memory and

@@ -2063,7 +2063,17 @@ fn manifest_url_for(channel: k2_core::update_channel::Channel) -> String {
 /// updates" is on (the `betaUpdates` setting, or an rc build that leaves
 /// it unset) and the brand has a beta channel; stable otherwise.
 pub fn update_channel() -> k2_core::update_channel::Channel {
-    k2_core::update_channel::channel(k2_core::app_settings::load().beta_updates, current_version())
+    channel_for(k2_core::app_settings::load().beta_updates, current_version(), crate::boot_status::install_kind())
+}
+
+/// [`update_channel`] for an install of `kind`: a package install (apt,
+/// dnf, pacman) is always stable, whatever the setting says; its updates
+/// come from the package manager, which has no beta channel.
+fn channel_for(stored: Option<bool>, running: &str, kind: &str) -> k2_core::update_channel::Channel {
+    if kind == crate::boot_status::INSTALL_KIND_PACKAGE {
+        return k2_core::update_channel::Channel::Stable;
+    }
+    k2_core::update_channel::channel(stored, running)
 }
 
 /// Blocking HTTP GET returning the body bytes. Reuses the daemon's
@@ -2366,23 +2376,50 @@ pub fn latest_known_value() -> serde_json::Value {
 }
 
 /// `GET /cli/daemon/update/channel` (Member) — "Get beta updates" as this
-/// daemon reads it: `{channel, beta, set, default, available}`. `beta` is
-/// what the updaters use; `set` whether a person chose (`betaUpdates` in
-/// the file), else `default` (on in an rc build); `available` false where
-/// the brand has no beta channel (then always stable). Changed with
+/// daemon reads it: `{channel, beta, set, default, available, appliesHere,
+/// installKind}`. `beta` is what the updaters use; `set` whether a person
+/// chose (`betaUpdates` in the file), else `default` (on in an rc build);
+/// `available` false where the brand has no beta channel (then always
+/// stable); `appliesHere` false on a package install (its package manager
+/// updates it: always stable, and turning it on is refused). Changed with
 /// `POST /cli/settings/update {"betaUpdates": true|false}` (Owner or Admin).
 pub fn handle_channel() -> CliResponse {
-    CliResponse::ok_json(channel_value(k2_core::app_settings::load().beta_updates, current_version()).to_string())
+    let kind = crate::boot_status::install_kind();
+    CliResponse::ok_json(channel_value(k2_core::app_settings::load().beta_updates, current_version(), kind).to_string())
 }
 
-fn channel_value(stored: Option<bool>, running: &str) -> serde_json::Value {
-    let channel = k2_core::update_channel::channel(stored, running);
+fn channel_value(stored: Option<bool>, running: &str, kind: &str) -> serde_json::Value {
+    let channel = channel_for(stored, running, kind);
     serde_json::json!({
         "channel": channel.as_wire(),
         "beta": channel == k2_core::update_channel::Channel::Beta,
         "set": stored.is_some(),
         "default": k2_core::update_channel::default_for(running),
         "available": k2_core::update_channel::AVAILABLE,
+        "appliesHere": kind != crate::boot_status::INSTALL_KIND_PACKAGE,
+        "installKind": kind,
+    })
+}
+
+/// A settings write turning "Get beta updates" on where it can't apply (a
+/// package install, whose package manager has no beta channel): 409
+/// `beta_updates_package`, nothing written. Off, or a value already stored
+/// on, passes.
+pub fn beta_updates_write_refusal(partial: &serde_json::Value, kind: &str) -> Option<CliResponse> {
+    let turning_on = partial.get(k2_core::update_channel::SETTING_KEY) == Some(&serde_json::Value::Bool(true));
+    if !turning_on || kind != crate::boot_status::INSTALL_KIND_PACKAGE || k2_core::app_settings::load().beta_updates == Some(true) {
+        return None;
+    }
+    Some(CliResponse {
+        status: "409 Conflict",
+        content_type: "application/json",
+        body: serde_json::json!({
+            "error": {
+                "code": "beta_updates_package",
+                "hint": concat!("This ", product_name!(), " was installed by a package manager, so its updates come from the package manager, which has no beta updates. Nothing was changed."),
+            }
+        })
+        .to_string(),
     })
 }
 

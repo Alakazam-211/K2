@@ -13,7 +13,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }))
 vi.mock('@tauri-apps/api/event', () => ({ emit: vi.fn(async () => undefined), listen: vi.fn(async () => () => undefined) }))
 vi.mock('@/lib/daemon-reconnect', () => ({ onDaemonConnected: vi.fn() }))
 
-type Channel = { channel: string; beta: boolean; set: boolean; default: boolean; available: boolean }
+type Channel = { channel: string; beta: boolean; set: boolean; default: boolean; available: boolean; appliesHere?: boolean }
 const off: Channel = { channel: 'stable', beta: false, set: false, default: false, available: true }
 
 const cli = vi.hoisted(() => ({
@@ -45,6 +45,7 @@ import {
   BETA_UPDATES_HINT,
   BETA_UPDATES_LABEL,
   BETA_UPDATES_MANIFEST,
+  BETA_UPDATES_PACKAGE_NOTE,
   BETA_UPDATES_RC_DEFAULT,
   BetaChannelTag,
   BetaUpdatesRow,
@@ -136,6 +137,18 @@ describe('Get beta updates', () => {
     await act(async () => void fireEvent.click(toggle()))
     await waitFor(() => expect(screen.getByText(/requires the Owner or Admin role/)).toBeTruthy())
     expect(toggle().getAttribute('aria-checked')).toBe('false')
+  })
+
+  it('a package install: off, disabled, and says its updates come from the package manager', async () => {
+    cli.channel = { ...off, appliesHere: false } as Channel
+    render(<BetaUpdatesRow scope={scope} />)
+    await waitFor(() => expect(screen.getByTestId('beta-updates-package').textContent).toBe(BETA_UPDATES_PACKAGE_NOTE))
+    expect(BETA_UPDATES_PACKAGE_NOTE).toContain('package manager')
+    expect(toggle().getAttribute('aria-checked')).toBe('false')
+    expect(toggle().hasAttribute('disabled') || toggle().getAttribute('aria-disabled') === 'true').toBe(true)
+    act(() => void fireEvent.click(toggle()))
+    expect(cli.posts).toEqual([])
+    expect(screen.queryByText('Only the owner or an admin of this server can change this.')).toBeNull()
   })
 
   for (const [what, set] of [

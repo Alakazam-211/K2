@@ -212,8 +212,10 @@ function parseVersion(v: string): [number, number, number] {
  *      components count as 0.
  *   4. A version WITH a prerelease suffix (`-rc1`) sorts BEFORE the same
  *      release WITHOUT one — `0.40.0-rc1 < 0.40.0 < 0.40.1`. Two prereleases
- *      of the same release compare by their identifier ASCII-lexically
- *      (`-rc1 < -rc2`).
+ *      of the same release compare SemVer §11's way: dot-separated
+ *      identifiers left to right, numeric ones as numbers (`-rc.9 < -rc.10`),
+ *      numeric below alphanumeric, others ASCII (`-rc1 < -rc2`), a shorter
+ *      list below a longer one it starts.
  *
  * Returns -1 if `a < b`, 0 if equal, 1 if `a > b`.
  *
@@ -247,9 +249,31 @@ export function compareVersions(a: string, b: string): -1 | 0 | 1 {
   if (pa.pre === null && pb.pre === null) return 0
   if (pa.pre !== null && pb.pre === null) return -1
   if (pa.pre === null && pb.pre !== null) return 1
-  // both prereleases → ASCII-lexical on the identifier
-  if (pa.pre! < pb.pre!) return -1
-  if (pa.pre! > pb.pre!) return 1
+  return comparePrerelease(pa.pre!, pb.pre!)
+}
+
+/** SemVer §11.4 on two pre-release strings (the daemon's `compare_prerelease`). */
+function comparePrerelease(a: string, b: string): -1 | 0 | 1 {
+  const xs = a.split('.')
+  const ys = b.split('.')
+  const numeric = (s: string): boolean => /^[0-9]+$/.test(s)
+  for (let i = 0; i < Math.max(xs.length, ys.length); i++) {
+    const x = xs[i]
+    const y = ys[i]
+    if (x === undefined) return -1
+    if (y === undefined) return 1
+    if (numeric(x) && numeric(y)) {
+      // As numbers without overflow: by length without leading zeros, then text.
+      const nx = x.replace(/^0+/, '')
+      const ny = y.replace(/^0+/, '')
+      if (nx.length !== ny.length) return nx.length < ny.length ? -1 : 1
+      if (nx !== ny) return nx < ny ? -1 : 1
+      continue
+    }
+    if (numeric(x)) return -1
+    if (numeric(y)) return 1
+    if (x !== y) return x < y ? -1 : 1
+  }
   return 0
 }
 

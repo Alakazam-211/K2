@@ -87,6 +87,19 @@ describe('gte (semver)', () => {
 })
 
 describe('compareVersions (prerelease-aware ordering)', () => {
+  it('orders release candidates SemVer-style: rc.10 above rc.9 (the daemon twin)', () => {
+    expect(compareVersions('0.47.6-rc.10', '0.47.6-rc.9')).toBe(1)
+    expect(compareVersions('0.47.6-rc.9', '0.47.6-rc.10')).toBe(-1)
+    expect(compareVersions('0.47.6-rc.10', '0.47.6')).toBe(-1)
+    expect(compareVersions('0.47.6-rc.010', '0.47.6-rc.10')).toBe(0)
+    expect(compareVersions('0.47.6-rc.99999999999999999999999', '0.47.6-rc.9')).toBe(1)
+    const chain = ['1.0.0-alpha', '1.0.0-alpha.1', '1.0.0-alpha.beta', '1.0.0-beta', '1.0.0-beta.2', '1.0.0-beta.11', '1.0.0-rc.1', '1.0.0']
+    for (let i = 0; i + 1 < chain.length; i++) {
+      expect(compareVersions(chain[i]!, chain[i + 1]!)).toBe(-1)
+      expect(compareVersions(chain[i + 1]!, chain[i]!)).toBe(1)
+    }
+  })
+
   // The renderer twin of the daemon's compare_versions — a prerelease
   // sorts BEFORE its release: 0.40.0-rc1 < 0.40.0 < 0.40.1.
   it('orders a prerelease before its release before the next patch', () => {

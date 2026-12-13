@@ -47,10 +47,12 @@ pub(super) fn product_guard(target: &str) -> Result<(), CliResponse> {
 ///      core components compare as 0 so a malformed manifest can never
 ///      report a spurious upgrade.
 ///   4. A version WITH a prerelease suffix (`-rc1`) sorts BEFORE the same
-///      release WITHOUT one — `0.40.0-rc1 < 0.40.0 < 0.40.1`. Between two
-///      prereleases of the SAME release, the prerelease identifier compares
-///      ASCII-lexically (`-rc1 < -rc2`); this is intentionally simpler than
-///      full SemVer §11 dot-segment rules — we only ship `-rcN` today.
+///      release WITHOUT one — `0.40.0-rc1 < 0.40.0 < 0.40.1`. Two
+///      prereleases of the SAME release compare SemVer §11's way
+///      ([`compare_prerelease`]): dot-separated identifiers left to right,
+///      numeric ones as numbers (`-rc.9 < -rc.10`), a numeric one below an
+///      alphanumeric one, others ASCII (`-rc1 < -rc2`), and a shorter list
+///      below a longer one it starts (`-rc < -rc.1`).
 ///
 /// Returns `Ordering` of `a` vs `b`.
 pub fn compare_versions(a: &str, b: &str) -> std::cmp::Ordering {
@@ -91,7 +93,40 @@ pub fn compare_versions(a: &str, b: &str) -> std::cmp::Ordering {
         (None, None) => Ordering::Equal,
         (Some(_), None) => Ordering::Less, // a is a prerelease of b
         (None, Some(_)) => Ordering::Greater, // b is a prerelease of a
-        (Some(x), Some(y)) => x.cmp(&y),   // both prereleases → lexical
+        (Some(x), Some(y)) => compare_prerelease(&x, &y),
+    }
+}
+
+/// SemVer §11.4: two pre-release strings (`rc.9`, `rc.10`, `rc1`), by their
+/// dot-separated identifiers: numeric (digits only) as numbers, numeric
+/// below alphanumeric, alphanumeric ASCII; all equal, the shorter list first.
+fn compare_prerelease(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let numeric = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
+    let mut xs = a.split('.');
+    let mut ys = b.split('.');
+    loop {
+        match (xs.next(), ys.next()) {
+            (None, None) => return Ordering::Equal,
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(x), Some(y)) => {
+                let ord = match (numeric(x), numeric(y)) {
+                    // Digits only: compare as numbers (no overflow: by length
+                    // without leading zeros, then by text).
+                    (true, true) => {
+                        let (x, y) = (x.trim_start_matches('0'), y.trim_start_matches('0'));
+                        x.len().cmp(&y.len()).then_with(|| x.cmp(y))
+                    }
+                    (true, false) => Ordering::Less,
+                    (false, true) => Ordering::Greater,
+                    (false, false) => x.cmp(y),
+                };
+                if ord != Ordering::Equal {
+                    return ord;
+                }
+            }
+        }
     }
 }
 
@@ -101,6 +136,31 @@ mod tests {
 
     fn ceiling() -> bool {
         k2_core::brand::OTHER_PRODUCT_FROM.is_some()
+    }
+
+    /// Release candidates in SemVer order: rc.10 above rc.9 (it read the
+    /// other way when the identifier compared as text), each below its
+    /// release; the older `-rcN` form still orders by its number's text.
+    #[test]
+    fn release_candidates_order_numerically() {
+        use std::cmp::Ordering::{Equal, Greater, Less};
+        assert_eq!(compare_versions("0.47.6-rc.10", "0.47.6-rc.9"), Greater);
+        assert_eq!(compare_versions("0.47.6-rc.9", "0.47.6-rc.10"), Less);
+        assert_eq!(compare_versions("0.47.6-rc.2", "0.47.6-rc.1"), Greater);
+        assert_eq!(compare_versions("0.47.6-rc.10", "0.47.6"), Less);
+        assert_eq!(compare_versions("0.47.6-rc.10", "0.47.5"), Greater);
+        assert_eq!(compare_versions("0.47.6-rc.10", "v0.47.6-rc.10+build"), Equal);
+        assert_eq!(compare_versions("0.47.6-rc.010", "0.47.6-rc.10"), Equal, "leading zeros don't change the number");
+        assert_eq!(compare_versions("0.47.6-rc.99999999999999999999999", "0.47.6-rc.9"), Greater, "no overflow");
+        // SemVer §11.4's own example.
+        let chain = ["1.0.0-alpha", "1.0.0-alpha.1", "1.0.0-alpha.beta", "1.0.0-beta", "1.0.0-beta.2", "1.0.0-beta.11", "1.0.0-rc.1", "1.0.0"];
+        for w in chain.windows(2) {
+            assert_eq!(compare_versions(w[0], w[1]), Less, "{} < {}", w[0], w[1]);
+            assert_eq!(compare_versions(w[1], w[0]), Greater, "{} > {}", w[1], w[0]);
+        }
+        assert_eq!(compare_versions("0.40.0-rc1", "0.40.0-rc2"), Less);
+        assert!(newer_update("0.46.9-rc.10", "0.46.9-rc.9"));
+        assert!(!newer_update("0.46.9-rc.9", "0.46.9-rc.10"));
     }
 
     #[test]

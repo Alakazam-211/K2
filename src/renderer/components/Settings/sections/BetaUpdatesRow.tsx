@@ -15,13 +15,16 @@ import type { ServerScope } from '@/kessel/server-scope'
 // says what the updaters read. Owner or Admin change it (`POST
 // /cli/settings/update {"betaUpdates": …}`); everyone else sees it read-only.
 // A server without the route (older) or without a beta channel (another
-// brand) shows nothing.
+// brand) shows nothing. A package install (apt, dnf, pacman) shows the row
+// off and disabled, and says its updates come from the package manager.
 
 export const BETA_UPDATES_LABEL = 'Get beta updates'
 export const BETA_UPDATES_HINT = 'Get test releases before everyone else. They may have rough edges.'
 export const BETA_UPDATES_RC_DEFAULT = 'On because this is a test release.'
 export const BETA_UPDATES_OFF_NOTE = 'Turning it off keeps the version you have until the next release.'
 const MANAGERS_ONLY = 'Only the owner or an admin of this server can change this.'
+export const BETA_UPDATES_PACKAGE_NOTE =
+  "This server was installed with a package manager (apt, dnf or pacman), so its updates come from there. Beta updates don't apply to it."
 
 /** Fired on `window` after a write lands, so the version row's tag follows. */
 export const UPDATE_CHANNEL_EVENT = 'k2:update-channel'
@@ -47,6 +50,9 @@ export interface UpdateChannel {
   default: boolean
   /** The brand has a beta channel at all. */
   available: boolean
+  /** False on a package install (its package manager updates it; always
+   *  stable). Absent from an older server: true. */
+  appliesHere?: boolean
 }
 
 interface Whoami {
@@ -109,7 +115,8 @@ export function BetaUpdatesRow({ scope }: { scope: ServerScope }): React.JSX.Ele
 
   if (hidden || (!channel && !error)) return null
 
-  const canChange = !!who && (who.owner === true || who.role === 'owner' || who.role === 'admin')
+  const applies = channel?.appliesHere !== false
+  const canChange = applies && !!who && (who.owner === true || who.role === 'owner' || who.role === 'admin')
   const on = channel?.beta ?? false
 
   const flip = (): void => {
@@ -148,7 +155,12 @@ export function BetaUpdatesRow({ scope }: { scope: ServerScope }): React.JSX.Ele
         </div>
       ) : null}
       {channel && on && canChange ? <div className={SETTING_ROW_HINT}>{BETA_UPDATES_OFF_NOTE}</div> : null}
-      {channel && who && !canChange ? <div className={SETTING_ROW_HINT}>{MANAGERS_ONLY}</div> : null}
+      {channel && !applies ? (
+        <div className={SETTING_ROW_HINT} data-testid="beta-updates-package">
+          {BETA_UPDATES_PACKAGE_NOTE}
+        </div>
+      ) : null}
+      {channel && applies && who && !canChange ? <div className={SETTING_ROW_HINT}>{MANAGERS_ONLY}</div> : null}
       {error ? (
         <p role="alert" className="type-hint text-[var(--color-status-error-soft)] mt-1">
           {error}

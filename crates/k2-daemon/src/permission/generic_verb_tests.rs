@@ -99,6 +99,7 @@ const VERB_LIST_K_N: &[(&str, Probe)] = &[
     ("C-242", Probe::Req(403, "POST", "/cli/mail/profile", "", "owner_only")),
     ("C-243", Probe::Req(403, "POST", "/cli/mail/self/forward/add", "", "owner_only")),
     ("C-249", Probe::Req(403, "POST", "/cli/home-chat/dm", "", "agents_use_k2_chat")),
+    #[cfg(any(k2_bridge_serve, k2_bridge_receive))]
     ("C-251", Probe::Req(403, "POST", "/cli/k5-handover/arm", "", "owner_only")),
     ("C-258", Probe::Req(403, "POST", "/cli/postal/code", "", "postal_people_only")),
     ("C-261", Probe::Req(403, "GET", "/cli/sew/app/channels", "", "app_pass_required")),

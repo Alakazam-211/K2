@@ -228,6 +228,10 @@ pub(crate) const NEVER: &[Never] = &[
         reason: "Installing Podman needs root on this machine: a step at the machine.",
     },
     route("C-175", AtMachine, "/cli/ci/signer/", POST, "Pairing a release-signing machine is done by a person at both machines."),
+    // The handover's route exists only in a build with the bridge (brand k2);
+    // brands k2 and k5 keep the row, and a partner build, which has no such
+    // route, carries none of the switch's words (bridge-release-strings.sh).
+    #[cfg(any(k2_bridge_serve, k2_bridge_receive))]
     route("C-251", AtMachine, "/cli/k5-handover/arm", ANY, "The handover takes Touch ID or Windows Hello at this machine."),
     // ── safety deny lists ───────────────────────────────────────────
     code("C-72", DenyList, "package_denied", "This package changes how a machine boots, signs in or starts services, so it is never installed remotely."),

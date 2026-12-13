@@ -482,7 +482,8 @@ fn generic_card_every_route_is_allowed_specific_generic_or_never() {
     }
     assert!(never > 50 && specific > 100 && allowed > 0 && generic > 100, "allowed {allowed}, specific {specific}, never {never}, generic {generic}");
     // The handover to K5 (C-251) has routes in brand k2 builds only
-    // (routes/policy/k5_handover.rs); its never row stays in every build.
+    // (routes/policy/k5_handover.rs); its never row stays in brands k2 and
+    // k5, and a partner build (no route, none of the switch's words) has none.
     let bridge_only = |p: &str| !cfg!(k2_bridge_serve) && p.starts_with("/cli/k5-handover/");
     for n in NEVER {
         let prefix = match n.matches {

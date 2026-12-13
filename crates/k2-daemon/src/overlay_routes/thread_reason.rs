@@ -27,7 +27,8 @@ pub(crate) const NOT_ACCEPTED: &str = "not_accepted";
 /// not-found it was before (404, `not_found`), so an older app is unchanged.
 pub(crate) const STARTING: &str = "starting";
 
-/// Every key, in the order the app words them.
+/// Every key, in the order the app words them (the tests hold the list to it).
+#[cfg(test)]
 pub(crate) const REASONS: &[&str] = &[NOT_FOUND, NOT_ALLOWED, READ_ONLY, BUSY, SERVER_PROBLEM, FILES, NOT_ACCEPTED, STARTING];
 
 /// The 404 of a workspace whose Primary chat is starting ([`STARTING`]).

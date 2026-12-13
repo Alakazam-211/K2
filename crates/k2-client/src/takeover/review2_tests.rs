@@ -147,7 +147,12 @@ fn r2_the_app_holds_after_an_unfinished_recovery() {
     let stop = run.find("if k5_home_held() {").expect("the hold check");
     assert!(recover < stop);
     assert!(run[stop..stop + 120].contains("K5_BRIDGE_STOP.store(true"), "the hold stops the app");
-    // K.11 (0.47.5): the window's line names this app by PRODUCT_NAME.
+    // K.11 (0.47.5): the window's line names this app by PRODUCT_NAME, says
+    // what it retries and that nothing was deleted, and is built only in the
+    // brand that takes over (a partner's bundle never names K2).
     let ui = include_str!("../../../../src/renderer/lib/k5-k2-import-apply.ts");
-    assert!(ui.contains("export const SWITCH_UNFINISHED_TEXT = `The switch from K2 isn’t finished. ${PRODUCT_NAME} tries again each time it opens.`"), "the window's line");
+    assert!(
+        ui.contains("export const SWITCH_UNFINISHED_TEXT: string = TAKES_OVER\n  ? `The switch from K2 isn’t finished. Each time ${PRODUCT_NAME} opens, it tries again to finish it or put K2 back. Nothing of yours was deleted."),
+        "the window's line"
+    );
 }

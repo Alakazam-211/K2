@@ -24,6 +24,7 @@ pub(crate) mod message_delete;
 pub(crate) mod notice_resend;
 pub(crate) mod reply_to;
 pub(crate) mod thread_reason; // thread-reasons-v1: `error.reason` on a failed read or post
+mod lead_fields; // the lead agent's empty conversation: `lead` and `helloPending` on a first page
 mod card_gates; // who answers or dismisses an action card (the person gates)
 pub(crate) use card_gates::require_action_card_person;
 use card_gates::{action_card_gate, action_card_person_only, refuse_action_card_non_person};
@@ -1090,30 +1091,11 @@ fn handle_get_thread(params: &HashMap<String, String>) -> CliResponse {
     match thread_read_body(&resolved, mode, limit, &seen) {
         Ok(mut body) => {
             if first_page {
-                add_lead_fields(&mut body, &resolved.project_id);
+                lead_fields::add_lead_fields(&mut body, &resolved.project_id);
             }
             CliResponse::ok_json(body.to_string())
         }
         Err(e) => e,
-    }
-}
-
-/// The lead agent's empty conversation (0.47.5): on the first page of the
-/// Thread of the workspace in the Kessel seat, `lead: true` and
-/// `helloPending` (its template lock still holds its first hello). Not
-/// there for any other Thread, nor on later pages or deltas; a client that
-/// doesn't find them shows nothing about it.
-fn add_lead_fields(body: &mut serde_json::Value, project_id: &str) {
-    let kessel = {
-        let db = k2_core::db::shared();
-        let conn = db.lock();
-        k2_core::orchestrator::live_kessel(&conn).ok().flatten()
-    };
-    let Some(kessel) = kessel.filter(|k| k.workspace_id == project_id) else { return };
-    let pending = k2_core::hire::template::lock::has_pending_hello(&kessel.path);
-    if let Some(obj) = body.as_object_mut() {
-        obj.insert("lead".into(), serde_json::Value::Bool(true));
-        obj.insert("helloPending".into(), serde_json::Value::Bool(pending));
     }
 }
 

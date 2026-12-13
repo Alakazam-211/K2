@@ -35,7 +35,7 @@ pub(crate) const REASONS: &[&str] = &[NOT_FOUND, NOT_ALLOWED, READ_ONLY, BUSY, S
 /// intro while it waits.
 pub(crate) fn starting(hint: String, project_id: &str) -> CliResponse {
     let mut error = serde_json::json!({ "code": "not_found", "hint": hint, "reason": STARTING });
-    super::add_lead_fields(&mut error, project_id);
+    super::lead_fields::add_lead_fields(&mut error, project_id);
     CliResponse {
         status: "404 Not Found",
         content_type: "application/json",

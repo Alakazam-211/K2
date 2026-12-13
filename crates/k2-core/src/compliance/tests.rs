@@ -1274,6 +1274,33 @@ fn compliance_db_is_never_opened_through_a_link() {
     assert_eq!(super::store::runs_saw_login_store(&root), Some(super::store::RunsSaw::Unreadable));
 }
 
+/// A home reached through a link opens its store: K5's `~/.k2` after a
+/// switch is a link to `~/.k5`, a home folder may be one, and a Mac's temp
+/// folders are under `/var` (a link to `/private/var`). SQLite's no-follow
+/// refuses a link anywhere in the path, so the folders above the store's are
+/// resolved first. A link at the store's own folder is still refused, and
+/// no database is made through it.
+#[cfg(unix)]
+#[test]
+fn a_store_under_a_linked_home_opens_and_a_linked_store_folder_does_not() {
+    let dir = TempDir::new("compliance-linked-home");
+    let real = dir.0.join("real-home");
+    std::fs::create_dir_all(&real).expect("home");
+    let home = dir.0.join("linked-home");
+    std::os::unix::fs::symlink(&real, &home).expect("home link");
+    let root = home.join("compliance");
+    drop(Store::open(&root).expect("a store under a linked home opens"));
+    assert!(real.join("compliance").join(super::store::DB_FILE).is_file(), "the database is in the real home");
+    assert_eq!(super::store::runs_saw_login_store(&root), Some(super::store::RunsSaw::NotSeen), "and reads back through the home's link");
+    let elsewhere = dir.0.join("elsewhere");
+    let other = dir.0.join("other-home");
+    std::fs::create_dir_all(&elsewhere).expect("elsewhere");
+    std::fs::create_dir_all(&other).expect("other home");
+    std::os::unix::fs::symlink(&elsewhere, other.join("compliance")).expect("store folder link");
+    assert!(Store::open(&other.join("compliance")).is_err(), "a link at the store's own folder is refused");
+    assert!(!elsewhere.join(super::store::DB_FILE).exists(), "no database is made through it");
+}
+
 /// The store's v2 records what each run saw of the login store; a v1 file
 /// is upgraded once, and its old runs read as neither seen nor unseen.
 #[test]

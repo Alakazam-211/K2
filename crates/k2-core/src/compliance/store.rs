@@ -759,6 +759,20 @@ pub enum RunsSaw {
     Unreadable,
 }
 
+/// compliance.db's path for SQLite, with the folders above the store's own
+/// folder resolved. SQLite's no-follow refuses a link anywhere in the path,
+/// so a home reached through one (K5's `~/.k2` after a switch moved it to
+/// `~/.k5`, a home folder that is a link, macOS's `/var`) could never open
+/// its store. The store's folder and compliance.db are left as they are:
+/// a link planted at either is still refused.
+fn db_path_for_sqlite(root: &Path) -> std::io::Result<PathBuf> {
+    let db = root.join(DB_FILE);
+    match (root.parent(), root.file_name()) {
+        (Some(up), Some(name)) if !up.as_os_str().is_empty() => Ok(std::fs::canonicalize(up)?.join(name).join(DB_FILE)),
+        _ => Ok(db),
+    }
+}
+
 /// What a run kept in the store at `root` saw of the login store or its
 /// claim record. `None` only when nothing is at compliance.db's path. Read
 /// only, and never through a link: nothing is created, upgraded or swept.
@@ -769,9 +783,10 @@ pub fn runs_saw_login_store(root: &Path) -> Option<RunsSaw> {
         Ok(m) if m.is_file() => {}
         _ => return Some(RunsSaw::Unreadable),
     }
+    let Ok(at) = db_path_for_sqlite(root) else { return Some(RunsSaw::Unreadable) };
     let read = || -> rusqlite::Result<RunsSaw> {
         let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW;
-        let conn = Connection::open_with_flags(&db, flags)?;
+        let conn = Connection::open_with_flags(&at, flags)?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         if v == 0 {
@@ -799,7 +814,7 @@ impl Store {
         let db = root.join(DB_FILE);
         // Never through a link at compliance.db's path (Steward S6, 0.46.20).
         let at = |stage: &'static str| move |source: rusqlite::Error| StoreError::Open { stage, source };
-        let conn = Connection::open_with_flags(&db, rusqlite::OpenFlags::default() | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW)
+        let conn = Connection::open_with_flags(db_path_for_sqlite(root)?, rusqlite::OpenFlags::default() | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW)
             .map_err(at("open"))?;
         crate::private_fs::make_private_file(&db)?;
         // The busy timeout comes first, so every step below waits for

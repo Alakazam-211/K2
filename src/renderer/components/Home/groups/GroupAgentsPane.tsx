@@ -7,6 +7,15 @@
 //
 // Keyboard: the list is one tab stop; ↑/↓ move between the agents, Space
 // ticks or unticks the one in focus.
+//
+// Members first (0.47.5): within each section the agents already in the
+// group come first, then the rest, each part in the section's own order, so
+// the whole group shows at a glance. The order is taken when the group is
+// opened (or switched to) and when the search text changes, never on a
+// tick: a row just ticked stays under the pointer (and keeps focus) and
+// moves up the next time the group is opened. An agent that first shows
+// later (another server's list landing) is placed by whether it is in the
+// group when it shows.
 
 import { useId, useMemo, useRef, useState } from 'react'
 import { Checkbox } from '@/components/ui/Checkbox'
@@ -19,6 +28,14 @@ import { AddSourceHead, SectionStatus, addableMatches, useAddableAgents, type Ad
 /** "3 in Studio": how many agents the group holds. */
 export function groupAgentCountText(count: number, name: string): string {
   return `${count} in ${name}`
+}
+
+/** `agents` with the members first, each part in its given order. Whether
+ *  an agent counts as a member is what `front` recorded for it; an agent
+ *  `front` has not seen yet is recorded now, from `inGroup`. */
+export function membersFirst(agents: readonly AddableAgent[], front: Map<string, boolean>): AddableAgent[] {
+  for (const a of agents) if (!front.has(a.value)) front.set(a.value, a.inGroup)
+  return [...agents.filter((a) => front.get(a.value)), ...agents.filter((a) => !front.get(a.value))]
 }
 
 function AgentCheckRow({
@@ -77,12 +94,19 @@ function GroupAgentsList({ home }: { home: Home }): React.JSX.Element {
   const listRef = useRef<HTMLDivElement>(null)
   const [focusValue, setFocusValue] = useState<string | null>(null)
 
+  // Who counts as a member for the order: recorded per group and search
+  // text, so a tick never moves a row (see the head of this file).
+  const order = useRef<{ key: string; front: Map<string, boolean> }>({ key: '', front: new Map() })
+  const orderKey = `${home.id}\u0000${query}`
+  if (order.current.key !== orderKey) order.current = { key: orderKey, front: new Map() }
+  const front = order.current.front
+
   const shown = useMemo(() => {
     const q = query.trim()
     return sources
-      .map((s) => ({ ...s, agents: q ? s.agents.filter((a) => addableMatches(a, q)) : s.agents }))
+      .map((s) => ({ ...s, agents: membersFirst(q ? s.agents.filter((a) => addableMatches(a, q)) : s.agents, front) }))
       .filter((s) => s.agents.length > 0 || (!q && s.listing.kind !== 'ok'))
-  }, [sources, query])
+  }, [sources, query, front])
   const all = shown.flatMap((s) => s.agents)
   const stop = all.some((a) => a.value === focusValue) ? focusValue : (all[0]?.value ?? null)
 

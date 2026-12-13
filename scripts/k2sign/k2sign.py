@@ -113,7 +113,7 @@ SELF_TEST_ASSET = "k2-preflight-self-test"
 VERSION_RE = re.compile(r"^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})(?:-rc\.([1-9][0-9]{0,5}))?$")
 FINAL_VERSION_RE = re.compile(r"^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$")
 # What an approval says a release candidate is, on every screen that shows it.
-RC_LABEL = "test release (release candidate): held, never Latest, moves no update feed"
+RC_LABEL = "test release (release candidate): held, never Latest, never on the stable update feed"
 ASSET_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 BASE_RE = re.compile(r"^[0-9a-f]{40}$")
 NONCE_RE = re.compile(r"^[0-9a-f]{32}$")

@@ -202,10 +202,11 @@ fi
 # A test is let off only when both its outputs say it. Keep the last field
 # true.
 NEEDS_A_TOOL=(
-    # Nothing runs these five, here or anywhere else: each needs a home.
+    # Nothing runs these six, here or anywhere else: each needs a home.
     "app_sdk_sew_real_kit.sh|usage: |Sew's released App kit (a .tar.gz) as an argument, and the npm registry; nothing runs it yet"
     "docs_export_headless.sh|k2-export not built beside the daemon|a k2-export built with --features test-hostile beside the daemon; nothing runs it yet"
     "node_admin_linux_container.sh|scratch output dir|a scratch folder as an argument, and podman as root on a throwaway box; nothing runs it yet"
+    "node_admin_linux.sh|refusing: set K2_DISPOSABLE_BOX=1|root in a throwaway Linux container with K2_DISPOSABLE_BOX=1 and test-keys k2-node builds as its argument; node_admin_linux_container.sh runs it there, and nothing runs that yet"
     "sign_app_engine.sh|minisign is required|the real minisign on PATH; nothing runs it yet"
     "sign_k2_node.sh|minisign is required|the real minisign on PATH; nothing runs it yet"
     # These two run elsewhere.

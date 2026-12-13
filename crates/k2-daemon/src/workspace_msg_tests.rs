@@ -2207,6 +2207,44 @@ fn first_prompt_waits_out_the_bypass_menu_and_goes_at_the_prompt() {
     assert_eq!(wait_for_first_prompt(&menu, &profile, None, Duration::from_secs(3)), FirstPrompt::Died);
 }
 
+/// A view attaching at another size resizes the PTY, and the daemon clears
+/// its screen for the child's repaint. A tool that repaints only on its next
+/// input (here a raw `cat`, which never does) left the screen blank, and the
+/// first hello waited out its ceiling. It reads the picture from before the
+/// resize instead: an idle prompt goes, a startup menu still waits.
+#[cfg(unix)]
+#[test]
+fn first_prompt_goes_after_a_resize_the_tool_never_repaints() {
+    let profile = k2_core::workspace::provider_resume::InjectionProfile {
+        ready_via_bracketed_paste: false,
+        post_spawn_settle: Duration::ZERO,
+    };
+    let ready = spawn_raw_cat_live();
+    show_on_cat(&ready, &idle_claude_rows());
+    ready.0.resize(39, 44);
+    assert!(ready.visible_text_rows().iter().all(|r| r.trim().is_empty()), "the resize cleared the screen and cat never repaints");
+    let t0 = std::time::Instant::now();
+    assert_eq!(wait_for_first_prompt(&ready, &profile, None, Duration::from_secs(8)), FirstPrompt::Ready, "the picture from before the resize is an idle prompt");
+    assert!(t0.elapsed() < Duration::from_secs(5), "it went once still, not at the ceiling");
+    // A second resize while still blank keeps the same picture.
+    ready.0.resize(80, 24);
+    assert_eq!(wait_for_first_prompt(&ready, &profile, None, Duration::from_secs(8)), FirstPrompt::Ready);
+    ready.0.kill();
+
+    let menu = spawn_raw_cat_live();
+    show_on_cat(&menu, &bypass_menu_rows());
+    menu.0.resize(39, 44);
+    assert_eq!(wait_for_first_prompt(&menu, &profile, None, Duration::from_secs(3)), FirstPrompt::Wait, "a menu before the resize still blocks");
+    menu.0.kill();
+
+    // Blank before the resize as well: still nothing to go on.
+    let blank = spawn_program_live("sh", &["-c", "stty raw -echo && printf '\\033[2J' && exec cat"]);
+    std::thread::sleep(Duration::from_millis(500));
+    blank.0.resize(39, 44);
+    assert_eq!(wait_for_first_prompt(&blank, &profile, None, Duration::from_secs(2)), FirstPrompt::Wait);
+    blank.0.kill();
+}
+
 // ── 0.46.19 — no new loss for a tool without a trusted ready signal ──
 
 #[test]

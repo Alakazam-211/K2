@@ -776,6 +776,11 @@ pub struct DaemonPtySession {
     /// ordering questions the lock-coupled atomic doesn't have.
     resize_generation: std::sync::atomic::AtomicU64,
 
+    /// The screen as it was just before the last real resize cleared it,
+    /// with that resize's generation ([`Self::screen_before_resize`]). A
+    /// resize of a screen that was already blank keeps the picture before.
+    before_resize: Mutex<Option<(u64, Vec<String>)>>,
+
     /// Authoritative human-friendly label (Phase B / PRD
     /// `session-label-daemon-owned.md`). The daemon owns this
     /// string; every consumer (Tauri tabs, mobile companion, CLI
@@ -1396,6 +1401,7 @@ impl DaemonPtySession {
             }),
             resizes_applied: std::sync::atomic::AtomicU64::new(0),
             resize_generation: std::sync::atomic::AtomicU64::new(0),
+            before_resize: Mutex::new(None),
             label: std::sync::RwLock::new(cfg.label),
             label_source: std::sync::RwLock::new(cfg.label_source),
             label_tx,
@@ -1752,6 +1758,7 @@ impl DaemonPtySession {
             }),
             resizes_applied: std::sync::atomic::AtomicU64::new(0),
             resize_generation: std::sync::atomic::AtomicU64::new(0),
+            before_resize: Mutex::new(None),
             label: std::sync::RwLock::new(parts.label),
             label_source: std::sync::RwLock::new(parts.label_source),
             label_tx,
@@ -2352,8 +2359,22 @@ impl DaemonPtySession {
             // (old gen, pre-clear content) or (new gen, cleared/
             // reshaped content) — never a blank grid it would treat
             // as an ordinary frame. See `resize_generation`.
-            self.resize_generation
-                .fetch_add(1, std::sync::atomic::Ordering::Release);
+            let generation = self
+                .resize_generation
+                .fetch_add(1, std::sync::atomic::Ordering::Release)
+                + 1;
+            // The picture this clear wipes, for a reader that waits on the
+            // screen (the first hello) while the child hasn't repainted
+            // yet: one that repaints only on its next input never does.
+            let shown: Vec<String> = visible_rows_of(&term).into_iter().map(|r| r.text.trim_end().to_string()).collect();
+            {
+                let mut before = self.before_resize.lock();
+                if shown.iter().any(|r| !r.trim().is_empty()) {
+                    *before = Some((generation, shown));
+                } else if let Some((g, _)) = before.as_mut() {
+                    *g = generation;
+                }
+            }
             // Discard-then-reshape inside the same lock so the grid
             // never observes pre-clear stale chrome at new dims.
             term.goto(0, 0);
@@ -2661,6 +2682,15 @@ impl DaemonPtySession {
     /// holds an un-submitted payload after the submit CR was written.
     /// Briefly locks the Term (same FairMutex the WS snapshot path
     /// uses), so it's safe to call from any thread.
+    /// The screen as it was just before the last real resize cleared it,
+    /// while nothing has resized it since. Only for a reader that sees a
+    /// blank screen right after a resize: the child may not have repainted
+    /// yet (one that repaints only on its next input never does).
+    pub fn screen_before_resize(&self) -> Option<Vec<String>> {
+        let now = self.resize_generation();
+        self.before_resize.lock().as_ref().filter(|(g, _)| *g == now).map(|(_, rows)| rows.clone())
+    }
+
     pub fn visible_text_rows(&self) -> Vec<String> {
         let term = self.term.lock();
         // Every row trimmed, wrapped or not: byte-identical to the

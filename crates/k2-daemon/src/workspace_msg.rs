@@ -1893,6 +1893,19 @@ pub(crate) fn first_prompt_step(
     FirstPrompt::Wait
 }
 
+/// What the first-hello wait reads: the screen, or, while it is blank right
+/// after a real resize cleared it (a view attached at another size), the
+/// picture from just before. A tool that repaints only on its next input
+/// would otherwise leave it blank, and the hello waited out its ceiling.
+/// A screen that was blank before the resize too stays blank.
+fn screen_for_first_prompt(live: &session_lookup::LiveSession) -> Vec<String> {
+    let rows = live.visible_text_rows();
+    if !rows.iter().all(|r| r.trim().is_empty()) {
+        return rows;
+    }
+    live.0.screen_before_resize().unwrap_or(rows)
+}
+
 /// Wait until `live` (just started) shows its input prompt, polling
 /// [`first_prompt_step`] with `fallback_after` ([`first_prompt_fallback`]),
 /// or `ceiling` passes ([`FirstPrompt::Wait`]: do not send).
@@ -1910,7 +1923,7 @@ pub(crate) fn wait_for_first_prompt(
     let mut clear_since = start;
     loop {
         let alive = live.is_child_alive();
-        let rows = live.visible_text_rows();
+        let rows = screen_for_first_prompt(live);
         let now = std::time::Instant::now();
         if last.as_ref() != Some(&rows) {
             stable_since = now;

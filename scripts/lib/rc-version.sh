@@ -10,10 +10,14 @@
 #   0.47.4 < 0.47.5-rc.1 < 0.47.5-rc.2 < 0.47.5
 # The rules an rc keeps (release.sh, k2rc_release_preflight below):
 #   - it is ALWAYS held (K2_RELEASE_HOLD=1 whatever is set; =0 is refused),
-#     a GitHub prerelease, never Latest, and moves no feed, dl pointer or
-#     web manifest; release-promote.sh, k5-feed.sh and k2-feed.sh refuse it;
+#     a GitHub prerelease, never Latest, and moves no stable feed, dl
+#     pointer or web manifest; release-promote.sh, k2-feed.sh and k5-feed.sh's
+#     stable verbs (dl, github, complete) refuse it;
+#   - the ONE feed it moves is K5's beta feed, the k5-beta-feed tag
+#     (k5-feed.sh beta, release.sh Step 10.8 once the run is green;
+#     K2_BETA_FEED=0 skips it): installs with "Get beta updates" on get it;
 #   - it carries no successor note (K2_SUCCESSOR_JSON is refused);
-#   - testers point a test install at the rc tag's own latest.json.
+#   - testers can also point a test install at the rc tag's own latest.json.
 # Tests: tests/release/rc-version.sh.
 
 K2RC_RE='^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$'
@@ -66,7 +70,8 @@ k2rc_release_preflight() {
     echo ""
     echo "  ════════════════════════════════════════════════════════════════════"
     echo "  TEST RELEASE (release candidate) $v: held (K2_RELEASE_HOLD=1), a GitHub prerelease,"
-    echo "    never Latest; no feed, dl pointer, web manifest or successor note moves. Testers point"
-    echo "    a test install at this tag's own latest.json. promote refuses it."
+    echo "    never Latest. It moves ONLY the beta feed (k5-beta-feed: installs with Get beta updates on;"
+    echo "    K2_BETA_FEED=0 skips it); no stable feed, dl pointer, web manifest or successor note moves."
+    echo "    promote refuses it."
     echo "  ════════════════════════════════════════════════════════════════════"
 }

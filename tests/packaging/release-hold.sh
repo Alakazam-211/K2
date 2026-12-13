@@ -263,7 +263,7 @@ phas() { grep -qF -- "$2" "$tmp/pout-$1"; }
 called() { grep -qF -- "$2" "$tmp/calls-$1"; }
 pcalled() { grep -qF -- "$2" "$tmp/pcalls-$1"; }
 # The calls that publish (R2 upload, a feed, Latest): none may be in a held run's log.
-publishing() { grep -E '^(publish-web .*--prepared|publish-web [0-9.]+ --skip-if-no-creds|k5-feed (dl|github|complete)|k2-feed publish|gh release edit .*--latest( |$))' "$1" || true; }
+publishing() { grep -E '^(publish-web .*--prepared|publish-web [0-9.]+ --skip-if-no-creds|k5-feed (dl|github|beta|complete)|k2-feed publish|gh release edit .*--latest( |$))' "$1" || true; }
 # The calls promote makes, in order, without the reads (gh api/download, curl, check-complete).
 writes() { grep -Ev '^(gh api|gh release download|curl |k5-feed check-complete)' "$tmp/pcalls-$1" || true; }
 
@@ -293,13 +293,13 @@ check 'has k5 "/releases/download/v$V5/K5_${V5}_aarch64.dmg"' "the summary names
 
 echo "== the same steps without the hold (the control) =="
 rc="$(run_release k5live k5 "$V5")"
-check '[ "$rc" = 0 ] && called k5live "publish-web $V5 --skip-if-no-creds out=default" && called k5live "k5-feed dl $V5" && called k5live "k5-feed github $V5" && called k5live "k5-feed complete $V5 --commit"' \
-    "unheld, Steps 8.6 and 10.8 publish (R2, dl, github, complete)" "rc=$rc $(cat "$tmp/calls-k5live")"
+check '[ "$rc" = 0 ] && called k5live "publish-web $V5 --skip-if-no-creds out=default" && called k5live "k5-feed dl $V5" && called k5live "k5-feed github $V5" && called k5live "k5-feed beta $V5 --repo $REPO" && called k5live "k5-feed complete $V5 --commit"' \
+    "unheld, Steps 8.6 and 10.8 publish (R2, dl, github, the beta feed, complete)" "rc=$rc $(cat "$tmp/calls-k5live")"
 check '[ ! -e "$tmp/audit-k5live/$V5/hold" ] && ! has k5live "HELD"' "unheld: no record, no held summary"
 
 echo "== Step 10.5 failed: no feed moves to an unsigned Linux file (S2) =="
 rc="$(run_release k5uns k5 "$V5" T_HELPER_SIGN_FAILED=1)"
-check '[ "$rc" = 0 ] && ! grep -qE "^k5-feed (dl|github|complete)" "$tmp/calls-k5uns" && has k5uns "dl.k5.dev and k5-feed NOT moved: Step 10.5 did not sign root-helper" && has k5uns "K5_FEEDS_FAILED [dl.k5.dev + k5-feed not moved (Step 10.5 did not sign root-helper), release-complete.json held]"' \
+check '[ "$rc" = 0 ] && ! grep -qE "^k5-feed (dl|github|beta|complete)" "$tmp/calls-k5uns" && has k5uns "dl.k5.dev and k5-feed NOT moved: Step 10.5 did not sign root-helper" && has k5uns "K5_FEEDS_FAILED [dl.k5.dev + k5-feed not moved (Step 10.5 did not sign root-helper), release-complete.json held]"' \
     "brand k5, unheld, the root helper not signed: no dl.k5.dev upload, no k5-feed, no release-complete.json; the run fails (K5_FEEDS_FAILED)" "rc=$rc $(grep -E "^k5-feed" "$tmp/calls-k5uns"; tail -8 "$tmp/out-k5uns")"
 rc="$(run_release k2uns k2 "$V2" T_DAEMON_SIGN_FAILED=1)"
 check '[ "$rc" = 0 ] && ! grep -q "^k2-feed publish" "$tmp/calls-k2uns" && grep -q "^k2-feed latest" "$tmp/calls-k2uns" && has k2uns "k2-feed NOT moved: Step 10.5 did not sign linux-daemons" && has k2uns "K2_FEED_FAILED [1]"' \
@@ -307,6 +307,25 @@ check '[ "$rc" = 0 ] && ! grep -q "^k2-feed publish" "$tmp/calls-k2uns" && grep 
 rc="$(run_release k5unsh k5 "$V5" T_HELPER_SIGN_FAILED=1 K2_RELEASE_HOLD=1)"
 check '[ "$rc" = 0 ] && [ -z "$(publishing "$tmp/calls-k5unsh")" ] && [ "$(hj "$tmp/audit-k5unsh/$V5/hold" not_green)" = root-helper ]' \
     "held: still nothing published, and root-helper is recorded not green (promote refuses it)" "rc=$rc $(publishing "$tmp/calls-k5unsh")"
+
+echo "== a release candidate: held, and the beta feed is the one feed it moves =="
+RC5=0.47.6-rc.1
+rc="$(run_release k5rc k5 "$RC5")"
+check '[ "$rc" = 0 ] && [ "$(grep -E "^k5-feed" "$tmp/calls-k5rc")" = "k5-feed beta $RC5 --repo $REPO" ] && [ "$(publishing "$tmp/calls-k5rc")" = "k5-feed beta $RC5 --repo $REPO" ]' \
+    "an rc (held whatever is set) moves the beta feed and nothing else: no dl, github, complete, R2 or Latest" "rc=$rc $(grep -E "^k[25]-feed|^publish-web|^gh release" "$tmp/calls-k5rc"; tail -8 "$tmp/out-k5rc")"
+check 'has k5rc "a release candidate moves only the beta feed" && has k5rc "K5_FEEDS_FAILED []"' "  (the held line says so; nothing failed)" "$(tail -12 "$tmp/out-k5rc")"
+rc="$(run_release k5rcoff k5 "$RC5" K2_BETA_FEED=0)"
+check '[ "$rc" = 0 ] && ! grep -q "^k5-feed" "$tmp/calls-k5rcoff" && has k5rcoff "k5-beta-feed is not moved to $RC5 (K2_BETA_FEED=0"' \
+    "K2_BETA_FEED=0: an rc moves no feed at all, and says the beta feed is held" "rc=$rc $(grep "^k5-feed" "$tmp/calls-k5rcoff"; tail -8 "$tmp/out-k5rcoff")"
+rc="$(run_release k5rcuns k5 "$RC5" T_HELPER_SIGN_FAILED=1)"
+check '[ "$rc" = 0 ] && ! grep -q "^k5-feed" "$tmp/calls-k5rcuns" && has k5rcuns "K5_FEEDS_FAILED [k5-beta-feed not moved (Step 10.5 did not sign root-helper)]"' \
+    "an rc with an unsigned Linux file: the beta feed does not move, K5_FEEDS_FAILED says so" "rc=$rc $(grep "^k5-feed" "$tmp/calls-k5rcuns"; tail -8 "$tmp/out-k5rcuns")"
+rc="$(run_release k5rcng k5 "$RC5" T_ARCH_PENDING=1)"
+check '[ "$rc" = 0 ] && ! grep -q "^k5-feed" "$tmp/calls-k5rcng" && has k5rcng "the beta feed (k5-beta-feed) NOT moved: the run is not green (arch-pending)"' \
+    "an rc that is not green: the beta feed does not move" "rc=$rc $(grep "^k5-feed" "$tmp/calls-k5rcng"; tail -8 "$tmp/out-k5rcng")"
+rc="$(run_release k5liveoff k5 "$V5" K2_BETA_FEED=0)"
+check '[ "$rc" = 0 ] && called k5liveoff "k5-feed github $V5" && ! called k5liveoff "k5-feed beta" && has k5liveoff "k5-beta-feed) NOT moved: K2_BETA_FEED=0"' \
+    "unheld release with K2_BETA_FEED=0: k5-feed moves, the beta feed does not" "rc=$rc $(grep "^k5-feed" "$tmp/calls-k5liveoff")"
 
 echo "== promote the held K5 release =="
 rc="$(promote k5 "$V5" p1 --dry-run)"
@@ -318,9 +337,10 @@ expect="publish-web $V5 --prepared --skip-if-no-creds out=$H/web
 k2-feed latest --repo $REPO
 k5-feed dl $V5 --repo $REPO
 k5-feed github $V5 --repo $REPO
+k5-feed beta $V5 --repo $REPO
 k5-feed complete $V5 --commit $(git -C "$P" rev-parse "v$V5^{commit}") --repo $REPO"
 check '[ "$rc" = 0 ] && [ "$(writes p2)" = "$expect" ]' \
-    "promote makes exactly the held calls, in order: R2 (the kept copy), the releases/latest check, dl, github, release-complete.json" \
+    "promote makes exactly the held calls, in order: R2 (the kept copy), the releases/latest check, dl, github, beta, release-complete.json" \
     "rc=$rc; got: $(writes p2); $(tail -15 "$tmp/pout-p2")"
 check '! pcalled p2 "gh release edit" && phas p2 "is never Latest here"' "a K5 release is not made Latest (releases/latest stays the last K2)"
 check '[ -f "$H/promoted.json" ] && phas p2 "is live"' "promoted.json is written"

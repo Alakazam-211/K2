@@ -129,11 +129,15 @@
 # Release candidates (x.y.z-rc.N, 0.47.5; scripts/lib/rc-version.sh): a
 #   rehearsal of a full signed release under its own tag before x.y.z is
 #   spent. Always held (as K2_RELEASE_HOLD=1; =0 is refused), created a
-#   GitHub prerelease, never Latest; no feed, dl pointer, web manifest
+#   GitHub prerelease, never Latest; no stable feed, dl pointer, web manifest
 #   (K2_WEB_MANIFEST_K5 refused) or successor note (K2_SUCCESSOR_JSON
-#   refused); release-promote.sh refuses it. The signer orders it SemVer's
-#   way (x.y.z-rc.N below x.y.z) and its approval says "test release".
-#   Testers point a test install at the rc tag's own latest.json.
+#   refused); release-promote.sh refuses it. The one feed it moves is K5's
+#   beta feed (Step 10.8, brand k5: the k5-beta-feed tag, read by installs
+#   with "Get beta updates" on), once the run is green and every Linux file
+#   is signed; K2_BETA_FEED=0 skips that (by hand later: bash
+#   scripts/k5-feed.sh beta <version>). The signer orders it SemVer's way
+#   (x.y.z-rc.N below x.y.z) and its approval says "test release". Testers
+#   can also point a test install at the rc tag's own latest.json.
 #
 # The successor block (optional, default absent): K2_SUCCESSOR_JSON=<file>
 #   adds a signed `successor` block to latest.json and daemon-latest.json
@@ -467,6 +471,9 @@ K5_DMG_ASSET=""
 K5_FEEDS_FAILED=""
 K5_FEEDS_HELD=""
 K5_FEEDS_DEFERRED=""
+# The beta feed (k5-beta-feed, Step 10.8): why it didn't move this run, for
+# the summary (empty: it moved, or this run doesn't move it).
+K5_BETA_NOT_MOVED=""
 if [ "$RELEASE_BRAND_ID" = k5 ]; then
     K5_DMG_ASSET="$(node "$PROJECT_DIR/scripts/brand-values.mjs" shell | sed -n "s/^BRAND_PRODUCT='\\(.*\\)'\$/\\1/p")_${VERSION}_aarch64.dmg"
     [ "$K5_DMG_ASSET" = "K5_${VERSION}_aarch64.dmg" ] || { echo "FATAL: brand k5's disk image would be $K5_DMG_ASSET" >&2; exit 1; }
@@ -4006,6 +4013,34 @@ k2_release_not_green() {
         ${K2_LATEST_FAILED:+releases-latest}
 }
 
+# k5_beta_feed_rc: Step 10.8 for a release candidate (always held): the
+# beta feed (k5-beta-feed) is the one feed it moves, and only from a run that
+# is green with every Linux file signed (a dry run says what it would do).
+k5_beta_feed_rc() {
+    local not_green unsigned
+    if [ "${K2_BETA_FEED:-1}" = 0 ]; then
+        k2rh_held "the beta feed: k5-beta-feed is not moved to ${VERSION} (K2_BETA_FEED=0; by hand: bash scripts/k5-feed.sh beta ${VERSION})"
+        return 0
+    fi
+    if k2dry_on; then
+        k2dry_would "bash scripts/k5-feed.sh beta ${VERSION} --repo ${RELEASE_REPO} (the k5-beta-feed tag: the rc's own manifests, for installs with Get beta updates on; nothing else moves)"
+        return 0
+    fi
+    unsigned="$(k2_step105_unsigned)"
+    not_green="$(k2_release_not_green)"
+    if [ -n "$unsigned" ]; then
+        K5_FEEDS_FAILED="${K5_FEEDS_FAILED:+$K5_FEEDS_FAILED, }k5-beta-feed not moved (Step 10.5 did not sign ${unsigned% })"
+        echo "  ✗ the beta feed (k5-beta-feed) NOT moved: Step 10.5 did not sign ${unsigned}(above). Sign them, then: bash scripts/k5-feed.sh beta ${VERSION}" >&2
+    elif [ -n "${not_green// /}" ]; then
+        K5_BETA_NOT_MOVED="not green: ${not_green% }"
+        echo "  the beta feed (k5-beta-feed) NOT moved: the run is not green (${not_green% }); when fixed: bash scripts/k5-feed.sh beta ${VERSION}"
+    else
+        echo "Step 10.8: the beta feed: ${VERSION} onto k5-beta-feed (nothing else moves for a release candidate)..."
+        bash "$PROJECT_DIR/scripts/k5-feed.sh" beta "${VERSION}" --repo "$RELEASE_REPO" \
+            || K5_FEEDS_FAILED="${K5_FEEDS_FAILED:+$K5_FEEDS_FAILED, }k5-beta-feed"
+    fi
+}
+
 # ── Step 10.8: K5's own feeds (brand k5 only) ──
 # dl.k5.dev (every file write-once, then the pointers, every file read back
 # over its public URL), the GitHub fallback tag k5-feed (never Latest), and
@@ -4014,8 +4049,14 @@ k2_release_not_green() {
 # and shown, k2-successor.sh live): until then k5-feed.sh exits 4 and the
 # pointers and the fallback are held, not failed (release-complete.json is
 # still written when all else is green). K5_DL_TOKEN_FILE: the k5 feed's upload token
-# (vault). Re-run by hand:
+# (vault). After k5-feed moves, the beta feed (k5-beta-feed: the release's own
+# manifests, for installs with "Get beta updates" on) moves too, so beta
+# users move onto the release. A release candidate (always held) moves the
+# beta feed ONLY, when the run is green and Step 10.5 signed every file;
+# a held release moves nothing here (promote does it). K2_BETA_FEED=0 skips
+# the beta feed. Re-run by hand:
 #   bash scripts/k5-feed.sh dl ${VERSION}; bash scripts/k5-feed.sh github ${VERSION}
+#   bash scripts/k5-feed.sh beta ${VERSION}
 #   bash scripts/k5-feed.sh complete ${VERSION} --commit <the ${TAG} commit>
 if [ "$RELEASE_BRAND_ID" = k5 ]; then
     k2dry_step 10.8 "K5 feeds: dl.k5.dev, the GitHub fallback, release-complete.json"
@@ -4023,12 +4064,22 @@ if [ "$RELEASE_BRAND_ID" = k5 ]; then
     echo ""
     if k2rh_on; then
         echo "Step 10.8: K5's feeds HELD (K2_RELEASE_HOLD=1)..."
-        k2rh_held "K5's feeds: no file or pointer on dl.k5.dev, the k5-feed tag and release-complete.json are not touched"
+        if k2rc_is_rc "$VERSION"; then
+            k2rh_held "K5's feeds: no file or pointer on dl.k5.dev, the k5-feed tag and release-complete.json are not touched (a release candidate moves only the beta feed)"
+            k5_beta_feed_rc
+        else
+            k2rh_held "K5's feeds: no file or pointer on dl.k5.dev, the k5-feed tag, the beta feed (k5-beta-feed) and release-complete.json are not touched"
+        fi
     elif k2dry_on; then
         echo "Step 10.8: [dry] K5's feeds; nothing is uploaded..."
         [ -z "$K2RX_DEFERRED" ] || echo "  ⚠ [dry] ${VERSION} has deferred legs (${K2RX_DEFERRED}): dl uploads the versioned files only and exits 5 (no pointer moves); github and release-complete.json are skipped."
         k2dry_would "bash scripts/k5-feed.sh dl ${VERSION} --repo ${RELEASE_REPO} (every file write-once on dl.k5.dev, then the pointers only once K2's successor note is live and shown, else held; every file read back over its public URL)"
         k2dry_would "bash scripts/k5-feed.sh github ${VERSION} --repo ${RELEASE_REPO} (the k5-feed fallback tag: a prerelease, never Latest)"
+        if [ "${K2_BETA_FEED:-1}" = 0 ]; then
+            echo "  [dry] the beta feed (k5-beta-feed) is skipped: K2_BETA_FEED=0"
+        else
+            k2dry_would "bash scripts/k5-feed.sh beta ${VERSION} --repo ${RELEASE_REPO} (the k5-beta-feed tag, after k5-feed: beta users move onto ${VERSION})"
+        fi
         k2dry_would "bash scripts/k5-feed.sh complete ${VERSION} --commit <the ${TAG} commit> --repo ${RELEASE_REPO} (release-complete.json, last, when all is green)"
     else
         echo "Step 10.8: K5's feeds: dl.k5.dev, the GitHub fallback, release-complete.json..."
@@ -4062,7 +4113,17 @@ if [ "$RELEASE_BRAND_ID" = k5 ]; then
             K5_FEEDS_HELD=1
         else
             [ "$_k5_rc" -eq 0 ] || K5_FEEDS_FAILED="dl.k5.dev"
-            bash "$PROJECT_DIR/scripts/k5-feed.sh" github "${VERSION}" --repo "$RELEASE_REPO" || K5_FEEDS_FAILED="${K5_FEEDS_FAILED:+$K5_FEEDS_FAILED, }k5-feed"
+            if bash "$PROJECT_DIR/scripts/k5-feed.sh" github "${VERSION}" --repo "$RELEASE_REPO"; then
+                # Beta users move onto the release with everyone else.
+                if [ "${K2_BETA_FEED:-1}" = 0 ]; then
+                    K5_BETA_NOT_MOVED="K2_BETA_FEED=0"
+                    echo "  the beta feed (k5-beta-feed) NOT moved: K2_BETA_FEED=0"
+                else
+                    bash "$PROJECT_DIR/scripts/k5-feed.sh" beta "${VERSION}" --repo "$RELEASE_REPO" || K5_FEEDS_FAILED="${K5_FEEDS_FAILED:+$K5_FEEDS_FAILED, }k5-beta-feed"
+                fi
+            else
+                K5_FEEDS_FAILED="${K5_FEEDS_FAILED:+$K5_FEEDS_FAILED, }k5-feed"
+            fi
         fi
     fi
     if ! k2dry_on && ! k2rh_on; then
@@ -4115,7 +4176,8 @@ fi
 [ -n "$K2_NODE_SIGN_FAILED" ] && echo "  ⚠  K2-NODE NOT SIGNED — $(k2_root_key_rerun sign-k2-node.sh)"
 [ -n "$APP_ENGINE_SIGN_FAILED" ] && echo "  ⚠  K2-APP-ENGINE NOT SIGNED — $(k2_root_key_rerun sign-app-engine.sh)"
 [ -n "$K2_FEED_FAILED" ] && echo "  ⚠  K2 UPDATE FEED NOT UPDATED (k2-feed): 0.46.20+ installs don't see ${VERSION} — bash scripts/k2-feed.sh publish ${VERSION} --installer scripts/install-daemon.sh --provision scripts/provision-k2-server.sh"
-[ -n "$K5_FEEDS_FAILED" ] && echo "  ⚠  K5 FEEDS NOT COMPLETE ($K5_FEEDS_FAILED) — see Step 10.8; bash scripts/k5-feed.sh dl|github|complete ${VERSION}"
+[ -n "$K5_FEEDS_FAILED" ] && echo "  ⚠  K5 FEEDS NOT COMPLETE ($K5_FEEDS_FAILED) — see Step 10.8; bash scripts/k5-feed.sh dl|github|beta|complete ${VERSION}"
+[ -n "$K5_BETA_NOT_MOVED" ] && echo "  ⏸  THE BETA FEED (k5-beta-feed) DID NOT MOVE TO ${VERSION} ($K5_BETA_NOT_MOVED) — when ready: bash scripts/k5-feed.sh beta ${VERSION}"
 [ -n "$K5_FEEDS_HELD" ] && echo "  ⏸  K5 FEEDS HELD FOR K2'S SUCCESSOR NOTE: ${VERSION}'s files are on dl.k5.dev, its pointers and k5-feed did not move (K5's download never goes live before the note). Publish the note (runbook 4.1/4.2), let its notBefore pass, then: bash scripts/k5-feed.sh dl ${VERSION} && bash scripts/k5-feed.sh github ${VERSION}"
 [ -n "$K2_LATEST_FAILED" ] && echo "  ⚠  RELEASES/LATEST IS NOT THE LAST K2 RELEASE — installs before 0.46.20 read it; see Step 10.65, then: bash scripts/k2-feed.sh latest"
 [ -n "$LINUX_SUMS_FAILED" ] && echo "  ⚠  LINUX SHA256SUMS INCOMPLETE — bash scripts/linux-sums.sh check ${VERSION} --wait-min 60"

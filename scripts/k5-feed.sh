@@ -27,12 +27,26 @@
 #             trigger, T1: version, tag, commit, the sha256 of each
 #             SHA256SUMS file), uploads it to the release as its last file
 #             and reads it back; check-complete is the Conductor's check.
+#   beta      puts v<version>'s own latest.json and daemon-latest.json
+#             (byte for byte the GitHub release's, its GitHub download URLs:
+#             an rc's files are only there) on the fixed k5-beta-feed tag of
+#             the release repo (a prerelease, never Latest), and reads them
+#             back. K5 installs with "Get beta updates" on read it (the app
+#             and the daemon). It takes a release candidate x.y.z-rc.N (the
+#             ONLY feed an rc ever moves) and a final release (so beta users
+#             move onto it). Never backwards (SemVer order, rc below its
+#             release): a tag already on a newer or the same version is left
+#             as it is, unless --rollback (and the tag is strictly newer). No
+#             successor-note gate (only K5 installs read it); deferred legs
+#             hold it like github (exit 5). Never touches dl.k5.dev, k5-feed,
+#             k2-feed or Latest.
 #
 #   bash scripts/k5-feed.sh files <version> [--repo R] [--dir D]
 #   bash scripts/k5-feed.sh dl <version> [--repo R] [--dir D] [--pointer-sigs DIR] [--dry-run]
 #   bash scripts/k5-feed.sh github <version> [--repo R] [--rollback] [--dry-run]
 #   bash scripts/k5-feed.sh complete <version> --commit <sha> [--repo R] [--dir D] [--dry-run]
 #   bash scripts/k5-feed.sh check-complete <version> [--repo R]
+#   bash scripts/k5-feed.sh beta <version> [--repo R] [--rollback] [--dry-run]
 #   bash scripts/k5-feed.sh local <dir> <version>
 #
 # files     Downloads v<version>'s files into D (default a temp folder) and
@@ -89,13 +103,16 @@ source "$HERE/lib/release-repo.sh"
 
 FIRST_K5="0.47.0"
 FEED_TAG="k5-feed"
+# The beta feed (`beta`): K5 installs with "Get beta updates" on read its
+# two pointers (k2_client::update_channel names the same tag).
+BETA_TAG="k5-beta-feed"
 POINTERS="latest.json daemon-latest.json"
 MARKER="release-complete.json"
 # The root helper's installer: brand k5's own copy (check_local).
 ROOT_HELPER_INSTALLER="install-root-helper.sh"
 
 die() { echo "k5-feed: $*" >&2; exit 1; }
-usage() { sed -n '25,30p' "$0" | sed 's/^# //' >&2; exit 2; }
+usage() { grep '^#   bash scripts/k5-feed.sh ' "$0" | sed 's/^#   //' >&2; exit 2; }
 py() { python3 -I "$@"; }
 
 ver_ge() {
@@ -156,6 +173,22 @@ fetch() {
 
 sha() { shasum -a 256 "$1" | awk '{print $1}'; }
 
+# rc_cmp <a> <b>: gt, eq or lt in SemVer order for x.y.z and x.y.z-rc.N
+# (0.47.5 < 0.47.6-rc.1 < 0.47.6-rc.2 < 0.47.6; rc.10 above rc.9), or bad
+# when either isn't one of those two forms.
+rc_cmp() {
+    py - "$1" "$2" <<'PY'
+import re, sys
+def order(v):
+    m = re.fullmatch(r"v?([0-9]+)\.([0-9]+)\.([0-9]+)(?:-rc\.([1-9][0-9]*))?", v.strip())
+    if not m:
+        return None
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4)) if m.group(4) else float("inf"))
+a, b = order(sys.argv[1]), order(sys.argv[2])
+print("bad" if a is None or b is None else ("gt" if a > b else "eq" if a == b else "lt"))
+PY
+}
+
 # note_live <version>: K2's successor note is live and shows (see "Release
 # order"); prints why not and returns 1 otherwise. K5_FEED_SUCCESSOR_SCRIPT
 # names a stand-in (tests only).
@@ -208,7 +241,7 @@ PY
 check_local() {
     local dir="$1" v="$2" mdir="$3" f got
     if printf '%s\n' "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*$'; then
-        die "$v is a release candidate (a test release): K5's feeds never carry one (testers read its tag's own latest.json)"
+        die "$v is a release candidate (a test release): dl.k5.dev, k5-feed and release-complete.json never carry one; it moves only the beta feed ($BETA_TAG): bash scripts/k5-feed.sh beta $v"
     fi
     printf '%s\n' "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || die "not a version: '$v' (x.y.z)"
     ver_ge "$v" "$FIRST_K5" || die "$v is a K2 version: K5's feeds carry $FIRST_K5 and above only"
@@ -300,7 +333,7 @@ put() {
 cmd="${1:-}"
 [ $# -gt 0 ] && shift
 case "$cmd" in
-    files|dl|github|complete|check-complete|local) ;;
+    files|dl|github|complete|check-complete|local|beta) ;;
     *) usage ;;
 esac
 REPO="${K2_RELEASE_REPO:-$K2_RELEASE_REPO_DEFAULT}"
@@ -325,15 +358,20 @@ while [ $# -gt 0 ]; do
         --pointer-sigs) [ "$cmd" = dl ] && [ $# -ge 2 ] || usage; SIGS="$2"; shift 2 ;;
         --commit) [ "$cmd" = complete ] && [ $# -ge 2 ] || usage; COMMIT="$2"; shift 2 ;;
         --dry-run) DRY=1; shift ;;
-        --rollback) [ "$cmd" = github ] || usage; ROLLBACK=1; shift ;;
+        --rollback) [ "$cmd" = github ] || [ "$cmd" = beta ] || usage; ROLLBACK=1; shift ;;
         *) usage ;;
     esac
 done
 k2_is_release_repo "$REPO" || die "$REPO is not the release repo ($K2_RELEASE_REPO_NAMES)"
 # A release candidate (x.y.z-rc.N, scripts/lib/rc-version.sh) never reaches
-# K5's feeds, whatever the command: nothing is uploaded, moved or written.
-if printf '%s\n' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*$'; then
-    die "$VERSION is a release candidate (a test release): K5's feeds never carry one (testers read its tag's own latest.json)"
+# K5's stable feeds, whatever the command: nothing is uploaded, moved or
+# written. The beta feed (`beta`) is the one feed an rc moves.
+if [ "$cmd" != beta ] && printf '%s\n' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*$'; then
+    die "$VERSION is a release candidate (a test release): dl.k5.dev, k5-feed and release-complete.json never carry one; it moves only the beta feed ($BETA_TAG): bash scripts/k5-feed.sh beta $VERSION"
+fi
+if [ "$cmd" = beta ]; then
+    printf '%s\n' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$' \
+        || die "not a version: '$VERSION' (x.y.z or x.y.z-rc.N)"
 fi
 [ -n "$DIR" ] || DIR="$WORK/release"
 # Deferred legs (the committed scripts/release-exceptions.tsv, Kessel
@@ -353,12 +391,13 @@ deferred_hold() { # <what was not done>
 # Only the committed file decides (tracked, no assume-unchanged or
 # skip-worktree bit, equal to HEAD): before anything uploads or moves.
 case "$cmd" in
-    dl|github|complete)
+    dl|github|complete|beta)
         py "$ROOT/scripts/release-exceptions.py" committed >/dev/null \
             || die "scripts/release-exceptions.tsv is not as committed (above): nothing was uploaded or moved" ;;
 esac
 case "$cmd" in
     github) [ -z "$DEFERRED" ] || deferred_hold "$FEED_TAG was not changed" ;;
+    beta) [ -z "$DEFERRED" ] || deferred_hold "$BETA_TAG was not changed" ;;
     complete) [ -z "$DEFERRED" ] || deferred_hold "$MARKER was not written (the partner train starts on a release with every leg)" ;;
 esac
 
@@ -522,6 +561,62 @@ PY
 )
     [ "$bad" -eq 0 ] || die "the read-back over https://$DL_HOST failed (above)"
     echo "k5-feed: $DL_HOST serves v$VERSION: $n files and $POINTERS, every one read back over its public URL"
+    exit 0 ;;
+
+beta)
+    # A K5 version (x.y.z or x.y.z-rc.N, checked above); the release's own
+    # manifests, byte for byte (no feed_copies: an rc's files are only on GitHub).
+    ver_ge "$VERSION" "$FIRST_K5" || die "$VERSION is a K2 version: the $BETA_TAG tag carries K5 releases only"
+    mkdir -p "$WORK/rel" "$WORK/cur" "$WORK/back"
+    gh release download "v$VERSION" -R "$REPO" -p latest.json -p daemon-latest.json -D "$WORK/rel" --clobber \
+        || die "couldn't read v$VERSION's manifests from $REPO"
+    for f in $POINTERS; do
+        got="$(py -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version",""))' "$WORK/rel/$f")" || die "$f is not JSON"
+        [ "$got" = "$VERSION" ] || die "v$VERSION's $f names '$got'"
+    done
+    made=1
+    if gh release view "$BETA_TAG" -R "$REPO" >/dev/null 2>&1; then
+        made=0
+        if gh release download "$BETA_TAG" -R "$REPO" -p latest.json -p daemon-latest.json -D "$WORK/cur" --clobber 2>/dev/null; then
+            now="$(py -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version",""))' "$WORK/cur/latest.json" 2>/dev/null || true)"
+            case "$(rc_cmp "${now:-none}" "$VERSION")" in
+                gt)
+                    if [ "$ROLLBACK" -eq 0 ]; then
+                        echo "k5-feed: $BETA_TAG already names v$now, newer than v$VERSION; nothing changed (pulling v$now? --rollback)"
+                        exit 0
+                    fi
+                    echo "k5-feed: rolling $BETA_TAG back from v$now to v$VERSION" ;;
+                eq)
+                    if cmp -s "$WORK/cur/latest.json" "$WORK/rel/latest.json" && [ -f "$WORK/cur/daemon-latest.json" ] \
+                        && cmp -s "$WORK/cur/daemon-latest.json" "$WORK/rel/daemon-latest.json"; then
+                        echo "k5-feed: $BETA_TAG already carries v$VERSION ($POINTERS, the same bytes); nothing changed"
+                        exit 0
+                    fi
+                    echo "k5-feed: $BETA_TAG names v$VERSION but not its exact files; putting them up again" ;;
+                lt) ;;
+                *)
+                    [ "$ROLLBACK" -eq 1 ] || die "$BETA_TAG's latest.json names '${now}', not a version this script can order; nothing changed (to replace it anyway: beta $VERSION --rollback)"
+                    echo "k5-feed: replacing $BETA_TAG's unreadable latest.json ('${now}') with v$VERSION's (--rollback)" ;;
+            esac
+        fi
+    fi
+    if [ "$DRY" -eq 1 ]; then
+        echo "k5-feed: [dry] would put v$VERSION's own $POINTERS on $BETA_TAG$([ "$made" -eq 1 ] && echo ' (made first: a prerelease, never Latest)')"
+        exit 0
+    fi
+    if [ "$made" -eq 1 ]; then
+        gh release create "$BETA_TAG" -R "$REPO" --prerelease --latest=false --title "K5 beta update feed" \
+            --notes "K5's beta (test release) update feed: the newest release candidate's or release's latest.json and daemon-latest.json. K5 installs with Get beta updates on read these. Not a release to download." \
+            || die "couldn't create the $BETA_TAG release on $REPO"
+    fi
+    gh release upload "$BETA_TAG" -R "$REPO" --clobber "$WORK/rel/latest.json" "$WORK/rel/daemon-latest.json" \
+        || die "couldn't upload to $BETA_TAG"
+    gh release download "$BETA_TAG" -R "$REPO" -p latest.json -p daemon-latest.json -D "$WORK/back" --clobber \
+        || die "couldn't read $BETA_TAG back"
+    for f in $POINTERS; do
+        cmp -s "$WORK/rel/$f" "$WORK/back/$f" || die "$BETA_TAG/$f is not what was uploaded"
+    done
+    echo "k5-feed: $BETA_TAG now carries v$VERSION ($POINTERS), read back; K5 installs with beta updates on read it"
     exit 0 ;;
 
 complete)

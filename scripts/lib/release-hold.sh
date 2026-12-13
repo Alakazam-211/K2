@@ -17,8 +17,11 @@
 #   - Step 9     GitHub's Latest flag (and Step 9.5's notes edit keeps it off);
 #   - Step 10.65 the k2-feed tag (brand k2's update feed);
 #   - Step 10.8  K5's feeds (brand k5): the files and the two pointers on
-#                dl.k5.dev, the k5-feed fallback tag, release-complete.json
-#                (the partner train's trigger).
+#                dl.k5.dev, the k5-feed fallback tag, the beta feed
+#                (k5-beta-feed), release-complete.json (the partner train's
+#                trigger). A release candidate (always held, rc-version.sh)
+#                moves the beta feed and nothing else, from the held run
+#                itself (promote refuses an rc); K2_BETA_FEED=0 skips it.
 # The checks that only read (Step 10's manifests and signatures, at the tag
 # rather than releases/latest; 10.65's releases/latest check) still run.
 # At the end the hold folder gets the record (hold.json: the version, tag,
@@ -113,6 +116,8 @@ k2rh_init() {
     # A release candidate is a GitHub prerelease too (gh release create and
     # edit both take the flag): marked as a test on its page, and never what
     # releases/latest can name.
+    # Its one feed, the beta feed (k5-beta-feed), moves at Step 10.8 of this
+    # held run (release.sh k5_beta_feed_rc), not at promote.
     if k2rc_is_rc "${VERSION:-}"; then GH_LATEST_FLAG+=(--prerelease); fi
     if ! k2dry_on; then
         mkdir -p "$K2RH_DIR"

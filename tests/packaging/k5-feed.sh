@@ -483,6 +483,84 @@ run "${K5[@]}" -- github 0.47.4 --repo "$REPO"
 [ "$RC" -eq 1 ] && printf '%s' "$OUT" | grep -qF "marked assume-unchanged" && ok "an assume-unchanged exception file: github refused" || { bad "assume-unchanged: exit $RC"; show "$OUT"; }
 git -C "$R" update-index --no-assume-unchanged scripts/release-exceptions.tsv
 
+echo "== beta: the k5-beta-feed tag (release candidates and releases) =="
+B=k5-beta-feed
+bver() { python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$FAKE/$B/latest.json"; }
+rm -rf "$FAKE/$B" "$FAKE/$B.flags"
+k5feed_before="$(cat "$FAKE/k5-feed/latest.json")"
+release 0.47.6-rc.1
+run -- beta 0.47.6-rc.1 --repo "$REPO"
+[ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q "releases on GitHub" && [ ! -s "$LOG" ] \
+    && ok "brand k2: beta: exit 0, no call" || { bad "brand k2: beta (exit $RC)"; show "$OUT"; }
+run "${K5[@]}" -- beta 0.47.6-rc.1 --repo "$REPO" --dry-run
+[ "$RC" -eq 0 ] && [ ! -d "$FAKE/$B" ] && ! grep -q 'release create\|release upload' "$LOG" && printf '%s' "$OUT" | grep -q "\[dry\] would put v0.47.6-rc.1's own" \
+    && ok "beta --dry-run of an rc: accepted, nothing made or uploaded" || { bad "beta --dry-run (exit $RC)"; show "$OUT"; }
+run "${K5[@]}" -- beta 0.47.6-rc.1 --repo "$REPO"
+[ "$RC" -eq 0 ] && ok "beta 0.47.6-rc.1: exit 0" || { bad "beta rc.1: exit $RC"; show "$OUT"; }
+[ "$(cat "$FAKE/$B.flags" 2>/dev/null)" = " --prerelease --latest=false" ] && ok "$B is made a prerelease, never Latest" || { bad "$B flags"; show "$(cat "$LOG")"; }
+cmp -s "$FAKE/v0.47.6-rc.1/latest.json" "$FAKE/$B/latest.json" && cmp -s "$FAKE/v0.47.6-rc.1/daemon-latest.json" "$FAKE/$B/daemon-latest.json" \
+    && ok "$B carries the rc's own manifests, byte for byte" || bad "$B's manifests are not the rc's own"
+grep -qF "$GH/v0.47.6-rc.1/K5.app.tar.gz" "$FAKE/$B/latest.json" && ! grep -q 'dl.k5.dev' "$FAKE/$B/latest.json" "$FAKE/$B/daemon-latest.json" \
+    && ok "  (GitHub download URLs: an rc's files are only on GitHub)" || bad "$B's URLs were rewritten"
+[ "$(puts)" = 0 ] && ! grep -q '^curl ' "$LOG" && ok "an rc uploads nothing to dl.k5.dev (no curl at all)" || { bad "curl during beta"; show "$(cat "$LOG")"; }
+[ "$(cat "$FAKE/k5-feed/latest.json")" = "$k5feed_before" ] && ! grep -q 'release [a-z]* k5-feed \|k2-feed\|releases/latest' "$LOG" \
+    && ok "an rc moves nothing else: k5-feed, k2-feed and releases/latest untouched" || { bad "beta touched another feed"; show "$(cat "$LOG")"; }
+! grep -q '^successor ' "$LOG" && ok "no successor-note gate (only K5 installs read $B)" || { bad "beta asked for the note"; show "$(cat "$LOG")"; }
+[ ! -e "$FAKE/v0.47.6-rc.1/release-complete.json" ] && ok "no release-complete.json for an rc" || bad "release-complete.json written for an rc"
+run "${K5[@]}" -- beta 0.47.6-rc.1 --repo "$REPO"
+[ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q "already carries v0.47.6-rc.1" && ! grep -q 'release upload' "$LOG" \
+    && ok "the same rc again: nothing changed" || { bad "same rc again (exit $RC)"; show "$OUT"; }
+echo '{"version":"0.47.6-rc.1","stale":true}' >"$FAKE/$B/daemon-latest.json"
+run "${K5[@]}" -- beta 0.47.6-rc.1 --repo "$REPO"
+[ "$RC" -eq 0 ] && cmp -s "$FAKE/v0.47.6-rc.1/daemon-latest.json" "$FAKE/$B/daemon-latest.json" \
+    && ok "the same version with a half-put file: put up again (repair)" || { bad "repair (exit $RC)"; show "$OUT"; }
+release 0.47.6-rc.9; release 0.47.6-rc.10
+run "${K5[@]}" -- beta 0.47.6-rc.9 --repo "$REPO"
+run "${K5[@]}" -- beta 0.47.6-rc.10 --repo "$REPO"
+[ "$RC" -eq 0 ] && [ "$(bver)" = 0.47.6-rc.10 ] && ok "rc.10 goes up over rc.9 (rc numbers order numerically)" || { bad "rc.10 over rc.9 (exit $RC)"; show "$OUT"; }
+run "${K5[@]}" -- beta 0.47.6-rc.9 --repo "$REPO"
+[ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q "already names v0.47.6-rc.10" && [ "$(bver)" = 0.47.6-rc.10 ] && ! grep -q 'release upload' "$LOG" \
+    && ok "never backwards: rc.9 after rc.10 changes nothing" || { bad "went backwards (exit $RC)"; show "$OUT"; }
+release 0.47.6
+run "${K5[@]}" -- beta 0.47.6 --repo "$REPO"
+[ "$RC" -eq 0 ] && [ "$(bver)" = 0.47.6 ] && cmp -s "$FAKE/v0.47.6/latest.json" "$FAKE/$B/latest.json" \
+    && ok "a release moves $B over its rcs (beta users move onto it)" || { bad "final over rc (exit $RC)"; show "$OUT"; }
+run "${K5[@]}" -- beta 0.47.6-rc.10 --repo "$REPO"
+[ "$RC" -eq 0 ] && [ "$(bver)" = 0.47.6 ] && ! grep -q 'release upload' "$LOG" \
+    && ok "an rc of a release already on $B changes nothing (the release is above its rcs)" || { bad "rc over its release (exit $RC)"; show "$OUT"; }
+run "${K5[@]}" -- beta 0.47.6-rc.10 --repo "$REPO" --rollback
+[ "$RC" -eq 0 ] && [ "$(bver)" = 0.47.6-rc.10 ] && printf '%s' "$OUT" | grep -q "rolling $B back from v0.47.6 to v0.47.6-rc.10" \
+    && ok "--rollback pulls a bad release off $B" || { bad "beta --rollback (exit $RC)"; show "$OUT"; }
+echo '{"version":"not-a-version"}' >"$FAKE/$B/latest.json"
+run "${K5[@]}" -- beta 0.47.6 --repo "$REPO"
+refused "an unreadable $B version is never overwritten without --rollback" "not a version this script can order"
+grep -q not-a-version "$FAKE/$B/latest.json" && ok "  ($B unchanged)" || bad "$B overwritten"
+run "${K5[@]}" -- beta 0.47.6 --repo "$REPO" --rollback
+[ "$RC" -eq 0 ] && [ "$(bver)" = 0.47.6 ] && ok "  (--rollback replaces it)" || { bad "unreadable --rollback (exit $RC)"; show "$OUT"; }
+release 0.46.20
+run "${K5[@]}" -- beta 0.46.20 --repo "$REPO"
+refused "a K2 version never goes onto $B" "is a K2 version"
+run "${K5[@]}" -- beta 0.47.6-beta.1 --repo "$REPO"
+refused "only x.y.z or x.y.z-rc.N" "not a version"
+release 0.47.7-rc.1
+python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); m["version"]="0.47.7"; json.dump(m,open(sys.argv[1],"w"))' "$FAKE/v0.47.7-rc.1/daemon-latest.json"
+run "${K5[@]}" -- beta 0.47.7-rc.1 --repo "$REPO"
+refused "a release whose manifest names another version is refused" "names '0.47.7'"
+[ "$(bver)" = 0.47.6 ] && ok "  ($B unchanged)" || bad "$B moved to a bad release"
+run "${K5[@]}" -- beta 0.47.6 --repo "Someone/Else"
+refused "beta: only the release repo" "is not the release repo"
+release 0.47.3
+run "${K5[@]}" -- beta 0.47.3 --repo "$REPO"
+[ "$RC" -eq 5 ] && ! grep -q '^gh ' "$LOG" && [ "$(bver)" = 0.47.6 ] \
+    && ok "beta 0.47.3 (deferred legs): exit 5, no gh call, $B unchanged" || { bad "beta deferred: exit $RC"; show "$OUT"; }
+for verb in "dl 0.47.6-rc.1" "github 0.47.6-rc.1" "complete 0.47.6-rc.1 --commit $COMMIT" "files 0.47.6-rc.1"; do
+    # shellcheck disable=SC2086
+    run "${K5[@]}" "${TOK[@]}" -- $verb --repo "$REPO"
+    [ "$RC" -eq 1 ] && printf '%s' "$OUT" | grep -q "never carry one" && printf '%s' "$OUT" | grep -qF "k5-feed.sh beta 0.47.6-rc.1" \
+        && [ "$(puts)" = 0 ] && ! grep -q 'release upload\|release create' "$LOG" \
+        && ok "$verb: an rc is refused (it moves only the beta feed), nothing moved" || { bad "$verb: exit $RC"; show "$OUT"; }
+done
+
 echo ""
 echo "k5-feed: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

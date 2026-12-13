@@ -28,8 +28,12 @@
 #   4. K5's feeds (Step 10.8, brand k5): k5-feed.sh dl (every file on
 #      dl.k5.dev, then the two pointers, only once K2's successor note is
 #      live; exit 4 otherwise), k5-feed.sh github (the k5-feed tag), then
+#      k5-feed.sh beta (the k5-beta-feed tag, so installs with "Get beta
+#      updates" on move onto the release too; K2_BETA_FEED=0 skips it), then
 #      k5-feed.sh complete (release-complete.json) only when everything is
-#      green (the run's record, and this run's own steps).
+#      green (the run's record, and this run's own steps). A release
+#      candidate is refused before any of it: its one feed, the beta feed,
+#      moved in its own release.sh run.
 # Nothing is signed here: every update-key signature (the manifests' U1/U2,
 # the disk image's .sig2, the successor block) was made in the held run and
 # is in the release's files. No held step signs anything today: the K5
@@ -581,7 +585,16 @@ if [ "$K5_FEEDS_INTENT" = publish ]; then
         echo "  ⏸ dl.k5.dev's pointers and k5-feed are held for K2's successor note (k5-feed.sh exit 4): publish the note, let its notBefore pass, then run promote again"
     else
         [ "$k5rc" -eq 0 ] || fail_step dl.k5.dev
-        bash "$ROOT/scripts/k5-feed.sh" github "$VERSION" --repo "$REPO" ${dryarg[@]+"${dryarg[@]}"} || fail_step k5-feed
+        if bash "$ROOT/scripts/k5-feed.sh" github "$VERSION" --repo "$REPO" ${dryarg[@]+"${dryarg[@]}"}; then
+            # Beta users move onto the release with everyone else.
+            if [ "${K2_BETA_FEED:-1}" = 0 ]; then
+                echo "  the beta feed (k5-beta-feed) NOT moved: K2_BETA_FEED=0 (by hand: bash scripts/k5-feed.sh beta $VERSION)"
+            else
+                bash "$ROOT/scripts/k5-feed.sh" beta "$VERSION" --repo "$REPO" ${dryarg[@]+"${dryarg[@]}"} || fail_step k5-beta-feed
+            fi
+        else
+            fail_step k5-feed
+        fi
     fi
     green="$(printf '%s ' $NOT_GREEN $FAILED)"
     if bash "$ROOT/scripts/k5-feed.sh" check-complete "$VERSION" --repo "$REPO" >/dev/null 2>&1; then
@@ -621,5 +634,5 @@ if [ "$NOTE_HELD" = 1 ]; then
 fi
 py write "$HOLD_DIR/promoted.json" promoted_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)" tag="$TAG" commit="$COMMIT" \
     late_arch:="$([ "$LATE_ARCH" = 1 ] && echo true || echo false)"
-echo "  ✓ $TAG is live: $([ "$WEB_INTENT" = publish ] && echo "R2 web, ")$([ "$LATEST_INTENT" = latest ] && echo "Latest, ")$([ "$K2_FEED_INTENT" = publish ] && echo "k2-feed, ")$([ "$K5_FEEDS_INTENT" = publish ] && echo "dl.k5.dev + k5-feed + release-complete.json")"
+echo "  ✓ $TAG is live: $([ "$WEB_INTENT" = publish ] && echo "R2 web, ")$([ "$LATEST_INTENT" = latest ] && echo "Latest, ")$([ "$K2_FEED_INTENT" = publish ] && echo "k2-feed, ")$([ "$K5_FEEDS_INTENT" = publish ] && echo "dl.k5.dev + k5-feed + k5-beta-feed + release-complete.json")"
 echo "═══════════════════════════════════════════════════"

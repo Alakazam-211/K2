@@ -8,7 +8,8 @@
 #  - release-hold.sh holds an rc whatever K2_RELEASE_HOLD says, never Latest,
 #    a GitHub prerelease; x.y.z exactly as before;
 #  - the release line, the brand-mark gate's compare, release-exceptions.py;
-#  - release-promote.sh and k5-feed.sh refuse an rc; web-manifest.sh too;
+#  - release-promote.sh refuses an rc; k5-feed.sh's stable verbs refuse one
+#    (it moves only the beta feed, `k5-feed.sh beta`); web-manifest.sh too;
 #  - the Arch pkgver (x.y.zrcN) and the deb's Version (x.y.z~rc.N), so the
 #    release installs over the rc; the install scripts' version compares.
 # Run with: bash tests/packaging/rc-version.sh
@@ -122,8 +123,32 @@ rc=0; env -i PATH="$PATH" HOME="$tmp/home" bash "$ROOT/scripts/release-promote.s
 [ "$rc" = 2 ] && grep -q "never promoted" "$tmp/p.out" && pass "release-promote.sh refuses 0.47.5-rc.1" || fail "promote rc (exit $rc)" "$(cat "$tmp/p.out")"
 for c in dl github complete files; do
     rc=0; env -i PATH="$PATH" HOME="$tmp/home" K2_BRAND_DIR=brand/k5 bash "$ROOT/scripts/k5-feed.sh" "$c" 0.47.5-rc.1 --dry-run > "$tmp/f.out" 2>&1 || rc=$?
-    [ "$rc" = 1 ] && grep -q "never carry one" "$tmp/f.out" && pass "k5-feed.sh $c refuses 0.47.5-rc.1" || fail "k5-feed $c rc (exit $rc)" "$(cat "$tmp/f.out")"
+    [ "$rc" = 1 ] && grep -q "never carry one" "$tmp/f.out" && grep -qF "k5-feed.sh beta 0.47.5-rc.1" "$tmp/f.out" \
+        && pass "k5-feed.sh $c refuses 0.47.5-rc.1 (and names the beta feed)" || fail "k5-feed $c rc (exit $rc)" "$(cat "$tmp/f.out")"
 done
+# The beta feed is the one an rc moves: `beta --dry-run` accepts it. A gh
+# stand-in serves v0.47.5-rc.1's two manifests and no k5-beta-feed yet
+# (hermetic: no real gh, no network).
+mkdir -p "$tmp/gh-bin" "$tmp/gh-rel"
+printf '{"version":"0.47.5-rc.1"}\n' > "$tmp/gh-rel/latest.json"
+printf '{"version":"0.47.5-rc.1"}\n' > "$tmp/gh-rel/daemon-latest.json"
+cat > "$tmp/gh-bin/gh" <<'EOF'
+#!/usr/bin/env bash
+echo "gh $*" >> "$GH_LOG"
+case "$1 $2 $3" in
+    "release download v0.47.5-rc.1")
+        d=""; while [ $# -gt 0 ]; do [ "$1" = -D ] && d="$2"; shift; done
+        mkdir -p "$d"; cp "$GH_REL"/latest.json "$GH_REL"/daemon-latest.json "$d/" ;;
+    "release view k5-beta-feed") exit 1 ;;
+    *) echo "gh stand-in: unexpected: $*" >&2; exit 2 ;;
+esac
+EOF
+chmod +x "$tmp/gh-bin/gh"
+rc=0; env -i PATH="$tmp/gh-bin:$PATH" HOME="$tmp/home" GH_LOG="$tmp/gh.log" GH_REL="$tmp/gh-rel" K2_BRAND_DIR=brand/k5 \
+    bash "$ROOT/scripts/k5-feed.sh" beta 0.47.5-rc.1 --dry-run > "$tmp/f.out" 2>&1 || rc=$?
+[ "$rc" = 0 ] && grep -q "\[dry\] would put v0.47.5-rc.1's own latest.json daemon-latest.json on k5-beta-feed" "$tmp/f.out" \
+    && ! grep -q 'release upload\|release create' "$tmp/gh.log" \
+    && pass "k5-feed.sh beta --dry-run accepts 0.47.5-rc.1 (the beta feed only; nothing uploaded)" || fail "k5-feed beta rc (exit $rc)" "$(cat "$tmp/f.out")"
 rc=0; bash -c 'source "$1"; k2wm_build k5 0.47.5-rc.1 "$2"' _ "$ROOT/scripts/lib/web-manifest.sh" "$tmp/wm" > "$tmp/w.out" 2>&1 || rc=$?
 [ "$rc" != 0 ] && grep -q "signs no web manifest" "$tmp/w.out" && [ ! -e "$tmp/wm" ] && pass "web-manifest.sh builds nothing for an rc" || fail "web manifest rc" "$(cat "$tmp/w.out")"
 

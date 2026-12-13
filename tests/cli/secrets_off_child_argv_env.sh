@@ -13,11 +13,12 @@
 # must appear in the request the stub received (it really was sent) and in
 # no child's argv and no child's environment.
 #
-# Covered: k2 vault backup key, k2 sources secret (the token and the
-# secret's name), k2 app recording <app> set, k2 hostchat app-space
-# recording, k2 hostchat app-space recording-lock, k2 hostchat recording
-# policy set (the four callers of _rec_send_confirmed), k2 api-key create
-# --hire, and the typed passwords
+# Covered: k2 vault backup key and k2 api-key create --hire (the confirm
+# token), k2 sources secret (the secret's name), k2 app recording <app> set,
+# k2 hostchat app-space recording, k2 hostchat app-space recording-lock,
+# k2 hostchat recording policy set (since 0.47.0, a075864855, these five
+# take no confirm: the role decides, so nothing is asked on the vault
+# socket and no token is sent), and the typed passwords
 # of the mail family: k2 mail link add --pass-stdin, k2 mail oauth-config
 # set --secret-stdin, k2 hostmail config --relay-pass-stdin, k2 hostmail
 # import --pass-stdin, of App users (k2 app user add and password
@@ -93,7 +94,9 @@ for p in HOOK_SOCK HOOK_TOKEN CELL PORT HOST REMOTE_TOKEN; do
 done
 SOCK="$HOME/.k2/vault.sock"
 
-# The vault stub: answers confirm/start with the vault-password method,
+# The vault stub: answers confirm/start with an owner login's sign-in
+# password (since 4783124718 the only typed confirm; vault-password is
+# refused),
 # confirm/finish with the sentinel token, and the use routes with ok,
 # recording the last body it saw for each route.
 "$REAL_PY" - "$SOCK" "$W" "$TOKEN_SENTINEL" <<'PYEOF' &
@@ -137,7 +140,7 @@ def handle(conn):
     with open(os.path.join(work, "req-" + route.replace("/", "_")), "wb") as f:
         f.write(body)
     if route.endswith("confirm/start"):
-        out = {"methods": ["vault-password"], "expiresIn": 60}
+        out = {"methods": ["owner-login-password"], "login": "owner", "expiresIn": 60}
     elif route.endswith("confirm/finish"):
         out = {"token": token, "expiresIn": 60}
     elif route == "status":
@@ -158,9 +161,8 @@ PYEOF
 STUB_PID=$!
 
 # The daemon stub on TCP: logs every request as one JSON line (method,
-# path, Authorization header, body). A recording change without a
-# confirmToken gets 403 vault_confirm_required, as the daemon answers a
-# widening; with one it is saved.
+# path, Authorization header, body). A recording change is saved on the
+# caller's role, with no confirm (0.47.0).
 "$REAL_PY" - "$W/tcp-port" "$TCPLOG" "$TUNNEL_SENTINEL" <<'PYEOF' &
 import http.server, json, sys, threading
 port_path, log_path, tunnel_token = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -192,9 +194,6 @@ class H(http.server.BaseHTTPRequestHandler):
         except ValueError:
             body = {}
         if self.command == "POST" and path in RECORDING:
-            if not body.get("confirmToken"):
-                return self._answer(403, {"error": {"code": "vault_confirm_required", "hint": "confirm in person",
-                                                    "action": RECORDING[path], "serviceId": "svc-1"}})
             return self._answer(200, {"changed": True, "app": {"name": "acme", "serviceId": "svc-1"}, "flags": {},
                                       "recording": {}, "spaces": [], "spaceId": "5", "locked": False, "policies": {}})
         if path == "/cli/app/recording":
@@ -344,25 +343,40 @@ else
 fi
 assert_off_children "backup key" "confirm token" "$TOKEN_SENTINEL"
 
-# 2. k2 sources secret <name> <secret>: the token and the secret's name
-#    ride stdin.
+# assert_no_confirm LABEL: nothing was asked on the vault socket's
+# confirm routes (a step that takes no confirm since 0.47.0).
+assert_no_confirm() {
+    if ls "$W"/req-confirm_* >/dev/null 2>&1; then
+        bad "$1: a confirm was asked on the vault socket"
+    else
+        ok "$1: no confirm asked (the role decides)"
+    fi
+}
+
+# 2. k2 sources secret <name> <secret>: the secret's name rides stdin; no
+#    confirm (source-secret takes none since 0.47.0).
 fresh
 printf '\n' | "$K2_CLI" sources secret "a-source" "$SECRET_SENTINEL" >/dev/null 2>&1 || true
-assert_tcp_got "sources secret" /cli/sources/secret "confirm token" "$TOKEN_SENTINEL"
 assert_tcp_got "sources secret" /cli/sources/secret "secret's name" "$SECRET_SENTINEL"
+assert_no_confirm "sources secret"
 assert_children_native "sources secret" curl
 assert_off_children "sources secret" "confirm token" "$TOKEN_SENTINEL"
 assert_off_children "sources secret" "secret's name" "$SECRET_SENTINEL"
 
-# 3-5b. The four callers of _rec_send_confirmed: the stub asks for the
-#       confirm, the CLI gets it and sends the change again with the token.
-#       rec_case_native: each is a command the k5 binary answers itself
-#       (app recording and hostchat), which starts no python3 or curl child.
+# 3-5b. The four recording changes: saved on the role, no confirm asked
+#       (0.47.0). rec_case_native: each is a command the k5 binary answers
+#       itself (app recording and hostchat), which starts no python3 or
+#       curl child.
 rec_case_native() {
     local label="$1" path="$2"; shift 2
     fresh
     printf '\n' | "$K2_CLI" "$@" >/dev/null 2>&1 || true
-    assert_tcp_got "$label" "$path" "confirm token" "$TOKEN_SENTINEL"
+    if "$REAL_PY" -c '
+import json, sys
+rows = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]
+sys.exit(0 if [r for r in rows if r["method"] == "POST" and r["path"] == sys.argv[2]] else 1)
+' "$TCPLOG" "$path"; then ok "$label: the change was sent"; else bad "$label: no POST on $path"; cut -c1-200 "$TCPLOG" >&2; fi
+    assert_no_confirm "$label"
     assert_children_native "$label" curl
     assert_off_children "$label" "confirm token" "$TOKEN_SENTINEL"
 }

@@ -74,6 +74,7 @@ const PROJECT_ROW_KEYS: &[&str] = &[
     "heartbeatMode",
     "heartbeatSchedule",
     "hideApiSessions",
+    "holdMessagesAtPrompt",
     "iconRev",
     "iconUrl",
     "id",

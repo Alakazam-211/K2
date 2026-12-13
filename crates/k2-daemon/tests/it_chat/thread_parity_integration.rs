@@ -282,7 +282,10 @@ async fn app_guests_attach_read_cursors_and_file_links() {
     let r = post(port, "/cli/thread/post", &guest, json!({ "addr": addr, "text": "x", "attachments": [{ "relPath": "docs/.env" }] })).await;
     assert_eq!((r.status, code_of(&r).as_str()), (400, "attachment_secret"), "{}", r.body);
     let r = post(port, "/cli/thread/post", &no_files, json!({ "addr": addr, "text": "x", "attachments": [{ "relPath": "docs/plan.md" }] })).await;
-    assert_eq!((r.status, r.json()), (403, cap_body.clone()), "no files:read, no attaching");
+    // A refused post also carries its reason key (thread-reasons-v1, 0.47.5).
+    let mut post_cap_body = cap_body.clone();
+    post_cap_body["error"]["reason"] = json!("not_allowed");
+    assert_eq!((r.status, r.json()), (403, post_cap_body), "no files:read, no attaching");
     let after = get(port, "/cli/thread", OWNER, &format!("addr={}&limit=0", enc(&addr))).await.json()["items"].as_array().unwrap().len();
     assert_eq!(before, after, "no refused post was stored");
 

@@ -10,8 +10,10 @@
 #      empty, non-text and non-JSON token.
 #   2. The phone fallback whose card answer can't be read (a 200 that
 #      isn't JSON): before, the command went on with no token.
-#   3. k2 vault rollback of a value root units load
-#      (_vault_confirm_token_plan): a token, then a null one.
+#   3. k2 vault rollback of a value root units load: since 0.47.0
+#      (0ec6b2f6ce) a rollback takes no confirm, the plan path included:
+#      nothing is asked on the vault socket, whatever confirm/finish would
+#      answer, and the rollback goes with no token.
 #   4. k2 api-key create --hire (the hire key's confirm): a token, then a
 #      null one.
 #
@@ -195,12 +197,12 @@ run '{"token": "tok-ok"}' unanswered vault rekey
 refused "no card" "vault/confirm/start -;vault/confirm/finish -;vault/confirm/start -;" traceback-ok
 grep -q "Nobody answered on this computer." "$WORK/err" && ok "no card: says nobody answered" || bad "no card: err: $(cat "$WORK/err")"
 
-echo "3. k2 vault rollback, root units load the value (the plan confirm)"
-run '{"token": "tok-ok", "expiresIn": 60}' "" vault rollback DB_PASS --to 1
-[ "$RC" = 0 ] && ok "a token: rollback ran" || bad "a token: rc=$RC: $(cat "$WORK/err")"
-[ "$SEQ" = "vault/show -;vault/confirm/start -;vault/confirm/finish -;vault/rollback tok-ok;" ] && ok "a token: it went in the body" || bad "a token: sequence: $SEQ"
-run '{"token": null, "expiresIn": 60}' "" vault rollback DB_PASS --to 1
-refused "plan, null token" "vault/show -;vault/confirm/start -;vault/confirm/finish -;"
+echo "3. k2 vault rollback, root units load the value (no confirm since 0.47.0)"
+for fin in '{"token": "tok-ok", "expiresIn": 60}' '{"token": null, "expiresIn": 60}'; do
+    run "$fin" "" vault rollback DB_PASS --to 1
+    [ "$RC" = 0 ] && ok "rollback ($fin): ran" || bad "rollback ($fin): rc=$RC: $(cat "$WORK/err")"
+    [ "$SEQ" = "vault/show -;vault/rollback null;" ] && ok "rollback ($fin): no confirm asked, no token sent" || bad "rollback ($fin): sequence: $SEQ"
+done
 
 echo "4. k2 api-key create --hire"
 run '{"token": "tok-ok", "expiresIn": 60}' "" api-key create --label acme-hire --hire

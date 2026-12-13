@@ -368,6 +368,7 @@ fn seen(account: &str, from_live: bool, recorded: bool, started_ms: Option<i64>)
         from_live_home: from_live,
         default_home_recorded: recorded,
         session_started_ms: started_ms,
+        source_file: String::new(),
     }
 }
 
@@ -451,4 +452,179 @@ fn switch_off_codex_default_home_credit_is_unchanged() {
     s.from_live_home = true;
     assert!(ingest_codex_rollout(&s), "no session-start guard with the switch off");
     assert!((percent(&id) - 0.22).abs() < 1e-9);
+}
+
+// ── By default (0.47.5): steady numbers ─────────────────────────────
+//
+// These run with the switch at its default (`AppSettings::default()`), not
+// a pin to on, so they fail if the default goes back to the old path.
+
+fn by_default() -> Fixture {
+    let home = crate::test_support::TempHome::new();
+    Fixture {
+        home,
+        _db: k2_core::db::scoped_for_test(),
+        _pin: us::pin(k2_core::app_settings::AppSettings::default().usage_single_record),
+        _airgap: k2_core::test_env::EnvVar::set("K2_AIRGAP", "0"),
+    }
+}
+
+/// A slot token with its folder: `(id, folder as the hook sends it, folder)`.
+fn slot_token(tool: Tool, label: &str) -> (String, String, PathBuf) {
+    let id = add(tool, label);
+    let slot = store::slot_dir(tool, &id);
+    std::fs::create_dir_all(&slot).expect("slot");
+    (id, slot.to_string_lossy().into_owned(), slot)
+}
+
+/// A vendor check's reading of one window, stored the way a check stores it.
+fn vendor_says(id: &str, window: UsageWindow, measured: DateTime<Utc>) {
+    let reading = us::Reading { kind: us::Kind::Vendor, measured, source: "probe".to_string(), plan: String::new(), body: us::Body::Windows(vec![window]) };
+    assert!(matches!(us::accept(id, reading), us::Outcome::Accepted { .. }), "the vendor reading is stored");
+}
+
+fn session_window(used: f64, resets: DateTime<Utc>) -> UsageWindow {
+    su::window("five_hour", "Session", "session", used, resets.to_rfc3339(), Some(5 * 3600))
+}
+
+fn chip(id: &str) -> Option<i64> {
+    su::chip_percent(&row_of(id).expect("a stored reading"), Utc::now())
+}
+
+#[test]
+fn the_default_is_the_single_record_path() {
+    let _f = by_default();
+    assert!(us::single_record_on(), "usageSingleRecord defaults on");
+    let _off = us::pin(false);
+    assert!(!us::single_record_on(), "and off still turns it off");
+}
+
+/// A pane that went idle redraws the snapshot it kept from before a vendor
+/// check lowered the number. Its transcript has a newer line, so the time
+/// rule alone lets it through; the pane's own last report stops it (bite:
+/// drop `changed_windows` in `ingest_statusline_single`).
+#[test]
+fn a_woken_panes_replayed_snapshot_does_not_move_the_number() {
+    let _f = by_default();
+    let (id, dir, slot) = slot_token(Tool::Claude, "slot");
+    let r = resets();
+    let p = transcript(&slot, &[assistant_line(Utc::now() - Duration::minutes(30))]);
+    assert!(ingest_statusline("pane-a", &body(&dir, &p, 40.0, r)), "the pane's last turn before it went idle");
+    vendor_says(&id, session_window(0.20, r), Utc::now() - Duration::minutes(10));
+    assert_eq!(chip(&id), Some(20), "the vendor is the authority");
+
+    let p = transcript(&slot, &[assistant_line(Utc::now() - Duration::minutes(1))]);
+    assert!(!ingest_statusline("pane-a", &body(&dir, &p, 40.0, r)), "the same numbers it already sent: nothing to pass on");
+    assert_eq!(chip(&id), Some(20), "the woken pane did not move the number");
+
+    let p = transcript(&slot, &[assistant_line(Utc::now() - Duration::seconds(10))]);
+    assert!(ingest_statusline("pane-a", &body(&dir, &p, 23.0, r)), "a real new reading from the same pane still counts");
+    assert_eq!(chip(&id), Some(23));
+}
+
+/// Two panes on one token take turns: one current (40 % and rising), one
+/// stale (5 %, from a turn long ago). The number never drops within the
+/// window (bite: the old path, or `feed_takes` allowing a lower feed).
+#[test]
+fn two_panes_on_one_token_taking_turns_never_drop_the_number() {
+    let _f = by_default();
+    let (id, dir, slot) = slot_token(Tool::Claude, "slot");
+    let r = resets();
+    let stale_dir = slot.join("projects").join("old");
+    std::fs::create_dir_all(&stale_dir).expect("stale dir");
+    let stale = stale_dir.join("old.jsonl");
+    std::fs::write(&stale, assistant_line(Utc::now() - Duration::hours(2)) + "\n").expect("stale transcript");
+    let mut shown: Vec<i64> = Vec::new();
+    for i in 0..20i64 {
+        let p = transcript(&slot, &[assistant_line(Utc::now() - Duration::seconds(100 - i))]);
+        ingest_statusline("pane-fresh", &body(&dir, &p, 40.0 + (i / 2) as f64, r));
+        shown.push(chip(&id).expect("a number"));
+        ingest_statusline("pane-stale", &body(&dir, &stale, 5.0, r));
+        shown.push(chip(&id).expect("a number"));
+    }
+    assert!(shown.windows(2).all(|w| w[1] >= w[0]), "never lower within the window: {shown:?}");
+    assert_eq!(shown.last(), Some(&49), "the current pane's latest: {shown:?}");
+}
+
+/// A real reset: the stored window closes and reads 0, the next window's
+/// first reading is taken, and a pane replaying the closed window can't
+/// bring it back (bite: the old path takes the closed window).
+#[test]
+fn a_real_reset_reads_zero_and_the_next_windows_reading_is_taken() {
+    let _f = by_default();
+    let (id, dir, slot) = slot_token(Tool::Claude, "slot");
+    let closed = Utc::now() - Duration::minutes(1);
+    let p = transcript(&slot, &[assistant_line(Utc::now() - Duration::minutes(40))]);
+    assert!(ingest_statusline("pane-old", &body(&dir, &p, 80.0, closed)));
+    assert_eq!(chip(&id), Some(0), "past its reset: 0, not 80");
+
+    let next = Utc::now() + Duration::hours(5);
+    let p = transcript(&slot, &[assistant_line(Utc::now() - Duration::seconds(10))]);
+    assert!(ingest_statusline("pane-new", &body(&dir, &p, 3.0, next)), "the new window's first reading");
+    assert_eq!(chip(&id), Some(3));
+
+    let p = transcript(&slot, &[assistant_line(Utc::now())]);
+    assert!(!ingest_statusline("pane-replay", &body(&dir, &p, 80.0, closed)), "a closed window is refused");
+    assert_eq!(chip(&id), Some(3));
+}
+
+/// A live-home pane K2 can't date (so it may have started before the
+/// switch, still on the old login) is never credited to the new token
+/// (bite: the old path credits whatever token is live now).
+#[test]
+fn a_pre_switch_sessions_reading_is_not_credited_to_the_new_token() {
+    let _f = by_default();
+    let old = add(Tool::Claude, "old");
+    let new = add(Tool::Claude, "new");
+    make_live(Tool::Claude, &new, Utc::now().timestamp() - 600);
+    let live = store::live_home(Tool::Claude).0;
+    let p = transcript(&live, &[assistant_line(Utc::now())]);
+    assert!(!ingest_statusline("pane-before-the-switch", &body("", &p, 90.0, resets())));
+    assert!(no_row(&new), "not the new token's number");
+    assert!(no_row(&old), "nor the old one's: the vendor check covers it");
+    // The same guard when K2 knows the pane started before the switch.
+    assert!(!ingest_statusline_single("pane-before-the-switch", &body("", &p, 90.0, resets()), Utc::now(), &started_long_ago));
+    assert!(no_row(&new));
+}
+
+fn codex_seen(id: &str, file: &str, primary: f64, secondary: f64) -> k2_core::token_usage::CodexLimitsSeen {
+    k2_core::token_usage::CodexLimitsSeen {
+        account_id: id.to_string(),
+        recorded_ms: Utc::now().timestamp_millis(),
+        snapshot: json!({
+            "primary": {"used_percent": primary, "window_minutes": 300, "resets_in_seconds": 3600},
+            "secondary": {"used_percent": secondary, "window_minutes": 10080, "resets_in_seconds": 86400},
+        }),
+        from_live_home: false,
+        default_home_recorded: false,
+        session_started_ms: None,
+        source_file: file.to_string(),
+    }
+}
+
+fn window_used(id: &str, window: &str) -> f64 {
+    row_of(id).expect("row").windows.iter().find(|w| w.id == window).expect("window").used
+}
+
+/// Codex: a woken session writes its cached limits into new log lines. The
+/// same file repeating the same numbers passes nothing on, even after a
+/// vendor check lowered the number; only a window that changed is passed
+/// on (bite: drop `changed_windows` in `ingest_codex_single`).
+#[test]
+fn a_codex_session_log_passes_on_only_what_changed() {
+    let _f = by_default();
+    let id = add(Tool::Codex, "slot");
+    let file = "/sessions/rollout-a.jsonl";
+    assert!(ingest_codex_rollout(&codex_seen(&id, file, 40.0, 5.0)));
+    vendor_says(&id, su::window("primary", "5h", "session", 0.20, (Utc::now() + Duration::hours(1)).to_rfc3339(), Some(300 * 60)), Utc::now());
+    assert!((window_used(&id, "primary") - 0.20).abs() < 1e-9);
+
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    assert!(!ingest_codex_rollout(&codex_seen(&id, file, 40.0, 5.0)), "a replayed line, recorded later, is the same numbers");
+    assert!((window_used(&id, "primary") - 0.20).abs() < 1e-9, "the vendor's number stays");
+
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    assert!(ingest_codex_rollout(&codex_seen(&id, file, 40.0, 6.0)), "the weekly window moved");
+    assert!((window_used(&id, "secondary") - 0.06).abs() < 1e-9);
+    assert!((window_used(&id, "primary") - 0.20).abs() < 1e-9, "the unchanged window was not passed on");
 }

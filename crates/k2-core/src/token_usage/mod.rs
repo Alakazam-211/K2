@@ -187,6 +187,9 @@ pub struct CodexLimitsSeen {
     pub default_home_recorded: bool,
     /// When the session started (its `session_meta` line), when known.
     pub session_started_ms: Option<i64>,
+    /// The session log the line came from: the daemon passes on only the
+    /// windows that changed since this file's own last report.
+    pub source_file: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -832,6 +835,7 @@ fn ingest_file(conn: &Connection, root: &Root, path: &Path, ctx: &mut ScanCtx<'_
                                     from_live_home: default_home && !recorded,
                                     default_home_recorded: default_home && recorded,
                                     session_started_ms: (carry.started_ms > 0).then_some(carry.started_ms),
+                                    source_file: path_s.clone(),
                                 },
                             );
                         }

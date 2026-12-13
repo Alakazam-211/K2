@@ -17,6 +17,7 @@
 //! (`subscription_usage::live_fresh`). Grok has no live feed (its
 //! `_x.ai/billing` probe stays); Gemini has no limits API.
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use chrono::{DateTime, Utc};
@@ -345,6 +346,111 @@ fn log_dropped_once(pane: &str, why: &str) {
     }
 }
 
+// ── Only what changed, per source (T3 Code's Codex rule) ────────────
+//
+// A Claude pane redraws its status line from the limits it kept in memory,
+// and a woken Codex session writes its cached limits into new log lines.
+// Either can replay numbers from before a vendor check, a reset or a
+// switch. So each source passes on a window only when its own numbers for
+// that window changed since its own last report: keyed by pane for
+// Claude's status line, by session log file for Codex. The map is empty
+// after a daemon restart; the measured-time rule covers that case.
+
+/// One window as its source last said it: the window's key, its fraction
+/// used, and its reset as the source wrote it (a Codex log line's
+/// `resets_in_seconds` gives no reset here, so a replayed line compares
+/// equal even though its computed reset moved).
+type Said = (String, f64, String);
+
+/// Sources remembered before the map starts over (a daemon serves far
+/// fewer live panes and session logs than this).
+const SAID_MAX: usize = 4096;
+
+fn window_key(w: &UsageWindow) -> String {
+    if w.id.is_empty() {
+        w.label.clone()
+    } else {
+        w.id.clone()
+    }
+}
+
+fn said_of(w: &UsageWindow) -> Said {
+    (window_key(w), w.used, w.resets_at.clone())
+}
+
+#[cfg(not(test))]
+fn with_said<R>(f: impl FnOnce(&mut HashMap<String, Vec<Said>>) -> R) -> R {
+    use std::sync::{Mutex, OnceLock};
+    static SAID: OnceLock<Mutex<HashMap<String, Vec<Said>>>> = OnceLock::new();
+    let mut map = SAID.get_or_init(|| Mutex::new(HashMap::new())).lock().unwrap_or_else(|p| p.into_inner());
+    f(&mut map)
+}
+
+// Per test thread, so tests running side by side never see each other's
+// panes.
+#[cfg(test)]
+fn with_said<R>(f: impl FnOnce(&mut HashMap<String, Vec<Said>>) -> R) -> R {
+    thread_local! {
+        static SAID: std::cell::RefCell<HashMap<String, Vec<Said>>> = std::cell::RefCell::new(HashMap::new());
+    }
+    SAID.with(|m| f(&mut m.borrow_mut()))
+}
+
+/// `windows` less the ones `source` already said with the same numbers
+/// (`said[i]` is how the source wrote `windows[i]`). An empty `source`
+/// (K2 can't tell which pane or file) filters nothing.
+fn changed_windows(source: &str, windows: Vec<UsageWindow>, said: &[Said]) -> Vec<UsageWindow> {
+    if source.is_empty() {
+        return windows;
+    }
+    with_said(|map| {
+        let Some(prev) = map.get(source) else { return windows };
+        windows
+            .into_iter()
+            .zip(said)
+            .filter(|(_, now)| !prev.iter().any(|p| p.0 == now.0 && p.1.to_bits() == now.1.to_bits() && p.2 == now.2))
+            .map(|(w, _)| w)
+            .collect()
+    })
+}
+
+/// Remember what `source` said, once its reading reached the store (taken
+/// or not), so a reading dropped earlier (no transcript yet, the switch
+/// guard) is tried again when the source repeats it.
+fn remember_said(source: &str, said: Vec<Said>) {
+    if source.is_empty() {
+        return;
+    }
+    with_said(|map| {
+        if map.len() >= SAID_MAX && !map.contains_key(source) {
+            map.clear();
+        }
+        let entry = map.entry(source.to_string()).or_default();
+        for s in said {
+            match entry.iter_mut().find(|p| p.0 == s.0) {
+                Some(p) => *p = s,
+                None => entry.push(s),
+            }
+        }
+    });
+}
+
+fn pane_source(pane: &str) -> String {
+    if pane.trim().is_empty() {
+        String::new()
+    } else {
+        format!("claude-pane:{pane}")
+    }
+}
+
+fn codex_source(file: &str) -> String {
+    if file.is_empty() {
+        String::new()
+    } else {
+        format!("codex-log:{file}")
+    }
+}
+
 /// `ingest_statusline` with the switch on. Credited once it is measured
 /// (from the transcript's last assistant line) and attributed; the merge
 /// decides the rest. No lock is held while reading the transcript.
@@ -361,6 +467,13 @@ pub(crate) fn ingest_statusline_single(
     let Some(limits) = v.pointer("/statusline/rate_limits").filter(|r| r.is_object()) else { return false };
     let windows = claude_statusline_windows(limits);
     if windows.is_empty() {
+        return false;
+    }
+    let source = pane_source(pane);
+    let said: Vec<Said> = windows.iter().map(said_of).collect();
+    let windows = changed_windows(&source, windows, &said);
+    if windows.is_empty() {
+        log_dropped_once(pane, "the pane's numbers are the ones it already sent");
         return false;
     }
     let dir = v.get("k2_config_dir").and_then(|d| d.as_str()).unwrap_or("");
@@ -401,6 +514,7 @@ pub(crate) fn ingest_statusline_single(
             return false;
         }
     };
+    remember_said(&source, said);
     matches!(crate::usage_store::accept(&id, reading), crate::usage_store::Outcome::Accepted { .. })
 }
 
@@ -419,6 +533,21 @@ pub(crate) fn ingest_codex_single(seen: &k2_core::token_usage::CodexLimitsSeen, 
     }
     let (plan, windows) = su::codex_windows(&seen.snapshot, Some(seen.recorded_ms));
     if windows.is_empty() {
+        return false;
+    }
+    // As the log wrote them: a replayed `resets_in_seconds` compares equal.
+    let as_written = su::codex_windows(&seen.snapshot, None).1;
+    let said: Vec<Said> = windows
+        .iter()
+        .map(|w| {
+            let reset = as_written.iter().find(|a| window_key(a) == window_key(w)).map(|a| a.resets_at.clone()).unwrap_or_default();
+            (window_key(w), w.used, reset)
+        })
+        .collect();
+    let source = codex_source(&seen.source_file);
+    let windows = changed_windows(&source, windows, &said);
+    if windows.is_empty() {
+        log_dropped_once("codex", "the session log's numbers are the ones it already sent");
         return false;
     }
     let reading = match crate::usage_store::Reading::feed(claimed, arrival, SOURCE_ROLLOUT, &plan, windows) {
@@ -449,6 +578,7 @@ pub(crate) fn ingest_codex_single(seen: &k2_core::token_usage::CodexLimitsSeen, 
             return false;
         }
     };
+    remember_said(&source, said);
     matches!(crate::usage_store::accept(&id, reading), crate::usage_store::Outcome::Accepted { .. })
 }
 
@@ -889,6 +1019,7 @@ mod tests {
             from_live_home: false,
             default_home_recorded: false,
             session_started_ms: None,
+            source_file: String::new(),
         };
         assert!(ingest_codex_rollout(&seen));
         let row = su::cached_rows().into_iter().find(|h| h.harness == "codex").expect("codex row");

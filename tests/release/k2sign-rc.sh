@@ -107,6 +107,7 @@ assert c["version"] == "0.47.5-rc.1" and c["test_release"] == k.RC_LABEL, c
 PY
 approve_with "$tmp/keys/approver.key" "$tmp/c.json" "$tmp/c.der"
 check_in "the Mac's approval of 0.47.5-rc.1 opens its session (after 0.47.4)" "$tmp/c.der" 0 "approved until" "$K" approve "$(nonce_of "$tmp/c.json")"
+grep -qF "signing session for 0.47.5-rc.1 (test release" "$tmp/out" && pass "…and says it is a test release" || fail "approve words" "$(cat "$tmp/out")"
 [ "$(last_v)" = 0.47.5-rc.1 ] && pass "last_version is 0.47.5-rc.1" || fail "last_version" "$(last_v)"
 printf 'k5 0.47.5-rc.1 app\n' > "$tmp/app-rc1"
 check_in "0.47.5-rc.1 signs its app (U2)" "$tmp/app-rc1" 0 "" env K2SIGN_TEST_EVIDENCE=accept "$K" sign u2 K2.app.tar.gz 0.47.5-rc.1 raw

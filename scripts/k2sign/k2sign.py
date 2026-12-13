@@ -4709,7 +4709,7 @@ def verb_approve(ctx, args):
                               % challenge["version"])
         sess = write_session(ctx, pol, challenge, by, until)
     print(sess["nonce"])
-    say("signing session for %s approved until %s (by %s)" % (sess["version"], hhmm(sess["expires"]), by))
+    say("signing session for %s approved until %s (by %s)" % (version_label(sess["version"]), hhmm(sess["expires"]), by))
 
 
 def verb_keys(ctx, args):

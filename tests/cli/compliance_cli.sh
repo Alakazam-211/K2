@@ -127,7 +127,7 @@ settings = {"ok": True, "changed": True, "enabled": True, "retentionDays": 400, 
 purge_asked = {"purgeId": "cp_01JDX9", "state": "awaiting_confirmation", "expiresAt": "2026-11-26T09:11:40Z", "viaOwnerToken": True,
                "counts": {"evidence": 1, "blobs": 1, "results": 2}, "confirmAction": "compliance-purge",
                "confirmText": "Remove 1 evidence item (1 blob, 2 results) from the compliance store. Reason: typed_password. Asked with the owner token, which an agent may hold. Confirm only if you asked for it.",
-               "confirm": "Confirm in person with Touch ID, your login or the vault password. Nothing is removed until then."}
+               "confirm": "Confirm in person with Touch ID or your password. Nothing is removed until then."}
 purge_done = {"purgeId": "cp_01JDX9", "state": "done", "at": "2026-11-26T09:02:11Z", "by": "owner-token", "viaOwnerToken": True,
               "reasonCode": "typed_password", "note": "found in a login record", "collector": None, "evidenceIds": ["ev_01JDX6VA11"],
               "blobSha256": ["9f2ce41a"], "counts": {"evidence": 1, "blobs": 1, "results": 2}, "notReached": ["backups", "daemon logs"]}
@@ -200,10 +200,13 @@ class H(BaseHTTPRequestHandler):
             else:
                 status, out = 202, body("purge_asked")
         elif p == "/cli/vault/confirm/start":
-            out = json.dumps({"methods": ["vault-password"], "confirmText": "Remove 1 evidence item"}).encode()
+            # 0.47.0 (4783124718): a confirm takes an owner login's own
+            # sign-in password; the vault password is never offered.
+            out = json.dumps({"methods": ["owner-login-password"], "login": "owner", "confirmText": "Remove 1 evidence item"}).encode()
         elif p == "/cli/vault/confirm/finish":
             b = json.loads(raw or "{}")
-            good = b.get("action") == "compliance-purge" and b.get("secretId") == "cp_01JDX9" and b.get("password") == "pw-cmp"
+            good = (b.get("action") == "compliance-purge" and b.get("secretId") == "cp_01JDX9" and b.get("method") == "owner-login-password"
+                    and b.get("username") == "owner" and b.get("password") == "pw-cmp")
             status, out = (200, json.dumps({"token": "tok-cmp", "expiresIn": 60}).encode()) if good else (403, err("vault_confirm_failed", "x"))
         else:
             status, out = 404, err("not_found", "route not found: " + p)
@@ -448,10 +451,10 @@ run person compliance purge --evidence ev_01JDX6VA11 --reason-code typed_passwor
 check_eq "purge: exit 0" "$RC" 0
 check_eq "purge: the request, the vault confirm, then the confirm call" "$(sent)" 'owner POST /cli/compliance/purge {"evidenceIds": ["ev_01JDX6VA11"], "reasonCode": "typed_password", "note": "found in a login record"}
 none POST /cli/vault/confirm/start {"action": "compliance-purge", "secretId": "cp_01JDX9"}
-none POST /cli/vault/confirm/finish {"action": "compliance-purge", "secretId": "cp_01JDX9", "method": "vault-password", "password": "pw-cmp"}
+none POST /cli/vault/confirm/finish {"action": "compliance-purge", "secretId": "cp_01JDX9", "method": "owner-login-password", "username": "owner", "password": "pw-cmp"}
 owner POST /cli/compliance/purge {"confirmToken": "tok-cmp", "purgeId": "cp_01JDX9"}'
 check_eq "purge: what it prints" "$OUT" "Purge cp_01JDX9: Remove 1 evidence item (1 blob, 2 results) from the compliance store. Reason: typed_password. Asked with the owner token, which an agent may hold. Confirm only if you asked for it.
-Confirm in person with Touch ID, your login or the vault password. Nothing is removed until then.
+Confirm in person with Touch ID or your password. Nothing is removed until then.
 It expires at 2026-11-26 09:11 UTC.
 Removed 1 evidence items, 1 blobs and 2 results (purge cp_01JDX9, reason typed_password).
 Evidence ids: ev_01JDX6VA11

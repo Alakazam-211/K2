@@ -341,7 +341,8 @@ _k2_feed_guard() { return 0; }
 # k5-bridge stand-in: _k5_resolve() { case "$1" in /*) ;; *) return 1 ;; esac; if [ -L "$1" ] || [ -e "$1" ]; then _k5_dir "$1"; return; fi; local d; d="$(_k5_dir "$(dirname -- "$1")")" || return 1; printf '%s/%s\n' "${d%/}" "$(basename -- "$1")"; }
 # k5-bridge stand-in: _k5_fresh() { local f="$1/.local/state/dev.k5.app/start-fresh.json"; [ "$(uname -s)" = Darwin ] && f="$1/Library/Application Support/dev.k5.app/start-fresh.json"; [ -f "$f" ] && [ ! -L "$f" ]; }
 # k5-bridge stand-in: _k5_kept() { local f="$1/.local/state/dev.k5.app/keep-k2-home.json"; [ "$(uname -s)" = Darwin ] && f="$1/Library/Application Support/dev.k5.app/keep-k2-home.json"; [ -f "$f" ] && [ ! -L "$f" ]; }
-# k5-bridge stand-in: _k5_home_rule() { local u="$1" k2="$1/.k2" k5="$1/.k5" f; _K5_HOLD=""; for f in "$k2/takeover-pending.json" "$k5/takeover-pending.json"; do if [ -e "$f" ] || [ -L "$f" ]; then _K5_HOLD=pending; fi; done; if [ -d "$k2" ] && [ ! -L "$k2" ]; then if [ "$_K5_HOLD" = pending ]; then K2_HOME="$k2"; elif _k5_fresh "$u"; then K2_HOME="$k5"; elif _k5_kept "$u"; then K2_HOME="$k2"; else K2_HOME="$k5"; _K5_HOLD=undecided; fi; elif [ ! -e "$k2" ] && [ ! -L "$k2" ]; then K2_HOME="$k5"; elif [ -L "$k2" ] && [ -d "$k5" ] && [ ! -L "$k5" ] && [ "$(_k5_dir "$k2")" = "$(_k5_dir "$k5")" ]; then K2_HOME="$k2"; elif _k5_fresh "$u"; then K2_HOME="$k5"; elif _k5_kept "$u" && [ -L "$k2" ] && [ -d "$k2" ]; then K2_HOME="$k2"; else K2_HOME="$k5"; [ -n "$_K5_HOLD" ] || _K5_HOLD=undecided; fi; }
+# k5-bridge stand-in: _k5_leftover() { local e; [ -r "$1" ] && [ -x "$1" ] || return 1; for e in "$1"/* "$1"/.[!.]* "$1"/..?*; do [ -e "$e" ] || [ -L "$e" ] || continue; [ -f "$e" ] && [ ! -L "$e" ] || return 1; case "${e##*/}" in .cli-install.lock) [ ! -s "$e" ] || return 1 ;; daemon.stdout.log | daemon.stderr.log) ;; *) return 1 ;; esac; done; return 0; }
+# k5-bridge stand-in: _k5_home_rule() { local u="$1" k2="$1/.k2" k5="$1/.k5" f; _K5_HOLD=""; for f in "$k2/takeover-pending.json" "$k5/takeover-pending.json"; do if [ -e "$f" ] || [ -L "$f" ]; then _K5_HOLD=pending; fi; done; if [ -d "$k2" ] && [ ! -L "$k2" ]; then if [ "$_K5_HOLD" = pending ]; then K2_HOME="$k2"; elif _k5_fresh "$u"; then K2_HOME="$k5"; elif _k5_kept "$u"; then K2_HOME="$k2"; elif _k5_leftover "$k2"; then K2_HOME="$k5"; else K2_HOME="$k5"; _K5_HOLD=undecided; fi; elif [ ! -e "$k2" ] && [ ! -L "$k2" ]; then K2_HOME="$k5"; elif [ -L "$k2" ] && [ -d "$k5" ] && [ ! -L "$k5" ] && [ "$(_k5_dir "$k2")" = "$(_k5_dir "$k5")" ]; then K2_HOME="$k2"; elif _k5_fresh "$u"; then K2_HOME="$k5"; elif _k5_kept "$u" && [ -L "$k2" ] && [ -d "$k2" ]; then K2_HOME="$k2"; else K2_HOME="$k5"; [ -n "$_K5_HOLD" ] || _K5_HOLD=undecided; fi; }
 # k5-bridge stand-in: _k5_shell_home() { local root="" r=""; if [ -n "${K5_SHELL_HOME+x}" ]; then [ -n "${HOME:-}" ] && { root="$(_k5_dir "$HOME")" || root=""; }; r="$(_k5_resolve "$K5_SHELL_HOME")" || r=""; if [ -z "$root" ] || [ "$root" = / ] || [ -z "$r" ]; then r=""; fi; case "$r" in "$root"/?*) K2_HOME="$K5_SHELL_HOME"; unset K5_SHELL_HOME; return 0 ;; esac; echo "K5_SHELL_HOME ($K5_SHELL_HOME) isn't inside your home folder (${HOME:-not set}): refused." >&2; exit 1; fi; [ -n "${HOME:-}" ] || return 0; _k5_home_rule "$HOME"; case "$_K5_HOLD" in pending) echo "Finishing the switch to K5. Open K5 again." >&2; exit 77 ;; undecided) echo "K2 is on this computer and K5 isn't set up yet: open K5 and choose Switch from K2 or Start fresh." >&2; exit 77 ;; esac; }
 # k5-bridge stand-in: _k5_shell_home; export K2_HOME
 # <<< k5-bridge
@@ -9912,7 +9913,7 @@ EOF
     if [[ -n "$session" ]]; then
         local deliver_sid
         deliver_sid=$(resolve_write_session_id "$resolve_target" "$agent") || exit 1
-        cli_request_post "/cli/terminal/write" "id=$(urlencode "$deliver_sid")&message=$(urlencode "$text")" >/dev/null
+        cli_request_post "/cli/terminal/write" "id=$(urlencode "$deliver_sid")&message=$(urlencode "$text")&as=message" >/dev/null
         sleep 0.7
         cmd_terminal_read "$deliver_sid" --lines "$lines" || true
         return 0
@@ -10171,7 +10172,7 @@ try:
     manager = running_manager(sessions())
     if manager:
         # Manager is awake: send the triage message.
-        post('/cli/terminal/write', id=manager, message=TRIAGE)
+        post('/cli/terminal/write', id=manager, message=TRIAGE, **{'as': 'message'})
         say(status='notified', terminalId=manager)
         sys.exit(0)
 
@@ -10194,7 +10195,7 @@ try:
         busy = ''
         new_id = launched_manager(found)
         if new_id:
-            post('/cli/terminal/write', id=new_id, message=TRIAGE)
+            post('/cli/terminal/write', id=new_id, message=TRIAGE, **{'as': 'message'})
             say(status='launched_and_notified', terminalId=new_id)
             sys.exit(0)
     if busy:
@@ -13150,8 +13151,9 @@ Debug it (guarded Apps; agents need "Build and run Apps"):
 Leave the container (owner only, Linux):
   k2 app exception <app-id> on [--device dri-render128]... [--reason TEXT]
                                        Run it as a sandboxed system process for a
-                                       device a container can't reach. Asks for
-                                       an owner confirm. Label: Open (process).
+                                       device a container can't reach. From a
+                                       terminal outside K2; no confirm.
+                                       Label: Open (process).
                                        Runs as a plain process, with less
                                        isolation from your other process Apps
                                        than a containerised App.
@@ -15654,7 +15656,7 @@ sys.exit(code if isinstance(code, int) and 0 <= code <= 255 else (0 if code is N
 # k2 app exception <app-id> on [--device D]... [--reason TEXT] | off
 # The process exception (§4.3): the App leaves its guarded container and
 # runs as a sandboxed system process (for a device a container can't
-# reach). `on` is the server owner's, in person, with an owner confirm;
+# reach). `on` is the server owner's, in person (no confirm since 0.47.0);
 # agents get owner_only. `off` (back to the guarded container) is anyone
 # who may manage the App.
 cmd_app_exception() {
@@ -17215,12 +17217,11 @@ DEBUGGING A GUARDED APP
 THE PROCESS EXCEPTION
   An owner can move one App out of its container to reach a device
   (GPU): k2 app exception <app-id> on --device dri-render128. Agents
-  can't (owner_only); ask your owner. It needs the owner's confirm: a
-  call without one answers vault_confirm_required, like every other
-  confirm in K2. Label "Open (process)". exec and shell don't reach it
-  yet. Runs as a plain process, with less isolation from your other
-  process Apps than a containerised App. Approve one only for Apps
-  you'd trust with each other's data.
+  can't (owner_only); ask your owner, who runs it from a terminal
+  outside K2, with no confirm. Label "Open (process)". exec and shell
+  don't reach it yet. Runs as a plain process, with less isolation from
+  your other process Apps than a containerised App. Use it only for
+  Apps you'd trust with each other's data.
 
 EGRESS (guarded Apps, --engine guarded)
   A guarded App reaches the internet only through its own proxy
@@ -29403,6 +29404,25 @@ if isinstance(sib, dict) and 'live' in sib:
 "
 }
 
+# _msg_held_note <response>: the agent has a prompt or a question open on its
+# screen, so K2 typed nothing and holds the message: that it isn't delivered
+# yet, where it goes if nobody answers, and the command that checks it. On
+# stderr; the answer itself is already on stdout.
+_msg_held_note() {
+    printf '%s' "$1" | python3 -c 'import json,sys
+try:
+    d = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+held = {"held_at_prompt": "waiting for a permission prompt to be answered"}
+words = held.get(str(d.get("state"))) if isinstance(d, dict) else None
+if words:
+    print("note: not delivered yet: %s. Don\x27t send it again: it goes in when the agent\x27s question is answered, or to the recipient\x27s inbox after 24 hours." % words)
+    if d.get("deliveryId"):
+        print("  Check it with: k2 msg show %s" % d["deliveryId"])' >&2 2>/dev/null
+    return 0
+}
+
 # _msg_summary_hint <text> <summary>: on stderr, when a message is over
 # ~600 characters and has no --summary (plan-projects-threads-chatter-v1).
 _msg_summary_hint() {
@@ -29689,6 +29709,7 @@ except Exception:
     echo "$response"
     _k2_moved_from_note "$response"
     _k2_idem_replay_note "$response"
+    _msg_held_note "$response"
 
     # Issue #9 — if the daemon WOKE a dormant canonical session to deliver,
     # surface it on stderr so the caller attributes the latency rather than
@@ -29905,6 +29926,10 @@ States:
   typed_in         typed in with Enter while the agent's prompt was idle
   typed_in_busy    typed in while the agent was mid-turn: its own CLI queued
                    it, and K2 can't see whether the agent read it
+  waiting for a permission prompt to be answered (held_at_prompt in --json)
+                   the agent has a question open on its screen, so nothing
+                   was typed; it goes in when that is answered, or to the
+                   recipient's inbox after 24 hours
   failed           not typed in (k2 msg show <id> says why)
   pending          no outcome yet (still sending, or the daemon stopped)
   sent_remote, queued_remote, declined_remote
@@ -29964,10 +29989,11 @@ if os.environ.get("ML_MODE") == "show":
         print("")
         print(t)
     sys.exit(0)
-# The agent pane hold states (written from 0.47.6) read as plain words
+# A held message and the agent pane states read as plain words
 # (\x27: an apostrophe inside this single-quoted program).
 WORDS = {"held_in_pane": "held in the agent\x27s pane", "waiting_in_turn": "waiting for the agent\x27s turn",
-         "accepted": "accepted by the agent", "refused": "refused by the agent"}
+         "accepted": "accepted by the agent", "refused": "refused by the agent",
+         "held_at_prompt": "waiting for a permission prompt to be answered"}
 items = d.get("items")
 rows = [m for m in (items if isinstance(items, list) else []) if isinstance(m, dict)]
 for m in rows:
@@ -30668,7 +30694,8 @@ cmd_browser_redeliver() {
 # The workspace's pinned Design and Mobile tabs (Workspace settings → Tabs):
 #   k2 workspace design-tab get|set <ws> [on|off]        (0179; alias design-mode)
 #   k2 workspace mobile-tab get|set <ws> [on|off|auto]   (0250; NULL = auto)
-# Both write `/cli/workspace/set`; every client of the room follows.
+#   k2 workspace hold-messages get|set <ws> [on|off]     (0357; the owner or an Admin)
+# Each writes `/cli/workspace/set`; every client of the room follows.
 _workspace_pinned_tab_help() {
     case "$1" in
         design)
@@ -30709,6 +30736,25 @@ Examples:
   k2 workspace mobile-tab get my-app
   k2 workspace mobile-tab set my-app off
   k2 workspace mobile-tab set my-app auto
+EOF
+            ;;
+        hold)
+            cat <<'EOF'
+Usage: k2 workspace hold-messages get <workspace>
+       k2 workspace hold-messages set <workspace> on|off
+
+"Messages wait while the agent asks something": while a permission prompt
+or a question is open on the agent's screen, a message to it waits and
+goes in once that is answered. Default on.
+Off: messages go in right away, as before 0.47.5. A message could then
+answer the agent's question. Turning it off sends the messages that wait
+now, in order.
+Only the owner or an Admin of this server can set it; an agent can't.
+`get` prints `on` or `off` (`on` when nobody has set it).
+
+Examples:
+  k2 workspace hold-messages get my-site
+  k2 workspace hold-messages set my-site off
 EOF
             ;;
     esac
@@ -30758,11 +30804,11 @@ if isinstance(d, dict) and d.get("error"):
     err = d["error"]
     print("Error: %s" % (err.get("hint") or err.get("code") or err if isinstance(err, dict) else err), file=sys.stderr)
     sys.exit(1)
-if kind == "design":
-    if "designModeEnabled" not in d:
-        print("Error: this daemon does not know the Design tab setting (update it)", file=sys.stderr)
+if kind != "mobile":
+    if ("holdMessagesAtPrompt" if kind == "hold" else "designModeEnabled") not in d:
+        print("Error: this daemon does not know the %s setting (update it)" % ("message hold" if kind == "hold" else "Design tab"), file=sys.stderr)
         sys.exit(1)
-    print("on" if d["designModeEnabled"] else "off")
+    print("on" if d["holdMessagesAtPrompt" if kind == "hold" else "designModeEnabled"] else "off")
     sys.exit(0)
 if "mobileTab" not in d or "mobileTabShown" not in d:
     print("Error: this daemon does not know the Mobile tab setting (update it)", file=sys.stderr)
@@ -30791,6 +30837,7 @@ else:
     fi
     local field="design_mode_enabled" label="Design tab"
     if [ "$kind" = "mobile" ]; then field="mobile_tab_enabled"; label="Mobile tab"; fi
+    if [ "$kind" = "hold" ]; then field="hold_messages_at_prompt"; label="Message hold"; fi
     local body
     body=$(python3 -c 'import json,sys
 print(json.dumps({"project": sys.argv[1], "fields": {sys.argv[2]: sys.argv[3]}}))' "$resolved_path" "$field" "$val")
@@ -55415,7 +55462,23 @@ def remote_home(side):
     home = (info.get("home") or "").rstrip(sep)
     if not home:
         raise Fail("remote_home_unknown", "the remote server didn't say its home folder; pass --dest", 3)
-    return home, sep
+    return home, sep, server_folder(info.get("k2Home"), home, sep)
+
+
+def server_folder(named, home, sep):
+    """The folder the server keeps its own files in: the one it names
+    (k2Home, 0.47.5 on), only as a plain absolute path inside the home it
+    names; an older server names none, and its folder is .k2."""
+    if named is None:
+        return home + sep + ".k2"
+    root = home + sep
+    absolute = (sep == "/" and root.startswith("/")) or (
+        sep == "\\" and root[:1].isascii() and root[:1].isalpha() and root[1:3] == ":\\")
+    if isinstance(named, str) and absolute and named.startswith(root):
+        rest = named[len(root):]
+        if all(p not in ("", ".", "..") and p.isprintable() for p in (rest.replace("\\", "/") if sep == "\\" else rest).split("/")):
+            return named
+    raise Fail("remote_home_invalid", "the remote server named a folder for its files that isn't inside its home folder; nothing was sent", 3)
 
 
 def result_json(mode, pv, choices, unpacked, extra=None):
@@ -55466,10 +55529,10 @@ def push(ws):
     body = bundle_body(LOCAL, pv, choices, target)
     say("Building the bundle…")
     b = call(LOCAL, "POST", "/cli/clone/bundle", body, timeout=3600)
-    home, sep = remote_home(REMOTE)
+    home, sep, folder = remote_home(REMOTE)
     dest = OPTS.get("dest") or home
     say("Uploading %s…" % os.path.basename(b["bundle_path"]))
-    remote_bundle = upload(REMOTE, b["bundle_path"], home + sep + ".k2" + sep + "clone-tmp")
+    remote_bundle = upload(REMOTE, b["bundle_path"], folder + sep + "clone-tmp")
     try:
         os.unlink(b["bundle_path"])
     except OSError:
@@ -60425,6 +60488,7 @@ YOUR MESSAGES (sent and received)
                               into, tries, wake, any error. State
                               typed_in_busy means it was typed in while the
                               agent was mid-turn (its CLI queued it).
+                              held_at_prompt: see `state` below.
 
 <handle> from `k2 connections list`. Sidecar sales/reviewer shares that
 workspace tray. Sessions in YOUR workspace (main, sidecars, chat tabs) and
@@ -60515,6 +60579,11 @@ RESPONSE (JSON)
   `"recipient_busy": true` means the agent was mid-turn: its CLI queued
   the message and K2 can't see whether it read it. Check later with
   `k2 msg show <deliveryId>`, or ask.
+
+  `"state": "held_at_prompt"` (still success) means the agent has a
+  permission prompt or a question open on its screen. A message never
+  answers it: K2 typed nothing and delivers when it is answered, or puts
+  the message in the recipient's inbox after 24 hours. Don't send it again.
 
   Failures include `reason` + `hint` fields:
     workspace_not_found  — token didn't match a registered workspace
@@ -60942,7 +61011,7 @@ cmd_schema() {
     {
       "name": "msg log",
       "usage": "k2 msg log [--with <workspace|agent::host>] [--since <time>] [--dir in|out] [--limit N] [--workspace <ws>] [--json]",
-      "description": "This workspace's messages, newest first: the ones it sent and the ones sent to it, messages to and from other servers too. One line each: id, time (UTC), in|out|self, state, the other side, a one-line summary. States: typed_in (typed in while the agent's prompt was idle), typed_in_busy (typed in while the agent was mid-turn: its CLI queued it, out of K2's sight), failed, pending, sent_remote|queued_remote|declined_remote (to another server); delivered|not_delivered for messages from before 0.47.5. An agent reads its own workspace's only (another --workspace: exit 3). Read only. GET /cli/msg/log.",
+      "description": "This workspace's messages, newest first: the ones it sent and the ones sent to it, messages to and from other servers too. One line each: id, time (UTC), in|out|self, state, the other side, a one-line summary. States: typed_in (typed in while the agent's prompt was idle), typed_in_busy (typed in while the agent was mid-turn: its CLI queued it, out of K2's sight), held_at_prompt (the agent has a question open on its screen: typed in when it is answered, else its inbox after 24 hours), failed, pending, sent_remote|queued_remote|declined_remote (to another server); delivered|not_delivered for messages from before 0.47.5. An agent reads its own workspace's only (another --workspace: exit 3). Read only. GET /cli/msg/log.",
       "args": [],
       "flags": [
         {"name": "--with", "arg": "workspace|agent::host", "description": "Only messages to or from this workspace, or this agent on another server."},
@@ -71691,10 +71760,6 @@ if kessel:
     print("Kessel: %s at %s (k2 thread <its handle> to talk to it)" % (kessel.get("name"), kessel.get("path")))
 if d.get("offer") == "meet_kessel":
     print("Next: meet Kessel, the agent that runs K2: k2 setup kessel")
-tours = d.get("tours") or []
-left = sum(1 for t in tours if t.get("available") and not t.get("finished"))
-if left and d.get("enabled"):
-    print("Tours in the app: %d not taken" % left)
 '
 }
 
@@ -76457,6 +76522,13 @@ DID IT ARRIVE?
   prints one with its delivery record. `typed_in_busy` = typed in while
   the agent was mid-turn: its CLI queued it, K2 can't see it land. If it
   matters, ask them, or send again once they're idle.
+  `state: held_at_prompt` = a permission prompt or a question is open on
+  their screen. K2 typed nothing; it delivers when that is answered, or
+  to their inbox after 24 hours. Don't send it again.
+  K2 can read the prompts of Claude, Codex, Grok, Gemini and Cursor. With
+  another AI tool it may type into an open prompt: `k2 read` first.
+  If a message may have been lost (a prompt was open, a compaction), run
+  `k2 msg log --dir in`.
 
 K2 is MIT-licensed open source. To change this box, `k2 feedback ask` with a brief (`k2 study ticket-brief`). To talk in this chat, `k2 thread`.
 EOF
@@ -84180,6 +84252,10 @@ TABS (Workspace settings → Tabs; every window and person on this server)
   design-tab set <ws> on|off        Pin or remove the Design tab (old name: design-mode)
   mobile-tab get <ws>               Show the Mobile tab setting and if it shows here
   mobile-tab set <ws> on|off|auto   Pin, remove, or auto (pinned where a phone can run)
+
+MESSAGES (the owner or an Admin)
+  hold-messages get <ws>            Show if messages wait while the agent asks something (default on)
+  hold-messages set <ws> on|off     Off: messages go in right away, as before 0.47.5
 
 CANONICAL CHAT
   swap-canonical <ws> --agent <harness>
@@ -93124,8 +93200,8 @@ if err is not None:
     sys.stderr.write(json.dumps({"error": err}) + "\n")
     code = err.get("code")
     sys.exit(3 if code in ("person_only", "own_workspace_only", "not_this_agent") else 4 if code in ("not_found", "ambiguous_id") else 2 if code == "usage" else 1)
-# Warnings (assignee_unknown: a name that is not a user on this server)
-# print as JSON on stderr and never change the exit code.
+# Warnings (assignee_unknown: a name kept from before that is no user here
+# now) print as JSON on stderr and never change the exit code.
 for w in d.get("warnings") or []:
     if isinstance(w, dict):
         sys.stderr.write(json.dumps({"warning": {"code": str(w.get("code") or "warning"), "hint": str(w.get("hint") or "")}}) + "\n")
@@ -93423,7 +93499,8 @@ cmd_help_feedback_assign() {
     cat <<'EOF'
 Set who a ticket is assigned to. Usernames are snapshots (owner, or names from
 `k2 users list`) — they do not have to exist forever; removed users still show
-on the board and still match push targeting.
+on the board and still match push targeting. A NEW name that is not a user on
+this server is refused (assignee_unknown), and the ticket keeps who it had.
 
 Replaces the full assignee set (not additive). Prefer assigning at create time
 with `k2 tickets ask … --assign user` when you already know who should own it.
@@ -101020,7 +101097,12 @@ Server:
                                              .media.state is rolled_back, unchanged, not_installed or left
                                              (done); manual (exit 0: run the one sew media upgrade line it
                                              prints, .mediaCommand); failed (exit 3, media_rollback_failed:
-                                             Sew itself is rolled back and running). Never run it again)
+                                             Sew itself is rolled back and running). Never run it again.
+                                             Where the recorder is installed, recording stays on the newer
+                                             recorder and transcriber after either rollback, and sew doctor flags
+                                             them until they are put back with the old release's recorder and
+                                             transcriber files (a later K2 update does that; until then
+                                             k2 hostchat upgrade clears it). The answer says so)
   k2 hostchat rollback --accept-data-loss [--media-tarball FILE] [--json]
                                             (after an upgrade that changed how Sew stores chat, the plain
                                              rollback refuses. This one goes back anyway: chat written since the
@@ -115808,7 +115890,7 @@ Run it as printed. The owner sees the uses, the expiry and your reason, and taps
 
 Each machine that joins waits for approval. Approving is the owner's alone too: `k2 compute node approve <node>…` is refused with `owner_only` and ends with:
 
-    k2 permission request compute.join.approve nodes=<n1,n2> --why "<what you need it for>"
+    k2 permission request compute.join.approve nodes=<node>[,<node>…] --why "<what you need it for>"
 
 The card shows what each machine says about itself (system, CPUs, memory, disk, missing tools), marked unverified, beside what the server saw (when it joined, with which link, over which route). A machine approved or removed since you asked is skipped.
 
@@ -129971,6 +130053,7 @@ case "${1:-help}" in
             case "${2:-}" in
                 design-tab|design-mode) _workspace_pinned_tab_help design ;;
                 mobile-tab)             _workspace_pinned_tab_help mobile ;;
+                hold-messages)          _workspace_pinned_tab_help hold ;;
                 # `k2 workspace --help` points here for folder trust.
                 trust)                  cmd_help_workspace_trust ;;
                 *)                      cmd_help_workspace ;;
@@ -130011,7 +130094,8 @@ case "${1:-help}" in
             force-model-on-resume) shift 2; cmd_workspace_force_model_on_resume "$@" ;;
             design-tab|design-mode) shift; cmd_workspace_pinned_tab design "$@" ;;
             mobile-tab)        shift; cmd_workspace_pinned_tab mobile "$@" ;;
-            *)                 echo "Usage: k2 workspace <list|launch|profile|update|create|open|remove|resources|trust|triage|set-agent-name|set-agent-identity|set-handle|resume-chat-args|swap-canonical|api-key|api-guest-policy|api-skip-permissions|api-host-session-cap|host-session-cell-cap|default-model|force-model-on-resume|design-tab|mobile-tab|...> [args]" >&2; exit 1 ;;
+            hold-messages)     shift; cmd_workspace_pinned_tab hold "$@" ;;
+            *)                 echo "Usage: k2 workspace <list|launch|profile|update|create|open|remove|resources|trust|triage|set-agent-name|set-agent-identity|set-handle|resume-chat-args|swap-canonical|api-key|api-guest-policy|api-skip-permissions|api-host-session-cap|host-session-cell-cap|default-model|force-model-on-resume|design-tab|mobile-tab|hold-messages|...> [args]" >&2; exit 1 ;;
         esac
         ;;
     onboarding)

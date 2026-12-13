@@ -71,6 +71,8 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - **One stuck message to another server no longer holds up the rest.** If a message can't be delivered, the agent that sent it is told why, and you can drop it with `k5 fed outbox drop`.
 - **Unpair or block another server:** `k5 connections unpair <server>` or `k5 connections block <server>`. Messages from a blocked server stop right away, and it can't pair again until you unblock it.
 - Turning on call recording on a new server now waits for its own setup to finish, instead of stopping early.
+- **Chat and voice now run Sew 0.11.9:** posting a message with a link preview right after uploading its picture no longer fails, and video steps down more smoothly on a weak connection.
+- Going back from Sew 0.11.9 to 0.11.7 or older needs `k5 hostchat rollback --accept-data-loss`, because 0.11.9 changes how chat is stored; after a rollback, recording stays on 0.11.9's recorder until a later update puts it back.
 
 ### Experimental features
 These are off until you turn them on.

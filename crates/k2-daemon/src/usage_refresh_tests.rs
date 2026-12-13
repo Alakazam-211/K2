@@ -358,6 +358,40 @@ fn a_switch_during_a_live_check_drops_the_reading_for_both_tokens_with_no_event(
     assert_eq!((events(&mut rx, &a), events(&mut rx, &b)), (0, 0), "no event for a dropped reading");
 }
 
+/// A switch away and back during the live check: the same token is live
+/// at both ends, but the live store held the other token's sign-in for a
+/// while, so the reading is discarded (the switch time is part of the
+/// check, not only who is live; bite: compare only the owner in
+/// `check_once`).
+#[test]
+fn a_switch_away_and_back_during_a_live_check_still_drops_the_reading() {
+    let _f = setup();
+    let a = add_token(Tool::Claude, "a");
+    let b = add_token(Tool::Claude, "b");
+    make_live(Tool::Claude, &a, 1_000);
+    let vendor = Arc::new(FakeVendor::default());
+    let (entered, release) = hold_next(&vendor);
+    install(vendor.clone());
+    let mut rx = crate::session_events::subscribe();
+
+    let waiting = {
+        let (a2, scoped, pinned) = (a.clone(), k2_core::db::scoped_handle_for_test().expect("scoped"), crate::usage_store::current_pin());
+        std::thread::spawn(move || {
+            let _p = pinned.map(pin);
+            k2_core::db::with_scoped_handle(scoped, || request(&a2, Why::Person, Wait::For(Duration::from_secs(10))))
+        })
+    };
+    entered.recv_timeout(Duration::from_secs(5)).expect("the check started");
+    make_live(Tool::Claude, &b, 2_000);
+    make_live(Tool::Claude, &a, 3_000);
+    drop(release);
+    assert_eq!(waiting.join().expect("thread"), Outcome::Ran(Check::Ok));
+
+    assert_eq!(stored_used(&a), None, "never stored, though the same token is live again");
+    assert_eq!(stored_used(&b), None);
+    assert_eq!(events(&mut rx, &a), 0, "no event for a discarded reading");
+}
+
 #[test]
 fn a_switch_to_a_token_while_its_slot_check_runs_keeps_the_reading_on_that_token() {
     let _f = setup();

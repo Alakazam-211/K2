@@ -1913,9 +1913,8 @@ pub fn handle_assign(body: &[u8]) -> CliResponse {
 
 /// `assign` for every door. An app pass (prd-app-tickets-websocket-v1)
 /// needs `tickets:post` in the ticket's room; another room's id or an
-/// unknown id is 403 `skin_room` (no 404 oracle). It may name someone who
-/// is not a user on this server and gets the `assignee_unknown` warning;
-/// the owner / Connect door refuses a new name like that (below).
+/// unknown id is 403 `skin_room` (no 404 oracle). It may name someone not a
+/// user here (`assignee_unknown` warning); the owner / Connect door refuses it.
 pub(crate) fn handle_assign_gated(body: &[u8], skin: Option<&SkinPass>) -> CliResponse {
     let b: AssignBody = match serde_json::from_slice(body) {
         Ok(b) => b,

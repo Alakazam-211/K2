@@ -383,10 +383,10 @@ pub(super) const ROWS: &[Route] = &[
     // k2-ptyd S3 (P52): quit the daemon and end its agents.
     post("/cli/daemon/stop", Admin),
     post("/cli/daemon/update/apply", Admin),
-    post("/cli/daemon/update/check", Admin),
-    // 0.46.3: cached latest-known version, readable by every login.
     // "Get beta updates" as the daemon reads it, readable by every login.
     get("/cli/daemon/update/channel", Member),
+    post("/cli/daemon/update/check", Admin),
+    // 0.46.3: cached latest-known version, readable by every login.
     get("/cli/daemon/update/latest", Member),
     post("/cli/daemon/update/start", Admin),
     get("/cli/daemon/update/status", Admin),

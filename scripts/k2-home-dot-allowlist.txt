@@ -78,6 +78,7 @@ crates/k2-client/src/k5_bridge/restore.rs :: crate::paths::k2_home_in( :: the sw
 crates/k2-client/src/k5_bridge/retire.rs :: crate::paths::k2_home_in( :: the switch: K2's retirement, in K2's home
 crates/k2-client/src/k5_bridge/switch_wait.rs :: crate::paths::k2_home_in( :: the switch: waits on K2's home
 crates/k2-client/src/migration_home.rs :: if legacy { crate::paths::k2_home_in(home) } :: K2's own 0.40 move from the older folder; any other brand asks home_in_use there
+crates/k2-root-helper/src/server_home.rs :: pub const K2_DIR: &str = ".k2"; :: the root helper links no K2 crate: it names the server's home folder itself, ~/.k2 or K5's own ~/.k5 (name_in, gain-only)
 crates/k2-client/src/wake.rs :: return crate::paths::k2_home_in(user_home); :: brand k2's log folder, as fielded (under a brand check); every other brand's logs are outside the homes
 crates/k2-core/src/private_home.rs :: canonical == crate::paths::k2_home_in(home) :: a compare: the older .k2so folder is tightened only by the build whose home is ~/.k2
 crates/k2-core/src/zen/sync.rs :: let real_zens = [crate::paths::k2_home_in(real) :: a test guard: a test may reach neither K2's real home nor this build's

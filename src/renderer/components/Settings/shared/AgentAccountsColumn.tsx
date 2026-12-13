@@ -39,6 +39,7 @@ import { findLimitsLogin, type LimitsLogin } from '@/lib/usage-limits'
 import { useUsageLimitsStore, watchUsageLimits } from '@/stores/usage-limits'
 import { LimitBar } from '@/components/Usage/LimitBar'
 import {
+  asOfAgoText,
   checkedAgoText,
   clearDefaultLogin,
   errorText,
@@ -192,9 +193,12 @@ function UsageMeter({
   if (!usage || account.kind === 'api_key') return null
   const windows = usage.windows ?? []
   // Each token's own last reading, with its age: a failed check keeps the
-  // old time and says so, so old numbers never read as just checked.
+  // old time and says so, so old numbers never read as just checked. A
+  // single-record daemon says when the numbers were measured (`asOf`), so a
+  // held or stale number reads "as of 12 min ago", as the top bar does.
+  const asOfSecs = rfc3339Secs(usage.asOf ?? '')
   const checkedSecs = limits ? rfc3339Secs(limits.checkedAt) : usageCheckedAtSecs(account)
-  const age = checkedAgoText(checkedSecs, now)
+  const age = asOfSecs !== null ? asOfAgoText(asOfSecs, now) : checkedAgoText(checkedSecs, now)
   const state = limitState(usage)
   const why = state === 'ok' || state === 'probe_failed' || state === 'no_window' ? null : limitStateText(usage)
   const live = sourceText(usage.source)

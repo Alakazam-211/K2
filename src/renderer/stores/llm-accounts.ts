@@ -778,6 +778,16 @@ export function checkedAgoText(secs: number | null, nowMs: number = Date.now()):
   return `checked ${Math.floor(d / 86400)} d ago`
 }
 
+/** "as of 12 min ago" for a reading's measured time (the daemon's `asOf`,
+ *  unix seconds): how old the numbers are, not when a check last ran. */
+export function asOfAgoText(secs: number, nowMs: number = Date.now()): string {
+  const d = Math.max(0, Math.floor(nowMs / 1000) - secs)
+  if (d < 60) return 'as of just now'
+  if (d < 3600) return `as of ${Math.floor(d / 60)} min ago`
+  if (d < 86400) return `as of ${Math.floor(d / 3600)} h ago`
+  return `as of ${Math.floor(d / 86400)} d ago`
+}
+
 /** A unix-seconds time as a person reads it ("Oct 14, 2:20 PM"). */
 export function formatWhen(secs: number): string {
   return new Date(secs * 1000).toLocaleString(undefined, {

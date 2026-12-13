@@ -33,7 +33,7 @@ import {
   noDefaultText,
   switchConfirmText,
 } from './AgentAccountsColumn'
-import { resetLlmAccountsForTests, parseAccountsDoc, errorText } from '@/stores/llm-accounts'
+import { resetLlmAccountsForTests, parseAccountsDoc, errorText, asOfAgoText } from '@/stores/llm-accounts'
 import { resetUsageLimitsForTests } from '@/stores/usage-limits'
 import { DaemonHttpError } from '@/lib/daemon-http-error'
 import { AGENTS_MANIFEST } from '../sections/AgentsSection'
@@ -905,6 +905,32 @@ describe('Usage v2 limit bars from /cli/usage/limits (Owner / Admin)', () => {
     await waitFor(() =>
       expect(h.daemonCliPost).toHaveBeenCalledWith('usage/limits/refresh', { accountId: 'acc_home' }),
     )
+  })
+
+  it("a single-record daemon's asOf (when the numbers were measured) is the age, not the last check", async () => {
+    // The vendor was asked a minute ago, but the numbers it kept are 12
+    // minutes old: Settings says so, as the top bar's hover does.
+    h.daemonCliGet.mockImplementation(async (route: string, params?: Record<string, string>) => {
+      if (route !== 'usage/limits') return routeGet(route, params)
+      const doc = limitsDoc() as { tools: { logins: Record<string, unknown>[] }[] }
+      const work = doc.tools[0].logins[0]
+      work.checkedAt = iso(T0 - 60_000)
+      work.asOf = iso(T0 - 12 * 60_000)
+      return doc
+    })
+    await renderColumn()
+    await waitFor(() => expect(screen.getByTestId('llm-usage-age-acc_work').textContent).toContain('Usage as of 12 min ago'))
+    expect(screen.getByTestId('llm-usage-age-acc_work').textContent).not.toContain('checked')
+    // A daemon on the old path sends no asOf: the check time, as before.
+    expect(screen.getByTestId('llm-usage-age-acc_home').textContent).toContain('Usage checked 3 h ago')
+  })
+
+  it('asOfAgoText', () => {
+    const now = 1_000_000_000
+    expect(asOfAgoText(1_000_000 - 10, now)).toBe('as of just now')
+    expect(asOfAgoText(1_000_000 - 720, now)).toBe('as of 12 min ago')
+    expect(asOfAgoText(1_000_000 - 7200, now)).toBe('as of 2 h ago')
+    expect(asOfAgoText(1_000_000 - 3 * 86400, now)).toBe('as of 3 d ago')
   })
 
   it("a Member's 403 leaves each row on its wallet reading and offers no per-login check", async () => {

@@ -40,6 +40,7 @@ use serde_json::{json, Value};
 
 use super::hooks::{HandStep, Place};
 use super::plan::Plan;
+use crate::brand::PRODUCT_NAME;
 use crate::k5_bridge::receive::control::Answer;
 use crate::k5_bridge::receive::{Received, VaultWritten};
 
@@ -200,7 +201,7 @@ impl<'a> Handover<'a> {
             };
             let _ = helper.abort_and_close();
             if tries > 0 && refused.reason == "k2-not-armed" {
-                return Err(format!("{K2_CLOSED}: K2 stopped while K5 waited for its handover"));
+                return Err(format!("{K2_CLOSED}: K2 stopped while {PRODUCT_NAME} waited for its handover"));
             }
             if refused.reason != K2_STILL_GATHERING {
                 return Err(refusal(&refused));
@@ -209,7 +210,7 @@ impl<'a> Handover<'a> {
             // once it was seen: an app somewhere else isn't found at all.
             let runs = (self.k2.k2_app_runs)();
             if k2_app_seen && !runs {
-                return Err(format!("{K2_CLOSED}: K2's app closed while K5 waited for its handover"));
+                return Err(format!("{K2_CLOSED}: K2's app closed while {PRODUCT_NAME} waited for its handover"));
             }
             k2_app_seen |= runs;
             let waited = (self.k2.clock)().saturating_sub(began);

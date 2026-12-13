@@ -354,10 +354,26 @@ const EXACT_WRITE: (&str, &str, &str, usize) = (
     2,
 );
 
+/// The second, approved with K5's takeover (security call, 0.47.5): the
+/// takeover's `MacKeychain::put_checked` adds the items K2 handed over as
+/// K5's own (delete, then `SecItemAdd`), and only K5 reads them, so no other
+/// program's `security` read can be made to prompt by a partition-list
+/// change. The same class as `keychain_exact`'s K2-only items. Pinned the
+/// same way: this file, this call (its `extern` declaration plus one use)
+/// and the file's `MacKeychain`.
+const TAKEOVER_WRITE: (&str, &str, &str, usize) = (
+    "crates/k2-client/src/k5_bridge/mac/keychain.rs",
+    "SecItemAdd(",
+    "pub struct MacKeychain",
+    2,
+);
+
+/// Every pinned exemption from the scan.
+const EXEMPT_WRITES: [(&str, &str, &str, usize); 2] = [EXACT_WRITE, TAKEOVER_WRITE];
+
 /// Every in-process Keychain data write under `root`'s `dirs`, as
-/// `"<path>: <call>"`, after the single exemption.
+/// `"<path>: <call>"`, after the pinned exemptions ([`EXEMPT_WRITES`]).
 fn in_process_write_hits(root: &Path, dirs: &[&str]) -> Vec<String> {
-    let (exempt_file, exempt_call, exempt_marker, exempt_count) = EXACT_WRITE;
     let mut hits = Vec::new();
     for dir in dirs {
         let mut stack = vec![root.join(dir)];
@@ -375,8 +391,10 @@ fn in_process_write_hits(root: &Path, dirs: &[&str]) -> Vec<String> {
                 let rel = p.strip_prefix(root).unwrap_or(&p).to_string_lossy().replace('\\', "/");
                 for b in IN_PROCESS_WRITES {
                     let mut n = text.matches(b).count();
-                    if rel == exempt_file && *b == exempt_call && text.contains(exempt_marker) && n == exempt_count {
-                        n -= exempt_count;
+                    for (exempt_file, exempt_call, exempt_marker, exempt_count) in EXEMPT_WRITES {
+                        if rel == exempt_file && *b == exempt_call && text.contains(exempt_marker) && n == exempt_count {
+                            n -= exempt_count;
+                        }
                     }
                     for _ in 0..n {
                         hits.push(format!("{rel}: {b}"));
@@ -393,14 +411,16 @@ fn no_source_file_writes_keychain_item_data_in_process() {
     // The ratchet behind the 0.45.2 fix: changing an item's data from a
     // K2 process replaces its partition list with K2's, and every
     // `security` read (Claude Code's) then prompts. Only this module's
-    // tests may call these, plus the K2-only writer (above).
+    // tests may call these, plus the two pinned writers (above).
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
     let root = dunce::canonicalize(&root).unwrap_or(root);
     let hits = in_process_write_hits(&root, &["crates/k2-core/src", "crates/k2-client/src", "crates/k2-daemon/src"]);
     assert!(hits.is_empty(), "in-process keychain data writes: {hits:#?}");
-    // The exemption is live: the K2-only write is still where it was.
-    let exact = std::fs::read_to_string(root.join(EXACT_WRITE.0)).expect("the exact writer");
-    assert!(exact.contains(EXACT_WRITE.2) && exact.matches(EXACT_WRITE.1).count() == EXACT_WRITE.3, "the K2-only write moved: update EXACT_WRITE");
+    // The exemptions are live: each pinned write is still where it was.
+    for (file, call, marker, count) in EXEMPT_WRITES {
+        let text = std::fs::read_to_string(root.join(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
+        assert!(text.contains(marker) && text.matches(call).count() == count, "the pinned write in {file} moved: update EXEMPT_WRITES");
+    }
 }
 
 #[test]
@@ -427,6 +447,31 @@ fn the_exact_writer_exemption_covers_exactly_one_call_in_one_file() {
     write(file, &format!("{marker};\n{decl}\nfn w() {{ SecKeychainItemCreateFromContent(1) }}\n"));
     write("crates/k2-client/src/other.rs", &format!("{decl}\nfn w() {{ SecKeychainItemCreateFromContent(1) }}\n"));
     assert_eq!(scan().len(), 2, "{:?}", scan());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn the_takeover_exemption_covers_exactly_one_call_in_one_file() {
+    let root = std::env::temp_dir().join(format!("k2-kc-scan-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
+    let (file, call, marker, _) = TAKEOVER_WRITE;
+    std::fs::create_dir_all(root.join(file).parent().expect("its folder")).unwrap();
+    let write = |rel: &str, body: &str| std::fs::write(root.join(rel), body).unwrap();
+    let scan = || in_process_write_hits(&root, &["crates/k2-client/src"]);
+    let decl = "extern \"C\" { fn SecItemAdd(a: u32, b: u32) -> i32; }";
+
+    // The real shape: the declaration and one call, in MacKeychain's file. Exempt.
+    write(file, &format!("{marker};\n{decl}\nfn w() {{ SecItemAdd(1, 2); }}\n"));
+    assert!(scan().is_empty(), "{:?}", scan());
+    // A second call in the same file fails.
+    write(file, &format!("{marker};\n{decl}\nfn w() {{ SecItemAdd(1, 2); SecItemAdd(3, 4); }}\n"));
+    assert!(!scan().is_empty(), "two writes in the file must fail");
+    // Without MacKeychain there, nothing is exempt.
+    write(file, &format!("{decl}\nfn w() {{ SecItemAdd(1, 2); }}\n"));
+    assert_eq!(scan().len(), 2, "{:?}", scan());
+    // The same call in another file is never exempt.
+    write(file, &format!("{marker};\n{decl}\nfn w() {{ SecItemAdd(1, 2); }}\n"));
+    write("crates/k2-client/src/other.rs", &format!("{decl}\nfn w() {{ SecItemAdd(1, 2); }}\n"));
+    assert_eq!(scan(), [format!("crates/k2-client/src/other.rs: {call}"), format!("crates/k2-client/src/other.rs: {call}")], "{:?}", scan());
     let _ = std::fs::remove_dir_all(&root);
 }
 

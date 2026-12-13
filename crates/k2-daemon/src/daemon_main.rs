@@ -730,17 +730,7 @@ async fn async_main() {
     // wins in federation::enabled()).
     k2_core::federation::set_enabled(k2_core::app_settings::load().federation_enabled);
     k2_core::compute::set_enabled(k2_core::app_settings::load().compute_preview);
-    // One usage record per token, on by default from 0.47.5: an existing
-    // settings file (whose saves wrote the old default, off) is moved over
-    // once, then the switch is synced. A person's later off sticks.
-    match k2_core::app_settings::apply_usage_single_record_default() {
-        Ok(k2_core::app_settings::UsageSingleRecordDefault::TurnedOn) => {
-            k2_core::log_debug!("[usage] one usage record per token is now on (0.47.5 default)");
-        }
-        Ok(_) => {}
-        Err(e) => k2_core::log_debug!("[usage] one-usage-record default pass failed: {e}"),
-    }
-    crate::usage_store::set_single_record(k2_core::app_settings::load().usage_single_record);
+    crate::usage_store::boot_switch();
     // Antigravity usage (research-antigravity-usage-v1): limits on by
     // default, token history off by default.
     crate::subscription_usage::agy::set_enabled(k2_core::app_settings::load().usage_antigravity_limits);

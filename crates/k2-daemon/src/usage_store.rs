@@ -53,6 +53,20 @@ pub fn set_single_record(on: bool) {
     SETTING.store(on, Ordering::Relaxed);
 }
 
+/// At daemon boot: one usage record per token is on by default from 0.47.5.
+/// An existing settings file (whose saves wrote the old default, off) is
+/// moved over once, then the switch is synced. A person's later off sticks.
+pub fn boot_switch() {
+    match k2_core::app_settings::apply_usage_single_record_default() {
+        Ok(k2_core::app_settings::UsageSingleRecordDefault::TurnedOn) => {
+            k2_core::log_debug!("[usage] one usage record per token is now on (0.47.5 default)");
+        }
+        Ok(_) => {}
+        Err(e) => k2_core::log_debug!("[usage] one-usage-record default pass failed: {e}"),
+    }
+    set_single_record(k2_core::app_settings::load().usage_single_record);
+}
+
 /// The one gate. On = the single-record path everywhere; off = today's.
 pub fn single_record_on() -> bool {
     #[cfg(test)]

@@ -313,13 +313,6 @@ where
     })
 }
 
-/// "Show Antigravity limits" starts on (as T3 Code),
-/// except on macOS: off there until a signed-in run on a real Mac shows that
-/// agy never asks for the Keychain when K2 starts it.
-pub fn default_antigravity_limits() -> bool {
-    !cfg!(target_os = "macos")
-}
-
 fn default_true() -> bool {
     true
 }
@@ -533,23 +526,11 @@ pub struct AppSettings {
     /// set. Owner-only to change. Default MUST stay OFF.
     #[serde(default)]
     pub compute_preview: bool,
-    /// One record per token for the usage percent
-    /// (prd-usage-single-source-v1). Owner-only. On by default from 0.47.5:
-    /// the daemon tests prove a woken pane's replayed snapshot, two panes
-    /// taking turns on one token, and a session that started before a
-    /// switch can't move the number; a real reset still reads 0; and a
-    /// vendor check that overlapped a switch is never stored
-    /// (`usage_store_tests`, `usage_live_single_tests`,
-    /// `usage_refresh_tests`). Off = the old path (the shared file plus the
-    /// per-token row), still served and tested with the switch off; it
-    /// retires one release after this default ships (S7).
+    /// One record per token for the usage percent (prd-usage-single-source-v1). Owner-only;
+    /// on by default from 0.47.5 (why, and the pass for older files: `app_settings/usage_default.rs`). Off = the old path.
     #[serde(default = "default_true")]
     pub usage_single_record: bool,
-    /// The 0.47.5 "one usage record by default" pass ran for this settings
-    /// file, or a person set `usageSingleRecord` themselves (wire
-    /// `usageSingleRecordDefaultApplied`, [`apply_usage_single_record_default`]).
-    /// While true, nothing but a person changes `usageSingleRecord` again,
-    /// so an owner's off sticks.
+    /// The [`apply_usage_single_record_default`] pass ran, or a person set `usageSingleRecord` (wire `usageSingleRecordDefaultApplied`).
     #[serde(default)]
     pub usage_single_record_default_applied: bool,
     /// "Show Antigravity limits" (research-antigravity-usage-v1 §4A):
@@ -1836,6 +1817,8 @@ pub fn migrate_legacy_apps_switch() -> Result<bool, String> {
     Ok(true)
 }
 
+mod usage_default;
+pub use usage_default::{apply_usage_single_record_default, default_antigravity_limits, UsageSingleRecordDefault, USAGE_SINGLE_RECORD_DEFAULT_KEY};
 /// The settings key that records the 0.46.11 permission-cards pass.
 pub const PERMISSION_CARDS_DEFAULT_KEY: &str = "permissionCardsDefaultApplied";
 
@@ -2000,58 +1983,6 @@ pub fn apply_card_tiers_default(owner_turned_off: &dyn Fn() -> bool) -> Result<C
     };
     obj.insert("cardTiers".to_string(), serde_json::Value::Bool(outcome != CardTiersDefault::KeptOffByOwner));
     obj.insert(CARD_TIERS_DEFAULT_KEY.to_string(), serde_json::Value::Bool(true));
-    let json = serde_json::to_string_pretty(&serde_json::Value::Object(obj)).map_err(|e| format!("serialize settings: {e}"))?;
-    write_settings_file(&json)?;
-    Ok(outcome)
-}
-
-/// The settings key that records the 0.47.5 one-usage-record pass.
-pub const USAGE_SINGLE_RECORD_DEFAULT_KEY: &str = "usageSingleRecordDefaultApplied";
-
-/// What [`apply_usage_single_record_default`] found and did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum UsageSingleRecordDefault {
-    /// No settings file (or one that isn't a JSON object): on by the
-    /// default. Nothing written.
-    NoFile,
-    /// The pass ran before, or a person set the switch: nothing touched.
-    AlreadyApplied,
-    /// Stored on already (a person turned the preview on): marked.
-    KeptOn,
-    /// Never set, or stored off: turned on, once. Every save before 0.47.5
-    /// wrote `usageSingleRecord: false` (the old default), and no audit
-    /// line records a person's choice, so a stored off can't be told from
-    /// "never touched".
-    TurnedOn,
-}
-
-/// The 0.47.5 one-time move to "one usage record per token by default"
-/// for a server that already has a settings file. Called at daemon boot,
-/// before the setting is synced into the gate. A stored
-/// `usageSingleRecord: false` is the old default written by a full save,
-/// so it turns on, once; [`USAGE_SINGLE_RECORD_DEFAULT_KEY`] is written in
-/// the same write, and while it is true this does nothing again, so a
-/// later off from the owner sticks. Every other key is left as it was.
-pub fn apply_usage_single_record_default() -> Result<UsageSingleRecordDefault, String> {
-    let _guard = settings_lock().lock();
-    let file = settings_file();
-    let raw = match fs::read_to_string(&file) {
-        Ok(raw) => raw,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(UsageSingleRecordDefault::NoFile),
-        Err(e) => return Err(format!("read {file:?}: {e}")),
-    };
-    let Ok(serde_json::Value::Object(mut obj)) = serde_json::from_str::<serde_json::Value>(&raw) else {
-        return Ok(UsageSingleRecordDefault::NoFile);
-    };
-    if obj.get(USAGE_SINGLE_RECORD_DEFAULT_KEY) == Some(&serde_json::Value::Bool(true)) {
-        return Ok(UsageSingleRecordDefault::AlreadyApplied);
-    }
-    let outcome = match obj.get("usageSingleRecord").and_then(serde_json::Value::as_bool) {
-        Some(true) => UsageSingleRecordDefault::KeptOn,
-        _ => UsageSingleRecordDefault::TurnedOn,
-    };
-    obj.insert("usageSingleRecord".to_string(), serde_json::Value::Bool(true));
-    obj.insert(USAGE_SINGLE_RECORD_DEFAULT_KEY.to_string(), serde_json::Value::Bool(true));
     let json = serde_json::to_string_pretty(&serde_json::Value::Object(obj)).map_err(|e| format!("serialize settings: {e}"))?;
     write_settings_file(&json)?;
     Ok(outcome)
@@ -2415,12 +2346,7 @@ pub fn update(mut partial: serde_json::Value) -> Result<AppSettings, String> {
             obj.insert(CARD_TIERS_DEFAULT_KEY.to_string(), serde_json::Value::Bool(true));
         }
     }
-    // 0.47.5: the same for the one-usage-record switch.
-    if partial.get("usageSingleRecord").is_some() {
-        if let Some(obj) = partial.as_object_mut() {
-            obj.insert(USAGE_SINGLE_RECORD_DEFAULT_KEY.to_string(), serde_json::Value::Bool(true));
-        }
-    }
+    usage_default::mark_a_persons_choice(&mut partial);
     let current = load();
     let mut current_val = serde_json::to_value(&current)
         .map_err(|e| format!("serialize current settings: {e}"))?;
@@ -2563,6 +2489,7 @@ pub fn reset() -> Result<AppSettings, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    mod usage_default_tests;
 
     /// Each test points HOME at a fresh tempdir so `~/.k2/settings.json`
     /// is isolated from the developer's real settings file and from
@@ -3986,73 +3913,6 @@ mod tests {
         assert_eq!(stored_json()[CARD_TIERS_DEFAULT_KEY], true);
         assert_eq!(apply_card_tiers_default(&no_off_on_record).unwrap(), CardTiersDefault::AlreadyApplied);
         assert!(!load().card_tiers);
-    }
-
-    /// 0.47.5: one usage record per token is the default. A fresh server
-    /// reads on with nothing written; a new server's file is marked (bite:
-    /// the serde default or `Default` back to off).
-    #[test]
-    fn usage_single_record_default_on_for_a_fresh_server() {
-        let _g = TEST_LOCK.lock();
-        let _home = HomeGuard::new();
-        assert!(AppSettings::default().usage_single_record, "the default is on");
-        assert!(load().usage_single_record, "no settings file: on");
-        assert_eq!(apply_usage_single_record_default().unwrap(), UsageSingleRecordDefault::NoFile);
-        assert!(!settings_file().exists(), "the pass writes nothing for a fresh server");
-        assert_eq!(apply_new_server_defaults(&not_in_use).unwrap(), NewServerDefaults::TurnedOn);
-        assert_eq!(stored_json()[USAGE_SINGLE_RECORD_DEFAULT_KEY], true, "a new server's file is already marked");
-        assert_eq!(apply_usage_single_record_default().unwrap(), UsageSingleRecordDefault::AlreadyApplied);
-        assert!(load().usage_single_record);
-        // A file from before the key existed reads on.
-        fs::write(settings_file(), r#"{"defaultAgent": "codex"}"#).unwrap();
-        assert!(load().usage_single_record, "a file without the key reads the new default");
-    }
-
-    /// An existing install that never chose: every save wrote the old
-    /// default (`false`), so the pass turns it on once and keeps every
-    /// other key (bite: skip the pass's write).
-    #[test]
-    fn usage_single_record_turns_on_once_on_an_existing_server() {
-        let _g = TEST_LOCK.lock();
-        let _home = HomeGuard::new();
-        ensure_dir();
-        fs::write(settings_file(), r#"{"defaultAgent": "codex", "usageSingleRecord": false}"#).unwrap();
-        assert!(!load().usage_single_record, "the stored off reads as off before the pass");
-        assert_eq!(apply_usage_single_record_default().unwrap(), UsageSingleRecordDefault::TurnedOn);
-        let v = stored_json();
-        assert_eq!(v["usageSingleRecord"], true, "{v}");
-        assert_eq!(v[USAGE_SINGLE_RECORD_DEFAULT_KEY], true, "{v}");
-        assert_eq!(v["defaultAgent"], "codex", "{v}");
-        assert_eq!(v.as_object().unwrap().len(), 3, "nothing else is added: {v}");
-        assert!(load().usage_single_record);
-        assert_eq!(apply_usage_single_record_default().unwrap(), UsageSingleRecordDefault::AlreadyApplied);
-
-        // A person turned the preview on: kept.
-        fs::write(settings_file(), r#"{"usageSingleRecord": true}"#).unwrap();
-        assert_eq!(apply_usage_single_record_default().unwrap(), UsageSingleRecordDefault::KeptOn);
-        assert!(load().usage_single_record);
-    }
-
-    /// Off still works: a person's off after the pass, or before any pass
-    /// ran, survives every later boot (bite: don't mark a person's write).
-    #[test]
-    fn usage_single_record_a_persons_off_sticks() {
-        let _g = TEST_LOCK.lock();
-        let _home = HomeGuard::new();
-        ensure_dir();
-        fs::write(settings_file(), r#"{}"#).unwrap();
-        assert_eq!(apply_usage_single_record_default().unwrap(), UsageSingleRecordDefault::TurnedOn);
-        update(serde_json::json!({"usageSingleRecord": false})).unwrap();
-        for _ in 0..3 {
-            assert_eq!(apply_usage_single_record_default().unwrap(), UsageSingleRecordDefault::AlreadyApplied);
-            assert!(!load().usage_single_record, "off sticks across boots");
-        }
-
-        fs::remove_file(settings_file()).unwrap();
-        update(serde_json::json!({"usageSingleRecord": false})).unwrap();
-        assert_eq!(stored_json()[USAGE_SINGLE_RECORD_DEFAULT_KEY], true, "the write itself marks the choice");
-        assert_eq!(apply_usage_single_record_default().unwrap(), UsageSingleRecordDefault::AlreadyApplied);
-        assert!(!load().usage_single_record);
     }
 
     #[test]

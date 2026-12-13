@@ -3134,17 +3134,22 @@ pub fn skin_room_response() -> CliResponse {
 /// `skin_room` for a tied login whose own grant names a room the tie holds
 /// back (0.46.8): says so, and what clears it. Only ever about the person's
 /// own grant, never about the room they asked for, so it is no oracle on
-/// which rooms exist. Every other answer keeps its bytes.
+/// which rooms exist. Every other answer keeps its bytes. [`SKIN_ROOM_JSON`]
+/// is matched as JSON, a `reason` key (the Thread's, 0.47.5) kept.
 pub fn explain_skin_room<'a>(status: &str, body: &'a str) -> std::borrow::Cow<'a, str> {
     use std::borrow::Cow;
-    if !status.starts_with("403") || body != SKIN_ROOM_JSON {
+    let candidate = status.starts_with("403") && body.contains("\"skin_room\"");
+    let Some(mut v) = candidate.then(|| serde_json::from_str::<serde_json::Value>(body).ok()).flatten() else { return Cow::Borrowed(body) };
+    let reason = v["error"].as_object_mut().and_then(|e| e.remove("reason"));
+    if serde_json::from_str::<serde_json::Value>(SKIN_ROOM_JSON).ok().as_ref() != Some(&v) {
         return Cow::Borrowed(body);
     }
-    let hint = crate::routes::pass_gate::request_pass().and_then(|t| tied_room_hint(&t));
-    match hint {
-        Some(h) => Cow::Owned(serde_json::json!({ "ok": false, "error": { "code": "skin_room", "hint": h } }).to_string()),
-        None => Cow::Borrowed(body),
+    let Some(h) = crate::routes::pass_gate::request_pass().and_then(|t| tied_room_hint(&t)) else { return Cow::Borrowed(body) };
+    v["error"]["hint"] = h.into();
+    if let Some(r) = reason {
+        v["error"]["reason"] = r;
     }
+    Cow::Owned(v.to_string())
 }
 
 /// [`explain_skin_room`]'s words, when this pass is a tied login with rooms

@@ -226,6 +226,9 @@ async fn another_room_waits_for_the_persons_password_and_the_answer_says_so() {
     let hint = r.json()["error"]["hint"].as_str().expect("hint").to_string();
     assert!(hint.contains("Waiting for reset (agent-tied)") && hint.contains(&b.ops.handle), "{hint}");
     assert!(hint.contains("chooses their own password") && hint.contains(&format!("{CLI_NAME} app user invite {u} --app {}", b.shop_name)), "{hint}");
+    // The Thread's refusal carries its reason key (0.47.5), and the hint is
+    // still the explained one: matched by code, not by the exact bytes.
+    assert_eq!(r.json()["error"]["reason"], "not_allowed", "{}", r.body);
     let r2 = bearer(port, "GET", "/cli/thread?addr=no-such-room", &s, None).await;
     assert_eq!(r2.body, r.body, "the answer never says which rooms exist");
 

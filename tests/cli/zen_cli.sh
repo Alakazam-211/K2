@@ -177,7 +177,10 @@ echo "== links has its own help page (0.46.4) =="
 capture zen links --help
 assert_eq "links --help exit" "$rc" "0"
 assert_contains "links --help is its own page" "$out" "k2 zen links — the sites a Garden opens"
-assert_contains "links --help says agents only read" "$out" "Agents can read the list, never add to it or forget a site"
+# a089871b8c (0.47.1 Let agent): agents may forget a site (it only narrows);
+# only the person adds one, on K2's card.
+assert_contains "links --help: agents read and may forget" "$out" "Agents read the list and may forget a site (it only narrows)"
+assert_contains "links --help: only the person adds" "$out" "person adds one, on K2's own card."
 case "$out" in *"k2 zen — build Zen Gardens"*) bad "links --help printed the general zen help" ;; *) ok "links --help is not the general zen help" ;; esac
 capture zen links forget --help
 assert_eq "links forget --help exit" "$rc" "0"

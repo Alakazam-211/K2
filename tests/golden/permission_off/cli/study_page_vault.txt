@@ -25,8 +25,7 @@ START HERE
 ASKING: YOU MAKE THE CHOICES
   Pick on the card: --for (sites), --delivery fetch|file|env, --scope, --kind;
   fetch: --inject-dst header:<N>|query:<p>|basic. Prefer fetch to exact sites
-  (the default with --for); no --for: a file (k2 vault file NAME). file/env
-  only when a tool must read it. Bad card: k2 thread withdraw <addr> <id>.
+  (no --for: a file; file/env for a tool). Bad: k2 thread withdraw <addr> <id>.
 
 HOW YOU GET A SECRET (delivery)
   fetch   K2 makes the HTTPS call and adds the key. You never see it.
@@ -34,8 +33,7 @@ HOW YOU GET A SECRET (delivery)
           Only to the secret's sites. Where the key goes in the request
           (header and format) was fixed by whoever created the secret —
           you just name it. Replies mask every vault value as [k2v:NAME].
-          Some secrets are signers: K2 signs the request (OVH, HMAC, HMAC
-          with a timestamp). Same command.
+          Some secrets are signers: K2 signs (SIGNED REQUESTS below).
   file    $K2_SECRETS_DIR/<NAME>, memory-backed, removed at session end.
           You (and anything you run) CAN read it; opt-in. Granted while
           you run: it arrives within a minute (k2 vault sync: now). A copy
@@ -57,19 +55,16 @@ KINDS AND DELIVERY (--kind on set; the default delivery follows it)
                                agent  plain ssh and git (--delivery agent)
   tls_key                      file   the server reads $K2_SECRETS_DIR/NAME
   Every kind allows fetch, file and env (up to its ceiling, default env);
-  api only if the delivery or ceiling says api. Change it with
-  k2 vault delivery NAME file|env. Fetch needs sites (--for) and puts the
-  value in one place: --inject-dst header:<Name> (default Authorization:
-  Bearer), query:<param>, basic, or body ({{secret}}; a person only).
+  api only if the delivery or ceiling says api (k2 vault delivery NAME).
+  Fetch needs sites (--for), the value in one place: --inject-dst header:<N>
+  (default Authorization: Bearer), query:<p>, basic, body (a person only).
 
 SIGNED REQUESTS AND SCRIPTS
   A person (or your workspace, for its own secrets) makes a secret a
   signer once: k2 vault set OVH_EU --sign ovh --preset ovh-eu < keys.json
-  (presets ovh-eu|ovh-ca|ovh-us; the value is the three OVH keys as JSON),
-  or --sign hmac-sha256 / hmac-sha256-ts --sign-header … (k2 vault set
-  --help). Then k2 vault fetch --secret OVH_EU URL signs every call.
-  Scripts: k2 vault fetch --json-out prints {status, headers, truncated,
-  redirected, body|bodyB64} (k2 vault fetch --help); 8 in parallel is fine.
+  (the three OVH keys as JSON; also ovh-ca|ovh-us, or --sign hmac-sha256 /
+  hmac-sha256-ts: k2 vault set --help). k2 vault fetch then signs each call.
+  Scripts: k2 vault fetch --json-out (k2 vault fetch --help); 8 in parallel.
 
 REFERENCES, NOT COPIES
   k2v://ws/<workspace>/<NAME>   k2v://server/<NAME>
@@ -81,57 +76,48 @@ WHO SETS WHAT
   Stripe, OpenAI, Anthropic, xAI, Gemini, GitHub, Slack, Supabase fill this
   in). Exact hosts only; wildcards are for people, and never over shared
   suffixes (*.supabase.co, *.vercel.app, *.k2.dev are many owners).
-  You may narrow, lower or disable a secret a person gave you, and rotate
-  it with a new value from the provider (the owner is told, with undo).
-  You may not widen its sites, raise its delivery, share it, or read it
+  A secret a person gave you: you may narrow, lower, disable or rotate it
+  (a new value from the provider; the owner is told, with undo), never
+  widen its sites, raise its delivery, share it or read it
   (vault_owner_confirm_required → ask the owner in Settings → Vault).
-  Secrets your workspace created are yours to widen.
-  "Let this agent manage server-wide secrets" (vault_manage) lets an IT agent
-  share server secrets with OTHER workspaces — never its own.
-  compute:<ws>/<node> grants (a secret as env in compute jobs on another
-  machine) are people only, for every agent: ask your owner with the
-  exact line `k2 compute run --secret` prints (k2 study compute, SECRETS).
+  Secrets your workspace created are yours to widen. "Let this agent
+  manage server-wide secrets" (vault_manage) lets an IT agent share server
+  secrets with OTHER workspaces — never its own. compute:<ws>/<node> grants
+  (a secret as env in compute jobs) are people only, for every agent: ask
+  your owner with the line `k2 compute run --secret` prints.
 
 PEOPLE ONLY
   The recovery key, the vault password (an Owner sets it up, with their
   own sign-in password), reveal, key rotation, backups and restores (k2
   vault backup / restore) are your owner's, from their own terminal or
-  Settings. If doctor/status says "recovery: not confirmed",
-  don't run it — tell your owner. The vault socket keeps out folder-fenced
-  agents on Linux where the Unix-socket block refuses (k2 study isolation
-  says where it doesn't).
+  Settings. "recovery: not confirmed" in doctor/status: don't run it, tell
+  your owner. The vault socket keeps out folder-fenced agents on Linux where
+  the Unix-socket block refuses (k2 study isolation says where it doesn't).
 
 MOVING TO ANOTHER BOX
-  Export is for people: the owner or a login with the right, from their
-  own terminal (it asks for their own confirm: Touch ID, Windows Hello or
-  their own sign-in password, never the vault password). An agent
-  can read the recipient and import. A person runs `k2 vault carry export
-  --recipient … --target … --workspace <ws> --out carry.age` on the old
-  box; on the new box, with "Let this agent manage server-wide secrets",
-  `k2 vault recipient` and `k2 vault carry import carry.age --workspace
-  <id>` (lists first; add --apply). By workspace id, never by name; only
-  that vault opens it; no recovery key. Every export is logged.
+  Export is for people (the owner or a login with the right, in their own
+  terminal; their own confirm: Touch ID, Windows Hello or their sign-in
+  password, never the vault password): `k2 vault carry export --recipient
+  … --target … --workspace <ws> --out carry.age` on the old box. On the new
+  box an agent with "Let this agent manage server-wide secrets" runs `k2
+  vault recipient` and `k2 vault carry import carry.age --workspace <id>`
+  (lists first; --apply). By workspace id; only that vault opens it; logged.
 
 GIVING A SECRET TO ANOTHER AGENT
-  Never paste it into k2 msg (K2 now redacts known values there anyway).
-  Send it by name: k2 vault send STRIPE_KEY --to ops --note "refund job"
-  (or --to ops::globex.k2.dev on another server; or k2 msg ops "…" --secret
-  STRIPE_KEY). You never handle the value; it moves vault to vault, sealed
-  to the other server's vault across servers.
+  Never paste it into k2 msg. Send it by name: k2 vault send STRIPE_KEY
+  --to ops --note "refund job" (ops::globex.k2.dev on another server, or
+  k2 msg ops "…" --secret STRIPE_KEY). It moves vault to vault (sealed
+  across servers); you never handle the value. Every step is logged.
   It arrives pending: K2 puts a card on that agent's Thread for a person
   there (Allow or Deny), unless it accepts from you (k2 vault accept-from).
   No card for one sent to you? k2 permission request vault.incoming.accept
-  id=<hd_…>. A same-named secret is never overwritten; re-sending yours
-  makes a new version. A secret a person gave you needs a person to send
-  it to another server. Server-wide secrets aren't sent (the owner shares
-  them with k2 vault grant). The sender picks how it arrives: --delivery
-  file or env for a code or token a tool reads (no sites), fetch for an
-  HTTP key. Your copy keeps that and --ttl (at most env; no sites: a file
-  in $K2_SECRETS_DIR, k2 vault sync). Once a person accepts it, you may
-  take it up to the ceiling the card showed, no owner needed: k2 vault
-  grant NAME --to ws:<you> --as env. Only a person goes past that.
-  Exit 3 = a person must act (don't retry); 2 = the other server can't
-  (peer_too_old); 4 = no such secret or agent. Every step is logged.
+  id=<hd_…>. Nothing is overwritten: re-sending makes a new version. A
+  secret a person gave you needs a person to send it to another server;
+  server-wide secrets aren't sent (the owner uses k2 vault grant). Sender
+  picks --delivery file|env (a code a tool reads) or fetch (an HTTP key).
+  Once accepted, the receiver may take its copy up to the card's ceiling:
+  k2 vault grant NAME --to ws:<you> --as env. Only a person goes past it.
+  Exit 3: a person must act, don't retry (every code: k2 vault send --help).
 
 PUBLISHED SERVICES
   New ones start clean; [legacy env] ones: k2 publish env <name> clean.
@@ -140,17 +126,15 @@ CLI TOOLS (gh, vercel: tools that read a token from the environment)
   1. k2 vault set GITHUB_CLI --kind oauth_token < token
      (or ask: k2 thread secret <addr> --name GITHUB_CLI --delivery env)
   2. k2 vault grant GITHUB_CLI --to ws:<you> --env-name GH_TOKEN
-     (vercel: --env-name VERCEL_TOKEN, then plain vercel …; both CLIs
-     read the env. Never --token "$VAR": ps shows a command line to every
-     account on this computer.)
+     (vercel: --env-name VERCEL_TOKEN; both read the env). Never --token
+     "$VAR": ps shows a command line to every account on this computer.
   3. Restart the session: env arrives in new sessions only.
   4. Delete the tool's own login file, or it may keep using it:
      gh ~/.config/gh/hosts.yml; vercel com.vercel.cli/auth.json
      (Linux ~/.local/share, macOS ~/Library/Application Support).
   5. vercel link and vercel env pull write a .env.local of real values:
      delete it right after (k2 vault doctor flags it).
-  A script that runs these tools on a schedule: make it a k2 job and
-  grant --to job:<name> instead of ws:<you> (SCHEDULED SCRIPTS below).
+  On a schedule: a k2 job, granted --to job:<name> (SCHEDULED SCRIPTS).
 
 SCHEDULED SCRIPTS (k2 job, not cron)
   A cron script gets no session, so no vault (and it holds the owner
@@ -159,9 +143,8 @@ SCHEDULED SCRIPTS (k2 job, not cron)
     k2 vault grant OVH_KEY --to job:collect --as env   (or file, fetch)
   Each run gets its own K2 identity (k2 vault fetch, k2 db dsn work), only
   the secrets granted to job:collect (not your workspace's own), your
-  workspace folder as its working folder, and a PATH with k2 on it.
-  k2 job logs collect shows the redacted output; k2 job kill / disable
-  stop it. More: k2 study jobs
+  workspace folder and k2 on PATH. k2 job logs collect: the redacted
+  output; k2 job kill / disable stop it. More: k2 study jobs
 
 SERVICES K2 DOESN'T RUN (a root systemd unit; Linux; for a timer: k2 job)
   People only, with a confirm, on units the box's admin listed in
@@ -182,23 +165,19 @@ NO K2 ON THE BOX
 
 HONEST LIMITS
   Fetch can't stop a harmful call to the allowed site (use restricted
-  keys). Where the vault's key lives (k2 vault status): a file in the
-  home folder, or a systemd credential (the daemon's credentials
-  directory), can be found by an agent running as the daemon's user; the
-  Mac Keychain asks first; the root helper's needs admin rights. The
-  vault keeps secrets out of chats, logs, git and copies, hands them over
-  only by grant and logs every use, but it isn't a wall against such an
-  agent (agents are trusted like staff). With the folder fence on, both
-  the home folder's key file and the daemon's credentials directory are
-  refused. Coding tools keep some history and state in your home that
-  every workspace shares; the fence doesn't separate those. Inside a
-  fenced Gemini session, Gemini's own settings stay writable, and a change
-  there applies to your later Gemini sessions too, including ones outside
-  the fence. Agent delivery
-  stops an ssh key being
-  copied out, but anything in the session (or a same-user process that
-  finds the socket)
-  can sign while it runs. The ssh -A refusal and audit host key are
+  keys). The vault's key (k2 vault status) in a home-folder file or a
+  systemd credential (the daemon's credentials directory) can be found by
+  an agent running as the daemon's user; the Mac Keychain asks first; the
+  root helper's needs admin rights. The vault keeps secrets out of chats,
+  logs, git and copies, hands them over only by grant and logs every use,
+  but it isn't a wall against such an agent (agents are trusted like
+  staff). The folder fence refuses both that key file and the credentials
+  directory, but doesn't separate coding tools' history and state in your
+  home (every workspace shares them); in a fenced Gemini session Gemini's
+  own settings stay writable (a change applies outside the fence too).
+  Agent delivery stops an ssh key being copied out, but anything in the
+  session (or a same-user process that finds the socket) can sign while it
+  runs. The ssh -A refusal and audit host key are
   advisory: they trust what the ssh client says (k2 vault agent-limit).
 
 WHAT THE VAULT CAN'T DO YET (and the way around it today)

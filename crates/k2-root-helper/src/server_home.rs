@@ -31,8 +31,8 @@ use crate::ctx::Ctx;
 use crate::fsx::{self, Dir, Kind};
 
 /// The two names a home has. Fixed: no other is ever looked at.
-pub const K2: &str = ".k2";
-pub const K5: &str = ".k5";
+pub const K2_DIR: &str = ".k2";
+pub const K5_DIR: &str = ".k5";
 
 /// What is at `name` in `user_home`, when it is `uid`'s own (the entry
 /// itself: a link is not followed). `Missing` only when nothing is there.
@@ -47,18 +47,18 @@ fn own(user_home: &Dir, name: &str, uid: u32) -> Option<Kind> {
 /// The name of the server's home under `home`, the service user's home from
 /// the password database (see the module docs).
 pub fn name_in(ctx: &Ctx, home: &str, uid: u32) -> &'static str {
-    let Ok(dir) = ctx.dir(home) else { return K2 };
-    let k2_is_away = match own(&dir, K2, uid) {
+    let Ok(dir) = ctx.dir(home) else { return K2_DIR };
+    let k2_is_away = match own(&dir, K2_DIR, uid) {
         Some(Kind::Missing) => true,
         Some(Kind::Symlink) => dir
-            .read_link(OsStr::new(K2))
-            .is_ok_and(|to| to == OsStr::new(K5) || to == OsStr::new(&format!("{}/{K5}", home.trim_end_matches('/')))),
+            .read_link(OsStr::new(K2_DIR))
+            .is_ok_and(|to| to == OsStr::new(K5_DIR) || to == OsStr::new(&format!("{}/{K5_DIR}", home.trim_end_matches('/')))),
         _ => false,
     };
-    if k2_is_away && own(&dir, K5, uid) == Some(Kind::Dir) {
-        K5
+    if k2_is_away && own(&dir, K5_DIR, uid) == Some(Kind::Dir) {
+        K5_DIR
     } else {
-        K2
+        K2_DIR
     }
 }
 

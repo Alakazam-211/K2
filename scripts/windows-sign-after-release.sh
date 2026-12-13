@@ -65,7 +65,8 @@ esac
 die() { printf '\033[1;31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
 say() { printf '[win-after-release] %s\n' "$*" >&2; }
 
-[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "usage: $0 <version> [setup.exe]"
+# A release candidate x.y.z-rc.N is signed too (its approval says "test release").
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$ ]] || die "usage: $0 <version> [setup.exe]"
 [ "$(uname -s)" = Darwin ] || die "run this on z3mbpZ (macOS), where the signer lives"
 [ -z "${K2_SIGN_APPROVE_CMD:-}" ] || die "K2_SIGN_APPROVE_CMD is for tests only"
 for _v in K2SA_HELPER K2SA_OPEN K2SA_NOTIFY K2SA_PHONE_CMD; do

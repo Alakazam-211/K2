@@ -168,7 +168,8 @@ while [ $# -gt 0 ]; do
 	esac
 done
 
-SEMVER_RE='^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$'
+# x.y.z, or a release candidate x.y.z-rc.N (0.47.5).
+SEMVER_RE='^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})(-rc\.[1-9][0-9]{0,5})?$'
 [ -z "$VERSION" ] || [ -z "$FILE" ] || die "pass --version or --file, not both"
 [ -n "$VERSION" ] || [ -n "$FILE" ] || die "pass --version <x.y.z> (the daemon's version: 'k2 root-helper status' or the release you installed) or --file <path>. This script never runs the daemon's own binary to find it."
 VERSION="${VERSION#v}"
@@ -244,18 +245,23 @@ is_elf() { [ "$(head -c 4 "$1" | od -An -c | tr -d ' \n')" = '177ELF' ]; }
 # All build markers in a binary, one per line: "<version> <protocol> <arch>".
 # Never executes the file.
 markers_of() {
-	LC_ALL=C grep -a -o 'K2_ROOT_HELPER_BUILD v=[0-9.]* proto=[0-9]* arch=[a-z0-9_]*;' "$1" \
-		| sed 's/^K2_ROOT_HELPER_BUILD v=\([0-9.]*\) proto=\([0-9]*\) arch=\([a-z0-9_]*\);$/\1 \2 \3/' || true
+	LC_ALL=C grep -a -o 'K2_ROOT_HELPER_BUILD v=[0-9a-z.-]* proto=[0-9]* arch=[a-z0-9_]*;' "$1" \
+		| sed 's/^K2_ROOT_HELPER_BUILD v=\([0-9a-z.-]*\) proto=\([0-9]*\) arch=\([a-z0-9_]*\);$/\1 \2 \3/' || true
 }
 
-# ver_lt a b: a < b (plain x.y.z).
+# ver_lt a b: a < b (x.y.z; a release candidate x.y.z-rc.N is below x.y.z,
+# rc.N by N).
 ver_lt() {
-	local a1 a2 a3 b1 b2 b3
-	IFS=. read -r a1 a2 a3 <<<"$1"
-	IFS=. read -r b1 b2 b3 <<<"$2"
+	local a1 a2 a3 b1 b2 b3 ra=0 rb=0 a="$1" b="$2"
+	case "$a" in *-rc.*) ra="${a##*.}"; a="${a%%-*}" ;; esac
+	case "$b" in *-rc.*) rb="${b##*.}"; b="${b%%-*}" ;; esac
+	IFS=. read -r a1 a2 a3 <<<"$a"
+	IFS=. read -r b1 b2 b3 <<<"$b"
 	[ "$a1" -lt "$b1" ] && return 0; [ "$a1" -gt "$b1" ] && return 1
 	[ "$a2" -lt "$b2" ] && return 0; [ "$a2" -gt "$b2" ] && return 1
-	[ "$a3" -lt "$b3" ]
+	[ "$a3" -lt "$b3" ] && return 0; [ "$a3" -gt "$b3" ] && return 1
+	# The same x.y.z: an rc is below the release; rc.N below rc.M for N < M.
+	[ "$ra" != 0 ] && { [ "$rb" = 0 ] || [ "$ra" -lt "$rb" ]; }
 }
 
 # verify_sig <file> <sig> → prints the trusted comment when one of the
@@ -387,7 +393,7 @@ else
 fi
 if [ -n "${COMMENT:-}" ]; then
 	# Exactly: file:k2-root-helper-linux-<arch> version:<v> protocol:<p>
-	[[ "$COMMENT" =~ ^file:k2-root-helper-linux-${ARCH}\ version:([0-9.]+)\ protocol:([0-9]+)$ ]] \
+	[[ "$COMMENT" =~ ^file:k2-root-helper-linux-${ARCH}\ version:([0-9.]+|[0-9.]+-rc\.[1-9][0-9]*)\ protocol:([0-9]+)$ ]] \
 		|| die "the signature's trusted comment is not for k2-root-helper-linux-${ARCH} (got '$COMMENT') — refusing"
 	C_VERSION="${BASH_REMATCH[1]}"
 	C_PROTOCOL="${BASH_REMATCH[2]}"

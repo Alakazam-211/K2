@@ -148,9 +148,9 @@ check_asset() {
 	if [ "$(LC_ALL=C grep -a -o 'K2_NODE_BUILD v=' "$f" | grep -c .)" != 1 ]; then
 		die "$name: expected exactly one K2_NODE_BUILD marker"
 	fi
-	markers="$(LC_ALL=C grep -a -o 'K2_NODE_BUILD v=[0-9.]* proto=[0-9]* os=[a-z]* arch=[a-z0-9_]*;' "$f" || true)"
+	markers="$(LC_ALL=C grep -a -o 'K2_NODE_BUILD v=[0-9a-z.-]* proto=[0-9]* os=[a-z]* arch=[a-z0-9_]*;' "$f" || true)"
 	[ "$(printf '%s\n' "$markers" | grep -c .)" = 1 ] || die "$name: build marker unreadable: $markers"
-	[[ "$markers" =~ ^K2_NODE_BUILD\ v=([0-9]+\.[0-9]+\.[0-9]+)\ proto=([0-9]+)\ os=([a-z]+)\ arch=([a-z0-9_]+)\;$ ]] || die "$name: marker unreadable: $markers"
+	[[ "$markers" =~ ^K2_NODE_BUILD\ v=([0-9]+\.[0-9]+\.[0-9]+|[0-9]+\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*)\ proto=([0-9]+)\ os=([a-z]+)\ arch=([a-z0-9_]+)\;$ ]] || die "$name: marker unreadable: $markers"
 	[ "${BASH_REMATCH[1]}" = "$version" ] || die "$name: built as v${BASH_REMATCH[1]}, release is v$version"
 	[ "${BASH_REMATCH[3]}" = "$os" ] || die "$name: built for os ${BASH_REMATCH[3]}"
 	[ "${BASH_REMATCH[4]}" = "$arch" ] || die "$name: built for arch ${BASH_REMATCH[4]}"
@@ -174,7 +174,7 @@ if [ "${1:-}" = "--check" ]; then
 fi
 VERSION="${1:-}"
 VERSION="${VERSION#v}"
-[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "usage: sign-k2-node.sh <x.y.z> | --preflight | --check <file> <os> <arch> <version>"
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$ ]] || die "usage: sign-k2-node.sh <x.y.z> | --preflight | --check <file> <os> <arch> <version>"
 
 # --verdict x86_64[,aarch64] (release.sh K2_CI_PATH=client, the files K2
 # Compute built): before the root-helper key signs a Linux asset, the

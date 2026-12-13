@@ -14,8 +14,8 @@ set -euo pipefail
 
 VERSION="${1:-}"
 VERSION="${VERSION#v}"
-[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
-    || { echo "FATAL: usage: build-macos-intel-unsigned.sh <x.y.z>" >&2; exit 1; }
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$ ]] \
+    || { echo "FATAL: usage: build-macos-intel-unsigned.sh <x.y.z|x.y.z-rc.N>" >&2; exit 1; }
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"

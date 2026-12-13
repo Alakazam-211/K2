@@ -40,6 +40,9 @@
 # hold the feeds and Latest until the legs are added.
 # Tests: tests/packaging/release-hold.sh.
 
+# shellcheck source=scripts/lib/rc-version.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/rc-version.sh"
+
 K2RH_HOLD=0
 K2RH_DIR=""
 K2RH_LATEST_INTENT=""
@@ -66,6 +69,15 @@ k2rh_init() {
         *) echo "FATAL: K2_RELEASE_HOLD must be 1, 0 or unset (got ${K2_RELEASE_HOLD})" >&2; return 1 ;;
     esac
     K2RH_HOLD="${K2_RELEASE_HOLD:-0}"
+    # A release candidate is always held (rc-version.sh; release.sh's
+    # k2rc_release_preflight set the switch, this holds it whatever it says).
+    if k2rc_is_rc "${VERSION:-}"; then
+        if [ "${K2_RELEASE_HOLD:-}" = 0 ]; then
+            echo "FATAL: ${VERSION} is a release candidate: it is always held; K2_RELEASE_HOLD=0 is refused" >&2
+            return 1
+        fi
+        K2RH_HOLD=1
+    fi
     if k2dry_on; then
         K2RH_DIR="${K2_RELEASE_DRY_RUN_DIR:?}/hold"
     else
@@ -87,7 +99,7 @@ k2rh_init() {
         return 1
     fi
     # What each held step would have done in this run (promote does exactly that).
-    if [ "${#GH_LATEST_FLAG[@]}" -eq 0 ]; then K2RH_LATEST_INTENT=latest; else K2RH_LATEST_INTENT=not-latest; fi
+    if [ "${#GH_LATEST_FLAG[@]}" -eq 0 ] && ! k2rc_is_rc "${VERSION:-}"; then K2RH_LATEST_INTENT=latest; else K2RH_LATEST_INTENT=not-latest; fi
     if k2rl_skip_web; then
         K2RH_WEB_INTENT=skip
         if k2rl_maintenance; then K2RH_WEB_REASON="a maintenance release on line ${K2_RELEASE_LINE_OF}"; else K2RH_WEB_REASON="K2_SKIP_WEB_PUBLISH=1"; fi
@@ -98,6 +110,10 @@ k2rh_init() {
     if [ "$RELEASE_BRAND_ID" = k5 ]; then K2RH_K5_FEEDS_INTENT=publish; else K2RH_K5_FEEDS_INTENT=skip; fi
     k2rh_on || return 0
     GH_LATEST_FLAG=(--latest=false)
+    # A release candidate is a GitHub prerelease too (gh release create and
+    # edit both take the flag): marked as a test on its page, and never what
+    # releases/latest can name.
+    if k2rc_is_rc "${VERSION:-}"; then GH_LATEST_FLAG+=(--prerelease); fi
     if ! k2dry_on; then
         mkdir -p "$K2RH_DIR"
         printf 'version=%s\nbase=%s\nstarted=%s\n' "$VERSION" "$(git -C "$PROJECT_DIR" rev-parse HEAD 2>/dev/null || echo unknown)" \

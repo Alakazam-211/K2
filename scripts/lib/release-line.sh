@@ -31,8 +31,9 @@
 # releases/latest tag when the run started).
 # Tests: tests/packaging/release-line.sh (stubbed git and gh).
 
-# k2rl_line <x.y.z>: its major.minor (empty when it isn't x.y.z).
-k2rl_line() { printf '%s\n' "$1" | sed -n 's/^v\{0,1\}\([0-9][0-9]*\)\.\([0-9][0-9]*\)\.[0-9][0-9]*$/\1.\2/p'; }
+# k2rl_line <x.y.z>: its major.minor (empty when it isn't x.y.z or a
+# release candidate x.y.z-rc.N, whose line is x.y's: scripts/lib/rc-version.sh).
+k2rl_line() { printf '%s\n' "$1" | sed -n 's/^v\{0,1\}\([0-9][0-9]*\)\.\([0-9][0-9]*\)\.[0-9][0-9]*\(-rc\.[1-9][0-9]*\)\{0,1\}$/\1.\2/p'; }
 
 # k2rl_line_lt <a> <b>: line a is older than line b.
 k2rl_line_lt() {
@@ -54,7 +55,7 @@ k2rl_main_version() {
 k2rl_init() {
     local v="$1" mv
     K2_RELEASE_LINE_OF="$(k2rl_line "$v")"
-    [ -n "$K2_RELEASE_LINE_OF" ] || { echo "FATAL: release line: $v is not x.y.z" >&2; return 1; }
+    [ -n "$K2_RELEASE_LINE_OF" ] || { echo "FATAL: release line: $v is not x.y.z (or x.y.z-rc.N)" >&2; return 1; }
     case "${K2_RELEASE_LINE:-}" in
         ""|maintenance) ;;
         *) echo "FATAL: K2_RELEASE_LINE must be maintenance or unset (got ${K2_RELEASE_LINE}); unset, the line decides" >&2; return 1 ;;

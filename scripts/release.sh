@@ -126,6 +126,15 @@
 #   refused with deferred legs. scripts/lib/release-hold.sh,
 #   docs/release/hold-and-promote.md.
 #
+# Release candidates (x.y.z-rc.N, 0.47.5; scripts/lib/rc-version.sh): a
+#   rehearsal of a full signed release under its own tag before x.y.z is
+#   spent. Always held (as K2_RELEASE_HOLD=1; =0 is refused), created a
+#   GitHub prerelease, never Latest; no feed, dl pointer, web manifest
+#   (K2_WEB_MANIFEST_K5 refused) or successor note (K2_SUCCESSOR_JSON
+#   refused); release-promote.sh refuses it. The signer orders it SemVer's
+#   way (x.y.z-rc.N below x.y.z) and its approval says "test release".
+#   Testers point a test install at the rc tag's own latest.json.
+#
 # The successor block (optional, default absent): K2_SUCCESSOR_JSON=<file>
 #   adds a signed `successor` block to latest.json and daemon-latest.json
 #   (K5 ships as a new app). Checked at Step 1.52, approved as
@@ -367,6 +376,16 @@ if [ -z "$VERSION" ]; then
     echo "Otherwise, a placeholder is used (edit on GitHub after release)." >&2
     exit 1
 fi
+# A version is x.y.z, or a release candidate x.y.z-rc.N (0.47.5): always
+# held, a prerelease, never Latest, no feed or note moves
+# (scripts/lib/rc-version.sh; checked again in the dry run's own run).
+# shellcheck source=scripts/lib/rc-version.sh
+source "$(cd "$(dirname "$0")" && pwd)/lib/rc-version.sh"
+if ! k2rc_valid "$VERSION"; then
+    echo "FATAL: '$VERSION' is not a version: x.y.z, or a release candidate x.y.z-rc.N (no v prefix)" >&2
+    exit 1
+fi
+k2rc_release_preflight "$VERSION" || exit 1
 _rt_init "$VERSION" "$(cd "$(dirname "$0")/.." && pwd)"
 # Until the lock's trap below (and the main one at Step 0.4) replace it.
 trap '_rt_finish "$?"' EXIT

@@ -169,7 +169,7 @@ fi
 conf_ver="$(sed -nE 's/.*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' "$TAURI_CONF" | head -1)"
 # The pkgver rewrite line in build-release-pkg.sh, matched as text.
 # shellcheck disable=SC2016
-rewrite_re='^[[:space:]]*sed -i "s/\^pkgver=\.\*/pkgver=\$\{version\}/" "\$pkgbuild"'
+rewrite_re='^[[:space:]]*sed -i "s/\^pkgver=\.\*/pkgver=\$\{(version|pkgver)\}/" "\$pkgbuild"'
 if [ -z "$conf_ver" ]; then
     bad "no version in $TAURI_CONF"
 elif [ -z "$pkgver" ]; then

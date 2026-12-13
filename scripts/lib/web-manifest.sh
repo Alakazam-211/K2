@@ -28,7 +28,8 @@ k2wm_fail() { printf '[web-manifest] ERROR: %s\n' "$*" >&2; return 1; }
 k2wm_build() {
     local brand="$1" version="$2" out="$3" gen keep serial rc=0 asset
     case "$brand" in k2|k5|k5-preview) ;; *) k2wm_fail "brand must be k2, k5 or k5-preview (got '$brand')"; return 1 ;; esac
-    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { k2wm_fail "bad version '$version'"; return 1; }
+    # x.y.z only: a release candidate (x.y.z-rc.N) never moves the relays' web client.
+    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { k2wm_fail "bad version '$version' (x.y.z; a release candidate signs no web manifest)"; return 1; }
     [ -n "$out" ] || { k2wm_fail "no out dir"; return 1; }
     asset=manifest.json
     if [ -s "$out/$asset" ] && [ -s "$out/$asset.sig2" ]; then

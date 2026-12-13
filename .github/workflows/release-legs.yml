@@ -52,7 +52,7 @@ jobs:
           set -euo pipefail
           if [ "$EVENT" = push ]; then t="$REF_NAME"; else t="$IN_TAG"; fi
           # A dispatch input is user text: env only, and only vX.Y.Z is read.
-          if [[ "$t" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "tag=$t" >> "$GITHUB_OUTPUT"; else echo "tag=" >> "$GITHUB_OUTPUT"; fi
+          if [[ "$t" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$ ]]; then echo "tag=$t" >> "$GITHUB_OUTPUT"; else echo "tag=" >> "$GITHUB_OUTPUT"; fi
 
       - name: Checkout the exception file (at the tag)
         if: steps.tag.outputs.tag != ''

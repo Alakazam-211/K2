@@ -402,6 +402,11 @@ def arch_files(b):
         tree_ver = json.loads(conf.read_text())["version"]
     except (OSError, ValueError, KeyError) as e:
         fail(f"{conf}: no version ({e})")
+    # A release candidate x.y.z-rc.N is pkgver x.y.zrcN (no '-' in a pkgver;
+    # vercmp sorts it below x.y.z), as build-release-pkg.sh's k2_arch_pkgver.
+    m = re.fullmatch(r"([0-9]+\.[0-9]+\.[0-9]+)-rc\.([1-9][0-9]*)", tree_ver)
+    if m:
+        tree_ver = f"{m.group(1)}rc{m.group(2)}"
     p = re.sub(r"(?m)^pkgver=.*$", f"pkgver={tree_ver}", p, count=1)
     p = sub1(p, '\nurl="https://k2.dev"\n', f'\nurl="{b.site}"\n', w)
     # The build is the brand's (0.47.0): every crate reads the brand from

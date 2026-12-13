@@ -58,9 +58,9 @@ TEST_KEY_MARKERS = {
 # k2-client's cli_install::check_binary reads the same mark).
 K5_CLI_MARK = rb"K5_CLI_VERSION=([0-9A-Za-z.+-]+)\x00"
 BUILD_MARKERS = {
-    "k2-root-helper": rb"K2_ROOT_HELPER_BUILD v=([0-9.]+) proto=[0-9]+ arch=([a-z0-9_]+);",
-    "k2-node": rb"K2_NODE_BUILD v=([0-9.]+) proto=[0-9]+ os=linux arch=([a-z0-9_]+);",
-    "k2-app-engine": rb"K2_APP_ENGINE_BUILD v=([0-9.]+) proto=[0-9]+ arch=([a-z0-9_]+);",
+    "k2-root-helper": rb"K2_ROOT_HELPER_BUILD v=([0-9.]+(?:-rc\.[0-9]+)?) proto=[0-9]+ arch=([a-z0-9_]+);",
+    "k2-node": rb"K2_NODE_BUILD v=([0-9.]+(?:-rc\.[0-9]+)?) proto=[0-9]+ os=linux arch=([a-z0-9_]+);",
+    "k2-app-engine": rb"K2_APP_ENGINE_BUILD v=([0-9.]+(?:-rc\.[0-9]+)?) proto=[0-9]+ arch=([a-z0-9_]+);",
 }
 
 

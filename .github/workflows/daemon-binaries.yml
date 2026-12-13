@@ -169,8 +169,8 @@ jobs:
           IN_TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
           set -euo pipefail
-          [[ "$IN_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a release tag: $IN_TAG" >&2; exit 1; }
-          if python3 -I -c 'import sys; v = tuple(int(x) for x in sys.argv[1].split(".")); sys.exit(0 if v >= (0, 47, 0) else 1)' "${IN_TAG#v}"; then
+          [[ "$IN_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$ ]] || { echo "not a release tag: $IN_TAG" >&2; exit 1; }
+          if python3 -I -c 'import sys; v = tuple(int(x) for x in sys.argv[1].split("-")[0].split(".")); sys.exit(0 if v >= (0, 47, 0) else 1)' "${IN_TAG#v}"; then
             test -f brand/k5/brand.toml
             echo "K2_BRAND_DIR=brand/k5" >> "$GITHUB_ENV"
             echo "RELEASE_BRAND_ID=k5" >> "$GITHUB_ENV"
@@ -277,7 +277,7 @@ jobs:
           assert_daemon_embeds_export "${{ matrix.asset }}"
           assert_daemon_embeds_deskd "${{ matrix.asset }}"
           # The marker sign-daemon.sh requires exactly once (version + arch).
-          test "$(grep -a -o 'K2_DAEMON_BUILD v=[0-9.]* os=linux arch=[a-z0-9_]*;' "${{ matrix.asset }}" | wc -l)" = 1
+          test "$(grep -a -o 'K2_DAEMON_BUILD v=[0-9a-z.-]* os=linux arch=[a-z0-9_]*;' "${{ matrix.asset }}" | wc -l)" = 1
           # The root helper (prd-k2-root-helper-v1): its own crate, no
           # features (never test-keys). Signed LATER on mac-b with the
           # separate root-helper key (scripts/sign-root-helper.sh); CI
@@ -288,7 +288,7 @@ jobs:
           if grep -a -q K2_ROOT_HELPER_TEST_KEYS_ENABLED "${{ matrix.root_asset }}"; then
             echo "root helper was built with test-keys — refusing" >&2; exit 1
           fi
-          test "$(grep -a -o 'K2_ROOT_HELPER_BUILD v=[0-9.]* proto=[0-9]* arch=[a-z0-9_]*;' "${{ matrix.root_asset }}" | wc -l)" = 1
+          test "$(grep -a -o 'K2_ROOT_HELPER_BUILD v=[0-9a-z.-]* proto=[0-9]* arch=[a-z0-9_]*;' "${{ matrix.root_asset }}" | wc -l)" = 1
           # Compute nodes: k2-node ships beside the daemon so `k2 compute
           # local enable` never needs a hand-copied binary, and controllers
           # send it to nodes as a signed self-update. Signed LATER on mac-b
@@ -298,7 +298,7 @@ jobs:
           if grep -a -q K2_NODE_TEST_KEYS_ENABLED "${{ matrix.node_asset }}"; then
             echo "k2-node was built with test-keys — refusing" >&2; exit 1
           fi
-          test "$(grep -a -o 'K2_NODE_BUILD v=[0-9.]* proto=[0-9]* os=linux arch=[a-z0-9_]*;' "${{ matrix.node_asset }}" | wc -l)" = 1
+          test "$(grep -a -o 'K2_NODE_BUILD v=[0-9a-z.-]* proto=[0-9]* os=linux arch=[a-z0-9_]*;' "${{ matrix.node_asset }}" | wc -l)" = 1
           # The App engine (S11): its own crate, no features (never
           # test-keys). Signed LATER on mac-b with the root-helper key
           # (scripts/sign-app-engine.sh), never here.
@@ -308,7 +308,7 @@ jobs:
           if grep -a -q K2_APP_ENGINE_TEST_KEYS_ENABLED "${{ matrix.engine_asset }}"; then
             echo "k2-app-engine was built with test-keys — refusing" >&2; exit 1
           fi
-          test "$(grep -a -o 'K2_APP_ENGINE_BUILD v=[0-9.]* proto=[0-9]* arch=[a-z0-9_]*;' "${{ matrix.engine_asset }}" | wc -l)" = 1
+          test "$(grep -a -o 'K2_APP_ENGINE_BUILD v=[0-9a-z.-]* proto=[0-9]* arch=[a-z0-9_]*;' "${{ matrix.engine_asset }}" | wc -l)" = 1
           # The k5 command's program: it carries cli/k2's version (its
           # build.rs), checked before it leaves the runner.
           cargo build --release --target ${{ matrix.target }} -p k5-cli --bin k5-cli
@@ -369,7 +369,7 @@ jobs:
           TAG="$IN_TAG"
           # A dispatch input is user text: env only, never spliced into the
           # script (security review), and it must look like a release tag.
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a release tag: $TAG" >&2; exit 1; }
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$ ]] || { echo "not a release tag: $TAG" >&2; exit 1; }
           gh release upload "$TAG" \
             "${{ matrix.cli_asset }}" \
             "${{ matrix.cli_asset }}.sha256" \
@@ -411,13 +411,13 @@ jobs:
           TAG="$IN_TAG"
           # A dispatch input is user text: env only, never spliced into the
           # script (security review), and it must look like a release tag.
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a release tag: $TAG" >&2; exit 1; }
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$ ]] || { echo "not a release tag: $TAG" >&2; exit 1; }
           # 0.47.0 and above is K5 (K2's last release is 0.46.20): its
           # install-root-helper.sh is brand k5's copy (dl.k5.dev first, the
           # GitHub release as the fallback), the same bytes release.sh
           # attached at Step 9 (scripts/brand/root-helper-copy.sh), never
           # brand k2's file; scripts/k5-feed.sh refuses any other copy.
-          if python3 -I -c 'import sys; v = tuple(int(x) for x in sys.argv[1].split(".")); sys.exit(0 if v >= (0, 47, 0) else 1)' "${TAG#v}"; then
+          if python3 -I -c 'import sys; v = tuple(int(x) for x in sys.argv[1].split("-")[0].split(".")); sys.exit(0 if v >= (0, 47, 0) else 1)' "${TAG#v}"; then
             K5_RH="$RUNNER_TEMP/k5-root-helper/install-root-helper.sh"
             K2_BRAND_DIR=brand/k5 bash scripts/brand/root-helper-copy.sh "$K5_RH"
             bash -n "$K5_RH"

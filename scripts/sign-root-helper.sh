@@ -104,7 +104,7 @@ if [ "${1:-}" = "--preflight" ]; then
 fi
 VERSION="${1:-}"
 VERSION="${VERSION#v}"
-[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "usage: sign-root-helper.sh <x.y.z> | --preflight"
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$ ]] || die "usage: sign-root-helper.sh <x.y.z> | --preflight"
 
 # --verdict x86_64[,aarch64] (release.sh K2_CI_PATH=client, the files K2
 # Compute built): before the root-helper key signs a Linux asset, the
@@ -200,9 +200,9 @@ for ARCH in x86_64 aarch64; do
 	if [ -n "$BRAND" ]; then
 		k2bm_check "$BRAND" "$A" "$TMP/$A" || die "$A is not a $BRAND build (above) — not signing"
 	fi
-	markers="$(LC_ALL=C grep -a -o 'K2_ROOT_HELPER_BUILD v=[0-9.]* proto=[0-9]* arch=[a-z0-9_]*;' "$TMP/$A" || true)"
+	markers="$(LC_ALL=C grep -a -o 'K2_ROOT_HELPER_BUILD v=[0-9a-z.-]* proto=[0-9]* arch=[a-z0-9_]*;' "$TMP/$A" || true)"
 	[ "$(printf '%s\n' "$markers" | grep -c .)" = 1 ] || die "$A: expected exactly one build marker, found: $markers"
-	[[ "$markers" =~ ^K2_ROOT_HELPER_BUILD\ v=([0-9.]+)\ proto=([0-9]+)\ arch=([a-z0-9_]+)\;$ ]] || die "$A: marker unreadable"
+	[[ "$markers" =~ ^K2_ROOT_HELPER_BUILD\ v=([0-9.]+|[0-9.]+-rc\.[1-9][0-9]*)\ proto=([0-9]+)\ arch=([a-z0-9_]+)\;$ ]] || die "$A: marker unreadable"
 	[ "${BASH_REMATCH[1]}" = "$VERSION" ] || die "$A: built as v${BASH_REMATCH[1]}, release is v$VERSION"
 	[ "${BASH_REMATCH[3]}" = "$ARCH" ] || die "$A: built for ${BASH_REMATCH[3]}"
 	PROTO="${BASH_REMATCH[2]}"

@@ -228,9 +228,14 @@ install -D -m 0644 "$PROJECT_DIR/packaging/linux/k2-x11.conf" "$PKGROOT/usr/lib/
 
 INSTALLED_SIZE=$(( ($(du -sb "$PKGROOT" | cut -f1) + 1023) / 1024 ))
 install -d "$PKGROOT/DEBIAN"
+# A release candidate x.y.z-rc.N is Debian's x.y.z~rc.N: a tilde sorts
+# below the release, so x.y.z installs over it (a '-' would make "rc.N" the
+# Debian revision, sorting above). The file name keeps the release's version.
+DEB_VERSION="$VERSION"
+case "$VERSION" in *-rc.*) DEB_VERSION="${VERSION%%-*}~${VERSION#*-}" ;; esac
 cat > "$PKGROOT/DEBIAN/control" <<CONTROL
 Package: k2-daemon
-Version: $VERSION
+Version: $DEB_VERSION
 Section: devel
 Priority: optional
 Architecture: $ARCH

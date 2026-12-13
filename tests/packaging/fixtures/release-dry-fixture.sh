@@ -97,7 +97,7 @@ mkdir -p scripts/lib scripts/ci cli/src src-tauri crates/k2-core crates/k2-daemo
 cp "$ROOT/scripts/release.sh" "$ROOT/scripts/release-lock.sh" "$ROOT/scripts/daemon-manifest.sh" "$ROOT/scripts/release-timings.sh" scripts/
 cp "$ROOT/scripts/lib/release-dry.sh" "$ROOT/scripts/lib/notary.sh" "$ROOT/scripts/lib/release-timer.sh" "$ROOT/scripts/lib/release-repo.sh" \
     "$ROOT/scripts/lib/release-source-archives.sh" "$ROOT/scripts/lib/release-resume.sh" "$ROOT/scripts/lib/release-intel-compute.sh" \
-    "$ROOT/scripts/lib/release-line.sh" "$ROOT/scripts/lib/release-hold.sh" "$ROOT/scripts/lib/release-hold.py" scripts/lib/
+    "$ROOT/scripts/lib/release-line.sh" "$ROOT/scripts/lib/release-hold.sh" "$ROOT/scripts/lib/release-hold.py" "$ROOT/scripts/lib/rc-version.sh" scripts/lib/
 # The release's names come from the brand: the real reader, brand files and
 # the key list it checks them against.
 cp "$ROOT/scripts/lib/release-names.sh" scripts/lib/

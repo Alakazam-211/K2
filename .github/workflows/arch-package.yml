@@ -114,7 +114,7 @@ jobs:
           # release refuses a K2 build of 0.47.0+): the package is K5's,
           # built from brand/k5 (packaging/linux-brand.py: pkgname k5,
           # provides, replaces and conflicts k2).
-          if python3 -c 'import sys; v = tuple(int(x) for x in sys.argv[1].split(".")); sys.exit(0 if v >= (0, 47, 0) else 1)' "$VER"; then
+          if python3 -c 'import sys; v = tuple(int(x) for x in sys.argv[1].split("-")[0].split(".")); sys.exit(0 if v >= (0, 47, 0) else 1)' "$VER"; then
             export K2_BRAND_DIR=brand/k5
           fi
           if [ -n "$IN_REF" ]; then

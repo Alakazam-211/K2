@@ -207,6 +207,9 @@ PY
 # manifests checked are the feed's copies).
 check_local() {
     local dir="$1" v="$2" mdir="$3" f got
+    if printf '%s\n' "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*$'; then
+        die "$v is a release candidate (a test release): K5's feeds never carry one (testers read its tag's own latest.json)"
+    fi
     printf '%s\n' "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || die "not a version: '$v' (x.y.z)"
     ver_ge "$v" "$FIRST_K5" || die "$v is a K2 version: K5's feeds carry $FIRST_K5 and above only"
     for f in $POINTERS; do
@@ -327,6 +330,11 @@ while [ $# -gt 0 ]; do
     esac
 done
 k2_is_release_repo "$REPO" || die "$REPO is not the release repo ($K2_RELEASE_REPO_NAMES)"
+# A release candidate (x.y.z-rc.N, scripts/lib/rc-version.sh) never reaches
+# K5's feeds, whatever the command: nothing is uploaded, moved or written.
+if printf '%s\n' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*$'; then
+    die "$VERSION is a release candidate (a test release): K5's feeds never carry one (testers read its tag's own latest.json)"
+fi
 [ -n "$DIR" ] || DIR="$WORK/release"
 # Deferred legs (the committed scripts/release-exceptions.tsv, Kessel
 # Steward 12-09): a version whose Intel Mac app or Linux builds are still

@@ -62,9 +62,10 @@ print(ids[0])
 PY
 }
 
-# 0 = <a> >= <b> (x.y.z).
+# 0 = <a> >= <b> (x.y.z; a release candidate x.y.z-rc.N counts as its
+# x.y.z here: the brand is the release line's, and 0.47.0-rc.1 is K5's).
 k2bm_ver_ge() {
-    python3 -I -c 'import sys; t = lambda s: tuple(int(x) for x in s.split(".")); sys.exit(0 if t(sys.argv[1]) >= t(sys.argv[2]) else 1)' "$1" "$2"
+    python3 -I -c 'import sys; t = lambda s: tuple(int(x) for x in s.split("-")[0].split(".")); sys.exit(0 if t(sys.argv[1]) >= t(sys.argv[2]) else 1)' "$1" "$2"
 }
 
 k2bm_applies() {
@@ -75,7 +76,7 @@ k2bm_applies() {
 
 k2bm_release_brand() {
     local version="${1#v}" brand
-    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "brand-mark gate: '$1' is not a version" >&2; return 1; }
+    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$ ]] || { echo "brand-mark gate: '$1' is not a version" >&2; return 1; }
     brand="$(k2bm_brand_id)" || return 1
     if [ "$brand" = k2 ] && k2bm_ver_ge "$version" "$K2BM_FROM"; then
         echo "brand-mark gate: $version is K5 ($K2BM_FROM and above), but this run's brand is k2: run it with K2_BRAND_DIR=brand/k5 (NOT SIGNED, NOT UPLOADED)" >&2

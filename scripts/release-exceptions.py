@@ -34,7 +34,8 @@ STATES = ("deferred", "adding", "done")
 # Still not shipped: the checks accept the leg's files missing, no feed moves.
 NOT_SHIPPED = ("deferred", "adding")
 HUMAN = {"intel-mac": "Intel Mac app", "linux": "Linux builds"}
-VERSION_RE = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")  # fullmatch only
+# x.y.z, or a release candidate x.y.z-rc.N (scripts/lib/rc-version.sh).
+VERSION_RE = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.[1-9][0-9]*)?")  # fullmatch only
 DEFAULT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "release-exceptions.tsv")
 
 
@@ -63,7 +64,7 @@ def load(path):
             raise Bad("%s line %d: want version, item, state, reason (4 tab-separated fields), got %d" % (path, n, len(f)))
         version, item, state, reason = f
         if not VERSION_RE.fullmatch(version):
-            raise Bad("%s line %d: version %r is not x.y.z" % (path, n, version))
+            raise Bad("%s line %d: version %r is not x.y.z (or x.y.z-rc.N)" % (path, n, version))
         if item not in ITEMS:
             raise Bad("%s line %d: item %r is not one of %s" % (path, n, item, ", ".join(ITEMS)))
         if state not in STATES:
@@ -148,7 +149,7 @@ def main(argv):
     if verb in ("leg", "shell", "gha") and len(args) >= 2:
         version = args[1]
         if not VERSION_RE.fullmatch(version):
-            print("release-exceptions: FATAL: version %r is not x.y.z" % version, file=sys.stderr)
+            print("release-exceptions: FATAL: version %r is not x.y.z (or x.y.z-rc.N)" % version, file=sys.stderr)
             return 1
         if verb == "leg":
             if len(args) != 3 or args[2] not in ITEMS:

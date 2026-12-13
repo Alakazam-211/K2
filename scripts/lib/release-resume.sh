@@ -279,8 +279,8 @@ k2_check_last_bundle() {
         ver="$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$root/package.json" 2>/dev/null || true)"
     fi
     ver="${ver#v}"
-    [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
-        || { echo "ERROR: --check-bundle needs a version x.y.z (or a readable package.json)" >&2; return 1; }
+    [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$ ]] \
+        || { echo "ERROR: --check-bundle needs a version x.y.z or x.y.z-rc.N (or a readable package.json)" >&2; return 1; }
     # shellcheck source=scripts/lib/release-names.sh
     source "$root/scripts/lib/release-names.sh"
     # shellcheck source=scripts/lib/brand-mark-gate.sh

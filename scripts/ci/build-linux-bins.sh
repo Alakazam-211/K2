@@ -305,7 +305,7 @@ assert_daemon_embeds_ptyd "$OUT/$DAEMON"
 assert_daemon_embeds_export "$OUT/$DAEMON"
 assert_daemon_embeds_deskd "$OUT/$DAEMON"
 # The marker scripts/sign-daemon.sh requires exactly once (version + arch).
-test "$(grep -a -o 'K2_DAEMON_BUILD v=[0-9.]* os=linux arch=[a-z0-9_]*;' "$OUT/$DAEMON" | wc -l)" = 1 \
+test "$(grep -a -o 'K2_DAEMON_BUILD v=[0-9a-z.-]* os=linux arch=[a-z0-9_]*;' "$OUT/$DAEMON" | wc -l)" = 1 \
     || { echo "FATAL: $DAEMON has no single K2_DAEMON_BUILD marker" >&2; exit 1; }
 for pair in "$HELPER:K2_ROOT_HELPER_TEST_KEYS_ENABLED" "$NODE:K2_NODE_TEST_KEYS_ENABLED" "$ENGINE:K2_APP_ENGINE_TEST_KEYS_ENABLED"; do
     f="${pair%%:*}" marker="${pair#*:}"
@@ -314,16 +314,16 @@ for pair in "$HELPER:K2_ROOT_HELPER_TEST_KEYS_ENABLED" "$NODE:K2_NODE_TEST_KEYS_
         exit 1
     fi
 done
-test "$(grep -a -o 'K2_ROOT_HELPER_BUILD v=[0-9.]* proto=[0-9]* arch=[a-z0-9_]*;' "$OUT/$HELPER" | wc -l)" = 1 \
+test "$(grep -a -o 'K2_ROOT_HELPER_BUILD v=[0-9a-z.-]* proto=[0-9]* arch=[a-z0-9_]*;' "$OUT/$HELPER" | wc -l)" = 1 \
     || { echo "FATAL: $HELPER has no single build marker" >&2; exit 1; }
-test "$(grep -a -o 'K2_NODE_BUILD v=[0-9.]* proto=[0-9]* os=linux arch=[a-z0-9_]*;' "$OUT/$NODE" | wc -l)" = 1 \
+test "$(grep -a -o 'K2_NODE_BUILD v=[0-9a-z.-]* proto=[0-9]* os=linux arch=[a-z0-9_]*;' "$OUT/$NODE" | wc -l)" = 1 \
     || { echo "FATAL: $NODE has no single build marker" >&2; exit 1; }
 # V8: the commit k2-node reports in its signed self-statement.
 if [ -n "${K2_NODE_BUILD_COMMIT:-}" ]; then
     test "$(grep -a -o "K2_NODE_COMMIT c=$K2_NODE_BUILD_COMMIT;" "$OUT/$NODE" | wc -l)" = 1 \
         || { echo "FATAL: $NODE doesn't carry K2_NODE_COMMIT c=$K2_NODE_BUILD_COMMIT exactly once" >&2; exit 1; }
 fi
-test "$(grep -a -o 'K2_APP_ENGINE_BUILD v=[0-9.]* proto=[0-9]* arch=[a-z0-9_]*;' "$OUT/$ENGINE" | wc -l)" = 1 \
+test "$(grep -a -o 'K2_APP_ENGINE_BUILD v=[0-9a-z.-]* proto=[0-9]* arch=[a-z0-9_]*;' "$OUT/$ENGINE" | wc -l)" = 1 \
     || { echo "FATAL: $ENGINE has no single build marker" >&2; exit 1; }
 # The k5 program carries cli/k2's version (its build.rs; k2-client checks
 # the same mark before the switch may point a link at it).

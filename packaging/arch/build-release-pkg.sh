@@ -25,8 +25,9 @@ k2_makepkg() {
         /usr/bin/bash --noprofile --norc /usr/sbin/makepkg "$@"
 }
 
-# Print a resolved x.y.z with no v prefix. Argument overrides $VERSION,
-# which overrides the repo version files release.sh writes.
+# Print a resolved x.y.z (or a release candidate x.y.z-rc.N) with no v
+# prefix. Argument overrides $VERSION, which overrides the repo version files
+# release.sh writes.
 k2_arch_resolve_version() {
     local root="$1"
     local arg="${2:-}"
@@ -77,18 +78,28 @@ k2_arch_resolve_version() {
             return 1
             ;;
     esac
-    case "$chosen" in
-        *[!0-9.]*)
-            echo "FATAL: VERSION has illegal characters (${chosen})" >&2
-            return 1
-            ;;
-    esac
+    if ! [[ "$chosen" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$ ]]; then
+        echo "FATAL: VERSION has illegal characters (${chosen}; x.y.z or x.y.z-rc.N)" >&2
+        return 1
+    fi
     printf '%s\n' "$chosen"
+}
+
+# k2_arch_pkgver <version>: the PKGBUILD's pkgver. x.y.z as it is; a release
+# candidate x.y.z-rc.N as x.y.zrcN (pkgver allows no '-', and pacman's
+# vercmp sorts 0.47.5rc1 below 0.47.5, so the release installs over it).
+# The package FILE keeps the release's name (dist/<cli>-<version>-x86_64...,
+# scripts/lib/linux-names.sh), which the app's updater asks for.
+k2_arch_pkgver() {
+    case "$1" in
+        *-rc.*) printf '%src%s\n' "${1%%-*}" "${1##*.}" ;;
+        *) printf '%s\n' "$1" ;;
+    esac
 }
 
 k2_arch_build_release_pkg() {
     local arg="${1:-}"
-    local script_dir root arch_dir version envfile pkgbuild got
+    local script_dir root arch_dir version pkgver envfile pkgbuild got
     local pkg_paths pkg_path n
 
     if ! command -v pacman >/dev/null 2>&1; then
@@ -106,7 +117,8 @@ k2_arch_build_release_pkg() {
     arch_dir="$script_dir"
 
     version="$(k2_arch_resolve_version "$root" "$arg")" || return 1
-    echo "Arch package version: ${version}"
+    pkgver="$(k2_arch_pkgver "$version")"
+    echo "Arch package version: ${version} (pkgver ${pkgver})"
 
     # The brand being built (K2_BRAND_DIR; 0.47.0: K5): its package folder,
     # made by packaging/linux-brand.py (pkgname k5, provides/replaces k2,
@@ -139,10 +151,10 @@ k2_arch_build_release_pkg() {
         return 1
     fi
     # GNU sed (this script already required pacman). Do not leave a stale pkgver.
-    sed -i "s/^pkgver=.*/pkgver=${version}/" "$pkgbuild"
+    sed -i "s/^pkgver=.*/pkgver=${pkgver}/" "$pkgbuild"
     got="$(grep -E '^pkgver=' "$pkgbuild" | head -1 | cut -d= -f2-)"
-    if [ "$got" != "$version" ]; then
-        echo "FATAL: PKGBUILD pkgver is '${got}' after update; wanted '${version}'" >&2
+    if [ "$got" != "$pkgver" ]; then
+        echo "FATAL: PKGBUILD pkgver is '${got}' after update; wanted '${pkgver}'" >&2
         return 1
     fi
 

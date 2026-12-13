@@ -258,7 +258,9 @@ k2u_prev_trust_repo() {
 }
 
 # k2u_prev_trust_check <key line> <x.y.z>: the key is in UPDATER_KEYS at the
-# highest vX.Y.Z tag below <x.y.z> (`git show v<prev>:…/lib.rs`).
+# highest vX.Y.Z tag below <x.y.z> (`git show v<prev>:…/lib.rs`). A release
+# candidate x.y.z-rc.N is below x.y.z, so its previous release is the same as
+# x.y.z's (rc tags are never a previous release: installs never run one).
 k2u_prev_trust_check() {
     local line="$1" version="$2" repo tags prev id src
     repo="$(k2u_prev_trust_repo)"
@@ -268,7 +270,7 @@ k2u_prev_trust_check() {
         || { k2u_fail "can't list the release tags in $repo (to check that installs on the previous release trust this Mac's key $id)"; return 1; }
     prev="$(printf '%s\n' "$tags" | python3 -I -c '
 import re, sys
-want = tuple(int(x) for x in sys.argv[1].split("."))
+want = tuple(int(x) for x in sys.argv[1].split("-")[0].split("."))
 vs = [tuple(int(x) for x in m.groups()) for m in (re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", t.strip()) for t in sys.stdin) if m]
 below = [v for v in vs if v < want]
 print(".".join(map(str, max(below)))) if below else sys.exit(1)' "$version")" \
@@ -393,7 +395,7 @@ k2u_sign() {
     backend="$(k2u_backend)" || return 1
     case "$form" in raw|b64) ;; *) k2u_fail "k2u_sign: form must be raw or b64 (got '$form')"; return 1 ;; esac
     [ -f "$file" ] || { k2u_fail "k2u_sign: no file $file"; return 1; }
-    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { k2u_fail "k2u_sign: bad version '$version'"; return 1; }
+    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$ ]] || { k2u_fail "k2u_sign: bad version '$version'"; return 1; }
     [[ "$asset" =~ ^[A-Za-z0-9._-]+$ ]] || { k2u_fail "k2u_sign: bad asset name '$asset'"; return 1; }
     # The trusted comment's file: field is the name the file is fetched
     # under: the asset name, except a web-bundle manifest, which the relays
@@ -597,7 +599,7 @@ k2u_preflight_k2sign() {
 
 k2u_preflight() {
     local version="${1:-}" v backend
-    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { k2u_fail "k2u_preflight <x.y.z>"; return 1; }
+    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$ ]] || { k2u_fail "k2u_preflight <x.y.z|x.y.z-rc.N>"; return 1; }
     backend="$(k2u_backend)" || return 1
     k2u_env_guard || return 1
     command -v minisign >/dev/null 2>&1 || { k2u_fail "minisign is not installed (brew install minisign)"; return 1; }

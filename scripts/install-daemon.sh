@@ -335,13 +335,20 @@ fetch() {
     esac
 }
 
-# version_lt <a> <b>: a is an older x.y.z than b (unparsable counts as older).
+# version_lt <a> <b>: a is older than b (unparsable counts as older). A
+# version is x.y.z or a release candidate x.y.z-rc.N, which is older than
+# x.y.z (SemVer: 0.47.5-rc.1 < 0.47.5-rc.2 < 0.47.5).
 version_lt() {
     awk -v a="$1" -v b="$2" 'BEGIN {
-        if (a !~ /^v?[0-9]+\.[0-9]+\.[0-9]+$/ || b !~ /^v?[0-9]+\.[0-9]+\.[0-9]+$/) exit 0
+        if (a !~ /^v?[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$/ || b !~ /^v?[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$/) exit 0
         sub(/^v/, "", a); sub(/^v/, "", b)
+        ra = 0; rb = 0
+        if (index(a, "-rc.")) { ra = substr(a, index(a, "-rc.") + 4) + 0; a = substr(a, 1, index(a, "-rc.") - 1) }
+        if (index(b, "-rc.")) { rb = substr(b, index(b, "-rc.") + 4) + 0; b = substr(b, 1, index(b, "-rc.") - 1) }
         split(a, x, "."); split(b, y, ".")
         for (i = 1; i <= 3; i++) { if (x[i] + 0 < y[i] + 0) exit 0; if (x[i] + 0 > y[i] + 0) exit 1 }
+        if (ra && !rb) exit 0
+        if (ra && rb && ra < rb) exit 0
         exit 1
     }'
 }
@@ -657,13 +664,13 @@ fi
 # (read, never executed).
 rh_marker_version() {
     [ -f "$1" ] || return 0
-    LC_ALL=C grep -a -o 'K2_ROOT_HELPER_BUILD v=[0-9.]* proto=[0-9]* arch=[a-z0-9_]*;' "$1" 2>/dev/null \
-        | head -n1 | sed 's/^K2_ROOT_HELPER_BUILD v=\([0-9.]*\) .*/\1/' || true
+    LC_ALL=C grep -a -o 'K2_ROOT_HELPER_BUILD v=[0-9a-z.-]* proto=[0-9]* arch=[a-z0-9_]*;' "$1" 2>/dev/null \
+        | head -n1 | sed 's/^K2_ROOT_HELPER_BUILD v=\([0-9a-z.-]*\) .*/\1/' || true
 }
 # rh_marker_protocol <file>: the protocol in the build marker (0 if none).
 rh_marker_protocol() {
     _p=""
-    [ -f "$1" ] && _p="$(LC_ALL=C grep -a -o 'K2_ROOT_HELPER_BUILD v=[0-9.]* proto=[0-9]*' "$1" 2>/dev/null \
+    [ -f "$1" ] && _p="$(LC_ALL=C grep -a -o 'K2_ROOT_HELPER_BUILD v=[0-9a-z.-]* proto=[0-9]*' "$1" 2>/dev/null \
         | head -n1 | sed 's/.* proto=//' || true)"
     echo "${_p:-0}"
 }

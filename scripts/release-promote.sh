@@ -126,6 +126,10 @@ done
 [ -n "$VERSION" ] || usage
 [ "$DRY" = 0 ] || [ "$RECORD" = 0 ] || usage
 [ -z "$CLEAR" ] || { [ "$DRY" = 0 ] && [ "$RECORD" = 0 ]; } || usage
+if printf '%s\n' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*$'; then
+    echo "release-promote: $VERSION is a release candidate (a test release): it is never promoted (no Latest, no feed, no web publish). Release ${VERSION%%-*} itself." >&2
+    exit 2
+fi
 printf '%s\n' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "release-promote: not a version: $VERSION" >&2; exit 2; }
 
 HOLD_DIR="${K2_RELEASE_AUDIT_DIR:-$HOME/k2-release-audit}/$VERSION/hold"

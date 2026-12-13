@@ -40,7 +40,7 @@ TEST_FLAGS = (
     b"K2_SEW_TEST_PINS_ENABLED",
     b"K2_DAEMON_TEST_BUILD_ENABLED",
 )
-MARKER = re.compile(rb"K2_DAEMON_BUILD v=([0-9.]+) os=([a-z]+) arch=([a-z0-9_]+);")
+MARKER = re.compile(rb"K2_DAEMON_BUILD v=([0-9.]+(?:-rc\.[0-9]+)?) os=([a-z]+) arch=([a-z0-9_]+);")
 
 
 def elf_machine(b, at=0):

@@ -178,6 +178,19 @@ if [ "$tauri_rc" != 0 ]; then
         exit "$tauri_rc"
     fi
 fi
+# A release candidate x.y.z-rc.N (scripts/lib/rc-version.sh): tauri writes
+# the deb's Version as it is, which dpkg reads as x.y.z with Debian revision
+# "rc.N", ABOVE x.y.z; Debian's form x.y.z~rc.N sorts below it, so the
+# release installs over the rc. The file name keeps the version. (The rpm:
+# this tauri's bundler writes Version x.y.z-rc.N, which rpm also sorts above
+# x.y.z; tauri-bundler 2.10.5 writes x.y.z~rc.N. Until then an rc rpm moves
+# to the release with rpm -U --oldpackage.)
+case "$VERSION" in
+    *-rc.*)
+        python3 -I "$ROOT/scripts/lib/deb-set-version.py" "$B/deb/${K2LN_DEB}" "$VERSION" "${VERSION%%-*}~${VERSION#*-}" \
+            || { echo "FATAL: the deb's Version could not be set to the release-candidate form (above)" >&2; exit 1; }
+        ;;
+esac
 # The bundles are compressed, so the check reads the app binary they all
 # carry: no file holds this node's home or the job user's name.
 k2_assert_no_build_paths "$TARGET_DIR/release/$GUI_BIN"

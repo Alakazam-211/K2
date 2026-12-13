@@ -73,7 +73,7 @@ PY
 # real hold lib, promote and exception file; stand-ins for the rest ──
 P="$tmp/proj"
 mkdir -p "$P/scripts/lib" "$tmp/bin"
-cp "$ROOT/scripts/lib/release-hold.sh" "$ROOT/scripts/lib/release-hold.py" "$ROOT/scripts/lib/release-line.sh" "$P/scripts/lib/"
+cp "$ROOT/scripts/lib/release-hold.sh" "$ROOT/scripts/lib/release-hold.py" "$ROOT/scripts/lib/release-line.sh" "$ROOT/scripts/lib/rc-version.sh" "$P/scripts/lib/"
 cp "$ROOT/scripts/release-promote.sh" "$ROOT/scripts/release-exceptions.py" "$ROOT/scripts/release-exceptions.tsv" "$P/scripts/"
 printf 'installer\n' > "$P/scripts/install-daemon.sh"
 printf 'provision\n' > "$P/scripts/provision-k2-server.sh"

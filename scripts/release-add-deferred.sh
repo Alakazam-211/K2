@@ -33,7 +33,7 @@ die() { echo "release-add-deferred: $*" >&2; exit 1; }
 [ $# -eq 2 ] || { sed -n '5p' "$0" | sed 's/^# //' >&2; exit 2; }
 V="${1#v}" LEG="$2" TAG="v${1#v}"
 case "$LEG" in intel-mac|linux) ;; *) echo "release-add-deferred: the leg is intel-mac or linux (got '$LEG')" >&2; exit 2 ;; esac
-[[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "release-add-deferred: $1 is not x.y.z" >&2; exit 2; }
+[[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$ ]] || { echo "release-add-deferred: $1 is not x.y.z (or x.y.z-rc.N)" >&2; exit 2; }
 
 python3 -I "$ROOT/scripts/release-exceptions.py" committed >/dev/null || die "scripts/release-exceptions.tsv is not as committed (above)"
 state="$(python3 -I "$ROOT/scripts/release-exceptions.py" leg "$V" "$LEG")" || die "scripts/release-exceptions.tsv can't be read (above)"

@@ -148,6 +148,12 @@ export interface FirstRunDoc {
   /** This person's guided tours (`tours`), beside the rows and never part
    *  of `finished`; empty from an older daemon. */
   tours?: TourProgress[]
+  /** Whether this person can confirm the Kessel sheet's "manage your other
+   *  agents' permissions" line here (0.47.5, `kesselAdminConfirm`):
+   *  `none` when the server has no way to confirm it's them yet (no Touch
+   *  ID or Windows Hello, no sign-in of theirs with a password). Absent when
+   *  the line isn't theirs, or from an older daemon. */
+  kesselAdminConfirm?: 'available' | 'none'
 }
 
 /** One guided tour in the status's `tours[]`: how far this person got. The
@@ -294,6 +300,8 @@ export function parseFirstRunDoc(raw: unknown): FirstRunDoc {
       ? FIRST_RUN_CARD_OFFERS.filter((id) => (o.offers as unknown[]).includes(id))
       : [],
     tours: parseTours(o),
+    // Only when the daemon sent it (an older daemon's doc stays as it was).
+    ...(o.kesselAdminConfirm === 'available' || o.kesselAdminConfirm === 'none' ? { kesselAdminConfirm: o.kesselAdminConfirm } : {}),
   }
 }
 
@@ -501,6 +509,16 @@ export function kesselAdminAskOf(err: unknown): { action: string; secretId: stri
   const c = (err.body as { confirm?: { action?: unknown; secretId?: unknown } } | null)?.confirm
   if (!c || c.action !== 'admin-agents' || typeof c.secretId !== 'string' || c.secretId === '') return null
   return { action: c.action, secretId: c.secretId }
+}
+
+/** The daemon's "no way to confirm it's you here" refusal of the ticked
+ *  line (a 409 `vault_presence_required` with nothing to ask with): its
+ *  plain words, else null. Nothing was made; Kessel can be made without
+ *  the line. */
+export function kesselAdminUnavailableOf(err: unknown): string | null {
+  if (!(err instanceof DaemonHttpError) || err.status !== 409 || err.code !== 'vault_presence_required') return null
+  const hint = err.details?.hint
+  return typeof hint === 'string' && hint.trim() !== '' ? hint : err.message
 }
 
 /** POST a gesture and take the body it returns (the same shape as GET). A

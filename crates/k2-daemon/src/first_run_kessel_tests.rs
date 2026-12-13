@@ -961,3 +961,29 @@ fn another_agents_thread_read_says_nothing_about_a_lead() {
     let v = json_of(&r);
     assert!(v.get("lead").is_none() && v.get("helloPending").is_none(), "{v}");
 }
+
+/// 0.47.5: the status tells the Kessel sheet whether its "manage your
+/// other agents' permissions" line can be confirmed by this person here
+/// (`kesselAdminConfirm`), so it never asks for a check nobody can give.
+/// A test build offers no check of this computer's own (a Linux server):
+/// the owner token has none until the owner's own account is linked; then
+/// that account's password confirms. Not sent to an Admin (the line is the
+/// Owner's), nor with the Kessel part off. Bite: send "available" always
+/// and the first assert goes red.
+#[test]
+fn the_status_says_whether_the_kessel_admin_line_can_be_confirmed() {
+    let _e = env(true, &["codex"]);
+    let v = status_for(&Actor::owner_token());
+    assert_eq!(v["kesselAdminConfirm"], json!("none"), "no check, no account: {v}");
+    login("alice", k2_core::connect_users::Role::Admin);
+    k2_core::app_settings::update(json!({ "ownerAccounts": ["alice"] })).expect("link");
+    let v = status_for(&Actor::owner_token());
+    assert_eq!(v["kesselAdminConfirm"], json!("available"), "the owner's own account: {v}");
+    let v = status_for(&Actor::login("alice"));
+    assert!(v.get("kesselAdminConfirm").is_none(), "an Admin's sheet has no line: {v}");
+    let own = login("dana", k2_core::connect_users::Role::Owner);
+    assert_eq!(status_for(&own)["kesselAdminConfirm"], json!("available"), "an Owner login's own password");
+    k2_core::app_settings::update(json!({ "kesselFirstRun": false })).expect("off");
+    let v = status_for(&Actor::owner_token());
+    assert!(v.get("kesselAdminConfirm").is_none() && v.get("kesselDefaults").is_none(), "{v}");
+}

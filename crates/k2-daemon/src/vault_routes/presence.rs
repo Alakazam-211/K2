@@ -30,6 +30,12 @@
 //!   with root on the server.
 //! - **An owner Connect login** (any OS): that login's own password
 //!   (`connect-password`).
+//! - **The K5 Admin Agent steps only** (0.47.5), for the owner token on a
+//!   computer with no check of its own (a Linux server, usually): also the
+//!   password of the owner's own account, the Owner or Admin login linked
+//!   as the owner (`ownerAccounts`, the first-run "Create your admin user"
+//!   form makes and links it), with `owner-login-password`. Only the owner
+//!   token links a login, and the person typed its password in that form.
 //!
 //! Admin logins, agents and the vault password are not checks here. With
 //! no check available the step is refused (409 `vault_presence_required`).
@@ -354,6 +360,11 @@ fn again(action: &str) -> VaultError {
 
 /// No check this caller can use exists on this computer.
 pub fn unavailable(action: &str) -> VaultError {
+    if is_admin_action(action) {
+        // 0.47.5: a person reads this (the Kessel sheet, Settings): what is
+        // missing and what to do, never a dead end.
+        return err(CODE, 409, admin_unavailable_hint());
+    }
     err(
         CODE,
         409,
@@ -362,6 +373,12 @@ pub fn unavailable(action: &str) -> VaultError {
             step(action)
         ),
     )
+}
+
+/// Why an Admin Agent can't be turned on here, in plain words: no check of
+/// this computer's own and no sign-in of the owner's with a password.
+pub fn admin_unavailable_hint() -> String {
+    "Turning on an Admin Agent needs you to confirm it's you, and this server has no way to yet: no Touch ID or Windows Hello here, and no sign-in of yours with a password. Make your own sign-in (Settings → Admin Access), then turn it on in the agent's Permissions settings. Everything else works without it. Agents: don't run it; tell your owner.".to_string()
 }
 
 /// This computer's prompt can't be shown or answered right now (no one at
@@ -402,6 +419,11 @@ pub fn methods(c: &VaultCaller, action: &str) -> Vec<&'static str> {
             // for its first owner login, and for turning on agent scopes
             // (a tightening; without it such a server could never).
             None if action == OWNER_LOGIN || action == ISOLATION_LAYOUT || action == KERNEL_CHECKS => vec![TERMINAL],
+            // 0.47.5: turning a K5 Admin Agent on, on a server whose only
+            // sign-in is the owner's own (Admin) account: that account's
+            // password (a fresh Linux server, where the first-run form
+            // makes an Admin login and links it as the owner).
+            None if is_admin_action(action) && !password_logins(action).is_empty() => vec![OWNER_LOGIN_PASSWORD],
             None => vec![],
         },
         _ => vec![],
@@ -469,6 +491,36 @@ pub(crate) fn owner_logins() -> Vec<String> {
         .filter(|u| !u.disabled && u.role == k2_core::connect_users::Role::Owner)
         .map(|u| u.username)
         .collect()
+}
+
+/// The logins whose password confirms `action` for the owner token
+/// (`owner-login-password`): the owner logins, and for the K5 Admin Agent
+/// steps also the owner's own linked accounts ([`owner_accounts`]), owner
+/// logins first.
+pub(crate) fn password_logins(action: &str) -> Vec<String> {
+    let mut out = owner_logins();
+    if is_admin_action(action) {
+        for u in owner_accounts() {
+            if !out.contains(&u) {
+                out.push(u);
+            }
+        }
+    }
+    out
+}
+
+/// The owner's own accounts that can sign in: the logins linked as the
+/// owner (`ownerAccounts`, set only with the owner token) that are an Owner
+/// or Admin login and not turned off, sorted.
+pub(crate) fn owner_accounts() -> Vec<String> {
+    let Ok(people) = k2_core::notify_prefs::People::load() else {
+        return Vec::new();
+    };
+    let mut out: Vec<String> =
+        people.users.iter().filter(|u| !u.disabled && people.is_linked(&u.username)).map(|u| u.username.clone()).collect();
+    out.sort();
+    out.dedup();
+    out
 }
 
 /// The daemon's own form of a step's `secretId` (what its token is bound
@@ -587,7 +639,7 @@ pub fn start(c: &VaultCaller, action: &str, secret_id: Option<&str>) -> Result<V
     if m.contains(&OWNER_LOGIN_PASSWORD) {
         // The client names the login it asks for; with several, it asks
         // which (`ownerLogins` says how many there are).
-        let o = owner_logins();
+        let o = password_logins(action);
         login = (o.len() == 1).then(|| o[0].clone());
         owners = Some(o.len());
     }
@@ -894,12 +946,14 @@ pub(crate) fn agents_nopasswd_on_with(vault: Option<&LocalVault>, c: &VaultCalle
 /// An owner login's sign-in password. `username` names the login; with
 /// none given, the server's only owner login.
 pub(super) fn owner_login_check(vault: &LocalVault, action: &str, username: Option<&str>, password: &str) -> Result<(), VaultError> {
-    let owners = owner_logins();
+    // The K5 Admin Agent steps also take the owner's own linked account.
+    let owners = password_logins(action);
     let user = match username.map(str::trim).filter(|u| !u.is_empty()) {
         Some(u) => {
             let u = k2_core::connect_users::normalize_username(u).unwrap_or_else(|_| u.to_lowercase());
             if !owners.contains(&u) {
-                return Err(err("confirm_failed", 403, format!("{u} isn't an owner login on this server ({CLI_NAME} users list)")));
+                let what = if is_admin_action(action) { "an owner login or the owner's own account" } else { "an owner login" };
+                return Err(err("confirm_failed", 403, format!("{u} isn't {what} on this server ({CLI_NAME} users list)")));
             }
             u
         }

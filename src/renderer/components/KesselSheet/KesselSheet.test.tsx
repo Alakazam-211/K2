@@ -81,6 +81,7 @@ import KesselSheet, {
   KESSEL_STEP_INTRO,
   KESSEL_ADMIN_AGENT_COPY,
   isOwnerCreator,
+  kesselAdminLineBlocked,
   KESSEL_BYPASS,
   onlyKesselTool,
   defaultKesselFocusGroup,
@@ -963,6 +964,87 @@ describe('Kessel sheet helpers', () => {
       expect(screen.getByTestId('kessel-error').textContent).toContain('Nothing was made.')
       expect(useKesselSheetStore.getState().isOpen).toBe(true)
       expect(h.openFirstAgent).not.toHaveBeenCalled()
+    })
+
+    // 0.47.5: a fresh Linux server with no way to confirm it's the Owner
+    // (no Touch ID, no sign-in of theirs with a password). Never a dead end.
+    const noProof = (): DaemonHttpError =>
+      new DaemonHttpError('no way yet', 409, 'vault_presence_required', { code: 'vault_presence_required', hint: 'no way to yet' }, {
+        ok: false,
+        error: { code: 'vault_presence_required', hint: 'no way to yet' },
+        confirm: null,
+      })
+
+    it('the status says there is no way to confirm: the line shows unticked and off, says why, and Create makes Kessel without it', async () => {
+      const asks: PresenceAsk[] = []
+      setPresenceHost(async (_scope, ask) => {
+        asks.push(ask)
+        return 'tok-1'
+      })
+      statusBody = status({ kesselAdminConfirm: 'none' })
+      h.daemonCliPost.mockResolvedValue(MADE)
+      await openSheet()
+      await toStep2()
+      const line = (await screen.findByTestId('kessel-admin-agent-line')) as HTMLInputElement
+      await waitFor(() => expect(line.checked).toBe(false))
+      expect(line.disabled).toBe(true)
+      expect(screen.getByTestId('kessel-admin-agent-no-proof').textContent).toBe(KESSEL_ADMIN_AGENT_COPY.noProof)
+      expect(KESSEL_ADMIN_AGENT_COPY.noProof).toContain("Kessel's Agent tab")
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('kessel-create'))
+      })
+      expect(h.daemonCliPost).toHaveBeenCalledTimes(1)
+      expect(h.daemonCliPost.mock.calls[0][1]).not.toHaveProperty('adminAgent')
+      expect(asks).toEqual([])
+      await waitFor(() => expect(h.openFirstAgent).toHaveBeenCalledWith('ws-kessel'))
+    })
+
+    it('a 409 at Create (no way to confirm) asks nothing, unticks the line with why, and the next Create makes Kessel', async () => {
+      const asks: PresenceAsk[] = []
+      setPresenceHost(async (_scope, ask) => {
+        asks.push(ask)
+        return 'tok-1'
+      })
+      h.daemonCliPost.mockRejectedValueOnce(noProof()).mockResolvedValueOnce(MADE)
+      await openSheet()
+      await toStep2()
+      const line = (await screen.findByTestId('kessel-admin-agent-line')) as HTMLInputElement
+      expect(line.checked).toBe(true)
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('kessel-create'))
+      })
+      expect(asks).toEqual([])
+      expect(h.openFirstAgent).not.toHaveBeenCalled()
+      expect(useKesselSheetStore.getState().isOpen).toBe(true)
+      expect(screen.queryByTestId('kessel-error')).toBeNull()
+      expect(line.checked).toBe(false)
+      expect(line.disabled).toBe(true)
+      expect(screen.getByTestId('kessel-admin-agent-no-proof').textContent).toBe(KESSEL_ADMIN_AGENT_COPY.noProof)
+      expect((screen.getByTestId('kessel-create') as HTMLButtonElement).disabled).toBe(false)
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('kessel-create'))
+      })
+      expect(h.daemonCliPost).toHaveBeenCalledTimes(2)
+      expect(h.daemonCliPost.mock.calls[0][1]).toMatchObject({ adminAgent: true })
+      expect(h.daemonCliPost.mock.calls[1][1]).not.toHaveProperty('adminAgent')
+      await waitFor(() => expect(h.openFirstAgent).toHaveBeenCalledWith('ws-kessel'))
+    })
+
+    it('the status says it can be confirmed (the owner account password on Linux): the line stays ticked and asks as before', async () => {
+      statusBody = status({ kesselAdminConfirm: 'available' })
+      await openSheet()
+      await toStep2()
+      const line = (await screen.findByTestId('kessel-admin-agent-line')) as HTMLInputElement
+      expect(line.checked).toBe(true)
+      expect(line.disabled).toBe(false)
+      expect(screen.queryByTestId('kessel-admin-agent-no-proof')).toBeNull()
+    })
+
+    it('kesselAdminLineBlocked: the status none, or a refusal', () => {
+      expect(kesselAdminLineBlocked('none', false)).toBe(true)
+      expect(kesselAdminLineBlocked('available', true)).toBe(true)
+      expect(kesselAdminLineBlocked('available', false)).toBe(false)
+      expect(kesselAdminLineBlocked(undefined, false)).toBe(false)
     })
 
     it('isOwnerCreator: the owner token or an Owner login only', () => {

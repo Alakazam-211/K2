@@ -382,6 +382,8 @@ mod caller_scan_tests;
 #[cfg(test)]
 mod fixture_tests;
 #[cfg(test)]
+mod linux_proof_tests;
+#[cfg(test)]
 mod ordinary_tests;
 #[cfg(test)]
 mod switch_tests;

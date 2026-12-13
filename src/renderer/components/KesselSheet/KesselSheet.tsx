@@ -42,11 +42,12 @@ import { AgentsIcon, CheckIcon, FolderIcon } from '@/components/icons/K2Icons'
 import { DIALOG_FIELD, DIALOG_LABEL, DIALOG_MUTED, FailedNote } from '@/components/Settings/sections/AccessDialogs'
 import { LlmLoginSheet } from '@/components/Settings/shared/LlmLoginSheet'
 import { SETTING_ROW_LABEL, SettingDropdown } from '@/components/Settings/controls/SettingControls'
+import { ADMIN_AGENT_SETUP_FEATURE } from '@/components/Settings/sections/AgentAdminAgentToggle'
 import { daemonCliGet } from '@/lib/daemon-cli'
 import { openFirstAgent, openWorkspaceChat } from '@/lib/open-workspace-thread'
 import { primaryScope } from '@/kessel/server-scope'
 import { resolveAgentCommand } from '@/lib/agent-resolve'
-import { useFirstRunStore, watchFirstRun, type KesselDefaults } from '@/stores/first-run'
+import { kesselAdminUnavailableOf, useFirstRunStore, watchFirstRun, type KesselDefaults } from '@/stores/first-run'
 import { useFocusGroupsStore, type FocusGroup } from '@/stores/focus-groups'
 import { useKesselSheetStore } from '@/stores/kessel-sheet'
 import { useLlmAccountsStore, watchLlmAccounts, type LlmAccountsDoc } from '@/stores/llm-accounts'
@@ -87,10 +88,21 @@ export const KESSEL_ADMIN_AGENT_COPY = {
   allows: `${LEAD_AGENT_NAME} can turn your agents' permissions on and off, pause and retire them, using its judgement and what you tell it. A few things always come to you to approve: giving an agent a secret, DNS, mail, anything public, and compute nodes. Voice transcripts stay yours alone. Every change is recorded and summed up for you each day, and the bigger ones come to your phone, with a way to undo them where there is one. It never changes another admin agent or itself, and never sees a secret's value or touches logins, roles or billing. It still asks before changing your Org Chart.`,
   /** An Admin making Kessel (the line is the Owner's). */
   adminCreator: `An Owner can let ${LEAD_AGENT_NAME} manage your other agents' permissions, in ${LEAD_AGENT_NAME}'s Agent tab.`,
+  /** 0.47.5: the server has no way to confirm it's the Owner yet (no Touch
+   *  ID or Windows Hello, no sign-in of theirs with a password): the line
+   *  is left off, and Kessel is made without it. Never a dead end. */
+  noProof: `This server has no way to confirm it's you yet, so ${LEAD_AGENT_NAME} can't manage your other agents' permissions for now. Create ${LEAD_AGENT_NAME} without it. Once you've made your own sign-in (Settings → Admin Access), you can turn it on in ${LEAD_AGENT_NAME}'s Agent tab.`,
 } as const
 
-/** The server feature the line waits for. */
-export const ADMIN_AGENT_SETUP_FEATURE = 'admin-agent-setup-v1' as const
+/** The server feature the line waits for (kept beside the Agent tab's row,
+ *  which offers the same step later). */
+export { ADMIN_AGENT_SETUP_FEATURE }
+
+/** The line can't be confirmed here (0.47.5): the daemon's status says
+ *  `none`, or Create Kessel was refused for it. */
+export function kesselAdminLineBlocked(confirm: 'available' | 'none' | undefined, refused: boolean): boolean {
+  return refused || confirm === 'none'
+}
 
 /** An Owner or the owner token, from `auth/whoami`. */
 export function isOwnerCreator(who: unknown): boolean {
@@ -421,6 +433,13 @@ function KesselSheetBody(): React.JSX.Element {
   /** The "Your other agents" line: ticked by default (C-16). */
   const [letManage, setLetManage] = useState(true)
   const setupLine = scope.serverSupports(ADMIN_AGENT_SETUP_FEATURE)
+  /** Create Kessel was told there is no way to confirm it's the Owner here. */
+  const [proofRefused, setProofRefused] = useState(false)
+  /** No way to confirm the line here: the daemon's status says so up front
+   *  (`kesselAdminConfirm`), or Create Kessel was refused for it. The line
+   *  shows unticked and off, with what to do; Kessel is made without it. */
+  const noProof = kesselAdminLineBlocked(doc?.kesselAdminConfirm, proofRefused)
+  const manage = letManage && !noProof
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<{ exists: boolean; text: string } | null>(null)
   /** Create Kessel found Kessel already made (by someone else, meanwhile). */
@@ -488,7 +507,7 @@ function KesselSheetBody(): React.JSX.Element {
         name: name.trim(),
         handle: handle.trim(),
         ...(showGroups && group ? { focusGroup: group } : {}),
-        ...(setupLine && owner && letManage ? { adminAgent: true } : {}),
+        ...(setupLine && owner && manage ? { adminAgent: true } : {}),
         ...(tool === BYPASS_CONSENT_TOOL && bypass === 'accept' ? { bypassConsent: true } : {}),
       }
       const made = await useFirstRunStore.getState().createKessel(req, scope)
@@ -505,6 +524,12 @@ function KesselSheetBody(): React.JSX.Element {
         useToastStore.getState().addToast(KESSEL_BYPASS.failed(toolName(tool)), 'warning', KESSEL_BYPASS_FAILED_MS)
       }
     } catch (e) {
+      // No way to confirm the line here (nothing was made): say so under
+      // the line, untick it, and let Create Kessel make it without.
+      if (kesselAdminUnavailableOf(e) !== null) {
+        setProofRefused(true)
+        return
+      }
       const why = refusal(e)
       setError(why)
       // Someone made Kessel meanwhile: read the status, so the sheet shows the
@@ -817,16 +842,21 @@ function KesselSheetBody(): React.JSX.Element {
       {setupLine && owner && accounts && !noTool ? (
         <div className="space-y-1.5" data-testid="kessel-admin-agent">
           <p className={DIALOG_LABEL}>{KESSEL_ADMIN_AGENT_COPY.heading}</p>
-          <label className="flex items-start gap-2 cursor-pointer">
+          <label className={`flex items-start gap-2 ${noProof ? '' : 'cursor-pointer'}`}>
             <Checkbox
               className="mt-0.5"
-              checked={letManage}
-              disabled={busy}
+              checked={manage}
+              disabled={busy || noProof}
               onChange={(e) => setLetManage(e.target.checked)}
               data-testid="kessel-admin-agent-line"
             />
             <span className={SETTING_ROW_LABEL}>{KESSEL_ADMIN_AGENT_COPY.line}</span>
           </label>
+          {noProof ? (
+            <Callout tone="info" role="status" className="type-hint ml-6" data-testid="kessel-admin-agent-no-proof">
+              {KESSEL_ADMIN_AGENT_COPY.noProof}
+            </Callout>
+          ) : null}
           <details className="ml-6" data-testid="kessel-admin-agent-allows">
             <summary className="type-hint text-[var(--color-text-secondary)] cursor-pointer">{KESSEL_ADMIN_AGENT_COPY.allowsTitle}</summary>
             <p className={`${DIALOG_MUTED} mt-1`}>{KESSEL_ADMIN_AGENT_COPY.allows}</p>

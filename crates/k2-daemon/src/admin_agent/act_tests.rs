@@ -356,16 +356,18 @@ fn kessel_setup_asks_for_the_owners_password_before_anything_is_made() {
     crate::admin_agent::check::reset_for_tests();
     {
         let _c = Check::offers(false);
-        let err = super::super::routes::kessel_confirm(&Caller::Owner, None).expect_err("cancelled");
+        let (_, err) = super::super::routes::kessel_confirm(&Caller::Owner, None).expect_err("cancelled");
         assert_eq!(err["error"]["code"], "confirm_failed", "{err}");
         assert_eq!(err["confirm"]["action"], presence::ADMIN_AGENTS, "the sheet asks with it: {err}");
     }
     let _c = Check::offers(true);
     let admin = login("adm", R::Admin);
-    let err = super::super::routes::kessel_confirm(&admin, None).expect_err("an Admin");
+    let (status, err) = super::super::routes::kessel_confirm(&admin, None).expect_err("an Admin");
+    assert_eq!(status, 403, "{err}");
     assert_eq!(err["error"]["code"], codes::OWNER_ONLY, "{err}");
     let owner = login("own", R::Owner);
-    let err = super::super::routes::kessel_confirm(&owner, None).expect_err("an Owner login with no password");
+    let (status, err) = super::super::routes::kessel_confirm(&owner, None).expect_err("an Owner login with no password");
+    assert_eq!(status, 403, "the sheet asks for the password: {err}");
     assert_eq!(err["error"]["code"], presence::CODE, "a login proves itself with its own password: {err}");
     super::super::routes::kessel_confirm(&Caller::Owner, None).expect("the owner's check passed");
     let p = presence::fake::last_prompt().expect("the check was shown");

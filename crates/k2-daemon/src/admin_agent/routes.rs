@@ -184,31 +184,52 @@ fn now() -> i64 {
 /// sheet (`confirmToken` from `/cli/vault/confirm/finish`, or this
 /// computer's prompt right now). Never the vault password (that method is
 /// refused for these steps), never the terminal. Off never asks.
+///
+/// 0.47.5: a 409 means no check exists here for this caller
+/// ([`presence::unavailable`]): the answer carries no `confirm`, so a client
+/// never opens a password sheet nobody can answer; it shows the hint.
 fn on_check(who: &Who, action: &str, binding: &str, token: Option<&str>, ingress: Ingress) -> Result<(), CliResponse> {
-    presence::admin_agent_change(&who.vault_caller(), action, binding, token, ingress.as_str()).map_err(|e| CliResponse {
-        status: super::status_line(e.status),
-        content_type: "application/json",
-        body: json!({
-            "ok": false,
-            "error": { "code": e.code, "hint": e.hint },
-            "confirm": { "action": action, "secretId": binding },
-        })
-        .to_string(),
+    presence::admin_agent_change(&who.vault_caller(), action, binding, token, ingress.as_str()).map_err(|e| {
+        let confirm = if e.status == 409 { Value::Null } else { json!({ "action": action, "secretId": binding }) };
+        CliResponse {
+            status: super::status_line(e.status),
+            content_type: "application/json",
+            body: json!({ "ok": false, "error": { "code": e.code, "hint": e.hint }, "confirm": confirm }).to_string(),
+        }
     })
+}
+
+/// Can `caller` confirm turning Kessel's setup line on here: the Owner
+/// (the owner token or an Owner login) with a check this server offers them
+/// (this computer's own, or a password: an Owner login's own, or for the
+/// owner token an owner login's or the owner's own linked account's).
+/// `None` for anyone the line isn't for (an Admin, a Member, an agent) or
+/// while the build doesn't take the step. The Kessel sheet reads it from
+/// the setup status (`kesselAdminConfirm`) to say up front when it can't.
+pub(crate) fn kessel_confirm_available(caller: &Caller) -> Option<bool> {
+    if super::gate(false).is_err() {
+        return None;
+    }
+    let who = who_of(caller).ok().filter(|w| owner(w).is_ok())?;
+    Some(!presence::methods(&who.vault_caller(), presence::ADMIN_AGENTS).is_empty())
 }
 
 /// Kessel's setup line (C-16): the Owner role and the Owner's password,
 /// asked up front in `POST /cli/first-run/kessel`, before anything is made
-/// (a cancel leaves nothing half-made). Err: the answer's `adminAgent`
-/// field (`error`, and `confirm` for the sheet to ask with).
-pub(crate) fn kessel_confirm(caller: &Caller, token: Option<&str>) -> Result<(), Value> {
+/// (a cancel leaves nothing half-made). Err: the HTTP status and the
+/// answer's `adminAgent` field (`error`, and `confirm` for the sheet to ask
+/// with; none on a 409, where no check exists for this caller here).
+pub(crate) fn kessel_confirm(caller: &Caller, token: Option<&str>) -> Result<(), (u16, Value)> {
     if super::gate(false).is_err() {
-        return Err(json!({ "on": false, "error": { "code": codes::NOT_AVAILABLE, "hint": core::NOT_AVAILABLE_HINT } }));
+        return Err((409, json!({ "on": false, "error": { "code": codes::NOT_AVAILABLE, "hint": core::NOT_AVAILABLE_HINT } })));
     }
-    let who = who_of(caller).and_then(|w| owner(&w).map(|()| w)).map_err(|r| json!({ "on": false, "error": { "code": r.code.unwrap_or(codes::OWNER_ONLY), "hint": r.hint } }))?;
+    let who = who_of(caller)
+        .and_then(|w| owner(&w).map(|()| w))
+        .map_err(|r| (r.status, json!({ "on": false, "error": { "code": r.code.unwrap_or(codes::OWNER_ONLY), "hint": r.hint } })))?;
     on_check(&who, presence::ADMIN_AGENTS, super::setup::SETUP_BINDING, token, Ingress::Loopback).map_err(|r| {
         let v: Value = serde_json::from_str(&r.body).unwrap_or(Value::Null);
-        json!({ "on": false, "error": v["error"], "confirm": v["confirm"] })
+        let status = r.status.get(..3).and_then(|c| c.parse().ok()).unwrap_or(403);
+        (status, json!({ "on": false, "error": v["error"], "confirm": v["confirm"] }))
     })
 }
 

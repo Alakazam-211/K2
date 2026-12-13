@@ -378,7 +378,7 @@ pub fn handle_as(is_post: bool, path: &str, body: &[u8], actor: &Actor, text: bo
         Ok(a) => a,
         Err(r) => return r,
     };
-    status_answer(person, viewer, action, text)
+    status_answer(person, viewer, actor, action, text)
 }
 
 /// The owner token, an Owner or an Admin login.
@@ -388,7 +388,7 @@ fn manages(viewer: Viewer) -> bool {
 
 /// The status for `person` after `action` (none: a read), as JSON or
 /// `k2 setup`'s lines; `first_run_changed` to them when it changed.
-fn status_answer(person: String, viewer: Viewer, action: Option<Action>, text: bool) -> CliResponse {
+fn status_answer(person: String, viewer: Viewer, actor: &Actor, action: Option<Action>, text: bool) -> CliResponse {
     let people = match People::load() {
         Ok(p) => p,
         Err(e) => return error("500 Internal Server Error", "store", e),
@@ -436,10 +436,35 @@ fn status_answer(person: String, viewer: Viewer, action: Option<Action>, text: b
     if text {
         return CliResponse::ok_text(k2_core::first_run_text::render_text(&status));
     }
-    match serde_json::to_string(&status) {
-        Ok(body) => CliResponse::ok_json(body),
+    // 0.47.5: whether the Kessel sheet's "manage your other agents'
+    // permissions" line can be confirmed by this person here, so the sheet
+    // says so up front instead of asking for a check nobody can give.
+    let admin_confirm = if status.kessel.is_some() { kessel_admin_confirm(actor) } else { None };
+    let Some(available) = admin_confirm else {
+        return match serde_json::to_string(&status) {
+            Ok(body) => CliResponse::ok_json(body),
+            Err(e) => error("500 Internal Server Error", "serialize", e),
+        };
+    };
+    match serde_json::to_value(&status) {
+        Ok(Value::Object(mut o)) => {
+            o.insert("kesselAdminConfirm".into(), json!(if available { "available" } else { "none" }));
+            CliResponse::ok_json(Value::Object(o).to_string())
+        }
+        Ok(_) => error("500 Internal Server Error", "serialize", "the status isn't an object"),
         Err(e) => error("500 Internal Server Error", "serialize", e),
     }
+}
+
+/// [`crate::admin_agent::routes::kessel_confirm_available`] for `actor`:
+/// `None` when the line isn't theirs (or the build doesn't take it).
+fn kessel_admin_confirm(actor: &Actor) -> Option<bool> {
+    let caller = if actor.owner_token {
+        crate::sidecar_routes::Caller::Owner
+    } else {
+        crate::sidecar_routes::Caller::Login { username: actor.login.clone() }
+    };
+    crate::admin_agent::routes::kessel_confirm_available(&caller)
 }
 
 // ── Settings → Getting started (plan-getting-started-settings-v1) ──────
@@ -487,7 +512,7 @@ fn handle_restart(body: &[u8], actor: &Actor, person: String, viewer: Viewer, te
             return ask_the_owner(actor);
         }
     }
-    status_answer(person, viewer, Some(Action::Restart), text)
+    status_answer(person, viewer, actor, Some(Action::Restart), text)
 }
 
 /// Turn the owner's setup switches on through the settings write as the
@@ -1137,9 +1162,11 @@ fn handle_kessel(body: &[u8], actor: &Actor, text: bool) -> CliResponse {
     // before anything is made: a cancel leaves no half-made Kessel.
     if admin_agent {
         let token = v.get("adminAgentConfirmToken").and_then(Value::as_str);
-        if let Err(step) = crate::admin_agent::routes::kessel_confirm(&admin_person, token) {
+        if let Err((status, step)) = crate::admin_agent::routes::kessel_confirm(&admin_person, token) {
+            // 409: no check exists for this person here (no `confirm`):
+            // the sheet says so and offers Kessel without the line.
             return CliResponse {
-                status: "403 Forbidden",
+                status: crate::admin_agent::status_line(status),
                 content_type: "application/json",
                 body: json!({ "ok": false, "error": step["error"], "confirm": step["confirm"], "adminAgent": step }).to_string(),
             };

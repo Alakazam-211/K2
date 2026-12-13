@@ -86,7 +86,7 @@ import { AgentHandoffSendAllow } from './HandoffSendAllow'
 import { AgentAppsAccess } from './AgentAppsAccess'
 import { AgentPermissionCardsRow, AskedChip, PermissionAsksProvider } from './PermissionCardsSection'
 import { AgentsManageOrgChartToggle } from './AgentsManageOrgChartToggle'
-import { ADMIN_AGENTS_FEATURE, ADMIN_AGENT_LABEL, AgentAdminAgentToggle } from './AgentAdminAgentToggle'
+import { AdminAgentGroup } from './AgentAdminAgentToggle'
 import { AgentsReadTranscriptsToggle } from './AgentsReadTranscriptsToggle'
 import { AgentsVirtualDesktopToggle } from './AgentsVirtualDesktopToggle'
 import { AgentRootRow } from './AgentRootRow'
@@ -1823,12 +1823,9 @@ function ProjectDetail({
             {settingsTab === 'permissions' && (
               <PermissionAsksProvider project={project}>
                 {/* The admin-agent switch (prd-k5-admin-agent-v3 §6.2): the top
-                    row, only while the server lists admin-agents-v1. */}
-                {primaryScope().serverSupports(ADMIN_AGENTS_FEATURE) ? (
-                  <SettingsGroup title={ADMIN_AGENT_LABEL} card>
-                    <AgentAdminAgentToggle project={project} scope={primaryScope()} />
-                  </SettingsGroup>
-                ) : null}
+                    row, while the server lists admin-agents-v1 (and, 0.47.5,
+                    the server's Kessel while it takes the setup step). */}
+                <AdminAgentGroup project={project} scope={primaryScope()} />
                 <SettingsGroup title="Agents and secrets" card>
                   {/* First: the switch that lets this
                       agent ask for every other one on a card. */}

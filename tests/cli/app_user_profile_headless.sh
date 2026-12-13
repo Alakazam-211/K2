@@ -115,7 +115,13 @@ login s3cret-horse
 expect "never the login lock" "$CODE" 200
 
 echo "== a used reset clears the login lock"
-for i in 1 2 3; do login wrong-wrong-1; done
+# Since the sign-in lockout (e154dae713, 0.46.20) a login and address pair
+# locks after signin_guard::PAIR_LIMIT (5) wrong passwords, not 3.
+for i in 1 2 3 4; do
+    login wrong-wrong-1
+    if [ "$CODE" = 423 ]; then bad "wrong login $i: locked before the 5th ($BODY)"; else ok "wrong login $i: not locked yet ($CODE)"; fi
+done
+login wrong-wrong-1
 login s3cret-horse
 expect "locked" "$CODE" 423
 req POST "/cli/skin/password/forgot?token=$OWNER" "" '{"username":"dana"}'

@@ -51,7 +51,10 @@ vi.mock('./ActiveBar', () => ({ default: () => null }))
 vi.mock('./ResizeHandle', () => ({ default: () => null }))
 vi.mock('./WorktreeDialog', () => ({ default: () => null }))
 vi.mock('@/components/GrokBots/GrokBotRows', () => ({ GrokBotSidebarSection: () => null }))
-vi.mock('@/stores/grokbots', () => ({ closeGrokChat: () => undefined }))
+vi.mock('@/stores/grokbots', () => ({
+  closeGrokChat: () => undefined,
+  useGrokBotsStore: <T,>(sel: (s: { open: null }) => T): T => sel({ open: null }),
+}))
 
 const h = vi.hoisted(() => ({
   reorder: { calls: [] as string[][] },

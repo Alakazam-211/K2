@@ -51,6 +51,7 @@ import { leadAgentOf, tourAgentRowId } from '@/lib/tours/first-agent'
 import { GrokBotSidebarSection } from '@/components/GrokBots/GrokBotRows'
 import { closeGrokChat } from '@/stores/grokbots'
 import { closeHomeChat } from '@/stores/home-chat'
+import { useRoomCovered } from '@/lib/room-covered'
 import { WorkspaceThreadUnreadBadge } from '@/components/common/UnreadBadge'
 import { threadSumForProject, useUnreadStore } from '@/stores/unread'
 import { MARK_ALL_READ_MENU_ID, markAllReadMenuItems, runMarkAllRead } from '@/lib/mark-all-read-menu'
@@ -466,7 +467,12 @@ type NavZone = 'pinned' | 'unpinned'
 
 export default function Sidebar(): React.JSX.Element {
   const projects = useProjectsStore((s) => s.projects)
-  const activeProjectId = useProjectsStore((s) => s.activeProjectId)
+  const storeActiveProjectId = useProjectsStore((s) => s.activeProjectId)
+  // A row is selected only for what the main area shows: a Grok Bot or Home
+  // chat covers the active workspace's room, and its own row is the
+  // selected one then (lib/room-covered).
+  const roomCovered = useRoomCovered()
+  const activeProjectId = roomCovered ? null : storeActiveProjectId
   const fetchProjects = useProjectsStore((s) => s.fetchProjects)
 
   const reorderProjects = useProjectsStore((s) => s.reorderProjects)

@@ -65,7 +65,10 @@ pub(crate) struct Look {
 }
 
 pub(crate) fn look(live: &LiveSession) -> Look {
-    let rows = live.visible_text_rows();
+    // Blank right after a resize (the child hasn't repainted): the picture
+    // from before it, as the first hello reads it. A prompt open then is
+    // still open.
+    let rows = crate::workspace_msg::screen_as_last_drawn(live);
     let harness = harness_of(live);
     let says = prompt_screen::read(&harness, &rows);
     // Claude's input box at the bottom: a start-up menu its transcript

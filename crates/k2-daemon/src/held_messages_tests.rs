@@ -520,3 +520,57 @@ fn turning_the_hold_off_sends_what_waits_in_order_the_old_way() {
 fn hex(s: &str) -> String {
     s.bytes().map(|b| format!("{b:02x}")).collect()
 }
+
+/// A view attaching at another size resizes the agent's terminal, and the
+/// daemon clears its screen for the repaint. A CLI that repaints only on its
+/// next input (this fake one) leaves it blank, while its prompt is still
+/// open: the hold judges the picture from before the resize, so the prompt
+/// still holds, and an idle prompt still lets the message go.
+#[test]
+fn a_resize_that_blanks_the_screen_never_hides_an_open_prompt() {
+    let _db = k2_core::db::scoped_for_test();
+    let mut rig = Rig::start("claude");
+    rig.scene("rm");
+    settled(&rig);
+    // Fewer rows than the rig's 30: a taller screen would pull the fake's
+    // earlier frames back out of the scrollback.
+    rig.live.0.resize(39, 20);
+    assert!(
+        rig.live.visible_text_rows().iter().all(|r| r.trim().is_empty()),
+        "the resize cleared the screen; the fake CLI hasn't repainted. The screen ({} resize(s), events {:?}):\n{}",
+        rig.live.0.resize_generation(),
+        rig.events(),
+        rig.screen()
+    );
+    assert_eq!(crate::prompt_gate::open_prompt_in(&rig.live), Some(crate::prompt_gate::OpenPrompt::Screen), "the prompt from before the resize is still open");
+    let answer = send(&rig, "please rebase");
+    assert_untouched(&rig, "the prompt is still open behind a blank screen");
+    assert_held(&answer);
+    rig.live.0.kill();
+
+    let mut idle = Rig::start("claude");
+    idle.scene("idle");
+    settled(&idle);
+    idle.live.0.resize(39, 20);
+    assert_eq!(crate::prompt_gate::open_prompt_in(&idle.live), None, "an idle prompt before the resize is not a prompt");
+}
+
+/// Wait until the rig's whole scene is on the screen and nothing more comes
+/// (`Rig::scene` waits for its first row only): a resize after this clears
+/// a finished picture, and the fake CLI never draws again by itself.
+fn settled(rig: &Rig) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut last = rig.screen();
+    let mut still_since = Instant::now();
+    loop {
+        std::thread::sleep(Duration::from_millis(50));
+        let now = rig.screen();
+        if now != last {
+            last = now;
+            still_since = Instant::now();
+        } else if still_since.elapsed() >= Duration::from_millis(400) && !now.trim().is_empty() {
+            return;
+        }
+        assert!(Instant::now() < deadline, "the fake CLI never settled:\n{last}");
+    }
+}

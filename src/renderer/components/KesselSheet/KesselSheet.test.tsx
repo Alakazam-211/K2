@@ -996,7 +996,7 @@ describe('Kessel sheet helpers', () => {
       expect(h.daemonCliPost).toHaveBeenCalledTimes(1)
       expect(h.daemonCliPost.mock.calls[0][1]).not.toHaveProperty('adminAgent')
       expect(asks).toEqual([])
-      await waitFor(() => expect(h.openFirstAgent).toHaveBeenCalledWith('ws-kessel'))
+      await waitFor(() => expect(h.openFirstAgent).toHaveBeenCalledWith('ws-kessel', expect.any(String)))
     })
 
     it('a 409 at Create (no way to confirm) asks nothing, unticks the line with why, and the next Create makes Kessel', async () => {
@@ -1027,7 +1027,7 @@ describe('Kessel sheet helpers', () => {
       expect(h.daemonCliPost).toHaveBeenCalledTimes(2)
       expect(h.daemonCliPost.mock.calls[0][1]).toMatchObject({ adminAgent: true })
       expect(h.daemonCliPost.mock.calls[1][1]).not.toHaveProperty('adminAgent')
-      await waitFor(() => expect(h.openFirstAgent).toHaveBeenCalledWith('ws-kessel'))
+      await waitFor(() => expect(h.openFirstAgent).toHaveBeenCalledWith('ws-kessel', expect.any(String)))
     })
 
     it('the status says it can be confirmed (the owner account password on Linux): the line stays ticked and asks as before', async () => {

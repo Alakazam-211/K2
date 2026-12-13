@@ -123,11 +123,11 @@ export function helloSession(agentId: string): HelloSession {
 }
 
 /** Open the AI-tool step, on the tool the agent runs on when it's one that
- *  signs in there. */
+ *  signs in there; else every tool, none picked (as setup's row). */
 export function openAiToolStep(agent: Pick<HelloAgent, 'id'> | null): void {
   const tool = agent ? toolOfAgent(agent.id) : null
   const t = tool ? accountsDoc()?.tools.find((x) => x.tool === tool && x.supported) : undefined
-  requestLlmSignIn(t ? { tool: t.tool, toolLabel: t.display || harnessLabel(t.tool) } : undefined)
+  requestLlmSignIn(t ? { tool: t.tool, toolLabel: t.display || harnessLabel(t.tool) } : { choose: true })
 }
 
 /** Put the window on Agents. */

@@ -100,13 +100,13 @@ describe('its AI tool', () => {
     expect(helloTool(null)).toBe('signed_out')
   })
 
-  it('Sign in opens on the agent’s own tool, or the usual one', () => {
+  it('Sign in opens on the agent’s own tool, or offers every tool', () => {
     projects({ id: 'p1', name: 'one', defaultAgent: 'b' }, { id: 'p2', name: 'two', defaultAgent: 'c' })
     keep(doc(tool('codex', [])))
     openAiToolStep({ id: 'p1' })
     openAiToolStep({ id: 'p2' })
     openAiToolStep(null)
-    expect(h.signIn).toEqual([{ tool: 'codex', toolLabel: 'CODEX' }, null, null])
+    expect(h.signIn).toEqual([{ tool: 'codex', toolLabel: 'CODEX' }, { choose: true }, { choose: true }])
   })
 })
 

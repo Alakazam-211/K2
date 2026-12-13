@@ -373,8 +373,9 @@ const NOT_SESSION_NAMES: &[(&str, &str)] = &[
     ("item-", "terminal_spawn_once.rs"),
 ];
 
-/// The daemon's and k2-core's source (no test files or in-file test
-/// modules: they name made-up sessions), and whether the file spawns
+/// The daemon's and k2-core's source (no test files, the folders of a
+/// `*_tests.rs` module, or in-file test modules: they name made-up
+/// sessions), and whether the file spawns
 /// sessions (builds a spawn request or registers one).
 fn spawn_sources() -> Vec<(String, String, bool)> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -386,7 +387,7 @@ fn spawn_sources() -> Vec<(String, String, bool)> {
             let p = e.unwrap().path();
             let name = p.file_name().unwrap().to_string_lossy().to_string();
             if p.is_dir() {
-                if name != "tests" {
+                if name != "tests" && !name.ends_with("_tests") {
                     dirs.push(p);
                 }
                 continue;

@@ -120,7 +120,7 @@ export default function WhatsNewModal({
   // event rather than a boot stampede contributor.
   useEffect(() => {
     if (mode !== 'auto') return
-    // On a brand-new computer "Create your admin user" comes first: this
+    // On a brand-new computer "Create your account" comes first: this
     // dialog and its card wait behind it until it is done.
     return afterAdminUser(() => void runCheck(false).finally(() => setChecked(true)), 2000)
   }, [mode, runCheck])

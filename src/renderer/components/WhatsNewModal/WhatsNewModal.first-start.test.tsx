@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// On a brand-new computer "Create your admin user" comes first. What's new
+// On a brand-new computer "Create your account" comes first. What's new
 // and its "Enjoying …?" card opened over it two seconds in.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'

@@ -69,7 +69,7 @@ export function LlmSignInWarning(): React.JSX.Element | null {
   const scope = primaryScope()
   const [warnings, setWarnings] = useState<SignInWarning[]>([])
   const [signIn, setSignIn] = useState<LoginSheetStart | null>(null)
-  // It opens by itself, so it waits behind "Create your admin user".
+  // It opens by itself, so it waits behind "Create your account".
   const accountDone = useAdminUserSettled()
 
   const read = useCallback(() => {

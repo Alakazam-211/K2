@@ -21,7 +21,7 @@ export function AgentReportsHost(): React.JSX.Element | null {
   // Done with the offer in this window (saved or later): don't draw it
   // again while the daemon's next answer is on its way.
   const [offerDone, setOfferDone] = useState<string | null>(null)
-  // The offer that opens by itself waits behind "Create your admin user".
+  // The offer that opens by itself waits behind "Create your account".
   const accountDone = useAdminUserSettled()
 
   const kind = openAs ?? (offered && accountDone && offerDone !== scope.id ? 'offer' : null)

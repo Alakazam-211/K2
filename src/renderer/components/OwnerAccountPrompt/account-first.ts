@@ -1,4 +1,4 @@
-// The account comes first. On a brand-new computer "Create your admin user"
+// The account comes first. On a brand-new computer "Create your account"
 // is up and can't be put off, so what opens by itself (What's new and its
 // card, "Get this server ready for Apps") waits until the server no longer
 // asks for an admin user. One rule (`adminUserNeeded`), one wait: everything

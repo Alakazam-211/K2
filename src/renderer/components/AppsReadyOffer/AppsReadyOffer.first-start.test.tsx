@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// On a brand-new computer "Create your admin user" comes first. "Get this
+// On a brand-new computer "Create your account" comes first. "Get this
 // server ready for Apps" opened over it and covered its fields, and its
 // scrim then kept Get started out of reach until it was answered.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'

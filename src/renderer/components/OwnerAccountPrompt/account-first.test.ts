@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// "The account comes first": what waits behind "Create your admin user"
+// "The account comes first": what waits behind "Create your account"
 // shares one question to the daemon and is let go together, in order.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 

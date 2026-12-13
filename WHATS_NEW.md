@@ -3,6 +3,10 @@
 User-facing highlights of recent updates. Developer-facing per-version notes
 live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
+## 0.47.5-rc.1 — Test release
+
+- **A test release of 0.47.5,** for trying it before everyone else. It has everything listed under 0.47.5 below. It isn't offered as an update; it's installed by hand.
+
 ## 0.47.5 — A smoother switch, and Home across your servers
 
 ### Switching from K2

@@ -385,6 +385,29 @@ pub fn cli_path(unix: &str) -> String {
     }
 }
 
+/// The home a test's run of the repo's raw `cli/k2` reads, made as the
+/// product has it, and returned (the home in use, where the test writes
+/// heartbeat.port and .token). Raw `cli/k2` is brand k2's script: it reads
+/// `~/.k2` (cli/src/prelude.sh, `K2_HOME="${HOME}/.k2"`). A brand-k5
+/// build's own copy reads the home in use instead. In a test whose daemon
+/// runs in-process, nothing makes the link a fresh K5 has, so this makes
+/// it: `home_move::fresh_init` (the daemon's boot move,
+/// `home_move::run_move_at`, when neither `~/.k2` nor `~/.k5` exists)
+/// makes `~/.k5` and links `~/.k2` to it (`make_dir_link`, an absolute
+/// target), on every OS. Brand k2 (home in use `~/.k2`) gets the folder only.
+pub fn cli_home(home: &std::path::Path) -> std::path::PathBuf {
+    let in_use = crate::paths::home_in_use(home);
+    std::fs::create_dir_all(&in_use).unwrap_or_else(|e| panic!("{}: {e}", in_use.display()));
+    let k2 = crate::paths::k2_home_in(home);
+    #[cfg(unix)]
+    if in_use != k2 && std::fs::symlink_metadata(&k2).is_err() {
+        std::os::unix::fs::symlink(&in_use, &k2).unwrap_or_else(|e| panic!("link {} to {}: {e}", k2.display(), in_use.display()));
+    }
+    #[cfg(not(unix))]
+    let _ = k2;
+    in_use
+}
+
 /// The variables a cleared environment must keep for a Windows program
 /// (Python can't start without SystemRoot); empty on Unix.
 pub fn cli_base_env() -> Vec<(String, String)> {

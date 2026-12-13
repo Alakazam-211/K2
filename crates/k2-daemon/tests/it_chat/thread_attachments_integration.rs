@@ -394,7 +394,7 @@ async fn thread_attachments_send_view_open_and_scope() {
 
     // ── The CLI ───────────────────────────────────────────────────────
     let home = env.path().to_path_buf();
-    std::fs::create_dir_all(k2_core::paths::home_in_use(&home)).unwrap();
+    std::fs::create_dir_all(k2_core::test_env::cli_home(&home)).unwrap();
     std::fs::write(k2_core::paths::home_in_use(&home).join("heartbeat.port"), port.to_string()).unwrap();
     std::fs::write(k2_core::paths::home_in_use(&home).join("heartbeat.token"), OWNER).unwrap();
     let cli_dir = ws.path.clone();

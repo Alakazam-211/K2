@@ -26,6 +26,9 @@ function positions(container: HTMLElement, selector: string, attr: string): Map<
   return out
 }
 
+/** The nav's glide: the slow motion token. */
+export const ROW_FLIP_TRANSITION = 'transform var(--motion-duration-slow) var(--motion-ease-out-soft, ease-out)'
+
 export function useRowFlip(
   container: RefObject<HTMLElement | null>,
   order: readonly string[],
@@ -33,6 +36,7 @@ export function useRowFlip(
   groupId: string,
   selector = '[data-home-row]',
   attr = 'data-home-row',
+  transition = ROW_FLIP_TRANSITION,
 ): void {
   const last = useRef<{ group: string; at: Map<string, number> } | null>(null)
   const key = order.join('\n')
@@ -55,7 +59,7 @@ export function useRowFlip(
     }
     const raf = requestAnimationFrame(() => {
       for (const el of moving) {
-        el.style.transition = 'transform var(--motion-duration-slow) var(--motion-ease-out-soft, ease-out)'
+        el.style.transition = transition
         el.style.transform = ''
       }
     })

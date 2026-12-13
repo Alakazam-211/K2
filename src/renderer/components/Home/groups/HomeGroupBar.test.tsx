@@ -400,43 +400,81 @@ describe('the Groups dialog: Agents | Icon', () => {
     expect(useHomesStore.getState().homes[0].rows.map((r) => r.address)).not.toContain('nova::local')
   })
 
-  it('members first, in order; a tick moves no row (focus stays on it); reopening, switching group or searching puts members first again', () => {
-    act(() => useHomesStore.getState().addRow(studio().id, { address: 'quill::local', workspaceId: 'pq', label: 'Quill' }))
+  describe('members first', () => {
+    const ROW_PX = 40
+    let reduce = false
+    const realMatchMedia = window.matchMedia
+    beforeEach(() => {
+      reduce = false
+      act(() => useHomesStore.getState().addRow(studio().id, { address: 'quill::local', workspaceId: 'pq', label: 'Quill' }))
+      window.matchMedia = ((q: string) => ({ matches: q.includes('reduce') && reduce, media: q, addEventListener: () => undefined, removeEventListener: () => undefined })) as never
+      // jsdom lays nothing out: a group agent row sits at its place in the list.
+      Object.defineProperty(HTMLElement.prototype, 'offsetTop', {
+        configurable: true,
+        get(this: HTMLElement) {
+          if (!this.hasAttribute('data-group-agent')) return 0
+          return Array.from(document.querySelectorAll('[data-group-agent]')).indexOf(this) * ROW_PX
+        },
+      })
+    })
+    afterEach(() => {
+      window.matchMedia = realMatchMedia
+      delete (HTMLElement.prototype as { offsetTop?: number }).offsetTop
+    })
+
     const order = (): string[] =>
       Array.from(modal().querySelectorAll<HTMLInputElement>('[data-group-agent-check]')).map((c) => (c.getAttribute('aria-label') ?? '').replace(/ in \w+$/, ''))
-    render(<Wired />)
-    fireEvent.click(screen.getByRole('button', { name: 'Edit groups (Studio)' }))
-    // Opening: Corvina and Quill are in, so they lead; Nova after them.
-    expect(order()).toEqual(['Corvina', 'Quill', 'Nova'])
+    const rowOf = (name: string): HTMLElement => check(name).closest('[data-group-agent]') as HTMLElement
+    const open = (): void => {
+      render(<Wired />)
+      fireEvent.click(screen.getByRole('button', { name: 'Edit groups (Studio)' }))
+    }
 
-    // Ticking Nova and unticking Corvina moves nothing under the pointer.
-    check('Nova').focus()
-    fireEvent.click(check('Nova'))
-    fireEvent.click(check('Corvina'))
-    check('Nova').focus()
-    expect(order()).toEqual(['Corvina', 'Quill', 'Nova'])
-    expect(document.activeElement).toBe(check('Nova'))
-    expect(modal().querySelector('[data-group-agents-count]')?.textContent).toBe('2 in Studio')
+    it('opening lists the members first, each part in the list’s own order', () => {
+      open()
+      expect(order()).toEqual(['Corvina', 'Quill', 'Nova'])
+      expect(modal().querySelector('[data-group-agents-count]')?.textContent).toBe('2 in Studio')
+    })
 
-    // Reopened: Nova and Quill (in the list's own order) lead.
-    fireEvent.click(within(modal()).getByRole('button', { name: 'Done' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Edit groups (Studio)' }))
-    expect(order()).toEqual(['Nova', 'Quill', 'Corvina'])
+    it('a tick slides the row up into the members, focus with it; an untick slides it back to its place in the rest', () => {
+      open()
+      fireEvent.click(check('Nova'))
+      // Members in the list's own order: Corvina, Nova, Quill.
+      expect(order()).toEqual(['Corvina', 'Nova', 'Quill'])
+      expect(document.activeElement).toBe(check('Nova'))
+      // The slide: each moved row starts where it was (FLIP), on transform only.
+      expect(rowOf('Nova').style.transform).toBe(`translateY(${ROW_PX}px)`)
+      expect(rowOf('Quill').style.transform).toBe(`translateY(${-ROW_PX}px)`)
+      expect(rowOf('Corvina').style.transform).toBe('')
+      expect(modal().querySelector('[data-group-agents-count]')?.textContent).toBe('3 in Studio')
 
-    // A tick, then a switch to another group and back, takes the order again.
-    fireEvent.click(check('Corvina'))
-    expect(order()).toEqual(['Nova', 'Quill', 'Corvina'])
-    const home = useHomesStore.getState().homes[0]
-    fireEvent.click(modal().querySelector(`[data-group-list-row="${home.id}"]`) as HTMLElement)
-    fireEvent.click(modal().querySelector(`[data-group-list-row="${studio().id}"]`) as HTMLElement)
-    expect(order()).toEqual(['Corvina', 'Nova', 'Quill'])
+      fireEvent.click(check('Corvina'))
+      expect(order()).toEqual(['Nova', 'Quill', 'Corvina'])
+      expect(document.activeElement).toBe(check('Corvina'))
+      // Unticked, a row goes back to its usual place in the rest.
+      fireEvent.click(check('Nova'))
+      expect(order()).toEqual(['Quill', 'Corvina', 'Nova'])
+      expect(document.activeElement).toBe(check('Nova'))
+      expect(modal().querySelector('[data-group-agents-count]')?.textContent).toBe('1 in Studio')
+    })
 
-    // A new search text takes it too.
-    fireEvent.click(check('Nova'))
-    expect(order()).toEqual(['Corvina', 'Nova', 'Quill'])
-    fireEvent.change(within(modal()).getByRole('searchbox', { name: 'Search agents for Studio' }), { target: { value: 'w' } })
-    // "w" matches all three (their paths, /w/…): members first.
-    expect(order()).toEqual(['Corvina', 'Quill', 'Nova'])
+    it('with reduced motion the row moves at once, no slide', () => {
+      reduce = true
+      open()
+      fireEvent.click(check('Nova'))
+      expect(order()).toEqual(['Corvina', 'Nova', 'Quill'])
+      for (const n of ['Corvina', 'Nova', 'Quill']) expect(rowOf(n).style.transform).toBe('')
+      expect(document.activeElement).toBe(check('Nova'))
+    })
+
+    it('a search keeps the members first among the matches', () => {
+      open()
+      fireEvent.change(within(modal()).getByRole('searchbox', { name: 'Search agents for Studio' }), { target: { value: 'w' } })
+      // "w" matches all three (their paths, /w/…).
+      expect(order()).toEqual(['Corvina', 'Quill', 'Nova'])
+      fireEvent.change(within(modal()).getByRole('searchbox', { name: 'Search agents for Studio' }), { target: { value: 'nova' } })
+      expect(order()).toEqual(['Nova'])
+    })
   })
 
   it('a row the nav finds by its workspace id (an old handle) counts as in: ticked, and unticking removes that row', () => {

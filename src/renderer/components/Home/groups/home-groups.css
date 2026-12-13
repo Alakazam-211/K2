@@ -108,3 +108,10 @@ html[data-style="terminal"] [data-group-list-row][aria-selected="true"]:not([dat
   box-shadow: var(--shadow-5);
 }
 html[data-style="glass"] [data-home-row][data-row-lift] { box-shadow: var(--shadow-3); }
+
+/* The Groups dialog: the row a tick moves passes over the others. */
+[data-group-agent][data-row-lift] {
+  position: relative;
+  z-index: 3;
+  background: var(--color-bg-elevated);
+}

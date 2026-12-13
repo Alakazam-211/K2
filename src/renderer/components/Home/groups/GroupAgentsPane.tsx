@@ -8,34 +8,38 @@
 // Keyboard: the list is one tab stop; ↑/↓ move between the agents, Space
 // ticks or unticks the one in focus.
 //
-// Members first (0.47.5): within each section the agents already in the
-// group come first, then the rest, each part in the section's own order, so
-// the whole group shows at a glance. The order is taken when the group is
-// opened (or switched to) and when the search text changes, never on a
-// tick: a row just ticked stays under the pointer (and keeps focus) and
-// moves up the next time the group is opened. An agent that first shows
-// later (another server's list landing) is placed by whether it is in the
-// group when it shows.
+// Members first (0.47.5): within each section the agents in the group come
+// first, then the rest, each part in the section's own order, so the whole
+// group shows at a glance. Ticking an agent moves its row up into the
+// members at once and unticking moves it back to its place in the rest:
+// a short slide (FLIP, transform only; none with reduced motion), keyboard
+// focus going with the row so Space unticks it again. The list never
+// scrolls after a row that slides out of view: you see it leave.
 
-import { useId, useMemo, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Checkbox } from '@/components/ui/Checkbox'
 import { SearchField } from '@/components/ui/SearchField'
 import { DIALOG_EDGE_TINT, ScrollEdgeFrame } from '@/components/ui/ScrollEdgeFade'
 import ProjectAvatar from '@/components/Sidebar/ProjectAvatar'
 import { useHomesStore, type Home } from '@/stores/homes'
 import { AddSourceHead, SectionStatus, addableMatches, useAddableAgents, type AddableAgent } from '../HomeAddPanels'
+import { useRowFlip } from './useRowFlip'
+
+/** A tick's slide into (or out of) the members: short, ease-out. */
+export const GROUP_AGENT_MOVE_TRANSITION = 'transform 220ms ease-out'
+
+function prefersReducedMotion(): boolean {
+  return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
 
 /** "3 in Studio": how many agents the group holds. */
 export function groupAgentCountText(count: number, name: string): string {
   return `${count} in ${name}`
 }
 
-/** `agents` with the members first, each part in its given order. Whether
- *  an agent counts as a member is what `front` recorded for it; an agent
- *  `front` has not seen yet is recorded now, from `inGroup`. */
-export function membersFirst(agents: readonly AddableAgent[], front: Map<string, boolean>): AddableAgent[] {
-  for (const a of agents) if (!front.has(a.value)) front.set(a.value, a.inGroup)
-  return [...agents.filter((a) => front.get(a.value)), ...agents.filter((a) => !front.get(a.value))]
+/** `agents` with the members first, each part in its given order. */
+export function membersFirst(agents: readonly AddableAgent[]): AddableAgent[] {
+  return [...agents.filter((a) => a.inGroup), ...agents.filter((a) => !a.inGroup)]
 }
 
 function AgentCheckRow({
@@ -94,24 +98,37 @@ function GroupAgentsList({ home }: { home: Home }): React.JSX.Element {
   const listRef = useRef<HTMLDivElement>(null)
   const [focusValue, setFocusValue] = useState<string | null>(null)
 
-  // Who counts as a member for the order: recorded per group and search
-  // text, so a tick never moves a row (see the head of this file).
-  const order = useRef<{ key: string; front: Map<string, boolean> }>({ key: '', front: new Map() })
-  const orderKey = `${home.id}\u0000${query}`
-  if (order.current.key !== orderKey) order.current = { key: orderKey, front: new Map() }
-  const front = order.current.front
-
   const shown = useMemo(() => {
     const q = query.trim()
     return sources
-      .map((s) => ({ ...s, agents: membersFirst(q ? s.agents.filter((a) => addableMatches(a, q)) : s.agents, front) }))
+      .map((s) => ({ ...s, agents: membersFirst(q ? s.agents.filter((a) => addableMatches(a, q)) : s.agents) }))
       .filter((s) => s.agents.length > 0 || (!q && s.listing.kind !== 'ok'))
-  }, [sources, query, front])
+  }, [sources, query])
   const all = shown.flatMap((s) => s.agents)
   const stop = all.some((a) => a.value === focusValue) ? focusValue : (all[0]?.value ?? null)
 
+  // A tick's slide: the rows glide from where they were. A new search or
+  // group just lands (useRowFlip's group key).
+  const [reduced] = useState(prefersReducedMotion)
+  useRowFlip(listRef, all.map((a) => a.value), !reduced, `${home.id}\u0000${query}`, '[data-group-agent]', 'data-group-agent', GROUP_AGENT_MOVE_TRANSITION)
+
+  // Focus goes with the row a tick moved (moving a node can drop it), and
+  // never scrolls after it: a row that slides out of view is seen leaving.
+  const refocus = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    const value = refocus.current
+    refocus.current = null
+    if (!value) return
+    const box = Array.from(listRef.current?.querySelectorAll<HTMLElement>('[data-group-agent]') ?? [])
+      .find((el) => el.getAttribute('data-group-agent') === value)
+      ?.querySelector<HTMLInputElement>('[data-group-agent-check]')
+    if (box && document.activeElement !== box) box.focus({ preventScroll: true })
+  })
+
   const toggle = (a: AddableAgent, on: boolean): void => {
     setFocusValue(a.value)
+    // Always: WebKit doesn't focus a checkbox on a click.
+    refocus.current = a.value
     if (on) add(a.value)
     else useHomesStore.getState().removeRow(home.id, a.rowAddress ?? a.address)
   }

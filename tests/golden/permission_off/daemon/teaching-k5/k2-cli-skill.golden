@@ -1,7 +1,7 @@
 ---
 k2_skill: k5-cli
-skill_version: 72
-skill_checksum: 70d111ee5b55a1ca
+skill_version: 73
+skill_checksum: c8b2626a9a5a44b7
 skill_brand: 042aa0f7e8022829
 name: k5-cli
 description: K5 CLI reference — msg, inbox, activity, connections, heartbeat, remind. Use it for remind me, reminder, alarm, follow up later, at <time>, every morning, schedule, cron
@@ -86,11 +86,11 @@ into live msg text.
 
 Receive: `k5 inbox list` / `k5 inbox read <id>`.
 
-Bare `k5 msg sales` is the primary. Hyphen (`sales-reviewer`) is a
-workspace handle, not a sidecar. `msg` (live form) fails loudly when
-the recipient isn't running — use `--inbox-wake` / `--inbox-silent` to
-land a durable tray package the recipient opens with `k5 inbox read <id>`
-on their own schedule. Not `k5 mail`.
+Bare `k5 msg sales` is the primary. Hyphen (`sales-reviewer`) is a workspace handle, not a sidecar. `msg` (live form) fails loudly when the recipient isn't running —
+use `--inbox-wake` / `--inbox-silent` to land a durable tray package the recipient opens with `k5 inbox read <id>` on their own schedule. Not `k5 mail`.
+If a message may have been lost (a prompt was open, a compaction), run `k5 msg log --dir in`.
+
+Deleting files: give `rm` the literal path. For a variable, write `rm -rf "${DIR:?}"/…` so an empty one stops it; run `$(…)` first, then delete the path it printed; don't end a target in a wildcard like `dir/*/` when you can name the folder. Otherwise the AI tool may stop and ask your person to confirm.
 
 ## Sessions in this workspace (sidecars, past conversations)
 ```

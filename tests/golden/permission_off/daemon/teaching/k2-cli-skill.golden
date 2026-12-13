@@ -1,7 +1,7 @@
 ---
 k2_skill: k2-cli
-skill_version: 72
-skill_checksum: 72f09d02c26cfee9
+skill_version: 73
+skill_checksum: c1f130bde9a7e563
 name: k2-cli
 description: K2 CLI reference — msg, inbox, activity, connections, heartbeat, remind. Use it for remind me, reminder, alarm, follow up later, at <time>, every morning, schedule, cron
 ---
@@ -85,11 +85,11 @@ into live msg text.
 
 Receive: `k2 inbox list` / `k2 inbox read <id>`.
 
-Bare `k2 msg sales` is the primary. Hyphen (`sales-reviewer`) is a
-workspace handle, not a sidecar. `msg` (live form) fails loudly when
-the recipient isn't running — use `--inbox-wake` / `--inbox-silent` to
-land a durable tray package the recipient opens with `k2 inbox read <id>`
-on their own schedule. Not `k2 mail`.
+Bare `k2 msg sales` is the primary. Hyphen (`sales-reviewer`) is a workspace handle, not a sidecar. `msg` (live form) fails loudly when the recipient isn't running —
+use `--inbox-wake` / `--inbox-silent` to land a durable tray package the recipient opens with `k2 inbox read <id>` on their own schedule. Not `k2 mail`.
+If a message may have been lost (a prompt was open, a compaction), run `k2 msg log --dir in`.
+
+Deleting files: give `rm` the literal path. For a variable, write `rm -rf "${DIR:?}"/…` so an empty one stops it; run `$(…)` first, then delete the path it printed; don't end a target in a wildcard like `dir/*/` when you can name the folder. Otherwise the AI tool may stop and ask your person to confirm.
 
 ## Sessions in this workspace (sidecars, past conversations)
 ```

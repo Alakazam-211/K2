@@ -1586,7 +1586,7 @@ mod tests {
         let elf = fake_elf("x86_64", &format_marker("0.46.1", 1, "x86_64"));
         let sig = sign_with_test_key(&elf, &trusted_comment("x86_64", "0.46.1", 1));
         let v = verify_engine_build(&elf, &sig, &keys, "x86_64").unwrap();
-        assert_eq!((v.version, v.protocol), (Semver(0, 46, 1), 1));
+        assert_eq!((v.version, v.protocol), (Semver(0, 46, 1, 0), 1));
         assert!(verify_engine_build(&elf, &sig, crate::keys::RELEASE_KEYS, "x86_64").is_err());
         assert!(verify_engine_build(&elf, &sig, &keys, "aarch64").is_err());
         let mut bad = elf.clone();

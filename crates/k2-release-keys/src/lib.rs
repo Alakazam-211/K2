@@ -308,17 +308,35 @@ pub fn verify_app_update_as(
     ))
 }
 
-/// `a` is an older semver than `b` (`x.y.z`, numeric parts; anything
-/// unparsable counts as older, so it is refused).
+/// `a` is an older semver than `b` (`x.y.z`, numeric parts, or a release
+/// candidate `x.y.z-rc.N`, which is older than `x.y.z`: 0.47.5-rc.1 <
+/// 0.47.5-rc.2 < 0.47.5; anything else is unparsable and counts as older,
+/// so it is refused).
 pub fn version_older_than(a: &str, b: &str) -> bool {
-    let p = |s: &str| -> Option<Vec<u64>> {
-        let v: Vec<u64> = s.trim().trim_start_matches('v').split('.').map(|x| x.parse().ok()).collect::<Option<_>>()?;
-        (v.len() == 3).then_some(v)
-    };
-    match (p(a), p(b)) {
+    match (release_order(a), release_order(b)) {
         (Some(x), Some(y)) => x < y,
         _ => true,
     }
+}
+
+/// The SemVer order of `x.y.z` / `x.y.z-rc.N` (a leading `v` allowed): the
+/// three numbers, then the rc's N, a release above every rc of it. `None`
+/// for anything else (another pre-release, build metadata, four parts).
+pub fn release_order(s: &str) -> Option<(u64, u64, u64, u64)> {
+    let num = |x: &str| -> Option<u64> {
+        if x.is_empty() || !x.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        x.parse().ok()
+    };
+    let s = s.trim().trim_start_matches('v');
+    let (core, rc) = match s.split_once("-rc.") {
+        Some((_, n)) if n.starts_with('0') => return None,
+        Some((c, n)) => (c, num(n).filter(|n| *n > 0)?),
+        None => (s, u64::MAX),
+    };
+    let v: Vec<u64> = core.split('.').map(num).collect::<Option<_>>()?;
+    (v.len() == 3).then(|| (v[0], v[1], v[2], rc))
 }
 
 #[cfg(test)]

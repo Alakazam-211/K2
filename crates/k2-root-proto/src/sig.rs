@@ -160,7 +160,7 @@ mod tests {
             parse_trusted_comment(&c),
             Some(Comment {
                 asset: "k2-root-helper-linux-x86_64".into(),
-                version: Semver(0, 45, 5),
+                version: Semver(0, 45, 5, 0),
                 protocol: 4
             })
         );

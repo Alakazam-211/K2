@@ -481,3 +481,21 @@ fn two_primaries_one_per_mac_and_the_backup() {
     assert!(verify_updater_sig_with(&revoked, data, &u2b.sign(data, &tc(a, "0.46.6")), a, "0.46.6").is_err());
     assert!(verify_updater_sig_with(&revoked, data, &u2.sign(data, &tc(a, "0.46.6")), a, "0.46.6").is_ok());
 }
+
+/// Release candidates (0.47.5): x.y.z-rc.N is older than x.y.z, rc.N by N,
+/// so an installed rc updates to its release and a release never "updates"
+/// back to one of its rcs. Anything else still counts as older (refused).
+#[test]
+fn release_candidates_order_below_their_release() {
+    let order = ["0.47.4", "0.47.5-rc.1", "0.47.5-rc.2", "0.47.5-rc.10", "0.47.5", "v0.47.6-rc.1", "0.48.0"];
+    for (i, a) in order.iter().enumerate() {
+        for (j, b) in order.iter().enumerate() {
+            assert_eq!(version_older_than(a, b), i < j, "{a} older than {b}");
+        }
+    }
+    for bad in ["0.47.5-rc.0", "0.47.5-rc.01", "0.47.5-rc1", "0.47.5-beta.1", "0.47.5-rc.+1", "0.47.5-rc.", "0.47.5+1", "0.47", "+0.47.5"] {
+        assert_eq!(release_order(bad), None, "{bad}");
+        assert!(version_older_than(bad, "0.0.1"), "{bad} is refused as older");
+        assert!(version_older_than("0.47.5", bad) && version_older_than(bad, "0.47.5"), "{bad} fails closed both ways");
+    }
+}

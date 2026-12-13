@@ -37,7 +37,7 @@ pub const CAP_SELF_UPDATE: usize = 32 * 1024 * 1024;
 /// in the field (scripts/lib/root-helper-size.sh gates the build).
 pub const CAP_SELF_UPDATE_LEGACY: usize = 8 * 1024 * 1024;
 /// The first helper version whose self-update takes [`CAP_SELF_UPDATE`].
-pub const SELF_UPDATE_BIG_CAP_FROM: crate::version::Semver = crate::version::Semver(0, 46, 18);
+pub const SELF_UPDATE_BIG_CAP_FROM: crate::version::Semver = crate::version::Semver(0, 46, 18, 0);
 /// What the release gate keeps free under a cap for the signature and its
 /// length prefix (a minisign signature is about 300 bytes).
 pub const SELF_UPDATE_SIG_ROOM: usize = 4096;

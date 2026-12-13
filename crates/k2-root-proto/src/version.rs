@@ -494,21 +494,33 @@ pub const PGDUAL_MIN_PROTOCOL: u32 = 10;
 
 pub const HELPER_NAME: &str = "k2-root-helper";
 
-/// A plain `x.y.z` release version. Anything else is refused: a version
-/// becomes part of a URL, a trusted comment and an anti-rollback compare.
+/// A plain `x.y.z` release version, or a release candidate `x.y.z-rc.N`
+/// (0.47.5: a test release under its own tag, before x.y.z is spent).
+/// Anything else is refused: a version becomes part of a URL, a trusted
+/// comment and an anti-rollback compare. The fourth field is the rc's N,
+/// 0 for a release; the order is SemVer's: x.y.z-rc.1 < x.y.z-rc.2 < x.y.z.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Semver(pub u32, pub u32, pub u32);
+pub struct Semver(pub u32, pub u32, pub u32, pub u32);
 
 impl Semver {
     pub fn parse(s: &str) -> Option<Self> {
-        let mut it = s.split('.');
+        let (core, rc) = match s.split_once("-rc.") {
+            Some((c, n)) => (c, part(n).filter(|n| *n > 0)?),
+            None => (s, 0),
+        };
+        let mut it = core.split('.');
         let a = part(it.next()?)?;
         let b = part(it.next()?)?;
         let c = part(it.next()?)?;
         if it.next().is_some() {
             return None;
         }
-        Some(Self(a, b, c))
+        Some(Self(a, b, c, rc))
+    }
+
+    /// A release candidate (x.y.z-rc.N).
+    pub fn is_rc(&self) -> bool {
+        self.3 != 0
     }
 }
 
@@ -524,7 +536,9 @@ fn part(p: &str) -> Option<u32> {
 
 impl Ord for Semver {
     fn cmp(&self, o: &Self) -> Ordering {
-        (self.0, self.1, self.2).cmp(&(o.0, o.1, o.2))
+        // A release (rc 0) sorts above every one of its release candidates.
+        let rank = |rc: u32| if rc == 0 { u64::MAX } else { u64::from(rc) };
+        (self.0, self.1, self.2, rank(self.3)).cmp(&(o.0, o.1, o.2, rank(o.3)))
     }
 }
 impl PartialOrd for Semver {
@@ -534,7 +548,11 @@ impl PartialOrd for Semver {
 }
 impl fmt::Display for Semver {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}.{}.{}", self.0, self.1, self.2)
+        write!(f, "{}.{}.{}", self.0, self.1, self.2)?;
+        if self.3 != 0 {
+            write!(f, "-rc.{}", self.3)?;
+        }
+        Ok(())
     }
 }
 
@@ -835,7 +853,7 @@ mod tests {
 
     #[test]
     fn semver_is_plain_xyz_and_orders_numerically() {
-        assert_eq!(Semver::parse("0.45.10"), Some(Semver(0, 45, 10)));
+        assert_eq!(Semver::parse("0.45.10"), Some(Semver(0, 45, 10, 0)));
         assert!(Semver::parse("0.45.10") > Semver::parse("0.45.9"));
         for bad in [
             "",
@@ -846,11 +864,37 @@ mod tests {
             "1.2.x",
             "v1.2.3",
             "1.2.3-rc1",
+            "1.2.3-rc.0",
+            "1.2.3-rc.01",
+            "1.2.3-rc.",
+            "1.2.3-rc.1.2",
+            "1.2.3-beta.1",
+            "1.2.3-rc.1-rc.2",
+            "1.2.3+rc.1",
             "1..3",
             "9999999.0.0",
         ] {
             assert!(Semver::parse(bad).is_none(), "{bad}");
         }
+    }
+
+    /// Release candidates (0.47.5): x.y.z-rc.N, below x.y.z, rc.N by N, and
+    /// printed back as they were written (a marker, a trusted comment).
+    #[test]
+    fn semver_release_candidates_order_below_their_release() {
+        let p = |s: &str| Semver::parse(s).unwrap_or_else(|| panic!("{s} parses"));
+        assert_eq!(p("0.47.5-rc.1"), Semver(0, 47, 5, 1));
+        assert!(p("0.47.5-rc.1").is_rc() && !p("0.47.5").is_rc());
+        let order = ["0.47.4", "0.47.5-rc.1", "0.47.5-rc.2", "0.47.5-rc.10", "0.47.5", "0.47.6-rc.1", "0.48.0"];
+        for w in order.windows(2) {
+            assert!(p(w[0]) < p(w[1]), "{} < {}", w[0], w[1]);
+        }
+        for s in order {
+            assert_eq!(p(s).to_string(), s);
+        }
+        let m = format_marker("0.47.5-rc.1", 7, "x86_64");
+        let found = find_markers(m.as_bytes()).expect("an rc marker parses");
+        assert_eq!(found[0].version, Semver(0, 47, 5, 1));
     }
 
     #[test]
@@ -863,7 +907,7 @@ mod tests {
         assert_eq!(
             found,
             vec![Marker {
-                version: Semver(0, 45, 5),
+                version: Semver(0, 45, 5, 0),
                 protocol: 4,
                 arch: "x86_64".into()
             }]

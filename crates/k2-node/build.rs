@@ -49,10 +49,18 @@ fn main() {
             println!("cargo:rustc-cfg=k2_node_test_broken");
         }
     }
+    // x.y.z, or a release candidate x.y.z-rc.N (N from 1; the release
+    // tooling's scripts/lib/rc-version.sh): nothing else.
     let ok = {
-        let parts: Vec<&str> = version.split('.').collect();
-        parts.len() == 3 && parts.iter().all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+        let (core, rc) = match version.split_once("-rc.") {
+            Some((c, n)) => (c, Some(n)),
+            None => (&version[..], None),
+        };
+        let parts: Vec<&str> = core.split('.').collect();
+        parts.len() == 3
+            && parts.iter().all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+            && rc.is_none_or(|n| !n.is_empty() && !n.starts_with('0') && n.bytes().all(|b| b.is_ascii_digit()))
     };
-    assert!(ok, "product version must be plain x.y.z, got {version}");
+    assert!(ok, "product version must be plain x.y.z or x.y.z-rc.N, got {version}");
     println!("cargo:rustc-env=K2_PRODUCT_VERSION={version}");
 }

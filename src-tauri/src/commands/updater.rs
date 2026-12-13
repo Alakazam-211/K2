@@ -34,27 +34,16 @@ pub struct UpdateInfo {
     pub has_update: bool,
 }
 
-/// Compare two semver strings. Returns true if `latest` is newer than `current`.
+/// Whether `latest` is newer than `current`, in SemVer order: `x.y.z` and
+/// release candidates `x.y.z-rc.N` (0.47.5-rc.1 < 0.47.5-rc.2 < 0.47.5), as
+/// `k2_release_keys::release_order` reads them. A version that reads as
+/// neither is never newer (no update is offered for it): the old reading
+/// dropped "5-rc" and took 0.47.5-rc.1 for 0.47.1.
 fn is_newer(current: &str, latest: &str) -> bool {
-    let parse = |s: &str| -> Vec<u32> {
-        s.trim_start_matches('v')
-            .split('.')
-            .filter_map(|p| p.parse().ok())
-            .collect()
-    };
-    let c = parse(current);
-    let l = parse(latest);
-    for i in 0..c.len().max(l.len()) {
-        let cv = c.get(i).copied().unwrap_or(0);
-        let lv = l.get(i).copied().unwrap_or(0);
-        if lv > cv {
-            return true;
-        }
-        if lv < cv {
-            return false;
-        }
+    match (k2_release_keys::release_order(current), k2_release_keys::release_order(latest)) {
+        (Some(c), Some(l)) => l > c,
+        _ => false,
     }
-    false
 }
 
 fn update_http_client() -> Result<reqwest::blocking::Client, String> {
@@ -1227,6 +1216,39 @@ mod tests {
         assert!(!is_newer("v0.41.2", "0.41.2"));
         assert!(is_newer("v0.41.1", "0.41.2"));
         assert_eq!(arch_pacman_download_url("v0.41.2"), zst_0412());
+    }
+
+    /// Release candidates (0.47.5): an installed rc is offered its release
+    /// and a later rc, never an earlier rc or the release before; a release
+    /// is never offered one of its own rcs. Anything else is never newer.
+    #[test]
+    fn version_compare_orders_release_candidates_semver_s_way() {
+        assert!(is_newer("0.47.5-rc.1", "0.47.5"));
+        assert!(is_newer("0.47.5-rc.1", "0.47.5-rc.2"));
+        assert!(is_newer("0.47.5-rc.2", "0.47.5-rc.10"));
+        assert!(is_newer("0.47.4", "0.47.5-rc.1"));
+        assert!(!is_newer("0.47.5", "0.47.5-rc.1"));
+        assert!(!is_newer("0.47.5-rc.2", "0.47.5-rc.1"));
+        assert!(!is_newer("0.47.5-rc.1", "0.47.4"));
+        assert!(!is_newer("0.47.5-rc.1", "0.47.5-rc.1"));
+        // The old reading took 0.47.5-rc.1 for 0.47.1: never older than 0.47.4.
+        assert!(!is_newer("0.47.5-rc.1", "0.47.2"));
+        for odd in ["0.47.5-beta.1", "0.47.5-rc.0", "0.47", "latest", ""] {
+            assert!(!is_newer("0.47.4", odd), "{odd}");
+            assert!(!is_newer(odd, "0.47.6"), "{odd}");
+        }
+    }
+
+    #[test]
+    fn a_linux_package_install_of_an_rc_is_offered_its_release() {
+        // Below 0.47.0, so brand k2's update gate (K2 takes only K2
+        // updates) lets it through in every brand's test run.
+        let body = r#"{"version":"0.46.21","platforms":{"darwin-aarch64":{}}}"#;
+        let probe = decide_install_update("linux-package", "0.46.21-rc.1", body).unwrap();
+        assert!(probe.has_update, "{probe:?}");
+        assert_eq!(probe.version.as_deref(), Some("0.46.21"));
+        let back = r#"{"version":"0.46.21-rc.1","platforms":{"darwin-aarch64":{}}}"#;
+        assert!(!decide_install_update("linux-package", "0.46.21", back).unwrap().has_update);
     }
 
     // ── K2 takes only K2 updates (0.46.20): k2_client::update_gate ──

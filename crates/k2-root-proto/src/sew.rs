@@ -2132,7 +2132,7 @@ pub fn app_kit(version: &str) -> Option<&'static SewAppKit> {
 
 /// front443: the first Sew release whose `sew media install` knows the
 /// `passthrough` TURN tier (Sew TURN-PT, rev 168; 0.2.0 does not).
-pub const PASSTHROUGH_MIN_VERSION: crate::version::Semver = crate::version::Semver(0, 2, 1);
+pub const PASSTHROUGH_MIN_VERSION: crate::version::Semver = crate::version::Semver(0, 2, 1, 0);
 /// The refusal code for a `passthrough` request to a Sew that predates it.
 pub const SEW_PASSTHROUGH_UNSUPPORTED: &str = "sew_passthrough_unsupported";
 

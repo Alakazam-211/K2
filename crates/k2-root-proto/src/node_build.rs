@@ -184,7 +184,7 @@ mod tests {
         let m = format_marker("0.45.5", 2, "linux", "x86_64");
         assert!(m.starts_with("K2_NODE_BUILD v=0.45.5 proto=2 os=linux arch=x86_64;"));
         let found = find_markers(m.as_bytes()).unwrap();
-        assert_eq!(found, vec![NodeMarker { version: Semver(0, 45, 5), protocol: 2, os: "linux".into(), arch: "x86_64".into() }]);
+        assert_eq!(found, vec![NodeMarker { version: Semver(0, 45, 5, 0), protocol: 2, os: "linux".into(), arch: "x86_64".into() }]);
         for bad in [
             format!("{}0.45.5 proto=2 os=windows arch=x86_64;", marker_prefix()),
             format!("{}0.45.5 proto=2 arch=x86_64;", marker_prefix()),
@@ -219,7 +219,7 @@ mod tests {
         let tc = trusted_comment("linux", "x86_64", "0.45.5", 2);
         let sig = sign_with_test_key(&elf, &tc);
         let v = verify_node_build(&elf, &sig, &keys, "linux", "x86_64").unwrap();
-        assert_eq!((v.version, v.protocol), (Semver(0, 45, 5), 2));
+        assert_eq!((v.version, v.protocol), (Semver(0, 45, 5, 0), 2));
         // Release keys only: refused.
         assert!(verify_node_build(&elf, &sig, crate::keys::RELEASE_KEYS, "linux", "x86_64").is_err());
         // Flipped byte.

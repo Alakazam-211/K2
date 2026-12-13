@@ -24,7 +24,7 @@ These steps are held, and left exactly as they were:
 | 8.6 | The R2 web publish: `app/<version>/`, the loader and `app/current.json`. The web client is still built and prepared (`publish-web-bundles.sh --build-only`), and a copy is kept. |
 | 9, 9.5 | GitHub's Latest flag. The Windows notes edit keeps it off as well. |
 | 10.65 | The `k2-feed` tag (brand k2's update feed). |
-| 10.8 | K5's feeds (brand k5): the files and pointers on the download host, the `k5-feed` fallback tag, and `release-complete.json`. |
+| 10.8 | K5's feeds (brand k5): the files and pointers on the download host, the `k5-feed` fallback tag, the `k5-beta-feed` tag (the beta feed) and `release-complete.json`. A release candidate (always held) is the one exception: its run moves the beta feed and nothing else, once it is green and every file is signed (`K2_BETA_FEED=0` skips it). |
 
 The checks that only read still run. Step 10 reads the manifests at the tag
 rather than at `releases/latest`, and Step 10.65 checks `releases/latest`.
@@ -66,7 +66,8 @@ Promote does exactly the held steps, from the record, in release.sh's order:
 3. **k2-feed (brand k2).** It runs `k2-feed.sh publish`, then the
    `releases/latest` check.
 4. **K5's feeds (brand k5).** It runs `k5-feed.sh dl` and `github`, then
-   `complete`. `complete` only runs when everything is green. The pointers
+   `beta` (installs with "Get beta updates" on move onto the release too;
+   `K2_BETA_FEED=0` skips it), then `complete`. `complete` only runs when everything is green. The pointers
    still wait for K2's successor note: `dl` exits 4, and promote exits 4
    with everything else done. Run it again once the note is live.
 

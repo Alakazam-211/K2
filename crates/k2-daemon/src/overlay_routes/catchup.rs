@@ -305,10 +305,10 @@ fn thread_entry(
         if r.status.starts_with("200") {
             return match serde_json::from_str::<Value>(&r.body) {
                 Ok(v) => without_ok(v),
-                Err(e) => error_entry("addr", &t.addr, &CliResponse::internal_error(format!("gb read: {e}"))),
+                Err(e) => thread_error_entry(&t.addr, CliResponse::internal_error(format!("gb read: {e}"))),
             };
         }
-        return error_entry("addr", &t.addr, &r);
+        return thread_error_entry(&t.addr, r);
     }
     let mode = match t.want {
         Want::After(n) => ThreadReadMode::After(n),
@@ -316,8 +316,14 @@ fn thread_entry(
     };
     match thread_read_for(&t.addr, mode, limit, principal, seen) {
         Ok(v) => without_ok(v),
-        Err(r) => error_entry("addr", &t.addr, &r),
+        Err(r) => thread_error_entry(&t.addr, r),
     }
+}
+
+/// A Thread entry's error as the plain `GET /cli/thread` answers it: with
+/// its `reason` key (thread-reasons-v1, 0.47.5), so the app reads one shape.
+fn thread_error_entry(addr: &str, r: CliResponse) -> Value {
+    error_entry("addr", addr, &super::thread_reason::with_reason(r))
 }
 
 /// One `groups[]` entry: the project chat read's own member rules

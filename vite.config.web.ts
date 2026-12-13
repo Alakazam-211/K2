@@ -12,7 +12,7 @@ import { readFileSync } from 'fs'
 import { fileURLToPath } from 'url'
 // The brand's names for the renderer (src/renderer/lib/brand.generated.ts),
 // written from the brand file before the build.
-import { viteBrandCatalog, viteBrandValues } from './scripts/brand-values.mjs'
+import { brandDir, readBrand, viteBrandCatalog, viteBrandValues } from './scripts/brand-values.mjs'
 import { shikiLeftOutPlugin } from './src/renderer/lib/shiki-vite-plugin'
 // Licence notices (the kept shiki grammars' texts and THIRD-PARTY-NOTICES.md)
 // into out/web/app/<version>/notices/ (scripts/notices/web-notices-plugin.mjs).
@@ -26,6 +26,12 @@ const pkg = JSON.parse(
 
 const version: string = pkg.version || 'dev'
 const shim = (name: string) => resolve(__dirname, `src/renderer/shims/${name}`)
+
+/** The switch's renderer parts are built only for the brand that takes
+ *  over, as in vite.config.ts: the flag folds at build time, so a partner's
+ *  web bundle never carries them (tests/garden/renderer-partner-leaks.sh). */
+const BRIDGE_RECEIVE_BRAND = 'k5'
+const bridgeReceive = readBrand(brandDir('')).id === BRIDGE_RECEIVE_BRAND
 
 export default defineConfig({
   // The code viewer's shiki grammars and themes: left-out ones never reach a
@@ -65,6 +71,7 @@ export default defineConfig({
   define: {
     'import.meta.env.VITE_WEB': JSON.stringify(true),
     'import.meta.env.VITE_APP_VERSION': JSON.stringify(version),
+    'import.meta.env.VITE_K2_BRIDGE_RECEIVE': JSON.stringify(bridgeReceive ? '1' : '0'),
   },
   build: {
     outDir: `../../out/web/app/${version}`,

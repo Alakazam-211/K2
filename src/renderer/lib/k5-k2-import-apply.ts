@@ -139,9 +139,11 @@ export function homeWaiting(): Promise<boolean> {
  *  because the launch's recovery (finish, or undo) runs at every launch
  *  and the hold is this process's only (switch_0475_tests); nothing is
  *  deleted before a switch has finished (k5-first/words.ts, unfinishedSafe).
- *  Only the brand that takes over builds it (as k5-first/entry.ts does its
- *  screen): a partner build has no switch, and its bundle never names K2. */
-export const SWITCH_UNFINISHED_TEXT: string = TAKES_OVER
+ *  Only the brand that takes over builds it, by the same build-time flag
+ *  k5-first/entry.ts uses for its screen (vite.config.ts defines it; the
+ *  minifier folds it): a partner build has no switch, and its bundle never
+ *  names K2. */
+export const SWITCH_UNFINISHED_TEXT: string = import.meta.env.VITE_K2_BRIDGE_RECEIVE === '1' && TAKES_OVER
   ? `The switch from K2 isn’t finished. Each time ${PRODUCT_NAME} opens, it tries again to finish it or put K2 back. Nothing of yours was deleted. If it stops here again, tell us what happened: write to ${SUPPORT_EMAIL}.`
   : ''
 

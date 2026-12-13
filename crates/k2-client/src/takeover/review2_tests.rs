@@ -152,7 +152,7 @@ fn r2_the_app_holds_after_an_unfinished_recovery() {
     // brand that takes over (a partner's bundle never names K2).
     let ui = include_str!("../../../../src/renderer/lib/k5-k2-import-apply.ts");
     assert!(
-        ui.contains("export const SWITCH_UNFINISHED_TEXT: string = TAKES_OVER\n  ? `The switch from K2 isn’t finished. Each time ${PRODUCT_NAME} opens, it tries again to finish it or put K2 back. Nothing of yours was deleted."),
+        ui.contains("export const SWITCH_UNFINISHED_TEXT: string = import.meta.env.VITE_K2_BRIDGE_RECEIVE === '1' && TAKES_OVER\n  ? `The switch from K2 isn’t finished. Each time ${PRODUCT_NAME} opens, it tries again to finish it or put K2 back. Nothing of yours was deleted."),
         "the window's line"
     );
 }

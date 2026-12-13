@@ -156,13 +156,18 @@ expect_has "dnf: prepare says why nothing was added" "$out" "AppArmor: AppArmor 
 echo mac > "$MODE"
 
 echo "== 2. one confirm code =="
+# Since 0.47.0 (a075864855) app exception takes no confirm, the role
+# decides: nothing is asked on vault.sock and no token rides the request.
+# A daemon that still refuses with vault_confirm_required is shown as is.
+: >"$LOG"
 set +e
 err="$(printf 'pw\n' | "$K2" app exception shop on 2>&1 >/dev/null)"; rc=$?
 set -e
-expect_eq "exception on refused without a valid confirm exits 3" "$rc" "3"
+expect_eq "exception on refused by the daemon exits 3" "$rc" "3"
 expect_has "the CLI surfaces vault_confirm_required" "$err" '"error": "vault_confirm_required"'
 expect_not "never the retired owner_confirm_required" "$err" '"owner_confirm_required"'
-expect_eq "the confirm token rode the request" "$(last_body)" '{"app": "shop", "confirmToken": "rd-tok-1", "devices": [], "on": true}'
+expect_eq "no confirm asked, no token on the request" "$(last_body)" '{"app": "shop", "devices": [], "on": true}'
+expect_not "nothing asked on vault.sock" "$(cat "$LOG")" '/cli/vault/confirm/'
 # External Data (sources): the same code; a 0.45.x daemon's confirm_required
 # is still read as "needs a person" for one release.
 for m in new old; do

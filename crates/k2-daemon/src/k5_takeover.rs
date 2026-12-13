@@ -74,7 +74,7 @@ pub fn decide(real_home: Option<&Path>, own_app_id: &str, ask: &dyn Fn(&Path) ->
         // no home, and nothing to move. It stays as it is (never renamed,
         // never deleted) and K5 runs on its own ~/.k5.
         Pending::No if k2_core::k5_bridge::home_choice::k2_home_is_k5s_leftover(home) => {
-            Gate::Hold("~/.k2 holds only what an earlier K5 left there: it stays as it is, and K5's home is ~/.k5".into())
+            Gate::Hold(format!("~/.k2 holds only what an earlier {p} left there: it stays as it is, and {p}'s home is ~/.k5", p = k2_core::brand::PRODUCT_NAME))
         }
         Pending::No => Gate::NoTakeover,
         Pending::Yes { record: Some(r), .. } if r.by.as_deref() == Some(own_app_id) => {
@@ -557,7 +557,7 @@ mod tests {
         std::fs::remove_file(h.join(".k2/k2-was-here.txt")).unwrap();
         std::fs::write(h.join(".k2/.cli-install.lock"), b"").unwrap();
         let ask = |_: &Path| -> Result<(), String> { panic!("nothing to ask") };
-        assert!(matches!(decide(Some(&h), "dev.k5.app", &ask), Gate::Hold(w) if w.contains("an earlier K5 left")), "held");
+        assert!(matches!(decide(Some(&h), "dev.k5.app", &ask), Gate::Hold(w) if w.contains(&format!("an earlier {} left", k2_core::brand::PRODUCT_NAME))), "held");
         std::fs::write(h.join(".k2/k2.db"), b"db").unwrap();
         assert!(matches!(decide(Some(&h), "dev.k5.app", &ask), Gate::Hold(w) if w.contains("K2's home is here")), "K2's home: held as before");
         std::fs::remove_dir_all(h.join(".k2")).unwrap();

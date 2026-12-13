@@ -1384,7 +1384,7 @@ pub fn run(s: &Settings, words: &[String]) -> Option<Exit> {
             let logs = k2_client::wake::launchd_log_dir_in(std::path::Path::new(&home));
             // Outside the homes in every brand but k2: made here, 0700, not
             // by launchd. (Brand k2's is its home, as the shell leaves it.)
-            if k2_client::brand::BRAND_ID != "k2" {
+            if !k2_client::wake::launchd_logs_in_home() {
                 if let Err(e) = k2_client::wake::make_private_dir(&logs) {
                     out::stderr_line(&e);
                     return Some(Exit::Error);

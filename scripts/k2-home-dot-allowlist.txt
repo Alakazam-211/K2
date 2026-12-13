@@ -70,6 +70,7 @@ crates/k2-core/src/agent_hooks/install.rs :: legacy: home_dir == ".k2", :: whose
 # its own ~/.k5: code for this build's own files asks paths::home_in_use, and
 # only these mean K2's folder itself.
 crates/k2-client/src/k5_bridge/home_choice.rs :: crate::paths::HOME_DIR_NAME :: the rule itself: it looks at ~/.k2 to say which home is in use
+crates/k2-client/src/cli_install.rs :: crate::paths::home_in_use(home) != crate::paths::k2_home_in(home) :: K5 beside a K2 it keeps ("Start fresh"): K5's own command goes through ~/.k5/bin and K2's k2 and PATH block are left alone
 crates/k2-client/src/k5_bridge/move_back.rs :: crate::paths::k2_home_in( :: the switch: Move back names K2's home and K5's
 crates/k2-client/src/k5_bridge/moved.rs :: crate::paths::k2_home_in( :: the switch: whether ~/.k2 is the link a move leaves
 crates/k2-client/src/k5_bridge/pending.rs :: crate::paths::k2_home_in( :: the switch: the pending flag, looked for in both homes

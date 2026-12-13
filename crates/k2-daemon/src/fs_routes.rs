@@ -3105,7 +3105,7 @@ fn a_clones_staging_folder_is_in_the_home_in_use() {
     let named = k2_core::paths::k2_home_in(&h).join("clone-tmp");
     let want = k2_core::paths::home_in_use(&h).join("clone-tmp");
     assert_eq!(clone_tmp_in(&h, &named.to_string_lossy()), want.to_string_lossy());
-    assert_eq!(want == named, !cfg!(k2_bridge_receive), "K5 with no K2: its own home");
+    assert_eq!(want == named, !cfg!(k2_bridge_receive), "nothing at ~/.k2: the build's own home");
     let other = h.join("projects").to_string_lossy().into_owned();
     assert_eq!(clone_tmp_in(&h, &other), other, "any other folder as asked");
     std::fs::remove_dir_all(&h).expect("clean");

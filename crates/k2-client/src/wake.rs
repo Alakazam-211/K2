@@ -103,10 +103,16 @@ pub fn service_log_dir_in(user_home: &Path) -> PathBuf {
 /// plan is built and tested everywhere): `~/Library/Logs/<bundle id>`,
 /// brand k2's `~/.k2` as fielded.
 pub fn launchd_log_dir_in(user_home: &Path) -> PathBuf {
-    if crate::brand::BRAND_ID == k2_brand::bridge::SERVE_BRAND {
+    if launchd_logs_in_home() {
         return crate::paths::k2_home_in(user_home);
     }
     user_home.join("Library").join("Logs").join(crate::brand::ids::APP)
+}
+
+/// Brand k2 keeps its launchd logs in its home, as fielded; every other
+/// brand's are outside both homes, in a folder the installer makes.
+pub fn launchd_logs_in_home() -> bool {
+    crate::brand::BRAND_ID == k2_brand::bridge::SERVE_BRAND
 }
 
 /// K5's package unit's log folder on Linux, outside both homes:

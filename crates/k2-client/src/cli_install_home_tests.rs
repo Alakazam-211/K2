@@ -103,7 +103,8 @@ fn a_clean_home_gets_the_lock_in_this_builds_own_home() {
     // The PATH line's opt-out mark lands in the same home.
     remove_path_block_at(&r.home, None).expect("undo");
     assert!(path_opted_out(&r.home));
-    if cfg!(k2_bridge_receive) {
+    #[cfg(k2_bridge_receive)]
+    {
         assert!(fs::symlink_metadata(crate::paths::k2_home_in(&r.home)).is_err(), "nor for the opt-out");
         assert_eq!(crate::k5_bridge::home_choice::command_line_hold_in(&r.home), None, "nothing holds the k5 command");
     }

@@ -1689,12 +1689,13 @@ cmd_settings() {
     cli_request "/cli/settings" | _settings_print show
 }
 
-# `k2 settings set <key> <true|false>` (0.46.9): the short list of server
+# `k2 settings set <key> <true|false>` (0.46.9; betaUpdates 0.47.5, which an
+# Admin may set too): the short list of server
 # switches K2's own hints tell the owner to flip. Each is an owner-only key
 # on POST /cli/settings/update (settings_routes OWNER_ONLY_KEYS); the daemon
 # refuses agents and every other login, so this CLI decides nothing but the
 # allowlist and the value. Order = the order help prints them.
-_K2_SETTINGS_SET_KEYS=(voiceRoomsPreview voiceTunnelPreview computePreview ciPreview boardFilePreview videoRoomsPreview usageSingleRecord agentProcessNames homeChat homeChatPush linkPreviews crossBrandClients)
+_K2_SETTINGS_SET_KEYS=(voiceRoomsPreview voiceTunnelPreview computePreview ciPreview boardFilePreview videoRoomsPreview usageSingleRecord agentProcessNames homeChat homeChatPush linkPreviews crossBrandClients betaUpdates)
 
 _settings_set_keys_line() {
     local IFS=","
@@ -1773,6 +1774,7 @@ nxt = {
     "homeChatPush": "Phones get Home chat DMs, @mentions and replies (needs homeChat on). Message text is sealed to each phone; the owner turns it off with homeChatPushPreviews in the K2 app'"'"'s Settings.",
     "linkPreviews": "Posts that ask for a link card get one again (k2 thread --link-preview, the app'"'"'s Show preview); false stops every fetch at once.",
     "crossBrandClients": "Other apps of the same family can now sign in through this server'"'"'s own sign-in address; the server'"'"'s accounts and roles still decide what they reach.",
+    "betaUpdates": "This server and its desktop app take test releases as they come out, then each release (the K2 app shows it in Settings, General, Advanced). False goes back to releases only; nothing is downgraded.",
 }
 if want:
     print("Next: " + nxt[key])

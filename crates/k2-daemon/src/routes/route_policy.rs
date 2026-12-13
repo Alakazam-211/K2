@@ -1269,6 +1269,7 @@ mod tests {
         ("/cli/agents/work/move", "410 Gone, no state"),
         ("/cli/app/move-plan", "lists a move's steps (doctor, dry-run copy-host); the request is POST /cli/app/move-plan/request"),
         ("/cli/work/inbox/create", "410 Gone, no state"),
+        ("/cli/daemon/update/channel", "reads the betaUpdates setting and the build's default; never fetches, changing it is POST /cli/settings/update"),
         ("/cli/daemon/update/latest", "reads the cached latest-known version; never fetches"),
         ("/cli/daemon/update/status", "reads the updater state"),
         ("/cli/fs/upload/status", "reads an upload session's received ranges; create, complete, abort and token are POST routes"),

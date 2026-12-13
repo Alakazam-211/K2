@@ -195,6 +195,7 @@ fn own_workspace_reads_answer_200() {
         "/cli/api-keys/list",
         "/cli/cli-usage",
         "/cli/daemon/handoff/status",
+        "/cli/daemon/update/channel",
         "/cli/daemon/update/latest",
         "/cli/federation/pubkey",
         "/cli/hooks/status",

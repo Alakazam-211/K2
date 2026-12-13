@@ -385,6 +385,8 @@ pub(super) const ROWS: &[Route] = &[
     post("/cli/daemon/update/apply", Admin),
     post("/cli/daemon/update/check", Admin),
     // 0.46.3: cached latest-known version, readable by every login.
+    // "Get beta updates" as the daemon reads it, readable by every login.
+    get("/cli/daemon/update/channel", Member),
     get("/cli/daemon/update/latest", Member),
     post("/cli/daemon/update/start", Admin),
     get("/cli/daemon/update/status", Admin),

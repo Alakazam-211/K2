@@ -1908,3 +1908,90 @@ fn latest_known_refresh_runs_at_most_daily() {
     let future = LatestKnown { version: "1.0.0".into(), checked_at: now + 60 };
     assert_eq!(latest_known_wait(Some(&future), now), LATEST_KNOWN_MAX_AGE, "clock skew: wait a day");
 }
+
+// ── "Get beta updates": which feed the daemon reads ──────────────────
+
+/// Off (the default in a release build): the stable pointer, exactly as
+/// before. On: the beta feed's `daemon-latest.json` in brand k5; every
+/// other brand stays on its stable pointer whatever the file says. Off
+/// again: stable. An env override still wins.
+#[cfg(not(feature = "airgap"))]
+#[test]
+fn the_beta_switch_picks_the_daemon_feed() {
+    let _home = crate::test_support::TempHome::new();
+    let _env = ManifestUrlEnv::unset();
+    let rc_build = k2_core::update_channel::is_release_candidate(current_version());
+    let stable = k2_core::brand::DAEMON_FEED_URL.to_string();
+    let beta_or_stable = k2_core::update_channel::beta_daemon_feed().unwrap_or_else(|| stable.clone());
+    // Unset: the build's default.
+    assert_eq!(manifest_url(), if rc_build { beta_or_stable.clone() } else { stable.clone() });
+    k2_core::app_settings::update(serde_json::json!({"betaUpdates": true})).expect("on");
+    assert_eq!(manifest_url(), beta_or_stable);
+    assert_eq!(update_channel() == k2_core::update_channel::Channel::Beta, k2_core::update_channel::AVAILABLE);
+    if k2_core::update_channel::AVAILABLE {
+        assert!(k2_core::update_channel::is_beta_feed_url(&manifest_url()), "{}", manifest_url());
+    }
+    k2_core::app_settings::update(serde_json::json!({"betaUpdates": false})).expect("off");
+    assert_eq!(manifest_url(), stable, "off: the stable pointer, whatever the build");
+    assert_eq!(update_channel(), k2_core::update_channel::Channel::Stable);
+    k2_core::app_settings::update(serde_json::json!({"betaUpdates": true})).expect("on");
+    let _k5 = k2_core::test_env::EnvVar::set("K5_DAEMON_MANIFEST_URL", "http://k5.invalid/m.json");
+    assert_eq!(manifest_url(), "http://k5.invalid/m.json", "the override wins over the channel");
+}
+
+/// `GET /cli/daemon/update/channel`: what the updaters use, whether a
+/// person chose, the build's default, whether the brand has the channel.
+#[test]
+fn the_channel_route_says_what_the_updaters_read() {
+    let v = channel_value(None, "0.47.6");
+    assert_eq!(v["channel"], "stable");
+    assert_eq!(v["beta"], false);
+    assert_eq!(v["set"], false);
+    assert_eq!(v["default"], false);
+    assert_eq!(v["available"], k2_core::update_channel::AVAILABLE);
+    let v = channel_value(None, "0.47.6-rc.1");
+    assert_eq!(v["default"], true, "an rc build defaults on");
+    assert_eq!(v["beta"], k2_core::update_channel::AVAILABLE);
+    assert_eq!(v["set"], false);
+    let v = channel_value(Some(false), "0.47.6-rc.1");
+    assert_eq!((v["channel"].as_str(), v["beta"].as_bool(), v["set"].as_bool()), (Some("stable"), Some(false), Some(true)));
+    let v = channel_value(Some(true), "0.47.6");
+    assert_eq!(v["channel"], if k2_core::update_channel::AVAILABLE { "beta" } else { "stable" });
+
+    let _home = crate::test_support::TempHome::new();
+    let r = handle_channel();
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    let v: serde_json::Value = serde_json::from_str(&r.body).expect("json");
+    assert_eq!(v["set"], false, "{v}");
+    assert_eq!(v["channel"], update_channel().as_wire());
+}
+
+/// A channel change forgets the other feed's `latestKnown` (memory and
+/// file), so "an update is ready" never names a version the new channel
+/// doesn't offer.
+#[test]
+fn a_channel_change_forgets_the_latest_known_version() {
+    let _home = crate::test_support::TempHome::new();
+    record_latest_known(&LatestKnown { version: "0.47.6-rc.1".into(), checked_at: 1 });
+    assert!(latest_known_path().exists());
+    assert_eq!(read_latest_known().map(|k| k.version), Some("0.47.6-rc.1".into()));
+    channel_changed();
+    assert!(!latest_known_path().exists(), "the file is gone");
+    assert_eq!(read_latest_known(), None);
+    assert_eq!(latest_known_value()["latestKnown"], serde_json::Value::Null);
+    assert_eq!(latest_known_value()["channel"], update_channel().as_wire());
+    channel_changed(); // no file: fine
+}
+
+/// rc versions in the daemon's own order: an installed rc is offered its
+/// next rc and its release; a release is never offered an rc of itself.
+/// (Below 0.47.0, so brand k2's product ceiling doesn't judge them.)
+#[test]
+fn decide_check_orders_release_candidates() {
+    let m = |v: &str| DaemonManifest::parse(format!(r#"{{"version":"{v}","artifacts":{{}}}}"#).as_bytes()).expect("manifest");
+    assert!(decide_check("0.46.5", &m("0.46.6-rc.1"), "bundled-app").available);
+    assert!(decide_check("0.46.6-rc.1", &m("0.46.6-rc.2"), "bundled-app").available);
+    assert!(decide_check("0.46.6-rc.2", &m("0.46.6"), "bundled-app").available);
+    assert!(!decide_check("0.46.6", &m("0.46.6-rc.2"), "bundled-app").available);
+    assert!(!decide_check("0.46.6-rc.2", &m("0.46.5"), "bundled-app").available, "off beta: never a downgrade");
+}

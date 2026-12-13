@@ -104,6 +104,8 @@ pub mod update_gate;
 /// K5's GitHub fallback when its own download host doesn't answer (brand
 /// k5 only; every other brand: none).
 pub mod update_fallback;
+/// Stable or beta updates ("Get beta updates", brand k5 only).
+pub mod update_channel;
 pub mod wake;
 #[cfg(windows)]
 pub mod win_autostart;

@@ -59,6 +59,10 @@ const REMOTE_ACCESS_KEYS: &[&str] = &[
     // 0.46.11: the zone a person's "13:00" means on this server, for
     // reminders and mail check windows. Admin floor (vs-live W12).
     "ownerTimezone",
+    // "Get beta updates" (Settings → General → Advanced): which update feed
+    // this server's daemon and its desktop app read. Owner or Admin, as
+    // starting an update is; an agent asks with a card.
+    "betaUpdates",
     // 0.46.11: the Org Chart (prd-org-chart-v1 §4): the switch and its
     // night times. Owner or Admin; a Member login sees them read-only.
     "orgChart",
@@ -770,6 +774,7 @@ pub fn handle_settings_update_as(body: &[u8], actor: SettingsActor, by: &str) ->
     if let Err(r) = crate::cross_brand_clients::check_write(&mut partial, cross_brand_was, by) {
         return r;
     }
+    let channel_was = partial.get(k2_core::update_channel::SETTING_KEY).is_some().then(crate::update_routes::update_channel);
     let org_chart_was = k2_core::org_chart::enabled();
     let agent_hooks_touched = partial.get("agentHooks").is_some();
     let cores_touched = partial.get(k2_core::docs_cores::SETTING_KEY).is_some();
@@ -785,6 +790,22 @@ pub fn handle_settings_update_as(body: &[u8], actor: SettingsActor, by: &str) ->
                 audit_setup_switches(was, &merged, by);
             }
             crate::cross_brand_clients::after_write(cross_brand_was, merged.cross_brand_clients, by);
+            // "Get beta updates" changed which feed is read: the other feed's
+            // latest-known version is forgotten, and the change is audited.
+            if let Some(was) = channel_was {
+                let now = crate::update_routes::update_channel();
+                if now != was {
+                    crate::update_routes::channel_changed();
+                    k2_core::auth_audit::record(&k2_core::auth_audit::AuditEvent::new(
+                        "update.channel",
+                        by,
+                        now.as_wire(),
+                        "-",
+                        "-",
+                        "cli",
+                    ));
+                }
+            }
             // Sync the federation master switch into the running process so the
             // /cli/federation/* gate flips immediately (no restart) when the K2
             // Connect toggle changes it. Env-var force-on still wins in enabled().
@@ -885,6 +906,7 @@ pub fn handle_settings_reset_as(actor: SettingsActor, by: &str) -> CliResponse {
     }
     let k5_cli_was = k2_core::app_settings::k5_cli_beta();
     let cross_brand_was = k2_core::app_settings::load().cross_brand_clients;
+    let channel_was = crate::update_routes::update_channel();
     // `compliance` is left as it is (Steward F-2): only the Owner's own
     // route changes it, with this computer's check for the owner token.
     match k2_core::app_settings::reset() {
@@ -892,6 +914,10 @@ pub fn handle_settings_reset_as(actor: SettingsActor, by: &str) -> CliResponse {
             // The new k5 command is back to its default (off in brand k2: the
             // script goes back on the links; on in brand k5).
             crate::cli_beta_routes::after_reset(k5_cli_was, defaults.k5_cli_beta);
+            // "Get beta updates" back to the build's default.
+            if crate::update_routes::update_channel() != channel_was {
+                crate::update_routes::channel_changed();
+            }
             // Back off: other brands' sessions end, audited.
             crate::cross_brand_clients::after_write(cross_brand_was, defaults.cross_brand_clients, by);
             // Saved LLM logins back to the default store (files in 0.46.6);
@@ -1584,6 +1610,46 @@ mod tests {
             assert_eq!(r.status, "200 OK", "owner: {}", r.body);
             let v: serde_json::Value = serde_json::from_str(&r.body).expect("json");
             assert_eq!(v["pushMessagePreviews"], true, "the merged settings carry the key");
+        });
+    }
+
+    /// "Get beta updates": a Member is refused (atomic 403), an Admin and
+    /// the Owner set it, a non-boolean is a 400 with nothing written, and a
+    /// change is audited and forgets the other feed's latest-known version.
+    #[test]
+    fn beta_updates_is_owner_or_admin_and_takes_booleans() {
+        with_temp_home(|| {
+            assert_eq!(k2_core::app_settings::load().beta_updates, None, "unset by default");
+            let admin = session_actor("adminbeta", connect_users::Role::Admin);
+            let member = session_actor("memberbeta", connect_users::Role::Member);
+            let r = handle_settings_update(br#"{"betaUpdates":true,"defaultAgent":"codex"}"#, member);
+            assert_eq!(r.status, "403 Forbidden", "member: {}", r.body);
+            assert!(r.body.contains("betaUpdates") && r.body.contains("Owner or Admin"), "{}", r.body);
+            let s = k2_core::app_settings::load();
+            assert_eq!(s.beta_updates, None, "403 writes nothing");
+            assert_eq!(s.default_agent, "claude", "nothing half-applied");
+            for bad in [br#"{"betaUpdates":"yes"}"#.as_slice(), br#"{"betaUpdates":null}"#.as_slice()] {
+                let r = handle_settings_update(bad, SettingsActor::Owner);
+                assert_eq!(r.status, "400 Bad Request", "{}", r.body);
+                assert!(r.body.contains("betaUpdates must be true or false"), "{}", r.body);
+            }
+            assert_eq!(k2_core::app_settings::load().beta_updates, None);
+            let r = handle_settings_update(br#"{"betaUpdates":true}"#, admin);
+            assert_eq!(r.status, "200 OK", "admin: {}", r.body);
+            let v: serde_json::Value = serde_json::from_str(&r.body).expect("json");
+            assert_eq!(v["betaUpdates"], true, "the merged settings carry the key");
+            assert_eq!(k2_core::app_settings::load().beta_updates, Some(true));
+            let r = handle_settings_update(br#"{"betaUpdates":false}"#, SettingsActor::Owner);
+            assert_eq!(r.status, "200 OK", "owner: {}", r.body);
+            assert_eq!(k2_core::app_settings::load().beta_updates, Some(false));
+            assert_eq!(crate::update_routes::update_channel(), k2_core::update_channel::Channel::Stable);
+            if k2_core::update_channel::AVAILABLE {
+                let lines = std::fs::read_to_string(k2_core::auth_audit::path()).expect("audit log");
+                assert!(lines.contains("update.channel"), "the flip is audited: {lines}");
+            }
+            let r = handle_settings_reset(SettingsActor::Owner);
+            assert_eq!(r.status, "200 OK", "{}", r.body);
+            assert_eq!(k2_core::app_settings::load().beta_updates, None, "a reset forgets the choice");
         });
     }
 

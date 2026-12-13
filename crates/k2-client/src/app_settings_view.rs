@@ -3,7 +3,8 @@
 //! (updater refusals), `boardFilePreview` (the Quit menu), `wakeScheduler`
 //! (forwarded to the daemon's heartbeat install routes) and `k5CliBeta`
 //! (what the `k2` and `k5` links run, `crate::cli_install`; the daemon and
-//! the app read it here, so they never disagree).
+//! the app read it here, so they never disagree) and `betaUpdates` (which
+//! update feed the app's updater reads, `crate::update_channel`).
 //!
 //! The daemon owns `settings.json` (`k2_core::app_settings`); this view
 //! never writes it. Field names, serde defaults and the "any parse problem
@@ -39,6 +40,11 @@ pub struct AppSettingsView {
     /// [`K5_CLI_BETA_DEFAULT`]: off in brand k2, on in brand k5.
     #[serde(default = "k5_cli_beta_default")]
     pub k5_cli_beta: bool,
+    /// "Get beta updates" (`betaUpdates`): None when no one has set it
+    /// (the build's default then, [`crate::update_channel::beta_on`]). The
+    /// app's updater reads it here, the daemon's in `k2_core::app_settings`.
+    #[serde(default)]
+    pub beta_updates: Option<bool>,
 }
 
 /// The new k5 command's default (`k5CliBeta` when the file doesn't say):
@@ -88,6 +94,7 @@ impl Default for AppSettingsView {
             board_file_preview: false,
             wake_scheduler: WakeSchedulerView::default(),
             k5_cli_beta: K5_CLI_BETA_DEFAULT,
+            beta_updates: None,
         }
     }
 }
@@ -121,6 +128,9 @@ mod tests {
         assert_eq!(d.wake_scheduler.interval_minutes, 1);
         assert!(!d.wake_scheduler.wake_system);
         assert_eq!(d.k5_cli_beta, K5_CLI_BETA_DEFAULT, "the new k5 command's default is the brand's");
+        assert_eq!(d.beta_updates, None, "no one set beta updates");
+        assert_eq!(parse(r#"{"betaUpdates": true}"#).beta_updates, Some(true));
+        assert_eq!(parse(r#"{"betaUpdates": false}"#).beta_updates, Some(false));
     }
 
     /// The new k5 command is on by default in brand k5 alone: off in brand

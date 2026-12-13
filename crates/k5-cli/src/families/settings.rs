@@ -62,6 +62,7 @@ pub const KEYS: &[&str] = &[
     "homeChatPush",
     "linkPreviews",
     "crossBrandClients",
+    "betaUpdates",
 ];
 
 /// What a command line asks for.
@@ -374,6 +375,7 @@ fn next(key: &str) -> String {
         "linkPreviews" => format!("Posts that ask for a link card get one again ({c} thread --link-preview, the app's Show preview); false stops every fetch at once."),
         "homeChat" => format!("People and channels on Home (needs chat on this server: {c} hostchat status). The {p} app and the phone show them once they reconnect."),
         "crossBrandClients" => "Other apps of the same family can now sign in through this server's own sign-in address; the server's accounts and roles still decide what they reach.".into(),
+        "betaUpdates" => format!("This server and its desktop app take test releases as they come out, then each release (the {p} app shows it in Settings, General, Advanced). False goes back to releases only; nothing is downgraded."),
         _ => format!("Phones get Home chat DMs, @mentions and replies (needs homeChat on). Message text is sealed to each phone; the owner turns it off with homeChatPushPreviews in the {p} app's Settings."),
     }
 }

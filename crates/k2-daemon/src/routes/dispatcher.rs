@@ -4514,8 +4514,8 @@ async fn handle_one_request(
         // GET /cli/daemon/update/latest — 0.46.3: the cheap "is there an
         // update?" signal for every login (Member and up) and the owner
         // token: {current, installKind, latestKnown|null}. Never fetches —
-        // it reads what `check` or the daily background refresh last saw.
-        "/cli/daemon/update/latest" => {
+        // it reads what `check` or the daily refresh last saw. `channel`: betaUpdates.
+        "/cli/daemon/update/latest" | "/cli/daemon/update/channel" => {
             let _ = stream.read(&mut buf).await;
             if !super::http::token_ok(&query, state.token.as_str()) {
                 super::http::send_response(
@@ -4527,7 +4527,7 @@ async fn handle_one_request(
                 .await;
                 return DispatchOutcome::Done;
             }
-            let r = crate::update_routes::handle_latest_known();
+            let r = if path == "/cli/daemon/update/channel" { crate::update_routes::handle_channel() } else { crate::update_routes::handle_latest_known() };
             super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
         }
         // GET /cli/daemon/update/status?job_id= — poll a job's phase/progress.

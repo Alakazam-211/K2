@@ -503,3 +503,20 @@ fn generic_card_every_route_is_allowed_specific_generic_or_never() {
     assert_eq!(describe("/cli/agent-templates/add"), "read or change agent templates");
     assert_eq!(describe("/cli/zzz/none"), format!("{} action /cli/zzz/none", k2_core::product_name!()));
 }
+
+/// "Get beta updates" from an agent (`k5 settings set betaUpdates true`,
+/// refused over TCP): the generic card, asked of an Owner or Admin (the
+/// key's own floor), never "can't be requested".
+#[test]
+fn generic_card_beta_updates_asks_an_owner_or_admin() {
+    let _db = k2_core::db::scoped_for_test();
+    let _home = crate::test_support::TempHome::new();
+    let ws = seed("gcb");
+    for body in [json!({"betaUpdates": true}), json!({"betaUpdates": false})] {
+        let refusal = serde_json::from_str::<Value>(walls::SETTINGS_TCP_REFUSAL_BODY).expect("json");
+        let p = wire(&ws, "POST", "/cli/settings/update", &[], Some(body.clone()), refusal);
+        assert_eq!(p["action"], request_once::ACTION, "{body}: {p}");
+        assert_eq!(p["approvers"], "owner or admin", "{body}: {p}");
+        assert!(p.get("never").is_none(), "{body}: {p}");
+    }
+}

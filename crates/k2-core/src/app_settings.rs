@@ -17,7 +17,6 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use crate::cli_name;
 
-
 // ── Settings types (moved verbatim from src-tauri/src/commands/settings.rs) ──
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -622,6 +621,9 @@ pub struct AppSettings {
     /// settings write nor a reset sets it.
     #[serde(default, skip_serializing_if = "k5_cli_mark_unwritten")]
     pub k5_cli_default_applied: bool,
+    /// "Get beta updates" (wire `betaUpdates`; `app_settings/beta_updates.rs`). None: unset, the build's default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beta_updates: Option<bool>,
     /// The setup checklist (prd-setup-checklist-v1): whether the app shows
     /// it. Owner only. Off by default, so an updating server keeps it off;
     /// a brand-new server's first boot writes it on
@@ -1560,6 +1562,7 @@ impl Default for AppSettings {
             board_file_preview: false,
             k5_cli_beta: default_k5_cli_beta(),
             k5_cli_default_applied: false,
+            beta_updates: None,
             setup_checklist: false,
             kessel_first_run: false,
             video_rooms_preview: true,
@@ -1818,6 +1821,8 @@ pub fn migrate_legacy_apps_switch() -> Result<bool, String> {
 }
 
 mod usage_default;
+mod beta_updates;
+pub use beta_updates::{apply_beta_updates_rc_default, BetaUpdatesRcDefault};
 pub use usage_default::{apply_usage_single_record_default, default_antigravity_limits, UsageSingleRecordDefault, USAGE_SINGLE_RECORD_DEFAULT_KEY};
 /// The settings key that records the 0.46.11 permission-cards pass.
 pub const PERMISSION_CARDS_DEFAULT_KEY: &str = "permissionCardsDefaultApplied";
@@ -2311,6 +2316,7 @@ pub fn update(mut partial: serde_json::Value) -> Result<AppSettings, String> {
     if let Some(v) = partial.get(crate::docs_cores::SETTING_KEY) {
         crate::docs_cores::validate_partial(v)?;
     }
+    beta_updates::check_partial(&partial)?;
     if let Some(v) = partial.get("completionSound") {
         if !v.as_str().is_some_and(|name| COMPLETION_SOUNDS.contains(&name)) {
             return Err(format!(
@@ -2490,6 +2496,7 @@ pub fn reset() -> Result<AppSettings, String> {
 mod tests {
     use super::*;
     mod usage_default_tests;
+    mod beta_updates_tests;
 
     /// Each test points HOME at a fresh tempdir so `~/.k2/settings.json`
     /// is isolated from the developer's real settings file and from
@@ -2519,52 +2526,6 @@ mod tests {
     // and broke `whats_new::tests::read_write_clear_state_roundtrips`
     // reliably; centralizing on one lock closes it.
     use crate::themes::HOME_LOCK as TEST_LOCK;
-
-    /// The thin client reads three fields through
-    /// `k2_client::app_settings_view` instead of linking this module. Pin
-    /// that view to `load()` for every file shape the view claims to match
-    /// (missing, empty, garbage, set values, partial wake block, a wrong
-    /// type on a viewed field).
-    #[test]
-    fn client_settings_view_matches_load() {
-        let _g = TEST_LOCK.lock();
-        let _home = HomeGuard::new();
-        let file = settings_file();
-        std::fs::create_dir_all(file.parent().expect("settings dir")).expect("mkdir ~/.k2");
-        let cases: [Option<&str>; 9] = [
-            None,
-            Some("{}"),
-            Some("not json"),
-            Some(r#"{"keepDaemonOnQuit": false, "airgap": true, "wakeScheduler": {"mode": "heartbeat", "intervalMinutes": 15, "wakeSystem": true}}"#),
-            Some(r#"{"wakeScheduler": {"intervalMinutes": 7}}"#),
-            Some(r#"{"keepDaemonOnQuit": "no", "airgap": true}"#),
-            Some(r#"{"keepDaemonOnQuit": null}"#),
-            Some(r#"{"k5CliBeta": true}"#),
-            Some(r#"{"k5CliBeta": "yes"}"#),
-        ];
-        for raw in cases {
-            match raw {
-                Some(r) => std::fs::write(&file, r).expect("write settings.json"),
-                None => {
-                    if file.exists() {
-                        std::fs::remove_file(&file).expect("remove settings.json");
-                    }
-                }
-            }
-            assert_eq!(k2_client::app_settings_view::settings_file(), file, "same file");
-            let full = load();
-            let view = k2_client::app_settings_view::load();
-            assert_eq!(view.keep_daemon_on_quit, full.keep_daemon_on_quit, "keepDaemonOnQuit for {raw:?}");
-            assert_eq!(view.airgap, full.airgap, "airgap for {raw:?}");
-            assert_eq!(view.wake_scheduler.mode, full.wake_scheduler.mode, "wake mode for {raw:?}");
-            assert_eq!(
-                view.wake_scheduler.interval_minutes, full.wake_scheduler.interval_minutes,
-                "wake interval for {raw:?}"
-            );
-            assert_eq!(view.wake_scheduler.wake_system, full.wake_scheduler.wake_system, "wakeSystem for {raw:?}");
-            assert_eq!(view.k5_cli_beta, full.k5_cli_beta, "k5CliBeta for {raw:?}");
-        }
-    }
 
     /// Kessel at first run (prd-setup-checklist-v1 §10): off by default, wire
     /// name `kesselFirstRun`, and an old file without it reads as off.

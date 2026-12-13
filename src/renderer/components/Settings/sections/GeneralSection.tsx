@@ -72,7 +72,7 @@ import { webFeatures } from '@/web/features'
 import type { GeneralSubTab } from '@/stores/settings'
 import { StartPageRow } from './StartPageRow'
 import { useCogPart } from '../settings-cog-part'
-import { primaryScope } from '@/kessel/server-scope'
+import { primaryScope, scopeForHost } from '@/kessel/server-scope'
 import { AppFontRows } from '../shared/AppFontRows'
 import { ChatLinkCopyRow } from './ChatLinkCopyRow'
 import { HoverTipsRow } from './HoverTipsRow'
@@ -80,6 +80,7 @@ import { HomeServerBarRow } from './HomeServerBarRow'
 import { BrowserLayeringRow } from './BrowserLayeringRow'
 import { ClonePersonalComputersRow } from './ClonePersonalComputersRow'
 import { AgentsSudoNoPasswordRow } from './AgentsSudoNoPasswordRow'
+import { BetaChannelTag, BetaUpdatesRow } from './BetaUpdatesRow'
 import { PostalServerSwitch } from './PostalServerSwitch'
 import { K5_CLI_LABEL, K5CliBetaRow } from './K5CliBetaRow'
 import { YourAccountRow } from './YourAccountRow'
@@ -350,6 +351,9 @@ function ServerTab(): React.JSX.Element {
         <DaemonRow />
         {keepRunningInCog(panelOn, windowIsLocal) && <KeepDaemonOnQuitRow local={keepRunningOnLocal(panelOn)} />}
         <AgentsSurviveRestartsRow />
+        {/* "Get beta updates" (the server's betaUpdates): hides itself on a
+            server without a beta channel or the route. */}
+        <BetaUpdatesRow scope={primaryScope()} />
       </SettingsGroup>
       <SettingsGroup title="Permissions" card>
         <ClonePersonalComputersRow scope={primaryScope()} />
@@ -563,6 +567,7 @@ function AppVersionRow({ isRemote }: { isRemote: boolean }): React.JSX.Element {
       label={
         <span className="flex items-center gap-2 min-w-0">
           <span>{PRODUCT_NAME} app</span>
+          {webFeatures.appUpdater && <BetaChannelTag scope={scopeForHost('local')} />}
           {isRemote && (
             <Tag tone="neutral" title={`The ${PRODUCT_NAME} version on this computer. The connected server's version is under Connected server.`}>
               This computer

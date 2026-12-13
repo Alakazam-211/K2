@@ -44,6 +44,7 @@ import { ProjectsSection, PROJECTS_MANIFEST } from './sections/ProjectsSection'
 import { POSTAL_MANIFEST } from './sections/PostalTab'
 import { POSTAL_SERVER_MANIFEST } from './sections/PostalServerSwitch'
 import { SUDO_NOPASSWD_MANIFEST } from './sections/AgentsSudoNoPasswordRow'
+import { BETA_UPDATES_MANIFEST } from './sections/BetaUpdatesRow'
 import { postalFeatureOn } from './sections/postal-api'
 import { lastOpenedProject } from './sections/workspace-tabs'
 import { useProjectsStore } from '@/stores/projects'
@@ -370,6 +371,7 @@ export function allSettingEntries(): SettingEntry[] {
     ...(postalFeatureOn() ? POSTAL_MANIFEST : []),
     ...POSTAL_SERVER_MANIFEST,
     ...SUDO_NOPASSWD_MANIFEST,
+    ...BETA_UPDATES_MANIFEST,
     ...PROJECT_GROUPS_MANIFEST,
     ...TICKETS_MANIFEST,
     ...ORG_CHART_MANIFEST,

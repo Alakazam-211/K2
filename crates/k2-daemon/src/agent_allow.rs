@@ -93,6 +93,7 @@ pub(crate) const ROUTES: &[Route] = &[
     get("/cli/companion/projects", View::Reachable, "C-19"),
     // `k2 update --check`, an update's progress, the handoff check.
     get("/cli/daemon/handoff/status", View::Shared, "C-107"),
+    get("/cli/daemon/update/channel", View::Shared, "C-107"),
     get("/cli/daemon/update/latest", View::Shared, "C-107"),
     get("/cli/daemon/update/status", View::Shared, "C-107"),
     // `k2 db doctor`: the database server's checks, read only.
@@ -296,6 +297,7 @@ fn answer(route: &Route, params: &HashMap<String, String>, principal: &HookPrinc
         "/cli/claude-auth/status" => crate::claude_auth_host::handle_status(),
         "/cli/cli-usage" => crate::cli_usage::rows(),
         "/cli/daemon/handoff/status" => CliResponse::ok_json(crate::handoff_setup::status_json().to_string()),
+        "/cli/daemon/update/channel" => crate::update_routes::handle_channel(),
         "/cli/daemon/update/latest" => crate::update_routes::handle_latest_known(),
         "/cli/daemon/update/status" => crate::update_routes::handle_status(params.get("job_id").map(String::as_str).unwrap_or("")),
         "/cli/db/doctor" => crate::sql::routes::handle_doctor_run(b""),

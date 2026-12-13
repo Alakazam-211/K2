@@ -26,6 +26,24 @@ fn checker_user_agent() -> String {
     format!("{}-UpdateChecker", k2_client::brand::SHORT_NAME.replace(' ', ""))
 }
 
+/// The feed this app's updates come from ("Get beta updates",
+/// `k2_client::update_channel`): the `betaUpdates` setting read from the
+/// daemon's settings file through `k2_client::app_settings_view` (the read
+/// the updater makes for air-gap too, so it works while the daemon
+/// restarts for an update), with this build's default (on in an rc build).
+fn app_channel() -> k2_client::update_channel::Channel {
+    k2_client::update_channel::channel(k2_client::app_settings_view::load().beta_updates, CURRENT_VERSION)
+}
+
+/// The beta feed's `latest.json` when this app reads it (beta on, and the
+/// brand has the channel); None: the stable feed, exactly as before.
+fn beta_app_feed_now() -> Option<String> {
+    match app_channel() {
+        k2_client::update_channel::Channel::Beta => k2_client::update_channel::beta_app_feed(),
+        k2_client::update_channel::Channel::Stable => None,
+    }
+}
+
 #[derive(Serialize)]
 pub struct UpdateInfo {
     pub current_version: String,
@@ -314,6 +332,83 @@ fn fallback_manifest_is_k5(body: &str) -> Result<(), String> {
     k2_client::update_fallback::check_fallback_manifest_version(&version)
 }
 
+/// The client for the beta feed's pointer: https only, redirects only to
+/// the release repo's beta tag or release files and GitHub's asset hosts.
+fn beta_http_client() -> Result<reqwest::blocking::Client, String> {
+    reqwest::blocking::Client::builder()
+        .user_agent(checker_user_agent())
+        .timeout(std::time::Duration::from_secs(10))
+        .https_only(true)
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 10 {
+                attempt.error("too many redirects")
+            } else if k2_client::update_channel::beta_redirect_allowed(attempt.url().as_str()) {
+                attempt.follow()
+            } else {
+                attempt.error("redirected off the beta feed's GitHub downloads")
+            }
+        }))
+        .build()
+        .map_err(|e: reqwest::Error| e.to_string())
+}
+
+/// The beta feed's `latest.json` at `url` (one of its pointers only).
+/// `Ok(None)`: the feed answered 404, nothing is on it yet (no update).
+/// Every other failure is the error line. No fallback.
+fn fetch_beta_manifest(url: &str) -> Result<Option<String>, String> {
+    let client = beta_http_client()?;
+    beta_manifest_answer(url, |u| get_manifest(&client, u).map_err(|f| (f.status, f.fail.message().to_string())))
+}
+
+/// [`fetch_beta_manifest`] with the GET passed in (tests): its error is
+/// `(HTTP status, line)`.
+fn beta_manifest_answer(
+    url: &str,
+    get: impl FnOnce(&str) -> Result<String, (Option<u16>, String)>,
+) -> Result<Option<String>, String> {
+    if !k2_client::update_channel::is_beta_feed_url(url) {
+        return Err(format!("refusing the beta feed {url}: not the release repo's {} tag", k2_client::update_channel::BETA_FEED_TAG));
+    }
+    match get(url) {
+        Ok(body) => Ok(Some(body)),
+        Err((Some(404), _)) => {
+            log_debug!("[updater] the beta feed {url} has nothing on it yet (404): no update");
+            Ok(None)
+        }
+        Err((_, line)) => Err(format!("the beta feed {url}: {line}")),
+    }
+}
+
+/// The plugin's `check()` against the beta feed's `latest.json` (`url`).
+/// The pointer is read first with this app's GitHub rule (and must name a
+/// K5 version); then the plugin reads the same address, and what it found
+/// must name a K5 version too. Everything after is the stable path's: the
+/// offer's gate, the K2 update keys' signature on the downloaded bytes,
+/// the bundle id. Nothing on the feed yet (404) is no update.
+async fn check_via_beta(app: &tauri::AppHandle, url: String) -> Result<Option<tauri_plugin_updater::Update>, String> {
+    use tauri_plugin_updater::UpdaterExt as _;
+    let u2 = url.clone();
+    let Some(body) = tokio::task::spawn_blocking(move || fetch_beta_manifest(&u2)).await.map_err(|e| e.to_string())?? else {
+        return Ok(None);
+    };
+    let version = manifest_version(&body)?;
+    k2_client::update_channel::check_beta_manifest_version(&version)?;
+    let endpoint: url::Url = url.parse().map_err(|e: url::ParseError| format!("the beta feed {url}: {e}"))?;
+    let found = app
+        .updater_builder()
+        .endpoints(vec![endpoint])
+        .and_then(|b| b.build())
+        .map_err(|e| format!("the beta feed {url}: {e}"))?
+        .check()
+        .await
+        .map_err(|e| format!("the beta feed {url}: {e}"))?;
+    if let Some(u) = &found {
+        k2_client::update_channel::check_beta_manifest_version(&u.version)?;
+    }
+    log_debug!("[updater] app update check answered by the beta feed ({version})");
+    Ok(found)
+}
+
 #[tauri::command]
 pub async fn check_for_update() -> Result<UpdateInfo, String> {
     // A build whose brand has no update feed (brand/k5-preview) never
@@ -332,6 +427,17 @@ pub async fn check_for_update() -> Result<UpdateInfo, String> {
         // A brand that isn't ours: its own feed's version, and its site to
         // download from. Never the release repo.
         let Some(releases_url) = GITHUB_RELEASES_URL else {
+            // Beta updates on: the beta feed's version, and its release
+            // page (a test release is only on GitHub).
+            if let Some(beta) = beta_app_feed_now() {
+                let Some(body) = fetch_beta_manifest(&beta)? else {
+                    return update_info(CURRENT_VERSION, CURRENT_VERSION, String::new());
+                };
+                let latest = manifest_version(&body)?;
+                k2_client::update_channel::check_beta_manifest_version(&latest)?;
+                let tag = latest.trim_start_matches('v').to_string();
+                return update_info(CURRENT_VERSION, &tag, k2_client::brand::release_tag_url(&tag));
+            }
             let latest = manifest_version(&fetch_latest_manifest()?)?;
             let tag = latest.trim_start_matches('v').to_string();
             return update_info(CURRENT_VERSION, &tag, k2_client::brand::PUBLIC_SITE.to_string());
@@ -451,6 +557,9 @@ struct StagedAppUpdate {
     update: tauri_plugin_updater::Update,
     /// Set once downloaded AND verified.
     verified_bytes: Option<Vec<u8>>,
+    /// Found on the beta feed: its files are the release repo's GitHub
+    /// release files, downloaded with the GitHub rule (no fallback).
+    beta: bool,
 }
 
 fn staged_app_update() -> &'static std::sync::Mutex<Option<StagedAppUpdate>> {
@@ -749,7 +858,13 @@ pub async fn app_update_check(app: tauri::AppHandle) -> Result<Option<AppUpdateA
     if k2_client::airgap::enabled_for_client() {
         return Err(k2_client::airgap::TEACHING.to_string());
     }
-    let checked = app.updater().map_err(|e| e.to_string())?.check().await;
+    // Beta updates on (brand k5): the beta feed only, never the stable one
+    // or its fallback. Off: exactly as before.
+    let beta = beta_app_feed_now();
+    let checked = match &beta {
+        Some(url) => Ok(check_via_beta(&app, url.clone()).await?),
+        None => app.updater().map_err(|e| e.to_string())?.check().await,
+    };
     let found = match checked {
         Ok(found) => found,
         Err(e) => {
@@ -775,7 +890,7 @@ pub async fn app_update_check(app: tauri::AppHandle) -> Result<Option<AppUpdateA
                     return Err(line);
                 }
             };
-            *slot = Some(StagedAppUpdate { update, verified_bytes: None });
+            *slot = Some(StagedAppUpdate { update, verified_bytes: None, beta: beta.is_some() });
             Some(info)
         }
         None => {
@@ -791,11 +906,11 @@ pub async fn app_update_check(app: tauri::AppHandle) -> Result<Option<AppUpdateA
 /// id that signed it. Nothing unverified is ever kept.
 #[tauri::command]
 pub async fn app_update_download(app: tauri::AppHandle) -> Result<String, String> {
-    let update = staged_app_update()
+    let (update, beta) = staged_app_update()
         .lock()
         .map_err(|_| "update state poisoned".to_string())?
         .as_ref()
-        .map(|s| s.update.clone())
+        .map(|s| (s.update.clone(), s.beta))
         .ok_or("no update to download (check for updates first)")?;
     let url = update.download_url.to_string();
     let raw = update.raw_json.clone();
@@ -804,9 +919,17 @@ pub async fn app_update_download(app: tauri::AppHandle) -> Result<String, String
     app_update_has_trusted_signature(&raw, &url)?;
     let app2 = app.clone();
     let url2 = url.clone();
-    let bytes = tokio::task::spawn_blocking(move || download_app_update(&app2, &url2))
-        .await
-        .map_err(|e| e.to_string())??;
+    let bytes = tokio::task::spawn_blocking(move || {
+        if beta {
+            // A beta update's files are the release repo's GitHub release
+            // files: the GitHub rule, one try (the checks below are the same).
+            download_from(&app2, &url2, true).map_err(|f| f.message().to_string())
+        } else {
+            download_app_update(&app2, &url2)
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     let v = k2_release_keys::verify_app_update(&raw, &url, &version, &bytes)
         .map_err(|e| format!("{PRODUCT_NAME} refused this update: {e}"))?;
     // The signature covers these bytes; now the app inside them must be
@@ -1108,6 +1231,29 @@ mod tests {
 
     /// The fallback: only brand k5 has a fallback for its app feed; every other
     /// brand's feed is read alone, as before.
+    /// The beta feed's pointer: only the release repo's beta tag is read; a
+    /// 404 is "nothing on it yet" (no update, no error); any other failure
+    /// is the error line naming the feed.
+    #[test]
+    fn the_beta_feed_answer() {
+        let feed = k2_client::update_channel::beta_feed_url_in(k2_client::brand::RELEASE_REPO, "latest.json");
+        let got = beta_manifest_answer(&feed, |_| Ok(r#"{"version":"0.47.6-rc.1"}"#.to_string())).expect("read");
+        assert_eq!(got.as_deref(), Some(r#"{"version":"0.47.6-rc.1"}"#));
+        assert_eq!(beta_manifest_answer(&feed, |_| Err((Some(404), "http 404".into()))).expect("404"), None);
+        let e = beta_manifest_answer(&feed, |_| Err((Some(500), "http 500".into()))).expect_err("500");
+        assert!(e.contains("beta feed") && e.contains("500"), "{e}");
+        let e = beta_manifest_answer(&feed, |_| Err((None, "timed out".into()))).expect_err("no answer");
+        assert!(e.contains("timed out"), "{e}");
+        let mut asked = false;
+        let stable_tag = format!("https://github.com/{}/releases/download/k5-feed/latest.json", k2_client::brand::RELEASE_REPO);
+        let e = beta_manifest_answer(&stable_tag, |_| {
+            asked = true;
+            Ok(String::new())
+        })
+        .expect_err("not the beta tag");
+        assert!(!asked && e.contains("refusing the beta feed"), "{e}");
+    }
+
     #[test]
     fn h7_only_brand_k5_falls_back() {
         let fb = LATEST_JSON_URL.and_then(k2_client::update_fallback::fallback_for);

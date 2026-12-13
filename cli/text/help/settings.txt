@@ -43,6 +43,11 @@ SERVER SWITCHES (the owner only)
                             asks the owner to confirm, so true here exits
                             2; false turns it off and ends the sessions
                             those apps opened through that address
+    betaUpdates             test releases (release candidates) as they come
+                            out, then each release, for this server and its
+                            desktop app (off by default; on in a test
+                            release). An Admin may set it too. false goes
+                            back to releases only; nothing is downgraded
   All of them but linkPreviews are off until the owner turns them on.
   Run it as the owner in a plain terminal on the server (not a K2 tab): the
   CLI picks up the owner's credential there by itself. These are the only

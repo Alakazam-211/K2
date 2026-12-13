@@ -908,6 +908,8 @@ pub fn handle_check_body(body: &[u8]) -> CliResponse {
         // When the manifest behind this answer was fetched (unix seconds).
         o.insert("checkedAt".to_string(), serde_json::json!(manifest.fetched_at));
         o.insert("successor".to_string(), crate::successor_routes::summary_json());
+        // Which feed this answer came from (`stable` | `beta`).
+        o.insert("channel".to_string(), serde_json::json!(update_channel().as_wire()));
     }
     CliResponse::ok_json(v.to_string())
 }
@@ -2042,8 +2044,26 @@ fn manifest_url() -> String {
     }
     #[cfg(not(feature = "airgap"))]
     {
-        DEFAULT_MANIFEST_URL.to_string()
+        manifest_url_for(update_channel())
     }
+}
+
+/// The daemon's pointer for `channel`: the beta feed's `daemon-latest.json`
+/// (brand k5, `k2_core::update_channel`), else the stable one, exactly as
+/// before the switch existed.
+#[cfg(not(feature = "airgap"))]
+fn manifest_url_for(channel: k2_core::update_channel::Channel) -> String {
+    match (channel, k2_core::update_channel::beta_daemon_feed()) {
+        (k2_core::update_channel::Channel::Beta, Some(beta)) => beta,
+        _ => DEFAULT_MANIFEST_URL.to_string(),
+    }
+}
+
+/// Which feed this daemon's updates come from: beta when "Get beta
+/// updates" is on (the `betaUpdates` setting, or an rc build that leaves
+/// it unset) and the brand has a beta channel; stable otherwise.
+pub fn update_channel() -> k2_core::update_channel::Channel {
+    k2_core::update_channel::channel(k2_core::app_settings::load().beta_updates, current_version())
 }
 
 /// Blocking HTTP GET returning the body bytes. Reuses the daemon's
@@ -2062,6 +2082,13 @@ fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
 /// caller's, the same for both. Other brands: the primary alone, as before.
 fn fetch_bytes_sourced(url: &str) -> Result<(Vec<u8>, k2_core::update_fallback::Source), String> {
     use k2_core::update_fallback as fb;
+    // The beta feed and the GitHub release files its manifests name (brand
+    // k5): one fetch with the GitHub rules (https, the release repo's
+    // download paths and GitHub's asset hosts only), no fallback. Every
+    // check after the fetch is the stable path's.
+    if k2_core::update_channel::AVAILABLE && k2_core::update_channel::beta_url_allowed(url) {
+        return fetch_once_by(url, FetchRule::Beta).map(|b| (b, fb::Source::Primary)).map_err(|f| f.message().to_string());
+    }
     let got = fb::fetch_with_fallback(url, fb::fallback_for, |u| fetch_once(u, false), |u| fetch_once(u, true))?;
     if got.1 == fb::Source::GithubFallback {
         k2_core::log_debug!("[daemon/update] {url}: fetched from the github fallback");
@@ -2074,25 +2101,47 @@ fn fetch_bytes_sourced(url: &str) -> Result<(Vec<u8>, k2_core::update_fallback::
 /// redirect rule (any, at most 10). The error strings are the ones
 /// `fetch_bytes` always gave.
 fn fetch_once(url: &str, fallback: bool) -> Result<Vec<u8>, k2_core::update_fallback::FetchFail> {
+    fetch_once_by(url, if fallback { FetchRule::Fallback } else { FetchRule::Primary })
+}
+
+/// Which redirects a fetch follows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FetchRule {
+    /// Any, at most 10 (the brand's own feed and download host).
+    Primary,
+    /// The GitHub fallback's: the release repo's download paths and
+    /// GitHub's asset hosts, https only.
+    Fallback,
+    /// The beta feed's: its pointers, the release repo's release files and
+    /// GitHub's asset hosts, https only.
+    Beta,
+}
+
+fn fetch_once_by(url: &str, rule: FetchRule) -> Result<Vec<u8>, k2_core::update_fallback::FetchFail> {
     use k2_core::update_fallback::{fallback_redirect_allowed, FetchFail};
-    let redirect = if fallback {
-        reqwest::redirect::Policy::custom(|attempt| {
+    let strict = |allowed: fn(&str) -> bool, why: &'static str| {
+        reqwest::redirect::Policy::custom(move |attempt| {
             if attempt.previous().len() >= 10 {
                 attempt.error("too many redirects")
-            } else if fallback_redirect_allowed(attempt.url().as_str()) {
+            } else if allowed(attempt.url().as_str()) {
                 attempt.follow()
             } else {
-                attempt.error("redirected off the release repo's GitHub downloads")
+                attempt.error(why)
             }
         })
-    } else {
+    };
+    let redirect = match rule {
+        FetchRule::Fallback => strict(fallback_redirect_allowed, "redirected off the release repo's GitHub downloads"),
+        FetchRule::Beta => strict(k2_core::update_channel::beta_redirect_allowed, "redirected off the beta feed's GitHub downloads"),
         // GitHub release assets 302 → a CDN host; follow redirects so the
         // .sig / binary URLs resolve to their final location.
-        reqwest::redirect::Policy::limited(10)
+        FetchRule::Primary => reqwest::redirect::Policy::limited(10),
     };
+    let https_only = rule != FetchRule::Primary;
     let client = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(300))
+        .https_only(https_only)
         .redirect(redirect)
         .build()
         .map_err(|e| FetchFail::Answered(format!("build http client: {e}")))?;
@@ -2204,6 +2253,11 @@ pub fn manifest_cached(max_age: Duration) -> Result<CachedManifest, String> {
     }
     let (bytes, source) = fetch_bytes_sourced(&url).map_err(|e| format!("fetch manifest: {e}"))?;
     let manifest = DaemonManifest::parse(&bytes)?;
+    if k2_core::update_channel::is_beta_feed_url(&url) {
+        // The beta feed is on GitHub, which holds K2's releases too.
+        k2_core::update_channel::check_beta_manifest_version(&manifest.version)
+            .map_err(|e| format!("invalid daemon-latest.json: {e}"))?;
+    }
     if source == k2_core::update_fallback::Source::GithubFallback {
         // GitHub holds K2's releases too: a manifest from there must name
         // a K5 version, whatever else it says.
@@ -2307,7 +2361,45 @@ pub fn latest_known_value() -> serde_json::Value {
         "installKind": crate::boot_status::install_kind(),
         "latestKnown": latest,
         "successor": crate::successor_routes::summary_json(),
+        "channel": update_channel().as_wire(),
     })
+}
+
+/// `GET /cli/daemon/update/channel` (Member) — "Get beta updates" as this
+/// daemon reads it: `{channel, beta, set, default, available}`. `beta` is
+/// what the updaters use; `set` whether a person chose (`betaUpdates` in
+/// the file), else `default` (on in an rc build); `available` false where
+/// the brand has no beta channel (then always stable). Changed with
+/// `POST /cli/settings/update {"betaUpdates": true|false}` (Owner or Admin).
+pub fn handle_channel() -> CliResponse {
+    CliResponse::ok_json(channel_value(k2_core::app_settings::load().beta_updates, current_version()).to_string())
+}
+
+fn channel_value(stored: Option<bool>, running: &str) -> serde_json::Value {
+    let channel = k2_core::update_channel::channel(stored, running);
+    serde_json::json!({
+        "channel": channel.as_wire(),
+        "beta": channel == k2_core::update_channel::Channel::Beta,
+        "set": stored.is_some(),
+        "default": k2_core::update_channel::default_for(running),
+        "available": k2_core::update_channel::AVAILABLE,
+    })
+}
+
+/// After a settings write that changed `betaUpdates` (or a reset): the
+/// other feed's `latestKnown` is forgotten, so "an update is ready" never
+/// names a version the new channel doesn't offer (the next check or the
+/// daily refresh reads the new feed). The manifest cache is keyed by its
+/// URL already.
+pub fn channel_changed() {
+    *manifest_cache().lock().unwrap_or_else(|p| p.into_inner()) = None;
+    *latest_known_mem().lock().unwrap_or_else(|p| p.into_inner()) = None;
+    let path = latest_known_path();
+    if let Err(e) = std::fs::remove_file(&path) {
+        if e.kind() != std::io::ErrorKind::NotFound {
+            k2_core::log_debug!("[daemon/update] latest-known: remove {}: {e}", path.display());
+        }
+    }
 }
 
 /// When the next background refresh is due, from the last `latestKnown`.
@@ -2319,6 +2411,22 @@ fn latest_known_wait(last: Option<&LatestKnown>, now: u64) -> Duration {
         }
         None => Duration::ZERO,
     }
+}
+
+/// Daemon boot: "Get beta updates" for a test release (an rc build writes
+/// `betaUpdates: true` once into a settings file that doesn't say, so its
+/// tester stays on test releases after the release reaches them; it never
+/// makes a file, so a new server's own first-file pass is untouched), then
+/// the `latestKnown` refresher ([`spawn_latest_known_refresher`]).
+pub fn boot() {
+    match k2_core::app_settings::apply_beta_updates_rc_default(current_version()) {
+        Ok(k2_core::app_settings::BetaUpdatesRcDefault::TurnedOn) => {
+            k2_core::log_debug!("[daemon/update] a test release: beta updates on (Settings → General → Advanced turns them off)")
+        }
+        Ok(_) => {}
+        Err(e) => k2_core::log_debug!("ERROR [daemon/update] beta updates default: {e}"),
+    }
+    spawn_latest_known_refresher();
 }
 
 /// Daemon boot: the background `latestKnown` refresher. A plain thread that

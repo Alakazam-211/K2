@@ -20,7 +20,7 @@ export const THREAD_DELIVERY_CSS = `
 @media (prefers-reduced-motion: reduce) { :is([data-thread-delivery], [data-thread-delivery-reason]) { animation: none; } }
 [data-thread-line-action] { color: inherit; }
 [data-thread-line-action]:hover:not(:disabled) { color: var(--zen-text); }
-[data-thread-line-action]:focus-visible { outline: 2px solid var(--zen-focus-ring, var(--zen-accent)); outline-offset: 2px; border-radius: 2px; }
+[data-thread-line-action]:focus-visible { outline: 2px solid var(--zen-focus-ring, var(--zen-accent)); outline-offset: 2px; }
 `
 
 /** "Not delivered" and "Not sent": the theme's warning colour for small

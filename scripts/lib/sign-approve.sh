@@ -63,6 +63,15 @@
 # /usr/bin/open or the real app.
 
 k2sa_log() { printf '[sign-approve] %s\n' "$*" >&2; }
+
+# k2sa_shown <version>: the version as every prompt says it. A release
+# candidate (x.y.z-rc.N, scripts/lib/rc-version.sh) says it is a test release.
+k2sa_shown() {
+    case "$1" in
+        *-rc.*) printf '%s (TEST RELEASE: release candidate, held)' "$1" ;;
+        *) printf '%s' "$1" ;;
+    esac
+}
 # A macOS notification for the person at the Mac; K2SA_NOTIFY=0 (tests) skips
 # it, and test mode (K2SIGN_TEST_ROOT) never posts one, even without it.
 k2sa_notify() {
@@ -328,12 +337,12 @@ k2sa_open_session() {
     local what
     if [ -n "$replace" ]; then
         if [ -n "$oldbase" ]; then
-            what="RE-approve K2 $version for new code ${base:0:7} (the earlier approval for ${oldbase:0:7} was never used)"
+            what="RE-approve K2 $(k2sa_shown "$version") for new code ${base:0:7} (the earlier approval for ${oldbase:0:7} was never used)"
         else
-            what="RE-approve K2 $version for new code ${base:0:7} (an earlier approval of $version was never used)"
+            what="RE-approve K2 $(k2sa_shown "$version") for new code ${base:0:7} (an earlier approval of $version was never used)"
         fi
     else
-        what="${reapprove:+RE-}approve K2 $version (base ${base:0:7})"
+        what="${reapprove:+RE-}approve K2 $(k2sa_shown "$version") (base ${base:0:7})"
     fi
     # With Authenticode on, the approval also covers Windows code signatures in
     # the publisher's name; without it the line is what it always was.
@@ -348,7 +357,7 @@ k2sa_open_session() {
     fi
     printf '\n\033[1;33m══ Approval needed on %s (Touch ID or your login password): %s, %s update files%s%s ══\033[0m\n' \
         "$(scutil --get LocalHostName 2>/dev/null || hostname -s)" "$what" "${#assets[@]}" "$([ "$windows" = 1 ] && echo ', INCLUDING the Windows setup (no independent check)')" "$ac_text" >&2
-    k2sa_notify "Touch ID or password: ${replace:+RE-}${reapprove:+RE-}approve K2 $version signing"
+    k2sa_notify "Touch ID or password: ${replace:+RE-}${reapprove:+RE-}approve K2 $(k2sa_shown "$version") signing"
 
     if ! k2sa_run_helper "$cf" "$of" "$version" "${replace:+replace-session}"; then
         rm -rf "$work"; return 1
@@ -400,15 +409,15 @@ print(d["nonce"]); print(d["approver"])' "$pf")" || { rm -rf "$work"; k2sa_fail 
     fi
 
     if [ -n "$replace" ]; then
-        what="RE-approve K2 $version for new code ${base:0:7}${oldbase:+ (the earlier approval for ${oldbase:0:7} was never used)}"
+        what="RE-approve K2 $(k2sa_shown "$version") for new code ${base:0:7}${oldbase:+ (the earlier approval for ${oldbase:0:7} was never used)}"
     else
-        what="${reapprove:+RE-}approve K2 $version (base ${base:0:7})"
+        what="${reapprove:+RE-}approve K2 $(k2sa_shown "$version") (base ${base:0:7})"
     fi
     where="on your phone (the K2 app, Face ID), as $person"
     [ -n "$lnonce" ] && where="$where, or on $(scutil --get LocalHostName 2>/dev/null || hostname -s) (Touch ID or your login password)"
     printf '\n\033[1;33m══ Approval needed %s: %s, %s update files%s ══\033[0m\n' \
         "$where" "$what" "${#assets[@]}" "$([ "$windows" = 1 ] && echo ', INCLUDING the Windows setup (no independent check)')" >&2
-    k2sa_notify "${replace:+RE-}${reapprove:+RE-}approve K2 $version signing: on your phone${lnonce:+ or with Touch ID here}"
+    k2sa_notify "${replace:+RE-}${reapprove:+RE-}approve K2 $(k2sa_shown "$version") signing: on your phone${lnonce:+ or with Touch ID here}"
 
     local ppid="" lpid="" pdone="" ldone="" why="" waited=0 pef="$work/phone.err"
     if ! k2sa_start_phone "$pf" "$rf" "$person" "$limit" "$pef"; then

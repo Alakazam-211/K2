@@ -104,7 +104,16 @@ EXIT_OK, EXIT_USAGE, EXIT_REFUSED, EXIT_INTERNAL = 0, 2, 3, 4
 SYS_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 OPENSSL = "/usr/bin/openssl"
 SELF_TEST_ASSET = "k2-preflight-self-test"
-VERSION_RE = re.compile(r"^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$")
+# A release is x.y.z or a release candidate x.y.z-rc.N (N from 1; 0.47.5): an
+# rc rehearses a full signed release before x.y.z is spent. Order is SemVer's
+# (vtuple): 0.47.4 < 0.47.5-rc.1 < 0.47.5-rc.2 < 0.47.5, so "strictly above the
+# last approved version" keeps its meaning: after 0.47.5-rc.1 the signer takes
+# rc.2 or 0.47.5, after 0.47.5 never a 0.47.5-rc.N. FINAL_VERSION_RE is x.y.z
+# alone: what a tag a line is opened from, or a successor note, must name.
+VERSION_RE = re.compile(r"^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})(?:-rc\.([1-9][0-9]{0,5}))?$")
+FINAL_VERSION_RE = re.compile(r"^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$")
+# What an approval says a release candidate is, on every screen that shows it.
+RC_LABEL = "test release (release candidate): held, never Latest, moves no update feed"
 ASSET_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 BASE_RE = re.compile(r"^[0-9a-f]{40}$")
 NONCE_RE = re.compile(r"^[0-9a-f]{32}$")
@@ -214,7 +223,7 @@ SUCCESSOR_SEMVER_RE = re.compile(
 MAC_APP_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$")
 BUNDLE_ID_RE = re.compile(r"^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$")
 K5_CLI_EXE = "k5-cli"
-MARKER_RE = re.compile(rb"K2_DAEMON_BUILD v=([0-9.]{1,32}) os=([a-z]{1,16}) arch=([a-z0-9_]{1,16});")
+MARKER_RE = re.compile(rb"K2_DAEMON_BUILD v=([0-9.]{1,32}(?:-rc\.[0-9]{1,6})?) os=([a-z]{1,16}) arch=([a-z0-9_]{1,16});")
 # No tool may hold the signer's one lock forever: every other signature, in a live
 # release, waits behind it.
 TOOL_TIMEOUT = 600
@@ -367,12 +376,29 @@ def sha256_file(path):
 
 
 def vtuple(v):
-    return tuple(int(x) for x in v.split("."))
+    """The SemVer order of x.y.z and x.y.z-rc.N (VERSION_RE): a release
+    candidate sorts below its release, rc.N by N. Anything else raises."""
+    m = VERSION_RE.match(v or "")
+    if not m:
+        raise Refused("not a version: %r" % v)
+    x, y, z, rc = m.groups()
+    return (int(x), int(y), int(z)) + ((0, int(rc)) if rc is not None else (1, 0))
+
+
+def is_rc(v):
+    """x.y.z-rc.N (a release candidate: a test release, always held)."""
+    m = VERSION_RE.match(v or "")
+    return bool(m) and m.group(4) is not None
+
+
+def version_label(v):
+    """The version as an approval shows it: an rc says it is a test release."""
+    return "%s (%s)" % (v, RC_LABEL) if is_rc(v) else v
 
 
 def check_version(v):
     if not VERSION_RE.match(v or ""):
-        raise Usage("bad version %r (x.y.z)" % v)
+        raise Usage("bad version %r (x.y.z, or a release candidate x.y.z-rc.N)" % v)
     return v
 
 
@@ -994,7 +1020,7 @@ def load_lines(ctx):
         if m is not None:
             if (not isinstance(m, dict) or m.get("state") not in ("open", "closed")
                     or not isinstance(m.get("from_tag"), str) or not re.match(r"^v[0-9.]+$", m["from_tag"])
-                    or not VERSION_RE.match(m["from_tag"][1:]) or version_line(m["from_tag"][1:]) != line
+                    or not FINAL_VERSION_RE.match(m["from_tag"][1:]) or version_line(m["from_tag"][1:]) != line
                     or not isinstance(m.get("from_commit"), str) or not BASE_RE.match(m["from_commit"])):
                 raise Refused("state/lines.json: line %s's maintenance record is malformed" % line)
     return j["lines"]
@@ -2249,7 +2275,7 @@ def successor_shape(slot, path):
     for k in ("name", "version", "bundleId", "whyUrl"):
         if not isinstance(b.get(k), str) or not b[k].strip():
             raise Refused("%s has no %s" % (SUCCESSOR_ASSET, k))
-    if not VERSION_RE.match(b["version"].strip()):
+    if not FINAL_VERSION_RE.match(b["version"].strip()):
         raise Refused("%s version %r is not x.y.z" % (SUCCESSOR_ASSET, b["version"]))
     r = b.get("minReceiver")
     if r is not None and (not isinstance(r, str) or not SUCCESSOR_SEMVER_RE.match(r)):
@@ -2692,7 +2718,7 @@ VERSION_BRAND_ASSETS = set(LINUX_BUILT) | set(MAC_DAEMONS)
 def version_brand(version):
     """The brand every daemon and k5-cli of <version> must carry, or None
     (before 0.47.0, or not a plain x.y.z)."""
-    m = re.match(r"^v?([0-9]+)\.([0-9]+)\.([0-9]+)$", str(version))
+    m = re.match(r"^v?([0-9]+)\.([0-9]+)\.([0-9]+)(?:-rc\.[1-9][0-9]*)?$", str(version))
     if not m:
         return None
     return BRAND_FROM_VERSION[1] if tuple(int(x) for x in m.groups()) >= BRAND_FROM_VERSION[0] else None
@@ -3471,6 +3497,8 @@ def check_new_session(ctx, pol, version, base, assets, windows, reapprove, repla
     if SUCCESSOR_ASSET in assets:
         if windows or reapprove or replace:
             raise Refused("a note approval takes no --windows, --reapprove or --replace: each note is its own approval")
+        if is_rc(version):
+            raise Refused("%s is a release candidate (a test release): it carries no successor note" % version)
         last = last_version(ctx)
         if last is None or vtuple(version) > vtuple(last):
             raise Refused("a note is approved for a released version (last_version %s, not %s)" % (last, version))
@@ -3543,6 +3571,13 @@ SA1_RELEASE_FIELDS = ("version", "base_commit", "assets", "slots", "windows", "r
 # publisher, how many programs, how often each, and which have no independent check.
 # A release without the ac slot is still v1, so a phone that reads only v1 approves it.
 SA1_RELEASE_AC_FIELDS = ("ac_subject", "ac_files", "ac_max_per_role", "ac_unchecked")
+# A release candidate (x.y.z-rc.N) is its own kind, never k2.release: k2.release's
+# version stays x.y.z, the shape every phone and daemon already checks, and a
+# reader with no wording for k2.release-rc shows every field (its rule for an
+# unknown kind), so the person reads the version and test_release before Face ID.
+# The body is k2.release's plus test_release, which must be RC_LABEL.
+SA1_RC_KIND = "k2.release-rc"
+SA1_RC_FIELDS = ("test_release",)
 SA1_RECORD_FIELDS = ("v", "payload_b64", "key_id", "alg", "sig_b64")
 SA1_KIND_RE = re.compile(r"^[a-z0-9]+(\.[a-z0-9-]+)+$")
 SA1_BODY_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
@@ -3777,7 +3812,7 @@ def sa1_parse_payload(b):
     p["body"] = out
     if p["answer_by_at"] <= p["issued_at"]:
         raise Sa1Refused("times", "answer_by must be after issued")
-    if p["kind"] == "k2.release":
+    if p["kind"] in ("k2.release", SA1_RC_KIND):
         sa1_check_release(p)
     if p["kind"] == "k2.agent.access":
         sa1_check_agent_access(p)
@@ -3824,11 +3859,13 @@ def sa1_check_agent_access(p):
 
 
 def sa1_check_release(p):
+    rc = p["kind"] == SA1_RC_KIND
     def shape(d):
-        raise Sa1Refused("shape", "k2.release: %s" % d)
+        raise Sa1Refused("shape", "%s: %s" % (p["kind"], d))
     if p["kind_v"] not in (1, 2):
         shape("version %d is not one this reader knows (1, 2)" % p["kind_v"])
-    fields = SA1_RELEASE_FIELDS + (SA1_RELEASE_AC_FIELDS if p["kind_v"] == 2 else ())
+    fields = (SA1_RELEASE_FIELDS + (SA1_RELEASE_AC_FIELDS if p["kind_v"] == 2 else ())
+              + (SA1_RC_FIELDS if rc else ()))
     b = dict(p["body"])
     for k, _ in p["body"]:
         if k not in fields:
@@ -3836,7 +3873,12 @@ def sa1_check_release(p):
     for f in fields:
         if f not in b:
             shape("body field %s is missing" % f)
-    if not isinstance(b["version"], str) or not VERSION_RE.match(b["version"]):
+    if rc:
+        if not isinstance(b["version"], str) or not is_rc(b["version"]):
+            shape("version must be a release candidate like 0.47.5-rc.1")
+        if b["test_release"] != RC_LABEL:
+            shape("test_release must say %r" % RC_LABEL)
+    elif not isinstance(b["version"], str) or not FINAL_VERSION_RE.match(b["version"]):
         shape("version must be like 0.46.13")
     if not isinstance(b["base_commit"], str) or not HEX40_RE.match(b["base_commit"]):
         shape("base_commit must be 40 lowercase hex")
@@ -4022,8 +4064,11 @@ def sa1_payload(ctx, pol, keys, version, base, assets, windows, reapprove, repla
     if "ac" in grant["slots"]:
         body.update({"ac_subject": grant["ac_subject"], "ac_files": grant["ac_files"],
                      "ac_max_per_role": grant["ac_max_per_role"], "ac_unchecked": grant["ac_unchecked"]})
+    if is_rc(version):
+        body["test_release"] = RC_LABEL
     obj = {
-        "kind": "k2.release", "kind_v": 2 if "ac" in grant["slots"] else 1, "rp": rp_name(), "approver": persons[0],
+        "kind": sa1_release_kind(version), "kind_v": 2 if "ac" in grant["slots"] else 1, "rp": rp_name(),
+        "approver": persons[0],
         "approver_keys": [a["key_id"] for a in keys], "nonce": nonce,
         "issued": iso(now), "answer_by": iso(now + int(pol["challenge_minutes"]) * 60),
         "body": body,
@@ -4079,11 +4124,17 @@ def sa1_check(ctx, approvers, r, stored, need, d):
     return p, k
 
 
-def sa1_verify(ctx, pol, r, stored, nonce, d):
-    """k2sign's own check: its keys, its name, k2.release, the policy's
-    require line, its clock, the challenge's nonce, the bytes it kept."""
+def sa1_release_kind(version):
+    """k2.release, or k2.release-rc for a release candidate (SA1_RC_KIND)."""
+    return SA1_RC_KIND if is_rc(version) else "k2.release"
+
+
+def sa1_verify(ctx, pol, r, stored, nonce, d, kind="k2.release"):
+    """k2sign's own check: its keys, its name, the release kind it issued
+    (sa1_release_kind), the policy's require line, its clock, the
+    challenge's nonce, the bytes it kept."""
     req = release_require(pol)
-    need = {"rp": rp_name(), "kind": "k2.release", "check": req[0], "view": req[1], "attest": pol["require_attest"],
+    need = {"rp": rp_name(), "kind": kind, "check": req[0], "view": req[1], "attest": pol["require_attest"],
             "now": ctx.now(), "nonce": nonce}
     return sa1_check(ctx, load_approvers(ctx), r, stored, need, d)
 
@@ -4435,6 +4486,9 @@ def verb_challenge(ctx, args):
             "expires": iso(now + int(pol["session_hours"]) * 3600),
             "nonce": nonce, "issued": iso(now),
         }
+        if is_rc(version):
+            # Signed with the rest: the Mac's sheet says it is a test release.
+            challenge["test_release"] = RC_LABEL
         if replace:
             # Signed with the rest: the sheet shows it, and approve checks the
             # session it replaces is still this one.
@@ -4593,7 +4647,7 @@ def approve_sa1(ctx, pol, rec, nonce, d):
         raise Refused("no approval record on stdin")
     try:
         r = sa1_parse_record(open(path, "rb").read())
-        p, k = sa1_verify(ctx, pol, r, stored, nonce, d)
+        p, k = sa1_verify(ctx, pol, r, stored, nonce, d, kind=sa1_release_kind(version))
     except Sa1Refused as e:
         audit(ctx, version, "REFUSED-APPROVAL", detail="%s; nonce %s" % (e, nonce))
         raise
@@ -4681,7 +4735,7 @@ def verb_status(ctx, args):
     # be above (the line's own last on a maintenance line; elsewhere
     # state/last_version, as before). global_last_version: state/last_version.
     m = st["maintenance"]
-    out = {"version": version, "approval": pol["approval"], "last_version": st["last"], "session": None,
+    out = {"version": version, "test_release": is_rc(version), "approval": pol["approval"], "last_version": st["last"], "session": None,
            "ac_enabled": ac_on(pol), "global_last_version": st["glast"],
            "line": {"line": st["line"], "kind": line_kind(st), "newest": st["newest"],
                     "last": line_last(ctx, st["line"], st["lines"], st["glast"]),
@@ -5251,7 +5305,7 @@ def ac_evidence(ctx, pol, role, name, version, path, machine, brand="k2"):
             raise Refused("%s is a %s PE, not x64" % (gui, machine))
         # The bytes after that key elsewhere in a real k2.exe aren't versions, so only
         # what reads as a version counts.
-        got = [v for v in product_version(path) if re.match(r"^[0-9]+(\.[0-9]+){1,3}$", v)]
+        got = [v for v in product_version(path) if re.match(r"^[0-9]+(\.[0-9]+){1,3}(-rc\.[1-9][0-9]*)?$", v)]
         if not got or any(v not in (version, version + ".0") for v in got):
             raise Refused("%s's ProductVersion is %s, the session is %s" % (gui, ", ".join(got) or "missing", version))
     elif role in ("uninstaller", "installer"):
@@ -6745,7 +6799,7 @@ def admin_open_line(ctx, args):
     if len(rest) != 1 or tag is None:
         raise Usage(usage)
     line = check_line(rest[0])
-    if not tag.startswith("v") or not VERSION_RE.match(tag[1:]):
+    if not tag.startswith("v") or not FINAL_VERSION_RE.match(tag[1:]):
         raise Usage("open-line: --from-tag must name a release tag v<x.y.z>, not %r" % tag)
     tv = tag[1:]
     if version_line(tv) != line:

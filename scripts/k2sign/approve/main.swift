@@ -182,7 +182,16 @@ func challengeReason(_ data: Data) -> String? {
     // The whole base commit and every file name (security review M2): a
     // 7-character prefix and a count are too little to check against.
     let names = assets.map { a in a.filter { $0.isASCII && !$0.isNewline && $0 != "\u{1b}" } }.joined(separator: ", ")
-    var reason = "\(lead)approve \(what) \(version) at base commit \(base): sign \(names) until \(until)"
+    // A release candidate (x.y.z-rc.N): the signer's challenge carries
+    // test_release, signed with the rest, and the sheet says so first.
+    var shownVersion = version
+    if let test = obj["test_release"] {
+        guard let t = test as? String, !t.isEmpty, version.contains("-rc.") else { return nil }
+        shownVersion = "\(version) (TEST RELEASE: \(printable(t)))"
+    } else if version.contains("-rc.") {
+        return nil
+    }
+    var reason = "\(lead)approve \(what) \(shownVersion) at base commit \(base): sign \(names) until \(until)"
     if windows { reason += ", including the Windows setup (no independent check)" }
     // With Authenticode on, this approval also lets K2 sign Windows programs in the
     // publisher's name, so the sheet says so and names it.

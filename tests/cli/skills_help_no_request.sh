@@ -125,7 +125,8 @@ check() {
 
 echo "== k2 skills =="
 ref skills --help
-case "$REF" in "Usage: k2 skills <list|create|profile|remove|regenerate> [options]"*) ok "the skills usage" ;; *) bad "not the skills usage: $REF" ;; esac
+# write-opt-in joined the verbs in 2d40eacab0 (0.47.0).
+case "$REF" in "Usage: k2 skills <list|create|profile|remove|write-opt-in|regenerate> [options]"*) ok "the skills usage" ;; *) bad "not the skills usage: $REF" ;; esac
 check skills -h
 check skills list -h
 check skills create s1 -h
@@ -135,9 +136,11 @@ check skills profile s1 -h
 check skills remove s1 --help
 check skills delete s1 -h
 check skills regenerate -h
+check skills write-opt-in -h
 echo "== the stub sees the plain forms' requests =="
 : >"$REQ_LOG"; run skills create s1
-grep -q '^POST /cli/agents/create ' "$REQ_LOG" && ok "k2 skills create s1 still sends its request" || { bad "create sent no request"; sed 's/^/      | /' "$REQ_LOG" >&2; }
+# 2d40eacab0: create posts to /cli/skills/create (the field the daemon reads).
+grep -q '^POST /cli/skills/create ' "$REQ_LOG" && ok "k2 skills create s1 still sends its request" || { bad "create sent no request"; sed 's/^/      | /' "$REQ_LOG" >&2; }
 : >"$REQ_LOG"; run skills list
 grep -q '^GET /cli/agents/list ' "$REQ_LOG" && ok "k2 skills list still sends its request" || { bad "list sent no request"; sed 's/^/      | /' "$REQ_LOG" >&2; }
 

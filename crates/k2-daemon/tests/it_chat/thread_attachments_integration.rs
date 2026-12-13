@@ -363,10 +363,16 @@ async fn thread_attachments_send_view_open_and_scope() {
     // no files:read nothing (the coded missing-cap 403). The allowed case
     // is in thread_parity_integration.rs (a guest post wakes the pinned
     // Chat, which in this harness moves the conversation the WS below uses).
+    // A refused post also carries its reason key (thread-reasons-v1, 0.47.5).
+    let post_cap_body = {
+        let mut b = cap_body.clone();
+        b["error"]["reason"] = json!("not_allowed");
+        b
+    };
     let r = thread_post(port, &scoped, &addr, "here", json!([{ "path": "private/notes.txt" }])).await;
-    assert_eq!((r.status, r.json()), (403, cap_body.clone()), "{}", r.body);
+    assert_eq!((r.status, r.json()), (403, post_cap_body.clone()), "{}", r.body);
     let r = thread_post(port, &no_files, &addr, "here", json!([{ "path": "docs/plan.md" }])).await;
-    assert_eq!((r.status, r.json()), (403, cap_body.clone()), "{}", r.body);
+    assert_eq!((r.status, r.json()), (403, post_cap_body.clone()), "{}", r.body);
     // A guest's thread rights stop at its rooms.
     let r = att_get(port, &scoped, &other.handle, &id, 0, "mode=meta").await;
     assert_eq!((r.status, code_of(&r).as_str()), (403, "skin_room"), "{}", r.body);

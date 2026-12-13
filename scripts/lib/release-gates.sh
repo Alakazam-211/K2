@@ -87,6 +87,9 @@
 # Sent in this order: vitest first, so on a one-slot Mac node it queues
 # ahead of the macOS check when --gates-only sends both there.
 K2RG_GATES_ALL="vitest cargo-linux cargo-macos typecheck-web vite-build-web ratchet"
+# This library's own folder (scripts/lib), for the scripts beside it: a gate
+# run here finds them from where it is, not from the git root of the caller.
+K2RG_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Where K2_RELEASE_MAC_CHECK=compute (and --gates-only) sends the macOS check.
 K2RG_MAC_CHECK_NODE_DEFAULT="k2n1-m4"
 # The ratchet gate's commands, the same on compute and here. The ratchet is
@@ -488,7 +491,7 @@ k2rg_local() {
             RUSTFLAGS="-D warnings" cargo check --workspace --all-targets
             ;;
         typecheck-web) bun run typecheck:web ;;
-        vitest) bash "$(git rev-parse --show-toplevel)/scripts/ci/vitest.sh" ;;
+        vitest) bash "$K2RG_LIB_DIR/../ci/vitest.sh" ;;
         vite-build-web) bun run vite:build:web ;;
         cargo-linux) "$(git rev-parse --show-toplevel)/scripts/linux-build-gate.sh" ;;
         ratchet) eval "$K2RG_NO_BUILD_CHECKS" ;;

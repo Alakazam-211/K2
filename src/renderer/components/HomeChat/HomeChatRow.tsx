@@ -30,7 +30,7 @@ import {
   useHomeChatHost,
   useHomeChatStore,
 } from '@/stores/home-chat'
-import { MAX_PINS, isPinned, pinnedRows } from '@/lib/home-row-order'
+import { MAX_PINS, NO_SHORTCUT_INDEX, isPinned, pinnedRows } from '@/lib/home-row-order'
 import { AgentRowButton } from '@/components/Sidebar/Sidebar'
 import { NumberColumn } from '@/components/AgentStatus/AgentStatusCluster'
 import { UnreadBadge } from '@/components/common/UnreadBadge'
@@ -114,7 +114,9 @@ async function homeChatRowMenu(
 
 /** `index` is the row's ⌘ number slot (`shortcutIndexFor`, the same order
  *  ⌘N opens through the Home shortcuts): drawn in the agent rows' number
- *  column, so people and channels carry their number like agents. */
+ *  column, so people and channels carry their number like agents, and "-"
+ *  like them when there is no slot (past ten, unpinned in a pinned group,
+ *  or no index given). */
 export function HomeChatHomeRow({ home, row, index }: { home: Home; row: HomeRow; index?: number }): JSX.Element | null {
   const target = homeChatTarget(row)
   const hostKey = target?.hostKey ?? null
@@ -203,11 +205,10 @@ export function HomeChatHomeRow({ home, row, index }: { home: Home; row: HomeRow
               {showChip && <MachineChip place={place} reach={unreachable ? 'off' : undefined} />}
               {noChat && <span className="text-[10px] text-[var(--color-text-muted)]">No chat on this server</span>}
             </div>
-            {typeof index === 'number' && (
-              <span className="inline-flex flex-none items-center" style={{ gap: 'var(--clu-gap)' }} data-home-chat-number="">
-                <NumberColumn index={index} />
-              </span>
-            )}
+            {/* Always drawn, as on agent rows: "-" when the row has no ⌘ slot. */}
+            <span className="inline-flex flex-none items-center" style={{ gap: 'var(--clu-gap)' }} data-home-chat-number="">
+              <NumberColumn index={index ?? NO_SHORTCUT_INDEX} />
+            </span>
           </>
         }
       />

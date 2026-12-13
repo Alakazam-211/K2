@@ -132,4 +132,22 @@ describe('a person in the first ten rows', () => {
     chord(2)
     expect(useHomeChatStore.getState().open?.address).toBe(PERSON.address)
   })
+
+  it('past the tenth row it shows "-" like an agent row, and no key reaches it', async () => {
+    useHomesStore.getState().removeRow(id, PERSON.address)
+    for (const a of ['a7::local', 'a8::local', 'a9::local', 'a10::local', 'a11::local']) {
+      if (!useHomesStore.getState().addRow(id, { address: a, workspaceId: null, label: a })) throw new Error(`addRow ${a}`)
+    }
+    if (!useHomesStore.getState().addRow(id, PERSON)) throw new Error('addRow person')
+    renderPersonRow()
+    expect(badge()).toBe('-')
+    chord(0)
+    expect(useHomeChatStore.getState().open).toBeNull()
+  })
+
+  it('with no index given it still draws the number column, as "-"', () => {
+    const home = selectedHome(useHomesStore.getState())
+    render(<HomeChatHomeRow home={home} row={PERSON} />)
+    expect(badge()).toBe('-')
+  })
 })

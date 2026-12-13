@@ -178,7 +178,14 @@ expect_has "set-can-clone off (owner)" "$(ka users set-can-clone mem off)" "Can 
 for door in preview bundle pack unpack pack-cleanup; do
     st="$(post_status "$PA" "/cli/clone/$door?token=$MEM" "{\"project_path\":\"$WS\",\"job_id\":\"x\",\"bundle_path\":\"/x\",\"dest_parent\":\"/x\"}")"
     expect_eq "Can clone off: $door refused" "$st" "403"
-    expect_has "Can clone off: $door says clone_not_allowed" "$(cat "$SANDBOX/body")" "clone_not_allowed"
+    if [ "$door" = unpack ]; then
+        # Since ed05bb9776 (0.46.20) the Members' files gate (fs_scope)
+        # refuses unpack for any Member before the clone gate: it needs an
+        # Admin, whatever Can clone says.
+        expect_has "Can clone off: unpack needs an Admin (fs_needs_admin)" "$(cat "$SANDBOX/body")" "fs_needs_admin"
+    else
+        expect_has "Can clone off: $door says clone_not_allowed" "$(cat "$SANDBOX/body")" "clone_not_allowed"
+    fi
 done
 st="$(curl -s -o "$SANDBOX/body" -w '%{http_code}' "http://127.0.0.1:$PA/cli/clone/pack-status?token=$MEM&job_id=x")"
 expect_eq "Can clone off: pack-status refused" "$st" "403"

@@ -254,24 +254,36 @@ def copies(cli):
     return tuple(forms)
 
 
+def plain_marks(form):
+    """A copy's plain markers: its first two lines, its version line and
+    its update-key line, each that it has."""
+    lines = form.split(b"\n")
+    out = [("first two lines", b"\n".join(lines[:2]) + b"\n")]
+    version = next((l for l in lines[:HEAD_LINES] if VERSION_LINE.match(l)), None)
+    if version is not None:
+        out.append(("version line", version + b"\n"))
+    keys = next((l for l in lines if l.startswith(b'_DAEMON_UPDATE_PUBKEYS="')), None)
+    if keys is not None:
+        out.append(("update-key line", keys + b"\n"))
+    return out
+
+
 def markers(cli):
-    """The plain markers of the shell CLI, from <cli/k2>'s own bytes, and
-    the hashes in hex of each form a build can carry (copies())."""
+    """The plain markers of every form of the shell CLI a build can carry
+    (copies(): <cli/k2> itself, and each other brand's worded copy, whose
+    title line is the brand's own), and the hashes in hex of each form."""
     lines = cli.split(b"\n")
     if len(lines) < 2 or lines[0] != b"#!/bin/bash":
         raise ValueError("does not start with #!/bin/bash")
-    head = b"\n".join(lines[:2]) + b"\n"
-    version = next((l for l in lines[:HEAD_LINES] if VERSION_LINE.match(l)), None)
-    if version is None:
+    if not any(VERSION_LINE.match(l) for l in lines[:HEAD_LINES]):
         raise ValueError(f"has no K2_CLI_VERSION=\"x.y.z\" line in its first {HEAD_LINES} lines")
-    keys = next((l for l in lines if l.startswith(b'_DAEMON_UPDATE_PUBKEYS="')), None)
-    if keys is None:
+    if not any(l.startswith(b'_DAEMON_UPDATE_PUBKEYS="') for l in lines):
         raise ValueError('has no _DAEMON_UPDATE_PUBKEYS="..." line')
-    out = [
-        ("first two lines", head),
-        ("version line", version + b"\n"),
-        ("update-key line", keys + b"\n"),
-    ]
+    out = []
+    for form in copies(cli):
+        for mark in plain_marks(form):
+            if mark not in out:
+                out.append(mark)
     for form in copies(cli):
         sha = hashlib.sha256(form).hexdigest().encode()
         blake = blake3_hex(form).encode()

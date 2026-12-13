@@ -203,6 +203,27 @@ check --cli "$REAL" "$T/real"
     && [[ "$out" == *"real/k2-root-helper: at byte $PADLEN: a raw deflate stream that inflates to the shell CLI, byte for byte"* ]] \
     || die "the real CLI, as text and raw-deflated: $out"; ok
 
+# Another brand's daemon carries its worded copy (the stand-in, then the
+# brand's words: its title line is its own, 12-05). A file holding only
+# that copy's first two lines, brand xy's, is refused by them.
+mkdir -p "$T/worded"
+python3 - "$C" "$REAL" "$T/worded/k2-daemon" <<'PY'
+import importlib.util, os, sys
+spec = importlib.util.spec_from_file_location("check_no_bash", sys.argv[1])
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+cli = open(sys.argv[2], "rb").read()
+forms = [f for f in m.copies(cli) if b"Globex Desk CLI" in f.split(b"\n")[1]]
+assert len(forms) == 1, "brand xy's worded copy"
+head = b"\n".join(forms[0].split(b"\n")[:2]) + b"\n"
+assert head not in cli, "the worded title is not brand k2's"
+junk = os.urandom(4096).replace(b"#!/bin/bash", b"#!/bin/zsh!")
+open(sys.argv[3], "wb").write(junk + head + junk)
+PY
+check --cli "$REAL" "$T/worded/k2-daemon"
+[ "$rc" = 1 ] && [[ "$out" == *"worded/k2-daemon: at byte 4096: the shell CLI's first two lines, as text"* ]] \
+    || die "another brand's worded copy, as text: $rc $out"; ok
+
 check --cli "$CLI" "$T/nowhere"
 [ "$rc" = 1 ] && [[ "$out" == *"nowhere: can't read it"* ]] \
     && [[ "$out" == *"REFUSED: a file could not be read, so the build was not checked"* ]] || die "a missing file: $out"; ok

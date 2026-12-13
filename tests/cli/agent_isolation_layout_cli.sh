@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Agent Isolation M2 B4: `k2 agent isolation layout on|off|status`. Help and
-# usage errors send nothing (exit 0 / 2); status prints the report; `on`
-# answered vault_presence_required asks this computer's owner check over the
-# vault socket and sends `on` again with its token; a refusal exits 3. A
-# local stand-in daemon (TCP) and vault socket log each request. No real
-# daemon, no ~/.k2.
+# usage errors send nothing (exit 0 / 2); status prints the report. Since
+# 0.47.0 (a075864855, 0ec6b2f6ce) `on` takes no owner check, the role
+# decides: the CLI asks nothing on the vault socket. An older server that
+# still answers vault_presence_required gets `on` again with no token, from
+# a terminal outside K2 only; a refusal exits 3. A local stand-in daemon
+# (TCP) and vault socket log each request. No real daemon, no ~/.k2.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -26,6 +27,9 @@ trap cleanup EXIT
 cat >"$STAND_DIR/daemon.py" <<'PY'
 import http.server, json, os, socketserver, sys, threading
 log_path, port_path, sock_path = sys.argv[1], sys.argv[2], sys.argv[3]
+# server_kind: "new" (0.47.0+: on is applied, the role decides) or "old"
+# (asks vault_presence_required on the first `on`, applies the next one).
+kind_path = os.path.join(os.path.dirname(log_path), "server_kind")
 
 def log(line):
     with open(log_path, "a") as f:
@@ -49,13 +53,17 @@ class H(http.server.BaseHTTPRequestHandler):
                                     "nft": {"state": "stale", "mode": "log", "why": ["k2agents.slice/k2agents-open.slice was re-made since the table loaded (inode 7 then, 9 now)"]},
                                     "layout": {"ready": True, "p1": "refused", "pidMax": 4194304,
                                                "scopes": [{"kind": "fenced"}, {"kind": "open"}], "survivors": []}}
-            elif mode == "on" and b.get("confirmToken") == "tok-1":
-                status, out = 200, {"ok": True, "changed": True, "placing": True,
-                                    "appliesTo": "new sessions get a scope at their next start",
-                                    "nft": {"state": "logging", "mode": "log", "why": []}}
             elif mode == "on":
-                status, out = 403, {"error": {"code": "vault_presence_required", "hint": "run k2 agent isolation layout on yourself"},
-                                    "confirm": {"action": "isolation-layout", "secretId": "layout:on"}}
+                kind = open(kind_path).read().strip()
+                asked = os.path.exists(kind_path + ".asked")
+                if kind == "old" and not asked:
+                    open(kind_path + ".asked", "w").close()
+                    status, out = 403, {"error": {"code": "vault_presence_required", "hint": "run k2 agent isolation layout on yourself"},
+                                        "confirm": {"action": "isolation-layout", "secretId": "layout:on"}}
+                else:
+                    status, out = 200, {"ok": True, "changed": True, "placing": True,
+                                        "appliesTo": "new sessions get a scope at their next start",
+                                        "nft": {"state": "logging", "mode": "log", "why": []}}
             elif mode == "off":
                 status, out = 409, {"error": {"code": "fenced_scopes_live", "hint": "1 fenced agent session(s) run in a scope"}}
         elif path == "/cli/vault/confirm/start":
@@ -133,29 +141,45 @@ grep -q '^POST /cli/agent-isolation/layout {"mode": "status"}$' "$STAND_DIR/requ
 run agent isolation layout status --json
 [ "$RC" -eq 0 ] && python3 -c 'import json,sys; v=json.loads(sys.argv[1]); assert v["placing"] is True, v' "$OUT" || fail "--json: $OUT"
 
-# ── on: the owner check over the vault socket, then on again ────────
-: >"$STAND_DIR/requests.log"
+# ── on: the role decides, no owner check (0.47.0) ───────────────────
+on_server() { printf '%s' "$1" >"$STAND_DIR/server_kind"; rm -f "$STAND_DIR/server_kind.asked"; : >"$STAND_DIR/requests.log"; }
+on_server new
 run agent isolation layout on
-[ "$RC" -eq 0 ] || fail "on exits 0 after the owner check, got $RC: $OUT $ERR"
+[ "$RC" -eq 0 ] || fail "on exits 0 with no owner check, got $RC: $OUT $ERR"
 grep -q "^Agent scopes are on: new sessions get a scope" <<<"$OUT" || fail "on's line: $OUT"
 grep -q "^  agents table (log-only, drops nothing): logging$" <<<"$OUT" || fail "on says the agents table's state: $OUT"
-want='POST /cli/agent-isolation/layout {"mode": "on"}
-POST /cli/vault/confirm/start {"action": "isolation-layout", "secretId": "layout:on"}
-POST /cli/vault/confirm/finish {"action": "isolation-layout", "method": "terminal", "secretId": "layout:on"}
-POST /cli/agent-isolation/layout {"confirmToken": "tok-1", "mode": "on"}'
-[ "$(cat "$STAND_DIR/requests.log")" = "$want" ] || fail "on's requests:
+[ "$(cat "$STAND_DIR/requests.log")" = 'POST /cli/agent-isolation/layout {"mode": "on"}' ] || fail "on sends one request:
 $(cat "$STAND_DIR/requests.log")"
-grep -q "You are approving: turn on a root-owned scope" <<<"$ERR" || fail "says what is approved: $ERR"
-grep -q "tok-1" <<<"$OUT$ERR" && fail "the token is never printed: $OUT $ERR"
+grep -q "You are approving" <<<"$ERR" && fail "on asks nothing: $ERR"
+
+# ── an older server asks the check: on again with no token, nothing asked ─
+on_server old
+run agent isolation layout on
+[ "$RC" -eq 0 ] || fail "on exits 0 against an older server, got $RC: $OUT $ERR"
+grep -q "^Agent scopes are on: new sessions get a scope" <<<"$OUT" || fail "on's line (older server): $OUT"
+grep -q "confirm/" "$STAND_DIR/requests.log" && fail "on asks no check on the vault socket: $(cat "$STAND_DIR/requests.log")"
+python3 - "$STAND_DIR/requests.log" <<'PY' || fail "on's requests (older server): $(cat "$STAND_DIR/requests.log")"
+import json, sys
+lines = open(sys.argv[1]).read().splitlines()
+assert len(lines) == 2, lines
+for l in lines:
+    assert l.startswith("POST /cli/agent-isolation/layout "), l
+bodies = [json.loads(l.split(" ", 2)[2]) for l in lines]
+assert bodies[0] == {"mode": "on"}, bodies[0]
+assert bodies[1].get("mode") == "on" and not bodies[1].get("confirmToken"), bodies[1]
+assert set(bodies[1]) <= {"mode", "confirmToken"}, bodies[1]
+PY
+grep -q "You are approving" <<<"$ERR" && fail "on asks nothing (older server): $ERR"
 
 # ── a refusal exits 3 with its code ─────────────────────────────────
 run agent isolation layout off
 [ "$RC" -eq 3 ] && grep -q "fenced_scopes_live" <<<"$ERR" || fail "off refused: exit 3, got $RC: $ERR"
 
-# ── in a K2 session (a passport): no owner check is asked ───────────
-: >"$STAND_DIR/requests.log"
+# ── in a K2 session (a passport), an older server's refusal stands ──
+on_server old
 K2_HOOK_TOKEN=passport run agent isolation layout on
 [ "$RC" -eq 3 ] && grep -q "vault_presence_required" <<<"$ERR" || fail "a passport's on is refused, exit 3: $RC $ERR"
 grep -q "confirm/" "$STAND_DIR/requests.log" && fail "a session never asks the owner check: $(cat "$STAND_DIR/requests.log")"
+[ "$(grep -c . "$STAND_DIR/requests.log")" = 1 ] || fail "a session's on is not sent again: $(cat "$STAND_DIR/requests.log")"
 
 echo "PASS: agent_isolation_layout_cli"

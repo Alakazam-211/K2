@@ -6,9 +6,10 @@
 //! without a database. Every writer (vendor checks, Claude's statusLine,
 //! Codex's session log) comes through here.
 //!
-//! All of this sits behind the `usageSingleRecord` setting. [`single_record_on`]
-//! is the one gate; off = today's behaviour (the shared file plus the
-//! per-token row). S7 retires the old path once approved.
+//! All of this sits behind the `usageSingleRecord` setting, on by default
+//! from 0.47.5. [`single_record_on`] is the one gate; off = the old path
+//! (the shared file plus the per-token row). S7 retires the old path one
+//! release after the default ships.
 //!
 //! **Lock rule (0.46.10 freeze):** [`accept`] holds the database for one
 //! read-merge-write and nothing else. No tool lock, no vendor call, and the
@@ -36,7 +37,11 @@ pub const EVENT_EVERY_SECS: u64 = 60;
 
 // ── The switch (U3, U18) ────────────────────────────────────────────
 
-static SETTING: AtomicBool = AtomicBool::new(false);
+/// The daemon syncs this from the settings at boot, before any route is
+/// served. It starts at the default (on) so nothing reads the old path by
+/// accident before then. Tests read off unless they pin (`pin`): the
+/// old-path tests were written without one.
+static SETTING: AtomicBool = AtomicBool::new(!cfg!(test));
 
 #[cfg(test)]
 thread_local! {

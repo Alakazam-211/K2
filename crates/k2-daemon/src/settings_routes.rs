@@ -200,7 +200,8 @@ const OWNER_ONLY_KEYS: &[&str] = &[
     // K2 compute nodes preview (CN30): lets agents run programs on paired
     // machines once grants exist, so only the Owner turns it on.
     "computePreview",
-    // One usage record per token (prd-usage-single-source-v1): off = today.
+    // One usage record per token (prd-usage-single-source-v1): on by
+    // default from 0.47.5; off = the old path.
     "usageSingleRecord",
     // Antigravity usage (research-antigravity-usage-v1): whether this
     // server runs the person's `agy usage` for limits (on by default) and

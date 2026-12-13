@@ -133,7 +133,9 @@ fn duplicates_collapse_once_with_a_backup_and_the_persons_keys_kept() {
     assert_eq!(c.duplicates_removed, (COPIES - 1) * CLAUDE_FULL_SET.len());
     let b = backups(h);
     assert_eq!(b.len(), 1, "one backup: {b:?}");
-    assert_eq!(c.backup.as_deref(), Some(b[0].to_string_lossy().as_ref()));
+    // The same file, however it's spelled (a Mac's temp home is under /var, a link to /private/var).
+    let real = |p: &std::path::Path| std::fs::canonicalize(p).expect("the backup resolves");
+    assert_eq!(c.backup.as_deref().map(|p| real(std::path::Path::new(p))), Some(real(&b[0])));
     assert_eq!(std::fs::read_to_string(&b[0]).expect("backup"), original, "the backup is the file before");
 
     let v = read(h);

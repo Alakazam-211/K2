@@ -13,15 +13,23 @@ use std::path::Path;
 /// paths), each path under `root` spelled `<ROOT>`, sorted. The fence
 /// resolves every rule that exists (on macOS a temp home under /var comes
 /// back as /private/var), so `root` is spelled `<ROOT>` both resolved and
-/// as given, the resolved form first since it holds the other.
+/// as given, the resolved form first since it holds the other. Entries
+/// beside the temp home in its parent folder (other tests' temp homes,
+/// made and removed while this one runs) are left out of both readings.
 fn fence_rebased(home: &Path, k2: &Path, tmp: &Path, ws: &Path, root: &Path) -> [Vec<String>; 3] {
     let env = BTreeMap::new();
     let inputs = crate::agent_fence::ViewInputs { home, k2_home: k2, workspace: ws, tmp_dir: tmp, env: &env, own_secrets: None, launchers: &[], workspaces: None };
     let v = crate::agent_fence::default_view_in(&inputs, &[]).expect("the fence of an agent under the hire root");
     let real = std::fs::canonicalize(root).expect("the hire root resolves").to_string_lossy().into_owned();
     let given = root.to_string_lossy().into_owned();
+    let home_real = std::fs::canonicalize(home).expect("the home resolves");
+    let beside = |x: &str| {
+        let p = Path::new(x);
+        [home, home_real.as_path()].iter().any(|h| h.parent().is_some_and(|up| p.starts_with(up)) && !p.starts_with(h))
+    };
     let rebase = |xs: Vec<String>| {
-        let mut out: Vec<String> = xs.into_iter().map(|x| x.replace(&real, "<ROOT>").replace(&given, "<ROOT>")).collect();
+        let mut out: Vec<String> =
+            xs.into_iter().filter(|x| !beside(x)).map(|x| x.replace(&real, "<ROOT>").replace(&given, "<ROOT>")).collect();
         out.sort();
         out
     };

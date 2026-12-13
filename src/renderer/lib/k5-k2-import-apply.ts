@@ -138,8 +138,12 @@ export function homeWaiting(): Promise<boolean> {
  *  The first screen shows it as a title, its line and Restart. True
  *  because the launch's recovery (finish, or undo) runs at every launch
  *  and the hold is this process's only (switch_0475_tests); nothing is
- *  deleted before a switch has finished (k5-first/words.ts, unfinishedSafe). */
-export const SWITCH_UNFINISHED_TEXT = `The switch from K2 isn’t finished. Each time ${PRODUCT_NAME} opens, it tries again to finish it or put K2 back. Nothing of yours was deleted. If it stops here again, tell us what happened: write to ${SUPPORT_EMAIL}.`
+ *  deleted before a switch has finished (k5-first/words.ts, unfinishedSafe).
+ *  Only the brand that takes over builds it (as k5-first/entry.ts does its
+ *  screen): a partner build has no switch, and its bundle never names K2. */
+export const SWITCH_UNFINISHED_TEXT: string = TAKES_OVER
+  ? `The switch from K2 isn’t finished. Each time ${PRODUCT_NAME} opens, it tries again to finish it or put K2 back. Nothing of yours was deleted. If it stops here again, tell us what happened: write to ${SUPPORT_EMAIL}.`
+  : ''
 
 /**
  * The switch to K5 didn't finish at this launch (its recovery was refused

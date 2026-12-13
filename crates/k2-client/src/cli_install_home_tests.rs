@@ -5,6 +5,7 @@
 //! nothing chosen it writes nothing at all; brand k2 is as it was. Every
 //! test runs in a temp home of its own and passes it in.
 
+#[cfg(k2_bridge_receive)]
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -45,6 +46,7 @@ impl Rig {
     }
 
     /// Every path under the home with what it is and holds.
+    #[cfg(k2_bridge_receive)]
     fn tree(&self) -> BTreeMap<PathBuf, String> {
         fn walk(dir: &Path, out: &mut BTreeMap<PathBuf, String>) {
             for e in fs::read_dir(dir).unwrap().flatten() {
@@ -65,6 +67,7 @@ impl Rig {
     }
 
     /// K2's home as a person has it.
+    #[cfg(k2_bridge_receive)]
     fn k2s_home(&self) {
         let k2 = crate::paths::k2_home_in(&self.home);
         fs::create_dir_all(k2.join("hooks")).unwrap();

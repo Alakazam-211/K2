@@ -484,4 +484,8 @@ html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-no
    piece's own corner. The script that draws the glass reads the joining end's
    radius here (SessionView/floatMerge.ts). */
 @property --k2-join-radius { syntax: "<length>"; inherits: false; initial-value: 0px; }
-html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is([data-top-bar-cluster], button[data-nav-picker], [data-nav-group], [data-nav-people], [data-k2-float])[data-frost-shape]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-join-radius: 999px; }
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-top-bar-cluster][data-frost-shape]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *),
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] button[data-nav-picker][data-frost-shape]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *),
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-nav-group][data-frost-shape]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *),
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-nav-people][data-frost-shape]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *),
+html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] [data-k2-float][data-frost-shape]:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *) { --k2-join-radius: 999px; }

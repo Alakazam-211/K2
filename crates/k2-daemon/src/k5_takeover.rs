@@ -554,7 +554,7 @@ mod tests {
     #[test]
     fn a_leftover_k2_folder_is_never_moved() {
         let h = home();
-        std::fs::remove_file(h.join(".k2/k2.db")).unwrap();
+        std::fs::remove_file(h.join(".k2/k2-was-here.txt")).unwrap();
         std::fs::write(h.join(".k2/.cli-install.lock"), b"").unwrap();
         let ask = |_: &Path| -> Result<(), String> { panic!("nothing to ask") };
         assert!(matches!(decide(Some(&h), "dev.k5.app", &ask), Gate::Hold(w) if w.contains("an earlier K5 left")), "held");

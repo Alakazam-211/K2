@@ -177,6 +177,52 @@ describe('dragging a group in the Groups dialog', () => {
     expect(line()).toBeNull()
   })
 
+  it('passing rows while dragging lights none of them, and after the drop only the selected group looks selected', () => {
+    const p = props()
+    render(<GroupEditModal {...p} />)
+    const ids = ['g1', 'g2', 'g3']
+    const hoverLook = (id: string): boolean => row(id).className.includes('hover:bg-[var(--color-row-hover)]')
+    const selectedLook = (id: string): boolean => row(id).className.includes('bg-[var(--color-wash-2)]')
+    // Before: every row has its hover look; the names can't be selected.
+    for (const id of ids) {
+      expect(hoverLook(id)).toBe(true)
+      expect(row(id).className).toContain('select-none')
+    }
+    expect(ids.filter(selectedLook)).toEqual(['g2'])
+
+    // The press starts a text selection, as a browser does on a press.
+    const name = row('g1').querySelector('[data-group-list-name]') as HTMLElement
+    fireEvent.mouseDown(name, { button: 0, clientX: 40, clientY: ROW_H / 2 })
+    const range = document.createRange()
+    range.selectNodeContents(document.querySelector('[data-group-list-rows]') as HTMLElement)
+    window.getSelection()?.removeAllRanges()
+    window.getSelection()?.addRange(range)
+    const selecting = (): boolean => {
+      const sel = window.getSelection()
+      return !!sel && sel.rangeCount > 0 && !sel.getRangeAt(0).collapsed
+    }
+    expect(selecting()).toBe(true)
+
+    // Down over Play and Later, and past the end.
+    for (const y of [ROW_H / 2 + 8, ROW_H * 1.5, ROW_H * 2.5, ROW_H * 3 + 10]) {
+      fireEvent.mouseMove(document, { clientX: 40, clientY: y })
+      // Nothing selected, no row with a hover look; only the dragged row faint.
+      expect(selecting()).toBe(false)
+      for (const id of ids) expect(hoverLook(id)).toBe(false)
+      expect(ids.filter((id) => row(id).hasAttribute('data-dragging'))).toEqual(['g1'])
+    }
+    fireEvent.mouseUp(document)
+    fireEvent.click(row('g3'))
+    expect(p.onReorderGroups).toHaveBeenLastCalledWith(['g2', 'g3', 'g1'])
+    // After the drop: hover looks back, nothing faint, only the selected group lit.
+    for (const id of ids) {
+      expect(hoverLook(id)).toBe(true)
+      expect(row(id).hasAttribute('data-dragging')).toBe(false)
+    }
+    expect(ids.filter(selectedLook)).toEqual(['g2'])
+    expect(selecting()).toBe(false)
+  })
+
   it('a release outside the list pane does nothing', () => {
     const p = props()
     render(<GroupEditModal {...p} />)

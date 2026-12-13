@@ -54,8 +54,13 @@ export function moveId(ids: readonly string[], from: number, to: number): string
   return out
 }
 
+// No text selection on a row: a press that becomes a drag would otherwise
+// select every name the pointer passes.
 const ROW =
-  'relative flex h-[34px] w-full items-center gap-2.5 px-2.5 text-left text-[12px] text-[var(--color-text-secondary)] hover:bg-[var(--color-row-hover)] hover:text-[var(--color-text-primary)] focus:outline-none [[data-style=glass]_&]:rounded-[calc(var(--radius-box)/2)]'
+  'relative flex h-[34px] w-full select-none items-center gap-2.5 px-2.5 text-left text-[12px] text-[var(--color-text-secondary)] focus:outline-none [[data-style=glass]_&]:rounded-[calc(var(--radius-box)/2)]'
+/** The hover look, off while a drag is on: only the dragged row and the
+ *  drop line show then, not each row the pointer passes. */
+const ROW_HOVER = 'hover:bg-[var(--color-row-hover)] hover:text-[var(--color-text-primary)]'
 const ROW_SELECTED = 'bg-[var(--color-wash-2)] font-semibold text-[var(--color-text-primary)]'
 
 /** The rows' text inset (px-2.5 each side): the drop line spans it. */
@@ -137,7 +142,7 @@ export default function GroupList({
                   data-current={g.id === currentId ? '' : undefined}
                   data-dragging={drag.isDragging('groups', i) ? '' : undefined}
                   data-k2-focus=""
-                  className={`${ROW} ${lit ? ROW_SELECTED : ''} ${dragging ? 'cursor-grabbing' : 'cursor-grab'} data-[dragging]:opacity-40`}
+                  className={`${ROW} ${lit ? ROW_SELECTED : ''} ${dragging ? 'cursor-grabbing' : `cursor-grab ${ROW_HOVER}`} data-[dragging]:opacity-40`}
                   onMouseDown={(e) =>
                     drag.onRowMouseDown(e, {
                       zone: 'groups',

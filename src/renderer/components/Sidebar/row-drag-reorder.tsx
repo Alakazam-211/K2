@@ -33,6 +33,12 @@ export function isRowDragExempt(target: EventTarget | null): boolean {
   return target.closest(DRAG_EXEMPT) !== null
 }
 
+/** Drop the page's text selection, if any (a drag's press may start one). */
+function clearTextSelection(): void {
+  const sel = typeof window.getSelection === 'function' ? window.getSelection() : null
+  if (sel && sel.rangeCount > 0 && !sel.getRangeAt(0).collapsed) sel.removeAllRanges()
+}
+
 export function passedRowDragThreshold(dx: number, dy: number): boolean {
   return Math.abs(dx) > ROW_DRAG_THRESHOLD.x || Math.abs(dy) > ROW_DRAG_THRESHOLD.y
 }
@@ -196,6 +202,10 @@ export function useRowDragReorder<Z extends string>(): RowDragReorder<Z> {
         document.body.style.userSelect = 'none'
       }
       if (!started) return
+      // The press began a text selection before the drag was a drag (rows
+      // whose text can be selected, like the Groups dialog's): it painted
+      // every row the pointer passed as selected. A drag selects nothing.
+      clearTextSelection()
       const container = start.container()
       if (!container) return
       if (!pointerInside(start.bounds?.() ?? null, ev.clientX, ev.clientY)) {

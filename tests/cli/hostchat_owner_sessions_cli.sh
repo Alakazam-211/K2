@@ -10,9 +10,12 @@
 #      makes no request.
 #   3. list: GET /cli/sew/owner-sessions with the owner token as a Bearer
 #      header; the rows; --json is the daemon's JSON.
-#   4. end <own_…> and end --all: send, get 403 confirm_required, confirm
-#      through vault.sock bound to the sid or "all", resend with
-#      confirmToken; the answer says what was queued and when it acts.
+#   4. end <own_…> and end --all: since 0.47.0 (a075864855, 0ec6b2f6ce;
+#      the daemon's take_confirm ignores a token) ending takes no confirm,
+#      the person's role decides: one POST, nothing asked on vault.sock. An
+#      older server that still answers confirm_required gets the same body
+#      again with confirmToken null, still nothing asked on vault.sock. The
+#      answer says what was queued and when it acts.
 #   5. A K2 terminal (agent passport) never ends one: exit 3 person_only,
 #      no request. Bad usage: exit 2, no request.
 # Fake values only. Never touches the real ~/.k2.
@@ -121,15 +124,20 @@ class H(BaseHTTPRequestHandler):
                  "end": {"queuedAt": 1760000100, "via": "sid", "by": "owner", "outbox": "done"}}]}
         elif p == "/cli/sew/owner-sessions/revoke" and method == "POST":
             secret = "all" if b.get("all") else b.get("sid")
-            if not b.get("confirmToken"):
+            # $WORK/server_kind "old": a server before 0.47.0 holds the first
+            # send (no confirmToken key) for a confirm; "new" (the default)
+            # ends it on the person's role.
+            try:
+                kind = open(os.path.join(work, "server_kind")).read().strip()
+            except OSError:
+                kind = "new"
+            if kind == "old" and "confirmToken" not in b:
                 status, out = err(403, "confirm_required", "this needs a fresh vault confirm from a person",
                                   {"action": ACTION, "secretId": secret})
-            elif b["confirmToken"] != "tok-%s-%s" % (ACTION, secret):
-                status, out = err(403, "confirm_required", "wrong confirm")
             else:
                 out = {"ok": True, "queued": "external_id=k2:owner" if b.get("all") else "k2_sid=" + secret,
                        "ended": [sid] if not b.get("all") else [sid, "own_" + "d" * 32],
-                       "confirmedBy": "vault-password", "takesEffect": EFFECT}
+                       "confirmedBy": "person-role", "takesEffect": EFFECT}
         else:
             status, out = 404, {"error": "route not found"}
         data = json.dumps(out).encode()
@@ -221,29 +229,42 @@ assert_contains "list: an end Sew took" "$out" "ended (Sew took the end"
 run owner hostchat owner-sessions list --json
 assert_eq "list --json is the daemon's JSON" "$(printf '%s' "$out" | python3 -c 'import json,sys; v=json.load(sys.stdin); print(len(v["sessions"]), v["sessions"][0]["sid"])')" "3 $SID"
 
-# ── 4. end with a person confirm ─────────────────────────────────────
+# ── 4. end: the person's role decides, no confirm (0.47.0) ───────────
+vault_reqs() { grep -c '"path": "/cli/vault/' "$WORK/reqs.jsonl" || true; }
 echo "== end one =="
 run owner hostchat owner-sessions end "$SID"
 assert_eq "end <sid> exit 0" "$rc" "0"
-assert_eq "end: two POSTs" "$(count_path /cli/sew/owner-sessions/revoke)" "2"
-assert_eq "end: first without a token" "$(req_where /cli/sew/owner-sessions/revoke body 0)" "{\"sid\": \"$SID\"}"
-assert_eq "end: confirm bound to the sid" "$(req_where /cli/vault/confirm/finish body)" \
-    "{\"action\": \"chat-owner-sessions-end\", \"method\": \"vault-password\", \"password\": \"\", \"secretId\": \"$SID\"}"
-assert_eq "end: resent with the token" "$(req_where /cli/sew/owner-sessions/revoke body)" \
-    "{\"confirmToken\": \"tok-chat-owner-sessions-end-$SID\", \"sid\": \"$SID\"}"
+assert_eq "end: one POST" "$(count_path /cli/sew/owner-sessions/revoke)" "1"
+assert_eq "end: the sid, no token" "$(req_where /cli/sew/owner-sessions/revoke body)" "{\"sid\": \"$SID\"}"
+assert_eq "end: nothing asked on vault.sock" "$(vault_reqs)" "0"
 assert_contains "end: what was queued" "$out" "end queued: k2_sid=$SID"
 assert_contains "end: when it acts" "$out" "Ending takes effect as soon as Sew receives it"
 
 echo "== end --all =="
 run owner hostchat owner-sessions end --all
 assert_eq "end --all exit 0" "$rc" "0"
-assert_eq "end --all: first body" "$(req_where /cli/sew/owner-sessions/revoke body 2)" '{"all": true}'
-assert_eq "end --all: confirm bound to all" "$(req_where /cli/vault/confirm/finish body)" \
-    '{"action": "chat-owner-sessions-end", "method": "vault-password", "password": "", "secretId": "all"}'
-assert_eq "end --all: resent with the token" "$(req_where /cli/sew/owner-sessions/revoke body)" \
-    '{"all": true, "confirmToken": "tok-chat-owner-sessions-end-all"}'
+assert_eq "end --all: one more POST" "$(count_path /cli/sew/owner-sessions/revoke)" "2"
+assert_eq "end --all: the body" "$(req_where /cli/sew/owner-sessions/revoke body)" '{"all": true}'
+assert_eq "end --all: nothing asked on vault.sock" "$(vault_reqs)" "0"
 assert_contains "end --all: k2:owner" "$out" "end queued: external_id=k2:owner"
 assert_contains "end --all: marked" "$out" "marked: $SID, own_"
+
+echo "== an older server holds the end for a confirm =="
+printf old > "$WORK/server_kind"
+run owner hostchat owner-sessions end "$SID"
+assert_eq "older server: end <sid> exit 0" "$rc" "0"
+assert_eq "older server: two more POSTs" "$(count_path /cli/sew/owner-sessions/revoke)" "4"
+assert_eq "older server: first without a token" "$(req_where /cli/sew/owner-sessions/revoke body 2)" "{\"sid\": \"$SID\"}"
+assert_eq "older server: sent again with no token" "$(req_where /cli/sew/owner-sessions/revoke body)" \
+    "{\"confirmToken\": null, \"sid\": \"$SID\"}"
+assert_eq "older server: nothing asked on vault.sock" "$(vault_reqs)" "0"
+assert_contains "older server: what was queued" "$out" "end queued: k2_sid=$SID"
+run owner hostchat owner-sessions end --all
+assert_eq "older server: end --all exit 0" "$rc" "0"
+assert_eq "older server: --all sent again with no token" "$(req_where /cli/sew/owner-sessions/revoke body)" \
+    '{"all": true, "confirmToken": null}'
+assert_eq "older server: --all asks nothing on vault.sock" "$(vault_reqs)" "0"
+rm -f "$WORK/server_kind"
 run owner hostchat owner-sessions revoke --all --json
 assert_eq "revoke = end; --json raw" "$(printf '%s' "$out" | python3 -c 'import json,sys; print(json.load(sys.stdin)["queued"])')" "external_id=k2:owner"
 

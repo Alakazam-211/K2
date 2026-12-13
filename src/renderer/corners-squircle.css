@@ -211,17 +211,29 @@
     overflow: hidden;
     clip-path: inset(0);
   }
-  /* Nothing else clips a Home chat's body, so here it is `clip`: the same cut,
-     without making a scroller of it. */
+  /* A Home chat's tile already cuts to this curve, so its body is only the
+     plain rectangle: its header band sits straight inside it (see below). */
   html[data-style="glass"] [data-home-chat-tile] > [data-home-chat-pane]:not([data-zen-root] *) {
     border-radius: calc(var(--radius-box) - var(--tile-edge-width));
-    overflow: clip;
     clip-path: inset(0);
   }
-  /* The bodies under a tab strip keep the geometry box: only their top corners
-     are round, and every version draws those right. */
+  /* The bodies under a tab strip are cut by a round rectangle, at the share of
+     their radius that matches the curve (a third of a pixel off it at most);
+     their own ground keeps the curve itself. With a band's group inside and the
+     Thread's frosted chips beside it, a cut that follows corner-shape, by a
+     geometry box or by overflow, let both paint square into the top corners. */
   html[data-style="glass"] [data-toast-host="workspace"]:not([data-zen-root] *),
   html[data-style="glass"] [data-pane-group-id]:not([data-pane-solo]) > [data-toast-host="pane"]:not([data-zen-root] *) {
-    clip-path: border-box;
+    clip-path: inset(0 round calc(var(--k2-body-r) * var(--corner-match, 1)) calc(var(--k2-body-r) * var(--corner-match, 1)) 0 0);
+  }
+  /* A band's blur fades by a mask (the Thread's header and foot, a list's
+     edges). Straight inside a layer that cuts to one of these curves, Chromium
+     (149 to 159) masks the blur with the curve and drops the band's own mask:
+     the blur then stops in a hard line through the text. A plain rectangle
+     between the two makes the box that holds a list and its bands a group of
+     its own, and each band keeps its fade. It is far outside the box, so it
+     cuts nothing: not a focus ring, a shadow or a pill that hangs past it. */
+  html[data-style="glass"] :is([data-band-ground], [data-scroll-edges]):not([data-zen-root] *) {
+    clip-path: inset(-100vmax);
   }
 }

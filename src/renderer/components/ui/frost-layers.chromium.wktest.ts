@@ -36,11 +36,14 @@ const OLD = process.env.FROST_LAYERS_OLD_RULE ? '.layer { clip-path: border-box 
 const FILL = '<i style="position:absolute;inset:0;background:rgb(255,0,255)"></i>'
 // A band as the Thread's: a blur that fades out, over what scrolls under it.
 const FROST = '<i style="position:absolute;inset:0;background:rgb(255,0,255)"></i><i style="position:absolute;inset:0;backdrop-filter:blur(12px)"></i>'
+// The same in the plain rectangle a Thread keeps its bands in (data-band-ground).
+const GROUND = `<div data-band-ground="" style="position:absolute;inset:0;overflow:hidden">${FROST}</div>`
 // The two bodies clip their overflow in the app's markup as well.
 const APP = ';overflow:hidden'
 const layer = (attrs: string, inner: string, style = ''): string => `<div ${attrs.includes('class=') ? attrs.replace('class="', 'class="layer ') : `class="layer" ${attrs}`} data-probe style="position:relative;width:100%;height:100%${style}">${inner}</div>`
 // Its tile, with a 1px edge, and a bar over the foot. A material: the app's own rule gives it the corner; its edge isn't drawn, so only the layer is measured.
 const CLIPS = (inner: string, bar = 0): string => `<div data-material="tile" style="position:absolute;inset:${-1 - bar}px -1px -1px;overflow:hidden;border-radius:var(--radius-box)"><div style="position:absolute;inset:${1 + bar}px 1px 1px">${inner}</div></div>`
+const HOME = (inner: string): string => `<div data-home-chat-tile data-material="tile" data-clip="" style="width:100%;height:100%">${layer('data-home-chat-pane=""', inner)}</div>`
 const LAYERS: Record<string, (inner: string) => string> = {
   'a tile’s foot': (i) => layer('class="k2-tile-foot"', i),
   'a tile’s foot, in a tile that clips too': (i) => CLIPS(layer('class="k2-tile-foot"', i), 60),
@@ -48,7 +51,9 @@ const LAYERS: Record<string, (inner: string) => string> = {
   'a tile’s whole content, in a tile that clips too': (i) => CLIPS(layer('class="k2-tile-clip"', i)),
   'the body under the tabs': (i) => `<div data-tab-group-index="0" data-material="tile" style="width:100%;height:100%">${layer('data-toast-host="workspace"', i, APP)}</div>`,
   'a split pane’s body': (i) => `<div data-pane-group-id="p" data-material="tile" style="width:100%;height:100%">${layer('data-toast-host="pane"', i, APP)}</div>`,
-  'a Home chat': (i) => `<div data-home-chat-tile style="width:100%;height:100%;overflow:hidden;border-radius:var(--radius-box)">${layer('data-home-chat-pane=""', i)}</div>`,
+  // The tile alone cuts a Home chat to its curve, as the app marks it up; and again with the window's own clips round it.
+  'a Home chat': (i) => HOME(i),
+  'a Home chat, in a box that clips too': (i) => `<div data-material="tile" style="position:absolute;inset:-6px;overflow:hidden;border-radius:calc(var(--radius-box) + 6px)"><div style="position:absolute;inset:6px">${HOME(i)}</div></div>`,
 }
 
 describe.each([1, 1.5, 2])('Glass’s frost layers at a device scale of %s', (scale) => {
@@ -66,7 +71,7 @@ describe.each([1, 1.5, 2])('Glass’s frost layers at a device scale of %s', (sc
   for (const base of [0, 16, 28])
     for (const name of Object.keys(LAYERS))
       it(`guard: ${name} is whole, and keeps its blur inside the curve, at Corners ${base}`, async () => {
-        for (const inner of [FILL, FROST]) {
+        for (const inner of [FILL, FROST, GROUND]) {
           const box = await page.evaluate(([html, base]) => {
             document.documentElement.style.setProperty('--radius-base', `${base}px`)
             document.getElementById('at')!.innerHTML = html as string
@@ -96,7 +101,8 @@ describe.each([1, 1.5, 2])('Glass’s frost layers at a device scale of %s', (sc
             if (d < -1.5 && !bare) past++
           }
           const off = { missing, past }
-          expect([inner === FILL ? 'filled' : 'frosted', off]).toEqual([inner === FILL ? 'filled' : 'frosted', { missing: 0, past: 0 }])
+          const as = inner === FILL ? 'filled' : inner === FROST ? 'frosted' : 'frosted, in a band’s group'
+          expect([as, off]).toEqual([as, { missing: 0, past: 0 }])
         }
       })
 })

@@ -451,9 +451,17 @@ describe('frost inner layers follow the corner', () => {
       expect([s, /clip-path:\s*inset\(0 round [^;]+\)/.test(fallback)]).toEqual([s, true])
       const shaped = norm(blockRules.filter((r) => selectorsOf(r.selector).includes(`html[data-style="glass"] ${s}`)).map((r) => r.body).join(''))
       if (TOP_ONLY.includes(s)) {
-        expect([s, shaped]).toEqual([s, 'clip-path: border-box;'])
-        // Their bottom right corner is square, the one corner Chromium got wrong.
+        // A round rectangle at the share that matches the curve. Cut by the curve itself, a
+        // band's group and the chips beside it paint square into the top corners.
+        const top = 'calc(var(--k2-body-r) * var(--corner-match, 1))'
+        expect([s, shaped]).toEqual([s, `clip-path: inset(0 round ${top} ${top} 0 0);`])
+        // Only their top corners are round.
         expect([s, /border-radius:\s*var\(--k2-body-r\) var\(--k2-body-r\) 0 0;/.test(fallback)]).toEqual([s, true])
+      } else if (s.includes('data-home-chat-pane')) {
+        // Its tile cuts to the curve. A cut of its own would be straight round its header band (below).
+        expect([s, shaped]).toEqual([s, 'border-radius: calc(var(--radius-box) - var(--tile-edge-width)); clip-path: inset(0);'])
+        expect(read('src/renderer/components/HomeChat/HomeChatView.tsx')).toMatch(/data-material="tile"\s+data-clip=""\s+data-home-chat-tile=""/)
+        expect(outer.find((r) => r.selector === '[data-style="glass"] [data-material="tile"][data-clip]:not([data-zen-root] *)')?.body).toMatch(/overflow: hidden;/)
       } else {
         // Overflow draws the corners; the rectangle holds a blur to them where the container clips too.
         expect([s, /overflow: (hidden|clip);/.test(shaped)]).toEqual([s, true])
@@ -462,12 +470,40 @@ describe('frost inner layers follow the corner', () => {
     }
   })
 
+  // Straight inside a layer that cuts to a curve, Chromium drops a band's mask:
+  // its blur stopped in a hard line through the text. A plain rectangle between
+  // the two, too far out to cut anything, keeps the fade (band-fade.chromium.wktest.ts looks at the pixels).
+  it('guard: every box that holds a list and its bands is a group that cuts nothing, inside @supports only', () => {
+    const ground = blockRules.filter((r) => /data-band-ground/.test(r.selector))
+    expect(ground.map((r) => [r.selector, norm(r.body)])).toEqual([
+      ['html[data-style="glass"] :is([data-band-ground], [data-scroll-edges]):not([data-zen-root] *)', 'clip-path: inset(-100vmax);'],
+    ])
+    for (const css of [splitSupports(squircleCss).outside, overrides, strip(read('src/renderer/globals.css'))]) expect(css).not.toContain('data-band-ground')
+    // Wherever a band is put, the box round it says so; a Home chat's pane is one by its own rule.
+    const holders: string[] = []
+    const walk = (dir: string): void => {
+      for (const e of readdirSync(join(repo, dir), { withFileTypes: true })) {
+        const p = `${dir}/${e.name}`
+        if (e.isDirectory()) walk(p)
+        else if (/\.tsx$/.test(e.name) && !/\.test\.tsx$/.test(e.name)) {
+          const src = read(p)
+          for (const m of src.matchAll(/<(?:ProgressiveHeaderBlur|ThreadFooterFade)\b/g)) {
+            holders.push(e.name)
+            expect([p, /data-band-ground=""|data-home-chat-pane=""/.test(src.slice(0, m.index))]).toEqual([p, true])
+          }
+        }
+      }
+    }
+    walk('src/renderer/components')
+    expect([...new Set(holders)].sort()).toEqual(['AgentChatPane.tsx', 'ChatterOverlayPane.tsx', 'HomeChatView.tsx', 'ThreadOverlayColumn.tsx'])
+  })
+
   // clip-path: <geometry-box> follows corner-shape, but Chromium 139 to 154 drew
   // its bottom right corner in the wrong place: a slanted piece of the layer was
-  // missing, half a Send button with it. Overflow draws that corner right. So no
-  // geometry box clips anything, in a stylesheet, a class or a style, but the two
-  // bodies under a tab strip: their bottom right corner is square (above).
-  it('guard: no clip-path is a geometry box, but on the two layers with a square bottom right', () => {
+  // missing, half a Send button with it. Overflow draws that corner right. And
+  // one that follows the curve lets a band's group out at it (above). So no geometry
+  // box clips anything, in a stylesheet, a class or a style.
+  it('guard: no clip-path is a geometry box', () => {
     const BOX = '(?:border|padding|content|margin|fill|stroke|view)-box'
     const CLIP = new RegExp(`(?:clip-path|clipPath)['"]?\\s*[:=]\\s*['"\`{]*\\s*${BOX}|clip-path['"]\\s*,\\s*['"\`]${BOX}|\\[clip-path:_*${BOX}`, 'i')
     // Never spelled out as a class: Tailwind reads this file too, and would build the rule.
@@ -476,7 +512,7 @@ describe('frost inner layers follow the corner', () => {
     for (const good of ['clip-path: inset(0 round 8px)', 'box-sizing: border-box', 'clip-path: none; background-clip: padding-box']) expect([good, CLIP.test(good)]).toEqual([good, false])
 
     const allowed = rulesOf(inside).filter((r) => CLIP.test(r.body))
-    expect(allowed.map((r) => selectorsOf(r.selector))).toEqual([TOP_ONLY.map((s) => `html[data-style="glass"] ${s}`)])
+    expect(allowed.map((r) => r.selector)).toEqual([])
     const hits: string[] = []
     const walk = (dir: string): void => {
       for (const e of readdirSync(join(repo, dir), { withFileTypes: true })) {
@@ -489,7 +525,7 @@ describe('frost inner layers follow the corner', () => {
       }
     }
     for (const d of ['src/renderer', 'src/shared', 'styles']) walk(d)
-    expect(hits).toEqual([`${SQUIRCLE_FILE}: clip-path: border-box`])
+    expect(hits).toEqual([])
   })
 })
 

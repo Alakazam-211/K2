@@ -1742,7 +1742,7 @@ function OverlayTabBody({
   const threadTextCap = useThreadTextCapPx()
   if (viewTab === 'thread') {
     return (
-      <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
+      <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden" data-band-ground="">
         <ProgressiveHeaderBlur />
         {banner}
         <ThreadOverlayPane

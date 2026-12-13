@@ -239,6 +239,7 @@ export function ThreadOverlayColumn({
           : 'relative flex-1 min-w-0 min-h-0 overflow-hidden'
       }
       data-testid="agent-session-thread"
+      data-band-ground=""
       data-compose-drop-surface="thread"
       data-thread-centred={centred ? '' : undefined}
       data-thread-drift={drifting ? '' : undefined}

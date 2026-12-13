@@ -41,6 +41,8 @@ const ROOT_BLOCK = `${ROOT}:not([data-zen-root])`
 /** A Garden, the terminal, the code and text editors and the PDF layers. */
 const EXCLUDE = ':not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *)'
 const KEEP_BLOCK = `${ROOT} :is(.xterm, .cm-editor, .textLayer, .annotationLayer):not([data-zen-root], [data-zen-root] *)`
+// Beside corner-shape only the share, which draws nothing by itself.
+const NATIVE_BLOCK = 'html[data-style="glass"][data-squircle="native"]:not([data-zen-root])'
 
 type Rule = { selector: string; body: string }
 const rulesOf = (text: string): Rule[] => Array.from(text.matchAll(/([^{}]+)\{([^{}]*)\}/g), (m) => ({ selector: norm(m[1]), body: norm(m[2]) }))
@@ -159,7 +161,14 @@ describe('the matched corner', () => {
   it('guard: it is written once; everything else reads --corner-match', () => {
     expect(generatedBlock(ROOT_BLOCK).get('--corner-match')).toBe('0.723')
     expect(css).not.toMatch(/0?\.723|0?\.3615|36\.15/)
-    expect(generated.match(/0\.723/g)).toHaveLength(1)
+    // Once for the engines that draw by the share, once beside corner-shape, for a cut that must be a round rectangle.
+    expect(generated.match(/0\.723/g)).toHaveLength(2)
+    expect([...generatedBlock(NATIVE_BLOCK)]).toEqual([['--corner-match', '0.723']])
+    // Both from the one constant. Round (data-squircle="off") gets neither, so a cut that reads it falls back to the plain radius.
+    expect(read('scripts/build-styles.mjs').match(/--corner-match: \$\{SQUIRCLE_MATCH\};/g)).toHaveLength(2)
+    expect(rulesOf(generated).filter((r) => /--corner-match:/.test(r.body)).map((r) => r.selector)).toEqual([ROOT_BLOCK, KEEP_BLOCK, NATIVE_BLOCK])
+    const cut = rulesOf(strip(read('src/renderer/corners-squircle.css'))).find((r) => /corner-match/.test(r.body))
+    expect(cut?.body.match(/var\(--corner-match[^)]*\)/g)).toEqual(['var(--corner-match, 1)', 'var(--corner-match, 1)'])
     expect(ZEN_STYLE_SHIELD['--corner-match']).toBe('1')
   })
 })
@@ -213,7 +222,7 @@ describe('where it applies', () => {
         expect([s, s.includes(EXCLUDE)]).toEqual([s, !heightOnly])
       }
     }
-    for (const r of rulesOf(generated).filter((x) => x.selector.includes('data-squircle'))) expect([ROOT_BLOCK, KEEP_BLOCK]).toContain(r.selector)
+    for (const r of rulesOf(generated).filter((x) => x.selector.includes('data-squircle'))) expect([ROOT_BLOCK, KEEP_BLOCK, NATIVE_BLOCK]).toContain(r.selector)
     // Imported after the native rules, and only there.
     expect(read('src/renderer/globals.css')).toContain('@import "./corners-squircle-match.css";')
   })
@@ -240,7 +249,9 @@ describe('where it applies', () => {
 
   it('guard: no stylesheet masks a corner, and the native rules know nothing of the share', () => {
     const native = strip(read('src/renderer/corners-squircle.css'))
-    expect(native).not.toMatch(/corner-match|data-squircle/)
+    expect(native).not.toMatch(/data-squircle/)
+    // But the bodies' cut, which has to be a round rectangle and takes the one that matches the curve.
+    expect(rulesOf(native).filter((r) => /corner-match/.test(r.body)).map((r) => [r.selector.split(',').length, /^\s*clip-path: inset\(0 round [^;]+\);\s*$/.test(r.body), /data-toast-host="workspace"[^,]*,[^,]*data-toast-host="pane"/.test(r.selector)])).toEqual([[2, true, true]])
     const walk = (dir: string): string[] =>
       readdirSync(join(repo, dir), { withFileTypes: true }).flatMap((e) =>
         e.isDirectory() ? (e.name === 'node_modules' ? [] : walk(`${dir}/${e.name}`)) : /\.css$/.test(e.name) ? [`${dir}/${e.name}`] : [],

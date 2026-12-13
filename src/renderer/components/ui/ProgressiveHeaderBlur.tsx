@@ -3,8 +3,9 @@ import { BAND_BLUR_LAYER_COUNT } from './glassBands'
 
 /** The edge of a header above a scrolling list: one masked blur layer under
  *  the page's tint (four, the phone's header stack, with the dev-only classic
- *  switch: glassBands.ts). Place it at the top of
- *  a `relative` box holding the list. Only Glass draws it (globals.css,
+ *  switch: glassBands.ts). Place it at the top of a `relative` box holding the
+ *  list, marked `data-band-ground`: the group that keeps the fade inside a
+ *  rounded clip (corners-squircle.css). Only Glass draws it (globals.css,
  *  .k2-header-blur), and only once the list has scrolled, so the first row is
  *  never dimmed at rest. Live blur over a scrolling list is expensive: at most
  *  two on screen. `early` and `heavy` are the phone's variants. */

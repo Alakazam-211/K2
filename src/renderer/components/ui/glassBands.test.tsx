@@ -165,6 +165,19 @@ describe('Glass: one blur per band', () => {
   })
 })
 
+// A blur that fades by a mask loses the fade straight inside a rounded clip in
+// Chromium, so each one sits in a box marked for it (corners-squircle.test.ts).
+// A new one drawn some other way would slip past that check.
+it('guard: every layer that blurs what is behind it and fades by a mask is one of the bands', () => {
+  const overrides = readFileSync(resolve(__dirname, '../../../../styles/glass/overrides.css'), 'utf8')
+  const fading = [globals, overrides, THREAD_FOOTER_FADE_CSS, SCROLL_EDGE_CSS]
+    .flatMap((css) => Array.from(css.replace(/\/\*[\s\S]*?\*\//g, ' ').matchAll(/([^{}]+)\{([^{}]*)\}/g), (m) => ({ selector: m[1].trim(), body: m[2] })))
+    .filter((r) => /backdrop-filter:\s*(?!none)\S/.test(r.body) && /mask(?:-image)?:\s*(?!none)\S/.test(r.body))
+    .map((r) => r.selector)
+  expect(fading.length).toBeGreaterThan(4)
+  expect(fading.filter((s) => !/\.(?:k2-header-blur|thread-footer-blur|k2-edge-blur)-\d/.test(s))).toEqual([])
+})
+
 describe("dev's classic switch", () => {
   it('reads the stored choice in dev only; production never reads it', () => {
     const read = vi.fn(() => 'classic')

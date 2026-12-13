@@ -103,3 +103,4 @@ dist-windows/
 
 # Playwright run state
 tests/board-file/**/test-results/
+tests/bands/test-results/

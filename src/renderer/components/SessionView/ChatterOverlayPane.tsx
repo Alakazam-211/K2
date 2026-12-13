@@ -293,6 +293,7 @@ export const ChatterOverlayPane = memo(function ChatterOverlayPane({
     <div
       className="relative h-full flex flex-col min-h-0 overflow-hidden bg-[var(--color-bg)]"
       data-testid="chatter-overlay-pane"
+      data-band-ground=""
       {...threadZenScopeProps(editorFontSize)}
     >
       <ThreadZenStyles />

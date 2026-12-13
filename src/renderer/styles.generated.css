@@ -983,6 +983,10 @@ html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is(.xte
   --radius-bubble: calc(var(--radius-base) * 1.125);
   --radius-thread: calc(var(--radius-base) * 0.875);
 }
+/* Where corner-shape draws the curve: the share alone, for a cut that has to be a round rectangle (corners-squircle.css). Round has neither, and takes 1. */
+html[data-style="glass"][data-squircle="native"]:not([data-zen-root]) {
+  --corner-match: 0.723;
+}
 /* ── glass/overrides.css (policy-checked: scoped, no !important/url/@import) ── */
 /* Glass: K2 Companion's look on the desktop. Two materials, kept strictly
  * apart (prd-themes-terminal-glass-v1 §3.2):

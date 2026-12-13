@@ -376,6 +376,8 @@ for (const style of styles) {
     out.push('/* Squircle corners without corner-shape: each role as a plain radius matched to the curve (corners-squircle-match.css). */')
     out.push(`${root}:not([data-zen-root]) {`, ...style.matchedCorners.match, '}')
     out.push(`${root} :is(.xterm, .cm-editor, .textLayer, .annotationLayer):not([data-zen-root], [data-zen-root] *) {`, ...style.matchedCorners.keep, '}')
+    out.push('/* Where corner-shape draws the curve: the share alone, for a cut that has to be a round rectangle (corners-squircle.css). Round has neither, and takes 1. */')
+    out.push(`html[data-style="${style.manifest.id}"][data-squircle="native"]:not([data-zen-root]) {`, `  --corner-match: ${SQUIRCLE_MATCH};`, '}')
   }
   if (style.overridesCss) {
     out.push(`/* ── ${style.manifest.id}/overrides.css (policy-checked: scoped, no !important/url/@import) ── */`)

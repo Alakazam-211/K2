@@ -161,7 +161,8 @@ ds_reset
 echo '{"terminal":{"ptyd":"on"}}' >"$DS_WORK/reply"
 ds_run survive on
 eq "survive on: exit" "$RC" 0
-eq "survive on: the request" "$(cut -d' ' -f1,2 "$DS_REQS")" "POST /cli/settings/update"
+# 2de23103f7: on reads the setting first, then sends the change.
+eq "survive on: the requests" "$(cut -d' ' -f1,2 "$DS_REQS")" "GET /cli/settings/get${nl}POST /cli/settings/update"
 ds_reset; ds_mac
 ds_run start
 eq "macOS: start: exit" "$RC" 0

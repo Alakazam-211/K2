@@ -79,6 +79,72 @@ pub fn all_pids() -> Option<Vec<i32>> {
     Some(buf)
 }
 
+/// The children of `pid`. Empty when it has none or the kernel won't say.
+#[cfg(target_os = "macos")]
+pub fn child_pids(pid: i32) -> Vec<i32> {
+    let mut buf = [0 as libc::pid_t; 256];
+    // SAFETY: the buffer is `size_of_val(&buf)` writable bytes.
+    let n = unsafe { libc::proc_listchildpids(pid, buf.as_mut_ptr().cast(), std::mem::size_of_val(&buf) as libc::c_int) };
+    if n <= 0 {
+        return Vec::new();
+    }
+    buf.iter().copied().filter(|p| *p > 0).collect()
+}
+
+/// The paths of the files `pid` holds open. `None` when there is no such
+/// process or the kernel won't tell us (another user's process).
+#[cfg(target_os = "macos")]
+pub fn open_files(pid: i32) -> Option<Vec<std::path::PathBuf>> {
+    /// `proc_fileinfo` and `vnode_fdinfowithpath` of `sys/proc_info.h`,
+    /// which the libc crate doesn't have.
+    #[repr(C)]
+    struct FileInfo {
+        openflags: u32,
+        status: u32,
+        offset: libc::off_t,
+        kind: i32,
+        guardflags: u32,
+    }
+    #[repr(C)]
+    struct VnodeFdInfoWithPath {
+        file: FileInfo,
+        vnode: libc::vnode_info_path,
+    }
+    const PROC_PIDFDVNODEPATHINFO: libc::c_int = 2;
+    let each = std::mem::size_of::<libc::proc_fdinfo>();
+    // SAFETY: a null buffer of size 0 only asks how many bytes there are.
+    let want = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, std::ptr::null_mut(), 0) };
+    if want <= 0 {
+        return None;
+    }
+    // Room for files opened between the two calls.
+    let mut fds = vec![libc::proc_fdinfo { proc_fd: 0, proc_fdtype: 0 }; want as usize / each + 32];
+    let bytes = libc::c_int::try_from(fds.len() * each).ok()?;
+    // SAFETY: `fds` is `bytes` writable bytes.
+    let got = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, fds.as_mut_ptr().cast(), bytes) };
+    if got <= 0 {
+        return None;
+    }
+    fds.truncate(got as usize / each);
+    let mut out = Vec::new();
+    for fd in fds.iter().filter(|f| f.proc_fdtype == libc::PROX_FDTYPE_VNODE as u32) {
+        // SAFETY: plain old data; all zeroes is a valid value.
+        let mut info: VnodeFdInfoWithPath = unsafe { std::mem::zeroed() };
+        let size = std::mem::size_of::<VnodeFdInfoWithPath>() as libc::c_int;
+        // SAFETY: the buffer is a VnodeFdInfoWithPath of exactly `size` bytes.
+        let n = unsafe {
+            libc::proc_pidfdinfo(pid, fd.proc_fd, PROC_PIDFDVNODEPATHINFO, (&mut info as *mut VnodeFdInfoWithPath).cast(), size)
+        };
+        // A file closed since the list was read.
+        if n != size {
+            continue;
+        }
+        let path: Vec<u8> = info.vnode.vip_path.iter().flatten().map(|c| *c as u8).take_while(|b| *b != 0).collect();
+        out.push(std::path::PathBuf::from(<std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(path)));
+    }
+    Some(out)
+}
+
 /// Why [`argv`] gave no argv.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArgvError {
@@ -268,6 +334,31 @@ mod tests {
         assert!(pids.contains(&me), "{me} not in {} pids", pids.len());
         let parent = bsd_info(me).expect("bsd info").ppid;
         assert!(pids.contains(&parent), "parent {parent} not in {} pids", pids.len());
+    }
+
+    /// A child of this test holds one file open: it is listed among our
+    /// children, and the file among its open files.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_childs_open_file_is_found() {
+        let dir = std::env::temp_dir().join(format!("k2-open-files-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let held = dir.join("held.lock");
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .stdin(std::fs::File::create(&held).expect("create the held file"))
+            .spawn()
+            .expect("spawn sleep");
+        let pid = child.id() as i32;
+        let children = child_pids(std::process::id() as i32);
+        let files = open_files(pid);
+        child.kill().expect("kill");
+        child.wait().expect("reap");
+        let held = std::fs::canonicalize(&held).expect("canonical path");
+        std::fs::remove_dir_all(&dir).expect("remove the temp dir");
+        assert!(children.contains(&pid), "{pid} not in {children:?}");
+        assert!(files.as_ref().is_some_and(|f| f.contains(&held)), "{held:?} not in {files:?}");
+        assert_eq!(open_files(pid), None, "a reaped process");
     }
 
     #[test]

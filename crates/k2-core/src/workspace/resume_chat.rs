@@ -1395,7 +1395,7 @@ fn clear_session_identity(project_id: Option<&str>, harness: &str) {
 ///
 /// A `None` project_id (unregistered workspace) no-ops, matching the
 /// old behavior.
-fn persist_session_identity(project_id: Option<&str>, session_id: Option<&str>, harness: &str) {
+pub fn persist_session_identity(project_id: Option<&str>, session_id: Option<&str>, harness: &str) {
     let Some(pid) = project_id else { return };
     let db = crate::db::shared();
     let conn = db.lock();

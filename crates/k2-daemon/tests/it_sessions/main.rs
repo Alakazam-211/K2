@@ -21,6 +21,8 @@ mod activity_events_integration;
 mod activity_heartbeat_lock_integration;
 mod activity_transcript_integration;
 mod agents_routes_integration;
+#[cfg(unix)]
+mod agy_pairing_integration;
 mod attach_size_integration;
 mod awareness_ws_integration;
 mod boot_status_views_integration;

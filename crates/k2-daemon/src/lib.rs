@@ -484,6 +484,7 @@ pub mod session_activity;
 pub mod hook_ingest;
 pub mod activity_store;
 pub mod activity_transcript;
+pub mod agy_pairing;
 // prd-daemon-activity-and-thread-working-v1 S4: activity_changed + snapshot.
 pub mod activity_events;
 pub mod activity_routes;

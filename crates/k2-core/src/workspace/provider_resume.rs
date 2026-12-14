@@ -687,6 +687,11 @@ pub fn adopt_discovered_session(provider: &str, project_path: &str) -> Option<St
         }
     }
 
+    // agy writes its conversation with the first message, often long after
+    // this probe: the daemon pairs the running chat (`agy_pairing`).
+    if adapter.provider == "agy" {
+        return None;
+    }
     let session_id = adapter.newest_on_disk(project_path)?;
     if session_id.is_empty() {
         return None;
@@ -748,6 +753,11 @@ pub fn adopt_fresh_session(
         }
     }
 
+    // agy writes its conversation with the first message, often long after
+    // this probe: the daemon pairs the running chat (`agy_pairing`).
+    if adapter.provider == "agy" {
+        return None;
+    }
     let session_id = adapter.newest_on_disk(project_path)?;
     if session_id.is_empty() || exclude.contains(&session_id) {
         return None;

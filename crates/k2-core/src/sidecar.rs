@@ -1143,13 +1143,22 @@ pub fn remove_layout_tab(project_id: &str, pane_group_id: &str) -> Result<Layout
 
 /// Every conversation id some tab row or pinned chat already owns.
 pub fn claimed_conversation_ids(conn: &Connection) -> HashSet<String> {
+    claimed_by_other_chats(conn, "", "")
+}
+
+/// [`claimed_conversation_ids`] less the asking chat's own: the one of tab
+/// row `(project_id, pane_group_id)`, or, with the project id as the pane
+/// group, of that workspace's pinned chat.
+pub fn claimed_by_other_chats(conn: &Connection, project_id: &str, pane_group_id: &str) -> HashSet<String> {
     let mut out = HashSet::new();
     for sql in [
-        "SELECT session_id FROM workspace_tab_sessions WHERE session_id IS NOT NULL",
-        "SELECT session_id FROM workspace_sessions WHERE session_id IS NOT NULL",
+        "SELECT session_id FROM workspace_tab_sessions WHERE session_id IS NOT NULL \
+         AND NOT (project_id = ?1 AND pane_group_id = ?2)",
+        "SELECT session_id FROM workspace_sessions WHERE session_id IS NOT NULL \
+         AND NOT (project_id = ?1 AND project_id = ?2)",
     ] {
         if let Ok(mut stmt) = conn.prepare(sql) {
-            if let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) {
+            if let Ok(rows) = stmt.query_map(params![project_id, pane_group_id], |r| r.get::<_, String>(0)) {
                 out.extend(
                     rows.flatten()
                         .map(|s| s.trim().to_string())

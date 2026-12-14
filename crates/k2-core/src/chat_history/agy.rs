@@ -29,7 +29,7 @@ pub(super) fn storage_path(home: &Path, session_id: &str) -> Option<PathBuf> {
 // doesn't read them (no transcript, title from the summary row).
 
 /// `~/.gemini/antigravity-cli`: agy's default app-data folder.
-fn agy_cli_dir() -> Option<PathBuf> {
+pub(super) fn agy_cli_dir() -> Option<PathBuf> {
     crate::paths::home_dir().map(|h| h.join(".gemini").join("antigravity-cli"))
 }
 

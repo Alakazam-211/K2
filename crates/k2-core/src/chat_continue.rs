@@ -629,7 +629,8 @@ pub struct AdoptCandidate {
 
 /// Transcripts for `cwd` that began at or after `since_ms`: the files a
 /// tab spawned at `since_ms` with no known conversation id may own
-/// (A18). Claude, Codex and Gemini; any other provider has none.
+/// (A18). Claude, Codex and Gemini; for agy, whose messages K2 doesn't
+/// read, the conversation's own file. Any other provider has none.
 ///
 /// Bounded on purpose: Codex reads only the `sessions/Y/M/D` day folders
 /// from `since_ms` to now (local and UTC dates), never the whole tree;
@@ -651,6 +652,7 @@ pub fn adoptable_transcripts(provider: &str, cwd: &str, since_ms: i64) -> Vec<Ad
             .flat_map(|root| adopt_codex(root, cwd, since_ms))
             .collect(),
         "gemini" => adopt_gemini(&home, cwd, since_ms),
+        "agy" => adopt_agy(&home, cwd, since_ms),
         _ => Vec::new(),
     };
     out.sort_by(|a, b| a.created_ms.cmp(&b.created_ms).then_with(|| a.id.cmp(&b.id)));
@@ -762,6 +764,23 @@ fn adopt_codex(root: &Path, cwd: &str, since_ms: i64) -> Vec<AdoptCandidate> {
         }
     }
     out
+}
+
+/// agy records no start time, so a conversation begins with its file.
+fn adopt_agy(home: &Path, cwd: &str, since_ms: i64) -> Vec<AdoptCandidate> {
+    let Ok(sessions) = crate::chat_history::parse_agy_sessions(Some(cwd)) else {
+        return Vec::new();
+    };
+    let dir = home.join(".gemini").join("antigravity-cli").join("conversations");
+    sessions
+        .into_iter()
+        .filter(|s| crate::chat_history::same_cwd(&s.project, cwd))
+        .map(|s| {
+            let path = dir.join(format!("{}.db", s.session_id));
+            AdoptCandidate { created_ms: file_birth_ms(&path), id: s.session_id, path }
+        })
+        .filter(|c| c.created_ms >= since_ms)
+        .collect()
 }
 
 fn adopt_gemini(home: &Path, cwd: &str, since_ms: i64) -> Vec<AdoptCandidate> {

@@ -195,6 +195,7 @@ fn now_ms() -> i64 {
 /// Start following a newly registered session, if its harness has a
 /// transcript or a screen marker. Called from the store's register.
 pub fn track(facts: TrackFacts, now: i64) {
+    crate::agy_pairing::track(&facts, now);
     let reader = TranscriptReader::new(&facts.harness);
     let markers = screen::markers_for(&facts.harness);
     if reader.is_none() && markers.is_empty() {
@@ -234,6 +235,7 @@ pub fn track(facts: TrackFacts, now: i64) {
 
 /// The session went away: stop following it.
 pub fn untrack(session_id: &str) {
+    crate::agy_pairing::untrack(session_id, now_ms());
     let removed = slots().lock().remove(session_id);
     if let Some(slot) = removed {
         release_claim(&slot.follower.lock());
@@ -261,6 +263,7 @@ pub fn note_claim(session_id: &str) {
 /// Something happened in the session (a title change, a client
 /// keystroke): read its transcript again even if it was parked.
 pub fn wake(session_id: &str) {
+    crate::agy_pairing::wake(session_id, now_ms());
     let slot = slots().lock().get(session_id).cloned();
     if let Some(slot) = slot {
         slot.woken_at.store(now_ms(), Ordering::SeqCst);
@@ -399,6 +402,7 @@ pub fn poll_all_once(now: i64) {
     for (sid, slot) in all {
         poll_one(&sid, &slot, now);
     }
+    crate::agy_pairing::poll(now);
 }
 
 fn poll_one(sid: &str, slot: &Slot, now: i64) {
@@ -637,7 +641,7 @@ fn stamp_tab_session(facts: &TrackFacts, conversation: &str) {
 
 /// The conversation id the spawn argv names (`--session-id`, `--resume`,
 /// Codex `resume <id>`), if the session is live and has one.
-fn argv_conversation(sid: &str) -> Option<String> {
+pub(crate) fn argv_conversation(sid: &str) -> Option<String> {
     let id = SessionId::parse(sid)?;
     let session = crate::v2_session_map::lookup_by_session_id(&id)?;
     k2_core::workspace::provider_resume::session_id_from_spawn_argv(
@@ -666,6 +670,7 @@ fn file_birth_ms(path: &std::path::Path) -> i64 {
 /// Drop every follower (integration tests share the process).
 #[allow(dead_code)] // called via the LIB target by integration tests
 pub fn clear_for_tests() {
+    crate::agy_pairing::clear_for_tests();
     slots().lock().clear();
     claimed().lock().clear();
 }

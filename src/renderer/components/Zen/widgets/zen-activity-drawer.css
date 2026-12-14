@@ -16,8 +16,11 @@
 :is([data-zen-root], [data-k2-thread-zen]) [data-zen-drawer] [data-zen-pulse], :is([data-zen-root], [data-k2-thread-zen]) [data-zen-drawer] .zen-drawer-pulse-text { will-change: opacity; }
 
 /* Tags tint by kind: the fill is the hue at 16%, the ink the hue mixed toward
-   the text colour. Zen tokens, so every theme keeps its look. */
-:is([data-zen-root], [data-k2-thread-zen]) .zen-drawer-tag { border-radius: 9999px; background: color-mix(in srgb, var(--zen-tag-hue) 16%, transparent); color: color-mix(in srgb, var(--zen-tag-hue) 70%, var(--zen-text)); }
+   the text colour. Zen tokens, so every theme keeps its look. One color-mix()
+   to a rule: with two, WebKit 18 takes the second one's plain fallback in dev
+   mode, where the fallbacks stay nested (the packed stylesheet is flat). */
+:is([data-zen-root], [data-k2-thread-zen]) .zen-drawer-tag { border-radius: 9999px; background: color-mix(in srgb, var(--zen-tag-hue) 16%, transparent); }
+:is([data-zen-root], [data-k2-thread-zen]) .zen-drawer-tag { color: color-mix(in srgb, var(--zen-tag-hue) 70%, var(--zen-text)); }
 /* The desktop Thread in a light look (a Garden keeps its own tags): at 70% the
    teal (files read) and the amber (files edited) are 2.6 to 4.6:1 on their own
    tint; at 40% every count clears 4.5:1. */

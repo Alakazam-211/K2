@@ -264,9 +264,9 @@ set +e
 (cd "$src" && T_CHECK_REFUSE=k2-daemon-macos-aarch64 bash scripts/release.sh --dry-run "$V") > "$work/run2c.out" 2>&1
 rc=$?
 set -e
-check '[ "$rc" != 0 ] && grep -qE "^  8\.5 +FAIL" "$work/run2c.out" && grep -qE "^DRY_EXIT=[1-9]" "$work/run2c.out"' \
-    "the rehearsal fails at Step 8.5 with DRY_EXIT != 0" "rc=$rc; $(tail -30 "$work/run2c.out")"
-check 'grep -qF "8.5: the signer would refuse k2-daemon-macos-aarch64 (u2) in the real run: k2sign: refused: the k2-ptyd inside k2-daemon-macos-aarch64 is not signed by team TESTTEAM" "$work/run2c.out"' \
+check '[ "$rc" != 0 ] && grep -qE "^  8 +FAIL" "$work/run2c.out" && grep -qE "^DRY_EXIT=[1-9]" "$work/run2c.out"' \
+    "the rehearsal fails at Step 8 with DRY_EXIT != 0" "rc=$rc; $(tail -30 "$work/run2c.out")"
+check 'grep -qF "8: the signer would refuse k2-daemon-macos-aarch64 (u2) in the real run: k2sign: refused: the k2-ptyd inside k2-daemon-macos-aarch64 is not signed by team TESTTEAM" "$work/run2c.out"' \
     "the summary names the file, the slot and the signer's own reason" "$(grep -n "would refuse" "$work/run2c.out")"
 check 'grep -qE "^  (9a|10) +pass" "$work/run2c.out"' "the rehearsal still runs the steps after it" "$(tail -30 "$work/run2c.out")"
 check '[ ! -s "$T_LOG/forbidden.log" ]' "nothing publishing was called" "$(cat "$T_LOG/forbidden.log")"

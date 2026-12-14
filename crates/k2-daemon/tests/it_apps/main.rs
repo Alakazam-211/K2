@@ -61,6 +61,7 @@ mod apps_runtime_integration;
 mod apps_sew_template_integration;
 mod apps_static_integration;
 mod connections_resolve_integration;
+mod docs_rename_integration;
 mod fs_untitled_integration;
 #[cfg(unix)]
 mod handoff_keeps_app_connections;

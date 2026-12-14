@@ -204,6 +204,7 @@
 1 value crates/k2-daemon/src/cross_brand_clients.rs keeper: wire; our brand ids (k2-brand ours::OUR_IDS), matched against a login's app claim
 1 value crates/k2-daemon/src/daemon_stop.rs keeper: outside; launchd's job label (dev.k2.daemon); B9 reads it again
 1 value crates/k2-docs/src/docs/annotations.rs keeper: wire; a key in the purge answer, read by the CLI
+1 value crates/k2-docs/src/docs/person_writer.rs keeper: stored; the multiplayer kit keeps a tag made from it with each person's writer, so another value would leave those writers unused
 1 value crates/k2-daemon/src/domains/renew.rs keeper: stored; the domain renew record's source; the app reads it
 1 value crates/k2-daemon/src/email_notify/outcomes.rs keeper: stored; the email audit line's actor
 1 value crates/k2-daemon/src/firewall/mod.rs keeper: stored+wire; the firewall config's managedBy, as the app sends it (firewall/routes.rs)

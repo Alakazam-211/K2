@@ -731,7 +731,7 @@ pub fn writers_near_cap_line(key: &DocKey, count: u64, max: u64) -> String {
 /// that person owns in the doc, `why` the kit's own fixed words; never
 /// content.
 pub fn writer_per_visit_line(key: &DocKey, pid: &str, writers: u64, why: &str) -> String {
-    format!("[docs] WARN: a writer per visit key={} pid={pid} writers={writers} (K2 bug: {why})", key_label(key))
+    format!("[docs] WARN: a writer per visit key={} pid={pid} writers={writers} (a bug here: {why})", key_label(key))
 }
 
 /// The Access Audit outcome of [`AuditEvent::OpenedNoted`]: the doc and the
@@ -1177,7 +1177,7 @@ mod tests {
             let got = visits("notes/a.md", &JoinOptions::new());
             assert_eq!(got.len(), 1, "once per load: {got:?}");
             assert!(
-                got[0].starts_with("[docs] WARN: a writer per visit key=proj-123:notes/a.md pid=person:pat writers=8 (K2 bug: "),
+                got[0].starts_with("[docs] WARN: a writer per visit key=proj-123:notes/a.md pid=person:pat writers=8 (a bug here: "),
                 "{}",
                 got[0]
             );

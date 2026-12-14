@@ -140,6 +140,26 @@ function px(raw: string): number {
   return Number.isFinite(v) ? v : 0
 }
 
+const tokenPx = new Map<string, number>()
+
+/** A length token in px. A custom property reads back as it was written, so a
+ *  `calc()` has to be worked out by the browser: once for each value, on an
+ *  element that is never drawn. */
+function lengthPx(raw: string): number {
+  const value = raw.trim()
+  if (value === '' || /^[\d.]+(px)?$/.test(value)) return px(value)
+  const known = tokenPx.get(value)
+  if (known !== undefined) return known
+  const probe = document.createElement('div')
+  probe.hidden = true
+  probe.style.borderTopLeftRadius = value
+  document.body.appendChild(probe)
+  const got = px(getComputedStyle(probe).borderTopLeftRadius)
+  probe.remove()
+  tokenPx.set(value, got)
+  return got
+}
+
 /** The active look: Terminal cuts corners; everything else rounds them. */
 export function activeLook(): 'terminal' | 'glass' {
   return document.documentElement.getAttribute('data-style') === 'terminal' ? 'terminal' : 'glass'
@@ -171,7 +191,7 @@ export function measureFrame(target: HTMLElement, opened: string | undefined, ke
     tokens: {
       chamferControl: px(root.getPropertyValue('--chamfer-control')) || 5,
       chamferSurface: px(root.getPropertyValue('--chamfer-surface')) || 7,
-      radiusSelector: px(root.getPropertyValue('--radius-selector')),
+      radiusSelector: lengthPx(root.getPropertyValue('--radius-selector')),
     },
   })
   let free: Box[] = []

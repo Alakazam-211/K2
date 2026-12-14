@@ -20,6 +20,7 @@ import {
   placeCallout,
   placeCompactBar,
   unionLoops,
+  SQUARE_MAX_RADIUS,
   type Box,
 } from './hole'
 
@@ -83,6 +84,14 @@ describe('corners by look', () => {
     const box: Box = { left: 0, top: 0, width: 200, height: 100 }
     expect(cornerFor({ look: 'glass', target: box, targetRadius: 12, targetChamfer: null, tokens: TOKENS })).toEqual({ kind: 'round', r: 18 })
     expect(cornerFor({ look: 'glass', target: box, targetRadius: 0, targetChamfer: null, tokens: TOKENS })).toEqual({ kind: 'round', r: 12 })
+  })
+
+  it('guard: Glass: a pill’s token never rounds a square panel past the limit', () => {
+    const tokens = { ...TOKENS, radiusSelector: 9999 }
+    const panel: Box = { left: 0, top: 0, width: 600, height: 400 }
+    expect(cornerFor({ look: 'glass', target: panel, targetRadius: 0, targetChamfer: null, tokens })).toEqual({ kind: 'round', r: SQUARE_MAX_RADIUS + 6 })
+    // A target that is round itself keeps its own radius, above the limit too.
+    expect(cornerFor({ look: 'glass', target: panel, targetRadius: 40, targetChamfer: null, tokens })).toEqual({ kind: 'round', r: 46 })
   })
 
   it('Terminal: the control cut on controls, the surface cut on panels', () => {

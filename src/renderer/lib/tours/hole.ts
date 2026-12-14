@@ -210,8 +210,8 @@ export function clampHole(b: Box, viewport: { width: number; height: number }): 
  *    panel (an element marked `data-k2-chamfer="surface"`, or one taller
  *    than a control row).
  *  - Glass (and anything else): the target's own radius plus the pad. A
- *    pill stays a pill; a square target takes `--radius-selector` plus the
- *    pad. */
+ *    pill stays a pill; a square target takes `--radius-selector` (at most
+ *    `SQUARE_MAX_RADIUS`) plus the pad. */
 export function cornerFor(args: {
   look: 'terminal' | 'glass'
   target: Box
@@ -226,9 +226,13 @@ export function cornerFor(args: {
   }
   const pill = targetRadius > 0 && targetRadius >= Math.min(target.width, target.height) / 2 - 0.5
   if (pill) return { kind: 'round', r: (Math.min(target.width, target.height) + 2 * HOLE_PAD) / 2 }
-  const r = targetRadius > 0 ? targetRadius : tokens.radiusSelector
+  const r = targetRadius > 0 ? targetRadius : Math.min(tokens.radiusSelector, SQUARE_MAX_RADIUS)
   return { kind: 'round', r: r + HOLE_PAD }
 }
+
+/** The most a square target's hole is rounded, before the pad: some looks set
+ *  `--radius-selector` to a pill's 9999px, which would round a whole panel. */
+export const SQUARE_MAX_RADIUS = 16
 
 /** Taller than this is a panel, not a control (Terminal's cut). */
 export const PANEL_MIN_HEIGHT = 48

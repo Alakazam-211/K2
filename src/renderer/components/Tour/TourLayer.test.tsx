@@ -1142,3 +1142,33 @@ describe('the bar’s line and its Next', () => {
     expect(client.finish).toHaveBeenCalled()
   })
 })
+
+describe('the radius round a square target', () => {
+  afterEach(() => document.documentElement.removeAttribute('style'))
+
+  it('guard: a token written as a calc() is worked out, once, and leaves nothing on the page', () => {
+    document.documentElement.setAttribute('data-style', 'glass')
+    const square = anchor('square', { left: 100, top: 100, width: 300, height: 200 })
+    const real = window.getComputedStyle
+    let asked = 0
+    // The browser's part: jsdom doesn't work a calc() out.
+    const spy = vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
+      const cs = real.call(window, el, pseudo)
+      if (!(el instanceof HTMLElement) || !el.hidden) return cs
+      asked++
+      expect(el.style.borderTopLeftRadius).toContain('calc(')
+      return { borderTopLeftRadius: '16px' } as CSSStyleDeclaration
+    })
+    document.documentElement.style.setProperty('--radius-selector', 'calc(16px * 1)')
+    const before = document.body.childElementCount
+    expect(measureFrame(square, undefined).shape).toEqual({ kind: 'round', r: 22 })
+    expect(measureFrame(square, undefined).shape).toEqual({ kind: 'round', r: 22 })
+    expect(asked).toBe(1)
+    expect(document.body.childElementCount).toBe(before)
+    // Plain px needs no element.
+    document.documentElement.style.setProperty('--radius-selector', '6px')
+    expect(measureFrame(square, undefined).shape).toEqual({ kind: 'round', r: 12 })
+    expect(asked).toBe(1)
+    spy.mockRestore()
+  })
+})

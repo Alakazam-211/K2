@@ -77,13 +77,13 @@ fi
 echo "Installing frontend dependencies (bun install --frozen-lockfile)..."
 bun install --frozen-lockfile
 
-# Keep peak RSS comfortably inside the 12 GB macOS mini cap (measured 9.0G / 12.0G
-# with today's fat LTO and CARGO_BUILD_JOBS=4, sequential tauri + sidecars).
+# Keep peak RSS inside the 12 GB macOS mini cap: sequential tauri + sidecars, few jobs.
 APP_REL="target/x86_64-apple-darwin/release/bundle/macos/${K2RN_APP}"
 export K2_MAC_TARGET="x86_64-apple-darwin"
 export K2_MAC_BUILD_PARALLEL=0
-# K2 gives every job CARGO_BUILD_JOBS=<its --cpus> (7 here): too many for 12 GB.
-export CARGO_BUILD_JOBS="${K2_INTEL_CARGO_JOBS:-4}"
+# Whatever K2's hint says (the job's --cpus, 7 here): at the end several
+# programs link at once with fat LTO, and 4 of them took 12.1 GB (61bb2df0).
+export CARGO_BUILD_JOBS=2
 # Use checkout-local target/ so k2_build_mac_binaries' $out paths match.
 unset CARGO_TARGET_DIR
 # k2-node sets CI=1 for every job; `tauri build` accepts only true/false

@@ -65,7 +65,7 @@ assert 'k2_intel_compute_collect "$app"' in rmac
 assert 'unset APPLE_SIGNING_IDENTITY APPLE_TEAM_ID ASC_API_KEY_P8 ASC_API_KEY_ID ASC_API_ISSUER' in worker
 # A node's CI=1 is refused by `tauri build` (07992348): the worker sets true before it builds.
 # K2's own CARGO_BUILD_JOBS hint (the job's CPUs) never sets the job count: 12 GB.
-assert 'export CARGO_BUILD_JOBS="${K2_INTEL_CARGO_JOBS:-4}"' in worker and '${CARGO_BUILD_JOBS:-' not in worker
+assert '\nexport CARGO_BUILD_JOBS=2\n' in worker and '${CARGO_BUILD_JOBS:-' not in worker
 assert 0 <= worker.find('\nexport CI=true\n') < worker.find('k2_build_mac_binaries "$APP_REL"')
 assert 'codesign ' not in worker and 'notarytool' not in worker and 'k2sign' not in worker
 assert 'for v in GMAIL_CLIENT_ID GMAIL_CLIENT_SECRET MICROSOFT_CLIENT_ID; do' in worker

@@ -1,5 +1,6 @@
 import { useId } from 'react'
 import { DialogCloseButton, DialogScrim, useDialogCancel } from '@/components/ui'
+import { floatMaterial } from '@/components/ui/float-material'
 import type { ActiveAgent } from '@/stores/active-agents'
 
 interface AgentCloseDialogProps {
@@ -38,11 +39,8 @@ export default function AgentCloseDialog({
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="max-w-md w-full mx-4"
-        style={{
-          backgroundColor: 'var(--color-bg-stripe)',
-          border: '1px solid var(--color-border)',
-        }}
+        {...floatMaterial('dialog')}
+        className="max-w-md w-full mx-4 border border-[var(--color-border)] bg-[var(--color-bg-stripe)]"
       >
         {/* Header */}
         <div className="px-5 pt-5 pb-3 flex items-start justify-between gap-2">
@@ -100,7 +98,7 @@ export default function AgentCloseDialog({
           </button>
           <button
             onClick={onConfirm}
-            className="px-4 py-1.5 text-xs text-[var(--color-on-danger)] bg-[var(--color-danger)] hover:bg-[var(--color-danger-active)] transition-colors no-drag cursor-pointer"
+            className="px-[15px] py-[5px] text-xs text-[var(--color-on-danger)] bg-[var(--color-danger)] border border-[var(--color-danger)] hover:bg-[var(--color-danger-active)] hover:border-[var(--color-danger-active)] transition-colors no-drag cursor-pointer"
           >
             {mode === 'app' ? 'Quit Anyway' : 'Close Anyway'}
           </button>

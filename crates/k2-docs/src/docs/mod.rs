@@ -491,6 +491,20 @@ pub fn live_ready() -> bool {
 /// daemon can open it (the kit's `release()` flushes first). One-way:
 /// later calls get [`Unavailable::Released`]. Returns whether the store was
 /// open.
+///
+/// **The store is marked as closed cleanly first**, before any session ends.
+/// The kit does that when the last handle on the store goes, and an open
+/// tab's session holds one: the process was gone before it let go, so every
+/// ordinary restart with a document open looked like a crash to the next
+/// daemon. It then skipped version numbers, and the first words typed
+/// afterwards came back as "Not applied" though they had landed. Saving
+/// every change at once from here on makes all of it durable and takes the
+/// mark off in one commit, whoever still holds the store, also when the
+/// stop is cut short after it. The next start groups its saves as ever.
+///
+/// The sessions then end with the kit's `release()`, not its `close_where`:
+/// that one tells every tab its core was switched off, and the app would
+/// leave the live editor; this one tells it the server is restarting.
 pub fn release(why: &str) -> bool {
     let rt = {
         let mut s = slot().write().expect("docs slot");
@@ -499,6 +513,9 @@ pub fn release(why: &str) -> bool {
             _ => return false,
         }
     };
+    if let Err(e) = rt.manager.set_commit_durability(CommitDurability::Immediate) {
+        log_debug!("[docs] WARN: release ({why}): the store isn't marked as closed cleanly: {e}");
+    }
     if let Err(e) = rt.manager.release() {
         log_debug!("[docs] WARN: release ({why}): {e}");
     }

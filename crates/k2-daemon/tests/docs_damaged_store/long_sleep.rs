@@ -19,15 +19,15 @@ use super::*;
 /// The edit without an answer: after `asleep: a`, the same on both machines.
 const SAME: &str = "z";
 
-struct Tab {
-    ws: WebSocket<MaybeTlsStream<TcpStream>>,
+pub(super) struct Tab {
+    pub(super) ws: WebSocket<MaybeTlsStream<TcpStream>>,
     client: u64,
-    version: u64,
-    text: Option<String>,
+    pub(super) version: u64,
+    pub(super) text: Option<String>,
 }
 
 /// `token`'s person opens `p` in a tab.
-fn open(d: &Daemon, token: &str, p: &Path, extra: &str) -> Tab {
+pub(super) fn open(d: &Daemon, token: &str, p: &Path, extra: &str) -> Tab {
     let url = format!("ws://127.0.0.1:{}/cli/docs/live?token={token}&doc={}&root=source{extra}", d.port, p.display());
     let (mut ws, _) = tungstenite::connect(&url).unwrap_or_else(|e| panic!("the Live socket opens: {e}"));
     match ws.get_mut() {
@@ -45,7 +45,7 @@ fn open(d: &Daemon, token: &str, p: &Path, extra: &str) -> Tab {
 
 impl Tab {
     /// The next frame that `is`; the socket's 30 s timeout bounds the wait.
-    fn until(&mut self, what: &str, is: impl Fn(&J) -> bool) -> J {
+    pub(super) fn until(&mut self, what: &str, is: impl Fn(&J) -> bool) -> J {
         loop {
             match self.ws.read().unwrap_or_else(|e| panic!("waiting for {what}: {e}")) {
                 Message::Text(t) => {
@@ -65,12 +65,12 @@ impl Tab {
     }
 
     /// Sends `insert` at `at`, as edit `op` on this tab's version.
-    fn sends(&mut self, op: u64, at: usize, insert: &str) {
+    pub(super) fn sends(&mut self, op: u64, at: usize, insert: &str) {
         self.send(json!({"type":"edit","op":op,"root":"source","base":self.version,"hunks":[{"start":at,"end":at,"insert":insert}]}));
     }
 
     /// The same, and it lands.
-    fn types(&mut self, op: u64, at: usize, insert: &str) {
+    pub(super) fn types(&mut self, op: u64, at: usize, insert: &str) {
         self.sends(op, at, insert);
         let r = self.until("the edit's answer", |f| f["op"] == op);
         assert_eq!(r["type"], "ack", "the edit must land: {r}");

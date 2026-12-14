@@ -31,6 +31,8 @@ use tokio_tungstenite::tungstenite;
 mod psd;
 #[path = "docs_damaged_store/long_sleep.rs"]
 mod long_sleep;
+#[path = "docs_damaged_store/normal_stop.rs"]
+mod normal_stop;
 
 /// The kit's tables the rows are in (`store/mod.rs`, `store/blob.rs`), by
 /// their names on disk.

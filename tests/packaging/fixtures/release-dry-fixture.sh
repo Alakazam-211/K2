@@ -323,9 +323,11 @@ for _f in k2_daemon_helper_verify k2_daemon_helper_verify_signed k2_screen_helpe
     k2_screen_helper_verify_tarball k2_standalone_macos_daemon_poll k2_standalone_macos_daemon_wait k2_standalone_macos_daemon_kill \
     k2_mac_k5_cli_targets_check k2_k5_cli_sign k2_k5_cli_verify_signed k2_k5_cli_verify_shipped k2_k5_cli_verify_tarball \
     k2_bridge_strings_check k2_bundled_script_check k2_assert_mac_app_arch \
+    k2_standalone_check_header_pad \
     k5_handover_sign k5_handover_verify k5_handover_verify_signed k5_handover_verify_absent; do
     eval "$_f() { :; }"
 done
+k2_daemon_helper_exe() { printf '%s/Contents/Helpers/%s/Contents/MacOS/k2-daemon' "$1" "${K2RN_DAEMON_APP:-K2 Daemon.app}"; }
 # K5 Handover.app rides brand k5's bundle only (scripts/macos-handover-helper-app.sh).
 k5_handover_wanted() { [ "$RELEASE_BRAND_ID" = k5 ]; }
 k2_standalone_macos_daemon_start() { K2_STANDALONE_RC=0; echo "standalone-start" >> "$T_LOG/ran.log"; }

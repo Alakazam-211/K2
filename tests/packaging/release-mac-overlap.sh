@@ -62,6 +62,9 @@ if [ "$sub" = pack ]; then
     shasum -a 256 "$exp" | cut -d' ' -f1 >> "$out"
     chmod +x "$out"
     echo "k2-embed-pack: packed $daemon -> $out"
+elif [ "$sub" = check-header ]; then
+    [ -f "$daemon" ] || exit 1
+    echo "k2-embed-pack: header-pad ok $daemon (available=4096B needed=840B slack=3256B)"
 elif [ "$sub" = verify ]; then
     grep -q "$(shasum -a 256 "$ptyd" | cut -d' ' -f1)" "$daemon"
     grep -q "$(shasum -a 256 "$exp" | cut -d' ' -f1)" "$daemon"

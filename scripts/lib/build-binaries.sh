@@ -554,6 +554,7 @@ _k2_build_mac_binaries() {
         [ -x "$out/$bin" ] || { echo "FATAL: $bin missing at $out/$bin after cargo build" >&2; return 1; }
     done
     assert_daemon_oauth_not_placeholder "$out/k2-daemon" || return 1
+    k2_standalone_check_header_pad "$out/k2-daemon" "$PWD" || return 1
 
     echo ""; echo "  Bundling sidecars into $app..."
     # k2-daemon lives in a nested background-only helper app so Activity

@@ -193,12 +193,27 @@ while [ $# -gt 0 ]; do
 done
 if [ "$sub" = pack ]; then
     [ -f "$daemon" ] && [ -f "$ptyd" ] && [ -f "$exp" ] || exit 1
+    if [ -n "${STUB_PACK_FAIL_RC:-}" ]; then
+        echo "${STUB_PACK_FAIL_MSG:-k2-embed-pack: error: stub pack refusal}" >&2
+        exit "$STUB_PACK_FAIL_RC"
+    fi
     cat "$daemon" > "$out"
     printf '\n# __K2EMBED ' >> "$out"
     [ "${STUB_NO_EMBED:-0}" = 1 ] || shasum -a 256 "$ptyd" | cut -d' ' -f1 >> "$out"
     [ "${STUB_NO_EXPORT_EMBED:-0}" = 1 ] || shasum -a 256 "$exp" | cut -d' ' -f1 >> "$out"
     chmod +x "$out"
     echo "k2-embed-pack: packed $daemon -> $out"
+elif [ "$sub" = check-header ]; then
+    [ -f "$daemon" ] || exit 1
+    if [ "${STUB_HEADER_PAD_FAIL:-0}" = 1 ]; then
+        echo "k2-embed-pack: error: check-header $daemon failed: not enough Mach-O header padding before first section: need 840 bytes, have 768 bytes (link k2-daemon with -Wl,-headerpad,400)" >&2
+        exit 65
+    fi
+    if [ "${STUB_HEADER_PAD_BAD_MAGIC:-0}" = 1 ]; then
+        echo "k2-embed-pack: error: check-header $daemon failed: expected 64-bit little-endian Mach-O (0xfeedfacf), got 0xdeadbeef" >&2
+        exit 1
+    fi
+    echo "k2-embed-pack: header-pad ok $daemon (available=4096B needed=840B slack=3256B)"
 elif [ "$sub" = verify ]; then
     [ -f "$daemon" ] && [ "$req_cs" = 1 ] || exit 1
     [ "${STUB_NO_EMBED:-0}" = 1 ] || grep -q "$(shasum -a 256 "$ptyd" | cut -d' ' -f1)" "$daemon"
@@ -328,6 +343,156 @@ K2_STANDALONE_EMBED_MODE=cargo CARGO_TARGET_DIR="$work/proj/target" PATH="$stub:
 grep -q "$sha" "$work/standalone-cargo" && grep -q "$esha" "$work/standalone-cargo" \
     || { echo "FAIL: cargo fallback daemon missing embeds"; exit 1; }
 rm -f "$work/standalone-cargo"
+
+# ── R4 header-padding hardening: early check + targeted cargo fallback ──
+# (a) k2_standalone_check_header_pad passes when padded, fails loudly when unpadded
+# or malformed, and skips cleanly under K2_STANDALONE_EMBED_MODE=cargo.
+chk_out="$(CARGO_TARGET_DIR="$work/proj/target" PATH="$stub:$PATH" \
+    k2_standalone_check_header_pad "$pdir/k2-daemon" "$work/proj" 2>&1)" \
+    || { echo "FAIL: k2_standalone_check_header_pad refused padded daemon: $chk_out"; exit 1; }
+grep -q "k2-embed-pack: header-pad ok " <<<"$chk_out" \
+    || { echo "FAIL: unexpected header-pad ok output: $chk_out"; exit 1; }
+
+chk_fail_out=""
+if chk_fail_out="$(STUB_HEADER_PAD_FAIL=1 CARGO_TARGET_DIR="$work/proj/target" PATH="$stub:$PATH" \
+    k2_standalone_check_header_pad "$pdir/k2-daemon" "$work/proj" 2>&1)"; then
+    echo "FAIL: k2_standalone_check_header_pad passed on unpadded daemon"; exit 1
+fi
+grep -q "failed Mach-O header-pad check (exit 65)" <<<"$chk_fail_out" \
+    && grep -q -- "-Wl,-headerpad,400" <<<"$chk_fail_out" \
+    && grep -q "K2_STANDALONE_EMBED_MODE=cargo" <<<"$chk_fail_out" \
+    || { echo "FAIL: unpadded check-header output missing expected guidance: $chk_fail_out"; exit 1; }
+
+if STUB_HEADER_PAD_BAD_MAGIC=1 CARGO_TARGET_DIR="$work/proj/target" PATH="$stub:$PATH" \
+    k2_standalone_check_header_pad "$pdir/k2-daemon" "$work/proj" >/dev/null 2>&1; then
+    echo "FAIL: k2_standalone_check_header_pad passed on bad magic"; exit 1
+fi
+
+: > "$work/cargo.log"
+chk_skip_out="$(STUB_CARGO_LOG="$work/cargo.log" K2_STANDALONE_EMBED_MODE=cargo STUB_HEADER_PAD_FAIL=1 \
+    CARGO_TARGET_DIR="$work/proj/target" PATH="$stub:$PATH" \
+    k2_standalone_check_header_pad "$pdir/k2-daemon" "$work/proj" 2>&1)" \
+    || { echo "FAIL: k2_standalone_check_header_pad failed under K2_STANDALONE_EMBED_MODE=cargo: $chk_skip_out"; exit 1; }
+grep -q "Skipping Mach-O header-pad check (K2_STANDALONE_EMBED_MODE=cargo)" <<<"$chk_skip_out" \
+    && [ ! -s "$work/cargo.log" ] \
+    || { echo "FAIL: cargo mode did not skip header-pad check cleanly: $chk_skip_out"; exit 1; }
+
+# Static wiring: early check runs before signing in BOTH ARM Step 2 and Intel Step 7.2.
+python3 -I - "$here/scripts/lib/build-binaries.sh" "$here/scripts/release.sh" "$here/scripts/lib/release-mac.sh" <<'PY' \
+    || { echo "FAIL: early k2_standalone_check_header_pad wiring check failed"; exit 1; }
+import sys
+bb, rel, rmac = [open(p).read() for p in sys.argv[1:4]]
+# ARM Step 2 (and local Intel): build-binaries.sh checks header pad after link and before bundling.
+oauth_pos = bb.index('assert_daemon_oauth_not_placeholder "$out/k2-daemon" || return 1')
+pad_bb = bb.index('k2_standalone_check_header_pad "$out/k2-daemon" "$PWD" || return 1')
+asm_pos = bb.index('k2_daemon_helper_assemble "$app"')
+assert oauth_pos < pad_bb < asm_pos, (oauth_pos, pad_bb, asm_pos)
+# release.sh runs Step 2 build before Step 3 signing.
+step2 = rel.index('k2_build_mac_binaries "target/release/bundle/macos/${K2RN_APP}"')
+step3_sign = rel.index('k2_daemon_helper_sign "target/release/bundle/macos/${K2RN_APP}"')
+assert step2 < step3_sign, (step2, step3_sign)
+# Intel Step 7.2 (both compute-collect and local cross-build): release-mac.sh checks header pad before signing.
+collect_pos = rmac.index('k2_intel_compute_collect "$app"')
+pad_intel = rmac.index('k2_standalone_check_header_pad "$(k2_daemon_helper_exe "$app")" "$PROJECT_DIR" || return 1')
+sign_intel = rmac.index('k2_mac_sign_app "$app" "$identity" "$ent" "$dent" || return 1')
+assert collect_pos < pad_intel < sign_intel, (collect_pos, pad_intel, sign_intel)
+PY
+
+# (b) _k2_standalone_pack falls back to _k2_standalone_cargo with a loud warning
+# ONLY on insufficient header padding (exit 65, or defense-in-depth message match),
+# in BOTH foreground and background (start + finish) flows.
+: > "$work/cargo.log"
+fb_fg_out="$(STUB_CARGO_LOG="$work/cargo.log" STUB_PACK_FAIL_RC=65 \
+    STUB_PACK_FAIL_MSG="k2-embed-pack: error: inject __K2EMBED failed: not enough Mach-O header padding before first section: need 840 bytes, have 768 bytes" \
+    CARGO_TARGET_DIR="$work/proj/target" PATH="$stub:$PATH" \
+    k2_build_standalone_macos_daemon "$app" "$work/standalone-fb-fg" "$work/proj" 2>&1)" \
+    || { echo "FAIL: foreground header-pad fallback to cargo failed: $fb_fg_out"; exit 1; }
+grep -q "WARNING: k2-embed-pack refused " <<<"$fb_fg_out" \
+    && grep -q "not enough Mach-O header padding" <<<"$fb_fg_out" \
+    && grep -q "falling back to K2_STANDALONE_EMBED_MODE=cargo for this arch" <<<"$fb_fg_out" \
+    || { echo "FAIL: foreground fallback missing loud warning: $fb_fg_out"; exit 1; }
+grep -q -- "-p k2-daemon" "$work/cargo.log" \
+    || { echo "FAIL: foreground fallback did not invoke cargo build: $(cat "$work/cargo.log")"; exit 1; }
+grep -q "daemon-bytes" "$work/standalone-fb-fg" \
+    && grep -q "$sha" "$work/standalone-fb-fg" && grep -q "$esha" "$work/standalone-fb-fg" \
+    || { echo "FAIL: foreground fallback daemon missing expected embeds"; exit 1; }
+if ls "$work"/standalone-fb-fg.pack.*.tmp >/dev/null 2>&1; then
+    echo "FAIL: foreground fallback left temp pack file behind"; exit 1
+fi
+rm -f "$work/standalone-fb-fg"
+
+# Defense-in-depth: non-zero exit with "not enough Mach-O header padding" message also falls back.
+: > "$work/cargo.log"
+fb_msg_out="$(STUB_CARGO_LOG="$work/cargo.log" STUB_PACK_FAIL_RC=1 \
+    STUB_PACK_FAIL_MSG="k2-embed-pack: error: inject __K2EMBED failed: not enough Mach-O header padding before first section" \
+    CARGO_TARGET_DIR="$work/proj/target" PATH="$stub:$PATH" \
+    k2_build_standalone_macos_daemon "$app" "$work/standalone-fb-msg" "$work/proj" 2>&1)" \
+    || { echo "FAIL: message-matched header-pad fallback failed: $fb_msg_out"; exit 1; }
+grep -q "falling back to K2_STANDALONE_EMBED_MODE=cargo for this arch" <<<"$fb_msg_out" \
+    && grep -q -- "-p k2-daemon" "$work/cargo.log" \
+    && grep -q "$sha" "$work/standalone-fb-msg" && grep -q "$esha" "$work/standalone-fb-msg" \
+    || { echo "FAIL: message-matched fallback did not produce verified cargo daemon"; exit 1; }
+rm -f "$work/standalone-fb-msg"
+
+# Background flow (start + finish) handles header-pad fallback cleanly!
+fb_stage="$work/stage-fb"
+: > "$work/cargo.log"
+STUB_CARGO_LOG="$work/cargo.log" STUB_PACK_FAIL_RC=65 \
+    STUB_PACK_FAIL_MSG="k2-embed-pack: error: inject __K2EMBED failed: not enough Mach-O header padding before first section" \
+    CARGO_TARGET_DIR="$work/proj/target" PATH="$stub:$PATH" \
+    k2_standalone_macos_daemon_start "$app" "$fb_stage" "$work/proj" >/dev/null \
+    || { echo "FAIL: background start failed for header-pad fallback test"; exit 1; }
+PATH="$stub:$PATH" k2_standalone_macos_daemon_finish "$app" "$fb_stage" "$work/standalone-fb-bg" > "$work/fb-fin.log" 2>&1 \
+    || { echo "FAIL: background finish failed after header-pad cargo fallback:"; cat "$work/fb-fin.log" >&2; cat "$fb_stage/build.log" >&2; exit 1; }
+[ "$(cat "$fb_stage/embed-mode" 2>/dev/null)" = cargo ] \
+    || { echo "FAIL: expected $fb_stage/embed-mode=cargo, got: $(cat "$fb_stage/embed-mode" 2>/dev/null)"; exit 1; }
+grep -q "WARNING: k2-embed-pack refused " "$work/fb-fin.log" \
+    && grep -q "falling back to K2_STANDALONE_EMBED_MODE=cargo for this arch" "$work/fb-fin.log" \
+    || { echo "FAIL: background finish did not surface fallback warning: $(cat "$work/fb-fin.log")"; exit 1; }
+grep -q "daemon-bytes" "$work/standalone-fb-bg" \
+    && grep -q "$sha" "$work/standalone-fb-bg" && grep -q "$esha" "$work/standalone-fb-bg" \
+    || { echo "FAIL: background fallback daemon missing expected embeds"; exit 1; }
+rm -f "$work/standalone-fb-bg"
+
+# (c) _k2_standalone_pack MUST NOT fall back to cargo on ANY other refusal (exit 1
+# without header-padding error: unsigned helper, unknown load cmd, corrupt input).
+for non_pad_msg in \
+    "k2-embed-pack: error: inject __K2EMBED failed: invalid embedded k2-export Mach-O: missing LC_CODE_SIGNATURE" \
+    "k2-embed-pack: error: inject __K2EMBED failed: unrecognized Mach-O load command 0xfe; refusing to relocate blindly" \
+    "k2-embed-pack: error: inject __K2EMBED failed: expected 64-bit little-endian Mach-O (0xfeedfacf), got 0xdeadbeef"; do
+    : > "$work/cargo.log"
+    nofb_out=""
+    if nofb_out="$(STUB_CARGO_LOG="$work/cargo.log" STUB_PACK_FAIL_RC=1 STUB_PACK_FAIL_MSG="$non_pad_msg" \
+        CARGO_TARGET_DIR="$work/proj/target" PATH="$stub:$PATH" \
+        k2_build_standalone_macos_daemon "$app" "$work/standalone-nofb" "$work/proj" 2>&1)"; then
+        echo "FAIL: non-padding pack refusal unexpectedly succeeded ($non_pad_msg)"; exit 1
+    fi
+    if grep -q -- "-p k2-daemon" "$work/cargo.log"; then
+        echo "FAIL: non-padding pack refusal fell back to cargo ($non_pad_msg): $(cat "$work/cargo.log")"; exit 1
+    fi
+    if grep -q "falling back to K2_STANDALONE_EMBED_MODE=cargo" <<<"$nofb_out"; then
+        echo "FAIL: non-padding pack refusal logged cargo fallback ($non_pad_msg): $nofb_out"; exit 1
+    fi
+    [ ! -e "$work/standalone-nofb" ] || { echo "FAIL: non-padding refusal published $work/standalone-nofb"; exit 1; }
+done
+
+# Background flow MUST ALSO fail loudly without cargo fallback on non-padding refusal.
+nofb_stage="$work/stage-nofb"
+: > "$work/cargo.log"
+STUB_CARGO_LOG="$work/cargo.log" STUB_PACK_FAIL_RC=1 \
+    STUB_PACK_FAIL_MSG="k2-embed-pack: error: inject __K2EMBED failed: unrecognized Mach-O load command 0xfe" \
+    CARGO_TARGET_DIR="$work/proj/target" PATH="$stub:$PATH" \
+    k2_standalone_macos_daemon_start "$app" "$nofb_stage" "$work/proj" >/dev/null \
+    || { echo "FAIL: background start failed for non-padding refusal test"; exit 1; }
+if PATH="$stub:$PATH" k2_standalone_macos_daemon_finish "$app" "$nofb_stage" "$work/standalone-nofb-bg" > "$work/nofb-fin.log" 2>&1; then
+    echo "FAIL: background finish unexpectedly succeeded on non-padding pack refusal"; exit 1
+fi
+grep -q "FATAL: k2-embed-pack failed" "$nofb_stage/build.log" \
+    || { echo "FAIL: background non-padding refusal missing FATAL in build.log: $(cat "$nofb_stage/build.log")"; exit 1; }
+if grep -q -- "-p k2-daemon" "$work/cargo.log"; then
+    echo "FAIL: background non-padding pack refusal fell back to cargo: $(cat "$work/cargo.log")"; exit 1
+fi
+[ ! -e "$work/standalone-nofb-bg" ] || { echo "FAIL: background non-padding refusal published daemon"; exit 1; }
 grep -q '^k2_build_standalone_macos_daemon "$PROJECT_DIR/target/release/bundle/macos/${K2RN_APP}" "$DIST_DIR/$MAC_ASSET" "$PROJECT_DIR"$' "$here/scripts/release.sh" \
     || { echo "FAIL: release.sh doesn't build the standalone daemon with the embedded k2-ptyd"; exit 1; }
 if grep -q 'cp "$PROJECT_DIR/target/release/k2-daemon" "$DIST_DIR/$MAC_ASSET"' "$here/scripts/release.sh"; then

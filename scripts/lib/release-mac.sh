@@ -281,6 +281,7 @@ k2_intel_app_leg() {
             k2_build_mac_binaries "$app" || { echo "FATAL: the Intel app's build failed" >&2; return 1; }
     fi
     k2_assert_mac_app_arch "$app" x86_64 || return 1
+    k2_standalone_check_header_pad "$(k2_daemon_helper_exe "$app")" "$PROJECT_DIR" || return 1
     echo "  Signing the Intel app..."
     k2_mac_sign_app "$app" "$identity" "$ent" "$dent" || return 1
     k2_assert_mac_app_arch "$app" x86_64 || return 1

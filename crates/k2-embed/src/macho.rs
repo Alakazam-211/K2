@@ -84,6 +84,23 @@ pub const LC_FUNCTION_VARIANT_FIXUPS: u32 = 0x38;
 pub const LC_TARGET_TRIPLE: u32 = 0x39;
 pub const LC_LAZY_LOAD_DYLIB_INFO: u32 = 0x3A;
 
+/// Dedicated CLI exit code when a Mach-O lacks enough header padding for
+/// `__K2EMBED,__payload` plus the reserved 16-byte `LC_CODE_SIGNATURE` slot.
+/// Both `check-header` and `pack` return this exit code so release scripts can
+/// distinguish insufficient header padding from all other errors (which exit `1`).
+pub const EXIT_INSUFFICIENT_HEADER_PAD: i32 = 65;
+
+/// Summary emitted by [`check_header_pad`] describing Mach-O header padding
+/// headroom before the first section (or `__LINKEDIT`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HeaderPadReport {
+    pub cpu_type: u32,
+    pub stripped_code_signature: bool,
+    pub needed: u64,
+    pub available: u64,
+    pub slack: u64,
+}
+
 /// Summary emitted by [`inject_k2embed`] describing the rewritten Mach-O.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PackReport {
@@ -540,24 +557,23 @@ fn validate_chained_fixups(
     Ok(())
 }
 
-/// Inject a page-aligned read-only non-executable `LC_SEGMENT_64`
-/// (`__K2EMBED`, section `__payload`) containing `K2_EMBED_V1` (`ptyd_bytes` +
-/// `export_bytes` + ASCII 64-hex SHA-256s) immediately before `__LINKEDIT`.
-///
-/// Strips any existing `LC_CODE_SIGNATURE` cleanly, relocates `__LINKEDIT` and
-/// every load command offset into `__LINKEDIT`, verifies all invariants, and
-/// returns the new Mach-O bytes ready for ad-hoc re-signing (`codesign -s - --force`).
-pub fn inject_k2embed(
-    daemon_bytes: &[u8],
-    ptyd_bytes: &[u8],
-    export_bytes: &[u8],
-) -> Result<(Vec<u8>, PackReport), MachoError> {
-    let hdr = parse_header(daemon_bytes)?;
-    let page_size = arch_page_size(hdr.cputype, hdr.cpusubtype)?;
-    validate_embedded_macho(ptyd_bytes, hdr.cputype, hdr.cpusubtype, "k2-ptyd")?;
-    validate_embedded_macho(export_bytes, hdr.cputype, hdr.cpusubtype, "k2-export")?;
+struct AnalyzedDaemon {
+    hdr: MachHeader64,
+    page_size: u64,
+    cmds: Vec<LoadCmdRef>,
+    le: SegmentInfo,
+    stripped_sig: bool,
+    stripped_le_end: u64,
+    new_ncmds: u32,
+    new_sizeofcmds: usize,
+    pad: HeaderPadReport,
+}
 
-    let payload = encode_v1(ptyd_bytes, export_bytes)?;
+fn analyze_packable_daemon_body(
+    daemon_bytes: &[u8],
+    hdr: MachHeader64,
+    page_size: u64,
+) -> Result<AnalyzedDaemon, MachoError> {
     let cmds = parse_load_commands(daemon_bytes, &hdr)?;
 
     // Pass 1: inspect every load command, locate __LINKEDIT and optional
@@ -705,7 +721,6 @@ pub fn inject_k2embed(
     } else {
         old_le_end
     };
-    let stripped_le_len = stripped_le_end - le.fileoff;
 
     // Verify every __LINKEDIT-referencing load command lies strictly within
     // [le.fileoff, stripped_le_end] (so stripping LC_CODE_SIGNATURE cannot clip any table).
@@ -792,18 +807,78 @@ pub fn inject_k2embed(
         .and_then(|v| v.checked_add(EMBED_CMD_SIZE))
         .ok_or(MachoError::BadLoadCommands("sizeofcmds overflow"))?;
 
-    let min_boundary = if first_section_off == u64::MAX {
+    let available = if first_section_off == u64::MAX {
         le.fileoff
     } else {
         first_section_off.min(le.fileoff)
     };
-    let required_header_space = (MACH_HEADER_64_SIZE + new_sizeofcmds + CODE_SIG_CMD_SIZE) as u64;
-    if required_header_space > min_boundary {
-        return Err(MachoError::InsufficientHeaderPadding {
-            need: required_header_space,
-            have: min_boundary,
-        });
+    let needed = (MACH_HEADER_64_SIZE + new_sizeofcmds + CODE_SIG_CMD_SIZE) as u64;
+    if needed > available {
+        return Err(MachoError::InsufficientHeaderPadding { need: needed, have: available });
     }
+    let slack = available - needed;
+
+    Ok(AnalyzedDaemon {
+        hdr,
+        page_size,
+        cmds,
+        le,
+        stripped_sig,
+        stripped_le_end,
+        new_ncmds,
+        new_sizeofcmds,
+        pad: HeaderPadReport {
+            cpu_type: hdr.cputype,
+            stripped_code_signature: stripped_sig,
+            needed,
+            available,
+            slack,
+        },
+    })
+}
+
+/// Check that a 64-bit Mach-O daemon binary is packable and has enough header
+/// padding before its first section to inject `__K2EMBED,__payload` plus
+/// reserve a 16-byte `LC_CODE_SIGNATURE` slot for post-pack `codesign`.
+///
+/// Shares the exact Mach-O parsing, load-command validation, `LC_CODE_SIGNATURE`
+/// stripping calculation, and `first_section_off` check with [`inject_k2embed`].
+pub fn check_header_pad(daemon_bytes: &[u8]) -> Result<HeaderPadReport, MachoError> {
+    let hdr = parse_header(daemon_bytes)?;
+    let page_size = arch_page_size(hdr.cputype, hdr.cpusubtype)?;
+    analyze_packable_daemon_body(daemon_bytes, hdr, page_size).map(|a| a.pad)
+}
+
+/// Inject a page-aligned read-only non-executable `LC_SEGMENT_64`
+/// (`__K2EMBED`, section `__payload`) containing `K2_EMBED_V1` (`ptyd_bytes` +
+/// `export_bytes` + ASCII 64-hex SHA-256s) immediately before `__LINKEDIT`.
+///
+/// Strips any existing `LC_CODE_SIGNATURE` cleanly, relocates `__LINKEDIT` and
+/// every load command offset into `__LINKEDIT`, verifies all invariants, and
+/// returns the new Mach-O bytes ready for ad-hoc re-signing (`codesign -s - --force`).
+pub fn inject_k2embed(
+    daemon_bytes: &[u8],
+    ptyd_bytes: &[u8],
+    export_bytes: &[u8],
+) -> Result<(Vec<u8>, PackReport), MachoError> {
+    let hdr = parse_header(daemon_bytes)?;
+    let page_size = arch_page_size(hdr.cputype, hdr.cpusubtype)?;
+    validate_embedded_macho(ptyd_bytes, hdr.cputype, hdr.cpusubtype, "k2-ptyd")?;
+    validate_embedded_macho(export_bytes, hdr.cputype, hdr.cpusubtype, "k2-export")?;
+
+    let payload = encode_v1(ptyd_bytes, export_bytes)?;
+    let AnalyzedDaemon {
+        hdr,
+        page_size,
+        cmds,
+        le,
+        stripped_sig,
+        stripped_le_end,
+        new_ncmds,
+        new_sizeofcmds,
+        pad: _,
+    } = analyze_packable_daemon_body(daemon_bytes, hdr, page_size)?;
+    let stripped_le_len = stripped_le_end - le.fileoff;
 
     // Compute new __K2EMBED geometry and __LINKEDIT relocation delta.
     let embed_fileoff = le.fileoff;
@@ -1712,5 +1787,51 @@ mod tests {
             packed[slot_start..slot_end].iter().all(|&b| b == 0),
             "reserved 16-byte LC_CODE_SIGNATURE header slot must be zero-filled"
         );
+    }
+
+    #[test]
+    fn check_header_pad_passes_for_padded_arm64_and_x86_64() {
+        for (cpu, sub, text_off) in [
+            (CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_ALL, 0x1000u32),
+            (CPU_TYPE_X86_64, CPU_SUBTYPE_X86_64_ALL, 0x800u32),
+        ] {
+            let signed = make_synthetic_macho(cpu, sub, text_off, true, false, 0x31);
+            let unsigned = make_synthetic_macho(cpu, sub, text_off, false, false, 0x31);
+
+            let rep_signed = check_header_pad(&signed).expect("padded signed macho");
+            let rep_unsigned = check_header_pad(&unsigned).expect("padded unsigned macho");
+            assert_eq!(rep_signed.cpu_type, cpu);
+            assert!(rep_signed.stripped_code_signature);
+            assert!(!rep_unsigned.stripped_code_signature);
+            assert_eq!(rep_signed.available, text_off as u64);
+            assert_eq!(rep_unsigned.available, text_off as u64);
+            assert_eq!(
+                rep_signed.needed, rep_unsigned.needed,
+                "signed and unsigned builds must require identical header space after LC_CODE_SIGNATURE stripping"
+            );
+            assert_eq!(rep_signed.slack, rep_signed.available - rep_signed.needed);
+            assert_eq!(rep_unsigned.slack, rep_unsigned.available - rep_unsigned.needed);
+        }
+    }
+
+    #[test]
+    fn check_header_pad_rejects_unpadded_bad_magic_and_unknown_load_cmd() {
+        let unpadded = make_synthetic_macho(CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_ALL, 0x300, true, false, 0x41);
+        let err = check_header_pad(&unpadded).expect_err("unpadded macho must fail");
+        assert!(
+            matches!(err, MachoError::InsufficientHeaderPadding { need, have } if need > have && have == 0x300),
+            "got {err:?}"
+        );
+
+        let mut bad_magic = unpadded.clone();
+        write_u32(&mut bad_magic, 0, 0xDEAD_BEEF);
+        assert_eq!(check_header_pad(&bad_magic), Err(MachoError::NotMacho64(0xDEAD_BEEF)));
+
+        let mut bad_lc = make_synthetic_macho(CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_ALL, 0x1000, true, false, 0x42);
+        let hdr = parse_header(&bad_lc).unwrap();
+        let cmds = parse_load_commands(&bad_lc, &hdr).unwrap();
+        let uuid = cmds.iter().find(|c| c.cmd == LC_UUID).unwrap();
+        write_u32(&mut bad_lc, uuid.offset, 0x0000_00FE);
+        assert_eq!(check_header_pad(&bad_lc), Err(MachoError::UnknownLoadCommand(0xFE)));
     }
 }

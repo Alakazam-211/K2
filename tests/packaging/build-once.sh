@@ -68,15 +68,23 @@ cat > "$stub/cargo" <<'EOF'
 set -euo pipefail
 printf '%s\tembed=%s\texport=%s\n' "$*" "${K2_PTYD_EMBED:-}" "${K2_EXPORT_EMBED:-}" >> "$CALLS"
 printf 'target=%s jobs=%s\n' "${CARGO_TARGET_DIR:-}" "${CARGO_BUILD_JOBS:-}" >> "$CALLS.env"
-printf 'cargo %s\n' "${CARGO_ENCODED_RUSTFLAGS:-none}" | tr '\037' '|' >> "$CALLS.rf"
+case " $* " in
+    *" -p k2-embed "*) ;;
+    *) printf 'cargo %s\n' "${CARGO_ENCODED_RUSTFLAGS:-none}" | tr '\037' '|' >> "$CALLS.rf" ;;
+esac
 # Parallel proof: the tauri build must already be running while we build
 # (STUB_MEET=1); in the serial order it never is, so this times out.
 if [ "${STUB_MEET:-0}" = 1 ]; then
     case " $* " in
-        *" -p k5-cli "*) : > "$MEET/k5cli" ;;
-        *) : > "$MEET/cargo" ;;
+        *" -p k2-embed "*) ;;
+        *)
+            case " $* " in
+                *" -p k5-cli "*) : > "$MEET/k5cli" ;;
+                *) : > "$MEET/cargo" ;;
+            esac
+            i=0; while [ ! -e "$MEET/tauri" ]; do i=$((i + 1)); [ "$i" -lt 100 ] || { echo "stub cargo: tauri build never ran beside me" >&2; exit 1; }; sleep 0.1; done
+            ;;
     esac
-    i=0; while [ ! -e "$MEET/tauri" ]; do i=$((i + 1)); [ "$i" -lt 100 ] || { echo "stub cargo: tauri build never ran beside me" >&2; exit 1; }; sleep 0.1; done
 fi
 [ "${STUB_CARGO_FAIL:-0}" = 1 ] && { echo "stub cargo: failing on purpose" >&2; exit 101; }
 # --target T (any number): each lands in <target>/T/release, as cargo's.
@@ -124,6 +132,13 @@ if [ "$sub" = pack ]; then
     shasum -a 256 "$exp" | cut -d' ' -f1 >> "$out"
     chmod +x "$out"
     echo "k2-embed-pack: packed $daemon -> $out"
+elif [ "$sub" = check-header ]; then
+    [ -f "$daemon" ] || exit 1
+    if [ "${STUB_HEADER_PAD_FAIL:-0}" = 1 ]; then
+        echo "k2-embed-pack: error: check-header $daemon failed: not enough Mach-O header padding before first section: need 840 bytes, have 768 bytes (link k2-daemon with -Wl,-headerpad,400)" >&2
+        exit 65
+    fi
+    echo "k2-embed-pack: header-pad ok $daemon (available=4096B needed=840B slack=3256B)"
 elif [ "$sub" = verify ]; then
     grep -q "$(shasum -a 256 "$ptyd" | cut -d' ' -f1)" "$daemon"
     grep -q "$(shasum -a 256 "$exp" | cut -d' ' -f1)" "$daemon"
@@ -384,12 +399,16 @@ pass_or 'grep -q "^  no builder paths in [0-9]* file(s)" "$work/step2.log"' "Ste
 
 want="build --release -p k2-daemon --bin k2-daemon --bin k2-power-helper -p k2-ptyd --bin k2-ptyd -p k2-export --bin k2-export -p k2-deckrender --bin k2-deckrender -p k2-scenerender --bin k2-scenerender -p k2-node --bin k2-node -p k2-menubar --bin k2-menubar -p k2-deskd --bin k2-deskd -p k5-handover --bin k5-handover"
 want_k5="build --release -p k5-cli --bin k5-cli --target aarch64-apple-darwin"
-[ "$(wc -l < "$CALLS" | tr -d ' ')" = 2 ] && pass "one cargo call builds every sidecar, one the k5 program" \
+want_ep="build --release -p k2-embed --bin k2-embed-pack"
+[ "$(wc -l < "$CALLS" | tr -d ' ')" = 3 ] && pass "one cargo call builds every sidecar, one k5-cli, one host k2-embed-pack (early header-pad check)" \
     || fail "cargo calls" "$(cat "$CALLS")"
 grep -qxF "$want	embed=	export=" "$CALLS" && pass "the sidecar call is K2_MAC_SIDECAR_CARGO_ARGS, release, no embed" \
     || fail "step 2 argv" "got: $(cat "$CALLS")"
 grep -qxF "$want_k5	embed=	export=" "$CALLS" && pass "k5-cli runs in parallel, release, thin arm64 target only (R1 A-V1)" \
     || fail "k5-cli argv" "got: $(cat "$CALLS")"
+grep -qxF "$want_ep	embed=	export=" "$CALLS" && grep -q "k2-embed-pack: header-pad ok " "$work/step2.log" \
+    && pass "Step 2 runs k2-embed-pack check-header right after linking k2-daemon" \
+    || fail "step 2 header-pad check" "$(cat "$CALLS"; cat "$work/step2.log")"
 app="$proj/target/release/bundle/macos/K2.app"
 helper="$app/Contents/Helpers/K2 Daemon.app/Contents/MacOS"
 ok=1
@@ -490,6 +509,17 @@ else
     pass_or 'grep -q "carries version 1.2.3, the script 9.8.7" "$work/fail-k5v.log"' \
         "a k5-cli whose mark isn't cli/k2's version fails Step 2" "$(cat "$work/fail-k5v.log")"
 fi
+if run_step2 "$work/fail-headerpad.log" STUB_HEADER_PAD_FAIL=1; then
+    fail "a k2-daemon without Mach-O header padding fails Step 2" "$(cat "$work/fail-headerpad.log")"
+else
+    pass_or 'grep -q "failed Mach-O header-pad check (exit 65)" "$work/fail-headerpad.log" && grep -q -- "-Wl,-headerpad,400" "$work/fail-headerpad.log" && grep -q "K2_STANDALONE_EMBED_MODE=cargo" "$work/fail-headerpad.log"' \
+        "a k2-daemon without header padding fails Step 2 early (before bundling/signing) with -Wl,-headerpad,400 and cargo hint" "$(cat "$work/fail-headerpad.log")"
+fi
+: > "$CALLS"
+run_step2 "$work/cargo-mode-skip-pad.log" K2_STANDALONE_EMBED_MODE=cargo STUB_HEADER_PAD_FAIL=1 \
+    && pass_or 'grep -q "Skipping Mach-O header-pad check (K2_STANDALONE_EMBED_MODE=cargo)" "$work/cargo-mode-skip-pad.log" && ! grep -q "k2-embed-pack" "$CALLS"' \
+        "Step 2 skips header-pad check cleanly when K2_STANDALONE_EMBED_MODE=cargo" "$(cat "$work/cargo-mode-skip-pad.log"; cat "$CALLS")" \
+    || fail "Step 2 with K2_STANDALONE_EMBED_MODE=cargo" "$(cat "$work/cargo-mode-skip-pad.log")"
 if run_step2 "$work/fail2.log" STUB_TAURI_FAIL=1; then
     fail "a failed tauri build fails Step 2" "$(cat "$work/fail2.log")"
 else
@@ -660,8 +690,8 @@ printf '#!/bin/sh\n' > "$proj/target/brand-shell/k5/k2"
 pass_or 'grep -qF -- "--config {\"build\":{\"beforeBuildCommand\":\"./scripts/fetch-frpc.sh\"}}" "$MEET/tauri.args"' \
     "R3b: Intel tauri build overrides beforeBuildCommand to ./scripts/fetch-frpc.sh only (skips duplicate vite:build)" "$(cat "$MEET/tauri.args" 2>/dev/null)"
 want_k5_x64="build --release -p k5-cli --bin k5-cli --target x86_64-apple-darwin"
-pass_or '[ "$(wc -l < "$CALLS" | tr -d " ")" = 2 ] && grep -qxF "$want_k5_x64	embed=	export=" "$CALLS" && ! grep -q "aarch64-apple-darwin" "$CALLS"' \
-    "R1 A-V1: Intel cross-build builds thin x86_64 k5-cli only (never arm64 or lipo)" "$(cat "$CALLS")"
+pass_or '[ "$(wc -l < "$CALLS" | tr -d " ")" = 3 ] && grep -qxF "$want_k5_x64	embed=	export=" "$CALLS" && grep -qxF "$want_ep	embed=	export=" "$CALLS" && ! grep -q "aarch64-apple-darwin" "$CALLS"' \
+    "R1 A-V1 + R4: Intel cross-build builds thin x86_64 k5-cli only (never arm64 or lipo) plus host k2-embed-pack check-header" "$(cat "$CALLS")"
 pass_or 'grep -q "^target=$proj/target/k5-cli " "$CALLS.env"' \
     "R1 A-V3: Intel k5-cli runs in its own target/k5-cli dir in parallel with sidecars" "$(cat "$CALLS.env")"
 pass_or 'python3 -I "$ROOT/scripts/lib/check-k5-cli.py" "$proj/target/x86_64-apple-darwin/release/bundle/macos/K5.app/Contents/MacOS/k5-cli" "$proj/cli/k2" macos-x86_64 >/dev/null' \

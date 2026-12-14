@@ -7,9 +7,9 @@ use std::process::Command;
 
 use k2_embed::macho::{
     CPU_SUBTYPE_ARM64_ALL, CPU_SUBTYPE_X86_64_ALL, CPU_TYPE_ARM64, CPU_TYPE_X86_64,
-    LC_CODE_SIGNATURE, LC_DATA_IN_CODE, LC_DYLD_CHAINED_FIXUPS, LC_DYLD_EXPORTS_TRIE,
-    LC_DYSYMTAB, LC_FUNCTION_STARTS, LC_MAIN, LC_SEGMENT_64, LC_SYMTAB, LC_UUID,
-    MACH_HEADER_64_SIZE, MH_EXECUTE, MH_MAGIC_64, PAGE_SIZE_ARM64, PAGE_SIZE_X86_64,
+    EXIT_INSUFFICIENT_HEADER_PAD, LC_CODE_SIGNATURE, LC_DATA_IN_CODE, LC_DYLD_CHAINED_FIXUPS,
+    LC_DYLD_EXPORTS_TRIE, LC_DYSYMTAB, LC_FUNCTION_STARTS, LC_MAIN, LC_SEGMENT_64, LC_SYMTAB,
+    LC_UUID, MACH_HEADER_64_SIZE, MH_EXECUTE, MH_MAGIC_64, PAGE_SIZE_ARM64, PAGE_SIZE_X86_64,
     SECTION_64_SIZE, SEGMENT_COMMAND_64_SIZE,
 };
 
@@ -70,9 +70,14 @@ fn make_le_data(cmd: u32, off: u32, sz: u32) -> Vec<u8> {
     c
 }
 
-fn build_fixture_macho(cputype: u32, cpusubtype: u32, tag: u8) -> Vec<u8> {
+fn build_fixture_macho_opts(
+    cputype: u32,
+    cpusubtype: u32,
+    text_off: u32,
+    with_code_sig: bool,
+    tag: u8,
+) -> Vec<u8> {
     let page = if cputype == CPU_TYPE_ARM64 { PAGE_SIZE_ARM64 } else { PAGE_SIZE_X86_64 };
-    let text_off = 0x1000u32.min((page / 2) as u32);
     let data_off = page;
     let le_off = page * 2;
 
@@ -86,12 +91,14 @@ fn build_fixture_macho(cputype: u32, cpusubtype: u32, tag: u8) -> Vec<u8> {
     le[144..160].fill(0x40 ^ tag);
     le[160..224].fill(b'a');
 
-    // Append mock LC_CODE_SIGNATURE bytes at end of __LINKEDIT.
+    // Append mock LC_CODE_SIGNATURE bytes at end of __LINKEDIT when requested.
     let sig_off = (le_off + 256) as u32;
     let sig_sz = 256u32;
-    let mut sig = vec![0x77 ^ tag; sig_sz as usize];
-    sig[0..4].copy_from_slice(&0xFADE_0CC0u32.to_be_bytes());
-    le.extend_from_slice(&sig);
+    if with_code_sig {
+        let mut sig = vec![0x77 ^ tag; sig_sz as usize];
+        sig[0..4].copy_from_slice(&0xFADE_0CC0u32.to_be_bytes());
+        le.extend_from_slice(&sig);
+    }
 
     let le_vmsize = (le.len() as u64).div_ceil(page) * page;
     let mut cmds = vec![
@@ -148,7 +155,9 @@ fn build_fixture_macho(cputype: u32, cpusubtype: u32, tag: u8) -> Vec<u8> {
     put_u32(&mut uuid, 4, 24);
     cmds.push(uuid);
 
-    cmds.push(make_le_data(LC_CODE_SIGNATURE, sig_off, sig_sz));
+    if with_code_sig {
+        cmds.push(make_le_data(LC_CODE_SIGNATURE, sig_off, sig_sz));
+    }
 
     let sizeofcmds: usize = cmds.iter().map(|c| c.len()).sum();
     let mut file = vec![0u8; le_off as usize];
@@ -168,6 +177,12 @@ fn build_fixture_macho(cputype: u32, cpusubtype: u32, tag: u8) -> Vec<u8> {
     file[text_off as usize..text_off as usize + 64].fill(0x90 ^ tag);
     file.extend_from_slice(&le);
     file
+}
+
+fn build_fixture_macho(cputype: u32, cpusubtype: u32, tag: u8) -> Vec<u8> {
+    let page = if cputype == CPU_TYPE_ARM64 { PAGE_SIZE_ARM64 } else { PAGE_SIZE_X86_64 };
+    let text_off = 0x1000u32.min((page / 2) as u32);
+    build_fixture_macho_opts(cputype, cpusubtype, text_off, true, tag)
 }
 
 /// Simulate `codesign -s - --force` by appending a 16-byte LC_CODE_SIGNATURE
@@ -342,6 +357,167 @@ for fcpu, fsub, _ in found:
     let _ = fs::remove_dir_all(&work);
 }
 
+#[test]
+fn cli_check_header_and_pack_exit_codes() {
+    let bin = PathBuf::from(env!("CARGO_BIN_EXE_k2-embed-pack"));
+    let work = std::env::temp_dir().join(format!("k2-embed-header-pad-test-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&work);
+    fs::create_dir_all(&work).unwrap();
+
+    for (arch_name, cputype, subtype, ok_text_off) in [
+        ("arm64", CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_ALL, 0x1000u32),
+        ("x86_64", CPU_TYPE_X86_64, CPU_SUBTYPE_X86_64_ALL, 0x800u32),
+    ] {
+        // 1. Padded Mach-Os (both signed and unsigned) pass check-header with exit 0.
+        for (label, with_sig) in [("signed", true), ("unsigned", false)] {
+            let p = work.join(format!("padded-{arch_name}-{label}"));
+            let bytes = build_fixture_macho_opts(cputype, subtype, ok_text_off, with_sig, 0x10);
+            fs::write(&p, &bytes).unwrap();
+            let out = Command::new(&bin)
+                .args(["check-header", "--daemon", p.to_str().unwrap()])
+                .output()
+                .expect("run check-header on padded macho");
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            assert_eq!(out.status.code(), Some(0), "{arch_name}/{label} check-header failed: {}", String::from_utf8_lossy(&out.stderr));
+            assert!(
+                stdout.contains("k2-embed-pack: header-pad ok")
+                    && stdout.contains("available=")
+                    && stdout.contains("needed=")
+                    && stdout.contains("slack="),
+                "unexpected check-header output for {arch_name}/{label}: {stdout}"
+            );
+        }
+
+        // 2. Unpadded Mach-O fails BOTH check-header and pack with dedicated exit 65.
+        let unpadded_path = work.join(format!("unpadded-{arch_name}"));
+        let ptyd_path = work.join(format!("ptyd-{arch_name}"));
+        let export_path = work.join(format!("export-{arch_name}"));
+        let unsigned_export_path = work.join(format!("export-unsigned-{arch_name}"));
+        let out_path = work.join(format!("packed-should-not-exist-{arch_name}"));
+
+        fs::write(&unpadded_path, build_fixture_macho_opts(cputype, subtype, 0x300, true, 0x20)).unwrap();
+        fs::write(&ptyd_path, build_fixture_macho(cputype, subtype, 0x21)).unwrap();
+        fs::write(&export_path, build_fixture_macho(cputype, subtype, 0x22)).unwrap();
+        fs::write(&unsigned_export_path, build_fixture_macho_opts(cputype, subtype, ok_text_off, false, 0x23)).unwrap();
+
+        let chk_unpadded = Command::new(&bin)
+            .args(["check-header", "--daemon", unpadded_path.to_str().unwrap()])
+            .output()
+            .expect("run check-header on unpadded macho");
+        let chk_err = String::from_utf8_lossy(&chk_unpadded.stderr);
+        assert_eq!(
+            chk_unpadded.status.code(),
+            Some(EXIT_INSUFFICIENT_HEADER_PAD),
+            "check-header on unpadded {arch_name} must exit {EXIT_INSUFFICIENT_HEADER_PAD}, stderr: {chk_err}"
+        );
+        assert!(
+            chk_err.contains("not enough Mach-O header padding"),
+            "expected header-padding message, got: {chk_err}"
+        );
+
+        let pack_unpadded = Command::new(&bin)
+            .args([
+                "pack",
+                "--daemon",
+                unpadded_path.to_str().unwrap(),
+                "--ptyd",
+                ptyd_path.to_str().unwrap(),
+                "--export",
+                export_path.to_str().unwrap(),
+                "--out",
+                out_path.to_str().unwrap(),
+            ])
+            .output()
+            .expect("run pack on unpadded macho");
+        let pack_err = String::from_utf8_lossy(&pack_unpadded.stderr);
+        assert_eq!(
+            pack_unpadded.status.code(),
+            Some(EXIT_INSUFFICIENT_HEADER_PAD),
+            "pack on unpadded {arch_name} must exit {EXIT_INSUFFICIENT_HEADER_PAD}, stderr: {pack_err}"
+        );
+        assert!(
+            pack_err.contains("not enough Mach-O header padding"),
+            "expected header-padding message from pack, got: {pack_err}"
+        );
+        assert!(!out_path.exists(), "failed pack must not write output file");
+
+        // 3. Non-padding failures (unsigned helper, bad magic, unknown load cmd) MUST exit 1, NEVER 65.
+        let padded_path = work.join(format!("padded-{arch_name}-signed"));
+        let pack_unsigned = Command::new(&bin)
+            .args([
+                "pack",
+                "--daemon",
+                padded_path.to_str().unwrap(),
+                "--ptyd",
+                ptyd_path.to_str().unwrap(),
+                "--export",
+                unsigned_export_path.to_str().unwrap(),
+                "--out",
+                out_path.to_str().unwrap(),
+            ])
+            .output()
+            .expect("run pack with unsigned helper");
+        assert_eq!(
+            pack_unsigned.status.code(),
+            Some(1),
+            "pack with unsigned helper must exit 1 (not 65), stderr: {}",
+            String::from_utf8_lossy(&pack_unsigned.stderr)
+        );
+        assert!(!out_path.exists());
+
+        let bad_magic_path = work.join(format!("bad-magic-{arch_name}"));
+        fs::write(&bad_magic_path, b"not-a-macho-binary-at-all-0123456789").unwrap();
+        let chk_bad_magic = Command::new(&bin)
+            .args(["check-header", "--daemon", bad_magic_path.to_str().unwrap()])
+            .output()
+            .expect("run check-header on bad magic");
+        assert_eq!(chk_bad_magic.status.code(), Some(1), "bad magic must exit 1");
+
+        let mut bad_lc = build_fixture_macho(cputype, subtype, 0x30);
+        // Locate LC_UUID in load commands and overwrite its cmd id with 0xFE.
+        let ncmds = u32::from_le_bytes(bad_lc[16..20].try_into().unwrap());
+        let mut off = MACH_HEADER_64_SIZE;
+        let mut patched = false;
+        for _ in 0..ncmds {
+            let cmd = u32::from_le_bytes(bad_lc[off..off + 4].try_into().unwrap());
+            let sz = u32::from_le_bytes(bad_lc[off + 4..off + 8].try_into().unwrap()) as usize;
+            if cmd == LC_UUID {
+                put_u32(&mut bad_lc, off, 0x0000_00FE);
+                patched = true;
+                break;
+            }
+            off += sz;
+        }
+        assert!(patched, "fixture must contain LC_UUID");
+        let bad_lc_path = work.join(format!("bad-lc-{arch_name}"));
+        fs::write(&bad_lc_path, &bad_lc).unwrap();
+        let chk_bad_lc = Command::new(&bin)
+            .args(["check-header", "--daemon", bad_lc_path.to_str().unwrap()])
+            .output()
+            .expect("run check-header on unknown load command");
+        assert_eq!(chk_bad_lc.status.code(), Some(1), "unknown load cmd check-header must exit 1");
+
+        let pack_bad_lc = Command::new(&bin)
+            .args([
+                "pack",
+                "--daemon",
+                bad_lc_path.to_str().unwrap(),
+                "--ptyd",
+                ptyd_path.to_str().unwrap(),
+                "--export",
+                export_path.to_str().unwrap(),
+                "--out",
+                out_path.to_str().unwrap(),
+            ])
+            .output()
+            .expect("run pack on unknown load command");
+        assert_eq!(pack_bad_lc.status.code(), Some(1), "unknown load cmd pack must exit 1");
+        assert!(!out_path.exists());
+    }
+
+    let _ = fs::remove_dir_all(&work);
+}
+
 /// Real macOS end-to-end proof: pack a real Mach-O binary linked with
 /// `-Wl,-headerpad,400`, re-sign it with Apple's `codesign` and a deterministic
 /// `--identifier`, verify strictly with `codesign --verify --strict --verbose=4`,
@@ -443,6 +619,16 @@ fn macos_live_pack_codesign_dyld_exec_and_getsectiondata_roundtrip() {
             base_host.to_str().unwrap(),
         ]),
         "codesign base-host",
+    );
+
+    let chk_out = run_ok(
+        Command::new(&bin).args(["check-header", "--daemon", base_host.to_str().unwrap()]),
+        "k2-embed-pack check-header",
+    );
+    let chk_stdout = String::from_utf8_lossy(&chk_out.stdout);
+    assert!(
+        chk_stdout.contains("k2-embed-pack: header-pad ok"),
+        "expected header-pad ok, got: {chk_stdout}"
     );
 
     let packed_host = work.join("packed-host");

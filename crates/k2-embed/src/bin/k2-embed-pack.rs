@@ -1,10 +1,17 @@
-//! CLI packer and verifier for standalone macOS daemon `__K2EMBED,__payload`
-//! helper embedding.
+//! CLI packer, header-padding checker, and verifier for standalone macOS
+//! daemon `__K2EMBED,__payload` helper embedding.
 //!
 //! Usage:
+//!   k2-embed-pack check-header --daemon <in>
 //!   k2-embed-pack pack --daemon <in> --ptyd <ptyd> --export <export> --out <out>
 //!   k2-embed-pack verify --daemon <in> [--ptyd <ptyd>] [--export <export>] [--require-codesign]
 //!   k2-embed-pack dump-embedded
+//!
+//! Exit codes:
+//!   0  success
+//!   1  error (invalid Mach-O, unknown load command, unsigned/wrong-arch helper, I/O error, etc.)
+//!   2  missing subcommand
+//!   65 insufficient Mach-O header padding (`check-header` and `pack` only)
 
 use std::ffi::OsString;
 use std::fs;
@@ -12,10 +19,24 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use k2_embed::macho::{inject_k2embed, verify_packed_daemon};
+use k2_embed::macho::{
+    check_header_pad, inject_k2embed, verify_packed_daemon, MachoError,
+    EXIT_INSUFFICIENT_HEADER_PAD,
+};
+
+enum CliError {
+    InsufficientHeaderPad(String),
+    Other(String),
+}
+
+impl From<String> for CliError {
+    fn from(msg: String) -> Self {
+        Self::Other(msg)
+    }
+}
 
 fn usage() -> &'static str {
-    "usage:\n  k2-embed-pack pack --daemon <in> --ptyd <ptyd> --export <export> --out <out>\n  k2-embed-pack verify --daemon <in> [--ptyd <ptyd>] [--export <export>] [--require-codesign]\n  k2-embed-pack dump-embedded"
+    "usage:\n  k2-embed-pack check-header --daemon <in>\n  k2-embed-pack pack --daemon <in> --ptyd <ptyd> --export <export> --out <out>\n  k2-embed-pack verify --daemon <in> [--ptyd <ptyd>] [--export <export>] [--require-codesign]\n  k2-embed-pack dump-embedded\n\nexit codes:\n  0   ok\n  1   error\n  65  insufficient Mach-O header padding (check-header and pack)"
 }
 
 fn next_path(args: &mut impl Iterator<Item = OsString>, flag: &str) -> Result<PathBuf, String> {
@@ -46,7 +67,37 @@ fn write_atomic(out: &Path, bytes: &[u8]) -> Result<(), String> {
     })
 }
 
-fn run_pack(mut args: impl Iterator<Item = OsString>) -> Result<(), String> {
+fn run_check_header(mut args: impl Iterator<Item = OsString>) -> Result<(), CliError> {
+    let mut daemon: Option<PathBuf> = None;
+
+    while let Some(arg) = args.next() {
+        match arg.to_str() {
+            Some("--daemon") => daemon = Some(next_path(&mut args, "--daemon")?),
+            other => return Err(CliError::Other(format!("unexpected argument: {:?}\n{}", other, usage()))),
+        }
+    }
+
+    let daemon = daemon.ok_or_else(|| CliError::Other(format!("missing --daemon\n{}", usage())))?;
+    let daemon_bytes = fs::read(&daemon).map_err(|e| format!("read {}: {e}", daemon.display()))?;
+    let report = check_header_pad(&daemon_bytes).map_err(|e| {
+        let msg = format!("check-header {} failed: {e}", daemon.display());
+        match e {
+            MachoError::InsufficientHeaderPadding { .. } => CliError::InsufficientHeaderPad(msg),
+            _ => CliError::Other(msg),
+        }
+    })?;
+
+    println!(
+        "k2-embed-pack: header-pad ok {} (available={}B needed={}B slack={}B)",
+        daemon.display(),
+        report.available,
+        report.needed,
+        report.slack,
+    );
+    Ok(())
+}
+
+fn run_pack(mut args: impl Iterator<Item = OsString>) -> Result<(), CliError> {
     let mut daemon: Option<PathBuf> = None;
     let mut ptyd: Option<PathBuf> = None;
     let mut export: Option<PathBuf> = None;
@@ -58,21 +109,26 @@ fn run_pack(mut args: impl Iterator<Item = OsString>) -> Result<(), String> {
             Some("--ptyd") => ptyd = Some(next_path(&mut args, "--ptyd")?),
             Some("--export") => export = Some(next_path(&mut args, "--export")?),
             Some("--out") => out = Some(next_path(&mut args, "--out")?),
-            other => return Err(format!("unexpected argument: {:?}\n{}", other, usage())),
+            other => return Err(CliError::Other(format!("unexpected argument: {:?}\n{}", other, usage()))),
         }
     }
 
-    let daemon = daemon.ok_or_else(|| format!("missing --daemon\n{}", usage()))?;
-    let ptyd = ptyd.ok_or_else(|| format!("missing --ptyd\n{}", usage()))?;
-    let export = export.ok_or_else(|| format!("missing --export\n{}", usage()))?;
-    let out = out.ok_or_else(|| format!("missing --out\n{}", usage()))?;
+    let daemon = daemon.ok_or_else(|| CliError::Other(format!("missing --daemon\n{}", usage())))?;
+    let ptyd = ptyd.ok_or_else(|| CliError::Other(format!("missing --ptyd\n{}", usage())))?;
+    let export = export.ok_or_else(|| CliError::Other(format!("missing --export\n{}", usage())))?;
+    let out = out.ok_or_else(|| CliError::Other(format!("missing --out\n{}", usage())))?;
 
     let daemon_bytes = fs::read(&daemon).map_err(|e| format!("read {}: {e}", daemon.display()))?;
     let ptyd_bytes = fs::read(&ptyd).map_err(|e| format!("read {}: {e}", ptyd.display()))?;
     let export_bytes = fs::read(&export).map_err(|e| format!("read {}: {e}", export.display()))?;
 
-    let (packed, report) = inject_k2embed(&daemon_bytes, &ptyd_bytes, &export_bytes)
-        .map_err(|e| format!("inject __K2EMBED failed: {e}"))?;
+    let (packed, report) = inject_k2embed(&daemon_bytes, &ptyd_bytes, &export_bytes).map_err(|e| {
+        let msg = format!("inject __K2EMBED failed: {e}");
+        match e {
+            MachoError::InsufficientHeaderPadding { .. } => CliError::InsufficientHeaderPad(msg),
+            _ => CliError::Other(msg),
+        }
+    })?;
     write_atomic(&out, &packed)?;
 
     println!(
@@ -161,18 +217,23 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
     let res = match sub.to_str() {
+        Some("check-header") => run_check_header(args),
         Some("pack") => run_pack(args),
-        Some("verify") => run_verify(args),
-        Some("dump-embedded") => run_dump_embedded(args),
+        Some("verify") => run_verify(args).map_err(CliError::Other),
+        Some("dump-embedded") => run_dump_embedded(args).map_err(CliError::Other),
         Some("-h") | Some("--help") => {
             println!("{}", usage());
             return ExitCode::SUCCESS;
         }
-        _ => Err(format!("unknown subcommand {:?}\n{}", sub, usage())),
+        _ => Err(CliError::Other(format!("unknown subcommand {:?}\n{}", sub, usage()))),
     };
     match res {
         Ok(()) => ExitCode::SUCCESS,
-        Err(msg) => {
+        Err(CliError::InsufficientHeaderPad(msg)) => {
+            eprintln!("k2-embed-pack: error: {msg}");
+            ExitCode::from(EXIT_INSUFFICIENT_HEADER_PAD as u8)
+        }
+        Err(CliError::Other(msg)) => {
             eprintln!("k2-embed-pack: error: {msg}");
             ExitCode::FAILURE
         }

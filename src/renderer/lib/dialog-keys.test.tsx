@@ -10,7 +10,7 @@ vi.mock('@/lib/browser-overlay', () => ({ useBrowserOverlay: () => {} }))
 
 import ConfirmDialog from '@/components/ConfirmDialog/ConfirmDialog'
 import { DialogFrame, DialogScrim, useDialogCancel } from '@/components/ui'
-import { commandHeld, dialogOpened, noteAsked, notePageOver } from '@/lib/dialog-keys'
+import { commandHeld, dialogOpened, markHolders, noteAsked, notePageOver } from '@/lib/dialog-keys'
 import { roomIsCovered } from '@/lib/workspace-switch-focus'
 import { useConfirmDialogStore } from '@/stores/confirm-dialog'
 
@@ -429,5 +429,54 @@ describe('guard: the app’s own shortcuts while a dialog is up', () => {
       fireEvent.pointerDown(document.body)
       expect(cancel, String(page)).toHaveBeenCalledTimes(away ? 0 : 2)
     }
+  })
+})
+
+describe('guard: a dim marks what it is drawn in, while it is on screen there', () => {
+  const marks = (): string[] => [...document.querySelectorAll('[data-dim-in]')].map((e) => e.id)
+  function Room({ left = false, right = false, tab = true }: { left?: boolean; right?: boolean; tab?: boolean }): React.JSX.Element {
+    return (
+      <div id="column" data-tab-group-index="0"><div id="body" data-toast-host="workspace"><div style={tab ? undefined : { display: 'none' }}>
+        <div id="a" className="mosaic-tile"><div id="a-body" data-toast-host="pane">{left && <DialogScrim />}</div></div>
+        <div id="b" className="mosaic-tile"><div id="b-body" data-toast-host="pane">{right && <DialogScrim />}</div></div>
+      </div></div></div>
+    )
+  }
+
+  it('guard: two dims in two panes: each mark goes with its own, the shared ones with the last', () => {
+    const { rerender, unmount } = render(<Room left right />)
+    expect(marks()).toEqual(['column', 'body', 'a', 'a-body', 'b', 'b-body'])
+    rerender(<Room right />)
+    expect(marks()).toEqual(['column', 'body', 'b', 'b-body'])
+    rerender(<Room />)
+    expect(marks()).toEqual([])
+    rerender(<Room left />)
+    unmount()
+    expect(marks()).toEqual([])
+  })
+
+  it('guard: hidden with its tab, or closed with its pane, it leaves no mark', () => {
+    const { rerender } = render(<Room left />)
+    rerender(<Room left tab={false} />)
+    markHolders()
+    expect(marks()).toEqual([])
+    rerender(<Room left />)
+    markHolders()
+    expect(marks()).toEqual(['column', 'body', 'a', 'a-body'])
+    document.getElementById('a')!.setAttribute('inert', '')
+    markHolders()
+    expect(marks()).toHaveLength(4)
+  })
+
+  it('guard: a chat parked off the window takes its dim along, and marks its place again when it is back', () => {
+    render(<><Room left /><div data-pinned-chat-hidden-host="" id="parked" /></>)
+    const dim = document.querySelector('[data-scrim]')!
+    const home = dim.parentElement!
+    document.getElementById('parked')!.append(dim)
+    markHolders()
+    expect(marks()).toEqual([])
+    home.append(dim)
+    markHolders()
+    expect(marks()).toEqual(['column', 'body', 'a', 'a-body'])
   })
 })

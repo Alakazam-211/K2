@@ -32,6 +32,7 @@
 
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { markHolders } from '@/lib/dialog-keys'
 import { AgentChatPane } from './AgentChatPane'
 import { TabVisibilityContext, useIsTabVisible } from '@/contexts/TabVisibilityContext'
 import { useActiveStore } from '@/stores/active'
@@ -385,7 +386,9 @@ function RetainedPane({
     const el = containerRef.current
     if (!el) return
     const host = slotEl ?? hiddenHost
-    if (host && el.parentElement !== host) host.appendChild(el)
+    if (!host || el.parentElement === host) return
+    host.appendChild(el)
+    markHolders()
   }, [slotEl, hiddenHost])
 
   // Final removal on real unmount only (eviction / retainer teardown);

@@ -578,6 +578,16 @@ html[data-style="terminal"] [contenteditable="true"]:not([data-zen-root] *):not(
   display: none !important;
 }
 
+/* A dialog drawn inside a pane (Pin Dimensions, "Still running", Chat about
+   this): its dim and box are fixed to the window, but the pane is a layer of its
+   own, so the next pane lay over half the box, and Glass cuts the bodies to their
+   corners, which stopped the dim there. While one is up (`data-dim-in`, set by
+   lib/dialog-keys.ts) its pane stands over the others, the body and its column
+   over the tab strip and the top bar, under every page (50), and nothing cuts. */
+.mosaic-dark .mosaic-tile[data-dim-in] { z-index: 2; }
+:is([data-toast-host="workspace"], [data-tab-group-index])[data-dim-in] { position: relative; z-index: 40; }
+:is([data-toast-host], [data-home-chat-pane])[data-dim-in] { clip-path: none !important; }
+
 .mosaic-dark .mosaic-window-body {
   flex: 1;
   background: var(--color-bg);

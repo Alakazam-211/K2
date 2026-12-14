@@ -114,7 +114,34 @@ function underPage(el: HTMLElement, openedOn: string | null): boolean {
 const dims = new Map<HTMLElement, string | null>()
 export function dimOpened(el: HTMLElement): () => void {
   dims.set(el, pageOver)
-  return () => void dims.delete(el)
+  markHolders()
+  // Its tab hidden and shown again (`display: none`): its size says so.
+  const watch = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(markHolders)
+  watch?.observe(el)
+  return () => {
+    watch?.disconnect()
+    dims.delete(el)
+    markHolders()
+  }
+}
+
+/** What a dim drawn inside it has to reach past: a pane, the bodies round it and
+ *  their column, each a layer of its own or cut to its corners. They say so
+ *  (`data-dim-in`) while a dim is up and on screen in them, and globals.css lifts
+ *  them and drops the cut. Worked out afresh each time, so two dims, a pane that
+ *  closes or a chat that is parked leave no mark behind. Call it when a dialog's
+ *  place in the page moves. */
+const HOLDERS = '.mosaic-tile, [data-toast-host], [data-home-chat-pane], [data-tab-group-index]'
+let marked = new Set<Element>()
+export function markHolders(): void {
+  const now = new Set<Element>()
+  for (const el of dims.keys()) {
+    if (!el.isConnected || offScreen(el)) continue
+    for (let at = el.parentElement?.closest(HOLDERS); at; at = at.parentElement?.closest(HOLDERS)) now.add(at)
+  }
+  for (const el of marked) if (!now.has(el)) el.removeAttribute('data-dim-in')
+  for (const el of now) el.setAttribute('data-dim-in', '')
+  marked = now
 }
 
 /** A dialog the app drew is on top of the window, and in sight: one kept mounted
@@ -151,9 +178,13 @@ export function commandHeld(e?: KeyboardEvent, command: 'open' | 'close' | 'togg
 }
 
 function isHidden(el: HTMLElement): boolean {
-  // A chat kept alive in the background is off the window, not `display: none`;
-  // the room under a page is covered, not hidden (App marks it `inert`).
-  if (el.closest('[data-pinned-chat-hidden-host], [inert]')) return true
+  // The room under a page is covered, not hidden (App marks it `inert`).
+  return el.closest('[inert]') !== null || offScreen(el)
+}
+
+function offScreen(el: HTMLElement): boolean {
+  // A chat kept alive in the background is off the window, not `display: none`.
+  if (el.closest('[data-pinned-chat-hidden-host]')) return true
   for (let e: HTMLElement | null = el; e; e = e.parentElement) if (getComputedStyle(e).display === 'none') return true
   return getComputedStyle(el).visibility === 'hidden'
 }

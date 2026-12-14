@@ -131,6 +131,8 @@ export function declinedWords(c: { code?: string; message?: string }): string | 
     case 'board_file':
       return `${LEAD}it’s a Board file.`
   }
+  // The server's words for a damaged history are whole as they are.
+  if (why && c.code === 'doc_damaged') return why
   if (why) return `${LEAD}${sentence(why)}`
   switch (c.code) {
     case 'protected':

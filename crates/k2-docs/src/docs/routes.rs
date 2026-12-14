@@ -869,6 +869,12 @@ pub const QUARANTINED_HINT: &str = concat!("quarantined: this doc's stored histo
      opened as a live doc. Nothing was changed, and the file itself is as it was: edit it outside ", cli_name!(), " doc for now, and \
      report it (the daemon log names the doc)");
 
+/// A doc with a damaged record in the store (the kit's `MPC-E503`): what
+/// every verb on it and its tab answer. Only that doc is refused. Which
+/// record it is goes to the log, never to a person.
+pub const DAMAGED_HINT: &str = "This document's saved history is damaged, so it can't be opened here. Your file is safe and unchanged. \
+     You can go on in a copy of it. Its history stays here until somebody has looked at it.";
+
 /// The kit's `MPC-E502` `store_newer` (v0.9.5): the store holds a newer
 /// kit's data (`table`), so a purge or rewrite is refused before anything
 /// changed. The hint is the kit's message word for word (it says which K2
@@ -1029,6 +1035,11 @@ fn session_error_body(e: &SessionError) -> CliResponse {
         // Kit v0.23.0, grouped saves (MPC-E526 `store_recovering`, exit 1): a
         // commit failed at the disk and the store is going back to what was on
         // disk; nothing was applied. The kit's id and exit, K2's words.
+        // One doc's record is damaged (MPC-E503): that doc alone is refused.
+        SessionError::Store(StoreError::Corrupt(what)) | SessionError::Blob(BlobError::Store(StoreError::Corrupt(what))) => {
+            log_debug!("[docs] WARN: a call met a damaged record in the docs store ({what})");
+            CliResponse { status: "500 Internal Server Error", ..kit_refusal("doc_damaged", "MPC-E503", DAMAGED_HINT.to_string()) }
+        }
         SessionError::Store(StoreError::Recovering) | SessionError::Blob(BlobError::Store(StoreError::Recovering)) => {
             kit_report(e, Some(STORE_RECOVERING_HINT))
         }

@@ -129,7 +129,7 @@ use k2_mpc_base::session::position::{transform, At, Bias, LineRange};
 use k2_mpc_base::session::{
     ChangeEvent, ClaimPolicy, ConnId, EditOptions, JoinOptions, RosterEvent, Session, SessionError, Stay,
 };
-use k2_mpc_base::store::{DocKey, Seq};
+use k2_mpc_base::store::{DocKey, Seq, StoreError};
 use k2_mpc_base::DocError;
 
 use super::caller::{refusal, DocCaller};
@@ -436,6 +436,11 @@ fn open_error(e: &SessionError) -> Closed {
             code: Some("doc_quarantined".into()),
             message: Some(super::routes::QUARANTINED_HINT.to_string()),
             ..Closed::kit(CloseReason::Declined, e)
+        },
+        SessionError::Store(StoreError::Corrupt(_)) => Closed {
+            // The kit's report names the record: that is for the log.
+            error: Some(wire::report("MPC-E503", super::routes::DAMAGED_HINT)),
+            ..Closed::k2(CloseReason::Declined, "doc_damaged", super::routes::DAMAGED_HINT)
         },
         // Kit v0.10.2 (MPC-E520): another engine or stored format wrote this
         // doc, so it is not loaded. The kit's line names which.

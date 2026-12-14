@@ -596,7 +596,7 @@ impl Runtime {
         root: &Path,
         pack: Arc<dyn k2_mpc_base::session::Pack>,
     ) -> Result<Arc<Session>, SessionError> {
-        let s = self.manager.open_file(pack, key, abs, root)?;
+        let s = self.manager.open_file(pack, key, abs, root).inspect_err(|e| log_if_damaged(key, e))?;
         self.note_opened(key, abs);
         Ok(s)
     }
@@ -611,7 +611,7 @@ impl Runtime {
     /// demoted first, once ([`open_blob_or_demote`]); the Live sockets that
     /// were in its text session are told to reopen it ([`live::doc_demoted`]).
     pub fn open_blob(&self, key: &DocKey, abs: &Path, root: &Path) -> Result<Arc<BlobSession>, SessionError> {
-        let (s, demoted) = open_blob_or_demote(&self.manager, key, abs, root)?;
+        let (s, demoted) = open_blob_or_demote(&self.manager, key, abs, root).inspect_err(|e| log_if_damaged(key, e))?;
         if let Some(d) = demoted {
             let told = live::doc_demoted(key, &d.connections, d.written);
             log_debug!(
@@ -926,6 +926,17 @@ impl Runtime {
         if let Err(e) = blobs.gc() {
             log_debug!("[docs] WARN: blob gc: {e}");
         }
+    }
+}
+
+/// A doc whose record in the store is damaged didn't open: name it in the
+/// log with the kit's word for the record, never content (the person reads
+/// [`routes::DAMAGED_HINT`]).
+fn log_if_damaged(key: &DocKey, e: &SessionError) {
+    use k2_mpc_base::blob::BlobError;
+    use k2_mpc_base::store::StoreError;
+    if let SessionError::Store(StoreError::Corrupt(what)) | SessionError::Blob(BlobError::Store(StoreError::Corrupt(what))) = e {
+        log_debug!("[docs] WARN: {} has a damaged record in the docs store ({what}): not opened; every other doc is unaffected", host::key_label(key));
     }
 }
 

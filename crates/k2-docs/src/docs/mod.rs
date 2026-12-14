@@ -30,6 +30,7 @@
 //! | [`annotations`] | comments: mention notes, the owner's purge and participant erasure |
 //! | [`turn`] | the host turn of an agent's write (from its activity row), and `turn_end` |
 //! | [`host_events`] | host events on the docs socket: `preview_ready`, `turn_end`, comment relay |
+//! | `person_writer` | which writer a person's connection gets (one of that person's own), and the id the app is told |
 //! | [`preview`] | live previews: one host service, a renderer per doc type (`.pptx` today) |
 //! | [`opened`] | the version an app opened: K2 notes it when it opens a doc's file in another app, so that app's save merges from it |
 //!
@@ -78,6 +79,7 @@ pub mod live_deck;
 pub mod live_watch;
 pub mod live_wire;
 pub mod opened;
+mod person_writer;
 pub mod preview;
 pub mod routes;
 pub mod say;
@@ -317,9 +319,10 @@ pub fn durability_word(s: &StoreSettings) -> &'static str {
 /// writers without end, and some checks grow with them). Past the cap the
 /// kit refuses a new writer's edits with `MPC-E908` writers_doc_cap (the
 /// connection reads), and it sends `WritersNearCap` once per load at 80%
-/// (3,277 writers). Person-writer reuse stays the kit's default (on), which
-/// changes nothing while K2 sends no device key (`JoinOptions::device`; it
-/// sends none).
+/// (3,277 writers). Person-writer reuse stays the kit's default (on), and K2
+/// sends the device key it needs ([`person_writer`]); a closed tab's writer
+/// waits an hour for the person's next one (`person_writer_park_ms`,
+/// [`person_writer::PARK_MS`], which says why not the kit's day).
 /// Kit v0.21.0's hold after the version an app opened is noted
 /// (`opened_hold_ms`, [`opened`]) stays at the kit's 10 s.
 ///
@@ -338,6 +341,7 @@ fn kit_config(memory_budget_bytes: u64, store: StoreSettings) -> Config {
     c.memory_budget_bytes = memory_budget_bytes;
     c.store = store;
     c.writers_max = WRITERS_MAX;
+    c.person_writer_park_ms = person_writer::PARK_MS;
     c.blob_batch_max_calls = BATCH_MAX_CALLS;
     c
 }
@@ -349,11 +353,13 @@ fn kit_config(memory_budget_bytes: u64, store: StoreSettings) -> Config {
 pub(crate) const BATCH_MAX_CALLS: u64 = 100;
 
 /// The most writers a multiplayer document holds (`Config::writers_max`).
-/// It counts visits, not people: a writer stays in its document for good,
-/// and until K2 sends a device key when a person joins (planned for 0.47.6)
-/// every connection of a person that types takes a new one. At 128 a
-/// document took no more typing after about 128 visits. An agent gets its
-/// own writer back, so agents hardly add to it.
+/// A document stays far below it: a person's connections take that person's
+/// writers back ([`person_writer`]), and an agent gets its own. It is this
+/// high for the documents that are full already. Before K2 sent a device
+/// key every visit of a person that typed left a writer, for good, and at
+/// the old cap of 128 such a document took no typing from a new tab. A
+/// document never gets smaller, and nobody can take those writers back. A
+/// run up to 8,192 writers in one document showed no slowdown.
 pub(crate) const WRITERS_MAX: usize = 4_096;
 
 /// Open the store and start the session manager, its timer and the
@@ -1012,9 +1018,9 @@ mod tests {
         assert_eq!(c.keyed_limit(&deck), KeyedLimit::new(25_000, LimitSource::HostWide));
     }
 
-    /// Kit v0.20.0's writer ids: K2 caps a document's writers at 4,096 and
-    /// sends no device key, so person-writer reuse (on by default) changes
-    /// nothing and the cap counts visits that type, not people.
+    /// Kit v0.20.0's writer ids: K2 caps a document's writers at 4,096, keeps
+    /// person-writer reuse on and gives a closed tab's writer on after an
+    /// hour, not the kit's day.
     /// Agents count toward the participant cap as persons do; K2 keeps the
     /// kit's cap. A watcher past it takes no writer slot until promoted.
     #[test]
@@ -1023,7 +1029,8 @@ mod tests {
         assert_eq!(c.writers_max, 4_096, "K2's writers cap per document: visits that type, not people");
         assert_ne!(Config::default().writers_max, c.writers_max, "the kit's default (0, no cap) is not K2's");
         assert_eq!(c.participants_max, Config::default().participants_max, "the kit's participant cap");
-        assert!(c.reuse_person_writers, "the kit's default; nothing changes without a device key");
+        assert!(c.reuse_person_writers, "the kit's default: a person's connections take their writers back");
+        assert_eq!(c.person_writer_park_ms, 3_600_000, "an hour, or a document keeps a writer for every visit of a day");
         // With a cap the near-cap notice comes at 80% of it, never against
         // the kit's no-cap ceiling (WRITERS_NOTICE_MAX), which stays as it is.
         assert!(c.writers_max < k2_mpc_base::session::WRITERS_NOTICE_MAX, "the cap is the notice's ceiling, not 8,192");

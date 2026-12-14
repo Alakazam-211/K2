@@ -381,7 +381,7 @@ fn current(rt: &Arc<super::Runtime>, c: &Call) -> Result<(u64, Vec<u8>), CliResp
             Ok((st.version, bytes))
         }
         Opened::Text(s) => {
-            let j = s.join_shared(c.caller.participant(None), Stay::UntilIdle).map_err(|e| routes::session_error(&e))?;
+            let j = super::person_writer::join_once(&s, c.caller.participant(None), Stay::UntilIdle).map_err(|e| routes::session_error(&e))?;
             s.flush(j.conn).map_err(|e| routes::session_error(&e))?;
             let bytes = std::fs::read(&t.abs).map_err(|e| refusal("500 Internal Server Error", "disk_error", format!("couldn't read {}: {e}", t.rel)))?;
             Ok((j.version, bytes))
@@ -398,7 +398,7 @@ fn roster(rt: &Arc<super::Runtime>, c: &Call) -> Result<Vec<RosterEntry>, CliRes
             s.roster(j.conn).map_err(e)
         }
         Opened::Text(s) => {
-            let j = s.join_shared(c.caller.participant(None), Stay::UntilIdle).map_err(e)?;
+            let j = super::person_writer::join_once(&s, c.caller.participant(None), Stay::UntilIdle).map_err(e)?;
             s.roster(j.conn).map_err(e)
         }
     }

@@ -213,8 +213,7 @@ pub(super) fn bounced(s: &Session, c: &Call, e: &SessionError) -> CliResponse {
     let DocCaller::Agent { project_id, .. } = c.caller else {
         return routes::session_error(e);
     };
-    let queued = s
-        .join_shared(c.caller.participant(c.on_behalf), Stay::UntilIdle)
+    let queued = super::person_writer::join_once(s, c.caller.participant(c.on_behalf), Stay::UntilIdle)
         .and_then(|j| s.register_waiter(j.conn, *id));
     let place = match &queued {
         Ok(w) => Some(w.position),

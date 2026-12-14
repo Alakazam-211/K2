@@ -671,6 +671,11 @@ impl Host for K2Host {
             // (of K2's cap, [`super::WRITERS_MAX`]). Every writer stays in a
             // doc for good; said once per load. Counts only.
             AuditEvent::WritersNearCap { key, count, max } => log_writers_near_cap(key, *count, *max),
+            // Kit v0.28.2: a person joined without a device key and typed on
+            // a new writer, with 8 or more here already: each visit leaves
+            // one, until the doc is full. Should never fire: a join of ours
+            // that `person_writer` doesn't make. Once per load.
+            AuditEvent::WriterPerVisit { key, pid, writers, why, .. } => log_writer_per_visit(key, pid, *writers, why),
             // Kit v0.21.0: the version an app opened (`note_opened`, which
             // K2 calls when it opens a doc's file in another app,
             // [`super::opened`]) was pinned, or the pin went (`cleared`, its
@@ -720,6 +725,15 @@ pub fn writers_near_cap_line(key: &DocKey, count: u64, max: u64) -> String {
     )
 }
 
+/// The warn line for [`AuditEvent::WriterPerVisit`]. Stable prefix
+/// `[docs] WARN: a writer per visit` (grep for it). `key` as in
+/// [`disk_replica_repaired_line`], `pid` the person's id, `writers` how many
+/// that person owns in the doc, `why` the kit's own fixed words; never
+/// content.
+pub fn writer_per_visit_line(key: &DocKey, pid: &str, writers: u64, why: &str) -> String {
+    format!("[docs] WARN: a writer per visit key={} pid={pid} writers={writers} (K2 bug: {why})", key_label(key))
+}
+
 /// The Access Audit outcome of [`AuditEvent::OpenedNoted`]: the doc and the
 /// version an app opened (a live doc's change, a blob doc's version id).
 pub fn opened_noted_outcome(key: &DocKey, version: u64) -> String {
@@ -735,7 +749,7 @@ pub fn opened_dropped_outcome(key: &DocKey, version: u64, why: &str) -> String {
 #[cfg(test)]
 thread_local! {
     /// Tests: the disk-replica-repaired and -mismatch lines (and the
-    /// writers-near-cap line) logged on this thread.
+    /// writers-near-cap and writer-per-visit lines) logged on this thread.
     static REPAIRED_LINES: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
@@ -755,6 +769,13 @@ fn log_disk_replica_mismatch(key: &DocKey, version: u64) {
 
 fn log_writers_near_cap(key: &DocKey, count: u64, max: u64) {
     let line = writers_near_cap_line(key, count, max);
+    log_debug!("{line}");
+    #[cfg(test)]
+    REPAIRED_LINES.with(|v| v.borrow_mut().push(line));
+}
+
+fn log_writer_per_visit(key: &DocKey, pid: &str, writers: u64, why: &str) {
+    let line = writer_per_visit_line(key, pid, writers, why);
     log_debug!("{line}");
     #[cfg(test)]
     REPAIRED_LINES.with(|v| v.borrow_mut().push(line));
@@ -789,7 +810,19 @@ fn previews_purged(key: &DocKey, reason: &'static str) {
 }
 
 pub fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+    now.saturating_add(CLOCK_AHEAD_MS.load(Ordering::Relaxed))
+}
+
+/// How far a test moved the docs' clock ahead; always 0 otherwise.
+static CLOCK_AHEAD_MS: AtomicU64 = AtomicU64::new(0);
+
+/// For tests alone (as [`super::live::set_core_gate`]): move the clock every
+/// doc runs on ahead by `ms`, so a closed tab's hour is over without waiting
+/// for it. No route, setting or environment variable reaches it.
+#[doc(hidden)]
+pub fn move_clock_ahead_for_tests(ms: u64) {
+    CLOCK_AHEAD_MS.fetch_add(ms, Ordering::Relaxed);
 }
 
 /// `<space>:<path>`: metadata only.
@@ -1098,5 +1131,60 @@ mod tests {
             ],
             "the event must reach its own arm (not the catch-all) and log exactly one line"
         );
+    }
+
+    /// Kit v0.28.2's `AuditEvent::WriterPerVisit`, from the kit itself: a
+    /// person who joins without K2's device key and types, visit after
+    /// visit, is told of once, with the doc's key, the person's id and the
+    /// count. With the key the same visits say nothing.
+    #[test]
+    fn a_writer_per_visit_is_logged_once_and_never_with_the_key() {
+        use k2_mpc_base::session::{Config, JoinOptions, Participant, ParticipantKind, SessionManager, Stay, TextFilePack};
+        /// K2's own event handler, with everybody an editor.
+        #[derive(Debug, Default)]
+        struct Editors(K2Host);
+        impl Host for Editors {
+            fn rights(&self, _: &Participant, _: &DocKey) -> Rights {
+                Rights::editor()
+            }
+            fn now_ms(&self) -> u64 {
+                1_700_000_000_000
+            }
+            fn on_event(&self, ev: &AuditEvent) {
+                self.0.on_event(ev)
+            }
+        }
+        crate::test_support::with_temp_home(|| {
+            let dir = std::env::temp_dir().join(format!("k2-docs-per-visit-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir_all(&dir).expect("dir");
+            let store = std::sync::Arc::new(DocStore::open(dir.join("docs.redb")).expect("store"));
+            let mut config = Config::default();
+            // Every visit falls on the same moment here: no edit rate.
+            config.edit_burst = 1_000;
+            let mgr = SessionManager::new(store, std::sync::Arc::new(Editors::default()), config);
+            let visits = |path: &str, opts: &JoinOptions| {
+                REPAIRED_LINES.with(|v| v.borrow_mut().clear());
+                let key = DocKey { space: "proj-123".into(), path: path.into() };
+                let s = mgr.open(std::sync::Arc::new(TextFilePack::new("markdown", 4 << 20)), &key, Some(b"one\n")).expect("open");
+                for n in 0..20 {
+                    let pat = Participant::new("person:pat", "Pat", "#7c3aed", ParticipantKind::Person, "tab");
+                    let conn = s.join_with(pat, Stay::Held, opts).expect("join").conn;
+                    s.replace_text(conn, "source", &format!("visit {n}\n")).expect("types");
+                    s.leave(conn).expect("leave");
+                }
+                REPAIRED_LINES.with(|v| v.borrow().clone())
+            };
+            let got = visits("notes/a.md", &JoinOptions::new());
+            assert_eq!(got.len(), 1, "once per load: {got:?}");
+            assert!(
+                got[0].starts_with("[docs] WARN: a writer per visit key=proj-123:notes/a.md pid=person:pat writers=8 (K2 bug: "),
+                "{}",
+                got[0]
+            );
+            assert!(!got[0].contains("visit 7"), "never content: {}", got[0]);
+            assert_eq!(visits("notes/b.md", &crate::docs::person_writer::tab()), Vec::<String>::new(), "with the key: nothing");
+            drop(mgr);
+            let _ = std::fs::remove_dir_all(&dir);
+        });
     }
 }

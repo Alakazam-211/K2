@@ -45,7 +45,7 @@ pub fn note<T>(at: OpenedAt, mut f: impl FnMut(OpenedAt) -> Result<T, SessionErr
 
 /// A live doc's session: `who` joins (a one-shot connection) and notes `at`.
 pub fn note_live(s: &Session, who: Participant, at: OpenedAt) -> Result<Opened, SessionError> {
-    let j = s.join_shared(who, Stay::UntilIdle)?;
+    let j = super::person_writer::join_once(s, who, Stay::UntilIdle)?;
     note(at, |at| s.note_opened(j.conn, at))
 }
 

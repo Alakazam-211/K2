@@ -1303,10 +1303,11 @@ pub(super) fn kit_report(e: &SessionError, hint: Option<&str>) -> CliResponse {
 }
 
 /// A one-shot verb's connection: the pid's shared CLI connection (one
-/// client ID across verbs; the kit keeps one per pid, via and
-/// on-behalf-of), held when `stay` is `Held`.
+/// writer across verbs; the kit keeps one per pid, via and
+/// on-behalf-of), held when `stay` is `Held`. A person's writer is free
+/// again when it ends ([`super::person_writer`]).
 fn join(s: &Session, c: &Call, stay: Stay) -> Result<k2_mpc_base::session::Joined, SessionError> {
-    s.join_shared(c.caller.participant(c.on_behalf), stay)
+    super::person_writer::join_once(s, c.caller.participant(c.on_behalf), stay)
 }
 
 fn verb(path: &str, s: &Arc<Session>, c: &Call) -> Result<CliResponse, VerbError> {
@@ -1954,13 +1955,13 @@ fn tool(s: &Arc<Session>, c: &Call) -> Result<CliResponse, VerbError> {
         Err(k2_mpc_base::tools::ToolRunError::Tool(e)) => return Ok(ok(tool_refused(c.target, &argv[0], &e))),
         Err(k2_mpc_base::tools::ToolRunError::Session(e)) => {
             if is_edit {
-                text_verb_refused(c, j.client, &argv[0], &e.report().id().to_string(), holder_of(&e));
+                text_verb_refused(c, j.wire_id, &argv[0], &e.report().id().to_string(), holder_of(&e));
             }
             return Err(VerbError::Session(e));
         }
     };
     if let (true, Some(r)) = (is_edit, out.refusal.as_ref()) {
-        text_verb_refused(c, j.client, &argv[0], &r.id().to_string(), None);
+        text_verb_refused(c, j.wire_id, &argv[0], &r.id().to_string(), None);
     }
     if !is_edit || out.changed.is_some() {
         super::claims::record_read(c.caller, &key, out.version);

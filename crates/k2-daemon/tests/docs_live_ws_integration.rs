@@ -36,6 +36,12 @@
 //!      times: every visit's edit lands, the 130th too (a visit that types
 //!      takes a writer for good, and K2's cap was 128 of them). The document
 //!      is then loaded again, writers and all, and takes a new person's edit.
+//!  13. A person's connections take that person's writers back, so a
+//!      document's writers level off, and no two connections ever have one
+//!      client id (`docs_live_ws/person_writers.rs`: visits, reconnects,
+//!      tabs at once, `k2 doc`, the apps in the field, two people, a full
+//!      document, a purge, an unanswered edit, a long sleep). Last: it moves
+//!      the docs' clock on by days.
 //!
 //! ISOLATION: one test (the docs runtime is process-wide), temp HOME, a
 //! short keepalive (`K2_DOCS_LIVE_PING_MS=300`).
@@ -54,6 +60,9 @@ use tokio::sync::mpsc;
 use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::Message;
+
+#[path = "docs_live_ws/person_writers.rs"]
+mod person_writers;
 
 const OWNER: &str = "owner-token-docs-live";
 
@@ -937,6 +946,10 @@ async fn the_live_socket_end_to_end() {
     visit(port, &newcomer, &visits, "a new person after the reload", &want, '!').await;
     want.push('!');
     assert_eq!(daemon_text(port, &visits).1, want, "the new person's edit is in the document");
+
+    // ── 13. A person's connections take that person's writers back (last:
+    //    it moves the docs' clock on by days) ──
+    person_writers::run(port, &ws, &member, &newcomer).await;
 
     k2_daemon::docs::live::set_core_gate(None);
     drop(daemon);

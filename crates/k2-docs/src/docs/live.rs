@@ -30,8 +30,9 @@
 //!
 //! **Per socket, in order** (WIRE.md "Connecting"): resolve and jail the
 //! file, check its core is on and the person may read it, `open_file`,
-//! `join(Stay::Held)` (a new connection and client id, also on every
-//! reconnect), `subscribe` and `subscribe_roster` **before** the read, then
+//! `join(Stay::Held)` (a new connection with an id of its own, also on
+//! every reconnect; on a text doc it may write as a writer this person had
+//! before, [`super::person_writer`]), `subscribe` and `subscribe_roster` **before** the read, then
 //! `welcome {root, version, text?, client, self, rights}`, the first frame.
 //! `text` is left out on a resume the window still covers. A text doc's
 //! last outside save, when recent, follows the welcome (its `outside_save`,
@@ -223,7 +224,8 @@ struct Handle {
     key: DocKey,
     ctl: mpsc::Sender<Ctl>,
     /// Who and which connection: for `prev` (a reconnect retiring its old
-    /// connection), matched on pid + doc + client id.
+    /// connection), matched on pid + doc + the id its welcome gave it (the
+    /// connection's own, `Joined::wire_id`, so never another tab's).
     pid: String,
     client: u64,
     session: Arc<Session>,
@@ -392,6 +394,7 @@ struct Opened {
     pid: String,
     key: DocKey,
     core: &'static str,
+    /// The connection's own id (`Joined::wire_id`), as its welcome says it.
     client: u64,
     version: Seq,
     changes: Receiver<ChangeEvent>,
@@ -561,7 +564,10 @@ fn open_live(caller: &DocCaller, params: &HashMap<String, String>) -> Result<Ope
     // a socket param the app sends (`?device=`; the app knows its own window
     // and machine), or the socket's User-Agent mapped to a short name. Never
     // doc text; the kit trims it to 64 characters.
-    let join_opts = JoinOptions::new();
+    // A text doc's tab takes one of the person's own writers back
+    // (`person_writer`); a keyed doc's, through which nobody types, joins
+    // without a key. Every end of it is a `leave`, never a `release`.
+    let join_opts = if keyed { JoinOptions::new() } else { super::person_writer::tab() };
     let joined = match session.join_with(participant.clone(), Stay::Held, &join_opts) {
         // Unloaded, or closed by K2 (a core switched off), between the open
         // and the join: open once more (the gate then says core_off).
@@ -589,7 +595,7 @@ fn open_live(caller: &DocCaller, params: &HashMap<String, String>) -> Result<Ope
             super::live_deck::root_of(t.tier),
             version,
             None,
-            joined.client,
+            joined.wire_id,
             &pid,
             wire::rights(DocRights::kit(rights)),
             core,
@@ -624,7 +630,7 @@ fn open_live(caller: &DocCaller, params: &HashMap<String, String>) -> Result<Ope
             pid,
             key,
             core,
-            client: joined.client,
+            client: joined.wire_id,
             version,
             changes,
             roster,
@@ -653,7 +659,7 @@ fn open_live(caller: &DocCaller, params: &HashMap<String, String>) -> Result<Ope
         ROOT,
         read.version,
         with_text.then_some(text.as_str()),
-        joined.client,
+        joined.wire_id,
         &pid,
         wire::rights(DocRights::kit(rights)),
         core,
@@ -674,7 +680,7 @@ fn open_live(caller: &DocCaller, params: &HashMap<String, String>) -> Result<Ope
         pid,
         key,
         core,
-        client: joined.client,
+        client: joined.wire_id,
         version: read.version,
         changes,
         roster,

@@ -155,7 +155,7 @@ pub(crate) fn handle(rt: &Arc<crate::docs::Runtime>, c: &Call) -> CliResponse {
         }
         Err(OpenError::Session(e)) => return routes::session_error(&e),
     };
-    let joined = match session.join_shared(c.caller.participant(c.on_behalf), Stay::UntilIdle) {
+    let joined = match crate::docs::person_writer::join_once(&session, c.caller.participant(c.on_behalf), Stay::UntilIdle) {
         Ok(j) => j,
         Err(e) => return routes::session_error(&e),
     };

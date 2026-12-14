@@ -294,7 +294,7 @@ impl Doc {
     fn copy(&self, who: Participant, version: Option<u64>, out: &mut dyn Write) -> Result<FileCopy, SessionError> {
         match self {
             Doc::Live(s) => {
-                let j = s.join_shared(who, Stay::UntilIdle)?;
+                let j = super::person_writer::join_once(s, who, Stay::UntilIdle)?;
                 match version {
                     Some(v) => s.file_at_to(j.conn, v, out),
                     None => s.file_now_to(j.conn, out),

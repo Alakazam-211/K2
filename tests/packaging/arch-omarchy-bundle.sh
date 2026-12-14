@@ -93,11 +93,12 @@ matches "PKGBUILD arch x86_64 first" "$ARCH/PKGBUILD" "^arch=\\('x86_64'\\)"
 
 # pkgver: release.sh does not bump the PKGBUILD, so the committed pkgver
 # goes stale. build-release-pkg.sh rewrites it to the tree version before
-# makepkg. scripts/check-arch-pkgbuild.sh owns the full rule.
+# makepkg (a release candidate as x.y.zrcN: k2_arch_pkgver there).
+# scripts/check-arch-pkgbuild.sh owns the full rule.
 conf_ver="$(grep -m1 '"version"' "$ROOT/src-tauri/tauri.conf.json" | sed -E 's/.*"version": *"([^"]+)".*/\1/')"
 pkg_ver="$(grep -E '^pkgver=' "$ARCH/PKGBUILD" | head -1 | cut -d= -f2)"
 # shellcheck disable=SC2016
-pkgver_rewrite='sed -i "s/^pkgver=.*/pkgver=${version}/" "$pkgbuild"'
+pkgver_rewrite='sed -i "s/^pkgver=.*/pkgver=${pkgver}/" "$pkgbuild"'
 if [[ -n "$conf_ver" && "$pkg_ver" == "$conf_ver" ]]; then
     pass "PKGBUILD pkgver=$pkg_ver matches tauri.conf.json"
 elif grep -Fq "$pkgver_rewrite" "$ARCH/build-release-pkg.sh"; then

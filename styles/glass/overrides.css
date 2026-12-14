@@ -173,10 +173,12 @@
 }
 /* Thread view's merged objects (globals.css, "Merged and joined objects"):
    the same even edge along the merged outline (its width matches the
-   phone's merged line: a 1px band at the edge colour), the same lift under
-   it and no light catch. Its frost is the same too (globals.css). */
+   phone's merged line: a 1px band at the edge colour, as wide in a neck, so
+   the neck stays open), the same lift under it and no light catch. Its frost
+   is the same too (globals.css). */
 [data-style="glass"][data-palette="veil"] .thread-float-merge:not([data-zen-root] *) {
   --k2-merge-edge: 1px;
+  --k2-merge-edge-even: 1;
   --k2-merge-shadow-blur: var(--k2-veil-lift-blur);
   --k2-merge-shadow-y: var(--k2-veil-lift-y);
   --k2-merge-shadow-paint: var(--k2-veil-lift-color);

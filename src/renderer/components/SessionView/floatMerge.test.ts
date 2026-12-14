@@ -99,7 +99,7 @@ describe('Glass: joins between matched corners', () => {
   })
   const LAYERS = ['fill', 'edge', 'sheen', 'shadow'] as const
   type Draw = { width: number } & Record<(typeof LAYERS)[number], Pixels>
-  const draw = (plate: GlassShape, other: GlassShape, o: { width: number; height: number; scale: number; k: number; depth?: number; edge: number; shadow: { blur: number; y: number } | null }): Draw => {
+  const draw = (plate: GlassShape, other: GlassShape, o: { width: number; height: number; scale: number; k: number; depth?: number; edge: number; evenEdge?: boolean; shadow: { blur: number; y: number } | null }): Draw => {
     drawn = []
     renderMergeMasks({ plate, others: [other], ...o })
     return { width: Math.round(o.width * o.scale), fill: drawn[0], edge: drawn[1], sheen: drawn[2], shadow: drawn[3] }
@@ -227,6 +227,73 @@ describe('Glass: joins between matched corners', () => {
         expect(mergedField([q], p, 30, 6.8)(x, y)).toBe(sminDepth(sdBox(x, y, p), sdBox(x, y, q), 30, 6.8))
         expect(mergedField([p, q], null)(x, y)).toBe(Math.min(sdBox(x, y, p), sdBox(x, y, q)))
       }
+    }
+  })
+})
+
+describe('Glass: an even edge', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  let drawn: Uint8ClampedArray[] = []
+  beforeEach(() => {
+    vi.stubGlobal('document', {
+      createElement: () => ({
+        getContext: () => ({
+          createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+          putImageData: (i: { data: Uint8ClampedArray }) => drawn.push(i.data),
+        }),
+        toDataURL: () => '',
+      }),
+    })
+  })
+  // Two round ends joined as in Thread view, 20px in from every side.
+  const JOINS = [
+    ['Thread view', 6, 31, MERGE_K, undefined],
+  ] as const
+  const SHADOW = { blur: 10, y: 3 }
+  const draw = (gap: number, h: number, k: number, depth: number | undefined, scale: number, evenEdge?: boolean): { w: number; fill: Uint8ClampedArray; edge: Uint8ClampedArray; shadow: Uint8ClampedArray } => {
+    drawn = []
+    const width = 160 + gap
+    renderMergeMasks({
+      plate: shapeFromBox(box(20, 20, 80, 20 + h), 999),
+      others: [shapeFromBox(box(80 + gap, 20, 140 + gap, 20 + h), 999)],
+      width, height: h + 40, scale, k, depth, edge: 1, evenEdge, shadow: SHADOW,
+    })
+    return { w: Math.round(width * scale), fill: drawn[0], edge: drawn[1], shadow: drawn[3] }
+  }
+  /** px of outline on a line straight down at x. */
+  const inkAt = (m: { w: number; edge: Uint8ClampedArray }, x: number, scale: number): number => {
+    let sum = 0
+    for (let i = Math.floor(x * scale); i * 4 < m.edge.length; i += m.w) sum += m.edge[i * 4 + 3] / 255
+    return sum / scale
+  }
+
+  it.each(JOINS)('guard: the neck stays open: its outline is 1px top and bottom, as along the sides (%s)', (_name, gap, h, k, depth) => {
+    for (const scale of [1, 2]) {
+      const middle = 80 + gap / 2
+      const even = draw(gap, h, k, depth, scale, true)
+      expect(inkAt(even, 50, scale)).toBeCloseTo(2, 1)
+      expect(Math.abs(inkAt(even, middle, scale) - 2)).toBeLessThan(0.35)
+      // What it mends: without it the outline fills the neck.
+      expect(inkAt(draw(gap, h, k, depth, scale), middle, scale)).toBeGreaterThan(6)
+      // Nothing of it in the very middle.
+      expect(even.edge[(Math.floor((20 + h / 2) * scale) * even.w + Math.floor(middle * scale)) * 4 + 3]).toBe(0)
+    }
+  })
+
+  it.each(JOINS)('guard: it changes only the outline, only in the neck, and never adds to it (%s)', (_name, gap, h, k, depth) => {
+    for (const scale of [1, 2]) {
+      const was = draw(gap, h, k, depth, scale)
+      const now = draw(gap, h, k, depth, scale, true)
+      expect(now.fill).toEqual(was.fill)
+      expect(now.shadow).toEqual(was.shadow)
+      let added = 0
+      let outside = 0
+      for (let i = 3; i < was.edge.length; i += 4) {
+        added = Math.max(added, now.edge[i] - was.edge[i])
+        const x = ((((i - 3) / 4) % was.w) + 0.5) / scale
+        if (x < 80 - h / 2 || x > 80 + gap + h / 2) outside = Math.max(outside, Math.abs(now.edge[i] - was.edge[i]))
+      }
+      expect([added, outside]).toEqual([0, 0])
     }
   })
 })

@@ -194,7 +194,7 @@ export function startMergeLayer(root: HTMLElement, spec: MergeSpec): () => void 
       return
     }
     // The look's own numbers, from the theme: the rim's width and, in Veil,
-    // the drop under the glass.
+    // that it keeps that width in a neck, and the drop under the glass.
     const cs = getComputedStyle(root)
     const edge = px(cs.getPropertyValue('--k2-merge-edge')) || 0.5
     const blur = px(cs.getPropertyValue('--k2-merge-shadow-blur'))
@@ -212,6 +212,7 @@ export function startMergeLayer(root: HTMLElement, spec: MergeSpec): () => void 
       others: drawnPieces.map(shape),
       k: MERGE_K,
       edge,
+      evenEdge: px(cs.getPropertyValue('--k2-merge-edge-even')) === 1,
       shadow,
     })
     if (!masks) {

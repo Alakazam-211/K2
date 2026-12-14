@@ -88,6 +88,16 @@ export function mergedDistance(x: number, y: number, others: GlassShape[], plate
   return mergedField(others, plate, k, depth)(x, y)
 }
 
+/** How far (x, y) lies from the outline, given the field's value there, `d`:
+ *  the value over its slope. On a straight side or a round end the slope is 1
+ *  and `d` is the distance already (returned untouched); in a neck it falls
+ *  towards 0 in the middle. */
+export function trueDistance(dist: (x: number, y: number) => number, x: number, y: number, d: number): number {
+  const e = 0.25
+  const slope = Math.hypot(dist(x + e, y) - dist(x - e, y), dist(x, y + e) - dist(x, y - e)) / (2 * e)
+  return slope > 0.99 ? d : d / Math.max(slope, 1e-3)
+}
+
 const ease = (t: number): number => {
   const u = Math.max(0, Math.min(1, t))
   return u * u * (3 - 2 * u)
@@ -210,7 +220,9 @@ export function maskPad(k: number, shadow: MergeShadow | null): number {
  *
  * - fill: the merged outline (the frosted layer);
  * - edge: a band `edge` px wide just inside it (`.zen-glass`'s 0.5px
- *   border, Veil's 1px ring);
+ *   border, Veil's 1px ring). In a neck the field falls off slowly, so the
+ *   band widens there, and a 1px one fills the whole neck; `evenEdge` keeps
+ *   its width, and the neck stays open;
  * - sheen: the 1px light catch along its top-facing edges
  *   (`inset 0 1px 0`);
  * - shadow: a soft drop outside it, when asked for.
@@ -225,6 +237,8 @@ export type MergeMaskInput = {
   /** The neck's depth (sminDepth); smin's own when left out. */
   depth?: number
   edge?: number
+  /** The edge is as wide in a neck as along the sides. */
+  evenEdge?: boolean
   shadow?: MergeShadow | null
 }
 /** With no plate: a plain min throughout (every piece keeps its outline). */
@@ -257,6 +271,9 @@ export function renderMergeMasks(o: Omit<MergeMaskInput, 'plate'> & { plate: Gla
   const dist = mergedField(others, plate, k, o.depth)
   // Coverage of a device pixel whose centre is `d` CSS px outside the edge.
   const cov = (d: number): number => Math.max(0, Math.min(1, 0.5 - d * scale))
+  // Coverage inside the edge band, at (x, y) with the field's value `d`. Only
+  // inside the outline: outside, the band's own ramp is the outline's.
+  const within = (x: number, y: number, d: number): number => cov((o.evenEdge && d < 0 ? trueDistance(dist, x, y, d) : d) + edgeW)
   // The shadow: a Gaussian falloff (logistic approximation) of the outline
   // moved down by its offset, only outside the outline (a box-shadow never
   // paints under its box).
@@ -275,9 +292,9 @@ export function renderMergeMasks(o: Omit<MergeMaskInput, 'plate'> & { plate: Gla
         hd[p + 3] = s * (1 - a) * 255
       }
       if (d > 1.5 || d < -(edgeW + 2)) continue
-      const inner = cov(d + edgeW)
+      const inner = within(x, y, d)
       ed[p + 3] = Math.max(0, a - inner) * 255
-      const above = cov(dist(x, y - 1) + edgeW)
+      const above = within(x, y - 1, dist(x, y - 1))
       sd[p + 3] = Math.max(0, inner - above) * 255
     }
   }

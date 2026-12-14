@@ -477,6 +477,104 @@ async fn f_an_app_guests_rename_and_move_keep_the_history() {
     }
 }
 
+/// A guest's file errors use room-relative paths; a person's use the whole path.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn f_guest_file_errors_use_room_relative_paths() {
+    let rig = Rig::without_docs().await;
+    rig.write("shared/a.txt", b"a");
+    rig.write("shared/b.txt", b"b");
+    std::fs::create_dir_all(rig.ws.path.join("shared/sub")).expect("folder");
+    let pass = guest(rig.port, &rig.ws, "shared").await;
+    let h = &rig.ws.handle;
+    let (mut saw_relative, root) = (false, rig.ws.path.to_string_lossy().into_owned());
+    for (route, body) in [
+        ("/cli/fs/rename", json!({ "workspace": h, "path": "shared/a.txt", "new_name": "b.txt" })),
+        ("/cli/fs/create", json!({ "workspace": h, "path": "shared/a.txt" })),
+        ("/cli/fs/move", json!({ "workspace": h, "sources": ["shared/sub"], "destination": "shared/sub" })),
+        ("/cli/fs/move", json!({ "workspace": h, "sources": ["shared/a.txt"], "destination": "shared/none/deep" })),
+        ("/cli/fs/copy", json!({ "workspace": h, "sources": ["shared/a.txt"], "destination": "shared/none/deep" })),
+        ("/cli/fs/write-file", json!({ "workspace": h, "path": "shared/sub", "content": "x" })),
+        ("/cli/fs/upload-binary", json!({ "workspace": h, "dir": "shared/a.txt", "filename": "x.txt", "base64": "eA==" })),
+    ] {
+        let r = post(rig.port, route, &pass, body.clone()).await;
+        assert_ne!(r.status, 200, "{route} {body} must be refused: {}", r.body);
+        assert!(!r.body.contains(&root) && !r.body.contains("ws-demo"), "{route} uses room-relative paths: {}", r.body);
+        saw_relative |= r.body.contains("Already exists: shared/b.txt");
+    }
+    assert!(saw_relative, "the rename's refusal names the guest's own path");
+    let r = post(rig.port, "/cli/fs/rename", OWNER, json!({ "old_path": rig.abs("shared/a.txt"), "new_name": "b.txt" })).await;
+    assert!(r.status == 400 && r.body.contains(&rig.abs("shared/b.txt")), "a person sees the whole path: {}", r.body);
+}
+
+/// What a guest's successful file calls answer, field by field, as Apps in the
+/// field have it: every path is relative to the room, and goes back in as it is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn f_a_guests_successful_answers_stay_as_they_are() {
+    let rig = Rig::without_docs().await;
+    rig.write("shared/a.txt", b"a");
+    std::fs::create_dir_all(rig.ws.path.join("shared/sub")).expect("folder");
+    let pass = guest(rig.port, &rig.ws, "shared").await;
+    let h = rig.ws.handle.clone();
+    let (port, root) = (rig.port, rig.ws.path.to_string_lossy().into_owned());
+    let send = |route: &'static str, mut body: Value| {
+        let (pass, root, h) = (pass.clone(), root.clone(), h.clone());
+        async move {
+            body["workspace"] = json!(h);
+            let r = post(port, route, &pass, body).await;
+            assert!(r.status == 200 && !r.body.contains(&root), "{route}: {} {}", r.status, r.body);
+            r.json()
+        }
+    };
+    let read = |route: &'static str, rel: &'static str| {
+        let (pass, root, h) = (pass.clone(), root.clone(), h.clone());
+        async move {
+            let r = get(port, route, &pass, &format!("workspace={h}&path={}", enc(rel))).await;
+            assert!(r.status == 200 && !r.body.contains(&root), "{route}: {} {}", r.status, r.body);
+            r.json()
+        }
+    };
+    let timeless = |mut v: Value| {
+        let at = v.as_object_mut().expect("an object").remove("modifiedAt");
+        assert!(at.is_some_and(|t| t.is_number()), "modifiedAt is a number");
+        v
+    };
+
+    assert_eq!(read("/cli/fs/read-file", "shared/a.txt").await, json!({ "content": "a", "path": "shared/a.txt", "name": "a.txt" }));
+    assert_eq!(read("/cli/fs/read-binary", "shared/a.txt").await, json!({ "base64": "YQ==" }));
+    assert_eq!(read("/cli/fs/read-range", "shared/a.txt").await, json!({ "base64": "YQ==", "len": 1, "size": 1, "eof": true }));
+    assert_eq!(
+        timeless(read("/cli/fs/stat", "shared/a.txt").await),
+        json!({ "name": "a.txt", "path": "shared/a.txt", "kind": "file", "size": 1, "ext": "txt", "mime": "text/plain" })
+    );
+    let list = read("/cli/fs/read-dir", "shared").await;
+    let list: Vec<Value> = list.as_array().expect("a list").iter().cloned().map(timeless).map(|mut e| { e.as_object_mut().expect("entry").remove("size"); e }).collect();
+    assert_eq!(
+        list,
+        [json!({ "name": "sub", "path": "shared/sub", "isDirectory": true }), json!({ "name": "a.txt", "path": "shared/a.txt", "isDirectory": false })]
+    );
+
+    let done = json!({ "success": true });
+    assert_eq!(send("/cli/fs/write-file", json!({ "path": "shared/w.txt", "content": "w" })).await, done);
+    assert_eq!(send("/cli/fs/create", json!({ "path": "shared/c.txt" })).await, done);
+    assert_eq!(send("/cli/fs/copy", json!({ "sources": ["shared/a.txt"], "destination": "shared/sub" })).await, json!({ "success": true, "skipped": 0 }));
+    assert_eq!(send("/cli/fs/move", json!({ "sources": ["shared/w.txt"], "destination": "shared/sub" })).await, done);
+    let renamed = send("/cli/fs/rename", json!({ "path": "shared/c.txt", "new_name": "d.txt" })).await;
+    assert_eq!(renamed, json!({ "path": "shared/d.txt" }));
+    let up = send("/cli/fs/upload-binary", json!({ "dir": "shared", "filename": "u.txt", "base64": "dQ==" })).await;
+    assert_eq!(up, json!({ "path": "shared/u.txt", "size": 1 }));
+    let part = |offset: u64, last: bool| json!({ "dir": "shared", "filename": "p.txt", "upload_id": "u1", "offset": offset, "base64": "cA==", "is_last": last });
+    assert_eq!(send("/cli/fs/upload-chunk", part(0, false)).await, json!({ "received": 1, "done": false }));
+    assert_eq!(send("/cli/fs/upload-chunk", part(1, true)).await, json!({ "path": "shared/p.txt", "done": true, "size": 2 }));
+    let session = send("/cli/fs/upload/create", json!({ "dir": "shared", "filename": "big.bin", "size": 4 })).await;
+    assert_eq!(session["dir"], "shared", "{session}");
+
+    // Each path goes straight into the next call.
+    for path in [&renamed["path"], &up["path"], &list[1]["path"]] {
+        let next = send("/cli/fs/rename", json!({ "path": path, "new_name": format!("next-{}", path.as_str().expect("path").rsplit('/').next().expect("name")) })).await;
+        assert!(next["path"].as_str().is_some_and(|p| p.starts_with("shared/next-")), "{next}");
+    }
+}
+
 // ── g: every kind of file ────────────────────────────────────────────
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

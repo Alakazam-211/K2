@@ -430,6 +430,25 @@ pub struct SkinWorkspace {
     pub handle: String,
 }
 
+/// `text` as an App guest may read it: the room's folder on this computer is
+/// left out, so a path in it is relative to the room, as the guest sent it.
+fn in_room(ws: &SkinWorkspace, text: &str) -> String {
+    let given = ws.path.trim_end_matches(['/', '\\']).to_string();
+    let real = dunce::canonicalize(&ws.path).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut out = text.to_string();
+    for root in [real, given] {
+        if !root.is_empty() {
+            out = out.replace(&format!("{root}/"), "").replace(&format!("{root}\\"), "").replace(&root, ".");
+        }
+    }
+    out
+}
+
+/// A file error for an App guest ([`in_room`]).
+fn guest_error(ws: &SkinWorkspace, e: impl std::fmt::Display) -> CliResponse {
+    CliResponse::bad_request(in_room(ws, &e.to_string()))
+}
+
 /// Jail `rel` under `ws_root`. Relative only; reject empty, abs, `..`,
 /// symlink escape. `for_write` allows a not-yet-created leaf whose parent
 /// stays inside the root.
@@ -642,7 +661,7 @@ fn handle_skin_stat(params: &HashMap<String, String>, pass: &SkinPass) -> CliRes
             st.path = relative_under(&root, &st.path);
             CliResponse::ok_json(serde_json::to_string(&st).unwrap_or_else(|_| "{}".to_string()))
         }
-        Err(e) => CliResponse::bad_request(e),
+        Err(e) => guest_error(&resolved, e),
     }
 }
 
@@ -772,7 +791,7 @@ fn handle_skin_read_dir(params: &HashMap<String, String>, pass: &SkinPass) -> Cl
                 serde_json::to_string(&entries).unwrap_or_else(|_| "[]".to_string()),
             )
         }
-        Err(e) => read_dir_refusal(e),
+        Err(e) => read_dir_refusal(fsc::ReadFileError { message: in_room(&resolved, &e.message), ..e }),
     }
 }
 
@@ -804,7 +823,7 @@ fn handle_skin_read_file(params: &HashMap<String, String>, pass: &SkinPass) -> C
                 serde_json::to_string(&content).unwrap_or_else(|_| "{}".to_string()),
             )
         }
-        Err(e) => read_file_refusal(e),
+        Err(e) => read_file_refusal(fsc::ReadFileError { message: in_room(&resolved, &e.message), ..e }),
     }
 }
 
@@ -867,7 +886,7 @@ fn handle_skin_write_file(body: &[u8], pass: &SkinPass) -> CliResponse {
             crate::session_events::emit_fs_changed_for_paths([abs]);
             CliResponse::ok_json(r#"{"success":true}"#.to_string())
         }
-        Err(e) => CliResponse::bad_request(e),
+        Err(e) => guest_error(&resolved, e),
     }
 }
 
@@ -1854,7 +1873,7 @@ fn handle_skin_read_binary(params: &HashMap<String, String>, pass: &SkinPass) ->
             let b64 = B64.encode(&bytes);
             CliResponse::ok_json(serde_json::json!({ "base64": b64 }).to_string())
         }
-        Err(e) => CliResponse::bad_request(e),
+        Err(e) => guest_error(&resolved, e),
     }
 }
 
@@ -1902,7 +1921,7 @@ fn handle_skin_read_range(params: &HashMap<String, String>, pass: &SkinPass) -> 
                 .to_string(),
             )
         }
-        Err(e) => CliResponse::bad_request(e),
+        Err(e) => guest_error(&resolved, e),
     }
 }
 
@@ -2012,7 +2031,7 @@ fn handle_skin_upload_binary(body: &[u8], pass: &SkinPass) -> CliResponse {
             // AC10: `size` is additive for both caps.
             CliResponse::ok_json(serde_json::json!({ "path": rel, "size": bytes.len() as u64 }).to_string())
         }
-        Err(e) => CliResponse::bad_request(e),
+        Err(e) => guest_error(&resolved, e),
     }
 }
 
@@ -2549,7 +2568,7 @@ fn handle_skin_create(body: &[u8], pass: &SkinPass) -> CliResponse {
             crate::session_events::emit_fs_changed_for_paths([abs]);
             CliResponse::ok_json(r#"{"success":true}"#.to_string())
         }
-        Err(e) => CliResponse::bad_request(e),
+        Err(e) => guest_error(&resolved, e),
     }
 }
 
@@ -2668,7 +2687,7 @@ fn handle_skin_copy_or_move(body: &[u8], pass: &SkinPass, is_move: bool) -> CliR
             }
             Err(e) => {
                 crate::thread_attachments::audit("files.move", &who, detail(&format!("entries=0 error={e:?}")));
-                CliResponse::bad_request(e)
+                guest_error(&resolved, e)
             }
         }
     } else {
@@ -2684,7 +2703,7 @@ fn handle_skin_copy_or_move(body: &[u8], pass: &SkinPass, is_move: bool) -> CliR
             }
             Err(e) => {
                 crate::thread_attachments::audit("files.copy", &who, detail(&format!("entries=0 error={e:?}")));
-                CliResponse::bad_request(e)
+                guest_error(&resolved, e)
             }
         }
     }
@@ -2809,7 +2828,7 @@ fn handle_skin_rename(body: &[u8], pass: &SkinPass) -> CliResponse {
                 Err(e) => CliResponse::internal_error(e),
             }
         }
-        Err(e) => CliResponse::bad_request(e),
+        Err(e) => guest_error(&resolved, e),
     }
 }
 

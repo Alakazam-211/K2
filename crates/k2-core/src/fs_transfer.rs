@@ -426,7 +426,7 @@ fn save_json<T: Serialize>(path: &Path, value: &T) -> Result<(), TransferError> 
 
 fn load_json<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<Option<T>, TransferError> {
     match fs::read(path) {
-        Ok(b) => serde_json::from_slice(&b).map(Some).map_err(|e| TransferError::Io(format!("{}: {e}", path.display()))),
+        Ok(b) => serde_json::from_slice(&b).map(Some).map_err(|e| TransferError::Io(format!("the record of this transfer can't be read: {e}"))),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(io(e)),
     }

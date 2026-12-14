@@ -668,8 +668,8 @@ impl Host for K2Host {
             // report (K2 Cores, 11-01). Metadata only.
             AuditEvent::DiskReplicaMismatch { key, version } => log_disk_replica_mismatch(key, *version),
             // Kit v0.20.0: a doc holds 80% or more of its writers' room
-            // (K2 sets no writers cap, so of the kit's 8,192). Every writer
-            // stays in a doc for good; said once per load. Counts only.
+            // (of K2's cap, [`super::WRITERS_MAX`]). Every writer stays in a
+            // doc for good; said once per load. Counts only.
             AuditEvent::WritersNearCap { key, count, max } => log_writers_near_cap(key, *count, *max),
             // Kit v0.21.0: the version an app opened (`note_opened`, which
             // K2 calls when it opens a doc's file in another app,
@@ -711,8 +711,8 @@ pub fn disk_replica_mismatch_line(key: &DocKey, version: u64) -> String {
 /// The warn line for [`AuditEvent::WritersNearCap`]. Stable prefix
 /// `[docs] WARN: writers near cap` (grep for it). `key` as in
 /// [`disk_replica_repaired_line`]; `writers` is how many writers the doc
-/// holds, `max` the cap it is near (the kit's notice ceiling when K2 sets
-/// no cap); never content.
+/// holds, `max` the cap it is near (K2's, [`super::WRITERS_MAX`]); never
+/// content.
 pub fn writers_near_cap_line(key: &DocKey, count: u64, max: u64) -> String {
     format!(
         "[docs] WARN: writers near cap key={} writers={count} max={max} (each writer stays in the doc for good)",

@@ -312,13 +312,14 @@ pub fn durability_word(s: &StoreSettings) -> &'static str {
 /// The kit's settings K2 runs with. K2 sets no live size limit per file
 /// type (`keyed_max_entries_by_pack`): every keyed type (a deck) takes the
 /// host-wide `keyed_max_entries` unless its pack recommends a lower one.
-/// Writers: K2 caps them at 128 per document (`writers_max`; the kit's
-/// default 0 is no cap, which let a misbehaving client mint writers without
-/// end, and some checks grow with them). Past the cap the kit refuses a new
-/// writer's edits with `MPC-E908` writers_doc_cap (the connection reads),
-/// and it sends `WritersNearCap` once per load at 80% (103 writers).
-/// Person-writer reuse stays the kit's default (on), which changes nothing
-/// while K2 sends no device key (`JoinOptions::device`; it sends none).
+/// Writers: K2 caps them at 4,096 per document ([`WRITERS_MAX`], which says
+/// why; the kit's default 0 is no cap, which let a misbehaving client mint
+/// writers without end, and some checks grow with them). Past the cap the
+/// kit refuses a new writer's edits with `MPC-E908` writers_doc_cap (the
+/// connection reads), and it sends `WritersNearCap` once per load at 80%
+/// (3,277 writers). Person-writer reuse stays the kit's default (on), which
+/// changes nothing while K2 sends no device key (`JoinOptions::device`; it
+/// sends none).
 /// Kit v0.21.0's hold after the version an app opened is noted
 /// (`opened_hold_ms`, [`opened`]) stays at the kit's 10 s.
 ///
@@ -348,7 +349,12 @@ fn kit_config(memory_budget_bytes: u64, store: StoreSettings) -> Config {
 pub(crate) const BATCH_MAX_CALLS: u64 = 100;
 
 /// The most writers a multiplayer document holds (`Config::writers_max`).
-pub(crate) const WRITERS_MAX: usize = 128;
+/// It counts visits, not people: a writer stays in its document for good,
+/// and until K2 sends a device key when a person joins (planned for 0.47.6)
+/// every connection of a person that types takes a new one. At 128 a
+/// document took no more typing after about 128 visits. An agent gets its
+/// own writer back, so agents hardly add to it.
+pub(crate) const WRITERS_MAX: usize = 4_096;
 
 /// Open the store and start the session manager, its timer and the
 /// watcher. Called on its own thread (the open waits for a handing-off
@@ -1006,14 +1012,15 @@ mod tests {
         assert_eq!(c.keyed_limit(&deck), KeyedLimit::new(25_000, LimitSource::HostWide));
     }
 
-    /// Kit v0.20.0's writer ids: K2 leaves the writers cap off and sends no
-    /// device key, so person-writer reuse (on by default) changes nothing.
+    /// Kit v0.20.0's writer ids: K2 caps a document's writers at 4,096 and
+    /// sends no device key, so person-writer reuse (on by default) changes
+    /// nothing and the cap counts visits that type, not people.
     /// Agents count toward the participant cap as persons do; K2 keeps the
     /// kit's cap. A watcher past it takes no writer slot until promoted.
     #[test]
-    fn k2_caps_writers_at_128_and_keeps_the_other_writer_defaults() {
+    fn k2_caps_writers_at_4096_and_keeps_the_other_writer_defaults() {
         let c = kit_config(256 << 20, StoreSettings::DEFAULT);
-        assert_eq!(c.writers_max, 128, "K2's writers cap per document");
+        assert_eq!(c.writers_max, 4_096, "K2's writers cap per document: visits that type, not people");
         assert_ne!(Config::default().writers_max, c.writers_max, "the kit's default (0, no cap) is not K2's");
         assert_eq!(c.participants_max, Config::default().participants_max, "the kit's participant cap");
         assert!(c.reuse_person_writers, "the kit's default; nothing changes without a device key");

@@ -32,6 +32,10 @@
 //!      acknowledged edit), naming who did it, code 4010, and a docs read is
 //!      then `core_off`; the switch alone (no close) ends them within a few
 //!      seconds.
+//!  12. One person opens a document, types one character and leaves, 130
+//!      times: every visit's edit lands, the 130th too (a visit that types
+//!      takes a writer for good, and K2's cap was 128 of them). The document
+//!      is then loaded again, writers and all, and takes a new person's edit.
 //!
 //! ISOLATION: one test (the docs runtime is process-wide), temp HOME, a
 //! short keepalive (`K2_DOCS_LIVE_PING_MS=300`).
@@ -295,6 +299,37 @@ fn test_gate(core: &str) -> bool {
 async fn flip(cores: &[(&str, bool)], by: &'static str) -> k2_daemon::docs::cores::Report {
     let after: std::collections::BTreeMap<String, bool> = cores.iter().map(|(c, on)| (c.to_string(), *on)).collect();
     tokio::task::spawn_blocking(move || k2_daemon::docs::cores::sync_multiplayer_cores(&after, by)).await.expect("flip")
+}
+
+/// One visit to `doc`: join, type `ch` at the end, leave. `want` is the text
+/// the document must hold on arrival. Panics, naming the visit, when the
+/// edit doesn't land. A person's edits are held to a rate (`MPC-E901`): a
+/// visit too soon waits as long as the refusal says and types again, as the
+/// app's person would.
+async fn visit(port: u16, token: &str, doc: &str, what: &str, want: &str, ch: char) {
+    let mut s = open(&live_url(port, token, doc, "")).await;
+    let w = s.next(&format!("{what}: welcome")).await;
+    assert_eq!(ty(&w), "welcome", "{what}: {w}");
+    assert_eq!(w["text"].as_str(), Some(want), "{what}: the document on arrival holds every visit before it");
+    let base = w["version"].as_u64().unwrap_or_else(|| panic!("{what}: version: {w}"));
+    let mut op = 0;
+    let ack = loop {
+        op += 1;
+        assert!(op <= 20, "{what}: still held to the edit rate after {} tries", op - 1);
+        s.send(json!({"type":"edit","op":op,"root":"source","base":base,"hunks":[{"start":want.len(),"end":want.len(),"insert":ch.to_string()}]})).await;
+        let (reply, _) = s.until(&format!("{what}: the edit's reply"), |f| f["op"] == op).await;
+        if ty(&reply) == "refused" && reply["error"]["id"] == "MPC-E901" {
+            let ms = reply["error"]["details"]["retry_after_ms"].as_u64().unwrap_or_else(|| panic!("{what}: retry_after_ms: {reply}"));
+            tokio::time::sleep(Duration::from_millis(ms)).await;
+            continue;
+        }
+        break reply;
+    };
+    assert_eq!(ty(&ack), "ack", "{what}: the edit must land: {ack}");
+    s.sink.send(Message::Close(None)).await.unwrap_or_else(|e| panic!("{what}: leave: {e}"));
+    timeout(Duration::from_secs(10), async { while !matches!(s.rx.recv().await, None | Some(In::Close(_))) {} })
+        .await
+        .unwrap_or_else(|_| panic!("{what}: the socket never ended after the person left"));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -876,6 +911,32 @@ async fn the_live_socket_end_to_end() {
     assert_eq!(c["code"], "core_off", "{c}");
     assert_eq!(frame.map(|f| u16::from(f.code)), Some(4010));
     MARKDOWN_ON.store(true, Ordering::SeqCst);
+
+    // ── 12. A person who comes back 130 times still types ──
+    const VISITS: usize = 130;
+    let visits = ws.join("visits.md");
+    std::fs::write(&visits, "visits: ").expect("visits");
+    let visits = visits.to_string_lossy().to_string();
+    let mut want = "visits: ".to_string();
+    let began = std::time::Instant::now();
+    for n in 1..=VISITS {
+        let ch = char::from(b'a' + (n % 26) as u8);
+        visit(port, &member, &visits, &format!("visit {n} of {VISITS}"), &want, ch).await;
+        want.push(ch);
+    }
+    println!("[live-ws] {VISITS} visits took {:?}", began.elapsed());
+    assert_eq!(daemon_text(port, &visits).1, want, "all {VISITS} edits are in the document");
+    // The document closes and loads again with its writers (a writer stays
+    // for good): a person it has never seen types, and it lands.
+    let off = flip(&[("markdown", false), ("text", true)], "owner-token").await;
+    assert!(off.failed.is_empty() && off.paths.iter().any(|p| p == "visits.md"), "visits.md closed: {off:?}");
+    assert_eq!(std::fs::read_to_string(&visits).expect("visits on disk"), want, "every edit is in the file");
+    let on = flip(&[("markdown", true), ("text", true)], "owner-token").await;
+    assert_eq!(on.changed, vec![("markdown".to_string(), true)], "{on:?}");
+    let newcomer = login_member(port, "robin");
+    visit(port, &newcomer, &visits, "a new person after the reload", &want, '!').await;
+    want.push('!');
+    assert_eq!(daemon_text(port, &visits).1, want, "the new person's edit is in the document");
 
     k2_daemon::docs::live::set_core_gate(None);
     drop(daemon);

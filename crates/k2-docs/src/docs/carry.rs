@@ -52,8 +52,10 @@ use super::{live, shares, target, Runtime};
 const LEFT_NS: &str = "k2.docs.left";
 
 /// Most files looked up in one renamed folder; documents past it stay under
-/// their old names (and the log says so).
-const WALK_MAX: usize = 200_000;
+/// their old names (and the log says so). About 4 s at the limit: 100,000 files
+/// take 0.41 s. It goes away once the kit lists the documents under a path,
+/// and no file has to be asked about.
+const WALK_MAX: usize = 1_000_000;
 
 /// Why a rename didn't happen.
 #[derive(Debug)]

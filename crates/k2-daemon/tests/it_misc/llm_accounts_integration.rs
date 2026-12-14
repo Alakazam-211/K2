@@ -362,7 +362,7 @@ async fn wallet_routes_end_to_end() {
     let default = account_by_label(&list, "claude", "Default").clone();
     assert_eq!(default["active"], true);
     assert_eq!(default["email"], "first@example.test");
-    assert_eq!(default["plan"], "max");
+    assert_eq!(default["plan"], "Max");
     assert_eq!(default["kind"], "subscription");
     assert_eq!(tool_doc(&list, "gemini")["supported"], true);
     assert_eq!(tool_doc(&list, "gemini")["subscription"], false, "Gemini: API keys only");

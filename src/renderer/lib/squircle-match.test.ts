@@ -426,6 +426,7 @@ describe('fully round shapes', () => {
     // What each reader is called in the matched-corner file.
     const COVERED: Record<string, string[]> = {
       'src/renderer/components/Home/groups/home-groups.css': ['[data-group-float]'],
+      'src/renderer/corners-squircle.css': ['.k2-checkbox'],
       'src/renderer/components/TopBar/nav-home-server.css': ['[data-nav-toggle]', '[data-nav-card]'],
       'src/renderer/components/LiveEditor/theme.ts': ['.mpc-editor .mpc-roster button'],
       'src/renderer/components/Terminal/TerminalComposeBar.tsx': ['[style*="var(--radius-base) * 0.75"]', '[style*="var(--radius-base) * 0.5"]'],

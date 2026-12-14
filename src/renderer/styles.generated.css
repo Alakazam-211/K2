@@ -1567,6 +1567,11 @@ html[data-style="glass"][data-squircle="native"]:not([data-zen-root]) {
 }
 
 /* ── Form controls, tuned to the phone ────────────────────────────────── */
+/* A checkbox is a small box with soft corners. Round by --radius-selector it
+   was a circle, which is a radio button: "pick one" where you can pick any. A
+   quarter of the base, at most five sixteenths of the box: 4px at the Corners
+   setting's 16, square at 0, and 5px at its largest, so never near a circle. Picked Squircle keeps its own (corners-squircle.css). */
+[data-style="glass"] .k2-checkbox:not([data-zen-root] *) { border-radius: min(calc(var(--radius-base) * 0.25), calc(var(--control-check) * 0.3125)); }
 [data-style="glass"] .k2-checkbox:not([data-zen-root] *),
 [data-style="glass"] .k2-radio:not([data-zen-root] *) { border-width: 1.5px; }
 [data-style="glass"] .k2-checkbox:checked:not([data-zen-root] *),

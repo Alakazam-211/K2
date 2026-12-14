@@ -102,6 +102,14 @@
     corner-shape: var(--corner-shape-control);
   }
 
+  /* A checkbox. Round's is a small corner (styles/glass/overrides.css), or it
+     would be a radio's circle. A continuous corner never is, so Squircle's keeps
+     the whole control's radius: at corner.comp-squircle's 1.5 this comes to the
+     base, and at Round's 1 to what Round has everywhere. */
+  html[data-style="glass"] .k2-checkbox:not([data-zen-root] *) {
+    border-radius: min(calc(var(--radius-base) * (0.25 + (var(--corner-comp) - 1) * 1.5)), calc(var(--control-check) * (0.3125 + (var(--corner-comp) - 1) * 2)));
+  }
+
   /* ── Containers ────────────────────────────────────────────────────── */
   /* Anything that takes the container radius, by material, role or class,
      and the inner layers that clip to a container's curve (they follow the

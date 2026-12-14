@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { measuredScale } from '@/lib/app-zoom'
+import { cssTimeMs } from '@/lib/motion-timing'
 import { SelectableRegion } from '@/components/common/SelectableText'
 import { focusThreadComposeSlotTextarea } from '@/lib/workspace-switch-focus'
 import { useSettingsStore } from '@/stores/settings'
@@ -29,15 +30,6 @@ import {
 export const EMPTY_START_DRIFT_FALLBACK_MS = 320
 /** Past the drift's end before the column lets go of it (a frame or two). */
 const EMPTY_START_DRIFT_SLACK_MS = 80
-
-/** A CSS time (`320ms`, `0.3s`) in ms; null when it isn't one. */
-export function cssTimeMs(raw: string): number | null {
-  const m = /^\s*([\d.]+)\s*(ms|s)\s*$/.exec(raw)
-  if (!m) return null
-  const n = Number(m[1])
-  if (!Number.isFinite(n)) return null
-  return m[2] === 's' ? n * 1000 : n
-}
 
 /**
  * Thread list + Message-the-agent bar. The bar floats over the list's

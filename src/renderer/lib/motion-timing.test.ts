@@ -30,16 +30,11 @@ describe('cssTimeMs', () => {
   })
 })
 
-/** Read a time by themselves today; each comes off this list as it is moved over. */
-const LEFT = [
-  // Read it right, with a copy of the same reader.
-  'components/SessionView/threadReveal.ts',
-  // Read 320ms right and .32s wrong.
-  'components/TopBar/pending-bar.ts',
-  'components/TopBar/top-bar-merge-engine.ts',
-]
+/** The merged glass's fade in the top bar reads 320ms right and .32s wrong, so the packed app has none. That stays
+ *  until it is drawn without the old outline lying on the new one. */
+const LEFT = ['components/TopBar/top-bar-merge-engine.ts']
 
-it('guard: a script that reads a time from a stylesheet reads it with cssTimeMs', () => {
+it('guard: a script that reads a time from a stylesheet reads it with cssTimeMs (lib/motion-timing.ts says why, and what else the packed sheet shortens)', () => {
   const wrong: string[] = []
   const walk = (dir: string): void => {
     for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -54,5 +49,5 @@ it('guard: a script that reads a time from a stylesheet reads it with cssTimeMs'
     }
   }
   walk(RENDERER)
-  expect([...new Set(wrong)].sort()).toEqual(LEFT)
+  expect(wrong).toEqual(LEFT)
 })

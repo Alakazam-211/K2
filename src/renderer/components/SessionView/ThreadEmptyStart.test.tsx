@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, screen } from '@testing-library/react'
-import { ThreadOverlayColumn, cssTimeMs } from './ThreadOverlayColumn'
+import { cssTimeMs } from '@/lib/motion-timing'
+import { ThreadOverlayColumn } from './ThreadOverlayColumn'
 import {
   EMPTY_START_GAP_PX,
   EMPTY_START_PAD_PX,

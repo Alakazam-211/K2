@@ -8,7 +8,6 @@ import { useEffect, useState } from 'react'
 import { SplitSessionColumns } from './SplitSessionColumns'
 import {
   REVEAL_PLACEMENT_SETTLE_MS,
-  parseCssDurationMs,
   registerRevealTarget,
   revealPlacementNext,
   revealTargetsForTests,
@@ -57,15 +56,6 @@ describe('revealTerminalSizePx', () => {
     expect(revealTerminalSizePx('left', 1200, 800, 460)).toBe(540)
     // ... and may let the drawer be shorter than its usual 180.
     expect(revealTerminalSizePx('top', 460, 640, 500, 140)).toBe(140)
-  })
-})
-
-describe('parseCssDurationMs', () => {
-  it('reads ms and s, null otherwise', () => {
-    expect(parseCssDurationMs('150ms')).toBe(150)
-    expect(parseCssDurationMs(' 0.22s ')).toBe(220)
-    expect(parseCssDurationMs('fast')).toBeNull()
-    expect(parseCssDurationMs('')).toBeNull()
   })
 })
 

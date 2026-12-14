@@ -3,6 +3,21 @@
 // move together on the slow one; a Home chat chip row on the fast one. Terminal: 300ms linear; Glass: 320ms
 // cubic-bezier(0.22, 1, 0.36, 1). The medium motion (a row moving to its
 // new place): Terminal 150ms linear; Glass 180ms on the same curve.
+//
+// What script reads from a stylesheet, and the packed app. The app's build
+// rewrites the sheet: 320ms becomes .32s, 0.5px .5px, 0px sometimes 0, #ffffff
+// #fff, rgba(255, 255, 255, 0.07) #ffffff12. Development serves it as written,
+// so a reader that trips over the short form fails only in the packed app.
+//   - Times: cssTimeMs below, and nothing else (motion-timing.test.ts holds
+//     every reader to it).
+//   - Lengths and plain numbers: parseFloat reads both forms. It can't read a
+//     calc(), which a custom property keeps as written in either build: work
+//     those out through a hidden element (lib/claim-shape.ts).
+//   - Colours: a parser must take #rgb, #rgba, #rrggbb, #rrggbbaa and rgb()
+//     (components/Wiki/wiki-3d-scene.ts); one handed on whole, to a canvas or
+//     another sheet, needs nothing.
+//   - Ordinary properties (padding, gap, colour) come back worked out, in px
+//     and rgb(), in both.
 
 /** Used when the Style's `--motion-duration-slow` can't be read. */
 export const SLOW_MOTION_FALLBACK_MS = 300

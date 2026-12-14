@@ -10,6 +10,7 @@
 // After: when the real bar arrives, its tabs come up from the pending bar's
 // dimmed look with a short fade (opacity only; none with reduced motion).
 
+import { cssTimeMs } from '@/lib/motion-timing'
 import { activeHostKey, useConnectHostStore } from '@/stores/connect-host'
 
 /** Marks the pending bar's tools; its Help lets a swap started from it measure too. */
@@ -81,7 +82,7 @@ export function fadeInAfterPending(group: Element | null): void {
     /* no matchMedia: animate */
   }
   const css = getComputedStyle(document.documentElement)
-  const ms = parseFloat(css.getPropertyValue('--motion-duration-fast')) || 150
+  const ms = cssTimeMs(css.getPropertyValue('--motion-duration-fast')) || 150
   const easing = css.getPropertyValue('--motion-ease-standard').trim() || 'ease'
   for (const tab of Array.from(group.querySelectorAll<HTMLElement>('[data-page-tab]'))) {
     if (typeof tab.animate !== 'function') return

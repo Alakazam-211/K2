@@ -10,6 +10,7 @@
 
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { drawerMotionOn } from '@/components/Layout/drawer-motion'
+import { cssTimeMs } from '@/lib/motion-timing'
 import { focusThreadComposeSlotTextarea } from '@/lib/workspace-switch-focus'
 import { threadFloatsIn } from './threadFloats'
 import type { ThreadDrawerKind } from './threadPanels'
@@ -62,19 +63,9 @@ export function revealTerminalSizePx(
 
 // ── Slide timing: the Style's own tokens ───────────────────────────────
 
-/** `150ms` / `0.15s` → ms. Null for anything else. */
-export function parseCssDurationMs(raw: string): number | null {
-  const v = raw.trim()
-  const m = /^(-?[\d.]+)(ms|s)$/.exec(v)
-  if (!m) return null
-  const n = parseFloat(m[1])
-  if (!Number.isFinite(n) || n < 0) return null
-  return m[2] === 's' ? n * 1000 : n
-}
-
 function slideTiming(el: Element): { durationMs: number; easing: string } {
   const style = getComputedStyle(el)
-  const durationMs = parseCssDurationMs(style.getPropertyValue('--motion-duration-medium')) ?? 150
+  const durationMs = cssTimeMs(style.getPropertyValue('--motion-duration-medium')) ?? 150
   const easing = style.getPropertyValue('--motion-ease-standard').trim() || 'linear'
   return { durationMs, easing }
 }

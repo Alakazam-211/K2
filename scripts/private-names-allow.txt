@@ -231,7 +231,6 @@ docs/release/updater-key-ceremony.md	79fb9db3149b3be5752de5a8f6407f08d5cb5ce373a
 docs/release/updater-key-ceremony.md	82ddf7c534c1f3ad7f1defe2dfa1d7f9b679de7ba37268719d3027b660dbf444	release path: config or text the release reads; changing it needs K2's OK
 docs/release/updater-key-ceremony.md	905851f5cc3eecc14610086dbfe8c83a31444460565b3e97f590fbb525212f02	release path: config or text the release reads; changing it needs K2's OK
 docs/release/updater-key-ceremony.md	93900bc7259a3597b6a88dae2807bf0c55acbbc59bf14c80d43cf78376b78247	release path: config or text the release reads; changing it needs K2's OK
-docs/release/updater-key-ceremony.md	9c63b119238e0549cc73dc9e4bd1abf13879dd6473ca599a74774ad36896d924	release path: config or text the release reads; changing it needs K2's OK
 docs/release/updater-key-ceremony.md	aab210bb899513d2221957b6e23bae93064661d90dc1ce9a59fbe58160f2a794	release path: config or text the release reads; changing it needs K2's OK
 docs/release/updater-key-ceremony.md	b5642403f802a68025bedfd8d130ea5fa427ed467ebb26e20aa9636df288c145	release path: config or text the release reads; changing it needs K2's OK
 docs/release/updater-key-ceremony.md	bf253473fb61e220fb85cb5fc651638844f5ec39c931c10749ad1a2b4cc2a7d9	release path: config or text the release reads; changing it needs K2's OK
@@ -250,6 +249,12 @@ docs/release/updater-key-ceremony.md	ebc2693aec6525027f0fdbdf69175df24401d79c98f
 docs/release/updater-key-ceremony.md	f1052b0a4863806b07edfc06507a7fd038f8bdd50c654c3bee9a0d04dc52f6e7	release path: config or text the release reads; changing it needs K2's OK
 docs/release/updater-key-ceremony.md	f41ccbd7133b92dd9b383b41eb6d3326bd9c9e2875322377626d6cf563e0bbd8	release path: config or text the release reads; changing it needs K2's OK
 docs/release/updater-key-ceremony.md	f47184adc7a9531617874faa75cfce56de1ee362cb45bf66be51cbb62f0c1873	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	0684acd3003aaa3502800ce348a34597578a8f62dbae3bf6fcf2e2c353850d3d	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	227703ebcfd2039a5f638cc2edf81727e3050d1132507134c489c9b7ebdbf84b	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	2e5e5a58a06d5a4f8a5c6596bf0e138bba0c7f17ea510be795ead16be9d6fab5	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	50d0d9820995545b5db59ae136381ecfdee6fc133d6e12a5beeeca811b71b00e	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	91366d1f5e3a07a72b13143ab802fbedb3556695e5470e34f03bbbec9edc861b	release path: config or text the release reads; changing it needs K2's OK
+docs/release/updater-key-ceremony.md	adf42b012ac7bcbf489d2b910d7a8ca8ca3405470d0128289897f1d5644329d3	release path: config or text the release reads; changing it needs K2's OK
 packaging/arch/build-release-pkg.sh	40d961bbd286d521c38d90949133619842a5d9d133ace171daa124af9e9a30eb	release path: config or text the release reads; changing it needs K2's OK
 packaging/linux-brand.py	243068ae2a6472548e6bd9eeecbd088fb3ccbaf89507b94cad52468e713a19b5	release path: config or text the release reads; changing it needs K2's OK
 scripts/arch-upload-pkg.sh	e8bed37856473b327d3c958f905e9f1b74e484b1662dc94d35091334567d6204	release path: config or text the release reads; changing it needs K2's OK
@@ -279,10 +284,12 @@ scripts/k2sign/sitting.sh	9a5332724d1d06d666edf62767dea3d6fd3cd621272f9c0b764077
 scripts/k2sign/sitting.sh	a019470d796167fbe2fba586108fbdc90ab67b609478f0c80ae6041625093ef5	release path: config or text the release reads; changing it needs K2's OK
 scripts/k2sign/sitting.sh	b1879bb442c216d9bec53ce9e4c9e6958ac8918c322da03c3dc5ed73583c490e	release path: config or text the release reads; changing it needs K2's OK
 scripts/k2sign/sitting.sh	b55f081cc3c554c7e9264ec551aa339cb4ebcf9521c9719d6d493c649488b385	release path: config or text the release reads; changing it needs K2's OK
-scripts/k2sign/sitting.sh	bcb5c095fc5c7d6daa8c593059ba0b3eefab56232b2931d7819c4f5f32d51dae	release path: config or text the release reads; changing it needs K2's OK
 scripts/k2sign/sitting.sh	cb5475649393ce884a4864c3408fa2be9ad4d367968da7ba23013298a257a1c1	release path: config or text the release reads; changing it needs K2's OK
 scripts/k2sign/sitting.sh	d26a29c592828fc76f92206b313b1c29c63c9afaeb5b28370a7dbfa6f4a64ab2	release path: config or text the release reads; changing it needs K2's OK
 scripts/k2sign/sitting.sh	fb85da2d4eadef56f5eda6e101c01641a5713ec39d3b6a50ca9d680bc1404ad9	release path: config or text the release reads; changing it needs K2's OK
+scripts/k2sign/sitting.sh	1217fdf63ff14654d7c2e8895778d52d0232db6a0336a5c90191ba253016baa0	release path: config or text the release reads; changing it needs K2's OK
+scripts/k2sign/sitting.sh	5c45355b0a1119f512fc4ef202b78d61f3b34f73308072578a209f04e3764201	release path: config or text the release reads; changing it needs K2's OK
+scripts/k2sign/sitting.sh	759881fb8c62275782ae00d5f546dc4e8aecc27950de7af962de11000b4d84b8	release path: config or text the release reads; changing it needs K2's OK
 scripts/lib/build-binaries.sh	157ea2d782819427fb0dee8a96bf671bcf104bd1176188bd52cd9b5f4fd4435d	release path: config or text the release reads; changing it needs K2's OK
 scripts/lib/build-binaries.sh	3689771c268200c0b60d45bdaefb1776ed394afbecb35e5d88a40d010e3d3633	release path: config or text the release reads; changing it needs K2's OK
 scripts/lib/build-binaries.sh	4f60077312da6e5ceb4ba025a871d38a56b3b54765da875458bbe4268e20d7fb	release path: config or text the release reads; changing it needs K2's OK
@@ -309,16 +316,8 @@ scripts/lib/linux-sums-step.sh	63a954a3c71f3264f2325984942d7f5a2c7f8265cf045cadf
 scripts/lib/linux-sums-step.sh	fe1f88e4517bcccb20b273b296dd0fe356be21def30a1a2dc2f1574a628c734e	release path: config or text the release reads; changing it needs K2's OK
 scripts/lib/mac-app-arch.py	72ca05e66f3bf018ca27bd434a26c165215d8b8b0cd84c48f36f81deda73f880	release path: config or text the release reads; changing it needs K2's OK
 scripts/lib/release-gates.sh	0b0d137839fe0673d58a6cad6e37ac4be530d75dd3085f31c731fa208a339bec	release path: config or text the release reads; changing it needs K2's OK
-scripts/lib/release-gates.sh	1f2b965970c3eaeb9f7d4aa6df5888590d9a102ef2888f182da183be73fec687	release path: config or text the release reads; changing it needs K2's OK
-scripts/lib/release-gates.sh	23bd9b182608b74a93ebf1b5538d190952e7f710cdaed7587ab00ecc8e347329	release path: config or text the release reads; changing it needs K2's OK
-scripts/lib/release-gates.sh	4b4a76e794d3a3dc5e3a27cfefa64f20568584bd7475e49ba25b68433610d3d2	release path: config or text the release reads; changing it needs K2's OK
-scripts/lib/release-gates.sh	56ff85e2e01a2c76f3cf64886401aa46fbec501d9445b36eea13f3f28933847b	release path: config or text the release reads; changing it needs K2's OK
-scripts/lib/release-gates.sh	78f8494c04288ea8e6e48f21929cab3a50fa7c45ddf0eb719b0cd11707a8bff4	release path: config or text the release reads; changing it needs K2's OK
-scripts/lib/release-gates.sh	ab5636a0ad8b29004a4fca9aace294b7619de6f387c6de8fd0bc8a218a5c5278	release path: config or text the release reads; changing it needs K2's OK
-scripts/lib/release-gates.sh	b481f1f934a97a29ec19bcd1552ede99aa53fa65aae38270a83a5113c6f6c9c3	release path: config or text the release reads; changing it needs K2's OK
-scripts/lib/release-gates.sh	b4d84faeab136758170e289efeba8d0359e3619c93302006b0efeeaa1f804dc5	release path: config or text the release reads; changing it needs K2's OK
-scripts/lib/release-gates.sh	bba6c0e5a61bd40617a345ed4067ef7ad8259521a1a0e5d938b1f4c9b3e86038	release path: config or text the release reads; changing it needs K2's OK
 scripts/lib/release-gates.sh	bedee03687ce6606018d55397ea1f16aa215b92c4bcacde6f2f728b278976777	release path: config or text the release reads; changing it needs K2's OK
+scripts/lib/release-gates.sh	27086316a33ba05aebd63991ecf56528227596207878ebd185a7da16238a7499	release path: config or text the release reads; changing it needs K2's OK
 scripts/lib/release-mac.sh	dabdcfed57b1be2f2ed45794694624cefbc10d25f3d49a3f08e6aec57ff5eda6	release path: config or text the release reads; changing it needs K2's OK
 scripts/lib/release-names.sh	a4a0370b7136f9a89df2c78471bdbc29ca183a85d1c349a274188cdc36ceef2a	release path: config or text the release reads; changing it needs K2's OK
 scripts/lib/release-names.sh	b2bfca23b92c286603216d5d4e76e7f7401fa871bdda370a19938499150cd86a	release path: config or text the release reads; changing it needs K2's OK
@@ -344,7 +343,6 @@ scripts/release.sh	bc7e6f4e6a3c4f2305ce2de5d38ec421844a91caaa34697df027e22a33744
 scripts/release.sh	c36639034b733f8a7b3b1725908b41fd43a200c1ddca9ac7aeeafb29fae3897a	release path: config or text the release reads; changing it needs K2's OK
 scripts/release.sh	ce7aea27262c61e016825e85fa49c12a4e16e325691b215a7421f5f6071f30b8	release path: config or text the release reads; changing it needs K2's OK
 scripts/release.sh	e6d0fb76b2ca2e854bddaa2077514772ac25dff52f0b49cd75a3f72cab2f14c4	release path: config or text the release reads; changing it needs K2's OK
-scripts/release.sh	e8a3262e3736c1959c94b73a8a69b3cd456c53068278aad057302bc14c3bf333	release path: config or text the release reads; changing it needs K2's OK
 scripts/release.sh	feb21526c425633c30175ed4100e7b1f55e16436872a6e0b39eb486f8c95d1b4	release path: config or text the release reads; changing it needs K2's OK
 scripts/sign-root-helper.sh	14c78553c309e9c926a18efa2b467d42bfcc63c66eb8e8b90ec441a41a7e7ec6	release path: config or text the release reads; changing it needs K2's OK
 scripts/updater-key-ceremony.sh	0f27a2ea489e240e9db4e0d3853959a6e3e010f076eab52ab5aa73dfd3cc4da5	release path: config or text the release reads; changing it needs K2's OK
@@ -446,15 +444,74 @@ tests/packaging/release-compute-mode.sh	f6c39a4d31f0a2e1b82e8e4aec0b0c8f20cdf17a
 tests/packaging/release-gates.sh	220cc190074e8a8b60fdbd7541481e32c1def92607d7ec96c8fcf78e8f36b096	release path: config or text the release reads; changing it needs K2's OK
 tests/packaging/release-gates.sh	782207f93c0ab25285e79d8ccd3e2562c84da6f7f96a92decb76ffaf28c6dbd2	release path: config or text the release reads; changing it needs K2's OK
 tests/packaging/release-gates.sh	7b5ddd82babf5e3e6e429eee6738946b34db5ed97e638d0e01380cecdf5d4bc1	release path: config or text the release reads; changing it needs K2's OK
-tests/packaging/release-gates.sh	8b59c48747757d7c0ea0b17139cc4b6d1b52afb20639115e4bd23e8d938b314d	release path: config or text the release reads; changing it needs K2's OK
 tests/packaging/release-gates.sh	979b7bfc9dfb34d85026064aa277f22fe61ee3658d373f2293673e148c1d0e42	release path: config or text the release reads; changing it needs K2's OK
-tests/packaging/release-gates.sh	d172b25038e0d15cac0a3f46d8534297e02773db7e00ebb9c1f497794982cae0	release path: config or text the release reads; changing it needs K2's OK
 tests/packaging/release-gates.sh	d9556f92a0a07375e1f84042023966103de8d129a18e2b7e5cbc5ae9eec4cd6f	release path: config or text the release reads; changing it needs K2's OK
 tests/packaging/release-gates.sh	f21fb64450a6aefe29ff1487c06a4d177b3a918a36339aea51b2392f1cd8635c	release path: config or text the release reads; changing it needs K2's OK
+tests/packaging/release-gates.sh	445e5cfe5a241e6fbfd041f3029b12a6522717a9b54555d0510a3e8fbfd05380	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+tests/packaging/release-gates.sh	55efea766edaadc4a96623c1d1f338bbe2ca920316064099146f1a19c4f4da81	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+tests/packaging/release-gates.sh	6a0941172978a9c9375b802a85d85ed2da15dfdcbf496fed989c93ff239334b5	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+tests/packaging/release-gates.sh	7761697739e3cd3b317b82c462ba2a441b88ff23b2c0d3cc012fa417bb891e2e	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+tests/packaging/release-gates.sh	d6c78c70d89b1aa1072a2b872c4e2369e836c088d8dcf52eb5412e51f864f15a	our own server or machine name in a test, public since before 0.47.5 or beside names that are
 tests/release/k2sign-ac.sh	c2ce5444c1abe7a0e02fe0b31b4362a6b44e514206c29f1664cc3d5f75053170	release path: config or text the release reads; changing it needs K2's OK
 tests/release/k2sign-s1.sh	3659759e927cb824a5ad7a9373f41afcfec7a3b4706e872604850b3e2c5be19e	release path: config or text the release reads; changing it needs K2's OK
 tests/release/k2sign-s1.sh	4377a0f169f1c50a917fb0d927dbbc11248373a66ba78b1129c35437ca94fc94	release path: config or text the release reads; changing it needs K2's OK
 tests/release/k2sign-s1.sh	62ae0e35fc7d63f592c37da8a52bde2472a4829e1cd7189561914b62395b00c0	release path: config or text the release reads; changing it needs K2's OK
+tests/release/k2sign-s1.sh	414ee62dd34fca4d47832cca6b9da6082cef86335832c421dcda002278589e85	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+tests/release/k2sign-s1.sh	78caeeaf35235753792133b8cbdf59a9a02df64e164a804fea3e3d1370d08a28	our own server or machine name in a test, public since before 0.47.5 or beside names that are
 tests/release/run-k2sign-tests.sh	510d29b992b27d4ba5e11025b24cb28c50de59e3d3378d72b4c3a3b42377c859	release path: config or text the release reads; changing it needs K2's OK
 tests/release/run-k2sign-tests.sh	a3b1adffd1236017c3601a55145fef3d325ff9aca004f307fbb00e84cc04ea51	release path: config or text the release reads; changing it needs K2's OK
 tests/release/run-k2sign-tests.sh	f5acd723253bcd5d917888187de2af19b1930337ffd95a7402b5f36db1cb97e4	release path: config or text the release reads; changing it needs K2's OK
+crates/k2-core/src/tunnel/zone_broker.rs	099c3a60198c53316dea7ce5caa58e1a4d835ee1dfdaadafab43f918e6987f44	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+crates/k2-core/src/tunnel/zone_broker.rs	2d981aa5aeff9a9340f0d1835aef302591cd6ea28cfd4995f290c5b2f1156cc6	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+crates/k2-core/src/tunnel/zone_broker.rs	39637742f8cf2da84372f14638de09e339281be93e994d49542a0624c1bb32d3	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+crates/k2-core/src/tunnel/zone_broker.rs	3d2cf4921f8ca23e4a61290ed82d5cca155f93f6855f5af44411dbf768bbb68f	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+crates/k2-core/src/tunnel/zone_broker.rs	6b0dd0fadd795f386f8b5451d8a2575a168559497e9d9c07400b0d3ef80c70b5	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+crates/k2-core/src/tunnel/zone_broker.rs	779db9896b1c62063a0716ad6927dd6256ecc6fc50cabb98a179c83a8fca9fae	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+crates/k2-core/src/tunnel/zone_broker.rs	85a5566df8fcfb44c34b69c62eaf25979c22949baa492e60a004ab2fd36fdd3a	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+crates/k2-core/src/tunnel/zone_broker.rs	ba8e393a013193e860d437e462cc14a6bb987681af09d43d8caeec23f1332662	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+crates/k2-core/src/tunnel/zone_broker.rs	bfa2304e419f859b63ff0eec630dbd395adf9794493a047e3d243fb7b3c51758	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+crates/k2-core/src/tunnel/zone_broker.rs	df8218e234273d1c0167650291cf67aafc53ee9b4ee7eb557c516b91cb7b2617	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+crates/k2-core/src/tunnel/zone_broker.rs	e44e07bf8065d324686a6776cac63df4abd013421531a448cf1ca1c8622edf4e	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+crates/k2-core/src/tunnel/zone_broker.rs	eaa6b06eff5cac9b70c07ad13e14fc7dfae52c399cd7a676762faad5fff462a7	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+crates/k2-core/src/tunnel/zone_broker.rs	f4fbdefb18a00c58c9ede142d0b1382446b20c5bd2b24cf691a274ef488c3bb4	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+crates/k2-core/src/tunnel/zone_broker.rs	f54d2815e2be08d0a2064e8a4bf2d6f6f00b2ecb56efa1ec388ac51c44eb532d	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+crates/k2-core/src/tunnel/zone_certs.rs	3ebc3b00d58fa109de5af3a47dc3a399044ac0c28926540ce15c5e06d89d675f	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+crates/k2-core/src/tunnel/zone_certs.rs	6181b8476f2100bd5185e4d2edb02231646b32570b6c2c0bc5c48e81b4ba9cf5	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+crates/k2-core/src/tunnel/zone_certs.rs	6204d8907d049e3e2a1c6296718eecce1064b93b0212de1f959af45e8114b11f	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+crates/k2-core/src/tunnel/zone_certs.rs	994c5ae6d6bbaa166696b0a27ad40b79b32afe08856d87bfbe72fbf7b21d9d9d	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+crates/k2-core/src/tunnel/zone_certs.rs	aee6cbcebd32577a076accb6bf2c453863ae0f54c6f83988973910b7d47ddf27	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+crates/k2-core/src/tunnel/zone_certs.rs	cd1499907f32a62815f0242910d46bb7b1f1a914630467e7b497ccc4a1f3eef4	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+crates/k2-core/src/tunnel/zone_certs.rs	fb5a1854f7b9aac3b5d3140df7e3daf2370c019793eab490ac2a322d85b75b70	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+crates/k2-core/src/tunnel/zone_certs.rs	fcd2a73a399a247a7b757537fb7f4114a1383e458201c2f0333b12151910d3da	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+crates/k2-daemon/src/tunnel_zone_certs_tests.rs	076a0f44301c80b93d4f7f80d1f8abcd78f678521d6e196a9002086c629f2658	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+crates/k2-daemon/src/tunnel_zone_certs_tests.rs	4fcbfa1b0c61ea57c60455f89bf4f78d9b0d9dcb288fed7e4b74e9d6182635c4	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+crates/k2-daemon/src/tunnel_zone_certs_tests.rs	5837a9830795f28d33780b8930d248b376c81bc5fb934ce5c0c84ad499698e3a	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+crates/k2-daemon/src/tunnel_zone_certs_tests.rs	6181b8476f2100bd5185e4d2edb02231646b32570b6c2c0bc5c48e81b4ba9cf5	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+crates/k2-daemon/src/tunnel_zone_certs_tests.rs	6204d8907d049e3e2a1c6296718eecce1064b93b0212de1f959af45e8114b11f	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+crates/k2-daemon/src/tunnel_zone_certs_tests.rs	ade488109fe5871d0b2769ba15c53ddde243fa158d0cff688d2e344f3de709ae	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+crates/k2-daemon/src/tunnel_zone_certs_tests.rs	e7eab322929f30a28fdc6c44aa0762f043215009ac6dce353329ea762269c184	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+crates/k2-daemon/src/tunnel_zone_certs_tests.rs	f64dfccc2e44c1dfa977385d75acd9aee656b3565d5e05fe8cc870fc27bf5463	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+crates/k2-daemon/src/tunnel_zone_certs_tests.rs	fb5a1854f7b9aac3b5d3140df7e3daf2370c019793eab490ac2a322d85b75b70	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+scripts/rehearsal/k2-k5-vm.sh	7cc50e47166705a13ed54170e0306e0a49405a664703dfa7b082664dced7cbf6	release path: config or text the release reads; changing it needs K2's OK
+scripts/release-exceptions.tsv	2a71094ce3fb59e353150750c2b47beb413968044e0002b504837f5e28519106	release path: config or text the release reads; changing it needs K2's OK
+scripts/release-exceptions.tsv	bfc62e766fe96eca740def334ec672bfa17033da7776d8c57ad480068eb612bb	release path: config or text the release reads; changing it needs K2's OK
+src/renderer/lib/open-site-after-sign-in.test.ts	06bdd9a6c90290bdd810f0b27280efa48dccd9eec5af1c879d93516002cc27eb	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+src/renderer/lib/open-site-after-sign-in.test.ts	3d5174e44cbe6dab927b29969869dfd6524873ddc8933c6c68805feecbaa7c42	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+src/renderer/lib/open-site-after-sign-in.test.ts	e47714be871a839f35759c0bcf597648d19255e4aa90eefdc5c51afc24b0d014	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+src/renderer/lib/open-site-after-sign-in.test.ts	f7443cee156b784ff17a03ab5f0cb1248382903864dd6c7df1e2b11213a88b5b	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+src/renderer/stores/connect-host.cross-brand.test.ts	00bd0bfa85121271b5a5acabf78df79b113984d040ae5e86350fe1eb80fc8a59	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+src/renderer/stores/connect-host.cross-brand.test.ts	141a44d922fe0e226a8ed80b4986abed133b8ea2743c8599d099776449a9c286	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+src/renderer/stores/connect-host.cross-brand.test.ts	1d0007f407ac0d24917c9dd47ce1e487df5c79d6fc7d1d33c747883ea9a702c3	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+src/renderer/stores/connect-host.cross-brand.test.ts	2bba6e5ccb6096c2b35cc741e68f5e443a07f6a54b4ef6c5036eddae8d5c3c48	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+src/renderer/stores/connect-host.cross-brand.test.ts	5a838678fda08f807de673722380aa3c5042a0659ae4920573530350636f34a8	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+src/renderer/stores/connect-host.cross-brand.test.ts	68ad7e694085f366c0b1b48bd2c93f7c806c30145dffd46054608e1548e66722	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+src/renderer/stores/connect-host.cross-brand.test.ts	d9d0aef166608074649f59e12afe4cac8a3fe5a00c5028d0787f55aaf5b30a7b	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+tests/cli/help_node_names.sh	9ce7262577890f37b184304082ebcefe1bef5eeb5d99060255d6ea4db5e99ea7	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+tests/cli/help_node_names.sh	bda292ac0986ae1d55604012012d6dfaf7d2a200fc87d1f6ef4423433bd83346	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+tests/packaging/brand-mark-gate.sh	754b1274e81ded20c9138f5b6e5de3c9d3f6c006d7062cd0ff040ead68d24f87	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+tests/packaging/brand-mark-gate.sh	86ece15aa6d215f6bc61fc5bcca5488b5fa4ddb3f0f943974e1b4def9caf2623	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+tests/packaging/brand-mark-gate.sh	931341bbe3a2154db45b36493ab8d16c407fef67ee9b210e135281ac45697e8c	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+tests/packaging/brand-mark-gate.sh	aa7785779759fdb724c7ecb2d874f5e904b6be9a25983bf8be9eb198cdeeb3f0	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+tests/packaging/brand-mark-gate.sh	b8ec2a30bd362328cd5a0f97834aea300cd0240a57954dd6adc905393ff36841	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+tests/packaging/brand-mark-gate.sh	cca7a1eb0e4981d3963d88d63ee1560715949c566aade8099a5b3e780e9f8ef6	our own server or machine name in a test, public since before 0.47.5 or beside names that are
+tests/packaging/brand-mark-gate.sh	d6f739a3476f69fd961f6f3f0efee9dfce2922820ddeeb6728dc02c1f3ddad9f	our own server or machine name in a test, public since before 0.47.5 or beside names that are

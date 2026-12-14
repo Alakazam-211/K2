@@ -70,7 +70,10 @@ SKIP_FILES = {".git", "AGENTS.md", "AGENT.md", "CLAUDE.md", "GEMINI.md", "SKILL.
 SKIP_FILE_RE = re.compile(r"(^\.env(\..*)?$|\.key$|\.key\.pub$|\.db(-journal|-wal)?$)")
 # Skipped by path from the root: ignored build folders, and the folders other teams own.
 SKIP_PATHS = {"vendor", "third_party", "out", ".worktrees", ".k2so", ".bmr-wt", "dist-windows", "src-tauri/binaries", "src-tauri/gen",
-              "crates/k2-daemon/canonical-ws", "crates/k2-daemon/k2so-ws"}
+              "crates/k2-daemon/canonical-ws", "crates/k2-daemon/k2so-ws",
+              # K2's own generated agent files for other harnesses (.gitignore).
+              ".cursor/rules/k2so.mdc", ".github/copilot-instructions.md"}
+SKIP_PATH_RE = re.compile(r"^\.opencode/agent/k2so[^/]*\.md$")
 KEEP_DIST = {"sdk/server/dist"}
 # Under .k2/ only these are in the repo.
 K2_DIR_FILES = {".k2/ci.toml", ".k2/signer.toml"}
@@ -149,7 +152,7 @@ def read_allow(path):
 
 def skipped(rel, is_dir):
     name = rel.rsplit("/", 1)[-1]
-    if rel in SKIP_PATHS or rel.startswith("target-"):
+    if rel in SKIP_PATHS or rel.startswith("target-") or SKIP_PATH_RE.match(rel):
         return True
     if is_dir:
         if rel == ".k2":

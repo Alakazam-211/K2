@@ -207,6 +207,7 @@ part_web() {
     step "macOS sidecars build once (stubbed)";    bash tests/packaging/build-once.sh
     step "Release path maps and build-path gate";  bash tests/packaging/build-paths.sh
     step "Release Step 8 check-to-sign SHA-256 pins"; bash tests/packaging/release-r3-sign-pin.sh
+    step "Release Step 8 TTL preflight, CARGO_INCREMENTAL=0, free-space check"; bash tests/packaging/release-r3-preflight-and-ttl.sh
     step "bun install";                            bun install --frozen-lockfile
     step "third-party notices' npm licence copies"; bash scripts/check-third-party-notices.sh --npm
     step "k2-home gate";                           bash scripts/k2-home-gate.sh

@@ -470,6 +470,8 @@ k2dry_install_overrides() {
         fi
         return 0
     }
+    # Step 8 TTL preflight: skipped in a rehearsal (no approval session).
+    k2sa_ensure_session_ttl() { return 0; }
 }
 
 # k2dry_evidence_check <slot> <file> <asset> <version>: the evidence checks

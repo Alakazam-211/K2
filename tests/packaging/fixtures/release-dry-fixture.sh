@@ -87,6 +87,15 @@ case "$1" in
 esac
 exit 1
 EOF
+cat > "$stub/df" <<'EOF'
+#!/bin/bash
+if [ "${1:-}" = "-Pk" ]; then
+    echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
+    printf '/dev/disk-stub 209715200 104857600 %s 50%% /\n' "${T_FREE_KB:-104857600}"
+    exit 0
+fi
+exec /bin/df "$@"
+EOF
 chmod +x "$stub"/*
 
 # ── The fixture repository: the real release.sh, release-lock.sh,
@@ -96,7 +105,7 @@ cd "$src"
 mkdir -p scripts/lib scripts/ci cli/src src-tauri crates/k2-core crates/k2-daemon crates/k2-menubar crates/k2-client
 cp "$ROOT/scripts/release.sh" "$ROOT/scripts/release-lock.sh" "$ROOT/scripts/daemon-manifest.sh" "$ROOT/scripts/release-timings.sh" scripts/
 cp "$ROOT/scripts/lib/release-dry.sh" "$ROOT/scripts/lib/notary.sh" "$ROOT/scripts/lib/release-timer.sh" "$ROOT/scripts/lib/release-repo.sh" \
-    "$ROOT/scripts/lib/release-source-archives.sh" "$ROOT/scripts/lib/release-resume.sh" "$ROOT/scripts/lib/release-pin-hashes.sh" "$ROOT/scripts/lib/release-intel-compute.sh" \
+    "$ROOT/scripts/lib/release-source-archives.sh" "$ROOT/scripts/lib/release-resume.sh" "$ROOT/scripts/lib/release-pin-hashes.sh" "$ROOT/scripts/lib/release-preflight.sh" "$ROOT/scripts/lib/release-intel-compute.sh" \
     "$ROOT/scripts/lib/release-line.sh" "$ROOT/scripts/lib/release-hold.sh" "$ROOT/scripts/lib/release-hold.py" "$ROOT/scripts/lib/rc-version.sh" scripts/lib/
 # The release's names come from the brand: the real reader, brand files and
 # the key list it checks them against.
@@ -260,6 +269,7 @@ k2u_compute_evidence() { echo "k2u_compute_evidence $*" >> "$T_LOG/forbidden.log
 EOF
 cat > scripts/lib/sign-approve.sh <<'EOF'
 k2sa_open_session() { echo "k2sa_open_session $*" >> "$T_LOG/forbidden.log"; return 1; }
+k2sa_ensure_session_ttl() { echo "k2sa_ensure_session_ttl $*" >> "$T_LOG/forbidden.log"; return 1; }
 # Reads a field of k2sign status's JSON (release.sh Step 1.55 asks it for
 # ac_enabled), as the real scripts/lib/sign-approve.sh does.
 k2sa_status_field() {

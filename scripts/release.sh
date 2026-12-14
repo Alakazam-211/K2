@@ -677,6 +677,12 @@ k2dry_install_overrides
 
 cd "$PROJECT_DIR"
 
+# shellcheck source=scripts/lib/release-preflight.sh
+source "$PROJECT_DIR/scripts/lib/release-preflight.sh"
+# Free-space preflight (default 45 GB) before any build or Step 1.55 approval
+# card. Never deletes anything; lists the biggest target/ folders when low.
+k2_release_check_free_space "$PROJECT_DIR" || exit 1
+
 # shellcheck source=scripts/lib/release-resume.sh
 source "$PROJECT_DIR/scripts/lib/release-resume.sh"
 # shellcheck source=scripts/lib/release-pin-hashes.sh
@@ -2011,7 +2017,7 @@ echo "Step 0.45: Update-signing preflight..."
 # The update keys must agree in every verifier copy (k2-release-keys
 # `copies` test: lib.rs, cli/k2, install-daemon.sh, tauri.conf.json). A
 # dropped copy would ship installs that can't verify this release.
-cargo test -p k2-release-keys
+CARGO_INCREMENTAL=0 cargo test -p k2-release-keys
 bash "$PROJECT_DIR/scripts/sign-daemon.sh" --preflight "$VERSION"
 
 # Windows is decided here (not at Step 9.5) because the approval (Step 1.55)
@@ -3189,6 +3195,9 @@ if [ "${K2_WEB_MANIFEST_K5:-0}" = 1 ]; then
     K2_SIGN_PIN_TARGETS+=(web_manifest "$K2WM_OUT/manifest.json")
 fi
 k2_release_verify_pinned_before_sign "${K2_SIGN_PIN_TARGETS[@]}" || exit 1
+if [ "$K2_SIGNER" = k2sign ] && ! k2dry_on; then
+    k2sa_ensure_session_ttl "$VERSION" "$K2_SIGN_BASE" "${K2_SIGN_ASSETS[@]}" || exit 1
+fi
 
 # 1. ARM64 update bundle (U1 b64 + U2 raw).
 if ! k2_release_sig_valid u1 "target/release/bundle/macos/${K2RN_APP_TARBALL}" "target/release/bundle/macos/${K2RN_APP_TARBALL}.sig" "$K2RN_APP_TARBALL" "$VERSION"; then

@@ -298,7 +298,7 @@ k2rg_submit_all() {
                 _k2rg_submit cargo-linux "Linux x86, cargo check -D warnings" \
                     --any --os linux --arch x86_64 ${placement[@]+"${placement[@]}"} ${cache[@]+"${cache[@]}"} \
                     --needs "$(k2_linux_gate_needs "$rust")" --mem 24G --timeout 90m \
-                    -- "set -euo pipefail; $target; $K2_LINUX_GATE_CMD" || rc=1
+                    -- "set -euo pipefail; $target; export CARGO_INCREMENTAL=0; $K2_LINUX_GATE_CMD" || rc=1
                 ;;
             cargo-macos)
                 cache=()
@@ -308,7 +308,7 @@ k2rg_submit_all() {
                 _k2rg_submit cargo-macos "macOS, cargo check -D warnings" \
                     "${K2_RELEASE_MAC_CHECK_NODE:-$K2RG_MAC_CHECK_NODE_DEFAULT}" ${cache[@]+"${cache[@]}"} \
                     --needs "$rust,cmake@3" --cpus 2 --mem 12G --env CARGO_BUILD_JOBS="${K2_RELEASE_MAC_CHECK_JOBS:-1}" --timeout 90m \
-                    -- "set -euo pipefail; $target; FRPC_SRC=/usr/bin/true ./scripts/fetch-frpc.sh; source scripts/lib/build-binaries.sh; k2_mac_build_env; if [ -n \"\${K2_JOB_CACHE:-}\" ]; then (cd \"\$K2_JOB_CACHE\" && k2_clear_failed_cmake_dirs); else k2_clear_failed_cmake_dirs; fi; RUSTFLAGS='-D warnings' cargo check --workspace --all-targets" || rc=1
+                    -- "set -euo pipefail; $target; FRPC_SRC=/usr/bin/true ./scripts/fetch-frpc.sh; source scripts/lib/build-binaries.sh; k2_mac_build_env; if [ -n \"\${K2_JOB_CACHE:-}\" ]; then (cd \"\$K2_JOB_CACHE\" && k2_clear_failed_cmake_dirs); else k2_clear_failed_cmake_dirs; fi; CARGO_INCREMENTAL=0 RUSTFLAGS='-D warnings' cargo check --workspace --all-targets" || rc=1
                 ;;
             vitest)
                 if [ -n "${K2_RELEASE_VITEST_NODE:-}" ]; then
@@ -488,7 +488,7 @@ k2rg_local() {
         cargo-macos)
             k2_mac_build_env
             k2_clear_failed_cmake_dirs
-            RUSTFLAGS="-D warnings" cargo check --workspace --all-targets
+            CARGO_INCREMENTAL=0 RUSTFLAGS="-D warnings" cargo check --workspace --all-targets
             ;;
         typecheck-web) bun run typecheck:web ;;
         vitest) bash "$K2RG_LIB_DIR/../ci/vitest.sh" ;;

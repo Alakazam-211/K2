@@ -303,6 +303,133 @@ k2sa_open_session() {
         k2sa_log "$version was approved before (no session file now) and signed nothing: asking to RE-approve it for this code"
     fi
 
+    _k2sa_request_approval "$st" "$version" "$base" "$windows" "$reapprove" "$replace" "$oldbase" "${assets[@]}"
+}
+
+# Parse session validity and remaining TTL seconds from a `k2sign status` JSON
+# document on stdin. Prints one line:
+#   valid <remaining_secs> <expires>
+#   expired <remaining_secs> <expires>
+#   missing
+#   invalid
+k2sa_status_ttl_info() {
+    python3 -I -c '
+import calendar, json, os, sys, time
+d = json.load(sys.stdin)
+s = d.get("session")
+if not isinstance(s, dict):
+    print("missing")
+    sys.exit(0)
+valid = s.get("valid") is True
+exp = s.get("expires") or ""
+rem = None
+if isinstance(s.get("remaining_secs"), (int, float)):
+    rem = int(s["remaining_secs"])
+elif isinstance(s.get("expires_at"), (int, float)):
+    now = int(os.environ["K2SIGN_TEST_NOW"]) if (os.environ.get("K2SIGN_TEST_ROOT") and os.environ.get("K2SIGN_TEST_NOW")) else int(time.time())
+    rem = int(s["expires_at"]) - now
+elif isinstance(exp, str) and exp:
+    try:
+        exp_epoch = calendar.timegm(time.strptime(exp, "%Y-%m-%dT%H:%M:%SZ"))
+    except ValueError:
+        exp_epoch = None
+    if exp_epoch is not None:
+        now = int(os.environ["K2SIGN_TEST_NOW"]) if (os.environ.get("K2SIGN_TEST_ROOT") and os.environ.get("K2SIGN_TEST_NOW")) else int(time.time())
+        rem = int(exp_epoch - now)
+if not valid:
+    print("expired %s %s" % (rem if rem is not None else 0, exp))
+elif rem is None:
+    print("invalid")
+else:
+    print("valid %d %s" % (rem, exp))'
+}
+
+_k2sa_fmt_secs() {
+    local s="$1"
+    [ "$s" -lt 0 ] && s=0
+    printf '%dm%02ds' $((s / 60)) $((s % 60))
+}
+
+# Preflight before Step 8 signing: check that the approved signing session is
+# still valid with at least K2_SIGN_MIN_TTL_SECS (default 900 = 15 minutes)
+# remaining. If valid with enough time left, returns 0 silently. Otherwise
+# (expired or under the minimum TTL), runs the existing --reapprove flow right
+# now; if re-approval fails or is declined, returns non-zero so Step 8 stops
+# before any k2u_sign call.
+#
+#   k2sa_ensure_session_ttl [--min-secs <n>] <version> <base-commit> [--windows] <asset>...
+k2sa_ensure_session_ttl() {
+    local min_secs="${K2_SIGN_MIN_TTL_SECS:-900}"
+    if [ "${1:-}" = "--min-secs" ]; then
+        [ $# -ge 2 ] || { k2sa_fail "k2sa_ensure_session_ttl: --min-secs requires a value"; return 1; }
+        min_secs="$2"
+        shift 2
+    fi
+    case "$min_secs" in
+        ''|*[!0-9]*) k2sa_fail "K2_SIGN_MIN_TTL_SECS must be a whole number of seconds (got '$min_secs')"; return 1 ;;
+    esac
+    [ $# -ge 3 ] || { k2sa_fail "k2sa_ensure_session_ttl: usage: [--min-secs N] <version> <base> [--windows] <asset>..."; return 1; }
+    local version="$1" base="$2" windows=0
+    shift 2
+    local assets=()
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --windows) windows=1 ;;
+            *) assets+=("$1") ;;
+        esac
+        shift
+    done
+    [ "${#assets[@]}" -gt 0 ] || { k2sa_fail "k2sa_ensure_session_ttl: no assets"; return 1; }
+    local assets_sorted st approval ttl_line ttl_state rem exp sbase sassets swin
+    assets_sorted="$(printf '%s\n' "${assets[@]}" | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
+
+    st="$(k2u_k2sign status "$version")" || { k2sa_fail "k2sign status failed before Step 8 signing (above)"; return 1; }
+    approval="$(printf '%s' "$st" | k2sa_status_field approval)"
+    if [ "$approval" = off ]; then
+        return 0
+    fi
+
+    ttl_line="$(printf '%s' "$st" | k2sa_status_ttl_info)" \
+        || { k2sa_fail "could not parse k2sign status before Step 8 signing"; return 1; }
+    read -r ttl_state rem exp <<< "$ttl_line"
+
+    if [ "$ttl_state" = missing ]; then
+        k2sa_fail "no approved signing session found for $version before Step 8 signing; stopping unsigned (0 signatures created)"
+        return 1
+    fi
+    if [ "$ttl_state" = invalid ]; then
+        k2sa_fail "could not read signing session expiry for $version before Step 8 signing; stopping unsigned (0 signatures created)"
+        return 1
+    fi
+
+    sbase="$(printf '%s' "$st" | k2sa_status_field session.base_commit)"
+    sassets="$(printf '%s' "$st" | k2sa_status_field session.assets)"
+    swin="$(printf '%s' "$st" | k2sa_status_field session.windows)"
+    if [ "$sbase" != "$base" ] || [ "$sassets" != "$assets_sorted" ] || { [ "$swin" = true ] && [ "$windows" = 0 ]; } || { [ "$swin" = false ] && [ "$windows" = 1 ]; }; then
+        k2sa_fail "$version signing session parameters do not match this release (session base ${sbase:0:12}, expected ${base:0:12}); stopping unsigned (0 signatures created)"
+        return 1
+    fi
+
+    if [ "$ttl_state" = valid ] && [ "$rem" -ge "$min_secs" ]; then
+        return 0
+    fi
+
+    if [ "$ttl_state" = valid ]; then
+        k2sa_log "$version's signing session has only $(_k2sa_fmt_secs "$rem") left (expires ${exp:-unknown}; minimum is $(_k2sa_fmt_secs "$min_secs")); asking to RE-APPROVE before signing"
+    else
+        k2sa_log "$version's signing session expired (at ${exp:-unknown}); asking to RE-APPROVE before signing"
+    fi
+    _k2sa_request_approval "$st" "$version" "$base" "$windows" "1" "" "" "${assets[@]}"
+}
+
+# Shared approval prompt runner (phone SA1 race or Mac legacy sheet).
+#   _k2sa_request_approval <status_json> <version> <base> <windows 0|1>
+#                          <reapprove ""|1> <replace ""|1> <oldbase> <asset>...
+_k2sa_request_approval() {
+    local st="$1" version="$2" base="$3" windows="$4" reapprove="$5" replace="$6" oldbase="$7"
+    shift 7
+    local assets=("$@")
+
     # Which approvals can open the session (prd-signed-approvals-v1): the
     # phone's signed approval (approver keys that meet the policy's require
     # line) and/or the Mac's K2 Release Approve (mac-legacy, until such a key

@@ -1287,7 +1287,7 @@ R="$ROOT/scripts/release.sh"
 env_line=$(grep -n 'source "$PROJECT_DIR/.env"' "$R" | head -1 | cut -d: -f1)
 guard_line=$(grep -n '^k2u_env_guard$' "$R" | head -1 | cut -d: -f1)
 pre_line=$(grep -n 'scripts/sign-daemon.sh" --preflight "$VERSION"' "$R" | head -1 | cut -d: -f1)
-copies_line=$(grep -n '^cargo test -p k2-release-keys$' "$R" | head -1 | cut -d: -f1)
+copies_line=$(grep -nE '^(CARGO_INCREMENTAL=0 )?cargo test -p k2-release-keys$' "$R" | head -1 | cut -d: -f1)
 [ -n "$copies_line" ] && [ -n "$pre_line" ] && [ "$copies_line" -lt "$pre_line" ] && [ "$copies_line" -lt "$(grep -n '^if \[ "$SKIP_BUILD" = 0 \]; then$' "$R" | head -1 | cut -d: -f1)" ] \
     && pass "release.sh Step 0.45 runs the key copies test (cargo test -p k2-release-keys) before anything else signs or builds" || fail "copies test in release.sh" "line=$copies_line pre=$pre_line"
 # The first thing the release path builds (after the --gates-only branch,
@@ -1299,7 +1299,7 @@ copies_line=$(grep -n '^cargo test -p k2-release-keys$' "$R" | head -1 | cut -d:
 ver_line=$(grep -n '^VERSION="${1:-}"$' "$R" | head -1 | cut -d: -f1)
 first_build=$(python3 -I - "$R" "${ver_line:-0}" <<'PY'
 import re, sys
-BUILD = re.compile(r"^(RUSTFLAGS=.*)?cargo |^bun |^bunx |^ *(if ! )?k2rg_(submit_all|local_all|local )|^k2_build_mac_binaries ")
+BUILD = re.compile(r"^(CARGO_INCREMENTAL=0 )?(RUSTFLAGS=.*)?cargo |^bun |^bunx |^ *(if ! )?k2rg_(submit_all|local_all|local )|^k2_build_mac_binaries ")
 FUNC = re.compile(r"^([A-Za-z_]\w*)\(\) *\{\s*(#.*)?$")
 fn, bodies, top = None, {}, []
 for n, l in enumerate(open(sys.argv[1], encoding="utf-8").read().split("\n"), 1):
@@ -1314,7 +1314,7 @@ for n, l in enumerate(open(sys.argv[1], encoding="utf-8").read().split("\n"), 1)
     else:
         bodies[fn].append(l)
 def builds(l, names):
-    if l == "cargo test -p k2-release-keys":
+    if l in ("cargo test -p k2-release-keys", "CARGO_INCREMENTAL=0 cargo test -p k2-release-keys"):
         return False
     return bool(BUILD.match(l)) or any(re.match(r"^ *(if (! )?)?" + f + r"(?![\w(-])", l) for f in names)
 names = set()

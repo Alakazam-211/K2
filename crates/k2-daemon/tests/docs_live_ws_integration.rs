@@ -40,7 +40,8 @@
 //!      document's writers level off, and no two connections ever have one
 //!      client id (`docs_live_ws/person_writers.rs`: visits, reconnects,
 //!      tabs at once, `k2 doc`, the apps in the field, two people, a full
-//!      document, a purge, an unanswered edit, a long sleep). Last: it moves
+//!      document, a purge, an unanswered edit, a long sleep, many who only
+//!      read, a right to write that comes and goes). Last: it moves
 //!      the docs' clock on by days.
 //!
 //! ISOLATION: one test (the docs runtime is process-wide), temp HOME, a

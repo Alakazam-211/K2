@@ -70,6 +70,8 @@ pub async fn run(port: u16, ws: &Path, pat: &str, robin: &str) {
     scenario!(an_unanswered_edit_is_still_found_under_the_old_client_id);
     scenario!(a_tab_back_from_a_long_sleep_hears_that_its_edit_never_arrived);
     scenario!(a_tab_back_from_a_long_sleep_finds_its_edit_that_landed);
+    scenario!(many_who_only_read_leave_the_document_open_to_who_types);
+    scenario!(a_right_to_write_that_comes_and_goes_keeps_one_writer);
     assert!(failed.is_empty(), "{} scenario(s) failed:\n- {}", failed.len(), failed.join("\n- "));
 }
 
@@ -98,8 +100,8 @@ impl Ctx {
     }
 
     fn key(&self, doc: &str) -> DocKey {
-        let name = Path::new(doc).file_name().expect("name").to_string_lossy().to_string();
-        DocKey { space: self.space.clone(), path: name }
+        let rel = Path::new(doc).strip_prefix(&self.ws).expect("in the workspace").to_string_lossy().to_string();
+        DocKey { space: self.space.clone(), path: rel }
     }
 
     fn session(&self, doc: &str) -> Option<Arc<Session>> {
@@ -654,4 +656,118 @@ async fn a_tab_back_from_a_long_sleep_finds_its_edit_that_landed(c: Arc<Ctx>) {
     assert_eq!(named(&since), BTreeSet::from([old, others]), "each change names its own connection: {since}");
     back.types(&mut text, '!', "the laptop goes on").await;
     assert_eq!(daemon_text(c.port, &doc).1, "asleep: zz!", "nothing lost, nothing twice");
+}
+
+// ── j. People who may only read ──────────────────────────────────────
+
+impl Ctx {
+    /// A document in the workspace's agent folder: an Admin edits it, a
+    /// Member only reads it (`host::cap_agent_folder`). The one kind of text
+    /// document K2 lets a login read and not write.
+    fn new_agent_doc(&self, name: &str, text: &str) -> String {
+        let dir = self.ws.join(".k2").join("agent").join("work");
+        std::fs::create_dir_all(&dir).expect("the agent folder");
+        let p = dir.join(name);
+        std::fs::write(&p, text).expect("a document");
+        p.to_string_lossy().to_string()
+    }
+}
+
+/// Opens `doc` as someone who may only read; the socket and its client id.
+async fn reads(port: u16, token: &str, doc: &str, what: &str) -> (Live, u64) {
+    let mut s = open(&live_url(port, token, doc, "")).await;
+    let w = s.next(&format!("{what}: welcome")).await;
+    assert_eq!((ty(&w), w["rights"].as_str()), ("welcome", Some("read")), "{what}: {w}");
+    let client = w["client"].as_u64().unwrap_or_else(|| panic!("{what}: client: {w}"));
+    (s, client)
+}
+
+/// More reading visits than a document has room for writers (4,200; K2's cap
+/// is 4,096), by people who may only read, while the owner has it open. Then
+/// an Admin types: it lands, with one writer, and no reader has any. (K2's
+/// socket takes no App guests: `person_writer.rs` has 200 of them.)
+async fn many_who_only_read_leave_the_document_open_to_who_types(c: Arc<Ctx>) {
+    const TABS: usize = 16;
+    const VISITS: usize = 4_200;
+    let doc = c.new_agent_doc("handbook.md", "handbook: ");
+    login_member(c.port, "casey");
+    let admin = role(&c, "casey", "admin");
+    let owner = tab(c.port, OWNER, &doc, "", "the owner's tab").await;
+    let began = std::time::Instant::now();
+    let readers: Vec<_> = (0..TABS)
+        .map(|n| {
+            let (c, doc) = (c.clone(), doc.clone());
+            tokio::spawn(async move {
+                let token = if n % 2 == 0 { &c.pat } else { &c.robin };
+                for v in 0..VISITS.div_ceil(TABS) {
+                    let (mut s, _) = reads(c.port, token, &doc, &format!("reader {n}, visit {v}")).await;
+                    s.sink.send(Message::Close(None)).await.expect("close");
+                }
+            })
+        })
+        .collect();
+    for r in readers {
+        r.await.unwrap_or_else(|e| panic!("a reader: {e}"));
+    }
+    println!("[person-writers] {VISITS} reading visits took {:?}", began.elapsed());
+    c.connections(&doc, 1).await;
+    let mut text = "handbook: ".to_string();
+    let mut t = tab(c.port, &admin, &doc, "", "an Admin's tab").await;
+    t.types(&mut text, '!', "an Admin, after everybody read").await;
+    t.closes().await;
+    owner.closes().await;
+    c.connections(&doc, 0).await;
+    assert_eq!(c.kept_writers(&doc, "person:casey").await, 1, "one writer for who typed");
+    for reader in ["person:pat", "person:robin"] {
+        assert_eq!(c.stored_writers(&doc, reader).len(), 0, "none for {reader}, who only read");
+    }
+    assert_eq!(daemon_text(c.port, &doc).1, text);
+}
+
+/// The owner changes `name`'s role. Between Member and Admin that signs the
+/// login out, so this signs in again and gives the new session.
+fn role(c: &Ctx, name: &str, role: &str) -> String {
+    let body = json!({"username": name, "role": role}).to_string();
+    let r = http(c.port, "POST", &format!("/cli/users/set-role?token={OWNER}"), Some(&body));
+    assert_eq!(r.status, 200, "set-role: {}", r.body);
+    let login = json!({"username": name, "password": "correct-horse-battery-staple-9"}).to_string();
+    let r = http(c.port, "POST", "/cli/auth/login", Some(&login));
+    assert_eq!(r.status, 200, "login: {}", r.body);
+    json_of(&r)["token"].as_str().unwrap_or_else(|| panic!("login: {}", r.body)).to_string()
+}
+
+/// Reads; is made an Admin, writes, leaves; comes back and writes; is a
+/// Member again and reads; an Admin again and writes: one writer, the same
+/// all along. (A role change signs a login out, so over K2's socket the
+/// right always changes between two connections; `person_writer.rs` changes
+/// it while the document is open, as the kit can.)
+async fn a_right_to_write_that_comes_and_goes_keeps_one_writer(c: Arc<Ctx>) {
+    let doc = c.new_agent_doc("rights.md", "rights: ");
+    let mut text = "rights: ".to_string();
+    let mut token = login_member(c.port, "jordan");
+    let mut writers = BTreeSet::new();
+    for (n, may_write) in [false, true, true, false, true, false, true].into_iter().enumerate() {
+        let what = format!("visit {n}, may write: {may_write}");
+        if n > 0 {
+            token = role(&c, "jordan", if may_write { "admin" } else { "member" });
+        }
+        if may_write {
+            let mut t = tab(c.port, &token, &doc, "", &what).await;
+            t.types(&mut text, 'w', &what).await;
+            t.closes().await;
+        } else {
+            let (mut s, _) = reads(c.port, &token, &doc, &what).await;
+            s.send(json!({"type":"edit","op":1,"root":"source","base":1,"hunks":[{"start":0,"end":0,"insert":"no"}]})).await;
+            let (no, _) = s.until(&format!("{what}: the refusal"), |f| f["op"] == 1).await;
+            assert_eq!(ty(&no), "refused", "{what}: {no}");
+            s.sink.send(Message::Close(None)).await.expect("close");
+        }
+        c.connections(&doc, 0).await;
+        writers.extend(c.stored_writers(&doc, "person:jordan"));
+        assert!(writers.len() <= 1, "{what}: the same writer as before: {writers:?}");
+        past_the_park();
+    }
+    assert_eq!(writers.len(), 1, "one writer for every visit that wrote");
+    assert_eq!(daemon_text(c.port, &doc).1, "rights: wwww", "every edit landed");
+    assert_eq!(text, "rights: wwww");
 }

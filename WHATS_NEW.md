@@ -3,9 +3,10 @@
 User-facing highlights of recent updates. Developer-facing per-version notes
 live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
-## 0.47.5-rc.1 — Test release
+## 0.47.5-rc.2 — Test release
 
-- **A test release of 0.47.5,** for trying it before everyone else. It has everything listed under 0.47.5 below. It isn't offered as an update; it's installed by hand.
+- **The second test release of 0.47.5,** for trying it before everyone else. It has everything listed under 0.47.5 below. It isn't offered as an update; it's installed by hand.
+- **New since the first one:** Antigravity chats keep their Thread when you reopen them, a much-visited document keeps taking edits, Settings → Themes and the scroll bars look right on macOS 14 and 15, switching between Home and Server is animated again, and you can use the other pages while an agent is being cloned.
 
 ## 0.47.5 — A smoother switch, and Home across your servers
 
@@ -23,6 +24,8 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - **Large profile pictures** on Mac and Linux follow the squircle's exact curve.
 - **Reduce glass.** Settings → Themes → Reduce glass turns the see-through surfaces into solid ones. It follows your system's setting unless you change it.
 - **Smoother chats in Glass** while an agent is writing, and the newest message always rests clear of the message box.
+- **Scroll bars match your theme.** On a Mac that always shows them, they were white even in a dark theme.
+- **Settings → Themes looks right on macOS 14 and 15.** The colours of each theme showed only as a thin line there.
 - **Chats, Files and Agent drawers now match:** the same headers, rows and right-click menu, with plainer words. If your chats can't load, there's a Retry button.
 - **Esc closes one thing at a time.** With a menu open over a page, panel or dialog, the first Esc closes only the menu.
 - **More by keyboard:** arrow keys move between drawer tabs and through right-click submenus, and Enter in a dialog presses the button you're on.
@@ -49,6 +52,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
 ### Documents you build together
 - **Watch your agent build a document.** It opens as a tab without taking you away from what you're doing, with a link in your Thread, and you can join in. When it edits faster than the document allows, it waits its turn and tries again instead of failing.
+- **A document you open every day keeps taking your edits.** After about 128 visits with typing, a shared document could refuse every new tab. Documents that got that far work again.
 
 ### Phones
 - **Signing in with a password now keeps your phone signed in** for 30 days from its last use (180 days at most), instead of 7 days in all. Your phone needs an up-to-date Companion app.
@@ -56,6 +60,12 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
 ### Terminal and everyday fixes
 - **Right-click in a terminal** for Copy, Paste, Select All and Clear. It works inside tools like tmux and vim too.
+- **Antigravity chats keep their Thread.** When you reopened one that isn't the workspace's main chat, its Thread, name and number stayed behind. Refreshing such a chat works now too.
+- **Enter in a message box stays there.** If a question opened while you were typing, Enter could answer it, even a delete.
+- **Typing on a page stays on that page.** With Projects, Tickets or Wiki open, typing could reach the chat behind it and even send a message.
+- **⌘W never closes a tab you can't see.** With a page open over your workspace, it used to close the tab behind it without asking.
+- **Shortcuts wait for an open question.** While a dialog needs your answer, shortcuts no longer open another page over it.
+- **Terminals keep the cursor when you switch tabs** on Mac and Linux. Now and then you had to click first.
 - **Check whether a message arrived.** Agents can list a workspace's messages and see what happened to each one (`k5 msg log`), and are told when the agent they wrote to is busy.
 - **An agent's main chat is now called Primary** everywhere in K5.
 - **Claude Code settings stop growing.** K5 could add the same entries to Claude Code's settings file again and again, until Claude Code skipped the file and your own settings with it. K5 now cleans up the copies, after a backup.
@@ -69,6 +79,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - Agents can work with more of a Photoshop file's layers.
 
 ### Servers and compute
+- **Get beta updates.** Want new versions before everyone else? Turn on Settings → General → Advanced → **Get beta updates**, and K5 offers you test releases as they come out, then the finished version. They may have rough edges. It's off by default, and an Owner or Admin can change it. Turn it off again and you keep the version you have until the next finished release. On Linux with apt, dnf or pacman, updates still come from there.
 - **Bigger projects can run on your compute machines from anywhere.** The first copy of a project's source can now be up to 100 MB over the internet (it was 50 MB).
 - **Fewer failed builds on a full machine.** A job that stopped because earlier jobs left its build folder too big is tried again once on a clean one, and a job's log warns you before it runs out of room. To start clean yourself, add `--cold-slot`.
 - **Add machines with a link.** Settings → Compute → Add machines makes a link you can use on several computers. You choose how many can join, for how long, and whether you approve each one.

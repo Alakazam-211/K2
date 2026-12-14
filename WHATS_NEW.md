@@ -66,6 +66,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 ### Terminal and everyday fixes
 - **Right-click in a terminal** for Copy, Paste, Select All and Clear. It works inside tools like tmux and vim too.
 - **Antigravity chats keep their Thread.** When you reopened one that isn't the workspace's main chat, its Thread, name and number stayed behind. Refreshing such a chat works now too.
+- **Changing only the capital letters of a file's name never replaces another file.** On a Linux server, renaming Report.md to report.md could overwrite a report.md that was already there.
 - **Enter in a message box stays there.** If a question opened while you were typing, Enter could answer it, even a delete.
 - **Typing on a page stays on that page.** With Projects, Tickets or Wiki open, typing could reach the chat behind it and even send a message.
 - **⌘W never closes a tab you can't see.** With a page open over your workspace, it used to close the tab behind it without asking.

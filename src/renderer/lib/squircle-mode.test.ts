@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // The squircle gate. Glass ships with Round. Squircle is drawn only where the
-// engine draws it itself (corner-shape, and not held off in WebKit); anywhere
+// engine draws it itself (corner-shape, WebKit's own too); anywhere
 // else the Corner shape row isn't there, every corner is round, and a Squircle
 // saved earlier stays saved. <html data-squircle> says which path is live:
 //   native    Squircle, drawn by corner-shape;
@@ -20,7 +20,6 @@ import { useStyleStore } from '@/stores/style'
 import { getStyle } from '@/styles.generated'
 import { choiceSupported } from './style-choices'
 import {
-  HOLD_APPLE_NATIVE,
   SQUIRCLE_APPLE_CONDITION,
   SQUIRCLE_FALLBACK_CONDITION,
   SQUIRCLE_FALLBACK_READY,
@@ -116,28 +115,46 @@ describe('the engine probe', () => {
   })
 })
 
-describe('corner-shape held off in WebKit', () => {
-  it('guard: WebKit is never native, even when it says it draws corner-shape', () => {
+describe('WebKit with corner-shape of its own', () => {
+  it('guard: held back, it goes where WebKit without it goes, and there is no Corner shape row', () => {
     engine(true, true, true)
-    expect(probeSquircleEngine(true)).toBe('fallback')
-    // Matched corners are plain radii: they need no mask support either.
-    engine(true, false, true)
-    expect(probeSquircleEngine(true)).toBe('fallback')
+    expect(probeSquircleEngine()).toBe('fallback')
+    expect(choiceSupported(cornerShape(), false)).toBe(false)
+    engine(false, true, true)
+    expect(probeSquircleEngine()).toBe('fallback')
+    expect([choiceSupported(cornerShape(), false), choiceSupported(cornerShape(), true)]).toEqual([false, true])
   })
 
-  it('guard: Chromium draws them itself, held or not; without the hold WebKit does too', () => {
+  it('guard: an engine that is held back is sent to the matched corners, and only that one', () => {
+    engine(true, true, true)
+    expect(probeSquircleEngine(SQUIRCLE_APPLE_CONDITION)).toBe('fallback')
     engine(true, true, false)
-    expect([probeSquircleEngine(true), probeSquircleEngine(false)]).toEqual(['native', 'native'])
-    engine(true, true, true)
-    expect(probeSquircleEngine(false)).toBe('native')
+    expect(probeSquircleEngine(SQUIRCLE_APPLE_CONDITION)).toBe('native')
   })
 
-  it('guard: in any WebKit the Corner shape row waits for the matched corners', () => {
-    for (const shape of [true, false]) {
-      engine(shape, true, true)
-      const native = shape && !HOLD_APPLE_NATIVE
-      expect([shape, choiceSupported(cornerShape(), false), choiceSupported(cornerShape(), true)]).toEqual([shape, native, true])
+  // On Round nothing may change the day a Mac learns corner-shape: the native
+  // rules stand aside there, and only there.
+  it('guard: the native rules stand aside on Round in WebKit, in Terminal too, and never in Chromium', () => {
+    const aside = (): boolean => html.hasAttribute('data-plain-corners')
+    const seen = (): boolean[] => {
+      useGlass()
+      const round = aside()
+      useStyleStore.getState().setChoice('corner-shape', 'squircle')
+      const squircle = aside()
+      useStyleStore.getState().setChoice('corner-shape', 'round')
+      const back = aside()
+      useTerminal()
+      const terminal = aside()
+      localStorage.clear()
+      return [round, squircle, back, terminal]
     }
+    // Held back, WebKit never takes the native rules: the mark is never needed.
+    engine(true, true, true)
+    expect(seen()).toEqual([false, false, false, false])
+    engine(true, true, false)
+    expect(seen()).toEqual([false, false, false, false])
+    engine(false, true, true)
+    expect(seen()).toEqual([false, false, false, false])
   })
 })
 
@@ -146,7 +163,7 @@ describe('<html data-squircle>', () => {
   const ENGINES: [name: string, native: boolean, fallback: boolean, webkit: boolean, squircle: string][] = [
     ['Chromium', true, true, false, 'native'],
     ['a Mac or Linux without corner-shape', false, true, true, WEBKIT_SQUIRCLE],
-    ['a Mac with corner-shape', true, true, true, HOLD_APPLE_NATIVE ? WEBKIT_SQUIRCLE : 'native'],
+    ['a Mac with corner-shape (held back)', true, true, true, WEBKIT_SQUIRCLE],
     ['neither', false, false, false, 'off'],
   ]
   /** What picking Squircle puts inline; nothing else may. */

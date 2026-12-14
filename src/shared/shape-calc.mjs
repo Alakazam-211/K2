@@ -20,7 +20,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 //
-// Shape calculator, version 1.0.0
+// Shape calculator, version 1.1.0
 //
 // The maths for continuous ("squircle") corners, in one file with no
 // dependencies: the curve and its constants, the plain corner that matches it,
@@ -83,22 +83,33 @@ export function classifyShape({ width, height, fullyRound, hasText, isSignal }) 
 
 // -- Engines that draw the curve themselves ----------------------------------
 
-/** HOLD: Apple's engine keeps matched corners even where it has corner-shape,
- *  until its own corners have been looked at. To lift it, set this to false
- *  and change every stylesheet that writes the condition out, in one change. */
-export const HOLD_APPLE_NATIVE = true
-
-/** Apple's engine, told by two declarations only it knows: its font keyword,
- *  and a prefix it alone kept (its Linux builds have only that one). Either is
+/** WebKit, told by two declarations only it knows: Apple's font keyword, and a
+ *  prefix it alone kept (its Linux builds have only that one). Either is
  *  enough. */
 export const APPLE_SIGNS = '(font: -apple-system-body) or (-webkit-initial-letter: 1)'
 
-/** The @supports condition for drawing with the engine's own corner-shape.
- *  Held, it leaves out Apple's engine. It asks for the functional form: an
- *  engine that knew only the `squircle` keyword would drop superellipse(). */
-export function nativeCondition(hold = HOLD_APPLE_NATIVE) {
+/** The one place to hold an engine back: an engine that says it has corner-shape
+ *  but draws it wrong keeps plain round corners, and nobody is offered the curve
+ *  there. Empty: nobody is held, and corner-shape alone decides. Held today:
+ *  all of WebKit, until its own corners have been looked at in the app on a
+ *  Mac whose WebKit has corner-shape (macOS 27.3).
+ *
+ *  To hold one, write here an @supports condition that only that engine meets.
+ *  Never a version number: an engine is told by what it knows.
+ *    the Mac and iOS:   '(font: -apple-system-body)'
+ *    WebKit on Linux:   '(-webkit-initial-letter: 1) and (not (font: -apple-system-body))'
+ *    all of WebKit:     APPLE_SIGNS
+ *  A stylesheet can't read this line, so every stylesheet that asks for
+ *  corner-shape writes out what nativeCondition() then returns. Both in one
+ *  change: the tests fail until they agree. */
+export const HELD_ENGINES = APPLE_SIGNS
+
+/** The @supports condition for drawing with the engine's own corner-shape,
+ *  without the engines `held` names. It asks for the functional form: an engine
+ *  that knew only the `squircle` keyword would drop superellipse(). */
+export function nativeCondition(held = HELD_ENGINES) {
   const native = '(corner-shape: superellipse(2))'
-  return hold ? `${native} and (not (${APPLE_SIGNS}))` : native
+  return held ? `${native} and (not (${held}))` : native
 }
 
 // -- The outline of a box, as an SVG path ------------------------------------

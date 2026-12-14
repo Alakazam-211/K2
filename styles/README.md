@@ -88,12 +88,14 @@ one of a few named options, the way `dials` add sliders. Glass's **Corner shape*
 - `requires` (optional): a CSS `@supports` condition, such as
   `corner-shape: superellipse(2)`. The row shows only where `CSS.supports(requires)` is
   true, so nobody picks something their engine can't draw. A pick saved where it can't be
-  drawn stays saved: the default is drawn until the engine can. Corner shape also stays
-  hidden in WebKit while its own squircles are held off (`HOLD_APPLE_NATIVE`,
-  `src/renderer/lib/squircle-mode.ts`).
+  drawn stays saved: the default is drawn until the engine can. An engine that draws the
+  squircle wrong can be held back from Corner shape (`HELD_ENGINES`,
+  `src/shared/shape-calc.mjs`); WebKit is, for now.
 
 Corner shape also stamps `<html data-squircle>`: `native` where Squircle is drawn, `off` for
-Round and for every engine that can't draw it.
+Round and for every engine that can't draw it. `data-plain-corners` beside it marks WebKit with
+`corner-shape` on Round: `corners-squircle.css` stands aside there, so a system update changes
+nothing for someone who never picked Squircle.
 
 **Matched corners (switched off: `SQUIRCLE_FALLBACK_READY`).** With them on, an engine without `corner-shape` draws ordinary round corners at 0.723
 of the squircle's radius (`SQUIRCLE_MATCH` in `scripts/squircle-svg.mjs`): the circle nearest

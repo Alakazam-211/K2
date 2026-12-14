@@ -6,8 +6,8 @@ export const M: number
 export const A: number
 export const MATCH: number
 export const TRUE_CURVE_MIN_PX: number
-export const HOLD_APPLE_NATIVE: boolean
 export const APPLE_SIGNS: string
+export const HELD_ENGINES: string
 export const PATH_SIZE: number
 export const PATH_SPAN: number
 export const SEAM: number
@@ -26,7 +26,7 @@ export interface ShapeFacts {
 export type ShapeClass = 'circle' | 'true-curve' | 'matched'
 export function classifyShape(shape: ShapeFacts): ShapeClass
 
-export function nativeCondition(hold?: boolean): string
+export function nativeCondition(held?: string): string
 
 export function squirclePath(opts?: { size?: number; span?: number; inset?: number; a?: number; m?: number }): string
 

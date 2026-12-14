@@ -7,18 +7,18 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { APPLE_SIGNS, HOLD_APPLE_NATIVE, nativeCondition } from '../../../shared/shape-calc.mjs'
+import { APPLE_SIGNS, HELD_ENGINES, nativeCondition } from '../../../shared/shape-calc.mjs'
 import * as squircleGate from '../../lib/squircle-mode'
 import { ZEN_STYLE_SHIELD } from '../../lib/zen/zen-style-shield'
-import { SQUIRCLE_TOKENS } from '../../test-utils/squircle-pick'
+import { NATIVE_RULES_ON, SQUIRCLE_TOKENS, readNativeRules } from '../../test-utils/squircle-pick'
 
 const repo = join(__dirname, '..', '..', '..', '..')
 const read = (p: string): string => readFileSync(join(repo, p), 'utf8')
 const strip = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, ' ')
 const norm = (s: string): string => s.trim().replace(/\s+/g, ' ').replace(/\( /g, '(').replace(/ \)/g, ')')
 
-// The gate: the engine has corner-shape, and it isn't Apple's (held, see below).
-const GATE = nativeCondition(HOLD_APPLE_NATIVE)
+// The gate: the engine has corner-shape, and isn't held back (see below).
+const GATE = nativeCondition(HELD_ENGINES)
 const SUPPORTS = `@supports ${GATE}`
 const SQUIRCLE_FILE = 'src/renderer/corners-squircle.css'
 const readOr = (p: string): string => {
@@ -28,7 +28,7 @@ const readOr = (p: string): string => {
     return ''
   }
 }
-const squircleCss = strip(readOr(SQUIRCLE_FILE))
+const squircleCss = readNativeRules(strip(readOr(SQUIRCLE_FILE)))
 const overrides = strip(read('styles/glass/overrides.css'))
 const generated = read('src/renderer/styles.generated.css')
 
@@ -213,59 +213,91 @@ describe('continuous corners only where the engine draws them', () => {
     expect(squircleCss).not.toMatch(/@supports\s*\(\s*corner-shape\s*:\s*squircle\s*\)/)
   })
 
-  // Apple's engine gets corner-shape from macOS and iOS 27.3, and these rules
-  // have only ever been drawn by Chromium. The stylesheet's gate holds the
-  // rules, and squircle-mode stamps the path (matched plain corners) and shows
-  // the Settings row. Two places, one answer: for every engine the gate opens
-  // exactly when the script says native.
-  it('guard: the stylesheet and the script agree about every engine, and WebKit never draws the native rules while held', () => {
-    const shape = 'corner-shape: superellipse(2)'
-    const body = 'font: -apple-system-body'
-    const letter = '-webkit-initial-letter: 1'
-    const mask = '-webkit-mask-box-image: url("data:image/svg+xml,") 1 fill / 1px'
-    const held = HOLD_APPLE_NATIVE ? 'fallback' : 'native'
-    const engines: [string, string[], 'native' | 'fallback' | 'none'][] = [
-      ['Chromium', [shape, mask], 'native'],
-      ['Chromium before corner-shape', [mask], 'fallback'],
-      ['a Mac today', [mask, body, letter], 'fallback'],
-      ['a Mac with corner-shape', [shape, mask, body, letter], held],
-      ['Linux WebKit today (no Apple font keyword)', [mask, letter], 'fallback'],
-      ['Linux WebKit with corner-shape', [shape, mask, letter], held],
-      ['WebKit with only the font keyword left', [shape, mask, body], held],
-      ['neither', [], 'none'],
-    ]
-    const gate = /@supports\s*([^{]*?)\s*\{/.exec(squircleCss)?.[1] ?? ''
-    for (const [name, has, want] of engines) {
-      vi.stubGlobal('CSS', { supports: (c: string) => evalSupports(c.startsWith('(') ? c : `(${c})`, has) })
-      try {
-        expect([name, squircleGate.probeSquircleEngine()]).toEqual([name, want])
-        expect([name, evalSupports(gate, has)]).toEqual([name, want === 'native'])
-      } finally {
-        vi.unstubAllGlobals()
-      }
+  // The stylesheet's gate lets the rules in, and squircle-mode stamps the path and
+  // shows the Settings row. Two places, one answer: for every engine the gate
+  // opens exactly when the script says native, found by what the engine knows.
+  const shape = 'corner-shape: superellipse(2)'
+  const body = 'font: -apple-system-body'
+  const letter = '-webkit-initial-letter: 1'
+  const mask = '-webkit-mask-box-image: url("data:image/svg+xml,") 1 fill / 1px'
+  const ENGINES: [string, string[], 'native' | 'fallback' | 'none'][] = [
+    ['Chromium', [shape, mask], 'native'],
+    ['Chromium before corner-shape', [mask], 'fallback'],
+    ['a Mac without corner-shape', [mask, body, letter], 'fallback'],
+    ['a Mac with corner-shape', [shape, mask, body, letter], 'native'],
+    ['Linux WebKit without corner-shape (no Apple font keyword)', [mask, letter], 'fallback'],
+    ['Linux WebKit with corner-shape', [shape, mask, letter], 'native'],
+    ['neither', [], 'none'],
+  ]
+  const gateOf = (css: string): string => /@supports\s*([^{]*?)\s*\{/.exec(css)?.[1] ?? ''
+  /** What the script and a gate say, for an engine that has only these declarations. */
+  const answers = (has: string[], gate: string, held?: string): [string, boolean] => {
+    vi.stubGlobal('CSS', { supports: (c: string) => evalSupports(c.startsWith('(') ? c : `(${c})`, has) })
+    try {
+      return [squircleGate.probeSquircleEngine(held), evalSupports(gate, has)]
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  }
+
+  // Held for now: WebKit with corner-shape goes where WebKit without it goes, until its own corners
+  // have been looked at on a Mac. Every other engine with corner-shape draws it.
+  it('guard: WebKit is held back, and every other engine with corner-shape draws it; the stylesheet and the script agree', () => {
+    expect(HELD_ENGINES).toBe(APPLE_SIGNS)
+    const webkit = (has: string[]): boolean => has.includes(body) || has.includes(letter)
+    const without = ENGINES.find(([, h]) => webkit(h) && !h.includes(shape))![2]
+    for (const [name, has, want] of ENGINES) {
+      const held = want === 'native' && webkit(has) ? without : want
+      expect([name, ...answers(has, gateOf(squircleCss))]).toEqual([name, held, held === 'native'])
+    }
+  })
+
+  it('guard: one engine can be held alone, in the script and in the gate, and the others keep the squircle', () => {
+    const MAC = '(font: -apple-system-body)'
+    const LINUX = '(-webkit-initial-letter: 1) and (not (font: -apple-system-body))'
+    for (const [held, names] of [
+      [MAC, ['a Mac with corner-shape']],
+      [LINUX, ['Linux WebKit with corner-shape']],
+      [APPLE_SIGNS, ['a Mac with corner-shape', 'Linux WebKit with corner-shape']],
+    ] as const) {
+      const off = ENGINES.filter(([, , w]) => w === 'native').flatMap(([name, has]) => {
+        const [script, gate] = answers(has, nativeCondition(held), held)
+        expect([held, name, script === 'native']).toEqual([held, name, gate])
+        return gate ? [] : [name]
+      })
+      expect([held, off]).toEqual([held, names])
     }
   })
 
   // The shape calculator owns the condition. CSS and JSON can't import it, so
   // they write it out, and this keeps every copy equal to it.
-  it('guard: lifting the hold takes the stylesheet and the constant together', () => {
-    const gate = /@supports\s*([^{]*?)\s*\{/.exec(squircleCss)?.[1]
-    expect(gate).toBe(nativeCondition(HOLD_APPLE_NATIVE))
+  it('guard: holding an engine takes the stylesheet and the constant together', () => {
+    expect(gateOf(squircleCss)).toBe(nativeCondition(HELD_ENGINES))
     // Each says where the other is.
-    expect(read(SQUIRCLE_FILE)).toMatch(/HOLD_APPLE_NATIVE[\s\S]{0,1200}shared\/shape-calc\.mjs/)
+    expect(read(SQUIRCLE_FILE)).toMatch(/HELD_ENGINES[\s\S]{0,400}@supports/)
+    expect(read(SQUIRCLE_FILE)).toContain('src/shared/shape-calc.mjs')
     expect(read('src/renderer/lib/squircle-mode.ts')).toMatch(/corners-squircle\.css[\s\S]{0,1200}shared\/shape-calc\.mjs/)
   })
 
-  it("guard: the script's hold and Apple signs are the calculator's own, and Corner shape needs the engine's own corner-shape", () => {
-    expect(squircleGate.HOLD_APPLE_NATIVE).toBe(HOLD_APPLE_NATIVE)
+  it("guard: the script's signs of WebKit are the calculator's own, and Corner shape needs the engine's own corner-shape", () => {
     expect(squircleGate.SQUIRCLE_APPLE_CONDITION).toBe(APPLE_SIGNS)
-    expect(`(${squircleGate.SQUIRCLE_NATIVE_CONDITION})`).toBe(nativeCondition(false))
+    expect(`(${squircleGate.SQUIRCLE_NATIVE_CONDITION})`).toBe(nativeCondition(''))
     // Read from the calculator, never written out again.
     const script = strip(read('src/renderer/lib/squircle-mode.ts'))
-    expect(script).not.toMatch(/HOLD_APPLE_NATIVE\s*=[^=]|-apple-system-body|-webkit-initial-letter/)
-    // The hold is on top of it (squircle-mode.test.ts).
+    expect(script).not.toMatch(/HELD_ENGINES\s*=[^=]|-apple-system-body|-webkit-initial-letter/)
+    // Holding an engine is on top of it.
     const choice = JSON.parse(read('styles/glass/style.json')).choices.find((c: { id: string }) => c.id === 'corner-shape')
-    expect(choice.requires).toBe(nativeCondition(false))
+    expect(choice.requires).toBe(nativeCondition(''))
+  })
+
+  // A WebKit that learns corner-shape by a system update must not change on
+  // Round. One selector without the condition would reach it there.
+  it('guard: every rule stands aside while WebKit draws Round, at no weight, and nothing else reads the mark', () => {
+    const raw = rulesOf(splitSupports(strip(read(SQUIRCLE_FILE))).inside)
+    expect(raw.length).toBeGreaterThan(15)
+    for (const r of raw) for (const sel of selectorsOf(r.selector)) expect([sel, sel.startsWith(`html[data-style="glass"]${NATIVE_RULES_ON}`)]).toEqual([sel, true])
+    const readers = renderCssSources().filter(({ text }) => text.includes('data-plain-corners')).map(({ path }) => path)
+    expect(readers.sort()).toEqual([SQUIRCLE_FILE, 'src/renderer/lib/squircle-mode.ts', 'src/renderer/test-utils/squircle-pick.ts'])
   })
 
   it('guard: Terminal and Garden subtrees never get corner-shape', () => {

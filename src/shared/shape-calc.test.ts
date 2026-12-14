@@ -117,13 +117,13 @@ describe('the rule', () => {
 })
 
 describe('the native condition', () => {
-  it('guard: with and without the hold, word for word', () => {
-    expect(calc.nativeCondition(true)).toBe(golden.nativeCondition.held)
-    expect(calc.nativeCondition(false)).toBe(golden.nativeCondition.lifted)
+  it('guard: with nobody held and with one engine held, word for word', () => {
+    expect(calc.nativeCondition('')).toBe(golden.nativeCondition.nobody)
+    expect(calc.nativeCondition(golden.nativeCondition.held)).toBe(golden.nativeCondition.withoutTheHeld)
   })
 
-  it('guard: unasked, it follows HOLD_APPLE_NATIVE', () => {
-    expect(calc.nativeCondition()).toBe(calc.nativeCondition(calc.HOLD_APPLE_NATIVE))
+  it('guard: unasked, it follows HELD_ENGINES', () => {
+    expect(calc.nativeCondition()).toBe(calc.nativeCondition(calc.HELD_ENGINES))
   })
 })
 

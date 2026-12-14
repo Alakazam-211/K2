@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { SQUIRCLE_TOKENS } from '../test-utils/squircle-pick'
+import { SQUIRCLE_TOKENS, readNativeRules } from '../test-utils/squircle-pick'
 import { ZEN_STYLE_SHIELD } from './zen/zen-style-shield'
 
 const RENDERER = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -193,7 +193,7 @@ describe('radius roles', () => {
     expect(sq).toEqual({ ...GLASS_TODAY, box: 24, panel: 24, dialog: 24, 'field-multiline': 18 })
     // The squircle block sets the multiplier, never a radius, so the dial's
     // inline base still moves every corner there.
-    const css = read('src/renderer/corners-squircle.css').replace(/\/\*[\s\S]*?\*\//g, ' ')
+    const css = readNativeRules(read('src/renderer/corners-squircle.css')).replace(/\/\*[\s\S]*?\*\//g, ' ')
     const root = /html\[data-style="glass"\]\s*\{([^{}]*)\}/.exec(css)?.[1] ?? ''
     expect(root).toMatch(/--corner-comp:\s*var\(--corner-comp-squircle\)/)
     expect(root).not.toMatch(/--radius-/)

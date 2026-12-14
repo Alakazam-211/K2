@@ -18,7 +18,6 @@ vi.mock('@/stores/settings', () => ({
 }))
 
 import {
-  HOLD_APPLE_NATIVE,
   SQUIRCLE_APPLE_CONDITION,
   SQUIRCLE_FALLBACK_CONDITION,
   SQUIRCLE_FALLBACK_READY,
@@ -150,7 +149,7 @@ describe('the Corner shape choice: the store', () => {
 describe('every machine: nothing saved, Squircle saved, and Reset to defaults', () => {
   const MACHINES: [name: string, conditions: string[], drawsSquircle: boolean][] = [
     ['a Mac or Linux without corner-shape', [SQUIRCLE_FALLBACK_CONDITION, SQUIRCLE_APPLE_CONDITION], false],
-    ['a Mac whose system has corner-shape, held', [SQUIRCLE_NATIVE_CONDITION, SQUIRCLE_FALLBACK_CONDITION, SQUIRCLE_APPLE_CONDITION], !HOLD_APPLE_NATIVE],
+    ['a Mac or Linux with corner-shape (held back)', [SQUIRCLE_NATIVE_CONDITION, SQUIRCLE_FALLBACK_CONDITION, SQUIRCLE_APPLE_CONDITION], false],
     ['Windows and the web', [SQUIRCLE_NATIVE_CONDITION, SQUIRCLE_FALLBACK_CONDITION], true],
   ]
   const on = (conditions: string[]): void => {
@@ -189,12 +188,12 @@ describe('every machine: nothing saved, Squircle saved, and Reset to defaults', 
     expect(now()).toEqual(round)
   })
 
-  it('guard: a Squircle saved on such a Mac comes back by itself once its system can draw it', () => {
+  it('guard: a Squircle saved on such a Mac stays saved, and still waits once its system can draw it while WebKit is held back', () => {
     localStorage.setItem(KEY, 'squircle')
     on(MACHINES[0][1])
     expect(now()).toEqual({ row: 'hidden', draws: 'Round', path: 'off', saved: 'squircle' })
-    on(MACHINES[2][1])
-    expect(now()).toEqual({ row: 'Squircle', draws: 'Squircle', path: 'native', saved: 'squircle' })
+    on(MACHINES[1][1])
+    expect(now()).toEqual({ row: 'hidden', draws: 'Round', path: 'off', saved: 'squircle' })
   })
 })
 

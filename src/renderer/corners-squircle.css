@@ -51,24 +51,25 @@
  * the same and their order decides: controls, then containers, then avatars.
  */
 
-/* HOLD_APPLE_NATIVE. Apple's engine (the Mac's web view, Safari) gains
- * corner-shape with macOS and iOS 27.3, and these rules have only ever been
- * drawn by Chromium. Until they have been looked at there (blur under the
- * curve first, then edges, shadows and focus rings), Apple's engine keeps
- * plain round corners: the `not` below holds the whole block, sizes
- * and blur clips included, and lib/squircle-mode hides Corner shape there.
- * Only WebKit knows its two
- * declarations; either is enough. The hold is in TWO places, which a test keeps
- * equal: to lift it, drop the `and (not ...)` here and set HOLD_APPLE_NATIVE to
- * false in src/shared/shape-calc.mjs, in one change. */
+/* Every engine with corner-shape, whichever it is: Chromium, and WebKit on the
+ * Mac and on Linux once the system's has it. WebKit is held back for now: the
+ * condition below leaves it out.
+ * In Chromium the block counts for Round too: the shapes stay plain there, and
+ * the clips at its end hold the blur. WebKit on Round keeps the clips it has
+ * always had: every rule stands aside while <html data-plain-corners>
+ * (lib/squircle-mode) is there. The condition sits in :where(), so it adds no
+ * weight, and every selector in here starts with it.
+ * To hold one engine back, HELD_ENGINES in src/shared/shape-calc.mjs says how;
+ * the line below then says what nativeCondition() there returns, which a test
+ * keeps equal. */
 @supports (corner-shape: superellipse(2)) and (not ((font: -apple-system-body) or (-webkit-initial-letter: 1))) {
   /* ── The radii a continuous corner needs ───────────────────────────── */
-  html[data-style="glass"] {
+  html[data-style="glass"]:where(:not([data-plain-corners])) {
     --corner-comp: var(--corner-comp-squircle);
   }
 
   /* ── Controls ──────────────────────────────────────────────────────── */
-  html[data-style="glass"] :where(
+  html[data-style="glass"]:where(:not([data-plain-corners])) :where(
       button, input, select, textarea, summary, kbd, code,
       [role="button"], [role="tab"], [role="switch"], [role="checkbox"], [role="radio"],
       [role="option"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="treeitem"],
@@ -87,18 +88,18 @@
   }
   /* Layers drawn on a control's own box: the focus ring, a glyph button's
      hover and ring, a pinned tab's hover, the resize grip. */
-  html[data-style="glass"] :where([data-k2-focus], [data-k2-glyph-button], [data-tab-rail], [data-resize-edge], [data-column-resize-handle]):where(:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *))::before,
-  html[data-style="glass"] :where([data-k2-focus], [data-k2-glyph-button], [data-tab-rail], [data-resize-edge], [data-column-resize-handle]):where(:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *))::after {
+  html[data-style="glass"]:where(:not([data-plain-corners])) :where([data-k2-focus], [data-k2-glyph-button], [data-tab-rail], [data-resize-edge], [data-column-resize-handle]):where(:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *))::before,
+  html[data-style="glass"]:where(:not([data-plain-corners])) :where([data-k2-focus], [data-k2-glyph-button], [data-tab-rail], [data-resize-edge], [data-column-resize-handle]):where(:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *))::after {
     corner-shape: var(--corner-shape-control);
   }
   /* An accent or red button's light (styles/glass/overrides.css) takes the button's. */
-  html[data-style="glass"] :where(button[class~="bg-[var(--color-accent-fill)]"], button[class~="bg-[var(--color-accent)]"], [data-zen-send], .lv-mon-btn[data-primary], [data-card-primary], button[class~="bg-[var(--color-danger)]"], button[class~="bg-[var(--color-status-error)]"], button[class~="bg-[var(--color-danger-muted)]"], [data-card-danger], [data-dialog-action="main"]):where(:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *))::after {
+  html[data-style="glass"]:where(:not([data-plain-corners])) :where(button[class~="bg-[var(--color-accent-fill)]"], button[class~="bg-[var(--color-accent)]"], [data-zen-send], .lv-mon-btn[data-primary], [data-card-primary], button[class~="bg-[var(--color-danger)]"], button[class~="bg-[var(--color-status-error)]"], button[class~="bg-[var(--color-danger-muted)]"], [data-card-danger], [data-dialog-action="main"]):where(:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *))::after {
     corner-shape: inherit;
   }
   /* A colour well's colour fills the well, so it takes the well's curve: a
      plain arc left a gap inside each corner. */
-  html[data-style="glass"] :where(.k2-color-well):where(:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *))::-webkit-color-swatch-wrapper,
-  html[data-style="glass"] :where(.k2-color-well):where(:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *))::-webkit-color-swatch {
+  html[data-style="glass"]:where(:not([data-plain-corners])) :where(.k2-color-well):where(:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *))::-webkit-color-swatch-wrapper,
+  html[data-style="glass"]:where(:not([data-plain-corners])) :where(.k2-color-well):where(:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *))::-webkit-color-swatch {
     corner-shape: var(--corner-shape-control);
   }
 
@@ -106,7 +107,7 @@
      would be a radio's circle. A continuous corner never is, so Squircle's keeps
      the whole control's radius: at corner.comp-squircle's 1.5 this comes to the
      base, and at Round's 1 to what Round has everywhere. */
-  html[data-style="glass"] .k2-checkbox:not([data-zen-root] *) {
+  html[data-style="glass"]:where(:not([data-plain-corners])) .k2-checkbox:not([data-zen-root] *) {
     border-radius: min(calc(var(--radius-base) * (0.25 + (var(--corner-comp) - 1) * 1.5)), calc(var(--control-check) * (0.3125 + (var(--corner-comp) - 1) * 2)));
   }
 
@@ -114,7 +115,7 @@
   /* Anything that takes the container radius, by material, role or class,
      and the inner layers that clip to a container's curve (they follow the
      same shape, or the fill shows between the two curves). */
-  html[data-style="glass"] :where(
+  html[data-style="glass"]:where(:not([data-plain-corners])) :where(
       [data-material], [data-surface], [data-float], [data-floating], [data-k2-menu],
       [data-context-menu], [data-context-submenu], [data-group-float], [data-nav-card],
       [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="tooltip"],
@@ -127,16 +128,16 @@
     corner-shape: var(--corner-shape-box);
   }
   /* A frosted control is still a control. */
-  html[data-style="glass"] :where([data-frost-shape]):where(:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *)) {
+  html[data-style="glass"]:where(:not([data-plain-corners])) :where([data-frost-shape]):where(:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *)) {
     corner-shape: var(--corner-shape-control);
   }
   /* A tab group's redrawn top sheen follows its corners. */
-  html[data-style="glass"] :where([data-tab-group-index], [data-pane-group-id][data-material="tile"]):where(:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *))::after {
+  html[data-style="glass"]:where(:not([data-plain-corners])) :where([data-tab-group-index], [data-pane-group-id][data-material="tile"]):where(:not([data-zen-root], :is([data-zen-root], .xterm, .cm-editor, .textLayer, .annotationLayer) *))::after {
     corner-shape: inherit;
   }
 
   /* ── Avatars and status dots ───────────────────────────────────────── */
-  html[data-style="glass"] :where(
+  html[data-style="glass"]:where(:not([data-plain-corners])) :where(
       [data-k2-avatar], [data-avatar], [data-sender-avatar], [data-home-chat-avatar], [data-session-avatar], [data-conn-avatar], [data-zen-avatar],
       [data-status-dot], [data-status-pill-dot], [data-recording-dot], [data-app-dot], [data-health-dot],
       [data-org-dot], [data-group-dot], [data-lv-dot], [data-garden-editor-dot], [data-zen-status-dot],
@@ -154,7 +155,7 @@
      too: shaped as a checkbox is, "pick one" reads as "pick any". A dot needs no mark of its
      own: the last line finds it by what it is, a round corner on a box of 12px
      or less, sized by a class or inline. */
-  html[data-style="glass"] :where(
+  html[data-style="glass"]:where(:not([data-plain-corners])) :where(
       [data-status-dot], [data-status-pill-dot], [data-recording-dot], [data-app-dot], [data-health-dot],
       [data-org-dot], [data-group-dot], [data-lv-dot], [data-garden-editor-dot], [data-zen-status-dot],
       [class*="radius-badge"], [class*="radius-status"], [style*="radius-badge"], [style*="radius-status"], .lv-av,
@@ -167,10 +168,10 @@
   /* ── Under a bubble's tail ─────────────────────────────────────────── */
   /* The tail is a fixed drawing made for a circular corner above it: a
      continuous one fills the notch between the two. */
-  html[data-style="glass"] [data-k2-thread-zen] [data-zen-tail="mine"]:not([data-zen-root] *) {
+  html[data-style="glass"]:where(:not([data-plain-corners])) [data-k2-thread-zen] [data-zen-tail="mine"]:not([data-zen-root] *) {
     corner-bottom-right-shape: round;
   }
-  html[data-style="glass"] [data-k2-thread-zen] [data-zen-tail="theirs"]:not([data-zen-root] *) {
+  html[data-style="glass"]:where(:not([data-plain-corners])) [data-k2-thread-zen] [data-zen-tail="theirs"]:not([data-zen-root] *) {
     corner-bottom-left-shape: round;
   }
 
@@ -179,10 +180,10 @@
      popovers take --radius-menu. One that sets a radius of its own (other
      than the container's) keeps it. A menu's rows sit --inset-menu in, so
      their corner is the menu's less the inset and runs parallel to it. */
-  html[data-style="glass"] :is([data-k2-menu], [data-float="menu"], [data-float="popover"], [data-context-menu], [data-context-submenu], [role="menu"]):not([data-frost-shape], [class*="rounded-"]:not([class*="rounded-[var(--radius-box)]"])):not([data-zen-root] *, [data-k2-thread-zen] *) {
+  html[data-style="glass"]:where(:not([data-plain-corners])) :is([data-k2-menu], [data-float="menu"], [data-float="popover"], [data-context-menu], [data-context-submenu], [role="menu"]):not([data-frost-shape], [class*="rounded-"]:not([class*="rounded-[var(--radius-box)]"])):not([data-zen-root] *, [data-k2-thread-zen] *) {
     border-radius: var(--radius-menu);
   }
-  html[data-style="glass"] [data-k2-menu]:not([data-zen-root] *, [data-k2-thread-zen] *) {
+  html[data-style="glass"]:where(:not([data-plain-corners])) [data-k2-menu]:not([data-zen-root] *, [data-k2-thread-zen] *) {
     --k2-menu-row-radius: max(0px, calc(var(--radius-menu) - var(--inset-menu)));
   }
 
@@ -192,10 +193,10 @@
      the radius: the inset over the matched corners' share (1 / 0.723 is 1.383,
      which is what this comes to at corner.comp-squircle's 1.5). Round's
      corner.comp is 1, and leaves the plain inset. */
-  html[data-style="glass"] .mosaic-dark :is(.mosaic-window, [data-material="tile"][data-pane-group-id]):not([data-zen-root] *) {
+  html[data-style="glass"]:where(:not([data-plain-corners])) .mosaic-dark :is(.mosaic-window, [data-material="tile"][data-pane-group-id]):not([data-zen-root] *) {
     border-radius: calc(var(--radius-box) - 8px * (1 + (var(--corner-comp) - 1) * 0.766));
   }
-  html[data-style="glass"] [data-pane-group-id][data-material="tile"]:not([data-pane-solo]):not([data-zen-root] *) {
+  html[data-style="glass"]:where(:not([data-plain-corners])) [data-pane-group-id][data-material="tile"]:not([data-pane-solo]):not([data-zen-root] *) {
     --k2-body-r: calc(var(--radius-box) - 9px * (1 + (var(--corner-comp) - 1) * 0.766));
   }
 
@@ -213,16 +214,16 @@
      container that clips as well, Chromium (159 too) doesn't hold a blur to
      it. The plain rectangle beside it does: it makes the layer a group of its
      own, and has no corners to draw.
-     Before WebKit may take this block (HOLD_APPLE_NATIVE), look at these first:
-     it has painted a blur square inside a rounded overflow. */
-  html[data-style="glass"] .k2-tile-clip:not([data-zen-root] *),
-  html[data-style="glass"] .k2-tile-foot:not([data-zen-root] *) {
+     WebKit has painted a blur square inside a rounded overflow, so on Round,
+     and without corner-shape, it keeps the rounded inset. */
+  html[data-style="glass"]:where(:not([data-plain-corners])) .k2-tile-clip:not([data-zen-root] *),
+  html[data-style="glass"]:where(:not([data-plain-corners])) .k2-tile-foot:not([data-zen-root] *) {
     overflow: hidden;
     clip-path: inset(0);
   }
   /* A Home chat's tile already cuts to this curve, so its body is only the
      plain rectangle: its header band sits straight inside it (see below). */
-  html[data-style="glass"] [data-home-chat-tile] > [data-home-chat-pane]:not([data-zen-root] *) {
+  html[data-style="glass"]:where(:not([data-plain-corners])) [data-home-chat-tile] > [data-home-chat-pane]:not([data-zen-root] *) {
     border-radius: calc(var(--radius-box) - var(--tile-edge-width));
     clip-path: inset(0);
   }
@@ -231,8 +232,8 @@
      their own ground keeps the curve itself. With a band's group inside and the
      Thread's frosted chips beside it, a cut that follows corner-shape, by a
      geometry box or by overflow, let both paint square into the top corners. */
-  html[data-style="glass"] [data-toast-host="workspace"]:not([data-zen-root] *),
-  html[data-style="glass"] [data-pane-group-id]:not([data-pane-solo]) > [data-toast-host="pane"]:not([data-zen-root] *) {
+  html[data-style="glass"]:where(:not([data-plain-corners])) [data-toast-host="workspace"]:not([data-zen-root] *),
+  html[data-style="glass"]:where(:not([data-plain-corners])) [data-pane-group-id]:not([data-pane-solo]) > [data-toast-host="pane"]:not([data-zen-root] *) {
     clip-path: inset(0 round calc(var(--k2-body-r) * var(--corner-match, 1)) calc(var(--k2-body-r) * var(--corner-match, 1)) 0 0);
   }
   /* A band's blur fades by a mask (the Thread's header and foot, a list's
@@ -242,7 +243,7 @@
      between the two makes the box that holds a list and its bands a group of
      its own, and each band keeps its fade. It is far outside the box, so it
      cuts nothing: not a focus ring, a shadow or a pill that hangs past it. */
-  html[data-style="glass"] :is([data-band-ground], [data-scroll-edges]):not([data-zen-root] *) {
+  html[data-style="glass"]:where(:not([data-plain-corners])) :is([data-band-ground], [data-scroll-edges]):not([data-zen-root] *) {
     clip-path: inset(-100vmax);
   }
 }

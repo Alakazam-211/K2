@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { getStyle } from '@/styles.generated'
-import { SQUIRCLE_TOKENS } from '@/test-utils/squircle-pick'
+import { SQUIRCLE_TOKENS, readNativeRules } from '@/test-utils/squircle-pick'
 
 const repo = join(__dirname, '..', '..', '..', '..')
 const read = (p: string): string => readFileSync(join(repo, p), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ' ')
@@ -21,7 +21,7 @@ const radius = (css: string, selector: string, base: number, comp = 1): number =
   return Number(new Function(`return ${sum}`)())
 }
 const glass = read('styles/glass/overrides.css')
-const native = read('src/renderer/corners-squircle.css')
+const native = readNativeRules(read('src/renderer/corners-squircle.css'))
 const corners = getStyle('glass')!.dials.find((d) => d.token === '--radius-base')!
 
 describe('the checkbox', () => {

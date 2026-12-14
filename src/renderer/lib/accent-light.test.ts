@@ -7,6 +7,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import postcss, { type AtRule, type Rule } from 'postcss'
 import { describe, expect, it } from 'vitest'
+import { readNativeRules } from '../test-utils/squircle-pick'
 
 const repo = join(__dirname, '..', '..', '..')
 const read = (p: string): string => readFileSync(join(repo, p), 'utf8')
@@ -84,7 +85,7 @@ describe('the light on an accent button', () => {
   })
 
   it('guard: where corners are native squircles the band takes the button\'s corner', () => {
-    const sheet = read('src/renderer/corners-squircle.css')
+    const sheet = readNativeRules(read('src/renderer/corners-squircle.css'))
     const rule = /:where\(([^{}]*\[data-card-primary\][^{}]*)\):where\([^{}]*::after \{\s*corner-shape: inherit;/.exec(sheet)
     expect(rule?.[1]).toBe('button[class~="bg-[var(--color-accent-fill)]"], button[class~="bg-[var(--color-accent)]"], [data-zen-send], .lv-mon-btn[data-primary], [data-card-primary], button[class~="bg-[var(--color-danger)]"], button[class~="bg-[var(--color-status-error)]"], button[class~="bg-[var(--color-danger-muted)]"], [data-card-danger], [data-dialog-action="main"]')
   })

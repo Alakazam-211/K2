@@ -7,10 +7,11 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { readNativeRules } from '@/test-utils/squircle-pick'
 
 const repo = join(__dirname, '..', '..', '..', '..')
 const read = (p: string): string => readFileSync(join(repo, p), 'utf8')
-const css = read('src/renderer/corners-squircle.css').replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\s+/g, ' ')
+const css = readNativeRules(read('src/renderer/corners-squircle.css')).replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\s+/g, ' ')
 
 describe('dots are circles', () => {
   it('guard: every empty round mark of 12px or less in the app is one of the circles, however it is written', () => {

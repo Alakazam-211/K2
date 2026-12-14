@@ -1,6 +1,8 @@
-/* Layer order: k2-chamfer-base, k2-focus-base, k2-material-base (lowest)    */
-/* < tw < cm-overrides < unlayered (highest).                                */
-/* The three base layers hold defaults that any Tailwind class must beat:    */
+/* Layer order: k2-engine-base (lowest) < k2-chamfer-base, k2-focus-base,    */
+/* k2-material-base < tw < cm-overrides < unlayered (highest).               */
+/* k2-engine-base puts right what an older engine's own stylesheet gets      */
+/* wrong, so any class beats it.                                             */
+/* The other three base layers hold defaults that any Tailwind class must beat:    */
 /* the `position: relative` a chamfered box, a focus-ring box or a Veil      */
 /* Frost box (its ring, styles/glass/overrides.css) needs, which an          */
 /* element's own absolute / fixed / sticky class overrides. A Style's        */
@@ -8,10 +10,19 @@
 /* Tailwind preflight in @layer tw can't override anything above it.         */
 /* Our CM layout overrides in @layer cm-overrides beat Tailwind but lose to  */
 /* CodeMirror's unlayered runtime style-mod styles (syntax highlighting etc) */
-@layer k2-chamfer-base, k2-focus-base, k2-material-base, tw, cm-overrides;
+@layer k2-engine-base, k2-chamfer-base, k2-focus-base, k2-material-base, tw, cm-overrides;
 @import "tailwindcss" layer(tw);
 /* OA4: the mail reader views live outside the renderer (sdk/mail-reader). */
 @source "../../sdk/mail-reader/src";
+
+/* macOS before 26 (WebKit 18 and older): the engine gives every <button>
+   `align-items: flex-start`, so what's in a flex or grid button isn't
+   stretched: a theme card's colour strip was a thin line. `normal` is the
+   standard value, and what newer engines have. A Garden's own buttons stay as
+   its engine draws them. */
+@layer k2-engine-base {
+  :where(button:not([data-zen-root] *)) { align-items: normal; }
+}
 
 /*
  * Tailwind v4 default: `hover:` only applies inside `@media (hover: hover)`.

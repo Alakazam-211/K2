@@ -175,6 +175,12 @@ export async function installMockDaemon(page: Page): Promise<void> {
   // Terminal panes / event streams open WebSockets. Accept the socket but
   // never speak: panes sit in their quiet initial state, no data ever
   // arrives to mutate the UI mid-capture.
+  // An older Playwright (older-webkit.config.ts) has no routeWebSocket: there the page's own sockets stay quiet.
+  if (!page.routeWebSocket)
+    return page.addInitScript(() => {
+      const Real = window.WebSocket
+      window.WebSocket = new Proxy(Real, { construct: (_, [url]) => (/:45999\//.test(String(url)) ? Object.assign(new EventTarget(), { readyState: 0, send() {}, close() {} }) : new Real(url)) })
+    })
   await page.routeWebSocket(new RegExp(`^ws://${MOCK_HOST}:${MOCK_PORT}/`), () => {
     /* swallow */
   })

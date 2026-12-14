@@ -325,6 +325,7 @@ k2_intel_app_leg() {
     k2_standalone_macos_daemon_poll "$x64_stage" || return 1
     if [ -n "$K2RN_APP_TARBALL_X64" ]; then
         k2_mac_update_bundle "$dir" "$K2RN_APP_TARBALL_X64" || return 1
+        k2_release_pin_sha256 x64_tarball "$PROJECT_DIR/$dir/$K2RN_APP_TARBALL_X64" || return 1
     fi
     echo "  The Intel disk image..."
     k2_mac_make_dmg "$app" "$out/bundle/dmg/${K2RN_DMG_X64}" "${K2_BUNDLE_DMG:-$PROJECT_DIR/scripts/lib/dmg/bundle_dmg.sh}" || return 1
@@ -338,4 +339,5 @@ k2_intel_app_leg() {
     else
         K2_MAC_TARGET="$K2_INTEL_TARGET" k2_build_standalone_macos_daemon "$PROJECT_DIR/$app" "$dist/k2-daemon-macos-x86_64" "$PROJECT_DIR" || return 1
     fi
+    k2_release_pin_sha256 x64_daemon "$dist/k2-daemon-macos-x86_64" || return 1
 }

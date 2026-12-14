@@ -200,6 +200,9 @@ jobs:
       - name: Release path maps and build-path gate
         run: bash tests/packaging/build-paths.sh
 
+      - name: Release Step 8 check-to-sign SHA-256 pins
+        run: bash tests/packaging/release-r3-sign-pin.sh
+
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
 
       - name: Install dependencies

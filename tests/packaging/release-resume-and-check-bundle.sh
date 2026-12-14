@@ -222,7 +222,11 @@ resume_steps() { # <resume step: 5|6|7|7.5|8> [package.json version, default the
             k2_release_apply_version_bump() { ev bump; printf "{\"version\": \"%s\"}\n" "$VERSION" > package.json; K2_RELEASE_TOUCHED_BUMP=1; }
             source "$0.bump"
             staple_with_retry() { ev "staple $1"; }
+            k2_notary_submit_nowait() { ev "notary-submit-nowait $1"; echo "notary-arm-dmg-id"; }
+            k2_notary_wait_accepted() { ev "notary-wait $1 $2"; }
+            k2_web_prebuild_wait() { ev "web-prebuild-wait"; }
             k2_resume_record_artifact() { :; }
+            k2_release_pin_sha256() { ev "pin $1 $2"; }
             k2_standalone_macos_daemon_poll() { ev "standalone-poll $*"; }
             k2_standalone_macos_daemon_wait() { ev "standalone-wait $*"; }
             k2_intel_app_leg() { ev "intel-leg $*"; }
@@ -231,10 +235,13 @@ resume_steps() { # <resume step: 5|6|7|7.5|8> [package.json version, default the
     echo "$rc"
 }
 rc="$(resume_steps 7)"
-if [ "$rc" = 0 ] && grep -qx "xcrun notarytool submit target/release/bundle/dmg/K5_0.47.4_aarch64.dmg --keychain-profile test-profile --wait" "$rs/events" \
+if [ "$rc" = 0 ] && grep -qx "notary-submit-nowait target/release/bundle/dmg/K5_0.47.4_aarch64.dmg" "$rs/events" \
+    && grep -qx "notary-wait notary-arm-dmg-id ARM DMG" "$rs/events" \
+    && grep -qx "staple target/release/bundle/dmg/K5_0.47.4_aarch64.dmg" "$rs/events" \
+    && grep -qx "pin arm_dmg $rs/proj/target/release/bundle/dmg/K5_0.47.4_aarch64.dmg" "$rs/events" \
     && grep -qx "intel-leg Developer ID Application: Test $rs/proj/src-tauri/entitlements.plist $rs/proj/src-tauri/entitlements-daemon.plist $rs/proj/target/release/daemon-dist --keychain-profile test-profile" "$rs/events" \
     && ! grep -q "^standalone-poll" "$rs/events" && grep -qx done "$rs/events"; then
-    pass "K2_RELEASE_RESUME=7: Step 7 notarizes with the notary auth, Step 7.2 gets both entitlements (no unbound name under set -u)"
+    pass "K2_RELEASE_RESUME=7: Step 7 submits ARM DMG no-wait, Step 7.2 gets both entitlements, then collects + staples + pins ARM DMG (no unbound name under set -u)"
 else
     fail "resume 7 under set -u" "rc=$rc $(tail -5 "$rs/out") events: $(tr '\n' '|' < "$rs/events")"
 fi

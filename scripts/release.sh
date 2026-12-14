@@ -679,9 +679,12 @@ cd "$PROJECT_DIR"
 
 # shellcheck source=scripts/lib/release-resume.sh
 source "$PROJECT_DIR/scripts/lib/release-resume.sh"
+# shellcheck source=scripts/lib/release-pin-hashes.sh
+source "$PROJECT_DIR/scripts/lib/release-pin-hashes.sh"
 # shellcheck source=scripts/lib/release-intel-compute.sh
 source "$PROJECT_DIR/scripts/lib/release-intel-compute.sh"
 K2_BUILD_RECORD="$PROJECT_DIR/$K2RR_RECORD_REL"
+K2_SIGN_PINS_FILE="${K2_SIGN_PINS_FILE:-$PROJECT_DIR/$K2RP_PINS_REL}"
 
 # Resume after a successful build+notarize when a later step flakes or a
 # check script was fixed without touching built inputs:
@@ -721,6 +724,9 @@ if [ "$SKIP_BUILD" = 1 ]; then
         exit 1
     fi
     echo "K2_RELEASE_RESUME=${K2_RELEASE_RESUME} — skipping build/sign/notarize; using $DMG_RESUME"
+fi
+if [ -z "${K2_RELEASE_RESUME:-}" ] || [ "${RESUME_STEP:-0}" = 5 ]; then
+    k2_release_pin_reset "$K2_SIGN_PINS_FILE" "$VERSION" || exit 1
 fi
 
 # The files Step 8.9 commits as the release commit. The shadow compute builds
@@ -2720,6 +2726,7 @@ k2_k5_cli_verify_tarball "target/release/bundle/macos/${K2RN_APP_TARBALL}" || ex
 # failure in Steps 6-9a never burns <VERSION> in _k2sign.
 echo "  Update bundle created and verified (U1 + U2 signatures deferred to final signing stage)."
 k2_resume_record_artifact "$K2_BUILD_RECORD" tarball_sha256 "$PROJECT_DIR/target/release/bundle/macos/${K2RN_APP_TARBALL}"
+k2_release_pin_sha256 arm_tarball "$PROJECT_DIR/target/release/bundle/macos/${K2RN_APP_TARBALL}" || exit 1
 else
     _rt_skip 5
 fi
@@ -2801,6 +2808,7 @@ _rt_end 7:dmg-notarize
 _rt_start 7:dmg-staple "Staple the DMG"
 staple_with_retry "target/release/bundle/dmg/${K2RN_DMG}"
 _rt_end 7:dmg-staple
+k2_release_pin_sha256 arm_dmg "$PROJECT_DIR/target/release/bundle/dmg/${K2RN_DMG}" || exit 1
 echo "  DMG notarized and stapled."
 fi
 k2_standalone_poll_started || exit 1
@@ -2846,6 +2854,7 @@ if [ -n "${DMG_ARM_NOTARY_ID:-}" ]; then
     _arm_dmg_path="target/release/bundle/dmg/${K2RN_DMG}"
     staple_with_retry "$_arm_dmg_path"
     _rt_end 7:dmg-wait
+    k2_release_pin_sha256 arm_dmg "$PROJECT_DIR/$_arm_dmg_path" || exit 1
     echo "  ARM DMG notarized and stapled."
 fi
 else
@@ -2899,6 +2908,7 @@ if [ -n "${DMG_X64_NOTARY_ID:-}" ]; then
     k2_notary_wait_accepted "$DMG_X64_NOTARY_ID" "Intel DMG" || exit 1
     staple_with_retry "$(k2_intel_out)/bundle/dmg/${K2RN_DMG_X64}"
     _rt_end 7.2:dmg-wait
+    k2_release_pin_sha256 x64_dmg "$PROJECT_DIR/$(k2_intel_out)/bundle/dmg/${K2RN_DMG_X64}" || exit 1
     echo "  Intel DMG notarized and stapled."
 fi
 
@@ -2922,11 +2932,17 @@ MAC_ASSET="k2-daemon-macos-aarch64"
 _rt_start 8.5:standalone-daemon "Standalone daemon: collect the background build (or build it here)"
 if [ -n "$K2_STANDALONE_PID" ] || [ -n "$K2_STANDALONE_RC" ]; then
 k2_standalone_macos_daemon_finish "$PROJECT_DIR/target/release/bundle/macos/${K2RN_APP}" "$STANDALONE_STAGE" "$DIST_DIR/$MAC_ASSET" || exit 1
+MAC_SHA256=$(shasum -a 256 "$DIST_DIR/$MAC_ASSET" | awk '{print $1}')
+k2_release_pin_sha256 arm_daemon "$DIST_DIR/$MAC_ASSET" "$MAC_SHA256" || exit 1
+elif [ "${SKIP_BUILD:-0}" = 1 ] && [ -s "$DIST_DIR/$MAC_ASSET" ] && k2_release_pin_has arm_daemon; then
+echo "  Reusing already-built $MAC_ASSET from earlier run (checked against pinned sha256 before signing)."
+MAC_SHA256=$(shasum -a 256 "$DIST_DIR/$MAC_ASSET" | awk '{print $1}')
 else
 k2_build_standalone_macos_daemon "$PROJECT_DIR/target/release/bundle/macos/${K2RN_APP}" "$DIST_DIR/$MAC_ASSET" "$PROJECT_DIR"
+MAC_SHA256=$(shasum -a 256 "$DIST_DIR/$MAC_ASSET" | awk '{print $1}')
+k2_release_pin_sha256 arm_daemon "$DIST_DIR/$MAC_ASSET" "$MAC_SHA256" || exit 1
 fi
 _rt_end 8.5:standalone-daemon
-MAC_SHA256=$(shasum -a 256 "$DIST_DIR/$MAC_ASSET" | awk '{print $1}')
 
 # Compute mode: the verified x86/aarch64 files (Step 7.9c) join the release here.
 k2_compute_stage
@@ -3052,7 +3068,14 @@ echo "Step 8.65: Building K5 web bundle and manifest..."
 # shellcheck source=scripts/lib/web-manifest.sh
 source "$PROJECT_DIR/scripts/lib/web-manifest.sh"
 K2WM_OUT="$PROJECT_DIR/out/web-bundles/k5"
+_k2wm_reused=0
+if [ -s "$K2WM_OUT/manifest.json" ] && [ -s "$K2WM_OUT/manifest.json.sig2" ]; then
+    _k2wm_reused=1
+fi
 k2wm_build k5 "$VERSION" "$K2WM_OUT" || exit 1
+if [ "$_k2wm_reused" = 0 ]; then
+    k2_release_pin_sha256 web_manifest "$K2WM_OUT/manifest.json" || exit 1
+fi
 fi
 
 # ── Step 9a (pre-sign): brand mark gate, source archives, release notes ──
@@ -3145,11 +3168,37 @@ _rt_step 8 "Final U1/U2 signing + latest.json + daemon-latest.json"
 echo ""
 echo "Step 8: Signing verified release artifacts (U1 + U2) and generating manifests..."
 
+# Verify EVERY checked artifact's SHA-256 on disk against its check-time pin
+# right before the first k2u_sign call. Any change or missing pin stops the
+# release unsigned (0 signatures created).
+K2_SIGN_PIN_TARGETS=(
+    arm_tarball "$PROJECT_DIR/target/release/bundle/macos/${K2RN_APP_TARBALL}"
+    arm_daemon  "$DIST_DIR/${MAC_ASSET}"
+    arm_dmg     "$PROJECT_DIR/target/release/bundle/dmg/${K2RN_DMG}"
+)
+if [ "${K2RN_MAC_X64:-0}" = 1 ]; then
+    if [ -n "${K2RN_APP_TARBALL_X64:-}" ]; then
+        K2_SIGN_PIN_TARGETS+=(x64_tarball "$PROJECT_DIR/$(k2_intel_out)/bundle/macos/${K2RN_APP_TARBALL_X64}")
+    fi
+    K2_SIGN_PIN_TARGETS+=(
+        x64_daemon "$DIST_DIR/${MAC_X64_ASSET}"
+        x64_dmg    "$PROJECT_DIR/$(k2_intel_out)/bundle/dmg/${K2RN_DMG_X64}"
+    )
+fi
+if [ "${K2_WEB_MANIFEST_K5:-0}" = 1 ]; then
+    K2_SIGN_PIN_TARGETS+=(web_manifest "$K2WM_OUT/manifest.json")
+fi
+k2_release_verify_pinned_before_sign "${K2_SIGN_PIN_TARGETS[@]}" || exit 1
+
 # 1. ARM64 update bundle (U1 b64 + U2 raw).
+if ! k2_release_sig_valid u1 "target/release/bundle/macos/${K2RN_APP_TARBALL}" "target/release/bundle/macos/${K2RN_APP_TARBALL}.sig" "$K2RN_APP_TARBALL" "$VERSION"; then
 k2u_sign u1 "target/release/bundle/macos/${K2RN_APP_TARBALL}" "$K2RN_APP_TARBALL" "$VERSION" \
     "target/release/bundle/macos/${K2RN_APP_TARBALL}.sig" b64
+fi
+if ! k2_release_sig_valid u2 "target/release/bundle/macos/${K2RN_APP_TARBALL}" "target/release/bundle/macos/${K2RN_APP_TARBALL}.sig2" "$K2RN_APP_TARBALL" "$VERSION"; then
 k2u_sign u2 "target/release/bundle/macos/${K2RN_APP_TARBALL}" "$K2RN_APP_TARBALL" "$VERSION" \
     "target/release/bundle/macos/${K2RN_APP_TARBALL}.sig2" raw
+fi
 if [ -f "${K2_BUILD_RECORD:-}" ]; then
     k2_resume_record_artifact "$K2_BUILD_RECORD" tarball_sig_sha256 "$PROJECT_DIR/target/release/bundle/macos/${K2RN_APP_TARBALL}.sig"
     k2_resume_record_artifact "$K2_BUILD_RECORD" tarball_sig2_sha256 "$PROJECT_DIR/target/release/bundle/macos/${K2RN_APP_TARBALL}.sig2"
@@ -3172,10 +3221,14 @@ APP_SIG2_B64="$(k2u_b64 "$APP_SIG2_FILE")"
 X64_PLATFORM=""
 if [ "${K2RN_MAC_X64:-0}" = 1 ]; then
     X64_DIR="$(k2_intel_out)/bundle/macos"
-    k2u_sign u1 "$X64_DIR/${K2RN_APP_TARBALL_X64}" "$K2RN_APP_TARBALL_X64" "$VERSION" \
-        "$X64_DIR/${K2RN_APP_TARBALL_X64}.sig" b64
-    k2u_sign u2 "$X64_DIR/${K2RN_APP_TARBALL_X64}" "$K2RN_APP_TARBALL_X64" "$VERSION" \
-        "$X64_DIR/${K2RN_APP_TARBALL_X64}.sig2" raw
+    if ! k2_release_sig_valid u1 "$X64_DIR/${K2RN_APP_TARBALL_X64}" "$X64_DIR/${K2RN_APP_TARBALL_X64}.sig" "$K2RN_APP_TARBALL_X64" "$VERSION"; then
+        k2u_sign u1 "$X64_DIR/${K2RN_APP_TARBALL_X64}" "$K2RN_APP_TARBALL_X64" "$VERSION" \
+            "$X64_DIR/${K2RN_APP_TARBALL_X64}.sig" b64
+    fi
+    if ! k2_release_sig_valid u2 "$X64_DIR/${K2RN_APP_TARBALL_X64}" "$X64_DIR/${K2RN_APP_TARBALL_X64}.sig2" "$K2RN_APP_TARBALL_X64" "$VERSION"; then
+        k2u_sign u2 "$X64_DIR/${K2RN_APP_TARBALL_X64}" "$K2RN_APP_TARBALL_X64" "$VERSION" \
+            "$X64_DIR/${K2RN_APP_TARBALL_X64}.sig2" raw
+    fi
     X64_SIG_FILE="$X64_DIR/${K2RN_APP_TARBALL_X64}.sig"
     [ -s "$X64_SIG_FILE" ] || { echo "FATAL: $X64_SIG_FILE missing or empty (Step 8 signs the Intel bundle with U1)" >&2; exit 1; }
     k2u_verify_u1 "$X64_DIR/${K2RN_APP_TARBALL_X64}" "$X64_SIG_FILE" "$K2RN_APP_TARBALL_X64" \
@@ -3211,8 +3264,12 @@ MANIFEST
 echo "  latest.json generated (darwin-aarch64$([ "${K2RN_MAC_X64:-0}" = 1 ] && echo ", darwin-x86_64"); windows-x86_64 added after NSIS if present)."
 
 # 3. Standalone macOS daemons (ARM64 + Intel, U1 raw + U2 raw) + daemon-latest.json.
+if ! k2_release_sig_valid u1 "$DIST_DIR/$MAC_ASSET" "$DIST_DIR/$MAC_ASSET.sig" "$MAC_ASSET" "$VERSION"; then
 k2u_sign u1 "$DIST_DIR/$MAC_ASSET" "$MAC_ASSET" "$VERSION" "$DIST_DIR/$MAC_ASSET.sig" raw
+fi
+if ! k2_release_sig_valid u2 "$DIST_DIR/$MAC_ASSET" "$DIST_DIR/$MAC_ASSET.sig2" "$MAC_ASSET" "$VERSION"; then
 k2u_sign u2 "$DIST_DIR/$MAC_ASSET" "$MAC_ASSET" "$VERSION" "$DIST_DIR/$MAC_ASSET.sig2" raw
+fi
 echo "  macos-aarch64 daemon signed, hashed."
 
 DL_BASE="https://github.com/${RELEASE_REPO}/releases/download/${TAG}"
@@ -3226,8 +3283,12 @@ ARTIFACTS_JSON=$(cat <<JSON
 JSON
 )
 if [ "${K2RN_MAC_X64:-0}" = 1 ]; then
-    k2u_sign u1 "$DIST_DIR/$MAC_X64_ASSET" "$MAC_X64_ASSET" "$VERSION" "$DIST_DIR/$MAC_X64_ASSET.sig" raw
-    k2u_sign u2 "$DIST_DIR/$MAC_X64_ASSET" "$MAC_X64_ASSET" "$VERSION" "$DIST_DIR/$MAC_X64_ASSET.sig2" raw
+    if ! k2_release_sig_valid u1 "$DIST_DIR/$MAC_X64_ASSET" "$DIST_DIR/$MAC_X64_ASSET.sig" "$MAC_X64_ASSET" "$VERSION"; then
+        k2u_sign u1 "$DIST_DIR/$MAC_X64_ASSET" "$MAC_X64_ASSET" "$VERSION" "$DIST_DIR/$MAC_X64_ASSET.sig" raw
+    fi
+    if ! k2_release_sig_valid u2 "$DIST_DIR/$MAC_X64_ASSET" "$DIST_DIR/$MAC_X64_ASSET.sig2" "$MAC_X64_ASSET" "$VERSION"; then
+        k2u_sign u2 "$DIST_DIR/$MAC_X64_ASSET" "$MAC_X64_ASSET" "$VERSION" "$DIST_DIR/$MAC_X64_ASSET.sig2" raw
+    fi
     ARTIFACTS_JSON="${ARTIFACTS_JSON},
     \"macos-x86_64\": {
       \"url\": \"${DL_BASE}/${MAC_X64_ASSET}\",
@@ -3253,8 +3314,10 @@ if [ -n "${K2_SUCCESSOR_JSON:-}" ]; then
     echo "Step 8.6: Signing the successor block into both manifests..."
     python3 -I "$PROJECT_DIR/scripts/successor-block.py" canonical "$K2_SUCCESSOR_JSON" > "$DIST_DIR/k2-successor.json" \
         || { echo "FATAL: the successor block was refused (above)" >&2; exit 1; }
-    k2u_sign u2 "$DIST_DIR/k2-successor.json" k2-successor.json "$VERSION" "$DIST_DIR/k2-successor.json.sig2" raw \
-        || { echo "FATAL: the successor block could not be signed (above)" >&2; exit 1; }
+    if ! k2_release_sig_valid u2 "$DIST_DIR/k2-successor.json" "$DIST_DIR/k2-successor.json.sig2" k2-successor.json "$VERSION"; then
+        k2u_sign u2 "$DIST_DIR/k2-successor.json" k2-successor.json "$VERSION" "$DIST_DIR/k2-successor.json.sig2" raw \
+            || { echo "FATAL: the successor block could not be signed (above)" >&2; exit 1; }
+    fi
     k2u_bridge_sig_check "$DIST_DIR/k2-successor.json.sig2" "the successor block" \
         || { echo "FATAL: the successor block's signature is not one K2 0.46.20 trusts: successor signing runs on z3mbpZ (above)" >&2; exit 1; }
     for _m in "$LATEST_JSON" "$DIST_DIR/daemon-latest.json"; do
@@ -3267,8 +3330,10 @@ fi
 
 # 4. K5 web manifest U2 signature (if K2_WEB_MANIFEST_K5=1).
 if [ "${K2_WEB_MANIFEST_K5:-0}" = 1 ]; then
-    k2u_sign u2 "$K2WM_OUT/manifest.json" web-bundle-manifest-k5.json "$VERSION" \
-        "$K2WM_OUT/manifest.json.sig2" raw || exit 1
+    if ! k2_release_sig_valid u2 "$K2WM_OUT/manifest.json" "$K2WM_OUT/manifest.json.sig2" web-bundle-manifest-k5.json "$VERSION"; then
+        k2u_sign u2 "$K2WM_OUT/manifest.json" web-bundle-manifest-k5.json "$VERSION" \
+            "$K2WM_OUT/manifest.json.sig2" raw || exit 1
+    fi
     echo "  K5 web bundle: $K2WM_OUT/tree, manifest.json + manifest.json.sig2 (not uploaded; signed as web-bundle-manifest-k5.json, trusted comment file:manifest.json)."
 fi
 
@@ -3289,8 +3354,10 @@ if [ -n "$K5_DMG_ASSET" ]; then
             k2dry_evidence_check u2 "$_k5_dmg" "$_k5_name" "$VERSION"
         else
             [ -s "$_k5_dmg" ] || { echo "FATAL: $_k5_dmg is missing (the brand's disk image)" >&2; exit 1; }
-            k2u_sign u2 "$_k5_dmg" "$_k5_name" "$VERSION" "$DIST_DIR/$_k5_name.sig2" raw \
-                || { echo "FATAL: the disk image $_k5_name was not signed (above)" >&2; exit 1; }
+            if ! k2_release_sig_valid u2 "$_k5_dmg" "$DIST_DIR/$_k5_name.sig2" "$_k5_name" "$VERSION"; then
+                k2u_sign u2 "$_k5_dmg" "$_k5_name" "$VERSION" "$DIST_DIR/$_k5_name.sig2" raw \
+                    || { echo "FATAL: the disk image $_k5_name was not signed (above)" >&2; exit 1; }
+            fi
             if [ -n "${K2_SUCCESSOR_JSON:-}" ]; then
                 k2u_bridge_sig_check "$DIST_DIR/$_k5_name.sig2" "the disk image $_k5_name (the successor note's download)" \
                     || { echo "FATAL: $_k5_name.sig2 is not one K2 0.46.20 trusts: successor signing runs on z3mbpZ (above)" >&2; exit 1; }

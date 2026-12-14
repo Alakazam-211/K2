@@ -24,6 +24,7 @@ import { usePageViewStore, isRoomPage } from '@/stores/page-view'
 import { useSettingsStore } from '@/stores/settings'
 import { useCommandPaletteStore } from '@/stores/command-palette'
 import { useRunningAgentsStore } from '@/stores/running-agents'
+import { dialogOnTop } from '@/lib/dialog-keys'
 
 let applyGen = 0
 let observer: MutationObserver | null = null
@@ -139,6 +140,11 @@ export function isModalOpen(): boolean {
     if (!isEffectivelyHidden(el)) return true
   }
   return false
+}
+
+/** Something is on top of the room: the cursor isn't put back in the terminal. */
+export function roomIsCovered(): boolean {
+  return dialogOnTop()
 }
 
 /** The caret is in a visible text field that is not a compose bar or a

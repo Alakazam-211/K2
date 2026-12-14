@@ -340,7 +340,7 @@ function Layer(): React.JSX.Element | null {
 
   // Esc while a step is still looking for its target (the callout, which
   // owns Esc otherwise, isn't up then).
-  useDialogCancel(active && !ready && !surfaceUp ? stopTour : undefined, false, { pressOutside: false })
+  useDialogCancel(active && !ready && !surfaceUp ? stopTour : undefined, false, { pressOutside: false, keys: 'own' })
 
   // While the step's own surface is up (the Usage menu, Help, the profile
   // panel), Esc is that surface's alone. Menus close on a `document`

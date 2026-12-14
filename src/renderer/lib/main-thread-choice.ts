@@ -54,6 +54,7 @@ export async function askMainThreadChoice(name: string): Promise<MainThreadChoic
     title: `Make ${short} Primary?`,
     titleTooltip: short === full ? undefined : `Make ${full} Primary?`,
     message: 'Choose which Thread Primary keeps.',
+    asked: 'slow',
     choices: [
       {
         id: 'keep_main',

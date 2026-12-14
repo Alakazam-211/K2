@@ -310,6 +310,7 @@ export default function SendFeedbackDialog(): React.JSX.Element {
       <DialogScrim data-testid="send-feedback-scrim" />
       {/* Esc, the × and a press outside dismiss it (not while sending). */}
       <DialogFrame
+        asked
         data-testid="send-feedback-dialog"
         role="dialog"
         aria-label={SEND_FEEDBACK_LABEL}

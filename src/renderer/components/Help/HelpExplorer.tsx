@@ -328,6 +328,7 @@ export default function HelpExplorer({
 
   // Esc clears a search first, then closes; the × and a press outside close.
   const cancel = useDialogCancel(onClose, false, {
+    asked: true,
     escape: () => {
       if (!inputRef.current?.value) return false
       setQuery('')

@@ -96,7 +96,7 @@ export function NotePopover({
 
   useBrowserOverlay({ active: open, ref, kind: 'popover' })
   // Esc (wherever focus is), the × and a press outside cancel: nothing is kept.
-  const cancel = useDialogCancel(open ? onCancel : undefined)
+  const cancel = useDialogCancel(open ? onCancel : undefined, false, { asked: true, dim: false })
 
   useLayoutEffect(() => {
     const el = ref.current

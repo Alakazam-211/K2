@@ -39,7 +39,7 @@ export default function AddWorkspaceDialog(): React.JSX.Element | null {
   }, [isOpen])
 
   // Esc, the × and a press outside cancel; held open while adding.
-  const cancel = useDialogCancel(isOpen ? close : undefined, isOpen && isPending)
+  const cancel = useDialogCancel(isOpen ? close : undefined, isOpen && isPending, { asked: true })
 
   const handleAdd = async (): Promise<void> => {
     if (!onConfirm) return

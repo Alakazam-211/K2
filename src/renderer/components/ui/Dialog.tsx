@@ -1,9 +1,10 @@
-import { useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import { floatMaterial } from '@/components/ui/float-material'
 import { useBrowserOverlay } from '@/lib/browser-overlay'
+import { dimOpened } from '@/lib/dialog-keys'
 import { DIALOG_FRAME_Z, DIALOG_SCRIM_Z } from '@/lib/overlay-layers'
 import { cx } from './cx'
-import { DialogCloseButton, useDialogCancel } from './dialog-cancel'
+import { DialogCloseButton, useDialogCancel, type DialogCancelOptions } from './dialog-cancel'
 import { Surface } from './Surface'
 
 export interface DialogScrimProps extends React.HTMLAttributes<HTMLDivElement> {
@@ -19,6 +20,7 @@ export interface DialogScrimProps extends React.HTMLAttributes<HTMLDivElement> {
 export function DialogScrim({ zIndex = DIALOG_SCRIM_Z, className, style, ...rest }: DialogScrimProps): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
   useBrowserOverlay({ active: true, ref, fullscreen: true, kind: 'modal' })
+  useLayoutEffect(() => (ref.current ? dimOpened(ref.current) : undefined), [])
   return (
     <div
       ref={ref}
@@ -51,6 +53,10 @@ export interface DialogFrameProps extends React.HTMLAttributes<HTMLDivElement> {
   /** False: a press outside does nothing (Esc and the × still cancel), for
    *  a dialog whose work goes on in another window. Default true. */
   cancelOnPressOutside?: boolean
+  /** See `DialogCancelOptions.asked`. */
+  asked?: DialogCancelOptions['asked']
+  /** See `DialogCancelOptions.dim`. */
+  dim?: false
   /** `inline`: the caller puts `<DialogCloseButton>` in its own header, so
    *  the frame draws no corner ×. Esc and a press outside still cancel. */
   closeButton?: 'corner' | 'inline'
@@ -73,12 +79,14 @@ export function DialogFrame({
   cancelHeld = false,
   cancelHeldReason,
   cancelOnPressOutside = true,
+  asked,
+  dim,
   closeButton = 'corner',
   ...rest
 }: DialogFrameProps): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
   useBrowserOverlay({ active: true, ref, kind: 'modal' })
-  const cancel = useDialogCancel(onCancel, cancelHeld, { pressOutside: cancelOnPressOutside })
+  const cancel = useDialogCancel(onCancel, cancelHeld, { pressOutside: cancelOnPressOutside, asked, dim })
   return (
     <div
       ref={ref}
@@ -90,7 +98,7 @@ export function DialogFrame({
           : 'no-drag fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2'
       }
       style={placement === 'top' ? ({ zIndex, top: DIALOG_TOP, '--dialog-top': DIALOG_TOP } as React.CSSProperties) : { zIndex }}
-      onPointerDownCapture={cancel.onPointerDownCapture}
+      {...cancel}
     >
       <Surface elevation={5} chamfer className={className} style={style} {...floatMaterial('dialog')} {...rest} />
       {onCancel && closeButton === 'corner' && (

@@ -2,7 +2,7 @@ import { useEffect, useCallback, useId } from 'react'
 import { CONFIRM_DIALOG_CLOSED, useConfirmDialogStore } from '../../stores/confirm-dialog'
 import { Button, DialogFrame, DialogScrim } from '@/components/ui'
 import { useTip } from '@/lib/tip'
-import { enterRunsPrimary } from '@/lib/dialog-enter'
+import { answerKey, enterRunsPrimary } from '@/lib/dialog-enter'
 
 export default function ConfirmDialog(): React.JSX.Element | null {
   const tip = useTip()
@@ -18,6 +18,7 @@ export default function ConfirmDialog(): React.JSX.Element | null {
   const choices = useConfirmDialogStore((s) => s.choices)
   const onChoose = useConfirmDialogStore((s) => s.onChoose)
   const titleTooltip = useConfirmDialogStore((s) => s.titleTooltip)
+  const asked = useConfirmDialogStore((s) => s.asked)
   // Answers with a line each stack as rows above Cancel.
   const choiceRows = choices?.some((c) => c.hint) ?? false
   const close = useConfirmDialogStore((s) => s.close)
@@ -50,7 +51,7 @@ export default function ConfirmDialog(): React.JSX.Element | null {
     if (!isOpen) return
 
     const handleKeyDown = (e: KeyboardEvent): void => {
-      if (e.key !== 'Enter') return
+      if (!answerKey(e)) return
       // The frame's box and its corner × (DialogFrame draws the × beside
       // the surface, in the same wrapper).
       const dialog = document.querySelector('[data-confirm-dialog]')?.parentElement ?? null
@@ -86,6 +87,7 @@ export default function ConfirmDialog(): React.JSX.Element | null {
       {/* Dialog */}
       <DialogFrame
         onCancel={handleCancel}
+        asked={asked}
         data-confirm-dialog=""
         role={confirmDestructive && !choices ? 'alertdialog' : 'dialog'}
         aria-modal="true"

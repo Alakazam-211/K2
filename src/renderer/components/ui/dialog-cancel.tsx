@@ -26,6 +26,7 @@ import { CloseIcon } from '@/components/icons/K2Icons'
 import { cx } from './cx'
 import { useTip } from '@/lib/tip'
 import { anchoredMenuOpen } from '@/hooks/anchored-menu-open'
+import { dialogOpened, leavesKeysTo } from '@/lib/dialog-keys'
 
 interface Entry {
   id: number
@@ -70,6 +71,7 @@ function onKeyDown(e: KeyboardEvent): void {
   // An anchored menu open anywhere (useAnchoredMenu) closes first, even with
   // focus elsewhere in the popup: its own Esc listener claims this press.
   if (anchoredMenuOpen()) return
+  if (leavesKeysTo(top.id, target)) return
   e.preventDefault()
   e.stopImmediatePropagation()
   if (top.escape()) return
@@ -102,6 +104,9 @@ export interface DialogCancelProps {
   /** Spread on the popup's own box (not its scrim): a press inside it,
    *  or inside anything it portals, is not a press outside. */
   onPointerDownCapture: (e: React.PointerEvent) => void
+  /** Finds the box, which takes the cursor when nothing in it has. */
+  'data-dialog-box'?: number
+  tabIndex?: -1
 }
 
 /** Makes `onCancel` the popup's Esc and press-outside answer while it is
@@ -117,6 +122,19 @@ export interface DialogCancelOptions {
    *  a sheet whose work goes on in another app (a sign-in in the browser):
    *  the click that brings K2's window back must not cancel it. */
   pressOutside?: boolean
+  /** The person asked for this, and the page can't tell: it follows a file
+   *  picker, a pick inside a frame, the window's close button. 'slow': it
+   *  follows a request that may take a while; asked for unless they have typed
+   *  since. Without it, a late dialog counts as one that opened by itself
+   *  (lib/dialog-keys.ts). */
+  asked?: boolean | 'slow'
+  /** It asks for a secret, though its field may come later: it always takes
+   *  the cursor, so a password never lands in what was being typed in. */
+  secret?: boolean
+  /** false: no dim, the window behind it stays usable. */
+  dim?: false
+  /** 'own': the popup looks after the cursor and Enter itself (a Garden sheet). */
+  keys?: 'own'
 }
 
 export function useDialogCancel(
@@ -128,6 +146,7 @@ export function useDialogCancel(
   escape.current = options.escape
   const pressOutside = useRef(options.pressOutside ?? true)
   pressOutside.current = options.pressOutside ?? true
+  const first = useRef(options)
   const latest = useRef<(() => void) | undefined>(undefined)
   latest.current = held ? undefined : onCancel
   const id = useRef(0)
@@ -145,9 +164,12 @@ export function useDialogCancel(
       outside: () => pressOutside.current,
     }
     stack.push(entry)
+    const box = (): HTMLElement | null => document.querySelector(`[data-dialog-box="${entry.id}"]`)
+    const closed = first.current.keys === 'own' ? undefined : dialogOpened(entry.id, box, { asked: first.current.asked, secret: first.current.secret, dim: first.current.dim !== false })
     return () => {
       const at = stack.indexOf(entry)
       if (at >= 0) stack.splice(at, 1)
+      closed?.()
     }
   }, [active])
 
@@ -157,7 +179,7 @@ export function useDialogCancel(
     pressedInside.set(e.nativeEvent, marks)
   }, [])
 
-  return { onPointerDownCapture }
+  return first.current.keys === 'own' ? { onPointerDownCapture } : { onPointerDownCapture, 'data-dialog-box': id.current, tabIndex: -1 }
 }
 
 export interface DialogCloseButtonProps extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'type'> {

@@ -33,6 +33,11 @@ import { useHomesStore, type Home } from '@/stores/homes'
 import { useToastStore } from '@/stores/toast'
 import { activeHomeHostKey } from '@/lib/home-address'
 import type { ConnectHost } from '@/stores/connect-host'
+import { noteAsked } from '@/lib/dialog-keys'
+
+// The dialogs here were asked for (a press, a menu item); one that opens by
+// itself is lib/dialog-keys.test.tsx.
+beforeEach(() => noteAsked())
 
 const dir = dirname(fileURLToPath(import.meta.url))
 const sidebarSrc = readFileSync(join(dir, '../Sidebar/Sidebar.tsx'), 'utf8')

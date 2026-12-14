@@ -2413,6 +2413,9 @@ html:not([data-style="terminal"]) .k2-tag { padding-inline: 6px; }
   --k2-tag-edge: color-mix(in srgb, var(--k2-tag-ink) 60%, transparent);
 }
 
+/* A dialog takes the cursor itself (lib/dialog-keys.ts): no ring round the whole of it. */
+[data-dialog-box]:focus { outline: none; }
+
 /* A dialog scrim is plain dim in every Style: in Glass because Frost is only
    for floating chrome; everywhere because a full-window blur re-renders the
    whole window each frame while a terminal or a chat moves under it. Every

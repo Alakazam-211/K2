@@ -10,6 +10,8 @@ interface ConfirmDialogOptions {
   /** The no-op is the default: it has focus, so Enter keeps things as they
    *  are (for an action that can't be undone). */
   safeDefault?: boolean
+  /** See `DialogCancelOptions.asked`. */
+  asked?: boolean | 'slow'
 }
 
 /** One answer of a `choose` dialog (besides Cancel). */
@@ -35,6 +37,8 @@ interface ChooseDialogOptions {
   choices: ConfirmChoice[]
   /** The whole title on hover, for a title cut short (a long name). */
   titleTooltip?: string
+  /** See `DialogCancelOptions.asked`. */
+  asked?: boolean | 'slow'
 }
 
 interface ConfirmDialogState {
@@ -45,6 +49,7 @@ interface ConfirmDialogState {
   confirmDestructive: boolean
   cancelLabel: string
   safeDefault: boolean
+  asked: boolean | 'slow'
   /** A `choose` title cut short: the whole of it on hover ('': none). */
   titleTooltip: string
   onResolve: ((confirmed: boolean) => void) | null
@@ -69,6 +74,7 @@ export const CONFIRM_DIALOG_CLOSED = {
   confirmDestructive: false,
   cancelLabel: 'Cancel',
   safeDefault: false,
+  asked: false,
   titleTooltip: '',
   onResolve: null,
   choices: null,
@@ -97,6 +103,7 @@ export const useConfirmDialogStore = create<ConfirmDialogState>((set, get) => {
           confirmDestructive: opts.destructive ?? false,
           cancelLabel: opts.cancelLabel ?? 'Cancel',
           safeDefault: opts.safeDefault ?? false,
+          asked: opts.asked ?? false,
           titleTooltip: '',
           onResolve: resolve,
           choices: null,
@@ -115,6 +122,7 @@ export const useConfirmDialogStore = create<ConfirmDialogState>((set, get) => {
           message: opts.message,
           choices: opts.choices,
           titleTooltip: opts.titleTooltip ?? '',
+          asked: opts.asked ?? false,
           onChoose: resolve,
         })
       })

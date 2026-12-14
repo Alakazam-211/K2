@@ -145,6 +145,7 @@ export default function RemoteFolderPicker(): React.JSX.Element | null {
   // Esc dismisses the new-folder input first, then cancels (nothing is
   // picked); the × and a press outside cancel.
   const dialogCancel = useDialogCancel(isOpen ? cancel : undefined, false, {
+    asked: true,
     escape: () => {
       if (newFolderName === null) return false
       setNewFolderName(null)

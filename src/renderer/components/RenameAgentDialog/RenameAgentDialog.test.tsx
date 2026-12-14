@@ -40,6 +40,11 @@ import {
 } from '@/stores/rename-agent-dialog'
 import { primaryScope, type ServerScope } from '@/kessel/server-scope'
 import { isNoBlur, scrimBlurIn } from '@/test-utils/scrim-blur'
+import { noteAsked } from '@/lib/dialog-keys'
+
+// What opens here was asked for (a press, a shortcut); a dialog that opens by
+// itself is lib/dialog-keys.test.tsx.
+beforeEach(() => noteAsked())
 
 const dir = dirname(fileURLToPath(import.meta.url))
 const sidebarSrc = readFileSync(join(dir, '../Sidebar/Sidebar.tsx'), 'utf8')

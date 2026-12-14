@@ -219,7 +219,7 @@ export default function CommandPalette(): React.JSX.Element | null {
   )
 
   // Esc, the × and a press outside close it (useDialogCancel).
-  const cancel = useDialogCancel(isOpen ? close : undefined)
+  const cancel = useDialogCancel(isOpen ? close : undefined, false, { asked: true })
 
   // Keyboard handler
   const handleKeyDown = useCallback(

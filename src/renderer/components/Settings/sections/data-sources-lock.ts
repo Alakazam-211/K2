@@ -82,6 +82,7 @@ export async function offerPinOnLock(gardenId: string, gardenName: string): Prom
       `${gardenName} is locked on this computer. Pinning its sources stops agents editing or removing them on ` +
       `their servers too: ${addresses.join(', ')}.`,
     confirmLabel: n === 1 ? 'Pin it' : 'Pin them',
+    asked: 'slow',
   })
   if (!ok) return null
   return pinAddresses(addresses)

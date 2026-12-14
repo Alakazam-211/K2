@@ -44,7 +44,7 @@ export function ZenSheet({
   dialogAttrs,
   children,
 }: ZenSheetProps): React.JSX.Element {
-  const cancel = useDialogCancel(onCancel)
+  const cancel = useDialogCancel(onCancel, false, { keys: 'own' })
   const panel = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
     if (panel.current && !panel.current.contains(document.activeElement)) panel.current.focus({ preventScroll: true })

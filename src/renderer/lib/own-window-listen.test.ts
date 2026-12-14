@@ -19,6 +19,9 @@ vi.mock('@tauri-apps/api/window', () => ({
 }))
 
 import { listenOwnWindow, ownWindowListenOptions } from './own-window-listen'
+import { noteAsked } from './dialog-keys'
+
+vi.mock('./dialog-keys', () => ({ noteAsked: vi.fn() }))
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
 const menuRs = readFileSync(resolve(root, 'src-tauri/src/menu.rs'), 'utf8')
@@ -44,13 +47,25 @@ describe('listenOwnWindow', () => {
   })
 
   it("listens with this window's own label as the target", async () => {
-    const listen = vi.fn(async () => () => {})
-    const handlerFn = (): void => {}
-    await listenOwnWindow(listen, 'menu:open-settings', handlerFn)
+    let heard: ((e: unknown) => void) | undefined
+    const listen = vi.fn(async (_event: string, handler: (e: unknown) => void) => {
+      heard = handler
+      return () => {}
+    })
+    const handlerFn = vi.fn()
+    await listenOwnWindow(listen as never, 'menu:open-settings', handlerFn)
     expect(listen).toHaveBeenCalledTimes(1)
-    expect(listen).toHaveBeenCalledWith('menu:open-settings', handlerFn, {
+    expect(listen).toHaveBeenCalledWith('menu:open-settings', expect.any(Function), {
       target: { kind: 'AnyLabel', label: 'window-abc' },
     })
+    // The handler runs once with the event as it came, and the command counts
+    // as the person's own press (lib/dialog-keys.ts).
+    expect(handlerFn).not.toHaveBeenCalled()
+    expect(noteAsked).not.toHaveBeenCalled()
+    const event = { event: 'menu:open-settings', id: 1, payload: null }
+    heard?.(event)
+    expect(handlerFn.mock.calls).toEqual([[event]])
+    expect(noteAsked).toHaveBeenCalledTimes(1)
   })
 
   it('with no Tauri window (tests, the web client) it is a plain listen', () => {

@@ -44,7 +44,7 @@ import TransferProgress from './components/TransferProgress/TransferProgress'
 import { useProjectsStore } from './stores/projects'
 import GateChrome from './components/TopBar/GateChrome'
 import { installPageSelectionMemory } from './lib/page-selection'
-import { installRoomPageSwitchFocus, preferredWorkspaceSwitchFocus, tryFocusPreferredWorkspaceInput } from './lib/workspace-switch-focus'
+import { installRoomPageSwitchFocus, preferredWorkspaceSwitchFocus, roomIsCovered, tryFocusPreferredWorkspaceInput } from './lib/workspace-switch-focus'
 // Pinned-chat retention — per-window host that keeps exempt workspaces'
 // pinned chats mounted (attached + rendering) while hidden. Rendered as
 // the FIRST child of every top-level layout branch below so React's
@@ -715,6 +715,7 @@ function AppRoot(): React.JSX.Element {
       // A focusable viewer whose content (an <img>) isn't: the click target is
       // the child, and focus has to stay on the viewer for its hotkeys.
       if (target.closest('[data-k2-keeps-focus]')) return
+      if (roomIsCovered()) return
       // Drag-select just finished: selection exists on mouseup/click.
       if (hasLiveTextSelection()) return
 
@@ -771,6 +772,7 @@ function AppRoot(): React.JSX.Element {
       // Don't refocus if any overlay is open (command palette, running agents)
       if (useCommandPaletteStore.getState().isOpen) return
       if (useRunningAgentsStore.getState().isOpen) return
+      if (roomIsCovered()) return
       // Full-page overlays (Tickets / Projects / Wiki) sit above terminals;
       // stealing focus under them collapses in-overlay text selection.
       // Home is the Agents shell, so its room refocuses the same way.

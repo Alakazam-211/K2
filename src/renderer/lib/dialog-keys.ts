@@ -1,0 +1,263 @@
+// Whose keys are they while a dialog is open?
+//
+// A dialog the person asked for (a press on a control, Enter in a one-line
+// field, a shortcut, a menu command, in the last two seconds) takes the cursor
+// and gives it back when it closes. One that opened by itself leaves a cursor
+// that is in a text field, an editor or a terminal where it is: the typing goes
+// on there, and Tab or a press goes into the dialog. With the cursor anywhere
+// else, or where the dialog asks for a secret (a password typed next must never
+// land in a message box), the dialog takes it, but holds Enter until the person
+// has done something in it.
+//
+// `useDialogCancel` (components/ui/dialog-cancel.tsx) registers every dialog
+// here. `lib/dialog-enter.ts` decides which Enter runs a dialog's main answer.
+
+const ASKED_MS = 2000
+/** Typing that goes on from before a dialog opened has no pause this long. */
+const PAUSE_MS = 700
+/** A dialog's own first focus comes within this; later, somebody moved it. */
+const OWN_FOCUS_MS = 500
+/** Presses and keys that start something, newest last input first: typing
+ *  after a press is typing. */
+let askedAt = Number.NEGATIVE_INFINITY
+let typedAt = Number.NEGATIVE_INFINITY
+
+/** Fields that take one line: Enter submits them, so what it opens was asked
+ *  for. A message box, an editor and a terminal never count, whatever height
+ *  they are. */
+const ONE_LINE = new Set(['text', 'search', 'email', 'url', 'tel', 'password', 'number'])
+const MANY_LINES = 'textarea, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"], [role="textbox"], [data-terminal-container]'
+/** What a press starts something on. A press anywhere else asks for nothing. */
+const CONTROLS = 'button, a[href], summary, label, select, input, [role="button"], [role="link"], [role="tab"], [role="switch"], [role="option"], [role^="menuitem"], [data-context-menu-item]'
+/** Clipboard and undo keys belong to the typing around them. */
+const TYPING_CHORDS = new Set(['a', 'c', 'v', 'x', 'y', 'z'])
+/** A right-click menu has the keys wherever the cursor is; another menu only when
+ *  the cursor isn't typing (the message box's own "/" menu is part of typing). */
+const RIGHT_CLICK_MENU = '[data-context-menu]'
+
+function oneLine(el: Element): boolean {
+  return el instanceof HTMLInputElement && ONE_LINE.has(el.type) && !el.closest('[data-compose-bar]')
+}
+
+/** Whether the cursor in `el` types text: a field, an editor or a terminal. */
+export function takesText(el: Element | null): boolean {
+  if (!el) return false
+  return (el instanceof HTMLInputElement && ONE_LINE.has(el.type)) || el.closest(MANY_LINES) !== null
+}
+
+/** The person asked for what opens next (a native menu command: the page sees
+ *  no key and no press for it). */
+export function noteAsked(): void {
+  askedAt = performance.now()
+}
+
+interface Open {
+  id: number
+  box: () => HTMLElement | null
+  /** The rest of the window waits for its answer. */
+  dim: boolean
+  openedAt: number
+  /** Opened by itself and left the cursor outside. */
+  waiting: boolean
+  /** Enter does nothing until the person acts in the dialog. */
+  held: boolean
+}
+
+const open: Open[] = []
+/** Where each dialog's cursor goes back to. */
+const backOf = new WeakMap<Element, Element[]>()
+/** What has the cursor (null: nothing), and the last few that had it: a menu
+ *  item is gone by the time its dialog closes, the message box before it isn't. */
+let cursor: Element | null = null
+let trail: Element[] = []
+let pressing = false
+/** The last input was a pointer's, so a control it landed on isn't where the
+ *  person was: the field or terminal before it is. */
+let byPointer = false
+
+/** The last one opened that is in sight. */
+const top = (): Open | undefined => open.findLast((o) => { const el = o.box(); return !!el && !isHidden(el) })
+
+/** The dims that are up (`DialogScrim` raises and lowers its own). */
+const dims = new Set<HTMLElement>()
+export function dimOpened(el: HTMLElement): () => void {
+  dims.add(el)
+  return () => void dims.delete(el)
+}
+
+/** A dialog the app drew is on top of the window, and in sight: one kept mounted
+ *  behind another page or tab isn't. Dialogs sign in and out themselves, so this
+ *  asks nothing of the page while none is open, and nothing drawn by a widget
+ *  can answer it. */
+export function dialogOnTop(): boolean {
+  return [...dims, ...open.filter((o) => o.dim).map((o) => o.box())].some((el) => !!el?.isConnected && !isHidden(el))
+}
+
+function isHidden(el: HTMLElement): boolean {
+  // A chat kept alive in the background is off the window, not `display: none`.
+  if (el.closest('[data-pinned-chat-hidden-host]')) return true
+  for (let e: HTMLElement | null = el; e; e = e.parentElement) if (getComputedStyle(e).display === 'none') return true
+  return getComputedStyle(el).visibility === 'hidden'
+}
+
+function acted(o: Open): void {
+  o.waiting = false
+  o.held = false
+}
+
+/** Opened by itself, and the cursor is still in a text field outside it: Esc
+ *  is that field's. */
+export function leavesKeysTo(id: number, target: EventTarget | null): boolean {
+  const o = open.find((x) => x.id === id)
+  return !!o?.waiting && target instanceof Element && takesText(target) && !o.box()?.contains(target)
+}
+
+function focusBox(o: Open): void {
+  o.box()?.focus({ preventScroll: true })
+}
+
+/** Say a dialog that left the cursor alone: focus, which would have, hasn't moved. */
+function announce(box: HTMLElement): void {
+  const named = box.matches('[aria-label], [aria-labelledby]') ? box : box.querySelector('[aria-label], [aria-labelledby]')
+  const ids = named?.getAttribute('aria-labelledby')?.split(/\s+/) ?? []
+  const say = named?.getAttribute('aria-label') ?? ids.map((i) => document.getElementById(i)?.textContent ?? '').join(' ')
+  const live = document.createElement('div')
+  live.setAttribute('aria-live', 'assertive')
+  live.className = 'sr-only'
+  document.body.appendChild(live)
+  live.textContent = `${say.trim() || 'A question'} (press Tab to go to it)`
+  setTimeout(() => live.remove(), 5000)
+}
+
+/** A dialog opened. `asked`: the caller says the person asked for it
+ *  (`DialogCancelOptions`). `dim`: the rest of the window waits for its answer.
+ *  Returns what to run when it closes. */
+export function dialogOpened(id: number, box: () => HTMLElement | null, opts: { asked?: boolean | 'slow'; secret?: boolean; dim: boolean }): () => void {
+  const el = box()
+  if (!el) return () => {}
+  const outside = trail.filter((x) => !el.contains(x))
+  // One that stepped aside for a dialog over it is back, not opening.
+  const again = backOf.get(el)
+  const back = again ?? outside.filter((x) => (!byPointer || takesText(x)) && !x.matches('[data-dialog-box]'))
+  backOf.set(el, back)
+  const was = cursor && el.contains(cursor) ? outside[0] : cursor
+  const now = performance.now()
+  const o: Open = { id, box, dim: opts.dim, openedAt: now, waiting: false, held: false }
+  open.push(o)
+  // A new dialog needs nothing here: opened right after a press, it was asked for.
+  // Where the page can't see the press (a file picker, a frame), pass `asked: true`;
+  // where a request comes between, `asked: 'slow'`. Left out, Enter only waits for a
+  // press or Tab in it.
+  // Typing clears `askedAt`: while it stands, the press is the last thing they did.
+  const asked = opts.asked === true || now - askedAt < (opts.asked ? Infinity : ASKED_MS)
+  if (asked || again) {
+    if (opts.dim && !again) {
+      // After the dialog's own first focus, which wins.
+      requestAnimationFrame(() => {
+        if (top() === o && !box()?.contains(document.activeElement)) focusBox(o)
+      })
+    }
+  } else if (was && was.isConnected && takesText(was) && !opts.secret && !el.querySelector('input[type="password"]')) {
+    o.waiting = true
+    if (el.contains(document.activeElement)) (was as HTMLElement).focus({ preventScroll: true })
+    announce(el)
+  } else {
+    o.held = true
+    const own = document.activeElement
+    if (!el.contains(own) || !takesText(own)) focusBox(o)
+  }
+  return () => {
+    const at = open.indexOf(o)
+    if (at >= 0) open.splice(at, 1)
+    queueMicrotask(() => {
+      if (el.isConnected) return
+      giveBack(back)
+      // Closed by a press outside, which takes the cursor next: again once it is let go.
+      if (pressing) window.addEventListener('pointerup', () => giveBack(back), { once: true })
+    })
+  }
+}
+
+/** Unless something else has taken the cursor since. */
+function giveBack(to: Element[]): void {
+  if (document.activeElement !== document.body) return
+  for (const el of to) {
+    if (!el.isConnected) continue
+    ;(el as HTMLElement).focus({ preventScroll: true })
+    // One that is hidden now doesn't take it.
+    if (document.activeElement === el) return
+  }
+}
+
+const startsSomething = (at: Element | null): boolean => !!at?.closest(CONTROLS) && !takesText(at)
+
+function onPointerDown(e: PointerEvent): void {
+  pressing = byPointer = true
+  const at = e.target instanceof Element ? e.target : null
+  askedAt = startsSomething(at) ? performance.now() : Number.NEGATIVE_INFINITY
+  const o = top()
+  if (o && at && o.box()?.contains(at)) acted(o)
+}
+
+function onKeyDown(e: KeyboardEvent): void {
+  if (['Shift', 'Control', 'Alt', 'Meta', 'CapsLock'].includes(e.key)) return
+  byPointer = false
+  const now = performance.now()
+  const at = e.target instanceof Element ? e.target : null
+  const paused = now - typedAt > PAUSE_MS
+  typedAt = now
+  const o = top()
+  if (o && (o.waiting || o.held)) {
+    const inside = !!at && !!o.box()?.contains(at)
+    if (e.key === 'Tab' && o.waiting && !inside) {
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      acted(o)
+      focusBox(o)
+      return
+    }
+    // Without a dim the window behind stays usable: its buttons keep their Enter.
+    if (o.held && e.key === 'Enter' && (inside || (o.dim ? !takesText(at) : at === document.body))) {
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      return
+    }
+    if (inside && (e.key === 'Tab' || e.key.startsWith('Arrow') || paused)) acted(o)
+  }
+  const mod = e.metaKey || e.ctrlKey || e.altKey || e.shiftKey
+  const enter = e.key === 'Enter'
+  // Command and Enter sends a message: typing, like any Enter there.
+  const chord = (e.metaKey || (e.ctrlKey && !at?.matches('[data-k2-shadow-input]'))) && !enter && !TYPING_CHORDS.has(e.key.toLowerCase())
+  const press = (enter || e.key === ' ') && !takesText(at)
+  const submit = enter && !mod && !e.isComposing && !!at && oneLine(at)
+  const menu = enter && document.querySelector(RIGHT_CLICK_MENU) !== null
+  askedAt = chord || press || submit || menu ? now : Number.NEGATIVE_INFINITY
+}
+
+function onFocusIn(e: FocusEvent): void {
+  const at = e.target instanceof Element ? e.target : null
+  if (!at || at === cursor) return
+  const o = top()
+  if (o?.waiting && o.box()?.contains(at)) {
+    // Its own field, a moment after it opened by itself: back to the typing. Later,
+    // the person went in (a screen reader moves the cursor without a key or a press).
+    if (performance.now() - o.openedAt < OWN_FOCUS_MS && cursor?.isConnected && !o.box()?.contains(cursor)) {
+      ;(cursor as HTMLElement).focus({ preventScroll: true })
+      return
+    }
+    acted(o)
+  }
+  cursor = at
+  trail = [at, ...trail.filter((x) => x !== at)].slice(0, 5)
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('pointerdown', onPointerDown, true)
+  // A screen reader presses a button with a click alone.
+  window.addEventListener('click', (e) => { if (e.target instanceof Element && startsSomething(e.target)) noteAsked() }, true)
+  window.addEventListener('keydown', onKeyDown, true)
+  window.addEventListener('focusin', onFocusIn, true)
+  window.addEventListener('pointerup', () => { pressing = false })
+  // The cursor left for nothing (the window losing focus keeps it).
+  window.addEventListener('focusout', () => queueMicrotask(() => { if (document.activeElement === document.body && cursor?.isConnected) cursor = null }), true)
+}

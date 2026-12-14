@@ -297,6 +297,7 @@ function GrantList({
           : `${cascaded} grant${cascaded === 1 ? '' : 's'} ${name} made go${cascaded === 1 ? 'es' : ''} with it.`,
       confirmLabel: 'Remove',
       destructive: true,
+      asked: 'slow',
     })
     if (yes && (await act.run(() => revokeGardenAdmin(body)))) reload()
   }

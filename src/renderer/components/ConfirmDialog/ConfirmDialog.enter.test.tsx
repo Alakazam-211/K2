@@ -4,10 +4,15 @@
 // destructive one included. Enter with focus on the confirm button, or
 // nowhere in the dialog, still confirms.
 
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import ConfirmDialog from './ConfirmDialog'
 import { useConfirmDialogStore } from '@/stores/confirm-dialog'
+import { noteAsked } from '@/lib/dialog-keys'
+
+// The dialogs here were asked for (a press, a menu item); one that opens by
+// itself is lib/dialog-keys.test.tsx.
+beforeEach(() => noteAsked())
 
 vi.mock('@/lib/browser-overlay', () => ({ useBrowserOverlay: () => {} }))
 

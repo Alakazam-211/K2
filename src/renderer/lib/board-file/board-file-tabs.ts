@@ -173,6 +173,7 @@ export async function askBeforeBoardFileLoss(
     message: `${names}: ${count === 1 ? 'this edit' : 'these edits'} will be lost. Stay to resolve ${count === 1 ? 'it' : 'them'} or use Save a copy.`,
     confirmLabel: action,
     destructive: true,
+    asked: true,
   })
   if (go) for (const f of left) f.session.discard()
   return go

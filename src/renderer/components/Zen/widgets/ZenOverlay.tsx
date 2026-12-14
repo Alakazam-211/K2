@@ -51,7 +51,7 @@ export function ZenOverlay({
     offOverlay.current?.()
     offOverlay.current = el ? registerZenK2Overlay(el) : null
   }, [])
-  const cancel = useDialogCancel(onClose)
+  const cancel = useDialogCancel(onClose, false, { keys: 'own' })
   useEffect(() => {
     // A field inside that took focus as it mounted (New Garden's name) keeps it.
     if (boxRef.current && !boxRef.current.contains(document.activeElement)) boxRef.current.focus({ preventScroll: true })

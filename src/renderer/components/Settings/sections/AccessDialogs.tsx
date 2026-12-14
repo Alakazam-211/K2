@@ -105,6 +105,7 @@ export function AccessSheet({
         cancelOnPressOutside={pressOutside}
         role="dialog"
         aria-modal={modal}
+        dim={modal ? undefined : false}
         aria-labelledby={titleId}
         data-testid={testId}
         className="w-[min(36rem,calc(var(--k2-vw)-2.5rem))] max-h-[calc(var(--k2-vh)-2.5rem)] flex flex-col"

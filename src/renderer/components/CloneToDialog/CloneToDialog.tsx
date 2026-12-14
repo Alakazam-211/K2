@@ -3,7 +3,7 @@ import React, { useEffect } from 'react'
 import { Button, Callout, DialogFrame, DialogScrim } from '@/components/ui'
 import { useCloneToDialogStore } from '../../stores/clone-to-dialog'
 import type { CloneStage } from '../../lib/clone-to'
-import { enterRunsPrimary } from '../../lib/dialog-enter'
+import { answerKey, enterRunsPrimary } from '../../lib/dialog-enter'
 import {
   cloneButtonLabel,
   doneCountsLine,
@@ -84,7 +84,7 @@ export default function CloneToDialog(): React.JSX.Element | null {
   useEffect(() => {
     if (!isOpen) return
     const handler = (e: KeyboardEvent): void => {
-      if (e.key !== 'Enter' || !isOptions) return
+      if (!answerKey(e) || !isOptions) return
       // The frame's box and its corner × (DialogFrame draws the × beside
       // the surface, in the same wrapper).
       const dialog = document.querySelector('[data-testid="clone-dialog"]')?.parentElement ?? null

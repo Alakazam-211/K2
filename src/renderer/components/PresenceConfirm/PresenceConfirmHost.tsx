@@ -30,7 +30,7 @@ interface Pending {
 }
 
 function PresenceConfirmSheet({ pending, onDone }: { pending: Pending; onDone: (token: string | null) => void }): React.JSX.Element {
-  const cancel = useDialogCancel(() => onDone(null))
+  const cancel = useDialogCancel(() => onDone(null), false, { secret: true })
   return (
     // Above every layer it can be raised from (Settings, Create an agent,
     // the profile panel, any dialog): PRESENCE_CONFIRM_Z. Being on top also

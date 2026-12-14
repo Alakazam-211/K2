@@ -16,7 +16,9 @@ export default function AgentCloseDialog({
   onCancel
 }: AgentCloseDialogProps): React.JSX.Element {
   // Esc, the × and a press outside cancel (nothing closes).
-  const cancel = useDialogCancel(onCancel)
+  // Closing a tab or quitting is always asked for; the window's own close
+  // button gives the page no press to know it by.
+  const cancel = useDialogCancel(onCancel, false, { asked: true })
   const titleId = useId()
 
   const isSingle = agents.length === 1

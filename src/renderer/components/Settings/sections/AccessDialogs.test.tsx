@@ -1,7 +1,12 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { ConfirmSheet, PasswordResetDialog } from './AccessDialogs'
+import { noteAsked } from '@/lib/dialog-keys'
+
+// What opens here was asked for (a press, a shortcut); a dialog that opens by
+// itself is lib/dialog-keys.test.tsx.
+beforeEach(() => noteAsked())
 
 afterEach(cleanup)
 

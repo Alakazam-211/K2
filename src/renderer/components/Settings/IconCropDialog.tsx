@@ -1,6 +1,7 @@
 import { useState, useRef, useCallback, useEffect } from 'react'
 import { DialogCloseButton, DialogScrim, useDialogCancel } from '@/components/ui'
 import { clientToCssPx } from '@/lib/app-zoom'
+import { answerKey, enterRunsPrimary } from '@/lib/dialog-enter'
 
 interface IconCropDialogProps {
   imageDataUrl: string
@@ -129,10 +130,11 @@ export default function IconCropDialog({
 
   // Esc (claimed: Settings stays open), the × and a press outside cancel;
   // Enter applies.
-  const cancel = useDialogCancel(onCancel)
+  const cancel = useDialogCancel(onCancel, false, { asked: true })
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Enter') handleConfirm()
+      if (!answerKey(e) || !enterRunsPrimary(e.target, document.querySelector('[data-icon-crop]'))) return
+      handleConfirm()
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
@@ -147,6 +149,7 @@ export default function IconCropDialog({
         role="dialog"
         aria-modal="true"
         aria-label="Crop icon"
+        data-icon-crop=""
         {...cancel}
         className="relative flex flex-col items-center gap-4 p-6"
         style={{

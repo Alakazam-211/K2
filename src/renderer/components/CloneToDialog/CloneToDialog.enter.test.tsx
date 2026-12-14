@@ -12,6 +12,11 @@ vi.mock('@/stores/projects', () => ({
 import CloneToDialog from './CloneToDialog'
 import { useCloneToDialogStore } from '../../stores/clone-to-dialog'
 import { normalizePreview } from '../../lib/clone-options'
+import { noteAsked } from '@/lib/dialog-keys'
+
+// The dialogs here were asked for (a press, a menu item); one that opens by
+// itself is lib/dialog-keys.test.tsx.
+beforeEach(() => noteAsked())
 
 const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
 

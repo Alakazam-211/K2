@@ -75,7 +75,7 @@ export default function GitInitDialog(): React.JSX.Element | null {
   }, [path, seedWiki, seedAgentsMd, fanout, close, showAdded, setIsPending, setError])
 
   // Esc, the × and a press outside cancel (nothing is added); held while adding.
-  const cancel = useDialogCancel(isOpen ? close : undefined, isOpen && isPending)
+  const cancel = useDialogCancel(isOpen ? close : undefined, isOpen && isPending, { asked: true })
 
   if (!isOpen || !path || !name) return null
 

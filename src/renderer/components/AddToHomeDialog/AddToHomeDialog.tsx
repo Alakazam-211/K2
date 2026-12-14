@@ -13,6 +13,7 @@ import { DialogScrim, Checkbox, DialogCloseButton, useDialogCancel } from '@/com
 import { useAddToHomeDialogStore } from '@/stores/add-to-home-dialog'
 import { useHomesStore } from '@/stores/homes'
 import { useToastStore } from '@/stores/toast'
+import { answerKey, enterRunsPrimary } from '@/lib/dialog-enter'
 import { addWorkspaceToHome, addedToHomesMessage, homeAddressFor, homeHasAddress } from '@/lib/add-to-home'
 import { ALREADY_IN_GROUP_NOTE, CURRENT_GROUP_NOTE, GROUPS_LABEL } from '@/components/Home/groups/group-copy'
 
@@ -64,8 +65,11 @@ export default function AddToHomeDialog(): React.JSX.Element | null {
   useEffect(() => {
     if (!isOpen) return
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Enter') {
+      if (answerKey(e)) {
         if (e.target instanceof HTMLButtonElement) return
+        // A checkbox in the dialog leaves Enter to Add; anything outside it keeps its own.
+        const box = document.querySelector('[role="dialog"][aria-label="Add to Home"]')
+        if (!(e.target instanceof Element && box?.contains(e.target)) && !enterRunsPrimary(e.target, box)) return
         e.preventDefault()
         confirmRef.current()
       }

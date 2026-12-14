@@ -1,0 +1,350 @@
+// @vitest-environment jsdom
+// Whose keys are they while a dialog is open (lib/dialog-keys.ts): a dialog the
+// person asked for takes the cursor and gives it back; one that opened by itself
+// leaves a cursor that is typing where it is, or takes it and holds Enter.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+
+vi.mock('@/lib/browser-overlay', () => ({ useBrowserOverlay: () => {} }))
+
+import ConfirmDialog from '@/components/ConfirmDialog/ConfirmDialog'
+import { DialogFrame, DialogScrim } from '@/components/ui'
+import { dialogOpened, noteAsked } from '@/lib/dialog-keys'
+import { roomIsCovered } from '@/lib/workspace-switch-focus'
+import { useConfirmDialogStore } from '@/stores/confirm-dialog'
+
+let clock = 100_000
+beforeEach(() => {
+  clock += 60_000
+  vi.spyOn(performance, 'now').mockImplementation(() => clock)
+  vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => { f(0); return 0 })
+})
+afterEach(() => {
+  act(() => useConfirmDialogStore.getState().close())
+  cleanup()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+const ask = (more: object = {}): Promise<boolean> => {
+  let answer!: Promise<boolean>
+  act(() => { answer = useConfirmDialogStore.getState().confirm({ title: 'Remove it?', message: '', confirmLabel: 'Remove', destructive: true, ...more }) })
+  return answer
+}
+const isOpen = (): boolean => useConfirmDialogStore.getState().isOpen
+const enter = (el: Element = document.activeElement ?? document.body, more: object = {}): boolean => fireEvent.keyDown(el, { key: 'Enter', ...more })
+const settled = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
+const box = (): Element => document.querySelector('[data-dialog-box]')!
+
+function Page(): React.JSX.Element {
+  return (
+    <>
+      <div data-compose-bar=""><textarea aria-label="Message" /></div>
+      <input aria-label="Name" type="text" />
+      <button type="button">Remove…</button>
+      <ConfirmDialog />
+    </>
+  )
+}
+const message = (): HTMLTextAreaElement => screen.getByLabelText('Message')
+
+describe('guard: a dialog the person asked for', () => {
+  it('guard: takes the cursor; Enter answers it; the cursor goes back to the message box, its text as it was', async () => {
+    render(<Page />)
+    act(() => message().focus())
+    fireEvent.change(message(), { target: { value: 'half a thought' } })
+    fireEvent.pointerDown(screen.getByText('Remove…'))
+    const answer = ask()
+    expect(document.activeElement).toBe(box())
+    act(() => void enter())
+    await expect(answer).resolves.toBe(true)
+    await settled()
+    expect(document.activeElement).toBe(message())
+    expect(message().value).toBe('half a thought')
+  })
+
+  it.each([
+    ['a click alone, as a screen reader presses', () => fireEvent.click(screen.getByText('Remove…'))],
+    ['a shortcut', () => fireEvent.keyDown(document.body, { key: 'k', metaKey: true })],
+    ['Enter in a one-line field', () => { act(() => screen.getByLabelText('Name').focus()); enter(screen.getByLabelText('Name')) }],
+  ])('guard: %s counts as asking', (_what, how) => {
+    render(<Page />)
+    how()
+    void ask()
+    act(() => void enter())
+    expect(isOpen()).toBe(false)
+  })
+
+  it('guard: one that waits for the server counts as asked however long it takes, unless they have typed since', () => {
+    render(<Page />)
+    for (const typed of [false, true]) {
+      fireEvent.pointerDown(screen.getByText('Remove…'))
+      if (typed) { act(() => message().focus()); fireEvent.keyDown(message(), { key: 'h' }) }
+      clock += 9000
+      void ask({ asked: 'slow' })
+      expect(document.activeElement).toBe(typed ? message() : box())
+      act(() => void enter())
+      expect(isOpen()).toBe(typed)
+      act(() => useConfirmDialogStore.getState().close())
+    }
+  })
+
+  it('guard: a slow one opens on its own, unless the caller says it was asked for', () => {
+    render(<Page />)
+    fireEvent.pointerDown(screen.getByText('Remove…'))
+    clock += 3000
+    void ask()
+    act(() => void enter())
+    expect(isOpen()).toBe(true)
+    act(() => useConfirmDialogStore.getState().close())
+    void ask({ asked: true })
+    act(() => void enter())
+    expect(isOpen()).toBe(false)
+  })
+})
+
+describe('guard: a dialog that opened by itself', () => {
+  it('guard: the cursor stays in the message box, whose Enter and Esc are its own; Tab goes in, and then Enter answers', () => {
+    render(<Page />)
+    act(() => message().focus())
+    fireEvent.keyDown(message(), { key: 'h' })
+    void ask()
+    expect(document.activeElement).toBe(message())
+    expect(enter(message())).toBe(true)
+    expect(fireEvent.keyDown(message(), { key: 'Escape' })).toBe(true)
+    expect(isOpen()).toBe(true)
+    fireEvent.keyDown(message(), { key: 'Tab' })
+    expect(document.activeElement).toBe(box())
+    act(() => void enter())
+    expect(isOpen()).toBe(false)
+  })
+
+  it('guard: Enter in the message box just before it opened is not asking', () => {
+    render(<Page />)
+    act(() => message().focus())
+    enter(message())
+    void ask()
+    expect(enter(message())).toBe(true)
+    expect(isOpen()).toBe(true)
+  })
+
+  it('guard: with the cursor nowhere it takes it, and Enter waits until something is done in it', () => {
+    render(<Page />)
+    void ask()
+    expect(document.activeElement).toBe(box())
+    act(() => void enter())
+    expect(isOpen()).toBe(true)
+    fireEvent.pointerDown(box())
+    act(() => void enter())
+    expect(isOpen()).toBe(false)
+  })
+
+  it('guard: one that asks for a password takes the cursor, and holds Enter through the typing that was going on', () => {
+    const done = vi.fn()
+    const sheet = (on: boolean): React.JSX.Element => (
+      <>
+        <textarea aria-label="Editor" />
+        {on && <><DialogScrim /><DialogFrame onCancel={() => {}}><input type="password" autoFocus aria-label="Password" onKeyDown={(e) => { if (e.key === 'Enter') done() }} /></DialogFrame></>}
+      </>
+    )
+    const { rerender } = render(sheet(false))
+    act(() => screen.getByLabelText('Editor').focus())
+    fireEvent.keyDown(screen.getByLabelText('Editor'), { key: 'a' })
+    rerender(sheet(true))
+    const password = screen.getByLabelText('Password')
+    expect(document.activeElement).toBe(password)
+    clock += 100
+    fireEvent.keyDown(password, { key: 'b' })
+    enter(password)
+    expect(done).not.toHaveBeenCalled()
+    clock += 1500
+    fireEvent.keyDown(password, { key: 's' })
+    enter(password)
+    expect(done).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('guard: what counts as asking, and which dialog is on top', () => {
+  it('guard: a press into a terminal or on plain words is not asking; a press on a control is', () => {
+    render(<><div data-terminal-container=""><span>shell</span><textarea aria-label="Terminal input" data-k2-shadow-input="" /></div><p>words</p><Page /></>)
+    for (const what of ['shell', 'words']) {
+      fireEvent.pointerDown(screen.getByText(what))
+      void ask()
+      act(() => void enter(box()))
+      expect(isOpen()).toBe(true)
+      act(() => useConfirmDialogStore.getState().close())
+    }
+    fireEvent.pointerDown(screen.getByText('Remove…'))
+    void ask()
+    act(() => void enter())
+    expect(isOpen()).toBe(false)
+  })
+
+  it('guard: one that opened by itself and is out of sight now takes no keys from what is in sight', () => {
+    const page = (hidden: boolean): React.JSX.Element => (
+      <>
+        <input type="checkbox" aria-label="In sight" />
+        <div style={{ display: hidden ? 'none' : undefined }}><DialogScrim /><DialogFrame onCancel={() => {}}>Later</DialogFrame></div>
+      </>
+    )
+    const { rerender } = render(page(false))
+    expect(enter()).toBe(false)
+    rerender(page(true))
+    const other = screen.getByLabelText('In sight')
+    act(() => other.focus())
+    expect(enter(other)).toBe(true)
+    expect(fireEvent.keyDown(other, { key: 'Tab' })).toBe(true)
+  })
+})
+
+describe('guard: the person’s own way in, and what is typing', () => {
+  it('guard: a waiting dialog sends back its own first focus, but not a screen reader that comes later', () => {
+    render(<Page />)
+    act(() => message().focus())
+    fireEvent.keyDown(message(), { key: 'h' })
+    void ask()
+    clock += 300
+    act(() => screen.getByRole('button', { name: 'Remove' }).focus())
+    expect(document.activeElement).toBe(message())
+    clock += 300
+    act(() => screen.getByRole('button', { name: 'Remove' }).focus())
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Remove' }))
+    act(() => void enter())
+    expect(isOpen()).toBe(false)
+  })
+
+  it.each([['Command', { metaKey: true }], ['Control', { ctrlKey: true }], ['Shift', { shiftKey: true }]])('guard: %s and Enter in a message box is typing', (_what, mod) => {
+    render(<Page />)
+    act(() => message().focus())
+    enter(message(), mod)
+    void ask()
+    expect(document.activeElement).toBe(message())
+    enter(message())
+    expect(isOpen()).toBe(true)
+  })
+
+  it('guard: Enter in the message box’s own menu is typing; in a right-click menu over it, it is asking', () => {
+    for (const [menu, asked] of [[<div key="s" role="menu" />, false], [<div key="r" data-context-menu="" role="menu" />, true]] as const) {
+      const { unmount } = render(<>{menu}<Page /></>)
+      act(() => message().focus())
+      enter(message())
+      void ask()
+      act(() => void enter())
+      expect(isOpen()).toBe(!asked)
+      act(() => useConfirmDialogStore.getState().close())
+      unmount()
+    }
+  })
+})
+
+describe('guard: one without a dim, which leaves the window behind it in use', () => {
+  const offer = <><button type="button">Next</button><DialogFrame dim={false} onCancel={() => {}}>An offer</DialogFrame></>
+  it('guard: a button outside keeps its Enter and Space; Enter on the page itself does nothing', () => {
+    render(offer)
+    expect(enter(document.body)).toBe(false)
+    const next = screen.getByText('Next')
+    act(() => next.focus())
+    expect(enter(next)).toBe(true)
+    expect(fireEvent.keyDown(next, { key: ' ' })).toBe(true)
+  })
+  it('guard: it is not on top of the room', () => {
+    render(offer)
+    expect(roomIsCovered()).toBe(false)
+  })
+})
+
+it('guard: a dialog in a chat kept alive off the window isn’t on top, and its close signs out only itself', () => {
+  const { rerender } = render(<div data-pinned-chat-hidden-host=""><DialogScrim /><DialogFrame onCancel={() => {}}>Continue</DialogFrame></div>)
+  expect(roomIsCovered()).toBe(false)
+  rerender(<div><DialogScrim /><DialogFrame onCancel={() => {}}>Continue</DialogFrame></div>)
+  expect(roomIsCovered()).toBe(true)
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  const close = dialogOpened(-1, () => el, { dim: true })
+  close()
+  close()
+  expect(roomIsCovered()).toBe(true)
+  el.remove()
+})
+
+describe('guard: which Enter answers', () => {
+  it.each([['one that ends a composition', { isComposing: true }], ['one still held down', { repeat: true }]])('guard: not %s', (_what, more) => {
+    render(<Page />)
+    fireEvent.pointerDown(screen.getByText('Remove…'))
+    void ask()
+    act(() => void enter(undefined, more))
+    expect(isOpen()).toBe(true)
+  })
+
+  it('guard: not one in a field outside the dialog', () => {
+    render(<Page />)
+    fireEvent.pointerDown(screen.getByText('Remove…'))
+    void ask()
+    act(() => message().focus())
+    expect(enter(message())).toBe(true)
+    expect(isOpen()).toBe(true)
+  })
+})
+
+describe('guard: is a dialog on top (the terminal asks before it takes the cursor)', () => {
+  const tab = (hidden: boolean, shown = true): React.JSX.Element => (
+    <div style={{ display: hidden ? 'none' : undefined }}>{shown && <><DialogScrim /><DialogFrame onCancel={() => {}}>Pin</DialogFrame></>}</div>
+  )
+  it('guard: yes while it is in sight; no while its tab or page is hidden; no at once when it closes', () => {
+    expect(roomIsCovered()).toBe(false)
+    const { rerender } = render(tab(false))
+    expect(roomIsCovered()).toBe(true)
+    rerender(tab(true))
+    expect(roomIsCovered()).toBe(false)
+    rerender(tab(false))
+    expect(roomIsCovered()).toBe(true)
+    rerender(tab(false, false))
+    expect(roomIsCovered()).toBe(false)
+  })
+  it('guard: no for what a widget or a panel marks as a dialog itself', () => {
+    render(<div role="dialog" aria-modal="true" data-scrim="">Not the app’s</div>)
+    expect(roomIsCovered()).toBe(false)
+  })
+})
+
+describe('guard: where the cursor goes back to', () => {
+  it('guard: after a press on a control, the field the person was in, not the control; after a key on it, the control', async () => {
+    render(<Page />)
+    const button = screen.getByText('Remove…')
+    act(() => message().focus())
+    fireEvent.pointerDown(button)
+    act(() => button.focus())
+    void ask()
+    act(() => void fireEvent.keyDown(box(), { key: 'Escape' }))
+    await settled()
+    expect(document.activeElement).toBe(message())
+    act(() => button.focus())
+    fireEvent.keyDown(button, { key: 'Enter' })
+    void ask()
+    act(() => void fireEvent.keyDown(box(), { key: 'Escape' }))
+    await settled()
+    expect(document.activeElement).toBe(button)
+  })
+
+  it('guard: one that steps aside for a dialog over it, then comes back, moves no cursor', async () => {
+    const panel = (over: boolean): React.JSX.Element => (
+      <>
+        <textarea aria-label="Before" />
+        <DialogScrim />
+        <DialogFrame onCancel={over ? undefined : () => {}}><button type="button">In the panel</button></DialogFrame>
+      </>
+    )
+    const { rerender } = render(<textarea aria-label="Before" />)
+    act(() => screen.getByLabelText('Before').focus())
+    noteAsked()
+    rerender(panel(false))
+    const inside = screen.getByText('In the panel')
+    act(() => inside.focus())
+    for (const over of [true, false]) {
+      rerender(panel(over))
+      await settled()
+      expect(document.activeElement).toBe(inside)
+    }
+  })
+})

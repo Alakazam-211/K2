@@ -217,7 +217,7 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
   useBrowserOverlay({ active: true, ref, kind: 'popover' })
   // Esc is Stop tour, except while the step's own surface is up: then the
   // surface's Esc closes it and the step moves on as designed.
-  const cancel = useDialogCancel(surfaceUp ? undefined : onStop, false, { pressOutside: false })
+  const cancel = useDialogCancel(surfaceUp ? undefined : onStop, false, { pressOutside: false, keys: 'own' })
 
   // Place it against the ring, once measured (and again as the ring moves).
   // It's measured at its own width (at most 320) whatever it is held to

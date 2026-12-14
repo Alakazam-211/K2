@@ -1356,6 +1356,10 @@ pub fn rename(old_path: &str, new_name: &str) -> Result<String, String> {
         .map(|n| n.to_string_lossy().to_lowercase() == new_name.to_lowercase())
         .unwrap_or(false);
     if is_case_rename {
+        // Where case counts (Linux), the two names can be two files.
+        if fs::symlink_metadata(&new_path).is_ok() && !same_entry(old, &new_path) {
+            return Err(format!("Already exists: {}", new_path.display()));
+        }
         fs::rename(old, &new_path).map_err(|e| {
             if e.kind() == std::io::ErrorKind::PermissionDenied {
                 "Permission denied".to_string()
@@ -1710,6 +1714,27 @@ mod tests {
     }
 
     // ── validate_path ───────────────────────────────────────────────
+
+    /// `Report.md` to `report.md`: allowed, unless `report.md` is another file
+    /// (a disk where case counts), which must never be overwritten.
+    #[test]
+    fn a_case_only_rename_never_overwrites_another_file() {
+        let tmp = TempDir::new("case-rename");
+        let (upper, lower) = (tmp.path().join("Report.md"), tmp.path().join("report.md"));
+        fs::write(&upper, b"upper").unwrap();
+        let case_counts = !lower.exists();
+        if case_counts {
+            fs::write(&lower, b"lower").unwrap();
+            let e = rename(upper.to_str().unwrap(), "report.md").expect_err("another file has the name");
+            assert!(e.starts_with("Already exists"), "{e}");
+            assert_eq!((fs::read(&upper).unwrap(), fs::read(&lower).unwrap()), (b"upper".to_vec(), b"lower".to_vec()));
+            fs::remove_file(&lower).unwrap();
+        }
+        rename(upper.to_str().unwrap(), "report.md").expect("the same file in another case");
+        let names: Vec<String> = fs::read_dir(tmp.path()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, ["report.md"]);
+        assert_eq!(fs::read(&lower).unwrap(), b"upper");
+    }
 
     #[test]
     fn validate_path_rejects_empty() {

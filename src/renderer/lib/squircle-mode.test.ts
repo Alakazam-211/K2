@@ -158,6 +158,40 @@ describe('WebKit with corner-shape of its own', () => {
   })
 })
 
+// The mark says when the native rules stand aside, so a page without it would
+// give WebKit new corners on Round. Every window, the web client and the first
+// screens are one page, and it draws nothing before the mark is on it.
+describe('<html data-plain-corners> is there before anything is drawn', () => {
+  const read = (f: string): string => readFileSync(join(repo, 'src/renderer', f), 'utf8')
+  const sources = (dir = join(repo, 'src/renderer')): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? (/^(node_modules|public|zen-lib|test-utils)$/.test(e.name) ? [] : sources(join(dir, e.name))) : /\.(tsx?|css|html)$/.test(e.name) && !/\.(test|wktest)\.|\.generated\./.test(e.name) ? [join(dir, e.name)] : [],
+    )
+  const having = (re: RegExp): string[] => sources().filter((f) => re.test(readFileSync(f, 'utf8'))).map((f) => f.slice(join(repo, 'src/renderer').length + 1)).sort()
+
+  it('guard: one page loads the stylesheet, and it is empty until its script runs', () => {
+    expect(having(/import ['"][^'"]*corners-squircle\.css|@import ["'][^"']*corners-squircle\.css/)).toEqual(['globals.css'])
+    expect(having(/import ['"][^'"]*globals\.css['"]|@import ["'][^"']*globals\.css|href=["'][^"']*\.css/)).toEqual(['index.tsx'])
+    const body = /<body[^>]*>([\s\S]*)<\/body>/.exec(read('index.html'))?.[1].replace(/\s+/g, ' ').trim()
+    expect(body).toBe('<div id="root"></div> <script type="module" src="./index.tsx"></script>')
+  })
+
+  it('guard: that script loads the style store before it renders, and the store marks the page as it loads', () => {
+    expect(read('index.tsx')).toMatch(/^import \{ bootStores \} from '\.\/boot-stores'$/m)
+    expect(read('boot-stores.ts')).toMatch(/^import \{ bootSettings \} from '\.\/stores\/settings'$/m)
+    expect(read('stores/settings.ts')).toMatch(/^import \{[^}]*\buseStyleStore\b[^}]*\} from '@\/stores\/style'$/m)
+    expect(read('stores/style.ts')).toMatch(/^if \(typeof window !== 'undefined'\) \{\n(?:  \/\/[^\n]*\n)*  useStyleStore\.getState\(\)\.applyStyle\(\{\}\)$/m)
+  })
+
+  it('guard: the look is put on the page in one place, and the mark with it', () => {
+    expect(having(/(?:html|documentElement)\.(?:setAttribute\(['"]data-style['"]|dataset\.style\s*=[^=])/)).toEqual(['index.html', 'stores/style.ts'])
+    const stamp = /export function stampStyleAttributes[\s\S]*?\n\}/.exec(read('stores/style.ts'))?.[0] ?? ''
+    expect(stamp).toContain("html.setAttribute('data-style'")
+    expect(stamp).toContain('stampChoiceProperties(style)')
+    expect(/function stampChoiceProperties[\s\S]*?\n\}/.exec(read('stores/style.ts'))?.[0]).toContain('stampSquircleMode(')
+  })
+})
+
 describe('<html data-squircle>', () => {
   /** Engines by what they say: native corner-shape, WebKit's mask, and WebKit itself. */
   const ENGINES: [name: string, native: boolean, fallback: boolean, webkit: boolean, squircle: string][] = [

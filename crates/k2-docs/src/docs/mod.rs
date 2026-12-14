@@ -596,7 +596,10 @@ impl Runtime {
         root: &Path,
         pack: Arc<dyn k2_mpc_base::session::Pack>,
     ) -> Result<Arc<Session>, SessionError> {
-        let s = self.manager.open_file(pack, key, abs, root).inspect_err(|e| log_if_damaged(key, e))?;
+        let s = self.manager.open_file(pack, key, abs, root).inspect_err(|e| {
+            log_if_damaged(key, e);
+            self.drop_without_file(key);
+        })?;
         self.note_opened(key, abs);
         Ok(s)
     }
@@ -611,7 +614,10 @@ impl Runtime {
     /// demoted first, once ([`open_blob_or_demote`]); the Live sockets that
     /// were in its text session are told to reopen it ([`live::doc_demoted`]).
     pub fn open_blob(&self, key: &DocKey, abs: &Path, root: &Path) -> Result<Arc<BlobSession>, SessionError> {
-        let (s, demoted) = open_blob_or_demote(&self.manager, key, abs, root).inspect_err(|e| log_if_damaged(key, e))?;
+        let (s, demoted) = open_blob_or_demote(&self.manager, key, abs, root).inspect_err(|e| {
+            log_if_damaged(key, e);
+            self.drop_without_file(key);
+        })?;
         if let Some(d) = demoted {
             let told = live::doc_demoted(key, &d.connections, d.written);
             log_debug!(
@@ -631,6 +637,21 @@ impl Runtime {
             indexer::on_open(&s, key);
         }
         Ok(s)
+    }
+
+    /// An open failed after the kit had loaded the doc but before it tied it
+    /// to its file (its sync row is damaged, say). The kit keeps such a
+    /// session loaded, and the next call would be handed it ([`Self::get`]):
+    /// edits would be taken and never reach the file. It is closed instead,
+    /// so every call gets the refusal the first one got.
+    fn drop_without_file(&self, key: &DocKey) {
+        let text = self.get(key).is_some_and(|s| s.status().is_ok_and(|st| st.disk.is_none()));
+        let blob = self.get_blob(key).is_some_and(|s| s.status().is_ok_and(|st| st.disk.is_none()));
+        if text || blob {
+            if let Err(e) = self.manager.close(key, "not_tied_to_its_file") {
+                log_debug!("[docs] WARN: closing {}, which couldn't be tied to its file: {e}", host::key_label(key));
+            }
+        }
     }
 
     /// A doc was loaded: the watcher index, the `.k2/` watch, the space row.

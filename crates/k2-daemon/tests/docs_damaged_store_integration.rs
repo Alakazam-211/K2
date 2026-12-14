@@ -36,8 +36,10 @@ const DOCS: TableDefinition<u64, &[u8]> = TableDefinition::new("docs");
 const PATHS: TableDefinition<&str, u64> = TableDefinition::new("paths");
 const SNAPSHOTS: TableDefinition<u64, &[u8]> = TableDefinition::new("snapshots");
 const UPDATES: TableDefinition<(u64, u64), &[u8]> = TableDefinition::new("updates");
+const SYNC: TableDefinition<(u64, u8), &[u8]> = TableDefinition::new("sync");
 const BLOB_VERSIONS: TableDefinition<(u64, u64), &[u8]> = TableDefinition::new("blob_versions");
 
+const BLOB_SYNC: TableDefinition<(u64, u8), &[u8]> = TableDefinition::new("blob_sync");
 const META: TableDefinition<&str, u64> = TableDefinition::new("meta");
 const DOC_KEYS: TableDefinition<u64, &[u8]> = TableDefinition::new("doc_keys");
 const VERSIONS: TableDefinition<(u64, u64), &[u8]> = TableDefinition::new("versions");
@@ -134,7 +136,9 @@ const KINDS: &[Kind] = &[
     ("the document's own row", TEXT, Refused, |w, id| cut!(w, DOCS, id)),
     ("its snapshot", TEXT, Refused, |w, id| cut!(w, SNAPSHOTS, id)),
     ("one update", TEXT, Refused, |w, id| cut_newest!(w, UPDATES, id)),
+    ("its sync row", TEXT, Refused, |w, id| cut!(w, SYNC, (id, 0))),
     ("a blob's head", STORED, Refused, |w, id| cut_newest!(w, BLOB_VERSIONS, id)),
+    ("a blob's sync row", STORED, Refused, |w, id| cut!(w, BLOB_SYNC, (id, 0))),
     ("the version row behind a verb log", IMAGE, Refused, log_then_cut),
     ("a version floor no document can have", TEXT, Refused, |w, id| set_meta(w, &format!("seq_floor/{id:020}"), u64::MAX)),
     ("a blob's version floor no document can have", STORED, Refused, |w, id| set_meta(w, &format!("blob_floor/{id:020}"), u64::MAX)),

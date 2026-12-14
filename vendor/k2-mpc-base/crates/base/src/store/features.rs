@@ -50,8 +50,8 @@ pub const FEATURE_CHUNKED: u64 = 1 << 0;
 pub const FEATURE_NATIVE: u64 = 1 << 1;
 
 /// Required feature: a recovery recorded versions a lost group of grouped commits may have
-/// had (`seq_floor.rs`): a kit that doesn't keep the seq floor would issue them again, so it
-/// refuses the store at open.
+/// had, or met a doc whose own can't be told (`seq_floor.rs`): a kit that doesn't keep the seq
+/// floor would issue them again, so it refuses the store at open.
 pub const FEATURE_SEQ_FLOOR: u64 = 1 << 2;
 
 /// Every feature bit this build knows.

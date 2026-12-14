@@ -87,7 +87,7 @@ pub use config::NativeKeysFor;
 pub use config::{
     CadenceError, Config, CutCadence, CutDue, CutQueueError, CutQueueSettings, KeyedLimit,
     LimitSource, BATCH_CALLS_CEILING, DEFAULT_BLAME_CHECK_EVERY, DEFAULT_BLAME_CHECK_EVERY_LARGE,
-    DEFAULT_BLAME_CHECK_LARGE_AT, WRITERS_NOTICE_MAX,
+    DEFAULT_BLAME_CHECK_LARGE_AT, WRITERS_NOTICE_MAX, WRITERS_PER_PERSON_NOTICE,
 };
 pub use disk::{file_identity, is_write_temp, DiskCheck, DiskState, FileIdentity, FlushOutcome};
 pub use error::{BaseConflict, DroppedBy, EditWithError, ElemsClaim, NodesClaim, SessionError};

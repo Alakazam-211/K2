@@ -19,7 +19,8 @@
 //! `gc-ignores-waiting-segment`, `commit-skips-chunk-check`, `reader-skips-chunk-check`,
 //! `cheap-path-beyond-current`, `reader-opens-lazily`, `retention-ignores-chunk-marks`,
 //! `delete-space-leaves-segments`, `purge-skips-compaction`,
-//! `removal-list-not-finished-at-open`, `compaction-skips-dead-ranges`,
+//! `removal-list-not-finished-at-open`, `segments-not-swept-at-open`,
+//! `compaction-skips-dead-ranges`,
 //! `compaction-output-not-waiting`, `history-chunk-cheap`, `manifest-reuse-skips-full-write`,
 //! `cheap-set-ignores-history-right`, `rechunk-keeps-old-blob`, `hints-required`,
 //! `hints-unmerged`. `purge-skips-doc-lock` is planted by its row itself.
@@ -28,10 +29,12 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+
+use redb::{Database, ReadableTable, TableDefinition};
 
 mod index_pack;
 use index_pack::IxPack;
@@ -156,6 +159,11 @@ fn fx(tag: &str) -> Fx {
 
 /// The host restarts: every handle goes, and the store file and blob folder are opened again.
 fn restart(f: Fx) -> Fx {
+    restart_with(f, |_| {})
+}
+
+/// [`restart`], with `between` run on the store's file while nothing holds it.
+fn restart_with(f: Fx, between: impl FnOnce(&Path)) -> Fx {
     let Fx {
         dir,
         host,
@@ -169,6 +177,7 @@ fn restart(f: Fx) -> Fx {
     drop(blobs);
     assert_eq!(Arc::strong_count(&store), 1, "nothing else holds the store");
     drop(store);
+    between(&dir.0.join("docs.redb"));
     let (store, blobs, mgr) = open_at(&dir.0, &host, &bc);
     Fx {
         dir,
@@ -1406,6 +1415,66 @@ fn a_stop_after_a_purges_commit_is_finished_at_the_next_open() {
         d.at(2) == v2 && d.at(3) == v3,
         "row: the kept versions read whole"
     );
+}
+
+/// The removal list is what an erasure still owes. An entry of it that doesn't decode (a later
+/// kit's, or damage) keeps its place and is counted, and the file it names goes all the same: no
+/// row names that segment, and the blob store's open deletes every such file, whether anyone opens
+/// the doc or not. `MPC_CHUNK_PLANT=segments-not-swept-at-open` fails at the files.
+#[test]
+fn an_unreadable_removal_entry_never_keeps_its_file() {
+    let f = fx("purge-unread");
+    let (d, [v1, _, v3]) = marked_three(&f, "big.bin", 23);
+    let before = f.report(&d);
+    let (file, id) = (f.id_of(&v1), d.id);
+    let out = with_chunk_hook(
+        |step| step == ChunkStep::PurgeCommitted,
+        || d.s.purge(d.c, Some(1)),
+    );
+    assert!(out.is_err(), "control: the purge stopped after its commit");
+    let gone: BTreeSet<[u8; 32]> = chunk_ids(&before)
+        .difference(&chunk_ids(&f.report(&d)))
+        .copied()
+        .collect();
+    assert!(!gone.is_empty(), "control: chunks only that version had");
+    let folder = f.blobs.segment_dir(SPACE, id).unwrap();
+    drop(d);
+    let mut files = Vec::new();
+    let damage = |store: &Path| {
+        const REMOVALS: TableDefinition<(u64, u64), &[u8]> = TableDefinition::new("doc_removals");
+        let db = Database::open(store).unwrap();
+        let w = db.begin_write().unwrap();
+        {
+            let mut t = w.open_table(REMOVALS).unwrap();
+            let keys: Vec<(u64, u64)> = t.iter().unwrap().map(|e| e.unwrap().0.value()).collect();
+            for k in keys {
+                t.insert(k, [0xff_u8; 3].as_slice()).unwrap();
+                files.push(folder.join(format!("{}.seg", k.1)));
+            }
+        }
+        w.commit().unwrap();
+        assert!(!files.is_empty(), "control: the list has entries");
+        for p in &files {
+            assert!(p.is_file(), "control: {} is there", p.display());
+        }
+    };
+    let f = planted(ChunkPlant::SegmentsNotSweptAtOpen, || {
+        restart_with(f, damage)
+    });
+    // nobody has opened the doc
+    for p in &files {
+        assert!(!p.exists(), "row: the open deleted {}", p.display());
+    }
+    let found = scan(&f, &purged_needles(&file, &gone));
+    assert!(
+        found.is_empty(),
+        "row: nothing of that version is left: {found:?}"
+    );
+    let left = || f.blobs.pending_removals_for_tests().unwrap();
+    assert_eq!(left(), files.len(), "row: each entry is counted as left");
+    f.blobs.gc().unwrap();
+    assert_eq!(left(), files.len(), "row: after a gc too");
+    assert!(f.reopen("big.bin").at(3) == v3, "row: the doc reads whole");
 }
 
 // ---------- u. a duplicate copy ----------

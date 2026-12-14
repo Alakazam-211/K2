@@ -7,7 +7,8 @@
 //!   `r4_offline_device_after_reload` (R4), `r5_stale_lease_after_expiry`,
 //!   `r5_returning_tab_after_expiry_lands_its_hunks_once` and
 //!   `r5_stale_reclaim_never_takes_its_writer_back_unkept` (R5),
-//!   `r4_ended_process_then_expiry_tells_the_loaded_end` (R4 with an expiry), `r6_*` (R6),
+//!   `r4_ended_process_then_expiry_tells_the_loaded_end` (R4 with an expiry; on a native doc
+//!   `r4_native_ended_process_then_expiry_retires_the_writer`), `r6_*` (R6),
 //!   `r7_*` (the in-crate N−1 view; the cross-kit run is `tools/n1`), `r8_long_history` and
 //!   `r8_long_history_with_expiry` (R8), `defaults_reuse_person_writers_with_a_days_park`,
 //!   `r10_one_store_one_session` (R10), `r12_tag_keys_across_hand_over` (R12).
@@ -113,6 +114,17 @@ fn unlimited() -> Config {
     c
 }
 
+/// The keys of the one native doc a row makes.
+#[cfg(feature = "native")]
+struct Keys;
+
+#[cfg(feature = "native")]
+impl k2_mpc_base::session::NativeKeysFor for Keys {
+    fn keys(&self, _: &DocKey, _: &k2_mpc_base::NativeDocId) -> Option<k2_mpc_base::NativeKeys> {
+        Some(k2_mpc_base::NativeKeys::new([7; 32], [9; 32]))
+    }
+}
+
 /// Every edit a row made, as the session applied it: the writer and the applied hunks (the
 /// writer schedule the native column replays).
 #[derive(Default)]
@@ -158,11 +170,20 @@ impl Fx {
     fn start(&mut self) {
         let store = Arc::new(DocStore::open(self.dir.join("d.redb")).unwrap());
         self.st = Some(store.clone());
-        self.mgr = Some(SessionManager::new(
-            store,
-            self.host.clone(),
-            self.config.clone(),
-        ));
+        let m = SessionManager::new(store, self.host.clone(), self.config.clone());
+        #[cfg(feature = "native")]
+        let m = m.with_native_keys(Arc::new(Keys));
+        self.mgr = Some(m);
+    }
+
+    /// The doc made on the native engine (every other row makes a standard one).
+    #[cfg(feature = "native")]
+    fn make_native(&self) {
+        use k2_mpc_base::session::{DocEngine, OpenOptions};
+        let o = OpenOptions::new().engine(DocEngine::Native);
+        let start = Some(START.as_bytes());
+        let s = self.mgr().open_with(Arc::new(MD), &key(), start, &o);
+        assert!(s.is_ok(), "control: made: {:?}", s.err());
     }
 
     fn mgr(&self) -> &SessionManager {
@@ -730,15 +751,34 @@ fn r5_stale_reclaim_never_takes_its_writer_back_unkept() {
 }
 
 /// R4 with a park expiry: the process ends with a lease held and its end never written; the
-/// next load ends it at the loaded version. With the native engine built in, that open is an
-/// unclean close of the store (its writer incarnation rotates, as after a copy or a restore), so
-/// the writer the ended process left leased is retired: after the expiry another tab of the device
-/// takes a fresh writer, the same person's, never the retired one. Either way the tab's late
-/// reclaim keeps nothing and is told that version.
+/// next load ends it at the loaded version. On the standard engine the writer it left leased goes
+/// to another tab of the device after the expiry, with the native engine built in too: nobody
+/// outside the store holds that engine's changes (`store/seq_floor.rs`). The tab's late reclaim
+/// keeps nothing and is told that version.
 #[test]
 fn r4_ended_process_then_expiry_tells_the_loaded_end() {
+    r4_ended_process(false);
+}
+
+/// The same on a native doc: that open is an unclean close of the store (its writer incarnation
+/// rotates, as after a copy or a restore), so the writer the ended process left leased is retired:
+/// after the expiry another tab of the device takes a fresh writer, the same person's, never the
+/// retired one.
+#[cfg(feature = "native")]
+#[test]
+fn r4_native_ended_process_then_expiry_retires_the_writer() {
+    r4_ended_process(true);
+}
+
+fn r4_ended_process(native: bool) {
     under_mutant(|| {
-        let mut f = fx("r4e", config(1_000));
+        let mut c = config(1_000);
+        c.native_beta = native;
+        let mut f = fx(&format!("r4e{native}"), c);
+        #[cfg(feature = "native")]
+        if native {
+            f.make_native();
+        }
         let s = f.s();
         let t1 = tab(&s, "ada", "laptop");
         f.type_at_end(&s, t1.conn, t1.client, "one ");
@@ -749,9 +789,7 @@ fn r4_ended_process_then_expiry_tells_the_loaded_end() {
         let s = f.s();
         f.clock_skip(2_000);
         let t2 = tab(&s, "ada", "laptop");
-        // with the native engine built in: the store's incarnation rotated at the open
-        #[cfg(feature = "native")]
-        {
+        if native {
             assert_ne!(
                 t2.client, t1.client,
                 "row: the writer the ended process left leased is retired, even after the expiry"
@@ -762,9 +800,7 @@ fn r4_ended_process_then_expiry_tells_the_loaded_end() {
                     .any(|(c, o, _, _)| *c == t2.client && o == "ada"),
                 "row: the fresh writer is the same person's: {rows:?}"
             );
-        }
-        #[cfg(not(feature = "native"))]
-        {
+        } else {
             assert_eq!(
                 t2.client, t1.client,
                 "row: the writer the ended process left leased goes after the expiry"
@@ -778,7 +814,10 @@ fn r4_ended_process_then_expiry_tells_the_loaded_end() {
             Some(at),
             "row: the late reclaim is told the loaded version"
         );
-        engines(&f, &s, t2.conn);
+        // the replays read a standard doc's log
+        if !native {
+            engines(&f, &s, t2.conn);
+        }
     });
 }
 
@@ -1129,10 +1168,17 @@ fn r12_tag_keys_across_hand_over() {
             sib.client, t1.client,
             "row: the expired writer goes to the sibling"
         );
+        assert_ne!(
+            sib.wire_id, t1b.wire_id,
+            "control: another connection, on the same tag"
+        );
         let k2s = s.mint_key(sib.conn, "items", "i").unwrap();
         assert_eq!(k2s, k2, "the same tag mints the same next key");
         s.edit_ops(sib.conn, insert(&k2s), &EditOptions::new())
             .unwrap();
+        // and the next key under that tag is new, whoever made the last
+        let k3 = s.mint_key(sib.conn, "items", "i").unwrap();
+        assert!(k3 != k2 && k3 != k1, "row: never minted twice: {k3}");
         let back = ana(JoinOptions::new()
             .device("tablet")
             .reclaim(t1b.lease.unwrap()));

@@ -514,6 +514,14 @@ this spec, no socket.
   left out when there is none). It is never doc text.
 - **A connection's label arrives with the next roster snapshot** (`cursor` events carry none).
 
+**`welcome.client` is the connection's own id** (`Joined::wire_id`, after v0.28.1), never the writer
+its edits are made as (`Joined::client`): a person's writer goes from one of their connections to
+the next, and a client reads its own changes by this id. It is what every `client` on the wire
+names (a change's, a caret's, a device's) and what the client sends back as `prev`. A change whose
+`client` is 0 is by a connection that isn't known any more: nobody's own. A client that mints tagged
+keys itself (`src/mint.ts`) needs the **writer's** tag: its host sends that beside it
+(`Session::writer_tag`), since the two differ.
+
 ## Reconnecting
 
 - **A reconnect is a new connection:** the host joins again, so the connection has a **new
@@ -563,7 +571,7 @@ this spec, no socket.
   - Otherwise the kit closes nothing (`replaced: null`) and joins as without it; `prevEnded`
     says the version the previous lease ended at, when known: changes under the old writer after
     it are another connection's (the client caps its lost-change watches there). The kit never
-    gives such a reconnect its old writer back (`client` is always another one); a client still
+    gives such a reconnect its old writer back, and its `client` is another one; a client still
     caps its watches when a host does, and reads no change under that writer after `prevEnded`
     as an edit it sent before the reconnect.
   - **With a device key, `prev` alone closes nothing**, in the kit and in the host: the writer

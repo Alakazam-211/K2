@@ -535,6 +535,11 @@ case ${PART:?PART: base-a1, base-a2, base-b, base-c, base-d, errors, spec-undo, 
           timed plant_g_no_rotation_after_recovery plant no-rotation-after-recovery \
             'k2-mpc-base/session::grouped_commit_tests::a_lost_version_is_refused_and_no_id_is_reissued' \
             crates/base/src/session/grouped_commit_tests.rs 'writer after the loss is fresh' MPC_BETA_PLANT=no-rotation-after-recovery \
+            -- tests -p k2-mpc-base --features native --lib session::grouped_commit_tests::a_lost_version_is_refused_and_no_id_is_reissued
+          # in the process, the connections left open on the text that held the lost changes
+          timed plant_g_rollback_keeps_connections plant rollback-keeps-connections \
+            'k2-mpc-base/session::grouped_commit_tests::a_lost_version_is_refused_and_no_id_is_reissued' \
+            crates/base/src/session/grouped_commit_tests.rs 'made the lost changes was closed' MPC_BETA_PLANT=rollback-keeps-connections \
             -- tests -p k2-mpc-base --lib session::grouped_commit_tests::a_lost_version_is_refused_and_no_id_is_reissued
           timed plant_g_seq_floor_ignored plant seq-floor-ignored \
             'k2-mpc-base/session::grouped_commit_tests::a_lost_version_is_refused_and_no_id_is_reissued' \
@@ -680,6 +685,131 @@ case ${PART:?PART: base-a1, base-a2, base-b, base-c, base-d, errors, spec-undo, 
             'k2-mpc-base/session::native_beta_tests::unrecorded_saves::a_merge_over_the_limit_keeps_both' \
             crates/base/src/session/native_beta_tests/unrecorded_saves.rs 'taken in, both kept' MPC_BETA_PLANT=merge-over-the-limit-fails \
             -- tests -p k2-mpc-base --lib session::native_beta_tests::unrecorded_saves
+          # a connection's own id (session/native_beta_tests/connection_ids.rs), on both engines: the
+          # writer's told instead, as it was; which connection made a change not stored; its marks
+          # never dropped; a compacted change's writer guessed from its author, as it was, or not
+          # kept at the compaction; a standard doc's writers retired by a stop, as they were
+          timed control_connection_ids control connection-ids -- tests -p k2-mpc-base --features native --lib session::native_beta_tests::connection_ids
+          timed plant_wire_id_is_the_writers plant wire-id-is-the-writers \
+            'k2-mpc-base/session::native_beta_tests::connection_ids::a_sleeping_tab_never_takes_the_next_holders_changes_for_its_own | crates/base/src/session/native_beta_tests/connection_ids.rs | change is not its own
+             k2-mpc-base/session::native_beta_tests::connection_ids::the_command_lines_changes_are_not_a_sleeping_tabs | crates/base/src/session/native_beta_tests/connection_ids.rs | not the command line
+             k2-mpc-base/session::native_beta_tests::connection_ids::carets_and_the_roster_name_the_connection | crates/base/src/session/native_beta_tests/connection_ids.rs | its own id
+             k2-mpc-base/session::native_beta_tests::connection_ids::after_a_kill_a_tab_finds_its_own_edit_and_nothing_else
+             k2-mpc-base/session::native_beta_tests::connection_ids::a_reclaim_that_keeps_its_writer_keeps_its_id
+             k2-mpc-base/session::native_beta_tests::connection_ids::a_writer_and_a_connections_id_are_never_the_same_number
+             k2-mpc-base/session::native_beta_tests::connection_ids::after_a_purge_or_a_rewrite_no_change_is_another_tabs
+             k2-mpc-base/session::native_beta_tests::connection_ids::from_before_the_window_a_tab_gets_the_whole_text
+             k2-mpc-base/session::native_beta_tests::connection_ids::a_compacted_change_is_never_another_tabs
+             k2-mpc-base/session::native_beta_tests::connection_ids::the_marks_level_off_over_a_year
+             k2-mpc-base/session::native_beta_tests::connection_ids::a_deleted_docs_marks_go' \
+            crates/base/src/session/native_beta_tests/connection_ids.rs 'row: ' MPC_BETA_PLANT=wire-id-is-the-writers \
+            -- tests -p k2-mpc-base --features native --lib session::native_beta_tests::connection_ids
+          timed plant_life_marks_not_stored plant life-marks-not-stored \
+            'k2-mpc-base/session::native_beta_tests::connection_ids::a_sleeping_tab_never_takes_the_next_holders_changes_for_its_own | crates/base/src/session/native_beta_tests/connection_ids.rs | after a restart, its own
+             k2-mpc-base/session::native_beta_tests::connection_ids::after_a_kill_a_tab_finds_its_own_edit_and_nothing_else | crates/base/src/session/native_beta_tests/connection_ids.rs | its own edit alone
+             k2-mpc-base/session::native_beta_tests::connection_ids::a_reclaim_that_keeps_its_writer_keeps_its_id
+             k2-mpc-base/session::native_beta_tests::connection_ids::a_writer_and_a_connections_id_are_never_the_same_number
+             k2-mpc-base/session::native_beta_tests::connection_ids::after_a_purge_or_a_rewrite_no_change_is_another_tabs
+             k2-mpc-base/session::native_beta_tests::connection_ids::a_compacted_change_is_never_another_tabs
+             k2-mpc-base/session::native_beta_tests::connection_ids::the_marks_level_off_over_a_year
+             k2-mpc-base/session::native_beta_tests::connection_ids::a_deleted_docs_marks_go' \
+            crates/base/src/session/native_beta_tests/connection_ids.rs 'row: ' MPC_BETA_PLANT=life-marks-not-stored \
+            -- tests -p k2-mpc-base --features native --lib session::native_beta_tests::connection_ids
+          timed plant_life_marks_never_dropped plant life-marks-never-dropped \
+            'k2-mpc-base/session::native_beta_tests::connection_ids::the_marks_level_off_over_a_year' \
+            crates/base/src/session/native_beta_tests/connection_ids.rs 'the marks after a year' MPC_BETA_PLANT=life-marks-never-dropped \
+            -- tests -p k2-mpc-base --lib session::native_beta_tests::connection_ids
+          timed plant_compacted_writer_guessed plant compacted-writer-guessed \
+            'k2-mpc-base/session::native_beta_tests::connection_ids::a_compacted_change_is_never_another_tabs | crates/base/src/session/native_beta_tests/connection_ids.rs | only its own
+             k2-mpc-base/session::native_beta_tests::connection_ids::after_a_purge_or_a_rewrite_no_change_is_another_tabs' \
+            crates/base/src/session/native_beta_tests/connection_ids.rs 'row: ' MPC_BETA_PLANT=compacted-writer-guessed \
+            -- tests -p k2-mpc-base --features native --lib session::native_beta_tests::connection_ids
+          timed plant_compacted_writers_not_kept plant compacted-writers-not-kept \
+            'k2-mpc-base/session::native_beta_tests::connection_ids::a_compacted_change_is_never_another_tabs | crates/base/src/session/native_beta_tests/connection_ids.rs | what it deleted too
+             k2-mpc-base/session::native_beta_tests::connection_ids::what_a_compaction_keeps_levels_off' \
+            crates/base/src/session/native_beta_tests/connection_ids.rs 'one for each change of writer' MPC_BETA_PLANT=compacted-writers-not-kept \
+            -- tests -p k2-mpc-base --lib session::native_beta_tests::connection_ids
+          timed plant_standard_writers_retired plant standard-writers-retired \
+            'k2-mpc-base/session::native_beta_tests::connection_ids::after_a_kill_a_tab_finds_its_own_edit_and_nothing_else | crates/base/src/session/native_beta_tests/connection_ids.rs | the writer
+             k2-mpc-base/session::grouped_commit_tests::a_tab_that_saw_a_lost_change_takes_nothing_for_its_own | crates/base/src/session/grouped_commit_tests.rs | no new writer
+             k2-mpc-base/session::grouped_commit_tests::a_lost_version_is_refused_and_no_id_is_reissued' \
+            crates/base/src/session/grouped_commit_tests.rs 'keeps its writer' MPC_BETA_PLANT=standard-writers-retired \
+            -- tests -p k2-mpc-base --features native --lib session::native_beta_tests::connection_ids session::grouped_commit_tests
+          # a reader with a device key counted as a writer of the doc, as it was
+          timed control_writers_cap control writers-cap -- tests -p k2-mpc-base --test writers_cap
+          timed plant_reader_counts_writer plant reader-counts-writer \
+            'k2-mpc-base::writers_cap/cap_a_reader_takes_no_room' \
+            crates/base/tests/writers_cap.rs 'row: Tab: p2 may write, and can' MPC_STRUCT_MUTANT=reader-counts-writer \
+            -- tests -p k2-mpc-base --test writers_cap
+          # one document's damaged rows, or a later kit's keys, keeping the whole store shut
+          timed plant_damaged_doc_shuts_the_store plant damaged-doc-shuts-the-store \
+            'k2-mpc-base/store::tests::a_damaged_doc_never_shuts_the_store_after_a_stop | crates/base/src/store/tests.rs | the store opens
+             k2-mpc-base/session::grouped_commit_tests::damaged_rows::one_docs_damaged_rows_keep_no_other_doc_shut' \
+            crates/base/src/session/grouped_commit_tests/damaged_rows.rs 'docs (its own), Garbage, stored false, after a stop: the store opens' MPC_BETA_PLANT=damaged-doc-shuts-the-store \
+            -- tests -p k2-mpc-base --lib store::tests::a_damaged_doc_never_shuts_the_store_after_a_stop session::grouped_commit_tests::damaged_rows
+          timed plant_damaged_snapshot_shuts_the_store plant damaged-snapshot-shuts-the-store \
+            'k2-mpc-base/session::grouped_commit_tests::damaged_rows::one_docs_damaged_rows_keep_no_other_doc_shut
+             k2-mpc-base/session::grouped_commit_tests::damaged_rows::a_number_no_doc_can_have_never_starts_its_versions_again | crates/base/src/session/grouped_commit_tests/damaged_rows.rs | , after a stop: the store opens
+             k2-mpc-base/session::grouped_commit_tests::damaged_rows::a_version_with_its_change_kept_is_never_called_lost | crates/base/src/session/grouped_commit_tests/damaged_rows.rs | row: the store opens' \
+            crates/base/src/session/grouped_commit_tests/damaged_rows.rs 'snapshots (its own), Garbage, stored false, after a stop: the store opens' MPC_BETA_PLANT=damaged-snapshot-shuts-the-store \
+            -- tests -p k2-mpc-base --lib session::grouped_commit_tests::damaged_rows
+          timed plant_damaged_version_shuts_the_store plant damaged-version-shuts-the-store \
+            'k2-mpc-base/session::grouped_commit_tests::damaged_rows::one_docs_damaged_rows_keep_no_other_doc_shut' \
+            crates/base/src/session/grouped_commit_tests/damaged_rows.rs 'blob_versions (its own), Garbage, stored true, after a close: the store opens' MPC_BETA_PLANT=damaged-version-shuts-the-store \
+            -- tests -p k2-mpc-base --lib session::grouped_commit_tests::damaged_rows
+          timed plant_damaged_removal_shuts_the_store plant damaged-removal-shuts-the-store \
+            'k2-mpc-base/session::grouped_commit_tests::damaged_rows::one_docs_damaged_rows_keep_no_other_doc_shut' \
+            crates/base/src/session/grouped_commit_tests/damaged_rows.rs 'doc_removals (put there), Garbage, stored false, after a close: the store opens' MPC_BETA_PLANT=damaged-removal-shuts-the-store \
+            -- tests -p k2-mpc-base --lib session::grouped_commit_tests::damaged_rows
+          # a doc the recovery couldn't read: given versions again, or its kept ones called lost
+          timed plant_skipped_doc_loads plant skipped-doc-loads \
+            'k2-mpc-base/session::grouped_commit_tests::damaged_rows::a_number_no_doc_can_have_never_starts_its_versions_again
+             k2-mpc-base/store::tests::a_doc_a_recovery_skipped_is_given_no_version_again | crates/base/src/store/tests.rs | row: no version' \
+            crates/base/src/session/grouped_commit_tests/damaged_rows.rs 'given out twice' MPC_BETA_PLANT=skipped-doc-loads \
+            -- tests -p k2-mpc-base --lib store::tests::a_doc_a_recovery_skipped_is_given_no_version_again session::grouped_commit_tests::damaged_rows
+          timed plant_skipped_doc_not_noted plant skipped-doc-not-noted \
+            'k2-mpc-base/store::tests::a_doc_a_recovery_skipped_is_given_no_version_again' \
+            crates/base/src/store/tests.rs 'row: no version' MPC_BETA_PLANT=skipped-doc-not-noted \
+            -- tests -p k2-mpc-base --lib store::tests::a_doc_a_recovery_skipped_is_given_no_version_again session::grouped_commit_tests::damaged_rows
+          timed plant_newest_not_from_changes plant newest-not-from-changes \
+            'k2-mpc-base/session::grouped_commit_tests::damaged_rows::a_version_with_its_change_kept_is_never_called_lost' \
+            crates/base/src/session/grouped_commit_tests/damaged_rows.rs 'row: after its last change' MPC_BETA_PLANT=newest-not-from-changes \
+            -- tests -p k2-mpc-base --lib session::grouped_commit_tests::damaged_rows
+          # a removal list's entry that doesn't decode, and the file it names kept
+          timed control_unread_removal control unread-removal -- tests -p k2-mpc-base --test chunked_versions an_unreadable_removal_entry_never_keeps_its_file
+          timed plant_segments_not_swept_at_open plant segments-not-swept-at-open \
+            'k2-mpc-base::chunked_versions/an_unreadable_removal_entry_never_keeps_its_file' \
+            crates/base/tests/chunked_versions.rs 'row: the open deleted' MPC_CHUNK_PLANT=segments-not-swept-at-open \
+            -- tests -p k2-mpc-base --test chunked_versions an_unreadable_removal_entry_never_keeps_its_file
+          timed plant_unread_clock_refuses_the_catch_up plant unread-clock-refuses-the-catch-up \
+            'k2-mpc-base/session::grouped_commit_tests::damaged_rows::a_tab_catches_up_whatever_became_of_who_made_a_change' \
+            crates/base/src/session/grouped_commit_tests/damaged_rows.rs 'row: clocks, garbage: the tab is told' MPC_BETA_PLANT=unread-clock-refuses-the-catch-up \
+            -- tests -p k2-mpc-base --lib session::grouped_commit_tests::damaged_rows
+          timed plant_unread_run_refuses_the_catch_up plant unread-run-refuses-the-catch-up \
+            'k2-mpc-base/session::grouped_commit_tests::damaged_rows::a_tab_catches_up_whatever_became_of_who_made_a_change' \
+            crates/base/src/session/grouped_commit_tests/damaged_rows.rs 'run: the tab is told' MPC_BETA_PLANT=unread-run-refuses-the-catch-up \
+            -- tests -p k2-mpc-base --lib session::grouped_commit_tests::damaged_rows
+          timed plant_unread_run_stops_the_compaction plant unread-run-stops-the-compaction \
+            'k2-mpc-base/session::grouped_commit_tests::damaged_rows::a_tab_catches_up_whatever_became_of_who_made_a_change' \
+            crates/base/src/session/grouped_commit_tests/damaged_rows.rs ': the log is folded' MPC_BETA_PLANT=unread-run-stops-the-compaction \
+            -- tests -p k2-mpc-base --lib session::grouped_commit_tests::damaged_rows
+          timed plant_unread_floor_shuts_the_store plant unread-floor-shuts-the-store \
+            'k2-mpc-base/session::grouped_commit_tests::damaged_rows::keys_of_a_later_kit_keep_nothing_shut' \
+            crates/base/src/session/grouped_commit_tests/damaged_rows.rs 'seq_floor/later = 9, after a stop: the store opens' MPC_BETA_PLANT=unread-floor-shuts-the-store \
+            -- tests -p k2-mpc-base --lib session::grouped_commit_tests::damaged_rows
+          timed plant_unread_mark_shuts_the_store plant unread-mark-shuts-the-store \
+            'k2-mpc-base/session::grouped_commit_tests::damaged_rows::keys_of_a_later_kit_keep_nothing_shut' \
+            crates/base/src/session/grouped_commit_tests/damaged_rows.rs 'life/later = 9, after a stop: the store opens' MPC_BETA_PLANT=unread-mark-shuts-the-store \
+            -- tests -p k2-mpc-base --lib session::grouped_commit_tests::damaged_rows
+          timed plant_unread_mark_shuts_the_doc plant unread-mark-shuts-the-doc \
+            'k2-mpc-base/session::grouped_commit_tests::damaged_rows::keys_of_a_later_kit_keep_nothing_shut
+             k2-mpc-base/session::grouped_commit_tests::damaged_rows::a_number_no_doc_can_have_never_starts_its_versions_again' \
+            crates/base/src/session/grouped_commit_tests/damaged_rows.rs 'the doc it names: ' MPC_BETA_PLANT=unread-mark-shuts-the-doc \
+            -- tests -p k2-mpc-base --lib session::grouped_commit_tests::damaged_rows
+          timed plant_person_row_as_before plant person-row-as-before \
+            'k2-mpc-base/store::tests::person_writer_rows' \
+            crates/base/src/store/tests.rs 'read by this kit' MPC_BETA_PLANT=person-row-as-before \
+            -- tests -p k2-mpc-base --lib -E 'test(=store::tests::person_writer_rows)'
           timed control_cut_queue control cut-queue -- tests -p k2-mpc-base --lib session::cut_queue_tests
           timed plant_duty_ignored plant duty-ignored \
             'k2-mpc-base/session::cut_queue_tests::the_duty_gap_follows_a_measured_cut' \
@@ -794,7 +924,8 @@ case ${PART:?PART: base-a1, base-a2, base-b, base-c, base-d, errors, spec-undo, 
             crates/base/src/session/native_beta_tests.rs 'host'\''s cadence' MPC_BETA_PLANT=cadence-not-taken \
             -- tests -p k2-mpc-base --features native --lib session::native_beta_tests
           timed plant_native_commit_drops_writers plant native-commit-drops-writers \
-            'k2-mpc-base/session::native_beta_tests::person_writer_rows_ride_the_commit' \
+            'k2-mpc-base/session::native_beta_tests::person_writer_rows_ride_the_commit
+             k2-mpc-base/session::native_beta_tests::connection_ids::the_marks_level_off_over_a_year | crates/base/src/session/native_beta_tests/connection_ids.rs | the marks after a year' \
             crates/base/src/session/native_beta_tests.rs 'landed with its first change' MPC_BETA_PLANT=native-commit-drops-writers \
             -- tests -p k2-mpc-base --features native --lib session::native_beta_tests
           timed plant_replica_stores_engine_state plant replica-stores-engine-state \

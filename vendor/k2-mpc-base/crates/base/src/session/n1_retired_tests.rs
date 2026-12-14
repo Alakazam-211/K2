@@ -1,24 +1,27 @@
-//! N−1 of the person-writer row's retired bit (`tools/n1/n1.sh node-retired`, its consumer
+//! N−1 of the person-writer rows (`tools/n1/n1.sh node-retired`, its consumer
 //! `tools/n1/consumer-retired`, built against the previous release).
 //!
 //! - `n1_retired_producer` (feature `native`): this build writes two stores under
 //!   `$K2MB_N1_OUT`, each with one text doc (`keep.md`, on Yrs, so the previous release opens
-//!   the store) whose person `ada` wrote on device `laptop` and released the writer: `free.redb`
-//!   closed cleanly (the writer free, so the previous release lets it again: the control), and
-//!   `retired.redb` closed uncleanly, then opened again (its writer incarnation rotates and the
-//!   writer is retired: its row marked so). Each writer's id goes in `<store>.writer`.
+//!   the store) whose person `ada` wrote on device `laptop`, twice, on one writer she released
+//!   (its second connection goes by an id of its own, `live/lives.rs`): `free.redb` closed cleanly
+//!   (the writer free), and `retired.redb` closed uncleanly, then opened again, and the writer's
+//!   row marked retired. Each writer's id goes in `<store>.writer`, the connections' in
+//!   `<store>.ids`.
 //! - `n1_retired_after` (feature `native`): after the previous release opened both, joined
-//!   `ada` on `laptop` and edited, this build reads `retired.redb` again: the doc as the
+//!   `ada` on `laptop` and edited, this build reads both again: each connection's change is under
+//!   its own id, the previous release's under neither; and in `retired.redb` the doc as the
 //!   previous release left it, the retired row still retired, and its own pick for `ada` on
 //!   `laptop` never the retired writer.
 //! - `n1_retired_prev_rows`: the other way: the previous release wrote `prev.redb` (a free and
 //!   a parked writer of `ada`) and listed its rows in `prev.rows`; this build reads each row
-//!   field for field. Without the native engine they are unchanged, retired bit clear, and
-//!   `ada`'s free writer is let again; with it, this build's first open of a store without a
-//!   writer incarnation rotates, so the same rows come back retired, every other field equal.
+//!   field for field, with and without the native engine: unchanged, retired bit clear (its first
+//!   open of a store without a writer incarnation rotates, which retires a native doc's writers
+//!   only), and `ada`'s free writer is let again.
 //!
-//! Plant (`MPC_BETA_PLANT`): `retired-bit-dropped` (the bit not written): the previous release
-//! lets the retired writer again, caught at the consumer's assert.
+//! Plant (`MPC_BETA_PLANT`): `person-row-as-before` (the rows written as the kits before connection
+//! ids read them): a release up to v0.28.1 hands the free writer out, caught at the consumer's
+//! assert.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -30,8 +33,7 @@ use crate::store::{DocKey, DocStore, PersonWriterRow};
 
 const MD: TextFilePack = TextFilePack::new("markdown", 1 << 20);
 
-/// Whether this build has the native engine (its first open of a store with no writer
-/// incarnation rotates).
+/// Whether this build has the native engine.
 #[cfg(feature = "native")]
 const NATIVE: bool = true;
 #[cfg(not(feature = "native"))]
@@ -129,9 +131,9 @@ fn n1_retired_prev_rows() {
     let mut got: Vec<(ClientId, bool, String, u64, u64, u64, u64)> = Vec::new();
     for (c, owner, r) in rows(&store) {
         assert_eq!(owner, "ada", "row: the owner as written");
-        assert_eq!(
-            r.retired, native,
-            "row: writer {c}: retired only by this build's own rotation (native: {native})"
+        assert!(
+            !r.retired,
+            "row: writer {c}: not retired (native: {native})"
         );
         let dev: String = r.device.iter().map(|b| format!("{b:02x}")).collect();
         got.push((
@@ -154,33 +156,16 @@ fn n1_retired_prev_rows() {
     let m = manager(&store);
     let s = m.open(Arc::new(MD), &key(), None).unwrap();
     let j = s.join_with(ada(), Stay::Held, &laptop()).unwrap();
-    if native {
-        assert_ne!(
-            j.client, free,
-            "row: native: the first open rotated, a fresh writer"
-        );
-    } else {
-        assert_eq!(
-            j.client, free,
-            "row: ada's free writer is let again, as before"
-        );
-    }
+    assert_eq!(
+        j.client, free,
+        "row: ada's free writer is let again, as before (native: {native})"
+    );
     drop(s);
     m.release().unwrap();
     println!(
         "N1-RETIRED this build (native engine: {native}) read prev.redb's {} rows field for \
-         field, retired bit {}, and its pick for ada on laptop {} ({})",
+         field, retired bit clear, and its pick for ada on laptop {} (the free writer, let again)",
         got.len(),
-        if native {
-            "set by its own rotation"
-        } else {
-            "clear"
-        },
-        j.client,
-        if j.client == free {
-            "the free writer, let again"
-        } else {
-            "a fresh one"
-        }
+        j.client
     );
 }

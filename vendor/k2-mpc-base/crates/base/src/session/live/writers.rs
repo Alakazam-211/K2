@@ -45,7 +45,7 @@
 use std::collections::BTreeMap;
 
 use super::*;
-use crate::session::WRITERS_NOTICE_MAX;
+use crate::session::{WRITERS_NOTICE_MAX, WRITERS_PER_PERSON_NOTICE};
 use crate::store::PersonWriterRow;
 
 /// How a member's lease ends when the member leaves.
@@ -149,6 +149,9 @@ pub(super) struct PersonJoin<'a> {
     pub(super) key: &'a [u8],
     pub(super) stateless: bool,
     pub(super) reclaim: Option<WriterLease>,
+    /// The connection its client had last ([`JoinOptions::prev`](field@JoinOptions::prev)), for
+    /// the id a kept reclaim goes by.
+    pub(super) prev: Option<ClientId>,
 }
 
 impl<'a> PersonJoin<'a> {
@@ -162,6 +165,7 @@ impl<'a> PersonJoin<'a> {
             key: &key.0,
             stateless: opts.stateless,
             reclaim: opts.reclaim,
+            prev: opts.prev,
         })
     }
 }
@@ -181,6 +185,8 @@ impl Room {
 /// The writer a person-writer join takes.
 pub(super) struct Pick {
     pub(super) client: ClientId,
+    /// Minted for this join: no connection has had it.
+    pub(super) fresh: bool,
     /// The reclaimed lease's own writer.
     pub(super) kept: bool,
     /// The present member holding it, to close first (a hand-over).
@@ -253,6 +259,7 @@ impl Session {
             if let Some(j) = holder.filter(|_| !planted(Plant::ReclaimNeverKeeps)) {
                 return Ok(Pick {
                     client: l.client,
+                    fresh: false,
                     kept: true,
                     from: Some(j),
                     prev_ended: None,
@@ -271,6 +278,7 @@ impl Session {
                 {
                     return Ok(Pick {
                         client: l.client,
+                        fresh: false,
                         kept: true,
                         from: None,
                         prev_ended: None,
@@ -322,6 +330,7 @@ impl Session {
         if let Some(c) = free.filter(|c| fits(*c)) {
             return Ok(Pick {
                 client: c,
+                fresh: false,
                 kept: false,
                 from: None,
                 prev_ended,
@@ -355,6 +364,7 @@ impl Session {
             if let Some(c) = other.or(oldest.map(|(c, _)| *c)) {
                 return Ok(Pick {
                     client: c,
+                    fresh: false,
                     kept: false,
                     from: None,
                     prev_ended,
@@ -363,14 +373,17 @@ impl Session {
             }
         }
         // a free writer the doc doesn't count, or a new one: past the cap it reads only
-        let client = match free {
-            Some(c) => c,
-            None => fresh_client(self.store(st)?, self.doc_id, |c| {
-                held(c) || st.writers.contains(c)
-            })?,
+        let (client, fresh) = match free {
+            Some(c) => (c, false),
+            None => {
+                let store = self.store(st)?;
+                let c = fresh_client(store, self.doc_id, |c| Self::id_taken(st, c))?;
+                (c, true)
+            }
         };
         Ok(Pick {
             client,
+            fresh,
             kept: false,
             from: None,
             prev_ended,
@@ -438,6 +451,42 @@ impl Session {
         }
     }
 
+    /// [`AuditEvent::WriterPerVisit`], once per load: member `i` typed on a writer no later
+    /// connection can have, and its person owns [`WRITERS_PER_PERSON_NOTICE`] or more here.
+    pub(super) fn note_visits(&self, st: &mut State, i: usize) {
+        let m = &st.members[i];
+        if st.visits_told || m.lease.is_some() || !takes_part(&m.p) {
+            return;
+        }
+        let pid = m.p.pid.clone();
+        // best effort: the change landed
+        if self.owners(st).is_err() {
+            return;
+        }
+        let owners = st.owners.as_ref().expect("built above").values();
+        let writers = owners.filter(|o| **o == pid).count();
+        if writers < WRITERS_PER_PERSON_NOTICE {
+            return;
+        }
+        st.visits_told = true;
+        self.emit(AuditEvent::WriterPerVisit {
+            key: st.key.clone(),
+            pid,
+            writers: writers as u64,
+            why: match self.config.reuse_person_writers {
+                true => {
+                    "the host joins this person with no device key, so every connection that types \
+                     takes a new writer: pass JoinOptions::device (1 to 64 bytes, the same for \
+                     each of the person's connections on a device)"
+                }
+                false => {
+                    "Config::reuse_person_writers is off, so every connection that types takes a \
+                     new writer: turn it on, and pass JoinOptions::device"
+                }
+            },
+        });
+    }
+
     /// `MPC-E908` for this doc now.
     pub(super) fn writers_full_error(&self, st: &mut State) -> Result<SessionError> {
         self.owners(st)?;
@@ -469,7 +518,10 @@ impl Session {
         w.row.leased = true;
         w.row.token = token;
         w.row.device = tag;
-        if let Some(o) = st.owners.as_mut() {
+        // only a connection that can write makes its id a writer of the doc: a reader's lease is one
+        // a later connection may take, and holds no room until somebody on it can write
+        let own = w.writable || planted(Plant::ReaderCountsWriter);
+        if let Some(o) = st.owners.as_mut().filter(|_| own) {
             o.entry(client).or_insert_with(|| pid.to_owned());
         }
     }
@@ -648,6 +700,7 @@ enum Plant {
     CapJoinOnly,
     NoNearCapNotice,
     WatcherCountsWriter,
+    ReaderCountsWriter,
 }
 
 #[cfg(any(test, feature = "differential"))]
@@ -668,6 +721,7 @@ fn planted(p: Plant) -> bool {
         Plant::CapJoinOnly => ClientMutant::CapJoinOnly,
         Plant::NoNearCapNotice => ClientMutant::NoNearCapNotice,
         Plant::WatcherCountsWriter => ClientMutant::WatcherCountsWriter,
+        Plant::ReaderCountsWriter => ClientMutant::ReaderCountsWriter,
     };
     client_mutant() == Some(m)
 }

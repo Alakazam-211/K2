@@ -1218,6 +1218,10 @@ const DAY: u64 = 24 * 60 * 60_000;
 /// cap: [`super::AuditEvent::WritersNearCap`] comes at 80% of it (6,554 writers).
 pub const WRITERS_NOTICE_MAX: usize = 8_192;
 
+/// How many writers of one person in one doc mean their visits leave one each
+/// ([`super::AuditEvent::WriterPerVisit`]): more than a person's tabs and devices need.
+pub const WRITERS_PER_PERSON_NOTICE: usize = 8;
+
 /// The default of [`Config::blame_check_every`]: one blame in 100 is checked against a
 /// rebuild of the provenance map.
 pub const DEFAULT_BLAME_CHECK_EVERY: u32 = 100;

@@ -1,18 +1,16 @@
-//! N−1 of the person-writer row's retired bit (tools/n1/n1.sh `layout-retired`), built against
-//! the previous release. One before v0.24.0 reads a person row's state byte as 0 (free) or 1
-//! (leased) and any other value as unknown: a row it never hands out and doesn't list. v0.24.0 and
-//! later know the retired bit: they list the row and never hand it out either
-//! (`N1_PREV_KNOWS_RETIRED=1`, set by n1.sh from the previous release's version).
+//! N−1 of the person-writer rows (tools/n1/n1.sh `layout-retired`), built against the previous
+//! release. Up to v0.28.1 it reads this build's rows as a later layout: unknown, so it doesn't list
+//! them and never hands their writers out (its changes on one would fall to a connection of this
+//! build's). Later releases know them (`N1_PREV_KNOWS_ROWS=1`, set by n1.sh from the previous
+//! release's version).
 //!
 //! - `read <dir>`: `<dir>` holds two stores this repo's `n1_retired_producer` wrote, each with
 //!   `keep.md`, whose person `ada` released a writer on device `laptop` (its id in
 //!   `<store>.writer`):
-//!   - `free.redb` (the control): the writer free; here `ada` on `laptop` takes it again;
-//!   - `retired.redb`: the writer retired (this build's rotation marked its row); here it opens
-//!     with no refusal, the row is listed or not (by the release, above), `ada` on `laptop`
-//!     takes another writer, and an edit lands. Under the producer's planted fault
-//!     (`retired-bit-dropped`) the row reads free here and this side fails at its never-let-again
-//!     assert.
+//!   - `free.redb`: the writer free; `ada` on `laptop` takes it again only where the row is known;
+//!   - `retired.redb`: the writer retired; it opens with no refusal and an edit lands, and `ada` on
+//!     `laptop` takes another writer. Under the producer's planted fault `person-row-as-before` a
+//!     release up to v0.28.1 hands the free writer out, and this side fails at its row.
 //! - `produce <dir>`: the other way: it writes `<dir>/prev.redb` (`keep.md`, `ada`'s writer on
 //!   `laptop` released, a second on `phone` left parked), its free writer's id in `prev.writer`
 //!   and every person row it reads back in `prev.rows`, field for field, for this repo's
@@ -103,11 +101,26 @@ fn join_and_edit(dir: &Path, name: &str) -> (ClientId, Vec<ClientId>) {
 }
 
 fn read(dir: &Path) {
-    // the control: a free writer of this build's is let again here
+    // whether this release knows the rows this build writes (N1_PREV_KNOWS_ROWS, set by n1.sh from
+    // its version): up to v0.28.1 they read as a later layout, unknown
+    let knows = match std::env::var("N1_PREV_KNOWS_ROWS").as_deref() {
+        Ok("1") => true,
+        Ok("0") => false,
+        other => panic!("N1_PREV_KNOWS_ROWS must be 0 or 1 (n1.sh sets it), got {other:?}"),
+    };
+    // a free writer of this build's: let again by a release that knows its row, else never
     let free = writer_of(dir, "free");
-    let (took, _) = join_and_edit(dir, "free");
-    assert_eq!(took, free, "control: free.redb: ada's free writer is let again here");
-    println!("N1-RETIRED free.redb (control): the previous release let ada's free writer {free} again");
+    let (took, listed) = join_and_edit(dir, "free");
+    println!(
+        "N1-RETIRED free.redb: listed person rows {listed:?}, ada on laptop took {took}, this \
+         build's free writer {free}"
+    );
+    assert_eq!(
+        (took == free, listed.contains(&free)),
+        (knows, knows),
+        "row: free.redb: this build's writer is let again only by a release that knows its row \
+         ({knows})"
+    );
 
     // the retired writer: never let again
     let retired = writer_of(dir, "retired");
@@ -120,25 +133,13 @@ fn read(dir: &Path) {
         took, retired,
         "row: retired.redb: the previous release never lets this build's retired writer again"
     );
-    // how this release lists the row: from v0.24.0, which knows the retired bit, as the retired
-    // row it is; before it, as unknown (N1_PREV_KNOWS_RETIRED, set by n1.sh from its version)
-    let knows = match std::env::var("N1_PREV_KNOWS_RETIRED").as_deref() {
-        Ok("1") => true,
-        Ok("0") => false,
-        other => panic!("N1_PREV_KNOWS_RETIRED must be 0 or 1 (n1.sh sets it), got {other:?}"),
-    };
     assert_eq!(
         listed.contains(&retired),
         knows,
-        "row: retired.redb: the retired row is {} here (this release knows the retired bit: \
-         {knows})",
+        "row: retired.redb: the retired row is {} here (this release knows the rows: {knows})",
         if knows { "listed" } else { "unknown (not listed)" }
     );
-    println!(
-        "N1-RETIRED retired.redb ok: the retired writer {retired} {} and never let again (ada \
-         took {took}); the edit landed",
-        if knows { "listed" } else { "not listed" }
-    );
+    println!("N1-RETIRED both ok; the edits landed");
 }
 
 fn produce(dir: &Path) {

@@ -172,17 +172,31 @@ impl Session {
             .map_err(|e| SessionError::from(e).report())?;
         let mut out = Vec::new();
         let mut bytes: u64 = 0;
+        // who made the compacted ones, read at the first of them
+        let mut compacted = None;
         for row in rows {
             let (Some(info), Some(rec)) = (row.info, row.record) else {
                 return Err(expired(base, "a change since is out of the revert window"));
             };
             let client = match row.client {
-                Some(c) => c,
-                // compacted: the author's client in this doc, as attribution has it
-                None => store
-                    .client_owned_by(self.doc_id, &info.author)
-                    .map_err(|e| SessionError::from(e).report())?
-                    .unwrap_or(0),
+                Some(c) => st.lives.at(c, row.seq),
+                // compacted into the snapshot: 0, nobody a client knows, when nothing says whose
+                None => {
+                    if compacted.is_none() {
+                        let w = store.compacted(self.doc_id, base);
+                        compacted = Some(w.map_err(|e| SessionError::from(e).report())?);
+                    }
+                    let c = compacted.as_ref().expect("just read");
+                    let c = c.writer(row.seq, &info.author);
+                    // the plant: the lowest of the author's writers, as it was
+                    match crate::beta_plant::planted("compacted-writer-guessed") {
+                        true => store
+                            .client_owned_by(self.doc_id, &info.author)
+                            .map_err(|e| SessionError::from(e).report())?
+                            .unwrap_or(0),
+                        false => c.map_or(0, |c| st.lives.at(c, row.seq)),
+                    }
+                }
             };
             let mut authored = row.authored;
             for r in rec.roots {

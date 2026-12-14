@@ -236,7 +236,16 @@ pub(super) fn sweep_stale(w: &WriteTransaction) -> Result<u64, StoreError> {
             let (k, _) = kv?;
             let key = k.value();
             let live = match versions.get(key)? {
-                Some(v) => !super::blob::dec_version(v.value())?.redacted,
+                // one that doesn't decode is that version's damage, never the whole store's: its log
+                // stays with it. A purge naming such a version is refused whole before it changes
+                // anything (`blob_purge_versions_with`), so none says it took the log and left it
+                Some(v) => match super::blob::dec_version(v.value()) {
+                    Ok(v) => !v.redacted,
+                    Err(e) if crate::beta_plant::planted("damaged-version-shuts-the-store") => {
+                        return Err(e);
+                    }
+                    Err(_) => true,
+                },
                 None => false,
             };
             if !live {

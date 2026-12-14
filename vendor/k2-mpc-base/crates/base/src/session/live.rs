@@ -35,6 +35,7 @@ mod grid_undo;
 mod group;
 mod history;
 mod keyed_view;
+mod lives;
 mod mint;
 mod native;
 mod native_cut;
@@ -131,12 +132,20 @@ use crate::{SharedText, SharedTexts};
 pub struct Joined {
     /// The connection: pass it to every call.
     pub conn: ConnId,
-    /// This connection's client ID in this doc. No two present connections share one. A
+    /// This connection's **writer** in this doc: the client ID its edits are made as, never the id
+    /// to tell its client ([`Self::wire_id`]). No two present connections share one. A
     /// new connection gets a fresh one, except an agent's, which takes back a client ID it
     /// used before when no present connection holds it (v0.9.7,
     /// [`Config::reuse_agent_clients`]). Every change made through it is attributed to it,
     /// and the store maps it to the pid.
     pub client: ClientId,
+    /// **The connection's own id: the one to tell its client** (`welcome.client`). It names this
+    /// connection alone, in the doc's whole life, and it is what every `client` of a change, a caret
+    /// and the roster names. `client` above is the writer, which a person's later connections may
+    /// have after this one ([`JoinOptions::device`]): the two differ from a writer's second
+    /// connection on, so a host that gives its clients the writer lets a tab that slept take
+    /// another's changes for its own.
+    pub wire_id: ClientId,
     pub version: Seq,
     /// The connection [`Session::join_replacing`] closed for this one; `None` from
     /// [`Session::join`] and [`Session::join_shared`], or when there was none to close. With
@@ -783,6 +792,8 @@ pub struct ChangeEvent {
     /// Version after the change. Versions are consecutive, so a gap means a missed event.
     pub version: Seq,
     pub pid: String,
+    /// The connection that made it, not the writer it was made as: its [`Joined::wire_id`], as its
+    /// client was told it. 0 when which one it was isn't known any more.
     pub client: ClientId,
     pub via: String,
     pub root: String,
@@ -896,7 +907,10 @@ enum Origin {
 /// One connection: the shared presence core (it derefs to it) plus the text's own.
 struct Member {
     pres: Presence,
+    /// The writer its edits are made as.
     client: ClientId,
+    /// What its client, and everyone, knows it by ([`Joined::wire_id`], `live/lives.rs`).
+    wire: ClientId,
     cursor: Option<Cursor>,
     /// Viewing range as a byte span of its root (carried: expanding), and when it was set.
     view: Option<(String, usize, usize)>,
@@ -1039,8 +1053,12 @@ struct State {
     /// The person-device writers the session knows ([`Config::reuse_person_writers`]): read
     /// from the store at load (when on), kept as leases come and go (`live/writers.rs`).
     writers: writers::Writers,
+    /// Which connection made which change, for a writer several have had (`live/lives.rs`).
+    lives: lives::Lives,
     /// The near-cap notice ([`AuditEvent::WritersNearCap`]) was given in this load.
     writers_told: bool,
+    /// [`AuditEvent::WriterPerVisit`] was given in this load.
+    visits_told: bool,
     hist: HashMap<String, History>,
     /// The version the session loaded (or reloaded) at: undo history before it was lost.
     loaded_seq: Seq,
@@ -1614,7 +1632,8 @@ fn planted_reusable_at_load(
             | ClientMutant::CapJoinOnly
             | ClientMutant::CapOnPromotion
             | ClientMutant::NoNearCapNotice
-            | ClientMutant::WatcherCountsWriter,
+            | ClientMutant::WatcherCountsWriter
+            | ClientMutant::ReaderCountsWriter,
         )
         | None => None,
     })
@@ -1929,6 +1948,7 @@ impl Session {
         } else {
             writers::Writers::default()
         };
+        let lives = lives::Lives::load(&store, doc_id)?;
         Ok(Self {
             host,
             config,
@@ -1961,7 +1981,9 @@ impl Session {
                 lost_through,
                 store_epoch: epoch,
                 writers,
+                lives,
                 writers_told: false,
+                visits_told: false,
                 hist: HashMap::new(),
                 loaded_seq: loaded_version,
                 last_version_seq,
@@ -2780,6 +2802,7 @@ impl Session {
                 return Ok(Joined {
                     conn: m.pres.conn,
                     client: m.client,
+                    wire_id: m.wire,
                     version: st.version,
                     replaced: None,
                     lease: m.lease.map(|l| WriterLease {
@@ -2829,6 +2852,7 @@ impl Session {
                 key,
                 stateless: shared,
                 reclaim: None,
+                prev,
             })
         });
         let person = person.filter(|_| writers::takes_part(&p));
@@ -2836,6 +2860,7 @@ impl Session {
         let mut handed_from = None;
         let mut lease = None;
         let (mut kept, mut prev_ended) = (false, None);
+        let mut wire = None;
         let picked = match &person {
             Some(pj) => {
                 // a bare `prev` closes nothing: the kit can't tell the old connection from a
@@ -2856,6 +2881,7 @@ impl Session {
                     }
                 }
                 let token = writers::new_token();
+                wire = Some(self.wire_of(st, &pick, pj.reclaim, pj.prev, token)?);
                 let writable = can_write && !pick.full;
                 self.lease_writer(st, pick.client, &p.pid, tag, token, writable);
                 lease = Some(writers::MemberLease {
@@ -2880,9 +2906,7 @@ impl Session {
                 // then reads only, under a writer the doc never holds)
                 writers_full = room.full;
                 let store = self.store(st)?;
-                let c = fresh_client(store, self.doc_id, |c| {
-                    st.members.iter().any(|m| m.client == c) || st.writers.contains(c)
-                })?;
+                let c = fresh_client(store, self.doc_id, |c| Self::id_taken(st, c))?;
                 // what the ID was minted for goes with its owner, so a later load knows: an
                 // agent's that edits through the session alone may be reused, an own
                 // replica's never (its replica may still write as it). Only for a participant
@@ -2903,6 +2927,8 @@ impl Session {
                 (c, keep)
             }
         };
+        // a writer of one connection alone (no lease), and an agent's: its own id
+        let wire = wire.unwrap_or(client);
         st.joins += 1;
         let mut pres = Presence::new(p, shared, watched(rights, watcher), stay, st.joins, now);
         pres.watcher = watcher;
@@ -2930,6 +2956,7 @@ impl Session {
         st.members.push(Member {
             pres,
             client,
+            wire,
             cursor: None,
             view: None,
             view_ms: None,
@@ -2953,7 +2980,7 @@ impl Session {
             .and_then(|c| {
                 st.members
                     .iter()
-                    .position(|m| m.client == c && m.p.pid == *pid && m.pres.conn != conn)
+                    .position(|m| m.wire == c && m.p.pid == *pid && m.pres.conn != conn)
             })
             .map(|i| {
                 let old = st.members[i].pres.conn;
@@ -2969,6 +2996,7 @@ impl Session {
         Ok(Joined {
             conn,
             client,
+            wire_id: wire,
             version: st.version,
             replaced,
             lease: lease.map(|l| WriterLease {
@@ -3201,7 +3229,7 @@ impl Session {
             entry.devices = devices
                 .into_iter()
                 .map(|m| super::participant::Device {
-                    client: m.client,
+                    client: m.wire,
                     cursor: caret(m),
                     label: m.label.clone(),
                     selection: None,
@@ -4877,6 +4905,7 @@ impl Session {
         let pid = st.members[i].p.pid.clone();
         let m = &st.members[i];
         let (client, via, obo) = (m.client, m.p.via.clone(), m.p.on_behalf_of.clone());
+        let wire = m.wire;
         // the author's kind as the host stamped it at join (an agent for a person is an agent),
         // recorded only with the session's switch on (`Config::record_author_kinds`)
         let author_kind = self.author_kind(m.p.kind.into());
@@ -4970,12 +4999,16 @@ impl Session {
         st.writers.writable(client);
         let writer_rows = st.writers.dirty();
         let records = native.map(|(r, _)| r);
+        // its connection's first change on a writer others have had: the mark that says so
+        let window = self.config.live_window_events;
+        let life = st.lives.mark(client, wire, st.version, window);
         let appended = self.commit_rows(
             st,
             &entries,
             &changes,
             &versions,
             &writer_rows,
+            life.as_ref(),
             records.as_deref(),
         );
         let seqs = match appended {
@@ -4993,6 +5026,9 @@ impl Session {
             }
         };
         st.writers.stored(&writer_rows);
+        if let (Some(life), Some(&first)) = (life, seqs.first()) {
+            st.lives.landed(first, life);
+        }
         // the change's owner row landed with it: D1's owners follow
         if let Some(o) = st.owners.as_mut() {
             o.entry(client).or_insert_with(|| pid.clone());
@@ -5007,6 +5043,7 @@ impl Session {
         if let Some(v) = versions.iter().map(|v| v.seq).max() {
             st.last_version_seq = st.last_version_seq.max(v);
         }
+        self.note_visits(st, i);
         st.last_change_ms = now;
         // bookkeeping
         let mut changed = Vec::new();
@@ -5034,7 +5071,7 @@ impl Session {
                 let ev = ChangeEvent {
                     version: *seq,
                     pid: pid.clone(),
-                    client,
+                    client: wire,
                     via: via.clone(),
                     root: root.clone(),
                     hunks: hunks.clone(),
@@ -5056,7 +5093,7 @@ impl Session {
                 let ev = ChangeEvent {
                     version: *seq,
                     pid: pid.clone(),
-                    client,
+                    client: wire,
                     via: via.clone(),
                     root: x.root().to_owned(),
                     hunks: Vec::new(),
@@ -5222,6 +5259,7 @@ impl Session {
     /// A change's one store transaction: its log rows, summaries, versions and person-writer
     /// rows, and a native doc's engine `records` (its pending ones, which then leave the doc's
     /// pending tail). Returns the log positions.
+    #[allow(clippy::too_many_arguments)]
     fn commit_rows(
         &self,
         st: &mut State,
@@ -5229,6 +5267,7 @@ impl Session {
         changes: &[NewChange],
         versions: &[Version],
         writers: &[(ClientId, String, crate::store::PersonWriterRow)],
+        life: Option<&crate::store::NewLife>,
         records: Option<&[Vec<u8>]>,
     ) -> Result<Vec<Seq>> {
         prof!("commit.store");
@@ -5252,6 +5291,7 @@ impl Session {
                 changes,
                 versions,
                 writers,
+                life,
                 &refs,
             )?;
             self.native_committed(st, gen)?;
@@ -5261,7 +5301,7 @@ impl Session {
             records.is_none(),
             "engine records without the native engine"
         );
-        Ok(s.commit_changes_with(self.doc_id, entries, changes, versions, writers)?)
+        Ok(s.commit_changes_with(self.doc_id, entries, changes, versions, writers, life)?)
     }
 
     /// The rows and the column mapping an undo, redo, revert or restore marks again: what it
@@ -5941,16 +5981,16 @@ impl Session {
     }
 
     /// After the doc reloaded at the store's durable state (grouped commits, a commit failed at
-    /// the disk): every connection closes ([`LeaveReason::RolledBack`]) and joins again under a
-    /// fresh writer. A connection's writer is told to its client when it joins (and the client
-    /// mints keys under it), and the lost changes it may have made under that writer reached
-    /// other members, so it can't go on writing as it, nor be given another one in place. The
-    /// recovery retired every reusable writer in the store (`store/seq_floor.rs`), so no join
-    /// takes one back; the doc's next version is past every lost one; and no version read
+    /// the disk): every connection closes ([`LeaveReason::RolledBack`]) and joins again. The lost
+    /// changes reached other members, so no connection goes on from a text that held them. On a
+    /// native doc nor does its writer: the lost changes may have reached a peer, and the client
+    /// mints keys under it, so the recovery retired every reusable writer (`store/seq_floor.rs`)
+    /// and each joins under a fresh one; on the standard engine a person's or an agent's is theirs
+    /// to take again. The doc's next version is past every lost one; and no version read
     /// before is a base any more.
     fn after_rollback(&self, st: &mut State) -> Result<()> {
-        // the plant: the members stay, writing as the writers the lost changes had
-        if !crate::beta_plant::planted("no-rotation-after-recovery") {
+        // the plant: the members stay, on the text that held the lost changes
+        if !crate::beta_plant::planted("rollback-keeps-connections") {
             for i in (0..st.members.len()).rev() {
                 self.remove_member(st, i, LeaveReason::RolledBack);
             }
@@ -5963,6 +6003,7 @@ impl Session {
         if self.config.reuse_person_writers {
             st.writers = writers::Writers::load(&store, self.doc_id, st.version, self.now())?;
         }
+        st.lives = lives::Lives::load(&store, self.doc_id)?;
         Ok(())
     }
 
@@ -6089,9 +6130,10 @@ impl Session {
                 return;
             }
         };
-        let res = self
-            .store(st)
-            .and_then(|s| Ok(s.compact(self.doc_id, st.version, &state)?));
+        let res = self.store(st).and_then(|s| {
+            let window = self.config.live_window_events;
+            Ok(s.compact_keeping(self.doc_id, st.version, &state, window)?)
+        });
         match res {
             Ok(()) => {
                 st.log_entries = 0;
@@ -7695,9 +7737,7 @@ impl Session {
                 if writers::planted_cap_on_external() && self.writer_room(st)?.full {
                     return Err(self.writers_full_error(st)?);
                 }
-                let c = fresh_client(&store, self.doc_id, |c| {
-                    st.members.iter().any(|m| m.client == c) || st.writers.contains(c)
-                })?;
+                let c = fresh_client(&store, self.doc_id, |c| Self::id_taken(st, c))?;
                 store.set_client(self.doc_id, c, EXTERNAL_PID)?;
                 c
             }

@@ -662,7 +662,8 @@ pub struct RosterEntry {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Device {
-    /// The connection's client ID ([`super::Joined::client`]): a client knows its own one.
+    /// The connection, not the writer its edits are made as: its [`super::Joined::wire_id`], as its
+    /// client was told it, so a client knows its own one.
     pub client: crate::doc::ClientId,
     /// This connection's caret, if it placed one.
     pub cursor: Option<CursorAt>,

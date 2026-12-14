@@ -327,6 +327,28 @@ pub(crate) struct RecordRoot {
     pub hunks: Vec<RecordHunk>,
 }
 
+/// Who made changes whose log entries are in the snapshot ([`DocStore::compacted`]).
+#[derive(Debug)]
+pub(crate) struct Compacted {
+    /// What the compaction kept ([`super::lives`]): every change still in the live window then.
+    runs: Vec<super::lives::Run>,
+    /// For a log an older kit compacted: the writer of the text a change holds,
+    by_text: HashMap<Seq, u64>,
+    /// and an author's writer, when they ever had one (a change that only deleted holds no text).
+    only: HashMap<String, Option<u64>>,
+}
+
+impl Compacted {
+    /// The writer of `author`'s change `seq`; `None` when nothing says. Never a guess: another of
+    /// the author's writers may be a sleeping tab's, which would take the change for its own.
+    pub(crate) fn writer(&self, seq: Seq, author: &str) -> Option<u64> {
+        let run = self.runs.iter().find(|(a, b, _)| (*a..=*b).contains(&seq));
+        run.map(|r| r.2)
+            .or_else(|| self.by_text.get(&seq).copied())
+            .or_else(|| self.only.get(author).copied().flatten())
+    }
+}
+
 /// One change of the live window ([`super::DocStore::window_rows`]).
 #[derive(Debug, Clone)]
 pub(crate) struct WindowRow {
@@ -1178,7 +1200,7 @@ impl DocStore {
         changes: &[NewChange],
         versions: &[Version],
     ) -> Result<Vec<Seq>, StoreError> {
-        self.commit_changes_with(id, entries, changes, versions, &[])
+        self.commit_changes_with(id, entries, changes, versions, &[], None)
     }
 
     /// [`Self::commit_changes`], with person-writer rows written in the same transaction
@@ -1191,8 +1213,9 @@ impl DocStore {
         changes: &[NewChange],
         versions: &[Version],
         writers: &[(crate::doc::ClientId, String, super::PersonWriterRow)],
+        life: Option<&super::NewLife>,
     ) -> Result<Vec<Seq>, StoreError> {
-        self.commit_in(id, entries, changes, versions, writers, None)
+        self.commit_in(id, entries, changes, versions, writers, life, None)
             .map(|(seqs, _)| seqs)
     }
 
@@ -1215,7 +1238,17 @@ impl DocStore {
         versions: &[Version],
         records: &[&[u8]],
     ) -> Result<(Vec<Seq>, super::NativeGen), StoreError> {
-        self.commit_native_changes_with(key, id, expected, entries, changes, versions, &[], records)
+        self.commit_native_changes_with(
+            key,
+            id,
+            expected,
+            entries,
+            changes,
+            versions,
+            &[],
+            None,
+            records,
+        )
     }
 
     /// [`Self::commit_native_changes`] with person-writer rows in the same transaction, as
@@ -1235,6 +1268,7 @@ impl DocStore {
         changes: &[NewChange],
         versions: &[Version],
         writers: &[(crate::doc::ClientId, String, super::PersonWriterRow)],
+        life: Option<&super::NewLife>,
         records: &[&[u8]],
     ) -> Result<(Vec<Seq>, super::NativeGen), StoreError> {
         let (seqs, gen) = self.commit_in(
@@ -1243,6 +1277,7 @@ impl DocStore {
             changes,
             versions,
             writers,
+            life,
             Some((key, expected, records)),
         )?;
         let gen = gen.ok_or(StoreError::Corrupt("a native commit with no engine store"))?;
@@ -1251,6 +1286,7 @@ impl DocStore {
 
     /// A commit's kit rows in `w`: the entries (their positions returned), each entry's client
     /// owner row when it has none, the person-writer rows, the changes and the versions.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn kit_rows_in(
         &self,
         w: &redb::WriteTransaction,
@@ -1259,6 +1295,7 @@ impl DocStore {
         changes: &[NewChange],
         versions: &[Version],
         writers: &[(crate::doc::ClientId, String, super::PersonWriterRow)],
+        life: Option<&super::NewLife>,
     ) -> Result<Vec<Seq>, StoreError> {
         debug_assert_eq!(entries.len(), changes.len());
         let seqs = {
@@ -1274,6 +1311,9 @@ impl DocStore {
             }
         }
         super::put_person_writers_in(w, id, writers)?;
+        if let Some(life) = life {
+            super::lives::put_in(w, id, &seqs, life)?;
+        }
         {
             prof!("store.put_changes");
             put_changes(w, id, &seqs, changes)?;
@@ -1287,7 +1327,7 @@ impl DocStore {
 
     /// The one commit transaction: entries, owners, writers, changes, versions, and (a native
     /// doc's) engine records.
-    #[allow(clippy::type_complexity)]
+    #[allow(clippy::type_complexity, clippy::too_many_arguments)]
     fn commit_in(
         &self,
         id: DocId,
@@ -1295,6 +1335,7 @@ impl DocStore {
         changes: &[NewChange],
         versions: &[Version],
         writers: &[(crate::doc::ClientId, String, super::PersonWriterRow)],
+        life: Option<&super::NewLife>,
         native: Option<(&GensKeyOf, &NativeGenOf, &[&[u8]])>,
     ) -> Result<(Vec<Seq>, Option<NativeGenOf>), StoreError> {
         debug_assert_eq!(entries.len(), changes.len());
@@ -1303,7 +1344,7 @@ impl DocStore {
             prof!("store.begin_write");
             self.begin_write()?
         };
-        let seqs = self.kit_rows_in(&w, id, entries, changes, versions, writers)?;
+        let seqs = self.kit_rows_in(&w, id, entries, changes, versions, writers, life)?;
         #[cfg(feature = "native")]
         let gen = match native {
             Some((key, expected, records)) if !records.is_empty() => Some(
@@ -1586,6 +1627,45 @@ impl DocStore {
             });
         }
         Ok(out)
+    }
+
+    /// Who made doc `id`'s changes after `after`, once their log entries are in its snapshot.
+    pub(crate) fn compacted(&self, id: DocId, after: Seq) -> Result<Compacted, StoreError> {
+        let runs = self.compacted_runs(id, after)?;
+        let r = self.begin_read()?;
+        let t = r.open_table(CHANGE_CLOCKS)?;
+        let (mut by_text, mut only) = (HashMap::new(), HashMap::new());
+        for kv in r
+            .open_table(super::CLIENTS)?
+            .range((id, 0)..=(id, u64::MAX))?
+        {
+            let (k, owner) = kv?;
+            let c = k.value().1;
+            only.entry(owner.value().to_owned())
+                .and_modify(|o| *o = None)
+                .or_insert(Some(c));
+            // a writer's clocks only grow, and so do its changes
+            for kv in t.range((id, c, 0)..=(id, c, u64::MAX))?.rev() {
+                // one that doesn't decode says nothing (its change is nobody's, or its author's only)
+                let (_, seq) = match dec_pair(kv?.1.value()) {
+                    Ok(pair) => pair,
+                    // the plant: no tab is told what it missed
+                    Err(e) if crate::beta_plant::planted("unread-clock-refuses-the-catch-up") => {
+                        return Err(e);
+                    }
+                    Err(_) => continue,
+                };
+                if seq <= after {
+                    break;
+                }
+                by_text.insert(seq, c);
+            }
+        }
+        Ok(Compacted {
+            runs,
+            by_text,
+            only,
+        })
     }
 
     /// The revert record of change `seq`, while it is in the window.

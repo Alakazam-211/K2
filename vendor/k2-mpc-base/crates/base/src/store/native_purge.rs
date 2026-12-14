@@ -196,7 +196,7 @@ impl DocStore {
         }
         w.open_table(NATIVE_GENS)?
             .insert(id, enc_gen(p.key, id, &g).as_slice())?;
-        let seqs = self.kit_rows_in(&w, id, p.entries, p.changes, &[], &[])?;
+        let seqs = self.kit_rows_in(&w, id, p.entries, p.changes, &[], &[], None)?;
         let counts = purge_in(&w, id, p.purge)?;
         let released = super::blob_refs::recompute_in(
             &w,

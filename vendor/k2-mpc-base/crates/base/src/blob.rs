@@ -376,7 +376,7 @@ impl BlobStore {
         s.finish_removals_at_open()?;
         {
             let _g = s.guard();
-            s.sweep_segments(false)?;
+            s.sweep_segments_at_open()?;
         }
         Ok(s)
     }
@@ -763,7 +763,8 @@ impl BlobStore {
     #[cfg(any(test, feature = "differential"))]
     #[doc(hidden)]
     pub fn pending_removals_for_tests(&self) -> Result<usize, BlobError> {
-        Ok(self.docs.chunk_removals(None)?.len())
+        let (list, unread) = self.docs.chunk_removals(None)?;
+        Ok(list.len() + unread)
     }
 
     /// Test-only: purge versions `vids` of doc `doc` in `space` with no session, as a session's

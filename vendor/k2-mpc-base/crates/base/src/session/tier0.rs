@@ -1652,6 +1652,7 @@ impl BlobSession {
                 return Ok(Joined {
                     conn: m.conn,
                     client: 0,
+                    wire_id: 0,
                     version: st.vid,
                     replaced: None,
                     lease: None,
@@ -1677,6 +1678,7 @@ impl BlobSession {
         Ok(Joined {
             conn,
             client: 0,
+            wire_id: 0,
             version: st.vid,
             replaced: None,
             lease: None,

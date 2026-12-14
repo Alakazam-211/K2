@@ -1924,6 +1924,9 @@ pub enum ClientMutant {
     /// a writer at its join, as one that could write (caught by `tests/writers_cap.rs`'s
     /// `cap_a_watcher_holds_no_counted_writer`).
     WatcherCountsWriter,
+    /// A connection that may only read, with a device key, makes the id it is leased a writer of
+    /// the doc, as it was (caught by `tests/writers_cap.rs`'s `cap_a_reader_takes_no_room`).
+    ReaderCountsWriter,
     /// A reclaim never takes its own writer back. Caught by `tests/person_writers.rs`, each at
     /// its row assert:
     /// - `r2_reconnect_half_open`: the reconnect's reclaim of its held writer isn't kept;
@@ -2960,6 +2963,8 @@ pub enum ChunkPlant {
     /// `removal-list-not-finished-at-open`: an open leaves the removal list a stop after a
     /// purge's commit left.
     RemovalListNotFinishedAtOpen,
+    /// `segments-not-swept-at-open`: an open leaves the segment files no row names.
+    SegmentsNotSweptAtOpen,
     /// `compaction-skips-dead-ranges`: a purge compacts only the segments holding a chunk it
     /// purged, not those with other dead ranges.
     CompactionSkipsDeadRanges,
@@ -3002,6 +3007,7 @@ impl ChunkPlant {
             "delete-space-leaves-segments" => Self::DeleteSpaceLeavesSegments,
             "purge-skips-compaction" => Self::PurgeSkipsCompaction,
             "removal-list-not-finished-at-open" => Self::RemovalListNotFinishedAtOpen,
+            "segments-not-swept-at-open" => Self::SegmentsNotSweptAtOpen,
             "compaction-skips-dead-ranges" => Self::CompactionSkipsDeadRanges,
             "compaction-output-not-waiting" => Self::CompactionOutputNotWaiting,
             "purge-skips-doc-lock" => Self::PurgeSkipsDocLock,

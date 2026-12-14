@@ -294,11 +294,20 @@ fn person_writer_rows() {
         "the state byte: leased and retired"
     );
     let mut other_version = enc;
-    other_version[1] = 2;
+    other_version[1] = 3;
     assert_eq!(
         dec_person_row(&other_version),
         None,
         "a later layout: unknown"
+    );
+    // what the kits before connection ids wrote: read as it is, and written as this one's, which
+    // they read as unknown, so they never hand out a writer this kit leased
+    let mut before = enc;
+    before[1] = 1;
+    assert_eq!(
+        (dec_person_row(&before), enc[1]),
+        (Some(row), 2),
+        "read by this kit, and not written so"
     );
     let mut bad_state = enc;
     bad_state[2] = 7;
@@ -3075,4 +3084,100 @@ fn a_native_doc_never_reaches_the_yrs_replay() {
     let d = Doc::from_store(S, &yrs).unwrap();
     assert_eq!(crate::doc::YRS_REPLAYS.with(|n| n.get()), 2);
     assert_eq!(d.text("source").unwrap(), "one\ntwo\n");
+}
+
+/// One doc whose own row doesn't decode never keeps the store shut after a stop: the open that
+/// retires writers (`seq_floor.rs`) takes such a doc for one this build can't read, and retires
+/// its. Grouped commits, the store's file copied while it was open, as a killed process leaves it.
+/// Plant `damaged-doc-shuts-the-store` caught at "the store opens".
+#[test]
+fn a_damaged_doc_never_shuts_the_store_after_a_stop() {
+    let t = TmpDir::new("damaged-doc");
+    let grouped =
+        StoreSettings::DEFAULT.with_commit_durability(CommitDurability::grouped(32, 100).unwrap());
+    let s = DocStore::open_with(t.db(), grouped).unwrap();
+    let (bad, good) = (meta("bad.md"), meta("good.md"));
+    let (bad, good) = (s.create(&bad).unwrap(), s.create(&good).unwrap());
+    for id in [bad, good] {
+        s.set_client_kind(id, 11, "bot", false).unwrap();
+    }
+    let w = s.begin_write().unwrap();
+    w.open_table(DOCS)
+        .unwrap()
+        .insert(bad, [0xff_u8; 3].as_slice())
+        .unwrap();
+    w.commit().unwrap();
+    s.flush().unwrap();
+    assert!(s.meta(bad).is_err(), "control: its row doesn't decode");
+    let left = t.0.join("left.redb");
+    std::fs::copy(t.db(), &left).unwrap();
+    let s = DocStore::open_with(&left, grouped);
+    assert!(s.is_ok(), "row: the store opens: {:?}", s.err());
+    let s = s.unwrap();
+    assert!(s.recovered().is_some(), "control: the open was a recovery");
+    assert!(s.meta(good).is_ok(), "row: its other doc is there");
+    assert!(
+        s.reusable_clients(good).unwrap().contains(&11),
+        "row: with its writer"
+    );
+    assert!(
+        s.reusable_clients(bad).unwrap().is_empty(),
+        "row: the damaged one's is retired"
+    );
+}
+
+/// A recovery that can't tell what a doc lost (its floor is one no doc can have) goes on without
+/// it, and no later open recovers it: so that doc is given no version again, text or stored, by a
+/// commit no load came before, after a clean close as well. The other doc's next version is at its
+/// floor. Plants `skipped-doc-not-noted` (the store doesn't say it skipped one, so nothing looks)
+/// and `skipped-doc-loads`, caught at "no version".
+#[test]
+fn a_doc_a_recovery_skipped_is_given_no_version_again() {
+    let t = TmpDir::new("skipped-doc");
+    let grouped =
+        StoreSettings::DEFAULT.with_commit_durability(CommitDurability::grouped(32, 100).unwrap());
+    let s = DocStore::open_with(t.db(), grouped).unwrap();
+    let (bad, good) = (meta("bad.md"), meta("good.md"));
+    let (bad, good) = (s.create(&bad).unwrap(), s.create(&good).unwrap());
+    let more = [entry("p1", 10, vec![1])];
+    for id in [bad, good] {
+        assert_eq!(s.append(id, &more).unwrap(), vec![1]);
+    }
+    s.flush().unwrap();
+    drop(s);
+    let floor = damage::meta_row(&t.db(), &format!("seq_floor/{good:020}")).unwrap();
+    assert!(floor > 2, "control: the floor is past the next version");
+    let left = t.0.join("left.redb");
+    // with the other floors, whose lost ranges stamp the store anyway, and without
+    for (space, alone) in [
+        ("seq", false),
+        ("blob", false),
+        ("seq", true),
+        ("blob", true),
+    ] {
+        std::fs::copy(t.db(), &left).unwrap();
+        damage::put_meta(&left, "grouped_open", 1);
+        if alone {
+            assert_eq!(damage::clear_meta(&left, "seq_floor/"), 2, "control");
+        }
+        damage::put_meta(&left, &format!("{space}_floor/{bad:020}"), u64::MAX);
+        // the recovery, then the open after it, which has none to do
+        for recovery in [true, false] {
+            let s = DocStore::open(&left).unwrap();
+            assert_eq!(s.recovered().is_some(), recovery, "control: {space}");
+            let given = match space {
+                "seq" => s.append(bad, &more).map(|v| v[0]),
+                _ => s.blob_before_next_in(&s.begin_write().unwrap(), bad, 1),
+            };
+            let refused = Err(StoreError::Corrupt("a version floor"));
+            assert_eq!(
+                given, refused,
+                "row: no version, {space}, alone {alone}, recovery {recovery}"
+            );
+            if recovery && space == "seq" && !alone {
+                let next = s.append(good, &more).unwrap();
+                assert_eq!(next, vec![floor], "row: the other doc's next");
+            }
+        }
+    }
 }

@@ -41,6 +41,8 @@
 //!   subscriber cut off for falling behind, a change whose frame would pass the frame cap. A
 //!   catch-up from a version (the changes since, under the cap) is not built: it would sit in
 //!   [`Session::watch_snapshot`], before the snapshot it replaces, served from the log.
+//!   So a watch never answers from the log: each frame is the live change's own, with its connection
+//!   ([`ChangeEvent::client`]). A catch-up must name it as `events_since` does (`live/lives.rs`).
 //! - **Gated:** a host that doesn't list [`KEYED_WATCH_FEATURE`] in a connection's
 //!   `welcome.features` gets no watch on it ([`Session::watch_keyed`] gives `None`), so none of
 //!   these frames ever reach it.
@@ -220,6 +222,7 @@ pub struct WatchChange {
     pub at_ms: u64,
     pub kind: ChangeKind,
     pub actor: WatchActor,
+    /// The connection that made it, not the writer ([`ChangeEvent::client`]).
     pub client: ClientId,
     pub via: String,
     pub on_behalf_of: Option<String>,
@@ -252,7 +255,7 @@ pub struct WatchRefusal {
     pub at_ms: u64,
     /// Who was refused (an App viewer gets a handle).
     pub actor: WatchActor,
-    /// The refused connection's client.
+    /// The refused connection, not its writer ([`super::Joined::wire_id`]).
     pub client: ClientId,
     /// The call's turn; `None` for an App viewer, as on a change frame.
     pub turn: Option<Turn>,
@@ -1979,7 +1982,7 @@ impl Session {
             return;
         };
         let actor = Self::watch_actor(st, &m.p.pid);
-        let client = m.client;
+        let client = m.wire;
         let holder = refused.holder.as_ref().map(|(pid, name, _)| {
             let mut h = Self::watch_actor(st, pid);
             if !st.members.iter().any(|m| m.p.pid == *pid) {

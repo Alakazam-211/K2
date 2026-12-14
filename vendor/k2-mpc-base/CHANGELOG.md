@@ -1,5 +1,70 @@
 # Changelog
 
+## v0.28.2
+
+A release on v0.28.1: each connection has an id of its own, so a host can give a person's writer to
+their next connection and a document stops filling up with their visits. The crate version is
+`0.28.2`; the client stays `0.27.0`. No change of the store or the wire format: `STORE_FORMAT`
+stays 6, `STORE_FORMAT_BASE` 5 and `STORE_FORMAT_READ` 8, and v0.28.1, v0.28.0 and v0.27.0 open a
+store it wrote. One it recovered after a stop that wasn't clean, with versions lost or a document it
+couldn't recover, opens in v0.23.0 and later. The packs of v0.28.0 pair with it.
+
+### Fixed
+
+- **A tab that slept never takes another tab's changes for its own.** A person's writer goes from
+  one of their connections to the next (with a device key, and for any person on a native
+  document). Clients recognise their own changes by the id they were told, which was the writer's:
+  a tab that came back after a later connection had typed on that writer took those changes for its
+  own unanswered edit, and the person wasn't told that their words had not arrived. Now each
+  connection has an id of its own (`docs/SESSIONS.md`, "Connection ids").
+  - **`Joined::wire_id` (new) is the id to tell a client** (`welcome.client`). `Joined::client`
+    stays the writer. The two are equal for a host that sends no device key on a standard document,
+    for agents, and for a writer's first connection, so such a host changes nothing.
+  - **Every `client` a client reads is now the connection's:** `ChangeEvent::client` (live, from
+    `events_since` and `edit_at_base`), `Device::client`, every roster event's, the keyed watch's.
+    `prev` (`JoinOptions::replacing`, `join_replacing`) takes it too. The log, blame, the document's
+    owners, key tags and audit events keep the writer. **A host that sends a device key must tell its
+    clients `wire_id`**: told `client`, they know neither their changes nor their carets.
+  - A change whose connection isn't known any more is client 0, nobody's.
+  - **Upgrade note:** going back to v0.28.1 or older and up again costs each person one extra writer
+    per device and document for each time: the older version never hands out a writer this one gave
+    (it reads their rows as unknown), so none of its changes passes for a connection of this one.
+- **A change compacted into the document's snapshot names its own writer.** `events_since` and the
+  live window named the first writer its author ever had, so a second tab's change could be taken
+  for the first's. A compaction now keeps who made each change still in the window. In a log an
+  older version compacted, the writer is read from the text the change holds; one that only deleted,
+  by an author with several writers, is client 0.
+- **A stop that wasn't clean leaves a standard document's writers to their people and agents.**
+  After one, with grouped commits or in a build with the native engine, each person and agent took
+  a new writer in every document, which the document then kept for good. Only a native document
+  needs that, and still does it.
+- **Someone who may only read is no writer of the document.** With a device key, a reader's
+  connection counted towards `Config::writers_max` until the document was loaded again, one for
+  each person and device, so enough readers left a writer no room. Now a connection counts from the
+  moment it may write. One let write into a full document is refused `MPC-E908`, as without a
+  device key.
+- **One document's damaged record never keeps the whole store shut.** Opening a store reads some
+  rows of every document: after a stop that wasn't clean, with grouped commits, each one's record,
+  its snapshot's and its version floor; at every open, its verb logs' versions; and with a blob
+  store, the list of files a purge still has to remove. One of them that didn't decode refused the
+  open for every document. Now the store opens, the others work, and the damaged document answers
+  for itself when it is opened (`MPC-E503`); its file isn't touched. The versions it may have given
+  out since the last one the store still knows are recorded as lost, so none is given out twice. A
+  version floor, or a lost range, that no document can have refuses that document too, where its next
+  versions could have started again from a small number; the store then asks for a kit that keeps
+  version floors (v0.23.0 or later), as after any recovery that recorded lost versions.
+- **A purge's list of files still to remove:** an entry that doesn't decode stays and is counted as
+  left. The file it names is removed all the same, when the blob store opens and at each `gc`.
+- **Keys of a later version in the store's own table are left as they are**, the connection marks
+  among them: they keep neither the store nor a document shut.
+
+### Added
+
+- **`AuditEvent::WriterPerVisit { key, pid, writers, why }`**: once per load, when a person whose
+  host passes no device key types on a new writer and owns `WRITERS_PER_PERSON_NOTICE` (8) or more in
+  the document. Each visit then leaves one more, for good, up to `Config::writers_max`. `why` says
+  what to do: pass `JoinOptions::device`.
+
 ## v0.28.1
 
 A fix release on v0.28.0: a file that a person saved from another app could be written over, and the

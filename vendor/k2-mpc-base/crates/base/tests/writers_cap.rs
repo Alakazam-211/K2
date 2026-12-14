@@ -11,6 +11,8 @@
 //!   cap (and count);
 //! - `cap_counts_a_rights_gain`: a read-only connection that gains edit rights at the cap
 //!   stays read-only;
+//! - `cap_a_reader_takes_no_room`: readers, each with a device key, are no writers of the doc;
+//! - `cap_a_reader_let_write_counts_from_then_on`: one let write is, and stays one;
 //! - `cap_new_agent_pid_read_only`: an agent reuses its own writer at the cap; a new agent
 //!   reads only;
 //! - `cap_a_watcher_holds_no_counted_writer`: a connection watching past `participants_max`
@@ -25,7 +27,7 @@
 //! Planted faults (`MPC_STRUCT_MUTANT`, the setting echoed), each caught at a row assert:
 //! `cap-unchecked` (`ClientMutant::CapUnchecked`), `cap-takes-newest-parked`,
 //! `cap-on-external`, `cap-join-only`, `cap-on-promotion`, `no-near-cap-notice`,
-//! `watcher-counts-writer`.
+//! `watcher-counts-writer`, `reader-counts-writer`.
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
@@ -52,6 +54,7 @@ fn under_mutant<R>(f: impl FnOnce() -> R) -> R {
         Ok("cap-on-promotion") => with_client_mutant(ClientMutant::CapOnPromotion, f),
         Ok("no-near-cap-notice") => with_client_mutant(ClientMutant::NoNearCapNotice, f),
         Ok("watcher-counts-writer") => with_client_mutant(ClientMutant::WatcherCountsWriter, f),
+        Ok("reader-counts-writer") => with_client_mutant(ClientMutant::ReaderCountsWriter, f),
         Ok(other) => panic!("MPC_STRUCT_MUTANT={other}: not a mutant this suite plants"),
         Err(_) => f(),
     }
@@ -370,6 +373,119 @@ fn cap_counts_a_rights_gain() {
         );
         assert_eq!(text(&s, v.conn), before, "row: nothing changed");
         type_more(&s, ed.conn, " again").unwrap();
+    });
+}
+
+/// The two ways a host joins someone with a device key.
+#[derive(Clone, Copy, Debug)]
+enum Road {
+    /// A tab: a lease its next connection takes back.
+    Tab,
+    /// One connection for each of a person's calls, with no state of its client's.
+    Shared,
+}
+
+fn by(s: &Session, road: Road, p: Participant) -> Joined {
+    let key = format!("{}'s laptop", p.pid);
+    let o = match road {
+        Road::Tab => JoinOptions::new().device(key),
+        Road::Shared => JoinOptions::new().shared(true).device_stateless(key),
+    };
+    s.join_with(p, Stay::Held, &o).unwrap()
+}
+
+/// People and guests who may only read, each on a device of their own, are no writers of the doc,
+/// however many come: one after another, and at once. Whoever may write then finds the room there
+/// was. Plant `reader-counts-writer`.
+#[test]
+fn cap_a_reader_takes_no_room() {
+    under_mutant(|| {
+        for road in [Road::Tab, Road::Shared] {
+            let f = fx("cr", |c| c.writers_max = 4);
+            let (s, id) = (f.s(), f.doc_id(&key("a.md")));
+            let p1 = by(&s, road, person("p1"));
+            type_more(&s, p1.conn, "p1 ").unwrap(); // the import and p1: 2 writers
+            let reader = |i: usize| {
+                let mut p = person(&format!("r{i}"));
+                if i % 2 == 1 {
+                    p.kind = ParticipantKind::App;
+                }
+                f.grant(&p.pid, Rights::read_only());
+                let j = by(&s, road, p);
+                assert!(!j.writers_full, "control: r{i} needs no writer");
+                let e = type_more(&s, j.conn, "r").unwrap_err();
+                assert_eq!(e, "MPC-E102", "control: r{i} may only read");
+                j.conn
+            };
+            for i in 0..50 {
+                assert!(s.leave(reader(i)).unwrap());
+            }
+            let here: Vec<ConnId> = (50..60).map(reader).collect();
+            for p in ["p2", "p3"] {
+                let j = by(&s, road, person(p));
+                assert!(!j.writers_full, "row: {road:?}: {p} may write, and can");
+                type_more(&s, j.conn, p).unwrap();
+            }
+            // and then the doc is full, of the four who wrote
+            assert!(by(&s, road, person("p4")).writers_full, "control: {road:?}");
+            // a reader let write into it needs room as anybody does
+            f.grant("r50", Rights::editor());
+            let e = type_more(&s, here[0], "r50").unwrap_err();
+            assert_eq!(e, "MPC-E908", "row: {road:?}: r50, let write too late");
+            let owned = f.store.clients_of(id).unwrap();
+            assert_eq!(owned.len(), 4, "row: {road:?}: {owned:?}");
+            for c in here {
+                assert!(s.leave(c).unwrap());
+            }
+        }
+    });
+}
+
+/// Who reads first and is then let write counts from then on, typed or not; who may only read
+/// again keeps what they wrote under their name, and their writer, in this load and the next.
+#[test]
+fn cap_a_reader_let_write_counts_from_then_on() {
+    under_mutant(|| {
+        for road in [Road::Tab, Road::Shared] {
+            let f = fx("cg", |c| c.writers_max = 3);
+            let (s, id) = (f.s(), f.doc_id(&key("a.md")));
+            f.grant("p1", Rights::full()); // who wrote what needs the history right
+            let p1 = by(&s, road, person("p1"));
+            type_more(&s, p1.conn, "p1\n").unwrap(); // the import and p1: 2 writers
+            f.grant("rea", Rights::read_only());
+            let rea = by(&s, road, person("rea"));
+            f.grant("rea", Rights::editor());
+            text(&s, rea.conn); // the kit asks for her rights at each call
+            let p2 = by(&s, road, person("p2"));
+            assert!(
+                p2.writers_full,
+                "row: {road:?}: rea counts before she types"
+            );
+            type_more(&s, rea.conn, "rea's\n").unwrap();
+            f.grant("rea", Rights::read_only());
+            assert!(
+                type_more(&s, rea.conn, "more").is_err(),
+                "control: {road:?}"
+            );
+            let hers = |s: &Session, when: &str| {
+                let conn = by(s, road, person("p1")).conn;
+                let b = s.blame(conn, ROOT, None).unwrap();
+                let line = b.lines.iter().find(|l| l.text == "rea's");
+                let author = line.map(|l| l.author.as_str());
+                assert_eq!(author, Some("rea"), "row: {road:?}: {when}: her line");
+                let owner = f.store.client_owner(id, rea.client).unwrap();
+                assert_eq!(owner.as_deref(), Some("rea"), "row: {road:?}: {when}");
+                let p3 = by(s, road, person("p3"));
+                assert!(p3.writers_full, "row: {road:?}: {when}: her writer counts");
+            };
+            hers(&s, "while she reads");
+            s.leave(rea.conn).unwrap();
+            hers(&s, "once she left");
+            f.mgr.close(&key("a.md"), "test").unwrap();
+            let s = f.s();
+            by(&s, road, person("rea"));
+            hers(&s, "in the next load");
+        }
     });
 }
 

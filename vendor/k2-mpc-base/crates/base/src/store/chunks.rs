@@ -1111,25 +1111,36 @@ impl DocStore {
     }
 
     /// The removal list's entries, as (doc, segment, space no): every doc's, or doc `doc`'s.
+    /// Beside them, how many there are that don't decode.
+    #[allow(clippy::type_complexity)]
     pub(crate) fn chunk_removals(
         &self,
         doc: Option<DocId>,
-    ) -> Result<Vec<(DocId, u64, u64)>, StoreError> {
+    ) -> Result<(Vec<(DocId, u64, u64)>, usize), StoreError> {
         let r = self.begin_read()?;
         let Some(t) = open_opt(&r, DOC_REMOVALS)? else {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), 0));
         };
         let range = match doc {
             Some(d) => (d, 0)..=(d, u64::MAX),
             None => (0, 0)..=(u64::MAX, u64::MAX),
         };
-        let mut out = Vec::new();
+        let (mut out, mut unread) = (Vec::new(), 0);
         for kv in t.range(range)? {
             let (k, v) = kv?;
             let (d, seg) = k.value();
-            out.push((d, seg, dec_removal(v.value())?));
+            match dec_removal(v.value()) {
+                Ok(no) => out.push((d, seg, no)),
+                // the plant: one doc's keeps every blob store over this file shut
+                Err(e) if crate::beta_plant::planted("damaged-removal-shuts-the-store") => {
+                    return Err(e);
+                }
+                // left where it is, and counted. The file it names has no segment row, so the blob
+                // store's sweep deletes it: every doc's, at the blob store's open and at each `gc`
+                Err(_) => unread += 1,
+            }
         }
-        Ok(out)
+        Ok((out, unread))
     }
 
     /// Clear the removal list's entries `done` (their files are deleted), in one transaction.

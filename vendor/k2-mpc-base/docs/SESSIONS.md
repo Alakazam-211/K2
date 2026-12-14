@@ -399,15 +399,60 @@ that person's writers on that device instead:
   (every person then takes one fresh writer on that store) when the last opener didn't close
   the store cleanly (a process killed or stopped, or a backup or copy taken while it was open), when the store file
   isn't the recorded one (another file or another path: a copy, a move, a restore written as a
-  new file), or when the incarnation is missing. The same open retires every other writer a
-  join could reuse (an agent's, a person's on a host's device), as a grouped store's recovery
-  does: their tags don't follow the incarnation, so a restored older store would otherwise
-  continue their lines. A host sees nothing but one fresh writer per person and per agent;
+  new file), or when the incarnation is missing. The same open retires every other writer of a
+  native document a join could reuse (an agent's, a person's on a host's device), as a grouped store's
+  recovery does: their tags don't follow the incarnation, so a restored older store would otherwise
+  continue their lines. A document on the standard engine keeps its writers (its changes never leave
+  the store). A host sees nothing but one fresh writer per person and per agent;
   each keeps its name (blame and the doc's owners name the same participant). **Restore a native store as a new file** (copy it to a new file and move that
   into place), never by writing over the live file in place: a cleanly closed backup written
   over the same file is the one case the store can't tell from itself. A refused re-sent
   change, where it is detected, is `MPC-E183` `native_equivocation` (exit 2), the engine's
   code beside it.
+
+### Connection ids
+
+A writer goes from one of a person's connections to the next (above, and for a person on a native
+document). A client recognises its own changes by an id, so the id it is told is **the
+connection's, not the writer's**: `Joined::wire_id`, one for each connection, never another's in
+that document, and never a writer's there (nor is a new writer's ever one a connection goes by,
+while the document still holds a mark of it).
+
+- **A host tells its client `Joined::wire_id`** (`welcome.client`), and passes the same number back
+  as `prev`. `Joined::client` stays the writer. For an agent, an own replica, a host that sends no
+  device key and a writer's first connection the two are equal; from a writer's second connection
+  on they differ. A host that tells its clients the writer lets a tab that slept past its park
+  take the next connection's changes for its own unanswered edit, and the person's words go.
+- **A reclaim that keeps its writer keeps its id** (`Joined::kept`) while the document stays
+  loaded, and after a restart when the writer's last change was made under it and `prev` names it.
+  Otherwise the connection has a new one; its client settles its edits under both.
+- **The store remembers** which connection made which change: one small row (a mark) in the
+  transaction of a connection's first change on a writer others have had, so `since` answers
+  after a restart what it answers before. Marks whose changes are all older than the live window
+  (`Config::live_window_events`) go with the next one written: a document holds at most one for
+  each such change in the window and two for each writer, however many visits it has had. When a
+  document's log is compacted into its snapshot, who made the changes still in the window is kept
+  too (one row for each run of one writer's changes, gone once the window is past it). Past the
+  window `since` is refused `MPC-E112` as ever: the client takes the whole text and tells its
+  person of an edit nobody answered.
+- **Client 0 is nobody's.** A change has it when nothing says which connection made it: one that
+  only deleted, by a person with several writers, in a log that an older kit compacted. Its own
+  client then reports a landed deletion as unanswered; a guess could make another's change pass for
+  a person's lost words.
+- **No format bump.** A kit before this one opens the store, reads the marks as nothing it knows
+  and keeps them. It hands out none of the writers this kit gave a person (their rows read as a
+  later layout to it), so its changes are under writers of their own. A document from before has no
+  marks: its changes carry the writer's id, which is what their connections were told.
+
+Where the **connection** shows, and where the **writer** does. Never compare one with the other:
+
+| The connection (`Joined::wire_id`) | The writer (`Joined::client`) |
+|---|---|
+| `ChangeEvent::client`: subscriptions, `events_since`, what `edit_at_base` returns | `Joined::client`, `WriterLease::client` |
+| `Device::client` and the `client` of every roster event (carets, selections, ranges) | the log's entries (`LogEntry::client`) |
+| the watch's `WatchChange::client` and `WatchRefusal::client`; on the wire every `client` | blame and the document's owners (`DocStore::clients_of`, `client_owner`) |
+| `prev`: `JoinOptions::replacing`, `Session::join_replacing` | `Session::writer_tag`, the tag of a minted key |
+| | `AuditEvent::Joined::client` and the other audit events |
 
 ### The writers cap
 
@@ -436,6 +481,12 @@ whatever its rights, so its writer counts only once the host lets it in (`promot
 - **The notice:** `AuditEvent::WritersNearCap { key, count, max }`, once per load, when the doc
   holds 80% of `writers_max`, or of `WRITERS_NOTICE_MAX` (8,192) when there is no cap, so a
   host sees the growth before any cap is set.
+- **The notice that visits leave writers:** `AuditEvent::WriterPerVisit { key, pid, writers, why }`,
+  once per load, when a person on a join with no device key types on a new writer and owns
+  `WRITERS_PER_PERSON_NOTICE` (8) or more in this document. Each visit then adds one for good, up to
+  the cap, where the document is closed to everybody new. `why` says what to do: pass
+  `JoinOptions::device`. Never for a host that sends a key, for people who only read, for agents, or
+  on a native document (the store is the device there).
 
 ### On-behalf edits and approvals
 
@@ -778,9 +829,10 @@ in effect, for `capabilities`.
   it gave out; the floor is raised, in a commit that waits for the disk, at most once per
   `max_changes` changes. An open after a grouped opener's unclean close is a recovery: it
   records the versions between the doc's newest kept change and its floor as lost, and every
-  writer a later join could take back (an agent's, a person's on a device) is retired, so every
-  writer after it is fresh. The doc's next version is past every lost one; a `write --base`, an
-  `events_since` or the live window from a lost version is refused `MPC-E112` `base_expired`
+  writer of a native document a later join could take back (an agent's, a person's on a device) is
+  retired, so every writer after it there is fresh. The document's next version is past every lost
+  one; a `write --base`, an `events_since` or the live window from a lost version is refused
+  `MPC-E112` `base_expired`
   (exit 8): read the doc again and redo the change at the version read. A blob doc's versions
   keep a floor of their own, and a `--base` at a lost one is refused the same way. The floor
   covers the kit's versions. A later update of the native engine adds its part: after a
@@ -790,13 +842,22 @@ in effect, for `capabilities`.
   and write of that store's docs is refused `MPC-E526` `store_recovering` (exit 1: retry). The
   tick then reopens the store at its durable state (`AuditEvent::StoreRolledBack`), reloads
   every live doc from it (`AuditEvent::RolledBack { key, lost_from, durable_seq }` each), and
-  closes every connection with `LeaveReason::RolledBack` (wire `rolled_back`): a connection's
-  writer may have made lost changes others received, so each joins again under a fresh writer
-  and reads the doc again. A blob doc's session is closed and reloads at its next open.
-- **An older kit and a store that lost a group.** A recovery that recorded lost versions stamps
-  the store's features word with `FEATURE_SEQ_FLOOR`: a kit without the seq floor refuses the
-  store at open, `MPC-E502` `store_newer`, rather than give a lost version out again. A grouped
-  store closed cleanly, or one that never lost a version, stays readable by older kits.
+  closes every connection with `LeaveReason::RolledBack` (wire `rolled_back`): each joins again
+  and reads the doc again, on a native document under a fresh writer (its lost changes may have
+  reached others; on the standard engine no peer holds any, so a person's or agent's writer is
+  theirs to take again). A blob doc's session is closed and reloads at its next open.
+- **One document's damaged rows.** An open, a recovery among them, never fails for one document's
+  row that doesn't decode, nor for a key in the store's own table it doesn't know (a later kit's):
+  the others work, and that document answers for itself when it is loaded, `MPC-E503`, its file
+  left as it is. A snapshot that doesn't decode: its newest version is what its log and its changes
+  say, and the versions past that up to its floor are lost. A floor, or a lost range, that no
+  document can have: the document is refused wherever it is loaded or given a version, at every open
+  after too.
+- **An older kit and a store that lost a group.** A recovery that recorded lost versions, or met a
+  document whose own can't be told, stamps the store's features word with `FEATURE_SEQ_FLOOR`: a
+  kit without the seq floor refuses the store at open, `MPC-E502` `store_newer`, rather than give a
+  lost version out again. A grouped store closed cleanly, or one that never lost a version, stays
+  readable by older kits.
 
 ### Which to use
 

@@ -405,7 +405,8 @@ impl Session {
         let before = self.seen(st)?;
         let rows = store.blame_rows(self.doc_id, st.doc.max_clock())?;
         let target = self.switch_target(&mut asked, to_native)?;
-        let taken = |c: ClientId| rows.owners.contains_key(&c);
+        // nor one a connection goes by: its client would take that writer's changes for its own
+        let taken = |c: ClientId| rows.owners.contains_key(&c) || Self::id_taken(st, c);
         #[allow(unused_mut)]
         let mut r = remint::remint(&st.doc, &rows, target, Fresh::Mint(&taken))?;
         #[cfg(test)]
@@ -1189,7 +1190,9 @@ fn revert_carry(
     let old_rows = cx.store.old_copy_rows(cx.id, old.max_clock(), &parked)?;
     let cur_rows = cx.store.blame_rows(cx.id, current.max_clock())?;
     let switched = ClientMap::decode(&m.map)?;
-    let taken = |c: ClientId| cur_rows.owners.contains_key(&c);
+    let marks = cx.store.life_marks(cx.id)?;
+    let named = |c: ClientId| marks.iter().any(|m| m.2 == c);
+    let taken = |c: ClientId| cur_rows.owners.contains_key(&c) || named(c);
     #[allow(unused_mut)]
     let mut r = remint::carry(
         old, &old_rows, &switched, current, &cur_rows, m.head, &taken,

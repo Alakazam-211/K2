@@ -259,6 +259,8 @@ impl DocStore {
             // native bit with it (as a delete does)
             super::features::clear_native_if_none(&w)?;
             super::engine_switch::drop_table_if_empty(&w)?;
+            // which connection made the text doc's changes: its log is gone
+            super::lives::erase_in(&w, id)?;
             // the blob doc
             w.open_table(DOCS)?
                 .insert(id, enc_meta(p.meta).as_slice())?;

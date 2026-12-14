@@ -45,6 +45,7 @@ const PLAN_TRIES: usize = 3;
 enum Plant {
     PurgeSkipsCompaction,
     RemovalListNotFinishedAtOpen,
+    SegmentsNotSweptAtOpen,
     CompactionSkipsDeadRanges,
     CompactionOutputNotWaiting,
     PurgeSkipsDocLock,
@@ -59,6 +60,7 @@ fn planted(p: Plant) -> bool {
         let want = match p {
             Plant::PurgeSkipsCompaction => C::PurgeSkipsCompaction,
             Plant::RemovalListNotFinishedAtOpen => C::RemovalListNotFinishedAtOpen,
+            Plant::SegmentsNotSweptAtOpen => C::SegmentsNotSweptAtOpen,
             Plant::CompactionSkipsDeadRanges => C::CompactionSkipsDeadRanges,
             Plant::CompactionOutputNotWaiting => C::CompactionOutputNotWaiting,
             Plant::PurgeSkipsDocLock => C::PurgeSkipsDocLock,
@@ -270,9 +272,10 @@ impl BlobStore {
 
     /// Delete the files on the removal list (every doc's, or doc `doc`'s) and clear their
     /// entries in one transaction; an entry whose file can't be deleted stays, for the next
-    /// try. Returns the entries left.
+    /// try, and so does one that doesn't decode, whose file the sweep of segments no row names
+    /// deletes. Returns the entries left, both kinds.
     pub(super) fn finish_removals(&self, doc: Option<DocId>) -> Result<usize, BlobError> {
-        let list = self.docs.chunk_removals(doc)?;
+        let (list, unread) = self.docs.chunk_removals(doc)?;
         let mut done = Vec::with_capacity(list.len());
         for (d, seg, no) in &list {
             match fs::remove_file(segment_path(&self.dir, *no, *d, *seg)) {
@@ -284,13 +287,22 @@ impl BlobStore {
         if !done.is_empty() {
             self.docs.chunk_clear_removals(&done)?;
         }
-        Ok(list.len() - done.len())
+        Ok(list.len() - done.len() + unread)
     }
 
     /// The removal list finished at an open (before any session), unless planted off.
     pub(super) fn finish_removals_at_open(&self) -> Result<(), BlobError> {
         if !planted(Plant::RemovalListNotFinishedAtOpen) {
             self.finish_removals(None)?;
+        }
+        Ok(())
+    }
+
+    /// The segment files no row names, every doc's, deleted at an open (no write waits on one yet),
+    /// unless planted off. The caller holds the blob store's lock.
+    pub(super) fn sweep_segments_at_open(&self) -> Result<(), BlobError> {
+        if !planted(Plant::SegmentsNotSweptAtOpen) {
+            self.sweep_segments(false)?;
         }
         Ok(())
     }

@@ -3306,6 +3306,9 @@ fn unload_cut_of(f: &Fx, host: bool) -> NativeCut {
 /// An outside save a store refuses.
 mod unrecorded_saves;
 
+/// The id a connection goes by, on a writer several connections have had.
+mod connection_ids;
+
 /// `capabilities` lists whether a host release is set.
 #[test]
 fn capabilities_list_the_host_release() {

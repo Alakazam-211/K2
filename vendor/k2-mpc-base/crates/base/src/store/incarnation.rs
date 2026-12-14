@@ -17,13 +17,13 @@
 //!   canonical path on every platform): a copy, a move, a restore written as a new file;
 //! - the incarnation isn't there (a new store, or one whose rows were removed).
 //!
-//! A rotation also retires every other writer a join could reuse, in the same transaction
+//! A rotation also retires every other writer of a native doc a join could reuse, in the same transaction
 //! (`seq_floor.rs`'s `retire_reusable_writers`, shared with a grouped store's recovery): an
 //! agent's (`Config::reuse_agent_clients`) and a person's on a host's device. Their tags
 //! don't bind the epoch, so without it a restored older store would continue their lines
 //! from a point the original went past.
 //!
-//! A host sees nothing of a rotation but a fresh writer for each person and agent once (their
+//! A host sees nothing of a rotation but a fresh writer for each person and agent of a native doc once (their
 //! owner rows stay: authorship names the same participant). **Not detected:** a cleanly
 //! closed backup restored in place over the same file (same path, same inode). A host that
 //! restores a native store restores it as a new file, or removes these rows
@@ -109,8 +109,8 @@ pub(super) fn take(w: &redb::WriteTransaction, path: &Path) -> Result<Incarnatio
     let rotate = rotation != Rotation::Kept
         && !(epoch.is_some() && crate::beta_plant::planted("no-rotation-on-restore"));
     if rotate {
-        // every other reusable writer goes with the epoch (an agent's, a person's on a host's
-        // device): its line may be behind what a copy's original, or a peer, holds
+        // every other reusable writer of a native doc goes with the epoch (an agent's, a person's on
+        // a host's device): its line may be behind what a copy's original, or a peer, holds
         super::seq_floor::retire_reusable_writers(w)?;
     }
     let epoch = match epoch {

@@ -153,7 +153,8 @@ pub enum RosterEvent {
         /// A client whose text is at another version maps them through the changes between
         /// (e.g. [`super::Session::events_since`]).
         version: Seq,
-        /// The connection whose caret this is, or `None` for the participant's own caret
+        /// The connection whose caret this is, not its writer ([`super::Joined::wire_id`]), or
+        /// `None` for the participant's own caret
         /// ([`RosterEntry::cursor`]; see above). v0.10.1.
         client: Option<ClientId>,
     },

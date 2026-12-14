@@ -558,7 +558,7 @@ impl DocStore {
             return Ok(last);
         }
         let meta = w.open_table(META)?;
-        let lost = super::seq_floor::lost_through(&meta, super::seq_floor::Space::Blob, id)?;
+        let lost = super::seq_floor::issued_through(&meta, super::seq_floor::Space::Blob, id)?;
         Ok(last.max(lost))
     }
 

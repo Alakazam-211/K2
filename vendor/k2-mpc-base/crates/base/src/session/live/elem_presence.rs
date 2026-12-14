@@ -107,7 +107,7 @@ pub(super) fn fold(conns: &[&Member], entry: &mut RosterEntry) {
     entry.view_address = conns.iter().find_map(|m| m.elem.view_address.clone());
     entry.time = conns.iter().find_map(|m| m.elem.time.clone());
     for d in &mut entry.devices {
-        if let Some(m) = conns.iter().find(|m| m.client == d.client) {
+        if let Some(m) = conns.iter().find(|m| m.wire == d.client) {
             d.selection = m.elem.selection.clone();
             d.pointer = m.elem.pointer;
             d.viewport = m.elem.viewport;

@@ -26,6 +26,8 @@ mod blob;
 mod blob_refs;
 mod blob_struct;
 mod chunks;
+#[cfg(test)]
+pub(crate) mod damage;
 mod delete;
 mod demoted;
 pub(crate) mod enc;
@@ -37,6 +39,7 @@ mod history;
 mod incarnation;
 mod live_carrier;
 mod live_copies;
+mod lives;
 mod native;
 #[cfg(feature = "native")]
 mod native_cut;
@@ -108,6 +111,7 @@ pub(crate) use incarnation::Rotation;
 pub(crate) use incarnation::{store_device_key, Incarnation};
 pub(crate) use live_carrier::{Released, LIVE_SLOT};
 pub use live_copies::LiveCopyRow;
+pub(crate) use lives::NewLife;
 #[cfg(all(test, feature = "native"))]
 pub(crate) use native::{under as under_native_plant, NativePlant};
 #[cfg(feature = "native")]
@@ -364,8 +368,10 @@ const KIND_OWN_REPLICA: u8 = 1;
 /// never hands one out either; it copies and erases the rows as bytes.
 const KIND_PERSON_DEVICE: u8 = 2;
 /// [`KIND_PERSON_DEVICE`] rows' layout version: a row of another version (a later kit's) is
-/// read as unknown, never reused.
-const PERSON_ROW_VERSION: u8 = 1;
+/// read as unknown, never reused. 2 since a writer's later connections go by ids of their own
+/// (`lives.rs`): the same layout as 1, which an older kit wrote and this one still takes, so an
+/// older kit never hands out a writer this one leased (it would mark no connection of its own).
+const PERSON_ROW_VERSION: u8 = 2;
 /// [`KIND_PERSON_DEVICE`] rows' length: kind, version, state, device tag (16), token, ended
 /// token, ended version, ended time (8 each).
 const PERSON_ROW_LEN: usize = 3 + 16 + 8 * 4;
@@ -391,7 +397,8 @@ pub struct PersonWriterRow {
     /// When it ended (the host's clock), for the park expiry.
     pub ended_ms: u64,
     /// Retired: never let again, to any connection (a recovery, or an open whose writer
-    /// incarnation rotated: `seq_floor.rs`'s `retire_reusable_writers`). The rest of the row
+    /// incarnation rotated: `seq_floor.rs`'s `retire_reusable_writers`, a native doc's only; a
+    /// standard doc's row has it from an older kit). The rest of the row
     /// stays, so a late reclaim of its last lease is still told when that lease ended.
     pub retired: bool,
 }
@@ -411,7 +418,10 @@ impl PersonWriterRow {
 fn enc_person_row(r: &PersonWriterRow) -> [u8; PERSON_ROW_LEN] {
     let mut b = [0u8; PERSON_ROW_LEN];
     b[0] = KIND_PERSON_DEVICE;
-    b[1] = PERSON_ROW_VERSION;
+    // the plant (N-1, `tools/n1/n1.sh node-retired`): as before connection ids, so an older kit hands
+    // this one's writers out
+    let before = crate::beta_plant::planted("person-row-as-before");
+    b[1] = PERSON_ROW_VERSION - u8::from(before);
     // the state: bit 0 leased, bit 1 retired (a kit before the retired bit reads a row with
     // it set as unknown: never reused)
     // the plant (N-1, `tools/n1/n1.sh node-retired`): the retired bit dropped on write
@@ -428,7 +438,10 @@ fn enc_person_row(r: &PersonWriterRow) -> [u8; PERSON_ROW_LEN] {
 /// A kind-2 row, or `None` for any other kind, another layout version or a damaged row (read
 /// as unknown: never reused).
 fn dec_person_row(b: &[u8]) -> Option<PersonWriterRow> {
-    if b.len() != PERSON_ROW_LEN || b[0] != KIND_PERSON_DEVICE || b[1] != PERSON_ROW_VERSION {
+    if b.len() != PERSON_ROW_LEN
+        || b[0] != KIND_PERSON_DEVICE
+        || !(1..=PERSON_ROW_VERSION).contains(&b[1])
+    {
         return None;
     }
     let u = |i: usize| u64::from_le_bytes(b[i..i + 8].try_into().expect("8 bytes"));
@@ -2574,12 +2587,14 @@ impl DocStore {
     /// The last version of doc `id`'s newest lost range (`seq_floor.rs`; 0 when it has none):
     /// its next version is past it.
     pub(crate) fn lost_through(&self, id: DocId) -> Result<Seq, StoreError> {
-        if !self.commit_count.lost_known() {
-            return Ok(0);
-        }
         let r = self.begin_read()?;
         let meta = r.open_table(META)?;
-        seq_floor::lost_through(&meta, seq_floor::Space::Text, id)
+        // looked for whatever the features word says: a range without the feature is damage too
+        let lost = seq_floor::issued_through(&meta, seq_floor::Space::Text, id)?;
+        if lost > 0 {
+            self.commit_count.set_lost_known();
+        }
+        Ok(lost)
     }
 
     /// Whether tier-0 version `vid` of doc `id` is one a lost group of grouped commits may have
@@ -2607,12 +2622,14 @@ impl DocStore {
     /// The last version of doc `id`'s newest lost range of tier-0 versions (`seq_floor.rs`; 0
     /// when it has none): its next version is past it.
     pub(crate) fn blob_lost_through(&self, id: DocId) -> Result<VersionId, StoreError> {
-        if !self.commit_count.lost_known() {
-            return Ok(0);
-        }
         let r = self.begin_read()?;
         let meta = r.open_table(META)?;
-        seq_floor::lost_through(&meta, seq_floor::Space::Blob, id)
+        // looked for whatever the features word says: a range without the feature is damage too
+        let lost = seq_floor::issued_through(&meta, seq_floor::Space::Blob, id)?;
+        if lost > 0 {
+            self.commit_count.set_lost_known();
+        }
+        Ok(lost)
     }
 
     /// The commits this store made since it was opened, in their one order: a change is the
@@ -2913,6 +2930,7 @@ impl DocStore {
                 meta.insert(REWRITE_PENDING, 1)?;
             }
         }
+        lives::sweep_in(&w)?;
         // grouped commits: an open after a grouped opener's unclean close is a recovery, and
         // a grouped open sets the mark its clean close removes (`seq_floor.rs`)
         let recovered = seq_floor::at_open(&w, &settings)?;
@@ -3402,7 +3420,7 @@ impl DocStore {
         // never a version a lost group may have had (`seq_floor.rs`; the plant ignores them)
         if self.commit_count.lost_known() && !crate::beta_plant::planted("seq-floor-ignored") {
             let meta = w.open_table(META)?;
-            next = next.max(seq_floor::lost_through(&meta, seq_floor::Space::Text, id)? + 1);
+            next = next.max(seq_floor::issued_through(&meta, seq_floor::Space::Text, id)? + 1);
         }
         let mut seqs = Vec::with_capacity(entries.len());
         for e in entries {
@@ -3511,6 +3529,18 @@ impl DocStore {
     /// Refused before anything is written: [`StoreError::NativeSnapshotRefused`] with the
     /// native engine, [`StoreError::NativeEngineMissing`] without it (that doc alone).
     pub fn compact(&self, id: DocId, upto: Seq, state: &[u8]) -> Result<(), StoreError> {
+        self.compact_keeping(id, upto, state, 0)
+    }
+
+    /// [`Self::compact`] by a session whose live window is `window` changes: who made those still in
+    /// it stays known ([`lives::runs_in`]).
+    pub(crate) fn compact_keeping(
+        &self,
+        id: DocId,
+        upto: Seq,
+        state: &[u8],
+        window: u64,
+    ) -> Result<(), StoreError> {
         let w = self.begin_write()?;
         {
             let meta = match w.open_table(DOCS)?.get(id)? {
@@ -3534,6 +3564,7 @@ impl DocStore {
                     stored_format: meta.engine_format,
                 });
             }
+            lives::runs_in(&w, id, upto, window)?;
             w.open_table(SNAPSHOTS)?
                 .insert(id, enc_snapshot(upto, state).as_slice())?;
             let mut t = w.open_table(UPDATES)?;

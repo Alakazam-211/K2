@@ -508,6 +508,19 @@ pub enum AuditEvent {
     /// a connection that could write joins or gains edit rights. Every writer stays in the doc
     /// for good; at the cap, connections that would need a new writer join read-only.
     WritersNearCap { key: DocKey, count: u64, max: u64 },
+    /// Each visit of `pid` to the doc at `key` leaves one more writer in it, for good: they own
+    /// `writers` now, and this connection typed on a new one. `why` says the cause and what the
+    /// host does about it. Said once per load, from [`crate::session::WRITERS_PER_PERSON_NOTICE`]
+    /// writers on; never for a connection with a device key, nor for one that only reads. It is the
+    /// host's to mend: a doc whose writers grow with visits ends at
+    /// [`crate::session::Config::writers_max`], closed to everybody new.
+    #[non_exhaustive]
+    WriterPerVisit {
+        key: DocKey,
+        pid: String,
+        writers: u64,
+        why: &'static str,
+    },
     /// [`crate::session::SessionManager::recheck_rights`]: re-checking this loaded doc
     /// failed (it was skipped; the others were re-checked). `error` is the session error's
     /// message.

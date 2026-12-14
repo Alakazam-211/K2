@@ -1352,11 +1352,13 @@ fn lose_a_group(arm: &str, d: &Path, doc: usize, h: &Arc<H>) -> AfterLoss {
 /// and with the native engine a native one), after a kill, a power loss and a commit failing
 /// at the disk in the process: an agent makes changes grouped at 1,024 changes and 10 s (the
 /// first raises the doc's seq floor, durably; the rest wait), and the group is lost. After it,
-/// the agent's join takes a fresh writer, never the one the lost changes had; a person's next
+/// the agent's join on a native doc takes a fresh writer, never the one the lost changes had (on
+/// the standard engine it keeps its own: no peer holds that engine's changes); a person's next
 /// change takes a version past every one the agent was given; and a write at a lost version,
 /// or the changes since one, are refused `MPC-E112` `base_expired` (exit 8). Plants:
-/// `no-rotation-after-recovery` caught at the fresh-writer assert (or, in the process, at the
-/// closed-connection assert), `seq-floor-ignored` at the write's `base_expired` assert. The
+/// `no-rotation-after-recovery` (feature `native`) caught at the fresh-writer assert of the native
+/// doc, `rollback-keeps-connections` at the closed-connection assert (in the process),
+/// `seq-floor-ignored` at the write's `base_expired` assert. The
 /// native engine's part (after a rollback, it refuses state from before the reload) waits for
 /// the engine's re-vendor (no raise site in this build).
 #[test]
@@ -1373,10 +1375,16 @@ fn a_lost_version_is_refused_and_no_id_is_reissued() {
             let what = format!("{arm} doc {doc}");
             let a = lose_a_group(arm, &d, doc, &h);
             let (c, client) = bot(&a.s);
-            assert_ne!(
-                client, a.client,
-                "row {what}: the agent's writer after the loss is fresh"
-            );
+            let native = a.s.is_native_for_tests().unwrap();
+            if native {
+                assert_ne!(
+                    client, a.client,
+                    "row {what}: the agent's writer after the loss is fresh"
+                );
+            } else {
+                // nobody outside the store holds its changes: it keeps its writer
+                assert_eq!(client, a.client, "row {what}: the agent keeps its writer");
+            }
             let s = &a.s;
             let ann = s
                 .join(
@@ -2610,3 +2618,108 @@ fn a_switch_is_refused_released_or_rolling_back() {
     drop(sessions);
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// A tab that saw a change the stop then lost, and whose person's next tab is given its writer
+/// after the restart (`connection_ids.rs`, on the standard engine, where a stop leaves the writers
+/// reusable). Asked from any version up to the last lost one, `since` is refused: the tab takes the
+/// whole text and tells its person of any edit of its own nobody answered. After that, nothing the
+/// next tab types is its own. Each text is in the doc once, no version is given twice, and the
+/// person has as many writers as before the stop. After a power loss, and a commit that failed at
+/// the disk in the process. Plant `standard-writers-retired` caught at "no new writer".
+#[test]
+fn a_tab_that_saw_a_lost_change_takes_nothing_for_its_own() {
+    use crate::store::power_loss::PowerLoss;
+    let hour = 3_600_000;
+    let o = JoinOptions::new().device("ada");
+    let ada = || Participant::new("ada", "Ada", "#123456", ParticipantKind::Person, "tab");
+    for arm in ["power", "failed"] {
+        let d = dir("lost-tab");
+        let h = host(1_000_000);
+        let (k, opts) = docs().swap_remove(0);
+        let settings = grouped_as(1024, 10_000);
+        let path = d.join("docs.redb");
+        let layer = PowerLoss::default();
+        // a lost group leaves versions out (the floor), more than the default window holds: wide
+        // enough that what refuses a base is the loss
+        let mut c = config();
+        c.live_window_events = 10_000;
+        let open = |l: PowerLoss| {
+            Arc::new(DocStore::open_on_backend_for_tests(l, path.clone(), settings).unwrap())
+        };
+        let mut store = open(layer.clone());
+        let mut m = manager_with(&store, &h, c.clone());
+        let mut s = m
+            .open_with(Arc::new(MD), &k, Some(b"start\n"), &opts)
+            .unwrap();
+        // the writer's first connection, then the tab, a later one on it
+        let first = s.join_with(ada(), Stay::Held, &o).unwrap();
+        append(&s, first.conn, "first");
+        s.leave(first.conn).unwrap();
+        h.now.fetch_add(25 * hour, Ordering::SeqCst);
+        let tab = s.join_with(ada(), Stay::Held, &o).unwrap();
+        assert_eq!(
+            tab.client, first.client,
+            "control {arm}: on the first's writer"
+        );
+        let kept = append(&s, tab.conn, "kept").version;
+        store.flush().unwrap();
+        let seen: Vec<_> = ["lost 1", "lost 2"]
+            .map(|l| append(&s, tab.conn, l).version)
+            .to_vec();
+        if arm == "power" {
+            let image = layer.lose_power(0, true);
+            drop((s, m, store));
+            store = open(PowerLoss::from_image(image));
+            m = manager_with(&store, &h, c.clone());
+            s = m.open(Arc::new(MD), &k, None).unwrap();
+        } else {
+            layer.fail_next_sync();
+            assert!(m.flush().is_err(), "control {arm}");
+            m.tick().unwrap();
+        }
+        h.now.fetch_add(25 * hour, Ordering::SeqCst);
+        let next = s.join_with(ada(), Stay::Held, &o).unwrap();
+        assert_eq!(
+            next.client, tab.client,
+            "row {arm}: no new writer for the stop"
+        );
+        assert!(
+            next.wire_id != tab.wire_id && next.wire_id != first.wire_id,
+            "row {arm}: an id of its own"
+        );
+        let after = append(&s, next.conn, "after").version;
+        assert!(after > seen[1], "row {arm}: no version is given twice");
+        let bob = Participant::new("bob", "Bob", "#654321", ParticipantKind::Person, "tab");
+        let bob = s.join(bob, Stay::Held).unwrap().conn;
+        for v in &[kept - 1, kept, seen[0], seen[1]] {
+            let e = s.events_since(bob, *v).map(|e| e.len());
+            let id = e.as_ref().err().map(|e| e.id().to_owned());
+            assert_eq!(
+                id.as_deref(),
+                Some("MPC-E112"),
+                "row {arm}: since {v}: {e:?}"
+            );
+        }
+        let last = append(&s, next.conn, "last").version;
+        let evs = s.events_since(bob, after).unwrap();
+        let by = |id| evs.iter().filter(|e| e.client == id).count();
+        assert_eq!((evs.len(), evs[0].version), (1, last), "control {arm}");
+        assert_eq!(
+            (by(tab.wire_id), by(first.wire_id), by(next.wire_id)),
+            (0, 0, 1),
+            "row {arm}: whose it is"
+        );
+        let text = s.read(bob).unwrap().text_by_root[0].1.clone();
+        assert_eq!(
+            text, "start\nfirst\nkept\nafter\nlast\n",
+            "row {arm}: each once, the lost gone"
+        );
+        let writers = s.person_writers_for_tests().unwrap().len();
+        assert_eq!(writers, 1, "row {arm}: the person's writers");
+        drop((s, m, store));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}
+
+/// One doc's damaged rows never keep another doc, or the store, shut.
+mod damaged_rows;

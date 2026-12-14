@@ -66,9 +66,10 @@ pub fn validate_path(path: &str) -> Result<PathBuf, String> {
 // ── Exclusive rename (macOS atomic) ────────────────────────────────────
 
 /// Rename a file/directory without overwriting the destination. On
-/// macOS uses `renamex_np` with `RENAME_EXCL` for atomic exclusivity.
-/// On other platforms falls back to an exists-check + rename (race
-/// window, but catches the common case).
+/// macOS uses `renamex_np` with `RENAME_EXCL` for atomic exclusivity, Linux
+/// `renameat2` with `RENAME_NOREPLACE`. Elsewhere, or on a file system that
+/// knows neither, an exists-check + rename (race window, but catches the
+/// common case).
 fn rename_exclusive(src: &Path, dst: &Path) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
@@ -100,6 +101,23 @@ fn rename_exclusive(src: &Path, dst: &Path) -> Result<(), String> {
     }
     #[cfg(not(target_os = "macos"))]
     {
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::ffi::OsStrExt as _;
+            let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(|_| "Invalid path".to_string());
+            let (from, to) = (c(src)?, c(dst)?);
+            // SAFETY: two NUL-terminated paths; renameat2 reads them only.
+            let rc = unsafe { libc::syscall(libc::SYS_renameat2, libc::AT_FDCWD, from.as_ptr(), libc::AT_FDCWD, to.as_ptr(), libc::RENAME_NOREPLACE) };
+            if rc == 0 {
+                return Ok(());
+            }
+            let err = std::io::Error::last_os_error();
+            match err.raw_os_error() {
+                Some(libc::EEXIST) => return Err(format!("Already exists: {}", dst.display())),
+                Some(libc::EINVAL | libc::ENOSYS | libc::ENOTSUP) => {}
+                _ => return Err(format!("Rename failed: {err}")),
+            }
+        }
         if dst.exists() {
             return Err(format!("Already exists: {}", dst.display()));
         }
@@ -1355,11 +1373,9 @@ pub fn rename(old_path: &str, new_name: &str) -> Result<String, String> {
         .file_name()
         .map(|n| n.to_string_lossy().to_lowercase() == new_name.to_lowercase())
         .unwrap_or(false);
-    if is_case_rename {
-        // Where case counts (Linux), the two names can be two files.
-        if fs::symlink_metadata(&new_path).is_ok() && !same_entry(old, &new_path) {
-            return Err(format!("Already exists: {}", new_path.display()));
-        }
+    // The same entry in another case "exists" already where case doesn't count;
+    // where it does (Linux), the two names can be two files.
+    if is_case_rename && same_entry(old, &new_path) {
         fs::rename(old, &new_path).map_err(|e| {
             if e.kind() == std::io::ErrorKind::PermissionDenied {
                 "Permission denied".to_string()

@@ -60,7 +60,8 @@ export function beginSidecarRefresh(paneGroupId: string): void {
  *   next SessionRemoved passes through (and is not skipped).
  * - 409/400 (`sidecar refresh has no resumable session`, `sidecar refresh
  *   has no provider session id`, `sidecar refresh would re-exec
- *   --session-id`, `agent_name required`, `cwd required`) and any other
+ *   --session-id`, `This chat can't be restarted yet: …`, `agent_name
+ *   required`, `cwd required`) and any other
  *   rejection: clear a waiting mark and keep. Do not leave a mark that
  *   would swallow a later real exit.
  */

@@ -276,6 +276,55 @@ async fn an_unpaired_running_tab_is_paired_after_a_daemon_restart() {
     }
 }
 
+/// The refresh button on an agy tab. Before K2 knows the conversation it
+/// says so and leaves the process alone; then it resumes that conversation
+/// in the same chat, even when the conversation is newer than the last look.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn refresh_resumes_the_paired_conversation_or_says_it_cannot_yet() {
+    let mut bed = Bed::new(true);
+    let pane = bed.open(&[]);
+    let agent = format!("tab-{pane}");
+    bed.name_and_post(&pane, "Refreshed", "keep me");
+    let address = bed.address(&pane).expect("address before");
+    let before = v2_session_map::lookup_by_agent_name(&agent).expect("live agy").session_id;
+    let refresh = || {
+        k2_daemon::v2_spawn::handle_v2_refresh(
+            serde_json::json!({ "agent_name": agent, "cwd": bed.ws }).to_string().as_bytes(),
+        )
+    };
+
+    let refused = refresh();
+    assert_eq!(refused.status, "409 Conflict", "{}", refused.body);
+    assert!(refused.body.contains("Send it a message, wait a minute and try again."), "{}", refused.body);
+    let still = v2_session_map::lookup_by_agent_name(&agent).expect("still there");
+    assert_eq!(still.session_id, before, "nothing was restarted");
+    assert!(still.is_child_alive());
+
+    let id = new_id();
+    bed.talk(&agent, &id);
+    let done = refresh();
+    assert_eq!(done.status, "200 OK", "{}", done.body);
+    let live = v2_session_map::lookup_by_agent_name(&agent).expect("live after the refresh");
+    assert_ne!(live.session_id, before, "a new process");
+    assert_eq!(live.args, ["--conversation".to_string(), id.clone()]);
+    assert_eq!(bed.conversation(&pane).as_deref(), Some(id.as_str()));
+    assert_eq!(bed.address(&id).as_deref(), Some(address.as_str()));
+    assert_eq!(thread(&id), ["keep me"]);
+}
+
+/// Closed right after its first message, before the next look: still paired.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn closing_an_unpaired_tab_pairs_it_first() {
+    let mut bed = Bed::new(true);
+    let pane = bed.open(&[]);
+    bed.name_and_post(&pane, "Quick one", "bye");
+    let id = new_id();
+    bed.talk(&format!("tab-{pane}"), &id);
+    let closed = handle_v2_close(serde_json::json!({ "agent_name": format!("tab-{pane}"), "force": true }).to_string().as_bytes());
+    assert_eq!(closed.status, "200 OK", "{}", closed.body);
+    assert_eq!(thread(&id), ["bye"]);
+}
+
 /// The workspace's own chat is paired however late agy writes, and never
 /// with a conversation another running tab has.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

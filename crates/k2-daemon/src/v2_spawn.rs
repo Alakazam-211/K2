@@ -2242,6 +2242,12 @@ pub fn handle_v2_close(body: &[u8]) -> HandlerResult {
         }
     }
 
+    // The last chance to pair an agy chat: once closed, nothing ties its
+    // Thread and name to the conversation it leaves in Chats.
+    if let Some(session) = v2_session_map::lookup_by_agent_name(&req.agent_name) {
+        crate::agy_pairing::look_now(&session.session_id.to_string(), chrono::Utc::now().timestamp_millis());
+    }
+
     let removed = v2_session_map::unregister(&req.agent_name).is_some();
     if req.reason.as_deref() == Some("tab_close") && req.agent_name.starts_with("tab-") {
         CLOSED_TABS
@@ -2275,6 +2281,14 @@ pub fn handle_v2_close(body: &[u8]) -> HandlerResult {
         body: serde_json::json!({ "closed": removed, "indexCleared": req.clear_index }).to_string(),
     }
 }
+
+/// What a person reads when they refresh a chat whose conversation K2
+/// doesn't know yet (agy, Codex and others make it with the first message).
+pub(crate) const REFRESH_NOT_YET: &str = concat!(
+    "This chat can't be restarted yet: ",
+    k2_core::product_name!(),
+    " doesn't know its conversation. Send it a message, wait a minute and try again. It is still running."
+);
 
 /// Handler for `POST /cli/sessions/v2/refresh`.
 ///
@@ -2341,9 +2355,26 @@ pub fn handle_v2_refresh(body: &[u8]) -> HandlerResult {
         };
     }
 
+    // An agy chat K2 hasn't paired yet: its process may know by now.
+    if let Some(session) = existing.as_ref() {
+        crate::agy_pairing::look_now(&session.session_id.to_string(), chrono::Utc::now().timestamp_millis());
+    }
+    // An agent chat whose conversation K2 doesn't know: a restart would
+    // begin an empty one, so it goes on running and the person is told.
+    let unknown_conversation = existing.as_ref().and_then(|s| s.program.as_deref()).is_some_and(|p| {
+        k2_core::workspace::provider_resume::provider_resume_for_command(p).is_some()
+    });
+    let not_yet = || HandlerResult {
+        status: "409 Conflict",
+        body: serde_json::json!({ "error": REFRESH_NOT_YET, "agent_name": req.agent_name }).to_string(),
+    };
+
     // Resolve BEFORE kill. A missing row must not leave the cell dead,
     // and must not fall through to premint.
     let Some((cmd, args)) = recovered_launch(&req.agent_name, &cwd) else {
+        if unknown_conversation {
+            return not_yet();
+        }
         return HandlerResult {
             status: "409 Conflict",
             body: serde_json::json!({
@@ -2354,6 +2385,9 @@ pub fn handle_v2_refresh(body: &[u8]) -> HandlerResult {
         };
     };
     let Some(provider_sid) = conversation_id_from_args(Some(&cmd), &args) else {
+        if unknown_conversation {
+            return not_yet();
+        }
         return HandlerResult {
             status: "409 Conflict",
             body: serde_json::json!({

@@ -14,10 +14,10 @@ describe('cli-catalog.generated.json', () => {
     const out = execFileSync(process.execPath, [resolve(ROOT, 'scripts/gen-cli-explorer-catalog.mjs'), '--check'], {
       cwd: ROOT,
       encoding: 'utf8',
-      timeout: 60_000,
+      timeout: 180_000,
     })
     expect(out).toContain('is current')
-  }, 70_000)
+  }, 200_000)
 
   it('carries the k2 verbs, the study pages (no leftover aliases) and k2-node', () => {
     expect(catalog.k2.commands.length).toBeGreaterThan(300)

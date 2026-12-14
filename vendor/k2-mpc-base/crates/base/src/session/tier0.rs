@@ -901,6 +901,9 @@ struct BDisk {
     own: VecDeque<BlobId>,
     /// The file as last seen, with git's racy mark (`disk::Seen`).
     stat: Option<disk::Seen>,
+    /// The file holds an outside save the last look couldn't record: `stat` isn't kept, so every
+    /// look tries it again, and nothing is written to the file meanwhile.
+    unrecorded: Option<Unrecorded>,
     missing: bool,
     /// Why the file can't be a blob doc now (too large); writes are refused.
     declined: Option<String>,
@@ -911,6 +914,21 @@ struct BDisk {
     /// In memory only.
     hold_until: Option<u64>,
 }
+
+/// An outside save in the file that couldn't be recorded ([`BDisk::unrecorded`]).
+struct Unrecorded {
+    id: BlobId,
+    /// What the host was told: once, and again when the cause changes.
+    error: String,
+    /// The tick tries again from `next_ms` on, waiting twice as long after each failure (up to
+    /// [`UNRECORDED_WAIT_MAX_MS`]): a try reads and copies the whole file. Anything else tries at
+    /// once.
+    next_ms: u64,
+    wait_ms: u64,
+}
+
+/// The longest the tick waits between two tries at a save it couldn't record.
+const UNRECORDED_WAIT_MAX_MS: u64 = 60_000;
 
 struct BState {
     key: DocKey,
@@ -1204,6 +1222,46 @@ fn copy_verified(mut r: BlobRead, out: &mut dyn io::Write) -> Result<super::File
         bytes: n,
         codec: super::FileCodec::Exact,
     })
+}
+
+/// The plant `merge-over-the-limit-fails` (test builds only): the look fails, as it did.
+fn planted_merge_over_limit_fails() -> bool {
+    crate::beta_plant::planted("merge-over-the-limit-fails")
+}
+
+/// What an outside save that couldn't be recorded is said to be: that the file is safe, what failed
+/// (`cause`), and the way out. `failed`: a store or the disk failed.
+fn unrecorded_text(cause: &str, failed: bool) -> String {
+    let held = "the file holds a newer save that couldn't be recorded";
+    let safe = "Nothing was written over it";
+    // the stores keep the system's error as its text only
+    let full: &[&str] = match cfg!(windows) {
+        true => &["(os error 39)", "(os error 112)"],
+        false => &["(os error 28)"],
+    };
+    if full.iter().any(|code| cause.contains(code)) {
+        format!("{held}: the disk is full ({cause}). {safe}. Free some space, then try again")
+    } else if failed {
+        format!(
+            "{held} ({cause}). {safe}. A full disk is the likely cause: free some space, then try \
+             again"
+        )
+    } else {
+        format!("{held} ({cause}). {safe}. Try again")
+    }
+}
+
+/// `e`, which stopped an outside save from being recorded, saying so: the same kind of error.
+fn unrecorded_error(e: SessionError) -> SessionError {
+    let say = |m: &str| unrecorded_text(m, true);
+    match e {
+        SessionError::Store(StoreError::Db(m)) => SessionError::Store(StoreError::Db(say(&m))),
+        SessionError::Blob(BlobError::Io(m)) => SessionError::Blob(BlobError::Io(say(&m))),
+        SessionError::Blob(BlobError::Store(StoreError::Db(m))) => {
+            SessionError::Blob(BlobError::Store(StoreError::Db(say(&m))))
+        }
+        e => e,
+    }
 }
 
 fn blob_io(e: BlobError) -> io::Error {
@@ -1541,6 +1599,13 @@ impl BlobSession {
             .or_insert_with(|| Bucket::full(c.edit_burst, now));
         b.take(now, c.edit_rate_per_s, c.edit_burst)
             .map_err(|retry_after_ms| SessionError::RateLimited { retry_after_ms })?;
+        // a save the last look couldn't record comes first: taken now, or the write is refused
+        if st.disk.as_ref().is_some_and(|d| d.unrecorded.is_some()) {
+            let look = self.disk_check(st, now, false);
+            if st.disk.as_ref().is_some_and(|d| d.unrecorded.is_some()) {
+                look?;
+            }
+        }
         Ok(i)
     }
 
@@ -2806,6 +2871,7 @@ impl BlobSession {
         // the file lacks, is the kit's content
         let d = st.disk.as_mut().expect("has disk");
         d.synced = t.blob;
+        d.unrecorded = None;
         d.stat = Some(seen);
         d.own.push_back(t.blob);
         while d.own.len() > OWN_WRITES_KEPT {
@@ -3508,13 +3574,15 @@ impl BlobSession {
             return Ok(out);
         }
         let d = st.disk.as_ref().expect("checked above");
-        if !st.members.is_empty() && now.saturating_sub(d.last_check_ms) >= self.config.disk_poll_ms
-        {
+        // a save that couldn't be recorded: not tried again yet (a write-back would try it too)
+        let waits = d.unrecorded.as_ref().is_some_and(|u| now < u.next_ms);
+        let polled = now.saturating_sub(d.last_check_ms) >= self.config.disk_poll_ms;
+        if !st.members.is_empty() && polled && !waits {
             out.check = Some(self.disk_check(st, now, false)?);
         }
         let d = st.disk.as_ref().expect("checked above");
         let due = d.dirty_since.is_some() && !d.missing && d.declined.is_none();
-        out.written = due && self.write_back(st, now)?;
+        out.written = due && !waits && self.write_back(st, now)?;
         out.copies_removed = self.cleanup_copies(st, now)?;
         Ok(out)
     }
@@ -3649,7 +3717,12 @@ impl BlobSession {
         let st = &mut *st;
         if let Some(d) = &st.disk {
             if d.path == path && d.root == root {
-                return self.disk_check(st, now, false);
+                let look = self.disk_check(st, now, false);
+                // opened already: a save that can't be recorded refuses its next write, not this
+                return match st.disk.as_ref().is_some_and(|d| d.unrecorded.is_some()) {
+                    true => Ok(DiskCheck::Unchanged),
+                    false => look,
+                };
             }
             return Err(SessionError::BadPath(format!(
                 "doc is open at {}; report a rename with file_moved",
@@ -3672,6 +3745,7 @@ impl BlobSession {
                 .as_deref()
                 .and_then(FileStat::from_bytes)
                 .map(disk::Seen::loaded),
+            unrecorded: None,
             missing: false,
             declined: None,
             dirty_since: None,
@@ -3830,6 +3904,7 @@ impl BlobSession {
         };
         let d = st.disk.as_mut().expect("has disk");
         let was_missing = std::mem::replace(&mut d.missing, false);
+        let before = d.unrecorded.take();
         let was_declined = d.declined.take().is_some();
         d.stat = Some(disk::Seen::now(stat));
         if was_missing || was_declined {
@@ -3867,13 +3942,59 @@ impl BlobSession {
             });
             return Ok(DiskCheck::OwnWrite);
         }
-        let out = self.ingest(st, &mut f, now)?;
+        let out = match self.ingest(st, &mut f, now) {
+            Ok(out) => out,
+            Err(e) => return Err(self.save_unrecorded(st, id, &real, before, e, now)),
+        };
         // a person saved since the kit's recent writes: one of them coming back now is their
         // save, not an echo (v0.9.5)
         if let Some(d) = st.disk.as_mut() {
             d.own.clear();
         }
         Ok(out)
+    }
+
+    /// The save in the file (`id`) couldn't be recorded: `e`. The file doesn't count as seen, so the
+    /// next look tries again and no write-back goes over it. A failure after the save was recorded
+    /// is `e` itself.
+    fn save_unrecorded(
+        &self,
+        st: &mut BState,
+        id: BlobId,
+        real: &Path,
+        before: Option<Unrecorded>,
+        e: SessionError,
+        now: u64,
+    ) -> SessionError {
+        let d = st.disk.as_mut().expect("has disk");
+        if d.synced == id {
+            return e;
+        }
+        let e = unrecorded_error(e);
+        let error = format!("{}: {e}", real.display());
+        let same = before.filter(|u| u.id == id);
+        let told = same.as_ref().is_some_and(|u| u.error == error);
+        let poll = self.config.disk_poll_ms;
+        let wait_ms = same.map_or(poll, |u| {
+            (u.wait_ms * 2).min(UNRECORDED_WAIT_MAX_MS).max(poll)
+        });
+        // (the plant: the file counts as seen, as it did)
+        if !crate::beta_plant::planted("unrecorded-save-counts-as-seen") {
+            d.stat = None;
+            d.unrecorded = Some(Unrecorded {
+                id,
+                error: error.clone(),
+                next_ms: now.saturating_add(wait_ms),
+                wait_ms,
+            });
+        }
+        if !told {
+            self.emit(AuditEvent::DiskError {
+                key: st.key.clone(),
+                error,
+            });
+        }
+        e
     }
 
     /// Record the file's new content (another program saved it).
@@ -3897,10 +4018,10 @@ impl BlobSession {
                 )?;
                 Ok((put, stat))
             });
-        let (put, stat) = match stored {
-            Ok(v) => v,
-            Err(e) => return Err(self.disk_error(st, &real.display().to_string(), e)),
-        };
+        let (put, stat) = stored.map_err(|e| {
+            let failed = !matches!(e, BlobError::TooLarge { .. });
+            SessionError::Disk(unrecorded_text(&e.to_string(), failed))
+        })?;
         let space = st.key.space.clone();
         let saved = put.info().id;
         // the app saved: it has read the file, so the hold for it ends (a merge is written now)
@@ -4046,14 +4167,22 @@ impl BlobSession {
         let copy = self.write_conflict_copy(st, real, &file_name, &ours, &who, now);
         theirs.conflict_copy = copy.clone();
         let at_ms = theirs.at_ms;
-        let vid = store.commit_blob_versions_with(
+        let committed = store.commit_blob_versions_with(
             self.doc_id,
             &st.key.space,
             st.vid,
             std::slice::from_ref(&theirs),
             Some(&sync),
             put.chunked().as_slice(),
-        )?[0];
+        );
+        let vid = match committed {
+            Ok(vids) => vids[0],
+            Err(e) => {
+                // no version names the copy, and the next look writes another
+                self.drop_conflict_copy(st, real, copy.as_deref());
+                return Err(e.into());
+            }
+        };
         st.vid = vid;
         st.cur = theirs;
         self.want_index(st, st.vid, st.cur.blob, st.cur.size);
@@ -4086,6 +4215,20 @@ impl BlobSession {
             kept,
             copy: copy.and_then(|c| base.map(|b| resolve_copy(&b, &c))),
         })
+    }
+
+    /// Remove the conflict copy `rec` written for a save at `real` that wasn't recorded after all.
+    fn drop_conflict_copy(&self, st: &BState, real: &Path, rec: Option<&str>) {
+        // (the plant: it stays, one more at each try)
+        if crate::beta_plant::planted("conflict-copy-left-behind") {
+            return;
+        }
+        let Some(path) = real.parent().zip(rec).map(|(b, r)| resolve_copy(b, r)) else {
+            return;
+        };
+        if let disk::CopyLook::File(at, seen) = disk::look_copy(&path, &Self::copy_root(st)) {
+            disk::remove_copy(&at, &seen);
+        }
     }
 
     /// What the save at `real` (stored as `put`) says of its base, from its own stamp
@@ -4188,10 +4331,10 @@ impl BlobSession {
         };
         // a merge is the kit's, for no connection: the current version's chunks only
         let cheap = Self::cheap_set(st, None);
-        let mput = match theirs_put.as_chunked() {
+        let put = match theirs_put.as_chunked() {
             Some(prev) => {
                 self.blobs
-                    .put_version_after(&space, prev, &m, &cheap, &PackHints(&*self.pack))?
+                    .put_version_after(&space, prev, &m, &cheap, &PackHints(&*self.pack))
             }
             None => self.blobs.put_version_bytes(
                 &space,
@@ -4200,7 +4343,14 @@ impl BlobSession {
                 LockWait::Try,
                 &cheap,
                 &PackHints(&*self.pack),
-            )?,
+            ),
+        };
+        let mput = match put {
+            // too large to be a version: no merge, as with a side too large to read
+            Err(BlobError::TooLarge { .. }) if !planted_merge_over_limit_fails() => {
+                return Ok(None)
+            }
+            put => put?,
         };
         let info = mput.info();
         let merged = BlobVersion::new(

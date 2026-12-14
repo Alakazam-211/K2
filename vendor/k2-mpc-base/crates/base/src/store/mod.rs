@@ -99,6 +99,9 @@ pub(crate) use history::{
 pub use history::{ChangeInfo, ChangeKind, RootHunks, VersionInfo};
 #[cfg(test)]
 pub(crate) use history::{CommitInterrupt, INTERRUPT_COMMIT};
+/// Test builds: what a commit refused by a full disk says.
+#[cfg(test)]
+pub(crate) const FULL: &str = "I/O error: No space left on device (os error 28)";
 #[cfg(all(test, feature = "native"))]
 pub(crate) use incarnation::Rotation;
 #[cfg(feature = "native")]
@@ -3872,6 +3875,11 @@ impl DocStore {
             debug_assert!(native.is_none(), "engine records without the native engine");
             None
         };
+        // test builds: refused as a full disk refuses it, the store whole
+        #[cfg(test)]
+        if INTERRUPT_COMMIT.with(std::cell::Cell::get) == Some(CommitInterrupt::Before) {
+            return Err(StoreError::Db(FULL.into()));
+        }
         w.commit()?;
         Ok((seqs, gen))
     }

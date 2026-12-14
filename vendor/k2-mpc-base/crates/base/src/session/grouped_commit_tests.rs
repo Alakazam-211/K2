@@ -1430,7 +1430,7 @@ fn a_lost_version_is_refused_and_no_id_is_reissued() {
 /// The test pack the integration tests share (`tests/index_pack`): `IDX` files, one line per
 /// node, with its `--base` verbs.
 #[path = "../../tests/index_pack/mod.rs"]
-mod index_pack;
+pub(super) mod index_pack;
 
 /// The blob doc the tier-0 rows write: four keyed nodes of [`index_pack`].
 const IDX: &str = "IDX\n@n:1|layer|Walls|-|1|-|-|-\n@n:2|line|Door|0|1|-|door|-\n\

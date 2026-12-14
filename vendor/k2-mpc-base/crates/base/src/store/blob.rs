@@ -933,6 +933,14 @@ impl DocStore {
         sync: Option<&BlobSync>,
         chunked: &[&ChunkCommit],
     ) -> Result<Vec<VersionId>, StoreError> {
+        // test builds: an outside save refused, any other version taken
+        #[cfg(test)]
+        if super::INTERRUPT_COMMIT.with(std::cell::Cell::get)
+            == Some(super::CommitInterrupt::Before)
+            && versions.iter().any(|v| v.reason == BlobReason::External)
+        {
+            return Err(StoreError::Db(super::FULL.into()));
+        }
         chunk_hook_before(!chunked.is_empty());
         let w = self.begin_write()?;
         let last = last_vid(&w, id)?;

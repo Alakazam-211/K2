@@ -3303,6 +3303,9 @@ fn unload_cut_of(f: &Fx, host: bool) -> NativeCut {
     c
 }
 
+/// An outside save a store refuses.
+mod unrecorded_saves;
+
 /// `capabilities` lists whether a host release is set.
 #[test]
 fn capabilities_list_the_host_release() {

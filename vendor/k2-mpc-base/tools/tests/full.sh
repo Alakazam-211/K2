@@ -648,6 +648,38 @@ case ${PART:?PART: base-a1, base-a2, base-b, base-c, base-d, errors, spec-undo, 
             'k2-mpc-base/session::native_beta_tests::forced_stays_live_above_30k' \
             crates/base/src/session/native_beta_tests.rs 'forced' MPC_BETA_PLANT=forced-dead-above-30k \
             -- tests -p k2-mpc-base --lib session::native_beta_tests
+          # a person's save a stored file (a blob doc) couldn't record
+          # (session/native_beta_tests/unrecorded_saves.rs): the file taken as seen all the same, as
+          # it was, so the next write goes over the save; a conflict copy left beside the file by
+          # each failed try
+          timed control_unrecorded_saves control unrecorded-saves -- tests -p k2-mpc-base --lib session::native_beta_tests::unrecorded_saves
+          timed plant_unrecorded_save_counts_as_seen plant unrecorded-save-counts-as-seen \
+            'k2-mpc-base/session::native_beta_tests::unrecorded_saves::no_write_goes_over_a_save_a_stored_file_couldnt_record
+             k2-mpc-base/session::native_beta_tests::unrecorded_saves::nothing_the_kit_does_goes_over_a_save_a_stored_file_couldnt_record
+             k2-mpc-base/session::native_beta_tests::unrecorded_saves::ten_failed_tries_leave_nothing_behind
+             k2-mpc-base/session::native_beta_tests::unrecorded_saves::the_tick_tries_a_save_it_cant_record_ever_less_often
+             k2-mpc-base/session::native_beta_tests::unrecorded_saves::a_save_made_while_the_doc_was_closed_is_kept_too
+             k2-mpc-base/session::native_beta_tests::unrecorded_saves::a_full_disk_then_space_again_keeps_the_save | crates/base/src/session/native_beta_tests/unrecorded_saves.rs | the save is in a version
+             k2-mpc-base/session::native_beta_tests::unrecorded_saves::a_refused_write_says_why_and_what_to_do | crates/base/src/session/native_beta_tests/unrecorded_saves.rs | row: refused' \
+            crates/base/src/session/native_beta_tests/unrecorded_saves.rs 'the save is in the file' MPC_BETA_PLANT=unrecorded-save-counts-as-seen \
+            -- tests -p k2-mpc-base --lib session::native_beta_tests::unrecorded_saves
+          timed plant_conflict_copy_left_behind plant conflict-copy-left-behind \
+            'k2-mpc-base/session::native_beta_tests::unrecorded_saves::ten_failed_tries_leave_nothing_behind
+             k2-mpc-base/session::native_beta_tests::unrecorded_saves::nothing_the_kit_does_goes_over_a_save_a_stored_file_couldnt_record | crates/base/src/session/native_beta_tests/unrecorded_saves.rs | one copy of the agent' \
+            crates/base/src/session/native_beta_tests/unrecorded_saves.rs 'no copy left by try' MPC_BETA_PLANT=conflict-copy-left-behind \
+            -- tests -p k2-mpc-base --lib session::native_beta_tests::unrecorded_saves
+          # a live doc's purge taking whatever its file holds for the synced bytes, as it did: a save
+          # whose merge failed, and a file the doc declined, are written over, on both engines
+          timed plant_purge_names_any_bytes plant purge-names-any-bytes \
+            'k2-mpc-base/session::native_beta_tests::unrecorded_saves::a_purge_never_takes_an_unmerged_save_for_the_synced_bytes
+             k2-mpc-base/session::native_beta_tests::unrecorded_saves::a_purge_never_takes_a_declined_file_for_the_synced_bytes | crates/base/src/session/native_beta_tests/unrecorded_saves.rs | never written over' \
+            crates/base/src/session/native_beta_tests/unrecorded_saves.rs 'the save survives the purge' MPC_BETA_PLANT=purge-names-any-bytes \
+            -- tests -p k2-mpc-base --features native --lib session::native_beta_tests::unrecorded_saves
+          # a merge over the size limit failing the look, as it did, instead of keeping both
+          timed plant_merge_over_the_limit_fails plant merge-over-the-limit-fails \
+            'k2-mpc-base/session::native_beta_tests::unrecorded_saves::a_merge_over_the_limit_keeps_both' \
+            crates/base/src/session/native_beta_tests/unrecorded_saves.rs 'taken in, both kept' MPC_BETA_PLANT=merge-over-the-limit-fails \
+            -- tests -p k2-mpc-base --lib session::native_beta_tests::unrecorded_saves
           timed control_cut_queue control cut-queue -- tests -p k2-mpc-base --lib session::cut_queue_tests
           timed plant_duty_ignored plant duty-ignored \
             'k2-mpc-base/session::cut_queue_tests::the_duty_gap_follows_a_measured_cut' \
@@ -766,7 +798,9 @@ case ${PART:?PART: base-a1, base-a2, base-b, base-c, base-d, errors, spec-undo, 
             crates/base/src/session/native_beta_tests.rs 'landed with its first change' MPC_BETA_PLANT=native-commit-drops-writers \
             -- tests -p k2-mpc-base --features native --lib session::native_beta_tests
           timed plant_replica_stores_engine_state plant replica-stores-engine-state \
-            'k2-mpc-base/session::native_beta_tests::outside_saves_merge_through_a_text_replica' \
+            'k2-mpc-base/session::native_beta_tests::outside_saves_merge_through_a_text_replica
+             k2-mpc-base/session::native_beta_tests::unrecorded_saves::a_live_docs_write_back_never_goes_over_an_unmerged_save | crates/base/src/session/native_beta_tests/unrecorded_saves.rs | the save is merged
+             k2-mpc-base/session::native_beta_tests::unrecorded_saves::a_purge_never_takes_an_unmerged_save_for_the_synced_bytes | crates/base/src/session/native_beta_tests/unrecorded_saves.rs | the save survives the purge' \
             crates/base/src/session/native_beta_tests.rs 'synced state is its texts' MPC_BETA_PLANT=replica-stores-engine-state \
             -- tests -p k2-mpc-base --features native --lib session::native_beta_tests
           timed plant_yjs_decoded_as_native plant yjs-decoded-as-native \

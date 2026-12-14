@@ -224,6 +224,12 @@ pub enum BlobError {
     CacheKeyDestroyed { generation: u64 },
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Test builds only: every blob written on this thread finds the disk full.
+    pub(crate) static DISK_FULL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 fn io_err(what: &str, e: impl fmt::Display) -> BlobError {
     BlobError::Io(format!("{what}: {e}"))
 }
@@ -442,6 +448,12 @@ impl BlobStore {
                     });
                 }
                 mac.update(&buf[..n]);
+                // test builds: a full disk
+                #[cfg(test)]
+                if DISK_FULL.with(std::cell::Cell::get) {
+                    let full = io::Error::from_raw_os_error(28);
+                    return Err(io_err("writing the blob", full));
+                }
                 f.write_all(&buf[..n])
                     .map_err(|e| io_err("writing the blob", e))?;
             }

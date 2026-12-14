@@ -1,5 +1,36 @@
 # Changelog
 
+## v0.28.1
+
+A fix release on v0.28.0: a file that a person saved from another app could be written over, and the
+save lost. The crate version is `0.28.1`; the client stays `0.27.0`. No new API, error id or audit
+event, and no change of the store or the wire: `STORE_FORMAT` stays 6, `STORE_FORMAT_BASE` 5 and
+`STORE_FORMAT_READ` 8, so v0.28.0 and v0.27.0 open a store it wrote as before. The packs of v0.28.0
+pair with it.
+
+### Fixed
+
+- **A stored file (a blob doc) is never written over a save the kit couldn't record.** When the
+  kit met a person's save and recording it failed (a full disk, say), it took the file as seen all
+  the same, and the doc's next version was written over the save, which no version held. Now
+  nothing is written to the file until the save is in a version. Until then a write of the doc (a
+  whole write, a verb, a batch, a restore, a revert, a host's own save) is refused with the
+  failure's own error, whose message says that the file holds a newer save, what failed and what to
+  do. Once the save can be recorded the next write takes it in first; nothing needs a restart.
+  - A write, a `flush` and a file event try again at once. The tick waits longer after each
+    failure, up to a minute, since each try reads and copies the whole file.
+  - `AuditEvent::DiskError` comes once for each save, and again if the cause changes. A failed try
+    leaves no conflict copy behind.
+- **A live doc's purge takes the file's bytes for the synced ones only when they are.** When the
+  file held something the doc didn't (a save whose merge had failed, or a file the doc had declined,
+  such as one that isn't text), a purge made the doc's next write-back go over that file. A live
+  doc that isn't purged was never affected.
+- **A stored file: a merge over the size limit counts as no merge.** When a person's save was
+  within the limit and its merge with the doc's other changes wasn't, the save could not be
+  recorded at all, with no disk at fault. The kit now does what it does when a file type can't
+  merge: the save stays in the file and becomes the current version, and the other side stays a
+  version and is kept beside the file as a conflict copy.
+
 ## v0.28.0
 
 A host release on v0.27.0. The crate version is `0.28.0`; the client stays `0.27.0`, with no

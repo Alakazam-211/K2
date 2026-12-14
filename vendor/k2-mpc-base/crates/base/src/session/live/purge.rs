@@ -650,6 +650,7 @@ impl Session {
                 self.disk_error(st, "re-syncing the disk replica for a purge", e);
             }
         }
+        let old_key = st.hash_key;
         let key = fresh_key()?;
         let sync = if file_holds_live {
             Some(SyncState {
@@ -674,6 +675,14 @@ impl Session {
                         Ok(Ok(ReadFile::Bytes(b, _))) => Some(b),
                         _ => None,
                     };
+                    // only the synced bytes (or an older write of the kit's, an echo) are named by
+                    // the new key: a save the doc doesn't hold stays unnamed, so the next look takes
+                    // it in, never a write-back over it (the plant: whatever the file holds)
+                    let any = crate::beta_plant::planted("purge-names-any-bytes");
+                    let bytes = bytes.filter(|b| {
+                        let h = file_hash(&old_key, b);
+                        any || h == d.synced_hash || d.own.iter().any(|(x, _)| *x == h)
+                    });
                     Some(SyncState {
                         hash: bytes.map_or_else(Vec::new, |b| file_hash(&key, &b)),
                         seq: d.synced_seq,

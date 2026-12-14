@@ -172,12 +172,19 @@ fn pair(sid: &str, w: &Waiting, now: i64) -> bool {
         } else {
             match k2_core::db::schema::WorkspaceTabSession::get(&conn, project_id, &pane) {
                 Ok(Some(row)) => row.session_id,
-                // Its row isn't written yet.
-                _ => return false,
+                // Its row isn't written yet, or never will be (a folder that
+                // is no workspace has no tab rows): stop after a minute.
+                _ => return now - w.registered_at > RESOLVE_BACKOFF_MAX_MS,
             }
         }
     };
     let own = own.filter(|id| !id.trim().is_empty());
+    // Begun since this process started: the daemon before this one paired
+    // them. The person may have begun another conversation in agy since; the
+    // chat keeps its Thread and address all the same.
+    if own.as_deref().is_some_and(|own| begun_here(w).iter().any(|c| c.id == own)) {
+        return true;
+    }
     let held = live(sid).and_then(|s| s.child_pid()).and_then(agy_conversations_held);
     let found = match held.as_deref() {
         Some([one]) => {
@@ -189,7 +196,7 @@ fn pair(sid: &str, w: &Waiting, now: i64) -> bool {
         // The process was read and holds no lock: no conversation yet,
         // where agy is known to lock (macOS, or a lock seen here before).
         Some([]) if LOCKS_SEEN.load(Ordering::Relaxed) || (cfg!(target_os = "macos") && agy_keeps_presence_locks()) => None,
-        _ => from_folder(sid, w, project_id, &pane, own.as_deref(), now),
+        _ => from_folder(sid, w, project_id, &pane, now),
     };
     let Some(conversation) = found else { return false };
     if own.as_deref() == Some(conversation.as_str()) {
@@ -215,21 +222,22 @@ fn pair(sid: &str, w: &Waiting, now: i64) -> bool {
     true
 }
 
+/// The conversations begun in this chat's folder since its process started.
+fn begun_here(w: &Waiting) -> Vec<k2_core::chat_continue::AdoptCandidate> {
+    k2_core::chat_continue::adoptable_transcripts(AGY, w.facts.cwd.as_deref().unwrap_or(""), w.began())
+}
+
 /// The folder rule (module doc).
-fn from_folder(sid: &str, w: &Waiting, project_id: &str, pane: &str, own: Option<&str>, now: i64) -> Option<String> {
+fn from_folder(sid: &str, w: &Waiting, project_id: &str, pane: &str, now: i64) -> Option<String> {
     if now - w.registered_at < FOLDER_RULE_AFTER_MS {
         return None;
-    }
-    let begun = k2_core::chat_continue::adoptable_transcripts(AGY, w.facts.cwd.as_deref()?, w.began());
-    if let Some(own) = own.filter(|own| begun.iter().any(|c| c.id == *own)) {
-        return Some(own.to_string());
     }
     let taken = {
         let db = k2_core::db::shared();
         let conn = db.lock();
         k2_core::sidecar::claimed_by_other_chats(&conn, project_id, pane)
     };
-    let first = begun.into_iter().find(|c| !taken.contains(&c.id))?;
+    let first = begun_here(w).into_iter().find(|c| !taken.contains(&c.id))?;
     let rival = waiting().lock().iter().any(|(k, o)| k != sid && o.shares_folder(w) && o.began() <= first.created_ms);
     (!rival && first.created_ms > w.contested_until).then_some(first.id)
 }

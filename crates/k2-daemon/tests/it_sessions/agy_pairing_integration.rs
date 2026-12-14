@@ -276,6 +276,27 @@ async fn an_unpaired_running_tab_is_paired_after_a_daemon_restart() {
     }
 }
 
+/// A new conversation begun inside a paired, running agy leaves the chat as
+/// it was, also when the next daemon looks at the process again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_paired_chat_keeps_its_thread_when_agy_begins_another_conversation() {
+    let mut bed = Bed::new(true);
+    let pane = bed.open(&[]);
+    let agent = format!("tab-{pane}");
+    bed.name_and_post(&pane, "Steady", "still here");
+    let address = bed.address(&pane).expect("address before");
+    let (first, second) = (new_id(), new_id());
+    bed.talk(&agent, &first);
+    activity_transcript::poll_all_once(now_ms() + 60_000);
+    assert_eq!(bed.conversation(&pane).as_deref(), Some(first.as_str()));
+    bed.talk(&agent, &second);
+    bed.restart_daemon(&agent);
+    activity_transcript::poll_all_once(now_ms() + 60_000);
+    assert_eq!(bed.conversation(&pane).as_deref(), Some(first.as_str()), "the chat stays on its conversation");
+    assert_eq!(bed.address(&first).as_deref(), Some(address.as_str()));
+    assert_eq!(thread(&first), ["still here"]);
+}
+
 /// The refresh button on an agy tab. Before K2 knows the conversation it
 /// says so and leaves the process alone; then it resumes that conversation
 /// in the same chat, even when the conversation is newer than the last look.

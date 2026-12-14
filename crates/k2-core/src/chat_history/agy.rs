@@ -86,6 +86,19 @@ pub fn detect_agy_session(project_path: &str) -> Option<String> {
     agy_sessions_in(&dir, Some(project_path)).into_iter().next().map(|s| s.session_id)
 }
 
+/// [`detect_agy_session`] for a chat K2 starts on what it finds (the pinned
+/// chat, an API session): a conversation some tab or pinned chat already has
+/// is skipped, so two chats never run one conversation.
+pub fn newest_unclaimed_agy_session(project_path: &str) -> Option<String> {
+    let dir = agy_cli_dir()?;
+    let claimed = {
+        let db = crate::db::shared();
+        let conn = db.lock();
+        crate::sidecar::claimed_conversation_ids(&conn)
+    };
+    agy_sessions_in(&dir, Some(project_path)).into_iter().map(|s| s.session_id).find(|id| !claimed.contains(id))
+}
+
 /// agy conversations for Chat history, newest first. A person's own
 /// conversations only (no subagents), and only those whose conversation
 /// file is still there (resuming a missing one would start a new chat).

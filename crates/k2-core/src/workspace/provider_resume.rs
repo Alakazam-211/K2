@@ -435,7 +435,7 @@ impl ProviderResume {
             "pi" => crate::chat_history::detect_pi_session(project_path),
             "codex" => crate::chat_history::detect_codex_session(project_path),
             "hermes" => crate::chat_history::detect_hermes_session(project_path),
-            "agy" => crate::chat_history::detect_agy_session(project_path),
+            "agy" => crate::chat_history::newest_unclaimed_agy_session(project_path),
             _ => None,
         }
     }

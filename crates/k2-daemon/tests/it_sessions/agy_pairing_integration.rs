@@ -325,6 +325,50 @@ async fn closing_an_unpaired_tab_pairs_it_first() {
     assert_eq!(thread(&id), ["bye"]);
 }
 
+/// Opening the workspace's own agy chat when it has no conversation yet: the
+/// folder's newest one is an agy tab's, so it isn't resumed. One nobody has
+/// still is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_pinned_agy_chat_never_starts_on_a_tabs_conversation() {
+    let mut bed = Bed::new(true);
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        let preset = new_id();
+        conn.execute(
+            "INSERT INTO agent_presets (id, label, command, icon, enabled, sort_order, is_built_in) \
+             VALUES (?1, 'agy pairing', 'agy', '', 1, 950, 0)",
+            [&preset],
+        )
+        .expect("preset");
+        conn.execute("UPDATE projects SET default_agent = ?2 WHERE id = ?1", [&bed.project, &preset]).expect("default agent");
+    }
+    let resolve = |ws: &Path| {
+        k2_core::workspace::resume_chat::resolve_resume_chat_args_ex(&ws.to_string_lossy(), false).expect("resolve")
+    };
+    let free = new_id();
+    bed.write_conversation(&free);
+    let pane = bed.open(&[]);
+    let held = new_id();
+    bed.talk(&format!("tab-{pane}"), &held);
+    activity_transcript::poll_all_once(now_ms() + 60_000);
+    assert_eq!(bed.conversation(&pane).as_deref(), Some(held.as_str()), "the tab has the newest conversation");
+
+    let out = resolve(&bed.ws);
+    assert_eq!((out.provider.as_str(), out.resume_session.as_str()), ("agy", free.as_str()), "{:?}", out.args);
+
+    // Only the tab's is left: the pinned chat starts its own.
+    std::fs::remove_file(bed.cli_dir.join("conversations").join(format!("{free}.db"))).expect("remove the free one");
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        conn.execute("UPDATE workspace_sessions SET session_id = NULL WHERE project_id = ?1", [&bed.project]).expect("no pin");
+    }
+    let out = resolve(&bed.ws);
+    assert!(!out.args.contains(&held), "{:?}", out.args);
+    assert!(out.pending_session_discovery && !out.resumed_existing, "a bare agy: {:?}", out.args);
+}
+
 /// The workspace's own chat is paired however late agy writes, and never
 /// with a conversation another running tab has.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -715,6 +715,128 @@ describe("mountLiveEditor", () => {
       });
     }
 
+    /** One row as a person reads it, left to right: words, then buttons in [ ]. */
+    const rows = (h: LiveEditorHandle) =>
+      [...h.view.dom.closest(".mpc-editor")!.querySelectorAll(".mpc-rejections li")].map((li) =>
+        [...li.children].map((c) => (c.tagName === "BUTTON" ? `[${c.textContent}]` : c.textContent)).join(" "),
+      );
+    const note = (h: LiveEditorHandle) => h.view.dom.closest(".mpc-editor")!.querySelector(".mpc-note")!.textContent;
+    const PREVIEW = "Your text will go in at line 1, shown in the editor. Insert it, or Cancel.";
+    const MAY = "This change may already be in the document.";
+    const LOOKS = "It looks as if this is already in the document.";
+
+    for (const landed of [true, false]) {
+      it(`a reconnect with the whole text: the edit without an answer (it ${landed ? "landed" : "never arrived"}) says it may be in the text, one typed offline doesn't`, async () => {
+        const { net, server, eds, ts, logs } = setup("abc\n");
+        await settle(net);
+        type(eds[0], 3, "X");
+        ts[0].drop(landed, 1); // its answer is lost with the socket
+        await until(net, () => eds[0].state === "reconnecting");
+        type(eds[0], 4, "Q"); // typed with no connection: never sent
+        server.sinceWindow = -1; // the welcome carries the whole text
+        await settle(net);
+        const text = landed ? "abcX\n" : "abc\n";
+        expect(server.text, "nothing is sent again by itself").toBe(text);
+        expect(doc(eds[0])).toBe(text);
+        expect(logs[0].rejected.map((r) => [r.text, r.mayHaveApplied])).toEqual([["X", true], ["Q", false]]);
+        // one letter stands nearly everywhere: never "it looks as if"
+        expect(rows(eds[0])).toEqual([
+          `Not applied: X ${MAY} [Re-apply] [Insert my text here…] [Copy] [Dismiss]`,
+          "Not applied: Q [Re-apply] [Insert my text here…] [Copy] [Dismiss]",
+        ]);
+        // the insert says it before the confirming click, for that one alone
+        const [x, q] = eds[0].rejected;
+        eds[0].insertHere(x.id);
+        expect(note(eds[0])).toBe(`${PREVIEW} ${MAY}`);
+        eds[0].cancelInsert();
+        eds[0].insertHere(q.id);
+        expect(note(eds[0])).toBe(PREVIEW);
+        expect(server.text).toBe(text);
+      });
+    }
+
+    it("a reconnect with the whole text: words that stand at their place look as if they are in, others don't", async () => {
+      for (const [landed, says] of [[true, LOOKS], [false, MAY]] as const) {
+        const { net, server, eds, ts } = setup("one \ntwo\n");
+        await settle(net);
+        type(eds[0], 4, "more words");
+        ts[0].drop(landed, 1);
+        await until(net, () => eds[0].state === "reconnecting");
+        server.serverEdit([{ start: 0, end: 0, insert: ">> " }]); // somebody typed before it since
+        server.sinceWindow = -1;
+        await settle(net);
+        const buttons = landed ? "[Dismiss] [Re-apply] [Insert my text here…] [Copy]" : "[Re-apply] [Insert my text here…] [Copy] [Dismiss]";
+        expect(rows(eds[0])).toEqual([`Not applied: more words ${says} ${buttons}`]);
+        eds[0].insertHere(eds[0].rejected[0].id);
+        expect(note(eds[0])).toBe(`${PREVIEW} ${says}`);
+      }
+    });
+
+    it("the first edit after a crash: its answer is far ahead, no changes fill the gap, and it says it looks as if it is in", async () => {
+      const { net, server, eds, logs } = setup("abc\n");
+      await settle(net);
+      server.version += 32; // the numbers a crash may have lost
+      server.sinceWindow = 5;
+      type(eds[0], 3, "X");
+      type(eds[0], 4, "Q"); // behind it, never sent
+      await settle(net);
+      expect(logs[0].reload.length, "the editor started again").toBe(1);
+      expect(eds[0].state).toBe("live");
+      expect(server.text, "it landed; nothing is sent again").toBe("abcX\n");
+      expect(doc(eds[0])).toBe("abcX\n");
+      expect(logs[0].rejected.map((r) => [r.text, r.mayHaveApplied])).toEqual([["X", true], ["Q", false]]);
+      // the host said it applied it: also one letter
+      expect(rows(eds[0])).toEqual([
+        `Not applied: X ${LOOKS} [Dismiss] [Re-apply] [Insert my text here…] [Copy]`,
+        "Not applied: Q [Re-apply] [Insert my text here…] [Copy] [Dismiss]",
+      ]);
+      eds[0].insertHere(eds[0].rejected[0].id);
+      expect(note(eds[0])).toBe(`${PREVIEW} ${LOOKS}`);
+      expect(rows(eds[0])[0]).toBe(`Not applied: X ${LOOKS} [Dismiss] [Insert] [Cancel] [Copy]`);
+      eds[0].cancelInsert();
+      // and typing goes on as before
+      type(eds[0], 4, "Y");
+      await settle(net);
+      expect(server.text).toBe("abcXY\n");
+      expect(doc(eds[0])).toBe("abcXY\n");
+    });
+
+    it("an edit refused for its own old base isn't in the text: no warning", async () => {
+      const { net, server, eds, logs } = setup("abc\n");
+      await settle(net);
+      server.window = 0;
+      type(eds[0], 3, "words");
+      server.serverEdit([{ start: 0, end: 0, insert: ">" }]);
+      await settle(net);
+      expect(logs[0].rejected.map((r) => [r.text, r.error?.id, r.mayHaveApplied])).toEqual([["words", "MPC-E112", false]]);
+      expect(rows(eds[0])).toEqual(["Not applied: words [Re-apply] [Insert my text here…] [Copy] [Dismiss]"]);
+    });
+
+    it("a reconnect with the whole text warns of nothing when every edit had its answer", async () => {
+      const { net, server, eds, ts, logs } = setup("abc\n");
+      await settle(net);
+      type(eds[0], 3, "X"); // answered
+      await settle(net);
+      ts[0].drop(true);
+      await until(net, () => eds[0].state === "reconnecting");
+      type(eds[0], 4, "Q");
+      server.sinceWindow = -1;
+      await settle(net);
+      expect(logs[0].rejected.map((r) => [r.text, r.mayHaveApplied])).toEqual([["Q", false]]);
+    });
+
+    it("an ordinary refusal is as it was, in the list and before an insert", async () => {
+      const { net, server, eds, logs } = setup("hello world\n");
+      await settle(net);
+      type(eds[0], 8, "XY"); // inside "world", deleted first
+      server.serverEdit([{ start: 6, end: 11, insert: "" }]);
+      await settle(net);
+      expect(logs[0].rejected.map((r) => [r.text, r.mayHaveApplied])).toEqual([["XY", false]]);
+      expect(rows(eds[0])).toEqual(["Not applied: XY [Re-apply] [Insert my text here…] [Copy] [Dismiss]"]);
+      eds[0].insertHere(eds[0].rejected[0].id);
+      expect(note(eds[0])).toBe(PREVIEW);
+    });
+
     it("an earlier acknowledged edit from the same client ID doesn't count; a lost two-hunk edit and a single-hunk one each apply once, in place", async () => {
       const { net, server, eds, ts, logs } = setup("abc\n");
       await settle(net);

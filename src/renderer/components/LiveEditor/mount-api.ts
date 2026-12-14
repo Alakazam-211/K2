@@ -38,6 +38,8 @@ export interface EditorStrings {
   offline: string;
   /** On a rejection whose reply was lost: it may have landed after all. */
   mayHaveApplied: string;
+  /** The same, when the host said it applied it, or the text stands at its place. */
+  looksPresent: string;
   /** After Re-apply found the change already in the text (nothing re-applied). */
   alreadyPresent: string;
   /** A change whose reply was lost went through after all. */
@@ -100,6 +102,7 @@ export const DEFAULT_STRINGS: EditorStrings = {
   rejections: "Changes that weren't applied",
   offline: "Not connected: nothing was sent.",
   mayHaveApplied: "This change may already be in the document.",
+  looksPresent: "It looks as if this is already in the document.",
   alreadyPresent: "This change is already in the document: nothing was re-applied.",
   landed: "A change that seemed lost went through after all.",
   duplicateRisk: "A change you re-applied had also gone through: it may now be in the document twice. Check it.",
@@ -136,7 +139,9 @@ export interface BannerInfo {
 
 /**
  * A rejected change (`LiveText`'s `Rejection`), plus `mayHaveApplied`: its reply was lost
- * with a connection (`MPC-E000`), so it may have landed after all; Re-apply checks first.
+ * with a connection (`MPC-E000`), so it may have landed after all; Re-apply checks first. Also
+ * the edit that was out when the editor had to start again from the whole text
+ * (`handed-back.ts`): nothing can check that one, so the row and the insert preview say it.
  */
 export type EditorRejection = Rejection & { mayHaveApplied: boolean };
 

@@ -10,8 +10,7 @@ import { defaultHighlightStyle, syntaxHighlighting } from "@codemirror/language"
 import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import type { InsertRefusal, Mark, Participant } from "@k2/mpc-client";
-import { LiveText } from "@k2/mpc-client";
-import { canRetry } from "@k2/mpc-client";
+import { canRetry, LiveText } from "@k2/mpc-client";
 import type {
   ClientFrame,
   CloseEvent,
@@ -26,6 +25,7 @@ import type {
 } from "@k2/mpc-client";
 import { Binding, caretKey, type CaretView } from "./binding";
 import { readableOn } from "./colour";
+import { HandedBack } from "./handed-back";
 import { tipNow } from "@/lib/tip";
 import {
   CLOSE_RETRY_ERROR,
@@ -108,6 +108,7 @@ class LiveEditor implements LiveEditorHandle {
   private visible = true;
   private destroyed = false;
   private seenNotes = new Set<string>();
+  private readonly handedBack = new HandedBack();
   /** Rejections that landed after all (Re-apply on them says so). */
   private landedIds = new Set<number>();
   /** The rejection whose "Insert my text here" is being previewed. */
@@ -120,7 +121,7 @@ class LiveEditor implements LiveEditorHandle {
   private openingCarets: Map<string, number> | null = null;
   private readonly ls = new Map<keyof LiveEditorEvents, Set<(v: never) => void>>();
   private readonly offs: Array<() => void> = [];
-  private readonly frameListeners = new Set<(f: ServerFrame) => void>();
+  private readonly frameListeners = new Set<(f: ServerFrame) => void>([(f) => this.handedBack.heard(f)]);
 
   constructor(parent: HTMLElement, private readonly opts: LiveEditorOptions) {
     // the server owns undo: a host history would undo locally, out of step with everyone
@@ -332,8 +333,9 @@ class LiveEditor implements LiveEditorHandle {
     this.renderRejections();
     b.redraw();
     this.reveal({ first: line, last: line });
+    const says = this.handedBack.says(this.rejected.find((x) => x.id === id), live.text, this.strings);
     // a replacement or deletion: say that only the typed text goes back, never the removal
-    this.showNote(this.strings.insertPreview.replace("{line}", String(line)) + (p.removed ? ` ${this.strings.insertRemovedText}` : ""));
+    this.showNote(this.strings.insertPreview.replace("{line}", String(line)) + (p.removed ? ` ${this.strings.insertRemovedText}` : "") + (says ? ` ${says.words}` : ""));
     (this.dom.rejections.querySelector(`li[data-rejection="${id}"] .mpc-insert-confirm`) as HTMLElement | null)?.focus();
     return { status: "previewing", line };
   }
@@ -576,7 +578,7 @@ class LiveEditor implements LiveEditorHandle {
    * (`since`, carets: the next welcome resyncs and sends the caret again). */
   private proxy(): Transport {
     return {
-      send: (f: ClientFrame) => this.t.send(f),
+      send: (f: ClientFrame) => (this.handedBack.sent(f), this.t.send(f)),
       onFrame: (cb: (f: ServerFrame) => void) => {
         this.frameListeners.add(cb);
         return () => this.frameListeners.delete(cb);
@@ -646,12 +648,14 @@ class LiveEditor implements LiveEditorHandle {
         this.pendingChanged();
       }),
       live.onAck((e) => {
+        this.handedBack.settled();
         this.emit("ack", e);
         this.pendingChanged();
       }),
       live.onRejected((rej) => {
         const r = rej as EditorRejection;
-        r.mayHaveApplied = this.markOf(r.id)?.mayHaveApplied === true;
+        const m = this.markOf(r.id);
+        r.mayHaveApplied = this.handedBack.givenBack(r, m?.placement) || m?.mayHaveApplied === true;
         this.emit("rejected", r);
         if (r.error?.id === "MPC-E111") this.emit("conflict", { rejection: r, error: r.error });
         this.renderRejections();
@@ -970,23 +974,13 @@ class LiveEditor implements LiveEditorHandle {
         snippet.textContent = rej.text || "—";
         const tip = tipNow(rej.text);
         if (tip !== undefined) snippet.title = tip;
-        const again = doc.createElement("button");
-        again.type = "button";
-        again.className = "mpc-reapply";
-        again.textContent = this.strings.reapply;
-        again.disabled = !rej.text;
-        again.addEventListener("click", () => actions.reapply());
-        const dismiss = doc.createElement("button");
-        dismiss.type = "button";
-        dismiss.className = "mpc-dismiss";
-        dismiss.textContent = this.strings.dismiss;
-        dismiss.addEventListener("click", () => actions.dismiss());
         snippet.addEventListener("click", () => actions.reveal());
         li.append(label, snippet);
+        const says = this.handedBack.says(rej, this.live!.text, this.strings);
         if (rej.mayHaveApplied) {
           const maybe = doc.createElement("span");
           maybe.className = "mpc-may-have-applied";
-          maybe.textContent = this.strings.mayHaveApplied;
+          maybe.textContent = says?.words ?? this.strings.mayHaveApplied;
           li.append(maybe);
         }
         const button = (cls: string, text: string, run: () => void) => {
@@ -997,6 +991,10 @@ class LiveEditor implements LiveEditorHandle {
           btn.addEventListener("click", run);
           return btn;
         };
+        const again = button("mpc-reapply", this.strings.reapply, () => actions.reapply());
+        again.disabled = !rej.text;
+        const dismiss = button("mpc-dismiss", this.strings.dismiss, () => actions.dismiss());
+        if (says?.present) li.append(dismiss); // first: pressing anything else may double it
         if (this.previewId === rej.id) {
           li.dataset.previewing = "true";
           li.append(
@@ -1014,7 +1012,7 @@ class LiveEditor implements LiveEditorHandle {
           if (this.offersInsertHere(rej.id)) li.append(button("mpc-insert-here", this.strings.insertHere, () => actions.insertHere()));
         }
         if (rej.text) li.append(button("mpc-copy", this.strings.copy, () => void actions.copy()));
-        li.append(dismiss);
+        if (!says?.present) li.append(dismiss);
       }
       list.append(li);
     }

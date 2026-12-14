@@ -54,6 +54,10 @@ html[data-style="glass"] [data-nav-stack] { width: 36px; height: 32px; }
   /* The icon: the card's colour pulled toward the text, so it reads on its
      own tint. */
   color: color-mix(in srgb, var(--nav-card-tint) 65%, var(--color-text-primary));
+}
+/* Its own rule: with two color-mix() in one, WebKit 18 takes the second one's
+   plain fallback in dev mode. */
+[data-nav-card] {
   background: color-mix(in srgb, var(--nav-card-tint) var(--nav-card-pct), var(--nav-card-base));
   transition: background-color var(--motion-duration-fast) var(--motion-ease-standard);
   will-change: transform, opacity;

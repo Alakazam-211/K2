@@ -45,8 +45,11 @@ it('guard: the rules use the bar’s own times and curves, in a Garden and in th
   for (const line of rules) for (const sel of line.slice(0, line.indexOf('{')).split(/,(?![^(]*\))/)) expect(sel).toMatch(/\[data-zen-root\].*\[data-k2-thread-zen\].*(zen-drawer|data-zen-pulse)|\[data-k2-thread-zen\] \.zen-drawer-count/)
 })
 
-it('guard: a rule mixes one colour at most: with two, WebKit 18 shows the second one unmixed', () => {
-  const bodies = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/\{([^{}]*)\}/g)].map((m) => m[1])
+it.each([
+  ['the activity bar', css],
+  ['the Home | Server cards', readFileSync(join(__dirname, '../../TopBar/nav-home-server.css'), 'utf8')],
+])('guard: a rule mixes one colour at most: with two, WebKit 18 shows the second one unmixed in dev mode (%s)', (_name, sheet) => {
+  const bodies = [...sheet.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/\{([^{}]*)\}/g)].map((m) => m[1])
   expect(bodies.filter((b) => b.includes('color-mix(')).length).toBeGreaterThanOrEqual(3)
   expect(bodies.filter((b) => (b.match(/color-mix\(/g) ?? []).length > 1)).toEqual([])
 })

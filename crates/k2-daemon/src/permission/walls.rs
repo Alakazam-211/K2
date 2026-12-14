@@ -4098,9 +4098,9 @@ mod tests {
     #[test]
     fn the_daemon_teaches_only_in_teach_hints() {
         let pattern = ["agent_cli::", "teach"].concat();
-        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut dirs: Vec<_> = ["k2-daemon/src", "k2-daemon-ctx/src", "k2-docs/src", "k2-sql/src", "k2-desktop/src"].into_iter().map(|d| crates.join(d)).collect();
         let mut found = Vec::new();
-        let mut dirs = vec![src.clone()];
         while let Some(dir) = dirs.pop() {
             for entry in std::fs::read_dir(&dir).expect("read src") {
                 let path = entry.expect("entry").path();
@@ -4109,9 +4109,9 @@ mod tests {
                 } else if path.extension().is_some_and(|e| e == "rs") {
                     let text = std::fs::read_to_string(&path).expect("read a source file");
                     for (n, line) in text.lines().enumerate() {
-                        let code = line.split("//").next().unwrap_or("");
-                        if code.contains(&pattern) {
-                            found.push(format!("{}:{}: {}", path.strip_prefix(&src).expect("under src").display(), n + 1, line.trim()));
+                        if line.split("//").next().unwrap_or("").contains(&pattern) {
+                            let rel = path.strip_prefix(&crates).expect("under crates").to_string_lossy().replace('\\', "/");
+                            found.push(format!("{}:{}: {}", rel.strip_prefix("k2-daemon/src/").unwrap_or(&rel), n + 1, line.trim()));
                         }
                     }
                 }

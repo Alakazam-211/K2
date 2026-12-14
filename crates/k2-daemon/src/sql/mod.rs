@@ -31,12 +31,7 @@ pub(crate) fn sql_server_test_lock() -> k2_core::test_env::SerialGuard {
     k2_sql::sql_server_test_lock()
 }
 
-pub mod import_supabase {
-    pub use k2_sql::import_supabase::*;
-
-    #[cfg(test)]
-    mod trial_real_pg;
-}
+pub mod import_supabase;
 
 pub mod pgmove {
     pub use k2_sql::pgmove::*;
@@ -61,11 +56,153 @@ pub mod sysops {
 }
 
 pub mod routes {
+    use std::collections::HashMap;
+
+    use k2_core::skin::SkinPass;
+    use k2_daemon_ctx::CliResponse;
     pub use k2_sql::routes::*;
 
     pub fn current_ops() -> &'static dyn k2_sql::sysops::SystemOps {
         super::init_host();
         k2_sql::routes::current_ops()
+    }
+
+    pub fn ops() -> &'static dyn k2_sql::sysops::SystemOps {
+        super::init_host();
+        k2_sql::routes::ops()
+    }
+
+    pub fn rotate_after_vault_adoption() -> Vec<String> {
+        super::init_host();
+        k2_sql::routes::rotate_after_vault_adoption()
+    }
+
+    pub fn rotate_for_handover(name: &str) -> Result<(Vec<String>, String), String> {
+        super::init_host();
+        k2_sql::routes::rotate_for_handover(name)
+    }
+
+    pub fn handle_doctor_run(body: &[u8]) -> CliResponse {
+        super::init_host();
+        k2_sql::routes::handle_doctor_run(body)
+    }
+
+    pub fn handle_grant(body: &[u8]) -> CliResponse {
+        super::init_host();
+        k2_sql::routes::handle_grant(body)
+    }
+
+    pub fn handle_db_query(body: &[u8], skin: Option<SkinPass>) -> CliResponse {
+        super::init_host();
+        k2_sql::routes::handle_db_query(body, skin)
+    }
+
+    pub fn handle_store_list_gated(
+        params: &HashMap<String, String>,
+        skin: Option<SkinPass>,
+    ) -> CliResponse {
+        super::init_host();
+        k2_sql::routes::handle_store_list_gated(params, skin)
+    }
+
+    pub fn handle_store_get_gated(
+        params: &HashMap<String, String>,
+        skin: Option<SkinPass>,
+    ) -> CliResponse {
+        super::init_host();
+        k2_sql::routes::handle_store_get_gated(params, skin)
+    }
+
+    pub fn handle_store_query_gated(
+        params: &HashMap<String, String>,
+        skin: Option<SkinPass>,
+    ) -> CliResponse {
+        super::init_host();
+        k2_sql::routes::handle_store_query_gated(params, skin)
+    }
+
+    pub fn handle_dump_tables_gated(
+        params: &HashMap<String, String>,
+        skin: Option<SkinPass>,
+    ) -> CliResponse {
+        super::init_host();
+        k2_sql::routes::handle_dump_tables_gated(params, skin)
+    }
+
+    pub fn handle_dump_rows_gated(
+        params: &HashMap<String, String>,
+        skin: Option<SkinPass>,
+    ) -> CliResponse {
+        super::init_host();
+        k2_sql::routes::handle_dump_rows_gated(params, skin)
+    }
+
+    pub fn handle_dump_insert_gated(body: &[u8], skin: Option<SkinPass>) -> CliResponse {
+        super::init_host();
+        k2_sql::routes::handle_dump_insert_gated(body, skin)
+    }
+
+    pub fn handle_dump_update_gated(body: &[u8], skin: Option<SkinPass>) -> CliResponse {
+        super::init_host();
+        k2_sql::routes::handle_dump_update_gated(body, skin)
+    }
+
+    pub fn handle_dump_delete_gated(body: &[u8], skin: Option<SkinPass>) -> CliResponse {
+        super::init_host();
+        k2_sql::routes::handle_dump_delete_gated(body, skin)
+    }
+
+    pub fn create_for_app_install(
+        project_id: &str,
+        path: &str,
+        major: u32,
+        agent: bool,
+    ) -> Result<serde_json::Value, (u16, &'static str, String)> {
+        super::init_host();
+        k2_sql::routes::create_for_app_install(project_id, path, major, agent)
+    }
+
+    pub fn create_for_app_connect(
+        project_id: &str,
+        app_id: &str,
+        major: u32,
+        cluster: Option<&str>,
+        name: Option<&str>,
+    ) -> Result<String, (u16, &'static str, String)> {
+        super::init_host();
+        k2_sql::routes::create_for_app_connect(project_id, app_id, major, cluster, name)
+    }
+
+    pub fn provision_app_roles(
+        target: &k2_sql::ops::AppDbTarget,
+        group: &str,
+        login: &str,
+        password: &str,
+    ) -> Result<(), k2_sql::ops::OpsError> {
+        super::init_host();
+        k2_sql::routes::provision_app_roles(target, group, login, password)
+    }
+
+    pub fn revoke_app_roles(
+        db: &str,
+        group: &str,
+        logins: &[String],
+        inherit_from: &str,
+        group_too: bool,
+        drop: bool,
+    ) -> Result<(), k2_sql::ops::OpsError> {
+        super::init_host();
+        k2_sql::routes::revoke_app_roles(db, group, logins, inherit_from, group_too, drop)
+    }
+
+    pub fn migrator_url(workspace: &str, db: &str) -> Result<String, k2_sql::ops::OpsError> {
+        super::init_host();
+        k2_sql::routes::migrator_url(workspace, db)
+    }
+
+    pub fn dsn_ref_for_move(project_id: &str, v: &serde_json::Value, test: bool) -> CliResponse {
+        super::init_host();
+        k2_sql::routes::dsn_ref_for_move(project_id, v, test)
     }
 
     #[cfg(test)]

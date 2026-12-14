@@ -138,7 +138,16 @@ mod tests {
     #[test]
     fn no_raw_command_new_outside_bg_proc() {
         let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-        let roots: Vec<PathBuf> = ["k2-core/src", "k2-daemon/src", "k2-client/src", "../src-tauri/src"]
+        let roots: Vec<PathBuf> = [
+            "k2-core/src",
+            "k2-daemon/src",
+            "k2-daemon-ctx/src",
+            "k2-docs/src",
+            "k2-sql/src",
+            "k2-desktop/src",
+            "k2-client/src",
+            "../src-tauri/src",
+        ]
             .iter()
             .map(|r| crates.join(r))
             .collect();
@@ -209,7 +218,14 @@ mod tests {
     fn no_daemon_spawn_keeps_the_daemons_session() {
         let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let mut files = Vec::new();
-        for r in ["k2-core/src", "k2-daemon/src"] {
+        for r in [
+            "k2-core/src",
+            "k2-daemon/src",
+            "k2-daemon-ctx/src",
+            "k2-docs/src",
+            "k2-sql/src",
+            "k2-desktop/src",
+        ] {
             rs_files(&crates.join(r), &mut files);
         }
         assert!(files.len() > 300, "the scan found the sources ({} files)", files.len());

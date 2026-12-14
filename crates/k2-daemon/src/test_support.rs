@@ -128,8 +128,19 @@ fn no_new_raw_env_mutation_in_k2_daemon() {
         // inherits a claim to the :443 socket.
         ("front443/systemd_fds.rs", 1, 0),
     ];
-    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let violations = k2_core::test_env::env_mutation_violations(&src, BASELINE);
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let src = manifest.join("src");
+    let mut violations = k2_core::test_env::env_mutation_violations(&src, BASELINE);
+    for (dir, label) in [
+        ("../k2-daemon-ctx/src", "k2-daemon-ctx"),
+        ("../k2-docs/src", "k2-docs"),
+        ("../k2-sql/src", "k2-sql"),
+        ("../k2-desktop/src", "k2-desktop"),
+    ] {
+        for v in k2_core::test_env::env_mutation_violations(&manifest.join(dir), &[]) {
+            violations.push(format!("{label}/{v}"));
+        }
+    }
     assert!(
         violations.is_empty(),
         "raw env mutation over the ratchet:\n{}",
@@ -141,8 +152,17 @@ fn no_new_raw_env_mutation_in_k2_daemon() {
 /// `k2_core::test_env::thread_id_name_violations`).
 #[test]
 fn no_thread_id_temp_names_in_k2_daemon() {
-    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let v = k2_core::test_env::thread_id_name_violations(&src);
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut v = Vec::new();
+    for dir in [
+        "src",
+        "../k2-daemon-ctx/src",
+        "../k2-docs/src",
+        "../k2-sql/src",
+        "../k2-desktop/src",
+    ] {
+        v.extend(k2_core::test_env::thread_id_name_violations(&manifest.join(dir)));
+    }
     assert!(v.is_empty(), "use test_env::unique_temp_path, not a ThreadId:\n{}", v.join("\n"));
 }
 

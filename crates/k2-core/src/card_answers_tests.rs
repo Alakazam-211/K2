@@ -141,7 +141,14 @@ fn t_aud_3_the_table_is_append_only() {
     assert!(del.unwrap_err().to_string().contains("append-only"));
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut hits = Vec::new();
-    for dir in ["k2-core/src", "k2-daemon/src"] {
+    for dir in [
+        "k2-core/src",
+        "k2-daemon/src",
+        "k2-daemon-ctx/src",
+        "k2-docs/src",
+        "k2-sql/src",
+        "k2-desktop/src",
+    ] {
         walk(&root.join(dir), &mut |path, text| {
             let lower = text.to_ascii_lowercase();
             for bad in ["update card_answers", "delete from card_answers", "insert into card_answers"] {

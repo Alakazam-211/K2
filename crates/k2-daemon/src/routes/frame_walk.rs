@@ -241,13 +241,17 @@ fn test_only_mods(f: &Path, src: &str) -> Vec<PathBuf> {
     out
 }
 
-/// `k2-daemon/src/**` plus `k2-core/src/companion/**` (FA6), minus
+/// `k2-daemon/src/**`, its extracted daemon crates (`k2-daemon-ctx`, `k2-docs`,
+/// `k2-sql`, `k2-desktop`), plus `k2-core/src/companion/**` (FA6), minus
 /// test-only files.
 fn walked_files() -> Vec<(String, PathBuf)> {
     let daemon = Path::new(env!("CARGO_MANIFEST_DIR"));
     let crates = daemon.parent().expect("crates dir");
     let mut files = Vec::new();
     rs_files(&daemon.join("src"), &mut files);
+    for extra in ["k2-daemon-ctx", "k2-docs", "k2-sql", "k2-desktop"] {
+        rs_files(&crates.join(extra).join("src"), &mut files);
+    }
     rs_files(&crates.join("k2-core").join("src").join("companion"), &mut files);
     files.sort();
     let test_only = test_only_files(&files);

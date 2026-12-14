@@ -85,11 +85,19 @@ fn scan(dir: &Path, root: &Path, prefix: &str, out: &mut BTreeMap<String, usize>
 
 #[test]
 fn every_switch_writer_call_is_reviewed_against_the_gate() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = manifest.join("src");
     let mut found = BTreeMap::new();
     scan(&root, &root, "", &mut found);
-    let sql_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../k2-sql/src");
-    scan(&sql_root, &sql_root, "k2-sql/", &mut found);
+    for (dir, prefix) in [
+        ("../k2-sql/src", "k2-sql/"),
+        ("../k2-desktop/src", "k2-desktop/"),
+        ("../k2-docs/src", "k2-docs/"),
+        ("../k2-daemon-ctx/src", "k2-daemon-ctx/"),
+    ] {
+        let extra = manifest.join(dir);
+        scan(&extra, &extra, prefix, &mut found);
+    }
     let want: BTreeMap<String, usize> = REVIEWED.iter().map(|(f, n, _)| (f.to_string(), *n)).collect();
     assert_eq!(
         found, want,

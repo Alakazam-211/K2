@@ -1937,9 +1937,17 @@ mod tests {
         // with the reason. A new spawn site fails until someone decides.
         let named: std::collections::BTreeMap<&str, &str> = SPAWN_SITES.iter().copied().collect();
         let desktop_src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../k2-desktop/src");
-        let mut found = Vec::new();
         let sql_src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../k2-sql/src");
-        for (base, prefix) in [(&src, ""), (&sql_src, "k2-sql/"), (&desktop_src, "")] {
+        let docs_src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../k2-docs/src");
+        let ctx_src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../k2-daemon-ctx/src");
+        let mut found = Vec::new();
+        for (base, prefix) in [
+            (&src, ""),
+            (&sql_src, "k2-sql/"),
+            (&desktop_src, ""),
+            (&docs_src, "k2-docs/"),
+            (&ctx_src, "k2-daemon-ctx/"),
+        ] {
             let mut stack = vec![base.clone()];
             while let Some(dir) = stack.pop() {
                 for e in std::fs::read_dir(&dir).unwrap().flatten() {

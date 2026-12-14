@@ -601,14 +601,13 @@ pub(crate) fn singleton_lock_fd() -> Option<std::os::unix::io::RawFd> {
 }
 
 async fn async_main() {
-    // Force a reference to k2-core so the crate boundary is exercised
-    // at build-time until we actually use it for real work.
     k2_core::__scaffolding_marker();
-    // Std-thread work that wakes an agent spawns a session, which needs this
-    // runtime (`serve_cell`); see `crate::rt`.
+    // Std-thread wakes run in this runtime (`serve_cell`); install extracted-crate hosts early.
     crate::rt::install(tokio::runtime::Handle::current());
-    // k2-ptyd P84: hand an embedded ptyd (Linux release builds) to k2-core.
-    // A no-op on builds without one; nothing runs ptyd until the switch is on.
+    crate::docs_host::ensure_installed();
+    crate::sql::init_host();
+    crate::desktop_host::install();
+    // k2-ptyd P84: hand an embedded ptyd (Linux release builds) to k2-core (no-op otherwise).
     crate::ptyd_status::register_embedded();
 
     // F4 (12-03): K5 beside an idle K2 home, before the person chose

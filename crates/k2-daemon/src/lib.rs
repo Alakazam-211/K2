@@ -683,7 +683,7 @@ pub mod sim_stream_ws;
 /// The device stream engine's hub (fix 10, S2): one capture and one encode
 /// per layer per source, fanned out to viewers; the sim and desktop routes
 /// sit on it.
-pub use k2_desktop::stream;
+pub mod stream;
 pub mod llm_accounts_runtime;
 pub mod person_wallet_routes;
 pub mod person_wallet_runtime;
@@ -917,6 +917,9 @@ pub mod test_harness {
         let owner_token = owner_token.into();
         // As at daemon boot: std-thread wakes run in this test's runtime.
         crate::rt::install(tokio::runtime::Handle::current());
+        crate::docs_host::ensure_installed();
+        crate::sql::init_host();
+        crate::desktop_host::install();
 
         let std_listener = StdTcpListener::bind(addr).unwrap_or_else(|e| {
             panic!("bind {addr}: {e}");

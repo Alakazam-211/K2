@@ -57,7 +57,16 @@ fn sources() -> Vec<PathBuf> {
         }
     }
     let mut out = Vec::new();
-    walk(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut out);
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    for root in [
+        "k2-daemon/src",
+        "k2-daemon-ctx/src",
+        "k2-docs/src",
+        "k2-sql/src",
+        "k2-desktop/src",
+    ] {
+        walk(&crates.join(root), &mut out);
+    }
     out.sort();
     out
 }

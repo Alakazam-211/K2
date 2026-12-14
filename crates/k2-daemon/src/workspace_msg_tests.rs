@@ -1882,7 +1882,14 @@ fn owner_display_name_never_reaches_a_stamp() {
     ];
     let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("crates dir").to_path_buf();
     let mut files = Vec::new();
-    for c in ["k2-core/src", "k2-daemon/src"] {
+    for c in [
+        "k2-core/src",
+        "k2-daemon/src",
+        "k2-daemon-ctx/src",
+        "k2-docs/src",
+        "k2-sql/src",
+        "k2-desktop/src",
+    ] {
         rust_files(&crates.join(c), &mut files);
     }
     assert!(files.len() > 200, "the scan must actually see the sources: {}", files.len());

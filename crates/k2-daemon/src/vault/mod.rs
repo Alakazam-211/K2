@@ -1119,33 +1119,79 @@ mod tests {
     }
 
     /// VS14: only the serve path opens the KeyStore. Every call site of
-    /// `LocalVault::open` / `load_or_init` in the daemon is in this file.
+    /// `LocalVault::open` / `load_or_init` in the daemon (and its extracted
+    /// daemon crates) is in this file.
     #[test]
     fn only_boot_opens_the_key_store() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        /// Drop inline `#[cfg(test)]` tail and any individual
+        /// `#[cfg(any(test, feature = "test-util"))]` test-only item while
+        /// keeping all production code after it.
+        fn prod_code(src: &str) -> String {
+            let head = src.split("#[cfg(test)]").next().unwrap_or("");
+            let mut out = String::with_capacity(head.len());
+            let mut lines = head.lines();
+            while let Some(line) = lines.next() {
+                if line.trim() == "#[cfg(any(test, feature = \"test-util\"))]" {
+                    let mut depth = 0i32;
+                    let mut saw_brace = false;
+                    for item_line in lines.by_ref() {
+                        let code = item_line.split("//").next().unwrap_or("");
+                        for ch in code.chars() {
+                            match ch {
+                                '{' => {
+                                    depth += 1;
+                                    saw_brace = true;
+                                }
+                                '}' => depth -= 1,
+                                _ => {}
+                            }
+                        }
+                        if (saw_brace && depth <= 0) || (!saw_brace && code.trim_end().ends_with(';')) {
+                            break;
+                        }
+                    }
+                    continue;
+                }
+                out.push_str(line);
+                out.push('\n');
+            }
+            out
+        }
+
+        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut offenders = vec![];
-        let mut stack = vec![root.clone()];
-        while let Some(d) = stack.pop() {
-            for e in std::fs::read_dir(&d).expect("read src dir") {
-                let p = e.expect("entry").path();
-                if p.is_dir() {
-                    stack.push(p);
-                    continue;
-                }
-                if p.extension().and_then(|x| x.to_str()) != Some("rs") {
-                    continue;
-                }
-                // '/' separators on every OS (the exemptions below use them).
-                let rel = p.strip_prefix(&root).expect("rel").to_string_lossy().replace('\\', "/");
-                if rel == "vault/mod.rs" || rel.ends_with("tests.rs") || rel.ends_with("/tests") {
-                    continue;
-                }
-                let src = std::fs::read_to_string(&p).expect("read");
-                // Test modules may open their own temp vaults.
-                let prod = src.split("#[cfg(test)]").next().unwrap_or("");
-                for needle in ["LocalVault::open(", ".load_or_init(", "LocalVault::adopt_with_identity("] {
-                    if prod.contains(needle) {
-                        offenders.push(format!("{rel}: {needle}"));
+        for (dir, prefix) in [
+            ("src", ""),
+            ("../k2-daemon-ctx/src", "k2-daemon-ctx/"),
+            ("../k2-docs/src", "k2-docs/"),
+            ("../k2-sql/src", "k2-sql/"),
+            ("../k2-desktop/src", "k2-desktop/"),
+        ] {
+            let root = manifest.join(dir);
+            let mut stack = vec![root.clone()];
+            while let Some(d) = stack.pop() {
+                for e in std::fs::read_dir(&d).expect("read src dir") {
+                    let p = e.expect("entry").path();
+                    if p.is_dir() {
+                        stack.push(p);
+                        continue;
+                    }
+                    if p.extension().and_then(|x| x.to_str()) != Some("rs") {
+                        continue;
+                    }
+                    // '/' separators on every OS (the exemptions below use them).
+                    let rel = p.strip_prefix(&root).expect("rel").to_string_lossy().replace('\\', "/");
+                    let key = format!("{prefix}{rel}");
+                    if key == "vault/mod.rs" || rel.ends_with("tests.rs") || rel.ends_with("/tests") {
+                        continue;
+                    }
+                    let src = std::fs::read_to_string(&p).expect("read");
+                    // Test modules and `test-util` helpers may open their own temp vaults.
+                    let prod = prod_code(&src);
+                    for needle in ["LocalVault::open(", ".load_or_init(", "LocalVault::adopt_with_identity("] {
+                        if prod.contains(needle) {
+                            offenders.push(format!("{key}: {needle}"));
+                        }
                     }
                 }
             }

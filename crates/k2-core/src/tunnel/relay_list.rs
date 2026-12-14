@@ -2610,7 +2610,15 @@ mod tests {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut files = Vec::new();
         walk(&root.join("src"), &mut files);
-        walk(&root.join("../k2-daemon/src"), &mut files);
+        for dir in [
+            "../k2-daemon/src",
+            "../k2-daemon-ctx/src",
+            "../k2-docs/src",
+            "../k2-sql/src",
+            "../k2-desktop/src",
+        ] {
+            walk(&root.join(dir), &mut files);
+        }
         assert!(files.len() > 50, "the walk must see the sources ({})", files.len());
         let mut offenders = Vec::new();
         for f in files {

@@ -236,7 +236,14 @@ fn no_gix_open_outside_the_door() {
     use crate::git_safe::tests::{is_test_file, non_test_lines, rs_files};
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut files = Vec::new();
-    for root in ["k2-core/src", "k2-daemon/src"] {
+    for root in [
+        "k2-core/src",
+        "k2-daemon/src",
+        "k2-daemon-ctx/src",
+        "k2-docs/src",
+        "k2-sql/src",
+        "k2-desktop/src",
+    ] {
         rs_files(&crates.join(root), &mut files);
     }
     assert!(files.len() > 100, "the scan found the sources ({} files)", files.len());

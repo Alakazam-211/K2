@@ -87,6 +87,9 @@ fn every_door_to_a_database_grant_or_revoke_records_the_person() {
         // The db.read card's Allow: an Owner or Admin answers it (its floor),
         // never an agent's session, so it needs no person recorded.
         ("permission/actions/db_read.rs", "routes::handle_grant("),
+        // Thin `init_host()` forwarding wrapper in `sql::routes` (called only
+        // by the two reviewed doors above).
+        ("sql/mod.rs", "routes::handle_grant("),
     ]
     .into_iter()
     .map(|(f, c)| ((f.to_string(), c), 1))

@@ -8,7 +8,7 @@
 import { useEffect } from 'react'
 import { rememberFocus, type FocusReturn } from '@/lib/focus-return'
 import { noteCursorGivenBack } from '@/lib/workspace-switch-focus'
-import { notePageOver } from '@/lib/dialog-keys'
+import { inDialogOnTop, notePageOver } from '@/lib/dialog-keys'
 import { isRoomPage, usePageViewStore } from '@/stores/page-view'
 import { useSettingsStore } from '@/stores/settings'
 import { useZenWindowStore } from '@/lib/zen/zen-window'
@@ -49,8 +49,9 @@ export function watchCoveredRoom(): () => void {
 export function useCoveredRoomFocus(covered: boolean): void {
   useEffect(() => watchCoveredRoom(), [])
   useEffect(() => {
-    if (covered) return
     const to = returnTo
+    // A dialog that is still on top of the page keeps its cursor.
+    if (covered && !(to && inDialogOnTop(to.element))) return
     returnTo = null
     // Not into a chat the page has since switched away from, kept alive off the window.
     if (to && !to.element.closest('[data-pinned-chat-hidden-host]') && to.restore()) noteCursorGivenBack(to.element)

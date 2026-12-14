@@ -14,6 +14,7 @@ import { useCloneToDialogStore } from '../../stores/clone-to-dialog'
 import { normalizePreview } from '../../lib/clone-options'
 import { noteAsked } from '@/lib/dialog-keys'
 import { usePageViewStore } from '@/stores/page-view'
+import { SETTINGS_OVERLAY_Z, WORKING_DIALOG_Z } from '@/lib/overlay-layers'
 
 // The dialogs here were asked for (a press, a menu item); one that opens by
 // itself is lib/dialog-keys.test.tsx.
@@ -64,14 +65,18 @@ describe('guard: CloneToDialog Enter on Cancel', () => {
   })
 })
 
-it('guard: Enter with the cursor on nothing doesn’t start the clone under a page', async () => {
+it('guard: Enter with the cursor on nothing starts the clone, above every page; at work it lies under them', async () => {
   await open()
   render(<CloneToDialog />)
   const confirm = vi.fn(async () => {})
   act(() => useCloneToDialogStore.setState({ confirm }))
-  for (const page of ['projects', 'agents'] as const) {
-    act(() => usePageViewStore.setState({ page }))
-    fireEvent.keyDown(document.body, { key: 'Enter' })
-    expect(confirm).toHaveBeenCalledTimes(page === 'projects' ? 0 : 1)
+  const layers = (): number[] => [...document.querySelectorAll<HTMLElement>('[data-testid="clone-dialog-scrim"], [data-dialog-box]')].map((e) => Number((e.style.zIndex ? e : e.closest<HTMLElement>('[style*="z-index"]'))!.style.zIndex))
+  expect(Math.min(...layers())).toBeGreaterThan(SETTINGS_OVERLAY_Z)
+  act(() => usePageViewStore.setState({ page: 'projects' }))
+  fireEvent.keyDown(document.body, { key: 'Enter' })
+  expect(confirm).toHaveBeenCalledTimes(1)
+  for (const stage of ['uploading', 'done', 'error'] as const) {
+    act(() => useCloneToDialogStore.setState({ phase: 'running', stage }))
+    expect(layers(), stage).toEqual([WORKING_DIALOG_Z, WORKING_DIALOG_Z])
   }
 })

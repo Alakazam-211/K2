@@ -90,6 +90,9 @@ function inSight(o: Open): boolean {
   return !!el && el.isConnected && !isHidden(el) && !underPage(el, o.openedOn)
 }
 
+/** `el` is in a dialog that is in sight, whatever page is open. */
+export const inDialogOnTop = (el: Element): boolean => open.some((o) => inSight(o) && !!o.box()?.contains(el))
+
 /** The page over the workspace, null for none (lib/covered-room-focus.ts says). */
 let pageOver: string | null = null
 export function notePageOver(page: string | null): void {

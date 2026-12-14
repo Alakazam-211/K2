@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { floatMaterial } from '@/components/ui/float-material'
-import { DialogScrim, Surface } from '@/components/ui'
+import { DialogScrim, Surface, useDialogCancel } from '@/components/ui'
 import { useTimerStore, formatElapsed } from '@/stores/timer'
 
 export default function MemoDialog(): React.JSX.Element | null {
@@ -20,17 +20,8 @@ export default function MemoDialog(): React.JSX.Element | null {
     }
   }, [showMemoDialog])
 
-  // Keyboard shortcuts
-  useEffect(() => {
-    if (!showMemoDialog) return
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        dismissMemoDialog()
-      }
-    }
-    window.addEventListener('keydown', handler)
-    return () => window.removeEventListener('keydown', handler)
-  }, [showMemoDialog, dismissMemoDialog])
+  // Esc skips the note. A press outside doesn't: a half-written one would go.
+  const cancel = useDialogCancel(showMemoDialog ? dismissMemoDialog : undefined, false, { pressOutside: false, asked: 'slow' })
 
   if (!showMemoDialog) return null
 
@@ -48,8 +39,8 @@ export default function MemoDialog(): React.JSX.Element | null {
   }
 
   return (
-    <DialogScrim zIndex={50} className="flex items-center justify-center">
-      <Surface {...floatMaterial('dialog')} elevation={5} className="w-[380px] p-6">
+    <DialogScrim className="flex items-center justify-center">
+      <Surface {...floatMaterial('dialog')} {...cancel} elevation={5} className="w-[380px] p-6">
         {/* Header */}
         <div className="flex items-center justify-between mb-1">
           <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">

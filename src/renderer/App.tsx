@@ -1222,6 +1222,7 @@ function AppRoot(): React.JSX.Element {
       <RenameAgentDialog />
       <AddToHomeDialog />
       <CloneToDialog />
+      <MergeDialog />
       <CommandPalette />
       {!settingsOpen && <RunningAgentsPanel />}
       {!settingsOpen && page === 'home' && <HomeShellEffects />}
@@ -1266,7 +1267,6 @@ function AppRoot(): React.JSX.Element {
       <UnsavedChangesModalHost />
       <PresenceConfirmHost />
       <HeartbeatScheduleDialog />
-      <MergeDialog />
       {/* A call's video: its stage, and full screen. */}
       <CallLayer />
       <Toast />

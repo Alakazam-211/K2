@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { isRoomPage, usePageViewStore } from '@/stores/page-view'
 import { useSettingsStore } from '@/stores/settings'
+import { DialogFrame } from '@/components/ui'
 import { useCoveredRoomFocus } from './covered-room-focus'
 import { installRoomPageSwitchFocus, roomIsCovered } from './workspace-switch-focus'
 
@@ -121,5 +122,25 @@ describe('guard: the auto-select setting (a switch of agent, not a page closed)'
     later()
     shell.remove()
     expect(document.activeElement).toBe(screen.getByLabelText('Other'))
+  })
+})
+
+describe('guard: a dialog that a page opens under keeps its cursor', () => {
+  const where = { app: false, room: true }
+  it.each(Object.entries(where))('guard: one the %s draws (in what the page covers: %s)', (_by, inRoom) => {
+    const dialog = <DialogFrame onCancel={() => {}} style={{ position: 'fixed' }}><input aria-label="Name" /></DialogFrame>
+    function Window(): React.JSX.Element {
+      const page = usePageViewStore((s) => s.page)
+      const over = !isRoomPage(page)
+      useCoveredRoomFocus(over)
+      return <><div inert={over}>{inRoom && dialog}</div>{!inRoom && dialog}</>
+    }
+    render(<Window />)
+    const name = screen.getByLabelText<HTMLInputElement>('Name')
+    act(() => name.focus())
+    go('projects')
+    expect(document.activeElement === name).toBe(!inRoom)
+    go('agents')
+    expect(document.activeElement).toBe(name)
   })
 })

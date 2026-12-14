@@ -35,6 +35,7 @@ import { activeHomeHostKey } from '@/lib/home-address'
 import type { ConnectHost } from '@/stores/connect-host'
 import { noteAsked } from '@/lib/dialog-keys'
 import { usePageViewStore } from '@/stores/page-view'
+import { SETTINGS_OVERLAY_Z } from '@/lib/overlay-layers'
 
 // The dialogs here were asked for (a press, a menu item); one that opens by
 // itself is lib/dialog-keys.test.tsx.
@@ -146,17 +147,15 @@ describe('several Homes', () => {
     expect((screen.getByLabelText(/My Home/) as HTMLInputElement).checked).toBe(false)
   })
 
-  it('guard: Enter with the cursor on nothing doesn’t answer it under a page', () => {
+  it('guard: Enter with the cursor on nothing answers it, over a page too: it is above every page', () => {
     setHomes(two(), 'h2')
     render(<AddToHomeDialog />)
     act(() => {
       addAgentToHomeFromMenu('local', atlas)
     })
     fireEvent.click(screen.getByLabelText(/My Home/))
+    expect(Number(document.querySelector<HTMLElement>('[data-scrim]')!.style.zIndex)).toBeGreaterThan(SETTINGS_OVERLAY_Z)
     act(() => usePageViewStore.setState({ page: 'projects' }))
-    fireEvent.keyDown(document.body, { key: 'Enter' })
-    expect(useAddToHomeDialogStore.getState().isOpen).toBe(true)
-    act(() => usePageViewStore.setState({ page: 'agents' }))
     fireEvent.keyDown(document.body, { key: 'Enter' })
     expect(useAddToHomeDialogStore.getState().isOpen).toBe(false)
   })

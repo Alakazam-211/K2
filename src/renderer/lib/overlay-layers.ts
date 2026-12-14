@@ -53,6 +53,12 @@ export const CALL_RING_Z = 9500
 export const DIALOG_SCRIM_Z = 99998
 export const DIALOG_FRAME_Z = 99999
 
+/** A dialog at work that can't be closed (a clone, a merge): the pages' own
+ *  layer, and drawn before them in App, so a page opened meanwhile covers it
+ *  and nobody is kept out of the app. It stays there with its result, for when
+ *  they come back. */
+export const WORKING_DIALOG_Z = 50
+
 /** A guided tour's dim, hole and ring (components/Tour/TourLayer): above
  *  everything else in the window but the "Confirm it's you" sheet, so a step can circle a control inside
  *  Help's dialog (99999), a ContextMenu (99998/99999) or the profile panel

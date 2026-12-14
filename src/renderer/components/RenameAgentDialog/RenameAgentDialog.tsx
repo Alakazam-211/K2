@@ -79,7 +79,6 @@ export default function RenameAgentDialog(): React.JSX.Element | null {
 
   return (
     <DialogScrim
-      zIndex={50}
       className="flex items-center justify-center no-drag"
     >
       <div

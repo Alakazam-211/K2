@@ -11,6 +11,7 @@ import { SettingDropdown } from '@/components/Settings/controls/SettingControls'
 import { useHeartbeatScheduleStore } from '@/stores/heartbeat-schedule'
 import { useProjectsStore } from '@/stores/projects'
 import { primaryScope } from '@/kessel/server-scope'
+import { DIALOG_FRAME_Z } from '@/lib/overlay-layers'
 
 // ── Types ──────────────────────────────────────────────────────────────
 
@@ -205,7 +206,7 @@ export default function HeartbeatScheduleDialog(): React.JSX.Element | null {
   const frequencyLabel = { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year' }[scheduled.frequency] || 'day'
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center">
+    <div className="fixed inset-0 flex items-center justify-center" style={{ zIndex: DIALOG_FRAME_Z }}>
       <DialogScrim zIndex={0} />
 
       <div {...floatMaterial('dialog')} {...cancel} role="dialog" aria-modal="true" aria-labelledby={titleId} className="relative w-[380px] flex flex-col bg-[var(--color-bg-elevated)] border border-[var(--color-border)] shadow-2xl overflow-hidden">

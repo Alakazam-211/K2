@@ -4,7 +4,7 @@ import { Button, Callout, DialogFrame, DialogScrim } from '@/components/ui'
 import { useCloneToDialogStore } from '../../stores/clone-to-dialog'
 import type { CloneStage } from '../../lib/clone-to'
 import { answerKey, enterRunsPrimary } from '../../lib/dialog-enter'
-import { pageOverRoom } from '../../lib/covered-room-focus'
+import { WORKING_DIALOG_Z } from '../../lib/overlay-layers'
 import {
   cloneButtonLabel,
   doneCountsLine,
@@ -86,8 +86,6 @@ export default function CloneToDialog(): React.JSX.Element | null {
     if (!isOpen) return
     const handler = (e: KeyboardEvent): void => {
       if (!answerKey(e) || !isOptions) return
-      // With the cursor on nothing, Enter answers only what is on top; a page may lie over this.
-      if (e.target === document.body && pageOverRoom()) return
       // The frame's box and its corner × (DialogFrame draws the × beside
       // the surface, in the same wrapper).
       const dialog = document.querySelector('[data-testid="clone-dialog"]')?.parentElement ?? null
@@ -109,12 +107,12 @@ export default function CloneToDialog(): React.JSX.Element | null {
   return (
     <>
       <DialogScrim
-        zIndex={50}
+        zIndex={isOptions ? undefined : WORKING_DIALOG_Z}
         className="no-drag"
         data-testid="clone-dialog-scrim"
       />
       <DialogFrame
-        zIndex={51}
+        zIndex={isOptions ? undefined : WORKING_DIALOG_Z}
         onCancel={close}
         cancelHeld={!isClosable}
         cancelHeldReason="Can’t close while the workspace clones"

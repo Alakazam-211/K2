@@ -29,7 +29,6 @@ function UnsavedChangesModal({ onChoose }: UnsavedChangesModalProps): React.JSX.
 
   return (
     <DialogScrim
-      zIndex={60}
       className="flex items-center justify-center no-drag"
     >
       <div

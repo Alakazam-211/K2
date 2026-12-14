@@ -33,6 +33,7 @@ type MergeStep = 'preview' | 'merging' | 'success' | 'conflicts'
 
 import { create } from 'zustand'
 import { primaryScope } from '@/kessel/server-scope'
+import { WORKING_DIALOG_Z } from '@/lib/overlay-layers'
 
 interface MergeDialogStore {
   open: boolean
@@ -166,7 +167,7 @@ export default function MergeDialog(): React.JSX.Element | null {
   const totalDeletions = diffs.reduce((sum, d) => sum + d.deletions, 0)
 
   return (
-    <DialogScrim zIndex={50} className="flex items-center justify-center">
+    <DialogScrim zIndex={step === 'preview' ? undefined : WORKING_DIALOG_Z} className="flex items-center justify-center">
       <div
         {...floatMaterial('dialog')} className="bg-[var(--color-bg-surface)] border border-[var(--color-border)] w-[520px] max-h-[calc(var(--k2-vh)*0.8)] flex flex-col shadow-2xl"
         {...cancel}

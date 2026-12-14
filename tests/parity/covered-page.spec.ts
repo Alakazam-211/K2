@@ -143,3 +143,91 @@ test('guard: Command-W closes no tab that a page covers', async ({ page }) => {
   await page.keyboard.press('Meta+w')
   await expect.poll(tabs).toBeLessThan(before)
 })
+
+// The app's own dialogs: each on top of every page, with its cursor, as a notice's button or another window opens one.
+const DIALOGS: Record<string, { text: string; field?: string; busy?: true }> = {
+  rename: { text: 'Rename agent', field: 'input[type="text"]' },
+  'add to home': { text: 'Pick the groups' },
+  clone: { text: 'Clone workspace' },
+  merge: { text: 'Merge' },
+  heartbeat: { text: 'Heartbeat Schedule' },
+  unsaved: { text: 'Unsaved changes' },
+  timer: { text: 'Session Complete', field: 'input[type="text"]' },
+  'a clone at work': { text: 'Cloning workspace', busy: true },
+  'a merge with conflicts': { text: 'Resolve Later', busy: true },
+}
+async function openDialog(page: Page, which: string): Promise<void> {
+  if (/merge/.test(which)) {
+    const on = (path: string, json: unknown): Promise<void> => page.route(`http://${MOCK_HOST}:${MOCK_PORT}/cli/git/${path}**`, (r) => r.fulfill({ json }))
+    await on('info', { currentBranch: 'main' })
+    await on('diff-between', [{ path: 'a.md', additions: 1, deletions: 0, status: 'modified' }])
+    await on('merge-branch', { success: false, conflicts: ['a.md'] })
+  }
+  await page.evaluate(async (what) => {
+    const s = (n: string): Promise<Record<string, never>> => import(`/stores/${n}.ts`)
+    if (what === 'rename') (await s('rename-agent-dialog') as any).useRenameAgentDialogStore.getState().open({ projectId: 'p-atlas', projectPath: '/srv/atlas', currentName: 'Atlas', handle: 'atlas' })
+    if (what === 'add to home') {
+      ;(await s('homes') as any).useHomesStore.setState({ homes: [{ id: 'h1', name: 'Studio', rows: [] }, { id: 'h2', name: 'Client', rows: [] }] })
+      ;(await s('add-to-home-dialog') as any).useAddToHomeDialogStore.getState().open({ hostKey: 'local', workspace: { id: 'p-atlas', name: 'Atlas', path: '/srv/atlas', handle: 'atlas' } })
+    }
+    if (/clone/.test(what)) {
+      const c = (await s('clone-to-dialog') as any).useCloneToDialogStore
+      c.getState().start({ projectPath: '/srv/atlas', projectName: 'Atlas', host: null, pull: true, onConfirm: () => {} })
+      if (what !== 'clone') c.setState({ phase: 'running', stage: 'packing' })
+    }
+    if (/merge/.test(what)) ((await import('/components/MergeDialog/MergeDialog.tsx')) as any).useMergeDialogStore.getState().show('idea', '/srv/atlas', 'p-atlas', null)
+    if (what === 'heartbeat') (await s('heartbeat-schedule') as any).useHeartbeatScheduleStore.getState().open('p-atlas')
+    if (what === 'unsaved') void (await s('tabs-room-deps') as any).runLeaveGuard('p-atlas')
+    if (what === 'timer') (await s('timer') as any).useTimerStore.setState({ showMemoDialog: true, stoppedElapsed: 60_000 })
+  }, which)
+  if (which === 'a merge with conflicts') await page.getByRole('button', { name: 'Merge', exact: true }).click()
+}
+/** What a person sees at the middle of the window: the dialog, or the page over it. */
+const atMiddle = (page: Page, text: string): Promise<boolean> => page.evaluate((t) => {
+  const box = [...document.querySelectorAll<HTMLElement>('[data-dialog-box]')].find((e) => e.textContent?.includes(t))
+  const r = box?.getBoundingClientRect()
+  return !!box && !!r && [0.1, 0.5, 0.9].every((y) => box.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height * y)))
+}, text)
+
+for (const [which, { text, field, busy }] of Object.entries(DIALOGS)) {
+  test(`guard: ${which}: ${busy ? 'a page opens over all of it, and it is there after' : 'on top of every page, with its cursor, until it is answered'}`, async ({ page }) => {
+    await boot(page)
+    await openDialog(page, which)
+    await expect.poll(() => atMiddle(page, text)).toBe(true)
+    if (field) await page.keyboard.type('half')
+    const typed = field ? await page.locator(`[data-dialog-box] ${field}`).inputValue() : ''
+    for (const name of Object.values(PAGES)) {
+      await page.evaluate(async (p) => {
+        const [v, s] = await Promise.all([import('/stores/page-view.ts'), import('/stores/settings.ts')])
+        s.useSettingsStore.getState().closeSettings()
+        if (p === 'settings') s.useSettingsStore.getState().openSettings()
+        else v.usePageViewStore.getState().setPage(p as never)
+      }, name)
+      await page.waitForTimeout(700)
+      expect(await atMiddle(page, text), name).toBe(!busy)
+      if (!field) continue
+      await page.keyboard.type('x')
+      await expect(page.locator(`[data-dialog-box] ${field}`), name).toBeFocused()
+    }
+    if (field) expect(await page.locator(`[data-dialog-box] ${field}`).inputValue()).toBe(`${typed}${'x'.repeat(Object.keys(PAGES).length)}`)
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(300)
+    if (busy) {
+      await back(page)
+      expect(await atMiddle(page, text)).toBe(true)
+    } else await expect(page.locator('[data-dialog-box]')).toHaveCount(0)
+  })
+}
+
+test('guard: a press outside the timer’s note keeps it, half written', async ({ page }) => {
+  await boot(page)
+  await openDialog(page, 'timer')
+  const note = page.getByPlaceholder('What did you work on?')
+  await expect(note).toBeFocused()
+  await page.keyboard.type('half')
+  await page.mouse.click(40, 600)
+  await page.waitForTimeout(300)
+  await expect(note).toHaveValue('half')
+  await page.keyboard.press('Escape')
+  await expect(note).toHaveCount(0)
+})

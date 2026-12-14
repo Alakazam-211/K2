@@ -7,7 +7,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { APPLE_SIGNS, HELD_ENGINES, nativeCondition } from '../../../shared/shape-calc.mjs'
+import { APPLE_SIGNS, HELD_ENGINES, MATCH, nativeCondition } from '../../../shared/shape-calc.mjs'
 import * as squircleGate from '../../lib/squircle-mode'
 import { ZEN_STYLE_SHIELD } from '../../lib/zen/zen-style-shield'
 import { NATIVE_RULES_ON, SQUIRCLE_TOKENS, readNativeRules } from '../../test-utils/squircle-pick'
@@ -186,8 +186,7 @@ describe('continuous corners only where the engine draws them', () => {
     expect(root?.body).not.toMatch(/--radius-/)
     // No other source sets a corner-shape or reads a corner token.
     for (const { path, text: source } of renderCssSources()) {
-      // The matched corner (engines without corner-shape) has its own files and guards.
-      if (path === SQUIRCLE_FILE || ['src/renderer/corners-squircle-match.css', 'src/renderer/corners-true-curve.css'].includes(path)) continue
+      if (path === SQUIRCLE_FILE) continue
       // The squircle gate asks CSS.supports about corner-shape; that string is a
       // condition, not a declaration, and is the only one allowed.
       const text = path === 'src/renderer/lib/squircle-mode.ts' ? source.replace("'corner-shape: superellipse(2)'", "''") : source
@@ -219,15 +218,13 @@ describe('continuous corners only where the engine draws them', () => {
   const shape = 'corner-shape: superellipse(2)'
   const body = 'font: -apple-system-body'
   const letter = '-webkit-initial-letter: 1'
-  const mask = '-webkit-mask-box-image: url("data:image/svg+xml,") 1 fill / 1px'
-  const ENGINES: [string, string[], 'native' | 'fallback' | 'none'][] = [
-    ['Chromium', [shape, mask], 'native'],
-    ['Chromium before corner-shape', [mask], 'fallback'],
-    ['a Mac without corner-shape', [mask, body, letter], 'fallback'],
-    ['a Mac with corner-shape', [shape, mask, body, letter], 'native'],
-    ['Linux WebKit without corner-shape (no Apple font keyword)', [mask, letter], 'fallback'],
-    ['Linux WebKit with corner-shape', [shape, mask, letter], 'native'],
-    ['neither', [], 'none'],
+  const ENGINES: [string, string[], 'native' | 'none'][] = [
+    ['Chromium', [shape], 'native'],
+    ['Chromium before corner-shape', [], 'none'],
+    ['a Mac without corner-shape', [body, letter], 'none'],
+    ['a Mac with corner-shape', [shape, body, letter], 'native'],
+    ['Linux WebKit without corner-shape (no Apple font keyword)', [letter], 'none'],
+    ['Linux WebKit with corner-shape', [shape, letter], 'native'],
   ]
   const gateOf = (css: string): string => /@supports\s*([^{]*?)\s*\{/.exec(css)?.[1] ?? ''
   /** What the script and a gate say, for an engine that has only these declarations. */
@@ -396,7 +393,7 @@ describe('continuous corners only where the engine draws them', () => {
     // Last, so it has the final word over the controls' and the avatars' rules.
     expect(i).toBe(shapeRules.length - 1)
     const dots = shapeRules[i].selector
-    // Empty, and not a button: what the matched corners call a dot.
+    // Empty, and not a button.
     expect(dots).toContain(':where(:empty:not(button))')
     const avatar = shapeRules.find((r) => r.selector.includes('[data-k2-avatar]'))!.selector
     const named = Array.from(avatar.matchAll(/\[data-[a-z-]*dot\]|\[(?:class|style)\*="radius-(?:badge|status)"\]/g), (m) => m[0])
@@ -414,7 +411,39 @@ describe('continuous corners only where the engine draws them', () => {
     expect(tools).toMatch(/\.ed-slash \{[^}]*padding: 6px;/)
     // The menu's corner less the menu's padding, not a container's.
     expect(tools).toMatch(/\.ed-slash-opt \{[^}]*border-radius: calc\(var\(--radius-menu\) - 6px\);/)
-    expect(strip(read('src/renderer/corners-squircle-match.css'))).toMatch(/\.ed-slash-opt:not\([^{]*\{\s*border-radius: calc\(var\(--radius-menu\) - 6px \* var\(--corner-match\)\);/)
+  })
+
+  it("guard: the corner under a bubble's tail keeps the circle the tail was drawn for", () => {
+    for (const [who, side] of [['mine', 'right'], ['theirs', 'left']]) {
+      expect(squircleCss).toMatch(new RegExp(`\\[data-zen-tail="${who}"\\][^{]*\\{\\s*corner-bottom-${side}-shape: round;`))
+    }
+    expect(glass.radius.thread.$value).toBe('calc(var(--radius-base) * 0.875)')
+  })
+
+  it('guard: the reply bar and the sessions\' count take the shape too', () => {
+    for (const n of ['[data-thread-reply-bar]', '[data-sessions-count]']) expect([n, squircleCss.includes(n)]).toEqual([n, true])
+  })
+
+  // A round rectangle inside a squircle takes the round corner nearest it: a
+  // share of the radius, written once by the build and only where Squircle is
+  // drawn. Round has none, so a cut that reads it falls back to the whole radius.
+  it('guard: the share of a radius that the nearest circle has is written once, for Squircle only', () => {
+    expect(MATCH).toBe(0.723)
+    const setting = rulesOf(strip(generated)).filter((r) => /--corner-match:/.test(r.body))
+    expect(setting.map((r) => [r.selector, norm(r.body)])).toEqual([['html[data-style="glass"][data-squircle="native"]:not([data-zen-root])', `--corner-match: ${MATCH};`]])
+    const reading = blockRules.filter((r) => /corner-match/.test(r.body))
+    expect(reading).toHaveLength(1)
+    expect(reading[0].body.match(/var\(--corner-match[^)]*\)/g)).toEqual(['var(--corner-match, 1)', 'var(--corner-match, 1)'])
+    expect(ZEN_STYLE_SHIELD['--corner-match']).toBe('1')
+    // Nothing else reads it, and no other stylesheet writes the number.
+    for (const { path, text } of renderCssSources()) if (path !== SQUIRCLE_FILE && /\.css$/.test(path)) expect([path, /corner-match|0?\.723/.test(text)]).toEqual([path, false])
+  })
+
+  it("guard: a split pane's corner runs parallel to the column's", () => {
+    const factor = (px: number): number => Number(squircleCss.match(new RegExp(`calc\\(var\\(--radius-box\\) - ${px}px \\* \\(1 \\+ \\(var\\(--corner-comp\\) - 1\\) \\* ([\\d.]+)\\)\\)`))?.[1])
+    const comp = Number(SQUIRCLE_TOKENS['--corner-comp-squircle'])
+    // The inset, seen as the circle nearest the curve sees it, is the gap itself.
+    for (const px of [8, 9]) expect([px, Math.abs(px * (1 + (comp - 1) * factor(px)) * MATCH - px) < 0.01]).toEqual([px, true])
   })
 
   it('guard: menus and small popovers take --radius-menu, and their rows stay concentric', () => {

@@ -97,13 +97,9 @@ Round and for every engine that can't draw it. `data-plain-corners` beside it ma
 `corner-shape` on Round: `corners-squircle.css` stands aside there, so a system update changes
 nothing for someone who never picked Squircle.
 
-**Matched corners (switched off: `SQUIRCLE_FALLBACK_READY`).** With them on, an engine without `corner-shape` draws ordinary round corners at 0.723
-of the squircle's radius (`SQUIRCLE_MATCH` in `scripts/squircle-svg.mjs`): the circle nearest
-the curve, within a quarter of a pixel on a container. The build writes the corner roles at
-that share, so an edit to a role or to `radius.base`, and the Corners setting, move them too.
-A fully round shape can't take a role, so `src/renderer/corners-squircle-match.css` gives
-each one half its height times the same share, `--corner-match`. A round shape whose height
-isn't known stays round.
+Where Squircle is drawn, `--corner-match` (0.723, `MATCH` in `src/shared/shape-calc.mjs`)
+is the round corner nearest the curve, as a share of its radius: a cut that has to be a
+round rectangle takes it (`corners-squircle.css`).
 
 The pick is saved per user in `localStorage` (`k2.choice.<styleId>.<choiceId>`). Only a
 saved option other than the default is stamped; an unknown value, or storage that can't be

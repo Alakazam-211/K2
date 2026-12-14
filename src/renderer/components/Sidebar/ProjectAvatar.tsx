@@ -5,7 +5,6 @@ import { useState, useEffect, type CSSProperties } from 'react'
 import { daemonCliGet } from '@/lib/daemon-cli'
 import { primaryScope } from '@/kessel/server-scope'
 import { chamferCutFor } from '@/components/Thread/chamfer'
-import { TrueCurveBorder, trueCurve } from '@/lib/true-curve'
 
 // Cache icon results across component instances
 type IconResult = { found: boolean; dataUrl: string | null }
@@ -112,7 +111,6 @@ export default function ProjectAvatar({
     }
   }, [projectPath, iconUrlProp, projectId, fetchIcon])
 
-  const curve = trueCurve(size, iconUrl ? 2 : 0)
   const firstLetter = projectName.charAt(0).toUpperCase()
   // Terminal's cut, sized like every other control. `--k2-ch-bw` tells the
   // shared edge how thick this border is, so the diagonal matches it.
@@ -124,10 +122,8 @@ export default function ProjectAvatar({
         className="flex-shrink-0"
         data-k2-chamfer="surface"
         data-k2-avatar=""
-        {...curve.attrs}
         style={{
           ...cutVars,
-          ...curve.style,
           width: size,
           height: size,
           border: `2px solid ${projectColor}`,
@@ -145,7 +141,6 @@ export default function ProjectAvatar({
             display: 'block',
           }}
         />
-        <TrueCurveBorder size={size} width={2} color={projectColor} />
       </span>
     )
   }
@@ -156,10 +151,8 @@ export default function ProjectAvatar({
         className="flex items-center justify-center"
         data-k2-chamfer="surface"
         data-k2-avatar=""
-        {...curve.attrs}
         style={{
           ...cutVars,
-          ...curve.style,
           '--k2-ch-bw': '0px',
           width: size,
           height: size,

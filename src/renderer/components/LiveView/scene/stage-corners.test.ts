@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { STAGE_CORNER_TOKENS, STAGE_CSS } from './stageCss'
 
 describe("the 3D stage's corners", () => {
-  it('guard: every corner token comes from the page, so the Corners and Corner shape settings and the matched corners reach the stage', () => {
+  it('guard: every corner token comes from the page, so the Corners and Corner shape settings reach the stage', () => {
     const tokens = JSON.parse(readFileSync(join(__dirname, '../../../../../styles/glass/tokens.json'), 'utf8')) as Record<'radius' | 'corner', Record<string, unknown>>
     const all = (['radius', 'corner'] as const).flatMap((g) => Object.keys(tokens[g]).map((k) => `--${g}-${k}`))
     expect(all.length).toBeGreaterThan(20)

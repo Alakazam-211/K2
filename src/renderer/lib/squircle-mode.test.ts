@@ -5,8 +5,6 @@
 // else the Corner shape row isn't there, every corner is round, and a Squircle
 // saved earlier stays saved. <html data-squircle> says which path is live:
 //   native    Squircle, drawn by corner-shape;
-//   fallback  Squircle in WebKit by matched plain corners, which are switched
-//             off (SQUIRCLE_FALLBACK_READY);
 //   off       everything else, Terminal too.
 // The engine is asked once, at start.
 
@@ -21,34 +19,26 @@ import { getStyle } from '@/styles.generated'
 import { choiceSupported } from './style-choices'
 import {
   SQUIRCLE_APPLE_CONDITION,
-  SQUIRCLE_FALLBACK_CONDITION,
-  SQUIRCLE_FALLBACK_READY,
   SQUIRCLE_NATIVE_CONDITION,
   SQUIRCLE_REQUIRES,
-  cornerShapeRowVisible,
   forgetSquircleEngine,
   probeSquircleEngine,
   squircleEngine,
   squircleMode,
-  type SquircleEngine,
 } from './squircle-mode'
 import { SQUIRCLE_TOKENS } from '../test-utils/squircle-pick'
-import { ZEN_STYLE_SHIELD } from './zen/zen-style-shield'
 
 const html = document.documentElement
 const KEY = 'k2.choice.glass.corner-shape'
 const repo = join(__dirname, '..', '..', '..')
-/** What a picked Squircle is in WebKit: the matched corners while they are switched on, else Round. */
-const WEBKIT_SQUIRCLE = SQUIRCLE_FALLBACK_READY ? 'fallback' : 'off'
 
-/** An engine that answers CSS.supports for the native and the fallback
- *  conditions, and whether it is WebKit. */
-function engine(native: boolean, fallback: boolean, webkit = false): void {
+/** An engine that answers CSS.supports for corner-shape, and whether it is
+ *  WebKit. */
+function engine(native: boolean, webkit = false): void {
   vi.stubGlobal('CSS', {
     supports: (cond: string, value?: string) => {
       if (value !== undefined) return false
       if (cond === SQUIRCLE_NATIVE_CONDITION) return native
-      if (cond === SQUIRCLE_FALLBACK_CONDITION) return fallback
       if (cond === SQUIRCLE_APPLE_CONDITION) return webkit
       return false
     },
@@ -70,22 +60,15 @@ afterEach(() => {
 })
 
 describe('the engine probe', () => {
-  it('guard: the two conditions, and Corner shape requires the native one', () => {
+  it('guard: the condition, and Corner shape requires it', () => {
     expect(SQUIRCLE_NATIVE_CONDITION).toBe('corner-shape: superellipse(2)')
-    expect(SQUIRCLE_FALLBACK_CONDITION).toBe('-webkit-mask-box-image: url("data:image/svg+xml,") 1 fill / 1px')
     expect(SQUIRCLE_REQUIRES).toBe(`(${SQUIRCLE_NATIVE_CONDITION})`)
   })
 
-  it('guard: native wins; the fallback only without it; none without either or without CSS.supports', () => {
-    const cases: [boolean, boolean, SquircleEngine][] = [
-      [true, true, 'native'],
-      [true, false, 'native'],
-      [false, true, 'fallback'],
-      [false, false, 'none'],
-    ]
-    for (const [n, f, want] of cases) {
-      engine(n, f)
-      expect([n, f, probeSquircleEngine()]).toEqual([n, f, want])
+  it('guard: native where the engine has corner-shape; none without it or without CSS.supports', () => {
+    for (const [n, want] of [[true, 'native'], [false, 'none']] as const) {
+      engine(n)
+      expect([n, probeSquircleEngine()]).toEqual([n, want])
     }
     vi.stubGlobal('CSS', undefined)
     expect(probeSquircleEngine()).toBe('none')
@@ -99,36 +82,32 @@ describe('the engine probe', () => {
 
   it('guard: the engine is asked once, then remembered', () => {
     engine(false, true)
-    expect(squircleEngine()).toBe('fallback')
+    expect(squircleEngine()).toBe('none')
     // A Chromium: everything but the WebKit-only test.
     vi.stubGlobal('CSS', { supports: (cond: string) => cond !== SQUIRCLE_APPLE_CONDITION })
-    expect(squircleEngine()).toBe('fallback')
+    expect(squircleEngine()).toBe('none')
     forgetSquircleEngine()
     expect(squircleEngine()).toBe('native')
   })
 
-  it('guard: the mode is the engine, or off for Round or no support', () => {
-    expect(squircleMode('native', false)).toBe('native')
-    expect(squircleMode('fallback', false)).toBe('fallback')
-    expect(squircleMode('none', false)).toBe('off')
-    for (const e of ['native', 'fallback', 'none'] as const) expect([e, squircleMode(e, true)]).toEqual([e, 'off'])
+  it('guard: Squircle where the engine draws it, off for Round or no support', () => {
+    expect([squircleMode('native', false), squircleMode('native', true)]).toEqual(['native', 'off'])
+    expect([squircleMode('none', false), squircleMode('none', true)]).toEqual(['off', 'off'])
   })
 })
 
 describe('WebKit with corner-shape of its own', () => {
-  it('guard: held back, it goes where WebKit without it goes, and there is no Corner shape row', () => {
-    engine(true, true, true)
-    expect(probeSquircleEngine()).toBe('fallback')
-    expect(choiceSupported(cornerShape(), false)).toBe(false)
-    engine(false, true, true)
-    expect(probeSquircleEngine()).toBe('fallback')
-    expect([choiceSupported(cornerShape(), false), choiceSupported(cornerShape(), true)]).toEqual([false, true])
+  it('guard: held back, it draws Round as WebKit without it does, and there is no Corner shape row', () => {
+    engine(true, true)
+    expect([probeSquircleEngine(), choiceSupported(cornerShape())]).toEqual(['none', false])
+    engine(false, true)
+    expect([probeSquircleEngine(), choiceSupported(cornerShape())]).toEqual(['none', false])
   })
 
-  it('guard: an engine that is held back is sent to the matched corners, and only that one', () => {
-    engine(true, true, true)
-    expect(probeSquircleEngine(SQUIRCLE_APPLE_CONDITION)).toBe('fallback')
-    engine(true, true, false)
+  it('guard: an engine that is held back draws Round, and only that one', () => {
+    engine(true, true)
+    expect(probeSquircleEngine(SQUIRCLE_APPLE_CONDITION)).toBe('none')
+    engine(true, false)
     expect(probeSquircleEngine(SQUIRCLE_APPLE_CONDITION)).toBe('native')
   })
 
@@ -149,11 +128,11 @@ describe('WebKit with corner-shape of its own', () => {
       return [round, squircle, back, terminal]
     }
     // Held back, WebKit never takes the native rules: the mark is never needed.
-    engine(true, true, true)
+    engine(true, true)
     expect(seen()).toEqual([false, false, false, false])
-    engine(true, true, false)
+    engine(true, false)
     expect(seen()).toEqual([false, false, false, false])
-    engine(false, true, true)
+    engine(false, true)
     expect(seen()).toEqual([false, false, false, false])
   })
 })
@@ -193,27 +172,27 @@ describe('<html data-plain-corners> is there before anything is drawn', () => {
 })
 
 describe('<html data-squircle>', () => {
-  /** Engines by what they say: native corner-shape, WebKit's mask, and WebKit itself. */
-  const ENGINES: [name: string, native: boolean, fallback: boolean, webkit: boolean, squircle: string][] = [
-    ['Chromium', true, true, false, 'native'],
-    ['a Mac or Linux without corner-shape', false, true, true, WEBKIT_SQUIRCLE],
-    ['a Mac with corner-shape (held back)', true, true, true, WEBKIT_SQUIRCLE],
-    ['neither', false, false, false, 'off'],
+  /** Engines by what they say: corner-shape, and WebKit itself. */
+  const ENGINES: [name: string, native: boolean, webkit: boolean, squircle: string][] = [
+    ['Chromium', true, false, 'native'],
+    ['a Mac or Linux without corner-shape', false, true, 'off'],
+    ['a Mac or Linux with corner-shape (held back)', true, true, 'off'],
+    ['neither', false, false, 'off'],
   ]
   /** What picking Squircle puts inline; nothing else may. */
   const inline = (): Record<string, string> => Object.fromEntries(Array.from(html.style).filter((n) => /^--(corner|radius|sq)/.test(n)).map((n) => [n, html.style.getPropertyValue(n).trim()]))
 
   it('guard: with nothing saved, Glass is Round on every engine, and stamps nothing', () => {
-    for (const [name, n, f, w] of ENGINES) {
-      engine(n, f, w)
+    for (const [name, n, w] of ENGINES) {
+      engine(n, w)
       useGlass()
-      expect([name, mode(), inline(), html.hasAttribute('data-squircle-ready')]).toEqual([name, 'off', {}, SQUIRCLE_FALLBACK_READY])
+      expect([name, mode(), inline()]).toEqual([name, 'off', {}])
     }
   })
 
   it('guard: a saved Squircle draws only where the engine draws it, and stays saved everywhere', () => {
-    for (const [name, n, f, w, want] of ENGINES) {
-      engine(n, f, w)
+    for (const [name, n, w, want] of ENGINES) {
+      engine(n, w)
       localStorage.setItem(KEY, 'squircle')
       useGlass()
       expect([name, mode(), inline()]).toEqual([name, want, want === 'off' ? {} : SQUIRCLE_TOKENS])
@@ -226,14 +205,14 @@ describe('<html data-squircle>', () => {
     localStorage.setItem(KEY, 'squircle')
     useGlass()
     expect([mode(), inline()]).toEqual(['off', {}])
-    engine(true, true)
+    engine(true)
     useGlass()
     expect([mode(), inline()]).toEqual(['native', SQUIRCLE_TOKENS])
   })
 
   it('guard: a saved Round is Round on every engine', () => {
-    for (const [name, n, f, w] of ENGINES) {
-      engine(n, f, w)
+    for (const [name, n, w] of ENGINES) {
+      engine(n, w)
       localStorage.setItem(KEY, 'round')
       useGlass()
       expect([name, mode(), inline()]).toEqual([name, 'off', {}])
@@ -287,37 +266,11 @@ describe('the Corner shape row', () => {
     expect(cornerShape().requires).toBe(SQUIRCLE_REQUIRES)
   })
 
-  it('guard: shows where native works, or the fallback while it is switched on; every combination', () => {
-    const want: Record<SquircleEngine, [boolean, boolean]> = {
-      native: [true, true],
-      fallback: [false, true],
-      none: [false, false],
+  it('guard: the row is there exactly where the engine has corner-shape', () => {
+    for (const has of [true, false]) {
+      engine(has)
+      expect([has, choiceSupported(cornerShape())]).toEqual([has, has])
     }
-    for (const e of ['native', 'fallback', 'none'] as const) {
-      expect([e, cornerShapeRowVisible(e, false), cornerShapeRowVisible(e, true)]).toEqual([e, ...want[e]])
-    }
-  })
-
-  it('guard: choiceSupported follows the same rule for each engine and both READY values', () => {
-    const cases: [boolean, boolean, boolean, boolean][] = [
-      // native, fallback, shown when not ready, shown when ready
-      [true, true, true, true],
-      [true, false, true, true],
-      [false, true, false, true],
-      [false, false, false, false],
-    ]
-    for (const [n, f, notReady, ready] of cases) {
-      engine(n, f)
-      expect([n, f, choiceSupported(cornerShape(), false), choiceSupported(cornerShape(), true)]).toEqual([n, f, notReady, ready])
-    }
-  })
-
-  it('guard: asked plainly, the row follows SQUIRCLE_FALLBACK_READY, whichever way it is set', () => {
-    engine(false, true)
-    expect(choiceSupported(cornerShape())).toBe(SQUIRCLE_FALLBACK_READY)
-    expect(choiceSupported(cornerShape())).toBe(choiceSupported(cornerShape(), SQUIRCLE_FALLBACK_READY))
-    engine(true, false)
-    expect(choiceSupported(cornerShape())).toBe(true)
   })
 })
 
@@ -335,11 +288,7 @@ function topLevel(sel: string): string[] {
 }
 
 describe('Gardens', () => {
-  // A rule that only sets --k2-match-h draws nothing: the height it holds is read
-  // only by the matched-corner rules, which all stop at a Garden
-  // (squircle-match.test.ts holds both). Leaving the stop off those is what keeps
-  // a long Thread's restyle cheap in WebKit.
-  it('guard: every rule that reads data-squircle and draws stops at a Garden', () => {
+  it('guard: every rule that reads data-squircle stops at a Garden', () => {
     const files: string[] = []
     const walk = (dir: string): void => {
       for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -354,11 +303,9 @@ describe('Gardens', () => {
     expect(files.length).toBeGreaterThan(3)
     for (const f of files) {
       const css = readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, ' ')
-      for (const m of css.matchAll(/([^{}]*)\{(?=([^{}]*))/g)) {
+      for (const m of css.matchAll(/([^{}]*)\{/g)) {
         const sel = m[1].trim()
         if (!sel.includes('data-squircle')) continue
-        const props = Array.from(m[2].matchAll(/(?:^|;)\s*(--[\w-]+|[a-z-]+)\s*:/g), (d) => d[1])
-        if (props.length > 0 && props.every((p) => p === '--k2-match-h')) continue
         for (const one of topLevel(sel)) {
           if (!one.includes('data-squircle')) continue
           expect([f, one.trim(), one.includes('data-zen-root')]).toEqual([f, one.trim(), true])

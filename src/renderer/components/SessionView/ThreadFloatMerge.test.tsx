@@ -130,7 +130,7 @@ describe('Glass', () => {
     expect(row().hasAttribute(FLOAT_MERGED_ATTR)).toBe(true)
   })
 
-  it('guard: a corner that changes redraws the glass once; its joining corner goes with it', async () => {
+  it('guard: a corner that changes redraws the glass once', async () => {
     const still = async () => {
       frame()
       act(() => {
@@ -143,16 +143,14 @@ describe('Glass', () => {
     resize()
     await still()
     expect(renderMergeMasks).toHaveBeenCalledTimes(1)
-    expect('join' in vi.mocked(renderMergeMasks).mock.calls[0][0].others[0]).toBe(false)
-    // Matched corners come on: <html> says so, and no box changes size.
+    // Squircle comes on: <html> says so, and no box changes size.
     const near = screen.getByTestId('near')
     near.style.borderTopLeftRadius = '11.2px'
-    near.style.setProperty('--k2-join-radius', '999px')
-    document.documentElement.setAttribute('data-squircle', 'fallback')
+    document.documentElement.setAttribute('data-squircle', 'native')
     await act(async () => {})
     await still()
     expect(renderMergeMasks).toHaveBeenCalledTimes(2)
-    expect(vi.mocked(renderMergeMasks).mock.calls[1][0].others[0]).toMatchObject({ r: 11.2, join: 15.5 })
+    expect(vi.mocked(renderMergeMasks).mock.calls[1][0].others[0]).toMatchObject({ r: 11.2 })
     document.documentElement.removeAttribute('data-squircle')
   })
 

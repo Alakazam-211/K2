@@ -14,7 +14,6 @@ on:
     paths:
       - 'styles/**'
       - 'scripts/build-styles.mjs'
-      - 'scripts/squircle-svg.mjs'
       - 'src/shared/shape-calc.*'
       - 'scripts/check-style-lint.mjs'
       - 'src/renderer/styles.generated.css'

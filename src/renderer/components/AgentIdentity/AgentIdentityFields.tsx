@@ -20,7 +20,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { emit } from '@tauri-apps/api/event'
 import { chamferCutFor } from '@/components/Thread/chamfer'
-import { TrueCurveBorder, trueCurve } from '@/lib/true-curve'
 import { daemonCliPost } from '@/lib/daemon-cli'
 import type { ServerScope } from '@/kessel/server-scope'
 import { agentDisplayName, agentHandle, setAgentDisplayName, setAgentHandle } from '@/lib/workspace-agent'
@@ -67,10 +66,8 @@ export function AgentPictureTile({
   project: Pick<ProjectWithWorkspaces, 'name' | 'color' | 'iconUrl'>
   size: number
 }): React.JSX.Element {
-  const curve = trueCurve(size, project.iconUrl ? 2 : 0)
   return (
     <div
-      {...curve.attrs}
       className="flex-shrink-0 flex items-center justify-center overflow-hidden"
       data-testid="agent-picture-tile"
       data-k2-chamfer="surface"
@@ -79,7 +76,6 @@ export function AgentPictureTile({
         // `--k2-ch-bw` tells the cut's diagonal how thick the edge is.
         '--k2-ch-cut': `${chamferCutFor(size)}px`,
         '--k2-ch-bw': project.iconUrl ? '2px' : '0px',
-        ...curve.style,
         width: size,
         height: size,
         backgroundColor: project.iconUrl ? 'transparent' : project.color,
@@ -100,7 +96,6 @@ export function AgentPictureTile({
           {project.name.charAt(0).toUpperCase()}
         </span>
       )}
-      {project.iconUrl ? <TrueCurveBorder size={size} width={2} color={project.color} /> : null}
     </div>
   )
 }

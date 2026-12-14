@@ -2,7 +2,6 @@ import { lazy, Suspense, useLayoutEffect, useRef, useState, type JSX, type React
 import { useOptionalRoom, useRoom } from '@/components/Room/RoomContext'
 import { THREAD_FLOATS_GRID_ATTR, floatProps, threadFloatsHostOf } from './threadFloats'
 import { useTip } from '@/lib/tip'
-import { takesTrueCurve } from '@/lib/true-curve'
 
 // As ThreadOverlayPane: the avatar pulls in the projects and Home avatar stores.
 const AgentAvatar = lazy(() =>
@@ -121,8 +120,6 @@ export function ThreadViewPicture({
     <span
       data-testid={testId}
       data-k2-float-picture=""
-      // A big picture has the curve's own edge (an agent's or a person's); this frame only lifts it.
-      data-k2-true-curve-frame={takesTrueCurve(size) ? '' : undefined}
       data-k2-chamfer="control"
       className="flex-shrink-0 block"
       style={{ width: size, height: size, overflow: 'hidden', borderRadius: 'var(--radius-pill)' }}

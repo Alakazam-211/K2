@@ -48,7 +48,6 @@ import { splitPage, useSplitPage, SPLIT_PAGE_MIN_PX } from '../controls/split-pa
 import { SaveNote, SettingRow, SettingsGroup, SETTING_LIST_ROW_HOVER } from '../controls/SettingControls'
 import { Button, Input, Segmented, Slider, Tag, cx } from '@/components/ui'
 import { CLI_NAME, PRODUCT_NAME } from '@/lib/brand'
-import { shortBox } from '@/lib/short-box'
 import { useTip } from '@/lib/tip'
 import { REDUCE_GLASS_HINT, ReduceGlassRow } from './ReduceGlassRow'
 
@@ -933,7 +932,6 @@ export function StylesSection(): React.JSX.Element {
               >
                 {/* Mini tab strip with status dots */}
                 <div
-                  ref={shortBox}
                   className="flex items-center border border-[var(--color-border)] rounded-[var(--radius-box)]"
                   style={{
                     backgroundColor: 'var(--color-bg-surface)',

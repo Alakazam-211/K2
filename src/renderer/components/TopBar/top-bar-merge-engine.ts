@@ -186,13 +186,13 @@ export function startBarMerge(root: HTMLElement): () => void {
       )
       const at: Box = { x0: Math.max(raw.x0, Math.floor(sides.x0)), y0: raw.y0, x1: Math.min(raw.x1, Math.ceil(sides.x1)), y1: raw.y1 }
       const rel = (x: MergePiece) =>
-        shapeFromBox({ x0: x.box.x0 - at.x0, y0: x.box.y0 - at.y0, x1: x.box.x1 - at.x0, y1: x.box.y1 - at.y0 }, ...pieceCorner(x.el))
+        shapeFromBox({ x0: x.box.x0 - at.x0, y0: x.box.y0 - at.y0, x1: x.box.x1 - at.x0, y1: x.box.y1 - at.y0 }, pieceCorner(x.el))
       // The neck's depth from the widest gap it bridges here, as measured.
       const plate = island.plate
       const gap = plate ? Math.max(0, ...island.pieces.map((x) => boxGap(x.box, plate.box))) : p.gap
       const depth = barNeckDepth(p.k, gap, p.amount)
       const outline: MergeOutline = { plate: plate ? rel(plate) : null, others: island.pieces.map(rel), k: p.k, depth }
-      const shapes = [outline.plate, ...outline.others].map((s) => (s ? [s.cx, s.cy, s.hx, s.hy, s.r, s.join ?? s.r].map(q) : null))
+      const shapes = [outline.plate, ...outline.others].map((s) => (s ? [s.cx, s.cy, s.hx, s.hy, s.r].map(q) : null))
       const key = JSON.stringify([p.palette, p.scale, p.k, q(depth * 25) / 25, p.edge, p.shadow, at.x1 - at.x0, at.y1 - at.y0, shapes])
       return { key, at, outline, pieces: all.map((x) => x.el) }
     })

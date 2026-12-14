@@ -15,7 +15,6 @@ import { CHIP_INK_LIGHT, chipInitials, relativeLuminance, resolvePersonColor } f
 import { chamferCutFor } from '@/components/Thread/chamfer'
 import { K2_ICON_STROKE } from '@/components/icons/K2Icons'
 import type { PersonNames } from '@/lib/person-name'
-import { trueCurve } from '@/lib/true-curve'
 
 /** Black initials, where white would read worse. Pure black, not the
  *  presence chip's near-black: on a mid blue (the person colours' third) near-black and white
@@ -51,11 +50,10 @@ export function HomeChatPersonAvatar({
   names?: PersonNames | null
 }): JSX.Element {
   const color = resolvePersonColor(username || name, given)
-  const curve = trueCurve(size)
-  const shape = { '--k2-ch-cut': `${chamferCutFor(size)}px`, '--k2-ch-bw': '0px', ...curve.style, width: size, height: size } as CSSProperties
+  const shape = { '--k2-ch-cut': `${chamferCutFor(size)}px`, '--k2-ch-bw': '0px', width: size, height: size } as CSSProperties
   if (picture) {
     return (
-      <span className="block flex-shrink-0" data-k2-chamfer="surface" data-k2-avatar="" {...curve.attrs} data-home-chat-avatar="picture" style={shape}>
+      <span className="block flex-shrink-0" data-k2-chamfer="surface" data-k2-avatar="" data-home-chat-avatar="picture" style={shape}>
         <img src={picture} alt="" className="block h-full w-full object-cover" />
       </span>
     )
@@ -66,7 +64,6 @@ export function HomeChatPersonAvatar({
       className="flex flex-shrink-0 items-center justify-center font-bold leading-none"
       data-k2-chamfer="surface"
       data-k2-avatar=""
-      {...curve.attrs}
       data-home-chat-avatar="initials"
       style={{ ...shape, backgroundColor: color, color: personInk(color), fontSize: Math.round(size * (size >= 20 ? 0.4 : 0.5)) }}
     >

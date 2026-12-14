@@ -71,13 +71,13 @@ export function SampleBannerView<T extends string>({
         )}
       </span>
       <div className="flex min-w-0 items-center gap-1" role="group" aria-label="Sample player">
-        <Button size="sm" variant="ghost" iconPx={12} aria-label={status.playing ? 'Pause the sample' : 'Play the sample'} onClick={status.playing ? onPause : onPlay} data-testid="lv-sample-play">
+        <Button size="sm" variant="ghost" aria-label={status.playing ? 'Pause the sample' : 'Play the sample'} onClick={status.playing ? onPause : onPlay} data-testid="lv-sample-play">
           {status.playing ? <PauseGlyph size={12} /> : <PlayGlyph size={12} />}
         </Button>
-        <Button size="sm" variant="ghost" iconPx={12} aria-label="Next step" onClick={onStep} data-testid="lv-sample-step">
+        <Button size="sm" variant="ghost" aria-label="Next step" onClick={onStep} data-testid="lv-sample-step">
           <StepGlyph size={12} />
         </Button>
-        <Button size="sm" variant="ghost" iconPx={12} aria-label="Start over" onClick={onRestart} data-testid="lv-sample-restart">
+        <Button size="sm" variant="ghost" aria-label="Start over" onClick={onRestart} data-testid="lv-sample-restart">
           <RestartGlyph size={12} />
         </Button>
         <span className="lv-num type-hint min-w-0 truncate whitespace-nowrap text-[var(--color-text-secondary)]" aria-live="off" data-testid="lv-sample-position">

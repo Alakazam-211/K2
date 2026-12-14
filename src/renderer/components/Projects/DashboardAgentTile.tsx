@@ -145,7 +145,6 @@ export function TileViewMenu({ view, onView }: { view: TileView; onView: (next: 
       menuLabel="View"
       align="start"
       triggerProps={{ 'data-testid': 'tile-view-menu' }}
-      triggerIconPx={14}
       trigger={
         <span className="flex items-center gap-1">
           <ViewIcon kind={view} />

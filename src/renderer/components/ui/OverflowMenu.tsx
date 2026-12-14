@@ -48,8 +48,6 @@ export interface OverflowMenuProps {
   renderTrigger?: (t: OverflowMenuTriggerProps) => React.ReactNode
   /** The "…" button's content in its place (e.g. the current choice's icon). */
   trigger?: React.ReactNode
-  /** The icons' height (px) when `trigger` is icons alone (Button's `iconPx`). */
-  triggerIconPx?: number
   /** The menu's own name, when the trigger's names the current choice
    *  ("View: Thread" opens "View"). Default: `label`. */
   menuLabel?: string
@@ -66,7 +64,7 @@ function menuItems(root: HTMLElement | null): HTMLElement[] {
  *  actions that don't earn a button of their own. Portalled, so a chamfered
  *  or scrolling ancestor can't clip it. Opening puts focus on the first item,
  *  arrows move, Esc closes and returns focus to the button. */
-export function OverflowMenu({ items, label, triggerProps, className, renderTrigger, trigger, triggerIconPx, menuLabel, align = 'end' }: OverflowMenuProps): React.JSX.Element {
+export function OverflowMenu({ items, label, triggerProps, className, renderTrigger, trigger, menuLabel, align = 'end' }: OverflowMenuProps): React.JSX.Element {
   const tip = useTip()
   const [open, setOpen] = useState(false)
   const menu = useAnchoredMenu<HTMLButtonElement>({
@@ -124,7 +122,6 @@ export function OverflowMenu({ items, label, triggerProps, className, renderTrig
       <Button
         ref={menu.anchorRef}
         variant="quiet"
-        iconPx={trigger ? triggerIconPx : 14}
         className={cx('flex-shrink-0 !px-2', className)}
         aria-label={label}
         aria-haspopup="menu"

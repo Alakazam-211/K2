@@ -55,15 +55,10 @@ const SIZES: Record<string, string> = {
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: keyof typeof VARIANTS
   size?: keyof typeof SIZES
-  /** The icon's height (px) on a button that holds only an icon. It has no
-   *  line of text, so it is shorter than a labelled one and its matched
-   *  squircle corner goes by the icon instead (corners-squircle-match.css).
-   *  Not needed with a height class. */
-  iconPx?: number
 }
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { variant = 'default', size = 'sm', iconPx, className, type = 'button', title, style, ...rest },
+  { variant = 'default', size = 'sm', className, type = 'button', title, ...rest },
   ref
 ) {
   const tip = useTip()
@@ -82,11 +77,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       ref={attach}
       type={type}
       data-k2-chamfer="control"
-      // Its padding step: the matched squircle corner is worked out from it and
-      // the line height (corners-squircle-match.css). Keep the two in step.
       data-k2-button={size}
-      data-k2-icon-only={iconPx === undefined ? undefined : ''}
-      style={iconPx === undefined ? style : ({ '--k2-icon': `${iconPx}px`, ...style } as React.CSSProperties)}
       className={cx(
         // A label never wraps: a squeezed row overflows rather than breaking
         // "Try again" over two lines. Give the button flex-shrink-0 in a row.

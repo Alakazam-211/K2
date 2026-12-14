@@ -24,7 +24,6 @@ import { LOCAL_HOME_HOST, savedHostForKey } from '@/lib/host-key'
 import { roomFailure, type RoomFailure } from '@/lib/room-failure'
 import { useConnectHostStore } from '@/stores/connect-host'
 import { Button } from '@/components/ui'
-import { shortBox } from '@/lib/short-box'
 import { useTip } from '@/lib/tip'
 
 export interface RoomFailureActions {
@@ -121,7 +120,6 @@ export function RoomFailureView({
     // Not <Surface bordered={false}>: that zeroes --k2-ch-bw, which inherits
     // and would drop the Retry button's diagonal edge in Terminal.
     <div
-      ref={shortBox}
       role="alert"
       data-room-failure={failure.kind}
       data-surface="surface"

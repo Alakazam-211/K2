@@ -9,8 +9,8 @@
 
 /** Every corner token. The stage names the look again on its own element for
  *  the dark palette, which would also declare these afresh: the look's plain
- *  defaults, whatever the Corners and Corner shape settings say, and without
- *  the matched corners. They come from the page instead. */
+ *  defaults, whatever the Corners and Corner shape settings say. They come from
+ *  the page instead. */
 export const STAGE_CORNER_TOKENS = [
   '--radius-base', '--radius-box', '--radius-panel', '--radius-dialog', '--radius-menu', '--radius-field',
   '--radius-field-multiline', '--radius-control', '--radius-selector', '--radius-tab', '--radius-cell', '--radius-bubble',

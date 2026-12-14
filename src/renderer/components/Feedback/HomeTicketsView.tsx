@@ -52,7 +52,6 @@ import { TicketScopeProvider } from './ticket-scope'
 import { TicketClockContext, TicketNow, useTicketClock } from './ticket-clock'
 import { ticketListKeyTarget } from './TicketListBody'
 import { useKeptPageHidden } from '@/contexts/KeptPageContext'
-import { shortBox } from '@/lib/short-box'
 
 /** The scope a Home ticket runs on: its server's Home ticket scope, pinned
  *  to that server by host key (`scopeForHost`), for every row, the window's
@@ -116,7 +115,6 @@ export function HomeTicketsNote({ server, now }: { server: HomeTicketServer; now
   if (!note) return null
   return (
     <Surface
-      ref={shortBox}
       role="status"
       role2="elevated"
       material="raised"

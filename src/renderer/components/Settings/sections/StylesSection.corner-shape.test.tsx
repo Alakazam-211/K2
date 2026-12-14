@@ -19,8 +19,6 @@ vi.mock('@/stores/settings', () => ({
 
 import {
   SQUIRCLE_APPLE_CONDITION,
-  SQUIRCLE_FALLBACK_CONDITION,
-  SQUIRCLE_FALLBACK_READY,
   SQUIRCLE_NATIVE_CONDITION,
   forgetSquircleEngine,
 } from '@/lib/squircle-mode'
@@ -148,34 +146,29 @@ describe('the Corner shape choice: the store', () => {
 
 describe('every machine: nothing saved, Squircle saved, and Reset to defaults', () => {
   const MACHINES: [name: string, conditions: string[], drawsSquircle: boolean][] = [
-    ['a Mac or Linux without corner-shape', [SQUIRCLE_FALLBACK_CONDITION, SQUIRCLE_APPLE_CONDITION], false],
-    ['a Mac or Linux with corner-shape (held back)', [SQUIRCLE_NATIVE_CONDITION, SQUIRCLE_FALLBACK_CONDITION, SQUIRCLE_APPLE_CONDITION], false],
-    ['Windows and the web', [SQUIRCLE_NATIVE_CONDITION, SQUIRCLE_FALLBACK_CONDITION], true],
+    ['a Mac or Linux without corner-shape', [SQUIRCLE_APPLE_CONDITION], false],
+    ['a Mac or Linux with corner-shape (held back)', [SQUIRCLE_NATIVE_CONDITION, SQUIRCLE_APPLE_CONDITION], false],
+    ['Windows and the web', [SQUIRCLE_NATIVE_CONDITION], true],
   ]
   const on = (conditions: string[]): void => {
     vi.stubGlobal('CSS', { supports: (cond: string, value?: string) => value === undefined && conditions.includes(cond) })
     forgetSquircleEngine()
     useGlass()
   }
-  /** What the page draws and shows. The matched corners and the large pictures' exact curve need
-   *  data-squircle="fallback" and data-squircle-ready, both (squircle-match.test.ts, true-curve.test.tsx). */
+  /** What the page draws and shows. */
   const now = () => {
     render(<StylesSection />)
     const row = document.querySelector('[data-settings-id="styles.corner-shape"]')
     const out = {
       row: row ? (row.querySelector('[role="radio"][aria-checked="true"]')?.textContent ?? '') : 'hidden',
       draws: Object.keys(inlineCornerTokens()).length > 0 ? 'Squircle' : 'Round',
-      path: `${html.getAttribute('data-squircle')}${html.hasAttribute('data-squircle-ready') ? ' ready' : ''}`,
+      path: html.getAttribute('data-squircle'),
       saved: localStorage.getItem(KEY),
     }
     cleanup()
     return out
   }
   afterEach(() => forgetSquircleEngine())
-
-  it('guard: the matched corners are switched off', () => {
-    expect(SQUIRCLE_FALLBACK_READY).toBe(false)
-  })
 
   it.each(MACHINES)('guard: %s', (_name, conditions, draws) => {
     const round = { row: draws ? 'Round' : 'hidden', draws: 'Round', path: 'off', saved: null }
@@ -259,14 +252,6 @@ describe('the Corner shape row', () => {
     useTerminal()
     render(<StylesSection />)
     expect(document.querySelector('[data-settings-id="styles.corner-shape"]')).toBeNull()
-  })
-
-  it('guard: in WebKit, shown only while the matched corners are switched on', () => {
-    vi.stubGlobal('CSS', { supports: (cond: string, value?: string) => value === undefined && /^-webkit-mask-box-image:/.test(cond) })
-    useGlass()
-    render(<StylesSection />)
-    expect(document.querySelector('[data-settings-id="styles.corner-shape"]') !== null).toBe(SQUIRCLE_FALLBACK_READY)
-    expect(document.querySelector('[data-settings-id="styles.corners"]')).not.toBeNull()
   })
 
   it('guard: search finds Corner shape and Reset to defaults names it, only where the row is', () => {

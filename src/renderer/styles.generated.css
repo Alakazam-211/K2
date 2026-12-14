@@ -952,38 +952,7 @@
   --term-ansi-14: #84d5cd;
   --term-ansi-15: #f4f0e7;
 }
-/* Squircle corners without corner-shape: each role as a plain radius matched to the curve (corners-squircle-match.css). */
-html[data-style="glass"][data-squircle="fallback"][data-squircle-ready]:not([data-zen-root]) {
-  --corner-match: 0.723;
-  --corner-comp: var(--corner-comp-squircle);
-  --radius-box: calc(calc(var(--radius-base) * 1 * var(--corner-comp)) * var(--corner-match));
-  --radius-panel: calc(calc(var(--radius-base) * 1 * var(--corner-comp)) * var(--corner-match));
-  --radius-dialog: calc(calc(var(--radius-base) * 1 * var(--corner-comp)) * var(--corner-match));
-  --radius-menu: calc(calc(var(--radius-base) * 1) * var(--corner-match));
-  --radius-field: calc(calc(var(--radius-base) * 1.375) * var(--corner-match));
-  --radius-field-multiline: calc(calc(var(--radius-base) * 0.75 * var(--corner-comp)) * var(--corner-match));
-  --radius-control: calc(calc(var(--radius-base) * 1.375) * var(--corner-match));
-  --radius-selector: calc(calc(var(--radius-base) * 1) * var(--corner-match));
-  --radius-cell: calc(calc(var(--radius-base) * 0.5) * var(--corner-match));
-  --radius-bubble: calc(calc(var(--radius-base) * 1.125) * var(--corner-match));
-  --radius-thread: calc(calc(var(--radius-base) * 0.875) * var(--corner-match));
-}
-html[data-style="glass"][data-squircle="fallback"][data-squircle-ready] :is(.xterm, .cm-editor, .textLayer, .annotationLayer):not([data-zen-root], [data-zen-root] *) {
-  --corner-match: 1;
-  --corner-comp: 1;
-  --radius-box: calc(var(--radius-base) * 1 * var(--corner-comp));
-  --radius-panel: calc(var(--radius-base) * 1 * var(--corner-comp));
-  --radius-dialog: calc(var(--radius-base) * 1 * var(--corner-comp));
-  --radius-menu: calc(var(--radius-base) * 1);
-  --radius-field: calc(var(--radius-base) * 1.375);
-  --radius-field-multiline: calc(var(--radius-base) * 0.75 * var(--corner-comp));
-  --radius-control: calc(var(--radius-base) * 1.375);
-  --radius-selector: calc(var(--radius-base) * 1);
-  --radius-cell: calc(var(--radius-base) * 0.5);
-  --radius-bubble: calc(var(--radius-base) * 1.125);
-  --radius-thread: calc(var(--radius-base) * 0.875);
-}
-/* Where corner-shape draws the curve: the share alone, for a cut that has to be a round rectangle (corners-squircle.css). Round has neither, and takes 1. */
+/* Where corner-shape draws the curve: the round corner nearest it, for a cut that has to be a round rectangle (corners-squircle.css). Round has none, and takes 1. */
 html[data-style="glass"][data-squircle="native"]:not([data-zen-root]) {
   --corner-match: 0.723;
 }

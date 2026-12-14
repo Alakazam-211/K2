@@ -586,7 +586,6 @@ function DashboardTabs({
       <Button
         ref={plusRef}
         variant="quiet"
-        iconPx={14}
         className="!border-transparent !px-1.5 flex items-center"
         aria-label="New dashboard"
         title="New dashboard"
@@ -775,7 +774,6 @@ export default function ProjectBar({
         {onDashboard && caps.canEditDashboards && !viewerWindow && <DashboardPresetsMenu showWord={!narrow} />}
         <Button
           variant="quiet"
-          iconPx={14}
           className="!px-0 w-7 flex items-center justify-center"
           aria-label="Project settings"
           title="Project settings"

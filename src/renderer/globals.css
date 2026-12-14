@@ -40,8 +40,6 @@
 @import "./styles.generated.css";
 /* Continuous (squircle) corners in Glass, only where the engine has corner-shape. */
 @import "./corners-squircle.css";
-@import "./corners-squircle-match.css";
-@import "./corners-true-curve.css";
 /* The activity bar (ZenActivityDrawer), here so it never brings a <style>. */
 @import "./components/Zen/widgets/zen-activity-drawer.css";
 

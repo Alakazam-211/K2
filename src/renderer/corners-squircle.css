@@ -37,10 +37,7 @@
  * --corner-comp-squircle inline on <html>; Round, the default, writes nothing,
  * and the rules below then draw plain arcs.
  *
- * Engines without corner-shape (WebKit) draw Round. Plain radii matched to the
- * curve (corners-squircle-match.css, html[data-squircle="fallback"]) can stand
- * in for Squircle there; they are switched off (lib/squircle-mode,
- * SQUIRCLE_FALLBACK_READY).
+ * An engine without corner-shape draws Round.
  *
  * Scope: only what carries a radius. Glass's rounded classes and attributes,
  * the classes that read a radius token, inline radii, the materials, and the
@@ -149,7 +146,7 @@
   /* ── Dots ──────────────────────────────────────────────────────────── */
   /* A mark with no text (a status, unread, presence or needs-you dot, a small
      spinner) is a true circle: at 6 to 12px a continuous corner reads as a
-     little square. By the same rule as the matched corners: it is an empty
+     little square. It is an empty
      element. An empty button (a colour swatch) is a control, and a badge with a
      number or letters in it follows Corner shape. A radio button is a circle
      too: shaped as a checkbox is, "pick one" reads as "pick any". A dot needs no mark of its
@@ -190,7 +187,8 @@
   /* ── Split panes ───────────────────────────────────────────────────── */
   /* Parallel to the column round them. A continuous corner cuts less off than
      a circle of its radius, so the same gap all the way round takes more off
-     the radius: the inset over the matched corners' share (1 / 0.723 is 1.383,
+     the radius: the inset over the share of a radius that the nearest circle
+     has (MATCH in src/shared/shape-calc.mjs, 0.723; 1 / 0.723 is 1.383,
      which is what this comes to at corner.comp-squircle's 1.5). Round's
      corner.comp is 1, and leaves the plain inset. */
   html[data-style="glass"]:where(:not([data-plain-corners])) .mosaic-dark :is(.mosaic-window, [data-material="tile"][data-pane-group-id]):not([data-zen-root] *) {

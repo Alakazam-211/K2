@@ -16,7 +16,6 @@ import { STATUS_PILL_SURFACE } from '@/components/StatusPill'
 import { Button } from '@/components/ui/Button'
 import { floatMaterial } from '@/components/ui/float-material'
 import { PRODUCT_NAME } from '@/lib/brand'
-import { shortBox } from '@/lib/short-box'
 import { reloadOntoOfferedBundle, useWebBundleBar, type BundleBar } from './bundle-version'
 
 /** The bar's words (exported for tests). */
@@ -60,7 +59,6 @@ export function WebBundleBarView({
       }}
     >
       <div
-        ref={shortBox}
         {...floatMaterial('toast')}
         data-k2-chamfer="surface"
         className={`${STATUS_PILL_SURFACE} type-control`}

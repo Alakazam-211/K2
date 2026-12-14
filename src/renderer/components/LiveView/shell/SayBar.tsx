@@ -99,7 +99,7 @@ export function SayBar({
           Send
         </Button>
         {onClose ? (
-          <Button size="md" iconPx={14} aria-label="Close" title="Close" onClick={onClose} className="inline-flex flex-none items-center text-[var(--color-text-primary)]">
+          <Button size="md" aria-label="Close" title="Close" onClick={onClose} className="inline-flex flex-none items-center text-[var(--color-text-primary)]">
             <CloseGlyph size={14} />
           </Button>
         ) : null}

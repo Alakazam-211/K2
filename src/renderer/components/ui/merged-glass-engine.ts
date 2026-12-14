@@ -72,13 +72,12 @@ export const px = (v: string): number => {
 
 export type MergePiece = { el: HTMLElement; box: Box }
 
-/** A piece's corner, px, and the round one of an end that joins another piece
- *  where that differs (corners-squircle-match.css), or 0: shapeFromBox's radii. */
-export function pieceCorner(el: HTMLElement): [radius: number, join: number] {
-  return [px(getComputedStyle(el).borderTopLeftRadius), px(getComputedStyle(el).getPropertyValue('--k2-join-radius'))]
+/** A piece's corner, px. */
+export function pieceCorner(el: HTMLElement): number {
+  return px(getComputedStyle(el).borderTopLeftRadius)
 }
 /** What <html> changes when the corners do, for an engine's observer. */
-export const CORNER_ATTRS = ['data-squircle', 'data-squircle-ready']
+export const CORNER_ATTRS = ['data-squircle']
 
 /** What a spec measures: the plate (the piece that melts into its
  *  neighbours with a smooth neck; none: every piece keeps its own outline)
@@ -199,7 +198,7 @@ export function startMergeLayer(root: HTMLElement, spec: MergeSpec): () => void 
     const edge = px(cs.getPropertyValue('--k2-merge-edge')) || 0.5
     const blur = px(cs.getPropertyValue('--k2-merge-shadow-blur'))
     const shadow: MergeShadow | null = blur > 0 ? { blur, y: px(cs.getPropertyValue('--k2-merge-shadow-y')) } : null
-    const shape = (p: MergePiece): GlassShape => shapeFromBox(at(p.box), ...pieceCorner(p.el))
+    const shape = (p: MergePiece): GlassShape => shapeFromBox(at(p.box), pieceCorner(p.el))
     const drawnPieces = near.map((i) => g.pieces[i])
     const all = [...(g.plate ? [g.plate.box] : []), ...drawnPieces.map((p) => p.box)]
     const region = boundsOf(all, maskPad(MERGE_K, shadow))

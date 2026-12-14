@@ -287,6 +287,39 @@ async fn b_an_open_tabs_unwritten_edit_lands_in_the_renamed_file() {
     assert!(!rig.ws.path.join("notes.md").exists(), "the old name stays gone: {:?}", rig.names(""));
 }
 
+/// Two windows on one document, both typing up to the rename: both are told
+/// the new name, both go on there in one document, and every edit the daemon
+/// took is in the file.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn b_two_windows_go_on_under_the_new_name_and_lose_nothing() {
+    let rig = Rig::new().await;
+    rig.write("notes.md", b"hello\n");
+    let (mut one, w1) = tab(rig.port, &rig.abs("notes.md")).await;
+    let (mut two, w2) = tab(rig.port, &rig.abs("notes.md")).await;
+    tokio::join!(type_at_end(&mut one, &w1, "from window one\n"), type_at_end(&mut two, &w2, "from window two\n"));
+
+    rig.rename("notes.md", "renamed.md").await;
+
+    let text = rig.text("renamed.md");
+    for line in ["hello\n", "from window one\n", "from window two\n"] {
+        assert_eq!(text.matches(line).count(), 1, "{line:?} is in the renamed file once: {text:?}");
+    }
+    for s in [&mut one, &mut two] {
+        let closed = frame(s, "closed").await;
+        assert_eq!((&closed["reason"], &closed["path"]), (&json!("moved"), &json!("renamed.md")), "{closed}");
+    }
+    let (mut one, w1) = tab(rig.port, &rig.abs("renamed.md")).await;
+    let (mut two, w2) = tab(rig.port, &rig.abs("renamed.md")).await;
+    assert_eq!((w1["text"].as_str(), w2["text"].as_str()), (Some(text.as_str()), Some(text.as_str())), "both windows open the same text");
+    type_at_end(&mut one, &w1, "one goes on\n").await;
+    assert_eq!(frame(&mut two, "change").await["event"]["hunks"][0]["insert"], "one goes on\n", "window two sees window one type");
+    type_at_end(&mut two, &w2, "two goes on\n").await;
+    rig.doc("flush", "renamed.md", json!({})).await;
+    let end = rig.text("renamed.md");
+    assert!(end.starts_with(&text) && end.contains("one goes on\n") && end.contains("two goes on\n"), "{end:?}");
+    assert!(!rig.ws.path.join("notes.md").exists(), "the old name stays gone");
+}
+
 // ── c: folders ───────────────────────────────────────────────────────
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -498,7 +531,14 @@ async fn h_a_rename_onto_a_reused_path_starts_fresh() {
     let all = stored();
     let old: Vec<_> = all.iter().filter(|(_, names)| names.contains(&"draft of beta.md".to_string())).collect();
     assert_eq!(old.len(), 1, "beta's prior entry is kept, once: {all:?}");
-    assert!(old[0].0.path != "beta.md" && !rig.ws.path.join(&old[0].0.path).exists(), "{all:?}");
+    let aside = old[0].0.path.clone();
+    assert!(aside.starts_with("beta (earlier history ") && aside.ends_with(").md") && !rig.ws.path.join(&aside).exists(), "{all:?}");
+    // A file of that name opens it, with every version.
+    rig.write(&aside, b"");
+    let versions = rig.ask("versions", &aside).await;
+    let draft = versions["versions"].as_array().expect("versions").iter().find(|v| v["name"] == "draft of beta.md").unwrap_or_else(|| panic!("{versions}")).clone();
+    let shown = get(rig.port, "/cli/docs/show", OWNER, &format!("workspace={}&path={}&version={}", rig.ws.handle, enc(&aside), draft["id"])).await;
+    assert!(shown.json()["text"].as_str().is_some_and(|t| t.starts_with("beta.md, first line\nsecond line")), "{}", shown.body);
 
     // The same for a file that never was a document.
     rig.text_doc("gamma.md").await;
@@ -510,6 +550,124 @@ async fn h_a_rename_onto_a_reused_path_starts_fresh() {
     assert_eq!((&h["named"], &h["approvals"]), (&json!([]), &json!([])), "a new file starts its own history: {h}");
     assert!(stored().iter().any(|(_, n)| n.contains(&"draft of gamma.md".to_string())), "gamma's prior entry is kept: {:?}", stored());
 }
+
+/// All docs answers for one document, joined: every read route and every version.
+async fn docs_answers(port: u16, token: &str, handle: &str, rel: &str) -> String {
+    let q = format!("workspace={handle}&path={}", enc(rel));
+    let mut seen = String::new();
+    for verb in ["read", "log", "versions", "blame", "approvals", "activity"] {
+        let r = get(port, &format!("/cli/docs/{verb}"), token, &q).await;
+        if r.status != 200 {
+            continue;
+        }
+        seen.push_str(&r.body);
+        if verb == "versions" {
+            for v in r.json()["versions"].as_array().expect("versions") {
+                let shown = get(port, "/cli/docs/show", token, &format!("{q}&version={}", v["id"])).await;
+                if shown.status == 200 {
+                    seen.push_str(&shown.body);
+                }
+            }
+        }
+    }
+    let r = post(port, "/cli/docs/tool", token, json!({ "workspace": handle, "path": rel, "argv": ["comments"] })).await;
+    if r.status == 200 {
+        seen.push_str(&r.body);
+    }
+    seen
+}
+
+/// Reusing a path (`how`) starts a fresh history.
+async fn fresh_history_after_path_reuse(how: &str) {
+    use base64::Engine as _;
+    let rig = Rig::new().await;
+    let (full, plain) = (seed_ws(&rig.env, "full"), seed_ws(&rig.env, "plain"));
+    for ws in [&full, &plain] {
+        k2_core::db::shared()
+            .lock()
+            .execute(
+                "INSERT INTO workspace_relations (id, source_project_id, target_project_id, relation_type, created_at) VALUES (?1, ?2, ?3, 'peer', 1)",
+                rusqlite::params![format!("rel-{}", ws.handle), rig.ws.id, ws.id],
+            )
+            .expect("connect the two workspaces");
+    }
+    const PRIOR_TEXT: &str = "earlier draft text";
+    rig.text_doc("shared/alpha.md").await;
+    rig.write("shared/beta.md", format!("{PRIOR_TEXT}\n").as_bytes());
+    rig.doc("write", "shared/beta.md", json!({ "base": "live", "text": "cleaned\n" })).await;
+    rig.doc("name", "shared/beta.md", json!({ "name": "cleaned" })).await;
+    rig.blob_doc("shared/alpha.png", b"\x89PNG\r\n").await;
+    rig.blob_doc("shared/beta.png", b"\x89PNG\r\nold").await;
+    let picture = base64::engine::general_purpose::STANDARD.encode([&b"\x89PNG\r\nold"[..], &[0, 159, 146, 150, 1]].concat());
+    let owner = format!(
+        "{}{}",
+        docs_answers(rig.port, OWNER, &rig.ws.handle, "shared/beta.md").await,
+        docs_answers(rig.port, OWNER, &rig.ws.handle, "shared/beta.png").await
+    );
+    let prior_items = |seen: &str| [PRIOR_TEXT, picture.as_str(), "a note on shared/beta.png"].into_iter().filter(|s| seen.contains(s)).map(str::to_string).collect::<Vec<_>>();
+    assert_eq!(prior_items(&owner).len(), 3, "the fixture holds all three items");
+
+    for rel in ["shared/beta.md", "shared/beta.png"] {
+        let r = post(rig.port, "/cli/fs/delete", OWNER, json!({ "paths": [rig.abs(rel)], "permanent": true })).await;
+        assert_eq!(r.status, 200, "{}", r.body);
+    }
+    match how {
+        "rename" => {
+            rig.rename("shared/alpha.md", "beta.md").await;
+            rig.rename("shared/alpha.png", "beta.png").await;
+        }
+        "create" => {
+            for name in ["shared/beta.md", "shared/beta.png"] {
+                let r = post(rig.port, "/cli/fs/create", OWNER, json!({ "path": rig.abs(name) })).await;
+                assert_eq!(r.status, 200, "{}", r.body);
+            }
+        }
+        other => panic!("{other}"),
+    }
+    for rel in ["shared/beta.md", "shared/beta.png"] {
+        rig.doc("share", rel, json!({ "with": full.handle, "history": true })).await;
+        rig.doc("share", rel, json!({ "with": plain.handle })).await;
+    }
+    // One caller of each kind.
+    let mut callers = vec![
+        ("peer agent, history share", passport(&full)),
+        ("peer agent, read share", passport(&plain)),
+        ("app guest", guest(rig.port, &rig.ws, "shared").await),
+    ];
+    for (what, name, role) in [("member login", "dana", "member"), ("voice login", "erin", "voice_chat")] {
+        let r = post(rig.port, "/cli/users/add", OWNER, json!({ "username": name, "password": PW, "mustChangePassword": false, "role": role })).await;
+        assert_eq!(r.status, 200, "{}", r.body);
+        let (port, body) = (rig.port, json!({ "username": name, "password": PW }).to_string());
+        let r = tokio::task::spawn_blocking(move || req_blocking(port, "POST", "/cli/auth/login", Some(body))).await.expect("login");
+        assert_eq!(r.status, 200, "{}", r.body);
+        callers.push((what, r.json()["token"].as_str().expect("token").to_string()));
+    }
+
+    let mut report = Vec::new();
+    let mut any = false;
+    for (who, token) in &callers {
+        let mut seen = docs_answers(rig.port, token, &rig.ws.handle, "shared/beta.md").await;
+        seen.push_str(&docs_answers(rig.port, token, &rig.ws.handle, "shared/beta.png").await);
+        let got = prior_items(&seen);
+        any |= !got.is_empty();
+        report.push(format!("{who}: reads {} bytes, {} prior entries {got:?}", seen.len(), got.len()));
+    }
+    let report = report.join("\n");
+    println!("{how}:\n{report}");
+    for ours in &callers[..2] {
+        assert!(!report.contains(&format!("{}: reads 0 bytes", ours.0)), "the new files answer:\n{report}");
+    }
+    for never in ["app guest", "voice login"] {
+        assert!(report.contains(&format!("{never}: reads 0 bytes")), "no docs answers for this caller:\n{report}");
+    }
+    assert!(!any, "prior document entries appeared on new path ({how}):\n{report}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn h_renamed_file_starts_fresh_history_for_all_callers() {
+    fresh_history_after_path_reuse("rename").await;
+}
+
 
 // ── i: the docs store never stands in a plain file's way ─────────────
 
@@ -549,4 +707,61 @@ async fn i_a_core_that_is_off_keeps_the_history_for_later() {
     rig.rename("plan.md", "roadmap.md").await;
     cores(&[("markdown", true), ("text", true), ("any-file", true)]).await;
     rig.kept("roadmap.md", &before, "renamed while the core was off").await;
+}
+
+// ── a document that can't be moved ───────────────────────────────────
+
+/// One document of a folder fails after another already moved: the folder gets
+/// its old name back and the other one its history. (The failure is made by
+/// erasing one document's record while the folder is renamed on disk.)
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_folder_rename_that_fails_half_way_is_undone() {
+    let rig = Rig::new().await;
+    let first = rig.text_doc("site/index.md").await;
+    rig.text_doc("site/pages/team.md").await;
+    let store = k2_daemon::docs::runtime().expect("the docs runtime").store().expect("the store");
+    let second = store.find(&DocKey { space: rig.ws.id.clone(), path: "site/pages/team.md".into() }).expect("find").expect("stored");
+
+    let (old, new) = (rig.ws.path.join("site"), rig.ws.path.join("web"));
+    let r = k2_daemon::docs::carry::rename(&k2_daemon::docs::caller::owner(), &old, &new, || {
+        std::fs::rename(&old, &new).map_err(|e| e.to_string())?;
+        store.delete_doc(second, 1).map(|_| ()).map_err(|e| e.to_string())
+    });
+
+    let e = r.expect_err("a document that can't be moved stops the rename");
+    assert!(e.to_string().contains("nothing was renamed"), "{e}");
+    assert!(old.is_dir() && !new.exists(), "the folder has its old name: {:?}", rig.names(""));
+    rig.kept("site/index.md", &first, "a rename put back").await;
+}
+
+/// The last words typed can't be written (the folder takes no new file), so
+/// the rename is refused: the folder, the file and the document as they were.
+/// Renaming the folder itself needs no right in it, so only K2's own check
+/// stands between this and a renamed file without its last words.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn b_a_rename_is_refused_while_the_last_edit_cannot_be_written() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let rig = Rig::new().await;
+    rig.write("site/notes.md", b"hello\n");
+    let (mut open, welcome) = tab(rig.port, &rig.abs("site/notes.md")).await;
+    let site = rig.ws.path.join("site");
+    let allow = |mode| std::fs::set_permissions(&site, std::fs::Permissions::from_mode(mode)).expect("chmod");
+    allow(0o555);
+    assert!(std::fs::write(site.join("probe"), b"x").is_err(), "this account must not write past the folder's mode (root?)");
+    type_at_end(&mut open, &welcome, "the last words\n").await;
+
+    let r = post(rig.port, "/cli/fs/rename", OWNER, json!({ "old_path": rig.abs("site"), "new_name": "web" })).await;
+    allow(0o755);
+
+    assert_eq!(r.status, 400, "{}", r.body);
+    assert!(r.body.contains("nothing was renamed") && r.body.contains("site/notes.md"), "a plain reason: {}", r.body);
+    assert!(site.is_dir() && !rig.ws.path.join("web").exists(), "the folder has its old name");
+    let now = rig.ask("read", "site/notes.md").await;
+    assert_eq!(now["text"], "hello\nthe last words\n", "the document still has them: {now}");
+    // The tab was never told anything: it goes on, and the next try works.
+    let w = json!({ "text": now["text"], "version": now["version"] });
+    type_at_end(&mut open, &w, "and more\n").await;
+    rig.rename("site", "web").await;
+    assert_eq!(rig.text("web/notes.md"), "hello\nthe last words\nand more\n");
 }

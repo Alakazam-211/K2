@@ -6,7 +6,7 @@
 //! `socket_access::LoginCheck`).
 
 pub use k2_docs::docs::{
-    annotations, blend_read_only, blob_packs, cad, cad_origin, cad_read_only, claims, conflicts,
+    annotations, blend_read_only, blob_packs, cad, cad_origin, cad_read_only, carry, claims, conflicts,
     core_hooks, export, export_worker, home_move, host, host_events, indexer, live_deck,
     live_watch, live_wire, live_ready, opened, pool_json, preview, release, runtime, say, shares,
     sweep_orphans_now, target, theirs, tier0, versions, watch, Runtime, Unavailable,

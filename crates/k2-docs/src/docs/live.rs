@@ -1175,6 +1175,13 @@ impl Worker {
                 Ok(Ctl::CoreOff { by, on_disk }) => return Stop::Close(self.core_off(by, on_disk)),
                 Ok(Ctl::Demoted { written }) => return Stop::Close(self.demoted(written)),
                 Ok(Ctl::Moved { path }) => {
+                    // What this tab already sent is typed text: taken before it
+                    // is told, so it goes with the file.
+                    while let Ok(Inbound::Frame(t)) = self.inbox.try_recv() {
+                        if self.on_frame(&t).is_err() {
+                            break;
+                        }
+                    }
                     return Stop::Close(Closed {
                         path: Some(path.clone()),
                         ..Closed::k2(CloseReason::Moved, "moved", format!("the file was renamed to {path}; open it there"))

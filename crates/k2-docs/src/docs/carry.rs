@@ -1,0 +1,457 @@
+//! A file or a folder gets a new name: its documents go with it. The one road
+//! for the file list's rename and move (`fs_routes`, an App guest's too) and
+//! for `doc mv` ([`super::routes`]).
+//!
+//! The store keeps a document (history, named versions, comments, approvals)
+//! under `{workspace id, relative path}`, and a file share names a path too,
+//! so each has to be told. [`rename`], in order:
+//! 1. the changes of open documents not on disk yet are written; when that
+//!    fails the rename is refused, with the file and the document as they were;
+//! 2. the file or folder is renamed on disk;
+//! 3. every document in it is rekeyed and its tabs are told
+//!    (`Runtime::rekey`, the session's `file_moved`); one that can't be puts
+//!    everything back, the name on disk too;
+//! 4. the file shares follow.
+//!
+//! **A file that isn't a document never waits for the store:** with the store
+//! closed, off or damaged the rename goes through, with a WARN line.
+//!
+//! **Reusing a path starts a fresh history.** An existing store entry at the
+//! new name is set aside whole ([`shelf`]), with a log line; entries are never
+//! merged or overwritten.
+//!
+//! **What can't come along stays under the old name**, with a log line:
+//! another workspace (an any-file document's bytes are stored under its
+//! workspace's own key) and another kind of document (`.md` to `.txt`). The
+//! file's new place is noted ([`LEFT_NS`]), so the way back, an undo, finds
+//! the history again instead of setting it aside.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use k2_core::fs_commands as fsc;
+use k2_core::log_debug;
+use k2_mpc_base::session::{DiskState, SessionError, Stay};
+use k2_mpc_base::store::{DocKey, DocStore, HostOp, StoreError};
+
+use super::caller::{self, DocCaller};
+use super::host::key_label;
+use super::{live, shares, target, Runtime};
+
+/// Host-table namespace: where a file is now (`<workspace id>\0<path>`) to
+/// where its history stayed (the same form).
+const LEFT_NS: &str = "k2.docs.left";
+
+/// Most files looked up in one renamed folder; documents past it stay under
+/// their old names (and the log says so).
+const WALK_MAX: usize = 200_000;
+
+/// Why a rename didn't happen.
+#[derive(Debug)]
+pub enum Failed {
+    /// The disk refused it.
+    Disk(String),
+    /// An open document's last changes aren't in its file yet: refused before
+    /// anything was renamed. Its path, and why.
+    Unsaved(String, SessionError),
+    /// A document's history couldn't go along, so the name stayed.
+    Docs(SessionError),
+}
+
+impl std::fmt::Display for Failed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Failed::Disk(e) => f.write_str(e),
+            Failed::Unsaved(path, e) => {
+                write!(f, "nothing was renamed, because the last changes in {path} couldn't be saved to the file yet ({e}). They are still in the open document; try again in a moment")
+            }
+            Failed::Docs(e) => write!(f, "nothing was renamed, because the document's history couldn't go along: {e}"),
+        }
+    }
+}
+
+/// The file list's rename of `old` to `new_name` in its folder; the new path.
+pub fn rename_entry(old: &str, new_name: &str) -> Result<String, String> {
+    let Some(folder) = Path::new(old).parent() else { return fsc::rename(old, new_name) };
+    let mut path = String::new();
+    rename(&caller::owner(), Path::new(old), &folder.join(new_name), || fsc::rename(old, new_name).map(|p| path = p))
+        .map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+/// The file list's move of `sources` into `destination` (`no_follow`: an App
+/// guest's, [`fsc::move_files_no_follow`]).
+pub fn move_entries(sources: &[String], destination: &str, no_follow: bool) -> Result<(), String> {
+    fsc::move_files_each(sources, destination, no_follow, &mut |from, to, go| {
+        rename(&caller::owner(), from, to, go).map(|_| ()).map_err(|e| e.to_string())
+    })
+}
+
+/// `old` becomes `new` (absolute, a file or a folder) by `on_disk`, documents
+/// and file shares included. `who` is present in an open document for the
+/// write of its last changes. Answers how many shares moved.
+pub fn rename(who: &DocCaller, old: &Path, new: &Path, on_disk: impl FnOnce() -> Result<(), String>) -> Result<usize, Failed> {
+    let plan = Carry::plan(who, old, new)?;
+    on_disk().map_err(Failed::Disk)?;
+    match plan {
+        Some(c) => c.settle(),
+        None => Ok(0),
+    }
+}
+
+/// A path as the store names it.
+struct Place {
+    space: String,
+    root: PathBuf,
+    rel: String,
+    abs: PathBuf,
+}
+
+impl Place {
+    fn of(abs: PathBuf) -> Option<Place> {
+        let (space, root) = target::workspace_holding(&abs).ok()?;
+        let rel = target::rel_string(&root, &abs).ok()?;
+        Some(Place { space, root, rel, abs })
+    }
+
+    /// The file `sub` in this folder (`""`: this file itself).
+    fn file(&self, sub: &str) -> (DocKey, PathBuf) {
+        let (path, abs) = match sub {
+            "" => (self.rel.clone(), self.abs.clone()),
+            _ => (format!("{}/{sub}", self.rel), self.abs.join(sub)),
+        };
+        (DocKey { space: self.space.clone(), path }, abs)
+    }
+}
+
+/// One file with something in the store, under its old or its new name.
+struct Doc {
+    old: (DocKey, PathBuf),
+    new: Option<(DocKey, PathBuf)>,
+    /// It has a document.
+    has: bool,
+    /// That document goes with it.
+    comes: bool,
+    /// The history at the new name is this file's own, left there before.
+    home: bool,
+}
+
+struct Carry<'a> {
+    who: &'a DocCaller,
+    rt: Arc<Runtime>,
+    store: Arc<DocStore>,
+    from: Place,
+    to: Option<Place>,
+    folder: bool,
+    docs: Vec<Doc>,
+    /// [`LEFT_NS`] of the old workspace.
+    left: HashMap<String, Vec<u8>>,
+}
+
+impl<'a> Carry<'a> {
+    /// What there is to carry, and step 1. `None`: nothing to do with the
+    /// store, or the store can't say (logged).
+    fn plan(who: &'a DocCaller, old: &Path, new: &Path) -> Result<Option<Carry<'a>>, Failed> {
+        // A link isn't the document, the file behind it is, and that one stays.
+        let Ok(meta) = std::fs::symlink_metadata(old) else { return Ok(None) };
+        if old == new || meta.file_type().is_symlink() {
+            return Ok(None);
+        }
+        let (rt, store) = match super::runtime().map(|rt| (rt.store(), rt)) {
+            Ok((Some(store), rt)) => (rt, store),
+            r => {
+                // No store file: this server never had a document.
+                if k2_core::docs_store::store_path().exists() {
+                    let why = r.err().unwrap_or(super::Unavailable::Released).message();
+                    log_debug!("[docs] WARN: {} gets a new name without its document's history, if it has one: {why}", old.display());
+                }
+                return Ok(None);
+            }
+        };
+        // The disk's own spelling of the old name; the new one as it is given.
+        let Some(from) = old.canonicalize().ok().and_then(Place::of) else { return Ok(None) };
+        let to = new.parent().and_then(|p| p.canonicalize().ok()).zip(new.file_name()).and_then(|(dir, name)| Place::of(dir.join(name)));
+        let mut c = Carry { who, rt, store, from, to, folder: meta.is_dir(), docs: Vec::new(), left: HashMap::new() };
+        if let Err(e) = c.find_docs() {
+            // An open document must not lose its history; any other file goes on.
+            let loaded = c.rt.manager.loaded_keys();
+            if loaded.iter().any(|k| k.space == c.from.space && under(&k.path, &c.from.rel).is_some()) {
+                return Err(Failed::Docs(e.into()));
+            }
+            log_debug!("[docs] WARN: {} gets a new name without its document's history, if it has one: {e}", old.display());
+            return Ok(None);
+        }
+        for d in &c.docs {
+            if d.has {
+                write_now(&c.rt, &d.old.0, who).map_err(|e| Failed::Unsaved(d.old.0.path.clone(), e))?;
+            }
+            // A tab still open at the new name ends first.
+            if let Some((key, abs)) = d.new.as_ref().filter(|(_, abs)| !d.home && std::fs::symlink_metadata(abs).is_err()) {
+                if let Err(e) = let_go(&c.rt, key, abs) {
+                    log_debug!("[docs] WARN: {} is still open: {e}", key_label(key));
+                }
+            }
+        }
+        Ok(Some(c))
+    }
+
+    fn find_docs(&mut self) -> Result<(), StoreError> {
+        self.left = self.store.host_scan(LEFT_NS, &format!("{}\u{0}", self.from.space))?.into_iter().collect();
+        let subs = if self.folder { files_in(&self.from.abs) } else { vec![String::new()] };
+        for sub in subs {
+            let old = self.from.file(&sub);
+            let new = self.to.as_ref().map(|t| t.file(&sub));
+            let has = self.store.find(&old.0)?.is_some();
+            let taken = match &new {
+                Some((k, _)) => self.store.find(k)?.is_some(),
+                None => false,
+            };
+            let left = self.left.get(&row(&old.0));
+            if !(has || taken || left.is_some()) {
+                continue;
+            }
+            let comes = has
+                && new.as_ref().is_some_and(|(k, _)| {
+                    k.space == old.0.space && target::tier_now(&k.path).same_kind(target::tier_now(&old.0.path))
+                });
+            let home = !comes && new.as_ref().is_some_and(|(k, _)| left.is_some_and(|l| *l == row(k).into_bytes()));
+            self.docs.push(Doc { old, new, has, comes, home });
+        }
+        Ok(())
+    }
+
+    /// Steps 3 and 4: the name on disk is the new one.
+    fn settle(self) -> Result<usize, Failed> {
+        let mut done: Vec<(DocKey, DocKey, PathBuf)> = Vec::new();
+        let mut rows: Vec<(String, Option<Vec<u8>>)> = Vec::new();
+        for d in &self.docs {
+            let Some((key, abs)) = &d.new else {
+                if d.has {
+                    log_debug!("[docs] {} left its workspace; its history stays under the old name", key_label(&d.old.0));
+                }
+                continue;
+            };
+            if let Err(e) = self.settle_one(d, key, abs, &mut done) {
+                if d.comes {
+                    return self.put_back(done, e);
+                }
+                log_debug!("[docs] WARN: the existing entry at {} isn't set aside: {e}", key_label(key));
+            }
+            let left = self.left.get(&row(&d.old.0)).filter(|_| !d.home);
+            if d.home {
+                rows.push((row(&d.old.0), None));
+            }
+            if d.has && !d.comes {
+                log_debug!(
+                    "[docs] {} is now {}, in another workspace or another kind of document; its history stays under the old name",
+                    key_label(&d.old.0),
+                    key_label(key)
+                );
+                rows.push((row(key), Some(row(&d.old.0).into_bytes())));
+            } else if let Some(l) = left {
+                rows.push((row(&d.old.0), None));
+                rows.push((row(key), Some(l.clone())));
+            }
+        }
+        let ops: Vec<HostOp<'_>> = rows
+            .iter()
+            .map(|(key, v)| match v {
+                Some(value) => HostOp::Put { ns: LEFT_NS, key, value },
+                None => HostOp::Delete { ns: LEFT_NS, key },
+            })
+            .collect();
+        if !ops.is_empty() {
+            if let Err(e) = self.store.host_batch(&ops) {
+                log_debug!("[docs] WARN: where {}'s history stayed isn't noted: {e}", self.from.rel);
+            }
+        }
+        Ok(self.move_shares().unwrap_or_else(|e| {
+            log_debug!("[docs] WARN: the shares of {}: {e}", self.from.rel);
+            0
+        }))
+    }
+
+    fn settle_one(&self, d: &Doc, key: &DocKey, abs: &Path, done: &mut Vec<(DocKey, DocKey, PathBuf)>) -> Result<(), SessionError> {
+        if !d.home && self.store.find(key)?.is_some() {
+            let aside = DocKey { space: key.space.clone(), path: shelf(&key.path) };
+            let_go(&self.rt, key, abs)?;
+            let root = &self.to.as_ref().expect("a new name has a place").root;
+            self.rt.rekey(key, &aside, &root.join(&aside.path))?;
+            log_debug!("[docs] WARN: {} had an existing store entry; it is kept as {}", key_label(key), aside.path);
+            done.push((key.clone(), aside, abs.to_path_buf()));
+        }
+        if d.comes {
+            self.rt.rekey(&d.old.0, key, abs)?;
+            done.push((d.old.0.clone(), key.clone(), d.old.1.clone()));
+            file_moved(&self.rt, key, abs);
+            // Typed between the first write and the rename: in the file now,
+            // not only at the next write-back.
+            if let Err(e) = write_now(&self.rt, key, self.who) {
+                log_debug!("[docs] WARN: {} has changes its renamed file waits for: {e}", key_label(key));
+            }
+        }
+        Ok(())
+    }
+
+    /// A document couldn't be rekeyed: the old name again, on disk and for
+    /// every document already done. When the disk doesn't take it back, the
+    /// new name stands, with what moved.
+    fn put_back(&self, done: Vec<(DocKey, DocKey, PathBuf)>, e: SessionError) -> Result<usize, Failed> {
+        let to = &self.to.as_ref().expect("a document only moves inside a workspace").abs;
+        if let Err(back) = std::fs::rename(to, &self.from.abs) {
+            log_debug!("[docs] WARN: {} keeps its new name ({back}) without every history: {e}", self.from.rel);
+            return Ok(0);
+        }
+        for (was, is, abs) in done.into_iter().rev() {
+            match self.rt.rekey(&is, &was, &abs) {
+                Ok(()) => file_moved(&self.rt, &was, &abs),
+                Err(e) => log_debug!("[docs] WARN: {} is still stored as {}: {e}", key_label(&was), is.path),
+            }
+        }
+        Err(Failed::Docs(e))
+    }
+
+    /// Shares of the old name name the new one; shares already at the
+    /// destination end.
+    fn move_shares(&self) -> Result<usize, StoreError> {
+        let Some(to) = self.to.as_ref().filter(|t| t.space == self.from.space) else { return Ok(0) };
+        let list = shares::list(&self.store, Some(&self.from.space), None)?;
+        let moves = |sh: &shares::Share| under(&sh.path, &self.from.rel).filter(|_| self.folder || !sh.folder).map(str::to_string);
+        for sh in &list {
+            let taken = self.docs.iter().any(|d| d.comes && d.new.as_ref().is_some_and(|(k, _)| k.path == sh.path));
+            if taken && !sh.folder && moves(sh).is_none() {
+                shares::remove(&self.store, &sh.owner, &sh.sharee, &sh.path)?;
+                log_debug!("[docs] WARN: the share already at {} with {} ended: another document took the path", sh.path, sh.sharee);
+            }
+        }
+        let mut n = 0;
+        for sh in list {
+            let Some(rest) = moves(&sh) else { continue };
+            shares::remove(&self.store, &sh.owner, &sh.sharee, &sh.path)?;
+            shares::put(&self.store, &shares::Share { path: format!("{}{rest}", to.rel), ..sh })?;
+            n += 1;
+        }
+        Ok(n)
+    }
+}
+
+/// What follows `rel` in `path`: `""` for itself, `/…` for something in it.
+fn under<'a>(path: &'a str, rel: &str) -> Option<&'a str> {
+    path.strip_prefix(rel).filter(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+fn row(k: &DocKey) -> String {
+    format!("{}\u{0}{}", k.space, k.path)
+}
+
+/// The set-aside name for an existing entry at `rel`: the same folder and
+/// ending, and a unique part.
+fn shelf(rel: &str) -> String {
+    let at = rel.rfind('/').map_or(0, |i| i + 1);
+    let dot = rel[at..].rfind('.').filter(|i| *i > 0).map_or(rel.len(), |i| at + i);
+    format!("{} (earlier history {}){}", &rel[..dot], uuid::Uuid::new_v4().simple(), &rel[dot..])
+}
+
+/// Every file under `dir`, `/`-joined and relative to it. Links are not
+/// followed; git's own folders hold no documents.
+fn files_in(dir: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut stack = vec![(dir.to_path_buf(), String::new())];
+    while let Some((at, rel)) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&at) else {
+            log_debug!("[docs] WARN: {} can't be read; documents in it stay under their old names", at.display());
+            continue;
+        };
+        for e in entries.flatten() {
+            let Ok(kind) = e.file_type() else { continue };
+            let name = e.file_name().to_string_lossy().into_owned();
+            let sub = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
+            if kind.is_dir() && name != ".git" {
+                stack.push((e.path(), sub));
+            } else if kind.is_file() {
+                if out.len() == WALK_MAX {
+                    log_debug!("[docs] WARN: {} holds more than {WALK_MAX} files; documents past them stay under their old names", dir.display());
+                    return out;
+                }
+                out.push(sub);
+            }
+        }
+    }
+    out
+}
+
+/// Writes what an open document's file doesn't hold yet. `Ok` only when the
+/// file holds all of it (or can't hold this document at all: it stopped being
+/// text, and its tabs say so).
+fn write_now(rt: &Runtime, key: &DocKey, who: &DocCaller) -> Result<(), SessionError> {
+    let settled = |d: &Option<DiskState>| matches!(d, None | Some(DiskState::Clean | DiskState::Declined(_)));
+    macro_rules! save {
+        ($s:expr) => {
+            $s.status().and_then(|st| {
+                if settled(&st.disk) {
+                    return Ok(());
+                }
+                let conn = $s.join(who.participant(None), Stay::Held)?.conn;
+                let out = $s.flush(conn);
+                let _ = $s.leave(conn);
+                match out?.disk {
+                    d if settled(&d) => Ok(()),
+                    Some(DiskState::Missing) => Err(SessionError::Disk("the file is gone".into())),
+                    _ => Err(SessionError::Disk("another program is reading the file".into())),
+                }
+            })
+        };
+    }
+    let r = match (rt.get(key), rt.get_blob(key)) {
+        (Some(s), _) => save!(s),
+        (None, Some(b)) => save!(b),
+        (None, None) => Ok(()),
+    };
+    match r {
+        // It left memory meanwhile, which writes it.
+        Err(SessionError::Unloaded | SessionError::Closed { .. }) => Ok(()),
+        r => r,
+    }
+}
+
+/// An open document whose path another file takes ends, its tabs told.
+fn let_go(rt: &Runtime, key: &DocKey, abs: &Path) -> Result<(), SessionError> {
+    live::doc_moved(key, key);
+    if rt.manager.close(key, "name_taken")? {
+        log_debug!("[docs] {} was still open; another file takes the path {}", key_label(key), abs.display());
+    }
+    Ok(())
+}
+
+fn file_moved(rt: &Runtime, key: &DocKey, abs: &Path) {
+    let r = match (rt.get(key), rt.get_blob(key)) {
+        (Some(s), _) => s.file_moved(abs).map(|_| ()),
+        (None, Some(b)) => b.file_moved(abs).map(|_| ()),
+        (None, None) => Ok(()),
+    };
+    if let Err(e) = r {
+        log_debug!("[docs] WARN: file_moved after a rename to {}: {e}", key.path);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_shelf_keeps_the_folder_and_the_ending() {
+        for (rel, start, end) in [("a/b.md", "a/b (earlier history ", ").md"), ("a.b/Makefile", "a.b/Makefile (", ")"), (".env", ".env (", ")")] {
+            let s = shelf(rel);
+            assert!(s.starts_with(start) && s.ends_with(end), "{rel}: {s}");
+        }
+        assert_ne!(shelf("a.md"), shelf("a.md"));
+    }
+
+    #[test]
+    fn a_folder_holds_only_what_is_in_it() {
+        assert_eq!(under("site/a.md", "site"), Some("/a.md"));
+        assert_eq!(under("site", "site"), Some(""));
+        assert_eq!(under("site-old/a.md", "site"), None);
+    }
+}

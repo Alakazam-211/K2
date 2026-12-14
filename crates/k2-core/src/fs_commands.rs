@@ -1170,7 +1170,7 @@ fn resolve_destination(source: &Path, destination: &Path) -> PathBuf {
 }
 
 pub fn move_files(sources: &[String], destination: &str) -> Result<(), String> {
-    move_files_with(sources, destination, false)
+    move_files_each(sources, destination, false, &mut |_, _, go| go())
 }
 
 /// [`move_files`] for an App guest: when a rename can't move an entry
@@ -1180,10 +1180,17 @@ pub fn move_files(sources: &[String], destination: &str) -> Result<(), String> {
 ///
 /// [`OtherEntry::Refuse`]: crate::fs_link_free_copy::OtherEntry::Refuse
 pub fn move_files_no_follow(sources: &[String], destination: &str) -> Result<(), String> {
-    move_files_with(sources, destination, true)
+    move_files_each(sources, destination, true, &mut |_, _, go| go())
 }
 
-fn move_files_with(sources: &[String], destination: &str, no_follow: bool) -> Result<(), String> {
+/// What [`move_files_each`] hands over per entry: where it is, where it goes
+/// (a name that is free there), and the move itself.
+pub type EachMove<'a> = dyn FnMut(&Path, &Path, &dyn Fn() -> Result<(), String>) -> Result<(), String> + 'a;
+
+/// [`move_files`], or [`move_files_no_follow`] with `no_follow`, each entry's
+/// move run by `each`, so the caller can take along what it keeps by path.
+/// Stops at the first error; the entries before it have moved.
+pub fn move_files_each(sources: &[String], destination: &str, no_follow: bool, each: &mut EachMove<'_>) -> Result<(), String> {
     use crate::fs_link_free_copy as lf;
     let dest = Path::new(destination);
     if !dest.exists() {
@@ -1203,28 +1210,31 @@ fn move_files_with(sources: &[String], destination: &str, no_follow: bool) -> Re
             }
         }
         let target = disambiguate_path(&target);
-        if fs::rename(src, &target).is_err() {
-            if no_follow {
-                let md = fs::symlink_metadata(src).map_err(|e| format!("Failed to read {source}: {e}"))?;
-                if md.is_dir() {
-                    lf::copy_dir(src, &target, lf::OtherEntry::Refuse)?;
+        each(src, &target, &|| {
+            if fs::rename(src, &target).is_err() {
+                if no_follow {
+                    let md = fs::symlink_metadata(src).map_err(|e| format!("Failed to read {source}: {e}"))?;
+                    if md.is_dir() {
+                        lf::copy_dir(src, &target, lf::OtherEntry::Refuse)?;
+                        fs::remove_dir_all(src)
+                            .map_err(|e| format!("Moved but failed to remove source: {e}"))?;
+                    } else {
+                        lf::copy_file(src, &target)?;
+                        fs::remove_file(src)
+                            .map_err(|e| format!("Copied but failed to remove source: {e}"))?;
+                    }
+                } else if src.is_dir() {
+                    copy_dir_recursive(src, &target)?;
                     fs::remove_dir_all(src)
                         .map_err(|e| format!("Moved but failed to remove source: {e}"))?;
                 } else {
-                    lf::copy_file(src, &target)?;
+                    fs::copy(src, &target).map_err(|e| format!("Failed to copy: {e}"))?;
                     fs::remove_file(src)
                         .map_err(|e| format!("Copied but failed to remove source: {e}"))?;
                 }
-            } else if src.is_dir() {
-                copy_dir_recursive(src, &target)?;
-                fs::remove_dir_all(src)
-                    .map_err(|e| format!("Moved but failed to remove source: {e}"))?;
-            } else {
-                fs::copy(src, &target).map_err(|e| format!("Failed to copy: {e}"))?;
-                fs::remove_file(src)
-                    .map_err(|e| format!("Copied but failed to remove source: {e}"))?;
             }
-        }
+            Ok(())
+        })?;
     }
     Ok(())
 }

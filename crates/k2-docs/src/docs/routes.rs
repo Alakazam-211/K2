@@ -522,16 +522,7 @@ pub fn handle(method: &str, path: &str, params: &HashMap<String, String>, body: 
         );
     }
     if path == MV {
-        let s = &session;
-        return mv(
-            &rt,
-            &call,
-            || {
-                let j = join(s, &call, Stay::UntilIdle)?;
-                s.flush(j.conn).map(|_| ())
-            },
-            |p: &std::path::Path| s.file_moved(p).map(|_| ()),
-        );
+        return mv(rt.store().as_deref(), &call);
     }
     let r = verb(path, &session, &call);
     let (r, s) = match r {
@@ -1789,19 +1780,10 @@ fn write(s: &Arc<Session>, c: &Call) -> Result<CliResponse, VerbError> {
 
 /// `mv` (P21): rename the doc's file within its workspace, keeping the doc
 /// (history, presence, undo). Needs edit on the doc and at the new name.
-/// Unwritten edits are flushed to the old name first; the file is renamed;
-/// the store record and session move (`rekey`, `file_moved`). A failed
-/// rekey renames the file back. File shares of the old name follow it
-/// (K-PERM-11); a folder share covers the new name only if it is inside.
-///
-/// `flush` writes the doc's unwritten changes to the old name (it joins);
-/// `moved` tells the session its file's new path (text or tier 0).
-pub(super) fn mv(
-    rt: &Arc<super::Runtime>,
-    c: &Call,
-    flush: impl FnOnce() -> Result<(), SessionError>,
-    moved: impl FnOnce(&std::path::Path) -> Result<(), SessionError>,
-) -> CliResponse {
+/// The rename itself, the store record, the session and the file shares
+/// (K-PERM-11; a folder share covers the new name only if it is inside) are
+/// [`super::carry::rename`]'s, the road the file list takes too.
+pub(super) fn mv(store: Option<&DocStore>, c: &Call) -> CliResponse {
     let t = c.target;
     if !c.rights.edit {
         return session_error(&SessionError::Forbidden { need: Need::Edit });
@@ -1814,47 +1796,24 @@ pub(super) fn mv(
         Err(r) => return target_refusal(r),
     };
     let new_key = DocKey { space: t.project_id.clone(), path: new_rel.clone() };
-    let store = rt.store();
-    if !host::rights_for(&c.caller.pid(), &new_key, store.as_deref()).edit {
+    if !host::rights_for(&c.caller.pid(), &new_key, store).edit {
         return with_exit(
             refusal("403 Forbidden", "doc_forbidden", format!("you can't create {new_rel} there")),
             k2_mpc_base::tools::exit::REFUSED,
         );
     }
-    if let Err(e) = flush() {
-        return session_error(&e);
-    }
-    if let Err(e) = std::fs::rename(&t.abs, &new_abs) {
-        return with_exit(
+    match super::carry::rename(c.caller, &t.abs, &new_abs, || std::fs::rename(&t.abs, &new_abs).map_err(|e| e.to_string())) {
+        Ok(moved_shares) => ok(json!({
+            "doc": { "workspace": t.project_id, "path": new_rel },
+            "from": t.rel,
+            "sharesMoved": moved_shares,
+        })),
+        Err(super::carry::Failed::Disk(e)) => with_exit(
             refusal("500 Internal Server Error", "disk_error", format!("rename failed: {e}")),
             k2_mpc_base::tools::exit::NO,
-        );
+        ),
+        Err(super::carry::Failed::Unsaved(_, e) | super::carry::Failed::Docs(e)) => session_error(&e),
     }
-    if let Err(e) = rt.rekey(&t.key(), &new_key, &new_abs) {
-        let _ = std::fs::rename(&new_abs, &t.abs);
-        return session_error(&e);
-    }
-    if let Err(e) = moved(&new_abs) {
-        log_debug!("[docs] WARN: file_moved after mv to {new_rel}: {e}");
-    }
-    let mut moved_shares = 0usize;
-    if let Some(store) = store.as_deref() {
-        if let Ok(list) = shares::list(store, Some(&t.project_id), None) {
-            for sh in list.into_iter().filter(|sh| !sh.folder && sh.path == t.rel) {
-                if shares::remove(store, &sh.owner, &sh.sharee, &sh.path).is_ok() {
-                    let moved = Share { path: new_rel.clone(), ..sh };
-                    if shares::put(store, &moved).is_ok() {
-                        moved_shares += 1;
-                    }
-                }
-            }
-        }
-    }
-    ok(json!({
-        "doc": { "workspace": t.project_id, "path": new_rel },
-        "from": t.rel,
-        "sharesMoved": moved_shares,
-    }))
 }
 
 /// Most argv words a tool call may carry.

@@ -608,15 +608,7 @@ fn verb(path: &str, rt: &Arc<super::Runtime>, s: &Arc<BlobSession>, c: &Call) ->
             if let Some(l) = s.lease()?.filter(|l| l.pid != c.caller.pid()) {
                 return Err(VerbError::Session(SessionError::Leased { holder: l.pid, name: l.name, expires_ms: l.expires_ms }));
             }
-            Ok(routes::mv(
-                rt,
-                c,
-                || {
-                    let j = join(s, c, Stay::UntilIdle)?;
-                    s.flush(j.conn).map(|_| ())
-                },
-                |p: &Path| s.file_moved(p).map(|_| ()),
-            ))
+            Ok(routes::mv(rt.store().as_deref(), c))
         }
         _ => Ok(CliResponse::not_found()),
     }

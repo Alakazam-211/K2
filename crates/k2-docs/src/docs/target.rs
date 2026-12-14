@@ -532,7 +532,7 @@ pub(super) fn workspace_holding(abs: &Path) -> Result<(String, PathBuf), Refusal
         .ok_or_else(|| Refusal::not_found("workspace_not_found", "that file is not inside a workspace on this server"))
 }
 
-fn rel_string(root: &Path, abs: &Path) -> Result<String, Refusal> {
+pub(super) fn rel_string(root: &Path, abs: &Path) -> Result<String, Refusal> {
     let rel = abs
         .strip_prefix(root)
         .map_err(|_| Refusal::bad("path_escapes", "path escapes the workspace"))?;

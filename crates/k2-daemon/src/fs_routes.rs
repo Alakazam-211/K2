@@ -2655,7 +2655,7 @@ fn handle_skin_copy_or_move(body: &[u8], pass: &SkinPass, is_move: bool) -> CliR
     };
     let who = format!("guest:{}", pass.username.trim());
     if is_move {
-        match fsc::move_files_no_follow(&abs_sources, &abs_dest) {
+        match crate::docs::carry::move_entries(&abs_sources, &abs_dest, true) {
             Ok(()) => {
                 crate::thread_attachments::audit("files.move", &who, detail(&format!("entries={}", abs_sources.len())));
                 let mut paths = abs_sources;
@@ -2796,7 +2796,7 @@ fn handle_skin_rename(body: &[u8], pass: &SkinPass) -> CliResponse {
         }
     }
     let abs = jailed.to_string_lossy().to_string();
-    match fsc::rename(&abs, &new_name) {
+    match crate::docs::carry::rename_entry(&abs, &new_name) {
         Ok(new_abs) => {
             crate::session_events::emit_fs_changed_for_paths([abs, new_abs.clone()]);
             match relative_inside(&resolved.path, &new_abs) {
@@ -2838,7 +2838,7 @@ pub fn handle_move(body: &[u8]) -> CliResponse {
         Ok(v) => v,
         Err(e) => return CliResponse::bad_request(format!("invalid JSON body: {e}")),
     };
-    match with_board_locks(&parsed.sources, || fsc::move_files(&parsed.sources, &parsed.destination)) {
+    match with_board_locks(&parsed.sources, || crate::docs::carry::move_entries(&parsed.sources, &parsed.destination, false)) {
         Ok(()) => {
             for s in parsed.sources.iter().filter(|s| crate::docs::target::is_board_file(s)) {
                 if let Some(name) = Path::new(s).file_name() {
@@ -2904,9 +2904,9 @@ pub fn handle_rename(body: &[u8]) -> CliResponse {
     let renamed = if crate::docs::target::is_board_file(&parsed.old_path) {
         // A rename between a save's last compare and its replace would bring
         // back the old name with stale bytes.
-        crate::board_file::save::with_writer_lock(Path::new(&parsed.old_path), || fsc::rename(&parsed.old_path, &parsed.new_name))
+        crate::board_file::save::with_writer_lock(Path::new(&parsed.old_path), || crate::docs::carry::rename_entry(&parsed.old_path, &parsed.new_name))
     } else {
-        fsc::rename(&parsed.old_path, &parsed.new_name)
+        crate::docs::carry::rename_entry(&parsed.old_path, &parsed.new_name)
     };
     match renamed {
         Ok(new_path) => {

@@ -36,7 +36,7 @@ import {
   type MergeShadow,
 } from '@/components/SessionView/floatMerge'
 import { CORNER_ATTRS, JOINED_ATTR, MERGED_ATTR, PIECE_ATTR, decoded, lookNow, pieceCorner, px, type MergePiece, type MergePieces } from '@/components/ui/merged-glass-engine'
-import { appZoom } from '@/lib/app-zoom'
+import { appZoom, boxScale } from '@/lib/app-zoom'
 import {
   BAR_GROUP,
   BAR_CLUSTER,
@@ -139,7 +139,7 @@ export function startBarMerge(root: HTMLElement): () => void {
     const look = lookNow()
     if (!look) return null
     const z = appZoom()
-    const m = measureBar(root, host, look, z, barBlend(root).k)
+    const m = measureBar(root, host, look, boxScale(), barBlend(root).k)
     return m ? { ...m, look, z } : null
   }
 
@@ -177,7 +177,7 @@ export function startBarMerge(root: HTMLElement): () => void {
   // The stretches for this layout, each in its own region (clipped to the
   // bar's sides) with its outline in that region's px.
   const stretches = (g: Geometry, p: Params): Stretch[] => {
-    const sides = barSides(root, host, g.z)
+    const sides = barSides(root, host, boxScale())
     return barIslands(g, p.k).map((island) => {
       const all = [...(island.plate ? [island.plate] : []), ...island.pieces]
       const raw = boundsOf(

@@ -35,6 +35,7 @@ vi.mock('@/lib/zen/zen-platform', async () => {
 
 import { MERGE_SETTLE_MS, renderLeaveFill, renderMergeMasks, sdBox, shapeFromBox, sminDepth, type Box } from '@/components/SessionView/floatMerge'
 import { JOINED_ATTR, MERGED_ATTR, PIECE_ATTR } from '@/components/ui/merged-glass-engine'
+import { applyAppZoomForOlderWebKitTest, applyAppZoomForTest, resetAppZoomForTest } from '@/test-utils/app-zoom'
 import { TRAFFIC_LIGHT_CLUSTER_GAP_PX } from '@/lib/desktop-chrome'
 import { NAV_HOME_SERVER_KEY } from '@/stores/nav-mode'
 import TopBarMerge from './TopBarMerge'
@@ -200,6 +201,7 @@ afterEach(() => {
   vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+  resetAppZoomForTest()
   delete (HTMLElement.prototype as unknown as { animate?: unknown }).animate
   document.documentElement.removeAttribute('data-style')
   document.documentElement.style.removeProperty('--bar-merge-amount')
@@ -257,6 +259,37 @@ describe('Glass', () => {
     const glass = document.querySelector<HTMLElement>('[data-k2-merge="glass"]')!
     expect(parseFloat(glass.style.left)).toBeGreaterThanOrEqual(0)
     expect(parseFloat(glass.style.left) + parseFloat(glass.style.width)).toBeLessThanOrEqual(1200)
+  })
+
+  it('guard: zoomed, the bar’s glass is where it is at 100 % whichever way the engine reports boxes, at rest and mid-slide', () => {
+    const at100 = rects
+    const drawn = (slide?: string): object => {
+      vi.mocked(renderMergeMasks).mockClear()
+      const { unmount } = render(<Bar people slide={slide} />)
+      frame()
+      const calls = vi.mocked(renderMergeMasks).mock.calls.map(([{ scale, ...shape }]) => shape)
+      const glass = document.querySelector<HTMLElement>('[data-k2-merge="glass"]')!
+      const out = JSON.parse(JSON.stringify({ calls, at: glass.style.cssText }, (_k, v) => (typeof v === 'number' ? Math.round(v * 1e6) / 1e6 : v)))
+      unmount()
+      return out
+    }
+    const right = drawn()
+    expect(right).toHaveProperty('calls.length', 2)
+    for (const z of [0.5, 0.9, 1.2, 1.5, 2]) {
+      // WebKit 26 and later, Chromium: boxes in window px; the tabs 18 CSS px into their slide.
+      const window26 = Object.fromEntries(Object.entries(at100).map(([k, r]) => [k, { x: r.x * z, y: r.y * z, w: r.w * z, h: r.h * z }]))
+      applyAppZoomForTest(z)
+      rects = window26
+      expect(drawn(), `window px, ${z}`).toEqual(right)
+      rects = { ...window26, group: { ...window26.group, x: window26.group.x + 18 * z } }
+      expect(drawn('translateX(18px)'), `window px, ${z}, sliding`).toEqual(right)
+      // WebKit 17 and 18: boxes in CSS px, the same numbers as at 100 %.
+      applyAppZoomForOlderWebKitTest(z)
+      rects = at100
+      expect(drawn(), `CSS px, ${z}`).toEqual(right)
+      rects = { ...at100, group: { ...at100.group, x: at100.group.x + 18 } }
+      expect(drawn('translateX(18px)'), `CSS px, ${z}, sliding`).toEqual(right)
+    }
   })
 
   it('pieces coming (the people) are drawn at once, no settle wait', async () => {

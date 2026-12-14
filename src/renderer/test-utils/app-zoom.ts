@@ -13,6 +13,21 @@ export function applyAppZoomForTest(z: number): void {
   applyAppZoomToDocument(z)
 }
 
+/** The same in WebKit 17 and 18, which report a box in CSS px: the page says
+ *  so while the zoom is put on it, and the test's own rects stay as they are
+ *  at 100 %. */
+export function applyAppZoomForOlderWebKitTest(z: number): void {
+  const root = document.documentElement
+  Object.defineProperty(root, 'offsetWidth', { configurable: true, value: 1000 })
+  root.getBoundingClientRect = () => ({ width: 1000 }) as DOMRect
+  try {
+    applyAppZoomForTest(z)
+  } finally {
+    Reflect.deleteProperty(root, 'offsetWidth')
+    Reflect.deleteProperty(root, 'getBoundingClientRect')
+  }
+}
+
 /** Back to 100 %. */
 export function resetAppZoomForTest(): void {
   delete window.__k2Zoom

@@ -79,6 +79,21 @@ export function measuredScale(): number {
   return Math.abs(r - 1) < 0.02 ? 1 : r
 }
 
+/** What `boxScale` answers, and the zoom it was read at. */
+let boxes = { zoom: 1, scale: 1 }
+
+/**
+ * getBoundingClientRect px per CSS px, as this engine reports boxes: the zoom
+ * in WebKit 26 and later and in Chromium, 1 in WebKit 17 and 18 (a pointer and
+ * `innerWidth` are window px in all of them). Read once per zoom change, so it
+ * may be asked on every frame. A zoom nobody applied yet counts as the first
+ * kind.
+ */
+export function boxScale(): number {
+  const z = appZoom()
+  return boxes.zoom === z ? boxes.scale : z
+}
+
 /**
  * How much too wide the engine draws a grid column written in container units
  * (a call's tiles, Voice/VideoStage.tsx) right now: 1 where it is right. WebKit
@@ -113,6 +128,9 @@ export function applyAppZoomToDocument(z: number): void {
   root.style.setProperty('--k2-app-zoom', String(z))
   root.classList.toggle('k2-app-zoomed', z !== 1)
   root.style.zoom = z === 1 ? '' : String(z)
+  // One of the two exactly: the measured ratio is a rounding away from it.
+  const measured = z === 1 ? 1 : measuredScale()
+  boxes = { zoom: z, scale: Math.abs(measured - 1) < Math.abs(measured - z) ? 1 : z }
   const error = z === 1 ? 1 : cqColumnError()
   if (error === 1) root.style.removeProperty('--k2-cq-column-scale')
   else root.style.setProperty('--k2-cq-column-scale', (1 / error).toFixed(5))

@@ -15,7 +15,7 @@
 // since; the first is shown at once, so a view opens merged. Terminal's bar
 // is an SVG path, cheap enough to follow every frame.
 
-import { appZoom } from '@/lib/app-zoom'
+import { appZoom, boxScale } from '@/lib/app-zoom'
 import {
   MERGE_K,
   MERGE_SETTLE_MS,
@@ -136,7 +136,7 @@ export function startMergeLayer(root: HTMLElement, spec: MergeSpec): () => void 
     const look = lookNow()
     if (!look) return null
     const z = appZoom()
-    const m = spec.measure({ root, host, look, z })
+    const m = spec.measure({ root, host, look, z: boxScale() })
     return m ? { ...m, look, z } : null
   }
 

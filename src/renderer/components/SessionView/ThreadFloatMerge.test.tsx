@@ -6,7 +6,7 @@
 // into one bar and follows every frame (an SVG path, no masks).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render, screen } from '@testing-library/react'
-import { applyAppZoomForTest, resetAppZoomForTest } from '@/test-utils/app-zoom'
+import { applyAppZoomForOlderWebKitTest, applyAppZoomForTest, resetAppZoomForTest } from '@/test-utils/app-zoom'
 
 const masks = vi.hoisted(() => ({ result: { fill: 'data:fill', edge: 'data:edge', sheen: 'data:sheen', shadow: null } as unknown }))
 vi.mock('./floatMerge', async (orig) => ({
@@ -281,6 +281,31 @@ describe('Glass', () => {
     const call = vi.mocked(renderMergeMasks).mock.calls[0][0]
     expect(call.plate.hy).toBeCloseTo(18)
     expect(call.scale).toBeCloseTo(1.75 * (window.devicePixelRatio || 1))
+  })
+
+  it('guard: zoomed, the glass is where it is at 100 % whichever way the engine reports boxes, only sharper', () => {
+    const at100 = rects
+    const drawn = (): object => {
+      vi.mocked(renderMergeMasks).mockClear()
+      const { unmount } = render(<Row />)
+      frame()
+      const { scale, ...shape } = vi.mocked(renderMergeMasks).mock.calls[0][0]
+      const fill = document.querySelector<HTMLElement>('[data-k2-merge="fill"]')!
+      const out = JSON.parse(JSON.stringify({ shape, at: fill.parentElement!.style.cssText }, (_k, v) => (typeof v === 'number' ? Math.round(v * 1e6) / 1e6 : v)))
+      unmount()
+      return { ...out, sharpness: scale }
+    }
+    const right = drawn()
+    for (const z of [0.5, 0.9, 1.2, 1.5, 2]) {
+      // WebKit 26 and later, Chromium: boxes in window px.
+      applyAppZoomForTest(z)
+      rects = Object.fromEntries(Object.entries(at100).map(([k, r]) => [k, { x: r.x * z, y: r.y * z, w: r.w * z, h: r.h * z }]))
+      expect(drawn(), `window px, ${z}`).toEqual({ ...right, sharpness: z * (window.devicePixelRatio || 1) })
+      // WebKit 17 and 18: boxes in CSS px, the same numbers as at 100 %.
+      applyAppZoomForOlderWebKitTest(z)
+      rects = at100
+      expect(drawn(), `CSS px, ${z}`).toEqual({ ...right, sharpness: z * (window.devicePixelRatio || 1) })
+    }
   })
 
   it('lets go of everything when it unmounts', () => {

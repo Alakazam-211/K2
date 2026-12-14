@@ -10,7 +10,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { appZoom, appZoomKey, applyAppZoomToDocument, clientRectToCss, cqColumnError, cssViewport, clientToCssPx, measuredScale } from './app-zoom'
+import { appZoom, appZoomKey, applyAppZoomToDocument, boxScale, clientRectToCss, cqColumnError, cssViewport, clientToCssPx, measuredScale } from './app-zoom'
+import { applyAppZoomForOlderWebKitTest, applyAppZoomForTest, resetAppZoomForTest } from '@/test-utils/app-zoom'
 
 const W = 1400
 const H = 900
@@ -60,6 +61,29 @@ describe('measuredScale', () => {
     expect(measuredScale()).toBe(1)
     window.__k2Zoom = 1.25
     expect(measuredScale()).toBe(1.25)
+  })
+})
+
+describe('guard: what a box is reported in', () => {
+  afterEach(() => resetAppZoomForTest())
+
+  it('guard: the zoom where the engine says window px, 1 where it says CSS px, exactly, and 1 at 100 %', () => {
+    for (const z of [0.5, 0.9, 1.1, 1.2, 1.5, 2]) {
+      applyAppZoomForTest(z)
+      expect(boxScale(), `window px, ${z}`).toBe(z)
+      applyAppZoomForOlderWebKitTest(z)
+      expect(boxScale(), `CSS px, ${z}`).toBe(1)
+    }
+    applyAppZoomForOlderWebKitTest(1)
+    expect(boxScale()).toBe(1)
+  })
+
+  it('guard: asking lays nothing out: it was read when the zoom changed', () => {
+    applyAppZoomForOlderWebKitTest(1.2)
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect')
+    for (let i = 0; i < 10; i++) expect(boxScale()).toBe(1)
+    expect(rect).not.toHaveBeenCalled()
+    rect.mockRestore()
   })
 })
 

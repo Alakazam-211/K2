@@ -146,7 +146,8 @@ describe('PermissionsSection', () => {
     await waitFor(() => expect(statusOf('microphone')).toBe('not-allowed'))
     const go = (name: string): string => `In System Settings, go to Privacy & Security → ${name} and turn on K2.`
     const back = 'This row updates when you come back to K2.'
-    const never = 'macOS doesn’t tell apps about this one, so this row stays at Can’t tell.'
+    const never =
+      'If K2 isn’t listed yet, macOS asks you the first time it’s needed. macOS doesn’t tell apps about this one, so this row stays at Can’t tell.'
     const WANT: [id: string, text: string][] = [
       ['microphone', `${go('Microphone')} ${back}`],
       ['full-disk-access', `${go('Full Disk Access')} ${back}`],
@@ -175,6 +176,41 @@ describe('PermissionsSection', () => {
     expect(statusOf('full-disk-access')).toBe('allowed')
     expect(within(row('full-disk-access')).queryByRole('button')).toBeNull()
     expect(row('full-disk-access').textContent).toMatch(/Full Disk Access is on\. Nothing else to do\./)
+  })
+
+  it('guard: with some folders allowed, the line after the button doesn’t say to turn on the rest', async () => {
+    status = disk('some')
+    render(<PermissionsSection />)
+    await waitFor(() => expect(statusOf('full-disk-access')).toBe('some'))
+    fireEvent.click(within(row('full-disk-access')).getByRole('button'))
+    await waitFor(() =>
+      expect(within(row('full-disk-access')).getByRole('status').textContent).toBe(
+        'In System Settings, go to Privacy & Security → Full Disk Access. This row updates when you come back to K2.',
+      ),
+    )
+  })
+
+  it.each<[string, unknown]>([
+    ['still not allowed', { fullDiskAccess: 'none', accessibility: true, microphone: false }],
+    ['a read that fails', new Error('busy')],
+    ['a wrong shape', {}],
+  ])('guard: "macOS is asking you now" ends with the first answer after a return (%s)', async (_name, answer) => {
+    status = { fullDiskAccess: 'none', accessibility: true, microphone: false }
+    requestReply = { granted: false, openedSettings: false }
+    render(<PermissionsSection />)
+    const line = (): string | null | undefined => within(row('microphone')).queryByRole('status')?.textContent
+    fireEvent.click(await waitFor(() => within(row('microphone')).getByRole('button', { name: 'Allow…' })))
+    // The question the button asks is answered while macOS's window is up: not the end.
+    await waitFor(() => expect([asked(), line()]).toEqual([2, expect.stringMatching(/^macOS is asking you now/)]))
+    await act(async () => send('blur'))
+    expect(line()).toMatch(/^macOS is asking you now/)
+    status = answer as typeof status
+    await act(async () => send('focus'))
+    expect([asked(), statusOf('microphone'), line()]).toEqual([
+      3,
+      'not-allowed',
+      'In System Settings, go to Privacy & Security → Microphone and turn on K2. This row updates when you come back to K2.',
+    ])
   })
 
   it('guard: some folders is not "is on", and the line of the step before goes', async () => {
@@ -240,6 +276,25 @@ describe('PermissionsSection', () => {
       await act(async () => answers[1](disk('all')))
       expect(statusOf('full-disk-access')).toBe('allowed')
       expect(asked()).toBe(2)
+    })
+
+    it('guard: "macOS is asking you now" outlives a return from before the button', async () => {
+      const mic = { fullDiskAccess: 'none', accessibility: true, microphone: false }
+      invoke.mockImplementation((cmd: string) =>
+        cmd === 'permissions_get_status' ? new Promise((resolve) => answers.push(resolve)) : Promise.resolve({ granted: false, openedSettings: false }),
+      )
+      render(<PermissionsSection />)
+      await act(async () => answers[0](mic))
+      await leaveAndReturn()
+      await act(async () => {
+        fireEvent.click(within(row('microphone')).getByRole('button'))
+      })
+      await act(async () => answers[1](mic))
+      await act(async () => answers[2](mic))
+      expect(within(row('microphone')).getByRole('status').textContent).toMatch(/^macOS is asking you now/)
+      await leaveAndReturn()
+      await act(async () => answers[3](mic))
+      expect(within(row('microphone')).getByRole('status').textContent).toMatch(/^In System Settings/)
     })
 
     it('guard: a late answer never takes the place of a newer one', async () => {

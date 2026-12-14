@@ -49,6 +49,7 @@ type ReadState =
 
 /** What pressing a row's button last did. */
 type RowNote =
+  /** System Settings opened, or macOS's own window is over: where to go. */
   | { kind: 'opened' }
   | { kind: 'asking' }
   | { kind: 'failed'; detail: string | null }
@@ -174,13 +175,17 @@ function Note({ perm, kind, note }: { perm: Permission; kind: StatusKind; note: 
     )
   }
   // True wherever the link lands: macOS moves these pages between versions.
-  const where = `In System Settings, go to Privacy & Security → ${perm.label} and turn on ${PRODUCT_NAME}.`
+  const where = `In System Settings, go to Privacy & Security → ${perm.label}`
+  const updates = `This row updates when you come back to ${PRODUCT_NAME}.`
   const text =
     note.kind === 'asking'
       ? `macOS is asking you now. Choose Allow in its window, and this row updates when you’re back in ${PRODUCT_NAME}.`
-      : perm.field
-        ? `${where} This row updates when you come back to ${PRODUCT_NAME}.`
-        : `${where} macOS doesn’t tell apps about this one, so this row stays at Can’t tell.`
+      : !perm.field
+        ? `${where} and turn on ${PRODUCT_NAME}. If ${PRODUCT_NAME} isn’t listed yet, macOS asks you the first time it’s needed. macOS doesn’t tell apps about this one, so this row stays at Can’t tell.`
+        : // With some folders allowed, turning the app on would open all of them.
+          kind === 'some'
+          ? `${where}. ${updates}`
+          : `${where} and turn on ${PRODUCT_NAME}. ${updates}`
   return (
     <p key="next" role="status" className={`${SETTING_ROW_HINT} mt-1`}>
       {text}
@@ -253,6 +258,9 @@ export function PermissionsSection(): React.JSX.Element {
   /** The window came back while a question was out: its answer may be from
    *  before, so one more follows it. */
   const cameBack = useRef(false)
+  /** The question the last return asked, until it or a newer one is answered
+   *  (0: none). macOS's own microphone window is over by then. */
+  const returned = useRef(0)
   /** What the rows show: macOS's last good answer, null for none (each row
    *  Can't tell), undefined before the first. */
   const shown = useRef<PermissionStatus | null | undefined>(undefined)
@@ -279,8 +287,9 @@ export function PermissionsSection(): React.JSX.Element {
   // Ask macOS. An answer that comes after a newer one is dropped. A failed
   // read after a good one keeps the last answer; only a page that never got
   // one shows Can't tell.
-  const fetchStatus: () => Promise<void> = useCallback(async (): Promise<void> => {
+  const fetchStatus: (onReturn?: boolean) => Promise<void> = useCallback(async (onReturn = false): Promise<void> => {
     const mine = ++asked.current
+    if (onReturn || cameBack.current) returned.current = mine
     waiting.current += 1
     cameBack.current = false
     let next: unknown = null
@@ -294,7 +303,7 @@ export function PermissionsSection(): React.JSX.Element {
       waiting.current -= 1
     }
     if (!alive.current) return
-    if (cameBack.current && waiting.current === 0) void fetchStatus()
+    if (cameBack.current && waiting.current === 0) void fetchStatus(true)
     if (mine < answered.current) return
     answered.current = mine
     if (isStatus(next)) {
@@ -304,6 +313,13 @@ export function PermissionsSection(): React.JSX.Element {
       setRead({ kind: 'failed', detail })
       show(null)
     }
+    if (returned.current === 0 || mine < returned.current) return
+    returned.current = 0
+    setNotes((notes) =>
+      Object.values(notes).some((n) => n.kind === 'asking')
+        ? Object.fromEntries(Object.entries(notes).map(([id, n]): [string, RowNote] => [id, n.kind === 'asking' ? { kind: 'opened' } : n]))
+        : notes,
+    )
   }, [show])
 
   // On open, and once each time the window comes back to the front: in focus
@@ -319,7 +335,7 @@ export function PermissionsSection(): React.JSX.Element {
       front = focused && !document.hidden
       if (!front || was) return
       if (waiting.current > 0) cameBack.current = true
-      else void fetchStatus()
+      else void fetchStatus(true)
     }
     const onFocus = (): void => {
       focused = true
@@ -355,6 +371,11 @@ export function PermissionsSection(): React.JSX.Element {
       const res = await invoke<MicrophoneRequestResult | null>(perm.command)
       if (!alive.current) return
       const asking = perm.field === 'microphone' && !!res && !res.granted && !res.openedSettings
+      // A return from before this doesn't end it.
+      if (asking) {
+        returned.current = 0
+        cameBack.current = false
+      }
       setNotes((n) => ({ ...n, [perm.id]: { kind: asking ? 'asking' : 'opened' } }))
       void fetchStatus()
     } catch (err) {

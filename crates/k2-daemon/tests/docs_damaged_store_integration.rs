@@ -29,6 +29,8 @@ use tokio_tungstenite::tungstenite;
 
 #[path = "../../../vendor/k2-mpc-psd/crates/psd/tests/support/mod.rs"]
 mod psd;
+#[path = "docs_damaged_store/long_sleep.rs"]
+mod long_sleep;
 
 /// The kit's tables the rows are in (`store/mod.rs`, `store/blob.rs`), by
 /// their names on disk.

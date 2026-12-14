@@ -108,7 +108,7 @@ fn shell() -> Who {
 fn shell_opened_by(opener: Option<&str>) -> Who {
     let id = k2_core::session::SessionId::new();
     if let Some(o) = opener {
-        crate::session_origin::record_opener(id, o, crate::session_origin::Door::V2Spawn);
+        crate::host::test_host::record_shell_opener(id, o);
     }
     Who::Shell { project_id: "p-shell".into(), session_id: id.to_string() }
 }
@@ -1364,8 +1364,8 @@ fn owner_verbs() -> Vec<(&'static str, Value)> {
 fn fenced(who: Who) -> Who {
     let Who::Shell { session_id, .. } = &who else { panic!("not a shell tab: {who:?}") };
     let id = k2_core::session::SessionId::parse(session_id).unwrap_or_else(|| panic!("not a session id: {session_id}"));
-    crate::session_fence::record(id, true);
-    assert!(crate::session_fence::started_fenced(&id), "recorded fenced");
+    crate::host::test_host::record_session_fenced(id, true);
+    assert!(crate::host::test_host::session_started_fenced(&id), "recorded fenced");
     who
 }
 
@@ -1406,9 +1406,6 @@ fn tabs_that_are_not_the_owner() -> Vec<(&'static str, Who)> {
 #[test]
 fn a_shell_tab_acts_with_its_openers_role_on_the_owner_verbs() {
     let e = env();
-    // No local check answers (the owner token itself would need one to
-    // turn the switch on).
-    let _c = Check::answers(None, false);
     let refused = tabs_that_are_not_the_owner();
     for ingress in ["cell", "loopback"] {
         for (tab, who) in &refused {

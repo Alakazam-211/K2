@@ -196,20 +196,20 @@ pub(crate) fn linux_only() -> CliResponse {
 }
 
 /// A K2 shell tab acts with its opener's role
-/// ([`crate::session_origin::tab_acts_as`], read on every request): the
+/// ([`crate::host::DesktopHost::shell_tab_acts_as`], read on every request): the
 /// owner token's tab is [`Principal::Shell`] (the owner at this computer);
 /// a login's tab is that login at its role now; a tab whose opener can't
 /// sign in any more, or isn't known (open before a restart), is
 /// `owner_only` here.
 fn principal(who: &Who) -> Result<Principal, CliResponse> {
-    use crate::session_origin::TabActsAs;
+    use crate::host::{ShellTabActsAs, SHELL_OPENER_GONE, SHELL_OPENER_UNKNOWN};
     match who {
         Who::Owner => Ok(Principal::OwnerToken),
-        Who::Shell { session_id, .. } => match crate::session_origin::tab_acts_as(session_id) {
-            TabActsAs::OwnerToken => Ok(Principal::Shell),
-            TabActsAs::Login { username, role } => Ok(Principal::Login { username, role }),
-            TabActsAs::LoginGone => Err(refuse(403, "owner_only", crate::session_origin::SHELL_OPENER_GONE)),
-            TabActsAs::Unknown => Err(refuse(403, "owner_only", crate::session_origin::SHELL_OPENER_UNKNOWN)),
+        Who::Shell { session_id, .. } => match crate::host::current().shell_tab_acts_as(session_id) {
+            ShellTabActsAs::OwnerToken => Ok(Principal::Shell),
+            ShellTabActsAs::Login { username, role } => Ok(Principal::Login { username, role }),
+            ShellTabActsAs::LoginGone => Err(refuse(403, "owner_only", SHELL_OPENER_GONE)),
+            ShellTabActsAs::Unknown => Err(refuse(403, "owner_only", SHELL_OPENER_UNKNOWN)),
         },
         Who::Login { username, role } => Ok(Principal::Login { username: username.clone(), role: *role }),
         Who::Agent { .. } | Who::Wrong => Err(people_only()),

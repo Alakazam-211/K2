@@ -7,6 +7,7 @@
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     embed_deskd();
+    k2_brand::bridge::print_cargo_cfgs();
 }
 
 /// Remote desktop (prd-remote-desktop-tab-v1 D3, vs-live R8b): embed the

@@ -36,6 +36,7 @@ use std::time::{Duration, Instant};
 use k2_core::desktop::virtual_desktop::{self as vd, Action, Asker, BoxFacts, CloseReason, Closed, Desktop, Hold, Limits, Plan, Record, RunMode, Size, State, Waiter};
 use serde_json::{json, Value};
 
+use crate::host::{RootHelperKind, RootHelperStatus};
 pub use super::launch_agent::Output;
 use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 use k2_core::product_name;
@@ -1282,7 +1283,7 @@ pub fn x11_dir_verdict(p: &Path, is_link: bool, is_dir: bool, mode: u32, uid: u3
 /// 25 or later AND `namespaces.x11dir` (never the number alone; a 24
 /// helper refuses the argv). `Err` is the end of "this server's root
 /// helper …"; nothing is sent then.
-pub fn x11_dir_door(st: &crate::root_helper::RootHelperState) -> Result<(), String> {
+pub fn x11_dir_door(st: &RootHelperStatus) -> Result<(), String> {
     let flag = st.version_json.as_ref().and_then(|v| v.pointer("/namespaces/x11dir")).and_then(Value::as_bool) == Some(true);
     if st.usable(k2_root_proto::version::X11_DIR_MIN_PROTOCOL) && flag {
         Ok(())
@@ -1293,12 +1294,11 @@ pub fn x11_dir_door(st: &crate::root_helper::RootHelperState) -> Result<(), Stri
 
 /// The end of "this server's root helper …" when it can't make the
 /// folder: missing, not allowed, or older than protocol 25.
-pub fn x11_helper_short(kind: crate::root_helper::Kind, protocol: u32) -> String {
-    use crate::root_helper::Kind;
+pub fn x11_helper_short(kind: RootHelperKind, protocol: u32) -> String {
     match kind {
-        Kind::Missing => format!("isn't installed ({CLI_NAME} root-helper status shows the one root step)"),
-        Kind::NotAllowed => format!("isn't allowed to run ({CLI_NAME} root-helper status shows why)"),
-        Kind::Root => format!("is too old for that (protocol {protocol}; {CLI_NAME} root-helper update)"),
+        RootHelperKind::Missing => format!("isn't installed ({CLI_NAME} root-helper status shows the one root step)"),
+        RootHelperKind::NotAllowed => format!("isn't allowed to run ({CLI_NAME} root-helper status shows why)"),
+        RootHelperKind::Root => format!("is too old for that (protocol {protocol}; {CLI_NAME} root-helper update)"),
     }
 }
 
@@ -1422,12 +1422,12 @@ impl Host for RealHost {
     }
 
     fn make_x11_socket_dir(&self) -> Result<(), X11DirHelp> {
-        use crate::root_helper;
-        if root_helper::system_helpers_off().is_some() {
+        let host = crate::host::current();
+        if host.root_helper_system_helpers_off() {
             return Err(X11DirHelp::NoHelper("isn't used by this build".into()));
         }
-        x11_dir_door(&root_helper::state()).map_err(X11DirHelp::NoHelper)?;
-        root_helper::call_text(&s(&["desktop", "x11-dir"]), None).map(drop).map_err(X11DirHelp::Refused)
+        x11_dir_door(&host.root_helper_status()).map_err(X11DirHelp::NoHelper)?;
+        host.root_helper_desktop_x11_dir().map_err(X11DirHelp::Refused)
     }
 
     fn display_taken(&self, n: u32) -> bool {

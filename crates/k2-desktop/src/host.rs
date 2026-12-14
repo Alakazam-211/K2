@@ -18,6 +18,69 @@ pub struct SessionPrincipal {
     pub agent_address: String,
 }
 
+/// Who a person's shell tab acts as (`session_origin::TabActsAs`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShellTabActsAs {
+    /// The owner token opened it (the owner's own app).
+    OwnerToken,
+    /// A live login opened it; `role` is its role now.
+    Login {
+        username: String,
+        role: k2_core::connect_users::Role,
+    },
+    /// The login that opened it is gone or disabled.
+    LoginGone,
+    /// No opener is recorded (open before a restart, or no session id).
+    Unknown,
+}
+
+/// Refusal text for [`ShellTabActsAs::Unknown`].
+pub const SHELL_OPENER_UNKNOWN: &str = concat!(
+    k2_core::product_name!(),
+    " can't tell who opened this shell tab (it was open before ",
+    k2_core::product_name!(),
+    " restarted): open a new tab and run it there"
+);
+
+/// Refusal text for [`ShellTabActsAs::LoginGone`].
+pub const SHELL_OPENER_GONE: &str =
+    "the login that opened this shell tab can't sign in any more: sign in and open a new tab";
+
+/// Availability class of the server's root helper (`root_helper::Kind`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RootHelperKind {
+    /// Installed and runnable via passwordless sudo.
+    Root,
+    /// Not installed.
+    Missing,
+    /// Installed, but sudoers does not allow this user to run it.
+    NotAllowed,
+}
+
+/// Snapshot of the server's root helper state needed by desktop checks
+/// (`root_helper::RootHelperState`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RootHelperStatus {
+    pub kind: RootHelperKind,
+    pub protocol: u32,
+    pub version_json: Option<Value>,
+}
+
+impl RootHelperStatus {
+    pub fn missing() -> Self {
+        Self {
+            kind: RootHelperKind::Missing,
+            protocol: 0,
+            version_json: None,
+        }
+    }
+
+    /// Usable as a door at `min` protocol or newer.
+    pub fn usable(&self, min: u32) -> bool {
+        self.kind == RootHelperKind::Root && self.protocol >= min
+    }
+}
+
 /// Default refusal code for a phone paired without its own user check.
 pub const DEFAULT_PAIR_AGAIN: &str = "device_session_ended";
 pub const DEFAULT_PAIR_AGAIN_REASON: &str = "owner_keep_required";
@@ -96,13 +159,33 @@ pub trait DesktopHost: Send + Sync + 'static {
         None
     }
 
+    /// Who a shell tab acts as (`session_origin::tab_acts_as`).
+    fn shell_tab_acts_as(&self, _session_id: &str) -> ShellTabActsAs {
+        ShellTabActsAs::Unknown
+    }
+
     /// Root helper availability (`root_helper::state()`).
     fn root_helper_desktop_ok(&self) -> bool {
         false
     }
 
+    /// Root helper availability snapshot (`root_helper::state()`).
+    fn root_helper_status(&self) -> RootHelperStatus {
+        RootHelperStatus::missing()
+    }
+
+    /// Whether this build disables system helpers (`root_helper::system_helpers_off().is_some()`).
+    fn root_helper_system_helpers_off(&self) -> bool {
+        !k2_core::brand::install::SYSTEM_HELPERS
+    }
+
     /// Root helper `desktop packages install` call.
     fn root_helper_install_desktop_packages(&self) -> Result<String, String> {
+        Err("root helper not installed".into())
+    }
+
+    /// Root helper `desktop x11-dir` call.
+    fn root_helper_desktop_x11_dir(&self) -> Result<(), String> {
         Err("root helper not installed".into())
     }
 
@@ -197,7 +280,25 @@ pub(crate) mod test_host {
     use serde_json::Value;
     use tokio::sync::broadcast;
 
-    use super::{DesktopHost, SessionPrincipal};
+    use super::{DesktopHost, SessionPrincipal, ShellTabActsAs};
+
+    static TEST_SHELL_OPENERS: Mutex<Option<HashMap<k2_core::session::SessionId, String>>> = Mutex::new(None);
+    static TEST_SESSION_FENCED: Mutex<Option<HashMap<k2_core::session::SessionId, bool>>> = Mutex::new(None);
+
+    pub fn record_shell_opener(id: k2_core::session::SessionId, opener: &str) {
+        let mut g = TEST_SHELL_OPENERS.lock().unwrap_or_else(|p| p.into_inner());
+        g.get_or_insert_with(HashMap::new).entry(id).or_insert_with(|| opener.to_string());
+    }
+
+    pub fn record_session_fenced(id: k2_core::session::SessionId, fenced: bool) {
+        let mut g = TEST_SESSION_FENCED.lock().unwrap_or_else(|p| p.into_inner());
+        g.get_or_insert_with(HashMap::new).insert(id, fenced);
+    }
+
+    pub fn session_started_fenced(id: &k2_core::session::SessionId) -> bool {
+        let g = TEST_SESSION_FENCED.lock().unwrap_or_else(|p| p.into_inner());
+        g.as_ref().and_then(|m| m.get(id).copied()).unwrap_or(false)
+    }
 
     #[derive(Debug, Clone)]
     pub struct DesktopEvent {
@@ -270,6 +371,24 @@ pub(crate) mod test_host {
 
         fn session_principal(&self, session_id: &str) -> Option<SessionPrincipal> {
             self.principals.lock().unwrap_or_else(|p| p.into_inner()).get(session_id).cloned()
+        }
+
+        fn shell_tab_acts_as(&self, session_id: &str) -> ShellTabActsAs {
+            let opener = k2_core::session::SessionId::parse(session_id.trim()).and_then(|id| {
+                let g = TEST_SHELL_OPENERS.lock().unwrap_or_else(|p| p.into_inner());
+                g.as_ref().and_then(|m| m.get(&id).cloned())
+            });
+            match opener.as_deref() {
+                None => ShellTabActsAs::Unknown,
+                Some("owner") => ShellTabActsAs::OwnerToken,
+                Some(o) => match o.strip_prefix("login:").filter(|u| !u.is_empty()) {
+                    Some(u) => match k2_core::connect_users::login_rights(u).ok().flatten().map(|r| r.role) {
+                        Some(role) => ShellTabActsAs::Login { username: u.to_string(), role },
+                        None => ShellTabActsAs::LoginGone,
+                    },
+                    None => ShellTabActsAs::Unknown,
+                },
+            }
         }
     }
 }

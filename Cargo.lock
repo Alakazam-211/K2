@@ -5994,6 +5994,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.2.17",
  "image",
+ "k2-brand",
  "k2-core",
  "k2-daemon-ctx",
  "k2-deskd-proto",

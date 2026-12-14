@@ -10,7 +10,9 @@ use std::sync::{Arc, OnceLock};
 
 use k2_daemon_ctx::CliResponse;
 use k2_desktop::caller::Who as DesktopWho;
-use k2_desktop::host::{DesktopHost, SessionPrincipal};
+use k2_desktop::host::{
+    DesktopHost, RootHelperKind, RootHelperStatus, SessionPrincipal, ShellTabActsAs,
+};
 use serde_json::Value;
 use tokio::net::TcpStream;
 
@@ -70,6 +72,15 @@ impl DesktopHost for DaemonDesktopHost {
         })
     }
 
+    fn shell_tab_acts_as(&self, session_id: &str) -> ShellTabActsAs {
+        match crate::session_origin::tab_acts_as(session_id) {
+            crate::session_origin::TabActsAs::OwnerToken => ShellTabActsAs::OwnerToken,
+            crate::session_origin::TabActsAs::Login { username, role } => ShellTabActsAs::Login { username, role },
+            crate::session_origin::TabActsAs::LoginGone => ShellTabActsAs::LoginGone,
+            crate::session_origin::TabActsAs::Unknown => ShellTabActsAs::Unknown,
+        }
+    }
+
     fn root_helper_desktop_ok(&self) -> bool {
         let st = crate::root_helper::state();
         let ns = st
@@ -81,11 +92,37 @@ impl DesktopHost for DaemonDesktopHost {
         st.usable(k2_root_proto::version::DESKTOP_MIN_PROTOCOL) && ns
     }
 
+    fn root_helper_status(&self) -> RootHelperStatus {
+        let st = crate::root_helper::state();
+        let kind = match st.kind {
+            crate::root_helper::Kind::Root => RootHelperKind::Root,
+            crate::root_helper::Kind::Missing => RootHelperKind::Missing,
+            crate::root_helper::Kind::NotAllowed => RootHelperKind::NotAllowed,
+        };
+        RootHelperStatus {
+            kind,
+            protocol: st.protocol,
+            version_json: st.version_json,
+        }
+    }
+
+    fn root_helper_system_helpers_off(&self) -> bool {
+        crate::root_helper::system_helpers_off().is_some()
+    }
+
     fn root_helper_install_desktop_packages(&self) -> Result<String, String> {
         crate::root_helper::call_text(
             &["desktop".to_string(), "packages".to_string(), "install".to_string()],
             None,
         )
+    }
+
+    fn root_helper_desktop_x11_dir(&self) -> Result<(), String> {
+        crate::root_helper::call_text(
+            &["desktop".to_string(), "x11-dir".to_string()],
+            None,
+        )
+        .map(drop)
     }
 
     #[cfg(unix)]

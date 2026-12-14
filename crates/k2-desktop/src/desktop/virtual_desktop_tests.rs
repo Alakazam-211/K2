@@ -617,7 +617,7 @@ fn a_folder_already_right_never_asks_the_root_helper() {
 fn no_root_helper_says_how_to_make_the_folder_by_hand() {
     let r = Rig::new(true, true);
     *r.host.x11_dir.lock().unwrap() = Some("/tmp/.X11-unix doesn't exist".into());
-    *r.host.x11_helper.lock().unwrap() = Err(X11DirHelp::NoHelper(x11_helper_short(crate::root_helper::Kind::Root, 24)));
+    *r.host.x11_helper.lock().unwrap() = Err(X11DirHelp::NoHelper(x11_helper_short(RootHelperKind::Root, 24)));
     let e = r.m.start("virtual", Asker::Person, None).unwrap_err();
     assert_eq!((e.status(), e.code()), (409, "no_x11_socket_dir"));
     let hint = e.hint(&r.m.limits());
@@ -627,21 +627,20 @@ fn no_root_helper_says_how_to_make_the_folder_by_hand() {
     );
     assert!(r.runs("systemd-run").is_empty(), "nothing started");
     assert_eq!(r.m.state("virtual"), State::Closed);
-    assert!(x11_helper_short(crate::root_helper::Kind::Missing, 0).contains("isn't installed"));
-    assert!(x11_helper_short(crate::root_helper::Kind::NotAllowed, 0).contains("isn't allowed"));
+    assert!(x11_helper_short(RootHelperKind::Missing, 0).contains("isn't installed"));
+    assert!(x11_helper_short(RootHelperKind::NotAllowed, 0).contains("isn't allowed"));
 }
 
 #[test]
 fn the_x11_folder_is_asked_for_only_from_a_25_helper_that_names_x11dir() {
-    use crate::root_helper::{Kind, RootHelperState};
-    let helper = |kind: Kind, protocol: u32, flag: Option<bool>| RootHelperState {
+    use crate::host::RootHelperKind as Kind;
+    let helper = |kind: Kind, protocol: u32, flag: Option<bool>| RootHelperStatus {
         kind,
         protocol,
         version_json: Some(match flag {
             Some(f) => serde_json::json!({"protocol": protocol, "namespaces": {"desktop": true, "x11dir": f}}),
             None => serde_json::json!({"protocol": protocol, "namespaces": {"desktop": true}}),
         }),
-        ..RootHelperState::missing()
     };
     assert_eq!(x11_dir_door(&helper(Kind::Root, 25, Some(true))), Ok(()));
     assert_eq!(x11_dir_door(&helper(Kind::Root, 26, Some(true))), Ok(()), "protocols are additive");

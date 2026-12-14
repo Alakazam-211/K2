@@ -37,8 +37,10 @@ uuid = { version = "1", features = ["v4"] }
 
 [build-dependencies]
 sha2 = "0.10"
+k2-brand = { path = "../k2-brand" }
 
 [dev-dependencies]
+k2-brand = { path = "../k2-brand" }
 k2-core = { path = "../k2-core", features = ["test-util"] }
 tokio = { version = "1", features = ["full", "test-util"] }
 image = { version = "0.25", default-features = false, features = ["jpeg"] }

@@ -3,13 +3,14 @@
 // THREAD_JUMP_PILL_GAP above the activity bar while it stands on the
 // message box, down to the same gap above the box when the bar slides out
 // (starting with the slide, on its curve), and up with the box as a draft
-// grows. The column measures (threadDock) and the pill's CSS reads it.
+// grows. The column measures (threadDock), writes it on the pill's own
+// element, and the pill's CSS reads it there.
 // Layout is stubbed: a 900px-tall column, the bar's slot on its foot.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, screen } from '@testing-library/react'
 import { ThreadOverlayColumn } from './ThreadOverlayColumn'
 import { coerceThreadTurn, type ThreadTurn } from './overlayThread'
-import { measureThreadDock, writeThreadDock } from './threadDock'
+import { createThreadDockLine, measureThreadDock } from './threadDock'
 import { renderInRoom, testRoom } from '@/test-utils/room'
 import { primaryScope } from '@/kessel/server-scope'
 import { ThreadComposeBox } from '@/components/Thread/ThreadZenKit'
@@ -135,8 +136,11 @@ function column(turn: ThreadTurn | null) {
 function root(): HTMLElement {
   return screen.getByTestId('agent-session-thread')
 }
-function dock(): { box: string; above: string; ease: string } {
-  const st = root().style
+function pill(): HTMLElement {
+  return screen.getByTestId('thread-jump-pill')
+}
+function dock(el: HTMLElement = pill()): { box: string; above: string; ease: string } {
+  const st = el.style
   return {
     box: st.getPropertyValue(THREAD_DOCK_BOX_VAR),
     above: st.getPropertyValue(THREAD_DOCK_ABOVE_VAR),
@@ -200,6 +204,19 @@ describe('Jump to bottom pill: where it floats', () => {
   })
 })
 
+// A variable on the column is inherited by every message in it, so each move
+// of the bar made the engine work out the whole Thread's styles again.
+it('guard: the dock is on the pill alone, never on a box the messages sit in', async () => {
+  const view = renderInRoom(room, column(working()))
+  resize()
+  await act(async () => {
+    view.rerender(column(null))
+  })
+  resize()
+  const set = [root(), ...root().querySelectorAll<HTMLElement>('*')].filter((el) => /--thread-dock-/.test(el.getAttribute('style') ?? ''))
+  expect(set).toEqual([pill()])
+})
+
 describe('threadDock', () => {
   function slot(html: string): HTMLElement {
     const el = document.createElement('div')
@@ -258,12 +275,28 @@ describe('threadDock', () => {
 
   it('the first write sets no curve; null clears', () => {
     const el = document.createElement('div')
-    writeThreadDock(el, { box: 52, above: 0 })
-    expect(el.style.getPropertyValue(THREAD_DOCK_EASE_VAR)).toBe('')
-    writeThreadDock(el, { box: 52, above: 31 })
-    expect(el.style.getPropertyValue(THREAD_DOCK_EASE_VAR)).toBe(ZEN_DRAWER_EASE_IN)
-    writeThreadDock(el, null)
+    const line = createThreadDockLine()
+    line.attach(el)
+    line.write({ box: 52, above: 0 })
+    expect(dock(el)).toEqual({ box: '52px', above: '0px', ease: '' })
+    line.write({ box: 52, above: 31 })
+    expect(dock(el).ease).toBe(ZEN_DRAWER_EASE_IN)
+    line.write(null)
     expect(el.getAttribute('style') ?? '').toBe('')
+  })
+
+  it('guard: a pill that mounts after the measure starts where the dock is; one that has left gets no more', () => {
+    const [first, second] = [document.createElement('div'), document.createElement('div')]
+    const line = createThreadDockLine()
+    const leave = line.attach(first)
+    line.write({ box: 52, above: 31 })
+    line.write({ box: 52, above: 0 })
+    leave()
+    line.attach(second)
+    expect(dock(second)).toEqual({ box: '52px', above: '0px', ease: ZEN_DRAWER_EASE_OUT })
+    line.write({ box: 90, above: 0 })
+    expect(dock(second).box).toBe('90px')
+    expect(dock(first).box).toBe('52px')
   })
 
   it('the pill reads the dock: the gap over the box, the bar’s part on the bar’s slide', () => {

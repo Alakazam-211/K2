@@ -11,10 +11,11 @@ import { ThreadComposeDrawerContext, type ThreadComposeDrawer } from './threadCo
 import type { ThreadLead } from './threadReason'
 import { ThreadEmptyStart, emptyStartPlace, sameEmptyStartPlace, type EmptyStartPlace } from './ThreadEmptyStart'
 import { THREAD_FLOAT_INSET_VAR } from './threadFloats'
-import { measureThreadDock, writeThreadDock } from './threadDock'
+import { createThreadDockLine, measureThreadDock } from './threadDock'
 import { threadDockOverlayPx, windowToCssPx } from './threadListFoot'
 import { threadComposeCapWidth } from './threadTextWidth'
 import { FOOTER_FADE_PX, FOOTER_FADE_TARGETS, ThreadFooterFade, threadFadeTop } from '@/components/Thread/ThreadZenKit'
+import { ThreadDockContext } from '@/components/Thread/ThreadJumpPill'
 import { ProgressiveHeaderBlur } from '@/components/ui'
 import { useThreadComposeExtras } from './threadComposeExtras'
 import {
@@ -98,6 +99,7 @@ export function ThreadOverlayColumn({
   const composeRef = useRef<HTMLDivElement>(null)
   const boxRef = useRef<HTMLDivElement>(null)
   const startRef = useRef<HTMLDivElement>(null)
+  const [dock] = useState(createThreadDockLine)
   const [bottom, setBottom] = useState(0)
   /** The fade's top: just above the drawer's tab when it is out, else the
    *  field (measured with the bar, so it moves when they do). */
@@ -145,10 +147,9 @@ export function ThreadOverlayColumn({
 
   useLayoutEffect(() => {
     const el = composeRef.current
-    const root = rootRef.current
     if (!el || !hasCompose) {
       setBottom(0)
-      if (root) writeThreadDock(root, null)
+      dock.write(null)
       return
     }
     const measure = (): void => {
@@ -157,7 +158,7 @@ export function ThreadOverlayColumn({
       const scale = measuredScale()
       const slot = el.getBoundingClientRect()
       // A foot below the list: the pill rides the list's own foot.
-      if (root) writeThreadDock(root, footInFlow ? null : measureThreadDock(el))
+      dock.write(footInFlow ? null : measureThreadDock(el))
       // Everything that can sit on the box is in the bar's flow, so its
       // coming and going (and the drawer growing) resizes the slot: this
       // one observer re-measures it. Reads only, then one state write.
@@ -187,7 +188,7 @@ export function ThreadOverlayColumn({
       ro.disconnect()
       mo?.disconnect()
     }
-  }, [hasCompose, footInFlow])
+  }, [hasCompose, footInFlow, dock])
 
   // Place the group: the column, the bar and the picture-and-name, each
   // by its layout size (a transform doesn't change it), so lifting the bar
@@ -255,20 +256,22 @@ export function ThreadOverlayColumn({
       >
         <ProgressiveHeaderBlur variant={headerBlur} />
         <SelectableRegion className="h-full min-h-0 flex flex-col overflow-hidden">
-          <ThreadOverlayPane
-            addr={addr}
-            conversationId={conversationId}
-            active={active}
-            agentName={agentName}
-            onStop={onStop}
-            onTurn={composeShown ? setTurn : undefined}
-            bottomInset={composeShown && !footInFlow ? bottom : 0}
-            textCapPx={textCapPx}
-            onFill={centreEmpty ? onFill : undefined}
-            emptyLine={!centred}
-            onReadFailed={onReadFailed}
-            onLead={setLead}
-          />
+          <ThreadDockContext.Provider value={dock}>
+            <ThreadOverlayPane
+              addr={addr}
+              conversationId={conversationId}
+              active={active}
+              agentName={agentName}
+              onStop={onStop}
+              onTurn={composeShown ? setTurn : undefined}
+              bottomInset={composeShown && !footInFlow ? bottom : 0}
+              textCapPx={textCapPx}
+              onFill={centreEmpty ? onFill : undefined}
+              emptyLine={!centred}
+              onReadFailed={onReadFailed}
+              onLead={setLead}
+            />
+          </ThreadDockContext.Provider>
         </SelectableRegion>
       </div>
       {startDrawn ? (

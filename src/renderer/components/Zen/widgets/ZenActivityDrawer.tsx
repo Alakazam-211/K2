@@ -21,7 +21,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ThreadTurn } from '@/components/SessionView/overlayThread'
-import { CHAMFER_CUT, THREAD_ZEN_SCOPE_ATTR, chamferCutFor, chamferVars } from '@/components/Thread/chamfer'
+import { CHAMFER_CUT, chamferCutFor, chamferVars } from '@/components/Thread/chamfer'
 import { WorkingGrid } from '@/components/AgentStatus/StatusGlyphs'
 import { ZEN_TILE_RAISED_PROPS } from '@/lib/zen/zen-materials'
 import { ZEN_EAR_INSET, ZEN_EAR_RADIUS } from '@/lib/zen/zen-tokens'
@@ -60,7 +60,8 @@ const TONE: Record<ThreadStripTone, string> = {
   unverifiable: 'var(--zen-text-muted)',
 }
 
-/** Slide / fade length (ms); the CSS uses the same. */
+/** Slide / fade length (ms). The bar's rules are zen-activity-drawer.css, in
+ *  the app's stylesheet; it uses the same length and curves. */
 export const ZEN_DRAWER_MS = 200
 /** The slide in (a touch of overshoot) and the slide out; the Thread's
  *  Jump to bottom pill rides the same curves (SessionView/threadDock). */
@@ -104,12 +105,9 @@ export function zenDrawerCounterBudget(width: number, clock: string): number {
 // (`zenDrawerPulseDelay`), so every pulse sits on the same phase however
 // late it mounted (expand / collapse, a step turning into thinking).
 
-/** The drawer's pulse period (ms), dot and words alike. */
+/** The drawer's pulse period (ms), dot and words alike; the one animation
+ *  both play is in zen-activity-drawer.css. */
 export const ZEN_DRAWER_PULSE_MS = 1600
-/** The drawer's pulse curve, dot and words alike. */
-export const ZEN_DRAWER_PULSE_EASE = 'ease-in-out'
-/** The one `animation` both the dot and the words play. */
-export const ZEN_DRAWER_PULSE_ANIMATION = `zen-drawer-pulse ${ZEN_DRAWER_PULSE_MS}ms ${ZEN_DRAWER_PULSE_EASE} infinite`
 
 /** The `animation-delay` that puts a pulse starting at `nowMs` (the page
  *  clock, `performance.now()`) on the shared phase: `-(now mod period)`. */
@@ -148,16 +146,6 @@ function writeZenDrawerExpanded(on: boolean): void {
 /** The ear's fill: the darker surface, in every state (no hover change). */
 export const ZEN_DRAWER_EAR_FILL = 'var(--zen-surface)'
 
-/** A Zen root, or the desktop Thread's box (it draws this drawer too). */
-const DRAWER_SCOPE = `:is([data-zen-root], [${THREAD_ZEN_SCOPE_ATTR}])`
-
-/** The desktop Thread in a light look. A Garden keeps its own tags. */
-const LIGHT_THREAD = `html[data-scheme="light"] [${THREAD_ZEN_SCOPE_ATTR}]`
-/** How much of its hue a count's ink keeps there. At the 70% the dark looks
- *  use, the bright teal (files read) and the amber (files edited) are 2.6 to
- *  4.6:1 on their own tint; at this every count clears 4.5:1. */
-export const LIGHT_COUNT_HUE_PCT = 40
-
 // The ear's fill is the darker surface, always (the
 // shade it used to take on hover). It had a hover fill on the raised fill,
 // and the message box grows upward and pushes the ear up, so a pointer
@@ -165,36 +153,6 @@ export const LIGHT_COUNT_HUE_PCT = 40
 // box stacked: the ear switched to the field's colour as you typed. No
 // hover change now, on the box or as a free tile. Stop takes the raised
 // fill so it still reads as a button on the darker ear.
-//
-// Tags tint by kind: the fill is the hue at ~16%, the ink the hue mixed
-// toward the text colour. Zen tokens, so every theme keeps its look.
-export const ZEN_DRAWER_CSS = `
-@keyframes zen-drawer-in { from { transform: translateY(calc(100% + 8px)); } to { transform: none; } }
-@keyframes zen-drawer-out { from { transform: none; } to { transform: translateY(calc(100% + 8px)); } }
-@keyframes zen-drawer-fade-in { from { opacity: 0; } }
-@keyframes zen-drawer-fade-out { to { opacity: 0; } }
-@keyframes zen-drawer-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
-${DRAWER_SCOPE} [data-zen-drawer][data-phase="in"] { animation: zen-drawer-in ${ZEN_DRAWER_MS}ms ${ZEN_DRAWER_EASE_IN} both; }
-${DRAWER_SCOPE} [data-zen-drawer][data-phase="out"] { animation: zen-drawer-out ${ZEN_DRAWER_MS}ms ${ZEN_DRAWER_EASE_OUT} both; }
-${DRAWER_SCOPE} [data-zen-drawer] [data-zen-pulse], ${DRAWER_SCOPE} [data-zen-drawer] .zen-drawer-pulse-text { animation: ${ZEN_DRAWER_PULSE_ANIMATION}; }
-${DRAWER_SCOPE} [data-zen-drawer] [data-zen-pulse], ${DRAWER_SCOPE} [data-zen-drawer] .zen-drawer-pulse-text { will-change: opacity; }
-${DRAWER_SCOPE} .zen-drawer-tag { border-radius: 9999px; background: color-mix(in srgb, var(--zen-tag-hue) 16%, transparent); color: color-mix(in srgb, var(--zen-tag-hue) 70%, var(--zen-text)); }
-${LIGHT_THREAD} .zen-drawer-count { color: color-mix(in srgb, var(--zen-tag-hue) ${LIGHT_COUNT_HUE_PCT}%, var(--zen-text)); }
-${DRAWER_SCOPE} .zen-drawer-count { display: inline-flex; align-items: center; flex: none; white-space: nowrap; line-height: 18px; }
-${DRAWER_SCOPE} .zen-drawer-code { --zen-tag-hue: var(--zen-text-muted); color: inherit; padding: 1px 5px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-${DRAWER_SCOPE} .zen-drawer-tag-subagents { --zen-tag-hue: var(--zen-accent); }
-${DRAWER_SCOPE} .zen-drawer-tag-cmd { --zen-tag-hue: var(--zen-working); }
-${DRAWER_SCOPE} .zen-drawer-tag-edit { --zen-tag-hue: var(--zen-needs-you); }
-${DRAWER_SCOPE} .zen-drawer-tag-read { --zen-tag-hue: #2dd4bf; }
-${DRAWER_SCOPE} .zen-drawer-tag-search { --zen-tag-hue: #a855f7; }
-${DRAWER_SCOPE} .zen-drawer-tag-background { --zen-tag-hue: var(--zen-text-muted); }
-@media (prefers-reduced-motion: reduce) {
-  ${DRAWER_SCOPE} [data-zen-drawer][data-phase="in"] { animation: zen-drawer-fade-in 160ms ease-out both; }
-  ${DRAWER_SCOPE} [data-zen-drawer][data-phase="out"] { animation: zen-drawer-fade-out 160ms ease-in both; }
-  ${DRAWER_SCOPE} .zen-drawer-pulse-text, ${DRAWER_SCOPE} [data-zen-pulse] { animation: none !important; }
-  ${DRAWER_SCOPE} [data-zen-drawer] .zen-drawer-pulse-text, ${DRAWER_SCOPE} [data-zen-drawer] [data-zen-pulse] { will-change: auto; }
-}
-`
 
 // ── Icons (24×24 strokes, `currentColor`; the phone's) ──────────────────
 
@@ -634,7 +592,6 @@ export function ZenActivityDrawer({
   return (
     // The clip box: the tile slides up out of the message box's top edge.
     <div data-zen-drawer-clip="" style={{ overflow: 'hidden', margin: margin ?? (attached ? `0 ${ZEN_EAR_INSET} -1px` : '0 var(--zen-gap, 12px) 8px') }}>
-      <style data-zen-drawer-styles="">{ZEN_DRAWER_CSS}</style>
       <div
         role="status"
         data-zen-drawer-attached={attached ? 'true' : 'false'}

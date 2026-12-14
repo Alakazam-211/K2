@@ -2,7 +2,8 @@
 // mobile: just above the activity bar, and when the
 // activity bar is collapsed, just above the message
 // box). The column measures its message bar and hands the
-// pill two numbers as CSS variables on its root (ThreadJumpPill reads them):
+// pill two numbers as CSS variables on the pill's own element, the only
+// thing that reads them (ThreadJumpPill):
 //   - box: the list's foot to the message box's top. A growing draft grows
 //     the box, and the pill rises with it at once;
 //   - above: the box's top to the top of what stands on it (the activity
@@ -11,7 +12,7 @@
 // A bar sliding out (its `data-phase="out"`) no longer counts, though it
 // keeps its room until the slide ends: the pill starts down with it.
 
-import { THREAD_DOCK_ABOVE_VAR, THREAD_DOCK_BOX_VAR, THREAD_DOCK_EASE_VAR } from '@/components/Thread/ThreadJumpPill'
+import { THREAD_DOCK_ABOVE_VAR, THREAD_DOCK_BOX_VAR, THREAD_DOCK_EASE_VAR, type ThreadDockRider } from '@/components/Thread/ThreadJumpPill'
 import { FOOTER_FADE_TARGETS } from '@/components/Thread/ThreadZenKit'
 import { ZEN_DRAWER_EASE_IN, ZEN_DRAWER_EASE_OUT } from '@/components/Zen/widgets/ZenActivityDrawer'
 import { measuredScale } from '@/lib/app-zoom'
@@ -71,22 +72,39 @@ function inFlow(el: HTMLElement): boolean {
   return pos !== 'absolute' && pos !== 'fixed'
 }
 
-/** Puts `dock` on the column's root. The move's curve is the bar's: its
- *  slide in when what stands on the box grows, its slide out when it
- *  shrinks (set with the new value, so this move takes it). Null clears. */
-export function writeThreadDock(root: HTMLElement, dock: ThreadDock | null): void {
-  const st = root.style
-  if (!dock) {
-    st.removeProperty(THREAD_DOCK_BOX_VAR)
-    st.removeProperty(THREAD_DOCK_ABOVE_VAR)
-    st.removeProperty(THREAD_DOCK_EASE_VAR)
-    return
+/** A column's dock and the pill that rides it (ThreadDockContext). */
+export interface ThreadDockLine extends ThreadDockRider {
+  /** Puts `dock` on the pill. The move's curve is the bar's: its slide in
+   *  when what stands on the box grows, its slide out when it shrinks (set
+   *  with the new value, so this move takes it). Null clears. A pill that
+   *  mounts later gets the latest as it attaches. */
+  write: (dock: ThreadDock | null) => void
+}
+
+export function createThreadDockLine(): ThreadDockLine {
+  const pills = new Set<HTMLElement>()
+  let now: ThreadDock | null = null
+  let ease: string | null = null
+  const put = (pill: HTMLElement): void => {
+    const set = (name: string, value: string | null): void => {
+      if (value === null) pill.style.removeProperty(name)
+      else pill.style.setProperty(name, value)
+    }
+    set(THREAD_DOCK_EASE_VAR, ease)
+    set(THREAD_DOCK_BOX_VAR, now && `${now.box}px`)
+    set(THREAD_DOCK_ABOVE_VAR, now && `${now.above}px`)
   }
-  const before = Number.parseFloat(st.getPropertyValue(THREAD_DOCK_ABOVE_VAR))
-  const above = `${dock.above}px`
-  if (Number.isFinite(before) && before !== dock.above) {
-    st.setProperty(THREAD_DOCK_EASE_VAR, dock.above > before ? ZEN_DRAWER_EASE_IN : ZEN_DRAWER_EASE_OUT)
+  return {
+    attach: (pill) => {
+      pills.add(pill)
+      put(pill)
+      return () => void pills.delete(pill)
+    },
+    write: (dock) => {
+      if (!dock) ease = null
+      else if (now && now.above !== dock.above) ease = dock.above > now.above ? ZEN_DRAWER_EASE_IN : ZEN_DRAWER_EASE_OUT
+      now = dock
+      pills.forEach(put)
+    },
   }
-  st.setProperty(THREAD_DOCK_BOX_VAR, `${dock.box}px`)
-  st.setProperty(THREAD_DOCK_ABOVE_VAR, above)
 }

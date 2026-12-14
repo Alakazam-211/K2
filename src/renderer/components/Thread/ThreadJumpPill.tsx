@@ -11,7 +11,7 @@
 // Where it floats ("match mobile"): THREAD_JUMP_PILL_GAP
 // above whatever is topmost on the message box, the activity bar while it
 // stands there, else the box itself. The Thread column measures both and
-// sets THREAD_DOCK_BOX_VAR (the list's foot to the box's top: a growing
+// sets, on the pill itself (ThreadDockContext), THREAD_DOCK_BOX_VAR (the list's foot to the box's top: a growing
 // draft moves the pill at once, as the box grows) and THREAD_DOCK_ABOVE_VAR
 // (what stands on the box: the bar, chips). That part moves with the bar's
 // own slide, its length and curve (ZenActivityDrawer), so the two travel as
@@ -46,7 +46,7 @@
 // takes Veil's light frost with dark words. The tokens are `--k2-jump-*`
 // (globals.css). Terminal: a chamfered small control.
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type JSX } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type JSX } from 'react'
 import { ArrowDownIcon } from '@/components/icons/K2Icons'
 import { ZEN_DRAWER_EASE_IN, ZEN_DRAWER_MS } from '@/components/Zen/widgets/ZenActivityDrawer'
 import { CHAMFER_SCOPE, CHAMFER_CUT, chamferVars } from './chamfer'
@@ -69,6 +69,16 @@ export const THREAD_DOCK_BOX_VAR = '--thread-dock-box'
 export const THREAD_DOCK_ABOVE_VAR = '--thread-dock-above'
 /** The curve of the move under way: the bar's slide in or out. */
 export const THREAD_DOCK_EASE_VAR = '--thread-dock-ease'
+/** The Thread column's line to its pill: the pill hands itself over as it
+ *  mounts, and gets the dock's variables on its own element, then and with
+ *  every measure (SessionView/threadDock). On the pill and not on the
+ *  column: a variable set there is inherited by every message, so each move
+ *  would work out the whole Thread's styles again. Null outside a column. */
+export interface ThreadDockRider {
+  /** Returns what lets go of it. */
+  attach: (pill: HTMLElement) => () => void
+}
+export const ThreadDockContext = createContext<ThreadDockRider | null>(null)
 /** The pill's own fallback for the box's top (its `bottom` prop). */
 const BASE_VAR = '--thread-jump-base'
 /** Within this many px of the bottom the list counts as at the bottom. */
@@ -147,6 +157,7 @@ const ANIMATION_SLACK_MS = 80
 
 export function ThreadJumpPill({ shown, unseen, sent, reducedMotion, onJump, bottom }: ThreadJumpPillProps): JSX.Element {
   const { text, label, accent } = threadJumpPillWords(unseen, sent)
+  const pillRef = useRef<HTMLButtonElement | null>(null)
   const innerRef = useRef<HTMLSpanElement | null>(null)
   const [width, setWidth] = useState<number | null>(null)
   const [animating, setAnimating] = useState(false)
@@ -159,6 +170,10 @@ export function ThreadJumpPill({ shown, unseen, sent, reducedMotion, onJump, bot
     if (!el) return null
     return Math.ceil(el.getBoundingClientRect().width)
   }, [])
+
+  // Before the first measure below, so the pill starts where the dock is.
+  const dock = useContext(ThreadDockContext)
+  useLayoutEffect(() => (pillRef.current ? dock?.attach(pillRef.current) : undefined), [dock])
 
   // New words: measure them before paint; animate from the old width while
   // the pill is on screen (never under reduced motion).
@@ -214,6 +229,7 @@ export function ThreadJumpPill({ shown, unseen, sent, reducedMotion, onJump, bot
   return (
     <>
       <button
+        ref={pillRef}
         type="button"
         {...{ [THREAD_JUMP_PILL_ATTR]: '' }}
         data-testid="thread-jump-pill"

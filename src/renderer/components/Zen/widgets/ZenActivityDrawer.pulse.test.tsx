@@ -4,18 +4,21 @@
 // slower of the two is better." The dot and the thinking words play one
 // keyframe on one timing (1.6s ease-in-out), each phase-locked to the page
 // clock by the same delay rule.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { coerceThreadTurn, type ThreadTurn } from '@/components/SessionView/overlayThread'
 import {
-  ZEN_DRAWER_CSS,
   ZEN_DRAWER_EXPANDED_KEY,
-  ZEN_DRAWER_PULSE_ANIMATION,
   ZEN_DRAWER_PULSE_MS,
   ZenActivityDrawer,
   zenDrawerPulseDelay,
 } from './ZenActivityDrawer'
 
+const ZEN_DRAWER_CSS = readFileSync(join(__dirname, 'zen-activity-drawer.css'), 'utf8')
+/** The one `animation` both the dot and the words play. */
+const PULSE = `zen-drawer-pulse ${ZEN_DRAWER_PULSE_MS}ms ease-in-out infinite`
 const T0 = 1_800_000_000_000
 
 function turn(fields: Record<string, unknown>): ThreadTurn {
@@ -87,11 +90,10 @@ describe('the activity ear: the dot and the words share one pulse', () => {
 
   it('uses the slower curve (1.6s ease-in-out) on one keyframe for both', () => {
     expect(ZEN_DRAWER_PULSE_MS).toBe(1600)
-    expect(ZEN_DRAWER_PULSE_ANIMATION).toBe('zen-drawer-pulse 1600ms ease-in-out infinite')
     const dotRule = ruleFor('[data-zen-drawer] [data-zen-pulse]')
     const wordsRule = ruleFor('[data-zen-drawer] .zen-drawer-pulse-text')
     expect(dotRule).toBe(wordsRule)
-    expect(dotRule).toContain(`{ animation: ${ZEN_DRAWER_PULSE_ANIMATION}; }`)
+    expect(dotRule).toContain(`{ animation: ${PULSE}; }`)
     expect(ZEN_DRAWER_CSS).toContain('@keyframes zen-drawer-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }')
     expect(ZEN_DRAWER_CSS).not.toContain('zen-drawer-shimmer')
   })

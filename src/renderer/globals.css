@@ -42,6 +42,8 @@
 @import "./corners-squircle.css";
 @import "./corners-squircle-match.css";
 @import "./corners-true-curve.css";
+/* The activity bar (ZenActivityDrawer), here so it never brings a <style>. */
+@import "./components/Zen/widgets/zen-activity-drawer.css";
 
 /* density.scale drives Tailwind's spacing scale. At 1 nothing moves. Zen pins --spacing in its shield. */
 @theme {
@@ -2701,8 +2703,8 @@ html[data-doc-hidden] .braille-spinner::after {
   animation-play-state: paused;
 }
 
-/* The Thread's working strip animates in ZenActivityDrawer (ZEN_DRAWER_CSS:
-   an opacity pulse on its own layer). The old `.thread-strip-pulse` and the
+/* The Thread's working strip animates in zen-activity-drawer.css (an
+   opacity pulse on its own layer). The old `.thread-strip-pulse` and the
    `background-position` text shimmer (a repaint every frame) had no users
    and are gone; so are `.status-dot-dirty` and `.terminal-active-indicator`. */
 

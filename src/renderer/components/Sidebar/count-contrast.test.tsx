@@ -10,11 +10,11 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
 import { NavCountTag } from './NavSection'
 import { PickerTriggerLabel } from './picker-label'
-import { ZEN_DRAWER_CSS } from '@/components/Zen/widgets/ZenActivityDrawer'
 
 afterEach(cleanup)
 
 const repo = join(__dirname, '..', '..', '..', '..')
+const ZEN_DRAWER_CSS = readFileSync(join(repo, 'src/renderer/components/Zen/widgets/zen-activity-drawer.css'), 'utf8')
 type Rgb = [number, number, number]
 
 const LOOKS = [

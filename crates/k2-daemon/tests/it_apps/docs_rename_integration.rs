@@ -669,6 +669,198 @@ async fn h_renamed_file_starts_fresh_history_for_all_callers() {
 }
 
 
+// ── j: a new file on a reused path ───────────────────────────────────
+
+impl Rig {
+    /// `rel` gets a history; its path is free again.
+    async fn prior_doc(&self, rel: &str) -> Value {
+        let h = self.text_doc(rel).await;
+        self.ok("/cli/fs/delete", json!({ "paths": [self.abs(rel)], "permanent": true })).await;
+        h
+    }
+
+    async fn ok(&self, route: &str, body: Value) -> Value {
+        let r = post(self.port, route, OWNER, body).await;
+        assert_eq!(r.status, 200, "{route}: {}", r.body);
+        r.json()
+    }
+
+    /// The file at `rel` has a fresh history; the prior entry is set aside.
+    async fn starts_afresh(&self, rel: &str, prior: &str, how: &str) {
+        let h = self.history(rel).await;
+        assert_eq!((&h["named"], &h["approvals"]), (&json!([]), &json!([])), "{how}: {rel} is a new file: {h}");
+        assert!(stored().iter().any(|(_, n)| n.contains(&format!("draft of {prior}"))), "{how}: {prior}'s entry is kept: {:?}", stored());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn j_a_new_file_starts_its_own_history_however_it_was_made() {
+    use base64::Engine as _;
+    let rig = Rig::new().await;
+    let b64 = base64::engine::general_purpose::STANDARD.encode(b"a new file\n");
+
+    rig.prior_doc("created.md").await;
+    rig.ok("/cli/fs/create", json!({ "path": rig.abs("created.md") })).await;
+    rig.starts_afresh("created.md", "created.md", "create").await;
+
+    rig.prior_doc("Untitled.md").await;
+    let made = rig.ok("/cli/fs/create-untitled", json!({ "dir": rig.abs(""), "ext": "md", "content": "new\n" })).await;
+    assert_eq!(made["name"], "Untitled.md", "{made}");
+    rig.starts_afresh("Untitled.md", "Untitled.md", "create-untitled").await;
+
+    rig.prior_doc("to/copied.md").await;
+    rig.write("from/copied.md", b"a new file\n");
+    rig.ok("/cli/fs/copy", json!({ "sources": [rig.abs("from/copied.md")], "destination": rig.abs("to") })).await;
+    rig.starts_afresh("to/copied.md", "to/copied.md", "copy").await;
+
+    rig.prior_doc("into/site/deep/index.md").await;
+    std::fs::remove_dir_all(rig.ws.path.join("into/site")).expect("the folder goes too");
+    rig.write("from/site/deep/index.md", b"a new file\n");
+    rig.ok("/cli/fs/copy", json!({ "sources": [rig.abs("from/site")], "destination": rig.abs("into") })).await;
+    rig.starts_afresh("into/site/deep/index.md", "into/site/deep/index.md", "copy of a folder").await;
+
+    rig.prior_doc("from/copied copy.md").await;
+    let two = rig.ok("/cli/fs/duplicate", json!({ "path": rig.abs("from/copied.md") })).await;
+    assert_eq!(two["path"], rig.abs("from/copied copy.md"), "{two}");
+    rig.starts_afresh("from/copied copy.md", "from/copied copy.md", "duplicate").await;
+
+    rig.prior_doc("uploaded.md").await;
+    rig.ok("/cli/fs/upload-binary", json!({ "dir": rig.abs(""), "filename": "uploaded.md", "base64": b64 })).await;
+    rig.starts_afresh("uploaded.md", "uploaded.md", "upload").await;
+
+    rig.prior_doc("chunked.md").await;
+    rig.ok("/cli/fs/upload-chunk", json!({ "dir": rig.abs(""), "filename": "chunked.md", "upload_id": "u1", "offset": 0, "base64": b64, "is_last": true })).await;
+    rig.starts_afresh("chunked.md", "chunked.md", "upload in parts").await;
+
+    // The zip holds pack/notes.md and is extracted into a folder named pack.
+    rig.prior_doc("pack/pack/notes.md").await;
+    rig.write("pack/notes.md", b"a new file\n");
+    let job = rig.ok("/cli/fs/compress", json!({ "path": rig.abs("pack") })).await;
+    let zip = job_done(&rig, "compress", &job).await["zip_path"].as_str().expect("zip").to_string();
+    rig.ok("/cli/fs/delete", json!({ "paths": [rig.abs("pack")], "permanent": true })).await;
+    let job = rig.ok("/cli/fs/extract", json!({ "path": zip })).await;
+    assert_eq!(job_done(&rig, "extract", &job).await["dest_path"], rig.abs("pack"));
+    rig.starts_afresh("pack/pack/notes.md", "pack/pack/notes.md", "extract").await;
+
+    // The zip itself, on a reused path.
+    rig.blob_doc("tools.zip", b"PK\x03\x04").await;
+    rig.ok("/cli/fs/delete", json!({ "paths": [rig.abs("tools.zip")], "permanent": true })).await;
+    rig.write("tools/one.md", b"one\n");
+    let job = rig.ok("/cli/fs/compress", json!({ "path": rig.abs("tools") })).await;
+    assert_eq!(job_done(&rig, "compress", &job).await["zip_path"], rig.abs("tools.zip"));
+    let h = rig.history("tools.zip").await;
+    assert_eq!((&h["named"], h["comments"].as_str().map(|c| c.contains("a note on"))), (&json!([]), Some(false)), "compress: {h}");
+    assert!(stored().iter().any(|(k, _)| k.path.starts_with("tools (earlier history ")), "the prior entry is kept: {:?}", stored());
+
+    rig.prior_doc("exported.md").await;
+    rig.write("source.md", b"a new file\n");
+    let mut job = rig.doc("export", "source.md", json!({ "target": "as-is", "out": "exported.md" })).await;
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    while job["state"] != "done" {
+        assert!(matches!(job["state"].as_str(), Some("queued" | "running")) && std::time::Instant::now() < deadline, "the export: {job}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let id = job["job"].as_str().expect("job id").to_string();
+        let r = get(rig.port, "/cli/docs/export/status", OWNER, &format!("job={id}")).await;
+        assert_eq!(r.status, 200, "{}", r.body);
+        job = r.json();
+    }
+    assert_eq!(job["placed"]["path"], "exported.md", "{job}");
+    rig.starts_afresh("exported.md", "exported.md", "export").await;
+
+    rig.prior_doc("made.md").await;
+    rig.doc("new", "made.md", json!({})).await;
+    rig.starts_afresh("made.md", "made.md", "docs/new").await;
+}
+
+async fn job_done(rig: &Rig, what: &str, job: &Value) -> Value {
+    let id = job["job_id"].as_str().expect("job id").to_string();
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        let r = get(rig.port, &format!("/cli/fs/{what}-status"), OWNER, &format!("job_id={id}")).await.json();
+        match r["phase"].as_str() {
+            Some("done") => return r,
+            Some("running") => assert!(std::time::Instant::now() < deadline, "{what} never ended: {r}"),
+            _ => panic!("{what}: {r}"),
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn j_an_upload_beside_an_existing_file_leaves_its_history_alone() {
+    use base64::Engine as _;
+    let rig = Rig::new().await;
+    let before = rig.text_doc("plan.md").await;
+    let b64 = base64::engine::general_purpose::STANDARD.encode(b"another plan\n");
+    let up = rig.ok("/cli/fs/upload-binary", json!({ "dir": rig.abs(""), "filename": "plan.md", "base64": b64 })).await;
+    assert_ne!(up["path"], rig.abs("plan.md"), "an upload never takes an existing file's name: {up}");
+    rig.kept("plan.md", &before, "an upload of the same name").await;
+}
+
+/// A guest's new file on a reused path.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn j_an_app_guests_new_file_starts_its_own_history() {
+    use base64::Engine as _;
+    let rig = Rig::new().await;
+    for rel in ["shared/a.md", "shared/b.md", "shared/c.md", "shared/d.md"] {
+        rig.prior_doc(rel).await;
+    }
+    rig.write("shared/from/b.md", b"a new file\n");
+    let pass = guest(rig.port, &rig.ws, "shared").await;
+    let b64 = base64::engine::general_purpose::STANDARD.encode(b"a new file\n");
+    let h = &rig.ws.handle;
+    for (route, body) in [
+        ("/cli/fs/create", json!({ "workspace": h, "path": "shared/a.md" })),
+        ("/cli/fs/copy", json!({ "workspace": h, "sources": ["shared/from/b.md"], "destination": "shared" })),
+        ("/cli/fs/upload-binary", json!({ "workspace": h, "dir": "shared", "filename": "c.md", "base64": b64 })),
+        ("/cli/fs/upload-chunk", json!({ "workspace": h, "dir": "shared", "filename": "d.md", "upload_id": "u1", "offset": 0, "base64": b64, "is_last": true })),
+    ] {
+        let r = post(rig.port, route, &pass, body).await;
+        assert_eq!(r.status, 200, "{route}: {}", r.body);
+    }
+    for rel in ["shared/a.md", "shared/b.md", "shared/c.md", "shared/d.md"] {
+        rig.starts_afresh(rel, rel, "a guest").await;
+    }
+}
+
+/// Saving keeps the document's history.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn j_existing_documents_keep_their_history() {
+    let rig = Rig::new().await;
+    // Back from outside, the same bytes.
+    let before = rig.text_doc("back.md").await;
+    let bytes = rig.text("back.md");
+    rig.ok("/cli/fs/delete", json!({ "paths": [rig.abs("back.md")], "permanent": true })).await;
+    rig.write("back.md", bytes.as_bytes());
+    rig.kept("back.md", &before, "put back by another program").await;
+
+    // "Save it again" in a live tab: no file expected, the document open.
+    let before = rig.text_doc("live.md").await;
+    let (mut open, welcome) = tab(rig.port, &rig.abs("live.md")).await;
+    let text = welcome["text"].as_str().expect("text").to_string();
+    rig.ok("/cli/fs/delete", json!({ "paths": [rig.abs("live.md")], "permanent": true })).await;
+    rig.ok("/cli/fs/write-file", json!({ "path": rig.abs("live.md"), "content": text, "expect": "absent" })).await;
+    rig.kept("live.md", &before, "Save it again").await;
+    // The same tab goes on.
+    type_at_end(&mut open, &welcome, "and on\n").await;
+    rig.doc("flush", "live.md", json!({})).await;
+    assert_eq!(rig.text("live.md"), format!("{text}and on\n"));
+
+    // Cmd+S in the plain editor: no document open, nothing expected.
+    let before = rig.text_doc("plain.md").await;
+    let text = rig.text("plain.md");
+    rig.ok("/cli/fs/delete", json!({ "paths": [rig.abs("plain.md")], "permanent": true })).await;
+    cores(&[("markdown", false)]).await;
+    rig.ok("/cli/fs/write-file", json!({ "path": rig.abs("plain.md"), "content": text })).await;
+    cores(&[("markdown", true)]).await;
+    rig.kept("plain.md", &before, "Cmd+S").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn j_created_file_starts_fresh_history_for_all_callers() {
+    fresh_history_after_path_reuse("create").await;
+}
+
 // ── i: the docs store never stands in a plain file's way ─────────────
 
 async fn plain_files_rename_and_move(rig: &Rig, what: &str) {

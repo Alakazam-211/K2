@@ -306,6 +306,7 @@ fn new_doc(caller: &DocCaller, input: &Input<'_>) -> CliResponse {
             _ => refusal("500 Internal Server Error", "disk_error", format!("couldn't make {rel}: {e}")),
         };
     }
+    super::carry::made_new(&abs);
     match open_new(caller, input, &project_id, &rel) {
         Ok((t, version)) => routes::ok(json!({
             "path": t.rel,

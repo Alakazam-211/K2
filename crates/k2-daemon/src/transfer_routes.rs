@@ -237,6 +237,7 @@ pub fn complete_answer(store: &std::path::Path, ledger: &std::path::Path, s: &ft
     match ft::complete_upload(store, ledger, &s.id, sha, ft::now_secs()) {
         Ok(d) => {
             if first {
+                crate::docs::carry::made_new(&d.path);
                 crate::session_events::emit_fs_changed_for_paths([d.path.to_string_lossy().to_string()]);
                 crate::thread_attachments::audit(
                     "files.upload_complete",

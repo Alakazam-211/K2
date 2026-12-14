@@ -2003,6 +2003,7 @@ fn handle_skin_upload_binary(body: &[u8], pass: &SkinPass) -> CliResponse {
     };
     match fsc::write_upload(&abs_dir, &filename, &bytes) {
         Ok(path) => {
+            crate::docs::carry::made_new(&path);
             let root = dunce::canonicalize(&Path::new(&resolved.path))
                 .unwrap_or_else(|_| PathBuf::from(&resolved.path));
             let abs = path.to_string_lossy().to_string();
@@ -2305,6 +2306,7 @@ fn handle_skin_upload_chunk(body: &[u8], pass: &SkinPass) -> CliResponse {
             serde_json::json!({ "received": n, "done": false }).to_string(),
         ),
         Ok(gu::GuestChunkOutcome::Done(path)) => {
+            crate::docs::carry::made_new(&path);
             if std::fs::symlink_metadata(&part_abs).is_err() {
                 if let Err(e) = gu::ledger_clear(&ledger, &part_abs) {
                     k2_core::log_debug!("[fs/upload-chunk] {e}");
@@ -2543,6 +2545,7 @@ fn handle_skin_create(body: &[u8], pass: &SkinPass) -> CliResponse {
     let abs = jailed.to_string_lossy().to_string();
     match fsc::create_entry(&abs, is_directory) {
         Ok(()) => {
+            crate::docs::carry::made_new(Path::new(&abs));
             crate::session_events::emit_fs_changed_for_paths([abs]);
             CliResponse::ok_json(r#"{"success":true}"#.to_string())
         }
@@ -2669,7 +2672,7 @@ fn handle_skin_copy_or_move(body: &[u8], pass: &SkinPass, is_move: bool) -> CliR
             }
         }
     } else {
-        match fsc::copy_files_no_follow(&abs_sources, &abs_dest) {
+        match fsc::copy_files_no_follow_each(&abs_sources, &abs_dest, &mut crate::docs::carry::made_new) {
             Ok(count) => {
                 crate::thread_attachments::audit(
                     "files.copy",
@@ -2859,7 +2862,7 @@ pub fn handle_copy(body: &[u8]) -> CliResponse {
         Ok(v) => v,
         Err(e) => return CliResponse::bad_request(format!("invalid JSON body: {e}")),
     };
-    match fsc::copy_files(&parsed.sources, &parsed.destination) {
+    match fsc::copy_files_each(&parsed.sources, &parsed.destination, &mut crate::docs::carry::made_new) {
         Ok(()) => {
             // Destination is where new entries appear; sources are unchanged.
             crate::session_events::emit_fs_changed_for_paths([parsed.destination]);
@@ -2934,6 +2937,7 @@ pub fn handle_create(body: &[u8]) -> CliResponse {
     };
     match fsc::create_entry(&parsed.path, parsed.is_directory) {
         Ok(()) => {
+            crate::docs::carry::made_new(Path::new(&parsed.path));
             crate::session_events::emit_fs_changed_for_paths([parsed.path]);
             CliResponse::ok_json(r#"{"success":true}"#.to_string())
         }
@@ -3002,6 +3006,7 @@ pub fn handle_create_untitled(body: &[u8]) -> CliResponse {
         parsed.content.as_bytes(),
     ) {
         Ok(path) => {
+            crate::docs::carry::made_new(&path);
             crate::session_events::emit_fs_changed_for_paths([path.to_string_lossy().to_string()]);
             CliResponse::ok_json(untitled_answer(&path))
         }
@@ -3074,6 +3079,7 @@ pub fn handle_upload_binary(body: &[u8]) -> CliResponse {
     };
     match fsc::write_upload(&clone_tmp_in_use(&parsed.dir), &parsed.filename, &bytes) {
         Ok(path) => {
+            crate::docs::carry::made_new(&path);
             crate::session_events::emit_fs_changed_for_paths([path.to_string_lossy().to_string()]);
             CliResponse::ok_json(serde_json::json!({ "path": path.to_string_lossy() }).to_string())
         }
@@ -3127,6 +3133,7 @@ pub fn handle_upload_chunk(body: &[u8]) -> CliResponse {
     ) {
         Ok(Some(path)) => {
             // Final chunk only — intermediate appends are not user-visible.
+            crate::docs::carry::made_new(&path);
             crate::session_events::emit_fs_changed_for_paths([path.to_string_lossy().to_string()]);
             CliResponse::ok_json(
                 serde_json::json!({ "path": path.to_string_lossy(), "done": true }).to_string(),
@@ -3270,6 +3277,7 @@ pub fn handle_compress(body: &[u8]) -> CliResponse {
         );
         match result {
             Ok(path) => {
+                crate::docs::carry::made_new(&path);
                 let zip = path.to_string_lossy().to_string();
                 update_compress_job(&worker_job_id, |j| {
                     j.phase = "done";
@@ -3471,10 +3479,13 @@ pub fn handle_extract(body: &[u8]) -> CliResponse {
             &cancel,
         );
         match result {
-            Ok(path) => update_extract_job(&worker_job_id, |j| {
-                j.phase = "done";
-                j.dest_path = Some(path.to_string_lossy().to_string());
-            }),
+            Ok(path) => {
+                crate::docs::carry::made_new(&path);
+                update_extract_job(&worker_job_id, |j| {
+                    j.phase = "done";
+                    j.dest_path = Some(path.to_string_lossy().to_string());
+                })
+            }
             Err(e) => {
                 k2_core::log_debug!("[daemon] fs/extract — job {worker_job_id} FAILED: {e}");
                 update_extract_job(&worker_job_id, |j| {
@@ -3536,6 +3547,7 @@ pub fn handle_duplicate(body: &[u8]) -> CliResponse {
     };
     match fsc::duplicate(&parsed.path) {
         Ok(new_path) => {
+            crate::docs::carry::made_new(Path::new(&new_path));
             crate::session_events::emit_fs_changed_for_paths([new_path.clone()]);
             CliResponse::ok_json(serde_json::json!({ "path": new_path }).to_string())
         }

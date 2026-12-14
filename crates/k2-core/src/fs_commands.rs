@@ -1240,6 +1240,11 @@ pub fn move_files_each(sources: &[String], destination: &str, no_follow: bool, e
 }
 
 pub fn copy_files(sources: &[String], destination: &str) -> Result<(), String> {
+    copy_files_each(sources, destination, &mut |_| ())
+}
+
+/// [`copy_files`], telling `landed` each copy as it is made.
+pub fn copy_files_each(sources: &[String], destination: &str, landed: &mut dyn FnMut(&Path)) -> Result<(), String> {
     let dest = Path::new(destination);
     if !dest.exists() {
         return Err(format!("Destination does not exist: {destination}"));
@@ -1256,6 +1261,7 @@ pub fn copy_files(sources: &[String], destination: &str) -> Result<(), String> {
         } else {
             fs::copy(src, &target).map_err(|e| format!("Failed to copy: {e}"))?;
         }
+        landed(&target);
     }
     Ok(())
 }
@@ -1268,6 +1274,15 @@ pub fn copy_files(sources: &[String], destination: &str) -> Result<(), String> {
 ///
 /// [`OtherEntry::Skip`]: crate::fs_link_free_copy::OtherEntry::Skip
 pub fn copy_files_no_follow(sources: &[String], destination: &str) -> Result<crate::fs_link_free_copy::Counts, String> {
+    copy_files_no_follow_each(sources, destination, &mut |_| ())
+}
+
+/// [`copy_files_no_follow`], telling `landed` each copy as it is made.
+pub fn copy_files_no_follow_each(
+    sources: &[String],
+    destination: &str,
+    landed: &mut dyn FnMut(&Path),
+) -> Result<crate::fs_link_free_copy::Counts, String> {
     use crate::fs_link_free_copy as lf;
     let dest = Path::new(destination);
     if !dest.exists() {
@@ -1286,6 +1301,7 @@ pub fn copy_files_no_follow(sources: &[String], destination: &str) -> Result<cra
             lf::copy_file(src, &target)?;
             count.copied += 1;
         }
+        landed(&target);
     }
     Ok(count)
 }

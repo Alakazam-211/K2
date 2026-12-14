@@ -100,6 +100,55 @@ pub fn rename(who: &DocCaller, old: &Path, new: &Path, on_disk: impl FnOnce() ->
     }
 }
 
+/// A file or folder was just made at `path` (created, copied, uploaded,
+/// extracted, zipped, exported): an existing store entry there is set aside, so
+/// the new file starts a fresh history.
+pub fn made_new(path: &Path) {
+    let Some((rt, store)) = open_store(path) else { return };
+    let Some(at) = path.canonicalize().ok().and_then(Place::of) else { return };
+    let one = |sub: &str, left: &HashMap<String, Vec<u8>>| -> Result<(), SessionError> {
+        let (key, abs) = at.file(sub);
+        // No history stayed elsewhere for this file either.
+        if left.contains_key(&row(&key)) {
+            store.host_delete(LEFT_NS, &row(&key))?;
+        }
+        if store.find(&key)?.is_some() {
+            set_aside(&rt, &key, &at.root, &abs)?;
+        }
+        Ok(())
+    };
+    let subs = if at.abs.is_dir() { files_in(&at.abs) } else { vec![String::new()] };
+    let done = left_rows(&store, &at.space).map_err(SessionError::from).and_then(|left| subs.iter().try_for_each(|sub| one(sub, &left)));
+    if let Err(e) = done {
+        log_debug!("[docs] WARN: {} is new; its existing store entry isn't set aside: {e}", at.rel);
+    }
+}
+
+/// The running docs runtime and its store; without them, a line saying that
+/// `path`'s name changes unseen. Quiet when this server never had a document.
+fn open_store(path: &Path) -> Option<(Arc<Runtime>, Arc<DocStore>)> {
+    match super::runtime().map(|rt| (rt.store(), rt)) {
+        Ok((Some(store), rt)) => Some((rt, store)),
+        r => {
+            if k2_core::docs_store::store_path().exists() {
+                let why = r.err().unwrap_or(super::Unavailable::Released).message();
+                log_debug!("[docs] WARN: the document store can't follow the new name {}, if it has a document: {why}", path.display());
+            }
+            None
+        }
+    }
+}
+
+/// Moves the existing entry at `key`, whole, to its set-aside name ([`shelf`]),
+/// which it answers.
+fn set_aside(rt: &Runtime, key: &DocKey, root: &Path, abs: &Path) -> Result<DocKey, SessionError> {
+    let aside = DocKey { space: key.space.clone(), path: shelf(&key.path) };
+    let_go(rt, key, abs)?;
+    rt.rekey(key, &aside, &root.join(&aside.path))?;
+    log_debug!("[docs] WARN: {} had an existing store entry; it is kept as {}", key_label(key), aside.path);
+    Ok(aside)
+}
+
 /// A path as the store names it.
 struct Place {
     space: String,
@@ -158,17 +207,7 @@ impl<'a> Carry<'a> {
         if old == new || meta.file_type().is_symlink() {
             return Ok(None);
         }
-        let (rt, store) = match super::runtime().map(|rt| (rt.store(), rt)) {
-            Ok((Some(store), rt)) => (rt, store),
-            r => {
-                // No store file: this server never had a document.
-                if k2_core::docs_store::store_path().exists() {
-                    let why = r.err().unwrap_or(super::Unavailable::Released).message();
-                    log_debug!("[docs] WARN: {} gets a new name without its document's history, if it has one: {why}", old.display());
-                }
-                return Ok(None);
-            }
-        };
+        let Some((rt, store)) = open_store(new) else { return Ok(None) };
         // The disk's own spelling of the old name; the new one as it is given.
         let Some(from) = old.canonicalize().ok().and_then(Place::of) else { return Ok(None) };
         let to = new.parent().and_then(|p| p.canonicalize().ok()).zip(new.file_name()).and_then(|(dir, name)| Place::of(dir.join(name)));
@@ -197,7 +236,7 @@ impl<'a> Carry<'a> {
     }
 
     fn find_docs(&mut self) -> Result<(), StoreError> {
-        self.left = self.store.host_scan(LEFT_NS, &format!("{}\u{0}", self.from.space))?.into_iter().collect();
+        self.left = left_rows(&self.store, &self.from.space)?;
         let subs = if self.folder { files_in(&self.from.abs) } else { vec![String::new()] };
         for sub in subs {
             let old = self.from.file(&sub);
@@ -274,11 +313,8 @@ impl<'a> Carry<'a> {
 
     fn settle_one(&self, d: &Doc, key: &DocKey, abs: &Path, done: &mut Vec<(DocKey, DocKey, PathBuf)>) -> Result<(), SessionError> {
         if !d.home && self.store.find(key)?.is_some() {
-            let aside = DocKey { space: key.space.clone(), path: shelf(&key.path) };
-            let_go(&self.rt, key, abs)?;
             let root = &self.to.as_ref().expect("a new name has a place").root;
-            self.rt.rekey(key, &aside, &root.join(&aside.path))?;
-            log_debug!("[docs] WARN: {} had an existing store entry; it is kept as {}", key_label(key), aside.path);
+            let aside = set_aside(&self.rt, key, root, abs)?;
             done.push((key.clone(), aside, abs.to_path_buf()));
         }
         if d.comes {
@@ -339,6 +375,12 @@ impl<'a> Carry<'a> {
 /// What follows `rel` in `path`: `""` for itself, `/…` for something in it.
 fn under<'a>(path: &'a str, rel: &str) -> Option<&'a str> {
     path.strip_prefix(rel).filter(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+/// [`LEFT_NS`] of one workspace: where its files are now, to where each one's
+/// history is.
+fn left_rows(store: &DocStore, space: &str) -> Result<HashMap<String, Vec<u8>>, StoreError> {
+    Ok(store.host_scan(LEFT_NS, &format!("{space}\u{0}"))?.into_iter().collect())
 }
 
 fn row(k: &DocKey) -> String {

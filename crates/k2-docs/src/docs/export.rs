@@ -1314,6 +1314,9 @@ fn run_job(job: &Job, s: &JobSpec) -> Result<Value, CliResponse> {
             None
         }
     };
+    if let Some((_, _, abs)) = &placed {
+        super::carry::made_new(abs);
+    }
     if !matches!(s.place, Place::Fetch) {
         let _ = std::fs::remove_dir_all(&job.dir);
     }

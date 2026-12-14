@@ -225,3 +225,48 @@ describe('useDialogCancel options', () => {
     expect(onCancel).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('guard: one that is out of sight answers neither Esc nor a press', () => {
+  const page = (where: object, onCancel: () => void, over?: () => void): React.JSX.Element => (
+    <>
+      <div {...where}><DialogFrame onCancel={onCancel}>Half a name</DialogFrame></div>
+      {over && <DialogFrame onCancel={over}>Over it</DialogFrame>}
+      <button type="button">On the page</button>
+    </>
+  )
+  const press = (): boolean => {
+    fireEvent.pointerDown(screen.getByText('On the page'))
+    return fireEvent.keyDown(document.body, { key: 'Escape' })
+  }
+
+  it.each([
+    ['its page is hidden', { style: { display: 'none' } }],
+    ['a page lies over its room', { inert: true }],
+    ['its chat is kept in the background', { 'data-pinned-chat-hidden-host': '' }],
+  ])('guard: while %s; Esc goes on to the page, and both answer again when it is back', (_what, away) => {
+    const onCancel = vi.fn()
+    const { rerender } = render(page(away, onCancel))
+    expect(press()).toBe(true)
+    expect(onCancel).not.toHaveBeenCalled()
+    rerender(page({}, onCancel))
+    press()
+    expect(onCancel).toHaveBeenCalledTimes(2)
+  })
+
+  it('guard: one in sight answers over it, and of two in sight only the top one', () => {
+    const [under, over] = [vi.fn(), vi.fn()]
+    const { rerender } = render(page({ inert: true }, under, over))
+    press()
+    rerender(page({}, under, over))
+    press()
+    expect(under).not.toHaveBeenCalled()
+    expect(over).toHaveBeenCalledTimes(4)
+  })
+
+  it('guard: Esc held down since before closes nothing, and goes no further', () => {
+    const cancel = vi.fn()
+    render(page({}, cancel))
+    expect(fireEvent.keyDown(document.body, { key: 'Escape', repeat: true })).toBe(false)
+    expect(cancel).not.toHaveBeenCalled()
+  })
+})

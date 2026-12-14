@@ -270,3 +270,33 @@ test('guard: the tour’s Next takes Enter while the Apps offer is open beside i
   await expect(page.getByText('The second step.').first()).toBeVisible()
   await expect(page.getByText(offer.title).first()).toBeVisible()
 })
+
+test('guard: a half-typed name outlives Esc and a click on a page that opens over its dialog', async ({ page }) => {
+  await boot(page)
+  const name = page.locator('[data-material="tile"][data-floating] input[type="text"]')
+  for (const over of ['settings', 'projects', 'feedback', 'wiki']) for (const act of ['Esc', 'a click']) {
+    if (!(await name.count())) {
+      await page.locator('[data-agent-row]', { hasText: 'atlas' }).first().click({ button: 'right' })
+      await page.locator('[data-context-menu-item]', { hasText: 'New Worktree' }).click()
+      await name.fill('half')
+    }
+    // A toast's button or a first-run step opens a page like this, with no key to hold.
+    await page.evaluate(async (p) => {
+      if (p === 'settings') (await import('/stores/settings.ts')).useSettingsStore.getState().openSettings()
+      else (await import('/stores/page-view.ts')).usePageViewStore.getState().setPage(p as never)
+    }, over)
+    await page.waitForTimeout(700)
+    if (act === 'Esc') await page.keyboard.press('Escape')
+    else await page.mouse.click(900, 600)
+    await page.waitForTimeout(300)
+    await page.evaluate(async () => {
+      (await import('/stores/settings.ts')).useSettingsStore.getState().closeSettings()
+      ;(await import('/stores/page-view.ts')).usePageViewStore.getState().setPage('agents')
+    })
+    await expect(name, `${act} on ${over}`).toHaveValue('half')
+    await expect(name, `${act} on ${over}`).toBeVisible()
+  }
+  await name.click()
+  await page.keyboard.press('Escape')
+  await expect(name).toHaveCount(0)
+})

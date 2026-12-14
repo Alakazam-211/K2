@@ -12,6 +12,8 @@
 // `useDialogCancel` (components/ui/dialog-cancel.tsx) registers every dialog
 // here. `lib/dialog-enter.ts` decides which Enter runs a dialog's main answer.
 
+import { SETTINGS_OVERLAY_Z } from '@/lib/overlay-layers'
+
 const ASKED_MS = 2000
 /** Typing that goes on from before a dialog opened has no pause this long. */
 const PAUSE_MS = 700
@@ -57,6 +59,10 @@ interface Open {
   /** The rest of the window waits for its answer. */
   dim: boolean
   openedAt: number
+  /** The page it opened on (null: the workspace). */
+  openedOn: string | null
+  /** It can't be closed now (a change in flight). */
+  busy: () => boolean
   /** Steps aside for a page: closes when a shortcut opens one (a search, a list). */
   stepAside?: () => void
   /** Opened by itself and left the cursor outside. */
@@ -81,13 +87,30 @@ let byPointer = false
 const top = (): Open | undefined => open.findLast(inSight)
 function inSight(o: Open): boolean {
   const el = o.box()
-  return !!el && !isHidden(el)
+  return !!el && el.isConnected && !isHidden(el) && !underPage(el, o.openedOn)
 }
 
-/** The dims that are up (`DialogScrim` raises and lowers its own). */
-const dims = new Set<HTMLElement>()
+/** The page over the workspace, null for none (lib/covered-room-focus.ts says). */
+let pageOver: string | null = null
+export function notePageOver(page: string | null): void {
+  pageOver = page
+}
+
+/** Another page has opened over the one this opened on: it waits there, as it
+ *  is, and nothing done on the page answers it. Only a dialog on a layer below
+ *  Settings can be left like that; the usual dialog layer is above every page. */
+function underPage(el: HTMLElement, openedOn: string | null): boolean {
+  if (pageOver === null || pageOver === openedOn) return false
+  let at: HTMLElement | null = el
+  while (at && getComputedStyle(at).position !== 'fixed') at = at.parentElement
+  return at !== null && Number(getComputedStyle(at).zIndex) < SETTINGS_OVERLAY_Z
+}
+
+/** The dims that are up (`DialogScrim` raises and lowers its own), and the page
+ *  each came up on. */
+const dims = new Map<HTMLElement, string | null>()
 export function dimOpened(el: HTMLElement): () => void {
-  dims.add(el)
+  dims.set(el, pageOver)
   return () => void dims.delete(el)
 }
 
@@ -96,8 +119,10 @@ export function dimOpened(el: HTMLElement): () => void {
  *  asks nothing of the page while none is open, and nothing drawn by a widget
  *  can answer it. */
 export function dialogOnTop(): boolean {
-  return [...dims, ...open.filter((o) => o.dim).map((o) => o.box())].some((el) => !!el?.isConnected && !isHidden(el))
+  return open.some((o) => o.dim && inSight(o)) || dimsInSight() > 0
 }
+
+const dimsInSight = (): number => [...dims].filter(([el, page]) => el.isConnected && !isHidden(el) && !underPage(el, page)).length
 
 /** A dialog's dim says "answer this first": the app's own shortcuts and menu
  *  commands that open a page, a tab or another agent do nothing while one is up.
@@ -108,7 +133,12 @@ export function dialogOnTop(): boolean {
 export function commandHeld(e?: KeyboardEvent, command: 'open' | 'close' | 'toggle' = 'open'): boolean {
   if (!dialogOnTop()) return false
   // One that steps aside over a question doesn't uncover it: the question holds.
-  const up = open.filter((o) => o.dim && inSight(o))
+  const all = open.filter((o) => o.dim && inSight(o))
+  // One that can't be closed now (a clone running) is no question to answer
+  // first: a page may open over it. A tab nobody can see is still not closed,
+  // and a dim more than there are such dialogs is somebody's question.
+  const up = command === 'close' ? all : all.filter((o) => !o.busy())
+  if (up.length === 0 && all.length > 0 && dimsInSight() <= all.length) return false
   const aside = up.every((o) => o.stepAside) ? up.at(-1)?.stepAside : undefined
   if (aside && command === 'toggle') return false
   aside?.()
@@ -118,8 +148,9 @@ export function commandHeld(e?: KeyboardEvent, command: 'open' | 'close' | 'togg
 }
 
 function isHidden(el: HTMLElement): boolean {
-  // A chat kept alive in the background is off the window, not `display: none`.
-  if (el.closest('[data-pinned-chat-hidden-host]')) return true
+  // A chat kept alive in the background is off the window, not `display: none`;
+  // the room under a page is covered, not hidden (App marks it `inert`).
+  if (el.closest('[data-pinned-chat-hidden-host], [inert]')) return true
   for (let e: HTMLElement | null = el; e; e = e.parentElement) if (getComputedStyle(e).display === 'none') return true
   return getComputedStyle(el).visibility === 'hidden'
 }
@@ -127,6 +158,13 @@ function isHidden(el: HTMLElement): boolean {
 function acted(o: Open): void {
   o.waiting = false
   o.held = false
+}
+
+/** Hidden with its tab or page, or under a page: it answers nothing until it is
+ *  back. One that looks after its own keys (a Garden sheet, the tour) never is. */
+export function outOfSight(id: number): boolean {
+  const o = open.find((x) => x.id === id)
+  return !!o && !inSight(o)
 }
 
 /** Opened by itself, and the cursor is still in a text field outside it: Esc
@@ -156,7 +194,7 @@ function announce(box: HTMLElement): void {
 /** A dialog opened. `asked`: the caller says the person asked for it
  *  (`DialogCancelOptions`). `dim`: the rest of the window waits for its answer.
  *  Returns what to run when it closes. */
-export function dialogOpened(id: number, box: () => HTMLElement | null, opts: { asked?: boolean | 'slow'; secret?: boolean; dim: boolean; stepAside?: () => void }): () => void {
+export function dialogOpened(id: number, box: () => HTMLElement | null, opts: { asked?: boolean | 'slow'; secret?: boolean; dim: boolean; stepAside?: () => void; busy?: () => boolean }): () => void {
   const el = box()
   if (!el) return () => {}
   const outside = trail.filter((x) => !el.contains(x))
@@ -166,7 +204,7 @@ export function dialogOpened(id: number, box: () => HTMLElement | null, opts: { 
   backOf.set(el, back)
   const was = cursor && el.contains(cursor) ? outside[0] : cursor
   const now = performance.now()
-  const o: Open = { id, box, dim: opts.dim, stepAside: opts.stepAside, openedAt: now, waiting: false, held: false }
+  const o: Open = { id, box, dim: opts.dim, stepAside: opts.stepAside, busy: opts.busy ?? (() => false), openedOn: pageOver, openedAt: now, waiting: false, held: false }
   open.push(o)
   // A new dialog needs nothing here: opened right after a press, it was asked for.
   // Where the page can't see the press (a file picker, a frame), pass `asked: true`;

@@ -10,7 +10,7 @@ vi.mock('@/lib/browser-overlay', () => ({ useBrowserOverlay: () => {} }))
 
 import ConfirmDialog from '@/components/ConfirmDialog/ConfirmDialog'
 import { DialogFrame, DialogScrim, useDialogCancel } from '@/components/ui'
-import { commandHeld, dialogOpened, noteAsked } from '@/lib/dialog-keys'
+import { commandHeld, dialogOpened, noteAsked, notePageOver } from '@/lib/dialog-keys'
 import { roomIsCovered } from '@/lib/workspace-switch-focus'
 import { useConfirmDialogStore } from '@/stores/confirm-dialog'
 
@@ -390,5 +390,44 @@ describe('guard: the app’s own shortcuts while a dialog is up', () => {
     for (const what of ['open', 'close', 'toggle'] as const) expect(commandHeld(key(), what)).toBe(true)
     expect(question).not.toHaveBeenCalled()
     expect(news).not.toHaveBeenCalled()
+  })
+
+  it('guard: one that can’t be closed now lets a page open, and still holds Command-W', () => {
+    function Busy({ busy }: { busy: boolean }): React.JSX.Element {
+      return <><DialogScrim /><div {...useDialogCancel(() => {}, busy)}>At work</div></>
+    }
+    const { rerender } = render(<Busy busy />)
+    const e = key()
+    expect(commandHeld(e)).toBe(false)
+    expect(commandHeld(e, 'toggle')).toBe(false)
+    expect(e.defaultPrevented).toBe(false)
+    expect(commandHeld(e, 'close')).toBe(true)
+    // Done: now it has something to say.
+    rerender(<Busy busy={false} />)
+    expect(commandHeld(key())).toBe(true)
+    // Over a question, whether or not that one signs in here, the question holds.
+    rerender(<><Busy busy /><DialogScrim /><Aside onCancel={() => {}} /></>)
+    expect(commandHeld(key())).toBe(true)
+    rerender(<><DialogScrim /><Busy busy /></>)
+    expect(commandHeld(key())).toBe(true)
+  })
+
+  it.each([['50', true], ['99999', false]])('guard: at layer %s, a page that opens over it later leaves it alone (%s) until it is back', (zIndex, left) => {
+    const cancel = vi.fn()
+    function Low(): React.JSX.Element {
+      return <div {...useDialogCancel(cancel)} style={{ position: 'fixed', zIndex }}>Low</div>
+    }
+    notePageOver('projects')
+    render(<Low />)
+    expect(commandHeld(key())).toBe(true)
+    for (const [page, under] of [['settings', true], ['projects', false], ['wiki', true], [null, false]] as const) {
+      cancel.mockClear()
+      notePageOver(page)
+      const away = left && under
+      expect(commandHeld(key()), String(page)).toBe(!away)
+      fireEvent.keyDown(document.body, { key: 'Escape' })
+      fireEvent.pointerDown(document.body)
+      expect(cancel, String(page)).toHaveBeenCalledTimes(away ? 0 : 2)
+    }
   })
 })

@@ -8,6 +8,7 @@
 import { useEffect } from 'react'
 import { rememberFocus, type FocusReturn } from '@/lib/focus-return'
 import { noteCursorGivenBack } from '@/lib/workspace-switch-focus'
+import { notePageOver } from '@/lib/dialog-keys'
 import { isRoomPage, usePageViewStore } from '@/stores/page-view'
 import { useSettingsStore } from '@/stores/settings'
 import { useZenWindowStore } from '@/lib/zen/zen-window'
@@ -20,9 +21,16 @@ export function pageOverRoom(): boolean {
   return useSettingsStore.getState().settingsOpen || !isRoomPage(usePageViewStore.getState().page) || zenShownNow()
 }
 
+/** Which one, null for none. */
+function pageOver(): string | null {
+  if (!pageOverRoom()) return null
+  return useSettingsStore.getState().settingsOpen ? 'settings' : zenShownNow() ? 'zen' : usePageViewStore.getState().page
+}
+
 /** Remember the cursor as a page opens, before React draws it. */
 export function watchCoveredRoom(): () => void {
   let covered = pageOverRoom()
+  notePageOver(pageOver())
   const look = (): void => {
     const now = pageOverRoom()
     if (now && !covered) {
@@ -31,6 +39,7 @@ export function watchCoveredRoom(): () => void {
       returnTo?.element.blur()
     }
     covered = now
+    notePageOver(pageOver())
   }
   const offs = [usePageViewStore.subscribe(look), useSettingsStore.subscribe(look), useZenWindowStore.subscribe(look)]
   return () => offs.forEach((off) => off())

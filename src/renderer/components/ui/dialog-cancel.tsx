@@ -7,7 +7,8 @@
 //
 // - Open popups form a stack (the last one opened is on top). Only the top
 //   one answers Esc or a press outside, so a confirm over a dialog cancels
-//   the confirm, not both.
+//   the confirm, not both. One out of sight (its tab or page is hidden, or a
+//   page lies over it) isn't on top: Esc and a press are the page's.
 // - Esc: one keydown listener on the window, capture phase, so it fires
 //   wherever focus is (a Garden sheet over a sealed widget frame has no
 //   focus inside it). It leaves Esc to an open drop-down, menu or combobox
@@ -26,7 +27,7 @@ import { CloseIcon } from '@/components/icons/K2Icons'
 import { cx } from './cx'
 import { useTip } from '@/lib/tip'
 import { anchoredMenuOpen } from '@/hooks/anchored-menu-open'
-import { dialogOpened, leavesKeysTo } from '@/lib/dialog-keys'
+import { dialogOpened, leavesKeysTo, outOfSight } from '@/lib/dialog-keys'
 
 interface Entry {
   id: number
@@ -54,8 +55,9 @@ const OPEN_SETTING_MENU = '[data-setting-dropdown-menu]'
  *  focus where it was, so only its box says it is open). */
 const OPEN_CONTEXT_MENU = '[data-context-menu]'
 
+/** The last one opened that is in sight. */
 function topEntry(): Entry | undefined {
-  return stack[stack.length - 1]
+  return stack.findLast((e) => !outOfSight(e.id))
 }
 
 function onKeyDown(e: KeyboardEvent): void {
@@ -74,6 +76,8 @@ function onKeyDown(e: KeyboardEvent): void {
   if (leavesKeysTo(top.id, target)) return
   e.preventDefault()
   e.stopImmediatePropagation()
+  // Held down since before this was on top: that press was for what closed first.
+  if (e.repeat) return
   if (top.escape()) return
   top.cancel()
 }
@@ -168,7 +172,7 @@ export function useDialogCancel(
     }
     stack.push(entry)
     const box = (): HTMLElement | null => document.querySelector(`[data-dialog-box="${entry.id}"]`)
-    const closed = first.current.keys === 'own' ? undefined : dialogOpened(entry.id, box, { asked: first.current.asked, secret: first.current.secret, dim: first.current.dim !== false, stepAside: first.current.stepsAside && entry.cancel })
+    const closed = first.current.keys === 'own' ? undefined : dialogOpened(entry.id, box, { asked: first.current.asked, secret: first.current.secret, dim: first.current.dim !== false, stepAside: first.current.stepsAside && entry.cancel, busy: () => latest.current === undefined })
     return () => {
       const at = stack.indexOf(entry)
       if (at >= 0) stack.splice(at, 1)

@@ -123,3 +123,74 @@ test('guard: a dialog’s own link still opens its page', async ({ page }) => {
   await expect.poll(() => where(page)).toMatch(/^settings/)
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })
+
+// A clone takes minutes and can't be closed: the way to the rest of the app stays open meanwhile.
+const clone = (page: Page, to: 'running' | 'done' | 'error'): Promise<void> => page.evaluate(async (state) => {
+  const s = (await import('/stores/clone-to-dialog.ts')).useCloneToDialogStore
+  if (state === 'done') return s.getState().setDone({ dest_path: '/srv/copy-of-atlas', project: null } as never)
+  if (state === 'error') return s.getState().setError('The other server went away')
+  s.getState().start({ projectPath: '/srv/atlas', projectName: 'Atlas', host: null, pull: true, onConfirm: () => {} })
+  s.setState({ phase: 'running', stage: 'packing' })
+}, to)
+
+test('guard: while a clone runs, Settings, Projects and another page open over it, and it is still there after', async ({ page }) => {
+  await boot(page)
+  await page.keyboard.press('Meta+t')
+  await page.waitForTimeout(1200)
+  const before = await where(page)
+  await clone(page, 'running')
+  const dialog = page.locator('[data-testid="clone-dialog"]')
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('Meta+w')
+  await page.waitForTimeout(300)
+  expect(await where(page)).toBe(before)
+  for (const [key, at] of [['Meta+Comma', /^settings/], ['Meta+p', /^projects/], [await chord(page, 5), /^wiki/]] as const) {
+    await page.keyboard.press(key)
+    await expect.poll(() => where(page), key).toMatch(at)
+    await page.keyboard.press(await chord(page, 2))
+    await expect.poll(() => where(page), key).toBe(before)
+    await expect(dialog).toContainText('Cloning workspace')
+  }
+  await page.keyboard.press('Escape')
+  await expect(dialog).toContainText('Cloning workspace')
+})
+
+for (const [end, says] of [['done', '/srv/copy-of-atlas'], ['error', 'The other server went away']] as const)
+  for (const [key, at] of [['Meta+Comma', /^settings/], ['Meta+p', /^projects/]] as const)
+    test(`guard: a clone that ends (${end}) with ${key}'s page open says so when they come back, and no key or press there answers it`, async ({ page }) => {
+      await boot(page)
+      const before = await where(page)
+      await clone(page, 'running')
+      const dialog = page.locator('[data-testid="clone-dialog"]')
+      await expect(dialog).toBeVisible()
+      await page.keyboard.press(key)
+      await expect.poll(() => where(page)).toMatch(at)
+      await clone(page, end)
+      for (const k of ['Enter', 'Space', 'y', 'Escape']) {
+        await page.keyboard.press(k)
+        await page.waitForTimeout(150)
+      }
+      // Esc may have left the page: a press, on it again.
+      if (!at.test(await where(page))) {
+        await expect(dialog).toContainText(says)
+        await page.evaluate(async (settings) => {
+          if (settings) (await import('/stores/settings.ts')).useSettingsStore.getState().openSettings()
+          else (await import('/stores/page-view.ts')).usePageViewStore.getState().setPage('projects')
+        }, key === 'Meta+Comma')
+        await expect.poll(() => where(page)).toMatch(at)
+      }
+      await page.mouse.click(60, 900)
+      await page.waitForTimeout(150)
+      // Nothing is held there by a dialog that waits elsewhere.
+      await page.keyboard.press(key === 'Meta+p' ? 'Meta+Comma' : 'Meta+p')
+      await expect.poll(() => where(page)).not.toMatch(at)
+      await page.keyboard.press(await chord(page, 2))
+      await expect.poll(() => where(page)).toBe(before)
+      await expect(dialog).toContainText(says)
+      // Back in sight it is a dialog like any other: it holds the shortcuts, and Esc closes it.
+      await page.keyboard.press('Meta+p')
+      await page.waitForTimeout(300)
+      expect(await where(page)).toBe(before)
+      await page.keyboard.press('Escape')
+      await expect(dialog).toHaveCount(0)
+    })

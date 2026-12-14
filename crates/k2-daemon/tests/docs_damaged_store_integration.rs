@@ -29,6 +29,10 @@ use tokio_tungstenite::tungstenite;
 
 #[path = "../../../vendor/k2-mpc-psd/crates/psd/tests/support/mod.rs"]
 mod psd;
+#[path = "support/app_fixture.rs"]
+mod app_fixture;
+#[path = "docs_damaged_store/handoff.rs"]
+mod handoff;
 #[path = "docs_damaged_store/long_sleep.rs"]
 mod long_sleep;
 #[path = "docs_damaged_store/normal_stop.rs"]
@@ -215,6 +219,12 @@ fn data_dir(home: &Path) -> PathBuf {
 
 impl Daemon {
     fn start(home: &Path, n: usize) -> Daemon {
+        Self::start_with(home, n, &[])
+    }
+
+    /// `start`, with these variables too. No service manager's: it answers
+    /// to the test alone.
+    fn start_with(home: &Path, n: usize, envs: &[(&str, &str)]) -> Daemon {
         let data = data_dir(home);
         std::fs::create_dir_all(&data).expect("data dir");
         for f in ["daemon.port", "daemon.token"] {
@@ -235,6 +245,10 @@ impl Daemon {
             .env("K2_TEST_AGENT_SHIM_DIR", &shims)
             .env("K2SO_WATCHDOG_DISABLED", "1")
             .env(k2_core::docs_store::ENV_PATH, store_path(home))
+            .env_remove("INVOCATION_ID")
+            .env_remove("NOTIFY_SOCKET")
+            .env_remove("XPC_SERVICE_NAME")
+            .envs(envs.iter().copied())
             .stdout(Stdio::null())
             .stderr(std::fs::File::create(&log).expect("log"));
         let child = cmd.spawn().expect("spawn k2-daemon");

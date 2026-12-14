@@ -8,7 +8,7 @@ use super::*;
 
 /// Types `w1 w2 ...` into an open document until the socket ends. What the
 /// server said it had, in order.
-fn types_until_the_end(mut t: Tab) -> Vec<String> {
+pub(super) fn types_until_the_end(mut t: Tab) -> Vec<String> {
     let mut had = Vec::new();
     let mut text = t.text.take().expect("text");
     for op in 1.. {

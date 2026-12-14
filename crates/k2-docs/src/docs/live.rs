@@ -266,6 +266,22 @@ fn sockets() -> &'static Mutex<HashMap<u64, Handle>> {
     S.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// A socket's entry in [`sockets`], taken out however its task ends. A
+/// daemon that stops or has handed off drops the task where it stands (a
+/// tab that reads nothing more can hold it in a send), and an entry left
+/// behind would keep the document's session, and with it the store's file,
+/// for as long as the process lives: after a hand-off, until the last App
+/// connection ends, with the next daemon waiting for the file.
+struct Listed(u64);
+
+impl Drop for Listed {
+    fn drop(&mut self) {
+        let gone = sockets().lock().unwrap_or_else(|p| p.into_inner()).remove(&self.0);
+        // Its session may be the last one: closed outside the lock.
+        drop(gone);
+    }
+}
+
 fn next_socket_id() -> u64 {
     static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
@@ -778,11 +794,11 @@ pub async fn serve(stream: &mut TcpStream, params: HashMap<String, String>, call
                 dead: dead.clone(),
             },
         );
+    let listed = Listed(id);
     let worker = Worker::new(opened, in_rx, ctl_rx, out_tx, dead, login);
     let spawned = std::thread::Builder::new().name(format!("k2-docs-live-{id}")).spawn(move || worker.run());
     if let Err(e) = spawned {
         log_debug!("[docs/live] WARN: worker thread: {e}");
-        sockets().lock().unwrap_or_else(|p| p.into_inner()).remove(&id);
         return;
     }
 
@@ -872,7 +888,7 @@ pub async fn serve(stream: &mut TcpStream, params: HashMap<String, String>, call
     }
     // Dropping the inbox tells the worker the socket is gone: it leaves.
     drop(in_tx);
-    sockets().lock().unwrap_or_else(|p| p.into_inner()).remove(&id);
+    drop(listed);
     if closing {
         await_close_reply(&mut read).await;
     }

@@ -120,7 +120,7 @@ pub const BLOB_MAX_BYTES: u64 = 32 << 20;
 pub const ENV_BLOB_MAX_MIB: &str = "K2_DOCS_BLOB_MAX_MIB";
 
 /// How long a starting daemon waits for the previous one to let go of the
-/// store (hand-off).
+/// store (hand-off) before it says so and goes on waiting ([`open_waiting`]).
 const OPEN_WAIT: Duration = Duration::from_secs(5);
 
 /// The kit's timer: due write-backs, stat checks, idle expiry and unload.
@@ -388,8 +388,12 @@ pub fn start() {
             return;
         }
     };
-    let opened = DocStore::open_with_retry_with(&path, OPEN_WAIT, settings);
+    let released = || matches!(*slot().read().expect("docs slot"), Slot::Released);
+    let Some(opened) = open_waiting(&path, OPEN_WAIT, settings, k2_core::handoff_state::predecessor_alive, released) else { return };
     let mut s = slot().write().expect("docs slot");
+    if matches!(*s, Slot::Released) {
+        return; // this daemon stopped meanwhile: the store closes again
+    }
     match opened {
         Ok(store) => {
             let store = Arc::new(store);
@@ -428,6 +432,51 @@ pub fn start() {
             let failure = OpenFailure::from_store_error(&e);
             log_debug!("[docs] WARN: docs store at {} failed to open: {}", path.display(), failure.why);
             *s = Slot::Failed(failure);
+        }
+    }
+}
+
+/// Opens the store once the daemon before this one lets go of it. The store
+/// has one opener at a time, and after a hand-off the old daemon lives on
+/// for as long as App connections run through it (up to ten minutes). It
+/// lets go of the store long before that, but something of it may hold on
+/// (an export being written): giving up then would leave this daemon
+/// without live documents until somebody restarts it. So while that daemon
+/// lives (`predecessor`) this one goes on, and a document says meanwhile
+/// that live docs are still starting. A store held by anybody else is
+/// refused after one `wait`. `None`: this daemon is itself done (`released`).
+///
+/// With a kit whose one call lets go of the file whoever still holds the
+/// store, [`release`] makes that call and one `wait` is enough again.
+fn open_waiting(
+    path: &std::path::Path,
+    wait: Duration,
+    settings: StoreSettings,
+    predecessor: impl Fn() -> bool,
+    released: impl Fn() -> bool,
+) -> Option<Result<DocStore, k2_mpc_base::store::StoreError>> {
+    let since = std::time::Instant::now();
+    let mut told = false;
+    loop {
+        // Asked before the try: one that ends during it has let go of the
+        // file for the next.
+        let holder_lives = predecessor();
+        match DocStore::open_with_retry_with(path, wait, settings) {
+            Err(k2_mpc_base::store::StoreError::Locked) if holder_lives => {
+                if released() {
+                    return None;
+                }
+                if !told {
+                    log_debug!("[docs] the daemon before this one still holds the docs store; live docs start when it lets go");
+                    told = true;
+                }
+            }
+            r => {
+                if told {
+                    log_debug!("[docs] waited {} s for the docs store", since.elapsed().as_secs());
+                }
+                return Some(r);
+            }
         }
     }
 }
@@ -1235,6 +1284,61 @@ mod tests {
             k2_core::app_settings::update(serde_json::json!({ "docsSaveImmediately": true })).expect("turn it on");
             assert!(save_immediately(), "the setting is read from app settings");
         });
+    }
+
+    /// The store held by another opener until `let_go`.
+    fn held_store(let_go: std::sync::mpsc::Receiver<()>) -> (crate::test_support::Scratch, std::path::PathBuf, std::thread::JoinHandle<()>) {
+        let dir = crate::test_support::Scratch::new();
+        let path = dir.path().join("docs.redb");
+        let held = DocStore::open(&path).expect("the other daemon's store");
+        let holder = std::thread::spawn(move || {
+            let _ = let_go.recv();
+            drop(held);
+        });
+        (dir, path, holder)
+    }
+
+    #[test]
+    fn the_store_opens_when_the_daemon_before_lets_go_however_long_that_takes() {
+        let (let_go, held) = std::sync::mpsc::channel();
+        let (_dir, path, holder) = held_store(held);
+        let rounds = std::cell::Cell::new(0);
+        let opened = open_waiting(
+            &path,
+            Duration::from_millis(50),
+            StoreSettings::DEFAULT,
+            || {
+                rounds.set(rounds.get() + 1);
+                if rounds.get() == 4 {
+                    let_go.send(()).expect("the holder waits");
+                }
+                true
+            },
+            || false,
+        );
+        opened.expect("it isn't stopping").expect("the store opens");
+        assert!(rounds.get() >= 4, "{} rounds of waiting", rounds.get());
+        holder.join().expect("holder");
+    }
+
+    #[test]
+    fn a_store_held_by_anybody_else_is_refused_after_one_wait() {
+        let (let_go, held) = std::sync::mpsc::channel();
+        let (_dir, path, holder) = held_store(held);
+        let opened = open_waiting(&path, Duration::from_millis(50), StoreSettings::DEFAULT, || false, || false);
+        let refused = opened.expect("it isn't stopping").err().expect("the store is held");
+        assert!(matches!(refused, k2_mpc_base::store::StoreError::Locked), "{refused}");
+        let_go.send(()).expect("the holder waits");
+        holder.join().expect("holder");
+    }
+
+    #[test]
+    fn a_daemon_that_stops_while_it_waits_for_the_store_stops_waiting() {
+        let (let_go, held) = std::sync::mpsc::channel();
+        let (_dir, path, holder) = held_store(held);
+        assert!(open_waiting(&path, Duration::from_millis(50), StoreSettings::DEFAULT, || true, || true).is_none());
+        let_go.send(()).expect("the holder waits");
+        holder.join().expect("holder");
     }
 
     /// A runtime over a temp store with grouped saves whose group never

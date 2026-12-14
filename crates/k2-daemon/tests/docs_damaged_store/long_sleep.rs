@@ -76,6 +76,22 @@ impl Tab {
         assert_eq!(r["type"], "ack", "the edit must land: {r}");
         self.version = r["version"].as_u64().unwrap_or_else(|| panic!("version: {r}"));
     }
+
+    /// `insert` in place of `from..to`, as often as the edit rate asks for it.
+    pub(super) fn settled(&mut self, op: u64, from: usize, to: usize, insert: &str) {
+        loop {
+            self.send(json!({"type":"edit","op":op,"root":"source","base":self.version,"hunks":[{"start":from,"end":to,"insert":insert}]}));
+            let r = self.until("the edit's answer", |f| f["op"] == op);
+            match r["error"]["details"]["retry_after_ms"].as_u64() {
+                Some(ms) => std::thread::sleep(Duration::from_millis(ms)),
+                None => {
+                    assert_eq!(r["type"], "ack", "the edit must land: {}", r.to_string().chars().take(400).collect::<String>());
+                    self.version = r["version"].as_u64().unwrap_or_else(|| panic!("version: {r}"));
+                    return;
+                }
+            }
+        }
+    }
 }
 
 fn login(d: &Daemon, name: &str) -> String {

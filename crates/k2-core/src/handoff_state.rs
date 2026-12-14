@@ -9,7 +9,7 @@
 //! ([`crate::terminal::daemon_pty::DaemonPtySession::spawn`], the tunnel
 //! connector) check [`draining`] and refuse.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 static DRAINING: AtomicBool = AtomicBool::new(false);
 
@@ -33,6 +33,36 @@ pub fn guard() -> Result<(), String> {
         Err(REFUSAL.to_string())
     } else {
         Ok(())
+    }
+}
+
+static PREDECESSOR: AtomicU32 = AtomicU32::new(0);
+
+/// The daemon `pid` handed its sockets to this one.
+pub fn set_predecessor(pid: u32) {
+    PREDECESSOR.store(pid, Ordering::SeqCst);
+}
+
+/// The pid of the daemon this one took over from, when it booted from a
+/// hand-off.
+pub fn predecessor_pid() -> Option<u32> {
+    match PREDECESSOR.load(Ordering::SeqCst) {
+        0 | 1 => None,
+        p => Some(p),
+    }
+}
+
+/// The predecessor still runs: it pumps the connections it had, and may
+/// hold a port or a file until it ends.
+pub fn predecessor_alive() -> bool {
+    #[cfg(unix)]
+    {
+        // SAFETY: kill with signal 0 only checks the pid.
+        predecessor_pid().is_some_and(|p| unsafe { libc::kill(p as i32, 0) } == 0)
+    }
+    #[cfg(not(unix))]
+    {
+        false
     }
 }
 

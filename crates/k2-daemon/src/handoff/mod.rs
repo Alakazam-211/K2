@@ -230,29 +230,9 @@ pub(crate) fn inherit_app_for_test(app: &str, kind: AppKind, l: std::net::TcpLis
     inherited_apps().lock().unwrap_or_else(|p| p.into_inner()).insert((app.to_string(), kind), l);
 }
 
-static PREDECESSOR: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-
-/// The pid of the daemon this one took over from (its parent at hand-off
-/// time), when it booted from a hand-off.
-pub fn predecessor_pid() -> Option<u32> {
-    match PREDECESSOR.load(Ordering::SeqCst) {
-        0 | 1 => None,
-        p => Some(p),
-    }
-}
-
-/// R36: the predecessor still runs (and may hold App ports while it drains).
-pub fn predecessor_alive() -> bool {
-    #[cfg(unix)]
-    {
-        // SAFETY: kill with signal 0 only checks the pid.
-        predecessor_pid().is_some_and(|p| unsafe { libc::kill(p as i32, 0) } == 0)
-    }
-    #[cfg(not(unix))]
-    {
-        false
-    }
-}
+// R36: the daemon this one took over from, and whether it still runs (and
+// may hold App ports, or the docs store, while it drains).
+pub use k2_core::handoff_state::{predecessor_alive, predecessor_pid};
 
 static WAS_HANDED_OFF: AtomicBool = AtomicBool::new(false);
 
@@ -739,7 +719,7 @@ fn successor_receive_unix(fd_str: &str) -> Result<std::fs::File, String> {
     WAS_HANDED_OFF.store(true, Ordering::SeqCst);
     // R36: the predecessor is our parent until it exits (it spawned us).
     // SAFETY: getppid has no preconditions.
-    PREDECESSOR.store(unsafe { libc::getppid() } as u32, Ordering::SeqCst);
+    k2_core::handoff_state::set_predecessor(unsafe { libc::getppid() } as u32);
     fdpass::send_msg(&sock, &serde_json::to_vec(&Msg::Ack).expect("ack"), &[])
         .map_err(|e| format!("send ACK: {e}"))?;
     log_debug!("[daemon/handoff] took over from the previous daemon ({} listeners)", roles.len());

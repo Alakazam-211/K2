@@ -616,8 +616,13 @@ mod imp {
     /// circle (measured on macOS 27: `contents` + a `ContentLayer` survive
     /// `display`). That is the "square under the round light" seen when
     /// Zen's round lights replace the Square style's (or a Style switch
-    /// from Square). Dropping the contents removes it; the system cell
-    /// never needs them. A no-op when there is nothing to drop.
+    /// from Square). Dropping the contents removes it.
+    ///
+    /// On macOS 15 and older the system cell draws the circle INTO those
+    /// contents (no sublayer), so dropping them alone left no lights at all
+    /// until the pointer passed over them (measured on 15.7.7: `contents` set
+    /// at rest, back after `setNeedsDisplay:`). So the button is asked to
+    /// draw again, in the same turn. A no-op when there is nothing to drop.
     fn clear_square_bitmap(btn: id) {
         if btn == nil {
             return;
@@ -629,6 +634,7 @@ mod imp {
         let contents: id = unsafe { msg_send![layer, contents] };
         if contents != nil {
             let _: () = unsafe { msg_send![layer, setContents: nil] };
+            let _: () = unsafe { msg_send![btn, setNeedsDisplay: YES] };
         }
     }
 

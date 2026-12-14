@@ -506,7 +506,7 @@ vendored with `git subtree`.
 | | |
 |--|--|
 | **What** | `vendor/k2-mpc-base` (sessions, presence, store, disk sync, history, blame, erasure, text tools, parity, the export contract, the structure index, comments and claims by node), with its own `NOTICE.md` and `CHANGELOG.md`; and its JS client `k2-mpc-client` 0.27.0 (`vendor/k2-mpc-base/client/src`: the library under the app's Live editor, `src/renderer/components/LiveEditor`) |
-| **Upstream** | Alakazam Labs (K2 Cores), `Alakazam-211/k2-mpc-base`, `v0.28.2`, its cut (provisional, until the tag; crate version `0.28.2`, client `0.27.0`, unchanged since v0.27.0; its native engine stays off: K2 builds no `native` feature) |
+| **Upstream** | Alakazam Labs (K2 Cores), `Alakazam-211/k2-mpc-base`, `v0.28.2`, its cut `3c06676` (crate version `0.28.2`, client `0.27.0`, unchanged since v0.27.0; its native engine stays off: K2 builds no `native` feature) |
 | **License** | **MIT OR Apache-2.0** (Copyright (c) 2026 Alakazam Labs), full texts in the vendored repo's `LICENSE-MIT` and `LICENSE-APACHE` |
 
 Its Rust dependencies, in K2's `Cargo.lock`:

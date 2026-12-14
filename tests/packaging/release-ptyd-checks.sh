@@ -147,7 +147,16 @@ grep -q '^k2_k5_cli_verify_tarball "target/release/bundle/macos/${K2RN_APP_TARBA
 # plays build.rs under K2_STANDALONE_EMBED_MODE=cargo.
 stub="$work/stub"; mkdir -p "$stub" "$work/proj/scripts" "$work/proj/target/release"
 cp "$here/scripts/linux-ptyd-embed.sh" "$work/proj/scripts/"
-printf 'base-daemon-bytes ' > "$work/proj/target/release/k2-daemon"
+cat > "$work/proj/target/release/k2-daemon" <<'EOF'
+#!/bin/sh
+# stale-target-daemon-bytes
+[ -n "${STUB_EXEC_LOG:-}" ] && printf '%s\n' "$*" >> "$STUB_EXEC_LOG"
+if [ "${STUB_DAEMON_RC:-0}" -eq 77 ]; then
+    echo "[k5-switch] this computer runs K5 now"
+    exit 77
+fi
+exit "${STUB_DAEMON_RC:-0}"
+EOF
 chmod 0755 "$work/proj/target/release/k2-daemon"
 cat > "$stub/codesign" <<'EOF'
 #!/bin/bash
@@ -185,7 +194,7 @@ done
 if [ "$sub" = pack ]; then
     [ -f "$daemon" ] && [ -f "$ptyd" ] && [ -f "$exp" ] || exit 1
     cat "$daemon" > "$out"
-    printf ' __K2EMBED ' >> "$out"
+    printf '\n# __K2EMBED ' >> "$out"
     [ "${STUB_NO_EMBED:-0}" = 1 ] || shasum -a 256 "$ptyd" | cut -d' ' -f1 >> "$out"
     [ "${STUB_NO_EXPORT_EMBED:-0}" = 1 ] || shasum -a 256 "$exp" | cut -d' ' -f1 >> "$out"
     chmod +x "$out"
@@ -215,24 +224,80 @@ chmod +x "$stub/codesign" "$stub/cargo"
 app="$work/app/K2.app"
 pdir="$app/Contents/Helpers/$K2_DAEMON_HELPER_APP/Contents/MacOS"
 mkdir -p "$pdir"
-printf 'nested-daemon-bytes ' > "$pdir/k2-daemon"; chmod 0755 "$pdir/k2-daemon"
+cat > "$pdir/k2-daemon" <<'EOF'
+#!/bin/sh
+# nested-daemon-bytes
+[ -n "${STUB_EXEC_LOG:-}" ] && printf '%s\n' "$*" >> "$STUB_EXEC_LOG"
+if [ "${STUB_DAEMON_RC:-0}" -eq 77 ]; then
+    echo "[k5-switch] this computer runs K5 now"
+    exit 77
+fi
+exit "${STUB_DAEMON_RC:-0}"
+EOF
+chmod 0755 "$pdir/k2-daemon"
 head -c 8192 /dev/urandom > "$pdir/$K2_DAEMON_HELPER_PTYD"; chmod 0755 "$pdir/$K2_DAEMON_HELPER_PTYD"
 sha="$(shasum -a 256 "$pdir/$K2_DAEMON_HELPER_PTYD" | cut -d' ' -f1)"
 head -c 8192 /dev/urandom > "$pdir/$K2_DAEMON_HELPER_EXPORT"; chmod 0755 "$pdir/$K2_DAEMON_HELPER_EXPORT"
 esha="$(shasum -a 256 "$pdir/$K2_DAEMON_HELPER_EXPORT" | cut -d' ' -f1)"
+# When BOTH a stale target/release/k2-daemon and a fresh APP helper exe exist,
+# _k2_standalone_base_daemon MUST pick APP's nested k2-daemon first.
+picked_base="$(CARGO_TARGET_DIR="$work/proj/target" _k2_standalone_base_daemon "$app" "$work/proj")"
+[ "$picked_base" = "$pdir/k2-daemon" ] \
+    || { echo "FAIL: _k2_standalone_base_daemon picked '$picked_base', expected APP helper '$pdir/k2-daemon'"; exit 1; }
 : > "$work/cargo.log"
 : > "$work/resign.log"
-STUB_CARGO_LOG="$work/cargo.log" STUB_RESIGN_LOG="$work/resign.log" CARGO_TARGET_DIR="$work/proj/target" PATH="$stub:$PATH" \
+: > "$work/exec.log"
+STUB_CARGO_LOG="$work/cargo.log" STUB_RESIGN_LOG="$work/resign.log" STUB_EXEC_LOG="$work/exec.log" \
+    CARGO_TARGET_DIR="$work/proj/target" PATH="$stub:$PATH" \
     k2_build_standalone_macos_daemon "$app" "$work/standalone" "$work/proj" >/dev/null \
     || { echo "FAIL: the standalone pack with a signed k2-ptyd and k2-export was refused"; exit 1; }
+grep -q "nested-daemon-bytes" "$work/standalone" \
+    || { echo "FAIL: standalone daemon did not pack APP's nested k2-daemon"; exit 1; }
+if grep -q "stale-target-daemon-bytes" "$work/standalone"; then
+    echo "FAIL: standalone daemon packed stale target/release/k2-daemon instead of APP's nested k2-daemon"; exit 1
+fi
 grep -q "$sha" "$work/standalone" || { echo "FAIL: the standalone daemon does not carry the signed k2-ptyd's sha256"; exit 1; }
 grep -q "$esha" "$work/standalone" || { echo "FAIL: the standalone daemon does not carry the signed k2-export's sha256"; exit 1; }
 if grep -q -- "-p k2-daemon" "$work/cargo.log"; then
     echo "FAIL: default macho mode unexpectedly recompiled k2-daemon: $(cat "$work/cargo.log")"; exit 1
 fi
-grep -q -- "^-s - --force " "$work/resign.log" \
-    || { echo "FAIL: default macho mode did not ad-hoc re-sign the packed daemon"; exit 1; }
+grep -q -- "^-s - --force --identifier ${K2_DAEMON_HELPER_EXE} " "$work/resign.log" \
+    || { echo "FAIL: default macho mode did not pass --identifier ${K2_DAEMON_HELPER_EXE} to ad-hoc codesign: $(cat "$work/resign.log")"; exit 1; }
+if grep -q -- "--identifier [^ ]*\.pack\.[^ ]*\.tmp" "$work/resign.log"; then
+    echo "FAIL: ad-hoc codesign used a .pack.<PID>.tmp identifier: $(cat "$work/resign.log")"; exit 1
+fi
+grep -qx -- "--version" "$work/exec.log" \
+    || { echo "FAIL: native-arch standalone pack did not smoke-exec --version: $(cat "$work/exec.log")"; exit 1; }
 rm -f "$work/standalone"
+# Native-arch exec smoke: exit 77 with [k5-switch] passes; exit 137 (AMFI) and exit 1 fail loudly without publishing.
+STUB_DAEMON_RC=77 CARGO_TARGET_DIR="$work/proj/target" PATH="$stub:$PATH" \
+    k2_build_standalone_macos_daemon "$app" "$work/standalone-k5sw" "$work/proj" >/dev/null \
+    || { echo "FAIL: native-arch smoke-exec refused valid exit 77 [k5-switch] daemon"; exit 1; }
+rm -f "$work/standalone-k5sw"
+for bad_rc in 137 1; do
+    if STUB_DAEMON_RC="$bad_rc" CARGO_TARGET_DIR="$work/proj/target" PATH="$stub:$PATH" \
+        k2_build_standalone_macos_daemon "$app" "$work/standalone-bad-exec" "$work/proj" >/dev/null 2>&1; then
+        echo "FAIL: native-arch smoke-exec passed with daemon rc=$bad_rc"; exit 1
+    fi
+    [ ! -e "$work/standalone-bad-exec" ] || { echo "FAIL: daemon with rc=$bad_rc was published"; exit 1; }
+done
+# Cross-arch pack skips native --version smoke-exec cleanly (even if stub daemon would return 137).
+cross_target="x86_64-apple-darwin"
+[ "$(uname -m)" = x86_64 ] && cross_target="aarch64-apple-darwin"
+: > "$work/exec.log"
+STUB_DAEMON_RC=137 STUB_EXEC_LOG="$work/exec.log" K2_MAC_TARGET="$cross_target" \
+    CARGO_TARGET_DIR="$work/proj/target" PATH="$stub:$PATH" \
+    k2_build_standalone_macos_daemon "$app" "$work/standalone-cross" "$work/proj" >/dev/null \
+    || { echo "FAIL: cross-arch standalone pack failed"; exit 1; }
+[ ! -s "$work/exec.log" ] \
+    || { echo "FAIL: cross-arch standalone pack unexpectedly executed target binary: $(cat "$work/exec.log")"; exit 1; }
+rm -f "$work/standalone-cross"
+# Fallback when APP's nested k2-daemon is absent: falls back to target/release/k2-daemon.
+mv "$pdir/k2-daemon" "$work/nested-daemon.keep"
+fallback_base="$(CARGO_TARGET_DIR="$work/proj/target" _k2_standalone_base_daemon "$app" "$work/proj")"
+[ "$fallback_base" = "$work/proj/target/release/k2-daemon" ] \
+    || { echo "FAIL: fallback base daemon picked '$fallback_base', expected '$work/proj/target/release/k2-daemon'"; exit 1; }
+mv "$work/nested-daemon.keep" "$pdir/k2-daemon"
 # Compute-Intel path: target/x86_64-apple-darwin/release/k2-daemon absent;
 # packs directly from APP's nested k2-daemon with zero Intel cargo compile.
 : > "$work/cargo.log"

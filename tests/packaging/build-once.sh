@@ -119,6 +119,7 @@ while [ $# -gt 0 ]; do
 done
 if [ "$sub" = pack ]; then
     cat "$daemon" > "$out"
+    printf '\n# ' >> "$out"
     shasum -a 256 "$ptyd" | cut -d' ' -f1 >> "$out"
     shasum -a 256 "$exp" | cut -d' ' -f1 >> "$out"
     chmod +x "$out"
@@ -150,7 +151,11 @@ PY
                 # STUB_LEAK_K5=1: a k5-cli that kept the builder's home.
                 [ "${STUB_LEAK_K5:-0}" = 1 ] && printf '\0/home/%s/.cargo/registry/src/y-1.0/src/lib.rs\0' "$(id -un)" >> "$out/$a"
             else
-                printf 'bin %s ' "$a" > "$out/$a"
+                if [ "$a" = k2-daemon ]; then
+                    printf '#!/bin/sh\n# bin %s\nexit 0\n' "$a" > "$out/$a"
+                else
+                    printf 'bin %s ' "$a" > "$out/$a"
+                fi
                 if [ "$a" = k2-daemon ] && [ -n "${K2_PTYD_EMBED:-}" ]; then
                     shasum -a 256 "$K2_PTYD_EMBED" | cut -d' ' -f1 >> "$out/$a"
                 fi

@@ -417,14 +417,16 @@ k2_daemon_helper_sign() {
 # Modes (K2_STANDALONE_EMBED_MODE, default: macho):
 #   macho  (R4 / A-V9, default) — compile k2-daemon ONCE per arch. Take the
 #          already-built k2-daemon (target/[<triple>/]release/k2-daemon, or
-#          APP's nested k2-daemon in compute-Intel / resume runs), strip its
+#          the app's nested k2-daemon (falling back to target/[<triple>/]release/k2-daemon
+#          only when the app bundle has no helper exe), strip its
 #          LC_CODE_SIGNATURE, inject a page-aligned read-only non-executable
 #          LC_SEGMENT_64 (__K2EMBED / __payload, K2_EMBED_V1 format) before
 #          __LINKEDIT via host `k2-embed-pack`, re-sign ad-hoc with
-#          `codesign -s - --force` (for Apple Silicon AMFI), and verify.
-#          Eliminates the 2nd full compile + fat-LTO link (~20-29m/arch) and
-#          avoids any local Intel compile in compute-Intel mode.
-#   cargo  (legacy fallback) — re-run `cargo build` with K2_PTYD_EMBED and
+#          `codesign -s - --force --identifier "$K2_DAEMON_HELPER_EXE"` (for
+#          Apple Silicon AMFI), verify, and smoke-exec `--version` on native arch.
+#          Eliminates the 2nd full compile + fat-LTO link and avoids any local
+#          Intel compile in compute-Intel mode.
+#   cargo  (legacy fallback): re-run `cargo build` with K2_PTYD_EMBED and
 #          K2_EXPORT_EMBED (`include_bytes!`).
 k2_build_standalone_macos_daemon() {
     local app="$1" out="$2" project="${3:-$PWD}" mode="${K2_STANDALONE_EMBED_MODE:-macho}" base
@@ -445,12 +447,17 @@ k2_build_standalone_macos_daemon() {
     echo "  ✓ Standalone macOS daemon embeds the signed k2-ptyd and k2-export: $out"
 }
 
-# Locate the already-compiled base k2-daemon Mach-O for this arch: prefer
-# Step 2's target output (never Developer-ID-signed), falling back to APP's
-# nested k2-daemon (compute-Intel or resumed runs where target/ is absent;
-# k2-embed-pack strips its LC_CODE_SIGNATURE before injecting __K2EMBED).
+# Locate the already-compiled base k2-daemon Mach-O for this arch: always
+# prefer APP's nested k2-daemon first (exact shipped build; k2-embed-pack
+# strips its LC_CODE_SIGNATURE cleanly before injecting __K2EMBED), falling
+# back to target/[<triple>/]release/k2-daemon only when APP has no helper exe.
 _k2_standalone_base_daemon() {
     local app="$1" project="$2" rel helper_exe
+    helper_exe="$(k2_daemon_helper_exe "$app")"
+    if [ -f "$helper_exe" ]; then
+        printf '%s' "$helper_exe"
+        return 0
+    fi
     rel="${CARGO_TARGET_DIR:-target}/release"
     if [ -n "${K2_MAC_TARGET:-}" ]; then
         rel="${CARGO_TARGET_DIR:-target}/$K2_MAC_TARGET/release"
@@ -460,12 +467,7 @@ _k2_standalone_base_daemon() {
         printf '%s' "$rel/k2-daemon"
         return 0
     fi
-    helper_exe="$(k2_daemon_helper_exe "$app")"
-    if [ -f "$helper_exe" ]; then
-        printf '%s' "$helper_exe"
-        return 0
-    fi
-    echo "FATAL: no built k2-daemon found at $rel/k2-daemon or $helper_exe" >&2
+    echo "FATAL: no built k2-daemon found at $helper_exe or $rel/k2-daemon" >&2
     return 1
 }
 
@@ -505,7 +507,7 @@ _k2_standalone_pack() {
         trap 'rm -f "$tmp"' EXIT
         "$packer" pack --daemon "$base" --ptyd "$ptyd" --export "$exp" --out "$tmp" \
             || { echo "FATAL: k2-embed-pack failed for $base" >&2; exit 1; }
-        codesign -s - --force "$tmp" \
+        codesign -s - --force --identifier "$K2_DAEMON_HELPER_EXE" "$tmp" \
             || { echo "FATAL: ad-hoc codesign failed on packed standalone daemon" >&2; exit 1; }
         codesign --verify --strict "$tmp" \
             || { echo "FATAL: ad-hoc codesign verify failed on packed standalone daemon" >&2; exit 1; }
@@ -521,6 +523,30 @@ _k2_standalone_pack() {
         fi
         k2_assert_no_build_paths "$tmp" || exit 1
         chmod 0755 "$tmp" || exit 1
+        # Smoke-exec the ad-hoc signed packed daemon on native arch before
+        # publishing so any AMFI SIGKILL (rc 137) or dyld load failure aborts
+        # before replacing $out. Cross-arch packs skip execution cleanly.
+        host_arch="$(uname -m)"
+        case "$host_arch" in aarch64) host_arch="arm64" ;; esac
+        case "${K2_MAC_TARGET:-}" in
+            "") target_arch="$host_arch" ;;
+            x86_64-*) target_arch="x86_64" ;;
+            aarch64-*|arm64-*) target_arch="arm64" ;;
+            *) target_arch="${K2_MAC_TARGET%%-*}" ;;
+        esac
+        if [ "$host_arch" = "$target_arch" ]; then
+            exec_rc=0
+            exec_out="$("$tmp" --version 2>&1)" || exec_rc=$?
+            if [ "$exec_rc" -eq 137 ]; then
+                echo "FATAL: packed standalone daemon SIGKILL'd at exec (137 = AMFI). Output: ${exec_out:0:400}" >&2
+                exit 1
+            fi
+            if [ "$exec_rc" -eq 77 ] && [[ "$exec_out" == *"[k5-switch] "* ]]; then
+                exec_rc=0
+            fi
+            [ "$exec_rc" -eq 0 ] \
+                || { echo "FATAL: packed standalone daemon --version exited rc=$exec_rc: ${exec_out:0:400}" >&2; exit 1; }
+        fi
         mv "$tmp" "$out" || exit 1
         trap - EXIT
     )
@@ -699,7 +725,11 @@ k2_standalone_macos_daemon_finish() {
     [ "$K2_STANDALONE_RC" = 0 ] \
         || { echo "FATAL: no standalone daemon (background build exit: ${K2_STANDALONE_RC:-never started})" >&2; return 1; }
     grep -E '^( *(Compiling|Finished) |k2-embed-pack: )' "$stage/build.log" | sed 's/^ */  build: /' || true
-    # What is embedded must be what ships: the stapled app's signed files.
+    # What is embedded and packed must be what ships: the stapled app's signed files.
+    if [ "${K2_STANDALONE_EMBED_MODE:-macho}" = macho ] || [ -f "$stage/embed/k2-daemon" ]; then
+        cmp -s "$stage/embed/k2-daemon" "$(k2_daemon_helper_exe "$app")" \
+            || { echo "FATAL: the base k2-daemon packed into the standalone daemon is not the one in the shipped app" >&2; return 1; }
+    fi
     cmp -s "$stage/embed/k2-ptyd" "$(k2_daemon_helper_ptyd "$app")" \
         || { echo "FATAL: the k2-ptyd embedded in the standalone daemon is not the one in the shipped app" >&2; return 1; }
     cmp -s "$stage/embed/k2-export" "$(k2_daemon_helper_export "$app")" \

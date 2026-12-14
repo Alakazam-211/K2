@@ -47,13 +47,12 @@
 #   the run's summary (K2_INTEL_COMPUTE_FELL_BACK). By then the Apple
 #   silicon app is signed, so building here beats stopping;
 #   K2_INTEL_COMPUTE_FALLBACK=stop stops the release instead.
-# Step 7.2 still builds the Intel standalone daemon (k2-daemon-macos-x86_64)
-#   here, in the background during the notarization waits: it embeds the
-#   k2-ptyd and k2-export signed here, so it can't be built before them,
-#   and the node's target/ is not this Mac's. With the app from compute that
-#   build starts from a cold target/x86_64-apple-darwin (every sidecar
-#   crate). Moving it to the node needs the signed helpers sent to a second
-#   job (K2 Compute has no job inputs yet) or the post-link embed (R4).
+# Step 7.2 packs the Intel standalone daemon (k2-daemon-macos-x86_64) here
+#   in the background during the notarization waits: default macho mode
+#   injects the locally signed k2-ptyd and k2-export directly into a copy of
+#   the fetched app's nested k2-daemon via host k2-embed-pack (no Intel
+#   cargo compile needed; K2_STANDALONE_EMBED_MODE=cargo keeps the legacy
+#   cold-target cross-compile fallback).
 #
 # Workspace & brand in compute mode, as scripts/lib/compute-release.sh:
 #   - --workspace "$K2_COMPUTE_WORKSPACE" (so the job runs as that workspace)

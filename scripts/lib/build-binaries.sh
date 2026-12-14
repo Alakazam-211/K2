@@ -52,8 +52,11 @@
 # the app no longer links k2-core (0.46.3 k2-client split), so the daemon
 # side is where the shared tree is.
 #
-# The Step 8.5 standalone daemon (k2_build_standalone_macos_daemon) builds
-# with the same array, so it reuses every crate and only relinks k2-daemon.
+# The Step 8.5 standalone daemon (k2_build_standalone_macos_daemon) packs the
+# signed helpers directly into a copy of the app's nested k2-daemon via
+# __K2EMBED (default macho mode, no second compile or link). Under the legacy
+# K2_STANDALONE_EMBED_MODE=cargo fallback it uses the same array, so it reuses
+# every crate and only relinks k2-daemon.
 #
 # What this step also saves: `-p k2-daemon` alone used to build every
 # k2-daemon bin, including k2-mail-helper, which K2.app does not ship (a
@@ -141,10 +144,9 @@ k2_clear_failed_cmake_dirs() {
 # build` gets its own, K2_MAC_TAURI_TARGET_DIR (default target/tauri, kept
 # warm between builds like target/), and its bundle dir is moved to
 # target/release/bundle afterwards, where every caller looks for K2.app.
-# The sidecars keep target/ (Step 8.5's standalone daemon and dev builds
-# reuse it). The critical path is the sidecars (k2-core, then k2-daemon,
-# then its fat-LTO link: 17–21 min on mac-b); `tauri build` (4–7.5 min)
-# finishes inside it.
+# The sidecars keep target/ (dev builds and the legacy cargo standalone
+# fallback reuse it). The critical path is the sidecars (k2-core, then
+# k2-daemon, then its fat-LTO link); `tauri build` finishes inside it.
 #
 # Job split (16 GB / 10 cores on mac-b): the sidecars get most cores, the
 # tauri build a third (K2_MAC_SIDECAR_JOBS / K2_MAC_TAURI_JOBS override).
@@ -180,8 +182,8 @@ _k2_tauri_build_bg() {
 
 # The sidecar build. k2-ptyd rides beside the daemon in K2 Daemon.app
 # (prd-k2-ptyd-v1 §7.1); k2-node never links k2-core (CN26). One call, one
-# feature resolution (see the header); k2_build_standalone_macos_daemon
-# uses the same array.
+# feature resolution (see the header); the legacy K2_STANDALONE_EMBED_MODE=cargo
+# fallback in k2_build_standalone_macos_daemon uses the same array.
 _k2_mac_sidecar_cargo() {
     k2_mac_target_args
     k2_path_mapped cargo build --release "${K2_MAC_SIDECAR_CARGO_ARGS[@]}" ${K2_MAC_TARGET_ARGS[@]+"${K2_MAC_TARGET_ARGS[@]}"}

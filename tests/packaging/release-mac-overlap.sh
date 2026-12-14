@@ -23,7 +23,7 @@ stub="$work/stub"
 proj="$work/proj"
 mkdir -p "$stub" "$proj/scripts" "$proj/target/release"
 cp "$ROOT/scripts/linux-ptyd-embed.sh" "$proj/scripts/"
-printf 'base-daemon-bytes ' > "$proj/target/release/k2-daemon"
+printf '#!/bin/sh\n# base-daemon-bytes\nexit 0\n' > "$proj/target/release/k2-daemon"
 chmod +x "$proj/target/release/k2-daemon"
 
 # cargo builds stub host k2-embed-pack (default macho mode) or plays build.rs
@@ -57,6 +57,7 @@ while [ $# -gt 0 ]; do
 done
 if [ "$sub" = pack ]; then
     cat "$daemon" > "$out"
+    printf '\n# ' >> "$out"
     shasum -a 256 "$ptyd" | cut -d' ' -f1 >> "$out"
     shasum -a 256 "$exp" | cut -d' ' -f1 >> "$out"
     chmod +x "$out"
@@ -120,6 +121,7 @@ unset CARGO_TARGET_DIR SDKROOT
 app="$work/app/K2.app"
 pdir="$app/Contents/Helpers/$K2_DAEMON_HELPER_APP/Contents/MacOS"
 mkdir -p "$pdir"
+printf '#!/bin/sh\n# nested-daemon-bytes\nexit 0\n' > "$pdir/k2-daemon"; chmod 0755 "$pdir/k2-daemon"
 head -c 8192 /dev/urandom > "$pdir/$K2_DAEMON_HELPER_PTYD"; chmod 0755 "$pdir/$K2_DAEMON_HELPER_PTYD"
 head -c 8192 /dev/urandom > "$pdir/$K2_DAEMON_HELPER_EXPORT"; chmod 0755 "$pdir/$K2_DAEMON_HELPER_EXPORT"
 sha="$(shasum -a 256 "$pdir/$K2_DAEMON_HELPER_PTYD" | cut -d' ' -f1)"
@@ -133,8 +135,8 @@ STUB_SLEEP=2 k2_standalone_macos_daemon_start "$app" "$stage" "$proj" > "$work/s
 check '[ $(( $(date +%s) - t0 )) -lt 2 ] && [ -n "$K2_STANDALONE_PID" ] && kill -0 "$K2_STANDALONE_PID"' \
     "start returns at once with the build running" "$(cat "$work/start.log")"
 check 'k2_standalone_macos_daemon_poll "$stage"' "poll while it runs: 0"
-check 'cmp -s "$stage/embed/k2-ptyd" "$pdir/k2-ptyd" && cmp -s "$stage/embed/k2-export" "$pdir/k2-export"' \
-    "it embeds COPIES of the signed k2-ptyd and k2-export"
+check 'cmp -s "$stage/embed/k2-daemon" "$pdir/k2-daemon" && cmp -s "$stage/embed/k2-ptyd" "$pdir/k2-ptyd" && cmp -s "$stage/embed/k2-export" "$pdir/k2-export"' \
+    "it embeds COPIES of the shipped k2-daemon, k2-ptyd and k2-export"
 want_pack="build --release -p k2-embed --bin k2-embed-pack"
 k2_standalone_macos_daemon_finish "$app" "$stage" "$work/out-daemon" > "$work/finish.log" 2>&1 \
     && pass "finish waits and succeeds" || fail "finish waits and succeeds" "$(cat "$work/finish.log")"
@@ -143,6 +145,18 @@ check '[ "$(cut -f1 "$work/cargo.calls")" = "$want_pack" ]' \
 check 'grep -q "$sha" "$work/out-daemon" && grep -q "$esha" "$work/out-daemon"' "the published daemon embeds the shipped ptyd and export"
 check 'grep -q "build: k2-embed-pack: packed" "$work/finish.log" && grep -q "waiting for the background" "$work/finish.log"' \
     "finish shows the __K2EMBED pack summary" "$(cat "$work/finish.log")"
+
+# The app's k2-daemon changes after the start: finish refuses to publish.
+rm -f "$work/out-daemon"
+k2_standalone_macos_daemon_start "$app" "$stage" "$proj" > /dev/null 2>&1
+cp "$pdir/k2-daemon" "$work/daemon.keep"; printf '#!/bin/sh\n# changed-daemon\nexit 0\n' > "$pdir/k2-daemon"
+if k2_standalone_macos_daemon_finish "$app" "$stage" "$work/out-daemon" > "$work/finish2b.log" 2>&1; then
+    fail "a base k2-daemon that differs from the shipped one is refused" "$(cat "$work/finish2b.log")"
+else
+    check '[ ! -e "$work/out-daemon" ] && grep -q "is not the one in the shipped app" "$work/finish2b.log"' \
+        "a base k2-daemon that differs from the shipped one is refused" "$(cat "$work/finish2b.log")"
+fi
+cp "$work/daemon.keep" "$pdir/k2-daemon"
 
 # The app's k2-ptyd changes after the start (what Step 4's staple must
 # never do): finish refuses to publish.

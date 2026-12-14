@@ -2575,13 +2575,14 @@ k2dry_step 3.6 "Standalone daemon build (background)"
 _rt_step 3.6 "Standalone daemon build (starts in the background)"
 # Steps 4–7.5 are mostly waiting on Apple (three notarizations, 3–5 min
 # each) with the CPU idle, so:
-#  - Step 8.5's standalone daemon (k2-daemon recompiled with the k2-ptyd and
-#    k2-export Step 3 signed embedded, then its fat-LTO link: 15–18 min)
-#    builds in the background from here, from copies of those signed files.
-#    Step 8.5 waits for it and checks the copies are byte for byte the ones
-#    in the shipped (stapled) app. Polled after Steps 4 and 7, so a failed
-#    build stops the release early. K2_STANDALONE_DAEMON_EARLY=0 builds it
-#    at Step 8.5 in the foreground as before.
+#  - Step 8.5's standalone daemon (packed from the app's nested k2-daemon
+#    with the signed k2-ptyd and k2-export injected into __K2EMBED via
+#    k2-embed-pack, or the legacy cargo fallback under
+#    K2_STANDALONE_EMBED_MODE=cargo) runs in the background from here, from
+#    copies of those signed files. Step 8.5 waits for it and checks the copies
+#    are byte for byte the ones in the shipped (stapled) app. Polled after
+#    Steps 4 and 7, so a failed pack stops the release early.
+#    K2_STANDALONE_DAEMON_EARLY=0 runs it at Step 8.5 in the foreground.
 #  - k2-node's own notarization (Step 8.55) is submitted at Step 4 beside
 #    the app's (below) and collected at Step 8.55.
 # Nothing here signs or publishes anything; the order of every signing,
@@ -2882,11 +2883,11 @@ _rt_step 7.5 "Clean-VM new-user pairing smoke"
 if [ "$SKIP_SMOKE" = 0 ]; then
 echo ""
 echo "Step 7.5: Clean-VM new-user pairing smoke..."
-# The VM takes up to 8 GB and the standalone daemon's build (Step 3.6) can
-# take 8 GB on its own (k2-daemon's compile and fat-LTO link), on a 16 GB
-# Mac: let the build finish first rather than swap under the smoke's
-# timeouts. By now (after three notarizations' worth of waiting) little of
-# it is usually left. K2_STANDALONE_OVERLAP_VM=1 runs them together.
+# The VM takes up to 8 GB, and under K2_STANDALONE_EMBED_MODE=cargo the
+# fallback rebuild can also take up to 8 GB on a 16 GB Mac (default macho
+# mode finishes in seconds). Let any still-running background standalone
+# daemon job finish first rather than compete with the VM smoke's timeouts.
+# K2_STANDALONE_OVERLAP_VM=1 runs them together.
 if [ "${K2_STANDALONE_OVERLAP_VM:-0}" != "1" ] && [ -n "$K2_STANDALONE_PID" ]; then
     echo "  letting the background standalone daemon build finish before the VM starts..."
     _rt_start 7.5:standalone-wait "Wait for the background standalone daemon build"
@@ -2930,10 +2931,16 @@ echo "Step 8.5: Collecting standalone macOS daemon (+ compute stage)..."
 DIST_DIR="$PROJECT_DIR/target/release/daemon-dist"
 mkdir -p "$DIST_DIR"
 
-# The native standalone daemon: the Step 2 daemon rebuilt with the k2-ptyd
-# that Step 3 signed inside K2.app embedded (prd-k2-ptyd-v1 P84, as the
-# Linux daemons do), because the standalone install and the daemon
-# self-update fetch only `k2-daemon`.
+# The native standalone daemon: packs the signed k2-ptyd and k2-export from
+# K2.app into a copy of the app's nested k2-daemon via Mach-O __K2EMBED
+# injection (k2-embed-pack, avoiding a second full compile and fat-LTO link;
+# K2_STANDALONE_EMBED_MODE=cargo keeps the legacy Pass-2 cargo rebuild
+# fallback). Standalone installs and daemon self-update fetch only
+# `k2-daemon`; the app's own nested daemon is already signed and is NOT
+# changed. Since 0.46.13 this runs in the background from Step 3.6 during
+# the notarization waits; here it is collected and checked byte for byte
+# against the shipped app. A resumed run (K2_RELEASE_RESUME, no Step 3.6)
+# or K2_STANDALONE_DAEMON_EARLY=0 runs it here in the foreground.
 MAC_ASSET="k2-daemon-macos-aarch64"
 _rt_start 8.5:standalone-daemon "Standalone daemon: collect the background build (or build it here)"
 if [ -n "$K2_STANDALONE_PID" ] || [ -n "$K2_STANDALONE_RC" ]; then

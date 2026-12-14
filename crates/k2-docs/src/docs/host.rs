@@ -290,6 +290,10 @@ pub fn agent_rights(agent_project: &str, space: &str, rel: &str, store: Option<&
     if !k2_core::connections::are_local_peers(agent_project, space) {
         return Err(CrossRefusal::NotConnected);
     }
+    // Set-aside history keys stay within their owning workspace.
+    if super::carry::is_shelf(rel) {
+        return Err(CrossRefusal::NotShared);
+    }
     let granted = store.and_then(|st| match super::shares::grant_all(st, space, agent_project, rel) {
         Ok(g) => g,
         Err(e) => {

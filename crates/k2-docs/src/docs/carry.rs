@@ -448,6 +448,13 @@ fn shelf(rel: &str) -> String {
     format!("{} (earlier history {}){}", &rel[..dot], uuid::Uuid::new_v4().simple(), &rel[dot..])
 }
 
+/// Whether `rel` is a name [`shelf`] made: a document only the workspace itself
+/// may open.
+pub(super) fn is_shelf(rel: &str) -> bool {
+    let name = rel.rsplit('/').next().unwrap_or(rel);
+    name.split_once(" (earlier history ").and_then(|(_, rest)| rest.split_once(')')).is_some_and(|(id, _)| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
 /// Every file under `dir`, `/`-joined and relative to it. Links are not
 /// followed; git's own folders hold no documents.
 fn files_in(dir: &Path) -> Vec<String> {
@@ -541,6 +548,10 @@ mod tests {
             assert!(s.starts_with(start) && s.ends_with(end), "{rel}: {s}");
         }
         assert_ne!(shelf("a.md"), shelf("a.md"));
+        for rel in ["a/b.md", "Makefile", "x (copy).tar.gz"] {
+            assert!(is_shelf(&shelf(rel)) && !is_shelf(rel), "{rel}");
+        }
+        assert!(!is_shelf("notes (earlier history of the house).md"), "a person's own name");
     }
 
     #[test]

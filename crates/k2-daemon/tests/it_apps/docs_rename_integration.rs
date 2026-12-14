@@ -959,6 +959,125 @@ async fn j_created_file_starts_fresh_history_for_all_callers() {
     fresh_history_after_path_reuse("create").await;
 }
 
+/// Set-aside entries stay within their owning workspace.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn k_set_aside_entries_stay_in_their_workspace() {
+    let rig = Rig::new().await;
+    let other = seed_ws(&rig.env, "other");
+    k2_core::db::shared()
+        .lock()
+        .execute(
+            "INSERT INTO workspace_relations (id, source_project_id, target_project_id, relation_type, created_at) VALUES ('rel', ?1, ?2, 'peer', 1)",
+            rusqlite::params![rig.ws.id, other.id],
+        )
+        .expect("connect the two workspaces");
+    rig.text_doc("shared/live.md").await;
+    rig.doc("share", "shared", json!({ "with": other.handle, "history": true, "write": true })).await;
+    rig.prior_doc("shared/beta.md").await;
+    rig.ok("/cli/fs/create", json!({ "path": rig.abs("shared/beta.md") })).await;
+    let aside = stored().into_iter().map(|(k, _)| k.path).find(|p| p.contains("(earlier history ")).expect("beta's prior entry is kept");
+    let (theirs, ours) = (passport(&other), passport(&rig.ws));
+    let h = rig.ws.handle.clone();
+    let abs = rig.abs(&aside);
+
+    // Without and with a file of that name.
+    for placed in [false, true] {
+        if placed {
+            rig.write(&aside, b"");
+            assert!(rig.ask("versions", &aside).await.to_string().contains("draft of shared/beta.md"), "a person of the workspace opens it");
+            let r = get(rig.port, "/cli/docs/versions", &ours, &format!("path={}", enc(&aside))).await;
+            assert!(r.status == 200 && r.body.contains("draft of shared/beta.md"), "so does its own agent: {}", r.body);
+        }
+        // Every docs answer, with and without a path.
+        let mut seen = String::new();
+        for q in [String::new(), format!("workspace={h}"), format!("workspace={h}&path=shared"), format!("workspace={h}&path=shared/beta.md"), format!("workspace={h}&path=shared/live.md")] {
+            for verb in ["cores", "status", "activity", "approvals", "versions", "log", "who", "shares", "read"] {
+                seen.push_str(&get(rig.port, &format!("/cli/docs/{verb}"), &theirs, &q).await.body);
+            }
+        }
+        assert!(seen.contains("live.md"), "the shared documents answer: {seen}");
+        assert!(!seen.contains("earlier history"), "placed={placed}: set-aside names aren't listed: {seen}");
+        // The exact name.
+        for path in [aside.as_str(), abs.as_str()] {
+            for verb in ["read", "versions", "log", "status", "approvals", "activity", "blame", "who"] {
+                let r = get(rig.port, &format!("/cli/docs/{verb}"), &theirs, &format!("workspace={h}&path={}", enc(path))).await;
+                assert!(matches!(r.status, 403 | 404), "placed={placed}: docs/{verb} {path}: {} {}", r.status, r.body);
+                assert!(!r.body.contains("draft of") && !r.body.contains("first line"), "{}", r.body);
+            }
+            for (verb, body) in [("tool", json!({ "argv": ["cat"] })), ("write", json!({ "base": "live", "text": "x" })), ("export", json!({ "target": "as-is", "fetch": true }))] {
+                let mut body = body;
+                body["workspace"] = json!(h);
+                body["path"] = json!(path);
+                let r = post(rig.port, &format!("/cli/docs/{verb}"), &theirs, body).await;
+                assert!(matches!(r.status, 403 | 404), "placed={placed}: docs/{verb} {path}: {} {}", r.status, r.body);
+            }
+        }
+    }
+}
+
+/// Not a check but a measurement (`--run-ignored only`): a folder of 100,000
+/// files with 10 documents, one of them open with an edit not on disk yet, is
+/// renamed while somebody types in a document elsewhere.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "a measurement: 100,000 files"]
+async fn z_how_long_a_folder_of_100_000_files_takes() {
+    use std::time::Instant;
+    let rig = Rig::new().await;
+    for d in 0..100 {
+        let dir = rig.ws.path.join(format!("big/{}/{d}", d % 10));
+        std::fs::create_dir_all(&dir).expect("folder");
+        for f in 0..1000 {
+            std::fs::write(dir.join(format!("module-{f}.js")), b"x").expect("file");
+        }
+    }
+    for n in 0..10 {
+        rig.text_doc(&format!("big/{n}/{n}/note.md")).await;
+    }
+    let bare = Instant::now();
+    std::fs::rename(rig.ws.path.join("big"), rig.ws.path.join("big2")).expect("rename");
+    let bare = bare.elapsed();
+    std::fs::rename(rig.ws.path.join("big2"), rig.ws.path.join("big")).expect("rename");
+
+    rig.write("elsewhere.md", b"");
+    let (mut open, welcome) = tab(rig.port, &rig.abs("big/0/0/note.md")).await;
+    type_at_end(&mut open, &welcome, "the last words\n").await;
+    let (mut typist, w) = tab(rig.port, &rig.abs("elsewhere.md")).await;
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let typing = tokio::spawn({
+        let stop = stop.clone();
+        async move {
+            let (mut version, mut len, mut op, mut worst) = (w["version"].as_u64().expect("version"), 0, 0u64, Duration::ZERO);
+            while !stop.load(std::sync::atomic::Ordering::SeqCst) {
+                op += 1;
+                let at = Instant::now();
+                typist
+                    .send(Message::Text(json!({ "type": "edit", "op": op, "root": "source", "base": version, "hunks": [{ "start": len, "end": len, "insert": "x" }] }).to_string()))
+                    .await
+                    .expect("send");
+                version = frame(&mut typist, "ack").await["version"].as_u64().expect("version");
+                worst = worst.max(at.elapsed());
+                len += 1;
+                // A person's pace: faster is held to the edit rate.
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+            (op, worst)
+        }
+    });
+    let mut took = Vec::new();
+    for (from, to) in [("big", "moved"), ("moved", "again")] {
+        let at = Instant::now();
+        rig.rename(from, to).await;
+        took.push(at.elapsed());
+    }
+    let at = Instant::now();
+    k2_daemon::docs::carry::made_new(&rig.ws.path.join("again"));
+    let made = at.elapsed();
+    stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    let (edits, worst) = typing.await.expect("the typist");
+    println!("MEASURED bare rename {bare:?}; the route {took:?}; made_new over the same folder {made:?}; {edits} edits elsewhere meanwhile, slowest answer {worst:?}");
+    assert!(rig.text("again/0/0/note.md").ends_with("the last words\n"));
+}
+
 // ── i: the docs store never stands in a plain file's way ─────────────
 
 async fn plain_files_rename_and_move(rig: &Rig, what: &str) {

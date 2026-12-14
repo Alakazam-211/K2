@@ -11,7 +11,8 @@
 //! 3. every document in it is rekeyed and its tabs are told
 //!    (`Runtime::rekey`, the session's `file_moved`); one that can't be puts
 //!    everything back, the name on disk too;
-//! 4. the file shares follow.
+//! 4. the file shares follow;
+//! 5. all of it waits for the disk once ([`durable`]), before the answer.
 //!
 //! **A file that isn't a document never waits for the store:** with the store
 //! closed, off or damaged the rename goes through, with a WARN line.
@@ -115,7 +116,11 @@ pub fn move_entries(sources: &[String], destination: &str, no_follow: bool) -> R
 pub fn rename(who: &DocCaller, old: &Path, new: &Path, on_disk: impl FnOnce() -> Result<(), String>) -> Result<usize, Failed> {
     let done = Carry::plan(who, old, new).and_then(|plan| {
         on_disk().map_err(Failed::Disk)?;
-        plan.map_or(Ok(0), Carry::settle)
+        let Some(c) = plan else { return Ok(0) };
+        let (store, before) = (c.store.clone(), c.store.commits());
+        let moved = c.settle();
+        durable(&store, before);
+        moved
     });
     done.inspect_err(|e| e.log(old))
 }
@@ -126,6 +131,7 @@ pub fn rename(who: &DocCaller, old: &Path, new: &Path, on_disk: impl FnOnce() ->
 pub fn made_new(path: &Path) {
     let Some((rt, store)) = open_store(path) else { return };
     let Some(at) = path.canonicalize().ok().and_then(Place::of) else { return };
+    let before = store.commits();
     let one = |sub: &str, left: &HashMap<String, Vec<u8>>| -> Result<(), SessionError> {
         let (key, abs) = at.file(sub);
         // No history stayed elsewhere for this file either.
@@ -141,6 +147,20 @@ pub fn made_new(path: &Path) {
     let done = left_rows(&store, &at.space).map_err(SessionError::from).and_then(|left| subs.iter().try_for_each(|sub| one(sub, &left)));
     if let Err(e) = done {
         log_debug!("[docs] WARN: {} is new; its existing store entry isn't set aside: {e}", at.rel);
+    }
+    durable(&store, before);
+}
+
+/// The store returns from a change before it is on disk (grouped commits), and
+/// the new name is there already: a power cut in between would leave a history
+/// under the old one. So anything changed since `before` is flushed, once for
+/// the whole file or folder. A failure is the log's: the changes stand.
+fn durable(store: &DocStore, before: u64) {
+    if store.commits() == before {
+        return;
+    }
+    if let Err(e) = store.flush() {
+        log_debug!("[docs] WARN: a rename's histories wait for the next flush: {e}");
     }
 }
 

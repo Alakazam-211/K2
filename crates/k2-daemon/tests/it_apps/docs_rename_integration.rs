@@ -347,7 +347,12 @@ async fn c_a_renamed_or_moved_folder_keeps_every_document_in_it() {
     // A folder whose name only starts the same is none of its business.
     let near = rig.text_doc("site-old/index.md").await;
 
+    let store = k2_daemon::docs::runtime().expect("the docs runtime").store().expect("the store");
+    let before = store.commits();
     rig.rename("site", "web").await;
+    // Its three documents moved, and that is on disk before the answer.
+    assert!(store.durable_through() >= before + 3, "{} on disk of {}, {before} before", store.durable_through(), store.commits());
+    drop(store);
     rig.kept("web/index.md", &top, "a folder rename").await;
     rig.kept("web/pages/about/team.md", &deep, "a folder rename").await;
     rig.kept("web/pages/logo.png", &pic, "a folder rename").await;

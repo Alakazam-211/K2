@@ -13,6 +13,7 @@ export default defineConfig({
   use,
   projects: [
     { name: 'webkit', use: { browserName: 'webkit' } },
-    { name: 'chromium', use: { browserName: 'chromium' } },
+    // Playwright hides every bar in Chromium; here they are the point.
+    { name: 'chromium', use: { browserName: 'chromium', launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } } },
   ],
 })

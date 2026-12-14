@@ -271,6 +271,20 @@ html[data-scheme="light"] { color-scheme: light; }
 :where(:is(select, input, progress, meter, audio, video, iframe):not([data-zen-root] *, .mpc-editor *)) {
   color-scheme: normal;
 }
+/* And the track is see-through, so it is whatever it lies on: only a quiet thumb
+   of the theme's shows. Safari 26.2, Chromium and later know this; an older
+   engine keeps its own dark or light bar. Only where bars take room
+   (lib/scroll-bar-width.ts stamps it): one that hides is the system's, thumb and
+   all. Where an element's bar is drawn by its own ::-webkit-scrollbar rules, this
+   would switch them off: it stays `auto` there, and goes on for what is inside.
+   Gardens keep theirs. */
+html[data-bars-take-room] { scrollbar-color: var(--color-scrollbar-thumb-strong) transparent; }
+:where(.cm-scroller, .markdown-content, .settings-nav-scroll, .docx-body, .xterm-viewport, .tabbar-scroll, .hide-scrollbar, [data-zen-root]) {
+  scrollbar-color: auto;
+}
+:where(html[data-bars-take-room] :is(.cm-scroller, .markdown-content, .settings-nav-scroll, .docx-body, .xterm-viewport, .tabbar-scroll, .hide-scrollbar):not([data-zen-root] *) > *) {
+  scrollbar-color: var(--color-scrollbar-thumb-strong) transparent;
+}
 html[data-os]:not([data-os="mac"]) select option,
 html[data-os]:not([data-os="mac"]) select optgroup {
   background-color: var(--color-bg-elevated);

@@ -19,6 +19,7 @@ import { isWebClient } from './lib/is-web'
 import { installRendererHeartbeat } from './lib/renderer-heartbeat'
 import { bootZenPausedStart, noteZenWidgetsHeartbeat, noteZenWidgetsVisibility } from './lib/zen/zen-widgets-running'
 import { bootStores } from './boot-stores'
+import { stampScrollBars } from './lib/scroll-bar-width'
 import { followHoverTipsAcrossWindows } from './stores/hover-tips'
 
 // The stores' first loads (boot-stores.ts). First on purpose: these ran
@@ -33,6 +34,10 @@ installRandomUUIDPolyfill()
 // `data-os` on <html>: lets globals.css theme native form controls off
 // macOS (dark <select> on Linux/Windows) without touching macOS rendering.
 document.documentElement.setAttribute('data-os', desktopOsFromNavigator(navigator))
+
+// `data-bars-take-room`: where the system always shows scroll bars, globals.css
+// gives them the theme's colours (lib/scroll-bar-width.ts).
+stampScrollBars()
 
 // `data-doc-hidden` on <html> while the window is hidden: globals.css
 // pauses the always-on spinners under it (lib/doc-hidden.ts).

@@ -81,4 +81,22 @@ describe('native select theming off macOS', () => {
     // No list of places: nothing else in the sheet names a scheme but native fields.
     for (const [, selector] of plain.matchAll(/([^{}]+)\{[^{}]*color-scheme:[^{}]*\}/g)) expect(selector.trim()).toMatch(/^html\[data-scheme="(dark|light)"\]$|select|input/)
   })
+
+  it('guard: the bars the app draws itself are left out of the see-through track, every one', () => {
+    const plain = css.replace(/\/\*[\s\S]*?\*\//g, '')
+    const own = new Set([...plain.matchAll(/\.([\w-]+)::-webkit-scrollbar/g)].map((m) => m[1]))
+    expect(own.size).toBeGreaterThan(5)
+    const auto = /:where\(([^{]+)\)\s*\{\s*scrollbar-color: auto;/.exec(plain)![1]
+    const inside = /:where\(([^{]+)\)\s*\{\s*scrollbar-color: var/.exec(plain)![1]
+    document.documentElement.setAttribute('data-bars-take-room', '')
+    for (const name of own) {
+      document.body.innerHTML = `<div class="${name}" id="own"><p id="in"></p></div><div data-zen-root id="zen"><div class="${name}"><p></p></div></div><div></div>`
+      expect([...document.querySelectorAll(auto)].map((e) => e.id).filter(Boolean), name).toEqual(['own', 'zen'])
+      expect([...document.querySelectorAll(inside)].map((e) => e.id), name).toEqual(['in'])
+    }
+    // Where bars hide, the system's own thumb: no rule gives any.
+    document.documentElement.removeAttribute('data-bars-take-room')
+    expect(document.querySelectorAll(inside)).toHaveLength(0)
+    expect(plain).toContain('html[data-bars-take-room] { scrollbar-color: var(--color-scrollbar-thumb-strong) transparent; }')
+  })
 })

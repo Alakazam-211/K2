@@ -1,6 +1,7 @@
 // A dark theme never shows a white scroll bar. The engine draws a bar in the color-scheme its scroller computes to, so on
 // every screen everything that scrolls is asked for it: no list of places, so a new scroller is covered by itself.
-// Gardens keep their own scheme. A headless engine hides its bars, so this reads the scheme and not the pixels.
+// Gardens keep their own scheme. WebKit hides its bars here, so this reads the scheme and not the pixels; Chromium shows
+// them, and there the last test looks at the track itself.
 import { expect, test, type Page } from '@playwright/test'
 import { connectToMockDaemon, FREEZE_CSS, installMockDaemon, installTauriShim } from './mock-daemon'
 
@@ -33,7 +34,18 @@ const wrong = (page: Page): Promise<{ asked: number; wrong: string[] }> => page.
     const c = getComputedStyle(e)
     return /auto|scroll/.test(c.overflowX + c.overflowY) && !e.closest('[data-zen-root]') && e.checkVisibility()
   })
-  return { asked: all.length, wrong: all.filter((e) => getComputedStyle(e).colorScheme !== want).map((e) => `${getComputedStyle(e).colorScheme}: ${e.tagName.toLowerCase()} ${e.getAttribute('class')?.slice(0, 80) ?? ''}`) }
+  // Where bars take room the track is see-through, but for a bar the app draws itself (its ::-webkit-scrollbar rules),
+  // which needs `auto`. Where they hide, every one is the system's.
+  const room = document.documentElement.hasAttribute('data-bars-take-room')
+  const own = [...document.styleSheets].flatMap((s) => { try { return [...s.cssRules] } catch { return [] } })
+    .flatMap(function rules(r: CSSRule): string[] { return 'cssRules' in r && !('selectorText' in r) ? [...(r as CSSGroupingRule).cssRules].flatMap(rules) : 'selectorText' in r ? [(r as CSSStyleRule).selectorText] : [] })
+    .flatMap((t) => t.split(',')).filter((t) => /::-webkit-scrollbar\s*$/.test(t)).map((t) => t.replace(/::-webkit-scrollbar\s*$/, '').trim()).filter((t) => t && !t.includes('\\'))
+  const track = (e: HTMLElement): boolean => {
+    const c = getComputedStyle(e) as CSSStyleDeclaration & { scrollbarColor?: string }
+    if (c.scrollbarColor === undefined || getComputedStyle(e).scrollbarWidth === 'none') return true
+    return !room || own.some((t) => e.matches(t)) ? c.scrollbarColor === 'auto' : /(transparent|rgba\(0, 0, 0, 0\))$/.test(c.scrollbarColor)
+  }
+  return { asked: all.length, wrong: all.filter((e) => getComputedStyle(e).colorScheme !== want || !track(e)).map((e) => `${getComputedStyle(e).colorScheme} ${(getComputedStyle(e) as CSSStyleDeclaration & { scrollbarColor?: string }).scrollbarColor}: ${e.tagName.toLowerCase()} ${e.getAttribute('class')?.slice(0, 80) ?? ''}`) }
 })
 
 const go = (page: Page, where: string): Promise<void> => page.evaluate(async (to) => {
@@ -85,6 +97,18 @@ for (const palette of Object.keys(THEMES) as (keyof typeof THEMES)[])
     expect(asked).toBeGreaterThan(100)
   })
 
+test('guard: bars that take room are the theme’s, bars that hide the system’s, and a change counts when the window comes back', async ({ page, browserName }) => {
+  await boot(page, 'obsidian')
+  const says = (): Promise<string> => page.evaluate(() => `${document.documentElement.hasAttribute('data-bars-take-room')} ${(getComputedStyle(document.documentElement) as CSSStyleDeclaration & { scrollbarColor?: string }).scrollbarColor !== 'auto'}`)
+  expect(await says()).toBe(browserName === 'chromium' ? 'true true' : 'false false')
+  for (const width of [0, 15]) {
+    await page.addStyleTag({ content: `::-webkit-scrollbar { width: ${width}px !important; height: ${width}px !important; }` })
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    expect(await says(), `${width}px`).toBe(width ? 'true true' : 'false false')
+    expect((await wrong(page)).wrong, `${width}px`).toEqual([])
+  }
+})
+
 test('guard: switching the theme moves every bar with it, and Auto follows the system', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' })
   await boot(page, 'obsidian')
@@ -100,3 +124,37 @@ test('guard: switching the theme moves every bar with it, and Auto follows the s
     expect((await wrong(page)).wrong, system).toEqual([])
   }
 })
+
+for (const palette of Object.keys(THEMES) as (keyof typeof THEMES)[])
+  test(`guard: ${palette}: the track is the colour it lies on, and the thumb shows`, async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'a headless WebKit hides its bars')
+    await boot(page, palette)
+    for (const ground of ['--color-bg', '--color-bg-surface', '--color-bg-elevated']) {
+      const bar = await page.evaluate((g) => {
+        document.getElementById('probe')?.remove()
+        const box = document.createElement('div')
+        box.id = 'probe'
+        box.style.cssText = `position:fixed;left:40px;top:40px;width:200px;height:300px;overflow-y:scroll;z-index:999999;background:var(${g})`
+        box.innerHTML = '<div style="height:900px"></div>'
+        document.body.append(box)
+        return box.offsetWidth - box.clientWidth
+      }, ground)
+      expect(bar).toBeGreaterThan(8)
+      const shot = (await page.screenshot({ clip: { x: 40, y: 40, width: 200, height: 300 } })).toString('base64')
+      const [inside, track, thumb] = await page.evaluate(async ([png, w]) => {
+        const im = new Image()
+        im.src = `data:image/png;base64,${png}`
+        await im.decode()
+        const c = document.createElement('canvas')
+        c.width = im.width
+        c.height = im.height
+        const x = c.getContext('2d')!
+        x.drawImage(im, 0, 0)
+        const at = (X: number, Y: number): string => [...x.getImageData(X, Y, 1, 1).data].slice(0, 3).join()
+        const mid = 200 - Math.round(Number(w) / 2)
+        return [at(60, 220), at(mid, 220), at(mid, 60)]
+      }, [shot, String(bar)])
+      expect(track, ground).toBe(inside)
+      expect(thumb, ground).not.toBe(inside)
+    }
+  })

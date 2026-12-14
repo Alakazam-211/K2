@@ -57,6 +57,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - **Coming back no longer fills a document up.** Every visit with typing used to take a place for good, and after about 128 of them a shared document could refuse every new tab. Now your visits share one place, and documents that were already full take your edits again.
 - **Renaming or moving a file keeps its document's history:** named versions, comments and open approvals come along, and so do the words you typed just before. It works for whole folders too.
 - **A restart or an update with a document open no longer says your first words weren't applied** when they were. If the server ever stops without warning, K5 tells you that words it offers you again may already be in the document.
+- **Documents always come back after an update of the server.** One sleeping laptop with a document open could leave them switched off for everyone until the next restart.
 - **One damaged document no longer keeps the others from opening.** Only that one says so, and your file stays as it is.
 
 ### Phones

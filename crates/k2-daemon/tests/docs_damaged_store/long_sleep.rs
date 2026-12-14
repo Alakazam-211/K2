@@ -127,6 +127,7 @@ fn two_hours_pass(home: &Path, names: &[&str]) {
     w.commit().expect("commit");
 }
 
+#[ignore = "known: a kit after v0.28.2 fills the version numbers skipped after a crash"]
 #[test]
 fn a_tab_asleep_through_restarts_knows_its_own_edit() {
     let root = std::env::temp_dir().join(format!("k2-slp-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]));
@@ -219,6 +220,50 @@ fn a_tab_asleep_through_restarts_knows_its_own_edit() {
         let want = format!("asleep: a{}!", SAME.repeat(events.len()));
         assert_eq!(String::from_utf8(read(&d, &doc(&home, name))).expect("text"), want, "{name}: nothing lost, nothing twice");
     }
+    d.stop();
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Today's answer (kit v0.28.2) after a crash somebody typed after: the kit
+/// skips the version numbers the crash may have lost and replays no change
+/// across them, so a tab that comes back gets the whole text. Its edit that
+/// had landed without an answer is in it, once. When this goes red because
+/// the changes come instead, the kit fills those numbers: take it out, and
+/// the mark off [`a_tab_asleep_through_restarts_knows_its_own_edit`].
+#[test]
+fn a_tab_back_after_a_crash_somebody_typed_after_gets_the_whole_text() {
+    let root = std::env::temp_dir().join(format!("k2-crs-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]));
+    std::fs::create_dir_all(&root).expect("root");
+    let root = root.canonicalize().expect("canonical root");
+    let home = root.join("home");
+    let ws = home.join("ws").join("papers");
+    std::fs::create_dir_all(&ws).expect("workspace");
+    let p = doc(&home, "crash.md");
+    std::fs::write(&p, "crash: ").expect("file");
+
+    let mut d = Daemon::start(&home, 0);
+    d.set_up(&ws);
+    let owner = d.owner.clone();
+    let mut watcher = open(&d, &owner, &p, "");
+    let mut tab = open(&d, &owner, &p, "");
+    tab.types(1, 7, "a");
+    tab.sends(2, 8, SAME);
+    watcher.until("the edit lands", |f| f["type"] == "change" && f["event"]["hunks"][0]["insert"] == SAME);
+    assert_eq!(d.ok("POST", "/cli/docs/flush", Some(json!({ "path": p })))["durable"], true);
+    let (old, at) = (tab.client, tab.version);
+    d.kill();
+
+    let mut d = Daemon::start(&home, 1);
+    d.docs_up();
+    let owner = d.owner.clone();
+    let mut other = open(&d, &owner, &p, "");
+    let end = other.text.as_ref().expect("text").len();
+    other.types(1, end, "?");
+    let mut back = open(&d, &owner, &p, &format!("&resume={at}&prev={old}"));
+    assert_eq!(back.text.as_deref(), Some("crash: az?"), "the whole text: both edits, each once");
+    back.send(json!({"type":"since","op":3,"version":at}));
+    let since = back.until("since", |f| f["op"] == 3);
+    assert_eq!((&since["type"], &since["error"]["id"]), (&json!("refused"), &json!("MPC-E112")), "{since}");
     d.stop();
     let _ = std::fs::remove_dir_all(&root);
 }

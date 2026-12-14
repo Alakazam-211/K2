@@ -71,4 +71,14 @@ describe('native select theming off macOS', () => {
     expect(matches(opt.selector, 'linux', 'dark', 'option')).toBe(true)
     expect(matches(opt.selector, 'mac', 'dark', 'option')).toBe(false)
   })
+
+  it('guard: the app names its scheme once, at the root; native fields, frames, Gardens and the live editor keep theirs', () => {
+    const plain = css.replace(/\/\*[\s\S]*?\*\//g, '')
+    for (const scheme of ['dark', 'light']) expect(plain).toContain(`html[data-scheme="${scheme}"] { color-scheme: ${scheme}; }`)
+    const kept = /(:where\(:is\(select[^{]+?)\s*\{\s*color-scheme: normal;\s*\}/.exec(plain)?.[1]
+    document.body.innerHTML = '<select id="a"></select><input id="b"><iframe id="c"></iframe><textarea></textarea><div></div><div data-zen-root><input><iframe></iframe></div><div class="mpc-editor"><input></div>'
+    expect([...document.querySelectorAll(kept!)].map((e) => e.id)).toEqual(['a', 'b', 'c'])
+    // No list of places: nothing else in the sheet names a scheme but native fields.
+    for (const [, selector] of plain.matchAll(/([^{}]+)\{[^{}]*color-scheme:[^{}]*\}/g)) expect(selector.trim()).toMatch(/^html\[data-scheme="(dark|light)"\]$|select|input/)
+  })
 })

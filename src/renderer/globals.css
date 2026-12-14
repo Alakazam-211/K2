@@ -258,12 +258,17 @@ html[data-scheme="dark"] input:is([type="date"], [type="time"], [type="datetime-
 html[data-scheme="light"] input:is([type="date"], [type="time"], [type="datetime-local"], [type="month"], [type="week"]):not([data-zen-root] *) {
   color-scheme: light;
 }
-/* Get started's list: where the system always shows scrollbars, its track was
-   white on a dark nav, because the page doesn't say it is dark. Only the
-   scroller takes the app's scheme; what's in it stays as it is. */
-html[data-scheme="dark"] [data-setup-checklist] [data-scroll-edges-list] { color-scheme: dark; }
-html[data-scheme="light"] [data-setup-checklist] [data-scroll-edges-list] { color-scheme: light; }
-html [data-setup-checklist] [data-scroll-edges-list] > * { color-scheme: normal; }
+/* What the engine draws itself takes the app's scheme, never the system's: a
+   scroll bar that always shows had a white track on a dark window. It is said
+   once, here, and every scroller inherits it; a Garden and the live editor
+   name their own.
+   Native fields stay as they were, but for the ones above. So does a framed
+   page: one that names no scheme would get a solid white ground in a dark app. */
+html[data-scheme="dark"] { color-scheme: dark; }
+html[data-scheme="light"] { color-scheme: light; }
+:where(:is(select, input, progress, meter, audio, video, iframe):not([data-zen-root] *, .mpc-editor *)) {
+  color-scheme: normal;
+}
 html[data-os]:not([data-os="mac"]) select option,
 html[data-os]:not([data-os="mac"]) select optgroup {
   background-color: var(--color-bg-elevated);

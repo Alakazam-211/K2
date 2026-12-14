@@ -193,22 +193,17 @@ export default function PinDimensionsModal({
 
             <div className="mt-auto flex items-center justify-end gap-2 pt-2">
               <button
+                data-dialog-action="cancel"
                 className="px-3 py-1 text-xs text-[var(--color-text-secondary)] border border-[var(--color-border)] hover:bg-[var(--color-wash-1)] hover:text-[var(--color-text-primary)] transition-colors"
                 onClick={onClose}
               >
                 Cancel
               </button>
               <button
-                className="px-3 py-1 text-xs font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                style={{
-                  background: 'var(--color-accent)',
-                  // --color-bg-primary was never defined; the invalid var
-                  // behaved like `unset` on this inherited property.
-                  color: 'inherit',
-                }}
+                data-dialog-action="main"
+                className="px-3 py-1 text-xs font-medium bg-[var(--color-accent)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                 disabled={!validation.ok || submitting}
                 onClick={handleApply}
-                data-pin-apply=""
               >
                 {submitting ? 'Applying…' : 'Apply'}
               </button>

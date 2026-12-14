@@ -436,13 +436,13 @@ export function PresetsBar({ cwd }: PresetsBarProps): React.JSX.Element | null {
           />
           <button
             onClick={submitForm}
+            data-dialog-action="main"
+            className="bg-[var(--color-accent)] text-[var(--color-on-accent)]"
             style={{
               height: '26px',
-              backgroundColor: 'var(--color-accent)',
               padding: '0 8px',
               fontSize: '11px',
               fontFamily: 'inherit',
-              color: 'var(--color-on-accent)',
               border: 'none',
               cursor: 'pointer',
             }}
@@ -451,13 +451,13 @@ export function PresetsBar({ cwd }: PresetsBarProps): React.JSX.Element | null {
           </button>
           <button
             onClick={cancelForm}
+            data-dialog-action="cancel"
+            className="bg-transparent text-[var(--color-text-muted)]"
             style={{
               height: '26px',
               padding: '0 8px',
               fontSize: '11px',
               fontFamily: 'inherit',
-              color: 'var(--color-text-muted)',
-              backgroundColor: 'transparent',
               border: 'none',
               cursor: 'pointer',
             }}

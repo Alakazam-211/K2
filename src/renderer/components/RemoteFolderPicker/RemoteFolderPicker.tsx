@@ -242,6 +242,7 @@ export default function RemoteFolderPicker(): React.JSX.Element | null {
                 disabled={creating}
               />
               <button
+                data-dialog-action="main"
                 className="px-3 py-1 text-xs font-medium text-[var(--color-bg)] bg-[var(--color-text-primary)] hover:bg-[var(--color-text-secondary)] disabled:opacity-40"
                 onClick={() => void createFolder()}
                 disabled={creating || !(newFolderName ?? '').trim()}
@@ -308,6 +309,7 @@ export default function RemoteFolderPicker(): React.JSX.Element | null {
             </p>
           )}
           <button
+            data-dialog-action="cancel"
             className="px-3 py-1.5 text-xs text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
             onClick={cancel}
           >
@@ -315,6 +317,7 @@ export default function RemoteFolderPicker(): React.JSX.Element | null {
           </button>
           {mode === 'folder' && (
             <button
+              data-dialog-action="main"
               className="px-3 py-1.5 text-xs font-medium text-[var(--color-bg)] bg-[var(--color-text-primary)] hover:bg-[var(--color-text-secondary)] disabled:opacity-40"
               onClick={() => cwd && select(cwd)}
               disabled={!cwd || loading}

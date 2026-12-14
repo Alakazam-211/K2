@@ -166,6 +166,7 @@ export default function AddWorkspaceDialog(): React.JSX.Element | null {
         {/* Actions */}
         <div className="px-5 pb-5 flex gap-2 justify-end border-t border-[var(--color-border)] pt-3">
           <button
+            data-dialog-action="cancel"
             className="px-3 py-1.5 text-xs text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] disabled:opacity-40"
             onClick={close}
             disabled={isPending}
@@ -173,6 +174,7 @@ export default function AddWorkspaceDialog(): React.JSX.Element | null {
             Cancel
           </button>
           <button
+            data-dialog-action="main"
             className="px-3 py-1.5 text-xs font-medium text-[var(--color-bg)] bg-[var(--color-text-primary)] hover:bg-[var(--color-text-secondary)] disabled:opacity-40"
             onClick={handleAdd}
             disabled={isPending}

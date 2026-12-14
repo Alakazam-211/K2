@@ -89,7 +89,8 @@ describe('PresetsBar colours', () => {
     for (const name of ['Icon', 'Label', /Command/]) {
       expect(screen.getByPlaceholderText(name).style.color).toBe('var(--color-text-primary)')
     }
-    expect(screen.getByRole('button', { name: 'Cancel' }).style.color).toBe('var(--color-text-muted)')
+    expect(screen.getByRole('button', { name: 'Cancel' }).className).toContain('text-[var(--color-text-muted)]')
+    expect(screen.getByRole('button', { name: 'Add' }).className).toContain('text-[var(--color-on-accent)]')
   })
 })
 

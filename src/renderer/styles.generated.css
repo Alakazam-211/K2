@@ -1348,7 +1348,7 @@ html[data-style="glass"][data-squircle="native"]:not([data-zen-root]) {
 /* Shared controls keep their own edge, at 3:1 on the tile. Frosted pieces keep
    the phone's frost edge; hand-built controls join as they move to the shared
    ones. */
-[data-style="glass"] button[class~="border"]:not([class*=" bg-"]:not([class~="bg-transparent"]), [class^="bg-"]:not([class~="bg-transparent"])):not([class~="border-[var(--color-control-edge)]"]):not([data-zen-root] *, [data-k2-thread-zen] *) {
+[data-style="glass"] button[class~="border"]:not([class*=" bg-"]:not([class~="bg-transparent"]), [class^="bg-"]:not([class~="bg-transparent"])):not([class~="border-[var(--color-control-edge)]"], [data-dialog-action]):not([data-zen-root] *, [data-k2-thread-zen] *) {
   border-color: var(--tile-edge);
 }
 /* A quiet destructive button (danger-quiet) keeps its own red hover fill: its
@@ -1380,6 +1380,41 @@ html[data-style="glass"][data-squircle="native"]:not([data-zen-root]) {
 [data-style="glass"] button[data-pane-action="accent"]:active:not(:disabled):not([data-zen-root] *) {
   background: color-mix(in srgb, var(--color-accent-fill) 80%, black);
 }
+
+/* The last row of some dialogs (Rename agent, Add to Home, Add workspace, Remove
+   Workspace, the folder picker, Pin Dimensions) and of the presets bar's form is
+   hand-built so Terminal keeps its plain words and its block of colour. In Glass
+   that block was the one square button: here the row reads as the shared Button,
+   `accent` (or `danger-muted`) beside `ghost`, at its own size, so the edge is
+   drawn inside, or by the border where the button has one. */
+[data-style="glass"] button[data-dialog-action]:not([data-zen-root] *) {
+  border-radius: var(--radius-field);
+}
+[data-style="glass"] button[data-dialog-action="main"]:not([data-zen-root] *) {
+  background: var(--color-accent-fill);
+  color: var(--color-on-accent);
+  box-shadow: inset 0 0 0 1px var(--color-accent-edge, transparent);
+}
+[data-style="glass"] button[data-dialog-action="main"]:hover:not(:disabled):not([data-zen-root] *) { background: var(--color-accent-fill-hover); }
+[data-style="glass"] button[data-dialog-action="main"]:active:not(:disabled):not([data-zen-root] *) {
+  background: color-mix(in srgb, var(--color-accent-fill-hover) 90%, black);
+}
+[data-style="glass"] button[data-dialog-action="danger"]:not([data-zen-root] *) {
+  background: var(--color-danger-muted);
+  color: var(--color-on-danger);
+}
+[data-style="glass"] button[data-dialog-action="cancel"]:not([data-zen-root] *) {
+  background: var(--tile-raised);
+  color: var(--color-text-secondary);
+  border-color: var(--color-control-edge);
+}
+[data-style="glass"] button[data-dialog-action="cancel"]:not(.border):not([data-zen-root] *) { box-shadow: inset 0 0 0 1px var(--color-control-edge); }
+[data-style="glass"] button[data-dialog-action="cancel"]:hover:not(:disabled):not([data-zen-root] *) {
+  background: color-mix(in srgb, var(--tile-raised) 90%, var(--color-text-primary));
+  color: var(--color-text-primary);
+  border-color: var(--color-text-muted);
+}
+[data-style="glass"] button[data-dialog-action="cancel"]:not(.border):hover:not(:disabled):not([data-zen-root] *) { box-shadow: inset 0 0 0 1px var(--color-text-muted); }
 
 /* ── The light on an accent button ──────────────────────────────────────
    A band at the very edge, over the border and along the outline, fading out
@@ -1440,7 +1475,7 @@ html[data-style="glass"][data-squircle="native"]:not([data-zen-root]) {
   [data-style="glass"] button.bg-\[var\(--color-status-error\)\]:not([data-zen-root] *),
   [data-style="glass"] button.bg-\[var\(--color-danger-muted\)\]:not([data-zen-root] *),
   [data-style="glass"] [data-card-danger]:not([data-zen-root] *),
-  [data-style="glass"] [data-pin-apply]:not([data-zen-root] *) { position: relative; }
+  [data-style="glass"] [data-dialog-action="main"]:not([data-zen-root] *) { position: relative; }
 }
 [data-style="glass"] button.bg-\[var\(--color-accent-fill\)\]:not([data-accent-picked]):not([data-zen-root] *),
 [data-style="glass"] button.bg-\[var\(--color-accent\)\]:not([data-accent-picked]):not([data-zen-root] *),
@@ -1451,7 +1486,7 @@ html[data-style="glass"][data-squircle="native"]:not([data-zen-root]) {
 [data-style="glass"] button.bg-\[var\(--color-status-error\)\]:not([data-zen-root] *),
 [data-style="glass"] button.bg-\[var\(--color-danger-muted\)\]:not([data-zen-root] *),
 [data-style="glass"] [data-card-danger]:not([data-zen-root] *),
-[data-style="glass"] [data-pin-apply]:not([data-zen-root] *) {
+[data-style="glass"] [data-dialog-action="main"]:not([data-zen-root] *) {
   --ring-field: 0 0 #0000;
   --tile-sheen: 0 0 #0000;
   --k2-accent-light-out: 0px;
@@ -1482,7 +1517,7 @@ html[data-style="glass"][data-squircle="native"]:not([data-zen-root]) {
 [data-style="glass"] button.bg-\[var\(--color-status-error\)\]:not([data-k2-focus]:focus-visible):not(#accent-light #over-the-edge-patch):not([data-zen-root] *)::after,
 [data-style="glass"] button.bg-\[var\(--color-danger-muted\)\]:not([data-k2-focus]:focus-visible):not(#accent-light #over-the-edge-patch):not([data-zen-root] *)::after,
 [data-style="glass"] [data-card-danger]:not([data-k2-focus]:focus-visible):not(#accent-light #over-the-edge-patch):not([data-zen-root] *)::after,
-[data-style="glass"] [data-pin-apply]:not([data-k2-focus]:focus-visible):not(#accent-light #over-the-edge-patch):not([data-zen-root] *)::after {
+[data-style="glass"] [data-dialog-action="main"]:not([data-k2-focus]:focus-visible):not(#accent-light #over-the-edge-patch):not([data-zen-root] *)::after {
   content: "";
   position: absolute;
   inset: calc(-1 * var(--k2-accent-light-out));

@@ -261,6 +261,7 @@ export default function RemoveWorkspaceDialog(): React.JSX.Element | null {
           {step ? (
             <>
               <button
+                data-dialog-action="cancel"
                 className="px-3 py-1.5 text-xs text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] disabled:opacity-40"
                 onClick={close}
                 disabled={isPending}
@@ -268,6 +269,7 @@ export default function RemoveWorkspaceDialog(): React.JSX.Element | null {
                 Cancel
               </button>
               <button
+                data-dialog-action="danger"
                 className="px-3 py-1.5 text-xs font-medium text-[var(--color-bg)] bg-[var(--color-status-error)] hover:opacity-90 disabled:opacity-40"
                 onClick={() => void handleConfirm(true, step.kind === 'loss')}
                 disabled={isPending}
@@ -278,6 +280,7 @@ export default function RemoveWorkspaceDialog(): React.JSX.Element | null {
           ) : !showingResults ? (
             <>
               <button
+                data-dialog-action="cancel"
                 className="px-3 py-1.5 text-xs text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] disabled:opacity-40"
                 onClick={close}
                 disabled={isPending}
@@ -285,6 +288,7 @@ export default function RemoveWorkspaceDialog(): React.JSX.Element | null {
                 Cancel
               </button>
               <button
+                data-dialog-action="main"
                 className="px-3 py-1.5 text-xs font-medium text-[var(--color-bg)] bg-[var(--color-text-primary)] hover:bg-[var(--color-text-secondary)] disabled:opacity-40"
                 onClick={() => void handleConfirm()}
                 disabled={isPending}
@@ -300,6 +304,7 @@ export default function RemoveWorkspaceDialog(): React.JSX.Element | null {
             </>
           ) : (
             <button
+              data-dialog-action="main"
               className="px-3 py-1.5 text-xs font-medium text-[var(--color-bg)] bg-[var(--color-text-primary)] hover:bg-[var(--color-text-secondary)]"
               onClick={close}
             >

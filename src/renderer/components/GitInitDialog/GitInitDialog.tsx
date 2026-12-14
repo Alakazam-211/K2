@@ -148,6 +148,7 @@ export default function GitInitDialog(): React.JSX.Element | null {
         <div className="px-5 pb-5 flex flex-col gap-2">
           {/* Primary: Initialize Git */}
           <button
+            data-dialog-action="main"
             className="w-full px-3 py-2 text-xs font-medium text-[var(--color-bg)] bg-[var(--color-text-primary)] hover:bg-[var(--color-text-secondary)] border border-transparent transition-colors disabled:opacity-40 text-left flex items-center gap-2"
             onClick={handleInitGit}
             disabled={isPending || !branchName.trim()}

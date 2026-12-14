@@ -6,11 +6,11 @@
 // `left`/`top` of a position:fixed element are CSS px and get multiplied by
 // the zoom. A popover placed from a measured rect and clamped to innerWidth
 // without converting lands zoom × too far right and down, off the window.
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { appZoom, appZoomKey, clientRectToCss, cssViewport, clientToCssPx, measuredScale } from './app-zoom'
+import { appZoom, appZoomKey, applyAppZoomToDocument, clientRectToCss, cqColumnError, cssViewport, clientToCssPx, measuredScale } from './app-zoom'
 
 const W = 1400
 const H = 900
@@ -84,6 +84,44 @@ describe('window px to CSS px', () => {
     expect(cssViewport()).toEqual({ width: W / 1.25, height: H / 1.25 })
     window.__k2Zoom = 1.5
     expect(cssViewport()).toEqual({ width: W / 1.5, height: H / 1.5 })
+  })
+})
+
+describe('guard: a column in container units under the zoom', () => {
+  /** An engine that draws 1 CSS px `z` wide, and such a column `twice` times that. */
+  const engine = (twice: (z: number) => number): void => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const z = Number(document.documentElement.style.zoom || 1)
+      return { width: 1000 * z * ((this as HTMLElement).parentElement?.style.display === 'grid' ? twice(z) : 1) } as DOMRect
+    })
+  }
+  const scale = (): string => document.documentElement.style.getPropertyValue('--k2-cq-column-scale')
+  afterEach(() => {
+    vi.restoreAllMocks()
+    applyAppZoomToDocument(1)
+  })
+
+  it('guard: an engine that counts the zoom twice gets the share that puts it right, at every zoom and never at 100 %', () => {
+    engine((z) => z)
+    for (const z of [0.5, 0.9, 1.2, 2]) {
+      applyAppZoomToDocument(z)
+      expect(Number(scale()) * z, String(z)).toBeCloseTo(1, 4)
+    }
+    applyAppZoomToDocument(1)
+    expect(scale()).toBe('')
+  })
+
+  it('guard: an engine that gets them right never sees the property, and nothing is left in the page', () => {
+    engine(() => 1)
+    for (const z of [0.5, 0.9, 1, 1.2, 2]) {
+      applyAppZoomToDocument(z)
+      expect(scale(), String(z)).toBe('')
+    }
+    expect(document.body.childElementCount).toBe(0)
+  })
+
+  it('guard: with nothing laid out it is taken as right', () => {
+    expect(cqColumnError()).toBe(1)
   })
 })
 

@@ -247,10 +247,10 @@ describe('the tiles', () => {
   it('sizes a tile to fit the box both ways: never wider than its column, never taller than its row', () => {
     const w = stageTileWidth(2, 3)
     // Across: the box's width over two columns, less the gap between them.
-    expect(w).toContain('(100cqw - 1 * ')
+    expect(w).toContain('(100cqw * var(--k2-cq-column-scale, 1) - 1 * ')
     expect(w).toContain(') / 2)')
     // Down: the box's height over three rows, less two gaps, as a 16:9 width.
-    expect(w).toContain('(100cqh - 2 * ')
+    expect(w).toContain('(100cqh * var(--k2-cq-column-scale, 1) - 2 * ')
     expect(w).toContain(') / 3 * 16 / 9)')
     expect(w.startsWith('min(')).toBe(true)
   })

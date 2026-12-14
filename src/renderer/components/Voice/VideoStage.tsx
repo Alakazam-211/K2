@@ -73,10 +73,10 @@ const TILE_GAP = 'calc(var(--spacing) * 2)'
 /** A column's width: the widest 16:9 tile for which `columns` across and
  *  `rows` down both fit the tiles' box. The box is a size container, so
  *  `cqw` and `cqh` are its content box: the tiles shrink with the window and
- *  never run under the controls below it. */
+ *  never run under the controls below it. `--k2-cq-column-scale`: lib/app-zoom.ts. */
 export function stageTileWidth(columns: number, rows: number): string {
-  const across = `calc((100cqw - ${columns - 1} * ${TILE_GAP}) / ${columns})`
-  const down = `calc((100cqh - ${rows - 1} * ${TILE_GAP}) / ${rows} * 16 / 9)`
+  const across = `calc((100cqw * var(--k2-cq-column-scale, 1) - ${columns - 1} * ${TILE_GAP}) / ${columns})`
+  const down = `calc((100cqh * var(--k2-cq-column-scale, 1) - ${rows - 1} * ${TILE_GAP}) / ${rows} * 16 / 9)`
   return `min(${across}, ${down})`
 }
 

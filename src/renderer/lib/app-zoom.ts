@@ -79,12 +79,41 @@ export function measuredScale(): number {
   return Math.abs(r - 1) < 0.02 ? 1 : r
 }
 
+/**
+ * How much too wide the engine draws a grid column written in container units
+ * (a call's tiles, Voice/VideoStage.tsx) right now: 1 where it is right. WebKit
+ * 27 counts the page's zoom twice there, so at 120 % such a column is 1.2
+ * times too wide. Measured, never told from a version, so it ends with the
+ * fault, and in this one form: for a width or a height older engines are wrong
+ * too, so a size written there needs its own answer. 1 with nothing laid out.
+ */
+export function cqColumnError(): number {
+  if (typeof document === 'undefined' || !document.body) return 1
+  const box = document.createElement('div')
+  box.style.cssText = 'position:absolute;top:0;left:0;visibility:hidden;width:1000px;height:1000px;container-type:size'
+  const grid = document.createElement('div')
+  grid.style.cssText = 'display:grid;grid-template-columns:min(calc(100cqw - 0px), calc(100cqh * 2))'
+  const column = document.createElement('div')
+  grid.append(column)
+  box.append(grid)
+  document.body.append(box)
+  const error = column.getBoundingClientRect().width / box.getBoundingClientRect().width
+  box.remove()
+  return Number.isFinite(error) && error > 0 && Math.abs(error - 1) > 0.01 ? error : 1
+}
+
 /** Puts zoom `z` on the page: <html> zoom, `--k2-app-zoom` (which also
  *  drives `--k2-vw` / `--k2-vh` and the terminals' inverse zoom) and the
- *  `k2-app-zoomed` class. `window.__k2Zoom` is the caller's. */
+ *  `k2-app-zoomed` class. `window.__k2Zoom` is the caller's.
+ *
+ *  Where the engine gets a column in container units wrong under the zoom,
+ *  also `--k2-cq-column-scale`, which puts it right. Elsewhere it isn't set. */
 export function applyAppZoomToDocument(z: number): void {
   const root = document.documentElement
   root.style.setProperty('--k2-app-zoom', String(z))
   root.classList.toggle('k2-app-zoomed', z !== 1)
   root.style.zoom = z === 1 ? '' : String(z)
+  const error = z === 1 ? 1 : cqColumnError()
+  if (error === 1) root.style.removeProperty('--k2-cq-column-scale')
+  else root.style.setProperty('--k2-cq-column-scale', (1 / error).toFixed(5))
 }

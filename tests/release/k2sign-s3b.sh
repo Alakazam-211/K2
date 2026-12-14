@@ -132,7 +132,9 @@ unset K2_MICROSOFT_CLIENT_ID || true
 # Overrides: any receipt field; "src.<f>"; "drop_art"/"set_art" {name: sha};
 # "fp" (claim another node's fp); "tamper" (edit the body after signing);
 # "no_body" (an older daemon: only the parsed receipt); "arch": "aarch64"
-# (the L2/V2 build: its command and needs, no rust@). The plan (what the
+# (the L2/V2 build: its command and needs, no rust@); "hints" {name: value}:
+# the CPU hints K2 adds, in the plan's env and the receipt's env_names.
+# The plan (what the
 # route returns since the S3b review, H1) follows the receipt; "plan.<k>"
 # sets a plan field (null drops it), "plan_tamper" edits the plan after the
 # digest went into the receipt, "no_plan" leaves it out.
@@ -181,6 +183,7 @@ plan_tamper = over.pop("plan_tamper", None)
 no_plan = over.pop("no_plan", False)
 plan_over = {k[5:]: over.pop(k) for k in [k for k in over if k.startswith("plan.")]}
 brand = over.pop("brand", None)
+hints = over.pop("hints", None)
 for k, v in over.items():
     if k.startswith("src."):
         r["src"][k[4:]] = v
@@ -201,6 +204,9 @@ for k, v in plan_over.items():
 if brand:
     plan["env"] = dict(plan["env"], BUILD_BRAND_DIR=brand[0], BUILD_BRAND_TREE=brand[1])
     r["env_names"] = sorted(set(r["env_names"]) | {"BUILD_BRAND_DIR", "BUILD_BRAND_TREE"})
+if hints:
+    plan["env"] = dict(plan["env"], **hints)
+    r["env_names"] = sorted(set(r["env_names"]) | set(hints))
 if "plan_digest" not in over:
     r["plan_digest"] = "sha256:" + hashlib.sha256(canonical(plan).encode()).hexdigest()
 if plan_tamper:
@@ -313,6 +319,9 @@ open_session 0.47.13 k2-daemon-linux-aarch64 k2-daemon-linux-x86_64 k5-cli-linux
 release_routes 0.47.13
 MKSET_MARK=k2 mkset 0.47.13 "$tmp/set-0.47.13-k2"
 mkset 0.47.13 "$tmp/set-0.47.13"
+open_session 0.47.14 "${ASSETS[@]}"
+release_routes 0.47.14
+mkset 0.47.14 "$tmp/set-0.47.14"
 export K2SIGN_TEST_NOW=$((NOW0 + 3600))
 
 echo "== pins: nothing is trusted until root pins it =="
@@ -740,6 +749,73 @@ assert m.BRAND_DIR_RE.match("brand/k5") and m.BRAND_DIR_RE.match("brand/k5-previ
 assert set(m.COMPUTE_BRAND_ENV) <= set(m.COMPUTE_PLAN_ENV)
 assert m.POLICY_DEFAULTS["compute_brand_dirs"] == ""
 PY
+echo "== the CPU hints K2 adds to every job's env (CE-15): thread counts only, exactly as K2 sets them =="
+S14="$tmp/set-0.47.14"
+# hinted <name> <L1's hints JSON> [L1's cpu_millis, 8000 by default; null: no --cpus]
+# [more L1 overrides]: L1 as given; V1 as our own daemon sends a release job with --cpus 8.
+GOOD_HINTS='{"CARGO_BUILD_JOBS": "8", "NEXTEST_TEST_THREADS": "8", "OMP_NUM_THREADS": "8", "RUST_TEST_THREADS": "8"}'
+hinted() {
+    local lim="\"plan.limits\": {\"max_secs\": 7200, \"cpu_millis\": ${3:-8000}}"
+    bundle "$1" "$S14" build-a "{\"brand\": $BK5, $lim, \"hints\": $2${4:+, $4}}" \
+        build-b "{\"brand\": $BK5, \"plan.limits\": {\"max_secs\": 7200, \"cpu_millis\": 8000}, \"hints\": $GOOD_HINTS}"
+}
+four() { # <value as JSON>: the four hints, all with it
+    printf '{"CARGO_BUILD_JOBS": %s, "NEXTEST_TEST_THREADS": %s, "OMP_NUM_THREADS": %s, "RUST_TEST_THREADS": %s}' "$1" "$1" "$1" "$1"
+}
+i=0
+for h in CARGO_BUILD_JOBS NEXTEST_TEST_THREADS OMP_NUM_THREADS RUST_TEST_THREADS; do
+    i=$((i + 1))
+    hinted "hint_alone$i" "{\"$h\": \"8\"}"
+    register "$h alone: refused (K2 sets all four)" 3 "L1: the plan sets $h without " 0.47.14 "hint_alone$i"
+    hinted "hint_rcpt$i" '{}' 8000 "\"env_names\": [\"BUILD_COMMIT\", \"BUILD_TREE\", \"HOME\", \"$h\"]"
+    register "$h in the receipt, not in the plan: refused" 3 "L1: the job ran with $h, which its plan doesn't set" 0.47.14 "hint_rcpt$i"
+    hinted "hint_differs$i" "$(printf '%s' "$GOOD_HINTS" | sed "s/\"$h\": \"8\"/\"$h\": \"4\"/")"
+    register "$h with another number than the other three: refused" 3 "differ: K2 sets every CPU hint to the job's CPUs" 0.47.14 "hint_differs$i"
+    grep -q "$h" "$tmp/out" && pass "…and the refusal names $h" || fail "hint differs names $h" "$(cat "$tmp/out")"
+done
+for h in RUSTFLAGS RUSTC_WRAPPER MAKEFLAGS; do
+    hinted "hint_fifth$h" "$(printf '%s' "$GOOD_HINTS" | sed "s/}/, \"$h\": \"8\"}/")"
+    register "a fifth name, $h, beside the four (plan and receipt): refused" 3 "L1: the job ran with env the release build doesn't set: $h" 0.47.14 "hint_fifth$h"
+    hinted "hint_fifthp$h" "$GOOD_HINTS" 8000 "\"plan.env\": {\"BUILD_COMMIT\": \"$C\", \"BUILD_TREE\": \"$TT\", \"$h\": \"8\"}"
+    register "…and $h in the plan alone: refused" 3 "L1: the plan sets env the release build doesn't: $h" 0.47.14 "hint_fifthp$h"
+done
+python3 -I - "$TROOT/usr/local/libexec/k2sign/k2sign.py" <<'PY' && pass "check_cpu_hints: the four as K2 sets them pass, with --cpus, without, and rounded up; every other value is refused by name and never shown" || fail "cpu hint unit"
+import importlib.util, sys
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location("k2sign_hints", sys.argv[1])
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+H = m.COMPUTE_CPU_HINTS
+def run(value, plan, names=H):
+    env = {k: value for k in H}
+    m.check_cpu_hints("L1", plan, env, names)
+def refused(*a):
+    try:
+        run(*a)
+    except m.Refused as e:
+        return str(e)
+    raise AssertionError("not refused: %r" % (a,))
+for value, plan in (("1", {}), ("512", {}), ("8", {"limits": {"cpu_millis": None}}), ("8", {"limits": {"cpu_millis": 8000}}),
+                    ("4", {"limits": {"cpu_millis": 3500}}), ("1", {"limits": {"cpu_millis": 0}}), ("512", {"limits": {"cpu_millis": 512000}})):
+    run(value, plan)
+m.check_cpu_hints("L1", {"limits": {"cpu_millis": 8000}}, {}, ["HOME"])   # no hints at all: an older daemon
+for v in ("8; rm", "08", "-1", "+8", "0", "513", "1000", "", " 8", "8 ", "8\n", "8.0", "0x8", "\u0668", "\uff18", 8, 8.0, True, None, ["8"]):
+    msg = refused(v, {})
+    assert msg == "L1: the plan's %s is not a plain number from 1 to 512" % H[0], msg
+for millis in (7000, 8001, 4000, 0, -8000, "8000", True, [8000]):
+    assert "is not the job's CPUs" in refused("8", {"limits": {"cpu_millis": millis}}), millis
+PY
+i=0
+for v in '"8; rm"' '"08"' '"-1"' '"0"' '"513"' '""' '" 8"' '"8\n"' 8; do
+    i=$((i + 1))
+    hinted "hint_bad$i" "$(four "$v")" null
+    register "the four CPU hints as $v: refused" 3 "L1: the plan's CARGO_BUILD_JOBS is not a plain number from 1 to 512" 0.47.14 "hint_bad$i"
+done
+hinted hint_lim "$(four '"16"')" 8000
+register "the four at 16 on a job with --cpus 8: refused" 3 "L1: the plan's CARGO_BUILD_JOBS is not the job's CPUs (its limits' cpu_millis)" 0.47.14 hint_lim
+hinted hint_ok "$GOOD_HINTS"
+register "a release job as our own daemon sends it (--cpus 8, the brand and the four hints at 8): registers" 0 '"ok": true' 0.47.14 hint_ok
+signs "…and its daemon signs" "$S14/k2-daemon-linux-x86_64" u2 k2-daemon-linux-x86_64 0.47.14
+
 echo "== the version decides the brand (0.47.0+ is K5), not the session's asset list =="
 S13K2="$tmp/set-0.47.13-k2"
 bundle br_lonly "$S13K2"
@@ -995,6 +1071,23 @@ fields = set(re.findall(r"^    pub (\w+):", body, re.M))
 spec = importlib.util.spec_from_file_location("k2sign_drift", sys.argv[2])
 m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 assert fields == m.PLAN_KEYS, (sorted(fields ^ m.PLAN_KEYS))
+PY
+python3 -I - "$REPO/crates/k2-daemon/src/compute_place.rs" "$REPO/crates/k2-node-proto/src/env.rs" "$TROOT/usr/local/libexec/k2sign/k2sign.py" <<'PY' \
+    && pass "the signer's COMPUTE_CPU_HINTS are exactly the names the daemon (and k2-node) set" || fail "cpu hint drift"
+import importlib.util, re, sys
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location("k2sign_hint_drift", sys.argv[3])
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+for p in sys.argv[1:3]:
+    lists = re.findall(r"^pub const CPU_HINT_VARS: &\[&str\] = &\[(.*?)\];", open(p).read(), re.M | re.S)
+    assert len(lists) == 1, (p, len(lists))
+    names = re.findall(r'"([^"]+)"', lists[0])
+    assert sorted(names) == sorted(m.COMPUTE_CPU_HINTS), (p, sorted(set(names) ^ set(m.COMPUTE_CPU_HINTS)))
+# The daemon's value is the job's CPUs, rounded up (what check_cpu_hints compares with).
+src = open(sys.argv[1]).read()
+assert "Some(m) => Some(m.div_ceil(1000).max(1))" in src, "job_cpus no longer rounds --cpus up"
+assert "env.insert(n.to_string(), c.to_string());" in src, "set_cpu_hints no longer sets the plain number"
+assert not set(m.COMPUTE_CPU_HINTS) & (set(m.COMPUTE_PLAN_ENV) | set(m.COMPUTE_NODE_ENV))
 PY
 python3 -I - "$TROOT/usr/local/libexec/k2sign/k2sign.py" <<'PY' && pass "a plan with --userns, --no-addr-filter or a pool vm block set is refused by name" || fail "userns / no_addr_filter / vm refusal"
 import importlib.util, sys

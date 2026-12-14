@@ -2362,7 +2362,8 @@ def pe_evidence(asset, path):
 #   extra packages; the release needs exactly, rust at the tag's pin; env
 #   exactly BUILD_COMMIT/BUILD_TREE, plus BUILD_BRAND_DIR/BUILD_BRAND_TREE for
 #   a folder the policy's compute_brand_dirs lists, whose tree id must be the
-#   one GitHub has at the tag (0.47.3); the OAuth values only as the expected
+#   one GitHub has at the tag (0.47.3), and the CPU hints K2 adds to every
+#   job (COMPUTE_CPU_HINTS, 0.47.5); the OAuth values only as the expected
 #   vault secret names). Every job builds the same brand; when the approval
 #   names K5's Mac app the brand must be k5, and a signed file must carry
 #   that brand's mark (0.47.0-0.47.2's Linux files were K2-marked). A secret job never touches a node's shared caches
@@ -2403,6 +2404,16 @@ JOB_CACHE_ENV = "K2_JOB_CACHE"
 # that differs from the tagged one. Both or neither; neither = brand k2.
 COMPUTE_PLAN_ENV = ("BUILD_COMMIT", "BUILD_TREE", "BUILD_BRAND_DIR", "BUILD_BRAND_TREE")
 COMPUTE_BRAND_ENV = ("BUILD_BRAND_DIR", "BUILD_BRAND_TREE")
+# The CPU hints K2 itself adds to every job's plan env (k2-daemon
+# compute_place.rs CPU_HINT_VARS, set_cpu_hints; a test keeps the lists
+# equal): each is the job's --cpus, rounded up to whole CPUs. Harmless in a
+# release build: they only say how many threads cargo, the test runners and
+# OpenMP use, and every Linux file is built twice, on two nodes, and compared
+# byte for byte. Taken only as K2 sets them: all four, one plain number, the
+# plan's own CPUs (check_cpu_hints).
+COMPUTE_CPU_HINTS = ("CARGO_BUILD_JOBS", "RUST_TEST_THREADS", "NEXTEST_TEST_THREADS", "OMP_NUM_THREADS")
+COMPUTE_CPU_HINT_MAX = 512
+CPU_HINT_RE = re.compile(r"[1-9][0-9]{0,2}")
 BRAND_DIR_RE = re.compile(r"^brand/[a-z0-9][a-z0-9-]{0,15}$")
 GIT_ID_RE = re.compile(r"^[0-9a-f]{40}$")
 # Every field k2-node-proto frames.rs Plan has (a test keeps the two equal).
@@ -2598,6 +2609,37 @@ def rust_pin_at(ctx, pol, version, t):
     return pins[0]
 
 
+def check_cpu_hints(label, plan, env, env_names):
+    """The plan's CPU hints (COMPUTE_CPU_HINTS) are the ones K2 adds, or
+    there are none; and the job ran with no hint its plan doesn't set. A
+    refusal names the variable, never its value."""
+    ran = [k for k in COMPUTE_CPU_HINTS if k in env_names and k not in env]
+    if ran:
+        raise Refused("%s: the job ran with %s, which its plan doesn't set" % (label, ", ".join(ran)))
+    hints = [k for k in COMPUTE_CPU_HINTS if k in env]
+    if not hints:
+        return
+    for k in hints:
+        v = env[k]
+        if not isinstance(v, str) or not CPU_HINT_RE.fullmatch(v) or int(v) > COMPUTE_CPU_HINT_MAX:
+            raise Refused("%s: the plan's %s is not a plain number from 1 to %d" % (label, k, COMPUTE_CPU_HINT_MAX))
+    missing = [k for k in COMPUTE_CPU_HINTS if k not in env]
+    if missing:
+        raise Refused("%s: the plan sets %s without %s: K2 sets all of its CPU hints"
+                      % (label, ", ".join(hints), ", ".join(missing)))
+    for k in hints[1:]:
+        if env[k] != env[hints[0]]:
+            raise Refused("%s: the plan's %s and %s differ: K2 sets every CPU hint to the job's CPUs"
+                          % (label, hints[0], k))
+    limits = plan.get("limits")
+    millis = limits.get("cpu_millis") if isinstance(limits, dict) else None
+    if millis is None:
+        return
+    # compute_place.rs job_cpus: --cpus in thousandths, rounded up, at least 1.
+    if type(millis) is not int or millis < 0 or int(env[hints[0]]) != max(1, (millis + 999) // 1000):
+        raise Refused("%s: the plan's %s is not the job's CPUs (its limits' cpu_millis)" % (label, hints[0]))
+
+
 def check_plan(label, plan, rc, pol, argv, want_needs):
     """The job's plan (H1): what it is (its digest), and that nothing in it
     changes the build beyond the release's own inputs. Returns the brand it
@@ -2649,9 +2691,10 @@ def check_plan(label, plan, rc, pol, argv, want_needs):
         raise Refused("%s: the plan's source is not the commit the receipt ran, clean" % label)
     want_env = {"BUILD_COMMIT": rsrc.get("commit"), "BUILD_TREE": rsrc.get("tree")}
     got = plan.get("env") if isinstance(plan.get("env"), dict) else {}
-    extra = sorted(set(got) - set(COMPUTE_PLAN_ENV))
+    extra = sorted(set(got) - set(COMPUTE_PLAN_ENV) - set(COMPUTE_CPU_HINTS))
     if extra:
         raise Refused("%s: the plan sets env the release build doesn't: %s" % (label, ", ".join(extra[:5])))
+    check_cpu_hints(label, plan, got, [str(n) for n in (rc.get("env_names") or [])])
     brand = None
     named = [k for k in COMPUTE_BRAND_ENV if k in got]
     if named:
@@ -2665,7 +2708,7 @@ def check_plan(label, plan, rc, pol, argv, want_needs):
         if not isinstance(btree, str) or not GIT_ID_RE.match(btree):
             raise Refused("%s: the plan's BUILD_BRAND_TREE %r is not a git tree id" % (label, btree))
         brand = (bdir, btree)
-    if {k: v for k, v in got.items() if k not in COMPUTE_BRAND_ENV} != want_env:
+    if {k: v for k, v in got.items() if k not in COMPUTE_BRAND_ENV + COMPUTE_CPU_HINTS} != want_env:
         raise Refused("%s: the plan's BUILD_COMMIT/BUILD_TREE are not the commit and tree it ran" % label)
     needs = plan.get("needs") or []
     if not isinstance(needs, list) or sorted(needs) != sorted(want_needs) or len(set(needs)) != len(needs):
@@ -2823,7 +2866,8 @@ def compute_check(ctx, pol, version, session, bundle, d, asset=None, path=None, 
             raise Refused("the bundle's commit_object is not base64")
         commit_obj = parse_commit_object(raw)
     label_arch = {lab: arch for arch, pair in COMPUTE_PAIRS.items() for lab in pair[:2]}
-    env_ok = set(COMPUTE_PLAN_ENV)
+    # A CPU hint's name passes here; check_plan then wants it in the plan, as K2 sets it.
+    env_ok = set(COMPUTE_PLAN_ENV) | set(COMPUTE_CPU_HINTS)
     now = ctx.now()
     if session is not None:
         not_before = int(session.get("opened", session["approved"])) - COMPUTE_SKEW_SECS

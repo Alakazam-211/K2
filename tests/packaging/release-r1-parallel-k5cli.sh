@@ -33,6 +33,225 @@ cp_k5 = s.index('cp "$K5_REL/k5-cli" "$OUT/$K5CLI"')
 assert bg_start < ptyd < daemon < wait_k5 < cp_k5, (bg_start, ptyd, daemon, wait_k5, cp_k5)
 PY
 
+echo "== Arch PKGBUILD separate foreground calls + parallel k5-cli wiring =="
+python3 -I - "$ROOT/packaging/arch/PKGBUILD" <<'PY' && pass "packaging/arch/PKGBUILD: separate embedded helpers, k2-daemon, and k2-node + parallel k5-cli in CARGO_TARGET_DIR/k5-cli" || fail "PKGBUILD wiring"
+import re, sys
+s = open(sys.argv[1]).read()
+assert 'k2_embed_helpers_build_for_embed' not in s, "embedded helpers must stay separate cargo calls"
+assert 'k5_target="${CARGO_TARGET_DIR}/k5-cli"' in s
+assert 'export CARGO_TARGET_DIR="${k5_target}"' in s
+assert 'cargo build --release -p k5-cli --bin k5-cli' in s
+tauri = s.index('bunx tauri build --no-bundle')
+bg = s.index('k5_pid=$!')
+ptyd = s.index('k2_ptyd_build_for_embed')
+export_h = s.index('k2_export_build_for_embed')
+deskd = s.index('k2_deskd_build_for_embed')
+daemon = s.index('cargo build --release -p k2-daemon --bin k2-daemon')
+node = s.index('cargo build --release -p k2-node --bin k2-node')
+wt = s.index('wait "${k5_pid}"')
+cp = s.index('cp "${k5_target}/release/k5-cli" "${CARGO_TARGET_DIR}/release/k5-cli"')
+assert tauri < bg < ptyd < export_h < deskd < daemon < node < wt < cp, (
+    tauri, bg, ptyd, export_h, deskd, daemon, node, wt, cp
+)
+# Ensure no two shipped binaries share a cargo build invocation in PKGBUILD.
+joined = re.sub(r'\\\n\s*', ' ', s)
+isolated = ("k2-ptyd", "k2-export", "k2-deskd", "k2-daemon", "k2-node", "k5-cli")
+for line in joined.splitlines():
+    code = line.split('#', 1)[0]
+    for seg in code.split('&&'):
+        if "cargo build" in seg:
+            found = [pkg for pkg in isolated if re.search(rf'(?<![\w-]){re.escape(pkg)}(?![\w-])', seg)]
+            assert len(found) <= 1, f"PKGBUILD cargo build combines isolated packages {found}: {seg}"
+PY
+
+echo "== Arch PKGBUILD build() behavioral regression tests =="
+mkdir -p "$tmp/arch-stub"
+cat > "$tmp/arch-stub/bun" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+cat > "$tmp/arch-stub/bunx" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+cat > "$tmp/arch-stub/cargo" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s | %s\n' "${CARGO_TARGET_DIR:-}" "$*" >> "$ARCH_CARGO_LOG"
+sha256_of() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | awk '{print $1}'
+    else
+        shasum -a 256 "$1" | awk '{print $1}'
+    fi
+}
+case " $* " in
+    *" -p k5-cli "*)
+        if [ "${ARCH_K5_SLEEP:-0}" = 1 ]; then
+            printf '%s\n' "$$" > "$ARCH_K5_PID_FILE"
+            exec sleep 30
+        fi
+        mkdir -p "$CARGO_TARGET_DIR/release"
+        printf 'stub-k5-cli\n' > "$CARGO_TARGET_DIR/release/k5-cli"
+        chmod +x "$CARGO_TARGET_DIR/release/k5-cli"
+        exit 0
+        ;;
+    *" -p k2-daemon "*)
+        if [ "${ARCH_FAIL_PKG:-}" = "k2-daemon" ]; then
+            for _ in $(seq 1 40); do
+                [ -s "${ARCH_K5_PID_FILE:-}" ] && break
+                sleep 0.05
+            done
+            exit 101
+        fi
+        mkdir -p "$CARGO_TARGET_DIR/release"
+        {
+            printf 'stub-k2-daemon\n'
+            printf '%s\n' "${K2_GMAIL_CLIENT_ID:-}"
+            printf '%s\n' "${K2_GMAIL_CLIENT_SECRET:-}"
+            sha256_of "$K2_PTYD_EMBED"
+            sha256_of "$K2_EXPORT_EMBED"
+            sha256_of "$K2_DESKD_EMBED"
+        } > "$CARGO_TARGET_DIR/release/k2-daemon"
+        chmod +x "$CARGO_TARGET_DIR/release/k2-daemon"
+        exit 0
+        ;;
+    *" -p k2-node "*)
+        if [ "${ARCH_FAIL_PKG:-}" = "k2-node" ]; then
+            for _ in $(seq 1 40); do
+                [ -s "${ARCH_K5_PID_FILE:-}" ] && break
+                sleep 0.05
+            done
+            exit 101
+        fi
+        mkdir -p "$CARGO_TARGET_DIR/release"
+        printf 'stub-k2-node\n' > "$CARGO_TARGET_DIR/release/k2-node"
+        chmod +x "$CARGO_TARGET_DIR/release/k2-node"
+        exit 0
+        ;;
+    *)
+        mkdir -p "$CARGO_TARGET_DIR/release"
+        prev=""
+        for a in "$@"; do
+            if [ "$prev" = "--bin" ]; then
+                printf 'stub-%s\n' "$a" > "$CARGO_TARGET_DIR/release/$a"
+                chmod +x "$CARGO_TARGET_DIR/release/$a"
+            fi
+            prev="$a"
+        done
+        exit 0
+        ;;
+esac
+EOF
+chmod +x "$tmp/arch-stub/bun" "$tmp/arch-stub/bunx" "$tmp/arch-stub/cargo"
+
+run_arch_build_case() {
+    local name="$1" shell_opts="$2" fail_pkg="$3" k5_sleep="$4"
+    local cdir="$tmp/arch-$name"
+    mkdir -p "$cdir/src/k2/scripts/lib" "$cdir/src/k2/cli" "$cdir/start"
+    cp "$ROOT/scripts/require-mail-oauth-build-env.sh" "$cdir/src/k2/scripts/"
+    if [ "$shell_opts" = "set +e" ]; then
+        grep -v '^set -euo pipefail$' "$ROOT/scripts/require-mail-oauth-build-env.sh" \
+            > "$cdir/src/k2/scripts/require-mail-oauth-build-env.sh"
+    fi
+    cp "$ROOT/scripts/linux-ptyd-embed.sh" "$cdir/src/k2/scripts/"
+    printf 'K2_CLI_VERSION="0.0.0-test"\n' > "$cdir/src/k2/cli/k2"
+    cat > "$cdir/src/k2/scripts/lib/check-k5-cli.py" <<'PY'
+import os, sys
+assert os.path.isfile(sys.argv[1]), f"missing k5-cli at {sys.argv[1]}"
+PY
+    : > "$cdir/cargo.log"
+    rm -f "$cdir/k5.pid"
+    local rc=0
+    (
+        eval "$shell_opts"
+        export PATH="$tmp/arch-stub:$PATH"
+        export K2_GMAIL_CLIENT_ID="acme-test-client-id.apps.googleusercontent.com"
+        export K2_GMAIL_CLIENT_SECRET="acme-test-client-secret-value-123456"
+        export ARCH_CARGO_LOG="$cdir/cargo.log"
+        export ARCH_K5_PID_FILE="$cdir/k5.pid"
+        export ARCH_FAIL_PKG="$fail_pkg"
+        export ARCH_K5_SLEEP="$k5_sleep"
+        export srcdir="$cdir/src"
+        export startdir="$cdir/start"
+        export CARCH="x86_64"
+        source "$ROOT/packaging/arch/PKGBUILD"
+        build
+    ) >"$cdir/out.log" 2>&1 || rc=$?
+    printf '%s\n' "$rc" > "$cdir/rc"
+}
+
+# 1. Under set -euo pipefail, k2-daemon exit 101 must return 101, kill bg k5-cli,
+# remove k5-cli-build.log, and skip k2-node.
+run_arch_build_case daemon-fail-errexit "set -euo pipefail" "k2-daemon" 1
+rc="$(cat "$tmp/arch-daemon-fail-errexit/rc")"
+bg_pid="$(cat "$tmp/arch-daemon-fail-errexit/k5.pid" 2>/dev/null || true)"
+bg_alive=0
+if [ -n "$bg_pid" ] && kill -0 "$bg_pid" 2>/dev/null; then
+    bg_alive=1
+    kill "$bg_pid" 2>/dev/null || true
+fi
+if [ "$rc" = 101 ] && [ -n "$bg_pid" ] && [ "$bg_alive" = 0 ] \
+    && [ ! -e "$tmp/arch-daemon-fail-errexit/src/k5-cli-build.log" ] \
+    && ! grep -q -- "-p k2-node" "$tmp/arch-daemon-fail-errexit/cargo.log"; then
+    pass "PKGBUILD build() under set -euo pipefail returns 101 on k2-daemon failure, kills bg k5-cli, removes log, and skips k2-node"
+else
+    fail "PKGBUILD build() daemon failure (set -euo pipefail)" "rc=$rc bg_pid=$bg_pid bg_alive=$bg_alive log=$(cat "$tmp/arch-daemon-fail-errexit/cargo.log") out=$(cat "$tmp/arch-daemon-fail-errexit/out.log")"
+fi
+
+# 2. Under set +e (explicitly disabling errexit before the foreground brace
+# group too), k2-daemon exit 101 must still return 101 and kill bg k5-cli.
+run_arch_build_case daemon-fail-noerrexit "set +e" "k2-daemon" 1
+rc="$(cat "$tmp/arch-daemon-fail-noerrexit/rc")"
+bg_pid="$(cat "$tmp/arch-daemon-fail-noerrexit/k5.pid" 2>/dev/null || true)"
+bg_alive=0
+if [ -n "$bg_pid" ] && kill -0 "$bg_pid" 2>/dev/null; then
+    bg_alive=1
+    kill "$bg_pid" 2>/dev/null || true
+fi
+if [ "$rc" = 101 ] && [ -n "$bg_pid" ] && [ "$bg_alive" = 0 ] \
+    && [ ! -e "$tmp/arch-daemon-fail-noerrexit/src/k5-cli-build.log" ]; then
+    pass "PKGBUILD build() under set +e returns 101 on k2-daemon failure and kills bg k5-cli"
+else
+    fail "PKGBUILD build() daemon failure (set +e)" "rc=$rc bg_pid=$bg_pid bg_alive=$bg_alive out=$(cat "$tmp/arch-daemon-fail-noerrexit/out.log")"
+fi
+
+# 3. Under set -euo pipefail, k2-node exit 101 must return 101 and kill bg k5-cli.
+run_arch_build_case node-fail "set -euo pipefail" "k2-node" 1
+rc="$(cat "$tmp/arch-node-fail/rc")"
+bg_pid="$(cat "$tmp/arch-node-fail/k5.pid" 2>/dev/null || true)"
+bg_alive=0
+if [ -n "$bg_pid" ] && kill -0 "$bg_pid" 2>/dev/null; then
+    bg_alive=1
+    kill "$bg_pid" 2>/dev/null || true
+fi
+if [ "$rc" = 101 ] && [ -n "$bg_pid" ] && [ "$bg_alive" = 0 ] \
+    && [ ! -e "$tmp/arch-node-fail/src/k5-cli-build.log" ]; then
+    pass "PKGBUILD build() returns 101 on k2-node failure and kills bg k5-cli"
+else
+    fail "PKGBUILD build() node failure" "rc=$rc bg_pid=$bg_pid bg_alive=$bg_alive out=$(cat "$tmp/arch-node-fail/out.log")"
+fi
+
+# 4. Happy path: build() returns 0, preserves K2_*_EMBED exports across the
+# brace group so embed assertions pass, and invokes k2-ptyd, k2-export,
+# k2-deskd, k2-daemon, k2-node, and k5-cli in 6 separate cargo calls
+# (k5-cli in cargo-target/k5-cli).
+run_arch_build_case happy "set -euo pipefail" "" 0
+rc="$(cat "$tmp/arch-happy/rc")"
+if [ "$rc" = 0 ] \
+    && [ -x "$tmp/arch-happy/src/cargo-target/release/k5-cli" ] \
+    && [ "$(wc -l < "$tmp/arch-happy/cargo.log" | tr -d ' ')" = 6 ] \
+    && grep -q -- "cargo-target/k5-cli | build --release -p k5-cli --bin k5-cli$" "$tmp/arch-happy/cargo.log" \
+    && grep -q -- "cargo-target | build --release -p k2-ptyd --bin k2-ptyd$" "$tmp/arch-happy/cargo.log" \
+    && grep -q -- "cargo-target | build --release -p k2-export --bin k2-export$" "$tmp/arch-happy/cargo.log" \
+    && grep -q -- "cargo-target | build --release -p k2-deskd --bin k2-deskd$" "$tmp/arch-happy/cargo.log" \
+    && grep -q -- "cargo-target | build --release -p k2-daemon --bin k2-daemon$" "$tmp/arch-happy/cargo.log" \
+    && grep -q -- "cargo-target | build --release -p k2-node --bin k2-node$" "$tmp/arch-happy/cargo.log"; then
+    pass "PKGBUILD build() happy path passes embed assertions and runs all 6 binaries in separate cargo calls"
+else
+    fail "PKGBUILD build() happy path" "rc=$rc log=$(cat "$tmp/arch-happy/cargo.log") out=$(cat "$tmp/arch-happy/out.log")"
+fi
+
 echo "== build-linux-bins.sh EXIT trap keeps the script's exit status =="
 # 0.47.4: L1/V1 printed "done" and ended exit 1: the trap's last line
 # (`[ -n "$K5_LOG" ] && rm …`, false once K5_LOG was cleared) failed under set -e.

@@ -141,26 +141,56 @@ build() {
     # as the Omarchy artifact (O17). beforeBuildCommand runs vite + fetch-frpc.
     bunx tauri build --no-bundle
 
-    # k2-ptyd P84: the daemon embeds the PTY host (no separate file in
-    # /usr/bin; the daemon places a hash-checked copy under ~/.k2/bin/ptyd).
+    # R1 (A-V3): build k5-cli in parallel in its own CARGO_TARGET_DIR so it
+    # overlaps the embedded helpers + daemon/node builds without unifying
+    # rustls/ring into k2-daemon. Started after tauri build so branded Arch
+    # builds (packaging/linux-brand.py) have already exported K2_BRAND_DIR.
+    local k5_target="${CARGO_TARGET_DIR}/k5-cli"
+    local k5_log="${srcdir}/k5-cli-build.log"
+    local k5_pid="" k5_rc=0 fg_rc=0
+    (
+        export CARGO_TARGET_DIR="${k5_target}"
+        export CARGO_BUILD_JOBS="${K2_ARCH_K5_CLI_JOBS:-2}"
+        cargo build --release -p k5-cli --bin k5-cli
+    ) >"${k5_log}" 2>&1 &
+    k5_pid=$!
+
+    # Each embedded helper (k2-ptyd P84, k2-export, k2-deskd), k2-daemon
+    # (never `--features airgap`, O12), and k2-node builds in its own cargo
+    # call so every shipped binary keeps its exact Cargo feature set.
     # shellcheck source=../../scripts/linux-ptyd-embed.sh
     source scripts/linux-ptyd-embed.sh
-    k2_ptyd_build_for_embed
-    # The export worker, embedded the same way (~/.k2/bin/export).
-    k2_export_build_for_embed
-    # The remote desktop helper, embedded the same way (~/.k2/bin/deskd).
-    k2_deskd_build_for_embed
-    # Never `--features airgap` (O12).
-    cargo build --release -p k2-daemon --bin k2-daemon
+    {
+        k2_ptyd_build_for_embed \
+            && k2_export_build_for_embed \
+            && k2_deskd_build_for_embed \
+            && cargo build --release -p k2-daemon --bin k2-daemon \
+            && cargo build --release -p k2-node --bin k2-node
+    } || fg_rc=$?
+    if [[ "${fg_rc}" -ne 0 ]]; then
+        pkill -P "${k5_pid}" 2>/dev/null || true
+        kill "${k5_pid}" 2>/dev/null || true
+        wait "${k5_pid}" 2>/dev/null || true
+        rm -f "${k5_log}"
+        return "${fg_rc}"
+    fi
+
+    wait "${k5_pid}" || k5_rc=$?
+    if [[ -s "${k5_log}" ]]; then
+        awk '{ print "  [k5-cli] " $0 }' "${k5_log}"
+    fi
+    rm -f "${k5_log}"
+    if [[ "${k5_rc}" != 0 ]]; then
+        echo "FATAL: background CLI build failed (exit ${k5_rc})" >&2
+        return "${k5_rc}"
+    fi
+    cp "${k5_target}/release/k5-cli" "${CARGO_TARGET_DIR}/release/k5-cli"
+
     assert_daemon_oauth_not_placeholder "${CARGO_TARGET_DIR}/release/k2-daemon"
     assert_daemon_embeds_ptyd "${CARGO_TARGET_DIR}/release/k2-daemon"
     assert_daemon_embeds_export "${CARGO_TARGET_DIR}/release/k2-daemon"
     assert_daemon_embeds_deskd "${CARGO_TARGET_DIR}/release/k2-daemon"
-    # Compute nodes: "Make this computer a compute node" installs from
-    # this binary (k2-node setup copies it to /usr/local/libexec as root).
-    cargo build --release -p k2-node --bin k2-node
     # The k5 command's program, checked to carry cli/k2's version.
-    cargo build --release -p k5-cli --bin k5-cli
     python3 -I scripts/lib/check-k5-cli.py "${CARGO_TARGET_DIR}/release/k5-cli" cli/k2 "linux-${CARCH}"
 }
 

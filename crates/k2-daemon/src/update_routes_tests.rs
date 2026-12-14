@@ -77,12 +77,23 @@ fn the_manifest_url_override_is_read_newest_name_first() {
 #[cfg(not(feature = "airgap"))]
 #[test]
 fn default_manifest_url_pings_github_releases() {
+    use k2_core::update_channel::Channel;
     let _env = ManifestUrlEnv::unset();
+    // A release (x.y.z) whose person never touched "Get beta updates" asks
+    // the stable feed, whatever version this tree carries right now: an rc's
+    // release commit leaves x.y.z-rc.n, and an rc build asks the beta feed.
+    let kind = crate::boot_status::install_kind();
+    assert_eq!(channel_for(None, "0.47.5", kind), Channel::Stable, "a release's default is the stable feed");
+    assert_eq!(manifest_url_for(Channel::Stable), k2_core::brand::DAEMON_FEED_URL);
+    // And this build: the pointer of its own channel.
     let url = manifest_url();
-    assert_eq!(
-        url, k2_core::brand::DAEMON_FEED_URL,
-        "cloud daemon must ping GitHub for update availability; got {url}"
-    );
+    assert_eq!(url, manifest_url_for(channel_for(None, current_version(), kind)), "got {url}");
+    if !current_version().contains("-rc.") {
+        assert_eq!(
+            url, k2_core::brand::DAEMON_FEED_URL,
+            "cloud daemon must ping GitHub for update availability; got {url}"
+        );
+    }
 }
 
 #[cfg(feature = "airgap")]

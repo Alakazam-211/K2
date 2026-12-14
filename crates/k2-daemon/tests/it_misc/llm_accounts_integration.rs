@@ -475,7 +475,7 @@ async fn wallet_routes_end_to_end() {
     assert_eq!(work["active"], false);
     assert_eq!(work["state"], "signed_in");
     assert_eq!(work["email"], "second@example.test");
-    assert_eq!(work["plan"], "pro");
+    assert_eq!(work["plan"], "Pro");
 
     // The CLI refreshed the active login since import.
     let refreshed = format!(r#"{{"claudeAiOauth":{{"accessToken":"{MARKER}-at-1b","refreshToken":"{MARKER}-rt-1b","expiresAt":4000000000000}}}}"#);

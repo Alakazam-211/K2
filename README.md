@@ -76,7 +76,7 @@ Project knowledge and agent persona compile into a single always-on entrypoint e
 
 ### Agents as API endpoints
 
-Build agents on K2, then **serve** them. Message a real agent from CI or cron. Spawn sandboxed sessions over HTTPS. Watch API-started work as live tabs in the app.
+Build agents on K2, then **serve** them. Message a real agent from CI or cron. Start agent sessions over HTTPS. Watch API-started work as live tabs in the app.
 
 ```bash
 curl -X POST "https://your-name.k2.dev/v1/w/api/message" \
@@ -145,7 +145,7 @@ Architecture map: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 K2 runs your agents on one server, the way hosted agent products give their agents one shared computer ([Grok Bot's works the same way](https://docs.x.ai/grok-bot/computer-and-apps): its Bots share files, sessions and command-line credentials). On a K2 server, every agent runs as the same operating-system user as K2 itself. So an agent can read what that user can read, including the server owner's credentials, and it can act with the owner's reach.
 
-K2's permissions, cards and audit records guide what agents do and record it. They're designed for agents working on your behalf, not as walls between agents or between people who share a server. Give an agent the kind of access you'd give the server's owner. If people need to be kept apart from each other's agents, give each of them their own server. Isolation between agents is a planned update, coming soon.
+K2's permissions, cards and audit records guide what agents do and record it. They're designed for agents working on your behalf, not as walls between agents or between people who share a server. Give an agent the kind of access you'd give the server's owner. If people need to be kept apart from each other's agents, give each of them their own server. On a Linux server you can fence an agent to its own folders (Beta). It's off until you turn it on, for each agent. It limits what that agent can reach on the server, but it isn't a complete security boundary yet, and it doesn't protect a fenced agent from one without a fence.
 
 What's separate today:
 - **People who use K2 only through an App, as its guests,** see only what the App and their role allow. A login that can open a terminal or direct an agent isn't limited this way. The **Voice & Chat only** role can't open a terminal or use K2's agent controls, though an agent that reads its chat may still act on what such a person writes there.

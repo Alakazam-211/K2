@@ -1327,6 +1327,20 @@ pub fn delete(paths: &[String], permanent: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether `a` and `b` are one entry on disk: `Report.md` and `report.md` on a
+/// disk that ignores case (a Mac's, Windows'). A link is its own entry.
+pub fn same_entry(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        matches!((fs::symlink_metadata(a), fs::symlink_metadata(b)), (Ok(a), Ok(b)) if (a.dev(), a.ino()) == (b.dev(), b.ino()))
+    }
+    #[cfg(not(unix))]
+    {
+        matches!((dunce::canonicalize(a), dunce::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
+    }
+}
+
 pub fn rename(old_path: &str, new_name: &str) -> Result<String, String> {
     let old = Path::new(old_path);
     if !old.exists() {

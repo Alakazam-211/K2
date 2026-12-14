@@ -543,6 +543,14 @@ pub(super) fn rel_string(root: &Path, abs: &Path) -> Result<String, Refusal> {
     Ok(parts.join("/"))
 }
 
+/// `new` is `old` itself, spelled in another case in the same folder: what a
+/// disk that ignores case calls an existing file, and a rename may have.
+fn case_only(old: &Path, new: &Path) -> bool {
+    let (Some(a), Some(b)) = (old.file_name(), new.file_name()) else { return false };
+    let folder = |p: &Path| p.parent().and_then(|d| d.canonicalize().ok());
+    a != b && a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase() && folder(old) == folder(new) && k2_core::fs_commands::same_entry(old, new)
+}
+
 /// Where `mv` puts a doc: `to` relative to the doc's workspace (or absolute
 /// inside it). The new name must not exist yet, its folder must, it stays
 /// in the jail, it keeps the doc's kind (Markdown stays Markdown, text stays
@@ -566,7 +574,7 @@ pub fn resolve_new(t: &Target, to: &str) -> Result<(String, PathBuf), Refusal> {
     };
     let root = t.root.to_string_lossy().to_string();
     let abs = crate::path_jail::jail_rel_path(&root, &rel_in, true).map_err(|e| Refusal::bad("path_escapes", e))?;
-    if std::fs::symlink_metadata(&abs).is_ok() {
+    if std::fs::symlink_metadata(&abs).is_ok() && !case_only(&t.abs, &abs) {
         return Err(Refusal { status: "409 Conflict", code: "exists", message: format!("{rel_in} already exists") });
     }
     if !abs.parent().is_some_and(Path::is_dir) {

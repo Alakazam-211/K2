@@ -381,6 +381,24 @@ async fn d_a_rename_of_the_case_alone_keeps_the_history() {
     assert_eq!(stored().len(), 1, "one document, one history: {:?}", stored());
 }
 
+/// `doc mv` of the case alone: on a disk that ignores case the new name
+/// "exists", and it is the document itself. Any other existing name, its own
+/// included, is still refused.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn d_doc_mv_of_the_case_alone_keeps_the_history() {
+    let rig = Rig::new().await;
+    let before = rig.text_doc("Docs/Report.md").await;
+    rig.write("Docs/other.md", b"another file\n");
+    for taken in ["Docs/other.md", "Docs/Report.md"] {
+        let r = post(rig.port, "/cli/docs/mv", OWNER, json!({ "workspace": rig.ws.handle, "path": "Docs/Report.md", "to": taken })).await;
+        assert!(r.status == 409 && r.body.contains("already exists"), "mv onto {taken}: {} {}", r.status, r.body);
+    }
+    rig.doc("mv", "Docs/Report.md", json!({ "to": "Docs/report.md" })).await;
+    assert_eq!(rig.names("Docs"), ["other.md", "report.md"]);
+    rig.kept("Docs/report.md", &before, "doc mv of the case alone").await;
+    assert_eq!(rig.text("Docs/other.md"), "another file\n");
+}
+
 // ── e: undo (the same two routes, the other way) ─────────────────────
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

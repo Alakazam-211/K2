@@ -3,10 +3,10 @@
 User-facing highlights of recent updates. Developer-facing per-version notes
 live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
-## 0.47.5-rc.2 — Test release
+## 0.47.5-rc.3 — Test release
 
-- **The second test release of 0.47.5,** for trying it before everyone else. It has everything listed under 0.47.5 below. It isn't offered as an update; it's installed by hand.
-- **New since the first one:** Antigravity chats keep their Thread when you reopen them, a much-visited document keeps taking edits, Settings → Themes and the scroll bars look right on macOS 14 and 15, switching between Home and Server is animated again, and you can use the other pages while an agent is being cloned.
+- **The third test release of 0.47.5,** for trying it before everyone else. It has everything listed under 0.47.5 below. It isn't offered as an update; it's installed by hand.
+- **New since the second one:** documents keep their history when you rename or move them, they no longer fill up, and they come through a restart or an update of the server cleanly.
 
 ## 0.47.5 — A smoother switch, and Home across your servers
 
@@ -54,7 +54,10 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
 ### Documents you build together
 - **Watch your agent build a document.** It opens as a tab without taking you away from what you're doing, with a link in your Thread, and you can join in. When it edits faster than the document allows, it waits its turn and tries again instead of failing.
-- **A document you open every day keeps taking your edits.** After about 128 visits with typing, a shared document could refuse every new tab. Documents that got that far work again.
+- **Coming back no longer fills a document up.** Every visit with typing used to take a place for good, and after about 128 of them a shared document could refuse every new tab. Now your visits share one place, and documents that were already full take your edits again.
+- **Renaming or moving a file keeps its document's history:** named versions, comments and open approvals come along, and so do the words you typed just before. It works for whole folders too.
+- **A restart or an update with a document open no longer says your first words weren't applied** when they were. If the server ever stops without warning, K5 tells you that words it offers you again may already be in the document.
+- **One damaged document no longer keeps the others from opening.** Only that one says so, and your file stays as it is.
 
 ### Phones
 - **Signing in with a password now keeps your phone signed in** for 30 days from its last use (180 days at most), instead of 7 days in all. Your phone needs an up-to-date Companion app.

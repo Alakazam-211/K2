@@ -39,6 +39,7 @@
 #     gate, or hold a gate rerun up.
 # Bounded (it must end well inside the signing approval's 12 h): the job
 #   goes --tier ci (first in the node's queue; --gate on an older CLI),
+#   --mem K2_INTEL_COMPUTE_MEM (default 12G; the node's cap must allow it),
 #   --queue-timeout K2_INTEL_COMPUTE_QUEUE_TIMEOUT (default 45m) and
 #   --timeout K2_INTEL_COMPUTE_RUN_TIMEOUT (default 90m); Step 7.2 waits at
 #   most K2_INTEL_COMPUTE_WAIT_MIN (default 90) minutes, then cancels it.
@@ -364,7 +365,9 @@ k2_intel_compute_start() {
     # workspace's included, shares the node while the OAuth values are in
     # the build's env.
     local -a args=(compute run "$K2_INTEL_MAC_NODE")
-    args+=(--sha "$commit" --cpus 7 --mem 12G --needs node@22,bun,cmake@3 --detach --json --expect 25m)
+    # --mem: the node's cap must allow it (k2n1-m4: 16 GB since 12-14; the
+    # fat-LTO link of the Intel app peaks near 14 GB, and macOS swaps beyond).
+    args+=(--sha "$commit" --cpus 7 --mem "${K2_INTEL_COMPUTE_MEM:-12G}" --needs node@22,bun,cmake@3 --detach --json --expect 25m)
     args+=(--exclusive --why "K2 release build: Intel Mac app, alone on the node while it holds the OAuth values")
     # Bounded, and first in the node's queue (header): it has to end well
     # inside the signing approval's 12 h, whatever the node is doing.

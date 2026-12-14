@@ -134,6 +134,13 @@ if (roomFrameProbe) {
       <>
         <ConnectionGate />
         {isWebClient() && <WebBundleBar />}
+        {/* Always the last thing in #root: an empty box that draws nothing,
+            takes no clicks and isn't read out. Without it, whatever opens
+            after the app (a menu, the palette, a question) takes
+            `:last-child` away from the app, and WebKit then works out every
+            style in the app again, and once more when it closes: more than
+            half of a right-click menu's time. Nothing may render after it. */}
+        <div hidden aria-hidden="true" data-root-end="" />
       </>
     )
   }

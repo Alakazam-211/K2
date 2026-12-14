@@ -28,7 +28,7 @@ const ANSWERS: Record<string, unknown> = {
 async function boot(page: Page): Promise<void> {
   await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
   await page.addInitScript(() => {
-    for (const [k, v] of Object.entries({ 'k2.style.migrated-0-46-11-glass': '1', 'k2.style.migrated': '1', 'k2.style': 'glass', 'k2.palette': 'obsidian', 'k2.palette.dark': 'obsidian', 'k2.scheme': 'dark' })) localStorage.setItem(k, v)
+    for (const [k, v] of Object.entries({ 'k2.style.migrated-0-46-11-glass': '1', 'k2.style.migrated': '1', 'k2.style': 'glass', 'k2.palette': 'obsidian', 'k2.palette.dark': 'obsidian', 'k2.scheme': 'dark', 'k2.choice.glass.corner-shape': 'squircle' })) localStorage.setItem(k, v)
   })
   await installTauriShim(page)
   await installMockDaemon(page)

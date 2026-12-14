@@ -244,22 +244,22 @@ export const STYLES: readonly StyleMeta[] = [
       {
         "id": "corner-shape",
         "label": "Corner shape",
-        "default": "squircle",
-        "requires": "(corner-shape: superellipse(2)) or (-webkit-mask-box-image: url(\"data:image/svg+xml,\") 1 fill / 1px)",
+        "default": "round",
+        "requires": "(corner-shape: superellipse(2))",
         "options": [
           {
             "id": "round",
-            "label": "Round",
-            "tokens": {
-              "--corner-shape-box": "round",
-              "--corner-shape-control": "round",
-              "--corner-shape-avatar": "round",
-              "--corner-comp-squircle": "1"
-            }
+            "label": "Round"
           },
           {
             "id": "squircle",
-            "label": "Squircle"
+            "label": "Squircle",
+            "tokens": {
+              "--corner-shape-box": "superellipse(var(--corner-k))",
+              "--corner-shape-control": "superellipse(var(--corner-k))",
+              "--corner-shape-avatar": "superellipse(var(--corner-k))",
+              "--corner-comp-squircle": "1.5"
+            }
           }
         ]
       }

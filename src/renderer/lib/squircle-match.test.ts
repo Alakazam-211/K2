@@ -16,6 +16,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }))
 
 import * as svg from '../../../scripts/squircle-svg.mjs'
 import * as squircle from './squircle-mode'
+import { SQUIRCLE_TOKENS } from '../test-utils/squircle-pick'
 import { ZEN_STYLE_SHIELD } from './zen/zen-style-shield'
 
 const repo = join(__dirname, '..', '..', '..')
@@ -123,7 +124,7 @@ function px(expr: string, vars: Map<string, string>, depth = 0): number {
 const ROLES: Record<string, number> = { box: 24, panel: 24, dialog: 24, menu: 16, field: 22, 'field-multiline': 18, control: 22, selector: 16, cell: 8, bubble: 18, thread: 14 }
 const TODAY: Record<string, number> = { ...ROLES, box: 16, panel: 16, dialog: 16, 'field-multiline': 12 }
 const glass = (over: Record<string, string> = {}): Map<string, string> =>
-  new Map([...generatedBlock('[data-style="glass"]'), ...generatedBlock(ROOT_BLOCK), ...Object.entries(over)])
+  new Map([...generatedBlock('[data-style="glass"]'), ...generatedBlock(ROOT_BLOCK), ...Object.entries(SQUIRCLE_TOKENS), ...Object.entries(over)])
 
 // ── The share ────────────────────────────────────────────────────────────
 
@@ -461,7 +462,7 @@ describe('fully round shapes', () => {
     expect(body('[data-pane-group-id][data-material="tile"]:not([data-pane-solo])')).toBe('--k2-body-r: calc(var(--radius-box) - 9px);')
     const native = strip(read('src/renderer/corners-squircle.css'))
     const factor = (px: number): number => Number(native.match(new RegExp(`calc\\(var\\(--radius-box\\) - ${px}px \\* \\(1 \\+ \\(var\\(--corner-comp\\) - 1\\) \\* ([\\d.]+)\\)\\)`))?.[1])
-    const comp = JSON.parse(read('styles/glass/tokens.json')).corner['comp-squircle'].$value as number
+    const comp = Number(SQUIRCLE_TOKENS['--corner-comp-squircle'])
     for (const px of [8, 9]) {
       const inset = px * (1 + (comp - 1) * factor(px))
       // The share of the native pane's corner is the plain one drawn here, at any Corners setting.

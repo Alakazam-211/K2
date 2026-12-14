@@ -1,15 +1,14 @@
 // @vitest-environment jsdom
 //
-// The squircle gate. Glass draws continuous corners natively where the engine
-// knows corner-shape; WebKit, which doesn't, draws plain corners matched to
-// them (told by its -webkit-mask-box-image). <html data-squircle> says which
-// path is live, so those rules can scope to it and tests can force each one:
-//   native    corner-shape works;
-//   fallback  no corner-shape, in WebKit;
-//   off       neither works, Round is chosen in Corner shape, or the style
-//             has no Corner shape (Terminal).
-// The engine is asked once, at start. The Corner shape row shows where native
-// works, or where the fallback works once it draws (SQUIRCLE_FALLBACK_READY).
+// The squircle gate. Glass ships with Round. Squircle is drawn only where the
+// engine draws it itself (corner-shape, and not held off in WebKit); anywhere
+// else the Corner shape row isn't there, every corner is round, and a Squircle
+// saved earlier stays saved. <html data-squircle> says which path is live:
+//   native    Squircle, drawn by corner-shape;
+//   fallback  Squircle in WebKit by matched plain corners, which are switched
+//             off (SQUIRCLE_FALLBACK_READY);
+//   off       everything else, Terminal too.
+// The engine is asked once, at start.
 
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -34,11 +33,14 @@ import {
   squircleMode,
   type SquircleEngine,
 } from './squircle-mode'
+import { SQUIRCLE_TOKENS } from '../test-utils/squircle-pick'
 import { ZEN_STYLE_SHIELD } from './zen/zen-style-shield'
 
 const html = document.documentElement
 const KEY = 'k2.choice.glass.corner-shape'
 const repo = join(__dirname, '..', '..', '..')
+/** What a picked Squircle is in WebKit: the matched corners while they are switched on, else Round. */
+const WEBKIT_SQUIRCLE = SQUIRCLE_FALLBACK_READY ? 'fallback' : 'off'
 
 /** An engine that answers CSS.supports for the native and the fallback
  *  conditions, and whether it is WebKit. */
@@ -69,10 +71,10 @@ afterEach(() => {
 })
 
 describe('the engine probe', () => {
-  it('guard: the two conditions, and the requires that joins them', () => {
+  it('guard: the two conditions, and Corner shape requires the native one', () => {
     expect(SQUIRCLE_NATIVE_CONDITION).toBe('corner-shape: superellipse(2)')
     expect(SQUIRCLE_FALLBACK_CONDITION).toBe('-webkit-mask-box-image: url("data:image/svg+xml,") 1 fill / 1px')
-    expect(SQUIRCLE_REQUIRES).toBe(`(${SQUIRCLE_NATIVE_CONDITION}) or (${SQUIRCLE_FALLBACK_CONDITION})`)
+    expect(SQUIRCLE_REQUIRES).toBe(`(${SQUIRCLE_NATIVE_CONDITION})`)
   })
 
   it('guard: native wins; the fallback only without it; none without either or without CSS.supports', () => {
@@ -115,22 +117,17 @@ describe('the engine probe', () => {
 })
 
 describe('corner-shape held off in WebKit', () => {
-  it('guard: WebKit takes the matched corners even when it says it draws corner-shape', () => {
+  it('guard: WebKit is never native, even when it says it draws corner-shape', () => {
     engine(true, true, true)
     expect(probeSquircleEngine(true)).toBe('fallback')
     // Matched corners are plain radii: they need no mask support either.
     engine(true, false, true)
     expect(probeSquircleEngine(true)).toBe('fallback')
-    engine(true, true, true)
-    useGlass()
-    expect(mode()).toBe(HOLD_APPLE_NATIVE ? 'fallback' : 'native')
   })
 
   it('guard: Chromium draws them itself, held or not; without the hold WebKit does too', () => {
     engine(true, true, false)
     expect([probeSquircleEngine(true), probeSquircleEngine(false)]).toEqual(['native', 'native'])
-    useGlass()
-    expect(mode()).toBe('native')
     engine(true, true, true)
     expect(probeSquircleEngine(false)).toBe('native')
   })
@@ -145,93 +142,101 @@ describe('corner-shape held off in WebKit', () => {
 })
 
 describe('<html data-squircle>', () => {
-  it('guard: Glass with nothing saved marks the engine path', () => {
-    for (const [n, f, want] of [
-      [true, false, 'native'],
-      [false, true, 'fallback'],
-      [false, false, 'off'],
-    ] as const) {
-      engine(n, f)
+  /** Engines by what they say: native corner-shape, WebKit's mask, and WebKit itself. */
+  const ENGINES: [name: string, native: boolean, fallback: boolean, webkit: boolean, squircle: string][] = [
+    ['Chromium', true, true, false, 'native'],
+    ['a Mac or Linux without corner-shape', false, true, true, WEBKIT_SQUIRCLE],
+    ['a Mac with corner-shape', true, true, true, HOLD_APPLE_NATIVE ? WEBKIT_SQUIRCLE : 'native'],
+    ['neither', false, false, false, 'off'],
+  ]
+  /** What picking Squircle puts inline; nothing else may. */
+  const inline = (): Record<string, string> => Object.fromEntries(Array.from(html.style).filter((n) => /^--(corner|radius|sq)/.test(n)).map((n) => [n, html.style.getPropertyValue(n).trim()]))
+
+  it('guard: with nothing saved, Glass is Round on every engine, and stamps nothing', () => {
+    for (const [name, n, f, w] of ENGINES) {
+      engine(n, f, w)
       useGlass()
-      expect([n, f, mode()]).toEqual([n, f, want])
+      expect([name, mode(), inline(), html.hasAttribute('data-squircle-ready')]).toEqual([name, 'off', {}, SQUIRCLE_FALLBACK_READY])
     }
   })
 
-  it('guard: a saved Round turns it off, on either path', () => {
-    for (const [n, f] of [
-      [true, false],
-      [false, true],
-    ] as const) {
-      engine(n, f)
-      localStorage.setItem(KEY, 'round')
-      useGlass()
-      expect([n, f, mode()]).toEqual([n, f, 'off'])
+  it('guard: a saved Squircle draws only where the engine draws it, and stays saved everywhere', () => {
+    for (const [name, n, f, w, want] of ENGINES) {
+      engine(n, f, w)
       localStorage.setItem(KEY, 'squircle')
       useGlass()
-      expect([n, f, mode()]).toEqual([n, f, n ? 'native' : 'fallback'])
+      expect([name, mode(), inline()]).toEqual([name, want, want === 'off' ? {} : SQUIRCLE_TOKENS])
+      expect([name, localStorage.getItem(KEY)]).toEqual([name, 'squircle'])
     }
   })
 
-  it('guard: picking Round turns it off live, and Squircle back on, even when storage refuses', () => {
-    engine(false, true)
+  it('guard: a Squircle saved where it can’t be drawn comes back by itself once it can', () => {
+    engine(false, false)
+    localStorage.setItem(KEY, 'squircle')
     useGlass()
-    expect(mode()).toBe('fallback')
-    expect(useStyleStore.getState().setChoice('corner-shape', 'round')).toBe(true)
+    expect([mode(), inline()]).toEqual(['off', {}])
+    engine(true, true)
+    useGlass()
+    expect([mode(), inline()]).toEqual(['native', SQUIRCLE_TOKENS])
+  })
+
+  it('guard: a saved Round is Round on every engine', () => {
+    for (const [name, n, f, w] of ENGINES) {
+      engine(n, f, w)
+      localStorage.setItem(KEY, 'round')
+      useGlass()
+      expect([name, mode(), inline()]).toEqual([name, 'off', {}])
+    }
+  })
+
+  it('guard: picking Squircle turns it on live, and Round off again, even when storage refuses', () => {
+    engine(true, false)
+    useGlass()
+    expect(useStyleStore.getState().setChoice('corner-shape', 'squircle')).toBe(true)
+    expect(mode()).toBe('native')
+    useStyleStore.getState().setChoice('corner-shape', 'round')
     expect(mode()).toBe('off')
-    useStyleStore.getState().setChoice('corner-shape', 'squircle')
-    expect(mode()).toBe('fallback')
     const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('storage full')
     })
     try {
-      expect(useStyleStore.getState().setChoice('corner-shape', 'round')).toBe(false)
+      expect(useStyleStore.getState().setChoice('corner-shape', 'squircle')).toBe(false)
     } finally {
       spy.mockRestore()
     }
-    expect(mode()).toBe('off')
-  })
-
-  it('guard: Reset to defaults clears Round, back to the engine path', () => {
-    engine(true, false)
-    localStorage.setItem(KEY, 'round')
-    useGlass()
-    expect(mode()).toBe('off')
-    useStyleStore.getState().resetToDefaults()
-    expect(localStorage.getItem(KEY)).toBeNull()
     expect(mode()).toBe('native')
   })
 
-  it('guard: Terminal, which has no Corner shape, is off; Glass comes back on its own pick', () => {
-    engine(false, true)
-    useTerminal()
-    expect(mode()).toBe('off')
-    useGlass()
-    expect(mode()).toBe('fallback')
-    localStorage.setItem(KEY, 'round')
-    useGlass()
-    expect(mode()).toBe('off')
-    useTerminal()
-    expect(mode()).toBe('off')
+  it('guard: Reset to defaults clears Squircle, back to Round', () => {
+    engine(true, false)
     localStorage.setItem(KEY, 'squircle')
     useGlass()
-    expect(mode()).toBe('fallback')
+    expect(mode()).toBe('native')
+    useStyleStore.getState().resetToDefaults()
+    expect(localStorage.getItem(KEY)).toBeNull()
+    expect([mode(), inline()]).toEqual(['off', {}])
   })
 
-  it('guard: it changes nothing else on <html> (no inline corner token, no radius)', () => {
-    engine(false, true)
+  it('guard: Terminal, which has no Corner shape, is off; Glass comes back on its own pick', () => {
+    engine(true, false)
+    localStorage.setItem(KEY, 'squircle')
+    useTerminal()
+    expect([mode(), inline()]).toEqual(['off', {}])
     useGlass()
-    const inline: string[] = []
-    for (let i = 0; i < html.style.length; i++) inline.push(html.style.item(i))
-    expect(inline.filter((n) => n.startsWith('--corner') || n.startsWith('--radius') || n.startsWith('--sq'))).toEqual([])
+    expect(mode()).toBe('native')
+    localStorage.setItem(KEY, 'round')
+    useTerminal()
+    useGlass()
+    expect(mode()).toBe('off')
   })
 })
 
 describe('the Corner shape row', () => {
-  it('guard: Glass requires native or the fallback', () => {
+  it('guard: Glass requires native corner-shape', () => {
     expect(cornerShape().requires).toBe(SQUIRCLE_REQUIRES)
   })
 
-  it('guard: shows where native works, or the fallback works and is ready; every combination', () => {
+  it('guard: shows where native works, or the fallback while it is switched on; every combination', () => {
     const want: Record<SquircleEngine, [boolean, boolean]> = {
       native: [true, true],
       fallback: [false, true],

@@ -20,6 +20,7 @@ import { createElement as h, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { compile } from 'tailwindcss'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { SQUIRCLE_STYLE } from '../../test-utils/squircle-pick'
 import { SQUIRCLE_MATCH } from '../../../../scripts/squircle-svg.mjs'
 import { ZEN_STYLE_SHIELD } from '../../lib/zen/zen-style-shield'
 import { PresenceChip, PresenceMoreChip } from '../Presence/PresenceChip'
@@ -192,7 +193,7 @@ beforeAll(async () => {
   browser = await webkit.launch()
   page = await browser.newPage({ viewport: { width: 900, height: 1600 } })
   await page.setContent(
-    `<!doctype html><html data-style="glass" data-palette="obsidian" data-scheme="dark" data-squircle="fallback" data-squircle-ready><head><meta charset="utf-8"><style>${css}</style></head><body style="margin:0">${markup}</body></html>`,
+    `<!doctype html><html data-style="glass" data-palette="obsidian" data-scheme="dark" data-squircle="fallback" data-squircle-ready style="${SQUIRCLE_STYLE}"><head><meta charset="utf-8"><style>${css}</style></head><body style="margin:0">${markup}</body></html>`,
   )
 })
 afterAll(async () => {
@@ -311,7 +312,7 @@ describe('matched corners in WebKit', () => {
       )
       const all = `${markup}${fields}`.replace(/ id="[^"]*"/g, '')
       await other.setContent(
-        `<!doctype html><html data-style="glass" data-palette="obsidian" data-scheme="dark" data-squircle="fallback"><head><meta charset="utf-8"><style>${css}</style></head><body style="margin:0"><div data-place="app">${all}</div></body></html>`,
+        `<!doctype html><html data-style="glass" data-palette="obsidian" data-scheme="dark" data-squircle="fallback" style="${SQUIRCLE_STYLE}"><head><meta charset="utf-8"><style>${css}</style></head><body style="margin:0"><div data-place="app">${all}</div></body></html>`,
       )
       const rows = await other.evaluate(
         ({ where, shield }) => {

@@ -19,6 +19,7 @@ import { MATCH, N, TRUE_CURVE_MIN_PX } from '../../shared/shape-calc.mjs'
 import { HomeChatPersonAvatar } from '@/components/HomeChat/HomeChatGlyphs'
 import { PresenceChip } from '@/components/Presence/PresenceChip'
 import ProjectAvatar from '@/components/Sidebar/ProjectAvatar'
+import { SQUIRCLE_STYLE } from '../test-utils/squircle-pick'
 import { takesTrueCurve } from './true-curve'
 
 const require = createRequire(import.meta.url)
@@ -62,7 +63,7 @@ beforeAll(async () => {
   browser = await webkit.launch()
   page = await browser.newPage({ viewport: { width: 900, height: 900 } })
   await page.setContent(
-    `<!doctype html><html data-style="glass" data-palette="obsidian" data-scheme="dark" data-squircle="fallback" data-squircle-ready><head><meta charset="utf-8"><style>${css}</style></head><body style="margin:0">${MARKUP}</body></html>`,
+    `<!doctype html><html data-style="glass" data-palette="obsidian" data-scheme="dark" data-squircle="fallback" data-squircle-ready style="${SQUIRCLE_STYLE}"><head><meta charset="utf-8"><style>${css}</style></head><body style="margin:0">${MARKUP}</body></html>`,
   )
 })
 afterAll(async () => {

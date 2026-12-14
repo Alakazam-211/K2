@@ -25,9 +25,9 @@ export function resolveChoiceOption(
 }
 
 /** Whether this engine can show the choice: its `requires` condition, if
- *  any, passes CSS.supports. No CSS.supports at all means no. The squircle
- *  condition (native corner-shape or the mask fallback, lib/squircle-mode)
- *  counts the fallback only once it draws (`fallbackReady`). */
+ *  any, passes CSS.supports. No CSS.supports at all means no. Corner shape
+ *  asks lib/squircle-mode instead: corner-shape, and not held off there, or
+ *  the matched corners while they draw (`fallbackReady`). */
 export function choiceSupported(choice: StyleChoiceMeta, fallbackReady: boolean = SQUIRCLE_FALLBACK_READY): boolean {
   if (choice.requires === undefined) return true
   if (typeof CSS === 'undefined' || typeof CSS.supports !== 'function') return false

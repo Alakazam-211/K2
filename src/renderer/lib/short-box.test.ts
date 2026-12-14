@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { SQUIRCLE_TOKENS } from '../test-utils/squircle-pick'
 
 const engine = vi.hoisted(() => ({ value: 'fallback' }))
 vi.mock('./squircle-mode', async (orig) => ({ ...(await orig<typeof import('./squircle-mode')>()), squircleEngine: () => engine.value }))
@@ -52,7 +53,7 @@ describe('a box that may be short', () => {
     const { SHORT_BOX_PX } = await import('./short-box')
     const repo = join(__dirname, '..', '..', '..')
     const max = /"token": "--radius-base",[^}]*"max": (\d+)/.exec(readFileSync(join(repo, 'styles/glass/style.json'), 'utf8'))
-    const comp = JSON.parse(readFileSync(join(repo, 'styles/glass/tokens.json'), 'utf8')).corner['comp-squircle'].$value as number
+    const comp = Number(SQUIRCLE_TOKENS['--corner-comp-squircle'])
     expect(Number(max?.[1]) * comp * 2).toBe(SHORT_BOX_PX)
   })
 

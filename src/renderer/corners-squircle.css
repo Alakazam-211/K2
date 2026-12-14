@@ -1,6 +1,7 @@
-/* Continuous corners in Glass.
+/* Continuous corners in Glass, for someone who picked Squircle.
  *
- * Glass draws its rounded corners as continuous curves (a superellipse, the
+ * Glass ships with Round. With Squircle picked (Settings → Themes → Corner
+ * shape) its rounded corners are continuous curves (a superellipse, the
  * phone's corner) instead of circular arcs: containers (tiles, cards, sheets,
  * dialogs, menus, panes, toasts), controls (buttons, fields, pills, chips,
  * toggles, tabs, the send button) and avatars. Terminal is square and cut, so
@@ -26,20 +27,20 @@
  *                            continuous corner at the same radius reads
  *                            smaller, so the containers' roles (radius.box,
  *                            panel, dialog, field-multiline) multiply by it.
- *                            1 elsewhere; corner.comp-squircle (1.5) here. A
+ *                            1 elsewhere; corner.comp-squircle here (1.5 with Squircle). A
  *                            multiplier, not a radius, so the Corners setting
  *                            (radius.base, inline on <html>) still moves them;
  *   --radius-menu            menus and small popovers, smaller than a dialog's
  *                            (the base, with no growth).
  * The Corner shape setting (Glass's corner-shape choice, styles/glass/style.json)
- * picks Round by writing round to the three shapes and 1 to
- * --corner-comp-squircle inline on <html>; Squircle, the default, writes nothing.
+ * picks Squircle by writing the superellipse to the three shapes and 1.5 to
+ * --corner-comp-squircle inline on <html>; Round, the default, writes nothing,
+ * and the rules below then draw plain arcs.
  *
- * Engines without corner-shape (WebKit) get plain radii matched to the curve
- * instead (corners-squircle-match.css), scoped to html[data-squircle="fallback"]
- * (lib/squircle-mode stamps it; Round and Terminal make it "off"). With
- * SQUIRCLE_FALLBACK_READY false, such an engine draws exactly what it drew
- * before they existed.
+ * Engines without corner-shape (WebKit) draw Round. Plain radii matched to the
+ * curve (corners-squircle-match.css, html[data-squircle="fallback"]) can stand
+ * in for Squircle there; they are switched off (lib/squircle-mode,
+ * SQUIRCLE_FALLBACK_READY).
  *
  * Scope: only what carries a radius. Glass's rounded classes and attributes,
  * the classes that read a radius token, inline radii, the materials, and the
@@ -55,8 +56,8 @@
  * drawn by Chromium. Until they have been looked at there (blur under the
  * curve first, then edges, shadows and focus rings), Apple's engine keeps
  * plain round corners: the `not` below holds the whole block, sizes
- * and blur clips included, and lib/squircle-mode sends it to the matched
- * plain corners instead (corners-squircle-match.css). Only WebKit knows its two
+ * and blur clips included, and lib/squircle-mode hides Corner shape there.
+ * Only WebKit knows its two
  * declarations; either is enough. The hold is in TWO places, which a test keeps
  * equal: to lift it, drop the `and (not ...)` here and set HOLD_APPLE_NATIVE to
  * false in src/shared/shape-calc.mjs, in one change. */

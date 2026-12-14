@@ -36,8 +36,8 @@ slot must never emit those: the type scale is `type.*` (`--type-xs`), and the co
 `font.code` (`--font-code`). `density.scale` multiplies Tailwind's `--spacing`, so every
 spacing utility follows it. The `corner` group (`--corner-k`, `--corner-shape-*`) is
 read only where the engine supports CSS `corner-shape` (`src/renderer/corners-squircle.css`,
-inside `@supports (corner-shape: superellipse(2))`, the form the tokens use): Glass draws
-continuous corners there, and every other engine draws plain radii (matched ones, below). Inside a Garden,
+inside `@supports (corner-shape: superellipse(2))`, the form the tokens use). They are Round
+in every style; Glass's Squircle (Corner shape, below) writes the curve over them. Inside a Garden,
 `ZEN_STYLE_SHIELD` must map every new slot (`zen-style-shield.test.ts` fails otherwise).
 
 ### The light on accent buttons
@@ -60,8 +60,8 @@ that isn't sorted.
 `box`, `panel`, `dialog`, `menu`, `field`, `field-multiline`, `control`, `selector`, `tab`,
 `cell`, `bubble` (chat bubbles) and `thread` (the Thread's own shape). The containers
 (`box`, `panel`, `dialog`, `field-multiline`) also multiply by `corner.comp`, which the
-`@supports` block sets to `corner.comp-squircle` (1.5 in Glass), so a continuous corner
-reads the same size. `pill`, `badge`, `status` and `avatar` are shapes, constants, so a
+`@supports` block sets to `corner.comp-squircle` (1, or 1.5 with Squircle picked), so a
+continuous corner reads the same size. `pill`, `badge`, `status` and `avatar` are shapes, constants, so a
 circle stays a circle at any base.
 
 - **Change every corner:** edit `radius.base` (Glass: 16px; Terminal: 0px, square). With
@@ -78,7 +78,7 @@ circle stays a circle at any base.
 
 A manifest's optional `choices` list adds rows to Settings → Themes where the user picks
 one of a few named options, the way `dials` add sliders. Glass's **Corner shape**
-(Round | Squircle) is one. Each choice has:
+(Round | Squircle, Round by default) is one. Each choice has:
 
 - `id` (kebab-case) and `label` (the row's name);
 - `options`: two or more `{ id, label, tokens? }`, shown in that order. `tokens` maps CSS
@@ -87,15 +87,15 @@ one of a few named options, the way `dials` add sliders. Glass's **Corner shape*
   so the token file shows through and an edit to `tokens.json` shows at once;
 - `requires` (optional): a CSS `@supports` condition, such as
   `corner-shape: superellipse(2)`. The row shows only where `CSS.supports(requires)` is
-  true, so nobody picks something their engine can't draw. Corner shape's condition is
-  native `corner-shape`, or WebKit, which draws matched corners instead
-  (`src/renderer/lib/squircle-mode.ts`); those count only while switched on
-  (`SQUIRCLE_FALLBACK_READY`).
+  true, so nobody picks something their engine can't draw. A pick saved where it can't be
+  drawn stays saved: the default is drawn until the engine can. Corner shape also stays
+  hidden in WebKit while its own squircles are held off (`HOLD_APPLE_NATIVE`,
+  `src/renderer/lib/squircle-mode.ts`).
 
-Picking Round in Corner shape also sets `<html data-squircle="off">`, which turns off the
-matched corners as the Round tokens turn off the native shapes.
+Corner shape also stamps `<html data-squircle>`: `native` where Squircle is drawn, `off` for
+Round and for every engine that can't draw it.
 
-**Matched corners.** An engine without `corner-shape` draws ordinary round corners at 0.723
+**Matched corners (switched off: `SQUIRCLE_FALLBACK_READY`).** With them on, an engine without `corner-shape` draws ordinary round corners at 0.723
 of the squircle's radius (`SQUIRCLE_MATCH` in `scripts/squircle-svg.mjs`): the circle nearest
 the curve, within a quarter of a pixel on a container. The build writes the corner roles at
 that share, so an edit to a role or to `radius.base`, and the Corners setting, move them too.

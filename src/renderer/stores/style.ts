@@ -38,7 +38,7 @@ import {
   type StyleSelection,
 } from '@/lib/style-resolve'
 import { dialStorageKey, formatDialValue, resolveDialValue } from '@/lib/style-dials'
-import { choiceStorageKey, resolveChoiceOption } from '@/lib/style-choices'
+import { choiceStorageKey, choiceSupported, resolveChoiceOption } from '@/lib/style-choices'
 import { stampSquircleMode, stylePlainCorners } from '@/lib/squircle-mode'
 import {
   ACCENT_VARS,
@@ -183,8 +183,10 @@ function stampChoiceOption(choice: StyleChoiceMeta, optionId: string | null): vo
  *  any option of any style's choices declares is cleared first, so switching
  *  styles never leaves one behind; then only a saved option other than the
  *  default is stamped (`k2.choice.<styleId>.<choiceId>`). An unknown value or
- *  a storage failure leaves the default. <html data-squircle> follows the
- *  Corner shape pick (lib/squircle-mode). */
+ *  a storage failure leaves the default, and so does a choice this engine can't
+ *  draw (its row isn't shown): what was saved stays saved, and draws again
+ *  once the engine can. <html data-squircle> follows the Corner shape pick
+ *  (lib/squircle-mode). */
 function stampChoiceProperties(style: StyleMeta): void {
   const html = document.documentElement
   for (const s of STYLES) {
@@ -193,7 +195,7 @@ function stampChoiceProperties(style: StyleMeta): void {
   const saved: Record<string, string | null> = {}
   for (const choice of style.choices) {
     // Privacy-mode storage failure → null, the default.
-    const raw = readChoice(style.id, choice.id)
+    const raw = choiceSupported(choice) ? readChoice(style.id, choice.id) : null
     saved[choice.id] = raw
     stampChoiceOption(choice, raw)
   }
@@ -899,9 +901,10 @@ export const useStyleStore = create<StyleState>((set, get) => ({
       saved = false
     }
     if (typeof document !== 'undefined') {
-      stampChoiceOption(choice, optionId)
-      // The pick just made counts even when storage refused it.
-      stampSquircleMode(stylePlainCorners(style, (c) => (c.id === choice.id ? optionId : readChoice(style.id, c.id))))
+      // The pick just made counts even when storage refused it, where this engine draws it.
+      const drawn = (c: StyleChoiceMeta): string | null => (!choiceSupported(c) ? null : c.id === choice.id ? optionId : readChoice(style.id, c.id))
+      stampChoiceOption(choice, drawn(choice))
+      stampSquircleMode(stylePlainCorners(style, drawn))
     }
     return saved
   },

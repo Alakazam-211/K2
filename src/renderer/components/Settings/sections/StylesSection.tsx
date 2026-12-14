@@ -67,12 +67,19 @@ export const STYLES_MANIFEST: SettingEntry[] = [
   { id: 'styles.accent', section: 'styles', label: 'Accent colour', description: 'The colour of buttons, switches, links and focus rings, for each palette, with a reset', keywords: ['accent', 'colour', 'color', 'tint', 'highlight', 'custom', 'reset', 'picker', 'hex', 'palette'] },
   { id: 'styles.density', section: 'styles', label: 'Spacing', description: 'Compact, Regular or Spacious room between panes and tiles', keywords: ['density', 'gaps', 'spacing', 'compact', 'regular', 'spacious', 'padding', 'tiles'] },
   { id: 'styles.dials', section: 'styles', label: 'Frost', description: 'How much Glass blurs what is behind menus and popovers', keywords: ['dials', 'frost', 'blur', 'adjust', 'tweak', 'slider', 'glass', 'effects', 'translucency'] },
-  { id: 'styles.corner-shape', section: 'styles', label: 'Corner shape', description: 'Round or Squircle corners in Glass', keywords: ['corner', 'corners', 'shape', 'squircle', 'round', 'rounded', 'superellipse', 'continuous', 'smooth', 'glass'] },
   { id: 'styles.corners', section: 'styles', label: 'Corners', description: 'How round corners are in Glass, from square to soft', keywords: ['corners', 'corner', 'radius', 'round', 'square', 'soft', 'sharp', 'glass', 'shape'] },
   { id: 'styles.reduce-glass', section: 'styles', label: 'Reduce glass', description: REDUCE_GLASS_HINT, keywords: ['reduce', 'transparency', 'reduce transparency', 'glass', 'frost', 'blur', 'tiles', 'solid', 'slow', 'performance', 'accessibility', 'effects'] },
   { id: 'styles.text-weight', section: 'styles', label: 'Terminal text weight', description: 'How thick text looks in terminals, saved for each theme', keywords: ['gamma', 'weight', 'thickness', 'bold', 'thin', 'chonky', 'webgl', 'text', 'terminal'] },
-  { id: 'styles.reset-defaults', section: 'styles', label: 'Reset to defaults', description: `Put the theme, light and dark, palettes, accent colours, spacing, Frost, Corners, Corner shape and text weight back to how ${PRODUCT_NAME} ships`, keywords: ['reset', 'defaults', 'default', 'restore', 'factory', 'start over', 'undo', 'original', 'theme', 'style', 'look'] },
+  { id: 'styles.reset-defaults', section: 'styles', label: 'Reset to defaults', description: `Put the theme, light and dark, palettes, accent colours, spacing, Frost, Corners and text weight back to how ${PRODUCT_NAME} ships`, keywords: ['reset', 'defaults', 'default', 'restore', 'factory', 'start over', 'undo', 'original', 'theme', 'style', 'look'] },
 ]
+
+/** Corner shape's own entry: search has it only where the row shows. */
+export const CORNER_SHAPE_MANIFEST: SettingEntry[] = [
+  { id: 'styles.corner-shape', section: 'styles', label: 'Corner shape', description: 'Round or Squircle corners in Glass', keywords: ['corner', 'corners', 'shape', 'squircle', 'round', 'rounded', 'superellipse', 'continuous', 'smooth', 'glass'] },
+]
+
+/** Glass's Corner shape shows only where the engine draws the squircle itself. */
+export const cornerShapeShown = (): boolean => STYLES.some((s) => s.choices.some((c) => c.id === 'corner-shape' && choiceSupported(c)))
 
 /** A palette's accent as its swatch shows it: its saved choice, else its own. */
 function paletteAccentHex(style: StyleMeta, p: StylePaletteMeta): string {
@@ -1005,7 +1012,7 @@ export function StylesSection(): React.JSX.Element {
             <SettingRow
               settingId="styles.reset-defaults"
               label="Reset to defaults"
-              hint={`The theme, light and dark, palettes, accent colours, spacing, Frost, Corners, Corner shape and text weight, as ${PRODUCT_NAME} ships them. Only on this computer.`}
+              hint={`The theme, light and dark, palettes, accent colours, spacing, Frost, Corners${shownChoices.some((c) => c.id === 'corner-shape') ? ', Corner shape' : ''} and text weight, as ${PRODUCT_NAME} ships them. Only on this computer.`}
               below={unsaved === 'defaults' ? <RowError>{NOT_SAVED}</RowError> : undefined}
             >
               {savedNote('defaults')}

@@ -313,12 +313,12 @@ function loadStyle(id) {
 }
 
 /** The corner roles for an engine without corner-shape, or null for a style
- *  whose corners aren't squircles (corner.comp-squircle 1). Each role is drawn
+ *  that never draws squircles (corner.k 1). Each role is drawn
  *  at --corner-match of the radius corner-shape would use; `keep` gives the
  *  text editors, the terminal and the PDF layers the style's own radii back.
  *  radius.tab stays: the tab strip measures its spacing from it. */
 function matchedCornerDecls(file, json) {
-  if (json.corner['comp-squircle'].$value === 1) return null
+  if (json.corner.k.$value === 1) return null
   const match = [`  --corner-match: ${SQUIRCLE_MATCH};`, '  --corner-comp: var(--corner-comp-squircle);']
   const keep = ['  --corner-match: 1;', `  --corner-comp: ${json.corner.comp.$value};`]
   for (const [role, { $value }] of Object.entries(json.radius)) {

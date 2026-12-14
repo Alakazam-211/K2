@@ -9,7 +9,7 @@ import { GettingStartedSection, GETTING_STARTED_MANIFEST } from './sections/Gett
 import { WORKSPACE_SETTINGS_MANIFEST } from './sections/WorkspaceSettingsPage'
 import { TokenUsageSection, TOKEN_USAGE_MANIFEST } from './sections/TokenUsageSection'
 import { LlmTokensSection, LLM_TOKENS_MANIFEST } from './sections/LlmTokensSection'
-import { StylesSection, STYLES_MANIFEST } from './sections/StylesSection'
+import { CORNER_SHAPE_MANIFEST, StylesSection, STYLES_MANIFEST, cornerShapeShown } from './sections/StylesSection'
 import DesktopChromeLeft from '@/components/TopBar/DesktopChromeLeft'
 import { topBarLeftClusterMinWidth, TRAFFIC_LIGHT_CLUSTER_GAP_PX } from '@/lib/desktop-chrome'
 import DesktopChromeRight from '@/components/TopBar/DesktopChromeRight'
@@ -364,6 +364,7 @@ export function allSettingEntries(): SettingEntry[] {
     ...GETTING_STARTED_MANIFEST,
     ...TOKEN_USAGE_MANIFEST,
     ...STYLES_MANIFEST,
+    ...(cornerShapeShown() ? CORNER_SHAPE_MANIFEST : []),
     ...WORKSPACE_SETTINGS_MANIFEST,
     ...PROJECTS_MANIFEST,
     // Postal (Beta): the workspace tab's rows only while the server's

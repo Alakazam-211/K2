@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { SQUIRCLE_TOKENS } from '../test-utils/squircle-pick'
 import { ZEN_STYLE_SHIELD } from './zen/zen-style-shield'
 
 const RENDERER = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -155,7 +156,8 @@ describe('radius roles', () => {
     }
     for (const r of SHAPE_ROLES) expect([r, String(g[r].$value)]).toEqual([r, r === 'pill' ? '999px' : '9999px'])
     const c = tokens('glass').corner
-    expect([c.comp.$value, c['comp-squircle'].$value]).toEqual([1, 1.5])
+    // Round: no growth. Picking Squircle writes 1.5 over it.
+    expect([c.comp.$value, c['comp-squircle'].$value, SQUIRCLE_TOKENS['--corner-comp-squircle']]).toEqual([1, 1, '1.5'])
   })
 
   it('guard: in Terminal the base is 0, every corner role is derived from it (the Thread included), and only the count badge stays round', () => {
@@ -185,7 +187,9 @@ describe('radius roles', () => {
   })
 
   it('guard: where corners are continuous, containers grow by corner.comp and menus and controls do not', () => {
-    const sq = roleTable('glass', { '--corner-comp': 'var(--corner-comp-squircle)' })
+    // Round, the default, stays as it is there too.
+    expect(roleTable('glass', { '--corner-comp': 'var(--corner-comp-squircle)' })).toEqual(GLASS_TODAY)
+    const sq = roleTable('glass', { ...SQUIRCLE_TOKENS, '--corner-comp': 'var(--corner-comp-squircle)' })
     expect(sq).toEqual({ ...GLASS_TODAY, box: 24, panel: 24, dialog: 24, 'field-multiline': 18 })
     // The squircle block sets the multiplier, never a radius, so the dial's
     // inline base still moves every corner there.
@@ -193,7 +197,7 @@ describe('radius roles', () => {
     const root = /html\[data-style="glass"\]\s*\{([^{}]*)\}/.exec(css)?.[1] ?? ''
     expect(root).toMatch(/--corner-comp:\s*var\(--corner-comp-squircle\)/)
     expect(root).not.toMatch(/--radius-/)
-    const sq8 = roleTable('glass', { '--corner-comp': 'var(--corner-comp-squircle)', '--radius-base': '8px' })
+    const sq8 = roleTable('glass', { ...SQUIRCLE_TOKENS, '--corner-comp': 'var(--corner-comp-squircle)', '--radius-base': '8px' })
     expect([sq8.box, sq8.menu]).toEqual([12, 8])
   })
 

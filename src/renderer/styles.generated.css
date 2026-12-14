@@ -528,11 +528,11 @@
   --radius-status: 9999px;
   --radius-avatar: 9999px;
   --corner-k: 1.6;
-  --corner-shape-box: superellipse(var(--corner-k));
-  --corner-shape-control: superellipse(var(--corner-k));
-  --corner-shape-avatar: superellipse(var(--corner-k));
+  --corner-shape-box: round;
+  --corner-shape-control: round;
+  --corner-shape-avatar: round;
   --corner-comp: 1;
-  --corner-comp-squircle: 1.5;
+  --corner-comp-squircle: 1;
   --corner-radius-box: var(--radius-box);
   --corner-radius-field-multiline: var(--radius-field-multiline);
   --chamfer-surface: 0px;

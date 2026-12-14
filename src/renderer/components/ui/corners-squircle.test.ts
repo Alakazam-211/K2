@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { APPLE_SIGNS, HOLD_APPLE_NATIVE, nativeCondition } from '../../../shared/shape-calc.mjs'
 import * as squircleGate from '../../lib/squircle-mode'
 import { ZEN_STYLE_SHIELD } from '../../lib/zen/zen-style-shield'
+import { SQUIRCLE_TOKENS } from '../../test-utils/squircle-pick'
 
 const repo = join(__dirname, '..', '..', '..', '..')
 const read = (p: string): string => readFileSync(join(repo, p), 'utf8')
@@ -204,7 +205,7 @@ describe('continuous corners only where the engine draws them', () => {
   it('guard: the gate tests the functional form the tokens use', () => {
     // An engine that parses the squircle keyword but not superellipse() would
     // pass a keyword gate, take the larger radii and drop the token's shape.
-    const fn = /^([a-z-]+)\(/.exec(String(glass.corner['shape-box'].$value))?.[1]
+    const fn = /^([a-z-]+)\(/.exec(SQUIRCLE_TOKENS['--corner-shape-box'])?.[1]
     expect(fn).toBe('superellipse')
     const gates = Array.from(squircleCss.matchAll(/@supports\s*([^{]*?)\s*\{/g), (m) => m[1])
     expect(gates).toEqual([GATE])
@@ -255,16 +256,16 @@ describe('continuous corners only where the engine draws them', () => {
     expect(read('src/renderer/lib/squircle-mode.ts')).toMatch(/corners-squircle\.css[\s\S]{0,1200}shared\/shape-calc\.mjs/)
   })
 
-  it("guard: the script's hold and Apple signs are the calculator's own, and Settings offers Corner shape where either path draws", () => {
+  it("guard: the script's hold and Apple signs are the calculator's own, and Corner shape needs the engine's own corner-shape", () => {
     expect(squircleGate.HOLD_APPLE_NATIVE).toBe(HOLD_APPLE_NATIVE)
     expect(squircleGate.SQUIRCLE_APPLE_CONDITION).toBe(APPLE_SIGNS)
     expect(`(${squircleGate.SQUIRCLE_NATIVE_CONDITION})`).toBe(nativeCondition(false))
     // Read from the calculator, never written out again.
     const script = strip(read('src/renderer/lib/squircle-mode.ts'))
     expect(script).not.toMatch(/HOLD_APPLE_NATIVE\s*=[^=]|-apple-system-body|-webkit-initial-letter/)
-    // The row isn't held: WebKit draws matched corners, so it is offered there too.
+    // The hold is on top of it (squircle-mode.test.ts).
     const choice = JSON.parse(read('styles/glass/style.json')).choices.find((c: { id: string }) => c.id === 'corner-shape')
-    expect(choice.requires).toBe(`${nativeCondition(false)} or (${squircleGate.SQUIRCLE_FALLBACK_CONDITION})`)
+    expect(choice.requires).toBe(nativeCondition(false))
   })
 
   it('guard: Terminal and Garden subtrees never get corner-shape', () => {
@@ -532,8 +533,15 @@ describe('frost inner layers follow the corner', () => {
 describe('corner tokens', () => {
   it('guard: the tokens exist in the Glass token file and the generated CSS', () => {
     expect(glass.corner.k.$value).toBe(1.6)
-    for (const k of ['shape-box', 'shape-control', 'shape-avatar']) expect([k, glass.corner[k].$value]).toEqual([k, 'superellipse(var(--corner-k))'])
-    expect(glass.corner['comp-squircle'].$value).toBe(1.5)
+    for (const k of ['shape-box', 'shape-control', 'shape-avatar']) expect([k, glass.corner[k].$value]).toEqual([k, 'round'])
+    expect(glass.corner['comp-squircle'].$value).toBe(1)
+    // Squircle, when picked, writes the curve over them.
+    expect(SQUIRCLE_TOKENS).toEqual({
+      '--corner-shape-box': 'superellipse(var(--corner-k))',
+      '--corner-shape-control': 'superellipse(var(--corner-k))',
+      '--corner-shape-avatar': 'superellipse(var(--corner-k))',
+      '--corner-comp-squircle': '1.5',
+    })
     expect(glass.corner['radius-box'].$value).toBe('var(--radius-box)')
     expect(glass.corner['radius-field-multiline'].$value).toBe('var(--radius-field-multiline)')
     expect(glass.radius.menu.$value).toBe('calc(var(--radius-base) * 1)')
@@ -553,11 +561,11 @@ describe('corner tokens', () => {
     const block = generated.slice(at, generated.indexOf('}', at))
     for (const decl of [
       '--corner-k: 1.6;',
-      '--corner-shape-box: superellipse(var(--corner-k));',
-      '--corner-shape-control: superellipse(var(--corner-k));',
-      '--corner-shape-avatar: superellipse(var(--corner-k));',
+      '--corner-shape-box: round;',
+      '--corner-shape-control: round;',
+      '--corner-shape-avatar: round;',
       '--corner-comp: 1;',
-      '--corner-comp-squircle: 1.5;',
+      '--corner-comp-squircle: 1;',
       '--corner-radius-box: var(--radius-box);',
       '--corner-radius-field-multiline: var(--radius-field-multiline);',
       '--radius-menu: calc(var(--radius-base) * 1);',

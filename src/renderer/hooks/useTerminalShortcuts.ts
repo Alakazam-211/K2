@@ -15,6 +15,7 @@ import { effectiveKeybinding } from '@shared/hotkeys'
 import { roomActiveProject, type Room } from '@/stores/room'
 import type { TerminalPane } from '@/stores/tabs'
 import { pageOverRoom } from '@/lib/covered-room-focus'
+import { commandHeld } from '@/lib/dialog-keys'
 
 /**
  * Registers keyboard shortcuts for one room's tab/pane management.
@@ -98,6 +99,7 @@ export function useTerminalShortcuts(room: Room, cwd: string): void {
       const state = tabs.getState()
       // Shift reports uppercase letters on some platforms ('T' not 't').
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key
+      if (('twdnof'.includes(key) || (e.altKey && key.startsWith('Arrow'))) && commandHeld(e, key === 'w' ? 'close' : 'open')) return
 
       switch (key) {
         case 't': {

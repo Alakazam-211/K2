@@ -12,7 +12,9 @@
 // window or a webview label).
 import type { EventCallback, EventName, Options, UnlistenFn } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { noteAsked } from './dialog-keys'
+import { commandHeld, noteAsked } from './dialog-keys'
+
+const MENU: Record<string, 'close' | 'toggle'> = { 'menu:close-tab': 'close', 'menu:command-palette': 'toggle', 'menu:running-agents': 'toggle' }
 
 type Listen = <T>(event: EventName, handler: EventCallback<T>, options?: Options) => Promise<UnlistenFn>
 
@@ -36,5 +38,5 @@ export function listenOwnWindow<T>(
   handler: EventCallback<T>,
 ): Promise<UnlistenFn> {
   // A menu command is the person's own, and the page sees no key or press for it.
-  return listen<T>(event, (e) => { noteAsked(); return handler(e) }, ownWindowListenOptions())
+  return listen<T>(event, (e) => { if (event.startsWith('menu:') && commandHeld(undefined, MENU[event])) return; noteAsked(); return handler(e) }, ownWindowListenOptions())
 }

@@ -19,9 +19,9 @@ vi.mock('@tauri-apps/api/window', () => ({
 }))
 
 import { listenOwnWindow, ownWindowListenOptions } from './own-window-listen'
-import { noteAsked } from './dialog-keys'
+import { commandHeld, noteAsked } from './dialog-keys'
 
-vi.mock('./dialog-keys', () => ({ noteAsked: vi.fn() }))
+vi.mock('./dialog-keys', () => ({ noteAsked: vi.fn(), commandHeld: vi.fn(() => false) }))
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
 const menuRs = readFileSync(resolve(root, 'src-tauri/src/menu.rs'), 'utf8')
@@ -66,6 +66,24 @@ describe('listenOwnWindow', () => {
     heard?.(event)
     expect(handlerFn.mock.calls).toEqual([[event]])
     expect(noteAsked).toHaveBeenCalledTimes(1)
+  })
+
+  it('guard: a menu command waits for the dialog on top, and zoom does not', async () => {
+    const heard: Record<string, (e: unknown) => void> = {}
+    const listen = (event: string, handler: (e: unknown) => void): Promise<() => void> => {
+      heard[event] = handler
+      return Promise.resolve(() => {})
+    }
+    const ran: string[] = []
+    // Every `menu:` command, on purpose: also the few that open nothing (the
+    // sidebar, a check for updates), so there is one rule to remember.
+    for (const event of ['menu:projects', 'menu:close-tab', 'menu:command-palette', 'menu:toggle-sidebar', 'menu:check-for-updates', 'app:zoom-in'])
+      await listenOwnWindow(listen as never, event, () => void ran.push(event))
+    vi.mocked(commandHeld).mockClear().mockReturnValue(true)
+    for (const handler of Object.values(heard)) handler({})
+    expect(ran).toEqual(['app:zoom-in'])
+    expect(vi.mocked(commandHeld).mock.calls.map((c) => c[1])).toEqual([undefined, 'close', 'toggle', undefined, undefined])
+    vi.mocked(commandHeld).mockReturnValue(false)
   })
 
   it('with no Tauri window (tests, the web client) it is a plain listen', () => {

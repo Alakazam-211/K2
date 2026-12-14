@@ -57,6 +57,8 @@ interface Open {
   /** The rest of the window waits for its answer. */
   dim: boolean
   openedAt: number
+  /** Steps aside for a page: closes when a shortcut opens one (a search, a list). */
+  stepAside?: () => void
   /** Opened by itself and left the cursor outside. */
   waiting: boolean
   /** Enter does nothing until the person acts in the dialog. */
@@ -76,7 +78,11 @@ let pressing = false
 let byPointer = false
 
 /** The last one opened that is in sight. */
-const top = (): Open | undefined => open.findLast((o) => { const el = o.box(); return !!el && !isHidden(el) })
+const top = (): Open | undefined => open.findLast(inSight)
+function inSight(o: Open): boolean {
+  const el = o.box()
+  return !!el && !isHidden(el)
+}
 
 /** The dims that are up (`DialogScrim` raises and lowers its own). */
 const dims = new Set<HTMLElement>()
@@ -91,6 +97,24 @@ export function dimOpened(el: HTMLElement): () => void {
  *  can answer it. */
 export function dialogOnTop(): boolean {
   return [...dims, ...open.filter((o) => o.dim).map((o) => o.box())].some((el) => !!el?.isConnected && !isHidden(el))
+}
+
+/** A dialog's dim says "answer this first": the app's own shortcuts and menu
+ *  commands that open a page, a tab or another agent do nothing while one is up.
+ *  A surface that steps aside closes first, and the command goes on: except
+ *  'close' (Command-W), which is done then, and 'toggle' (the surface's own
+ *  shortcut), which sees to it itself. `e` types nothing either way. Asked where a shortcut or a menu command is handled, never
+ *  where a page opens: a dialog's own link may open one. */
+export function commandHeld(e?: KeyboardEvent, command: 'open' | 'close' | 'toggle' = 'open'): boolean {
+  if (!dialogOnTop()) return false
+  // One that steps aside over a question doesn't uncover it: the question holds.
+  const up = open.filter((o) => o.dim && inSight(o))
+  const aside = up.every((o) => o.stepAside) ? up.at(-1)?.stepAside : undefined
+  if (aside && command === 'toggle') return false
+  aside?.()
+  if (aside && command === 'open') return false
+  e?.preventDefault()
+  return true
 }
 
 function isHidden(el: HTMLElement): boolean {
@@ -132,7 +156,7 @@ function announce(box: HTMLElement): void {
 /** A dialog opened. `asked`: the caller says the person asked for it
  *  (`DialogCancelOptions`). `dim`: the rest of the window waits for its answer.
  *  Returns what to run when it closes. */
-export function dialogOpened(id: number, box: () => HTMLElement | null, opts: { asked?: boolean | 'slow'; secret?: boolean; dim: boolean }): () => void {
+export function dialogOpened(id: number, box: () => HTMLElement | null, opts: { asked?: boolean | 'slow'; secret?: boolean; dim: boolean; stepAside?: () => void }): () => void {
   const el = box()
   if (!el) return () => {}
   const outside = trail.filter((x) => !el.contains(x))
@@ -142,7 +166,7 @@ export function dialogOpened(id: number, box: () => HTMLElement | null, opts: { 
   backOf.set(el, back)
   const was = cursor && el.contains(cursor) ? outside[0] : cursor
   const now = performance.now()
-  const o: Open = { id, box, dim: opts.dim, openedAt: now, waiting: false, held: false }
+  const o: Open = { id, box, dim: opts.dim, stepAside: opts.stepAside, openedAt: now, waiting: false, held: false }
   open.push(o)
   // A new dialog needs nothing here: opened right after a press, it was asked for.
   // Where the page can't see the press (a file picker, a frame), pass `asked: true`;

@@ -133,6 +133,9 @@ export interface DialogCancelOptions {
   secret?: boolean
   /** false: no dim, the window behind it stays usable. */
   dim?: false
+  /** A shortcut that opens a page closes this and opens it, instead of doing
+   *  nothing (a search, a list, a guide; not a question). */
+  stepsAside?: true
   /** 'own': the popup looks after the cursor and Enter itself (a Garden sheet). */
   keys?: 'own'
 }
@@ -165,7 +168,7 @@ export function useDialogCancel(
     }
     stack.push(entry)
     const box = (): HTMLElement | null => document.querySelector(`[data-dialog-box="${entry.id}"]`)
-    const closed = first.current.keys === 'own' ? undefined : dialogOpened(entry.id, box, { asked: first.current.asked, secret: first.current.secret, dim: first.current.dim !== false })
+    const closed = first.current.keys === 'own' ? undefined : dialogOpened(entry.id, box, { asked: first.current.asked, secret: first.current.secret, dim: first.current.dim !== false, stepAside: first.current.stepsAside && entry.cancel })
     return () => {
       const at = stack.indexOf(entry)
       if (at >= 0) stack.splice(at, 1)

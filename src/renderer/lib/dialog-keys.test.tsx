@@ -9,8 +9,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 vi.mock('@/lib/browser-overlay', () => ({ useBrowserOverlay: () => {} }))
 
 import ConfirmDialog from '@/components/ConfirmDialog/ConfirmDialog'
-import { DialogFrame, DialogScrim } from '@/components/ui'
-import { dialogOpened, noteAsked } from '@/lib/dialog-keys'
+import { DialogFrame, DialogScrim, useDialogCancel } from '@/components/ui'
+import { commandHeld, dialogOpened, noteAsked } from '@/lib/dialog-keys'
 import { roomIsCovered } from '@/lib/workspace-switch-focus'
 import { useConfirmDialogStore } from '@/stores/confirm-dialog'
 
@@ -346,5 +346,49 @@ describe('guard: where the cursor goes back to', () => {
       await settled()
       expect(document.activeElement).toBe(inside)
     }
+  })
+})
+
+describe('guard: the app’s own shortcuts while a dialog is up', () => {
+  const key = (): KeyboardEvent => new KeyboardEvent('keydown', { key: 'p', metaKey: true, cancelable: true })
+  const up = (onCancel: () => void, more: object = {}): void => void render(<><DialogScrim /><Aside onCancel={onCancel} {...more} /></>)
+  function Aside({ onCancel, stepsAside, dim }: { onCancel: () => void; stepsAside?: true; dim?: false }): React.JSX.Element {
+    return <div {...useDialogCancel(onCancel, false, { stepsAside, dim })}>On top</div>
+  }
+
+  it('guard: nothing is held with no dialog up, or one without a dim', () => {
+    expect(commandHeld(key())).toBe(false)
+    render(<Aside onCancel={() => {}} dim={false} />)
+    expect(commandHeld(key())).toBe(false)
+  })
+
+  it('guard: a question holds every one, and the key types nothing', () => {
+    const cancel = vi.fn()
+    up(cancel)
+    for (const what of ['open', 'close', 'toggle'] as const) {
+      const e = key()
+      expect(commandHeld(e, what)).toBe(true)
+      expect(e.defaultPrevented).toBe(true)
+    }
+    expect(cancel).not.toHaveBeenCalled()
+  })
+
+  it('guard: a surface that steps aside closes for a page, is all Command-W closes, and keeps its own shortcut', () => {
+    const cancel = vi.fn()
+    up(cancel, { stepsAside: true })
+    expect(commandHeld(key(), 'toggle')).toBe(false)
+    expect(cancel).not.toHaveBeenCalled()
+    expect(commandHeld(key(), 'open')).toBe(false)
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(commandHeld(key(), 'close')).toBe(true)
+    expect(cancel).toHaveBeenCalledTimes(2)
+  })
+
+  it('guard: one that steps aside over a question leaves everything held, and stays', () => {
+    const [question, news] = [vi.fn(), vi.fn()]
+    render(<><DialogScrim /><Aside onCancel={question} /><DialogScrim /><Aside onCancel={news} stepsAside /></>)
+    for (const what of ['open', 'close', 'toggle'] as const) expect(commandHeld(key(), what)).toBe(true)
+    expect(question).not.toHaveBeenCalled()
+    expect(news).not.toHaveBeenCalled()
   })
 })

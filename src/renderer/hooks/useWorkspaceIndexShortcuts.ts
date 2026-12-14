@@ -14,6 +14,7 @@ import { switchZenGardenByIndex } from '@/lib/zen/zen-gardens'
 import { navModeShortcutForEvent, pageShortcutForEvent, runPageShortcut } from '@/lib/page-shortcuts'
 import { navModeShortcutLive, runNavModeShortcut } from '@/components/TopBar/nav-swap'
 import { useSettingsStore } from '@/stores/settings'
+import { commandHeld } from '@/lib/dialog-keys'
 import { isMacPlatform } from '@/lib/desktop-chrome'
 
 /**
@@ -53,15 +54,16 @@ export function useWorkspaceIndexShortcuts(): void {
       const pageShortcut = pageShortcutForEvent(e, keybindings, isMacPlatform())
       if (pageShortcut) {
         e.preventDefault()
-        if (!e.repeat) runPageShortcut(pageShortcut)
+        if (!e.repeat && !commandHeld()) runPageShortcut(pageShortcut)
         return
       }
       if (navModeShortcutForEvent(e, keybindings, isMacPlatform()) && navModeShortcutLive()) {
         e.preventDefault()
-        if (!e.repeat) runNavModeShortcut()
+        if (!e.repeat && !commandHeld()) runNavModeShortcut()
         return
       }
 
+      if (e.metaKey && /^Digit\d$/.test(e.code) && commandHeld(e)) return
       const homeN = homeSwitchDigit(e)
       if (homeN !== null && zenShownNow()) {
         e.preventDefault()

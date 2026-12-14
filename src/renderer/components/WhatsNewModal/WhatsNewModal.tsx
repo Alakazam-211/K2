@@ -217,7 +217,7 @@ export default function WhatsNewModal({
   // Esc, the × and a press outside dismiss it (marks it seen, as before:
   // otherwise it would come back on every launch).
   const dismissDialog = useCallback(() => void handleDismiss(), [handleDismiss])
-  const cancel = useDialogCancel(visible ? dismissDialog : undefined)
+  const cancel = useDialogCancel(visible ? dismissDialog : undefined, false, { stepsAside: true })
 
   // Keyboard: ←/→ paginate.
   useEffect(() => {

@@ -80,7 +80,7 @@ export default function ProfilePanel({
   // A dialog over the panel (a page's confirm) owns Esc and presses until it
   // closes: the panel leaves the cancel stack meanwhile.
   const layers = useDialogsOver(dialogRef, homeFocus)
-  const cancel = useDialogCancel(layers.over ? undefined : onClose, false, { escape: drill.escape })
+  const cancel = useDialogCancel(layers.over ? undefined : onClose, false, { escape: drill.escape, stepsAside: true })
   const topLayer = layers.top
   useCloseWhenSettingsOpens(onClose)
 

@@ -4,6 +4,7 @@ import { useSettingsStore } from '@/stores/settings'
 import { isMacPlatform } from '@/lib/desktop-chrome'
 import { zenShownNow } from '@/lib/zen/zen-view'
 import { homeRowStepForEvent, homeRowStepKeptBy, stepHomeRow } from '@/lib/home-row-step'
+import { commandHeld } from '@/lib/dialog-keys'
 
 /**
  * ⌥⌘↑ / ⌥⌘↓ (Ctrl+Alt+Up / Down off macOS; rebindable `homeRowUp` /
@@ -27,7 +28,7 @@ export function useHomeRowStepShortcut(): void {
       if (homeRowStepKeptBy(e.target)) return
       e.preventDefault()
       e.stopPropagation()
-      if (!e.repeat) stepHomeRow(step)
+      if (!e.repeat && !commandHeld()) stepHomeRow(step)
     }
     window.addEventListener('keydown', handler, true)
     return () => window.removeEventListener('keydown', handler, true)

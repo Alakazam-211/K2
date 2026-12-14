@@ -178,6 +178,7 @@ export default function RunningAgentsPanel(): React.JSX.Element | null {
   // Esc backs out of a message being written first, then closes; the × and
   // a press outside close (nothing is sent).
   const cancel = useDialogCancel(isOpen ? close : undefined, false, {
+    stepsAside: true,
     escape: () => {
       if (!sendingTo) return false
       setSendingTo(null)

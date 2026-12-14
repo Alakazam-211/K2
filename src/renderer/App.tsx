@@ -87,6 +87,7 @@ import { applyCmdL } from './stores/server-switcher'
 import { useTabsStore, initApiSandboxTabAdoption, initOpenUrlBrowserTabs, initOpenChangesTabs, initOpenMobileTabs, initOpenDesktopTabs, initOpenDocTabs } from './stores/tabs'
 import { menuNewTab } from './lib/menu-new-tab'
 import { listenOwnWindow } from './lib/own-window-listen'
+import { commandHeld } from './lib/dialog-keys'
 import { primaryRoom } from './stores/room'
 import { focusedRoom, installRoomFocusTracking } from './stores/window-room'
 import { RoomProvider } from './components/Room/RoomContext'
@@ -583,6 +584,7 @@ function AppRoot(): React.JSX.Element {
   // Cmd+J running agents
   useEffect(() => {
     const handler = (e: KeyboardEvent): void => {
+      if (e.metaKey && ',lLpP[]kj'.includes(e.key) && commandHeld(e, 'kj'.includes(e.key) ? 'toggle' : 'open')) return
       if (e.metaKey && e.key === ',') {
         e.preventDefault()
         openSettingsForMode()

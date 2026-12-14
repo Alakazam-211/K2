@@ -14,6 +14,7 @@ import { isMacPlatform } from '@/lib/desktop-chrome'
 import { effectiveKeybinding } from '@shared/hotkeys'
 import { roomActiveProject, type Room } from '@/stores/room'
 import type { TerminalPane } from '@/stores/tabs'
+import { pageOverRoom } from '@/lib/covered-room-focus'
 
 /**
  * Registers keyboard shortcuts for one room's tab/pane management.
@@ -126,6 +127,8 @@ export function useTerminalShortcuts(room: Room, cwd: string): void {
         case 'w': {
           if (e.shiftKey || e.altKey) return
           e.preventDefault()
+          // Never a tab nobody can see.
+          if (pageOverRoom()) return
           if (state.activeTabId) {
             const tabId = state.activeTabId
             // A board file's edit that isn't in the file yet: ask first, or it goes with the tab.

@@ -142,9 +142,10 @@ export function isModalOpen(): boolean {
   return false
 }
 
-/** Something is on top of the room: the cursor isn't put back in the terminal. */
+/** A dialog or a page is on top of the room: the cursor isn't put back in the
+ *  terminal. */
 export function roomIsCovered(): boolean {
-  return dialogOnTop()
+  return dialogOnTop() || useSettingsStore.getState().settingsOpen || !isRoomPage(usePageViewStore.getState().page)
 }
 
 /** The caret is in a visible text field that is not a compose bar or a
@@ -434,6 +435,12 @@ export function applyWorkspaceSwitchFocus(): void {
   })
 }
 
+/** The cursor a page took was just put back in `el` (covered-room-focus.ts). */
+let givenBack: Element | null = null
+export function noteCursorGivenBack(el: Element): void {
+  givenBack = el
+}
+
 /** Moving between pages applies the setting too: Home → Agents (and back)
  *  shows another room, and the caret left in the room we left is now in a
  *  hidden or parked compose bar (WebKit keeps focus there, so the idle
@@ -444,9 +451,15 @@ export function installRoomPageSwitchFocus(): () => void {
   let frame: number | null = null
   const unsub = usePageViewStore.subscribe((state, prev) => {
     if (state.page === prev.page || !isRoomPage(state.page)) return
+    givenBack = null
     if (frame !== null) cancelAnimationFrame(frame)
     frame = requestAnimationFrame(() => {
       frame = null
+      // Back from a page over the same agent, with the cursor where it was:
+      // that isn't a switch.
+      const back = givenBack
+      givenBack = null
+      if (back && document.activeElement === back) return
       applyWorkspaceSwitchFocus()
     })
   })

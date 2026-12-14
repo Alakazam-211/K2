@@ -14,6 +14,7 @@ import { useAddToHomeDialogStore } from '@/stores/add-to-home-dialog'
 import { useHomesStore } from '@/stores/homes'
 import { useToastStore } from '@/stores/toast'
 import { answerKey, enterRunsPrimary } from '@/lib/dialog-enter'
+import { pageOverRoom } from '@/lib/covered-room-focus'
 import { addWorkspaceToHome, addedToHomesMessage, homeAddressFor, homeHasAddress } from '@/lib/add-to-home'
 import { ALREADY_IN_GROUP_NOTE, CURRENT_GROUP_NOTE, GROUPS_LABEL } from '@/components/Home/groups/group-copy'
 
@@ -67,6 +68,8 @@ export default function AddToHomeDialog(): React.JSX.Element | null {
     const onKey = (e: KeyboardEvent): void => {
       if (answerKey(e)) {
         if (e.target instanceof HTMLButtonElement) return
+        // With the cursor on nothing, Enter answers only what is on top; a page may lie over this.
+        if (e.target === document.body && pageOverRoom()) return
         // A checkbox in the dialog leaves Enter to Add; anything outside it keeps its own.
         const box = document.querySelector('[role="dialog"][aria-label="Add to Home"]')
         if (!(e.target instanceof Element && box?.contains(e.target)) && !enterRunsPrimary(e.target, box)) return

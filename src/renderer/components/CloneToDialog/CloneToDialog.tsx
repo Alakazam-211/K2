@@ -4,6 +4,7 @@ import { Button, Callout, DialogFrame, DialogScrim } from '@/components/ui'
 import { useCloneToDialogStore } from '../../stores/clone-to-dialog'
 import type { CloneStage } from '../../lib/clone-to'
 import { answerKey, enterRunsPrimary } from '../../lib/dialog-enter'
+import { pageOverRoom } from '../../lib/covered-room-focus'
 import {
   cloneButtonLabel,
   doneCountsLine,
@@ -85,6 +86,8 @@ export default function CloneToDialog(): React.JSX.Element | null {
     if (!isOpen) return
     const handler = (e: KeyboardEvent): void => {
       if (!answerKey(e) || !isOptions) return
+      // With the cursor on nothing, Enter answers only what is on top; a page may lie over this.
+      if (e.target === document.body && pageOverRoom()) return
       // The frame's box and its corner × (DialogFrame draws the × beside
       // the surface, in the same wrapper).
       const dialog = document.querySelector('[data-testid="clone-dialog"]')?.parentElement ?? null

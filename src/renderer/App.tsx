@@ -9,6 +9,7 @@ import { TerminalArea } from './components/Terminal/TerminalArea'
 import Settings from './components/Settings/Settings'
 import { openSettingsForMode } from './components/Settings/settings-open-router'
 import { useSettingsFocusReturn } from './components/Settings/settings-focus-return'
+import { pageOverRoom, useCoveredRoomFocus } from './lib/covered-room-focus'
 import GitInitDialog from './components/GitInitDialog/GitInitDialog'
 import AddWorkspaceDialog from './components/AddWorkspaceDialog/AddWorkspaceDialog'
 import RemoteFolderPicker from './components/RemoteFolderPicker/RemoteFolderPicker'
@@ -424,6 +425,8 @@ function AppRoot(): React.JSX.Element {
   const openSettings = useSettingsStore((s) => s.openSettings)
   // Closing Settings puts focus back where you were typing.
   useSettingsFocusReturn(settingsOpen)
+  const pageOver = !isRoomPage(page)
+  useCoveredRoomFocus(settingsOpen || zenShown || pageOver)
 
   const toggleCommandPalette = useCommandPaletteStore((s) => s.toggle)
 
@@ -896,7 +899,7 @@ function AppRoot(): React.JSX.Element {
         const room = focusedRoom()
         if (!room) return
         const { activeTabId, removeTab } = room.tabs.getState()
-        if (activeTabId) removeTab(activeTabId)
+        if (activeTabId && !pageOverRoom()) removeTab(activeTabId)
       }).then(track)
       listenOwnWindow(listen, 'menu:command-palette', () => {
         if (!useWindowFocusStore.getState().isFocused) return
@@ -1166,16 +1169,17 @@ function AppRoot(): React.JSX.Element {
 
       {/* Focus mode: workspace header above sidebar tabs, no primary sidebar */}
       {callWindow ? (
-        <div className="h-full w-full" style={settingsOpen ? { display: 'none' } : undefined}>
+        <div className="h-full w-full" inert={pageOver} style={settingsOpen ? { display: 'none' } : undefined}>
           <CallWindow />
         </div>
       ) : ticketWindowId ? (
-        <div className="h-full w-full" style={settingsOpen ? { display: 'none' } : undefined}>
+        <div className="h-full w-full" inert={pageOver} style={settingsOpen ? { display: 'none' } : undefined}>
           <TicketWindow ticketId={ticketWindowId} />
         </div>
       ) : focusProjectId ? (
         <div
           className="h-full w-full"
+          inert={pageOver}
           style={settingsOpen ? { display: 'none' } : undefined}
           aria-hidden={settingsOpen || undefined}
         >
@@ -1184,6 +1188,7 @@ function AppRoot(): React.JSX.Element {
       ) : (
         <div
           className="h-full w-full"
+          inert={pageOver}
           style={settingsOpen || zenShown ? { display: 'none' } : undefined}
           aria-hidden={settingsOpen || zenShown || undefined}
           data-zen-parked={zenShown ? '' : undefined}

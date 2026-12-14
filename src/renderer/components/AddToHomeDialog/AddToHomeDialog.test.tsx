@@ -34,6 +34,7 @@ import { useToastStore } from '@/stores/toast'
 import { activeHomeHostKey } from '@/lib/home-address'
 import type { ConnectHost } from '@/stores/connect-host'
 import { noteAsked } from '@/lib/dialog-keys'
+import { usePageViewStore } from '@/stores/page-view'
 
 // The dialogs here were asked for (a press, a menu item); one that opens by
 // itself is lib/dialog-keys.test.tsx.
@@ -143,6 +144,21 @@ describe('several Homes', () => {
     // This window's selected Home starts ticked.
     expect((screen.getByLabelText(/Work/) as HTMLInputElement).checked).toBe(true)
     expect((screen.getByLabelText(/My Home/) as HTMLInputElement).checked).toBe(false)
+  })
+
+  it('guard: Enter with the cursor on nothing doesn’t answer it under a page', () => {
+    setHomes(two(), 'h2')
+    render(<AddToHomeDialog />)
+    act(() => {
+      addAgentToHomeFromMenu('local', atlas)
+    })
+    fireEvent.click(screen.getByLabelText(/My Home/))
+    act(() => usePageViewStore.setState({ page: 'projects' }))
+    fireEvent.keyDown(document.body, { key: 'Enter' })
+    expect(useAddToHomeDialogStore.getState().isOpen).toBe(true)
+    act(() => usePageViewStore.setState({ page: 'agents' }))
+    fireEvent.keyDown(document.body, { key: 'Enter' })
+    expect(useAddToHomeDialogStore.getState().isOpen).toBe(false)
   })
 
   it('Enter adds to the ticked Homes and toasts', () => {

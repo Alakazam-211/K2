@@ -19,6 +19,7 @@
 //   Esc goes back to the list first.
 
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useScrollBarWidth } from '@/hooks/useScrollBarWidth'
 import { createPortal } from 'react-dom'
 import { DialogCloseButton, DialogScrim, Surface, useDialogCancel } from '@/components/ui'
 import { floatMaterial } from '@/components/ui/float-material'
@@ -156,6 +157,7 @@ export default function ProfilePanel({
   }, [topLayer])
 
   const narrow = drill.narrow
+  const barWidth = useScrollBarWidth()
   // Wide: centred, up to 1040 × 704. Narrow: the window under the top bar.
   const box: React.CSSProperties = narrow
     ? {
@@ -271,7 +273,13 @@ export default function ProfilePanel({
             </div>
           </div>
         </ProfilePanelContext.Provider>
-        <DialogCloseButton placement="corner" onClick={onClose} data-testid="profile-panel-close" />
+        <DialogCloseButton
+          placement="corner"
+          onClick={onClose}
+          data-testid="profile-panel-close"
+          // Wide: a page scrolls at the panel's right edge, so beside its bar.
+          style={barWidth > 0 && !narrow ? { right: `calc(max(0.5rem, var(--gap-pane) + 0.25rem) + ${barWidth}px)` } : undefined}
+        />
       </Surface>
       {search.node}
     </>,

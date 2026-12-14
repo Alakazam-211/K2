@@ -4,6 +4,7 @@
 //! Usage:
 //!   k2-embed-pack pack --daemon <in> --ptyd <ptyd> --export <export> --out <out>
 //!   k2-embed-pack verify --daemon <in> [--ptyd <ptyd>] [--export <export>] [--require-codesign]
+//!   k2-embed-pack dump-embedded
 
 use std::ffi::OsString;
 use std::fs;
@@ -14,7 +15,7 @@ use std::process::ExitCode;
 use k2_embed::macho::{inject_k2embed, verify_packed_daemon};
 
 fn usage() -> &'static str {
-    "usage:\n  k2-embed-pack pack --daemon <in> --ptyd <ptyd> --export <export> --out <out>\n  k2-embed-pack verify --daemon <in> [--ptyd <ptyd>] [--export <export>] [--require-codesign]"
+    "usage:\n  k2-embed-pack pack --daemon <in> --ptyd <ptyd> --export <export> --out <out>\n  k2-embed-pack verify --daemon <in> [--ptyd <ptyd>] [--export <export>] [--require-codesign]\n  k2-embed-pack dump-embedded"
 }
 
 fn next_path(args: &mut impl Iterator<Item = OsString>, flag: &str) -> Result<PathBuf, String> {
@@ -136,6 +137,22 @@ fn run_verify(mut args: impl Iterator<Item = OsString>) -> Result<(), String> {
     Ok(())
 }
 
+fn run_dump_embedded(mut args: impl Iterator<Item = OsString>) -> Result<(), String> {
+    if let Some(arg) = args.next() {
+        return Err(format!("unexpected argument: {:?}\n{}", arg, usage()));
+    }
+    match k2_embed::reader::current_process_bundle()? {
+        None => Err("no __K2EMBED,__payload section mapped in current process".to_string()),
+        Some(bundle) => {
+            println!("ptyd_len={}", bundle.ptyd.bytes.len());
+            println!("ptyd_sha256={}", bundle.ptyd.sha256_hex);
+            println!("export_len={}", bundle.export.bytes.len());
+            println!("export_sha256={}", bundle.export.sha256_hex);
+            Ok(())
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let mut args = std::env::args_os();
     let _prog = args.next();
@@ -146,6 +163,7 @@ fn main() -> ExitCode {
     let res = match sub.to_str() {
         Some("pack") => run_pack(args),
         Some("verify") => run_verify(args),
+        Some("dump-embedded") => run_dump_embedded(args),
         Some("-h") | Some("--help") => {
             println!("{}", usage());
             return ExitCode::SUCCESS;

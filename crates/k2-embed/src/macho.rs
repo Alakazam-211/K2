@@ -442,6 +442,12 @@ pub fn validate_embedded_macho(
     let mut sig_end: Option<usize> = None;
     for lc in cmds {
         if lc.cmd == LC_CODE_SIGNATURE {
+            if sig_end.is_some() {
+                return Err(MachoError::InvalidEmbeddedBinary {
+                    label,
+                    reason: "multiple LC_CODE_SIGNATURE commands".into(),
+                });
+            }
             if lc.size != CODE_SIG_CMD_SIZE {
                 return Err(MachoError::InvalidEmbeddedBinary {
                     label,
@@ -455,6 +461,17 @@ pub fn validate_embedded_macho(
                 reason: "LC_CODE_SIGNATURE overflow".into(),
             })?;
             sig_end = Some(end);
+        } else if lc.cmd == LC_SEGMENT_64 {
+            let (segname, _) = parse_segment_64(blob, lc, 0, 0).map_err(|e| MachoError::InvalidEmbeddedBinary {
+                label,
+                reason: e.to_string(),
+            })?;
+            if segname == SEGMENT_NAME {
+                return Err(MachoError::InvalidEmbeddedBinary {
+                    label,
+                    reason: format!("embedded helper must not contain {SEGMENT_NAME} segment"),
+                });
+            }
         }
     }
     match sig_end {
@@ -474,8 +491,8 @@ fn validate_chained_fixups(
     b: &[u8],
     dataoff: u64,
     datasize: u64,
-    old_linkedit_seg_index: usize,
-    total_old_segments: usize,
+    zero_fixup_seg_indices: &[usize],
+    total_segments: usize,
 ) -> Result<(), MachoError> {
     if datasize == 0 {
         return Ok(());
@@ -500,7 +517,7 @@ fn validate_chained_fixups(
         return Err(MachoError::ChainedFixupsInvalid("starts_offset out of bounds"));
     }
     let seg_count = read_u32(slice, starts_offset, "chained.seg_count")? as usize;
-    if seg_count > total_old_segments {
+    if seg_count > total_segments {
         return Err(MachoError::ChainedFixupsInvalid("seg_count exceeds segment count"));
     }
     let table_end = starts_offset
@@ -510,10 +527,14 @@ fn validate_chained_fixups(
     if table_end > slice.len() {
         return Err(MachoError::ChainedFixupsInvalid("seg_info_offset table truncated"));
     }
-    if old_linkedit_seg_index < seg_count {
-        let le_fixup_off = read_u32(slice, starts_offset + 4 + old_linkedit_seg_index * 4, "chained.linkedit_off")?;
-        if le_fixup_off != 0 {
-            return Err(MachoError::ChainedFixupsInvalid("__LINKEDIT unexpectedly carries chained fixups"));
+    for &seg_idx in zero_fixup_seg_indices {
+        if seg_idx < seg_count {
+            let seg_fixup_off = read_u32(slice, starts_offset + 4 + seg_idx * 4, "chained.seg_off")?;
+            if seg_fixup_off != 0 {
+                return Err(MachoError::ChainedFixupsInvalid(
+                    "__K2EMBED or __LINKEDIT unexpectedly carries chained fixups",
+                ));
+            }
         }
     }
     Ok(())
@@ -677,6 +698,9 @@ pub fn inject_k2embed(
         if sig_off_u64 < le.fileoff || sig_end > old_le_end {
             return Err(MachoError::InvalidCodeSignature("lies outside __LINKEDIT"));
         }
+        if sig_end != old_le_end {
+            return Err(MachoError::InvalidCodeSignature("does not end at __LINKEDIT EOF"));
+        }
         sig_off_u64
     } else {
         old_le_end
@@ -748,7 +772,7 @@ pub fn inject_k2embed(
                     check_in_linkedit(cmd, "dataoff", dataoff, datasize, le.fileoff, stripped_le_end)?;
                 }
                 if cmd == LC_DYLD_CHAINED_FIXUPS {
-                    validate_chained_fixups(daemon_bytes, dataoff, datasize, le.seg_index, total_segments)?;
+                    validate_chained_fixups(daemon_bytes, dataoff, datasize, &[le.seg_index], total_segments)?;
                 }
             }
             _ => {}
@@ -809,8 +833,9 @@ pub fn inject_k2embed(
     let mut out = Vec::with_capacity(new_total_size);
     out.extend_from_slice(&daemon_bytes[..prefix_len]);
 
-    // Zero the header load-command region covering max(old, new) sizeofcmds.
-    let clear_end = MACH_HEADER_64_SIZE + (hdr.sizeofcmds as usize).max(new_sizeofcmds);
+    // Zero the header load-command region covering max(old, new + reserved
+    // LC_CODE_SIGNATURE slot) so codesign always sees clean zeroed padding.
+    let clear_end = MACH_HEADER_64_SIZE + (hdr.sizeofcmds as usize).max(new_sizeofcmds + CODE_SIG_CMD_SIZE);
     out[MACH_HEADER_64_SIZE..clear_end].fill(0);
 
     // Write updated mach_header_64.
@@ -1052,6 +1077,9 @@ pub fn verify_packed_daemon<'a>(
             } else {
                 last_seg_was_linkedit = false;
                 if segname == SEGMENT_NAME {
+                    if embed_seg.is_some() {
+                        return Err(MachoError::SegmentLayout("multiple __K2EMBED segments"));
+                    }
                     let maxprot = read_u32(daemon_bytes, lc.offset + 56, "embed.maxprot")?;
                     let initprot = read_u32(daemon_bytes, lc.offset + 60, "embed.initprot")?;
                     if maxprot != VM_PROT_READ || initprot != VM_PROT_READ {
@@ -1064,6 +1092,9 @@ pub fn verify_packed_daemon<'a>(
                 }
             }
         } else if lc.cmd == LC_CODE_SIGNATURE {
+            if code_sig.is_some() {
+                return Err(MachoError::DuplicateCodeSignature);
+            }
             if lc.size != CODE_SIG_CMD_SIZE {
                 return Err(MachoError::InvalidCodeSignature("cmdsize != 16"));
             }
@@ -1142,11 +1173,35 @@ pub fn verify_packed_daemon<'a>(
                     }
                 }
             }
+            LC_NOTE => {
+                if lc.size != 40 {
+                    return Err(MachoError::BadLoadCommands("LC_NOTE cmdsize != 40"));
+                }
+                let off = read_u64(daemon_bytes, lc.offset + 24, "note.offset")?;
+                let sz = read_u64(daemon_bytes, lc.offset + 32, "note.size")?;
+                if off >= le.fileoff {
+                    check_in_linkedit(LC_NOTE, "offset", off, sz, le.fileoff, le_end)?;
+                } else if off >= emb.fileoff || (sz > 0 && off.saturating_add(sz) > emb.fileoff) {
+                    return Err(MachoError::LinkeditOffsetOutOfBounds { cmd: LC_NOTE, field: "offset", off, size: sz });
+                }
+            }
             cmd if is_linkedit_data_cmd(cmd) => {
+                if lc.size != 16 {
+                    return Err(MachoError::BadLoadCommands("linkedit_data_command cmdsize != 16"));
+                }
                 let dataoff = read_u32(daemon_bytes, lc.offset + 8, "linkedit_data.dataoff")? as u64;
                 let datasize = read_u32(daemon_bytes, lc.offset + 12, "linkedit_data.datasize")? as u64;
                 if datasize > 0 || dataoff != 0 {
                     check_in_linkedit(cmd, "dataoff", dataoff, datasize, le.fileoff, le_end)?;
+                }
+                if cmd == LC_DYLD_CHAINED_FIXUPS {
+                    validate_chained_fixups(
+                        daemon_bytes,
+                        dataoff,
+                        datasize,
+                        &[emb.seg_index, le.seg_index],
+                        total_segments,
+                    )?;
                 }
             }
             _ => {}
@@ -1498,5 +1553,164 @@ mod tests {
         packed[report.embed_fileoff as usize + 200] ^= 0x01;
         let err = verify_packed_daemon(&packed, None, None, false).expect_err("corrupted payload");
         assert!(matches!(err, MachoError::Format(FormatError::HashMismatch { kind: EmbedKind::Ptyd, .. })), "got {err:?}");
+    }
+
+    fn append_load_command(macho: &mut [u8], cmd: &[u8]) {
+        let hdr = parse_header(macho).unwrap();
+        let pos = MACH_HEADER_64_SIZE + hdr.sizeofcmds as usize;
+        macho[pos..pos + cmd.len()].copy_from_slice(cmd);
+        write_u32(macho, 16, hdr.ncmds + 1);
+        write_u32(macho, 20, hdr.sizeofcmds + cmd.len() as u32);
+    }
+
+    #[test]
+    fn rejects_code_signature_ending_before_linkedit_eof() {
+        let mut daemon = make_synthetic_macho(CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_ALL, 0x1000, true, false, 0x09);
+        let ptyd = make_synthetic_macho(CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_ALL, 0x1000, true, false, 0x19);
+        let export = make_synthetic_macho(CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_ALL, 0x1000, true, false, 0x29);
+
+        let hdr = parse_header(&daemon).unwrap();
+        let cmds = parse_load_commands(&daemon, &hdr).unwrap();
+        let sig = cmds.iter().find(|c| c.cmd == LC_CODE_SIGNATURE).unwrap();
+        let old_sz = read_u32(&daemon, sig.offset + 12, "sig.datasize").unwrap();
+        write_u32(&mut daemon, sig.offset + 12, old_sz - 16);
+
+        assert_eq!(
+            inject_k2embed(&daemon, &ptyd, &export),
+            Err(MachoError::InvalidCodeSignature("does not end at __LINKEDIT EOF"))
+        );
+    }
+
+    #[test]
+    fn rejects_duplicate_code_signature_and_k2embed_in_embedded_helper() {
+        let mut helper = make_synthetic_macho(CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_ALL, 0x1000, true, false, 0x0A);
+        let hdr = parse_header(&helper).unwrap();
+        let cmds = parse_load_commands(&helper, &hdr).unwrap();
+        let sig = cmds.iter().find(|c| c.cmd == LC_CODE_SIGNATURE).unwrap();
+        let sig_cmd = helper[sig.offset..sig.offset + sig.size].to_vec();
+        append_load_command(&mut helper, &sig_cmd);
+
+        let err = validate_embedded_macho(&helper, CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_ALL, "k2-export")
+            .expect_err("duplicate LC_CODE_SIGNATURE in helper must fail");
+        assert!(
+            matches!(&err, MachoError::InvalidEmbeddedBinary { label: "k2-export", reason } if reason.contains("multiple LC_CODE_SIGNATURE")),
+            "got {err:?}"
+        );
+
+        let daemon = make_synthetic_macho(CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_ALL, 0x1000, true, false, 0x1A);
+        let ptyd = make_synthetic_macho(CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_ALL, 0x1000, true, false, 0x2A);
+        let export = make_synthetic_macho(CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_ALL, 0x1000, true, false, 0x3A);
+        let (mut packed_helper, _) = inject_k2embed(&daemon, &ptyd, &export).expect("pack");
+        let sig_off = packed_helper.len() as u32;
+        packed_helper.extend_from_slice(&[0xCCu8; 64]);
+        let phdr = parse_header(&packed_helper).unwrap();
+        let pcmds = parse_load_commands(&packed_helper, &phdr).unwrap();
+        let le_lc = pcmds
+            .iter()
+            .find(|c| c.cmd == LC_SEGMENT_64 && parse_name_16(&packed_helper[c.offset + 8..c.offset + 24]) == "__LINKEDIT")
+            .unwrap();
+        let le_fsz = read_u64(&packed_helper, le_lc.offset + 48, "le.filesize").unwrap();
+        write_u64(&mut packed_helper, le_lc.offset + 48, le_fsz + 64);
+        let sig_cmd = make_linkedit_data_cmd(LC_CODE_SIGNATURE, sig_off, 64);
+        append_load_command(&mut packed_helper, &sig_cmd);
+
+        let err = validate_embedded_macho(&packed_helper, CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_ALL, "k2-ptyd")
+            .expect_err("__K2EMBED inside embedded helper must fail");
+        assert!(
+            matches!(&err, MachoError::InvalidEmbeddedBinary { label: "k2-ptyd", reason } if reason.contains("__K2EMBED")),
+            "got {err:?}"
+        );
+    }
+
+    #[test]
+    fn verify_rejects_duplicate_code_signature_and_duplicate_k2embed() {
+        let daemon = make_synthetic_macho(CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_ALL, 0x1000, true, false, 0x0B);
+        let ptyd = make_synthetic_macho(CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_ALL, 0x1000, true, false, 0x1B);
+        let export = make_synthetic_macho(CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_ALL, 0x1000, true, false, 0x2B);
+
+        let (packed, _) = inject_k2embed(&daemon, &ptyd, &export).expect("pack");
+
+        // Duplicate LC_CODE_SIGNATURE must be rejected even when require_code_signature is false.
+        let mut dup_sig = packed.clone();
+        let fake_sig = make_linkedit_data_cmd(LC_CODE_SIGNATURE, dup_sig.len() as u32, 0);
+        append_load_command(&mut dup_sig, &fake_sig);
+        append_load_command(&mut dup_sig, &fake_sig);
+        assert_eq!(verify_packed_daemon(&dup_sig, None, None, false), Err(MachoError::DuplicateCodeSignature));
+
+        // Duplicate __K2EMBED segment must be rejected.
+        let mut dup_emb = packed.clone();
+        let extra_emb = make_segment_cmd(SEGMENT_NAME, 0, 0, 0, 0, VM_PROT_READ, &[]);
+        append_load_command(&mut dup_emb, &extra_emb);
+        assert_eq!(
+            verify_packed_daemon(&dup_emb, None, None, false),
+            Err(MachoError::SegmentLayout("multiple __K2EMBED segments"))
+        );
+    }
+
+    #[test]
+    fn verify_checks_lc_note_and_chained_fixups() {
+        let mut daemon = make_synthetic_macho(CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_ALL, 0x1000, true, false, 0x0C);
+        let ptyd = make_synthetic_macho(CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_ALL, 0x1000, true, false, 0x1C);
+        let export = make_synthetic_macho(CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_ALL, 0x1000, true, false, 0x2C);
+
+        // Append a valid LC_NOTE pointing inside __LINKEDIT (le_off + 224, size 16).
+        let le_off = PAGE_SIZE_ARM64 * 2;
+        let mut note = vec![0u8; 40];
+        write_u32(&mut note, 0, LC_NOTE);
+        write_u32(&mut note, 4, 40);
+        note[8..20].copy_from_slice(b"k2-test-note");
+        write_u64(&mut note, 24, le_off + 224);
+        write_u64(&mut note, 32, 16);
+        append_load_command(&mut daemon, &note);
+
+        let (packed, report) = inject_k2embed(&daemon, &ptyd, &export).expect("pack with LC_NOTE");
+        verify_packed_daemon(&packed, Some(&ptyd), Some(&export), false).expect("verify with relocated LC_NOTE");
+
+        // Unrelocated LC_NOTE pointing into __K2EMBED must fail verify_packed_daemon.
+        let mut bad_note = packed.clone();
+        let hdr = parse_header(&bad_note).unwrap();
+        let cmds = parse_load_commands(&bad_note, &hdr).unwrap();
+        let note_lc = cmds.iter().find(|c| c.cmd == LC_NOTE).unwrap();
+        write_u64(&mut bad_note, note_lc.offset + 24, report.embed_fileoff);
+        let err = verify_packed_daemon(&bad_note, None, None, false).expect_err("unrelocated LC_NOTE must fail");
+        assert!(matches!(err, MachoError::LinkeditOffsetOutOfBounds { cmd: LC_NOTE, .. }), "got {err:?}");
+
+        // Non-zero chained fixups offset for __K2EMBED (seg_index 3) must fail verify_packed_daemon.
+        let mut bad_fixups = packed.clone();
+        let cf_lc = cmds.iter().find(|c| c.cmd == LC_DYLD_CHAINED_FIXUPS).unwrap();
+        let cf_off = read_u32(&bad_fixups, cf_lc.offset + 8, "cf.dataoff").unwrap() as usize;
+        // starts_offset = 32, seg_info_offset[3] is at cf_off + 32 + 4 + 3*4.
+        write_u32(&mut bad_fixups, cf_off + 32 + 4 + 3 * 4, 16);
+        let err = verify_packed_daemon(&bad_fixups, None, None, false).expect_err("chained fixups on __K2EMBED must fail");
+        assert!(matches!(err, MachoError::ChainedFixupsInvalid(_)), "got {err:?}");
+
+        // Unsupported chained fixups version != 0 must fail verify_packed_daemon.
+        let mut bad_ver = packed.clone();
+        write_u32(&mut bad_ver, cf_off, 1);
+        assert_eq!(
+            verify_packed_daemon(&bad_ver, None, None, false),
+            Err(MachoError::ChainedFixupsInvalid("unsupported fixups_version != 0"))
+        );
+    }
+
+    #[test]
+    fn zero_fills_reserved_code_signature_header_slot() {
+        let mut daemon = make_synthetic_macho(CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_ALL, 0x1000, false, false, 0x0D);
+        let ptyd = make_synthetic_macho(CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_ALL, 0x1000, true, false, 0x1D);
+        let export = make_synthetic_macho(CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_ALL, 0x1000, true, false, 0x2D);
+
+        // Dirty the entire header padding region before __text with non-zero bytes.
+        let hdr = parse_header(&daemon).unwrap();
+        let pad_start = MACH_HEADER_64_SIZE + hdr.sizeofcmds as usize;
+        daemon[pad_start..0x1000].fill(0xAB);
+
+        let (packed, _) = inject_k2embed(&daemon, &ptyd, &export).expect("pack");
+        let new_hdr = parse_header(&packed).unwrap();
+        let slot_start = MACH_HEADER_64_SIZE + new_hdr.sizeofcmds as usize;
+        let slot_end = slot_start + CODE_SIG_CMD_SIZE;
+        assert!(
+            packed[slot_start..slot_end].iter().all(|&b| b == 0),
+            "reserved 16-byte LC_CODE_SIGNATURE header slot must be zero-filled"
+        );
     }
 }

@@ -341,3 +341,236 @@ for fcpu, fsub, _ in found:
 
     let _ = fs::remove_dir_all(&work);
 }
+
+/// Real macOS end-to-end proof: pack a real Mach-O binary linked with
+/// `-Wl,-headerpad,400`, re-sign it with Apple's `codesign` and a deterministic
+/// `--identifier`, verify strictly with `codesign --verify --strict --verbose=4`,
+/// execute the packed binary under real macOS `dyld` / AMFI / ASLR, and prove
+/// `_dyld_get_image_header(0)` + `getsectiondata("__K2EMBED", "__payload")`
+/// returns both embedded signed helpers with exact byte lengths and SHA-256s.
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_live_pack_codesign_dyld_exec_and_getsectiondata_roundtrip() {
+    use std::collections::BTreeMap;
+    use std::path::Path;
+
+    use k2_embed::format::{sha256_hex, MAGIC_V1};
+
+    struct CleanupDir(PathBuf);
+    impl Drop for CleanupDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn run_ok(cmd: &mut Command, label: &str) -> std::process::Output {
+        let out = cmd.output().unwrap_or_else(|e| panic!("{label}: failed to spawn: {e}"));
+        assert!(
+            out.status.success(),
+            "{label} failed ({}):\nstdout: {}\nstderr: {}",
+            out.status,
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr),
+        );
+        out
+    }
+
+    fn compile_and_sign_helper(work: &Path, name: &str, id: &str) -> PathBuf {
+        let src = work.join(format!("{name}.c"));
+        let bin = work.join(name);
+        fs::write(
+            &src,
+            format!("static const char TAG[] = \"k2-embed-live-test-{name}\";\nint main(void) {{ return TAG[0] == 0; }}\n"),
+        )
+        .expect("write C helper source");
+        run_ok(
+            Command::new("/usr/bin/cc").args(["-O2", src.to_str().unwrap(), "-o", bin.to_str().unwrap()]),
+            &format!("compile {name}"),
+        );
+        run_ok(
+            Command::new("/usr/bin/codesign").args(["-s", "-", "--force", "--identifier", id, bin.to_str().unwrap()]),
+            &format!("codesign {name}"),
+        );
+        run_ok(
+            Command::new("/usr/bin/codesign").args(["--verify", "--strict", bin.to_str().unwrap()]),
+            &format!("codesign verify {name}"),
+        );
+        bin
+    }
+
+    let bin = PathBuf::from(env!("CARGO_BIN_EXE_k2-embed-pack"));
+    let repo_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    let k2sign_py = repo_root.join("scripts/k2sign/k2sign.py");
+    assert!(k2sign_py.is_file(), "expected {}", k2sign_py.display());
+
+    let work = std::env::temp_dir().join(format!("k2-embed-macos-live-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&work);
+    fs::create_dir_all(&work).unwrap();
+    let _cleanup = CleanupDir(work.clone());
+
+    // Unpacked host binary has no __K2EMBED section: dump-embedded must fail loudly.
+    let unpacked_dump = Command::new(&bin)
+        .arg("dump-embedded")
+        .output()
+        .expect("run unmodified dump-embedded");
+    assert!(!unpacked_dump.status.success(), "unmodified binary must not report __K2EMBED");
+
+    // Build two distinct real host-arch signed Mach-O helpers.
+    let ptyd_path = compile_and_sign_helper(&work, "helper-ptyd", "dev.k2.test.ptyd");
+    let export_path = compile_and_sign_helper(&work, "helper-export", "dev.k2.test.export");
+    let ptyd_bytes = fs::read(&ptyd_path).unwrap();
+    let export_bytes = fs::read(&export_path).unwrap();
+    let ptyd_sha = sha256_hex(&ptyd_bytes);
+    let export_sha = sha256_hex(&export_bytes);
+    assert_ne!(ptyd_sha, export_sha, "helpers must have distinct digests");
+
+    // Copy k2-embed-pack (linked with -Wl,-headerpad,400 on macOS) and sign it so
+    // pack exercises stripping an existing LC_CODE_SIGNATURE on a real Mach-O.
+    let base_host = work.join("base-host");
+    fs::copy(&bin, &base_host).unwrap();
+    run_ok(
+        Command::new("/usr/bin/codesign").args([
+            "-s",
+            "-",
+            "--force",
+            "--identifier",
+            "dev.k2.test.base-host",
+            base_host.to_str().unwrap(),
+        ]),
+        "codesign base-host",
+    );
+
+    let packed_host = work.join("packed-host");
+    let pack_out = run_ok(
+        Command::new(&bin).args([
+            "pack",
+            "--daemon",
+            base_host.to_str().unwrap(),
+            "--ptyd",
+            ptyd_path.to_str().unwrap(),
+            "--export",
+            export_path.to_str().unwrap(),
+            "--out",
+            packed_host.to_str().unwrap(),
+        ]),
+        "k2-embed-pack pack",
+    );
+    let pack_stdout = String::from_utf8_lossy(&pack_out.stdout);
+    assert!(pack_stdout.contains("stripped_sig=true"), "expected stripped_sig=true, got: {pack_stdout}");
+
+    // Ad-hoc re-sign with deterministic identifier and strictly verify with Apple codesign.
+    run_ok(
+        Command::new("/usr/bin/codesign").args([
+            "-s",
+            "-",
+            "--force",
+            "--identifier",
+            "dev.k2.test.packed-host",
+            packed_host.to_str().unwrap(),
+        ]),
+        "codesign packed-host",
+    );
+    run_ok(
+        Command::new("/usr/bin/codesign").args([
+            "--verify",
+            "--strict",
+            "--verbose=4",
+            packed_host.to_str().unwrap(),
+        ]),
+        "codesign --verify --strict --verbose=4 packed-host",
+    );
+    let dv_out = run_ok(
+        Command::new("/usr/bin/codesign").args(["-dv", packed_host.to_str().unwrap()]),
+        "codesign -dv packed-host",
+    );
+    let dv_stderr = String::from_utf8_lossy(&dv_out.stderr);
+    assert!(
+        dv_stderr.lines().any(|l| l == "Identifier=dev.k2.test.packed-host"),
+        "expected deterministic Identifier=dev.k2.test.packed-host, got:\n{dv_stderr}"
+    );
+
+    // Structural + hash + signature verification via k2-embed-pack verify.
+    run_ok(
+        Command::new(&bin).args([
+            "verify",
+            "--daemon",
+            packed_host.to_str().unwrap(),
+            "--ptyd",
+            ptyd_path.to_str().unwrap(),
+            "--export",
+            export_path.to_str().unwrap(),
+            "--require-codesign",
+        ]),
+        "k2-embed-pack verify --require-codesign",
+    );
+
+    // Execute the packed binary under real macOS dyld / AMFI / ASLR and verify
+    // getsectiondata("__K2EMBED", "__payload") + decode_v1() matches both helpers.
+    let dump_out = run_ok(Command::new(&packed_host).arg("dump-embedded"), "exec packed-host dump-embedded");
+    let dump_text = String::from_utf8(dump_out.stdout).expect("utf8 dump-embedded stdout");
+    let kv: BTreeMap<&str, &str> = dump_text
+        .lines()
+        .map(|line| line.split_once('=').unwrap_or_else(|| panic!("bad key=val line: {line:?}")))
+        .collect();
+    assert_eq!(kv.get("ptyd_len").copied(), Some(ptyd_bytes.len().to_string().as_str()));
+    assert_eq!(kv.get("ptyd_sha256").copied(), Some(ptyd_sha.as_str()));
+    assert_eq!(kv.get("export_len").copied(), Some(export_bytes.len().to_string().as_str()));
+    assert_eq!(kv.get("export_sha256").copied(), Some(export_sha.as_str()));
+
+    // Confirm scripts/k2sign/k2sign.py extracts both real signed helpers byte-for-byte.
+    let arch_name = if cfg!(target_arch = "aarch64") { "arm64" } else { "x86_64" };
+    run_ok(
+        Command::new("python3").args([
+            "-I",
+            "-c",
+            r#"
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("k2sign", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+packed = open(sys.argv[2], "rb").read()
+ptyd = open(sys.argv[3], "rb").read()
+exp = open(sys.argv[4], "rb").read()
+arch = sys.argv[5]
+cpu = mod.MACHO_CPU[arch]
+assert mod.macho_cpu(packed, 0, cpu), f"outer macho_cpu failed for {arch}"
+found = mod.embedded_signed_machos(packed)
+assert len(found) == 2, f"expected 2 embedded machos, got {len(found)}"
+blobs = [b for (_, _, b) in found]
+assert ptyd in blobs, "k2sign did not extract exact real k2-ptyd bytes"
+assert exp in blobs, "k2sign did not extract exact real k2-export bytes"
+"#,
+            k2sign_py.to_str().unwrap(),
+            packed_host.to_str().unwrap(),
+            ptyd_path.to_str().unwrap(),
+            export_path.to_str().unwrap(),
+            arch_name,
+        ]),
+        "k2sign.py real macOS Mach-O check",
+    );
+
+    // Flip 1 byte inside the embedded payload: both codesign verify and k2-embed-pack verify must fail.
+    let mut tampered = fs::read(&packed_host).unwrap();
+    let magic_pos = tampered
+        .windows(MAGIC_V1.len())
+        .rposition(|w| w == MAGIC_V1)
+        .expect("packed binary must contain K2_EMBED_V1 magic");
+    tampered[magic_pos + 200] ^= 0x01;
+    let tampered_host = work.join("tampered-host");
+    fs::write(&tampered_host, &tampered).unwrap();
+    let cs_bad = Command::new("/usr/bin/codesign")
+        .args(["--verify", "--strict", tampered_host.to_str().unwrap()])
+        .status()
+        .expect("codesign verify tampered");
+    assert!(!cs_bad.success(), "tampered packed binary must fail codesign --verify --strict");
+    let v_bad = Command::new(&bin)
+        .args(["verify", "--daemon", tampered_host.to_str().unwrap(), "--require-codesign"])
+        .status()
+        .expect("k2-embed-pack verify tampered");
+    assert!(!v_bad.success(), "tampered packed binary must fail k2-embed-pack verify");
+}

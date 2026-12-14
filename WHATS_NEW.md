@@ -25,6 +25,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - **Reduce glass.** Settings → Themes → Reduce glass turns the see-through surfaces into solid ones. It follows your system's setting unless you change it.
 - **Smoother chats in Glass** while an agent is writing, and the newest message always rests clear of the message box.
 - **The window's red, yellow and green buttons are back on macOS 15.** In Glass they could stay invisible until you pointed at them.
+- **A ticket's message box is as tall as the other chats' again,** and its buttons sit on one line.
 - **Scroll bars match your theme.** On a Mac that always shows them, they were white even in a dark theme.
 - **Settings → Themes looks right on macOS 14 and 15.** The colours of each theme showed only as a thin line there.
 - **Chats, Files and Agent drawers now match:** the same headers, rows and right-click menu, with plainer words. If your chats can't load, there's a Retry button.

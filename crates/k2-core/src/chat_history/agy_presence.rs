@@ -83,7 +83,8 @@ fn child_pids(_pid: i32) -> Vec<i32> {
     Vec::new()
 }
 
-#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
+#[cfg(test)]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};

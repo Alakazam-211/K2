@@ -921,7 +921,7 @@ async fn a_folder_rename_that_fails_half_way_is_undone() {
     });
 
     let e = r.expect_err("a document that can't be moved stops the rename");
-    assert!(e.to_string().contains("nothing was renamed"), "{e}");
+    assert!(e.to_string().contains("Nothing was renamed"), "{e}");
     assert!(old.is_dir() && !new.exists(), "the folder has its old name: {:?}", rig.names(""));
     rig.kept("site/index.md", &first, "a rename put back").await;
 }
@@ -947,7 +947,7 @@ async fn b_a_rename_is_refused_while_the_last_edit_cannot_be_written() {
     allow(0o755);
 
     assert_eq!(r.status, 400, "{}", r.body);
-    assert!(r.body.contains("nothing was renamed") && r.body.contains("site/notes.md"), "a plain reason: {}", r.body);
+    assert!(r.body.contains("Nothing was renamed") && r.body.contains("site/notes.md"), "a plain reason: {}", r.body);
     assert!(site.is_dir() && !rig.ws.path.join("web").exists(), "the folder has its old name");
     let now = rig.ask("read", "site/notes.md").await;
     assert_eq!(now["text"], "hello\nthe last words\n", "the document still has them: {now}");
@@ -956,4 +956,89 @@ async fn b_a_rename_is_refused_while_the_last_edit_cannot_be_written() {
     type_at_end(&mut open, &w, "and more\n").await;
     rig.rename("site", "web").await;
     assert_eq!(rig.text("web/notes.md"), "hello\nthe last words\nand more\n");
+}
+
+/// A damaged history never holds a name. Documents made in the store before the
+/// daemon opens it, one row of each damaged: `(path, kind of row)`.
+const DAMAGED: [(&str, &str); 3] = [("shared/log.md", "log"), ("shared/picture.png", "version"), ("shared/own.md", "own row")];
+
+fn store_with_damage(space: &str) -> std::collections::HashMap<&'static str, u64> {
+    use redb::{ReadableTable as _, TableDefinition};
+    let path = k2_core::docs_store::store_path();
+    std::fs::create_dir_all(path.parent().expect("a folder")).expect("folder");
+    let store = DocStore::open(&path).expect("a new store");
+    let ids: std::collections::HashMap<&'static str, u64> = DAMAGED
+        .iter()
+        .map(|(rel, kind)| {
+            let meta = k2_docs::mpc_base::store::DocMeta {
+                key: DocKey { space: space.into(), path: rel.to_string() },
+                pack: if *kind == "version" { k2_docs::mpc_base::store::BLOB_DOC_PACK } else { "markdown" }.into(),
+                engine: String::new(),
+                engine_format: 0,
+                codec: Vec::new(),
+                created_ms: 1,
+                synced_hash: None,
+                synced_seq: 0,
+                declined: None,
+            };
+            (*rel, store.create(&meta).expect("a document"))
+        })
+        .collect();
+    drop(store);
+    let db = redb::Database::open(&path).expect("the store's file");
+    let w = db.begin_write().expect("write");
+    w.open_table(TableDefinition::<(u64, u64), &[u8]>::new("updates")).expect("updates").insert((ids["shared/log.md"], 1), [255u8].as_slice()).expect("damage");
+    w.open_table(TableDefinition::<(u64, u64), &[u8]>::new("blob_versions"))
+        .expect("versions")
+        .insert((ids["shared/picture.png"], 1), [255u8].as_slice())
+        .expect("damage");
+    {
+        let mut t = w.open_table(TableDefinition::<u64, &[u8]>::new("docs")).expect("docs");
+        let id = ids["shared/own.md"];
+        let row = t.get(id).expect("read").expect("the row").value().to_vec();
+        t.insert(id, &row[..row.len() / 2]).expect("damage");
+    }
+    w.commit().expect("commit");
+    ids
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_damaged_history_never_holds_a_file_or_a_folder() {
+    let rig = Rig::without_docs().await;
+    let ids = store_with_damage(&rig.ws.id);
+    for (rel, _) in DAMAGED {
+        rig.write(rel, format!("{rel}, the file\n").as_bytes());
+    }
+    tokio::task::spawn_blocking(k2_daemon::docs::start).await.expect("docs start");
+    assert!(k2_daemon::docs::live_ready(), "damaged rows don't stop the store: {}", k2_daemon::docs::pool_json());
+    cores(&[("markdown", true), ("any-file", true)]).await;
+    for (rel, kind) in DAMAGED {
+        let r = get(rig.port, "/cli/docs/status", OWNER, &format!("workspace={}&path={}", rig.ws.handle, enc(rel))).await;
+        assert_ne!(r.status, 200, "the {kind} is damaged, so {rel} must not open before the rename: {}", r.body);
+    }
+    let healthy = rig.text_doc("shared/healthy.md").await;
+    let store = k2_daemon::docs::runtime().expect("runtime").store().expect("store");
+    let at = |rel: &str| store.find(&DocKey { space: rig.ws.id.clone(), path: rel.into() }).expect("find");
+
+    // A file: renamed, and it opens as a new document with its content.
+    assert_eq!(rig.rename("shared/log.md", "renamed.md").await, rig.abs("shared/renamed.md"));
+    let read = rig.ask("read", "shared/renamed.md").await;
+    assert_eq!(read["text"], "shared/log.md, the file\n", "{read}");
+    // Its history is kept as it was, away from both names.
+    assert_eq!(at("shared/log.md"), None, "the old name is free");
+    let aside = store.meta(ids["shared/log.md"]).expect("its own row is whole").key.path;
+    assert!(aside.starts_with("shared/log (earlier history "), "{aside}");
+    assert!(store.load(ids["shared/log.md"]).is_err(), "nobody repaired or emptied it");
+    rig.write("shared/log.md", b"a new file at the old name\n");
+    assert_eq!(rig.ask("read", "shared/log.md").await["text"], "a new file at the old name\n");
+
+    // A folder that holds damaged ones beside a whole one.
+    rig.rename("shared", "moved").await;
+    rig.kept("moved/healthy.md", &healthy, "beside damaged ones").await;
+    assert_eq!(rig.ask("status", "moved/picture.png").await["tier"], json!(0), "the picture opens as new");
+    assert_eq!(at("shared/picture.png"), None, "the old name is free");
+    assert_eq!(rig.ask("read", "moved/own.md").await["text"], "shared/own.md, the file\n");
+    // The document's own row: the kit can't move what it can't read.
+    assert_eq!(at("shared/own.md"), Some(ids["shared/own.md"]), "it stays where it was, untouched");
+    assert!(store.meta(ids["shared/own.md"]).is_err(), "still damaged, not replaced");
 }

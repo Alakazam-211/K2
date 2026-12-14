@@ -20,6 +20,12 @@
 //! new name is set aside whole ([`shelf`]), with a log line; entries are never
 //! merged or overwritten.
 //!
+//! **A damaged history never holds a name:** the file or folder is renamed all
+//! the same and opens as a new document; its history is set aside, untouched,
+//! for repair. Only when the document's own row is the damaged one can't it be
+//! set aside (the kit reads that row to move it): it stays under the old name,
+//! where a new file can't open live until it is repaired.
+//!
 //! **What can't come along stays under the old name**, with a log line:
 //! another workspace (an any-file document's bytes are stored under its
 //! workspace's own key) and another kind of document (`.md` to `.txt`). The
@@ -32,8 +38,9 @@ use std::sync::Arc;
 
 use k2_core::fs_commands as fsc;
 use k2_core::log_debug;
+use k2_mpc_base::blob::BlobError;
 use k2_mpc_base::session::{DiskState, SessionError, Stay};
-use k2_mpc_base::store::{DocKey, DocStore, HostOp, StoreError};
+use k2_mpc_base::store::{DocKey, DocStore, HostOp, StoreError, BLOB_DOC_PACK};
 
 use super::caller::{self, DocCaller};
 use super::host::key_label;
@@ -59,14 +66,28 @@ pub enum Failed {
     Docs(SessionError),
 }
 
+/// What the file list shows, to a person or an App guest: plain words, never
+/// the store's own (those go to the log, [`Failed::log`]).
 impl std::fmt::Display for Failed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Failed::Disk(e) => f.write_str(e),
-            Failed::Unsaved(path, e) => {
-                write!(f, "nothing was renamed, because the last changes in {path} couldn't be saved to the file yet ({e}). They are still in the open document; try again in a moment")
+            Failed::Unsaved(path, _) => {
+                write!(f, "Nothing was renamed, because the last changes in {path} aren't saved to the file yet. They are still in the open document: try again in a moment.")
             }
-            Failed::Docs(e) => write!(f, "nothing was renamed, because the document's history couldn't go along: {e}"),
+            Failed::Docs(_) => {
+                f.write_str("Nothing was renamed, because the document's saved history couldn't go along just now. Your file is safe and unchanged: try again in a moment.")
+            }
+        }
+    }
+}
+
+impl Failed {
+    /// The reason in full, for the log.
+    fn log(&self, old: &Path) {
+        match self {
+            Failed::Disk(_) => {}
+            Failed::Unsaved(_, e) | Failed::Docs(e) => log_debug!("[docs] WARN: {} keeps its name: {e}", old.display()),
         }
     }
 }
@@ -92,12 +113,11 @@ pub fn move_entries(sources: &[String], destination: &str, no_follow: bool) -> R
 /// and file shares included. `who` is present in an open document for the
 /// write of its last changes. Answers how many shares moved.
 pub fn rename(who: &DocCaller, old: &Path, new: &Path, on_disk: impl FnOnce() -> Result<(), String>) -> Result<usize, Failed> {
-    let plan = Carry::plan(who, old, new)?;
-    on_disk().map_err(Failed::Disk)?;
-    match plan {
-        Some(c) => c.settle(),
-        None => Ok(0),
-    }
+    let done = Carry::plan(who, old, new).and_then(|plan| {
+        on_disk().map_err(Failed::Disk)?;
+        plan.map_or(Ok(0), Carry::settle)
+    });
+    done.inspect_err(|e| e.log(old))
 }
 
 /// A file or folder was just made at `path` (created, copied, uploaded,
@@ -182,6 +202,8 @@ struct Doc {
     has: bool,
     /// That document goes with it.
     comes: bool,
+    /// Why its history is damaged.
+    damaged: Option<SessionError>,
     /// The history at the new name is this file's own, left there before.
     home: bool,
 }
@@ -250,14 +272,32 @@ impl<'a> Carry<'a> {
             if !(has || taken || left.is_some()) {
                 continue;
             }
+            let damaged = if has { self.damage(&old.0) } else { None };
             let comes = has
+                && damaged.is_none()
                 && new.as_ref().is_some_and(|(k, _)| {
                     k.space == old.0.space && target::tier_now(&k.path).same_kind(target::tier_now(&old.0.path))
                 });
             let home = !comes && new.as_ref().is_some_and(|(k, _)| left.is_some_and(|l| *l == row(k).into_bytes()));
-            self.docs.push(Doc { old, new, has, comes, home });
+            self.docs.push(Doc { old, new, has, comes, damaged, home });
         }
         Ok(())
+    }
+
+    /// Whether the document at `key` is damaged where opening it reads (an open
+    /// one isn't).
+    fn damage(&self, key: &DocKey) -> Option<SessionError> {
+        if self.rt.get(key).is_some() || self.rt.get_blob(key).is_some() {
+            return None;
+        }
+        let read = || -> Result<(), StoreError> {
+            let Some(id) = self.store.find(key)? else { return Ok(()) };
+            match self.store.meta(id)?.pack.as_str() {
+                BLOB_DOC_PACK => self.store.blob_versions(id).map(|_| ()),
+                _ => self.store.load(id).map(|_| ()),
+            }
+        };
+        read().err().map(SessionError::from).filter(is_damage)
     }
 
     /// Steps 3 and 4: the name on disk is the new one.
@@ -271,19 +311,27 @@ impl<'a> Carry<'a> {
                 }
                 continue;
             };
+            if let Some(why) = &d.damaged {
+                log_debug!("[docs] WARN: {} is renamed without its history, which is damaged: {why}", key_label(&d.old.0));
+                if let Err(e) = set_aside(&self.rt, &d.old.0, &self.from.root, &d.old.1) {
+                    log_debug!("[docs] WARN: it can't be set aside, so it stays under that name and a new file there won't open live until it is repaired: {e}");
+                }
+            }
+            let mut comes = d.comes;
             if let Err(e) = self.settle_one(d, key, abs, &mut done) {
-                if d.comes {
+                if d.comes && !is_damage(&e) {
                     return self.put_back(done, e);
                 }
+                comes = false;
                 log_debug!("[docs] WARN: the existing entry at {} isn't set aside: {e}", key_label(key));
             }
             let left = self.left.get(&row(&d.old.0)).filter(|_| !d.home);
             if d.home {
                 rows.push((row(&d.old.0), None));
             }
-            if d.has && !d.comes {
+            if d.has && !comes && d.damaged.is_none() {
                 log_debug!(
-                    "[docs] {} is now {}, in another workspace or another kind of document; its history stays under the old name",
+                    "[docs] {} is now {}, where its history can't follow (another workspace, another kind of document, or a damaged one there); it stays under the old name",
                     key_label(&d.old.0),
                     key_label(key)
                 );
@@ -370,6 +418,11 @@ impl<'a> Carry<'a> {
         }
         Ok(n)
     }
+}
+
+/// A row the kit can't read, as opposed to a store that can't answer now.
+fn is_damage(e: &SessionError) -> bool {
+    matches!(e, SessionError::Store(StoreError::Corrupt(_)) | SessionError::Blob(BlobError::Store(StoreError::Corrupt(_))))
 }
 
 /// What follows `rel` in `path`: `""` for itself, `/…` for something in it.

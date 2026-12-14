@@ -217,13 +217,13 @@ import { useTip } from '@/lib/tip'
  * effect which always called `el.focus()` and yanked keystrokes out of the
  * compose textarea mid-type.
  */
-function focusTerminalShadowIfSafe(
+export function focusTerminalShadowIfSafe(
   el: HTMLElement | null | undefined,
   container?: HTMLElement | null,
 ): void {
   if (!el) return
   const active = document.activeElement as HTMLElement | null
-  if (active && active !== document.body && active !== el) {
+  if (active && active !== document.body && active !== el && !active.closest('[aria-hidden="true"]')) { // not one in a tab just hidden: terminal-focus-safe.test.ts
     if (container && (active === container || container.contains(active))) {
       // Focus already inside this pane (shadow/container) — ok to re-pin.
     } else if (

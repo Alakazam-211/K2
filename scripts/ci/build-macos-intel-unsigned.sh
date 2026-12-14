@@ -82,9 +82,13 @@ bun install --frozen-lockfile
 APP_REL="target/x86_64-apple-darwin/release/bundle/macos/${K2RN_APP}"
 export K2_MAC_TARGET="x86_64-apple-darwin"
 export K2_MAC_BUILD_PARALLEL=0
-export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
+# K2 gives every job CARGO_BUILD_JOBS=<its --cpus> (7 here): too many for 12 GB.
+export CARGO_BUILD_JOBS="${K2_INTEL_CARGO_JOBS:-4}"
 # Use checkout-local target/ so k2_build_mac_binaries' $out paths match.
 unset CARGO_TARGET_DIR
+# k2-node sets CI=1 for every job; `tauri build` accepts only true/false
+# (as build-linux-app.sh).
+export CI=true
 
 echo "Cross-building unsigned Intel Mac app (${K2RN_APP}, x86_64-apple-darwin, fat LTO, ${CARGO_BUILD_JOBS} jobs)..."
 k2_build_mac_binaries "$APP_REL" || { echo "FATAL: unsigned Intel Mac build failed" >&2; exit 1; }

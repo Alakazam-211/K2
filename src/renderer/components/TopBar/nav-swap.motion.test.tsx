@@ -309,6 +309,24 @@ describe('the swap moves on the compositor only', () => {
   })
 })
 
+// The packed app's build shortens the theme's times (320ms is .32s there). Read as a bare
+// number the swing lasted a third of a millisecond: no swap to see, and only in the packed app.
+describe('the theme’s time as the packed app writes it', () => {
+  it.each([
+    ['.32s', 320],
+    ['0.3s', 300],
+    ['320ms', 320],
+  ])('guard: %s is a swing of %i ms', async (written, ms) => {
+    document.documentElement.style.setProperty('--motion-duration-slow', written)
+    const root = swapBar('home')
+    act(() => fireEvent.click(toggleOf(root)))
+    const cards = anims.filter((a) => a.el.hasAttribute('data-nav-card'))
+    expect(cards.map((a) => a.options.duration)).toEqual([ms, ms])
+    // The old tabs' copy and the new tabs fade over their share of it.
+    expect(anims.filter((a) => a.id === SWAP_ANIMATION_ID).every((a) => Number(a.options.duration) >= ms * 0.4)).toBe(true)
+  })
+})
+
 describe('the bar first, the page after', () => {
   it('the bar shows Server at once; the page opens after ready and a frame, in a transition', async () => {
     const root = swapBar('home')

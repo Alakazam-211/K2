@@ -7,7 +7,10 @@
 /** Used when the Style's `--motion-duration-slow` can't be read. */
 export const SLOW_MOTION_FALLBACK_MS = 300
 
-/** A CSS time (`320ms`, `0.3s`) in ms; null when it isn't one. */
+/** A CSS time (`320ms`, `0.3s`, `.32s`) in ms; null when it isn't one. Every
+ *  script that reads a time from a stylesheet reads it with this: the packed
+ *  app's build writes `320ms` as `.32s`, so a plain parseFloat gets 0.32 there
+ *  and 320 only in development (motion-timing.test.ts). */
 export function cssTimeMs(raw: string): number | null {
   const m = /^\s*([\d.]+)\s*(ms|s)\s*$/.exec(raw)
   if (!m) return null

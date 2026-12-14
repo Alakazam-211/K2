@@ -15,6 +15,7 @@
 import { startTransition } from 'react'
 import { usePageViewStore } from '@/stores/page-view'
 import { useSettingsStore } from '@/stores/settings'
+import { cssTimeMs } from '@/lib/motion-timing'
 import { openWikiTab } from '@/lib/wiki-open'
 import { exitZen, zenOnNow, zenShownNow } from '@/lib/zen/zen-view'
 import {
@@ -106,7 +107,7 @@ function reducedMotion(): boolean {
 
 function motion(): { ms: number; easing: string; linear: boolean } {
   const s = getComputedStyle(document.documentElement)
-  const ms = parseFloat(s.getPropertyValue('--motion-duration-slow')) || 320
+  const ms = cssTimeMs(s.getPropertyValue('--motion-duration-slow')) || 320
   const easing = s.getPropertyValue('--motion-ease-standard').trim() || 'ease'
   return { ms, easing, linear: easing === 'linear' }
 }

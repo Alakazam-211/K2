@@ -34,7 +34,8 @@ vi.mock('@/kessel-term/TerminalPane', () => ({ TerminalPane: () => <div data-tes
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { TicketAgentRail, TicketRailTerminalContext, ticketChatTarget } from './TicketAgentRail'
 import type { FeedbackShow, QuickAnswerOption } from './feedback-api'
-import { ThreadChatZenContext } from '@/components/Thread/ThreadChat'
+import { COMPOSE_TOOL } from '@/components/Thread/ComposeAttach'
+import { THREAD_CHAT_SEND_SIZE, ThreadChatZenContext } from '@/components/Thread/ThreadChat'
 import { primaryScope } from '@/kessel/server-scope'
 import { TICKET_THREAD_FEATURE } from './ticket-thread-contract'
 import { __resetActivityForTests, __seedActivityForTests, type ActivityRow } from '@/stores/activity'
@@ -280,6 +281,29 @@ describe('a ticket’s discussion in the Thread look', () => {
     __seedActivityForTests(primaryScope(), { rows: [activityRow()], supported: true })
     rail({ projectPath: null })
     expect(document.querySelector('[data-zen-drawer]')).toBeNull()
+  })
+
+  // A row is as tall as its tallest control, and its controls rest on its foot:
+  // a 32px "+" made one line 46px tall, not 40, with Send and the bookmark 3px low.
+  for (const style of ['glass', 'terminal'] as const) {
+    it(`guard: the box's "+", bookmark and Send are one height, so one line is as tall as in the other chats (${style})`, () => {
+      document.documentElement.setAttribute('data-style', style)
+      rail()
+      const plus = screen.getByTestId('ticket-compose-plus')
+      // The other chats' own button, so its hit area is theirs too.
+      expect(plus.getAttribute('data-compose-attach')).toBe('plus')
+      expect(plus.style.padding).toBe(`0px ${COMPOSE_TOOL.pad}px`)
+      const row = screen.getByTestId('ticket-compose').querySelector('[data-zen-compose-box]') as HTMLElement
+      const heights = Array.from(row.querySelectorAll<HTMLElement>('button'), (b) => b.style.height)
+      expect(heights).toEqual([plus, screen.getByTestId('stash-button'), screen.getByTestId('ticket-compose-send')].map(() => `${COMPOSE_TOOL.height}px`))
+      expect(THREAD_CHAT_SEND_SIZE).toBe(COMPOSE_TOOL.height)
+    })
+  }
+
+  it('guard: a Garden’s Tickets view keeps its own "+"', () => {
+    rail({ zen: true })
+    const plus = screen.getByTestId('ticket-compose-plus')
+    expect([plus.style.width, plus.style.height, plus.textContent, plus.hasAttribute('data-compose-attach')]).toEqual(['32px', '32px', '+', false])
   })
 
   it('in Zen the chat takes Zen’s tokens (no app tokens over them), chat only', () => {

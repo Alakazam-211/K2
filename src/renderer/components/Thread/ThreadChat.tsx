@@ -297,7 +297,8 @@ export interface ThreadChatComposerProps {
   testId?: string
   /** Send works with no text (files wait to ride the message). */
   canSendEmpty?: boolean
-  /** Inside the box, before the field: a "+". */
+  /** Inside the box, before the field: a "+", outside a Garden always
+   *  `ComposeAttachButton` (Send's height; a taller one lifts the whole box). */
   tools?: ReactNode
   /** A paste into the field (files on the clipboard). */
   onPaste?: (e: ClipboardEvent<HTMLTextAreaElement>) => void

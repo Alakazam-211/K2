@@ -39,7 +39,7 @@
 // ride the next message, an option pick included. Without the feature:
 // chips only and no "+".
 
-import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import { formatRelativeTime } from '@/lib/format-relative-time'
 import { SelectableRegion, clearStuckBodyUserSelect } from '@/components/common/SelectableText'
 import {
@@ -49,6 +49,7 @@ import {
   ThreadChatDraftComposer,
   ThreadChatNote,
   ThreadChatScope,
+  ThreadChatZenContext,
   type ThreadChatDraftApi,
 } from '@/components/Thread/ThreadChat'
 import { THREAD_LIST_GAP, THREAD_LIST_PADDING, ThreadWindowSpacer } from '@/components/Thread/ThreadZenKit'
@@ -76,6 +77,7 @@ import {
 import { insertStashBelow, stashBody, type StashRecord } from '@/lib/prompt-stash/record'
 import { usePromptStashStore } from '@/stores/prompt-stash'
 import { readComposeFiles } from '@/lib/prompt-stash/compose'
+import { ComposeAttachButton } from '@/components/Thread/ComposeAttach'
 import { ThreadRoundButton } from '@/components/Thread/ThreadZenKit'
 import { useTicketCalls, useTicketDraftKey, useTicketIsElsewhere, useTicketIsYou, useTicketScope, useTicketServerCue } from './ticket-scope'
 import { WorkspaceFileLinks } from '@/components/common/WorkspaceFileLinks'
@@ -99,6 +101,23 @@ import {
 export { TicketRailTerminalContext }
 
 export type RailTab = 'thread' | 'agent'
+
+/** The box's "+": the other chats' shared button, so one line rests as tall
+ *  here as there (a taller one lifts the whole box, and Send and the bookmark
+ *  off its middle line). A Garden's Tickets view keeps its own. */
+function TicketPlus(props: Pick<ComponentProps<typeof ComposeAttachButton>, 'label' | 'title' | 'menuOpen' | 'buttonRef' | 'onClick'> & { label: string }): React.JSX.Element {
+  const inGarden = useContext(ThreadChatZenContext)
+  if (!inGarden) return <ComposeAttachButton {...props} testId="ticket-compose-plus" />
+  return (
+    <ThreadRoundButton
+      {...props}
+      lightable
+      data={{ 'data-testid': 'ticket-compose-plus', 'aria-haspopup': 'menu', 'aria-expanded': props.menuOpen }}
+    >
+      +
+    </ThreadRoundButton>
+  )
+}
 
 /** The one session a ticket's reply lands in. The daemon delivers every
  *  human message on a ticket to the WORKSPACE agent (feedback_routes
@@ -688,10 +707,9 @@ export function ThreadTab({
         tools={
           <>
             {/* "+": attach (when the server takes ticket files), then Save to stash. */}
-            <ThreadRoundButton
+            <TicketPlus
               label={filesOn ? 'Attach or save' : 'Save to stash'}
               title={filesOn ? 'Attach files (or drop or paste them here), or save to stash' : 'Save to stash'}
-              lightable
               menuOpen={plusMenu.menuOpen}
               buttonRef={plusRef}
               onClick={() =>
@@ -708,10 +726,7 @@ export function ThreadTab({
                   onStash: () => void stashDraft(),
                 })
               }
-              data={{ 'data-testid': 'ticket-compose-plus', 'aria-haspopup': 'menu', 'aria-expanded': plusMenu.menuOpen }}
-            >
-              +
-            </ThreadRoundButton>
+            />
             {filesOn ? composeFiles.fileInput : null}
           </>
         }

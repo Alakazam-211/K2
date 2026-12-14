@@ -175,6 +175,24 @@ $setup = Join-Path $nsisDir $SetupName
 # A stale installer of any version must never pass for this one.
 if (Test-Path $nsisDir) { Get-ChildItem $nsisDir -Filter "${Stem}_*_x64-setup.exe" | Remove-Item -Force }
 
+function Stop-BgProcess($proc) {
+    if ($null -ne $proc -and -not $proc.HasExited) {
+        & taskkill.exe /F /T /PID $proc.Id | Out-Null
+        $global:LASTEXITCODE = 0
+    }
+}
+
+function Flush-BgLogs([string]$tag, [string]$outLog, [string]$errLog) {
+    foreach ($log in $outLog, $errLog) {
+        if (Test-Path -LiteralPath $log) {
+            foreach ($line in Get-Content -LiteralPath $log -ErrorAction SilentlyContinue) {
+                Write-Output "  [$tag] $line"
+            }
+            Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
 Run 'bun install' { bun install --frozen-lockfile }
 if ($ServedZonesFile -ne '') {
     if (-not (Test-Path $ServedZonesFile)) { Fail "the partner zone list file is missing ($ServedZonesFile)" }
@@ -183,16 +201,64 @@ if ($ServedZonesFile -ne '') {
     if ([string]::IsNullOrWhiteSpace($env:VITE_K2_SERVED_ZONES)) { Fail 'the partner zone list file was empty' }
     Write-Output 'partner zone list: set (value not printed)'
 }
-Run 'vite:build' { bun run vite:build }
+# R1 (A-V2): overlap vite:build (and, for brand k5, the brand stage script in
+# its own Cargo target dir) with the daemon + workers build. Clear
+# VITE_K2_SERVED_ZONES in the parent right after spawning vite:build so only
+# the frontend process inherits it.
+$viteOut = Join-Path $Temp "k2-vite-build-$PID.out.log"
+$viteErr = Join-Path $Temp "k2-vite-build-$PID.err.log"
+Write-Output "=== vite:build (background, $(Get-Date -Format T))"
+$viteProc = Start-Process -FilePath 'powershell.exe' -ArgumentList @(
+    '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', '& bun run vite:build; exit $LASTEXITCODE'
+) -WorkingDirectory $Tree -NoNewWindow -PassThru -RedirectStandardOutput $viteOut -RedirectStandardError $viteErr
+$null = $viteProc.Handle
 Remove-Item Env:VITE_K2_SERVED_ZONES -ErrorAction SilentlyContinue
+
+$stageProc = $null
+$stageOut = Join-Path $Temp "k2-brand-stage-$PID.out.log"
+$stageErr = Join-Path $Temp "k2-brand-stage-$PID.err.log"
+if ($k5Dir) {
+    $stageScript = Join-Path $k5Dir 'stage.ps1'
+    Write-Output "=== k5 stage (background, $(Get-Date -Format T))"
+    $stageProc = Start-Process -FilePath 'powershell.exe' -ArgumentList @(
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$stageScript`"",
+        '-Target', "`"$Target`"", '-Bin', "`"$bin`"", '-Triple', "`"$Triple`"",
+        '-Version', "`"$Version`"", '-Jobs', '2'
+    ) -WorkingDirectory $Tree -NoNewWindow -PassThru -RedirectStandardOutput $stageOut -RedirectStandardError $stageErr
+    $null = $stageProc.Handle
+}
+
 # The daemon and the document workers it starts from beside its own exe
 # (k2-export: exports; k2-deckrender: slide previews; k2-scenerender: 3D
 # previews), in one cargo call as on macOS (one feature resolution).
-Run 'cargo build k2-daemon + workers' {
-    cargo build --release -p k2-daemon --bin k2-daemon `
-        -p k2-export --bin k2-export `
-        -p k2-deckrender --bin k2-deckrender `
-        -p k2-scenerender --bin k2-scenerender
+Write-Output "=== cargo build k2-daemon + workers ($(Get-Date -Format T))"
+cargo build --release -p k2-daemon --bin k2-daemon `
+    -p k2-export --bin k2-export `
+    -p k2-deckrender --bin k2-deckrender `
+    -p k2-scenerender --bin k2-scenerender
+if ($LASTEXITCODE -ne 0) {
+    $cargoRc = $LASTEXITCODE
+    Stop-BgProcess $viteProc
+    Stop-BgProcess $stageProc
+    Flush-BgLogs 'vite' $viteOut $viteErr
+    if ($null -ne $stageProc) { Flush-BgLogs 'stage' $stageOut $stageErr }
+    Fail "cargo build k2-daemon + workers failed (exit $cargoRc)"
+}
+
+$viteProc.WaitForExit()
+Flush-BgLogs 'vite' $viteOut $viteErr
+if ($viteProc.ExitCode -ne 0) {
+    Stop-BgProcess $stageProc
+    if ($null -ne $stageProc) { Flush-BgLogs 'stage' $stageOut $stageErr }
+    Fail "vite:build failed (exit $($viteProc.ExitCode))"
+}
+
+if ($null -ne $stageProc) {
+    $stageProc.WaitForExit()
+    Flush-BgLogs 'stage' $stageOut $stageErr
+    if ($stageProc.ExitCode -ne 0) {
+        Fail "k5 stage failed (exit $($stageProc.ExitCode))"
+    }
 }
 foreach ($side in 'k2-daemon', 'k2-export', 'k2-deckrender', 'k2-scenerender') {
     $exe = Join-Path $Target "release\$side.exe"
@@ -232,7 +298,6 @@ if ($k5Dir) {
     $env:Path = "$shim;$env:Path"
     Run "brand shell CLI ($($Matches[3]))" { & $gitBash @cliArgs }
     $env:Path = $savedPath
-    Run 'k5 stage' { & (Join-Path $k5Dir 'stage.ps1') -Target $Target -Bin $bin -Triple $Triple -Version $Version }
     $mainConf = Join-Path $Temp 'k2-nsis-main-binary.json'
     [IO.File]::WriteAllText($mainConf, (@{ mainBinaryName = $GuiBinary } | ConvertTo-Json))
     $configs += @('--config', $brandConf, '--config', (Join-Path $Tree 'src-tauri\tauri.windows.conf.json'),

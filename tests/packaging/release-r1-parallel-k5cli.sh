@@ -252,6 +252,24 @@ else
     fail "PKGBUILD build() happy path" "rc=$rc log=$(cat "$tmp/arch-happy/cargo.log") out=$(cat "$tmp/arch-happy/out.log")"
 fi
 
+echo "== Windows build-nsis-release.ps1 + k5 stage.ps1 parallel wiring =="
+python3 -I - "$ROOT/scripts/windows/build-nsis-release.ps1" "$ROOT/src-tauri/windows/k5/stage.ps1" <<'PY' && pass "Windows: vite:build and k5 stage.ps1 (own k5-cli CARGO_TARGET_DIR) overlap daemon+workers build" || fail "Windows parallel wiring"
+import sys
+nsis, stage = open(sys.argv[1]).read(), open(sys.argv[2]).read()
+assert "k5-cli" not in nsis, "build-nsis-release.ps1 must NEVER name k5-cli (Rule 4)"
+v_start = nsis.index("$viteProc = Start-Process")
+z_clear = nsis.index("Remove-Item Env:VITE_K2_SERVED_ZONES")
+s_start = nsis.index("$stageProc = Start-Process")
+c_build = nsis.index("cargo build --release -p k2-daemon --bin k2-daemon")
+v_wait  = nsis.index("$viteProc.WaitForExit()")
+s_wait  = nsis.index("$stageProc.WaitForExit()")
+t_build = nsis.index("bunx tauri build --bundles nsis")
+assert v_start < z_clear < s_start < c_build < v_wait < s_wait < t_build, (v_start, z_clear, s_start, c_build, v_wait, s_wait, t_build)
+assert "$k5Target = Join-Path $Target 'k5-cli'" in stage
+assert "$env:CARGO_TARGET_DIR = $k5Target" in stage
+assert "Join-Path $k5Target 'release\\k5-cli.exe'" in stage
+PY
+
 echo "== build-linux-bins.sh EXIT trap keeps the script's exit status =="
 # 0.47.4: L1/V1 printed "done" and ended exit 1: the trap's last line
 # (`[ -n "$K5_LOG" ] && rm …`, false once K5_LOG was cleared) failed under set -e.

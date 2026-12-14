@@ -1012,6 +1012,23 @@ describe("mountLiveEditor", () => {
     expect(ts[0].connects).toBe(1);
   });
 
+  it("closed because the file was renamed: what was typed last stays on screen, to select and copy", async () => {
+    const { net, eds, ts } = setup("abc\n");
+    await settle(net);
+    type(eds[0], 3, " typed as it closed"); // no answer yet
+    ts[0].closeWith("moved", { path: "notes/renamed.md" });
+    await settle(net);
+    expect(eds[0].state).toBe("closed");
+    const view = eds[0].view;
+    expect(doc(eds[0])).toBe("abc typed as it closed\n");
+    expect(view.dom.isConnected).toBe(true);
+    // Read-only by the state, not by the DOM: the caret, a selection and copy go on working.
+    expect(view.state.readOnly).toBe(true);
+    expect(view.contentDOM.getAttribute("contenteditable")).toBe("true");
+    view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } });
+    expect(view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to)).toBe("abc typed as it closed\n");
+  });
+
   it("rolled back by the host (kit v0.23.0, grouped saves): the note, and it joins again", async () => {
     const { net, eds, ts, logs } = setup("abc\n");
     await settle(net);

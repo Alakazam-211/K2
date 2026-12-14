@@ -1020,9 +1020,17 @@ async fn k_set_aside_entries_stay_in_their_workspace() {
     }
 }
 
-/// Not a check but a measurement (`--run-ignored only`): a folder of 100,000
+/// Not a check but a measurement, never in a normal run: a folder of 100,000
 /// files with 10 documents, one of them open with an edit not on disk yet, is
-/// renamed while somebody types in a document elsewhere.
+/// renamed while somebody types in a document elsewhere. By hand, optimised:
+///
+/// ```text
+/// CARGO_PROFILE_DEV_OPT_LEVEL=2 CARGO_PROFILE_TEST_OPT_LEVEL=2 cargo nextest run \
+///   -p k2-daemon --test it_apps --run-ignored only --success-output final \
+///   -E 'test(z_how_long_a_folder_of_100_000_files_takes)'
+/// ```
+///
+/// 2026-12-14, a Linux server: 0.41 s; 54 ms at most for the person typing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "a measurement: 100,000 files"]
 async fn z_how_long_a_folder_of_100_000_files_takes() {

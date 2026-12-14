@@ -290,7 +290,6 @@ scripts/k2sign/sitting.sh	fb85da2d4eadef56f5eda6e101c01641a5713ec39d3b6a50ca9d68
 scripts/k2sign/sitting.sh	1217fdf63ff14654d7c2e8895778d52d0232db6a0336a5c90191ba253016baa0	release path: config or text the release reads; changing it needs K2's OK
 scripts/k2sign/sitting.sh	5c45355b0a1119f512fc4ef202b78d61f3b34f73308072578a209f04e3764201	release path: config or text the release reads; changing it needs K2's OK
 scripts/k2sign/sitting.sh	759881fb8c62275782ae00d5f546dc4e8aecc27950de7af962de11000b4d84b8	release path: config or text the release reads; changing it needs K2's OK
-scripts/lib/build-binaries.sh	157ea2d782819427fb0dee8a96bf671bcf104bd1176188bd52cd9b5f4fd4435d	release path: config or text the release reads; changing it needs K2's OK
 scripts/lib/build-binaries.sh	3689771c268200c0b60d45bdaefb1776ed394afbecb35e5d88a40d010e3d3633	release path: config or text the release reads; changing it needs K2's OK
 scripts/lib/build-binaries.sh	4f60077312da6e5ceb4ba025a871d38a56b3b54765da875458bbe4268e20d7fb	release path: config or text the release reads; changing it needs K2's OK
 scripts/lib/compute-release.sh	092b732a7324bc038b849327c0e5c2f385bd4358f5179ef1e5a676a7ad1262f5	release path: config or text the release reads; changing it needs K2's OK
@@ -333,7 +332,6 @@ scripts/release.sh	00cc173c47d80532c61bf359f1f8b851040214f76470a3e44ba216633cf34
 scripts/release.sh	112683b0379388905ca8065ec93dff34355833ffc29728ebc4f6f0716b5f9018	release path: config or text the release reads; changing it needs K2's OK
 scripts/release.sh	33b616653741c921211fd77523f9136279b256351c9ea33f0046091ab1c56e41	release path: config or text the release reads; changing it needs K2's OK
 scripts/release.sh	518eed7f10842766cd83554e93c0ef8b8cf8ed7e775e6423c10efc2e2df5cf05	release path: config or text the release reads; changing it needs K2's OK
-scripts/release.sh	527d9186ce41b0d1b5b944aca0e4ea38a83a6f359f7530ed7e3b7082804b9acc	release path: config or text the release reads; changing it needs K2's OK
 scripts/release.sh	7d748ade5acd83c3608ea23371e1739d8b0c2c993ac09855a05a5e4922685e92	release path: config or text the release reads; changing it needs K2's OK
 scripts/release.sh	7f95013ecb13ccaa47120bfdf2ee04b3d1606b93140d1679072a49f0d5996d98	release path: config or text the release reads; changing it needs K2's OK
 scripts/release.sh	8df33e0b7cd8d50ae0c1325d0675aa93f12cd7ec584a851e112485d4e43ecbcf	release path: config or text the release reads; changing it needs K2's OK

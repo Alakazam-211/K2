@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { APP_ZONE, BRAND_IS_OURS, CONNECT_BASE, CONNECT_FALLBACKS, DASHBOARD_URL, OUR_ZONES, RELAY_HOST, ZONE, ZONE_SUFFIX, boxHost } from './hosts'
+import { APP_ZONE, BRAND_IS_OURS, CONNECT_BASE, CONNECT_FALLBACKS, DASHBOARD_URL, K2_DEV_TRUST_ENDS_MS, OUR_ZONES, RELAY_HOST, ZONE, ZONE_SUFFIX, boxHost } from './hosts'
 import { BRAND_ID } from './brand'
 import { SUBDOMAIN_HOST as PUBLISHED_HOST, PLAN_DASHBOARD_URL } from './published-subdomains'
 import { SUBDOMAIN_HOST as URLS_HOST } from '@/components/WorkspacePanel/urls-ports'
@@ -86,13 +86,19 @@ describe('the renderer hosts module', () => {
     expect(src).not.toMatch(/^export const ZONE = '/m)
   })
 
-  it('holds Connect and its k5 twin as the Rust side does', () => {
-    expect(CONNECT_BASE).toBe('https://connect.k2.dev')
-    expect(CONNECT_FALLBACKS).toEqual(['https://connect.k5.dev'])
+  it('holds Connect and its twin under our other zone as the Rust side does', () => {
+    const k5 = CONNECT_BASE === 'https://connect.k5.dev'
+    if (!BRAND_IS_OURS) {
+      expect(CONNECT_FALLBACKS).toEqual([])
+      return
+    }
+    if (!k5) expect(CONNECT_BASE).toBe('https://connect.k2.dev')
+    expect(CONNECT_FALLBACKS).toEqual(k5 ? ['https://connect.k2.dev'] : ['https://connect.k5.dev'])
     const src = readFileSync(RUST, 'utf8')
-    const m = src.match(/^pub const CONNECT_FALLBACKS: &\[&str\] = if OURS \{ &\[([^\]]*)\] \} else \{ &\[\] \};$/m)
+    const m = src.match(/^pub const CONNECT_FALLBACKS: &\[&str\] = if !OURS \{\n\s*&\[\]\n\} else if CONTROL_IN_K5 \{\n\s*&\["([^"]*)"\]\n\} else \{\n\s*&\["([^"]*)"\]\n\};$/m)
     if (!m) throw new Error(`no CONNECT_FALLBACKS in ${RUST}`)
-    expect(m[1].split(',').map((v) => v.trim().replace(/^"|"$/g, ''))).toEqual([...CONNECT_FALLBACKS])
+    expect([k5 ? m[1] : m[2]]).toEqual([...CONNECT_FALLBACKS])
+    expect(src).toMatch(new RegExp(`^pub const K2_DEV_TRUST_ENDS_UNIX: i64 = ${String(K2_DEV_TRUST_ENDS_MS / 1000).replace(/\B(?=(\d{3})+$)/g, '_')};$`, 'm'))
   })
 
   it('boxHost adds the zone and nothing else', () => {

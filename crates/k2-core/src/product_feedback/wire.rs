@@ -295,7 +295,7 @@ fn client() -> Result<reqwest::blocking::Client, String> {
 
 pub(crate) fn client_with(timeout: Duration) -> Result<reqwest::blocking::Client, String> {
     reqwest::blocking::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
+        .redirect(crate::control_hosts::refuse_redirects())
         .timeout(timeout)
         .build()
         .map_err(|e| format!("build http client: {e}"))

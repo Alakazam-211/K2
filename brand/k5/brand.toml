@@ -75,9 +75,22 @@ edge_keys = [
     { kid = "k5-edge-app-k2e-03-2026-11", pubkey = "cbRYcMPK+FcSgk5gD7IDRe1SxCKcMPSWyyEBd/VFfzg=" },
 ]
 
-# [control] is left out: brand/k2 spells our control endpoints, and an
-# our-brand file may not set them while the bash CLI keeps its own copy
-# (brand lint names the line).
+# Our control endpoints under k5.dev (0.47.6): the same services as
+# brand/k2's, on our second zone, so a K5 box needs no k2.dev name once
+# k2.dev is gone. Each is brand/k2's own endpoint with k2.dev made k5.dev,
+# nothing else (scripts/brand/lint.py holds it to that). Their
+# k2.dev twins (k2-client hosts.rs, *_FALLBACKS) are tried after them,
+# with no switch, until k2.dev's trust ends (hosts::K2_DEV_TRUST_ENDS_UNIX).
+# account_db and its anon key are brand/k2's (left out here). The shell
+# CLI's copy of connect follows this through its zone swap
+# (cli/src/connect.sh).
+[control]
+connect = "https://connect.k5.dev"
+cert = "https://cert.k5.dev/cert"
+push = "https://push.k5.dev"
+relay = "relay.k5.dev"
+relay_list = "https://k5.dev/api/tunnel/relays"
+web_api = "https://k5.dev"
 
 # Where updates come from, besides [package] update_feed (the app's):
 # the headless daemon's manifest, where a release's files are (the App
@@ -142,8 +155,9 @@ mark = "icons/icon.png"
 # on k5.dev (the same site k2.dev serves). repo stays the release repo's
 # page until the repo moves (its own day, after the release; the old
 # address redirects): an our-brand file's repo is release_repo!()'s page
-# (crates/k2-client/src/brand.rs). feedback is a server's address, and
-# servers keep their k2.dev names at the launch.
+# (crates/k2-client/src/brand.rs). feedback is a server's address: the
+# intake's name under k5.dev (0.47.6), the box that runs it serving both
+# of its names.
 [links]
 site = "https://k5.dev"
 support_email = "hello@alakazamlabs.com"
@@ -154,7 +168,7 @@ support_url = ""
 terms = ""
 privacy = ""
 dashboard = "https://k5.dev/dashboard"
-feedback = "https://feedback.akzm.k2.dev"
+feedback = "https://feedback.akzm.k5.dev"
 
 # System mail, and whether the brand's boxes may join Postal. There is no
 # fleet-wide sender: each box sends from its own server name ({server},

@@ -48,7 +48,11 @@ pub trait Transport: Send + Sync {
 /// answer or a route can reach the plane from inside the tokio runtime,
 /// where this client must not run.
 pub struct Https {
-    base: String,
+    /// The plane's base, then (when it is the compiled-in one) its twin
+    /// under our other zone (`hosts::WEB_API_FALLBACKS`, as
+    /// `control_hosts::in_order` allows): the next only when one didn't
+    /// connect or answered a redirect (never followed).
+    bases: k2_core::control_hosts::InOrder,
     client: reqwest::blocking::Client,
 }
 
@@ -62,7 +66,7 @@ impl Https {
             // Long enough for a 25 s events long poll.
             .timeout(Duration::from_secs(45))
             .connect_timeout(Duration::from_secs(10))
-            .redirect(reqwest::redirect::Policy::none())
+            .redirect(k2_core::control_hosts::refuse_redirects())
             .user_agent(concat!("k2-postal/", env!("CARGO_PKG_VERSION")));
         // Loopback (127.0.0.1, ::1, localhost) and plain http never use a
         // proxy; the plane's remote https host may use this box's proxy
@@ -71,25 +75,29 @@ impl Https {
             builder = builder.no_proxy();
         }
         let client = builder.build().map_err(|e| format!("postal http client: {e}"))?;
-        Ok(Self { base, client })
+        let bases = k2_core::control_hosts::in_order(&base, k2_core::hosts::WEB_API_BASE, k2_core::hosts::WEB_API_FALLBACKS);
+        Ok(Self { bases, client })
     }
 
     fn send(&self, bearer: &str, req: &Request) -> Result<Answer, String> {
-        let url = format!("{}{}", self.base, req.path);
-        let rb = match req.method {
-            Method::Get => self.client.get(&url),
-            Method::Post => self.client.post(&url),
-            Method::Put => self.client.put(&url),
-        };
-        let rb = rb.bearer_auth(bearer).header("Content-Type", "application/json");
-        let rb = match &req.body {
-            Some(b) => rb.body(b.clone()),
-            None => rb,
+        let send = |base: &str| {
+            let url = format!("{base}{}", req.path);
+            let rb = match req.method {
+                Method::Get => self.client.get(&url),
+                Method::Post => self.client.post(&url),
+                Method::Put => self.client.put(&url),
+            };
+            let rb = rb.bearer_auth(bearer).header("Content-Type", "application/json");
+            let rb = match &req.body {
+                Some(b) => rb.body(b.clone()),
+                None => rb,
+            };
+            rb.send()
         };
         // The path only, never the query or the body: a cursor or an id
         // is harmless, but keep the log line short and fixed.
         let path = req.path.split('?').next().unwrap_or("").to_string();
-        let resp = rb.send().map_err(|e| format!("postal plane {path}: {}", short(&e.to_string())))?;
+        let resp = self.bases.send(send).map_err(|e| format!("postal plane {path}: {}", short(&e.to_string())))?;
         let status = resp.status().as_u16();
         let api = resp.headers().get("Postal-Api").and_then(|v| v.to_str().ok()).map(str::to_string);
         let body = resp.bytes().map_err(|e| format!("postal plane {path}: {}", short(&e.to_string())))?.to_vec();
@@ -100,8 +108,10 @@ impl Https {
     }
 
     fn send_open(&self, path: &str, body: &serde_json::Value) -> Result<Answer, String> {
-        let url = format!("{}{path}", self.base);
-        let resp = self.client.post(&url).json(body).send().map_err(|e| format!("postal plane {path}: {}", short(&e.to_string())))?;
+        let resp = self
+            .bases
+            .send(|base| self.client.post(format!("{base}{path}")).json(body).send())
+            .map_err(|e| format!("postal plane {path}: {}", short(&e.to_string())))?;
         let status = resp.status().as_u16();
         let body = resp.bytes().map_err(|e| format!("postal plane {path}: {}", short(&e.to_string())))?.to_vec();
         Ok((status, body))

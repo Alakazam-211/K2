@@ -73,12 +73,13 @@ pub const MAX_ANSWER: u64 = 256 * 1024;
 
 /// The HTTP client for every broker call (the k2.dev and the per-zone
 /// requests): the issue timeout, and redirects never followed, so the
-/// tunnel token in the body never goes to another address (a 307 or 308 is
-/// answered as itself and read as an error).
+/// tunnel token in the body never goes to another address (a 3xx is a
+/// refused redirect: an error, and the next broker host is tried,
+/// `control_hosts::refuse_redirects`).
 pub(crate) fn http_client() -> Result<reqwest::blocking::Client, BrokerError> {
     reqwest::blocking::Client::builder()
         .timeout(CERT_ISSUE_TIMEOUT)
-        .redirect(reqwest::redirect::Policy::none())
+        .redirect(crate::control_hosts::refuse_redirects())
         .build()
         .map_err(|e| BrokerError::Unreachable(format!("http client build failed: {e}")))
 }

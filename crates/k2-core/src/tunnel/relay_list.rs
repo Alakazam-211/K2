@@ -417,25 +417,47 @@ impl std::fmt::Display for FetchError {
 /// 3xx is just a non-200). Carries the readiness headers (0.46.6, D10)
 /// and, when the box holds names, their version (multi-zone A1).
 pub fn fetch(url: &str, token: &str, readiness: &Readiness) -> Result<ValidRelayList, FetchError> {
+    fetch_in_order(&crate::control_hosts::InOrder::new(vec![url.to_string()]), token, readiness)
+}
+
+/// The list endpoints to ask, in order: `url`, then, when it is the
+/// compiled-in one, its twin under our other zone
+/// (`hosts::RELAY_LIST_FALLBACKS`, as `control_hosts::in_order` allows).
+pub fn urls_for(url: &str) -> crate::control_hosts::InOrder {
+    crate::control_hosts::in_order(url, DEFAULT_RELAY_LIST_URL, crate::hosts::RELAY_LIST_FALLBACKS)
+}
+
+/// [`fetch`] from each of `urls` in turn, the next one only when one
+/// failed to connect or answered a redirect (never followed:
+/// `control_hosts::refuse_redirects`).
+pub fn fetch_in_order(
+    urls: &crate::control_hosts::InOrder,
+    token: &str,
+    readiness: &Readiness,
+) -> Result<ValidRelayList, FetchError> {
     let token = token.trim();
     let client = reqwest::blocking::Client::builder()
         .timeout(HTTP_TIMEOUT)
         .connect_timeout(CONNECT_TIMEOUT)
-        .redirect(reqwest::redirect::Policy::none())
+        .redirect(crate::control_hosts::refuse_redirects())
         .user_agent(user_agent())
         .build()
         .map_err(|e| FetchError::Network(format!("http client: {e}")))?;
-    let req = client
-        .get(url)
-        .header("Authorization", format!("Bearer {token}"))
-        .header("Accept", "application/json")
-        .header(HEADER_RELAYS, readiness.relays.as_str())
-        .header(HEADER_RELAY_SOURCE, readiness.source);
-    let req = match readiness.names_version {
-        Some(v) => req.header(super::names::HEADER_NAMES_VERSION, v.to_string()),
-        None => req,
-    };
-    let resp = req.send().map_err(|e| FetchError::Network(e.to_string()))?;
+    let resp = urls
+        .send(|url| {
+            let req = client
+                .get(url)
+                .header("Authorization", format!("Bearer {token}"))
+                .header("Accept", "application/json")
+                .header(HEADER_RELAYS, readiness.relays.as_str())
+                .header(HEADER_RELAY_SOURCE, readiness.source);
+            let req = match readiness.names_version {
+                Some(v) => req.header(super::names::HEADER_NAMES_VERSION, v.to_string()),
+                None => req,
+            };
+            req.send()
+        })
+        .map_err(|e| FetchError::Network(e.to_string()))?;
     let status = resp.status().as_u16();
     if status == 401 {
         return Err(FetchError::Unauthorized);
@@ -634,7 +656,7 @@ pub fn refresh_once() -> RefreshOutcome {
         None => {
             let readiness = readiness_for(&cfg);
             lock_state().attempts += 1;
-            fetch(&url, &token, &readiness).and_then(|list| {
+            fetch_in_order(&urls_for(&url), &token, &readiness).and_then(|list| {
                 // 0.46.3: the DNS hint counts even if saving the list fails.
                 lock_state().dns = Some((
                     std::time::Instant::now(),
@@ -746,11 +768,13 @@ pub struct EffectiveRelays {
 ///    `replaced` = the stored list. Nothing is written to `tunnel.json`.
 /// 4. Otherwise → as stored.
 ///
-/// Then, unless the switch above is `legacy`: with the control-host
-/// fallback switch on (as the refresher last read it), the default
-/// relay's k5 twin (`hosts::RELAY_HOST_FALLBACKS`, the same port) goes
-/// right after each [`config::DEFAULT_SERVER_HOST`] entry
-/// ([`with_twins`]). Off: the list above, unchanged.
+/// Then, unless the switch above is `legacy`: the default relay's twin
+/// under our other zone (`hosts::RELAY_HOST_FALLBACKS`, the same port)
+/// goes right after each [`config::DEFAULT_SERVER_HOST`] entry
+/// ([`with_twins`]) when `control_hosts::twins_now` allows it: a k5.dev
+/// twin with the control-host fallback switch on (as the refresher last
+/// read it), a k2.dev twin (brand k5) while k2.dev is trusted. Else the
+/// list above, unchanged.
 pub fn effective(cfg: &TunnelConfig) -> EffectiveRelays {
     let st = lock_state();
     effective_with(cfg, &st)
@@ -758,8 +782,34 @@ pub fn effective(cfg: &TunnelConfig) -> EffectiveRelays {
 
 fn effective_with(cfg: &TunnelConfig, st: &RefreshState) -> EffectiveRelays {
     let mut out = effective_before_twins(cfg, st);
-    if st.control_fallback && config::relay_default_mode(cfg) != config::RelayDefault::Legacy {
-        out.relays = with_twins(out.relays, crate::hosts::RELAY_HOST_FALLBACKS);
+    if config::relay_default_mode(cfg) != config::RelayDefault::Legacy {
+        let twins = crate::control_hosts::twins_now(crate::hosts::RELAY_HOST_FALLBACKS, st.control_fallback);
+        if !twins.is_empty() {
+            out.relays = with_twins(out.relays, &twins);
+        }
+        if !crate::hosts::k2_dev_trusted_now() {
+            out.relays = without_k2_dev(out.relays, config::DEFAULT_SERVER_HOST);
+        }
+    }
+    out
+}
+
+/// After k2.dev's trust ends (`hosts::K2_DEV_TRUST_ENDS_UNIX`): `relays`
+/// with every relay under k2.dev replaced by `default` on the same port
+/// (once each), so a box whose `tunnel.json` still names relay.k2.dev
+/// never sends its tunnel token there. Only when `default` itself is not
+/// under k2.dev (brand k5); a build whose default is k2.dev's keeps its
+/// list (its way off k2.dev is the untrust release).
+pub fn without_k2_dev(relays: Vec<RelayEndpoint>, default: &str) -> Vec<RelayEndpoint> {
+    if crate::hosts::names_k2_dev(default) {
+        return relays;
+    }
+    let mut out: Vec<RelayEndpoint> = Vec::with_capacity(relays.len());
+    for r in relays {
+        let r = if crate::hosts::names_k2_dev(&r.host) { RelayEndpoint { host: default.to_string(), port: r.port } } else { r };
+        if !out.iter().any(|o| o.port == r.port && o.host.eq_ignore_ascii_case(&r.host)) {
+            out.push(r);
+        }
     }
     out
 }
@@ -853,9 +903,10 @@ pub fn guard_hosts(cfg: &TunnelConfig) -> Vec<RelayEndpoint> {
         port: config::DEFAULT_SERVER_PORT,
     };
     add(at_7000(config::DEFAULT_SERVER_HOST));
-    if st.control_fallback {
-        crate::hosts::RELAY_HOST_FALLBACKS.iter().map(|h| at_7000(h)).for_each(&mut add);
-    }
+    crate::control_hosts::twins_now(crate::hosts::RELAY_HOST_FALLBACKS, st.control_fallback)
+        .iter()
+        .map(|h| at_7000(h))
+        .for_each(&mut add);
     config::LEGACY_RELAY_HOSTS.iter().map(|h| at_7000(h)).for_each(&mut add);
     out
 }
@@ -2650,64 +2701,92 @@ mod tests {
     /// dials, what is stored, what k2.dev served and marked active, the
     /// default name and the old baked relays, with no duplicates.
     #[test]
-    fn the_k5_relay_twin_follows_relay_k2_dev_only_with_the_switch_on() {
+    fn the_relay_twin_follows_the_default_relay_as_the_brand_and_switch_say() {
         with_temp_home(|| {
             reset_state_for_test();
             let _e = crate::test_env::EnvVar::remove(config::RELAY_DEFAULT_ENV);
-            config::save(&cfg_with("relay.k2.dev", vec![ep("relay.k2.dev", 7000), ep("198.51.100.7", 7001)]))
-                .expect("seed");
+            let def = config::DEFAULT_SERVER_HOST;
+            let Some(twin) = crate::hosts::RELAY_HOST_FALLBACKS.first().copied() else {
+                // A brand that isn't ours has no twin: the list as stored.
+                return;
+            };
+            // Brand k5's twin is k2.dev's: it needs no switch (until k2.dev's
+            // trust ends). Brand k2's is k5.dev's: the switch.
+            let needs_switch = !crate::hosts::names_k2_dev(twin);
+            let k2_ok = crate::hosts::k2_dev_trusted_now();
+            config::save(&cfg_with(def, vec![ep(def, 7000), ep("198.51.100.7", 7001)])).expect("seed");
             let cfg = config::load_without_token().expect("load");
-            let stored = vec![ep("relay.k2.dev", 7000), ep("198.51.100.7", 7001)];
-            // Off (the default): the list as before, and no twin anywhere.
-            assert_eq!(effective(&cfg).relays, stored);
-            assert!(!guard_hosts(&cfg).iter().any(|r| r.host == "relay.k5.dev"));
-            // On: the twin right after relay.k2.dev, on its port; the
+            let stored = vec![ep(def, 7000), ep("198.51.100.7", 7001)];
+            let with_twin = vec![ep(def, 7000), ep(twin, 7000), ep("198.51.100.7", 7001)];
+            // Switch off (the default).
+            if needs_switch {
+                assert_eq!(effective(&cfg).relays, stored);
+                assert!(!guard_hosts(&cfg).iter().any(|r| r.host == twin));
+            } else if k2_ok {
+                assert_eq!(effective(&cfg).relays, with_twin, "brand k5: the way back needs no switch");
+            }
+            // On: the twin right after the default relay, on its port; the
             // other relay as it was.
             set_control_fallback_for_test(true);
-            assert_eq!(
-                effective(&cfg).relays,
-                vec![ep("relay.k2.dev", 7000), ep("relay.k5.dev", 7000), ep("198.51.100.7", 7001)]
-            );
-            assert!(guard_hosts(&cfg).contains(&ep("relay.k5.dev", 7000)));
+            if needs_switch || k2_ok {
+                assert_eq!(effective(&cfg).relays, with_twin);
+                assert!(guard_hosts(&cfg).contains(&ep(twin, 7000)));
+            }
             // A box on its own relay gets no twin.
             let own = cfg_with("198.51.100.7", vec![ep("198.51.100.7", 7001)]);
             assert_eq!(effective(&own).relays, vec![ep("198.51.100.7", 7001)]);
             // The `legacy` switch is never changed.
             {
                 let _l = crate::test_env::EnvVar::set(config::RELAY_DEFAULT_ENV, "legacy");
-                assert!(!effective(&cfg).relays.iter().any(|r| r.host == "relay.k5.dev"));
+                assert!(!effective(&cfg).relays.iter().any(|r| r.host == twin));
             }
             // The refresher reads the switch on every pass (here off, from
             // the env; a pass with no token still reads it).
-            {
-                let _sw = crate::test_env::EnvVar::set(crate::control_hosts::SWITCH_ENV, "0");
-                let _ = refresh_once();
-                assert_eq!(effective(&cfg).relays, stored);
-            }
-            {
-                let _sw = crate::test_env::EnvVar::set(crate::control_hosts::SWITCH_ENV, "1");
-                let _ = refresh_once();
-                assert!(effective(&cfg).relays.contains(&ep("relay.k5.dev", 7000)));
+            if needs_switch {
+                {
+                    let _sw = crate::test_env::EnvVar::set(crate::control_hosts::SWITCH_ENV, "0");
+                    let _ = refresh_once();
+                    assert_eq!(effective(&cfg).relays, stored);
+                }
+                {
+                    let _sw = crate::test_env::EnvVar::set(crate::control_hosts::SWITCH_ENV, "1");
+                    let _ = refresh_once();
+                    assert!(effective(&cfg).relays.contains(&ep(twin, 7000)));
+                }
             }
             reset_state_for_test();
         });
     }
 
+    /// After k2.dev's trust ends a relay under k2.dev is the default relay
+    /// (brand k5's), on its port, once; a build whose default is k2.dev's
+    /// keeps its list.
+    #[test]
+    fn without_k2_dev_replaces_k2_dev_relays_with_the_default() {
+        let list = vec![ep("relay.k2.dev", 7000), ep("RELAY.K2.DEV", 7001), ep("198.51.100.7", 7000), ep("relay.k5.dev", 7000)];
+        assert_eq!(
+            without_k2_dev(list.clone(), "relay.k5.dev"),
+            vec![ep("relay.k5.dev", 7000), ep("relay.k5.dev", 7001), ep("198.51.100.7", 7000)]
+        );
+        assert_eq!(without_k2_dev(list.clone(), "relay.k2.dev"), list, "a k2.dev default keeps its list");
+        assert_eq!(without_k2_dev(vec![ep("k2.dev", 7000)], "relay.k5.dev"), vec![ep("relay.k5.dev", 7000)]);
+        assert_eq!(without_k2_dev(vec![ep("notk2.dev", 7000)], "relay.k5.dev"), vec![ep("notk2.dev", 7000)]);
+    }
+
     #[test]
     fn with_twins_adds_each_twin_once_after_the_default_name() {
-        let twins = &["relay.k5.dev"];
+        let def = config::DEFAULT_SERVER_HOST;
+        let twins = &["relay.twin.example"];
         assert_eq!(with_twins(Vec::new(), twins), Vec::<RelayEndpoint>::new());
         assert_eq!(with_twins(vec![ep("198.51.100.7", 7000)], twins), vec![ep("198.51.100.7", 7000)]);
+        let upper = def.to_ascii_uppercase();
+        assert_eq!(with_twins(vec![ep(&upper, 7001)], twins), vec![ep(&upper, 7001), ep("relay.twin.example", 7001)]);
         assert_eq!(
-            with_twins(vec![ep("RELAY.K2.DEV", 7001)], twins),
-            vec![ep("RELAY.K2.DEV", 7001), ep("relay.k5.dev", 7001)]
-        );
-        assert_eq!(
-            with_twins(vec![ep("relay.k2.dev", 7000), ep("relay.k5.dev", 7000)], twins),
-            vec![ep("relay.k2.dev", 7000), ep("relay.k5.dev", 7000)],
+            with_twins(vec![ep(def, 7000), ep("relay.twin.example", 7000)], twins),
+            vec![ep(def, 7000), ep("relay.twin.example", 7000)],
             "already listed: not added again"
         );
-        assert_eq!(with_twins(vec![ep("relay.k2.dev", 7000)], &[]), vec![ep("relay.k2.dev", 7000)]);
+        assert_eq!(with_twins(vec![ep(def, 7000)], &[]), vec![ep(def, 7000)]);
     }
 
     #[test]

@@ -293,7 +293,7 @@ impl LiveApi {
         let token = crate::dns::proxy::tunnel_bearer_token().map_err(CpError::Unreachable)?;
         let client = reqwest::blocking::Client::builder()
             .timeout(HTTP_TIMEOUT)
-            .redirect(reqwest::redirect::Policy::none())
+            .redirect(k2_core::control_hosts::refuse_redirects())
             .build()
             .map_err(|e| CpError::Unreachable(format!("http client: {e}")))?;
         let r = endpoints()

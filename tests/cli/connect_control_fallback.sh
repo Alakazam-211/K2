@@ -12,6 +12,9 @@
 #    (28, a timeout after the connect): the twin is never asked.
 # 4. Switch off: a failed connect is the old error line, exit 1, and
 #    connect.k5.dev is never asked.
+# 5. A 3xx is never followed: the twin is asked next when there is one.
+# 6. Brand k5's copy (shell_words.py's zone swap): connect.k5.dev, then
+#    connect.k2.dev with no switch until k2.dev's trust ends, never after.
 #
 # Hermetic: the part is sourced with stubs for curl, the daemon and the
 # token; no network, no daemon, no ports, a throwaway HOME.
@@ -157,6 +160,47 @@ if call && [ "$(urls)" = "https://connect.k2.dev/subdomains" ] && [ "$(head -n1 
 else
     bad "off 200: urls=$(urls) out=$out"
 fi
+
+echo "== a redirect is never followed"
+printf '{"controlHostFallback":true}' >"$SETTINGS"
+for code in 301 302 307 308; do
+    STUB_K2="http:$code"; STUB_K5="http:200"
+    if call && [ "$(urls)" = "https://connect.k2.dev/subdomains https://connect.k5.dev/subdomains" ] \
+        && [ "$(head -n1 <<<"$out")" = 200 ]; then
+        ok "HTTP $code from connect.k2.dev: connect.k5.dev answers"
+    else
+        bad "HTTP $code on: urls=$(urls) out=$out"
+    fi
+done
+rm -f "$SETTINGS"
+STUB_K2="http:301"
+if call && [ "$(urls)" = "https://connect.k2.dev/subdomains" ] && [ "$(head -n1 <<<"$out")" = 301 ]; then
+    ok "off: a 301 with no twin is the answer (still not followed)"
+else
+    bad "off 301: urls=$(urls) out=$out"
+fi
+
+echo "== brand k5's copy: connect.k5.dev, then connect.k2.dev until k2.dev's trust ends"
+K5PART="$WORK/connect-k5.sh"
+python3 "$ROOT/scripts/brand/shell_words.py" --brand "$ROOT/brand/k5" <"$PART" >"$K5PART"
+grep -qx '_K2_CONTROL_ZONE=".k5.dev"' "$K5PART" && ok "the k5 copy's control zone is .k5.dev" || bad "no k5 control zone in the copy"
+k5_bases() {
+    (
+        _envn() { :; }
+        # shellcheck source=/dev/null
+        . "$K5PART"
+        [ -z "${1:-}" ] || _K2_K2DEV_TRUST_ENDS="$1"
+        _connect_bases | paste -sd' ' -
+    )
+}
+rm -f "$SETTINGS"
+[ "$(k5_bases)" = "https://connect.k5.dev https://connect.k2.dev" ] && ok "k5, switch off: k5 then k2 (the overlap)" || bad "k5 off: $(k5_bases)"
+[ "$(k5_bases 1)" = "https://connect.k5.dev" ] && ok "k5, after k2.dev's trust ends: k5 alone" || bad "k5 after: $(k5_bases 1)"
+printf '{"controlHostFallback":true}' >"$SETTINGS"
+[ "$(k5_bases 1)" = "https://connect.k5.dev" ] && ok "k5, switch on, after the end: still k5 alone" || bad "k5 on after: $(k5_bases 1)"
+rm -f "$SETTINGS"
+[ "$(_K2_CONNECT_TWIN_BASE=https://connect.k2.dev _K2_CONNECT_DEFAULT_BASE=https://connect.k2.dev bases)" = "https://connect.k2.dev https://connect.k2.dev" ] \
+    && ok "a k2.dev twin needs no switch before the end" || bad "k2 twin: $(bases)"
 
 echo
 echo "connect_control_fallback: $pass passed, $fail failed"

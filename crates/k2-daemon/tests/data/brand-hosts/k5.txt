@@ -12,7 +12,7 @@ vault.hosts.public_suffix_labels(k2.dev)	2
 vault.hosts.public_suffix_labels(app.k2.dev)	3
 vault.hosts.public_suffix_labels(k5.dev)	2
 vault.hosts.public_suffix_labels(app.k5.dev)	3
-core.product_feedback.DEFAULT_ENDPOINT	https://feedback.akzm.k2.dev
+core.product_feedback.DEFAULT_ENDPOINT	https://feedback.akzm.k5.dev
 core.product_feedback.has_service()	true
 core.app_updates.DL_BASE	https://dl.k5.dev
 daemon.apps.relay_claims.UPGRADE_URL	https://k5.dev/dashboard

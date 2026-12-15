@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { setConnectedAirgap, AIRGAP_TEACHING } from '@/lib/airgap'
-import { setControlHostFallback } from '@/lib/control-hosts'
+import { connectUrls, setControlHostFallback } from '@/lib/control-hosts'
+import { CONNECT_BASE, CONNECT_FALLBACKS } from '@/lib/hosts'
 import {
   COMPUTE_ENROLL_TICKET_URL,
   connectErrorMessage,
@@ -46,8 +47,9 @@ describe('requestEnrollTicket', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe(COMPUTE_ENROLL_TICKET_URL)
-    expect(url).toBe('https://connect.k2.dev/compute/enroll-ticket')
+    expect(url).toBe(`${CONNECT_BASE}/compute/enroll-ticket`)
     expect(init.method).toBe('POST')
+    expect(init.redirect).toBe('error')
     expect((init.headers as Record<string, string>).Authorization).toBe('Bearer acc-token')
     expect(JSON.parse(String(init.body))).toEqual({
       controller_sub: 'rosita',
@@ -56,19 +58,22 @@ describe('requestEnrollTicket', () => {
     })
   })
 
-  it('switch off: a network failure is one fetch to connect.k2.dev, never connect.k5.dev', async () => {
-    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+  it('switch off: a network failure asks only what connectUrls allows (brand k2: connect.k2.dev alone)', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
     expect(await requestEnrollTicket('t', REQ)).toEqual({ ok: false, unavailable: true, message: ONE_CLICK_UNAVAILABLE })
-    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(['https://connect.k2.dev/compute/enroll-ticket'])
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(connectUrls('/compute/enroll-ticket', false))
+    if (CONNECT_BASE === 'https://connect.k2.dev') {
+      expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(['https://connect.k2.dev/compute/enroll-ticket'])
+    }
   })
 
-  it('switch on: connect.k5.dev answers when connect.k2.dev does not connect', async () => {
+  it('switch on: the twin answers when the brand\'s Connect does not connect', async () => {
     setControlHostFallback(true)
     fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce(respond(200, { ticket: 'tkt_k5' }))
     expect(await requestEnrollTicket('acc-token', REQ)).toEqual({ ok: true, ticket: 'tkt_k5' })
     expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([
-      'https://connect.k2.dev/compute/enroll-ticket',
-      'https://connect.k5.dev/compute/enroll-ticket',
+      `${CONNECT_BASE}/compute/enroll-ticket`,
+      `${CONNECT_FALLBACKS[0]}/compute/enroll-ticket`,
     ])
     const init = fetchMock.mock.calls[1][1] as RequestInit
     expect((init.headers as Record<string, string>).Authorization).toBe('Bearer acc-token')
@@ -91,7 +96,7 @@ describe('requestEnrollTicket', () => {
   it('405 and a network failure fall back the same way', async () => {
     fetchMock.mockResolvedValueOnce(respond(405, ''))
     expect(await requestEnrollTicket('t', REQ)).toEqual({ ok: false, unavailable: true, message: ONE_CLICK_UNAVAILABLE })
-    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
     expect(await requestEnrollTicket('t', REQ)).toEqual({ ok: false, unavailable: true, message: ONE_CLICK_UNAVAILABLE })
   })
 
@@ -272,7 +277,23 @@ describe('fetchInOrder', () => {
     const res = await fetchInOrder(urls, { method: 'POST', body: '{}' })
     expect(res.status).toBe(200)
     expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(urls)
-    expect(fetchMock.mock.calls[1][1]).toEqual({ method: 'POST', body: '{}' })
+    expect(fetchMock.mock.calls[1][1]).toEqual({ method: 'POST', body: '{}', redirect: 'error' })
+  })
+
+  it('never follows a redirect: every fetch says redirect: error, so a 3xx rejects and the twin is asked', async () => {
+    // The browser rejects a fetch with redirect: 'error' on a 3xx; the stub
+    // does the same when it sees that option.
+    fetchMock.mockImplementation(async (url: string, init: RequestInit) => {
+      if (url === urls[0]) {
+        if (init.redirect === 'error') throw new TypeError('redirect')
+        return new Response('', { status: 301, headers: { Location: 'https://elsewhere.example/x' } })
+      }
+      return new Response('ok', { status: 200 })
+    })
+    const res = await fetchInOrder(urls, { method: 'POST' })
+    expect(res.status).toBe(200)
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(urls)
+    expect(fetchMock.mock.calls.every((c) => (c[1] as RequestInit).redirect === 'error')).toBe(true)
   })
 
   for (const status of [500, 503, 404, 401]) {

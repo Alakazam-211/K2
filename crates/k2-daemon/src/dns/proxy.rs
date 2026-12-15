@@ -23,6 +23,13 @@ const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
 /// Max chars of the audit-only `X-K2-Agent` header (control-plane contract).
 pub const AGENT_HEADER_MAX: usize = 120;
 
+/// The DNS API bases to try, in order: [`dns_api_base`], then (when it is
+/// the compiled-in one) its twin under our other zone
+/// (`hosts::WEB_API_FALLBACKS`, as `control_hosts::in_order` allows).
+pub fn dns_api_bases() -> k2_core::control_hosts::InOrder {
+    k2_core::control_hosts::in_order(&dns_api_base(), DEFAULT_DNS_API_BASE, k2_core::hosts::WEB_API_FALLBACKS)
+}
+
 /// Resolve the DNS API base URL (trailing slash trimmed).
 pub fn dns_api_base() -> String {
     let base = match std::env::var(DNS_API_BASE_ENV) {
@@ -95,29 +102,32 @@ impl DnsHttpClient for ReqwestDnsClient {
         body: Option<&str>,
     ) -> Result<DnsHttpResponse, String> {
         k2_core::airgap::refuse()?;
-        let url = format!("{}{}", dns_api_base(), path);
         let client = reqwest::blocking::Client::builder()
             .timeout(HTTP_TIMEOUT)
+            .redirect(k2_core::control_hosts::refuse_redirects())
             .build()
             .map_err(|e| format!("dns http client build failed: {e}"))?;
-        let mut builder = match method {
-            "GET" => client.get(&url),
-            "POST" => client.post(&url),
-            "PUT" => client.put(&url),
-            "DELETE" => client.delete(&url),
+        let verb = match method {
+            "GET" => reqwest::Method::GET,
+            "POST" => reqwest::Method::POST,
+            "PUT" => reqwest::Method::PUT,
+            "DELETE" => reqwest::Method::DELETE,
             other => return Err(format!("unsupported DNS proxy method: {other}")),
         };
-        builder = builder.header("Authorization", authorization_header(token));
-        if let Some(a) = agent.map(str::trim).filter(|s| !s.is_empty()) {
-            builder = builder.header("X-K2-Agent", agent_header_value(a));
-        }
-        if let Some(b) = body {
-            builder = builder
-                .header("Content-Type", "application/json")
-                .body(b.to_string());
-        }
-        let resp = builder
-            .send()
+        // Each base in turn, the next only when one didn't connect or
+        // answered a redirect (never followed).
+        let resp = dns_api_bases()
+            .send(|base| {
+                let mut builder = client.request(verb.clone(), format!("{base}{path}"));
+                builder = builder.header("Authorization", authorization_header(token));
+                if let Some(a) = agent.map(str::trim).filter(|s| !s.is_empty()) {
+                    builder = builder.header("X-K2-Agent", agent_header_value(a));
+                }
+                if let Some(b) = body {
+                    builder = builder.header("Content-Type", "application/json").body(b.to_string());
+                }
+                builder.send()
+            })
             .map_err(|e| format!("DNS API {method} {path}: {e}"))?;
         let status = resp.status().as_u16();
         let body = resp
@@ -462,6 +472,24 @@ pub(crate) mod tests {
         assert_eq!(dns_api_base(), DEFAULT_DNS_API_BASE);
         let _base = k2_core::test_env::EnvVar::set(DNS_API_BASE_ENV, "http://127.0.0.1:9/");
         assert_eq!(dns_api_base(), "http://127.0.0.1:9");
+    }
+
+    /// The compiled-in base is followed by its twin under our other zone
+    /// as control_hosts allows (brand k5: k2.dev's, no switch, until
+    /// k2.dev's trust ends); an override is alone.
+    #[test]
+    fn dns_api_bases_add_the_twin_only_to_the_default() {
+        let _env = crate::test_support::lock_home();
+        let _base = k2_core::test_env::EnvVar::remove(DNS_API_BASE_ENV);
+        let _sw = k2_core::test_env::EnvVar::set(k2_core::control_hosts::SWITCH_ENV, "1");
+        let mut want = vec![DEFAULT_DNS_API_BASE.to_string()];
+        want.extend(k2_core::control_hosts::twins_now(k2_core::hosts::WEB_API_FALLBACKS, true).iter().map(|s| s.to_string()));
+        assert_eq!(dns_api_bases().all(), want.as_slice());
+        if k2_core::brand::BRAND_ID == "k5" && k2_core::hosts::k2_dev_trusted_now() {
+            assert_eq!(dns_api_bases().all(), ["https://k5.dev", "https://k2.dev"]);
+        }
+        let _base = k2_core::test_env::EnvVar::set(DNS_API_BASE_ENV, "http://127.0.0.1:9/");
+        assert_eq!(dns_api_bases().all(), ["http://127.0.0.1:9"]);
     }
 
     /// Manual mock HTTP: proxy builds the correct Authorization header.

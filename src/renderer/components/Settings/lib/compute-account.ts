@@ -31,23 +31,27 @@ export const COMPUTE_ENROLL_TICKET_URL = `${CONNECT_BASE}${COMPUTE_ENROLL_TICKET
 
 /** `fetch` each URL in turn until one answers; that answer is returned,
  *  whatever its status (a 4xx or 5xx too). The next URL only when a fetch
- *  rejects: the browser's network failure (the name, the connect, TLS). A
- *  CORS refusal also rejects and so also moves on; the twin serves the same
- *  answer. The last URL's rejection is thrown as it is. */
+ *  rejects: the browser's network failure (the name, the connect, TLS), or
+ *  a redirect, which is never followed (`redirect: 'error'`: the account
+ *  token never goes where a forwarded name points). A CORS refusal also
+ *  rejects and so also moves on; the twin serves the same answer. The last
+ *  URL's rejection is thrown as it is. */
 export async function fetchInOrder(urls: readonly string[], init: RequestInit): Promise<Response> {
   if (urls.length === 0) throw new Error('fetchInOrder: no URL to fetch')
+  const noRedirect: RequestInit = { ...init, redirect: 'error' }
   for (let i = 0; i < urls.length - 1; i++) {
     try {
-      return await fetch(urls[i], init)
+      return await fetch(urls[i], noRedirect)
     } catch {
-      // Didn't connect: the next URL.
+      // Didn't connect, or a redirect: the next URL.
     }
   }
-  return fetch(urls[urls.length - 1], init)
+  return fetch(urls[urls.length - 1], noRedirect)
 }
 
-/** Where an enroll-ticket call goes, in order: connect.k2.dev, then (the
- *  control-host fallback switch on) connect.k5.dev when it fails to connect. */
+/** Where an enroll-ticket call goes, in order: the brand's Connect, then
+ *  its twin under our other zone when it fails to connect (lib/control-hosts
+ *  says when a twin is tried). */
 function enrollTicketUrls(): string[] {
   return connectUrls(COMPUTE_ENROLL_TICKET_PATH, controlHostFallbackOn())
 }

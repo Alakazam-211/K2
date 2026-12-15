@@ -9,11 +9,13 @@
 //! scanned as the shell's `grep -o` / `grep -oE` scan it (the air-gap
 //! key's rules, [`crate::airgap`]).
 //!
-//! With the switch on and the base the hosted one
-//! (`hosts::CONNECT_BASE`, a `/` at its end ignored), the k5 twin
-//! (`hosts::CONNECT_FALLBACKS`) follows it. The next base is tried only
-//! when a call failed to connect: curl's 6, 7, 35 or 60
-//! ([`moves_on`]); any HTTP answer is the answer.
+//! With the base the hosted one (`hosts::CONNECT_BASE`, a `/` at its end
+//! ignored), its twin under our other zone (`hosts::CONNECT_FALLBACKS`)
+//! follows it as `hosts::twins_to_try` allows: a k5.dev twin with the
+//! switch on, a k2.dev twin (brand k5's) with no switch until k2.dev's
+//! trust ends. The next base is tried only when a call failed to connect
+//! (curl's 6, 7, 35 or 60, [`moves_on`]) or answered a redirect
+//! ([`is_redirect`], never followed); any other HTTP answer is the answer.
 
 use std::path::Path;
 
@@ -100,14 +102,18 @@ pub fn file_on(file: &Path) -> bool {
     settings_on(&body)
 }
 
-/// The bases to try, in order: `base`, then its k5 twin when `on` and
-/// `base` is the hosted one.
+/// The bases to try, in order: `base`, then, when `base` is the hosted
+/// one, its twin under our other zone as `hosts::twins_to_try` allows (a
+/// k5.dev twin when `on`; a k2.dev twin, brand k5's, with no switch until
+/// k2.dev's trust ends).
 pub fn bases(base: &str, on: bool) -> Vec<String> {
-    let mut out = vec![base.to_string()];
-    if on && base.strip_suffix('/').unwrap_or(base) == k2_client::hosts::CONNECT_BASE {
-        out.extend(k2_client::hosts::CONNECT_FALLBACKS.iter().map(|b| b.to_string()));
-    }
-    out
+    k2_client::hosts::in_order(base, k2_client::hosts::CONNECT_BASE, k2_client::hosts::CONNECT_FALLBACKS, on)
+}
+
+/// An HTTP status that is a redirect: never followed; the next base is
+/// tried, as after a failed connect (`_connect_curl`'s `3??`).
+pub fn is_redirect(status: u16) -> bool {
+    (300..400).contains(&status)
 }
 
 /// The curl exit codes that mean the call never connected: the name
@@ -152,12 +158,20 @@ mod tests {
     }
 
     #[test]
-    fn the_bases_are_k2_then_k5_only_with_the_switch_on() {
-        assert_eq!(bases("https://connect.k2.dev", false), ["https://connect.k2.dev"]);
-        assert_eq!(bases("https://connect.k2.dev", true), ["https://connect.k2.dev", "https://connect.k5.dev"]);
-        assert_eq!(bases("https://connect.k2.dev/", true), ["https://connect.k2.dev/", "https://connect.k5.dev"]);
+    fn the_bases_follow_the_brand_and_the_switch() {
+        if k2_client::brand::BRAND_ID == "k2" {
+            assert_eq!(bases("https://connect.k2.dev", false), ["https://connect.k2.dev"]);
+            assert_eq!(bases("https://connect.k2.dev", true), ["https://connect.k2.dev", "https://connect.k5.dev"]);
+            assert_eq!(bases("https://connect.k2.dev/", true), ["https://connect.k2.dev/", "https://connect.k5.dev"]);
+        }
+        if k2_client::brand::BRAND_ID == "k5" && k2_client::hosts::k2_dev_trusted_now() {
+            assert_eq!(bases("https://connect.k5.dev", false), ["https://connect.k5.dev", "https://connect.k2.dev"]);
+            assert_eq!(bases("https://connect.k5.dev/", true), ["https://connect.k5.dev/", "https://connect.k2.dev"]);
+            assert_eq!(bases("https://connect.k2.dev", true), ["https://connect.k2.dev"], "not the hosted base: alone");
+        }
         assert_eq!(bases("https://staging.example", true), ["https://staging.example"]);
         assert_eq!(bases("http://127.0.0.1:9", true), ["http://127.0.0.1:9"]);
+        assert!(is_redirect(301) && is_redirect(308) && !is_redirect(200) && !is_redirect(404));
     }
 
     #[test]

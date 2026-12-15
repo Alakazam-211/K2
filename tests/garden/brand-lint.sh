@@ -728,10 +728,19 @@ rlint "$R2/brand/k2"
 [ "$rc" = 1 ] && [[ "$out" == *"field control.account_db_anon_key: bash: is not the bash CLI's anon key ($dbwhere2)"* ]] \
     || die "brand/k2's anon key off the bash copy: $out"; ok
 cp "$HERE/brand/k2/brand.toml" "$R2/brand/k2/brand.toml"
-sed -n '/^\[control\]$/,/^$/p' "$HERE/brand/k2/brand.toml" >> "$R2/brand/k5/brand.toml"
-rlint "$R2/brand/k5"
-[ "$rc" = 1 ] && [[ "$out" == *"field control: bash: our brand k5 may not set [control]"*"$where"* ]] || die "[control] on brand/k5: $out"; ok
-cp "$HERE/brand/k5/brand.toml" "$R2/brand/k5/brand.toml"
+# Another brand of ours sets [control] only to brand/k2's endpoints with
+# k2.dev made k5.dev (brand/k5, 0.47.6): as it is, it passes; any other
+# value (brand/k2's own k2.dev one too) is refused, naming the bash copy.
+rlint "$R2/brand/k5"; [ "$rc" = 0 ] || die "brand/k5's [control] is brand/k2's under k5.dev: $out"; ok
+for kv in 'connect|https://connect.k2.dev' 'relay|relay.example.invalid' 'relay_list|https://k5.dev/api/other' 'web_api|https://www.k5.dev'; do
+    k="${kv%%|*}"; v="${kv#*|}"
+    sed -i.bak "s#^$k = .*#$k = \"$v\"#" "$R2/brand/k5/brand.toml" && rm -f "$R2/brand/k5/brand.toml.bak"
+    grep -qF "$k = \"$v\"" "$R2/brand/k5/brand.toml" || die "the $k edit did not apply"
+    rlint "$R2/brand/k5"
+    [ "$rc" = 1 ] && [[ "$out" == *"field control.$k: bash: our brand k5 sets [control] only to the default brand's (k2) endpoints under k5.dev"*"$where"* ]] \
+        || die "brand/k5's control.$k off brand/k2's under k5.dev: $out"; ok
+    cp "$HERE/brand/k5/brand.toml" "$R2/brand/k5/brand.toml"
+done
 grep -v '^_envn_into K2_CONNECT_BASE' "$HERE/cli/src/connect.sh" > "$R2/cli/src/connect.sh"
 rlint "$R2/brand/k2"
 [ "$rc" = 1 ] && [[ "$out" == *"the check of our [control] against the bash CLI did not run"* ]] || die "no bash copy: $out"; ok

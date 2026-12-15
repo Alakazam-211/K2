@@ -363,6 +363,7 @@ pub fn cp_http(method: &str, path: &str, token: &str, body: Option<&Value>) -> R
         .spawn(move || -> Result<(u16, String), String> {
             let client = reqwest::blocking::Client::builder()
                 .timeout(std::time::Duration::from_secs(90))
+                .redirect(k2_core::control_hosts::refuse_redirects())
                 .build()
                 .map_err(|e| e.to_string())?;
             let method = reqwest::Method::from_bytes(m.as_bytes()).map_err(|e| e.to_string())?;

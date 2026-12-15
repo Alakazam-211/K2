@@ -80,9 +80,11 @@ A table or key about the root helper's keys (root_helper, root_helper_keys,
 helper.
 
 [control] is all six keys or none (control). On our brands it is held to
-the bash CLI's own copy of the Connect address (cli/src/connect.sh): only
-brand/k2 may set it, and its connect must be the bash copy's (bash), until
-the bash CLI reads the brand file.
+the bash CLI's own copy of the Connect address (cli/src/connect.sh):
+brand/k2's connect must be the bash copy's (bash), and another brand of
+ours sets [control] only to brand/k2's endpoints with k2.dev made k5.dev
+(bash; brand/k5 since 0.47.6), which the shell copy's zone swap follows,
+until the bash CLI reads the brand file.
 
 A brand that isn't ours (anything but brand/k2 and brand/k5 in this repo:
 is_ours, the rule crates/k2-brand/src/ours.rs keeps) sets every field whose
@@ -900,7 +902,25 @@ def test_only_keys():
     return {k["key_id"] for k in keys}, {k["pubkey"] for k in keys}
 
 
-def control_findings(doc, brand_id, ours, default_id):
+def k5_twin(v):
+    """An endpoint of ours with its k2.dev host made k5.dev (the host is
+    k2.dev or ends with .k2.dev), else None."""
+    if not isinstance(v, str):
+        return None
+    scheme, sep, rest = v.partition("://")
+    if not sep:
+        scheme, rest = "", v
+    host, slash, path = rest.partition("/")
+    if host == "k2.dev":
+        host = "k5.dev"
+    elif host.endswith(".k2.dev"):
+        host = host[: -len("k2.dev")] + "k5.dev"
+    else:
+        return None
+    return (scheme + "://" if sep else "") + host + slash + path
+
+
+def control_findings(doc, brand_id, ours, default_id, default=None):
     out = []
     t = doc.get("control")
     if not isinstance(t, dict):
@@ -912,9 +932,17 @@ def control_findings(doc, brand_id, ours, default_id):
     if ours:
         where, url = bash_connect()
         if brand_id != default_id:
-            out.append(("control", "bash",
-                        f"our brand {brand_id} may not set [control]: only the default brand ({default_id}) runs "
-                        f"the bash CLI, whose own copy is {where}, until it reads the brand file"))
+            # Another brand of ours sets [control] only to the default's
+            # endpoints under k5.dev (k5_twin): the bash CLI's copy follows
+            # them through its zone swap (cli/src/connect.sh).
+            dt = (default or {}).get("control") or {}
+            for k in CONTROL:
+                want = k5_twin(dt.get(k))
+                if k in t and t.get(k) != want:
+                    out.append((f"control.{k}", "bash",
+                                f"our brand {brand_id} sets [control] only to the default brand's ({default_id}) "
+                                f"endpoints under k5.dev: {want!r}, not {t.get(k)!r} (the bash CLI's copy is {where} "
+                                "and follows only that swap)"))
         else:
             if t.get("connect") != url:
                 out.append(("control.connect", "bash",
@@ -1373,7 +1401,7 @@ def field_findings_all(doc, ours, hosted, default, folder):
             out.append(("machine.home", "takeover", TAKEOVER_HOME_REFUSED))
     out += icon_findings(doc, folder or os.path.realpath("."))
     out += anon_role_findings(doc)
-    out += control_findings(doc, doc.get("id"), ours, default.get("id"))
+    out += control_findings(doc, doc.get("id"), ours, default.get("id"), default)
     # The sign-in edge's zone is its own, in every brand.
     _, app = field_value(doc, "zones.app")
     _, label = field_value(doc, "zones.label")

@@ -1,27 +1,71 @@
-//! The control endpoints as lists: the k2 host first, its k5 twin next.
+//! The control endpoints as lists: the endpoint first, its twin under our
+//! other zone next.
 //!
 //! Each kind of control endpoint (K2 Connect, the cert broker, the push
-//! gateway, the default relay) has one compiled-in host
-//! (`hosts::CONNECT_BASE` and the others) and, for our brands, a k5 twin
-//! (`hosts::CONNECT_FALLBACKS` and the others) serving the same paths and
-//! auth. This module is the one seam for all of them:
+//! gateway, the default relay, the relay list, the website's API) has one
+//! compiled-in host (`hosts::CONNECT_BASE` and the others, from the brand
+//! file's `[control]`: k2.dev in brand k2, k5.dev in brand k5) and, for our
+//! brands, a twin under our other zone (`hosts::CONNECT_FALLBACKS` and the
+//! others) serving the same paths and auth. This module is the one seam
+//! for all of them:
 //!
 //! - [`switch_on`]: the control-host fallback switch, the `settings.json`
 //!   key `controlHostFallback`, default off. [`SWITCH_ENV`] overrides it
-//!   in debug builds only (tests and dev daemons).
-//! - [`in_order`]: the endpoints to try. With the switch off, or with an
-//!   endpoint that isn't the compiled-in one (an env or settings
-//!   override), it is that endpoint alone: one try, as before.
+//!   in debug builds only (tests and dev daemons). It governs k5.dev
+//!   twins only: a k2.dev twin (brand k5's way back during the move) is
+//!   tried with no switch until k2.dev's trust ends
+//!   (`hosts::K2_DEV_TRUST_ENDS_UNIX`) and never after
+//!   (`hosts::twins_to_try`).
+//! - [`in_order`]: the endpoints to try. With an endpoint that isn't the
+//!   compiled-in one (an env or settings override), it is that endpoint
+//!   alone: one try, as before.
 //! - [`InOrder::send`]: tries them in turn and moves on ONLY when a send
 //!   failed to connect (the name didn't resolve, the TCP connect failed,
-//!   or the TLS handshake failed). Any HTTP answer, a 4xx or a 5xx too,
-//!   is the answer: the twin is the same service, so a refusal there
-//!   would be the same refusal. A failure after the connect (a timeout
-//!   waiting for the answer, a broken body) is returned too: the request
-//!   may have been acted on, so it is never sent twice.
+//!   or the TLS handshake failed) or was answered with a redirect, which
+//!   a machine call never follows ([`refuse_redirects`]: a forwarded
+//!   name must never take a bearer, or turn a POST into a GET). Any other
+//!   HTTP answer, a 4xx or a 5xx too, is the answer: the twin is the same
+//!   service, so a refusal there would be the same refusal. A failure
+//!   after the connect (a timeout waiting for the answer, a broken body)
+//!   is returned too: the request may have been acted on, so it is never
+//!   sent twice.
 //!
 //! Nothing here changes what a token's issuer is: Connect's tokens keep
 //! the issuer they have, whichever host handed them out.
+
+/// The redirect policy of every machine call to a control endpoint: a 3xx
+/// is never followed; the send fails with a redirect error
+/// ([`reqwest::Error::is_redirect`]), which [`InOrder::send`] treats as a
+/// reason to try the twin. So a name that forwards (k2.dev's pages after
+/// the move) never receives a bearer the forward would carry on, and a
+/// POST is never turned into a GET.
+pub fn refuse_redirects() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| attempt.error(RedirectRefused))
+}
+
+/// The error a refused redirect carries.
+#[derive(Debug)]
+pub struct RedirectRefused;
+
+impl std::fmt::Display for RedirectRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a control endpoint answered a redirect, which is never followed")
+    }
+}
+
+impl std::error::Error for RedirectRefused {}
+
+/// Whether a send's error means "try the twin": it never connected, or
+/// it was answered with a redirect ([`refuse_redirects`]).
+pub fn moves_on(e: &reqwest::Error) -> bool {
+    e.is_connect() || e.is_redirect()
+}
+
+/// Whether an HTTP status is a redirect (for clients that see the 3xx
+/// themselves): the same reason to try the twin.
+pub fn is_redirect_status(status: u16) -> bool {
+    (300..400).contains(&status)
+}
 
 /// Overrides the switch in debug builds: `1`, `true` or `on` turn it on;
 /// `0`, `false` or `off` turn it off (any case, spaces trimmed); anything
@@ -49,8 +93,9 @@ fn env_override(honoured: bool, read: impl FnOnce() -> Option<String>) -> Option
     }
 }
 
-/// Whether the k5 twins are tried: [`SWITCH_ENV`] (debug builds), else
-/// the `controlHostFallback` setting. Off by default.
+/// Whether the k5.dev twins are tried: [`SWITCH_ENV`] (debug builds), else
+/// the `controlHostFallback` setting. Off by default. (A k2.dev twin does
+/// not wait for it: `hosts::twins_to_try`.)
 pub fn switch_on() -> bool {
     env_override(SWITCH_ENV_HONOURED, || std::env::var(SWITCH_ENV).ok())
         .unwrap_or_else(|| crate::app_settings::load().control_host_fallback)
@@ -61,8 +106,18 @@ pub fn switch_on() -> bool {
 /// twins. The switch is read only when `endpoint` is the default.
 pub fn in_order(endpoint: &str, default: &str, fallbacks: &[&str]) -> InOrder {
     let is_default = endpoint.trim_end_matches('/') == default.trim_end_matches('/');
-    let on = is_default && !fallbacks.is_empty() && switch_on();
+    let on = is_default && fallbacks.iter().any(|f| !crate::hosts::names_k2_dev(f)) && switch_on();
     InOrder::new(crate::hosts::in_order(endpoint, default, fallbacks, on))
+}
+
+/// The twins of `fallbacks` to try now, given the switch as read:
+/// [`crate::hosts::twins_to_try`] at this computer's clock.
+pub fn twins_now<'a>(fallbacks: &[&'a str], switch_on: bool) -> Vec<&'a str> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+        .unwrap_or(0);
+    crate::hosts::twins_to_try(fallbacks, switch_on, now)
 }
 
 /// Endpoints tried in order: the first is the one in use, the rest its
@@ -91,16 +146,19 @@ impl InOrder {
         &self.0
     }
 
-    /// `send` to each endpoint in turn until one connects; that send's
-    /// result is returned, whatever it is. Only a send that failed to
-    /// connect ([`reqwest::Error::is_connect`]: name lookup, TCP connect,
-    /// TLS handshake) moves on to the next endpoint; the last endpoint's
-    /// result is returned as it is.
+    /// `send` to each endpoint in turn until one connects and answers
+    /// something other than a redirect; that send's result is returned,
+    /// whatever it is. Only a send that failed to connect
+    /// ([`reqwest::Error::is_connect`]: name lookup, TCP connect, TLS
+    /// handshake) or was answered with a redirect its client refused
+    /// ([`refuse_redirects`], [`reqwest::Error::is_redirect`]) moves on to
+    /// the next endpoint ([`moves_on`]); the last endpoint's result is
+    /// returned as it is.
     pub fn send<T>(
         &self,
         mut send: impl FnMut(&str) -> Result<T, reqwest::Error>,
     ) -> Result<T, reqwest::Error> {
-        self.send_when(|e: &reqwest::Error| e.is_connect(), &mut send)
+        self.send_when(moves_on, &mut send)
     }
 
     /// [`Self::send`] for any error type: `moves_on` says which errors
@@ -114,7 +172,7 @@ impl InOrder {
         for ep in before {
             match send(ep) {
                 Err(e) if moves_on(&e) => {
-                    crate::log_debug!("[control_hosts] {ep} did not connect; trying the next host");
+                    crate::log_debug!("[control_hosts] {ep} did not connect or answered a redirect; trying the next host");
                 }
                 other => return other,
             }
@@ -177,6 +235,40 @@ mod tests {
         Ok((status, r.text()?))
     }
 
+    /// [`get`] with the control endpoints' redirect policy.
+    fn get_refusing(url: &str) -> Result<(u16, String), reqwest::Error> {
+        let r = reqwest::blocking::Client::builder()
+            .timeout(Duration::from_secs(10))
+            .connect_timeout(Duration::from_secs(5))
+            .redirect(refuse_redirects())
+            .build()?
+            .get(format!("{url}/x"))
+            .send()?;
+        let status = r.status().as_u16();
+        Ok((status, r.text()?))
+    }
+
+    /// A local HTTP server that answers every request with `status` and a
+    /// Location pointing at `to`, counting the requests it got.
+    fn redirecting(status: &'static str, to: &str) -> (String, Arc<AtomicUsize>) {
+        let l = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let url = format!("http://{}", l.local_addr().expect("addr"));
+        let hits = Arc::new(AtomicUsize::new(0));
+        let h = hits.clone();
+        let to = to.to_string();
+        std::thread::spawn(move || {
+            for s in l.incoming() {
+                let Ok(mut s) = s else { continue };
+                let mut buf = [0u8; 4096];
+                let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
+                let _ = s.read(&mut buf);
+                h.fetch_add(1, Ordering::SeqCst);
+                let _ = write!(s, "HTTP/1.1 {status}\r\nLocation: {to}/x\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            }
+        });
+        (url, hits)
+    }
+
     #[test]
     fn the_switch_reads_on_and_off_and_nothing_else() {
         for v in ["1", "true", "ON", " on "] {
@@ -210,25 +302,69 @@ mod tests {
         });
     }
 
-    /// Switch off: the compiled-in endpoint alone, so nothing but the k2
-    /// host is ever tried. Switch on: k2 first, then k5. An override is
-    /// alone either way.
+    /// Brand k2 (control on k2.dev): switch off, the compiled-in endpoint
+    /// alone; on, k2 then k5. Brand k5 (control on k5.dev): k5 then its
+    /// k2.dev twin with the switch off or on, while k2.dev is trusted. An
+    /// override is alone either way.
     #[test]
-    fn the_list_is_k2_alone_with_the_switch_off_and_k2_then_k5_with_it_on() {
+    fn the_list_follows_the_brands_zone_and_the_switch() {
         use crate::hosts::{CONNECT_BASE, CONNECT_FALLBACKS};
+        let k5 = crate::brand::BRAND_ID == "k5";
         let _off = crate::test_env::EnvVar::set(SWITCH_ENV, "0");
-        assert_eq!(in_order(CONNECT_BASE, CONNECT_BASE, CONNECT_FALLBACKS).all(), ["https://connect.k2.dev"]);
+        let off = in_order(CONNECT_BASE, CONNECT_BASE, CONNECT_FALLBACKS);
         drop(_off);
         let _on = crate::test_env::EnvVar::set(SWITCH_ENV, "1");
-        assert_eq!(
-            in_order(CONNECT_BASE, CONNECT_BASE, CONNECT_FALLBACKS).all(),
-            ["https://connect.k2.dev", "https://connect.k5.dev"]
-        );
+        let on = in_order(CONNECT_BASE, CONNECT_BASE, CONNECT_FALLBACKS);
+        if crate::brand::BRAND_ID == "k2" {
+            assert_eq!(off.all(), ["https://connect.k2.dev"]);
+            assert_eq!(on.all(), ["https://connect.k2.dev", "https://connect.k5.dev"]);
+        }
+        if k5 && crate::hosts::k2_dev_trusted_now() {
+            assert_eq!(off.all(), ["https://connect.k5.dev", "https://connect.k2.dev"], "no switch for the way back");
+            assert_eq!(on.all(), ["https://connect.k5.dev", "https://connect.k2.dev"]);
+        }
         assert_eq!(
             in_order("http://127.0.0.1:9", CONNECT_BASE, CONNECT_FALLBACKS).all(),
             ["http://127.0.0.1:9"],
             "an override is used alone"
         );
+    }
+
+    /// A refused redirect moves on, as a failed connect does: the first
+    /// host answers a 3xx pointing at a third, which is never asked; the
+    /// twin answers. Every redirect status.
+    #[test]
+    fn a_redirect_is_never_followed_and_moves_on() {
+        for status in ["301 Moved Permanently", "302 Found", "307 Temporary Redirect", "308 Permanent Redirect"] {
+            let (third, third_hits) = server("200 OK");
+            let (first, first_hits) = redirecting(status, &third);
+            let (second, second_hits) = server("200 OK");
+            let list = InOrder::new(vec![first, second.clone()]);
+            let mut tried = Vec::new();
+            let got = list.send(|ep| {
+                tried.push(ep.to_string());
+                get_refusing(ep)
+            });
+            assert_eq!(got.expect("the twin answers"), (200, "from 200 OK".to_string()), "{status}");
+            assert_eq!(tried.len(), 2, "{status}");
+            assert_eq!(tried[1], second, "{status}");
+            assert_eq!(first_hits.load(Ordering::SeqCst), 1, "{status}");
+            assert_eq!(second_hits.load(Ordering::SeqCst), 1, "{status}");
+            assert_eq!(third_hits.load(Ordering::SeqCst), 0, "{status}: the redirect's target is never asked");
+        }
+    }
+
+    /// A refused redirect on the last host is returned as the redirect
+    /// error, never followed.
+    #[test]
+    fn a_redirect_on_the_last_host_is_an_error() {
+        let (third, third_hits) = server("200 OK");
+        let (only, _) = redirecting("301 Moved Permanently", &third);
+        let e = InOrder::new(vec![only]).send(get_refusing).expect_err("a redirect is refused");
+        assert!(e.is_redirect(), "{e}");
+        assert!(moves_on(&e));
+        assert_eq!(third_hits.load(Ordering::SeqCst), 0);
+        assert!(is_redirect_status(301) && is_redirect_status(308) && !is_redirect_status(200) && !is_redirect_status(404));
     }
 
     /// A host that doesn't connect moves on to the next; the next one's

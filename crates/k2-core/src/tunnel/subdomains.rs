@@ -366,6 +366,7 @@ fn swap_and_changed(map: SubdomainMap) -> bool {
 fn http_client() -> Result<reqwest::blocking::Client, String> {
     reqwest::blocking::Client::builder()
         .timeout(HTTP_TIMEOUT)
+        .redirect(crate::control_hosts::refuse_redirects())
         .build()
         .map_err(|e| format!("http client build failed: {e}"))
 }

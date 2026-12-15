@@ -463,35 +463,135 @@ pub fn mentions_web_app_zone(host: &str) -> bool {
     host.contains(WEB_APP_HOST_SUFFIX) || BOX_NAME_ZONES.iter().any(|z| host.contains(&format!(".app.{z}")))
 }
 
-// ── The k5 twins of the control endpoints ───────────────────────────
-// The same service under k5.dev: the same paths, auth and answers. They
-// are tried only after the k2 host above fails to connect, only when the
-// control-host fallback switch is on (`k2_core::control_hosts`), and only
-// when the endpoint in use is the compiled-in one (an override is used
-// alone, as before). A brand that isn't ours has no twins: its control
-// endpoints are its own. Box names do not move: [`PRIMARY_ZONE`] stays.
+// ── The twins of the control endpoints ─────────────────────────────
+// The same service under our other zone: the same paths, auth and
+// answers. A brand whose control endpoints are on k2.dev (brand k2) has
+// k5.dev twins; one whose endpoints are on k5.dev (brand k5) has k2.dev
+// twins, its way back while k2.dev still serves them. They are tried only
+// after the endpoint in use fails to connect (or answers a redirect),
+// only when that endpoint is the compiled-in one (an override is used
+// alone, as before), and only as [`twins_to_try`] says: a k5.dev twin with
+// the control-host fallback switch on (`k2_core::control_hosts`); a
+// k2.dev twin with no switch until [`K2_DEV_TRUST_ENDS_UNIX`], and never
+// after it. A brand that isn't ours has no twins: its control endpoints
+// are its own. Box names do not move: [`PRIMARY_ZONE`] stays.
 
 /// Whether this build's brand is ours (k2 or k5): only ours has twins.
 const OURS: bool = k2_brand::IS_OURS;
 
+/// Whether this build's control endpoints are on k5.dev (brand k5's
+/// `[control]`): then its twins are the k2.dev ones.
+const CONTROL_IN_K5: bool = OURS && is_or_under(RELAY_HOST, OUR_ZONES[1]);
+
+/// When our builds stop trusting k2.dev for machine calls: 2027-04-15
+/// 00:00 UTC, about five weeks before the name lapses (registry expiry
+/// 2027-05-24). From then on a k2.dev twin is never tried, and a relay
+/// list may no longer name a k2.dev account database
+/// (`account_db::served_allowed`), so an updated box sends no token to
+/// k2.dev whoever holds the name.
+pub const K2_DEV_TRUST_ENDS_UNIX: i64 = 1_807_747_200;
+
+/// Whether k2.dev is still trusted for machine calls at `now_unix`.
+pub fn k2_dev_trusted_at(now_unix: i64) -> bool {
+    now_unix < K2_DEV_TRUST_ENDS_UNIX
+}
+
+/// [`k2_dev_trusted_at`] now (this computer's clock).
+pub fn k2_dev_trusted_now() -> bool {
+    k2_dev_trusted_at(now_unix())
+}
+
+fn now_unix() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+        .unwrap_or(0)
+}
+
+/// Whether `url_or_host` (an `https://host[:port][/path]` URL or a bare
+/// host) is k2.dev or a name under it, in any case.
+pub fn names_k2_dev(url_or_host: &str) -> bool {
+    let rest = url_or_host.split_once("://").map_or(url_or_host, |(_, r)| r);
+    let host = rest.split(['/', ':', '?', '#']).next().unwrap_or(rest).to_ascii_lowercase();
+    is_or_under(&host, FIRST_ZONE)
+}
+
 /// K2 Connect's control plane, after [`CONNECT_BASE`].
-pub const CONNECT_FALLBACKS: &[&str] = if OURS { &["https://connect.k5.dev"] } else { &[] };
+pub const CONNECT_FALLBACKS: &[&str] = if !OURS {
+    &[]
+} else if CONTROL_IN_K5 {
+    &["https://connect.k2.dev"]
+} else {
+    &["https://connect.k5.dev"]
+};
 /// The certificate broker's endpoint, after [`CERT_BROKER_URL`].
-pub const CERT_BROKER_FALLBACKS: &[&str] = if OURS { &["https://cert.k5.dev/cert"] } else { &[] };
+pub const CERT_BROKER_FALLBACKS: &[&str] = if !OURS {
+    &[]
+} else if CONTROL_IN_K5 {
+    &["https://cert.k2.dev/cert"]
+} else {
+    &["https://cert.k5.dev/cert"]
+};
 /// The push gateway, after [`PUSH_GATEWAY_URL`].
-pub const PUSH_GATEWAY_FALLBACKS: &[&str] = if OURS { &["https://push.k5.dev"] } else { &[] };
+pub const PUSH_GATEWAY_FALLBACKS: &[&str] = if !OURS {
+    &[]
+} else if CONTROL_IN_K5 {
+    &["https://push.k2.dev"]
+} else {
+    &["https://push.k5.dev"]
+};
 /// The default relay, after [`RELAY_HOST`] (the same port).
-pub const RELAY_HOST_FALLBACKS: &[&str] = if OURS { &["relay.k5.dev"] } else { &[] };
+pub const RELAY_HOST_FALLBACKS: &[&str] = if !OURS {
+    &[]
+} else if CONTROL_IN_K5 {
+    &["relay.k2.dev"]
+} else {
+    &["relay.k5.dev"]
+};
+/// The list of relays, after [`RELAY_LIST_URL`].
+pub const RELAY_LIST_FALLBACKS: &[&str] = if !OURS {
+    &[]
+} else if CONTROL_IN_K5 {
+    &["https://k2.dev/api/tunnel/relays"]
+} else {
+    &["https://k5.dev/api/tunnel/relays"]
+};
+/// The website's API base (`/api/dns/*`, `/api/postal/v1`), after
+/// [`WEB_API_BASE`].
+pub const WEB_API_FALLBACKS: &[&str] = if !OURS {
+    &[]
+} else if CONTROL_IN_K5 {
+    &["https://k2.dev"]
+} else {
+    &["https://k5.dev"]
+};
+
+/// Which of `fallbacks` may be tried at `now_unix`, in order: a twin
+/// under k2.dev with no switch while k2.dev is trusted
+/// ([`k2_dev_trusted_at`]) and never after; any other twin only with
+/// `switch_on`.
+pub fn twins_to_try<'a>(fallbacks: &[&'a str], switch_on: bool, now_unix: i64) -> Vec<&'a str> {
+    fallbacks
+        .iter()
+        .copied()
+        .filter(|t| if names_k2_dev(t) { k2_dev_trusted_at(now_unix) } else { switch_on })
+        .collect()
+}
 
 /// The endpoints to try, in order. `endpoint` is the one in use (an
 /// override, or the compiled-in `default`); a `/` at its end is ignored
-/// when the two are compared. Switch off, or an endpoint that isn't
-/// `default`: `[endpoint]` alone, as before. Switch on and the default:
-/// `endpoint`, then each of `fallbacks`.
+/// when the two are compared. An endpoint that isn't `default`:
+/// `[endpoint]` alone, as before. The default: `endpoint`, then each of
+/// `fallbacks` that [`twins_to_try`] allows now.
 pub fn in_order(endpoint: &str, default: &str, fallbacks: &[&str], switch_on: bool) -> Vec<String> {
+    in_order_at(endpoint, default, fallbacks, switch_on, now_unix())
+}
+
+/// [`in_order`] as of `now_unix`.
+pub fn in_order_at(endpoint: &str, default: &str, fallbacks: &[&str], switch_on: bool, now_unix: i64) -> Vec<String> {
     let mut out = vec![endpoint.to_string()];
-    if switch_on && endpoint.trim_end_matches('/') == default.trim_end_matches('/') {
-        out.extend(fallbacks.iter().map(|f| f.to_string()));
+    if endpoint.trim_end_matches('/') == default.trim_end_matches('/') {
+        out.extend(twins_to_try(fallbacks, switch_on, now_unix).into_iter().map(str::to_string));
     }
     out
 }
@@ -873,39 +973,69 @@ mod tests {
         }
     }
 
-    /// The k5 twins, spelled out for ours: each is tried after the k2
-    /// host, never before it. A brand that isn't ours has none.
+    /// The twins, spelled out for ours: the other of our zones, each tried
+    /// after the endpoint in use, never before it. Brand k2's are on
+    /// k5.dev; brand k5's control endpoints are on k5.dev and its twins on
+    /// k2.dev. A brand that isn't ours has none.
     #[test]
-    fn the_k5_twins_come_after_the_k2_hosts() {
-        let all = [CONNECT_FALLBACKS, CERT_BROKER_FALLBACKS, PUSH_GATEWAY_FALLBACKS, RELAY_HOST_FALLBACKS];
+    fn the_twins_are_the_other_zone_and_come_after() {
+        let all = [
+            CONNECT_FALLBACKS,
+            CERT_BROKER_FALLBACKS,
+            PUSH_GATEWAY_FALLBACKS,
+            RELAY_HOST_FALLBACKS,
+            RELAY_LIST_FALLBACKS,
+            WEB_API_FALLBACKS,
+        ];
         if !k2_brand::IS_OURS {
             assert!(all.iter().all(|f| f.is_empty()), "a brand that isn't ours has no twins: {all:?}");
             return;
         }
-        assert_eq!(CONNECT_FALLBACKS, &["https://connect.k5.dev"]);
-        assert_eq!(CERT_BROKER_FALLBACKS, &["https://cert.k5.dev/cert"]);
-        assert_eq!(PUSH_GATEWAY_FALLBACKS, &["https://push.k5.dev"]);
-        assert_eq!(RELAY_HOST_FALLBACKS, &["relay.k5.dev"]);
-        if !k2() {
-            return;
+        let (zone, twin) = if CONTROL_IN_K5 { ("k5.dev", "k2.dev") } else { ("k2.dev", "k5.dev") };
+        let pairs = [
+            (CONNECT_BASE, CONNECT_FALLBACKS, format!("https://connect.{zone}"), format!("https://connect.{twin}")),
+            (CERT_BROKER_URL, CERT_BROKER_FALLBACKS, format!("https://cert.{zone}/cert"), format!("https://cert.{twin}/cert")),
+            (PUSH_GATEWAY_URL, PUSH_GATEWAY_FALLBACKS, format!("https://push.{zone}"), format!("https://push.{twin}")),
+            (RELAY_HOST, RELAY_HOST_FALLBACKS, format!("relay.{zone}"), format!("relay.{twin}")),
+            (RELAY_LIST_URL, RELAY_LIST_FALLBACKS, format!("https://{zone}/api/tunnel/relays"), format!("https://{twin}/api/tunnel/relays")),
+            (WEB_API_BASE, WEB_API_FALLBACKS, format!("https://{zone}"), format!("https://{twin}")),
+        ];
+        for (ep, twins, want_ep, want_twin) in pairs {
+            assert_eq!(ep, want_ep);
+            assert_eq!(twins, [want_twin.as_str()], "{ep}");
+            assert_eq!(in_order_at(ep, ep, twins, true, 0), [want_ep, want_twin], "{ep}");
         }
-        assert_eq!(
-            in_order(CONNECT_BASE, CONNECT_BASE, CONNECT_FALLBACKS, true),
-            ["https://connect.k2.dev", "https://connect.k5.dev"]
-        );
-        assert_eq!(
-            in_order(CERT_BROKER_URL, CERT_BROKER_URL, CERT_BROKER_FALLBACKS, true),
-            ["https://cert.k2.dev/cert", "https://cert.k5.dev/cert"]
-        );
-        assert_eq!(
-            in_order(PUSH_GATEWAY_URL, PUSH_GATEWAY_URL, PUSH_GATEWAY_FALLBACKS, true),
-            ["https://push.k2.dev", "https://push.k5.dev"]
-        );
-        assert_eq!(in_order(RELAY_HOST, RELAY_HOST, RELAY_HOST_FALLBACKS, true), ["relay.k2.dev", "relay.k5.dev"]);
+        assert_eq!(CONTROL_IN_K5, k2_brand::BRAND_ID == "k5", "brand k5's control endpoints are on k5.dev, brand k2's on k2.dev");
     }
 
-    /// Switch off: the endpoint alone, whatever it is. Switch on: the
-    /// twins only follow the compiled-in endpoint; an override is alone.
+    /// The k2.dev sunset: a k2.dev twin is tried with no switch until
+    /// K2_DEV_TRUST_ENDS_UNIX and never from then on; a k5.dev twin only
+    /// with the switch, before and after.
+    #[test]
+    fn a_k2_dev_twin_needs_no_switch_and_ends_at_the_sunset() {
+        let before = K2_DEV_TRUST_ENDS_UNIX - 1;
+        let at = K2_DEV_TRUST_ENDS_UNIX;
+        let k2 = &["https://connect.k2.dev"][..];
+        let k5 = &["https://connect.k5.dev"][..];
+        assert_eq!(twins_to_try(k2, false, before), ["https://connect.k2.dev"]);
+        assert_eq!(twins_to_try(k2, true, before), ["https://connect.k2.dev"]);
+        assert!(twins_to_try(k2, true, at).is_empty(), "never after the sunset, switch or not");
+        assert!(twins_to_try(k2, false, at + 86_400 * 365).is_empty());
+        assert!(twins_to_try(k5, false, before).is_empty(), "a k5.dev twin waits for the switch");
+        assert_eq!(twins_to_try(k5, true, at), ["https://connect.k5.dev"]);
+        assert_eq!(in_order_at("https://connect.k5.dev", "https://connect.k5.dev", k2, false, before), ["https://connect.k5.dev", "https://connect.k2.dev"]);
+        assert_eq!(in_order_at("https://connect.k5.dev", "https://connect.k5.dev", k2, false, at), ["https://connect.k5.dev"]);
+        assert!(k2_dev_trusted_at(before) && !k2_dev_trusted_at(at));
+        for yes in ["k2.dev", "https://k2.dev", "https://k2.dev/api/tunnel/relays", "relay.k2.dev", "https://DB.K2.DEV:443", "https://cert.k2.dev/cert"] {
+            assert!(names_k2_dev(yes), "{yes}");
+        }
+        for no in ["k5.dev", "https://notk2.dev", "https://k2.dev.example.com", "https://connect.k5.dev", "relay.k5.dev", ""] {
+            assert!(!names_k2_dev(no), "{no}");
+        }
+    }
+
+    /// Not the compiled-in endpoint: alone, whatever the switch. The
+    /// default: the twins [`twins_to_try`] allows, in order.
     #[test]
     fn in_order_adds_the_twins_only_to_the_default_with_the_switch_on() {
         let (default, twins) = ("https://connect.example", &["https://connect.example.net"][..]);
@@ -920,7 +1050,7 @@ mod tests {
         assert_eq!(in_order("http://127.0.0.1:9", default, twins, true), ["http://127.0.0.1:9"]);
         assert_eq!(in_order("https://staging.example", default, twins, true), ["https://staging.example"]);
         assert_eq!(in_order("a", "a", &["b", "c"], true), ["a", "b", "c"], "the order is kept");
-        assert_eq!(in_order(CONNECT_BASE, CONNECT_BASE, CONNECT_FALLBACKS, true).len(), 1 + CONNECT_FALLBACKS.len());
+        assert_eq!(in_order_at(CONNECT_BASE, CONNECT_BASE, CONNECT_FALLBACKS, true, 0).len(), 1 + CONNECT_FALLBACKS.len());
     }
 
     /// Drift: the brand file's fields and the consts here hold the same

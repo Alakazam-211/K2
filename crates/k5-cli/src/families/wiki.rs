@@ -930,6 +930,8 @@ impl Run {
             };
             match cp.control_plane(method == "PUT", &format!("{slash}{endpoint}"), body.as_bytes()) {
                 Err(e) if i + 1 < bases.len() && crate::control_hosts::moves_on(e.curl_code()) => i += 1,
+                // A redirect is never followed: the next base, if any.
+                Ok(r) if i + 1 < bases.len() && crate::control_hosts::is_redirect(r.status) => i += 1,
                 r => break r,
             }
         };

@@ -13,12 +13,30 @@
 _envn_into K2_CONNECT_BASE CONNECT_BASE https://connect.k2.dev
 
 # The control-host fallback (the daemon's k2_core::control_hosts): when the
-# `controlHostFallback` setting is on and the base is the hosted one, the
-# control plane's k5 twin is tried after it, only when the first fails to
-# connect (curl 6, 7, 35 or 60: the name, the connect, the TLS handshake).
-# Any HTTP answer is the answer. Off, or another base: one base, as before.
+# base is the hosted one, the control plane's twin under our other zone is
+# tried after it, only when the first fails to connect (curl 6, 7, 35 or
+# 60: the name, the connect, the TLS handshake) or answers a redirect (a
+# 3xx: never followed, the token never goes where a redirect points). Any
+# other HTTP answer is the answer. A k5.dev twin waits for the
+# `controlHostFallback` setting; a k2.dev twin needs none, until k2.dev's
+# trust ends (_K2_K2DEV_TRUST_ENDS, the daemon's
+# hosts::K2_DEV_TRUST_ENDS_UNIX: 2027-04-15 UTC), and is never tried after.
+# Another base: one base, as before.
 _K2_CONNECT_DEFAULT_BASE=https://connect.k2.dev
 _K2_CONNECT_TWIN_BASE=https://connect.k5.dev
+_K2_K2DEV_TRUST_ENDS=1807747200
+# The zone this copy's control endpoints are under: ".k2.dev" in brand k2's
+# copy. Brand k5's copy says ".k5.dev" here (the shell copy's quoted-zone
+# swap, scripts/brand/shell_words.py zone_pairs), and takes brand/k5's
+# [control]: connect.k5.dev, its twin connect.k2.dev.
+_K2_CONTROL_ZONE=".k2.dev"
+case "$_K2_CONTROL_ZONE" in
+    .k5.dev)
+        _K2_CONNECT_DEFAULT_BASE=https://connect.k5.dev
+        _K2_CONNECT_TWIN_BASE=https://connect.k2.dev
+        [ -n "$(_envn CONNECT_BASE)" ] || K2_CONNECT_BASE="$_K2_CONNECT_DEFAULT_BASE"
+        ;;
+esac
 
 # _k2_control_fallback_on: true when the `controlHostFallback` key in
 # ${K2_HOME}/settings.json is true. Read with the shell alone, as the
@@ -44,9 +62,12 @@ _k2_control_fallback_on() {
 # _connect_bases: the bases to try, in order, one per line.
 _connect_bases() {
     printf '%s\n' "$K2_CONNECT_BASE"
-    if [ "${K2_CONNECT_BASE%/}" = "$_K2_CONNECT_DEFAULT_BASE" ] && _k2_control_fallback_on; then
-        printf '%s\n' "$_K2_CONNECT_TWIN_BASE"
-    fi
+    [ "${K2_CONNECT_BASE%/}" = "$_K2_CONNECT_DEFAULT_BASE" ] || return 0
+    case "$_K2_CONNECT_TWIN_BASE" in
+        *.k2.dev) [ "$(date -u +%s)" -lt "$_K2_K2DEV_TRUST_ENDS" ] || return 0 ;;
+        *) _k2_control_fallback_on || return 0 ;;
+    esac
+    printf '%s\n' "$_K2_CONNECT_TWIN_BASE"
 }
 
 # _connect_base_check: the one check on $K2_CONNECT_BASE, run before a
@@ -326,7 +347,13 @@ _connect_curl() {
         # Loopback or plain http still skips every proxy there.
         rc=0
         out="$(_K2_CURL_NOT_DAEMON=1 _k2_curl "$_K2_CFG" "${args[@]}" 2>/dev/null)" || rc=$?
-        [ "$rc" -ne 0 ] || break
+        if [ "$rc" -eq 0 ]; then
+            # A redirect is never followed: the next base, if there is one.
+            case "${out##*$'\n'}" in
+                3??) [ "$i" -lt "${#bases[@]}" ] && continue ;;
+            esac
+            break
+        fi
         # The next base only when this one didn't connect.
         case "$rc" in
             6|7|35|60) [ "$i" -lt "${#bases[@]}" ] || break ;;

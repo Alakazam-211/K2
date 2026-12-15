@@ -1622,6 +1622,7 @@ impl DispatchSender for HttpDispatchSender {
     ) -> Result<GatewayResponse, PushError> {
         let client = reqwest::blocking::Client::builder()
             .timeout(SEALED_TIMEOUT)
+            .redirect(crate::control_hosts::refuse_redirects())
             .build()
             .map_err(|e| PushError::Transport(e.to_string()))?;
         Self::send(client, url, auth, body)
@@ -1630,6 +1631,7 @@ impl DispatchSender for HttpDispatchSender {
     fn probe(&self, url: &str, auth: &GatewayAuth) -> Result<GatewayResponse, PushError> {
         let client = reqwest::blocking::Client::builder()
             .timeout(CAPS_PROBE_TIMEOUT)
+            .redirect(crate::control_hosts::refuse_redirects())
             .build()
             .map_err(|e| PushError::Transport(e.to_string()))?;
         Self::send(client, url, auth, &e2e::caps_probe_body())

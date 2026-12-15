@@ -100,9 +100,17 @@ pub fn guard_applies(base: &str) -> bool {
 }
 
 /// A served base, when it is on [`ALLOWED_SERVED`] (see
-/// [`served_allowed_in`]).
+/// [`served_allowed_in`]) and, if it is under k2.dev, k2.dev is still
+/// trusted ([`crate::hosts::k2_dev_trusted_now`]): from 2027-04-15 a relay
+/// list may no longer point this build at db.k2.dev, whoever then holds
+/// the name.
 pub fn served_allowed(raw: &str) -> Option<&'static str> {
-    served_allowed_in(ALLOWED_SERVED, raw)
+    served_allowed_at(raw, crate::hosts::k2_dev_trusted_now())
+}
+
+/// [`served_allowed`] with k2.dev's trust given.
+pub fn served_allowed_at(raw: &str, k2_dev_trusted: bool) -> Option<&'static str> {
+    served_allowed_in(ALLOWED_SERVED, raw).filter(|b| k2_dev_trusted || !crate::hosts::names_k2_dev(b))
 }
 
 /// A served base, when it is on `list`: surrounding white space and ONE
@@ -269,6 +277,22 @@ mod tests {
 
     /// Our anon key (brand/k2's `control.account_db_anon_key`).
     const OUR_ANON_KEY: &str = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR0Z2NhbGZyenpna3huZmVwa2l1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA1MDIyMzksImV4cCI6MjA5NjA3ODIzOX0.L28xgtYkPEj5eCNDGO5Zf5xxhdKQLxKD8c1CJRHNqI8";
+
+    /// After k2.dev's trust ends a relay list may no longer serve a k2.dev
+    /// base, even one the brand lists; the others are untouched.
+    #[test]
+    fn a_served_k2_dev_base_is_refused_after_k2_dev_s_trust_ends() {
+        for b in ALLOWED_SERVED {
+            let k2 = crate::hosts::names_k2_dev(b);
+            assert_eq!(served_allowed_at(b, true), Some(*b), "{b}");
+            assert_eq!(served_allowed_at(b, false).is_some(), !k2, "{b}");
+        }
+        if k2_brand::IS_OURS {
+            assert_eq!(served_allowed_at("https://db.k2.dev", true), Some("https://db.k2.dev"));
+            assert_eq!(served_allowed_at("https://db.k2.dev/", false), None);
+            assert_eq!(served_allowed_at("https://db.k5.dev", false), Some("https://db.k5.dev"));
+        }
+    }
 
     /// A brand that isn't ours never takes one of our bases from a relay
     /// list unless its brand file lists it: with none listed (brand/xy)

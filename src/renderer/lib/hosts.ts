@@ -40,10 +40,31 @@ export const RELAY_HOST: string = BRAND_RELAY
  *  control.connect). */
 export const CONNECT_BASE: string = BRAND_CONNECT
 
-/** Its k5 twin (`hosts::CONNECT_FALLBACKS`): the same service, tried only
- *  after CONNECT_BASE fails to connect, with the control-host fallback
- *  switch on (lib/control-hosts). Ours only, as in the Rust side. */
-export const CONNECT_FALLBACKS: readonly string[] = IS_OURS ? ['https://connect.k5.dev'] : []
+/** When our builds stop trusting k2.dev for machine calls, in ms since the
+ *  epoch: 2027-04-15 00:00 UTC (the Rust side's
+ *  `hosts::K2_DEV_TRUST_ENDS_UNIX`, in seconds). */
+export const K2_DEV_TRUST_ENDS_MS = 1_807_747_200_000
+
+/** Whether a URL's (or a bare host's) host is k2.dev or a name under it. */
+export function namesK2Dev(urlOrHost: string): boolean {
+  const rest = urlOrHost.includes('://') ? urlOrHost.slice(urlOrHost.indexOf('://') + 3) : urlOrHost
+  const host = (rest.split(/[/:?#]/)[0] ?? '').toLowerCase()
+  return host === 'k2.dev' || host.endsWith('.k2.dev')
+}
+
+/** Whether this build's Connect is on k5.dev (brand k5's [control]). */
+const CONNECT_IN_K5 = /(^|\.)k5\.dev$/.test(new URL(BRAND_CONNECT).hostname)
+
+/** Its twin under our other zone (`hosts::CONNECT_FALLBACKS`): the same
+ *  service, tried only after CONNECT_BASE fails to connect (or answers a
+ *  redirect), as lib/control-hosts allows: a k5.dev twin (brand k2's) with
+ *  the control-host fallback switch on, a k2.dev twin (brand k5's) with no
+ *  switch until K2_DEV_TRUST_ENDS_MS. Ours only, as in the Rust side. */
+export const CONNECT_FALLBACKS: readonly string[] = !IS_OURS
+  ? []
+  : CONNECT_IN_K5
+    ? ['https://connect.k2.dev']
+    : ['https://connect.k5.dev']
 
 /** Our zones (the daemon's `hosts::OUR_ZONES`: k2.dev, k5.dev): servers on
  *  our service are named under them. A brand that isn't ours lists only

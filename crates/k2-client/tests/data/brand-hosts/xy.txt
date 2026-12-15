@@ -21,6 +21,9 @@ hosts.CONNECT_FALLBACKS	(empty)
 hosts.CERT_BROKER_FALLBACKS	(empty)
 hosts.PUSH_GATEWAY_FALLBACKS	(empty)
 hosts.RELAY_HOST_FALLBACKS	(empty)
+hosts.RELAY_LIST_FALLBACKS	(empty)
+hosts.WEB_API_FALLBACKS	(empty)
+hosts.K2_DEV_TRUST_ENDS_UNIX	1807747200
 brand.INFRA_ZONE	box.desk.example.invalid
 brand.HOSTED_ZONES	box.desk.example.invalid
 brand.PUBLIC_SITE	https://desk.example.invalid

@@ -1113,8 +1113,11 @@ mod tests {
             let _url = crate::test_env::EnvVar::set(cert_broker::BROKER_URL_ENV, &url);
             let k2 = cert_broker::request_cert("CSR", "alice", "tok_secret");
             assert!(k2.is_err(), "{code}: the k2.dev path reads a redirect as an error: {k2:?}");
-            let zone = http_post(&request_body("CSR", "alice", "tok_secret", &[], 1)).expect("an answer");
-            assert_eq!(zone.0, code[..3].parse::<u16>().unwrap(), "{code}: the zone path sees the redirect itself");
+            let zone = http_post(&request_body("CSR", "alice", "tok_secret", &[], 1));
+            assert!(
+                matches!(zone, Err(BrokerError::Unreachable(_))),
+                "{code}: the zone path refuses the redirect too (control_hosts::refuse_redirects): {zone:?}"
+            );
             assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 2, "{code}");
         }
         assert_eq!(target_hits.load(std::sync::atomic::Ordering::SeqCst), 0, "the redirect target got no request");
@@ -1140,8 +1143,9 @@ mod tests {
     /// the second one after the first fails to connect too, is asked
     /// through the one no-redirect, capped client. A redirect from the
     /// second host is an error and its target gets nothing; an oversized
-    /// answer from it is refused; a redirect from the FIRST host is an
-    /// answer, so the second host is never asked.
+    /// answer from it is refused; a redirect from the FIRST host is refused
+    /// and moves on to the second (0.47.6: a forwarded name never answers
+    /// for the broker), whose answer is read; the target still gets nothing.
     #[test]
     fn every_host_in_the_broker_list_uses_the_no_redirect_capped_client() {
         use crate::control_hosts::InOrder;
@@ -1167,10 +1171,9 @@ mod tests {
 
         let (first, first_hits) = serve(http("307 Temporary Redirect", &format!("Location: {target_url}\r\n"), ""));
         let (second, second_hits) = serve(http("200 OK", "", r#"{"cert":"x"}"#));
-        let r = cert_broker::request_cert_at(&InOrder::new(vec![first, second]), "CSR", "alice", "tok_secret");
-        assert!(r.is_err(), "the first host's redirect is its answer: {r:?}");
+        let _ = cert_broker::request_cert_at(&InOrder::new(vec![first, second]), "CSR", "alice", "tok_secret");
         assert_eq!(first_hits.load(SeqCst), 1);
-        assert_eq!(second_hits.load(SeqCst), 0, "an answer, even a redirect, never moves on to the next host");
+        assert_eq!(second_hits.load(SeqCst), 1, "a refused redirect moves on to the next host");
         assert_eq!(target_hits.load(SeqCst), 0, "the redirect target got no request");
     }
 

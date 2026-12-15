@@ -21,6 +21,9 @@ hosts.CONNECT_FALLBACKS	https://connect.k5.dev
 hosts.CERT_BROKER_FALLBACKS	https://cert.k5.dev/cert
 hosts.PUSH_GATEWAY_FALLBACKS	https://push.k5.dev
 hosts.RELAY_HOST_FALLBACKS	relay.k5.dev
+hosts.RELAY_LIST_FALLBACKS	https://k5.dev/api/tunnel/relays
+hosts.WEB_API_FALLBACKS	https://k5.dev
+hosts.K2_DEV_TRUST_ENDS_UNIX	1807747200
 brand.INFRA_ZONE	k2.dev
 brand.HOSTED_ZONES	k2.dev
 brand.PUBLIC_SITE	https://k2.dev

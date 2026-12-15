@@ -93,7 +93,7 @@ impl Owner {
         let sock = paths.live_client_sock(previous);
         let mut conn = Conn::connect(&sock).map_err(|e| format!("connect:{}", e.kind()))?;
         conn.set_timeout(Some(REQUEST_TIMEOUT)).map_err(|e| format!("timeout:{}", e.kind()))?;
-        let hello = conn.handshake(&key, client_version, Role::Owner, true).map_err(|e| format!("handshake:{e}"))?;
+        let hello = conn.handshake(k2_ptyd::CLIENT, &key, client_version, Role::Owner, true).map_err(|e| format!("handshake:{e}"))?;
         conn.set_timeout(None).map_err(|e| format!("timeout:{}", e.kind()))?;
         let writer = conn.stream.try_clone().map_err(|e| format!("clone:{}", e.kind()))?;
         let owner = Arc::new(Owner {
@@ -229,7 +229,7 @@ impl Owner {
             (fatal, format!("connect:{}", e.kind()))
         })?;
         conn.set_timeout(Some(REQUEST_TIMEOUT)).map_err(|e| (false, format!("timeout:{}", e.kind())))?;
-        let hello = conn.handshake(&self.key, &self.client_version, Role::Owner, true).map_err(|e| match e {
+        let hello = conn.handshake(k2_ptyd::CLIENT, &self.key, &self.client_version, Role::Owner, true).map_err(|e| match e {
             ConnectError::Refused { code, detail } => (code == "bad_mac" || code == "proto", format!("refused:{code} {detail}")),
             other => (false, format!("handshake:{other}")),
         })?;
@@ -432,7 +432,7 @@ impl Owner {
     pub fn attach(&self, sid: &str, from: u64) -> io::Result<DataStream> {
         let mut conn = Conn::connect(&self.sock)?;
         conn.set_timeout(Some(REQUEST_TIMEOUT))?;
-        conn.handshake(&self.key, &self.client_version, Role::Data, false).map_err(io::Error::other)?;
+        conn.handshake(k2_ptyd::CLIENT, &self.key, &self.client_version, Role::Data, false).map_err(io::Error::other)?;
         conn.send(&Frame::new(Some(1), Request::Attach { sid: sid.into(), from }))?;
         match conn.recv()?.body {
             Reply::Attached { start, end } => {
@@ -566,7 +566,7 @@ impl Ptyd {
     /// A handle for an explicit K2 home (the global one uses the daemon's).
     pub fn for_home(home: &Path) -> Ptyd {
         Ptyd {
-            paths: Paths::from_home(home),
+            paths: Paths::from_home(home, &k2_ptyd::NAMES),
             // K5's home move runs only in a build that receives the switch
             // (brand k5); every other brand has nothing to try.
             #[cfg(not(k2_bridge_receive))]

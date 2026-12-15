@@ -30,7 +30,7 @@ pub struct Hello {
 #[derive(Debug)]
 pub enum ConnectError {
     Io(io::Error),
-    /// ptyd refused: `bad_mac|proto|busy|uid`.
+    /// The host refused: `bad_mac|proto|busy|uid`.
     Refused { code: String, detail: String },
     Protocol(String),
 }
@@ -63,7 +63,7 @@ pub struct Conn {
 /// The client authenticates the SERVER too. Before
 /// connecting, the socket's directory must be a real directory (not a
 /// symlink) owned by us with no group/other access — ptyd creates it 0700,
-/// including the short `$TMPDIR/k2p-<hash>/` fallback, which another local
+/// including the short `$TMPDIR/<prefix><hash>/` fallback, which another local
 /// user could otherwise pre-create. After connecting, the peer must run as
 /// our uid (`SO_PEERCRED` / `getpeereid`), mirroring the server's peer
 /// check. Either failure is `PermissionDenied`: an owner should treat it as
@@ -103,7 +103,7 @@ impl Conn {
         if peer != uid {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
-                format!("the process on {} runs as uid {peer}, not {uid}: not our k2-ptyd", sock.display()),
+                format!("the process on {} runs as uid {peer}, not {uid}: not our PTY host", sock.display()),
             ));
         }
         Ok(Conn { stream, dec: FrameDecoder::default(), fds: VecDeque::new() })
@@ -151,8 +151,10 @@ impl Conn {
         self.dec.take_rest()
     }
 
-    /// Run the handshake on a fresh connection.
-    pub fn handshake(&mut self, key: &[u8; KEY_LEN], client_version: &str, role: Role, takeover: bool) -> Result<Hello, ConnectError> {
+    /// Run the handshake on a fresh connection. `client` is the
+    /// informational client name (usually [`crate::Names::client`]);
+    /// `client_version` is bound into the MAC.
+    pub fn handshake(&mut self, client: &str, key: &[u8; KEY_LEN], client_version: &str, role: Role, takeover: bool) -> Result<Hello, ConnectError> {
         let ch = self.recv()?;
         let Reply::Challenge { nonce, ptyd_version, proto_min, proto_max, boot_id } = ch.body else {
             return Err(ConnectError::Protocol(format!("expected challenge, got {:?}", ch.body)));
@@ -166,7 +168,7 @@ impl Conn {
             None,
             Request::Hello {
                 proto,
-                client: "k2-daemon".into(),
+                client: client.into(),
                 client_version: client_version.into(),
                 mac: auth::mac(key, &nonce, client_version),
                 takeover,
@@ -193,12 +195,12 @@ pub struct Client {
 }
 
 impl Client {
-    /// Connect as the owner.
+    /// Connect as the owner. The client name comes from `paths.names`.
     pub fn connect_owner(paths: &Paths, client_version: &str, takeover: bool) -> Result<Client, ConnectError> {
         let key = auth::read_key(&paths.key)?;
         let mut conn = Conn::connect(&paths.client_sock())?;
         conn.set_timeout(Some(Duration::from_secs(10)))?;
-        let hello = conn.handshake(&key, client_version, Role::Owner, takeover)?;
+        let hello = conn.handshake(paths.names.client, &key, client_version, Role::Owner, takeover)?;
         Ok(Client {
             conn,
             hello,
@@ -258,7 +260,7 @@ impl Client {
     pub fn attach(&self, sid: &str, from: u64) -> Result<DataStream, ConnectError> {
         let mut conn = Conn::connect(&self.paths.client_sock())?;
         conn.set_timeout(Some(Duration::from_secs(10)))?;
-        conn.handshake(&self.key, &self.client_version, Role::Data, false)?;
+        conn.handshake(self.paths.names.client, &self.key, &self.client_version, Role::Data, false)?;
         conn.send(&Frame::new(Some(1), Request::Attach { sid: sid.into(), from }))?;
         match conn.recv()?.body {
             Reply::Attached { start, end } => {

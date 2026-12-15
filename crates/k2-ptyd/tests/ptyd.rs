@@ -39,7 +39,7 @@ impl Home {
         Home { root, home }
     }
     fn paths(&self) -> Paths {
-        Paths::resolve(&self.home, Path::new("/tmp"))
+        Paths::resolve(&self.home, Path::new("/tmp"), &k2_ptyd::NAMES)
     }
 }
 
@@ -203,7 +203,7 @@ fn handshake_refusals_owner_lease_and_takeover() {
 
     // bad_mac: a wrong key.
     let mut c = Conn::connect(&paths.client_sock()).unwrap();
-    match c.handshake(&[9u8; 32], "x", Role::Owner, false) {
+    match c.handshake(k2_ptyd::CLIENT, &[9u8; 32], "x", Role::Owner, false) {
         Err(ConnectError::Refused { code, .. }) => assert_eq!(code, "bad_mac"),
         other => panic!("{other:?}"),
     }
@@ -492,7 +492,7 @@ fn second_serve_exits_3_naming_the_pid() {
 #[test]
 fn long_home_uses_the_short_socket_fallback() {
     let home = Home::new(true);
-    let paths = Paths::resolve(&home.home, Path::new("/tmp"));
+    let paths = Paths::resolve(&home.home, Path::new("/tmp"), &k2_ptyd::NAMES);
     assert!(paths.uses_fallback(), "test home must be long enough: {:?}", home.home);
     let _p = Ptyd::start(&home, &[]);
     assert_eq!(std::fs::read_to_string(&paths.endpoint_file).unwrap(), paths.sock.to_string_lossy());
@@ -1204,7 +1204,7 @@ fn f3_client_refuses_a_server_of_another_uid() {
     assert!(Conn::connect_expecting(&sock, me).is_ok(), "our own server is accepted");
     let err = Conn::connect_expecting(&sock, me.wrapping_add(1)).err().expect("another uid must be refused");
     assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied, "{err}");
-    assert!(err.to_string().contains("not our k2-ptyd"), "{err}");
+    assert!(err.to_string().contains("not our PTY host"), "{err}");
     let _ = std::fs::remove_dir_all(&base);
 }
 

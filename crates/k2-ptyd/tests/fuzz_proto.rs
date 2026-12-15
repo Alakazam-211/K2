@@ -352,7 +352,7 @@ impl Live {
         live
     }
     fn paths(&self) -> Paths {
-        Paths::resolve(&self.home, Path::new("/tmp"))
+        Paths::resolve(&self.home, Path::new("/tmp"), &k2_ptyd::NAMES)
     }
     /// Exit status (if ptyd is gone) and the tail of its own log, so a
     /// failure says whether ptyd crashed, exited on purpose, or is wedged.
@@ -456,7 +456,7 @@ fn fuzz_live_ptyd_survives_hostile_unauthenticated_and_data_connections() {
                 Err(e) => panic!("data connect ({ctx}): {e}; {}", live.diag()),
             };
             conn.set_timeout(Some(Duration::from_secs(5))).unwrap();
-            if let Err(e) = conn.handshake(&key, "fuzz", Role::Data, false) {
+            if let Err(e) = conn.handshake(k2_ptyd::CLIENT, &key, "fuzz", Role::Data, false) {
                 panic!("data hello ({ctx}): {e:?}; {}", live.diag());
             }
             sock = conn.stream;

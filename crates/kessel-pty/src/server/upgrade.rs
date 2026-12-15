@@ -12,8 +12,8 @@
 //! 3. answers `ok`, closes every client connection, and clears
 //!    `FD_CLOEXEC` on the masters, the held fds, the `ctl.sock` listener,
 //!    the lock file and the state fd;
-//! 4. `execve(exe, ["k2-ptyd","--resume-state-fd",N,"--listen-fd",M])`
-//!    with its own allowlisted environment.
+//! 4. `execve(exe, [<program>,"--resume-state-fd",N,"--listen-fd",M])`
+//!    with its own allowlisted environment ([`Names::env_allowed`]).
 //!
 //! The pid, the fds and the parent/child links are kept, so `waitpid`
 //! still works; the new image ([`resume`]) sets CLOEXEC back on everything
@@ -38,17 +38,16 @@ use crate::proto::parse_version;
 pub const STATE_FORMAT: u32 = 1;
 const SELFTEST_TIMEOUT: Duration = Duration::from_secs(10);
 const OK_FLUSH: Duration = Duration::from_secs(2);
-const MAGIC: &[u8; 8] = b"K2PTYDS1";
 /// Header JSON cap (metas are ≤ 64 KiB each).
 const MAX_HEADER: u64 = 256 << 20;
 
-/// `k2-ptyd --selftest --state-format N`: the line a healthy new image
+/// `<program> --selftest --state-format N`: the line a healthy new image
 /// prints, or why it can't take over.
-pub fn selftest_reply(format: Option<&str>) -> Result<String, String> {
+pub fn selftest_reply(names: &Names, format: Option<&str>) -> Result<String, String> {
     match format.map(|f| f.parse::<u32>()) {
         Some(Ok(STATE_FORMAT)) => Ok(format!("ok {} {}", PTYD_VERSION, STATE_FORMAT)),
         Some(Ok(f)) => Err(format!("state format {f} is not supported (this build reads {STATE_FORMAT})")),
-        _ => Err("usage: k2-ptyd --selftest --state-format N".into()),
+        _ => Err(format!("usage: {} --selftest --state-format N", names.program)),
     }
 }
 
@@ -118,7 +117,7 @@ struct Verified {
     sha256: String,
 }
 
-/// Largest exe ptyd will hash (a k2-ptyd is ~1–2 MiB).
+/// Largest exe ptyd will hash (a host binary is ~1–2 MiB).
 const MAX_EXE: u64 = 256 << 20;
 
 impl Verified {
@@ -212,7 +211,7 @@ impl Server {
             Ok(t) => t,
             Err(e) => return fail(self, format!("exe: {e}")),
         };
-        let to_version = match selftest(&target, target_fd, SELFTEST_TIMEOUT) {
+        let to_version = match selftest(&self.cfg.paths.names, &target, target_fd, SELFTEST_TIMEOUT) {
             Ok(v) => v,
             Err(e) => return fail(self, format!("selftest: {e}")),
         };
@@ -242,7 +241,7 @@ impl Server {
         for fd in &inherit {
             let _ = set_cloexec(*fd, false);
         }
-        let e = exec(&prep);
+        let e = exec(&prep, &self.cfg.paths.names);
         // Still here: the exec failed. Keep serving the old image.
         for fd in &inherit {
             let _ = set_cloexec(*fd, true);
@@ -255,8 +254,9 @@ impl Server {
         use std::os::unix::ffi::OsStrExt;
         let state = self.write_state().map_err(|e| format!("state: {e}"))?;
         let c = |s: &str| CString::new(s).map_err(|_| "NUL byte in the exe path".to_string());
+        let names = self.cfg.paths.names;
         let argv = vec![
-            c("k2-ptyd")?,
+            c(names.program)?,
             c("--resume-state-fd")?,
             c(&state.as_raw_fd().to_string())?,
             c("--listen-fd")?,
@@ -264,7 +264,7 @@ impl Server {
         ];
         // The new image gets the allowlist only (also drops test knobs).
         let envp = std::env::vars_os()
-            .filter(|(k, _)| k.to_str().is_some_and(crate::env_allowed))
+            .filter(|(k, _)| k.to_str().is_some_and(|k| names.env_allowed(k)))
             .filter_map(|(k, v)| {
                 let mut b = k.as_bytes().to_vec();
                 b.push(b'=');
@@ -303,7 +303,7 @@ impl Server {
     }
 
     fn write_state(&self) -> io::Result<OwnedFd> {
-        let mut f = std::fs::File::from(state_file(&self.cfg.paths.dir)?);
+        let mut f = std::fs::File::from(state_file(&self.cfg.paths.dir, self.cfg.paths.names.program)?);
         let mut sids: Vec<&String> = self.sessions.keys().collect();
         sids.sort();
         let sessions = sids
@@ -349,7 +349,7 @@ impl Server {
         let hdr = serde_json::to_vec(&st).map_err(io::Error::other)?;
         {
             let mut w = BufWriter::with_capacity(1 << 20, &mut f);
-            w.write_all(MAGIC)?;
+            w.write_all(&self.cfg.paths.names.state_magic)?;
             w.write_all(&(hdr.len() as u64).to_be_bytes())?;
             w.write_all(&hdr)?;
             for sid in &sids {
@@ -369,17 +369,20 @@ impl Server {
 
 /// A memfd (Linux), else an unlinked 0600 file in the 0700 ptyd dir.
 /// CLOEXEC until the exec.
-fn state_file(dir: &Path) -> io::Result<OwnedFd> {
+fn state_file(dir: &Path, program: &str) -> io::Result<OwnedFd> {
     #[cfg(any(target_os = "linux", target_os = "android"))]
     {
-        // SAFETY: memfd_create with a static name.
-        let fd = unsafe { libc::memfd_create(c"k2-ptyd-state".as_ptr(), libc::MFD_CLOEXEC) };
+        let name = CString::new(format!("{program}-state")).map_err(io::Error::other)?;
+        // SAFETY: memfd_create with a NUL-terminated name.
+        let fd = unsafe { libc::memfd_create(name.as_ptr(), libc::MFD_CLOEXEC) };
         if fd >= 0 {
             // SAFETY: fresh fd.
             return Ok(unsafe { OwnedFd::from_raw_fd(fd) });
         }
         // ENOSYS (kernel < 3.17) or a seccomp filter: the file fallback.
     }
+    // The file fallback (and macOS) has no name to show.
+    let _ = program;
     use std::os::unix::fs::OpenOptionsExt;
     let name = dir.join(format!(".upgrade-state-{}-{}", std::process::id(), auth::hex(&auth::random_bytes::<6>()?)));
     let f = std::fs::OpenOptions::new().read(true).write(true).create_new(true).mode(0o600).open(&name)?;
@@ -387,9 +390,9 @@ fn state_file(dir: &Path) -> io::Result<OwnedFd> {
     Ok(OwnedFd::from(f))
 }
 
-fn exec(p: &Prepared) -> io::Error {
+fn exec(p: &Prepared, names: &Names) -> io::Error {
     // Test knob (debug builds only): exercise the exec-failure path.
-    if cfg!(debug_assertions) && std::env::var_os("K2_PTYD_TEST_FAIL_EXEC").is_some() {
+    if cfg!(debug_assertions) && std::env::var_os(names.var("TEST_FAIL_EXEC")).is_some() {
         return io::Error::from_raw_os_error(libc::ENOEXEC);
     }
     let mut argv: Vec<*const libc::c_char> = p.argv.iter().map(|c| c.as_ptr()).collect();
@@ -425,7 +428,7 @@ const SELFTEST_FD: RawFd = 100;
 /// `fd`: the verified exe, put at [`SELFTEST_FD`] in the child (without
 /// CLOEXEC, so a script's interpreter can open it too); `exe` is then
 /// `/proc/self/fd/<SELFTEST_FD>`.
-fn selftest(exe: &Path, fd: Option<RawFd>, within: Duration) -> Result<String, String> {
+fn selftest(names: &Names, exe: &Path, fd: Option<RawFd>, within: Duration) -> Result<String, String> {
     use std::os::unix::process::CommandExt;
     let mut cmd = Command::new(exe);
     if let Some(src) = fd {
@@ -447,7 +450,7 @@ fn selftest(exe: &Path, fd: Option<RawFd>, within: Duration) -> Result<String, S
     let mut child = cmd
         .args(["--selftest", "--state-format", &STATE_FORMAT.to_string()])
         .env_clear()
-        .envs(std::env::vars_os().filter(|(k, _)| k.to_str().is_some_and(crate::env_allowed)))
+        .envs(std::env::vars_os().filter(|(k, _)| k.to_str().is_some_and(|k| names.env_allowed(k))))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -512,15 +515,15 @@ fn take_inherited(fd: RawFd) -> io::Result<OwnedFd> {
 
 type Payload = Vec<(Vec<u8>, Vec<u8>)>;
 
-fn read_state(fd: OwnedFd) -> io::Result<(State, Payload)> {
+fn read_state(fd: OwnedFd, names: &Names) -> io::Result<(State, Payload)> {
     let bad = |m: String| io::Error::new(io::ErrorKind::InvalidData, m);
     let mut f = std::fs::File::from(fd);
     f.seek(io::SeekFrom::Start(0))?;
     let mut r = BufReader::with_capacity(1 << 20, f);
     let mut magic = [0u8; 8];
     r.read_exact(&mut magic)?;
-    if &magic != MAGIC {
-        return Err(bad("not a k2-ptyd state".into()));
+    if magic != names.state_magic {
+        return Err(bad(format!("not a {} state", names.program)));
     }
     let mut len = [0u8; 8];
     r.read_exact(&mut len)?;
@@ -548,10 +551,10 @@ fn read_state(fd: OwnedFd) -> io::Result<(State, Payload)> {
     Ok((st, payload))
 }
 
-/// `k2-ptyd --resume-state-fd N --listen-fd M`: the new image after an
+/// `<program> --resume-state-fd N --listen-fd M`: the new image after an
 /// upgrade exec. Same pid, same children, same boot id and key.
 pub fn resume(cfg: Config, state_fd: RawFd, listen_fd: RawFd) -> io::Result<Exit> {
-    let mut log = Log::open(&cfg.paths.log);
+    let mut log = Log::open(&cfg.paths);
     match resume_server(cfg, state_fd, listen_fd) {
         Ok(mut s) => {
             // Children that exited while the image was being replaced.
@@ -571,7 +574,7 @@ pub fn resume(cfg: Config, state_fd: RawFd, listen_fd: RawFd) -> io::Result<Exit
 }
 
 fn resume_server(cfg: Config, state_fd: RawFd, listen_fd: RawFd) -> io::Result<Server> {
-    let (st, payload) = read_state(take_inherited(state_fd)?)?;
+    let (st, payload) = read_state(take_inherited(state_fd)?, &cfg.paths.names)?;
     let listener = take_inherited(listen_fd)?;
     let lock = std::fs::File::from(take_inherited(st.lock_fd)?);
     let key: [u8; auth::KEY_LEN] = auth::unhex(&st.key)
@@ -616,7 +619,7 @@ fn resume_server(cfg: Config, state_fd: RawFd, listen_fd: RawFd) -> io::Result<S
     let sig_r = install_signals()?;
     // exec reset dumpability: harden the new image again.
     harden_process();
-    let mut log = Log::open(&cfg.paths.log);
+    let mut log = Log::open(&cfg.paths);
     log.line(&format!(
         "resumed v{} from v{} sessions={} held={}",
         PTYD_VERSION,
@@ -654,9 +657,10 @@ mod tests {
 
     #[test]
     fn selftest_reply_accepts_only_this_format() {
-        assert_eq!(selftest_reply(Some("1")).unwrap(), format!("ok {PTYD_VERSION} 1"));
-        assert!(selftest_reply(Some("2")).is_err());
-        assert!(selftest_reply(Some("x")).is_err());
-        assert!(selftest_reply(None).is_err());
+        let n = Names::KESSEL;
+        assert_eq!(selftest_reply(&n, Some("1")).unwrap(), format!("ok {PTYD_VERSION} 1"));
+        assert!(selftest_reply(&n, Some("2")).is_err());
+        assert!(selftest_reply(&n, Some("x")).is_err());
+        assert!(selftest_reply(&n, None).is_err());
     }
 }

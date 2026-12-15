@@ -1,64 +1,40 @@
-//! A small per-user PTY host: it owns terminal sessions in its own process,
-//! so they survive restarts, updates and crashes of the program that drives
-//! them.
+//! K5's PTY host: [`kessel_pty`] under the names K5 has always used for it.
 //!
-//! ptyd is a long-lived, single-threaded Unix process. One **owner** client
-//! (the program that drives the sessions, such as a terminal server)
-//! connects over a private Unix socket, authenticated
-//! both ways: the server checks the peer uid and an HMAC challenge over a
-//! 0600 key file; the client checks the socket directory and the server's
-//! uid. The owner asks ptyd to spawn programs on fresh PTYs; ptyd reaps
-//! them, always reads every master into a per-session ring with monotonic
-//! byte offsets, and streams output to **data** connections from any offset.
-//! When the owner goes away, the sessions keep running; a new owner takes
-//! over, lists them and re-attaches where it left off. ptyd can also hold
-//! listening sockets and other fds by name across an owner restart, and can
-//! replace its own binary in place (`upgrade`) without dropping a session.
+//! The host itself (protocol, auth, paths, ring, client, server, spawn,
+//! self-upgrade) lives in `kessel-pty`. This crate adds only what is K5's:
 //!
-//! The crate is both the server binary (`k2-ptyd`) and a library:
+//! - [`NAMES`]: the binary name `k2-ptyd`, the `K2_HOME` and `K2_PTYD_*`
+//!   environment variables, the `k2p-` short socket prefix, the `k2-daemon`
+//!   client name and the self-upgrade state tag. They are fixed: hosts
+//!   already running on people's machines use them, so a new daemon must
+//!   find, authenticate to and upgrade an old host, and an old daemon a new
+//!   one;
+//! - [`launch::spawn_detached`] and [`launch::launch_env`] with those names
+//!   filled in;
+//! - the `k2-ptyd` binary (`src/main.rs`) with the brand mark.
 //!
-//! - [`proto`]: the wire protocol (length-prefixed JSON frames, `Request` /
-//!   `Reply`);
-//! - [`auth`]: the key file and the HMAC challenge;
-//! - [`paths`]: the socket, key, lock and log layout under a state home;
-//! - [`ring`]: the per-session output ring;
-//! - [`client`]: a small blocking client (handshake, requests, fd passing,
-//!   data-stream attach);
-//! - [`launch`], [`server`], [`spawn`], [`sys`], [`fsutil`]: the server side
-//!   (Unix only).
-//!
-//! The dependency surface is deliberately tiny: no async runtime, no
-//! terminal emulator, no network or TLS crates. Windows is not supported
-//! yet.
-//!
-//! Its runtime contract still uses the names of K2, the product it was
-//! built for: the state home comes from `K2_HOME`, the orphan timeout from
-//! `K2_PTYD_ORPHAN_SECS`, and the environment is cut down to
-//! [`ENV_ALLOWLIST`]. They become configuration before this crate is
-//! published under its own name.
-//!
-//! `examples/restart.rs` is the runnable proof: controller A spawns a
-//! counter and is killed, controller B (a new process) finds the same child
-//! and resumes at A's offset; a ring overrun is reported as an exact gap and
-//! a lost host as a lost session.
+//! Everything else is re-exported unchanged, so `k2_ptyd::proto`,
+//! `k2_ptyd::client` and the rest are the same types kessel-pty uses.
+//! [`paths::Paths`] and [`client::Conn::handshake`] take the names
+//! explicitly: pass [`NAMES`] (or [`CLIENT`]).
 
-pub mod auth;
-pub mod paths;
-pub mod proto;
-pub mod ring;
+pub use kessel_pty::{auth, paths, proto, ring, Names};
 
 #[cfg(unix)]
-pub mod client;
-#[cfg(unix)]
-pub mod fsutil;
-#[cfg(unix)]
-pub mod launch;
-#[cfg(unix)]
-pub mod server;
-#[cfg(unix)]
-pub mod spawn;
-#[cfg(unix)]
-pub mod sys;
+pub use kessel_pty::{cli, client, fsutil, server, spawn, sys};
+
+/// K5's names for the host. Changing any of them breaks running hosts.
+pub const NAMES: Names = Names {
+    program: "k2-ptyd",
+    client: "k2-daemon",
+    home_env: "K2_HOME",
+    env_prefix: "K2_PTYD_",
+    short_sock_prefix: "k2p-",
+    state_magic: *b"K2PTYDS1",
+};
+
+/// The client name K5's daemon sends in `hello`.
+pub const CLIENT: &str = NAMES.client;
 
 /// Env allowlist ptyd is launched with. Everything else is
 /// cleared; in particular never `NOTIFY_SOCKET`, `LISTEN_*`,
@@ -77,11 +53,34 @@ pub const ENV_ALLOWLIST: &[&str] = &[
 
 /// True for names ptyd may inherit (`LC_*` included).
 pub fn env_allowed(name: &str) -> bool {
-    ENV_ALLOWLIST.contains(&name) || name.starts_with("LC_")
+    NAMES.env_allowed(name)
+}
+
+/// Launching ptyd under K5's names.
+#[cfg(unix)]
+pub mod launch {
+    use std::ffi::OsString;
+    use std::io;
+    use std::path::Path;
+
+    pub use kessel_pty::launch::{launcher, pipe_cloexec, EXIT_ALREADY_RUNNING, EXIT_FAILED, EXIT_OK};
+
+    /// [`kessel_pty::launch::spawn_detached`] with [`crate::NAMES`]:
+    /// run `<exe> --launch` with `K2_HOME` = `home` and the allowlist.
+    pub fn spawn_detached(exe: &Path, home: &Path, extra: &[(&str, &str)]) -> io::Result<()> {
+        kessel_pty::launch::spawn_detached(&crate::NAMES, exe, home, extra)
+    }
+
+    /// [`kessel_pty::launch::launch_env`] with [`crate::NAMES`].
+    pub fn launch_env(parent: impl IntoIterator<Item = (OsString, OsString)>, home: &Path, extra: &[(&str, &str)]) -> Vec<(OsString, OsString)> {
+        kessel_pty::launch::launch_env(&crate::NAMES, parent, home, extra)
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn allowlist_never_passes_daemon_secrets() {
         for bad in ["NOTIFY_SOCKET", "LISTEN_FDS", "LISTEN_PID", "K2_HANDOFF_FD", "K2_HOOK_TOKEN", "K2_HOOK_SOCK", "K2_TOKEN", "K2_PTYD"] {
@@ -89,5 +88,44 @@ mod tests {
         }
         assert!(super::env_allowed("LC_ALL"));
         assert!(super::env_allowed("K2_HOME"));
+    }
+
+    /// The allowlist kessel-pty derives from [`NAMES`] is exactly the one
+    /// K5 has always launched ptyd with.
+    #[test]
+    fn the_names_give_the_same_allowlist() {
+        let mut derived = NAMES.env_allowlist();
+        derived.sort();
+        let mut fixed: Vec<String> = ENV_ALLOWLIST.iter().map(|s| s.to_string()).collect();
+        fixed.sort();
+        assert_eq!(derived, fixed);
+        assert_eq!(NAMES.orphan_env(), "K2_PTYD_ORPHAN_SECS");
+        for knob in ["TEST_ORPHAN_MS", "TEST_IDLE_SECS", "TEST_VERSION", "TEST_FAIL_EXEC"] {
+            assert_eq!(NAMES.var(knob), format!("K2_PTYD_{knob}"));
+        }
+    }
+
+    /// Owners compare the host's version, not kessel-pty's crate version;
+    /// this crate's version follows the host's.
+    #[test]
+    fn this_crate_versions_the_host() {
+        assert_eq!(proto::PTYD_VERSION, env!("CARGO_PKG_VERSION"));
+    }
+
+    /// Where a running host listens and what it is called stay put: the
+    /// default socket under the home, the `k2p-<hash>` fallback for a long
+    /// home, the key, lock and log.
+    #[test]
+    fn k5_paths_are_unchanged() {
+        use std::path::{Path, PathBuf};
+        let p = paths::Paths::resolve(Path::new("/home/a/.k5"), Path::new("/tmp"), &NAMES);
+        assert_eq!(p.sock, Path::new("/home/a/.k5/run/ptyd/ctl.sock"));
+        assert_eq!(p.key, Path::new("/home/a/.k5/run/ptyd/key"));
+        assert_eq!(p.lock, Path::new("/home/a/.k5/run/ptyd/lock"));
+        assert_eq!(p.log, Path::new("/home/a/.k5/logs/ptyd.log"));
+        let long = PathBuf::from(format!("/var/folders/{}/T/u/.k5", "x".repeat(80)));
+        let p = paths::Paths::resolve(&long, Path::new("/tmp"), &NAMES);
+        let hash = &auth::sha256_hex(long.as_os_str().to_string_lossy().as_bytes())[..12];
+        assert_eq!(p.sock, Path::new("/tmp").join(format!("k2p-{hash}")).join("ctl.sock"));
     }
 }

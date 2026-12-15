@@ -1,6 +1,6 @@
 //! Launching ptyd detached from its caller.
 //!
-//! `k2-ptyd --launch` forks; the child calls `setsid` and forks again into
+//! `<host> --launch` forks; the child calls `setsid` and forks again into
 //! the real server; the middle process exits at once and the launcher
 //! reaps it. The launcher itself exits after the server reports
 //! listening (`R`) or that another instance owns the home (`B`). The caller
@@ -14,21 +14,22 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+use crate::names::Names;
 use crate::server::{self, Config, Exit};
 use crate::sys::{cvt, set_cloexec};
-use k2_brand::PRODUCT_NAME;
 
 /// Exit codes of the launcher / `--serve`.
 pub const EXIT_OK: i32 = 0;
 pub const EXIT_FAILED: i32 = 1;
 pub const EXIT_ALREADY_RUNNING: i32 = 3;
 
-/// The launcher body (runs in a fresh, single-threaded `k2-ptyd` process).
+/// The launcher body (runs in a fresh, single-threaded host process).
 pub fn launcher(cfg_without_ready: Config) -> i32 {
+    let prog = cfg_without_ready.paths.names.program;
     let mut p = [0 as RawFd; 2];
     // SAFETY: pipe fills two fds.
     if unsafe { libc::pipe(p.as_mut_ptr()) } != 0 {
-        eprintln!("k2-ptyd: pipe: {}", io::Error::last_os_error());
+        eprintln!("{prog}: pipe: {}", io::Error::last_os_error());
         return EXIT_FAILED;
     }
     // SAFETY: owned from here.
@@ -39,7 +40,7 @@ pub fn launcher(cfg_without_ready: Config) -> i32 {
     // SAFETY: single-threaded process; both children only run our code.
     let middle = unsafe { libc::fork() };
     if middle < 0 {
-        eprintln!("k2-ptyd: fork: {}", io::Error::last_os_error());
+        eprintln!("{prog}: fork: {}", io::Error::last_os_error());
         return EXIT_FAILED;
     }
     if middle == 0 {
@@ -85,11 +86,11 @@ pub fn launcher(cfg_without_ready: Config) -> i32 {
         return match (n, b[0]) {
             (1, b'R') => EXIT_OK,
             (1, b'B') => {
-                eprintln!("k2-ptyd: already running for this {PRODUCT_NAME} home");
+                eprintln!("{prog}: already running for this state home");
                 EXIT_ALREADY_RUNNING
             }
             _ => {
-                eprintln!("k2-ptyd: server failed to start (see the ptyd log)");
+                eprintln!("{prog}: server failed to start (see the log under the state home)");
                 EXIT_FAILED
             }
         };
@@ -97,39 +98,43 @@ pub fn launcher(cfg_without_ready: Config) -> i32 {
 }
 
 /// Owner side: run `<exe> --launch` with the env allowlist and wait
-/// for it (this reaps the launcher). `Ok(())` when a ptyd is listening for
-/// `home` afterwards (freshly started or already running).
-pub fn spawn_detached(exe: &Path, home: &Path, extra: &[(&str, &str)]) -> io::Result<()> {
+/// for it (this reaps the launcher). `Ok(())` when a host is listening for
+/// `home` afterwards (freshly started or already running). `names` must be
+/// the names `exe` was built with: they say which variable carries `home`.
+pub fn spawn_detached(names: &Names, exe: &Path, home: &Path, extra: &[(&str, &str)]) -> io::Result<()> {
     let mut cmd = Command::new(exe);
     cmd.arg("--launch").env_clear();
-    cmd.envs(launch_env(std::env::vars_os(), home, extra));
+    cmd.envs(launch_env(names, std::env::vars_os(), home, extra));
     cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
     let out = cmd.output()?;
     match out.status.code() {
         Some(EXIT_OK) | Some(EXIT_ALREADY_RUNNING) => Ok(()),
         other => Err(io::Error::other(format!(
-            "k2-ptyd --launch exited {:?}: {}",
+            "{} --launch exited {:?}: {}",
+            names.program,
             other,
             String::from_utf8_lossy(&out.stderr).trim()
         ))),
     }
 }
 
-/// The complete environment ptyd is launched with: the allowlisted
-/// names from `parent`, `K2_HOME` = `home`, then allowlisted `extra`
-/// entries. Nothing else — whatever the parent carries.
+/// The complete environment the host is launched with: the allowlisted
+/// names from `parent` ([`Names::env_allowed`]), the home variable =
+/// `home`, then allowlisted `extra` entries. Nothing else — whatever the
+/// parent carries.
 pub fn launch_env(
+    names: &Names,
     parent: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
     home: &Path,
     extra: &[(&str, &str)],
 ) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
     let mut env: std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString> = parent
         .into_iter()
-        .filter(|(k, _)| k.to_str().map(|n| crate::env_allowed(n) && n != "K2_HOME").unwrap_or(false))
+        .filter(|(k, _)| k.to_str().map(|n| names.env_allowed(n) && n != names.home_env).unwrap_or(false))
         .collect();
-    env.insert("K2_HOME".into(), home.as_os_str().to_owned());
+    env.insert(names.home_env.into(), home.as_os_str().to_owned());
     for (k, v) in extra {
-        if crate::env_allowed(k) {
+        if names.env_allowed(k) {
             env.insert((*k).into(), (*v).into());
         }
     }

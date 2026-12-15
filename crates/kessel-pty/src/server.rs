@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::auth;
+use crate::names::Names;
 use crate::paths::Paths;
 use crate::proto::{
     self, Frame, FrameDecoder, Reply, Request, Role, SessionInfo, SessionState, Sig, SigTarget, MAX_META,
@@ -46,7 +47,7 @@ const CTRL_WBUF_MAX: usize = 16 << 20;
 const READ_CHUNK: usize = 64 << 10;
 const MAX_READ_PER_WAKE: usize = 1 << 20;
 
-/// Clamp a requested orphan timeout (env `K2_PTYD_ORPHAN_SECS`).
+/// Clamp a requested orphan timeout (env `<prefix>ORPHAN_SECS`).
 pub fn orphan_from_env(v: Option<&str>) -> Duration {
     match v.and_then(|s| s.trim().parse::<u64>().ok()) {
         Some(n) => Duration::from_secs(n).max(ORPHAN_MIN),
@@ -54,9 +55,9 @@ pub fn orphan_from_env(v: Option<&str>) -> Duration {
     }
 }
 
-/// The orphan timeout from the two env values: `K2_PTYD_TEST_ORPHAN_MS`
+/// The orphan timeout from the two env values: `<prefix>TEST_ORPHAN_MS`
 /// (debug builds only, a test knob in milliseconds below the 120 s floor),
-/// else `K2_PTYD_ORPHAN_SECS` through [`orphan_from_env`].
+/// else `<prefix>ORPHAN_SECS` through [`orphan_from_env`].
 pub fn orphan_timeout(test_ms: Option<&str>, secs: Option<&str>) -> Duration {
     match test_ms.filter(|_| cfg!(debug_assertions)).and_then(|s| s.parse().ok()) {
         Some(ms) => Duration::from_millis(ms),
@@ -82,6 +83,8 @@ pub enum Exit {
 pub const LOG_MAX_BYTES: u64 = 8 << 20;
 
 pub struct Log {
+    /// The program name at the start of each line.
+    program: &'static str,
     path: PathBuf,
     f: Option<std::fs::File>,
     written: u64,
@@ -89,16 +92,16 @@ pub struct Log {
 }
 
 impl Log {
-    fn open(path: &Path) -> Log {
-        Log::open_capped(path, LOG_MAX_BYTES)
+    fn open(paths: &Paths) -> Log {
+        Log::open_capped(&paths.log, LOG_MAX_BYTES, paths.names.program)
     }
 
-    pub fn open_capped(path: &Path, max: u64) -> Log {
+    pub fn open_capped(path: &Path, max: u64, program: &'static str) -> Log {
         if let Some(d) = path.parent() {
             let _ = std::fs::create_dir_all(d);
         }
         let (f, written) = Log::open_file(path);
-        Log { path: path.to_path_buf(), f, written, max }
+        Log { program, path: path.to_path_buf(), f, written, max }
     }
 
     fn open_file(path: &Path) -> (Option<std::fs::File>, u64) {
@@ -121,7 +124,7 @@ impl Log {
             self.written = len;
         }
         if let Some(f) = self.f.as_mut() {
-            let line = format!("{} k2-ptyd[{}] {}\n", now_secs(), std::process::id(), msg);
+            let line = format!("{} {}[{}] {}\n", now_secs(), self.program, std::process::id(), msg);
             if f.write_all(line.as_bytes()).is_ok() {
                 self.written += line.len() as u64;
             }
@@ -413,7 +416,7 @@ fn ready(fd: Option<RawFd>, status: u8) {
 
 /// Run ptyd until it exits. Blocks.
 pub fn serve(cfg: Config) -> io::Result<Exit> {
-    let mut log = Log::open(&cfg.paths.log);
+    let mut log = Log::open(&cfg.paths);
     if let Some(run) = cfg.paths.dir.parent() {
         ensure_private_dir(run)?;
     }
@@ -620,7 +623,7 @@ impl Server {
                 None,
                 Reply::Challenge {
                     nonce: auth::hex(&nonce),
-                    ptyd_version: reported_version(),
+                    ptyd_version: reported_version(&self.cfg.paths.names),
                     proto_min: PROTO_MIN,
                     proto_max: PROTO_MAX,
                     boot_id: self.boot_id.clone(),
@@ -1572,11 +1575,11 @@ const KNOWN_T: &[&str] = &[
 ];
 
 /// The version the challenge reports. Debug builds honour
-/// `K2_PTYD_TEST_VERSION` so tests can stand up an "older" ptyd;
+/// `<prefix>TEST_VERSION` so tests can stand up an "older" host;
 /// the knob is not on the env allowlist, so a self-upgrade drops it.
-fn reported_version() -> String {
+fn reported_version(names: &Names) -> String {
     if cfg!(debug_assertions) {
-        if let Some(v) = std::env::var("K2_PTYD_TEST_VERSION").ok().filter(|v| !v.is_empty()) {
+        if let Some(v) = std::env::var(names.var("TEST_VERSION")).ok().filter(|v| !v.is_empty()) {
             return v;
         }
     }
@@ -1707,11 +1710,11 @@ mod tests {
     /// keeping exactly one older generation.
     #[test]
     fn log_rotates_at_its_cap_and_keeps_one_generation() {
-        let dir = std::env::temp_dir().join(format!("k2-ptyd-log-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kpty-log-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("logs").join("ptyd.log");
         let rotated = dir.join("logs").join("ptyd.log.1");
-        let mut log = Log::open_capped(&path, 4096);
+        let mut log = Log::open_capped(&path, 4096, "test-host");
         for i in 0..2000 {
             log.line(&format!("frame_too_large: closing connection {i}"));
             let len = std::fs::metadata(&path).unwrap().len();
@@ -1725,7 +1728,7 @@ mod tests {
         assert!(last.contains("closing connection 1999"), "newest line is in the live log");
         // Reopening resumes the size count (a restart can't reset the cap).
         drop(log);
-        let mut again = Log::open_capped(&path, 4096);
+        let mut again = Log::open_capped(&path, 4096, "test-host");
         for _ in 0..200 {
             again.line("x");
             assert!(std::fs::metadata(&path).unwrap().len() <= 4096 + 128);

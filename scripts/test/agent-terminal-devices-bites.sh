@@ -121,7 +121,7 @@ bite "core MUST 3: a lost ptyd leaves nothing unsettled" crates/k2-core/src/agen
         mark_unsettled(k);" "terminal is free before its scope is empty\", k.ws, k.id);
         let _ = k;" \
     "a_lost_ptyd_unsettles_the_scope_until_the_spawn_gate_empties_it" k2-core
-bite "ptyd MUST 2: a plain shutdown frees a held terminal" crates/k2-ptyd/src/server.rs \
+bite "ptyd MUST 2: a plain shutdown frees a held terminal" crates/kessel-pty/src/server.rs \
     "if !end_sessions && holding > 0 {" "if false && !end_sessions && holding > 0 {" \
     "a_plain_shutdown_is_refused_while_a_terminal_is_held" k2-ptyd ptyd
 bite "root MUST 4: layout reports no device programs" "$H" \
@@ -155,7 +155,7 @@ bite "core: no hold in the device mode" "$C" \
     "(iso.fence && spec[\"terminals\"][\"mode\"] == mode)" "(false && iso.fence && spec[\"terminals\"][\"mode\"] == mode)" \
     "hold_key_needs_the_device_mode_and_a_fenced_scope" k2-core
 
-P=crates/k2-ptyd/src/server.rs
+P=crates/kessel-pty/src/server.rs
 bite "ptyd: the master closes at the exit with hold_pty" "$P" \
     "        if s.hold_pty {
             self.held.insert(" "        if false && s.hold_pty {
@@ -164,12 +164,12 @@ bite "ptyd: the master closes at the exit with hold_pty" "$P" \
 bite "ptyd: release_pty releases nothing" "$P" \
     "if self.held.remove(&proto::held_pty_name(&sid)).is_some() {" "if self.held.get(&proto::held_pty_name(&sid)).is_some() {" \
     "hold_pty_keeps_the_master_after_the_child_exits_until_release_pty" k2-ptyd ptyd
-bite "ptyd: the hold lost in a self-upgrade" crates/k2-ptyd/src/server/upgrade.rs \
+bite "ptyd: the hold lost in a self-upgrade" crates/kessel-pty/src/server/upgrade.rs \
     "hold_pty: rec.hold_pty," "hold_pty: false," \
     "a_hold_survives_ptyds_self_upgrade" k2-ptyd ptyd
-bite "ptyd: an older ptyd taken for one that holds" crates/k2-ptyd/src/proto.rs \
+bite "ptyd: an older ptyd taken for one that holds" crates/kessel-pty/src/proto.rs \
     "pub const HOLD_PTY_SINCE: &str = \"0.3.0\";" "pub const HOLD_PTY_SINCE: &str = \"0.2.0\";" \
-    "only_a_ptyd_from_hold_pty_since_holds_a_pty" k2-ptyd
+    "only_a_ptyd_from_hold_pty_since_holds_a_pty" kessel-pty
 
 AD=crates/k2-root-proto/src/agent_devices.rs
 bite "proto SHOULD 1: hvc consoles open" "$AD" \
@@ -182,7 +182,7 @@ bite "proto SHOULD 2: the program changes unseen" "$AD" \
 bite "root SHOULD 7: the program attached without the daemon asking" "$H" \
     "if kind == Kind::Open || !devices {" "if kind == Kind::Open {" \
     "a_fenced_scope_gets_the_program_only_when_the_daemon_asks" k2-root-helper
-bite "ptyd N1: the orphan timeout frees a held terminal" crates/k2-ptyd/src/server.rs \
+bite "ptyd N1: the orphan timeout frees a held terminal" crates/kessel-pty/src/server.rs \
     "                    self.keep_holds = true;
 " "" \
     "the_orphan_timeout_keeps_a_held_terminal_until_an_owner_releases_it" k2-ptyd ptyd

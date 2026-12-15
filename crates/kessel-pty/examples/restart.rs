@@ -14,17 +14,24 @@
 //! - `restart`: the default ring. B resumes exactly where A stopped.
 //! - `gap`: the smallest ring. The counter overruns it while no controller
 //!   is attached; B reports exactly how many bytes it lost.
+//! - `upgrade`: before resuming, B asks the host to replace its own binary
+//!   in place (`upgrade`: same pid, same sessions, same socket). B then
+//!   resumes the same child exactly where A stopped.
 //! - `host-lost`: the ptyd itself is killed while no controller is
 //!   attached. B reports the session as lost and starts nothing new.
 //!
 //! The test (`tests/restart.rs`) runs the same code, plus an orphan-timeout
-//! scenario that needs a debug build of ptyd.
+//! scenario that needs a debug build of the host.
 //!
 //! ```text
-//! cargo build -p k2-ptyd --bins
-//! cargo run -p k2-ptyd --example restart                       # finds target/<profile>/k2-ptyd
-//! cargo run -p k2-ptyd --example restart -- /path/to/k2-ptyd gap
+//! cargo build -p kessel-pty --bins
+//! cargo run -p kessel-pty --example restart                    # finds target/<profile>/kessel-ptyd
+//! cargo run -p kessel-pty --example restart -- /path/to/kessel-ptyd gap
 //! ```
+//!
+//! The demo takes the host's [`Names`](kessel_pty::Names), so a program that
+//! ships the host under its own names runs the same proof against its own
+//! binary.
 //!
 //! Everything lives under a fresh private directory in the temp dir, which
 //! is removed at the end. Nothing else is read or written: no installed
@@ -32,8 +39,9 @@
 
 #[cfg(unix)]
 fn main() {
-    proof::role_main_if_requested();
-    std::process::exit(proof::example_main());
+    let names = kessel_pty::Names::KESSEL;
+    proof::role_main_if_requested(&names);
+    std::process::exit(proof::example_main(names));
 }
 
 #[cfg(not(unix))]
@@ -50,12 +58,13 @@ pub mod proof {
     use std::sync::{mpsc, Arc};
     use std::time::{Duration, Instant};
 
-    use k2_ptyd::auth;
-    use k2_ptyd::client::{Client, ConnectError};
-    use k2_ptyd::launch;
-    use k2_ptyd::paths::Paths;
-    use k2_ptyd::proto::{Reply, Request, SessionState};
-    use k2_ptyd::ring::MIN_RING;
+    use kessel_pty::auth;
+    use kessel_pty::client::{Client, ConnectError};
+    use kessel_pty::launch;
+    use kessel_pty::paths::Paths;
+    use kessel_pty::proto::{Reply, Request, SessionInfo, SessionState};
+    use kessel_pty::ring::MIN_RING;
+    use kessel_pty::Names;
     use serde::{Deserialize, Serialize};
 
     /// The env var that turns this program into one of the demo's roles
@@ -69,6 +78,7 @@ pub mod proof {
     const NONCE_ENV: &str = "KPTY_DEMO_NONCE";
     const RECORD_ENV: &str = "KPTY_DEMO_RECORD";
     const WAIT_WRAP_ENV: &str = "KPTY_DEMO_WAIT_WRAP";
+    const UPGRADE_ENV: &str = "KPTY_DEMO_UPGRADE";
 
     /// The session id the counter runs under.
     pub const SID: &str = "counter";
@@ -91,6 +101,8 @@ pub mod proof {
         Restart,
         /// The smallest ring, overrun while nobody is attached.
         Gap,
+        /// B upgrades the host in place, then resumes.
+        Upgrade,
         /// The host is killed while nobody is attached.
         HostLost,
         /// Nobody returns within the orphan timeout (debug ptyd only).
@@ -98,19 +110,21 @@ pub mod proof {
     }
 
     impl Scenario {
-        pub const EXAMPLE: [Scenario; 3] = [Scenario::Restart, Scenario::Gap, Scenario::HostLost];
+        pub const EXAMPLE: [Scenario; 4] = [Scenario::Restart, Scenario::Gap, Scenario::Upgrade, Scenario::HostLost];
+        pub const ALL: [Scenario; 5] = [Scenario::Restart, Scenario::Gap, Scenario::Upgrade, Scenario::HostLost, Scenario::OrphanExpired];
 
         pub fn name(self) -> &'static str {
             match self {
                 Scenario::Restart => "restart",
                 Scenario::Gap => "gap",
+                Scenario::Upgrade => "upgrade",
                 Scenario::HostLost => "host-lost",
                 Scenario::OrphanExpired => "orphan-expired",
             }
         }
 
         pub fn parse(s: &str) -> Option<Scenario> {
-            [Scenario::Restart, Scenario::Gap, Scenario::HostLost, Scenario::OrphanExpired].into_iter().find(|sc| sc.name() == s)
+            Scenario::ALL.into_iter().find(|sc| sc.name() == s)
         }
 
         fn ring(self) -> Option<u64> {
@@ -138,8 +152,13 @@ pub mod proof {
 
     /// How to run the demo.
     pub struct Options {
-        /// The ptyd executable.
+        /// The host executable.
         pub ptyd: PathBuf,
+        /// The names it was built with.
+        pub names: Names,
+        /// The binary [`Scenario::Upgrade`] replaces the host with (default:
+        /// the same `ptyd`). It must be built with the same names.
+        pub upgrade_to: Option<PathBuf>,
         /// Orphan timeout for [`Scenario::OrphanExpired`], in milliseconds.
         /// ptyd honours a value below its 120 s floor only in a debug build.
         pub orphan_ms: u64,
@@ -197,6 +216,8 @@ pub mod proof {
         pub ticks_total: u64,
         /// The counter's exit code (from ptyd's `exited` event).
         pub exit_code: Option<i32>,
+        /// After an in-place upgrade: the version the new image reports.
+        pub upgraded_to: Option<String>,
     }
 
     /// One scenario's result.
@@ -252,13 +273,13 @@ pub mod proof {
     // ------------------------------------------------------------ roles
 
     /// Run a role and exit when this process was started as one; return
-    /// otherwise. Call it first thing in `main`.
-    pub fn role_main_if_requested() {
+    /// otherwise. Call it first thing in `main`, with the host's names.
+    pub fn role_main_if_requested(names: &Names) {
         let Ok(role) = std::env::var(ROLE_ENV) else { return };
         let code = match role.as_str() {
             "counter" => counter(),
-            "a" => print_tagged("record", controller_a()),
-            "b" => print_tagged("report", controller_b()),
+            "a" => print_tagged("record", controller_a(names)),
+            "b" => print_tagged("report", controller_b(names)),
             other => {
                 eprintln!("unknown {ROLE_ENV}={other}");
                 2
@@ -351,12 +372,12 @@ pub mod proof {
 
     /// Controller A: connect as the owner, spawn the counter, read its
     /// first lines from offset 0 and record where it stopped.
-    fn controller_a() -> Res<Record> {
+    fn controller_a(names: &Names) -> Res<Record> {
         let home = PathBuf::from(env(HOME_ENV)?);
         let ring = std::env::var(RING_ENV).ok().and_then(|s| s.parse().ok());
         let lines = env_u64(LINES_ENV)?;
         let interval = env_u64(INTERVAL_ENV)?;
-        let paths = Paths::from_home(&home);
+        let paths = Paths::from_home(&home, names);
         let mut owner = Client::connect_owner(&paths, "restart-demo-a", true).map_err(|e| format!("connect: {e}"))?;
         let nonce = auth::hex(&auth::random_bytes::<8>().map_err(err("nonce"))?);
         let me = std::env::current_exe().map_err(err("current_exe"))?;
@@ -435,10 +456,10 @@ pub mod proof {
 
     /// Controller B: a new process. Find A's session, attach at A's
     /// offset, verify every byte, stop the counter, read its end.
-    fn controller_b() -> Res<Outcome> {
+    fn controller_b(names: &Names) -> Res<Outcome> {
         let home = PathBuf::from(env(HOME_ENV)?);
         let rec: Record = serde_json::from_str(&env(RECORD_ENV)?).map_err(|e| format!("record: {e}"))?;
-        let paths = Paths::from_home(&home);
+        let paths = Paths::from_home(&home, names);
         let mut owner = match Client::connect_owner(&paths, "restart-demo-b", true) {
             Ok(c) => c,
             Err(e) => {
@@ -448,7 +469,7 @@ pub mod proof {
                 })
             }
         };
-        let list = |owner: &mut Client| -> Res<Option<k2_ptyd::proto::SessionInfo>> {
+        let list = |owner: &mut Client| -> Res<Option<SessionInfo>> {
             match owner.request(Request::List).map_err(err("list"))? {
                 Reply::Sessions { sessions } => Ok(sessions.into_iter().find(|s| s.sid == SID)),
                 other => Err(format!("list: {other:?}")),
@@ -467,6 +488,25 @@ pub mod proof {
                 std::thread::sleep(Duration::from_millis(50));
                 info = list(&mut owner)?.ok_or("the session vanished")?;
             }
+        }
+        let mut upgraded_to = None;
+        if let Ok(spec) = std::env::var(UPGRADE_ENV) {
+            let (exe, sha256) = spec.split_once('\n').ok_or("bad upgrade spec")?;
+            let boot = owner.hello.boot_id.clone();
+            match owner.request(Request::Upgrade { exe: exe.into(), sha256: Some(sha256.into()) }).map_err(err("upgrade"))? {
+                Reply::Ok => {}
+                other => return Err(format!("upgrade refused: {other:?}")),
+            }
+            // The old image closes every connection, then execs the new
+            // one on the same listening socket.
+            while owner.next_event().is_ok() {}
+            drop(owner);
+            owner = reconnect(&paths, Duration::from_secs(20))?;
+            if owner.hello.boot_id != boot {
+                return Err("a different host answered after the upgrade".into());
+            }
+            upgraded_to = Some(owner.hello.ptyd_version.clone());
+            info = list(&mut owner)?.ok_or("the session vanished in the upgrade")?;
         }
         if let SessionState::Exited { code, signal, .. } = info.state {
             return Ok(Outcome::Lost { reason: format!("the counter exited while detached (code {code:?}, signal {signal:?})"), child_gone: true });
@@ -536,7 +576,21 @@ pub mod proof {
             verified_bytes: got.len() as u64,
             ticks_total,
             exit_code,
+            upgraded_to,
         }))
+    }
+
+    /// Connect as the owner again, retrying while the host is between
+    /// images.
+    fn reconnect(paths: &Paths, within: Duration) -> Res<Client> {
+        let t = Instant::now();
+        loop {
+            match Client::connect_owner(paths, "restart-demo-b", true) {
+                Ok(c) => return Ok(c),
+                Err(e) if t.elapsed() > within => return Err(format!("reconnect: {e}")),
+                Err(_) => std::thread::sleep(Duration::from_millis(50)),
+            }
+        }
     }
 
     fn describe(e: &ConnectError) -> String {
@@ -587,14 +641,14 @@ pub mod proof {
     }
 
     impl Sandbox {
-        fn new() -> Res<Sandbox> {
+        fn new(names: &Names) -> Res<Sandbox> {
             use std::os::unix::fs::DirBuilderExt;
             let tag = auth::hex(&auth::random_bytes::<4>().map_err(err("random"))?);
             let root = std::env::temp_dir().join(format!("kpty-demo-{}-{tag}", std::process::id()));
             std::fs::DirBuilder::new().mode(0o700).create(&root).map_err(err("temp root"))?;
             let home = root.join("state");
             std::fs::DirBuilder::new().mode(0o700).create(&home).map_err(err("state home"))?;
-            let paths = Paths::from_home(&home);
+            let paths = Paths::from_home(&home, names);
             Ok(Sandbox { root, home, paths, serve: None, roles: Vec::new(), closed: false })
         }
 
@@ -707,24 +761,25 @@ pub mod proof {
 
     /// Run one scenario end to end in its own sandbox.
     pub fn run(opts: &Options, sc: Scenario) -> Res<Run> {
-        let mut sb = Sandbox::new()?;
+        let names = &opts.names;
+        let mut sb = Sandbox::new(names)?;
         if sc == Scenario::OrphanExpired {
             // In the foreground (our child), with a short orphan timeout.
             let mut c = Command::new(&opts.ptyd);
             c.arg("--serve")
                 .env_clear()
-                .env("K2_HOME", &sb.home)
+                .env(names.home_env, &sb.home)
                 .env("HOME", &sb.root)
                 .env("PATH", "/usr/bin:/bin")
                 .env("TMPDIR", std::env::temp_dir())
-                .env("K2_PTYD_TEST_ORPHAN_MS", opts.orphan_ms.to_string())
+                .env(names.var("TEST_ORPHAN_MS"), opts.orphan_ms.to_string())
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::inherit());
             sb.serve = Some(c.spawn().map_err(err("start ptyd --serve"))?);
             wait_listening(&sb.paths, Duration::from_secs(10))?;
         } else {
-            launch::spawn_detached(&opts.ptyd, &sb.home, &[]).map_err(err("launch ptyd"))?;
+            launch::spawn_detached(names, &opts.ptyd, &sb.home, &[]).map_err(err("launch ptyd"))?;
         }
 
         // Controller A.
@@ -738,7 +793,7 @@ pub mod proof {
 
         // While no controller is attached.
         match sc {
-            Scenario::Restart => std::thread::sleep(Duration::from_millis(300)),
+            Scenario::Restart | Scenario::Upgrade => std::thread::sleep(Duration::from_millis(300)),
             Scenario::Gap => {}
             Scenario::HostLost => {
                 // SAFETY: getpid only.
@@ -746,7 +801,7 @@ pub mod proof {
                 if record.ptyd_pid <= 1 || record.ptyd_pid == me {
                     return Err(format!("implausible ptyd pid {}", record.ptyd_pid));
                 }
-                // SAFETY: the ptyd this sandbox launched (the counter's parent).
+                // SAFETY: the host this sandbox launched (the counter's parent).
                 unsafe { libc::kill(record.ptyd_pid, libc::SIGKILL) };
                 if !wait_gone(record.ptyd_pid, Duration::from_secs(10)) {
                     return Err("the ptyd survived SIGKILL".into());
@@ -769,6 +824,19 @@ pub mod proof {
         if sc == Scenario::Gap {
             envs.push((WAIT_WRAP_ENV, "1".into()));
         }
+        if sc == Scenario::Upgrade {
+            // A private (0700) copy: the host refuses an exe that others
+            // could write, and checks it against this hash.
+            use std::os::unix::fs::PermissionsExt;
+            let src = opts.upgrade_to.as_ref().unwrap_or(&opts.ptyd);
+            let dir = sb.root.join("upgrade-bin");
+            std::fs::create_dir(&dir).map_err(err("upgrade dir"))?;
+            let exe = dir.join(names.program);
+            std::fs::copy(src, &exe).map_err(err("copy the upgrade binary"))?;
+            std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o700)).map_err(err("chmod"))?;
+            let sha = auth::sha256_hex(&std::fs::read(&exe).map_err(err("read the upgrade binary"))?);
+            envs.push((UPGRADE_ENV, format!("{}\n{sha}", exe.display())));
+        }
         let b = sb.role("b", &envs)?;
         let outcome: Outcome = sb.tagged(b, "report", Duration::from_secs(90))?;
         let st = sb.roles[b].wait().map_err(err("wait B"))?;
@@ -783,8 +851,8 @@ pub mod proof {
     pub fn check(run: &Run) -> Res<()> {
         let r = &run.record;
         match (run.scenario, &run.outcome) {
-            (Scenario::Restart | Scenario::Gap, Outcome::Resumed(x)) => {
-                let gap_ok = if run.scenario == Scenario::Restart { x.gap == 0 } else { x.gap > 0 };
+            (Scenario::Restart | Scenario::Gap | Scenario::Upgrade, Outcome::Resumed(x)) => {
+                let gap_ok = if run.scenario == Scenario::Gap { x.gap > 0 } else { x.gap == 0 };
                 let checks = [
                     (x.pid == r.pid, "same pid"),
                     (x.nonce == r.nonce, "same nonce"),
@@ -795,6 +863,7 @@ pub mod proof {
                     (x.backlog_end > x.first, "ticks kept coming while detached"),
                     (x.ticks_total > x.first_tick, "live ticks after attach"),
                     (x.exit_code == Some(STOP_EXIT), "exit code after stop"),
+                    (x.upgraded_to.is_some() == (run.scenario == Scenario::Upgrade), "upgraded in place"),
                 ];
                 match checks.iter().find(|(ok, _)| !ok) {
                     Some((_, what)) => Err(format!("{}: {what} failed: {r:?} {x:?}", run.scenario.name())),
@@ -818,6 +887,9 @@ pub mod proof {
         println!("   A: killed");
         match &run.outcome {
             Outcome::Resumed(x) => {
+                if let Some(v) = &x.upgraded_to {
+                    println!("   B: upgraded the host in place (same boot id, same socket); it now runs v{v}");
+                }
                 println!("   B: found pid {} nonce {} in the host's list", x.pid, x.nonce);
                 if x.gap == 0 {
                     println!("   B: attached at {}: no gap; first tick {}", x.first, x.first_tick);
@@ -834,17 +906,17 @@ pub mod proof {
         }
     }
 
-    /// `restart [PTYD] [SCENARIO...]`.
-    pub fn example_main() -> i32 {
+    /// `restart [HOST] [SCENARIO...]`.
+    pub fn example_main(names: Names) -> i32 {
         let mut args: Vec<String> = std::env::args().skip(1).collect();
         let ptyd = if args.first().is_some_and(|a| Scenario::parse(a).is_none()) {
             PathBuf::from(args.remove(0))
         } else {
-            // `target/<profile>/examples/restart` → `target/<profile>/k2-ptyd`.
-            match std::env::current_exe().ok().and_then(|p| p.parent().and_then(Path::parent).map(|d| d.join("k2-ptyd"))) {
+            // `target/<profile>/examples/restart` → `target/<profile>/<program>`.
+            match std::env::current_exe().ok().and_then(|p| p.parent().and_then(Path::parent).map(|d| d.join(names.program))) {
                 Some(p) => p,
                 None => {
-                    eprintln!("no ptyd path");
+                    eprintln!("no host path");
                     return 2;
                 }
             }
@@ -854,7 +926,7 @@ pub mod proof {
             match Scenario::parse(a) {
                 Some(sc) => scenarios.push(sc),
                 None => {
-                    eprintln!("usage: restart [PTYD] [restart|gap|host-lost|orphan-expired]...");
+                    eprintln!("usage: restart [HOST] [restart|gap|upgrade|host-lost|orphan-expired]...");
                     return 2;
                 }
             }
@@ -862,7 +934,7 @@ pub mod proof {
         if scenarios.is_empty() {
             scenarios = Scenario::EXAMPLE.to_vec();
         }
-        let opts = Options { ptyd, orphan_ms: 1500 };
+        let opts = Options { ptyd, names, upgrade_to: None, orphan_ms: 1500 };
         let mut failed = 0;
         for sc in scenarios {
             match run(&opts, sc).and_then(|r| check(&r).map(|_| r)) {

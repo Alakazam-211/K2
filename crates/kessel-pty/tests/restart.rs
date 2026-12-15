@@ -17,15 +17,26 @@ mod demo;
 #[cfg(unix)]
 fn main() {
     use demo::proof::{self, Options, Scenario};
+    use std::path::PathBuf;
 
-    proof::role_main_if_requested();
-    // The orphan scenario uses ptyd's millisecond orphan timeout, a test
-    // knob that only debug builds honour.
+    let names = kessel_pty::Names::KESSEL;
+    proof::role_main_if_requested(&names);
+    // The orphan scenario uses the host's millisecond orphan timeout, a
+    // test knob that only debug builds honour.
     if !cfg!(debug_assertions) {
-        panic!("the restart test needs a debug build of k2-ptyd");
+        panic!("the restart test needs a debug build of kessel-ptyd");
     }
-    let opts = Options { ptyd: env!("CARGO_BIN_EXE_k2-ptyd").into(), orphan_ms: 1500 };
-    let all = [Scenario::Restart, Scenario::Gap, Scenario::HostLost, Scenario::OrphanExpired];
+    // `RESTART_PTYD_BIN` / `RESTART_UPGRADE_TO`: run against another
+    // build of the host (an older release, say), and upgrade it in place to
+    // another build. Default: this build, upgraded to itself.
+    let ptyd: PathBuf = std::env::var_os("RESTART_PTYD_BIN").map(Into::into).unwrap_or_else(|| env!("CARGO_BIN_EXE_kessel-ptyd").into());
+    let upgrade_to: Option<PathBuf> = std::env::var_os("RESTART_UPGRADE_TO").map(Into::into);
+    match &upgrade_to {
+        Some(u) => println!("host {}, upgraded to {}", ptyd.display(), u.display()),
+        None => println!("host {}, upgraded to itself", ptyd.display()),
+    }
+    let opts = Options { ptyd, names, upgrade_to, orphan_ms: 1500 };
+    let all = Scenario::ALL;
     let mut failed = Vec::new();
     for sc in all {
         match proof::run(&opts, sc).and_then(|r| proof::check(&r).map(|()| r)) {

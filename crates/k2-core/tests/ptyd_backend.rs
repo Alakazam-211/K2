@@ -302,7 +302,7 @@ fn a_new_daemon_adopts_a_session_left_by_a_previous_daemon() {
     std::fs::create_dir_all(&home2).unwrap();
     let got = home2.join("stdin-bytes");
     k2_ptyd::launch::spawn_detached(&ptyd_bin(), &home2, &[]).expect("launch ptyd for home2");
-    let paths = k2_ptyd::paths::Paths::from_home(&home2);
+    let paths = k2_ptyd::paths::Paths::from_home(&home2, &k2_ptyd::NAMES);
     let t = Instant::now();
     let mut old = loop {
         match k2_ptyd::client::Client::connect_owner(&paths, "previous-daemon", true) {

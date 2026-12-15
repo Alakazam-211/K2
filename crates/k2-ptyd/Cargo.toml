@@ -1,50 +1,25 @@
 [package]
 name = "k2-ptyd"
-# ptyd has its own version line, independent of its owner's releases: the
-# owner compares it against its minimum ptyd version, and it is bound into
-# the handshake MAC. It changes only when ptyd itself changes. 0.2.0 added exec self-upgrade (`upgrade`, `--selftest`,
-# `--resume-state-fd`); a 0.1.x ptyd answers `upgrade` with `unsupported`.
-# 0.3.0 added `spawn{hold_pty}` and `release_pty` (a pty master kept open
-# after its child exits until the owner releases it); an older ptyd
-# ignores `hold_pty`, so the owner checks the version first.
+# K5's PTY host: the `k2-ptyd` binary and its names, on top of kessel-pty
+# (which has the host itself). The host's version is
+# `kessel_pty::proto::PTYD_VERSION`; this crate's version follows it (a
+# unit test checks) because the release tooling and older owners know the
+# host by this crate.
 version = "0.3.0"
 edition = "2021"
 rust-version = "1.77"
 license = "MIT OR Apache-2.0"
-description = "A small per-user PTY host: owns terminal sessions in its own process so they survive restarts of the program that drives them."
-readme = "README.md"
-keywords = ["pty", "terminal", "session", "daemon", "unix"]
-categories = ["command-line-interface", "os::unix-apis"]
-# repository = TODO: set when this crate is published as kessel-pty.
-# documentation = TODO: set with `repository` (docs.rs by default).
+description = "K5's PTY host binary (k2-ptyd): kessel-pty under K5's names, paths and environment."
 publish = false
-# What goes into the published .crate: the library, the server binary, the
-# example and the licence files. `tests/` stays out, and with it the test
-# agent: cargo drops a target whose source isn't packaged, so the published
-# manifest has no `k2-ptyd-test-agent` binary and `cargo install` of the
-# published crate installs `k2-ptyd` only.
-include = [
-    "/src/**/*.rs",
-    "/examples/**/*.rs",
-    "/Cargo.toml",
-    "/README.md",
-    "/LICENSE-APACHE",
-    "/LICENSE-MIT",
-]
 
-# Deliberately tiny. No tokio, alacritty_terminal, rusqlite, network or TLS
-# crates: ptyd is a single point of failure for every session it hosts, so
-# its dependency surface stays small and auditable.
 [dependencies]
+kessel-pty = { path = "../kessel-pty" }
 # The brand mark (k2_brand::mark::keep at the top of main): static data a
 # release reads; nothing here reads it. No dependencies of its own.
 k2-brand = { path = "../k2-brand" }
+# For the test agent below (a bin, so not dev-dependencies) and the tests.
 libc = "0.2"
-serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-hmac = "0.12"
-sha2 = "0.10"
-getrandom = "0.2"
 
 [lib]
 path = "src/lib.rs"
@@ -56,18 +31,19 @@ path = "src/main.rs"
 # Fake child program used by the integration tests (here and in the
 # workspace's own tests and scripts, which find it next to `k2-ptyd` in the
 # target dir). A plain bin so `CARGO_BIN_EXE_k2-ptyd-test-agent` resolves.
-# Its source lives under `tests/`, which `include` above keeps out of the
-# package, so it is a workspace-only binary: the published crate doesn't
-# have it.
 [[bin]]
 name = "k2-ptyd-test-agent"
 path = "tests/fixtures/test_agent.rs"
 test = false
 doc = false
 
-# The restart proof (examples/restart.rs) run as a test. No libtest harness:
-# the demo re-runs the test executable as its controllers and the counter.
+[dev-dependencies]
+# For kessel-pty's restart example, which tests/restart_k5.rs runs.
+serde = { version = "1", features = ["derive"] }
+
+# kessel-pty's restart proof against the k2-ptyd binary and K5's names. No
+# libtest harness: the demo re-runs the test executable as its roles.
 [[test]]
-name = "restart"
-path = "tests/restart.rs"
+name = "restart_k5"
+path = "tests/restart_k5.rs"
 harness = false

@@ -16,8 +16,13 @@ pub const MAX_FRAME: usize = 1 << 20;
 /// Max size of `meta` on `spawn` / `update_meta`.
 pub const MAX_META: usize = 64 * 1024;
 
-/// ptyd's own version (independent of its owner's release).
-pub const PTYD_VERSION: &str = env!("CARGO_PKG_VERSION");
+/// The host's own version: what it reports in its challenge and
+/// `--version`, and what owners compare against (for example
+/// [`HOLD_PTY_SINCE`]). It is not this crate's version: it changes only
+/// when the host's behaviour does, independent of the crate's releases and
+/// of any owner's. 0.2.0 added exec self-upgrade (`upgrade`, `--selftest`,
+/// `--resume-state-fd`); 0.3.0 added `spawn{hold_pty}` and `release_pty`.
+pub const PTYD_VERSION: &str = "0.3.0";
 
 /// The first ptyd that serves `spawn{hold_pty}` and `release_pty`.
 pub const HOLD_PTY_SINCE: &str = "0.3.0";

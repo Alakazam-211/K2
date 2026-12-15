@@ -123,7 +123,7 @@ mod tests {
     #[test]
     fn key_file_is_0600_32_bytes_and_replaced_per_instance() {
         use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!("k2ptyd-key-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kpty-key-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("key");
         let a = create_key(&p).unwrap();

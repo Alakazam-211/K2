@@ -43,6 +43,7 @@ import { applyAppZoomForOlderWebKitTest, applyAppZoomForTest, resetAppZoomForTes
 import { TRAFFIC_LIGHT_CLUSTER_GAP_PX } from '@/lib/desktop-chrome'
 import { NAV_HOME_SERVER_KEY } from '@/stores/nav-mode'
 import TopBarMerge, { TOP_BAR_GLASS_MERGE } from './TopBarMerge'
+import { CARD_POS, leaveGhosts, type NavFlight } from './nav-swap-motion'
 import DesktopChromeLeft from './DesktopChromeLeft'
 import {
   BAR_MERGE_AMOUNT,
@@ -654,7 +655,7 @@ describe('the CSS', () => {
     const sel =
       'html[data-style="glass"] [data-chrome="bar"]:has(.top-bar-merge:not([data-glass-merge])) :is([data-nav-group], [data-page-tabs], [data-nav-people], [data-top-bar-cluster])[data-material="frost"]:not([data-zen-root] *) {'
     const body = rule(sel)
-    for (const d of ['--material-tint: transparent;', '-webkit-backdrop-filter: none;', 'backdrop-filter: none;', 'border-color: transparent;', 'box-shadow: none;']) {
+    for (const d of ['--material-tint: transparent;', 'background: transparent;', '-webkit-backdrop-filter: none;', 'backdrop-filter: none;', 'border-color: transparent;', 'box-shadow: none;']) {
       expect([d, body.includes(d)]).toEqual([d, true])
     }
     expect(rule(sel.replace(' {', '::before {'))).toContain('content: none;')
@@ -665,6 +666,35 @@ describe('the CSS', () => {
     // The layer says which: as the app ships it, no data-glass-merge.
     render(<TopBarMerge />)
     expect(screen.getByTestId('top-bar-merge').hasAttribute('data-glass-merge')).toBe(false)
+  })
+
+  // Reduce Glass's tiles set the frost's background directly, not through
+  // --material-tint: a group would keep a solid pill without its own line.
+  it('guard: in Reduce Glass’s tiles the bar’s groups have no pill either: their background is cleared, not only the tint', () => {
+    const body = rule(
+      'html[data-style="glass"] [data-chrome="bar"]:has(.top-bar-merge:not([data-glass-merge])) :is([data-nav-group], [data-page-tabs], [data-nav-people], [data-top-bar-cluster])[data-material="frost"]:not([data-zen-root] *) {',
+    )
+    expect(body).toMatch(/(^|[\s;{])background: transparent;/)
+    // Nothing in the rule asks for data-frost: it holds with tiles and with frost.
+    expect(body).not.toContain('data-frost')
+  })
+
+  it('guard: the tabs’ copy that fades out in a swap has no glass either: it is named by the bar’s rule', () => {
+    const cluster = document.createElement('div')
+    cluster.innerHTML =
+      '<button data-nav-toggle=""></button><div data-nav-group="server" data-page-tabs="" data-material="frost" data-frost-shape="pill"></div>'
+    document.body.appendChild(cluster)
+    // jsdom lays nothing out: the group is on screen.
+    vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([new DOMRect(0, 0, 200, 31)] as unknown as DOMRectList)
+    try {
+      const flight = { to: 'home', front: 'server', dx: -1, ms: 320, easing: 'ease', linear: false, pos: CARD_POS.glass, t0: 0, anims: [], ghosts: [] } as NavFlight
+      const [ghost] = leaveGhosts(flight)
+      expect(ghost.hasAttribute('data-nav-ghost')).toBe(true)
+      expect(ghost.hasAttribute('data-nav-group')).toBe(false)
+      expect(ghost.matches(':is([data-nav-group], [data-page-tabs], [data-nav-people], [data-top-bar-cluster])[data-material="frost"]')).toBe(true)
+    } finally {
+      cluster.remove()
+    }
   })
 
   it('the leaving shape has no blur of its own (a blur must never animate)', () => {

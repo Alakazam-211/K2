@@ -88,9 +88,12 @@ html[data-style="glass"]:not([data-frost="tile"]) [data-chrome="bar"][data-k2-me
    keeps its frost pill, and the toggle's cards their own look. Hover, press,
    the selected tab, badges and focus rings are the pieces' own. The tabs'
    copy that fades out in a swap has no data-nav-group, so they are also
-   named by data-page-tabs. */
+   named by data-page-tabs. The background too, for Reduce Glass's tiles
+   (data-frost="tile" sets it directly); none of these has a hover fill of
+   its own. */
 html[data-style="glass"] [data-chrome="bar"]:has(.top-bar-merge:not([data-glass-merge])) :is([data-nav-group], [data-page-tabs], [data-nav-people], [data-top-bar-cluster])[data-material="frost"]:not([data-zen-root] *) {
   --material-tint: transparent;
+  background: transparent;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   border-color: transparent;

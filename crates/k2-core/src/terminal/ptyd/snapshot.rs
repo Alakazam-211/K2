@@ -223,6 +223,17 @@ impl Snapshot {
     /// ring then replays on top. `None` on the alternate screen: its grid
     /// has no scrollback to keep, and putting it back could leave the Term
     /// on a screen the program has since left.
+    ///
+    /// The seam is lossy by nature, and this is the policy: the ring starts
+    /// at an arbitrary byte, and it is fed exactly as it is, from the saved
+    /// cursor. Nothing is inserted (no line break, no marker), so the ring's
+    /// first, partial line continues on the saved cursor's line and
+    /// overwrites from the cursor's column; a cursor left at the right
+    /// margin starts that text at the margin's cell (the pending wrap is not
+    /// kept); a UTF-8 character cut at the ring's start shows as one U+FFFD,
+    /// and the tail of a cut escape sequence (its ESC lost) prints as plain
+    /// text and never applies, so the seam's text is unstyled. Every later
+    /// line is whole. Pinned by `past_a_gap_seam_*` below.
     pub fn past_a_gap(&self) -> Option<Snapshot> {
         if TermMode::from_bits_truncate(self.mode_bits).contains(TermMode::ALT_SCREEN) {
             return None;
@@ -581,6 +592,55 @@ mod tests {
         feed(&mut r, b"\r\nafter-the-gap\r\n");
         assert!(screen(&r).iter().any(|l| l.starts_with("after-the-gap")));
         assert!(screen(&r).iter().any(|l| l.starts_with("line 0 ")));
+    }
+
+    /// Feed the ring's first bytes after a gap restore of a Term that
+    /// printed `before`: what the seam looks like.
+    fn seam(before: &[u8], ring: &[u8]) -> (Term<VoidListener>, Term<VoidListener>) {
+        let mut t = term(20, 5);
+        feed(&mut t, before);
+        let gap = Snapshot::capture(&t, 1).past_a_gap().expect("main screen");
+        let mut r = term(20, 5);
+        gap.restore_into(&mut r, 20, 5);
+        feed(&mut r, ring);
+        (t, r)
+    }
+
+    /// The seam policy: a partial first line with no leading line break
+    /// continues on the saved cursor's line, from its column.
+    #[test]
+    fn past_a_gap_seam_joins_the_first_partial_line_at_the_cursor() {
+        let (_, r) = seam(b"one\r\nprompt$ ", b"tail-of-a-line\r\nnext line\r\n");
+        let s = screen(&r);
+        assert!(s.iter().any(|l| l == "one"), "{s:?}");
+        assert!(s.iter().any(|l| l == "prompt$ tail-of-a-li"), "joined at the cursor, wrapped at 20: {s:?}");
+        assert!(s.iter().any(|l| l == "next line"), "later lines are whole: {s:?}");
+    }
+
+    /// A cursor left at the right margin (wrap pending) starts the ring's
+    /// text at the margin's cell: the pending wrap isn't kept.
+    #[test]
+    fn past_a_gap_seam_at_the_right_margin_overwrites_the_last_cell() {
+        let (t, r) = seam(b"abcdefghijklmnopqrst", b"XY\r\n");
+        assert!(t.grid().cursor.input_needs_wrap, "the saved screen had a pending wrap");
+        let s = screen(&r);
+        assert!(s.iter().any(|l| l == "abcdefghijklmnopqrsX"), "{s:?}");
+        assert!(s.iter().any(|l| l == "Y"), "{s:?}");
+    }
+
+    /// A UTF-8 character cut by the ring's start shows as U+FFFD; the tail
+    /// of a cut escape sequence prints as text and never applies (the seam's
+    /// text is unstyled: the pen was reset too).
+    #[test]
+    fn past_a_gap_seam_shows_a_cut_utf8_char_and_escape_as_text() {
+        // "\xbc" is the tail of 'ü' (C3 BC); "[1;31m" the tail of an SGR.
+        let (_, r) = seam(b"x\r\n", b"\xbcok [1;31mred\r\n");
+        let s = screen(&r);
+        assert!(s.iter().any(|l| l == "\u{FFFD}ok [1;31mred"), "{s:?}");
+        let g = r.grid();
+        let row = (0..g.screen_lines() as i32).find(|&l| (0..g.columns()).map(|c| g[Line(l)][Column(c)].c).collect::<String>().contains("red")).expect("the red row");
+        let cell = &g[Line(row)][Column((0..g.columns()).find(|&c| g[Line(row)][Column(c)].c == 'r').expect("r"))];
+        assert_eq!(cell.fg, Cell::default().fg, "a cut SGR never applies");
     }
 
     /// Past a gap on the alt screen: nothing to keep (no scrollback there).

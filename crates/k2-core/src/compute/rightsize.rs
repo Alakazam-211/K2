@@ -135,7 +135,7 @@ pub fn runs(conn: &Connection, workspace_id: &str, key: &Key, since: i64, limit:
             reason: r.get(2)?,
             secs: started.map(|s| (ended - s).max(0)),
             peak_mem: res.get("peak_mem_bytes").and_then(serde_json::Value::as_u64),
-            peak_working: res.get("peak_working_bytes").and_then(serde_json::Value::as_u64),
+            peak_working: working_peak(&res),
             mem_limit: r.get::<_, Option<i64>>(5)?.and_then(|m| u64::try_from(m).ok()),
             cpu_ms: res.get("cpu_ms").and_then(serde_json::Value::as_u64),
             cpus_asked: r.get::<_, Option<i64>>(6)?.filter(|m| *m > 0).map(|m| m as f64 / 1000.0),
@@ -144,6 +144,17 @@ pub fn runs(conn: &Connection, workspace_id: &str, key: &Key, since: i64, limit:
     })
     .map(|rows| rows.filter_map(Result::ok).collect())
     .unwrap_or_default()
+}
+
+/// A result's working-set peak, when enough live readings stand behind it
+/// (`working_samples`, k2-node-proto `MIN_WORKING_SAMPLES`). A lone
+/// teardown reading (near-zero `anon`) must never shrink the next run.
+fn working_peak(res: &serde_json::Value) -> Option<u64> {
+    let samples = res.get("working_samples").and_then(serde_json::Value::as_u64)?;
+    if samples < u64::from(super::proto::results::MIN_WORKING_SAMPLES) {
+        return None;
+    }
+    res.get("peak_working_bytes").and_then(serde_json::Value::as_u64)
 }
 
 /// Up to a whole GiB (at least 1).
@@ -458,7 +469,7 @@ mod tests {
         let db = crate::db::shared();
         let conn = db.lock();
         let res = |g: u64| format!(r#"{{"artifacts":[],"resources":{{"peak_mem_bytes":{},"mem_source":"cgroup","cpu_ms":250000,"cpu_source":"cgroup"}}}}"#, g << 30);
-        let res_working = |g: u64, w: u64| format!(r#"{{"artifacts":[],"resources":{{"peak_mem_bytes":{},"peak_working_bytes":{},"mem_source":"memory.peak","cpu_ms":1,"cpu_source":"cpu.stat"}}}}"#, g << 30, w << 30);
+        let res_working = |g: u64, w: u64, n: &str| format!(r#"{{"artifacts":[],"resources":{{"peak_mem_bytes":{},"peak_working_bytes":{},{n}"mem_source":"memory.peak","cpu_ms":1,"cpu_source":"cpu.stat"}}}}"#, g << 30, w << 30);
         insert_job(&conn, "a1", "ws", &["cargo", "test"], None, "done", None, 1000, Some(&res(5)), false);
         insert_job(&conn, "a2", "ws", &["cargo", "test"], None, "done", None, 2000, Some(&res(6)), false);
         insert_job(&conn, "a3", "ws", &["cargo", "test"], None, "failed", Some("mem_cap"), 3000, None, false);
@@ -482,9 +493,20 @@ mod tests {
         // The limit holds.
         assert_eq!(runs(&conn, "ws", &key, 0, 1).len(), 1);
         // 0.47.6: a newer node's working set is read.
-        insert_job(&conn, "w1", "ws", &["cargo", "check"], None, "done", None, 1600, Some(&res_working(20, 4)), false);
+        insert_job(&conn, "w1", "ws", &["cargo", "check"], None, "done", None, 1600, Some(&res_working(20, 4, r#""working_samples":3,"#)), false);
         let w = runs(&conn, "ws", &Key::Argv(vec!["cargo".into(), "check".into()]), 0, 50);
         assert_eq!((w[0].peak_mem, w[0].peak_working), (Some(20 << 30), Some(4 << 30)));
         assert_eq!(mem_facts(&w).suggest_bytes, Some(5 << 30));
+        // Review fix: a working set from too few live readings (or none
+        // said) is not used: a 4G job whose only reading was its teardown
+        // (anon near 0) keeps its raw peak, 5G, not 1G.
+        for (id, n) in [("w2", r#""working_samples":1,"#), ("w3", "")] {
+            let argv = ["make", id];
+            insert_job(&conn, id, "ws", &argv, None, "done", None, 1700, Some(&format!(r#"{{"artifacts":[],"resources":{{"peak_mem_bytes":{},"peak_working_bytes":{},{n}"mem_source":"memory.peak","cpu_source":"cpu.stat"}}}}"#, 4u64 << 30, 1u64 << 20)), false);
+            let w = runs(&conn, "ws", &Key::Argv(argv.iter().map(|s| s.to_string()).collect()), 0, 50);
+            assert_eq!((w[0].peak_mem, w[0].peak_working), (Some(4 << 30), None), "{id}");
+            assert_eq!(mem_facts(&w).suggest_bytes, Some(5 << 30), "{id}");
+            assert_eq!(auto_mem(&w, None).map(|(b, _)| b), Some(5 << 30), "{id}");
+        }
     }
 }

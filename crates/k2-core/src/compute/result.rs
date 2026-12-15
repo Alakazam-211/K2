@@ -82,6 +82,7 @@ pub fn resources(j: &JobRow) -> Value {
     // rightsize size by it).
     if let Some(w) = r.get("peak_working_bytes").and_then(Value::as_u64) {
         v["peakWorkingBytes"] = w.into();
+        v["workingSamples"] = r.get("working_samples").cloned().unwrap_or(Value::Null);
     }
     // GPU jobs S4: the job's GPU (the whole device). Only for a --gpu job,
     // so every other job's object is as before.
@@ -494,8 +495,8 @@ mod tests {
         assert_eq!(peak_mem_bytes(&j), Some(1 << 30));
         assert!(resources(&j).get("peakWorkingBytes").is_none(), "an older node: no key");
         let mut w = j.clone();
-        w.summary_json = Some(json!({"artifacts": [], "resources": {"peak_mem_bytes": 20u64 << 30, "peak_working_bytes": 4u64 << 30, "mem_source": "memory.peak", "cpu_source": "cpu.stat"}}).to_string());
-        assert_eq!((resources(&w)["peakMemBytes"].as_u64(), resources(&w)["peakWorkingBytes"].as_u64()), (Some(20 << 30), Some(4 << 30)));
+        w.summary_json = Some(json!({"artifacts": [], "resources": {"peak_mem_bytes": 20u64 << 30, "peak_working_bytes": 4u64 << 30, "working_samples": 12, "mem_source": "memory.peak", "cpu_source": "cpu.stat"}}).to_string());
+        assert_eq!((resources(&w)["peakMemBytes"].as_u64(), resources(&w)["peakWorkingBytes"].as_u64(), resources(&w)["workingSamples"].as_u64()), (Some(20 << 30), Some(4 << 30), Some(12)));
         assert_eq!(host(&j), json!({"start": {"at": 100, "load1": 0.5, "cpus": 12, "steal": 0.3, "jobs": 2}, "end": {"at": 160, "load1": 1.25, "cpus": 12, "steal": null, "jobs": 0}}));
         // GPU jobs S2: a newer node's stamps say quiet and the GPU's busy %.
         j.summary_json = Some(

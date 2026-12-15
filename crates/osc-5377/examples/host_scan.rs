@@ -58,12 +58,15 @@ impl Terminal {
     /// Queues the current viewer state as a new presence sample.
     fn queue_presence(&mut self, reason: Option<PresenceReason>) {
         self.pseq += 1;
-        self.queue.push(Message::Presence {
-            viewers: self.viewers,
-            active: self.active && self.viewers > 0,
-            pseq: self.pseq,
-            reason,
-        });
+        self.queue.push_granted(
+            Message::Presence {
+                viewers: self.viewers,
+                active: self.active && self.viewers > 0,
+                pseq: self.pseq,
+                reason,
+            },
+            &self.session,
+        );
     }
 
     /// Bytes the program printed; returns the replies to write to its input.
@@ -100,15 +103,17 @@ impl Terminal {
 
     /// The host re-attached to the terminal.
     fn attached(&mut self, gen: u64, loss: Loss) {
-        if self.session.may_send(Features::ATTACHED) {
-            self.queue.push(Message::Attached {
+        // Queued under the current grant (refused without one).
+        self.queue.push_granted(
+            Message::Attached {
                 event: AttachEvent::Adopt,
                 gen,
                 loss,
                 cols: 120,
                 rows: 40,
-            });
-        }
+            },
+            &self.session,
+        );
     }
 
     /// Notices that may be written at `now_ms`.

@@ -48,9 +48,12 @@ where
 /// value, starting at 1 and stopping at `u64::MAX` (where every later notice
 /// reads as stale, rather than wrapping to look new).
 ///
-/// `gen` must survive the multiplexer's own restarts: save
-/// [`gen`](PaneCounters::gen) with the pane and restore it with
-/// [`resume`](PaneCounters::resume).
+/// All three must survive the multiplexer's own restarts, together: save
+/// [`gen`](PaneCounters::gen), [`pseq`](PaneCounters::pseq) and
+/// [`rseq`](PaneCounters::rseq) with the pane and restore them with
+/// [`resume`](PaneCounters::resume). Programs never reset the values they
+/// last saw, so counters that restarted at 1 would read as stale. Where they
+/// are stored is the embedding host's choice.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct PaneCounters {
     gen: u64,

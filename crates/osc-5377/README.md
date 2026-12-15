@@ -101,9 +101,10 @@ What the parser enforces:
   drops) still takes effect at once. `NoticeQueue` keeps one pending notice
   of each kind (a pending `loss=gap` is never lost to a newer `attached`),
   sends `presence` at least 150 ms apart with the latest value winning, and
-  `repaint` at most once a second. Write notices with
-  `NoticeQueue::pop_permitted`, which drops any the session may no longer
-  send.
+  `repaint` at most once a second. Queue notices with
+  `NoticeQueue::push_granted` and write them with
+  `NoticeQueue::pop_permitted`, which drops any queued under a grant that
+  has since ended (consent revoked, unsubscribed, or granted again).
 - **Valid output only.** The encoder, the queue and `ProgramState` refuse
   a `Message` the parser would reject (`Message::validate`: counters start
   at 1, no active viewer without a viewer).

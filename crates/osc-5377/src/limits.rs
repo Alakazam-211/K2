@@ -3,7 +3,7 @@
 //! the time, in milliseconds from any monotonic clock.
 
 use crate::host::HostSession;
-use crate::message::{Loss, Message};
+use crate::message::{Features, Loss, Message};
 
 /// At most `N` events in any window of `window_ms` milliseconds, counted
 /// exactly (a sliding window over the last `N` allowed times, not a token
@@ -39,7 +39,8 @@ impl<const N: usize> RateLimit<N> {
     /// The earliest time an event is allowed, given the events allowed so
     /// far: never before the last allowed event, and once the window is
     /// full, not before the oldest of them is `window_ms` old. `u64::MAX`
-    /// when that is past the end of the clock (or `N` is 0).
+    /// when that is past the end of the clock (or `N` is 0): a sentinel,
+    /// not a time [`check`](RateLimit::check) is sure to allow.
     pub fn ready_at(&self) -> u64 {
         if N == 0 {
             return u64::MAX;
@@ -136,9 +137,12 @@ impl RateLimit<1> {
 /// ```
 #[derive(Clone, Debug)]
 pub struct NoticeQueue {
-    attached: Option<Message>,
-    presence: Option<Message>,
-    repaint: Option<Message>,
+    /// Waiting notices: `attached`, `presence`, `repaint`.
+    slots: [Option<Message>; 3],
+    /// The grant epoch each was queued under
+    /// ([`push_granted`](NoticeQueue::push_granted)); `None` from
+    /// [`push`](NoticeQueue::push).
+    tags: [Option<u64>; 3],
     presence_limit: RateLimit<1>,
     repaint_limit: RateLimit<1>,
 }
@@ -153,9 +157,8 @@ impl NoticeQueue {
     /// An empty queue.
     pub const fn new() -> Self {
         NoticeQueue {
-            attached: None,
-            presence: None,
-            repaint: None,
+            slots: [None; 3],
+            tags: [None; 3],
             presence_limit: RateLimit::presence(),
             repaint_limit: RateLimit::repaint(),
         }
@@ -163,53 +166,74 @@ impl NoticeQueue {
 
     /// Queues a notice, replacing an older one of the same verb (an
     /// `attached` with `loss=gap` passes its gap on to the one replacing
-    /// it). Returns
-    /// false, and queues nothing, for a message that is not a notice
-    /// (`attached`, `presence`, `repaint`), is older than the one waiting,
-    /// or is not valid ([`Message::validate`]).
+    /// it). Returns false, and queues nothing, for a message that is not a
+    /// notice (`attached`, `presence`, `repaint`), is older than the one
+    /// waiting, or is not valid ([`Message::validate`]).
+    ///
+    /// A notice queued this way carries no grant, so
+    /// [`pop_permitted`](NoticeQueue::pop_permitted) never writes it: a host
+    /// queues with [`push_granted`](NoticeQueue::push_granted).
     pub fn push(&mut self, msg: Message) -> bool {
+        self.push_tagged(msg, None)
+    }
+
+    /// Queues a notice under the grant `session` has for its feature now
+    /// ([`HostSession::grant_epoch`]). Returns false, and queues nothing,
+    /// when the session may not send it, or as [`push`](NoticeQueue::push)
+    /// does.
+    pub fn push_granted(&mut self, msg: Message, session: &HostSession) -> bool {
+        match msg.feature().and_then(|f| session.grant_epoch(f)) {
+            Some(epoch) => self.push_tagged(msg, Some(epoch)),
+            None => false,
+        }
+    }
+
+    fn push_tagged(&mut self, msg: Message, tag: Option<u64>) -> bool {
         if msg.validate().is_err() {
             return false;
         }
-        let mut msg = msg;
-        let slot = match msg {
-            Message::Attached { .. } => &mut self.attached,
-            Message::Presence { .. } => &mut self.presence,
-            Message::Repaint { .. } => &mut self.repaint,
-            _ => return false,
+        let Some(i) = msg.feature().and_then(Features::slot) else {
+            return false;
         };
-        if let Some(waiting) = *slot {
+        let mut msg = msg;
+        if let Some(waiting) = self.slots[i] {
             if counter(&waiting) >= counter(&msg) {
                 return false;
             }
-            // A gap the program has not been told about yet stays: the
-            // newer notice keeps the newest event, gen and size, and the gap.
-            if let (
-                Message::Attached {
-                    loss: Loss::Gap, ..
-                },
-                Message::Attached { loss, .. },
-            ) = (&waiting, &mut msg)
-            {
-                *loss = Loss::Gap;
+            // A gap the program has not been told about yet stays, under
+            // the same grant: the newer notice keeps the newest event, gen
+            // and size, and the gap.
+            if self.tags[i] == tag {
+                if let (
+                    Message::Attached {
+                        loss: Loss::Gap, ..
+                    },
+                    Message::Attached { loss, .. },
+                ) = (&waiting, &mut msg)
+                {
+                    *loss = Loss::Gap;
+                }
             }
         }
-        *slot = Some(msg);
+        self.slots[i] = Some(msg);
+        self.tags[i] = tag;
         true
     }
 
     /// Like [`pop`](NoticeQueue::pop), but first drops every waiting notice
-    /// `session` may not send now (consent ended, or the program no longer
-    /// subscribes to it). A host writes notices through this, so a notice
-    /// queued under an earlier subscription or reader never reaches the
-    /// program.
+    /// that was not queued under the grant `session` holds now for its
+    /// feature: consent ended, the program unsubscribed, or the grant ended
+    /// and began again (a new reader, or the same reader resubscribing)
+    /// since it was queued. Notices from [`push`](NoticeQueue::push) carry
+    /// no grant and are dropped too. A host writes notices through this, so
+    /// one queued for an earlier grant or reader never reaches the program.
     pub fn pop_permitted(&mut self, now_ms: u64, session: &HostSession) -> Option<Message> {
-        for slot in [&mut self.attached, &mut self.presence, &mut self.repaint] {
-            let permitted = slot
+        for (slot, tag) in self.slots.iter_mut().zip(self.tags) {
+            let current = slot
                 .as_ref()
                 .and_then(Message::feature)
-                .is_some_and(|f| session.may_send(f));
-            if !permitted {
+                .and_then(|f| session.grant_epoch(f));
+            if tag.is_none() || current != tag {
                 *slot = None;
             }
         }
@@ -219,32 +243,41 @@ impl NoticeQueue {
     /// The next notice to write at `now_ms`, if one may leave now:
     /// `attached` first, then `presence`, then `repaint`.
     pub fn pop(&mut self, now_ms: u64) -> Option<Message> {
-        if let Some(msg) = self.attached.take() {
+        let [attached, presence, repaint] = &mut self.slots;
+        if let Some(msg) = attached.take() {
             return Some(msg);
         }
-        if self.presence.is_some() && self.presence_limit.try_acquire(now_ms) {
-            return self.presence.take();
+        if presence.is_some() && self.presence_limit.try_acquire(now_ms) {
+            return presence.take();
         }
-        if self.repaint.is_some() && self.repaint_limit.try_acquire(now_ms) {
-            return self.repaint.take();
+        if repaint.is_some() && self.repaint_limit.try_acquire(now_ms) {
+            return repaint.take();
         }
         None
     }
 
     /// When [`pop`](NoticeQueue::pop) next has something: `now_ms` if a
-    /// notice may leave already, a later time if every waiting notice is
-    /// held back, or `None` when the queue is empty.
+    /// notice may leave already, or a later time if every waiting notice is
+    /// held back. `None` when nothing can ever leave: the queue is empty, or
+    /// each waiting notice's turn would come after the end of the clock
+    /// (`u64::MAX`), so there is no deadline worth waiting for.
     pub fn next_ready(&self, now_ms: u64) -> Option<u64> {
+        let [attached, presence, repaint] = &self.slots;
         let mut at: Option<u64> = None;
         let mut consider = |t: u64| at = Some(at.map_or(t, |a| a.min(t)));
-        if self.attached.is_some() {
+        if attached.is_some() {
             consider(now_ms);
         }
-        if self.presence.is_some() {
-            consider(self.presence_limit.ready_at().max(now_ms));
-        }
-        if self.repaint.is_some() {
-            consider(self.repaint_limit.ready_at().max(now_ms));
+        for (waiting, limit) in [
+            (presence, &self.presence_limit),
+            (repaint, &self.repaint_limit),
+        ] {
+            let t = limit.ready_at().max(now_ms);
+            // ready_at is u64::MAX when the turn is past the end of the
+            // clock: only a time the limit would really allow counts.
+            if waiting.is_some() && limit.check(t) {
+                consider(t);
+            }
         }
         at
     }
@@ -252,18 +285,13 @@ impl NoticeQueue {
     /// Drops every waiting notice (for example when the reader's consent
     /// ends). The rate limits keep their history.
     pub fn clear(&mut self) {
-        self.attached = None;
-        self.presence = None;
-        self.repaint = None;
+        self.slots = [None; 3];
+        self.tags = [None; 3];
     }
 
     /// The bytes the waiting notices would take on the wire.
     pub fn pending_bytes(&self) -> usize {
-        [self.attached, self.presence, self.repaint]
-            .iter()
-            .flatten()
-            .map(Message::encoded_len)
-            .sum()
+        self.slots.iter().flatten().map(Message::encoded_len).sum()
     }
 }
 
@@ -360,27 +388,117 @@ mod tests {
         };
         assert!(host.receive(&subscribe, 0).is_some());
         let mut queue = NoticeQueue::new();
-        assert!(queue.push(presence(1)));
-        assert!(queue.push(Message::Repaint {
+        assert!(queue.push_granted(presence(1), &host));
+        // repaint is not subscribed: refused when granted, dropped when
+        // pushed without a grant.
+        let repaint = Message::Repaint {
             rseq: 1,
-            reason: None
-        }));
-        // repaint is not subscribed: dropped, never written.
+            reason: None,
+        };
+        assert!(!queue.push_granted(repaint, &host));
+        assert!(queue.push(repaint));
         assert_eq!(queue.pop_permitted(0, &host), Some(presence(1)));
         assert_eq!(queue.pop_permitted(2000, &host), None);
         assert_eq!(queue.next_ready(2000), None);
         // Queued, then unsubscribed before the write.
-        assert!(queue.push(presence(2)));
+        assert!(queue.push_granted(presence(2), &host));
         assert!(host
             .receive(&Message::Unsubscribe { nonce: None }, 1)
             .is_some());
         assert_eq!(queue.pop_permitted(2000, &host), None);
         // Queued, then consent ended.
         assert!(host.receive(&subscribe, 2).is_some());
-        assert!(queue.push(presence(3)));
+        assert!(queue.push_granted(presence(3), &host));
         host.revoke_consent();
         assert_eq!(queue.pop_permitted(2000, &host), None);
         assert_eq!(queue.pending_bytes(), 0);
+    }
+
+    fn granted_host(features: crate::Features) -> HostSession {
+        let mut host = HostSession::new(crate::Features::ALL);
+        host.grant_consent();
+        let subscribe = Message::Subscribe {
+            features,
+            nonce: None,
+        };
+        assert!(host.receive(&subscribe, 0).is_some());
+        host
+    }
+
+    #[test]
+    fn a_notice_from_before_a_reader_change_never_reaches_the_new_reader() {
+        use crate::{Features, Loss};
+        let mut host = granted_host(Features::ATTACHED);
+        let mut queue = NoticeQueue::new();
+        assert!(queue.push_granted(attached(1, Loss::None, 80), &host));
+        // Reader change, then a new reader asks for the same feature,
+        // all before the queue is drained.
+        host.revoke_consent();
+        host.grant_consent();
+        let again = Message::Subscribe {
+            features: Features::ATTACHED,
+            nonce: None,
+        };
+        assert!(host.receive(&again, 2000).is_some());
+        assert_eq!(queue.pop_permitted(2000, &host), None);
+    }
+
+    #[test]
+    fn a_notice_from_before_an_unsubscribe_and_resubscribe_is_dropped() {
+        use crate::Features;
+        let mut host = granted_host(Features::PRESENCE);
+        let mut queue = NoticeQueue::new();
+        let presence = Message::Presence {
+            viewers: 1,
+            active: true,
+            pseq: 1,
+            reason: None,
+        };
+        assert!(queue.push_granted(presence, &host));
+        assert!(host
+            .receive(&Message::Unsubscribe { nonce: None }, 1)
+            .is_some());
+        let again = Message::Subscribe {
+            features: Features::PRESENCE,
+            nonce: None,
+        };
+        assert!(host.receive(&again, 2).is_some());
+        assert_eq!(queue.pop_permitted(2, &host), None);
+    }
+
+    #[test]
+    fn a_grant_that_never_ended_still_delivers() {
+        use crate::{Features, Loss};
+        let mut host = granted_host(Features::ATTACHED | Features::PRESENCE);
+        let mut queue = NoticeQueue::new();
+        assert!(queue.push_granted(attached(1, Loss::Gap, 80), &host));
+        // A narrower replacement that keeps attached does not end its grant.
+        let narrower = Message::Subscribe {
+            features: Features::ATTACHED,
+            nonce: None,
+        };
+        assert!(host.receive(&narrower, 1).is_some());
+        assert_eq!(
+            queue.pop_permitted(1, &host),
+            Some(attached(1, Loss::Gap, 80))
+        );
+    }
+
+    #[test]
+    fn next_ready_never_names_a_turn_past_the_end_of_the_clock() {
+        let mut queue = NoticeQueue::new();
+        assert!(queue.push(Message::Repaint {
+            rseq: 1,
+            reason: None
+        }));
+        assert!(queue.pop(u64::MAX - 1).is_some());
+        assert!(queue.push(Message::Repaint {
+            rseq: 2,
+            reason: None
+        }));
+        // pop(u64::MAX) can never return it: no deadline to wait for.
+        assert_eq!(queue.pop(u64::MAX), None);
+        assert_eq!(queue.next_ready(u64::MAX - 1), None);
     }
 
     #[test]

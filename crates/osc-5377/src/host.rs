@@ -22,7 +22,9 @@ use crate::message::{Features, Message};
 ///
 /// **Replies are limited** to 4 in any second. A request over the limit gets
 /// no reply and adds nothing, but anything it takes away (an `unsubscribe`,
-/// `features=none`, a narrower replacement) is taken away at once.
+/// `features=none`, a narrower replacement) is taken away at once: a mixed
+/// replacement leaves the intersection of the current grant, the request
+/// and the supported features.
 ///
 /// ```
 /// use osc_5377::{Features, HostSession, Message};
@@ -44,6 +46,10 @@ pub struct HostSession {
     consent: bool,
     subscribed: Features,
     replies: RateLimit<{ crate::limits::REPLIES_PER_SECOND }>,
+    /// Per feature (attached, presence, repaint): how many times its grant
+    /// has ended. A notice queued under one grant is never written under a
+    /// later one.
+    epochs: [u64; 3],
 }
 
 impl HostSession {
@@ -56,6 +62,7 @@ impl HostSession {
             consent: false,
             subscribed: Features::NONE,
             replies: RateLimit::replies(),
+            epochs: [0; 3],
         }
     }
 
@@ -78,7 +85,31 @@ impl HostSession {
     /// and drop the subscription.
     pub fn revoke_consent(&mut self) {
         self.consent = false;
-        self.subscribed = Features::NONE;
+        self.set_subscribed(Features::NONE);
+    }
+
+    /// Replaces the grant; every feature that leaves it starts a new grant
+    /// epoch, so notices queued under the old grant are never written.
+    fn set_subscribed(&mut self, granted: Features) {
+        for (f, _) in Features::TOKENS {
+            if self.subscribed.contains(f) && !granted.contains(f) {
+                if let Some(i) = f.slot() {
+                    self.epochs[i] = self.epochs[i].wrapping_add(1);
+                }
+            }
+        }
+        self.subscribed = granted;
+    }
+
+    /// The grant a notice for `feature` is queued under: `Some` only while
+    /// it may be sent ([`may_send`](HostSession::may_send)), and different
+    /// after every time that grant ended (unsubscribe, a narrower
+    /// subscribe, consent revoked), even if the feature is granted again.
+    pub fn grant_epoch(&self, feature: Features) -> Option<u64> {
+        if !self.may_send(feature) {
+            return None;
+        }
+        feature.slot().map(|i| self.epochs[i])
     }
 
     /// The features currently subscribed.
@@ -143,7 +174,7 @@ impl HostSession {
         };
         if self.replies.try_acquire(now_ms) {
             if let Some(granted) = asked {
-                self.subscribed = granted;
+                self.set_subscribed(granted);
             }
             return Some(reply);
         }
@@ -151,7 +182,7 @@ impl HostSession {
         // request drops is dropped now. A burst of requests can never keep
         // notices flowing after an unsubscribe.
         if let Some(granted) = asked {
-            self.subscribed = self.subscribed & granted;
+            self.set_subscribed(self.subscribed & granted);
         }
         None
     }

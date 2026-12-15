@@ -30,7 +30,9 @@ The first release, following draft v1 of the OSC 5377 specification.
   `loss=gap` not yet taken survives a newer clean `attached`.
 - `NoticeQueue` and `RateLimit`: one pending notice per kind (a pending
   gap is kept), `presence` at least 150 ms apart with the latest value
-  winning, `repaint` at most once a second; `pop_permitted` drops notices
-  the session may no longer send. `RateLimit` refuses a clock that went
+  winning, `repaint` at most once a second. `push_granted` tags a notice
+  with the session's grant (`HostSession::grant_epoch`); `pop_permitted`
+  writes only notices whose grant is still the one in force. `next_ready`
+  names no turn past the end of the clock. `RateLimit` refuses a clock that went
   back and holds at the end of the clock.
 - `mux`: per-pane counters and combining outer clients' viewers.

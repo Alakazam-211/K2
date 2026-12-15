@@ -70,6 +70,17 @@ impl Features {
         self.0 & other.0 == other.0
     }
 
+    /// The position of a single feature (0 `attached`, 1 `presence`,
+    /// 2 `repaint`); `None` for any other set.
+    pub(crate) const fn slot(self) -> Option<usize> {
+        match self.0 {
+            1 => Some(0),
+            2 => Some(1),
+            4 => Some(2),
+            _ => None,
+        }
+    }
+
     /// True for the empty set.
     pub const fn is_empty(self) -> bool {
         self.0 == 0

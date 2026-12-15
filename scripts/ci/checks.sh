@@ -300,7 +300,7 @@ part_web() {
 part_rust_check() {
     step "cargo check -D warnings, all targets"
     RUSTFLAGS="-D warnings" cargo check -p k2-core -p k2-client -p k2-daemon-ctx -p k2-docs -p k2-sql -p k2-desktop -p k2-daemon -p k2-embed -p k2-node-proto -p k2-node \
-        -p k2-root-proto -p k2-root-helper -p k2-app-engine -p kessel-pty -p k2-ptyd -p k2-release-keys -p k2-export \
+        -p k2-root-proto -p k2-root-helper -p k2-app-engine -p kessel-pty -p k2-ptyd -p kessel-grid -p kessel-wire -p k2-release-keys -p k2-export \
         -p k2-deskd-proto -p k2-deskd -p k2-deckrender -p k2-scenerender --all-targets
     step "cargo check airgap feature"
     RUSTFLAGS="-D warnings" cargo check -p k2-core -p k2-daemon --features airgap --all-targets
@@ -309,6 +309,9 @@ part_rust_check() {
     # trailing -W warnings puts clippy's own warnings back to warnings.
     step "clippy deny-level lints, k2-core"
     RUSTFLAGS="-D warnings" cargo clippy --locked -p k2-core --all-targets --no-deps -- -W warnings
+    # The Kessel terminal crates are published: all clippy warnings deny.
+    step "clippy -D warnings, kessel-grid and kessel-wire"
+    RUSTFLAGS="-D warnings" cargo clippy --locked -p kessel-grid -p kessel-wire --all-targets --no-deps -- -D warnings
     step "clippy deny-level lints, k2-daemon-ctx"
     RUSTFLAGS="-D warnings" cargo clippy --locked -p k2-daemon-ctx --all-targets --no-deps -- -W warnings
     step "clippy deny-level lints, k2-docs"
@@ -380,9 +383,9 @@ part_rust_test() {
     cargo build -p k2-ptyd --bin k2-ptyd
 
     # Whole-crate suites with default features: one cargo build graph and one
-    # unified nextest pool across all 17 crates.
+    # unified nextest pool across all 19 crates.
     step "cargo nextest workspace crates (default features)"
-    cargo nextest run --profile ci -p k2-client -p k2-brand -p k2-daemon-ctx -p k2-docs -p k2-sql -p k2-desktop -p k2-embed -p kessel-pty -p k2-ptyd -p k2-deskd-proto -p k2-deskd -p k2-release-keys -p k2-root-helper -p k2-node-proto -p k2-node -p k2-redact -p k2-app-engine ${shard_args[@]+"${shard_args[@]}"}
+    cargo nextest run --profile ci -p k2-client -p k2-brand -p k2-daemon-ctx -p k2-docs -p k2-sql -p k2-desktop -p k2-embed -p kessel-pty -p k2-ptyd -p kessel-grid -p kessel-wire -p k2-deskd-proto -p k2-deskd -p k2-release-keys -p k2-root-helper -p k2-node-proto -p k2-node -p k2-redact -p k2-app-engine ${shard_args[@]+"${shard_args[@]}"}
 
     # Hostile-worker suites (k2-export, k2-deckrender, k2-scenerender all
     # share the empty marker feature test-hostile).
@@ -408,6 +411,9 @@ part_rust_test() {
     cargo nextest run --profile ci -p k2-daemon --lib --test it_contract --test it_compute --test it_apps --test it_chat --test grant_hook_integration -E '(kind(lib) & (test(root_helper::) | test(root_helper_routes::update_version_tests::) | test(mail::helper::) | test(update_routes::tests::daemon_update) | test(cell_server::) | test(front443::) | test(mail::front_listener::) | test(compute_) | test(route_policy) | test(apps::) | test(chat_pass::) | test(tool_hook_worker::) | test(sew_mgmt::))) | binary(grant_hook_integration) | (binary(it_contract) & test(/^(contract_routes|app_api_integration)::/)) | (binary(it_compute) & test(/^(compute_integration|compute_results_integration|compute_secret_integration|compute_place_integration)::/)) | (binary(it_apps) & test(/^(apps_runtime_integration|apps_door_integration|apps_gateway_link_integration)::/)) | (binary(it_chat) & test(/^(chat_pass_integration|chat_pass_mint_integration)::/))' ${shard_args[@]+"${shard_args[@]}"}
 
     if [ "$SHARD_INDEX" -eq 1 ]; then
+        # nextest runs no doctests; these crates' README examples are doctests.
+        step "doctests kessel-grid, kessel-wire"
+        cargo test --doc -p kessel-grid -p kessel-wire
         step "cargo check k2-root-helper test-keys examples"
         cargo check -p k2-root-helper --features test-keys --examples
         step "root helper and daemon unit shell tests (parallel)"

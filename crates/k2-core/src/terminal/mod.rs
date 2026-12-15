@@ -17,6 +17,9 @@ mod font_renderer;
 // broadcast, no ring, no APC. Uses alacritty's built-in
 // EventLoop::spawn() rather than a custom reader.
 pub mod daemon_pty;
+// 0.47.6: OSC 7501 program status read passively from PTY output, as an
+// unverified display hint (prd-osc7501-status-v3).
+pub mod osc_status;
 // 0.46.20: who a write into a live session acts for.
 pub mod write_floor;
 // Sandbox P1 — SandboxBackend seam. Extracts the single backend-specific

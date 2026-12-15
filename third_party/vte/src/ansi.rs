@@ -12,7 +12,7 @@ use alloc::borrow::ToOwned;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::convert::TryFrom;
-use core::fmt::{self, Display, Formatter, Write};
+use core::fmt::{self, Display, Formatter};
 #[cfg(feature = "std")]
 use core::ops::Mul;
 use core::ops::{Add, Sub};
@@ -1329,16 +1329,16 @@ where
     fn osc_dispatch(&mut self, params: &[&[u8]], bell_terminated: bool) {
         let terminator = if bell_terminated { "\x07" } else { "\x1b\\" };
 
+        // K2 patch: log the OSC number (at most 8 digits) and the payload
+        // size only, never payload bytes (an unknown OSC can carry text a
+        // program never meant for a log).
         fn unhandled(params: &[&[u8]]) {
-            let mut buf = String::new();
-            for items in params {
-                buf.push('[');
-                for item in *items {
-                    let _ = write!(buf, "{:?}", *item as char);
-                }
-                buf.push_str("],");
-            }
-            debug!("[unhandled osc_dispatch]: [{}] at line {}", &buf, line!());
+            let num = params
+                .first()
+                .filter(|n| !n.is_empty() && n.len() <= 8 && n.iter().all(u8::is_ascii_digit))
+                .and_then(|n| str::from_utf8(n).ok());
+            let len: usize = params.iter().map(|p| p.len()).sum();
+            debug!("[unhandled osc_dispatch]: osc={:?} len={}", num, len);
         }
 
         if params.is_empty() || params[0].is_empty() {

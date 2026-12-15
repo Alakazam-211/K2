@@ -1595,7 +1595,10 @@ mod tests {
             ..k2_hosted
         };
         let err = issue_extra_name("autoconfig.acme.k2.dev", &k2dev).expect_err("k2.dev");
-        assert!(err.contains("cert.k2.dev"), "{err}");
+        assert!(err.contains(k2_core::hosts::cert_broker_host()), "{err}");
+        if k2_core::brand::BRAND_ID == "k2" {
+            assert!(err.contains("cert.k2.dev"), "{err}");
+        }
     }
 
     #[test]

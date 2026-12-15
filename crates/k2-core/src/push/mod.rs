@@ -3694,14 +3694,27 @@ mod tests {
     fn dispatch_urls_add_the_k5_twin_only_with_the_switch_on() {
         use crate::control_hosts::SWITCH_ENV;
         let url = format!("{DEFAULT_GATEWAY_URL}/push/dispatch");
+        let with = |on: bool| -> Vec<String> {
+            std::iter::once(DEFAULT_GATEWAY_URL)
+                .chain(crate::control_hosts::twins_now(crate::hosts::PUSH_GATEWAY_FALLBACKS, on))
+                .map(|b| format!("{b}/push/dispatch"))
+                .collect()
+        };
+        let k2 = crate::brand::BRAND_ID == "k2";
         let off = crate::test_env::EnvVar::set(SWITCH_ENV, "0");
-        assert_eq!(dispatch_urls(&url).all(), ["https://push.k2.dev/push/dispatch"]);
+        assert_eq!(dispatch_urls(&url).all(), with(false).as_slice());
+        if k2 {
+            assert_eq!(dispatch_urls(&url).all(), ["https://push.k2.dev/push/dispatch"]);
+        }
         drop(off);
         let _on = crate::test_env::EnvVar::set(SWITCH_ENV, "1");
-        assert_eq!(
-            dispatch_urls(&url).all(),
-            ["https://push.k2.dev/push/dispatch", "https://push.k5.dev/push/dispatch"]
-        );
+        assert_eq!(dispatch_urls(&url).all(), with(true).as_slice());
+        if k2 {
+            assert_eq!(
+                dispatch_urls(&url).all(),
+                ["https://push.k2.dev/push/dispatch", "https://push.k5.dev/push/dispatch"]
+            );
+        }
         assert_eq!(dispatch_urls("https://staging.example/push/dispatch").all(), ["https://staging.example/push/dispatch"]);
         assert_eq!(
             dispatch_urls("https://push.k2.devil.example/push/dispatch").all(),

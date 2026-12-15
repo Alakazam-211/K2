@@ -861,7 +861,10 @@ mod tests {
         let _g = crate::test_env::lock();
         let _e = crate::test_env::EnvVar::remove(RELAY_DEFAULT_ENV);
         let cfg = TunnelConfig::default();
-        assert_eq!(cfg.server_addr, "relay.k2.dev");
+        assert_eq!(cfg.server_addr, DEFAULT_SERVER_HOST);
+        if crate::brand::BRAND_ID == "k2" {
+            assert_eq!(cfg.server_addr, "relay.k2.dev");
+        }
         assert!(
             super::super::relay_list::valid_host(&cfg.server_addr),
             "the default must pass the relay-list host check"
@@ -869,7 +872,7 @@ mod tests {
         assert_eq!(cfg.server_port, 7000);
         let parsed: TunnelConfig =
             serde_json::from_str(r#"{"token":"t"}"#).expect("a file without server_addr");
-        assert_eq!(parsed.server_addr, "relay.k2.dev", "the serde default is the name too");
+        assert_eq!(parsed.server_addr, DEFAULT_SERVER_HOST, "the serde default is the name too");
         assert!(cfg.token.is_empty());
         assert!(cfg.local_port.is_none());
         assert!(!cfg.auto_start, "auto_start must default off");
@@ -1142,7 +1145,10 @@ mod tests {
     fn default_config_relay_list_is_the_relay_name() {
         let _g = crate::test_env::lock();
         let _e = crate::test_env::EnvVar::remove(RELAY_DEFAULT_ENV);
-        assert_eq!(DEFAULT_SERVER_HOST, "relay.k2.dev");
+        assert_eq!(DEFAULT_SERVER_HOST, crate::hosts::RELAY_HOST);
+        if crate::brand::BRAND_ID == "k2" {
+            assert_eq!(DEFAULT_SERVER_HOST, "relay.k2.dev");
+        }
         assert_eq!(
             TunnelConfig::default().relay_list(),
             vec![RelayEndpoint {

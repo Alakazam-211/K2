@@ -1273,12 +1273,24 @@ mod tests {
     fn the_switch_off_is_one_host_and_no_k5_dial() {
         use crate::control_hosts::SWITCH_ENV;
         let _no_url = crate::test_env::EnvVar::remove(cert_broker::BROKER_URL_ENV);
+        let with = |on: bool| -> Vec<String> {
+            std::iter::once(cert_broker::DEFAULT_BROKER_URL)
+                .chain(crate::control_hosts::twins_now(crate::hosts::CERT_BROKER_FALLBACKS, on))
+                .map(str::to_string)
+                .collect()
+        };
         let off = crate::test_env::EnvVar::set(SWITCH_ENV, "0");
-        assert_eq!(cert_broker::broker_urls().all(), [cert_broker::DEFAULT_BROKER_URL]);
-        assert_eq!(cert_broker::DEFAULT_BROKER_URL, "https://cert.k2.dev/cert");
+        assert_eq!(cert_broker::broker_urls().all(), with(false).as_slice());
+        if crate::brand::BRAND_ID == "k2" {
+            assert_eq!(cert_broker::broker_urls().all(), [cert_broker::DEFAULT_BROKER_URL]);
+            assert_eq!(cert_broker::DEFAULT_BROKER_URL, "https://cert.k2.dev/cert");
+        }
         drop(off);
         let _on = crate::test_env::EnvVar::set(SWITCH_ENV, "1");
-        assert_eq!(cert_broker::broker_urls().all(), ["https://cert.k2.dev/cert", "https://cert.k5.dev/cert"]);
+        assert_eq!(cert_broker::broker_urls().all(), with(true).as_slice());
+        if crate::brand::BRAND_ID == "k2" {
+            assert_eq!(cert_broker::broker_urls().all(), ["https://cert.k2.dev/cert", "https://cert.k5.dev/cert"]);
+        }
 
         let (url, url_hits) = serve(http("500 Internal Server Error", "", r#"{"error":"x","detail":"y"}"#));
         let _url = crate::test_env::EnvVar::set(cert_broker::BROKER_URL_ENV, &url);

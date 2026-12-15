@@ -474,12 +474,12 @@ fn a_legacy_tunnel_json_dials_the_relay_name() {
             let st = start(None, 57839, &FrpcBinary::Explicit(long_lived_frpc(&dir)))
                 .expect("start");
             let toml = std::fs::read_to_string(frpc_config_path()).expect("frpc.toml");
-            assert!(toml.contains("serverAddr = \"relay.k2.dev\""), "{relays:?}\n{toml}");
+            assert!(toml.contains(&format!("serverAddr = \"{}\"", config::DEFAULT_SERVER_HOST)), "{relays:?}\n{toml}");
             assert!(toml.contains("serverPort = 7000"), "{toml}");
-            assert_eq!(st.server_addr.as_deref(), Some("relay.k2.dev"));
+            assert_eq!(st.server_addr.as_deref(), Some(config::DEFAULT_SERVER_HOST));
             assert_eq!(st.relay_primary, Some(true));
             assert_eq!(st.failover, None, "one name: nothing to fail over to");
-            assert_eq!(st.relay_list.relays, vec!["relay.k2.dev:7000"]);
+            assert_eq!(st.relay_list.relays, vec![format!("{}:7000", config::DEFAULT_SERVER_HOST)]);
             assert!(st.relay_list.replaced.as_ref().is_some_and(|r| r[0] == "178.156.232.105:7000"));
             stop("test").expect("stop");
             assert_eq!(
@@ -1034,9 +1034,9 @@ fn an_adopted_frpc_on_the_old_ip_moves_to_the_name_with_jitter() {
             "adopted, not respawned"
         );
         wait_until("the jittered move to relay.k2.dev", 10, || {
-            status().server_addr.as_deref() == Some("relay.k2.dev")
+            status().server_addr.as_deref() == Some(config::DEFAULT_SERVER_HOST)
                 && std::fs::read_to_string(frpc_config_path())
-                    .map(|t| t.contains("serverAddr = \"relay.k2.dev\""))
+                    .map(|t| t.contains(&format!("serverAddr = \"{}\"", config::DEFAULT_SERVER_HOST)))
                     .unwrap_or(false)
         });
         let deadline = Instant::now() + Duration::from_secs(5);

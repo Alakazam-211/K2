@@ -833,7 +833,7 @@ mod tests {
     /// old baked relays (D11 with no list stored or served).
     fn relays() -> Vec<String> {
         k2_core::tunnel::relay_list::guard_hosts(&k2_core::tunnel::config::TunnelConfig {
-            server_addr: "relay.k2.dev".to_string(),
+            server_addr: k2_core::tunnel::config::DEFAULT_SERVER_HOST.to_string(),
             ..Default::default()
         })
         .into_iter()
@@ -845,7 +845,7 @@ mod tests {
     fn dns_with_relay() -> FakeDns {
         let mut dns = FakeDns::default();
         dns.a
-            .insert("relay.k2.dev".into(), vec!["147.135.65.8".parse().unwrap()]);
+            .insert(k2_core::tunnel::config::DEFAULT_SERVER_HOST.into(), vec!["147.135.65.8".parse().unwrap()]);
         dns
     }
 
@@ -1318,10 +1318,10 @@ mod tests {
     /// the stored list names something else → refused.
     #[test]
     fn refuse_the_relay_names_address_as_origin() {
-        let hosts: Vec<String> = vec!["203.0.113.50".into(), "relay.k2.dev".into()];
+        let hosts: Vec<String> = vec!["203.0.113.50".into(), k2_core::tunnel::config::DEFAULT_SERVER_HOST.into()];
         let mut dns = dns_with_relay();
         dns.a.insert("mail.acme.dev".into(), vec!["147.135.65.8".parse().unwrap()]);
-        assert_refused_as_relay("147.135.65.8", "relay.k2.dev", &dns, &hosts);
+        assert_refused_as_relay("147.135.65.8", k2_core::tunnel::config::DEFAULT_SERVER_HOST, &dns, &hosts);
     }
 
     /// PRD test 18: the relay k2.dev served as `active` (any served relay
@@ -1330,7 +1330,7 @@ mod tests {
     #[test]
     fn refuse_the_served_active_relay_as_origin() {
         let hosts: Vec<String> = vec![
-            "relay.k2.dev".into(),
+            k2_core::tunnel::config::DEFAULT_SERVER_HOST.into(),
             "pool-14.relays.example".into(),
         ];
         let mut dns = dns_with_relay();
@@ -1367,7 +1367,7 @@ mod tests {
             {
                 let mut d = FakeDns::default();
                 d.a.insert("mail.acme.dev".into(), vec!["203.0.113.7".parse().unwrap()]);
-                d.a_err.insert("relay.k2.dev".into(), DnsError::Other("timeout".into()));
+                d.a_err.insert(k2_core::tunnel::config::DEFAULT_SERVER_HOST.into(), DnsError::Other("timeout".into()));
                 d
             },
         ] {
@@ -1376,11 +1376,11 @@ mod tests {
             let v: serde_json::Value = serde_json::from_str(&set.body).expect("json");
             assert_eq!(v["error"]["code"], "relay_check", "{}", set.body);
             let hint = v["error"]["hint"].as_str().expect("hint");
-            assert!(hint.contains("could not resolve relay name relay.k2.dev; retry"), "{hint}");
+            assert!(hint.contains(&format!("could not resolve relay name {}; retry", k2_core::tunnel::config::DEFAULT_SERVER_HOST)), "{hint}");
             assert_eq!((helo, cp), (0, 0), "Stalwart and k2.dev must not be called");
             assert_eq!(show.status, "200 OK", "{}", show.body);
             let v: serde_json::Value = serde_json::from_str(&show.body).expect("json");
-            assert_eq!(v["relayCheck"]["unresolved"], serde_json::json!(["relay.k2.dev"]), "{v}");
+            assert_eq!(v["relayCheck"]["unresolved"], serde_json::json!([k2_core::tunnel::config::DEFAULT_SERVER_HOST]), "{v}");
         }
     }
 

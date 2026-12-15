@@ -1216,12 +1216,25 @@ mod tests {
     fn control_plane_bases_add_the_k5_twin_only_with_the_switch_on() {
         use crate::control_hosts::SWITCH_ENV;
         let _unset = crate::test_env::EnvVar::remove(CONTROL_PLANE_BASE_ENV);
+        let with = |on: bool| -> Vec<String> {
+            std::iter::once(DEFAULT_CONTROL_PLANE_BASE)
+                .chain(crate::control_hosts::twins_now(crate::hosts::CONNECT_FALLBACKS, on))
+                .map(str::to_string)
+                .collect()
+        };
+        let k2 = crate::brand::BRAND_ID == "k2";
         {
             let _off = crate::test_env::EnvVar::set(SWITCH_ENV, "0");
-            assert_eq!(control_plane_bases().all(), ["https://connect.k2.dev"]);
+            assert_eq!(control_plane_bases().all(), with(false).as_slice());
+            if k2 {
+                assert_eq!(control_plane_bases().all(), ["https://connect.k2.dev"]);
+            }
         }
         let _on = crate::test_env::EnvVar::set(SWITCH_ENV, "1");
-        assert_eq!(control_plane_bases().all(), ["https://connect.k2.dev", "https://connect.k5.dev"]);
+        assert_eq!(control_plane_bases().all(), with(true).as_slice());
+        if k2 {
+            assert_eq!(control_plane_bases().all(), ["https://connect.k2.dev", "https://connect.k5.dev"]);
+        }
         let _custom = crate::test_env::EnvVar::set(CONTROL_PLANE_BASE_ENV, "http://127.0.0.1:9999/");
         assert_eq!(control_plane_bases().all(), ["http://127.0.0.1:9999"]);
     }

@@ -1239,7 +1239,8 @@ const GIB: u64 = 1 << 30;
 /// is the larger of 10 % of the disk and 30 GB).
 pub const DEFAULT_DISK_FLOOR_BYTES: u64 = 30 * GIB;
 
-/// Threshold alerts from one health report (§10.2). `floor_bytes` = the
+/// Threshold alerts from one health report (§10.2), except a pending
+/// reboot ([`super::reboot_round`]). `floor_bytes` = the
 /// policy's disk floor; `security_since` = when security updates were
 /// first seen pending. Facts only, never log text.
 pub fn threshold_alerts(node: &str, f: &Health, floor_bytes: u64, security_since: Option<i64>, now: i64) -> Vec<Alert> {
@@ -1265,9 +1266,9 @@ pub fn threshold_alerts(node: &str, f: &Health, floor_bytes: u64, security_since
             });
         }
     }
-    if f.updates.as_ref().and_then(|u| u.reboot_required) == Some(true) {
-        out.push(Alert { kind: "reboot_required", text: format!("{node}: an update needs a reboot") });
-    }
+    // A pending reboot is no alert of its own (prd-compute-care-0476 6a):
+    // every such node goes on one list and one card (`reboot_round`),
+    // never during a release.
     if !f.executor.reachable {
         out.push(Alert { kind: "executor_unreachable", text: format!("{node}: the admin executor isn't answering") });
     }
@@ -1659,9 +1660,9 @@ mod tests {
         store_health(&c, "n1", 50, &f).unwrap();
         assert_eq!(health(&c, "n1").unwrap().1, f);
         let kinds: Vec<_> = threshold_alerts("mini-1", &f, 30 * GIB, None, 100).iter().map(|a| a.kind).collect();
-        assert_eq!(kinds, vec!["disk_low", "thermal", "reboot_required", "executor_unreachable"]);
+        assert_eq!(kinds, vec!["disk_low", "thermal", "executor_unreachable"], "a pending reboot is the reboot card's, never its own alert");
         let kinds: Vec<_> = threshold_alerts("mini-1", &f, 5 * GIB, Some(100), 100 + 8 * 86400).iter().map(|a| a.kind).collect();
-        assert_eq!(kinds, vec!["thermal", "security_updates", "reboot_required", "executor_unreachable"], "a lower floor, and security updates 8 days old");
+        assert_eq!(kinds, vec!["thermal", "security_updates", "executor_unreachable"], "a lower floor, and security updates 8 days old");
         let quiet = Health { executor: ExecutorFact { reachable: true, ..Default::default() }, ..Default::default() };
         assert!(threshold_alerts("m", &quiet, DEFAULT_DISK_FLOOR_BYTES, None, 100).is_empty());
 

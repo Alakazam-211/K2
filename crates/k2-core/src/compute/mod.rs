@@ -35,6 +35,8 @@ pub mod local;
 pub mod logs;
 pub mod message;
 pub mod pinned_only;
+/// prd-compute-care-0476 6a: one reboot card for every node that needs one.
+pub mod reboot_round;
 pub mod server_labels;
 pub mod pkgreq;
 pub mod result;

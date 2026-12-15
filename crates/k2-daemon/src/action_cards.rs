@@ -94,6 +94,8 @@ pub fn run(action: &CardAction, answer: &str, by: &str) -> Result<J, String> {
         // Multi-zone A8: the provider released this server's names; the
         // owner may unpair it.
         crate::names_release_card::CARD_ACTION => crate::names_release_card::run_card(answer, by),
+        // prd-compute-care-0476 6a: the one card for nodes that need a reboot.
+        crate::compute_reboot_card::CARD_ACTION => crate::compute_reboot_card::run_card(answer, by),
         // prd-permission-card-tiers-v1 §2.5: the email approval card.
         crate::mail::send_card::ACTION => crate::mail::send_card::run_card(&action.params, answer, by),
         other => Err(format!("{PRODUCT_NAME} doesn't know the card action '{other}'")),

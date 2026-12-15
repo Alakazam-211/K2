@@ -1930,6 +1930,9 @@ fn watch_pass() {
     for (id, text) in due {
         send_alert(&id, "offline", &text);
     }
+    // One reboot card for every node that needs a reboot, never during a
+    // release (prd-compute-care-0476 6a).
+    crate::compute_reboot_card::tick(now);
     crate::compute_rollout::maybe_follow(now);
     crate::compute_rollout::tick(now);
     // Share by assign (0.46.20): expiry on both sides, offers to send,

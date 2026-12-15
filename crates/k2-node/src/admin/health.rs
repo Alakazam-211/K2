@@ -330,9 +330,8 @@ pub async fn collect(node: &std::sync::Arc<Node>, refresh_updates: bool) -> Heal
         packages: pkg_health(node),
         leftovers,
     };
-    if let (Some(u), true) = (h.updates.as_mut(), node.host.lock().unwrap().reboot_required) {
-        u.reboot_required = Some(true);
-    }
+    let host_reboot = node.host.lock().unwrap().reboot_required;
+    fold_host_reboot(&mut h.updates, host_reboot);
     if !h.fits() {
         h.stuck_jobs.truncate(16);
         h.errors.clear();
@@ -341,6 +340,24 @@ pub async fn collect(node: &std::sync::Arc<Node>, refresh_updates: bool) -> Heal
         }
     }
     h
+}
+
+/// The host's own "needs a reboot" flag rides `updates`, even when the
+/// package check hasn't run yet or failed (prd-compute-care-0476 6a): a
+/// node never hides a pending reboot because its update list is missing.
+/// With no list, `updates` holds only the flag (`source` `host`,
+/// `checked_at` 0: no check ran, and the fact stays the same between
+/// reports).
+pub fn fold_host_reboot(updates: &mut Option<Updates>, host_reboot: bool) {
+    if !host_reboot {
+        return;
+    }
+    match updates {
+        Some(u) => u.reboot_required = Some(true),
+        None => {
+            *updates = Some(Updates { pending: None, security: None, reboot_required: Some(true), checked_at: 0, source: "host".into() })
+        }
+    }
 }
 
 /// The health fact for the leftover check: the count, and the oldest few.
@@ -487,6 +504,23 @@ mod tests {
         let mut c = a.clone();
         c.boot_id = "rebooted".into();
         assert!(!same_facts(&a, &c));
+    }
+
+    #[test]
+    fn a_host_reboot_shows_even_without_an_update_list() {
+        let mut none = None;
+        fold_host_reboot(&mut none, true);
+        let u = none.expect("the host's reboot flag makes an updates fact");
+        assert_eq!((u.reboot_required, u.pending, u.security, u.checked_at, u.source.as_str()), (Some(true), None, None, 0, "host"));
+        let mut listed = Some(Updates { pending: Some(2), security: Some(1), reboot_required: Some(false), checked_at: 9, source: "apt".into() });
+        fold_host_reboot(&mut listed, true);
+        assert_eq!(listed.as_ref().map(|u| (u.reboot_required, u.pending, u.checked_at)), Some((Some(true), Some(2), 9)), "the list stays, the flag joins it");
+        let mut quiet = None;
+        fold_host_reboot(&mut quiet, false);
+        assert_eq!(quiet, None, "no reboot: nothing invented");
+        let mut kept = Some(Updates { reboot_required: Some(false), checked_at: 9, source: "apt".into(), ..Default::default() });
+        fold_host_reboot(&mut kept, false);
+        assert_eq!(kept.map(|u| u.reboot_required), Some(Some(false)));
     }
 
     #[test]

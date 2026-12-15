@@ -562,6 +562,10 @@ pub mod compute_local;
 pub mod compute_hold;
 // A CI job may end our own Standard runs on the node it needs (0.46.18).
 pub mod compute_displace;
+// Is a release running? One guard for the fleet (prd-compute-care-0476 6a).
+pub mod compute_release_guard;
+// One reboot card for every node that needs a reboot, never during a release (6a).
+pub mod compute_reboot_card;
 // "Allow managing compute nodes" (`compute_manage`, 0194).
 pub mod compute_manage;
 // `k2 compute move` and `--avoid` (0.46.8): queued jobs to auto or a node.

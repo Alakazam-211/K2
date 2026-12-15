@@ -1897,8 +1897,11 @@ impl DaemonPtySession {
             crate::agent_pty_hold::ptyd_spawned(&info.sid, k);
         }
         // S4 (P42): a saved screen whose offset the ring still holds →
-        // restore it and replay only the tail; otherwise replay the ring.
-        let snap = crate::terminal::ptyd::snapshot::read(&info.sid, info.cols.max(1) as usize, info.rows.max(1) as usize).filter(|s| s.ring_offset >= info.ring_start && s.ring_offset <= info.ring_end);
+        // restore it and replay only the tail. One the ring has already
+        // passed (more output than the ring holds came while no daemon
+        // read it) → keep its text and scrollback (`past_a_gap`) and
+        // replay the whole ring on top. No saved screen → replay the ring.
+        let saved = crate::terminal::ptyd::snapshot::read(&info.sid, info.cols.max(1) as usize, info.rows.max(1) as usize).filter(|s| s.ring_offset <= info.ring_end);
         let attach = |from: u64| match owner.attach(&info.sid, from) {
             Ok(s) => Ok(s),
             Err(e) => {
@@ -1906,22 +1909,36 @@ impl DaemonPtySession {
                 Err(e)
             }
         };
-        let (stream, snap) = match snap {
-            Some(s) => {
+        let passed = |s: &crate::terminal::ptyd::snapshot::Snapshot, start: u64| {
+            log_debug!("[ptyd] adopt session={}: ring passed the saved screen ({} > {}); keeping its scrollback, replaying the ring", info.sid, start, s.ring_offset);
+            s.past_a_gap()
+        };
+        let (stream, snap, exact) = match saved {
+            Some(s) if s.ring_offset >= info.ring_start => {
                 let stream = attach(s.ring_offset)?;
                 if stream.start == s.ring_offset {
-                    (stream, Some(s))
+                    (stream, Some(s), true)
                 } else {
                     // The ring moved past the snapshot between list and
-                    // attach: replay what it holds instead.
-                    log_debug!("[ptyd] adopt session={}: ring passed the saved screen ({} > {}); replaying", info.sid, stream.start, s.ring_offset);
+                    // attach.
                     drop(stream);
-                    (attach(0)?, None)
+                    let stream = attach(0)?;
+                    let gap = passed(&s, stream.start);
+                    (stream, gap, false)
                 }
             }
-            None => (attach(0)?, None),
+            Some(s) => {
+                let stream = attach(0)?;
+                let gap = passed(&s, stream.start);
+                (stream, gap, false)
+            }
+            None => (attach(0)?, None, false),
         };
-        let restored = snap.is_some();
+        let screen = match (&snap, exact) {
+            (Some(_), true) => "restored",
+            (Some(_), false) => "scrollback",
+            (None, _) => "replayed",
+        };
         let session = Self::from_ptyd_stream_restoring(
             PtydParts {
                 session_id,
@@ -1966,7 +1983,7 @@ impl DaemonPtySession {
             info.pid,
             info.ring_start,
             info.ring_end,
-            if restored { "restored" } else { "replayed" }
+            screen
         );
         Ok(session)
     }

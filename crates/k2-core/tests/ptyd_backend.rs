@@ -389,6 +389,154 @@ fn a_new_daemon_adopts_a_session_left_by_a_previous_daemon() {
     let _ = std::fs::remove_dir_all(&home2);
 }
 
+/// Every `hist=<i>` line (i in 0..100) somewhere in the session's Term,
+/// scrollback included.
+fn holds_all_hist_lines(s: &DaemonPtySession) -> bool {
+    let rows: Vec<String> = s.scan_rows(6000).into_iter().map(|r| r.text.trim_end().to_string()).collect();
+    (0..100).all(|i| rows.iter().any(|r| r == &format!("hist={i}")))
+}
+
+/// S4 past a wrapped ring: a daemon lets go of a session (its screen is
+/// saved at the ring offset it had read up to), then the program writes
+/// far more than the ring holds before the next daemon comes. The saved
+/// offset is gone from the ring, so the screen can't be continued exactly,
+/// but its scrollback must still come back, with the whole ring replayed
+/// on top. (Before, the saved screen was dropped and only the ring was
+/// replayed: every line older than the ring was lost.)
+///
+/// A 256 KiB ring (the minimum) and about 1 MiB written while no daemon
+/// reads make the wrap certain; the test checks the ring really passed the
+/// saved offset, so it can't pass without proving anything.
+#[test]
+fn scrollback_survives_a_restart_after_the_ring_wrapped_past_the_saved_screen() {
+    let _g = setup();
+    use k2_ptyd::proto::{Reply, Request};
+    let home3 = PathBuf::from(format!("/tmp/k2pb3-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home3);
+    std::fs::create_dir_all(&home3).unwrap();
+    let go = home3.join("go");
+    let done = home3.join("done");
+    k2_ptyd::launch::spawn_detached(&ptyd_bin(), &home3, &[]).expect("launch ptyd for home3");
+    let paths = k2_ptyd::paths::Paths::from_home(&home3);
+    let connect = |name: &str| {
+        let t = Instant::now();
+        loop {
+            match k2_ptyd::client::Client::connect_owner(&paths, name, true) {
+                Ok(c) => break c,
+                Err(e) => {
+                    assert!(t.elapsed() < Duration::from_secs(5), "{name}: {e}");
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+            }
+        }
+    };
+    let ring_of = |c: &mut k2_ptyd::client::Client, sid: &str| -> (u64, u64) {
+        let Reply::Sessions { sessions } = c.request(Request::List).unwrap() else { panic!("list") };
+        let info = sessions.iter().find(|s| s.sid == sid).unwrap_or_else(|| panic!("session {sid} gone"));
+        (info.ring_start, info.ring_end)
+    };
+
+    // The program: 100 history lines and bracketed paste on, then (once
+    // told) ~1 MiB of 74-column lines, then `flood-done`. Short lines keep
+    // the whole ring inside the Term's 5,000-line scrollback, so only the
+    // ring wrap can lose hist=.
+    let script = format!(
+        "pad=$(head -c 60 /dev/zero | tr '\\0' x); i=0; while [ $i -lt 100 ]; do printf 'hist=%d\\r\\n' $i; i=$((i+1)); done; \
+         printf '\\033[?2004h'; \
+         while [ ! -e '{go}' ]; do sleep 0.05; done; \
+         i=0; while [ $i -lt 15000 ]; do printf 'flood=%d %s\\r\\n' $i \"$pad\"; i=$((i+1)); done; \
+         printf 'flood-done\\r\\n'; echo 1 > '{done}'; sleep 120",
+        go = go.display(),
+        done = done.display()
+    );
+    let sid = k2_core::session::SessionId::new().to_string();
+    let mut spawner = connect("spawning-daemon");
+    let pid = match spawner
+        .request(Request::Spawn {
+            sid: sid.clone(),
+            argv: vec!["/bin/sh".into(), "-c".into(), script],
+            env: vec![("PATH".into(), "/usr/bin:/bin".into())],
+            cwd: None,
+            cols: 80,
+            rows: 24,
+            ring_bytes: Some(k2_ptyd::ring::MIN_RING as u64),
+            meta: serde_json::json!({"session_id": sid, "key": "wrap-test", "program": "/bin/sh", "durable_args": ["-c", "x"], "label": "Wrap", "label_source": "Locked"}),
+            hold_pty: false,
+        })
+        .unwrap()
+    {
+        Reply::Spawned { pid, .. } => pid,
+        other => panic!("{other:?}"),
+    };
+    drop(spawner);
+
+    // Daemon 1 adopts it (ring replay) and shows the history.
+    let ptyd1 = k2_core::terminal::ptyd::client::Ptyd::for_home(&home3);
+    let scan = k2_core::terminal::ptyd::adopt::scan_with(&ptyd1);
+    let info = scan.running.iter().find(|s| s.sid == sid).expect("daemon 1 lists the session").clone();
+    let s1 = DaemonPtySession::adopt(&info, ptyd1.current_owner().expect("owner"), Duration::from_secs(5)).expect("daemon 1 adopts");
+    let t = Instant::now();
+    while !(holds_all_hist_lines(&s1) && s1.bracketed_paste_active()) {
+        assert!(t.elapsed() < Duration::from_secs(10), "daemon 1 never showed hist=0..99: {:?}", s1.visible_text_rows());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    // Daemon 1 lets go (a restart that keeps agents): the screen is saved.
+    assert!(s1.detach());
+    s1.kill();
+    drop(s1);
+    drop(ptyd1);
+    let saved = k2_core::terminal::ptyd::snapshot::read(&sid, 80, 24).expect("detach saved the screen");
+    assert!(saved.ring_offset > 0, "the saved screen covers the history");
+
+    // No daemon now: the program writes ~1 MiB into the 256 KiB ring.
+    std::fs::write(&go, b"go").unwrap();
+    wait_file(&done, Duration::from_secs(60));
+    let mut probe = connect("probe");
+    let mut last = ring_of(&mut probe, &sid);
+    loop {
+        std::thread::sleep(Duration::from_millis(200));
+        let now = ring_of(&mut probe, &sid);
+        if now == last {
+            break;
+        }
+        last = now;
+    }
+    drop(probe);
+    assert!(last.0 > saved.ring_offset, "the ring never passed the saved screen ({:?} vs {}); the test proves nothing", last, saved.ring_offset);
+
+    // Daemon 2 adopts: the saved scrollback is back, the ring on top.
+    let ptyd2 = k2_core::terminal::ptyd::client::Ptyd::for_home(&home3);
+    let scan = k2_core::terminal::ptyd::adopt::scan_with(&ptyd2);
+    let info = scan.running.iter().find(|s| s.sid == sid).expect("daemon 2 lists the session").clone();
+    assert!(info.ring_start > saved.ring_offset, "listed ring {}..{} still holds the saved offset {}", info.ring_start, info.ring_end, saved.ring_offset);
+    let s2 = DaemonPtySession::adopt(&info, ptyd2.current_owner().expect("owner"), Duration::from_secs(10)).expect("daemon 2 adopts");
+    assert_eq!(s2.child_pid(), Some(pid), "same program");
+    let t = Instant::now();
+    while !s2.visible_text_rows().iter().any(|r| r == "flood-done") {
+        assert!(t.elapsed() < Duration::from_secs(10), "the ring's end never reached the screen: {:?}", s2.visible_text_rows());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(holds_all_hist_lines(&s2), "the history older than the ring was lost across the restart");
+    // A mode set before the gap isn't carried over it: the lost output
+    // may have turned it off (a ring-only replay never had it either).
+    assert!(!s2.bracketed_paste_active(), "no mode carried over the gap");
+
+    // Clean up: end the program and this test's ptyd.
+    assert!(s2.detach());
+    s2.kill();
+    drop(s2);
+    k2_core::terminal::ptyd::snapshot::remove(&sid);
+    let owner = ptyd2.current_owner().expect("owner");
+    assert_eq!(owner.request(Request::Shutdown { end_sessions: true }).unwrap(), Reply::Ok);
+    let t = Instant::now();
+    while alive(pid) {
+        assert!(t.elapsed() < Duration::from_secs(5), "shutdown{{end_sessions}} ends it");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let _ = std::fs::remove_dir_all(&home3);
+}
+
 #[test]
 fn ptyd_death_ends_sessions_without_spinning_and_ptyd_relaunches() {
     let _g = setup();

@@ -9,7 +9,10 @@
 //! restores too. The next daemon rebuilds the Term from the snapshot and
 //! replays only the ring tail after it, instead of the whole ring: the
 //! full scrollback (5,000 lines) comes back even when the 4 MiB ring has
-//! wrapped past it, and a TUI's screen is exact.
+//! wrapped past it, and a TUI's screen is exact. When the ring has wrapped
+//! past the saved offset too (more output than it holds came while no
+//! daemon read it), the saved text and scrollback still come back
+//! ([`Snapshot::past_a_gap`]) and the whole ring replays on top.
 //!
 //! Content: the ACTIVE grid with its scrollback (serde), both cursors with
 //! their pen and `input_needs_wrap` (the grid serializes without them),
@@ -207,6 +210,30 @@ impl Snapshot {
         if cols != self.cols || rows != self.rows {
             term.resize(crate::terminal::daemon_pty::TermSize { cols: cols.max(1), rows: rows.max(1) });
         }
+    }
+
+    /// For a ring that has moved past this snapshot's offset: the output
+    /// between the two is gone, so the snapshot can't be continued
+    /// exactly. Keep what the screen showed (its text and scrollback,
+    /// where the cursor stood, the cursor style and the palette) and reset
+    /// what the lost output may have changed: every mode (mouse and
+    /// keyboard reporting, bracketed paste, origin, insert, …), the pen
+    /// and the saved cursor. That is the state a ring-only replay starts
+    /// from, with the old lines on the screen instead of a blank one; the
+    /// ring then replays on top. `None` on the alternate screen: its grid
+    /// has no scrollback to keep, and putting it back could leave the Term
+    /// on a screen the program has since left.
+    pub fn past_a_gap(&self) -> Option<Snapshot> {
+        if TermMode::from_bits_truncate(self.mode_bits).contains(TermMode::ALT_SCREEN) {
+            return None;
+        }
+        let plain = |line: i32, column: usize| SnapCursor { line, column, template: Cell::default(), input_needs_wrap: false };
+        Some(Snapshot {
+            mode_bits: TermMode::default().bits(),
+            cursor: plain(self.cursor.line, self.cursor.column),
+            saved_cursor: plain(0, 0),
+            ..self.clone()
+        })
     }
 
     pub fn encode(&self) -> io::Result<Vec<u8>> {
@@ -527,6 +554,41 @@ mod tests {
         assert!(r.mode().contains(TermMode::ALT_SCREEN));
         assert_eq!(screen(&r)[r.grid().history_size()], "alt-screen-ui");
         assert_eq!(screen(&r), screen(&t));
+    }
+
+    /// Past a gap: the text, scrollback and cursor place come back; the
+    /// modes, pen and saved cursor are a fresh Term's; new output lands
+    /// after the old lines.
+    #[test]
+    fn past_a_gap_keeps_the_text_and_resets_what_the_gap_may_have_changed() {
+        let mut t = term(80, 24);
+        feed(&mut t, &stream());
+        let snap = Snapshot::capture(&t, 100);
+        let gap = snap.past_a_gap().expect("main screen keeps its scrollback");
+        assert_eq!(gap.ring_offset, 100);
+        let mut r = term(gap.cols, gap.rows);
+        gap.restore_into(&mut r, 80, 24);
+        let fresh = term(80, 24);
+        assert_eq!(screen(&r), screen(&t), "text and scrollback kept");
+        assert!(screen(&r).iter().any(|l| l.starts_with("line 0 ")), "the oldest line is back");
+        assert_eq!(r.grid().history_size(), t.grid().history_size());
+        assert_eq!(r.grid().cursor.point, t.grid().cursor.point, "cursor place kept");
+        assert_eq!(r.mode(), fresh.mode(), "modes are a fresh Term's (no bracketed paste, app cursor, focus…)");
+        assert!(!r.mode().contains(TermMode::BRACKETED_PASTE));
+        assert_eq!(r.grid().cursor.template, Cell::default(), "pen reset");
+        assert_eq!(r.grid().saved_cursor.point, fresh.grid().saved_cursor.point, "saved cursor reset");
+        // The ring replays on top: its output continues below the old lines.
+        feed(&mut r, b"\r\nafter-the-gap\r\n");
+        assert!(screen(&r).iter().any(|l| l.starts_with("after-the-gap")));
+        assert!(screen(&r).iter().any(|l| l.starts_with("line 0 ")));
+    }
+
+    /// Past a gap on the alt screen: nothing to keep (no scrollback there).
+    #[test]
+    fn past_a_gap_on_the_alt_screen_keeps_nothing() {
+        let mut t = term(40, 10);
+        feed(&mut t, b"primary\r\n\x1b[?1049h\x1b[Halt-screen-ui");
+        assert!(Snapshot::capture(&t, 0).past_a_gap().is_none());
     }
 
     /// The snapshot size is restored first, then resized to the live size.

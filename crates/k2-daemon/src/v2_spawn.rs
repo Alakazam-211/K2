@@ -89,6 +89,32 @@ fn project_id_for_cwd(cwd: &str) -> Option<String> {
 
 /// Handler for `POST /cli/sessions/v2/spawn`.
 ///
+/// **Client labels (0.47.5, `/boot-status` `features` key
+/// [`crate::client_label::FEATURE`] = `sidecarSpawnAddress`):** a person's
+/// client (owner token or a login) that sends an agent CLI `command`
+/// under a plain label of its own (`"agent_name": "1"`: not `tab-*`, not
+/// the workspace id, not any other K2 key; see
+/// [`crate::client_label::is_client_label`]) for a registered workspace
+/// gets a sidecar, as `k2 sidecar new` makes one: a fresh
+/// `tab-<pane group>` key, the next free sidecar number, its identity env,
+/// and for codex / hermes the conversation adoption watch. The answer then
+/// also carries:
+///
+/// - `agentName`: the real key, `"tab-<pane group>"` (use it for later
+///   calls; the label keeps working for this client while the session is
+///   live);
+/// - `address`: the sidecar's full Thread address, e.g. `"k2/39"` (what
+///   `k5 whoami` inside it prints; never `<ws>/<label>`: an all-digit
+///   handle is a sidecar number);
+/// - `label`: the label the client sent;
+/// - `reused`: as for any spawn.
+///
+/// A later spawn with the same label in the same workspace returns that
+/// session (`reused: true`, the same three fields) while it is live and
+/// runs the same CLI; once it closed or exited, or for another CLI, the
+/// label starts a new sidecar. `attach_only` with a label reaches only
+/// the label's live session.
+///
 /// Request body (JSON):
 /// ```json
 /// {
@@ -717,7 +743,7 @@ pub fn handle_v2_spawn(body: &[u8]) -> HandlerResult {
 /// prd-env-to-vault-v1). A Member login may spawn, but a reference in its
 /// env never resolves as the owner's choice.
 pub fn handle_v2_spawn_as(body: &[u8], owner_set_env: bool) -> HandlerResult {
-    spawn_from_body(body, owner_set_env, false, None)
+    spawn_from_body(body, owner_set_env, false, None, None)
 }
 
 /// The `/cli/sessions/v2/spawn` route: [`handle_v2_spawn_as`] for a
@@ -733,10 +759,23 @@ pub fn handle_v2_spawn_person(body: &[u8], owner_set_env: bool, admin_or_owner: 
 /// username of a login below Admin (`None`: the owner token or an Owner or
 /// Admin login).
 pub fn handle_v2_spawn_login(body: &[u8], owner_set_env: bool, member_login: Option<String>) -> HandlerResult {
-    spawn_from_body(body, owner_set_env, true, member_login)
+    spawn_from_body(body, owner_set_env, true, member_login, None)
 }
 
-fn spawn_from_body(body: &[u8], owner_set_env: bool, opened_by_person: bool, member_login: Option<String>) -> HandlerResult {
+/// [`handle_v2_spawn_login`] naming who opened it (`owner` or
+/// `login:<user>`, [`crate::session_origin::opener_of`]): a client label's
+/// sidecar records it as its `createdBy`.
+pub fn handle_v2_spawn_opened(body: &[u8], owner_set_env: bool, member_login: Option<String>, opener: Option<String>) -> HandlerResult {
+    spawn_from_body(body, owner_set_env, true, member_login, opener)
+}
+
+fn spawn_from_body(
+    body: &[u8],
+    owner_set_env: bool,
+    opened_by_person: bool,
+    member_login: Option<String>,
+    opener: Option<String>,
+) -> HandlerResult {
     let mut req: SpawnRequest = match serde_json::from_slice(body) {
         Ok(r) => r,
         Err(e) => {
@@ -755,7 +794,91 @@ fn spawn_from_body(body: &[u8], owner_set_env: bool, opened_by_person: bool, mem
     req.opened_by_person = opened_by_person;
     req.opened_by_member = opened_by_person && member_login.is_some();
     req.member_login = if opened_by_person { member_login } else { None };
+    if opened_by_person && !(req.sandbox == Some(true) && !can_sandbox()) {
+        if let Some(project_id) = project_id_for_cwd(&req.cwd) {
+            if crate::client_label::is_client_label(&req.agent_name, &project_id) {
+                let created_by = opener.unwrap_or_else(|| "owner".to_string());
+                match spawn_plain_label(req, &project_id, &created_by) {
+                    Ok(out) => return out,
+                    Err(back) => req = *back,
+                }
+            }
+        }
+    }
     spawn_session(req)
+}
+
+/// A client label (`crate::client_label`) spawn: the label's live session
+/// when it runs the requested CLI (or none was named), else a new sidecar
+/// under a fresh `tab-<pane group>` key. `Err` hands the request back for
+/// today's path: an `attach_only` with no live session under the label,
+/// or a command that is no agent CLI (a shell keeps its plain key).
+fn spawn_plain_label(req: SpawnRequest, project_id: &str, created_by: &str) -> Result<HandlerResult, Box<SpawnRequest>> {
+    let label = req.agent_name.clone();
+    let label_lock = crate::client_label::lock(project_id, &label);
+    let _label_guard = label_lock.lock();
+    let requested = req.command.clone().filter(|c| !c.trim().is_empty());
+    if let Some((key, live)) = crate::client_label::live_key(project_id, &label) {
+        if requested.is_none() || live_program_matches(live.program.as_deref(), requested.as_deref()) {
+            let mut req = req;
+            req.agent_name = key;
+            let out = spawn_session(req);
+            return Ok(label_answer(out, project_id, &label));
+        }
+        log_debug!(
+            "[v2-spawn] label={label} maps to {key} running {:?}, not {:?}: a new sidecar (the running one is left alone)",
+            live.program,
+            requested
+        );
+    }
+    if req.attach_only {
+        return Err(Box::new(req));
+    }
+    let Some(command) = requested.filter(|c| k2_core::workspace_session_handles::is_harness_command(Some(c.as_str()))) else {
+        return Err(Box::new(req));
+    };
+    let pane_group_id = uuid::Uuid::new_v4().to_string();
+    let key = format!("tab-{pane_group_id}");
+    let cwd = req.cwd.clone();
+    let discover = crate::sidecar_routes::label_discover(&command, req.args.as_deref().unwrap_or(&[]), &cwd);
+    let mut req = req;
+    req.agent_name = key.clone();
+    let out = {
+        let _pending = crate::client_label::spawning(&key, &label);
+        spawn_session(req)
+    };
+    if out.status != "200 OK" {
+        return Ok(out);
+    }
+    crate::client_label::record(project_id, &label, &key);
+    let out = label_answer(out, project_id, &label);
+    let address = serde_json::from_str::<serde_json::Value>(&out.body)
+        .ok()
+        .and_then(|v| v.get("address").and_then(|a| a.as_str()).map(str::to_string))
+        .unwrap_or_default();
+    if let Err(e) = crate::sidecar_routes::finish_label_sidecar(project_id, &cwd, &pane_group_id, &address, created_by, discover) {
+        log_debug!("[v2-spawn] label={label} sidecar {key}: {e}");
+    }
+    log_debug!("[v2-spawn] label={label} project={project_id} → sidecar {key} address={address}");
+    Ok(out)
+}
+
+/// A client label's answer: the spawn's own body plus `address` (the
+/// sidecar's Thread address, as `k5 whoami` names it) and `label`.
+fn label_answer(out: HandlerResult, project_id: &str, label: &str) -> HandlerResult {
+    if out.status != "200 OK" {
+        return out;
+    }
+    let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&out.body) else {
+        return out;
+    };
+    let address = v
+        .get("sessionId")
+        .and_then(|s| s.as_str())
+        .and_then(|sid| crate::cell_identity::sidecar_thread_addr(project_id, sid));
+    v["address"] = address.map(serde_json::Value::String).unwrap_or(serde_json::Value::Null);
+    v["label"] = serde_json::Value::String(label.to_string());
+    HandlerResult { status: out.status, body: v.to_string() }
 }
 
 /// The PROVEN v2 spawn internals: find-or-spawn by `agent_name`, restart
@@ -1626,6 +1749,10 @@ fn spawn_session_locked(req: SpawnRequest) -> HandlerResult {
         &gate_env,
     );
     ptyd_meta.insert(crate::session_origin::META_KEY.into(), origin.as_str().into());
+    // 0.47.5: a client label's sidecar keeps its label across an adoption.
+    if let Some(label) = crate::client_label::pending(&req.agent_name) {
+        ptyd_meta.insert(crate::client_label::META_KEY.into(), label.into());
+    }
     // An exempt shell named bare (`zsh`) starts as the login shell's
     // absolute path, never through the child's PATH (review round 3).
     if !k2_core::cli_folder_trust::needs_gate(cfg.program.as_deref(), &cfg.args, &gate_env) {
@@ -2204,9 +2331,14 @@ pub fn handle_v2_close(body: &[u8]) -> HandlerResult {
         /// closed list that refuses an empty-command respawn.
         #[serde(default)]
         reason: Option<String>,
+        /// 0.47.5: the workspace folder a client label (`"1"`) belongs to
+        /// (`crate::client_label`). Without it a label counts only when one
+        /// workspace has it live.
+        #[serde(default)]
+        cwd: Option<String>,
     }
 
-    let req: CloseRequest = match serde_json::from_slice(body) {
+    let mut req: CloseRequest = match serde_json::from_slice(body) {
         Ok(r) => r,
         Err(e) => {
             return HandlerResult {
@@ -2218,6 +2350,13 @@ pub fn handle_v2_close(body: &[u8]) -> HandlerResult {
             }
         }
     };
+
+    // 0.47.5: a client's label closes the sidecar it maps to.
+    let label_project = req.cwd.as_deref().filter(|c| !c.trim().is_empty()).and_then(project_id_for_cwd);
+    if let Some(key) = crate::client_label::resolve_for_close(&req.agent_name, label_project.as_deref()) {
+        log_debug!("[daemon/v2-close] label={} → {key}", req.agent_name);
+        req.agent_name = key;
+    }
 
     // GH#22 guard: refuse to reap a session a client is attached to.
     // Look up first (without unregistering) so we can read the live

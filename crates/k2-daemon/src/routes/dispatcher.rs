@@ -3200,7 +3200,7 @@ async fn handle_one_request(
             let result = crate::folder_trust::with_person(person, || {
                 // 0.46.20: a new shell is the owner's and Admins' (a
                 // Member starts only an agent CLI; the same role test).
-                crate::v2_spawn::handle_v2_spawn_login(&body_bytes, owner_set_env, crate::session_origin::below_admin_login(super::http::extract_token(&query)))
+                crate::v2_spawn::handle_v2_spawn_opened(&body_bytes, owner_set_env, crate::session_origin::below_admin_login(super::http::extract_token(&query)), opener.clone())
             });
             // A v2 spawn says `reused` when it reattached; anything else is new.
             crate::session_origin::note_person_spawn(result.status, &result.body, opener.as_deref(), crate::session_origin::Door::V2Spawn, true);

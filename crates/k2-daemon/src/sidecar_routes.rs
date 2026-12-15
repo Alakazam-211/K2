@@ -2659,6 +2659,77 @@ fn spawn_adoption_watch(w: AdoptWatch) {
         });
 }
 
+// ── A client label's sidecar (`crate::client_label`) ─────────────────
+
+/// What a discover harness (codex, hermes) needs from before its spawn:
+/// the provider, when it started, and the conversation ids already on
+/// disk (they never count). `None` for every other harness, and for an
+/// argv that already names its conversation.
+pub(crate) struct LabelDiscover {
+    provider: &'static str,
+    since: i64,
+    exclude: HashSet<String>,
+}
+
+pub(crate) fn label_discover(command: &str, args: &[String], cwd: &str) -> Option<LabelDiscover> {
+    let provider = core::supported_provider(command)?.provider;
+    if core::identity_style(provider) != Some(core::IdentityStyle::Discover) {
+        return None;
+    }
+    if crate::v2_spawn::conversation_id_from_args(Some(command), args).is_some() {
+        return None;
+    }
+    Some(LabelDiscover {
+        provider,
+        since: chrono::Utc::now().timestamp(),
+        exclude: core::existing_conversation_ids(provider, cwd),
+    })
+}
+
+/// After a client label's sidecar spawned under `tab-<pane_group_id>`: the
+/// CLI sidecar row columns `k2 sidecar new` stamps (`created_by`, and
+/// `adopt_since` for a discover harness, so restart recovery and the wake
+/// bring it back as its own CLI), then the same adoption watch, so a codex
+/// sidecar finds its conversation and resumes it later.
+pub(crate) fn finish_label_sidecar(
+    project_id: &str,
+    cwd: &str,
+    pane_group_id: &str,
+    address: &str,
+    created_by: &str,
+    discover: Option<LabelDiscover>,
+) -> Result<(), String> {
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        core::stamp_meta(&conn, project_id, pane_group_id, Some(created_by), None, discover.as_ref().map(|d| d.since))?;
+        // A Companion without `sidecarSpawnAddress` makes the Thread
+        // address from `agentName`: `<ws>/tab-<pane group>`. That keeps
+        // reaching this sidecar as one of its old names (Thread routes
+        // answer `movedFrom` with the real address), and the name follows
+        // the conversation when codex's id is adopted.
+        let provider_sid = k2_core::db::schema::WorkspaceTabSession::get(&conn, project_id, pane_group_id)
+            .ok()
+            .flatten()
+            .and_then(|r| r.session_id);
+        let key = k2_core::workspace_session_handles::conversation_key_for(provider_sid.as_deref(), pane_group_id);
+        k2_core::workspace_session_handles::retire_slug(&conn, project_id, &format!("tab-{pane_group_id}"), &key)?;
+    }
+    if let Some(d) = discover {
+        spawn_adoption_watch(AdoptWatch {
+            project_id: project_id.to_string(),
+            project_path: cwd.to_string(),
+            pane_group_id: pane_group_id.to_string(),
+            provider: d.provider,
+            address: address.to_string(),
+            since: d.since,
+            exclude: d.exclude,
+            has_brief: false,
+        });
+    }
+    Ok(())
+}
+
 // ── Relaunch plan: restart recovery + msg wake (SC48) ────────────────
 
 /// How to bring a sleeping sidecar back.

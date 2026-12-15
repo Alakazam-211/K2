@@ -1347,6 +1347,10 @@ pub fn features() -> Vec<&'static str> {
     if attach_only_supported() {
         out.push(FEATURE_SPAWN_ATTACH_ONLY);
     }
+    // 0.47.5: a v2/spawn under a client's own label (`"1"`) makes a
+    // sidecar and answers `agentName` (its `tab-*` key), `address` (its
+    // Thread address) and `label` (`crate::client_label`). v1.
+    out.push(crate::client_label::FEATURE);
     out.push(FEATURE_TICKETS_LIST_ALL);
     out.push(FEATURE_TICKETS_BADGE_ME);
     out.push(FEATURE_TICKETS_LIST_ME);
@@ -1740,6 +1744,9 @@ mod tests {
         assert_eq!(k2_core::sim::BOOT_STATUS_KEY, "mobile-sim-v1");
         let mut want: Vec<&str> = vec![
                 "spawn-attach-only",
+                // 0.47.5: a client label's v2/spawn answers its sidecar's
+                // `agentName`, `address` and `label` (the Companion's key).
+                "sidecarSpawnAddress",
                 "tickets-list-all",
                 "tickets-badge-me",
                 "tickets-list-me",

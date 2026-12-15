@@ -314,6 +314,8 @@ pub fn unregister(agent_name: &str) -> Option<Arc<DaemonPtySession>> {
         let mut map = map_arc.lock().unwrap();
         map.remove(agent_name)
     };
+    // 0.47.5: a client label maps to a live session only.
+    crate::client_label::forget_key(agent_name);
 
     if let Some(ref session) = removed {
         // 0.38.0 Commit 4 — push to `/cli/sessions/events` subscribers

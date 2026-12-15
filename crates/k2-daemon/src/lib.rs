@@ -329,6 +329,8 @@ pub(crate) mod first_run_grants;
 pub(crate) mod hire_permissions;
 /// post-idempotency-v1 (0.46.8): `clientMsgId` on Thread and project chat posts.
 pub mod client_msg_id;
+/// Client labels on `/cli/sessions/v2/spawn`: a phone's `"1"` is a sidecar.
+pub mod client_label;
 /// Idempotent sends (0.46.15): `idempotency_key` on `k2 msg`, tray
 /// deliveries, `k2 thread ask` and federated sends; a repeat answers the first.
 pub mod send_once;
@@ -804,6 +806,8 @@ mod test_support;
 pub(crate) mod test_pg;
 #[cfg(test)]
 mod codex_no_daemon_tests;
+#[cfg(all(test, unix))]
+mod client_label_tests;
 #[cfg(all(test, unix))]
 mod codex_conversation_bind_tests;
 #[cfg(test)]

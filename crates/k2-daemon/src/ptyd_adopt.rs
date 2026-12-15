@@ -364,6 +364,8 @@ fn adopt_one(owner: &std::sync::Arc<k2_core::terminal::ptyd::client::Owner>, inf
     crate::session_origin::record(session_id, crate::session_origin::from_meta(meta));
     // P34: register under the original key and SessionId.
     crate::v2_session_map::register(key.clone(), std::sync::Arc::clone(&session));
+    // 0.47.5: a client's label for this sidecar maps to it again.
+    crate::client_label::note_adopted(meta, &key);
     // P37: the row the previous daemon carried (a turn that was running
     // is still `working`); none or stale → unconfirmed (DA30).
     let carried = crate::activity_store::restore_after_adoption(&sid);

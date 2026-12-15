@@ -203,7 +203,7 @@ fn a_tab_stuck_on_a_codex_subagent_log_heals_on_its_parents_call() {
     let row_handle = || handle_of(&pid, &tab_session_id(&pid, "codex-heal").expect("row id"));
     let child_handle = handle_of(&pid, child).expect("the drift gave the subagent a handle");
     assert_ne!(child_handle, parent_handle);
-    assert_eq!(row_handle(), Some(child_handle.clone()), "the drifted address");
+    assert_eq!(row_handle(), Some(child_handle), "the drifted address");
 
     // Other conversations are not let through.
     for other in ["conv-codex-heal-unknown", older] {
@@ -230,5 +230,48 @@ fn a_tab_stuck_on_a_codex_subagent_log_heals_on_its_parents_call() {
     watch_passes(now_ms());
     assert_eq!(stamps(&mut rx, &sid), vec!["sales".to_string()], "the parent's turn is read");
     assert_eq!(activity_transcript::conversation_of(&sid).map(|c| c.0).as_deref(), Some(parent));
+    k2_daemon::activity_store::unregister(&sid);
+}
+
+/// P1-2: healing needs the tab's own folder. A tab with no folder never
+/// heals, and neither does one whose subagent leads to a conversation in
+/// another folder of the same project (a worktree): the parent must be
+/// the tab's own.
+#[test]
+fn a_heal_needs_the_tabs_own_folder() {
+    let env = Env::new("heal-folder");
+    let ws = tmp_dir("ws-heal-folder");
+    let pid = format!("act3-heal-folder-{}", uuid::Uuid::new_v4());
+    seed_project(&pid, &ws);
+    let sessions = env.home.join(".codex").join("sessions");
+    let cwd = ws.to_string_lossy().into_owned();
+
+    // No folder.
+    let parent = thread_id(now_ms(), 71);
+    write_rollout(&sessions, &parent, &cwd, serde_json::json!("cli"));
+    let child = thread_id(now_ms() + 1, 72);
+    write_rollout(&sessions, &child, &cwd, spawned_by(&parent));
+    let nocwd = uuid::Uuid::new_v4().to_string();
+    register(&nocwd, "tab-codex-nocwd", "codex", Path::new(""));
+    activity_transcript::note_conversation(&nocwd, &child);
+    activity_transcript::poll_all_once(now_ms());
+    assert_eq!(activity_transcript::conversation_of(&nocwd).map(|c| c.0), Some(child.clone()), "set up");
+    assert!(!activity_transcript::recheck_for(&nocwd, &parent), "a tab with no folder heals");
+    assert_eq!(activity_transcript::conversation_of(&nocwd).map(|c| c.0), Some(child.clone()));
+    k2_daemon::activity_store::unregister(&nocwd);
+
+    // The parent ran in a worktree of the tab's project.
+    let worktree = format!("{cwd}/.worktrees/wt-1");
+    let parent = thread_id(now_ms() + 2, 73);
+    write_rollout(&sessions, &parent, &worktree, serde_json::json!("cli"));
+    let child = thread_id(now_ms() + 3, 74);
+    write_rollout(&sessions, &child, &cwd, spawned_by(&parent));
+    let sid = uuid::Uuid::new_v4().to_string();
+    register(&sid, "tab-codex-wt", "codex", &ws);
+    activity_transcript::note_conversation(&sid, &child);
+    activity_transcript::poll_all_once(now_ms());
+    assert_eq!(activity_transcript::conversation_of(&sid).map(|c| c.0), Some(child.clone()), "set up");
+    assert!(!activity_transcript::recheck_for(&sid, &parent), "healed onto another folder's conversation");
+    assert_eq!(activity_transcript::conversation_of(&sid).map(|c| c.0), Some(child));
     k2_daemon::activity_store::unregister(&sid);
 }

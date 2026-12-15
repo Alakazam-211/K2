@@ -839,6 +839,9 @@ fn recovered_launch_strips_stored_premint_and_resumes_row_id() {
 
 #[test]
 fn recovered_launch_self_minting_harness_resumes_same_id_without_premint() {
+    // A temp HOME: nothing here may read the real `~/.codex` (or any
+    // harness home) on the machine running the tests.
+    let _home = crate::test_support::TempHome::new();
     k2_core::db::init_for_tests();
     let cases: &[(&str, &[&str], &str)] = &[
         ("codex", &["--yolo"], "resume"),

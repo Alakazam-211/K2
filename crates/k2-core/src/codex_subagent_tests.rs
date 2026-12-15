@@ -128,3 +128,27 @@ fn an_oversized_header_is_not_read() {
     assert_eq!(root_of_rollout(&path, &bed.cwd), None);
     drop(bed.home);
 }
+
+/// P1-2: the conversation a subagent leads back to is in the tab's own
+/// folder: not any folder when the tab has none, not another folder of the
+/// same project.
+#[test]
+fn the_parent_must_be_in_the_tabs_own_folder() {
+    let bed = Bed::new();
+    let t = now_ms();
+    let parent = thread_id(t, 81);
+    let child = thread_id(t + 1, 82);
+    write_rollout(&bed.sessions, &parent, &bed.cwd, serde_json::json!("cli"));
+    write_rollout(&bed.sessions, &child, &bed.cwd, spawned_by(&parent));
+    assert_eq!(root_of_id(&child, "").map(|r| r.id), None, "no folder");
+    assert_eq!(root_of_id(&child, &bed.cwd).map(|r| r.id), Some(parent.clone()));
+    assert_eq!(root_of_id(&child, &format!("{}/", bed.cwd)).map(|r| r.id), Some(parent), "a trailing slash is the same folder");
+
+    let worktree = format!("{}/.worktrees/wt-1", bed.cwd);
+    let parent = thread_id(t + 2, 83);
+    let child = thread_id(t + 3, 84);
+    write_rollout(&bed.sessions, &parent, &worktree, serde_json::json!("cli"));
+    write_rollout(&bed.sessions, &child, &bed.cwd, spawned_by(&parent));
+    assert_eq!(root_of_id(&child, &bed.cwd), None, "another folder of the project");
+    drop(bed.home);
+}

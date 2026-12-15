@@ -117,15 +117,12 @@ pub fn header_payload(path: &Path) -> Option<Value> {
     header.get("payload").cloned()
 }
 
-/// A rollout header's cwd belongs to the tab's.
+/// A rollout header's cwd is the tab's own folder: the exact match tab
+/// adoption uses (`chat_history::same_cwd`), never the project family. No
+/// folder matches nothing.
 fn cwd_matches(header_cwd: &str, cwd: &str) -> bool {
-    if cwd.is_empty() {
-        return true;
-    }
-    if header_cwd.is_empty() {
-        return false;
-    }
-    crate::chat_history::matches_project_family(header_cwd, crate::chat_history::resolve_root_project_path(cwd))
+    let cwd = cwd.trim_end_matches('/');
+    !cwd.is_empty() && !header_cwd.is_empty() && crate::chat_history::same_cwd(header_cwd, cwd)
 }
 
 /// Thread `id`'s rollout for `cwd` and its header, found by name in the

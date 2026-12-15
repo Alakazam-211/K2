@@ -333,7 +333,7 @@ pub fn recheck_for(session_id: &str, wanted: &str) -> bool {
     if current.as_deref() == Some(wanted) {
         return true;
     }
-    let Some(cwd) = f.facts.cwd.clone() else { return false };
+    let Some(cwd) = f.facts.cwd.clone().filter(|c| !c.trim().is_empty()) else { return false };
     let harness = f.facts.harness.clone();
     // The current log: the followed file, else the one its id names.
     let current_file = match f.follow.as_ref() {
@@ -345,11 +345,10 @@ pub fn recheck_for(session_id: &str, wanted: &str) -> bool {
     // Healing: a tab a follower before 0.47.6 moved onto one of Codex's
     // own subagents' logs, and the call names that subagent's parent.
     if let Some(parent) = current_file.as_deref().and_then(|p| subagent_parent_log(&harness, p, wanted, &cwd)) {
-        if claimed().lock().contains(&(harness.clone(), wanted.to_string())) {
+        if !claim_conversation(&mut f, wanted.to_string(), ConversationSource::Adopted) {
             return false;
         }
         log_debug!("[activity/transcript] {session_id}: back from a Codex subagent's log to {}", parent.display());
-        set_conversation(&mut f, wanted.to_string(), ConversationSource::Adopted);
         stamp_tab_session(&f.facts, wanted);
         let was_following = f.follow.is_some();
         f.followed_born = file_birth_ms(&parent);
@@ -387,8 +386,10 @@ pub fn recheck_for(session_id: &str, wanted: &str) -> bool {
         })
     };
     let Some(pick) = pick else { return false };
+    if !claim_conversation(&mut f, pick.id.clone(), ConversationSource::Adopted) {
+        return false;
+    }
     log_debug!("[activity/transcript] {session_id}: passport re-check moved the tab to {}", pick.path.display());
-    set_conversation(&mut f, pick.id.clone(), ConversationSource::Adopted);
     stamp_tab_session(&f.facts, &pick.id);
     let was_following = f.follow.is_some();
     f.followed_born = pick.created_ms;
@@ -419,6 +420,26 @@ fn release_claim(f: &Follower) {
     if let Some((conv, _)) = f.conversation.as_ref() {
         claimed().lock().remove(&(f.facts.harness.clone(), conv.clone()));
     }
+}
+
+/// [`set_conversation`] unless another live follower holds `conv`: the
+/// check and the claim under one lock, so two sessions never both take a
+/// log. False (and nothing changed) when another holds it.
+fn claim_conversation(f: &mut Follower, conv: String, source: ConversationSource) -> bool {
+    let harness = f.facts.harness.clone();
+    {
+        let mut owned = claimed().lock();
+        let own = f.conversation.as_ref().is_some_and(|(c, _)| *c == conv);
+        if !own && owned.contains(&(harness.clone(), conv.clone())) {
+            return false;
+        }
+        if let Some((old, _)) = f.conversation.as_ref() {
+            owned.remove(&(harness.clone(), old.clone()));
+        }
+        owned.insert((harness, conv.clone()));
+    }
+    f.conversation = Some((conv, source));
+    true
 }
 
 fn set_conversation(f: &mut Follower, conv: String, source: ConversationSource) {
@@ -617,8 +638,10 @@ fn switch_to_newer(f: &mut Follower, sid: &str, now: i64) {
         })
     };
     let Some(pick) = pick else { return };
+    if !claim_conversation(f, pick.id.clone(), ConversationSource::Adopted) {
+        return;
+    }
     log_debug!("[activity/transcript] {sid}: newer transcript {}; following it", pick.path.display());
-    set_conversation(f, pick.id.clone(), ConversationSource::Adopted);
     stamp_tab_session(&f.facts, &pick.id);
     f.followed_born = pick.created_ms;
     f.follow = Some(TranscriptFollow::new(pick.path, FollowStart::CatchUp));
@@ -640,7 +663,9 @@ fn adopt(f: &mut Follower) -> Option<std::path::PathBuf> {
             .into_iter()
             .find(|c| !owned.contains(&(f.facts.harness.clone(), c.id.clone())))?
     };
-    set_conversation(f, pick.id.clone(), ConversationSource::Adopted);
+    if !claim_conversation(f, pick.id.clone(), ConversationSource::Adopted) {
+        return None;
+    }
     stamp_tab_session(&f.facts, &pick.id);
     Some(pick.path)
 }

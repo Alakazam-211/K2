@@ -1,0 +1,247 @@
+From: K2 maintainers <noreply@k2.dev>
+Date: Mon, 14 Dec 2026 12:00:00 -0700
+Subject: [PATCH] K2 only: per-OSC-number budget for the std OSC buffer
+
+Under `std` the OSC buffer (`osc_raw: Vec<u8>`) had no bound: a program
+could make the parser hold any amount of memory for one OSC, and keep
+that capacity afterwards. This patch gives each OSC a raw-byte budget
+chosen by its number once the number is complete (the first `;`):
+
+- OSC 52 (clipboard): 1.5 MiB. K2 accepts up to 1 MiB of decoded
+  clipboard text, which is 1,398,104 bytes of padded base64 plus the
+  `52;c;` header.
+- every other OSC, and the number itself before its first `;`: 16 KiB.
+
+An OSC over its budget stops storing bytes and is dropped whole at its
+terminator (never dispatched cut short). After any OSC larger than
+16 KiB, dispatched or dropped, the buffer shrinks back to 16 KiB. The
+no_std `ArrayVec` buffer (`MAX_OSC_RAW = 1024`, truncate and dispatch)
+is unchanged.
+
+NOT for upstream as written. The numbers are K2's policy: hard-coding
+`52` and fixed sizes inside a protocol-agnostic parser would break other
+consumers (iTerm2 OSC 1337 inline images, long OSC 8 links, clipboards
+over 1.5 MiB), and std would drop where no_std truncates. An upstream
+version needs an opt-in hook instead, for example
+`Parser::with_osc_max_len(...)` or a `Perform::osc_budget(&self, num:
+&[u8]) -> Option<usize>` the parser asks once the number is known. Keep
+this patch when moving to a newer vte until such a hook exists, then
+move K2's numbers into it.
+
+Against vte 0.15.0 with vte-0001 applied. Applies in K2 at
+third_party/vte/ (`patch -p1 -d third_party/vte`).
+---
+diff --git a/src/lib.rs b/src/lib.rs
+index df7a90e0ef..c82a3878c7 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -45,6 +45,19 @@ const MAX_INTERMEDIATES: usize = 2;
+ const MAX_OSC_PARAMS: usize = 16;
+ const MAX_OSC_RAW: usize = 1024;
+ 
++/// K2 patch (std only): the raw bytes kept for one OSC 52 (clipboard). K2
++/// accepts up to 1 MiB decoded clipboard text, which is 1,398,104 bytes of
++/// padded base64 plus the `52;c;` header; 1.5 MiB leaves room for both.
++#[cfg(feature = "std")]
++const MAX_OSC52_RAW: usize = 1536 * 1024;
++
++/// K2 patch (std only): the raw bytes kept for any other OSC (and for the
++/// OSC number itself, before its first `;`). An OSC over its budget is
++/// dropped whole, never dispatched cut short. This is also the capacity the
++/// buffer keeps between sequences.
++#[cfg(feature = "std")]
++const MAX_OSC_OTHER_RAW: usize = 16 * 1024;
++
+ /// Parser for raw _VTE_ protocol which delegates actions to a [`Perform`]
+ ///
+ /// [`Perform`]: trait.Perform.html
+@@ -64,6 +77,10 @@ pub struct Parser<const OSC_RAW_BUF_SIZE: usize = MAX_OSC_RAW> {
+     osc_raw: Vec<u8>,
+     osc_params: [(usize, usize); MAX_OSC_PARAMS],
+     osc_num_params: usize,
++    /// K2 patch: the OSC being read went over its budget (it is dropped at
++    /// its terminator).
++    #[cfg(feature = "std")]
++    osc_overflowed: bool,
+     ignoring: bool,
+     partial_utf8: [u8; 4],
+     partial_utf8_len: usize,
+@@ -372,6 +389,10 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
+             0x5D => {
+                 self.osc_raw.clear();
+                 self.osc_num_params = 0;
++                #[cfg(feature = "std")]
++                {
++                    self.osc_overflowed = false;
++                }
+                 self.state = State::OscString
+             },
+             0x5E..=0x5F => self.state = State::SosPmApcString,
+@@ -548,13 +569,50 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
+                 return;
+             }
+         }
++        #[cfg(feature = "std")]
++        {
++            if self.osc_overflowed {
++                return;
++            }
++            if self.osc_raw.len() >= self.osc_budget() {
++                self.osc_overflowed = true;
++                return;
++            }
++        }
+         self.osc_raw.push(byte);
+     }
+ 
++    /// K2 patch: the raw-byte budget of the OSC being read, chosen by its
++    /// number (the first parameter) once that is complete.
++    #[cfg(feature = "std")]
++    #[inline(always)]
++    fn osc_budget(&self) -> usize {
++        if self.osc_num_params >= 1 {
++            let (start, end) = self.osc_params[0];
++            if &self.osc_raw[start..end] == b"52" {
++                return MAX_OSC52_RAW;
++            }
++        }
++        MAX_OSC_OTHER_RAW
++    }
++
+     fn osc_end<P: Perform>(&mut self, performer: &mut P, byte: u8) {
+         self.action_osc_put_param();
+-        self.osc_dispatch(performer, byte);
++        #[cfg(feature = "std")]
++        let overflowed = core::mem::take(&mut self.osc_overflowed);
++        #[cfg(not(feature = "std"))]
++        let overflowed = false;
++        // K2 patch: an OSC over its budget is dropped whole.
++        if !overflowed {
++            self.osc_dispatch(performer, byte);
++        }
+         self.osc_raw.clear();
++        // K2 patch: a large OSC (dispatched or dropped) never leaves a large
++        // buffer behind.
++        #[cfg(feature = "std")]
++        if self.osc_raw.capacity() > MAX_OSC_OTHER_RAW {
++            self.osc_raw.shrink_to(MAX_OSC_OTHER_RAW);
++        }
+         self.osc_num_params = 0;
+     }
+ 
+@@ -1049,6 +1107,115 @@ mod tests {
+         }
+     }
+ 
++    /// K2 patch: feed `ESC ] <head><fill × n> BEL` and return what was
++    /// dispatched.
++    #[cfg(feature = "std")]
++    fn osc_with_fill(parser: &mut Parser, head: &[u8], n: usize) -> Vec<Sequence> {
++        let mut dispatcher = Dispatcher::default();
++        parser.advance(&mut dispatcher, b"\x1b]");
++        parser.advance(&mut dispatcher, head);
++        parser.advance(&mut dispatcher, &std::vec![b'A'; n]);
++        parser.advance(&mut dispatcher, b"\x07");
++        dispatcher.dispatched
++    }
++
++    /// K2 patch: an OSC 52 carrying 1 MiB of decoded clipboard text (its
++    /// padded base64 plus the `52;c;` header) is dispatched intact.
++    #[cfg(feature = "std")]
++    #[test]
++    fn osc52_of_one_mib_decoded_is_dispatched_intact() {
++        const B64: usize = 1_398_104; // 4 * ceil(1 MiB / 3)
++        let mut parser = Parser::new();
++        let got = osc_with_fill(&mut parser, b"52;c;", B64);
++        assert_eq!(got.len(), 1, "one OSC dispatched");
++        match &got[0] {
++            Sequence::Osc(params, _) => {
++                assert_eq!(params.len(), 3);
++                assert_eq!(params[0], b"52");
++                assert_eq!(params[1], b"c");
++                assert_eq!(params[2].len(), B64);
++            },
++            other => panic!("expected an OSC, got {other:?}"),
++        }
++        assert!(parser.osc_raw.capacity() <= MAX_OSC_OTHER_RAW, "the big buffer was given back");
++    }
++
++    /// K2 patch: OSC 52 at exactly its budget is dispatched; one byte over
++    /// is dropped whole, the buffer never grows past the budget, and the
++    /// next OSC parses.
++    #[cfg(feature = "std")]
++    #[test]
++    fn osc52_over_its_budget_is_dropped_and_the_next_osc_parses() {
++        let mut parser = Parser::new();
++        // "52" + "c" are raw bytes too (the `;`s are not stored).
++        let at_cap = MAX_OSC52_RAW - 3;
++        let got = osc_with_fill(&mut parser, b"52;c;", at_cap);
++        assert_eq!(got.len(), 1, "exactly at the budget is dispatched");
++
++        let mut dispatcher = Dispatcher::default();
++        parser.advance(&mut dispatcher, b"\x1b]52;c;");
++        parser.advance(&mut dispatcher, &std::vec![b'A'; at_cap + 1]);
++        assert_eq!(parser.osc_raw.len(), MAX_OSC52_RAW, "storage stops at the budget");
++        parser.advance(&mut dispatcher, &std::vec![b'A'; 4096]);
++        assert_eq!(parser.osc_raw.len(), MAX_OSC52_RAW, "storage stays at the budget");
++        parser.advance(&mut dispatcher, b"\x07");
++        assert!(dispatcher.dispatched.is_empty(), "an oversize OSC 52 is dropped: {:?}", dispatcher.dispatched.len());
++        assert_eq!(parser.osc_raw.len(), 0);
++        assert!(parser.osc_raw.capacity() <= MAX_OSC_OTHER_RAW, "capacity shrank to {}", parser.osc_raw.capacity());
++
++        parser.advance(&mut dispatcher, b"\x1b]2;next\x07");
++        assert_eq!(dispatcher.dispatched, std::vec![Sequence::Osc(std::vec![b"2".to_vec(), b"next".to_vec()], true)]);
++    }
++
++    /// K2 patch: every other OSC (7501, unknown numbers) gets 16 KiB:
++    /// exactly at it is dispatched, over it is dropped whole (ST-terminated
++    /// too), and the next OSC parses.
++    #[cfg(feature = "std")]
++    #[test]
++    fn other_osc_over_16_kib_is_dropped_and_the_next_osc_parses() {
++        for head in [&b"7501;"[..], &b"1337;"[..], &b"2;"[..]] {
++            let num_len = head.len() - 1;
++            let mut parser = Parser::new();
++            let got = osc_with_fill(&mut parser, head, MAX_OSC_OTHER_RAW - num_len);
++            assert_eq!(got.len(), 1, "{head:?} at the budget is dispatched");
++
++            let mut dispatcher = Dispatcher::default();
++            parser.advance(&mut dispatcher, b"\x1b]");
++            parser.advance(&mut dispatcher, head);
++            parser.advance(&mut dispatcher, &std::vec![b'A'; MAX_OSC_OTHER_RAW]);
++            assert_eq!(parser.osc_raw.len(), MAX_OSC_OTHER_RAW, "storage stops at the budget");
++            parser.advance(&mut dispatcher, b"\x1b\\");
++            assert_eq!(
++                dispatcher.dispatched,
++                std::vec![Sequence::Esc(std::vec![], false, b'\\')],
++                "{head:?}: only the ST's ESC \\ remains, no OSC"
++            );
++            parser.advance(&mut dispatcher, b"\x1b]0;ok\x07");
++            assert_eq!(dispatcher.dispatched.len(), 2);
++            assert_eq!(dispatcher.dispatched[1], Sequence::Osc(std::vec![b"0".to_vec(), b"ok".to_vec()], true));
++        }
++    }
++
++    /// K2 patch: an OSC whose number never ends (no `;`) is held to 16 KiB
++    /// and dropped.
++    #[cfg(feature = "std")]
++    #[test]
++    fn osc_without_a_separator_is_held_to_16_kib() {
++        let mut parser = Parser::new();
++        let mut dispatcher = Dispatcher::default();
++        parser.advance(&mut dispatcher, b"\x1b]");
++        parser.advance(&mut dispatcher, &std::vec![b'5'; MAX_OSC_OTHER_RAW * 2]);
++        assert_eq!(parser.osc_raw.len(), MAX_OSC_OTHER_RAW);
++        parser.advance(&mut dispatcher, b"\x07");
++        assert!(dispatcher.dispatched.is_empty());
++    }
++
++    /// K2 patch: the no_std buffer size is unchanged.
++    #[test]
++    fn no_std_osc_buffer_size_is_unchanged() {
++        assert_eq!(MAX_OSC_RAW, 1024);
++    }
++
+     #[test]
+     fn parse_csi_max_params() {
+         // This will build a list of repeating '1;'s

@@ -2279,6 +2279,40 @@ mod tests {
         assert_eq!(handler.color, Some(Rgb { r: 0xF0, g: 0xF0, b: 0xF0 }));
     }
 
+    /// K2 patch: an unhandled OSC is logged by its number and length only;
+    /// none of its payload reaches the log.
+    #[cfg(feature = "std")]
+    #[test]
+    fn unhandled_osc_logs_its_number_and_length_only() {
+        use std::sync::Mutex;
+        static LINES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+        struct Capture;
+        impl log::Log for Capture {
+            fn enabled(&self, _: &log::Metadata<'_>) -> bool {
+                true
+            }
+            fn log(&self, record: &log::Record<'_>) {
+                LINES.lock().unwrap().push(std::format!("{}", record.args()));
+            }
+            fn flush(&self) {}
+        }
+        static CAPTURE: Capture = Capture;
+        log::set_logger(&CAPTURE).expect("only this test installs a logger");
+        log::set_max_level(log::LevelFilter::Trace);
+
+        let canary = "CANARY-5d1e";
+        let bytes = std::format!("\x1b]7501;state=blocked:id={canary}\x07\x1b]9999;{canary};{canary}\x1b\\");
+        let mut parser = Processor::<TestSyncHandler>::new();
+        let mut handler = MockHandler::default();
+        parser.advance(&mut handler, bytes.as_bytes());
+
+        let lines = LINES.lock().unwrap();
+        let ours: Vec<&String> = lines.iter().filter(|l| l.contains("unhandled osc_dispatch")).collect();
+        assert!(ours.iter().any(|l| l.contains("osc=Some(\"7501\")")), "{lines:?}");
+        assert!(ours.iter().any(|l| l.contains("osc=Some(\"9999\")")), "{lines:?}");
+        assert!(lines.iter().all(|l| !l.contains(canary)), "payload leaked into the log: {lines:?}");
+    }
+
     #[test]
     fn parse_osc104_reset_color() {
         let bytes: &[u8] = b"\x1b]104;1;\x1b\\";

@@ -131,7 +131,7 @@ fn a_control_character_bad_base64_or_bad_utf8_refuses_the_report() {
         assert_eq!(report(&format!("state=done:msg={}", b64(text))), Err(Rejected::BadText), "{text:?}");
         assert_eq!(report(&format!("state=done:title={}", b64(text))), Err(Rejected::BadText), "{text:?}");
     }
-    assert_eq!(report("state=done:msg=@@@@"), Ok(report("state=done").expect("ok")), "a value byte outside the set is a skipped pair");
+    assert_eq!(report("state=done:msg=@@@@"), Err(Rejected::BadText), "a byte outside the value set is never base64");
     assert_eq!(report("state=done:msg=a"), Err(Rejected::BadText), "one base64 char decodes to nothing valid");
     let not_utf8 = STANDARD.encode([0xff, 0xfe, 0x41]);
     assert_eq!(report(&format!("state=done:msg={not_utf8}")), Err(Rejected::BadText));
@@ -594,3 +594,100 @@ fn hint_json_is_state_with_optional_kind_and_progress() {
     let h = OscHint { state: OscHintState::Working, kind: None, progress: None };
     assert_eq!(h.to_json(), serde_json::json!({ "state": "working" }));
 }
+
+// ── Review fixes (0.47.6 K1) ───────────────────────────────────────────
+
+/// A present `id` with a byte outside the value set refuses the report:
+/// it never falls back to the root (a root clear would wipe everything).
+#[test]
+fn a_malformed_id_with_bad_bytes_refuses_the_report() {
+    assert_eq!(report("state=clear:id=foo bar"), Err(Rejected::BadId));
+    assert_eq!(report("state=clear:id=a@b"), Err(Rejected::BadId));
+    assert_eq!(report("state=working:id=a@b"), Err(Rejected::BadId));
+    assert_eq!(report("state=working:id=worker#1"), Err(Rejected::BadId));
+    // A later valid id wins over an earlier bad one (last repeated key).
+    assert_eq!(report("state=working:id=a@b:id=ok").map(|r| r.id), Ok(Some(&b"ok"[..])));
+    let now = Instant::now();
+    let mut t = Osc7501Table::new();
+    apply(&mut t, "state=blocked:id=child", now);
+    assert!(report("state=clear:id=foo bar").is_err());
+    assert_eq!(t.len(), 1, "the blocked child is untouched");
+}
+
+#[test]
+fn app_title_or_msg_with_bytes_outside_the_value_set_refuse_the_report() {
+    assert_eq!(report("state=working:app=my app"), Err(Rejected::BadText));
+    assert_eq!(report("state=working:app=a@b"), Err(Rejected::BadText));
+    assert_eq!(report("state=working:title=a b"), Err(Rejected::BadText));
+    assert_eq!(report("state=working:msg=x!y"), Err(Rejected::BadText));
+    // A bad byte in state, kind, progress or an unknown key is a skipped pair.
+    assert_eq!(report("state=working:kind=per mission").map(|r| r.state), Ok(ReportState::Working));
+    assert_eq!(report("state=working:progress=4 0").map(|r| r.progress), Ok(None));
+    assert_eq!(report("state=working:future=a b").map(|r| r.state), Ok(ReportState::Working));
+}
+
+#[test]
+fn the_id_total_limit_is_128_bytes_exactly() {
+    // 31+1+31+1+31+1+32 = 128; one more byte in the last segment is 129.
+    let at = format!("{}/{}/{}/{}", "a".repeat(31), "b".repeat(31), "c".repeat(31), "d".repeat(32));
+    assert_eq!(at.len(), 128);
+    assert!(report(&format!("state=working:id={at}")).is_ok());
+    let over = format!("{}/{}/{}/{}/e", "a".repeat(31), "b".repeat(31), "c".repeat(31), "d".repeat(31));
+    assert_eq!(over.len(), 129);
+    assert_eq!(report(&format!("state=working:id={over}")), Err(Rejected::Limit));
+}
+
+#[test]
+fn an_st_terminated_frame_of_4097_bytes_is_dropped() {
+    let fill = |n: usize| format!("state=working:pad={}", "a".repeat(n - "state=working:pad=".len()));
+    let over = format!("\x1b]7501;{}\x1b\\", fill(MAX_SEQUENCE - 8));
+    assert_eq!(over.len(), MAX_SEQUENCE + 1);
+    assert!(scan_all(&[over.as_bytes()]).is_empty());
+}
+
+#[test]
+fn records_of_the_same_state_fold_to_the_most_recently_updated() {
+    let now = Instant::now();
+    let mut t = Osc7501Table::new();
+    apply(&mut t, "state=blocked:kind=auth:id=a", now);
+    apply(&mut t, "state=blocked:kind=question:id=b", now);
+    assert_eq!(t.fold().and_then(|h| h.kind), Some(OscBlockedKind::Question));
+    apply(&mut t, "state=blocked:kind=permission:id=a", now);
+    assert_eq!(t.fold().and_then(|h| h.kind), Some(OscBlockedKind::Permission));
+}
+
+#[test]
+fn an_aborted_osc_leaves_no_bytes_behind() {
+    for abort in [&b"\x18"[..], &b"\x1a"[..], &b"\x1b["[..]] {
+        let mut s = Scanner::new();
+        let mut n = 0;
+        s.feed(b"\x1b]7501;state=working:msg=c2VjcmV0", 0, &mut |_, _| n += 1);
+        assert!(!s.body.is_empty());
+        s.feed(abort, 0, &mut |_, _| n += 1);
+        assert!(s.body.is_empty(), "{abort:?}");
+        assert_eq!(n, 0);
+    }
+}
+
+/// One read that straddles a reattach fence: a report below the fence is
+/// dropped (and clears what was there), a report after it in the same read
+/// still counts.
+#[test]
+fn a_read_straddling_the_fence_keeps_the_live_report_after_it() {
+    let mut t = tap(true, 0);
+    t.feed(0, &frame("state=done:id=old"), false);
+    assert_eq!(t.status().records(), 1);
+    t.reattach(false, 1000);
+    let fenced = frame("state=blocked:id=backlog");
+    let pad = vec![b'.'; 1000 - 900 - fenced.len()];
+    let live = frame("state=working:progress=3");
+    let mut chunk = fenced.clone();
+    chunk.extend_from_slice(&pad);
+    chunk.extend_from_slice(&live);
+    // The chunk starts at 900: the fenced frame and the padding end exactly
+    // at 1000, the live frame starts there.
+    t.feed(900, &chunk, false);
+    assert_eq!(t.status().summary().hint, hint(OscHintState::Working, None, Some(3)));
+    assert_eq!(t.status().records(), 1, "the old record and the backlog's are gone, the live one stays");
+}
+

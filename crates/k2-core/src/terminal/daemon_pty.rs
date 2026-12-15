@@ -2966,6 +2966,10 @@ impl DaemonPtySession {
             return;
         }
 
+        // OSC 7501: an ended in-process session takes no more reports (the
+        // ptyd path closes in its IO loop's stop, above).
+        self.osc.close();
+
         let pid = match self.pid {
             Some(p) if p > 0 => p,
             _ => {

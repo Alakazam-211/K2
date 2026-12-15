@@ -228,6 +228,12 @@ codegen-units = 1
 # instead of the printed char's length. One-line fix + regression test;
 # same bug on upstream master as of 2026-10-18, nothing filed yet. Diff and
 # PR text: third_party/upstream/vte-0001-*. Drop when a fixed vte ships.
+# 0.47.6 adds two more patches (OSC 7501 work), so a vte upgrade must carry
+# them over: vte-0002 (K2 only, not for upstream) bounds the std OSC buffer
+# per OSC number (OSC 52 1.5 MiB, any other 16 KiB, over-budget OSCs dropped
+# whole); vte-0003 (upstreamable) logs unhandled OSCs by number and length
+# only. vte is not a workspace member: test it from a copy outside the
+# workspace (`cargo test --features std,ansi --lib` there).
 [patch.crates-io]
 wry = { path = "third_party/wry" }
 objc2 = { path = "third_party/objc2" }

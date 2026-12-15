@@ -1,0 +1,101 @@
+From: K2 maintainers <noreply@k2.dev>
+Date: Mon, 14 Dec 2026 12:00:00 -0700
+Subject: [PATCH] Log unhandled OSCs by number and length only
+
+`osc_dispatch` built a `String` of every byte of an unhandled OSC before
+calling `debug!`, on every unhandled OSC, whether or not debug logging
+was on. Programs put text in OSCs that they never meant for a log
+(titles, messages, ids, clipboard-sized payloads), and the formatting
+cost grew with the payload.
+
+Log only the OSC number (when it is 1 to 8 ASCII digits) and the total
+payload length. Nothing is allocated, nothing from the payload reaches
+the log. Adds a test that installs a logger and checks a canary in an
+unhandled OSC never appears.
+
+Upstreamable: no behaviour change besides the log line, no_std and the
+MSRV are unaffected (`core::str::from_utf8` only).
+
+Against vte 0.15.0 with vte-0001 applied (independent of vte-0002).
+Applies in K2 at third_party/vte/ (`patch -p1 -d third_party/vte`).
+---
+diff --git a/src/ansi.rs b/src/ansi.rs
+index 592266efeb..ad5ae35d35 100644
+--- a/src/ansi.rs
++++ b/src/ansi.rs
+@@ -12,7 +12,7 @@ use alloc::borrow::ToOwned;
+ use alloc::string::{String, ToString};
+ use alloc::vec::Vec;
+ use core::convert::TryFrom;
+-use core::fmt::{self, Display, Formatter, Write};
++use core::fmt::{self, Display, Formatter};
+ #[cfg(feature = "std")]
+ use core::ops::Mul;
+ use core::ops::{Add, Sub};
+@@ -1329,16 +1329,16 @@ where
+     fn osc_dispatch(&mut self, params: &[&[u8]], bell_terminated: bool) {
+         let terminator = if bell_terminated { "\x07" } else { "\x1b\\" };
+ 
++        // K2 patch: log the OSC number (at most 8 digits) and the payload
++        // size only, never payload bytes (an unknown OSC can carry text a
++        // program never meant for a log).
+         fn unhandled(params: &[&[u8]]) {
+-            let mut buf = String::new();
+-            for items in params {
+-                buf.push('[');
+-                for item in *items {
+-                    let _ = write!(buf, "{:?}", *item as char);
+-                }
+-                buf.push_str("],");
+-            }
+-            debug!("[unhandled osc_dispatch]: [{}] at line {}", &buf, line!());
++            let num = params
++                .first()
++                .filter(|n| !n.is_empty() && n.len() <= 8 && n.iter().all(u8::is_ascii_digit))
++                .and_then(|n| str::from_utf8(n).ok());
++            let len: usize = params.iter().map(|p| p.len()).sum();
++            debug!("[unhandled osc_dispatch]: osc={:?} len={}", num, len);
+         }
+ 
+         if params.is_empty() || params[0].is_empty() {
+@@ -2279,6 +2279,40 @@ mod tests {
+         assert_eq!(handler.color, Some(Rgb { r: 0xF0, g: 0xF0, b: 0xF0 }));
+     }
+ 
++    /// K2 patch: an unhandled OSC is logged by its number and length only;
++    /// none of its payload reaches the log.
++    #[cfg(feature = "std")]
++    #[test]
++    fn unhandled_osc_logs_its_number_and_length_only() {
++        use std::sync::Mutex;
++        static LINES: Mutex<Vec<String>> = Mutex::new(Vec::new());
++        struct Capture;
++        impl log::Log for Capture {
++            fn enabled(&self, _: &log::Metadata<'_>) -> bool {
++                true
++            }
++            fn log(&self, record: &log::Record<'_>) {
++                LINES.lock().unwrap().push(std::format!("{}", record.args()));
++            }
++            fn flush(&self) {}
++        }
++        static CAPTURE: Capture = Capture;
++        log::set_logger(&CAPTURE).expect("only this test installs a logger");
++        log::set_max_level(log::LevelFilter::Trace);
++
++        let canary = "CANARY-5d1e";
++        let bytes = std::format!("\x1b]7501;state=blocked:id={canary}\x07\x1b]9999;{canary};{canary}\x1b\\");
++        let mut parser = Processor::<TestSyncHandler>::new();
++        let mut handler = MockHandler::default();
++        parser.advance(&mut handler, bytes.as_bytes());
++
++        let lines = LINES.lock().unwrap();
++        let ours: Vec<&String> = lines.iter().filter(|l| l.contains("unhandled osc_dispatch")).collect();
++        assert!(ours.iter().any(|l| l.contains("osc=Some(\"7501\")")), "{lines:?}");
++        assert!(ours.iter().any(|l| l.contains("osc=Some(\"9999\")")), "{lines:?}");
++        assert!(lines.iter().all(|l| !l.contains(canary)), "payload leaked into the log: {lines:?}");
++    }
++
+     #[test]
+     fn parse_osc104_reset_color() {
+         let bytes: &[u8] = b"\x1b]104;1;\x1b\\";

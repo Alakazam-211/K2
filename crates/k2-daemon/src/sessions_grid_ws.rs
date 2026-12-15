@@ -1810,8 +1810,12 @@ pub async fn serve_session_grid_connection(
                                     text.as_bytes(),
                                 );
                                 // OSC 7501: a person typed here, so a shown
-                                // `done` / `error` hint has been seen.
-                                session.osc_status().dismiss_finished(std::time::Instant::now());
+                                // `done` / `error` hint has been seen. Not a
+                                // stream-token driver (a machine), not an
+                                // empty frame.
+                                if !text.is_empty() && !matches!(identity, ConnIdentity::StreamToken) {
+                                    session.osc_status().dismiss_finished(std::time::Instant::now());
+                                }
                                 session.write(text.into_bytes());
                             }
                             Ok(Inbound::Resize { cols, rows }) => {

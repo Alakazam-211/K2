@@ -224,24 +224,40 @@ pub fn parse_report(payload: &[u8]) -> Result<Report<'_>, Rejected> {
         if key.len() > MAX_KEY {
             return Err(Rejected::Limit);
         }
-        if key.is_empty() || !key.iter().all(u8::is_ascii_lowercase) || !value.iter().all(|b| is_value_byte(*b)) {
+        if key.is_empty() || !key.iter().all(u8::is_ascii_lowercase) {
             continue;
         }
+        let clean = value.iter().all(|b| is_value_byte(*b));
+        // Known keys are dispatched before a bad value byte can drop the
+        // pair: a present `id` with a bad byte must refuse the report (it
+        // never falls back to the root), and `app`, `title` and `msg` with a
+        // bad byte refuse it too. `state`, `kind`, `progress` and unknown
+        // keys with a bad byte are malformed pairs, skipped.
         match key {
-            b"state" => state = Some(value),
             b"id" => {
                 if !id_within_limits(value) {
                     return Err(Rejected::Limit);
                 }
                 id = Some(value);
             }
-            b"kind" => kind = Some(value),
-            b"progress" => progress = Some(value),
             // `app`, `title` and `msg` are never kept: they are checked
-            // only so a report breaking a limit is refused whole.
-            b"app" if value.len() > MAX_APP => return Err(Rejected::Limit),
+            // only so a report breaking a limit or the value set is refused
+            // whole.
+            b"app" => {
+                if value.len() > MAX_APP {
+                    return Err(Rejected::Limit);
+                }
+                if !clean {
+                    return Err(Rejected::BadText);
+                }
+            }
+            b"title" | b"msg" if !clean => return Err(Rejected::BadText),
             b"title" => check_text(value, MAX_TITLE_ENCODED, MAX_TITLE_DECODED)?,
             b"msg" => check_text(value, MAX_MSG_ENCODED, MAX_MSG_DECODED)?,
+            _ if !clean => continue,
+            b"state" => state = Some(value),
+            b"kind" => kind = Some(value),
+            b"progress" => progress = Some(value),
             _ => {}
         }
     }
@@ -573,7 +589,7 @@ impl Scanner {
                 },
                 ScanState::Esc => self.on_esc(b, i >= live_from, out),
                 ScanState::OscNum => {
-                    self.len += 1;
+                    self.len = self.len.saturating_add(1);
                     match b {
                         b'0'..=b'9' if self.num_len < self.num.len() => {
                             self.num[self.num_len] = b;
@@ -592,22 +608,23 @@ impl Scanner {
                     }
                 }
                 ScanState::OscBody => {
-                    self.len += 1;
+                    self.len = self.len.saturating_add(1);
                     self.on_osc_byte(b, i >= live_from, ScanState::OscBody, out);
                 }
                 ScanState::OscSkip => {
-                    self.len += 1;
+                    self.len = self.len.saturating_add(1);
                     self.on_osc_byte(b, i >= live_from, ScanState::OscSkip, out);
                 }
                 ScanState::OscEsc => {
                     if b == b'\\' {
-                        self.len += 1;
+                        self.len = self.len.saturating_add(1);
                         self.finish(out);
                         self.st = ScanState::Ground;
                     } else {
                         // Not ST: the OSC is abandoned and that ESC starts
                         // a new escape; read this byte as its next one.
                         self.kind = None;
+                        self.body.clear();
                         self.live = self.esc_live;
                         self.st = ScanState::Esc;
                         continue;
@@ -646,6 +663,7 @@ impl Scanner {
             }
             0x18 | 0x1a => {
                 self.kind = None;
+                self.body.clear();
                 self.st = ScanState::Ground;
             }
             0x1b => {
@@ -879,18 +897,17 @@ impl OscTap {
             usize::try_from(self.fence_until.saturating_sub(pos)).unwrap_or(usize::MAX)
         };
         let status = &self.status;
-        let mut dropped_status = false;
         let now = Instant::now();
+        // Frames come out in stream order, so a dropped one invalidates the
+        // table right where it sits: a live frame later in the same read
+        // (past the fence) still counts.
         self.scanner.feed(bytes, live_from, &mut |ev, live| {
             if live {
                 status.apply(ev, now);
             } else if !matches!(ev, ScanEvent::Query) {
-                dropped_status = true;
+                status.invalidate(now);
             }
         });
-        if dropped_status {
-            self.status.invalidate(now);
-        }
     }
 
     /// A new stream was attached (post-exec reattach, overrun recovery).

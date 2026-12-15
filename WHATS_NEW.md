@@ -3,6 +3,11 @@
 User-facing highlights of recent updates. Developer-facing per-version notes
 live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
+## 0.47.5-rc.5 — Test release
+
+- **The fifth test release of 0.47.5,** for trying it before everyone else. It has everything listed under 0.47.5 below. It isn't offered as an update; it's installed by hand.
+- **New since the fourth one:** an agent chat you start from your phone gets its own address; dialog buttons in Glass look the same everywhere; and the release is built faster.
+
 ## 0.47.5-rc.4 — Test release
 
 - **The fourth test release of 0.47.5,** for trying it before everyone else. It has everything listed under 0.47.5 below. It isn't offered as an update; it's installed by hand.

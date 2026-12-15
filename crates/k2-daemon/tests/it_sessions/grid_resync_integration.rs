@@ -647,12 +647,17 @@ async fn resync_with_queued_deltas_keeps_the_mirror_exact() {
     }
     let _typist_tx = typing.await.expect("typing task");
 
-    // Quiet: drain the tail, then each mirror must be the Term exactly.
-    for (i, (ws, mirror, _)) in viewers.iter_mut().enumerate() {
+    // Quiet: drain the tail (acking as the renderer does, so the k1
+    // viewer's pacing never pauses on the tail), then each mirror must be
+    // the Term exactly.
+    for (i, (ws, mirror, k1)) in viewers.iter_mut().enumerate() {
         while let Some(g) = next_grid(ws, Duration::from_millis(600), "tail").await {
             mirror.apply(&g);
             if g.kind == Kind::Delta {
                 deltas[i] += 1;
+            }
+            if *k1 {
+                send(ws, serde_json::json!({ "action": "ack", "version": g.version }), "ack").await;
             }
         }
         assert!(deltas[i] > 0, "viewer {i}: the stream carried no deltas");

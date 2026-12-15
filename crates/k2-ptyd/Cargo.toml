@@ -37,12 +37,8 @@ path = "tests/fixtures/test_agent.rs"
 test = false
 doc = false
 
-[dev-dependencies]
-# For kessel-pty's restart example, which tests/restart_k5.rs runs.
-serde = { version = "1", features = ["derive"] }
-
 # kessel-pty's restart proof against the k2-ptyd binary and K5's names. No
-# libtest harness: the demo re-runs the test executable as its roles.
+# libtest harness: the proof re-runs the test executable as its roles.
 [[test]]
 name = "restart_k5"
 path = "tests/restart_k5.rs"

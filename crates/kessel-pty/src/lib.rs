@@ -58,6 +58,11 @@ pub mod client;
 pub mod fsutil;
 #[cfg(unix)]
 pub mod launch;
+/// The restart proof behind `examples/restart.rs` and the restart tests.
+/// Not supported API.
+#[cfg(unix)]
+#[doc(hidden)]
+pub mod proof;
 #[cfg(unix)]
 pub mod server;
 #[cfg(unix)]

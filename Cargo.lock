@@ -6280,7 +6280,6 @@ dependencies = [
  "k2-brand",
  "kessel-pty",
  "libc",
- "serde",
  "serde_json",
 ]
 

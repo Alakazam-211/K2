@@ -1601,12 +1601,12 @@ fn meta_too_big(meta: &serde_json::Value) -> bool {
 ///
 /// An fd rides on the FIRST byte of its frame, so a send always stops
 /// before the next fd's first byte, including a send that carries an fd
-/// itself. Before 0.46.12 that send ran to the end of the slice: with two
-/// fd replies queued at once (two `hold_unix_listener` from concurrent
-/// spawns read in one batch), the second frame went out inside the
-/// first's `sendmsg`, its fd never left, and every later fd on that
-/// connection queued behind it. Each spawn from then on got "no fd in
-/// the reply" and its cell socket was held by ptyd but served by nobody.
+/// itself. Were a send to run to the end of the slice with two fd replies
+/// queued at once (two `hold_unix_listener` requests read in one batch),
+/// the second frame would go out inside the first's `sendmsg` without its
+/// fd, and every later fd on that connection would queue behind it: each
+/// later request would get "no fd in the reply" while its listener sat
+/// held by ptyd and served by nobody.
 fn send_span(written: u64, avail: usize, mut fd_at: impl Iterator<Item = u64>) -> (usize, bool) {
     let first = fd_at.next();
     let fd_here = first == Some(written);
@@ -1699,7 +1699,7 @@ mod tests {
         // At an fd with no other queued: the whole slice rides with it.
         assert_eq!(send_span(40, 100, [40].into_iter()), (100, true));
         // At an fd with another queued at 70: this send carries the first fd
-        // and stops before the second frame (the 0.46.12 wedge).
+        // and stops before the second frame (else the second fd is stuck).
         assert_eq!(send_span(40, 100, [40, 70].into_iter()), (30, true));
         // A slice shorter than the distance to the next fd.
         assert_eq!(send_span(40, 10, [40, 70].into_iter()), (10, true));

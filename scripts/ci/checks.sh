@@ -300,7 +300,7 @@ part_web() {
 part_rust_check() {
     step "cargo check -D warnings, all targets"
     RUSTFLAGS="-D warnings" cargo check -p k2-core -p k2-client -p k2-daemon-ctx -p k2-docs -p k2-sql -p k2-desktop -p k2-daemon -p k2-embed -p k2-node-proto -p k2-node \
-        -p k2-root-proto -p k2-root-helper -p k2-app-engine -p k2-ptyd -p k2-release-keys -p k2-export \
+        -p k2-root-proto -p k2-root-helper -p k2-app-engine -p kessel-pty -p k2-ptyd -p k2-release-keys -p k2-export \
         -p k2-deskd-proto -p k2-deskd -p k2-deckrender -p k2-scenerender --all-targets
     step "cargo check airgap feature"
     RUSTFLAGS="-D warnings" cargo check -p k2-core -p k2-daemon --features airgap --all-targets
@@ -380,9 +380,9 @@ part_rust_test() {
     cargo build -p k2-ptyd --bin k2-ptyd
 
     # Whole-crate suites with default features: one cargo build graph and one
-    # unified nextest pool across all 16 crates.
+    # unified nextest pool across all 17 crates.
     step "cargo nextest workspace crates (default features)"
-    cargo nextest run --profile ci -p k2-client -p k2-brand -p k2-daemon-ctx -p k2-docs -p k2-sql -p k2-desktop -p k2-embed -p k2-ptyd -p k2-deskd-proto -p k2-deskd -p k2-release-keys -p k2-root-helper -p k2-node-proto -p k2-node -p k2-redact -p k2-app-engine ${shard_args[@]+"${shard_args[@]}"}
+    cargo nextest run --profile ci -p k2-client -p k2-brand -p k2-daemon-ctx -p k2-docs -p k2-sql -p k2-desktop -p k2-embed -p kessel-pty -p k2-ptyd -p k2-deskd-proto -p k2-deskd -p k2-release-keys -p k2-root-helper -p k2-node-proto -p k2-node -p k2-redact -p k2-app-engine ${shard_args[@]+"${shard_args[@]}"}
 
     # Hostile-worker suites (k2-export, k2-deckrender, k2-scenerender all
     # share the empty marker feature test-hostile).

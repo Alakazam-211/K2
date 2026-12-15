@@ -95,11 +95,15 @@ mod tests {
         assert_eq!(n.env_allowlist().len(), BASE_ENV.len() + 2);
     }
 
+    /// `kessel-ptyd`'s names carry no other product's name, so its runtime
+    /// files and messages can't be confused with an embedder's host.
     #[test]
-    fn kessel_names_are_neutral() {
+    fn kessel_names_are_their_own() {
         let n = Names::KESSEL;
-        for s in [n.program, n.client, n.home_env, n.env_prefix, n.short_sock_prefix] {
-            assert!(!s.to_ascii_lowercase().contains("k2"), "{s}");
+        let magic = String::from_utf8_lossy(&n.state_magic).into_owned();
+        for s in [n.program, n.client, n.home_env, n.env_prefix, n.short_sock_prefix, magic.as_str()] {
+            let lower = s.to_ascii_lowercase();
+            assert!(lower.starts_with("kessel") || lower.starts_with("kpty"), "{s}");
         }
     }
 }

@@ -121,10 +121,11 @@ stage_core() {
     echo "mac-tests: checking the k2-node Mac wall list"
     bash scripts/ci/k2-node-mac-tests.sh check || return 1
     listed="$(bash scripts/ci/k2-node-mac-tests.sh filter unwalled)" || return 1
-    # Everything in the three crates, but not k2-node's listed test files.
+    # Everything in the four crates, but not k2-node's listed test files.
+    # kessel-pty is the PTY host k2-ptyd wraps (its tests build kessel-ptyd).
     filter="not (package(k2-node) & ($listed))"
-    echo "mac-tests: core: cargo nextest run -p k2-core -p k2-ptyd -p k2-node -E '$filter'"
-    one_run "core" "$log" -p k2-core -p k2-ptyd -p k2-node -E "$filter"
+    echo "mac-tests: core: cargo nextest run -p k2-core -p kessel-pty -p k2-ptyd -p k2-node -E '$filter'"
+    one_run "core" "$log" -p k2-core -p kessel-pty -p k2-ptyd -p k2-node -E "$filter"
 }
 
 stage_daemon() {

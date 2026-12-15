@@ -45,20 +45,21 @@ viewers can watch and type into over a websocket:
 Each crate works on its own. kessel-crdt and kessel-sync are unrelated
 sibling crates in the Kessel family; nothing here depends on them.
 
-Used in [K5](https://k5.dev) (Alakazam Labs), an AI workspace tool, for its
-terminal and agent sessions. K5 ships it as its own binary under its own
-names (see [Names](#names)).
+Used in [K5](https://k5.dev) for its terminal and agent sessions, as a
+binary of its own under its own names (see [Names](#names)).
 
 ## Restart proof
 
 [`examples/restart.rs`](examples/restart.rs) shows the one thing ptyd is for.
 Controller A launches a private ptyd, spawns a counter on a PTY and records
-the counter's random nonce, its PID and the next output offset it hasn't
-read. A is then killed. Controller B, a new process, connects to the same
+the counter's random nonce (the counter makes it), its PID and the next
+output offset it hasn't read. A is then killed, its connections still open.
+Controller B, a new process, connects to the same
 ptyd, lists the sessions, finds the same child (same nonce, same PID),
 attaches at A's offset and checks every byte against the counter's
 deterministic output. B then types `stop` once and reads the counter's last
-line and exit code.
+line (its nonce and PID again) and exit code. The proof's code is
+`kessel_pty::proof` (`src/proof.rs`, not supported API).
 
 ```text
 cargo build -p kessel-pty --bins
@@ -72,11 +73,11 @@ the end:
 |---|---|---|
 | `restart` | The counter keeps printing into the ring. | The same child; resumed exactly at A's offset, nothing repeated or missing. |
 | `gap` | The counter overruns the smallest ring (256 KiB). | The same child; the exact number of bytes lost, then every byte after the gap. |
-| `upgrade` | B asks ptyd to replace its own binary in place (`upgrade`). | The same host (boot id) and the same child; resumed exactly at A's offset. |
+| `upgrade` | B asks ptyd to replace its own binary in place (`upgrade`). | The same host (boot id) and the same child; resumed exactly at A's offset. The host's log shows the new image resumed. |
 | `host-lost` | ptyd itself is killed, and the counter with it. | The session is lost. B starts nothing in its place. |
 
-`tests/restart.rs` runs the same code, plus a fourth scenario in which the
-orphan timeout ends the session.
+`tests/restart.rs` runs the same code, plus a fifth scenario in which the
+orphan timeout ends the session (it needs a debug build).
 
 The owner side in short:
 

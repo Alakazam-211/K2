@@ -406,7 +406,7 @@ mod tests {
     }
 
     #[test]
-    fn event_has_no_id_and_state_shapes_match_the_prd() {
+    fn event_has_no_id_and_state_shapes_match_the_wire_format() {
         let f = Frame::new(None, Reply::Exited { sid: "a".into(), code: Some(0), signal: None, at: 5 });
         let v = serde_json::to_value(&f).unwrap();
         assert_eq!(v, serde_json::json!({"t":"exited","sid":"a","code":0,"signal":null,"at":5}));

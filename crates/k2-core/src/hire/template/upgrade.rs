@@ -10,7 +10,8 @@
 //!   it as `<file>.proposed` (the lock lists it under `kept`); one the agent
 //!   deleted stays deleted. In ROLE.md only the K2:MANAGED block is K2's.
 //! - **New in a version:** catalog items, starter notes, layers and skills
-//!   are added. Heartbeats are only reported (they cost tokens), and so are
+//!   are added; each new starter note gets a line at the end of the wiki's
+//!   `_Index.md`, and the rest of the index is left as it is. Heartbeats are only reported (they cost tokens), and so are
 //!   new permission suggestions. What a version dropped stays and is
 //!   reported.
 //! - **Never:** permissions, tool, model, name, connections.
@@ -44,8 +45,8 @@ const MAX_DIFF_LINES: usize = 200;
 /// One line of the upgrade report.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct UpRow {
-    /// `role`, `wiki`, `layer`, `skill`, `catalog`, `pack`, `heartbeat`,
-    /// `permission`.
+    /// `role`, `wiki`, `wiki-index`, `layer`, `skill`, `catalog`, `pack`,
+    /// `heartbeat`, `permission`.
     pub step: &'static str,
     pub target: String,
     /// `replace`, `keep` (the agent's; `proposed` beside it), `add`,
@@ -539,6 +540,15 @@ fn version_steps(pass: &mut Pass<'_>, t: &Template) -> R<()> {
             _ => pass.file(step, &rel, &text, risky)?,
         }
     }
+    // Each starter note new in this version gets its line in the index.
+    let added: Vec<String> = pass
+        .rows
+        .iter()
+        .filter(|r| r.step == "wiki" && r.status == "add")
+        .filter_map(|r| r.target.strip_prefix(".k2/wiki/").map(|n| n.trim_end_matches(".md").to_string()))
+        .collect();
+    index_lines(pass, &t.meta.name, &added)?;
+
     // What this version dropped stays.
     for rel in lock.files.keys() {
         let ours = rel.starts_with(".k2/wiki/") || rel.starts_with(".k2/skills/") || (rel.starts_with(".k2/context/") && !rel.starts_with(".k2/context/catalog/"));
@@ -598,6 +608,37 @@ fn version_steps(pass: &mut Pass<'_>, t: &Template) -> R<()> {
             pass.rows.push(up("permission", &id, "report", Some("suggested by the new version; an upgrade never turns a switch on".into())));
         }
     }
+    Ok(())
+}
+
+const INDEX_REL: &str = ".k2/wiki/_Index.md";
+
+/// A line in the wiki's index for each of `notes` (starter notes this
+/// upgrade added) that the index doesn't link yet: appended after what is
+/// there, which is left exactly as it is. No index yet: the seed index
+/// and the lines, as a first apply writes it.
+fn index_lines(pass: &mut Pass<'_>, name: &str, notes: &[String]) -> R<()> {
+    if notes.is_empty() {
+        return Ok(());
+    }
+    let mut text = read(pass.ws, INDEX_REL).unwrap_or_else(|| crate::wiki::SEED_INDEX_MD.to_string());
+    let missing: Vec<&String> =
+        notes.iter().filter(|n| !text.contains(&format!("[[{n}]]")) && !text.contains(&format!("[[{n}|"))).collect();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    for n in &missing {
+        text.push_str(&format!("- [[{n}]] (from the {name} template)\n"));
+    }
+    if !pass.dry {
+        write(pass.ws, INDEX_REL, &text)?;
+    }
+    pass.wrote = true;
+    let links: Vec<String> = missing.iter().map(|n| format!("[[{n}]]")).collect();
+    pass.rows.push(up("wiki-index", INDEX_REL, "add", Some(format!("a line for {}", links.join(", ")))));
     Ok(())
 }
 

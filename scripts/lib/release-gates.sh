@@ -74,6 +74,10 @@
 #   K2_RELEASE_VITEST_AVOID      more nodes the vitest shards avoid, beside
 #                                K2_COMPUTE_AVOID's (comma list; default
 #                                none: the launcher sets it)
+#   K2_RELEASE_VITEST_ALLOW_FALLBACK  1: when no granted node is free
+#                                outside K2_RELEASE_VITEST_AVOID, the shards
+#                                go where K2 places them (a warning) instead
+#                                of failing (default 0)
 #   K2_RELEASE_GATES_TIER        default ci (the release grant has --ci)
 #   K2_RELEASE_GATES_WORKSPACE   sends --workspace
 #   K2_RELEASE_GATES_CACHE       1 (default): the cargo gates keep their
@@ -197,42 +201,74 @@ _k2rg_compute_gates() {
     printf '%s\n' "${out# }"
 }
 
-# The placement flags for the vitest shards: K2_COMPUTE_AVOID's, as every
-# gate gets them (k2_compute_avoid_args: only granted nodes), plus
-# `--avoid <node>` for each node K2_RELEASE_VITEST_AVOID names that this
-# workspace is granted (an --avoid on a node it can't see is refused), as
-# long as a Linux x86 node outside them all is online; otherwise
-# K2_COMPUTE_AVOID's alone (the shards then go where K2 places them, as one
-# job did before), with a note. No node is named here.
+# The placement flags for the vitest shards (one per line): K2_COMPUTE_AVOID's,
+# as every gate gets them (k2_compute_avoid_args: nodes in the list), plus
+# `--avoid <node>` for each node K2_RELEASE_VITEST_AVOID names that the list
+# shows, as long as a node this workspace can use is online outside them
+# all. No node is named here.
+#
+# "Can use" (0.47.6): online, active, Linux x86, granted to the workspace
+# (with --ci when the gates are --tier ci), not pinned-only, not off its
+# allow-nodes list, not waiting on the owner's confirm. The owner's list
+# holds every enrolled node, so the grant decides, read for
+# K2_RELEASE_GATES_WORKSPACE when set. Grants and allow-nodes are hard
+# fences: K2 never places a job outside them, whatever --avoid says.
+#
+# When none is free outside the list (rc.6: the shards then went to the
+# release's own build nodes), this fails (exit 1), naming the usable nodes
+# and the fix, unless K2_RELEASE_VITEST_ALLOW_FALLBACK=1: then a warning
+# and K2_COMPUTE_AVOID's alone, which are never dropped.
 _k2rg_vitest_placement() {
-    local help json t base=""
+    local help json t base="" tier="${K2_RELEASE_GATES_TIER:-ci}"
+    local -a nargs=(compute nodes --json)
     while IFS= read -r t; do
         case "$t" in --avoid|"") ;; *) base="$base,$t" ;; esac
     done < <(K2_BIN="${K2_BIN:-k2}" k2_compute_avoid_args)
     help="$(_k2rg_k2 compute --help 2>/dev/null </dev/null || true)"
     printf '%s' "$help" | grep -q -- '--avoid' || return 0
-    json="$(_k2rg_k2 compute nodes --json 2>/dev/null </dev/null || true)"
+    [ -n "${K2_RELEASE_GATES_WORKSPACE:-}" ] && nargs+=(--workspace "$K2_RELEASE_GATES_WORKSPACE")
+    json="$(_k2rg_k2 "${nargs[@]}" 2>/dev/null </dev/null || true)"
     printf '%s' "$json" | python3 -c '
 import json, sys
 base = [w.strip() for w in sys.argv[1].split(",") if w.strip()]
-want = base + [w.strip() for w in sys.argv[2].split(",") if w.strip()]
+soft = [w.strip() for w in sys.argv[2].split(",") if w.strip()]
+want = base + soft
+tier, ws, fallback = sys.argv[3], sys.argv[4], sys.argv[5] == "1"
 try:
     nodes = json.load(sys.stdin)["nodes"]
 except Exception:
     nodes = None
+def usable(n):
+    g = n.get("grant")
+    return (n.get("online") is True and n.get("state", "active") == "active"
+            and n.get("os") == "linux" and n.get("arch") == "x86_64"
+            and isinstance(g, dict) and (tier != "ci" or g.get("allowCi") is True)
+            and n.get("allowed") is not False and not n.get("pinnedOnly")
+            and not str(n.get("confirmedBy") or "").startswith("link:"))
 names = {n.get("name") for n in nodes or []}
-free = [n for n in nodes or [] if n.get("online") and n.get("state", "active") == "active"
-        and n.get("os") == "linux" and n.get("arch") == "x86_64" and n.get("name") not in want]
-pick = want if free else base
-if nodes is not None and not free and want != base:
-    print("  note: no Linux x86 node is online outside K2_RELEASE_VITEST_AVOID; the vitest shards go where K2 places them.", file=sys.stderr)
+ok = [n.get("name") for n in nodes or [] if usable(n)]
+free = [w for w in ok if w not in want]
+pick = want
+if want != base and not free:
+    where = (" for workspace %s" % ws) if ws else ""
+    if nodes is None:
+        why = "the node list from k2 compute nodes --json does not read"
+    else:
+        why = "no granted Linux x86 node is online outside K2_RELEASE_VITEST_AVOID (granted%s: %s; avoided: %s)" % (
+            where, ", ".join(ok) or "none", ", ".join(soft))
+    if not fallback:
+        print("  ✗ vitest: %s. Grant a spare Linux x86 node to the release workspace%s (with --ci for --tier ci), "
+              "or set K2_RELEASE_VITEST_ALLOW_FALLBACK=1 to let the shards go where K2 places them." % (why, where), file=sys.stderr)
+        sys.exit(1)
+    print("  WARNING: %s; K2_RELEASE_VITEST_ALLOW_FALLBACK=1: the vitest shards go where K2 places them "
+          "(K2_COMPUTE_AVOID still holds), maybe on the release build nodes." % why, file=sys.stderr)
+    pick = base
 seen = set()
 for w in pick:
     if (w in names or w in base) and w not in seen:
         seen.add(w)
         print("--avoid"); print(w)
-' "$base" "${K2_RELEASE_VITEST_AVOID:-}"
-    return 0
+' "$base" "${K2_RELEASE_VITEST_AVOID:-}" "$tier" "${K2_RELEASE_GATES_WORKSPACE:-}" "${K2_RELEASE_VITEST_ALLOW_FALLBACK:-0}"
 }
 
 # 0 = the node list reads, a Linux x86 node other than the avoided ones is
@@ -424,7 +460,10 @@ k2rg_submit_all() {
                         -- "set -euo pipefail; bun install --frozen-lockfile >/dev/null; bash scripts/ci/vitest.sh --minWorkers=1 --maxWorkers=6${shard:+ $shard}" || rc=1
                 else
                     if [ "$vplace_read" = 0 ]; then
-                        while IFS= read -r t; do [ -n "$t" ] && vplace+=("$t"); done < <(_k2rg_vitest_placement)
+                        # Read from a file, not a pipe: a placement that
+                        # fails stops the gates here (nothing else sent yet).
+                        _k2rg_vitest_placement > "$K2RG_STATE/vitest-placement" || return 1
+                        while IFS= read -r t; do [ -n "$t" ] && vplace+=("$t"); done < "$K2RG_STATE/vitest-placement"
                         vplace_read=1
                     fi
                     _k2rg_submit "$g" "$what (Linux x86)" \

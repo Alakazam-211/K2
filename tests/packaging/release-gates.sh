@@ -124,10 +124,23 @@ case "$1 $2" in
         # Placeholder nodes, plus the ones the scripts name themselves (the
         # Mac lane's default, K2_COMPUTE_AVOID's default: STUB_MAC_NODE,
         # STUB_ARCH_NODE) and a node the run pins vitest to.
-        node() { printf '{"name":"%s","os":"%s","arch":"%s","online":%s,"state":"active"}' "$1" "$2" "$3" "$4"; }
+        # Each node carries this workspace's grant (with --ci), as the list
+        # does for a workspace passport, or for the owner when a workspace
+        # is named. STUB_SPARE_SHAPE gives the one spare node another shape:
+        # ungranted (the owner sees every enrolled node), pinned (takes
+        # only jobs that name it), disallowed (off the allow-nodes list),
+        # noci (granted without --ci).
+        granted=',"grant":{"allowCi":true}'
+        node() { printf '{"name":"%s","os":"%s","arch":"%s","online":%s,"state":"active"%s}' "$1" "$2" "$3" "$4" "${5-$granted}"; }
         list="$(node build-node-1 linux x86_64 true),$(node tenant-box linux x86_64 true),$(node "$STUB_ARCH_NODE" linux x86_64 true)"
         list="$list,$(node "$STUB_MAC_NODE" macos arm64 "${STUB_M4_ONLINE:-true}")"
-        [ "${STUB_NO_SPARE:-0}" = 1 ] || list="$list,$(node spare-x86 linux x86_64 true)"
+        case "${STUB_SPARE_SHAPE:-}" in
+            ungranted) list="$list,$(node spare-x86 linux x86_64 true ',"grant":null')" ;;
+            pinned) list="$list,$(node spare-x86 linux x86_64 true ',"grant":{"allowCi":true},"pinnedOnly":true')" ;;
+            disallowed) list="$list,$(node spare-x86 linux x86_64 true ',"grant":{"allowCi":true},"allowed":false')" ;;
+            noci) list="$list,$(node spare-x86 linux x86_64 true ',"grant":{"allowCi":false}')" ;;
+            "") [ "${STUB_NO_SPARE:-0}" = 1 ] || list="$list,$(node spare-x86 linux x86_64 true)" ;;
+        esac
         [ -z "${K2_RELEASE_VITEST_NODE:-}" ] || list="$list,$(node "$K2_RELEASE_VITEST_NODE" linux x86_64 true)"
         echo "{\"nodes\":[$list]}"
         [ "${STUB_NODES_JUNK:-0}" = 1 ] && echo "a hint line after the JSON"
@@ -221,11 +234,36 @@ for i in 1 2 3 4; do
 done
 printf '%s\n' "$out" | grep -qE "^  → vitest-1of4 +job vitest-1 +vitest 1/4 \(Linux x86\)" \
     && pass "each shard's submit line names it (vitest 1/4)" || fail "shard submit line" "$out"
+# 0.47.6: rc.6's shards went to the release's own build nodes when no
+# granted node was free outside K2_RELEASE_VITEST_AVOID (a note, then
+# K2_COMPUTE_AVOID's alone). Now that fails, naming the granted nodes and
+# the fix, unless K2_RELEASE_VITEST_ALLOW_FALLBACK=1.
 rc="$(gates_only nospare STUB_NO_SPARE=1)"
-line="$(runs nospare vitest-1of4)"
+nsout="$(cat "$tmp/out-nospare")"
+[[ "$rc" != 0 && -z "$(grep '^RUN vitest' "$tmp/calls-nospare" || true)" ]] \
+    && printf '%s\n' "$nsout" | grep -q "no granted Linux x86 node is online outside K2_RELEASE_VITEST_AVOID" \
+    && printf '%s\n' "$nsout" | grep -qE "granted: [^)]*build-node-1" && printf '%s\n' "$nsout" | grep -q "K2_RELEASE_VITEST_ALLOW_FALLBACK=1" \
+    && pass "no free granted Linux node outside the list: fails before a shard is sent, naming the granted nodes and the fix" \
+    || fail "nospare rc=$rc" "$nsout $(grep '^RUN' "$tmp/calls-nospare" || true)"
+rc="$(gates_only nospareok STUB_NO_SPARE=1 K2_RELEASE_VITEST_ALLOW_FALLBACK=1)"
+line="$(runs nospareok vitest-1of4)"
 [[ "$rc" = 0 && "$line" == *"--avoid $STUB_ARCH_NODE "* && "$line" != *"--avoid build-node-1"* && "$line" != *"--avoid tenant-box"* ]] \
-    && grep -q "no Linux x86 node is online outside K2_RELEASE_VITEST_AVOID" "$tmp/out-nospare" \
-    && pass "no free Linux node outside the list: the shards keep only K2_COMPUTE_AVOID's, and say so" || fail "nospare rc=$rc" "$line $(cat "$tmp/out-nospare")"
+    && grep -q "WARNING: no granted Linux x86 node is online outside K2_RELEASE_VITEST_AVOID" "$tmp/out-nospareok" \
+    && pass "K2_RELEASE_VITEST_ALLOW_FALLBACK=1: the shards keep K2_COMPUTE_AVOID's (never dropped), with a warning" \
+    || fail "nospareok rc=$rc" "$line $(cat "$tmp/out-nospareok")"
+# The owner's node list has every enrolled node: a spare it can't use is not free.
+for shape in ungranted pinned disallowed noci; do
+    rc="$(gates_only "spare-$shape" STUB_SPARE_SHAPE="$shape")"
+    [[ "$rc" != 0 && -z "$(grep '^RUN vitest' "$tmp/calls-spare-$shape" || true)" ]] \
+        && grep -q "no granted Linux x86 node is online outside K2_RELEASE_VITEST_AVOID" "$tmp/out-spare-$shape" \
+        && pass "a spare node that is $shape is not counted free" || fail "spare-$shape rc=$rc" "$(cat "$tmp/out-spare-$shape")"
+done
+rc="$(gates_only sparestd STUB_SPARE_SHAPE=noci K2_RELEASE_GATES_TIER=standard)"
+[[ "$rc" = 0 && "$(runs sparestd vitest-1of4)" == *"--avoid build-node-1 "* ]] \
+    && pass "a grant without --ci counts when the gates aren't --tier ci" || fail "sparestd rc=$rc" "$(cat "$tmp/out-sparestd")"
+rc="$(gates_only vws K2_RELEASE_GATES_WORKSPACE=release-ws)"
+[[ "$rc" = 0 ]] && grep -q "^k2 compute nodes --json --workspace release-ws" "$tmp/calls-vws" \
+    && pass "K2_RELEASE_GATES_WORKSPACE: the vitest placement reads that workspace's grants" || fail "vws rc=$rc" "$(cat "$tmp/calls-vws")"
 rc="$(gates_only vpin K2_RELEASE_VITEST_NODE=k2n7-vin)"
 [[ "$rc" = 0 && "$(runs vpin vitest)" != *"--any"* && "$(runs vpin vitest)" == *"--cpus 7"* && "$(runs vpin vitest)" == *"--maxWorkers=6"* \
     && "$(runs vpin vitest)" != *"--shard"* && -z "$(runs vpin vitest-1of4)" ]] \
@@ -345,6 +383,18 @@ rc="$(lib_run relmac 'k2rg_begin "$(git rev-parse HEAD)" release; k2rg_submit_al
 [ -n "$(runs relmac cargo-macos)" ] && pass "K2_RELEASE_MAC_CHECK=compute sends the mac check too" || fail "relmac" "$(cat "$tmp/calls-relmac")"
 rc="$(lib_run cancel 'k2rg_begin "$(git rev-parse HEAD)" release; k2rg_submit_all; k2rg_cancel_open')"
 [ "$(grep -c '^k2 compute cancel .* --force' "$tmp/calls-cancel")" = 8 ] && pass "k2rg_cancel_open cancels every open gate job" || fail "cancel" "$(cat "$tmp/calls-cancel")"
+
+# In a release too: no free granted node outside K2_RELEASE_VITEST_AVOID stops
+# k2rg_submit_all before a job is sent (release.sh then says so); with
+# K2_RELEASE_VITEST_ALLOW_FALLBACK=1 the shards go, keeping K2_COMPUTE_AVOID's.
+rc="$(lib_run relnospare 'k2rg_begin "$(git rev-parse HEAD)" release; rc=0; k2rg_submit_all || rc=$?; echo "SUBMIT=$rc"' STUB_NO_SPARE=1 K2_RELEASE_VITEST_AVOID=build-node-1,tenant-box)"
+grep -q "SUBMIT=1" "$tmp/out-relnospare" && [ -z "$(grep '^RUN' "$tmp/calls-relnospare" || true)" ] \
+    && grep -q "K2_RELEASE_VITEST_ALLOW_FALLBACK=1" "$tmp/out-relnospare" \
+    && pass "release: no free granted node outside the list refuses before any job is sent" || fail "relnospare" "$(cat "$tmp/out-relnospare")"
+rc="$(lib_run relnospareok 'k2rg_begin "$(git rev-parse HEAD)" release; rc=0; k2rg_submit_all || rc=$?; echo "SUBMIT=$rc"' STUB_NO_SPARE=1 K2_RELEASE_VITEST_AVOID=build-node-1,tenant-box K2_RELEASE_VITEST_ALLOW_FALLBACK=1)"
+grep -q "SUBMIT=0" "$tmp/out-relnospareok" && [[ "$(runs relnospareok vitest-1of4)" == *"--avoid $STUB_ARCH_NODE "* ]] \
+    && grep -q "WARNING: no granted Linux x86 node" "$tmp/out-relnospareok" \
+    && pass "release: K2_RELEASE_VITEST_ALLOW_FALLBACK=1 sends the shards, K2_COMPUTE_AVOID kept, with a warning" || fail "relnospareok" "$(cat "$tmp/out-relnospareok")"
 
 echo "the ratchet gate here (k2rg_local ratchet), with stub scripts that record their run:"
 mkdir -p "$co/scripts/ci" "$co/scripts/garden"

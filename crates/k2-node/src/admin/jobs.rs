@@ -1063,6 +1063,13 @@ pub fn systemd_run_argv(p: &UnitPlan) -> Vec<String> {
         prop(format!("InaccessiblePaths={}", gone.join(" ")));
     }
     if let Some(m) = p.mem_bytes.filter(|m| *m > 0) {
+        // 0.47.6: reclaim (the page cache first) from 90% of the limit,
+        // before the limit's OOM kill. In bytes: systemd reads a `%`
+        // against the host's RAM, not MemoryMax.
+        let high = crate::memwatch::memory_high(m);
+        if high > 0 {
+            prop(format!("MemoryHigh={high}"));
+        }
         prop(format!("MemoryMax={m}"));
         prop("MemorySwapMax=0".into());
     }
@@ -2573,6 +2580,7 @@ mod tests {
             "-p", "BindPaths=/var/lib/k2node/jobs/j1-g1/tmp:/tmp /var/lib/k2node/jobs/j1-g1/var-tmp:/var/tmp",
             "-p", "ReadWritePaths=/var/lib/k2node/jobs/j1-g1 /var/lib/k2node/cache/pk/target-1",
             "-p", "InaccessiblePaths=-/var/lib/k2node/state -/etc/k2-node",
+            "-p", "MemoryHigh=1932735283",
             "-p", "MemoryMax=2147483648",
             "-p", "MemorySwapMax=0",
             "-p", "CPUQuota=400%",
@@ -2986,6 +2994,7 @@ mod tests {
             "BindPaths=/var/lib/k2node/jobs/j1-g1/tmp:/tmp /var/lib/k2node/jobs/j1-g1/var-tmp:/var/tmp",
             "UMask=0002",
             "ProtectClock=yes",
+            "MemoryHigh=1932735283",
             "MemoryMax=2147483648",
             "MemorySwapMax=0",
             "CPUQuota=400%",
@@ -3013,7 +3022,7 @@ mod tests {
         assert!(a.iter().any(|x| x == "IPAddressAllow=localhost"), "{a:?}");
         assert!(!a.iter().any(|x| x.starts_with("NetworkNamespacePath")));
         assert!(a.iter().any(|x| x.contains("-/run/systemd/resolve")), "no DNS side channel");
-        assert!(!a.iter().any(|x| x.starts_with("MemoryMax")));
+        assert!(!a.iter().any(|x| x.starts_with("MemoryMax") || x.starts_with("MemoryHigh")), "no --mem: neither");
         assert!(a.iter().any(|x| x == "CPUQuota=1%"), "never below 1%");
     }
 

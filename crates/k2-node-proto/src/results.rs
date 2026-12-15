@@ -236,6 +236,13 @@ pub struct JobResources {
     /// without `--gpu` (and from an older node).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gpu: Option<GpuUse>,
+    /// 0.47.6: the highest working set read from the job's cgroup
+    /// (`memory.stat`: anon, shmem, unreclaimable slab, kernel stacks,
+    /// page tables), without the page cache `peak_mem_bytes` counts. What
+    /// right-sizing reads when it's there. Absent off a cgroup (macOS: its
+    /// footprint has no page cache in it) and from an older node.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peak_working_bytes: Option<u64>,
 }
 
 /// GPU jobs S4: a GPU job's GPU, sampled once a second from the device's

@@ -1007,6 +1007,35 @@ async fn rss_over_the_cap_kills_the_job() {
     assert_eq!((s.state, s.reason.as_deref()), (JobState::Failed, Some("mem_cap")));
 }
 
+/// 0.47.6: one reading over the cap (a build's short spike) doesn't end
+/// the job: it runs to its end (the kills on a 12 GB Mac mini at 12.4G of
+/// 12.0G were each one 1 s reading).
+#[tokio::test(flavor = "multi_thread")]
+async fn one_rss_reading_over_the_cap_does_not_kill_the_job() {
+    struct Spike(std::sync::atomic::AtomicU32);
+    impl k2_node::runner::RssSampler for Spike {
+        fn group_rss(&self, _pgid: i32) -> Option<u64> {
+            let n = self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Some(if n == 1 { 1 << 50 } else { 1 << 20 })
+        }
+    }
+    let spike = std::sync::Arc::new(Spike(std::sync::atomic::AtomicU32::new(0)));
+    let mut fake = Fake::start().await;
+    let s2 = spike.clone();
+    let _n = start_node(&fake, "e2e-rss-spike", "", move |o| {
+        o.rss = s2;
+        o.rss_every = Duration::from_millis(100);
+    })
+    .await;
+    let mut c = fake.next_conn().await;
+    ready(&mut c).await;
+    c.send(Frame::Assign(assign(plan("m2", &["/bin/sleep", "2"]), 1)));
+    let fr = run_to_receipt(&mut c, "m2").await;
+    let s = states_of(&fr, "m2").pop().unwrap();
+    assert_eq!((s.state, s.exit.as_ref().and_then(|e| e.code)), (JobState::Done, Some(0)), "{s:?}");
+    assert!(spike.0.load(std::sync::atomic::Ordering::SeqCst) >= 5, "the sampler was read through the job");
+}
+
 /// git works in the job's own checkout even though the job user doesn't
 /// own it (it's the node's mirror worktree; rig4, 2026-10-27): the node
 /// lists it as a safe directory in the job's env only. Git's own test knob

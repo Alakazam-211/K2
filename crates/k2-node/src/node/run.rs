@@ -1569,8 +1569,10 @@ impl Node {
         // Wait: exit, stop, timeout, memory.
         let deadline = tokio::time::Instant::from_std(deadline);
         // Only a plain process without a cgroup leaf needs the RSS cap
-        // (macOS); a leaf or a job unit has a hard `memory.max`.
-        let mem_cap = proc.needs_rss_sampler().then_some(mem_limit);
+        // (macOS); a leaf or a job unit has a hard `memory.max`. It ends
+        // the job only after readings in a row over it (memwatch), never
+        // on one.
+        let mut mem_cap = proc.needs_rss_sampler().then(|| crate::memwatch::MemCapWatch::new(mem_limit));
         // Stall watch: no output for `stall_secs` and (D4, `stall-cpu`)
         // under 1% of one CPU as long ends the job (a hung test shouldn't
         // hold the slot until the wall clock; a silent fuzzer that works
@@ -1696,9 +1698,10 @@ impl Node {
                     }
                     let (src, sampler) = (usage.source.clone(), self.opts.rss.clone());
                     let r = tokio::task::spawn_blocking(move || crate::jobstat::read_usage(&src, sampler.as_ref())).await.ok();
-                    let now = r.and_then(|r| usage.fold(t0.elapsed().as_millis() as u64, &r));
-                    if let (Some(m), Some(cap)) = (now, mem_cap) {
-                        if m > cap {
+                    let at_ms = t0.elapsed().as_millis() as u64;
+                    let now = r.and_then(|r| usage.fold(at_ms, &r));
+                    if let (Some(m), Some(w)) = (now, mem_cap.as_mut()) {
+                        if w.fold(at_ms, m) {
                             ended_by = Some(StopReason { state: JobState::Failed, reason: "mem_cap".into() });
                             break;
                         }
@@ -1949,7 +1952,7 @@ impl Node {
             if let Some(h) = &host_end {
                 line(crate::jobstat::host_line("end", h));
             }
-            let mem = used.peak_mem_bytes.map(|p| format!("peak memory {} ({})", crate::jobstat::gib(p), used.mem_source)).unwrap_or_else(|| "peak memory unknown".into());
+            let mem = crate::jobstat::peak_words(&used);
             let cpu = used.cpu_ms.map(|c| format!("CPU {}.{} s ({})", c / 1000, (c % 1000) / 100, used.cpu_source)).unwrap_or_else(|| "CPU unknown".into());
             line(format!("used: {mem}, {cpu}"));
             if let Some(g) = &used.gpu {

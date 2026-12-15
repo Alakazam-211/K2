@@ -58,6 +58,9 @@ pub struct Reading {
     pub mem_peak: Option<u64>,
     /// `memory.current`, or the group's summed RSS.
     pub mem_now: Option<u64>,
+    /// 0.47.6: the cgroup's working set from `memory.stat`, without the
+    /// page cache ([`crate::memwatch::parse_memory_stat`]).
+    pub mem_working: Option<u64>,
     /// `cpu.stat` `usage_usec`.
     pub cpu_usec: Option<u64>,
     /// The group's processes (CPU per pid), when `ps` gave them.
@@ -109,6 +112,7 @@ pub fn read_cgroup(dir: &Path) -> Reading {
     Reading {
         mem_peak: read_u64(&dir.join("memory.peak")),
         mem_now: read_u64(&dir.join("memory.current")),
+        mem_working: std::fs::read_to_string(dir.join("memory.stat")).ok().as_deref().and_then(crate::memwatch::parse_memory_stat),
         cpu_usec: cpu_stat.as_deref().and_then(parse_cpu_stat),
         procs: None,
         cgroup: true,
@@ -387,6 +391,8 @@ pub struct ResWatch {
     pub source: Source,
     peak_sampled: Option<u64>,
     peak_kernel: Option<u64>,
+    /// 0.47.6: the highest working set read (a cgroup's `memory.stat`).
+    peak_working: Option<u64>,
     cgroup: bool,
     /// cgroup: the last `usage_usec`.
     cpu_usec: Option<u64>,
@@ -422,6 +428,7 @@ impl ResWatch {
             source,
             peak_sampled: None,
             peak_kernel: None,
+            peak_working: None,
             cgroup: false,
             cpu_usec: None,
             per_pid: HashMap::new(),
@@ -458,6 +465,9 @@ impl ResWatch {
         let now = r.mem_now.or_else(|| r.procs.as_ref().map(|ps| ps.iter().map(|p| p.rss_bytes).sum()));
         if let Some(m) = now {
             self.peak_sampled = Some(self.peak_sampled.map_or(m, |k| k.max(m)));
+        }
+        if let Some(w) = r.mem_working {
+            self.peak_working = Some(self.peak_working.map_or(w, |k| k.max(w)));
         }
         if let Some(u) = r.cpu_usec {
             self.cpu_usec = Some(u);
@@ -562,7 +572,10 @@ impl ResWatch {
             Some(_) if self.cgroup => cpu_source::CPU_STAT,
             Some(_) => cpu_source::PS_SAMPLED,
         };
-        JobResources { peak_mem_bytes: peak, mem_source: msrc.into(), cpu_ms: cpu, cpu_source: csrc.into(), mem_limit_bytes: mem_limit, gpu: None }
+        // The working set only from a cgroup (a process tree's RSS has no
+        // page cache in it: `peak_mem_bytes` is already that).
+        let working = self.peak_working.filter(|_| self.cgroup);
+        JobResources { peak_mem_bytes: peak, mem_source: msrc.into(), cpu_ms: cpu, cpu_source: csrc.into(), mem_limit_bytes: mem_limit, gpu: None, peak_working_bytes: working }
     }
 }
 
@@ -859,6 +872,16 @@ pub fn gib(bytes: u64) -> String {
     format!("{:.1}G", bytes as f64 / (1u64 << 30) as f64)
 }
 
+/// The job log's `used:` memory words: `peak memory 18.2G (memory.peak,
+/// working set 3.4G)`; the working set only when the node read one.
+pub fn peak_words(r: &JobResources) -> String {
+    match (r.peak_mem_bytes, r.peak_working_bytes) {
+        (Some(p), Some(w)) => format!("peak memory {} ({}, working set {})", gib(p), r.mem_source, gib(w)),
+        (Some(p), None) => format!("peak memory {} ({})", gib(p), r.mem_source),
+        (None, _) => "peak memory unknown".into(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1086,6 +1109,37 @@ mod tests {
         assert!(g.cpu_known && g.last_busy_ms == 1_000, "10 ms in 1 s is 1%: busy");
         let none = ResWatch::new(Source::None).resources(None);
         assert_eq!((none.peak_mem_bytes, none.mem_source.as_str(), none.cpu_ms, none.cpu_source.as_str()), (None, "none", None, "none"));
+        assert_eq!((r.peak_working_bytes, none.peak_working_bytes), (None, None), "no working set off a cgroup");
+    }
+
+    /// 0.47.6: a cgroup's working set (`memory.stat`, no page cache) is
+    /// kept beside `memory.peak`, its highest reading; the log names both.
+    #[test]
+    fn a_cgroup_reports_its_working_set_beside_its_peak() {
+        let d = crate::util::temp_dir("jobstat-working");
+        let stat = |anon: u64, file: u64| format!("anon {anon}\nfile {file}\nshmem 0\nslab_reclaimable {file}\nslab_unreclaimable 0\n");
+        std::fs::write(d.join("memory.peak"), format!("{}\n", 20u64 << 30)).unwrap();
+        std::fs::write(d.join("memory.current"), format!("{}\n", 19u64 << 30)).unwrap();
+        std::fs::write(d.join("memory.stat"), stat(4 << 30, 15 << 30)).unwrap();
+        let first = read_cgroup(&d);
+        assert_eq!((first.mem_peak, first.mem_working), (Some(20 << 30), Some(4 << 30)));
+        let mut w = ResWatch::new(Source::Cgroup(d.clone()));
+        w.fold(0, &first);
+        std::fs::write(d.join("memory.stat"), stat(3 << 30, 16 << 30)).unwrap();
+        w.fold(1_000, &read_cgroup(&d));
+        let r = w.resources(Some(24 << 30));
+        assert_eq!((r.peak_mem_bytes, r.peak_working_bytes, r.mem_source.as_str()), (Some(20 << 30), Some(4 << 30), "memory.peak"), "the highest working set");
+        assert_eq!(peak_words(&r), "peak memory 20.0G (memory.peak, working set 4.0G)");
+        // On the wire as an extra field; an older node's JSON has none.
+        let j = serde_json::to_value(&r).unwrap();
+        assert_eq!(j["peak_working_bytes"], 4u64 << 30);
+        std::fs::remove_file(d.join("memory.stat")).unwrap();
+        let mut old = ResWatch::new(Source::Cgroup(d.clone()));
+        old.fold(0, &read_cgroup(&d));
+        let r = old.resources(None);
+        assert_eq!(r.peak_working_bytes, None, "no memory.stat: no working set");
+        assert!(!serde_json::to_string(&r).unwrap().contains("peak_working_bytes"));
+        assert_eq!(peak_words(&r), "peak memory 20.0G (memory.peak)");
     }
 
     /// The group reader sees a real busy group (this process's own: its

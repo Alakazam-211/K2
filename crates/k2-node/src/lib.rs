@@ -27,6 +27,7 @@ pub mod jobtree;
 pub mod journal;
 pub mod ledger;
 pub mod locks;
+pub mod memwatch;
 pub mod node;
 pub mod packages;
 pub mod pkgsys;

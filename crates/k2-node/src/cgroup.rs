@@ -74,6 +74,9 @@ impl Cgroups {
         if let Some(w) = cpu_weight {
             write(&dir.join("cpu.weight"), &w.clamp(crate::admin::jobs::CPU_WEIGHT_MIN, crate::admin::jobs::CPU_WEIGHT_MAX).to_string())?;
         }
+        // 0.47.6: reclaim from 90% of the limit (in bytes), before its
+        // OOM kill; `max` (none) without one.
+        write(&dir.join("memory.high"), &mem_bytes.map(|m| crate::memwatch::memory_high(m).max(1).to_string()).unwrap_or_else(|| "max".into()))?;
         write(&dir.join("memory.max"), &mem_bytes.map(|m| m.to_string()).unwrap_or_else(|| "max".into()))?;
         write(&dir.join("pids.max"), &PIDS_MAX.to_string())?;
         Leaf::new(dir)
@@ -168,6 +171,13 @@ mod tests {
         assert_eq!(std::fs::read_to_string(burst.dir.join("cpu.max")).unwrap(), "800000 100000");
         assert_eq!(std::fs::read_to_string(burst.dir.join("cpu.weight")).unwrap(), "200");
         assert_eq!(std::fs::read_to_string(leaf.dir.join("memory.max")).unwrap(), (1u64 << 30).to_string());
+        // 0.47.6: memory.high at 90% of it, in bytes (never a percentage).
+        assert_eq!(std::fs::read_to_string(leaf.dir.join("memory.high")).unwrap(), "966367641");
+        let two = cg.create_leaf("j3-g1", None, None, Some(2 << 30)).unwrap();
+        assert_eq!(std::fs::read_to_string(two.dir.join("memory.high")).unwrap(), "1932735283");
+        let unlimited = cg.create_leaf("j4-g1", None, None, None).unwrap();
+        assert_eq!(std::fs::read_to_string(unlimited.dir.join("memory.high")).unwrap(), "max", "no limit: no throttle either");
+        assert_eq!(std::fs::read_to_string(unlimited.dir.join("memory.max")).unwrap(), "max");
         assert_eq!(std::fs::read_to_string(leaf.dir.join("pids.max")).unwrap(), "8192");
         // Not delegated: no subtree_control → soft caps.
         assert!(Cgroups::setup(&root, "/other.slice/x", 1).is_none());

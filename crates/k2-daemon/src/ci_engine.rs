@@ -257,7 +257,32 @@ pub fn pass(o: &dyn Ops, now: i64) -> bool {
         return false;
     }
     tick(o, now);
+    prune_if_due(now);
     true
+}
+
+/// When the CI history was last pruned (unix seconds; 0: not this run).
+static LAST_PRUNE: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+/// The CI history's retention (0.47.6, [`k2_core::ci_retention`]): once a
+/// day while CI on compute is on, the first time soon after it starts.
+fn prune_if_due(now: i64) {
+    use std::sync::atomic::Ordering;
+    let last = LAST_PRUNE.load(Ordering::Relaxed);
+    if last != 0 && now - last < 86_400 {
+        return;
+    }
+    LAST_PRUNE.store(now, Ordering::Relaxed);
+    let r = {
+        let db = db();
+        let conn = db.lock();
+        k2_core::ci_retention::prune(&conn, now)
+    };
+    match r {
+        Ok(p) if p.total() > 0 => log_debug!("[ci] retention: {p:?}"),
+        Ok(_) => {}
+        Err(e) => log_debug!("[ci] retention failed: {e}"),
+    }
 }
 
 /// One tick with the real world (tests drive the loop by hand).

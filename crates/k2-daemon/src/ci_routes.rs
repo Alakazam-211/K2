@@ -58,7 +58,7 @@ pub const TESTS: &str = "/cli/ci/tests";
 pub const WATCH: &str = "/cli/ci/watch";
 
 pub const ROUTES: &[&str] = &[CACHE_TRUST, CACHE_TRUST_SET, EVIDENCE, FREEZE, INIT, MONITOR, MONITORS, PROVENANCE, RELEASE, RUN, SETUP, STATS, STATUS, TESTS, WATCH];
-pub const POST_ROUTES: &[&str] = &[EVIDENCE, FREEZE, INIT, MONITOR, PROVENANCE, RELEASE, RUN, SETUP, WATCH];
+pub const POST_ROUTES: &[&str] = &[CACHE_TRUST_SET, EVIDENCE, FREEZE, INIT, MONITOR, PROVENANCE, RELEASE, RUN, SETUP, WATCH];
 
 /// Longest freeze (`k2 ci freeze --until`).
 pub const MAX_FREEZE_SECS: i64 = 30 * 86_400;
@@ -944,5 +944,20 @@ mod fence_tests {
         let body = serde_json::json!({ "workspace": on }).to_string();
         let e = run(&Who::Owner, body.as_bytes()).expect_err("refused");
         assert_eq!(e.code, crate::agent_isolation::FENCED_GIT, "{}", e.hint);
+    }
+}
+
+#[cfg(test)]
+mod route_list_tests {
+    /// 0.47.6: this file's POST list agrees with the compute router's: a
+    /// CI route the router holds POST-only is POST-only here too (the
+    /// trusted-branches change was missing).
+    #[test]
+    fn every_post_only_ci_route_is_in_the_ci_post_list() {
+        for p in super::ROUTES {
+            let router_post = crate::compute_routes::POST_ROUTES.contains(p);
+            assert!(!router_post || super::POST_ROUTES.contains(p), "{p} is POST-only in compute_routes but not in ci_routes::POST_ROUTES");
+        }
+        assert!(super::POST_ROUTES.contains(&super::CACHE_TRUST_SET));
     }
 }

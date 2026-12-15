@@ -706,6 +706,15 @@ async fn one_ci_message_per_run_monitors_stats_and_log_search() {
     assert_eq!(r.status, 400, "logs are kept 14 days: {}", r.body);
     let r = get(d.port, "/cli/compute/logs/search", &agent, &format!("search=panicked&workspace={}", other.id)).await;
     assert_eq!((r.status, code(&r).as_str()), (403, "forbidden"), "{}", r.body);
+    // 0.47.6: a server already running its most searches refuses one more
+    // at once (429), and takes it again when they end.
+    let held = k2_daemon::compute_logsearch::test_hold_all_slots();
+    assert_eq!(held.len(), k2_daemon::compute_logsearch::MAX_CONCURRENT);
+    let r = get(d.port, "/cli/compute/logs/search", &agent, "search=panicked").await;
+    assert_eq!((r.status, code(&r).as_str()), (429, "log_search_busy"), "{}", r.body);
+    drop(held);
+    let r = get(d.port, "/cli/compute/logs/search", &agent, "search=panicked").await;
+    assert_eq!(r.status, 200, "{}", r.body);
 
     // mute and rm.
     let r = post(d.port, "/cli/ci/monitor", &agent, json!({"action": "mute", "name": "main-red", "for": "1d"})).await;

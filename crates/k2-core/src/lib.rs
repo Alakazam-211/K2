@@ -434,6 +434,8 @@ pub mod ci;
 // CI monitors and stats (prd-compute-blacksmith-class-v1 O1; 0297).
 pub mod ci_monitors;
 pub mod ci_release;
+// CI history retention (0.47.6): the daily prune of the CI tables.
+pub mod ci_retention;
 pub mod ci_stats;
 pub mod ci_tests;
 // Signed approvals S1 (prd-signed-approvals-v1; 0303): the requests the

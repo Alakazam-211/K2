@@ -32,6 +32,53 @@ pub const MAX_NEEDLE: usize = 200;
 
 const BAD: &str = k2_core::compute::codes::BAD_REQUEST;
 
+/// At most this many searches read logs at once (0.47.6): each may read
+/// 2 GB, and they share the daemon's disk with everything else. One more
+/// is refused at once (`429`, [`BUSY`]), never queued behind them.
+pub const MAX_CONCURRENT: usize = 2;
+/// The refusal's code.
+pub const BUSY: &str = "log_search_busy";
+
+/// Searches running now ([`MAX_CONCURRENT`]).
+static RUNNING: Slots = Slots::new(MAX_CONCURRENT);
+
+/// A small counting gate (no waiting: a full gate says no).
+pub struct Slots {
+    max: usize,
+    used: std::sync::atomic::AtomicUsize,
+}
+
+/// One taken slot; dropping it gives it back.
+pub struct Slot<'a>(&'a Slots);
+
+impl Slots {
+    pub const fn new(max: usize) -> Self {
+        Self { max, used: std::sync::atomic::AtomicUsize::new(0) }
+    }
+
+    /// A slot, or `None` when all are taken.
+    pub fn try_take(&self) -> Option<Slot<'_>> {
+        use std::sync::atomic::Ordering;
+        self.used.fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| (n < self.max).then_some(n + 1)).ok().map(|_| Slot(self))
+    }
+
+    pub fn in_use(&self) -> usize {
+        self.used.load(std::sync::atomic::Ordering::Acquire)
+    }
+}
+
+/// Test seam: hold every search slot (a busy server) until dropped.
+#[doc(hidden)]
+pub fn test_hold_all_slots() -> Vec<Slot<'static>> {
+    std::iter::from_fn(|| RUNNING.try_take()).collect()
+}
+
+impl Drop for Slot<'_> {
+    fn drop(&mut self) {
+        self.0.used.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+    }
+}
+
 /// `7d`, `12h`, `30m`, or seconds.
 fn since_secs(s: &str) -> Option<i64> {
     let s = s.trim();
@@ -96,6 +143,9 @@ pub(crate) fn handle(who: &Who, params_in: &HashMap<String, String>) -> R<Value>
         None => DEFAULT_LIMIT,
         Some(l) => l.parse::<usize>().ok().filter(|l| (1..=MAX_LIMIT).contains(l)).ok_or_else(|| no(BAD, 400, format!("--limit: 1-{MAX_LIMIT}")))?,
     };
+    let _slot = RUNNING
+        .try_take()
+        .ok_or_else(|| no(BUSY, 429, format!("{MAX_CONCURRENT} log searches are running on this server; try again in a few seconds")))?;
     let now = k2_core::compute::now();
     // Newest first; one more than the budget, to know it cut.
     let ci_only = check.is_some() || branch.is_some();
@@ -182,5 +232,40 @@ mod tests {
         assert_eq!((since_secs("soon"), since_secs("0d"), since_secs("")), (None, None, None));
         assert!(state_sql("failed").unwrap().contains("exit_code"));
         assert!(state_sql("bogus").is_none());
+    }
+
+    /// 0.47.6: at most `MAX_CONCURRENT` searches read logs at once; one
+    /// more is refused at once, and a finished one frees its slot (also
+    /// when it ends early with an error).
+    #[test]
+    fn log_searches_are_bounded() {
+        let gate = Slots::new(MAX_CONCURRENT);
+        let held: Vec<Slot<'_>> = (0..MAX_CONCURRENT).map(|i| gate.try_take().unwrap_or_else(|| panic!("slot {i}"))).collect();
+        assert_eq!(gate.in_use(), 2);
+        assert!(gate.try_take().is_none(), "a third search is refused");
+        drop(held);
+        assert_eq!(gate.in_use(), 0, "every slot back");
+        let r: Result<(), ()> = (|| {
+            let _s = gate.try_take().ok_or(())?;
+            Err(())
+        })();
+        assert!(r.is_err());
+        assert_eq!(gate.in_use(), 0, "an early return gives its slot back");
+        // From several threads at once: never more than the cap.
+        let peak = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::scope(|sc| {
+            for _ in 0..8 {
+                sc.spawn(|| {
+                    for _ in 0..200 {
+                        if let Some(_s) = gate.try_take() {
+                            peak.fetch_max(gate.in_use(), std::sync::atomic::Ordering::SeqCst);
+                        }
+                    }
+                });
+            }
+        });
+        let p = peak.load(std::sync::atomic::Ordering::SeqCst);
+        assert!((1..=MAX_CONCURRENT).contains(&p), "peak {p}");
+        assert_eq!(gate.in_use(), 0);
     }
 }

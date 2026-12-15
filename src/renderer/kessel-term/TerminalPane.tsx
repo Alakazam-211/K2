@@ -1622,16 +1622,12 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
   // sessionId from `sessionIdRef` (set by the spawn effect). Idempotent
   // on an already-open socket: callers guard via `wsRef.current`.
   const openGridWs = useCallback(async (): Promise<void> => {
-    dialAbortRef.current?.abort()
-    const dialAbort = new AbortController()
-    dialAbortRef.current = dialAbort
-
-    const sessionId = sessionIdRef.current
-    if (!sessionId) return
-    const replacing = replaceExistingRef.current
-    replaceExistingRef.current = false
     // Don't open a second socket on top of a live/connecting one
-    // unless forceGridResync asked to swap after a dial slot.
+    // unless forceGridResync asked to swap after a dial slot. Checked
+    // BEFORE aborting anything: a lifecycle call that finds the old socket
+    // still OPEN while a replacement dial waits for its slot must leave
+    // that dial running, not cancel it.
+    const replacing = replaceExistingRef.current
     const existing = wsRef.current
     if (
       !replacing &&
@@ -1641,101 +1637,147 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
     ) {
       return
     }
-
-    // Staleness guard re-checked at every await point: if the pane went
-    // hidden, the session changed, or unmounted while we were mid-
-    // handshake, abandon this connect attempt so we never open a socket
-    // for a pane that no longer wants to stream. A hidden-but-RETAINED
-    // pane (pinned-chat retention) still wants the stream — the retain
-    // ref keeps a mid-handshake connect alive across a hide.
-    const isStale = () =>
-      sessionIdRef.current !== sessionId ||
-      (appliedVisibleRef.current !== true && !retainWhileHiddenRef.current)
-
-    let creds: DaemonWsAvailable | null = null
+    dialAbortRef.current?.abort()
+    const dialAbort = new AbortController()
+    dialAbortRef.current = dialAbort
     try {
-      creds = await getDaemonWs(room.scope)
-    } catch {
-      // Creds unavailable (daemon mid-restart). The next visibility
-      // reconcile / reconnect will retry. Leave phase as-is.
-      return
-    }
-    if (isStale() || !creds) return
+      const sessionId = sessionIdRef.current
+      if (!sessionId) return
+      replaceExistingRef.current = false
 
-    setPhase({ kind: 'connecting', sessionId })
+      // Staleness guard re-checked at every await point: if the pane went
+      // hidden, the session changed, or unmounted while we were mid-
+      // handshake, abandon this connect attempt so we never open a socket
+      // for a pane that no longer wants to stream. A hidden-but-RETAINED
+      // pane (pinned-chat retention) still wants the stream — the retain
+      // ref keeps a mid-handshake connect alive across a hide.
+      const isStale = () =>
+        sessionIdRef.current !== sessionId ||
+        (appliedVisibleRef.current !== true && !retainWhileHiddenRef.current)
 
-    perfLog('ws_opening')
-    const __t_ws = performance.now()
+      let creds: DaemonWsAvailable | null = null
+      try {
+        creds = await getDaemonWs(room.scope)
+      } catch {
+        // Creds unavailable (daemon mid-restart). The next visibility
+        // reconcile / reconnect will retry. Leave phase as-is.
+        return
+      }
+      if (isStale() || !creds) return
 
-      // 0.37.7: WS connect-with-retry. Smooths the install-relaunch
-      // race where the renderer mounts before the daemon has finished
-      // binding its WS port (or before its credentials file has
-      // settled). Pre-fix the renderer surfaced "ws error" on the
-      // user's tab and they had to right-click → reload to recover.
-      // Now we retry up to a deadline with exponential backoff —
-      // most real install-relaunch races resolve in 1-2 retries
-      // (~250-750ms).
-      //
-      // We DON'T retry forever. If after the deadline the WS still
-      // can't connect, surface the error so the user knows
-      // something's actually wrong — but a transient races doesn't
-      // bubble up.
-      const WS_BOOT_DEADLINE_MS = 8_000
-      const WS_RESOURCE_DEADLINE_MS = 24_000
-      const __t_ws_boot = performance.now()
-      let ws: WebSocket | null = null
-      let wsAttempt = 0
-      let resourcePressure = false
-      const giveUpDeadlineMs = () =>
-        resourcePressure ? WS_RESOURCE_DEADLINE_MS : WS_BOOT_DEADLINE_MS
-      while (true) {
-        if (isStale()) return
-        wsAttempt += 1
-        // `proto=k1` opts into the binary grid wire (gridWire.ts).
-        // An older daemon ignores the param and keeps sending JSON
-        // text frames — both message paths below stay live.
-        // WS: keep in-memory ?token= for both desktop and web (pragmatic —
-        // login response token; cookie also rides same-origin upgrade).
-        // HTTP data plane on web never puts the credential in the URL.
-        // proto=k1 opt-in — track for stall breadcrumbs even before the
-        // daemon's first binary frame flips k1WireActiveRef.
-        gridProtoK1Ref.current = true
-        let candidate: WebSocket
-        try {
-          candidate = await openQueuedGridWebSocket(room.scope,
-            `${daemonWsBase(creds)}/cli/sessions/grid?session=${sessionId}&token=${creds.token}&proto=k1`,
-            {
-              isCancelled: () => isStale() || dialAbort.signal.aborted,
-              signal: dialAbort.signal,
-              beforeDial: () => {
-                const prior = wsRef.current
-                if (!prior) return
-                try {
-                  prior.onopen = null
-                  prior.onmessage = null
-                  prior.onerror = null
-                  prior.onclose = null
-                } catch {
-                  /* ignore */
-                }
-                wsRef.current = null
-                if (prior.readyState !== WebSocket.CLOSED) {
+      setPhase({ kind: 'connecting', sessionId })
+
+      perfLog('ws_opening')
+      const __t_ws = performance.now()
+
+        // 0.37.7: WS connect-with-retry. Smooths the install-relaunch
+        // race where the renderer mounts before the daemon has finished
+        // binding its WS port (or before its credentials file has
+        // settled). Pre-fix the renderer surfaced "ws error" on the
+        // user's tab and they had to right-click → reload to recover.
+        // Now we retry up to a deadline with exponential backoff —
+        // most real install-relaunch races resolve in 1-2 retries
+        // (~250-750ms).
+        //
+        // We DON'T retry forever. If after the deadline the WS still
+        // can't connect, surface the error so the user knows
+        // something's actually wrong — but a transient races doesn't
+        // bubble up.
+        const WS_BOOT_DEADLINE_MS = 8_000
+        const WS_RESOURCE_DEADLINE_MS = 24_000
+        const __t_ws_boot = performance.now()
+        let ws: WebSocket | null = null
+        let wsAttempt = 0
+        let resourcePressure = false
+        const giveUpDeadlineMs = () =>
+          resourcePressure ? WS_RESOURCE_DEADLINE_MS : WS_BOOT_DEADLINE_MS
+        while (true) {
+          if (isStale()) return
+          wsAttempt += 1
+          // `proto=k1` opts into the binary grid wire (gridWire.ts).
+          // An older daemon ignores the param and keeps sending JSON
+          // text frames — both message paths below stay live.
+          // WS: keep in-memory ?token= for both desktop and web (pragmatic —
+          // login response token; cookie also rides same-origin upgrade).
+          // HTTP data plane on web never puts the credential in the URL.
+          // proto=k1 opt-in — track for stall breadcrumbs even before the
+          // daemon's first binary frame flips k1WireActiveRef.
+          gridProtoK1Ref.current = true
+          let candidate: WebSocket
+          try {
+            candidate = await openQueuedGridWebSocket(room.scope,
+              `${daemonWsBase(creds)}/cli/sessions/grid?session=${sessionId}&token=${creds.token}&proto=k1`,
+              {
+                isCancelled: () => isStale() || dialAbort.signal.aborted,
+                signal: dialAbort.signal,
+                beforeDial: () => {
+                  const prior = wsRef.current
+                  if (!prior) return
                   try {
-                    prior.close()
+                    prior.onopen = null
+                    prior.onmessage = null
+                    prior.onerror = null
+                    prior.onclose = null
                   } catch {
                     /* ignore */
                   }
-                }
+                  wsRef.current = null
+                  if (prior.readyState !== WebSocket.CLOSED) {
+                    try {
+                      prior.close()
+                    } catch {
+                      /* ignore */
+                    }
+                  }
+                },
               },
-            },
-          )
-        } catch (err) {
-          if (isStale() || dialAbort.signal.aborted) return
-          if (err instanceof Error && err.message === 'grid-dial-aborted') return
-          // Any failed queued dial (constructor throw, timeout, lost
-          // network) — leftover backoff may already be 0 after we waited
-          // it out, so latch on the failure itself.
-          resourcePressure = true
+            )
+          } catch (err) {
+            if (isStale() || dialAbort.signal.aborted) return
+            if (err instanceof Error && err.message === 'grid-dial-aborted') return
+            // Any failed queued dial (constructor throw, timeout, lost
+            // network) — leftover backoff may already be 0 after we waited
+            // it out, so latch on the failure itself.
+            resourcePressure = true
+            const elapsedMs = performance.now() - __t_ws_boot
+            if (elapsedMs > giveUpDeadlineMs()) {
+              perfLog('ws_giveup', {
+                attempts: String(wsAttempt),
+                elapsed_ms: Math.round(elapsedMs).toString(),
+              })
+              setPhase({
+                kind: 'error',
+                message: 'ws error (daemon unreachable after retries)',
+              })
+              return
+            }
+            const extra = gridDialBackoffRemainingMs(room.scope)
+            const delayMs = Math.max(
+              extra,
+              Math.min(250 * 2 ** Math.min(wsAttempt - 1, 3), 2000),
+            )
+            perfLog('ws_retry', {
+              attempt: String(wsAttempt),
+              delay_ms: String(delayMs),
+              elapsed_ms: Math.round(elapsedMs).toString(),
+            })
+            await new Promise((r) => setTimeout(r, delayMs))
+            continue
+          }
+          if (isStale()) {
+            if (candidate.readyState !== WebSocket.CLOSED) candidate.close()
+            return
+          }
+          if (candidate.readyState === WebSocket.OPEN) {
+            ws = candidate
+            perfLog('ws_open', {
+              elapsed_ms: (performance.now() - __t_ws).toFixed(1),
+              attempts: String(wsAttempt),
+            })
+            break
+          }
+          // Connect failed — back off and retry within the boot
+          // deadline. Beyond the deadline, surface the error.
           const elapsedMs = performance.now() - __t_ws_boot
           if (elapsedMs > giveUpDeadlineMs()) {
             perfLog('ws_giveup', {
@@ -1748,526 +1790,495 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
             })
             return
           }
-          const extra = gridDialBackoffRemainingMs(room.scope)
-          const delayMs = Math.max(
-            extra,
-            Math.min(250 * 2 ** Math.min(wsAttempt - 1, 3), 2000),
-          )
+          const delayMs = Math.min(250 * 2 ** Math.min(wsAttempt - 1, 3), 2000)
           perfLog('ws_retry', {
             attempt: String(wsAttempt),
             delay_ms: String(delayMs),
             elapsed_ms: Math.round(elapsedMs).toString(),
           })
           await new Promise((r) => setTimeout(r, delayMs))
-          continue
         }
-        if (isStale()) {
-          if (candidate.readyState !== WebSocket.CLOSED) candidate.close()
-          return
-        }
-        if (candidate.readyState === WebSocket.OPEN) {
-          ws = candidate
-          perfLog('ws_open', {
-            elapsed_ms: (performance.now() - __t_ws).toFixed(1),
-            attempts: String(wsAttempt),
-          })
-          break
-        }
-        // Connect failed — back off and retry within the boot
-        // deadline. Beyond the deadline, surface the error.
-        const elapsedMs = performance.now() - __t_ws_boot
-        if (elapsedMs > giveUpDeadlineMs()) {
-          perfLog('ws_giveup', {
-            attempts: String(wsAttempt),
-            elapsed_ms: Math.round(elapsedMs).toString(),
-          })
-          setPhase({
-            kind: 'error',
-            message: 'ws error (daemon unreachable after retries)',
-          })
-          return
-        }
-        const delayMs = Math.min(250 * 2 ** Math.min(wsAttempt - 1, 3), 2000)
-        perfLog('ws_retry', {
-          attempt: String(wsAttempt),
-          delay_ms: String(delayMs),
-          elapsed_ms: Math.round(elapsedMs).toString(),
-        })
-        await new Promise((r) => setTimeout(r, delayMs))
-      }
 
-      if (!ws) return // unreachable; satisfies TS
-      wsRef.current = ws
-      replaceDialPendingRef.current = false
-      // New socket generation: a refresh outstanding on the old one is
-      // moot (this socket's attach snapshot is the fresh picture).
-      inPlaceResyncRef.current?.cancel()
-      // Fresh socket — the daemon's per-connection pacing state is
-      // new too, so re-detect k1 from its first binary frame before
-      // resuming acks.
-      k1WireActiveRef.current = false
-      // Issue #5 (re-prime active-viewer handshake on each WS
-      // (re)connect): the daemon-side subscriber that opens on the
-      // new WS is fresh and has no notion that we were previously
-      // "active". Reset the send-level dedup so the next computed
-      // value is always (re-)sent on this new connection. Without
-      // this, a reconnect would leave a focused window with
-      // `lastSentActiveRef === true` → the next recompute would
-      // short-circuit (value unchanged) → the fresh daemon
-      // subscriber never learns we're the active viewer.
-      lastSentActiveRef.current = null
-      // Fresh daemon subscriber ⇒ we hold no claim until the re-prime
-      // below lands one; render passively meanwhile.
-      setIsActiveViewer(false)
-      // S7b — reset pin state on every fresh connect. An unpinned
-      // session's connect sequence carries NO pin frame (absence =
-      // unpinned by design), so a pin that was cleared while we were
-      // disconnected would otherwise stick forever; a still-pinned
-      // session re-asserts via `pin_initial` right after
-      // label_initial. Shared applier for the reset + both frames so
-      // local state and the tab-menu store can never diverge.
-      const applyPinFrame = (pin: PinnedSize | null) => {
-        setPinnedSize(pin)
-        usePinnedSizeStore.getState().setPin(room.scope, sessionId, pin)
-      }
-      applyPinFrame(null)
-      // S5 — declare this window's mode on the fresh daemon-side
-      // subscriber (whose default is viewer for non-owner tokens),
-      // BEFORE the active-claim re-prime below so the daemon judges
-      // the claim under the right mode. Only a RESOLVED mode is sent;
-      // unresolved relies on the daemon defaults.
-      try {
-        const wm = useWindowModeStore.getState()
-        if (roomMode !== null) {
-          ws.send(JSON.stringify({ action: 'set_mode', mode: roomMode }))
-        } else if (wm.resolved) {
-          ws.send(JSON.stringify({ action: 'set_mode', mode: wm.mode }))
+        if (!ws) return // unreachable; satisfies TS
+        wsRef.current = ws
+        replaceDialPendingRef.current = false
+        // New socket generation: a refresh outstanding on the old one is
+        // moot (this socket's attach snapshot is the fresh picture).
+        inPlaceResyncRef.current?.cancel()
+        // Fresh socket — the daemon's per-connection pacing state is
+        // new too, so re-detect k1 from its first binary frame before
+        // resuming acks.
+        k1WireActiveRef.current = false
+        // Issue #5 (re-prime active-viewer handshake on each WS
+        // (re)connect): the daemon-side subscriber that opens on the
+        // new WS is fresh and has no notion that we were previously
+        // "active". Reset the send-level dedup so the next computed
+        // value is always (re-)sent on this new connection. Without
+        // this, a reconnect would leave a focused window with
+        // `lastSentActiveRef === true` → the next recompute would
+        // short-circuit (value unchanged) → the fresh daemon
+        // subscriber never learns we're the active viewer.
+        lastSentActiveRef.current = null
+        // Fresh daemon subscriber ⇒ we hold no claim until the re-prime
+        // below lands one; render passively meanwhile.
+        setIsActiveViewer(false)
+        // S7b — reset pin state on every fresh connect. An unpinned
+        // session's connect sequence carries NO pin frame (absence =
+        // unpinned by design), so a pin that was cleared while we were
+        // disconnected would otherwise stick forever; a still-pinned
+        // session re-asserts via `pin_initial` right after
+        // label_initial. Shared applier for the reset + both frames so
+        // local state and the tab-menu store can never diverge.
+        const applyPinFrame = (pin: PinnedSize | null) => {
+          setPinnedSize(pin)
+          usePinnedSizeStore.getState().setPin(room.scope, sessionId, pin)
         }
-      } catch {
-        // Half-open socket — the set_mode store subscription re-sends
-        // on the next mode change; daemon defaults hold until then.
-      }
-      // Issue #8: re-prime using the FULL predicate (visible AND
-      // pane-focused AND window-focused), not window-focus alone.
-      // A backgrounded pane that reconnects (e.g. WebKit dropped the
-      // throttled background-tab socket) must NOT re-claim active —
-      // pre-#8 it re-primed on window focus and a long-lived window
-      // accumulated many such hidden claimants, flooding the grid
-      // broadcast. `recomputeAndSendActiveRef` reads the live
-      // visibility/focus refs and routes through the dedup guard.
-      //
-      // Resurface-steal fix: 'restore', not an unconditional claim —
-      // sendable only if THIS client's recorded last-sent active for
-      // the session was `true` (we held the claim before the blip; a
-      // reconnect must not demote an active controller, and equally a
-      // passive pane's reconnect must not promote it over whoever
-      // controls the session now).
-      try {
-        recomputeAndSendActiveRef.current('restore')
-      } catch {
-        // WS could be in a half-open state right after handshake.
-        // The set_active effect's focus subscriber + recompute effect
-        // will recover on the next focus/visibility change via the
-        // dedup-guarded path.
-      }
-      if (syncSizeOnShowRef.current || soleViewerRef.current) {
-        const content = contentBoxSize(containerRef.current)
-        const cw = cellMetricsRef.current.width
-        const ch = cellMetricsRef.current.height
-        const fit = measurePaneFit(content, cw, ch)
-        if (fit) sendResize(fit.cols, fit.rows)
-      }
-      // Note: ws.onopen is intentionally NOT set here — the connect
-      // retry loop above handled the open path and logged perf.
-      // Setting onopen on an already-open socket would never fire
-      // anyway (browser dispatched the event during the retry race).
-
-      // Snapshot arrival handling shared by the JSON text path and
-      // the k1 binary path — the decoded k1 payload is the exact
-      // object shape JSON.parse yields (pinned by gridWire.test.ts),
-      // so everything downstream is transport-blind.
-      const applySnapshotFrame = (payload: TermGridSnapshot) => {
-        enqueueFrame({ kind: 'snapshot', payload })
-        // Activity detection runs in a snapshot-driven useEffect
-        // below, NOT inline here. ws.onmessage is captured in the
-        // boot effect's closure and does not re-bind across Vite
-        // HMR / React Fast Refresh — calling activity from here
-        // means HMR'd code wouldn't take effect on existing
-        // sessions. Driving it from setSnapshot's downstream
-        // effect avoids that whole class of bug.
-        //
-        // Functional update returning the SAME object when phase
-        // is already ready — full snapshots recur (any full-
-        // damage frame), and rebuilding the phase object each
-        // time forced a redundant re-render per snapshot.
-        setPhase((prev) =>
-          prev.kind === 'ready' && prev.sessionId === sessionId
-            ? prev
-            : { kind: 'ready', sessionId },
-        )
-      }
-
-      // Once per socket: the first full frame on THIS socket sends what
-      // was typed while the previous one was dead. Later fulls (in-place
-      // refreshes, emitter fulls) never send input.
-      let pendingFlushed = false
-      const flushPendingInput = () => {
-        if (pendingFlushed) return
-        pendingFlushed = true
-        const pending = pendingInputRef.current
-        if (!pending) return
-        pendingInputRef.current = null
-        // Typed into another session, or this room can't write: drop.
-        if (readOnlyRoom || pending.sessionId !== sessionId) return
+        applyPinFrame(null)
+        // S5 — declare this window's mode on the fresh daemon-side
+        // subscriber (whose default is viewer for non-owner tokens),
+        // BEFORE the active-claim re-prime below so the daemon judges
+        // the claim under the right mode. Only a RESOLVED mode is sent;
+        // unresolved relies on the daemon defaults.
         try {
-          if (ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({ action: 'input', text: pending.text }))
+          const wm = useWindowModeStore.getState()
+          if (roomMode !== null) {
+            ws.send(JSON.stringify({ action: 'set_mode', mode: roomMode }))
+          } else if (wm.resolved) {
+            ws.send(JSON.stringify({ action: 'set_mode', mode: wm.mode }))
           }
         } catch {
-          // Attempted once; never re-sent.
+          // Half-open socket — the set_mode store subscription re-sends
+          // on the next mode change; daemon defaults hold until then.
         }
-      }
+        // Issue #8: re-prime using the FULL predicate (visible AND
+        // pane-focused AND window-focused), not window-focus alone.
+        // A backgrounded pane that reconnects (e.g. WebKit dropped the
+        // throttled background-tab socket) must NOT re-claim active —
+        // pre-#8 it re-primed on window focus and a long-lived window
+        // accumulated many such hidden claimants, flooding the grid
+        // broadcast. `recomputeAndSendActiveRef` reads the live
+        // visibility/focus refs and routes through the dedup guard.
+        //
+        // Resurface-steal fix: 'restore', not an unconditional claim —
+        // sendable only if THIS client's recorded last-sent active for
+        // the session was `true` (we held the claim before the blip; a
+        // reconnect must not demote an active controller, and equally a
+        // passive pane's reconnect must not promote it over whoever
+        // controls the session now).
+        try {
+          recomputeAndSendActiveRef.current('restore')
+        } catch {
+          // WS could be in a half-open state right after handshake.
+          // The set_active effect's focus subscriber + recompute effect
+          // will recover on the next focus/visibility change via the
+          // dedup-guarded path.
+        }
+        if (syncSizeOnShowRef.current || soleViewerRef.current) {
+          const content = contentBoxSize(containerRef.current)
+          const cw = cellMetricsRef.current.width
+          const ch = cellMetricsRef.current.height
+          const fit = measurePaneFit(content, cw, ch)
+          if (fit) sendResize(fit.cols, fit.rows)
+        }
+        // Note: ws.onopen is intentionally NOT set here — the connect
+        // retry loop above handled the open path and logged perf.
+        // Setting onopen on an already-open socket would never fire
+        // anyway (browser dispatched the event during the retry race).
 
-      ws.onmessage = (evt) => {
-        // Any message marks the stream live (stall recovery).
-        lastGridFrameAtRef.current = performance.now()
-        if (shouldLogGridStallRecovered(gridStallActiveRef.current)) {
-          gridStallActiveRef.current = false
-          // eslint-disable-next-line no-console
-          console.warn('[grid-stall] recovered', {
-            pane: terminalId.slice(0, 8),
-            sessionId8: sessionId.slice(0, 8),
-          })
-        } else {
-          gridStallActiveRef.current = false
+        // Snapshot arrival handling shared by the JSON text path and
+        // the k1 binary path — the decoded k1 payload is the exact
+        // object shape JSON.parse yields (pinned by gridWire.test.ts),
+        // so everything downstream is transport-blind.
+        const applySnapshotFrame = (payload: TermGridSnapshot) => {
+          enqueueFrame({ kind: 'snapshot', payload })
+          // Activity detection runs in a snapshot-driven useEffect
+          // below, NOT inline here. ws.onmessage is captured in the
+          // boot effect's closure and does not re-bind across Vite
+          // HMR / React Fast Refresh — calling activity from here
+          // means HMR'd code wouldn't take effect on existing
+          // sessions. Driving it from setSnapshot's downstream
+          // effect avoids that whole class of bug.
+          //
+          // Functional update returning the SAME object when phase
+          // is already ready — full snapshots recur (any full-
+          // damage frame), and rebuilding the phase object each
+          // time forced a redundant re-render per snapshot.
+          setPhase((prev) =>
+            prev.kind === 'ready' && prev.sessionId === sessionId
+              ? prev
+              : { kind: 'ready', sessionId },
+          )
         }
-        // OPEN idle never latches stallActive, so the recovered warn
-        // cannot fire after a healthy silent interval.
-        if (evt.data instanceof ArrayBuffer) {
-          // k1 binary wire — snapshot/delta only. Peek kind + enqueue
-          // the ArrayBuffer; decode runs on the coalescer apply path
-          // so this turn does not walk a full-scrollback snap before
-          // rAF (compose onChange shares the JS thread).
-          let queued: K1QueuedFrame
+
+        // Once per socket: the first full frame on THIS socket sends what
+        // was typed while the previous one was dead. Later fulls (in-place
+        // refreshes, emitter fulls) never send input.
+        let pendingFlushed = false
+        const flushPendingInput = () => {
+          if (pendingFlushed) return
+          pendingFlushed = true
+          const pending = pendingInputRef.current
+          if (!pending) return
+          pendingInputRef.current = null
+          // Typed into another session, or this room can't write: drop.
+          if (readOnlyRoom || pending.sessionId !== sessionId) return
           try {
-            queued = queueK1Binary(evt.data)
-          } catch (e) {
-            // A frame that fails to decode is a protocol violation —
-            // surface it rather than silently desyncing the mirror.
+            if (ws.readyState === WebSocket.OPEN) {
+              ws.send(JSON.stringify({ action: 'input', text: pending.text }))
+            }
+          } catch {
+            // Attempted once; never re-sent.
+          }
+        }
+
+        ws.onmessage = (evt) => {
+          // Any message marks the stream live (stall recovery).
+          lastGridFrameAtRef.current = performance.now()
+          if (shouldLogGridStallRecovered(gridStallActiveRef.current)) {
+            gridStallActiveRef.current = false
             // eslint-disable-next-line no-console
-            console.error('[kessel-term] k1 frame decode failed:', e)
+            console.warn('[grid-stall] recovered', {
+              pane: terminalId.slice(0, 8),
+              sessionId8: sessionId.slice(0, 8),
+            })
+          } else {
+            gridStallActiveRef.current = false
+          }
+          // OPEN idle never latches stallActive, so the recovered warn
+          // cannot fire after a healthy silent interval.
+          if (evt.data instanceof ArrayBuffer) {
+            // k1 binary wire — snapshot/delta only. Peek kind + enqueue
+            // the ArrayBuffer; decode runs on the coalescer apply path
+            // so this turn does not walk a full-scrollback snap before
+            // rAF (compose onChange shares the JS thread).
+            let queued: K1QueuedFrame
+            try {
+              queued = queueK1Binary(evt.data)
+            } catch (e) {
+              // A frame that fails to decode is a protocol violation —
+              // surface it rather than silently desyncing the mirror.
+              // eslint-disable-next-line no-console
+              console.error('[kessel-term] k1 frame decode failed:', e)
+              return
+            }
+            k1WireActiveRef.current = true
+            enqueueFrame(queued)
+            if (queued.kind === 'snapshot') {
+              inPlaceResyncRef.current?.noteFullFrame(ws)
+              setPhase((prev) =>
+                prev.kind === 'ready' && prev.sessionId === sessionId
+                  ? prev
+                  : { kind: 'ready', sessionId },
+              )
+              flushPendingInput()
+            }
             return
           }
-          k1WireActiveRef.current = true
-          enqueueFrame(queued)
-          if (queued.kind === 'snapshot') {
-            inPlaceResyncRef.current?.noteFullFrame(ws)
-            setPhase((prev) =>
-              prev.kind === 'ready' && prev.sessionId === sessionId
-                ? prev
-                : { kind: 'ready', sessionId },
-            )
-            flushPendingInput()
+          if (typeof evt.data !== 'string') return
+          let parsed: OutboundMsg
+          try {
+            parsed = JSON.parse(evt.data) as OutboundMsg
+          } catch {
+            return
           }
-          return
-        }
-        if (typeof evt.data !== 'string') return
-        let parsed: OutboundMsg
-        try {
-          parsed = JSON.parse(evt.data) as OutboundMsg
-        } catch {
-          return
-        }
-        switch (parsed.event) {
-          case 'snapshot':
-            inPlaceResyncRef.current?.noteFullFrame(ws)
-            applySnapshotFrame(parsed.payload)
-            flushPendingInput()
-            break
-          case 'delta':
-            enqueueFrame({ kind: 'delta', payload: parsed.payload })
-            break
-          case 'title': {
-            // The title is the tab label's source only. Working / idle /
-            // permission come from the daemon's activity rows
-            // (prd-daemon-activity-and-thread-working-v1 RL9), never from
-            // the title's spinner glyphs.
-            const raw = parsed.payload.title ?? ''
-            // Strip the leading marker chars + collapse whitespace
-            // so the user-visible title doesn't have spinner noise
-            // in it. Mirrors the legacy substitution.
-            const cleanTitle = raw
-              .replace(/^[\u2800-\u28FF*✱✲✳✴✵✶✷✸✹⚹⁎∗※·•●◦‣⏺]\s*/g, '')
-              .trim()
-            if (cleanTitle && tabId) {
-              // 0.37.4 Phase B: do NOT push the cleaned PTY title
-              // back to the tab — daemon owns labels now. The
-              // cleanTitle calc stays so other code that reads it
-              // (none currently) keeps working; we just stop
-              // mutating tab.title from this side. The daemon's
-              // `label_changed` event is the only thing that
-              // updates the visible label.
-              void cleanTitle
-            }
-            break
-          }
-          case 'label_initial':
-          case 'label_changed': {
-            // 0.37.4 Phase B — daemon-authoritative label.
-            // Mirror into the session-labels store keyed by
-            // sessionId so any UI surface (tab bar, agent panes,
-            // mobile companion) can read via
-            // `useSessionLabel(sessionId)`. Also write through to
-            // `Tab.title` for backwards-compat with components
-            // that read tab.title directly — but never unlocked-write
-            // a locked named-chat tab with the harness basename.
-            const newLabel = parsed.payload.label ?? ''
-            useSessionLabelsStore
-              .getState()
-              .setSessionLabel(room.scope, sessionId, newLabel)
-            if (newLabel && tabId) {
-              const st = room.tabs.getState()
-              applyUnlockedTabLabel(
-                findTabById(collectStoreTabs(st), tabId),
-                newLabel,
-                st.setTabTitle,
-              )
-            }
-            break
-          }
-          case 'pin_initial': {
-            // S7a/S7b — session is pinned; sent once after
-            // label_initial (only when pinned). `set_by` is "owner"
-            // or the pinning connect-user's username.
-            applyPinFrame({
-              cols: parsed.payload.cols,
-              rows: parsed.payload.rows,
-              setBy: parsed.payload.set_by ?? null,
-            })
-            break
-          }
-          case 'pin_changed': {
-            // Mid-session pin/unpin (the LabelChanged pattern). The
-            // frame carries no setter identity — keep setBy null and
-            // let the badge omit the "by <who>" clause.
-            const p = parsed.payload
-            applyPinFrame(
-              p.cleared || p.cols == null || p.rows == null
-                ? null
-                : { cols: p.cols, rows: p.rows, setBy: null },
-            )
-            break
-          }
-          case 'bell':
-            // The daemon reads the bell itself (its title observer); the
-            // pane draws nothing for it (RL9).
-            break
-          case 'clipboard': {
-            // OSC 52 copy from the child app (payload decoded and
-            // size-capped daemon-side; read-back is never
-            // implemented). The daemon targets this frame at the
-            // ACTIVE subscriber (input-flipped, so it's the
-            // connection whose selection produced the copy) —
-            // wezterm's attached-client model rather than tmux's
-            // stomp-every-client. The local apply gate is DOM truth
-            // (visible + pane-focused + window-focused), deliberately
-            // NOT `lastSentActiveRef`: the claim mirror diverges from
-            // the daemon's input-flipped `active_subscriber` (claim
-            // suppression, stale-focus release, reconnect null) and
-            // gating on it stranded remote viewers' copies. The DOM
-            // gate also keeps a pre-targeting daemon's broadcast from
-            // stomping passive viewers. Empty/dedupe policy rides
-            // along inside shouldApplyOsc52Frame.
-            const text = parsed.payload.text ?? ''
-            const gate = {
-              visible: tabVisibleRef.current,
-              paneFocused: paneFocusedRef.current,
-              windowFocused: useWindowFocusStore.getState().isFocused,
-              lastApplied: lastOsc52AppliedRef.current,
-              incoming: text,
-            }
-            if (import.meta.env.DEV) {
-              // eslint-disable-next-line no-console
-              console.warn(
-                `[kessel-term/osc52] frame arrived len=${text.length} ` +
-                  `visible=${gate.visible} paneFocused=${gate.paneFocused} ` +
-                  `windowFocused=${gate.windowFocused} ` +
-                  `deduped=${text.length > 0 && text === gate.lastApplied}`,
-              )
-            }
-            if (!shouldApplyOsc52Frame(gate)) {
-              if (import.meta.env.DEV) {
-                // eslint-disable-next-line no-console
-                console.warn('[kessel-term/osc52] gate BLOCKED the apply')
+          switch (parsed.event) {
+            case 'snapshot':
+              inPlaceResyncRef.current?.noteFullFrame(ws)
+              applySnapshotFrame(parsed.payload)
+              flushPendingInput()
+              break
+            case 'delta':
+              enqueueFrame({ kind: 'delta', payload: parsed.payload })
+              break
+            case 'title': {
+              // The title is the tab label's source only. Working / idle /
+              // permission come from the daemon's activity rows
+              // (prd-daemon-activity-and-thread-working-v1 RL9), never from
+              // the title's spinner glyphs.
+              const raw = parsed.payload.title ?? ''
+              // Strip the leading marker chars + collapse whitespace
+              // so the user-visible title doesn't have spinner noise
+              // in it. Mirrors the legacy substitution.
+              const cleanTitle = raw
+                .replace(/^[\u2800-\u28FF*✱✲✳✴✵✶✷✸✹⚹⁎∗※·•●◦‣⏺]\s*/g, '')
+                .trim()
+              if (cleanTitle && tabId) {
+                // 0.37.4 Phase B: do NOT push the cleaned PTY title
+                // back to the tab — daemon owns labels now. The
+                // cleanTitle calc stays so other code that reads it
+                // (none currently) keeps working; we just stop
+                // mutating tab.title from this side. The daemon's
+                // `label_changed` event is the only thing that
+                // updates the visible label.
+                void cleanTitle
               }
               break
             }
-            // Write via the Tauri clipboard plugin, NOT
-            // navigator.clipboard: this runs inside a WS onmessage
-            // handler, which carries no user-gesture activation, and
-            // WKWebView rejects gestureless web-clipboard writes with
-            // NotAllowedError (confirmed live 2026-07-07 — the frame
-            // arrived, every gate passed, the write died). The plugin
-            // goes through Rust (capability
-            // clipboard-manager:allow-write-text) and has no
-            // activation requirement. navigator.clipboard stays as
-            // the fallback for non-Tauri contexts (vite in a browser).
-            //
-            // Latch the dedupe ref only AFTER a successful OS write — a
-            // failed write must stay retryable (re-dragging the same
-            // text re-emits the same payload; latching up front would
-            // dedupe every retry into silence).
-            tauriClipboardWriteText(text)
-              .catch(() => navigator.clipboard.writeText(text))
-              .then(
-                () => {
-                  lastOsc52AppliedRef.current = text
-                  if (import.meta.env.DEV) {
-                    // eslint-disable-next-line no-console
-                    console.warn('[kessel-term/osc52] clipboard write OK')
-                  }
-                },
-                (err) =>
-                  console.warn(
-                    '[kessel-term/osc52] clipboard write failed:',
-                    err,
-                  ),
+            case 'label_initial':
+            case 'label_changed': {
+              // 0.37.4 Phase B — daemon-authoritative label.
+              // Mirror into the session-labels store keyed by
+              // sessionId so any UI surface (tab bar, agent panes,
+              // mobile companion) can read via
+              // `useSessionLabel(sessionId)`. Also write through to
+              // `Tab.title` for backwards-compat with components
+              // that read tab.title directly — but never unlocked-write
+              // a locked named-chat tab with the harness basename.
+              const newLabel = parsed.payload.label ?? ''
+              useSessionLabelsStore
+                .getState()
+                .setSessionLabel(room.scope, sessionId, newLabel)
+              if (newLabel && tabId) {
+                const st = room.tabs.getState()
+                applyUnlockedTabLabel(
+                  findTabById(collectStoreTabs(st), tabId),
+                  newLabel,
+                  st.setTabTitle,
+                )
+              }
+              break
+            }
+            case 'pin_initial': {
+              // S7a/S7b — session is pinned; sent once after
+              // label_initial (only when pinned). `set_by` is "owner"
+              // or the pinning connect-user's username.
+              applyPinFrame({
+                cols: parsed.payload.cols,
+                rows: parsed.payload.rows,
+                setBy: parsed.payload.set_by ?? null,
+              })
+              break
+            }
+            case 'pin_changed': {
+              // Mid-session pin/unpin (the LabelChanged pattern). The
+              // frame carries no setter identity — keep setBy null and
+              // let the badge omit the "by <who>" clause.
+              const p = parsed.payload
+              applyPinFrame(
+                p.cleared || p.cols == null || p.rows == null
+                  ? null
+                  : { cols: p.cols, rows: p.rows, setBy: null },
               )
-            break
-          }
-          case 'child_exit': {
-            // 0.39.9: update `phaseRef.current` SYNCHRONOUSLY with
-            // the setPhase call. The phase-sync useEffect runs after
-            // React commits, but the daemon typically closes the WS
-            // in the same JS task after sending `child_exit` — so
-            // `ws.onclose` fires before the useEffect has a chance
-            // to update the ref. Writing the ref inline here lets
-            // `ws.onclose` correctly see phase=exited and skip the
-            // reconnect. Without this, the closure-capture fix from
-            // 0.39.8 → 0.39.9 still has a synchronous-event race
-            // that resurrects the exited terminal.
-            const next: Phase = {
-              kind: 'exited',
-              sessionId,
-              exitCode: parsed.payload.exit_code,
+              break
             }
-            phaseRef.current = next
-            setPhase(next)
-            // K2 #682 — surface the exit (with code/timing) so a
-            // consumer can run a spawn-loop circuit breaker. Fired via
-            // the ref to avoid stale-closure / re-subscribe churn.
-            onChildExitRef.current?.(parsed.payload.exit_code)
-            break
-          }
-          case 'mode': {
-            // S5 — daemon truth for this connection's mode +
-            // capability (connect-time and per set_mode ACK). Mirror
-            // capability into the window-mode store (drives the
-            // ModeToggle disabled state) and latch/clear the pill.
-            // The window's mode store is about the window's server: a
-            // pinned room's capability never overwrites it.
-            if (room.isPrimary) useWindowModeStore.getState().setCapable(parsed.payload.capable)
-            if (!parsed.payload.capable) {
+            case 'bell':
+              // The daemon reads the bell itself (its title observer); the
+              // pane draws nothing for it (RL9).
+              break
+            case 'clipboard': {
+              // OSC 52 copy from the child app (payload decoded and
+              // size-capped daemon-side; read-back is never
+              // implemented). The daemon targets this frame at the
+              // ACTIVE subscriber (input-flipped, so it's the
+              // connection whose selection produced the copy) —
+              // wezterm's attached-client model rather than tmux's
+              // stomp-every-client. The local apply gate is DOM truth
+              // (visible + pane-focused + window-focused), deliberately
+              // NOT `lastSentActiveRef`: the claim mirror diverges from
+              // the daemon's input-flipped `active_subscriber` (claim
+              // suppression, stale-focus release, reconnect null) and
+              // gating on it stranded remote viewers' copies. The DOM
+              // gate also keeps a pre-targeting daemon's broadcast from
+              // stomping passive viewers. Empty/dedupe policy rides
+              // along inside shouldApplyOsc52Frame.
+              const text = parsed.payload.text ?? ''
+              const gate = {
+                visible: tabVisibleRef.current,
+                paneFocused: paneFocusedRef.current,
+                windowFocused: useWindowFocusStore.getState().isFocused,
+                lastApplied: lastOsc52AppliedRef.current,
+                incoming: text,
+              }
+              if (import.meta.env.DEV) {
+                // eslint-disable-next-line no-console
+                console.warn(
+                  `[kessel-term/osc52] frame arrived len=${text.length} ` +
+                    `visible=${gate.visible} paneFocused=${gate.paneFocused} ` +
+                    `windowFocused=${gate.windowFocused} ` +
+                    `deduped=${text.length > 0 && text === gate.lastApplied}`,
+                )
+              }
+              if (!shouldApplyOsc52Frame(gate)) {
+                if (import.meta.env.DEV) {
+                  // eslint-disable-next-line no-console
+                  console.warn('[kessel-term/osc52] gate BLOCKED the apply')
+                }
+                break
+              }
+              // Write via the Tauri clipboard plugin, NOT
+              // navigator.clipboard: this runs inside a WS onmessage
+              // handler, which carries no user-gesture activation, and
+              // WKWebView rejects gestureless web-clipboard writes with
+              // NotAllowedError (confirmed live 2026-07-07 — the frame
+              // arrived, every gate passed, the write died). The plugin
+              // goes through Rust (capability
+              // clipboard-manager:allow-write-text) and has no
+              // activation requirement. navigator.clipboard stays as
+              // the fallback for non-Tauri contexts (vite in a browser).
+              //
+              // Latch the dedupe ref only AFTER a successful OS write — a
+              // failed write must stay retryable (re-dragging the same
+              // text re-emits the same payload; latching up front would
+              // dedupe every retry into silence).
+              tauriClipboardWriteText(text)
+                .catch(() => navigator.clipboard.writeText(text))
+                .then(
+                  () => {
+                    lastOsc52AppliedRef.current = text
+                    if (import.meta.env.DEV) {
+                      // eslint-disable-next-line no-console
+                      console.warn('[kessel-term/osc52] clipboard write OK')
+                    }
+                  },
+                  (err) =>
+                    console.warn(
+                      '[kessel-term/osc52] clipboard write failed:',
+                      err,
+                    ),
+                )
+              break
+            }
+            case 'child_exit': {
+              // The session is over: nothing typed for it is sent later.
+              pendingInputRef.current = null
+              // 0.39.9: update `phaseRef.current` SYNCHRONOUSLY with
+              // the setPhase call. The phase-sync useEffect runs after
+              // React commits, but the daemon typically closes the WS
+              // in the same JS task after sending `child_exit` — so
+              // `ws.onclose` fires before the useEffect has a chance
+              // to update the ref. Writing the ref inline here lets
+              // `ws.onclose` correctly see phase=exited and skip the
+              // reconnect. Without this, the closure-capture fix from
+              // 0.39.8 → 0.39.9 still has a synchronous-event race
+              // that resurrects the exited terminal.
+              const next: Phase = {
+                kind: 'exited',
+                sessionId,
+                exitCode: parsed.payload.exit_code,
+              }
+              phaseRef.current = next
+              setPhase(next)
+              // K2 #682 — surface the exit (with code/timing) so a
+              // consumer can run a spawn-loop circuit breaker. Fired via
+              // the ref to avoid stale-closure / re-subscribe churn.
+              onChildExitRef.current?.(parsed.payload.exit_code)
+              break
+            }
+            case 'mode': {
+              // S5 — daemon truth for this connection's mode +
+              // capability (connect-time and per set_mode ACK). Mirror
+              // capability into the window-mode store (drives the
+              // ModeToggle disabled state) and latch/clear the pill.
+              // The window's mode store is about the window's server: a
+              // pinned room's capability never overwrites it.
+              if (room.isPrimary) useWindowModeStore.getState().setCapable(parsed.payload.capable)
+              if (!parsed.payload.capable) {
+                setReadOnlyHint(true)
+              } else if (parsed.payload.mode === 'claimer') {
+                setReadOnlyHint(false)
+              }
+              break
+            }
+            case 'resync_deferred':
+              // R1: the daemon holds our refresh (budget spent); the
+              // socket is healthy, so wait for it instead of redialing.
+              inPlaceResyncRef.current?.noteDeferred(ws, parsed.payload.retry_after_ms)
+              break
+            case 'resync_refused':
+              // R1: too large to refresh in place: one reconnect now.
+              inPlaceResyncRef.current?.noteRefused(ws)
+              break
+            case 'input_denied': {
+              // S5 — one-time-per-connection "your keystrokes were
+              // dropped" signal from the daemon gate.
               setReadOnlyHint(true)
-            } else if (parsed.payload.mode === 'claimer') {
-              setReadOnlyHint(false)
+              break
             }
-            break
+            case 'error':
+              setPhase({ kind: 'error', message: parsed.payload.message })
+              break
           }
-          case 'resync_deferred':
-            // R1: the daemon holds our refresh (budget spent); the
-            // socket is healthy, so wait for it instead of redialing.
-            inPlaceResyncRef.current?.noteDeferred(ws, parsed.payload.retry_after_ms)
-            break
-          case 'resync_refused':
-            // R1: too large to refresh in place: one reconnect now.
-            inPlaceResyncRef.current?.noteRefused(ws)
-            break
-          case 'input_denied': {
-            // S5 — one-time-per-connection "your keystrokes were
-            // dropped" signal from the daemon gate.
-            setReadOnlyHint(true)
-            break
-          }
-          case 'error':
-            setPhase({ kind: 'error', message: parsed.payload.message })
-            break
         }
-      }
 
-      ws.onerror = () => {
-        // Ignore events from a socket we've already replaced/closed.
-        if (wsRef.current !== ws) return
-        // If we already received child_exit, the daemon initiated the
-        // teardown and any onerror that follows is a concurrent TCP
-        // close, not a real failure. Don't clobber the 'exited' state.
-        setPhase((prev) =>
-          prev.kind === 'exited' ? prev : { kind: 'error', message: 'ws error' },
-        )
-      }
-      ws.onclose = (ev) => {
-        // Ignore close events from a socket we've already replaced (the
-        // grid-WS effect closed it on hide, or a newer connect superseded
-        // it). Only the live socket may schedule a reconnect.
-        if (wsRef.current !== ws) return
-        wsRef.current = null
-        // The close path owns recovery now; an in-place refresh's
-        // timer must not dial a second time.
-        inPlaceResyncRef.current?.cancel()
-        // Issue #5 + Issue #8 (0.39.13): a genuine mid-flight WS drop
-        // (TCP reset, WebKit Networking quirk, App Nap) on a VISIBLE,
-        // not-yet-exited pane schedules a reconnect by bumping
-        // `reconnectAttempt` — the spawn effect re-runs (idempotent
-        // spawn re-attaches the same daemon PTY) and the bumped
-        // `spawnGeneration` re-opens a fresh grid-WS.
-        //
-        // `shouldHoldGridWs` is the single pure predicate for "should
-        // this pane be streaming right now". It folds in BOTH gates:
-        //   - exited ⇒ don't reconnect (child really exited; 0.39.9
-        //     phaseRef-synchronous fix prevents resurrecting it).
-        //   - hidden ⇒ don't reconnect (we deliberately closed the WS
-        //     on hide; the grid-WS effect reopens on the next show, and
-        //     reconnecting a stream nobody watches is the #8 pile-up)
-        //     — UNLESS this is a retained pinned chat (retention exists
-        //     precisely to keep the hidden stream warm, so a genuine
-        //     mid-flight drop on a retained hidden pane reconnects).
-        if (!shouldHoldGridWs({
-          visible: tabVisibleRef.current,
-          exited: phaseRef.current.kind === 'exited',
-          retainWhileHidden: retainWhileHiddenRef.current,
-        })) {
-          return
-        }
-        // Coalesce: if a timer is already pending, don't double-schedule.
-        if (reconnectTimerRef.current !== null) return
-        // Backoff between attempts. Caps at 5s so a sustained outage
-        // doesn't spin forever, but the first reconnect after a
-        // single-shot drop is fast (~500ms) so the user barely sees it.
-        const delayMs = Math.min(500 * 2 ** Math.min(reconnectAttempt, 4), 5000)
-        logRemotePath('grid-close', {
-          pane: terminalId.slice(0, 8),
-          code: ev.code,
-          wasClean: ev.wasClean,
-          reason: ev.reason || undefined,
-          reconnectInMs: delayMs,
-          attempt: reconnectAttempt + 1,
-        })
-        if (import.meta.env.DEV) {
-          // eslint-disable-next-line no-console
-          console.warn(
-            `[v2-reconnect] tid=${terminalId.slice(0, 8)} ws closed (code=${ev.code}) — reconnect in ${delayMs}ms (attempt #${reconnectAttempt + 1})`,
+        ws.onerror = () => {
+          // Ignore events from a socket we've already replaced/closed.
+          if (wsRef.current !== ws) return
+          // If we already received child_exit, the daemon initiated the
+          // teardown and any onerror that follows is a concurrent TCP
+          // close, not a real failure. Don't clobber the 'exited' state.
+          setPhase((prev) =>
+            prev.kind === 'exited' ? prev : { kind: 'error', message: 'ws error' },
           )
         }
-        // Phase → 'connecting' so the UI shows we're recovering,
-        // not stuck in 'ready' with a dead WS underneath.
-        setPhase((prev) =>
-          prev.kind === 'exited' ? prev : { kind: 'connecting', sessionId },
-        )
-        reconnectTimerRef.current = setTimeout(() => {
-          reconnectTimerRef.current = null
-          setReconnectAttempt((n) => n + 1)
-        }, delayMs)
-      }
+        ws.onclose = (ev) => {
+          // Ignore close events from a socket we've already replaced (the
+          // grid-WS effect closed it on hide, or a newer connect superseded
+          // it). Only the live socket may schedule a reconnect.
+          if (wsRef.current !== ws) return
+          wsRef.current = null
+          // The close path owns recovery now; an in-place refresh's
+          // timer must not dial a second time.
+          inPlaceResyncRef.current?.cancel()
+          // Issue #5 + Issue #8 (0.39.13): a genuine mid-flight WS drop
+          // (TCP reset, WebKit Networking quirk, App Nap) on a VISIBLE,
+          // not-yet-exited pane schedules a reconnect by bumping
+          // `reconnectAttempt` — the spawn effect re-runs (idempotent
+          // spawn re-attaches the same daemon PTY) and the bumped
+          // `spawnGeneration` re-opens a fresh grid-WS.
+          //
+          // `shouldHoldGridWs` is the single pure predicate for "should
+          // this pane be streaming right now". It folds in BOTH gates:
+          //   - exited ⇒ don't reconnect (child really exited; 0.39.9
+          //     phaseRef-synchronous fix prevents resurrecting it).
+          //   - hidden ⇒ don't reconnect (we deliberately closed the WS
+          //     on hide; the grid-WS effect reopens on the next show, and
+          //     reconnecting a stream nobody watches is the #8 pile-up)
+          //     — UNLESS this is a retained pinned chat (retention exists
+          //     precisely to keep the hidden stream warm, so a genuine
+          //     mid-flight drop on a retained hidden pane reconnects).
+          if (!shouldHoldGridWs({
+            visible: tabVisibleRef.current,
+            exited: phaseRef.current.kind === 'exited',
+            retainWhileHidden: retainWhileHiddenRef.current,
+          })) {
+            return
+          }
+          // Coalesce: if a timer is already pending, don't double-schedule.
+          if (reconnectTimerRef.current !== null) return
+          // Backoff between attempts. Caps at 5s so a sustained outage
+          // doesn't spin forever, but the first reconnect after a
+          // single-shot drop is fast (~500ms) so the user barely sees it.
+          const delayMs = Math.min(500 * 2 ** Math.min(reconnectAttempt, 4), 5000)
+          logRemotePath('grid-close', {
+            pane: terminalId.slice(0, 8),
+            code: ev.code,
+            wasClean: ev.wasClean,
+            reason: ev.reason || undefined,
+            reconnectInMs: delayMs,
+            attempt: reconnectAttempt + 1,
+          })
+          if (import.meta.env.DEV) {
+            // eslint-disable-next-line no-console
+            console.warn(
+              `[v2-reconnect] tid=${terminalId.slice(0, 8)} ws closed (code=${ev.code}) — reconnect in ${delayMs}ms (attempt #${reconnectAttempt + 1})`,
+            )
+          }
+          // Phase → 'connecting' so the UI shows we're recovering,
+          // not stuck in 'ready' with a dead WS underneath.
+          setPhase((prev) =>
+            prev.kind === 'exited' ? prev : { kind: 'connecting', sessionId },
+          )
+          reconnectTimerRef.current = setTimeout(() => {
+            reconnectTimerRef.current = null
+            setReconnectAttempt((n) => n + 1)
+          }, delayMs)
+        }
+    } finally {
+      // This attempt is over (socket assigned, or it gave up / went
+      // stale / failed). Unless a newer dial took over, no replacement
+      // is pending any more.
+      if (dialAbortRef.current === dialAbort) replaceDialPendingRef.current = false
+    }
   }, [terminalId, perfLog, reconnectAttempt, enqueueFrame])
 
   // Keep the ref pointing at the latest `openGridWs` so the grid-WS
@@ -2355,6 +2366,11 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
       // latest generation proceeds (single dial).
       queueMicrotask(() => {
         if (softResyncGenRef.current !== gen) return
+        // This generation won't dial: no replacement is pending.
+        const bail = () => {
+          replaceExistingRef.current = false
+          replaceDialPendingRef.current = false
+        }
         if (
           !shouldHoldGridWs({
             visible: tabVisibleRef.current,
@@ -2362,10 +2378,14 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
             retainWhileHidden: retainWhileHiddenRef.current,
           })
         ) {
+          bail()
           return
         }
         const sid = sessionIdRef.current
-        if (!sid) return
+        if (!sid) {
+          bail()
+          return
+        }
         // Phase → connecting if was ready (not exited). Clear the false
         // "ready" mask so the UI matches the dead stream.
         setPhase((prev) =>
@@ -2542,6 +2562,11 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
         reconnectTimerRef.current = null
       }
       inPlaceResyncRef.current?.cancel()
+      // Parked: nothing to replace, and keystrokes typed before the park
+      // are not sent later.
+      replaceExistingRef.current = false
+      replaceDialPendingRef.current = false
+      pendingInputRef.current = null
       const ws = wsRef.current
       if (ws) {
         // Detach onclose first so closing here doesn't trip the
@@ -2581,6 +2606,9 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
         reconnectTimerRef.current = null
       }
       inPlaceResyncRef.current?.cancel()
+      replaceExistingRef.current = false
+      replaceDialPendingRef.current = false
+      pendingInputRef.current = null
       const ws = wsRef.current
       if (ws && ws.readyState !== WebSocket.CLOSED) {
         logRemotePath('grid-park', { pane: terminalId.slice(0, 8), why: 'unmount' })

@@ -30,11 +30,28 @@ const h = vi.hoisted(() => ({
   resyncSupported: true,
   /** Sockets throw on an input send (the attempt is still recorded). */
   throwOnInput: false,
+  /** While set, a dial waits for this promise (its dial slot). */
+  dialGate: null as Promise<void> | null,
+  /** Dials that were aborted while waiting for their slot. */
+  abortedDials: 0,
 }))
 
 vi.mock('@/lib/grid-dial-queue', () => ({
   gridDialBackoffRemainingMs: () => 0,
-  openQueuedGridWebSocket: vi.fn(async () => {
+  openQueuedGridWebSocket: vi.fn(async (
+    _scope: unknown,
+    _url: string,
+    opts?: { signal?: AbortSignal; beforeDial?: () => void },
+  ) => {
+    if (h.dialGate) {
+      await h.dialGate
+      if (opts?.signal?.aborted) {
+        h.abortedDials += 1
+        throw new Error('grid-dial-aborted')
+      }
+    }
+    // The real queue closes the prior socket once the slot is granted.
+    opts?.beforeDial?.()
     const socket = {
       readyState: 1,
       binaryType: 'blob',
@@ -225,6 +242,8 @@ beforeEach(() => {
   h.sockets = []
   h.resyncSupported = true
   h.throwOnInput = false
+  h.dialGate = null
+  h.abortedDials = 0
   useSettingsStore.setState({ settingsOpen: false })
 })
 afterEach(() => {
@@ -504,6 +523,46 @@ describe('a failed keystroke', () => {
     deliver(1, snapshotFrame('another full'))
     await frame()
     expect(inputsSent(1)).toBe(1)
+  })
+})
+
+describe('a replacement dial waiting for its slot', () => {
+  it('survives a lifecycle open meanwhile, dials once, and in-place refresh works after', async () => {
+    h.resyncSupported = false
+    const { rerender } = renderInRoom(room, pane())
+    await connected()
+    // Hold the next dial in the queue.
+    let release!: () => void
+    h.dialGate = new Promise<void>((r) => {
+      release = r
+    })
+    // Fallback reconnect (#1), waiting for its slot: the old socket is
+    // still OPEN and still the pane's socket.
+    await softResync()
+    expect(h.sockets).toHaveLength(1)
+    // A lifecycle open (#2) runs while #1 waits: the grid-WS effect
+    // re-runs on a dependency change.
+    rerender(pane({ retain: true }))
+    await wait(30)
+    // #1 gets its slot and completes: exactly one new socket.
+    h.dialGate = null
+    await act(async () => {
+      release()
+    })
+    await waitFor(() => expect(h.sockets).toHaveLength(2))
+    expect(h.abortedDials).toBe(0)
+    expect(h.sockets[0].closed).toBe(1)
+    await wait(TIMEOUT * 2)
+    expect(h.sockets).toHaveLength(2)
+
+    // The replacement landed: the pending flag is clear, so a soft-resync
+    // on the new socket refreshes in place.
+    h.resyncSupported = true
+    await waitFor(() => expect(h.sockets[1].onmessage).toBeTruthy())
+    deliver(1, snapshotFrame('replacement'))
+    await softResync()
+    expect(resyncsSent(1)).toBe(1)
+    expect(h.sockets).toHaveLength(2)
   })
 })
 

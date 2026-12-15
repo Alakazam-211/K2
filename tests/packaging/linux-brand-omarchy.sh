@@ -36,7 +36,7 @@ bash -n "$R/PKGBUILD" && ok "the PKGBUILD parses" || bad "bash -n PKGBUILD"
 arr() { bash -c 'source "$1" >/dev/null; eval "printf \"%s\\n\" \"\${$2[@]}\""' _ "$R/PKGBUILD" "$1" | tr '\n' ' '; }
 var() { bash -c 'source "$1" >/dev/null; eval "printf \"%s\" \"\$$2\""' _ "$R/PKGBUILD" "$1"; }
 [ "$(var pkgname)" = k5-bin ] && [ "$(var pkgver)" = 0.47.0 ] && ok "pkgname k5-bin, pkgver 0.47.0" || bad "name/version" "$(var pkgname) $(var pkgver)"
-[ "$(arr source)" = "https://github.com/Alakazam-211/K2/releases/download/v0.47.0/k5-0.47.0-x86_64.pkg.tar.zst k5-bin.install " ] \
+[ "$(arr source)" = "https://github.com/AlakazamLabs/K5/releases/download/v0.47.0/k5-0.47.0-x86_64.pkg.tar.zst k5-bin.install " ] \
     && ok "it unpacks k5-0.47.0-x86_64.pkg.tar.zst from our release" || bad "source" "$(arr source)"
 [ "$(arr noextract)" = "k5-0.47.0-x86_64.pkg.tar.zst " ] && ok "noextract is the package" || bad "noextract" "$(arr noextract)"
 ISUM="$(shasum -a 256 < "$R/k5-bin.install" | awk '{print $1}')"

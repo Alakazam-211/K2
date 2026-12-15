@@ -9,7 +9,7 @@ source "$(dirname "$0")/k2sign_fixture.sh"
 ready
 command -v cc >/dev/null && command -v codesign >/dev/null || { echo "FAIL: cc and codesign needed (Command Line Tools)" >&2; exit 1; }
 V=0.46.20
-REPOP="/repos/Alakazam-211/K2"
+REPOP="/repos/$POLICY_REPO"
 T="$(printf 'c%.0s' $(seq 40))"
 IDENT="https://github.com/Alakazam-211/K2/.github/workflows/daemon-binaries.yml@refs/tags/v$V"
 # The repo's new name (policy repo_names): GitHub attests under it after the move.
@@ -105,7 +105,7 @@ attest "$tmp/lx" "$IDENT" "refs/tags/v$V" "$B2"
 refuses "an attestation at another commit" "$tmp/lx" u2 k2-daemon-linux-x86_64 "$V" "attestation source is refs/tags/v$V@$B2"
 attest "$tmp/lx" "https://github.com/AlakazamLabs/K2/.github/workflows/daemon-binaries.yml@refs/tags/v$V" "refs/tags/v$V" "$T"
 refuses "an attestation from a repo with a third name (AlakazamLabs/K2)" "$tmp/lx" u2 k2-daemon-linux-x86_64 "$V" \
-    "attestation identity is https://github.com/AlakazamLabs/K2/.github/workflows/daemon-binaries.yml@refs/tags/v$V, want $IDENT or $IDENT_NEW"
+    "attestation identity is https://github.com/AlakazamLabs/K2/.github/workflows/daemon-binaries.yml@refs/tags/v$V, want $IDENT_NEW or $IDENT"
 attest "$tmp/lx" "https://github.com/Alakazam-211/K5/.github/workflows/daemon-binaries.yml@refs/tags/v$V" "refs/tags/v$V" "$T"
 refuses "an attestation from a repo with a third name (Alakazam-211/K5)" "$tmp/lx" u2 k2-daemon-linux-x86_64 "$V" "attestation identity is https://github.com/Alakazam-211/K5/"
 attest "$tmp/lx" "$IDENT" "refs/tags/v$V" "$T"
@@ -138,7 +138,7 @@ mkdaemon "$tmp/la-as-k5" aarch64 "$V"; attest "$tmp/la-as-k5" "$IDENT" "refs/tag
 refuses "a daemon's bytes offered as k5-cli" "$tmp/la-as-k5" u2 k5-cli-linux-aarch64 "$V" "k5-cli-linux-aarch64: carries no K5_CLI_VERSION mark"
 signs "k5-cli-linux-x86_64 with all its evidence signs (u2)" "$tmp/kx" u2 k5-cli-linux-x86_64 "$V"
 signs "k5-cli-linux-aarch64 too" "$tmp/ka" u2 k5-cli-linux-aarch64 "$V"
-grep -q "^/repos/Alakazam-211/K2/compare/$B1...main$" "$FIX/api.log" && pass "the signer asked GitHub itself whether the base is on main" || fail "main check call"
+grep -q "^$REPOP/compare/$B1...main$" "$FIX/api.log" && pass "the signer asked GitHub itself whether the base is on main" || fail "main check call"
 mkdaemon "$tmp/lx-arch" aarch64 "$V"; attest "$tmp/lx-arch" "$IDENT" "refs/tags/v$V" "$T"
 V2=0.46.21; open_session "$V2" "$B1" "${ASSETS[@]}"; T2="$(printf 'd%.0s' $(seq 40))"
 release_routes "$V2" "$B1" "$T2"
@@ -357,17 +357,19 @@ PY
 check "gh-selfcheck: a JSON shape without the fields the signer reads" 3 "lacks the fields the signer reads" "$K" gh-selfcheck
 
 echo "== the repo moved: GitHub answers the policy's repo with Moved Permanently =="
-route "/repos/Alakazam-211/K2" '{"message": "Moved Permanently", "url": "https://api.github.com/repositories/1", "documentation_url": "https://docs.github.com/"}'
+route "$REPOP" '{"message": "Moved Permanently", "url": "https://api.github.com/repositories/1", "documentation_url": "https://docs.github.com/"}'
 printf '%s\n' "$GH_TOKEN_VALUE" > "$tmp/tok"
 check_in "a moved repo is refused with what to change, not read as an answer" "$tmp/tok" 3 "the repo moved" "$ADM" set-gh-token --stdin
 # GitHub names the new place by id; the signer asks the id's name once and
 # says it (never reading anything else from there).
-route "/repositories/1" '{"full_name": "AlakazamLabs/K5"}'
-check_in "a moved repo: the refusal names where it moved (one of repo_names)" "$tmp/tok" 3 "the repo Alakazam-211/K2 moved to AlakazamLabs/K5: set the policy's repo to AlakazamLabs/K5, re-run install.sh" "$ADM" set-gh-token --stdin
+OTHER_NAME="$(sed -n 's/^repo_names = //p' "$TREE/scripts/k2sign/policy" | tr ' ' '\n' | grep -vx "$POLICY_REPO" | head -n1)"
+[ -n "$OTHER_NAME" ] || fail "the policy's repo_names has no second name"
+route "/repositories/1" "{\"full_name\": \"$OTHER_NAME\"}"
+check_in "a moved repo: the refusal names where it moved (one of repo_names)" "$tmp/tok" 3 "the repo $POLICY_REPO moved to $OTHER_NAME: set the policy's repo to $OTHER_NAME, re-run install.sh" "$ADM" set-gh-token --stdin
 route "/repositories/1" '{"full_name": "Someone-Else/K2"}'
 check_in "a moved repo to a name not in repo_names: said so" "$tmp/tok" 3 "it is NOT one of the policy's repo_names" "$ADM" set-gh-token --stdin
 route "/repositories/1" -
-route "/repos/Alakazam-211/K2" '{"full_name": "Alakazam-211/K2"}'
+route "$REPOP" "{\"full_name\": \"$POLICY_REPO\"}"
 
 echo "== policy: repo_names =="
 POL="$TREE/scripts/k2sign/policy"
@@ -377,7 +379,7 @@ import sys
 p = sys.argv[1]
 s = open(p).read()
 assert "\nrepo_names = Alakazam-211/K2 AlakazamLabs/K5\n" in s
-open(p, "w").write(s.replace("\nrepo_names = Alakazam-211/K2 AlakazamLabs/K5\n", "\nrepo_names = AlakazamLabs/K5\n"))
+open(p, "w").write(s.replace("\nrepo_names = Alakazam-211/K2 AlakazamLabs/K5\n", "\nrepo_names = Alakazam-211/K2\n"))
 PY
 if install_signer; then
     check "a policy whose repo_names leave out repo is refused" 3 "repo_names must list repo" "$K" preflight 0.46.6

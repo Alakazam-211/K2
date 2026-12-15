@@ -24,7 +24,7 @@ for a in "$@"; do
 done
 VERSION="${VERSION#v}"
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "[install-mail-helper] pass --version <x.y.z> (this name now installs k2-root-helper)" >&2; exit 1; }
-BASE="${K2_RELEASE_BASE:-https://github.com/Alakazam-211/K2/releases/download}"
+BASE="${K2_RELEASE_BASE:-https://github.com/AlakazamLabs/K5/releases/download}"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/k2-install-wrapper.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
 curl -fsSL --retry 3 --retry-delay 2 -o "$TMP/install-root-helper.sh" "$BASE/v$VERSION/install-root-helper.sh" \

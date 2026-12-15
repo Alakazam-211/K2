@@ -148,7 +148,7 @@ STUBS="$tmp/stubs"; mkdir -p "$STUBS"
 cat > "$STUBS/gh" <<'SH'
 #!/bin/bash
 case "$1 $2" in
-    "api repos/Alakazam-211/K2") echo Alakazam-211/K2 ;;
+    "api repos/AlakazamLabs/K5") echo AlakazamLabs/K5 ;;
     "api repos/"*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
     "release view") [ -n "${STUB_RELEASE:-}" ] && { echo '{"tagName":"x"}'; exit 0; }; echo "release not found" >&2; exit 1 ;;
     *) echo "gh stub: $*" >&2; exit 9 ;;
@@ -184,7 +184,7 @@ W=0.46.40
 sign_bytes "u2 signs K2.app.tar.gz under $W" K2.app.tar.gz "$W" "w build one"
 RU="$TREE/scripts/k2sign/reset-unpublished.sh"
 check "a tag on origin refuses" 3 "origin has the tag v$W" env STUB_TAG=1 bash "$RU" "$W"
-check "a GitHub release refuses" 3 "Alakazam-211/K2 has a GitHub release v$W" env STUB_RELEASE=1 bash "$RU" "$W"
+check "a GitHub release refuses" 3 "AlakazamLabs/K5 has a GitHub release v$W" env STUB_RELEASE=1 bash "$RU" "$W"
 check "a feed naming the version refuses" 3 "k2-feed/latest.json names $W" env STUB_FEED_VERSION="$W" bash "$RU" "$W"
 check "a feed it can't read refuses" 3 "can't read https://" env STUB_NET_DOWN=1 bash "$RU" "$W"
 mv "$TREE/scripts/lib/release-repo.sh" "$tmp/release-repo.sh"
@@ -196,8 +196,8 @@ cp "$tmp/k5.toml" "$TREE/brand/k5/brand.toml"
 [ -e "$SESS/$W.json" ] && [ -e "$REG/$W.tsv" ] && [ "$(n_lines "$EVENT" "$AUDIT/$W/signatures.tsv")" = 0 ] \
     && pass "…the refusals never reached the signer" || fail "wrapper refusal reached the signer"
 check "all clear: it checks, prints, then resets" 0 "$W reset" bash "$RU" "$W"
-for t in "ok: no tag v$W on origin" "ok: no tag v$W on github.com/Alakazam-211/K2" "repo AlakazamLabs/K5: no such repo" \
-         "ok: no GitHub release v$W on Alakazam-211/K2 (gh: release not found)" "k2-feed/latest.json names 0.46.20, not $W" \
+for t in "ok: no tag v$W on origin" "ok: no tag v$W on github.com/AlakazamLabs/K5" "repo Alakazam-211/K2: no such repo" \
+         "ok: no GitHub release v$W on AlakazamLabs/K5 (gh: release not found)" "k2-feed/latest.json names 0.46.20, not $W" \
          "k2-feed/daemon-latest.json names 0.46.20" "dl.k5.dev/k5/releases/latest/download/latest.json is not there (404)" \
          "releases/download/k5-feed/daemon-latest.json names 0.46.20" "dl.k5.dev/k5/releases/download/v$W/latest.json is not there (404)" \
          "reset-unpublished $W --not-published"; do

@@ -77,8 +77,8 @@ diff "$K2COPY" "$K5COPY" | grep '^<' >"$WORK/removed.txt" || true
 # A plain heredoc into a file: bash 3.2 mangles a backslash-newline in a
 # heredoc inside $( ).
 cat >"$WORK/want-removed.txt" <<'EOF'
-< #   curl -fsSL https://github.com/Alakazam-211/K2/releases/download/v<version>/install-root-helper.sh \
-< RELEASE_BASE="${K2_RELEASE_BASE:-https://github.com/Alakazam-211/K2/releases/download}"
+< #   curl -fsSL https://github.com/AlakazamLabs/K5/releases/download/v<version>/install-root-helper.sh \
+< RELEASE_BASE="${K2_RELEASE_BASE:-https://github.com/AlakazamLabs/K5/releases/download}"
 < 	fetch "$URL" "$TMP/$ASSET" || die "download failed: $URL — the root helper ships from v$ROOT_HELPER_FROM. Update the daemon (k2 update) or pass --version / --file."
 < 	fetch "$URL.sig" "$TMP/$ASSET.sig" || die "download failed: $URL.sig"
 < 	fetch "$URL.sha256" "$TMP/$ASSET.sha256" || die "download failed: $URL.sha256"
@@ -87,7 +87,7 @@ EOF
 cmp -s "$WORK/removed.txt" "$WORK/want-removed.txt" || fail "brand k5's copy drops other lines of the script than the six it replaces:
 $(diff "$WORK/want-removed.txt" "$WORK/removed.txt")"
 grep -qx 'RELEASE_BASE="${K2_RELEASE_BASE:-https://dl.k5.dev/k5/releases/download}"' "$K5COPY" || fail "brand k5's default base is not dl.k5.dev"
-grep -qx 'K2_FALLBACK_REPO="Alakazam-211/K2"' "$K5COPY" || fail "brand k5's fallback repo"
+grep -qx 'K2_FALLBACK_REPO="AlakazamLabs/K5"' "$K5COPY" || fail "brand k5's fallback repo"
 for l in 'fetch_release "$URL" "$TMP/$ASSET"' 'fetch_release "$URL.sig"' 'fetch_release "$URL.sha256"'; do
 	grep -qF "$l" "$K5COPY" || fail "brand k5's copy lacks: $l"
 done
@@ -248,8 +248,8 @@ start dl; start gh; start assets
 DLP="$(cat "$WORK/dl.port")"; GHP="$(cat "$WORK/gh.port")"; ASP="$(cat "$WORK/assets.port")"
 DOWN_PORT="$(python3 -I -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
 DL_PATH="/k5/releases/download/v$V"
-GH_PATH="/Alakazam-211/K2/releases/download/v$V"
-GH_PATH2="/AlakazamLabs/K5/releases/download/v$V"
+GH_PATH="/AlakazamLabs/K5/releases/download/v$V"
+GH_PATH2="/Alakazam-211/K2/releases/download/v$V"
 DLBASE="http://127.0.0.1:$DLP/k5/releases/download"
 
 # routes <server> <json>: what the server answers from now on.
@@ -360,7 +360,7 @@ routes gh "$(merge "$(redirect "$GH_PATH" "http://127.0.0.1:$GHP$GH_PATH2")" "$(
 run
 installed_good "redirect to the repo's other name"
 grep -qx "GET $GH_PATH2/$A" "$WORK/gh.log" || fail "the other repo name was not followed: $(cat "$WORK/gh.log")"
-ok "a redirect to the repo's other name (AlakazamLabs/K5) is followed"
+ok "a redirect to the repo's other name (Alakazam-211/K2) is followed"
 routes gh "$(redirect "$GH_PATH" "http://127.0.0.1:$DLP/elsewhere")"
 run
 nothing_installed "redirect off GitHub"

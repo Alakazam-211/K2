@@ -41,7 +41,7 @@ cat > "$stub/gh" <<'EOF'
 echo "gh $*" >> "$T_LOG/gh.log"
 case "$1 $2" in
     "variable get") echo "${T_GH_VAR:-github}"; exit 0 ;;
-    "api repos/Alakazam-211/K2") echo true; exit 0 ;;
+    "api repos/AlakazamLabs/K5") echo true; exit 0 ;;
 esac
 echo "gh $*" >> "$T_LOG/forbidden.log"
 exit 0

@@ -26,7 +26,7 @@
 #   K2_ARTIFACTS_VERSION   dedicated artifact bundle version   (default: v1)
 #   K2_ARTIFACTS_BASE_URL  where the bundle assets live (default:
 #                          https://github.com/<repo>/releases/download/dedicated-artifacts-<ver>)
-#   K2_GH_REPO             repo for the default base URL       (default: Alakazam-211/K2)
+#   K2_GH_REPO             repo for the default base URL       (default: AlakazamLabs/K5)
 #   K2_GUEST_BASE          guest rootfs install path           (default: /opt/k2/guest-base-v2)
 #   K2_CELL_USER           legacy shared cell drop-user        (default: k2cell)
 #   K2_OLD_WORKER_COPIES   other places a setuid worker may have been left
@@ -77,11 +77,11 @@ K2_CELL_USER="${K2_CELL_USER:-k2cell}"
 K2_GUEST_BASE="${K2_GUEST_BASE:-/opt/k2/guest-base-v2}"
 K2_OLD_WORKER_COPIES="${K2_OLD_WORKER_COPIES:-/opt/k2/target/debug/k2-vmm-worker /opt/k2/target/release/k2-vmm-worker}"
 K2_ARTIFACTS_VERSION="${K2_ARTIFACTS_VERSION:-v1}"
-K2_GH_REPO="${K2_GH_REPO:-Alakazam-211/K2}"
+K2_GH_REPO="${K2_GH_REPO:-AlakazamLabs/K5}"
 K2_ARTIFACTS_BASE_URL="${K2_ARTIFACTS_BASE_URL:-https://github.com/${K2_GH_REPO}/releases/download/dedicated-artifacts-${K2_ARTIFACTS_VERSION}}"
 K2_SPAWN_PROBE="${K2_SPAWN_PROBE:-1}"
 K2_BOOTSTRAP_SANDBOX_API="${K2_BOOTSTRAP_SANDBOX_API:-0}"
-RAW_BASE="https://raw.githubusercontent.com/Alakazam-211/K2/main"
+RAW_BASE="https://raw.githubusercontent.com/AlakazamLabs/K5/main"
 
 log() { printf '\033[1;35m[dedicated]\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31m[dedicated] ERROR:\033[0m %s\n' "$*" >&2; exit 1; }

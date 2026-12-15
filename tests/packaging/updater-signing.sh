@@ -113,16 +113,16 @@ case "$1 $2" in
         done
         printf 'ATTEST -R %s\n' "$repo" >> "$STUB_GH_LOG"
         sha="$(python3 -I -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$f")"
-        attest_repo="${STUB_ATTEST_REPO:-Alakazam-211/K2}"
+        attest_repo="${STUB_ATTEST_REPO:-AlakazamLabs/K5}"
         [ "$repo" = "$attest_repo" ] || { echo "no attestations found for subject in $repo" >&2; exit 1; }
         [ "$ident" = "https://github.com/$attest_repo/.github/workflows/daemon-binaries.yml@$ref" ] || { echo "wrong certificate identity $ident" >&2; exit 1; }
         [ "$digest" = "${STUB_ATTESTED_COMMIT:-$STUB_TAG_COMMIT}" ] || { echo "no attestation for commit $digest" >&2; exit 1; }
         case "$ref" in refs/tags/v*) ;; *) echo "wrong ref $ref" >&2; exit 1 ;; esac
         grep -qx "$sha" "${STUB_ATTESTED:-/dev/null}" || { echo "Error: no attestations found for subject" >&2; exit 1; }
         exit 0 ;;
-    "api repos/Alakazam-211/K2/commits/"*)
+    "api repos/AlakazamLabs/K5/commits/"*)
         printf '%s\n' "$STUB_TAG_COMMIT"; exit 0 ;;
-    "api repos/Alakazam-211/K2/releases/tags/"*)
+    "api repos/AlakazamLabs/K5/releases/tags/"*)
         tag="${2##*/}"
         python3 -I - "$STUB_REL/$tag" "${STUB_UPLOADER:-github-actions[bot]}" "${STUB_ASSET_TIME:-2026-10-24T12:00:00Z}" <<'PY'
 import json, os, sys
@@ -500,8 +500,8 @@ cat > "$tmp/WHATS_NEW.md" <<'MD'
 - a line
 MD
 ARTS='    "macos-aarch64": {
-      "url": "https://github.com/Alakazam-211/K2/releases/download/v0.46.99/k2-daemon-macos-aarch64",
-      "sig": "https://github.com/Alakazam-211/K2/releases/download/v0.46.99/k2-daemon-macos-aarch64.sig",
+      "url": "https://github.com/AlakazamLabs/K5/releases/download/v0.46.99/k2-daemon-macos-aarch64",
+      "sig": "https://github.com/AlakazamLabs/K5/releases/download/v0.46.99/k2-daemon-macos-aarch64.sig",
       "sha256": "abc"
     }'
 bash -c "source '$ROOT/scripts/daemon-manifest.sh'; k2_daemon_manifest $V 2026-10-24T00:00:00Z '$ARTS' '$tmp/WHATS_NEW.md'" > "$tmp/daemon-latest.json"
@@ -543,7 +543,7 @@ for a in x86_64 aarch64; do
 done
 # Byte-compatible: exactly what CI's old merge job wrote for the same inputs.
 cp "$tmp/daemon-latest.json" "$tmp/ci-merge.json"
-python3 -I "$ROOT/scripts/merge-daemon-manifest.py" "$tmp/ci-merge.json" "https://github.com/Alakazam-211/K2/releases/download/v$V" "$good" >/dev/null
+python3 -I "$ROOT/scripts/merge-daemon-manifest.py" "$tmp/ci-merge.json" "https://github.com/AlakazamLabs/K5/releases/download/v$V" "$good" >/dev/null
 cmp -s "$tmp/ci-merge.json" "$out/daemon-latest.json" && pass "daemon-latest.json is exactly what merge-daemon-manifest.py writes (the script CI's merge job ran)" || fail "manifest bytes" "$(diff "$tmp/ci-merge.json" "$out/daemon-latest.json" | head)"
 python3 -I - "$out/daemon-latest.json" "$V" <<'PY' && pass "linux entries keep url, sig, sha256 (0.46.3's fields, same values) and add sig2" || fail "manifest fields" "$(cat "$out/daemon-latest.json")"
 import json, sys
@@ -551,7 +551,7 @@ m = json.load(open(sys.argv[1]))
 for a in ("x86_64", "aarch64"):
     e = m["artifacts"]["linux-" + a]
     assert list(e) == ["url", "sig", "sha256", "sig2"], e
-    base = "https://github.com/Alakazam-211/K2/releases/download/v%s/k2-daemon-linux-%s" % (sys.argv[2], a)
+    base = "https://github.com/AlakazamLabs/K5/releases/download/v%s/k2-daemon-linux-%s" % (sys.argv[2], a)
     assert e["url"] == base and e["sig"] == base + ".sig" and e["sig2"] == base + ".sig2"
 assert sorted(m) == ["artifacts", "notes", "pub_date", "version"], sorted(m)
 PY
@@ -681,12 +681,12 @@ gh_refuses "an attestation from another owner's K5" "no valid build-provenance a
 # The repo's new name (after the move, GitHub attests under it): signs, and
 # the old name was asked first.
 fresh_rel
-if STUB_ATTEST_REPO=AlakazamLabs/K5 K2_SIGN_WAIT_MIN=1 bash "$ROOT/scripts/sign-daemon.sh" "$V" >"$tmp/gh.out" 2>&1 \
+if STUB_ATTEST_REPO=Alakazam-211/K2 K2_SIGN_WAIT_MIN=1 bash "$ROOT/scripts/sign-daemon.sh" "$V" >"$tmp/gh.out" 2>&1 \
     && grep -q "provenance ok (attested by daemon-binaries.yml" "$tmp/gh.out" \
     && grep -q '^ATTEST -R AlakazamLabs/K5$' "$STUB_GH_LOG" && grep -q '^ATTEST -R Alakazam-211/K2$' "$STUB_GH_LOG"; then
-    pass "an attestation under the repo's new name (AlakazamLabs/K5) signs; the old name is tried first"
+    pass "an attestation under the repo's old name (Alakazam-211/K2, a build from before the move) signs; the new name is tried first"
 else
-    fail "new repo name" "$(tail -8 "$tmp/gh.out"; grep ATTEST "$STUB_GH_LOG" | sort | uniq -c)"
+    fail "old repo name" "$(tail -8 "$tmp/gh.out"; grep ATTEST "$STUB_GH_LOG" | sort | uniq -c)"
 fi
 fresh_rel
 if STUB_SWAP_AFTER_MANIFEST=k2-daemon-linux-x86_64 K2_SIGN_WAIT_MIN=1 bash "$ROOT/scripts/sign-daemon.sh" "$V" >"$tmp/gh.out" 2>&1; then

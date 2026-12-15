@@ -104,7 +104,7 @@ echo "  use_pty default: $(sudo -V 2>/dev/null | grep -i 'use_pty\|pseudo-termin
 
 echo "== phase A: a box on the legacy helpers (protocol-2 mail helper, pg script) =="
 LEGACY_V=0.45.3
-curl -fsSL "https://github.com/Alakazam-211/K2/releases/download/v$LEGACY_V/install-mail-helper.sh" -o /tmp/old-imh.sh
+curl -fsSL "https://github.com/AlakazamLabs/K5/releases/download/v$LEGACY_V/install-mail-helper.sh" -o /tmp/old-imh.sh
 bash /tmp/old-imh.sh --version "$LEGACY_V" >/tmp/old-imh.log 2>&1 || { cat /tmp/old-imh.log; fail "old install-mail-helper.sh"; }
 install -m 0755 /it/scripts/k2-pg-helper /usr/local/libexec/k2-pg-helper
 printf 'k2 ALL=(root) NOPASSWD: /usr/local/libexec/k2-pg-helper\n' >/etc/sudoers.d/k2-pg-helper

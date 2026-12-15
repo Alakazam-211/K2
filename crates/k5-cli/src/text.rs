@@ -777,16 +777,22 @@ mod tests {
             }
             match k2_client::brand::BRAND_ID {
                 "k2" => assert!(text.contains(
-                    "https://github.com/Alakazam-211/K2/releases/download/v<version>/install-root-helper.sh"
+                    "https://github.com/AlakazamLabs/K5/releases/download/v<version>/install-root-helper.sh"
                 )),
                 "k5" => {
                     assert!(
                         text.contains("https://dl.k5.dev/k5/releases/download/v<version>/install-root-helper.sh"),
                         "{what} in brand k5"
                     );
-                    assert!(!text.contains("Alakazam-211/K2/releases"), "{what} names K2's releases in brand k5");
+                    for n in k2_client::brand::RELEASE_REPO_NAMES {
+                        assert!(!text.contains(&format!("{n}/releases")), "{what} names the release repo's releases in brand k5");
+                    }
                 }
-                _ => assert!(!text.contains("Alakazam-211/K2/releases"), "{what} names K2's releases"),
+                _ => {
+                    for n in k2_client::brand::RELEASE_REPO_NAMES {
+                        assert!(!text.contains(&format!("{n}/releases")), "{what} names the release repo's releases");
+                    }
+                }
             }
         }
     }

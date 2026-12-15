@@ -89,7 +89,8 @@ case "$sub" in
 esac
 EOF
 chmod +x "$STUBS/gh"
-REPO="Alakazam-211/K2"
+# The release repo, as the release tooling reads it.
+REPO="$(bash -c 'source "$1/scripts/lib/release-repo.sh"; printf %s "$K2_RELEASE_REPO_DEFAULT"' _ "$ROOT")"
 
 # release <version> [manifest version]: a release v<version> on the fake
 # GitHub whose manifests name <manifest version> (default <version>).
@@ -120,7 +121,7 @@ case "$(node "$ROOT/scripts/brand-values.mjs" shell | grep '^BRAND_UPDATE_FEED='
     "BRAND_UPDATE_FEED='https://github.com/$REPO/releases/download/k2-feed/latest.json'") ok "brand/k2's app feed is the k2-feed tag" ;;
     *) bad "brand/k2's app feed is not on k2-feed" ;;
 esac
-grep -q '^daemon = "https://github.com/Alakazam-211/K2/releases/download/k2-feed/daemon-latest.json"$' "$ROOT/brand/k2/brand.toml" \
+grep -qxF "daemon = \"https://github.com/$REPO/releases/download/k2-feed/daemon-latest.json\"" "$ROOT/brand/k2/brand.toml" \
     && ok "brand/k2's daemon feed is the k2-feed tag" || bad "brand/k2's daemon feed is not on k2-feed"
 
 echo "== the first publish makes the k2-feed release, never Latest =="

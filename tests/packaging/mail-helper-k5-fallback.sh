@@ -58,13 +58,13 @@ ok "brand k5's copy: the same bytes every time (release.sh and daemon-binaries.y
 echo "== brand k5's copy changes only where it fetches from =="
 diff "$K2COPY" "$K5COPY" | grep '^<' >"$WORK/removed.txt" || true
 cat >"$WORK/want-removed.txt" <<'EOF'
-< BASE="${K2_RELEASE_BASE:-https://github.com/Alakazam-211/K2/releases/download}"
+< BASE="${K2_RELEASE_BASE:-https://github.com/AlakazamLabs/K5/releases/download}"
 < curl -fsSL --retry 3 --retry-delay 2 -o "$TMP/install-root-helper.sh" "$BASE/v$VERSION/install-root-helper.sh" \
 EOF
 cmp -s "$WORK/removed.txt" "$WORK/want-removed.txt" || fail "brand k5's copy drops other lines than the two it replaces:
 $(diff "$WORK/want-removed.txt" "$WORK/removed.txt")"
 grep -qx 'BASE="${K2_RELEASE_BASE:-https://dl.k5.dev/k5/releases/download}"' "$K5COPY" || fail "brand k5's default base is not dl.k5.dev"
-grep -qx 'K2_FALLBACK_REPO="Alakazam-211/K2"' "$K5COPY" || fail "brand k5's fallback repo"
+grep -qx 'K2_FALLBACK_REPO="AlakazamLabs/K5"' "$K5COPY" || fail "brand k5's fallback repo"
 grep -qF 'fetch_release "$RELEASE_BASE/v$VERSION/install-root-helper.sh" "$TMP/install-root-helper.sh"' "$K5COPY" || fail "brand k5's copy doesn't fetch through fetch_release"
 ! grep -q '@[A-Z]*@' "$K5COPY" || fail "a placeholder is left in brand k5's copy: $(grep -n '@[A-Z]*@' "$K5COPY")"
 bash -n "$K5COPY" || fail "brand k5's copy does not parse"
@@ -126,7 +126,7 @@ DOWN_PORT="$(python3 -I -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1
 F=install-root-helper.sh
 DLBASE="http://127.0.0.1:$DLP/k5/releases/download"
 DL_URL="/k5/releases/download/v$V/$F"
-GH_URL="/Alakazam-211/K2/releases/download/v$V/$F"
+GH_URL="/AlakazamLabs/K5/releases/download/v$V/$F"
 routes() { printf '%s\n' "$2" >"$WORK/$1.routes"; }
 serve() { printf '{"%s": {"status": 200, "file": "%s"}}' "$1" "$WORK/rel/$F"; }
 answer() { printf '{"%s": {"status": %s}}' "$1" "$2"; }

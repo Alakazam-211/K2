@@ -56,10 +56,9 @@ export const INFRA_ZONE = ZONE
 export const HOSTED_ZONES: readonly string[] = [ZONE]
 
 /** The repo releases come from, `owner/name`: every release URL is built
- *  from this. The repo is moving from Alakazam-211/K2 to AlakazamLabs/K5 (a
- *  transfer and rename, which GitHub redirects); this stays the old name
- *  until the move, and on move day this line is the whole change here. */
-export const RELEASE_REPO = 'Alakazam-211/K2'
+ *  from this. The repo moved from Alakazam-211/K2 to AlakazamLabs/K5 (a
+ *  transfer and rename, which GitHub redirects): the new name. */
+export const RELEASE_REPO = 'AlakazamLabs/K5'
 
 /** Every name the release repo answers to, `owner/name`: its name before the
  *  move and its name after. A check that compares a name accepts exactly

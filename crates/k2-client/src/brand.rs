@@ -48,17 +48,16 @@ pub use k2_brand::{
 };
 
 /// The repo releases come from (`owner/name`), as a literal: every
-/// release URL is built from this. The repo is moving from Alakazam-211/K2
-/// to AlakazamLabs/K5 (a transfer and rename, which GitHub redirects). This
-/// stays the old name until the move; on move day it becomes the repo's new
-/// name, and this line is the whole change on the Rust side. Code that
+/// release URL is built from this. The repo moved from Alakazam-211/K2 to
+/// AlakazamLabs/K5 (a transfer and rename, which GitHub redirects); this is
+/// the new name (move day, 0.47.6). Code that
 /// compares a repo name accepts every name in [`RELEASE_REPO_NAMES`], so a
 /// build made before the move accepts the new name and one made after
 /// still accepts the old.
 #[macro_export]
 macro_rules! release_repo {
     () => {
-        "Alakazam-211/K2"
+        "AlakazamLabs/K5"
     };
 }
 
@@ -541,7 +540,7 @@ mod tests {
         assert_eq!(INFRA_ZONE, "k2.dev");
         assert_eq!(SUPPORT_EMAIL, "hello@alakazamlabs.com");
         assert_eq!(CONTACT_EMAIL, "hello@alakazamlabs.com");
-        assert_eq!(REPO_URL, "https://github.com/Alakazam-211/K2");
+        assert_eq!(REPO_URL, "https://github.com/AlakazamLabs/K5");
         assert_eq!(RELEASE_REPO_NAMES, &["Alakazam-211/K2", "AlakazamLabs/K5"]);
         assert!(RELEASE_REPO_NAMES.contains(&RELEASE_REPO), "the repo releases come from is one of its names");
     }

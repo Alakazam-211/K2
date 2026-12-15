@@ -115,7 +115,7 @@ done
 echo "== the stub sees the plain form's request =="
 : >"$LOG"
 run conn
-if grep -q 'api.github.com/repos/Alakazam-211/K2/releases/latest' "$LOG"; then
+if grep -q 'api.github.com/repos/AlakazamLabs/K5/releases/latest' "$LOG"; then
     ok "k2 update (no --help) still asks GitHub"
 else
     bad "k2 update (no --help) sent no GitHub request"; sed 's/^/      | /' "$LOG" >&2

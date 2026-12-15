@@ -27,7 +27,7 @@ provides=("${_pkgname}=${pkgver}")
 conflicts=("${_pkgname}")
 options=('!strip' '!debug')
 install="${pkgname}.install"
-source=("https://github.com/Alakazam-211/K2/releases/download/v${pkgver}/${_pkgname}-${pkgver}-x86_64.pkg.tar.zst"
+source=("https://github.com/AlakazamLabs/K5/releases/download/v${pkgver}/${_pkgname}-${pkgver}-x86_64.pkg.tar.zst"
         "${pkgname}.install")
 noextract=("${_pkgname}-${pkgver}-x86_64.pkg.tar.zst")
 sha256sums=('d7f8c9319338da289aa907bc7f295df05e0bd30c02c41d82f3c79b1ace68bc2d'

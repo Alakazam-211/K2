@@ -52,7 +52,7 @@
 set -euo pipefail
 
 K2_VERSION="0.46.20"
-REPO="Alakazam-211/K2"
+REPO="AlakazamLabs/K5"
 DMG_NAME="K2_${K2_VERSION}_aarch64.dmg"
 DMG_URL="https://github.com/${REPO}/releases/download/v${K2_VERSION}/${DMG_NAME}"
 RELEASE_API="https://api.github.com/repos/${REPO}/releases/tags/v${K2_VERSION}"

@@ -71,7 +71,7 @@ if [ "$1 $2 $3" = "variable set LINUX_BUILDS" ]; then
     [ "${STUB_ADMIN:-true}" = true ] || { echo "HTTP 403" >&2; exit 1; }
     printf '%s' "$5" > "$STUB_VAR_FILE"; exit 0
 fi
-if [ "$1" = api ] && [ "$2" = "repos/Alakazam-211/K2" ]; then echo "${STUB_ADMIN:-true}"; exit 0; fi
+if [ "$1" = api ] && [ "$2" = "repos/AlakazamLabs/K5" ]; then echo "${STUB_ADMIN:-true}"; exit 0; fi
 exit 2
 STUB
 chmod +x "$tmp/bin/gh"
@@ -114,7 +114,7 @@ run() {
     export STUB_CALLS="$tmp/calls-$name" STUB_VAR_FILE="$tmp/var-$name"
     : > "$STUB_CALLS"
     printf '%s' "${STUB_VAR:-}" > "$STUB_VAR_FILE"
-    PATH="$tmp/bin:$PATH" RELEASE_REPO="Alakazam-211/K2" VERSION="9.9.9" K2RN_DMG="K2_9.9.9_aarch64.dmg" PROJECT_DIR="$tmp" K2_SIGNER="${STUB_SIGNER:-keychain}" \
+    PATH="$tmp/bin:$PATH" RELEASE_REPO="AlakazamLabs/K5" VERSION="9.9.9" K2RN_DMG="K2_9.9.9_aarch64.dmg" PROJECT_DIR="$tmp" K2_SIGNER="${STUB_SIGNER:-keychain}" \
         K2_RELEASE_AUDIT_DIR="$tmp/audit-$name" DIST_DIR="$tmp/dist-$name" \
         bash -c 'set -euo pipefail; K2_SHADOW_STATE=""; K2_SHADOW_NOTE=""; K2_COMPUTE_FELL_BACK=""; K2_LINUX_BUILDS="${K2_LINUX_BUILDS:-compute}"; K2_COMPUTE_ARM="${K2_COMPUTE_ARM:-compute}"
             mode() { echo "MODE $K2_LINUX_BUILDS $K2_COMPUTE_ARM"; }
@@ -163,7 +163,7 @@ rc="$(STUB_ADMIN=false STUB_VAR=github run pf-var-fb 'k2_linux_builds_preflight;
 [ "$rc" = 0 ] && has pf-var-fb "MODE github github" && has pf-var-fb "can't set the repo variable LINUX_BUILDS to compute-all" \
     && pass "no admin, the variable says github: falls back to GitHub (which needs no change)" || fail "var fallback" "rc=$rc $(cat "$tmp/out-pf-var-fb")"
 rc="$(STUB_ADMIN=false STUB_VAR=compute-all K2_LINUX_BUILDS=github run pf-var-stuck 'k2_linux_builds_preflight; mode')"
-[ "$rc" = 1 ] && has pf-var-stuck "gh variable set LINUX_BUILDS -b github --repo Alakazam-211/K2" && ! has pf-var-stuck MODE \
+[ "$rc" = 1 ] && has pf-var-stuck "gh variable set LINUX_BUILDS -b github --repo AlakazamLabs/K5" && ! has pf-var-stuck MODE \
     && pass "github mode, the variable on compute-all and no admin: refused (GitHub would build nothing), with the command" \
     || fail "var stuck" "rc=$rc $(cat "$tmp/out-pf-var-stuck")"
 rc="$(STUB_VAR=compute-all K2_LINUX_BUILDS=shadow run pf-var-sh 'k2_linux_builds_preflight; mode')"
@@ -482,7 +482,7 @@ run_real() {
     local name="$1" snippet="$2" rc=0
     export STUB_CALLS="$tmp/calls-$name" STUB_N="$tmp/n-$name" STUB_VAR_FILE="$tmp/var-$name"
     : > "$STUB_CALLS"; rm -f "$STUB_N"; : > "$STUB_VAR_FILE"
-    (cd "$rgit" && PATH="$tmp/bin:$PATH" K2_BIN="$tmp/bin-real/k2" RELEASE_REPO="Alakazam-211/K2" VERSION="9.9.9" TAG="v9.9.9" PROJECT_DIR="$tmp/proj-$name" \
+    (cd "$rgit" && PATH="$tmp/bin:$PATH" K2_BIN="$tmp/bin-real/k2" RELEASE_REPO="AlakazamLabs/K5" VERSION="9.9.9" TAG="v9.9.9" PROJECT_DIR="$tmp/proj-$name" \
         K2_SIGNER="${STUB_SIGNER:-keychain}" K2_RELEASE_AUDIT_DIR="$tmp/audit-$name" DIST_DIR="$tmp/dist-$name" K2_COMPUTE_RUST=1.99.1 K2_COMPUTE_WAIT_MIN=1 \
         bash -c 'set -euo pipefail; K2_SHADOW_STATE=""; K2_SHADOW_NOTE=""; K2_SHADOW_LATE=""; K2_COMPUTE_FELL_BACK=""; K2_LINUX_BUILDS="${K2_LINUX_BUILDS:-compute}"; K2_COMPUTE_ARM="${K2_COMPUTE_ARM:-compute}"; source "$1"; source "$2"; eval "$3"' \
         _ "$tmp/lib-real.sh" "$tmp/fns.sh" "$snippet") > "$tmp/out-$name" 2>&1 || rc=$?

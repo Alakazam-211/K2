@@ -3,7 +3,7 @@
   "min_release_age": "24h",
   "upstream": {
     "watch": {
-      "github": "Alakazam-211/K2",
+      "github": "AlakazamLabs/K5",
       "pattern": "v(?P<version>0\\.46\\.[0-9]+)"
     }
   }

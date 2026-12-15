@@ -975,7 +975,7 @@ describe('the hosts and names a partner build shows: its own, never ours', () =>
     const brand = run(['renderer', '--print'])
     expect(exported(brand, 'SERVER_AGENT_NAME')).toBe("'Kessel'")
     expect(exported(brand, 'TERMINAL_ENGINE_NAME')).toBe("'Kessel'")
-    expect(exported(brand, 'REPO_URL')).toBe("'https://github.com/Alakazam-211/K2'")
+    expect(exported(brand, 'REPO_URL')).toBe("'https://github.com/AlakazamLabs/K5'")
     expect(exported(brand, 'TERMS_URL')).toBe("''")
     expect(exported(brand, 'PRIVACY_URL')).toBe("''")
     const hosts = readFileSync(join(ROOT, 'src/renderer/lib/hosts.generated.ts'), 'utf8')

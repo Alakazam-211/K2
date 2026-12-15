@@ -43,7 +43,7 @@
 #   K2_GUEST_BASE         guest rootfs to package            (default: /opt/k2/guest-base-v2)
 #   K2_WORKER_BIN         worker binary to package
 #                         (default: /opt/k2/target/debug/k2-vmm-worker)
-#   K2_GH_REPO            GitHub repo for the release        (default: Alakazam-211/K2)
+#   K2_GH_REPO            GitHub repo for the release        (default: AlakazamLabs/K5)
 #   K2_SKIP_UPLOAD        1 = stage + manifest only; print the exact gh
 #                         commands instead of running them   (default: 0)
 #
@@ -60,7 +60,7 @@ K2_OUT_DIR="${K2_OUT_DIR:-/root/k2-dedicated-artifacts-${K2_ARTIFACTS_VERSION}}"
 K2_LIB_DIR="${K2_LIB_DIR:-/usr/local/lib64}"
 K2_GUEST_BASE="${K2_GUEST_BASE:-/opt/k2/guest-base-v2}"
 K2_WORKER_BIN="${K2_WORKER_BIN:-/opt/k2/target/debug/k2-vmm-worker}"
-K2_GH_REPO="${K2_GH_REPO:-Alakazam-211/K2}"
+K2_GH_REPO="${K2_GH_REPO:-AlakazamLabs/K5}"
 K2_SKIP_UPLOAD="${K2_SKIP_UPLOAD:-0}"
 
 log() { printf '\033[1;36m[package]\033[0m %s\n' "$*"; }

@@ -127,12 +127,12 @@ for a in "\$@"; do :; done
 prev=""
 for a in "\$@"; do
     [ "\$prev" = "-o" ] && dest="\$a"
-    case "\$a" in https://github.com/Alakazam-211/K2/releases/download/*) url="\$a" ;; esac
+    case "\$a" in https://github.com/AlakazamLabs/K5/releases/download/*) url="\$a" ;; esac
     prev="\$a"
 done
 if [ -n "\$url" ]; then
     echo "\$url" >>"$WORK/curl.log"
-    src="$WORK/rel/\${url#https://github.com/Alakazam-211/K2/releases/download/}"
+    src="$WORK/rel/\${url#https://github.com/AlakazamLabs/K5/releases/download/}"
     [ -f "\$src" ] || exit 22
     if [ -n "\$dest" ]; then cp "\$src" "\$dest"; else cat "\$src"; fi
     exit 0
@@ -320,7 +320,7 @@ cmp -s "$WORK/rel/v$V5/$K5A" "$K5" || fail "k5-cli bytes are not the release ass
 [ "$(dirname "$K5")" = "$(dirname "$BIN")" ] || fail "k5-cli is not beside the daemon"
 [ ! -L "$WORK/home/k2/.local/bin/k2" ] && [ ! -e "$WORK/home/k2/.local/bin/k5" ] || fail "the installer linked k2 or k5 (only the switch may)"
 <<<"$out" grep -qF "Installed $K5, minisign-verified" || fail "k5 line: $out"
-grep -qx "https://github.com/Alakazam-211/K2/releases/download/v$V5/$K5A.sig2" "$WORK/curl.log" || fail "the .sig2 was not fetched from the same release: $(cat "$WORK/curl.log")"
+grep -qx "https://github.com/AlakazamLabs/K5/releases/download/v$V5/$K5A.sig2" "$WORK/curl.log" || fail "the .sig2 was not fetched from the same release: $(cat "$WORK/curl.log")"
 L_K5V="$(<<<"$out" grep -n "Verifying the k5 program's minisign signature" | cut -d: -f1)"
 L_HELPER="$(<<<"$out" grep -n 'Installing the K2 root helper' | cut -d: -f1)"
 [ -n "$L_K5V" ] && [ -n "$L_HELPER" ] && [ "$L_K5V" -lt "$L_HELPER" ] || fail "the k5 check must come before the root helper and the daemon: $out"
@@ -331,7 +331,7 @@ SHIM_UID=0 run "$WORK/box-k5-root" --user k2 --no-service --version "$V5"
 [ "$(grep -c '^k2 cp$' "$WORK/runuser.log")" -ge 2 ] || fail "the daemon and k5-cli must both be written as k2 in root mode: $(cat "$WORK/runuser.log")"
 ok "as root for k2: the verified k5 program is written as k2"
 run "$WORK/box-k5-dry" --version "$V5" --dry-run
-<<<"$out" grep -qF "k5 program:     https://github.com/Alakazam-211/K2/releases/download/v$V5/$K5A (+ .sig2: K2 update key, file:$K5A version:$V5)" || fail "dry run k5 line: $out"
+<<<"$out" grep -qF "k5 program:     https://github.com/AlakazamLabs/K5/releases/download/v$V5/$K5A (+ .sig2: K2 update key, file:$K5A version:$V5)" || fail "dry run k5 line: $out"
 ok "dry run names the k5 program and the signature it will need"
 
 echo "== the first k5 release: 0.46.16 published no k5 program, 0.46.17 does =="
@@ -360,8 +360,8 @@ printf 'untrusted comment: test\nRUQGOOD-DAEMON-SIG SHA:%s\ntrusted comment: tim
 	"$(sha "$d17/$K5A" | awk '{print $1}')" "$K5A" >"$d17/$K5A.sig2"
 install_pinned 0.46.17 "$WORK/box-k5-0.46.17"
 [ "$rc" -eq 0 ] || fail "a pinned 0.46.17 with a good k5 program: rc=$rc $out"
-grep -qx "https://github.com/Alakazam-211/K2/releases/download/v0.46.17/$K5A" "$WORK/curl.log" \
-	&& grep -qx "https://github.com/Alakazam-211/K2/releases/download/v0.46.17/$K5A.sig2" "$WORK/curl.log" \
+grep -qx "https://github.com/AlakazamLabs/K5/releases/download/v0.46.17/$K5A" "$WORK/curl.log" \
+	&& grep -qx "https://github.com/AlakazamLabs/K5/releases/download/v0.46.17/$K5A.sig2" "$WORK/curl.log" \
 	|| fail "a pinned 0.46.17 must fetch $K5A and its .sig2: $(cat "$WORK/curl.log")"
 <<<"$out" grep -qF "Verifying the k5 program's minisign signature" && <<<"$out" grep -qF "Installed $K5, minisign-verified" || fail "a pinned 0.46.17 must verify and install k5: $out"
 cmp -s "$d17/$K5A" "$K5" || fail "a pinned 0.46.17: k5-cli is not the release asset"
@@ -513,7 +513,7 @@ ok "dry run prints the helper plan and changes nothing"
 echo "== --version takes the release with or without its v: one URL, never vv =="
 # The manifest URL adds the tag's v, so v$V once built .../download/vv$V/.
 # The curl shim logs every release URL; a vv URL has no file and fails.
-WANT_URL="https://github.com/Alakazam-211/K2/releases/download/v$V/daemon-latest.json"
+WANT_URL="https://github.com/AlakazamLabs/K5/releases/download/v$V/daemon-latest.json"
 n=0
 for how in "flag:$V" "flag:v$V" "env:$V" "env:v$V"; do
 	n=$((n + 1))

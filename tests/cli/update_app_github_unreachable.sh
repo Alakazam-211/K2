@@ -67,17 +67,17 @@ case "$STUB_MODE" in
         exit 0 ;;
     ok)
         case "$url" in
-            https://api.github.com/repos/Alakazam-211/K2/releases/latest)
+            https://api.github.com/repos/AlakazamLabs/K5/releases/latest)
                 printf '{"tag_name":"v0.46.99","published_at":"2026-01-02T00:00:00Z"}'
                 exit 0 ;;
-            "https://api.github.com/repos/Alakazam-211/K2/releases?per_page=10")
+            "https://api.github.com/repos/AlakazamLabs/K5/releases?per_page=10")
                 printf '[{"tag_name":"v0.46.99","published_at":"2026-01-02T00:00:00Z","prerelease":false}]'
                 exit 0 ;;
         esac ;;
     other-product)
         # 0.46.20: the newest release is another product's (0.47.0 is K5).
         case "$url" in
-            https://api.github.com/repos/Alakazam-211/K2/releases/latest)
+            https://api.github.com/repos/AlakazamLabs/K5/releases/latest)
                 printf '{"tag_name":"%s","published_at":"2026-12-02T00:00:00Z"}' "$STUB_TAG"
                 exit 0 ;;
         esac ;;
@@ -87,8 +87,8 @@ exit 99
 EOF
 chmod +x "$STUBS/curl"
 
-LATEST_URL="https://api.github.com/repos/Alakazam-211/K2/releases/latest"
-LIST_URL="https://api.github.com/repos/Alakazam-211/K2/releases?per_page=10"
+LATEST_URL="https://api.github.com/repos/AlakazamLabs/K5/releases/latest"
+LIST_URL="https://api.github.com/repos/AlakazamLabs/K5/releases?per_page=10"
 
 # run <mode> <k2 update args...>: sets OUT, ERR, RC; clears the curl log.
 # No daemon connection: these forms need none.

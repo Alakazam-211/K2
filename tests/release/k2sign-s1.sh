@@ -79,7 +79,7 @@ check "preflight needs the signer's own GitHub token (S3)" 3 "no GitHub token fo
 printf 'not-a-token\n' > "$tmp/badtok"
 check_in "set-gh-token refuses a non-token" "$tmp/badtok" 3 "doesn't look like a GitHub token" "$ADM" set-gh-token --stdin
 printf 'ghp_%040d\n' 7 > "$tmp/wrongtok"
-check_in "set-gh-token refuses a token GitHub rejects" "$tmp/wrongtok" 3 "GitHub API /repos/Alakazam-211/K2 failed" "$ADM" set-gh-token --stdin
+check_in "set-gh-token refuses a token GitHub rejects" "$tmp/wrongtok" 3 "GitHub API /repos/$POLICY_REPO failed" "$ADM" set-gh-token --stdin
 if set_gh_token; then pass "set-gh-token (read-only token, probed against the repo)"; else fail "set-gh-token" "$(cat "$tmp/out")"; fi
 grep -qF "$GH_TOKEN_VALUE" "$tmp/out" && fail "the token was printed" || pass "the token is not printed"
 [ "$(stat -f %Lp "$TROOT/var/k2sign/gh/token")" = 600 ] && pass "gh/token is 0600" || fail "token mode"

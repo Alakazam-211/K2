@@ -34,7 +34,7 @@ provenance = "prefer"
 
 [source]
 kind = "github_tag"
-repo = "Alakazam-211/K2"
+repo = "AlakazamLabs/K5"
 tag_prefix = "v"
 
 [build.linux-x86_64]

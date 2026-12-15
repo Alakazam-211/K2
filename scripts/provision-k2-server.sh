@@ -114,11 +114,11 @@ K2_RUN_USER="${K2_RUN_USER:-k2}"
 K2_UNIT_NAME="${K2_UNIT_NAME:-k2-daemon}"
 FRP_VERSION="${FRP_VERSION:-0.61.1}"
 K2_VERSION="${K2_VERSION:-}"
-RAW_BASE="https://raw.githubusercontent.com/Alakazam-211/K2/main"
+RAW_BASE="https://raw.githubusercontent.com/AlakazamLabs/K5/main"
 # K2's fixed feed (0.46.20): the newest K2 release's daemon-latest.json and
 # its installer, put there by each K2 release (scripts/k2-feed.sh). Never
 # releases/latest or main: K5 is released from the same repo.
-K2_FEED_BASE="https://github.com/Alakazam-211/K2/releases/download/k2-feed"
+K2_FEED_BASE="https://github.com/AlakazamLabs/K5/releases/download/k2-feed"
 BAKE_ONLY=0
 WITH_DB=0
 ALLOW_NOT_READY=0
@@ -365,7 +365,7 @@ else
 	# The CLI from the same release as the daemon, not main: a release daemon
 	# with main's CLI is a mix no release was tested as.
 	log "fetching k2 CLI for v$K2_VERSION"
-	provision_github_fetch "https://raw.githubusercontent.com/Alakazam-211/K2/v$K2_VERSION/cli/k2" \
+	provision_github_fetch "https://raw.githubusercontent.com/AlakazamLabs/K5/v$K2_VERSION/cli/k2" \
 		/usr/local/bin/k2 --retry 3 --retry-delay 2 \
 		|| die "could not fetch the k2 CLI for v$K2_VERSION"
 	chmod 0755 /usr/local/bin/k2
@@ -564,7 +564,7 @@ else
 	fi
 	if [ "$ROOT_HELPER_MODE" = "legacy" ]; then
 		LEGACY_TMP="$(mktemp -d)" || root_helper_die "mktemp failed"
-		LEGACY_URL="https://github.com/Alakazam-211/K2/releases/download/v${DAEMON_VERSION}/install-mail-helper.sh"
+		LEGACY_URL="https://github.com/AlakazamLabs/K5/releases/download/v${DAEMON_VERSION}/install-mail-helper.sh"
 		log "daemon v${DAEMON_VERSION} predates the root helper — installing its k2-mail-helper (${LEGACY_URL})"
 		provision_github_fetch "$LEGACY_URL" "$LEGACY_TMP/install-mail-helper.sh" --retry 3 --retry-delay 2 \
 			|| root_helper_die "could not download $LEGACY_URL"

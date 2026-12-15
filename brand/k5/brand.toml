@@ -149,7 +149,7 @@ site = "https://k5.dev"
 support_email = "hello@alakazamlabs.com"
 # contact_email and repo: brand/k2 says what each is.
 contact_email = "hello@alakazamlabs.com"
-repo = "https://github.com/Alakazam-211/K2"
+repo = "https://github.com/AlakazamLabs/K5"
 support_url = ""
 terms = ""
 privacy = ""

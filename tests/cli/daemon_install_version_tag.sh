@@ -34,15 +34,15 @@ STUBS="$WORK/stubs"
 H="$WORK/home"
 LOG="$WORK/curl.log"
 mkdir -p "$STUBS" "$H/.k2"
-WANT_URL="https://github.com/Alakazam-211/K2/releases/download/v0.46.7/daemon-latest.json"
+WANT_URL="https://github.com/AlakazamLabs/K5/releases/download/v0.46.7/daemon-latest.json"
 cat >"$WORK/manifest.json" <<'EOF'
 {
   "version": "0.46.7",
   "platforms": {
     "linux-x86_64": {
-      "url": "https://github.com/Alakazam-211/K2/releases/download/v0.46.7/k2-daemon-linux-x86_64",
+      "url": "https://github.com/AlakazamLabs/K5/releases/download/v0.46.7/k2-daemon-linux-x86_64",
       "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-      "sig2": "https://github.com/Alakazam-211/K2/releases/download/v0.46.7/k2-daemon-linux-x86_64.sig2"
+      "sig2": "https://github.com/AlakazamLabs/K5/releases/download/v0.46.7/k2-daemon-linux-x86_64.sig2"
     }
   }
 }
@@ -116,9 +116,9 @@ done
 # releases/latest, and another product's manifest (0.47.0 is K5) is refused
 # with its line. A file:// manifest stands in for the feed's answer.
 echo "== no --version: the k2-feed manifest =="
-FEED_URL="https://github.com/Alakazam-211/K2/releases/download/k2-feed/daemon-latest.json"
+FEED_URL="https://github.com/AlakazamLabs/K5/releases/download/k2-feed/daemon-latest.json"
 WANT_URL="$FEED_URL"
-sed -i.bak "s#$(printf '%s' "https://github.com/Alakazam-211/K2/releases/download/v0.46.7/daemon-latest.json")#$FEED_URL#" "$STUBS/curl"
+sed -i.bak "s#$(printf '%s' "https://github.com/AlakazamLabs/K5/releases/download/v0.46.7/daemon-latest.json")#$FEED_URL#" "$STUBS/curl"
 run
 [ "$RC" -eq 0 ] && ok "feed: exit 0" || bad "feed: exit $RC (want 0)"
 has "feed: the dry run's manifest url" "$OUT" "  manifest url:   $FEED_URL"

@@ -1334,7 +1334,7 @@ fn the_default_brand_gives_todays_ids() {
         "    pub const PORT_OFFSET: u16 = 0;\n",
         "    pub const ENV_PREFIX: &str = \"\";\n",
         "pub const CLI_NO_BASH: bool = false;\n",
-        "    pub const UPDATE_FEED: Option<&str> = Some(\"https://github.com/Alakazam-211/K2/releases/download/k2-feed/latest.json\");\n",
+        "    pub const UPDATE_FEED: Option<&str> = Some(\"https://github.com/AlakazamLabs/K5/releases/download/k2-feed/latest.json\");\n",
         "    pub const AUTO_UPDATE: bool = true;\n",
         "    pub const AGENT_HOOKS: bool = true;\n",
         "    pub const SYSTEM_HELPERS: bool = true;\n",
@@ -1428,7 +1428,7 @@ fn k5s_feeds_are_its_own_and_keep_the_release_paths() {
         assert_ne!(mine, theirs, "{what}: K5's is its own");
         let path = mine.strip_prefix("https://dl.k5.dev/k5").unwrap_or_else(|| panic!("{what} {mine} is on dl.k5.dev/k5"));
         let k2_path = theirs
-            .strip_prefix("https://github.com/Alakazam-211/K2")
+            .strip_prefix("https://github.com/AlakazamLabs/K5")
             .unwrap_or_else(|| panic!("{what} {theirs} is on K2's release repo"));
         if what == "feeds.downloads" {
             assert_eq!(path, k2_path, "{what}: the same path, another host");

@@ -3,7 +3,7 @@
 #
 # One-liner for a fresh, GUI-less box:
 #
-#   curl -fsSL https://github.com/Alakazam-211/K2/releases/download/k2-feed/install-daemon.sh | sh
+#   curl -fsSL https://github.com/AlakazamLabs/K5/releases/download/k2-feed/install-daemon.sh | sh
 #
 # (K2's fixed feed, 0.46.20: each K2 release puts this file there,
 # scripts/k2-feed.sh. Never releases/latest: K5 is released from the same repo.)
@@ -76,7 +76,7 @@ K2_ROOT_HELPER_FROM="${K2_ROOT_HELPER_FROM:-}"
 K2_ROOT_HELPER_FILE="${K2_ROOT_HELPER_FILE:-}"
 # Where install-root-helper.sh is fetched from when it isn't beside this
 # script (file:// works for a mirror).
-RELEASE_BASE="${K2_RELEASE_BASE:-https://github.com/Alakazam-211/K2/releases/download}"
+RELEASE_BASE="${K2_RELEASE_BASE:-https://github.com/AlakazamLabs/K5/releases/download}"
 # DESTDIR-style prefix for the hermetic tests only (install-root-helper.sh
 # reads the same variable). Production leaves it empty.
 RH_PREFIX="${K2_INSTALL_ROOT:-}"
@@ -84,7 +84,7 @@ RH_CANON="/usr/local/libexec/k2-root-helper"
 
 # K2's fixed feed (0.46.20), never releases/latest: K5 (0.47.0) is released
 # from the same repo. brand/k2's feeds.daemon names the same file.
-DEFAULT_LATEST_URL="https://github.com/Alakazam-211/K2/releases/download/k2-feed/daemon-latest.json"
+DEFAULT_LATEST_URL="https://github.com/AlakazamLabs/K5/releases/download/k2-feed/daemon-latest.json"
 # The first version this installer refuses (another product's: K5).
 K2_OTHER_PRODUCT_FROM="0.47.0"
 
@@ -386,7 +386,7 @@ if [ -n "$K2_MANIFEST_URL" ]; then
     MANIFEST_URL="$K2_MANIFEST_URL"
 elif [ -n "$K2_VERSION" ]; then
     version_lt "$K2_VERSION" "$K2_FIRST_U2_VERSION" && retired_key_release
-    MANIFEST_URL="https://github.com/Alakazam-211/K2/releases/download/v${K2_VERSION}/daemon-latest.json"
+    MANIFEST_URL="https://github.com/AlakazamLabs/K5/releases/download/v${K2_VERSION}/daemon-latest.json"
 else
     MANIFEST_URL="$DEFAULT_LATEST_URL"
 fi

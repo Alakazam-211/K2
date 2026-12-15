@@ -97,7 +97,10 @@ GH_TOKEN_VALUE="github_pat_k2signTEST$(printf '%040d' 0)"
 FIX="$TROOT/fixtures"
 mkdir -p "$FIX/attest"
 ROUTES="$FIX/routes.json"
-printf '{"/repos/Alakazam-211/K2": {"full_name": "Alakazam-211/K2"}}\n' > "$ROUTES"
+# The repo the signer's policy reads (scripts/k2sign/policy repo =).
+POLICY_REPO="$(sed -n 's/^repo = //p' "$REPO/scripts/k2sign/policy")"
+[ -n "$POLICY_REPO" ] || { echo "FAIL: no repo in scripts/k2sign/policy" >&2; exit 1; }
+printf '{"/repos/%s": {"full_name": "%s"}}\n' "$POLICY_REPO" "$POLICY_REPO" > "$ROUTES"
 printf '%s\n' "$GH_TOKEN_VALUE" > "$FIX/token"
 python3 -I "$REPO/tests/release/fixtures/fake_github.py" "$ROUTES" "$FIX/token" "$FIX/port" "$FIX/api.log" &
 GH_PID=$!

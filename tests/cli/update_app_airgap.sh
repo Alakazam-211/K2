@@ -56,10 +56,10 @@ for a in "$@"; do
 done
 for a in "$@"; do
     case "$a" in
-        https://api.github.com/repos/Alakazam-211/K2/releases/latest)
+        https://api.github.com/repos/AlakazamLabs/K5/releases/latest)
             printf '{"tag_name":"v0.46.99","published_at":"2026-01-02T00:00:00Z"}'
             exit 0 ;;
-        "https://api.github.com/repos/Alakazam-211/K2/releases?per_page=10")
+        "https://api.github.com/repos/AlakazamLabs/K5/releases?per_page=10")
             printf '[{"tag_name":"v0.46.99","published_at":"2026-01-02T00:00:00Z","prerelease":false},'
             printf '{"tag_name":"v0.46.98","published_at":"2026-01-01T00:00:00Z","prerelease":true}]'
             exit 0 ;;
@@ -144,7 +144,7 @@ for src in setting-off none env-off; do
     [ "$RC" -eq 0 ] && ok "$label: exit 0" || bad "$label: exit $RC (want 0)"
     hasnt "$label: no connection gate" "$OUT" "$NO_CONN"
     has "$label: the latest tag" "$OUT" "  Latest:  v0.46.99"
-    has "$label: the download page" "$OUT" "https://github.com/Alakazam-211/K2/releases/tag/v0.46.99"
+    has "$label: the download page" "$OUT" "https://github.com/AlakazamLabs/K5/releases/tag/v0.46.99"
     grep -q 'releases/latest' "$LOG" && ok "$label: asked GitHub" || bad "$label: no GitHub request"
 
     run noconn ${envs[@]+"${envs[@]}"} --

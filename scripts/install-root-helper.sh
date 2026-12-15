@@ -4,7 +4,7 @@
 # owner — never inside a K2 terminal. After this the daemon keeps the
 # helper current itself through signed self-updates (no more root steps).
 #
-#   curl -fsSL https://github.com/Alakazam-211/K2/releases/download/v<version>/install-root-helper.sh \
+#   curl -fsSL https://github.com/AlakazamLabs/K5/releases/download/v<version>/install-root-helper.sh \
 #     | sudo bash -s -- --version <version> [--user k2] [--unit k2-daemon.service] [--scope system]
 #
 #   sudo bash install-root-helper.sh --version 0.45.4          # the daemon's version
@@ -68,7 +68,7 @@ set -euo pipefail
 # primary 18DB69584200F795, then backup E9C2D2CAD052297A (2026-10-10).
 K2_ROOT_HELPER_PUBKEYS=(RWSV9wBCWGnbGBvUcoZDJWucBgmvxNmRbApWopWr+kUOYbmuZ7+kSYI1 RWR6KVLQytLC6Yiiy/nCzF6HFJXp5OwkF+AjtMhlznwZfucjf0DoDY5W)
 
-RELEASE_BASE="${K2_RELEASE_BASE:-https://github.com/Alakazam-211/K2/releases/download}"
+RELEASE_BASE="${K2_RELEASE_BASE:-https://github.com/AlakazamLabs/K5/releases/download}"
 RUN_USER="${K2_RUN_USER:-k2}"
 DEST_ROOT="${K2_INSTALL_ROOT:-}"
 # Hermetic tests only (ignored unless K2_INSTALL_ROOT is set): extra

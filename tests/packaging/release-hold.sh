@@ -45,7 +45,7 @@ mkdir -p "$HOME"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 export GIT_CONFIG_NOSYSTEM=1
 REAL_GIT="$(command -v git)"
-REPO="Alakazam-211/K2"
+REPO="AlakazamLabs/K5"
 V5=0.47.95
 V2=0.46.95
 

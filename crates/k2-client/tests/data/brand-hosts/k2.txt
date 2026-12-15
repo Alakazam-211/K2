@@ -32,16 +32,16 @@ hosts.NAMESERVERS	ns1.k2.dev,ns2.k2.dev
 hosts.app_host(acme)	acme.app.k2.dev
 hosts.turn_host(acme)	turn-acme.k2.dev
 hosts.voice_host(acme)	voice.acme.k2.dev
-brand.RELEASE_DOWNLOAD_BASE	https://github.com/Alakazam-211/K2/releases/download
-brand.release_file_url(<version>, k2-app-engine-linux-x86_64)	https://github.com/Alakazam-211/K2/releases/download/v<version>/k2-app-engine-linux-x86_64
-brand.release_file_url(<version>, install-root-helper.sh)	https://github.com/Alakazam-211/K2/releases/download/v<version>/install-root-helper.sh
-brand.release_file_url(<version>, k2-node-linux-x86_64)	https://github.com/Alakazam-211/K2/releases/download/v<version>/k2-node-linux-x86_64
-brand.APP_FEED_URL	https://github.com/Alakazam-211/K2/releases/download/k2-feed/latest.json
-brand.DAEMON_FEED_URL	https://github.com/Alakazam-211/K2/releases/download/k2-feed/daemon-latest.json
-brand.RELEASES_LATEST_API	https://api.github.com/repos/Alakazam-211/K2/releases/latest
-brand.RELEASES_LIST_API	https://api.github.com/repos/Alakazam-211/K2/releases?per_page=10
+brand.RELEASE_DOWNLOAD_BASE	https://github.com/AlakazamLabs/K5/releases/download
+brand.release_file_url(<version>, k2-app-engine-linux-x86_64)	https://github.com/AlakazamLabs/K5/releases/download/v<version>/k2-app-engine-linux-x86_64
+brand.release_file_url(<version>, install-root-helper.sh)	https://github.com/AlakazamLabs/K5/releases/download/v<version>/install-root-helper.sh
+brand.release_file_url(<version>, k2-node-linux-x86_64)	https://github.com/AlakazamLabs/K5/releases/download/v<version>/k2-node-linux-x86_64
+brand.APP_FEED_URL	https://github.com/AlakazamLabs/K5/releases/download/k2-feed/latest.json
+brand.DAEMON_FEED_URL	https://github.com/AlakazamLabs/K5/releases/download/k2-feed/daemon-latest.json
+brand.RELEASES_LATEST_API	https://api.github.com/repos/AlakazamLabs/K5/releases/latest
+brand.RELEASES_LIST_API	https://api.github.com/repos/AlakazamLabs/K5/releases?per_page=10
 brand.app_update_hosts()	github.com,objects.githubusercontent.com,release-assets.githubusercontent.com
-brand.root_helper_install_fetch(<version>)	curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/Alakazam-211/K2/releases/download/v<version>/install-root-helper.sh
+brand.root_helper_install_fetch(<version>)	curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/AlakazamLabs/K5/releases/download/v<version>/install-root-helper.sh
 hosts.ACCOUNT_DB	https://ttgcalfrzzgkxnfepkiu.supabase.co,https://db.k5.dev,https://db.k2.dev
 account_db.DEFAULT	https://ttgcalfrzzgkxnfepkiu.supabase.co
 hosts.ACCOUNT_DB_ANON_KEY	eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR0Z2NhbGZyenpna3huZmVwa2l1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA1MDIyMzksImV4cCI6MjA5NjA3ODIzOX0.L28xgtYkPEj5eCNDGO5Zf5xxhdKQLxKD8c1CJRHNqI8

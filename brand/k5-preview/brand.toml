@@ -69,8 +69,8 @@ label = "k2.dev"
 # No daemon self-update either; the downloads base stays ours (the root
 # helper's assets, which this build never fetches: system_helpers off).
 [feeds]
-daemon = "https://github.com/Alakazam-211/K2/releases/latest/download/daemon-latest.json"
-downloads = "https://github.com/Alakazam-211/K2/releases/download"
+daemon = "https://github.com/AlakazamLabs/K5/releases/latest/download/daemon-latest.json"
+downloads = "https://github.com/AlakazamLabs/K5/releases/download"
 
 # Its own home. The programs keep their file names (k2-daemon, ...) inside
 # its own app bundle, so binary_prefix stays k2; it runs no systemd units

@@ -23,8 +23,8 @@ describe('brand k2 reads as before', () => {
     expect(APP_ZONE).toBe('app.k2.dev')
     expect(DASHBOARD_URL).toBe('https://k2.dev/dashboard')
     expect(CONNECT_FALLBACKS).toEqual(['https://connect.k5.dev'])
-    expect(RELEASE_REPO_URL).toBe('https://github.com/Alakazam-211/K2')
-    expect(RELEASES_URL_PREFIX).toBe('https://github.com/Alakazam-211/K2/releases/')
+    expect(RELEASE_REPO_URL).toBe('https://github.com/AlakazamLabs/K5')
+    expect(RELEASES_URL_PREFIX).toBe('https://github.com/AlakazamLabs/K5/releases/')
     expect(OFFERS_RELEASE_REPO).toBe(true)
   })
 

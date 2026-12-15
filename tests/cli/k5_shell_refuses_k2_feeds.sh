@@ -84,7 +84,7 @@ for verb in "${FEED_VERBS[@]}"; do
     run "$K2_SHELL" $verb
     label="k2: $verb"
     case "$OUT" in *"$LINE"*) bad "$label: refused like k5"; show ;; *) ok "$label: not refused" ;; esac
-    if grep -q "https://github.com/Alakazam-211/K2/releases/download/k2-feed/daemon-latest.json\|https://api.github.com/repos/Alakazam-211/K2/releases" "$LOG"; then
+    if grep -q "https://github.com/AlakazamLabs/K5/releases/download/k2-feed/daemon-latest.json\|https://api.github.com/repos/AlakazamLabs/K5/releases" "$LOG"; then
         ok "$label: asked K2's feed"
     else
         bad "$label: never asked K2's feed"; show; sed 's/^/      | /' "$LOG" >&2

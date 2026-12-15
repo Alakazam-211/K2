@@ -47,7 +47,7 @@ export const BRAND_MARK: string | null = null
 export const SERVER_AGENT_NAME: string = 'Kessel'
 
 /** The public source repo's page (links.repo). */
-export const REPO_URL: string = 'https://github.com/Alakazam-211/K2'
+export const REPO_URL: string = 'https://github.com/AlakazamLabs/K5'
 
 /** The terminal engine's name in its own messages: Kessel (our crate
  *  family's name) in our brands, plain Terminal otherwise. */

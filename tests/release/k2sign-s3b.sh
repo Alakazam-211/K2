@@ -9,7 +9,7 @@
 source "$(dirname "$0")/k2sign_fixture.sh"
 ready
 OPENSSL=/usr/bin/openssl
-REPOP="/repos/Alakazam-211/K2"
+REPOP="/repos/$POLICY_REPO"
 NOW0=1800000000
 export K2SIGN_TEST_NOW="$NOW0"
 ASSETS=(K2.app.tar.gz k2-daemon-linux-aarch64 k2-daemon-linux-x86_64 k2-daemon-macos-aarch64 k5-cli-linux-aarch64 k5-cli-linux-x86_64)

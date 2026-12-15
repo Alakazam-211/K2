@@ -110,8 +110,8 @@ for w in \
     "[dry] would: bash scripts/publish-web-bundles.sh $V" \
     "[dry] would: bash scripts/sign-daemon.sh $V --from-dir" \
     "[dry] would: bash scripts/sign-root-helper.sh $V" \
-    "[dry] would: bash scripts/k2-feed.sh publish $V --repo Alakazam-211/K2 --installer scripts/install-daemon.sh --provision scripts/provision-k2-server.sh" \
-    "[dry] would: bash scripts/k2-feed.sh latest --repo Alakazam-211/K2" \
+    "[dry] would: bash scripts/k2-feed.sh publish $V --repo AlakazamLabs/K5 --installer scripts/install-daemon.sh --provision scripts/provision-k2-server.sh" \
+    "[dry] would: bash scripts/k2-feed.sh latest --repo AlakazamLabs/K5" \
     "[dry] would: register the evidence with the signing user" \
     "[dry] would: fetch v1.8.1 from https://github.com/libgit2/libgit2.git, check commit 36f7e21ad757a3dacc58cf7944329da6bc1d6e96, git archive it as libgit2-1.8.1-source.tar.gz (tar sha256 pinned) and attach it to v$V" \
     "[dry] would: download libgit2-sys-0.17.0-1.8.1.crate" \
@@ -344,9 +344,9 @@ krun="$(ls -td "$work/dry/runs/$V-"* | head -1)"
 K5GOLD="$ROOT/tests/packaging/fixtures/release-names-k5"
 same_as "$K5GOLD/release-assets.txt" "$krun/release-assets.txt" "brand k5: the release assets (K5's app files; the K2 machine names): as in fixtures/release-names-k5"
 same_as "$K5GOLD/sign-assets.txt" "$krun/sign-assets.txt" "brand k5: the assets the signing approval lists: as in fixtures/release-names-k5"
-check 'k5has "root-helper-copy: wrote brand k5'"'"'s copy (https://dl.k5.dev/k5/releases/download first, the GitHub release Alakazam-211/K2 as the fallback)"' \
+check 'k5has "root-helper-copy: wrote brand k5'"'"'s copy (https://dl.k5.dev/k5/releases/download first, the GitHub release AlakazamLabs/K5 as the fallback)"' \
     "brand k5: Step 9 attaches its own install-root-helper.sh (dl.k5.dev first, GitHub as the fallback)" "$(grep -n "root-helper-copy" "$work/k5.out")"
-check 'k5has "mail-helper-copy: wrote brand k5'"'"'s copy (https://dl.k5.dev/k5/releases/download first, the GitHub release Alakazam-211/K2 as the fallback)"' \
+check 'k5has "mail-helper-copy: wrote brand k5'"'"'s copy (https://dl.k5.dev/k5/releases/download first, the GitHub release AlakazamLabs/K5 as the fallback)"' \
     "brand k5: …and its own install-mail-helper.sh (the same rule)" "$(grep -n "mail-helper-copy" "$work/k5.out")"
 norm "$T_LOG/xcrun.log" > "$work/xcrun.k5"; same_as "$K5GOLD/xcrun.txt" "$work/xcrun.k5" "brand k5: the notarizations and staples (K5_<v>.zip, K5.app, the K5 DMG): as in fixtures/release-names-k5"
 norm "$T_LOG/codesign.log" > "$work/codesign.k5"; same_as "$K5GOLD/codesign.txt" "$work/codesign.k5" "brand k5: the Developer ID signings (inside K5.app): as in fixtures/release-names-k5"

@@ -121,27 +121,27 @@ hosts = ["github.com", "objects.githubusercontent.com", "release-assets.githubus
 latest = {"tag_name": "v0.46.99", "published_at": "2026-01-02T00:00:00Z"}
 listing = [{"tag_name": "v0.46.99", "published_at": "2026-01-02T00:00:00Z", "prerelease": False}]
 manifest = {"version": "0.46.7", "platforms": {"linux-x86_64": {
-    "url": "https://github.com/Alakazam-211/K2/releases/download/v0.46.7/k2-daemon-linux-x86_64",
+    "url": "https://github.com/AlakazamLabs/K5/releases/download/v0.46.7/k2-daemon-linux-x86_64",
     "sha256": "0" * 64,
-    "sig2": "https://github.com/Alakazam-211/K2/releases/download/v0.46.7/k2-daemon-linux-x86_64.sig2"}}}
+    "sig2": "https://github.com/AlakazamLabs/K5/releases/download/v0.46.7/k2-daemon-linux-x86_64.sig2"}}}
 starts = {
-    "/repos/Alakazam-211/K2/releases/latest": "latest",
-    "/repos/Alakazam-211/K2/releases?per_page=10": "list",
-    "/Alakazam-211/K2/releases/download/k2-feed/daemon-latest.json": "manifest",
-    "/Alakazam-211/K2/main/scripts/install-daemon.sh": "raw",
+    "/repos/AlakazamLabs/K5/releases/latest": "latest",
+    "/repos/AlakazamLabs/K5/releases?per_page=10": "list",
+    "/AlakazamLabs/K5/releases/download/k2-feed/daemon-latest.json": "manifest",
+    "/AlakazamLabs/K5/main/scripts/install-daemon.sh": "raw",
     # 0.46.20: the provisioning script takes the installer from K2's feed.
-    "/Alakazam-211/K2/releases/download/k2-feed/install-daemon.sh": "raw",
+    "/AlakazamLabs/K5/releases/download/k2-feed/install-daemon.sh": "raw",
     # The provisioning script's other GitHub fetches.
     "/fatedier/frp/releases/download/v0.61.1/frp_0.61.1_linux_amd64.tar.gz": "file:frp",
-    "/Alakazam-211/K2/v0.46.7/cli/k2": "file:cli",
-    "/Alakazam-211/K2/releases/download/v0.45.3/install-mail-helper.sh": "file:legacy",
-    "/Alakazam-211/K2/main/scripts/k2-pg-helper": "file:pg",
+    "/AlakazamLabs/K5/v0.46.7/cli/k2": "file:cli",
+    "/AlakazamLabs/K5/releases/download/v0.45.3/install-mail-helper.sh": "file:legacy",
+    "/AlakazamLabs/K5/main/scripts/k2-pg-helper": "file:pg",
 }
 # A moved repository: the owner part of each start path becomes Moved-Org.
 def moved_path(p):
     return "/Moved-Org/" + p.split("/", 2)[2]
 moved = {moved_path(p): k for p, k in starts.items()}
-repo = "/repos/Alakazam-211/K2"
+repo = "/repos/AlakazamLabs/K5"
 lock = threading.Lock()
 
 def log(name, line):
@@ -330,7 +330,7 @@ for form in "" "--app"; do
     case "$OUT" in *"  Latest:  v0.46.99"*) ok "$label: the latest tag" ;; *) bad "$label: no latest tag"; show "$OUT" ;; esac
     gh_count "$label" 2
     same "$label: the old path, then the new one" "$(cat "$WORK/gh.log")" \
-        "$(printf 'api.github.com /repos/Alakazam-211/K2/releases/latest noauth\napi.github.com /repositories/42/releases/latest noauth')"
+        "$(printf 'api.github.com /repos/AlakazamLabs/K5/releases/latest noauth\napi.github.com /repositories/42/releases/latest noauth')"
     nothing_else "$label"
 done
 run moved update --list
@@ -338,7 +338,7 @@ same "moved: k2 update --list: exit 0" "$RC" 0
 same "moved: k2 update --list: stderr empty" "$ERR" ""
 same "moved: k2 update --list: the release" "$OUT" "$LIST_OUT"
 same "moved: k2 update --list: the old path, then the new one" "$(cat "$WORK/gh.log")" \
-    "$(printf 'api.github.com /repos/Alakazam-211/K2/releases?per_page=10 noauth\napi.github.com /repositories/42/releases?per_page=10 noauth')"
+    "$(printf 'api.github.com /repos/AlakazamLabs/K5/releases?per_page=10 noauth\napi.github.com /repositories/42/releases?per_page=10 noauth')"
 nothing_else "moved: k2 update --list"
 
 echo "== five redirects through GitHub's four hosts: followed =="
@@ -375,9 +375,9 @@ while IFS='|' read -r to where; do
     gh_count "$label" 1
     nothing_else "$label"
 done <<'EOF'
-https://evil.example/repos/Alakazam-211/K2/releases/latest|https://evil.example
+https://evil.example/repos/AlakazamLabs/K5/releases/latest|https://evil.example
 https://github.com.evil.example/x|https://github.com.evil.example
-https://api.github.com:8443/repos/Alakazam-211/K2/releases/latest|https://api.github.com:8443
+https://api.github.com:8443/repos/AlakazamLabs/K5/releases/latest|https://api.github.com:8443
 https://api.github.com@evil.example/x|https://api.github.com@evil.example
 EOF
 run "to:https://evil.example/x" update --list
@@ -388,7 +388,7 @@ same "to evil.example: k2 update --list: nothing on stdout" "$OUT" ""
 nothing_else "to evil.example: k2 update --list"
 
 echo "== a redirect to plain http: refused, never contacted =="
-for to in "http://api.github.com/repos/Alakazam-211/K2/releases/latest" "http://evil.example/x"; do
+for to in "http://api.github.com/repos/AlakazamLabs/K5/releases/latest" "http://evil.example/x"; do
     label="to $to"
     where="${to%/*}"; where="${where#http://}"; where="http://${where%%/*}"
     run "to:$to" update --app
@@ -407,7 +407,7 @@ nothing_else "daemon install, 3 redirects"
 run "to:https://evil.example/daemon-latest.json" daemon install --dry-run --no-service
 same "daemon install, off GitHub: exit 1" "$RC" 1
 same "daemon install, off GitHub: the lines" "$OUT$ERR" \
-    "$(printf 'Error: GitHub redirected to https://evil.example, which is not GitHub; nothing was sent there\nFailed to fetch daemon manifest: https://github.com/Alakazam-211/K2/releases/download/k2-feed/daemon-latest.json')"
+    "$(printf 'Error: GitHub redirected to https://evil.example, which is not GitHub; nothing was sent there\nFailed to fetch daemon manifest: https://github.com/AlakazamLabs/K5/releases/download/k2-feed/daemon-latest.json')"
 gh_count "daemon install, off GitHub" 1
 nothing_else "daemon install, off GitHub"
 run "to:http://github.com/x" daemon install --dry-run --no-service
@@ -432,13 +432,13 @@ inst() {
         || { bad "installer $1: a stand-in ran"; show "$(cat "$WORK/standin.log")"; }
     [ ! -e "$WORK/bin" ] && ok "installer $1: nothing installed" || bad "installer $1: wrote $WORK/bin"
 }
-INST_URL="https://github.com/Alakazam-211/K2/releases/download/k2-feed/daemon-latest.json"
+INST_URL="https://github.com/AlakazamLabs/K5/releases/download/k2-feed/daemon-latest.json"
 INST_FAILED="Failed to fetch: $INST_URL"
 inst moved
 same "installer, a moved repository: exit 0" "$RC" 0
 case "$OUT" in *"  manifest ver:   0.46.7"*) ok "installer, a moved repository: the manifest's version" ;; *) bad "installer, a moved repository: no manifest version"; show "$OUT$ERR" ;; esac
 same "installer, a moved repository: the old path, then the new one" "$(cat "$WORK/gh.log")" \
-    "$(printf 'github.com /Alakazam-211/K2/releases/download/k2-feed/daemon-latest.json noauth\ngithub.com /Moved-Org/K2/releases/download/k2-feed/daemon-latest.json noauth')"
+    "$(printf 'github.com /AlakazamLabs/K5/releases/download/k2-feed/daemon-latest.json noauth\ngithub.com /Moved-Org/K5/releases/download/k2-feed/daemon-latest.json noauth')"
 nothing_else "installer, a moved repository"
 inst chain:5
 same "installer, 5 redirects: exit 0" "$RC" 0
@@ -467,7 +467,7 @@ http://evil.example/x|Error: GitHub redirected to http://evil.example, which is 
 EOF
 
 echo "== scripts/provision-k2-server.sh: its fetch of install-daemon.sh (from K2's feed) follows GitHub's redirects only =="
-FEED_INSTALLER_URL="https://github.com/Alakazam-211/K2/releases/download/k2-feed/install-daemon.sh"
+FEED_INSTALLER_URL="https://github.com/AlakazamLabs/K5/releases/download/k2-feed/install-daemon.sh"
 grep -q 'RAW_BASE/scripts/install-daemon.sh' "$PROVISION" \
     && bad "provision: still fetches install-daemon.sh from main" || ok "provision: the installer comes from K2's feed, not main"
 grep -q 'curl -fsSL "$RAW_BASE/scripts/install-daemon.sh"' "$PROVISION" \
@@ -507,7 +507,7 @@ same "provision, a renamed repository: exit 0" "$RC" 0
 same "provision, a renamed repository: stderr empty" "$ERR" ""
 same "provision, a renamed repository: the file" "$(cat "$WORK/prov-out/install-daemon.sh" 2>&1)" "$(printf '#!/bin/sh\necho stand-in installer')"
 same "provision, a renamed repository: the old path, then the new one" "$(cat "$WORK/gh.log")" \
-    "$(printf 'github.com /Alakazam-211/K2/releases/download/k2-feed/install-daemon.sh noauth\ngithub.com /Moved-Org/K2/releases/download/k2-feed/install-daemon.sh noauth')"
+    "$(printf 'github.com /AlakazamLabs/K5/releases/download/k2-feed/install-daemon.sh noauth\ngithub.com /Moved-Org/K5/releases/download/k2-feed/install-daemon.sh noauth')"
 nothing_else "provision, a renamed repository"
 prov chain:5
 same "provision, 5 redirects: exit 0" "$RC" 0
@@ -562,7 +562,7 @@ RH_DIE="$(sed -n '/^root_helper_die() {/,/^}/p' "$PROVISION")"
 SITE_FRP="$(stmt 'provision_github_fetch "https://github.com/fatedier/frp/')"
 SITE_MANIFEST="$(sed -n '/^[[:space:]]*_MANIFEST_TMP="\$(mktemp)"/,/^[[:space:]]*rm -f "\$_MANIFEST_TMP"$/p' "$PROVISION")"
 # (The locator stops before the path so the CLI gate doesn't read it as building cli/k2.)
-SITE_CLI="$(stmt 'provision_github_fetch "https://raw.githubusercontent.com/Alakazam-211/K2/v')"
+SITE_CLI="$(stmt 'provision_github_fetch "https://raw.githubusercontent.com/AlakazamLabs/K5/v')"
 SITE_LEGACY="$(stmt 'provision_github_fetch "$LEGACY_URL"')"
 SITE_PG="$(stmt 'provision_github_fetch "$RAW_BASE/scripts/k2-pg-helper"')"
 LEGACY_URL_LINE="$(grep -m1 '^[[:space:]]*LEGACY_URL=' "$PROVISION")"
@@ -628,7 +628,7 @@ done <<'EOF'
 frp|SITE_FRP|FRP_VERSION=0.61.1; FRP_DIR=frp_0.61.1_linux_amd64; TMP="$O"|frp.tar.gz|stand-in frp|
 manifest|SITE_MANIFEST|K2_VERSION=""|-|-|could not resolve the latest daemon release; set K2_VERSION=<x.y.z>
 cli|SITE_CLI|K2_VERSION=0.46.7|k2|stand-in cli|could not fetch the k2 CLI for v0.46.7
-legacy|SITE_LEGACY|DAEMON_VERSION=0.45.3; LEGACY_TMP="$O"|install-mail-helper.sh|stand-in legacy|root helper: could not download https://github.com/Alakazam-211/K2/releases/download/v0.45.3/install-mail-helper.sh — provisioning stopped. Fix it and re-run this script (idempotent), or run install-root-helper.sh --version <daemon version> by hand.
+legacy|SITE_LEGACY|DAEMON_VERSION=0.45.3; LEGACY_TMP="$O"|install-mail-helper.sh|stand-in legacy|root helper: could not download https://github.com/AlakazamLabs/K5/releases/download/v0.45.3/install-mail-helper.sh — provisioning stopped. Fix it and re-run this script (idempotent), or run install-root-helper.sh --version <daemon version> by hand.
 pg|SITE_PG|PG_HELPER_SRC="$O/k2-pg-helper"|k2-pg-helper|stand-in pg|could not download k2-pg-helper for the legacy daemon
 EOF
 

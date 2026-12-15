@@ -28,7 +28,7 @@ runcmd:
     set -e
     if [ ! -x /opt/k2/provision-k2-server.sh ]; then
       mkdir -p /opt/k2
-      curl -fsSL https://raw.githubusercontent.com/Alakazam-211/K2/main/scripts/provision-k2-server.sh \
+      curl -fsSL https://raw.githubusercontent.com/AlakazamLabs/K5/main/scripts/provision-k2-server.sh \
         -o /opt/k2/provision-k2-server.sh
       chmod +x /opt/k2/provision-k2-server.sh
     fi

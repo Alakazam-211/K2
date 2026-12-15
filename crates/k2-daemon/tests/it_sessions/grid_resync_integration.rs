@@ -250,7 +250,7 @@ async fn settle(ws: &mut WsClient, floor: u64, quiet: Duration, what: &str) -> u
 }
 
 async fn send(ws: &mut WsClient, value: serde_json::Value, what: &str) {
-    ws.send(Message::Text(value.to_string().into()))
+    ws.send(Message::Text(value.to_string()))
         .await
         .unwrap_or_else(|e| panic!("{what}: send failed: {e}"));
 }
@@ -453,7 +453,7 @@ async fn resync_under_heavy_output_with_paused_acks() {
                 }
                 let line = format!("heavy-{i:05}-abcdefghijklmnopqrstuvwxyz0123456789\r");
                 typist_tx
-                    .send(Message::Text(serde_json::json!({ "action": "input", "text": line }).to_string().into()))
+                    .send(Message::Text(serde_json::json!({ "action": "input", "text": line }).to_string()))
                     .await
                     .expect("typist send");
                 tokio::time::sleep(Duration::from_millis(20)).await;

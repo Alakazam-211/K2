@@ -146,3 +146,83 @@ fn a_watched_codex_tab_stays_on_its_conversation_when_codex_starts_subagents() {
     assert_eq!(tab_session_id(&pid, "codex-sub").as_deref(), Some(fresh));
     k2_daemon::activity_store::unregister(&sid);
 }
+
+/// The current handle of a conversation (its name, else its ordinal).
+fn handle_of(project_id: &str, conversation: &str) -> Option<String> {
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    k2_core::workspace_session_handles::current_handle_for(&conn, project_id, conversation).expect("query handle")
+}
+
+/// A tab already stuck on a subagent's log (a follower before 0.47.6 put
+/// it there: followed, stamped, a new handle) heals on the passport
+/// re-check of a call from its own conversation, which names the parent:
+/// back on the parent's log, the row re-stamped and its handle the
+/// parent's again. A call that names any other conversation is still not
+/// let through.
+#[test]
+fn a_tab_stuck_on_a_codex_subagent_log_heals_on_its_parents_call() {
+    let env = Env::new("heal");
+    let ws = tmp_dir("ws-heal");
+    let pid = format!("act3-heal-{}", uuid::Uuid::new_v4());
+    seed_project(&pid, &ws);
+    seed_codex_tab_row(&pid, "codex-heal", &ws);
+    let sid = uuid::Uuid::new_v4().to_string();
+    let day = codex_day_dir(&env.home);
+    // A conversation from before this tab: never this tab's.
+    let older = "conv-codex-heal-older";
+    rollout_with_source(&day, older, &ws, now_ms() - 120_000, serde_json::json!("cli"));
+    register(&sid, "tab-codex-heal", "codex", &ws);
+    let parent = "conv-codex-heal-parent";
+    let parent_log = rollout_with_source(&day, parent, &ws, now_ms(), serde_json::json!("cli"));
+    activity_transcript::poll_all_once(now_ms());
+    assert_eq!(activity_transcript::conversation_of(&sid).map(|c| c.0).as_deref(), Some(parent));
+    let parent_handle = handle_of(&pid, parent).expect("the parent has a handle");
+
+    // The drift as it happened: the tab follows a subagent's log and the
+    // row (so the address) moved to it. The subagent began after the
+    // parent (file times tick coarsely: past one tick).
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    let child = "conv-codex-heal-child";
+    subagent_rollout(&day, child, parent, &ws, now_ms() + 500);
+    activity_transcript::note_conversation(&sid, child);
+    activity_transcript::poll_all_once(now_ms());
+    assert_eq!(activity_transcript::conversation_of(&sid).map(|c| c.0).as_deref(), Some(child), "drift set up");
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        k2_core::db::schema::WorkspaceTabSession::stamp_session_id(&conn, &pid, "codex-heal", child).expect("stamp");
+    }
+    // The tab's address: the handle of the conversation its row holds.
+    let row_handle = || handle_of(&pid, &tab_session_id(&pid, "codex-heal").expect("row id"));
+    let child_handle = handle_of(&pid, child).expect("the drift gave the subagent a handle");
+    assert_ne!(child_handle, parent_handle);
+    assert_eq!(row_handle(), Some(child_handle.clone()), "the drifted address");
+
+    // Other conversations are not let through.
+    for other in ["conv-codex-heal-unknown", older] {
+        assert!(!activity_transcript::recheck_for(&sid, other), "re-check moved the tab to {other}");
+        assert_eq!(activity_transcript::conversation_of(&sid).map(|c| c.0).as_deref(), Some(child));
+    }
+    assert_eq!(tab_session_id(&pid, "codex-heal").as_deref(), Some(child));
+
+    // The parent's call heals the tab.
+    assert!(activity_transcript::recheck_for(&sid, parent), "the parent's call heals the tab");
+    assert_eq!(
+        activity_transcript::conversation_of(&sid),
+        Some((parent.to_string(), ConversationSource::Adopted))
+    );
+    assert_eq!(tab_session_id(&pid, "codex-heal").as_deref(), Some(parent), "the row is the parent's again");
+    assert_eq!(row_handle(), Some(parent_handle), "the address is the parent's number again");
+
+    // The follower reads the parent's log again, from where it was when
+    // the tab came back (its first read after the heal).
+    activity_transcript::poll_all_once(now_ms());
+    let mut rx = activity_transcript::subscribe();
+    activity_transcript::note_delivery(&sid);
+    append(&parent_log, STAMPED_TURN);
+    watch_passes(now_ms());
+    assert_eq!(stamps(&mut rx, &sid), vec!["sales".to_string()], "the parent's turn is read");
+    assert_eq!(activity_transcript::conversation_of(&sid).map(|c| c.0).as_deref(), Some(parent));
+    k2_daemon::activity_store::unregister(&sid);
+}

@@ -2740,6 +2740,25 @@ pub struct Relaunch {
     pub launch_prompt: Option<String>,
 }
 
+/// The resume argv names another conversation than the row's saved
+/// `saved_sid` (a Codex row left on one of Codex's own subagents' ids
+/// resumes the parent, `core::resume_argv`): stamp that one on the row
+/// too, so the tab's address is the parent's again.
+pub(crate) fn restamp_resumed(project_id: &str, pane_group_id: &str, command: &str, saved_sid: &str, args: &[String]) {
+    let Some(resumed) = k2_core::workspace::provider_resume::session_id_from_spawn_argv(command, args) else {
+        return;
+    };
+    if resumed == saved_sid.trim() {
+        return;
+    }
+    log_debug!("[sidecar] {pane_group_id}: resuming {resumed}, the conversation that started {saved_sid}");
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    if let Err(e) = k2_core::db::schema::WorkspaceTabSession::stamp_session_id(&conn, project_id, pane_group_id, &resumed) {
+        log_debug!("[sidecar] stamp {pane_group_id} failed: {e}");
+    }
+}
+
 /// Build the argv that brings tab row `(project_id, pane_group_id)` back
 /// as its own harness. Shared by `v2_spawn::recovered_launch` and the
 /// `k2 msg` sidecar wake.
@@ -2761,10 +2780,9 @@ pub fn relaunch_plan(
 ) -> Option<Relaunch> {
     let sid = session_id.map(str::trim).filter(|s| !s.is_empty());
     if let Some(sid) = sid {
-        return Some(Relaunch {
-            args: core::resume_argv(command, saved_args, sid, cwd),
-            launch_prompt: None,
-        });
+        let args = core::resume_argv(command, saved_args, sid, cwd);
+        restamp_resumed(project_id, pane_group_id, command, sid, &args);
+        return Some(Relaunch { args, launch_prompt: None });
     }
     let provider = core::supported_provider(command)?.provider;
     if core::identity_style(provider) != Some(core::IdentityStyle::Discover) {

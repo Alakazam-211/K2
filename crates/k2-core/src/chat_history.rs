@@ -2199,6 +2199,23 @@ pub fn codex_payload_is_subagent(payload: &serde_json::Value) -> bool {
         || payload.get("thread_source").and_then(|v| v.as_str()) == Some("subagent")
 }
 
+/// The conversation a Codex subagent's rollout belongs to: its
+/// `source.subagent.thread_spawn.parent_thread_id`, else the header's own
+/// `parent_thread_id`. `None` for a rollout that is not a subagent's or
+/// names no parent.
+pub fn codex_subagent_parent(payload: &serde_json::Value) -> Option<String> {
+    if !codex_payload_is_subagent(payload) {
+        return None;
+    }
+    payload
+        .pointer("/source/subagent/thread_spawn/parent_thread_id")
+        .and_then(|v| v.as_str())
+        .or_else(|| payload.get("parent_thread_id").and_then(|v| v.as_str()))
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
 fn codex_history_index() -> HashMap<String, (i64, String)> {
     let mut map: HashMap<String, (i64, String)> = HashMap::new();
     for path in crate::session_homes::files(Tool::Codex, "history.jsonl") {

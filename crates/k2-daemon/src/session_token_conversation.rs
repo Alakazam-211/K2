@@ -22,8 +22,10 @@
 //!   line per version). An older or unreadable version is refused.
 //! - A different conversation gets ONE re-check from K2's own record of
 //!   the tab (`/new`, `/clear` and fork start a new log K2 hasn't seen):
-//!   [`crate::activity_transcript::recheck_for`]. Then: another tab's
-//!   conversation is `passport_not_this_conversation`; one no tab holds is
+//!   [`crate::activity_transcript::recheck_for`]. It also brings a tab
+//!   that was moved onto one of Codex's own subagents' logs back to the
+//!   parent the call names. Then: another tab's conversation is
+//!   `passport_not_this_conversation`; one no tab holds is
 //!   `unknown_conversation`.
 //! - Over TCP, where no peer process can be seen, a tab whose conversation
 //!   K2 only adopted (a guess from the folder's newest log) is refused

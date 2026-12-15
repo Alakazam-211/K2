@@ -601,6 +601,21 @@ fn codex_header_matches(path: &Path, session_id: &str, project_path: &str) -> bo
     cwd_ok(cwd, project_path)
 }
 
+/// When `session_id` is a rollout one of Codex's own subagents wrote, the
+/// conversation that started it (`chat_history::codex_subagent_parent`).
+pub fn codex_subagent_parent_of(session_id: &str, project_path: &str) -> Option<String> {
+    codex_subagent_parent_in(&find_codex_rollout(session_id, project_path)?)
+}
+
+/// [`codex_subagent_parent_of`] for a rollout already found.
+pub fn codex_subagent_parent_in(path: &Path) -> Option<String> {
+    let header = first_json(path)?;
+    if header.get("type").and_then(|v| v.as_str()) != Some("session_meta") {
+        return None;
+    }
+    crate::chat_history::codex_subagent_parent(header.get("payload")?)
+}
+
 fn first_json(path: &Path) -> Option<Value> {
     let file = File::open(path).ok()?;
     let mut reader = BufReader::new(file);

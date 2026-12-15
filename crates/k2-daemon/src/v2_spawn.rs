@@ -566,6 +566,9 @@ pub(crate) fn recovered_launch_ex(agent_name: &str, cwd: &str) -> Option<Recover
                         cwd,
                         cli_sidecar,
                     );
+                    if let Some(pg) = tab_pg.as_deref() {
+                        crate::sidecar_routes::restamp_resumed(&project_id, pg, &saved_cmd, sid, &saved_args);
+                    }
                 }
                 None => {
                     log_debug!(

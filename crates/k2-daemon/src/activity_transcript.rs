@@ -312,9 +312,12 @@ pub fn conversation_of(session_id: &str) -> Option<(String, ConversationSource)>
 /// tab to `wanted` only when K2's own record shows that log is this tab's
 /// next one: a log with that id for the tab's folder that began after the
 /// tab's current log (or after the spawn, with none) and after the current
-/// log went quiet, and that no live follower has claimed. True when the
-/// tab is on `wanted` afterwards. The caller has already refused an id
-/// another live tab holds.
+/// log went quiet, and that no live follower has claimed. Also, when the
+/// tab's current log is one of Codex's own subagents' and `wanted` is the
+/// conversation that started it, back to `wanted` (its row re-stamped, so
+/// its address is that conversation's again). True when the tab is on
+/// `wanted` afterwards. The caller has already refused an id another live
+/// tab holds.
 pub fn recheck_for(session_id: &str, wanted: &str) -> bool {
     let Some(slot) = slots().lock().get(session_id).cloned() else { return false };
     let mut f = slot.follower.lock();
@@ -339,6 +342,28 @@ pub fn recheck_for(session_id: &str, wanted: &str) -> bool {
             .as_deref()
             .and_then(|c| k2_core::chat_continue::locate_continue_transcript(&harness, c, &cwd)),
     };
+    // Healing: a tab a follower before 0.47.6 moved onto one of Codex's
+    // own subagents' logs, and the call names that subagent's parent.
+    if let Some(parent) = current_file.as_deref().and_then(|p| subagent_parent_log(&harness, p, wanted, &cwd)) {
+        if claimed().lock().contains(&(harness.clone(), wanted.to_string())) {
+            return false;
+        }
+        log_debug!("[activity/transcript] {session_id}: back from a Codex subagent's log to {}", parent.display());
+        set_conversation(&mut f, wanted.to_string(), ConversationSource::Adopted);
+        stamp_tab_session(&f.facts, wanted);
+        let was_following = f.follow.is_some();
+        f.followed_born = file_birth_ms(&parent);
+        f.follow = Some(TranscriptFollow::new(parent, FollowStart::FromEnd));
+        if let Some(reader) = f.reader.as_mut() {
+            reader.reset();
+        }
+        f.backoff_ms = 0;
+        f.next_poll_at = now_ms();
+        if !was_following {
+            crate::activity_store::set_transcript_resolvable(session_id, true);
+        }
+        return true;
+    }
     let (since, quiet_at) = match current_file.as_deref() {
         Some(p) => {
             let born = if f.follow.is_some() && f.followed_born > 0 { f.followed_born } else { file_birth_ms(p) };
@@ -377,6 +402,19 @@ pub fn recheck_for(session_id: &str, wanted: &str) -> bool {
         crate::activity_store::set_transcript_resolvable(session_id, true);
     }
     true
+}
+
+/// The log of `wanted` when `current` is the log of a Codex subagent that
+/// `wanted` started: the tab belongs on `wanted` (the call's root
+/// conversation names the parent, never the subagent).
+fn subagent_parent_log(harness: &str, current: &std::path::Path, wanted: &str, cwd: &str) -> Option<std::path::PathBuf> {
+    if harness != "codex" {
+        return None;
+    }
+    if k2_core::chat_continue::codex_subagent_parent_in(current).as_deref() != Some(wanted) {
+        return None;
+    }
+    k2_core::chat_continue::locate_continue_transcript(harness, wanted, cwd)
 }
 
 fn release_claim(f: &Follower) {

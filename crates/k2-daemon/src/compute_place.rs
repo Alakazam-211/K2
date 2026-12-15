@@ -2142,8 +2142,10 @@ pub fn pinned_record(node_name: &str, now: i64) -> store::Placement {
 /// Env names K2 sets to the job's CPUs, unless the caller set them
 /// (CE-15). GNU `nproc` honours `OMP_NUM_THREADS`. The PRD's
 /// `K2_JOB_CPUS` needs k2-node: a node refuses any `K2_` name in a plan's
-/// env, so the controller can't send it.
-pub const CPU_HINT_VARS: &[&str] = &["CARGO_BUILD_JOBS", "RUST_TEST_THREADS", "NEXTEST_TEST_THREADS", "OMP_NUM_THREADS"];
+/// env, so the controller can't send it. 0.47.6: not `CARGO_BUILD_JOBS`
+/// (k2-node-proto `env::CPU_HINT_VARS` says why); a job queued by an older
+/// controller still has it in `JobCtl.cpu_hints`, so a move drops it.
+pub const CPU_HINT_VARS: &[&str] = &["RUST_TEST_THREADS", "NEXTEST_TEST_THREADS", "OMP_NUM_THREADS"];
 
 /// The job's CPUs: `--cpus` rounded up, else the node's default
 /// reservation (its CPUs ÷ its parallel slots, as k2-node reserves for a

@@ -1161,7 +1161,7 @@ impl Node {
                 let base = k2_node_proto::env::JOB_PORT_FIRST + b * k2_node_proto::env::JOB_PORT_BLOCK;
                 format!("; ports {base}-{} (K2_JOB_PORT_BASE, K2_JOB_PORT_COUNT)", base + k2_node_proto::env::JOB_PORT_BLOCK - 1)
             });
-            sys(&mut journal, &format!("cpus: {job_cpus} (K2_JOB_CPUS; CARGO_BUILD_JOBS and the other thread counts unless its env sets them){}", ports.unwrap_or_default()));
+            sys(&mut journal, &format!("cpus: {job_cpus} (K2_JOB_CPUS; the test thread counts unless its env sets them){}", ports.unwrap_or_default()));
             if let Some(line) = super::cpu::burst_line(&a.plan, &cpu_plan) {
                 sys(&mut journal, &line);
             }
@@ -3903,7 +3903,11 @@ pub(super) mod tests {
         // R2 (protocol 10): the burst as K2_JOB_CPUS_MAX; the hints stay 4.
         let burst = with_job_hints(vec![("K2_JOB_CPUS_MAX".into(), "99".into())], &Default::default(), 4, Some(8), None);
         let get = |k: &str| burst.iter().filter(|(ek, _)| ek == k).map(|(_, v)| v.as_str()).collect::<Vec<_>>();
-        assert_eq!((get("K2_JOB_CPUS"), get("K2_JOB_CPUS_MAX"), get("CARGO_BUILD_JOBS")), (vec!["4"], vec!["8"], vec!["4"]));
+        assert_eq!((get("K2_JOB_CPUS"), get("K2_JOB_CPUS_MAX"), get("RUST_TEST_THREADS")), (vec!["4"], vec!["8"], vec!["4"]));
+        // 0.47.6: a job that sets no CARGO_BUILD_JOBS gets none (cargo's
+        // own default), never the node's CPU count over its scripts'.
+        assert!(get("CARGO_BUILD_JOBS").is_empty(), "{burst:?}");
+        assert!(!none.iter().any(|(k, _)| k == "CARGO_BUILD_JOBS"), "{none:?}");
         // The pool stays below Linux's ephemeral ports.
         let last = u32::from(k2_node_proto::env::JOB_PORT_FIRST) + u32::from(k2_node_proto::env::JOB_PORT_BLOCKS) * u32::from(k2_node_proto::env::JOB_PORT_BLOCK);
         assert!(last <= 32768, "{last}");

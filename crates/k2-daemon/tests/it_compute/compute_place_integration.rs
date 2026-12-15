@@ -1063,8 +1063,10 @@ async fn presets_fill_the_run_and_ride_on_the_job() {
     assert_eq!(e["os"], json!({"value": "linux", "from": "defaults"}));
     assert_eq!((e["mem"]["value"].as_str(), e["mem"]["from"].as_str()), (Some("8G"), Some("defaults")));
     assert_eq!(e["needs"], json!({"value": ["rust@stable", "cmake@3"], "from": "defaults"}));
-    // CE-15: no --cpus on an 8-CPU node with 4 slots: hints = 2.
-    assert_eq!(e["env"]["cpuHints"]["CARGO_BUILD_JOBS"], "2", "{e}");
+    // CE-15: no --cpus on an 8-CPU node with 4 slots: hints = 2. 0.47.6:
+    // never CARGO_BUILD_JOBS (the job's own scripts pick it).
+    assert_eq!(e["env"]["cpuHints"]["RUST_TEST_THREADS"], "2", "{e}");
+    assert!(e["env"]["cpuHints"].get("CARGO_BUILD_JOBS").is_none(), "{e}");
     // Acceptance 2: --preset daemon --mem 24G.
     let r = post(d.port, "/cli/compute/run", OWNER, plan_body(json!({"preset": "daemon", "memBytes": 24 * GB}))).await;
     assert_eq!(r.status, 200, "{}", r.body);

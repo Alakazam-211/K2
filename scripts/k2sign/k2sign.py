@@ -2407,13 +2407,18 @@ JOB_CACHE_ENV = "K2_JOB_CACHE"
 COMPUTE_PLAN_ENV = ("BUILD_COMMIT", "BUILD_TREE", "BUILD_BRAND_DIR", "BUILD_BRAND_TREE")
 COMPUTE_BRAND_ENV = ("BUILD_BRAND_DIR", "BUILD_BRAND_TREE")
 # The CPU hints K2 itself adds to every job's plan env (k2-daemon
-# compute_place.rs CPU_HINT_VARS, set_cpu_hints; a test keeps the lists
-# equal): each is the job's --cpus, rounded up to whole CPUs. Harmless in a
-# release build: they only say how many threads cargo, the test runners and
-# OpenMP use, and every Linux file is built twice, on two nodes, and compared
-# byte for byte. Taken only as K2 sets them: all four, one plain number, the
-# plan's own CPUs (check_cpu_hints).
+# compute_place.rs CPU_HINT_VARS, set_cpu_hints; a test keeps
+# COMPUTE_CPU_HINTS_NOW equal to it): each is the job's --cpus, rounded up to
+# whole CPUs. Harmless in a release build: they only say how many threads
+# cargo, the test runners and OpenMP use, and every Linux file is built
+# twice, on two nodes, and compared byte for byte. Taken only as K2 sets
+# them: one plain number, the plan's own CPUs, and exactly the set a K2 sent
+# (check_cpu_hints): the three a 0.47.6+ daemon sets, or those three with
+# CARGO_BUILD_JOBS, as 0.47.5 and older daemons set them (still taken, so an
+# older release's evidence verifies).
 COMPUTE_CPU_HINTS = ("CARGO_BUILD_JOBS", "RUST_TEST_THREADS", "NEXTEST_TEST_THREADS", "OMP_NUM_THREADS")
+COMPUTE_CPU_HINTS_RETIRED = ("CARGO_BUILD_JOBS",)
+COMPUTE_CPU_HINTS_NOW = tuple(k for k in COMPUTE_CPU_HINTS if k not in COMPUTE_CPU_HINTS_RETIRED)
 COMPUTE_CPU_HINT_MAX = 512
 CPU_HINT_RE = re.compile(r"[1-9][0-9]{0,2}")
 BRAND_DIR_RE = re.compile(r"^brand/[a-z0-9][a-z0-9-]{0,15}$")
@@ -2625,7 +2630,9 @@ def check_cpu_hints(label, plan, env, env_names):
         v = env[k]
         if not isinstance(v, str) or not CPU_HINT_RE.fullmatch(v) or int(v) > COMPUTE_CPU_HINT_MAX:
             raise Refused("%s: the plan's %s is not a plain number from 1 to %d" % (label, k, COMPUTE_CPU_HINT_MAX))
-    missing = [k for k in COMPUTE_CPU_HINTS if k not in env]
+    # All of today's hints, with or without the retired ones (an older K2
+    # set those too): never some of them.
+    missing = [k for k in COMPUTE_CPU_HINTS_NOW if k not in env]
     if missing:
         raise Refused("%s: the plan sets %s without %s: K2 sets all of its CPU hints"
                       % (label, ", ".join(hints), ", ".join(missing)))

@@ -939,6 +939,11 @@ fn cpu_hints_follow_the_jobs_cpus() {
     assert_eq!(set, vec!["RUST_TEST_THREADS", "NEXTEST_TEST_THREADS", "OMP_NUM_THREADS"]);
     assert_eq!((env["CARGO_BUILD_JOBS"].as_str(), env["OMP_NUM_THREADS"].as_str()), ("2", "4"), "--env CARGO_BUILD_JOBS=2 wins");
     assert!(set_cpu_hints(&mut BTreeMap::new(), &[], &["OMP_NUM_THREADS".to_string()], Some(2)).iter().all(|n| n != "OMP_NUM_THREADS"), "a secret's name is left alone");
+    // 0.47.6: a job that sets no CARGO_BUILD_JOBS gets none from K2 (its
+    // scripts' own default, or cargo's), only the test-thread hints.
+    let mut bare = BTreeMap::new();
+    assert_eq!(set_cpu_hints(&mut bare, &[], &[], Some(4)), vec!["RUST_TEST_THREADS", "NEXTEST_TEST_THREADS", "OMP_NUM_THREADS"]);
+    assert!(!bare.contains_key("CARGO_BUILD_JOBS"), "{bare:?}");
     // A move to a 16-CPU node with 2 slots: 8 each.
     let plan: Plan = serde_json::from_value(serde_json::json!({
         "job_id": "j1", "node_id": "n1", "workspace_id": "w1", "workspace_label": "k2", "requested_by": "owner",
@@ -947,11 +952,19 @@ fn cpu_hints_follow_the_jobs_cpus() {
         "src": null, "exclusive": false, "created_at": 1
     }))
     .expect("a plan");
-    let ctl = JobCtl { cpu_hints: CPU_HINT_VARS.iter().map(|s| s.to_string()).collect(), ..Default::default() };
+    // Queued by a 0.47.5 controller: its hints name CARGO_BUILD_JOBS too.
+    // A move drops it (it was K2's, not the caller's) and sets the rest.
+    let old_hints = ["CARGO_BUILD_JOBS", "RUST_TEST_THREADS", "NEXTEST_TEST_THREADS", "OMP_NUM_THREADS"];
+    let ctl = JobCtl { cpu_hints: old_hints.iter().map(|s| s.to_string()).collect(), ..Default::default() };
     let mut big = cand("big", 64, 64, 0, 2).offer;
     big.caps.cpu_millis = 16_000;
     let moved = plan_for_node(&plan, &ctl, JobTier::Normal, &node_row("big"), None, &big);
-    assert_eq!((moved.env["CARGO_BUILD_JOBS"].as_str(), moved.env["OMP_NUM_THREADS"].as_str(), moved.env["MINE"].as_str()), ("8", "8", "x"));
+    assert_eq!((moved.env["RUST_TEST_THREADS"].as_str(), moved.env["OMP_NUM_THREADS"].as_str(), moved.env["MINE"].as_str()), ("8", "8", "x"));
+    assert!(!moved.env.contains_key("CARGO_BUILD_JOBS"), "K2's old hint goes on a move: {:?}", moved.env);
+    // A caller's own CARGO_BUILD_JOBS (not among the job's hints) stays.
+    let ctl = JobCtl { cpu_hints: CPU_HINT_VARS.iter().map(|s| s.to_string()).collect(), ..Default::default() };
+    let moved = plan_for_node(&plan, &ctl, JobTier::Normal, &node_row("big"), None, &big);
+    assert_eq!((moved.env["CARGO_BUILD_JOBS"].as_str(), moved.env["NEXTEST_TEST_THREADS"].as_str()), ("4", "8"));
 }
 
 /// P2: the solo-node wait estimate, and busy nodes ranked by it.

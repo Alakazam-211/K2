@@ -798,6 +798,20 @@ for value, plan in (("1", {}), ("512", {}), ("8", {"limits": {"cpu_millis": None
                     ("4", {"limits": {"cpu_millis": 3500}}), ("1", {"limits": {"cpu_millis": 0}}), ("512", {"limits": {"cpu_millis": 512000}})):
     run(value, plan)
 m.check_cpu_hints("L1", {"limits": {"cpu_millis": 8000}}, {}, ["HOME"])   # no hints at all: an older daemon
+# 0.47.6: the three a daemon sets now (no CARGO_BUILD_JOBS) pass, plan and receipt alike.
+NOW = m.COMPUTE_CPU_HINTS_NOW
+m.check_cpu_hints("L1", {"limits": {"cpu_millis": 8000}}, {k: "8" for k in NOW}, list(NOW) + ["HOME"])
+try:
+    m.check_cpu_hints("L1", {"limits": {"cpu_millis": 8000}}, {k: "8" for k in NOW}, list(NOW) + ["CARGO_BUILD_JOBS"])
+    raise AssertionError("a CARGO_BUILD_JOBS the plan doesn't set passed")
+except m.Refused as e:
+    assert str(e) == "L1: the job ran with CARGO_BUILD_JOBS, which its plan doesn't set", e
+for drop in NOW:
+    try:
+        m.check_cpu_hints("L1", {}, {k: "8" for k in H if k != drop}, [k for k in H if k != drop])
+        raise AssertionError("without %s passed" % drop)
+    except m.Refused as e:
+        assert "without %s" % drop in str(e), e
 for v in ("8; rm", "08", "-1", "+8", "0", "513", "1000", "", " 8", "8 ", "8\n", "8.0", "0x8", "\u0668", "\uff18", 8, 8.0, True, None, ["8"]):
     msg = refused(v, {})
     assert msg == "L1: the plan's %s is not a plain number from 1 to 512" % H[0], msg
@@ -812,8 +826,11 @@ for v in '"8; rm"' '"08"' '"-1"' '"0"' '"513"' '""' '" 8"' '"8\n"' 8; do
 done
 hinted hint_lim "$(four '"16"')" 8000
 register "the four at 16 on a job with --cpus 8: refused" 3 "L1: the plan's CARGO_BUILD_JOBS is not the job's CPUs (its limits' cpu_millis)" 0.47.14 hint_lim
+hinted hint_ok3 '{"NEXTEST_TEST_THREADS": "8", "OMP_NUM_THREADS": "8", "RUST_TEST_THREADS": "8"}'
+register "a release job as a 0.47.6 daemon sends it (the three hints at 8, no CARGO_BUILD_JOBS): registers" 0 '"ok": true' 0.47.14 hint_ok3
+check "clear 0.47.14 for the next variant (admin)" 0 "compute evidence for 0.47.14 cleared" "$ADM" clear-compute-evidence 0.47.14
 hinted hint_ok "$GOOD_HINTS"
-register "a release job as our own daemon sends it (--cpus 8, the brand and the four hints at 8): registers" 0 '"ok": true' 0.47.14 hint_ok
+register "a release job as a 0.47.5 daemon sent it (--cpus 8, the brand and the four hints at 8): registers" 0 '"ok": true' 0.47.14 hint_ok
 signs "…and its daemon signs" "$S14/k2-daemon-linux-x86_64" u2 k2-daemon-linux-x86_64 0.47.14
 
 echo "== the version decides the brand (0.47.0+ is K5), not the session's asset list =="
@@ -1073,7 +1090,7 @@ m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 assert fields == m.PLAN_KEYS, (sorted(fields ^ m.PLAN_KEYS))
 PY
 python3 -I - "$REPO/crates/k2-daemon/src/compute_place.rs" "$REPO/crates/k2-node-proto/src/env.rs" "$TROOT/usr/local/libexec/k2sign/k2sign.py" <<'PY' \
-    && pass "the signer's COMPUTE_CPU_HINTS are exactly the names the daemon (and k2-node) set" || fail "cpu hint drift"
+    && pass "the signer's COMPUTE_CPU_HINTS_NOW are exactly the names the daemon (and k2-node) set; CARGO_BUILD_JOBS is retired" || fail "cpu hint drift"
 import importlib.util, re, sys
 sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location("k2sign_hint_drift", sys.argv[3])
@@ -1082,7 +1099,10 @@ for p in sys.argv[1:3]:
     lists = re.findall(r"^pub const CPU_HINT_VARS: &\[&str\] = &\[(.*?)\];", open(p).read(), re.M | re.S)
     assert len(lists) == 1, (p, len(lists))
     names = re.findall(r'"([^"]+)"', lists[0])
-    assert sorted(names) == sorted(m.COMPUTE_CPU_HINTS), (p, sorted(set(names) ^ set(m.COMPUTE_CPU_HINTS)))
+    assert sorted(names) == sorted(m.COMPUTE_CPU_HINTS_NOW), (p, sorted(set(names) ^ set(m.COMPUTE_CPU_HINTS_NOW)))
+# 0.47.6: CARGO_BUILD_JOBS is retired (no K2 sets it), still taken from an older K2's evidence.
+assert set(m.COMPUTE_CPU_HINTS) == set(m.COMPUTE_CPU_HINTS_NOW) | set(m.COMPUTE_CPU_HINTS_RETIRED)
+assert m.COMPUTE_CPU_HINTS_RETIRED == ("CARGO_BUILD_JOBS",) and "CARGO_BUILD_JOBS" not in m.COMPUTE_CPU_HINTS_NOW
 # The daemon's value is the job's CPUs, rounded up (what check_cpu_hints compares with).
 src = open(sys.argv[1]).read()
 assert "Some(m) => Some(m.div_ceil(1000).max(1))" in src, "job_cpus no longer rounds --cpus up"

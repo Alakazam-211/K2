@@ -93,7 +93,11 @@ pub const ENV_QUIET_HOST_WHY: &str = "K2_QUIET_HOST_WHY";
 /// Thread-count variables the node sets to the job's CPUs (CE-15) unless
 /// the plan's env already sets them (a caller's `--env`, or a controller's
 /// hint, wins). `OMP_NUM_THREADS` is also what GNU `nproc` honours.
-pub const CPU_HINT_VARS: &[&str] = &["CARGO_BUILD_JOBS", "RUST_TEST_THREADS", "NEXTEST_TEST_THREADS", "OMP_NUM_THREADS"];
+/// 0.47.6: not `CARGO_BUILD_JOBS` (0.46.7-0.47.5 set it): a job's own
+/// scripts pick their build jobs for its memory (`${CARGO_BUILD_JOBS:-2}`),
+/// and a K2-set value overrode them. A job that sets none gets cargo's own
+/// default (the CPUs it may use: its cgroup's `cpu.max` on Linux).
+pub const CPU_HINT_VARS: &[&str] = &["RUST_TEST_THREADS", "NEXTEST_TEST_THREADS", "OMP_NUM_THREADS"];
 
 /// Offer feature (0.46.7): the node sets [`ENV_JOB_CPUS`] and fills
 /// [`CPU_HINT_VARS`] the plan didn't set. An older node sets none of them

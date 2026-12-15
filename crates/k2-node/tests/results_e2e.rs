@@ -199,7 +199,8 @@ async fn a_job_gets_its_cpus_ports_tools_usage_and_host_stamp() {
     c.send(Frame::Assign(assign(p, 1)));
     let fr = run_to_receipt(&mut c, "h1").await;
     let out = text(&logs_of(&fr, "h1"), k2_node_proto::frames::LogStream::Out);
-    assert!(out.starts_with("cpus=3 cargo=3 omp=3 nextest=3 rtt=7 base=20000 count=100\n"), "--cpus 2.5 rounds up; the job's own env wins: {out}");
+    // 0.47.6: no CARGO_BUILD_JOBS from the node (cargo's own default).
+    assert!(out.starts_with("cpus=3 cargo= omp=3 nextest=3 rtt=7 base=20000 count=100\n"), "--cpus 2.5 rounds up; the job's own env wins: {out}");
     assert!(out.contains("120000000"), "{out}");
     let sys = text(&logs_of(&fr, "h1"), k2_node_proto::frames::LogStream::Sys);
     assert!(sys.contains("[k2-node] cpus: 3 (K2_JOB_CPUS;") && sys.contains("ports 20000-20099"), "{sys}");

@@ -1917,9 +1917,9 @@ fn submit_one(who: &Who, v: &serde_json::Value, ws: &Ws, client_id: &str, reques
             crate::compute_secrets::gate_all(&ws.id, &node, offer.as_ref(), &secret_envs, b(&v, "exclusive") == Some(true))?;
         }
     }
-    // CE-15: CARGO_BUILD_JOBS & co. = the job's CPUs (--cpus, else the
-    // node's default reservation), unless the caller set one (or a secret
-    // uses the name). Listed under `effective.env.cpuHints`.
+    // CE-15: thread hints (not CARGO_BUILD_JOBS, 0.47.6) = the job's CPUs,
+    // unless the caller set one (or a secret uses the name). Listed under
+    // `effective.env.cpuHints`.
     let mut env = env;
     let cpu_hints = {
         let offer = compute_ws::live_view(&node.id).2.or_else(|| node.last_offer.clone());

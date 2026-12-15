@@ -7,6 +7,10 @@
 // the tabs rest, never per frame, never waiting to settle), a
 // resize that only moves a stretch moves its mask, and Terminal joins the
 // picker, the tabs and the people into one bar.
+// The app ships the bar with its merged glass off in Glass
+// (TOP_BAR_GLASS_MERGE): only the picker is a pill and the engine runs only
+// in Terminal. The Glass tests below switch it on (`glass`) to hold the
+// engine, so turning it back on is one constant.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
@@ -38,7 +42,7 @@ import { JOINED_ATTR, MERGED_ATTR, PIECE_ATTR } from '@/components/ui/merged-gla
 import { applyAppZoomForOlderWebKitTest, applyAppZoomForTest, resetAppZoomForTest } from '@/test-utils/app-zoom'
 import { TRAFFIC_LIGHT_CLUSTER_GAP_PX } from '@/lib/desktop-chrome'
 import { NAV_HOME_SERVER_KEY } from '@/stores/nav-mode'
-import TopBarMerge from './TopBarMerge'
+import TopBarMerge, { TOP_BAR_GLASS_MERGE } from './TopBarMerge'
 import DesktopChromeLeft from './DesktopChromeLeft'
 import {
   BAR_MERGE_AMOUNT,
@@ -62,11 +66,11 @@ let observers: Array<() => void> = []
 
 /** The bar in Server (picker, tabs, maybe the people) or Home (tabs), the
  *  tabs maybe mid-slide (`slide`: their transform). */
-function Bar({ server = true, people = false, slide }: { server?: boolean; people?: boolean; slide?: string }) {
+function Bar({ server = true, people = false, slide, glassMerge = true }: { server?: boolean; people?: boolean; slide?: string; glassMerge?: boolean }) {
   return (
     <div data-testid="bar" data-chrome="bar">
       <div data-testid="left">
-        <TopBarMerge />
+        <TopBarMerge glass={glassMerge} />
         <button type="button" data-nav-toggle="" data-testid="toggle">
           <span data-nav-card="home" data-testid="card" />
         </button>
@@ -469,6 +473,33 @@ describe('Glass', () => {
   })
 })
 
+describe('Glass as the app ships it: no merged glass in the top bar', () => {
+  it('guard: the bar measures and draws nothing in Glass: no layer, no masks, no observers, no piece loses its glass to it', () => {
+    expect(TOP_BAR_GLASS_MERGE).toBe(false)
+    render(<Bar glassMerge={false} people />)
+    frame()
+    resize()
+    expect(bar().hasAttribute(MERGED_ATTR)).toBe(false)
+    expect(renders()).toBe(0)
+    expect(observers).toHaveLength(0)
+    expect(['picker', 'group', 'people', 'cluster'].map(piece)).toEqual([false, false, false, false])
+  })
+
+  it('guard: Terminal still joins the bar, and back in Glass the engine stops', async () => {
+    render(<Bar glassMerge={false} />)
+    act(() => document.documentElement.setAttribute('data-style', 'terminal'))
+    await flush()
+    frame()
+    expect(bar().hasAttribute(JOINED_ATTR)).toBe(true)
+    act(() => document.documentElement.setAttribute('data-style', 'glass'))
+    await flush()
+    frame()
+    expect(bar().hasAttribute(JOINED_ATTR)).toBe(false)
+    expect(bar().hasAttribute(MERGED_ATTR)).toBe(false)
+    expect(renders()).toBe(0)
+  })
+})
+
 describe('the pairs and the neck', () => {
   const at = (x0: number, w: number) => ({ el: document.createElement('div'), box: { x0, y0: 0, x1: x0 + w, y1: 32 } })
 
@@ -617,6 +648,21 @@ describe('the CSS', () => {
     expect(body).toContain('--material-tint: transparent;')
     expect(body).toContain('box-shadow: none;')
     expect(css).not.toContain('data-nav-card')
+  })
+
+  it('guard: with the bar’s merged glass off, its groups have no glass and only the picker is a pill', () => {
+    const sel =
+      'html[data-style="glass"] [data-chrome="bar"]:has(.top-bar-merge:not([data-glass-merge])) :is([data-nav-group], [data-nav-people], [data-top-bar-cluster])[data-material="frost"]:not([data-zen-root] *) {'
+    const body = rule(sel)
+    for (const d of ['--material-tint: transparent;', '-webkit-backdrop-filter: none;', 'backdrop-filter: none;', 'border-color: transparent;', 'box-shadow: none;']) {
+      expect([d, body.includes(d)]).toEqual([d, true])
+    }
+    expect(rule(sel.replace(' {', '::before {'))).toContain('content: none;')
+    // The picker keeps its frost pill: it is never named.
+    expect(sel).not.toContain('data-nav-picker')
+    // The layer says which: as the app ships it, no data-glass-merge.
+    render(<TopBarMerge />)
+    expect(screen.getByTestId('top-bar-merge').hasAttribute('data-glass-merge')).toBe(false)
   })
 
   it('the leaving shape has no blur of its own (a blur must never animate)', () => {

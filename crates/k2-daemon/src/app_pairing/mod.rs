@@ -141,8 +141,7 @@ pub fn pairing_hosts(service_id: &str) -> Vec<String> {
     if let Some(a) = &app {
         origins = crate::apps::origins::with_taken_labels(origins, &crate::apps::labels::taken(&a.app_id));
     }
-    let sub = crate::apps::origins::box_subdomain();
-    let suffix = (!sub.is_empty()).then(|| format!(".{sub}.{}", k2_core::tunnel::config::SUBDOMAIN_HOST));
+    let own = crate::apps::origins::box_names();
     // `for_service` lists only LIVE custom names (CD-A4).
     let live_custom: Vec<String> = {
         let db = k2_core::db::shared();
@@ -152,7 +151,7 @@ pub fn pairing_hosts(service_id: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for o in origins {
         if let Some(h) = o.strip_prefix("https://").map(|h| h.trim_end_matches('/').to_ascii_lowercase()) {
-            let k2_label = suffix.as_deref().is_some_and(|s| h.ends_with(s));
+            let k2_label = own.label_under(&h).is_some();
             if (k2_label || live_custom.contains(&h)) && !under_an_app_edge(&h) && !out.contains(&h) {
                 out.push(h);
             }
@@ -186,9 +185,8 @@ pub fn served_hosts(cfg: &store::Config, all: &[String]) -> Vec<String> {
 /// The default host a QR names (V1): the App's own label, else the first
 /// served host.
 pub fn default_host(service_id: &str, served: &[String]) -> Option<String> {
-    let own = runtime_app(service_id).map(|a| {
-        format!("{}.{}.{}", a.app_id, crate::apps::origins::box_subdomain(), k2_core::tunnel::config::SUBDOMAIN_HOST).to_ascii_lowercase()
-    });
+    let names = crate::apps::origins::box_names();
+    let own = runtime_app(service_id).and_then(|a| names.nested(&a.app_id));
     match own {
         Some(o) if served.contains(&o) => Some(o),
         _ => served.first().cloned(),

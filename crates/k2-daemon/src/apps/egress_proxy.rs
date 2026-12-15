@@ -175,8 +175,9 @@ fn record(app: &str, host: &str, port: u16, through: bool, rule: Option<&HostSpe
     record_db(app, host, port, through, rule, code);
 }
 
-/// This box's own names: `<primary>.k2.dev` (and every name under it:
-/// nested App labels) and the custom hostnames bound here. Cached 60 s.
+/// This box's own names: `<primary>.<zone>` in each zone it is served in
+/// (`k2_core::tunnel::own_names`; every name under them: nested App labels)
+/// and the custom hostnames bound here. Cached 60 s.
 fn own_names() -> Arc<Vec<String>> {
     #[cfg(test)]
     if let Some(n) = OWN_NAMES_FAKE.read().unwrap().as_ref() {
@@ -189,9 +190,7 @@ fn own_names() -> Arc<Vec<String>> {
     }
     let mut names = Vec::new();
     let primary = k2_core::tunnel::subdomains::current().primary.clone();
-    if !primary.is_empty() {
-        names.push(format!("{primary}.{}", k2_core::tunnel::config::SUBDOMAIN_HOST));
-    }
+    names.extend(k2_core::tunnel::own_names::OwnNames::of(&primary).all().iter().cloned());
     if let Some(db) = k2_core::db::try_shared() {
         let conn = db.lock();
         if let Ok(rows) = k2_core::domains::list_names(&conn) {

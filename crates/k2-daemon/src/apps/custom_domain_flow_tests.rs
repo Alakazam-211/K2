@@ -9,6 +9,11 @@ use k2_core::hosts::box_host;
 const HOST: &str = "initech.agentinitech.com";
 const BOX: &str = "203.0.113.10";
 
+/// A box named `sub` in this build's zone alone (no names list).
+fn own(sub: &str) -> OwnNames {
+    OwnNames::in_zones(sub, &[k2_core::hosts::ZONE])
+}
+
 struct Fake {
     txt: RefCell<Vec<String>>,
     addrs: RefCell<Vec<IpAddr>>,
@@ -70,36 +75,36 @@ fn the_check_needs_the_txt_and_every_address_at_this_box() {
     let d = setup();
     let ips: Vec<IpAddr> = vec![BOX.parse().unwrap()];
 
-    let o = evaluate(&d, &Fake::new(vec![], &[BOX]), &ips, "initech");
+    let o = evaluate(&d, &Fake::new(vec![], &[BOX]), &ips, &own("initech"));
     assert!(!o.ok && !o.txt_ok && o.here);
     assert!(o.reason.unwrap().contains(&format!("TXT _k2-domain.{HOST}")));
 
-    let o = evaluate(&d, &Fake::new(vec!["k2-verify=someone-elses".into()], &[BOX]), &ips, "initech");
+    let o = evaluate(&d, &Fake::new(vec!["k2-verify=someone-elses".into()], &[BOX]), &ips, &own("initech"));
     assert!(!o.ok && !o.txt_ok, "another box's token is not this box's proof");
 
-    let o = evaluate(&d, &Fake::new(proof(&d), &["198.51.100.20"]), &ips, "initech");
+    let o = evaluate(&d, &Fake::new(proof(&d), &["198.51.100.20"]), &ips, &own("initech"));
     assert!(!o.ok && o.txt_ok && !o.here);
     assert!(o.reason.as_ref().unwrap().contains("DNS now points at 198.51.100.20"), "{o:?}");
 
-    let o = evaluate(&d, &Fake::new(proof(&d), &[BOX, "198.51.100.20"]), &ips, "initech");
+    let o = evaluate(&d, &Fake::new(proof(&d), &[BOX, "198.51.100.20"]), &ips, &own("initech"));
     assert!(!o.ok, "every address must be this box's (the CA may pick any)");
 
-    let o = evaluate(&d, &Fake::new(proof(&d), &["104.16.1.1"]), &ips, "initech");
+    let o = evaluate(&d, &Fake::new(proof(&d), &["104.16.1.1"]), &ips, &own("initech"));
     assert!(o.reason.unwrap().contains("grey cloud"), "Cloudflare proxy named");
 
-    let o = evaluate(&d, &Fake::new(proof(&d), &[]), &ips, "initech");
+    let o = evaluate(&d, &Fake::new(proof(&d), &[]), &ips, &own("initech"));
     assert!(o.reason.unwrap().contains("no A/AAAA record"));
 
-    let o = evaluate(&d, &Fake::new(proof(&d), &[BOX]), &[], "initech");
+    let o = evaluate(&d, &Fake::new(proof(&d), &[BOX]), &[], &own("initech"));
     assert!(!o.ok, "no known box address → never proven");
 
     // A CNAME to this box's k2.dev name is Path B (0.46.8).
     let mut via_connect = Fake::new(proof(&d), &["5.6.7.8"]);
     via_connect.cname = Some(box_host("initech"));
-    let o = evaluate(&d, &via_connect, &ips, "initech");
+    let o = evaluate(&d, &via_connect, &ips, &own("initech"));
     assert_eq!((o.ok, o.path), (true, Some(domains::PATH_CONNECT)));
 
-    let o = evaluate(&d, &Fake::new(proof(&d), &[BOX]), &ips, "initech");
+    let o = evaluate(&d, &Fake::new(proof(&d), &[BOX]), &ips, &own("initech"));
     assert_eq!((o.ok, o.path, o.reason), (true, Some(PATH_DIRECT), None));
     assert!(is_cloudflare_proxy(&"2606:4700::1".parse().unwrap()));
     assert!(!is_cloudflare_proxy(&BOX.parse().unwrap()));
@@ -167,7 +172,7 @@ fn dns_moving_away_fails_after_seven_days_and_recovers() {
     }
     let moved = Fake::new(proof(&d), &["198.51.100.20"]);
     let t0 = 1_000_000;
-    let o = evaluate(&row(), &moved, &[BOX.parse().unwrap()], "initech");
+    let o = evaluate(&row(), &moved, &[BOX.parse().unwrap()], &own("initech"));
     assert_eq!(apply(&row(), &o, t0), Next::Nothing);
     let r = row();
     assert_eq!(r.state, STATE_LIVE, "still served during the grace");
@@ -194,7 +199,7 @@ fn dns_moving_away_fails_after_seven_days_and_recovers() {
 
     // DNS back: live again (the cert is still usable), the run cleared.
     let back = Fake::new(proof(&d), &[BOX]);
-    let o = evaluate(&row(), &back, &[BOX.parse().unwrap()], "initech");
+    let o = evaluate(&row(), &back, &[BOX.parse().unwrap()], &own("initech"));
     assert_eq!(apply(&row(), &o, t0 + FAILING_AFTER_SECS + 60), Next::Reroute);
     let r = row();
     assert_eq!((r.state.as_str(), r.failing_since, r.last_error), (STATE_LIVE, None, None));
@@ -538,37 +543,37 @@ fn the_dns_check_recognises_path_b() {
     for target in [box_host("agentinitech.initech"), box_host("initech"), format!("INITECH{}.", k2_core::hosts::ZONE_SUFFIX)] {
         let mut f = Fake::new(proof(&d), &["192.0.2.50"]);
         f.cname = Some(target.clone());
-        let o = evaluate_with(&d, &f, &ips, "initech", &[relay]);
+        let o = evaluate_with(&d, &f, &ips, &own("initech"), &[relay]);
         assert_eq!((o.ok, o.here, o.path), (true, true, Some(domains::PATH_CONNECT)), "{target}");
     }
     // TXT missing: DNS is right, still not proven.
     let mut f = Fake::new(vec![], &["192.0.2.50"]);
     f.cname = Some(box_host("agentinitech.initech"));
-    let o = evaluate_with(&d, &f, &ips, "initech", &[relay]);
+    let o = evaluate_with(&d, &f, &ips, &own("initech"), &[relay]);
     assert_eq!((o.ok, o.here, o.path), (false, true, Some(domains::PATH_CONNECT)));
     assert!(o.reason.unwrap().contains("TXT"));
     // ALIAS / flattening: no CNAME, only relay addresses.
-    let o = evaluate_with(&d, &Fake::new(proof(&d), &["192.0.2.50"]), &ips, "initech", &[relay]);
+    let o = evaluate_with(&d, &Fake::new(proof(&d), &["192.0.2.50"]), &ips, &own("initech"), &[relay]);
     assert_eq!((o.ok, o.path), (true, Some(domains::PATH_CONNECT)));
     // Mixed.
-    let o = evaluate_with(&d, &Fake::new(proof(&d), &["192.0.2.50", "198.51.100.20"]), &ips, "initech", &[relay]);
+    let o = evaluate_with(&d, &Fake::new(proof(&d), &["192.0.2.50", "198.51.100.20"]), &ips, &own("initech"), &[relay]);
     assert!(!o.ok);
     let r = o.reason.unwrap();
     assert!(r.contains("part of your DNS points elsewhere (198.51.100.20)") && r.contains(&box_host("agentinitech.initech")), "{r}");
     // Cloudflare's proxy is named, as on Path A.
-    let o = evaluate_with(&d, &Fake::new(proof(&d), &["104.16.1.1"]), &ips, "initech", &[relay]);
+    let o = evaluate_with(&d, &Fake::new(proof(&d), &["104.16.1.1"]), &ips, &own("initech"), &[relay]);
     assert!(o.reason.unwrap().contains("grey cloud"));
     // Another server's K2 name.
     let mut f = Fake::new(proof(&d), &["192.0.2.50"]);
     f.cname = Some(box_host("other"));
-    let o = evaluate_with(&d, &f, &ips, "initech", &[relay]);
+    let o = evaluate_with(&d, &f, &ips, &own("initech"), &[relay]);
     assert!(!o.ok && o.path.is_none());
     assert!(o.reason.unwrap().contains(&format!("isn't this server's {PRODUCT_NAME} name: point it at {}", box_host("agentinitech.initech"))));
     // Off K2 Connect a relay address is just somewhere else.
-    let o = evaluate_with(&d, &Fake::new(proof(&d), &["192.0.2.50"]), &ips, "", &[relay]);
+    let o = evaluate_with(&d, &Fake::new(proof(&d), &["192.0.2.50"]), &ips, &own(""), &[relay]);
     assert!(!o.ok && o.path.is_none(), "{o:?}");
     // Path A is untouched.
-    let o = evaluate_with(&d, &Fake::new(proof(&d), &[BOX]), &ips, "initech", &[relay]);
+    let o = evaluate_with(&d, &Fake::new(proof(&d), &[BOX]), &ips, &own("initech"), &[relay]);
     assert_eq!((o.ok, o.path), (true, Some(PATH_DIRECT)));
 }
 
@@ -579,21 +584,21 @@ fn path_b_records_are_a_cname_or_alias_and_never_a_relay_address() {
     let _db = k2_core::db::scoped_for_test();
     let mut d = setup();
     d.relay_state = Some(domains::RELAY_CLAIMED.into());
-    let r = records_connect(&d, "initech");
+    let r = records_connect(&d, &own("initech"));
     assert_eq!(r.len(), 2);
     assert_eq!((r[0]["type"].as_str(), r[0]["name"].as_str(), r[0]["value"].as_str()), (Some("CNAME"), Some(HOST), Some(box_host("agentinitech.initech").as_str())));
     assert!(r[0]["note"].as_str().unwrap().contains("DNS-only"));
     assert_eq!(r[1]["type"], "TXT");
     let mut apex = d.clone();
     apex.hostname = "agentinitech.com".into();
-    let r = records_connect(&apex, "initech");
+    let r = records_connect(&apex, &own("initech"));
     assert_eq!((r[0]["type"].as_str(), r[0]["value"].as_str()), (Some("ALIAS"), Some(box_host("agentinitech.initech").as_str())));
     let note = r[0]["note"].as_str().unwrap();
     assert!(note.contains("ALIAS, ANAME or CNAME flattening") && note.contains("DNS-only"), "{note}");
-    for rec in records_connect(&d, "initech").iter().chain(r.iter()) {
+    for rec in records_connect(&d, &own("initech")).iter().chain(r.iter()) {
         assert!(!matches!(rec["type"].as_str(), Some("A") | Some("AAAA")), "no relay address is ever offered: {rec}");
     }
-    assert!(records_connect(&d, "").is_empty(), "off K2 Connect there is nothing to point at");
+    assert!(records_connect(&d, &own("")).is_empty(), "off K2 Connect there is nothing to point at");
     // Which path's records show.
     let advice_b = json!({"path": "b", "pathA": true, "pathB": {"available": true}});
     let advice_a = json!({"path": "a", "pathA": true, "pathB": {"available": true}});
@@ -677,11 +682,11 @@ fn the_boxs_own_token_is_not_the_proof_on_path_b() {
         b.relay_state = None;
         b
     };
-    assert_eq!(records_connect(&bare, "initech").len(), 1);
+    assert_eq!(records_connect(&bare, &own("initech")).len(), 1);
     let mut held = d.clone();
     held.relay_state = Some(domains::RELAY_CLAIMED.into());
     held.verify_token = PICKED.into();
-    assert_eq!(records_connect(&held, "initech")[1]["value"], format!("k2-verify={PICKED}"));
+    assert_eq!(records_connect(&held, &own("initech"))[1]["value"], format!("k2-verify={PICKED}"));
 }
 
 /// The owner turned the :80 redirect off: the claim says so; otherwise it is
@@ -820,7 +825,7 @@ fn the_control_plane_decides_a_relayed_names_fate() {
 
     // DNS moved: 30 days of failed box checks change nothing but the words.
     let moved = Fake::new(proof(&d), &["198.51.100.20"]);
-    let o = evaluate_with(&row(), &moved, &[BOX.parse().unwrap()], "initech", &["192.0.2.50".parse().unwrap()]);
+    let o = evaluate_with(&row(), &moved, &[BOX.parse().unwrap()], &own("initech"), &["192.0.2.50".parse().unwrap()]);
     assert!(!o.ok);
     assert_eq!(apply(&row(), &o, 1_000_000 + 30 * 24 * 3600), Next::Nothing);
     let r = row();
@@ -962,4 +967,39 @@ fn missing_three_times_over_half_an_hour_releases_and_nothing_less_does() {
     assert!(r.last_error.as_deref().unwrap().contains("no longer lists"), "{:?}", r.last_error);
     assert_eq!(relay_claims::MISSING_LISTS_TO_RELEASE, 3);
     assert_eq!(relay_claims::MISSING_MIN_SPAN_SECS, 30 * 60);
+}
+
+/// A K5 server that kept `<label>.k2.dev` (blocker 3), and one served in
+/// both of our zones: Path B points at the App's name in the zone the box
+/// is served in, a CNAME to it (or to the box's other served name) is this
+/// box's, and a name in a zone the box isn't served in is named as not this
+/// server's.
+#[test]
+fn brand_rule_path_b_follows_the_zone_the_box_is_served_in() {
+    let _db = k2_core::db::scoped_for_test();
+    let d = setup();
+    let ips: Vec<IpAddr> = vec![BOX.parse().unwrap()];
+    let relay: IpAddr = "192.0.2.50".parse().unwrap();
+    let built = k2_core::hosts::ZONE;
+    for kept in k2_core::hosts::ZONES[..2].iter().copied().filter(|z| *z != built) {
+        let only = OwnNames::in_zones("initech", &[kept]);
+        let r = records_connect(&d, &only);
+        assert_eq!(r[0]["value"].as_str(), Some(format!("agentinitech.initech.{kept}").as_str()), "{kept}");
+        let cname = |c: String| {
+            let mut f = Fake::new(proof(&d), &["192.0.2.50"]);
+            f.cname = Some(c);
+            f
+        };
+        let o = evaluate_with(&d, &cname(format!("agentinitech.initech.{kept}")), &ips, &only, &[relay]);
+        assert_eq!((o.ok, o.here, o.path), (true, true, Some(domains::PATH_CONNECT)), "{kept}");
+        let o = evaluate_with(&d, &cname(format!("agentinitech.initech.{built}")), &ips, &only, &[relay]);
+        assert!(!o.ok && o.path.is_none(), "served in {kept} alone: {o:?}");
+        let r = o.reason.expect("named");
+        assert!(r.contains(&format!("point it at agentinitech.initech.{kept}")), "{r}");
+        let both = OwnNames::in_zones("initech", &[kept, built]);
+        for z in [kept, built] {
+            let o = evaluate_with(&d, &cname(format!("agentinitech.initech.{z}")), &ips, &both, &[relay]);
+            assert_eq!((o.ok, o.here), (true, true), "served in both: {z}");
+        }
+    }
 }

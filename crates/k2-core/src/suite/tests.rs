@@ -412,12 +412,18 @@ fn an_address_is_one_label() {
     assert_eq!(normalize_address(" Team-Meet ").unwrap().as_deref(), Some("team-meet"));
     // An address under this build's box zone (k2.dev in brand k2).
     let z = crate::hosts::ZONE_SUFFIX;
-    assert_eq!(normalize_address(&format!("chat.lztek{z}")).unwrap().as_deref(), Some("chat"));
+    assert_eq!(normalize_address(&format!("chat.acme{z}")).unwrap().as_deref(), Some("chat"));
     assert_eq!(normalize_address("auto").unwrap(), None);
-    assert!(normalize_address(&format!("x.chat.lztek{z}")).unwrap_err().contains("one level"), "R12: one level only");
+    assert!(normalize_address(&format!("x.chat.acme{z}")).unwrap_err().contains("one level"), "R12: one level only");
     assert!(normalize_address("chat.example.com").unwrap_err().contains("own domain"), "1b: custom domains later");
     assert!(normalize_address("-bad").is_err());
     assert!(normalize_address(&"a".repeat(41)).is_err());
+    // Every zone a box's name may be under: a K5 box that kept k2.dev
+    // (blocker 3), a box moved to k5.dev.
+    for z in crate::hosts::BOX_NAME_ZONE_SUFFIXES {
+        assert_eq!(normalize_address(&format!("chat.acme{z}")).unwrap().as_deref(), Some("chat"), "{z}");
+        assert!(normalize_address(&format!("x.chat.acme{z}")).unwrap_err().contains("one level"), "{z}");
+    }
 }
 
 /// R7/R14: second copies get `<installId>-2`; a taken family label

@@ -63,6 +63,7 @@ pub mod ingress;
 pub mod lease;
 pub mod names;
 pub mod names_release;
+pub mod own_names;
 pub mod relay_list;
 pub mod render;
 pub mod subdomains;

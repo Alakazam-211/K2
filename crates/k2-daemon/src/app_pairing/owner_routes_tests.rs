@@ -364,3 +364,31 @@ fn shell_tab_pairing_check_is_the_apps_own() {
     assert_ne!(v["error"]["code"].as_str(), Some("owner_only"), "{v}");
     assert_eq!(st, 404, "another workspace's agent: {other}");
 }
+
+/// A K5 server that kept `<label>.k2.dev` (blocker 3): the App's pairing
+/// hosts and the QR's default host are under the zone the box is served
+/// in, both when served in both; never a built name it isn't served under.
+#[test]
+fn brand_rule_pairing_hosts_follow_the_zone_the_box_is_served_in() {
+    let f = fx("pzone");
+    k2_core::tunnel::names::reset_for_test();
+    let built = format!("{}.box.{}", f.app_id, k2_core::hosts::ZONE);
+    let hosts = crate::app_pairing::pairing_hosts(&f.app);
+    assert_eq!(hosts, vec![built.clone()], "no list: the build's zone");
+    assert_eq!(crate::app_pairing::default_host(&f.app, &hosts), Some(built.clone()));
+    let Some(kept) = crate::held_names_tests::other_zone() else {
+        return; // a partner: no list in our zones is its
+    };
+    let cfg = k2_core::tunnel::config::TunnelConfig { subdomain: "box".into(), token: "k2c_pairing_zone".into(), ..Default::default() };
+    k2_core::tunnel::config::save(&cfg).expect("tunnel config");
+    crate::held_names_tests::hold_here("box", &[kept], 1);
+    let kept_host = format!("{}.box.{kept}", f.app_id);
+    let hosts = crate::app_pairing::pairing_hosts(&f.app);
+    assert_eq!(hosts, vec![kept_host.clone()], "held on {kept}");
+    assert_eq!(crate::app_pairing::default_host(&f.app, &hosts), Some(kept_host.clone()));
+    crate::held_names_tests::hold_here("box", &[kept, k2_core::hosts::ZONE], 2);
+    let hosts = crate::app_pairing::pairing_hosts(&f.app);
+    assert_eq!(hosts, vec![kept_host.clone(), built], "served in both, the kept zone first");
+    assert_eq!(crate::app_pairing::default_host(&f.app, &hosts), Some(kept_host));
+    k2_core::tunnel::names::reset_for_test();
+}

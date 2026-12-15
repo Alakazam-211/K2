@@ -332,3 +332,37 @@ fn brand_rule_the_returned_host_must_sit_in_the_box_s_zone() {
         assert_eq!(ok(&bad), Err("turn_failed"), "{bad:?}");
     }
 }
+
+/// A K5 server that kept `<label>.k2.dev` (blocker 3): voice and server
+/// URLs under the zone the box is served in are this box's; the build's
+/// zone is not, unless the list serves the box there too. A partner's box
+/// keeps its own zone.
+#[test]
+fn brand_rule_voice_urls_follow_the_zone_the_box_is_served_in() {
+    let t = t();
+    let ok = |url: &str| crate::sew::voice::check_voice_url(&t.env(), url).map_err(|f| f.code);
+    let https = |url: &str| crate::sew::voice::check_https_url(&t.env(), url).map_err(|f| f.code);
+    let built = k2_core::hosts::ZONE;
+    assert_eq!(ok(&format!("wss://voice.lumon.{built}")).as_deref(), Ok(format!("wss://voice.lumon.{built}").as_str()), "no list");
+    let Some(kept) = crate::held_names_tests::other_zone() else {
+        return; // a partner: no list in our zones is its
+    };
+    assert_eq!(ok(&format!("wss://voice.lumon.{kept}")), Err("url_not_on_this_box"), "no list: {kept} is not this box's");
+    t.hold(kept, None, 1);
+    for url in [format!("wss://voice.lumon.{kept}"), format!("wss://hearth.lumon.{kept}"), format!("wss://lumon.{kept}")] {
+        assert_eq!(ok(&url).as_deref(), Ok(url.as_str()), "held on {kept}: {url}");
+    }
+    assert_eq!(https(&format!("https://lumon.{kept}")).as_deref(), Ok(format!("https://lumon.{kept}").as_str()));
+    assert_eq!(ok(&format!("wss://voice.lumon.{built}")), Err("url_not_on_this_box"), "held on {kept} alone");
+    assert_eq!(ok(&format!("wss://voice.otherbox.{kept}")), Err("url_not_on_this_box"), "another box");
+    assert_eq!(crate::sew::voice::default_voice_url("lumon"), format!("wss://voice.lumon.{kept}"), "the default is accepted");
+    let cfg = k2_core::tunnel::config::TunnelConfig { token: "tok-zone-both".to_string(), ..Default::default() };
+    let body = format!(
+        r#"{{"names":[{{"zone":"{kept}","fqdn":"lumon.{kept}"}},{{"zone":"{built}","fqdn":"lumon.{built}"}}],"primaryZone":"{kept}","namesVersion":9,"namesStatus":"ok"}}"#
+    );
+    assert_eq!(names::apply_json_for_test(&body, &cfg), names::ApplyOutcome::Replaced);
+    for z in [kept, built] {
+        let url = format!("wss://voice.lumon.{z}");
+        assert_eq!(ok(&url).as_deref(), Ok(url.as_str()), "served in both: {z}");
+    }
+}

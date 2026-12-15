@@ -78,8 +78,8 @@ pub fn bind(env: &Env, app_id: &str) -> R<Value> {
                 "meet_bound",
                 409,
                 format!(
-                    "meet.{label}.{} is bound to App '{other}'; unbind it first ({CLI_NAME} hostchat meet unbind)",
-                    k2_core::hosts::ZONE
+                    "{} is bound to App '{other}'; unbind it first ({CLI_NAME} hostchat meet unbind)",
+                    meet_url(&label).trim_start_matches("https://")
                 ),
             ));
         }

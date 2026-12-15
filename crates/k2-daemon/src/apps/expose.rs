@@ -131,7 +131,7 @@ fn answer(app: &AppRow, tunnel: bool, changed: bool, left: Option<String>) -> J 
     let url = super::origins::nested_origin(
         &app.app_id,
         if tunnel { ps::EXPOSE_TUNNEL } else { ps::EXPOSE_LOCAL },
-        &super::origins::box_subdomain(),
+        &super::origins::box_names(),
     );
     let next = if changed {
         format!(

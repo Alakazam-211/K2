@@ -153,10 +153,15 @@ pub fn name_from(raw: &str) -> Option<String> {
     (out.starts_with(|c: char| c.is_ascii_lowercase()) && !out.contains("--")).then_some(out)
 }
 
-/// The App's public host for `app_id` on box `sub` (`None` without K2
-/// Connect: the files use a placeholder and say so).
-fn host_for(app_id: &str, sub: Option<&str>) -> Option<String> {
-    sub.filter(|s| !s.trim().is_empty()).map(|s| format!("{app_id}.{}.{}", s.trim(), crate::tunnel::config::SUBDOMAIN_HOST))
+/// The App's public host for `app_id` on box `sub`, under `box_name` when
+/// given (`None` without K2 Connect: the files use a placeholder and say
+/// so).
+fn host_for(app_id: &str, sub: Option<&str>, box_name: Option<&str>) -> Option<String> {
+    let sub = sub.map(str::trim).filter(|s| !s.is_empty())?;
+    match box_name.map(str::trim).filter(|b| !b.is_empty()) {
+        Some(b) => Some(format!("{app_id}.{}", b.to_ascii_lowercase())),
+        None => Some(format!("{app_id}.{}", crate::hosts::box_host(sub))),
+    }
 }
 
 /// A server App already on this box (`--app`), as the daemon read it.
@@ -178,6 +183,10 @@ pub struct Options<'a> {
     pub name: Option<&'a str>,
     /// This box's K2 Connect subdomain, for the App's URL.
     pub sub: Option<&'a str>,
+    /// This box's own primary name (`<sub>.<zone>`, the zone it is served
+    /// in: `tunnel::own_names`), when the caller knows it: the App's URL
+    /// goes under it. `None`: `<sub>` under the build's zone.
+    pub box_name: Option<&'a str>,
     /// `--app`: wire the shell to this App instead of a new `<name>-web`.
     pub existing: Option<&'a ExistingApp>,
     /// `--voice`: the mic and camera permission keys.
@@ -226,7 +235,7 @@ pub fn plan_with(folder: &Path, template: &str, o: &Options) -> Result<Plan, Tem
     if let Some((_, msg)) = crate::deploy::app_id_problem(&app_id) {
         return Err(err(codes::NAME_INVALID, format!("{msg} (from --name {base})")));
     }
-    let host = host_for(&app_id, sub);
+    let host = host_for(&app_id, sub, o.box_name);
     let mut p = Plan { template: template.to_string(), folder: folder.display().to_string(), name: base.clone(), files: Vec::new(), next: Vec::new(), notes: Vec::new() };
     if host.is_none() {
         p.notes.push(format!(

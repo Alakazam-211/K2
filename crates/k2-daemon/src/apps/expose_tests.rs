@@ -67,8 +67,8 @@ fn the_owner_exposes_an_installed_app_without_recreating_it() {
     assert_eq!(after[0].subject_id, dana.id);
     // The App's origins name the label from its next start.
     assert_eq!(
-        super::origins::nested_origin("xpjobs1", &expose_of(&svc), "box").as_deref(),
-        Some(format!("https://xpjobs1.box.{}", k2_core::tunnel::config::SUBDOMAIN_HOST).as_str())
+        super::origins::nested_origin("xpjobs1", &expose_of(&svc), &super::origins::OwnNames::in_zones("box", &[k2_core::hosts::ZONE])).as_deref(),
+        Some(format!("https://xpjobs1.box.{}", k2_core::hosts::ZONE).as_str())
     );
 
     // Again: nothing to do.

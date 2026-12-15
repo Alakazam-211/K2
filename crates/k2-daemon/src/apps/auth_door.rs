@@ -1115,12 +1115,11 @@ pub fn door_status_response(app_id: &str, svc: &str) -> CliResponse {
     };
     let on = door_service(app_id).is_some();
     let label_door = crate::app_pairing::front_rewrites(svc).is_ok();
-    let sub = crate::apps::origins::box_subdomain();
-    let suffix = (!sub.is_empty()).then(|| format!(".{sub}.{}", k2_core::tunnel::config::SUBDOMAIN_HOST));
+    let own = crate::apps::origins::box_names();
     let hosts: Vec<J> = crate::app_pairing::pairing_hosts(svc)
         .into_iter()
         .map(|h| {
-            let label = suffix.as_deref().is_some_and(|s| h.ends_with(s));
+            let label = own.label_under(&h).is_some();
             json!({ "host": h, "door": on && (!label || label_door) })
         })
         .collect();

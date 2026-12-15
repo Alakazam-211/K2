@@ -53,6 +53,7 @@ use k2_core::domains::{
     STATE_WAITING_DNS,
 };
 use k2_core::{cli_name, log_debug, login_name, product_name};
+use k2_core::tunnel::own_names::OwnNames;
 use k2_core::brand::{CLI_NAME, LOGIN_NAME, PRODUCT_NAME};
 
 /// A served name keeps serving this long after its re-checks start failing.
@@ -433,22 +434,12 @@ pub struct Outcome {
     pub seen: Vec<String>,
 }
 
-/// This box's k2.dev name (`<sub>.k2.dev`), or `None` off K2 Connect.
-fn box_k2_name(sub: &str) -> Option<String> {
-    let sub = sub.trim().to_ascii_lowercase();
-    (!sub.is_empty()).then(|| format!("{sub}.{}", k2_core::tunnel::config::SUBDOMAIN_HOST))
-}
-
-/// `name` is this box's k2.dev name or a name under it.
-fn is_box_k2_name(name: &str, box_name: &str) -> bool {
-    let n = name.trim().trim_end_matches('.').to_ascii_lowercase();
-    n == box_name || n.ends_with(&format!(".{box_name}"))
-}
-
-/// The k2.dev name a Path B record points at: the App's own
-/// `<app>.<box>.k2.dev` (K2 Web guidance, 11-01). `None` off K2 Connect.
-pub fn path_b_target(app: &str, sub: &str) -> Option<String> {
-    box_k2_name(sub).map(|b| format!("{}.{b}", app.trim().to_ascii_lowercase()))
+/// The name a Path B record points at: the App's own `<app>.<box name>`
+/// (K2 Web guidance, 11-01), under the box's primary name (the zone it is
+/// served in: `<label>.k2.dev` on a K5 box that kept it). `None` off K2
+/// Connect.
+pub fn path_b_target(app: &str, own: &OwnNames) -> Option<String> {
+    own.nested(app)
 }
 
 /// Most CNAME hops followed.
@@ -456,8 +447,8 @@ const MAX_CNAME_HOPS: usize = 8;
 
 /// Check `d` against DNS (pure given `lk` and the box's addresses), with
 /// K2's relay addresses as last resolved (`relay_addrs`).
-pub fn evaluate(d: &AppDomain, lk: &dyn Lookup, box_ips: &[IpAddr], sub: &str) -> Outcome {
-    evaluate_with(d, lk, box_ips, sub, &crate::relay_addrs::addrs())
+pub fn evaluate(d: &AppDomain, lk: &dyn Lookup, box_ips: &[IpAddr], own: &OwnNames) -> Outcome {
+    evaluate_with(d, lk, box_ips, own, &crate::relay_addrs::addrs())
 }
 
 /// [`evaluate`] with the relay addresses given (tests).
@@ -467,7 +458,7 @@ pub fn evaluate(d: &AppDomain, lk: &dyn Lookup, box_ips: &[IpAddr], sub: &str) -
 /// ANAME or flattened apex), A/AAAA records that are all K2's relays or
 /// this box's k2.dev name's own addresses. A chain ending at another k2.dev
 /// name, or answers mixing the relays with anything else, is named.
-pub fn evaluate_with(d: &AppDomain, lk: &dyn Lookup, box_ips: &[IpAddr], sub: &str, relay_ips: &[IpAddr]) -> Outcome {
+pub fn evaluate_with(d: &AppDomain, lk: &dyn Lookup, box_ips: &[IpAddr], own: &OwnNames, relay_ips: &[IpAddr]) -> Outcome {
     let mut problems: Vec<String> = Vec::new();
     let (txt_name, txt_value) = d.txt();
     let txt_ok = match lk.txt(&txt_name) {
@@ -480,8 +471,7 @@ pub fn evaluate_with(d: &AppDomain, lk: &dyn Lookup, box_ips: &[IpAddr], sub: &s
     if !txt_ok && problems.is_empty() {
         problems.push(format!("TXT {txt_name} \"{txt_value}\" is not visible yet"));
     }
-    let box_name = box_k2_name(sub);
-    let target = path_b_target(&d.app, sub);
+    let target = path_b_target(&d.app, own);
     // Path B by CNAME: follow the chain.
     let mut chain: Vec<String> = Vec::new();
     let mut cur = d.hostname.clone();
@@ -489,7 +479,7 @@ pub fn evaluate_with(d: &AppDomain, lk: &dyn Lookup, box_ips: &[IpAddr], sub: &s
         let Some(c) = lk.cname(&cur) else { break };
         let c = c.trim().trim_end_matches('.').to_ascii_lowercase();
         chain.push(c.clone());
-        if box_name.as_deref().is_some_and(|b| is_box_k2_name(&c, b)) {
+        if own.is_or_under(&c) {
             let ok = txt_ok;
             return Outcome {
                 txt_ok,
@@ -500,7 +490,7 @@ pub fn evaluate_with(d: &AppDomain, lk: &dyn Lookup, box_ips: &[IpAddr], sub: &s
                 seen: chain,
             };
         }
-        if c == k2_core::tunnel::config::SUBDOMAIN_HOST || c.ends_with(&format!(".{}", k2_core::tunnel::config::SUBDOMAIN_HOST)) {
+        if k2_core::hosts::in_zone(&c) {
             problems.push(format!(
                 "{} points at {c}, which isn't this server's {PRODUCT_NAME} name: point it at {}",
                 d.hostname,
@@ -516,7 +506,7 @@ pub fn evaluate_with(d: &AppDomain, lk: &dyn Lookup, box_ips: &[IpAddr], sub: &s
     // own k2.dev name's address, which is the relay it is on).
     let relays: Vec<IpAddr> = {
         let mut v: Vec<IpAddr> = relay_ips.to_vec();
-        if let Some(b) = box_name.as_deref() {
+        for b in own.all() {
             if let Ok(a) = lk.addrs(b) {
                 v.extend(a);
             }
@@ -527,7 +517,7 @@ pub fn evaluate_with(d: &AppDomain, lk: &dyn Lookup, box_ips: &[IpAddr], sub: &s
     match &answer {
         Ok(addrs)
             if !addrs.is_empty()
-                && box_name.is_some()
+                && !own.is_empty()
                 && addrs.iter().all(|a| relays.contains(a))
                 && !addrs.iter().all(|a| box_ips.contains(a)) =>
         {
@@ -542,7 +532,7 @@ pub fn evaluate_with(d: &AppDomain, lk: &dyn Lookup, box_ips: &[IpAddr], sub: &s
             };
         }
         Ok(addrs)
-            if box_name.is_some()
+            if !own.is_empty()
                 && addrs.iter().any(|a| relays.contains(a) && !box_ips.contains(a))
                 && addrs.iter().any(|a| !relays.contains(a)) =>
         {
@@ -762,8 +752,8 @@ pub fn check_with(host: &str, lk: &dyn Lookup, issue: &dyn Fn(&str)) -> Option<(
         let _ = domains::set_app_state(&conn, host, STATE_VERIFYING, d.last_error.as_deref());
     }
     let ips = box_ips();
-    let sub = crate::apps::origins::box_subdomain();
-    let mut o = evaluate(&d, lk, &ips, &sub);
+    let own = crate::apps::origins::box_names();
+    let mut o = evaluate(&d, lk, &ips, &own);
     // Path B: K2 Connect picks the TXT value, so the claim comes before any
     // TXT check: when DNS already shows Path B, or when Path B is what K2
     // shows for a name not yet on either path. A name DNS shows on this box
@@ -772,7 +762,7 @@ pub fn check_with(host: &str, lk: &dyn Lookup, issue: &dyn Fn(&str)) -> Option<(
         match super::relay_claims::with_api(|api| super::relay_claims::ensure_claim(&d, api)) {
             Ok(()) => {
                 d = get(host)?;
-                o = evaluate(&d, lk, &ips, &sub);
+                o = evaluate(&d, lk, &ips, &own);
             }
             // No claim: only that is said. What DNS or the TXT would need
             // comes with K2 Connect's answer (the box's token proves nothing).
@@ -1103,8 +1093,8 @@ pub fn records_direct(d: &AppDomain) -> Vec<J> {
 /// `relay_claims::txt_pending_words`).
 /// Every line DNS-only. No `A` records at the relays: their addresses are
 /// not promised. Empty off K2 Connect.
-pub fn records_connect(d: &AppDomain, sub: &str) -> Vec<J> {
-    let Some(target) = path_b_target(&d.app, sub) else { return Vec::new() };
+pub fn records_connect(d: &AppDomain, own: &OwnNames) -> Vec<J> {
+    let Some(target) = path_b_target(&d.app, own) else { return Vec::new() };
     let apex = d.hostname.eq_ignore_ascii_case(&d.apex);
     let first = if apex {
         json!({
@@ -1154,7 +1144,7 @@ pub fn records_for(d: &AppDomain, advice: &J) -> Vec<J> {
         return Vec::new();
     }
     if shown_path(d, advice) == domains::PATH_CONNECT {
-        return records_connect(d, &crate::apps::origins::box_subdomain());
+        return records_connect(d, &crate::apps::origins::box_names());
     }
     records_direct(d)
 }

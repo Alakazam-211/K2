@@ -751,3 +751,20 @@ fn templates_name_this_brand() {
         }
     }
 }
+
+/// A K5 server that kept `<label>.k2.dev` (blocker 3): the daemon hands
+/// the box's own primary name, and the App's URL goes under it, never the
+/// build's zone; without it, the build's zone as before.
+#[test]
+fn brand_rule_the_apps_host_follows_the_box_name_given() {
+    for zone in &crate::hosts::ZONES[..2] {
+        let d = Dir::new("tpl-box-name");
+        let name = format!("box.{zone}");
+        let o = Options { name: Some("jobs"), sub: Some("box"), box_name: Some(&name), ..Options::default() };
+        let p = plan_with(&d.0, "node-api", &o).expect("plan");
+        assert!(p.next.iter().any(|s| s.contains(&format!("https://jobs-api.box.{zone}/"))), "{zone}: {:?}", p.next);
+    }
+    let d = Dir::new("tpl-box-name-none");
+    let p = plan(&d.0, "node-api", Some("jobs"), Some("box")).expect("plan");
+    assert!(p.next.iter().any(|s| s.contains(&format!("https://jobs-api.box.{ZONE}/"))), "{:?}", p.next);
+}

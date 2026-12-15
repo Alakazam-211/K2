@@ -50,6 +50,7 @@ pub(crate) fn route(who: &Who, body: &[u8]) -> R<J> {
     })?;
     let dry = v.get("dryRun").and_then(J::as_bool).unwrap_or(false);
     let sub = super::origins::box_subdomain();
+    let own = super::origins::box_names();
     let voice = v.get("voice").and_then(J::as_bool).unwrap_or(false);
     let existing = match s(&v, "app") {
         // Before the App is looked up, so the template's own refusal wins.
@@ -60,7 +61,7 @@ pub(crate) fn route(who: &Who, body: &[u8]) -> R<J> {
         None => None,
     };
     let facts = (template == "tauri").then(|| ci_facts(&folder));
-    let options = app_templates::Options { name: s(&v, "name"), sub: Some(sub.as_str()).filter(|x| !x.is_empty()), existing: existing.as_ref(), voice, ci: facts.as_ref() };
+    let options = app_templates::Options { name: s(&v, "name"), sub: Some(sub.as_str()).filter(|x| !x.is_empty()), box_name: own.primary(), existing: existing.as_ref(), voice, ci: facts.as_ref() };
     let plan = app_templates::plan_with(&folder, template, &options).map_err(refusal)?;
     let mut out = app_templates::plan_json(&plan, dry);
     out["ok"] = json!(true);

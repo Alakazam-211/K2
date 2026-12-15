@@ -332,8 +332,7 @@ fn app_hosts() -> Vec<String> {
         let conn = db.lock();
         k2_core::published_services::list_all(&conn).unwrap_or_default()
     };
-    let sub = crate::apps::origins::box_subdomain();
-    let label = |name: &str| format!("{}.{sub}.{}", name.trim().to_ascii_lowercase(), k2_core::tunnel::config::SUBDOMAIN_HOST);
+    let own = crate::apps::origins::box_names();
     let mut out = Vec::new();
     for svc in services {
         for o in crate::apps::origins::for_service(&svc.id, &svc.name) {
@@ -341,13 +340,9 @@ fn app_hosts() -> Vec<String> {
                 out.push(h);
             }
         }
-        if !sub.is_empty() && !svc.name.trim().is_empty() {
-            out.push(label(&svc.name));
-        }
+        out.extend(own.nested_all(&svc.name));
     }
-    if !sub.is_empty() {
-        out.extend(k2_core::tunnel::subdomains::current().targets.keys().map(|l| label(l)));
-    }
+    out.extend(k2_core::tunnel::subdomains::current().targets.keys().flat_map(|l| own.nested_all(l)));
     out
 }
 
@@ -1709,6 +1704,33 @@ pub fn run_card(params: &Value, answer: &str, _by: &str) -> Result<Value, String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A K5 server that kept `<label>.k2.dev` (blocker 3): an App's label
+    /// host is under the zone the box is served in (both, served in both),
+    /// so it is never taken for K2's own front door there.
+    #[test]
+    fn brand_rule_app_hosts_follow_the_zone_the_box_is_served_in() {
+        let _db = k2_core::db::scoped_for_test();
+        let held = crate::held_names_tests::HeldBox::paired("box");
+        {
+            let db = k2_core::db::shared();
+            let conn = db.lock();
+            k2_core::published_services::insert(&conn, "ws-iz", "jobs", "app", "/x", 0, "tunnel", "running", "cmd", "").expect("service");
+        }
+        let built = format!("jobs.box.{}", k2_core::hosts::ZONE);
+        assert!(app_hosts().contains(&built), "no list: the build's zone");
+        let Some(kept) = crate::held_names_tests::other_zone() else {
+            return; // a partner: no list in our zones is its
+        };
+        held.hold("box", &[kept], 1);
+        let hosts = app_hosts();
+        let kept_host = format!("jobs.box.{kept}");
+        assert!(hosts.contains(&kept_host) && !hosts.contains(&built), "held on {kept}: {hosts:?}");
+        assert!(front_door_base(&format!("https://{kept_host}"), &hosts).is_err(), "an App's host is never the front door");
+        held.hold("box", &[kept, k2_core::hosts::ZONE], 2);
+        let hosts = app_hosts();
+        assert!(hosts.contains(&kept_host) && hosts.contains(&built), "served in both: {hosts:?}");
+    }
 
     /// Verification review 2026-10-26, item 2: K2's own page only on an
     /// https front door (or exact localhost) that no App answers on.

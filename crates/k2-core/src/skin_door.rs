@@ -20,7 +20,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::frame_policy::FramePolicy;
 use crate::skin::{self, SkinFrontDoor};
-use crate::tunnel::config::SUBDOMAIN_HOST;
 use crate::brand::CLI_NAME;
 
 /// Loopback listen for nested Internal + localhost. Not 38471 (air-gap), not 443.
@@ -878,13 +877,11 @@ fn target_is_caddy_loopback(target: &str) -> bool {
     )
 }
 
+/// `skin.<box name>`: under the box's primary name, in the zone it is
+/// served in (`<label>.k2.dev` on a K5 box that kept it). `None` with no
+/// subdomain.
 fn nested_host_from_cfg(cfg: &crate::tunnel::config::TunnelConfig) -> Option<String> {
-    let sub = cfg.subdomain.trim();
-    if sub.is_empty() {
-        None
-    } else {
-        Some(format!("skin.{sub}.{SUBDOMAIN_HOST}"))
-    }
+    crate::tunnel::own_names::OwnNames::of(&cfg.subdomain).nested(NESTED_LABEL)
 }
 
 fn skip_cp_register() -> bool {
@@ -1789,5 +1786,27 @@ mod tests {
             "nested label targeting the SPA is not the Caddy front door"
         );
         crate::tunnel::subdomains::store((*prev).clone());
+    }
+
+    /// A K5 server that kept `<label>.k2.dev` (blocker 3): the front door's
+    /// nested host is under the zone the box is served in; with no list,
+    /// the build's zone as before.
+    #[test]
+    fn brand_rule_the_front_door_host_follows_the_zone_the_box_is_served_in() {
+        with_temp_home(|| {
+            crate::tunnel::names::reset_for_test();
+            let cfg = crate::tunnel::config::TunnelConfig { token: "k2c_front_door".into(), subdomain: "dharma".into(), ..Default::default() };
+            crate::tunnel::config::save(&cfg).expect("save tunnel.json");
+            assert_eq!(empty_nested_with_cfg().host, Some(format!("skin.{}", crate::hosts::box_host("dharma"))));
+            if crate::brand::IS_OURS {
+                let kept = crate::hosts::ZONES[..2].iter().copied().find(|z| *z != crate::hosts::ZONE).expect("our other zone");
+                let body = format!(
+                    r#"{{"names":[{{"zone":"{kept}","fqdn":"dharma.{kept}"}}],"primaryZone":"{kept}","namesVersion":1,"namesStatus":"ok"}}"#
+                );
+                assert_eq!(crate::tunnel::names::apply_json_for_test(&body, &cfg), crate::tunnel::names::ApplyOutcome::Replaced);
+                assert_eq!(empty_nested_with_cfg().host, Some(format!("skin.dharma.{kept}")));
+            }
+            crate::tunnel::names::reset_for_test();
+        });
     }
 }

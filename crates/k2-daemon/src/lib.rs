@@ -807,6 +807,8 @@ pub mod daemon_main;
 
 #[cfg(test)]
 mod test_support;
+#[cfg(test)]
+mod held_names_tests;
 /// A throwaway Postgres server for real-Postgres tests (compute jobs only).
 #[cfg(test)]
 pub(crate) mod test_pg;

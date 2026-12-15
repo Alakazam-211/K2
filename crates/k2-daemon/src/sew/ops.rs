@@ -556,7 +556,9 @@ impl SewOps for RealOps {
         } else {
             primary
         };
-        let label = label.strip_suffix(k2_core::hosts::ZONE_SUFFIX).map(str::to_string).unwrap_or(label);
+        // A label saved with its zone, in either zone a box's name may be
+        // under (a K5 box that kept `<label>.k2.dev`): the bare label.
+        let label = k2_core::hosts::split_box_label(&label).0.to_string();
         (!label.is_empty() && !label.contains('.')).then_some(label)
     }
     fn bound_apexes(&self) -> Vec<String> {

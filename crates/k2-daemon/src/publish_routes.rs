@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use k2_core::db::schema::{SelfUnclaim, SubdomainWorkspace};
-use k2_core::tunnel::config::SUBDOMAIN_HOST;
+use k2_core::tunnel::own_names::OwnNames;
 
 use crate::cli::{need_project, opt_param, str_param};
 use crate::cli_response::CliResponse;
@@ -604,8 +604,10 @@ fn forbidden_sticker() -> CliResponse {
 }
 
 /// Same rules as renderer `nestedPublicUrl`: https public_url host prefix,
-/// else `https://<label>.<primary>.k2.dev`, else null. Never fabricates.
-pub(crate) fn nested_public_url(label: &str, primary: &str, public_url: Option<&str>) -> Option<String> {
+/// else `https://<label>.<box name>` under the box's primary name (`own`:
+/// the zone it is served in, `<primary>.k2.dev` on a K5 box that kept it),
+/// else null. Never fabricates.
+pub(crate) fn nested_public_url(label: &str, own: &OwnNames, public_url: Option<&str>) -> Option<String> {
     let clean_label = label.trim();
     if clean_label.is_empty() {
         return None;
@@ -616,13 +618,7 @@ pub(crate) fn nested_public_url(label: &str, primary: &str, public_url: Option<&
             return Some(format!("https://{clean_label}.{host}"));
         }
     }
-    let clean_primary = primary.trim();
-    if !clean_primary.is_empty() {
-        return Some(format!(
-            "https://{clean_label}.{clean_primary}.{SUBDOMAIN_HOST}"
-        ));
-    }
-    None
+    own.primary().map(|p| format!("https://{clean_label}.{p}"))
 }
 
 /// GET /cli/publish/leftovers?project= — this workspace's 0074 labels
@@ -647,6 +643,7 @@ fn handle_leftovers(params: &HashMap<String, String>) -> CliResponse {
     };
     let cache = k2_core::tunnel::subdomains::current();
     let public_url = k2_core::tunnel::tunnel_status().public_url;
+    let own = OwnNames::of(&cache.primary);
     let leftovers: Vec<serde_json::Value> = stored
         .into_iter()
         .map(|(label, stored_target)| {
@@ -654,7 +651,7 @@ fn handle_leftovers(params: &HashMap<String, String>) -> CliResponse {
                 Some(t) if !t.is_empty() => t.clone(),
                 _ => stored_target,
             };
-            let url = nested_public_url(&label, &cache.primary, public_url.as_deref());
+            let url = nested_public_url(&label, &own, public_url.as_deref());
             serde_json::json!({
                 "label": label,
                 "target": target,
@@ -2064,20 +2061,27 @@ mod tests {
 
     #[test]
     fn nested_public_url_matches_renderer_rules() {
+        let own = |sub: &str| OwnNames::in_zones(sub, &[k2_core::hosts::ZONE]);
         assert_eq!(
-            nested_public_url("staging", "rosita", Some("https://rosita.k2.dev")),
+            nested_public_url("staging", &own("rosita"), Some("https://rosita.k2.dev")),
             Some("https://staging.rosita.k2.dev".into())
         );
         // No public URL: built under this build's box zone.
         assert_eq!(
-            nested_public_url("staging", "rosita", None),
+            nested_public_url("staging", &own("rosita"), None),
             Some(format!("https://{}", k2_core::hosts::box_host("staging.rosita")))
         );
-        assert_eq!(nested_public_url("staging", "", None), None);
+        assert_eq!(nested_public_url("staging", &own(""), None), None);
         assert_eq!(
-            nested_public_url("", "rosita", Some("https://x.k2.dev")),
+            nested_public_url("", &own("rosita"), Some("https://x.k2.dev")),
             None
         );
+        // A K5 box that kept `<label>.k2.dev` (blocker 3): under the zone
+        // it is served in, whichever brand built it.
+        for z in &k2_core::hosts::ZONES[..2] {
+            let kept = OwnNames::in_zones("rosita", &[z]);
+            assert_eq!(nested_public_url("staging", &kept, None), Some(format!("https://staging.rosita.{z}")), "{z}");
+        }
     }
 
     fn claim_params(project: &str, label: &str, target: Option<&str>) -> HashMap<String, String> {

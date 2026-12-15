@@ -523,11 +523,11 @@ pub fn normalize_address(raw: &str) -> Result<Option<String>, String> {
     if t == "auto" {
         return Ok(None);
     }
-    let host = crate::tunnel::config::SUBDOMAIN_HOST;
-    let first = if t.ends_with(&format!(".{host}")) {
-        // `<label>.<box>.k2.dev`: one level under the box only (R12).
-        let parts: Vec<&str> = t.split('.').collect();
-        if parts.len() != 4 {
+    let first = if let Some(zone) = crate::hosts::box_zone_suffix_of(&t) {
+        // `<label>.<box>.<zone>`, in either zone a box's name may be under
+        // (a K5 box that kept k2.dev): one level under the box only (R12).
+        let parts: Vec<&str> = t[..t.len() - zone.len()].split('.').collect();
+        if parts.len() != 2 {
             return Err(format!("{raw} is more than one level under your box: an address is one label (chat, team-meet)"));
         }
         parts[0].to_string()

@@ -80,12 +80,13 @@ pub(crate) fn handle(path: &str, who: &Who, body: &[u8], params: &HashMap<String
     }
 }
 
-/// A dotted name outside k2.dev (`app.customer.com`): a custom domain
-/// (0.46.6, vs-live CD-A3). `jobs` and `jobs.<box>.k2.dev` stay labels.
+/// A dotted name outside our zones (`app.customer.com`): a custom domain
+/// (0.46.6, vs-live CD-A3). `jobs` and `jobs.<box>.<zone>` stay labels, in
+/// either zone a box's name may be under (a K5 box that kept k2.dev), and
+/// no other name in a zone of ours is a custom domain.
 pub(crate) fn is_custom_host(raw: &str) -> bool {
     let t = raw.trim().trim_end_matches('.').to_ascii_lowercase();
-    let k2 = k2_core::tunnel::config::SUBDOMAIN_HOST;
-    t.contains('.') && t != k2 && !t.ends_with(&format!(".{k2}"))
+    t.contains('.') && !k2_core::hosts::in_zone(&t)
 }
 
 fn host_arg(v: &J) -> R<String> {
@@ -113,7 +114,7 @@ fn custom_json(d: &k2_core::domains::AppDomain) -> J {
     v["recordsPath"] = json!(shown);
     v["recordsByPath"] = json!({
         "direct": flow::records_direct(d),
-        "connect": flow::records_connect(d, &super::origins::box_subdomain()),
+        "connect": flow::records_connect(d, &super::origins::box_names()),
     });
     // No records to show (a desktop without Path B): the setup line says
     // what it needs; no DNS step to send anyone on.
@@ -508,11 +509,11 @@ fn custom_primary(who: &Who, body: &[u8]) -> R<J> {
     }))
 }
 
-/// `jobs`, or `jobs.<box>.k2.dev` → `jobs`.
+/// `jobs`, or `jobs.<box>.<zone>` → `jobs` (either zone a box's name may
+/// be under).
 pub(crate) fn label_of(raw: &str) -> R<String> {
     let t = raw.trim().trim_end_matches('.').to_ascii_lowercase();
-    let suffix = format!(".{}", k2_core::tunnel::config::SUBDOMAIN_HOST);
-    let first = if t.ends_with(&suffix) { t.split('.').next().unwrap_or("").to_string() } else { t };
+    let first = if k2_core::hosts::box_zone_suffix_of(&t).is_some() { t.split('.').next().unwrap_or("").to_string() } else { t };
     k2_core::tunnel::client_ip_labels::normalize_label(&first).map_err(|e| no(codes::BAD_REQUEST, 400, e))
 }
 
@@ -539,8 +540,8 @@ fn list(who: &Who, params: &HashMap<String, String>) -> R<J> {
         let conn = db.lock();
         k2_core::domains::app_domains_for(&conn, &app.app_id).map_err(db_err)?
     };
-    let sub = super::origins::box_subdomain();
-    let host = |l: &str| (!sub.is_empty()).then(|| format!("{l}.{sub}.{}", k2_core::tunnel::config::SUBDOMAIN_HOST));
+    let own = super::origins::box_names();
+    let host = |l: &str| own.nested(l);
     Ok(json!({
         "ok": true,
         "app": app.app_id,
@@ -826,6 +827,10 @@ mod tests {
     fn labels_and_hosts_normalise() {
         assert_eq!(label_of("Agents").unwrap(), "agents");
         assert_eq!(label_of(&format!("agents.initech.{}", k2_core::tunnel::config::SUBDOMAIN_HOST)).unwrap(), "agents");
+        // Either zone a box's name may be under (a K5 box that kept k2.dev).
+        for z in k2_core::hosts::BOX_NAME_ZONES {
+            assert_eq!(label_of(&format!("agents.initech.{z}")).unwrap(), "agents", "{z}");
+        }
         assert!(label_of("-bad").is_err());
         assert!(label_of("a_b").is_err());
         assert_eq!(loopback_port("127.0.0.1:3001"), Some(3001));
@@ -899,6 +904,12 @@ mod custom_tests {
         // The box zone's names (k2.dev in brand k2, k5.dev in brand k5).
         assert!(!is_custom_host(&k2_core::hosts::box_host("agents.initech")));
         assert!(!is_custom_host(k2_core::hosts::ZONE));
+        // Our other zone too: a K5 box that kept `<label>.k2.dev` names its
+        // Apps there, and nothing in a zone of ours is a custom domain.
+        for z in &k2_core::hosts::ZONES[..2] {
+            assert!(!is_custom_host(&format!("agents.initech.{z}")), "{z}");
+            assert!(!is_custom_host(z), "{z}");
+        }
         for p in ["/cli/app/domain/check", "/cli/app/domain/primary", "/cli/app/domain/add", "/cli/app/domain/rm"] {
             assert!(crate::apps::routes::is_post_route(p), "{p} is POST-only (405 on GET, PRD test 10)");
         }

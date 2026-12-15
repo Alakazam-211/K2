@@ -136,7 +136,8 @@ fn usable_label(raw: &str, passport_ws: Option<&str>) -> Result<String, CliRespo
 
 fn site_url(label: &str) -> Option<String> {
     let public_url = k2_core::tunnel::tunnel_status().public_url;
-    crate::publish_routes::nested_public_url(label, &crate::publish_runtime::primary_host(), public_url.as_deref())
+    let own = k2_core::tunnel::own_names::OwnNames::of(&crate::publish_runtime::primary_host());
+    crate::publish_routes::nested_public_url(label, &own, public_url.as_deref())
 }
 
 /// What a site listens on beyond loopback, right now (PV-4, PA-5): its service
@@ -386,17 +387,13 @@ fn label_of_url(url: &str) -> Option<(String, String)> {
         Some(i) => (&rest[..i], &rest[i..]),
         None => (rest, "/"),
     };
-    let host = host.to_ascii_lowercase();
-    let primary = crate::publish_runtime::primary_host();
-    if primary.is_empty() {
-        return None;
-    }
-    let label = host.strip_suffix(&format!(".{primary}.{}", k2_core::tunnel::config::SUBDOMAIN_HOST))?;
-    if label.is_empty() || label.contains('.') {
+    let own = k2_core::tunnel::own_names::OwnNames::of(&crate::publish_runtime::primary_host());
+    let label = own.label_under(host)?;
+    if label.contains('.') {
         return None;
     }
     let path = if path.starts_with('/') { path.to_string() } else { format!("/{path}") };
-    Some((label.to_string(), path))
+    Some((label, path))
 }
 
 /// `POST /cli/publish/open` `{label, path?}` or `{url}` (PV-5, PA-2): a one-time

@@ -558,3 +558,34 @@ fn the_pin_card_needs_the_pin_set_first() {
     assert_eq!(r.status, "200 OK", "{}", r.body);
     assert_eq!((reg.check)(&ctx), Check::AlreadyDone, "the form set it: the card closes as done");
 }
+
+/// A K5 server that kept `<label>.k2.dev` (blocker 3): the K2 tab's swap
+/// reads a private site's address under the zone the box is served in,
+/// both when it is served in both, and never a zone it isn't served in.
+#[test]
+fn brand_rule_the_tab_swap_follows_the_zone_the_box_is_served_in() {
+    let b = fixture(false);
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        sv::set_private(&conn, &b.label, "test").expect("private");
+    }
+    k2_core::tunnel::names::reset_for_test();
+    let swap = |zone: &str| {
+        let url = format!("https://{}.rosita.{zone}/guide", b.label);
+        body(&handle_open(&params(&[("url", url.as_str())]), &Who::Owner))["swap"].clone()
+    };
+    assert_eq!(swap(k2_core::hosts::ZONE), true, "no list: the build's zone");
+    let Some(kept) = crate::held_names_tests::other_zone() else {
+        k2_core::tunnel::names::reset_for_test();
+        return; // a partner: takes no names in our zones
+    };
+    assert_eq!(swap(kept), false, "no list: not served in {kept}");
+    crate::held_names_tests::hold_here("rosita", &[kept], 1);
+    assert_eq!(swap(kept), true, "held on {kept}");
+    assert_eq!(swap(k2_core::hosts::ZONE), false, "held on {kept} alone: the build's zone is not this box's");
+    crate::held_names_tests::hold_here("rosita", &[kept, k2_core::hosts::ZONE], 2);
+    assert_eq!(swap(kept), true, "served in both: {kept}");
+    assert_eq!(swap(k2_core::hosts::ZONE), true, "served in both: the build's zone");
+    k2_core::tunnel::names::reset_for_test();
+}

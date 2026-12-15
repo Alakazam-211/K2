@@ -36,13 +36,18 @@ struct T {
     latch: AtomicBool,
     token: Mutex<Option<String>>,
     _db: k2_core::db::TestDbGuard,
+    /// The voice host checks read the box's names list (process-wide):
+    /// held under the env lock, so a test holding a list elsewhere never
+    /// moves this one's box.
+    _env: k2_core::test_env::EnvLock,
 }
 
 fn t() -> T {
+    let env = k2_core::test_env::lock();
     let ops = FakeOps::new();
     ops.files.lock().unwrap().insert(TARBALL.into(), fixture("sew-0.0.2-x86_64-unknown-linux-gnu.tar.gz"));
     ops.files.lock().unwrap().insert(MEDIA.into(), fixture("sew-media-0.0.2-x86_64-unknown-linux-gnu.tar.gz"));
-    T { ops, secrets: MemSecrets::default(), latch: AtomicBool::new(false), token: Mutex::new(None), _db: k2_core::db::scoped_for_test() }
+    T { ops, secrets: MemSecrets::default(), latch: AtomicBool::new(false), token: Mutex::new(None), _db: k2_core::db::scoped_for_test(), _env: env }
 }
 
 impl T {

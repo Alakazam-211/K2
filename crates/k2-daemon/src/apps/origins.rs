@@ -31,6 +31,8 @@ pub const ORIGIN_ENV: &str = "K2_APP_ORIGIN";
 /// Every public origin, comma-separated, primary first.
 pub const ORIGINS_ENV: &str = "K2_APP_ORIGINS";
 
+pub(crate) use k2_core::tunnel::own_names::OwnNames;
+
 /// Pure: the origins in order, deduplicated, each `https://<host>`
 /// (lowercase, no trailing dot, no path):
 /// 1. `primary`, when it is one of the live `custom` names;
@@ -74,24 +76,28 @@ pub fn env_pairs(origins: &[String]) -> Vec<(&'static str, String)> {
     }
 }
 
-/// `https://<name>.<sub>.k2.dev` when `expose` is the tunnel and the box
-/// has a subdomain (`sub` empty = none).
-pub fn nested_origin(name: &str, expose: &str, sub: &str) -> Option<String> {
-    let name = name.trim();
-    let sub = sub.trim();
-    if expose != k2_core::published_services::EXPOSE_TUNNEL || name.is_empty() || sub.is_empty() {
-        return None;
-    }
-    Some(format!("https://{name}.{sub}.{}", k2_core::tunnel::config::SUBDOMAIN_HOST))
+/// `https://<name>.<box name>` when `expose` is the tunnel and the box has
+/// a K2 Connect name (`own` empty = none): under its primary name (the
+/// zone it is served in: `<label>.k2.dev` on a K5 box that kept it).
+pub fn nested_origin(name: &str, expose: &str, own: &OwnNames) -> Option<String> {
+    nested_origins(name, expose, own).into_iter().next()
 }
 
-/// The box's K2 Connect subdomain (`""` = none).
+/// [`nested_origin`] under every one of the box's names, the primary
+/// first: a box served in both of our zones lists both.
+pub fn nested_origins(name: &str, expose: &str, own: &OwnNames) -> Vec<String> {
+    if expose != k2_core::published_services::EXPOSE_TUNNEL {
+        return Vec::new();
+    }
+    own.nested_all(name).into_iter().map(|h| format!("https://{h}")).collect()
+}
+
 /// The https origins of labels an App took over from its workspace's
 /// legacy services (`k2 app label take`, 0.46.3), after its own.
 pub fn with_taken_labels(mut origins: Vec<String>, labels: &[String]) -> Vec<String> {
-    let sub = box_subdomain();
+    let own = box_names();
     for l in labels {
-        if let Some(o) = nested_origin(l, k2_core::published_services::EXPOSE_TUNNEL, &sub) {
+        for o in nested_origins(l, k2_core::published_services::EXPOSE_TUNNEL, &own) {
             if !origins.contains(&o) {
                 origins.push(o);
             }
@@ -100,6 +106,13 @@ pub fn with_taken_labels(mut origins: Vec<String>, labels: &[String]) -> Vec<Str
     origins
 }
 
+/// This box's own names under its K2 Connect subdomain, as served now
+/// (`k2_core::tunnel::own_names`): empty with no subdomain.
+pub(crate) fn box_names() -> OwnNames {
+    OwnNames::of(&box_subdomain())
+}
+
+/// The box's K2 Connect subdomain (`""` = none).
 pub(crate) fn box_subdomain() -> String {
     k2_core::tunnel::config::load()
         .ok()
@@ -127,13 +140,13 @@ pub fn for_service(service_id: &str, name: &str) -> Vec<String> {
         };
         (suite, super::labels::taken(name))
     };
-    for_service_on(service_id, name, &box_subdomain(), crate::sew::meet::bound_live(), &suite, &attached)
+    for_service_on(service_id, name, &box_names(), crate::sew::meet::bound_live(), &suite, &attached)
 }
 
 fn for_service_on(
     service_id: &str,
     name: &str,
-    sub: &str,
+    own: &OwnNames,
     meet: Option<(String, Option<String>)>,
     suite: &[String],
     attached: &[String],
@@ -162,14 +175,14 @@ fn for_service_on(
         (expose, custom, primary)
     };
     let tunnel = k2_core::published_services::EXPOSE_TUNNEL;
-    let mut labels: Vec<String> = suite.iter().filter_map(|l| nested_origin(l, tunnel, sub)).collect();
+    let mut labels: Vec<String> = suite.iter().flat_map(|l| nested_origins(l, tunnel, own)).collect();
     if let Some((app, Some(url))) = meet {
         if !name.is_empty() && app == name {
             labels.push(url);
         }
     }
-    labels.extend(nested_origin(name, &expose, sub));
-    labels.extend(attached.iter().filter_map(|l| nested_origin(l, tunnel, sub)));
+    labels.extend(nested_origins(name, &expose, own));
+    labels.extend(attached.iter().flat_map(|l| nested_origins(l, tunnel, own)));
     ordered(labels, &custom, primary.as_deref())
 }
 
@@ -183,9 +196,14 @@ mod tests {
         format!("https://{}", k2_core::hosts::box_host(label))
     }
 
+    /// A box named `sub` in this build's zone alone (no names list).
+    fn own(sub: &str) -> OwnNames {
+        OwnNames::in_zones(sub, &[k2_core::hosts::ZONE])
+    }
+
     #[test]
     fn nested_label_only() {
-        let o = ordered(nested_origin("hearth", "tunnel", "sewlab").into_iter().collect(), &[], None);
+        let o = ordered(nested_origin("hearth", "tunnel", &own("sewlab")).into_iter().collect(), &[], None);
         assert_eq!(o, vec![url("hearth.sewlab")]);
         let env = env_pairs(&o);
         assert_eq!(
@@ -199,7 +217,7 @@ mod tests {
     #[test]
     fn the_picked_custom_domain_is_primary_and_the_label_stays_listed() {
         let live = ["Hearth.Example.com.".to_string(), "chat.example.com".to_string(), "hearth.example.com".to_string()];
-        let label = || nested_origin("hearth", "tunnel", "sewlab").into_iter().collect::<Vec<_>>();
+        let label = || nested_origin("hearth", "tunnel", &own("sewlab")).into_iter().collect::<Vec<_>>();
         let o = ordered(label(), &live, Some("hearth.example.com"));
         assert_eq!(
             o,
@@ -219,7 +237,7 @@ mod tests {
         let o = ordered(label(), &["chat.example.com".to_string()], Some("hearth.example.com"));
         assert_eq!(o, vec![url("hearth.sewlab"), "https://chat.example.com".to_string()]);
         // A local-only App with a live custom domain: only the custom origin.
-        let local = ordered(nested_origin("hearth", "local", "sewlab").into_iter().collect(), &["hearth.example.com".to_string()], None);
+        let local = ordered(nested_origin("hearth", "local", &own("sewlab")).into_iter().collect(), &["hearth.example.com".to_string()], None);
         assert_eq!(local, vec!["https://hearth.example.com".to_string()]);
     }
 
@@ -236,9 +254,9 @@ mod tests {
             let l = k2_core::published_services::insert(&conn, "ws-o", "quiet", "app", "/x", 0, "local", "running", "cmd", "").unwrap();
             (t.id, l.id)
         };
-        assert_eq!(for_service_on(&tunnel_id, "hearth", "sewlab", None, &[], &[]), vec![url("hearth.sewlab")]);
-        assert!(for_service_on(&tunnel_id, "hearth", "", None, &[], &[]).is_empty(), "no Connect subdomain");
-        assert!(for_service_on(&local_id, "quiet", "sewlab", None, &[], &[]).is_empty(), "local-only, no custom domain");
+        assert_eq!(for_service_on(&tunnel_id, "hearth", &own("sewlab"), None, &[], &[]), vec![url("hearth.sewlab")]);
+        assert!(for_service_on(&tunnel_id, "hearth", &own(""), None, &[], &[]).is_empty(), "no Connect subdomain");
+        assert!(for_service_on(&local_id, "quiet", &own("sewlab"), None, &[], &[]).is_empty(), "local-only, no custom domain");
         {
             let db = k2_core::db::shared();
             let conn = db.lock();
@@ -247,7 +265,7 @@ mod tests {
             k2_core::domains::upsert_name(&conn, "aaa.example.com", "example.com", "app:hearth").unwrap();
         }
         // CD-A4: bound but not served yet → not an origin at all.
-        assert_eq!(for_service_on(&tunnel_id, "hearth", "sewlab", None, &[], &[]), vec![url("hearth.sewlab")]);
+        assert_eq!(for_service_on(&tunnel_id, "hearth", &own("sewlab"), None, &[], &[]), vec![url("hearth.sewlab")]);
         {
             let db = k2_core::db::shared();
             let conn = db.lock();
@@ -255,7 +273,7 @@ mod tests {
         }
         // Live: an origin, after the K2 label until it is picked as primary.
         assert_eq!(
-            for_service_on(&tunnel_id, "hearth", "sewlab", None, &[], &[]),
+            for_service_on(&tunnel_id, "hearth", &own("sewlab"), None, &[], &[]),
             vec![url("hearth.sewlab"), "https://hearth.example.com".to_string()]
         );
         {
@@ -264,7 +282,7 @@ mod tests {
             assert!(k2_core::domains::set_primary(&conn, "hearth", "hearth.example.com").unwrap());
         }
         assert_eq!(
-            for_service_on(&tunnel_id, "hearth", "sewlab", None, &[], &[]),
+            for_service_on(&tunnel_id, "hearth", &own("sewlab"), None, &[], &[]),
             vec!["https://hearth.example.com".to_string(), url("hearth.sewlab")]
         );
         {
@@ -272,15 +290,15 @@ mod tests {
             let conn = db.lock();
             k2_core::domains::remove_name(&conn, "hearth.example.com").unwrap();
         }
-        assert_eq!(for_service_on(&tunnel_id, "hearth", "sewlab", None, &[], &[]), vec![url("hearth.sewlab")]);
+        assert_eq!(for_service_on(&tunnel_id, "hearth", &own("sewlab"), None, &[], &[]), vec![url("hearth.sewlab")]);
         // The `meet` label bound to this App (K-M2) comes before its own;
         // bound to another App, it isn't this one's.
         let meet = |app: &str| Some((app.to_string(), Some(url("meet.sewlab"))));
         assert_eq!(
-            for_service_on(&tunnel_id, "hearth", "sewlab", meet("hearth"), &[], &[]),
+            for_service_on(&tunnel_id, "hearth", &own("sewlab"), meet("hearth"), &[], &[]),
             vec![url("meet.sewlab"), url("hearth.sewlab")]
         );
-        assert_eq!(for_service_on(&tunnel_id, "hearth", "sewlab", meet("other"), &[], &[]), vec![url("hearth.sewlab")]);
+        assert_eq!(for_service_on(&tunnel_id, "hearth", &own("sewlab"), meet("other"), &[], &[]), vec![url("hearth.sewlab")]);
     }
 
     /// A client (Vanilla, 2026-10-27): with a live custom primary, the App's
@@ -395,11 +413,41 @@ mod tests {
         assert_eq!(for_service(&svc, "team-app")[0], "https://team.example.com");
     }
 
+    /// A K5 server that kept `<label>.k2.dev` (and a K2 build on k5.dev):
+    /// its App's origins are under the zone it is served in, never the
+    /// build's; served in both, both, the kept zone's first. A partner's
+    /// box keeps its own zone.
+    #[test]
+    fn brand_rule_origins_follow_the_zone_the_box_is_served_in() {
+        let _db = k2_core::db::scoped_for_test();
+        let svc = |n: &str| {
+            let db = k2_core::db::shared();
+            let conn = db.lock();
+            k2_core::published_services::insert(&conn, "ws-z", n, "app", "/x", 0, "tunnel", "running", "cmd", "").unwrap().id
+        };
+        let held = crate::held_names_tests::HeldBox::paired("acme");
+        let id = svc("hearth");
+        assert_eq!(for_service(&id, "hearth"), vec![url("hearth.acme")], "no list: the build's zone");
+        let Some(kept) = crate::held_names_tests::other_zone() else {
+            return; // a partner: no list in our zones is its
+        };
+        held.hold("acme", &[kept], 1);
+        assert_eq!(for_service(&id, "hearth"), vec![format!("https://hearth.acme.{kept}")]);
+        assert_eq!(
+            with_taken_labels(for_service(&id, "hearth"), &["jobs".to_string()]),
+            vec![format!("https://hearth.acme.{kept}"), format!("https://jobs.acme.{kept}")]
+        );
+        held.hold("acme", &[kept, k2_core::hosts::ZONE], 2);
+        let o = for_service(&id, "hearth");
+        assert_eq!(o, vec![format!("https://hearth.acme.{kept}"), url("hearth.acme")]);
+        assert_eq!(env_pairs(&o)[0], (ORIGIN_ENV, format!("https://hearth.acme.{kept}")), "the kept zone is primary");
+    }
+
     #[test]
     fn no_public_url_sets_nothing() {
-        assert_eq!(nested_origin("hearth", "local", "sewlab"), None, "local-only");
-        assert_eq!(nested_origin("hearth", "tunnel", ""), None, "no Connect subdomain");
-        let o = ordered(nested_origin("hearth", "tunnel", "").into_iter().collect(), &[], None);
+        assert_eq!(nested_origin("hearth", "local", &own("sewlab")), None, "local-only");
+        assert_eq!(nested_origin("hearth", "tunnel", &own("")), None, "no Connect subdomain");
+        let o = ordered(nested_origin("hearth", "tunnel", &own("")).into_iter().collect(), &[], None);
         assert!(o.is_empty());
         assert!(env_pairs(&o).is_empty(), "unset, not empty strings");
     }

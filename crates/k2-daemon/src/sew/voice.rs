@@ -59,6 +59,7 @@ use super::ops::CpError;
 use super::supervisor::{self as sup, no, Env, Fail, R};
 use k2_core::brand::{CLI_NAME, LOGIN_NAME, PRODUCT_NAME};
 use k2_core::{cli_name, login_name, product_name};
+use k2_core::tunnel::own_names::OwnNames;
 
 /// Renew the TURN cert inside this window before `notAfter`.
 pub const RENEW_WINDOW_SECS: i64 = 30 * 86_400;
@@ -212,27 +213,34 @@ fn under(host: &str, base: &str) -> bool {
     host == base || host.strip_suffix(base).is_some_and(|h| h.ends_with('.'))
 }
 
-/// A host this box may hand clients: under its own `<label>.k2.dev` or a
-/// custom domain bound to it. Never `turn-*` hosts.
-pub fn host_allowed(host: &str, label: Option<&str>, apexes: &[String]) -> bool {
+/// A host this box may hand clients: one of its own names or under one
+/// (`<label>.k2.dev` on a K5 box that kept it; both of ours when it is
+/// served in both: `k2_core::tunnel::own_names`), or under a custom domain
+/// bound to it. Never `turn-*` hosts.
+pub fn host_allowed(host: &str, own: &OwnNames, apexes: &[String]) -> bool {
     let h = host.to_ascii_lowercase();
-    if label.is_some_and(|l| under(&h, &k2_core::hosts::box_host(&l))) {
+    if own.is_or_under(&h) {
         return true;
     }
     apexes.iter().any(|a| !a.is_empty() && under(&h, &a.to_ascii_lowercase()))
+}
+
+/// This box's own names under `label` now (none without a label).
+fn own_names(label: Option<&str>) -> OwnNames {
+    OwnNames::of(label.unwrap_or(""))
 }
 
 fn url_host<'a>(url: &'a str, scheme: &str) -> Option<&'a str> {
     url.strip_prefix(scheme)?.strip_prefix("://")
 }
 
-fn not_ours(url: &str, label: Option<&str>) -> Fail {
+fn not_ours(url: &str, own: &OwnNames) -> Fail {
     no(
         "url_not_on_this_box",
         400,
         format!(
             "{url} is not on this box: use a host under {} or a custom domain bound to this box ({CLI_NAME} domain attach)",
-            label.map(|l| k2_core::hosts::box_host(&l)).unwrap_or_else(|| format!("<label>.{}", k2_core::hosts::ZONE))
+            own.primary().map(str::to_string).unwrap_or_else(|| format!("<label>.{}", k2_core::tunnel::names::box_zone()))
         ),
     )
 }
@@ -244,13 +252,14 @@ pub fn check_voice_url(env: &Env, url: &str) -> R<String> {
         return Err(no(
             "bad_request",
             400,
-            format!("voice URL must be wss://<host> (lowercase, no port, no path), e.g. wss://hearth.<box>.{}", k2_core::hosts::ZONE),
+            format!("voice URL must be wss://<host> (lowercase, no port, no path), e.g. wss://hearth.<box>.{}", k2_core::tunnel::names::box_zone()),
         ));
     }
     let label = env.ops.box_label();
     let host = url_host(url, "wss").unwrap_or("");
-    if !host_allowed(host, label.as_deref(), &env.ops.bound_apexes()) {
-        return Err(not_ours(url, label.as_deref()));
+    let own = own_names(label.as_deref());
+    if !host_allowed(host, &own, &env.ops.bound_apexes()) {
+        return Err(not_ours(url, &own));
     }
     Ok(url.to_string())
 }
@@ -263,8 +272,9 @@ pub fn check_https_url(env: &Env, url: &str) -> R<String> {
     }
     let label = env.ops.box_label();
     let host = url_host(url, "https").unwrap_or("");
-    if !host_allowed(host, label.as_deref(), &env.ops.bound_apexes()) {
-        return Err(not_ours(url, label.as_deref()));
+    let own = own_names(label.as_deref());
+    if !host_allowed(host, &own, &env.ops.bound_apexes()) {
+        return Err(not_ours(url, &own));
     }
     Ok(url.to_string())
 }
@@ -667,10 +677,11 @@ pub fn record_failure(env: &Env, f: &Fail) {
 /// it was K2's and the URL moved. Returns whether K2 holds it now.
 pub(super) fn point_voice_label(env: &Env, label: &str, url: &str, had: bool, warnings: &mut Vec<String>) -> bool {
     let mut label_ok = had;
-    if url == default_voice_url(label) {
+    let own_voice = OwnNames::of(label).nested_all(VOICE_LABEL).iter().any(|h| url == format!("wss://{h}"));
+    if url == default_voice_url(label) || own_voice {
         match env.ops.nested_label(VOICE_LABEL, Some(&format!("127.0.0.1:{SEW_MEDIA_LOOPBACK_PORT}"))) {
             Ok(()) => label_ok = true,
-            Err(e) => warnings.push(format!("the nested voice label could not be pointed at sew-media ({e}): {LOGIN_NAME} Pro is needed for voice.{label}.{}", k2_core::hosts::ZONE)),
+            Err(e) => warnings.push(format!("the nested voice label could not be pointed at sew-media ({e}): {LOGIN_NAME} Pro is needed for {}", k2_core::tunnel::names::this_voice_host(label))),
         }
     } else if had && env.ops.nested_label(VOICE_LABEL, None).is_ok() {
         label_ok = false;
@@ -682,7 +693,7 @@ fn install_steps(env: &Env, req: &InstallRequest) -> R<Value> {
     let label = env
         .ops
         .box_label()
-        .ok_or_else(|| no("no_connect_label", 409, format!("voice needs {LOGIN_NAME} (the TURN host is turn-<label>.{})", k2_core::hosts::ZONE)))?;
+        .ok_or_else(|| no("no_connect_label", 409, format!("voice needs {LOGIN_NAME} (the TURN host is turn-<label>.{})", k2_core::tunnel::names::box_zone())))?;
     let mut st = load(env);
     let url = match &req.public_url {
         Some(u) => check_voice_url(env, u)?,

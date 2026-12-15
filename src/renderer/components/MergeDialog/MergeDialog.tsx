@@ -277,6 +277,7 @@ export default function MergeDialog(): React.JSX.Element | null {
           {step === 'preview' && (
             <>
               <button
+                data-dialog-action="cancel"
                 className="px-3 py-1.5 text-xs text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
                 onClick={close}
               >

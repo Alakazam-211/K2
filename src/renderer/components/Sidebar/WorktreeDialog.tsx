@@ -252,6 +252,7 @@ export default function WorktreeDialog({
         {/* Footer */}
         <div className="px-4 py-3 border-t border-[var(--color-border)] flex justify-end gap-2">
           <button
+            data-dialog-action="cancel"
             className="px-3 py-1.5 text-xs text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)] transition-colors"
             onClick={onClose}
             disabled={creating}

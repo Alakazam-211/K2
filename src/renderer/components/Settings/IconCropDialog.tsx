@@ -183,6 +183,7 @@ export default function IconCropDialog({
         {/* Actions */}
         <div className="flex items-center gap-3">
           <button
+            data-dialog-action="cancel"
             onClick={onCancel}
             className="px-4 py-1.5 type-control text-[var(--color-text-muted)] border border-[var(--color-border)] hover:bg-[var(--color-bg-elevated)] no-drag cursor-pointer transition-colors font-mono"
           >

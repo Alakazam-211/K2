@@ -496,6 +496,7 @@ function ScheduleEditor({ initial, onCancel, onSave, isEdit }: ScheduleEditorPro
 
         <div className="flex justify-end gap-2">
           <button
+            data-dialog-action="cancel"
             onClick={onCancel}
             disabled={busy}
             className="px-3 py-1.5 type-control bg-[var(--color-bg-elevated)] border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] cursor-pointer no-drag disabled:opacity-50"

@@ -219,7 +219,7 @@ export function DataSourcesBatchDialog({
             <ServerBlock key={hostKey} hostKey={hostKey} names={names} scopeOf={scopeOf} />
           ))}
           <div className="flex justify-end">
-            <button type="button" className={btn} onClick={onClose} data-testid="sources-batch-close">
+            <button data-dialog-action="cancel" type="button" className={btn} onClick={onClose} data-testid="sources-batch-close">
               Close
             </button>
           </div>

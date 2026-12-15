@@ -82,6 +82,7 @@ export default function MemoDialog(): React.JSX.Element | null {
         {/* Actions */}
         <div className="flex items-center justify-between">
           <button
+            data-dialog-action="cancel"
             onClick={dismissMemoDialog}
             className="text-xs text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition-colors"
           >

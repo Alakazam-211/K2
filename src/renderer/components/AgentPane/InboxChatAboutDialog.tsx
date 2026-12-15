@@ -235,6 +235,7 @@ export function InboxChatAboutDialog({
             Save for later
           </button>
           <button
+            data-dialog-action="cancel"
             type="button"
             data-testid="inbox-chat-about-cancel"
             onClick={dismiss}

@@ -261,6 +261,7 @@ export default function HeartbeatScheduleDialog(): React.JSX.Element | null {
           </button>
           <div className="flex gap-2">
             <button
+              data-dialog-action="cancel"
               onClick={close}
               className="px-3 py-1.5 text-xs text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)] transition-colors cursor-pointer"
             >

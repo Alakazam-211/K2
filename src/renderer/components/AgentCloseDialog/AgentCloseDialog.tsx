@@ -92,6 +92,7 @@ export default function AgentCloseDialog({
         {/* Actions */}
         <div className="px-5 pb-5 flex items-center justify-end gap-3">
           <button
+            data-dialog-action="cancel"
             onClick={onCancel}
             className="px-4 py-1.5 text-xs text-[var(--color-text-muted)] border border-[var(--color-border)] hover:bg-[var(--color-bg-elevated)] hover:text-[var(--color-text-primary)] transition-colors no-drag cursor-pointer"
           >

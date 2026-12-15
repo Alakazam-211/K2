@@ -173,6 +173,7 @@ export default function GitInitDialog(): React.JSX.Element | null {
 
           {/* Cancel */}
           <button
+            data-dialog-action="cancel"
             className="w-full px-3 py-1.5 text-xs text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)] transition-colors disabled:opacity-40 text-center"
             onClick={close}
             disabled={isPending}

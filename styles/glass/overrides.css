@@ -396,7 +396,8 @@
    hand-built so Terminal keeps its plain words and its block of colour. In Glass
    that block was the one square button: here the row reads as the shared Button,
    `accent` (or `danger-muted`) beside `ghost`, at its own size, so the edge is
-   drawn inside, or by the border where the button has one. */
+   drawn inside, or by the border where the button has one. The Cancel (or Close,
+   Skip, Not now) of other hand-built dialogs takes the quiet look alone. */
 [data-style="glass"] button[data-dialog-action]:not([data-zen-root] *) {
   border-radius: var(--radius-field);
 }
@@ -425,6 +426,9 @@
   border-color: var(--color-text-muted);
 }
 [data-style="glass"] button[data-dialog-action="cancel"]:not(.border):hover:not(:disabled):not([data-zen-root] *) { box-shadow: inset 0 0 0 1px var(--color-text-muted); }
+/* A Cancel built as plain words, with no padding of its own (Terminal keeps the
+   bare word), takes the shared Button's small padding where it has a shape. */
+[data-style="glass"] button[data-dialog-action="cancel"]:not([class*="px-"]):not([data-zen-root] *) { padding: 0.25rem 0.75rem; }
 
 /* ── The light on an accent button ──────────────────────────────────────
    A band at the very edge, over the border and along the outline, fading out

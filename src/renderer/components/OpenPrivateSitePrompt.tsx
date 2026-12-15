@@ -55,7 +55,7 @@ export function OpenPrivateSitePrompt({
         </p>
       )}
       <div className="flex justify-end gap-2">
-        <button type="button" className="rounded-[var(--radius-field)] px-3 py-1.5 hover:bg-[var(--color-bg-hover)]" onClick={() => setClosed(true)}>
+        <button data-dialog-action="cancel" type="button" className="rounded-[var(--radius-field)] px-3 py-1.5 hover:bg-[var(--color-bg-hover)]" onClick={() => setClosed(true)}>
           Not now
         </button>
         <button

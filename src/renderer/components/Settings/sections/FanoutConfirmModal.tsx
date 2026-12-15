@@ -183,6 +183,7 @@ export function FanoutConfirmModal({
             </div>
 
             <button
+              data-dialog-action="cancel"
               onClick={onCancel}
               disabled={busy !== null}
               className="mt-3 w-full px-3 py-1.5 type-control text-center text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)] transition-colors disabled:opacity-40 no-drag cursor-pointer"

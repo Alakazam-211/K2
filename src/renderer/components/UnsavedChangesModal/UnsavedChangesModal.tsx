@@ -53,6 +53,7 @@ function UnsavedChangesModal({ onChoose }: UnsavedChangesModalProps): React.JSX.
 
         <div className="px-5 pb-5 pt-3 flex items-center justify-end gap-2">
           <button
+            data-dialog-action="cancel"
             onClick={() => onChoose('cancel')}
             className="px-3 py-1.5 text-xs text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)] transition-colors no-drag cursor-pointer"
           >

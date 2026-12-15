@@ -2,9 +2,10 @@
 // `clipboard` frame at the ACTIVE subscriber's connection (the one
 // whose input made the selection — its Input handler flips
 // `active_subscriber` on every frame, including the SGR mouse drag
-// that produced the selection), falling back to every subscriber only
-// when no claim exists. Each pane still decides LOCALLY whether to
-// touch the OS clipboard — this module is the pure, testable part.
+// that produced the selection), and only while that connection may
+// still type there; with no claim it goes to nobody. Each pane still
+// decides LOCALLY whether to touch the OS clipboard — this module is
+// the pure, testable part.
 //
 // The local gate is DOM truth (visible + pane-focused + window-focused
 // — `computeDesiredActive`), deliberately NOT the pane's own claim

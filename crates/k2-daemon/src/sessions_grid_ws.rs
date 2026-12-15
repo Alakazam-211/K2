@@ -151,11 +151,13 @@ pub(crate) enum Outbound<'a> {
     /// whose selection this is; it never has to guess focus, and a
     /// passive second window / phone viewing the same session never
     /// even receives the payload (wezterm's attached-client model,
-    /// deliberately not tmux's stomp-every-client). An UNCLAIMED
-    /// session (`active_subscriber == 0`) falls back to every viewer;
-    /// the client's DOM-truth apply gate (visible + pane-focused +
-    /// window-focused, `oscClipboard.ts`) bounds that case. Copy
-    /// direction ONLY: the
+    /// deliberately not tmux's stomp-every-client). The active
+    /// connection must also still be able to act (claimer mode and
+    /// allowed to type here): a view-only viewer never receives it,
+    /// even when the detach election left it holding the slot. An
+    /// UNCLAIMED session (`active_subscriber == 0`) sends it to
+    /// nobody: no viewer is working in the terminal, so the copy is
+    /// dropped. Copy direction ONLY: the
     /// read-back/query form is a clipboard-exfiltration primitive,
     /// is denied by alacritty's default `Osc52::OnlyCopy` policy,
     /// and the daemon never writes a response. Payloads over
@@ -517,17 +519,25 @@ impl K1PauseAck {
 const CLIPBOARD_MAX_BYTES: usize = 1024 * 1024;
 
 /// Whether THIS subscriber's connection should carry an OSC 52
-/// `clipboard` frame. The active subscriber is the connection whose
-/// input made the selection (the Input handler flips
+/// `clipboard` frame. Only the active subscriber's: the connection
+/// whose input made the selection (the Input handler flips
 /// `active_subscriber` on every frame, so the daemon's answer is
 /// authoritative — no client-side claim mirror involved, which is what
-/// stranded remote viewers' copies when the mirror diverged). An
-/// unclaimed session (`active_subscriber == 0`) falls back to every
-/// subscriber: better a spurious copy on a passive viewer (bounded by
-/// the client's DOM-truth apply gate) than a lost copy for the user
-/// who selected.
-fn should_forward_clipboard(active_subscriber: u64, subscriber_id: u64) -> bool {
-    active_subscriber == 0 || active_subscriber == subscriber_id
+/// stranded remote viewers' copies when the mirror diverged).
+///
+/// `may_act` is the connection's live claimer gate (claimer mode AND
+/// allowed to type in this session, the same check Input / SetActive /
+/// ClaimPin use). It matters because the slot can reach a connection
+/// that never claimed: the detach election promotes the most recent
+/// surviving viewport, view-only viewers included. Such a connection
+/// is watching, not working, so it never gets the copy.
+///
+/// An unclaimed session (`active_subscriber == 0`) forwards to nobody:
+/// with no viewer working in the terminal there is no one whose
+/// clipboard the program may write, and broadcasting would hand the
+/// payload to every watcher.
+fn should_forward_clipboard(active_subscriber: u64, subscriber_id: u64, may_act: bool) -> bool {
+    active_subscriber != 0 && active_subscriber == subscriber_id && may_act
 }
 
 /// Gate an OSC 52 store into an outbound frame. `None` = drop the
@@ -1605,11 +1615,12 @@ pub async fn serve_session_grid_connection(
                     Ok(AlacEvent::ClipboardStore(_, text)) => {
                         // OSC 52 copy — every attached WS runs this
                         // same arm, but only the ACTIVE subscriber's
-                        // connection forwards the payload (the Input
-                        // handler flipped `active_subscriber` to the
-                        // connection whose selection produced this
-                        // copy; unclaimed sessions fall back to all —
-                        // see Outbound::Clipboard /
+                        // connection forwards the payload, and only
+                        // while it may still act as a claimer (the
+                        // Input handler flipped `active_subscriber` to
+                        // the connection whose selection produced this
+                        // copy; an unclaimed session sends it to
+                        // nobody — see Outbound::Clipboard /
                         // should_forward_clipboard). The load/query
                         // form never reaches here: alacritty's default
                         // OnlyCopy policy denies it, and no response
@@ -1617,11 +1628,17 @@ pub async fn serve_session_grid_connection(
                         let active = session
                             .active_subscriber
                             .load(std::sync::atomic::Ordering::Relaxed);
-                        if !should_forward_clipboard(active, subscriber_id) {
+                        // Capability is only looked up for the slot
+                        // holder (a store read for connect users).
+                        let may_act = active == subscriber_id
+                            && mode_claimer
+                            && connection_may_type(&identity, &session);
+                        if !should_forward_clipboard(active, subscriber_id, may_act) {
                             log_debug!(
-                                "[daemon/sessions_grid_ws] OSC52 skipped for \
-                                 passive sub {subscriber_id} (active {active}, \
-                                 session {})",
+                                "[daemon/sessions_grid_ws] OSC52 ({}B) not sent to \
+                                 sub {subscriber_id} (active {active}, may_act \
+                                 {may_act}, session {})",
+                                text.len(),
                                 session.session_id
                             );
                             continue;
@@ -3219,52 +3236,126 @@ mod tests {
 
     // Targeted delivery — the clipboard frame goes ONLY to the active
     // subscriber's connection (the one whose input made the selection),
-    // so a remote client's copy lands on ITS clipboard and a passive
-    // viewer never even receives the payload. Unclaimed falls back to
-    // all (better a spurious client-gated copy than a lost one).
+    // and only while that connection may still act, so a remote
+    // client's copy lands on ITS clipboard and a passive or view-only
+    // viewer never even receives the payload. Unclaimed: nobody.
 
     #[test]
     fn clipboard_targets_the_active_subscriber_only() {
         // Sub 7 holds the claim: 7 forwards, passive 9 must NOT.
-        assert!(should_forward_clipboard(7, 7), "active gets the copy");
+        assert!(should_forward_clipboard(7, 7, true), "active gets the copy");
         assert!(
-            !should_forward_clipboard(7, 9),
+            !should_forward_clipboard(7, 9, true),
             "passive subscriber must not receive the clipboard frame"
         );
     }
 
     #[test]
-    fn clipboard_falls_back_to_all_when_unclaimed() {
-        // active_subscriber == 0 (no claim) → every subscriber forwards.
-        assert!(should_forward_clipboard(0, 7));
-        assert!(should_forward_clipboard(0, 9));
+    fn clipboard_goes_to_nobody_when_unclaimed() {
+        // active_subscriber == 0 (no claim), two attached viewers, both
+        // able to act: neither forwards.
+        assert!(!should_forward_clipboard(0, 7, true));
+        assert!(!should_forward_clipboard(0, 9, true));
+    }
+
+    #[test]
+    fn clipboard_never_reaches_a_view_only_viewer() {
+        // Holding the slot is not enough: a connection in viewer mode
+        // (or one not allowed to type here) must not get the copy.
+        assert!(!should_forward_clipboard(9, 9, false));
+    }
+
+    /// The forwarding decision a connection makes in the WS arm, read
+    /// off the live session: `may_act` stands for that connection's
+    /// claimer gate (mode + capability).
+    #[cfg(unix)]
+    fn forwards(s: &DaemonPtySession, sub: u64, may_act: bool) -> bool {
+        use std::sync::atomic::Ordering::Relaxed;
+        should_forward_clipboard(s.active_subscriber.load(Relaxed), sub, may_act)
     }
 
     #[cfg(unix)]
     #[test]
     fn clipboard_targeting_follows_the_sessions_active_claim() {
         // Wire-level source of truth: the WS arm reads the session's
-        // `active_subscriber` atomic — pin that a real claim/release
-        // (apply_set_active, the same helper the WS loop calls) flips
-        // the forwarding decision for a live session.
+        // `active_subscriber` atomic — pin that a real claim, takeover,
+        // release and detach election (the same helpers the WS loop
+        // calls) move the forwarding decision on a live session.
+        let s = spawn_test_session();
+        // Unclaimed, two viewers attached → neither receives it.
+        assert!(!forwards(&s, 7, true), "unclaimed: nobody");
+        assert!(!forwards(&s, 9, true), "unclaimed: nobody");
+
+        // Sub 7 claims (the selection-making client) → only 7 forwards.
+        assert_eq!(apply_set_active(&s, 7, true, Some(120), Some(40)), SetActiveOutcome::Claim);
+        assert!(forwards(&s, 7, true), "selector receives");
+        assert!(!forwards(&s, 9, true), "passive viewer skipped");
+
+        // Sub 9 takes over mid-session → the copy follows to 9 only.
+        assert_eq!(apply_set_active(&s, 9, true, Some(100), Some(30)), SetActiveOutcome::Claim);
+        assert!(forwards(&s, 9, true), "the viewer that took over receives");
+        assert!(!forwards(&s, 7, true), "the previous claimer no longer does");
+
+        // Release → nobody again.
+        assert_eq!(apply_set_active(&s, 9, false, None, None), SetActiveOutcome::Release);
+        assert!(!forwards(&s, 7, true) && !forwards(&s, 9, true), "released: nobody");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn clipboard_skips_a_view_only_viewer_the_detach_election_promoted() {
         use std::sync::atomic::Ordering::Relaxed;
 
         let s = spawn_test_session();
-        // Unclaimed → both connections would forward (fallback).
-        let active = s.active_subscriber.load(Relaxed);
-        assert!(should_forward_clipboard(active, 7));
-        assert!(should_forward_clipboard(active, 9));
+        // Sub 11 is a view-only viewer: its refused claim still records
+        // its viewport (the WS SetActive gate does exactly this).
+        s.note_viewport(11, 90, 30);
+        // Sub 7 works in the terminal, then disconnects.
+        assert_eq!(apply_set_active(&s, 7, true, Some(120), Some(40)), SetActiveOutcome::Claim);
+        DaemonPtySession::detach_subscriber(&s, 7);
+        assert_eq!(s.active_subscriber.load(Relaxed), 11, "the election promoted the viewer");
+        // The viewer holds the slot but can't act: no copy for it.
+        assert!(!forwards(&s, 11, false), "view-only viewer must not receive it");
+    }
 
-        // Sub 7 claims (the selection-making client) → only 7 forwards.
+    /// The largest legal payload (1 MiB decoded) still goes through a
+    /// real Term whole, and one byte more is dropped whole.
+    #[cfg(unix)]
+    #[test]
+    fn a_one_mib_osc52_store_reaches_the_active_viewer_whole() {
+        use base64::Engine as _;
+        let s = spawn_test_session();
+        let mut rx = s.subscribe_events();
+        let feed = |text: &str| {
+            let b64 = base64::engine::general_purpose::STANDARD.encode(text);
+            let term = s.term();
+            let mut t = term.lock();
+            let mut parser: vte::ansi::Processor = vte::ansi::Processor::new();
+            parser.advance(&mut *t, format!("\x1b]52;c;{b64}\x07").as_bytes());
+        };
+        let next_store = |rx: &mut tokio::sync::broadcast::Receiver<AlacEvent>| loop {
+            match rx.try_recv() {
+                Ok(AlacEvent::ClipboardStore(_, text)) => return text,
+                Ok(_) => {}
+                Err(e) => panic!("no ClipboardStore on the event broadcast: {e}"),
+            }
+        };
         assert_eq!(apply_set_active(&s, 7, true, None, None), SetActiveOutcome::Claim);
-        let active = s.active_subscriber.load(Relaxed);
-        assert!(should_forward_clipboard(active, 7), "selector receives");
-        assert!(!should_forward_clipboard(active, 9), "passive viewer skipped");
 
-        // Release → back to the everyone fallback.
-        assert_eq!(apply_set_active(&s, 7, false, None, None), SetActiveOutcome::Release);
-        let active = s.active_subscriber.load(Relaxed);
-        assert!(should_forward_clipboard(active, 9));
+        let at_cap = "y".repeat(CLIPBOARD_MAX_BYTES);
+        feed(&at_cap);
+        let text = next_store(&mut rx);
+        assert_eq!(text.len(), CLIPBOARD_MAX_BYTES, "the Term decoded the whole payload");
+        assert!(forwards(&s, 7, true));
+        match clipboard_frame(text) {
+            Some(Outbound::Clipboard { text }) => assert_eq!(text, at_cap),
+            other => panic!("a 1 MiB copy must forward whole, got {other:?}"),
+        }
+
+        feed(&"y".repeat(CLIPBOARD_MAX_BYTES + 1));
+        let text = next_store(&mut rx);
+        assert_eq!(text.len(), CLIPBOARD_MAX_BYTES + 1);
+        assert!(clipboard_frame(text).is_none(), "over the cap drops whole");
     }
 
     #[cfg(unix)]

@@ -177,6 +177,27 @@ PY
 run make "$WORK/x.json" --k5-version "$K5V" --base github --platform "darwin-aarch64=$DMG=$DMG.sig2"
 python3 -I -c 'import json,sys; u=json.load(open(sys.argv[1]))["platforms"]["darwin-aarch64"]["url"]; sys.exit(0 if u == "https://github.com/Alakazam-211/K2/releases/download/v0.47.0/K5_0.47.0_aarch64.dmg" else 1)' "$WORK/x.json" \
     && ok "--base github: the old repo path (on 0.46.20's allow list)" || { bad "--base github's URL"; show "$OUT"; }
+# Move day flips the release repo's default (scripts/lib/release-repo.sh)
+# to the new name; --base github must still write the old path, the only
+# GitHub path 0.46.x's compiled-in allow list takes (GitHub redirects it).
+FLIP="$WORK/flipped"; mkdir -p "$FLIP"
+cp -R "$(dirname "$SCRIPT")" "$FLIP/scripts"
+ln -s "$ROOT/brand" "$FLIP/brand"
+python3 -I - "$FLIP/scripts/lib/release-repo.sh" <<'PY2'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+old, new = 'K2_RELEASE_REPO_DEFAULT="Alakazam-211/K2"\n', 'K2_RELEASE_REPO_DEFAULT="AlakazamLabs/K5"\n'
+if old in s:
+    open(p, "w").write(s.replace(old, new))
+elif new not in s:
+    sys.exit("release-repo.sh: K2_RELEASE_REPO_DEFAULT is neither name")
+PY2
+SAVED_SCRIPT="$SCRIPT"; SCRIPT="$FLIP/scripts/$(basename "$SAVED_SCRIPT")"
+run make "$WORK/x.json" --k5-version "$K5V" --base github --platform "darwin-aarch64=$DMG=$DMG.sig2"
+SCRIPT="$SAVED_SCRIPT"
+[ "$RC" -eq 0 ] && python3 -I -c 'import json,sys; u=json.load(open(sys.argv[1]))["platforms"]["darwin-aarch64"]["url"]; sys.exit(0 if u == "https://github.com/Alakazam-211/K2/releases/download/v0.47.0/K5_0.47.0_aarch64.dmg" else 1)' "$WORK/x.json" \
+    && ok "--base github with the release repo's default flipped to the new name: still the old repo path" || { bad "--base github after the default flips (exit $RC)"; show "$OUT"; }
 run make "$WORK/x.json" --k5-version "$K5V" --base "https://dl.k5.dev/k5/releases/download/v$K5V" --platform "darwin-aarch64=$DMG=$DMG.sig2"
 refused "a dl.k5.dev URL is refused: 0.46.20's allow list has k5.dev exactly, no subdomains" "not on an allow-listed host"
 run make "$WORK/x.json" --k5-version "$K5V" --base "https://github.com/AlakazamLabs/K5/releases/download/v$K5V" --platform "darwin-aarch64=$DMG=$DMG.sig2"

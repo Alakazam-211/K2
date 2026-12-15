@@ -44,7 +44,8 @@
 # same crates.io line, npm:<package>@<version>/... the npm line
 # (https://www.npmjs.com/package/<package>/v/<version>), and a file or glob
 # in the tree a link to that file in K2's source at the release tag
-# (https://github.com/Alakazam-211/K2/blob|tree/v<release version>/<path>). The list
+# (https://github.com/<repo>/blob|tree/v<release version>/<path>, <repo> any
+# of the release repo's names: scripts/lib/release-repo.sh). The list
 # is read when the tree has it (it lands with the brand build's no-MPL-touch
 # check); deny.toml and Cargo.lock are always read. Rows offered under
 # MPL-2.0 OR another licence are K2's under the other one (NOTICE.md says
@@ -69,6 +70,13 @@
 set -euo pipefail
 
 ROOT="${K2_NOTICES_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
+# The release repo's names (Alakazam-211/K2 and, after the move,
+# AlakazamLabs/K5): a link to K2's source may name either, so the move's
+# link update is not a red check on either side of it. From this script's
+# own tree, not K2_NOTICES_ROOT's (tests point that at a copy).
+# shellcheck source=lib/release-repo.sh
+source "$(cd "$(dirname "$0")" && pwd)/lib/release-repo.sh"
+export K2_RELEASE_REPO_NAMES
 FILE_REL="resources/THIRD-PARTY-NOTICES.md"
 FILE="$ROOT/$FILE_REL"
 BEGIN_MARK="<!-- BEGIN NOTICE.md -->"
@@ -215,7 +223,12 @@ import glob, os, re, sys
 PLACEHOLDER = "v<version>"
 # A link to K2's source at a tag: a release version, or the placeholder (so
 # a stray one is found, and --set-tag can replace it).
-K2_TAG_LINK = re.compile(r"(https://github\.com/Alakazam-211/K2/(?:blob|tree)/)(v(?:<version>|[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?))(?=/)")
+# Under any of the release repo's names (release-repo.sh's, exported).
+REPOS = os.environ["K2_RELEASE_REPO_NAMES"].split()
+if not REPOS:
+    sys.exit("  FAIL: K2_RELEASE_REPO_NAMES is empty")
+K2_TAG_LINK = re.compile(r"(https://github\.com/(?:" + "|".join(re.escape(r) for r in REPOS)
+                         + r")/(?:blob|tree)/)(v(?:<version>|[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?))(?=/)")
 VERSION = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?$")
 bad = 0
 def fail(msg):
@@ -297,7 +310,7 @@ elif cmd == "mpl":
     # scripts/brand/mpl-files.tsv, when the tree has it.
     tsv = os.path.join(root, "scripts/brand/mpl-files.tsv")
     if os.path.isfile(tsv):
-        k2 = [f"https://github.com/Alakazam-211/K2/{kind}/v{version}/" for kind in ("blob", "tree")]
+        k2 = [f"https://github.com/{r}/{kind}/v{version}/" for r in REPOS for kind in ("blob", "tree")]
         rows = 0
         for i, raw in enumerate(read(tsv).splitlines(), 1):
             if not raw.strip() or raw.lstrip().startswith("#"):
@@ -378,10 +391,6 @@ check_file() {
         "## 5. Licence texts NOTICE.md points to" \
         "commit \`36f7e21ad757a3dacc58cf7944329da6bc1d6e96\`" \
         "libgit2-1.8.1-source.tar.gz" \
-        "https://github.com/Alakazam-211/K2/blob/$tag/crates/k2-vault/data/public_suffix_list.dat" \
-        "https://github.com/Alakazam-211/K2/tree/$tag/resources/notices/shiki-bird2-SOURCE.tmLanguage.json" \
-        "https://github.com/Alakazam-211/K2/tree/$tag/resources/notices/shiki-hcl-SOURCE.tmGrammar.json" \
-        "https://github.com/Alakazam-211/K2/tree/$tag/resources/notices/shiki-terraform-SOURCE.tmGrammar.json" \
         "K2 uses cssparser 0.38.0 unmodified." \
         "No FONTLOG is provided by the font's authors." \
         "https://publicsuffix.org/list/public_suffix_list.dat" \
@@ -390,6 +399,21 @@ check_file() {
         "##### Known incomplete"
     do
         grep -qF -- "$needle" "$FILE" || bad "$FILE_REL lacks: $needle"
+    done
+    # Links to K2's own source at the tag, under any of the repo's names.
+    local path found name first
+    for path in \
+        "blob/$tag/crates/k2-vault/data/public_suffix_list.dat" \
+        "tree/$tag/resources/notices/shiki-bird2-SOURCE.tmLanguage.json" \
+        "tree/$tag/resources/notices/shiki-hcl-SOURCE.tmGrammar.json" \
+        "tree/$tag/resources/notices/shiki-terraform-SOURCE.tmGrammar.json"
+    do
+        found=0; first=""
+        for name in $K2_RELEASE_REPO_NAMES; do
+            [ -n "$first" ] || first="$name"
+            grep -qF -- "https://github.com/$name/$path" "$FILE" && { found=1; break; }
+        done
+        [ "$found" = 1 ] || bad "$FILE_REL lacks: https://github.com/$first/$path (or the same under another of the repo's names: $K2_RELEASE_REPO_NAMES)"
     done
     check_file_blocks || bad "$FILE_REL: part 5's copies of files (above)"
     check_tag_version || bad "$FILE_REL: its links to K2's source (above)"

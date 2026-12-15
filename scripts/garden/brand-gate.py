@@ -34,7 +34,8 @@ Kinds in scripts/brand-allowlist.txt, the product's names:
         brand-inventory product-name rule, less Rust paths
   K5    the word K5 on its own: today the K5 Space and old review labels;
         a new one is either the future name used too early or a collision
-  repo  the release repo, Alakazam-211/K2 (not K2SO). Also in the CLI's
+  repo  the release repo under either of its names, Alakazam-211/K2 or
+        AlakazamLabs/K5 (the move's new name; not K2SO). Also in the CLI's
         printed text (below), where its page is the {repo} slot.
   company  the company's name, Alakazam Labs (rebrand B7 follow-up): a
         partner build names its own maker, so copy uses COMPANY_NAME or
@@ -182,7 +183,7 @@ MODULE_DIRS = ("crates/k2-brand/",)
 BRAND_KINDS = {
     "K2": re.compile(r"(?<![A-Za-z0-9_])(?<![Xx]-)(?<!::)K2(?![A-Za-z0-9_]|::)"),
     "K5": re.compile(r"(?<![A-Za-z0-9_])(?<![Xx]-)K5(?![A-Za-z0-9_])"),
-    "repo": re.compile(r"Alakazam-211/K2(?![A-Za-z0-9_])"),
+    "repo": re.compile(r"(?:Alakazam-211/K2|AlakazamLabs/K5)(?![A-Za-z0-9_])"),
     "company": re.compile(r"Alakazam\s+Labs\b"),
     "login": re.compile(r"(?:(?<![A-Za-z0-9_])K2|(?<!\\)\\p)(?:\s|\\n)+Connect\b"),
     "contact": re.compile(r"[A-Za-z0-9._%+-]+@alakazamlabs\.com\b", re.IGNORECASE),

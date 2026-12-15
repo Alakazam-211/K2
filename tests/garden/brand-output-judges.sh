@@ -156,6 +156,16 @@ printf '%s\n' "$stalwart" > "$c/study+email-notifications.out"
 printf '%s\n' "$licence" > "$c/study+what.out"
 rc=0; python3 "$J" --brand "$HERE/brand/xy" --keep "$keep" --prose-allow "$T/prose-repo" "$c" >/dev/null 2>"$T/err" || rc=$?
 [ "$rc" = 0 ] || die "the repo's allow rows on their pages: $(cat "$T/err")"; ok
+# After the move the root helper's address names the repo's new name
+# (release_repo!()); the same row takes it, on the same pages only.
+helper_new="${helper/Alakazam-211\/K2/AlakazamLabs/K5}"
+[ "$helper_new" != "$helper" ] || die "the new-name helper line is the old one"
+c="$T/corpus-f-allowed-new"; rm -rf "$c"; mkdir -p "$c"
+printf '%s\n' "$helper_new" > "$c/hostmail+enable+--help.out"
+rc=0; python3 "$J" --brand "$HERE/brand/xy" --keep "$keep" --prose-allow "$T/prose-repo" "$c" >/dev/null 2>"$T/err" || rc=$?
+[ "$rc" = 0 ] || die "the root helper's address under the repo's new name: $(cat "$T/err")"; ok
+run f-elsewhere "$helper_new"
+[ "$rc" = 1 ] && [ "$(hits f)" = 1 ] || die "the new-name helper line off its pages passed: $err"; ok
 for line in "$helper" "$sew" "$stalwart" "$licence"; do
     run f-elsewhere "$line"
     [ "$rc" = 1 ] && [ "$(hits f)" = 1 ] || die "a kept credit off its pages passed: $line: $err"; ok

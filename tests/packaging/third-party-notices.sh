@@ -145,6 +145,21 @@ fresh
 edit resources/THIRD-PARTY-NOTICES.md "https://github.com/Alakazam-211/K2/blob/v$VER/crates/k2-vault/data/public_suffix_list.dat" "the repo"
 expect_fail "the Public Suffix List's repo path is gone" "lacks: https://github.com/Alakazam-211/K2/blob"
 
+# The repo moves (Alakazam-211/K2 -> AlakazamLabs/K5, scripts/lib/
+# release-repo.sh): links to K2's source pass under either name, and
+# --set-tag keeps the name a link has; any other owner fails.
+fresh
+edit NOTICE.md "https://github.com/Alakazam-211/K2/" "https://github.com/AlakazamLabs/K5/"
+edit resources/THIRD-PARTY-NOTICES.md "https://github.com/Alakazam-211/K2/" "https://github.com/AlakazamLabs/K5/"
+expect_pass "links to K2's source under the repo's new name"
+expect_pass "--set-tag under the new name" --set-tag 9.8.7
+n_links="$(grep -o 'AlakazamLabs/K5/[a-z]*/v9\.8\.7/' "$WORK/t/resources/THIRD-PARTY-NOTICES.md" | wc -l | tr -d ' ')"
+[ "$n_links" = 7 ] && ! grep -qF "Alakazam-211/K2/" "$WORK/t/resources/THIRD-PARTY-NOTICES.md" \
+    && ok "--set-tag moves the seven links and keeps the new name" || no "--set-tag under the new name: $n_links links"
+fresh
+edit resources/THIRD-PARTY-NOTICES.md "https://github.com/Alakazam-211/K2/blob/v$VER/crates/k2-vault/data/public_suffix_list.dat" "https://github.com/Example-Org/K2/blob/v$VER/crates/k2-vault/data/public_suffix_list.dat"
+expect_fail "a link to K2's source under a name that isn't the repo's" "lacks: https://github.com/Alakazam-211/K2/blob/v$VER/crates/k2-vault/data/public_suffix_list.dat (or the same under another of the repo's names"
+
 # A new NOTICE.md entry pointing at a licence file that does not ship.
 fresh
 mkdir -p "$WORK/t/third_party/newdep"

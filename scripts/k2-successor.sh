@@ -29,7 +29,8 @@
 #          version:V) before anything else. --base k5 = https://k5.dev/download/v<V>
 #          (K2 Web serves it as a redirect to dl.k5.dev), github =
 #          https://github.com/Alakazam-211/K2/releases/download/v<V> (redirects
-#          to AlakazamLabs/K5 after the move). The 0.46.20 allow list is
+#          to AlakazamLabs/K5 after the move; it stays this path when the
+#          release repo's default flips). The 0.46.20 allow list is
 #          frozen: https on exactly k5.dev, k2.dev or under
 #          github.com/Alakazam-211/; dl.k5.dev itself is NOT on it.
 #          minFrom is the bridge (brand/k2-bridge-version.txt). --why-url
@@ -115,6 +116,13 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
 # shellcheck source=scripts/lib/release-repo.sh
 source "$HERE/lib/release-repo.sh"
+# --base github's repo: the old name, frozen, NOT K2_RELEASE_REPO_DEFAULT.
+# The bridge's allow list (SUCCESSOR_URL_ALLOW, compiled into every
+# 0.46.x) takes github.com/Alakazam-211/ and nothing else on GitHub, and
+# GitHub redirects that path to the repo's new name after the move; so the
+# note keeps this path when the default flips (tests/packaging/
+# k2-successor.sh runs make with the default flipped).
+SUCCESSOR_GITHUB_REPO="Alakazam-211/K2"
 # shellcheck source=scripts/lib/sign-updater.sh
 source "$HERE/lib/sign-updater.sh"
 
@@ -227,7 +235,7 @@ case "$cmd" in
         printf '%s\n' "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || die "--k5-version $v is not x.y.z"
         case "$base" in
             k5) base="https://k5.dev/download/v$v" ;;
-            github) base="https://github.com/$K2_RELEASE_REPO_DEFAULT/releases/download/v$v" ;;
+            github) base="https://github.com/$SUCCESSOR_GITHUB_REPO/releases/download/v$v" ;;
             https://*) ;;
             "") die "make needs --base k5|github|<https prefix>" ;;
             *) die "--base $base is not k5, github or an https prefix" ;;

@@ -221,6 +221,13 @@ printf '    {"name": "m", "usage": "k2 m", "description": "curl -fsSL {repo}/rel
 printf 'It is in the repo (github.com/Alakazam-211/K2).\n' > "$T/cli/text/study/repo.txt"
 run 1 "cli/text/study/repo.txt:1 spells out repo and has no repo row"
 rm "$T/cli/text/study/repo.txt"
+# The repo's new name (after the move) is the repo too, in a page and in code.
+printf 'It is in the repo (github.com/AlakazamLabs/K5).\n' > "$T/cli/text/study/repo.txt"
+run 1 "cli/text/study/repo.txt:1 spells out repo and has no repo row"
+rm "$T/cli/text/study/repo.txt"
+printf 'fn r() -> &str { "https://github.com/AlakazamLabs/K5/releases" }\n' > "$T/src-tauri/src/main.rs"
+run 1 "src-tauri/src/main.rs:1 spells out repo and has no repo row"
+printf 'fn clean() {}\n' > "$T/src-tauri/src/main.rs"
 run 0 "brand-gate: ok (2 K2, 1 K5, 0 repo, 0 company, 0 login, 0 contact lines in 2 rows still spell a name out)."
 # The sign-in name split by a wrap fails, at the line Connect starts: K2
 # at one line's end in a page, \p\nConnect in a captured page.

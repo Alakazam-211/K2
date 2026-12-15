@@ -324,12 +324,12 @@ agents) agents_check ;;
     step "Give the signer the approver's public key (Password: = your Mac admin password)" sudo "$LIBEXEC/k2sign-admin" set-approver "$HOME/.k2-release-approve/approver.pem"
     printf '\n\033[1m▶ In a browser: make the signer'"'"'s own GitHub token (read-only, about 3 min)\033[0m\n'
     echo "    github.com → your picture → Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token"
-    echo "    Token name: k2sign $HOST    Resource owner: Alakazam-211    Expiration: 1 year (or the longest allowed)"
+    echo "    Token name: k2sign $HOST    Resource owner: ${REPO%%/*}    Expiration: 1 year (or the longest allowed)"
     echo "    (one token per Mac: revoking one Mac's token leaves the other working)"
-    echo "    Repository access: Only select repositories → K2"
+    echo "    Repository access: Only select repositories → ${REPO#*/}"
     echo "    Repository permissions: Contents → Read-only; Attestations → Read-only (Metadata read-only is added for you). Nothing else."
     echo "    Generate token and copy it (GitHub shows it once). If it says the token is pending, approve it:"
-    echo "    github.com/organizations/Alakazam-211/settings/personal-access-token-requests"
+    echo "    github.com/organizations/${REPO%%/*}/settings/personal-access-token-requests"
     step "Give the token to the signer. If you see 'Password:', that's your Mac admin password; at 'GitHub token (not shown):' paste the token" \
         sudo "$LIBEXEC/k2sign-admin" set-gh-token
     note "Now copy any other text, so the token isn't left on the clipboard."

@@ -143,6 +143,16 @@ pub fn query_authorizes(query: &str) -> bool {
     }
 }
 
+/// Tests: move `token`'s expiry into the past (the 24 h backstop, without
+/// waiting for it).
+#[cfg(test)]
+pub(crate) fn expire_for_tests(token: &str) {
+    let mut g = registry().lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(grant) = g.grants.get_mut(token) {
+        grant.expires_at = Utc::now() - Duration::seconds(1);
+    }
+}
+
 /// Drop every grant for `session_id` (called on ChildExit). Cheap in-memory
 /// no-op for the overwhelming majority of sessions that never minted one.
 pub fn revoke_for_session(session_id: &SessionId) {

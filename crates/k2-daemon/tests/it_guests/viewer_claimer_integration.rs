@@ -599,3 +599,141 @@ async fn stream_token_defaults_to_claimer() {
         });
     });
 }
+
+// ─────────────────────────────────────────────────────────────────────
+// 7 — OSC 52 copies over the real grid socket: only the claimer gets
+//     one, and never on a login that was revoked meanwhile
+// ─────────────────────────────────────────────────────────────────────
+
+/// The program in `session_id` copies `text` (an OSC 52 store parsed into
+/// its Term in-process, the way its IO thread does).
+fn program_copies(session_id: &str, text: &str) {
+    use base64::Engine as _;
+    let sid = k2_core::session::SessionId::parse(session_id).expect("valid session uuid");
+    let session = v2_session_map::lookup_by_session_id(&sid)
+        .unwrap_or_else(|| panic!("session {session_id} not in v2_session_map"));
+    let b64 = base64::engine::general_purpose::STANDARD.encode(text);
+    let tm = session.term();
+    let mut t = tm.lock();
+    let mut parser: vte::ansi::Processor = vte::ansi::Processor::new();
+    parser.advance(&mut *t, format!("\x1b]52;c;{b64}\x07").as_bytes());
+}
+
+/// The session's active subscriber id (0 = unclaimed).
+fn active_subscriber(session_id: &str) -> u64 {
+    let sid = k2_core::session::SessionId::parse(session_id).expect("valid session uuid");
+    v2_session_map::lookup_by_session_id(&sid)
+        .unwrap_or_else(|| panic!("session {session_id} not in v2_session_map"))
+        .active_subscriber
+        .load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Poll until the active subscriber is nonzero and not `other`.
+async fn wait_claimed_away_from(session_id: &str, other: u64, what: &str) -> u64 {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let a = active_subscriber(session_id);
+        if a != 0 && a != other {
+            return a;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "{what}: the claim never moved (active {a})");
+        tokio::time::sleep(Duration::from_millis(15)).await;
+    }
+}
+
+/// Read frames for a while; panic on any `clipboard` frame.
+async fn expect_no_clipboard(ws: &mut WsClient, who: &str) {
+    let until = tokio::time::Instant::now() + Duration::from_millis(700);
+    loop {
+        match tokio::time::timeout_at(until, ws.next()).await {
+            Err(_) => return,
+            Ok(Some(Ok(Message::Text(text)))) => {
+                let v: serde_json::Value = serde_json::from_str(&text).expect("frame JSON");
+                assert_ne!(v["event"], "clipboard", "{who}: got a clipboard frame: {}", v["payload"]);
+            }
+            Ok(Some(Ok(_))) => {}
+            Ok(Some(Err(e))) => panic!("{who}: WS error: {e}"),
+            Ok(None) => panic!("{who}: WS closed"),
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn clipboard_goes_to_the_claimer_only_and_never_past_a_revoked_login() {
+    let _g = lock();
+    with_temp_home(|| {
+        let _shim = k2_core::test_env::AgentShim::install();
+        let member_tok = seed_user_session("s5_clip", "password123", Role::Member);
+        let d = futures_block(test_harness::start(OWNER_TOKEN));
+
+        futures_block(async {
+            let ws_id = format!("s5-clip-ws-{}", std::process::id());
+            let project_path = setup_project(&ws_id);
+            let agent = "tab-s5-clip";
+            let session_id =
+                spawn_agent_tab(d.port, agent, &project_path.to_string_lossy()).await;
+
+            let mut owner = connect_grid_client(d.port, &session_id, OWNER_TOKEN).await;
+            expect_event(&mut owner, "mode", "owner connect").await;
+            let mut member = connect_grid_client(d.port, &session_id, &member_tok).await;
+            expect_event(&mut member, "mode", "member connect").await;
+
+            // Two viewers, nobody claimed: the copy goes nowhere.
+            assert_eq!(active_subscriber(&session_id), 0, "nobody has claimed yet");
+            program_copies(&session_id, "unclaimed-copy");
+            expect_no_clipboard(&mut owner, "owner, unclaimed").await;
+            expect_no_clipboard(&mut member, "member, unclaimed").await;
+
+            // The owner claims: only the owner gets the copy.
+            send_json(
+                &mut owner,
+                serde_json::json!({ "action": "set_active", "active": true, "cols": 80, "rows": 24 }),
+                "owner claim",
+            )
+            .await;
+            let owner_id = wait_claimed_away_from(&session_id, 0, "owner claim").await;
+            program_copies(&session_id, "owner-copy");
+            let p = expect_event(&mut owner, "clipboard", "owner, claimed").await;
+            assert_eq!(p["text"], "owner-copy", "payload: {p}");
+            expect_no_clipboard(&mut member, "member, owner claimed").await;
+
+            // The member takes over by typing: the copy follows, to the
+            // member only.
+            send_json(&mut member, serde_json::json!({ "action": "set_mode", "mode": "claimer" }), "member set_mode").await;
+            expect_event(&mut member, "mode", "member set_mode").await;
+            send_json(&mut member, serde_json::json!({ "action": "input", "text": "x" }), "member types").await;
+            wait_claimed_away_from(&session_id, owner_id, "member takeover").await;
+            program_copies(&session_id, "member-copy");
+            let p = expect_event(&mut member, "clipboard", "member, claimed").await;
+            assert_eq!(p["text"], "member-copy", "payload: {p}");
+            expect_no_clipboard(&mut owner, "owner, member claimed").await;
+
+            // The member's login is revoked (the account stays) and it sends
+            // nothing more: the next copy is not delivered and the socket
+            // closes as revoked.
+            connect_users::revoke_user_sessions("s5_clip");
+            program_copies(&session_id, "after-revoke");
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+            loop {
+                match tokio::time::timeout_at(deadline, member.next()).await {
+                    Err(_) => panic!("the revoked member's socket stayed open"),
+                    Ok(Some(Ok(Message::Text(text)))) => {
+                        let v: serde_json::Value = serde_json::from_str(&text).expect("frame JSON");
+                        assert_ne!(v["event"], "clipboard", "a copy reached a revoked login: {}", v["payload"]);
+                    }
+                    Ok(Some(Ok(Message::Close(frame)))) => {
+                        let code = frame.map(|f| u16::from(f.code));
+                        assert_eq!(code, Some(k2_daemon::presence::WS_CLOSE_SESSION_REVOKED), "close code");
+                        break;
+                    }
+                    Ok(Some(Ok(_))) => {}
+                    Ok(Some(Err(e))) => panic!("member WS error before the close: {e}"),
+                    Ok(None) => panic!("member WS ended without a close frame"),
+                }
+            }
+            expect_no_clipboard(&mut owner, "owner, after the revoke").await;
+
+            close_session(d.port, agent).await;
+        });
+    });
+}

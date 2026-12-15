@@ -149,6 +149,13 @@ fn pipe() -> io::Result<(OwnedFd, OwnedFd)> {
 pub struct Replay {
     pub until: u64,
     pub on_live: Box<dyn FnOnce() + Send>,
+    /// Runs exactly once, at or after `on_live`, as soon as no byte from
+    /// below `until` can still take effect: no escape sequence that began in
+    /// the replay is unfinished, and no synchronized update (DEC 2026) that
+    /// began there is still buffered. Until then an event can still come
+    /// from bytes the previous daemon already handled (an OSC 52 copy whose
+    /// terminator is the first live byte, say).
+    pub on_history_done: Box<dyn FnOnce() + Send>,
 }
 
 /// Start the loop for one session. `install_sink` receives the input
@@ -215,6 +222,7 @@ where
             // OSC 7501: nothing below the adoption's live offset counts
             // (a fresh spawn is live from its first byte).
             osc: OscTap::new(osc, replay_until),
+            history: None,
             ckpt_at: Instant::now(),
             ckpt_pos: stream.start,
             ckpt_writer: None,
@@ -242,6 +250,10 @@ struct Loop<L: EventListener> {
     replay: Option<Replay>,
     /// OSC 7501 program status, read beside the parser (passive).
     osc: OscTap,
+    /// After the replay's live offset (the `until`), its
+    /// [`Replay::on_history_done`], waiting for the last sequence or
+    /// synchronized update begun below that offset to finish.
+    history: Option<(u64, Box<dyn FnOnce() + Send>)>,
     /// S4: the last screen checkpoint (time, stream offset).
     ckpt_at: Instant,
     ckpt_pos: u64,
@@ -349,6 +361,14 @@ enum Step {
     Continue,
     Stopped,
     Eof,
+}
+
+/// Can a byte from below `until` still take effect? Yes while an escape /
+/// UTF-8 sequence that began there is unfinished, or while the parser
+/// buffers a synchronized update that began there (`sync_active`: the
+/// parser's own state, so a sync the timeout already flushed counts as done).
+fn history_pending(shadow: &Shadow, sync_active: bool, until: u64) -> bool {
+    shadow.partial_start() < until || (sync_active && shadow.sync_start().is_some_and(|s| s < until))
 }
 
 const READ_CHUNK: usize = 64 * 1024;
@@ -497,6 +517,7 @@ impl<L: EventListener> Loop<L> {
                 let mut t = self.term.lock();
                 self.parser.stop_sync(&mut *t);
                 drop(t);
+                self.maybe_history_done();
                 self.listener.send_event(Event::Wakeup);
             }
             return Step::Continue;
@@ -606,6 +627,7 @@ impl<L: EventListener> Loop<L> {
         }
         self.shadow.feed(bytes);
         self.pos.store(self.shadow.pos(), Ordering::Release);
+        self.maybe_history_done();
     }
 
     /// S4 checkpoint: every [`CHECKPOINT_EVERY`] while output changed, and
@@ -652,6 +674,22 @@ impl<L: EventListener> Loop<L> {
     fn go_live(&mut self) {
         if let Some(r) = self.replay.take() {
             (r.on_live)();
+            self.history = Some((r.until, r.on_history_done));
+            self.maybe_history_done();
+        }
+    }
+
+    /// Run the replay's [`Replay::on_history_done`] once nothing begun below
+    /// its live offset is still pending in the parser.
+    fn maybe_history_done(&mut self) {
+        let Some(until) = self.history.as_ref().map(|(u, _)| *u) else {
+            return;
+        };
+        if history_pending(&self.shadow, self.parser.sync_timeout().sync_timeout().is_some(), until) {
+            return;
+        }
+        if let Some((_, done)) = self.history.take() {
+            done();
         }
     }
 
@@ -720,5 +758,36 @@ impl<L: EventListener> Loop<L> {
         self.join_checkpoint();
         super::snapshot::remove(&self.sid);
         IoEnd { reader_pos: self.shadow.pos(), safe_offset: self.shadow.partial_start(), exited: true }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scanned(bytes: &[u8]) -> Shadow {
+        let mut s = Shadow::at(0);
+        s.feed(bytes);
+        s
+    }
+
+    /// The live offset is 10 in each case: what can still come from the
+    /// replayed bytes below it.
+    #[test]
+    fn history_is_pending_while_a_replayed_sequence_or_sync_is_open() {
+        // A copy whose OSC began in the replay and hasn't ended.
+        let open = scanned(b"abc\x1b]52;c;aGk=");
+        assert!(history_pending(&open, false, 10));
+        // Its terminator arrived live: nothing from before is pending.
+        let closed = scanned(b"abc\x1b]52;c;aGk=\x07zz");
+        assert!(!history_pending(&closed, false, 10));
+        // A synchronized update begun in the replay, still buffered.
+        let sync = scanned(b"\x1b[?2026habcdefgh");
+        assert!(history_pending(&sync, true, 10));
+        // The same update flushed by the timeout: done.
+        assert!(!history_pending(&sync, false, 10));
+        // An update begun after the live offset is not history.
+        let late = scanned(b"0123456789ab\x1b[?2026hxy");
+        assert!(!history_pending(&late, true, 10));
     }
 }

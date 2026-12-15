@@ -90,7 +90,7 @@ pub use alacritty_backend::TerminalManager;
 pub use event_sink::TerminalEventSink;
 
 pub use daemon_pty::{
-    AlacEvent, DaemonEventListener, DaemonPtyConfig, DaemonPtySession,
+    AlacEvent, ClipboardCopy, DaemonEventListener, DaemonPtyConfig, DaemonPtySession,
     LabelSource, ScanRow, SubscriberViewport, ViewerRegistration, VisibleRow, RESIZE_DEBOUNCE_MS,
     SCROLLBACK_CAP,
 };

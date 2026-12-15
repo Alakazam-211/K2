@@ -239,6 +239,22 @@ pub const EVENT_CHANNEL_CAPACITY: usize = 4096;
 /// (`EventLoopSender` is unconstructible outside `EventLoop::channel`).
 type QueryReplySink = Box<dyn Fn(String) + Send + Sync>;
 
+/// A program's OSC 52 copy, addressed when it was parsed: `target` is the
+/// session's active subscriber at that moment (never 0 — a copy with no
+/// active viewer is dropped at the producer). One decision, made once, so
+/// at most one viewer connection (the one whose id is `target`) can ever
+/// deliver it; that connection still re-checks that it holds the claim and
+/// may act before sending. `text` is the decoded payload.
+#[derive(Debug, Clone)]
+pub struct ClipboardCopy {
+    pub target: u64,
+    pub text: Arc<str>,
+}
+
+/// Copies are rare (a person selecting text); a viewer that falls this far
+/// behind drops the oldest.
+const CLIPBOARD_CHANNEL_CAPACITY: usize = 16;
+
 #[derive(Clone)]
 pub struct DaemonEventListener {
     tx: broadcast::Sender<AlacEvent>,
@@ -254,12 +270,45 @@ pub struct DaemonEventListener {
     /// that were already answered once (adoption replay) go through the
     /// Term. Always false on the live path, so behaviour is unchanged.
     muted: Arc<std::sync::atomic::AtomicBool>,
+    /// The session's `active_subscriber` (the same atomic): read once per
+    /// OSC 52 copy to address it ([`ClipboardCopy::target`]).
+    active: Arc<std::sync::atomic::AtomicU64>,
+    /// Where addressed copies go (the session's clipboard channel).
+    clip_tx: broadcast::Sender<ClipboardCopy>,
+    /// While true, OSC 52 copies are dropped: set for an adoption replay
+    /// until no byte from before the live offset can still complete a
+    /// sequence (see `ptyd::io::Replay::on_history_done`), so a copy the
+    /// program made before the restart is never sent again.
+    clip_muted: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl DaemonEventListener {
+    /// A listener for a new session: its event and clipboard channels'
+    /// senders and the session's active-subscriber atomic, all shared with
+    /// the session it builds.
+    fn new(
+        tx: broadcast::Sender<AlacEvent>,
+        reply_tx: Arc<std::sync::OnceLock<QueryReplySink>>,
+    ) -> Self {
+        let (clip_tx, _) = broadcast::channel(CLIPBOARD_CHANNEL_CAPACITY);
+        Self {
+            tx,
+            reply_tx,
+            muted: Default::default(),
+            active: Default::default(),
+            clip_tx,
+            clip_muted: Default::default(),
+        }
+    }
+
     /// P75: mute (or unmute) query replies for a replay.
     pub fn set_replies_muted(&self, on: bool) {
         self.muted.store(on, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Mute (or unmute) OSC 52 copies for a replay.
+    pub fn set_clipboard_muted(&self, on: bool) {
+        self.clip_muted.store(on, std::sync::atomic::Ordering::SeqCst);
     }
 }
 
@@ -301,6 +350,23 @@ impl EventListener for DaemonEventListener {
             if let Some(reply) = self.reply_tx.get() {
                 reply(text);
             }
+            return;
+        }
+        // OSC 52 copy: addressed here, once, to the viewer that holds the
+        // claim right now, on its own channel (never the event broadcast,
+        // where every connection would judge it separately). No claim, or
+        // a replayed copy: nobody. Logs never carry the payload.
+        if let AlacEvent::ClipboardStore(_, text) = event {
+            if self.clip_muted.load(std::sync::atomic::Ordering::SeqCst) {
+                log_debug!("[daemon_pty] OSC52 copy ({}B) from before the restart dropped", text.len());
+                return;
+            }
+            let target = self.active.load(std::sync::atomic::Ordering::SeqCst);
+            if target == 0 {
+                log_debug!("[daemon_pty] OSC52 copy ({}B) dropped: no active viewer", text.len());
+                return;
+            }
+            let _ = self.clip_tx.send(ClipboardCopy { target, text: Arc::from(text) });
             return;
         }
         // Fire-and-forget. If no subscribers, send returns `Err`
@@ -745,7 +811,11 @@ pub struct DaemonPtySession {
     /// Implemented as AtomicU64 so claim / release / lookup are
     /// lock-free; contention is minimal (claims fire on window
     /// focus change, not per-frame).
-    pub active_subscriber: std::sync::atomic::AtomicU64,
+    /// Shared with the event listener, which reads it to address OSC 52
+    /// copies ([`ClipboardCopy`]).
+    pub active_subscriber: Arc<std::sync::atomic::AtomicU64>,
+    /// Addressed OSC 52 copies ([`Self::subscribe_clipboard`]).
+    clipboard_tx: broadcast::Sender<ClipboardCopy>,
 
     /// 2026-07-02 PTY-leak breaker — latched true (never cleared) by the
     /// grid-WS handler the first time ANY subscriber attaches to this
@@ -1367,11 +1437,9 @@ impl DaemonPtySession {
         // each subscriber calls `subscribe_events()` to get theirs.
         drop(_initial_rx);
         let query_reply = Arc::new(std::sync::OnceLock::new());
-        let listener = DaemonEventListener {
-            tx: events_tx.clone(),
-            reply_tx: Arc::clone(&query_reply),
-            muted: Default::default(),
-        };
+        let listener = DaemonEventListener::new(events_tx.clone(), Arc::clone(&query_reply));
+        let active_subscriber = Arc::clone(&listener.active);
+        let clipboard_tx = listener.clip_tx.clone();
 
         // Term config — scrollback + cursor + colors. Start from
         // defaults (which match Zed's behavior) and override only
@@ -1469,7 +1537,8 @@ impl DaemonPtySession {
             pty_io: PtyIo::Alac(Mutex::new(Notifier(pty_sender))),
             events_tx,
             child_exited: std::sync::atomic::AtomicBool::new(false),
-            active_subscriber: std::sync::atomic::AtomicU64::new(0),
+            active_subscriber,
+            clipboard_tx,
             ever_attached: std::sync::atomic::AtomicBool::new(false),
             viewer_count: std::sync::atomic::AtomicUsize::new(0),
             active_cols: std::sync::atomic::AtomicU16::new(0),
@@ -1760,7 +1829,9 @@ impl DaemonPtySession {
         let (events_tx, _initial_rx) = broadcast::channel(EVENT_CHANNEL_CAPACITY);
         drop(_initial_rx);
         let query_reply = Arc::new(std::sync::OnceLock::new());
-        let listener = DaemonEventListener { tx: events_tx.clone(), reply_tx: Arc::clone(&query_reply), muted: Default::default() };
+        let listener = DaemonEventListener::new(events_tx.clone(), Arc::clone(&query_reply));
+        let active_subscriber = Arc::clone(&listener.active);
+        let clipboard_tx = listener.clip_tx.clone();
         let term_config = TermConfig { scrolling_history: SCROLLBACK_CAP, ..TermConfig::default() };
         let live_cols = parts.cols.max(1) as usize;
         let live_rows = parts.rows.max(1) as usize;
@@ -1783,8 +1854,14 @@ impl DaemonPtySession {
         let osc = OscStatus::new(!adopted);
         let replay = if replay {
             listener.set_replies_muted(true);
+            listener.set_clipboard_muted(true);
             let l = listener.clone();
-            Some(pio::Replay { until: stream.end, on_live: Box::new(move || l.set_replies_muted(false)) })
+            let c = listener.clone();
+            Some(pio::Replay {
+                until: stream.end,
+                on_live: Box::new(move || l.set_replies_muted(false)),
+                on_history_done: Box::new(move || c.set_clipboard_muted(false)),
+            })
         } else {
             None
         };
@@ -1831,7 +1908,8 @@ impl DaemonPtySession {
             }),
             events_tx,
             child_exited: std::sync::atomic::AtomicBool::new(false),
-            active_subscriber: std::sync::atomic::AtomicU64::new(0),
+            active_subscriber,
+            clipboard_tx,
             ever_attached: std::sync::atomic::AtomicBool::new(false),
             viewer_count: std::sync::atomic::AtomicUsize::new(0),
             active_cols: std::sync::atomic::AtomicU16::new(0),
@@ -1910,8 +1988,10 @@ impl DaemonPtySession {
             }
         };
         let passed = |s: &crate::terminal::ptyd::snapshot::Snapshot, start: u64| {
-            log_debug!("[ptyd] adopt session={}: ring passed the saved screen ({} > {}); keeping its scrollback, replaying the ring", info.sid, start, s.ring_offset);
-            s.past_a_gap()
+            let gap = s.past_a_gap();
+            let kept = if gap.is_some() { "keeping its text and scrollback" } else { "saved on the alternate screen, nothing to keep" };
+            log_debug!("[ptyd] adopt session={}: ring passed the saved screen ({} > {}); {kept}, replaying the ring", info.sid, start, s.ring_offset);
+            gap
         };
         let (stream, snap, exact) = match saved {
             Some(s) if s.ring_offset >= info.ring_start => {
@@ -2870,6 +2950,13 @@ impl DaemonPtySession {
     /// covers the accumulated damage.
     pub fn subscribe_events(&self) -> broadcast::Receiver<AlacEvent> {
         self.events_tx.subscribe()
+    }
+
+    /// The session's OSC 52 copies, each addressed to one subscriber
+    /// ([`ClipboardCopy`]). A connection delivers only the copies whose
+    /// `target` is its own id.
+    pub fn subscribe_clipboard(&self) -> broadcast::Receiver<ClipboardCopy> {
+        self.clipboard_tx.subscribe()
     }
 
     /// Number of REAL viewers currently attached to this session —

@@ -494,7 +494,9 @@ fn scrollback_survives_a_restart_after_the_ring_wrapped_past_the_saved_screen() 
     wait_file(&done, Duration::from_secs(60));
     let mut probe = connect("probe");
     let mut last = ring_of(&mut probe, &sid);
+    let t = Instant::now();
     loop {
+        assert!(t.elapsed() < Duration::from_secs(30), "the ring never settled (last {last:?})");
         std::thread::sleep(Duration::from_millis(200));
         let now = ring_of(&mut probe, &sid);
         if now == last {
@@ -518,6 +520,20 @@ fn scrollback_survives_a_restart_after_the_ring_wrapped_past_the_saved_screen() 
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(holds_all_hist_lines(&s2), "the history older than the ring was lost across the restart");
+    // The seam (snapshot::Snapshot::past_a_gap's policy): the saved cursor
+    // sat at the start of the line after hist=99, and the ring's first,
+    // partial line lands there as it is: a tail of the flood line just
+    // before the first whole one (empty when the cut fell on its CR LF).
+    let rows: Vec<String> = s2.scan_rows(6000).into_iter().map(|r| r.text.trim_end().to_string()).collect();
+    let at = rows.iter().position(|r| r == "hist=99").expect("hist=99");
+    let (fragment, first_whole) = (&rows[at + 1], &rows[at + 2]);
+    let k: u64 = first_whole
+        .strip_prefix("flood=")
+        .and_then(|r| r.split(' ').next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("the line after the seam is a whole flood line: {first_whole:?}"));
+    let previous = format!("flood={} {}", k - 1, "x".repeat(60));
+    assert!(previous.ends_with(fragment.as_str()), "the seam line {fragment:?} is a tail of {previous:?}");
     // A mode set before the gap isn't carried over it: the lost output
     // may have turned it off (a ring-only replay never had it either).
     assert!(!s2.bracketed_paste_active(), "no mode carried over the gap");
@@ -535,6 +551,123 @@ fn scrollback_survives_a_restart_after_the_ring_wrapped_past_the_saved_screen() 
         std::thread::sleep(Duration::from_millis(20));
     }
     let _ = std::fs::remove_dir_all(&home3);
+}
+
+/// An OSC 52 copy the program made before a restart is never addressed
+/// again after it: not one wholly in the replayed ring, not one inside a
+/// synchronized update the parser only flushes after the live offset, and
+/// not one whose terminator is the first live byte. A copy made after the
+/// restart is. The new daemon doesn't wait for its replay and a viewer
+/// claims at once, so a replayed copy would find a claimer to go to.
+#[test]
+fn copies_from_before_a_restart_are_never_sent_again() {
+    let _g = setup();
+    use k2_ptyd::proto::{Reply, Request};
+    let home4 = PathBuf::from(format!("/tmp/k2pb4-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home4);
+    std::fs::create_dir_all(&home4).unwrap();
+    let go = home4.join("go");
+    let done = home4.join("done");
+    k2_ptyd::launch::spawn_detached(&ptyd_bin(), &home4, &[]).expect("launch ptyd for home4");
+    let paths = k2_ptyd::paths::Paths::from_home(&home4);
+    let t = Instant::now();
+    let mut spawner = loop {
+        match k2_ptyd::client::Client::connect_owner(&paths, "spawning-daemon", true) {
+            Ok(c) => break c,
+            Err(e) => {
+                assert!(t.elapsed() < Duration::from_secs(5), "spawner: {e}");
+                std::thread::sleep(Duration::from_millis(25));
+            }
+        }
+    };
+    // ~200 KB first (so the replay takes a moment), then: a whole copy; a
+    // copy inside a synchronized update left open; a copy left
+    // unterminated. Once told: its terminator and the end of the update,
+    // then a new copy. (base64: hist-copy, sync-copy, open-copy, live-copy)
+    let script = format!(
+        "pad=$(head -c 2000 /dev/zero | tr '\\0' p); i=0; while [ $i -lt 100 ]; do printf '%s\\r\\n' \"$pad\"; i=$((i+1)); done; \
+         printf '\\033]52;c;aGlzdC1jb3B5\\007'; \
+         printf '\\033[?2026h\\033]52;c;c3luYy1jb3B5\\007'; \
+         printf '\\033]52;c;b3Blbi1jb3B5'; \
+         while [ ! -e '{go}' ]; do sleep 0.05; done; \
+         printf '\\007\\033[?2026l'; sleep 0.3; \
+         printf '\\033]52;c;bGl2ZS1jb3B5\\007'; echo 1 > '{done}'; sleep 120",
+        go = go.display(),
+        done = done.display()
+    );
+    let sid = k2_core::session::SessionId::new().to_string();
+    let pid = match spawner
+        .request(Request::Spawn {
+            sid: sid.clone(),
+            argv: vec!["/bin/sh".into(), "-c".into(), script],
+            env: vec![("PATH".into(), "/usr/bin:/bin".into())],
+            cwd: None,
+            cols: 80,
+            rows: 24,
+            ring_bytes: None,
+            meta: serde_json::json!({"session_id": sid, "key": "copy-test", "program": "/bin/sh", "durable_args": ["-c", "x"], "label": "Copy", "label_source": "Locked"}),
+            hold_pty: false,
+        })
+        .unwrap()
+    {
+        Reply::Spawned { pid, .. } => pid,
+        other => panic!("{other:?}"),
+    };
+    // Wait until everything before `go` is in the ring, then this
+    // "previous daemon" is gone.
+    let t = Instant::now();
+    loop {
+        let Reply::Sessions { sessions } = spawner.request(Request::List).unwrap() else { panic!("list") };
+        if sessions.iter().any(|s| s.sid == sid && s.ring_end >= 200_000 + 90) {
+            break;
+        }
+        assert!(t.elapsed() < Duration::from_secs(10), "the output never reached the ring");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    drop(spawner);
+
+    let ptyd = k2_core::terminal::ptyd::client::Ptyd::for_home(&home4);
+    let scan = k2_core::terminal::ptyd::adopt::scan_with(&ptyd);
+    let info = scan.running.iter().find(|s| s.sid == sid).expect("the new daemon lists the session").clone();
+    // No wait for the replay; a viewer claims right away.
+    let s = DaemonPtySession::adopt(&info, ptyd.current_owner().expect("owner"), Duration::ZERO).expect("adopt");
+    let mut rx = s.subscribe_clipboard();
+    s.active_subscriber.store(7, std::sync::atomic::Ordering::SeqCst);
+
+    std::fs::write(&go, b"go").unwrap();
+    wait_file(&done, Duration::from_secs(10));
+    let mut got: Vec<(u64, String)> = Vec::new();
+    let t = Instant::now();
+    while !got.iter().any(|(_, text)| text == "live-copy") {
+        match rx.try_recv() {
+            Ok(c) => got.push((c.target, c.text.to_string())),
+            Err(tokio::sync::broadcast::error::TryRecvError::Empty) => {
+                assert!(t.elapsed() < Duration::from_secs(10), "the live copy never came; got {got:?}");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(e) => panic!("clipboard channel: {e}"),
+        }
+    }
+    // Anything still on its way arrives meanwhile.
+    std::thread::sleep(Duration::from_millis(300));
+    while let Ok(c) = rx.try_recv() {
+        got.push((c.target, c.text.to_string()));
+    }
+    assert_eq!(got, vec![(7, "live-copy".to_string())], "only the copy made after the restart, addressed to the claimer");
+
+    assert!(s.detach());
+    s.kill();
+    drop(s);
+    k2_core::terminal::ptyd::snapshot::remove(&sid);
+    let owner = ptyd.current_owner().expect("owner");
+    assert_eq!(owner.request(Request::Shutdown { end_sessions: true }).unwrap(), Reply::Ok);
+    let t = Instant::now();
+    while alive(pid) {
+        assert!(t.elapsed() < Duration::from_secs(5), "shutdown{{end_sessions}} ends it");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let _ = std::fs::remove_dir_all(&home4);
 }
 
 #[test]

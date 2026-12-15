@@ -10,7 +10,7 @@
 #
 # For each REV, that release's k2-ptyd is built from its own source (the
 # crate, the crates it has path dependencies on (kessel-pty, k2-brand),
-# the brand files k2-brand's build reads and Cargo.lock, from `git archive`,
+# the brand files and tray icon k2-brand's build reads, and Cargo.lock, from `git archive`,
 # built standalone in a temp dir; the repo is only read), with its tests.
 # Then, the old host / new controller way:
 #
@@ -105,7 +105,14 @@ for rev in "${revs[@]}"; do
     deps=$(g show "$commit:crates/k2-ptyd/Cargo.toml" | sed -n 's/^[A-Za-z0-9_-]* *= *{ *path *= *"\.\.\/\([^"]*\)".*/\1/p')
     paths=(crates/k2-ptyd Cargo.lock)
     for d in $deps; do paths+=("crates/$d"); done
-    case " $(echo $deps) " in *" k2-brand "*) paths+=(brand) ;; esac
+    # k2-brand's build reads the brand file and the default tray icon.
+    case " $(echo $deps) " in
+        *" k2-brand "*)
+            for extra in brand resources/tray-icon.png; do
+                g cat-file -e "$commit:$extra" 2>/dev/null && paths+=("$extra")
+            done
+            ;;
+    esac
     g archive "$commit" "${paths[@]}" | tar -x -C "$src"
     crate="$src/crates/k2-ptyd"
     # Standalone: detach from the workspace, keep the release's dependency pins.

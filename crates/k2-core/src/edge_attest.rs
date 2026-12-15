@@ -27,7 +27,8 @@
 //! ## Checks (A1–A6)
 //!
 //! - **A1** `kid` in the trusted set = this brand's baked keys (the
-//!   dashboard's and `zones.edge_keys`), never a revoked kid. In a test
+//!   dashboard's, `zones.edge_keys` and, in our brands, the k2.dev sign-in
+//!   edge's: [`brand_baked_keys`]), never a revoked kid. In a test
 //!   build only, plus the `~/.k2/edge-keys.json` override
 //!   (`{"keys":[{"kid":"…","pub":"<b64 raw 32>"}]}`; same kid overrides,
 //!   new kid extends; malformed → log + ignore the file). A release build
@@ -267,20 +268,38 @@ fn decode_pub(b64: &str) -> Option<[u8; 32]> {
     raw.try_into().ok()
 }
 
+/// The kid the `*.app.k2.dev` sign-in edge (the k2.dev Cloudflare
+/// Worker) signs with; its public half is in [`BAKED_KEYS`].
+pub const K2_DEV_APP_EDGE_KID: &str = "k2-edge-app-2026-09";
+
 /// The baked half of [`trusted_keys`], per brand: the k2.dev dashboard's
-/// keys ([`BAKED_KEYS`] with [`DASH_KID_PREFIX`]; our shared dashboard) and
-/// this brand's own sign-in edge keys (`zones.edge_keys`,
-/// `hosts::EDGE_KEYS`). Brand k2's edge key is the baked
-/// `k2-edge-app-2026-09`, so its set is [`BAKED_KEYS`] exactly. Brand k5
-/// trusts its own edge (app.k5.dev) and never K2's `k2-edge-app-*`; a
-/// brand that isn't ours, its own.
+/// keys ([`BAKED_KEYS`] with [`DASH_KID_PREFIX`]; our shared dashboard),
+/// in our brands (k2, k5) the k2.dev sign-in edge's key
+/// ([`K2_DEV_APP_EDGE_KID`]), and this brand's own sign-in edge keys
+/// (`zones.edge_keys`, `hosts::EDGE_KEYS`). Brand k2's edge key is that
+/// same kid, so its set is [`BAKED_KEYS`] exactly. Brand k5 trusts its own
+/// edge (app.k5.dev) and also the k2.dev edge: a Mac switched from K2 to K5
+/// keeps its `<label>.k2.dev` name, so its remote password sign-ins, session
+/// revivals and phone sign-ins come through `<label>.app.k2.dev`, signed
+/// with K2's app key. That trust stays until k2.dev's untrust release
+/// (k2.dev ends 2027-05-24). It is never in a brand
+/// file (`zones.edge_keys` holds only the brand's own keys, and a partner's
+/// may never hold ours), and a brand that isn't ours never trusts it: its
+/// set is the dashboard's and its own. The dashboard steps
+/// ([`dashboard_keys`]) and the claim keys ([`claim_keys`]) never hold it.
 pub fn brand_baked_keys() -> Vec<(&'static str, &'static str)> {
-    brand_baked_keys_with(crate::hosts::EDGE_KEYS)
+    brand_baked_keys_with(crate::hosts::EDGE_KEYS, crate::brand::IS_OURS)
 }
 
-fn brand_baked_keys_with(edge: &[crate::hosts::EdgeKey]) -> Vec<(&'static str, &'static str)> {
+/// [`brand_baked_keys`] for a given edge key list; `ours`: whether the
+/// brand is one of ours (it then also trusts [`K2_DEV_APP_EDGE_KID`]).
+fn brand_baked_keys_with(edge: &[crate::hosts::EdgeKey], ours: bool) -> Vec<(&'static str, &'static str)> {
     let mut out: Vec<(&'static str, &'static str)> =
         BAKED_KEYS.iter().filter(|(kid, _)| kid.starts_with(DASH_KID_PREFIX)).copied().collect();
+    if ours {
+        // Until k2.dev's untrust release (k2.dev ends 2027-05-24).
+        out.extend(BAKED_KEYS.iter().filter(|(kid, _)| *kid == K2_DEV_APP_EDGE_KID).copied());
+    }
     for k in edge {
         if !out.iter().any(|(kid, _)| *kid == k.kid) {
             out.push((k.kid, k.pubkey));
@@ -784,8 +803,9 @@ mod tests {
             assert!(keys.contains_key("k2-edge-dash-2026-09"));
             if crate::brand::BRAND_ID == "k2" {
                 assert_eq!(keys.len(), BAKED_KEYS.len());
-                assert!(keys.contains_key("k2-edge-app-2026-09"));
             }
+            // Our brands (k2, k5) take the k2.dev sign-in edge; a partner's never.
+            assert_eq!(keys.contains_key(K2_DEV_APP_EDGE_KID), crate::brand::IS_OURS);
         });
     }
 
@@ -801,12 +821,14 @@ mod tests {
     /// kid is signed with a key made for this test and put in the trust set
     /// the same way the brand's keys are (`brand_baked_keys_with`); against
     /// the real set, the same signature is refused (BadSignature): the
-    /// real public key is the one checked.
+    /// real public key is the one checked. The k2.dev edge's kid is known
+    /// there too (a Mac switched from K2 keeps its k2.dev name), checked
+    /// against its baked key.
     #[test]
     fn brand_rule_a_k5_box_takes_each_relay_kid_and_refuses_an_unknown_one() {
         let now = now_unix();
         let set_of = |keys: &[crate::hosts::EdgeKey]| -> HashMap<String, [u8; 32]> {
-            brand_baked_keys_with(keys)
+            brand_baked_keys_with(keys, true)
                 .iter()
                 .filter_map(|(k, b)| decode_pub(b).map(|p| ((*k).to_string(), p)))
                 .collect()
@@ -828,11 +850,16 @@ mod tests {
                 k.kid
             );
         }
-        for unknown in ["k5-edge-app-k2e-04-2026-11", "k5-edge-app-placeholder", "k2-edge-app-2026-09"] {
+        for unknown in ["k5-edge-app-k2e-04-2026-11", "k5-edge-app-placeholder", "k2-edge-app-2026-10", "k2-edge-app-placeholder"] {
             let signer = EdgeSigner::generate(unknown).unwrap();
             let h = signer.header("POST", "/cli/auth/login", "zoe", now, &random_nonce(), "-", b"{}");
             assert_eq!(verify_with_keys(Some(&h), "POST", "/cli/auth/login", b"{}", "zoe", now, &real), Err(AttestError::UnknownKid), "{unknown}");
         }
+        // The k2.dev edge's kid is known on a k5 box: a signature not made
+        // with its real key is a bad signature, not an unknown kid.
+        let k2_signer = EdgeSigner::generate(K2_DEV_APP_EDGE_KID).unwrap();
+        let h = k2_signer.header("POST", "/cli/auth/login", "zoe", now, &random_nonce(), "-", b"{}");
+        assert_eq!(verify_with_keys(Some(&h), "POST", "/cli/auth/login", b"{}", "zoe", now, &real), Err(AttestError::BadSignature));
         if crate::brand::BRAND_ID == "k5" {
             let mut mine: Vec<(&str, &str)> = crate::hosts::EDGE_KEYS.iter().map(|k| (k.kid, k.pubkey)).collect();
             let mut want: Vec<(&str, &str)> = K5_RELAY_KEYS.iter().map(|k| (k.kid, k.pubkey)).collect();
@@ -842,39 +869,75 @@ mod tests {
         }
     }
 
-    /// The baked trust set per brand: the dashboard's keys and the brand's
-    /// own sign-in edge keys. Brand k2's is BAKED_KEYS exactly; brand k5's
-    /// holds no `k2-edge-app-*` key (only its own two relays'), so an edge
-    /// signature made with K2's app key is UnknownKid on a K5 box.
+    /// The baked trust set per brand: the dashboard's keys, in ours the
+    /// k2.dev sign-in edge's key, and the brand's own sign-in edge keys.
+    /// Brand k2's is BAKED_KEYS exactly; brand k5's is the dashboard's, the
+    /// k2.dev edge's (a Mac switched from K2 keeps its `<label>.k2.dev`
+    /// name and signs in through app.k2.dev) and its own two relays'. A
+    /// brand that isn't ours holds no `k2-edge-app-*` key, so a signature
+    /// made with K2's app kid is UnknownKid on a partner box.
     #[test]
     fn brand_rule_the_edge_trust_set_is_the_brand_s_own_edge() {
+        let k2_pub = BAKED_KEYS.iter().find(|(k, _)| *k == K2_DEV_APP_EDGE_KID).expect("the k2.dev edge key is baked").1;
         let k2_app = crate::hosts::EdgeKey { kid: "k2-edge-app-2026-09", pubkey: "fVxnKKXUpYB+h+9WIjLGPZ2yXngDYs04rUak/wQIQxk=" };
-        let mut k2_set = brand_baked_keys_with(&[k2_app]);
+        assert_eq!((k2_app.kid, k2_app.pubkey), (K2_DEV_APP_EDGE_KID, k2_pub), "the kid and key brand/k2 names");
+        let mut k2_set = brand_baked_keys_with(&[k2_app], true);
         let mut baked = BAKED_KEYS.to_vec();
         k2_set.sort();
         baked.sort();
         assert_eq!(k2_set, baked, "brand k2 trusts exactly what it always did");
-        let k5_set = brand_baked_keys_with(K5_RELAY_KEYS);
-        assert!(!k5_set.iter().any(|(k, _)| k.starts_with("k2-edge-app-")), "{k5_set:?}");
-        for k in K5_RELAY_KEYS {
-            assert!(k5_set.contains(&(k.kid, k.pubkey)), "{}", k.kid);
-        }
-        assert!(k5_set.iter().all(|(k, _)| k.starts_with(DASH_KID_PREFIX) || k.starts_with("k5-edge-app-")), "{k5_set:?}");
-        // A K2-edge signature on a K5 box: unknown kid.
-        let k2_signer = EdgeSigner::generate("k2-edge-app-2026-09").unwrap();
-        let keys: HashMap<String, [u8; 32]> =
-            k5_set.iter().filter_map(|(k, b)| decode_pub(b).map(|p| ((*k).to_string(), p))).collect();
+
+        // Brand k5 (ours): the dashboard's, the k2.dev edge's and its own two
+        // relays', nothing else.
+        let mut k5_set = brand_baked_keys_with(K5_RELAY_KEYS, true);
+        k5_set.sort();
+        let mut want: Vec<(&str, &str)> = BAKED_KEYS.to_vec();
+        want.extend(K5_RELAY_KEYS.iter().map(|k| (k.kid, k.pubkey)));
+        want.sort();
+        assert_eq!(k5_set, want, "brand k5: the dashboard, the k2.dev edge and its own relays");
+        let set_of = |l: &[(&str, &str)]| -> HashMap<String, [u8; 32]> {
+            l.iter().filter_map(|(k, b)| decode_pub(b).map(|p| ((*k).to_string(), p))).collect()
+        };
+        let k5_keys = set_of(&k5_set);
+        assert_eq!(k5_keys.get(K2_DEV_APP_EDGE_KID), decode_pub(k2_pub).as_ref(), "checked against the baked k2.dev edge key");
         let now = now_unix();
+        let k2_signer = EdgeSigner::generate(K2_DEV_APP_EDGE_KID).unwrap();
         let h = k2_signer.header("POST", "/cli/auth/login", "acme", now, &random_nonce(), "-", b"{}");
-        assert_eq!(verify_with_keys(Some(&h), "POST", "/cli/auth/login", b"{}", "acme", now, &keys), Err(AttestError::UnknownKid));
-        match crate::brand::BRAND_ID {
-            "k2" => assert!(brand_baked_keys().iter().any(|(k, _)| *k == "k2-edge-app-2026-09")),
-            "k5" => {
-                assert!(!brand_baked_keys().iter().any(|(k, _)| k.starts_with("k2-edge-app-")));
-                assert_eq!(crate::hosts::APP_ZONE, "app.k5.dev");
-            }
-            _ => {}
+        assert_eq!(
+            verify_with_keys(Some(&h), "POST", "/cli/auth/login", b"{}", "acme", now, &k5_keys),
+            Err(AttestError::BadSignature),
+            "a k5 box knows the k2.dev edge's kid; only its real key signs for it"
+        );
+
+        // A brand that isn't ours: the dashboard's and its own, never the
+        // k2.dev edge's.
+        let partner = EdgeSigner::generate("xy-edge-app-2026-11").unwrap();
+        let partner_pub: &'static str = Box::leak(partner.public_key_b64().into_boxed_str());
+        let partner_edge = [crate::hosts::EdgeKey { kid: "xy-edge-app-2026-11", pubkey: partner_pub }];
+        let xy_set = brand_baked_keys_with(&partner_edge, false);
+        assert!(!xy_set.iter().any(|(k, _)| k.starts_with("k2-edge-app-")), "{xy_set:?}");
+        assert!(xy_set.iter().all(|(k, _)| k.starts_with(DASH_KID_PREFIX) || *k == "xy-edge-app-2026-11"), "{xy_set:?}");
+        let xy_keys = set_of(&xy_set);
+        let h = k2_signer.header("POST", "/cli/auth/login", "acme", now, &random_nonce(), "-", b"{}");
+        assert_eq!(verify_with_keys(Some(&h), "POST", "/cli/auth/login", b"{}", "acme", now, &xy_keys), Err(AttestError::UnknownKid));
+        let h = partner.header("POST", "/cli/auth/login", "acme", now, &random_nonce(), "-", b"{}");
+        assert_eq!(
+            verify_with_keys(Some(&h), "POST", "/cli/auth/login", b"{}", "acme", now, &xy_keys).map(|a| a.kid),
+            Ok("xy-edge-app-2026-11".to_string())
+        );
+
+        // This build's own set: the k2.dev edge's key in ours only, never
+        // from the brand file in k5, never in the dashboard's set.
+        let mine = brand_baked_keys();
+        assert_eq!(mine.contains(&(K2_DEV_APP_EDGE_KID, k2_pub)), crate::brand::IS_OURS, "{mine:?}");
+        if !crate::brand::IS_OURS {
+            assert!(!mine.iter().any(|(k, _)| k.starts_with("k2-edge-app-")), "{mine:?}");
         }
+        if crate::brand::BRAND_ID == "k5" {
+            assert_eq!(crate::hosts::APP_ZONE, "app.k5.dev");
+            assert!(!crate::hosts::EDGE_KEYS.iter().any(|k| k.kid == K2_DEV_APP_EDGE_KID), "not in brand/k5's file");
+        }
+        assert!(!dashboard_key_set(false).contains_key(K2_DEV_APP_EDGE_KID));
     }
 
     #[test]

@@ -111,12 +111,7 @@ pub fn spawn_detached(names: &Names, exe: &Path, home: &Path, extra: &[(&str, &s
     let out = cmd.output()?;
     match out.status.code() {
         Some(EXIT_OK) | Some(EXIT_ALREADY_RUNNING) => Ok(()),
-        other => Err(io::Error::other(format!(
-            "{} --launch exited {:?}: {}",
-            names.program,
-            other,
-            String::from_utf8_lossy(&out.stderr).trim()
-        ))),
+        other => Err(io::Error::other(format!("{} --launch exited {:?}: {}", names.program, other, String::from_utf8_lossy(&out.stderr).trim()))),
     }
 }
 
@@ -130,10 +125,8 @@ pub fn launch_env(
     home: &Path,
     extra: &[(&str, &str)],
 ) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
-    let mut env: std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString> = parent
-        .into_iter()
-        .filter(|(k, _)| k.to_str().map(|n| names.env_allowed(n) && n != names.home_env).unwrap_or(false))
-        .collect();
+    let mut env: std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString> =
+        parent.into_iter().filter(|(k, _)| k.to_str().map(|n| names.env_allowed(n) && n != names.home_env).unwrap_or(false)).collect();
     env.insert(names.home_env.into(), home.as_os_str().to_owned());
     for (k, v) in extra {
         if names.env_allowed(k) {

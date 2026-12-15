@@ -473,12 +473,7 @@ impl Host {
         client.conn.set_timeout(Some(config.timeout)).map_err(|e| Error::Unavailable(e.to_string()))?;
         let boot_id: Arc<str> = client.hello.boot_id.as_str().into();
         let version: Arc<str> = client.hello.ptyd_version.as_str().into();
-        Ok(Host {
-            inner: Arc::new(Mutex::new(Inner { client, evicted: false, events: Default::default() })),
-            boot_id,
-            version,
-            timeout: config.timeout,
-        })
+        Ok(Host { inner: Arc::new(Mutex::new(Inner { client, evicted: false, events: Default::default() })), boot_id, version, timeout: config.timeout })
     }
 
     /// The host's boot id: the same across its in-place upgrades, new

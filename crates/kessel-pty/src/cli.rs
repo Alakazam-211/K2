@@ -235,7 +235,25 @@ mod tests {
 
     #[test]
     fn options_parse_into_home_orphan_and_limits() {
-        let o = parse_options(&args(&["--home", "/s", "--orphan-secs", "300", "--max-sessions", "8", "--max-conns", "20", "--max-input-bytes", "4096", "--ring-total-bytes", "1048576", "--max-held", "3", "--hello-timeout-ms", "500"])).unwrap();
+        let o = parse_options(&args(&[
+            "--home",
+            "/s",
+            "--orphan-secs",
+            "300",
+            "--max-sessions",
+            "8",
+            "--max-conns",
+            "20",
+            "--max-input-bytes",
+            "4096",
+            "--ring-total-bytes",
+            "1048576",
+            "--max-held",
+            "3",
+            "--hello-timeout-ms",
+            "500",
+        ]))
+        .unwrap();
         assert_eq!(o.home, Some(PathBuf::from("/s")));
         assert_eq!(o.orphan_secs, Some(300));
         let want = Limits { max_sessions: 8, max_conns: 20, max_input: 4096, ring_total: 1 << 20, max_held: 3, hello_timeout_ms: 500, ..Limits::default() };

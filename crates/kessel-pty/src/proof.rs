@@ -426,16 +426,8 @@ fn controller_a(names: &Names) -> Res<(Record, Client, DataStream)> {
     let hello = &text[..hello_end - 2];
     let rest = hello.strip_prefix("hello ").ok_or_else(|| format!("unexpected first line {hello:?}"))?;
     let nonce = rest.split_whitespace().next().filter(|n| n.len() == 16 && n.bytes().all(|b| b.is_ascii_hexdigit())).ok_or("no nonce in hello")?.to_string();
-    let ptyd_pid: i32 = rest
-        .split_whitespace()
-        .find_map(|kv| kv.strip_prefix("ppid="))
-        .and_then(|v| v.parse().ok())
-        .ok_or("no ppid in hello")?;
-    let self_pid: i32 = rest
-        .split_whitespace()
-        .find_map(|kv| kv.strip_prefix("pid="))
-        .and_then(|v| v.parse().ok())
-        .ok_or("no pid in hello")?;
+    let ptyd_pid: i32 = rest.split_whitespace().find_map(|kv| kv.strip_prefix("ppid=")).and_then(|v| v.parse().ok()).ok_or("no ppid in hello")?;
+    let self_pid: i32 = rest.split_whitespace().find_map(|kv| kv.strip_prefix("pid=")).and_then(|v| v.parse().ok()).ok_or("no pid in hello")?;
     if self_pid != pid {
         return Err(format!("the counter says pid {self_pid}, ptyd said {pid}"));
     }

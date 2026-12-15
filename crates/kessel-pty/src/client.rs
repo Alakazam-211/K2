@@ -186,14 +186,7 @@ impl Conn {
         }
         self.send(&Frame::new(
             None,
-            Request::Hello {
-                proto,
-                client: client.into(),
-                client_version: client_version.into(),
-                mac: auth::mac(key, &nonce, client_version),
-                takeover,
-                role,
-            },
+            Request::Hello { proto, client: client.into(), client_version: client_version.into(), mac: auth::mac(key, &nonce, client_version), takeover, role },
         ))?;
         match self.recv()?.body {
             Reply::Welcome { proto, sessions } => Ok(Hello { ptyd_version, proto, boot_id, sessions, proto_min, proto_max }),
@@ -224,15 +217,7 @@ impl Client {
         let mut conn = Conn::connect(&paths.client_sock())?;
         conn.set_timeout(Some(Duration::from_secs(10)))?;
         let hello = conn.handshake(paths.names.client, &key, client_version, Role::Owner, takeover)?;
-        Ok(Client {
-            conn,
-            hello,
-            next_id: 1,
-            events: VecDeque::new(),
-            paths: paths.clone(),
-            key,
-            client_version: client_version.to_string(),
-        })
+        Ok(Client { conn, hello, next_id: 1, events: VecDeque::new(), paths: paths.clone(), key, client_version: client_version.to_string() })
     }
 
     /// Send a request and wait for its response (events meanwhile are

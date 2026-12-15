@@ -554,7 +554,17 @@ mod tests {
             Request::Spawn { hold_pty, .. } => assert!(!hold_pty, "absent: no hold, as before"),
             other => panic!("{other:?}"),
         }
-        let spawn = |hold_pty| Request::Spawn { sid: "s".into(), argv: vec![], env: vec![], cwd: None, cols: 1, rows: 1, ring_bytes: None, meta: serde_json::Value::Null, hold_pty };
+        let spawn = |hold_pty| Request::Spawn {
+            sid: "s".into(),
+            argv: vec![],
+            env: vec![],
+            cwd: None,
+            cols: 1,
+            rows: 1,
+            ring_bytes: None,
+            meta: serde_json::Value::Null,
+            hold_pty,
+        };
         let off = serde_json::to_value(Frame::new(Some(1), spawn(false))).unwrap();
         assert!(off.get("hold_pty").is_none(), "an unheld spawn is the bytes an older ptyd always read: {off}");
         let on = serde_json::to_value(Frame::new(Some(1), spawn(true))).unwrap();

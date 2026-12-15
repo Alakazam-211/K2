@@ -63,10 +63,7 @@ impl Paths {
 
     /// Resolve with `$TMPDIR` (or `/tmp`) as the short-path base.
     pub fn from_home(home: &Path, names: &Names) -> Paths {
-        let tmp = std::env::var_os("TMPDIR")
-            .map(PathBuf::from)
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or_else(|| PathBuf::from("/tmp"));
+        let tmp = std::env::var_os("TMPDIR").map(PathBuf::from).filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| PathBuf::from("/tmp"));
         Paths::resolve(home, &tmp, names)
     }
 
@@ -94,12 +91,8 @@ impl Paths {
     /// the same base, and its default path). No repeats.
     pub fn client_socks(&self, previous: &[PathBuf]) -> Vec<PathBuf> {
         let mut out = vec![self.client_sock(), self.sock.clone()];
-        let base = if self.uses_fallback() {
-            self.sock.parent().and_then(Path::parent).map(Path::to_path_buf)
-        } else {
-            None
-        }
-        .unwrap_or_else(std::env::temp_dir);
+        let base =
+            if self.uses_fallback() { self.sock.parent().and_then(Path::parent).map(Path::to_path_buf) } else { None }.unwrap_or_else(std::env::temp_dir);
         for prev in previous {
             out.push(base.join(format!("{}{}", self.names.short_sock_prefix, hash12(prev))).join("ctl.sock"));
             out.push(prev.join("run").join("ptyd").join("ctl.sock"));

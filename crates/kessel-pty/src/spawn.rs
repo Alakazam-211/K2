@@ -52,11 +52,7 @@ pub fn resolve_program(prog: &str, env: &[(String, String)]) -> io::Result<Strin
     if prog.contains('/') {
         return Ok(prog.to_string());
     }
-    let path = env
-        .iter()
-        .find(|(k, _)| k == "PATH")
-        .map(|(_, v)| v.as_str())
-        .unwrap_or("/usr/bin:/bin");
+    let path = env.iter().find(|(k, _)| k == "PATH").map(|(_, v)| v.as_str()).unwrap_or("/usr/bin:/bin");
     for dir in path.split(':').filter(|d| !d.is_empty()) {
         let cand = Path::new(dir).join(prog);
         if let Ok(md) = std::fs::metadata(&cand) {
@@ -95,11 +91,7 @@ pub fn spawn(spec: &SpawnSpec) -> io::Result<Spawned> {
     }
     let program = cstr(&resolve_program(&spec.argv[0], spec.env)?)?;
     let argv: Vec<CString> = spec.argv.iter().map(|a| cstr(a)).collect::<io::Result<_>>()?;
-    let envp: Vec<CString> = spec
-        .env
-        .iter()
-        .map(|(k, v)| cstr(&format!("{k}={v}")))
-        .collect::<io::Result<_>>()?;
+    let envp: Vec<CString> = spec.env.iter().map(|(k, v)| cstr(&format!("{k}={v}"))).collect::<io::Result<_>>()?;
     let cwd = spec.cwd.map(cstr).transpose()?;
     let mut argv_p: Vec<*const libc::c_char> = argv.iter().map(|c| c.as_ptr()).collect();
     argv_p.push(std::ptr::null());

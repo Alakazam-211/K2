@@ -12,14 +12,11 @@ use std::time::{Duration, Instant};
 use crate::auth;
 use crate::names::Names;
 use crate::paths::Paths;
-use crate::proto::{
-    self, Frame, FrameDecoder, Reply, Request, Role, SessionInfo, SessionState, Sig, SigTarget, MAX_META,
-    PROTO_MAX, PROTO_MIN, PTYD_VERSION,
-};
+use crate::proto::{self, Frame, FrameDecoder, Reply, Request, Role, SessionInfo, SessionState, Sig, SigTarget, MAX_META, PROTO_MAX, PROTO_MIN, PTYD_VERSION};
 use crate::ring::{clamp_ring, Ring, TOTAL_CAP};
-use limits::record_bound;
 use crate::spawn::{spawn, SpawnSpec};
 use crate::sys::{self, cvt, now_secs, set_cloexec, set_nonblocking};
+use limits::record_bound;
 
 mod limits;
 mod owner;
@@ -211,13 +208,18 @@ impl Session {
 }
 
 enum Kind {
-    Hello { nonce: [u8; 32] },
+    Hello {
+        nonce: [u8; 32],
+    },
     Owner,
     /// Authenticated data connection; `sid` once attached. `epoch`: the
     /// owner epoch it authenticated in. A new owner starts a new epoch and
     /// the host closes every data connection of an older one: a controller
     /// that was replaced can no longer read or write a session.
-    Data { sid: Option<String>, epoch: u64 },
+    Data {
+        sid: Option<String>,
+        epoch: u64,
+    },
 }
 
 struct Conn {
@@ -819,12 +821,7 @@ impl Server {
     }
 
     fn flush_streams(&mut self) {
-        let ids: Vec<u64> = self
-            .conns
-            .iter()
-            .filter(|(_, c)| matches!(c.kind, Kind::Data { sid: Some(_), .. }))
-            .map(|(id, _)| *id)
-            .collect();
+        let ids: Vec<u64> = self.conns.iter().filter(|(_, c)| matches!(c.kind, Kind::Data { sid: Some(_), .. })).map(|(id, _)| *id).collect();
         for id in ids {
             self.conn_writable(id);
         }
@@ -891,9 +888,7 @@ impl Server {
             Err(_) => {
                 // Echo the id if the envelope at least had one.
                 let rid = serde_json::from_slice::<serde_json::Value>(raw).ok().and_then(|v| v.get("id").and_then(|i| i.as_u64()));
-                let known = serde_json::from_slice::<serde_json::Value>(raw)
-                    .ok()
-                    .and_then(|v| v.get("t").and_then(|t| t.as_str()).map(str::to_string));
+                let known = serde_json::from_slice::<serde_json::Value>(raw).ok().and_then(|v| v.get("t").and_then(|t| t.as_str()).map(str::to_string));
                 let code = match known.as_deref() {
                     Some(t) if !KNOWN_T.contains(&t) => "unknown_message",
                     _ => "bad_request",
@@ -1592,12 +1587,8 @@ impl Server {
         self.expire_unattached();
         let now = Instant::now();
         // Kill escalation.
-        let due: Vec<String> = self
-            .sessions
-            .iter()
-            .filter(|(_, s)| s.running() && s.kill_deadline.map(|d| d <= now).unwrap_or(false))
-            .map(|(k, _)| k.clone())
-            .collect();
+        let due: Vec<String> =
+            self.sessions.iter().filter(|(_, s)| s.running() && s.kill_deadline.map(|d| d <= now).unwrap_or(false)).map(|(k, _)| k.clone()).collect();
         for sid in due {
             if let Some(s) = self.sessions.get_mut(&sid) {
                 group_signal(s.pid, libc::SIGKILL);
@@ -1674,8 +1665,24 @@ impl Server {
 }
 
 const KNOWN_T: &[&str] = &[
-    "hello", "spawn", "list", "update_meta", "resize", "signal", "fg_pgrp", "kill", "ack_exit",
-    "hold_unix_listener", "hold_fd", "take_fd", "release_fd", "upgrade", "shutdown", "ping", "attach", "release_pty",
+    "hello",
+    "spawn",
+    "list",
+    "update_meta",
+    "resize",
+    "signal",
+    "fg_pgrp",
+    "kill",
+    "ack_exit",
+    "hold_unix_listener",
+    "hold_fd",
+    "take_fd",
+    "release_fd",
+    "upgrade",
+    "shutdown",
+    "ping",
+    "attach",
+    "release_pty",
 ];
 
 /// The version the challenge reports. Debug builds honour

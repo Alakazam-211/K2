@@ -1,0 +1,4 @@
+# The crate's style: wide lines and compact small items, as the rest of
+# K2's Rust is written. `cargo fmt -p kessel-pty --check` holds it.
+max_width = 160
+use_small_heuristics = "Max"

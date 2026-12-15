@@ -159,11 +159,7 @@ impl Verified {
 /// by our euid, not group/other-writable, sha256 == `want` (hex).
 fn open_verified(path: &Path, want: &str) -> Result<Verified, String> {
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-    let f = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-        .open(path)
-        .map_err(|e| format!("open: {}", e.kind()))?;
+    let f = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(path).map_err(|e| format!("open: {}", e.kind()))?;
     let md = f.metadata().map_err(|e| format!("fstat: {}", e.kind()))?;
     if !md.is_file() {
         return Err("not a regular file".into());
@@ -262,13 +258,8 @@ impl Server {
         let state = self.write_state().map_err(|e| format!("state: {e}"))?;
         let c = |s: &str| CString::new(s).map_err(|_| "NUL byte in the exe path".to_string());
         let names = self.cfg.paths.names;
-        let argv = vec![
-            c(names.program)?,
-            c("--resume-state-fd")?,
-            c(&state.as_raw_fd().to_string())?,
-            c("--listen-fd")?,
-            c(&self.listener.as_raw_fd().to_string())?,
-        ];
+        let argv =
+            vec![c(names.program)?, c("--resume-state-fd")?, c(&state.as_raw_fd().to_string())?, c("--listen-fd")?, c(&self.listener.as_raw_fd().to_string())?];
         // The new image gets the allowlist only (also drops test knobs).
         let envp = std::env::vars_os()
             .filter(|(k, _)| k.to_str().is_some_and(|k| names.env_allowed(k)))
@@ -327,9 +318,7 @@ impl Server {
                     input_len: s.input.len(),
                     exited: match s.state {
                         SState::Running => None,
-                        SState::Exited { code, signal, at, when } => {
-                            Some(ExitRec { code, signal, at, age_ms: when.elapsed().as_millis() as u64 })
-                        }
+                        SState::Exited { code, signal, at, when } => Some(ExitRec { code, signal, at, age_ms: when.elapsed().as_millis() as u64 }),
                     },
                     cols: s.cols,
                     rows: s.rows,
@@ -589,9 +578,7 @@ fn resume_server(mut cfg: Config, state_fd: RawFd, listen_fd: RawFd) -> io::Resu
     }
     let listener = take_inherited(listen_fd)?;
     let lock = std::fs::File::from(take_inherited(st.lock_fd)?);
-    let key: [u8; auth::KEY_LEN] = auth::unhex(&st.key)
-        .and_then(|k| k.try_into().ok())
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "key"))?;
+    let key: [u8; auth::KEY_LEN] = auth::unhex(&st.key).and_then(|k| k.try_into().ok()).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "key"))?;
     let mut sessions = HashMap::new();
     for (rec, (ring, input)) in st.sessions.into_iter().zip(payload) {
         let master = rec.master_fd.map(take_inherited).transpose()?;
@@ -634,13 +621,7 @@ fn resume_server(mut cfg: Config, state_fd: RawFd, listen_fd: RawFd) -> io::Resu
     // exec reset dumpability: harden the new image again.
     harden_process();
     let mut log = Log::open(&cfg.paths);
-    log.line(&format!(
-        "resumed v{} from v{} sessions={} held={}",
-        PTYD_VERSION,
-        st.from_version,
-        sessions.len(),
-        held.len()
-    ));
+    log.line(&format!("resumed v{} from v{} sessions={} held={}", PTYD_VERSION, st.from_version, sessions.len(), held.len()));
     let idle_since = sessions.is_empty().then(Instant::now);
     Ok(Server {
         cfg,

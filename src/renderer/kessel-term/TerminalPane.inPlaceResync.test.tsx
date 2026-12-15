@@ -2,13 +2,15 @@
 // R1 (plan-kessel-polish-windows-redraw-v2 §B.1): a soft-resync on a live
 // grid socket asks the daemon for a fresh snapshot in place instead of
 // redialing; a server without `grid-resync-v1` redials as before; a refresh
-// nobody answers falls back to exactly one dial. The real TerminalPane under
+// nobody answers falls back to exactly one dial; a same-version full (JSON
+// or k1) answers it; hidden, retained and replaced sockets never leave a
+// stale timer; a failed keystroke is never sent again. The real TerminalPane under
 // jsdom; only its I/O boundaries are mocked (the TerminalPane.hiddenPaint
 // set). The fallback timeout is shortened here; its real value is pinned in
 // gridResync.test.ts.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { TabVisibilityContext } from '@/contexts/TabVisibilityContext'
 
 const TIMEOUT = 120
@@ -22,9 +24,12 @@ const h = vi.hoisted(() => ({
     sent: string[]
     readyState: number
     closed: number
-    onmessage: ((e: { data: string }) => void) | null
+    onmessage: ((e: { data: string | ArrayBuffer }) => void) | null
+    onclose: ((e: { code: number; wasClean: boolean; reason: string }) => void) | null
   }>,
   resyncSupported: true,
+  /** Sockets throw on an input send (the attempt is still recorded). */
+  throwOnInput: false,
 }))
 
 vi.mock('@/lib/grid-dial-queue', () => ({
@@ -34,12 +39,15 @@ vi.mock('@/lib/grid-dial-queue', () => ({
       readyState: 1,
       binaryType: 'blob',
       sent: [] as string[],
-      onmessage: null as ((e: { data: string }) => void) | null,
+      onmessage: null as ((e: { data: string | ArrayBuffer }) => void) | null,
       onopen: null,
       onerror: null,
-      onclose: null,
+      onclose: null as ((e: { code: number; wasClean: boolean; reason: string }) => void) | null,
       send(data: string) {
         this.sent.push(data)
+        if (h.throwOnInput && (JSON.parse(data) as { action?: string }).action === 'input') {
+          throw new Error('InvalidStateError')
+        }
       },
       closed: 0,
       close() {
@@ -216,6 +224,7 @@ beforeEach(() => {
   })) as unknown as typeof fetch
   h.sockets = []
   h.resyncSupported = true
+  h.throwOnInput = false
   useSettingsStore.setState({ settingsOpen: false })
 })
 afterEach(() => {
@@ -224,10 +233,10 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-function pane(): React.JSX.Element {
+function pane(opts: { visible?: boolean; retain?: boolean } = {}): React.JSX.Element {
   return (
-    <TabVisibilityContext.Provider value={true}>
-      <TerminalPane terminalId="resync-test" cwd="/tmp/ws" />
+    <TabVisibilityContext.Provider value={opts.visible ?? true}>
+      <TerminalPane terminalId="resync-test" cwd="/tmp/ws" retainWhileHidden={opts.retain} />
     </TabVisibilityContext.Provider>
   )
 }
@@ -246,7 +255,51 @@ function snapshotFrame(text: string): string {
     },
   })
 }
-function deliver(i: number, data: string): void {
+/** A k1 binary snapshot (the gridWire.ts layout), one run per row. */
+function k1Snapshot(text: string, v: number): ArrayBuffer {
+  const enc = new TextEncoder()
+  const parts: number[] = []
+  const u8 = (n: number) => parts.push(n & 0xff)
+  const u16 = (n: number) => { u8(n); u8(n >> 8) }
+  const u32 = (n: number) => { u16(n & 0xffff); u16((n >>> 16) & 0xffff) }
+  const u64 = (n: number) => { u32(n); u32(0) }
+  const str = (t: string) => { const b = enc.encode(t); u16(b.length); for (const x of b) u8(x) }
+  u8(0x6b); u8(1); u8(1)
+  str('p'); u16(80); u16(24); u64(v); u32(0)
+  u16(0); u16(0); u8(1) // cursor
+  u8(0) // mode bits
+  u32(24)
+  for (let i = 0; i < 24; i++) {
+    u16(1); str(i === 0 ? text : ''); u32(0xffffffff); u32(0xffffffff); u8(0)
+  }
+  u32(0) // scrollback
+  return new Uint8Array(parts).buffer
+}
+/** The same-version JSON full: the daemon's refresh is stamped with the
+ *  version the viewer already has. */
+function snapshotAt(text: string, v: number): string {
+  return JSON.stringify({
+    event: 'snapshot',
+    payload: {
+      paneId: 'p', cols: 80, rows: 24,
+      grid: Array.from({ length: 24 }, (_, i) => [run(i === 0 ? text : '')]),
+      scrollback: [], cursor: { row: 0, col: 0, visible: true }, version: v, displayOffset: 0,
+      mouseReport: false, sgrMouse: false, altScreen: false,
+    },
+  })
+}
+/** The grid text the DOM painter has committed. */
+const drawn = (): string => document.querySelector('[data-terminal-container]')?.textContent ?? ''
+async function frame(): Promise<void> {
+  await wait(40)
+}
+async function softResync(): Promise<void> {
+  await act(async () => {
+    emitSoftResync('recovery-connected')
+  })
+  await wait(SOFT_RESYNC_COALESCE_MS + 20)
+}
+function deliver(i: number, data: string | ArrayBuffer): void {
   act(() => {
     h.sockets[i].onmessage?.({ data })
   })
@@ -311,3 +364,146 @@ describe('soft-resync on a live grid socket', () => {
     expect(h.sockets).toHaveLength(2)
   })
 })
+
+describe('in-place refresh: answers, hidden panes and stale timers', () => {
+  it('a same-version JSON full answers it and is painted', async () => {
+    renderInRoom(room, pane())
+    await connected()
+    await frame()
+    await softResync()
+    expect(resyncsSent(0)).toBe(1)
+    // The refresh carries the version the pane already has.
+    deliver(0, snapshotAt('same-version-json', version))
+    await frame()
+    expect(drawn()).toContain('same-version-json')
+    await wait(TIMEOUT * 2)
+    expect(h.sockets).toHaveLength(1)
+  })
+
+  it('a same-version k1 full answers it and is painted', async () => {
+    renderInRoom(room, pane())
+    await connected()
+    deliver(0, k1Snapshot('k1-attach', 50))
+    await frame()
+    await softResync()
+    expect(resyncsSent(0)).toBe(1)
+    deliver(0, k1Snapshot('same-version-k1', 50))
+    await frame()
+    expect(drawn()).toContain('same-version-k1')
+    await wait(TIMEOUT * 2)
+    expect(h.sockets).toHaveLength(1)
+  })
+
+  it('a hidden (not retained) pane neither refreshes nor dials', async () => {
+    const { rerender } = renderInRoom(room, pane())
+    await connected()
+    rerender(pane({ visible: false }))
+    await waitFor(() => expect(h.sockets[0].closed).toBe(1))
+    await softResync()
+    await wait(TIMEOUT * 3)
+    expect(resyncsSent(0)).toBe(0)
+    expect(h.sockets).toHaveLength(1)
+  })
+
+  it('hiding during the wait cancels the timer: no dial while parked, one on show', async () => {
+    const { rerender } = renderInRoom(room, pane())
+    await connected()
+    await softResync()
+    expect(resyncsSent(0)).toBe(1)
+    rerender(pane({ visible: false }))
+    await waitFor(() => expect(h.sockets[0].closed).toBe(1))
+    await wait(TIMEOUT * 3)
+    expect(h.sockets).toHaveLength(1)
+    rerender(pane({ visible: true }))
+    await waitFor(() => expect(h.sockets).toHaveLength(2))
+    await wait(TIMEOUT * 3)
+    expect(h.sockets).toHaveLength(2)
+  })
+
+  it('a retained hidden pane refreshes in place; the full cancels the timer without a paint', async () => {
+    const { rerender } = renderInRoom(room, pane({ retain: true }))
+    await connected()
+    rerender(pane({ visible: false, retain: true }))
+    await wait(50)
+    expect(h.sockets[0].closed).toBe(0)
+    await softResync()
+    expect(resyncsSent(0)).toBe(1)
+    deliver(0, snapshotAt('retained-refresh', version))
+    await wait(TIMEOUT * 3)
+    expect(h.sockets).toHaveLength(1)
+    expect(h.sockets[0].closed).toBe(0)
+  })
+
+  it('a socket replaced during the wait leaves no stale timeout behind', async () => {
+    renderInRoom(room, pane())
+    await connected()
+    await softResync()
+    expect(resyncsSent(0)).toBe(1)
+    act(() => {
+      h.sockets[0].readyState = 3
+      h.sockets[0].onclose?.({ code: 1006, wasClean: false, reason: '' })
+    })
+    await waitFor(() => expect(h.sockets).toHaveLength(2), { timeout: 3_000 })
+    await wait(TIMEOUT * 3)
+    expect(h.sockets).toHaveLength(2)
+  })
+
+  it('resync_deferred keeps a healthy socket past the timeout; resync_refused dials once', async () => {
+    renderInRoom(room, pane())
+    await connected()
+    await softResync()
+    deliver(0, JSON.stringify({ event: 'resync_deferred', payload: { retry_after_ms: TIMEOUT * 3 } }))
+    await wait(TIMEOUT * 2)
+    expect(h.sockets).toHaveLength(1)
+    deliver(0, snapshotAt('deferred-refresh', version))
+    await wait(TIMEOUT * 5)
+    expect(h.sockets).toHaveLength(1)
+
+    await softResync()
+    expect(resyncsSent(0)).toBe(2)
+    deliver(0, JSON.stringify({ event: 'resync_refused', payload: { reason: 'too_large' } }))
+    await waitFor(() => expect(h.sockets).toHaveLength(2))
+    await wait(TIMEOUT * 3)
+    expect(h.sockets).toHaveLength(2)
+  })
+})
+
+describe('a failed keystroke', () => {
+  it('is never sent again: not on the replacement socket, not after a refresh', async () => {
+    renderInRoom(room, pane())
+    await connected()
+    await waitFor(() => expect(document.querySelector('textarea')).toBeTruthy())
+    const input = document.querySelector('textarea') as HTMLTextAreaElement
+    h.throwOnInput = true
+    fireEvent.keyDown(input, { key: 'ArrowLeft', code: 'ArrowLeft' })
+    expect(inputsSent(0)).toBe(1) // attempted once, and it threw
+    h.throwOnInput = false
+    await waitFor(() => expect(h.sockets).toHaveLength(2))
+    // The replacement's first full, then an in-place refresh's full.
+    deliver(1, snapshotFrame('replacement'))
+    await frame()
+    await softResync()
+    expect(resyncsSent(1)).toBe(1)
+    deliver(1, snapshotAt('refreshed', version))
+    await wait(TIMEOUT * 2)
+    expect(inputsSent(1)).toBe(0)
+    expect(inputsSent(0)).toBe(1)
+    expect(h.sockets).toHaveLength(2)
+  })
+
+  it('typed while the socket was dead (never attempted) is sent once on the replacement', async () => {
+    renderInRoom(room, pane())
+    await connected()
+    await waitFor(() => expect(document.querySelector('textarea')).toBeTruthy())
+    const input = document.querySelector('textarea') as HTMLTextAreaElement
+    h.sockets[0].readyState = 3
+    fireEvent.keyDown(input, { key: 'ArrowLeft', code: 'ArrowLeft' })
+    expect(inputsSent(0)).toBe(0)
+    await waitFor(() => expect(h.sockets).toHaveLength(2))
+    deliver(1, snapshotFrame('replacement'))
+    deliver(1, snapshotFrame('another full'))
+    await frame()
+    expect(inputsSent(1)).toBe(1)
+  })
+})
+

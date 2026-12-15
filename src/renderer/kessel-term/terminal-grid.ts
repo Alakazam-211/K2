@@ -116,6 +116,11 @@ type OutboundMsg =
   // one-time "your input was dropped" hint for non-claimer connections.
   | { event: 'mode'; payload: { mode: 'viewer' | 'claimer'; capable: boolean } }
   | { event: 'input_denied'; payload: { reason: string } }
+  // R1 viewer refresh answers (only ever sent after this pane's own
+  // `{"action":"resync"}`): the refresh comes in about `retry_after_ms`
+  // (byte budget spent, socket healthy), or it can't be sent in place.
+  | { event: 'resync_deferred'; payload: { retry_after_ms: number } }
+  | { event: 'resync_refused'; payload: { reason: string } }
 
 // ── Helpers ───────────────────────────────────────────────────────
 // (hexToCss / runStyle / renderRowRuns / TerminalRow moved to

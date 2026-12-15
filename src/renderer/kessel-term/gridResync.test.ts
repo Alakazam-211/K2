@@ -4,6 +4,7 @@ import {
   createInPlaceResync,
   GRID_RESYNC_FEATURE,
   gridResyncPath,
+  IN_BAND_RESYNC_DEFER_MAX_MS,
   IN_BAND_RESYNC_TIMEOUT_MS,
   type ResyncSocket,
   type ResyncTimers,
@@ -197,5 +198,39 @@ describe('createInPlaceResync', () => {
       expect(JSON.parse(frame)).toEqual({ action: 'resync' })
     }
     expect(ws.sent).toHaveLength(2)
+  })
+
+  it('resync_deferred re-arms the one timer for the wait plus the timeout, capped', () => {
+    const t = manualTimers()
+    const r = createInPlaceResync(t.timers)
+    const ws = socket()
+    let dials = 0
+    r.request(ws, () => dials++)
+    r.noteDeferred(ws, 4_000)
+    expect(t.scheduled()).toEqual([4_000 + IN_BAND_RESYNC_TIMEOUT_MS])
+    r.noteDeferred(ws, 10 * IN_BAND_RESYNC_DEFER_MAX_MS)
+    expect(t.scheduled()).toEqual([IN_BAND_RESYNC_DEFER_MAX_MS + IN_BAND_RESYNC_TIMEOUT_MS])
+    // Another socket's notice changes nothing.
+    r.noteDeferred(socket(), 1)
+    expect(t.scheduled()).toEqual([IN_BAND_RESYNC_DEFER_MAX_MS + IN_BAND_RESYNC_TIMEOUT_MS])
+    t.fire()
+    expect(dials).toBe(1)
+  })
+
+  it('resync_refused falls back at once, exactly once', () => {
+    const t = manualTimers()
+    const r = createInPlaceResync(t.timers)
+    const ws = socket()
+    let dials = 0
+    r.request(ws, () => dials++)
+    r.noteRefused(socket())
+    expect(dials).toBe(0)
+    r.noteRefused(ws)
+    expect(dials).toBe(1)
+    expect(r.pending()).toBe(false)
+    expect(t.scheduled()).toEqual([])
+    r.noteRefused(ws)
+    t.fire()
+    expect(dials).toBe(1)
   })
 })

@@ -11,7 +11,11 @@
 // One bounded timer per socket generation guards the in-place path: if no
 // full frame arrives on that socket before it fires (a half-open socket, or a
 // server whose `features` were stale and that ignores the action), the pane
-// falls back to exactly one reconnect dial. The timer is cancelled by a full
+// falls back to exactly one reconnect dial. A daemon that has to hold the
+// refresh longer (its per-connection byte budget is spent) says so with
+// `resync_deferred`, which extends the timer instead of letting a healthy
+// socket be redialed; `resync_refused` (the picture is too large to send in
+// place) dials at once. The timer is cancelled by a full
 // frame on that socket, by the socket being replaced or closed, and by any
 // reconnect that starts for another reason. Nothing here touches input: a
 // keystroke whose send failed goes the reconnect way it always has and is
@@ -24,6 +28,10 @@ export const GRID_RESYNC_FEATURE = 'grid-resync-v1'
  *  large snapshot over a slow link plus the daemon's own pacing (250 ms) and
  *  resize-settle wait (250 ms). */
 export const IN_BAND_RESYNC_TIMEOUT_MS = 3_000
+
+/** Longest a `resync_deferred` may extend the wait (the daemon's budget
+ *  window is 10 s). */
+export const IN_BAND_RESYNC_DEFER_MAX_MS = 15_000
 
 /** Reasons a live socket may be refreshed in place: the soft-resync bus
  *  (`lib/soft-resync.ts`) fires these after a control-plane blip, when the
@@ -79,6 +87,12 @@ export interface InPlaceResync {
   /** A full frame arrived on `socket` (any full frame answers it: the
    *  daemon may answer with a snapshot it was sending anyway). */
   noteFullFrame(socket: ResyncSocket): void
+  /** `socket` answered `resync_deferred`: the refresh comes in about
+   *  `retryAfterMs` (capped at {@link IN_BAND_RESYNC_DEFER_MAX_MS}); wait
+   *  that long plus the usual timeout before falling back. */
+  noteDeferred(socket: ResyncSocket, retryAfterMs: number): void
+  /** `socket` answered `resync_refused`: fall back now (one dial). */
+  noteRefused(socket: ResyncSocket): void
   /** The socket was replaced or closed, or a reconnect started: drop any
    *  outstanding refresh without running its timeout. */
   cancel(): void
@@ -93,12 +107,22 @@ export function createInPlaceResync(
   },
   timeoutMs: number = IN_BAND_RESYNC_TIMEOUT_MS,
 ): InPlaceResync {
-  let armed: { socket: ResyncSocket; timer: unknown } | null = null
+  type Armed = { socket: ResyncSocket; timer: unknown; onTimeout: () => void }
+  let armed: Armed | null = null
 
   const disarm = () => {
     if (armed === null) return
     timers.clearTimeout(armed.timer)
     armed = null
+  }
+
+  const arm = (entry: Armed, ms: number) => {
+    entry.timer = timers.setTimeout(() => {
+      if (armed !== entry) return
+      armed = null
+      entry.onTimeout()
+    }, ms)
+    armed = entry
   }
 
   return {
@@ -112,17 +136,24 @@ export function createInPlaceResync(
       } catch {
         return 'send-failed'
       }
-      const entry: { socket: ResyncSocket; timer: unknown } = { socket, timer: null }
-      entry.timer = timers.setTimeout(() => {
-        if (armed !== entry) return
-        armed = null
-        onTimeout()
-      }, timeoutMs)
-      armed = entry
+      arm({ socket, timer: null, onTimeout }, timeoutMs)
       return 'sent'
     },
     noteFullFrame(socket) {
       if (armed !== null && armed.socket === socket) disarm()
+    },
+    noteDeferred(socket, retryAfterMs) {
+      if (armed === null || armed.socket !== socket) return
+      const entry = armed
+      timers.clearTimeout(entry.timer)
+      const wait = Math.min(Math.max(0, retryAfterMs), IN_BAND_RESYNC_DEFER_MAX_MS)
+      arm({ socket, timer: null, onTimeout: entry.onTimeout }, wait + timeoutMs)
+    },
+    noteRefused(socket) {
+      if (armed === null || armed.socket !== socket) return
+      const { onTimeout } = armed
+      disarm()
+      onTimeout()
     },
     cancel() {
       disarm()

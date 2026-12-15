@@ -117,6 +117,14 @@ struct Grid {
     binary: bool,
     /// Every row's text in the frame (for content checks).
     text: String,
+    /// The decoded frame, either encoding.
+    payload: Payload,
+}
+
+#[derive(Debug, Clone)]
+enum Payload {
+    Snapshot(k2_core::terminal::TermGridSnapshot),
+    Delta(k2_core::terminal::TermGridDelta),
 }
 
 fn runs_text(rows: &[Vec<k2_core::terminal::CellRun>]) -> String {
@@ -140,6 +148,7 @@ fn as_grid(msg: &Message) -> Option<Grid> {
                 version: s.version,
                 binary: true,
                 text: format!("{}{}", runs_text(&s.scrollback), runs_text(&s.grid)),
+                payload: Payload::Snapshot(s),
             }),
             Ok(grid_wire::WireFrame::Delta(d)) => {
                 let damaged: Vec<Vec<k2_core::terminal::CellRun>> =
@@ -149,6 +158,7 @@ fn as_grid(msg: &Message) -> Option<Grid> {
                     version: d.version,
                     binary: true,
                     text: format!("{}{}", runs_text(&d.scrollback_appended), runs_text(&damaged)),
+                    payload: Payload::Delta(d),
                 })
             }
             Err(e) => panic!("k1 frame failed to decode: {e:?}"),
@@ -156,15 +166,27 @@ fn as_grid(msg: &Message) -> Option<Grid> {
         Message::Text(text) => {
             let v: serde_json::Value = serde_json::from_str(text)
                 .unwrap_or_else(|e| panic!("text frame is not JSON ({e}): {text}"));
-            let kind = match v["event"].as_str() {
-                Some("snapshot") => Kind::Snapshot,
-                Some("delta") => Kind::Delta,
+            let (kind, payload) = match v["event"].as_str() {
+                Some("snapshot") => (
+                    Kind::Snapshot,
+                    Payload::Snapshot(
+                        serde_json::from_value(v["payload"].clone())
+                            .unwrap_or_else(|e| panic!("snapshot payload ({e}): {text}")),
+                    ),
+                ),
+                Some("delta") => (
+                    Kind::Delta,
+                    Payload::Delta(
+                        serde_json::from_value(v["payload"].clone())
+                            .unwrap_or_else(|e| panic!("delta payload ({e}): {text}")),
+                    ),
+                ),
                 _ => return None,
             };
             let version = v["payload"]["version"]
                 .as_u64()
                 .unwrap_or_else(|| panic!("grid frame without a version: {text}"));
-            Some(Grid { kind, version, binary: false, text: text.to_string() })
+            Some(Grid { kind, version, binary: false, text: text.to_string(), payload })
         }
         _ => None,
     }
@@ -497,4 +519,212 @@ async fn resync_under_heavy_output_with_paused_acks() {
     typing.await.expect("typing task");
     close_session(daemon.port, &session_id).await;
     drain.abort();
+}
+
+/// A client mirror, applied the way the renderer applies frames: a full
+/// replaces everything, a delta appends its scrollback rows and replaces
+/// its damaged rows.
+#[derive(Default)]
+struct Mirror {
+    scrollback: Vec<String>,
+    grid: Vec<String>,
+    version: u64,
+}
+
+fn row_text(runs: &[k2_core::terminal::CellRun]) -> String {
+    runs.iter().map(|r| r.text.as_str()).collect::<String>().trim_end().to_string()
+}
+
+impl Mirror {
+    /// Apply `g`; panics if it goes backwards (a delta at or below the
+    /// last applied version, or a full below it).
+    fn apply(&mut self, g: &Grid) {
+        match &g.payload {
+            Payload::Snapshot(s) => {
+                assert!(
+                    g.version >= self.version,
+                    "a full went backwards: {} < {}",
+                    g.version,
+                    self.version
+                );
+                self.scrollback = s.scrollback.iter().map(|r| row_text(r)).collect();
+                self.grid = s.grid.iter().map(|r| row_text(r)).collect();
+            }
+            Payload::Delta(d) => {
+                assert!(
+                    g.version > self.version,
+                    "a delta at or below the floor leaked: {} <= {}",
+                    g.version,
+                    self.version
+                );
+                self.scrollback.extend(d.scrollback_appended.iter().map(|r| row_text(r)));
+                for row in &d.damaged_rows {
+                    assert!(row.row < self.grid.len(), "damaged row {} out of range", row.row);
+                    self.grid[row.row] = row_text(&row.runs);
+                }
+            }
+        }
+        self.version = g.version;
+    }
+
+    fn lines(&self) -> Vec<String> {
+        self.scrollback.iter().chain(self.grid.iter()).cloned().collect()
+    }
+}
+
+/// The Term's rows (scrollback then grid), trimmed, read in-process.
+fn term_lines(session_id: &str) -> Vec<String> {
+    let sid = k2_core::session::SessionId::parse(session_id).expect("session uuid");
+    let session = v2_session_map::lookup_by_session_id(&sid)
+        .unwrap_or_else(|| panic!("session {session_id} not in v2_session_map"));
+    let tm = session.term();
+    let t = tm.lock();
+    let snap = k2_core::terminal::snapshot_term("resync-probe", &t, 0);
+    snap.scrollback.iter().chain(snap.grid.iter()).map(|r| row_text(r)).collect()
+}
+
+/// Unpaused viewers (JSON and k1, acking) under a stream of deltas, with
+/// refreshes landing while frames are queued: every refresh restamps the
+/// floor, nothing at or below it is applied after it, and each client
+/// mirror ends up exactly the Term (no duplicated or lost rows).
+#[tokio::test(flavor = "multi_thread")]
+async fn resync_with_queued_deltas_keeps_the_mirror_exact() {
+    let _g = lock();
+    let daemon = test_harness::start(OWNER_TOKEN).await;
+    let session_id = spawn_cat_session(daemon.port, "grid-resync-queued").await;
+
+    let (typist, _) = connect(daemon.port, &session_id, false).await;
+    let (mut typist_tx, mut typist_rx) = typist.split();
+    let drain = tokio::spawn(async move { while let Some(Ok(_)) = typist_rx.next().await {} });
+
+    let mut viewers = Vec::new();
+    for k1 in [false, true] {
+        let (ws, first) = connect(daemon.port, &session_id, k1).await;
+        let mut mirror = Mirror::default();
+        mirror.apply(&first);
+        viewers.push((ws, mirror, k1));
+    }
+
+    // Echoed keystrokes with no newline: each frame is a delta for the
+    // typed row (rows fill, then wrap and scroll, adding scrollback).
+    let typing = tokio::spawn(async move {
+        for i in 0..2_400u32 {
+            let ch = char::from(b'a' + (i % 26) as u8).to_string();
+            typist_tx
+                .send(Message::Text(serde_json::json!({ "action": "input", "text": ch }).to_string()))
+                .await
+                .expect("typist send");
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+        typist_tx
+    });
+
+    // Each viewer reads, acks what it applied, and asks for a refresh
+    // every ~120 ms while frames are flowing.
+    let mut refreshes = [0usize; 2];
+    let mut deltas = [0usize; 2];
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
+    let mut last_ask = tokio::time::Instant::now();
+    while tokio::time::Instant::now() < deadline && !typing.is_finished() {
+        for (i, (ws, mirror, k1)) in viewers.iter_mut().enumerate() {
+            while let Some(g) = next_grid(ws, Duration::from_millis(5), "queued viewer").await {
+                mirror.apply(&g);
+                match g.kind {
+                    Kind::Snapshot => refreshes[i] += 1,
+                    Kind::Delta => deltas[i] += 1,
+                }
+                if *k1 {
+                    send(ws, serde_json::json!({ "action": "ack", "version": g.version }), "ack").await;
+                }
+            }
+        }
+        if last_ask.elapsed() >= Duration::from_millis(120) {
+            last_ask = tokio::time::Instant::now();
+            for (ws, _, _) in viewers.iter_mut() {
+                resync(ws, "mid-stream resync").await;
+            }
+        }
+    }
+    let _typist_tx = typing.await.expect("typing task");
+
+    // Quiet: drain the tail, then each mirror must be the Term exactly.
+    for (i, (ws, mirror, _)) in viewers.iter_mut().enumerate() {
+        while let Some(g) = next_grid(ws, Duration::from_millis(600), "tail").await {
+            mirror.apply(&g);
+            if g.kind == Kind::Delta {
+                deltas[i] += 1;
+            }
+        }
+        assert!(deltas[i] > 0, "viewer {i}: the stream carried no deltas");
+        assert!(refreshes[i] > 0, "viewer {i}: no refresh landed mid-stream");
+        assert_eq!(
+            mirror.lines(),
+            term_lines(&session_id),
+            "viewer {i}: the mirror drifted from the Term (duplicated or lost rows)"
+        );
+    }
+
+    close_session(daemon.port, &session_id).await;
+    drain.abort();
+}
+
+/// A refresh asked for right after a real resize waits for the emitter's
+/// settle window and is answered by the one shared post-settle full: the
+/// asker gets exactly one picture (no second private copy), at the new
+/// size, never the blank intermediate.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resync_during_resize_settle_is_answered_by_the_one_post_settle_full() {
+    let _g = lock();
+    let daemon = test_harness::start(OWNER_TOKEN).await;
+    let session_id = spawn_cat_session(daemon.port, "grid-resync-settle").await;
+
+    let (mut driver, driver_first) = connect(daemon.port, &session_id, false).await;
+    let marker = "settle-marker-8kd";
+    send(&mut driver, serde_json::json!({ "action": "input", "text": format!("{marker}\r") }), "type")
+        .await;
+    wait_for_text(&mut driver, marker, "driver").await;
+    settle(&mut driver, driver_first.version, Duration::from_millis(400), "driver settle").await;
+
+    let (mut watcher, watcher_first) = connect(daemon.port, &session_id, false).await;
+    settle(&mut watcher, watcher_first.version, Duration::from_millis(500), "watcher settle").await;
+
+    // The driver resizes; wait until the Term has it (the resize request
+    // is debounced), so the emitter has not seen it yet: cat ignores
+    // SIGWINCH and writes nothing.
+    send(
+        &mut driver,
+        serde_json::json!({ "action": "set_active", "active": true, "cols": 100, "rows": 30 }),
+        "driver resize",
+    )
+    .await;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while (session_state(&session_id).2, session_state(&session_id).3) != (100, 30) {
+        assert!(tokio::time::Instant::now() < deadline, "the resize never landed");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+
+    // The watcher asks now (held: an unseen resize), then the driver
+    // types: the emitter wakes, holds its settle window and closes it
+    // with one forced full to every viewer.
+    resync(&mut watcher, "resync during settle").await;
+    send(&mut driver, serde_json::json!({ "action": "input", "text": "z" }), "wake").await;
+
+    let got = grids_within(&mut watcher, Duration::from_millis(1_500), "watcher").await;
+    let fulls: Vec<&Grid> = got.iter().filter(|g| g.kind == Kind::Snapshot).collect();
+    assert_eq!(
+        fulls.len(),
+        1,
+        "one picture: the shared post-settle full answers the refresh ({} fulls: {:?})",
+        fulls.len(),
+        got.iter().map(|g| (g.kind, g.version)).collect::<Vec<_>>()
+    );
+    match &fulls[0].payload {
+        Payload::Snapshot(s) => assert_eq!((s.cols, s.rows), (100, 30), "the post-resize size"),
+        Payload::Delta(_) => unreachable!(),
+    }
+    // The resize cleared the screen; the child's next output ("z") is
+    // what the settled picture shows. The blank intermediate has no "z".
+    assert!(fulls[0].text.contains('z'), "the picture is the settled screen, not the blank intermediate");
+
+    close_session(daemon.port, &session_id).await;
 }

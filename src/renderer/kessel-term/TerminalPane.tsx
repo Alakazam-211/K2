@@ -543,8 +543,11 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
   const lastAckProbeAtRef = useRef(0)
   // True while the current grid URL opted into proto=k1 (always today).
   const gridProtoK1Ref = useRef(false)
-  // Keystrokes buffered while we force-reattach a dead grid WS.
-  const pendingInputRef = useRef('')
+  // Keystrokes typed while the grid WS was already dead (never sent), for
+  // the session they were typed into; the replacement socket's first full
+  // frame sends them once. A keystroke whose send was ATTEMPTED (and
+  // threw) is never buffered: it is never sent again.
+  const pendingInputRef = useRef<{ sessionId: string; text: string } | null>(null)
   // Shared grid-only reattach (soft-resync + dead-WS input recovery).
   const forceGridResyncRef = useRef<(reason: string) => void>(() => {})
   // R1: a soft-resync on a live socket asks the daemon for a fresh
@@ -558,6 +561,11 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
   // Next openGridWs may replace an OPEN/CONNECTING socket — close only
   // after a dial slot is granted (not all panes CLOSING at once).
   const replaceExistingRef = useRef(false)
+  // A reattach asked for a replacement socket and it hasn't been assigned
+  // yet (openGridWs clears `replaceExistingRef` as it starts, but the old
+  // socket stays in `wsRef` until its dial slot). While set, a soft-resync
+  // never asks the old socket in place. Cleared when a new socket lands.
+  const replaceDialPendingRef = useRef(false)
   const dialAbortRef = useRef<AbortController | null>(null)
   // Mirror of reconnectAttempt for the stall-interval payload (avoids
   // rebinding the interval every attempt bump).
@@ -1790,6 +1798,7 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
 
       if (!ws) return // unreachable; satisfies TS
       wsRef.current = ws
+      replaceDialPendingRef.current = false
       // New socket generation: a refresh outstanding on the old one is
       // moot (this socket's attach snapshot is the fresh picture).
       inPlaceResyncRef.current?.cancel()
@@ -1898,17 +1907,24 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
         )
       }
 
+      // Once per socket: the first full frame on THIS socket sends what
+      // was typed while the previous one was dead. Later fulls (in-place
+      // refreshes, emitter fulls) never send input.
+      let pendingFlushed = false
       const flushPendingInput = () => {
+        if (pendingFlushed) return
+        pendingFlushed = true
         const pending = pendingInputRef.current
         if (!pending) return
-        pendingInputRef.current = ''
-        if (readOnlyRoom) return
+        pendingInputRef.current = null
+        // Typed into another session, or this room can't write: drop.
+        if (readOnlyRoom || pending.sessionId !== sessionId) return
         try {
           if (ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({ action: 'input', text: pending }))
+            ws.send(JSON.stringify({ action: 'input', text: pending.text }))
           }
         } catch {
-          // ignore
+          // Attempted once; never re-sent.
         }
       }
 
@@ -2158,6 +2174,15 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
             }
             break
           }
+          case 'resync_deferred':
+            // R1: the daemon holds our refresh (budget spent); the
+            // socket is healthy, so wait for it instead of redialing.
+            inPlaceResyncRef.current?.noteDeferred(ws, parsed.payload.retry_after_ms)
+            break
+          case 'resync_refused':
+            // R1: too large to refresh in place: one reconnect now.
+            inPlaceResyncRef.current?.noteRefused(ws)
+            break
           case 'input_denied': {
             // S5 — one-time-per-connection "your keystrokes were
             // dropped" signal from the daemon gate.
@@ -2282,6 +2307,9 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
       if (
         inPlace &&
         live &&
+        // A replacement dial is already queued for this pane: let it
+        // finish instead of asking the socket it replaces.
+        !replaceDialPendingRef.current &&
         gridResyncPath({
           reason,
           readyState: live.readyState,
@@ -2313,6 +2341,7 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
       // Keep the live socket until a dial slot is granted (beforeDial).
       // Closing every pane here was N CLOSING leftovers + new dials.
       replaceExistingRef.current = true
+      replaceDialPendingRef.current = true
       dialAbortRef.current?.abort()
 
       // Always-on prod breadcrumb — remote freezes are diagnosed from release
@@ -3051,7 +3080,14 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
         phaseRef.current.kind === 'connecting' ||
         phaseRef.current.kind === 'parked'
       ) {
-        pendingInputRef.current += text
+        const sid = sessionIdRef.current
+        if (sid) {
+          const prev = pendingInputRef.current
+          pendingInputRef.current = {
+            sessionId: sid,
+            text: prev && prev.sessionId === sid ? prev.text + text : text,
+          }
+        }
         forceGridResyncRef.current('input-dead-ws')
       }
       return
@@ -3065,7 +3101,8 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
       // (readyState !== OPEN) + the ready-ws-not-open poll; soft-resync
       // still covers recovery/events-reopen half-open cases.
     } catch {
-      pendingInputRef.current += text
+      // The send was attempted: never buffer or re-send it (R1). Only
+      // recover the transport.
       forceGridResyncRef.current('input-send-failed')
     }
   }, [])

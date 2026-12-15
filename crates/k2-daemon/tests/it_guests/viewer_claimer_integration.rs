@@ -740,10 +740,35 @@ async fn clipboard_goes_to_the_claimer_only_and_never_past_a_revoked_login() {
 
 // ─────────────────────────────────────────────────────────────────────
 // 8 — viewer refresh (`resync`, plan-kessel-polish-windows-redraw-v2
-//     §B.1): a Member in viewer MODE may refresh its own picture; once
-//     the login is removed, a refresh closes the socket and sends no
-//     picture.
+//     §B.1): a Member in viewer MODE may refresh its own picture; a
+//     refresh that was queued before the login went away never reads
+//     the screen for it; and a refresh sent after removal closes the
+//     socket with no picture.
 // ─────────────────────────────────────────────────────────────────────
+
+/// Read until the socket closes. Panics on a grid picture first, on a
+/// transport error, or on a close with any code but `code`.
+async fn expect_close_without_picture(grid: &mut WsClient, code: u16, what: &str) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        match tokio::time::timeout_at(deadline, grid.next()).await {
+            Err(_) => panic!("{what}: the socket stayed open"),
+            Ok(None) => panic!("{what}: the socket ended with no close frame"),
+            Ok(Some(Err(e))) => panic!("{what}: transport error instead of a close: {e}"),
+            Ok(Some(Ok(Message::Close(frame)))) => {
+                let frame = frame.unwrap_or_else(|| panic!("{what}: a close with no code"));
+                assert_eq!(u16::from(frame.code), code, "{what}: close {frame:?}");
+                return;
+            }
+            Ok(Some(Ok(Message::Text(text)))) => {
+                let v: serde_json::Value = serde_json::from_str(&text).expect("frame JSON");
+                assert_ne!(v["event"], "snapshot", "{what}: got a picture: {text}");
+            }
+            Ok(Some(Ok(Message::Binary(_)))) => panic!("{what}: got a binary grid frame"),
+            Ok(Some(Ok(_))) => {}
+        }
+    }
+}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn member_viewer_may_resync_until_the_login_is_removed() {
@@ -770,24 +795,54 @@ async fn member_viewer_may_resync_until_the_login_is_removed() {
             assert!(snap["version"].is_u64(), "a full frame: {snap}");
 
             // The login goes away: the next client frame is refused and
-            // the socket closes, with no picture first.
+            // the socket closes (access lost), with no picture first.
             k2_core::connect_users::remove_user("s5_resync").expect("remove login");
             send_json(&mut grid, serde_json::json!({ "action": "resync" }), "revoked resync").await;
-            let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-            loop {
-                match tokio::time::timeout_at(deadline, grid.next()).await {
-                    Err(_) => panic!("a removed login's socket stayed open after its resync"),
-                    Ok(None) | Ok(Some(Err(_))) | Ok(Some(Ok(Message::Close(_)))) => break,
-                    Ok(Some(Ok(Message::Text(text)))) => {
-                        let v: serde_json::Value = serde_json::from_str(&text).expect("frame JSON");
-                        assert_ne!(v["event"], "snapshot", "a removed login got a picture: {text}");
-                    }
-                    Ok(Some(Ok(Message::Binary(_)))) => {
-                        panic!("a removed login got a binary grid frame")
-                    }
-                    Ok(Some(Ok(_))) => {}
-                }
-            }
+            expect_close_without_picture(&mut grid, 4013, "resync after removal").await;
+
+            close_session(d.port, agent).await;
+        });
+    });
+}
+
+/// A refresh queued inside the pacing interval, then the login removed
+/// while it waits (no further client frame): the deferred refresh asks
+/// again before reading the screen, and closes the socket (revoked)
+/// instead of sending a picture.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_queued_resync_reads_nothing_after_the_login_is_removed() {
+    let _g = lock();
+    with_temp_home(|| {
+        let _shim = k2_core::test_env::AgentShim::install();
+        let member_tok = seed_user_session("s5_resync_q", "password123", Role::Member);
+        let d = futures_block(test_harness::start(OWNER_TOKEN));
+
+        futures_block(async {
+            let ws_id = format!("s5-resync-q-ws-{}", std::process::id());
+            let project_path = setup_project(&ws_id);
+            let agent = "tab-s5-resync-q";
+            let session_id =
+                spawn_agent_tab(d.port, agent, &project_path.to_string_lossy()).await;
+
+            let mut grid = connect_grid_client(d.port, &session_id, &member_tok).await;
+            let mode = expect_event(&mut grid, "mode", "member connect").await;
+            assert_eq!(mode["mode"], "viewer", "connect ACK: {mode}");
+
+            // First refresh: served at once, starting the 250 ms pacing.
+            send_json(&mut grid, serde_json::json!({ "action": "resync" }), "first resync").await;
+            expect_event(&mut grid, "snapshot", "first resync").await;
+            // Second refresh: queued behind the pacing. The mode ACK that
+            // follows is the enqueue barrier: frames are handled in order,
+            // so once it arrives the refresh is queued.
+            send_json(&mut grid, serde_json::json!({ "action": "resync" }), "queued resync").await;
+            send_json(&mut grid, serde_json::json!({ "action": "set_mode", "mode": "viewer" }), "barrier")
+                .await;
+            let ack = expect_event(&mut grid, "mode", "enqueue barrier").await;
+            assert_eq!(ack["mode"], "viewer", "barrier ACK: {ack}");
+
+            // Removed while it waits; no further client frame is sent.
+            k2_core::connect_users::remove_user("s5_resync_q").expect("remove login");
+            expect_close_without_picture(&mut grid, 4003, "queued resync after removal").await;
 
             close_session(d.port, agent).await;
         });

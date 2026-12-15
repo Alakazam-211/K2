@@ -62,7 +62,7 @@
 //! blank intermediate instead of copying it.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use parking_lot::Mutex;
@@ -99,6 +99,10 @@ pub(crate) struct GridFrame {
     /// back to `text` there, which the client accepts on either
     /// transport.
     pub binary: Option<std::sync::Arc<[u8]>>,
+    /// A full snapshot (`true`) or a delta. A connection that forwards a
+    /// full frame has just given its viewer a fresh picture, which
+    /// answers any `Inbound::Resync` it had outstanding.
+    pub full: bool,
 }
 
 /// RAII registration of one subscriber's wire format with the
@@ -140,35 +144,59 @@ struct EmitterHandle {
 /// repaint has landed, so the refresh never copies the cleared
 /// intermediate grid. Read-only for subscribers: nothing here changes
 /// what the emitter does.
+///
+/// The window flag and the generation the emitter last saw are ONE
+/// atomic word (`seen_gen << 1 | open`), so a reader never pairs a new
+/// generation with a stale flag.
 #[derive(Clone)]
 pub(crate) struct SettleProbe {
-    /// A settle window is open (frames are being held back).
-    open: Arc<AtomicBool>,
-    /// The resize generation the emitter last saw.
-    seen_gen: Arc<AtomicU64>,
+    state: Arc<AtomicU64>,
+}
+
+/// The emitter's resize-settle state as one reader sees it (see
+/// [`SettleProbe::state`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SettleState {
+    /// No window open and no resize the emitter hasn't seen: the grid
+    /// is a real picture.
+    Settled,
+    /// A settle window is open: the grid may be the cleared
+    /// intermediate, and the emitter is holding frames back.
+    Open,
+    /// A resize landed (`live_gen`) that the emitter has not seen yet;
+    /// its first Wakeup after it opens the window. A silent child never
+    /// sends one, so this can last.
+    Unseen { live_gen: u64 },
 }
 
 impl SettleProbe {
-    fn new(seen_gen: u64) -> Self {
+    pub(crate) fn new(seen_gen: u64) -> Self {
         Self {
-            open: Arc::new(AtomicBool::new(false)),
-            seen_gen: Arc::new(AtomicU64::new(seen_gen)),
+            state: Arc::new(AtomicU64::new(seen_gen << 1)),
         }
     }
 
-    fn publish(&self, open: bool, seen_gen: u64) {
-        self.seen_gen.store(seen_gen, Ordering::Relaxed);
-        self.open.store(open, Ordering::Relaxed);
+    pub(crate) fn publish(&self, open: bool, seen_gen: u64) {
+        self.state
+            .store((seen_gen << 1) | u64::from(open), Ordering::Release);
     }
 
-    /// True while the emitter holds a settle window open, or while a
-    /// resize has landed that the emitter has not seen yet (its first
-    /// Wakeup after the resize is what opens the window). The second
-    /// case can last as long as the child stays silent, so a caller
-    /// that waits on this must bound its own wait.
-    pub(crate) fn settling(&self, session: &DaemonPtySession) -> bool {
-        self.open.load(Ordering::Relaxed)
-            || session.resize_generation() != self.seen_gen.load(Ordering::Relaxed)
+    /// The settle state against `live_gen`, the session's current
+    /// resize generation. For an answer that holds, read `live_gen`
+    /// (`DaemonPtySession::resize_generation`) while holding the
+    /// session's term lock, under the emit-state lock (the emitter's
+    /// own order): resize bumps the generation under the term lock,
+    /// and the emitter cannot emit while the reader holds emit state.
+    pub(crate) fn state(&self, live_gen: u64) -> SettleState {
+        let word = self.state.load(Ordering::Acquire);
+        let (open, seen_gen) = (word & 1 == 1, word >> 1);
+        if open {
+            SettleState::Open
+        } else if live_gen != seen_gen {
+            SettleState::Unseen { live_gen }
+        } else {
+            SettleState::Settled
+        }
     }
 }
 
@@ -599,11 +627,13 @@ fn emit_once(
             snap.version,
             &Outbound::Snapshot(&snap),
             want_k1.then(|| grid_wire::encode_snapshot(&snap)),
+            true,
         ),
         EmitDecision::Delta(delta) => serialize_frame(
             delta.version,
             &Outbound::Delta(&delta),
             want_k1.then(|| grid_wire::encode_delta(&delta)),
+            false,
         ),
         EmitDecision::Skip => None,
     };
@@ -620,12 +650,14 @@ fn serialize_frame(
     version: u64,
     outbound: &Outbound<'_>,
     binary: Option<Vec<u8>>,
+    full: bool,
 ) -> Option<GridFrame> {
     match serde_json::to_string(outbound) {
         Ok(json) => Some(GridFrame {
             version,
             text: std::sync::Arc::from(json),
             binary: binary.map(std::sync::Arc::from),
+            full,
         }),
         Err(e) => {
             log_debug!("[daemon/grid-emitter] frame serialize failed: {e}");
@@ -1018,10 +1050,10 @@ mod tests {
         assert!(frame.text.contains("\"cols\":100"));
     }
 
-    /// The probe a viewer refresh waits on reads "settling" from the
-    /// moment a resize lands (before the emitter has even seen it),
-    /// through the open window, and "settled" once the window closes
-    /// with its forced Full frame.
+    /// The probe a viewer refresh checks reads `Unseen` from the moment
+    /// a resize lands (before the emitter has seen it), `Open` through
+    /// the window, and `Settled` once the window closes with its forced
+    /// Full frame, which is marked full.
     #[tokio::test(start_paused = true)]
     async fn settle_probe_tracks_the_resize_settle_window() {
         let session = spawn_silent_session();
@@ -1030,25 +1062,46 @@ mod tests {
 
         feed(&session, b"before-resize");
         wakeup(&session);
-        let _ = rx.recv().await.expect("priming frame");
+        let first = rx.recv().await.expect("priming frame");
+        assert!(first.full, "the first emit is a full snapshot");
         settle_tasks().await;
-        assert!(!probe.settling(&session), "no resize yet: not settling");
+        assert_eq!(probe.state(session.resize_generation()), SettleState::Settled);
 
         session.resize(100, 30);
-        assert!(
-            probe.settling(&session),
-            "a resize the emitter has not seen yet must read as settling"
+        let live = session.resize_generation();
+        assert_eq!(
+            probe.state(live),
+            SettleState::Unseen { live_gen: live },
+            "a resize the emitter has not seen yet"
         );
         wakeup(&session);
         settle_tasks().await;
-        assert!(probe.settling(&session), "the open settle window must read as settling");
+        assert_eq!(probe.state(live), SettleState::Open, "the open settle window");
 
         let frame = rx.recv().await.expect("post-settle frame");
         assert_eq!(frame_event(&frame), "snapshot");
+        assert!(frame.full, "the post-settle frame is marked full");
         settle_tasks().await;
-        assert!(
-            !probe.settling(&session),
-            "the window closed with its forced Full: no longer settling"
+        assert_eq!(
+            probe.state(live),
+            SettleState::Settled,
+            "the window closed with its forced Full"
         );
+    }
+
+    /// Flag and generation are one word: every published pair reads back
+    /// whole.
+    #[test]
+    fn settle_probe_publishes_flag_and_generation_together() {
+        let probe = SettleProbe::new(7);
+        assert_eq!(probe.state(7), SettleState::Settled);
+        assert_eq!(probe.state(8), SettleState::Unseen { live_gen: 8 });
+        probe.publish(true, 8);
+        assert_eq!(probe.state(8), SettleState::Open);
+        assert_eq!(probe.state(9), SettleState::Open, "open wins over a newer generation");
+        probe.publish(false, 8);
+        assert_eq!(probe.state(8), SettleState::Settled);
+        probe.publish(false, u64::MAX >> 1);
+        assert_eq!(probe.state(u64::MAX >> 1), SettleState::Settled);
     }
 }

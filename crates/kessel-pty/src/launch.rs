@@ -20,7 +20,9 @@ use crate::sys::{cvt, set_cloexec};
 
 /// Exit codes of the launcher / `--serve`.
 pub const EXIT_OK: i32 = 0;
+/// The host failed to start (or the command failed).
 pub const EXIT_FAILED: i32 = 1;
+/// Another host already owns the state home: one is listening.
 pub const EXIT_ALREADY_RUNNING: i32 = 3;
 
 /// The launcher body (runs in a fresh, single-threaded host process).

@@ -12,16 +12,25 @@ use std::path::Path;
 
 use crate::sys::{cvt, set_cloexec, set_nonblocking};
 
+/// What to run on a new PTY.
 pub struct SpawnSpec<'a> {
+    /// The program and its arguments.
     pub argv: &'a [String],
+    /// The child's complete environment.
     pub env: &'a [(String, String)],
+    /// Working directory.
     pub cwd: Option<&'a str>,
+    /// Terminal width.
     pub cols: u16,
+    /// Terminal height.
     pub rows: u16,
 }
 
+/// A started child.
 pub struct Spawned {
+    /// Its pid.
     pub pid: i32,
+    /// The PTY's master side (non-blocking, CLOEXEC).
     pub master: OwnedFd,
 }
 
@@ -79,6 +88,7 @@ fn max_fd() -> RawFd {
     }
 }
 
+/// Start `spec` on a new PTY (see the module docs for the child's setup).
 pub fn spawn(spec: &SpawnSpec) -> io::Result<Spawned> {
     if spec.argv.is_empty() {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "empty argv"));

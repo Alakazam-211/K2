@@ -11,10 +11,12 @@ use crate::names::Names;
 pub const SUN_PATH_MAX: usize = 103;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+/// Where a host's files are, for one state home.
 pub struct Paths {
     /// The names of this host family (the short socket prefix here; the
     /// client and server take the rest from here too).
     pub names: Names,
+    /// The state home.
     pub home: PathBuf,
     /// `<home>/run/ptyd` (0700).
     pub dir: PathBuf,
@@ -23,8 +25,11 @@ pub struct Paths {
     pub sock: PathBuf,
     /// Written only when `sock` is the short fallback.
     pub endpoint_file: PathBuf,
+    /// The 0600 key file (a fresh one per host instance).
     pub key: PathBuf,
+    /// The lock file (holds the running host's pid).
     pub lock: PathBuf,
+    /// The host's log (`<home>/logs/ptyd.log`, rotated at 8 MiB).
     pub log: PathBuf,
 }
 
@@ -75,6 +80,7 @@ impl Paths {
         }
     }
 
+    /// `true` when the socket is the short fallback under the temp dir.
     pub fn uses_fallback(&self) -> bool {
         self.sock.parent() != Some(self.dir.as_path())
     }

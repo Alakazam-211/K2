@@ -3,12 +3,18 @@
 
 use std::collections::VecDeque;
 
+/// A session's ring when the spawn asks for no size.
 pub const DEFAULT_RING: usize = 4 << 20;
+/// The smallest ring a spawn can ask for.
 pub const MIN_RING: usize = 256 << 10;
+/// The largest ring a spawn can ask for.
 pub const MAX_RING: usize = 64 << 20;
+/// All rings together, by default ([`crate::server::Limits::ring_total`]).
 pub const TOTAL_CAP: usize = 512 << 20;
 const GROW_STEP: usize = 64 << 10;
 
+/// The ring size for a requested size: the default, or within
+/// [`MIN_RING`]..=[`MAX_RING`].
 pub fn clamp_ring(requested: Option<u64>) -> usize {
     match requested {
         None => DEFAULT_RING,
@@ -16,6 +22,8 @@ pub fn clamp_ring(requested: Option<u64>) -> usize {
     }
 }
 
+/// One session's output: the newest bytes up to its cap, at monotonic
+/// offsets.
 pub struct Ring {
     cap: usize,
     buf: VecDeque<u8>,
@@ -24,26 +32,32 @@ pub struct Ring {
 }
 
 impl Ring {
+    /// An empty ring at offset 0.
     pub fn new(cap: usize) -> Ring {
         Ring { cap, buf: VecDeque::new(), start: 0 }
     }
 
+    /// The oldest offset held.
     pub fn start(&self) -> u64 {
         self.start
     }
 
+    /// One past the newest byte.
     pub fn end(&self) -> u64 {
         self.start + self.buf.len() as u64
     }
 
+    /// Bytes held.
     pub fn len(&self) -> usize {
         self.buf.len()
     }
 
+    /// Nothing held.
     pub fn is_empty(&self) -> bool {
         self.buf.is_empty()
     }
 
+    /// The most bytes it holds.
     pub fn cap(&self) -> usize {
         self.cap
     }
@@ -61,6 +75,7 @@ impl Ring {
         r
     }
 
+    /// Append, dropping the oldest bytes past the cap.
     pub fn push(&mut self, bytes: &[u8]) {
         if bytes.len() >= self.cap {
             let skip = bytes.len() - self.cap;
@@ -107,6 +122,7 @@ impl Ring {
         }
     }
 
+    /// The bytes from `from` (clamped to the start) to the end.
     pub fn copy_from(&self, from: u64) -> Vec<u8> {
         let (a, b) = self.slices_from(from);
         let mut v = Vec::with_capacity(a.len() + b.len());

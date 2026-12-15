@@ -17,21 +17,34 @@ use crate::sys;
 /// What the handshake learned.
 #[derive(Debug, Clone)]
 pub struct Hello {
+    /// The host's version (its challenge).
     pub ptyd_version: String,
+    /// The protocol agreed for this connection.
     pub proto: u32,
+    /// The host's boot id: kept across its in-place upgrades.
     pub boot_id: String,
+    /// Sessions the host had when it welcomed this connection.
     pub sessions: usize,
     /// The protocol range the running ptyd speaks (its challenge), for the
     /// owner's self-upgrade decision.
     pub proto_min: u32,
+    /// The highest protocol the host speaks.
     pub proto_max: u32,
 }
 
 #[derive(Debug)]
+/// Why connecting or the handshake failed.
 pub enum ConnectError {
+    /// The socket, the key file or the connection failed.
     Io(io::Error),
     /// The host refused: `bad_mac|proto|busy|uid`.
-    Refused { code: String, detail: String },
+    Refused {
+        /// The refusal code.
+        code: String,
+        /// Free text.
+        detail: String,
+    },
+    /// The host answered something this client doesn't understand.
     Protocol(String),
 }
 
@@ -55,6 +68,7 @@ impl From<io::Error> for ConnectError {
 
 /// Raw framed connection with fd-aware reads.
 pub struct Conn {
+    /// The socket.
     pub stream: UnixStream,
     dec: FrameDecoder,
     fds: VecDeque<OwnedFd>,
@@ -91,6 +105,8 @@ pub fn check_socket_dir(sock: &Path) -> io::Result<()> {
 }
 
 impl Conn {
+    /// Connect to the host on `sock`, checking the socket's directory and
+    /// the server's uid first ([`check_socket_dir`]).
     pub fn connect(sock: &Path) -> io::Result<Conn> {
         Self::connect_expecting(sock, sys::euid())
     }
@@ -109,15 +125,18 @@ impl Conn {
         Ok(Conn { stream, dec: FrameDecoder::default(), fds: VecDeque::new() })
     }
 
+    /// Read and write timeout (`None`: block).
     pub fn set_timeout(&self, t: Option<Duration>) -> io::Result<()> {
         self.stream.set_read_timeout(t)?;
         self.stream.set_write_timeout(t)
     }
 
+    /// Send one frame.
     pub fn send<T: serde::Serialize>(&mut self, v: &T) -> io::Result<()> {
         proto::write_frame(&mut self.stream, v)
     }
 
+    /// Send one frame with `fd` attached (SCM_RIGHTS).
     pub fn send_with_fd<T: serde::Serialize>(&mut self, v: &T, fd: &impl AsRawFd) -> io::Result<()> {
         let bytes = proto::encode(v)?;
         let n = sys::send_with_fd(self.stream.as_raw_fd(), &bytes, Some(fd.as_raw_fd()))?;
@@ -142,6 +161,7 @@ impl Conn {
         }
     }
 
+    /// The oldest fd received and not taken yet.
     pub fn take_fd(&mut self) -> Option<OwnedFd> {
         self.fds.pop_front()
     }
@@ -185,9 +205,12 @@ impl Conn {
 
 /// Owner client: request/response multiplexing; events are queued.
 pub struct Client {
+    /// The owner connection.
     pub conn: Conn,
+    /// What its handshake learned.
     pub hello: Hello,
     next_id: u64,
+    /// Events read while waiting for a response, oldest first.
     pub events: VecDeque<Reply>,
     paths: Paths,
     key: [u8; KEY_LEN],
@@ -212,6 +235,8 @@ impl Client {
         })
     }
 
+    /// Send a request and wait for its response (events meanwhile are
+    /// queued in [`Client::events`]).
     pub fn request(&mut self, body: Request) -> io::Result<Reply> {
         let id = self.next_id;
         self.next_id += 1;
@@ -288,6 +313,7 @@ pub fn clear_timeout_after_attach(conn: &Conn) -> io::Result<()> {
 
 /// A raw byte stream for one session after `attached`.
 pub struct DataStream {
+    /// The socket: session output to read, input to write.
     pub stream: UnixStream,
     /// First offset this stream delivers.
     pub start: u64,

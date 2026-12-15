@@ -75,14 +75,19 @@ pub enum Role {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Sig {
+    /// `SIGHUP`.
     Hup,
+    /// `SIGINT`.
     Int,
+    /// `SIGTERM`.
     Term,
+    /// `SIGKILL`.
     Kill,
 }
 
 impl Sig {
     #[cfg(unix)]
+    /// The signal's number on this platform.
     pub fn number(self) -> libc::c_int {
         match self {
             Sig::Hup => libc::SIGHUP,
@@ -109,25 +114,40 @@ pub enum SigTarget {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum Request {
+    /// The first message on every connection: the answer to the
+    /// challenge.
     Hello {
+        /// The protocol this client picked from the challenge's range.
         proto: u32,
+        /// Informational client name (not checked, not in the MAC).
         client: String,
+        /// The client's version, bound into the MAC.
         client_version: String,
         /// hex(HMAC-SHA256(key, nonce ‖ client_version)).
         mac: String,
+        /// For an owner: evict a connected owner instead of being refused.
         takeover: bool,
+        /// Owner or data connection.
         role: Role,
     },
+    /// Start a program on a new PTY.
     Spawn {
+        /// The session id: 1 to 256 bytes, unique among the host's sessions.
         sid: String,
+        /// The program and its arguments.
         argv: Vec<String>,
         /// The complete child environment (nothing is inherited from ptyd).
         env: Vec<(String, String)>,
+        /// Working directory.
         cwd: Option<String>,
+        /// Terminal width.
         cols: u16,
+        /// Terminal height.
         rows: u16,
+        /// This session's ring size (clamped; default 4 MiB).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ring_bytes: Option<u64>,
+        /// Opaque, non-secret owner data (at most [`MAX_META`] bytes).
         #[serde(default)]
         meta: serde_json::Value,
         /// Keep the pty master open after the child exits (output read to
@@ -142,52 +162,87 @@ pub enum Request {
     /// Close a session's held pty master ([`Request::Spawn::hold_pty`]).
     /// `ok` whether or not one was held.
     ReleasePty {
+        /// The session.
         sid: String,
     },
+    /// Every session (`sessions`).
     List,
+    /// Replace a session's meta.
     UpdateMeta {
+        /// The session.
         sid: String,
+        /// The new meta.
         meta: serde_json::Value,
     },
+    /// Set a session's terminal size.
     Resize {
+        /// The session.
         sid: String,
+        /// Width.
         cols: u16,
+        /// Height.
         rows: u16,
     },
+    /// Send a signal.
     Signal {
+        /// The session.
         sid: String,
+        /// Which signal.
         sig: Sig,
+        /// To whom.
         target: SigTarget,
     },
+    /// The terminal's foreground process group (`pgrp`).
     FgPgrp {
+        /// The session.
         sid: String,
     },
+    /// `SIGHUP` to the session's group, `SIGKILL` after the grace; the
+    /// answer comes after the reap.
     Kill {
+        /// The session.
         sid: String,
+        /// Milliseconds before `SIGKILL` (default 100).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         grace_ms: Option<u64>,
     },
+    /// Forget an exited session.
     AckExit {
+        /// The session.
         sid: String,
     },
+    /// Bind and hold a listening Unix socket by name, and hand the owner a
+    /// copy (idempotent: a held name is handed out again, never rebound).
     HoldUnixListener {
+        /// The name it is held under.
         name: String,
+        /// The socket path.
         path: String,
+        /// Its permissions.
         mode: u32,
+        /// Change the socket's owner to this uid.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         owner_uid: Option<u32>,
     },
-    /// The fd travels as SCM_RIGHTS on the same message.
+    /// Hold an fd by name. The fd travels as SCM_RIGHTS on the same
+    /// message.
     HoldFd {
+        /// The name it is held under.
         name: String,
     },
+    /// A copy of a held fd (it rides on the `ok`).
     TakeFd {
+        /// The name.
         name: String,
     },
+    /// Close a held fd (and unlink a held listener's path).
     ReleaseFd {
+        /// The name.
         name: String,
     },
+    /// Replace the host's binary in place (exec), keeping every session.
     Upgrade {
+        /// The new binary's absolute path.
         exe: String,
         /// The sha256 (hex) the exe must have; ptyd
         /// verifies the file it opens, then selftests and execs that file.
@@ -195,13 +250,19 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sha256: Option<String>,
     },
+    /// Stop the host.
     Shutdown {
+        /// End running sessions; without it a shutdown with sessions running
+        /// (or terminals held) is refused.
         end_sessions: bool,
     },
+    /// Liveness and diagnostics (`pong`).
     Ping,
     /// Data connections only: after `attached` the connection is raw bytes.
     Attach {
+        /// The session.
         sid: String,
+        /// The first offset wanted.
         from: u64,
     },
 }
@@ -210,25 +271,39 @@ pub enum Request {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SessionState {
+    /// The child runs.
     Running,
+    /// The child exited.
     Exited {
+        /// Its exit code, if it exited.
         code: Option<i32>,
+        /// The signal that ended it, if one did.
         signal: Option<i32>,
+        /// Unix seconds.
         at: u64,
     },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// One session in a `sessions` reply.
 pub struct SessionInfo {
+    /// The session id.
     pub sid: String,
+    /// The child's pid.
     pub pid: i32,
+    /// Running or exited.
     pub state: SessionState,
+    /// Terminal width.
     pub cols: u16,
+    /// Terminal height.
     pub rows: u16,
+    /// The oldest offset still in the ring.
     pub ring_start: u64,
+    /// One past the newest byte.
     pub ring_end: u64,
     /// Unix seconds.
     pub started_at: u64,
+    /// The owner's opaque meta.
     pub meta: serde_json::Value,
 }
 
@@ -237,24 +312,41 @@ pub struct SessionInfo {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum Reply {
+    /// The host's first message on every connection.
     Challenge {
+        /// 32 random bytes, hex.
         nonce: String,
+        /// The host's version.
         ptyd_version: String,
+        /// The lowest protocol it speaks.
         proto_min: u32,
+        /// The highest protocol it speaks.
         proto_max: u32,
+        /// Its boot id (kept across in-place upgrades).
         boot_id: String,
     },
+    /// The handshake succeeded.
     Welcome {
+        /// The agreed protocol.
         proto: u32,
+        /// Sessions the host keeps.
         sessions: usize,
     },
+    /// The handshake failed; the host closes the connection. Codes:
+    /// `bad_mac`, `proto`, `busy`.
     Refused {
+        /// The refusal code.
         code: String,
+        /// Free text.
         detail: String,
     },
+    /// Event: a newer owner took over; the host closes this connection.
     Evicted,
+    /// A session started.
     Spawned {
+        /// The session id.
         sid: String,
+        /// The child's pid.
         pid: i32,
         /// The child's start time in clock ticks since boot (`/proc/<pid>/stat`
         /// field 22, Linux), read while ptyd (its parent) still holds it: a
@@ -263,19 +355,30 @@ pub enum Reply {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         start: Option<u64>,
     },
+    /// The answer to `list`, sorted by id.
     Sessions {
+        /// Every session.
         sessions: Vec<SessionInfo>,
     },
+    /// Done.
     Ok,
+    /// A refused request. The codes are part of the protocol.
     Error {
+        /// The refusal code.
         code: String,
+        /// Free text.
         detail: String,
     },
+    /// The answer to `fg_pgrp`.
     Pgrp {
+        /// The foreground process group, if the terminal has one.
         pgid: Option<i32>,
     },
+    /// The answer to `ping`.
     Pong {
+        /// Sessions the host keeps.
         sessions: usize,
+        /// When the current owner connected (Unix seconds).
         owner_since: Option<u64>,
         /// ptyd's own `PR_GET_DUMPABLE` (Linux; `None` elsewhere),
         /// reported by ptyd itself so a check never needs another process's
@@ -287,22 +390,34 @@ pub enum Reply {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         env_keys: Vec<String>,
     },
+    /// The answer to `attach`; raw session bytes follow from `start`.
     Attached {
+        /// The first offset this stream delivers.
         start: u64,
+        /// The ring's end when it attached (bytes below it are backlog).
         end: u64,
     },
-    // Events (no id).
+    /// Event: a session's child exited.
     Exited {
+        /// The session.
         sid: String,
+        /// Its exit code, if it exited.
         code: Option<i32>,
+        /// The signal that ended it, if one did.
         signal: Option<i32>,
+        /// Unix seconds.
         at: u64,
     },
+    /// Event: an attached stream fell behind the ring and was closed.
     Overrun {
+        /// The session.
         sid: String,
+        /// Bytes the stream missed.
         lost_bytes: u64,
     },
+    /// Event: the owner connected after half the orphan timeout.
     OrphanWarning {
+        /// Seconds until the host ends the sessions.
         seconds_left: u64,
     },
 }
@@ -311,12 +426,15 @@ pub enum Reply {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Frame<T> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// The request id (`None` for `hello`, the challenge and events).
     pub id: Option<u64>,
     #[serde(flatten)]
+    /// The tagged message.
     pub body: T,
 }
 
 impl<T> Frame<T> {
+    /// A frame.
     pub fn new(id: Option<u64>, body: T) -> Self {
         Frame { id, body }
     }
@@ -355,6 +473,7 @@ pub fn read_frame<R: Read, T: DeserializeOwned>(r: &mut R) -> io::Result<T> {
 /// Errors from [`FrameDecoder::next_frame`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum FrameError {
+    /// A frame's length is over [`MAX_FRAME`].
     TooLarge,
 }
 
@@ -365,6 +484,7 @@ pub struct FrameDecoder {
 }
 
 impl FrameDecoder {
+    /// Add received bytes.
     pub fn push(&mut self, bytes: &[u8]) {
         self.buf.extend_from_slice(bytes);
     }

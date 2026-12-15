@@ -220,13 +220,33 @@ case "$out" in *build.rs:2:*) ;; *) echo "FAIL: the builders list lacks the use 
 pass=$((pass + 1))
 # One more builder in a listed file fails and names the seam to use.
 { printf 'fn d(l: &str) -> String { k2_core::hosts::box_host(l) }\n'; cat "$T/crates/a/src/build.rs"; } > "$T/build.rs" && mv "$T/build.rs" "$T/crates/a/src/build.rs"
-brun 1 "crates/a/src/build.rs has 4 builder lines, its ceiling is 3: use k2_core::tunnel::names::primary_host or hosts for the new one."
+brun 1 "crates/a/src/build.rs has 4 builder lines, its ceiling is 3: use the box's held names (k2_core::tunnel::own_names::OwnNames::of, or names::primary_host / box_zone) for the new one."
 # A builder in a file that is not listed fails and names the line.
 printf 'fn e() -> String { format!("x.{}", SUBDOMAIN_HOST) }\n' > "$T/src-tauri/src/main.rs"
 brun 1 "src-tauri/src/main.rs:1 spells out a box name builder"
 printf 'fn clean() {}\n' > "$T/src-tauri/src/main.rs"
 rm "$T/crates/a/src/build.rs"
 brun 0 "1 file(s) are below their ceiling"
+# The build's zone taken for the box's own (a K5 box that kept k2.dev is
+# not under it) counts too: `hosts::ZONE` and the hosts module's name
+# builders, but not a longer name, another module's function of the same
+# name, the own-names module, or a comment.
+mkdir -p "$T/crates/k2-core/src/tunnel"
+cat > "$T/crates/a/src/zone.rs" <<'RS'
+fn g(l: &str) -> String { format!("{l}.{}", k2_core::hosts::ZONE) }
+fn h(l: &str) -> String { k2_core::hosts::app_host(l) + &crate::hosts::voice_host(l) + &hosts::turn_host(l) }
+fn i() -> &'static [&'static str] { k2_core::hosts::ZONES } // hosts::ZONE in a comment
+fn j(l: &str) -> Option<String> { turn_host(l).or(voice::voice_host(l)) }
+fn k() -> &'static str { k2_core::hosts::ZONE_X }
+RS
+printf 'pub fn of(l: &str) -> String { format!("{l}.{}", crate::hosts::ZONE) }\n' > "$T/crates/k2-core/src/tunnel/own_names.rs"
+out="$(python3 "$GATE" --area builders --root "$T" --ceilings "$T/b.txt" --list)"
+case "$out" in *zone.rs:1:*) ;; *) echo "FAIL: the builders list lacks hosts::ZONE: $out" >&2; exit 1 ;; esac
+case "$out" in *zone.rs:2:*) ;; *) echo "FAIL: the builders list lacks the hosts name builders: $out" >&2; exit 1 ;; esac
+case "$out" in *zone.rs:3:*|*zone.rs:4:*|*zone.rs:5:*|*own_names.rs*) echo "FAIL: the builders list has a line it should not: $out" >&2; exit 1 ;; esac
+pass=$((pass + 1))
+brun 1 "crates/a/src/zone.rs:1 spells out a box name builder"
+rm "$T/crates/a/src/zone.rs" "$T/crates/k2-core/src/tunnel/own_names.rs"
 # The builders area never reads the k2.dev ceilings: a k2.dev literal alone is not a builder.
 printf 'fn f() -> &str { "relay.k2.dev" }\n' > "$T/crates/a/src/lit.rs"
 brun 0 "zone-gate: ok (0 lines in 0 files"

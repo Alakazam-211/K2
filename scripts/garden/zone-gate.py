@@ -43,11 +43,17 @@ there is copy shown to people ("your k2.dev account"): it stays listed until
 the copy itself is decided.
 
 The builders area (--area builders, multi-zone step A2) counts Rust lines
-that build a box's name from its label instead of asking the names seam
-(crates/k2-core/src/tunnel/names.rs: `primary_host`, `hosts`): lines with
-`box_host(`, `SUBDOMAIN_HOST` or `ZONE_SUFFIX` outside a comment. Same
-files, same test rules as the rust area; the modules are hosts.rs and the
-seam itself; the ceilings are scripts/garden/zone-ceilings-builders.txt.
+that build a box's name from its label, or take the build's zone for the
+box's own, instead of asking the box's held names (the names seam,
+crates/k2-core/src/tunnel/names.rs: `primary_host`, `hosts`, `box_zone`;
+and crates/k2-core/src/tunnel/own_names.rs: `OwnNames::of`, every name the
+box is served under). A K5 server that kept `<label>.k2.dev` serves k2.dev,
+so a name built under the build's zone (k5.dev) is not its own. Counted,
+outside a comment: `box_host(`, `SUBDOMAIN_HOST`, `ZONE_SUFFIX`,
+`hosts::ZONE` (the build's zone by itself) and `hosts::app_host(`,
+`hosts::voice_host(` or `hosts::turn_host(`. Same files, same test rules as
+the rust area; the modules are hosts.rs, the seam and own_names.rs; the
+ceilings are scripts/garden/zone-ceilings-builders.txt.
 
 The k5 area (--area k5) is the same rule for our second zone: Rust lines
 that spell out `k5.dev` outside a comment. Brand k5 names its boxes under
@@ -77,7 +83,9 @@ _spec.loader.exec_module(flip)
 SKIP_DIRS = {"target", "node_modules", ".git", "binaries", "tests", "benches", "fuzz", "fixtures", "__tests__", "dist"}
 K2_DEV = re.compile(r"k2\.dev")
 K5_DEV = re.compile(r"k5\.dev")
-BUILDER = re.compile(r"(?<![A-Za-z0-9_])(box_host\(|SUBDOMAIN_HOST(?![A-Za-z0-9_])|ZONE_SUFFIX(?![A-Za-z0-9_]))")
+BUILDER = re.compile(
+    r"(?<![A-Za-z0-9_])(box_host\(|SUBDOMAIN_HOST(?![A-Za-z0-9_])|ZONE_SUFFIX(?![A-Za-z0-9_])"
+    r"|hosts::ZONE(?![A-Za-z0-9_])|hosts::(?:app|voice|turn)_host\()")
 COMMENT_TAIL = re.compile(r"\s//.*$")
 
 # Per area: where to look, which files, which are tests, the module that may
@@ -115,13 +123,14 @@ AREA_RULES = {
         "dirs": ("crates", "src-tauri/src"),
         "ext": (".rs",),
         "test_file": re.compile(r"(^tests\.rs$|_tests?\.rs$|^test_.*\.rs$)"),
-        "modules": ("crates/k2-client/src/hosts.rs", "crates/k2-core/src/tunnel/names.rs"),
+        "modules": ("crates/k2-client/src/hosts.rs", "crates/k2-core/src/tunnel/names.rs",
+                    "crates/k2-core/src/tunnel/own_names.rs"),
         "ceilings": "zone-ceilings-builders.txt",
-        "use": "k2_core::tunnel::names::primary_host or hosts",
+        "use": "the box's held names (k2_core::tunnel::own_names::OwnNames::of, or names::primary_host / box_zone)",
         "comment": ("//",),
         "skip_test_mods": True,
         "pattern": BUILDER,
-        "what": "a box name builder (box_host, SUBDOMAIN_HOST, ZONE_SUFFIX)",
+        "what": "a box name builder (box_host, SUBDOMAIN_HOST, ZONE_SUFFIX, hosts::ZONE, hosts::app_host/voice_host/turn_host)",
     },
     "k5": {
         "dirs": ("crates", "src-tauri/src"),

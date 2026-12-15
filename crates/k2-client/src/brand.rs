@@ -257,6 +257,16 @@ pub(crate) const fn same_text(a: &str, b: &str) -> bool {
 pub const RELEASES_ON_GITHUB: bool =
     IS_OURS && same_text(RELEASE_DOWNLOAD_BASE, concat!("https://github.com/", release_repo!(), "/releases/download"));
 
+// The repo move's trap, at build time: brand k2 and k5-preview take their
+// releases from GitHub, so their `feeds.downloads` must be release_repo!()'s
+// download base. A move that flips one without the other would make
+// RELEASES_ON_GITHUB false there (no error, the update commands stop asking
+// GitHub); this stops the build instead.
+const _: () = assert!(
+    !(same_text(BRAND_ID, "k2") || same_text(BRAND_ID, "k5-preview")) || RELEASES_ON_GITHUB,
+    "feeds.downloads must be release_repo!()'s GitHub download base in brand k2/k5-preview: flip them together"
+);
+
 /// GitHub's API answer for the newest release, when the releases are on
 /// GitHub ([`RELEASES_ON_GITHUB`]). None otherwise: the build asks its app
 /// feed ([`APP_FEED_URL`], latest.json's `version`) and never the release
@@ -617,6 +627,54 @@ mod tests {
         }
         assert_eq!(k2_brand::links::REPO, RELEASE_REPO_URL);
         assert_eq!(REPO_URL, format!("https://github.com/{}", release_repo!()));
+    }
+
+    /// `key = "value"` under `[section]` in a brand file of the tree (a
+    /// plain reader: these fields are one-line strings). Panics when the
+    /// file or the field is missing.
+    fn tree_brand_field(brand: &str, section: &str, key: &str) -> String {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../brand").join(brand).join("brand.toml");
+        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let mut here = false;
+        for line in text.lines().map(str::trim) {
+            if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+                here = name == section;
+            } else if here {
+                if let Some((k, v)) = line.split_once('=') {
+                    if k.trim() == key {
+                        let v = v.trim();
+                        return v.strip_prefix('"').and_then(|v| v.strip_suffix('"')).unwrap_or_else(|| panic!("{brand} {section}.{key}: {v}")).to_string();
+                    }
+                }
+            }
+        }
+        panic!("brand/{brand}/brand.toml has no {section}.{key}")
+    }
+
+    /// The repo move's trap: `release_repo!()` and the brand files' GitHub
+    /// URLs flip together. If brand/k2's `feeds.downloads` still named the
+    /// old repo when `release_repo!()` names the new one,
+    /// [`RELEASES_ON_GITHUB`] would turn false in brand k2 and its update
+    /// commands would stop asking GitHub, with no error. Read from the tree's
+    /// files, so it fails in every brand's test run, not only brand k2's.
+    #[test]
+    fn the_brand_files_name_the_release_repo() {
+        let repo = format!("https://github.com/{}", release_repo!());
+        let downloads = format!("{repo}/releases/download");
+        for brand in ["k2", "k5-preview"] {
+            assert_eq!(
+                tree_brand_field(brand, "feeds", "downloads"),
+                downloads,
+                "brand/{brand}/brand.toml feeds.downloads must be release_repo!()'s download base, or RELEASES_ON_GITHUB is false in brand {brand}: flip them together"
+            );
+            let daemon = tree_brand_field(brand, "feeds", "daemon");
+            assert!(daemon.starts_with(&format!("{repo}/releases/")), "brand/{brand}/brand.toml feeds.daemon {daemon} is not under {repo}");
+        }
+        let app = tree_brand_field("k2", "package", "update_feed");
+        assert!(app.starts_with(&format!("{repo}/releases/")), "brand/k2/brand.toml package.update_feed {app} is not under {repo}");
+        for brand in ["k2", "k5"] {
+            assert_eq!(tree_brand_field(brand, "links", "repo"), repo, "brand/{brand}/brand.toml links.repo");
+        }
     }
 
     #[test]

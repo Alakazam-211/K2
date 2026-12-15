@@ -381,10 +381,33 @@ pub fn origin_url(root: &Path) -> Option<String> {
     run(c, "read origin").ok().and_then(|u| fetchable_remote(&u))
 }
 
+/// The remote a project key hashes. The release repo answers to more
+/// than one name (`brand::RELEASE_REPO_NAMES`: its name before the move,
+/// then its name after; GitHub redirects the old one). A checkout whose
+/// origin is repointed to a later name (`https://github.com/<name>`, with
+/// or without `.git` or a trailing `/`) keys as under the first name, so
+/// the repoint keeps the nodes' mirrors and warm slots instead of starting
+/// them cold. Any other remote is hashed as it is.
+fn key_remote(remote: &str) -> std::borrow::Cow<'_, str> {
+    let names = crate::brand::RELEASE_REPO_NAMES;
+    let (Some(first), Some(rest)) = (names.first(), remote.strip_prefix("https://github.com/")) else {
+        return remote.into();
+    };
+    for n in &names[1..] {
+        let Some((head, tail)) = rest.get(..n.len()).zip(rest.get(n.len()..)) else { continue };
+        if head.eq_ignore_ascii_case(n) && matches!(tail, "" | "/" | ".git" | ".git/") {
+            return format!("https://github.com/{first}{tail}").into();
+        }
+    }
+    remote.into()
+}
+
 /// Names the node's mirror and warm slots: hash of the workspace id and
-/// the remote (16 hex).
+/// the remote (16 hex; the release repo's later names as its first:
+/// [`key_remote`]).
 pub fn project_key(workspace_id: &str, remote: Option<&str>) -> String {
-    let h = crypto::sha256_hex(&crypto::signed_bytes("k2-compute-project-v1", &[workspace_id.as_bytes(), remote.unwrap_or("").as_bytes()]));
+    let remote = key_remote(remote.unwrap_or(""));
+    let h = crypto::sha256_hex(&crypto::signed_bytes("k2-compute-project-v1", &[workspace_id.as_bytes(), remote.as_bytes()]));
     h[..16].to_string()
 }
 
@@ -396,9 +419,10 @@ pub fn project_key_in(workspace_id: &str, remote: Option<&str>, repo: Option<&st
     match repo.filter(|r| !r.is_empty()) {
         None => project_key(workspace_id, remote),
         Some(r) => {
+            let remote = key_remote(remote.unwrap_or(""));
             let h = crypto::sha256_hex(&crypto::signed_bytes(
                 "k2-compute-project-v2",
-                &[workspace_id.as_bytes(), remote.unwrap_or("").as_bytes(), r.as_bytes()],
+                &[workspace_id.as_bytes(), remote.as_bytes(), r.as_bytes()],
             ));
             h[..16].to_string()
         }
@@ -670,6 +694,37 @@ mod tests {
         assert_eq!(project_key("w", Some("r")), project_key("w", Some("r")));
         assert_ne!(project_key("w", Some("r")), project_key("w2", Some("r")));
         assert_eq!(project_key("w", None).len(), 16);
+    }
+
+    /// The release repo's move (a transfer and rename GitHub redirects):
+    /// repointing a checkout's origin to the new name keeps its project
+    /// key, so the nodes' mirrors and warm slots stay warm. Only the
+    /// release repo's own names, only the whole path on github.com.
+    #[test]
+    fn the_release_repos_new_name_keeps_the_project_key() {
+        let names = crate::brand::RELEASE_REPO_NAMES;
+        assert!(names.len() >= 2, "the repo has its old and its new name: {names:?}");
+        let (old, new) = (names[0], names[1]);
+        for tail in ["", ".git", "/", ".git/"] {
+            let was = format!("https://github.com/{old}{tail}");
+            let now = format!("https://github.com/{new}{tail}");
+            assert_eq!(project_key("w", Some(&now)), project_key("w", Some(&was)), "{now}");
+            assert_eq!(project_key_in("w", Some(&now), Some("sub")), project_key_in("w", Some(&was), Some("sub")), "{now}");
+            assert_ne!(project_key("w2", Some(&now)), project_key("w", Some(&was)), "another workspace keeps its own key");
+        }
+        let lower = format!("https://github.com/{}.git", new.to_ascii_lowercase());
+        assert_eq!(project_key("w", Some(&lower)), project_key("w", Some(&format!("https://github.com/{old}.git"))), "GitHub's names ignore case");
+        let base = project_key("w", Some(&format!("https://github.com/{old}.git")));
+        for other in [
+            format!("https://github.com/{new}x.git"),
+            format!("https://github.com/{new}/tree/main"),
+            format!("https://github.com/evil/{new}.git"),
+            format!("https://gitlab.com/{new}.git"),
+            format!("https://github.com/{new}.git.evil"),
+        ] {
+            assert_ne!(project_key("w", Some(&other)), base, "{other} is not the release repo");
+            assert_eq!(key_remote(&other), other.as_str(), "{other} is hashed as it is");
+        }
     }
 
     /// V28/V29: the node names mirrors, warm targets and (0.46.3) sccache

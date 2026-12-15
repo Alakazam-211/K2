@@ -2,7 +2,7 @@
 """release-profile-gate.py: keep workspace Fat LTO out of CI and test scripts.
 
 Workspace [profile.release] in Cargo.toml enables Fat LTO (lto = true,
-codegen-units = 1, strip = true). Shipped release builders need that; CI
+codegen-units = 16, strip = true). Shipped release builders need that; CI
 checks and test harnesses should compile with the default dev/test profile
 unless a specific test requires a release build (for example, checking the
 stripped release binary's size cap or measuring runtime throughput).
@@ -493,7 +493,7 @@ def main(argv: list[str]) -> int:
             print(f"  {rel}:{lineno}: ({flag}) {snippet}", file=sys.stderr)
         print(
             "\nWorkspace [profile.release] enables Fat LTO (lto = true, "
-            "codegen-units = 1, strip = true).\n"
+            "codegen-units = 16, strip = true).\n"
             "Fix: drop --release / --profile release to use the default "
             "dev/test profile, or if the test genuinely needs a release "
             "binary (size cap, bytes, or runtime speed), add a\n"

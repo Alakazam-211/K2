@@ -192,8 +192,11 @@ opt-level = 3
 
 [profile.release]
 strip = true
+# Fat LTO stays (Rosson's rule). codegen-units = 16 (rc.4, Rosson 12-14: tried
+# and measured against rc.3's 1): each crate's pre-LTO code generation runs on
+# more cores; fat LTO still merges everything into one module at the end.
 lto = true
-codegen-units = 1
+codegen-units = 16
 
 # wry 0.57 still unwraps a nil NSURL (URLWithString / IPC / nav). The
 # path patch skips those instead of aborting the macOS main thread.

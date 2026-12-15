@@ -1904,17 +1904,13 @@ fn a_partial_control_table_is_refused() {
     );
 }
 
-/// brand/k5 (ours) has no [control]: it resolves to exactly our six
-/// control addresses, the ones `the_service_addresses_are_what_they_were`
-/// (k2-client's hosts module) spells out. Only ours may leave it out.
+/// brand/k5 (ours) sets [control] to our six control addresses under
+/// k5.dev (0.47.6): each is the default brand's, the one
+/// `the_service_addresses_are_what_they_were` (k2-client's hosts module)
+/// spells out, with k2.dev made k5.dev. brand/k5-preview (ours) still
+/// leaves [control] out and resolves to the default brand's.
 #[test]
-fn a_brand_with_no_control_table_has_our_six_addresses() {
-    let k5 = std::fs::read_to_string(repo("brand/k5/brand.toml")).expect("read brand/k5");
-    let doc: toml::Table = toml::from_str(&k5).expect("brand/k5 is TOML");
-    assert!(
-        doc.get("control").is_none(),
-        "brand/k5 leaves [control] out"
-    );
+fn brand_k5_s_control_is_ours_under_k5_dev() {
     let f = load(&repo("brand/k5/brand.toml"), &default_file())
         .expect("brand/k5 loads")
         .fields;
@@ -1932,45 +1928,31 @@ fn a_brand_with_no_control_table_has_our_six_addresses() {
             .unwrap_or_else(|| panic!("{line}"))
             .to_string()
     };
+    let in_k5 = |s: String| s.replace("//k2.dev", "//k5.dev").replace(".k2.dev", ".k5.dev");
     assert_eq!(
+        [&f.relay, &f.relay_list, &f.connect, &f.cert, &f.push, &f.web_api].map(String::as_str),
         [
-            &f.relay,
-            &f.relay_list,
-            &f.connect,
-            &f.cert,
-            &f.push,
-            &f.web_api
-        ]
-        .map(String::as_str),
-        [
-            spelled("RELAY_HOST"),
-            spelled("RELAY_LIST_URL"),
-            spelled("CONNECT_BASE"),
-            spelled("CERT_BROKER_URL"),
-            spelled("PUSH_GATEWAY_URL"),
-            spelled("WEB_API_BASE"),
+            in_k5(spelled("RELAY_HOST")),
+            in_k5(spelled("RELAY_LIST_URL")),
+            in_k5(spelled("CONNECT_BASE")),
+            in_k5(spelled("CERT_BROKER_URL")),
+            in_k5(spelled("PUSH_GATEWAY_URL")),
+            in_k5(spelled("WEB_API_BASE")),
         ]
         .each_ref()
         .map(String::as_str)
     );
+    assert!(f.connect.ends_with(".k5.dev") && f.relay.ends_with(".k5.dev"), "{} {}", f.connect, f.relay);
+    let preview = std::fs::read_to_string(repo("brand/k5-preview/brand.toml")).expect("read brand/k5-preview");
+    let doc: toml::Table = toml::from_str(&preview).expect("brand/k5-preview is TOML");
+    assert!(doc.get("control").is_none(), "brand/k5-preview leaves [control] out");
+    let p = load(&repo("brand/k5-preview/brand.toml"), &default_file())
+        .expect("brand/k5-preview loads")
+        .fields;
     let base = default_fields();
     assert_eq!(
-        (
-            &f.relay,
-            &f.relay_list,
-            &f.connect,
-            &f.cert,
-            &f.push,
-            &f.web_api
-        ),
-        (
-            &base.relay,
-            &base.relay_list,
-            &base.connect,
-            &base.cert,
-            &base.push,
-            &base.web_api
-        )
+        (&p.relay, &p.relay_list, &p.connect, &p.cert, &p.push, &p.web_api),
+        (&base.relay, &base.relay_list, &base.connect, &base.cert, &base.push, &base.web_api)
     );
 }
 

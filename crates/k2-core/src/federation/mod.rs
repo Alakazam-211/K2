@@ -44,6 +44,7 @@ pub mod dial;
 pub mod envelope;
 pub mod identity;
 pub mod ingress;
+pub mod label_zone;
 pub mod outbox;
 pub mod outbox_tries;
 pub mod pairing;

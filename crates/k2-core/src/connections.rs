@@ -470,12 +470,25 @@ pub fn normalize_remote_host(host: &str) -> String {
 /// bare peer labels are under (`federation::dial::peer_label_zone`: this
 /// brand's zone, or k2.dev on a K5 box that kept its k2.dev names), after
 /// [`normalize_remote_host`], so `rpm` matches `rpm.k2.dev` and a doubled
-/// zone still matches after collapse. Off-zone hosts keep their full form
-/// (`peer.example.com` → itself; `rpm.k5.dev` on a box whose labels are
-/// k2.dev's).
+/// zone still matches after collapse; then any other zone a box may be
+/// named under (`hosts::BOX_NAME_ZONES`: k2.dev and k5.dev in ours, where a
+/// label is one server in both), so `rpm.k5.dev` matches a peer saved as
+/// `rpm` or `rpm.k2.dev` while the two sides are on different zones.
+/// Other hosts keep their full form (`peer.example.com` → itself).
 fn bare_routing_label(host_or_sub: &str) -> String {
     let suffix = crate::federation::dial::peer_label_suffix();
-    crate::federation::dial::bare_peer_label_in(&normalize_remote_host(host_or_sub), &suffix)
+    let h = crate::federation::dial::bare_peer_label_in(&normalize_remote_host(host_or_sub), &suffix);
+    match crate::hosts::box_zone_suffix_of(&h) {
+        Some(z) => {
+            let label = &h[..h.len() - z.len()];
+            if label.is_empty() || label.contains('.') {
+                h
+            } else {
+                label.to_string()
+            }
+        }
+        None => h,
+    }
 }
 
 /// Whether `host` (right-hand side of a remote user address) matches a peer's

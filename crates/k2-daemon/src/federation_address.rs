@@ -112,6 +112,16 @@ pub fn handle_address_notice(body: &[u8]) -> CliResponse {
             (true, true) => "-".to_string(),
         }
     };
+    if applied.changed.contains(&"subdomain") {
+        // The connections saved to that peer follow its new name.
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        match federation::label_zone::repoint_remote_connections(&conn, &applied.fingerprint, &applied.previous.subdomain, &applied.current.subdomain) {
+            Ok(0) => {}
+            Ok(n) => log_debug!("[federation/address] {n} saved connection(s) to {label} now use {}", applied.current.subdomain),
+            Err(e) => log_debug!("[federation/address] saved connections to {label}: {e}"),
+        }
+    }
     if !applied.changed.is_empty() {
         log_debug!(
             "[federation/address] peer {} ({label}) moved {} -> {} (seq {})",
@@ -232,8 +242,18 @@ where
     Ok(Some(SweepReport { issue: Some(issue), sent }))
 }
 
-/// One production pass (real address, real HTTP).
+/// One production pass (real address, real HTTP). First the zone saved
+/// bare peer labels mean is settled (`federation::label_zone`): a box that
+/// moved its names to our other zone spells the old zone out on its bare
+/// peers (and its own last announced name) before it compares or dials.
 pub fn sweep_once() -> Result<Option<SweepReport>, String> {
+    match federation::label_zone::settle_now() {
+        Ok(federation::label_zone::Settled::Moved { from, to, rewritten }) => {
+            log_debug!("[federation/address] this server's names moved from {from} to {to}; {rewritten} peer(s) saved by label now say {from} in full");
+        }
+        Ok(_) => {}
+        Err(e) => log_debug!("[federation/address] peer label zone: {e}"),
+    }
     sweep_once_with(&notice::local_address(), send_notice)
 }
 

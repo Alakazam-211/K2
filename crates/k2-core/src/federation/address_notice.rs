@@ -303,16 +303,51 @@ pub struct Applied {
     pub wrote: bool,
 }
 
-/// A subdomain's bare label: the zone bare peer labels are under
-/// (`dial::peer_label_zone`) taken off, so `rosita` and `rosita.k2.dev`
-/// are one address on a K5 box that kept its k2.dev names.
-fn label_of(s: &str) -> String {
+/// The host a subdomain value dials, lowercased: a bare label under the
+/// zone bare peer labels are under on this box (`dial::peer_label_zone`),
+/// a full name as it is (a doubled zone collapsed). So `rosita` and
+/// `rosita.k2.dev` are one address on a box whose labels are k2.dev's, and
+/// `rosita.k2.dev` and `rosita.k5.dev` are two (a move between them is a
+/// change of address).
+fn route_of(s: &str) -> String {
     let h = crate::connections::normalize_remote_host(&super::dial::host_port(s));
-    super::dial::bare_peer_label_in(&h, &super::dial::peer_label_suffix())
+    if super::dial::is_connect_subdomain_label(&h) {
+        format!("{h}{}", super::dial::peer_label_suffix())
+    } else {
+        h
+    }
 }
 
+/// The server a subdomain value names: its label when it is under one of
+/// the zones a box may be named under (`hosts::BOX_NAME_ZONES`: k2.dev and
+/// k5.dev in ours, where a label is one server in both), else its host.
+fn server_of(s: &str) -> String {
+    let r = route_of(s);
+    if crate::hosts::box_zone_suffix_of(&r).is_some() {
+        crate::hosts::split_box_label(&r).0.to_string()
+    } else {
+        r
+    }
+}
+
+/// [`route_of`] for this crate: the host a peer's subdomain value dials.
+pub(crate) fn dial_host_of(subdomain: &str) -> String {
+    route_of(subdomain)
+}
+
+/// [`same_server`] for this crate.
+pub(crate) fn same_server_name(a: &str, b: &str) -> bool {
+    same_server(a, b)
+}
+
+/// The same address: the same host dialed.
 fn same_subdomain(a: &str, b: &str) -> bool {
-    label_of(a) == label_of(b)
+    route_of(a) == route_of(b)
+}
+
+/// The same server: the same label in any of the box zones.
+fn same_server(a: &str, b: &str) -> bool {
+    server_of(a) == server_of(b)
 }
 
 fn same_base(a: &str, b: &str) -> bool {
@@ -323,6 +358,47 @@ enum FieldStep {
     Update,
     Keep,
     Conflict,
+}
+
+/// The subdomain's step: kept when the notice changes nothing here (no new
+/// name, the peer not routed by name, or already dialed at the new name);
+/// updated when the stored name is the same server as the notice's old
+/// one, whatever zone either spells (a bare label saved before this box
+/// moved, `rosita.k2.dev` when the old says `rosita`); else a conflict.
+fn subdomain_step(stored: &str, old: &str, new: &str) -> FieldStep {
+    if new.trim().is_empty() || same_subdomain(old, new) || stored.trim().is_empty() || same_subdomain(stored, new) {
+        return FieldStep::Keep;
+    }
+    if same_subdomain(stored, old) || (!old.trim().is_empty() && same_server(stored, old)) {
+        FieldStep::Update
+    } else {
+        FieldStep::Conflict
+    }
+}
+
+/// A stored base URL that is only the sender's public name
+/// (`https://rosita.k2.dev`, as a pair by URL saves it) follows a move of
+/// that name: `https://<new name>` (its port kept). None when the base URL
+/// is anything else (a LAN or tailnet door, another host), or the notice
+/// moves no name.
+fn base_following_name(stored_base: &str, old_sub: &str, new_sub: &str) -> Option<String> {
+    let base = super::dial::trim_base(stored_base);
+    if base.is_empty() || old_sub.trim().is_empty() || new_sub.trim().is_empty() || same_subdomain(old_sub, new_sub) {
+        return None;
+    }
+    let rest = base.strip_prefix("https://")?;
+    let (host, port) = match rest.rsplit_once(':') {
+        Some((h, p)) if !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) => (h, Some(p)),
+        _ => (rest, None),
+    };
+    if host.to_ascii_lowercase() != route_of(old_sub) {
+        return None;
+    }
+    let new_host = route_of(new_sub);
+    Some(match port {
+        Some(p) => format!("https://{new_host}:{p}"),
+        None => format!("https://{new_host}"),
+    })
 }
 
 fn field_step(stored: &str, old: &str, new: &str, same: fn(&str, &str) -> bool) -> FieldStep {
@@ -353,13 +429,16 @@ impl LocalIdentity {
 }
 
 /// A Connect label (`[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?`), optionally
-/// followed by the zone bare peer labels are under (`dial::peer_label_zone`:
-/// `.k2.dev` in brand k2 and on a K5 box that kept its k2.dev names). Never
-/// a URL, a host:port or another zone.
+/// followed by one of the zones a box may be named under
+/// (`hosts::BOX_NAME_ZONES`: k2.dev and k5.dev in our brands, so a peer
+/// that moved to our other zone can say so; a partner's own zone in
+/// theirs). Never a URL, a host:port or any other zone.
 fn valid_connect_subdomain(s: &str) -> bool {
     let s = s.trim().to_ascii_lowercase();
-    let suffix = super::dial::peer_label_suffix();
-    let label = s.strip_suffix(suffix.as_str()).unwrap_or(&s);
+    let label = match crate::hosts::box_zone_suffix_of(&s) {
+        Some(suffix) => &s[..s.len() - suffix.len()],
+        None => s.as_str(),
+    };
     let b = label.as_bytes();
     !b.is_empty()
         && b.len() <= 63
@@ -432,7 +511,7 @@ fn check_new_address(
         )));
     }
     let base = if new.base_url.trim().is_empty() { None } else { Some(checked_base_url(&new.base_url)?) };
-    let sub_taken = |s: &str| !new.subdomain.trim().is_empty() && !s.trim().is_empty() && same_subdomain(s, &new.subdomain);
+    let sub_taken = |s: &str| !new.subdomain.trim().is_empty() && !s.trim().is_empty() && same_server(s, &new.subdomain);
     let base_taken = |b: &str| base.as_deref().is_some_and(|nb| !b.trim().is_empty() && same_base(b, nb));
     if sub_taken(&local.address.subdomain) || base_taken(&local.address.base_url) {
         return Err(NoticeError::AddressConflict("it is this server's own address".to_string()));
@@ -536,13 +615,21 @@ pub fn apply_verified(
     let mut current = previous.clone();
     let mut changed = Vec::new();
     let mut conflicts = Vec::new();
-    match field_step(&peer.subdomain, &n.old_address.subdomain, &n.new_address.subdomain, same_subdomain) {
+    match subdomain_step(&peer.subdomain, &n.old_address.subdomain, &n.new_address.subdomain) {
         FieldStep::Update => {
             current.subdomain = n.new_address.subdomain.trim().to_string();
             changed.push("subdomain");
         }
         FieldStep::Conflict => conflicts.push("subdomain"),
         FieldStep::Keep => {}
+    }
+    // A peer saved by its public URL (base_url `https://<old name>`) moves
+    // with its name when the notice names no base URL of its own.
+    if n.new_address.base_url.trim().is_empty() || same_base(&n.old_address.base_url, &n.new_address.base_url) {
+        if let Some(b) = base_following_name(&peer.base_url, &n.old_address.subdomain, &n.new_address.subdomain) {
+            current.base_url = checked_base_url(&b)?;
+            changed.push("base_url");
+        }
     }
     match field_step(&peer.base_url, &n.old_address.base_url, &n.new_address.base_url, same_base) {
         FieldStep::Update => {
@@ -702,16 +789,56 @@ fn save_state(st: &NoticeState) -> Result<(), String> {
     })
 }
 
-/// This box's address as it stands now: the K2 Connect subdomain from
-/// `tunnel.json` and the advertised LAN/Tailscale base URL. Either may be
-/// empty.
+/// This box's address as it stands now: its K2 Connect name in full (the
+/// names it holds, `tunnel::names::primary_host`: `rosita.k5.dev` once the
+/// box moved there, so the move reaches every peer) and the advertised
+/// LAN/Tailscale base URL. Either may be empty.
 pub fn local_address() -> PeerAddress {
     let subdomain = crate::tunnel::config::load()
         .ok()
         .filter(|c| !c.token.trim().is_empty())
-        .map(|c| c.subdomain)
+        .map(|c| full_name(&c))
         .unwrap_or_default();
     PeerAddress::new(subdomain, super::dial::advertised_federation_base())
+}
+
+/// `cfg`'s Connect name in full: as stored when it has a dot, else the
+/// names seam's primary name for the label (the stored list loaded first).
+fn full_name(cfg: &crate::tunnel::config::TunnelConfig) -> String {
+    let label = cfg.subdomain.trim();
+    if label.is_empty() || label.contains('.') {
+        return label.to_string();
+    }
+    crate::tunnel::names::ensure_loaded();
+    crate::tunnel::names::primary_host(cfg, label)
+}
+
+/// Spell out `zone` on every bare label in the sender's state (the address
+/// announced, the ones before it, what each peer is believed to know), so
+/// a box that moved zone compares its new name with the old one in full
+/// (`label_zone::settle` calls it with the zone the labels meant).
+pub fn qualify_bare_state(zone: &str) -> Result<(), String> {
+    let zone = zone.trim().trim_start_matches('.');
+    if zone.is_empty() {
+        return Ok(());
+    }
+    let _g = STATE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let mut st = load_state()?;
+    let q = |a: &mut PeerAddress| {
+        if super::dial::is_connect_subdomain_label(&a.subdomain) {
+            a.subdomain = format!("{}.{zone}", a.subdomain.trim().to_ascii_lowercase());
+        }
+    };
+    if let Some(a) = st.announced.as_mut() {
+        q(a);
+    }
+    st.history.iter_mut().for_each(q);
+    for row in st.peers.values_mut() {
+        q(&mut row.peer_known);
+        q(&mut row.target);
+        row.alternates.iter_mut().for_each(q);
+    }
+    save_state(&st)
 }
 
 /// What [`observe_and_issue`] did.
@@ -752,6 +879,13 @@ pub fn observe_and_issue(
         base_url: if current.base_url.is_empty() { announced.base_url.clone() } else { current.base_url.clone() },
     };
     if merged.same_as(&announced) {
+        // The same address in another spelling (a bare label then, the
+        // full name now): keep the full one, so a later move of the zone
+        // is compared in full.
+        if merged != announced {
+            st.announced = Some(merged);
+            save_state(&st)?;
+        }
         return Ok(IssueOutcome::Unchanged);
     }
     let seq = st
@@ -1676,8 +1810,8 @@ mod tests {
     /// peers K2 saved by bare label: a K2 peer's notice (bare labels, as
     /// every sender sends) moves the stored `rosita`, and a stored full
     /// `rosita.k2.dev` is the same address; a `<label>.k2.dev` subdomain is
-    /// a Connect name there; a `<label>.k5.dev` one is another zone and is
-    /// refused (no alias across zones).
+    /// a Connect name there; a `<label>.k5.dev` one is our other zone, a
+    /// move a peer may announce (0.47.6), never a name outside our zones.
     #[cfg(not(feature = "airgap"))]
     #[test]
     fn brand_rule_a_notice_moves_a_bare_label_peer_on_a_box_that_kept_k2_dev() {
@@ -1707,8 +1841,11 @@ mod tests {
             }
         }
         let (mut store, f, b) = moved_to("afs2.k5.dev", "");
+        apply(&mut store, &b, &local(), Utc::now()).expect("our other zone");
+        assert_eq!(store.get(&f).expect("peer").subdomain, "afs2.k5.dev");
+        let (mut store, f, b) = moved_to("afs2.example.com", "");
         let before = store.get(&f).expect("peer").clone();
-        let err = apply(&mut store, &b, &local(), Utc::now()).expect_err("another zone");
+        let err = apply(&mut store, &b, &local(), Utc::now()).expect_err("not a zone of ours");
         assert!(matches!(err, NoticeError::BadAddress(_)), "{err:?}");
         assert_eq!(store.get(&f).expect("peer"), &before);
         // A K2-saved peer can't move onto this box's own label either.
@@ -1719,5 +1856,103 @@ mod tests {
         let s = sign(&notice(&k, ("rosita", ""), ("zephyr.k2.dev", ""), 4, Utc::now()), &k).expect("sign");
         let err = apply(&mut store, &body(&s), &me, Utc::now()).expect_err("this server's own address");
         assert!(matches!(err, NoticeError::AddressConflict(_)), "{err:?}");
+    }
+
+    /// D3, the receiver: peer B moves its names from k2.dev to k5.dev while
+    /// this box is still on k2.dev. B saved as the bare `b`, or as
+    /// `b.k2.dev`, takes `b.k5.dev` from B's signed notice (old in full,
+    /// as a 0.47.6 sender says it); the dial host follows. A peer saved by
+    /// its public URL (`https://b.k2.dev` in base_url) follows too. A notice
+    /// that claims another server's label in our other zone is a conflict.
+    #[cfg(not(feature = "airgap"))]
+    #[test]
+    fn a_peer_s_move_to_our_other_zone_reaches_this_box() {
+        if !crate::brand::IS_OURS {
+            return;
+        }
+        let _lock = crate::themes::HOME_LOCK.lock();
+        let _airgap = crate::test_env::EnvVar::set(crate::airgap::ENV_VAR, "0");
+        crate::airgap::set_setting_enabled(false);
+        let _k2 = crate::federation::dial::hold_k2_dev_names_for_test();
+        for stored in ["b", "b.k2.dev", "B.K2.DEV"] {
+            let k = keypair();
+            let mut store = PeerStore::default();
+            let f = trusted(&mut store, &k, stored, "");
+            let s = sign(&notice(&k, ("b.k2.dev", ""), ("b.k5.dev", ""), 5, Utc::now()), &k).expect("sign");
+            let a = apply(&mut store, &body(&s), &local(), Utc::now()).unwrap_or_else(|e| panic!("stored {stored}: {e}"));
+            assert_eq!(a.changed, vec!["subdomain"], "stored {stored}");
+            let p = store.get(&f).expect("peer");
+            assert_eq!(p.subdomain, "b.k5.dev");
+            assert_eq!(crate::federation::dial::peer_address_host(&p.subdomain, &p.base_url), "b.k5.dev");
+        }
+        // Saved by its public URL: the URL follows the name, its port kept.
+        for (base, want) in [("https://b.k2.dev", "https://b.k5.dev"), ("https://b.k2.dev:8443", "https://b.k5.dev:8443")] {
+            let k = keypair();
+            let mut store = PeerStore::default();
+            let f = trusted(&mut store, &k, "", base);
+            let s = sign(&notice(&k, ("b.k2.dev", ""), ("b.k5.dev", ""), 6, Utc::now()), &k).expect("sign");
+            let a = apply(&mut store, &body(&s), &local(), Utc::now()).expect("apply");
+            assert_eq!(a.changed, vec!["base_url"]);
+            assert_eq!(store.get(&f).expect("peer").base_url, want);
+        }
+        // A LAN door is not the name: it stays.
+        let k = keypair();
+        let mut store = PeerStore::default();
+        let f = trusted(&mut store, &k, "b", "http://192.168.1.5:38471");
+        let s = sign(&notice(&k, ("b.k2.dev", ""), ("b.k5.dev", ""), 7, Utc::now()), &k).expect("sign");
+        apply(&mut store, &body(&s), &local(), Utc::now()).expect("apply");
+        assert_eq!(store.get(&f).expect("peer").base_url, "http://192.168.1.5:38471");
+        // Another server's label, in either zone, is taken.
+        let k = keypair();
+        let mut store = PeerStore::default();
+        trusted(&mut store, &k, "b", "");
+        trusted(&mut store, &keypair(), "c", "");
+        let s = sign(&notice(&k, ("b.k2.dev", ""), ("c.k5.dev", ""), 8, Utc::now()), &k).expect("sign");
+        assert!(matches!(apply(&mut store, &body(&s), &local(), Utc::now()), Err(NoticeError::AddressConflict(_))));
+    }
+
+    /// D3, the sender: the address is the box's full name. A bare label
+    /// announced before 0.47.6 is the same address as its full name in the
+    /// box's zone (no notice), kept in full; then the box's move to k5.dev
+    /// is a change, issued to every trusted peer.
+    #[test]
+    fn a_move_of_this_box_s_zone_is_announced_in_full() {
+        if !crate::brand::IS_OURS {
+            return;
+        }
+        let _k2 = crate::federation::dial::hold_k2_dev_names_for_test();
+        with_temp_home(|| {
+            let a = keypair();
+            let store = peers_with(&[(&a, "pa")]);
+            let now = Utc::now();
+            assert!(matches!(observe_and_issue(&PeerAddress::new("zephyr", ""), &store, now).expect("obs"), IssueOutcome::Baseline(_)));
+            assert_eq!(observe_and_issue(&PeerAddress::new("zephyr.k2.dev", ""), &store, now).expect("obs"), IssueOutcome::Unchanged);
+            match observe_and_issue(&PeerAddress::new("zephyr.k5.dev", ""), &store, now).expect("obs") {
+                IssueOutcome::Issued { address, peers, .. } => {
+                    assert_eq!(address.subdomain, "zephyr.k5.dev");
+                    assert_eq!(peers.len(), 1);
+                }
+                other => panic!("the move must be announced: {other:?}"),
+            }
+            let row = rows().expect("rows").into_values().next().expect("a row");
+            assert_eq!(row.peer_known.subdomain, "zephyr.k2.dev", "the old name in full, as the peer stores it");
+        });
+    }
+
+    /// The receiver's rule for a subdomain: a Connect label, or one under a
+    /// zone a box may be named under; nothing else.
+    #[test]
+    fn a_connect_name_is_a_label_or_a_label_in_a_box_zone() {
+        assert!(valid_connect_subdomain("rosita"));
+        assert!(valid_connect_subdomain(&format!("rosita{}", crate::hosts::ZONE_SUFFIX)));
+        for z in crate::hosts::BOX_NAME_ZONE_SUFFIXES {
+            assert!(valid_connect_subdomain(&format!("rosita{z}")), "{z}");
+        }
+        if crate::brand::IS_OURS {
+            assert!(valid_connect_subdomain("rosita.k2.dev") && valid_connect_subdomain("ROSITA.K5.DEV"));
+        }
+        for bad in ["rosita.example.com", "a.b.k5.dev", "http://rosita.k5.dev", "rosita.k5.dev:443", "", "-x"] {
+            assert!(!valid_connect_subdomain(bad), "{bad}");
+        }
     }
 }

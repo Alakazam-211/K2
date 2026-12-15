@@ -270,9 +270,14 @@ impl ExportOptions {
 /// This server as an import divider names it: its K2 Connect host
 /// (`rosita.k2.dev`), else the machine's host name, else "this computer".
 pub fn default_source_host() -> String {
+    // The box's Connect name in full (the names seam's, as its address
+    // notices say it); a bare label only from a stored full-name-less
+    // config, built by the seam.
     let sub = crate::federation::address_notice::local_address().subdomain;
-    // The zone strip waits for stored full names (A10); the name is the seam's.
-    let sub = sub.trim().trim_end_matches(crate::hosts::ZONE_SUFFIX);
+    let sub = sub.trim();
+    if sub.contains('.') {
+        return sub.to_string();
+    }
     if !sub.is_empty() {
         return crate::tunnel::names::this_primary_host(sub);
     }

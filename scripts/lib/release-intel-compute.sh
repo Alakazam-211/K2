@@ -632,6 +632,16 @@ PY
         return 1
     fi
     daemon="$(k2_daemon_helper_dir "$PROJECT_DIR/$app_rel")/Contents/MacOS/${K2_DAEMON_HELPER_EXE:-k2-daemon}"
+    if [ ! -f "$daemon" ]; then
+        # The fetched app has no daemon where this Mac signs it: say what it
+        # does hold (another brand's helper names: the job built with names
+        # other than this release's).
+        local held
+        held="$(cd "$PROJECT_DIR/$app_rel/Contents/Helpers" 2>/dev/null && ls -1 | paste -sd ',' - | sed 's/,/, /g')" || held=""
+        echo "  ⚠ The Intel app from compute job ${job} has no ${daemon#"$PROJECT_DIR/$app_rel/"} (its Contents/Helpers: ${held:-none}); this release's helper is ${K2_DAEMON_HELPER_APP:-?}. Falling back to local build." >&2
+        rm -rf "${PROJECT_DIR:?}/$app_rel"
+        return 1
+    fi
     if ! ( assert_daemon_oauth_not_placeholder "$daemon" ) >/dev/null; then
         echo "  ⚠ The Intel app from compute job ${job}: its daemon doesn't carry this Mac's OAuth values (above); falling back to local build." >&2
         rm -rf "${PROJECT_DIR:?}/$app_rel"

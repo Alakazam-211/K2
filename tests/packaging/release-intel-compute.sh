@@ -119,7 +119,7 @@ PY
 # (dist-intel-unsigned/: the app archive, build-info.json, SHA256SUMS.txt).
 make_art() {
     local dir="$1" daemon="$2" oauth="$3" pkg="$1.pkg"
-    local helper="$pkg/K5.app/Contents/Helpers/K5 Daemon.app/Contents/MacOS"
+    local helper="$pkg/K5.app/Contents/Helpers/${4:-K5 Daemon.app}/Contents/MacOS"
     mkdir -p "$dir/dist-intel-unsigned" "$pkg/K5.app/Contents/MacOS" "$helper"
     printf 'k5-intel-bin\n' > "$pkg/K5.app/Contents/MacOS/k2"
     printf '%s' "$daemon" > "$helper/k2-daemon"
@@ -132,6 +132,9 @@ make_art "$tmp/art-good" "head${GM_ID}mid${GM_SECRET}tail${MS_ID}end" baked
 make_art "$tmp/art-placeholder-daemon" "head REPLACE_ME.apps.googleusercontent.com tail" baked
 # A build-info that admits a placeholder build.
 make_art "$tmp/art-bi-placeholder" "head${GM_ID}mid${GM_SECRET}tail${MS_ID}end" placeholder
+# 0.47.5-rc.5: the job's K5.app held brand k2's helper names (the worker
+# sourced the helper libraries before k2rn_load): K2 Daemon.app, baked.
+make_art "$tmp/art-k2-helper" "head${GM_ID}mid${GM_SECRET}tail${MS_ID}end" baked "K2 Daemon.app"
 
 cat > "$tmp/stub/k2" <<'EOF'
 #!/usr/bin/env bash
@@ -467,6 +470,42 @@ refuse "build-info not in the signed receipt" "signed receipt lists no sha256 fo
 refuse "build-info sha256 not the receipt's" "build-info.json sha256 mismatch" STUB_BAD_BI_RECEIPT=1
 refuse "build-info oauth placeholder" "build-info says oauth 'placeholder'" FAKE_ART="$tmp/art-bi-placeholder"
 refuse "daemon without this Mac's values" "does not contain the real K2_GMAIL_CLIENT_ID" FAKE_ART="$tmp/art-placeholder-daemon"
+refuse "an app whose helper has another brand's name" "has no Contents/Helpers/K5 Daemon.app/Contents/MacOS/k2-daemon (its Contents/Helpers: K2 Daemon.app); this release's helper is K5 Daemon.app" FAKE_ART="$tmp/art-k2-helper"
+
+# 11a. The good archive: unpacked where Step 7.2 signs it, and the check read
+#      the daemon inside that app.
+if run_ic "$START_COLLECT" && grep -q "Unpacked verified unsigned Intel app from compute job j-intel-123" "$tmp/out" \
+    && [ -f "$repo/$APP_REL/Contents/Helpers/K5 Daemon.app/Contents/MacOS/k2-daemon" ]; then
+    pass "collect: the good app unpacked at $APP_REL, its K5 Daemon.app daemon checked"
+else
+    fail "collect good app" "$(cat "$tmp/out")"
+fi
+
+# 11f. The worker (scripts/ci/build-macos-intel-unsigned.sh), run for real up
+#      to its first toolchain call (a stub rustup stops it): the brand's names
+#      are loaded before the helper libraries read them, so the app it builds
+#      holds K5 Daemon.app and K5 Screen.app (rc.5's held K2 Daemon.app).
+mkdir -p "$tmp/wstub"
+printf '#!/bin/sh\necho "STUB_RUSTUP $*"\nexit 97\n' > "$tmp/wstub/rustup"
+chmod +x "$tmp/wstub/rustup"
+wrc=0
+env -u K2_BRAND_DIR -u K2_GMAIL_CLIENT_ID -u K2_GMAIL_CLIENT_SECRET -u K2_MICROSOFT_CLIENT_ID \
+    PATH="$tmp/wstub:$PATH" BUILD_BRAND_DIR=brand/k5 BUILD_GMAIL_CLIENT_ID="$GM_ID" BUILD_GMAIL_CLIENT_SECRET="$GM_SECRET" \
+    BUILD_MICROSOFT_CLIENT_ID="$MS_ID" bash "$ROOT/scripts/ci/build-macos-intel-unsigned.sh" 0.47.5-rc.6 > "$tmp/worker.out" 2>&1 || wrc=$?
+if [ "$wrc" = 97 ] && grep -qx "Names: K5.app with K5 Daemon.app and K5 Screen.app (brand k5)." "$tmp/worker.out" \
+    && grep -q "^STUB_RUSTUP " "$tmp/worker.out"; then
+    pass "worker: brand k5's app and helper names before the build (K5 Daemon.app, K5 Screen.app)"
+else
+    fail "worker names (exit $wrc)" "$(cat "$tmp/worker.out")"
+fi
+python3 -I - "$ROOT/scripts/ci/build-macos-intel-unsigned.sh" <<'PY' \
+    && pass "worker: k2rn_load comes before build-binaries.sh is sourced" || fail "worker order"
+import sys
+w = open(sys.argv[1]).read()
+load = w.index('\nk2rn_load "$ROOT" "$VERSION"')
+lib = w.index('\nsource "$ROOT/scripts/lib/build-binaries.sh"')
+assert load < lib, (load, lib)
+PY
 
 # 11b. A job still running at Step 7.2's limit: cancelled, the reason kept for
 #      the summary; a failed job the same (both return 1: Step 7.2 decides).

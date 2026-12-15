@@ -64,15 +64,31 @@ if [ -n "${BUILD_SERVED_ZONES_SHA256:-}" ]; then
     fi
 fi
 
+# The brand's names first, then the build libraries: macos-daemon-helper-app.sh
+# and macos-screen-helper-app.sh (sourced by build-binaries.sh) read K2RN_*
+# once, when sourced, as release.sh does it (k2rn_load, then the libraries).
+# In the other order (0.47.5-rc.5) the job's K5.app held brand k2's helpers
+# (K2 Daemon.app, K2 Screen.app, dev.k2.app.* ids), and the release Mac's
+# check, looking for K5 Daemon.app's daemon, found none and built Intel itself.
 # shellcheck source=scripts/lib/release-names.sh
 source "$ROOT/scripts/lib/release-names.sh"
+k2rn_load "$ROOT" "$VERSION" || exit 1
+[ "${K2RN_MAC_X64:-0}" = 1 ] || { echo "FATAL: brand ${K2RN_BRAND_ID} does not ship an Intel Mac app for ${VERSION}" >&2; exit 1; }
+
 # shellcheck source=scripts/lib/build-binaries.sh
 source "$ROOT/scripts/lib/build-binaries.sh"
 # shellcheck source=scripts/lib/brand-mark-gate.sh
 source "$ROOT/scripts/lib/brand-mark-gate.sh"
 
-k2rn_load "$ROOT" "$VERSION" || exit 1
-[ "${K2RN_MAC_X64:-0}" = 1 ] || { echo "FATAL: brand ${K2RN_BRAND_ID} does not ship an Intel Mac app for ${VERSION}" >&2; exit 1; }
+# The app's and its helpers' names are this brand's, as the release Mac
+# checks and signs them (it reads the same K2RN_* through k2rn_load).
+for pair in "K2_MAC_APP_NAME=$K2RN_APP" "K2_DAEMON_HELPER_APP=$K2RN_DAEMON_APP" \
+    "K2_DAEMON_HELPER_BUNDLE_ID=$K2RN_ID_DAEMON" "K2_SCREEN_HELPER_APP=$K2RN_SCREEN_APP"; do
+    name="${pair%%=*}" want="${pair#*=}"
+    [ -n "$want" ] && [ "${!name:-}" = "$want" ] \
+        || { echo "FATAL: $name is '${!name:-}', brand ${K2RN_BRAND_ID} says '$want': the helper libraries were sourced before k2rn_load" >&2; exit 1; }
+done
+echo "Names: ${K2RN_APP} with ${K2RN_DAEMON_APP} and ${K2RN_SCREEN_APP} (brand ${K2RN_BRAND_ID})."
 
 if ! rustup target list --installed | grep -qx x86_64-apple-darwin; then
     echo "Adding x86_64-apple-darwin target..."

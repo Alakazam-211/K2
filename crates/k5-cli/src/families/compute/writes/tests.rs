@@ -61,6 +61,10 @@ fn the_shell_s_lines() {
         ),
         (
             &cmd,
+            r#"                    --why) _need_value "$@"; cwhy="${2:-}"; shift 2 ;;"#,
+        ),
+        (
+            &cmd,
             r#"                    -*) echo "$cusage (unknown flag '$1')" >&2; exit 2 ;;"#,
         ),
         (
@@ -81,7 +85,7 @@ fn the_shell_s_lines() {
         ),
         (
             &cmd,
-            r#"                _compute_call POST /cli/compute/jobs/cancel "$(_compute_json K2_CJ_filter_j="$filt" K2_CJ_force_b="$fb")""#,
+            r#"                _compute_call POST /cli/compute/jobs/cancel "$(_compute_json K2_CJ_filter_j="$filt" K2_CJ_force_b="$fb" K2_CJ_why="$cwhy")""#,
         ),
         (
             &cmd,
@@ -93,7 +97,7 @@ fn the_shell_s_lines() {
         ),
         (
             &cmd,
-            r#"                craw="$(_compute_send POST /cli/compute/jobs/cancel "$(_compute_json K2_CJ_job="$cjob" K2_CJ_ifState=queued)")""#,
+            r#"                craw="$(_compute_send POST /cli/compute/jobs/cancel "$(_compute_json K2_CJ_job="$cjob" K2_CJ_ifState=queued K2_CJ_why="$cwhy")")""#,
         ),
         (
             &cmd,
@@ -101,7 +105,7 @@ fn the_shell_s_lines() {
         ),
         (
             &cmd,
-            r#"                _compute_call POST /cli/compute/jobs/cancel "$(_compute_json K2_CJ_job="$cjob" K2_CJ_ifState="$if_state")""#,
+            r#"                _compute_call POST /cli/compute/jobs/cancel "$(_compute_json K2_CJ_job="$cjob" K2_CJ_ifState="$if_state" K2_CJ_why="$cwhy")""#,
         ),
         (
             &cmd,

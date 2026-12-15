@@ -230,7 +230,8 @@ fn a_node_owner_kill_names_the_node_owner_and_why_and_a_cancel_asked_here_keeps_
         std::thread::sleep(Duration::from_millis(20));
     }
     let msg = test_sink_take(sess).remove(0);
-    assert!(msg.contains(&format!("cancelled by node-owner (admin_kill): \"{words}\"")), "{msg}");
+    // `cancelled by node-owner (admin_kill) after <run time>: "<words>". …`
+    assert!(msg.contains("cancelled by node-owner (admin_kill) after ") && msg.contains(&format!(": \"{words}\". ")), "{msg}");
     // Asked here first: the asker stays when the node then reports its kill.
     let asked = compute::cancel_info::CancelInfo::new("login:pat", 22, compute::cancel_info::source::API, Some("rc.6 needs it"));
     let job = running("b2b2b2b20123456789abcdef01234567", Some("cancel_requested"), Some(asked.clone()));

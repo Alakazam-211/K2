@@ -5,7 +5,7 @@ edition = "2021"
 # core::error::Error.
 rust-version = "1.81"
 license = "MIT OR Apache-2.0"
-description = "Reference parser and encoder for OSC 5377, the Terminal Lifecycle and Presence Protocol (draft): a streaming, bounded, no_std scanner for terminal bytes, typed messages, and the host and program negotiation rules."
+description = "Reference parser and encoder for OSC 5377, the Terminal Lifecycle and Presence Protocol: a bounded, streaming, no_std scanner and typed messages."
 authors = ["Alakazam Labs"]
 readme = "README.md"
 homepage = "https://github.com/Alakazam-211/K2/tree/main/crates/osc-5377"
@@ -13,6 +13,9 @@ documentation = "https://docs.rs/osc-5377"
 repository = "https://github.com/Alakazam-211/K2"
 keywords = ["terminal", "osc", "escape-sequences", "pty", "parser"]
 categories = ["command-line-interface", "parser-implementations", "no-std", "no-std::no-alloc"]
+# Not published until the publish commit the Steward signs off, which removes
+# this line.
+publish = false
 # Only the code, the README, the changelog and the licences ship. The
 # conformance vectors (vectors/), the tests that run them, the example, the
 # fuzz workspace and scripts/ stay in the repository. The leading / anchors

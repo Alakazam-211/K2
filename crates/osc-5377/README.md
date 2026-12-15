@@ -101,9 +101,11 @@ What the parser enforces:
 
 ## Conformance vectors
 
-The repository holds the protocol's conformance vectors as JSON files
-next to the crate (`vectors/`), with a README on running them from any
-language. `cargo test` runs them all against this crate.
+The protocol's conformance vectors are JSON files in the repository, next
+to the crate but not in the package:
+[`vectors/`](https://github.com/Alakazam-211/K2/tree/main/crates/osc-5377/vectors),
+with a README on running them from any language. `cargo test` in the
+repository runs them all against this crate.
 
 ## Features
 

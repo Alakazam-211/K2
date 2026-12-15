@@ -408,21 +408,26 @@ k2_intel_compute_start() {
     fi
 
     # The k2 CLI reads .k2/compute.toml from its checkout (git toplevel).
-    local top out job rc=0
+    local top out err errf job rc=0
     if ! top="$(git rev-parse --show-toplevel 2>/dev/null)" || [ -z "$top" ]; then
         _k2ic_stop "not in a git checkout"
         return 1
     fi
     _k2ic_preset_put "$top" "$zones" || { _k2ic_stop "the OAuth preset could not be written (above)"; return 1; }
-    out="$(cd "$top" && _k2ic_k2 "${args[@]}" -- bash scripts/ci/build-macos-intel-unsigned.sh "$VERSION" </dev/null 2>&1)" || rc=$?
+    # stdout is the JSON answer only; the CLI prints its progress lines
+    # ("[k2 compute] source: …", "job … assigned") on stderr, which would
+    # make the JSON unreadable if mixed in.
+    errf="$(mktemp "${TMPDIR:-/tmp}/k2ic-submit.XXXXXX")" || { _k2ic_preset_undo || true; _k2ic_stop "mktemp failed"; return 1; }
+    out="$(cd "$top" && _k2ic_k2 "${args[@]}" -- bash scripts/ci/build-macos-intel-unsigned.sh "$VERSION" </dev/null 2>"$errf")" || rc=$?
+    err="$(cat "$errf" 2>/dev/null || true)"; rm -f "$errf"
     _k2ic_preset_undo || true
     if [ "$rc" -ne 0 ]; then
-        _k2ic_stop "the submit failed ($(printf '%s\n' "$out" | _k2ic_redact | head -c 300))"
+        _k2ic_stop "the submit failed ($(printf '%s\n%s\n' "$err" "$out" | _k2ic_redact | head -c 300))"
         return 1
     fi
     job="$(printf '%s' "$out" | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("job",""))' 2>/dev/null || true)"
     if [ -z "$job" ]; then
-        _k2ic_stop "the submit gave no job id"
+        _k2ic_stop "the submit gave no job id ($(printf '%s\n%s\n' "$err" "$out" | _k2ic_redact | head -c 300))"
         return 1
     fi
     K2_INTEL_COMPUTE_JOB="$job"

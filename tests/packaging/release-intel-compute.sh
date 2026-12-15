@@ -151,6 +151,9 @@ case "$1 $2" in
             echo "error: compute_toml_invalid: BUILD_GMAIL_CLIENT_SECRET = \"$K2_GMAIL_CLIENT_SECRET\" near \"$K2_GMAIL_CLIENT_ID\" zones $VITE_K2_SERVED_ZONES" >&2
             exit 2
         fi
+        # The real CLI prints its progress on stderr before the JSON on stdout.
+        echo "[k2 compute] source: workspace @ 0123abcd" >&2
+        echo "[k2 compute] job j-intel-123 on mac-node-1 · commit 0123abcd · assigned · tier ci" >&2
         echo '{"job": "j-intel-123"}'
         exit 0 ;;
     "compute wait")

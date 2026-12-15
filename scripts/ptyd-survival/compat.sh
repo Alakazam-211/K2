@@ -109,7 +109,7 @@ for rev in "${revs[@]}"; do
     case " $(echo $deps) " in
         *" k2-brand "*)
             for extra in brand resources/tray-icon.png; do
-                g cat-file -e "$commit:$extra" 2>/dev/null && paths+=("$extra")
+                if g cat-file -e "$commit:$extra" 2>/dev/null; then paths+=("$extra"); fi
             done
             ;;
     esac

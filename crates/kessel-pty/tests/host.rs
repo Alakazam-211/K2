@@ -440,8 +440,19 @@ fn an_upgrade_keeps_the_limits() {
     h.launch(&["--max-sessions", "1"]);
     let mut c = Client::connect_owner(&h.paths(), "t", false).unwrap();
     let pid = h.host_pid().unwrap();
-    let sha = kessel_pty::auth::sha256_hex(&std::fs::read(BIN).unwrap());
-    match c.request(Request::Upgrade { exe: BIN.into(), sha256: Some(sha) }).unwrap() {
+    // The host upgrades only to a file that is ours and not writable by
+    // others: a private copy (a shared build dir may not be).
+    let exe = {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = h.root.join("upgrade-bin");
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("kessel-ptyd");
+        std::fs::copy(BIN, &p).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o700)).unwrap();
+        p.to_string_lossy().into_owned()
+    };
+    let sha = kessel_pty::auth::sha256_hex(&std::fs::read(&exe).unwrap());
+    match c.request(Request::Upgrade { exe, sha256: Some(sha) }).unwrap() {
         Reply::Ok => {}
         other => panic!("{other:?}"),
     }

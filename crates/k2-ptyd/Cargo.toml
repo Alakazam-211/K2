@@ -64,3 +64,10 @@ name = "k2-ptyd-test-agent"
 path = "tests/fixtures/test_agent.rs"
 test = false
 doc = false
+
+# The restart proof (examples/restart.rs) run as a test. No libtest harness:
+# the demo re-runs the test executable as its controllers and the counter.
+[[test]]
+name = "restart"
+path = "tests/restart.rs"
+harness = false

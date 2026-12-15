@@ -37,8 +37,10 @@
 //! [`ENV_ALLOWLIST`]. They become configuration before this crate is
 //! published under its own name.
 //!
-//! A runnable owner (launch, connect, spawn bash, attach from offset 0,
-//! read) is in `examples/spawn_bash.rs`.
+//! `examples/restart.rs` is the runnable proof: controller A spawns a
+//! counter and is killed, controller B (a new process) finds the same child
+//! and resumes at A's offset; a ring overrun is reported as an exact gap and
+//! a lost host as a lost session.
 
 pub mod auth;
 pub mod paths;

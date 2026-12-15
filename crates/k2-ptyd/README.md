@@ -46,50 +46,62 @@ sibling crates in the Kessel family; nothing here depends on them.
 Used in [K2](https://k2.dev) (Alakazam Labs), an AI workspace tool, for its
 terminal and agent sessions.
 
-## Example
+## Restart proof
 
-Launch ptyd, connect as the owner, spawn bash, attach from offset 0 and read.
-The full program is [`examples/spawn_bash.rs`](examples/spawn_bash.rs), which
-builds with the crate's tests:
+[`examples/restart.rs`](examples/restart.rs) shows the one thing ptyd is for.
+Controller A launches a private ptyd, spawns a counter on a PTY and records
+the counter's random nonce, its PID and the next output offset it hasn't
+read. A is then killed. Controller B, a new process, connects to the same
+ptyd, lists the sessions, finds the same child (same nonce, same PID),
+attaches at A's offset and checks every byte against the counter's
+deterministic output. B then types `stop` once and reads the counter's last
+line and exit code.
 
 ```text
 cargo build -p k2-ptyd --bins
-cargo run -p k2-ptyd --example spawn_bash
+cargo run -p k2-ptyd --example restart
 ```
 
-Its core:
+It runs three scenarios in a fresh private temp directory and removes it at
+the end:
+
+| Scenario | What happens while no controller is attached | What B reports |
+|---|---|---|
+| `restart` | The counter keeps printing into the ring. | The same child; resumed exactly at A's offset, nothing repeated or missing. |
+| `gap` | The counter overruns the smallest ring (256 KiB). | The same child; the exact number of bytes lost, then every byte after the gap. |
+| `host-lost` | ptyd itself is killed, and the counter with it. | The session is lost. B starts nothing in its place. |
+
+`tests/restart.rs` runs the same code, plus a fourth scenario in which the
+orphan timeout ends the session.
+
+The owner side in short:
 
 ```rust,ignore
 use std::io::Read;
 use k2_ptyd::{client::Client, launch, paths::Paths, proto::{Reply, Request}};
 
-// 1. Launch: double-forks the server out of this process, returns once it listens.
-let home = std::env::temp_dir().join("ptyd-example");
-std::fs::create_dir_all(&home)?;
-launch::spawn_detached(&exe /* path to the k2-ptyd binary */, &home, &[])?;
-
-// 2. Connect as the owner.
-let mut owner = Client::connect_owner(&Paths::from_home(&home), "example-0.1.0", true)?;
-
-// 3. Spawn bash on a fresh 80x24 PTY. The child gets exactly `env`, nothing inherited.
+// Controller A: launch (double-forks the server out of this process and
+// returns once it listens), connect as the owner, spawn.
+launch::spawn_detached(&ptyd_exe, &home, &[])?;
+let paths = Paths::from_home(&home);
+let mut owner = Client::connect_owner(&paths, "controller-a", true)?;
 owner.request(Request::Spawn {
-    sid: "demo".into(),
-    argv: vec!["/bin/bash".into(), "--noprofile".into(), "--norc".into(), "-c".into(), "echo hello from ptyd".into()],
-    env: vec![("PATH".into(), "/usr/bin:/bin".into()), ("TERM".into(), "xterm-256color".into())],
-    cwd: None, cols: 80, rows: 24, ring_bytes: None, meta: serde_json::json!({}), hold_pty: false,
+    sid: "counter".into(),
+    argv: vec![counter_exe],
+    env: vec![("PATH".into(), "/usr/bin:/bin".into())], // exactly this, nothing inherited
+    cwd: None, cols: 80, rows: 24, ring_bytes: None,
+    meta: serde_json::json!({ "nonce": nonce }), hold_pty: false,
 })?;
+let mut stream = owner.attach("counter", 0)?;
+// ... read, and remember `next`, the first offset not consumed ...
 
-// 4. Wait for the exit event. The output is still in the session's ring.
-while !matches!(owner.next_event()?, Reply::Exited { .. }) {}
-
-// 5. Attach from offset 0: the stream replays the ring from its start
-//    (for an exited session it ends after the backlog).
-let mut out = Vec::new();
-owner.attach("demo", 0)?.read_to_end(&mut out)?;
-print!("{}", String::from_utf8_lossy(&out)); // hello from ptyd
-
-// 6. Stop this ptyd.
-owner.request(Request::Shutdown { end_sessions: true })?;
+// Controller B, in a new process after A is gone:
+let mut owner = Client::connect_owner(&paths, "controller-b", true)?;
+let Reply::Sessions { sessions } = owner.request(Request::List)? else { unreachable!() };
+// ... find "counter": same pid, same meta nonce ...
+let mut stream = owner.attach("counter", next)?;
+let lost = stream.start - next; // 0 unless the ring wrapped past `next`
+stream.read(&mut buf)?;         // the bytes from `stream.start` on
 ```
 
 ## Terms

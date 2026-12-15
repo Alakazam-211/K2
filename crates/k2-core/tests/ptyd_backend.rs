@@ -529,3 +529,153 @@ fn first_attach_flood_round(round: usize, pause_ms: u64, flood_ms: u64) -> (usiz
     }
     (overran, of)
 }
+
+// ── OSC 7501 (prd-osc7501-status-v3 §5 items 4 and 5) ──────────────────
+
+use k2_core::terminal::osc_status::{OscHint, OscHintState};
+
+/// Wait until the session's OSC 7501 summary satisfies `ok`.
+fn wait_hint(s: &DaemonPtySession, within: Duration, what: &str, ok: impl Fn(Option<OscHint>) -> bool) {
+    let t = Instant::now();
+    loop {
+        let h = s.osc_status().summary().hint;
+        if ok(h) {
+            return;
+        }
+        assert!(t.elapsed() < within, "{what}: hint is {h:?}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn wait_screen(s: &DaemonPtySession, needle: &str, within: Duration) {
+    let t = Instant::now();
+    while !s.visible_text_rows().iter().any(|r| r.contains(needle)) {
+        assert!(t.elapsed() < within, "{needle:?} never on screen: {:?}", s.visible_text_rows());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Both backends read a live report from a fresh spawn, and the child's
+/// exit clears it (a report printed just before exiting never outlives
+/// the exit).
+#[test]
+fn a_live_report_shows_and_the_exit_clears_it_on_both_backends() {
+    let _g = setup();
+    for survive in [true, false] {
+        let mut c = cfg("printf '\\033]7501;state=working:progress=42\\007ready'; read x; printf '\\033]7501;state=blocked:kind=permission\\007'; exit 0");
+        c.survive = survive;
+        let s = DaemonPtySession::spawn(c).expect("spawn");
+        assert_eq!(s.backend_name(), if survive { "ptyd" } else { "in-process" });
+        let mut rx = s.subscribe_events();
+        wait_hint(&s, Duration::from_secs(10), "working", |h| h.map(|h| (h.state, h.progress)) == Some((OscHintState::Working, Some(42))));
+        s.write(b"go\n".to_vec());
+        wait_child_exit(&mut rx, Duration::from_secs(10));
+        assert!(s.osc_status().is_closed(), "{}: closed at the exit", s.backend_name());
+        assert_eq!(s.osc_status().summary().hint, None, "{}: the exit wins over the last report", s.backend_name());
+        s.kill();
+    }
+}
+
+/// Passive: a query alone gets no answer, and a query followed by DA1
+/// gets exactly the ordinary DA1 answer.
+#[test]
+fn a_query_is_never_answered_and_da1_still_is() {
+    let _g = setup();
+    for survive in [true, false] {
+        let out = home().join(format!("osc-q-{survive}"));
+        let _ = std::fs::remove_file(&out);
+        let mut c = cfg(&format!("stty raw -echo; printf '\\033]7501;?\\007\\033[c'; dd bs=1 count=5 of='{}' 2>/dev/null; sleep 30", out.display()));
+        c.survive = survive;
+        let s = DaemonPtySession::spawn(c).expect("spawn");
+        assert_eq!(wait_file(&out, Duration::from_secs(10)), "\x1b[?6c", "{}: only the DA1 answer reached the child", s.backend_name());
+        assert_eq!(s.osc_status().summary().hint, None);
+        s.kill();
+    }
+}
+
+/// Adoption: a report in the replayed ring never shows; a report the
+/// program prints live but before the row is restored never leaks through
+/// a later refold; a live report after that shows.
+#[test]
+fn an_adopted_session_shows_only_reports_made_after_it_is_ready() {
+    let _g = setup();
+    use k2_ptyd::proto::{Reply, Request};
+    let home2 = PathBuf::from(format!("/tmp/k2pb3-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home2);
+    std::fs::create_dir_all(&home2).unwrap();
+    k2_ptyd::launch::spawn_detached(&ptyd_bin(), &home2, &[]).expect("launch ptyd for home3");
+    let paths = k2_ptyd::paths::Paths::from_home(&home2);
+    let t = Instant::now();
+    let mut old = loop {
+        match k2_ptyd::client::Client::connect_owner(&paths, "previous-daemon", true) {
+            Ok(c) => break c,
+            Err(e) => {
+                assert!(t.elapsed() < Duration::from_secs(5), "old owner: {e}");
+                std::thread::sleep(Duration::from_millis(25));
+            }
+        }
+    };
+    let sid = k2_core::session::SessionId::new().to_string();
+    // Before the restart: blocked. On the first line: a blocked child
+    // (live, but before ready). On the second: an idle root, then working.
+    let script = "printf '\\033]7501;state=blocked:kind=permission\\007before'; read a; printf '\\033]7501;state=blocked:id=child\\007one'; read b; printf '\\033]7501;state=idle\\007two'; read c; printf '\\033]7501;state=working\\007three'; sleep 60".to_string();
+    match old
+        .request(Request::Spawn {
+            sid: sid.clone(),
+            argv: vec!["/bin/sh".into(), "-c".into(), script],
+            env: vec![("PATH".into(), "/usr/bin:/bin".into())],
+            cwd: None,
+            cols: 80,
+            rows: 24,
+            ring_bytes: None,
+            meta: serde_json::json!({"session_id": sid, "key": "osc-adopt-test", "program": "/bin/sh", "durable_args": ["-c", "x"], "label": "Adopted", "label_source": "Locked"}),
+            hold_pty: false,
+        })
+        .unwrap()
+    {
+        Reply::Spawned { .. } => {}
+        other => panic!("{other:?}"),
+    }
+    let t = Instant::now();
+    loop {
+        let Reply::Sessions { sessions } = old.request(Request::List).unwrap() else { panic!() };
+        if sessions.iter().any(|s| s.sid == sid && s.ring_end >= 40) {
+            break;
+        }
+        assert!(t.elapsed() < Duration::from_secs(5), "output never reached the ring");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    drop(old);
+
+    let fresh = k2_core::terminal::ptyd::client::Ptyd::for_home(&home2);
+    let scan = k2_core::terminal::ptyd::adopt::scan_with(&fresh);
+    let info = scan.running.iter().find(|s| s.sid == sid).expect("B0 lists it").clone();
+    let owner = fresh.current_owner().expect("owner");
+    let s = DaemonPtySession::adopt(&info, owner, Duration::from_secs(5)).expect("adopt");
+    wait_screen(&s, "before", Duration::from_secs(5));
+    assert!(!s.osc_status().is_ready(), "an adopted session waits for its row");
+    assert_eq!(s.osc_status().summary().hint, None, "the replayed report never shows");
+
+    s.write(b"1\n".to_vec());
+    wait_screen(&s, "one", Duration::from_secs(5));
+    assert_eq!(s.osc_status().records(), 0, "live but before ready: dropped");
+    s.mark_osc_ready();
+    s.write(b"2\n".to_vec());
+    wait_screen(&s, "two", Duration::from_secs(5));
+    let t = Instant::now();
+    while s.osc_status().records() != 1 {
+        assert!(t.elapsed() < Duration::from_secs(5), "the idle root was never recorded");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(s.osc_status().summary().hint, None, "the pre-ready blocked child never leaks into the fold");
+    s.write(b"3\n".to_vec());
+    wait_hint(&s, Duration::from_secs(5), "a live report after ready", |h| h.map(|h| h.state) == Some(OscHintState::Working));
+
+    assert!(s.detach());
+    assert!(s.osc_status().is_closed(), "a detach closes intake");
+    assert_eq!(s.osc_status().summary().hint, None);
+    let owner = fresh.current_owner().expect("owner");
+    assert_eq!(owner.request(Request::Shutdown { end_sessions: true }).unwrap(), Reply::Ok);
+    drop(s);
+    let _ = std::fs::remove_dir_all(&home2);
+}

@@ -32,6 +32,7 @@ use k2_ptyd::proto::Request;
 
 use super::client::{Owner, Reconnect, SessionEvent};
 use super::shadow::Shadow;
+use crate::terminal::osc_status::{OscStatus, OscTap};
 
 /// How long a stream that hit EOF during a ptyd self-upgrade waits for the
 /// owner to reconnect (the reader retries for 20 s).
@@ -153,6 +154,8 @@ pub struct Replay {
 /// Start the loop for one session. `install_sink` receives the input
 /// sender BEFORE the thread starts, so the terminal-query reply sink exists
 /// before the first byte is parsed (same guarantee as the in-process path).
+/// `osc`: the session's OSC 7501 state (live from the first byte).
+#[allow(clippy::too_many_arguments)]
 pub fn start<L>(
     sid: String,
     stream: DataStream,
@@ -161,15 +164,16 @@ pub fn start<L>(
     owner: Arc<Owner>,
     events: mpsc::Receiver<SessionEvent>,
     install_sink: impl FnOnce(IoSender),
+    osc: Arc<OscStatus>,
 ) -> io::Result<PtydIo>
 where
     L: EventListener + Send + 'static,
 {
-    start_with_replay(sid, stream, term, listener, owner, events, install_sink, None)
+    start_with_replay(sid, stream, term, listener, owner, events, install_sink, None, osc)
 }
 
 /// [`start`] for an adopted session: bytes below `replay.until` are a
-/// muted replay (P75).
+/// muted replay (P75), and never count as OSC 7501 reports.
 #[allow(clippy::too_many_arguments)]
 pub fn start_with_replay<L>(
     sid: String,
@@ -180,6 +184,7 @@ pub fn start_with_replay<L>(
     events: mpsc::Receiver<SessionEvent>,
     install_sink: impl FnOnce(IoSender),
     replay: Option<Replay>,
+    osc: Arc<OscStatus>,
 ) -> io::Result<PtydIo>
 where
     L: EventListener + Send + 'static,
@@ -207,6 +212,9 @@ where
             wq: VecDeque::new(),
             pos,
             replay,
+            // OSC 7501: nothing below the adoption's live offset counts
+            // (a fresh spawn is live from its first byte).
+            osc: OscTap::new(osc, replay_until),
             ckpt_at: Instant::now(),
             ckpt_pos: stream.start,
             ckpt_writer: None,
@@ -232,6 +240,8 @@ struct Loop<L: EventListener> {
     wq: VecDeque<u8>,
     pos: Arc<AtomicU64>,
     replay: Option<Replay>,
+    /// OSC 7501 program status, read beside the parser (passive).
+    osc: OscTap,
     /// S4: the last screen checkpoint (time, stream offset).
     ckpt_at: Instant,
     ckpt_pos: u64,
@@ -436,8 +446,14 @@ impl<L: EventListener> Loop<L> {
     /// next unread offset (an overrun, or a retry that attached near the
     /// live end), the bytes between were lost and the scanner restarts at
     /// the stream's start.
+    ///
+    /// OSC 7501 (every reattach: post-exec and overrun): the new stream's
+    /// bytes below its `end` were written while nobody read them, so they
+    /// are fenced before any of them (the pre-read bytes included) is
+    /// scanned; a lost stretch also clears every record.
     fn adopt_stream(&mut self, sock: &mut UnixStream, s: DataStream) -> bool {
         let want = self.shadow.pos();
+        self.osc.reattach(s.start != want, s.end);
         if s.start != want {
             crate::log_debug!("[ptyd] session={} reattached at {} (wanted {}): {} byte(s) lost", self.sid, s.start, want, s.start.saturating_sub(want));
             self.shadow = Shadow::at(s.start);
@@ -563,18 +579,21 @@ impl<L: EventListener> Loop<L> {
                 // chunk: muted part, unmute, live part (P75: muting ends
                 // exactly at the live offset).
                 let cut = (until.saturating_sub(pos) as usize).min(bytes.len());
-                self.feed_raw(&bytes[..cut]);
+                self.feed_raw(&bytes[..cut], false);
                 self.go_live();
                 if cut < bytes.len() {
-                    self.feed_raw(&bytes[cut..]);
+                    self.feed_raw(&bytes[cut..], true);
                 }
                 return;
             }
         }
-        self.feed_raw(bytes);
+        let is_live = self.replay.is_none();
+        self.feed_raw(bytes, is_live);
     }
 
-    fn feed_raw(&mut self, bytes: &[u8]) {
+    /// `is_live`: not the adoption replay (OSC 7501 also checks its own
+    /// fence, readiness and closing).
+    fn feed_raw(&mut self, bytes: &[u8], is_live: bool) {
         if bytes.is_empty() {
             return;
         }
@@ -582,6 +601,7 @@ impl<L: EventListener> Loop<L> {
             let mut t = self.term.lock();
             self.parser.advance(&mut *t, bytes);
         }
+        self.osc.feed(self.shadow.pos(), bytes, !is_live);
         self.shadow.feed(bytes);
         self.pos.store(self.shadow.pos(), Ordering::Release);
     }
@@ -650,6 +670,8 @@ impl<L: EventListener> Loop<L> {
         // detach() saves the screen next; an older checkpoint must not land
         // after it.
         self.join_checkpoint();
+        // OSC 7501: closed before `go_live`, so stopping never opens intake.
+        self.osc.close();
         self.go_live();
         let mut t = self.term.lock();
         self.parser.stop_sync(&mut *t);
@@ -659,6 +681,9 @@ impl<L: EventListener> Loop<L> {
 
     fn finish_exit(&mut self, ev: SessionEvent) -> IoEnd {
         use std::os::unix::process::ExitStatusExt;
+        // OSC 7501: the exit wins over any late report (closed before
+        // `go_live` and before `ChildExit` goes out).
+        self.osc.close();
         self.go_live();
         // ptyd gone: its terminals were freed with it, before any scope was
         // emptied (MUST 3: emptied before the next new terminal).

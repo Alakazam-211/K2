@@ -48,6 +48,7 @@ use tokio::sync::broadcast;
 
 use crate::session::SessionId;
 use crate::terminal::login_path;
+use crate::terminal::osc_status::OscStatus;
 use crate::terminal::sandbox::{
     SandboxSpec, ShellSpec, SpawnRequest, SpawnedChild, WorkspaceMountSpec,
 };
@@ -440,6 +441,81 @@ impl Default for DaemonPtyConfig {
     }
 }
 
+/// OSC 7501 for an in-process session (Unix): alacritty's `EventLoop`
+/// reads the PTY through this wrapper, which hands every byte read to the
+/// session's [`crate::terminal::osc_status::OscTap`] before the parser
+/// sees it. Nothing else changes: registration, writes, resize and child
+/// events go straight to the PTY. In-process sessions have no replay, so
+/// they are live from the first byte. The child's exit closes the OSC
+/// state before alacritty sends `ChildExit` and drains the last output, so
+/// a report in that drain never shows (prd-osc7501-status-v3 §3.3).
+///
+/// Windows (ConPTY) is not wrapped: its OSC passthrough and exit ordering
+/// must first be proven on a real ConPTY (the PRD's Windows gate).
+#[cfg(unix)]
+struct InterceptPty<P> {
+    inner: P,
+    osc: crate::terminal::osc_status::OscTap,
+    /// Bytes read so far (the stream offset the tap is told).
+    pos: u64,
+}
+
+#[cfg(unix)]
+impl<P: alacritty_terminal::tty::EventedReadWrite> io::Read for InterceptPty<P> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = io::Read::read(self.inner.reader(), buf)?;
+        self.osc.feed(self.pos, &buf[..n], false);
+        self.pos += n as u64;
+        Ok(n)
+    }
+}
+
+#[cfg(unix)]
+impl<P: alacritty_terminal::tty::EventedReadWrite> alacritty_terminal::tty::EventedReadWrite for InterceptPty<P> {
+    type Reader = Self;
+    type Writer = P::Writer;
+
+    unsafe fn register(&mut self, poll: &Arc<polling::Poller>, interest: polling::Event, mode: polling::PollMode) -> io::Result<()> {
+        // SAFETY: forwarded unchanged; the PTY's sources live as long as
+        // this wrapper, which owns it.
+        unsafe { self.inner.register(poll, interest, mode) }
+    }
+
+    fn reregister(&mut self, poll: &Arc<polling::Poller>, interest: polling::Event, mode: polling::PollMode) -> io::Result<()> {
+        self.inner.reregister(poll, interest, mode)
+    }
+
+    fn deregister(&mut self, poll: &Arc<polling::Poller>) -> io::Result<()> {
+        self.inner.deregister(poll)
+    }
+
+    fn reader(&mut self) -> &mut Self {
+        self
+    }
+
+    fn writer(&mut self) -> &mut P::Writer {
+        self.inner.writer()
+    }
+}
+
+#[cfg(unix)]
+impl<P: alacritty_terminal::tty::EventedPty> alacritty_terminal::tty::EventedPty for InterceptPty<P> {
+    fn next_child_event(&mut self) -> Option<alacritty_terminal::tty::ChildEvent> {
+        let ev = self.inner.next_child_event();
+        if ev.is_some() {
+            self.osc.close();
+        }
+        ev
+    }
+}
+
+#[cfg(unix)]
+impl<P: OnResize> OnResize for InterceptPty<P> {
+    fn on_resize(&mut self, window_size: WindowSize) {
+        self.inner.on_resize(window_size)
+    }
+}
+
 /// The identity half of a ptyd session (spawn or adoption).
 #[cfg(unix)]
 struct PtydParts {
@@ -803,6 +879,13 @@ pub struct DaemonPtySession {
     /// `LabelChanged` directly; the broadcast still fires there
     /// too so OTHER subscribers (multi-window) converge.
     label_tx: broadcast::Sender<String>,
+
+    /// OSC 7501 program status read from this session's output: an
+    /// unverified display hint, never activity evidence
+    /// (prd-osc7501-status-v3). Fed by the IO loop; read by the daemon's
+    /// observer. An adopted session starts not ready (see
+    /// [`Self::mark_osc_ready`]).
+    osc: Arc<OscStatus>,
 }
 
 impl DaemonPtySession {
@@ -1317,6 +1400,11 @@ impl DaemonPtySession {
         // Term feeding + input writer. This replaces the custom
         // reader thread the Kessel-T0 path hand-rolls.
         let __t_loop = std::time::Instant::now();
+        // OSC 7501 (Unix): the loop reads through the interceptor; live from
+        // the first byte (an in-process session has no replay).
+        let osc = OscStatus::new(true);
+        #[cfg(unix)]
+        let pty = InterceptPty { inner: pty, osc: crate::terminal::osc_status::OscTap::new(Arc::clone(&osc), 0), pos: 0 };
         let event_loop = EventLoop::new(
             Arc::clone(&term),
             listener,
@@ -1405,6 +1493,7 @@ impl DaemonPtySession {
             label: std::sync::RwLock::new(cfg.label),
             label_source: std::sync::RwLock::new(cfg.label_source),
             label_tx,
+            osc,
         }))
     }
 
@@ -1689,6 +1778,9 @@ impl DaemonPtySession {
 
         // Only adoption replays the ring (a fresh spawn has none).
         let adopted = replay;
+        // OSC 7501: an adopted session counts no report until the daemon
+        // restored its activity row (`mark_osc_ready`).
+        let osc = OscStatus::new(!adopted);
         let replay = if replay {
             listener.set_replies_muted(true);
             let l = listener.clone();
@@ -1712,6 +1804,7 @@ impl DaemonPtySession {
                 );
             },
             replay,
+            Arc::clone(&osc),
         )?;
 
         let (label_tx, _label_rx_drop) = broadcast::channel::<String>(16);
@@ -1762,6 +1855,7 @@ impl DaemonPtySession {
             label: std::sync::RwLock::new(parts.label),
             label_source: std::sync::RwLock::new(parts.label_source),
             label_tx,
+            osc,
         }))
     }
 
@@ -2244,12 +2338,25 @@ impl DaemonPtySession {
     pub fn mark_child_exited(&self) {
         self.child_exited
             .store(true, std::sync::atomic::Ordering::Release);
+        // OSC 7501: the exit wins over any late report.
+        self.osc.close();
         // In-process: a held terminal goes to the sweeper at the exit
         // (ptyd sessions do this when their IO loop sees the exit).
         #[cfg(unix)]
         if matches!(self.pty_io, PtyIo::Alac(_)) {
             crate::agent_pty_hold::in_process_ended(&self.session_id.to_string());
         }
+    }
+
+    /// This session's OSC 7501 state (an unverified display hint).
+    pub fn osc_status(&self) -> &Arc<OscStatus> {
+        &self.osc
+    }
+
+    /// An adopted session's activity row was restored: OSC 7501 reports
+    /// count from now on. A no-op for a fresh spawn (ready from the start).
+    pub fn mark_osc_ready(&self) {
+        self.osc.mark_ready();
     }
 
     /// Write input bytes to the child's stdin. Used for user

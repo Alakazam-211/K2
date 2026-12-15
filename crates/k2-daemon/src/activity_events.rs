@@ -644,6 +644,19 @@ pub fn note_registered(session_id: &str) {
     }
 }
 
+/// OSC 7501: a row's unverified `oscHint` changed while the row itself did
+/// not. The row goes out through the same coalescer as any change (at most
+/// one frame per [`COALESCE_MS`], the last state always sent) with no turn
+/// end of its own; a turn end already waiting for that row is kept. It
+/// never goes on the store bus, so Keep awake, turn changes and the
+/// LLM-out notice never see a hint. The caller must not hold the store
+/// lock.
+pub fn note_hint_changed(session_id: &str) {
+    if publisher().lock().on_change(session_id, None, now_ms()) {
+        wake_flusher();
+    }
+}
+
 /// RL3 / §7.4: every row and every workspace rollup, or with `only` just
 /// that workspace's rows and its rollup (idle when it has none). Read
 /// under the publisher lock, so `seq` is the last frame these rows are at
@@ -967,4 +980,37 @@ mod tests {
         };
         assert_eq!(idle_scan_cwd(&ev(Some(end))).as_deref(), Some("/w/one"));
     }
+
+    /// OSC 7501: a hint-only change goes through the coalescer with no turn
+    /// end of its own and keeps a real turn end already waiting there; the
+    /// frame that goes out reads the row with its current `oscHint`.
+    #[test]
+    fn a_hint_only_change_keeps_a_pending_turn_end() {
+        use k2_core::activity::{Outcome, Reason};
+        use k2_core::terminal::osc_status::{OscHint, OscHintState};
+        k2_core::test_isolation::assert_no_prod_env();
+        let _db = k2_core::db::init_for_tests();
+        let sid = "7501ffff-0000-4000-8000-000000000001";
+        activity_store::register(activity_store::SessionFacts {
+            session_id: sid.into(),
+            agent_name: format!("tab-{sid}"),
+            cwd: None,
+            program: Some("mytui".into()),
+        });
+        let mut p = Publisher::default();
+        let t0 = 1_000_000;
+        assert!(!p.on_change(sid, None, t0), "the first frame goes out at once");
+        let end = TurnEnded { outcome: Outcome::Success, reason: Reason::TurnDone, at: t0 + 10 };
+        assert!(p.on_change(sid, Some(end), t0 + 10), "inside the window: coalesced");
+        // The hint changes (as `note_hint_changed` reports it).
+        activity_store::apply_osc_hint(sid, 1, Some(OscHint { state: OscHintState::Working, kind: None, progress: None }), true);
+        assert!(p.on_change(sid, None, t0 + 20));
+        assert_eq!(p.pending.get(sid).and_then(|x| x.turn_ended), Some(end), "the real turn end is kept");
+        // The trailing frame carries the turn end and the hint.
+        p.flush_due(t0 + COALESCE_MS);
+        assert!(p.pending.is_empty());
+        assert_eq!(activity_store::row_json(sid).expect("row")["oscHint"], json!({ "state": "working" }));
+        activity_store::unregister(sid);
+    }
 }
+

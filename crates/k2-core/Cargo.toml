@@ -224,6 +224,9 @@ bincode = "1.3"
 
 # Terminal backend — VT-compliant parser + PTY management + reflow.
 alacritty_terminal = "0.26.0-rc1"
+# The poller types in alacritty's `EventedReadWrite` (the in-process PTY is
+# wrapped to read OSC 7501 beside the parser). Same version alacritty uses.
+polling = "3.11"
 
 # ANSI tokenizer used by the line-mux producer (`term::line_mux`).
 # Pinned to "0.15" to match alacritty_terminal's transitive pin

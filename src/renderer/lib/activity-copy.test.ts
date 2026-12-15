@@ -7,7 +7,15 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { DISPLAY_LABEL, REASON_COPY, activityLabel, activityTitle, minutesWithoutUpdate } from './activity-copy'
+import {
+  DISPLAY_LABEL,
+  OSC_HINT_COPY,
+  REASON_COPY,
+  activityLabel,
+  activityTitle,
+  minutesWithoutUpdate,
+  oscHintCopy,
+} from './activity-copy'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..')
 const REASONS: string[] = JSON.parse(
@@ -53,5 +61,28 @@ describe('activity copy (DA31, RL14)', () => {
     expect(
       activityTitle({ display: 'monitoring', evidenceAt: 0, staleSince: null, reason: 'background_shell' }, 0),
     ).toBe('Monitoring background tasks · A background command is running')
+  })
+
+  it('OSC 7501: an idle row says what its terminal reports, marked unverified', () => {
+    const idle = { display: 'idle' as const, evidenceAt: null, staleSince: null, reason: 'unconfirmed' }
+    expect(oscHintCopy({ ...idle, oscHint: { state: 'waiting', kind: 'permission' } })).toBe('Terminal reports waiting')
+    expect(oscHintCopy({ ...idle, oscHint: { state: 'working', progress: 40 } })).toBe('Terminal reports busy (40%)')
+    expect(oscHintCopy({ ...idle, oscHint: null })).toBeNull()
+    expect(oscHintCopy(idle)).toBeNull()
+    expect(activityTitle({ ...idle, oscHint: { state: 'working' } }, 0)).toBe(
+      'Idle · Not heard from since the server started · Terminal reports busy (unverified)',
+    )
+    expect(activityTitle(idle, 0)).toBe('Idle · Not heard from since the server started')
+    // Never the verified words.
+    for (const words of Object.values(OSC_HINT_COPY)) {
+      expect(words.startsWith('Terminal reports')).toBe(true)
+      expect(words.toLowerCase()).not.toContain('needs')
+    }
+  })
+
+  it('OSC 7501: a row that is not idle ignores the hint', () => {
+    const working = { display: 'working' as const, evidenceAt: 0, staleSince: null, reason: 'turn_running' }
+    expect(oscHintCopy({ ...working, oscHint: { state: 'waiting' } })).toBeNull()
+    expect(activityTitle({ ...working, oscHint: { state: 'waiting' } }, 0)).toBe('Working · Working on a turn')
   })
 })

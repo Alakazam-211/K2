@@ -1809,6 +1809,9 @@ pub async fn serve_session_grid_connection(
                                     &session.session_id.to_string(),
                                     text.as_bytes(),
                                 );
+                                // OSC 7501: a person typed here, so a shown
+                                // `done` / `error` hint has been seen.
+                                session.osc_status().dismiss_finished(std::time::Instant::now());
                                 session.write(text.into_bytes());
                             }
                             Ok(Inbound::Resize { cols, rows }) => {

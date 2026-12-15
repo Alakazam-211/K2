@@ -39,9 +39,10 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use tokio::sync::broadcast;
 
-use k2_core::activity::{fold, Change, Evidence, KeyInput, Row, RowFacts, TitleSignal, TurnEnded};
+use k2_core::activity::{fold, Change, Display, Evidence, KeyInput, Row, RowFacts, TitleSignal, TurnEnded};
 use k2_core::log_debug;
 use k2_core::session::SessionId;
+use k2_core::terminal::osc_status::OscHint;
 
 use crate::hook_ingest::IngestEvent;
 
@@ -89,6 +90,29 @@ struct Entry {
     /// it (a row with hooks or a transcript, DA28): the Thread take check
     /// reads it ([`title_says_busy`]).
     title: Option<TitleSignal>,
+    /// OSC 7501 (prd-osc7501-status-v3 §4): what the program last reported
+    /// about itself on its terminal, as the session's IO loop folded it.
+    /// Kept beside the row, never in it: it never goes through
+    /// [`Row::apply`], never moves the row, its lock, Keep awake or a turn
+    /// end, and is never carried across a restart (only the row is).
+    osc: OscState,
+}
+
+/// One row's OSC 7501 state (see [`Entry::osc`]).
+#[derive(Default)]
+struct OscState {
+    /// The latest folded report from the IO loop.
+    reported: Option<OscHint>,
+    /// The newest summary generation taken; older summaries are ignored.
+    gen: u64,
+    /// A hook or transcript spoke for this row: its hint never shows
+    /// again (sticky).
+    verified: bool,
+    /// The PTY exited: no hint, and late summaries are ignored.
+    exited: bool,
+    /// What clients see: `reported` while the row is eligible
+    /// ([`osc_eligible`]), else nothing.
+    shown: Option<OscHint>,
 }
 
 #[derive(Default)]
@@ -164,7 +188,7 @@ fn effects_for(st: &mut Store, sid: &str, change: Change, now: i64) -> Option<Ef
         session_id: sid.to_string(),
         agent_name: row.facts.agent_name.clone(),
         workspace_path: row.facts.workspace_path.clone(),
-        row: Some(row.to_json()),
+        row: Some(row.to_json_with_hint(entry.osc.shown.as_ref())),
         turn_ended: change.turn_ended,
         holds_awake: fold::holds_awake(row, now, KEEP_AWAKE_STALE_MS),
         evidence_at: row.evidence_at,
@@ -401,7 +425,7 @@ pub fn register(facts: SessionFacts) {
         },
         now,
     );
-    store().lock().rows.insert(facts.session_id, Entry { row, pinned_project, output_at: None, title: None });
+    store().lock().rows.insert(facts.session_id, Entry { row, pinned_project, output_at: None, title: None, osc: OscState::default() });
 }
 
 /// DA2: the session went away. Removes the row and, when an older client
@@ -574,12 +598,14 @@ fn restore_from(session_id: &str, raw: &[u8], now: i64) -> bool {
         let Some(entry) = st.rows.get_mut(session_id) else { return false };
         carried.facts = entry.row.facts.clone();
         entry.row = carried;
+        // A carried row may have had hooks: re-check what may show.
+        refresh_osc_hint(entry);
         let row = &entry.row;
         RowEvent {
             session_id: session_id.to_string(),
             agent_name: row.facts.agent_name.clone(),
             workspace_path: row.facts.workspace_path.clone(),
-            row: Some(row.to_json()),
+            row: Some(row.to_json_with_hint(entry.osc.shown.as_ref())),
             turn_ended: None,
             holds_awake: fold::holds_awake(row, now, KEEP_AWAKE_STALE_MS),
             evidence_at: row.evidence_at,
@@ -608,16 +634,95 @@ pub fn sweep_carried_rows(keep: &std::collections::HashSet<String>) -> usize {
 /// Apply one input to a session's row at `now` and run its effects.
 /// Unknown sessions are ignored (the row is created at registration).
 pub fn apply_at(session_id: &str, ev: Evidence<'_>, now: i64) {
-    let fx = {
+    let (fx, hint_only) = {
         let mut st = store().lock();
         let Some(entry) = st.rows.get_mut(session_id) else { return };
         let change = entry.row.apply(ev, now);
-        effects_for(&mut st, session_id, change, now)
+        // OSC 7501 §4.1: the first verified word (hook or transcript) ends
+        // the hint for good; the PTY's exit ends it and every late report.
+        match ev {
+            Evidence::Hook(_)
+            | Evidence::LegacyHook(_)
+            | Evidence::Transcript(_)
+            | Evidence::TranscriptInterrupt
+            | Evidence::TranscriptTurnEnd => entry.osc.verified = true,
+            Evidence::PtyExited => {
+                entry.osc.exited = true;
+                entry.osc.reported = None;
+            }
+            Evidence::Title(_) | Evidence::Key(_) | Evidence::Screen(_) | Evidence::OwnerReleased => {}
+        }
+        let hint_changed = refresh_osc_hint(entry);
+        let fx = effects_for(&mut st, session_id, change, now);
+        let hint_only = hint_changed && fx.as_ref().is_none_or(|f| f.event.is_none());
+        (fx, hint_only)
     };
     if let Some(fx) = fx {
         run_effects(fx);
     }
+    if hint_only {
+        crate::activity_events::note_hint_changed(session_id);
+    }
     wake();
+}
+
+// ── OSC 7501: the unverified program-status hint ───────────────────────
+
+/// The harnesses whose status K2 verifies (hooks, transcripts, or the
+/// screen scan): their rows never show a program-status hint. Matched
+/// against the provider word stored at registration ([`harness_for`]:
+/// `cursor-agent` is stored as `cursor`), plus the command spellings for
+/// any path that stores the command instead.
+pub fn harness_has_verified_status(harness: &str) -> bool {
+    matches!(harness, "claude" | "cursor" | "cursor-agent" | "gemini" | "codex" | "grok" | "hermes")
+}
+
+/// A row may show its program's own report only while nothing verified
+/// speaks for it: a harness K2 can't verify, no hook and no transcript
+/// ever, the PTY still running, and the row's canonical display idle.
+fn osc_eligible(e: &Entry) -> bool {
+    !e.osc.exited
+        && !e.osc.verified
+        && !harness_has_verified_status(&e.row.facts.harness)
+        && !e.row.had_hook()
+        && !e.row.had_transcript()
+        && e.row.display == Display::Idle
+}
+
+/// Re-derive the shown hint after any change. True when it changed.
+fn refresh_osc_hint(e: &mut Entry) -> bool {
+    let next = if osc_eligible(e) { e.osc.reported } else { None };
+    if next == e.osc.shown {
+        return false;
+    }
+    e.osc.shown = next;
+    true
+}
+
+/// The session's IO loop published a new OSC 7501 summary (`gen`, the
+/// folded `hint`). `ready`: the session counts reports (an adopted one
+/// only after its row was restored). Never touches the row: a changed
+/// hint goes out as a hint-only `activity_changed` (no turn end; a turn
+/// end already waiting in the coalescer is kept).
+pub fn apply_osc_hint(session_id: &str, gen: u64, hint: Option<OscHint>, ready: bool) {
+    let changed = {
+        let mut st = store().lock();
+        let Some(entry) = st.rows.get_mut(session_id) else { return };
+        if gen < entry.osc.gen || entry.osc.exited {
+            return;
+        }
+        entry.osc.gen = gen;
+        entry.osc.reported = if ready { hint } else { None };
+        refresh_osc_hint(entry)
+    };
+    if changed {
+        crate::activity_events::note_hint_changed(session_id);
+    }
+}
+
+/// The hint a session shows right now (tests, diagnostics).
+pub fn osc_hint(session_id: &str) -> Option<OscHint> {
+    store().lock().rows.get(session_id).and_then(|e| e.osc.shown)
 }
 
 /// [`apply_at`] now.
@@ -685,6 +790,7 @@ pub fn output_at(session_id: &str) -> Option<i64> {
 
 /// Fire every row's due timers at `now`.
 pub fn tick_all(now: i64) {
+    let mut hint_only: Vec<String> = Vec::new();
     let effects: Vec<Effects> = {
         let mut st = store().lock();
         let due: Vec<String> = st
@@ -695,13 +801,22 @@ pub fn tick_all(now: i64) {
             .collect();
         due.into_iter()
             .filter_map(|sid| {
-                let change = st.rows.get_mut(&sid)?.row.tick(now);
-                effects_for(&mut st, &sid, change, now)
+                let entry = st.rows.get_mut(&sid)?;
+                let change = entry.row.tick(now);
+                let hint_changed = refresh_osc_hint(entry);
+                let fx = effects_for(&mut st, &sid, change, now);
+                if hint_changed && fx.as_ref().is_none_or(|f| f.event.is_none()) {
+                    hint_only.push(sid);
+                }
+                fx
             })
             .collect()
     };
     for fx in effects {
         run_effects(fx);
+    }
+    for sid in hint_only {
+        crate::activity_events::note_hint_changed(&sid);
     }
 }
 
@@ -783,9 +898,10 @@ pub fn set_transcript_resolvable(session_id: &str, yes: bool) {
     }
 }
 
-/// The §7.2 JSON of one row (tests; S4's snapshot).
+/// The §7.2 JSON of one row with its `oscHint` (the live frame and the
+/// snapshot read the same projection).
 pub fn row_json(session_id: &str) -> Option<serde_json::Value> {
-    store().lock().rows.get(session_id).map(|e| e.row.to_json())
+    store().lock().rows.get(session_id).map(|e| e.row.to_json_with_hint(e.osc.shown.as_ref()))
 }
 
 /// Read one live row (S6: the Thread turn tracker's view of its session).
@@ -796,7 +912,7 @@ pub fn with_row<T>(session_id: &str, f: impl FnOnce(&Row) -> T) -> Option<T> {
 /// Every row's §7.2 JSON (S4's snapshot).
 #[allow(dead_code)] // S4's snapshot route; integration tests via the lib
 pub fn rows_json() -> Vec<serde_json::Value> {
-    store().lock().rows.values().map(|e| e.row.to_json()).collect()
+    store().lock().rows.values().map(|e| e.row.to_json_with_hint(e.osc.shown.as_ref())).collect()
 }
 
 /// Every row's (session id, holds Keep awake, last evidence) right now
@@ -1190,4 +1306,172 @@ mod tests {
             assert!(carried_row_path(bad).is_none(), "{bad:?}");
         }
     }
+
+    // ── OSC 7501 (prd-osc7501-status-v3 §4, §5 item 3) ─────────────────
+
+    use k2_core::terminal::osc_status::{OscBlockedKind, OscHintState};
+
+    fn waiting() -> Option<OscHint> {
+        Some(OscHint { state: OscHintState::Waiting, kind: Some(OscBlockedKind::Permission), progress: None })
+    }
+
+    fn reg(sid: &str, program: &str) {
+        register(SessionFacts { session_id: sid.into(), agent_name: format!("tab-{sid}"), cwd: None, program: Some(program.into()) });
+    }
+
+    /// Everything but `oscHint`, for "the hint changed nothing else".
+    fn without_hint(mut v: serde_json::Value) -> serde_json::Value {
+        v.as_object_mut().expect("row object").remove("oscHint");
+        v
+    }
+
+    /// The six harnesses K2 verifies never show a hint, by the provider
+    /// word registration stores from a real command path (`cursor-agent`
+    /// is stored as `cursor`): before any evidence, mid-turn, after a
+    /// verified end, and after a stale carried row.
+    #[test]
+    fn verified_harnesses_never_show_a_hint_through_registration() {
+        let _g = LOCK.lock();
+        k2_core::test_isolation::assert_no_prod_env();
+        let _db = k2_core::db::init_for_tests();
+        let cases = [
+            ("/usr/local/bin/claude", "claude"),
+            ("/opt/homebrew/bin/cursor-agent", "cursor"),
+            ("/usr/bin/gemini", "gemini"),
+            ("/home/alice/.local/bin/codex", "codex"),
+            ("/usr/local/bin/grok", "grok"),
+            ("/usr/local/bin/hermes", "hermes"),
+        ];
+        for (i, (program, provider)) in cases.iter().enumerate() {
+            let sid = format!("7501aaaa-0000-4000-8000-00000000000{i}");
+            reg(&sid, program);
+            let harness = with_row(&sid, |r| r.facts.harness.clone()).expect("row");
+            assert_eq!(&harness, provider, "{program}");
+            assert!(harness_has_verified_status(&harness));
+            apply_osc_hint(&sid, 1, waiting(), true);
+            assert_eq!(osc_hint(&sid), None, "{provider}: before any evidence");
+            apply(&sid, Evidence::LegacyHook("start"));
+            apply_osc_hint(&sid, 2, waiting(), true);
+            assert_eq!(osc_hint(&sid), None, "{provider}: mid-turn");
+            apply(&sid, Evidence::LegacyHook("stop"));
+            apply_osc_hint(&sid, 3, waiting(), true);
+            assert_eq!(osc_hint(&sid), None, "{provider}: after a verified end");
+            let row = with_row(&sid, |r| r.clone()).expect("row");
+            let stale = carried_body(row, now_ms() - CARRIED_ROW_MAX_AGE_MS - 1).expect("serialize");
+            assert!(!restore_from(&sid, &stale, now_ms()), "a stale carried row is not restored");
+            apply_osc_hint(&sid, 4, waiting(), true);
+            assert_eq!(osc_hint(&sid), None, "{provider}: after a stale carried row");
+            assert_eq!(row_json(&sid).expect("row")["oscHint"], serde_json::Value::Null);
+            unregister(&sid);
+        }
+        assert!(harness_has_verified_status("cursor-agent"), "the command spelling too");
+        assert!(!harness_has_verified_status("pi") && !harness_has_verified_status("agy") && !harness_has_verified_status("shell"));
+    }
+
+    /// An unverified harness shows the hint, and it moves nothing else:
+    /// display, lead, evidence, confirmation, rev, Keep awake.
+    #[test]
+    fn a_hint_shows_for_an_unverified_harness_and_changes_nothing_else() {
+        let _g = LOCK.lock();
+        k2_core::test_isolation::assert_no_prod_env();
+        let _db = k2_core::db::init_for_tests();
+        let sid = "7501bbbb-0000-4000-8000-000000000001";
+        reg(sid, "/usr/local/bin/mytui");
+        let before = row_json(sid).expect("row");
+        assert_eq!(before["oscHint"], serde_json::Value::Null);
+        let (ev_at, ev_src, awake) = (
+            with_row(sid, |r| r.evidence_at).expect("row"),
+            with_row(sid, |r| r.evidence_source).expect("row"),
+            keep_awake_view().into_iter().find(|(s, _, _)| s == sid).map(|(_, a, _)| a),
+        );
+        apply_osc_hint(sid, 1, waiting(), true);
+        assert_eq!(osc_hint(sid), waiting());
+        let after = row_json(sid).expect("row");
+        assert_eq!(after["oscHint"], serde_json::json!({ "state": "waiting", "kind": "permission" }));
+        assert_eq!(without_hint(after.clone()), without_hint(before), "the row itself is untouched");
+        assert_eq!(after["display"], "idle");
+        assert_eq!(with_row(sid, |r| r.evidence_at).expect("row"), ev_at);
+        assert_eq!(with_row(sid, |r| r.evidence_source).expect("row"), ev_src);
+        assert_eq!(keep_awake_view().into_iter().find(|(s, _, _)| s == sid).map(|(_, a, _)| a), awake);
+        assert!(!title_says_busy(sid), "the take check never reads the hint");
+        // The snapshot reads the same projection as the live frame.
+        let in_all = rows_json().into_iter().find(|r| r["sessionId"] == sid).expect("in the snapshot rows");
+        assert_eq!(in_all, after);
+        // A restart carries the row only, never the hint.
+        let row = with_row(sid, |r| r.clone()).expect("row");
+        let body = carried_body(row, now_ms()).expect("serialize");
+        assert!(!String::from_utf8_lossy(&body).contains("oscHint"));
+        unregister(sid);
+    }
+
+    /// The first hook or transcript word clears the hint at once and for
+    /// good, with no new OSC report.
+    #[test]
+    fn the_first_verified_word_clears_the_hint_for_good() {
+        let _g = LOCK.lock();
+        k2_core::test_isolation::assert_no_prod_env();
+        let _db = k2_core::db::init_for_tests();
+        for (i, ev) in [Evidence::LegacyHook("stop"), Evidence::TranscriptTurnEnd, Evidence::TranscriptInterrupt].into_iter().enumerate() {
+            let sid = format!("7501cccc-0000-4000-8000-00000000000{i}");
+            reg(&sid, "mytui");
+            apply_osc_hint(&sid, 1, waiting(), true);
+            assert_eq!(osc_hint(&sid), waiting());
+            apply(&sid, ev);
+            assert_eq!(osc_hint(&sid), None, "{ev:?} clears it");
+            apply_osc_hint(&sid, 2, waiting(), true);
+            assert_eq!(osc_hint(&sid), None, "{ev:?}: never again");
+            unregister(&sid);
+        }
+    }
+
+    /// Eligibility holds only while the canonical display is idle: a
+    /// working title hides the hint, back to idle shows it again.
+    #[test]
+    fn the_hint_shows_only_while_the_canonical_display_is_idle() {
+        let _g = LOCK.lock();
+        k2_core::test_isolation::assert_no_prod_env();
+        let _db = k2_core::db::init_for_tests();
+        let sid = "7501dddd-0000-4000-8000-000000000001";
+        reg(sid, "mytui");
+        apply_osc_hint(sid, 1, waiting(), true);
+        assert_eq!(osc_hint(sid), waiting());
+        apply(sid, Evidence::Title(TitleSignal::Working));
+        assert_eq!(row_json(sid).expect("row")["display"], "working");
+        assert_eq!(osc_hint(sid), None, "lost idle: cleared without a new report");
+        apply(sid, Evidence::Title(TitleSignal::Idle));
+        assert_eq!(row_json(sid).expect("row")["display"], "idle");
+        assert_eq!(osc_hint(sid), waiting(), "idle again: the latest report shows");
+        unregister(sid);
+    }
+
+    /// Old generations, a session not ready yet, and anything after the
+    /// PTY's exit are refused.
+    #[test]
+    fn stale_unready_and_post_exit_summaries_are_refused() {
+        let _g = LOCK.lock();
+        k2_core::test_isolation::assert_no_prod_env();
+        let _db = k2_core::db::init_for_tests();
+        let sid = "7501eeee-0000-4000-8000-000000000001";
+        reg(sid, "mytui");
+        apply_osc_hint(sid, 5, waiting(), false);
+        assert_eq!(osc_hint(sid), None, "not ready (adoption not restored)");
+        apply_osc_hint(sid, 5, waiting(), true);
+        assert_eq!(osc_hint(sid), waiting());
+        let busy = Some(OscHint { state: OscHintState::Working, kind: None, progress: Some(10) });
+        apply_osc_hint(sid, 4, busy, true);
+        assert_eq!(osc_hint(sid), waiting(), "an older generation is ignored");
+        // A flood ending in a clear: the clear stands.
+        for g in 6..200 {
+            apply_osc_hint(sid, g, busy, true);
+        }
+        apply_osc_hint(sid, 200, None, true);
+        assert_eq!(osc_hint(sid), None);
+        apply_osc_hint(sid, 201, waiting(), true);
+        apply(sid, Evidence::PtyExited);
+        assert_eq!(osc_hint(sid), None, "the exit wins");
+        apply_osc_hint(sid, 999, waiting(), true);
+        assert_eq!(osc_hint(sid), None, "late reports after the exit never show");
+        unregister(sid);
+    }
 }
+

@@ -42,6 +42,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use k2_core::log_debug;
+use k2_core::terminal::osc_status::{OscStatus, OscSummary};
 use k2_core::terminal::{AlacEvent, DaemonPtySession};
 
 /// The observer's three states (fed to the activity store as title
@@ -121,26 +122,58 @@ fn emit_status(session_id: &str, status: Activity) {
     crate::activity_store::apply_title(session_id, signal);
 }
 
+/// OSC 7501: hand the session's latest program-status summary to the
+/// activity store, and return when its next shown record's time runs out.
+fn deliver_osc(session_id: &str, osc: &OscStatus, summary: &OscSummary) -> Option<tokio::time::Instant> {
+    crate::activity_store::apply_osc_hint(session_id, summary.gen, summary.hint, osc.is_ready());
+    summary.next_expiry.map(tokio::time::Instant::from_std)
+}
+
 /// Spawn the observer for one registered session. Lives and dies with
 /// the PTY: exits on ChildExit or channel close (last Arc dropped). A
 /// force-removed session can't strand a WORKING state: its activity row
 /// goes away in `v2_session_map::unregister`.
+///
+/// It also carries the session's OSC 7501 summaries (latest value only)
+/// to the store, and runs their show-time timer: a record stops showing
+/// on time even when the program prints nothing more.
 pub fn spawn_observer(agent_name: String, session: Arc<DaemonPtySession>) {
     let session_id = session.session_id.to_string();
     let mut rx = session.subscribe_events();
+    let osc = Arc::clone(session.osc_status());
+    let mut osc_rx = osc.subscribe();
     tokio::spawn(async move {
         let mut state = Activity::Idle;
         let mut last_output: Option<tokio::time::Instant> = None;
         // Armed only while WORKING; None = no pending decay.
         let mut grace_deadline: Option<tokio::time::Instant> = None;
+        // OSC 7501: the summary as of subscribing, then each newer one.
+        let initial = osc_rx.borrow_and_update().clone();
+        let mut osc_expiry = deliver_osc(&session_id, &osc, &initial);
+        let mut osc_open = true;
         loop {
-            let next = if let Some(deadline) = grace_deadline {
-                tokio::select! {
-                    ev = rx.recv() => Some(ev),
-                    _ = tokio::time::sleep_until(deadline) => None, // grace expired
+            // A disabled branch still builds its future: park it far out.
+            let far = tokio::time::Instant::now() + Duration::from_secs(86_400);
+            let next = tokio::select! {
+                ev = rx.recv() => Some(ev),
+                _ = tokio::time::sleep_until(grace_deadline.unwrap_or(far)), if grace_deadline.is_some() => None, // grace expired
+                changed = osc_rx.changed(), if osc_open => {
+                    match changed {
+                        Ok(()) => {
+                            let summary = osc_rx.borrow_and_update().clone();
+                            osc_expiry = deliver_osc(&session_id, &osc, &summary);
+                        }
+                        Err(_) => osc_open = false,
+                    }
+                    continue;
                 }
-            } else {
-                Some(rx.recv().await)
+                _ = tokio::time::sleep_until(osc_expiry.unwrap_or(far)), if osc_expiry.is_some() => {
+                    // Hides what ran out and publishes (back through
+                    // `osc_rx`); re-arm for whatever shows next.
+                    osc.expire(std::time::Instant::now());
+                    osc_expiry = osc.summary().next_expiry.map(tokio::time::Instant::from_std);
+                    continue;
+                }
             };
 
             let (title, bell, grace_expired) = match next {

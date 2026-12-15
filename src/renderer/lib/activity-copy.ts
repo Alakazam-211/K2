@@ -4,7 +4,7 @@
 // reason in `crates/k2-core/src/activity/fixtures/reasons.json` that has
 // none.
 
-import type { ActivityDisplay, ActivityRow } from '@/stores/session-events'
+import type { ActivityDisplay, ActivityRow, OscHint } from '@/stores/session-events'
 
 /** The daemon's `STALE_AFTER` (DA29): `unverifiable` starts this long after
  *  the last evidence. */
@@ -74,14 +74,38 @@ export function activityLabel(
   return DISPLAY_LABEL[row.display]
 }
 
-/** A row's tooltip: its label, then why. */
+/** OSC 7501: words for a program's own report about itself. Always said
+ *  as the terminal's claim, never as K2's status ("Needs permission" is
+ *  never used: nothing here is verified). */
+export const OSC_HINT_COPY: Record<OscHint['state'], string> = {
+  working: 'Terminal reports busy',
+  waiting: 'Terminal reports waiting',
+  done: 'Terminal reports done',
+  error: 'Terminal reports an error',
+}
+
+/** The unverified hint's words for an `idle` row ("Terminal reports busy
+ *  (40%)"), or null: a row with any other display, or no hint, says
+ *  nothing more. */
+export function oscHintCopy(row: Pick<ActivityRow, 'display'> & { oscHint?: OscHint | null }): string | null {
+  const h = row.oscHint
+  if (row.display !== 'idle' || !h) return null
+  const words = OSC_HINT_COPY[h.state]
+  if (!words) return null
+  return typeof h.progress === 'number' ? `${words} (${h.progress}%)` : words
+}
+
+/** A row's tooltip: its label, then why, then (idle rows only) what its
+ *  terminal reports, marked unverified. */
 export function activityTitle(
-  row: Pick<ActivityRow, 'display' | 'evidenceAt' | 'staleSince' | 'reason'>,
+  row: Pick<ActivityRow, 'display' | 'evidenceAt' | 'staleSince' | 'reason'> & { oscHint?: OscHint | null },
   now: number,
   skewMs = 0,
 ): string {
   const label = activityLabel(row, now, skewMs)
   const why = REASON_COPY[row.reason]
   const head = label.charAt(0).toUpperCase() + label.slice(1)
-  return why ? `${head} · ${why}` : head
+  const base = why ? `${head} · ${why}` : head
+  const hint = oscHintCopy(row)
+  return hint ? `${base} · ${hint} (unverified)` : base
 }

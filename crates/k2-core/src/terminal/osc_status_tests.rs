@@ -338,7 +338,7 @@ fn scan_all(chunks: &[&[u8]]) -> Vec<(String, bool)> {
 
 #[test]
 fn frames_end_at_bel_or_st_and_survive_every_read_split() {
-    let stream = b"x\x1b]7501;state=working\x07y\x1b]7501;state=done\x1b\\\x1b]133;A\x07\x1b]7501;?\x07\x1bc";
+    let stream: &[u8] = b"x\x1b]7501;state=working\x07y\x1b]7501;state=done\x1b\\\x1b]133;A\x07\x1b]7501;?\x07\x1bc";
     let want: Vec<(String, bool)> = vec![
         ("report:state=working".into(), true),
         ("report:state=done".into(), true),
@@ -386,10 +386,10 @@ fn a_frame_over_4096_bytes_from_osc_through_terminator_is_dropped() {
 
 #[test]
 fn an_esc_that_is_not_st_abandons_the_osc_and_starts_a_new_escape() {
-    assert_eq!(scan_all(&[b"\x1b]7501;state=working\x1b]7501;state=done\x07"]), vec![("report:state=done".to_string(), true)]);
-    assert_eq!(scan_all(&[b"\x1b]7501;state=working\x1bc"]), vec![("ris".to_string(), true)]);
-    assert!(scan_all(&[b"\x1b]7501;state=working\x18\x07"]).is_empty(), "CAN aborts");
-    assert!(scan_all(&[b"\x1b]7501;state=working\x1a\x07"]).is_empty(), "SUB aborts");
+    assert_eq!(scan_all(&[&b"\x1b]7501;state=working\x1b]7501;state=done\x07"[..]]), vec![("report:state=done".to_string(), true)]);
+    assert_eq!(scan_all(&[&b"\x1b]7501;state=working\x1bc"[..]]), vec![("ris".to_string(), true)]);
+    assert!(scan_all(&[&b"\x1b]7501;state=working\x18\x07"[..]]).is_empty(), "CAN aborts");
+    assert!(scan_all(&[&b"\x1b]7501;state=working\x1a\x07"[..]]).is_empty(), "SUB aborts");
 }
 
 #[test]

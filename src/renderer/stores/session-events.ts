@@ -1021,6 +1021,16 @@ export interface ActivityRowCounts {
   commands: number
 }
 
+/** OSC 7501 (0.47.6): what the session's own program last reported about
+ *  itself on its terminal. Unverified and display only: the daemon sends it
+ *  only while nothing verified (hooks, transcripts) speaks for the row and
+ *  the row's display is `idle`. */
+export interface OscHint {
+  state: 'working' | 'waiting' | 'done' | 'error'
+  kind?: 'permission' | 'question' | 'auth'
+  progress?: number
+}
+
 export interface ActivityRow {
   sessionId: string
   agentName: string
@@ -1054,6 +1064,9 @@ export interface ActivityRow {
   staleSince: number | null
   confirmed: boolean
   rev: number
+  /** 0.47.6+: the unverified OSC 7501 hint, or null. Absent from older
+   *  daemons. */
+  oscHint?: OscHint | null
 }
 
 /** RL1 — one workspace's rollup: the highest display across its sessions

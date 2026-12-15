@@ -805,11 +805,54 @@ impl Row {
             "rev": self.rev,
         })
     }
+
+    /// [`Self::to_json`] plus `oscHint`: what the session's program last
+    /// reported about itself on its terminal (OSC 7501), or `null`. The
+    /// hint is the daemon store's, not the row's: it is unverified, display
+    /// only, and never part of the row's state or its saved form.
+    pub fn to_json_with_hint(&self, osc_hint: Option<&crate::terminal::osc_status::OscHint>) -> Value {
+        let mut v = self.to_json();
+        if let Some(o) = v.as_object_mut() {
+            o.insert("oscHint".into(), osc_hint.map_or(Value::Null, |h| h.to_json()));
+        }
+        v
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// OSC 7501: `oscHint` rides the wire projection only (null when
+    /// there is none); the row itself and its serde form never hold it.
+    #[test]
+    fn the_hint_is_projected_beside_the_row_never_into_it() {
+        use crate::terminal::osc_status::{OscBlockedKind, OscHint, OscHintState};
+        let row = Row::new(
+            RowFacts {
+                session_id: "s".into(),
+                agent_name: "a".into(),
+                project_id: None,
+                workspace_path: None,
+                harness: "mytui".into(),
+            },
+            0,
+        );
+        let plain = row.to_json();
+        assert!(plain.get("oscHint").is_none(), "{plain}");
+        let none = row.to_json_with_hint(None);
+        assert_eq!(none["oscHint"], Value::Null);
+        let h = OscHint { state: OscHintState::Waiting, kind: Some(OscBlockedKind::Permission), progress: None };
+        let with = row.to_json_with_hint(Some(&h));
+        assert_eq!(with["oscHint"], json!({ "state": "waiting", "kind": "permission" }));
+        // Everything else is the plain projection.
+        let mut stripped = with.clone();
+        stripped.as_object_mut().expect("object").remove("oscHint");
+        assert_eq!(stripped, plain);
+        let saved = serde_json::to_string(&row).expect("serialize");
+        assert!(!saved.contains("oscHint"), "{saved}");
+        assert_eq!(Reason::ALL.len(), 28, "no new reason");
+    }
 
     /// DA31: the vocabulary is pinned by `fixtures/reasons.json`, the
     /// list the renderer's copy test (S5) reads. Regenerate with

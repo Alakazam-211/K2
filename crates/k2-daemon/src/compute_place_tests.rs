@@ -1429,6 +1429,20 @@ fn priority_and_ci_get_a_longer_default_stall() {
     assert_eq!(stall_for(&off, JobTier::Ci, &f, day), None, "off is off");
     assert_eq!(stall_for(&none, JobTier::Priority, &f, 7200), None, "not shorter than its --timeout");
     assert_eq!(stall_for(&none, JobTier::Priority, &[], day), None, "a node without `stall`");
+    // 0.47.6: no ask, a long expected run: 1.5× it (`--expect 45m` →
+    // 67.5 min, not 30), at most half the wall clock; an ask still wins.
+    let expect = JobCtl { expect_secs: Some(2700), ..Default::default() };
+    assert_eq!(stall_for(&expect, JobTier::Normal, &f, day), Some(4050), "--expect 45m");
+    assert_eq!(stall_for(&expect, JobTier::Normal, &f, 7200), Some(3600), "at most half its --timeout");
+    assert_eq!(stall_for(&expect, JobTier::Priority, &f, day), Some(7200), "never below the tier's default");
+    let short = JobCtl { expect_secs: Some(300), ..Default::default() };
+    assert_eq!(stall_for(&short, JobTier::Normal, &f, day), Some(1800), "a short job keeps the default");
+    let history = JobCtl { est_history_secs: Some(3600), ..Default::default() };
+    assert_eq!(stall_for(&history, JobTier::Normal, &f, day), Some(5400), "its history when it said nothing");
+    let ignored = JobCtl { expect_secs: Some(36_000), est_history_secs: Some(1500), expect_ignored_until: Some(1), ..Default::default() };
+    assert_eq!(stall_for(&ignored, JobTier::Normal, &f, day), Some(2250), "an ignored --expect doesn't stretch it");
+    let asked_long = JobCtl { stall_secs: Some(600), expect_secs: Some(2700), ..Default::default() };
+    assert_eq!(stall_for(&asked_long, JobTier::Normal, &f, day), Some(600), "an explicit --stall-timeout wins");
     let plan: Plan = serde_json::from_value(serde_json::json!({
         "job_id": "j1", "node_id": "n1", "workspace_id": "w1", "workspace_label": "k2", "requested_by": "owner",
         "argv": ["true"], "env": {}, "cwd": null,

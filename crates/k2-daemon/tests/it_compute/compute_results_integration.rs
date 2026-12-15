@@ -683,6 +683,14 @@ async fn a_stalled_job_ends_as_a_result_and_is_never_retried() {
     };
     let p: Value = serde_json::from_str(&plan_json).unwrap();
     assert_eq!(p["stall_secs"], 1800, "{p}");
+    // 0.47.6: with --expect and no --stall-timeout, 1.5× the expected run.
+    let id = submit(port, &ws, &mut n, json!({"node": "s1", "argv": ["true", "expect"], "noSource": true, "timeoutSecs": 7200, "expectSecs": 2000})).await;
+    let p: Value = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        serde_json::from_str(&conn.query_row("SELECT plan_json FROM compute_jobs WHERE id = ?1", params![id], |r| r.get::<_, String>(0)).unwrap()).unwrap()
+    };
+    assert_eq!(p["stall_secs"], 3000, "--expect 2000s: {p}");
     // Priority gets the longer Priority/CI default, not none (here 1 h,
     // so it is shorter than the 2 h --timeout the grant allows).
     k2_core::compute::retry::set_tuning_for_tests(k2_core::compute::retry::Tuning { stall_priority_secs: 3600, ..tuning_for_tests() });

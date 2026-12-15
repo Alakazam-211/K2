@@ -1136,15 +1136,26 @@ pub fn required_features(w: &Want) -> Vec<&'static str> {
 }
 
 /// The stall timeout a plan for a node with `features` carries: the asked
-/// one, else the default — only on nodes that enforce it, and only when
-/// shorter than the wall-clock limit.
+/// one, else the default stretched to the job's expected run time
+/// ([`expected_stall_secs`]) — only on nodes that enforce it, and only
+/// when shorter than the wall-clock limit.
 pub fn stall_for(ctl: &JobCtl, tier: JobTier, features: &[String], max_secs: u64) -> Option<u64> {
     let s = match ctl.stall_secs {
         Some(0) => return None,
         Some(n) => n,
-        None => default_stall_secs(tier),
+        None => default_stall_secs(tier).max(expected_stall_secs(ctl, max_secs)),
     };
     (s > 0 && (s as u64) < max_secs && features.iter().any(|f| f == FEATURE_STALL)).then_some(s as u64)
+}
+
+/// 0.47.6: with no `--stall-timeout`, a job expected to run long (its
+/// `--expect`, else its family's history; the history alone while
+/// `--expect` is ignored for it) gets a stall window of 1.5× that, at
+/// most half its wall clock. 0 when nothing is known.
+pub fn expected_stall_secs(ctl: &JobCtl, max_secs: u64) -> i64 {
+    let est = if ctl.expect_ignored_until.is_some() { ctl.est_history_secs } else { ctl.expect_secs.or(ctl.est_history_secs) };
+    let half = i64::try_from(max_secs / 2).unwrap_or(i64::MAX);
+    est.filter(|e| *e > 0).map(|e| (e.saturating_mul(3) / 2).min(half)).unwrap_or(0)
 }
 
 /// The stall timeout a job gets with no `--stall-timeout` (and no preset

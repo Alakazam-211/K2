@@ -1,26 +1,42 @@
 #!/bin/bash
-# k2-ptyd compatibility CI (prd-k2-ptyd-v1 P66, §12 item 15): the daemon at
-# HEAD against the k2-ptyd binaries of the previous two releases.
+# k2-ptyd compatibility CI (prd-k2-ptyd-v1 P66, §12 item 15): HEAD's
+# controllers against older hosts, and older controllers against HEAD's
+# host, both ways, Linux and macOS.
 #
-#   scripts/ptyd-survival/compat.sh [REV...]     (default: v0.46.3 v0.46.4)
+#   scripts/ptyd-survival/compat.sh [--no-daemon] [REV...]   (default: v0.46.3 v0.46.4)
 #
 # REV is a tag or a commit (K2 compute jobs have the history but no tags:
 # pass the tags' commits, e.g. `$(git rev-parse 'v0.46.3^{commit}')`).
 #
 # For each REV, that release's k2-ptyd is built from its own source (the
-# crate + Cargo.lock from `git archive`, built standalone in a temp dir; the
-# repo is only read), then the HEAD daemon's T1 survival harness runs:
+# crate, the crates it has path dependencies on (kessel-pty, k2-brand),
+# the brand files k2-brand's build reads and Cargo.lock, from `git archive`,
+# built standalone in a temp dir; the repo is only read), with its tests.
+# Then, the old host / new controller way:
 #
-#  1. K2_PTYD_BIN=<old k2-ptyd>: every ptyd launch is the old binary. The
-#     restart, crash, adoption, heartbeat and stop cases must all pass.
-#  2. The S7 upgrade case with the OLD ptyd already running (agents in it)
-#     and HEAD's k2-ptyd as the daemon's binary, minimum version raised:
-#     the daemon asks for an in-place upgrade; a 0.1.x ptyd answers
-#     `unsupported`, and the daemon must keep it and adopt as before.
+#  1. HEAD's host library tests (k2-ptyd's tests/ptyd.rs and fuzz_proto.rs:
+#     handshake refusals with a wrong key or protocol, attach, holds,
+#     upgrade and failed exec) run against REV's k2-ptyd binary.
+#  2. HEAD's restart proof (tests/restart_k5.rs) runs against REV's
+#     binary: a controller killed and replaced resumes the same child; its
+#     upgrade scenario execs REV's running host into HEAD's binary in place.
+#  3. (daemon) K2_PTYD_BIN=<REV's k2-ptyd>: every ptyd launch of HEAD's
+#     daemon is the old binary. The restart, crash, adoption, heartbeat and
+#     stop cases must all pass.
+#  4. (daemon) The S7 upgrade case with the OLD ptyd already running
+#     (agents in it) and HEAD's k2-ptyd as the daemon's binary, minimum
+#     version raised: the daemon asks for an in-place upgrade (a 0.1.x
+#     ptyd answers `unsupported`, and the daemon keeps it and adopts).
 #
-# Any handshake refusal, survival failure, unknown REV or build failure
-# fails the run (exit != 0). Linux and macOS. Never touches the real ~/.k2,
-# the keychain or a running daemon (the harness uses scratch homes).
+# and the new host / old controller way:
+#
+#  5. REV's own host library tests (its tests/ptyd.rs and fuzz_proto.rs,
+#     built against REV's client code) run against HEAD's k2-ptyd binary.
+#
+# --no-daemon skips 3 and 4 (no k2-daemon build). Any handshake refusal,
+# survival failure, unknown REV or build failure fails the run (exit != 0).
+# Never touches the real ~/.k2, the keychain or a running daemon (every
+# case uses scratch homes).
 #
 # Honours CARGO_TARGET_DIR (compute nodes set one).
 set -euo pipefail
@@ -31,17 +47,51 @@ export SHELL="${SHELL:-/bin/bash}"
 # A compute job's checkout belongs to another uid: let git read it.
 g() { git -c safe.directory="$PWD" "$@"; }
 
-revs=("$@")
+daemon=1
+revs=()
+for a in "$@"; do
+    case "$a" in
+        --no-daemon) daemon=0 ;;
+        *) revs+=("$a") ;;
+    esac
+done
 [ ${#revs[@]} -gt 0 ] || revs=(v0.46.3 v0.46.4)
 target="${CARGO_TARGET_DIR:-$PWD/target}"
 work="$(mktemp -d "${TMPDIR:-/tmp}/k2-ptyd-compat-XXXXXX")"
-trap 'rm -rf "$work"' EXIT
+head_bin="$target/debug/k2-ptyd"
+restore_head() { [ -f "$work/k2-ptyd-HEAD" ] && cp "$work/k2-ptyd-HEAD" "$head_bin"; rm -rf "$work"; }
+trap restore_head EXIT
 
-echo "== HEAD $(g rev-parse --short HEAD): building k2-ptyd and the k2-daemon survival harness"
+# test_exes <cargo --message-format=json output>: the integration test
+# executables (kind "test") it built, one per line.
+test_exes() {
+    grep '"kind":\["test"\]' "$1" | sed -n 's/.*"executable":"\([^"]*\)".*/\1/p'
+}
+
+# run_suite <what> <exe…>: run each test executable; all must pass.
+run_suite() {
+    local what="$1"; shift
+    local exe
+    [ $# -gt 0 ] || { echo "FAIL: $what: no test executables" >&2; exit 1; }
+    for exe in "$@"; do
+        echo "   $(basename "$exe")"
+        "$exe" 2>&1 | tail -25
+    done
+}
+
+echo "== HEAD $(g rev-parse --short HEAD): building k2-ptyd, its tests and restart proof"
 cargo build -p k2-ptyd --bins
 head_ptyd="$work/k2-ptyd-HEAD"
-cp "$target/debug/k2-ptyd" "$head_ptyd"
-cargo test -p k2-daemon --test ptyd_survival_integration --no-run
+cp "$head_bin" "$head_ptyd"
+cargo test -p k2-ptyd --no-run --message-format=json > "$work/head-tests.json"
+# (No mapfile: macOS ships bash 3.2.)
+head_lib_tests=()
+while IFS= read -r l; do head_lib_tests+=("$l"); done < <(test_exes "$work/head-tests.json" | grep -E '/(ptyd|fuzz_proto)-[0-9a-f]+$')
+restart_k5=$(test_exes "$work/head-tests.json" | grep -E '/restart_k5-[0-9a-f]+$' || true)
+[ -n "$restart_k5" ] || { echo "FAIL: HEAD has no restart_k5 test" >&2; exit 1; }
+if [ "$daemon" = 1 ]; then
+    cargo test -p k2-daemon --test ptyd_survival_integration --no-run
+fi
 
 upgrade_test=a_restart_upgrades_an_old_ptyd_in_place_or_keeps_one_that_cannot
 results=()
@@ -50,24 +100,50 @@ for rev in "${revs[@]}"; do
     tag="${commit:0:10}"
     src="$work/src-$tag"
     mkdir -p "$src"
-    g archive "$commit" crates/k2-ptyd Cargo.lock | tar -x -C "$src"
+    # The crate, the crates it names by path (one level: kessel-pty and
+    # k2-brand have none of their own), and what k2-brand's build reads.
+    deps=$(g show "$commit:crates/k2-ptyd/Cargo.toml" | sed -n 's/^[A-Za-z0-9_-]* *= *{ *path *= *"\.\.\/\([^"]*\)".*/\1/p')
+    paths=(crates/k2-ptyd Cargo.lock)
+    for d in $deps; do paths+=("crates/$d"); done
+    case " $(echo $deps) " in *" k2-brand "*) paths+=(brand) ;; esac
+    g archive "$commit" "${paths[@]}" | tar -x -C "$src"
     crate="$src/crates/k2-ptyd"
     # Standalone: detach from the workspace, keep the release's dependency pins.
     printf '\n[workspace]\n' >> "$crate/Cargo.toml"
     cp "$src/Cargo.lock" "$crate/Cargo.lock"
-    CARGO_TARGET_DIR="$work/target-$tag" cargo build --manifest-path "$crate/Cargo.toml" --bin k2-ptyd
+    tdir="$work/target-$tag"
+    CARGO_TARGET_DIR="$tdir" cargo build --manifest-path "$crate/Cargo.toml" --bins
+    CARGO_TARGET_DIR="$tdir" cargo test --manifest-path "$crate/Cargo.toml" --no-run --message-format=json > "$work/tests-$tag.json"
+    rev_lib_tests=()
+    while IFS= read -r l; do rev_lib_tests+=("$l"); done < <(test_exes "$work/tests-$tag.json" | grep -E '/(ptyd|fuzz_proto)-[0-9a-f]+$')
     old="$work/k2-ptyd-$tag"
-    cp "$work/target-$tag/debug/k2-ptyd" "$old"
-    echo "== $rev ($tag): $("$old" --version) vs HEAD $("$head_ptyd" --version)"
+    cp "$tdir/debug/k2-ptyd" "$old"
+    echo "== $rev ($tag, path deps: $(echo $deps)): $("$old" --version) vs HEAD $("$head_ptyd" --version)"
 
-    echo "-- $rev 1/2: HEAD daemon, every ptyd launch is $rev's"
-    K2_PTYD_BIN="$old" cargo test -p k2-daemon --test ptyd_survival_integration -- --skip "$upgrade_test" 2>&1 | tee "$work/survival-$tag.log"
-    grep -q "test result: ok. 2 passed" "$work/survival-$tag.log" || { echo "FAIL: $rev: expected the 2 survival cases to pass" >&2; exit 1; }
-    echo "-- $rev 2/2: $rev's ptyd already running, HEAD's k2-ptyd as the daemon's binary, upgrade asked"
-    K2_PTYD_BIN="$head_ptyd" K2_PTYD_PRELAUNCH_BIN="$old" \
-        cargo test -p k2-daemon --test ptyd_survival_integration -- "$upgrade_test" --exact 2>&1 | tee "$work/upgrade-$tag.log"
-    grep -q "test result: ok. 1 passed" "$work/upgrade-$tag.log" || { echo "FAIL: $rev: the upgrade case did not pass" >&2; exit 1; }
-    results+=("ok: HEAD daemon + k2-ptyd from $rev ($tag, $("$old" --version))")
+    echo "-- $rev 1: HEAD's host library tests against $rev's host"
+    cp "$old" "$head_bin"
+    run_suite "$rev 1" ${head_lib_tests[@]+"${head_lib_tests[@]}"}
+    cp "$head_ptyd" "$head_bin"
+
+    echo "-- $rev 2: HEAD's restart proof against $rev's host, upgraded in place to HEAD's"
+    RESTART_PTYD_BIN="$old" RESTART_UPGRADE_TO="$head_ptyd" "$restart_k5" 2>&1 | tail -25
+
+    if [ "$daemon" = 1 ]; then
+        echo "-- $rev 3: HEAD daemon, every ptyd launch is $rev's"
+        K2_PTYD_BIN="$old" cargo test -p k2-daemon --test ptyd_survival_integration -- --skip "$upgrade_test" 2>&1 | tee "$work/survival-$tag.log"
+        grep -q "test result: ok. 2 passed" "$work/survival-$tag.log" || { echo "FAIL: $rev: expected the 2 survival cases to pass" >&2; exit 1; }
+        echo "-- $rev 4: $rev's ptyd already running, HEAD's k2-ptyd as the daemon's binary, upgrade asked"
+        K2_PTYD_BIN="$head_ptyd" K2_PTYD_PRELAUNCH_BIN="$old" \
+            cargo test -p k2-daemon --test ptyd_survival_integration -- "$upgrade_test" --exact 2>&1 | tee "$work/upgrade-$tag.log"
+        grep -q "test result: ok. 1 passed" "$work/upgrade-$tag.log" || { echo "FAIL: $rev: the upgrade case did not pass" >&2; exit 1; }
+    fi
+
+    echo "-- $rev 5: $rev's host library tests (its own client code) against HEAD's host"
+    cp "$head_ptyd" "$tdir/debug/k2-ptyd"
+    run_suite "$rev 5" ${rev_lib_tests[@]+"${rev_lib_tests[@]}"}
+    cp "$old" "$tdir/debug/k2-ptyd"
+
+    results+=("ok: HEAD and $rev ($tag, $("$old" --version)) both ways$([ "$daemon" = 1 ] || echo ", without the daemon cases")")
 done
 
 echo "== P66 compatibility ($(uname -s) $(uname -m)):"

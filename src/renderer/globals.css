@@ -3068,8 +3068,10 @@ html[data-style="terminal"] [data-thread-view-identity]:not([data-compact]) > [d
   height: 0;
   z-index: 0;
   pointer-events: none;
-  /* Glass's rim, as the frost's own: a 0.5px edge, no drop (Veil below). */
+  /* Glass's rim, as the frost's own: a 0.5px edge, as wide in a neck so the
+     neck stays open, no drop (Veil below). */
   --k2-merge-edge: 0.5px;
+  --k2-merge-edge-even: 1;
   --k2-merge-shadow-blur: 0px;
   --k2-merge-shadow-y: 0px;
 }

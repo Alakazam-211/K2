@@ -120,8 +120,8 @@ describe('Obsidian keeps its own glass', () => {
 
   it('its merged outline: a 0.5px edge, no drop, the light catch, in its own tokens', () => {
     expect(decl(page, '.thread-float-merge', '--k2-merge-edge')).toBe('0.5px')
-    // Veil's alone: the edge keeps its width in a neck.
-    expect([...page, ...glass].filter((r) => r.body.includes('--k2-merge-edge-even') && !r.selector.includes('[data-palette="veil"]'))).toEqual([])
+    // As in Veil, the edge keeps its width in a neck, so the neck stays open.
+    expect(decl(page, '.thread-float-merge', '--k2-merge-edge-even')).toBe('1')
     expect(decl(page, '.thread-float-merge', '--k2-merge-shadow-blur')).toBe('0px')
     expect(decl(page, '.thread-float-merge', '--k2-merge-shadow-y')).toBe('0px')
     expect(decl(page, '[data-k2-merge="fill"]', 'backdrop-filter')).toBe('blur(var(--material-blur)) saturate(var(--material-saturate))')

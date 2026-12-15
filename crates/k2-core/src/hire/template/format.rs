@@ -512,7 +512,7 @@ pub fn validate(files: BTreeMap<String, String>, dir: Option<std::path::PathBuf>
         return Err(err(format!("template.toml: at most {MAX_PARAMS} [params]")));
     }
     for (k, p) in &meta.params {
-        if !ident_ok(k) || BUILT_IN_VARS.contains(&k.as_str()) {
+        if !ident_ok(k) || BUILT_IN_VARS.contains(&k.as_str()) || (ex.origin == Origin::Builtin && render::BRAND_VARS.contains(&k.as_str())) {
             return Err(err(format!("template.toml: param '{k}' must be a-z, 0-9, _ (not name, person or open_questions)")));
         }
         if !line_ok(&p.label, 80) || p.max == 0 || p.max > MAX_PARAM_CHARS {
@@ -544,8 +544,13 @@ pub fn validate(files: BTreeMap<String, String>, dir: Option<std::path::PathBuf>
     recipe::validate_member(&m, 0).map_err(|e| err(e.hint.replace("members[0].", "")))?;
 
     // Placeholders: {{name}}, {{person}} and the declared params, nowhere
-    // else (template.toml's own text is checked through [hello]).
-    let vars: BTreeSet<String> = BUILT_IN_VARS.iter().map(|s| s.to_string()).chain(meta.params.keys().cloned()).collect();
+    // else (template.toml's own text is checked through [hello]). A
+    // built-in may also use the brand's names (`render::BRAND_VARS`); a
+    // library template may not, so its placeholders and params read as
+    // they always have.
+    let builtin = ex.origin == Origin::Builtin;
+    let brand = render::BRAND_VARS.iter().filter(|_| builtin).map(|s| s.to_string());
+    let vars: BTreeSet<String> = BUILT_IN_VARS.iter().map(|s| s.to_string()).chain(brand).chain(meta.params.keys().cloned()).collect();
     let mut texts: Vec<(&str, &str)> = files.iter().filter(|(p, _)| p.as_str() != "template.toml").map(|(p, b)| (p.as_str(), b.as_str())).collect();
     if let Some(h) = meta.hello.as_ref() {
         texts.push(("[hello] brief", h.brief.as_str()));

@@ -165,6 +165,9 @@ pub fn replay_hello(workspace: &str) -> Result<Option<String>, HireError> {
     for (k, v) in &l.answers {
         vars.entry(k.clone()).or_insert_with(|| v.clone());
     }
+    if tpl.origin == super::format::Origin::Builtin {
+        super::render::put_brand(&mut vars);
+    }
     let text = super::render::render(&hello.brief, &vars).trim().to_string();
     if text.is_empty() {
         return Ok(None);

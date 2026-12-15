@@ -466,8 +466,19 @@ fn version_steps(pass: &mut Pass<'_>, t: &Template) -> R<()> {
         vars.entry(k.clone()).or_default();
     }
     vars.entry("open_questions".into()).or_default();
-    // Text a lock with no recorded values can't render faithfully.
-    let unsure = |text: &str| legacy && placeholders(text).unwrap_or_default().iter().any(|p| p != "name" && p != "person");
+    // A built-in's brand names are this build's, whatever the lock holds.
+    let builtin = t.origin == Origin::Builtin;
+    if builtin {
+        super::render::put_brand(&mut vars);
+    }
+    // Text a lock with no recorded values can't render faithfully (the
+    // brand's names it can: they are this build's).
+    let unsure = |text: &str| {
+        legacy
+            && placeholders(text).unwrap_or_default().iter().any(|p| {
+                p != "name" && p != "person" && !(builtin && super::render::BRAND_VARS.contains(&p.as_str()))
+            })
+    };
 
     // The answers, where the first apply put them.
     let notes_written: BTreeSet<String> = t

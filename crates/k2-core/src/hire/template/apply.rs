@@ -358,8 +358,20 @@ pub fn fill_note(text: &str, entries: &[(Option<String>, &str)]) -> String {
 /// first-conversation block (templates with questions), then the shared
 /// block.
 pub fn charter(tpl: &Template, vars: &BTreeMap<String, String>, plan: &AnswerPlan<'_>) -> String {
+    charter_with(tpl, vars, plan, &super::render::brand_values())
+}
+
+/// [`charter`] with the shared blocks in `brand`'s names (tests render
+/// another brand's with it).
+pub(crate) fn charter_with(tpl: &Template, vars: &BTreeMap<String, String>, plan: &AnswerPlan<'_>, brand: &[(&'static str, String)]) -> String {
     let mut out = render(tpl.role_md(), vars).trim_end().to_string();
     out.push('\n');
+    // The shared blocks are this product's own text: they always get the
+    // brand's names, whoever wrote the template.
+    let mut ours = vars.clone();
+    for (k, v) in brand {
+        ours.insert(k.to_string(), v.clone());
+    }
     if !plan.role.is_empty() {
         out.push_str("\n## What I know about my work\n\n");
         match plan.by_agent.as_deref() {
@@ -374,7 +386,7 @@ pub fn charter(tpl: &Template, vars: &BTreeMap<String, String>, plan: &AnswerPla
     }
     if !tpl.meta.questions.is_empty() {
         out.push('\n');
-        out.push_str(render(super::AGENT_TEMPLATE_FIRST_CONVERSATION, vars).trim_end());
+        out.push_str(render(super::AGENT_TEMPLATE_FIRST_CONVERSATION, &ours).trim_end());
         out.push('\n');
         if !plan.wiki.is_empty() {
             let links: Vec<String> = plan.wiki.keys().map(|n| format!("[[{}]]", n.trim_end_matches(".md"))).collect();
@@ -391,7 +403,7 @@ pub fn charter(tpl: &Template, vars: &BTreeMap<String, String>, plan: &AnswerPla
     }
     if tpl.meta.shared_block {
         out.push('\n');
-        out.push_str(render(super::AGENT_TEMPLATE_SHARED_BLOCK, vars).trim_end());
+        out.push_str(render(super::AGENT_TEMPLATE_SHARED_BLOCK, &ours).trim_end());
         out.push('\n');
     }
     out
@@ -433,6 +445,9 @@ pub fn workspace_steps(inp: &StepInput<'_>) -> Result<WorkspaceOutcome, HireErro
     let mut vars = inp.vars.clone();
     vars.insert("name".into(), inp.display_name.clone());
     vars.entry("person".into()).or_insert_with(|| super::person_for(inp.caller));
+    if t.origin == super::format::Origin::Builtin {
+        super::render::put_brand(&mut vars);
+    }
 
     // Hire answers: into the starter notes this apply writes, the rest
     // into ROLE.md; the open ones go to the first conversation.
@@ -696,7 +711,10 @@ pub fn workspace_steps(inp: &StepInput<'_>) -> Result<WorkspaceOutcome, HireErro
         kept: prev.as_ref().map(|l| l.kept.clone()).unwrap_or_default(),
         files,
         // What the text was rendered with: the first apply's, kept after.
-        vars: prev.as_ref().map(|l| l.vars.clone()).unwrap_or_else(|| vars.clone()),
+        // The brand's values are this build's at every render, never kept.
+        vars: prev.as_ref().map(|l| l.vars.clone()).unwrap_or_else(|| {
+            if t.origin == super::format::Origin::Builtin { super::render::without_brand(&vars) } else { vars.clone() }
+        }),
         answers: prev.as_ref().map(|l| l.answers.clone()).unwrap_or_else(|| inp.answers.clone()),
         // A first create (a new workspace, also one made again in a folder
         // this template made before): its hello waits here for the agent's

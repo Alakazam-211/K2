@@ -393,12 +393,21 @@ pub fn feed_tag(latest: &[u8]) -> Option<String> {
     (!v.is_empty()).then(|| format!("v{v}"))
 }
 
+/// A brand whose releases aren't on GitHub ([`OURS`] false: brand k5 and
+/// a partner's): this command only checks, and the app installs its own
+/// updates, so the lines say where in the app, and send people to the
+/// brand's site only for an app that can't update itself.
+pub const APP_INSTALLS: &str = "This command only checks. The app installs updates itself:\n  \
+     its menu, Check for Updates\u{2026}, or Settings \u{2192} General.\n\
+     Only if the app can't update itself, download it from:\n  ";
+
 /// `cmd_app_update`'s lines after the first, for the CLI's version `ours`
-/// and the tag. A brand that isn't ours sends people to its site, and
-/// lists the newest release only.
+/// and the tag. A brand whose releases aren't on GitHub says the app
+/// installs it ([`APP_INSTALLS`]), then its site, and lists the newest
+/// release only.
 pub fn app_lines(ours: &str, tag: &str) -> String {
     if !OURS {
-        return format!("  Current: v{ours}\n  Latest:  {tag}\n\nTo update the app, download from:\n  {PUBLIC_SITE}\n");
+        return format!("  Current: v{ours}\n  Latest:  {tag}\n\n{APP_INSTALLS}{PUBLIC_SITE}\n");
     }
     // 0.46.20: a newer tag of another product (0.47.0 is K5) is no update:
     // its line instead of the download lines, as the shell says it.
@@ -1777,9 +1786,12 @@ exit "$(cat "$d/rc")"
     /// shell's `_k2_other_product` says it.
     #[test]
     fn update_app_names_another_product_s_tag_and_offers_no_download() {
-        assert!(app_lines("0.46.20", "v0.46.21").contains("To update the app, download from:"));
+        // Brand k2 names the release page; a brand whose releases aren't on
+        // GitHub says the app installs it, then its site.
+        let offers = |t: &str| t.contains("To update the app, download from:") || t.contains(APP_INSTALLS);
+        assert!(offers(&app_lines("0.46.20", "v0.46.21")));
         if k2_client::brand::OTHER_PRODUCT_FROM.is_none() {
-            assert!(app_lines("0.46.20", "v0.47.0").contains("To update the app, download from:"));
+            assert!(offers(&app_lines("0.46.20", "v0.47.0")));
             return;
         }
         let line = k2_client::update_gate::other_product_line("v0.47.0");
@@ -1827,7 +1839,12 @@ exit "$(cat "$d/rc")"
         let lines = app_lines("1.0.0", "v2.0.0");
         assert_eq!(
             lines,
-            format!("  Current: v1.0.0\n  Latest:  v2.0.0\n\nTo update the app, download from:\n  {PUBLIC_SITE}\n")
+            format!(
+                "  Current: v1.0.0\n  Latest:  v2.0.0\n\n\
+                 This command only checks. The app installs updates itself:\n  \
+                 its menu, Check for Updates\u{2026}, or Settings \u{2192} General.\n\
+                 Only if the app can't update itself, download it from:\n  {PUBLIC_SITE}\n"
+            )
         );
         let refused = [
             refusal(MAX_REDIRS + 1, feed.as_bytes()).expect("past the cap"),

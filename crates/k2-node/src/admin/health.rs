@@ -281,7 +281,10 @@ pub async fn collect(node: &std::sync::Arc<Node>, refresh_updates: bool) -> Heal
     let now = node.now();
     let blocking = tokio::task::spawn_blocking(move || {
         let (swap, pressure) = swap_and_pressure();
-        let updates = if refresh_updates { updates_fact(&home, now) } else { updates_cached(&home) };
+        let mut updates = if refresh_updates { updates_fact(&home, now) } else { updates_cached(&home) };
+        // The reboot flag is read now, never taken from the cached list: a
+        // list checked before a reboot still says "reboot" after it.
+        fold_host_reboot(&mut updates, live_reboot_flag());
         (uptime_secs(), load_milli(), swap, pressure, os_fact(), sleep_fact(), thermal_fact(), encryption_fact(), updates)
     })
     .await;
@@ -330,8 +333,6 @@ pub async fn collect(node: &std::sync::Arc<Node>, refresh_updates: bool) -> Heal
         packages: pkg_health(node),
         leftovers,
     };
-    let host_reboot = node.host.lock().unwrap().reboot_required;
-    fold_host_reboot(&mut h.updates, host_reboot);
     if !h.fits() {
         h.stuck_jobs.truncate(16);
         h.errors.clear();
@@ -342,21 +343,28 @@ pub async fn collect(node: &std::sync::Arc<Node>, refresh_updates: bool) -> Heal
     h
 }
 
-/// The host's own "needs a reboot" flag rides `updates`, even when the
-/// package check hasn't run yet or failed (prd-compute-care-0476 6a): a
-/// node never hides a pending reboot because its update list is missing.
-/// With no list, `updates` holds only the flag (`source` `host`,
-/// `checked_at` 0: no check ran, and the fact stays the same between
-/// reports).
-pub fn fold_host_reboot(updates: &mut Option<Updates>, host_reboot: bool) {
-    if !host_reboot {
-        return;
-    }
+/// This machine's "needs a reboot" flag right now (Linux: Debian's flag
+/// file, or the running kernel's modules gone); `None` on macOS, where the
+/// update list says it.
+fn live_reboot_flag() -> Option<bool> {
+    (!cfg!(target_os = "macos")).then(crate::sysinfo::reboot_required)
+}
+
+/// The reboot flag in `updates` is the host's live one (prd-compute-care-
+/// 0476 6a), never the cached list's: a cached "reboot" from before a
+/// reboot is cleared, a reboot that shows up after the check is added,
+/// and a node with no list yet (the check hasn't run, or failed) still
+/// reports a pending reboot. With no list, `updates` holds only the flag
+/// (`source` `host`, `checked_at` 0: no check ran, and the fact stays the
+/// same between reports). `live` `None` (macOS): the list is left as is.
+pub fn fold_host_reboot(updates: &mut Option<Updates>, live: Option<bool>) {
+    let Some(reboot) = live else { return };
     match updates {
-        Some(u) => u.reboot_required = Some(true),
-        None => {
+        Some(u) => u.reboot_required = Some(reboot),
+        None if reboot => {
             *updates = Some(Updates { pending: None, security: None, reboot_required: Some(true), checked_at: 0, source: "host".into() })
         }
+        None => {}
     }
 }
 
@@ -509,18 +517,35 @@ mod tests {
     #[test]
     fn a_host_reboot_shows_even_without_an_update_list() {
         let mut none = None;
-        fold_host_reboot(&mut none, true);
+        fold_host_reboot(&mut none, Some(true));
         let u = none.expect("the host's reboot flag makes an updates fact");
         assert_eq!((u.reboot_required, u.pending, u.security, u.checked_at, u.source.as_str()), (Some(true), None, None, 0, "host"));
         let mut listed = Some(Updates { pending: Some(2), security: Some(1), reboot_required: Some(false), checked_at: 9, source: "apt".into() });
-        fold_host_reboot(&mut listed, true);
+        fold_host_reboot(&mut listed, Some(true));
         assert_eq!(listed.as_ref().map(|u| (u.reboot_required, u.pending, u.checked_at)), Some((Some(true), Some(2), 9)), "the list stays, the flag joins it");
         let mut quiet = None;
-        fold_host_reboot(&mut quiet, false);
+        fold_host_reboot(&mut quiet, Some(false));
         assert_eq!(quiet, None, "no reboot: nothing invented");
-        let mut kept = Some(Updates { reboot_required: Some(false), checked_at: 9, source: "apt".into(), ..Default::default() });
-        fold_host_reboot(&mut kept, false);
-        assert_eq!(kept.map(|u| u.reboot_required), Some(Some(false)));
+    }
+
+    /// A list checked before a reboot (cached for up to a day) keeps its
+    /// counts but never its old "reboot": after the reboot the live flag
+    /// is false and wins.
+    #[test]
+    fn a_cached_reboot_from_before_a_reboot_is_cleared() {
+        let home = std::env::temp_dir().join(format!("k2-health-cache-{}", std::process::id()));
+        std::fs::create_dir_all(home.join("run")).unwrap();
+        let cached = Updates { pending: Some(4), security: Some(1), reboot_required: Some(true), checked_at: 100, source: "apt".into() };
+        crate::util::atomic_write(&updates_cache(&home), &serde_json::to_vec(&cached).unwrap(), 0o644).unwrap();
+        let mut u = updates_cached(&home);
+        assert_eq!(u.as_ref().and_then(|u| u.reboot_required), Some(true), "the cache still says reboot");
+        fold_host_reboot(&mut u, Some(false));
+        let u = u.expect("the list stays");
+        assert_eq!((u.reboot_required, u.pending, u.security, u.checked_at), (Some(false), Some(4), Some(1), 100));
+        let mut mac = Some(cached.clone());
+        fold_host_reboot(&mut mac, None);
+        assert_eq!(mac, Some(cached), "macOS: the list is left as is");
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]

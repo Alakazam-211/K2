@@ -9,17 +9,28 @@
 //! 3. a connected node refuses work for a foreign lock that is a release
 //!    lock: on a `release`-labelled node, or a lock path naming a release
 //!    (the release Mac's `/var/tmp/k2-release.lock`, `release-lock.sh`).
+//!    A node sends only its first refusal, and a pause, a drain, its
+//!    owner at the keyboard or its availability window come before a
+//!    lock: a connected `release`-labelled node reporting one of those
+//!    can't show a lock, so it counts as a release (unknown is not clear);
+//! 4. the server-wide hold [`HOLD_KEY`] is set (`compute_admin_settings`,
+//!    any non-empty value: the value says why).
 //!
-//! It errs towards "active": a wrong yes only delays a card.
+//! For signal 3 the release Mac must carry the `release` label and list
+//! the release lock in its node policy's `foreign_locks` (the default
+//! lists none). It fails closed: a database error counts as a release.
 
-use rusqlite::Connection;
+use rusqlite::{params, Connection, OptionalExtension};
 
-use k2_core::ci;
 use k2_core::compute::proto::frames::Offer;
-use k2_core::compute::proto::refusal::FOREIGN_LOCK;
-use k2_core::compute::{server_labels, store};
+use k2_core::compute::proto::refusal::{DISK_LOW, FOREIGN_LOCK};
+use k2_core::compute::server_labels;
 
 use crate::compute_displace::RELEASE_LABEL;
+
+/// The server-wide release hold (PRD 6a signal 4). Set and cleared by
+/// whoever runs a release; a command for it comes later.
+pub const HOLD_KEY: &str = "compute.release.hold";
 
 /// A node's live state: `(connected, its last offer)`.
 pub type Live<'a> = &'a dyn Fn(&str) -> (bool, Option<Offer>);
@@ -36,45 +47,76 @@ pub fn release_active(conn: &Connection) -> Option<String> {
 }
 
 pub fn release_active_with(conn: &Connection, live: Live<'_>) -> Option<String> {
-    if let Some(r) = ci::running_runs(conn).into_iter().find(|r| r.kind == "release") {
-        return Some(format!("release run {} is running", r.short()));
+    check(conn, live).unwrap_or_else(|e| Some(format!("the release state couldn't be read ({e})")))
+}
+
+fn check(conn: &Connection, live: Live<'_>) -> rusqlite::Result<Option<String>> {
+    let hold: Option<String> = conn.query_row("SELECT value FROM compute_admin_settings WHERE key = ?1", params![HOLD_KEY], |r| r.get(0)).optional()?;
+    if let Some(why) = hold.map(|v| v.trim().to_string()).filter(|v| !v.is_empty()) {
+        return Ok(Some(format!("a release hold is set ({why})")));
     }
-    let labels = server_labels::all(conn);
-    let release_node = |id: &str| labels.of(id).contains(RELEASE_LABEL);
-    if let Some(why) = release_job(conn, &release_node) {
-        return Some(why);
+    let run: Option<String> = conn
+        .query_row("SELECT id FROM ci_runs WHERE kind = 'release' AND state = 'running' ORDER BY created_at, rowid LIMIT 1", [], |r| r.get(0))
+        .optional()?;
+    if let Some(id) = run {
+        return Ok(Some(format!("release run {} is running", &id[..id.len().min(8)])));
     }
-    for n in store::list_nodes(conn, false).into_iter().filter(|n| n.state == "active") {
-        let (online, offer) = live(&n.id);
-        let Some(r) = offer.and_then(|o| o.refusal).filter(|r| online && r.code == FOREIGN_LOCK) else { continue };
-        if release_node(&n.id) || r.message.contains("release") {
-            return Some(format!("{} holds a release lock", n.name));
+    let release_nodes = release_nodes(conn)?;
+    if let Some(why) = release_job(conn, &release_nodes)? {
+        return Ok(Some(why));
+    }
+    let mut st = conn.prepare("SELECT id, name FROM compute_nodes WHERE state = 'active' ORDER BY name, id")?;
+    let nodes = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    for (id, name) in nodes {
+        let (online, offer) = live(&id);
+        let Some(r) = offer.and_then(|o| o.refusal).filter(|_| online) else { continue };
+        let release_node = release_nodes.contains(&id);
+        if r.code == FOREIGN_LOCK && (release_node || r.message.contains("release")) {
+            return Ok(Some(format!("{name} holds a release lock")));
+        }
+        if release_node && r.code != FOREIGN_LOCK && r.code != DISK_LOW {
+            return Ok(Some(format!("{name} can't show whether it holds a release lock (it reports {})", r.code)));
         }
     }
-    None
+    Ok(None)
+}
+
+/// The nodes carrying this server's `release` label. A label row that
+/// can't be read is an error (fail closed).
+fn release_nodes(conn: &Connection) -> rusqlite::Result<Vec<String>> {
+    let prefix = server_labels::KEY_PREFIX;
+    let mut st = conn.prepare("SELECT key, value FROM compute_admin_settings WHERE substr(key, 1, ?1) = ?2")?;
+    let rows = st.query_map(params![prefix.len() as i64, prefix], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (key, value) = row?;
+        let labels: Vec<String> = serde_json::from_str(&value)
+            .map_err(|e| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e)))?;
+        if labels.iter().any(|l| l == RELEASE_LABEL) {
+            out.push(key[prefix.len()..].to_string());
+        }
+    }
+    Ok(out)
 }
 
 /// The first queued or running job that belongs to a release.
-fn release_job(conn: &Connection, release_node: &dyn Fn(&str) -> bool) -> Option<String> {
-    let mut st = conn
-        .prepare(
-            "SELECT id, state, tier, node_id, json_extract(plan_json, '$.k2ctl.forVersion') FROM compute_jobs \
-             WHERE state IN ('queued', 'assigned', 'preparing', 'running', 'finishing') ORDER BY created_at, id",
-        )
-        .ok()?;
-    let rows = st
-        .query_map([], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<String>>(3)?, r.get::<_, Option<String>>(4)?))
-        })
-        .ok()?;
-    for (id, state, tier, node, for_version) in rows.filter_map(Result::ok) {
+fn release_job(conn: &Connection, release_nodes: &[String]) -> rusqlite::Result<Option<String>> {
+    let mut st = conn.prepare(
+        "SELECT id, state, tier, node_id, json_extract(plan_json, '$.k2ctl.forVersion') FROM compute_jobs \
+         WHERE state IN ('queued', 'assigned', 'preparing', 'running', 'finishing') ORDER BY created_at, id",
+    )?;
+    let rows = st.query_map([], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<String>>(3)?, r.get::<_, Option<String>>(4)?))
+    })?;
+    for row in rows {
+        let (id, state, tier, node, for_version) = row?;
         let short = &id[..id.len().min(8)];
         if let Some(v) = for_version.filter(|v| !v.is_empty()) {
-            return Some(format!("job {short} for {v} is {state}"));
+            return Ok(Some(format!("job {short} for {v} is {state}")));
         }
-        if tier.as_deref() == Some("ci") && node.as_deref().is_some_and(release_node) {
-            return Some(format!("CI job {short} is {state} on a release node"));
+        if tier.as_deref() == Some("ci") && node.as_ref().is_some_and(|n| release_nodes.contains(n)) {
+            return Ok(Some(format!("CI job {short} is {state} on a release node")));
         }
     }
-    None
+    Ok(None)
 }

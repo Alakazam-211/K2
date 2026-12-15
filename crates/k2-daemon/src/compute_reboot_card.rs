@@ -3,23 +3,29 @@
 //! 6 hours, and never while a release is running.
 //!
 //! The headless watch ([`crate::compute_admin`], every 60 s) calls
-//! [`tick`]: it gathers the pending list (this server's own nodes whose
-//! live offer or last health says a reboot is pending) and whether a
-//! release is active ([`crate::compute_release_guard`]); the rules are
-//! `k2_core::compute::reboot_round`. The card goes to the "alerts go to"
-//! workspace's Thread (no Thread there: one note instead, the way the
-//! alerts went), one waiting at a time; a newer list replaces it. A
-//! release starting takes a waiting card down, and so does an empty list.
+//! [`tick`]. Each tick, under the database lock: gather the pending list
+//! (this server's own nodes whose live or last offer, or this boot's
+//! health, says a reboot is pending) and whether a release is active
+//! ([`crate::compute_release_guard`]); decide and plan with
+//! `k2_core::compute::reboot_round`; save. Then, outside the lock: take
+//! down every card the plan names (a card is remembered by workspace,
+//! conversation and id, so one left on an old target or an old pin still
+//! comes down; a failed withdrawal is tried again next tick), and post the
+//! current card to the "alerts go to" workspace's Thread (no Thread there:
+//! one note instead, the way the alerts went). Then record what happened.
+//! A failed post is retried with a backoff.
 //!
 //! A person answers it once ([`run_card`]): "I'll reboot them" (there is
 //! no remote reboot yet, prd item 6b), "Remind me tomorrow", or "Not until
-//! after the next release". "I'll reboot them" is refused while a release
-//! is active.
+//! after the next release". Only the current card on the current target
+//! counts, and nothing is changed while a release is active or settling.
 
 use serde_json::{json, Value as J};
 
 use k2_core::brand::CLI_NAME;
-use k2_core::compute::reboot_round::{self as rr, PendingNode};
+use k2_core::compute::proto::frames::Offer;
+use k2_core::compute::proto::health::Health;
+use k2_core::compute::reboot_round::{self as rr, PendingNode, Posted};
 use k2_core::compute::{self, admin, server_labels, store};
 use k2_core::log_debug;
 use k2_core::overlay;
@@ -33,12 +39,13 @@ pub(crate) const CARD_ACTION: &str = "compute.reboot-round";
 const DEDUPE: &str = "compute-reboot-round";
 const TITLE: &str = "compute nodes need a reboot";
 
-/// Does this node need a reboot? Its live offer says so, or its last
-/// health report does (one from this boot when it is connected: a report
-/// from before a reboot is old news).
-fn needs_reboot(online: bool, offer: Option<&compute::proto::frames::Offer>, health: Option<&compute::proto::health::Health>) -> bool {
-    let reported = |h: &compute::proto::health::Health| h.updates.as_ref().and_then(|u| u.reboot_required) == Some(true);
-    match offer.filter(|_| online) {
+/// Does this node need a reboot? Its offer (live, or the last one it sent)
+/// says so, or its last health report does when that report is from the
+/// offer's boot (a report from before a reboot is old news). With no
+/// offer at all, the last health report.
+fn needs_reboot(offer: Option<&Offer>, health: Option<&Health>) -> bool {
+    let reported = |h: &Health| h.updates.as_ref().and_then(|u| u.reboot_required) == Some(true);
+    match offer {
         Some(o) => o.host.as_ref().is_some_and(|h| h.reboot_required) || health.is_some_and(|h| h.boot_id == o.boot_id && reported(h)),
         None => health.is_some_and(reported),
     }
@@ -52,9 +59,10 @@ pub fn pending_with(conn: &Connection, live: Live<'_>) -> Vec<PendingNode> {
         .into_iter()
         .filter(|n| n.state == "active" && !n.is_tenant())
         .filter_map(|n| {
-            let (online, offer) = live(&n.id);
+            let (online, live_offer) = live(&n.id);
+            let offer = if online { live_offer } else { n.last_offer.clone() };
             let health = admin::health(conn, &n.id).map(|(_, h)| h);
-            needs_reboot(online, offer.as_ref(), health.as_ref()).then(|| PendingNode {
+            needs_reboot(offer.as_ref(), health.as_ref()).then(|| PendingNode {
                 release: labels.of(&n.id).contains(RELEASE_LABEL),
                 id: n.id,
                 name: n.name,
@@ -70,7 +78,7 @@ pub fn tick(now: i64) {
 }
 
 pub(crate) fn tick_with(now: i64, live: Live<'_>) {
-    let (decision, to) = {
+    let (plan, nodes) = {
         let db = k2_core::db::shared();
         let conn = db.lock();
         let mut st = rr::load(&conn);
@@ -78,163 +86,214 @@ pub(crate) fn tick_with(now: i64, live: Live<'_>) {
         let pending = pending_with(&conn, live);
         let release = guard::release_active_with(&conn, live);
         let d = rr::decide(&mut st, pending, release, now);
+        let target = admin::setting(&conn, admin::ALERTS_TO);
+        let plan = rr::plan(&mut st, d.cards_down(), target.as_deref(), now);
         if st != before {
+            // Nothing goes out unless the ask is saved first: a failed save
+            // never turns into a post every minute.
             if let Err(e) = rr::save(&conn, &st, now) {
                 log_debug!("[compute] reboot card state not saved: {e}");
+                return;
             }
         }
-        let to = admin::setting(&conn, admin::ALERTS_TO);
-        match &d {
-            rr::Decision::Ask(nodes) => {
-                let names: Vec<&str> = nodes.iter().map(|n| n.name.as_str()).collect();
-                store::record_event(&conn, "controller", "reboot_card", None, to.as_deref(), None, json!({"nodes": names}));
-            }
-            rr::Decision::Held { reason, take_down: true } => {
-                store::record_event(&conn, "controller", "reboot_card_held", None, to.as_deref(), None, json!({"release": reason}));
-            }
-            _ => {}
-        }
-        (d, to)
+        let nodes: Vec<PendingNode> = st.pending.iter().filter(|n| st.raised.contains(&n.id)).cloned().collect();
+        (plan, nodes)
     };
-    match decision {
-        rr::Decision::Ask(nodes) => present(to.as_deref(), &nodes, now),
-        rr::Decision::Held { take_down: true, .. } | rr::Decision::Clear { take_down: true } => {
-            take_down(to.as_deref(), now);
+    let gone: Vec<Posted> = plan.withdraw.iter().filter(|p| withdraw(p)).cloned().collect();
+    let sent = plan.post.as_ref().map(|(ws, generation, alert)| deliver(ws, *generation, *alert, &nodes));
+    if gone.is_empty() && sent.is_none() {
+        return;
+    }
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    let mut st = rr::load(&conn);
+    for p in &gone {
+        rr::withdrawn(&mut st, p);
+        store::record_event(&conn, "controller", "reboot_card_withdrawn", None, Some(&p.project), None, json!({"generation": p.generation}));
+    }
+    match sent {
+        Some(Ok(p)) => {
+            let names: Vec<&str> = nodes.iter().map(|n| n.name.as_str()).collect();
+            let kind = if p.card.is_some() { "card" } else { "note" };
+            store::record_event(&conn, "controller", "reboot_card", None, Some(&p.project), None, json!({"nodes": names, "generation": p.generation, "as": kind}));
+            rr::delivered(&mut st, p);
         }
-        _ => {}
+        Some(Err(e)) => {
+            log_debug!("[compute] reboot card not delivered: {e}");
+            rr::failed(&mut st, now);
+        }
+        None => {}
+    }
+    if let Err(e) = rr::save(&conn, &st, now) {
+        log_debug!("[compute] reboot card state not saved: {e}");
     }
 }
 
-fn action(nodes: &[PendingNode]) -> overlay::CardAction {
+fn action(generation: u64, project: &str, nodes: &[PendingNode]) -> overlay::CardAction {
     overlay::CardAction {
         id: CARD_ACTION.to_string(),
-        params: json!({"nodes": nodes.iter().map(|n| n.id.as_str()).collect::<Vec<_>>()}),
+        params: json!({"generation": generation, "project": project, "nodes": nodes.iter().map(|n| n.id.as_str()).collect::<Vec<_>>()}),
         dedupe: DEDUPE.to_string(),
         result: None,
         view: None,
     }
 }
 
-/// Post the card (replacing one that waits). No "alerts go to" workspace:
-/// nothing is delivered, as with the alerts.
-fn present(to: Option<&str>, nodes: &[PendingNode], now: i64) {
+/// Post the card for `generation` on `ws`'s pinned Thread (an alert
+/// pushes; a refresh after a node left doesn't). No Thread: an alert goes
+/// as a note (it can't be withdrawn), a refresh as nothing.
+fn deliver(ws: &str, generation: u64, alert: bool, nodes: &[PendingNode]) -> Result<Posted, String> {
     let prompt = rr::prompt(nodes, CLI_NAME);
-    k2_core::agent_hooks::emit(k2_core::agent_hooks::HookEvent::SyncSettings, json!({"compute": "reboot_card", "text": prompt}));
-    let Some(ws) = to else { return };
+    if alert {
+        k2_core::agent_hooks::emit(k2_core::agent_hooks::HookEvent::SyncSettings, json!({"compute": "reboot_card", "text": prompt}));
+    }
     #[cfg(test)]
     {
-        let _ = now;
-        test_seams::record_card(ws, &prompt, &action(nodes).params);
+        test_seams::post_fails()?;
     }
-    #[cfg(not(test))]
+    let Some(conv) = crate::overlay_routes::pinned_chat_of(ws) else {
+        if alert {
+            crate::compute_admin::deliver_note(Some(ws), None, TITLE, &format!("[{CLI_NAME} compute alert] {prompt}"));
+        }
+        return Ok(Posted { generation, project: ws.to_string(), conversation: None, card: None });
+    };
+    let audience = if alert { crate::overlay_routes::CardAudience::AgentPost } else { crate::overlay_routes::CardAudience::Logins(Vec::new()) };
     match crate::overlay_routes::present_action_card(
-        None,
+        Some(&conv),
         ws,
         &prompt,
         &rr::answer::ALL,
-        action(nodes),
+        action(generation, ws, nodes),
         true,
-        now + overlay::DEFAULT_CARD_EXPIRY_SECS,
-        crate::overlay_routes::CardAudience::AgentPost,
-    ) {
-        Ok(crate::overlay_routes::Presented::NoThread) => {
-            crate::compute_admin::deliver_note(Some(ws), None, TITLE, &format!("[{CLI_NAME} compute alert] {prompt}"))
-        }
-        Ok(_) => {}
-        Err(e) => log_debug!("[compute] reboot card on {ws}: {e}"),
+        overlay::now_secs() + overlay::DEFAULT_CARD_EXPIRY_SECS,
+        audience,
+    )? {
+        crate::overlay_routes::Presented::Card { id, .. } => Ok(Posted { generation, project: ws.to_string(), conversation: Some(conv), card: Some(id) }),
+        other => Err(format!("the card wasn't posted: {other:?}")),
     }
 }
 
-/// Take down a waiting card. Returns how many came down.
-fn take_down(to: Option<&str>, now: i64) -> usize {
-    let Some(ws) = to else { return 0 };
+/// Take a card down. `true` once it is gone (withdrawn now, or no longer
+/// waiting: answered, expired or replaced); `false` to try again.
+fn withdraw(p: &Posted) -> bool {
+    let (Some(conv), Some(card)) = (p.conversation.as_deref(), p.card.as_deref()) else { return true };
     #[cfg(test)]
-    {
-        let _ = now;
-        test_seams::record_take_down(ws);
-        0
+    if test_seams::void_fails() {
+        return false;
     }
-    #[cfg(not(test))]
-    {
-        let Some(conv) = crate::overlay_routes::pinned_chat_of(ws) else { return 0 };
-        let waiting = match overlay::pending_action_cards(&conv, CARD_ACTION, DEDUPE, now) {
-            Ok(w) => w,
+    match overlay::pending_action_cards(conv, CARD_ACTION, DEDUPE, overlay::now_secs()) {
+        Ok(waiting) if !waiting.iter().any(|w| w == card) => true,
+        Ok(_) => match overlay::void_card(conv, &p.project, card, None) {
+            Ok(cb) => {
+                crate::overlay_routes::publish_action_frame(&cb);
+                true
+            }
             Err(e) => {
-                log_debug!("[compute] reboot card: waiting cards on {conv}: {e}");
-                return 0;
+                log_debug!("[compute] reboot card {card}: withdraw: {e}");
+                false
             }
-        };
-        let mut n = 0;
-        for id in waiting {
-            match overlay::void_card(&conv, ws, &id, None) {
-                Ok(cb) => {
-                    crate::overlay_routes::publish_action_frame(&cb);
-                    n += 1;
-                }
-                Err(e) => log_debug!("[compute] reboot card: take down {id}: {e}"),
-            }
+        },
+        Err(e) => {
+            log_debug!("[compute] reboot card {card}: waiting cards: {e}");
+            false
         }
-        n
     }
 }
 
 /// A person's answer (the answer route already checked it is a person and
 /// one of the card's options).
-pub(crate) fn run_card(answer: &str, by: &str) -> Result<J, String> {
-    run_card_with(answer, by, compute::now(), &guard::live)
+pub(crate) fn run_card(params: &J, answer: &str, by: &str) -> Result<J, String> {
+    run_card_with(params, answer, by, clock(), &guard::live)
 }
 
-pub(crate) fn run_card_with(answer: &str, by: &str, now: i64, live: Live<'_>) -> Result<J, String> {
+/// The answer's clock (tests move it with the watch's).
+fn clock() -> i64 {
+    #[cfg(test)]
+    if let Some(t) = test_seams::now() {
+        return t;
+    }
+    compute::now()
+}
+
+pub(crate) fn run_card_with(params: &J, answer: &str, by: &str, now: i64, live: Live<'_>) -> Result<J, String> {
     let db = k2_core::db::shared();
     let conn = db.lock();
-    if answer == rr::answer::ACK {
-        if let Some(why) = guard::release_active_with(&conn, live) {
-            return Err(format!("A release is running ({why}): reboot nothing until it ends. You'll be asked again after it."));
-        }
-    }
     let mut st = rr::load(&conn);
+    let generation = params.get("generation").and_then(J::as_u64).unwrap_or(0);
+    let project = params.get("project").and_then(J::as_str).unwrap_or("");
+    let target = admin::setting(&conn, admin::ALERTS_TO);
+    rr::check_card(&st, generation, project, target.as_deref())?;
+    if let Some(why) = guard::release_active_with(&conn, live) {
+        rr::note_release(&mut st, why.clone(), now);
+        rr::save(&conn, &st, now)?;
+        return Err(format!("A release is running ({why}), so nothing was changed. You'll be asked again after it."));
+    }
+    if let Some(why) = rr::settling(&st, now) {
+        return Err(format!("A release only just ended ({why}), so nothing was changed. You'll be asked again in a few minutes."));
+    }
     rr::apply_answer(&mut st, answer, now)?;
+    let pending = pending_with(&conn, live);
     rr::save(&conn, &st, now)?;
-    store::record_event(&conn, by, "reboot_card_answer", None, None, None, json!({"answer": answer}));
+    store::record_event(&conn, by, "reboot_card_answer", None, Some(project), None, json!({"answer": answer, "generation": generation}));
     let message = match answer {
-        rr::answer::ACK if st.pending.is_empty() => "No node needs a reboot any more.".to_string(),
-        rr::answer::ACK => format!("Noted. Reboot one at a time: {}.", rr::names(&st.pending)),
+        rr::answer::ACK if pending.is_empty() => "No node needs a reboot any more.".to_string(),
+        rr::answer::ACK => format!("Noted. Reboot one at a time, as the card says: {}.", rr::names(&pending)),
         rr::answer::DEFER => "You'll be asked again tomorrow.".to_string(),
         _ => "You'll be asked again after the next release.".to_string(),
     };
-    Ok(json!({"message": message, "nodes": st.pending.iter().map(|n| n.name.as_str()).collect::<Vec<_>>()}))
+    Ok(json!({"message": message, "nodes": pending.iter().map(|n| n.name.as_str()).collect::<Vec<_>>()}))
 }
 
+/// Test seams: the next N posts or withdrawals fail; the answer's clock.
 #[cfg(test)]
 pub(crate) mod test_seams {
-    use std::sync::Mutex;
+    use std::cell::Cell;
 
-    /// `(workspace, prompt, the card action's params)`.
-    static CARDS: Mutex<Vec<(String, String, serde_json::Value)>> = Mutex::new(Vec::new());
-    static TAKE_DOWNS: Mutex<Vec<String>> = Mutex::new(Vec::new());
-
-    pub(super) fn record_card(ws: &str, prompt: &str, params: &serde_json::Value) {
-        CARDS.lock().unwrap().push((ws.to_string(), prompt.to_string(), params.clone()));
+    thread_local! {
+        static FAIL_POSTS: Cell<u32> = const { Cell::new(0) };
+        static FAIL_VOIDS: Cell<u32> = const { Cell::new(0) };
     }
 
-    pub(super) fn record_take_down(ws: &str) {
-        TAKE_DOWNS.lock().unwrap().push(ws.to_string());
+    thread_local! {
+        static NOW: Cell<Option<i64>> = const { Cell::new(None) };
     }
 
-    /// Cards posted to `ws`, `(prompt, params)` (taken).
-    pub fn take_cards(ws: &str) -> Vec<(String, serde_json::Value)> {
-        let mut g = CARDS.lock().unwrap();
-        let (mine, rest): (Vec<_>, Vec<_>) = g.drain(..).partition(|(w, _, _)| w == ws);
-        *g = rest;
-        mine.into_iter().map(|(_, p, v)| (p, v)).collect()
+    /// The clock an answer on the route reads.
+    pub fn set_now(t: Option<i64>) {
+        NOW.with(|c| c.set(t));
     }
 
-    /// How many take-downs `ws` saw (taken).
-    pub fn take_take_downs(ws: &str) -> usize {
-        let mut g = TAKE_DOWNS.lock().unwrap();
-        let n = g.iter().filter(|w| *w == ws).count();
-        g.retain(|w| w != ws);
-        n
+    pub(super) fn now() -> Option<i64> {
+        NOW.with(Cell::get)
+    }
+
+    pub fn fail_posts(n: u32) {
+        FAIL_POSTS.with(|c| c.set(n));
+    }
+
+    pub fn fail_voids(n: u32) {
+        FAIL_VOIDS.with(|c| c.set(n));
+    }
+
+    fn take(c: &'static std::thread::LocalKey<Cell<u32>>) -> bool {
+        c.with(|v| {
+            let n = v.get();
+            if n > 0 {
+                v.set(n - 1);
+            }
+            n > 0
+        })
+    }
+
+    pub(super) fn post_fails() -> Result<(), String> {
+        if take(&FAIL_POSTS) {
+            return Err("injected post failure".into());
+        }
+        Ok(())
+    }
+
+    pub(super) fn void_fails() -> bool {
+        take(&FAIL_VOIDS)
     }
 }
 

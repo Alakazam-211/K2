@@ -1,39 +1,66 @@
 //! The reboot card and the release guard (prd-compute-care-0476 6a), on a
-//! scoped DB with fake live offers (never a real node, never a real Thread).
+//! scoped DB, a temp HOME and real Thread cards (posted, replaced,
+//! withdrawn and answered through the production paths), with fake live
+//! offers (never a real node).
 
 use std::collections::{BTreeMap, HashMap};
 
 use k2_core::ci::{self as ci, run_state};
-use k2_core::compute::proto::crypto;
-use k2_core::compute::proto::frames::{self, Control, JobLimits, Offer, Plan, Refusal};
-use k2_core::compute::proto::health::{ExecutorFact, Health, Updates};
+use k2_core::compute::proto::frames::{self, Control, JobLimits, Plan, Refusal};
+use k2_core::compute::proto::health::{ExecutorFact, Updates};
 use k2_core::compute::proto::host::HostFacts;
-use k2_core::compute::proto::refusal::FOREIGN_LOCK;
+use k2_core::compute::proto::refusal::{self as prefusal, NodeView, FOREIGN_LOCK};
 use k2_core::compute::reboot_round::{answer, SETTLE_SECS};
-use rusqlite::Connection;
+use k2_core::db::schema::WorkspaceSession;
 
 use super::*;
 
 const NOW: i64 = 2_000_000_000;
 
-struct Fx {
-    _db: k2_core::db::TestDbGuard,
-    ws: String,
+struct Ws {
+    id: String,
+    handle: String,
+    conv: String,
 }
 
-/// A scoped DB, a workspace the alerts go to.
-fn fx() -> Fx {
+struct Fx {
+    _db: k2_core::db::TestDbGuard,
+    _home: crate::test_support::TempHome,
+    a: Ws,
+    b: Ws,
+}
+
+/// A workspace with its pinned Chat (the Thread the card goes on).
+fn seed(tag: &str) -> Ws {
+    let handle = format!("{tag}{}", &uuid::Uuid::new_v4().simple().to_string()[..6]);
+    let id = uuid::Uuid::new_v4().to_string();
+    let conv = uuid::Uuid::new_v4().to_string();
+    with_conn(|c| {
+        c.execute("INSERT INTO projects (id, name, path, handle) VALUES (?1, ?2, ?3, ?2)", rusqlite::params![id, handle, format!("/tmp/k2-reboot-test/{handle}")])
+            .unwrap();
+        WorkspaceSession::upsert(c, &format!("ws-{conv}"), &id, None, Some(&conv), "claude", "system", "running").unwrap();
+    });
+    Ws { id, handle, conv }
+}
+
+/// Temp HOME, a scoped DB, two workspaces; the alerts go to `a` (or
+/// nowhere yet).
+fn fx_with(target: bool) -> Fx {
+    let home = crate::test_support::TempHome::new();
     let db = k2_core::db::scoped_for_test();
-    let ws = format!("ws-reboot-{}", crypto::random_id().unwrap());
-    let h = k2_core::db::shared();
-    let conn = h.lock();
-    conn.execute(
-        "INSERT INTO projects (id, name, path, handle) VALUES (?1, ?2, ?3, ?2)",
-        rusqlite::params![ws, format!("it-{ws}"), format!("/tmp/k2-reboot-test/{ws}")],
-    )
-    .unwrap();
-    admin::set_setting(&conn, admin::ALERTS_TO, Some(&ws), "owner", 1).unwrap();
-    Fx { _db: db, ws }
+    let (a, b) = (seed("opsa"), seed("opsb"));
+    if target {
+        set_target(&a);
+    }
+    Fx { _db: db, _home: home, a, b }
+}
+
+fn fx() -> Fx {
+    fx_with(true)
+}
+
+fn set_target(ws: &Ws) {
+    with_conn(|c| admin::set_setting(c, admin::ALERTS_TO, Some(&ws.id), "owner", 1).unwrap());
 }
 
 fn with_conn<T>(f: impl FnOnce(&Connection) -> T) -> T {
@@ -85,6 +112,30 @@ fn offer(boot: &str, reboot: bool, refusal: Option<Refusal>) -> Offer {
     }
 }
 
+/// The refusal a node really sends: `node_refusal` over its live view
+/// (one refusal, in the node's order).
+fn node_sends(control: Control, unavailable: &[String], lock: Option<&str>) -> Option<Refusal> {
+    let tools = BTreeMap::new();
+    let none: [String; 0] = [];
+    prefusal::node_refusal(&NodeView {
+        control,
+        unavailable,
+        foreign_lock: lock,
+        disk_free_bytes: 100 << 30,
+        disk_floor_bytes: 30 << 30,
+        workspaces_allow: &none,
+        tools: &tools,
+        running: 0,
+        parallel_max: 2,
+        exclusive_running: false,
+        free_cpu_millis: 8000,
+        free_mem_bytes: 16 << 30,
+        network_none: false,
+        network_none_enforced: false,
+        free_gpus: 0,
+    })
+}
+
 /// Fake live sessions: node id → (connected, offer). Others are offline.
 type Lives = HashMap<String, (bool, Option<Offer>)>;
 
@@ -96,8 +147,38 @@ fn guard(lives: &Lives) -> Option<String> {
     with_conn(|c| guard::release_active_with(c, &|id| lives.get(id).cloned().unwrap_or((false, None))))
 }
 
-fn names_on(card: &(String, J)) -> usize {
-    card.1["nodes"].as_array().expect("nodes param").len()
+/// The reboot cards waiting on `ws`'s Thread.
+fn waiting(ws: &Ws) -> Vec<String> {
+    waiting_on(&ws.conv)
+}
+
+fn waiting_on(conv: &str) -> Vec<String> {
+    overlay::pending_action_cards(conv, CARD_ACTION, DEDUPE, overlay::now_secs()).unwrap()
+}
+
+fn choice(ws: &Ws, card: &str) -> k2_core::overlay::doc::ChoiceBody {
+    overlay::get_thread_doc(&ws.conv, card).unwrap().unwrap_or_else(|| panic!("card {card}")).choice.expect("a choice")
+}
+
+fn status(ws: &Ws, card: &str) -> String {
+    choice(ws, card).status
+}
+
+fn one_card(ws: &Ws) -> String {
+    let w = waiting(ws);
+    assert_eq!(w.len(), 1, "one reboot card on {}: {w:?}", ws.handle);
+    w[0].clone()
+}
+
+/// A person's answer on the Thread route (`POST /cli/thread/answer`).
+fn tap(author: &str, ws: &Ws, card: &str, label: &str) -> (String, J) {
+    let b = json!({ "addr": ws.handle, "id": card, "answer": label, "client": "phone" });
+    let r = crate::overlay_routes::dispatch_post_as("/cli/thread/answer", &HashMap::new(), b.to_string().as_bytes(), author);
+    (r.status.to_string(), serde_json::from_str(&r.body).unwrap_or_else(|e| panic!("{e}: {}", r.body)))
+}
+
+fn events(kind: &str) -> i64 {
+    with_conn(|c| c.query_row("SELECT COUNT(*) FROM compute_events WHERE kind = ?1", [kind], |r| r.get(0)).unwrap())
 }
 
 fn job(conn: &Connection, id: &str, node: &str, ws: &str, tier: &str, for_version: Option<&str>) {
@@ -150,7 +231,7 @@ fn job(conn: &Connection, id: &str, node: &str, ws: &str, tier: &str, for_versio
 }
 
 /// Six nodes whose updates need a reboot: no per-node alert at all, one
-/// card naming all six; the same six stay quiet; a seventh asks once more.
+/// card naming all six; the same six stay quiet; a seventh replaces it.
 #[test]
 fn six_nodes_raise_one_card_and_no_per_node_alerts() {
     let f = fx();
@@ -159,45 +240,50 @@ fn six_nodes_raise_one_card_and_no_per_node_alerts() {
     for id in &ids {
         crate::compute_admin::on_health(id, health("b1", true));
     }
-    let alerts = crate::compute_admin::test_seams::take_messages(&f.ws);
+    let alerts = crate::compute_admin::test_seams::take_messages(&f.a.id);
     assert!(alerts.is_empty(), "a pending reboot is no alert of its own: {alerts:?}");
 
     let lives = Lives::new();
     tick(NOW, &lives);
-    let cards = test_seams::take_cards(&f.ws);
-    assert_eq!(cards.len(), 1, "one card, not six: {cards:?}");
-    assert_eq!(names_on(&cards[0]), 6);
+    let first = one_card(&f.a);
+    let c = choice(&f.a, &first);
+    assert!(c.prompt.starts_with("6 compute nodes need a reboot"), "{}", c.prompt);
     for id in &ids {
-        assert!(cards[0].0.contains(&format!("box-{id}")), "{}", cards[0].0);
+        assert!(c.prompt.contains(&format!("box-{id}")), "{}", c.prompt);
     }
-    assert!(cards[0].0.starts_with("6 compute nodes need a reboot"), "{}", cards[0].0);
+    assert_eq!(c.options.iter().map(|o| o.label.as_str()).collect::<Vec<_>>(), answer::ALL);
     for t in [NOW + 60, NOW + 120, NOW + 3600] {
         tick(t, &lives);
     }
-    assert!(test_seams::take_cards(&f.ws).is_empty(), "the same six: quiet");
+    assert_eq!(one_card(&f.a), first, "the same six: the same card");
 
     with_conn(|c| add_node(c, "n7"));
     crate::compute_admin::on_health("n7", health("b1", true));
     tick(NOW + 7200, &lives);
-    let cards = test_seams::take_cards(&f.ws);
-    assert_eq!(cards.len(), 1, "{cards:?}");
-    assert_eq!(names_on(&cards[0]), 7, "a seventh node asks again, with every node");
-    let events: i64 = with_conn(|c| c.query_row("SELECT COUNT(*) FROM compute_events WHERE kind = 'reboot_card'", [], |r| r.get(0)).unwrap());
-    assert_eq!(events, 2, "each card is audited once");
+    let second = one_card(&f.a);
+    assert_ne!(second, first, "a seventh node: a new card");
+    assert_eq!(status(&f.a, &first), "voided", "the old card is gone");
+    assert!(choice(&f.a, &second).prompt.starts_with("7 compute nodes need a reboot"));
+    assert_eq!(events("reboot_card"), 2, "each card is audited once, when it went out");
 }
 
 /// A live offer's host flag counts; a health report from before the
-/// node's current boot does not; a node shared with this server (a
+/// node's current boot does not, also when the node is offline and its
+/// last offer is from after the reboot; a node shared with this server (a
 /// tenant: its owner's to reboot) never joins the list.
 #[test]
-fn the_pending_list_reads_the_live_offer_and_this_boot_only() {
+fn the_pending_list_reads_the_offer_and_this_boot_only() {
     let _f = fx();
-    with_conn(|c| ["live", "old", "same", "tenant", "clean"].iter().for_each(|id| add_node(c, id)));
+    with_conn(|c| ["live", "old", "same", "tenant", "clean", "gone", "quiet"].iter().for_each(|id| add_node(c, id)));
     with_conn(|c| {
         admin::store_health(c, "old", NOW, &health("boot-before", true)).unwrap();
         admin::store_health(c, "same", NOW, &health("boot-now", true)).unwrap();
         admin::store_health(c, "tenant", NOW, &health("b", true)).unwrap();
         admin::store_health(c, "clean", NOW, &health("boot-now", false)).unwrap();
+        admin::store_health(c, "gone", NOW, &health("boot-before", true)).unwrap();
+        admin::store_health(c, "quiet", NOW, &health("boot-before", true)).unwrap();
+        let after = serde_json::to_string(&offer("boot-after", false, None)).unwrap();
+        c.execute("UPDATE compute_nodes SET last_offer_json = ?2 WHERE id = ?1", rusqlite::params!["gone", after]).unwrap();
         store::set_tenant_of(c, "tenant", "another server").unwrap();
         assert!(store::node_by_id(c, "tenant").unwrap().is_tenant());
     });
@@ -208,118 +294,232 @@ fn the_pending_list_reads_the_live_offer_and_this_boot_only() {
     lives.insert("tenant".into(), (true, Some(offer("b", true, None))));
     lives.insert("clean".into(), (true, Some(offer("boot-now", false, None))));
     let got = with_conn(|c| pending_with(c, &|id| lives.get(id).cloned().unwrap_or((false, None))));
-    let mut ids: Vec<&str> = got.iter().map(|n| n.id.as_str()).collect();
+    let mut ids: Vec<(&str, bool)> = got.iter().map(|n| (n.id.as_str(), n.online)).collect();
     ids.sort();
-    assert_eq!(ids, ["live", "same"]);
-    assert!(got.iter().all(|n| n.online));
+    assert_eq!(ids, [("live", true), ("quiet", false), ("same", true)], "gone: its last offer is from after the reboot");
 }
 
-/// Every release signal holds the card, a waiting card comes down when
-/// a release starts, and the card comes once the release has settled.
+/// Every release signal, each read the way the node really sends it.
 #[test]
-fn no_card_while_a_release_is_active_then_one_after_it() {
+fn the_guard_sees_every_release_signal_and_fails_closed() {
     let f = fx();
     with_conn(|c| {
         add_node(c, "rel");
         add_node(c, "spare");
         k2_core::compute::server_labels::change(c, "rel", &["release".into()], &[], "owner", 1).unwrap();
-        admin::store_health(c, "spare", NOW, &health("b", true)).unwrap();
     });
     let mut lives = Lives::new();
     assert_eq!(guard(&lives), None, "nothing running: no release");
 
-    // 1. A release CI run.
+    // 1. A release CI run (a checks run is none).
     let sha = "a".repeat(40);
     with_conn(|c| {
         ci::insert_run(
             c,
-            &ci::NewRun { id: "0123456789abcdef", workspace_id: &f.ws, sha: &sha, git_ref: None, trigger: "manual", state: run_state::RUNNING, detail: None, created_by: "owner", tier: "ci", statuses: None, at: 5 },
+            &ci::NewRun { id: "0123456789abcdef", workspace_id: &f.a.id, sha: &sha, git_ref: None, trigger: "manual", state: run_state::RUNNING, detail: None, created_by: "owner", tier: "ci", statuses: None, at: 5 },
         )
         .unwrap()
     });
     assert_eq!(guard(&lives), None, "a checks run is no release");
     with_conn(|c| k2_core::ci_release::mark_release(c, "0123456789abcdef", "1.0.0", "proj", &sha, "seat").unwrap());
     assert_eq!(guard(&lives).as_deref(), Some("release run 01234567 is running"));
-    tick(NOW, &lives);
-    assert!(test_seams::take_cards(&f.ws).is_empty(), "no card during a release run");
-    assert_eq!(test_seams::take_take_downs(&f.ws), 1, "the release's first tick takes a waiting card down");
-    tick(NOW + 60, &lives);
-    assert_eq!(test_seams::take_take_downs(&f.ws), 0, "once");
-    let err = run_card_with(answer::ACK, "owner", NOW + 61, &|id| lives.get(id).cloned().unwrap_or((false, None))).unwrap_err();
-    assert!(err.starts_with("A release is running (release run 01234567 is running)"), "{err}");
-    with_conn(|c| ci::set_run_state(c, "0123456789abcdef", run_state::PASSED, None, Some(NOW + 100)));
+    with_conn(|c| ci::set_run_state(c, "0123456789abcdef", run_state::PASSED, None, Some(NOW)));
 
-    // 2. A job for a version.
-    with_conn(|c| job(c, "jobforversion000", "spare", &f.ws, "normal", Some("1.0.0")));
+    // 2. A job for a version; a CI job on a release node (elsewhere: none).
+    with_conn(|c| job(c, "jobforversion000", "spare", &f.a.id, "normal", Some("1.0.0")));
     assert_eq!(guard(&lives).as_deref(), Some("job jobforve for 1.0.0 is running"));
-    tick(NOW + 120, &lives);
     with_conn(|c| c.execute("UPDATE compute_jobs SET state = 'done' WHERE id = 'jobforversion000'", []).unwrap());
-
-    // 3. A CI job on a release node (a CI job elsewhere is no release).
-    with_conn(|c| job(c, "cijobelsewhere00", "spare", &f.ws, "ci", None));
+    with_conn(|c| job(c, "cijobelsewhere00", "spare", &f.a.id, "ci", None));
     assert_eq!(guard(&lives), None, "a CI job on a node without the release label");
-    with_conn(|c| job(c, "cijobonrelease00", "rel", &f.ws, "ci", None));
+    with_conn(|c| job(c, "cijobonrelease00", "rel", &f.a.id, "ci", None));
     assert_eq!(guard(&lives).as_deref(), Some("CI job cijobonr is running on a release node"));
-    tick(NOW + 180, &lives);
-    with_conn(|c| c.execute("UPDATE compute_jobs SET state = 'done' WHERE id IN ('cijobelsewhere00', 'cijobonrelease00')", []).unwrap());
+    with_conn(|c| c.execute("UPDATE compute_jobs SET state = 'done'", []).unwrap());
 
-    // 4. A release lock: on a release node, or a lock path naming a release.
-    lives.insert("spare".into(), (true, Some(offer("b", false, Some(Refusal::new(FOREIGN_LOCK, "another tool holds /var/tmp/vm-job.lock"))))));
+    // 3. A release lock, as node_refusal picks it.
+    let release_lock = Some("/var/tmp/k2-release.lock");
+    lives.insert("spare".into(), (true, Some(offer("b", false, node_sends(Control::Active, &[], Some("/var/tmp/vm-job.lock"))))));
     assert_eq!(guard(&lives), None, "another tool's lock on a plain node is no release");
-    lives.insert("spare".into(), (true, Some(offer("b", false, Some(Refusal::new(FOREIGN_LOCK, "another tool holds /var/tmp/k2-release.lock"))))));
+    lives.insert("spare".into(), (true, Some(offer("b", false, node_sends(Control::Active, &[], release_lock)))));
     assert_eq!(guard(&lives).as_deref(), Some("box-spare holds a release lock"));
-    lives.insert("spare".into(), (true, Some(offer("b", false, None))));
-    lives.insert("rel".into(), (true, Some(offer("r", false, Some(Refusal::new(FOREIGN_LOCK, "another tool holds /var/tmp/vm-job.lock"))))));
+    lives.remove("spare");
+    lives.insert("rel".into(), (true, Some(offer("r", false, node_sends(Control::Active, &[], Some("/x.lock"))))));
     assert_eq!(guard(&lives).as_deref(), Some("box-rel holds a release lock"), "any foreign lock on a release node");
-    lives.insert("rel".into(), (false, Some(offer("r", false, Some(Refusal::new(FOREIGN_LOCK, "another tool holds /x.lock"))))));
+    // The release node paused, drained or in use while it holds the lock:
+    // it sends the pause first, so the lock can't show. Not clear.
+    for (control, busy) in [(Control::Paused, vec![]), (Control::Draining, vec![]), (Control::Active, vec![prefusal::OWNER_ACTIVE.to_string()])] {
+        let sent = node_sends(control, &busy, release_lock);
+        let code = sent.as_ref().map(|r| r.code.clone()).unwrap();
+        assert_ne!(code, FOREIGN_LOCK, "the node really hides its lock behind {code}");
+        lives.insert("rel".into(), (true, Some(offer("r", false, sent))));
+        assert_eq!(guard(&lives), Some(format!("box-rel can't show whether it holds a release lock (it reports {code})")));
+    }
+    lives.insert("rel".into(), (false, Some(offer("r", false, node_sends(Control::Active, &[], release_lock)))));
     assert_eq!(guard(&lives), None, "a disconnected node's last offer holds nothing");
-    lives.insert("rel".into(), (true, Some(offer("r", false, Some(Refusal::new(FOREIGN_LOCK, "another tool holds /x.lock"))))));
-    let last = NOW + 240;
-    tick(last, &lives);
-    assert!(test_seams::take_cards(&f.ws).is_empty(), "no card through four kinds of release");
-    assert_eq!(test_seams::take_take_downs(&f.ws), 0, "one release run of signals: taken down once");
-
-    // The release ends: the card waits out the settle, then comes once.
     lives.insert("rel".into(), (true, Some(offer("r", false, None))));
     assert_eq!(guard(&lives), None);
-    tick(last + 60, &lives);
-    assert!(test_seams::take_cards(&f.ws).is_empty(), "settling");
-    tick(last + SETTLE_SECS, &lives);
-    let cards = test_seams::take_cards(&f.ws);
-    assert_eq!(cards.len(), 1, "{cards:?}");
-    assert!(cards[0].0.contains("box-spare") && cards[0].0.contains("No release is running."), "{}", cards[0].0);
-    tick(last + SETTLE_SECS + 60, &lives);
-    assert!(test_seams::take_cards(&f.ws).is_empty());
+
+    // 4. The server-wide hold (an empty value is no hold).
+    with_conn(|c| admin::set_setting(c, guard::HOLD_KEY, Some("  "), "owner", 1).unwrap());
+    assert_eq!(guard(&lives), None);
+    with_conn(|c| admin::set_setting(c, guard::HOLD_KEY, Some("cutting 1.2.0"), "owner", 1).unwrap());
+    assert_eq!(guard(&lives).as_deref(), Some("a release hold is set (cutting 1.2.0)"));
+    with_conn(|c| admin::set_setting(c, guard::HOLD_KEY, None, "owner", 1).unwrap());
+    assert_eq!(guard(&lives), None);
+
+    // A database error is a release (fail closed): here a label row that
+    // doesn't parse.
+    with_conn(|c| admin::set_setting(c, &k2_core::compute::server_labels::key("spare"), Some("not json"), "owner", 1).unwrap());
+    assert!(guard(&lives).is_some_and(|w| w.starts_with("the release state couldn't be read")), "{:?}", guard(&lives));
 }
 
-/// The answers: the person is told what was kept; "Remind me tomorrow"
-/// holds the card a day; an empty list takes the card down.
+/// The card's whole life on real Threads: it moves with the target, comes
+/// down during a release even from an old target or a Thread that lost
+/// its pin (a failed withdrawal is tried again), an old card's tap
+/// changes nothing, and the card comes back once the release has settled.
 #[test]
-fn answers_are_kept_and_an_empty_list_takes_the_card_down() {
+fn the_card_follows_the_target_and_comes_down_for_a_release() {
     let f = fx();
     with_conn(|c| {
-        add_node(c, "a");
-        admin::store_health(c, "a", NOW, &health("b", true)).unwrap();
+        add_node(c, "a1");
+        admin::store_health(c, "a1", NOW, &health("b", true)).unwrap();
     });
     let lives = Lives::new();
-    let live = |id: &str| lives.get(id).cloned().unwrap_or((false, None));
     tick(NOW, &lives);
-    assert_eq!(test_seams::take_cards(&f.ws).len(), 1);
+    let on_a = one_card(&f.a);
 
-    let ack = run_card_with(answer::ACK, "owner", NOW + 10, &live).unwrap();
-    assert_eq!(ack["message"], "Noted. Reboot one at a time: box-a (offline).");
-    let later = run_card_with(answer::DEFER, "owner", NOW + 20, &live).unwrap();
-    assert_eq!(later["message"], "You'll be asked again tomorrow.");
-    tick(NOW + 86_400, &lives);
-    assert!(test_seams::take_cards(&f.ws).is_empty(), "deferred: a day after the last card, still quiet");
-    tick(NOW + 20 + 86_400, &lives);
-    assert_eq!(test_seams::take_cards(&f.ws).len(), 1, "the deferral ended");
-    assert_eq!(run_card_with("Reboot now", "owner", NOW, &live).unwrap_err(), "'Reboot now' isn't an answer to this card");
-    let answers: i64 = with_conn(|c| c.query_row("SELECT COUNT(*) FROM compute_events WHERE kind = 'reboot_card_answer'", [], |r| r.get(0)).unwrap());
-    assert_eq!(answers, 2);
+    // The target moves to b while a's card can't be withdrawn.
+    set_target(&f.b);
+    test_seams::fail_voids(1);
+    tick(NOW + 60, &lives);
+    let on_b = one_card(&f.b);
+    assert_eq!(status(&f.a, &on_a), "pending", "the failed withdrawal left it");
+    let (s, v) = tap("owner", &f.a, &on_a, answer::DEFER);
+    assert_eq!(s, "409 Conflict", "{v}");
+    assert!(v.to_string().contains("This reboot card is out of date"), "{v}");
+    let st = with_conn(|c| rr::load(c));
+    assert_eq!((st.deferred_until, st.answered), (None, None), "an old card's tap changed nothing");
+    tick(NOW + 120, &lives);
+    assert_eq!(status(&f.a, &on_a), "voided", "tried again and taken down");
+    assert_eq!(one_card(&f.b), on_b);
 
-    with_conn(|c| admin::store_health(c, "a", NOW, &health("b2", false)).unwrap());
-    tick(NOW + 2 * 86_400 + 60, &lives);
-    assert_eq!(test_seams::take_take_downs(&f.ws), 1, "nothing left to reboot: the card comes down");
-    assert_eq!(run_card_with(answer::ACK, "owner", NOW + 2 * 86_400 + 61, &live).unwrap()["message"], "No node needs a reboot any more.");
+    // b's Thread loses its pin; then a release starts: the card on the old
+    // conversation still comes down (one failed try first).
+    with_conn(|c| c.execute("UPDATE workspace_sessions SET session_id = NULL WHERE project_id = ?1", [&f.b.id]).unwrap());
+    with_conn(|c| admin::set_setting(c, guard::HOLD_KEY, Some("release in progress"), "owner", 1).unwrap());
+    test_seams::fail_voids(1);
+    tick(NOW + 180, &lives);
+    assert_eq!(waiting_on(&f.b.conv), vec![on_b.clone()], "not yet");
+    tick(NOW + 240, &lives);
+    assert!(waiting_on(&f.b.conv).is_empty(), "no card is up during a release");
+    assert_eq!(events("reboot_card_withdrawn"), 2);
+    tick(NOW + 3600, &lives);
+    assert!(crate::compute_admin::test_seams::take_messages(&f.b.id).is_empty(), "nothing during the release");
+
+    // The release ends: settle, then one note (b has no Thread now).
+    with_conn(|c| admin::set_setting(c, guard::HOLD_KEY, None, "owner", 1).unwrap());
+    let quiet = NOW + 3660;
+    tick(quiet, &lives);
+    tick(quiet + SETTLE_SECS - 1, &lives);
+    assert!(crate::compute_admin::test_seams::take_messages(&f.b.id).is_empty(), "settling");
+    tick(quiet + SETTLE_SECS, &lives);
+    let notes = crate::compute_admin::test_seams::take_messages(&f.b.id);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].contains("box-a1") && notes[0].contains("No release was running when this was sent."), "{notes:?}");
+    tick(quiet + SETTLE_SECS + 60, &lives);
+    assert!(crate::compute_admin::test_seams::take_messages(&f.b.id).is_empty(), "one note");
+}
+
+/// Nothing is asked into the void: with no target yet the ask waits and
+/// goes once one is set; a failed post is retried with a backoff; a save
+/// that happened before a crash still delivers on the next tick.
+#[test]
+fn an_ask_waits_for_a_target_and_a_failed_post_is_retried() {
+    let f = fx_with(false);
+    with_conn(|c| {
+        add_node(c, "a1");
+        admin::store_health(c, "a1", NOW, &health("b", true)).unwrap();
+    });
+    let lives = Lives::new();
+    tick(NOW, &lives);
+    assert_eq!(events("reboot_card"), 0, "no target: no card and no audit of one");
+    set_target(&f.a);
+    test_seams::fail_posts(1);
+    tick(NOW + 60, &lives);
+    assert!(waiting(&f.a).is_empty(), "the post failed");
+    tick(NOW + 61, &lives);
+    assert!(waiting(&f.a).is_empty(), "backing off");
+    tick(NOW + 120, &lives);
+    one_card(&f.a);
+    assert_eq!(events("reboot_card"), 1);
+
+    // A crash after the ask was saved and before the post: the next tick
+    // posts it (the card that waited came down in the meantime).
+    let card = one_card(&f.a);
+    with_conn(|c| {
+        let mut st = rr::load(c);
+        add_node(c, "a2");
+        admin::store_health(c, "a2", NOW, &health("b", true)).unwrap();
+        let pending = pending_with(c, &|_| (false, None));
+        assert!(matches!(rr::decide(&mut st, pending, None, NOW + 180), rr::Decision::Ask(_)));
+        rr::save(c, &st, NOW + 180).unwrap();
+    });
+    tick(NOW + 181, &lives);
+    let next = one_card(&f.a);
+    assert_ne!(next, card);
+    assert!(choice(&f.a, &next).prompt.starts_with("2 compute nodes need"));
+}
+
+/// Answers on the real route: only the owner; the answer is kept; during
+/// a release (one only the tap saw) or its settle nothing changes, and the
+/// card comes back after it.
+#[test]
+fn answers_are_the_owners_and_wait_out_a_release() {
+    let f = fx();
+    with_conn(|c| {
+        add_node(c, "a1");
+        admin::store_health(c, "a1", NOW, &health("b", true)).unwrap();
+    });
+    let lives = Lives::new();
+    tick(NOW, &lives);
+    let card = one_card(&f.a);
+    let member = format!("member{}", &uuid::Uuid::new_v4().simple().to_string()[..6]);
+    k2_core::connect_users::add_user(&member, "password-for-c5-reboot").unwrap();
+    let (s, v) = tap(&member, &f.a, &card, answer::ACK);
+    assert_ne!(s, "200 OK", "a Member login can't answer: {v}");
+    assert_eq!(status(&f.a, &card), "pending");
+
+    // A release starts between ticks: the tap sees it, keeps it, changes
+    // nothing; a second tap before the next tick is still refused.
+    let params = choice(&f.a, &card).action.expect("an action").params;
+    let live = |id: &str| lives.get(id).cloned().unwrap_or((false, None));
+    with_conn(|c| admin::set_setting(c, guard::HOLD_KEY, Some("cutting"), "owner", 1).unwrap());
+    let e = run_card_with(&params, answer::ACK, "owner", NOW + 10, &live).unwrap_err();
+    assert!(e.starts_with("A release is running (a release hold is set (cutting))"), "{e}");
+    with_conn(|c| admin::set_setting(c, guard::HOLD_KEY, None, "owner", 1).unwrap());
+    let e = run_card_with(&params, answer::ACK, "owner", NOW + 20, &live).unwrap_err();
+    assert!(e.starts_with("A release only just ended"), "{e}");
+    assert_eq!(with_conn(|c| rr::load(c)).answered, None);
+
+    // The next tick settles (the card comes down), then a new card.
+    tick(NOW + 60, &lives);
+    assert!(waiting(&f.a).is_empty(), "settling: no card up");
+    tick(NOW + 60 + SETTLE_SECS, &lives);
+    let again = one_card(&f.a);
+    test_seams::set_now(Some(NOW + 70 + SETTLE_SECS));
+    let (s, v) = tap("owner", &f.a, &again, answer::ACK);
+    test_seams::set_now(None);
+    assert_eq!(s, "200 OK", "{v}");
+    assert_eq!(status(&f.a, &again), "answered");
+    assert!(v.to_string().contains("Noted. Reboot one at a time, as the card says: box-a1 (offline)."), "{v}");
+    let params = choice(&f.a, &again).action.expect("an action").params;
+    assert!(run_card_with(&params, answer::DEFER, "owner", NOW + 400, &live).unwrap_err().contains("out of date"), "answered once");
+    assert_eq!(events("reboot_card_answer"), 1);
+    tick(NOW + 460, &lives);
+    assert!(waiting(&f.a).is_empty(), "an answered card isn't asked again");
+
+    // Everything rebooted: nothing more, and an answer says so.
+    with_conn(|c| admin::store_health(c, "a1", NOW, &health("b2", false)).unwrap());
+    tick(NOW + 520, &lives);
+    assert!(waiting(&f.a).is_empty());
+    assert!(with_conn(|c| rr::load(c)).posted.is_empty(), "the answered card is forgotten once the list is empty");
 }

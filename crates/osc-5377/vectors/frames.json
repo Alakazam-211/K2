@@ -539,6 +539,61 @@
    "canonical": "\u001b]5377;repaint:rseq=3:reason=resync\u001b\\"
   },
   {
+   "id": "presence-reason-unknown-ignored",
+   "description": "An unknown reason is ignored (treated as absent): reason is informational, so a newer host's reasons never drop the notice.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;presence:viewers=1:active=0:pseq=1:reason=other\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "presence",
+      "viewers": "1",
+      "active": "0",
+      "pseq": "1"
+     }
+    }
+   ],
+   "canonical": "\u001b]5377;presence:viewers=1:active=0:pseq=1\u001b\\"
+  },
+  {
+   "id": "repaint-reason-of-presence-ignored",
+   "description": "A presence reason on a repaint is an unknown repaint reason: ignored.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;repaint:rseq=1:reason=attach\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "repaint",
+      "rseq": "1"
+     }
+    }
+   ],
+   "canonical": "\u001b]5377;repaint:rseq=1\u001b\\"
+  },
+  {
+   "id": "reason-still-follows-the-grammar",
+   "description": "An unknown reason must still be a well-formed value.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;repaint:rseq=1:reason=a=b\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "malformed"
+    }
+   ]
+  },
+  {
    "id": "empty-body",
    "description": "No verb.",
    "direction": "to_host",
@@ -1598,36 +1653,6 @@
    "input": [
     {
      "text": "\u001b]5377;presence:viewers=1:active=0:pseq=0\u001b\\"
-    }
-   ],
-   "expect": [
-    {
-     "error": "invalid_value"
-    }
-   ]
-  },
-  {
-   "id": "presence-reason-unknown",
-   "description": "A known field with a value it may not have.",
-   "direction": "to_program",
-   "input": [
-    {
-     "text": "\u001b]5377;presence:viewers=1:active=0:pseq=1:reason=other\u001b\\"
-    }
-   ],
-   "expect": [
-    {
-     "error": "invalid_value"
-    }
-   ]
-  },
-  {
-   "id": "repaint-reason-of-presence",
-   "description": "A known field with a value it may not have.",
-   "direction": "to_program",
-   "input": [
-    {
-     "text": "\u001b]5377;repaint:rseq=1:reason=attach\u001b\\"
     }
    ],
    "expect": [

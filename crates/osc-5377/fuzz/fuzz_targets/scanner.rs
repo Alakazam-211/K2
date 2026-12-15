@@ -53,7 +53,7 @@ fuzz_target!(|data: &[u8]| {
     let (got, _) = run(direction, &reads);
     for o in got.iter().flatten() {
         assert_eq!(o.direction(), direction);
-        let encoded = o.encoded();
+        let encoded = o.encoded().expect("an accepted message is valid");
         assert!(encoded.as_bytes().len() <= MAX_ENCODED_LEN);
         assert_eq!(parse_frame(encoded.as_bytes(), direction), Ok(*o));
     }

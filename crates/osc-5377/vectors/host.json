@@ -410,6 +410,196 @@
      "reply": "\u001b]5377;subscribed:v=1:features=none\u001b\\"
     }
    ]
+  },
+  {
+   "id": "over-limit-unsubscribe-still-clears",
+   "description": "An unsubscribe over the reply limit gets no reply, but the subscription is cleared at once: a burst of queries never keeps notices flowing.",
+   "supported": [
+    "attached",
+    "presence",
+    "repaint"
+   ],
+   "steps": [
+    {
+     "consent": true
+    },
+    {
+     "receive": "\u001b]5377;subscribe:features=presence\u001b\\",
+     "at_ms": "0",
+     "reply": "\u001b]5377;subscribed:v=1:features=presence\u001b\\"
+    },
+    {
+     "receive": "\u001b]5377;query\u001b\\",
+     "at_ms": "1",
+     "reply": "\u001b]5377;capabilities:v=1:features=attached,presence,repaint\u001b\\"
+    },
+    {
+     "receive": "\u001b]5377;query\u001b\\",
+     "at_ms": "2",
+     "reply": "\u001b]5377;capabilities:v=1:features=attached,presence,repaint\u001b\\"
+    },
+    {
+     "receive": "\u001b]5377;query\u001b\\",
+     "at_ms": "3",
+     "reply": "\u001b]5377;capabilities:v=1:features=attached,presence,repaint\u001b\\"
+    },
+    {
+     "receive": "\u001b]5377;unsubscribe\u001b\\",
+     "at_ms": "4",
+     "reply": null
+    },
+    {
+     "check": {
+      "subscribed": []
+     }
+    }
+   ]
+  },
+  {
+   "id": "over-limit-none-still-clears",
+   "description": "features=none over the reply limit clears the subscription without a reply.",
+   "supported": [
+    "attached",
+    "presence",
+    "repaint"
+   ],
+   "steps": [
+    {
+     "consent": true
+    },
+    {
+     "receive": "\u001b]5377;subscribe:features=attached,repaint\u001b\\",
+     "at_ms": "0",
+     "reply": "\u001b]5377;subscribed:v=1:features=attached,repaint\u001b\\"
+    },
+    {
+     "receive": "\u001b]5377;query\u001b\\",
+     "at_ms": "1",
+     "reply": "\u001b]5377;capabilities:v=1:features=attached,presence,repaint\u001b\\"
+    },
+    {
+     "receive": "\u001b]5377;query\u001b\\",
+     "at_ms": "2",
+     "reply": "\u001b]5377;capabilities:v=1:features=attached,presence,repaint\u001b\\"
+    },
+    {
+     "receive": "\u001b]5377;query\u001b\\",
+     "at_ms": "3",
+     "reply": "\u001b]5377;capabilities:v=1:features=attached,presence,repaint\u001b\\"
+    },
+    {
+     "receive": "\u001b]5377;subscribe:features=none\u001b\\",
+     "at_ms": "4",
+     "reply": null
+    },
+    {
+     "check": {
+      "subscribed": []
+     }
+    }
+   ]
+  },
+  {
+   "id": "over-limit-narrower-replacement",
+   "description": "A replacement over the reply limit takes away what it drops, without a reply; what it would add is not granted.",
+   "supported": [
+    "attached",
+    "presence",
+    "repaint"
+   ],
+   "steps": [
+    {
+     "consent": true
+    },
+    {
+     "receive": "\u001b]5377;subscribe:features=attached,presence\u001b\\",
+     "at_ms": "0",
+     "reply": "\u001b]5377;subscribed:v=1:features=attached,presence\u001b\\"
+    },
+    {
+     "receive": "\u001b]5377;query\u001b\\",
+     "at_ms": "1",
+     "reply": "\u001b]5377;capabilities:v=1:features=attached,presence,repaint\u001b\\"
+    },
+    {
+     "receive": "\u001b]5377;query\u001b\\",
+     "at_ms": "2",
+     "reply": "\u001b]5377;capabilities:v=1:features=attached,presence,repaint\u001b\\"
+    },
+    {
+     "receive": "\u001b]5377;query\u001b\\",
+     "at_ms": "3",
+     "reply": "\u001b]5377;capabilities:v=1:features=attached,presence,repaint\u001b\\"
+    },
+    {
+     "receive": "\u001b]5377;subscribe:features=presence,repaint\u001b\\",
+     "at_ms": "4",
+     "reply": null
+    },
+    {
+     "check": {
+      "subscribed": [
+       "presence"
+      ]
+     }
+    },
+    {
+     "receive": "\u001b]5377;subscribe:features=presence,repaint\u001b\\",
+     "at_ms": "1000",
+     "reply": "\u001b]5377;subscribed:v=1:features=presence,repaint\u001b\\"
+    },
+    {
+     "check": {
+      "subscribed": [
+       "presence",
+       "repaint"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "over-limit-empty-intersection-clears",
+   "description": "A replacement over the limit with nothing in common with the host clears the subscription.",
+   "supported": [
+    "attached",
+    "presence"
+   ],
+   "steps": [
+    {
+     "consent": true
+    },
+    {
+     "receive": "\u001b]5377;subscribe:features=presence\u001b\\",
+     "at_ms": "0",
+     "reply": "\u001b]5377;subscribed:v=1:features=presence\u001b\\"
+    },
+    {
+     "receive": "\u001b]5377;query\u001b\\",
+     "at_ms": "1",
+     "reply": "\u001b]5377;capabilities:v=1:features=attached,presence\u001b\\"
+    },
+    {
+     "receive": "\u001b]5377;query\u001b\\",
+     "at_ms": "2",
+     "reply": "\u001b]5377;capabilities:v=1:features=attached,presence\u001b\\"
+    },
+    {
+     "receive": "\u001b]5377;query\u001b\\",
+     "at_ms": "3",
+     "reply": "\u001b]5377;capabilities:v=1:features=attached,presence\u001b\\"
+    },
+    {
+     "receive": "\u001b]5377;subscribe:features=repaint\u001b\\",
+     "at_ms": "4",
+     "reply": null
+    },
+    {
+     "check": {
+      "subscribed": []
+     }
+    }
+   ]
   }
  ]
 }

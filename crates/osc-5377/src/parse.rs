@@ -47,13 +47,16 @@ pub fn parse_frame(frame: &[u8], direction: Direction) -> Result<Message, Error>
 /// Parses a frame's body: the bytes between `ESC ] 5377 ;` and the
 /// terminator, which was `terminator`, received from `direction`'s sender.
 ///
-/// The caller is responsible for the 1,024-byte cap on the whole frame;
-/// [`Scanner`](crate::Scanner) and [`parse_frame`] enforce it.
+/// The 1,024-byte cap holds here too: a body longer than the cap leaves room
+/// for, with the prefix and this terminator, is [`Error::Overlong`].
 pub fn parse_body(
     body: &[u8],
     terminator: Terminator,
     direction: Direction,
 ) -> Result<Message, Error> {
+    if body.len() > MAX_FRAME_LEN - PREFIX.len() - terminator.as_bytes().len() {
+        return Err(Error::Overlong);
+    }
     let (verb, fields) = check_syntax(body)?;
     let verb = Verb::from_wire(verb).ok_or(Error::UnknownVerb)?;
     if verb.direction() != direction {
@@ -234,11 +237,14 @@ fn build(verb: Verb, fields: Fields<'_>) -> Result<Message, Error> {
             }
             b"pseq" if verb == Verb::Presence => f.pseq = Some(counter(value, "pseq")?),
             b"rseq" if verb == Verb::Repaint => f.rseq = Some(counter(value, "rseq")?),
+            // `reason` is informational: one this version does not know is
+            // ignored (treated as absent), so a newer host's reasons never
+            // drop a notice. `event` and `loss` stay strict.
             b"reason" if verb == Verb::Presence => {
-                f.presence_reason = Some(PresenceReason::from_wire(value)?)
+                f.presence_reason = PresenceReason::from_wire(value).ok()
             }
             b"reason" if verb == Verb::Repaint => {
-                f.repaint_reason = Some(RepaintReason::from_wire(value)?)
+                f.repaint_reason = RepaintReason::from_wire(value).ok()
             }
             // `v` was checked already; any other key is unknown to this
             // verb and ignored (forward compatibility).
@@ -330,7 +336,9 @@ fn parse_features(value: &[u8]) -> Result<Features, Error> {
 
 #[cfg(test)]
 mod tests {
+    extern crate alloc;
     use super::*;
+    use alloc::{format, vec::Vec};
 
     fn to_host(body: &str) -> Result<Message, Error> {
         parse_body(body.as_bytes(), Terminator::St, Direction::ToHost)
@@ -371,6 +379,62 @@ mod tests {
         assert_eq!(
             to_program("repaint:rseq=0"),
             Err(Error::InvalidValue("rseq"))
+        );
+    }
+
+    /// A query body of exactly `len` bytes: distinct unknown fields.
+    fn query_body(len: usize) -> Vec<u8> {
+        let mut body = b"query".to_vec();
+        let mut i = 0;
+        while body.len() < len {
+            let head = format!(":k{i}=");
+            let room = len - body.len() - head.len();
+            let take = if room > 64 { 64.min(room - 8) } else { room };
+            body.extend_from_slice(head.as_bytes());
+            body.extend(core::iter::repeat(b'a').take(take));
+            i += 1;
+        }
+        assert_eq!(body.len(), len);
+        body
+    }
+
+    #[test]
+    fn parse_body_holds_the_cap_for_each_terminator() {
+        for terminator in [Terminator::St, Terminator::Bel] {
+            // The longest body for this terminator makes a 1,024-byte frame.
+            let longest = MAX_FRAME_LEN - PREFIX.len() - terminator.as_bytes().len();
+            let ok = query_body(longest);
+            assert_eq!(
+                parse_body(&ok, terminator, Direction::ToHost),
+                Ok(Message::Query { nonce: None }),
+                "{terminator:?}"
+            );
+            let over = query_body(longest + 1);
+            assert_eq!(
+                parse_body(&over, terminator, Direction::ToHost),
+                Err(Error::Overlong),
+                "{terminator:?}"
+            );
+            // The same through the frame parser.
+            for (body, want) in [
+                (&ok, Ok(Message::Query { nonce: None })),
+                (&over, Err(Error::Overlong)),
+            ] {
+                let mut frame = PREFIX.to_vec();
+                frame.extend_from_slice(body);
+                frame.extend_from_slice(terminator.as_bytes());
+                assert_eq!(
+                    parse_frame(&frame, Direction::ToHost),
+                    want,
+                    "{terminator:?}"
+                );
+            }
+        }
+        // Far over, still bounded.
+        let huge = query_body(1108 - PREFIX.len() - 2);
+        assert_eq!(
+            parse_body(&huge, Terminator::St, Direction::ToHost),
+            Err(Error::Overlong)
         );
     }
 

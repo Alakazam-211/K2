@@ -188,7 +188,8 @@ pub enum Loss {
     Gap,
 }
 
-/// Why the host sent `presence` (optional, informational).
+/// Why the host sent `presence` (optional, informational: an unknown reason
+/// is ignored, never a reason to drop the notice).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PresenceReason {
     /// A viewer attached (`attach`).
@@ -201,7 +202,8 @@ pub enum PresenceReason {
     Reconnect,
 }
 
-/// Why the host sent `repaint` (optional, informational).
+/// Why the host sent `repaint` (optional, informational: an unknown reason
+/// is ignored, never a reason to drop the notice).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum RepaintReason {
     /// A viewer took over at the same size (`switch`).
@@ -329,7 +331,8 @@ pub enum Message {
         /// The presence counter, starting at 1. A program ignores a `pseq`
         /// it has already seen or passed.
         pseq: u64,
-        /// Why it was sent, if the host said.
+        /// Why it was sent, if the host said. A reason this version does not
+        /// know is ignored when parsing (`None`).
         reason: Option<PresenceReason>,
     },
     /// Host to program: please redraw the whole screen once.
@@ -337,7 +340,8 @@ pub enum Message {
         /// The repaint counter, starting at 1. A program ignores an `rseq`
         /// it has already seen or passed.
         rseq: u64,
-        /// Why it was sent, if the host said.
+        /// Why it was sent, if the host said. A reason this version does not
+        /// know is ignored when parsing (`None`).
         reason: Option<RepaintReason>,
     },
 }
@@ -375,6 +379,25 @@ impl Message {
             Message::Presence { .. } => Some(Features::PRESENCE),
             Message::Repaint { .. } => Some(Features::REPAINT),
             _ => None,
+        }
+    }
+
+    /// Checks what the type allows but the protocol does not: `gen`, `pseq`
+    /// and `rseq` start at 1, and a presence with no viewers has none
+    /// active. The encoder, [`NoticeQueue`](crate::NoticeQueue) and
+    /// [`ProgramState`](crate::ProgramState) refuse a message that fails
+    /// this, so nothing the parser would reject is ever written or taken.
+    pub const fn validate(&self) -> Result<(), Error> {
+        match *self {
+            Message::Attached { gen: 0, .. } => Err(Error::InvalidValue("gen")),
+            Message::Presence { pseq: 0, .. } => Err(Error::InvalidValue("pseq")),
+            Message::Presence {
+                viewers: 0,
+                active: true,
+                ..
+            } => Err(Error::InvalidValue("active")),
+            Message::Repaint { rseq: 0, .. } => Err(Error::InvalidValue("rseq")),
+            _ => Ok(()),
         }
     }
 

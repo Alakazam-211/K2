@@ -27,6 +27,12 @@ default = ["alloc"]
 # Message::to_vec. Nothing else allocates.
 alloc = []
 
+# The host loop example; `cargo test` runs its tests too.
+[[example]]
+name = "host_scan"
+test = true
+required-features = ["alloc"]
+
 # No dependencies. serde_json reads the conformance vectors in the tests.
 [dev-dependencies]
 serde_json = "1"

@@ -20,8 +20,9 @@ use crate::message::{Features, Message};
 /// have changed (the program exec'd or exited, a shell took over, an
 /// `unsubscribe` may have been missed): it drops the subscription.
 ///
-/// **Replies are limited** to 4 in any second. A request over the limit is
-/// ignored whole: no reply and no change, as if it had not arrived.
+/// **Replies are limited** to 4 in any second. A request over the limit gets
+/// no reply and adds nothing, but anything it takes away (an `unsubscribe`,
+/// `features=none`, a narrower replacement) is taken away at once.
 ///
 /// ```
 /// use osc_5377::{Features, HostSession, Message};
@@ -105,40 +106,117 @@ impl HostSession {
     /// (through its [`NoticeQueue`](crate::NoticeQueue)), unless its policy
     /// withholds it.
     ///
-    /// Without consent, over the reply limit, or for a host-to-program
-    /// verb, it returns `None` and changes nothing.
+    /// Without consent, or for a host-to-program verb, it returns `None` and
+    /// changes nothing. Over the reply limit it returns `None` and adds
+    /// nothing, but the subscription loses whatever the request drops.
     pub fn receive(&mut self, msg: &Message, now_ms: u64) -> Option<Message> {
         if !self.consent {
             return None;
         }
-        let answers = matches!(
-            msg,
-            Message::Query { .. } | Message::Subscribe { .. } | Message::Unsubscribe { .. }
-        );
-        if !answers || !self.replies.try_acquire(now_ms) {
-            return None;
-        }
-        Some(match *msg {
-            Message::Query { nonce } => Message::Capabilities {
-                features: self.supported,
-                nonce,
-            },
-            Message::Subscribe { features, nonce } => {
-                self.subscribed = features & self.supported;
-                Message::Subscribed {
-                    features: self.subscribed,
+        let (reply, asked) = match *msg {
+            Message::Query { nonce } => (
+                Message::Capabilities {
+                    features: self.supported,
                     nonce,
-                }
+                },
+                None,
+            ),
+            Message::Subscribe { features, nonce } => {
+                let granted = features & self.supported;
+                (
+                    Message::Subscribed {
+                        features: granted,
+                        nonce,
+                    },
+                    Some(granted),
+                )
             }
-            Message::Unsubscribe { nonce } => {
-                self.subscribed = Features::NONE;
+            Message::Unsubscribe { nonce } => (
                 Message::Subscribed {
                     features: Features::NONE,
                     nonce,
-                }
-            }
-            // Excluded by `answers` above.
+                },
+                Some(Features::NONE),
+            ),
+            // A host-to-program verb: never answered or acted on.
             _ => return None,
-        })
+        };
+        if self.replies.try_acquire(now_ms) {
+            if let Some(granted) = asked {
+                self.subscribed = granted;
+            }
+            return Some(reply);
+        }
+        // Over the limit: no reply, and nothing is added, but whatever the
+        // request drops is dropped now. A burst of requests can never keep
+        // notices flowing after an unsubscribe.
+        if let Some(granted) = asked {
+            self.subscribed = self.subscribed & granted;
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A session with `granted` subscribed at 0 ms and the reply budget then
+    /// spent by three queries, so the next request is over the limit.
+    fn spent(granted: Features) -> HostSession {
+        let mut host = HostSession::new(Features::ALL);
+        host.grant_consent();
+        let subscribe = Message::Subscribe {
+            features: granted,
+            nonce: None,
+        };
+        assert!(host.receive(&subscribe, 0).is_some());
+        for t in 1..=3 {
+            assert!(host.receive(&Message::Query { nonce: None }, t).is_some());
+        }
+        assert_eq!(host.subscribed(), granted);
+        host
+    }
+
+    #[test]
+    fn an_unsubscribe_over_the_limit_still_clears() {
+        let mut host = spent(Features::PRESENCE);
+        assert_eq!(host.receive(&Message::Unsubscribe { nonce: None }, 4), None);
+        assert_eq!(host.subscribed(), Features::NONE);
+        assert!(!host.may_send(Features::PRESENCE));
+    }
+
+    #[test]
+    fn features_none_over_the_limit_still_clears() {
+        let mut host = spent(Features::ATTACHED | Features::REPAINT);
+        let none = Message::Subscribe {
+            features: Features::NONE,
+            nonce: None,
+        };
+        assert_eq!(host.receive(&none, 4), None);
+        assert_eq!(host.subscribed(), Features::NONE);
+    }
+
+    #[test]
+    fn a_replacement_over_the_limit_only_takes_away() {
+        let mut host = spent(Features::ATTACHED | Features::PRESENCE);
+        let narrower = Message::Subscribe {
+            features: Features::PRESENCE | Features::REPAINT,
+            nonce: None,
+        };
+        assert_eq!(host.receive(&narrower, 4), None);
+        assert_eq!(host.subscribed(), Features::PRESENCE);
+        assert!(!host.may_send(Features::REPAINT));
+    }
+
+    #[test]
+    fn nothing_changes_without_consent_or_from_the_wrong_side() {
+        let mut host = spent(Features::PRESENCE);
+        let echoed = Message::Subscribed {
+            features: Features::NONE,
+            nonce: None,
+        };
+        assert_eq!(host.receive(&echoed, 2000), None);
+        assert_eq!(host.subscribed(), Features::PRESENCE);
     }
 }

@@ -11,7 +11,9 @@
 pub struct ClientView {
     /// The client's attached viewers (its own `presence` `viewers`).
     pub viewers: u32,
-    /// True when one of them holds focus or control.
+    /// True when the client is active (one of its viewers holds focus or
+    /// control) and this pane is the focused pane in that client. A client
+    /// that shows the pane unfocused passes `false`.
     pub active: bool,
 }
 

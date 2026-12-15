@@ -4,7 +4,7 @@
 //! the known fields in a fixed order, then `ESC \` (never `BEL`, which hosts
 //! may not use and programs need not).
 
-use crate::error::BufferTooSmall;
+use crate::error::{EncodeError, Error};
 use crate::grammar::PREFIX;
 use crate::message::{Features, Message, Nonce, Terminator};
 
@@ -101,19 +101,22 @@ impl Sink<'_> {
 }
 
 impl Message {
-    /// Writes the frame into `out` and returns its length, or
-    /// [`BufferTooSmall`] (with the length needed) when `out` is too short.
-    /// A buffer of [`MAX_ENCODED_LEN`] bytes always fits.
-    pub fn encode(&self, out: &mut [u8]) -> Result<usize, BufferTooSmall> {
+    /// Writes the frame into `out` and returns its length.
+    /// [`EncodeError::Invalid`] for a message the parser would reject
+    /// ([`Message::validate`]); [`EncodeError::BufferTooSmall`] (with the
+    /// length needed) when `out` is too short. A buffer of
+    /// [`MAX_ENCODED_LEN`] bytes always fits.
+    pub fn encode(&self, out: &mut [u8]) -> Result<usize, EncodeError> {
+        self.validate().map_err(EncodeError::Invalid)?;
         let mut sink = Sink { out, len: 0 };
         self.write(&mut sink);
         if sink.len > sink.out.len() {
-            return Err(BufferTooSmall { needed: sink.len });
+            return Err(EncodeError::BufferTooSmall { needed: sink.len });
         }
         Ok(sink.len)
     }
 
-    /// The frame's length in bytes.
+    /// The frame's length in bytes (whether or not the message is valid).
     pub fn encoded_len(&self) -> usize {
         let mut sink = Sink {
             out: &mut [],
@@ -123,18 +126,23 @@ impl Message {
         sink.len
     }
 
-    /// The frame, held inline: no allocation.
+    /// The frame, held inline: no allocation. An error for a message the
+    /// parser would reject ([`Message::validate`]).
     ///
     /// ```
     /// use osc_5377::{Features, Message};
     ///
     /// let reply = Message::Subscribed { features: Features::PRESENCE, nonce: None };
     /// assert_eq!(
-    ///     reply.encoded().as_bytes(),
+    ///     reply.encoded()?.as_bytes(),
     ///     b"\x1b]5377;subscribed:v=1:features=presence\x1b\\"
     /// );
+    /// // Counters start at 1: a repaint with rseq 0 is never written.
+    /// assert!(Message::Repaint { rseq: 0, reason: None }.encoded().is_err());
+    /// # Ok::<(), osc_5377::Error>(())
     /// ```
-    pub fn encoded(&self) -> Encoded {
+    pub fn encoded(&self) -> Result<Encoded, Error> {
+        self.validate()?;
         let mut buf = [0u8; MAX_ENCODED_LEN];
         let mut sink = Sink {
             out: &mut buf,
@@ -143,16 +151,17 @@ impl Message {
         self.write(&mut sink);
         let len = sink.len;
         debug_assert!(len <= MAX_ENCODED_LEN, "MAX_ENCODED_LEN is too small");
-        Encoded {
+        Ok(Encoded {
             buf,
             len: len.min(MAX_ENCODED_LEN),
-        }
+        })
     }
 
-    /// The frame as a new `Vec`.
+    /// The frame as a new `Vec`; an error for a message the parser would
+    /// reject ([`Message::validate`]).
     #[cfg(feature = "alloc")]
-    pub fn to_vec(&self) -> alloc::vec::Vec<u8> {
-        self.encoded().as_bytes().to_vec()
+    pub fn to_vec(&self) -> Result<alloc::vec::Vec<u8>, Error> {
+        Ok(self.encoded()?.as_bytes().to_vec())
     }
 
     fn write(&self, sink: &mut Sink<'_>) {
@@ -255,7 +264,44 @@ mod tests {
         for msg in widest() {
             let len = msg.encoded_len();
             assert!(len <= MAX_ENCODED_LEN, "{msg:?} needs {len}");
-            assert_eq!(msg.encoded().as_bytes().len(), len);
+            assert_eq!(msg.encoded().expect("valid").as_bytes().len(), len);
+        }
+    }
+
+    #[test]
+    fn what_the_parser_would_reject_does_not_encode() {
+        let invalid = [
+            Message::Repaint {
+                rseq: 0,
+                reason: None,
+            },
+            Message::Presence {
+                viewers: 0,
+                active: true,
+                pseq: 1,
+                reason: None,
+            },
+            Message::Presence {
+                viewers: 1,
+                active: false,
+                pseq: 0,
+                reason: None,
+            },
+            Message::Attached {
+                event: AttachEvent::Adopt,
+                gen: 0,
+                loss: Loss::None,
+                cols: 80,
+                rows: 24,
+            },
+        ];
+        for msg in invalid {
+            let mut buf = [0u8; MAX_ENCODED_LEN];
+            assert!(
+                matches!(msg.encode(&mut buf), Err(EncodeError::Invalid(_))),
+                "{msg:?}"
+            );
+            assert_eq!(msg.encoded().err(), msg.validate().err(), "{msg:?}");
         }
     }
 
@@ -265,7 +311,7 @@ mod tests {
         let mut small = [0u8; 4];
         assert_eq!(
             msg.encode(&mut small),
-            Err(BufferTooSmall {
+            Err(EncodeError::BufferTooSmall {
                 needed: msg.encoded_len()
             })
         );

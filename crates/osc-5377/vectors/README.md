@@ -76,16 +76,18 @@ liveness, gaps in the same places): the outcome must not change.
 | `presence` | `viewers`, `active` (`"0"` or `"1"`), `pseq`, `reason` (when present) |
 | `repaint` | `rseq`, `reason` (when present) |
 
-`v` is never listed (a parsed message is always version 1). Unknown keys
-and unknown feature tokens are dropped.
+`v` is never listed (a parsed message is always version 1). Unknown keys,
+unknown feature tokens and an unknown `reason` value are dropped; an
+unknown `event` or `loss` value rejects the frame (`invalid_value`).
 
 ### Error codes
 
 A conforming implementation **must** reject every frame the vectors
-reject, and accept every frame they accept, with the same message.
-Matching the exact code is recommended: the draft requires rejection but
-does not name reasons, so the codes, and the order below for a frame with
-several faults, are this reference's choices.
+reject, and accept every frame they accept, with the same message and the
+same effect on state. The codes below, and their order for a frame with
+several faults, are **informative**: the specification requires only
+atomic rejection, so matching the exact code is optional (useful for
+diagnostics and for comparing implementations).
 
 | Code | Meaning |
 |---|---|
@@ -118,8 +120,10 @@ appearance; a missing field is found after the last one).
   the text is scanned as program output (one scanner for the whole case)
   and each accepted message handed to the host at time `t`; `reply` is
   every reply the host writes, concatenated, or `null` for none. The host
-  answers at most 4 requests in any 1,000 ms; a request over the limit is
-  ignored whole (no reply, no change).
+  answers at most 4 requests in any 1,000 ms. A request over the limit
+  gets no reply and adds nothing, but whatever it takes away is taken away
+  at once: `unsubscribe` and `features=none` clear the subscription, and a
+  narrower `subscribe` drops what it leaves out.
 - `{"check": {"subscribed": [<features>]}}`.
 
 ## `program` cases
@@ -130,7 +134,9 @@ Each step is one of:
 - `{"receive": "<text>", "verdicts": [...]}`: the text is scanned as the
   program's input (one scanner for the whole case); one verdict per frame:
   `accepted`, `stale`, `unsolicited`, `unsubscribed`, `wrong_direction`,
-  or `error:<code>` for a frame the scanner rejected.
+  or `error:<code>` for a frame the scanner rejected. (A reference
+  implementation also has `invalid`, for a message built directly that the
+  parser would reject; no vector can produce one.)
 - `{"probe_timeout": true}`: the probe window passed without a reply.
 - `{"check": {…}}` with any of: `subscribed` (features), `host_features`
   (features or `null`), `waiting` (a request awaits its reply),
@@ -142,7 +148,8 @@ Rules the verdicts follow: a reply must carry exactly the nonce of the
 waiting request (none if it had none); `subscribed` is held to the features
 asked for; events need a subscription to their feature; `gen`, `pseq` and
 `rseq` must each rise; `unsubscribe` stops events as soon as it is sent;
-`attached` with `loss=gap` also asks for a redraw.
+`attached` with `loss=gap` also asks for a redraw, and a gap not yet taken
+survives a newer clean `attached` (the newest event and size win).
 
 ## `mux` cases
 
@@ -155,12 +162,15 @@ viewer is active.
 
 - `{"limit": "replies" | "presence" | "repaint", "attempts_ms": [...], "allowed": [...]}`:
   at most 4 replies in any 1,000 ms, presence at least 150 ms apart,
-  repaint at least 1,000 ms apart, counted over a sliding window. A refused
-  attempt does not count. A time earlier than the last allowed one waits
-  for the window after that one.
+  repaint at least 1,000 ms apart, counted over a sliding window of the
+  last allowed times. A refused attempt does not count. A time earlier
+  than the last allowed one is refused (the clock went back), whether or
+  not the window is full, and elapsed time is computed without overflow at
+  the end of the clock.
 - `{"steps": [...]}` on a notice queue holding at most one `attached`, one
   `presence` and one `repaint`, each replaced by a newer one (higher
-  counter) and never by an older one:
+  counter) and never by an older one. A pending `attached` with `loss=gap`
+  passes the gap on to the newer `attached` that replaces it:
   `{"push": "<frame>", "queued": bool}`,
   `{"pop_at_ms": "<t>", "expect": "<frame>" | null}` (`attached` first and
   never held back, then `presence`, then `repaint`), and

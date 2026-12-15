@@ -17,7 +17,7 @@ mod program;
 mod scan;
 
 pub use encode::{Encoded, MAX_ENCODED_LEN};
-pub use error::{BufferTooSmall, Error};
+pub use error::{EncodeError, Error};
 pub use grammar::{
     MAX_BODY_LEN, MAX_FRAME_LEN, MAX_KEY_LEN, MAX_NONCE_LEN, MAX_VALUE_LEN, MAX_VERB_LEN,
 };

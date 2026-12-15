@@ -3,8 +3,8 @@
 //! the seed and the case number, and the same seed replays it.
 
 use osc_5377::{
-    parse_frame, AttachEvent, Direction, Error, Features, Loss, Message, Nonce, PresenceReason,
-    RepaintReason, Scanner, MAX_ENCODED_LEN, MAX_FRAME_LEN,
+    parse_body, parse_frame, AttachEvent, Direction, Error, Features, Loss, Message, Nonce,
+    PresenceReason, RepaintReason, Scanner, Terminator, MAX_ENCODED_LEN, MAX_FRAME_LEN,
 };
 
 /// xorshift64*: plenty for test inputs.
@@ -138,17 +138,30 @@ fn other(direction: Direction) -> Direction {
 /// text, other sequences, and stray controls.
 fn fragment(rng: &mut Rng, out: &mut Vec<u8>) {
     match rng.below(10) {
-        0..=2 => out.extend_from_slice(message(rng).encoded().as_bytes()),
+        0..=2 => out.extend_from_slice(
+            message(rng)
+                .encoded()
+                .expect("generated messages are valid")
+                .as_bytes(),
+        ),
         3 => {
             // A frame with one byte changed.
-            let mut f = message(rng).encoded().as_bytes().to_vec();
+            let mut f = message(rng)
+                .encoded()
+                .expect("generated messages are valid")
+                .as_bytes()
+                .to_vec();
             let at = rng.below(f.len());
             f[at] = rng.next_u64() as u8;
             out.extend_from_slice(&f);
         }
         4 => {
             // A frame cut short.
-            let f = message(rng).encoded().as_bytes().to_vec();
+            let f = message(rng)
+                .encoded()
+                .expect("generated messages are valid")
+                .as_bytes()
+                .to_vec();
             out.extend_from_slice(&f[..rng.below(f.len())]);
         }
         5 => {
@@ -230,7 +243,7 @@ fn every_message_round_trips() {
     let mut rng = Rng::new(SEED);
     for case in 0..20_000 {
         let msg = message(&mut rng);
-        let frame = msg.encoded();
+        let frame = msg.encoded().expect("generated messages are valid");
         let bytes = frame.as_bytes();
         assert!(bytes.len() <= MAX_ENCODED_LEN, "case {case}: {msg:?}");
         assert_eq!(bytes.len(), msg.encoded_len(), "case {case}");
@@ -296,7 +309,10 @@ fn outcomes_are_bounded_and_canonical() {
         for o in got.iter().flatten() {
             assert_eq!(o.direction(), dir, "case {case}");
             assert_eq!(
-                parse_frame(o.encoded().as_bytes(), dir),
+                parse_frame(
+                    o.encoded().expect("accepted messages are valid").as_bytes(),
+                    dir
+                ),
                 Ok(*o),
                 "case {case}"
             );
@@ -369,6 +385,18 @@ fn any_frame_over_the_cap_is_overlong() {
             Ok(Message::Query { nonce: None })
         };
         assert_eq!(parse_frame(&frame, Direction::ToHost), want, "case {case}");
+        // The body parser holds the same cap on its own.
+        let term = if terminator == b"\x07" {
+            Terminator::Bel
+        } else {
+            Terminator::St
+        };
+        let body = &frame[7..frame.len() - terminator.len()];
+        assert_eq!(
+            parse_body(body, term, Direction::ToHost),
+            want,
+            "case {case}: body"
+        );
         let (got, _) = scan_reads(Direction::ToHost, &random_splits(&mut rng, &frame));
         assert_eq!(got, vec![want], "case {case}: len {}", frame.len());
     }

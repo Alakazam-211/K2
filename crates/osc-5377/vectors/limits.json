@@ -88,6 +88,40 @@
    ]
   },
   {
+   "id": "clock-back-replies",
+   "description": "With room left in the window, a time before the last allowed one is still refused, so the window stays in order.",
+   "limit": "replies",
+   "attempts_ms": [
+    "5000",
+    "100",
+    "5001",
+    "5002",
+    "5003",
+    "5004"
+   ],
+   "allowed": [
+    true,
+    false,
+    true,
+    true,
+    true,
+    false
+   ]
+  },
+  {
+   "id": "time-at-the-end",
+   "description": "Near the largest time the window is still counted, never opened for good.",
+   "limit": "repaint",
+   "attempts_ms": [
+    "18446744073709551614",
+    "18446744073709551615"
+   ],
+   "allowed": [
+    true,
+    false
+   ]
+  },
+  {
    "id": "queue-coalesce-presence",
    "description": "Presence changes inside 150 ms: only the newest leaves, when the time has passed.",
    "steps": [
@@ -238,6 +272,36 @@
     {
      "pop_at_ms": "1",
      "expect": "\u001b]5377;attached:event=upgrade:gen=2:loss=gap:cols=80:rows=24\u001b\\"
+    }
+   ]
+  },
+  {
+   "id": "queue-gap-is-sticky",
+   "description": "A pending attached with loss=gap keeps the gap when a newer clean one replaces it; the newest event, gen and size win. A stale one is refused and changes nothing; after delivery, a clean one is clean.",
+   "steps": [
+    {
+     "push": "\u001b]5377;attached:event=upgrade:gen=1:loss=gap:cols=80:rows=24\u001b\\",
+     "queued": true
+    },
+    {
+     "push": "\u001b]5377;attached:event=reconnect:gen=2:loss=none:cols=100:rows=30\u001b\\",
+     "queued": true
+    },
+    {
+     "push": "\u001b]5377;attached:event=adopt:gen=1:loss=gap:cols=1:rows=1\u001b\\",
+     "queued": false
+    },
+    {
+     "pop_at_ms": "0",
+     "expect": "\u001b]5377;attached:event=reconnect:gen=2:loss=gap:cols=100:rows=30\u001b\\"
+    },
+    {
+     "push": "\u001b]5377;attached:event=adopt:gen=3:loss=none:cols=100:rows=30\u001b\\",
+     "queued": true
+    },
+    {
+     "pop_at_ms": "0",
+     "expect": "\u001b]5377;attached:event=adopt:gen=3:loss=none:cols=100:rows=30\u001b\\"
     }
    ]
   }

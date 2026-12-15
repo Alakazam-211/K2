@@ -14,11 +14,23 @@ The first release, following draft v1 of the OSC 5377 specification.
 - `Message`: every verb of draft v1 (`query`, `subscribe`, `unsubscribe`,
   `capabilities`, `subscribed`, `attached`, `presence`, `repaint`), with
   `encode`, `encoded` (inline, no allocation) and `to_vec` (`alloc`).
+  `Message::validate` catches what the types allow but the protocol does
+  not (zero counters, an active viewer with no viewers); the encoder,
+  `NoticeQueue` and `ProgramState` refuse such messages.
+- `parse_body` holds the 1,024-byte cap on its own, like `parse_frame` and
+  the scanner. An unknown `reason` is ignored; an unknown `event` or `loss`
+  rejects the frame.
 - `Error` with stable codes, as the conformance vectors use them.
 - `HostSession`: reader consent, subscription replacement and
-  intersection, nonce echo, at most 4 replies a second.
+  intersection, nonce echo, at most 4 replies a second. Over the limit a
+  request adds nothing, but an `unsubscribe` (or whatever a request drops)
+  still takes effect at once.
 - `ProgramState`: reply matching by nonce, stale and unsubscribed notices
-  dropped, presence and repaint kept apart, repaints coalesced.
-- `NoticeQueue` and `RateLimit`: one pending notice per kind, `presence`
-  at most every 150 ms, `repaint` at most once a second.
+  dropped, presence and repaint kept apart, repaints coalesced; a
+  `loss=gap` not yet taken survives a newer clean `attached`.
+- `NoticeQueue` and `RateLimit`: one pending notice per kind (a pending
+  gap is kept), `presence` at least 150 ms apart with the latest value
+  winning, `repaint` at most once a second; `pop_permitted` drops notices
+  the session may no longer send. `RateLimit` refuses a clock that went
+  back and holds at the end of the clock.
 - `mux`: per-pane counters and combining outer clients' viewers.

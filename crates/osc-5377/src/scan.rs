@@ -243,14 +243,21 @@ impl Scanner {
             }
             _ => {
                 self.live &= live;
-                self.frame_len = self.frame_len.saturating_add(1);
-                // Room for at least the one-byte terminator, or the frame is
-                // already too long: stop storing before the cap is passed.
-                if self.frame_len + Terminator::Bel.as_bytes().len() > MAX_FRAME_LEN {
+                if self.overlong {
+                    // Past the cap: consume to the end, count nothing.
+                    return None;
+                }
+                // Room for this byte and at least the one-byte terminator?
+                // Otherwise the frame is too long: stop storing before the
+                // cap is passed. frame_len never exceeds the cap.
+                if self.frame_len >= MAX_FRAME_LEN - 1 {
                     self.overlong = true;
-                } else if let Some(slot) = self.buf.get_mut(self.len) {
-                    *slot = byte;
-                    self.len += 1;
+                } else {
+                    self.frame_len += 1;
+                    if let Some(slot) = self.buf.get_mut(self.len) {
+                        *slot = byte;
+                        self.len += 1;
+                    }
                 }
                 None
             }
@@ -348,6 +355,30 @@ mod tests {
             b"\x1b]53770;query\x07\x1b]537;x\x07\x1b]0;t\x07",
         );
         assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn a_length_near_saturation_never_overflows() {
+        let mut s = Scanner::new(Direction::ToHost);
+        s.feed(b"\x1b]5377;query", true, |_| panic!("no frame yet"));
+        // As if an unterminated frame had run on for most of the address space.
+        s.frame_len = usize::MAX - 1;
+        for _ in 0..4 {
+            assert_eq!(s.push(b'a', true), None);
+        }
+        assert_eq!(s.push(0x07, true), Some(Err(Error::Overlong)));
+        assert!(!s.in_frame());
+    }
+
+    #[test]
+    fn an_overlong_frame_stops_counting_at_the_cap() {
+        let mut s = Scanner::new(Direction::ToHost);
+        s.feed(b"\x1b]5377;query:x=", true, |_| panic!("no frame yet"));
+        for _ in 0..5000 {
+            assert_eq!(s.push(b'a', true), None);
+        }
+        assert!(s.frame_len <= MAX_FRAME_LEN, "{}", s.frame_len);
+        assert_eq!(s.push(0x18, true), Some(Err(Error::Overlong)));
     }
 
     #[test]

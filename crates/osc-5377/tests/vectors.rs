@@ -290,12 +290,12 @@ fn run_scan_file(name: &str) -> usize {
                 panic!("{name} {id}: canonical needs exactly one message")
             };
             assert_eq!(
-                msg.encoded().as_bytes(),
+                msg.encoded().expect("parsed messages are valid").as_bytes(),
                 canonical.as_slice(),
                 "{name} {id}: canonical encoding"
             );
             #[cfg(feature = "alloc")]
-            assert_eq!(msg.to_vec(), canonical, "{name} {id}: to_vec");
+            assert_eq!(msg.to_vec(), Ok(canonical.clone()), "{name} {id}: to_vec");
             assert_eq!(
                 parse_frame(&canonical, dir),
                 Ok(*msg),
@@ -353,7 +353,8 @@ fn host() {
                 let mut replies = Vec::new();
                 for msg in host_messages(&mut scanner, &text_bytes(r, &at), live) {
                     if let Some(reply) = host.receive(&msg, now) {
-                        replies.extend_from_slice(reply.encoded().as_bytes());
+                        let reply = reply.encoded().expect("replies are valid");
+                        replies.extend_from_slice(reply.as_bytes());
                     }
                 }
                 let want = step
@@ -382,6 +383,7 @@ fn verdict_name(v: Verdict) -> &'static str {
         Verdict::Unsolicited => "unsolicited",
         Verdict::Unsubscribed => "unsubscribed",
         Verdict::WrongDirection => "wrong_direction",
+        Verdict::Invalid => "invalid",
     }
 }
 

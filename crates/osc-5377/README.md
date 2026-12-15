@@ -25,7 +25,7 @@ let subscribe = Message::Subscribe {
 };
 let mut program = ProgramState::new();
 program.sent(&subscribe);
-let program_output = subscribe.encoded().as_bytes().to_vec();
+let program_output = subscribe.encoded()?.as_bytes().to_vec();
 
 // The host scans the program's output. It answers only because it has
 // reader consent of its own (here: it launched this program itself).
@@ -36,7 +36,8 @@ let mut program_input = Vec::new();
 from_output.feed(&program_output, true, |frame| {
     if let Ok(msg) = frame {
         if let Some(reply) = host.receive(&msg, 0) {
-            program_input.extend_from_slice(reply.encoded().as_bytes());
+            // Replies are always valid messages.
+            program_input.extend_from_slice(reply.encoded().expect("valid").as_bytes());
         }
     }
 });
@@ -95,9 +96,19 @@ What the parser enforces:
   byte from replayed output is `not_live`. `Scanner::gap` discards a frame
   cut by a hole in the stream.
 - **Rates.** `HostSession` answers at most 4 requests in any second and
-  answers nothing without reader consent; `NoticeQueue` keeps one pending
-  notice of each kind, sends `presence` at most every 150 ms and `repaint`
-  at most once a second.
+  answers nothing without reader consent; over the limit a request gets no
+  reply and adds nothing, but an `unsubscribe` (or anything a request
+  drops) still takes effect at once. `NoticeQueue` keeps one pending notice
+  of each kind (a pending `loss=gap` is never lost to a newer `attached`),
+  sends `presence` at least 150 ms apart with the latest value winning, and
+  `repaint` at most once a second. Write notices with
+  `NoticeQueue::pop_permitted`, which drops any the session may no longer
+  send.
+- **Valid output only.** The encoder, the queue and `ProgramState` refuse
+  a `Message` the parser would reject (`Message::validate`: counters start
+  at 1, no active viewer without a viewer).
+- **Unknown values.** An unknown `reason` is ignored; an unknown `event` or
+  `loss` rejects the frame.
 
 ## Conformance vectors
 

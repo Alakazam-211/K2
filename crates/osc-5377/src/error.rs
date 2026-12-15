@@ -90,17 +90,30 @@ impl core::fmt::Display for Error {
 
 impl core::error::Error for Error {}
 
-/// The output buffer is too small for the encoded frame.
+/// Why a message could not be encoded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct BufferTooSmall {
-    /// The bytes the frame needs.
-    pub needed: usize,
+pub enum EncodeError {
+    /// The message is one the parser would reject ([`Message::validate`]
+    /// says why), so it is never written.
+    ///
+    /// [`Message::validate`]: crate::Message::validate
+    Invalid(Error),
+    /// The output buffer is too small; the frame needs `needed` bytes.
+    BufferTooSmall {
+        /// The bytes the frame needs.
+        needed: usize,
+    },
 }
 
-impl core::fmt::Display for BufferTooSmall {
+impl core::fmt::Display for EncodeError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "the OSC 5377 frame needs {} bytes", self.needed)
+        match self {
+            EncodeError::Invalid(e) => write!(f, "not a valid OSC 5377 message: {e}"),
+            EncodeError::BufferTooSmall { needed } => {
+                write!(f, "the OSC 5377 frame needs {needed} bytes")
+            }
+        }
     }
 }
 
-impl core::error::Error for BufferTooSmall {}
+impl core::error::Error for EncodeError {}

@@ -13,8 +13,10 @@ fuzz_target!(|data: &[u8]| {
             let Ok(msg) = parse_body(data, terminator, direction) else {
                 continue;
             };
+            // Accepted bodies fit the 1,024-byte cap with their framing.
+            assert!(data.len() + 7 + terminator.as_bytes().len() <= osc_5377::MAX_FRAME_LEN);
             assert_eq!(msg.direction(), direction);
-            let frame = msg.encoded();
+            let frame = msg.encoded().expect("an accepted message is valid");
             assert_eq!(parse_frame(frame.as_bytes(), direction), Ok(msg));
             let other = match direction {
                 Direction::ToHost => Direction::ToProgram,

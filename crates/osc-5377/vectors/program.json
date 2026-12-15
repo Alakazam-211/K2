@@ -462,6 +462,67 @@
      ]
     }
    ]
+  },
+  {
+   "id": "gap-survives-a-newer-clean-attach",
+   "description": "A gap not yet acted on is kept when a newer clean attached arrives; the newest event and size win. After it is taken, a clean attached is clean; a stale one changes nothing.",
+   "steps": [
+    {
+     "send": "\u001b]5377;subscribe:features=attached\u001b\\"
+    },
+    {
+     "receive": "\u001b]5377;subscribed:v=1:features=attached\u001b\\",
+     "verdicts": [
+      "accepted"
+     ]
+    },
+    {
+     "receive": "\u001b]5377;attached:event=upgrade:gen=1:loss=gap:cols=80:rows=24\u001b\\",
+     "verdicts": [
+      "accepted"
+     ]
+    },
+    {
+     "receive": "\u001b]5377;attached:event=reconnect:gen=2:loss=none:cols=100:rows=30\u001b\\",
+     "verdicts": [
+      "accepted"
+     ]
+    },
+    {
+     "check": {
+      "attached": {
+       "event": "reconnect",
+       "loss": "gap",
+       "cols": "100",
+       "rows": "30"
+      },
+      "repaint": true
+     }
+    },
+    {
+     "receive": "\u001b]5377;attached:event=adopt:gen=3:loss=none:cols=100:rows=30\u001b\\",
+     "verdicts": [
+      "accepted"
+     ]
+    },
+    {
+     "receive": "\u001b]5377;attached:event=adopt:gen=2:loss=gap:cols=1:rows=1\u001b\\",
+     "verdicts": [
+      "stale"
+     ]
+    },
+    {
+     "check": {
+      "attached": {
+       "event": "adopt",
+       "loss": "none",
+       "cols": "100",
+       "rows": "30"
+      },
+      "repaint": false
+     }
+    }
+   ]
   }
  ]
 }

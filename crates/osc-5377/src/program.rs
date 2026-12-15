@@ -18,6 +18,9 @@ pub enum Verdict {
     Unsubscribed,
     /// A program-to-host verb. Ignored, and never echoed.
     WrongDirection,
+    /// A message the parser would have rejected ([`Message::validate`]):
+    /// only reachable by building one directly. Ignored.
+    Invalid,
 }
 
 /// The latest viewer state a program has accepted.
@@ -114,6 +117,9 @@ impl ProgramState {
 
     /// Handles one message from the host.
     pub fn receive(&mut self, msg: &Message) -> Verdict {
+        if msg.validate().is_err() {
+            return Verdict::Invalid;
+        }
         match *msg {
             Message::Query { .. } | Message::Subscribe { .. } | Message::Unsubscribe { .. } => {
                 Verdict::WrongDirection
@@ -149,6 +155,14 @@ impl ProgramState {
                     return Verdict::Stale;
                 }
                 self.last_gen = gen;
+                // A gap not yet taken stays: the newest event and size win,
+                // but the modes must still be re-asserted.
+                let loss = match self.attached {
+                    Some(AttachedNotice {
+                        loss: Loss::Gap, ..
+                    }) => Loss::Gap,
+                    _ => loss,
+                };
                 self.attached = Some(AttachedNotice {
                     event,
                     loss,
@@ -213,7 +227,9 @@ impl ProgramState {
 
     /// The last accepted `attached`, once: re-send the state the host keeps
     /// for display (title, working directory, status), and with
-    /// [`Loss::Gap`] re-assert terminal modes too.
+    /// [`Loss::Gap`] re-assert terminal modes too. When several arrived
+    /// since the last call, this is the newest, with `Loss::Gap` if any of
+    /// them had it.
     pub fn take_attached(&mut self) -> Option<AttachedNotice> {
         self.attached.take()
     }
@@ -222,5 +238,59 @@ impl ProgramState {
     /// [`Loss::Gap`]) since the last call: redraw the whole screen once.
     pub fn take_repaint(&mut self) -> bool {
         core::mem::take(&mut self.repaint)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn attached(gen: u64, loss: Loss, cols: u16) -> Message {
+        Message::Attached {
+            event: AttachEvent::Upgrade,
+            gen,
+            loss,
+            cols,
+            rows: 24,
+        }
+    }
+
+    fn subscribed() -> ProgramState {
+        let mut program = ProgramState::new();
+        program.sent(&Message::Subscribe {
+            features: Features::ATTACHED,
+            nonce: None,
+        });
+        let reply = Message::Subscribed {
+            features: Features::ATTACHED,
+            nonce: None,
+        };
+        assert_eq!(program.receive(&reply), Verdict::Accepted);
+        program
+    }
+
+    #[test]
+    fn a_gap_not_yet_taken_survives_a_newer_clean_attached() {
+        let mut program = subscribed();
+        assert_eq!(
+            program.receive(&attached(1, Loss::Gap, 80)),
+            Verdict::Accepted
+        );
+        assert_eq!(
+            program.receive(&attached(2, Loss::None, 100)),
+            Verdict::Accepted
+        );
+        let notice = program.take_attached().expect("a notice");
+        assert_eq!(notice.loss, Loss::Gap);
+        assert_eq!(notice.size, (100, 24));
+        assert!(program.take_repaint());
+        // Taken: the next clean one is clean, and a stale gap does nothing.
+        assert_eq!(
+            program.receive(&attached(3, Loss::None, 100)),
+            Verdict::Accepted
+        );
+        assert_eq!(program.receive(&attached(2, Loss::Gap, 1)), Verdict::Stale);
+        assert_eq!(program.take_attached().map(|n| n.loss), Some(Loss::None));
+        assert!(!program.take_repaint());
     }
 }

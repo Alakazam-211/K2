@@ -29,6 +29,8 @@ pub mod upgrade;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod kessel_tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

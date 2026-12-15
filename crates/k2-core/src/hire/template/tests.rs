@@ -89,10 +89,19 @@ fn every_builtin_template_loads() {
         }
         assert_eq!(t.meta.author, "K2");
         assert!(t.hash.len() == 64, "sha256 hex: {}", t.hash);
-        // Starter notes are headings only (the agent fills them).
+        // Starter notes are headings only (the agent fills them). The one
+        // exception is Kessel's fact notes (how updates work, help, data,
+        // backups, …): they carry what the product tells every Kessel, so
+        // they have body text, and still an H1. Its "About my person" stays
+        // headings only, like every other template's notes.
         for (id, body) in t.wiki_notes() {
             let text: Vec<&str> = body.lines().filter(|l| !l.trim().is_empty()).collect();
             let fm_end = text.iter().skip(1).position(|l| *l == "---").map(|i| i + 2).unwrap_or(0);
+            let facts = t.meta.id == "kessel" && id != "About my person.md" && super::kessel_tests::NOTES.contains(&id.as_str());
+            if facts {
+                assert!(text[fm_end..].iter().any(|l| l.starts_with("# ")), "{}: {id} has no H1", t.meta.id);
+                continue;
+            }
             for l in &text[fm_end..] {
                 assert!(l.starts_with('#'), "{}: {id} has body text {l:?}", t.meta.id);
             }
@@ -405,7 +414,9 @@ fn template_builtins_with_no_about_drop_the_focus_line() {
         assert!(!role.contains("{{"), "{id}: no placeholder left: {role}");
         assert!(!role.contains("\n\n\n"), "{id}: no gap where the line was: {role}");
         assert!(role.contains("Never answer a permission prompt in another agent's session"), "{id}: {role}");
-        assert!(role.contains("k2 thread secret <your address> --name <NAME>"), "{id}: {role}");
+        // The shared block names this build's command (brand placeholders).
+        let secret = format!("{} thread secret <your address> --name <NAME>", crate::brand::CLI_NAME);
+        assert!(role.contains(&secret), "{id}: {role}");
         assert!(role.contains("If no questions are left"), "{id}: {role}");
     }
 }

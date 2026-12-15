@@ -360,6 +360,13 @@ echo "== the repo moved: GitHub answers the policy's repo with Moved Permanently
 route "/repos/Alakazam-211/K2" '{"message": "Moved Permanently", "url": "https://api.github.com/repositories/1", "documentation_url": "https://docs.github.com/"}'
 printf '%s\n' "$GH_TOKEN_VALUE" > "$tmp/tok"
 check_in "a moved repo is refused with what to change, not read as an answer" "$tmp/tok" 3 "the repo moved" "$ADM" set-gh-token --stdin
+# GitHub names the new place by id; the signer asks the id's name once and
+# says it (never reading anything else from there).
+route "/repositories/1" '{"full_name": "AlakazamLabs/K5"}'
+check_in "a moved repo: the refusal names where it moved (one of repo_names)" "$tmp/tok" 3 "the repo Alakazam-211/K2 moved to AlakazamLabs/K5: set the policy's repo to AlakazamLabs/K5, re-run install.sh" "$ADM" set-gh-token --stdin
+route "/repositories/1" '{"full_name": "Someone-Else/K2"}'
+check_in "a moved repo to a name not in repo_names: said so" "$tmp/tok" 3 "it is NOT one of the policy's repo_names" "$ADM" set-gh-token --stdin
+route "/repositories/1" -
 route "/repos/Alakazam-211/K2" '{"full_name": "Alakazam-211/K2"}'
 
 echo "== policy: repo_names =="

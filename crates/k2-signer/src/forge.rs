@@ -208,7 +208,61 @@ impl<'a> GitHub<'a> {
             let line = String::from_utf8_lossy(err).lines().next().unwrap_or_default().chars().take(200).collect::<String>();
             return refused(format!("GitHub API {path} failed: {line}"));
         }
-        serde_json::from_slice(&out.stdout).map_err(|_| Fail::Refused(format!("GitHub API {path} did not return JSON")))
+        let v: Value = serde_json::from_slice(&out.stdout).map_err(|_| Fail::Refused(format!("GitHub API {path} did not return JSON")))?;
+        if let Some(id) = moved_repo_id(&v).filter(|_| path.starts_with("/repos/")) {
+            // A transferred or renamed repo: GitHub answers 301 (curl does
+            // not follow it, and a 3xx isn't a curl failure) with the new
+            // place by id. The policy's repo is what an approval binds, so
+            // the redirect is never followed to read the release; one more
+            // read of /repositories/<id> names the new place in the refusal.
+            let now = match self.get(&format!("/repositories/{id}"), None) {
+                Ok(r) => Some(s(&r, "full_name").to_string()).filter(|n| valid_repo_name(n)),
+                Err(_) => None,
+            };
+            return refused(moved_message(path, now.as_deref()));
+        }
+        Ok(v)
+    }
+}
+
+/// GitHub's answer for a repo that moved (`{"message": "Moved
+/// Permanently", "url": ".../repositories/<id>/..."}`): the id.
+pub fn moved_repo_id(v: &Value) -> Option<u64> {
+    if s(v, "message") != "Moved Permanently" {
+        return None;
+    }
+    let url = s(v, "url");
+    let rest = &url[url.find("/repositories/")? + "/repositories/".len()..];
+    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    if digits.is_empty() || digits.len() > 15 || !matches!(rest[digits.len()..].chars().next(), None | Some('/' | '?' | '#')) {
+        return None;
+    }
+    digits.parse().ok()
+}
+
+/// `owner/name` as GitHub spells one: one slash, letters, digits, `_.-`.
+pub fn valid_repo_name(n: &str) -> bool {
+    let ok = |p: &str| !p.is_empty() && p.len() <= 100 && p.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b));
+    matches!(n.split_once('/'), Some((o, r)) if ok(o) && ok(r))
+}
+
+/// The refusal for a call to `path` (`/repos/<owner>/<name>/...`) that
+/// GitHub answered with a move, to `now` when GitHub named it.
+pub fn moved_message(path: &str, now: Option<&str>) -> String {
+    let was = path.strip_prefix("/repos/").and_then(|r| {
+        let mut it = r.splitn(3, '/');
+        Some(format!("{}/{}", it.next()?, it.next()?))
+    });
+    let was = was.as_deref().unwrap_or("the policy's repo");
+    match now {
+        Some(n) => format!(
+            "GitHub API {path}: the repo {was} moved to {n}: set the project's policy source.repo to {n}, apply it again, \
+             and save a GitHub token that reaches {n} (the redirect is not followed)"
+        ),
+        None => format!(
+            "GitHub API {path}: the repo {was} moved (GitHub answers Moved Permanently): set the project's policy source.repo \
+             to the repo's new name, apply it again, and save a GitHub token that reaches it (the redirect is not followed)"
+        ),
     }
 }
 
@@ -302,6 +356,30 @@ impl Forge for FakeForge {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_moved_repo_is_named_by_id_and_refused_with_what_to_change() {
+        let moved = serde_json::json!({"message": "Moved Permanently", "url": "https://api.github.com/repositories/42/git/ref/tags/v1", "documentation_url": "x"});
+        assert_eq!(moved_repo_id(&moved), Some(42));
+        assert_eq!(moved_repo_id(&serde_json::json!({"message": "Moved Permanently", "url": "https://api.github.com/repositories/7"})), Some(7));
+        for no in [
+            serde_json::json!({"message": "Not Found", "url": "https://api.github.com/repositories/42"}),
+            serde_json::json!({"message": "Moved Permanently", "url": "https://api.github.com/repositories/x"}),
+            serde_json::json!({"message": "Moved Permanently", "url": "https://api.github.com/repositories/42x"}),
+            serde_json::json!({"message": "Moved Permanently"}),
+            serde_json::json!({"object": {"type": "commit"}}),
+        ] {
+            assert_eq!(moved_repo_id(&no), None, "{no}");
+        }
+        assert!(valid_repo_name("AlakazamLabs/K5") && valid_repo_name("a.b/c-d_e"));
+        for no in ["", "a", "a/", "/b", "a/b/c", "a b/c", "a/b\n"] {
+            assert!(!valid_repo_name(no), "{no:?}");
+        }
+        let m = moved_message("/repos/Alakazam-211/K2/git/ref/tags/v0.47.6", Some("AlakazamLabs/K5"));
+        assert!(m.contains("the repo Alakazam-211/K2 moved to AlakazamLabs/K5: set the project's policy source.repo to AlakazamLabs/K5"), "{m}");
+        let m = moved_message("/repos/Alakazam-211/K2/commits/abc", None);
+        assert!(m.contains("the repo Alakazam-211/K2 moved (GitHub answers Moved Permanently)"), "{m}");
+    }
 
     #[test]
     fn toolchain_channels_reads_k2sign_lines() {

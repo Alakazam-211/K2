@@ -1279,8 +1279,9 @@ def gh_token(ctx):
     return t
 
 
-def gh_api(ctx, pol, path, missing=None):
-    """GET <github_api><path> with the signer's token; JSON or a refusal."""
+def _gh_get(ctx, pol, path):
+    """One GET <github_api><path> with the signer's token: (rc, out, err).
+    Never follows a redirect (no -L): a moved repo answers 301, below."""
     api = ctx.github_api(pol)
     tok = gh_token(ctx)
     with Scratch(ctx) as d:
@@ -1289,8 +1290,34 @@ def gh_api(ctx, pol, path, missing=None):
         write_file(ctx, hdr, "Authorization: Bearer %s\nAccept: application/vnd.github+json\n"
                              "X-GitHub-Api-Version: 2022-11-28\nUser-Agent: k2sign\n" % tok)
         proto = "=http" if api.startswith("http://") else "=https"
-        rc, out, err = run(["/usr/bin/curl", "-sS", "--fail-with-body", "--proto", proto, "--max-time", "60",
-                            "--max-filesize", "20000000", "-H", "@" + hdr, api + path])
+        return run(["/usr/bin/curl", "-sS", "--fail-with-body", "--proto", proto, "--max-time", "60",
+                    "--max-filesize", "20000000", "-H", "@" + hdr, api + path])
+
+
+REPO_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
+
+
+def moved_repo_name(ctx, pol, moved):
+    """The name a moved repo has now, or None. GitHub's 301 for a renamed or
+    transferred repo names it by id only (<api>/repositories/<id>/...); one
+    more read of /repositories/<id> says its full_name. Only to name it in
+    the refusal: nothing is read from the new place."""
+    m = re.search(r"/repositories/([0-9]{1,15})(?:[/?#]|$)", str(moved.get("url") or ""))
+    if not m:
+        return None
+    rc, out, _ = _gh_get(ctx, pol, "/repositories/" + m.group(1))
+    if rc != 0:
+        return None
+    try:
+        name = json.loads(out).get("full_name")
+    except (ValueError, AttributeError):
+        return None
+    return name if isinstance(name, str) and REPO_NAME_RE.match(name) else None
+
+
+def gh_api(ctx, pol, path, missing=None):
+    """GET <github_api><path> with the signer's token; JSON or a refusal."""
+    rc, out, err = _gh_get(ctx, pol, path)
     if rc != 0:
         if missing and b'"Not Found"' in out:
             raise Refused(missing)
@@ -1300,6 +1327,16 @@ def gh_api(ctx, pol, path, missing=None):
     except ValueError:
         raise Refused("GitHub API %s did not return JSON" % path)
     if isinstance(j, dict) and j.get("message") == "Moved Permanently":
+        # The policy names the repo the approvals bind; a redirect is never
+        # followed to read another (the move is a policy change, re-installed).
+        new = moved_repo_name(ctx, pol, j)
+        if new:
+            known = new in pol.get("repo_names", pol["repo"]).split()
+            raise Refused("GitHub API %s: the repo %s moved to %s: set the policy's repo to %s%s, re-run "
+                          "install.sh, and set-gh-token with a token that reaches %s"
+                          % (path, pol["repo"], new, new,
+                             "" if known else " (it is NOT one of the policy's repo_names: add it only if "
+                                              "this is the move you expect)", new))
         raise Refused("GitHub API %s: the repo moved (GitHub says %s): set the policy's repo to the repo's "
                       "new name (one of repo_names), re-run install.sh, and set-gh-token for the new repo"
                       % (path, str(j.get("url") or "?")[:200]))

@@ -1,0 +1,73 @@
+$ k2 study updates
+exit: 0
+--- stdout
+k2 study updates — how K2 updates: the app, a server, by hand
+
+THE APP (anyone using the computer)
+  The desktop app updates itself. It checks every 3 hours, and when asked:
+  the app's menu, Check for Updates…, or Settings → General, Check for
+  updates. When an update is ready: Install and restart. Settings →
+  General, Check for updates automatically, turns the 3-hour check off on
+  that computer; asking still works.
+  Every update is checked before it is installed: on macOS and Windows,
+  its signature by K2's update keys. On Linux, a deb (Debian, Ubuntu), an
+  rpm (Fedora, RHEL, CentOS) or an Arch package: the app downloads it,
+  checks it against the release's checksums and asks for the computer's
+  password to install it. With no password prompt there, it shows the
+  sudo command to run instead.
+  k2 update --app only checks: it prints this CLI's version and the newest
+  release. It installs nothing.
+
+A SERVER (its Owner or an Admin)
+  A server's daemon never installs an update by itself: once a day it only
+  notes the newest version. Update it from the desktop app, signed in to
+  that server as its Owner or an Admin:
+    Settings → General, with that server active: Check for updates, then
+    Update server, then Install & restart.
+    Or Settings → Connected Servers: the server's menu, Check for updates.
+  The update is signature-checked, and the server puts its old version
+  back if the new one doesn't start. A Member can't update a server: ask
+  its Owner or an Admin.
+  A server installed with a package manager (apt, dnf, pacman) updates
+  from it.
+  A Linux server that no desktop app can reach: on it, as the user its
+  systemd unit runs as (sudo for a system unit), k2 daemon install. It
+  downloads the newest release, checks its signature (minisign must be
+  installed) and its sha256, replaces the daemon the unit runs in place,
+  and restarts the unit. Your data stays where it is. It keeps no copy of
+  the old daemon: if the restart fails, it says so and prints the command
+  to restart it. Full flags: k2 daemon install --help.
+
+WHEN TO DOWNLOAD BY HAND
+  Only when the app can't update itself: it is too old or broken, or it
+  is a Linux install it can't update (it says so). Then the last lines of
+  k2 update --app say where to download it. Otherwise never: the app and
+  the server update as above.
+
+K5'S UPDATE FEED
+  K5's app and daemon read their updates from dl.k5.dev. When it doesn't
+  answer (no connection, a timeout, a 404 or 5xx), they read the same
+  signed files from GitHub. An answer they refuse (a bad signature) never
+  sends them there.
+
+TEST RELEASES (K5)
+  A test release (a version like 0.47.6-rc.2) is only on GitHub, as a
+  prerelease, never on the normal update feed:
+    https://github.com/Alakazam-211/K2/releases
+  So the first one is downloaded and installed by hand from there.
+  From then on, Settings → General → Advanced → Get beta updates brings
+  each later test release, then the finished release, by itself. It is on
+  by default in a test release; only an Owner or an Admin can change it.
+  Turning it off keeps the version you have until the next release. A
+  server installed with apt, dnf or pacman gets its updates from there.
+
+MOVING FROM K2 TO K5
+  K5 is a new app, not a K2 update: K2 never installs it as one. A K2 app
+  on 0.46.21 or later shows "K5 is ready" in its top bar, and a Download
+  K5 row in Settings → General, once K2's update feed offers K5. The
+  person confirms the switch with Touch ID, their password or Windows
+  Hello. A K2 older than 0.46.21 updates to it first (Settings → General,
+  Check for updates), then offers K5.
+  A headless Linux server moves with its own steps: k2 study server-move.
+--- stderr
+--- requests

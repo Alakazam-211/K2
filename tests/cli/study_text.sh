@@ -78,6 +78,11 @@ CARDS_ONLY="permissions"
 # tiers are on (the daemon's answer: `_study_page_permissions_tiers`, k5's
 # `pages::with_tiers`), so this test can't print it either.
 TIERS_ONLY="_permissions-tiers"
+# The updates page's part only our products have (K5's feed, test
+# releases, the move from K2 to K5): printed after the page by this shell
+# (brand k2's) and by a k5 binary of brand k2 or k5
+# (crates/k5-cli/src/pages.rs, OURS_PART); never on its own.
+OURS_PART="_updates-ours"
 
 pass=0
 fail=0
@@ -126,7 +131,7 @@ ids="$(topics "$NEW")"
 # _admin-agent: `k2 study admin-agent`, a topic only inside a K2 cell while
 # the server's admin-agent switch reads on (off in this build; its skill is
 # the same file, checked in k2-core).
-seen=" _catalog _usage $CARDS_ONLY $TIERS_ONLY _admin-agent "
+seen=" _catalog _usage $CARDS_ONLY $TIERS_ONLY _admin-agent $OURS_PART "
 for id in $ids; do
     got="$SANDBOX/out/page"
     run "$NEW" "$got" study "$id"
@@ -146,6 +151,7 @@ for id in $ids; do
     case "$id" in
         skins) { printf '%s\n\n' "k2 study skins is now k2 study apps — this page still works."; cli_page "$file"; } > "$want" ;;
         llm-accounts) { printf '%s\n\n' "k2 study llm-accounts is now k2 study llm-tokens — this page still works."; cli_page "$file"; } > "$want" ;;
+        updates) { cli_page "$file"; cli_page "$TEXT/$OURS_PART.txt"; } > "$want" ;;
         *) cli_page "$file" > "$want" ;;
     esac
     if [ "$page" = apps ]; then

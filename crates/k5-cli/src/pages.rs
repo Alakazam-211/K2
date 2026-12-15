@@ -341,8 +341,20 @@ fn with_tiers(page: Cow<'static, str>, topic: &str, tiers: bool) -> Option<Cow<'
     Some(format!("{page}{}", text::study("_permissions-tiers")?).into())
 }
 
+/// The updates page's part only our products have: K5's feed, test
+/// releases and the move from K2 to K5 (`cli/text/study/_updates-ours.txt`,
+/// after the page). It is printed only by a build that offers the move
+/// (brand k2: the shell always prints it, `_study_page_updates`) or takes
+/// it (brand k5), and it names both products as written (`build.rs`,
+/// `KEEPS_PRODUCT_NAMES`). Any other brand's page has no such part.
+pub const OURS_PART: &str = "_updates-ours";
+
+/// Whether this build prints [`OURS_PART`].
+pub const OURS_SHOWN: bool = cfg!(any(k2_bridge_serve, k2_bridge_receive));
+
 fn study_text(topic: &str, on: bool) -> Option<Cow<'static, str>> {
     Some(match topic {
+        "updates" if OURS_SHOWN => format!("{}{}", text::study("updates")?, text::study(OURS_PART)?).into(),
         "skins" => format!(
             "{SKINS_LINE}\n\n{}",
             cards::perm_lines(text::study(CARDS_PAGE)?, on)
@@ -661,6 +673,14 @@ pub const STUDY_TITLES: &[(&str, &str)] = &[
     (
         "sudo",
         "Root for agents: plain sudo, installs, cards and the fence",
+    ),
+    (
+        "updates",
+        concat!(
+            "How ",
+            k2_client::product_name!(),
+            " updates: the app, a server, by hand"
+        ),
     ),
     (
         "permissions",
@@ -1590,9 +1610,9 @@ mod tests {
         let off = catalog_json(false);
         assert!(!off.contains("\"permissions\""), "{off}");
         assert!(
-            off.ends_with(
-                "\"id\":\"sudo\",\"title\":\"Root for agents: plain sudo, installs, cards and the fence\"}]}\n"
-            ),
+            off.ends_with(&format!(
+                "\"id\":\"updates\",\"title\":\"How {product} updates: the app, a server, by hand\"}}]}}\n"
+            )),
             "{off}"
         );
     }
@@ -1699,7 +1719,8 @@ mod tests {
             // a K2 cell while the admin-agent switch reads on: the shell's
             // (`_admin_agent_study_on`), and the binary hands that topic to
             // it as an unknown one.
-            if ["_catalog", "_usage", CARDS_ONLY, "_permissions-tiers", "_admin-agent"].contains(key) {
+            // `_updates-ours` is the updates page's second part (OURS_PART).
+            if ["_catalog", "_usage", CARDS_ONLY, "_permissions-tiers", "_admin-agent", OURS_PART].contains(key) {
                 continue;
             }
             assert!(ids.contains(key), "cli/text/study/{key}.txt is not a topic");

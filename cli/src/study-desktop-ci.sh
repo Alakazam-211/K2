@@ -40,3 +40,17 @@ _study_page_sim() {
 EOF
 }
 
+
+# What only our products have (K5's feed, test releases, the move from K2
+# to K5) is its own part of the page (_updates-ours.txt): this shell is
+# brand k2's, so it always prints it. The k5 program prints it only in
+# brand k2 or k5 (crates/k5-cli/src/pages.rs, OURS_PART), with both
+# product names as written.
+_study_page_updates() {
+    cat <<'EOF'
+%include cli/text/study/updates.txt
+EOF
+    cat <<'EOF'
+%include cli/text/study/_updates-ours.txt
+EOF
+}

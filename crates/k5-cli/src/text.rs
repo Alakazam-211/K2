@@ -364,11 +364,15 @@ mod tests {
     }
 
     /// The study page `key` as this build embeds it (`k2_brand::move_page`
-    /// for the move page).
+    /// for the move page, `crate::pages::OURS_PART` for the updates page's
+    /// part only our products have).
     fn as_built_page(key: &str, bytes: Vec<u8>) -> Vec<u8> {
         use k2_brand::move_page::{spelled, Spelled, ELSEWHERE};
         match spelled(key) {
-            None => as_built(bytes),
+            // The updates page's part only our products have keeps its
+            // product names where it is printed (`crate::pages::OURS_PART`,
+            // `build.rs`'s `KEEPS_PRODUCT_NAMES`).
+            None => as_built_with(bytes, !(crate::pages::OURS_SHOWN && key == crate::pages::OURS_PART)),
             Some(Spelled::AsWritten) => as_built_with(bytes, false),
             Some(Spelled::Elsewhere) => as_built(ELSEWHERE.as_bytes().to_vec()),
         }

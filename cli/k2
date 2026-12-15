@@ -72890,7 +72890,7 @@ EOF
 # Static in-CLI copy. Not --help. Not a crawl of .k2/wiki or .k2/prds.
 # Runtime cannot cat sibling markdown after install — pages live here.
 
-_STUDY_TOPIC_IDS="what source map identity send human people auth errors context db mail connect-boundary apps app-deploys app-move app-api app-errors live app-heartbeats app-tickets app-identity app-surfaces app-resources app-runtime app-handover app-push app-pairing auth-pages app-profile app-account-deletion app-transfers app-transfers-http app-rest app-storage app-chat app-recording chat-voice chat-voice-rooms voice-rooms tauri tauri-voice skins feedback-loop ticket-brief zen sidecars sessions llm-tokens llm-accounts publish-framing publish-visibility publish-dev compute compute-shared ci ci-release ci-stats provenance vault notifications data-sources projects hooks agent-hire garden-data garden-access garden-changes changes docs sim design db-upgrade app-databases supabase-compat app-cron jobs heartbeats mail-watch mail-reader folder-trust isolation email-notifications box-move server-move board chat-refresh desktop send-feedback organization agent-templates suite-apps postal compliance phone-approvals sudo"
+_STUDY_TOPIC_IDS="what source map identity send human people auth errors context db mail connect-boundary apps app-deploys app-move app-api app-errors live app-heartbeats app-tickets app-identity app-surfaces app-resources app-runtime app-handover app-push app-pairing auth-pages app-profile app-account-deletion app-transfers app-transfers-http app-rest app-storage app-chat app-recording chat-voice chat-voice-rooms voice-rooms tauri tauri-voice skins feedback-loop ticket-brief zen sidecars sessions llm-tokens llm-accounts publish-framing publish-visibility publish-dev compute compute-shared ci ci-release ci-stats provenance vault notifications data-sources projects hooks agent-hire garden-data garden-access garden-changes changes docs sim design db-upgrade app-databases supabase-compat app-cron jobs heartbeats mail-watch mail-reader folder-trust isolation email-notifications box-move server-move board chat-refresh desktop send-feedback organization agent-templates suite-apps postal compliance phone-approvals sudo updates"
 
 _study_usage() {
     cat <<'EOF'
@@ -72915,7 +72915,7 @@ Topics:
   notifications  data-sources  projects  hooks  agent-hire
   garden-data  garden-access  garden-changes  changes  sim  docs  db-upgrade  app-databases  jobs  heartbeats
   folder-trust  email-notifications  box-move  server-move  board  chat-refresh  desktop  send-feedback
-  organization  agent-templates  provenance  suite-apps  postal  sudo
+  organization  agent-templates  provenance  suite-apps  postal  sudo  updates
 EOF
 }
 
@@ -73005,6 +73005,7 @@ _study_title() {
         compliance) echo "The SOC 2 readiness report card: pass, gap, unknown and the evidence" ;;
         phone-approvals) echo "Turning an agent's permissions ON from a phone" ;;
         sudo) echo "Root for agents: plain sudo, installs, cards and the fence" ;;
+        updates) echo "How K2 updates: the app, a server, by hand" ;;
         notifications) echo "Thread posts and phone pushes" ;;
         data-sources) echo "Data sources and triggers" ;;
         projects) echo "K2 projects and who may change them" ;;
@@ -73189,6 +73190,7 @@ K2 is MIT-licensed open source. To change this box, `k2 feedback ask` with a bri
   compliance          The SOC 2 readiness report card: what each status means, the evidence
   phone-approvals     Permissions ON from a phone: enrol at the computer, Face ID, what is checked
   sudo                Root for agents: plain sudo, installs with no card, cards, the fence
+  updates             How K2 updates: the app, a server, and when to download by hand
 
 Usage: k2 study [list|<topic>|--json]
 EOF
@@ -73299,6 +73301,7 @@ _study_page() {
         compliance) _study_page_compliance ;;
         phone-approvals) _study_page_phone_approvals ;;
         sudo) _study_page_sudo ;;
+        updates) _study_page_updates ;;
         *) return 1 ;;
     esac
 }
@@ -74079,6 +74082,86 @@ EXITS
 EOF
 }
 
+
+# What only our products have (K5's feed, test releases, the move from K2
+# to K5) is its own part of the page (_updates-ours.txt): this shell is
+# brand k2's, so it always prints it. The k5 program prints it only in
+# brand k2 or k5 (crates/k5-cli/src/pages.rs, OURS_PART), with both
+# product names as written.
+_study_page_updates() {
+    cat <<'EOF'
+k2 study updates — how K2 updates: the app, a server, by hand
+
+THE APP (anyone using the computer)
+  The desktop app updates itself. It checks every 3 hours, and when asked:
+  the app's menu, Check for Updates…, or Settings → General, Check for
+  updates. When an update is ready: Install and restart. Settings →
+  General, Check for updates automatically, turns the 3-hour check off on
+  that computer; asking still works.
+  Every update is checked before it is installed: on macOS and Windows,
+  its signature by K2's update keys. On Linux, a deb (Debian, Ubuntu), an
+  rpm (Fedora, RHEL, CentOS) or an Arch package: the app downloads it,
+  checks it against the release's checksums and asks for the computer's
+  password to install it. With no password prompt there, it shows the
+  sudo command to run instead.
+  k2 update --app only checks: it prints this CLI's version and the newest
+  release. It installs nothing.
+
+A SERVER (its Owner or an Admin)
+  A server's daemon never installs an update by itself: once a day it only
+  notes the newest version. Update it from the desktop app, signed in to
+  that server as its Owner or an Admin:
+    Settings → General, with that server active: Check for updates, then
+    Update server, then Install & restart.
+    Or Settings → Connected Servers: the server's menu, Check for updates.
+  The update is signature-checked, and the server puts its old version
+  back if the new one doesn't start. A Member can't update a server: ask
+  its Owner or an Admin.
+  A server installed with a package manager (apt, dnf, pacman) updates
+  from it.
+  A Linux server that no desktop app can reach: on it, as the user its
+  systemd unit runs as (sudo for a system unit), k2 daemon install. It
+  downloads the newest release, checks its signature (minisign must be
+  installed) and its sha256, replaces the daemon the unit runs in place,
+  and restarts the unit. Your data stays where it is. It keeps no copy of
+  the old daemon: if the restart fails, it says so and prints the command
+  to restart it. Full flags: k2 daemon install --help.
+
+WHEN TO DOWNLOAD BY HAND
+  Only when the app can't update itself: it is too old or broken, or it
+  is a Linux install it can't update (it says so). Then the last lines of
+  k2 update --app say where to download it. Otherwise never: the app and
+  the server update as above.
+EOF
+    cat <<'EOF'
+
+K5'S UPDATE FEED
+  K5's app and daemon read their updates from dl.k5.dev. When it doesn't
+  answer (no connection, a timeout, a 404 or 5xx), they read the same
+  signed files from GitHub. An answer they refuse (a bad signature) never
+  sends them there.
+
+TEST RELEASES (K5)
+  A test release (a version like 0.47.6-rc.2) is only on GitHub, as a
+  prerelease, never on the normal update feed:
+    https://github.com/Alakazam-211/K2/releases
+  So the first one is downloaded and installed by hand from there.
+  From then on, Settings → General → Advanced → Get beta updates brings
+  each later test release, then the finished release, by itself. It is on
+  by default in a test release; only an Owner or an Admin can change it.
+  Turning it off keeps the version you have until the next release. A
+  server installed with apt, dnf or pacman gets its updates from there.
+
+MOVING FROM K2 TO K5
+  K5 is a new app, not a K2 update: K2 never installs it as one. A K2 app
+  on 0.46.21 or later shows "K5 is ready" in its top bar, and a Download
+  K5 row in Settings → General, once K2's update feed offers K5. The
+  person confirms the switch with Touch ID, their password or Windows
+  Hello. A K2 older than 0.46.21 updates to it first (Settings → General,
+  Check for updates), then offers K5.
+  A headless Linux server moves with its own steps: k2 study server-move.
+EOF
+}
 _study_page_docs() {
     cat <<'EOF'
 k2 study docs — live docs: edit the same file with people and agents

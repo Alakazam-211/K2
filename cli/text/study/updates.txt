@@ -1,0 +1,42 @@
+k2 study updates — how K2 updates: the app, a server, by hand
+
+THE APP (anyone using the computer)
+  The desktop app updates itself. It checks every 3 hours, and when asked:
+  the app's menu, Check for Updates…, or Settings → General, Check for
+  updates. When an update is ready: Install and restart. Settings →
+  General, Check for updates automatically, turns the 3-hour check off on
+  that computer; asking still works.
+  Every update is checked before it is installed: on macOS and Windows,
+  its signature by K2's update keys. On Linux, a deb (Debian, Ubuntu), an
+  rpm (Fedora, RHEL, CentOS) or an Arch package: the app downloads it,
+  checks it against the release's checksums and asks for the computer's
+  password to install it. With no password prompt there, it shows the
+  sudo command to run instead.
+  k2 update --app only checks: it prints this CLI's version and the newest
+  release. It installs nothing.
+
+A SERVER (its Owner or an Admin)
+  A server's daemon never installs an update by itself: once a day it only
+  notes the newest version. Update it from the desktop app, signed in to
+  that server as its Owner or an Admin:
+    Settings → General, with that server active: Check for updates, then
+    Update server, then Install & restart.
+    Or Settings → Connected Servers: the server's menu, Check for updates.
+  The update is signature-checked, and the server puts its old version
+  back if the new one doesn't start. A Member can't update a server: ask
+  its Owner or an Admin.
+  A server installed with a package manager (apt, dnf, pacman) updates
+  from it.
+  A Linux server that no desktop app can reach: on it, as the user its
+  systemd unit runs as (sudo for a system unit), k2 daemon install. It
+  downloads the newest release, checks its signature (minisign must be
+  installed) and its sha256, replaces the daemon the unit runs in place,
+  and restarts the unit. Your data stays where it is. It keeps no copy of
+  the old daemon: if the restart fails, it says so and prints the command
+  to restart it. Full flags: k2 daemon install --help.
+
+WHEN TO DOWNLOAD BY HAND
+  Only when the app can't update itself: it is too old or broken, or it
+  is a Linux install it can't update (it says so). Then the last lines of
+  k2 update --app say where to download it. Otherwise never: the app and
+  the server update as above.

@@ -133,6 +133,13 @@ impl Brand {
         filled(brand_text::fill(&text, &self.values), at)
     }
 
+    /// A page whose prose names two of our products on purpose (the move
+    /// from K2 to K5, [`KEEPS_PRODUCT_NAMES`]): the command rewritten and
+    /// the slots filled, the product names left as written.
+    fn page_keeping_names(&self, text: &str, at: &Path) -> String {
+        filled(brand_text::fill(&self.rewrite(text), &self.values), at)
+    }
+
     /// The manifest as this build prints it: the same, with the values
     /// escaped for the JSON strings the slots sit in.
     fn manifest(&self, text: &str, at: &Path) -> String {
@@ -154,6 +161,12 @@ impl Brand {
     }
 }
 
+
+/// The study parts that name K2 and K5 as two products (the updates
+/// page's part only our products have, with the move from one to the
+/// other, `src/pages.rs`'s `OURS_PART`): only brand k2 and k5 print them,
+/// so their product names stay as written.
+const KEEPS_PRODUCT_NAMES: &[&str] = &["_updates-ours"];
 
 /// `text`, which must hold no slot now: a brand value that is itself a
 /// slot would leave one.
@@ -559,7 +572,19 @@ fn built(list: Vec<(String, PathBuf)>, brand: &Brand, dir: &Path) -> Vec<(String
             // (k2_brand::move_page): as written in the build that receives
             // the move, a stand-in in a build with none.
             let page = match k2_brand::move_page::spelled(&key) {
-                None => brand.page(&text, &path),
+                None => {
+                    // The parts that keep both product names
+                    // ([`KEEPS_PRODUCT_NAMES`]) only brand k2 and k5 print;
+                    // any other build renames them as every page is, so no
+                    // other brand's name is embedded.
+                    let keeps = (k2_brand::bridge::SERVE || k2_brand::bridge::RECEIVE)
+                        && KEEPS_PRODUCT_NAMES.contains(&key.as_str());
+                    if keeps {
+                        brand.page_keeping_names(&text, &path)
+                    } else {
+                        brand.page(&text, &path)
+                    }
+                }
                 Some(k2_brand::move_page::Spelled::AsWritten) => {
                     filled(brand_text::fill(&brand.rewrite(&text), &brand.values), &path)
                 }

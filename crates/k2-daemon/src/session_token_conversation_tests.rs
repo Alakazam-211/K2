@@ -170,6 +170,12 @@ fn an_unknown_conversation_is_refused_after_one_recheck() {
     let f = two_tabs();
     assert_eq!(code(decide(&f, A, &hdr(Some("conv-Z"), None), Via::Tcp)), "unknown_conversation");
     assert_eq!(f.rechecks(), vec![(A.to_string(), "conv-Z".to_string())], "exactly one re-check");
+    // The fix is to resend; reopening resumes the tab's saved conversation,
+    // so it is not offered as the fix.
+    assert_eq!(
+        unknown_msg(),
+        format!("{P} hasn't seen this Codex conversation in this tab: send Codex one message and run the command again. Reopening the tab from {P} resumes the conversation {P} saved for it, not this one")
+    );
 }
 
 #[test]

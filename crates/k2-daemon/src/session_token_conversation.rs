@@ -141,7 +141,7 @@ fn other_tab_msg() -> String {
 
 fn unknown_msg() -> String {
     format!(
-        "{P} hasn't seen this Codex conversation in this tab: send Codex one message (after /new or /clear) and run the command again, or close this tab and reopen it from {P}"
+        "{P} hasn't seen this Codex conversation in this tab: send Codex one message and run the command again. Reopening the tab from {P} resumes the conversation {P} saved for it, not this one"
     )
 }
 

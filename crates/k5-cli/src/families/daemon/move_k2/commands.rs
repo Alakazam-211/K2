@@ -224,7 +224,7 @@ fn look(ctx: &Ctx, user: &User, by: Writer, p: &Path) -> Result<(At, Option<Was>
     };
     let at = match script_version(&bytes) {
         Some(_) => At::Script,
-        None => At::Other(format!("{} isn't the {CLI} or K2 CLI", p.display())),
+        None => At::Other(format!("{} isn't a copy of the CLI", p.display())),
     };
     Ok((at, Some(Was::File { bytes, uid: m.uid(), gid: m.gid(), mode: m.mode() & 0o7777 })))
 }
@@ -240,7 +240,7 @@ pub(super) fn plan(ctx: &Ctx, user: &User, version: &str) -> Step<Plan> {
     root_place(ctx, &cmd).map_err(|e| {
         vec![
             format!("The command folder {}: {e}.", sys.display()),
-            format!("The move puts the {CLI} and k2 commands there. Nothing was changed."),
+            format!("The move puts {PRODUCT}'s commands there. Nothing was changed."),
         ]
     })?;
     let fail = |e: String| vec![format!("{e}. Nothing was changed.")];

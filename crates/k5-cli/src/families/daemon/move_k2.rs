@@ -205,9 +205,9 @@ pub fn help() -> String {
        brand mark in both; the root helper signed by a root-helper key, its
        build marker equal to the signed comment, its sha256.
     2. Checks the server, and says which fact failed: the system unit runs
-       K2's daemon as a normal user (User=), from <dir>/k2-daemon (a K2 run
-       by a systemd user unit, install-daemon.sh's, is refused with what to
-       do); K2 {SERVER_FROM} or newer answers on its /boot-status; no user unit
+       K2's daemon as a normal user (User=), from <dir>/k2-daemon (a daemon
+       run by a systemd user unit, install-daemon.sh's, is refused with what
+       to do); K2 {SERVER_FROM} or newer answers on its /boot-status; no user unit
        competes; /usr/local/bin is root's alone; ~/.k2 is a real folder and
        there is no ~/.k5; nothing of {PRODUCT} is there yet
        (a half-moved server is pointed at its backup); and this is a server by
@@ -225,7 +225,7 @@ pub fn help() -> String {
        unit's ExecStart path (as the daemon user under its home). The unit
        keeps its name and User=. No user unit is written.
        Then the commands: /usr/local/bin/{CLI} becomes {PRODUCT}'s CLI (owned as
-       K2's k2 was), /usr/local/bin/k2 a link to {CLI}, and a copy of the CLI
+       the old k2 was), /usr/local/bin/k2 a link to {CLI}, and a copy of the CLI
        at ~/.local/bin/k2 or ~/.local/bin/{CLI} a link to /usr/local/bin/{CLI}
        (as the daemon user). Each is saved in the backup first.
     5. Restarts the unit (never stops it) and waits for /boot-status: ready,
@@ -239,8 +239,8 @@ pub fn help() -> String {
   (unit and drop-ins, root helper, {CLI} program, daemon, the k2 and {CLI}
   commands) and says so, takes the exit-77 drop-in off if the move added it,
   restarts, waits for K2's version, and checks every file is as the backup
-  has it. Nothing moved, so this is a binary swap: K2 ignores
-  keep-k2-home.json and runs on a database {PRODUCT} changed ({PRODUCT}'s
+  has it. Nothing moved, so this is a binary swap: the daemon put back
+  ignores keep-k2-home.json and runs on a database {PRODUCT} changed ({PRODUCT}'s
   migrations only add to it). The database copies stay in <backup>/db/.
 
   --unit         the K2 daemon's system unit (default {DEFAULT_UNIT})
@@ -2088,7 +2088,7 @@ fn back_to_k2(o: &BackOpts) -> Step<()> {
     }
     for b in &backs {
         if !cmd_left.contains(&b.path.as_path()) && !commands::is_back(&ctx, &user, b) {
-            return Err(vec![format!("K2 {k2v} runs, but the command {} isn't as the backup has it. Run the move back again.", b.path.display())]);
+            return Err(vec![format!("{unit_name} runs {k2v} again, but the command {} isn't as the backup has it. Run the move back again.", b.path.display())]);
         }
     }
     say("");

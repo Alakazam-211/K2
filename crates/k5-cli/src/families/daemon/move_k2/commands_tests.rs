@@ -45,7 +45,7 @@ fn what_the_move_does_at_each_place() {
     assert!(matches!(alias_act(&link("k5")), Act::Keep(w) if w.contains("already")));
     assert!(matches!(alias_act(&link("/usr/local/bin/k5")), Act::Keep(w) if w.contains("already")));
     assert!(matches!(alias_act(&link("/home/dev/K2/cli/k2")), Act::Keep(w) if w.contains("left as it is")));
-    assert!(matches!(alias_act(&At::Other("/usr/local/bin/k2 isn't the k5 or K2 CLI".into())), Act::Keep(w) if w.contains("left as it is")));
+    assert!(matches!(alias_act(&At::Other("/usr/local/bin/k2 isn't a copy of the CLI".into())), Act::Keep(w) if w.contains("left as it is")));
     // ~/.local/bin: only a CLI copy is replaced.
     assert_eq!(user_act(&At::Script), Act::Link);
     for keep in [At::Absent, link("/home/k2/.local/bin/k5-cli"), link("/usr/local/bin/k5"), At::Other("x".into())] {

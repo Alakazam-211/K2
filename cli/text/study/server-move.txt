@@ -46,12 +46,12 @@ THE MOVE
     /boot-status and confirms the home was kept. Its last lines name the
     backup and the exact command that goes back.
 
-  THE COMMANDS (so k2 and k5 run K5's CLI, in the unit and in a login shell):
+  THE COMMANDS (after it, k5 and k2: K5's CLI, in the unit and a login shell):
     /usr/local/bin/k5       K5's CLI, 0755, owned as K2's /usr/local/bin/k2
                             was (the daemon user's on a provisioned server:
                             K5's daemon keeps it current at each start)
-    /usr/local/bin/k2       a link to k5 (another program named k2 is left
-                            as it is, and the move says so)
+    /usr/local/bin/k2       a link to k5 (another program by that name is
+                            left as it is, and the move says so)
     ~/.local/bin/k2 or k5   a copy of the CLI there becomes a link to
                             /usr/local/bin/k5 (written as the daemon user)
 

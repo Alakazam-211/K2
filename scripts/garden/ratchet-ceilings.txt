@@ -43,7 +43,7 @@
 4212 crates/k2-core/src/workspace/skill_regen.rs
 4017 crates/k2-daemon/src/routes/http.rs
 4124 crates/k2-daemon/src/permission/walls.rs
-4059 crates/k2-daemon/src/daemon_main.rs
+4068 crates/k2-daemon/src/daemon_main.rs
 4049 crates/k2-daemon/src/compute_ws.rs
 4021 crates/k2-core/src/app_settings.rs
 # The k5 transport core, split after 0.46.17: under the limit, kept shrink-only.
@@ -67,6 +67,7 @@
 # skill_regen.rs 4206->4212 (+6), 0.47.5 roster integration (queue-0.47.5-roster): agent sudo's teaching line (k2-cli skill v71); split after 0.47.5.
 # http.rs 4088->4126 (+38), 0.47.5 roster integration (queue-0.47.5-roster): phone sign-in (sessionEndReason, loginAsDevice); split after 0.47.5.
 # daemon_main.rs 4051->4059 (+8), 0.47.5 roster integration (queue-0.47.5-roster): agent sudo and owner notices' boot lines; split after 0.47.5.
+# daemon_main.rs 4059->4068 (+9), K2's ruling 12-15: 0.47.5-rc.6's boot names fix (the stored names list loads right after the vault and before the tunnel listeners); split in 0.47.6.
 # app_settings.rs 4012->4021 (+9), 0.47.5 roster integration (queue-0.47.5-roster): MFA M1's connectMfa switch; split after 0.47.5.
 # compute_ws.rs new row at 4042, 0.47.5 roster integration (queue-0.47.5-roster): compute join links (new row); split after 0.47.5.
 # walls.rs new row at 4124, 0.47.5 roster integration (queue-0.47.5-roster): the roster's cards: generic card, owner cards, home groups, live docs, sudo, fed outbox, peer revoke, join links (new row); split after 0.47.5.

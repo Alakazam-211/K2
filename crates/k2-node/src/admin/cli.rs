@@ -186,20 +186,32 @@ pub fn ci_opt_in(config_dir: &Path, which: &str, on: bool) -> Result<String, Str
 /// default): the machine owner's switch, in its own root file
 /// (`cache-gens.toml`, BK-16). `on` is refused on a machine that can't
 /// wall jobs (`cache_gens_needs_wall`, BK-2): Linux needs the job user set
-/// up (`jobs.toml`), macOS needs Seatbelt.
-pub fn cache_gens(config_dir: &Path, on: bool) -> Result<String, String> {
+/// up (`jobs.toml`), macOS needs Seatbelt. 0.47.6: `on` is also refused
+/// where the node's home can't clone (`cache_gens_no_clone`: ext4 would
+/// copy every fork byte for byte) unless `allow_copy`.
+pub fn cache_gens(config_dir: &Path, home: &Path, on: bool, allow_copy: bool) -> Result<String, String> {
     need_root("admin cache-gens")?;
-    cache_gens_unchecked(config_dir, on, crate::wall::network_none_supported(config_dir))
+    // Where the generations will live: the gens root once it exists (a
+    // cache volume may be mounted there), else the home it goes in.
+    let gens = crate::gens::gens_root(home);
+    let at = if gens.is_dir() { gens } else { home.to_path_buf() };
+    let clone = if on { Some(crate::gens::probe_clone_at(&at)?) } else { None };
+    cache_gens_unchecked(config_dir, on, crate::wall::network_none_supported(config_dir), clone.as_ref().map(|(fs, m)| (fs.as_str(), *m)), allow_copy)
 }
 
 /// [`cache_gens`] without the root check (`walled`: this machine can wall
-/// jobs).
-pub fn cache_gens_unchecked(config_dir: &Path, on: bool, walled: bool) -> Result<String, String> {
+/// jobs; `clone`: what the probe of the node's home found, for `on`).
+pub fn cache_gens_unchecked(config_dir: &Path, on: bool, walled: bool, clone: Option<(&str, k2_node_proto::gens::CloneMethod)>, allow_copy: bool) -> Result<String, String> {
     if on && !walled {
         return Err(format!(
             "{}: this machine has no job wall, so a job could reach the shared build copies. Set it up first (sudo k2-node setup; Linux: sudo k2-node admin job-user k2job)",
             k2_node_proto::gens::codes::CACHE_GENS_NEEDS_WALL
         ));
+    }
+    if on {
+        if let Some(why) = no_clone_refusal(clone, allow_copy) {
+            return Err(why);
+        }
     }
     let mut f = crate::gens::read_switch(config_dir);
     let was = std::mem::replace(&mut f.on, on);
@@ -213,6 +225,24 @@ pub fn cache_gens_unchecked(config_dir: &Path, on: bool, walled: bool) -> Result
         if was { "on" } else { "off" },
         if on { "on" } else { "off" }
     ))
+}
+
+/// Why `cache-gens on` is refused for the probed filesystem, if it is:
+/// no probe at all, or one that found only byte copies (ext4 and the
+/// like) without `allow_copy`. Clonefile (APFS), reflink (XFS with
+/// `reflink=1`, btrfs) and btrfs subvolumes are fine.
+pub fn no_clone_refusal(clone: Option<(&str, k2_node_proto::gens::CloneMethod)>, allow_copy: bool) -> Option<String> {
+    use k2_node_proto::gens::CloneMethod;
+    match clone {
+        None => Some(format!("{}: the node's home wasn't probed for clones", k2_node_proto::gens::codes::CACHE_GENS_NO_CLONE)),
+        Some((_, CloneMethod::Clonefile | CloneMethod::Reflink | CloneMethod::Subvolume)) => None,
+        Some((_, CloneMethod::Copy)) if allow_copy => None,
+        Some((fs, CloneMethod::Copy)) => Some(format!(
+            "{}: the node's home is on {fs}, which can't clone files, so every job would start from a full byte copy of the build (slow, and double the disk). \
+             Put the node's home on APFS (macOS), XFS made with reflink=1, or btrfs, then turn it on. To turn it on anyway (testing only): sudo k2-node admin cache-gens on --allow-copy",
+            k2_node_proto::gens::codes::CACHE_GENS_NO_CLONE
+        )),
+    }
 }
 
 /// `admin audit`: check the chain, print the tail.

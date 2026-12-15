@@ -95,6 +95,10 @@ pub mod codes {
     pub const CACHE_TRUST_NEEDS_PERSON: &str = "cache_trust_needs_person";
     /// `k2-node admin cache-gens on` on a node with no job wall (BK-2).
     pub const CACHE_GENS_NEEDS_WALL: &str = "cache_gens_needs_wall";
+    /// `k2-node admin cache-gens on` where the cache's filesystem can't
+    /// clone (ext4 and the like): every fork would be a full byte copy
+    /// (0.47.6). `--allow-copy` turns it on anyway.
+    pub const CACHE_GENS_NO_CLONE: &str = "cache_gens_no_clone";
     /// The signer can't prove a release build's cache chain (§4.2.3).
     pub const WARM_CACHE_UNPROVEN: &str = "warm_cache_unproven";
     /// `--mem auto` with no history and no fallback, exit 2 (§4.4.3).

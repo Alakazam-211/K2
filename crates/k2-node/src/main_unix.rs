@@ -108,7 +108,9 @@ Remote admin (prd-k2-node-admin-v1; root, at this machine):
                                                  Both: restart k2-node-admin and k2-node afterwards
   sudo k2-node admin cache-gens on|off           keep cache generations (off by default): each job starts
                                                  from a copy of the last good build and never writes the
-                                                 shared copy. Needs the job wall. Restart k2-node afterwards
+                                                 shared copy. Needs the job wall and a home that clones
+                                                 (APFS, XFS reflink=1, btrfs; --allow-copy to skip that).
+                                                 Restart k2-node afterwards
   sudo k2-node admin gpu on [--device <pci>|all] [--server <server>]...
                                                  GPU jobs (off by default; Linux, job wall): a job that asks
                                                  --gpu gets one GPU's render node, alone. Every supported GPU
@@ -211,6 +213,7 @@ const SWITCHES: &[&str] = &[
     "--no-wait",
     "--resume",
     "--drop-servers",
+    "--allow-copy",
 ];
 
 fn parse(args: &[String]) -> Result<Args, String> {
@@ -1337,7 +1340,7 @@ fn cmd_admin(a: &Args) -> Result<(), String> {
                 Some("off") => false,
                 _ => return Err("admin cache-gens on|off".into()),
             };
-            println!("{}", cli::cache_gens(&config_dir, on)?);
+            println!("{}", cli::cache_gens(&config_dir, &home, on, a.has("--allow-copy"))?);
             Ok(())
         }
         Some(o) => Err(format!("admin {o:?}: use level, pin, audit, status, serve, job-user, homes, job-uid, lane-secrets, gpu, cache-gens")),

@@ -288,21 +288,34 @@ impl Node {
     /// The eviction limits now (§4.1.3): generations get the warm budget
     /// (half the disk budget, as warm slots), one lineage half of that
     /// unless the owner's switch file says otherwise; low disk drops
-    /// scratch first.
+    /// scratch first. `other_bytes` starts at the warm slots' bytes this
+    /// node knows (0.47.6: they share the warm budget); the evicting pass
+    /// adds the other servers' generations.
     fn gens_policy(&self) -> crate::gens::EvictPolicy {
         let (cap, floor) = {
             let l = self.local.lock().unwrap();
             (super::disk::warm_cap(&l.policy), l.policy.disk_floor_bytes)
         };
         let max = self.opts.cache_gens.as_ref().and_then(|s| s.lineage_max_gb).map(|g| g.saturating_mul(1 << 30)).unwrap_or(cap / 2);
-        crate::gens::EvictPolicy { now: self.now(), budget_bytes: cap, lineage_max_bytes: max, pressure: self.disk_free_bytes() < floor.saturating_add(super::disk::RECLAIM_MARGIN) }
+        let warm = self.slot_use.lock().unwrap().iter().filter(|(d, _)| d.exists()).map(|(_, u)| u.bytes).fold(0u64, u64::saturating_add);
+        crate::gens::EvictPolicy {
+            now: self.now(),
+            budget_bytes: cap,
+            lineage_max_bytes: max,
+            pressure: self.disk_free_bytes() < floor.saturating_add(super::disk::RECLAIM_MARGIN),
+            other_bytes: warm,
+        }
     }
 
     /// Evict in one server's root (in the background; logs each step).
+    /// The node's warm slots and every other server's generations count
+    /// toward the same budget (0.47.6, one disk).
     pub(super) fn gens_evict(&self, root: &std::path::Path) {
         let Some(g) = self.gens.clone() else { return };
-        let (p, root) = (self.gens_policy(), root.to_path_buf());
+        let (mut p, root) = (self.gens_policy(), root.to_path_buf());
+        let others: Vec<std::path::PathBuf> = self.tenants().iter().map(|t| t.paths.root()).filter(|r| *r != root).collect();
         tokio::task::spawn_blocking(move || {
+            p.other_bytes = others.iter().map(|r| g.usage(r)).fold(p.other_bytes, u64::saturating_add);
             let (lines, doomed) = g.evict(&root, &p);
             for l in lines {
                 crate::nlog!("cache generations: {l}");

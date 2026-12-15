@@ -374,6 +374,25 @@ fn probe_in(dir: &Path, fs: &str) -> k2_node_proto::gens::CloneMethod {
     CloneMethod::Copy
 }
 
+/// The clone method the node's generations would get, probed by root (the
+/// owner's `admin cache-gens on`, 0.47.6) in a scratch folder of its own
+/// in `home` (the gens root, or the node's home before it exists: the
+/// same filesystem), which is removed again. `home` must exist (the node
+/// is set up).
+pub fn probe_clone_at(home: &Path) -> Result<(String, k2_node_proto::gens::CloneMethod), String> {
+    let m = std::fs::symlink_metadata(home).map_err(|e| format!("{}: {e} (set the node up first: sudo k2-node setup)", home.display()))?;
+    if !m.is_dir() {
+        return Err(format!("{} isn't a plain folder", home.display()));
+    }
+    let fs = fs_name(home)?;
+    let dir = home.join(format!(".k2-cache-gens-probe-{}", std::process::id()));
+    let _ = remove_tree(&dir);
+    std::fs::create_dir(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+    let method = probe_in(&dir, &fs);
+    remove_tree(&dir)?;
+    Ok((fs, method))
+}
+
 /// The marker `k2-node setup --cache-volume` leaves at the volume's top.
 pub const VOLUME_MARKER: &str = ".k2-cache-volume";
 
@@ -942,6 +961,26 @@ impl Gens {
         out
     }
 
+    /// What a lineage holds on disk, as eviction counts it: copying, every
+    /// kept generation is a whole copy (head bytes × kept); cloning
+    /// (clonefile, reflink, subvolumes), kept generations share their
+    /// blocks, so the head's bytes once (0.47.6: counting each kept one in
+    /// full reset lineages that fit).
+    pub fn lineage_bytes(&self, e: &LineageEntry) -> u64 {
+        let bytes = e.head.gen.as_ref().map(|g| g.bytes).unwrap_or(0);
+        if self.fs.clone == k2_node_proto::gens::CloneMethod::Copy {
+            bytes.saturating_mul((gen_dirs(&e.dir).len() as u64).max(1))
+        } else {
+            bytes
+        }
+    }
+
+    /// All of one server's generations on disk ([`Self::lineage_bytes`]
+    /// summed), running forks' lineages included.
+    pub fn usage(&self, root: &Path) -> u64 {
+        lineages_in(root).iter().map(|e| self.lineage_bytes(e)).fold(0u64, u64::saturating_add)
+    }
+
     /// Forks running from or into `lineage_dir` now.
     pub fn forks_of(&self, lineage_dir: &Path) -> u32 {
         self.inner.lock().unwrap().forks.get(lineage_dir).copied().unwrap_or(0)
@@ -993,8 +1032,9 @@ impl Gens {
     /// over [`k2_node_proto::gens::COPY_LINEAGE_MAX_BYTES`]) resets (its
     /// next job builds cold); over the budget (or under disk pressure),
     /// scratch goes first, least recently used first, then the others
-    /// reset. A lineage with a running fork is never touched. Returns what
-    /// it did (one line each) and the folders to delete.
+    /// reset. A lineage with a running fork is never touched, but its
+    /// bytes count toward the budget (0.47.6), and so do `p.other_bytes`.
+    /// Returns what it did (one line each) and the folders to delete.
     pub fn evict(&self, root: &Path, p: &EvictPolicy) -> (Vec<String>, Vec<PathBuf>) {
         use k2_node_proto::gens::{CloneMethod, COPY_LINEAGE_MAX_BYTES, LINEAGE_SCRATCH, SCRATCH_IDLE_SECS};
         let _g = self.commit.lock().unwrap();
@@ -1002,8 +1042,11 @@ impl Gens {
         let mut doomed = leftovers(root);
         let cap = if self.fs.clone == CloneMethod::Copy { p.lineage_max_bytes.min(COPY_LINEAGE_MAX_BYTES) } else { p.lineage_max_bytes };
         let mut live: Vec<(LineageEntry, u64)> = Vec::new();
+        // Lineages with a running fork: untouchable, but on the disk.
+        let mut busy: u64 = 0;
         for e in lineages_in(root) {
             if self.forks_of(&e.dir) > 0 {
+                busy = busy.saturating_add(self.lineage_bytes(&e));
                 continue;
             }
             let head_seq = e.head.seq;
@@ -1020,10 +1063,10 @@ impl Gens {
                 doomed.extend(self.reset(&e));
                 continue;
             }
-            let kept = gen_dirs(&e.dir).len() as u64;
-            live.push((e, bytes.saturating_mul(kept.max(1))));
+            let b = self.lineage_bytes(&e);
+            live.push((e, b));
         }
-        let mut total: u64 = live.iter().map(|(_, b)| *b).sum();
+        let mut total: u64 = live.iter().map(|(_, b)| *b).sum::<u64>().saturating_add(busy).saturating_add(p.other_bytes);
         // Scratch first, least recently used first; then the rest the same way.
         live.sort_by_key(|(e, _)| (!e.head.lineage.starts_with(LINEAGE_SCRATCH), e.head.last_used));
         for (e, b) in live {
@@ -1071,6 +1114,9 @@ pub struct EvictPolicy {
     pub lineage_max_bytes: u64,
     /// The disk is low: scratch lineages go whatever the budget says.
     pub pressure: bool,
+    /// Bytes outside this server's generations that share the budget
+    /// (0.47.6): the node's warm slots and the other servers' generations.
+    pub other_bytes: u64,
 }
 
 /// One lineage on disk.
@@ -1186,13 +1232,53 @@ mod tests {
     fn the_switch_is_refused_without_a_wall() {
         use crate::admin::cli::cache_gens_unchecked;
         let d = crate::util::temp_dir("gens-switch-wall");
-        let e = cache_gens_unchecked(&d, true, false).unwrap_err();
+        let apfs = Some(("apfs", k2_node_proto::gens::CloneMethod::Clonefile));
+        let e = cache_gens_unchecked(&d, true, false, apfs, false).unwrap_err();
         assert!(e.starts_with(CACHE_GENS_NEEDS_WALL), "{e}");
         assert!(!d.join(SWITCH_FILE).exists(), "nothing written");
-        assert!(cache_gens_unchecked(&d, true, true).unwrap().contains("off → on"));
+        assert!(cache_gens_unchecked(&d, true, true, apfs, false).unwrap().contains("off → on"));
         assert!(read_switch(&d).on);
-        assert!(cache_gens_unchecked(&d, false, false).unwrap().contains("on → off"), "turning it off needs no wall");
+        assert!(cache_gens_unchecked(&d, false, false, None, false).unwrap().contains("on → off"), "turning it off needs no wall");
         assert!(!read_switch(&d).on);
+    }
+
+    /// 0.47.6: `on` where the node's home can only copy (ext4) is refused
+    /// by name, says what to use instead, and writes nothing; it goes on
+    /// with clonefile, reflink or subvolumes, or with `--allow-copy`.
+    #[test]
+    fn the_switch_is_refused_where_the_home_cannot_clone() {
+        use crate::admin::cli::cache_gens_unchecked;
+        use k2_node_proto::gens::codes::CACHE_GENS_NO_CLONE;
+        use k2_node_proto::gens::CloneMethod;
+        let d = crate::util::temp_dir("gens-switch-clone");
+        let ext4 = Some(("ext4", CloneMethod::Copy));
+        let e = cache_gens_unchecked(&d, true, true, ext4, false).unwrap_err();
+        assert!(e.starts_with(CACHE_GENS_NO_CLONE), "{e}");
+        for want in ["ext4", "APFS", "XFS", "reflink=1", "btrfs", "--allow-copy"] {
+            assert!(e.contains(want), "names {want}: {e}");
+        }
+        assert!(!d.join(SWITCH_FILE).exists(), "nothing written");
+        let e = cache_gens_unchecked(&d, true, true, None, false).unwrap_err();
+        assert!(e.starts_with(CACHE_GENS_NO_CLONE), "no probe, no switch: {e}");
+        for (fs, m) in [("apfs", CloneMethod::Clonefile), ("xfs", CloneMethod::Reflink), ("btrfs", CloneMethod::Subvolume)] {
+            cache_gens_unchecked(&d, true, true, Some((fs, m)), false).unwrap_or_else(|e| panic!("{fs}: {e}"));
+            assert!(read_switch(&d).on, "{fs}");
+            cache_gens_unchecked(&d, false, true, None, false).unwrap();
+        }
+        assert!(cache_gens_unchecked(&d, true, true, ext4, true).unwrap().contains("off → on"), "--allow-copy");
+        assert!(read_switch(&d).on);
+    }
+
+    /// The probe `admin cache-gens on` runs: in a scratch folder of its own
+    /// beside the gens root, which it removes; a missing home is an error.
+    #[test]
+    fn the_switch_probe_runs_beside_the_gens_root_and_cleans_up() {
+        let home = crate::util::temp_dir("gens-switch-probe");
+        let (fs, m) = probe_clone_at(&home).unwrap();
+        assert!(!fs.is_empty());
+        eprintln!("home here: {fs} {m:?}");
+        assert_eq!(std::fs::read_dir(&home).unwrap().count(), 0, "the scratch folder is gone");
+        assert!(probe_clone_at(&home.join("missing")).unwrap_err().contains("set the node up first"));
     }
 
     #[test]
@@ -1626,7 +1712,7 @@ mod lineage_tests {
     }
 
     fn policy(now: i64) -> EvictPolicy {
-        EvictPolicy { now, budget_bytes: u64::MAX, lineage_max_bytes: u64::MAX, pressure: false }
+        EvictPolicy { now, budget_bytes: u64::MAX, lineage_max_bytes: u64::MAX, pressure: false, other_bytes: 0 }
     }
 
     fn evict(g: &Gens, root: &Path, p: &EvictPolicy) -> Vec<String> {
@@ -1687,6 +1773,73 @@ mod lineage_tests {
         let h = read_head(&set.lineage_dir("trusted").unwrap()).unwrap().unwrap();
         assert_eq!(h.seq, 2, "the seq keeps counting");
         assert_eq!(h.gen.unwrap().parent_digest, None, "a new chain");
+    }
+
+    fn entry(root: &Path, lineage: &str) -> LineageEntry {
+        lineages_in(root).into_iter().find(|e| e.head.lineage == lineage).expect("the lineage")
+    }
+
+    /// 0.47.6: a lineage with a running fork is never touched, but it is on
+    /// the disk: its bytes count, so an idle one goes when both together
+    /// are over the budget (each alone fits).
+    #[test]
+    fn a_lineage_with_a_running_fork_still_counts_toward_the_budget() {
+        let (root, g, set) = setup("gens-evict-busy");
+        let t = fork(&g, &set, CacheCommit::Trusted, None, "t");
+        put(&t.target().join("big"), &"x".repeat(64 << 10));
+        done(&g, t, &ok_end(&sha('a'), &yes));
+        done(&g, fork(&g, &set, CacheCommit::Scratch, Some("pr"), "pr"), &ok_end(&sha('b'), &yes));
+        let (tb, sb) = (g.lineage_bytes(&entry(&root, "trusted")), g.lineage_bytes(&entry(&root, "scratch/pr")));
+        assert!(tb >= 64 << 10 && sb > 0, "{tb} {sb}");
+        let running = fork(&g, &set, CacheCommit::Trusted, None, "t2");
+        assert_eq!(g.forks_of(&set.lineage_dir("trusted").unwrap()), 1);
+        assert_eq!(g.usage(&root), tb + sb, "usage counts the busy lineage");
+        let lines = evict(&g, &root, &EvictPolicy { budget_bytes: tb + sb - 1, ..policy(300) });
+        assert!(lines.iter().any(|l| l.contains("scratch/pr") && l.contains("budget")), "{lines:?}");
+        assert!(!set.lineage_dir("scratch/pr").unwrap().exists());
+        assert!(read_head(&set.lineage_dir("trusted").unwrap()).unwrap().unwrap().gen.is_some(), "the busy lineage is never touched");
+        done(&g, running, &ok_end(&sha('c'), &yes));
+    }
+
+    /// 0.47.6: cloned generations share their blocks: the head and the one
+    /// kept before it count once, not twice (copies still count each).
+    #[test]
+    fn cloned_generations_count_once_and_copies_count_each() {
+        let (root, mut g, set) = setup("gens-evict-cow");
+        let t = fork(&g, &set, CacheCommit::Trusted, None, "t1");
+        put(&t.target().join("big"), &"x".repeat(64 << 10));
+        done(&g, t, &ok_end(&sha('a'), &yes));
+        done(&g, fork(&g, &set, CacheCommit::Trusted, None, "t2"), &ok_end(&sha('b'), &yes));
+        let ldir = set.lineage_dir("trusted").unwrap();
+        assert_eq!(gen_dirs(&ldir).len(), 2, "the head and the one before it");
+        let head = read_head(&ldir).unwrap().unwrap().gen.unwrap().bytes;
+        let budget = EvictPolicy { budget_bytes: head * 3 / 2, ..policy(300) };
+        g.fs.clone = CloneMethod::Reflink;
+        assert_eq!(g.lineage_bytes(&entry(&root, "trusted")), head);
+        let lines = evict(&g, &root, &budget);
+        assert!(lines.is_empty(), "a cloned lineage that fits stays: {lines:?}");
+        assert_eq!(read_head(&ldir).unwrap().unwrap().seq, 2);
+        assert!(read_head(&ldir).unwrap().unwrap().gen.is_some());
+        g.fs.clone = CloneMethod::Copy;
+        assert_eq!(g.lineage_bytes(&entry(&root, "trusted")), head * 2);
+        let lines = evict(&g, &root, &budget);
+        assert!(lines.iter().any(|l| l.starts_with("trusted") && l.contains("budget")), "two whole copies are over: {lines:?}");
+    }
+
+    /// 0.47.6: the warm slots and the other servers' generations share the
+    /// budget (`other_bytes`): a lineage that fits alone resets when they
+    /// leave no room.
+    #[test]
+    fn other_bytes_on_the_disk_share_the_budget() {
+        let (root, g, set) = setup("gens-evict-other");
+        let t = fork(&g, &set, CacheCommit::Trusted, None, "t");
+        put(&t.target().join("big"), &"x".repeat(64 << 10));
+        done(&g, t, &ok_end(&sha('a'), &yes));
+        let tb = g.lineage_bytes(&entry(&root, "trusted"));
+        assert!(evict(&g, &root, &EvictPolicy { budget_bytes: tb * 2, ..policy(300) }).is_empty(), "alone it fits");
+        let lines = evict(&g, &root, &EvictPolicy { budget_bytes: tb * 2, other_bytes: tb * 2, ..policy(300) });
+        assert!(lines.iter().any(|l| l.starts_with("trusted") && l.contains("budget")), "{lines:?}");
+        assert!(read_head(&set.lineage_dir("trusted").unwrap()).unwrap().unwrap().gen.is_none());
     }
 
     /// Disk pressure: every scratch lineage without a running fork goes,

@@ -5600,7 +5600,7 @@
    },
    {
     "noun": "admin",
-    "usage": "sudo k2-node admin cache-gens on|off from a copy of the last good build and never writes the shared copy. Needs the job wall. Restart k2-node afterwards",
+    "usage": "sudo k2-node admin cache-gens on|off from a copy of the last good build and never writes the shared copy. Needs the job wall and a home that clones (APFS, XFS reflink=1, btrfs; --allow-copy to skip that). Restart k2-node afterwards",
     "note": "keep cache generations (off by default): each job starts",
     "section": "Remote admin"
    },

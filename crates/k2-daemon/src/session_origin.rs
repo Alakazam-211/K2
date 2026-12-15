@@ -404,7 +404,12 @@ fn resolve_named(named: &str) -> String {
 /// different sessions is refused.
 pub fn body_session_gate(path: &str, token: Option<&str>, body: &[u8]) -> Option<crate::cli_response::CliResponse> {
     let user = below_admin_login(token)?;
-    let v = serde_json::from_slice::<serde_json::Value>(body).unwrap_or(serde_json::Value::Null);
+    let mut v = serde_json::from_slice::<serde_json::Value>(body).unwrap_or(serde_json::Value::Null);
+    // 0.47.5: a v2/close by a client label (`"1"`) is judged on the live
+    // session the label maps to, as the close then acts on it.
+    if path == "/cli/sessions/v2/close" {
+        crate::client_label::resolve_close_body(&mut v);
+    }
     let named: Vec<(&str, String)> = SESSION_KEYS
         .iter()
         .filter_map(|k| v.get(*k).and_then(serde_json::Value::as_str).map(|s| (*k, s.to_string())))

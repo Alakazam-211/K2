@@ -307,6 +307,106 @@ async fn two_workspaces_each_with_label_1_keep_their_own_sidecar() {
     let (_, vb2) = phone_spawn(&b, "1", "codex");
     assert_eq!((vb2["reused"].as_bool(), str_of(&vb2, "sessionId")), (Some(true), str_of(&vb, "sessionId")), "{vb2}");
     assert!(crate::v2_session_map::lookup_by_agent_name("1").is_none(), "no global `1` key");
+
+    // A close by the label with no `cwd`: two workspaces have it live, so it
+    // names neither; with a `cwd` it closes that workspace's only; then one
+    // is left and the bare label names it.
+    let close = |body: Value| -> Value {
+        let r = handle_v2_close(body.to_string().as_bytes());
+        assert_eq!(r.status, "200 OK", "{}", r.body);
+        serde_json::from_str(&r.body).expect("close json")
+    };
+    let (ka, kb) = (str_of(&va, "agentName").to_string(), str_of(&vb, "agentName").to_string());
+    assert_eq!(close(json!({ "agent_name": "1", "force": true }))["closed"], json!(false), "ambiguous: neither closes");
+    assert!(live(&ka).is_child_alive() && live(&kb).is_child_alive(), "both still run");
+    assert_eq!(close(json!({ "agent_name": "1", "cwd": a.path, "force": true }))["closed"], json!(true));
+    assert!(crate::v2_session_map::lookup_by_agent_name(&ka).is_none(), "a's closed");
+    assert!(live(&kb).is_child_alive(), "b's untouched");
+    assert_eq!(close(json!({ "agent_name": "1", "force": true }))["closed"], json!(true), "one left: the label names it");
+    assert!(crate::v2_session_map::lookup_by_agent_name(&kb).is_none(), "b's closed");
+}
+
+/// Review P1-1: a reuse never brings an ended session back. A reuse-only
+/// spawn of a key with nothing live, or a live one running another
+/// program, is `404 session_not_live` and starts, stops and recovers
+/// nothing; a live one running the program is reused.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reuse_only_spawn_never_respawns_or_evicts() {
+    let env = setup();
+    let ws = seed_ws(&env, "lblreuse");
+    let (_, v) = phone_spawn(&ws, "1", "codex");
+    let key = str_of(&v, "agentName").to_string();
+    let sid = str_of(&v, "sessionId").to_string();
+    let reuse = |command: &str| {
+        let mut r: crate::v2_spawn::SpawnRequest =
+            serde_json::from_value(json!({ "agent_name": key, "cwd": ws.path, "command": command })).expect("request");
+        r.reuse_only = true;
+        let out = crate::v2_spawn::spawn_session(r);
+        let v: Value = serde_json::from_str(&out.body).expect("json");
+        (out.status, v)
+    };
+    let (status, v) = reuse("codex");
+    assert_eq!(status, "200 OK", "{v}");
+    assert_eq!((v["reused"].as_bool(), str_of(&v, "sessionId")), (Some(true), sid.as_str()), "{v}");
+    let (status, v) = reuse("claude");
+    assert_eq!((status, v["error"].clone()), ("404 Not Found", json!("session_not_live")), "{v}");
+    assert_eq!(live(&key).session_id.to_string(), sid, "another program never evicts the live one");
+
+    let s = crate::v2_session_map::unregister(&key).expect("live");
+    s.kill();
+    let (status, v) = reuse("codex");
+    assert_eq!((status, v["error"].clone()), ("404 Not Found", json!("session_not_live")), "{v}");
+    assert!(crate::v2_session_map::lookup_by_agent_name(&key).is_none(), "nothing came back under {key}");
+
+    // The label's next spawn makes a new sidecar, never the old key.
+    let (_, again) = phone_spawn(&ws, "1", "codex");
+    assert_eq!(again["reused"], json!(false), "{again}");
+    assert_ne!(str_of(&again, "agentName"), key, "{again}");
+}
+
+/// Review P1-2: a Member closes the sidecar its label names: the Member
+/// floor judges the live session the label maps to, not the bare label.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_member_closes_its_label_sidecar_by_the_label() {
+    let env = setup();
+    use k2_core::connect_users::{self as cu, Role};
+    cu::add_user("mo", "a-long-password-1").expect("add member");
+    cu::set_role("mo", Role::Member).expect("role");
+    let token = cu::create_session("mo");
+    let ws = seed_ws(&env, "lblmember");
+    let body = json!({ "agent_name": "1", "cwd": ws.path, "command": "codex", "label": "1" });
+    let r = handle_v2_spawn_opened(body.to_string().as_bytes(), false, Some("mo".to_string()), Some("login:mo".to_string()));
+    assert_eq!(r.status, "200 OK", "a Member's label spawn: {}", r.body);
+    let v: Value = serde_json::from_str(&r.body).expect("json");
+    let key = str_of(&v, "agentName").to_string();
+    assert!(key.starts_with("tab-"), "{v}");
+
+    let path = "/cli/sessions/v2/close";
+    // A label nothing maps to is still refused.
+    let unknown = json!({ "agent_name": "5", "cwd": ws.path, "force": true }).to_string();
+    assert!(crate::session_origin::body_session_gate(path, Some(&token), unknown.as_bytes()).is_some(), "an unknown label");
+    let close = json!({ "agent_name": "1", "cwd": ws.path, "force": true }).to_string();
+    assert!(
+        crate::session_origin::body_session_gate(path, Some(&token), close.as_bytes()).is_none(),
+        "the Member's close by its label passes the floor"
+    );
+    let r = handle_v2_close(close.as_bytes());
+    assert_eq!(serde_json::from_str::<Value>(&r.body).expect("json")["closed"], json!(true), "{}", r.body);
+    assert!(crate::v2_session_map::lookup_by_agent_name(&key).is_none(), "closed");
+}
+
+/// Review P1-3: the label locks are a fixed set of stripes; any number of
+/// labels shares them, and one label's lock is taken and released.
+#[test]
+fn label_locks_are_a_fixed_set() {
+    for i in 0..10_000 {
+        let g = client_label::lock("ws", &format!("label-{i}"));
+        drop(g);
+    }
+    let first = client_label::lock("ws", "1");
+    drop(first);
+    let again = client_label::lock("ws", "1");
+    drop(again);
 }
 
 /// The label map holds live sessions only: a closed or exited session is

@@ -39,11 +39,10 @@ const LABEL_MAX: usize = 64;
 /// `(project_id, label)` → the live session's `v2_session_map` key.
 static LABELS: LazyLock<Mutex<HashMap<(String, String), String>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// One lock per `(project_id, label)`: two spawns of one label never both
-/// start a sidecar.
-static LOCKS: LazyLock<Mutex<LabelLocks>> = LazyLock::new(|| Mutex::new(HashMap::new()));
-
-type LabelLocks = HashMap<(String, String), Arc<Mutex<()>>>;
+/// Striped locks over `(project_id, label)`: two spawns of one label never
+/// both start a sidecar. A fixed set, so no caller's labels can grow it.
+const STRIPES: usize = 64;
+static LOCKS: LazyLock<[Mutex<()>; STRIPES]> = LazyLock::new(|| std::array::from_fn(|_| Mutex::new(())));
 
 /// True when `agent_name` is a client's own label for a session in the
 /// workspace `project_id`, not one of K2's own session keys: never the
@@ -73,13 +72,12 @@ pub fn is_client_label(agent_name: &str, project_id: &str) -> bool {
     true
 }
 
-/// Hold the label's lock for one spawn.
-pub(crate) fn lock(project_id: &str, label: &str) -> Arc<Mutex<()>> {
-    LOCKS
-        .lock()
-        .entry((project_id.to_string(), label.to_string()))
-        .or_insert_with(|| Arc::new(Mutex::new(())))
-        .clone()
+/// Hold the label's lock (its stripe) for one spawn.
+pub(crate) fn lock(project_id: &str, label: &str) -> parking_lot::MutexGuard<'static, ()> {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (project_id, label).hash(&mut h);
+    LOCKS[(h.finish() as usize) % STRIPES].lock()
 }
 
 /// The key the label maps to while its session is live; a mapping whose
@@ -123,11 +121,16 @@ pub fn resolve_for_close(agent_name: &str, project_id: Option<&str>) -> Option<S
     match project_id {
         Some(pid) => live_key(pid, agent_name).map(|(k, _)| k),
         None => {
-            let matches: Vec<String> = LABELS
+            let mapped: Vec<String> = LABELS
                 .lock()
                 .iter()
                 .filter(|((_, l), _)| l == agent_name)
                 .map(|(_, k)| k.clone())
+                .collect();
+            // Only live ones: a dead key never makes a label ambiguous.
+            let matches: Vec<String> = mapped
+                .into_iter()
+                .filter(|k| crate::v2_session_map::lookup_by_agent_name(k).is_some_and(|s| s.is_child_alive()))
                 .collect();
             match matches.as_slice() {
                 [one] => Some(one.clone()),
@@ -159,6 +162,25 @@ impl Drop for PendingGuard {
 /// The label `key` is being spawned for, if any.
 pub fn pending(key: &str) -> Option<String> {
     PENDING.lock().get(key).cloned()
+}
+
+/// A v2/close body that names a client label: the label's live key in its
+/// place (the body's `cwd` names the workspace; without one, a label
+/// counts only when one workspace has it live). The Member floor
+/// (`session_origin::body_session_gate`) then judges the real session.
+pub fn resolve_close_body(v: &mut serde_json::Value) {
+    let Some(name) = v.get("agent_name").and_then(serde_json::Value::as_str).map(str::to_string) else {
+        return;
+    };
+    let project = v
+        .get("cwd")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+        .and_then(|cwd| k2_core::db::read(|conn| k2_core::workspace::agent_identity::resolve_project_id(conn, cwd)));
+    if let Some(key) = resolve_for_close(&name, project.as_deref()) {
+        v["agent_name"] = serde_json::Value::String(key);
+    }
 }
 
 /// Re-map an adopted session's label (k2-ptyd meta) after a daemon restart.

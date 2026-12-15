@@ -547,6 +547,7 @@ pub(crate) fn resolve_host_spawn(
         // equals the conversation id spliced into the agent argv above.
         forced_session_id: Some(*session_id),
         attach_only: false,
+        reuse_only: false,
         owner_env,
         // Everything else is K2-staged (credentials, identity): data, never
         // a reference (R8 review fix 2).

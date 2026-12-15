@@ -237,6 +237,13 @@ pub struct SpawnRequest {
     /// the find-or-spawn path, byte-identical.
     #[serde(default)]
     pub attach_only: bool,
+    /// 0.47.5 (`crate::client_label`): reuse a live session only. With
+    /// nothing live under `agent_name` running the requested program the
+    /// answer is `404 session_not_live`, and nothing is spawned, stopped or
+    /// recovered; a live one is reused as the find-or-spawn path reuses it
+    /// (fit, label, folder trust, the Member check). `#[serde(skip)]`.
+    #[serde(skip)]
+    pub reuse_only: bool,
     /// R8 (prd-env-to-vault-v1): the part of `env` an Owner or Admin set
     /// (the owner-token `/cli/sessions/v2/spawn` body, an agent preset's
     /// env). A `k2v://` reference resolves as the owner's choice only when
@@ -776,31 +783,30 @@ fn spawn_from_body(
     member_login: Option<String>,
     opener: Option<String>,
 ) -> HandlerResult {
-    let mut req: SpawnRequest = match serde_json::from_slice(body) {
-        Ok(r) => r,
-        Err(e) => {
-            return HandlerResult {
-                status: "400 Bad Request",
-                body: format!(
-                    r#"{{"error":"parse v2 SpawnRequest: {}"}}"#,
-                    e.to_string().replace('"', "'")
-                ),
-            }
+    let parse = || -> Result<SpawnRequest, HandlerResult> {
+        let mut req: SpawnRequest = serde_json::from_slice(body).map_err(|e| HandlerResult {
+            status: "400 Bad Request",
+            body: format!(r#"{{"error":"parse v2 SpawnRequest: {}"}}"#, e.to_string().replace('"', "'")),
+        })?;
+        if owner_set_env {
+            req.owner_env = req.env.clone().unwrap_or_default();
         }
+        req.opened_by_person = opened_by_person;
+        req.opened_by_member = opened_by_person && member_login.is_some();
+        req.member_login = if opened_by_person { member_login.clone() } else { None };
+        Ok(req)
     };
-    if owner_set_env {
-        req.owner_env = req.env.clone().unwrap_or_default();
-    }
-    req.opened_by_person = opened_by_person;
-    req.opened_by_member = opened_by_person && member_login.is_some();
-    req.member_login = if opened_by_person { member_login } else { None };
+    let req = match parse() {
+        Ok(r) => r,
+        Err(e) => return e,
+    };
     if opened_by_person && !(req.sandbox == Some(true) && !can_sandbox()) {
         if let Some(project_id) = project_id_for_cwd(&req.cwd) {
             if crate::client_label::is_client_label(&req.agent_name, &project_id) {
                 let created_by = opener.unwrap_or_else(|| "owner".to_string());
-                match spawn_plain_label(req, &project_id, &created_by) {
-                    Ok(out) => return out,
-                    Err(back) => req = *back,
+                let fresh = || parse().unwrap_or_else(|_| unreachable!("the same body parsed once already"));
+                if let Some(out) = spawn_plain_label(&project_id, &created_by, &fresh) {
+                    return out;
                 }
             }
         }
@@ -810,47 +816,59 @@ fn spawn_from_body(
 
 /// A client label (`crate::client_label`) spawn: the label's live session
 /// when it runs the requested CLI (or none was named), else a new sidecar
-/// under a fresh `tab-<pane group>` key. `Err` hands the request back for
-/// today's path: an `attach_only` with no live session under the label,
-/// or a command that is no agent CLI (a shell keeps its plain key).
-fn spawn_plain_label(req: SpawnRequest, project_id: &str, created_by: &str) -> Result<HandlerResult, Box<SpawnRequest>> {
-    let label = req.agent_name.clone();
-    let label_lock = crate::client_label::lock(project_id, &label);
-    let _label_guard = label_lock.lock();
-    let requested = req.command.clone().filter(|c| !c.trim().is_empty());
+/// under a fresh `tab-<pane group>` key. `make_req` parses the request
+/// again for each step. `None`: today's path (an `attach_only` with no live
+/// session under the label, or a command that is no agent CLI: a shell
+/// keeps its plain key).
+fn spawn_plain_label(project_id: &str, created_by: &str, make_req: &dyn Fn() -> SpawnRequest) -> Option<HandlerResult> {
+    let first = make_req();
+    let label = first.agent_name.clone();
+    let attach_only = first.attach_only;
+    let requested = first.command.clone().filter(|c| !c.trim().is_empty());
+    drop(first);
+    let _label_guard = crate::client_label::lock(project_id, &label);
     if let Some((key, live)) = crate::client_label::live_key(project_id, &label) {
         if requested.is_none() || live_program_matches(live.program.as_deref(), requested.as_deref()) {
-            let mut req = req;
-            req.agent_name = key;
+            let mut req = make_req();
+            req.agent_name = key.clone();
+            // Reuse only: if it ended since `live_key`, nothing comes back
+            // under the old key; a new sidecar is made below.
+            req.reuse_only = !req.attach_only;
             let out = spawn_session(req);
-            return Ok(label_answer(out, project_id, &label));
+            if !is_session_not_live(&out) {
+                return Some(label_answer(out, project_id, &label));
+            }
+            log_debug!("[v2-spawn] label={label}: {key} ended before it could be reused; a new sidecar");
+            crate::client_label::forget_key(&key);
+        } else {
+            log_debug!(
+                "[v2-spawn] label={label} maps to {key} running {:?}, not {:?}: a new sidecar (the running one is left alone)",
+                live.program,
+                requested
+            );
         }
-        log_debug!(
-            "[v2-spawn] label={label} maps to {key} running {:?}, not {:?}: a new sidecar (the running one is left alone)",
-            live.program,
-            requested
-        );
     }
-    if req.attach_only {
-        return Err(Box::new(req));
+    if attach_only {
+        return None;
     }
-    let Some(command) = requested.filter(|c| k2_core::workspace_session_handles::is_harness_command(Some(c.as_str()))) else {
-        return Err(Box::new(req));
-    };
+    let command = requested.filter(|c| k2_core::workspace_session_handles::is_harness_command(Some(c.as_str())))?;
+    let mut req = make_req();
     let pane_group_id = uuid::Uuid::new_v4().to_string();
     let key = format!("tab-{pane_group_id}");
     let cwd = req.cwd.clone();
     let discover = crate::sidecar_routes::label_discover(&command, req.args.as_deref().unwrap_or(&[]), &cwd);
-    let mut req = req;
     req.agent_name = key.clone();
     let out = {
         let _pending = crate::client_label::spawning(&key, &label);
         spawn_session(req)
     };
     if out.status != "200 OK" {
-        return Ok(out);
+        return Some(out);
     }
-    crate::client_label::record(project_id, &label, &key);
+    // A child that already ended has been unregistered: never map a dead key.
+    if v2_session_map::lookup_by_agent_name(&key).is_some_and(|s| s.is_child_alive()) {
+        crate::client_label::record(project_id, &label, &key);
+    }
     let out = label_answer(out, project_id, &label);
     let address = serde_json::from_str::<serde_json::Value>(&out.body)
         .ok()
@@ -860,7 +878,7 @@ fn spawn_plain_label(req: SpawnRequest, project_id: &str, created_by: &str) -> R
         log_debug!("[v2-spawn] label={label} sidecar {key}: {e}");
     }
     log_debug!("[v2-spawn] label={label} project={project_id} → sidecar {key} address={address}");
-    Ok(out)
+    Some(out)
 }
 
 /// A client label's answer: the spawn's own body plus `address` (the
@@ -1052,16 +1070,26 @@ fn closed_tab_gate(req: &SpawnRequest) -> Option<HandlerResult> {
     })
 }
 
+/// `404 session_not_live`: nothing live under `agent_name` (attach-only and
+/// reuse-only requests).
+fn session_not_live(agent_name: &str) -> HandlerResult {
+    HandlerResult {
+        status: "404 Not Found",
+        body: serde_json::json!({ "error": "session_not_live", "agent_name": agent_name }).to_string(),
+    }
+}
+
+fn is_session_not_live(out: &HandlerResult) -> bool {
+    out.status == "404 Not Found"
+        && serde_json::from_str::<serde_json::Value>(&out.body).is_ok_and(|v| v["error"] == "session_not_live")
+}
+
 /// Body of [`spawn_session`]. Caller MUST already hold
 /// [`canonical_spawn_lock`] for `req.agent_name`.
 /// Home M4 — attach-only: hand back a live session for `agent_name`
 /// without touching it (no spawn, no eviction, no recovery, no resize).
 fn attach_only_session(req: &SpawnRequest) -> HandlerResult {
-    let not_live = || HandlerResult {
-        status: "404 Not Found",
-        body: serde_json::json!({ "error": "session_not_live", "agent_name": req.agent_name })
-            .to_string(),
-    };
+    let not_live = || session_not_live(&req.agent_name);
     let Some(existing) = v2_session_map::lookup_by_agent_name(&req.agent_name) else {
         return not_live();
     };
@@ -1220,6 +1248,16 @@ fn spawn_session_locked(req: SpawnRequest) -> HandlerResult {
     let __t_lookup = std::time::Instant::now();
     let existing = v2_session_map::lookup_by_agent_name(&req.agent_name);
     let lookup_ms = __t_lookup.elapsed().as_secs_f64() * 1000.0;
+    // A reuse-only request (a client label's live session) never evicts,
+    // recovers or spawns: it ended or runs something else, so the caller
+    // starts a new sidecar instead.
+    if req.reuse_only
+        && !existing
+            .as_ref()
+            .is_some_and(|s| s.is_child_alive() && live_program_matches(s.program.as_deref(), command.as_deref()))
+    {
+        return session_not_live(&req.agent_name);
+    }
 
     // A stale map entry whose child already exited must NOT be reused —
     // doing so would hand the caller a dead PTY. A live child whose
@@ -2600,6 +2638,7 @@ pub fn handle_v2_refresh(body: &[u8]) -> HandlerResult {
         overlay: None,
         forced_session_id: None,
         attach_only: false,
+        reuse_only: false,
         owner_env: HashMap::new(),
         env_refs_are_data: false,
         audit_via: None,

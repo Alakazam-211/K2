@@ -156,22 +156,6 @@ fn a_cancel_requested_job_that_comes_back_interrupted_ends_cancelled() {
     assert!(row.attempt > other.attempt, "a new attempt: {row:?}");
 }
 
-/// CE-10: the warning goes out 5 min before the limit (half of a
-/// short one), once, in words that teach the flag.
-#[test]
-fn stall_warning_timing_and_words() {
-    assert_eq!(stall_warn_after(1800), 1500);
-    assert_eq!(stall_warn_after(240), 120);
-    assert_eq!(
-        stall_warning_text("ab12cd34ffff", 1560, 1800, false),
-        format!(
-            "[compute] job ab12cd34 has printed nothing for about 26m00s; it ends at 30m00s of silence. A quiet job that is still working: pass --stall-timeout off (or a longer one) next time. {} compute get ab12cd34",
-            k2_core::brand::CLI_NAME
-        )
-    );
-    assert!(stall_warning_text("ab12cd34ffff", 1560, 1800, true).contains("unless it is using CPU"));
-}
-
 /// C11: a job whose cancel was asked for while assigned, and that the
 /// node then refused, ends `cancelled` instead of going back to the
 /// queue (where it would run later).

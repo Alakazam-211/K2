@@ -1663,6 +1663,7 @@ impl Node {
                         );
                         let _ = journal.lock().unwrap().append(k2_node_proto::frames::LogStream::Sys, line.as_bytes());
                         t.ship.notify_one();
+                        t.send_stall_warning(&job, gen, quiet, idle, m, usage.cpu_known);
                     }
                     if !easy || quiet < m {
                         next_busy_note_ms = 0;

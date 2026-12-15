@@ -384,6 +384,7 @@ where
 
     let owner = tenant.is_owner();
     tenant.protocol.store(start.protocol, std::sync::atomic::Ordering::SeqCst);
+    tenant.note_welcome_features(&start.welcome.features);
     if owner {
         let name = start.welcome.controller.trim();
         if !name.is_empty() && name.len() <= 253 {

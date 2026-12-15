@@ -170,6 +170,9 @@ pub struct Tenant {
     /// What the live session's server said in `Challenge.protocol` (0 = no
     /// session). Sharing fields and features go only to ≥ 3 (§10.1).
     pub protocol: AtomicU32,
+    /// This session's server takes `stall_warning` frames (its
+    /// `Welcome.features` said `stall-alert`; [`super::stall_alert`]).
+    pub stall_alert: std::sync::atomic::AtomicBool,
     /// This server's line in `servers.toml` (`None` = solo mode).
     pub share: Mutex<Option<ShareInfo>>,
     /// Keep a session with this server (the owner always; another server
@@ -224,6 +227,7 @@ impl Tenant {
             pin: Mutex::new(pin),
             flags: Mutex::new(flags),
             protocol: AtomicU32::new(0),
+            stall_alert: std::sync::atomic::AtomicBool::new(false),
             share: Mutex::new(None),
             serve: watch::channel(slot == OWNER_SLOT).0,
             link: Mutex::new(Link::default()),

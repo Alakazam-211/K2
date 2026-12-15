@@ -132,6 +132,10 @@ async fn a_silent_job_stalls_out_and_a_chatty_one_does_not() {
     assert_eq!(sys.matches("[k2-node] stall warning: no output and no CPU for").count(), 1, "{sys}");
     let kept: Vec<String> = end.outputs.as_ref().map(|o| o.artifacts.iter().map(|a| a.name.clone()).collect()).unwrap_or_default();
     assert_eq!(kept, vec!["out.txt".to_string()], "a stalled job's artifacts are kept");
+    // 0.47.6: this fake server's welcome says no `stall-alert` (an older
+    // server): it is neither offered nor sent the frame.
+    assert!(!o.features.iter().any(|f| f == k2_node_proto::frames::FEATURE_STALL_ALERT), "{:?}", o.features);
+    assert!(stall_warnings(&fr, "s1").is_empty(), "an older server never gets a stall_warning frame");
 
     let mut p = plan("s2", &["/bin/sh", "-c", "for i in 1 2 3 4 5 6 7; do echo $i; sleep 0.3; done"]);
     p.stall_secs = Some(1);
@@ -246,5 +250,55 @@ async fn a_job_gets_its_cpus_ports_tools_usage_and_host_stamp() {
     let Frame::Receipt(rf) = fr.last().unwrap() else { unreachable!() };
     let receipt = rf.receipt.verify(n.node.key.spki_der()).unwrap();
     assert_eq!(receipt.tools_used, o.tools_used, "the signed receipt carries the same tools");
+    drop(n);
+}
+
+fn stall_warnings(frames: &[Frame], job: &str) -> Vec<k2_node_proto::stall::StallWarning> {
+    frames
+        .iter()
+        .filter_map(|f| match f {
+            Frame::StallWarning(w) if w.job_id == job => Some(w.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// 0.47.6 (`stall-alert`): to a server whose welcome says it takes the
+/// frame, the node offers the feature and sends one `stall_warning` for a
+/// job that is silent and idle, before the stall guard ends it; a silent
+/// job that burns CPU gets none, past its warning point and past its stall
+/// window.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_node_sends_the_stall_warning_only_for_a_silent_idle_job() {
+    let mut fake = Fake::start().await;
+    *fake.welcome_features.lock().unwrap() = vec![k2_node_proto::frames::FEATURE_STALL_ALERT.to_string()];
+    let n = start_node(&fake, "e2e-stall-alert", "", |_| {}).await;
+    let mut c = fake.next_conn().await;
+    let offer = c.until(|f| matches!(f, Frame::Offer(_))).await;
+    let Some(Frame::Offer(o)) = offer.last() else { unreachable!() };
+    assert!(o.features.iter().any(|f| f == k2_node_proto::frames::FEATURE_STALL_ALERT), "offered to a server that takes it: {:?}", o.features);
+
+    let mut p = plan("q1", &["/bin/sh", "-c", "sleep 30"]);
+    p.stall_secs = Some(2);
+    c.send(Frame::Assign(assign(p, 1)));
+    let fr = run_to_receipt(&mut c, "q1").await;
+    let end = states_of(&fr, "q1").into_iter().last().unwrap();
+    assert_eq!((end.state, end.reason.as_deref()), (JobState::Timeout, Some("stalled")));
+    let w = stall_warnings(&fr, "q1");
+    assert_eq!(w.len(), 1, "one warning per quiet spell: {w:?}");
+    assert_eq!((w[0].generation, w[0].stall_secs), (1, 2), "{w:?}");
+    assert!(w[0].quiet_secs >= 1 && w[0].idle_secs >= 1, "past its warning point (half of a 2 s window): {w:?}");
+    let warned_at = fr.iter().position(|f| matches!(f, Frame::StallWarning(_))).expect("the warning");
+    let ended_at = fr.iter().position(|f| matches!(f, Frame::State(s) if s.job_id == "q1" && s.state == JobState::Timeout)).expect("the end");
+    assert!(warned_at < ended_at, "the warning comes before the end");
+
+    let mut p = plan("q2", &["/bin/sh", "-c", "while :; do :; done"]);
+    p.stall_secs = Some(1);
+    p.limits.max_secs = 4;
+    c.send(Frame::Assign(assign(p, 1)));
+    let fr = run_to_receipt(&mut c, "q2").await;
+    let end = states_of(&fr, "q2").into_iter().last().unwrap();
+    assert_eq!((end.state, end.reason.as_deref()), (JobState::Timeout, Some("timeout")), "busy: the wall clock ended it");
+    assert!(stall_warnings(&fr, "q2").is_empty(), "a silent job that works is never warned about");
     drop(n);
 }

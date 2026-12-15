@@ -183,6 +183,11 @@ impl Node {
         if t.speaks_shared() && t.tenant_wall.load(Ordering::SeqCst) && !f.iter().any(|x| x == FEATURE_TENANT_WALL) {
             f.push(FEATURE_TENANT_WALL.to_string());
         }
+        // 0.47.6: the stall warning from the node, to a server whose
+        // `Welcome` said it takes the frame (and speaks the CPU rule).
+        if t.speaks_easy() && t.takes_stall_alert() && !f.iter().any(|x| x == k2_node_proto::frames::FEATURE_STALL_ALERT) {
+            f.push(k2_node_proto::frames::FEATURE_STALL_ALERT.to_string());
+        }
         // Secret-env (SE16): only when every condition holds for this
         // session (protocol 4, Linux wall, trust own, tenant wall for a
         // tenant, an executor that relays stdin). Not owner-only.

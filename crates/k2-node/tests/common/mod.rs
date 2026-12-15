@@ -112,6 +112,8 @@ pub struct Fake {
     pub server_protocol: Arc<std::sync::atomic::AtomicU32>,
     /// `Welcome.server_time` it sends (default 0: no clock, as before).
     pub welcome_time: Arc<std::sync::atomic::AtomicI64>,
+    /// `Welcome.features` it sends (none by default: an older server).
+    pub welcome_features: Arc<Mutex<Vec<String>>>,
     /// Sim streams the node dialed (`/cli/compute/sim-stream`), handed to
     /// the test as they are: it plays the server's half of the handshake.
     pub sim_streams: mpsc::UnboundedReceiver<SimWs>,
@@ -136,6 +138,8 @@ impl Fake {
         let sp = server_protocol.clone();
         let welcome_time = Arc::new(std::sync::atomic::AtomicI64::new(0));
         let wt = welcome_time.clone();
+        let welcome_features: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let wf = welcome_features.clone();
         let (ctx, crx) = mpsc::unbounded_channel();
         let (stx, srx) = mpsc::unbounded_channel::<SimWs>();
         let (k, n, c, r, a, s) = (key.clone(), nodes.clone(), codes.clone(), resume.clone(), attaches.clone(), last_sas.clone());
@@ -144,6 +148,7 @@ impl Fake {
                 let Ok((tcp, _)) = listener.accept().await else { return };
                 let (k, n, c, r, a, s, ctx, wr, sp) = (k.clone(), n.clone(), c.clone(), r.clone(), a.clone(), s.clone(), ctx.clone(), wr.clone(), sp.clone());
                 let wt = wt.clone();
+                let wf = wf.clone();
                 let stx = stx.clone();
                 tokio::spawn(async move {
                     let path = Arc::new(Mutex::new(String::new()));
@@ -161,14 +166,15 @@ impl Fake {
                     } else if p == "/cli/compute/attach" {
                         a.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                         let time = wt.load(std::sync::atomic::Ordering::SeqCst);
-                        serve_attach(ws, k, n, r, ctx, wr, sp.load(std::sync::atomic::Ordering::SeqCst), time).await;
+                        let features = wf.lock().unwrap().clone();
+                        serve_attach(ws, k, n, r, ctx, (wr, features), sp.load(std::sync::atomic::Ordering::SeqCst), time).await;
                     } else if p == "/cli/compute/sim-stream" {
                         let _ = stx.send(ws);
                     }
                 });
             }
         });
-        Self { key, base, nodes, codes, resume, conns: crx, attaches, last_sas, welcome_routes, server_protocol, welcome_time, sim_streams: srx }
+        Self { key, base, nodes, codes, resume, conns: crx, attaches, last_sas, welcome_routes, server_protocol, welcome_time, welcome_features, sim_streams: srx }
     }
 
     pub async fn next_conn(&mut self) -> Conn {
@@ -281,7 +287,7 @@ async fn serve_attach<S>(
     nodes: Arc<Mutex<HashMap<String, Registered>>>,
     resume: Arc<Mutex<Vec<ResumeHint>>>,
     conns: mpsc::UnboundedSender<Conn>,
-    welcome_routes: Arc<Mutex<Vec<String>>>,
+    (welcome_routes, features): (Arc<Mutex<Vec<String>>>, Vec<String>),
     protocol: u32,
     server_time: i64,
 ) where
@@ -318,6 +324,7 @@ async fn serve_attach<S>(
         routes: welcome_routes.lock().unwrap().clone(),
         narrow: None,
         server_time,
+        features,
     });
     let first = frames::seal(&key, Direction::ControllerToNode, &session, 0, &welcome).unwrap();
     let _ = ws.send(Message::Text(first.clone())).await;

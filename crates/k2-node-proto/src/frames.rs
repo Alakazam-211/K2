@@ -573,6 +573,11 @@ pub enum Frame {
     /// Protocol 11: a sim session changed state (only to a server that
     /// said protocol ≥ 11).
     SimState(crate::sim::SimStateFrame),
+    /// `stall-alert` (0.47.6, protocol 12 unchanged): a running job printed
+    /// nothing and used under 1% of one CPU up to its warning point. Only
+    /// to a server whose `Welcome.features` has [`FEATURE_STALL_ALERT`]
+    /// (an older parser rejects unknown variants).
+    StallWarning(crate::stall::StallWarning),
 }
 
 impl Frame {
@@ -630,7 +635,8 @@ impl Frame {
             | Frame::NodeRoster(_)
             | Frame::BoxState(_)
             | Frame::LineageStatus(_) => Direction::NodeToController,
-            | Frame::SimState(_) => Direction::NodeToController,
+            | Frame::SimState(_)
+            | Frame::StallWarning(_) => Direction::NodeToController,
         }
     }
 
@@ -689,6 +695,7 @@ impl Frame {
             Frame::SimErase(_) => "sim_erase",
             Frame::SimSync(_) => "sim_sync",
             Frame::SimState(_) => "sim_state",
+            Frame::StallWarning(_) => "stall_warning",
         }
     }
 }
@@ -709,6 +716,12 @@ pub struct Welcome {
     /// Controller-side narrowing, if any.
     pub narrow: Option<NodeLimits>,
     pub server_time: i64,
+    /// What this server takes beyond its protocol number (0.47.6:
+    /// [`FEATURE_STALL_ALERT`]), so a node can send a new node → server
+    /// frame without a protocol bump. Absent from an older server (and an
+    /// older node ignores it).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub features: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1072,6 +1085,14 @@ pub const FEATURE_STALL_CPU: &str = "stall-cpu";
 
 /// How often a quiet-but-busy job gets its log line (CE-10).
 pub const QUIET_BUSY_NOTE_SECS: u64 = 30 * 60;
+
+/// Node offer feature and server `Welcome` feature (0.47.6): the stall
+/// warning comes from the node, which sees the job's CPU. A node sends
+/// [`Frame::StallWarning`] only to a server whose `Welcome.features` has
+/// it, and offers it only then; a server stops its own output-only warning
+/// for jobs on a node that offers it (a silent job that works is never
+/// warned about).
+pub const FEATURE_STALL_ALERT: &str = "stall-alert";
 
 /// Offer feature: jobs run behind the job wall (Linux: the `k2job` user in
 /// a sandboxed systemd unit; macOS: a Seatbelt profile). A job can't read

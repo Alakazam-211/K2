@@ -7,6 +7,28 @@
 //!
 //! Every detail starts "no output for {N}s", as before.
 
+use serde::{Deserialize, Serialize};
+
+/// `stall_warning` (node → server, [`crate::frames::FEATURE_STALL_ALERT`]):
+/// a running attempt printed nothing **and** used under 1% of one CPU for
+/// `quiet_secs` / `idle_secs`, past its warning point (5 min before
+/// `stall_secs`, or half of it when shorter). Sent once per quiet spell;
+/// the server tells the job's session once per attempt. Never log text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StallWarning {
+    pub job_id: String,
+    pub generation: u32,
+    /// Seconds since its last output.
+    pub quiet_secs: u64,
+    /// Seconds since it last used 1% of one CPU (`quiet_secs` when the node
+    /// can't read its CPU).
+    pub idle_secs: u64,
+    /// The job's stall limit (`Plan::stall_secs`).
+    pub stall_secs: u64,
+    /// The node read the job's CPU (else silence alone counts).
+    pub cpu_known: bool,
+}
+
 /// What fired.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StallRule {
@@ -101,5 +123,26 @@ mod tests {
         assert_eq!(words_for(Some("no output for 1800s")), "no output for its whole --stall-timeout");
         assert_eq!(words_for(None), "no output for its whole --stall-timeout");
         assert_eq!(words_for(Some(&detail(StallRule::NoOutputNoCpu, 5, 0))), StallRule::NoOutputNoCpu.words());
+    }
+
+    /// 0.47.6: the node's stall warning is a node → server frame, and a
+    /// server says it takes it in `Welcome.features`. A welcome with no
+    /// features is byte-identical to 0.47.5's, and 0.47.5's parses.
+    #[test]
+    fn the_stall_warning_frame_and_the_welcome_feature() {
+        use crate::frames::{Direction, Frame, Welcome, FEATURE_STALL_ALERT};
+        let w = StallWarning { job_id: "j1".into(), generation: 2, quiet_secs: 1500, idle_secs: 1500, stall_secs: 1800, cpu_known: true };
+        let f = Frame::StallWarning(w.clone());
+        assert_eq!((f.kind(), f.direction()), ("stall_warning", Direction::NodeToController));
+        let text = serde_json::to_string(&f).expect("encode");
+        assert!(text.starts_with(r#"{"t":"stall_warning","#), "{text}");
+        assert_eq!(serde_json::from_str::<Frame>(&text).expect("decode"), f);
+        let old = serde_json::json!({"t": "welcome", "node_id": "n", "name": "n", "controller": "c", "resume": [], "routes": [], "narrow": null, "server_time": 1});
+        let Frame::Welcome(parsed) = serde_json::from_value::<Frame>(old.clone()).expect("an older server's welcome") else { panic!("not a welcome") };
+        assert!(parsed.features.is_empty());
+        assert_eq!(serde_json::to_value(Frame::Welcome(parsed.clone())).expect("encode"), old, "no features: no new field");
+        let new = Welcome { features: vec![FEATURE_STALL_ALERT.into()], ..parsed };
+        let v = serde_json::to_value(Frame::Welcome(new)).expect("encode");
+        assert_eq!(v["features"], serde_json::json!(["stall-alert"]));
     }
 }

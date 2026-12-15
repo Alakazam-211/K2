@@ -72,6 +72,7 @@ mod project_cache_tests;
 pub mod roster;
 mod run;
 mod sim_glue;
+pub mod stall_alert;
 pub mod vmexec;
 pub mod vmguest;
 pub mod vmrun;

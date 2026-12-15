@@ -22,12 +22,18 @@ fn bad(m: impl Into<String>) -> AdminRefusal {
     AdminRefusal::new(code::BAD_ARGS, m)
 }
 
-/// CPU seconds a job's process group has used: `/proc` on Linux, libproc
-/// on macOS, `ps` only when those can't say ([`crate::jobstat::ps_group`]).
-/// `None`: the group has no process left, or nothing could read it.
-fn group_cpu_secs(pgid: i32) -> Option<u64> {
+/// CPU milliseconds a job's process group has used: `/proc` on Linux,
+/// libproc on macOS, `ps` only when those can't say
+/// ([`crate::jobstat::ps_group`]). `None`: the group has no process left,
+/// or nothing could read it.
+fn group_cpu_ms(pgid: i32) -> Option<u64> {
     let procs = crate::jobstat::ps_group(pgid).filter(|v| !v.is_empty())?;
-    Some(procs.iter().map(|p| p.cpu_ms).sum::<u64>() / 1000)
+    Some(procs.iter().map(|p| p.cpu_ms).sum::<u64>())
+}
+
+/// [`group_cpu_ms`] in whole seconds (`ps`'s column).
+fn group_cpu_secs(pgid: i32) -> Option<u64> {
+    group_cpu_ms(pgid).map(|ms| ms / 1000)
 }
 
 fn mtime(p: &Path) -> Option<i64> {
@@ -60,7 +66,35 @@ pub struct StuckTrack(std::sync::Mutex<HashMap<StuckKey, (u64, i64)>>);
 /// `(slot, job_id, generation)`.
 type StuckKey = (u8, String, u32);
 
-/// Jobs quiet (no journal write) and idle (no CPU change) ≥ `STUCK_SECS`.
+/// How long a job must be silent and idle to count as stuck: `STUCK_SECS`,
+/// or its own stall window when that is longer. `None`: the job has no
+/// stall window (`--stall-timeout off`, or a wall clock that ends it
+/// first), so its owner chose silence and it is never called stuck.
+pub fn stuck_window(stall_secs: Option<u64>) -> Option<i64> {
+    stall_secs.filter(|s| *s > 0).map(|s| STUCK_SECS.max(i64::try_from(s).unwrap_or(i64::MAX)))
+}
+
+/// One job's stuck check. `seen`: its CPU (ms) at the last check and when
+/// that last changed; `cpu_ms`: its CPU now (`None`: unreadable, and then
+/// it is never called stuck: idleness can't be told). Returns what to
+/// remember and, when silent and idle for its whole window, its quiet
+/// seconds. Any CPU used since the last check, even under a second, counts
+/// as work (the run loop's own stall rule is the stricter one).
+pub fn stuck_check(seen: Option<(u64, i64)>, cpu_ms: Option<u64>, now: i64, last_out: i64, stall_secs: Option<u64>) -> (Option<(u64, i64)>, Option<u64>) {
+    let (Some(window), Some(c)) = (stuck_window(stall_secs), cpu_ms) else { return (seen, None) };
+    let seen = match seen {
+        Some((was, at)) if was == c => (was, at),
+        _ => (c, now),
+    };
+    let quiet = now - last_out.max(seen.1);
+    // The one "silent and idle" rule (the run loop's stall arm uses it
+    // too, with the job's own CPU: CE-10, D4).
+    let stuck = crate::jobstat::silent_and_idle((now - last_out).max(0) as u64, (now - seen.1).max(0) as u64, window as u64);
+    (Some(seen), stuck.then_some(quiet.max(0) as u64))
+}
+
+/// Jobs quiet (no journal write) and idle (no CPU change) for their stuck
+/// window ([`stuck_window`]).
 pub fn stuck_jobs(node: &Node) -> Vec<StuckJob> {
     let now = node.now();
     let rows = running_rows(node);
@@ -73,17 +107,19 @@ pub fn stuck_jobs(node: &Node) -> Vec<StuckJob> {
     let mut out = Vec::new();
     for (t, r, pid) in rows {
         let key = (t.slot, r.job_id.clone(), r.generation);
-        let c = pid.and_then(|p| group_cpu_secs(p as i32)).unwrap_or(0);
-        let entry = track.entry(key).or_insert((c, now));
-        if entry.0 != c {
-            *entry = (c, now);
-        }
+        let cpu = pid.and_then(|p| group_cpu_ms(p as i32));
         let last_out = mtime(&t.paths.journal(&r.job_id, r.generation)).or(r.started_at).unwrap_or(now);
-        let quiet = now - last_out.max(entry.1);
-        // The one "silent and idle" rule (the run loop's stall arm uses it
-        // too, with the job's own CPU: CE-10, D4).
-        if crate::jobstat::silent_and_idle((now - last_out).max(0) as u64, (now - entry.1).max(0) as u64, STUCK_SECS as u64) {
-            out.push(StuckJob { job_id: r.job_id.clone(), generation: r.generation, quiet_secs: quiet.max(0) as u64 });
+        let (seen, stuck) = stuck_check(track.get(&key).copied(), cpu, now, last_out, r.plan.stall_secs);
+        match seen {
+            Some(v) => {
+                track.insert(key, v);
+            }
+            None => {
+                track.remove(&key);
+            }
+        }
+        if let Some(quiet_secs) = stuck {
+            out.push(StuckJob { job_id: r.job_id.clone(), generation: r.generation, quiet_secs });
         }
     }
     out
@@ -361,6 +397,41 @@ mod tests {
         assert!(!process_gc_request(&n).await, "answered once");
         assert!(write_gc_request(&layout, &GcRequest { older_days: -1, ..req }).is_err());
         n.stop_all(k2_node_proto::frames::JobState::Cancelled, "test_over");
+    }
+
+    /// 0.47.6: the stuck watch never contradicts the job's own stall
+    /// policy. A job with no stall window (`--stall-timeout off`) is never
+    /// stuck; one with a longer window than 30 min is stuck only past it;
+    /// a job whose CPU can't be read is never stuck (it used to read as 0,
+    /// so as idle); CPU under a second between checks still counts as work.
+    #[test]
+    fn the_stuck_watch_follows_the_jobs_stall_policy_and_its_real_cpu() {
+        let hour = 3600;
+        let run = |stall: Option<u64>, cpu: &dyn Fn(i64) -> Option<u64>| {
+            // Silent from t=0; a check every 10 s for 3 hours.
+            let mut seen = None;
+            let mut first = None;
+            for now in (0..=3 * hour).step_by(10) {
+                let (s, stuck) = stuck_check(seen, cpu(now), now, 0, stall);
+                seen = s;
+                if stuck.is_some() && first.is_none() {
+                    first = Some(now);
+                }
+            }
+            first
+        };
+        let idle = |_: i64| Some(5_000);
+        assert_eq!(run(Some(1800), &idle), Some(STUCK_SECS), "silent and idle: stuck at 30 min");
+        assert_eq!(run(None, &idle), None, "--stall-timeout off: never stuck");
+        assert_eq!(run(Some(0), &idle), None, "a zero window is off too");
+        assert_eq!(run(Some(2 * hour as u64), &idle), Some(2 * hour), "its own longer window");
+        assert_eq!(run(Some(600), &idle), Some(STUCK_SECS), "never sooner than 30 min");
+        assert_eq!(run(Some(1800), &|_| None), None, "unreadable CPU is never read as idle");
+        // Half a CPU-second per 10 s check (5% of one CPU): working.
+        assert_eq!(run(Some(1800), &|now| Some(now as u64 * 50)), None, "sub-second CPU per check is work");
+        assert_eq!(stuck_window(Some(60)), Some(STUCK_SECS));
+        assert_eq!(stuck_window(Some(7200)), Some(7200));
+        assert_eq!(stuck_window(None), None);
     }
 
     /// A group's CPU comes from the system's own tables, with no `ps`

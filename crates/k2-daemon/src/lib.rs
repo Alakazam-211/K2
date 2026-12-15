@@ -623,6 +623,7 @@ pub mod compute_sim {
     pub async fn serve_sim_stream(_: &mut tokio::net::TcpStream) {}
 }
 pub mod compute_tenant_guard;
+pub mod compute_stall;
 pub mod compute_ws;
 pub mod compute_ws_ends;
 // K2 vault (prd-k2-vault-v1): daemon glue + `/cli/vault/*`.

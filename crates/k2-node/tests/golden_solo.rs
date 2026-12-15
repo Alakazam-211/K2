@@ -189,6 +189,7 @@ where
         routes: vec![],
         narrow: None,
         server_time: NOW,
+        features: vec![],
     });
     let _ = ws.send(Message::Text(frames::seal(&key, Direction::ControllerToNode, &session, 0, &welcome).unwrap())).await;
     let (in_tx, in_rx) = mpsc::unbounded_channel();

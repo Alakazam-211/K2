@@ -121,20 +121,20 @@ fn a_k2_server_s_commands_go_to_k5_and_back() {
     let old = k2_script("0.46.19");
     write(&b.sys("k2"), &old, 0o755);
     write(&b.ub("k2"), &k2_script("0.46.18"), 0o700);
-    let plan = plan(&b.ctx, &b.user, version).expect("plan");
-    let paths: Vec<&Path> = plan.places.iter().map(|p| p.path.as_path()).collect();
-    assert_eq!(paths, vec![b.sys(CLI).as_path(), b.sys(K2_NAME).as_path(), b.ub(K2_NAME).as_path()], "{plan:?}");
-    assert!(plan.notes.is_empty(), "{:?}", plan.notes);
-    let lines = plan.lines(&b.user).join("\n");
+    let made = plan(&b.ctx, &b.user, version).expect("plan");
+    let paths: Vec<&Path> = made.places.iter().map(|p| p.path.as_path()).collect();
+    assert_eq!(paths, vec![b.sys(CLI).as_path(), b.sys(K2_NAME).as_path(), b.ub(K2_NAME).as_path()], "{made:?}");
+    assert!(made.notes.is_empty(), "{:?}", made.notes);
+    let lines = made.lines(&b.user).join("\n");
     assert!(lines.contains("CLI (owner k2)"), "owned as K2's k2 was (the daemon user's): {lines}");
 
     let sys_dir = b.dir.join("saved");
     std::fs::create_dir(&sys_dir).expect("mkdir");
-    let json = save(&sys_dir, &plan).expect("save");
-    apply(&b.ctx, &b.user, &plan).expect("apply");
+    let json = save(&sys_dir, &made).expect("save");
+    apply(&b.ctx, &b.user, &made).expect("apply");
 
     let cmd = b.sys(CLI);
-    assert_eq!(std::fs::read(&cmd).expect("k5"), plan.script);
+    assert_eq!(std::fs::read(&cmd).expect("k5"), made.script);
     assert_eq!(std::fs::metadata(&cmd).expect("k5").permissions().mode() & 0o777, 0o755);
     assert_eq!(std::fs::read_link(b.sys(K2_NAME)).expect("k2 link"), PathBuf::from(CLI));
     assert_eq!(std::fs::read_link(b.ub(K2_NAME)).expect("user k2 link"), cmd);

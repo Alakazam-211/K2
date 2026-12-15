@@ -245,6 +245,7 @@ impl Model {
                     on_behalf_of: None,
                     regions: vec![g],
                     after_partial: false,
+                    run: None,
                 });
                 GroupNote::Joined
             }
@@ -253,6 +254,7 @@ impl Model {
                     on_behalf_of: None,
                     regions,
                     after_partial: false,
+                    run: None,
                 });
                 GroupNote::New(why)
             }

@@ -3025,6 +3025,7 @@ impl Session {
                 seq: *seq,
                 on_behalf_of: st.members[i].p.on_behalf_of.clone(),
                 regions: Vec::new(),
+                run: None,
                 touched: false,
             };
             self.push_batch(st, &pid, batch, Origin::Edit);

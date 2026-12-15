@@ -181,6 +181,37 @@ case ${PART:?PART: base-a1, base-a2, base-b, base-c, base-d, errors, spec-undo, 
             'k2-mpc-base/session::undo_budget_tests::a_kept_batch_holds_only_what_it_needs' \
             crates/base/src/session/undo_budget_tests.rs "in one slot" MPC_BETA_PLANT=undo-batch-unshrunk \
             -- tests -p k2-mpc-base --lib undo_budget_tests
+          # a redo right after its own undo (undo spec v1.20, U17's run; MPC_BETA_PLANT, the kit's
+          # lib with the native engine, both columns): the run's regions never read fails the
+          # mid-text and typing-order rows at a redo's assert and the end-of-doc row at its text's
+          # (the second line comes back swapped); not read only where the carried region ends at
+          # the doc's end fails the end-of-doc row alone, at its text's
+          timed control_redo_run control redo-run -- tests -p k2-mpc-base --features native --lib redo_run_tests
+          timed plant_redo_run_ignored plant redo-run-ignored \
+            'k2-mpc-base/session::redo_run_tests::a_redo_right_after_its_own_undo_applies
+             k2-mpc-base/session::redo_run_tests::every_typing_order_redoes_what_it_undid
+             k2-mpc-base/session::redo_run_tests::at_the_end_each_line_comes_back_in_its_place | crates/base/src/session/redo_run_tests.rs | the text is back as typed' \
+            crates/base/src/session/redo_run_tests.rs "right after its own undo, applies" MPC_BETA_PLANT=redo-run-ignored \
+            -- tests -p k2-mpc-base --features native --lib redo_run_tests
+          timed plant_redo_run_ignored_at_the_end plant redo-run-ignored-at-the-end \
+            'k2-mpc-base/session::redo_run_tests::at_the_end_each_line_comes_back_in_its_place' \
+            crates/base/src/session/redo_run_tests.rs "the text is back as typed" MPC_BETA_PLANT=redo-run-ignored-at-the-end \
+            -- tests -p k2-mpc-base --features native --lib redo_run_tests
+          # the run ends at any other change (undo spec v1.20; MPC_BETA_PLANT, the kit's lib and
+          # the oracle's unit tests, one plant name): kept through another person's edit, the
+          # kit's and the oracle's rows of a change between the undo and the redo fail at their
+          # conflict assert, and the oracle's row of another person's text inside the run's window
+          # at the oracle's own run check
+          timed control_redo_run_oracle control redo-run-oracle -- tests -p k2-mpc-spec-undo --lib model::tests
+          timed plant_run_not_ended_kit plant run-not-ended-by-a-change \
+            'k2-mpc-base/session::redo_run_tests::anything_else_between_keeps_the_rules_before_the_run' \
+            crates/base/src/session/redo_run_tests.rs "the redo conflicts where the step put back before it stands" MPC_BETA_PLANT=run-not-ended-by-a-change \
+            -- tests -p k2-mpc-base --features native --lib redo_run_tests
+          timed plant_run_not_ended_oracle plant run-not-ended-by-a-change \
+            'k2-mpc-spec-undo/model::tests::anything_else_between_keeps_the_rules_before_the_run
+             k2-mpc-spec-undo/model::tests::another_persons_text_inside_a_runs_window_ends_the_run | crates/spec-undo/src/model/mod.rs | a run'"'"'s window is as its undo left it' \
+            crates/spec-undo/src/model/tests.rs "the redo conflicts where the step put back before it stands" MPC_BETA_PLANT=run-not-ended-by-a-change \
+            -- tests -p k2-mpc-spec-undo --lib model::tests
           # the write locks' bounded order (MPC_BETA_PLANT, the kit's lib): the session lock taken
           # as it comes free, whoever is first, and a person's call in the agents' lane each fail
           # the overtake row at its scripted overtake assert (a person's call waiting without

@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.28.3
+
+A release on v0.28.2 with one fix: a redo right after its own undo. The crate version is `0.28.3`;
+the client stays `0.27.0`. No change of the store or the wire format: `STORE_FORMAT` stays 6,
+`STORE_FORMAT_BASE` 5 and `STORE_FORMAT_READ` 8, and v0.28.2, v0.28.1, v0.28.0 and v0.27.0 open a
+store it wrote. The packs of v0.28.0 pair with it.
+
+### Fixed
+
+- **A redo right after its own undo applies, and puts the text back as it was.** A person who
+  typed two lines, undid both and redid both had the second redo refused as a conflict with their
+  own first line; at the end of a document both redos applied but put the two lines back in the
+  wrong order, with no word said. Now, while nothing but the person's own undos and redos has
+  changed the document since an undo, its redo puts back exactly what the undo took away. Any
+  other change in between (someone else's edit, the person's own new edit, a redo dropped with
+  `--drop`) keeps the rules as before (undo spec v1.15.1, `docs/SPEC-UNDO.md`, U17, "the run").
+  A redo step now holds a second copy of its regions while it can be redone this way; it counts
+  toward the 4 MiB per person per document of undo history.
+
 ## v0.28.2
 
 A release on v0.28.1: each connection has an id of its own, so a host can give a person's writer to

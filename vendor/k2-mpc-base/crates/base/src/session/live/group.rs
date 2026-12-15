@@ -168,6 +168,7 @@ impl Session {
                     seq,
                     on_behalf_of: batch.on_behalf_of,
                     regions: vec![region],
+                    run: None,
                     touched: false,
                 }
             }

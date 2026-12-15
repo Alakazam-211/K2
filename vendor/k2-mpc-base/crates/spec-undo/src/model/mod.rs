@@ -201,6 +201,10 @@ pub struct Batch {
     pub regions: Vec<Region>,
     /// A redo entry made by a step that skipped regions (a case class, U17).
     pub after_partial: bool,
+    /// A redo entry's regions as its undo left them (U17's run, v1.20), kept while every
+    /// change since is the pid's own run: their undos (entries pushed above this one) and the
+    /// redos that put those back whole. Any other change drops it. `None` on the undo stack.
+    pub run: Option<Vec<Region>>,
 }
 
 /// One pid's stacks (U2), oldest first.
@@ -510,6 +514,9 @@ pub struct Model {
     /// The authored hunks of the change being made, handed from D1 to its commit (always
     /// `None` between operations).
     authored_next: Option<Vec<(usize, Vec<Edit>)>>,
+    /// The pid whose run (U17, v1.20) the change being committed is: their redo entries keep
+    /// their run's regions through it (always `None` between operations).
+    run_of: Option<Pid>,
 }
 
 /// A merged clean region: (index in the batch, merged window text, its edits in window
@@ -554,6 +561,7 @@ impl Model {
             bounds,
             change_owner: BTreeMap::new(),
             authored_next: None,
+            run_of: None,
         }
     }
 
@@ -735,6 +743,7 @@ impl Model {
                     on_behalf_of: obo.map(str::to_owned),
                     regions,
                     after_partial: false,
+                    run: None,
                 });
                 self.bound(pid);
                 (Outcome::Changed(Some(id)), deleted)
@@ -754,7 +763,8 @@ impl Model {
             st.undo
                 .iter()
                 .chain(&st.redo)
-                .flat_map(|b| &b.regions)
+                // a redo entry's run regions (v1.20) are region text it holds too
+                .flat_map(|b| b.regions.iter().chain(b.run.iter().flatten()))
                 .map(|r| {
                     r.before.len()
                         + r.after.len()
@@ -901,10 +911,16 @@ impl Model {
 
     /// Carry every held region through a change to `root` (U8, U9).
     fn carry_all(&mut self, root: usize, es: &[Edit]) {
-        for st in self.stacks.values_mut() {
+        for (pid, st) in self.stacks.iter_mut() {
             group::touch(st, root, es);
             for b in st.undo.iter_mut().chain(st.redo.iter_mut()) {
                 carry_regions(&mut b.regions, root, es);
+            }
+            // U17's run (v1.20): a change that isn't the pid's own run ends it for every
+            // redo entry of theirs; their run's regions are never carried (the kit's plant
+            // `run-not-ended-by-a-change`, the oracle's unit tests: the run kept through any change)
+            if self.run_of.as_ref() != Some(pid) && !planted("run-not-ended-by-a-change") {
+                st.redo.iter_mut().for_each(|b| b.run = None);
             }
         }
         for rec in self.records.values_mut() {
@@ -1014,6 +1030,9 @@ impl Model {
             let st = self.stacks.get_mut(pid).expect("entry made above");
             if redo {
                 st.redo.remove(picked[0]);
+                // a redo step dropped unapplied: the doc now differs from what the undos of
+                // the entries below it left (U17's run, v1.20)
+                st.redo.iter_mut().for_each(|b| b.run = None);
             } else {
                 st.undo.remove(picked[0]);
             }
@@ -1028,6 +1047,9 @@ impl Model {
         let mut done = 0;
         let mut skipped = Vec::new();
         let mut blocked = None;
+        // U17's run (v1.20): it holds while every step so far redid the top entry by its
+        // run's regions, whole; `all_run`: every step of the request is the pid's own run
+        let (mut run_holds, mut all_run) = (true, true);
         for (k, &idx) in picked.iter().enumerate() {
             let batch = {
                 let st = &work.stacks[pid];
@@ -1037,6 +1059,17 @@ impl Model {
                     st.undo[idx].clone()
                 }
             };
+            // the top redo entry while its run holds: the doc is as its undo left it, so it
+            // merges its regions as they were then (U17, v1.20)
+            let on_run =
+                redo && run_holds && batch.run.is_some() && idx + 1 == work.stacks[pid].redo.len();
+            let batch = match on_run {
+                true => Batch {
+                    regions: batch.run.clone().expect("on the run: its regions"),
+                    ..batch
+                },
+                false => batch,
+            };
             if redo && batch.after_partial {
                 hits.redo_after_partial = true;
             }
@@ -1044,7 +1077,8 @@ impl Model {
                 hits.touching_regions = true;
             }
             let last = k + 1 == picked.len();
-            let (clean, conflicts) = work.merge_regions(&batch.regions, &mut hits, waive && !last);
+            let (clean, conflicts) =
+                work.merge_regions(&batch.regions, &mut hits, waive && !last, on_run);
             let applied: Vec<usize> = clean.iter().map(|c| c.0).collect();
             // mutant (iii): --partial reports a different set (it leaves taints out)
             let reported: Vec<Report> =
@@ -1102,7 +1136,14 @@ impl Model {
                 clean
             };
             let edits = step_edits(&work.texts, &batch.regions, &clean);
+            // the step is the pid's own run: an undo, or a redo by its run's regions applied
+            // whole; any other ends the run for the steps still to come
+            let own_run = !redo || (on_run && !partial);
+            run_holds &= own_run;
+            all_run &= own_run;
+            work.run_of = own_run.then(|| pid.to_owned());
             let (mut inverse, gone) = work.apply_step(pid, obo, &batch.regions, &clean);
+            work.run_of = None;
             // U10a by root (v1.8; v1.9: over the regions applied): only roots the change
             // this step reverses inserted there
             let own = own_roots(&batch.regions, &applied);
@@ -1155,6 +1196,8 @@ impl Model {
             from.remove(idx);
             to.push(Batch {
                 on_behalf_of: batch.on_behalf_of.clone(),
+                // an undo's redo entry: its regions as this step leaves them (U17's run)
+                run: (!redo).then(|| inverse.clone()),
                 regions: inverse,
                 after_partial: partial,
             });
@@ -1165,7 +1208,7 @@ impl Model {
             let regions = blocked.unwrap_or_default();
             return (Outcome::Blocked { regions }, hits);
         }
-        self.commit_request(pid, obo, &work, &picked[..done], redo);
+        self.commit_request(pid, obo, &work, &picked[..done], redo, all_run);
         // hist.undo_own_only (enforced; U10a by root, v1.8; over applied regions, v1.9)
         hits.foreign_deleted = foreign;
         hits.own_roots = own_all;
@@ -1208,6 +1251,7 @@ impl Model {
         work: &Model,
         steps: &[usize],
         redo: bool,
+        run: bool,
     ) {
         let head0 = self.head;
         let id = head0 + 1;
@@ -1261,7 +1305,10 @@ impl Model {
                 change.push((root, es, Some(ps)));
             }
         }
+        // the request is the pid's own run (U17, v1.20): their redo entries keep their run
+        self.run_of = run.then(|| pid.to_owned());
         self.commit(pid, obo, change);
+        self.run_of = None;
         debug_assert_eq!(
             self.texts, work.texts,
             "the one change leaves the steps' text"
@@ -1300,6 +1347,11 @@ impl Model {
                 r.after_roots.iter_mut().for_each(&mut name);
                 r.after_ids.iter_mut().for_each(&mut name);
             }
+            for r in b.run.iter_mut().flatten() {
+                r.before_roots.iter_mut().for_each(&mut name);
+                r.after_roots.iter_mut().for_each(&mut name);
+                r.after_ids.iter_mut().for_each(&mut name);
+            }
             let st = self
                 .stacks
                 .get_mut(pid)
@@ -1332,10 +1384,10 @@ impl Model {
         if touching(&regions) {
             hits.touching_regions = true;
         }
-        let (clean, conflicts) = self.merge_regions(&regions, &mut hits, false);
+        let (clean, conflicts) = self.merge_regions(&regions, &mut hits, false, false);
         // U22a's property, against undo of the same change on the same state
         let mut probe = Hits::default();
-        let (u_clean, u_conflicts) = self.merge_regions(&undo_regions, &mut probe, false);
+        let (u_clean, u_conflicts) = self.merge_regions(&undo_regions, &mut probe, false, false);
         let bounds = |r: &Region| (r.root, r.start, r.end);
         let same_bounds = regions.len() == undo_regions.len()
             && regions
@@ -1413,6 +1465,7 @@ impl Model {
         regions: &[Region],
         hits: &mut Hits,
         waive_o4a: bool,
+        on_run: bool,
     ) -> (Vec<Clean>, Vec<Report>) {
         let mut clean = Vec::new();
         let mut conflicts = Vec::new();
@@ -1481,7 +1534,12 @@ impl Model {
                 let wids: Vec<Prov> = wels.iter().map(|x| x.id).collect();
                 let (by_id_th, _, by_id) =
                     window::read(&r.after, &r.after_ids, theirs, &wids, &wroots);
-                if mutant::active() == Mutant::None {
+                // a run's regions (U17, v1.20) are not carried: the run's redos put back
+                // elements of their own (U23: new elements, the same roots), so the doc stands as
+                // the undo left it by root, and theirs read by root is empty
+                if mutant::active() == Mutant::None && on_run {
+                    debug_assert!(th.is_empty(), "a run's window is as its undo left it");
+                } else if mutant::active() == Mutant::None {
                     debug_assert_eq!(by_id_th, r.theirs, "the identity reading is the carry");
                 }
                 if by_id != by_root {
@@ -1879,6 +1937,20 @@ fn revert_regions(rec: &Record) -> Vec<Region> {
 }
 
 /// Two regions of one batch touch on a root.
+/// The kit's plant switch (`MPC_BETA_PLANT`), read by the oracle's own unit tests alone, so
+/// one plant name runs the kit's rows and the oracle's: never in a build, the trace tests or
+/// the model check.
+#[cfg(test)]
+fn planted(name: &str) -> bool {
+    std::env::var("MPC_BETA_PLANT").as_deref() == Ok(name)
+}
+
+/// Outside the oracle's unit tests: nothing is planted.
+#[cfg(not(test))]
+fn planted(_: &str) -> bool {
+    false
+}
+
 fn touching(regions: &[Region]) -> bool {
     regions
         .windows(2)

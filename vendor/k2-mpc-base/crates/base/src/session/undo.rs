@@ -676,6 +676,11 @@ pub(crate) struct Batch {
     /// [`Batch::transform`], read only for a person's open undo group, which such a change
     /// closes. False when pushed.
     pub touched: bool,
+    /// A redo entry's regions as its undo left them (undo spec U17's run, v1.20): kept while
+    /// every change to the doc since is the pid's own run (their undos of later steps, and the
+    /// redos that put those back whole), and dropped by any other change (`Session::carry`).
+    /// While it is kept, the redo merges these, not the carried regions. `None` on undo stacks.
+    pub run: Option<Vec<Region>>,
 }
 
 impl Batch {
@@ -685,6 +690,10 @@ impl Batch {
         std::mem::size_of::<Batch>()
             + self.regions.capacity() * std::mem::size_of::<Region>()
             + self.regions.iter().map(Region::bytes).sum::<usize>()
+            + self.run.as_ref().map_or(0, |r| {
+                r.capacity() * std::mem::size_of::<Region>()
+                    + r.iter().map(Region::bytes).sum::<usize>()
+            })
             + self.on_behalf_of.as_ref().map_or(0, String::capacity)
     }
 
@@ -694,6 +703,10 @@ impl Batch {
     pub fn shrink(&mut self) {
         self.regions.shrink_to_fit();
         self.regions.iter_mut().for_each(Region::shrink);
+        if let Some(r) = self.run.as_mut() {
+            r.shrink_to_fit();
+            r.iter_mut().for_each(Region::shrink);
+        }
         if let Some(p) = self.on_behalf_of.as_mut() {
             p.shrink_to_fit();
         }
@@ -827,6 +840,11 @@ pub(crate) struct StepPlan {
     pub inverse: Vec<Region>,
     /// Regions skipped as conflicts (`--partial` only).
     pub skipped: Vec<ConflictRegion>,
+    /// The inverse as this step leaves the doc, never carried: the run's regions of the redo
+    /// entry an undo step pushes (undo spec U17, v1.20).
+    pub run: Vec<Region>,
+    /// The step redid the top redo entry by its run's regions, every region of it (U17, v1.20).
+    pub on_run: bool,
 }
 
 #[derive(Debug)]
@@ -872,8 +890,25 @@ pub(crate) fn plan(
     let u = prov.units();
     let mut clock = next.clock;
     let mut steps = Vec::with_capacity(batches.len());
+    // U17's run (v1.20): while every step so far redid its entry by its run's regions, whole,
+    // the doc is as the next entry's undo left it, and it merges its run's regions too
+    let mut run_holds = true;
     for k in 0..batches.len() {
-        let regions = std::mem::take(&mut batches[k].regions);
+        let carried = std::mem::take(&mut batches[k].regions);
+        // plants (test builds): the run never read; the run not read where the carried region
+        // ends at the doc's end (the case O5 got wrong silently)
+        let run = batches[k].run.take().filter(|_| {
+            let at_end = |g: &Region| {
+                let text = scratch.iter().find(|(n, _)| *n == g.root);
+                text.is_some_and(|(_, t)| g.end == t.len())
+            };
+            run_holds
+                && !crate::beta_plant::planted("redo-run-ignored")
+                && !(crate::beta_plant::planted("redo-run-ignored-at-the-end")
+                    && carried.iter().any(at_end))
+        });
+        let on_run = run.is_some();
+        let regions = run.unwrap_or(carried);
         // every region merges against the step's starting text (windows are disjoint); O4a
         // also counts the roots the step's earlier regions put back
         let mut planned: Vec<IdRun> = Vec::new();
@@ -934,11 +969,14 @@ pub(crate) fn plan(
                 Mode::Partial => {}
             }
         }
+        let whole = conflicts.is_empty();
         let mut step = StepPlan {
             edits: Vec::new(),
             restores: Vec::new(),
             inverse: Vec::new(),
             skipped: conflicts,
+            run: Vec::new(),
+            on_run: on_run && whole,
         };
         for (root, live) in scratch.iter_mut() {
             // applied regions of this root, in order (regions are ordered by start)
@@ -1010,6 +1048,7 @@ pub(crate) fn plan(
             for g in &mut inverse {
                 g.base_doc_empty = after.is_empty();
             }
+            step.run.extend(inverse.iter().cloned());
             step.inverse.extend(inverse);
             for later in &mut batches[k + 1..] {
                 later.transform(root, &hunks);
@@ -1054,6 +1093,7 @@ pub(crate) fn plan(
             }
             *live = after;
         }
+        run_holds &= step.on_run;
         steps.push(step);
     }
     Plan::Steps {
@@ -1316,6 +1356,7 @@ mod tests {
             seq: 1,
             on_behalf_of: None,
             regions: Region::of_change(R, before, &hs, None),
+            run: None,
             touched: false,
         }
     }
@@ -1353,6 +1394,8 @@ mod tests {
             restores: vec![restores],
             inverse: Vec::new(),
             skipped: Vec::new(),
+            run: Vec::new(),
+            on_run: false,
         }
     }
 
@@ -1513,6 +1556,7 @@ mod tests {
             seq: 2,
             on_behalf_of: None,
             regions: steps[0].inverse.clone(),
+            run: None,
             touched: false,
         };
         let Plan::Steps { steps, .. } = plan_v17(&texts(&undone), vec![redo], Mode::All) else {
@@ -1577,6 +1621,7 @@ mod tests {
             seq: 1,
             on_behalf_of: None,
             regions,
+            run: None,
             touched: false,
         };
         (
@@ -1631,6 +1676,7 @@ mod tests {
             seq: 1,
             on_behalf_of: None,
             regions: revert_regions(&rv.rec, carried),
+            run: None,
             touched: false,
         }
     }

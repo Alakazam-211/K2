@@ -1188,6 +1188,10 @@ struct State {
     /// The host-given turn of the change about to commit ([`EditOptions::turn`]): set right
     /// before the commit by the entry that admitted the call, taken by it (as `verb_hint`).
     next_turn: Option<Turn>,
+    /// The pid whose own run (undo spec U17, v1.20) the change about to commit is: their redo
+    /// entries keep their run's regions through it (`Session::carry`); set right before an
+    /// undo's or redo's commit, `None` again right after.
+    run_of: Option<String>,
     /// The pack verb of the change about to commit ([`EditOptions::verb`]): set right before
     /// the commit by the verb's entry, taken by it (as `next_turn`).
     next_verb: Option<&'static str>,
@@ -2033,6 +2037,7 @@ impl Session {
                 next_note_rows: Vec::new(),
                 next_refs_strict: false,
                 next_turn: None,
+                run_of: None,
                 next_verb: None,
                 next_cells: None,
                 next_view: view_at::ViewWant::default(),
@@ -4338,9 +4343,23 @@ impl Session {
         }
         if req.mode == UndoMode::Drop {
             let b = Self::take_batches(st, &pid, origin, &picked).remove(0);
+            if origin == Origin::Redo {
+                // a redo step dropped unapplied: the doc now differs from what the undos of the
+                // entries below it left (U17's run, v1.20)
+                let h = st.hist.entry(pid.clone()).or_default();
+                h.redo.iter_mut().for_each(|b| b.run = None);
+            }
             return Ok(UndoOutcome::Dropped { change: b.seq });
         }
-        let batches: Vec<Batch> = picked.iter().map(|&k| stack[k].clone()).collect();
+        let mut batches: Vec<Batch> = picked.iter().map(|&k| stack[k].clone()).collect();
+        // U17's run (v1.20): only a redo of the top entries, in turn, can be on it
+        let top = picked
+            .iter()
+            .enumerate()
+            .all(|(j, &k)| k + 1 + j == stack.len());
+        if origin != Origin::Redo || !top {
+            batches.iter_mut().for_each(|b| b.run = None);
+        }
         let mode = if req.mode == UndoMode::Partial {
             Mode::Partial
         } else {
@@ -4363,6 +4382,8 @@ impl Session {
             Plan::Steps { steps, blocked } => (steps, blocked),
         };
         let n = steps.len();
+        // the request is the pid's own run: an undo, or redos each on the run, whole (U17, v1.20)
+        let own_run = origin == Origin::Undo || steps.iter().all(|p| p.on_run);
         let kind = if origin == Origin::Undo {
             ChangeKind::Undo
         } else {
@@ -4378,7 +4399,7 @@ impl Session {
             let merged = undo::merge_steps(st.doc.units(), &st.texts, &steps);
             for p in steps {
                 skipped.extend(p.skipped);
-                inverses.push(p.inverse);
+                inverses.push((p.inverse, p.run));
             }
             vec![Step {
                 edits: merged.edits,
@@ -4392,7 +4413,7 @@ impl Session {
                 .into_iter()
                 .map(|p| {
                     skipped.extend(p.skipped);
-                    inverses.push(p.inverse);
+                    inverses.push((p.inverse, p.run));
                     Step {
                         edits: p.edits,
                         kind,
@@ -4405,7 +4426,10 @@ impl Session {
         };
         st.next_turn = req.turn;
         st.next_view.result = req.view;
-        let (result, done) = self.commit(st, i, commit_steps, now, Vec::new())?;
+        st.run_of = own_run.then(|| pid.clone());
+        let committed = self.commit(st, i, commit_steps, now, Vec::new());
+        st.run_of = None;
+        let (result, done) = committed?;
         let seqs: Vec<Seq> = match one {
             true => {
                 let seq = done
@@ -4420,11 +4444,13 @@ impl Session {
                 .collect(),
         };
         let consumed = Self::take_batches(st, &pid, origin, &picked[..n]);
-        for ((inv, seq), b) in inverses.into_iter().zip(seqs).zip(consumed) {
+        for (((inv, run), seq), b) in inverses.into_iter().zip(seqs).zip(consumed) {
             let batch = Batch {
                 seq,
                 on_behalf_of: b.on_behalf_of,
                 regions: inv,
+                // a redo entry keeps its regions as this undo left them (U17's run, v1.20)
+                run: (origin == Origin::Undo).then_some(run),
                 touched: false,
             };
             self.push_batch(st, &pid, batch, origin);
@@ -4694,6 +4720,7 @@ impl Session {
                 seq,
                 on_behalf_of: st.members[i].p.on_behalf_of.clone(),
                 regions,
+                run: None,
                 touched: false,
             };
             match group {
@@ -5785,9 +5812,17 @@ impl Session {
         // undo regions and revert records are carried at element identity: through the
         // change as the engine made it (D1's widened hunks), so a region whose elements
         // were rewritten sees them go
-        for h in st.hist.values_mut() {
+        for (pid, h) in st.hist.iter_mut() {
             for b in h.undo.iter_mut().chain(h.redo.iter_mut()) {
                 b.transform(root, elems);
+            }
+            // undo spec U17's run (v1.20): a change that isn't the pid's own run ends it for
+            // every redo entry of theirs; their run's regions are never carried (the plant
+            // `run-not-ended-by-a-change`, test builds: the run kept through any change)
+            if st.run_of.as_ref() != Some(pid)
+                && !crate::beta_plant::planted("run-not-ended-by-a-change")
+            {
+                h.redo.iter_mut().for_each(|b| b.run = None);
             }
         }
         if let Some(ix) = st.reverts.as_mut() {

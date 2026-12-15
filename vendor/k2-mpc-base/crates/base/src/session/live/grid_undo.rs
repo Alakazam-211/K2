@@ -832,6 +832,7 @@ impl Session {
                         seq,
                         on_behalf_of: b.on_behalf_of,
                         regions: Vec::new(),
+                        run: None,
                         touched: false,
                     };
                     self.push_batch(st, &pid, batch, origin);

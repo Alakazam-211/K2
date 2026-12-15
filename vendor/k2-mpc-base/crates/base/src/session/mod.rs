@@ -181,6 +181,8 @@ mod open_beneath_tests;
 #[cfg(test)]
 mod promote_crash_tests;
 #[cfg(test)]
+mod redo_run_tests;
+#[cfg(test)]
 mod release_tests;
 #[cfg(test)]
 mod tier0_crash_tests;

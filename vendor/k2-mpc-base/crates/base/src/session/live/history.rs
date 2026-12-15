@@ -680,6 +680,7 @@ impl Session {
             seq: change,
             on_behalf_of: None,
             regions: undo::revert_regions(&rec, carried),
+            run: None,
             touched: false,
         };
         let mode = if partial { Mode::Partial } else { Mode::All };

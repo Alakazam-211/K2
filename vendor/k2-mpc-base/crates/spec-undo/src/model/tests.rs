@@ -744,3 +744,291 @@ fn d1_a_replace_never_keeps_foreign_tokens() {
     assert_eq!(m.texts[0], "seed\np14:3169\n", "p14's line is untouched");
     assert!(matches!(o, Outcome::Conflicts { step: 1, .. }), "{o:?}");
 }
+
+// ---------- U17's run (v1.20): a redo right after its own undo ----------
+
+/// `who` types `t` at byte `at` of root 0.
+fn typed(m: &mut Model, who: &str, at: usize, t: &str) {
+    let o = m.edit(who, None, vec![(0, vec![e(at, at, t)])]);
+    assert!(
+        matches!(o, Outcome::Changed(Some(_))),
+        "{who} types {t:?}: {o:?}"
+    );
+}
+
+/// `who` redoes `n` steps one at a time: each applies (U17's run, v1.20).
+fn redone_one_by_one(m: &mut Model, who: &str, n: usize, what: &str) {
+    for i in 0..n {
+        let (o, _) = m.redo(who, None, &all(1));
+        assert!(
+            matches!(o, Outcome::Applied { steps: 1, .. }),
+            "row: {what}: redo {i} of {n}, right after its own undo, applies: {o:?}"
+        );
+    }
+}
+
+/// One person's two lines at `at` in `seed`, both undone and redone, one by one and as one
+/// request: every redo applies and the text is back as typed.
+fn two_lines(cases: &[(&str, &str, [usize; 2])]) {
+    for &(what, seed, at) in cases {
+        for steps in [1usize, 2] {
+            let what = format!("{what}, {steps} step(s) a request");
+            let mut m = one(seed);
+            typed(&mut m, "cy", at[0], "a\n");
+            typed(&mut m, "cy", at[1], "b\n");
+            let as_typed = m.texts[0].clone();
+            if steps == 1 {
+                for _ in 0..2 {
+                    let (o, _) = m.undo("cy", None, &all(1));
+                    assert!(matches!(o, Outcome::Applied { .. }), "{what}: {o:?}");
+                }
+                redone_one_by_one(&mut m, "cy", 2, &what);
+            } else {
+                let (o, _) = m.undo("cy", None, &all(2));
+                assert!(
+                    matches!(o, Outcome::Applied { steps: 2, .. }),
+                    "{what}: {o:?}"
+                );
+                let (o, _) = m.redo("cy", None, &all(2));
+                assert!(
+                    matches!(o, Outcome::Applied { steps: 2, .. }),
+                    "row: {what}: the redo of both, right after their undo, applies: {o:?}"
+                );
+            }
+            assert_eq!(
+                m.texts[0], as_typed,
+                "row: {what}: the text is back as typed"
+            );
+        }
+    }
+}
+
+/// One person, two lines in mid-text, in reading order or each above the last, both undone and
+/// redone: one by one and as one request. Before v1.20 the second redo met the first's line at
+/// its own place and conflicted (O5).
+#[test]
+fn a_redo_right_after_its_own_undo_applies() {
+    two_lines(&[
+        ("mid-text, in reading order", "x\ny\n", [2, 4]),
+        ("mid-text, each above the last", "x\ny\n", [2, 2]),
+    ]);
+}
+
+/// The same at the end of the doc: each line comes back in its place. Before v1.20 the second
+/// redo of two lines typed each above the last applied, and put its line after the first's
+/// (O5 at the doc's end: theirs first).
+#[test]
+fn at_the_end_each_line_comes_back_in_its_place() {
+    two_lines(&[
+        ("at the end, each above the last", "x\n", [2, 2]),
+        ("at the end, in reading order", "x\n", [2, 4]),
+    ]);
+}
+
+/// The typing orders of two people, `cy` and `dee`, each typing `n` lines at the top: true is
+/// cy's turn. Block (all of one's, then the other's), interleaved by one (alternating), and
+/// interleaved by more (seeded draws).
+fn typing_orders(n: usize, draws: u64) -> Vec<(String, Vec<bool>)> {
+    let mut out: Vec<(String, Vec<bool>)> = vec![
+        (
+            "block, cy's first".into(),
+            (0..2 * n).map(|i| i < n).collect(),
+        ),
+        (
+            "block, dee's first".into(),
+            (0..2 * n).map(|i| i >= n).collect(),
+        ),
+        (
+            "interleaved by one, cy first".into(),
+            (0..2 * n).map(|i| i % 2 == 0).collect(),
+        ),
+        (
+            "interleaved by one, dee first".into(),
+            (0..2 * n).map(|i| i % 2 == 1).collect(),
+        ),
+    ];
+    let mut x: u64 = 0x9e37_79b9_7f4a_7c15;
+    for seed in 0..draws {
+        let (mut c, mut d) = (n, n);
+        let mut o = Vec::with_capacity(2 * n);
+        while c + d > 0 {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            let cy = d == 0 || (c > 0 && x % 2 == 0);
+            if cy {
+                c -= 1;
+            } else {
+                d -= 1;
+            }
+            o.push(cy);
+        }
+        out.push((format!("interleaved by more, draw {seed}"), o));
+    }
+    out
+}
+
+/// Two people type lines at the top in every order class; cy undoes all of theirs one by one,
+/// then redoes them one by one: each redo applies and the text is back as typed.
+#[test]
+fn every_typing_order_redoes_what_it_undid() {
+    const N: usize = 8;
+    let mut ran = 0;
+    for (name, order) in typing_orders(N, 8) {
+        let mut m = one("T\n");
+        let (mut kc, mut kd) = (0, 0);
+        for &cy in &order {
+            if cy {
+                typed(&mut m, "cy", 0, &format!("cy {kc}\n"));
+                kc += 1;
+            } else {
+                typed(&mut m, "dee", 0, &format!("dee {kd}\n"));
+                kd += 1;
+            }
+        }
+        let as_typed = m.texts[0].clone();
+        for i in 0..N {
+            let (o, _) = m.undo("cy", None, &all(1));
+            assert!(
+                matches!(o, Outcome::Applied { .. }),
+                "{name}: undo {i}: {o:?}"
+            );
+        }
+        redone_one_by_one(&mut m, "cy", N, &name);
+        assert_eq!(
+            m.texts[0], as_typed,
+            "row: {name}: the text is back as typed"
+        );
+        ran += 1;
+    }
+    assert_eq!(ran, 4 + 8, "every order ran");
+}
+
+/// Anything else between the undo and its redo keeps U17 as before v1.20: another person's
+/// edit (before the run's redos, or between them) and the redo conflicts where the step put
+/// back before it stands at its place; the same person's new edit empties their redo stack
+/// (U7); a dropped redo step leaves the next one carried, not as its undo left it.
+#[test]
+fn anything_else_between_keeps_the_rules_before_the_run() {
+    for between in ["before the redos", "between the redos"] {
+        let what = format!("another person's edit {between}");
+        let mut m = one("x\ny\n");
+        typed(&mut m, "cy", 2, "a\n");
+        typed(&mut m, "cy", 4, "b\n");
+        m.undo("cy", None, &all(1));
+        m.undo("cy", None, &all(1));
+        if between == "before the redos" {
+            typed(&mut m, "dee", 4, "z\n");
+        }
+        let (o, _) = m.redo("cy", None, &all(1));
+        assert!(matches!(o, Outcome::Applied { .. }), "{what}: {o:?}");
+        if between == "between the redos" {
+            typed(&mut m, "dee", 6, "z\n");
+        }
+        let (o, _) = m.redo("cy", None, &all(1));
+        assert!(
+            matches!(o, Outcome::Conflicts { step: 1, .. }),
+            "row: {what}: the redo conflicts where the step put back before it stands: {o:?}"
+        );
+    }
+    // the same person's new edit: the redo stack is emptied (U7)
+    let mut m = one("x\ny\n");
+    typed(&mut m, "cy", 2, "a\n");
+    typed(&mut m, "cy", 4, "b\n");
+    m.undo("cy", None, &all(1));
+    m.undo("cy", None, &all(1));
+    typed(&mut m, "cy", 4, "n\n");
+    let (o, _) = m.redo("cy", None, &all(1));
+    assert_eq!(
+        o,
+        Outcome::Nothing(Notice::Plain),
+        "row: the same person's new edit empties their redo stack"
+    );
+    // a dropped redo step: the next is carried through the undo that dropped one made
+    let mut m = one("x\ny\n");
+    typed(&mut m, "cy", 2, "a\n");
+    typed(&mut m, "cy", 4, "b\n");
+    m.undo("cy", None, &all(1));
+    m.undo("cy", None, &all(1));
+    let (o, _) = m.redo("cy", None, &Request::new(1, Mode::Drop));
+    assert_eq!(o, Outcome::Dropped, "the drop");
+    let (o, _) = m.redo("cy", None, &all(1));
+    assert!(matches!(o, Outcome::Applied { .. }), "after a drop: {o:?}");
+    assert_eq!(
+        m.texts[0], "x\nb\ny\n",
+        "row: after a dropped redo step, the next lands where it is carried, not where its undo left it"
+    );
+}
+
+/// One person changes the same text twice, then undoes both and redoes both. The redo of the
+/// first change puts back elements of its own (U23: new elements, the roots they had), inside
+/// the window the second change's undo left: the run's regions read that window by root (U8,
+/// U17's run), where it stands as the undo left it, and the second redo applies.
+#[test]
+fn a_run_through_the_same_text_redoes_both_changes() {
+    for steps in [1usize, 2] {
+        let what = format!("the same text changed twice, {steps} step(s) a request");
+        let mut m = one("abc\n");
+        let o = m.edit("cy", None, vec![(0, vec![e(1, 2, "X")])]);
+        assert!(matches!(o, Outcome::Changed(Some(_))), "{what}: {o:?}");
+        let o = m.edit("cy", None, vec![(0, vec![e(1, 2, "YZ")])]);
+        assert!(matches!(o, Outcome::Changed(Some(_))), "{what}: {o:?}");
+        let as_typed = m.texts[0].clone();
+        if steps == 1 {
+            for _ in 0..2 {
+                let (o, _) = m.undo("cy", None, &all(1));
+                assert!(matches!(o, Outcome::Applied { .. }), "{what}: {o:?}");
+            }
+            assert_eq!(m.texts[0], "abc\n", "{what}: both undone");
+            redone_one_by_one(&mut m, "cy", 2, &what);
+        } else {
+            let (o, _) = m.undo("cy", None, &all(2));
+            assert!(
+                matches!(o, Outcome::Applied { steps: 2, .. }),
+                "{what}: {o:?}"
+            );
+            let (o, _) = m.redo("cy", None, &all(2));
+            assert!(
+                matches!(o, Outcome::Applied { steps: 2, .. }),
+                "row: {what}: the redo of both, right after their undo, applies: {o:?}"
+            );
+        }
+        assert_eq!(
+            m.texts[0], as_typed,
+            "row: {what}: the text is back as typed"
+        );
+    }
+}
+
+/// Another person's text inside a run's window ends the run (U17's run, v1.20): one person
+/// changes a word twice and undoes both; someone types inside the word; the redo of the first
+/// change is merged on its carried regions, where the insertion stands inside the range it
+/// rewrites, and conflicts (O2), as before v1.20. Kept through that change (the plant
+/// `run-not-ended-by-a-change`), the run's window holds the insertion, and the oracle's run
+/// check fails ("a run's window is as its undo left it").
+#[test]
+fn another_persons_text_inside_a_runs_window_ends_the_run() {
+    let mut m = one("x two y\n");
+    typed_over(&mut m, "cy", 2, 5, "2");
+    typed_over(&mut m, "cy", 2, 3, "II");
+    for _ in 0..2 {
+        let (o, _) = m.undo("cy", None, &all(1));
+        assert!(matches!(o, Outcome::Applied { .. }), "{o:?}");
+    }
+    assert_eq!(m.texts[0], "x two y\n", "both undone");
+    typed(&mut m, "dee", 3, "Q");
+    let (o, _) = m.redo("cy", None, &all(1));
+    assert!(
+        matches!(o, Outcome::Conflicts { step: 1, .. }),
+        "row: another person's text inside the run's window ends the run: the redo conflicts: {o:?}"
+    );
+}
+
+/// `who` replaces `start..end` of root 0 with `t`.
+fn typed_over(m: &mut Model, who: &str, start: usize, end: usize, t: &str) {
+    let o = m.edit(who, None, vec![(0, vec![e(start, end, t)])]);
+    assert!(
+        matches!(o, Outcome::Changed(Some(_))),
+        "{who} types {t:?}: {o:?}"
+    );
+}

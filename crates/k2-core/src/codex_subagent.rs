@@ -69,17 +69,18 @@ pub fn thread_id_ms(id: &str) -> Option<i64> {
     i64::from_str_radix(&hex, 16).ok()
 }
 
-/// The day folders a rollout begun at `ms` can be in under `root`.
+/// The day folders a rollout begun at `ms` can be in under `root`: Codex
+/// names the folder by the local day where it ran, which can be the UTC
+/// day before or after (another time zone, or just past midnight). The
+/// UTC day, the days either side, and this machine's local day.
 fn day_dirs(root: &Path, ms: i64) -> Vec<PathBuf> {
     use chrono::{Local, TimeZone, Utc};
-    let mut days: Vec<chrono::NaiveDate> = Vec::new();
-    for at in [ms - 60_000, ms + 60_000] {
-        let Some(utc) = Utc.timestamp_millis_opt(at).single() else { continue };
-        for d in [utc.date_naive(), utc.with_timezone(&Local).date_naive()] {
-            if !days.contains(&d) {
-                days.push(d);
-            }
-        }
+    let Some(utc) = Utc.timestamp_millis_opt(ms).single() else { return Vec::new() };
+    let day = utc.date_naive();
+    let mut days: Vec<chrono::NaiveDate> = [day.pred_opt(), Some(day), day.succ_opt()].into_iter().flatten().collect();
+    let local = utc.with_timezone(&Local).date_naive();
+    if !days.contains(&local) {
+        days.push(local);
     }
     days.into_iter()
         .map(|d| root.join(d.format("%Y").to_string()).join(d.format("%m").to_string()).join(d.format("%d").to_string()))
@@ -208,21 +209,38 @@ fn memo() -> &'static Memo {
 const MEMO_CAP: usize = 1024;
 
 /// When thread `id` (a tab's saved conversation) is a subagent's, the
-/// conversation it leads back to. Answered once per id and folder: a
-/// rollout's line 1 never changes, so a later launch of the same tab does
-/// no disk work at all.
+/// conversation it leads back to. A sure answer is kept per id and folder
+/// (a rollout's line 1 never changes), so a later launch of the same tab
+/// does no disk work at all. No folder: `None`, with no lookup.
 pub fn root_of_id(id: &str, cwd: &str) -> Option<Root> {
+    let cwd = cwd.trim_end_matches('/');
+    if cwd.is_empty() {
+        return None;
+    }
     thread_id_ms(id)?;
     let key = (id.to_string(), cwd.to_string());
     if let Some(known) = memo().lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
         return known.clone();
     }
-    let found = rollout_by_id(id, cwd).and_then(|(_, payload)| root_of_payload(&payload, cwd));
-    let mut m = memo().lock().unwrap_or_else(|e| e.into_inner());
-    if m.len() >= MEMO_CAP {
-        m.clear();
+    // Kept: a root found, or a header read and parsed that is not a
+    // subagent's. Never "not found" (not written yet, mid-write,
+    // unreadable) or a chain that broke: the next launch asks again.
+    let (found, keep) = match rollout_by_id(id, cwd) {
+        None => (None, false),
+        Some((_, payload)) if !crate::chat_history::codex_payload_is_subagent(&payload) => (None, true),
+        Some((_, payload)) => {
+            let root = root_of_payload(&payload, cwd);
+            let keep = root.is_some();
+            (root, keep)
+        }
+    };
+    if keep {
+        let mut m = memo().lock().unwrap_or_else(|e| e.into_inner());
+        if m.len() >= MEMO_CAP {
+            m.clear();
+        }
+        m.insert(key, found.clone());
     }
-    m.insert(key, found.clone());
     found
 }
 

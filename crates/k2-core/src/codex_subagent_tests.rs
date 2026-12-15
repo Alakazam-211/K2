@@ -201,3 +201,72 @@ fn a_chain_of_subagents_leads_to_the_conversation_at_the_top() {
     assert_eq!(root_of_id(&chain[MAX_DEPTH + 1], &bed.cwd), None, "one level more");
     drop(bed.home);
 }
+
+/// The answer cache keeps only sure answers: a rollout not written yet, or
+/// one whose first line is still being written, is asked again next time.
+#[test]
+fn an_unsure_answer_is_asked_again() {
+    let bed = Bed::new();
+    let t = now_ms();
+    let parent = thread_id(t, 141);
+    let child = thread_id(t + 1, 142);
+    assert_eq!(root_of_id(&child, &bed.cwd), None, "nothing written yet");
+    write_rollout(&bed.sessions, &parent, &bed.cwd, serde_json::json!("cli"));
+    write_rollout(&bed.sessions, &child, &bed.cwd, spawned_by(&parent));
+    assert_eq!(root_of_id(&child, &bed.cwd).map(|r| r.id), Some(parent.clone()), "asked again once written");
+
+    let mid = thread_id(t + 2, 143);
+    let path = write_rollout(&bed.sessions, &mid, &bed.cwd, spawned_by(&parent));
+    let full = std::fs::read_to_string(&path).expect("read");
+    std::fs::write(&path, &full[..full.len() / 2]).expect("half a line");
+    assert_eq!(root_of_id(&mid, &bed.cwd), None, "mid-write");
+    std::fs::write(&path, &full).expect("whole line");
+    assert_eq!(root_of_id(&mid, &bed.cwd).map(|r| r.id), Some(parent), "asked again once whole");
+    drop(bed.home);
+}
+
+/// No folder: no lookup at all. A trailing slash is the same folder, so
+/// it shares the kept answer.
+#[test]
+fn no_folder_reads_nothing_and_a_trailing_slash_shares_the_answer() {
+    let bed = Bed::new();
+    let t = now_ms();
+    let parent = thread_id(t, 151);
+    let child = thread_id(t + 1, 152);
+    write_rollout(&bed.sessions, &parent, &bed.cwd, serde_json::json!("cli"));
+    write_rollout(&bed.sessions, &child, &bed.cwd, spawned_by(&parent));
+    let (dirs, heads) = (dir_reads(), header_reads());
+    assert_eq!(root_of_id(&child, ""), None);
+    assert_eq!(root_of_id(&child, "/"), None);
+    assert_eq!((dir_reads() - dirs, header_reads() - heads), (0, 0), "no folder, no lookup");
+    assert_eq!(root_of_id(&child, &bed.cwd).map(|r| r.id), Some(parent.clone()));
+    let (dirs, heads) = (dir_reads(), header_reads());
+    assert_eq!(root_of_id(&child, &format!("{}/", bed.cwd)).map(|r| r.id), Some(parent));
+    assert_eq!((dir_reads() - dirs, header_reads() - heads), (0, 0), "the same folder's kept answer");
+    drop(bed.home);
+}
+
+/// Codex names the day folder by the local day where it ran, which can be
+/// the UTC day before or after the id's time (another time zone).
+#[test]
+fn a_rollout_in_the_utc_day_before_or_after_is_found() {
+    let bed = Bed::new();
+    // 12:00 UTC on 2026-03-10: a local folder of 03-09 or 03-11 is another
+    // time zone's.
+    let noon: i64 = 1_773_144_000_000;
+    let moved = |id: &str, source: serde_json::Value, day: &str| {
+        let path = write_rollout(&bed.sessions, id, &bed.cwd, source);
+        let dir = bed.sessions.join(day);
+        std::fs::create_dir_all(&dir).expect("day dir");
+        let to = dir.join(path.file_name().expect("name"));
+        if to != path {
+            std::fs::rename(&path, &to).expect("move");
+        }
+    };
+    let parent = thread_id(noon, 161);
+    let child = thread_id(noon + 1, 162);
+    moved(&parent, serde_json::json!("cli"), "2026/03/09");
+    moved(&child, spawned_by(&parent), "2026/03/11");
+    assert_eq!(root_of_id(&child, &bed.cwd).map(|r| r.id), Some(parent));
+    drop(bed.home);
+}

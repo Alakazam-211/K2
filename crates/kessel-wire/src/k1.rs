@@ -13,7 +13,19 @@
 //! A decoder in another language (for example TypeScript, for
 //! browsers) mirrors this layout verbatim; none is published with this
 //! crate yet. This module doc is the single source of truth for the
-//! layout.
+//! layout. The test vectors in the crate's source tree
+//! (`tests/vectors/k1.json`, described in `tests/vectors/README.md`)
+//! hold frames as hex with the JSON object each one decodes to, plus
+//! frames every decoder must refuse; this crate's tests check its
+//! encoder and decoder against them, and another decoder can check
+//! itself against the same file.
+//!
+//! ## Numbers in other languages
+//!
+//! `version` is a `u64` on the wire. A decoder whose numbers are
+//! doubles (JavaScript's `Number`) reads it exactly only below 2^53;
+//! a frame counter never gets near that, but a decoder that needs the
+//! full range reads it as a big integer.
 //!
 //! ## Versioning
 //!
@@ -66,13 +78,17 @@
 //! split at a char boundary into adjacent same-style runs; the
 //! decoded row renders and copies identically.
 
-use k2_term_grid::grid_snapshot::{
+use kessel_grid::grid_snapshot::{
     CellRun, CursorSnapshot, DamagedRow, TermGridDelta, TermGridSnapshot,
 };
 
+/// First byte of every frame: `0x6B`, ASCII `k`.
 pub const WIRE_MAGIC: u8 = 0x6B;
+/// Second byte of every frame: the format version, `1` for k1.
 pub const WIRE_VERSION: u8 = 1;
+/// Third byte of a snapshot frame ([`TermGridSnapshot`]).
 pub const KIND_SNAPSHOT: u8 = 1;
+/// Third byte of a delta frame ([`TermGridDelta`]).
 pub const KIND_DELTA: u8 = 2;
 
 /// `color` sentinel for "terminal default" (`Option::None`).
@@ -235,6 +251,8 @@ fn put_header(buf: &mut Vec<u8>, kind: u8) {
     buf.push(kind);
 }
 
+/// Encode a full snapshot as one k1 frame (send it as one binary
+/// websocket message).
 pub fn encode_snapshot(s: &TermGridSnapshot) -> Vec<u8> {
     let mut buf = Vec::with_capacity(4096);
     put_header(&mut buf, KIND_SNAPSHOT);
@@ -260,6 +278,7 @@ pub fn encode_snapshot(s: &TermGridSnapshot) -> Vec<u8> {
     buf
 }
 
+/// Encode a delta as one k1 frame.
 pub fn encode_delta(d: &TermGridDelta) -> Vec<u8> {
     let mut buf = Vec::with_capacity(1024);
     put_header(&mut buf, KIND_DELTA);
@@ -286,10 +305,15 @@ pub fn encode_delta(d: &TermGridDelta) -> Vec<u8> {
 /// A decoded k1 frame.
 #[derive(Debug)]
 pub enum WireFrame {
+    /// A [`KIND_SNAPSHOT`] frame.
     Snapshot(TermGridSnapshot),
+    /// A [`KIND_DELTA`] frame.
     Delta(TermGridDelta),
 }
 
+/// Why [`decode_frame`] refused a frame: another magic byte, version or
+/// kind, a frame that ends early, or run text that isn't UTF-8. The
+/// message says which, for logs; match on the `Err`, not the text.
 #[derive(Debug, PartialEq, Eq)]
 pub struct WireDecodeError(pub String);
 
@@ -298,6 +322,8 @@ impl std::fmt::Display for WireDecodeError {
         write!(f, "k1 wire decode error: {}", self.0)
     }
 }
+
+impl std::error::Error for WireDecodeError {}
 
 struct Reader<'a> {
     bytes: &'a [u8],
@@ -401,6 +427,9 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// Decode one k1 frame. Returns an error, and never a guess, for a frame
+/// with another magic byte, version or kind, a truncated frame, or
+/// invalid UTF-8. Bytes after the end of the frame are not read.
 pub fn decode_frame(bytes: &[u8]) -> Result<WireFrame, WireDecodeError> {
     let mut r = Reader { bytes, pos: 0 };
     let magic = r.u8()?;
@@ -719,13 +748,17 @@ mod tests {
             other => panic!("expected delta, got {other:?}"),
         };
         let runs = &decoded.damaged_rows[0].runs;
-        assert!(runs.len() >= 2, "expected the run to split, got {}", runs.len());
+        assert!(
+            runs.len() >= 2,
+            "expected the run to split, got {}",
+            runs.len()
+        );
         let joined: String = runs.iter().map(|r| r.text.as_str()).collect();
         assert_eq!(joined, big);
         assert!(runs.iter().all(|r| r.style_fields_match(&runs[0])));
     }
 
-    /// Test-only extension (`CellRun` lives in k2-term-grid, so this can't
+    /// Test-only extension (`CellRun` lives in kessel-grid, so this can't
     /// be an inherent impl here).
     trait StyleFieldsMatch {
         fn style_fields_match(&self, other: &CellRun) -> bool;
@@ -745,30 +778,5 @@ mod tests {
                 && self.wrapped == other.wrapped
                 && self.cols == other.cols
         }
-    }
-
-    /// Regenerates the constants embedded in another-language
-    /// decoder's test (such as a TypeScript one). Run with
-    /// `cargo test -p k2-term-wire --lib k1::tests::fixture_hex_and_json_dump -- --nocapture`
-    /// and paste the output when the fixture changes. Asserts the
-    /// encodings are non-empty so it fails loudly rather than
-    /// printing garbage.
-    #[test]
-    fn fixture_hex_and_json_dump() {
-        let snap = fixture_snapshot();
-        let delta = fixture_delta();
-        let snap_hex: String = encode_snapshot(&snap)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
-        let delta_hex: String = encode_delta(&delta)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
-        println!("SNAPSHOT_HEX={snap_hex}");
-        println!("SNAPSHOT_JSON={}", serde_json::to_string(&snap).unwrap());
-        println!("DELTA_HEX={delta_hex}");
-        println!("DELTA_JSON={}", serde_json::to_string(&delta).unwrap());
-        assert!(!snap_hex.is_empty() && !delta_hex.is_empty());
     }
 }

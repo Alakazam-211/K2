@@ -1,6 +1,6 @@
 // The grid wire types and the pure grid helpers for TerminalPane.tsx.
 //
-// The types mirror crates/k2-term-grid/src/grid_snapshot.rs, which
+// The types mirror crates/kessel-grid/src/grid_snapshot.rs, which
 // k2-core re-exports as terminal::grid_snapshot. The helpers read or
 // merge grid state and hold no component state, so they live here,
 // outside the component file.

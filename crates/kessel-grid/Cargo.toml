@@ -1,5 +1,5 @@
 [package]
-name = "k2-term-grid"
+name = "kessel-grid"
 version = "0.1.0"
 edition = "2021"
 # alacritty_terminal 0.26 needs Rust 1.85.
@@ -9,13 +9,26 @@ description = "Terminal grid model for remote rendering: snapshots and deltas of
 readme = "README.md"
 keywords = ["terminal", "grid", "alacritty", "snapshot", "delta"]
 categories = ["command-line-interface"]
-# repository = TODO: set when this crate is published as kessel-grid.
-# documentation = TODO: set with `repository` (docs.rs by default).
+documentation = "https://docs.rs/kessel-grid"
+repository = "https://github.com/Alakazam-211/K2"
+homepage = "https://github.com/Alakazam-211/K2/tree/main/crates/kessel-grid"
 publish = false
+# What goes into the published .crate: the library, the README, the
+# changelog and the licence files. Tests stay in the source tree.
+include = [
+    "/src/**/*.rs",
+    "/Cargo.toml",
+    "/README.md",
+    "/CHANGELOG.md",
+    "/LICENSE-APACHE",
+    "/LICENSE-MIT",
+]
 
 [lib]
 path = "src/lib.rs"
 
+# No dependency on any other crate of this repository: kessel-grid builds
+# and tests on its own (scripts/kessel/standalone-check.sh).
 [dependencies]
 alacritty_terminal = "0.26"
 vte = { version = "0.15", features = ["std", "ansi"] }

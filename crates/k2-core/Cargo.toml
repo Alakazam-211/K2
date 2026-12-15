@@ -245,11 +245,11 @@ quick-xml = "0.38"
 # (libc/serde/hmac/sha2/getrandom), no tokio or alacritty.
 k2-ptyd = { path = "../k2-ptyd" }
 # The terminal grid model (snapshots, deltas, compact lines) and
-# its "k1" binary wire codec, split out for open source (kessel-grid,
-# kessel-wire). terminal::{grid_types, grid_snapshot, grid_wire} re-export
-# them at their old paths.
-k2-term-grid = { path = "../k2-term-grid" }
-k2-term-wire = { path = "../k2-term-wire" }
+# its "k1" binary wire codec, the open-source kessel-grid and
+# kessel-wire crates. terminal::{grid_types, grid_snapshot, grid_wire}
+# re-export them at their old paths.
+kessel-grid = { path = "../kessel-grid" }
+kessel-wire = { path = "../kessel-wire" }
 
 # Low-level OS calls.
 libc = "0.2"

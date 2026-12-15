@@ -2,9 +2,9 @@
 
 mod alacritty_backend;
 pub mod event_sink;
-// The grid model moved to k2-term-grid (to be published as kessel-grid);
-// re-exported so `k2_core::terminal::grid_types` keeps working.
-pub use k2_term_grid::grid_types;
+// The grid model lives in the kessel-grid crate; re-exported so
+// `k2_core::terminal::grid_types` keeps working.
+pub use kessel_grid::grid_types;
 mod font_renderer;
 // 0.34.0 Session Stream PTY reader (Phase 2) was retired in 0.39.0
 // alongside the Kessel-T0 renderer. The Kessel `daemon_pty`
@@ -72,16 +72,17 @@ pub mod locale_env;
 // Kessel grid snapshot + delta wire types + serializers
 // (Phase A2). Shared between the daemon's WS endpoint (A3) and
 // the Tauri thin client (A5). Generic over `EventListener` so
-// it's usable with any Term variant. Lives in k2-term-grid (to be
-// published as kessel-grid); re-exported at the old path.
-pub use k2_term_grid::grid_snapshot;
+// it's usable with any Term variant. Lives in the kessel-grid crate;
+// re-exported at the old path.
+pub use kessel_grid::grid_snapshot;
 // "k1" — Kessel wire format v1: compact fixed-layout binary encoding
 // of the grid_snapshot types, opt-in per grid-WS connection (`&proto=k1`).
 // JSON stays the default. The byte layout is documented ONCE in
-// k2_term_wire::k1's doc comment (to be published as kessel-wire) and
-// mirrored by the TS decoder (`src/renderer/kessel-term/gridWire.ts`).
-// Re-exported at the old path.
-pub use k2_term_wire::k1 as grid_wire;
+// kessel_wire::k1's doc comment and mirrored by the TS decoder
+// (`src/renderer/kessel-term/gridWire.ts`); both are checked against the
+// shared vectors in crates/kessel-wire/tests/vectors/. Re-exported at the
+// old path.
+pub use kessel_wire::k1 as grid_wire;
 // `bitmap_renderer` was deleted in 0.33.x. The DOM/grid broadcast
 // protocol that shipped in 0.32.13 retired bitmap rendering; the
 // module's 414 lines were dead code for a full release.

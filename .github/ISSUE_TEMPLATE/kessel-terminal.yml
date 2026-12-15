@@ -1,0 +1,50 @@
+name: kessel terminal crates
+description: A bug, wrong screen or question about kessel-pty, kessel-grid or kessel-wire.
+title: "kessel: "
+labels: ["kessel-terminal"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. A way to read or drive another user's terminal, to get past the host's authentication, or to crash a host or decoder with crafted input is a security issue: please report it privately with "Report a vulnerability" on the Security tab instead of here.
+  - type: dropdown
+    id: crate
+    attributes:
+      label: Crate
+      options:
+        - kessel-pty (or the kessel-ptyd host)
+        - kessel-grid
+        - kessel-wire
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Crate version
+      description: From your Cargo.lock, for example 0.1.0.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      description: OS and version, and the target triple.
+      placeholder: "Linux, x86_64-unknown-linux-gnu"
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead (an error, a panic message, a screen that differs from what the program printed, a frame a decoder refused).
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Repro or sample
+      description: A minimal repro, the bytes the program printed, or the frame as hex, if you can share them. Leave out anything private that was on the screen.
+    validations:
+      required: false

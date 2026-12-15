@@ -7,14 +7,22 @@
 
 use serde::Serialize;
 
-/// Attribute flag constants.
+// Attribute flag bits, for [`StyleSpan::fl`].
+/// Bold (SGR 1).
 pub const ATTR_BOLD: u8 = 1;
+/// Italic (SGR 3).
 pub const ATTR_ITALIC: u8 = 2;
+/// Underline (SGR 4).
 pub const ATTR_UNDERLINE: u8 = 4;
+/// Strikethrough (SGR 9).
 pub const ATTR_STRIKETHROUGH: u8 = 8;
+/// Inverse video (SGR 7).
 pub const ATTR_INVERSE: u8 = 16;
+/// Dim (SGR 2).
 pub const ATTR_DIM: u8 = 32;
+/// Hidden (SGR 8).
 pub const ATTR_HIDDEN: u8 = 64;
+/// A wide (two-column) character.
 pub const ATTR_WIDE: u8 = 128;
 
 /// A style span — defines fg/bg/flags for a range of columns in a line.
@@ -53,23 +61,36 @@ pub struct CompactLine {
     pub wrapped: bool,
 }
 
-fn is_false(v: &bool) -> bool { !v }
+fn is_false(v: &bool) -> bool {
+    !v
+}
 
 /// A grid update sent from the terminal host to a renderer.
 #[derive(Serialize, Clone, Debug)]
 pub struct GridUpdate {
+    /// Width of the grid, in columns.
     pub cols: u16,
+    /// Height of the grid, in rows.
     pub rows: u16,
+    /// Cursor column (0 = leftmost).
     pub cursor_col: u16,
+    /// Cursor row (0 = top of the visible area).
     pub cursor_row: u16,
+    /// False while the program has hidden the cursor.
     pub cursor_visible: bool,
+    /// The cursor shape, as the host names it (for example `block`).
     pub cursor_shape: String,
     /// Compact lines (text + sparse style spans).
     pub lines: Vec<CompactLine>,
+    /// True when `lines` holds every row; false when it holds only the
+    /// rows that changed.
     pub full: bool,
+    /// The terminal's mode bits, as the host defines them (for example
+    /// `alacritty_terminal`'s `TermMode` bits).
     pub mode: u32,
     /// Current scroll offset (0 = bottom, >0 = scrolled up into history).
     pub display_offset: usize,
+    /// The selection, if any, as `[start_row, start_col, end_row, end_col]`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub selection: Option<[u16; 4]>,
     /// Performance instrumentation (debug builds only).

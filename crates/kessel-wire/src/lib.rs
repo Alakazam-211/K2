@@ -2,7 +2,7 @@
 //! deltas, sent as websocket binary messages.
 //!
 //! [`k1`] encodes and decodes the snapshot and delta types of the grid
-//! crate (`k2-term-grid`): fixed-layout little-endian integers, length-
+//! crate, `kessel-grid`: fixed-layout little-endian integers, length-
 //! prefixed UTF-8 run text, a sentinel for "default colour", style bits in
 //! one byte. A k1 frame carries exactly what the JSON form carries, about
 //! 2.5× smaller, and decoding it reproduces the same object. The byte
@@ -25,8 +25,8 @@
 //! # Example
 //!
 //! ```
-//! use k2_term_grid::grid_snapshot::{CellRun, CursorSnapshot, TermGridSnapshot};
-//! use k2_term_wire::k1::{decode_frame, encode_snapshot, WireFrame, WIRE_MAGIC, WIRE_VERSION};
+//! use kessel_grid::grid_snapshot::{CellRun, CursorSnapshot, TermGridSnapshot};
+//! use kessel_wire::k1::{decode_frame, encode_snapshot, WireFrame, WIRE_MAGIC, WIRE_VERSION};
 //!
 //! let run = CellRun {
 //!     text: "hello".into(),
@@ -73,4 +73,12 @@
 //! assert!(decode_frame(&future).is_err());
 //! ```
 
+#![deny(missing_docs)]
+#![forbid(unsafe_code)]
+
 pub mod k1;
+
+// The README's example compiles and runs as a doctest.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;

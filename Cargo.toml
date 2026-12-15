@@ -43,10 +43,10 @@ members = [
     # (to be published as kessel-pty with the kessel-ptyd binary).
     "crates/kessel-pty",
     "crates/k2-ptyd",
-    # The terminal grid model and its wire codec (to be kessel-grid and
-    # kessel-wire); k2-core re-exports them.
-    "crates/k2-term-grid",
-    "crates/k2-term-wire",
+    # The terminal grid model (kessel-grid) and its k1 wire codec
+    # (kessel-wire), to be published; k2-core re-exports them.
+    "crates/kessel-grid",
+    "crates/kessel-wire",
     "crates/k2-export",
     # The .pptx slide renderer: one process per render, on the vendored deckcraft
     # (vendor/deckcraft); its fuzz/ is a workspace of its own.

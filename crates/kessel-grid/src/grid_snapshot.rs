@@ -30,8 +30,12 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TermGridSnapshot {
+    /// The caller's name for the terminal this frame is of (opaque to
+    /// this crate; passed through from [`build_emit`] / [`snapshot_term`]).
     pub pane_id: String,
+    /// Width of the live grid, in columns.
     pub cols: usize,
+    /// Height of the live grid, in rows (`grid.len()`).
     pub rows: usize,
     /// Live grid rows, top-to-bottom. Each row is a list of
     /// style-homogeneous runs — adjacent cells sharing SGR state
@@ -39,6 +43,7 @@ pub struct TermGridSnapshot {
     pub grid: Vec<Vec<CellRun>>,
     /// Scrollback rows, oldest-first. Same run-encoding as `grid`.
     pub scrollback: Vec<Vec<CellRun>>,
+    /// Where the cursor is in the live grid, and whether it shows.
     pub cursor: CursorSnapshot,
     /// Monotonic version counter. Consumers skip render cycles when
     /// this hasn't changed since the last observed snapshot.
@@ -68,14 +73,17 @@ pub struct TermGridSnapshot {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CursorSnapshot {
+    /// Row in the live grid (0 = topmost visible row).
     pub row: usize,
+    /// Column (0 = leftmost).
     pub col: usize,
+    /// False while the program has hidden the cursor (`?25l`).
     pub visible: bool,
 }
 
 /// One run of consecutive cells sharing the same SGR style.
-/// Serialized as camelCase so the frontend can consume the fields
-/// directly in JSX style attributes.
+/// Serialized as camelCase so a web viewer can use the fields
+/// directly as style attributes.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct CellRun {
@@ -86,8 +94,11 @@ pub struct CellRun {
     pub fg: Option<u32>,
     /// Background as 0xRRGGBB; `None` means "terminal default".
     pub bg: Option<u32>,
+    /// SGR 1 — bold.
     pub bold: bool,
+    /// SGR 3 — italic.
     pub italic: bool,
+    /// SGR 4 — underline (any underline style).
     pub underline: bool,
     /// SGR 7 — inverse video. Renderer swaps fg/bg when true.
     pub inverse: bool,
@@ -159,13 +170,23 @@ pub struct DamagedRow {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TermGridDelta {
+    /// The caller's name for the terminal (as in [`TermGridSnapshot`]).
     pub pane_id: String,
+    /// Width of the live grid now, in columns.
     pub cols: usize,
+    /// Height of the live grid now, in rows.
     pub rows: usize,
+    /// The live-grid rows that changed, each replaced whole.
     pub damaged_rows: Vec<DamagedRow>,
+    /// Rows that scrolled off the top into scrollback since the last
+    /// frame, oldest first; append them to the viewer's scrollback.
     pub scrollback_appended: Vec<Vec<CellRun>>,
+    /// Where the cursor is now, and whether it shows.
     pub cursor: CursorSnapshot,
+    /// Monotonic version counter, as in [`TermGridSnapshot::version`].
     pub version: u64,
+    /// How far into scrollback the Term is displaying, as in
+    /// [`TermGridSnapshot::display_offset`].
     pub display_offset: usize,
 }
 
@@ -176,10 +197,8 @@ pub struct TermGridDelta {
 /// `NamedColor` and `Indexed` resolution alacritty's Cell types
 /// produce.
 const PALETTE_16: [u32; 16] = [
-    0x000000, 0xcd0000, 0x00cd00, 0xcdcd00,
-    0x0000ee, 0xcd00cd, 0x00cdcd, 0xe5e5e5,
-    0x7f7f7f, 0xff0000, 0x00ff00, 0xffff00,
-    0x5c5cff, 0xff00ff, 0x00ffff, 0xffffff,
+    0x000000, 0xcd0000, 0x00cd00, 0xcdcd00, 0x0000ee, 0xcd00cd, 0x00cdcd, 0xe5e5e5, 0x7f7f7f,
+    0xff0000, 0x00ff00, 0xffff00, 0x5c5cff, 0xff00ff, 0x00ffff, 0xffffff,
 ];
 
 /// Resolve a 256-color indexed palette entry into 0xRRGGBB.
@@ -222,9 +241,7 @@ pub fn resolve_color(c: vte::ansi::Color) -> Option<u32> {
                 None
             }
         }
-        Color::Spec(rgb) => {
-            Some(((rgb.r as u32) << 16) | ((rgb.g as u32) << 8) | rgb.b as u32)
-        }
+        Color::Spec(rgb) => Some(((rgb.r as u32) << 16) | ((rgb.g as u32) << 8) | rgb.b as u32),
         Color::Indexed(i) => Some(palette_256(i)),
     }
 }
@@ -440,8 +457,8 @@ pub fn snapshot_term<L: EventListener>(
 }
 
 /// State tracked across successive emit calls for one pane. The
-/// WS handler owns one `EmitState` per connection and threads it
-/// into each `build_emit()` call.
+/// caller owns one `EmitState` per frame stream (for example, per
+/// viewer connection) and threads it into each `build_emit()` call.
 #[derive(Debug, Clone, Default)]
 pub struct EmitState {
     /// Scrollback size as of the last emit. Detects how many rows
@@ -459,12 +476,13 @@ pub struct EmitState {
     pub version: u64,
 }
 
-/// Outcome of a single emit decision. Sent on the appropriate WS
-/// channel by the caller: `Full` → initial-snapshot channel,
-/// `Delta` → delta channel, `Skip` → no-op.
+/// Outcome of a single emit decision: what the caller sends next.
 pub enum EmitDecision {
+    /// Send this full snapshot (the first frame, or everything changed).
     Full(TermGridSnapshot),
+    /// Send this delta: only the damaged rows and new scrollback.
     Delta(TermGridDelta),
+    /// Nothing changed since the last frame; send nothing.
     Skip,
 }
 
@@ -534,8 +552,7 @@ pub fn build_emit<L: EventListener>(
     let new_scrollback = history_size.saturating_sub(state.last_history_size);
 
     // Nothing changed — skip entirely.
-    let partial_empty =
-        matches!(&damage_kind, DamageKind::Partial(lines) if lines.is_empty());
+    let partial_empty = matches!(&damage_kind, DamageKind::Partial(lines) if lines.is_empty());
     if partial_empty && new_scrollback == 0 {
         return EmitDecision::Skip;
     }
@@ -565,10 +582,7 @@ pub fn build_emit<L: EventListener>(
             continue;
         }
         let runs = encode_row_runs(grid, Line(row_idx as i32), cols);
-        damaged_rows.push(DamagedRow {
-            row: row_idx,
-            runs,
-        });
+        damaged_rows.push(DamagedRow { row: row_idx, runs });
     }
 
     // Rows that scrolled INTO scrollback since last emit. Alacritty

@@ -45,7 +45,7 @@ K2/
 │   ├── k2-client/             # What the thin client needs without k2-core: paths, process bootstrap, account session (k2-brand: the names, from brand/<id>/brand.toml)
 │   ├── k2-vault/              # Encrypted store for passwords, tokens and keys (k2-redact: exact-value redaction)
 │   ├── k2-ptyd/               # Per-user PTY host: terminal sessions outlive the program that drives them
-│   ├── k2-term-grid/          # Terminal grid model for remote rendering (k2-term-wire: its binary wire format)
+│   ├── kessel-grid/           # Terminal grid model for remote rendering (kessel-wire: its binary wire format)
 │   ├── k2-node/               # Compute node runtime (k2-node-proto: the wire to a controller daemon)
 │   ├── k2-root-helper/        # The one root door on Linux (k2-root-proto: its protocol)
 │   ├── k2-app-engine/         # Drives rootless Podman for K2 Apps on the daemon's orders

@@ -1,0 +1,499 @@
+{
+  "format": "k1",
+  "about": "Test vectors for the k1 wire format (kessel-wire). Each entry of \"frames\" is one frame as hex and the JSON object it decodes to (the same object the JSON transport sends). Each entry of \"refused\" is a frame that every decoder must refuse. Every proper prefix of a frame in \"frames\" must also be refused. Layout: kessel-wire src/k1.rs; this folder's README says how to use the file.",
+  "frames": [
+    {
+      "name": "snapshot-mixed",
+      "about": "Non-ASCII pane id, explicit and default colours (black and white too), every style flag, a wrapped wide run, an empty row, scrollback, mouse reporting and the alternate screen.",
+      "kind": "snapshot",
+      "hex": "6b0101070070616e652dcf800c000400efbeadde0000000003000000020005000105040000000200070068c3a96c6c6f200088ff00ffffffff010a00f09f908de4b8ade69687ffffffffff000000c606000000010001007e00000000ffffff0038010004007461696cffffffffffffffff00020000000000010007006f6c6420726f77ffffffffffffffff00",
+      "json": {
+        "paneId": "pane-π",
+        "cols": 12,
+        "rows": 4,
+        "grid": [
+          [
+            {
+              "text": "héllo ",
+              "fg": 16746496,
+              "bg": null,
+              "bold": true,
+              "italic": false,
+              "underline": false,
+              "inverse": false,
+              "dim": false,
+              "strikeout": false
+            },
+            {
+              "text": "🐍中文",
+              "fg": null,
+              "bg": 255,
+              "bold": false,
+              "italic": true,
+              "underline": true,
+              "inverse": false,
+              "dim": false,
+              "strikeout": false,
+              "wrapped": true,
+              "cols": 6
+            }
+          ],
+          [],
+          [
+            {
+              "text": "~",
+              "fg": 0,
+              "bg": 16777215,
+              "bold": false,
+              "italic": false,
+              "underline": false,
+              "inverse": true,
+              "dim": true,
+              "strikeout": true
+            }
+          ],
+          [
+            {
+              "text": "tail",
+              "fg": null,
+              "bg": null,
+              "bold": false,
+              "italic": false,
+              "underline": false,
+              "inverse": false,
+              "dim": false,
+              "strikeout": false
+            }
+          ]
+        ],
+        "scrollback": [
+          [],
+          [
+            {
+              "text": "old row",
+              "fg": null,
+              "bg": null,
+              "bold": false,
+              "italic": false,
+              "underline": false,
+              "inverse": false,
+              "dim": false,
+              "strikeout": false
+            }
+          ]
+        ],
+        "cursor": {
+          "row": 2,
+          "col": 5,
+          "visible": true
+        },
+        "version": 3735928559,
+        "displayOffset": 3,
+        "mouseReport": true,
+        "sgrMouse": false,
+        "altScreen": true
+      }
+    },
+    {
+      "name": "delta-mixed",
+      "about": "Two damaged rows (one emptied), one row appended to scrollback, a hidden cursor.",
+      "kind": "delta",
+      "hex": "6b0102070070616e652dcf800c000400f0beadde0000000000000000010004000002000000010001000500ce94726f7700ff0000ffffffff00030000000100000001000c007363726f6c6c656420e29ca8ffffffffffffffff00",
+      "json": {
+        "paneId": "pane-π",
+        "cols": 12,
+        "rows": 4,
+        "damagedRows": [
+          {
+            "row": 1,
+            "runs": [
+              {
+                "text": "Δrow",
+                "fg": 65280,
+                "bg": null,
+                "bold": false,
+                "italic": false,
+                "underline": false,
+                "inverse": false,
+                "dim": false,
+                "strikeout": false
+              }
+            ]
+          },
+          {
+            "row": 3,
+            "runs": []
+          }
+        ],
+        "scrollbackAppended": [
+          [
+            {
+              "text": "scrolled ✨",
+              "fg": null,
+              "bg": null,
+              "bold": false,
+              "italic": false,
+              "underline": false,
+              "inverse": false,
+              "dim": false,
+              "strikeout": false
+            }
+          ]
+        ],
+        "cursor": {
+          "row": 1,
+          "col": 4,
+          "visible": false
+        },
+        "version": 3735928560,
+        "displayOffset": 0
+      }
+    },
+    {
+      "name": "snapshot-empty",
+      "about": "The smallest snapshot: empty pane id, a 0x0 grid, no rows at all, every mode off.",
+      "kind": "snapshot",
+      "hex": "6b01010000000000000000000000000000000000000000000000000000000000000000",
+      "json": {
+        "paneId": "",
+        "cols": 0,
+        "rows": 0,
+        "grid": [],
+        "scrollback": [],
+        "cursor": {
+          "row": 0,
+          "col": 0,
+          "visible": false
+        },
+        "version": 0,
+        "displayOffset": 0,
+        "mouseReport": false,
+        "sgrMouse": false,
+        "altScreen": false
+      }
+    },
+    {
+      "name": "snapshot-wide-cells",
+      "about": "Runs whose column span differs from their character count: two-column CJK and emoji, a combining accent (zero width), and plain single-width text beside them (no cols key).",
+      "kind": "snapshot",
+      "hex": "6b01010400776964650a0002000700000000000000000000000100020001000200000003000600e6bca2e5ad97ffffffffffffffff80040002006f6bffffffffffffffff000400f09f8e8933221100ffffffff8002000200030065cc81ffffffffffffffff8001000200c3a9ffffffffffffffff0000000000",
+      "json": {
+        "paneId": "wide",
+        "cols": 10,
+        "rows": 2,
+        "grid": [
+          [
+            {
+              "text": "漢字",
+              "fg": null,
+              "bg": null,
+              "bold": false,
+              "italic": false,
+              "underline": false,
+              "inverse": false,
+              "dim": false,
+              "strikeout": false,
+              "cols": 4
+            },
+            {
+              "text": "ok",
+              "fg": null,
+              "bg": null,
+              "bold": false,
+              "italic": false,
+              "underline": false,
+              "inverse": false,
+              "dim": false,
+              "strikeout": false
+            },
+            {
+              "text": "🎉",
+              "fg": 1122867,
+              "bg": null,
+              "bold": false,
+              "italic": false,
+              "underline": false,
+              "inverse": false,
+              "dim": false,
+              "strikeout": false,
+              "cols": 2
+            }
+          ],
+          [
+            {
+              "text": "é",
+              "fg": null,
+              "bg": null,
+              "bold": false,
+              "italic": false,
+              "underline": false,
+              "inverse": false,
+              "dim": false,
+              "strikeout": false,
+              "cols": 1
+            },
+            {
+              "text": "é",
+              "fg": null,
+              "bg": null,
+              "bold": false,
+              "italic": false,
+              "underline": false,
+              "inverse": false,
+              "dim": false,
+              "strikeout": false
+            }
+          ]
+        ],
+        "scrollback": [],
+        "cursor": {
+          "row": 1,
+          "col": 2,
+          "visible": true
+        },
+        "version": 7,
+        "displayOffset": 0,
+        "mouseReport": false,
+        "sgrMouse": false,
+        "altScreen": false
+      }
+    },
+    {
+      "name": "snapshot-alt-screen-resized",
+      "about": "A full-screen program after a resize to 132x2: alternate screen with SGR mouse reporting, a hidden cursor at the far edge, a soft-wrapped row and a scroll offset.",
+      "kind": "snapshot",
+      "hex": "6b01010300747569840002002a00000000000000050000000100830000070200000001000700746f7020626172ffffff00800000004101000600737461747573ffffffffffffffff0800000000",
+      "json": {
+        "paneId": "tui",
+        "cols": 132,
+        "rows": 2,
+        "grid": [
+          [
+            {
+              "text": "top bar",
+              "fg": 16777215,
+              "bg": 128,
+              "bold": true,
+              "italic": false,
+              "underline": false,
+              "inverse": false,
+              "dim": false,
+              "strikeout": false,
+              "wrapped": true
+            }
+          ],
+          [
+            {
+              "text": "status",
+              "fg": null,
+              "bg": null,
+              "bold": false,
+              "italic": false,
+              "underline": false,
+              "inverse": true,
+              "dim": false,
+              "strikeout": false
+            }
+          ]
+        ],
+        "scrollback": [],
+        "cursor": {
+          "row": 1,
+          "col": 131,
+          "visible": false
+        },
+        "version": 42,
+        "displayOffset": 5,
+        "mouseReport": true,
+        "sgrMouse": true,
+        "altScreen": true
+      }
+    },
+    {
+      "name": "snapshot-long-run",
+      "about": "One run longer than 255 bytes, so its length prefix needs both bytes.",
+      "kind": "snapshot",
+      "hex": "6b010104006c6f6e672c0101000100000000000000000000000000000001000100000001002c01787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878ffffffffffffffff0000000000",
+      "json": {
+        "paneId": "long",
+        "cols": 300,
+        "rows": 1,
+        "grid": [
+          [
+            {
+              "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "fg": null,
+              "bg": null,
+              "bold": false,
+              "italic": false,
+              "underline": false,
+              "inverse": false,
+              "dim": false,
+              "strikeout": false
+            }
+          ]
+        ],
+        "scrollback": [],
+        "cursor": {
+          "row": 0,
+          "col": 0,
+          "visible": true
+        },
+        "version": 1,
+        "displayOffset": 0,
+        "mouseReport": false,
+        "sgrMouse": false,
+        "altScreen": false
+      }
+    },
+    {
+      "name": "delta-cursor-only",
+      "about": "A cursor move with nothing damaged and nothing scrolled.",
+      "kind": "delta",
+      "hex": "6b01020100705000180009000000000000000000000005000600010000000000000000",
+      "json": {
+        "paneId": "p",
+        "cols": 80,
+        "rows": 24,
+        "damagedRows": [],
+        "scrollbackAppended": [],
+        "cursor": {
+          "row": 5,
+          "col": 6,
+          "visible": true
+        },
+        "version": 9,
+        "displayOffset": 0
+      }
+    },
+    {
+      "name": "delta-scrollback-burst",
+      "about": "Output that scrolled three rows into scrollback in one frame and repainted the bottom row; the largest version that every decoder reads exactly (2^53 - 1).",
+      "kind": "delta",
+      "hex": "6b01020500627572737408000200ffffffffffff1f0000000000010004000101000000010002000200242000ff0000ffffffff0002006c73ffffffffffffffff0003000000010003006f6e65ffffffffffffffff000100030074776fffffffffffffffff400000",
+      "json": {
+        "paneId": "burst",
+        "cols": 8,
+        "rows": 2,
+        "damagedRows": [
+          {
+            "row": 1,
+            "runs": [
+              {
+                "text": "$ ",
+                "fg": 65280,
+                "bg": null,
+                "bold": false,
+                "italic": false,
+                "underline": false,
+                "inverse": false,
+                "dim": false,
+                "strikeout": false
+              },
+              {
+                "text": "ls",
+                "fg": null,
+                "bg": null,
+                "bold": false,
+                "italic": false,
+                "underline": false,
+                "inverse": false,
+                "dim": false,
+                "strikeout": false
+              }
+            ]
+          }
+        ],
+        "scrollbackAppended": [
+          [
+            {
+              "text": "one",
+              "fg": null,
+              "bg": null,
+              "bold": false,
+              "italic": false,
+              "underline": false,
+              "inverse": false,
+              "dim": false,
+              "strikeout": false
+            }
+          ],
+          [
+            {
+              "text": "two",
+              "fg": null,
+              "bg": null,
+              "bold": false,
+              "italic": false,
+              "underline": false,
+              "inverse": false,
+              "dim": false,
+              "strikeout": false,
+              "wrapped": true
+            }
+          ],
+          []
+        ],
+        "cursor": {
+          "row": 1,
+          "col": 4,
+          "visible": true
+        },
+        "version": 9007199254740991,
+        "displayOffset": 0
+      }
+    }
+  ],
+  "refused": [
+    {
+      "name": "empty",
+      "about": "No bytes at all.",
+      "hex": ""
+    },
+    {
+      "name": "bad-magic",
+      "about": "The first byte is not 0x6B.",
+      "hex": "000101070070616e652dcf800c000400efbeadde0000000003000000020005000105040000000200070068c3a96c6c6f200088ff00ffffffff010a00f09f908de4b8ade69687ffffffffff000000c606000000010001007e00000000ffffff0038010004007461696cffffffffffffffff00020000000000010007006f6c6420726f77ffffffffffffffff00"
+    },
+    {
+      "name": "version-0",
+      "about": "Format version 0.",
+      "hex": "6b0001070070616e652dcf800c000400efbeadde0000000003000000020005000105040000000200070068c3a96c6c6f200088ff00ffffffff010a00f09f908de4b8ade69687ffffffffff000000c606000000010001007e00000000ffffff0038010004007461696cffffffffffffffff00020000000000010007006f6c6420726f77ffffffffffffffff00"
+    },
+    {
+      "name": "version-2",
+      "about": "Format version 2: a future layout is refused, not misread.",
+      "hex": "6b0201070070616e652dcf800c000400efbeadde0000000003000000020005000105040000000200070068c3a96c6c6f200088ff00ffffffff010a00f09f908de4b8ade69687ffffffffff000000c606000000010001007e00000000ffffff0038010004007461696cffffffffffffffff00020000000000010007006f6c6420726f77ffffffffffffffff00"
+    },
+    {
+      "name": "unknown-kind",
+      "about": "Frame kind 3.",
+      "hex": "6b0103070070616e652dcf800c000400efbeadde0000000003000000020005000105040000000200070068c3a96c6c6f200088ff00ffffffff010a00f09f908de4b8ade69687ffffffffff000000c606000000010001007e00000000ffffff0038010004007461696cffffffffffffffff00020000000000010007006f6c6420726f77ffffffffffffffff00"
+    },
+    {
+      "name": "header-only",
+      "about": "A valid header and nothing after it.",
+      "hex": "6b0101"
+    },
+    {
+      "name": "string-overruns",
+      "about": "The pane id claims 9 bytes but the frame ends after 2.",
+      "hex": "6b010209006162"
+    },
+    {
+      "name": "pane-id-not-utf8",
+      "about": "The pane id is the byte 0xFF, which is not UTF-8; the frame is otherwise whole.",
+      "hex": "6b01010100ff030001000100000000000000000000000000000001000100000001000300616263ffffffffffffffff0000000000"
+    },
+    {
+      "name": "run-text-surrogate",
+      "about": "Run text holds an encoded UTF-16 surrogate (ED A0 80), which is not valid UTF-8; the frame is otherwise whole.",
+      "hex": "6b0101010070030001000100000000000000000000000000000001000100000001000300eda080ffffffffffffffff0000000000"
+    },
+    {
+      "name": "row-count-overruns",
+      "about": "The scrollback claims 1000 rows and has none.",
+      "hex": "6b010100000000000000000000000000000000000000000000000000000000e8030000"
+    }
+  ]
+}

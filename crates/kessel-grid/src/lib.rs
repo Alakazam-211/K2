@@ -16,7 +16,7 @@
 //!
 //! The types serialize with `serde` (camelCase JSON). For a compact
 //! binary encoding of the snapshot and delta types, see the companion wire
-//! crate (`k2-term-wire`).
+//! crate, `kessel-wire`.
 //!
 //! `alacritty_terminal` is licensed Apache-2.0 only, so a build that uses
 //! this crate carries an Apache-2.0 dependency whichever licence you take
@@ -32,7 +32,7 @@
 //! use alacritty_terminal::event::VoidListener;
 //! use alacritty_terminal::grid::Dimensions;
 //! use alacritty_terminal::term::{Config, Term};
-//! use k2_term_grid::grid_snapshot::{build_emit, EmitDecision, EmitState};
+//! use kessel_grid::grid_snapshot::{build_emit, EmitDecision, EmitState};
 //!
 //! struct Size { cols: usize, rows: usize }
 //! impl Dimensions for Size {
@@ -65,5 +65,13 @@
 //! let _json = serde_json::to_string(&delta).unwrap();
 //! ```
 
+#![deny(missing_docs)]
+#![forbid(unsafe_code)]
+
 pub mod grid_snapshot;
 pub mod grid_types;
+
+// The README's example compiles and runs as a doctest.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;

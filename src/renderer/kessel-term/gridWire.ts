@@ -1,8 +1,10 @@
 // "k1" — Kessel wire format v1: client decoder.
 //
 // Mirrors the layout documented in
-// `crates/k2-term-wire/src/k1.rs` (the single source of
-// truth). A connection opts in with `&proto=k1` on the grid-WS URL;
+// `crates/kessel-wire/src/k1.rs` (the single source of
+// truth), and passes the same shared vectors as the Rust codec
+// (`crates/kessel-wire/tests/vectors/k1.json`, see gridWire.test.ts).
+// A connection opts in with `&proto=k1` on the grid-WS URL;
 // the daemon then sends `snapshot`/`delta` frames as WS BINARY
 // messages in this format while every other event (title, bell,
 // labels, child_exit, error) stays a JSON text frame. Decoding a k1

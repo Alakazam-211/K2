@@ -93,7 +93,7 @@ mod tests {
         let unit = a.join(".config/systemd/user/k2-daemon.service");
         std::fs::write(&unit, b"[Service]\n").expect("write");
         assert_eq!(units_under(&[a.clone(), b.clone(), a.clone()]), vec![unit.clone()]);
-        let l = lines(&[unit.clone()], "k2-daemon.service");
+        let l = lines(std::slice::from_ref(&unit), "k2-daemon.service");
         assert!(l[0].contains(&unit.display().to_string()) && l[0].contains("systemd user unit"), "{l:?}");
         assert!(l[1].contains("system unit only"), "{l:?}");
         assert!(l[2].starts_with("Next step:") && l[2].ends_with("Nothing was changed."), "{l:?}");

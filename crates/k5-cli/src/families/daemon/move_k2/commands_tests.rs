@@ -22,7 +22,7 @@ fn a_copy_of_the_cli_is_known_by_its_first_line_and_version() {
     }
     // The line must be in the first 30.
     let mut late = b"#!/bin/bash\n".to_vec();
-    late.extend(std::iter::repeat(b"#\n".as_slice()).take(40).flatten());
+    late.extend_from_slice("#\n".repeat(40).as_bytes());
     late.extend_from_slice(b"K2_CLI_VERSION=\"0.46.19\"\n");
     assert_eq!(script_version(&late), None);
 }

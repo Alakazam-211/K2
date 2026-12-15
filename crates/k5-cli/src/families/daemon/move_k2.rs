@@ -543,7 +543,7 @@ pub fn check_running(product: &str, version: &str, min_from: &str) -> Step<()> {
         let v = if version.is_empty() { "<unknown>" } else { version };
         return Err(vec![
             format!("The running daemon is K2 {v}; the move starts from K2 {min_from} or newer."),
-            format!("Update K2 first (k2 update, as the daemon user, brings the last K2), then run the move again. Nothing was changed."),
+            "Update K2 first (k2 update, as the daemon user, brings the last K2), then run the move again. Nothing was changed.".to_string(),
         ]);
     }
     Ok(())

@@ -3,6 +3,11 @@
 User-facing highlights of recent updates. Developer-facing per-version notes
 live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
+## 0.47.5-rc.4 — Test release
+
+- **The fourth test release of 0.47.5,** for trying it before everyone else. It has everything listed under 0.47.5 below. It isn't offered as an update; it's installed by hand.
+- **New since the third one:** Full Disk Access walks you through macOS 27.3's new steps; signing in from another computer or your phone to a Mac that switched from K2 keeps working; a Linux server can move to a K5 test release.
+
 ## 0.47.5-rc.3 — Test release
 
 - **The third test release of 0.47.5,** for trying it before everyone else. It has everything listed under 0.47.5 below. It isn't offered as an update; it's installed by hand.
@@ -11,6 +16,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 ## 0.47.5 — A smoother switch, and Home across your servers
 
 ### Switching from K2
+- **Signing in from elsewhere keeps working after the switch.** A Mac that moved from K2 to K5 keeps its address, and signing in to it from another computer, from your phone, or through a password-reset link works as before.
 - **A clearer first screen.** K5's first screen now walks you through the switch step by step: confirm once in K2, wait while K5 takes over, and K5 restarts by itself. If something stops the switch, it says why in plain words and what to do next. If it can't finish, K5 puts K2 back as it was, or tries again the next time it opens.
 - **Start fresh asks first,** because you can't switch from K2 later if you do.
 - **The switch works on Macs without Xcode.** On most Macs it used to stop with "K5 didn't pass K2's checks".

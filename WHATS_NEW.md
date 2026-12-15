@@ -3,26 +3,6 @@
 User-facing highlights of recent updates. Developer-facing per-version notes
 live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
-## 0.47.5-rc.6 — Test release
-
-- **The sixth test release of 0.47.5,** for trying it before everyone else. It has everything listed under 0.47.5 below. It isn't offered as an update; it's installed by hand.
-- **New since the fifth one:** a calmer top bar in Glass, where only the server picker keeps its glass bubble; the bar stays in place when the app is zoomed on macOS 14 and 15; undo and redo put your text back where it was; a Codex agent that runs its own helpers keeps its conversation and address; a Mac that switched from K2 comes back online faster after a restart. Moving a Linux server from K2 to K5 now waits for 0.47.6; the K2 server keeps working and K5 apps connect to it.
-
-## 0.47.5-rc.5 — Test release
-
-- **The fifth test release of 0.47.5,** for trying it before everyone else. It has everything listed under 0.47.5 below. It isn't offered as an update; it's installed by hand.
-- **New since the fourth one:** an agent chat you start from your phone gets its own address; dialog buttons in Glass look the same everywhere; and the release is built faster.
-
-## 0.47.5-rc.4 — Test release
-
-- **The fourth test release of 0.47.5,** for trying it before everyone else. It has everything listed under 0.47.5 below. It isn't offered as an update; it's installed by hand.
-- **New since the third one:** Full Disk Access walks you through macOS 27.3's new steps; signing in from another computer or your phone to a Mac that switched from K2 keeps working; a Linux server can move to a K5 test release.
-
-## 0.47.5-rc.3 — Test release
-
-- **The third test release of 0.47.5,** for trying it before everyone else. It has everything listed under 0.47.5 below. It isn't offered as an update; it's installed by hand.
-- **New since the second one:** documents keep their history when you rename or move them, they no longer fill up, and they come through a restart or an update of the server cleanly.
-
 ## 0.47.5 — A smoother switch, and Home across your servers
 
 ### Switching from K2

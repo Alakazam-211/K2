@@ -42,11 +42,13 @@ const w = (b: Box): number => b.x1 - b.x0
 const h = (b: Box): number => b.y1 - b.y0
 
 /** A rounded box from a box and its corner radius (a pill's 9999px is half
- *  its short side). */
-export function shapeFromBox(b: Box, radius: number): GlassShape {
+ *  its short side). `match` is the share of that corner a circle draws in
+ *  place of a continuous one (merged-glass-engine's cornerMatch): 1 for a
+ *  plain round corner. */
+export function shapeFromBox(b: Box, radius: number, match = 1): GlassShape {
   const hx = w(b) / 2
   const hy = h(b) / 2
-  return { cx: b.x0 + hx, cy: b.y0 + hy, hx, hy, r: Math.max(0, Math.min(radius, hx, hy)) }
+  return { cx: b.x0 + hx, cy: b.y0 + hy, hx, hy, r: Math.max(0, Math.min(radius, hx, hy)) * match }
 }
 
 /** Signed distance to a rounded box (negative inside). */

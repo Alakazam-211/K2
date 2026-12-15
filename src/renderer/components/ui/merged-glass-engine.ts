@@ -76,6 +76,18 @@ export type MergePiece = { el: HTMLElement; box: Box }
 export function pieceCorner(el: HTMLElement): number {
   return px(getComputedStyle(el).borderTopLeftRadius)
 }
+/**
+ * The share of a piece's corner the masks draw. They draw circles, and where
+ * the engine draws Squircle (corner-shape) the pieces' own corners are
+ * continuous: the circle nearest that curve is --corner-match of it, which
+ * the style build writes on <html> there and only there. So a pill's end is
+ * the squircle a Mac drew before corner-shape, not a half circle. Round, and
+ * an engine without corner-shape, have none: 1, the corner as it is.
+ */
+export function cornerMatch(): number {
+  const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--corner-match'))
+  return Number.isFinite(v) && v > 0 && v < 1 ? v : 1
+}
 /** What <html> changes when the corners do, for an engine's observer. */
 export const CORNER_ATTRS = ['data-squircle']
 
@@ -147,6 +159,7 @@ export function startMergeLayer(root: HTMLElement, spec: MergeSpec): () => void 
     const corner = (p: MergePiece): unknown => (g.look === 'glass' ? pieceCorner(p.el) : null)
     return JSON.stringify([
       g.look,
+      g.look === 'glass' ? cornerMatch() : null,
       html.getAttribute('data-palette'),
       g.z,
       window.devicePixelRatio,
@@ -198,7 +211,8 @@ export function startMergeLayer(root: HTMLElement, spec: MergeSpec): () => void 
     const edge = px(cs.getPropertyValue('--k2-merge-edge')) || 0.5
     const blur = px(cs.getPropertyValue('--k2-merge-shadow-blur'))
     const shadow: MergeShadow | null = blur > 0 ? { blur, y: px(cs.getPropertyValue('--k2-merge-shadow-y')) } : null
-    const shape = (p: MergePiece): GlassShape => shapeFromBox(at(p.box), pieceCorner(p.el))
+    const match = cornerMatch()
+    const shape = (p: MergePiece): GlassShape => shapeFromBox(at(p.box), pieceCorner(p.el), match)
     const drawnPieces = near.map((i) => g.pieces[i])
     const all = [...(g.plate ? [g.plate.box] : []), ...drawnPieces.map((p) => p.box)]
     const region = boundsOf(all, maskPad(MERGE_K, shadow))

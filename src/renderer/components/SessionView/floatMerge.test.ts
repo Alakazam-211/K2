@@ -76,6 +76,13 @@ describe('Glass: the phone’s SDF (src/zen/glassMerge.ts)', () => {
     expect(shapeFromBox(box(10, 20, 110, 51), 9999)).toEqual({ cx: 60, cy: 35.5, hx: 50, hy: 15.5, r: 15.5 })
     expect(shapeFromBox(box(0, 0, 40, 40), 6).r).toBe(6)
   })
+
+  it('guard: a share of the corner is taken after the radius is cut to the box, and 1 changes nothing', () => {
+    // A pill's end where the engine draws Squircle: the circle nearest a continuous corner of half its height.
+    expect(shapeFromBox(box(10, 20, 110, 51), 9999, 0.723).r).toBeCloseTo(15.5 * 0.723, 9)
+    expect(shapeFromBox(box(0, 0, 40, 40), 6, 0.723).r).toBeCloseTo(6 * 0.723, 9)
+    expect(shapeFromBox(box(10, 20, 110, 51), 9999, 1)).toEqual(shapeFromBox(box(10, 20, 110, 51), 9999))
+  })
 })
 
 describe('Glass: an even edge', () => {

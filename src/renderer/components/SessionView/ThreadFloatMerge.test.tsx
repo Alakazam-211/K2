@@ -154,6 +154,43 @@ describe('Glass', () => {
     document.documentElement.removeAttribute('data-squircle')
   })
 
+  it('guard: with Squircle drawn by the engine a piece ends as the circle nearest the curve; Round is as it was', () => {
+    // The pieces' fully round radius (a pill: 9999px), as [data-frost-shape="pill"] gives them.
+    const pills = document.createElement('style')
+    pills.textContent = '[data-material="frost"] { border-top-left-radius: 9999px; }'
+    document.head.append(pills)
+    const root = document.documentElement
+    const drawn = (): number[] => {
+      vi.mocked(renderMergeMasks).mockClear()
+      const { unmount } = render(<Row />)
+      frame()
+      const r = vi.mocked(renderMergeMasks).mock.calls.flatMap(([o]) => [o.plate, ...o.others].flatMap((x) => (x ? [x.r] : [])))
+      unmount()
+      return r
+    }
+    try {
+      // The name's object is 36px tall and its neighbour 31px: a half circle at each end.
+      const round = drawn()
+      expect(round.slice().sort()).toEqual([15.5, 18])
+      // Squircle where the engine draws it: the style build writes the share on <html> there, and only there.
+      root.setAttribute('data-squircle', 'native')
+      root.style.setProperty('--corner-match', '0.723')
+      const squircle = drawn()
+      expect(squircle).toHaveLength(round.length)
+      squircle.forEach((r, i) => expect(r).toBeCloseTo(round[i] * 0.723, 9))
+      // Round, in an engine with corner-shape or without: no share, not a hair different.
+      root.style.removeProperty('--corner-match')
+      for (const mode of ['off', 'fallback']) {
+        root.setAttribute('data-squircle', mode)
+        expect(drawn(), mode).toEqual(round)
+      }
+    } finally {
+      pills.remove()
+      root.removeAttribute('data-squircle')
+      root.style.removeProperty('--corner-match')
+    }
+  })
+
   describe('a redraw never shows the glass unmasked', () => {
     // A data URL set straight onto mask-image is decoded later in WebKit,
     // and the layer shows unmasked meanwhile. Here decoding waits until the

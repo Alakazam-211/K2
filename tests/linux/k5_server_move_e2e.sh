@@ -628,7 +628,12 @@ cmp -s "$B/system/k2-daemon" "$WORK/k2-daemon.orig" || fail "the saved daemon is
 grep -q "old root helper $K2V" "$B/system/k2-root-helper" || fail "the saved root helper"
 python3 -c "
 import json; j=json.load(open('$B/move.json')); c=j['commands']
-assert [(x['path'],x['by'],x['was']) for x in c]==[('$ROOT/usr/local/bin/k5','root','absent'),('$ROOT/usr/local/bin/k2','root','file'),('$H/.local/bin/k2','user','file')], c
+got=[(x['path'],x['by'],x['was']) for x in c]
+# K5's daemon, started by the recoveries above, stages its own copy at
+# ~/.local/bin/k5 here (the node's /usr/local/bin isn't the stand-in's):
+# the move links that copy too.
+assert got[:3]==[('$ROOT/usr/local/bin/k5','root','absent'),('$ROOT/usr/local/bin/k2','root','file'),('$H/.local/bin/k2','user','file')], got
+assert all(g==('$H/.local/bin/k5','user','file') for g in got[3:]) and len(got)<=4, got
 " || fail "move.json's commands"
 for f in "$B/system/cmd-1" "$B/system/cmd-2"; do grep -q '^K2_CLI_VERSION=' "$f" || fail "saved command $f"; done
 cmp -s "$B/system/unit" "$WORK/unit.orig" || fail "the saved unit"

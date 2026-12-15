@@ -1106,6 +1106,12 @@ async fn async_main() {
     // route serves — and bind ~/.k2/vault.sock (the person channel, VS2).
     // A vault that can't open leaves the daemon running; status says why.
     crate::vault::boot(&k2_dir);
+    // The stored names list, now that the vault holds the tunnel token:
+    // the jobs and routes that start at set_ready() read the box's names
+    // before the relay refresh runs. A token the vault can't read yet
+    // loads nothing here; the next load (the tunnel listeners' bring-up,
+    // the relay refresh) reads the list once the token reads.
+    k2_core::tunnel::names::ensure_loaded();
     crate::vault::human::serve(&k2_dir);
     #[cfg(target_os = "linux")]
     crate::owner_reset_door::serve(&k2_dir);

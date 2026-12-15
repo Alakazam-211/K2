@@ -228,8 +228,9 @@ const K2_ZONE: &str = crate::hosts::FIRST_ZONE;
 /// K2 saved as k2.dev boxes (`rosita` is `rosita.k2.dev`, never
 /// `rosita.k5.dev`); with no list held, or a list in k5.dev, the build's
 /// zone. A brand that isn't ours: its box zone, as before. A peer saved
-/// by a full name or a base URL never reads this. Memory only: the list
-/// held now.
+/// by a full name or a base URL never reads this. The list held now,
+/// with the stored list loaded first when none has been in this process
+/// yet (a daemon start, before the first relay refresh).
 pub fn peer_label_zone() -> String {
     peer_label_zone_in(held_names().as_ref())
 }

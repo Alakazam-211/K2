@@ -365,8 +365,8 @@ k2_intel_compute_start() {
     # workspace's included, shares the node while the OAuth values are in
     # the build's env.
     local -a args=(compute run "$K2_INTEL_MAC_NODE")
-    # --mem: the node's cap must allow it (k2n1-m4: 16 GB since 12-14; the
-    # fat-LTO link of the Intel app peaks near 14 GB, and macOS swaps beyond).
+    # --mem: the node's cap must allow it (the fat-LTO link of the Intel app
+    # peaks near 14 GB, and macOS swaps beyond).
     args+=(--sha "$commit" --cpus 7 --mem "${K2_INTEL_COMPUTE_MEM:-12G}" --needs node@22,bun,cmake@3 --detach --json --expect 25m)
     args+=(--exclusive --why "K2 release build: Intel Mac app, alone on the node while it holds the OAuth values")
     # Bounded, and first in the node's queue (header): it has to end well

@@ -192,8 +192,8 @@ opt-level = 3
 
 [profile.release]
 strip = true
-# Fat LTO stays (Rosson's rule). codegen-units = 16 (rc.4, Rosson 12-14: tried
-# and measured against rc.3's 1): each crate's pre-LTO code generation runs on
+# Fat LTO stays. codegen-units = 16 (tried in rc.4 and measured against
+# rc.3's 1): each crate's pre-LTO code generation runs on
 # more cores; fat LTO still merges everything into one module at the end.
 lto = true
 codegen-units = 16

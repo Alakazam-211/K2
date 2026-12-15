@@ -16,7 +16,10 @@ version = 1
 
 [release]
 project = "k2"
-owner = "rosson.k2.dev"
+# The node owner by its bare label: it matches the owner's server name in
+# either of our zones (k2.dev or k5.dev; k2_core compute::owner_name), so a
+# move of that server's name needs no edit here.
+owner = "rosson"
 lane = "ci-standard"
 
 # L1 + V1: the x86_64 daemon, root helper, k2-node and App engine, built

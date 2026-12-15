@@ -35,6 +35,7 @@ pub mod job_stats;
 pub mod lane_secrets;
 pub mod local;
 pub mod logs;
+pub mod owner_name;
 pub mod message;
 pub mod pinned_only;
 /// prd-compute-care-0476 6a: one reboot card for every node that needs one.
@@ -58,6 +59,7 @@ pub mod ticket;
 /// 0313: ended jobs' plans trimmed to a summary, spent env values dropped.
 pub mod trim;
 pub mod trust;
+pub mod welcome_routes;
 
 pub use k2_node_proto as proto;
 use crate::brand::PRODUCT_NAME;

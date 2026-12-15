@@ -907,11 +907,14 @@ pub fn pin_ok(conn: &Connection, key: &ApprovalKey, owner_id: &str, peer_fp: &st
     name_ok("owner", owner_id)?;
     let fp = key.fingerprint();
     if let Some(t) = owner_trust(conn, &fp) {
-        if t.owner_id != owner_id || t.peer_fp != peer_fp {
+        // A verified rename: the same key, the same paired server, the same
+        // label moved to another of our zones (owner_name::renamed_ok).
+        let renamed = t.owner_id != owner_id && super::owner_name::renamed_ok(&t.owner_id, owner_id);
+        if (t.owner_id != owner_id && !renamed) || t.peer_fp != peer_fp {
             return Err(format!("that roster key is already pinned for {} (another server): it is never moved to {owner_id}", t.owner_id));
         }
     }
-    if let Some(other) = owner_trusts(conn).into_iter().find(|t| t.owner_id == owner_id && t.key_fp != fp) {
+    if let Some(other) = owner_trusts(conn).into_iter().find(|t| super::owner_name::same_owner(&t.owner_id, owner_id) && t.key_fp != fp) {
         return Err(format!(
             "{owner_id} is already pinned with another roster key ({}…): if its key really changed, a person removes the old pin first",
             &other.key_fp[..16.min(other.key_fp.len())]
@@ -926,6 +929,9 @@ pub fn pin_ok(conn: &Connection, key: &ApprovalKey, owner_id: &str, peer_fp: &st
 #[allow(clippy::too_many_arguments)]
 pub fn pin_owner(conn: &Connection, key: &ApprovalKey, owner_id: &str, peer_fp: &str, by: &str, via: &str, consent: bool, at: i64) -> Result<OwnerTrust, String> {
     pin_ok(conn, key, owner_id, peer_fp)?;
+    if owner_trust(conn, &key.fingerprint()).is_some_and(|t| t.owner_id != owner_id) {
+        rename_owner(conn, &key.fingerprint(), owner_id)?;
+    }
     conn.execute(
         "INSERT INTO compute_owner_trust (key_fp, roster_key, owner_id, peer_fp, pinned_by, pinned_via, pinned_at, secrets_consent, consent_by, consent_at) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) \
@@ -935,6 +941,15 @@ pub fn pin_owner(conn: &Connection, key: &ApprovalKey, owner_id: &str, peer_fp: 
     )
     .map_err(|e| e.to_string())?;
     owner_trust(conn, &key.fingerprint()).ok_or_else(|| "owner trust vanished".into())
+}
+
+/// A pinned owner's verified rename (owner_name::renamed_ok, checked by
+/// the caller): the pin and this server's seats under that key take the
+/// new name. The key, the consent and the high-water `seq` stay.
+pub fn rename_owner(conn: &Connection, key_fp: &str, new_owner_id: &str) -> Result<(), String> {
+    conn.execute("UPDATE compute_owner_trust SET owner_id = ?2 WHERE key_fp = ?1", params![key_fp, new_owner_id]).map_err(|e| e.to_string())?;
+    conn.execute("UPDATE compute_seats SET owner_id = ?2 WHERE owner_key_fp = ?1", params![key_fp, new_owner_id]).map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 /// Give the secrets consent for a pinned owner key (the caller took a
@@ -975,7 +990,11 @@ pub fn receive_roster(conn: &Connection, s: &Signed, source: &str, at: i64) -> R
         .ok_or_else(|| (codes::OWNER_NOT_TRUSTED, format!("no person here pinned {}'s roster key ({}…)", peek.owner_id, &key.fingerprint()[..16])))?;
     let pinned = ApprovalKey::parse(&trust.roster_key).ok_or((codes::BAD_ARGS, "pinned roster key unreadable".to_string()))?;
     let r = NodeRoster::open(s, &pinned).map_err(|e| (codes::BAD_ARGS, e))?;
-    if r.owner_id != trust.owner_id {
+    // The pinned key signed this roster; a new name for the same label in
+    // another of our zones is the owner's move (owner_name::renamed_ok),
+    // taken once the roster is stored. Any other name is refused.
+    let renamed = r.owner_id != trust.owner_id;
+    if renamed && !super::owner_name::renamed_ok(&trust.owner_id, &r.owner_id) {
         return Err((codes::OWNER_NOT_TRUSTED, format!("the roster names its owner {:?}, but this key was pinned for {}", r.owner_id, trust.owner_id)));
     }
     if (r.seq as i64) < trust.high_seq {
@@ -996,6 +1015,9 @@ pub fn receive_roster(conn: &Connection, s: &Signed, source: &str, at: i64) -> R
     let stored = store_roster(conn, s, &r, source, at).map_err(|e| (codes::BAD_ARGS, e))?;
     conn.execute("UPDATE compute_owner_trust SET high_seq = MAX(high_seq, ?2) WHERE key_fp = ?1", params![trust.key_fp, r.seq as i64])
         .map_err(|e| (codes::BAD_ARGS, e.to_string()))?;
+    if renamed {
+        rename_owner(conn, &trust.key_fp, &r.owner_id).map_err(|e| (codes::BAD_ARGS, e))?;
+    }
     let mut revoked = Vec::new();
     for e in r.entries.iter().filter(|e| e.status == KeyStatus::Revoked) {
         let reason = e.revoked_reason.unwrap_or(RevokeReason::Other);
@@ -1034,7 +1056,7 @@ pub fn receive_attestations(conn: &Connection, key_fp: &str, atts: &[Signed], at
     let mut ok = Vec::new();
     for s in atts {
         let a = OwnerAttestation::open(s, &pinned).map_err(|e| (codes::BAD_ARGS, format!("an attestation from {}: {e}", trust.owner_id)))?;
-        if a.owner_id != trust.owner_id {
+        if !super::owner_name::same_owner(&a.owner_id, &trust.owner_id) {
             return Err((codes::OWNER_NOT_TRUSTED, format!("an attestation names its owner {:?}, but this key was pinned for {}", a.owner_id, trust.owner_id)));
         }
         let d = s.digest();

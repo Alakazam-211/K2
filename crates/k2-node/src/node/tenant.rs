@@ -27,6 +27,9 @@ use tokio::sync::{mpsc, watch, Notify};
 
 use super::{Node, NodeOptions, StopReason};
 use crate::identity::{self, Pin, TenantFlags};
+
+#[path = "learned_routes.rs"]
+pub mod learned_routes;
 use crate::ledger::Ledger;
 use crate::paths::{Layout, TenantLayout};
 use crate::wall::Wall;
@@ -215,7 +218,8 @@ pub struct Tenant {
     /// Wakes this session's offer sender.
     pub offer_changed: Notify,
     /// Learned routes (this server's `Welcome.routes`), tried before the
-    /// pinned ones, and only ever for this server.
+    /// pinned ones, and only ever for this server. Kept on disk beside the
+    /// pin ([`learned_routes`]) and loaded at open, for the pinned key.
     pub learned_routes: Mutex<Vec<String>>,
     /// This session's in-memory narrowing (`Welcome.narrow`, `PolicyNarrow`).
     pub(super) narrow: Mutex<NodeLimits>,
@@ -242,6 +246,10 @@ impl Tenant {
                 None => (None, TenantFlags::default()),
             }
         };
+        // The routes this server taught before the node last stopped,
+        // for the key it pinned (a restart after a name move still dials
+        // the new name first).
+        let learned = pin.as_ref().map(|p| learned_routes::read(&paths.pin(), &p.controller_fp)).unwrap_or_default();
         Ok(Self {
             slot,
             paths,
@@ -257,7 +265,7 @@ impl Tenant {
             hub: Hub::new(),
             ship: Notify::new(),
             offer_changed: Notify::new(),
-            learned_routes: Mutex::new(Vec::new()),
+            learned_routes: Mutex::new(learned),
             narrow: Mutex::new(NodeLimits::default()),
             offer_rev: AtomicU64::new(0),
             last_offer: Mutex::new(None),
@@ -284,6 +292,23 @@ impl Tenant {
     /// The node id this server gave us (empty before enrol).
     pub fn node_id(&self) -> String {
         self.pin.lock().unwrap().as_ref().map(|p| p.node_id.clone()).unwrap_or_default()
+    }
+
+    /// This server's Welcome named `learned` (accepted already, in order):
+    /// they become its learned routes, in memory and on disk beside the
+    /// pin for the pinned key. An empty list changes nothing (a server
+    /// that names no route keeps what it taught before).
+    pub fn learn_routes(&self, learned: Vec<String>) {
+        if learned.is_empty() {
+            return;
+        }
+        *self.learned_routes.lock().unwrap() = learned.clone();
+        let fp = self.pin.lock().unwrap().as_ref().map(|p| p.controller_fp.clone());
+        if let Some(fp) = fp {
+            if let Err(e) = learned_routes::write(&self.paths.pin(), &fp, &learned) {
+                crate::nlog!("server slot {}: keep learned routes: {e}", self.slot);
+            }
+        }
     }
 
     /// Dial order: learned routes first, then the pinned ones.
@@ -984,5 +1009,37 @@ added_by = "owner-approval:req-1"
         assert!(owner.pin.lock().unwrap().is_none() && t.node_id().is_empty());
         assert!(Tenant::open(&l, 8).is_err(), "slots are 0–7");
         assert_eq!(t.job_key("j", 1), job_key(2, "j", 1));
+    }
+
+    /// A server that moved its name (k2.dev to k5.dev) is found again after
+    /// a restart: the Welcome's routes are kept beside the pin and loaded
+    /// first at the next open, before the enrolment route; never for
+    /// another key, and an empty Welcome keeps what was taught.
+    #[test]
+    fn learned_routes_survive_a_restart_for_the_pinned_key() {
+        let d = crate::util::temp_dir("tenant-learned");
+        let l = Layout::new(d.join("home"), d.join("cfg"));
+        l.ensure().unwrap();
+        let mut pin = Pin::for_test("node-1");
+        pin.routes = vec!["https://box.k2.dev".into()];
+        identity::write_pin(&l.pin(), &pin).unwrap();
+        let t = Tenant::open(&l, 0).unwrap();
+        assert_eq!(t.routes(), ["https://box.k2.dev"], "nothing learned yet: the enrolment route");
+        t.learn_routes(vec!["https://box.k5.dev".into(), "https://box.k2.dev".into()]);
+        t.learn_routes(Vec::new());
+        drop(t);
+        let again = Tenant::open(&l, 0).unwrap();
+        assert_eq!(again.routes(), ["https://box.k5.dev", "https://box.k2.dev"], "the new name first after a restart");
+        // Enrolled again to another server: its routes are never read.
+        pin.controller_fp = "d".repeat(64);
+        identity::write_pin(&l.pin(), &pin).unwrap();
+        let other = Tenant::open(&l, 0).unwrap();
+        assert_eq!(other.routes(), ["https://box.k2.dev"]);
+        // Another server's slot keeps its own file.
+        identity::write_tenant_pin(&l.tenant(3).pin(), &pin, &TenantFlags::default()).unwrap();
+        let t3 = Tenant::open(&l, 3).unwrap();
+        t3.learn_routes(vec!["https://other.k5.dev".into()]);
+        assert_eq!(Tenant::open(&l, 3).unwrap().routes(), ["https://other.k5.dev", "https://box.k2.dev"]);
+        assert_eq!(Tenant::open(&l, 0).unwrap().routes(), ["https://box.k2.dev"], "the owner's file is its own");
     }
 }

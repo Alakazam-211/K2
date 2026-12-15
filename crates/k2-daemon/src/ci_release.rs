@@ -654,7 +654,7 @@ pub(crate) fn setup(who: &Who, body: &[u8]) -> R<Value> {
     let (owner, roster, seat) = {
         let db = k2_core::db::shared();
         let conn = db.lock();
-        let owner = trust::owner_trusts(&conn).into_iter().find(|t| t.owner_id == rcfg.owner);
+        let owner = trust::owner_trusts(&conn).into_iter().find(|t| k2_core::compute::owner_name::same_owner(&t.owner_id, &rcfg.owner));
         let roster = owner.as_ref().and_then(|t| trust::latest_roster(&conn, &t.key_fp));
         let seat = lane_secrets::seat_named_in(&conn, &rcfg.owner, &rcfg.lane);
         (owner, roster, seat)

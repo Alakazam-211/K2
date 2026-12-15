@@ -141,7 +141,7 @@ impl SeatBook for StaticSeats {
         self.seats.iter().find(|s| s.seat_id == seat_id).cloned()
     }
     fn seat_named(&self, owner_id: &str, lane: &str) -> Option<SeatView> {
-        self.seats.iter().find(|s| s.owner_id == owner_id && s.lane == lane).cloned()
+        self.seats.iter().find(|s| super::owner_name::same_owner(&s.owner_id, owner_id) && s.lane == lane).cloned()
     }
     fn seats_with_node(&self, node_id: &str) -> Vec<SeatView> {
         self.seats.iter().filter(|s| s.node_ids.iter().any(|n| n == node_id)).cloned().collect()
@@ -232,7 +232,7 @@ pub fn seat_view(conn: &Connection, seat_id: &str) -> Option<SeatView> {
 
 /// [`SeatBook::seat_named`] on `conn` (an active seat first, if several).
 pub fn seat_named_in(conn: &Connection, owner_id: &str, lane: &str) -> Option<SeatView> {
-    let mut hits: Vec<trust::SeatRow> = trust::seats(conn, Some("client")).into_iter().filter(|s| s.owner_id == owner_id && s.lane == lane).collect();
+    let mut hits: Vec<trust::SeatRow> = trust::seats(conn, Some("client")).into_iter().filter(|s| super::owner_name::same_owner(&s.owner_id, owner_id) && s.lane == lane).collect();
     hits.sort_by_key(|s| (s.state != "active", s.id.clone()));
     hits.first().map(|s| view_of(conn, s))
 }

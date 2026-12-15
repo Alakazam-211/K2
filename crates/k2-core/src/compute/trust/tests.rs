@@ -509,6 +509,70 @@ fn a_store_error_reads_as_revoked_not_clean() {
     assert!(taint_remembered(&c, &fp).is_some(), "unreadable: tainted");
 }
 
+/// An owner that moves its name from k2.dev to k5.dev keeps its pin: the
+/// same key, the same paired server, the same label (a verified rename),
+/// and its seats here follow. Another label, another server or another key
+/// is still refused, and no second key takes the new name.
+#[test]
+fn a_pin_follows_its_owner_to_our_other_zone() {
+    if !crate::brand::IS_OURS {
+        return;
+    }
+    let c = conn();
+    let a = ApprovalSigner::from_seed(&[23u8; 32]).unwrap().public();
+    let b = ApprovalSigner::from_seed(&[24u8; 32]).unwrap().public();
+    let peer = "1".repeat(64);
+    pin_owner(&c, &a, "o.k2.dev", &peer, "owner", "local-auth", true, 1).unwrap();
+    c.execute(
+        "INSERT INTO compute_seats (id, side, peer_fp, peer_host, owner_id, owner_key_fp, client_fp, client_label, lane, state, created_at, updated_at) \
+         VALUES ('s1', 'client', ?1, 'o.k2.dev', 'o.k2.dev', ?2, ?3, 'me', 'ci-standard', 'active', 1, 1)",
+        rusqlite::params![peer, a.fingerprint(), "c".repeat(64)],
+    )
+    .unwrap();
+    assert!(pin_owner(&c, &a, "other.k5.dev", &peer, "owner", "local-auth", true, 2).is_err(), "another label: no rename");
+    assert!(pin_owner(&c, &a, "o.k5.dev", &"2".repeat(64), "owner", "local-auth", true, 2).is_err(), "another server: no rename");
+    let t = pin_owner(&c, &a, "o.k5.dev", &peer, "owner", "local-auth", true, 3).expect("the same label in k5.dev");
+    assert_eq!(t.owner_id, "o.k5.dev");
+    assert!(t.secrets_consent, "the consent stays with the key");
+    assert_eq!(seats(&c, Some("client")).iter().map(|s| s.owner_id.clone()).collect::<Vec<_>>(), ["o.k5.dev"]);
+    assert!(pin_owner(&c, &b, "o.k2.dev", &"3".repeat(64), "owner", "local-auth", false, 4).is_err(), "no second key under the old name");
+    assert!(pin_owner(&c, &b, "o.k5.dev", &"3".repeat(64), "owner", "local-auth", false, 4).is_err(), "nor the new one");
+    assert!(crate::compute::lane_secrets::seat_named_in(&c, "o", "ci-standard").is_some(), "a bare label finds the seat (.k2/ci.toml)");
+    assert!(crate::compute::lane_secrets::seat_named_in(&c, "o.k2.dev", "ci-standard").is_some(), "the old name still finds it");
+}
+
+/// A roster signed by the pinned key that names the owner's new name (the
+/// same label in our other zone) is taken and renames the pin; one that
+/// names another label is refused and renames nothing.
+#[test]
+fn a_roster_under_the_owner_s_new_name_renames_the_pin() {
+    if !crate::brand::IS_OURS {
+        return;
+    }
+    let c = conn();
+    let o = ApprovalSigner::from_seed(&[25u8; 32]).unwrap();
+    let t0 = crate::compute::now();
+    let roster = |seq: u64, owner: &str, prev: Option<String>| NodeRoster {
+        v: 1,
+        owner_id: owner.into(),
+        owner_server_fp: "e".repeat(64),
+        roster_key: o.public().encode(),
+        seq,
+        issued_at: t0 + seq as i64,
+        prev_digest: prev,
+        entries: Vec::new(),
+    };
+    pin_owner(&c, &o.public(), "owner.k2.dev", &"9".repeat(64), "owner", "local-auth", false, 1).unwrap();
+    let s1 = roster(1, "owner.k2.dev", None).sign(&o).unwrap();
+    receive_roster(&c, &s1, "node", 2).unwrap();
+    let other = roster(2, "someone.k5.dev", Some(s1.digest())).sign(&o).unwrap();
+    assert_eq!(receive_roster(&c, &other, "node", 3).unwrap_err().0, codes::OWNER_NOT_TRUSTED);
+    assert_eq!(owner_trust(&c, &o.public().fingerprint()).unwrap().owner_id, "owner.k2.dev");
+    let moved = roster(2, "owner.k5.dev", Some(s1.digest())).sign(&o).unwrap();
+    assert!(receive_roster(&c, &moved, "node", 4).unwrap().stored);
+    assert_eq!(owner_trust(&c, &o.public().fingerprint()).unwrap().owner_id, "owner.k5.dev");
+}
+
 /// M2 (11-07 review): a roster key is pinned for one owner name and one
 /// paired server, for good; one owner name never gets a second key.
 #[test]

@@ -269,7 +269,8 @@ pub fn active_quarantine<'a>(cfg: &'a CiConfig, check: &str, today: &str) -> Vec
 pub struct ReleaseConfig {
     /// The signer project (`k2`): the bundle's `project`.
     pub project: String,
-    /// The node owner whose seat runs it (`rosita.k2.dev`).
+    /// The node owner whose seat runs it (`rosita.k2.dev`, or its bare
+    /// label `rosita`, which matches its name in any of our zones).
     pub owner: String,
     /// The lane on that seat (`ci-standard`).
     pub lane: String,

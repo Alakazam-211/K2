@@ -1428,7 +1428,7 @@ fn owners_consent(who: &Who, body: &[u8]) -> R<Value> {
     let t = {
         let db = k2_core::db::shared();
         let conn = db.lock();
-        trust::owner_trusts(&conn).into_iter().find(|t| t.owner_id == owner || t.key_fp == owner)
+        trust::owner_trusts(&conn).into_iter().find(|t| k2_core::compute::owner_name::same_owner(&t.owner_id, &owner) || t.key_fp == owner)
     }
     .ok_or_else(|| no(tcodes::OWNER_NOT_TRUSTED, 404, format!("no pinned node owner {owner} ({CLI_NAME} compute owners)")))?;
     if !on {
@@ -2183,8 +2183,10 @@ fn client_take_roster(peer_fp: Option<&str>, doc: &NodeRosterDoc, source: &str) 
         }
     }
     // M2: the owner's name is the one a person pinned; a roster or seat
-    // that calls it something else is refused (no re-pin by renaming).
-    if peek.owner_id != trust_row.owner_id {
+    // that calls it something else is refused (no re-pin by renaming),
+    // except the same label moved to another of our zones, signed by the
+    // pinned key (receive_roster takes the new name).
+    if peek.owner_id != trust_row.owner_id && !k2_core::compute::owner_name::renamed_ok(&trust_row.owner_id, &peek.owner_id) {
         return Err(no(tcodes::OWNER_NOT_TRUSTED, 403, format!("the roster names its owner {:?}, but this key was pinned for {}", peek.owner_id, trust_row.owner_id)));
     }
     let fx = trust::receive_roster(&conn, &doc.roster, source, t).map_err(|(c, h)| no(c, 409, h))?;
@@ -2195,7 +2197,7 @@ fn client_take_roster(peer_fp: Option<&str>, doc: &NodeRosterDoc, source: &str) 
             continue;
         }
         let Some(mut row) = trust::seat(&conn, "client", &st.seat_id) else { continue };
-        if row.owner_key_fp.as_deref() != Some(key.fingerprint().as_str()) || row.lane != st.lane || st.owner_id != trust_row.owner_id {
+        if row.owner_key_fp.as_deref() != Some(key.fingerprint().as_str()) || row.lane != st.lane || !k2_core::compute::owner_name::same_owner(&st.owner_id, &trust_row.owner_id) {
             store::record_event(&conn, "controller", "seat_refused", None, None, None, json!({"seat": st.seat_id, "why": "another owner key or lane than asked"}));
             continue;
         }

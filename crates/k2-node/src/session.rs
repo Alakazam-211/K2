@@ -414,18 +414,22 @@ where
         }
         learn.push(r.clone());
     }
+    // This Welcome's routes become the server's learned routes, kept on
+    // disk beside its pin (a server that moved its name is found again
+    // after a restart).
     {
-        let mut lr = tenant.learned_routes.lock().unwrap();
+        let mut kept: Vec<String> = Vec::new();
         for r in learn {
-            if lr.contains(&r) {
+            if kept.contains(&r) {
                 continue;
             }
-            if !owner && lr.len() >= crate::url::MAX_TENANT_ROUTES {
+            if !owner && kept.len() >= crate::url::MAX_TENANT_ROUTES {
                 crate::nlog!("server slot {}: dropped route {r:?} (at most {} routes per server)", tenant.slot, crate::url::MAX_TENANT_ROUTES);
                 continue;
             }
-            lr.push(r);
+            kept.push(r);
         }
+        tenant.learn_routes(kept);
     }
     node.mark_confirmed(&tenant);
     // A server whose SAS was just confirmed is active from this attach on:

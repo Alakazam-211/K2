@@ -830,7 +830,7 @@ async fn run_session(
                 name: row.name.clone(),
                 controller: controller_label(),
                 resume,
-                routes: row.routes.clone(),
+                routes: k2_core::compute::welcome_routes::for_this_box(&row.routes),
                 narrow: None,
                 server_time: compute::now(),
                 features: crate::compute_stall::WELCOME_FEATURES.iter().map(|f| f.to_string()).collect(),

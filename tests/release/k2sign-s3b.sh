@@ -133,7 +133,9 @@ unset K2_MICROSOFT_CLIENT_ID || true
 # "fp" (claim another node's fp); "tamper" (edit the body after signing);
 # "no_body" (an older daemon: only the parsed receipt); "arch": "aarch64"
 # (the L2/V2 build: its command and needs, no rust@); "hints" {name: value}:
-# the CPU hints K2 adds, in the plan's env and the receipt's env_names.
+# the CPU hints K2 adds, in the plan's env and the receipt's env_names;
+# "node_hints" [names]: the hints the node set itself, in env_names only
+# (a 0.47.6+ k2-node lists K2_JOB_CPUS there; an older one lists none).
 # The plan (what the
 # route returns since the S3b review, H1) follows the receipt; "plan.<k>"
 # sets a plan field (null drops it), "plan_tamper" edits the plan after the
@@ -184,6 +186,7 @@ no_plan = over.pop("no_plan", False)
 plan_over = {k[5:]: over.pop(k) for k in [k for k in over if k.startswith("plan.")]}
 brand = over.pop("brand", None)
 hints = over.pop("hints", None)
+node_hints = over.pop("node_hints", None)
 for k, v in over.items():
     if k.startswith("src."):
         r["src"][k[4:]] = v
@@ -207,6 +210,8 @@ if brand:
 if hints:
     plan["env"] = dict(plan["env"], **hints)
     r["env_names"] = sorted(set(r["env_names"]) | set(hints))
+if node_hints:
+    r["env_names"] = sorted(set(r["env_names"]) | set(node_hints))
 if "plan_digest" not in over:
     r["plan_digest"] = "sha256:" + hashlib.sha256(canonical(plan).encode()).hexdigest()
 if plan_tamper:
@@ -759,14 +764,14 @@ hinted() {
     bundle "$1" "$S14" build-a "{\"brand\": $BK5, $lim, \"hints\": $2${4:+, $4}}" \
         build-b "{\"brand\": $BK5, \"plan.limits\": {\"max_secs\": 7200, \"cpu_millis\": 8000}, \"hints\": $GOOD_HINTS}"
 }
-four() { # <value as JSON>: the four hints, all with it
+four() { # <value as JSON>: the four hints a 0.47.5 daemon set, all with it
     printf '{"CARGO_BUILD_JOBS": %s, "NEXTEST_TEST_THREADS": %s, "OMP_NUM_THREADS": %s, "RUST_TEST_THREADS": %s}' "$1" "$1" "$1" "$1"
 }
 i=0
 for h in CARGO_BUILD_JOBS NEXTEST_TEST_THREADS OMP_NUM_THREADS RUST_TEST_THREADS; do
     i=$((i + 1))
     hinted "hint_alone$i" "{\"$h\": \"8\"}"
-    register "$h alone: refused (K2 sets all four)" 3 "L1: the plan sets $h without " 0.47.14 "hint_alone$i"
+    register "$h alone: refused (K2 sets all three, or all four as a 0.47.5 daemon did)" 3 "L1: the plan sets $h without " 0.47.14 "hint_alone$i"
     hinted "hint_rcpt$i" '{}' 8000 "\"env_names\": [\"BUILD_COMMIT\", \"BUILD_TREE\", \"HOME\", \"$h\"]"
     register "$h in the receipt, not in the plan: refused" 3 "L1: the job ran with $h, which its plan doesn't set" 0.47.14 "hint_rcpt$i"
     hinted "hint_differs$i" "$(printf '%s' "$GOOD_HINTS" | sed "s/\"$h\": \"8\"/\"$h\": \"4\"/")"
@@ -779,7 +784,7 @@ for h in RUSTFLAGS RUSTC_WRAPPER MAKEFLAGS; do
     hinted "hint_fifthp$h" "$GOOD_HINTS" 8000 "\"plan.env\": {\"BUILD_COMMIT\": \"$C\", \"BUILD_TREE\": \"$TT\", \"$h\": \"8\"}"
     register "…and $h in the plan alone: refused" 3 "L1: the plan sets env the release build doesn't: $h" 0.47.14 "hint_fifthp$h"
 done
-python3 -I - "$TROOT/usr/local/libexec/k2sign/k2sign.py" <<'PY' && pass "check_cpu_hints: the four as K2 sets them pass, with --cpus, without, and rounded up; every other value is refused by name and never shown" || fail "cpu hint unit"
+python3 -I - "$TROOT/usr/local/libexec/k2sign/k2sign.py" <<'PY' && pass "check_cpu_hints: the four as a 0.47.5 K2 set them and the three a 0.47.6 K2 sets pass, with --cpus, without, and rounded up; every other value is refused by name and never shown" || fail "cpu hint unit"
 import importlib.util, sys
 sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location("k2sign_hints", sys.argv[1])
@@ -798,11 +803,23 @@ for value, plan in (("1", {}), ("512", {}), ("8", {"limits": {"cpu_millis": None
                     ("4", {"limits": {"cpu_millis": 3500}}), ("1", {"limits": {"cpu_millis": 0}}), ("512", {"limits": {"cpu_millis": 512000}})):
     run(value, plan)
 m.check_cpu_hints("L1", {"limits": {"cpu_millis": 8000}}, {}, ["HOME"])   # no hints at all: an older daemon
-# 0.47.6: the three a daemon sets now (no CARGO_BUILD_JOBS) pass, plan and receipt alike.
+# 0.47.6: the three a daemon sets now (no CARGO_BUILD_JOBS) pass, plan and receipt alike,
+# from a node whose receipt lists the hints it set (K2_JOB_CPUS); the four pass from either node.
 NOW = m.COMPUTE_CPU_HINTS_NOW
-m.check_cpu_hints("L1", {"limits": {"cpu_millis": 8000}}, {k: "8" for k in NOW}, list(NOW) + ["HOME"])
+MARK = m.COMPUTE_NODE_HINTS_MARK
+assert MARK == "K2_JOB_CPUS"
+m.check_cpu_hints("L1", {"limits": {"cpu_millis": 8000}}, {k: "8" for k in NOW}, list(NOW) + ["HOME", MARK])
+m.check_cpu_hints("L1", {"limits": {"cpu_millis": 8000}}, {k: "8" for k in H}, list(H) + ["HOME", MARK])
+m.check_cpu_hints("L1", {"limits": {"cpu_millis": 8000}}, {k: "8" for k in H}, list(H) + ["HOME"])
+# A new controller's three on an older node: its receipt lists the plan's names only (NODE_SET_VARS
+# + plan keys, what a 0.47.5 k2-node writes), while the node set CARGO_BUILD_JOBS unseen: refused.
 try:
-    m.check_cpu_hints("L1", {"limits": {"cpu_millis": 8000}}, {k: "8" for k in NOW}, list(NOW) + ["CARGO_BUILD_JOBS"])
+    m.check_cpu_hints("V1", {"limits": {"cpu_millis": 8000}}, {k: "8" for k in NOW}, sorted(list(NOW) + ["HOME", "PATH", "BUILD_COMMIT", "BUILD_TREE"]))
+    raise AssertionError("an older node's three-hint receipt passed")
+except m.Refused as e:
+    assert str(e).startswith("V1: the plan leaves CARGO_BUILD_JOBS to the node, and its receipt doesn't list the hints the node set (K2_JOB_CPUS)"), e
+try:
+    m.check_cpu_hints("L1", {"limits": {"cpu_millis": 8000}}, {k: "8" for k in NOW}, list(NOW) + ["CARGO_BUILD_JOBS", MARK])
     raise AssertionError("a CARGO_BUILD_JOBS the plan doesn't set passed")
 except m.Refused as e:
     assert str(e) == "L1: the job ran with CARGO_BUILD_JOBS, which its plan doesn't set", e
@@ -826,8 +843,16 @@ for v in '"8; rm"' '"08"' '"-1"' '"0"' '"513"' '""' '" 8"' '"8\n"' 8; do
 done
 hinted hint_lim "$(four '"16"')" 8000
 register "the four at 16 on a job with --cpus 8: refused" 3 "L1: the plan's CARGO_BUILD_JOBS is not the job's CPUs (its limits' cpu_millis)" 0.47.14 hint_lim
-hinted hint_ok3 '{"NEXTEST_TEST_THREADS": "8", "OMP_NUM_THREADS": "8", "RUST_TEST_THREADS": "8"}'
-register "a release job as a 0.47.6 daemon sends it (the three hints at 8, no CARGO_BUILD_JOBS): registers" 0 '"ok": true' 0.47.14 hint_ok3
+THREE='{"NEXTEST_TEST_THREADS": "8", "OMP_NUM_THREADS": "8", "RUST_TEST_THREADS": "8"}'
+LIM8='"plan.limits": {"max_secs": 7200, "cpu_millis": 8000}'
+# 0.47.6 rollout, both directions: a new controller's three hints need every release node (builder
+# and verifier) to be a 0.47.6+ k2-node, whose receipt lists the hints it set (K2_JOB_CPUS).
+bundle hint_old3 "$S14" build-a "{\"brand\": $BK5, $LIM8, \"hints\": $THREE}" build-b "{\"brand\": $BK5, $LIM8, \"hints\": $THREE}"
+register "the three hints on 0.47.5 nodes (they set CARGO_BUILD_JOBS unrecorded): refused" 3 "L1: the plan leaves CARGO_BUILD_JOBS to the node, and its receipt doesn't list the hints the node set (K2_JOB_CPUS)" 0.47.14 hint_old3
+bundle hint_oldv "$S14" build-a "{\"brand\": $BK5, $LIM8, \"hints\": $THREE, \"node_hints\": [\"K2_JOB_CPUS\"]}" build-b "{\"brand\": $BK5, $LIM8, \"hints\": $THREE}"
+register "…and with one old verifier (V1 on a 0.47.5 node): refused, naming V1" 3 "V1: the plan leaves CARGO_BUILD_JOBS to the node" 0.47.14 hint_oldv
+bundle hint_ok3 "$S14" build-a "{\"brand\": $BK5, $LIM8, \"hints\": $THREE, \"node_hints\": [\"K2_JOB_CPUS\"]}" build-b "{\"brand\": $BK5, $LIM8, \"hints\": $THREE, \"node_hints\": [\"K2_JOB_CPUS\"]}"
+register "a release job as a 0.47.6 daemon sends it to 0.47.6 nodes (the three hints at 8, K2_JOB_CPUS in both receipts): registers" 0 '"ok": true' 0.47.14 hint_ok3
 check "clear 0.47.14 for the next variant (admin)" 0 "compute evidence for 0.47.14 cleared" "$ADM" clear-compute-evidence 0.47.14
 hinted hint_ok "$GOOD_HINTS"
 register "a release job as a 0.47.5 daemon sent it (--cpus 8, the brand and the four hints at 8): registers" 0 '"ok": true' 0.47.14 hint_ok

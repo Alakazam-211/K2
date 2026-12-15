@@ -2922,7 +2922,13 @@ impl Node {
         if self.job_cache_holds.lock().unwrap().contains_key(&(t.slot, job.clone(), gen)) {
             env_names.push(k2_node_proto::cache::ENV_JOB_CACHE.to_string());
         }
+        // 0.47.6: the CPU hints this node set itself, as with_job_hints set
+        // them (an easy-mode job only), so a signer sees them.
+        if t.speaks_easy() {
+            env_names.extend(k2_node_proto::env::node_hint_names(&a.plan.env));
+        }
         env_names.sort();
+        env_names.dedup();
         // Receipt v2 (protocol 9) when the plan asked and the start-time
         // facts are here; otherwise v1, exactly as before (V7).
         let run = self.take_ci_run(t, job, gen);

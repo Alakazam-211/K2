@@ -99,6 +99,17 @@ pub const ENV_QUIET_HOST_WHY: &str = "K2_QUIET_HOST_WHY";
 /// default (the CPUs it may use: its cgroup's `cpu.max` on Linux).
 pub const CPU_HINT_VARS: &[&str] = &["RUST_TEST_THREADS", "NEXTEST_TEST_THREADS", "OMP_NUM_THREADS"];
 
+/// 0.47.6: the job hints a node set itself, as its receipt's `env_names`
+/// lists them (an easy-mode job only): [`ENV_JOB_CPUS`], and each
+/// [`CPU_HINT_VARS`] name the plan's env doesn't set (the node filled it).
+/// Before 0.47.6 a receipt listed neither, so a signer couldn't see that
+/// an older node set `CARGO_BUILD_JOBS` behind a plan without it; a
+/// receipt with `K2_JOB_CPUS` comes from a node that records them (k2sign
+/// `check_cpu_hints`).
+pub fn node_hint_names(plan_env: &std::collections::BTreeMap<String, String>) -> Vec<String> {
+    std::iter::once(ENV_JOB_CPUS).chain(CPU_HINT_VARS.iter().copied().filter(|v| !plan_env.contains_key(*v))).map(str::to_string).collect()
+}
+
 /// Offer feature (0.46.7): the node sets [`ENV_JOB_CPUS`] and fills
 /// [`CPU_HINT_VARS`] the plan didn't set. An older node sets none of them
 /// itself (only what the plan's env carries).
@@ -184,6 +195,19 @@ pub fn clean_path(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 0.47.6: a receipt names the hints the node set: always K2_JOB_CPUS,
+    /// plus each thread hint the plan left to it; never CARGO_BUILD_JOBS.
+    #[test]
+    fn node_hint_names_are_what_the_node_set() {
+        let mut plan = std::collections::BTreeMap::new();
+        assert_eq!(node_hint_names(&plan), vec!["K2_JOB_CPUS", "RUST_TEST_THREADS", "NEXTEST_TEST_THREADS", "OMP_NUM_THREADS"]);
+        for v in CPU_HINT_VARS {
+            plan.insert(v.to_string(), "8".to_string());
+        }
+        plan.insert("CARGO_BUILD_JOBS".into(), "2".into());
+        assert_eq!(node_hint_names(&plan), vec!["K2_JOB_CPUS"], "the plan set them all");
+    }
 
     #[test]
     fn every_prod_reach_var_is_refused() {

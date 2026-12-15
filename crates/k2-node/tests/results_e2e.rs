@@ -209,6 +209,19 @@ async fn a_job_gets_its_cpus_ports_tools_usage_and_host_stamp() {
     assert!(sys.contains("[k2-node] used: peak memory "), "{sys}");
     let end = states_of(&fr, "h1").into_iter().last().unwrap();
     assert_eq!((end.state, end.exit.as_ref().and_then(|e| e.code)), (JobState::Done, Some(0)));
+    // 0.47.6: the receipt names the hints the node set itself (a signer
+    // sees them): K2_JOB_CPUS and the thread counts the plan left to it.
+    let receipt = fr
+        .iter()
+        .find_map(|f| match f {
+            Frame::Receipt(r) => Some(r.receipt.verify(n.node.key.spki_der()).expect("a receipt the node signed")),
+            _ => None,
+        })
+        .expect("a receipt");
+    for name in ["K2_JOB_CPUS", "NEXTEST_TEST_THREADS", "OMP_NUM_THREADS", "RUST_TEST_THREADS"] {
+        assert_eq!(receipt.env_names.iter().filter(|e| *e == name).count(), 1, "{name}: {:?}", receipt.env_names);
+    }
+    assert!(!receipt.env_names.iter().any(|e| e == "CARGO_BUILD_JOBS"), "{:?}", receipt.env_names);
     let o = end.outputs.expect("outputs on every end, artifacts or not");
     let r = o.resources.clone().expect("resources");
     assert!(r.peak_mem_bytes.is_some_and(|m| m >= 100_000_000), "a 120 MB string: {r:?}");

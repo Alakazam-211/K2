@@ -2419,6 +2419,11 @@ COMPUTE_BRAND_ENV = ("BUILD_BRAND_DIR", "BUILD_BRAND_TREE")
 COMPUTE_CPU_HINTS = ("CARGO_BUILD_JOBS", "RUST_TEST_THREADS", "NEXTEST_TEST_THREADS", "OMP_NUM_THREADS")
 COMPUTE_CPU_HINTS_RETIRED = ("CARGO_BUILD_JOBS",)
 COMPUTE_CPU_HINTS_NOW = tuple(k for k in COMPUTE_CPU_HINTS if k not in COMPUTE_CPU_HINTS_RETIRED)
+# The name a 0.47.6+ k2-node lists in a receipt's env_names with the CPU
+# hints it set itself (k2-node-proto env.rs node_hint_names). An older
+# node lists none of them, and sets CARGO_BUILD_JOBS itself when the plan
+# doesn't: a plan without it needs a receipt from a node that says.
+COMPUTE_NODE_HINTS_MARK = "K2_JOB_CPUS"
 COMPUTE_CPU_HINT_MAX = 512
 CPU_HINT_RE = re.compile(r"[1-9][0-9]{0,2}")
 BRAND_DIR_RE = re.compile(r"^brand/[a-z0-9][a-z0-9-]{0,15}$")
@@ -2636,6 +2641,11 @@ def check_cpu_hints(label, plan, env, env_names):
     if missing:
         raise Refused("%s: the plan sets %s without %s: K2 sets all of its CPU hints"
                       % (label, ", ".join(hints), ", ".join(missing)))
+    if not any(k in env for k in COMPUTE_CPU_HINTS_RETIRED) and COMPUTE_NODE_HINTS_MARK not in env_names:
+        raise Refused("%s: the plan leaves %s to the node, and its receipt doesn't list the hints the node set "
+                      "(%s): a k2-node before 0.47.6 sets it itself, unrecorded. Update k2-node on the release "
+                      "nodes (builders and verifiers) first"
+                      % (label, ", ".join(COMPUTE_CPU_HINTS_RETIRED), COMPUTE_NODE_HINTS_MARK))
     for k in hints[1:]:
         if env[k] != env[hints[0]]:
             raise Refused("%s: the plan's %s and %s differ: K2 sets every CPU hint to the job's CPUs"

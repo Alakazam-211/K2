@@ -45,11 +45,17 @@ export const CONNECT_BASE: string = BRAND_CONNECT
  *  `hosts::K2_DEV_TRUST_ENDS_UNIX`, in seconds). */
 export const K2_DEV_TRUST_ENDS_MS = 1_807_747_200_000
 
-/** Whether a URL's (or a bare host's) host is k2.dev or a name under it. */
+/** Our first zone (k2.dev), from the generated zone list: a brand that
+ *  isn't ours has none (its build names nothing under it). */
+const FIRST_ZONE: string = IS_OURS ? (BRAND_OUR_ZONES[0] ?? '') : ''
+
+/** Whether a URL's (or a bare host's) host is our first zone (k2.dev) or a
+ *  name under it. Always false in a brand that isn't ours. */
 export function namesK2Dev(urlOrHost: string): boolean {
+  if (!FIRST_ZONE) return false
   const rest = urlOrHost.includes('://') ? urlOrHost.slice(urlOrHost.indexOf('://') + 3) : urlOrHost
   const host = (rest.split(/[/:?#]/)[0] ?? '').toLowerCase()
-  return host === 'k2.dev' || host.endsWith('.k2.dev')
+  return host === FIRST_ZONE || host.endsWith(`.${FIRST_ZONE}`)
 }
 
 /** Whether this build's Connect is on k5.dev (brand k5's [control]). */
@@ -63,7 +69,7 @@ const CONNECT_IN_K5 = /(^|\.)k5\.dev$/.test(new URL(BRAND_CONNECT).hostname)
 export const CONNECT_FALLBACKS: readonly string[] = !IS_OURS
   ? []
   : CONNECT_IN_K5
-    ? ['https://connect.k2.dev']
+    ? [`https://connect.${FIRST_ZONE}`]
     : ['https://connect.k5.dev']
 
 /** Our zones (the daemon's `hosts::OUR_ZONES`: k2.dev, k5.dev): servers on

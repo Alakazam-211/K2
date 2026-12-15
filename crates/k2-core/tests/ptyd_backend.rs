@@ -683,7 +683,9 @@ fn an_adopted_session_shows_only_reports_made_after_it_is_ready() {
 /// Overrun reattach: a program floods past ptyd's ring (a 256 KiB ring,
 /// debug-only knob) after a status report, so the IO loop reattaches with
 /// bytes lost. The lost stretch clears every record (the pre-flood report
-/// is gone), and a live report after the flood shows. Rounds grow the
+/// is gone), and a live report after the flood shows. The flood waits
+/// until the earlier report is recorded, so the clear is really tested.
+/// Rounds grow the
 /// flood until one overruns, like the first-attach test above; the test
 /// still fails if none does.
 #[test]
@@ -697,26 +699,35 @@ fn an_overrun_reattach_clears_old_records_and_later_reports_still_show() {
         let dir = home().join(format!("osc-overrun-{round}"));
         let _ = std::fs::remove_dir_all(&dir);
         let s = DaemonPtySession::spawn(cfg(&format!(
-            "printf '\\033]7501;state=blocked:kind=permission:id=pre\\007'; '{}' repaint '{}' {mib} & read x; printf '\\033]7501;state=working:id=post\\007post-done'; sleep 30",
+            "printf '\\033]7501;state=blocked:kind=permission:id=pre\\007'; read gate; '{}' repaint '{}' {mib} & read x; printf '\\033]7501;state=working:id=post\\007post-done'; sleep 30",
             agent.display(),
             dir.display()
         )))
         .expect("spawn");
         drop(off);
+        // The pre-flood report is held before the flood starts.
+        wait_hint(&s, Duration::from_secs(10), "the pre-flood report", |h| h.map(|h| h.state) == Some(OscHintState::Waiting));
+        assert_eq!(s.osc_status().records(), 1);
+        let gen0 = s.osc_status().summary().gen;
+        s.write(b"go\n".to_vec());
         let t = Instant::now();
         while !s.visible_text_rows().iter().any(|r| r.starts_with("repaint-done")) {
             assert!(t.elapsed() < Duration::from_secs(120), "the flood never finished: {:?}", s.visible_text_rows());
             std::thread::sleep(Duration::from_millis(20));
         }
         let sid = s.session_id.to_string();
-        let overran = std::fs::read_to_string(&log).unwrap_or_default().contains(&format!("overrun sid={sid}"));
+        let ptyd_log = std::fs::read_to_string(&log).unwrap_or_else(|e| panic!("{}: {e}", log.display()));
+        let overran = ptyd_log.contains(&format!("overrun sid={sid}"));
         assert!(s.is_child_alive(), "the session ended during the flood");
         if !overran {
             eprintln!("osc overrun round {round} ({mib} MiB): no overrun, trying a bigger flood");
             s.kill();
             continue;
         }
-        assert_ne!(s.osc_status().summary().hint.map(|h| h.state), Some(OscHintState::Waiting), "the pre-flood report was cleared by the lost stretch");
+        let after = s.osc_status().summary();
+        assert!(after.gen > gen0, "the overrun reattach bumped the generation ({} -> {})", gen0, after.gen);
+        assert_eq!(s.osc_status().records(), 0, "the lost stretch cleared the pre-flood record");
+        assert_eq!(after.hint, None);
         s.write(b"go\n".to_vec());
         wait_screen(&s, "post-done", Duration::from_secs(10));
         wait_hint(&s, Duration::from_secs(10), "the live report after the flood", |h| h.map(|h| h.state) == Some(OscHintState::Working));

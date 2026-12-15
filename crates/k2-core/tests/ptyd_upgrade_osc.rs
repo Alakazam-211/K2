@@ -10,7 +10,7 @@
 //! `HOME`; never touches the real `~/.k2` or a running daemon.
 #![cfg(unix)]
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -29,6 +29,18 @@ fn wait_for<T>(what: &str, within: Duration, mut f: impl FnMut() -> Option<T>) -
     }
 }
 
+/// Ends this test's ptyd (and its sessions) and removes its temp home,
+/// also when the test panics, so nothing lingers.
+struct Cleanup(PathBuf);
+impl Drop for Cleanup {
+    fn drop(&mut self) {
+        if let Some(owner) = client::global().current_owner() {
+            let _ = owner.request(k2_ptyd::proto::Request::Shutdown { end_sessions: true });
+        }
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 fn on_screen(s: &DaemonPtySession, needle: &str) -> bool {
     s.visible_text_rows().iter().any(|r| r.contains(needle))
 }
@@ -42,6 +54,7 @@ async fn an_upgrade_reattach_keeps_records_bumps_the_generation_and_counts_later
     std::env::remove_var("INVOCATION_ID");
     let home = k2_core::test_env::short_tmp(format!("k2uo-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
+    let _cleanup = Cleanup(home.clone());
     let k2 = k2_core::paths::home_in_use(&home);
     std::fs::create_dir_all(&k2).unwrap();
     std::fs::create_dir_all(home.join("tmp")).unwrap();
@@ -110,5 +123,4 @@ async fn an_upgrade_reattach_keeps_records_bumps_the_generation_and_counts_later
 
     s.kill();
     assert_eq!(owner.request(k2_ptyd::proto::Request::Shutdown { end_sessions: true }).expect("shutdown"), k2_ptyd::proto::Reply::Ok);
-    let _ = std::fs::remove_dir_all(&home);
 }

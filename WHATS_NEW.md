@@ -3,6 +3,11 @@
 User-facing highlights of recent updates. Developer-facing per-version notes
 live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
+## 0.47.5-rc.6 — Test release
+
+- **The sixth test release of 0.47.5,** for trying it before everyone else. It has everything listed under 0.47.5 below. It isn't offered as an update; it's installed by hand.
+- **New since the fifth one:** a calmer top bar in Glass, where only the server picker keeps its glass bubble; the bar stays in place when the app is zoomed on macOS 14 and 15; undo and redo put your text back where it was; a Codex agent that runs its own helpers keeps its conversation and address; a Mac that switched from K2 comes back online faster after a restart. Moving a Linux server from K2 to K5 now waits for 0.47.6; the K2 server keeps working and K5 apps connect to it.
+
 ## 0.47.5-rc.5 — Test release
 
 - **The fifth test release of 0.47.5,** for trying it before everyone else. It has everything listed under 0.47.5 below. It isn't offered as an update; it's installed by hand.
@@ -26,6 +31,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - **Start fresh asks first,** because you can't switch from K2 later if you do.
 - **The switch works on Macs without Xcode.** On most Macs it used to stop with "K5 didn't pass K2's checks".
 - **The `k2` command moves to K5 by itself,** with a `k5` command beside it and no administrator prompt.
+- **A switched Mac comes back online faster after a restart.** It no longer asks for a new certificate every time it starts.
 - **K5 has its own logo** inside the app, where some screens still showed K2's.
 - Switching needs K2 0.46.21 or newer. Update K2 first if K5 asks you to.
 
@@ -38,6 +44,8 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - **Smoother chats in Glass** while an agent is writing, and the newest message always rests clear of the message box.
 - **The window's red, yellow and green buttons are back on macOS 15.** In Glass they could stay invisible until you pointed at them.
 - **Calls on macOS 27.3:** the video tiles stay inside their window when the app is zoomed.
+- **A calmer top bar.** In Glass, the icons sit right on the bar and only the server picker keeps its glass bubble.
+- **The top bar stays in place when the app is zoomed** on macOS 14 and 15. Its glass used to slide up and to the left.
 - **Full Disk Access on macOS 27.3:** Settings → Accessibility walks you through macOS's new steps (the empty list and the choice of folders), says Can't tell instead of guessing, and checks again when you come back to K5 rather than every 2 seconds.
 - **A ticket's message box is as tall as the other chats' again,** and its buttons sit on one line.
 - **Scroll bars match your theme.** On a Mac that always shows them, they were white even in a dark theme.
@@ -64,6 +72,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - **Say yes to one exact request.** When an agent is refused something no other card covers, it can ask you to run that one request, once. The card shows what it would do and who can allow it. If something can't be asked for, the agent is told why.
 - **More steps you can approve with one click:** which person an agent acts for, the server's extra isolation checks, and giving an agent its own Anthropic key.
 - **Agents place the agents they hire.** An agent you let hire others can put its new agents in one of your existing groups and connect them, without a card for each step.
+- **A Codex agent that runs its own helpers keeps its conversation.** It could lose its address and every `k5` command afterwards; it now stays on its own conversation.
 - **Agents look things up instead of asking you,** such as who is online, whether an update is ready, or their own usage. They can't read your server's logins or any secret.
 
 ### Documents you build together
@@ -72,6 +81,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - **Renaming or moving a file in K5 keeps its document's history:** named versions, comments and open approvals come along, and so do the words you typed just before. It works for whole folders too. A file renamed outside K5, in Finder for example, still starts with a new history.
 - **A restart or an update with a document open no longer says your first words weren't applied** when they were. If the server ever stops without warning, K5 tells you that words it offers you again may already be in the document.
 - **Documents always come back after an update of the server.** One sleeping laptop with a document open could leave them switched off for everyone until the next restart.
+- **Undo, then redo, puts your text back where it was.** The second redo could be refused, and at the very end of a document two lines could come back in the wrong order.
 - **One damaged document no longer keeps the others from opening.** Only that one says so, and your file stays as it is.
 
 ### Phones

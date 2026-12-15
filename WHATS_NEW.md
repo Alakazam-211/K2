@@ -28,6 +28,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - **Corners, your way.** Settings → Themes → Corners (in Glass) goes from square to very round.
 - **Corner shape, on Windows and the web.** Settings → Themes → Corner shape switches Glass from round corners to squircles.
 - **Checkboxes are small rounded squares** in Glass, so they no longer look like round choice buttons.
+- **One look for dialog buttons.** In Glass, a dialog's main button is the blue (or red) pill beside a quiet Cancel, the same in every dialog.
 - **Reduce glass.** Settings → Themes → Reduce glass turns the see-through surfaces into solid ones. It follows your system's setting unless you change it.
 - **Smoother chats in Glass** while an agent is writing, and the newest message always rests clear of the message box.
 - **The window's red, yellow and green buttons are back on macOS 15.** In Glass they could stay invisible until you pointed at them.

@@ -1,8 +1,8 @@
 schema = 1
 id = "kessel"
-version = 2
+version = 3
 name = "Kessel"
-summary = "K2's own agent: setup, settings and agent management."
+summary = "The server's own agent: setup, settings and agent management."
 kind = "system"
 aliases = []
 author = "K2"
@@ -14,7 +14,7 @@ tool = "default"
 model = ""
 
 [context]
-catalog = ["kessel:pack", "users:roster", "heartbeats:roster"]
+catalog = ["wiki:index", "kessel:pack", "users:roster", "heartbeats:roster"]
 
 [permissions]
 cards = true

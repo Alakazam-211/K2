@@ -530,15 +530,75 @@ fn well_known_folder(name: &str) -> Option<&'static str> {
     }
 }
 
-/// The mailFolder segment a LIST targets (`--folder`/`--junk`): Inbox →
-/// `inbox`, Junk → `junkemail`, Named → well-known id or the verbatim
-/// displayName (resolved to an id server-side by the caller when needed).
-fn list_folder_id(folder: &MailFolder) -> String {
+/// The well-known mailFolder id a LIST or move can name without a
+/// lookup: Inbox → `inbox`, Junk → `junkemail`, a Named well-known name
+/// → its id. `None` = a folder the person made, which Graph knows only by
+/// its id ([`GraphBackend::resolve_folder_id`] looks it up; a display name
+/// in the URL is "Id is malformed").
+fn well_known_id(folder: &MailFolder) -> Option<&'static str> {
     match folder {
-        MailFolder::Inbox => "inbox".to_string(),
-        MailFolder::Junk => "junkemail".to_string(),
-        MailFolder::Named(name) => {
-            well_known_folder(name).map(str::to_string).unwrap_or_else(|| name.clone())
+        MailFolder::Inbox => Some("inbox"),
+        MailFolder::Junk => Some("junkemail"),
+        MailFolder::Named(name) => well_known_folder(name),
+    }
+}
+
+/// One mail folder of the tree: its id, its display name and its path
+/// from the top (`Inbox/Quotes`, display names joined by `/`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct GraphFolder {
+    id: String,
+    name: String,
+    path: String,
+}
+
+/// The folder tree reads at most this many folders…
+const FOLDER_TREE_MAX: usize = 1000;
+/// …and this many levels (the top is level 1).
+const FOLDER_TREE_DEPTH: usize = 10;
+/// `$select` for a folder page: enough to resolve and to walk down.
+const FOLDER_SELECT: &str = "id,displayName,childFolderCount";
+
+/// Two folder names are the same: exact, any case (Unicode lowercase,
+/// so a non-ASCII name matches too).
+fn same_name(a: &str, b: &str) -> bool {
+    a == b || a.to_lowercase() == b.to_lowercase()
+}
+
+/// A typed path, tidied: segments trimmed, empty ones dropped (`" Inbox /
+/// Quotes "` → `Inbox/Quotes`).
+fn tidy_path(want: &str) -> String {
+    want.split('/').map(str::trim).filter(|p| !p.is_empty()).collect::<Vec<_>>().join("/")
+}
+
+/// Resolve a typed folder name against the tree. Pure.
+///
+/// The whole path first (`Inbox/Quotes`), then the display name alone
+/// (`Quotes`), exact and any case. One match → its index; two or more →
+/// [`ListError::Usage`] naming each by path (the person picks one); none →
+/// [`ListError::UnknownFolder`] listing every path.
+fn match_folder(tree: &[GraphFolder], want: &str) -> Result<usize, ListError> {
+    let wanted = tidy_path(want);
+    let by_path: Vec<usize> = (0..tree.len()).filter(|&i| same_name(&tree[i].path, &wanted)).collect();
+    let hits = if by_path.is_empty() {
+        (0..tree.len()).filter(|&i| same_name(&tree[i].name, wanted.as_str())).collect()
+    } else {
+        by_path
+    };
+    match hits.as_slice() {
+        [one] => Ok(*one),
+        [] => Err(ListError::UnknownFolder {
+            requested: want.trim().to_string(),
+            available: tree.iter().map(|f| f.path.clone()).collect(),
+        }),
+        many => {
+            let paths: Vec<&str> = many.iter().map(|&i| tree[i].path.as_str()).collect();
+            Err(ListError::Usage(format!(
+                "more than one folder is named '{}': {} — name one by its path, e.g. \"{}\"",
+                want.trim(),
+                paths.join(", "),
+                paths[0]
+            )))
         }
     }
 }
@@ -682,18 +742,6 @@ fn parse_attachments(msg_id: &str, v: &serde_json::Value) -> Vec<AttachmentMeta>
         .unwrap_or_default()
 }
 
-/// Folder names out of a `/me/mailFolders` list (for `folder list`).
-fn parse_folder_names(v: &serde_json::Value) -> Vec<String> {
-    v.get("value")
-        .and_then(|a| a.as_array())
-        .map(|a| {
-            a.iter()
-                .filter_map(|f| f.get("displayName").and_then(|s| s.as_str()).map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
 // ─────────────────────────────────────────────────────────────────────
 // The backend
 // ─────────────────────────────────────────────────────────────────────
@@ -832,58 +880,79 @@ impl GraphBackend {
         }
     }
 
-    /// Resolve a move DESTINATION [`MailFolder`] to a Graph folder id
-    /// string: well-known ids pass straight through; an arbitrary Named
-    /// folder is looked up by displayName (an unknown one is
-    /// [`ListError::UnknownFolder`] listing the real folders).
-    fn resolve_dest_id(&self, dest: &MailFolder) -> Result<String, ListError> {
-        match dest {
-            MailFolder::Inbox => Ok("inbox".to_string()),
-            MailFolder::Junk => Ok("junkemail".to_string()),
-            MailFolder::Named(name) => {
-                if let Some(id) = well_known_folder(name) {
-                    return Ok(id.to_string());
-                }
-                self.folder_id_by_name(name)
-            }
+    /// Resolve a [`MailFolder`] to the Graph folder id to put in a URL or a
+    /// move, and a label for it: a well-known name passes straight through
+    /// (no lookup); any other is found in the folder tree by path or name
+    /// ([`match_folder`]: an unknown one lists every folder, a name two
+    /// folders share asks for the path).
+    fn resolve_folder_id(&self, folder: &MailFolder) -> Result<(String, String), ListError> {
+        if let Some(id) = well_known_id(folder) {
+            return Ok((id.to_string(), id.to_string()));
         }
+        let MailFolder::Named(name) = folder else {
+            return Err(ListError::Usage("a folder name is needed here".to_string()));
+        };
+        let tree = self.folder_tree()?;
+        let i = match_folder(&tree, name)?;
+        Ok((tree[i].id.clone(), tree[i].path.clone()))
     }
 
-    /// Look up a user folder's id by displayName; the miss lists the real
-    /// folder names (uniform with the IMAP/JMAP `UnknownFolder`).
-    fn folder_id_by_name(&self, want: &str) -> Result<String, ListError> {
-        let names = self.list_folders_full()?;
-        names
-            .iter()
-            .find(|(dn, _)| dn.eq_ignore_ascii_case(want))
-            .map(|(_, id)| id.clone())
-            .ok_or_else(|| ListError::UnknownFolder {
-                requested: want.to_string(),
-                available: names.into_iter().map(|(dn, _)| dn).collect(),
-            })
+    /// Every mail folder, nested ones too, parents before their children
+    /// in Graph's order: `GET /me/mailFolders`, then each folder's
+    /// `childFolders` when it has any, following `@odata.nextLink` (only on
+    /// the Graph base: a reply never steers K5 to another host). At most
+    /// [`FOLDER_TREE_MAX`] folders and [`FOLDER_TREE_DEPTH`] levels.
+    fn folder_tree(&self) -> Result<Vec<GraphFolder>, ListError> {
+        let mut out = Vec::new();
+        self.collect_folders(&Self::url("/me/mailFolders"), "", 1, &mut out)?;
+        Ok(out)
     }
 
-    /// `(displayName, id)` for every mailFolder (one page, generous top).
-    fn list_folders_full(&self) -> Result<Vec<(String, String)>, ListError> {
-        let base = Self::url("/me/mailFolders");
-        let url = with_query(&base, &[("$top", "100".to_string()), ("$select", "id,displayName".to_string())]);
-        let resp = self.send(GraphMethod::Get, &url, None).map_err(ListError::Engine)?;
-        let v = self
-            .json_ok(resp, "list folders")
-            .map_err(ListError::Engine)?
-            .unwrap_or(serde_json::Value::Null);
-        Ok(v.get("value")
-            .and_then(|a| a.as_array())
-            .map(|a| {
-                a.iter()
-                    .filter_map(|f| {
-                        let dn = f.get("displayName").and_then(|s| s.as_str())?;
-                        let id = f.get("id").and_then(|s| s.as_str())?;
-                        Some((dn.to_string(), id.to_string()))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default())
+    fn collect_folders(
+        &self,
+        first: &str,
+        parent: &str,
+        depth: usize,
+        out: &mut Vec<GraphFolder>,
+    ) -> Result<(), ListError> {
+        let pairs = [("$top", "100".to_string()), ("$select", FOLDER_SELECT.to_string())];
+        let mut next = Some(with_query(first, &pairs));
+        while let Some(url) = next.take() {
+            if out.len() >= FOLDER_TREE_MAX {
+                return Ok(());
+            }
+            let resp = self.send(GraphMethod::Get, &url, None).map_err(ListError::Engine)?;
+            let v = self
+                .json_ok(resp, "list folders")
+                .map_err(ListError::Engine)?
+                .unwrap_or(serde_json::Value::Null);
+            let page = v.get("value").and_then(|a| a.as_array()).cloned().unwrap_or_default();
+            for f in &page {
+                if out.len() >= FOLDER_TREE_MAX {
+                    return Ok(());
+                }
+                let (Some(id), Some(name)) = (
+                    f.get("id").and_then(|s| s.as_str()).filter(|s| !s.is_empty()),
+                    f.get("displayName").and_then(|s| s.as_str()),
+                ) else {
+                    continue;
+                };
+                let path = if parent.is_empty() { name.to_string() } else { format!("{parent}/{name}") };
+                out.push(GraphFolder { id: id.to_string(), name: name.to_string(), path: path.clone() });
+                let kids = f.get("childFolderCount").and_then(|n| n.as_u64()).unwrap_or(0);
+                if kids > 0 && depth < FOLDER_TREE_DEPTH {
+                    let child = Self::url(&format!("/me/mailFolders/{}/childFolders", path_encode(id)));
+                    self.collect_folders(&child, &path, depth + 1, out)?;
+                }
+            }
+            let base = graph_base();
+            next = v
+                .get("@odata.nextLink")
+                .and_then(|s| s.as_str())
+                .filter(|link| link.starts_with(&format!("{base}/")))
+                .map(str::to_string);
+        }
+        Ok(())
     }
 
     /// The shared move implementation (move/archive/trash). `dest_id` is a
@@ -1255,23 +1324,27 @@ impl ReadBackend for GraphBackend {
         limit: usize,
     ) -> Result<Vec<EmailSummary>, ListError> {
         self.check_handle(account_id)?;
-        let folder = list_folder_id(&filter.folder);
+        // A folder the person made is looked up by name (Graph takes only
+        // its id); an unknown or shared name is the uniform teaching error.
+        let (folder, _) = self.resolve_folder_id(&filter.folder)?;
         let base = Self::url(&format!("/me/mailFolders/{}/messages", path_encode(&folder)));
         let url = with_query(&base, &build_list_query(filter, limit));
         let resp = self.send(GraphMethod::Get, &url, None).map_err(ListError::Engine)?;
-        // A bad `--folder` surfaces as Graph's error → uniform
-        // UnknownFolder so the agent sees the same teaching shape as the
-        // other backends.
         match self.json_ok(resp, "list messages").map_err(ListError::Engine)? {
             Some(v) => Ok(parse_message_list(&v)),
             None => {
-                // 404 on a folder path = unknown folder (teach with the
-                // real folder names).
+                // 404: the folder went away since it was looked up (or a
+                // well-known one this mailbox lacks). Teach with the real
+                // folders, naming the folder as it was asked for.
                 let available = self
-                    .list_folders_full()
-                    .map(|f| f.into_iter().map(|(dn, _)| dn).collect())
+                    .folder_tree()
+                    .map(|t| t.into_iter().map(|f| f.path).collect())
                     .unwrap_or_default();
-                Err(ListError::UnknownFolder { requested: folder, available })
+                let requested = match &filter.folder {
+                    MailFolder::Named(n) => n.trim().to_string(),
+                    _ => folder,
+                };
+                Err(ListError::UnknownFolder { requested, available })
             }
         }
     }
@@ -1328,8 +1401,8 @@ impl ManageBackend for GraphBackend {
         self.check_handle(account_id)?;
         let graph_id = decode_graph_email_id(email_id)
             .ok_or_else(|| ListError::Engine(format!("malformed graph message token '{email_id}'")))?;
-        let dest_id = self.resolve_dest_id(dest)?;
-        self.move_to(graph_id, &dest_id, &dest_id)
+        let (dest_id, label) = self.resolve_folder_id(dest)?;
+        self.move_to(graph_id, &dest_id, &label)
     }
 
     fn archive_message(&self, account_id: &str, email_id: &str) -> Result<ManageOutcome, ListError> {
@@ -1372,7 +1445,8 @@ impl ManageBackend for GraphBackend {
 
     fn folder_rename(&self, account_id: &str, from: &str, to: &str) -> Result<(), ListError> {
         self.check_handle(account_id)?;
-        let id = self.folder_id_by_name(from)?;
+        let tree = self.folder_tree()?;
+        let id = tree[match_folder(&tree, from)?].id.clone();
         let url = Self::url(&format!("/me/mailFolders/{}", path_encode(&id)));
         let body = serde_json::json!({ "displayName": to });
         let resp = self.send(GraphMethod::Patch, &url, Some(&body)).map_err(ListError::Engine)?;
@@ -1380,15 +1454,12 @@ impl ManageBackend for GraphBackend {
         Ok(())
     }
 
+    /// Every folder by path (`Inbox/Quotes` for one inside Inbox): the
+    /// names `--folder` and `move` take back.
     fn folder_list(&self, account_id: &str) -> Result<Vec<String>, String> {
         self.check_handle(account_id)?;
-        let base = Self::url("/me/mailFolders");
-        let url = with_query(&base, &[("$top", "100".to_string()), ("$select", "displayName".to_string())]);
-        let resp = self.send(GraphMethod::Get, &url, None)?;
-        match self.json_ok(resp, "list folders")? {
-            Some(v) => Ok(parse_folder_names(&v)),
-            None => Ok(Vec::new()),
-        }
+        let tree = self.folder_tree().map_err(|e| e.to_string())?;
+        Ok(tree.into_iter().map(|f| f.path).collect())
     }
 }
 
@@ -1723,7 +1794,7 @@ mod tests {
         let mock2 = MockGraph::new(vec![(
             200,
             None,
-            r#"{"value":[{"displayName":"Inbox"},{"displayName":"Receipts"}]}"#,
+            r#"{"value":[{"id":"F0","displayName":"Inbox"},{"id":"F1","displayName":"Receipts"}]}"#,
         )]);
         let be2 = backend(mock2);
         let names = be2.folder_list("row-1").expect("list");
@@ -2122,6 +2193,167 @@ mod tests {
         assert_eq!(
             graph_error_excerpt(r#"{"error":{"code":"X","message":"be nice"}}"#),
             "be nice"
+        );
+    }
+
+    // ── folders by name: the folder tree (0.47.6) ──
+
+    /// A `/me/mailFolders` (or `…/childFolders`) page: `(id, name,
+    /// children)` each.
+    fn folder_page(folders: &[(&str, &str, u32)]) -> String {
+        let value: Vec<serde_json::Value> = folders
+            .iter()
+            .map(|(id, name, kids)| serde_json::json!({"id": id, "displayName": name, "childFolderCount": kids}))
+            .collect();
+        serde_json::json!({ "value": value }).to_string()
+    }
+
+    #[test]
+    fn list_named_custom_folder_resolves_its_id_first() {
+        // A folder the person made is not a well-known name: K5 looks it
+        // up and lists messages by its id, never by the typed name (Graph
+        // answers "Id is malformed" to a display name).
+        let tree = folder_page(&[("ID-INBOX", "Inbox", 0), ("ID-QUOTES", "Quotes", 0)]);
+        let mock = MockGraph::new(vec![(200, None, &tree), (200, None, r#"{"value":[]}"#)]);
+        let be = backend(mock.clone());
+        be.list_inbox("row-1", &ListFilter { folder: MailFolder::Named("quotes".into()), ..Default::default() }, 5)
+            .expect("list");
+        let seen = mock.seen();
+        assert_eq!(seen.len(), 2, "{seen:?}");
+        assert!(seen[0].url.contains("/me/mailFolders?"), "{}", seen[0].url);
+        assert!(seen[1].url.contains("/me/mailFolders/ID-QUOTES/messages"), "{}", seen[1].url);
+        assert!(!seen.iter().any(|s| s.url.contains("/mailFolders/quotes")), "{seen:?}");
+    }
+
+    #[test]
+    fn a_child_folder_resolves_by_its_name_and_by_its_path() {
+        for want in ["Quotes", "inbox/QUOTES", " Inbox / Quotes "] {
+            let top = folder_page(&[("ID-INBOX", "Inbox", 1), ("ID-ARCH", "Archive", 0)]);
+            let kids = folder_page(&[("ID-Q", "Quotes", 0)]);
+            let mock = MockGraph::new(vec![(200, None, &top), (200, None, &kids), (200, None, r#"{"value":[]}"#)]);
+            let be = backend(mock.clone());
+            be.list_inbox("row-1", &ListFilter { folder: MailFolder::Named(want.into()), ..Default::default() }, 5)
+                .unwrap_or_else(|e| panic!("{want}: {e}"));
+            let seen = mock.seen();
+            assert!(seen[1].url.contains("/me/mailFolders/ID-INBOX/childFolders"), "{want}: {}", seen[1].url);
+            assert!(seen[2].url.contains("/me/mailFolders/ID-Q/messages"), "{want}: {}", seen[2].url);
+        }
+    }
+
+    #[test]
+    fn a_name_two_folders_share_is_an_error_naming_both_paths() {
+        let top = folder_page(&[("ID-INBOX", "Inbox", 1), ("ID-CLIENTS", "Clients", 1)]);
+        let inbox_kids = folder_page(&[("ID-Q1", "Quotes", 0)]);
+        let client_kids = folder_page(&[("ID-Q2", "Quotes", 0)]);
+        let mock =
+            MockGraph::new(vec![(200, None, &top), (200, None, &inbox_kids), (200, None, &client_kids)]);
+        let be = backend(mock.clone());
+        let err = be
+            .list_inbox("row-1", &ListFilter { folder: MailFolder::Named("Quotes".into()), ..Default::default() }, 5)
+            .expect_err("ambiguous");
+        match err {
+            ListError::Usage(hint) => {
+                assert!(hint.contains("Inbox/Quotes") && hint.contains("Clients/Quotes"), "{hint}");
+                assert!(hint.contains("more than one folder"), "{hint}");
+            }
+            other => panic!("expected a usage error, got {other:?}"),
+        }
+        // No message list was asked for.
+        assert!(!mock.seen().iter().any(|s| s.url.contains("/messages")), "{:?}", mock.seen());
+    }
+
+    #[test]
+    fn an_unknown_folder_lists_every_folder_by_path() {
+        let top = folder_page(&[("ID-INBOX", "Inbox", 1), ("ID-ARCH", "Archive", 0)]);
+        let kids = folder_page(&[("ID-Q", "Quotes", 0)]);
+        let mock = MockGraph::new(vec![(200, None, &top), (200, None, &kids)]);
+        let be = backend(mock);
+        let err = be
+            .list_inbox("row-1", &ListFilter { folder: MailFolder::Named("Qoutes".into()), ..Default::default() }, 5)
+            .expect_err("unknown");
+        match err {
+            ListError::UnknownFolder { requested, available } => {
+                assert_eq!(requested, "Qoutes");
+                assert_eq!(available, vec!["Inbox".to_string(), "Inbox/Quotes".to_string(), "Archive".to_string()]);
+            }
+            other => panic!("expected UnknownFolder, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn well_known_names_never_read_the_folder_tree() {
+        for (want, id) in [("Sent Items", "sentitems"), ("deleted", "deleteditems"), ("JUNK", "junkemail")] {
+            // One scripted reply: a tree request would run the mock dry.
+            let mock = MockGraph::new(vec![(200, None, r#"{"value":[]}"#)]);
+            let be = backend(mock.clone());
+            be.list_inbox("row-1", &ListFilter { folder: MailFolder::Named(want.into()), ..Default::default() }, 5)
+                .expect("list");
+            assert!(mock.seen()[0].url.contains(&format!("/me/mailFolders/{id}/messages")), "{want}");
+        }
+    }
+
+    #[test]
+    fn the_folder_tree_follows_next_links_on_the_graph_base_only() {
+        let next = format!("{}/me/mailFolders?$skiptoken=P2", graph_base());
+        let page1 = serde_json::json!({
+            "value": [{"id": "ID-INBOX", "displayName": "Inbox", "childFolderCount": 0}],
+            "@odata.nextLink": next,
+        })
+        .to_string();
+        let page2 = folder_page(&[("ID-Q", "Quotes", 0)]);
+        let mock = MockGraph::new(vec![(200, None, &page1), (200, None, &page2), (200, None, r#"{"value":[]}"#)]);
+        let be = backend(mock.clone());
+        be.list_inbox("row-1", &ListFilter { folder: MailFolder::Named("Quotes".into()), ..Default::default() }, 5)
+            .expect("list");
+        let seen = mock.seen();
+        assert_eq!(seen[1].url, next);
+        assert!(seen[2].url.contains("/me/mailFolders/ID-Q/messages"), "{}", seen[2].url);
+
+        // A next link to another host is never followed.
+        let page1 = serde_json::json!({
+            "value": [{"id": "ID-INBOX", "displayName": "Inbox", "childFolderCount": 0}],
+            "@odata.nextLink": "https://elsewhere.example/me/mailFolders?$skiptoken=P2",
+        })
+        .to_string();
+        let mock = MockGraph::new(vec![(200, None, &page1)]);
+        let be = backend(mock.clone());
+        let err = be
+            .list_inbox("row-1", &ListFilter { folder: MailFolder::Named("Quotes".into()), ..Default::default() }, 5)
+            .expect_err("not followed");
+        assert!(matches!(err, ListError::UnknownFolder { .. }), "{err:?}");
+        assert_eq!(mock.seen().len(), 1);
+    }
+
+    #[test]
+    fn move_and_rename_find_a_child_folder() {
+        let top = folder_page(&[("ID-INBOX", "Inbox", 1)]);
+        let kids = folder_page(&[("ID-Q", "Quotes", 0)]);
+        let mock = MockGraph::new(vec![(200, None, &top), (200, None, &kids), (200, None, "{}")]);
+        let be = backend(mock.clone());
+        let out = be.move_message("row-1", "graph:AAA", &MailFolder::Named("quotes".into())).expect("move");
+        let seen = mock.seen();
+        assert_eq!(seen[2].body.as_ref().unwrap()["destinationId"], "ID-Q");
+        assert_eq!(out.folder.as_deref(), Some("Inbox/Quotes"));
+
+        let mock = MockGraph::new(vec![(200, None, &top), (200, None, &kids), (200, None, "{}")]);
+        let be = backend(mock.clone());
+        be.folder_rename("row-1", "Inbox/Quotes", "Offers").expect("rename");
+        let seen = mock.seen();
+        assert_eq!(seen[2].method, GraphMethod::Patch);
+        assert!(seen[2].url.ends_with("/me/mailFolders/ID-Q"), "{}", seen[2].url);
+    }
+
+    #[test]
+    fn folder_list_shows_nested_folders_by_path() {
+        let top = folder_page(&[("ID-INBOX", "Inbox", 1), ("ID-ARCH", "Archive", 0)]);
+        let kids = folder_page(&[("ID-Q", "Quotes", 1)]);
+        let grandkids = folder_page(&[("ID-Q24", "2024", 0)]);
+        let mock = MockGraph::new(vec![(200, None, &top), (200, None, &kids), (200, None, &grandkids)]);
+        let be = backend(mock);
+        let names = be.folder_list("row-1").expect("list");
+        assert_eq!(
+            names,
+            vec!["Inbox".to_string(), "Inbox/Quotes".to_string(), "Inbox/Quotes/2024".to_string(), "Archive".to_string()]
         );
     }
 }

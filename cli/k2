@@ -107963,7 +107963,9 @@ FLAGS
                          if the range would be longer.
   --before <date>        Only mail before <date> (same date forms as --since)
   --folder <name>        Read a mailbox OTHER than the Inbox (case-insensitive;
-                         an unknown name lists the folders that DO exist)
+                         a folder inside another one by its name or its path,
+                         e.g. "Inbox/Quotes"; an unknown name lists the folders
+                         that DO exist; a name two folders share asks for the path)
   --junk                 Read the Junk/Spam folder (shorthand for --folder)
   --query <text>         Match subject AND body
   --from <substr>        Match the From header (address + display name)

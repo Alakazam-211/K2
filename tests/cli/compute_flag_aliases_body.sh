@@ -16,6 +16,9 @@
 #                    hash; only with --shards above 1); another value: exit 2
 #   node admin list --limit N, node servers list --refresh: in the query
 #   local status --json   prints the daemon's answer as it came
+#   cancel --why TEXT (0.47.6)   reaches the body as why (one job, the
+#                    filter forms); none without it
+#   nodes --workspace WS (0.47.6)   names that workspace in the query
 #   node servers add / limits --reason   the note reaches the request
 #   k2 --schema lists each of them on its verb
 
@@ -147,6 +150,16 @@ own="$(k2_sent compute cancel --workspace-all)"
 expect_eq "cancel --workspace-all --workspace" "$(field "$ws" 'v["path"], v["body"]["filter"]')" '["/cli/compute/jobs/cancel", {"scope": "workspace", "workspace": "acme-ws"}]'
 expect_ne "cancel without --workspace names another" "$(field "$own" 'v["body"]["filter"].get("workspace")')" '"acme-ws"'
 
+echo "== cancel --why and nodes --workspace (0.47.6) =="
+one="$(k2_sent compute cancel j1 --why 'freeing node for "rc.6"' --force)"
+expect_eq "cancel <job> --why" "$(field "$one" 'v["path"], v["body"]')" '["/cli/compute/jobs/cancel", {"job": "j1", "why": "freeing node for \"rc.6\""}]'
+one="$(k2_sent compute cancel j1)"
+expect_eq "cancel without --why sends none" "$(field "$one" '"why" in v["body"]')" 'false'
+many="$(k2_sent compute cancel --workspace-all --workspace acme-ws --why rc.6)"
+expect_eq "cancel --workspace-all --why" "$(field "$many" 'v["body"]["why"], v["body"]["filter"]')" '["rc.6", {"scope": "workspace", "workspace": "acme-ws"}]'
+nodes="$(k2_sent compute nodes --json --workspace release-ws)"
+expect_eq "nodes --workspace" "$(field "$nodes" 'v["path"], v["query"].get("workspace")')" '["/cli/compute/nodes", "release-ws"]'
+
 ws="$(k2_sent compute prewarm --needs rust@stable --workspace acme-ws)"
 own="$(k2_sent compute prewarm --needs rust@stable)"
 expect_eq "prewarm --workspace" "$(field "$ws" 'v["path"], v["body"].get("workspace")')" '["/cli/compute/prewarm", "acme-ws"]'
@@ -225,6 +238,8 @@ has_flag() { if grep -qw -- "$3" <<<"$2"; then ok "$1"; else bad "$1 (no $3 in: 
 run_flags="$(schema_flags 'compute run')"
 has_flag "schema: run --dry-run" "$run_flags" "--dry-run"
 has_flag "schema: run --artifacts" "$run_flags" "--artifacts"
+has_flag "schema: cancel --why" "$(schema_flags 'compute cancel')" "--why"
+has_flag "schema: nodes --workspace" "$(schema_flags 'compute nodes')" "--workspace"
 for verb in move cancel prewarm rightsize logs; do
     has_flag "schema: $verb --workspace" "$(schema_flags "compute $verb")" "--workspace"
 done

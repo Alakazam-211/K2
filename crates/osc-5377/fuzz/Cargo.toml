@@ -1,0 +1,33 @@
+[package]
+name = "osc-5377-fuzz"
+version = "0.0.0"
+license = "MIT OR Apache-2.0"
+edition = "2021"
+publish = false
+description = "cargo-fuzz targets for osc-5377: arbitrary bytes through the scanner in arbitrary reads (with liveness and gaps), and arbitrary bodies through the frame parser. A panic, an accepted frame over the cap, a result that depends on how the input was split, or an accepted message that does not survive a round trip is a finding."
+
+[package.metadata]
+cargo-fuzz = true
+
+# Its own workspace: never a member of the repository's, so a normal build
+# doesn't pull libFuzzer.
+[workspace]
+
+[dependencies]
+# MIT OR Apache-2.0 with libFuzzer's NCSA: test tooling only, never shipped.
+libfuzzer-sys = "0.4"
+osc-5377 = { path = ".." }
+
+[[bin]]
+name = "scanner"
+path = "fuzz_targets/scanner.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse"
+path = "fuzz_targets/parse.rs"
+test = false
+doc = false
+bench = false

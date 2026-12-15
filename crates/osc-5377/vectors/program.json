@@ -1,0 +1,467 @@
+{
+ "format": "osc-5377-vectors/1",
+ "kind": "program",
+ "description": "A program's side: matching replies, ignoring unsolicited, unsubscribed and stale notices, and keeping presence and repaint apart.",
+ "cases": [
+  {
+   "id": "probe",
+   "description": "A query's reply is matched by its nonce.",
+   "steps": [
+    {
+     "send": "\u001b]5377;query:nonce=p1\u001b\\"
+    },
+    {
+     "check": {
+      "waiting": true
+     }
+    },
+    {
+     "receive": "\u001b]5377;capabilities:v=1:features=presence:nonce=p1\u001b\\",
+     "verdicts": [
+      "accepted"
+     ]
+    },
+    {
+     "check": {
+      "waiting": false,
+      "host_features": [
+       "presence"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "unsolicited-capabilities",
+   "description": "A capabilities nobody asked for is ignored.",
+   "steps": [
+    {
+     "receive": "\u001b]5377;capabilities:v=1:features=attached,presence,repaint\u001b\\",
+     "verdicts": [
+      "unsolicited"
+     ]
+    },
+    {
+     "check": {
+      "host_features": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "nonce-mismatch",
+   "description": "A reply with another nonce, or none, does not answer a request with a nonce.",
+   "steps": [
+    {
+     "send": "\u001b]5377;query:nonce=p1\u001b\\"
+    },
+    {
+     "receive": "\u001b]5377;capabilities:v=1:features=presence:nonce=p2\u001b\\",
+     "verdicts": [
+      "unsolicited"
+     ]
+    },
+    {
+     "receive": "\u001b]5377;capabilities:v=1:features=presence\u001b\\",
+     "verdicts": [
+      "unsolicited"
+     ]
+    },
+    {
+     "receive": "\u001b]5377;capabilities:v=1:features=presence:nonce=p1\u001b\\",
+     "verdicts": [
+      "accepted"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "probe-timeout",
+   "description": "After the probe window, a late reply is ignored.",
+   "steps": [
+    {
+     "send": "\u001b]5377;query\u001b\\"
+    },
+    {
+     "probe_timeout": true
+    },
+    {
+     "receive": "\u001b]5377;capabilities:v=1:features=attached,presence,repaint\u001b\\",
+     "verdicts": [
+      "unsolicited"
+     ]
+    },
+    {
+     "check": {
+      "waiting": false
+     }
+    }
+   ]
+  },
+  {
+   "id": "events-before-subscribe",
+   "description": "Notices before any subscription are ignored.",
+   "steps": [
+    {
+     "receive": "\u001b]5377;presence:viewers=1:active=1:pseq=1\u001b\\",
+     "verdicts": [
+      "unsubscribed"
+     ]
+    },
+    {
+     "receive": "\u001b]5377;repaint:rseq=1\u001b\\",
+     "verdicts": [
+      "unsubscribed"
+     ]
+    },
+    {
+     "receive": "\u001b]5377;attached:event=adopt:gen=1:loss=none:cols=80:rows=24\u001b\\",
+     "verdicts": [
+      "unsubscribed"
+     ]
+    },
+    {
+     "check": {
+      "presence": null,
+      "repaint": false,
+      "attached": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "granted-is-clipped",
+   "description": "A subscribed that grants more than was asked is held to what was asked.",
+   "steps": [
+    {
+     "send": "\u001b]5377;subscribe:features=presence\u001b\\"
+    },
+    {
+     "receive": "\u001b]5377;subscribed:v=1:features=attached,presence,repaint\u001b\\",
+     "verdicts": [
+      "accepted"
+     ]
+    },
+    {
+     "check": {
+      "subscribed": [
+       "presence"
+      ]
+     }
+    },
+    {
+     "receive": "\u001b]5377;repaint:rseq=1\u001b\\",
+     "verdicts": [
+      "unsubscribed"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "stale-counters",
+   "description": "gen, pseq and rseq must rise; repeats and older values are stale.",
+   "steps": [
+    {
+     "send": "\u001b]5377;subscribe:features=attached,presence,repaint\u001b\\"
+    },
+    {
+     "receive": "\u001b]5377;subscribed:v=1:features=attached,presence,repaint\u001b\\",
+     "verdicts": [
+      "accepted"
+     ]
+    },
+    {
+     "receive": "\u001b]5377;attached:event=adopt:gen=5:loss=none:cols=80:rows=24\u001b\\",
+     "verdicts": [
+      "accepted"
+     ]
+    },
+    {
+     "receive": "\u001b]5377;attached:event=adopt:gen=5:loss=none:cols=80:rows=24\u001b\\",
+     "verdicts": [
+      "stale"
+     ]
+    },
+    {
+     "receive": "\u001b]5377;attached:event=adopt:gen=4:loss=none:cols=80:rows=24\u001b\\",
+     "verdicts": [
+      "stale"
+     ]
+    },
+    {
+     "receive": "\u001b]5377;attached:event=upgrade:gen=6:loss=none:cols=100:rows=30\u001b\\",
+     "verdicts": [
+      "accepted"
+     ]
+    },
+    {
+     "check": {
+      "attached": {
+       "event": "upgrade",
+       "loss": "none",
+       "cols": "100",
+       "rows": "30"
+      },
+      "repaint": false
+     }
+    },
+    {
+     "receive": "\u001b]5377;presence:viewers=1:active=1:pseq=3\u001b\\",
+     "verdicts": [
+      "accepted"
+     ]
+    },
+    {
+     "receive": "\u001b]5377;presence:viewers=0:active=0:pseq=2\u001b\\",
+     "verdicts": [
+      "stale"
+     ]
+    },
+    {
+     "check": {
+      "presence": {
+       "viewers": "1",
+       "active": "1"
+      }
+     }
+    },
+    {
+     "receive": "\u001b]5377;repaint:rseq=9\u001b\\",
+     "verdicts": [
+      "accepted"
+     ]
+    },
+    {
+     "receive": "\u001b]5377;repaint:rseq=9\u001b\\",
+     "verdicts": [
+      "stale"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "presence-and-repaint-in-one-read",
+   "description": "A repaint after a presence in the same read does not hide the presence; several repaints make one redraw.",
+   "steps": [
+    {
+     "send": "\u001b]5377;subscribe:features=attached,presence,repaint\u001b\\"
+    },
+    {
+     "receive": "\u001b]5377;subscribed:v=1:features=attached,presence,repaint\u001b\\",
+     "verdicts": [
+      "accepted"
+     ]
+    },
+    {
+     "receive": "\u001b]5377;presence:viewers=0:active=0:pseq=1\u001b\\\u001b]5377;repaint:rseq=1\u001b\\\u001b]5377;repaint:rseq=2\u001b\\",
+     "verdicts": [
+      "accepted",
+      "accepted",
+      "accepted"
+     ]
+    },
+    {
+     "check": {
+      "presence": {
+       "viewers": "0",
+       "active": "0"
+      },
+      "repaint": true
+     }
+    },
+    {
+     "check": {
+      "repaint": false
+     }
+    }
+   ]
+  },
+  {
+   "id": "loss-gap-repaints",
+   "description": "attached with loss=gap asks for a full repaint.",
+   "steps": [
+    {
+     "send": "\u001b]5377;subscribe:features=attached\u001b\\"
+    },
+    {
+     "receive": "\u001b]5377;subscribed:v=1:features=attached\u001b\\",
+     "verdicts": [
+      "accepted"
+     ]
+    },
+    {
+     "receive": "\u001b]5377;attached:event=reconnect:gen=2:loss=gap:cols=80:rows=24\u001b\\",
+     "verdicts": [
+      "accepted"
+     ]
+    },
+    {
+     "check": {
+      "attached": {
+       "event": "reconnect",
+       "loss": "gap",
+       "cols": "80",
+       "rows": "24"
+      },
+      "repaint": true
+     }
+    },
+    {
+     "check": {
+      "attached": null
+     }
+    }
+   ]
+  },
+  {
+   "id": "viewer-changes",
+   "description": "Quiet viewer changes 0, 1, 2, 1, 0 are each taken.",
+   "steps": [
+    {
+     "send": "\u001b]5377;subscribe:features=presence\u001b\\"
+    },
+    {
+     "receive": "\u001b]5377;subscribed:v=1:features=presence\u001b\\",
+     "verdicts": [
+      "accepted"
+     ]
+    },
+    {
+     "receive": "\u001b]5377;presence:viewers=0:active=0:pseq=1\u001b\\",
+     "verdicts": [
+      "accepted"
+     ]
+    },
+    {
+     "check": {
+      "presence": {
+       "viewers": "0",
+       "active": "0"
+      }
+     }
+    },
+    {
+     "receive": "\u001b]5377;presence:viewers=1:active=1:pseq=2:reason=attach\u001b\\",
+     "verdicts": [
+      "accepted"
+     ]
+    },
+    {
+     "check": {
+      "presence": {
+       "viewers": "1",
+       "active": "1"
+      }
+     }
+    },
+    {
+     "receive": "\u001b]5377;presence:viewers=2:active=1:pseq=3:reason=attach\u001b\\",
+     "verdicts": [
+      "accepted"
+     ]
+    },
+    {
+     "check": {
+      "presence": {
+       "viewers": "2",
+       "active": "1"
+      }
+     }
+    },
+    {
+     "receive": "\u001b]5377;presence:viewers=1:active=0:pseq=4:reason=detach\u001b\\",
+     "verdicts": [
+      "accepted"
+     ]
+    },
+    {
+     "check": {
+      "presence": {
+       "viewers": "1",
+       "active": "0"
+      }
+     }
+    },
+    {
+     "receive": "\u001b]5377;presence:viewers=0:active=0:pseq=5:reason=detach\u001b\\",
+     "verdicts": [
+      "accepted"
+     ]
+    },
+    {
+     "check": {
+      "presence": {
+       "viewers": "0",
+       "active": "0"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "unsubscribe-stops-at-once",
+   "description": "After sending unsubscribe, notices are ignored before the reply arrives.",
+   "steps": [
+    {
+     "send": "\u001b]5377;subscribe:features=attached,presence,repaint\u001b\\"
+    },
+    {
+     "receive": "\u001b]5377;subscribed:v=1:features=attached,presence,repaint\u001b\\",
+     "verdicts": [
+      "accepted"
+     ]
+    },
+    {
+     "send": "\u001b]5377;unsubscribe\u001b\\"
+    },
+    {
+     "receive": "\u001b]5377;repaint:rseq=1\u001b\\",
+     "verdicts": [
+      "unsubscribed"
+     ]
+    },
+    {
+     "receive": "\u001b]5377;subscribed:v=1:features=none\u001b\\",
+     "verdicts": [
+      "accepted"
+     ]
+    },
+    {
+     "check": {
+      "subscribed": []
+     }
+    }
+   ]
+  },
+  {
+   "id": "pasted-lookalikes",
+   "description": "Program-to-host verbs and BEL-terminated frames on the input are rejected and never echoed.",
+   "steps": [
+    {
+     "receive": "\u001b]5377;query:v=1\u001b\\",
+     "verdicts": [
+      "error:wrong_direction"
+     ]
+    },
+    {
+     "receive": "\u001b]5377;subscribe:features=presence\u001b\\",
+     "verdicts": [
+      "error:wrong_direction"
+     ]
+    },
+    {
+     "receive": "\u001b]5377;repaint:rseq=1\u0007",
+     "verdicts": [
+      "error:wrong_terminator"
+     ]
+    },
+    {
+     "receive": "\u001b]5377;presence:viewers=0:active=1:pseq=1\u001b\\",
+     "verdicts": [
+      "error:invalid_value"
+     ]
+    }
+   ]
+  }
+ ]
+}

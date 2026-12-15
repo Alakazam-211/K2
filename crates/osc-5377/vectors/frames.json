@@ -1,0 +1,1775 @@
+{
+ "format": "osc-5377-vectors/1",
+ "kind": "scan",
+ "description": "Single frames: the grammar, each verb's fields and values, direction, terminators, duplicates and versions.",
+ "cases": [
+  {
+   "id": "query-minimal",
+   "description": "The shortest query: v defaults to 1.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "query"
+     }
+    }
+   ],
+   "canonical": "\u001b]5377;query:v=1\u001b\\"
+  },
+  {
+   "id": "query-v1-nonce-bel",
+   "description": "Query with v and a nonce, ended by BEL (allowed from the program).",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:v=1:nonce=Ab.9_-z\u0007"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "query",
+      "nonce": "Ab.9_-z"
+     }
+    }
+   ],
+   "canonical": "\u001b]5377;query:v=1:nonce=Ab.9_-z\u001b\\"
+  },
+  {
+   "id": "query-nonce-32",
+   "description": "A nonce of exactly 32 characters.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:nonce=NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "query",
+      "nonce": "NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN"
+     }
+    }
+   ],
+   "canonical": "\u001b]5377;query:v=1:nonce=NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN\u001b\\"
+  },
+  {
+   "id": "subscribe-two",
+   "description": "Subscribe to two features.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;subscribe:v=1:features=attached,presence\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "subscribe",
+      "features": [
+       "attached",
+       "presence"
+      ]
+     }
+    }
+   ],
+   "canonical": "\u001b]5377;subscribe:v=1:features=attached,presence\u001b\\"
+  },
+  {
+   "id": "subscribe-order-and-repeats",
+   "description": "Feature order and repeated tokens do not matter; the canonical form lists each once in wire order.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;subscribe:features=repaint,attached,repaint\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "subscribe",
+      "features": [
+       "attached",
+       "repaint"
+      ]
+     }
+    }
+   ],
+   "canonical": "\u001b]5377;subscribe:v=1:features=attached,repaint\u001b\\"
+  },
+  {
+   "id": "subscribe-none",
+   "description": "features=none subscribes to nothing.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;subscribe:features=none\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "subscribe",
+      "features": []
+     }
+    }
+   ],
+   "canonical": "\u001b]5377;subscribe:v=1:features=none\u001b\\"
+  },
+  {
+   "id": "subscribe-unknown-tokens",
+   "description": "Unknown feature tokens are ignored.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;subscribe:features=presence,blink,X.y/z\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "subscribe",
+      "features": [
+       "presence"
+      ]
+     }
+    }
+   ],
+   "canonical": "\u001b]5377;subscribe:v=1:features=presence\u001b\\"
+  },
+  {
+   "id": "subscribe-only-unknown",
+   "description": "Only unknown tokens: an empty set.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;subscribe:features=future\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "subscribe",
+      "features": []
+     }
+    }
+   ],
+   "canonical": "\u001b]5377;subscribe:v=1:features=none\u001b\\"
+  },
+  {
+   "id": "subscribe-all-nonce",
+   "description": "All three features with a nonce.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;subscribe:v=1:features=attached,presence,repaint:nonce=s-1\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "subscribe",
+      "features": [
+       "attached",
+       "presence",
+       "repaint"
+      ],
+      "nonce": "s-1"
+     }
+    }
+   ],
+   "canonical": "\u001b]5377;subscribe:v=1:features=attached,presence,repaint:nonce=s-1\u001b\\"
+  },
+  {
+   "id": "unsubscribe",
+   "description": "Unsubscribe.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;unsubscribe\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "unsubscribe"
+     }
+    }
+   ],
+   "canonical": "\u001b]5377;unsubscribe\u001b\\"
+  },
+  {
+   "id": "unsubscribe-v-nonce",
+   "description": "Unsubscribe with v=1 and a nonce; v is not written back.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;unsubscribe:v=1:nonce=u\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "unsubscribe",
+      "nonce": "u"
+     }
+    }
+   ],
+   "canonical": "\u001b]5377;unsubscribe:nonce=u\u001b\\"
+  },
+  {
+   "id": "unknown-keys-ignored",
+   "description": "Unknown keys on a known verb are ignored.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:colour=blue:x_1=A,b\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "query"
+     }
+    }
+   ],
+   "canonical": "\u001b]5377;query:v=1\u001b\\"
+  },
+  {
+   "id": "features-on-query-ignored",
+   "description": "features is not a query field: ignored, even when its value would be invalid there.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:features=,,\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "query"
+     }
+    }
+   ],
+   "canonical": "\u001b]5377;query:v=1\u001b\\"
+  },
+  {
+   "id": "longest-names",
+   "description": "A 32-byte key and a 64-byte value are allowed.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk=VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "query"
+     }
+    }
+   ],
+   "canonical": "\u001b]5377;query:v=1\u001b\\"
+  },
+  {
+   "id": "capabilities-all",
+   "description": "Capabilities with every feature and the query's nonce.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;capabilities:v=1:features=attached,presence,repaint:nonce=n1\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "capabilities",
+      "features": [
+       "attached",
+       "presence",
+       "repaint"
+      ],
+      "nonce": "n1"
+     }
+    }
+   ],
+   "canonical": "\u001b]5377;capabilities:v=1:features=attached,presence,repaint:nonce=n1\u001b\\"
+  },
+  {
+   "id": "subscribed-none",
+   "description": "Subscribed with nothing granted.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;subscribed:v=1:features=none\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "subscribed",
+      "features": []
+     }
+    }
+   ],
+   "canonical": "\u001b]5377;subscribed:v=1:features=none\u001b\\"
+  },
+  {
+   "id": "attached",
+   "description": "A survival notice.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;attached:event=adopt:gen=1:loss=none:cols=80:rows=24\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "attached",
+      "event": "adopt",
+      "gen": "1",
+      "loss": "none",
+      "cols": "80",
+      "rows": "24"
+     }
+    }
+   ],
+   "canonical": "\u001b]5377;attached:event=adopt:gen=1:loss=none:cols=80:rows=24\u001b\\"
+  },
+  {
+   "id": "attached-widest",
+   "description": "Every number at its widest.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;attached:event=reconnect:gen=18446744073709551615:loss=gap:cols=65535:rows=65535\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "attached",
+      "event": "reconnect",
+      "gen": "18446744073709551615",
+      "loss": "gap",
+      "cols": "65535",
+      "rows": "65535"
+     }
+    }
+   ],
+   "canonical": "\u001b]5377;attached:event=reconnect:gen=18446744073709551615:loss=gap:cols=65535:rows=65535\u001b\\"
+  },
+  {
+   "id": "attached-any-order",
+   "description": "Fields may come in any order; the canonical form has a fixed one.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;attached:rows=24:cols=80:loss=gap:gen=7:event=upgrade\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "attached",
+      "event": "upgrade",
+      "gen": "7",
+      "loss": "gap",
+      "cols": "80",
+      "rows": "24"
+     }
+    }
+   ],
+   "canonical": "\u001b]5377;attached:event=upgrade:gen=7:loss=gap:cols=80:rows=24\u001b\\"
+  },
+  {
+   "id": "attached-zero-size",
+   "description": "A 0 x 0 terminal is a size, not an error.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;attached:event=upgrade:gen=2:loss=none:cols=0:rows=0\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "attached",
+      "event": "upgrade",
+      "gen": "2",
+      "loss": "none",
+      "cols": "0",
+      "rows": "0"
+     }
+    }
+   ],
+   "canonical": "\u001b]5377;attached:event=upgrade:gen=2:loss=none:cols=0:rows=0\u001b\\"
+  },
+  {
+   "id": "attached-v1-and-unknown",
+   "description": "v=1 is accepted on events; an unknown key (even one named like a field of another verb) is ignored.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;attached:v=1:event=adopt:gen=3:loss=none:cols=1:rows=1:nonce=a,b\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "attached",
+      "event": "adopt",
+      "gen": "3",
+      "loss": "none",
+      "cols": "1",
+      "rows": "1"
+     }
+    }
+   ],
+   "canonical": "\u001b]5377;attached:event=adopt:gen=3:loss=none:cols=1:rows=1\u001b\\"
+  },
+  {
+   "id": "presence-headless",
+   "description": "No viewers.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;presence:viewers=0:active=0:pseq=1\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "presence",
+      "viewers": "0",
+      "active": "0",
+      "pseq": "1"
+     }
+    }
+   ],
+   "canonical": "\u001b]5377;presence:viewers=0:active=0:pseq=1\u001b\\"
+  },
+  {
+   "id": "presence-reason",
+   "description": "Two viewers, one active, with a reason.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;presence:viewers=2:active=1:pseq=9:reason=switch\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "presence",
+      "viewers": "2",
+      "active": "1",
+      "pseq": "9",
+      "reason": "switch"
+     }
+    }
+   ],
+   "canonical": "\u001b]5377;presence:viewers=2:active=1:pseq=9:reason=switch\u001b\\"
+  },
+  {
+   "id": "presence-passive",
+   "description": "Viewers but none active.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;presence:viewers=4294967295:active=0:pseq=2\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "presence",
+      "viewers": "4294967295",
+      "active": "0",
+      "pseq": "2"
+     }
+    }
+   ],
+   "canonical": "\u001b]5377;presence:viewers=4294967295:active=0:pseq=2\u001b\\"
+  },
+  {
+   "id": "repaint",
+   "description": "A repaint request.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;repaint:rseq=1\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "repaint",
+      "rseq": "1"
+     }
+    }
+   ],
+   "canonical": "\u001b]5377;repaint:rseq=1\u001b\\"
+  },
+  {
+   "id": "repaint-reason-unknown-key",
+   "description": "A repaint with a reason and an unknown key.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;repaint:rseq=3:reason=resync:hint=x\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "repaint",
+      "rseq": "3",
+      "reason": "resync"
+     }
+    }
+   ],
+   "canonical": "\u001b]5377;repaint:rseq=3:reason=resync\u001b\\"
+  },
+  {
+   "id": "empty-body",
+   "description": "No verb.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "malformed"
+    }
+   ]
+  },
+  {
+   "id": "trailing-colon",
+   "description": "A colon with no field after it.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "malformed"
+    }
+   ]
+  },
+  {
+   "id": "double-colon",
+   "description": "An empty field.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query::v=1\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "malformed"
+    }
+   ]
+  },
+  {
+   "id": "field-without-equals",
+   "description": "A field without =.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:v\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "malformed"
+    }
+   ]
+  },
+  {
+   "id": "empty-key",
+   "description": "A field with no key.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:=1\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "malformed"
+    }
+   ]
+  },
+  {
+   "id": "empty-value",
+   "description": "A field with no value.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:v=\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "malformed"
+    }
+   ]
+  },
+  {
+   "id": "uppercase-verb",
+   "description": "Verbs are lower case.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;Query\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "malformed"
+    }
+   ]
+  },
+  {
+   "id": "uppercase-key",
+   "description": "Keys are lower case.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:V=1\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "malformed"
+    }
+   ]
+  },
+  {
+   "id": "space",
+   "description": "No spaces anywhere.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query :v=1\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "malformed"
+    }
+   ]
+  },
+  {
+   "id": "equals-in-value",
+   "description": "= is not a value character.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:x=a=b\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "malformed"
+    }
+   ]
+  },
+  {
+   "id": "semicolon-in-value",
+   "description": "; is not a value character.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:x=a;b\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "malformed"
+    }
+   ]
+  },
+  {
+   "id": "question-mark",
+   "description": "The old ? query form is not v1 grammar.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;?\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "malformed"
+    }
+   ]
+  },
+  {
+   "id": "verb-25",
+   "description": "A verb longer than 24 bytes.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;qqqqqqqqqqqqqqqqqqqqqqqqq\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "malformed"
+    }
+   ]
+  },
+  {
+   "id": "key-33",
+   "description": "A key longer than 32 bytes.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk=1\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "malformed"
+    }
+   ]
+  },
+  {
+   "id": "value-65",
+   "description": "A value longer than 64 bytes.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:x=VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "malformed"
+    }
+   ]
+  },
+  {
+   "id": "tab",
+   "description": "A control character in the body.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:x=a\tb\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "malformed"
+    }
+   ]
+  },
+  {
+   "id": "no-semicolon-bel",
+   "description": "ESC ] 5377 with no ; is addressed to us but is not a frame.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377\u0007"
+    }
+   ],
+   "expect": [
+    {
+     "error": "malformed"
+    }
+   ]
+  },
+  {
+   "id": "no-semicolon-st",
+   "description": "The same, ended by ST.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "malformed"
+    }
+   ]
+  },
+  {
+   "id": "colon-instead-of-semicolon",
+   "description": "ESC ] 5377 : is not a frame.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377:query\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "malformed"
+    }
+   ]
+  },
+  {
+   "id": "malformed-beats-unknown-verb",
+   "description": "Grammar is checked before the verb is looked up.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;Ping:x\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "malformed"
+    }
+   ]
+  },
+  {
+   "id": "malformed-to-program",
+   "description": "Grammar faults reject frames from the host too.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;repaint:rseq=1:\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "malformed"
+    }
+   ]
+  },
+  {
+   "id": "utf8-in-value",
+   "description": "Bytes above 0x7f are not value characters.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:x="
+    },
+    {
+     "hex": "c3a9"
+    },
+    {
+     "text": "\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "malformed"
+    }
+   ]
+  },
+  {
+   "id": "c1-st-is-not-a-terminator",
+   "description": "0x9c is not ST (7-bit framing only): it is a bad byte inside the frame.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query"
+    },
+    {
+     "hex": "9c"
+    },
+    {
+     "text": "\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "malformed"
+    }
+   ]
+  },
+  {
+   "id": "nul-in-body",
+   "description": "NUL inside the body.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query"
+    },
+    {
+     "hex": "00"
+    },
+    {
+     "text": "\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "malformed"
+    }
+   ]
+  },
+  {
+   "id": "unknown-verb",
+   "description": "A well-formed verb this version does not define.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;ping\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "unknown_verb"
+    }
+   ]
+  },
+  {
+   "id": "unknown-verb-digit",
+   "description": "query2 is not query.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query2:v=1\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "unknown_verb"
+    }
+   ]
+  },
+  {
+   "id": "unknown-verb-to-program",
+   "description": "Unknown verbs from the host are rejected too.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;hello:v=1\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "unknown_verb"
+    }
+   ]
+  },
+  {
+   "id": "echo-capabilities-on-output",
+   "description": "A host-to-program verb printed on the program's output: the host never answers or acts on it.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;capabilities:v=1:features=presence\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "wrong_direction"
+    }
+   ]
+  },
+  {
+   "id": "echo-subscribed-on-output",
+   "description": "A host-to-program verb printed on the program's output: the host never answers or acts on it.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;subscribed:v=1:features=none\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "wrong_direction"
+    }
+   ]
+  },
+  {
+   "id": "echo-attached-on-output",
+   "description": "A host-to-program verb printed on the program's output: the host never answers or acts on it.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;attached:event=adopt:gen=1:loss=none:cols=80:rows=24\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "wrong_direction"
+    }
+   ]
+  },
+  {
+   "id": "echo-presence-on-output",
+   "description": "A host-to-program verb printed on the program's output: the host never answers or acts on it.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;presence:viewers=1:active=1:pseq=1\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "wrong_direction"
+    }
+   ]
+  },
+  {
+   "id": "echo-repaint-on-output",
+   "description": "A host-to-program verb printed on the program's output: the host never answers or acts on it.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;repaint:rseq=1\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "wrong_direction"
+    }
+   ]
+  },
+  {
+   "id": "echo-query-on-input",
+   "description": "A program-to-host verb on the program's input (a pasted lookalike, or an echo): ignored, never echoed.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;query:v=1\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "wrong_direction"
+    }
+   ]
+  },
+  {
+   "id": "echo-subscribe-on-input",
+   "description": "A program-to-host verb on the program's input (a pasted lookalike, or an echo): ignored, never echoed.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;subscribe:features=presence\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "wrong_direction"
+    }
+   ]
+  },
+  {
+   "id": "echo-unsubscribe-on-input",
+   "description": "A program-to-host verb on the program's input (a pasted lookalike, or an echo): ignored, never echoed.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;unsubscribe\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "wrong_direction"
+    }
+   ]
+  },
+  {
+   "id": "wrong-direction-beats-version",
+   "description": "Direction is checked before the version.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;capabilities:v=2:features=presence\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "wrong_direction"
+    }
+   ]
+  },
+  {
+   "id": "bel-from-host",
+   "description": "Frames from the host must end with ESC \\.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;repaint:rseq=1\u0007"
+    }
+   ],
+   "expect": [
+    {
+     "error": "wrong_terminator"
+    }
+   ]
+  },
+  {
+   "id": "bel-from-host-beats-version",
+   "description": "The terminator is checked before the version.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;repaint:v=2:rseq=1\u0007"
+    }
+   ],
+   "expect": [
+    {
+     "error": "wrong_terminator"
+    }
+   ]
+  },
+  {
+   "id": "duplicate-v",
+   "description": "A key twice.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:v=1:v=1\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "duplicate_key"
+    }
+   ]
+  },
+  {
+   "id": "duplicate-unknown-key",
+   "description": "Unknown keys may not repeat either.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:x=1:x=2\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "duplicate_key"
+    }
+   ]
+  },
+  {
+   "id": "duplicate-features",
+   "description": "Even identical repeats.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;subscribe:features=presence:features=presence\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "duplicate_key"
+    }
+   ]
+  },
+  {
+   "id": "duplicate-beats-version",
+   "description": "Duplicates are checked before the version.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:v=2:v=2\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "duplicate_key"
+    }
+   ]
+  },
+  {
+   "id": "duplicate-on-event",
+   "description": "Duplicates on host frames.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;repaint:rseq=1:rseq=2\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "duplicate_key"
+    }
+   ]
+  },
+  {
+   "id": "version-2",
+   "description": "An unsupported version: rejected, so the host stays silent.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:v=2\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "unsupported_version"
+    }
+   ]
+  },
+  {
+   "id": "version-0",
+   "description": "Version 0 does not exist.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:v=0\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "unsupported_version"
+    }
+   ]
+  },
+  {
+   "id": "version-huge",
+   "description": "A version too big for any integer is still just unsupported.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:v=99999999999999999999999\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "unsupported_version"
+    }
+   ]
+  },
+  {
+   "id": "version-beats-missing-field",
+   "description": "The version is checked before required fields.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;subscribe:v=2\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "unsupported_version"
+    }
+   ]
+  },
+  {
+   "id": "version-on-event",
+   "description": "v other than 1 on an event.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;repaint:v=3:rseq=1\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "unsupported_version"
+    }
+   ]
+  },
+  {
+   "id": "version-leading-zero",
+   "description": "v=01 is not a canonical number.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:v=01\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "invalid_value"
+    }
+   ]
+  },
+  {
+   "id": "version-not-a-number",
+   "description": "v=x.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:v=x\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "invalid_value"
+    }
+   ]
+  },
+  {
+   "id": "nonce-33",
+   "description": "A known field with a value it may not have.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:nonce=NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "invalid_value"
+    }
+   ]
+  },
+  {
+   "id": "nonce-comma",
+   "description": "A known field with a value it may not have.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:nonce=a,b\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "invalid_value"
+    }
+   ]
+  },
+  {
+   "id": "nonce-slash",
+   "description": "A known field with a value it may not have.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;subscribe:features=presence:nonce=a/b\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "invalid_value"
+    }
+   ]
+  },
+  {
+   "id": "features-empty-token-first",
+   "description": "A known field with a value it may not have.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;subscribe:features=,presence\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "invalid_value"
+    }
+   ]
+  },
+  {
+   "id": "features-empty-token-last",
+   "description": "A known field with a value it may not have.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;subscribe:features=presence,\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "invalid_value"
+    }
+   ]
+  },
+  {
+   "id": "features-only-commas",
+   "description": "A known field with a value it may not have.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;subscribe:features=,\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "invalid_value"
+    }
+   ]
+  },
+  {
+   "id": "features-none-with-others",
+   "description": "A known field with a value it may not have.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;subscribe:features=none,presence\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "invalid_value"
+    }
+   ]
+  },
+  {
+   "id": "features-none-twice",
+   "description": "A known field with a value it may not have.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;subscribe:features=none,none\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "invalid_value"
+    }
+   ]
+  },
+  {
+   "id": "capabilities-bad-features",
+   "description": "A known field with a value it may not have.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;capabilities:v=1:features=attached,,repaint\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "invalid_value"
+    }
+   ]
+  },
+  {
+   "id": "event-unknown",
+   "description": "A known field with a value it may not have.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;attached:event=migrate:gen=1:loss=none:cols=80:rows=24\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "invalid_value"
+    }
+   ]
+  },
+  {
+   "id": "loss-unknown",
+   "description": "A known field with a value it may not have.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;attached:event=adopt:gen=1:loss=partial:cols=80:rows=24\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "invalid_value"
+    }
+   ]
+  },
+  {
+   "id": "gen-zero",
+   "description": "A known field with a value it may not have.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;attached:event=adopt:gen=0:loss=none:cols=80:rows=24\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "invalid_value"
+    }
+   ]
+  },
+  {
+   "id": "gen-leading-zero",
+   "description": "A known field with a value it may not have.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;attached:event=adopt:gen=01:loss=none:cols=80:rows=24\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "invalid_value"
+    }
+   ]
+  },
+  {
+   "id": "gen-overflow",
+   "description": "A known field with a value it may not have.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;attached:event=adopt:gen=18446744073709551616:loss=none:cols=80:rows=24\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "invalid_value"
+    }
+   ]
+  },
+  {
+   "id": "cols-overflow",
+   "description": "A known field with a value it may not have.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;attached:event=adopt:gen=1:loss=none:cols=65536:rows=24\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "invalid_value"
+    }
+   ]
+  },
+  {
+   "id": "rows-not-a-number",
+   "description": "A known field with a value it may not have.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;attached:event=adopt:gen=1:loss=none:cols=80:rows=24x\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "invalid_value"
+    }
+   ]
+  },
+  {
+   "id": "viewers-overflow",
+   "description": "A known field with a value it may not have.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;presence:viewers=4294967296:active=0:pseq=1\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "invalid_value"
+    }
+   ]
+  },
+  {
+   "id": "active-2",
+   "description": "A known field with a value it may not have.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;presence:viewers=1:active=2:pseq=1\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "invalid_value"
+    }
+   ]
+  },
+  {
+   "id": "active-without-viewers",
+   "description": "A known field with a value it may not have.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;presence:viewers=0:active=1:pseq=1\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "invalid_value"
+    }
+   ]
+  },
+  {
+   "id": "pseq-zero",
+   "description": "A known field with a value it may not have.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;presence:viewers=1:active=0:pseq=0\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "invalid_value"
+    }
+   ]
+  },
+  {
+   "id": "presence-reason-unknown",
+   "description": "A known field with a value it may not have.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;presence:viewers=1:active=0:pseq=1:reason=other\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "invalid_value"
+    }
+   ]
+  },
+  {
+   "id": "repaint-reason-of-presence",
+   "description": "A known field with a value it may not have.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;repaint:rseq=1:reason=attach\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "invalid_value"
+    }
+   ]
+  },
+  {
+   "id": "rseq-zero",
+   "description": "A known field with a value it may not have.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;repaint:rseq=0\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "invalid_value"
+    }
+   ]
+  },
+  {
+   "id": "invalid-value-beats-missing-field",
+   "description": "A known field with a value it may not have.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;attached:event=migrate\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "invalid_value"
+    }
+   ]
+  },
+  {
+   "id": "subscribe-without-features",
+   "description": "A field the verb requires is absent.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;subscribe:v=1:nonce=a\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "missing_field"
+    }
+   ]
+  },
+  {
+   "id": "capabilities-without-features",
+   "description": "A field the verb requires is absent.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;capabilities:v=1\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "missing_field"
+    }
+   ]
+  },
+  {
+   "id": "subscribed-without-features",
+   "description": "A field the verb requires is absent.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;subscribed:v=1:nonce=a\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "missing_field"
+    }
+   ]
+  },
+  {
+   "id": "attached-without-rows",
+   "description": "A field the verb requires is absent.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;attached:event=adopt:gen=1:loss=none:cols=80\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "missing_field"
+    }
+   ]
+  },
+  {
+   "id": "presence-without-pseq",
+   "description": "A field the verb requires is absent.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;presence:viewers=1:active=1\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "missing_field"
+    }
+   ]
+  },
+  {
+   "id": "presence-without-active",
+   "description": "A field the verb requires is absent.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;presence:viewers=1:pseq=1\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "missing_field"
+    }
+   ]
+  },
+  {
+   "id": "repaint-without-rseq",
+   "description": "A field the verb requires is absent.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;repaint:reason=switch\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "missing_field"
+    }
+   ]
+  }
+ ]
+}

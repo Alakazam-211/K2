@@ -1,0 +1,1034 @@
+{
+ "format": "osc-5377-vectors/1",
+ "kind": "scan",
+ "description": "Frames in a stream: reads split anywhere, text and other sequences around frames, nesting, aborts, truncation, gaps, liveness and the 1,024-byte cap.",
+ "cases": [
+  {
+   "id": "text-around",
+   "description": "A frame between ordinary text.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "hello \u001b]5377;query\u001b\\ world"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "query"
+     }
+    }
+   ]
+  },
+  {
+   "id": "two-frames-one-read",
+   "description": "Two frames in one read are reported in order.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:nonce=a\u001b\\\u001b]5377;unsubscribe\u0007"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "query",
+      "nonce": "a"
+     }
+    },
+    {
+     "message": {
+      "verb": "unsubscribe"
+     }
+    }
+   ]
+  },
+  {
+   "id": "split-in-terminator",
+   "description": "A read ends between ESC and \\ of the terminator.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query"
+    },
+    {
+     "text": "\u001b"
+    },
+    {
+     "text": "\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "query"
+     }
+    }
+   ]
+  },
+  {
+   "id": "split-in-prefix",
+   "description": "Reads end inside ESC ] 5377 ;.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b"
+    },
+    {
+     "text": "]53"
+    },
+    {
+     "text": "77;"
+    },
+    {
+     "text": "query\u0007"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "query"
+     }
+    }
+   ]
+  },
+  {
+   "id": "split-in-value",
+   "description": "A read ends inside a value.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;presence:viewers=1"
+    },
+    {
+     "text": "2:active=1:pseq=4\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "presence",
+      "viewers": "12",
+      "active": "1",
+      "pseq": "4"
+     }
+    }
+   ]
+  },
+  {
+   "id": "one-byte-reads",
+   "description": "Every byte its own read.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b"
+    },
+    {
+     "text": "]"
+    },
+    {
+     "text": "5"
+    },
+    {
+     "text": "3"
+    },
+    {
+     "text": "7"
+    },
+    {
+     "text": "7"
+    },
+    {
+     "text": ";"
+    },
+    {
+     "text": "s"
+    },
+    {
+     "text": "u"
+    },
+    {
+     "text": "b"
+    },
+    {
+     "text": "s"
+    },
+    {
+     "text": "c"
+    },
+    {
+     "text": "r"
+    },
+    {
+     "text": "i"
+    },
+    {
+     "text": "b"
+    },
+    {
+     "text": "e"
+    },
+    {
+     "text": ":"
+    },
+    {
+     "text": "f"
+    },
+    {
+     "text": "e"
+    },
+    {
+     "text": "a"
+    },
+    {
+     "text": "t"
+    },
+    {
+     "text": "u"
+    },
+    {
+     "text": "r"
+    },
+    {
+     "text": "e"
+    },
+    {
+     "text": "s"
+    },
+    {
+     "text": "="
+    },
+    {
+     "text": "r"
+    },
+    {
+     "text": "e"
+    },
+    {
+     "text": "p"
+    },
+    {
+     "text": "a"
+    },
+    {
+     "text": "i"
+    },
+    {
+     "text": "n"
+    },
+    {
+     "text": "t"
+    },
+    {
+     "text": "\u001b"
+    },
+    {
+     "text": "\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "subscribe",
+      "features": [
+       "repaint"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "other-osc-before",
+   "description": "A title OSC, then a frame.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]0;title\u0007\u001b]5377;query\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "query"
+     }
+    }
+   ]
+  },
+  {
+   "id": "frame-text-inside-other-osc",
+   "description": "5377; inside another OSC's text is not a frame.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]2;5377;query\u0007"
+    }
+   ],
+   "expect": []
+  },
+  {
+   "id": "other-numbers",
+   "description": "53770, 537, 05377 and 5378 are other OSCs.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]53770;query\u0007\u001b]537;query\u0007\u001b]05377;query\u001b\\\u001b]5378;query\u001b\\"
+    }
+   ],
+   "expect": []
+  },
+  {
+   "id": "huge-other-osc",
+   "description": "A 100,000-byte clipboard OSC passes by unstored, and the frame after it is found.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]52;c;"
+    },
+    {
+     "text": "QUFB",
+     "repeat": "25000"
+    },
+    {
+     "text": "\u0007\u001b]5377;query\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "query"
+     }
+    }
+   ]
+  },
+  {
+   "id": "csi-around",
+   "description": "Synchronized-output CSIs around a frame.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b[?2026h\u001b]5377;repaint:rseq=2\u001b\\\u001b[?2026l"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "repaint",
+      "rseq": "2"
+     }
+    }
+   ]
+  },
+  {
+   "id": "esc-esc",
+   "description": "A second ESC restarts the sequence.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b\u001b]5377;query\u0007"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "query"
+     }
+    }
+   ]
+  },
+  {
+   "id": "plain-text-lookalike",
+   "description": "]5377;query without ESC is text.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "]5377;query\u0007"
+    }
+   ],
+   "expect": []
+  },
+  {
+   "id": "nested-frame",
+   "description": "A frame inside a frame: the ESC aborts the outer one, and the inner one stands alone.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query\u001b]5377;unsubscribe\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "aborted"
+    },
+    {
+     "message": {
+      "verb": "unsubscribe"
+     }
+    }
+   ]
+  },
+  {
+   "id": "nested-other-osc",
+   "description": "Another OSC begun inside a frame aborts the frame.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query\u001b]0;x\u0007"
+    }
+   ],
+   "expect": [
+    {
+     "error": "aborted"
+    }
+   ]
+  },
+  {
+   "id": "multiplexer-passthrough",
+   "description": "A frame wrapped for multiplexer passthrough (doubled ESCs inside a DCS) is not a frame: multiplexers end OSC 5377 per pane.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001bPtmux;\u001b\u001b]5377;query\u001b\u001b\\\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "aborted"
+    }
+   ]
+  },
+  {
+   "id": "after-dcs",
+   "description": "An ESC ends a DCS as it would in a terminal's parser, so a frame right after it is a frame.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001bP1$r\u001b]5377;query\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "query"
+     }
+    }
+   ]
+  },
+  {
+   "id": "can-aborts",
+   "description": "CAN aborts a frame; the next frame is found.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query\u0018\u001b]5377;query\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "aborted"
+    },
+    {
+     "message": {
+      "verb": "query"
+     }
+    }
+   ]
+  },
+  {
+   "id": "sub-aborts",
+   "description": "SUB aborts a frame.",
+   "direction": "to_program",
+   "input": [
+    {
+     "text": "\u001b]5377;repaint:rseq=1\u001a"
+    }
+   ],
+   "expect": [
+    {
+     "error": "aborted"
+    }
+   ]
+  },
+  {
+   "id": "csi-aborts",
+   "description": "ESC [ inside a frame aborts it.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query\u001b[0m"
+    }
+   ],
+   "expect": [
+    {
+     "error": "aborted"
+    }
+   ]
+  },
+  {
+   "id": "no-semicolon-can",
+   "description": "ESC ] 5377 then CAN.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377\u0018"
+    }
+   ],
+   "expect": [
+    {
+     "error": "aborted"
+    }
+   ]
+  },
+  {
+   "id": "truncated-body",
+   "description": "Input ends inside a frame: nothing reported yet.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;subscribe:features=pres"
+    }
+   ],
+   "expect": [],
+   "in_frame": true
+  },
+  {
+   "id": "truncated-in-terminator",
+   "description": "Input ends after the ESC of the terminator.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query\u001b"
+    }
+   ],
+   "expect": [],
+   "in_frame": true
+  },
+  {
+   "id": "truncated-prefix",
+   "description": "Input ends inside the number: not yet a frame.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]537"
+    }
+   ],
+   "expect": []
+  },
+  {
+   "id": "truncated-number",
+   "description": "Input ends after the number, before ;.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377"
+    }
+   ],
+   "expect": []
+  },
+  {
+   "id": "gap-interrupts",
+   "description": "A gap discards the partial frame; its tail is text.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;que"
+    },
+    {
+     "gap": true
+    },
+    {
+     "text": "ry\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "interrupted"
+    }
+   ]
+  },
+  {
+   "id": "gap-then-frame",
+   "description": "After a gap, a new frame is found.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;que"
+    },
+    {
+     "gap": true
+    },
+    {
+     "text": "\u001b]5377;query\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "interrupted"
+    },
+    {
+     "message": {
+      "verb": "query"
+     }
+    }
+   ]
+  },
+  {
+   "id": "gap-in-terminator",
+   "description": "A gap between ESC and \\.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query\u001b"
+    },
+    {
+     "gap": true
+    },
+    {
+     "text": "\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "interrupted"
+    }
+   ]
+  },
+  {
+   "id": "gap-idle",
+   "description": "A gap outside a frame reports nothing.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "text"
+    },
+    {
+     "gap": true
+    },
+    {
+     "text": "\u001b]5377;query\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "query"
+     }
+    }
+   ]
+  },
+  {
+   "id": "gap-in-prefix",
+   "description": "A gap inside ESC ] 53 forgets it.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]53"
+    },
+    {
+     "gap": true
+    },
+    {
+     "text": "77;query\u0007"
+    }
+   ],
+   "expect": []
+  },
+  {
+   "id": "replayed-frame",
+   "description": "A frame from replayed output never counts.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query\u001b\\",
+     "live": false
+    }
+   ],
+   "expect": [
+    {
+     "error": "not_live"
+    }
+   ]
+  },
+  {
+   "id": "replay-to-live",
+   "description": "A frame that starts in replay and ends live.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;sub",
+     "live": false
+    },
+    {
+     "text": "scribe:features=presence\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "not_live"
+    }
+   ]
+  },
+  {
+   "id": "live-to-replay",
+   "description": "A frame that starts live and ends in replay.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query"
+    },
+    {
+     "text": "\u001b\\",
+     "live": false
+    }
+   ],
+   "expect": [
+    {
+     "error": "not_live"
+    }
+   ]
+  },
+  {
+   "id": "replayed-esc",
+   "description": "Only the ESC was replayed.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b",
+     "live": false
+    },
+    {
+     "text": "]5377;query\u0007"
+    }
+   ],
+   "expect": [
+    {
+     "error": "not_live"
+    }
+   ]
+  },
+  {
+   "id": "replayed-terminator-esc",
+   "description": "Only the terminator's ESC was replayed.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query"
+    },
+    {
+     "text": "\u001b",
+     "live": false
+    },
+    {
+     "text": "\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "not_live"
+    }
+   ]
+  },
+  {
+   "id": "replay-then-live",
+   "description": "Replayed text, then a live frame.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "old output",
+     "live": false
+    },
+    {
+     "text": "\u001b]5377;query\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "query"
+     }
+    }
+   ]
+  },
+  {
+   "id": "replay-abort-then-live",
+   "description": "A replayed partial frame is aborted by the next live frame's ESC, which starts clean.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;que",
+     "live": false
+    },
+    {
+     "text": "\u001b]5377;query\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "aborted"
+    },
+    {
+     "message": {
+      "verb": "query"
+     }
+    }
+   ]
+  },
+  {
+   "id": "size-1024-st",
+   "description": "Exactly 1,024 bytes with ESC \\: allowed.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:k000=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k001=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k002=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k003=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k004=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k005=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k006=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k007=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k008=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k009=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k010=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k011=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k012=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k013=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k014=aaaaaaaaaaaaaaaaaaaaaaaa\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "query"
+     }
+    }
+   ]
+  },
+  {
+   "id": "size-1025-st",
+   "description": "1,025 bytes with ESC \\: overlong.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:k000=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k001=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k002=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k003=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k004=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k005=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k006=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k007=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k008=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k009=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k010=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k011=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k012=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k013=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k014=aaaaaaaaaaaaaaaaaaaaaaaaa\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "overlong"
+    }
+   ]
+  },
+  {
+   "id": "size-1024-bel",
+   "description": "Exactly 1,024 bytes with BEL: allowed.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:k000=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k001=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k002=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k003=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k004=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k005=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k006=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k007=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k008=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k009=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k010=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k011=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k012=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k013=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k014=aaaaaaaaaaaaaaaaaaaaaaaaa\u0007"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "query"
+     }
+    }
+   ]
+  },
+  {
+   "id": "size-1025-bel",
+   "description": "1,025 bytes with BEL: overlong.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:k000=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k001=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k002=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k003=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k004=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k005=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k006=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k007=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k008=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k009=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k010=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k011=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k012=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k013=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k014=aaaaaaaaaaaaaaaaaaaaaaaaaa\u0007"
+    }
+   ],
+   "expect": [
+    {
+     "error": "overlong"
+    }
+   ]
+  },
+  {
+   "id": "size-1024-split",
+   "description": "The 1,024-byte frame split in three reads.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:k000=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k001=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k002=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k003=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k004=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k005=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k006=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+     "text": "aa:k007=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k008=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k009=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k010=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k011=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k012=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k013=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k014=aaaaaaaaaaaaaaaaaaaaaaaa\u001b"
+    },
+    {
+     "text": "\\"
+    }
+   ],
+   "expect": [
+    {
+     "message": {
+      "verb": "query"
+     }
+    }
+   ]
+  },
+  {
+   "id": "huge-frame",
+   "description": "A 100,000-byte frame is reported once, as overlong.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:x="
+    },
+    {
+     "text": "a",
+     "repeat": "100000"
+    },
+    {
+     "text": "\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "overlong"
+    }
+   ]
+  },
+  {
+   "id": "overlong-then-frame",
+   "description": "Overlong, then the next frame is found.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:k000=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k001=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k002=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k003=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k004=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k005=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k006=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k007=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k008=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k009=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k010=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k011=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k012=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k013=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:k014=aaaaaaaaaaaaaaaaaaaaaaaaa\u001b\\"
+    },
+    {
+     "text": "\u001b]5377;query\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "overlong"
+    },
+    {
+     "message": {
+      "verb": "query"
+     }
+    }
+   ]
+  },
+  {
+   "id": "overlong-can",
+   "description": "An overlong frame aborted by CAN is overlong.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:x="
+    },
+    {
+     "text": "a",
+     "repeat": "2000"
+    },
+    {
+     "text": "\u0018"
+    }
+   ],
+   "expect": [
+    {
+     "error": "overlong"
+    }
+   ]
+  },
+  {
+   "id": "overlong-nested",
+   "description": "An overlong frame cut by the next frame's ESC.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:x="
+    },
+    {
+     "text": "a",
+     "repeat": "2000"
+    },
+    {
+     "text": "\u001b]5377;query\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "overlong"
+    },
+    {
+     "message": {
+      "verb": "query"
+     }
+    }
+   ]
+  },
+  {
+   "id": "overlong-gap",
+   "description": "An overlong frame cut by a gap.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:x="
+    },
+    {
+     "text": "a",
+     "repeat": "2000"
+    },
+    {
+     "gap": true
+    }
+   ],
+   "expect": [
+    {
+     "error": "overlong"
+    }
+   ]
+  },
+  {
+   "id": "overlong-unterminated",
+   "description": "An overlong frame still open at the end of input.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:x="
+    },
+    {
+     "text": "a",
+     "repeat": "2000"
+    }
+   ],
+   "expect": [],
+   "in_frame": true
+  },
+  {
+   "id": "overlong-beats-not-live",
+   "description": "Overlong is reported before not_live.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;query:x=",
+     "live": false
+    },
+    {
+     "text": "a",
+     "repeat": "2000"
+    },
+    {
+     "text": "\u001b\\"
+    }
+   ],
+   "expect": [
+    {
+     "error": "overlong"
+    }
+   ]
+  },
+  {
+   "id": "not-live-beats-malformed",
+   "description": "not_live is reported before grammar faults.",
+   "direction": "to_host",
+   "input": [
+    {
+     "text": "\u001b]5377;Query\u001b\\",
+     "live": false
+    }
+   ],
+   "expect": [
+    {
+     "error": "not_live"
+    }
+   ]
+  }
+ ]
+}

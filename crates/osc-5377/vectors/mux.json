@@ -1,0 +1,138 @@
+{
+ "format": "osc-5377-vectors/1",
+ "kind": "mux",
+ "description": "A multiplexer's inner pane: combining the outer clients that show it.",
+ "cases": [
+  {
+   "id": "no-clients",
+   "description": "Nobody shows the pane.",
+   "views": [],
+   "expect": {
+    "viewers": "0",
+    "active": "0"
+   }
+  },
+  {
+   "id": "hidden-and-shown",
+   "description": "A hidden client never takes the pane to 0 while another shows it.",
+   "views": [
+    {
+     "viewers": "0",
+     "active": "0"
+    },
+    {
+     "viewers": "1",
+     "active": "1"
+    }
+   ],
+   "expect": {
+    "viewers": "1",
+    "active": "1"
+   }
+  },
+  {
+   "id": "hidden-after-shown",
+   "description": "Order does not matter.",
+   "views": [
+    {
+     "viewers": "2",
+     "active": "1"
+    },
+    {
+     "viewers": "0",
+     "active": "0"
+    }
+   ],
+   "expect": {
+    "viewers": "2",
+    "active": "1"
+   }
+  },
+  {
+   "id": "two-shown",
+   "description": "Viewers add up; active if any is.",
+   "views": [
+    {
+     "viewers": "1",
+     "active": "0"
+    },
+    {
+     "viewers": "2",
+     "active": "1"
+    }
+   ],
+   "expect": {
+    "viewers": "3",
+    "active": "1"
+   }
+  },
+  {
+   "id": "all-hidden",
+   "description": "Every client hidden: headless.",
+   "views": [
+    {
+     "viewers": "0",
+     "active": "0"
+    },
+    {
+     "viewers": "0",
+     "active": "0"
+    }
+   ],
+   "expect": {
+    "viewers": "0",
+    "active": "0"
+   }
+  },
+  {
+   "id": "passive",
+   "description": "Viewers but none active.",
+   "views": [
+    {
+     "viewers": "1",
+     "active": "0"
+    },
+    {
+     "viewers": "1",
+     "active": "0"
+    }
+   ],
+   "expect": {
+    "viewers": "2",
+    "active": "0"
+   }
+  },
+  {
+   "id": "active-without-viewers",
+   "description": "An inconsistent client (active with no viewers) does not make the pane active.",
+   "views": [
+    {
+     "viewers": "0",
+     "active": "1"
+    }
+   ],
+   "expect": {
+    "viewers": "0",
+    "active": "0"
+   }
+  },
+  {
+   "id": "saturates",
+   "description": "The sum stops at the largest u32.",
+   "views": [
+    {
+     "viewers": "4294967295",
+     "active": "0"
+    },
+    {
+     "viewers": "1",
+     "active": "0"
+    }
+   ],
+   "expect": {
+    "viewers": "4294967295",
+    "active": "0"
+   }
+  }
+ ]
+}

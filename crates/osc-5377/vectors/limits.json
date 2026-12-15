@@ -1,0 +1,245 @@
+{
+ "format": "osc-5377-vectors/1",
+ "kind": "limits",
+ "description": "A host's rate hooks: the reply limit, notice spacing, and the coalescing notice queue.",
+ "cases": [
+  {
+   "id": "replies",
+   "description": "At most 4 replies in any 1,000 ms; a refused attempt does not count.",
+   "limit": "replies",
+   "attempts_ms": [
+    "0",
+    "10",
+    "20",
+    "30",
+    "40",
+    "999",
+    "1000",
+    "1001",
+    "1010"
+   ],
+   "allowed": [
+    true,
+    true,
+    true,
+    true,
+    false,
+    false,
+    true,
+    false,
+    true
+   ]
+  },
+  {
+   "id": "presence",
+   "description": "presence at least 150 ms apart.",
+   "limit": "presence",
+   "attempts_ms": [
+    "0",
+    "149",
+    "150",
+    "299",
+    "300"
+   ],
+   "allowed": [
+    true,
+    false,
+    true,
+    false,
+    true
+   ]
+  },
+  {
+   "id": "repaint",
+   "description": "repaint at most once a second.",
+   "limit": "repaint",
+   "attempts_ms": [
+    "0",
+    "500",
+    "999",
+    "1000",
+    "1500",
+    "2000"
+   ],
+   "allowed": [
+    true,
+    false,
+    false,
+    true,
+    false,
+    true
+   ]
+  },
+  {
+   "id": "clock-back",
+   "description": "A time before the last allowed one waits for the window after it.",
+   "limit": "repaint",
+   "attempts_ms": [
+    "5000",
+    "100",
+    "5999",
+    "6000"
+   ],
+   "allowed": [
+    true,
+    false,
+    false,
+    true
+   ]
+  },
+  {
+   "id": "queue-coalesce-presence",
+   "description": "Presence changes inside 150 ms: only the newest leaves, when the time has passed.",
+   "steps": [
+    {
+     "push": "\u001b]5377;presence:viewers=1:active=1:pseq=1\u001b\\",
+     "queued": true
+    },
+    {
+     "pop_at_ms": "0",
+     "expect": "\u001b]5377;presence:viewers=1:active=1:pseq=1\u001b\\"
+    },
+    {
+     "push": "\u001b]5377;presence:viewers=2:active=1:pseq=2\u001b\\",
+     "queued": true
+    },
+    {
+     "push": "\u001b]5377;presence:viewers=0:active=0:pseq=3\u001b\\",
+     "queued": true
+    },
+    {
+     "pop_at_ms": "100",
+     "expect": null
+    },
+    {
+     "next_ready_at_ms": "100",
+     "expect": "150"
+    },
+    {
+     "pop_at_ms": "150",
+     "expect": "\u001b]5377;presence:viewers=0:active=0:pseq=3\u001b\\"
+    },
+    {
+     "pop_at_ms": "150",
+     "expect": null
+    },
+    {
+     "next_ready_at_ms": "150",
+     "expect": null
+    }
+   ]
+  },
+  {
+   "id": "queue-older-refused",
+   "description": "A notice older than the one waiting is refused.",
+   "steps": [
+    {
+     "push": "\u001b]5377;presence:viewers=1:active=1:pseq=5\u001b\\",
+     "queued": true
+    },
+    {
+     "push": "\u001b]5377;presence:viewers=1:active=1:pseq=4\u001b\\",
+     "queued": false
+    },
+    {
+     "pop_at_ms": "0",
+     "expect": "\u001b]5377;presence:viewers=1:active=1:pseq=5\u001b\\"
+    }
+   ]
+  },
+  {
+   "id": "queue-order",
+   "description": "attached first, then presence, then repaint.",
+   "steps": [
+    {
+     "push": "\u001b]5377;repaint:rseq=1\u001b\\",
+     "queued": true
+    },
+    {
+     "push": "\u001b]5377;presence:viewers=1:active=1:pseq=1\u001b\\",
+     "queued": true
+    },
+    {
+     "push": "\u001b]5377;attached:event=adopt:gen=1:loss=none:cols=80:rows=24\u001b\\",
+     "queued": true
+    },
+    {
+     "pop_at_ms": "0",
+     "expect": "\u001b]5377;attached:event=adopt:gen=1:loss=none:cols=80:rows=24\u001b\\"
+    },
+    {
+     "pop_at_ms": "0",
+     "expect": "\u001b]5377;presence:viewers=1:active=1:pseq=1\u001b\\"
+    },
+    {
+     "pop_at_ms": "0",
+     "expect": "\u001b]5377;repaint:rseq=1\u001b\\"
+    },
+    {
+     "pop_at_ms": "0",
+     "expect": null
+    }
+   ]
+  },
+  {
+   "id": "queue-repaint-coalesce",
+   "description": "Repaints inside a second become one.",
+   "steps": [
+    {
+     "push": "\u001b]5377;repaint:rseq=1\u001b\\",
+     "queued": true
+    },
+    {
+     "pop_at_ms": "0",
+     "expect": "\u001b]5377;repaint:rseq=1\u001b\\"
+    },
+    {
+     "push": "\u001b]5377;repaint:rseq=2\u001b\\",
+     "queued": true
+    },
+    {
+     "pop_at_ms": "500",
+     "expect": null
+    },
+    {
+     "push": "\u001b]5377;repaint:rseq=3:reason=switch\u001b\\",
+     "queued": true
+    },
+    {
+     "next_ready_at_ms": "500",
+     "expect": "1000"
+    },
+    {
+     "pop_at_ms": "1000",
+     "expect": "\u001b]5377;repaint:rseq=3:reason=switch\u001b\\"
+    }
+   ]
+  },
+  {
+   "id": "queue-attached-not-held",
+   "description": "attached is never held back.",
+   "steps": [
+    {
+     "push": "\u001b]5377;attached:event=adopt:gen=1:loss=none:cols=80:rows=24\u001b\\",
+     "queued": true
+    },
+    {
+     "pop_at_ms": "0",
+     "expect": "\u001b]5377;attached:event=adopt:gen=1:loss=none:cols=80:rows=24\u001b\\"
+    },
+    {
+     "push": "\u001b]5377;attached:event=upgrade:gen=2:loss=gap:cols=80:rows=24\u001b\\",
+     "queued": true
+    },
+    {
+     "next_ready_at_ms": "1",
+     "expect": "1"
+    },
+    {
+     "pop_at_ms": "1",
+     "expect": "\u001b]5377;attached:event=upgrade:gen=2:loss=gap:cols=80:rows=24\u001b\\"
+    }
+   ]
+  }
+ ]
+}

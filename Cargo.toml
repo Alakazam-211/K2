@@ -99,6 +99,10 @@ members = [
     # through it (HTTP CONNECT, https://, SOCKS4/4a/5/5h); k5's transport
     # uses it. MIT OR Apache-2.0; its fuzz/ is a workspace of its own.
     "crates/proxy-env",
+    # The OSC 5377 (Terminal Lifecycle and Presence Protocol) reference
+    # parser and its conformance vectors: MIT OR Apache-2.0, no_std, no
+    # dependencies; its fuzz/ is a workspace of its own.
+    "crates/osc-5377",
     # K5's handover helper (K5 Handover.app): receives what K2 0.46.20
     # serves and writes K5's keychain items. Brand k5 only does anything.
     "crates/k5-handover",

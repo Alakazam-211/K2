@@ -1,0 +1,415 @@
+{
+ "format": "osc-5377-vectors/1",
+ "kind": "host",
+ "description": "A host's negotiation: reader consent, replacement and intersection, echo rejection, replay, and the reply limit.",
+ "cases": [
+  {
+   "id": "silent-without-consent",
+   "description": "Without reader consent the host answers nothing and subscribes nothing; with it, it answers.",
+   "supported": [
+    "attached",
+    "presence",
+    "repaint"
+   ],
+   "steps": [
+    {
+     "receive": "\u001b]5377;query:v=1\u001b\\",
+     "at_ms": "0",
+     "reply": null
+    },
+    {
+     "receive": "\u001b]5377;subscribe:features=presence\u001b\\",
+     "at_ms": "0",
+     "reply": null
+    },
+    {
+     "check": {
+      "subscribed": []
+     }
+    },
+    {
+     "consent": true
+    },
+    {
+     "receive": "\u001b]5377;query:v=1\u001b\\",
+     "at_ms": "0",
+     "reply": "\u001b]5377;capabilities:v=1:features=attached,presence,repaint\u001b\\"
+    }
+   ]
+  },
+  {
+   "id": "intersection",
+   "description": "subscribed grants what was asked and is supported; unknown tokens drop out; the nonce is echoed.",
+   "supported": [
+    "attached",
+    "repaint"
+   ],
+   "steps": [
+    {
+     "consent": true
+    },
+    {
+     "receive": "\u001b]5377;subscribe:v=1:features=presence,repaint,future:nonce=x\u001b\\",
+     "at_ms": "0",
+     "reply": "\u001b]5377;subscribed:v=1:features=repaint:nonce=x\u001b\\"
+    },
+    {
+     "check": {
+      "subscribed": [
+       "repaint"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "replacement",
+   "description": "subscribe replaces the whole set; it does not add to it.",
+   "supported": [
+    "attached",
+    "presence",
+    "repaint"
+   ],
+   "steps": [
+    {
+     "consent": true
+    },
+    {
+     "receive": "\u001b]5377;subscribe:features=attached,presence\u001b\\",
+     "at_ms": "0",
+     "reply": "\u001b]5377;subscribed:v=1:features=attached,presence\u001b\\"
+    },
+    {
+     "receive": "\u001b]5377;subscribe:features=repaint\u001b\\",
+     "at_ms": "0",
+     "reply": "\u001b]5377;subscribed:v=1:features=repaint\u001b\\"
+    },
+    {
+     "check": {
+      "subscribed": [
+       "repaint"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "idempotent",
+   "description": "The same subscribe twice gives the same reply and state.",
+   "supported": [
+    "attached",
+    "presence",
+    "repaint"
+   ],
+   "steps": [
+    {
+     "consent": true
+    },
+    {
+     "receive": "\u001b]5377;subscribe:features=presence\u001b\\",
+     "at_ms": "0",
+     "reply": "\u001b]5377;subscribed:v=1:features=presence\u001b\\"
+    },
+    {
+     "receive": "\u001b]5377;subscribe:features=presence\u001b\\",
+     "at_ms": "300",
+     "reply": "\u001b]5377;subscribed:v=1:features=presence\u001b\\"
+    },
+    {
+     "check": {
+      "subscribed": [
+       "presence"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "empty-intersection",
+   "description": "Nothing in common: no subscription, features=none.",
+   "supported": [
+    "attached"
+   ],
+   "steps": [
+    {
+     "consent": true
+    },
+    {
+     "receive": "\u001b]5377;subscribe:features=presence\u001b\\",
+     "at_ms": "0",
+     "reply": "\u001b]5377;subscribed:v=1:features=none\u001b\\"
+    },
+    {
+     "check": {
+      "subscribed": []
+     }
+    }
+   ]
+  },
+  {
+   "id": "features-none",
+   "description": "features=none clears the subscription.",
+   "supported": [
+    "attached",
+    "presence",
+    "repaint"
+   ],
+   "steps": [
+    {
+     "consent": true
+    },
+    {
+     "receive": "\u001b]5377;subscribe:features=presence\u001b\\",
+     "at_ms": "0",
+     "reply": "\u001b]5377;subscribed:v=1:features=presence\u001b\\"
+    },
+    {
+     "receive": "\u001b]5377;subscribe:features=none\u001b\\",
+     "at_ms": "0",
+     "reply": "\u001b]5377;subscribed:v=1:features=none\u001b\\"
+    },
+    {
+     "check": {
+      "subscribed": []
+     }
+    }
+   ]
+  },
+  {
+   "id": "unsubscribe",
+   "description": "unsubscribe clears everything and echoes the nonce.",
+   "supported": [
+    "attached",
+    "presence",
+    "repaint"
+   ],
+   "steps": [
+    {
+     "consent": true
+    },
+    {
+     "receive": "\u001b]5377;subscribe:features=attached,repaint\u001b\\",
+     "at_ms": "0",
+     "reply": "\u001b]5377;subscribed:v=1:features=attached,repaint\u001b\\"
+    },
+    {
+     "receive": "\u001b]5377;unsubscribe:nonce=n\u001b\\",
+     "at_ms": "0",
+     "reply": "\u001b]5377;subscribed:v=1:features=none:nonce=n\u001b\\"
+    },
+    {
+     "check": {
+      "subscribed": []
+     }
+    }
+   ]
+  },
+  {
+   "id": "consent-lost",
+   "description": "When consent ends (exec, shell handoff, a missed unsubscribe) the subscription is dropped and stays dropped when consent returns.",
+   "supported": [
+    "attached",
+    "presence",
+    "repaint"
+   ],
+   "steps": [
+    {
+     "consent": true
+    },
+    {
+     "receive": "\u001b]5377;subscribe:features=presence\u001b\\",
+     "at_ms": "0",
+     "reply": "\u001b]5377;subscribed:v=1:features=presence\u001b\\"
+    },
+    {
+     "consent": false
+    },
+    {
+     "check": {
+      "subscribed": []
+     }
+    },
+    {
+     "receive": "\u001b]5377;query\u001b\\",
+     "at_ms": "0",
+     "reply": null
+    },
+    {
+     "consent": true
+    },
+    {
+     "check": {
+      "subscribed": []
+     }
+    }
+   ]
+  },
+  {
+   "id": "echo-ignored",
+   "description": "The host's own replies and notices reflected on the output are never answered.",
+   "supported": [
+    "attached",
+    "presence",
+    "repaint"
+   ],
+   "steps": [
+    {
+     "consent": true
+    },
+    {
+     "receive": "\u001b]5377;capabilities:v=1:features=attached,presence,repaint\u001b\\",
+     "at_ms": "0",
+     "reply": null
+    },
+    {
+     "receive": "\u001b]5377;subscribed:v=1:features=presence\u001b\\",
+     "at_ms": "0",
+     "reply": null
+    },
+    {
+     "receive": "\u001b]5377;presence:viewers=1:active=1:pseq=1\u001b\\",
+     "at_ms": "0",
+     "reply": null
+    },
+    {
+     "check": {
+      "subscribed": []
+     }
+    }
+   ]
+  },
+  {
+   "id": "unsupported-version-silent",
+   "description": "A query for another version gets no reply.",
+   "supported": [
+    "attached",
+    "presence",
+    "repaint"
+   ],
+   "steps": [
+    {
+     "consent": true
+    },
+    {
+     "receive": "\u001b]5377;query:v=2\u001b\\",
+     "at_ms": "0",
+     "reply": null
+    },
+    {
+     "receive": "\u001b]5377;query:v=1\u001b\\",
+     "at_ms": "0",
+     "reply": "\u001b]5377;capabilities:v=1:features=attached,presence,repaint\u001b\\"
+    }
+   ]
+  },
+  {
+   "id": "replay-never-subscribes",
+   "description": "A subscribe in replayed output neither answers nor subscribes.",
+   "supported": [
+    "attached",
+    "presence",
+    "repaint"
+   ],
+   "steps": [
+    {
+     "consent": true
+    },
+    {
+     "receive": "\u001b]5377;subscribe:features=presence\u001b\\",
+     "at_ms": "0",
+     "reply": null,
+     "live": false
+    },
+    {
+     "check": {
+      "subscribed": []
+     }
+    }
+   ]
+  },
+  {
+   "id": "reply-flood",
+   "description": "At most 4 replies in any second; a request over the limit is ignored whole.",
+   "supported": [
+    "attached",
+    "presence",
+    "repaint"
+   ],
+   "steps": [
+    {
+     "consent": true
+    },
+    {
+     "receive": "\u001b]5377;query\u001b\\",
+     "at_ms": "0",
+     "reply": "\u001b]5377;capabilities:v=1:features=attached,presence,repaint\u001b\\"
+    },
+    {
+     "receive": "\u001b]5377;query\u001b\\",
+     "at_ms": "1",
+     "reply": "\u001b]5377;capabilities:v=1:features=attached,presence,repaint\u001b\\"
+    },
+    {
+     "receive": "\u001b]5377;query\u001b\\",
+     "at_ms": "2",
+     "reply": "\u001b]5377;capabilities:v=1:features=attached,presence,repaint\u001b\\"
+    },
+    {
+     "receive": "\u001b]5377;query\u001b\\",
+     "at_ms": "3",
+     "reply": "\u001b]5377;capabilities:v=1:features=attached,presence,repaint\u001b\\"
+    },
+    {
+     "receive": "\u001b]5377;query\u001b\\",
+     "at_ms": "4",
+     "reply": null
+    },
+    {
+     "receive": "\u001b]5377;subscribe:features=presence\u001b\\",
+     "at_ms": "500",
+     "reply": null
+    },
+    {
+     "check": {
+      "subscribed": []
+     }
+    },
+    {
+     "receive": "\u001b]5377;subscribe:features=presence\u001b\\",
+     "at_ms": "1000",
+     "reply": "\u001b]5377;subscribed:v=1:features=presence\u001b\\"
+    },
+    {
+     "check": {
+      "subscribed": [
+       "presence"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "presence-withheld",
+   "description": "A host that withholds presence for privacy does not offer or grant it.",
+   "supported": [
+    "attached",
+    "repaint"
+   ],
+   "steps": [
+    {
+     "consent": true
+    },
+    {
+     "receive": "\u001b]5377;query:nonce=q\u001b\\",
+     "at_ms": "0",
+     "reply": "\u001b]5377;capabilities:v=1:features=attached,repaint:nonce=q\u001b\\"
+    },
+    {
+     "receive": "\u001b]5377;subscribe:features=presence\u001b\\",
+     "at_ms": "0",
+     "reply": "\u001b]5377;subscribed:v=1:features=none\u001b\\"
+    }
+   ]
+  }
+ ]
+}

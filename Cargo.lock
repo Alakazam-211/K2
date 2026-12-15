@@ -7755,6 +7755,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "osc-5377"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "ouroboros"
 version = "0.18.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"

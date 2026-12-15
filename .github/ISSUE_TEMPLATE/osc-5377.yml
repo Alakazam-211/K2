@@ -1,0 +1,31 @@
+name: osc-5377
+description: A bug, a frame parsed differently from the OSC 5377 draft, a conformance vector question, or a question about the osc-5377 crate.
+title: "osc-5377: "
+labels: ["osc-5377"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. A way to make a host answer or act on bytes it should ignore (a reflected or forged frame, a frame from replayed output, an overlong frame that is stored) is a security issue: please report it privately with "Report a vulnerability" on the Security tab instead of here.
+  - type: input
+    id: version
+    attributes:
+      label: Crate version
+      description: From your Cargo.lock, for example 0.1.0. For a vector question, the vector file and case id.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: textarea
+    id: input
+    attributes:
+      label: The input
+      description: The bytes you fed, escaped (for example \x1b]5377;query\x1b\\), how they were split into reads, and the direction (program to host, or host to program).
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What the crate returned, and what you expected from the draft specification.
+    validations:
+      required: true

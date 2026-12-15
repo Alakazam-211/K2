@@ -260,6 +260,10 @@ fn walk_codex_rollouts(
     }
 }
 
+/// The rollout's `payload.cwd`, or `None` for a rollout one of Codex's own
+/// subagents wrote (never a conversation of its own, like Grok's subagent
+/// sessions in [`locate_grok`]; otherwise the newest-only pick can carry
+/// a subagent's instead of the conversation).
 fn peek_codex_cwd(path: &Path) -> Option<String> {
     let file = fs::File::open(path).ok()?;
     let mut reader = BufReader::new(file);
@@ -269,11 +273,11 @@ fn peek_codex_cwd(path: &Path) -> Option<String> {
     if header.get("type").and_then(|v| v.as_str()) != Some("session_meta") {
         return None;
     }
-    header
-        .get("payload")
-        .and_then(|p| p.get("cwd"))
-        .and_then(|v| v.as_str())
-        .map(String::from)
+    let payload = header.get("payload")?;
+    if crate::chat_history::codex_payload_is_subagent(payload) {
+        return None;
+    }
+    payload.get("cwd").and_then(|v| v.as_str()).map(String::from)
 }
 
 // ── Grok ──────────────────────────────────────────────────────────────
@@ -1004,6 +1008,33 @@ pub(super) fn import_hermes_export(
 #[cfg(test)]
 mod unit_tests {
     use super::*;
+
+    /// A clone carries a project's Codex conversations, not the rollouts
+    /// Codex's own subagents wrote beside them, and the newest-only pick
+    /// is the newest conversation, never a newer subagent's.
+    #[test]
+    fn codex_clone_skips_subagent_rollouts() {
+        use crate::codex_subagent::fixtures::{spawned_by, thread_id, write_rollout};
+        let tmp = std::env::temp_dir().join(format!("k2-clone-codex-sub-{}", uuid::Uuid::new_v4()));
+        let home = tmp.join("home");
+        let sessions = home.join(".codex").join("sessions");
+        let project = tmp.join("proj").to_string_lossy().into_owned();
+        let t = chrono::Utc::now().timestamp_millis();
+        let parent = thread_id(t, 131);
+        let child = thread_id(t + 1, 132);
+        let p_path = write_rollout(&sessions, &parent, &project, serde_json::json!("cli"));
+        let c_path = write_rollout(&sessions, &child, &project, spawned_by(&parent));
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+        fs::OpenOptions::new().write(true).open(&c_path).expect("open").set_modified(later).expect("mtime");
+        for include_all_history in [true, false] {
+            let opts = CloneOptions { include_all_history, ..CloneOptions::default() };
+            let mut entries = Vec::new();
+            locate_codex(&home, &project, &opts, &mut entries);
+            let paths: Vec<&Path> = entries.iter().map(|e| e.abs_path.as_path()).collect();
+            assert_eq!(paths, vec![p_path.as_path()], "include_all_history={include_all_history}");
+        }
+        fs::remove_dir_all(&tmp).expect("clean up");
+    }
 
     #[test]
     fn grok_percent_encode_matches_fixture_style() {

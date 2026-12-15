@@ -737,3 +737,59 @@ async fn clipboard_goes_to_the_claimer_only_and_never_past_a_revoked_login() {
         });
     });
 }
+
+// ─────────────────────────────────────────────────────────────────────
+// 8 — viewer refresh (`resync`, plan-kessel-polish-windows-redraw-v2
+//     §B.1): a Member in viewer MODE may refresh its own picture; once
+//     the login is removed, a refresh closes the socket and sends no
+//     picture.
+// ─────────────────────────────────────────────────────────────────────
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn member_viewer_may_resync_until_the_login_is_removed() {
+    let _g = lock();
+    with_temp_home(|| {
+        let _shim = k2_core::test_env::AgentShim::install();
+        let member_tok = seed_user_session("s5_resync", "password123", Role::Member);
+        let d = futures_block(test_harness::start(OWNER_TOKEN));
+
+        futures_block(async {
+            let ws_id = format!("s5-resync-ws-{}", std::process::id());
+            let project_path = setup_project(&ws_id);
+            let agent = "tab-s5-resync";
+            let session_id =
+                spawn_agent_tab(d.port, agent, &project_path.to_string_lossy()).await;
+
+            let mut grid = connect_grid_client(d.port, &session_id, &member_tok).await;
+            let mode = expect_event(&mut grid, "mode", "member connect").await;
+            assert_eq!(mode["mode"], "viewer", "connect ACK: {mode}");
+
+            // View-only, and still allowed to refresh its own picture.
+            send_json(&mut grid, serde_json::json!({ "action": "resync" }), "member resync").await;
+            let snap = expect_event(&mut grid, "snapshot", "member viewer resync").await;
+            assert!(snap["version"].is_u64(), "a full frame: {snap}");
+
+            // The login goes away: the next client frame is refused and
+            // the socket closes, with no picture first.
+            k2_core::connect_users::remove_user("s5_resync").expect("remove login");
+            send_json(&mut grid, serde_json::json!({ "action": "resync" }), "revoked resync").await;
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+            loop {
+                match tokio::time::timeout_at(deadline, grid.next()).await {
+                    Err(_) => panic!("a removed login's socket stayed open after its resync"),
+                    Ok(None) | Ok(Some(Err(_))) | Ok(Some(Ok(Message::Close(_)))) => break,
+                    Ok(Some(Ok(Message::Text(text)))) => {
+                        let v: serde_json::Value = serde_json::from_str(&text).expect("frame JSON");
+                        assert_ne!(v["event"], "snapshot", "a removed login got a picture: {text}");
+                    }
+                    Ok(Some(Ok(Message::Binary(_)))) => {
+                        panic!("a removed login got a binary grid frame")
+                    }
+                    Ok(Some(Ok(_))) => {}
+                }
+            }
+
+            close_session(d.port, agent).await;
+        });
+    });
+}

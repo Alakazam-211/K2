@@ -319,6 +319,12 @@ export const REPORTED_FEATURES = {
    *  (`adminAgentConfirmToken`). The Kessel sheet's "Your other agents"
    *  line shows only then. */
   'admin-agent-setup-v1': 'admin-agent-setup-v1',
+  /** plan-kessel-polish-windows-redraw-v2 §B.1 (R1, 0.47.6): the terminal
+   *  grid socket answers `{"action":"resync"}` with a fresh full snapshot
+   *  for that connection. A pane refreshes a live socket in place only on a
+   *  server that lists it (`kessel-term/gridResync.ts`); elsewhere it
+   *  reopens the socket as before. */
+  'grid-resync-v1': 'grid-resync-v1',
 } as const
 
 export type ReportedFeatureKey = keyof typeof REPORTED_FEATURES

@@ -207,6 +207,12 @@ import {
 } from './measurePaneFit'
 import { usePinnedSizeStore, type PinnedSize } from '@/stores/pinned-size'
 import { useTip } from '@/lib/tip'
+import {
+  createInPlaceResync,
+  GRID_RESYNC_FEATURE,
+  gridResyncPath,
+  type InPlaceResync,
+} from './gridResync'
 
 /**
  * Focus the terminal shadow input only when safe — never steal from the
@@ -541,6 +547,14 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
   const pendingInputRef = useRef('')
   // Shared grid-only reattach (soft-resync + dead-WS input recovery).
   const forceGridResyncRef = useRef<(reason: string) => void>(() => {})
+  // R1: a soft-resync on a live socket asks the daemon for a fresh
+  // snapshot in place (`{"action":"resync"}`) instead of redialing; one
+  // bounded timer per socket falls back to a single reconnect
+  // (gridResync.ts). Cancelled whenever the socket goes away.
+  const inPlaceResyncRef = useRef<InPlaceResync | null>(null)
+  if (inPlaceResyncRef.current === null) {
+    inPlaceResyncRef.current = createInPlaceResync()
+  }
   // Next openGridWs may replace an OPEN/CONNECTING socket — close only
   // after a dial slot is granted (not all panes CLOSING at once).
   const replaceExistingRef = useRef(false)
@@ -1776,6 +1790,9 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
 
       if (!ws) return // unreachable; satisfies TS
       wsRef.current = ws
+      // New socket generation: a refresh outstanding on the old one is
+      // moot (this socket's attach snapshot is the fresh picture).
+      inPlaceResyncRef.current?.cancel()
       // Fresh socket — the daemon's per-connection pacing state is
       // new too, so re-detect k1 from its first binary frame before
       // resuming acks.
@@ -1928,6 +1945,7 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
           k1WireActiveRef.current = true
           enqueueFrame(queued)
           if (queued.kind === 'snapshot') {
+            inPlaceResyncRef.current?.noteFullFrame(ws)
             setPhase((prev) =>
               prev.kind === 'ready' && prev.sessionId === sessionId
                 ? prev
@@ -1946,6 +1964,7 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
         }
         switch (parsed.event) {
           case 'snapshot':
+            inPlaceResyncRef.current?.noteFullFrame(ws)
             applySnapshotFrame(parsed.payload)
             flushPendingInput()
             break
@@ -2167,6 +2186,9 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
         // it). Only the live socket may schedule a reconnect.
         if (wsRef.current !== ws) return
         wsRef.current = null
+        // The close path owns recovery now; an in-place refresh's
+        // timer must not dial a second time.
+        inPlaceResyncRef.current?.cancel()
         // Issue #5 + Issue #8 (0.39.13): a genuine mid-flight WS drop
         // (TCP reset, WebKit Networking quirk, App Nap) on a VISIBLE,
         // not-yet-exited pane schedules a reconnect by bumping
@@ -2236,6 +2258,9 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
   // prior socket in beforeDial after a slot. Never bump
   // reconnectAttempt / spawn re-POST as primary. Generation latch
   // + microtask open so concurrent reasons only dial once (R5).
+  // R1 (0.47.6): a recovery heal / events reopen on a still-OPEN socket
+  // first asks the daemon for a fresh snapshot in place (gridResync.ts);
+  // only its timeout, a broken transport or an older server dials.
   useEffect(() => {
     const forceGridResync = (reason: string) => {
       if (
@@ -2248,6 +2273,34 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
         return
       }
       if (!sessionIdRef.current) return
+
+      // R1: a live socket on a server that has `resync` refreshes in
+      // place. A broken transport, an older server or a send that throws
+      // takes the reconnect below.
+      const inPlace = inPlaceResyncRef.current
+      const live = wsRef.current
+      if (
+        inPlace &&
+        live &&
+        gridResyncPath({
+          reason,
+          readyState: live.readyState,
+          serverSupportsResync: room.scope.serverSupports(GRID_RESYNC_FEATURE),
+        }) === 'in-place'
+      ) {
+        const outcome = inPlace.request(live, () =>
+          forceGridResyncRef.current('in-place-resync-timeout'),
+        )
+        if (outcome !== 'send-failed') {
+          // eslint-disable-next-line no-console
+          console.warn(
+            `[grid-resync] reason=${reason} path=in-place ${outcome} pane=${terminalId.slice(0, 8)}`,
+          )
+          return
+        }
+      }
+      // Reconnecting: an outstanding in-place refresh must not dial again.
+      inPlace?.cancel()
 
       const gen = ++softResyncGenRef.current
 
@@ -2459,6 +2512,7 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
         clearTimeout(reconnectTimerRef.current)
         reconnectTimerRef.current = null
       }
+      inPlaceResyncRef.current?.cancel()
       const ws = wsRef.current
       if (ws) {
         // Detach onclose first so closing here doesn't trip the
@@ -2497,6 +2551,7 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
         clearTimeout(reconnectTimerRef.current)
         reconnectTimerRef.current = null
       }
+      inPlaceResyncRef.current?.cancel()
       const ws = wsRef.current
       if (ws && ws.readyState !== WebSocket.CLOSED) {
         logRemotePath('grid-park', { pane: terminalId.slice(0, 8), why: 'unmount' })

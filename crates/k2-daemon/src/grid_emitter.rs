@@ -56,10 +56,13 @@
 //! hard [`RESIZE_SETTLE_MAX`] timeout, whichever first; the window
 //! closes with one forced Full snapshot. Suppressed frames never
 //! exist on the wire, so versions stay monotonic and the k1
-//! floor/ack/resync semantics are untouched.
+//! floor/ack/resync semantics are untouched. The emitter publishes
+//! whether a window is open on a [`SettleProbe`], so a connection
+//! asked for a fresh picture (`Inbound::Resync`) can wait out the
+//! blank intermediate instead of copying it.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use parking_lot::Mutex;
@@ -126,6 +129,47 @@ struct EmitterHandle {
     /// Read by the emitter per frame to decide whether to binary-
     /// encode; written only via [`attach`] / [`FormatRegistration`].
     k1_subs: Arc<AtomicUsize>,
+    /// The emitter's resize-settle state, readable by subscribers.
+    settle: SettleProbe,
+}
+
+/// What a subscriber may read about the emitter's resize-settle
+/// window (see "Resize settle" in the module docs). The emitter task
+/// writes it at the top of every loop pass; a connection reads it to
+/// hold a viewer refresh (`Inbound::Resync`) until the child's
+/// repaint has landed, so the refresh never copies the cleared
+/// intermediate grid. Read-only for subscribers: nothing here changes
+/// what the emitter does.
+#[derive(Clone)]
+pub(crate) struct SettleProbe {
+    /// A settle window is open (frames are being held back).
+    open: Arc<AtomicBool>,
+    /// The resize generation the emitter last saw.
+    seen_gen: Arc<AtomicU64>,
+}
+
+impl SettleProbe {
+    fn new(seen_gen: u64) -> Self {
+        Self {
+            open: Arc::new(AtomicBool::new(false)),
+            seen_gen: Arc::new(AtomicU64::new(seen_gen)),
+        }
+    }
+
+    fn publish(&self, open: bool, seen_gen: u64) {
+        self.seen_gen.store(seen_gen, Ordering::Relaxed);
+        self.open.store(open, Ordering::Relaxed);
+    }
+
+    /// True while the emitter holds a settle window open, or while a
+    /// resize has landed that the emitter has not seen yet (its first
+    /// Wakeup after the resize is what opens the window). The second
+    /// case can last as long as the child stays silent, so a caller
+    /// that waits on this must bound its own wait.
+    pub(crate) fn settling(&self, session: &DaemonPtySession) -> bool {
+        self.open.load(Ordering::Relaxed)
+            || session.resize_generation() != self.seen_gen.load(Ordering::Relaxed)
+    }
 }
 
 fn registry() -> &'static Mutex<HashMap<SessionId, EmitterHandle>> {
@@ -137,10 +181,10 @@ fn registry() -> &'static Mutex<HashMap<SessionId, EmitterHandle>> {
 /// stream. Returns the frames receiver + the shared emit state (the
 /// caller locks it — together with the Term, in that order — to take
 /// its stamped read-only attach snapshot) + the caller's format
-/// registration. `wants_k1` subscribers bump the session's k1
-/// refcount HERE — before the caller stamps its version floor — which
-/// is what guarantees every floor-clearing frame carries a binary
-/// encoding.
+/// registration + the emitter's [`SettleProbe`]. `wants_k1`
+/// subscribers bump the session's k1 refcount HERE — before the
+/// caller stamps its version floor — which is what guarantees every
+/// floor-clearing frame carries a binary encoding.
 pub(crate) fn attach(
     session: &Arc<DaemonPtySession>,
     pane_id: &str,
@@ -149,22 +193,30 @@ pub(crate) fn attach(
     broadcast::Receiver<GridFrame>,
     Arc<Mutex<EmitState>>,
     FormatRegistration,
+    SettleProbe,
 ) {
     let mut reg = registry().lock();
     if let Some(h) = reg.get(&session.session_id) {
         let registration = register_format(&h.k1_subs, wants_k1);
-        return (h.frames_tx.subscribe(), h.emit_state.clone(), registration);
+        return (
+            h.frames_tx.subscribe(),
+            h.emit_state.clone(),
+            registration,
+            h.settle.clone(),
+        );
     }
     let (frames_tx, frames_rx) = broadcast::channel(FRAMES_CAP);
     let emit_state = Arc::new(Mutex::new(EmitState::default()));
     let k1_subs = Arc::new(AtomicUsize::new(0));
     let registration = register_format(&k1_subs, wants_k1);
+    let settle = SettleProbe::new(session.resize_generation());
     reg.insert(
         session.session_id,
         EmitterHandle {
             frames_tx: frames_tx.clone(),
             emit_state: emit_state.clone(),
             k1_subs: k1_subs.clone(),
+            settle: settle.clone(),
         },
     );
     log_debug!(
@@ -177,8 +229,9 @@ pub(crate) fn attach(
         frames_tx,
         emit_state.clone(),
         k1_subs,
+        settle.clone(),
     ));
-    (frames_rx, emit_state, registration)
+    (frames_rx, emit_state, registration, settle)
 }
 
 fn register_format(k1_subs: &Arc<AtomicUsize>, wants_k1: bool) -> FormatRegistration {
@@ -307,6 +360,7 @@ async fn run(
     frames_tx: broadcast::Sender<GridFrame>,
     emit_state: Arc<Mutex<EmitState>>,
     k1_subs: Arc<AtomicUsize>,
+    settle: SettleProbe,
 ) {
     let mut events_rx = session.subscribe_events();
     let mut last_emit = std::time::Instant::now() - MIN_FRAME_INTERVAL;
@@ -317,6 +371,10 @@ async fn run(
     let mut settle_since: Option<std::time::Instant> = None;
     let mut force_full = false;
     loop {
+        // Every path through the loop body ends back here before the
+        // next wait, so subscribers always read the state the emitter
+        // is waiting in.
+        settle.publish(settle_since.is_some(), seen_resize_gen);
         // While a settle window is open, bound the wait by its
         // deadline: a child that never repaints on SIGWINCH must not
         // freeze every viewer on stale geometry (Kessel §2.6 — a
@@ -626,17 +684,31 @@ mod tests {
         tokio::task::JoinHandle<()>,
         broadcast::Receiver<GridFrame>,
     ) {
+        let (handle, frames_rx, _probe) = start_emitter_with_probe(session);
+        (handle, frames_rx)
+    }
+
+    /// [`start_emitter`], also returning the emitter's [`SettleProbe`].
+    fn start_emitter_with_probe(
+        session: &Arc<DaemonPtySession>,
+    ) -> (
+        tokio::task::JoinHandle<()>,
+        broadcast::Receiver<GridFrame>,
+        SettleProbe,
+    ) {
         let (frames_tx, frames_rx) = broadcast::channel(FRAMES_CAP);
         let emit_state = Arc::new(Mutex::new(EmitState::default()));
         let k1_subs = Arc::new(AtomicUsize::new(0));
+        let probe = SettleProbe::new(session.resize_generation());
         let handle = tokio::spawn(run(
             Arc::clone(session),
             "test-pane".to_string(),
             frames_tx,
             emit_state,
             k1_subs,
+            probe.clone(),
         ));
-        (handle, frames_rx)
+        (handle, frames_rx, probe)
     }
 
     /// Let every ready task run to its next await point. On the
@@ -944,5 +1016,39 @@ mod tests {
         assert_eq!(frame_event(&frame), "snapshot");
         assert!(frame.text.contains("the-actual-repaint"));
         assert!(frame.text.contains("\"cols\":100"));
+    }
+
+    /// The probe a viewer refresh waits on reads "settling" from the
+    /// moment a resize lands (before the emitter has even seen it),
+    /// through the open window, and "settled" once the window closes
+    /// with its forced Full frame.
+    #[tokio::test(start_paused = true)]
+    async fn settle_probe_tracks_the_resize_settle_window() {
+        let session = spawn_silent_session();
+        let (_task, mut rx, probe) = start_emitter_with_probe(&session);
+        settle_tasks().await;
+
+        feed(&session, b"before-resize");
+        wakeup(&session);
+        let _ = rx.recv().await.expect("priming frame");
+        settle_tasks().await;
+        assert!(!probe.settling(&session), "no resize yet: not settling");
+
+        session.resize(100, 30);
+        assert!(
+            probe.settling(&session),
+            "a resize the emitter has not seen yet must read as settling"
+        );
+        wakeup(&session);
+        settle_tasks().await;
+        assert!(probe.settling(&session), "the open settle window must read as settling");
+
+        let frame = rx.recv().await.expect("post-settle frame");
+        assert_eq!(frame_event(&frame), "snapshot");
+        settle_tasks().await;
+        assert!(
+            !probe.settling(&session),
+            "the window closed with its forced Full: no longer settling"
+        );
     }
 }

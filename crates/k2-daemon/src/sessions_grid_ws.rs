@@ -26,6 +26,9 @@
 //!        - On inbound `{"action":"input","text":...}`: write to PTY.
 //!        - On inbound `{"action":"resize","cols":N,"rows":N}`:
 //!          SIGWINCH + Term.resize.
+//!        - On inbound `{"action":"resync"}`: send THIS connection a
+//!          fresh read-only full snapshot (viewer recovery; see
+//!          [`ResyncGate`]). Nothing else changes.
 //!        - On client close: exit loop; session stays alive.
 //!
 //! **Binding the session Arc**: the Arc from `v2_session_map` stays
@@ -240,6 +243,22 @@ enum Inbound {
     /// JSON (non-k1) clients never send this; an older daemon
     /// receiving it logs "malformed inbound" and carries on.
     Ack { version: u64 },
+    /// Viewer recovery (plan-kessel-polish-windows-redraw-v2 §B.1, R1):
+    /// send THIS connection a fresh full snapshot of the session's
+    /// current screen, in its negotiated encoding (JSON or k1), without
+    /// reopening the socket. Repairs a viewer whose mirror went wrong;
+    /// it cannot make the program redraw.
+    ///
+    /// Read-only, like the attach snapshot: any connection on the
+    /// socket may ask (a view-only window too), and it never writes to
+    /// the PTY, resizes, claims the active slot, resets shared damage
+    /// or touches any other viewer. Repeated requests coalesce and are
+    /// paced per connection ([`ResyncGate`]); a request made while the
+    /// emitter holds a resize-settle window waits for the repaint. A
+    /// daemon without this variant logs "malformed inbound" and
+    /// carries on, so clients fall back on a timeout; the
+    /// `grid-resync-v1` `/boot-status` feature says this daemon has it.
+    Resync,
 }
 
 /// k1 pacing: stop forwarding frames to a connection once this many
@@ -507,6 +526,122 @@ impl K1PauseAck {
     fn clear_after_resync_snap(&mut self) {
         self.paused = false;
         self.dropped_while_paused = false;
+    }
+}
+
+/// `Inbound::Resync` pacing: at most one refresh per connection per
+/// this interval. Requests inside it coalesce into the next one.
+const RESYNC_MIN_INTERVAL_MS: u64 = 250;
+/// `Inbound::Resync` byte bound: refresh snapshots sent on one
+/// connection may total at most [`RESYNC_BYTE_BUDGET`] per window of
+/// this length; past it, the next refresh waits for the window to end.
+const RESYNC_BUDGET_WINDOW_MS: u64 = 10_000;
+/// See [`RESYNC_BUDGET_WINDOW_MS`]. A full snapshot carries the
+/// scrollback, so this is a handful of large refreshes, or many small
+/// ones, per window.
+const RESYNC_BYTE_BUDGET: usize = 32 * 1024 * 1024;
+/// Longest a refresh waits on the emitter's resize-settle window
+/// (which closes within `grid_emitter`'s 150 ms ceiling once the
+/// emitter has seen the resize). Bounded on our side too, because a
+/// resize the emitter has not seen yet looks the same as an open
+/// window until the child next writes.
+const RESYNC_SETTLE_WAIT_MAX_MS: u64 = 250;
+/// How often a refresh waiting on a settle window looks again.
+const RESYNC_SETTLE_RECHECK_MS: u64 = 15;
+
+/// What the WS loop should do about a requested viewer refresh.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ResyncPoll {
+    /// Nothing requested.
+    Idle,
+    /// Requested; look again at this instant (pacing, byte budget or a
+    /// settle window).
+    WaitUntil(std::time::Instant),
+    /// Take and send the snapshot now.
+    Serve,
+}
+
+/// Per-connection `Inbound::Resync` coalescing and pacing. Pure state
+/// machine (unit-tested below); the WS loop asks [`ResyncGate::poll`]
+/// when to serve and reports what it sent.
+#[derive(Debug, Clone, Default)]
+struct ResyncGate {
+    /// When the outstanding request was first made; `None` = nothing
+    /// outstanding. Later requests fold into it.
+    pending_since: Option<std::time::Instant>,
+    /// When the last refresh went out.
+    last_sent: Option<std::time::Instant>,
+    /// Start of the current byte-budget window.
+    window_start: Option<std::time::Instant>,
+    /// Refresh bytes sent in the current window.
+    window_bytes: usize,
+}
+
+impl ResyncGate {
+    /// Record a request. Returns `false` when it folded into one
+    /// already outstanding.
+    fn request(&mut self, now: std::time::Instant) -> bool {
+        if self.pending_since.is_some() {
+            return false;
+        }
+        self.pending_since = Some(now);
+        true
+    }
+
+    /// Earliest instant the outstanding refresh may go out, by pacing
+    /// and byte budget alone.
+    fn due(&self, now: std::time::Instant) -> Option<std::time::Instant> {
+        let since = self.pending_since?;
+        let mut due = since;
+        if let Some(last) = self.last_sent {
+            due = due.max(last + std::time::Duration::from_millis(RESYNC_MIN_INTERVAL_MS));
+        }
+        if let Some(start) = self.window_start {
+            let end = start + std::time::Duration::from_millis(RESYNC_BUDGET_WINDOW_MS);
+            if self.window_bytes >= RESYNC_BYTE_BUDGET && now < end {
+                due = due.max(end);
+            }
+        }
+        Some(due)
+    }
+
+    /// What to do at `now`, given whether the emitter is settling a
+    /// resize. A settle wait is bounded by
+    /// [`RESYNC_SETTLE_WAIT_MAX_MS`] past the due time.
+    fn poll(&self, now: std::time::Instant, settling: bool) -> ResyncPoll {
+        let Some(due) = self.due(now) else {
+            return ResyncPoll::Idle;
+        };
+        if now < due {
+            return ResyncPoll::WaitUntil(due);
+        }
+        let settle_end = due + std::time::Duration::from_millis(RESYNC_SETTLE_WAIT_MAX_MS);
+        if settling && now < settle_end {
+            let recheck = now + std::time::Duration::from_millis(RESYNC_SETTLE_RECHECK_MS);
+            return ResyncPoll::WaitUntil(recheck.min(settle_end));
+        }
+        ResyncPoll::Serve
+    }
+
+    /// A refresh of `bytes` went out at `now`.
+    fn note_sent(&mut self, now: std::time::Instant, bytes: usize) {
+        self.pending_since = None;
+        self.last_sent = Some(now);
+        let window_open = self.window_start.is_some_and(|start| {
+            now < start + std::time::Duration::from_millis(RESYNC_BUDGET_WINDOW_MS)
+        });
+        if !window_open {
+            self.window_start = Some(now);
+            self.window_bytes = 0;
+        }
+        self.window_bytes = self.window_bytes.saturating_add(bytes);
+    }
+
+    /// Another full snapshot just went to this connection (Lagged, ack
+    /// catch-up or settle-fence coalesce): it answers an outstanding
+    /// request, so nothing more is sent for it.
+    fn answered_by_snapshot(&mut self) {
+        self.pending_since = None;
     }
 }
 
@@ -1012,7 +1147,7 @@ pub async fn serve_session_grid_connection(
     // floor below. `_format_reg` is the RAII k1-refcount registration;
     // holding it for the connection's lifetime keeps the emitter
     // binary-encoding, and dropping it on any exit path releases that.
-    let (mut frames_rx, shared_emit_state, _format_reg) =
+    let (mut frames_rx, shared_emit_state, _format_reg, emitter_settle) =
         crate::grid_emitter::attach(&session, &pane_id, proto_k1);
 
     // Attach-size PR2 — pre-snap resize. Order: subscribe (above) →
@@ -1196,6 +1331,13 @@ pub async fn serve_session_grid_connection(
     // never hit pause, so the fence is a no-op for them.
     let mut settle_fence = AttachSettleFence::arm(std::time::Instant::now());
 
+    // `Inbound::Resync` (viewer refresh) coalescing + pacing for this
+    // connection. Requests only mark it; the `resync_wake` arm below
+    // serves it.
+    let mut resync = ResyncGate::default();
+    // Requests folded into an outstanding one (for the served log).
+    let mut resync_coalesced: u32 = 0;
+
     // Main loop: event-driven. Every Wakeup from alacritty is a
     // cue to build_emit + send. Inbound messages route to
     // session.write() / session.resize(). No coalescing for v1 —
@@ -1215,7 +1357,73 @@ pub async fn serve_session_grid_connection(
             }
         });
 
+        // Viewer refresh wake: now when due, later when paced or
+        // waiting out the emitter's resize-settle window.
+        let resync_wake = match resync.poll(
+            std::time::Instant::now(),
+            emitter_settle.settling(&session),
+        ) {
+            ResyncPoll::Idle => None,
+            ResyncPoll::WaitUntil(t) => Some(tokio::time::Instant::from_std(t)),
+            ResyncPoll::Serve => Some(tokio::time::Instant::now()),
+        };
+
         tokio::select! {
+            // `Inbound::Resync`: one fresh READ-ONLY snapshot for THIS
+            // connection, through the same floor + pacing reset as the
+            // Lagged arm. Locks are held only to build the snapshot;
+            // encoding and sending happen after they drop. No PTY write,
+            // resize, claim, damage reset or generation bump, and no
+            // other subscriber sees anything.
+            _ = async {
+                match resync_wake {
+                    Some(t) => tokio::time::sleep_until(t).await,
+                    None => std::future::pending::<()>().await,
+                }
+            } => {
+                let now = std::time::Instant::now();
+                if resync.poll(now, emitter_settle.settling(&session)) != ResyncPoll::Serve {
+                    // Paced or still settling; the next pass re-arms.
+                    continue;
+                }
+                let snap = {
+                    let st = shared_emit_state.lock();
+                    let term_mutex = session.term();
+                    let term = term_mutex.lock();
+                    frame_floor = st.version;
+                    snapshot_term(&pane_id, &*term, frame_floor)
+                };
+                unacked.clear();
+                unacked_bytes = 0;
+                if pause_ack.is_paused() {
+                    grid_pause_logged = false;
+                    log_debug!(
+                        "[grid-pause] exit session={} acked_version={} \
+                         (viewer-resync)",
+                        session.session_id,
+                        frame_floor,
+                    );
+                }
+                pause_ack.clear_after_resync_snap();
+                settle_fence.clear_dropped();
+                match send_snapshot(&mut write, &snap, proto_k1).await {
+                    Ok(bytes) => {
+                        resync.note_sent(std::time::Instant::now(), bytes);
+                        log_debug!(
+                            "[grid-resync] served session={} sub={} floor={} \
+                             bytes={} k1={} coalesced={}",
+                            session.session_id,
+                            subscriber_id,
+                            frame_floor,
+                            bytes,
+                            proto_k1,
+                            resync_coalesced,
+                        );
+                        resync_coalesced = 0;
+                    }
+                    Err(()) => break,
+                }
+            }
             // PR3: settle fence end — optional one coalesce snapshot.
             _ = async {
                 match fence_deadline {
@@ -1246,6 +1454,7 @@ pub async fn serve_session_grid_connection(
                         );
                     }
                     pause_ack.clear_after_resync_snap();
+                    resync.answered_by_snapshot();
                     log_debug!(
                         "[daemon/sessions_grid_ws] settle fence end — coalesce \
                          snapshot at floor {} for session {} sub {}",
@@ -1471,6 +1680,7 @@ pub async fn serve_session_grid_connection(
                         // Lagged recovery already restamped — clear any
                         // pending fence coalesce so we don't double-snap.
                         settle_fence.clear_dropped();
+                        resync.answered_by_snapshot();
                         if send_snapshot(&mut write, &snap, proto_k1)
                             .await
                             .is_err()
@@ -2130,6 +2340,7 @@ pub async fn serve_session_grid_connection(
                                         unacked_bytes = 0;
                                         grid_pause_logged = false;
                                         settle_fence.clear_dropped();
+                                        resync.answered_by_snapshot();
                                         log_debug!(
                                             "[grid-pause] exit session={} acked_version={}",
                                             session.session_id,
@@ -2150,6 +2361,23 @@ pub async fn serve_session_grid_connection(
                                             break;
                                         }
                                     }
+                                }
+                            }
+                            Ok(Inbound::Resync) => {
+                                // Viewer recovery. Allowed for every
+                                // connection on this socket (the socket
+                                // is already authorized and `incoming`
+                                // re-checked the login above); it only
+                                // reads. Marks the gate; the
+                                // `resync_wake` arm serves it.
+                                if resync.request(std::time::Instant::now()) {
+                                    log_debug!(
+                                        "[grid-resync] requested session={} sub={}",
+                                        session.session_id,
+                                        subscriber_id,
+                                    );
+                                } else {
+                                    resync_coalesced = resync_coalesced.saturating_add(1);
                                 }
                             }
                             Err(e) => {
@@ -2218,26 +2446,32 @@ pub async fn serve_session_grid_connection(
 
 /// Send a full snapshot in the connection's negotiated wire format:
 /// k1 → one binary `grid_wire` message, default → the standard JSON
-/// text frame. Used by the attach snapshot and both resync paths
-/// (broadcast `Lagged`, ack-backlog recovery).
+/// text frame. Used by the attach snapshot, the settle-fence coalesce,
+/// the resync paths (broadcast `Lagged`, ack-backlog recovery) and
+/// `Inbound::Resync`. Returns the bytes sent (the message payload).
 async fn send_snapshot<W>(
     write: &mut W,
     snap: &TermGridSnapshot,
     k1: bool,
-) -> Result<(), ()>
+) -> Result<usize, ()>
 where
     W: futures_util::SinkExt<Message, Error = tokio_tungstenite::tungstenite::Error> + Unpin,
 {
-    if k1 {
-        write
-            .send(Message::Binary(grid_wire::encode_snapshot(snap)))
-            .await
-            .map_err(|e| {
-                log_debug!("[daemon/sessions_grid_ws] send failed: {e}");
-            })
+    let msg = if k1 {
+        Message::Binary(grid_wire::encode_snapshot(snap))
     } else {
-        send_outbound(write, &Outbound::Snapshot(snap)).await
-    }
+        match serde_json::to_string(&Outbound::Snapshot(snap)) {
+            Ok(text) => Message::Text(text),
+            Err(e) => {
+                log_debug!("[daemon/sessions_grid_ws] serialize snapshot failed: {e}");
+                return Err(());
+            }
+        }
+    };
+    let bytes = msg.len();
+    write.send(msg).await.map(|()| bytes).map_err(|e| {
+        log_debug!("[daemon/sessions_grid_ws] send failed: {e}");
+    })
 }
 
 async fn send_outbound<W>(write: &mut W, msg: &Outbound<'_>) -> Result<(), ()>
@@ -3568,5 +3802,108 @@ mod tests {
             }
             other => panic!("expected SetActive, got {other:?}"),
         }
+    }
+
+    // ── Inbound::Resync (viewer refresh) ──────────────────────────
+
+    #[test]
+    fn resync_inbound_parses_its_wire_shape() {
+        let parsed: Inbound = serde_json::from_str(r#"{"action":"resync"}"#)
+            .expect("resync must parse");
+        assert!(matches!(parsed, Inbound::Resync), "got {parsed:?}");
+    }
+
+    fn ms(n: u64) -> std::time::Duration {
+        std::time::Duration::from_millis(n)
+    }
+
+    #[test]
+    fn resync_gate_is_idle_until_asked_and_serves_a_first_request_at_once() {
+        let t0 = std::time::Instant::now();
+        let mut gate = ResyncGate::default();
+        assert_eq!(gate.poll(t0, false), ResyncPoll::Idle);
+        assert!(gate.request(t0), "first request starts an outstanding refresh");
+        assert_eq!(gate.poll(t0, false), ResyncPoll::Serve);
+        gate.note_sent(t0, 10_000);
+        assert_eq!(gate.poll(t0, false), ResyncPoll::Idle, "served: nothing outstanding");
+    }
+
+    #[test]
+    fn resync_gate_coalesces_a_flood_into_one_paced_refresh() {
+        let t0 = std::time::Instant::now();
+        let mut gate = ResyncGate::default();
+        assert!(gate.request(t0));
+        gate.note_sent(t0, 10_000);
+        // A flood right after: one outstanding refresh, the rest fold in.
+        assert!(gate.request(t0 + ms(1)));
+        for i in 2..100 {
+            assert!(!gate.request(t0 + ms(i)), "request {i} must fold into the outstanding one");
+        }
+        // Paced: not before the minimum interval since the last one.
+        assert_eq!(
+            gate.poll(t0 + ms(100), false),
+            ResyncPoll::WaitUntil(t0 + ms(RESYNC_MIN_INTERVAL_MS))
+        );
+        assert_eq!(gate.poll(t0 + ms(RESYNC_MIN_INTERVAL_MS), false), ResyncPoll::Serve);
+        gate.note_sent(t0 + ms(RESYNC_MIN_INTERVAL_MS), 10_000);
+        assert_eq!(
+            gate.poll(t0 + ms(RESYNC_MIN_INTERVAL_MS + 1), false),
+            ResyncPoll::Idle,
+            "the whole flood cost two refreshes"
+        );
+    }
+
+    #[test]
+    fn resync_gate_holds_refreshes_past_the_byte_budget_until_the_window_ends() {
+        let t0 = std::time::Instant::now();
+        let mut gate = ResyncGate::default();
+        assert!(gate.request(t0));
+        gate.note_sent(t0, RESYNC_BYTE_BUDGET);
+        assert!(gate.request(t0 + ms(1_000)));
+        let window_end = t0 + ms(RESYNC_BUDGET_WINDOW_MS);
+        assert_eq!(gate.poll(t0 + ms(1_000), false), ResyncPoll::WaitUntil(window_end));
+        assert_eq!(gate.poll(window_end, false), ResyncPoll::Serve);
+        gate.note_sent(window_end, 1_000);
+        // A new window started with this refresh's bytes only.
+        assert!(gate.request(window_end + ms(RESYNC_MIN_INTERVAL_MS)));
+        assert_eq!(
+            gate.poll(window_end + ms(RESYNC_MIN_INTERVAL_MS), false),
+            ResyncPoll::Serve,
+            "under budget in the new window"
+        );
+    }
+
+    #[test]
+    fn resync_gate_waits_out_a_settle_window_but_only_so_long() {
+        let t0 = std::time::Instant::now();
+        let mut gate = ResyncGate::default();
+        assert!(gate.request(t0));
+        assert_eq!(
+            gate.poll(t0, true),
+            ResyncPoll::WaitUntil(t0 + ms(RESYNC_SETTLE_RECHECK_MS)),
+            "settling: look again shortly"
+        );
+        assert_eq!(gate.poll(t0 + ms(40), false), ResyncPoll::Serve, "settled: serve");
+        // A window that never closes (a resize the emitter hasn't seen
+        // yet, child silent) can't hold the refresh forever.
+        let end = t0 + ms(RESYNC_SETTLE_WAIT_MAX_MS);
+        assert_eq!(
+            gate.poll(end - ms(5), true),
+            ResyncPoll::WaitUntil(end),
+            "the recheck never runs past the bound"
+        );
+        assert_eq!(gate.poll(end, true), ResyncPoll::Serve, "bound reached: serve anyway");
+    }
+
+    #[test]
+    fn resync_gate_request_is_answered_by_another_full_snapshot() {
+        let t0 = std::time::Instant::now();
+        let mut gate = ResyncGate::default();
+        assert!(gate.request(t0));
+        gate.answered_by_snapshot();
+        assert_eq!(gate.poll(t0, false), ResyncPoll::Idle);
+        // Doesn't count as a refresh: a new request is served at once.
+        assert!(gate.request(t0 + ms(1)));
+        assert_eq!(gate.poll(t0 + ms(1), false), ResyncPoll::Serve);
     }
 }

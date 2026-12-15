@@ -1568,6 +1568,8 @@ pub fn features() -> Vec<&'static str> {
     // `slotAt`, `pausedAt`, `capped`, `canManage`, and `jobs_changed`. The
     // drawer's Jobs section and Settings → Jobs show only with it.
     out.push(FEATURE_JOBS_UI);
+    // 0.47.6 (R1): the grid socket takes `{"action":"resync"}`.
+    out.push(FEATURE_GRID_RESYNC);
     // K5 Admin Agents (prd-k5-admin-agent-v3 §6.3): only while the server
     // switch reads on (fail closed). Never in this build: the rules the
     // switch needs aren't present, so it always reads off.
@@ -1646,6 +1648,12 @@ pub fn features() -> Vec<&'static str> {
 pub const FEATURE_BOOT_STATUS_VIEWS: &str = "boot-status-views-v1";
 /// The Jobs UI's data (prd-heartbeat-when-v1 S6, 0.46.19).
 pub const FEATURE_JOBS_UI: &str = "jobs-ui-v1";
+/// The terminal grid socket (`/cli/sessions/grid`) answers
+/// `{"action":"resync"}` with a fresh full snapshot for that connection
+/// (plan-kessel-polish-windows-redraw-v2 §B.1, R1). A client refreshes
+/// a live viewer in place only on a server that lists it; elsewhere it
+/// reopens the socket as before.
+pub const FEATURE_GRID_RESYNC: &str = "grid-resync-v1";
 /// Voice rooms (prd-k2-voice-rooms-v1 §9.1, preview): listed only while
 /// this Linux daemon hosts rooms (the preview on, the K2 Admin Space
 /// ready, Pro, at least one room; `voice::occupancy::hosts_rooms`). The
@@ -1872,6 +1880,8 @@ mod tests {
                 "connect-db-guard-v1",
                 // 0.46.19: the Jobs UI's data.
                 "jobs-ui-v1",
+                // 0.47.6: the grid socket's viewer refresh.
+                "grid-resync-v1",
                 // 0.47.0: Kessel's admin-agent setup line (nothing gates it).
                 "admin-agent-setup-v1",
                 // Card tiers: the cards=3 view, whatever the tier switch says.

@@ -9,10 +9,34 @@
 /// tunnel label (`hosts::app_host`: the brand file's `zones.app`,
 /// `app.k2.dev` in brand k2, `app.k5.dev` in brand k5, the relays' edge),
 /// or `None` when the label is unusable. The label must be `^[a-z0-9-]+$`
-/// after trim + lowercase and must not be `app` / `www`.
+/// after trim + lowercase and must not be `app` / `www`. A box whose own
+/// names are under our other zone goes to that zone's edge instead
+/// ([`app_web_root_location_in`]).
 pub fn app_web_root_location(subdomain: &str) -> Option<String> {
     let sub = usable_label(subdomain)?;
     Some(format!("https://{}/", k2_core::hosts::app_host(&sub)))
+}
+
+/// [`app_web_root_location`] for a box of ours whose own names are under
+/// `box_zone` (the zone of its primary name, from its names list:
+/// `tunnel::names::box_platform_zone`). A Mac switched from K2 to K5 keeps
+/// its `<label>.k2.dev` name, and only labels enrolled in k5.dev have a
+/// k5.dev name, so its sign-in edge is `<label>.app.k2.dev`, not the
+/// brand's: for one of our platform zones (k2.dev, k5.dev) other than the
+/// brand's box zone, `https://<sub>.app.<zone>/` (the edge
+/// `routes::http::own_edge_authority` takes for that name). The brand's
+/// own box zone, no zone, or any other zone: the brand's edge
+/// ([`app_web_root_location`]). `box_zone` comes from this box's own
+/// names, never from a request.
+pub fn app_web_root_location_in(subdomain: &str, box_zone: Option<&str>) -> Option<String> {
+    let sub = usable_label(subdomain)?;
+    let zone = box_zone.map(|z| z.trim().trim_end_matches('.').to_ascii_lowercase());
+    match zone {
+        Some(z) if z != k2_core::hosts::PRIMARY_ZONE && k2_core::hosts::is_platform_zone(&z) => {
+            Some(format!("https://{sub}.app.{z}/"))
+        }
+        _ => Some(format!("https://{}/", k2_core::hosts::app_host(&sub))),
+    }
 }
 
 /// The tunnel label trimmed and lowercased, when it is `^[a-z0-9-]+$` and
@@ -30,9 +54,12 @@ fn usable_label(subdomain: &str) -> Option<String> {
 }
 
 /// Where `GET /` and `GET /account` on the tunnel go in `edge` sign-in
-/// mode, per brand. Ours (k2, k5): the brand's sign-in edge,
-/// `https://<label>.<zones.app>/` ([`app_web_root_location`]). A brand
-/// that isn't ours has no sign-in edge of ours. When the control plane
+/// mode, per brand. Ours (k2, k5): the sign-in edge of the zone this box's
+/// own names are under (`box_zone`, [`app_web_root_location_in`]): the
+/// brand's, `https://<label>.<zones.app>/`, unless the box is under our
+/// other zone (a K5 box that kept its `<label>.k2.dev` name signs in at
+/// `<label>.app.k2.dev`). A brand that isn't ours has no sign-in edge of
+/// ours (`box_zone` is not read). When the control plane
 /// says an app edge serves its box's primary zone (`edge_zone`, the
 /// names' `apps_edge`; 0.46.20), its own edge:
 /// `https://<label>.app.<zone>/`, `/account` too. Without one: its box's
@@ -48,9 +75,10 @@ pub fn tunnel_root_location_for(
     subdomain: &str,
     own_host: &dyn Fn(&str) -> String,
     edge_zone: Option<&str>,
+    box_zone: Option<&str>,
 ) -> Option<String> {
     if ours {
-        return app_web_root_location(subdomain);
+        return app_web_root_location_in(subdomain, box_zone);
     }
     let sub = usable_label(subdomain)?;
     if let Some(edge) = edge_zone.and_then(|z| partner_app_host(&sub, z)) {
@@ -108,9 +136,23 @@ fn partner_edge_zone() -> Option<String> {
     k2_core::tunnel::names::primary_app_edge_zone(&cfg)
 }
 
+/// Ours: the zone this box's own names are under (k2.dev or k5.dev), the
+/// stored names list loaded first (`tunnel::names::box_platform_zone`:
+/// the held list's primary zone, else the build's). A brand that isn't
+/// ours: `None` (not read).
+fn own_box_zone() -> Option<String> {
+    if !k2_core::brand::IS_OURS {
+        return None;
+    }
+    k2_core::tunnel::names::ensure_loaded();
+    k2_core::tunnel::names::box_platform_zone()
+}
+
 /// G1 redirect target from THIS daemon's configured tunnel subdomain and
 /// names. Deliberately takes no request input: the Host header and every
 /// other request field are attacker-controlled and never shape `Location`.
+/// Also the reset links' origin (`login_reset_routes::sign_in_origin`) and
+/// a private site's sign-in button ([`private_site_sign_in`]).
 pub(crate) fn tunnel_root_redirect_location() -> Option<String> {
     let cfg = k2_core::tunnel::config::load().ok()?;
     let edge = if k2_core::brand::IS_OURS { None } else { k2_core::tunnel::names::primary_app_edge_zone(&cfg) };
@@ -119,6 +161,7 @@ pub(crate) fn tunnel_root_redirect_location() -> Option<String> {
         &cfg.subdomain,
         &|label| k2_core::tunnel::names::primary_host(&cfg, label),
         edge.as_deref(),
+        own_box_zone().as_deref(),
     )
 }
 
@@ -282,19 +325,19 @@ mod app_web_root_location_tests {
     #[test]
     fn brand_rule_root_redirect_ours_goes_to_the_brand_s_edge() {
         let never = |_: &str| -> String { panic!("ours never asks its own host") };
-        assert_eq!(tunnel_root_location_for(true, "acme", &never, None), app_web_root_location("acme"));
-        assert_eq!(tunnel_root_location_for(true, "app", &never, None), None);
+        assert_eq!(tunnel_root_location_for(true, "acme", &never, None, None), app_web_root_location("acme"));
+        assert_eq!(tunnel_root_location_for(true, "app", &never, None, None), None);
         match k2_core::brand::BRAND_ID {
             // brand k2: acme.k2.dev signs in at acme.app.k2.dev, as before.
             "k2" => assert_eq!(
-                tunnel_root_location_for(true, "acme", &never, None).as_deref(),
+                tunnel_root_location_for(true, "acme", &never, None, None).as_deref(),
                 Some("https://acme.app.k2.dev/")
             ),
             // brand k5: an acme.k5.dev box signs in through its own edge.
             "k5" => {
                 assert_eq!(k2_core::hosts::box_host("acme"), "acme.k5.dev");
                 assert_eq!(
-                    tunnel_root_location_for(true, "acme", &never, None).as_deref(),
+                    tunnel_root_location_for(true, "acme", &never, None, None).as_deref(),
                     Some("https://acme.app.k5.dev/")
                 );
             }
@@ -309,20 +352,20 @@ mod app_web_root_location_tests {
     #[test]
     fn brand_rule_root_redirect_a_partner_stays_on_its_own_host() {
         assert_eq!(
-            tunnel_root_location_for(false, "nwt8cq", &own("nwt8cq.box.desk.example.invalid"), None).as_deref(),
+            tunnel_root_location_for(false, "nwt8cq", &own("nwt8cq.box.desk.example.invalid"), None, None).as_deref(),
             Some("https://nwt8cq.box.desk.example.invalid/account")
         );
         assert_eq!(
-            tunnel_root_location_for(false, " NWT8CQ ", &own("NWT8CQ.Box.Desk.Example.Invalid."), None).as_deref(),
+            tunnel_root_location_for(false, " NWT8CQ ", &own("NWT8CQ.Box.Desk.Example.Invalid."), None, None).as_deref(),
             Some("https://nwt8cq.box.desk.example.invalid/account")
         );
         for ours in ["nwt8cq.k2.dev", "nwt8cq.app.k2.dev", "nwt8cq.k5.dev", "k2.dev", "k5.dev"] {
-            assert_eq!(tunnel_root_location_for(false, "nwt8cq", &own(ours), None), None, "{ours} is never a partner's");
+            assert_eq!(tunnel_root_location_for(false, "nwt8cq", &own(ours), None, None), None, "{ours} is never a partner's");
         }
         for bad in ["", "evil.example/x", "a@b.example", "a b.example", "a.example:8443"] {
-            assert_eq!(tunnel_root_location_for(false, "nwt8cq", &own(bad), None), None, "{bad:?}");
+            assert_eq!(tunnel_root_location_for(false, "nwt8cq", &own(bad), None, None), None, "{bad:?}");
         }
-        assert_eq!(tunnel_root_location_for(false, "app", &own("x.example"), None), None, "an unusable label");
+        assert_eq!(tunnel_root_location_for(false, "app", &own("x.example"), None, None), None, "an unusable label");
         assert!(account_served_for(false, None), "a partner with no edge serves /account");
         assert!(!account_served_for(true, None), "ours redirects /account");
         assert_eq!(account_served_in_edge_mode(), !k2_core::brand::IS_OURS, "no names held in a test: no edge");
@@ -331,7 +374,7 @@ mod app_web_root_location_tests {
             // box zone, and the redirect goes there.
             let built = k2_core::hosts::box_host("nwt8cq");
             assert_eq!(built, "nwt8cq.box.desk.example.invalid");
-            let got = tunnel_root_location_for(k2_core::brand::IS_OURS, "nwt8cq", &|l| k2_core::hosts::box_host(l), None);
+            let got = tunnel_root_location_for(k2_core::brand::IS_OURS, "nwt8cq", &|l| k2_core::hosts::box_host(l), None, None);
             assert_eq!(got.as_deref(), Some("https://nwt8cq.box.desk.example.invalid/account"));
             assert!(account_served_in_edge_mode());
         }
@@ -345,26 +388,26 @@ mod app_web_root_location_tests {
     fn brand_rule_a_partner_with_an_app_edge_goes_to_its_edge() {
         let never = |_: &str| -> String { panic!("a partner with an edge never asks its own host") };
         assert_eq!(
-            tunnel_root_location_for(false, "zoe", &never, Some("desk.example.invalid")).as_deref(),
+            tunnel_root_location_for(false, "zoe", &never, Some("desk.example.invalid"), None).as_deref(),
             Some("https://zoe.app.desk.example.invalid/")
         );
         assert_eq!(
-            tunnel_root_location_for(false, " ZOE ", &never, Some(" Desk.Example.Invalid. ")).as_deref(),
+            tunnel_root_location_for(false, " ZOE ", &never, Some(" Desk.Example.Invalid. "), None).as_deref(),
             Some("https://zoe.app.desk.example.invalid/")
         );
         assert!(!account_served_for(false, Some("desk.example.invalid")), "with an edge, /account redirects");
         let own_page = own("zoe.desk.example.invalid");
         for bad in ["k2.dev", "app.k2.dev", "k5.dev", "x.k5.dev", "invalid", "", "a..b", "-a.example", "a-.example", "a_b.example", "a.example/x", "a.example:443", "a@b.example"] {
             assert_eq!(
-                tunnel_root_location_for(false, "zoe", &own_page, Some(bad)).as_deref(),
+                tunnel_root_location_for(false, "zoe", &own_page, Some(bad), None).as_deref(),
                 Some("https://zoe.desk.example.invalid/account"),
                 "{bad:?} is not a partner's edge zone"
             );
             assert!(account_served_for(false, Some(bad)), "{bad:?}: /account stays the box's own page");
         }
-        assert_eq!(tunnel_root_location_for(false, "app", &never, Some("desk.example.invalid")), None, "an unusable label");
+        assert_eq!(tunnel_root_location_for(false, "app", &never, Some("desk.example.invalid"), None), None, "an unusable label");
         assert_eq!(
-            tunnel_root_location_for(true, "acme", &never, Some("desk.example.invalid")),
+            tunnel_root_location_for(true, "acme", &never, Some("desk.example.invalid"), None),
             app_web_root_location("acme"),
             "ours goes to the brand's edge whatever the names say"
         );
@@ -374,5 +417,93 @@ mod app_web_root_location_tests {
         for absent in ["<form", "<input", "<script", "password"] {
             assert!(!page.to_ascii_lowercase().contains(absent), "the use-the-app page has no {absent}");
         }
+    }
+
+    use super::app_web_root_location_in;
+
+    /// Ours signs in at the edge of the zone its own names are under: a
+    /// box on `<label>.k2.dev` (a Mac switched from K2 to K5 keeps that
+    /// name) at `<label>.app.k2.dev`, one on k5.dev at `<label>.app.k5.dev`,
+    /// whichever brand of ours built it. The brand's own zone, none, or a
+    /// zone that isn't one of ours: the brand's edge. An unusable label:
+    /// `None`. A brand that isn't ours never reads the zone.
+    #[test]
+    fn brand_rule_ours_signs_in_at_the_edge_of_its_own_box_zone() {
+        let never = |_: &str| -> String { panic!("ours never asks its own host") };
+        let on_k2 = tunnel_root_location_for(true, "acme", &never, None, Some("k2.dev"));
+        let on_k5 = tunnel_root_location_for(true, "acme", &never, None, Some("k5.dev"));
+        if k2_core::brand::IS_OURS {
+            assert_eq!(on_k2.as_deref(), Some("https://acme.app.k2.dev/"), "a k2.dev box");
+            assert_eq!(on_k5.as_deref(), Some("https://acme.app.k5.dev/"), "a k5.dev box");
+            assert_eq!(app_web_root_location_in(" Acme ", Some(" K2.Dev. ")).as_deref(), Some("https://acme.app.k2.dev/"));
+            assert_eq!(app_web_root_location_in(" Acme ", Some("K5.DEV")).as_deref(), Some("https://acme.app.k5.dev/"));
+        } else {
+            // No platform zone in a brand that isn't ours: the brand's edge.
+            assert_eq!(on_k2, app_web_root_location("acme"));
+            assert_eq!(on_k5, app_web_root_location("acme"));
+        }
+        // The brand's own box zone or none: exactly the brand's edge.
+        assert_eq!(app_web_root_location_in("acme", Some(k2_core::hosts::PRIMARY_ZONE)), app_web_root_location("acme"));
+        assert_eq!(app_web_root_location_in("acme", None), app_web_root_location("acme"));
+        assert_eq!(tunnel_root_location_for(true, "acme", &never, None, None), app_web_root_location("acme"));
+        // A zone that isn't one of ours is never turned into an edge.
+        for z in ["evil.example", "app.k2.dev", "app.k5.dev", "x.k5.dev", "k2.dev.evil.example", "k2.dev/x", "", "."] {
+            assert_eq!(app_web_root_location_in("acme", Some(z)), app_web_root_location("acme"), "{z:?}");
+        }
+        // An unusable label, in any zone.
+        for zone in [None, Some("k2.dev"), Some("k5.dev")] {
+            for bad in ["", "  ", "app", "WWW", "evil.example", "a/b", "a@b", "acme.k2.dev"] {
+                assert_eq!(tunnel_root_location_for(true, bad, &never, None, zone), None, "{bad:?} in {zone:?}");
+            }
+        }
+        // A brand that isn't ours: the zone is not read.
+        assert_eq!(
+            tunnel_root_location_for(false, "zoe", &never, Some("desk.example.invalid"), Some("k2.dev")).as_deref(),
+            Some("https://zoe.app.desk.example.invalid/")
+        );
+        assert_eq!(
+            tunnel_root_location_for(false, "nwt8cq", &own("nwt8cq.box.desk.example.invalid"), None, Some("k2.dev")).as_deref(),
+            Some("https://nwt8cq.box.desk.example.invalid/account")
+        );
+        assert_eq!(tunnel_root_location_for(false, "nwt8cq", &own("nwt8cq.k2.dev"), None, Some("k2.dev")), None);
+    }
+
+    /// The redirect from config, the reset links' origin and a private
+    /// site's sign-in button follow the zone of the names list this box
+    /// holds (never a request): with no list, the build's; a k2.dev list,
+    /// app.k2.dev; a k5.dev list, app.k5.dev. A partner box is unchanged.
+    #[test]
+    fn brand_rule_the_redirect_reset_link_and_site_button_follow_the_held_zone() {
+        let _home = crate::test_support::TempHome::new();
+        k2_core::tunnel::names::reset_for_test();
+        let cfg = k2_core::tunnel::config::TunnelConfig {
+            token: "tok-sign-in-zone".to_string(),
+            subdomain: "acme".to_string(),
+            server_addr: "relay.example".to_string(),
+            ..Default::default()
+        };
+        k2_core::tunnel::config::save(&cfg).expect("save tunnel.json");
+        let check = |host: &str, what: &str| {
+            assert_eq!(super::tunnel_root_redirect_location(), Some(format!("https://{host}/")), "{what}: the redirect");
+            assert_eq!(crate::login_reset_routes::sign_in_origin(), Some(format!("https://{host}")), "{what}: the reset link");
+            assert_eq!(super::private_site_sign_in("docs"), Some(format!("https://{host}/?open=docs")), "{what}: the site button");
+        };
+        if k2_core::brand::IS_OURS {
+            check(&k2_core::hosts::app_host("acme"), "no list: the brand's edge");
+            for (n, zone) in [(1u64, "k2.dev"), (2, "k5.dev"), (3, "k2.dev")] {
+                let body = format!(
+                    r#"{{"names":[{{"zone":"{zone}","fqdn":"acme.{zone}","features":{{"e2e":true}}}}],"primaryZone":"{zone}","namesVersion":{n},"namesStatus":"ok"}}"#
+                );
+                k2_core::tunnel::names::apply_json_for_test(&body, &cfg);
+                assert_eq!(k2_core::tunnel::names::held_primary_zone().as_deref(), Some(zone), "the list is held");
+                check(&format!("acme.app.{zone}"), zone);
+            }
+        } else {
+            let own = k2_core::hosts::box_host("acme");
+            assert_eq!(super::tunnel_root_redirect_location(), Some(format!("https://{own}/account")));
+            assert_eq!(crate::login_reset_routes::sign_in_origin(), Some(format!("https://{own}")));
+            assert_eq!(super::private_site_sign_in("docs"), None, "the box's own page: no open=");
+        }
+        k2_core::tunnel::names::reset_for_test();
     }
 }

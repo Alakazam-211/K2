@@ -19,6 +19,11 @@ VERSION="${VERSION#v}"
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
+# The helper-app scripts (macos-daemon-helper-app.sh, macos-screen-helper-app.sh)
+# read PROJECT_DIR, as release.sh and build-local.sh set it; under set -u an
+# unset one stops the bundling step.
+PROJECT_DIR="$ROOT"
+export PROJECT_DIR
 
 # Never accept or touch signing credentials on the compute node.
 unset APPLE_SIGNING_IDENTITY APPLE_TEAM_ID ASC_API_KEY_P8 ASC_API_KEY_ID ASC_API_ISSUER

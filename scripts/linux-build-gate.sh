@@ -68,7 +68,10 @@ case "$MODE" in
             dirty=""
         fi
         [ -n "${K2_LINUX_GATE_WORKSPACE:-}" ] && args+=(--workspace "$K2_LINUX_GATE_WORKSPACE")
-        args+=(--needs "$needs" --mem 24G --timeout 90m --queue-timeout 1h --retries 1
+        # --mem 32G (was 24G): rc.5's code needs 23.3 GB at peak for
+        # cargo check --workspace --all-targets (rc.4's: 21.7 GB), and
+        # mem_cap stops a job at its limit.
+        args+=(--needs "$needs" --mem 32G --timeout 90m --queue-timeout 1h --retries 1
             --wait --failures --max-wait "${K2_LINUX_GATE_MAX_WAIT:-90m}")
         echo "Linux build gate on K2 Compute: ${head_sha:0:12}${dirty}, $rust (K2 picks a Linux x86 node)..."
         rc=0

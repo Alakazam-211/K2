@@ -392,11 +392,14 @@ k2rg_submit_all() {
     for g in $gates; do
         case "$g" in
             cargo-linux)
+                # --mem 32G (was 24G): rc.5's code needs 23.3 GB at peak for
+                # cargo check --workspace --all-targets (rc.4's: 21.7 GB), and
+                # mem_cap stops a job at its limit.
                 cache=()
                 while IFS= read -r t; do [ -n "$t" ] && cache+=("$t"); done < <(_k2rg_cache_args k2-release-gate-linux)
                 _k2rg_submit cargo-linux "Linux x86, cargo check -D warnings" \
                     --any --os linux --arch x86_64 ${placement[@]+"${placement[@]}"} ${cache[@]+"${cache[@]}"} \
-                    --needs "$(k2_linux_gate_needs "$rust")" --mem 24G --timeout 90m \
+                    --needs "$(k2_linux_gate_needs "$rust")" --mem 32G --timeout 90m \
                     -- "set -euo pipefail; $target; export CARGO_INCREMENTAL=0; $K2_LINUX_GATE_CMD" || rc=1
                 ;;
             cargo-macos)

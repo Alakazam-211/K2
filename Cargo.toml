@@ -192,11 +192,12 @@ opt-level = 3
 
 [profile.release]
 strip = true
-# Fat LTO stays. codegen-units = 16 (tried in rc.4 and measured against
-# rc.3's 1): each crate's pre-LTO code generation runs on
-# more cores; fat LTO still merges everything into one module at the end.
+# Fat LTO stays, with codegen-units = 1. 16 was tried in rc.4 and measured
+# against rc.3: the release Mac's app build took longer (38m46s vs 31m44s,
+# three builds in parallel on one machine), the Intel build took longer
+# (51m06s vs 34m23s) and the shipped app grew about 1.5%.
 lto = true
-codegen-units = 16
+codegen-units = 1
 
 # wry 0.57 still unwraps a nil NSURL (URLWithString / IPC / nav). The
 # path patch skips those instead of aborting the macOS main thread.

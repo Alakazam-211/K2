@@ -222,6 +222,13 @@ if printf '%s' "$out" | grep -qF "sudo ./k5-cli-linux-<arch> daemon install --fr
 else
     fail "server move pointer" "$out"
 fi
+# 0.47.6: a user unit's server (what this script writes) is told it stays on K2.
+if printf '%s' "$out" | grep -qF "run by a systemd system unit (provision-k2-server.sh's layout)" \
+    && printf '%s' "$out" | grep -qF "A server this script set up under a systemd user unit doesn't move to K5 yet: keep it on K2"; then
+    pass "the refusal says a user unit's server stays on K2"
+else
+    fail "user unit's next step" "$out"
+fi
 case "$out" in *"Downloading"*|*"Installing"*|*"DRY RUN"*) fail "refusal went on" "$out" ;; *) pass "the refusal stops before anything" ;; esac
 
 echo

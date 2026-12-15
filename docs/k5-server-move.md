@@ -1,9 +1,9 @@
 # Moving a headless Linux server from K2 to K5
 
-A K2 server (0.46.21 or newer, run by the systemd system unit
+A K2 server (0.46.18 or newer, run by the systemd system unit
 `k2-daemon.service` as its own user, data in that user's `~/.k2`) moves to K5
 **in place**: the daemon, the `k5` program beside it and the root helper are
-replaced; the home and everything in `~/.k2` stay where they are, and the
+replaced, and `k5` and `k2` on PATH run K5's CLI; the home and everything in `~/.k2` stay where they are, and the
 unit keeps its name and its user. K5's daemon recognises a server (no K2 or
 K5 desktop app, no display, K2's server unit or no display manager) and
 keeps `~/.k2` as its home. It records that once in
@@ -25,9 +25,15 @@ In the commands below, `<version>` is the K5 release (0.47.0 or newer) and
 
 ## Before
 
-1. **K2 0.46.21 or newer, running and answering.** `k2 daemon status` as the
-   daemon user. An older K2 is refused: update K2 first
-   (`sudo sh install-daemon.sh --user k2 --version 0.46.21`).
+1. **K2 0.46.18 or newer, running and answering.** `k2 daemon status` as the
+   daemon user. An older K2 is refused: update K2 first (`k2 update` as the
+   daemon user brings the last K2). The floor is the server move's own, not
+   the desktop's: a server keeps `~/.k2` in place, so the move needs nothing
+   the last K2 added for the desktop switch.
+   **Run by a system unit.** A K2 that `install-daemon.sh` set up under a
+   systemd user unit (`~/.config/systemd/user/k2-daemon.service`) is refused,
+   with nothing changed: moving a user unit isn't built yet. Keep that server
+   on K2 for now; it keeps working, and K5 apps connect to it.
 2. **`sqlite3`.** `sudo apt-get install -y sqlite3`. Without it, back up
    `~/.k2` yourself and pass `--backup-done <path>`. (The signatures are
    checked inside the program; no `minisign` is needed.)
@@ -48,6 +54,10 @@ In the commands below, `<version>` is the K5 release (0.47.0 or newer) and
    done
    chmod 700 k5-cli-linux-$A
    ```
+
+   Run this folder's own `k5-cli-linux-<arch>`: the `k5` command the move
+   installs is the CLI that program carries, and it must be the release's
+   version (another is refused).
 
    The same files are on K5's GitHub release. The move reads only this folder
    and contacts no network, so an air-gapped server works the same once the
@@ -74,9 +84,12 @@ In order, with nothing changed until every check passes:
    or newer, not a test build, its sha256. The bytes checked are the bytes
    installed.
 2. **The server.** The unit is loaded, runs as a normal user (`User=`), from
-   `<dir>/k2-daemon`, and is running; K2 at or above 0.46.21 answers its
+   `<dir>/k2-daemon`, and is running; K2 at or above 0.46.18 answers its
    `/boot-status`; no user unit for the daemon competes with the system unit
-   (a server run by a user unit is refused); `~/.k2` is a real folder and
+   (a server run by a user unit is refused, with the next step);
+   `/usr/local/bin` and every folder above it are root's alone, and
+   `/usr/local/bin/k5` is nothing, a copy of the CLI or a link to the `k5`
+   program; `~/.k2` is a real folder and
    there is no `~/.k5`; nothing of K5 is there yet (a half-moved server is
    refused and pointed at its backup); the computer is a server by K5's rule.
    Each refusal names the fact that failed and ends with "Nothing was
@@ -84,7 +97,8 @@ In order, with nothing changed until every check passes:
 3. **The backup**, to `/var/backups/k2-to-k5/<UTC time>/` (`--backup-dir` to
    choose a place whose folders are all root's): `system/` (root only) holds
    the daemon and `k5` binaries, the unit file and its drop-ins, the root
-   helper and `daemon.toml`; `move.json` (root only) says where each came
+   helper, `daemon.toml` and each command the move changes (`cmd-<n>`);
+   `move.json` (root only) says where each came
    from, with its sha256, and which versions moved; `db/` holds a sqlite
    `.backup` of every database under `~/.k2`, each checked with
    `PRAGMA integrity_check`. The daemon user finds, copies and checks the
@@ -94,8 +108,20 @@ In order, with nothing changed until every check passes:
    `RestartPreventExitStatus=77` (only if the unit lacks it; K5's daemon
    exits 77 when it must wait for a person), a `systemctl daemon-reload`, the
    root helper (left alone when it is a package's link), the `k5` program,
-   the daemon (the last two at the unit's ExecStart path). The unit file
-   itself is not edited, and no user unit is written.
+   the daemon (the last two at the unit's ExecStart path), then the
+   commands:
+   - `/usr/local/bin/k5`: K5's CLI, `0755`, owned as K2's `/usr/local/bin/k2`
+     was (the daemon user's on a provisioned server, so K5's daemon keeps it
+     current at each start, as K2's did; root's otherwise, and the root
+     helper keeps it current);
+   - `/usr/local/bin/k2`: a link to `k5` (another program or link named `k2`
+     there is left as it is, and the move says so);
+   - `~/.local/bin/k2` or `~/.local/bin/k5`, when one is a copy of the CLI
+     (K2's daemon puts one there when it can't write `/usr/local/bin`): a
+     link to `/usr/local/bin/k5`, written as the daemon user, so a login
+     shell (which puts `~/.local/bin` first) runs K5's CLI too.
+
+   The unit file itself is not edited, and no user unit is written.
 5. **Restart, never stop.** `systemctl restart k2-daemon.service`, then the
    move waits (`--wait`, 300 s by default) for `/boot-status` to say ready,
    K5, the release's version.
@@ -111,11 +137,9 @@ exits 0.
 
 - `k2 daemon status` (or `k5 daemon status`) as the daemon user: K5, the
   release's version.
-- The command line: look at `/usr/local/bin/k2` (`ls -l`, `head -3`) and run
-  `k5 --version` as the daemon user. The move doesn't touch
-  `/usr/local/bin/k2`; K5's daemon puts its own command in place when it
-  starts. If `k5` isn't there yet, or `k2` still runs K2's script, note it
-  and restart the unit once more before going on.
+- The command line: `ls -l /usr/local/bin/k2` is a link to `k5`, and
+  `k2 --version` and `k5 --version` as the daemon user (a login shell) say
+  the release's version.
 - `~/.local/state/dev.k5.app/keep-k2-home.json` exists, `~/.k2` is a folder
   (not a link), and there is no `~/.k5`.
 
@@ -129,21 +153,26 @@ It works from any point a move stopped at. It checks every saved file
 against `move.json` and that the unit still runs the recorded binary as the
 recorded user, then puts back every saved file that differs, saying which:
 the unit and its drop-ins, `daemon.toml`, the move's exit-77 drop-in removed
-(then a reload), the root helper, the `k5` program, the daemon. It restarts,
+(then a reload), the root helper, the `k5` program, the daemon, and the
+commands (`/usr/local/bin/k2` and `~/.local/bin/k2` as they were, with their
+owner and mode; `/usr/local/bin/k5` removed when there was none). It restarts,
 waits for K2's version, and checks that every saved file is as the backup has
 it. Run on a server that already matches the backup and runs K2, it says
 "Nothing to do".
 
-Nothing moved, so it is a binary swap: K2 0.46.21 ignores
-`keep-k2-home.json` (it stays, so a later move finds the decision made) and
-opens a database K5 changed (it logs the changes it doesn't know). The
+Nothing moved, so it is a binary swap: K2 ignores `keep-k2-home.json` (it
+stays, so a later move finds the decision made) and runs on a database K5
+changed (K5's migrations only add tables and columns; K2 logs the ones it
+doesn't know). The
 database copies stay in `<backup>/db/` (root's); restoring them (daemon
 stopped, then owned by the daemon user again) gives back the data as it was
 before the move, without what K5 wrote since.
 
 The alternative, without the backup: K2's `install-daemon.sh` with an
-explicit downgrade, `sudo sh install-daemon.sh --user k2 --version 0.46.21
---no-service`, then `sudo systemctl restart k2-daemon.service`.
+explicit downgrade to the K2 the server ran (`move.json`'s `k2Version`),
+`sudo sh install-daemon.sh --user k2 --version <that version> --no-service`,
+then `sudo systemctl restart k2-daemon.service`, and put `/usr/local/bin/k2`
+back from `system/cmd-<n>`.
 
 ## Exit codes
 
@@ -158,13 +187,14 @@ after a change, how to go back); `2` usage.
   databases. Root itself reads one file there, `~/.k2/daemon.port`, one path
   component at a time without following a link, and only a regular file; and
   it looks at file names and types (`~/.k2`, `~/.k5`, the decision file).
-- **Root writes** the unit's drop-in folder, the root helper and the backup:
+- **Root writes** the unit's drop-in folder, the root helper, the backup and
+  `/usr/local/bin/k5` and `/usr/local/bin/k2`:
   only where every folder up to `/` is root's and writable by no one else,
   staged beside the target and renamed over it, never through a link. A
   daemon outside the home whose folders aren't all root's is written as the
   daemon user.
 - **Programs**: the move runs `systemctl`, `getent` and `runuser` as root,
-  and `cat`, `cp`, `chmod`, `mv`, `rm`, `find`, `head` and `sqlite3`
+  and `cat`, `cp`, `chmod`, `mv`, `ln`, `rm`, `find`, `head` and `sqlite3`
   (`-init /dev/null`) as the daemon user, each from
   `/usr/sbin:/usr/bin:/sbin:/bin` only, by its real path, which with every
   folder above it must be root's alone. Each runs with an empty environment

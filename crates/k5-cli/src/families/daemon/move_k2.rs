@@ -1,7 +1,8 @@
 //! `k5 daemon install --from-k2 <release folder>` and
 //! `k5 daemon install --back-to-k2 <backup folder>`: the owner's move of a
-//! headless Linux server from K2 (0.46.20, the bridge) to K5 in place, and
-//! back (0.47.3).
+//! headless Linux server from K2 ([`SERVER_FROM`] or newer) to K5 in place,
+//! and back (0.47.3; open again in 0.47.6, with the commands and the
+//! user-unit refusal).
 //!
 //! K5's daemon already knows what to do on a server
 //! (`k5_bridge::server_home`, `home_choice::keep_k2_home`,
@@ -24,9 +25,8 @@
 //!    TEST-KEYS build, and its sha256. Those bytes, held in memory, are what
 //!    is installed.
 //! 2. The server is checked: the system unit (`k2-daemon.service`) runs
-//!    K2's daemon as a normal user, K2 at or above the bridge
-//!    ([`k2_client::takeover_marker::bridge_version`], the successor note's
-//!    `minFrom`) answers its `/boot-status`, nothing of K5 is there yet (a
+//!    K2's daemon as a normal user, K2 at or above [`SERVER_FROM`] answers
+//!    its `/boot-status`, nothing of K5 is there yet (a
 //!    half-moved server is refused and pointed at its backup), and the
 //!    computer is a server by K5's own rule (`server_home::facts_in`).
 //! 3. A backup is taken before anything changes: the binaries, the unit and
@@ -34,7 +34,8 @@
 //!    sqlite `.backup` of each database under `~/.k2`, made and checked
 //!    (`integrity_check`) as the daemon user, then handed to root.
 //! 4. The swap, in order: the exit-77 drop-in (only when missing), a
-//!    reload, the root helper, the k5 program, the daemon. The unit keeps
+//!    reload, the root helper, the k5 program, the daemon, the commands
+//!    (`k5` and `k2` on PATH run K5's CLI: [`commands`]). The unit keeps
 //!    its name and `User=` and is restarted (never stopped).
 //! 5. The move waits for K5's `/boot-status` (ready, this brand, this
 //!    version) and confirms the home was kept: the decision file is there,
@@ -76,6 +77,7 @@
 use super::install::{exec_path, field, not_own, top_version, version_lt, AtTarget};
 use crate::exit::Exit;
 use crate::families::get;
+use crate::families::setup::jstr;
 use crate::out;
 use crate::out::json::Value;
 use crate::out::pylib::json::loads;
@@ -116,12 +118,29 @@ pub const DEFAULT_WAIT: u64 = 300;
 pub const MANIFEST: &str = "daemon-latest.json";
 
 /// Whether `--from-k2` moves a server in this release. Held in 0.47.5
-/// (the owner's decision, 12-15): `--from-k2` refuses before it reads or
-/// changes anything, `--dry-run` included, and a K2 server keeps running K2.
-/// `--back-to-k2` stays open (the way back for a server moved earlier).
-/// The same in every brand. 0.47.6 lifts it: set this to `true`.
+/// (the owner's decision, 12-15: it left `k2` frozen at K2's script and
+/// refused user units without saying what to do); open from 0.47.6, with
+/// [`commands`] and [`user_units`]. Held, `--from-k2` refuses before it
+/// reads or changes anything, `--dry-run` included; `--back-to-k2` is
+/// never held. The same in every brand.
 /// (`tests/linux/k5_server_move_e2e.sh` reads this line.)
-pub const FROM_K2_OPEN: bool = false;
+pub const FROM_K2_OPEN: bool = true;
+
+/// The oldest K2 the server move starts from. Not the desktop bridge
+/// (`brand/k2-bridge-version.txt`, 0.46.21 since 0.46.20's Mac switch check
+/// needed Xcode): a server keeps `~/.k2` in place, so the move reads
+/// nothing the bridge added (no successor note, no takeover marker, no
+/// handover). 0.46.18 to 0.46.21 have the same ptyd protocol (1), the
+/// same `daemon.toml`, `/boot-status` with `productName`, and K5's later
+/// migrations only add tables (a K2 put back by `--back-to-k2` runs on
+/// them, as 0.46.21 does). A K2 before 0.46.18 updates first.
+/// (`tests/linux/k5_server_move_e2e.sh` reads this line.)
+pub const SERVER_FROM: &str = "0.46.18";
+
+/// `--from-k2`'s commands: `k5` and `k2` on PATH after the move.
+mod commands;
+/// A K2 run by a systemd user unit: refused, with the next step.
+mod user_units;
 
 /// The refusal while `--from-k2` is held ([`FROM_K2_OPEN`]).
 pub fn held_lines() -> Vec<String> {
@@ -156,14 +175,13 @@ pub fn help() -> String {
             l[0], l[1]
         )
     };
-    let bridge = k2_client::takeover_marker::bridge_version();
     format!(
         "{held_note}Usage: {CLI} daemon install --from-k2 <release folder> [--unit <name>]
                           [--backup-dir <dir> | --backup-done <path>]
                           [--wait <seconds>] [--dry-run]
        {CLI} daemon install --back-to-k2 <backup folder> [--wait <seconds>] [--dry-run]
 
-  Move a headless Linux server from K2 ({bridge} or newer) to {PRODUCT}, in place,
+  Move a headless Linux server from K2 ({SERVER_FROM} or newer) to {PRODUCT}, in place,
   and back. Run it as root on the server, with {PRODUCT}'s own {CLI} program
   (k5-cli-linux-<arch> from the release folder), from a folder only root can
   write (under /root): a program run as root never runs from a folder anyone
@@ -187,22 +205,29 @@ pub fn help() -> String {
        brand mark in both; the root helper signed by a root-helper key, its
        build marker equal to the signed comment, its sha256.
     2. Checks the server, and says which fact failed: the system unit runs
-       K2's daemon as a normal user (User=), from <dir>/k2-daemon; K2 {bridge}
-       or newer answers on its /boot-status; no user unit competes; ~/.k2 is
-       a real folder and there is no ~/.k5; nothing of {PRODUCT} is there yet
+       K2's daemon as a normal user (User=), from <dir>/k2-daemon (a K2 run
+       by a systemd user unit, install-daemon.sh's, is refused with what to
+       do); K2 {SERVER_FROM} or newer answers on its /boot-status; no user unit
+       competes; /usr/local/bin is root's alone; ~/.k2 is a real folder and
+       there is no ~/.k5; nothing of {PRODUCT} is there yet
        (a half-moved server is pointed at its backup); and this is a server by
        {PRODUCT}'s rule (no K2 or {PRODUCT} desktop app, no display, K2's server
        unit or no display manager).
     3. Backs up, to /var/backups/k2-to-k5/<time>/ (root only): the daemon and
        {CLI} binaries, the unit and its drop-ins, the root helper, daemon.toml,
-       and move.json (where each came from, with its sha256); and a sqlite
-       .backup of every database under ~/.k2, each passing integrity_check,
-       made as the daemon user in <backup>/db/. --backup-done <path> names a
-       backup of ~/.k2 you made instead (needed without sqlite3).
+       the commands it changes, and move.json (where each came from, with its
+       sha256); and a sqlite .backup of every database under ~/.k2, each
+       passing integrity_check, made as the daemon user in <backup>/db/.
+       --backup-done <path> names a backup of ~/.k2 you made instead (needed
+       without sqlite3).
     4. Adds RestartPreventExitStatus=77 as a drop-in if the unit lacks it,
        replaces the root helper, then the {CLI} program and the daemon at the
        unit's ExecStart path (as the daemon user under its home). The unit
        keeps its name and User=. No user unit is written.
+       Then the commands: /usr/local/bin/{CLI} becomes {PRODUCT}'s CLI (owned as
+       K2's k2 was), /usr/local/bin/k2 a link to {CLI}, and a copy of the CLI
+       at ~/.local/bin/k2 or ~/.local/bin/{CLI} a link to /usr/local/bin/{CLI}
+       (as the daemon user). Each is saved in the backup first.
     5. Restarts the unit (never stops it) and waits for /boot-status: ready,
        {PRODUCT}, the release's version.
     6. Confirms {PRODUCT} kept the home: keep-k2-home.json in
@@ -211,12 +236,12 @@ pub fn help() -> String {
 
   --back-to-k2 <backup folder> undoes it, from any point a move stopped at:
   checks every saved file against move.json, puts back each one that differs
-  (unit and drop-ins, root helper, {CLI} program, daemon) and says so, takes
-  the exit-77 drop-in off if the move added it, restarts, waits for K2's
-  version, and checks every file is as the backup has it. Nothing moved, so
-  this is a binary swap: K2 {bridge}
-  ignores keep-k2-home.json and opens a database {PRODUCT} changed (it logs the
-  changes it doesn't know). The database copies stay in <backup>/db/.
+  (unit and drop-ins, root helper, {CLI} program, daemon, the k2 and {CLI}
+  commands) and says so, takes the exit-77 drop-in off if the move added it,
+  restarts, waits for K2's version, and checks every file is as the backup
+  has it. Nothing moved, so this is a binary swap: K2 ignores
+  keep-k2-home.json and runs on a database {PRODUCT} changed ({PRODUCT}'s
+  migrations only add to it). The database copies stay in <backup>/db/.
 
   --unit         the K2 daemon's system unit (default {DEFAULT_UNIT})
   --backup-dir   where the backup goes (default /var/backups/k2-to-k5/<time>)
@@ -508,8 +533,8 @@ pub fn check_server(facts: &server_home::ServerFacts) -> Step<()> {
     ])
 }
 
-/// The running daemon: K2 at or above the bridge (`min_from`), not already
-/// this product.
+/// The running daemon: K2 at or above `min_from` ([`SERVER_FROM`]), not
+/// already this product.
 pub fn check_running(product: &str, version: &str, min_from: &str) -> Step<()> {
     if product == PRODUCT {
         return Err(vec![format!("The running daemon is already {PRODUCT} {version}. Nothing to move; {CLI} update keeps it current.")]);
@@ -517,8 +542,8 @@ pub fn check_running(product: &str, version: &str, min_from: &str) -> Step<()> {
     if version.is_empty() || version_lt(version, min_from) {
         let v = if version.is_empty() { "<unknown>" } else { version };
         return Err(vec![
-            format!("The running daemon is K2 {v}; the move starts from K2 {min_from} (the bridge, the successor note's minFrom) or newer."),
-            format!("Update K2 first: sudo sh install-daemon.sh --user <user> --version {min_from} (or k2 update), then run the move again. Nothing was changed."),
+            format!("The running daemon is K2 {v}; the move starts from K2 {min_from} or newer."),
+            format!("Update K2 first (k2 update, as the daemon user, brings the last K2), then run the move again. Nothing was changed."),
         ]);
     }
     Ok(())
@@ -1126,6 +1151,12 @@ struct Unit {
     exec: String,
 }
 
+/// Whether systemd has the system unit `name` (LoadState=loaded).
+fn unit_loaded(ctx: &Ctx, name: &str) -> bool {
+    let r = systemctl(ctx, &["show", name, "-p", "LoadState"]);
+    r.ok && show_get(&show_map(&r.text()), "LoadState") == "loaded"
+}
+
 /// The unit's facts. `running`: the daemon must be running now (the move
 /// reads it first); the move back takes a stopped unit too (K5 held with
 /// exit 77, or a failed start: exactly what it repairs).
@@ -1365,8 +1396,8 @@ fn move_json(
     added_dropin: Option<&str>,
     dbs: &[String],
     backup_done: Option<&str>,
+    commands: &str,
 ) -> String {
-    use crate::families::setup::jstr;
     let files: Vec<String> = saved
         .iter()
         .map(|(what, from, sha)| format!("{{\"what\":{},\"from\":{},\"sha256\":{}}}", jstr(what), jstr(from), jstr(sha)))
@@ -1374,7 +1405,7 @@ fn move_json(
     let dbl: Vec<String> = dbs.iter().map(|d| jstr(d)).collect();
     let opt = |o: Option<&str>| o.map(jstr).unwrap_or_else(|| "null".into());
     format!(
-        "{{\"v\":1,\"unit\":{},\"user\":{},\"uid\":{},\"home\":{},\"exec\":{},\"fragment\":{},\"k2Version\":{},\"k5Version\":{},\"addedDropIn\":{},\"backupDone\":{},\"files\":[{}],\"databases\":[{}]}}\n",
+        "{{\"v\":1,\"unit\":{},\"user\":{},\"uid\":{},\"home\":{},\"exec\":{},\"fragment\":{},\"k2Version\":{},\"k5Version\":{},\"addedDropIn\":{},\"backupDone\":{},\"files\":[{}],\"databases\":[{}],\"commands\":{}}}\n",
         jstr(&unit.name),
         jstr(&user.name),
         user.uid,
@@ -1387,6 +1418,7 @@ fn move_json(
         opt(backup_done),
         files.join(","),
         dbl.join(","),
+        commands,
     )
 }
 
@@ -1498,6 +1530,12 @@ fn from_k2(o: &FromOpts) -> Step<()> {
 
     // 2. The server.
     say(&format!("Checking the server ({}) ...", o.unit));
+    if !unit_loaded(&ctx, &o.unit) {
+        let found = user_units::find(&ctx);
+        if !found.is_empty() {
+            return Err(user_units::lines(&found, &o.unit));
+        }
+    }
     let probe = read_unit(&ctx, &o.unit, "", true)?;
     check_user_name(&probe.user)?;
     let user = getent_user(&ctx, &probe.user)?;
@@ -1533,7 +1571,7 @@ fn from_k2(o: &FromOpts) -> Step<()> {
                 return Ok(());
             }
             if p == PRODUCT {
-                check_running(&p, &v, k2_client::takeover_marker::bridge_version())?;
+                check_running(&p, &v, SERVER_FROM)?;
             }
         }
     }
@@ -1573,11 +1611,12 @@ fn from_k2(o: &FromOpts) -> Step<()> {
             format!("Check it (systemctl status {}; k2 daemon status as {}) and run the move again: the move reads its version first. Nothing was changed.", unit.name, user.name),
         ]
     })?;
-    check_running(&k2p, &k2v, k2_client::takeover_marker::bridge_version())?;
+    check_running(&k2p, &k2v, SERVER_FROM)?;
     let k2_home = user.home.join(k2_client::paths::HOME_DIR_NAME);
     let k5_home = k2_client::paths::k5_home_in(&user.home);
     let k5_there = std::fs::symlink_metadata(&k5_home).is_ok();
     check_homes(&k2_home, home_choice::k2_home_to_keep(&user.home), home_choice::decide(&user.home), k5_there, &k5_home)?;
+    let cmds = commands::plan(&ctx, &user, &rel.version)?;
     let k2_id = dev_ino(&k2_home);
     let helper_action = match &helper_now {
         Ok(m) if m.file_type().is_symlink() => "left alone (a link: your package manager owns it)",
@@ -1629,6 +1668,9 @@ fn from_k2(o: &FromOpts) -> Step<()> {
         say(&format!("  daemon:         {} ({})", unit.exec, if w_daemon == Writer::User { format!("written as {}", user.name) } else { "written as root".to_string() }));
         say(&format!("  {CLI} program:  {}", k5cli_path.display()));
         say(&format!("  root helper:    {} v{} protocol {}: {helper_action}", helper_path.display(), rel.version, rel.helper_protocol));
+        for (i, l) in cmds.lines(&user).iter().enumerate() {
+            say(&format!("  {}{l}", if i == 0 { "commands:       " } else { "                " }));
+        }
         say(&format!("  backup:         {backup_s} (root only)"));
         match &o.backup_done {
             Some(p) => say(&format!("  databases:      your backup at {p} (no copies made)")),
@@ -1677,6 +1719,7 @@ fn from_k2(o: &FromOpts) -> Step<()> {
     if let Ok(b) = read_plain(&toml) {
         save("daemon.toml", &toml.to_string_lossy(), &b)?;
     }
+    let cmds_json = commands::save(&sys, &cmds)?;
     if !dbs.is_empty() {
         let dbdir = backup.join("db");
         std::fs::DirBuilder::new().mode(0o700).create(&dbdir).map_err(|e| vec![format!("make {}: {e}", dbdir.display())])?;
@@ -1701,7 +1744,7 @@ fn from_k2(o: &FromOpts) -> Step<()> {
         std::os::unix::fs::chown(&dbdir, Some(ctx.me), Some(my_gid)).map_err(|e| vec![format!("chown {} back to root: {e}. Nothing on the server was changed.", dbdir.display())])?;
     }
     let added = add_dropin.then(|| dropin_dir.join(EXIT77_DROPIN).to_string_lossy().into_owned());
-    let record = move_json(&unit, &user, &k2v, &rel.version, &saved, added.as_deref(), &dbs, o.backup_done.as_deref());
+    let record = move_json(&unit, &user, &k2v, &rel.version, &saved, added.as_deref(), &dbs, o.backup_done.as_deref(), &cmds_json);
     write_new(&backup.join(MOVE_JSON), record.as_bytes(), 0o600).map_err(|e| vec![format!("write {MOVE_JSON}: {e}. Nothing on the server was changed.")])?;
     say(&format!("  saved {} files and {} databases; {MOVE_JSON} written", saved.len(), dbs.len()));
 
@@ -1728,6 +1771,10 @@ fn from_k2(o: &FromOpts) -> Step<()> {
     put_binary(&ctx, &user, w_k5, &scratch.0, &rel.k5cli, &k5cli_path).map_err(failed)?;
     put_binary(&ctx, &user, w_daemon, &scratch.0, &rel.daemon, &exec).map_err(failed)?;
     say(&format!("Installed {PRODUCT} {} at {} (and {}).", rel.version, unit.exec, k5cli_path.display()));
+    commands::apply(&ctx, &user, &cmds).map_err(failed)?;
+    for l in cmds.lines(&user) {
+        say(&format!("Commands: {l}"));
+    }
 
     // 5. Restart, never stop; wait.
     say(&format!("Restarting {} ...", unit.name));
@@ -1764,6 +1811,7 @@ fn from_k2(o: &FromOpts) -> Step<()> {
     say("");
     say(&format!("Moved: {} runs {PRODUCT} {} (was K2 {k2v}).", unit.name, rel.version));
     say(&format!("  Home kept in place: {} (recorded in {}); no ~/.k5.", k2_home.display(), keep.display()));
+    say(&format!("  Commands: {CLI} and k2 run {PRODUCT}'s CLI ({}).", ctx.at(commands::SYS_BIN_REL).join(CLI).display()));
     say(&format!("  Backup: {backup_s}"));
     say(&format!("  {hint}"));
     Ok(())
@@ -1851,6 +1899,7 @@ fn back_to_k2(o: &BackOpts) -> Step<()> {
             saved.push(Saved { what, from, bytes });
         }
     }
+    let backs = commands::read_back(get(pairs, "commands"), &sys)?;
     let Some(old_daemon) = saved.iter().find(|s| s.what == "k2-daemon").map(|s| s.bytes.clone()) else {
         return Err(vec!["The backup has no saved k2-daemon. Nothing was changed.".to_string()]);
     };
@@ -1911,7 +1960,15 @@ fn back_to_k2(o: &BackOpts) -> Step<()> {
         let now = read_place(&ctx, &user, w, &k5_path).map_err(|e| vec![format!("{e}. Nothing was changed.")])?;
         (whose(&now) == AtTarget::Own).then_some(w)
     };
-    let todo = plan.iter().filter(|(_, _, f)| *f == Fix::Restore).count() + usize::from(drop_added.is_some()) + usize::from(stray_k5.is_some());
+    // The commands the move changed (none in a backup from before 0.47.6):
+    // each that isn't as the backup has it.
+    let cmd_todo: Vec<&commands::Back> = backs.iter().filter(|b| !commands::is_back(&ctx, &user, b)).collect();
+    for b in &cmd_todo {
+        if b.by == Writer::Root {
+            root_place(&ctx, &b.path).map_err(|e| vec![format!("{}: {e}. Nothing was changed.", b.path.display())])?;
+        }
+    }
+    let todo = plan.iter().filter(|(_, _, f)| *f == Fix::Restore).count() + usize::from(drop_added.is_some()) + usize::from(stray_k5.is_some()) + cmd_todo.len();
     let k2_answers = matches!(boot_status(&user.home), Ok((v, p, _, ph)) if v == k2v && p != PRODUCT && ph == "ready");
     if todo == 0 && k2_answers {
         say(&format!("{unit_name} already runs K2 {k2v} from {exec_s}, and every file the backup saved is as it has it. Nothing to do."));
@@ -1932,6 +1989,9 @@ fn back_to_k2(o: &BackOpts) -> Step<()> {
         }
         if stray_k5.is_some() {
             say(&format!("  remove:   {} ({PRODUCT}'s {CLI} program; there was none before the move)", k5_path.display()));
+        }
+        for b in &cmd_todo {
+            say(&format!("  command:  {} (as before the move)", b.path.display()));
         }
         say(&format!("  then:     restart {unit_name}, wait for K2 {k2v} on /boot-status"));
         return Ok(());
@@ -1985,6 +2045,14 @@ fn back_to_k2(o: &BackOpts) -> Step<()> {
         remove_place(&ctx, &user, w, &k5_path).map_err(|e| vec![e])?;
         say(&format!("Removed {} ({PRODUCT}'s {CLI} program; there was none before the move).", k5_path.display()));
     }
+    let mut cmd_left: Vec<&Path> = Vec::new();
+    for b in &cmd_todo {
+        let (line, back) = commands::restore(&ctx, &user, &scratch.0, b).map_err(|e| vec![e])?;
+        say(&line);
+        if !back {
+            cmd_left.push(&b.path);
+        }
+    }
     if !reloaded {
         if let Some(a) = &drop_added {
             std::fs::remove_file(a).map_err(|e| vec![format!("remove {a}: {e}")])?;
@@ -2017,6 +2085,11 @@ fn back_to_k2(o: &BackOpts) -> Step<()> {
     }
     if stray_k5.is_some() && std::fs::symlink_metadata(&k5_path).is_ok() {
         return Err(vec![format!("K2 {k2v} runs, but {} is still there. Run the move back again.", k5_path.display())]);
+    }
+    for b in &backs {
+        if !cmd_left.contains(&b.path.as_path()) && !commands::is_back(&ctx, &user, b) {
+            return Err(vec![format!("K2 {k2v} runs, but the command {} isn't as the backup has it. Run the move back again.", b.path.display())]);
+        }
     }
     say("");
     say(&format!("Back on K2 {k2v}: {unit_name} runs {exec_s}; every file the backup saved is as it has it."));
@@ -2065,80 +2138,41 @@ mod tests {
         assert!(!asks(&["--version", "0.47.2", "--dry-run"]));
     }
 
-    /// 0.47.5 holds `--from-k2` (0.47.6 lifts it): it refuses before
-    /// anything, `--dry-run` and a bad word too, and touches nothing; its
-    /// help still answers; `--back-to-k2` still reaches its own checks.
+    /// 0.47.6 opens `--from-k2` (0.47.5 held it): nothing is held, the help
+    /// carries no hold, and `--back-to-k2` still reaches its own checks.
     #[test]
-    fn from_k2_is_held_and_back_to_k2_is_not() {
-        assert!(!std::hint::black_box(FROM_K2_OPEN), "0.47.5 holds --from-k2; 0.47.6 lifts it (and this test with it)");
-        let l = held_lines();
-        assert_eq!(l[0], format!("Moving a Linux server to {PRODUCT} with --from-k2 comes in 0.47.6."));
-        assert!(l[1].contains("the server keeps working") && l[1].contains("apps connect to it"), "{l:?}");
-        assert_eq!(l[2], "Nothing was changed.");
-        let dir = std::env::temp_dir().join(format!("k5-move-held-{}", std::process::id()));
-        std::fs::create_dir_all(dir.join("sub")).expect("mkdir");
-        std::fs::write(dir.join(MANIFEST), b"{}").expect("write");
-        std::fs::write(dir.join("sub/x"), b"x").expect("write");
-        let d = dir.to_str().expect("utf-8 temp path");
-        let snap = || {
-            let mut v: Vec<(PathBuf, Vec<u8>)> = Vec::new();
-            let mut stack = vec![dir.clone()];
-            while let Some(p) = stack.pop() {
-                for e in std::fs::read_dir(&p).expect("read_dir") {
-                    let p = e.expect("entry").path();
-                    if p.is_dir() {
-                        stack.push(p.clone());
-                        v.push((p, Vec::new()));
-                    } else {
-                        let b = std::fs::read(&p).expect("read");
-                        v.push((p, b));
-                    }
-                }
-            }
-            v.sort();
-            v
-        };
-        let before = snap();
-        for words in [
-            &["--from-k2", d][..],
-            &["--from-k2", d, "--dry-run"],
-            &["--dry-run", "--from-k2", d, "--unit", "k2-daemon"],
-            &["--from-k2"],
-            &["--from-k2", d, "--version", "0.47.2"],
-        ] {
-            assert_eq!(held(words), Some(held_lines()), "{words:?} must be held");
-            assert_eq!(run(words), Exit::Error, "{words:?} exits 1");
-            assert_eq!(snap(), before, "{words:?} changed the folder");
+    fn from_k2_is_open_and_back_to_k2_still_checks() {
+        assert!(std::hint::black_box(FROM_K2_OPEN), "0.47.6 opens --from-k2");
+        let held_line = &held_lines()[0];
+        for words in [&["--from-k2", "/r"][..], &["--from-k2", "/r", "--dry-run"], &["--back-to-k2", "/b"], &["--from-k2"]] {
+            assert_eq!(held(words), None, "{words:?} is held");
         }
-        std::fs::remove_dir_all(&dir).expect("clean up");
-        // Help still answers, and names the hold.
-        assert_eq!(held(&["--from-k2", "--help"]), None);
-        assert_eq!(held(&["--from-k2", "/r", "-h"]), None);
-        assert!(help().starts_with(&l[0]), "the help starts with the hold:\n{}", help());
-        assert!(help().contains("--back-to-k2 works as below"), "{}", help());
-        // --back-to-k2 isn't held: it parses and its own checks answer.
-        assert_eq!(held(&["--back-to-k2", "/var/backups/k2-to-k5/x"]), None);
-        assert_eq!(held(&["--back-to-k2", "/b", "--dry-run", "--wait", "30"]), None);
+        assert!(!help().contains(held_line.as_str()), "the help still names the hold:\n{}", help());
+        assert!(help().starts_with("Usage: "), "{}", help());
+        // The words still parse to the move; its own checks answer (not
+        // root, or off Linux, or a relative folder): never the hold.
+        let Words::From(f) = parse(&["--from-k2", "not/absolute", "--dry-run"]) else { panic!("from") };
+        let e = from_k2(&f).expect_err("not root (or off Linux)");
+        assert!(!e.iter().any(|x| x.contains("comes in 0.47.6")), "--from-k2 met the hold: {e:?}");
         let Words::Back(b) = parse(&["--back-to-k2", "not/absolute", "--dry-run"]) else { panic!("back") };
         let e = back_to_k2(&b).expect_err("a relative folder (or not root) is refused");
-        assert!(!e.iter().any(|x| x.contains("0.47.6")), "--back-to-k2 met the hold: {e:?}");
         assert!(e.iter().any(|x| x.contains("Nothing was changed")), "its own refusal: {e:?}");
     }
 
     #[test]
     fn the_help_names_both_moves_the_files_and_the_backup() {
         let h = help();
-        for want in ["--from-k2 <release folder>", "--back-to-k2 <backup folder>", "k5-cli-linux-<arch>", ".sig2", "k2-root-helper-linux-<arch>", "/var/backups/k2-to-k5/<time>/", "integrity_check", "RestartPreventExitStatus=77", "never stops it", "keep-k2-home.json", "no ~/.k5", "--backup-done", "--dry-run", "study server-move", "contacts no network"] {
+        for want in ["--from-k2 <release folder>", "--back-to-k2 <backup folder>", "k5-cli-linux-<arch>", ".sig2", "k2-root-helper-linux-<arch>", "/var/backups/k2-to-k5/<time>/", "integrity_check", "RestartPreventExitStatus=77", "never stops it", "keep-k2-home.json", "no ~/.k5", "--backup-done", "--dry-run", "study server-move", "contacts no network", "/usr/local/bin/k2 a link to", "systemd user unit", "the commands it changes"] {
             assert!(h.contains(want), "help lacks {want:?}:\n{h}");
         }
         assert!(h.lines().all(|l| l.chars().count() <= 84), "a help line is too long:\n{h}");
     }
 
-    /// The floor is the one file's (`brand/k2-bridge-version.txt`): the help,
-    /// the study page and the server guide name no other K2 0.46.x.
+    /// The floor is [`SERVER_FROM`]: the help, the study page and the server
+    /// guide name it and no other K2 0.46.x.
     #[test]
-    fn every_text_of_the_move_names_the_bridge_version() {
-        let bridge = k2_client::takeover_marker::bridge_version();
+    fn every_text_of_the_move_names_the_server_floor() {
+        let bridge = SERVER_FROM;
         let help = help();
         let study = include_str!("../../../../../cli/text/study/server-move.txt");
         let guide = include_str!("../../../../../docs/k5-server-move.md");
@@ -2238,22 +2272,23 @@ mod tests {
         }
     }
 
+    /// The floor is [`SERVER_FROM`], not the desktop bridge: every K2 the
+    /// hosted servers run from it up to the bridge moves; an older one, a
+    /// version that isn't one, and K5 itself are refused.
     #[test]
-    fn the_running_daemon_must_be_k2_at_or_above_the_bridge() {
-        // The bridge from its one place (brand/k2-bridge-version.txt), never
-        // a pinned number: 0.46.20, then 0.46.21 from 0.47.5.
+    fn the_running_daemon_must_be_k2_at_or_above_the_server_floor() {
         let bridge = k2_client::takeover_marker::bridge_version();
-        let parts: Vec<u32> = bridge.split('.').map(|p| p.parse().expect("x.y.z")).collect();
-        let (major, minor, patch) = (parts[0], parts[1], parts[2]);
-        assert!(major == 0 && minor == 46 && patch >= 20, "the bridge is a K2 0.46.x: {bridge}");
-        assert!(check_running("K2", bridge, bridge).is_ok());
-        assert!(check_running("K2", &format!("{major}.{minor}.{}", patch + 1), bridge).is_ok());
-        let below = format!("{major}.{minor}.{}", patch - 1);
-        for old in [below.as_str(), "0.45.9", "", "junk"] {
-            let e = check_running("K2", old, bridge).unwrap_err();
-            assert!(e[0].contains(bridge), "{old}: {e:?}");
+        assert!(!version_lt(bridge, SERVER_FROM), "the floor {SERVER_FROM} is above the bridge {bridge}");
+        assert_eq!(SERVER_FROM, "0.46.18");
+        for v in ["0.46.18", "0.46.19", "0.46.20", "0.46.21", bridge, "0.46.22"] {
+            assert!(check_running("K2", v, SERVER_FROM).is_ok(), "K2 {v} must move");
         }
-        let e = check_running(PRODUCT, "0.47.2", bridge).unwrap_err();
+        for old in ["0.46.17", "0.46.14", "0.45.9", "", "junk"] {
+            let e = check_running("K2", old, SERVER_FROM).unwrap_err();
+            assert!(e[0].contains("the move starts from K2 0.46.18 or newer"), "{old}: {e:?}");
+            assert!(e[1].contains("Update K2 first") && e[1].contains("Nothing was changed."), "{old}: {e:?}");
+        }
+        let e = check_running(PRODUCT, "0.47.2", SERVER_FROM).unwrap_err();
         assert!(e[0].contains("already"), "{e:?}");
     }
 
@@ -2334,7 +2369,7 @@ mod tests {
         };
         let user = User { name: "k2".into(), uid: 1001, gid: 1001, home: PathBuf::from("/home/k2") };
         let saved = vec![("k2-daemon".to_string(), unit.exec.clone(), "ab".to_string())];
-        let j = move_json(&unit, &user, "0.46.20", "0.47.3", &saved, Some("/etc/systemd/system/k2-daemon.service.d/k5-exit-77.conf"), &["k2.db".into()], None);
+        let j = move_json(&unit, &user, "0.46.20", "0.47.3", &saved, Some("/etc/systemd/system/k2-daemon.service.d/k5-exit-77.conf"), &["k2.db".into()], None, "[{\"path\":\"/usr/local/bin/k2\",\"by\":\"root\",\"was\":\"absent\"}]");
         let Value::Object(p) = loads(&j).expect("json") else { panic!("object") };
         assert_eq!(str_field(&p, "unit").as_deref(), Some(DEFAULT_UNIT));
         assert_eq!(str_field(&p, "k2Version").as_deref(), Some("0.46.20"));
@@ -2342,6 +2377,9 @@ mod tests {
         assert!(matches!(get(&p, "backupDone"), Some(Value::Null)));
         let Some(Value::Array(files)) = get(&p, "files") else { panic!("files") };
         assert_eq!(files.len(), 1);
+        let backs = commands::read_back(get(&p, "commands"), Path::new("/nonexistent")).expect("commands");
+        assert_eq!(backs.len(), 1);
+        assert_eq!((backs[0].path.as_path(), backs[0].by, &backs[0].was), (Path::new("/usr/local/bin/k2"), Writer::Root, &commands::Was::Absent));
     }
 
     /// The backup folder goes only where root alone may write: never under
@@ -2462,11 +2500,11 @@ mod tests {
         let body = &src[src.find("fn from_k2(").expect("from_k2")..src.find("fn back_to_k2(").expect("back")];
         let at = |n: &str| body.find(n).unwrap_or_else(|| panic!("no {n:?}"));
         let first_write = at("std::fs::DirBuilder::new().mode(0o711).create(&backup)");
-        for check in ["check_self(&ctx, None)", "check_self(&ctx, exec.parent())", "check_release(", "check_unit_name(", "check_server(", "check_running(", "check_old_daemon(", "half_moved_lines(", "check_homes(", "check_exec(", "check_home(", "competing_unit_lines(", "writer_for(&ctx, &user, &exec)", "root_place(&ctx, &backup)", "if o.dry_run {"] {
+        for check in ["check_self(&ctx, None)", "check_self(&ctx, exec.parent())", "check_release(", "check_unit_name(", "user_units::lines(", "check_server(", "check_running(", "check_old_daemon(", "half_moved_lines(", "check_homes(", "commands::plan(", "check_exec(", "check_home(", "competing_unit_lines(", "writer_for(&ctx, &user, &exec)", "root_place(&ctx, &backup)", "if o.dry_run {"] {
             assert!(at(check) < first_write, "{check} after the first write");
         }
         let record = at("write_new(&backup.join(MOVE_JSON)");
-        for change in ["root_replace(Path::new(p), exit77_dropin_text()", "root_replace(&helper_path, &rel.helper", "put_binary(&ctx, &user, w_daemon", "systemctl(&ctx, &[\"restart\""] {
+        for change in ["root_replace(Path::new(p), exit77_dropin_text()", "root_replace(&helper_path, &rel.helper", "put_binary(&ctx, &user, w_daemon", "commands::apply(", "systemctl(&ctx, &[\"restart\""] {
             assert!(record < at(change), "{change} before move.json");
         }
         assert!(!body.contains("\"stop\""), "the move never stops the unit");

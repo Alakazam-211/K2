@@ -174,7 +174,7 @@ pub fn taken_lines(path: &str, found: &str) -> [String; 3] {
     [
         format!("{path} is another product's daemon (brand mark: {found}), not {PRODUCT}'s."),
         format!("{PRODUCT} doesn't install itself in another product's place. Nothing was downloaded or changed."),
-        "A desktop moves over through the other app's upgrade. A K2 server moves with the release's own program, as root: k5-cli-linux-<arch> daemon install --from-k2 <release folder> (k5-cli-linux-<arch> daemon install --from-k2 --help).".to_string(),
+        "A desktop moves over through the other app's upgrade. A K2 server run by a systemd system unit moves with the release's own program, as root: k5-cli-linux-<arch> daemon install --from-k2 <release folder> (k5-cli-linux-<arch> daemon install --from-k2 --help). One run by a systemd user unit (install-daemon.sh's) stays on K2 for now.".to_string(),
     ]
 }
 
@@ -1516,6 +1516,7 @@ mod tests {
         assert!(b.contains("Nothing was downloaded or changed."), "{b}");
         assert!(c.contains("move"), "{c}");
         assert!(c.contains("k5-cli-linux-<arch> daemon install --from-k2 <release folder>"), "the refusal names the server's move: {c}");
+        assert!(c.contains("systemd system unit") && c.contains("systemd user unit (install-daemon.sh's) stays on K2 for now"), "the refusal says which servers move: {c}");
         let [d, e] = foreign_download_lines("https://dl.example.invalid/k2-daemon", "k2");
         assert!(d.contains("(brand mark: k2)"), "{d}");
         assert_eq!(e, "Refusing to install. Nothing was changed.");

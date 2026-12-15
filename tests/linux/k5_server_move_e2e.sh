@@ -30,9 +30,14 @@
 # printed --back-to-k2 command must bring back a working K2 with every
 # root-side file as the backup has it.
 #
-# The fake K2 daemon (the bridge version) is python3 behind a K2 brand mark: it writes
+# The fake K2 daemon is python3 behind a K2 brand mark: it writes
 # ~/.k2/daemon.port and answers /boot-status (version from a file, so a
-# test can play an older K2). Tests fail loudly; there are no skips.
+# test can play another K2). It starts as the move's floor (SERVER_FROM in
+# move_k2.rs); later K2 releases (0.46.19, 0.46.20 and the
+# bridge) each move and come back too. K2's provisioning layout is played
+# for the commands: /usr/local/bin/k2 a copy of the CLI (the daemon user's),
+# no k5, and a stale copy at ~/.local/bin/k2. After the move every k2 and k5
+# on PATH runs K5's CLI. Tests fail loudly; there are no skips.
 set -euo pipefail
 
 K5CLI="$(realpath "${1:?usage: $0 <k5-cli> <k2-daemon> <k2-root-helper> <testsign>}")"
@@ -40,11 +45,14 @@ DAEMON="$(realpath "${2:?k2-daemon}")"
 HELPER="$(realpath "${3:?k2-root-helper}")"
 TESTSIGN="$(realpath "${4:?k2-root-helper-testsign}")"
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
-# The fake K2 is the bridge (brand/k2-bridge-version.txt, the move's
-# floor), and BELOW is the release just under it: never a pinned number.
-K2V="$(grep -v '^[[:space:]]*#' "$REPO/brand/k2-bridge-version.txt" | grep -v '^[[:space:]]*$' | head -n 1 | tr -d ' ')"
-printf '%s\n' "$K2V" | grep -Eq '^[0-9]+\.[0-9]+\.[1-9][0-9]*$' || { echo "FAIL: brand/k2-bridge-version.txt names no x.y.z (z > 0)" >&2; exit 1; }
+# The fake K2 starts at the move's floor (SERVER_FROM in move_k2.rs), and
+# BELOW is the release just under it: never a pinned number. BRIDGE is the
+# desktop bridge (brand/k2-bridge-version.txt), the last K2.
+MOVE_RS="$REPO/crates/k5-cli/src/families/daemon/move_k2.rs"
+K2V="$(sed -n 's/^pub const SERVER_FROM: &str = "\([0-9][0-9.]*\)";$/\1/p' "$MOVE_RS")"
+printf '%s\n' "$K2V" | grep -Eq '^[0-9]+\.[0-9]+\.[1-9][0-9]*$' || { echo "FAIL: move_k2.rs names no SERVER_FROM x.y.z (z > 0)" >&2; exit 1; }
 BELOW="${K2V%.*}.$(( ${K2V##*.} - 1 ))"
+BRIDGE="$(grep -v '^[[:space:]]*#' "$REPO/brand/k2-bridge-version.txt" | grep -v '^[[:space:]]*$' | head -n 1 | tr -d ' ')"
 
 [ "$(uname -s)" = Linux ] || { echo "FAIL: Linux only" >&2; exit 1; }
 for t in python3 curl sha256sum setsid timeout; do
@@ -64,7 +72,7 @@ H="$ROOT/home/k2"
 SD="$WORK/sd"
 SHIMS="$WORK/shims"
 REL="$WORK/rel"
-mkdir -p "$ROOT/etc/systemd/system" "$ROOT/usr/local/libexec" "$ROOT/etc/k2-root-helper" \
+mkdir -p "$ROOT/etc/systemd/system" "$ROOT/usr/local/libexec" "$ROOT/usr/local/bin" "$ROOT/etc/k2-root-helper" \
     "$H/.k2/apps/a1" "$H/.local/bin" "$SD" "$SHIMS" "$REL" "$WORK/callerhome" "$WORK/rt/run" "$WORK/rt/tmp" "$WORK/agentshim"
 chmod 0700 "$WORK/rt/run"
 cleanup() {
@@ -92,7 +100,13 @@ REAL_SQLITE="$(command -v sqlite3 || true)"
 cat >"$SHIMS/getent" <<SH
 #!/bin/sh
 [ "\$1" = passwd ] && [ "\$2" = k2 ] && { echo "k2:x:$(id -u):$(id -g)::$H:/bin/sh"; exit 0; }
+[ "\$1" = passwd ] && [ -z "\${2:-}" ] && { echo "root:x:0:0:root:/root:/bin/sh"; echo "k2:x:$(id -u):$(id -g)::$H:/bin/sh"; exit 0; }
 exit 2
+SH
+cat >"$SHIMS/ln" <<SH
+#!/bin/sh
+[ ! -f "$WORK/fail-ln" ] || { echo "ln: injected failure" >&2; exit 1; }
+exec "$(command -v ln)" "\$@"
 SH
 cat >"$SHIMS/runuser" <<'SH'
 #!/bin/sh
@@ -220,6 +234,12 @@ chmod 0755 "$H/.local/bin/k2-daemon"
 cp "$H/.local/bin/k2-daemon" "$WORK/k2-daemon.orig"
 printf 'K2 %s k5-cli (brand k2, off by default)\n' "$K2V" >"$H/.local/bin/k5-cli"
 chmod 0755 "$H/.local/bin/k5-cli"
+# K2's commands as provisioning leaves them: /usr/local/bin/k2 a copy of
+# K2's CLI owned by the daemon user (here: the test's user), no k5; and a
+# stale copy in ~/.local/bin, first on a login shell's PATH.
+k2cli() { printf '#!/bin/bash\n# K2 CLI (a stand-in)\nK2_CLI_VERSION="%s"\necho "K2 CLI %s"\n' "$1" "$1"; }
+k2cli "$K2V" >"$ROOT/usr/local/bin/k2"; chmod 0755 "$ROOT/usr/local/bin/k2"
+k2cli "$BELOW" >"$H/.local/bin/k2"; chmod 0755 "$H/.local/bin/k2"
 printf 'old root helper %s\n' "$K2V" >"$ROOT/usr/local/libexec/k2-root-helper"
 chmod 0755 "$ROOT/usr/local/libexec/k2-root-helper"
 printf 'user = "k2"\nunit = "k2-daemon.service"\nscope = "system"\n' >"$ROOT/etc/k2-root-helper/daemon.toml"
@@ -275,8 +295,10 @@ ok "fake K2 $K2V running under $UNIT (pid $(cat "$SD/pid"))"
 rootside() {
     local f
     for f in "$H/.local/bin/k2-daemon" "$H/.local/bin/k5-cli" "$ROOT/usr/local/libexec/k2-root-helper" \
-        "$UNITF" "$ROOT/etc/k2-root-helper/daemon.toml"; do
-        if [ -e "$f" ] || [ -L "$f" ]; then sha256sum "$f" | awk '{print $1}'; else echo "absent $f"; fi
+        "$UNITF" "$ROOT/etc/k2-root-helper/daemon.toml" "$ROOT/usr/local/bin/k2" "$ROOT/usr/local/bin/k5" "$H/.local/bin/k2"; do
+        if [ -L "$f" ]; then echo "link $f -> $(readlink "$f")"
+        elif [ -e "$f" ]; then echo "$(sha256sum "$f" | awk '{print $1}') $(stat -c '%a %u' "$f")"
+        else echo "absent $f"; fi
     done
     ls -A "$UNITF.d" 2>/dev/null || true
 }
@@ -293,7 +315,8 @@ release() { # release <dir>
     cp "$DAEMON" "$d/$da"; sig2 "$d/$da" "$da"
     cp "$K5CLI" "$d/$ka"; sig2 "$d/$ka" "$ka"; (cd "$d" && sha256sum "$ka" >"$ka.sha256")
     cp "$HELPER" "$d/$ra"
-    proto="$(LC_ALL=C grep -a -o 'K2_ROOT_HELPER_BUILD v=[0-9.]* proto=[0-9]*' "$d/$ra" | head -n1 | sed 's/.*proto=//')"
+    # The marker's version may be a release candidate (v=0.47.5-rc.6).
+    proto="$(LC_ALL=C grep -a -o 'K2_ROOT_HELPER_BUILD v=[0-9.]*\(-rc\.[0-9]*\)\{0,1\} proto=[0-9]*' "$d/$ra" | head -n1 | sed 's/.*proto=//')"
     [ -n "$proto" ] || fail "the root helper build has no marker"
     "$TESTSIGN" sig "$d/$ra" "$VER" "$proto" "$ARCH" >"$d/$ra.sig"
     (cd "$d" && sha256sum "$ra" >"$ra.sha256")
@@ -361,32 +384,12 @@ ok "k5 daemon install --from-k2 --help: the move's own page"
 k5 daemon install --back-to-k2 --help
 [ "$rc" = 0 ] && printf '%s' "$out" | grep -qF -- "--back-to-k2" || fail "back help: $rc $err"
 
-# 0.47.5 holds --from-k2 (FROM_K2_OPEN in move_k2.rs; 0.47.6 lifts it): the
-# move refuses before anything, --dry-run too. While it is held this test
-# proves the hold and that --back-to-k2 still reaches its own checks, then
-# stops, saying so: the move itself can't run end to end until 0.47.6.
-MOVE_RS="$REPO/crates/k5-cli/src/families/daemon/move_k2.rs"
-if grep -qx 'pub const FROM_K2_OPEN: bool = false;' "$MOVE_RS"; then
-    echo "== --from-k2 is held (0.47.5): each refuses, nothing changes =="
-    k5 daemon install --from-k2 --help
-    [ "$rc" = 0 ] && printf '%s' "$out" | grep -qF "comes in 0.47.6" || fail "the help doesn't name the hold: rc $rc $out $err"
-    ok "the help names the hold"
-    refused "--from-k2 (held)" "Moving a Linux server to K5 with --from-k2 comes in 0.47.6." --from-k2 "$REL"
-    refused "--from-k2 --dry-run (held)" "comes in 0.47.6" --from-k2 "$REL" --dry-run
-    refused "--from-k2 with a stray word (held)" "comes in 0.47.6" --from-k2 "$REL" --version 0.47.2
-    [ "$(rootside)" = "$ORIG" ] || fail "a root-side file changed while held"
-    [ ! -e "$ROOT/var/backups" ] || fail "the held move made a backup folder"
-    refused "--back-to-k2 on a folder others may reach (not held)" "not a backup folder this move made" --back-to-k2 "$WORK/rt"
-    mkdir -p "$ROOT/var/not-a-backup"
-    refused "--back-to-k2 on a root folder with no move.json (not held)" "not-a-backup/move.json" --back-to-k2 "$ROOT/var/not-a-backup"
-    rmdir "$ROOT/var/not-a-backup"
-    echo
-    echo "HELD: --from-k2 refuses in this release (FROM_K2_OPEN = false in $MOVE_RS)."
-    echo "HELD: the move's end-to-end steps below run again when 0.47.6 sets it to true."
-    echo "k5 server move e2e: $pass passed (the hold only)"
-    exit 0
-fi
-grep -qx 'pub const FROM_K2_OPEN: bool = true;' "$MOVE_RS" || fail "no FROM_K2_OPEN line in $MOVE_RS"
+# 0.47.5 held --from-k2 (FROM_K2_OPEN in move_k2.rs); 0.47.6 opens it, and
+# this test runs the move itself.
+grep -qx 'pub const FROM_K2_OPEN: bool = true;' "$MOVE_RS" || fail "--from-k2 is held (FROM_K2_OPEN isn't true in $MOVE_RS)"
+k5 daemon install --from-k2 --help
+printf '%s' "$out" | grep -qF "comes in 0.47.6" && fail "the help still names the 0.47.5 hold: $out"
+ok "--from-k2 is open: its help names no hold"
 
 k5 daemon install --from-k2 "$REL" --version 0.47.2
 [ "$rc" = 2 ] && printf '%s' "$err" | grep -qF "doesn't go with --from-k2" || fail "usage: rc $rc $err"
@@ -403,6 +406,9 @@ k5 daemon install --from-k2 "$REL" --dry-run
 printf '%s' "$out" | grep -qF "DRY RUN" || fail "dry run: $out"
 printf '%s' "$out" | grep -qF "added as $ROOT/etc/systemd/system/$UNIT.d/k5-exit-77.conf" || fail "dry run exit 77 line: $out"
 printf '%s' "$out" | grep -qF "databases:      2 under" || fail "dry run: two databases (fake.db is no database): $out"
+printf '%s' "$out" | grep -qF "commands:       $ROOT/usr/local/bin/k5: K5's k5 CLI (owner k2)" || fail "dry run: the k5 command line: $out"
+printf '%s' "$out" | grep -qF "$ROOT/usr/local/bin/k2 → k5" || fail "dry run: the k2 link line: $out"
+printf '%s' "$out" | grep -qF "$H/.local/bin/k2 → $ROOT/usr/local/bin/k5 (as k2)" || fail "dry run: the ~/.local/bin/k2 line: $out"
 [ "$(snapshot)" = "$before" ] || fail "the dry run changed something"
 ok "--dry-run: the plan (exit-77 drop-in, 2 databases), nothing changed"
 
@@ -410,10 +416,16 @@ mkdir -p "$ROOT/usr/share/applications"; : >"$ROOT/usr/share/applications/dev.k5
 refused "a desktop app (K5's entry)" "isn't a server by K5's rule: a K2 or K5 desktop app is installed ($ROOT/usr/share/applications/dev.k5.app.desktop)" --from-k2 "$REL"
 rm -rf "$ROOT/usr/share"
 echo "$BELOW" >"$WORK/k2-version"
-refused "K2 below the bridge" "the move starts from K2 $K2V (the bridge, the successor note's minFrom)" --from-k2 "$REL"
+refused "K2 below the floor ($BELOW)" "the move starts from K2 $K2V or newer" --from-k2 "$REL"
 echo "$K2V" >"$WORK/k2-version"
 mkdir -p "$H/.config/systemd/user"; : >"$H/.config/systemd/user/k2-daemon.service"
 refused "a competing user unit" "A user unit for the daemon is here too" --from-k2 "$REL"
+# A K2 run by a systemd user unit (install-daemon.sh's), no system unit:
+# refused with the next step, not "there is no system unit".
+mv "$UNITF" "$WORK/unit.away"
+refused "a user unit's K2 (no system unit)" "K2 runs here from a systemd user unit ($H/.config/systemd/user/k2-daemon.service)" --from-k2 "$REL"
+printf '%s' "$err" | grep -qF "Next step: none now. Keep this server on K2" || fail "the user unit's refusal has no next step: $err"
+mv "$WORK/unit.away" "$UNITF"
 rm -rf "$H/.config"
 mkdir "$H/.k5"
 refused "a ~/.k5 already there" "$H/.k5 exists" --from-k2 "$REL"
@@ -460,8 +472,8 @@ $err"
     B="$(printf '%s' "$line" | sed -n 's/^.* --back-to-k2 \(.*\)$/\1/p')"
     [ "$prog_shown" = "$K5CLI" ] || fail "$name: the printed program is '$prog_shown', not $K5CLI"
     [ -f "$B/move.json" ] || fail "$name: the printed backup $B has no move.json"
-    rm -f "$SD"/fail-* "$WORK/fail-cp" "$WORK/fail-sqlite"
-    chmod 0755 "$ROOT/usr/local/libexec"
+    rm -f "$SD"/fail-* "$WORK/fail-cp" "$WORK/fail-sqlite" "$WORK/fail-ln"
+    chmod 0755 "$ROOT/usr/local/libexec" "$ROOT/usr/local/bin"
     if [ "$can" = late-K5 ]; then
         p="$(ready_as K5 180)" || fail "$name: the late K5 never came up: $(tail -5 "$SD/daemon.log")"
         ok "$name: the server starts as it was left ($p)"
@@ -516,6 +528,15 @@ recover "after the root helper (the k5 program can't be written)" K2
 echo "k2-daemon.k5-move" >"$WORK/fail-cp"
 k5 daemon install --from-k2 "$REL"
 recover "after the k5 program (the daemon can't be written)" K2
+
+chmod 0555 "$ROOT/usr/local/bin"
+k5 daemon install --from-k2 "$REL"
+recover "after the daemon (the k5 command can't be written)" K5
+
+touch "$WORK/fail-ln"
+k5 daemon install --from-k2 "$REL"
+[ -L "$ROOT/usr/local/bin/k2" ] && [ -f "$ROOT/usr/local/bin/k5" ] || fail "the case needs the system commands written before the failure"
+recover "after the system commands (~/.local/bin/k2 can't be linked)" K5
 
 # A K2 installed before 0.46.17 has no k5 program beside its daemon. A move
 # that stops after writing K5's must leave none behind: the printed
@@ -577,12 +598,39 @@ grep -qx "RestartPreventExitStatus=77" "$ROOT/etc/systemd/system/$UNIT.d/k5-exit
 grep -qx "restart $UNIT" "$SD/calls.log" || fail "never restarted"
 ! grep -Eq '^(stop|disable|kill|enable)( |$)' "$SD/calls.log" || fail "the move stopped, disabled or killed the unit: $(cat "$SD/calls.log")"
 ok "binaries swapped at ExecStart (daemon, k5-cli) and the root helper; unit file as it was; exit-77 drop-in added; restart only, no stop; no user unit"
+check_commands() { # check_commands <name>: k5 and k2 run K5's CLI, in the unit's PATH and a login shell's
+    local name="$1" c v
+    [ -f "$ROOT/usr/local/bin/k5" ] && [ ! -L "$ROOT/usr/local/bin/k5" ] || fail "$name: no /usr/local/bin/k5"
+    [ "$(stat -c '%a %u' "$ROOT/usr/local/bin/k5")" = "755 $(id -u)" ] || fail "$name: k5 isn't 0755, owned as K2's k2 was: $(stat -c '%a %u' "$ROOT/usr/local/bin/k5")"
+    grep -qx "K2_CLI_VERSION=\"$VER\"" "$ROOT/usr/local/bin/k5" || fail "$name: /usr/local/bin/k5 isn't K5 $VER's CLI: $(sed -n '1,15p' "$ROOT/usr/local/bin/k5")"
+    [ "$(readlink "$ROOT/usr/local/bin/k2")" = k5 ] || fail "$name: /usr/local/bin/k2 isn't a link to k5"
+    [ "$(readlink "$H/.local/bin/k2")" = "$ROOT/usr/local/bin/k5" ] || fail "$name: ~/.local/bin/k2 isn't a link to /usr/local/bin/k5"
+    # The unit's PATH (/usr/local/bin first) and a login shell's (~/.local/bin first).
+    for path in "$ROOT/usr/local/bin:/usr/bin:/bin:$H/.local/bin" "$H/.local/bin:$ROOT/usr/local/bin:/usr/bin:/bin"; do
+        for c in k2 k5; do
+            v="$(PATH="$path" command -v "$c")" || fail "$name: no $c on PATH=$path"
+            # K5's daemon here stages its own copy at the node's real
+            # /usr/local/bin/k5 (not the stand-in's), so it falls back to
+            # ~/.local/bin/k5: the same bytes, K5's CLI.
+            cmp -s "$(readlink -f "$v")" "$ROOT/usr/local/bin/k5" || fail "$name: $c on PATH=$path is $v, not K5's CLI"
+        done
+        v="$(env -i PATH="$path" HOME="$WORK/callerhome" k2 --version 2>&1)" || fail "$name: k2 --version failed on PATH=$path: $v"
+        printf '%s' "$v" | grep -qF "$VER" || fail "$name: k2 --version on PATH=$path says '$v', not K5 $VER"
+    done
+}
+check_commands "the move"
+ok "commands: /usr/local/bin/k5 is K5 $VER's CLI (0755, the daemon user's, as K2's k2 was); /usr/local/bin/k2 -> k5; ~/.local/bin/k2 -> /usr/local/bin/k5; k2 and k5 resolve to it and k2 --version says $VER in the unit's PATH and a login shell's"
 B="$(ls -d "$ROOT/var/backups/k2-to-k5/"*)"
 [ "$(printf '%s\n' "$B" | wc -l)" = 1 ] || fail "backups: $B"
 [ "$(stat -c '%a' "$B/system")" = 700 ] && [ "$(stat -c '%a' "$B/move.json")" = 600 ] || fail "backup modes"
 [ "$(stat -c '%a %u' "$B/db")" = "700 $(id -u)" ] || fail "db/ isn't handed back to root (here: the test's uid): $(stat -c '%a %u' "$B/db")"
 cmp -s "$B/system/k2-daemon" "$WORK/k2-daemon.orig" || fail "the saved daemon isn't K2's"
 grep -q "old root helper $K2V" "$B/system/k2-root-helper" || fail "the saved root helper"
+python3 -c "
+import json; j=json.load(open('$B/move.json')); c=j['commands']
+assert [(x['path'],x['by'],x['was']) for x in c]==[('$ROOT/usr/local/bin/k5','root','absent'),('$ROOT/usr/local/bin/k2','root','file'),('$H/.local/bin/k2','user','file')], c
+" || fail "move.json's commands"
+for f in "$B/system/cmd-1" "$B/system/cmd-2"; do grep -q '^K2_CLI_VERSION=' "$f" || fail "saved command $f"; done
 cmp -s "$B/system/unit" "$WORK/unit.orig" || fail "the saved unit"
 [ -f "$B/system/daemon.toml" ] && [ -f "$B/system/k5-cli" ] || fail "saved daemon.toml / k5-cli"
 for db in notes.db apps%a1%app.sqlite; do
@@ -613,10 +661,39 @@ $err"; }
 [ "$(bs productName)" = K2 ] && [ "$(bs version)" = $K2V ] || fail "boot-status after going back: $(bs productName) $(bs version)"
 [ "$(rootside)" = "$ORIG" ] || fail "a root-side file isn't as the backup has it"
 [ "$(stat -c '%d:%i' "$H/.k2")" = "$k2_ino" ] && [ -f "$H/.local/state/dev.k5.app/keep-k2-home.json" ] || fail "home after going back"
-ok "back on K2 $K2V: daemon, k5-cli, root helper, unit restored; the move's drop-in off; ~/.k2 the same folder; keep-k2-home.json stays"
+ok "back on K2 $K2V: daemon, k5-cli, root helper, unit, k2 and k5 commands restored; the move's drop-in off; ~/.k2 the same folder; keep-k2-home.json stays"
+v="$(env -i PATH="$H/.local/bin:$ROOT/usr/local/bin:/usr/bin:/bin" k2 --version 2>&1)"
+[ "$v" = "K2 CLI $BELOW" ] || fail "k2 after going back runs '$v', not the stale copy it was"
 k5 daemon install --back-to-k2 "$B"
 [ "$rc" = 0 ] && printf '%s' "$out" | grep -qF "already runs K2 $K2V" || fail "back again: $rc $out $err"
 ok "going back again: already K2, every saved file as saved, exit 0"
+
+echo "== each later K2 release moves and comes back =="
+for v in 0.46.19 0.46.20 "$BRIDGE"; do
+    before_b="$(ls -d "$ROOT/var/backups/k2-to-k5/"* 2>/dev/null | sort)"
+    echo "$v" >"$WORK/k2-version"
+    systemctl restart "$UNIT" || fail "K2 $v didn't start"
+    [ "$(ready_as K2 30)" = K2 ] && [ "$(bs version)" = "$v" ] || fail "the fake K2 doesn't answer as $v"
+    k5 daemon install --from-k2 "$REL" --wait 240
+    [ "$rc" = 0 ] || { tail -20 "$SD/daemon.log" >&2; fail "move from K2 $v: exit $rc
+$err"; }
+    printf '%s' "$out" | grep -qF "Moved: $UNIT runs K5 $VER (was K2 $v)." || fail "move from K2 $v: no Moved line: $out"
+    [ "$(bs productName)" = K5 ] || fail "move from K2 $v: K5 doesn't answer"
+    check_commands "move from K2 $v"
+    Bv="$(comm -13 <(printf '%s\n' "$before_b") <(ls -d "$ROOT/var/backups/k2-to-k5/"* | sort))"
+    [ "$(printf '%s\n' "$Bv" | wc -l)" = 1 ] && [ -f "$Bv/move.json" ] || fail "move from K2 $v: its backup: $Bv"
+    python3 -c "import json; assert json.load(open('$Bv/move.json'))['k2Version']=='$v'" || fail "move from K2 $v: move.json's k2Version"
+    k5 daemon install --back-to-k2 "$Bv" --wait 120
+    [ "$rc" = 0 ] && printf '%s' "$out" | grep -qF "Back on K2 $v" || fail "back to K2 $v: $rc $out $err"
+    [ "$(bs productName)" = K2 ] && [ "$(bs version)" = "$v" ] || fail "back to K2 $v: $(bs productName) $(bs version)"
+    [ "$(rootside)" = "$ORIG" ] || fail "back to K2 $v: a root-side file or command isn't as it was:
+$(rootside)"
+    rm -rf "$Bv"
+    ok "K2 $v: moved to K5 $VER (commands to K5's CLI) and back to K2 $v, every file and command as it was"
+done
+echo "$K2V" >"$WORK/k2-version"
+systemctl restart "$UNIT" || fail "K2 $K2V didn't start again"
+[ "$(ready_as K2 30)" = K2 ] && [ "$(bs version)" = "$K2V" ] || fail "the fake K2 doesn't answer as $K2V again"
 
 echo "== the move again (the home's decision already made) =="
 k5 daemon install --from-k2 "$REL" --wait 240

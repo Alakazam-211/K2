@@ -471,17 +471,52 @@ pub(crate) fn is_process_home(home: &Path) -> bool {
         .is_some_and(|h| canonical_abs(home).as_deref() == Some(h.as_path()))
 }
 
-/// `git ls-files --error-unmatch` for one root-relative path (only asked
-/// for Claude's `settings.local.json`, A5).
-fn git_tracked(root: &Path, rel: &Path) -> bool {
-    let Ok(out) = crate::git_safe::git(root)
-        .args(["ls-files", "--error-unmatch", "--"])
-        .arg(rel)
-        .output()
-    else {
-        return false;
+/// Is one root-relative path in the repository's index (only asked for
+/// Claude's `settings.local.json`, A5)? Read with gix through
+/// [`crate::gitx`]; no `git` program runs, so the answer is the same on a
+/// computer without git.
+///
+/// - no repository at or above `root`: `false` (a local file);
+/// - a repository: `true` iff the index has the path (any stage);
+/// - a repository K2 can't read (gix refuses it, git would take a nearer
+///   `.git`, a bare repo, an unreadable index, a path outside the work
+///   tree): `true`. Fail closed: the approval keys stay in the scan.
+pub(crate) fn git_tracked(root: &Path, rel: &Path) -> bool {
+    let nearest = crate::git_write_guard::nearest_dot_git(root);
+    let repo = match crate::gitx::discover(root) {
+        Ok(repo) => repo,
+        Err(_) => return nearest.is_some() || crate::gitx::repository_above(root),
     };
-    out.status.success()
+    let Some(workdir) = repo.workdir().and_then(|w| dunce::canonicalize(w).ok()) else {
+        return true;
+    };
+    if nearest.as_ref().is_some_and(|n| n != &workdir) {
+        return true;
+    }
+    let Ok(index) = repo.index_or_empty() else {
+        return true;
+    };
+    let Ok(root) = dunce::canonicalize(root) else {
+        return true;
+    };
+    let full = root.join(rel);
+    let Ok(in_tree) = full.strip_prefix(&workdir) else {
+        return true;
+    };
+    let mut key = String::new();
+    for c in in_tree.components() {
+        let std::path::Component::Normal(part) = c else {
+            return true;
+        };
+        let Some(part) = part.to_str() else {
+            return true;
+        };
+        if !key.is_empty() {
+            key.push('/');
+        }
+        key.push_str(part);
+    }
+    index.entry_by_path(crate::gitx::rel_bstr(&key)).is_some()
 }
 
 /// What the nested-repo walk found below one granted folder.

@@ -261,7 +261,7 @@ enum Found {
 
 /// The folder at or above `dir` that holds a `.git` entry (a directory, a
 /// worktree's `.git` file, or anything else by that name), canonical.
-fn nearest_dot_git(dir: &Path) -> Option<PathBuf> {
+pub(crate) fn nearest_dot_git(dir: &Path) -> Option<PathBuf> {
     let start = dunce::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
     start.ancestors().find(|a| std::fs::symlink_metadata(a.join(".git")).is_ok()).map(Path::to_path_buf)
 }

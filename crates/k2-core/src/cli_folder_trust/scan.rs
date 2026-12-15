@@ -8,7 +8,7 @@
 //! decides what K2 does about it.
 //!
 //! [`scan_folder`] is a pure function of the folder's files plus one input
-//! from the caller, `is_tracked` (is this relative path in `git ls-files`?),
+//! from the caller, `is_tracked` (is this relative path in git's index?),
 //! used for Claude's own `settings.local.json` approvals (A5). It runs no
 //! git and no other process, and writes nothing.
 //!

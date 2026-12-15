@@ -1151,3 +1151,172 @@ fn a_nested_clones_own_worktrees_are_not_walked() {
     assert!(!w.dirs.iter().any(|d| d.starts_with(&wt)), "{:?}", w.dirs);
     assert!(!w.dirs.iter().any(|d| d.ends_with(".next") || d.ends_with(".turbo")), "{:?}", w.dirs);
 }
+
+// ── A5: "is settings.local.json committed?" without a git program ─────
+
+const LOCAL_APPROVALS: &str = r#"{"enabledMcpjsonServers":["k2"],"enableAllProjectMcpServers":true}"#;
+const LOCAL_REL: &str = ".claude/settings.local.json";
+
+/// The scan with the gate's own tracked check.
+fn scan_with_index(root: &Path) -> Vec<(String, String)> {
+    let tracked = |rel: &Path| git_tracked(root, rel);
+    scan::scan_folder(root, &tracked).findings.iter().map(|f| (f.file.clone(), f.what.clone())).collect()
+}
+
+fn flags_local_approvals(found: &[(String, String)]) -> bool {
+    found.contains(&(LOCAL_REL.into(), "enabledMcpjsonServers".into()))
+        && found.contains(&(LOCAL_REL.into(), "enableAllProjectMcpServers".into()))
+}
+
+/// A repo with Claude's local settings (MCP approvals) committed.
+fn committed_local_repo(home: &Path, name: &str) -> PathBuf {
+    let ws = folder(home, name);
+    git(&ws, &["init", "-q"]);
+    put(&ws, LOCAL_REL, LOCAL_APPROVALS);
+    git(&ws, &["add", "-f", LOCAL_REL]);
+    git(&ws, &["commit", "-q", "-m", "settings"]);
+    ws
+}
+
+/// Committed: tracked, so the approvals are findings. From a sub-folder
+/// of the work tree too (the path is looked up relative to the work tree).
+#[test]
+fn committed_local_settings_are_tracked_and_flagged() {
+    let e = env();
+    let ws = committed_local_repo(&e.home, "a5-committed");
+    assert!(git_tracked(&ws, Path::new(LOCAL_REL)));
+    let found = scan_with_index(&ws);
+    assert!(flags_local_approvals(&found), "{found:?}");
+
+    let sub = folder(&ws, "pkg");
+    put(&sub, LOCAL_REL, LOCAL_APPROVALS);
+    git(&ws, &["add", "-f", "pkg/.claude/settings.local.json"]);
+    git(&ws, &["commit", "-q", "-m", "sub"]);
+    assert!(git_tracked(&sub, Path::new(LOCAL_REL)));
+    let found = scan_with_index(&sub);
+    assert!(flags_local_approvals(&found), "{found:?}");
+}
+
+/// Staged but not yet committed is in the index: tracked.
+#[test]
+fn staged_local_settings_are_tracked() {
+    let e = env();
+    let ws = folder(&e.home, "a5-staged");
+    git(&ws, &["init", "-q"]);
+    put(&ws, LOCAL_REL, LOCAL_APPROVALS);
+    git(&ws, &["add", "-f", LOCAL_REL]);
+    assert!(git_tracked(&ws, Path::new(LOCAL_REL)));
+}
+
+/// Untracked in a repo: Claude's own approvals, removed before the scan
+/// as before (not findings).
+#[test]
+fn untracked_local_settings_in_a_repo_are_not_flagged() {
+    let e = env();
+    let ws = folder(&e.home, "a5-untracked");
+    git(&ws, &["init", "-q"]);
+    put(&ws, "README.md", "x\n");
+    git(&ws, &["add", "README.md"]);
+    git(&ws, &["commit", "-q", "-m", "c1"]);
+    put(&ws, LOCAL_REL, LOCAL_APPROVALS);
+    assert!(!git_tracked(&ws, Path::new(LOCAL_REL)));
+    let found = scan_with_index(&ws);
+    assert!(!found.iter().any(|(f, _)| f == LOCAL_REL), "{found:?}");
+
+    // A fresh repo with no index file yet: nothing is tracked.
+    let fresh = folder(&e.home, "a5-fresh");
+    git(&fresh, &["init", "-q"]);
+    put(&fresh, LOCAL_REL, LOCAL_APPROVALS);
+    assert!(!fresh.join(".git/index").exists(), "fixture: no index yet");
+    assert!(!git_tracked(&fresh, Path::new(LOCAL_REL)));
+}
+
+/// Not a repository: a local file, untracked.
+#[test]
+fn local_settings_outside_git_are_untracked() {
+    let e = env();
+    let ws = folder(&e.home, "a5-plain");
+    put(&ws, LOCAL_REL, LOCAL_APPROVALS);
+    assert!(!crate::gitx::repository_above(&ws), "fixture: the temp folder is outside any repository");
+    assert!(!git_tracked(&ws, Path::new(LOCAL_REL)));
+    let found = scan_with_index(&ws);
+    assert!(!found.iter().any(|(f, _)| f == LOCAL_REL), "{found:?}");
+}
+
+/// A repository whose index can't be read: tracked (fail closed), so the
+/// approvals stay findings.
+#[test]
+fn unreadable_index_is_tracked() {
+    let e = env();
+    let ws = folder(&e.home, "a5-corrupt");
+    git(&ws, &["init", "-q"]);
+    put(&ws, "README.md", "x\n");
+    git(&ws, &["add", "README.md"]);
+    git(&ws, &["commit", "-q", "-m", "c1"]);
+    put(&ws, LOCAL_REL, LOCAL_APPROVALS);
+    fs::write(ws.join(".git/index"), b"DIRC this is not an index").unwrap();
+    assert!(crate::gitx::discover(&ws).expect("the repo still opens").index_or_empty().is_err(), "fixture: index unreadable");
+    assert!(git_tracked(&ws, Path::new(LOCAL_REL)));
+    let found = scan_with_index(&ws);
+    assert!(flags_local_approvals(&found), "{found:?}");
+}
+
+/// A `.git` gix can't open nearer than the repository it would find:
+/// git would use the nearer one, so K2 can't say; tracked (fail closed).
+#[test]
+fn unopenable_nearer_dot_git_is_tracked() {
+    let e = env();
+    let outer = folder(&e.home, "a5-outer");
+    git(&outer, &["init", "-q"]);
+    let inner = folder(&outer, "inner");
+    put(&inner, ".git", "gitdir: /nonexistent/k2-test\n");
+    put(&inner, LOCAL_REL, LOCAL_APPROVALS);
+    assert!(git_tracked(&inner, Path::new(LOCAL_REL)));
+    let found = scan_with_index(&inner);
+    assert!(flags_local_approvals(&found), "{found:?}");
+}
+
+#[cfg(unix)]
+const A5_REPO_ENV: &str = "K2_TRUST_A5_REPO";
+#[cfg(unix)]
+const A5_FAKE_ENV: &str = "K2_TRUST_A5_FAKE";
+
+/// A computer where `git` can't run (here: a fake first on PATH that
+/// fails and leaves a mark): a committed settings.local.json is still
+/// tracked and flagged, and no `git` ran. The check runs in a child test
+/// process so no other test sees the fake.
+#[cfg(unix)]
+#[test]
+fn committed_local_settings_are_flagged_when_git_cannot_run() {
+    let e = env();
+    let ws = committed_local_repo(&e.home, "a5-nogit");
+    let fake = folder(&e.home, "a5-fake-git-bin");
+    let mark = fake.join("git-ran");
+    crate::test_env::write_executable(&fake.join("git"), &format!("#!/bin/sh\n: > '{}'\nexit 1\n", mark.display()));
+    let path = crate::test_env::path_list_prepend(&fake, std::env::var_os("PATH").unwrap_or_default());
+    let out = Command::new(std::env::current_exe().expect("test binary"))
+        .args(["--exact", "cli_folder_trust::gate::tests::a5_child_tracked_with_a_failing_git", "--ignored", "--nocapture", "--test-threads=1"])
+        .env("PATH", &path)
+        .env(A5_REPO_ENV, &ws)
+        .env(A5_FAKE_ENV, &fake)
+        .output()
+        .expect("run the child test");
+    let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success(), "child test failed:\n{said}");
+    assert!(said.contains("1 passed"), "the child test ran:\n{said}");
+    assert!(!mark.exists(), "the tracked check ran the `git` on PATH");
+}
+
+/// The child half of [`committed_local_settings_are_flagged_when_git_cannot_run`].
+#[cfg(unix)]
+#[test]
+#[ignore = "run by committed_local_settings_are_flagged_when_git_cannot_run in its own process"]
+fn a5_child_tracked_with_a_failing_git() {
+    let ws = PathBuf::from(std::env::var_os(A5_REPO_ENV).expect("run by the parent test"));
+    let fake = PathBuf::from(std::env::var_os(A5_FAKE_ENV).expect("run by the parent test"));
+    let first = std::env::split_paths(&std::env::var_os("PATH").expect("PATH")).next().expect("first PATH dir");
+    assert_eq!(first, fake, "the fake is the first git on PATH");
+    assert!(git_tracked(&ws, Path::new(LOCAL_REL)));
+    let found = scan_with_index(&ws);
+    assert!(flags_local_approvals(&found), "{found:?}");
+}

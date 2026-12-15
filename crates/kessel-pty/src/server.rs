@@ -17,15 +17,20 @@ use crate::proto::{
     PROTO_MAX, PROTO_MIN, PTYD_VERSION,
 };
 use crate::ring::{clamp_ring, Ring, TOTAL_CAP};
+use limits::record_bound;
 use crate::spawn::{spawn, SpawnSpec};
 use crate::sys::{self, cvt, now_secs, set_cloexec, set_nonblocking};
 
+mod limits;
+mod owner;
 mod upgrade;
+pub use limits::Limits;
 pub use upgrade::{resume, selftest_reply, STATE_FORMAT};
 
 /// Runtime knobs. Tests shorten `idle`.
 #[derive(Debug, Clone)]
 pub struct Config {
+    /// The state home's files.
     pub paths: Paths,
     /// Orphan timeout: default 900 s, minimum 120 s.
     pub orphan: Duration,
@@ -35,11 +40,25 @@ pub struct Config {
     pub exited_ttl: Duration,
     /// Launcher pipe: one status byte once listening.
     pub ready_fd: Option<RawFd>,
+    /// Budgets ([`Limits`]). A self-upgrade keeps the running host's.
+    pub limits: Limits,
 }
 
+impl Config {
+    /// A host for `paths` with the default orphan timeout, idle exit,
+    /// exited-record lifetime and [`Limits`], and no launcher pipe.
+    pub fn new(paths: Paths) -> Config {
+        Config { paths, orphan: ORPHAN_DEFAULT, idle: IDLE_DEFAULT, exited_ttl: EXITED_TTL, ready_fd: None, limits: Limits::default() }
+    }
+}
+
+/// Sessions run this long with no owner before the host ends them.
 pub const ORPHAN_DEFAULT: Duration = Duration::from_secs(900);
+/// The shortest orphan timeout the host accepts.
 pub const ORPHAN_MIN: Duration = Duration::from_secs(120);
+/// With no session and no owner, the host exits after this.
 pub const IDLE_DEFAULT: Duration = Duration::from_secs(60);
+/// An exited session's record is kept this long with no owner.
 pub const EXITED_TTL: Duration = Duration::from_secs(3600);
 const KILL_GRACE_DEFAULT: u64 = 100;
 const SHUTDOWN_GRACE_MS: u64 = 2000;
@@ -82,6 +101,8 @@ pub enum Exit {
 /// bounded however many bad frames arrive.
 pub const LOG_MAX_BYTES: u64 = 8 << 20;
 
+/// The host's log: fixed text only (never PTY bytes, environment values
+/// or meta), rotated at its cap with one older generation.
 pub struct Log {
     /// The program name at the start of each line.
     program: &'static str,
@@ -96,6 +117,7 @@ impl Log {
         Log::open_capped(&paths.log, LOG_MAX_BYTES, paths.names.program)
     }
 
+    /// Open (append) `path`, rotating at `max` bytes.
     pub fn open_capped(path: &Path, max: u64, program: &'static str) -> Log {
         if let Some(d) = path.parent() {
             let _ = std::fs::create_dir_all(d);
@@ -160,6 +182,9 @@ struct Session {
     /// [`proto::held_pty_name`] instead, unread and unwritten, until
     /// `release_pty`.
     hold_pty: bool,
+    /// The most bytes this session's `list` record can take
+    /// ([`limits::record_bound`]).
+    list_bound: usize,
 }
 
 impl Session {
@@ -188,8 +213,11 @@ impl Session {
 enum Kind {
     Hello { nonce: [u8; 32] },
     Owner,
-    /// Authenticated data connection; `sid` once attached.
-    Data { sid: Option<String> },
+    /// Authenticated data connection; `sid` once attached. `epoch`: the
+    /// owner epoch it authenticated in. A new owner starts a new epoch and
+    /// the host closes every data connection of an older one: a controller
+    /// that was replaced can no longer read or write a session.
+    Data { sid: Option<String>, epoch: u64 },
 }
 
 struct Conn {
@@ -204,11 +232,15 @@ struct Conn {
     rfds: VecDeque<OwnedFd>,
     /// Close once `wbuf` drains.
     closing: bool,
+    /// When it was accepted (the handshake timeout counts from here, and
+    /// for a data connection again from its handshake).
+    since: Instant,
 }
 
 impl Conn {
     fn new(sock: OwnedFd, kind: Kind) -> Conn {
         Conn {
+            since: Instant::now(),
             sock,
             kind,
             dec: FrameDecoder::default(),
@@ -266,6 +298,9 @@ struct Server {
     /// The orphan timeout is ending the sessions: keep held terminals (and
     /// stay up) when the shutdown finishes.
     keep_holds: bool,
+    /// Bumped each time an owner is welcomed. Data connections of an
+    /// older epoch are closed then, and never write.
+    owner_epoch: u64,
     _lock: std::fs::File,
 }
 
@@ -347,6 +382,8 @@ fn take_lock(path: &Path) -> io::Result<Result<std::fs::File, Option<i32>>> {
     Ok(Ok(f))
 }
 
+/// Bind and listen on a Unix socket at `path` (replacing a stale one)
+/// with permissions `mode`.
 pub fn listen_unix(path: &Path, mode: u32, backlog: i32) -> io::Result<OwnedFd> {
     use std::os::unix::ffi::OsStrExt;
     let bytes = path.as_os_str().as_bytes();
@@ -463,6 +500,7 @@ pub fn serve(cfg: Config) -> io::Result<Exit> {
         exit_now: false,
         orphan_warned: false,
         keep_holds: false,
+        owner_epoch: 0,
         _lock: lock,
     };
     ready(ready_fd, b'R');
@@ -497,7 +535,13 @@ impl Server {
             add(&mut fds, &mut slots, self.listener.as_raw_fd(), libc::POLLIN, Slot::Listener);
             add(&mut fds, &mut slots, self.sig_r.as_raw_fd(), libc::POLLIN, Slot::Signals);
             for (id, c) in &self.conns {
-                let mut ev = libc::POLLIN;
+                // Backpressure: a session whose input queue is full doesn't
+                // read its data connection until the child reads.
+                let full = match &c.kind {
+                    Kind::Data { sid: Some(sid), .. } => self.input_room(sid) == 0,
+                    _ => false,
+                };
+                let mut ev = if full { 0 } else { libc::POLLIN };
                 if !c.wbuf.is_empty() || self.stream_pending(*id) {
                     ev |= libc::POLLOUT;
                 }
@@ -534,7 +578,7 @@ impl Server {
                     Slot::Signals => self.on_signals(),
                     Slot::Conn(id) => {
                         if re & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0 {
-                            self.conn_readable(id);
+                            self.conn_readable(id, re & (libc::POLLHUP | libc::POLLERR) != 0);
                         }
                         if re & libc::POLLOUT != 0 {
                             self.conn_writable(id);
@@ -600,6 +644,10 @@ impl Server {
             if set_cloexec(fd, true).is_err() || set_nonblocking(fd, true).is_err() {
                 continue;
             }
+            if self.conns.len() >= self.cfg.limits.max_conns {
+                self.log.line(&format!("refused a connection: {} open (max_conns)", self.conns.len()));
+                continue;
+            }
             // uid check before a single byte is sent.
             match sys::peer_uid(fd) {
                 Ok(uid) if uid == sys::euid() => {}
@@ -637,15 +685,26 @@ impl Server {
 
     fn stream_pending(&self, id: u64) -> bool {
         let Some(c) = self.conns.get(&id) else { return false };
-        let Kind::Data { sid: Some(sid) } = &c.kind else { return false };
+        let Kind::Data { sid: Some(sid), .. } = &c.kind else { return false };
         self.sessions.get(sid).map(|s| s.stream == Some(id) && s.sent < s.ring.end()).unwrap_or(false)
     }
 
-    fn conn_readable(&mut self, id: u64) {
+    /// Read what a connection sent. An attached data connection is read
+    /// only as far as its session's input queue has room, unless the peer
+    /// hung up (`hup`): then what it sent before closing is taken, bounded
+    /// by the socket's own buffer.
+    fn conn_readable(&mut self, id: u64, hup: bool) {
         let mut buf = [0u8; READ_CHUNK];
         loop {
+            let want = match self.conns.get(&id).map(|c| &c.kind) {
+                Some(Kind::Data { sid: Some(sid), .. }) if !hup => self.input_room(sid).min(READ_CHUNK),
+                _ => READ_CHUNK,
+            };
+            if want == 0 {
+                return;
+            }
             let Some(c) = self.conns.get_mut(&id) else { return };
-            match sys::recv_with_fds(c.sock.as_raw_fd(), &mut buf) {
+            match sys::recv_with_fds(c.sock.as_raw_fd(), &mut buf[..want]) {
                 Ok((0, _)) => {
                     self.drop_conn(id);
                     return;
@@ -653,7 +712,7 @@ impl Server {
                 Ok((n, fds)) => {
                     c.rfds.extend(fds);
                     let attached = match &c.kind {
-                        Kind::Data { sid: Some(sid) } => Some(sid.clone()),
+                        Kind::Data { sid: Some(sid), .. } => Some(sid.clone()),
                         _ => None,
                     };
                     match attached {
@@ -675,6 +734,12 @@ impl Server {
     }
 
     fn input_to(&mut self, sid: &str, conn: u64, bytes: &[u8]) {
+        // A data connection from before the current owner never writes
+        // (it is being closed; this is the backstop).
+        let current = matches!(self.conns.get(&conn).map(|c| &c.kind), Some(Kind::Data { epoch, .. }) if *epoch == self.owner_epoch);
+        if !current {
+            return;
+        }
         if let Some(s) = self.sessions.get_mut(sid) {
             if s.stream == Some(conn) && s.running() && s.master.is_some() {
                 s.input.extend(bytes);
@@ -715,7 +780,7 @@ impl Server {
         if c.wbuf.len() > CTRL_WBUF_MAX {
             c.closing = true;
         }
-        if matches!(c.kind, Kind::Data { sid: Some(_) }) {
+        if matches!(c.kind, Kind::Data { sid: Some(_), .. }) {
             self.flush_stream(id);
         }
     }
@@ -726,7 +791,7 @@ impl Server {
         if !c.wbuf.is_empty() {
             return;
         }
-        let Kind::Data { sid: Some(sid) } = &c.kind else { return };
+        let Kind::Data { sid: Some(sid), .. } = &c.kind else { return };
         let Some(s) = self.sessions.get_mut(sid) else { return };
         if s.stream != Some(id) {
             return;
@@ -757,7 +822,7 @@ impl Server {
         let ids: Vec<u64> = self
             .conns
             .iter()
-            .filter(|(_, c)| matches!(c.kind, Kind::Data { sid: Some(_) }))
+            .filter(|(_, c)| matches!(c.kind, Kind::Data { sid: Some(_), .. }))
             .map(|(id, _)| *id)
             .collect();
         for id in ids {
@@ -774,7 +839,7 @@ impl Server {
 
     fn drop_conn(&mut self, id: u64) {
         let Some(c) = self.conns.remove(&id) else { return };
-        if let Kind::Data { sid: Some(sid) } = &c.kind {
+        if let Kind::Data { sid: Some(sid), .. } = &c.kind {
             if let Some(s) = self.sessions.get_mut(sid) {
                 if s.stream == Some(id) {
                     s.stream = None;
@@ -795,10 +860,10 @@ impl Server {
     fn process_frames(&mut self, id: u64) {
         loop {
             let Some(c) = self.conns.get_mut(&id) else { return };
-            if matches!(c.kind, Kind::Data { sid: Some(_) }) {
+            if matches!(c.kind, Kind::Data { sid: Some(_), .. }) {
                 // Bytes after `attach` in the same read are raw input.
                 let rest = c.dec.take_rest();
-                if let Kind::Data { sid: Some(sid) } = &c.kind {
+                if let Kind::Data { sid: Some(sid), .. } = &c.kind {
                     let sid = sid.clone();
                     if !rest.is_empty() {
                         self.input_to(&sid, id, &rest);
@@ -856,7 +921,10 @@ impl Server {
                 c.queue(None, Reply::Refused { code: "proto".into(), detail: "expected hello".into() });
                 c.closing = true;
             }
-            (Kind::Data { sid: None }, Request::Attach { sid, from }) => self.on_attach(id, frame.id, sid, from),
+            (Kind::Data { sid: None, epoch }, Request::Attach { sid, from }) => {
+                let epoch = *epoch;
+                self.on_attach(id, frame.id, sid, from, epoch)
+            }
             (Kind::Data { .. }, _) => self.reply(id, frame.id, err("data_connection", "only attach is allowed")),
             (Kind::Owner, Request::Hello { .. }) | (Kind::Owner, Request::Attach { .. }) => {
                 self.reply(id, frame.id, err("bad_request", "not on an owner connection"))
@@ -893,6 +961,7 @@ impl Server {
                     self.log.line("owner evicted by takeover");
                 }
                 let warn = self.orphan_seconds_left_if_past_half();
+                self.new_owner_epoch();
                 self.owner = Some(id);
                 self.owner_since = Some(now_secs());
                 self.ownerless_since = None;
@@ -908,8 +977,10 @@ impl Server {
             }
             Role::Data => {
                 let n = self.sessions.len();
+                let epoch = self.owner_epoch;
                 let c = self.conns.get_mut(&id).unwrap();
-                c.kind = Kind::Data { sid: None };
+                c.kind = Kind::Data { sid: None, epoch };
+                c.since = Instant::now();
                 c.queue(None, Reply::Welcome { proto, sessions: n });
             }
         }
@@ -928,7 +999,10 @@ impl Server {
         }
     }
 
-    fn on_attach(&mut self, id: u64, rid: Option<u64>, sid: String, from: u64) {
+    fn on_attach(&mut self, id: u64, rid: Option<u64>, sid: String, from: u64, epoch: u64) {
+        if epoch != self.owner_epoch {
+            return self.reply(id, rid, err("stale_owner", "a newer owner connected"));
+        }
         let Some(s) = self.sessions.get_mut(&sid) else {
             return self.reply(id, rid, err("unknown_session", ""));
         };
@@ -941,12 +1015,12 @@ impl Server {
                 if let Some(oc) = self.conns.get_mut(&old) {
                     oc.closing = true;
                     oc.wbuf.clear();
-                    oc.kind = Kind::Data { sid: None };
+                    oc.kind = Kind::Data { sid: None, epoch: 0 };
                 }
             }
         }
         let c = self.conns.get_mut(&id).unwrap();
-        c.kind = Kind::Data { sid: Some(sid.clone()) };
+        c.kind = Kind::Data { sid: Some(sid.clone()), epoch };
         c.queue(rid, Reply::Attached { start, end });
         // Anything already buffered behind the attach frame is input.
         self.process_frames(id);
@@ -983,16 +1057,30 @@ impl Server {
             Request::List => {
                 let mut v: Vec<SessionInfo> = self.sessions.iter().map(|(k, s)| s.info(k)).collect();
                 v.sort_by(|a, b| a.sid.cmp(&b.sid));
-                self.reply(id, rid, Reply::Sessions { sessions: v });
+                let n = v.len();
+                let reply = Reply::Sessions { sessions: v };
+                // Admission keeps the list within one frame; a state carried
+                // over from a host without that check could still exceed it.
+                // Refuse the request rather than close the owner.
+                let fits = proto::encode(&Frame::new(rid, &reply)).is_ok();
+                self.reply(id, rid, if fits { reply } else { err("list_too_large", &n.to_string()) });
             }
             Request::UpdateMeta { sid, meta } => {
                 let r = if meta_too_big(&meta) {
                     err("meta_too_large", "")
                 } else {
-                    match self.sessions.get_mut(&sid) {
-                        Some(s) => {
-                            s.meta = meta;
-                            Reply::Ok
+                    match self.sessions.get(&sid).map(|s| s.list_bound) {
+                        Some(old) => {
+                            let bound = record_bound(&sid, &meta);
+                            match self.admit_record(bound, old) {
+                                Some(refused) => refused,
+                                None => {
+                                    let s = self.sessions.get_mut(&sid).expect("checked above");
+                                    s.meta = meta;
+                                    s.list_bound = bound;
+                                    Reply::Ok
+                                }
+                            }
                         }
                         None => err("unknown_session", ""),
                     }
@@ -1065,17 +1153,23 @@ impl Server {
                 };
                 self.reply(id, rid, r);
             }
-            Request::HoldUnixListener { name, path, mode, owner_uid } => self.do_hold_listener(id, rid, name, path, mode, owner_uid),
+            Request::HoldUnixListener { name, path, mode, owner_uid } => match self.admit_held(&name) {
+                Some(refused) => self.reply(id, rid, refused),
+                None => self.do_hold_listener(id, rid, name, path, mode, owner_uid),
+            },
             Request::HoldFd { name } => {
                 let fd = self.conns.get_mut(&id).and_then(|c| c.rfds.pop_front());
-                let r = match fd {
-                    Some(fd) => {
+                let refused = self.admit_held(&name);
+                let r = match (fd, refused) {
+                    // The fd that came with a refused hold is closed here.
+                    (Some(_), Some(refused)) => refused,
+                    (Some(fd), None) => {
                         if let Some(old) = self.held.insert(name, Held { fd, unlink: None }) {
                             drop(old);
                         }
                         Reply::Ok
                     }
-                    None => err("no_fd", "hold_fd needs an SCM_RIGHTS fd"),
+                    (None, _) => err("no_fd", "hold_fd needs an SCM_RIGHTS fd"),
                 };
                 self.reply(id, rid, r);
             }
@@ -1153,6 +1247,13 @@ impl Server {
         if meta_too_big(&meta) {
             return err("meta_too_large", "");
         }
+        if self.sessions.len() >= self.cfg.limits.max_sessions {
+            return err("too_many_sessions", &self.cfg.limits.max_sessions.to_string());
+        }
+        let list_bound = record_bound(&sid, &meta);
+        if let Some(refused) = self.admit_record(list_bound, 0) {
+            return refused;
+        }
         let spec = SpawnSpec { argv: &argv, env: &env, cwd: cwd.as_deref(), cols, rows };
         match spawn(&spec) {
             Ok(child) => {
@@ -1174,6 +1275,7 @@ impl Server {
                         kill_deadline: None,
                         kill_waiters: Vec::new(),
                         hold_pty,
+                        list_bound,
                     },
                 );
                 self.idle_since = None;
@@ -1345,10 +1447,11 @@ impl Server {
     }
 
     fn enforce_total_cap(&mut self) {
+        let cap = self.cfg.limits.ring_total;
         let mut total: usize = self.sessions.values().map(|s| s.ring.len()).sum();
-        while total > TOTAL_CAP {
+        while total > cap {
             let Some((_, big)) = self.sessions.iter_mut().max_by_key(|(_, s)| s.ring.len()) else { return };
-            let cut = (total - TOTAL_CAP).min(big.ring.len());
+            let cut = (total - cap).min(big.ring.len());
             if cut == 0 {
                 return;
             }
@@ -1373,7 +1476,7 @@ impl Server {
         if let Some(c) = self.conns.get_mut(&stream) {
             c.closing = true;
             c.wbuf.clear();
-            c.kind = Kind::Data { sid: None };
+            c.kind = Kind::Data { sid: None, epoch: 0 };
         }
         self.log.line(&format!("overrun sid={sid} lost={lost}"));
         self.event(Reply::Overrun { sid: sid.to_string(), lost_bytes: lost });
@@ -1486,6 +1589,7 @@ impl Server {
     // ------------------------------------------------------------ timers
 
     fn timers(&mut self) {
+        self.expire_unattached();
         let now = Instant::now();
         // Kill escalation.
         let due: Vec<String> = self

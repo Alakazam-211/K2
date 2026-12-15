@@ -61,6 +61,11 @@ struct State {
     lock_fd: i32,
     sessions: Vec<SessionRec>,
     held: Vec<HeldRec>,
+    /// The running host's budgets, kept by the new image. Absent in the
+    /// state of a host without them: the new image uses its own
+    /// configuration. A host without them ignores the field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    limits: Option<Limits>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -222,9 +227,11 @@ impl Server {
         }
         // Input the owner already wrote to a data stream is part of the
         // state (it would otherwise die with the socket).
-        let data: Vec<u64> = self.conns.iter().filter(|(_, c)| matches!(c.kind, Kind::Data { sid: Some(_) })).map(|(i, _)| *i).collect();
+        let data: Vec<u64> = self.conns.iter().filter(|(_, c)| matches!(c.kind, Kind::Data { sid: Some(_), .. })).map(|(i, _)| *i).collect();
         for c in data {
-            self.conn_readable(c);
+            // All of it, as if the peer had hung up: it dies with the
+            // socket otherwise (bounded by the socket's buffer).
+            self.conn_readable(c, true);
         }
         let prep = match self.prepare_exec(&exe, to_version, verified) {
             Ok(p) => p,
@@ -345,6 +352,7 @@ impl Server {
             lock_fd: self._lock.as_raw_fd(),
             sessions,
             held,
+            limits: Some(self.cfg.limits),
         };
         let hdr = serde_json::to_vec(&st).map_err(io::Error::other)?;
         {
@@ -573,8 +581,12 @@ pub fn resume(cfg: Config, state_fd: RawFd, listen_fd: RawFd) -> io::Result<Exit
     }
 }
 
-fn resume_server(cfg: Config, state_fd: RawFd, listen_fd: RawFd) -> io::Result<Server> {
+fn resume_server(mut cfg: Config, state_fd: RawFd, listen_fd: RawFd) -> io::Result<Server> {
     let (st, payload) = read_state(take_inherited(state_fd)?, &cfg.paths.names)?;
+    if let Some(limits) = st.limits {
+        limits.validate().map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("limits: {e}")))?;
+        cfg.limits = limits;
+    }
     let listener = take_inherited(listen_fd)?;
     let lock = std::fs::File::from(take_inherited(st.lock_fd)?);
     let key: [u8; auth::KEY_LEN] = auth::unhex(&st.key)
@@ -592,6 +604,7 @@ fn resume_server(cfg: Config, state_fd: RawFd, listen_fd: RawFd) -> io::Result<S
                 when: Instant::now().checked_sub(Duration::from_millis(e.age_ms)).unwrap_or_else(Instant::now),
             },
         };
+        let list_bound = record_bound(&rec.sid, &rec.meta);
         sessions.insert(
             rec.sid,
             Session {
@@ -609,6 +622,7 @@ fn resume_server(cfg: Config, state_fd: RawFd, listen_fd: RawFd) -> io::Result<S
                 kill_deadline: None,
                 kill_waiters: Vec::new(),
                 hold_pty: rec.hold_pty,
+                list_bound,
             },
         );
     }
@@ -647,6 +661,7 @@ fn resume_server(cfg: Config, state_fd: RawFd, listen_fd: RawFd) -> io::Result<S
         exit_now: false,
         orphan_warned: false,
         keep_holds: false,
+        owner_epoch: 0,
         _lock: lock,
     })
 }

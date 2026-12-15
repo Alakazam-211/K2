@@ -31,6 +31,8 @@ pub mod health;
 pub mod housekeeping;
 pub mod jobpool;
 pub mod jobs;
+/// 0.47.6: what a `jobs.kill` stop says about the job's end.
+pub mod kill_note;
 #[cfg(target_os = "macos")]
 pub mod launchd;
 pub mod netns;

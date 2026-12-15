@@ -735,9 +735,14 @@ pub fn validate_step(verb: &str, args: &Value) -> Result<Class, (&'static str, S
             }
         }
         "jobs.kill" => {
-            only_keys(a, &["job_id"]).map_err(bad)?;
+            // 0.47.6: `why` (optional, a k2-node 0.47.6+ takes it): the
+            // owner's words on the job's end (k2-node's kill_note).
+            only_keys(a, &["job_id", "why"]).map_err(bad)?;
             if a.get("job_id").and_then(Value::as_str).is_none_or(str::is_empty) {
                 return Err(bad("job_id is required".into()));
+            }
+            if a.get("why").is_some_and(|w| !w.is_string() || w.as_str().is_some_and(|w| w.chars().count() > super::cancel_info::WHY_MAX)) {
+                return Err(bad(format!("why is a string of at most {} characters", super::cancel_info::WHY_MAX)));
             }
         }
         "unit.restart" => {
@@ -1501,6 +1506,8 @@ mod tests {
         // V55: `now` skips a shared node's drain (bool only).
         assert!(validate_step("node.rollback", &json!({"now": true, "reason": "bad build"})).is_ok());
         assert!(validate_step("unit.restart", &json!({"unit": "k2-node", "now": false})).is_ok());
+        // 0.47.6: jobs.kill takes the owner's why (never who: the node says "the node's owner").
+        assert!(validate_step("jobs.kill", &json!({"job_id": "j", "why": "disk full"})).is_ok());
         assert_eq!(validate_step("unit.restart", &json!({"unit": "k2-node", "now": "yes"})).unwrap_err().0, codes::BAD_ARGS);
         assert_eq!(validate_step("node.rollback", &json!({"now": 1})).unwrap_err().0, codes::BAD_ARGS);
         for v in ["sudo", "script", "power.set", "pkg.install"] {
@@ -1515,6 +1522,9 @@ mod tests {
             ("admin.level.lower", json!({"level": "full"})),
             ("gc", json!({"older_days": 0})),
             ("jobs.kill", json!({})),
+            ("jobs.kill", json!({"job_id": "j", "why": 3})),
+            ("jobs.kill", json!({"job_id": "j", "why": "x".repeat(241)})),
+            ("jobs.kill", json!({"job_id": "j", "by": "someone"})),
             ("node.update", json!({"version": "9.9.9"})),
             ("control.pause", json!({"now": true})),
         ] {

@@ -213,7 +213,7 @@ fn steps(client: &mut Client, closing: &mut Closing, a: &Logs) -> Result<(), Exi
     let _ = std::fs::remove_file(&tmp);
     let (data, meta) = r?;
     if !a.json {
-        show(attempt_line(&meta))?;
+        show(attempt_line(&meta, a.raw))?;
     }
     show(the_log(&data, &meta, a))
 }
@@ -285,11 +285,13 @@ fn page(body: &[u8], meta: &mut Option<Value>, data: &mut Vec<u8>) -> Result<Str
         let attempt = cx.at(l, p::get(&v, "attempt"))?;
         let generation = cx.at(l, p::get(&v, "generation"))?;
         let attempts = p::or(cx.at(l, p::get(&v, "attempts"))?, Value::Array(Vec::new()));
+        let cancelled_by = cx.at(l, p::get(&job, "cancelledBy"))?;
         let m = obj(vec![
             ("job", short),
             ("attempt", attempt),
             ("generation", generation),
             ("attempts", attempts),
+            ("cancelledBy", cancelled_by),
         ]);
         // json.dump writes it, json.load reads it back: one round trip.
         cx.at(l, p::dumps(&m, false, None))?;
@@ -560,13 +562,51 @@ const fn py_line_head(marker: &str) -> u32 {
 
 /// The attempt line's Python on the meta (stderr), when the job has more
 /// than one attempt number.
-pub fn attempt_line(meta: &Option<Value>) -> Shown {
+pub fn attempt_line(meta: &Option<Value>, raw: bool) -> Shown {
     let mut cx = Cx::new(0);
     let m = meta.clone().unwrap_or(Value::Null);
+    // 0.47.6: a cancelled job says who cancelled it and why, first (not
+    // with --raw).
+    let cancelled = match cancel_note(&mut cx, &m, raw) {
+        Ok(c) => c,
+        Err(r) => return raised(String::new(), String::new(), &r),
+    };
     match head(&mut cx, &m) {
-        Ok(line) => Shown::err(line, Exit::Ok),
-        Err(r) => raised(String::new(), String::new(), &r),
+        Ok(line) => Shown::err(cancelled + &line, Exit::Ok),
+        Err(r) => raised(String::new(), cancelled, &r),
     }
+}
+
+/// `[k2 compute] job <short> cancelled by <by> (<source>): <why>`, from
+/// the meta's `cancelledBy` (the first page's job), or nothing.
+fn cancel_note(cx: &mut Cx, m: &Value, raw: bool) -> Result<String, Raise> {
+    let cb = cx.at(const { py_line_head("cb = m.get(\"cancelledBy\")") }, p::get(m, "cancelledBy"))?;
+    if !p::is_dict(&cb) || raw {
+        return Ok(String::new());
+    }
+    let l = const { py_line_head("sys.stderr.write(\"[k2 compute] job %s cancelled by %s%s%s") };
+    let job = cx.at(l, p::get(m, "job"))?;
+    let by = cx.at(l, p::get(&cb, "by"))?;
+    let source = if p::truthy(&cx.at(l, p::get(&cb, "source"))?) {
+        let v = cx.at(l, p::idx(&cb, "source"))?;
+        cx.at(l, p::pct(" (%s)", &[v]))?
+    } else {
+        String::new()
+    };
+    let why = if p::truthy(&cx.at(l, p::get(&cb, "why"))?) {
+        let v = cx.at(l, p::idx(&cb, "why"))?;
+        cx.at(l, p::pct(": %s", &[v]))?
+    } else {
+        String::new()
+    };
+    let t = cx.at(
+        l,
+        p::pct(
+            concat!("[", cli_name!(), " compute] job %s cancelled by %s%s%s"),
+            &[job, by, s(&source), s(&why)],
+        ),
+    )?;
+    Ok(format!("{t}\n"))
 }
 
 fn head(cx: &mut Cx, m: &Value) -> Result<String, Raise> {

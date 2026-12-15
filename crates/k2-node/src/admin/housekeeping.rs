@@ -177,13 +177,17 @@ pub fn ps(node: &Node) -> Value {
     json!({"jobs": rows, "stuck": stuck_jobs(node)})
 }
 
-/// `jobs.kill {job_id}`: stop a K2 job's process group (as a cancel).
+/// `jobs.kill {job_id, why?}`: stop a K2 job's process group (as a
+/// cancel). Its end says the node's owner stopped it, and `why` (0.47.6,
+/// [`super::kill_note`]).
 pub fn kill(node: &std::sync::Arc<Node>, args: &Value) -> Result<Value, AdminRefusal> {
-    super::exec::only_keys(args, &["job_id"])?;
+    super::exec::only_keys(args, &["job_id", "why"])?;
     let job = super::exec::str_arg(args, "job_id")?;
+    let why = super::kill_note::why_arg(args).map_err(bad)?;
     let row = running_rows(node).into_iter().find(|(_, r, _)| r.job_id == job).map(|(t, r, _)| (t, r));
     let (t, r) = row.ok_or_else(|| bad("that job is not running on this node"))?;
-    node.cancel(&t, &r.job_id, r.generation, "admin_kill");
+    super::kill_note::put(&r.job_id, r.generation, super::kill_note::detail(why.as_deref()));
+    node.cancel(&t, &r.job_id, r.generation, super::kill_note::ADMIN_KILL);
     Ok(json!({"job_id": r.job_id, "generation": r.generation, "stopping": true}))
 }
 

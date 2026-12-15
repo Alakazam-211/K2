@@ -90,8 +90,8 @@ pub mod line {
         pub const ST: u32 = 27;
         /// `--expect`: a done job's took line.
         pub const TOOK_LINE: u32 = 30;
-        pub const STILL: u32 = 43;
-        pub const RC: u32 = 47;
+        pub const STILL: u32 = 46;
+        pub const RC: u32 = 50;
     }
     /// `--any`'s reader of one answer.
     pub mod any {
@@ -463,6 +463,28 @@ pub fn split_info(info: &str) -> (String, String, String) {
     (term.to_string(), key.to_string(), line.to_string())
 }
 
+/// 0.47.6: under a cancelled job's line, who cancelled it, from where
+/// and why (`  cancelled by <by> (<source>): <why>`), when the answer says.
+pub fn cancelled_line(j: &Value) -> Option<String> {
+    let p = pairs(j);
+    if !super::is_str(get(p, "state"), "cancelled") {
+        return None;
+    }
+    let Some(Value::Object(cb)) = get(p, "cancelledBy") else {
+        return None;
+    };
+    let by = py::str_of(get(cb, "by").unwrap_or(&Value::Null));
+    let part = |k: &str, f: &dyn Fn(String) -> String| {
+        get(cb, k)
+            .filter(|v| py::truthy(v))
+            .map(|v| f(py::str_of(v)))
+            .unwrap_or_default()
+    };
+    let source = part("source", &|v| format!(" ({v})"));
+    let why = part("why", &|v| format!(": {v}"));
+    Some(format!("  cancelled by {by}{source}{why}"))
+}
+
 fn dict_or_empty(v: Option<&Value>) -> Value {
     match v {
         Some(x) if py::truthy(x) => x.clone(),
@@ -800,6 +822,9 @@ pub fn end_with_ids(bodies: &[Vec<u8>], json: bool, limit: Exit) -> (Shown, Vec<
             if let Some(hint) = get(p, "hint").filter(|h| py::truthy(h)) {
                 out::stderr_line(&format!("  hint: {}", py::str_of(hint)));
             }
+            if let Some(c) = cancelled_line(j) {
+                out::stderr_line(&c);
+            }
             if code != "0" {
                 failed.push(get(p, "id").cloned().unwrap_or(Value::Null));
                 if rc.is_none() {
@@ -1017,6 +1042,9 @@ pub fn any_reader(body: &[u8], json: bool) -> Result<Option<AnyEnded>, Raise> {
         if let Some(t) = get(p, "took").filter(|t| py::truthy(t)) {
             out::stderr_line(&format!("  {}", py::str_of(t)));
         }
+    }
+    if let Some(c) = cancelled_line(&j) {
+        out::stderr_line(&c);
     }
     let id = match get(p, "id") {
         Some(v) if py::truthy(v) => py::str_of(v),

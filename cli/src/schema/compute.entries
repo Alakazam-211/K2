@@ -7,10 +7,11 @@
     },
     {
       "name": "compute nodes",
-      "usage": "k2 compute nodes [--json]",
+      "usage": "k2 compute nodes [--workspace WS] [--json]",
       "description": "Nodes granted to this workspace, with each node's platform; a row ends with reboot pending when a kernel update waits.",
       "args": [],
       "flags": [
+        {"name": "--workspace", "arg": "WS", "description": "Each node's grant for that workspace (a person; an agent always sees its own)."},
         {"name": "--json", "arg": null, "description": "A host object per node (distro, distroVersion, pkgManager, kernel, libc, gpu, rebootRequired, line)."}
       ]
     },
@@ -304,8 +305,8 @@
     },
     {
       "name": "compute cancel",
-      "usage": "k2 compute cancel <job> [--force|--if-queued] | k2 compute cancel --all-mine|--workspace-all [--tag T] [--state queued|running|any] [--node N] [--workspace WS] [--force]",
-      "description": "Cancel a job. A queued job is cancelled at once; one that already started (or was just assigned) needs --force (else job_started, exit 3).",
+      "usage": "k2 compute cancel <job> [--force|--if-queued] [--why TEXT] | k2 compute cancel --all-mine|--workspace-all [--tag T] [--state queued|running|any] [--node N] [--workspace WS] [--force] [--why TEXT]",
+      "description": "Cancel a job. A queued job is cancelled at once; one that already started (or was just assigned) needs --force (else job_started, exit 3). The job's owner sees who cancelled it and why (get, wait, logs, the [compute] message).",
       "args": [{"name": "job", "required": false}],
       "flags": [
         {"name": "--force", "arg": null, "description": "Stop a job that already started."},
@@ -316,6 +317,7 @@
         {"name": "--state", "arg": "queued|running|any", "description": "With --all-mine or --workspace-all: which jobs (started ones only with --force, else listed as skipped)."},
         {"name": "--node", "arg": "N", "description": "With --all-mine or --workspace-all: only this node's jobs."},
         {"name": "--workspace", "arg": "WS", "description": "With --workspace-all: another workspace's jobs (people; an agent always acts on its own). Without it: the workspace you run from."},
+        {"name": "--why", "arg": "TEXT", "description": "Why, in one line (at most 240 characters): the job's owner sees it with who cancelled."},
         {"name": "--json", "arg": null, "description": "JSON output."}
       ]
     },

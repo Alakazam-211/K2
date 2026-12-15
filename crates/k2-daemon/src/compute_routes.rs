@@ -747,7 +747,7 @@ pub(crate) fn remove_now(by: &str, n: &store::NodeRow) -> R<usize> {
         store::revoke_node(&conn, &n.id, by, compute::now()).map_err(|e| no("not_found", 404, e))?;
         let mut ended = Vec::new();
         for j in store::jobs_in_states(&conn, &n.id, &["queued", "assigned", "preparing", "running", "finishing"]) {
-            let _ = store::set_job_state(&conn, &j.id, JobState::Cancelled, Some("node_removed"), None, compute::now());
+            let _ = compute::cancel_info::end_cancelled(&conn, &j.id, "node_removed", by, None, compute::now());
             ended.push(j.id);
         }
         store::record_event(&conn, by, "remove", Some(&n.id), None, None, serde_json::json!({"name": n.name, "jobsCancelled": ended.len()}));
@@ -775,7 +775,7 @@ fn node_retire(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<serde_json::V
         let conn = db.lock();
         let mut cancelled = Vec::new();
         for j in store::jobs_in_states(&conn, &n.id, &["queued"]) {
-            let _ = store::set_job_state(&conn, &j.id, JobState::Cancelled, Some("node_retired"), None, now);
+            let _ = compute::cancel_info::end_cancelled(&conn, &j.id, "node_retired", &who.label(), None, now);
             cancelled.push(j.id);
         }
         (cancelled, store::jobs_in_states(&conn, &n.id, store::ACTIVE_STATES).len())
@@ -794,15 +794,7 @@ fn node_retire(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<serde_json::V
         let db = k2_core::db::shared();
         let conn = db.lock();
         store::set_controller_pause(&conn, &n.id, Some("draining"), &who.label(), now).map_err(|e| no("internal", 500, e))?;
-        store::record_event(
-            &conn,
-            &who.label(),
-            "retire",
-            Some(&n.id),
-            None,
-            None,
-            serde_json::json!({"name": n.name, "running": running, "queuedCancelled": cancelled.len()}),
-        );
+        store::record_event(&conn, &who.label(), "retire", Some(&n.id), None, None, serde_json::json!({"name": n.name, "running": running, "queuedCancelled": cancelled.len()}));
     }
     compute::access::mark_retiring_at(&compute::access::retiring_path(), &n.id, &who.label(), now).map_err(|e| no("local_write", 500, e))?;
     if let Some(m) = mgr {
@@ -2936,6 +2928,7 @@ fn supersede_older(ws: &Ws, key: &str, new_job: &store::JobRow) -> Vec<String> {
             let cur = store::job_by_id(&conn, &old.id)?;
             let mut ctl = cur.ctl.clone();
             ctl.replaced_by = Some(new_job.id.clone());
+            ctl.cancel = Some(compute::cancel_info::CancelInfo::superseded(&new_job.requested_by, compute::now(), &new_job.id, key));
             // The same requester replacing its own job needs no message.
             ctl.cancelled_by_requester |= cur.requested_by == new_job.requested_by;
             let event = |how: &str| {

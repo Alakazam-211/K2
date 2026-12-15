@@ -763,9 +763,11 @@ elif verb == "get":
         print("  hint: %s" % j["hint"])
     cb = j.get("cancelledBy")
     if isinstance(cb, dict):
-        print("  cancel asked by %s at %s" % (cb.get("by"), time.strftime("%H:%M:%S", time.localtime(cb.get("at") or 0))))
+        # 0.47.6: who cancelled it, from where (api, supersede, node_admin, …) and why.
+        print("  %s by %s at %s%s%s" % ("cancelled" if j.get("state") == "cancelled" else "cancel asked", cb.get("by"), time.strftime("%H:%M:%S", time.localtime(cb.get("at") or 0)), (" (%s)" % cb["source"]) if cb.get("source") else "", (": %s" % cb["why"]) if cb.get("why") else ""))
     r = j.get("result") or {}
-    if j.get("reason") == "tenant_disk_full" and r.get("detail"):
+    if r.get("detail") and (j.get("reason") == "tenant_disk_full" or (j.get("state") in ("cancelled", "interrupted") and r["detail"] != (cb if isinstance(cb, dict) else {}).get("why"))):
+        # A cancelled or interrupted job: the words it ended with (0.47.6).
         print("  " + r["detail"])
     for n in r.get("notes") or []:
         if n.startswith("evicted ") or n.startswith("network: no-lan proxy: ") or n.startswith("killed "):
@@ -1065,6 +1067,9 @@ open(os.environ["K2_CP_STATE"] + ".q", "w").write((q.get("line") or "").replace(
 # The teaching error line for a non-result end (JSON-safe here, not in bash).
 err = {"error": j.get("state"), "reason": j.get("reason"), "detail": j.get("detail"),
        "hint": "k2 compute get %s --json; k2 compute retry %s" % (j.get("short"), j.get("short"))}
+# 0.47.6: who cancelled it, from where and why (a cancelled job).
+if isinstance(j.get("cancelledBy"), dict):
+    err["cancelledBy"] = j["cancelledBy"]
 open(os.environ["K2_CP_STATE"] + ".err", "w").write(json.dumps(err) + "\n")
 '
         local end st code sig reason short node started ended qpos qreason fgen jgen attempt lastfail

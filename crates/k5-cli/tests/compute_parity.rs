@@ -96,6 +96,9 @@ fn compute_reads_as_the_shell_does() {
         // covers: compute nodes --json
         ok_case("ls --json", &["ls", "x", "--json"], NODES),
         ok_case("nodes: none", &["nodes"], r#"{"nodes":[]}"#),
+        // 0.47.6: another workspace's grants on each node.
+        ok_case("nodes --workspace", &["nodes", "--json", "--workspace", "release ws"], NODES),
+        case("nodes --workspace last", &["nodes", "--workspace"], &[], vec![], owner_and_port, 2, 0),
         // covers: compute info
         ok_case("info", &["info", "linux-1"], &NODES[NODES.find("{\"name\"").unwrap()..NODES.find(",{\"name\":\"mac-1\"").unwrap()]),
         // covers: compute info --json
@@ -707,6 +710,11 @@ fn compute_logs() {
     let p2 = page(10, &[], "[]");
     let a1 = page(10, &[LOG1], ATTEMPTS);
     let a2 = page(10, &[], ATTEMPTS);
+    let cancelled = a1.replacen(
+        r#"{"short":"abcd1234"}"#,
+        r#"{"short":"abcd1234","state":"cancelled","cancelledBy":{"by":"node-owner","at":1763600100,"source":"node_admin","why":"stopped by the node's owner (jobs.kill): disk"}}"#,
+        1,
+    );
     let shards = r#"{"short":"abcd1234","state":"done","result":{"shards":[{"job":"s1-full-id","index":1,"short":"s1","node":"n1","state":"done","exit":0},{"job":"s2-full-id","index":2,"short":"s2","state":"failed","exit":1}]}}"#;
     let big: Vec<u8> = (0..20_000)
         .flat_map(|i| format!("line {i}: test name_{i} ... ok é\n").into_bytes())
@@ -766,6 +774,26 @@ fn compute_logs() {
             &["logs", "abcd1234", "--json"],
             &[],
             vec![ok(JOB), ok(&a1), ok(&a2)],
+            owner_and_port,
+            0,
+            3,
+        ),
+        // 0.47.6: a cancelled job's first page names who cancelled it and
+        // why (stderr, with the attempts line); none with --raw or --json.
+        case(
+            "logs: cancelled, who and why",
+            &["logs", "abcd1234"],
+            &[],
+            vec![ok(JOB), ok(&cancelled), ok(&a2)],
+            owner_and_port,
+            0,
+            3,
+        ),
+        case(
+            "logs --raw: cancelled, no note",
+            &["logs", "abcd1234", "--raw"],
+            &[],
+            vec![ok(JOB), ok(&cancelled), ok(&a2)],
             owner_and_port,
             0,
             3,

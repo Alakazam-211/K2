@@ -1,12 +1,14 @@
 k2 compute — run commands on your own machines (compute nodes)
 
 Agents:
-  k2 compute nodes [--json]                  nodes granted to this workspace. The
+  k2 compute nodes [--workspace WS] [--json] nodes granted to this workspace. The
                  second column is the platform (ubuntu24.04-x86_64, arch-x86_64,
                  macos15.5-arm64; a k2-node older than 0.46.9: linux-x86_64);
                  "reboot pending" ends the row when a kernel update waits.
                  --json: a host object per node (distro, distroVersion,
-                 pkgManager, kernel, libc, gpu, rebootRequired, line)
+                 pkgManager, kernel, libc, gpu, rebootRequired, line).
+                 --workspace WS: each node's grant for that workspace (a
+                 person; an agent always sees its own)
   k2 compute status [--json]                 every node at a glance: state, waits
                  (foreign locks), run/queue and the jobs, free CPU/mem, load,
                  disk free vs floor; plus this controller (disk, Time Machine
@@ -441,9 +443,14 @@ Agents:
                  (preview: k2 settings set ciPreview true)
   k2 compute stats <job> [--json]   one job's CPU, memory, IO and load over its run (every 5 s),
                  held time at its --cpus, OOM kills (k2 study compute: STATS; preview: ciPreview)
-  k2 compute cancel <job> [--force] [--json]
+  k2 compute cancel <job> [--force] [--why "…"] [--json]
                  a queued job is cancelled at once; one that already started
                  (or was just assigned) needs --force (else job_started, exit 3).
+                 --why (any form, one line, at most 240 characters): the job's
+                 owner sees who cancelled it and why in get (and get --json's
+                 result.cancelledBy {by, at, source, why}), wait, logs and the
+                 [compute] message; so do a --supersede replacement, a node
+                 removed or retired, and a node's owner stopping it there
                  On a shared node, a job in the node's queue is asked to cancel
                  only if it hasn't started: it ends cancelled, or job_started
   k2 compute cancel <job> --if-queued [--json]
@@ -797,7 +804,7 @@ Node admin (agents need "Let this agent operate compute nodes"):
                    one with its own job user holds it for the owner (exit 2)
   k2 compute node admin propose <node> <verb> [key=value…] --reason "…"
                    verbs today: unit.restart unit=k2-node [now=true], policy.set key=value,
-                   control.pause|drain|resume, gc, jobs.kill job_id=…,
+                   control.pause|drain|resume, gc, jobs.kill job_id=… [why=…] (why: k2-node 0.47.6+),
                    wall.enable [restart=true] (Linux: jobs run as k2job; or k2 compute node wall),
                    homes.private (chmod 700 the homes others can read)
   k2 compute node admin propose <node> --plan plan.json --reason "…"

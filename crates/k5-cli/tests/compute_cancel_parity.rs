@@ -76,6 +76,11 @@ fn compute_cancel_one_job() {
         // covers: compute cancel --json
         case("--json", &["cancel", "j1", "--json"], &[], vec![ok(QUEUED)], owner_and_port, 0, 1),
         case("a word that needs escaping", &["cancel", "j\"é\\x"], &[], vec![ok(QUEUED)], owner_and_port, 0, 1),
+        // 0.47.6: --why rides the body (one job, --force, --if-queued).
+        case("--why", &["cancel", "j1", "--why", "freeing node for \"rc.6\" é"], &[], vec![ok(QUEUED)], owner_and_port, 0, 1),
+        case("--force --why", &["cancel", "--why", "w", "--force", "j1"], &[], vec![ok(STOPPING)], owner_and_port, 0, 1),
+        case("--if-queued --why", &["cancel", "j1", "--if-queued", "--why", "w"], &[], vec![ok(QUEUED)], owner_and_port, 0, 1),
+        case("--why last", &["cancel", "j1", "--why"], &[], vec![], owner_and_port, 2, 0),
         case("the bulletin", &["cancel", "j1"], &[], vec![ok(r#"{"state":"done","bulletin":{"day":"2026-11-17","unread":true,"key":"ab12"}}"#)], owner_and_port, 0, 1),
         with(cell(&[]), case("over the cell socket", &["cancel", "j1"], &[], vec![ok(QUEUED)], port_only, 0, 1)),
         with(
@@ -190,6 +195,16 @@ fn compute_cancel_many() {
                 0,
                 1,
             ),
+        ),
+        // 0.47.6: --why rides the filter's body.
+        case(
+            "--workspace-all --why",
+            &["cancel", "--workspace-all", "--why", "rc.6 needs the node", "--force"],
+            &[],
+            vec![ok(many)],
+            owner_and_port,
+            0,
+            1,
         ),
         case(
             "--all-mine as the owner",

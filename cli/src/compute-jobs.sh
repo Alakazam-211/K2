@@ -328,7 +328,7 @@ v = json.load(sys.stdin)
 if not os.path.exists(os.environ["K2_CP_OUT"] + ".meta"):
     # Which attempt this is and the list of all of them (header, --json).
     with open(os.environ["K2_CP_OUT"] + ".meta", "w") as m:
-        json.dump({"job": (v.get("job") or {}).get("short"), "attempt": v.get("attempt"), "generation": v.get("generation"), "attempts": v.get("attempts") or []}, m)
+        json.dump({"job": (v.get("job") or {}).get("short"), "attempt": v.get("attempt"), "generation": v.get("generation"), "attempts": v.get("attempts") or [], "cancelledBy": (v.get("job") or {}).get("cancelledBy")}, m)
 with open(os.environ["K2_CP_OUT"], "ab") as f:
     for c in v.get("chunks", []):
         f.write(base64.b64decode(c["data"]))
@@ -339,9 +339,14 @@ print("%s %d" % (v.get("cursor", 0), len(v.get("chunks", []))))')"
     done
     # A job with earlier attempts: one line on stderr says which attempt this
     # is and how to read the others (stdout stays the log alone).
+    # 0.47.6: a cancelled job says who cancelled it and why (stderr; not
+    # with --raw, whose output scripts read).
     [ "$as_json" = "1" ] || python3 -c '
 import json, sys
 m = json.load(open(sys.argv[1]))
+cb = m.get("cancelledBy")
+if isinstance(cb, dict) and sys.argv[2] != "1":
+    sys.stderr.write("[k2 compute] job %s cancelled by %s%s%s\n" % (m.get("job"), cb.get("by"), (" (%s)" % cb["source"]) if cb.get("source") else "", (": %s" % cb["why"]) if cb.get("why") else ""))
 rows = m.get("attempts") or []
 nums = sorted({a["attempt"] for a in rows})
 if len(nums) < 2:
@@ -362,7 +367,7 @@ for n in nums:
 head = "attempt %s of %d (generation %s) on %s" % (shown, nums[-1], m.get("generation"), cur.get("node") or "?")
 if cur and not cur.get("current"):
     head += ", ended " + ended(cur)
-sys.stderr.write("── %s · other attempts: %s ──\n" % (head, "; ".join(others)))' "$tmp.meta"
+sys.stderr.write("── %s · other attempts: %s ──\n" % (head, "; ".join(others)))' "$tmp.meta" "$raw"
     K2_CP_RAW="$raw" K2_CP_TAIL="$tail" K2_CP_FAIL="$failures" K2_CP_JSON="$as_json" python3 -c '
 import json, os, re, sys
 data = open(sys.argv[1], "rb").read()
@@ -530,6 +535,9 @@ for j in bodies:
         sys.stderr.write("  %s\n" % j["took"])
     if j.get("hint"):
         sys.stderr.write("  hint: %s\n" % j["hint"])
+    cb = j.get("cancelledBy") if st == "cancelled" else None
+    if isinstance(cb, dict):
+        sys.stderr.write("  cancelled by %s%s%s\n" % (cb.get("by"), (" (%s)" % cb["source"]) if cb.get("source") else "", (": %s" % cb["why"]) if cb.get("why") else ""))
     if code != 0:
         failed_ids.append(j.get("id"))
         if rc is None:
@@ -599,6 +607,9 @@ else:
 sys.stderr.write("[k2 compute] job %s on %s ended first: %s%s\n" % (j.get("short"), j.get("node"), what, took))
 if st == "done" and j.get("took"):
     sys.stderr.write("  %s\n" % j["took"])
+cb = j.get("cancelledBy") if st == "cancelled" else None
+if isinstance(cb, dict):
+    sys.stderr.write("  cancelled by %s%s%s\n" % (cb.get("by"), (" (%s)" % cb["source"]) if cb.get("source") else "", (": %s" % cb["why"]) if cb.get("why") else ""))
 if os.environ.get("K2_CP_JSON") == "1":
     print(json.dumps(j))
 print("RC %d %s" % (code, j.get("id") or ""))')"

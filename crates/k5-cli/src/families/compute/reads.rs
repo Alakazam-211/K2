@@ -152,6 +152,9 @@ pub const DAYS_USAGE: &str = "usage: --days is a number of days (1-90)";
 pub enum Ask {
     Nodes {
         json: bool,
+        /// `--workspace WS` (0.47.6): that workspace's grants; empty =
+        /// this checkout's (outside a session).
+        ws: String,
     },
     Info {
         node: String,
@@ -230,7 +233,22 @@ pub fn parse(words: &[&str]) -> Option<Result<Ask, Stop>> {
     let usage = |u: &str| Some(Err(Stop::Usage(u.to_string())));
     let first = rest.first().copied().unwrap_or("");
     Some(Ok(match sub {
-        "nodes" | "ls" => Ask::Nodes { json },
+        "nodes" | "ls" => {
+            let mut ws = String::new();
+            let mut i = 0;
+            while let Some(w) = rest.get(i) {
+                if *w == "--workspace" {
+                    let Some(v) = rest.get(i + 1) else {
+                        return Some(Err(Stop::Shift(w.to_string())));
+                    };
+                    ws = v.to_string();
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+            Ask::Nodes { json, ws }
+        }
         "info" => {
             if first.is_empty() {
                 return usage(INFO_USAGE);
@@ -635,8 +653,12 @@ pub(super) fn ws(client: &Client, project: &str) -> String {
 fn answer(client: &mut Client, closing: &mut Closing, ask: &Ask, project: &str) -> Exit {
     let now = pyrt::now();
     match ask {
-        Ask::Nodes { json } => {
-            let w = ws(client, project);
+        Ask::Nodes { json, ws: named } => {
+            let w = if named.is_empty() {
+                ws(client, project)
+            } else {
+                named.clone()
+            };
             let q = if w.is_empty() {
                 String::new()
             } else {

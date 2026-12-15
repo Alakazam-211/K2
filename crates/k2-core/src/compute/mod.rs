@@ -21,6 +21,8 @@ pub mod allow;
 /// A job's attempts across retries and moves: why each ended, its log and files.
 pub mod attempts;
 pub mod advertise;
+/// 0.47.6: who cancelled a job and why (`JobCtl::cancel`).
+pub mod cancel_info;
 /// Which repo a run ships when the caller is in another repo than the workspace's.
 pub mod caller_repo;
 pub mod enroll;

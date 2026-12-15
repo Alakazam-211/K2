@@ -524,7 +524,7 @@ pub fn poll_reader(body: &[u8], raw: bool, lost: bool, to_err: bool) -> Result<S
             .collect();
         let l = line!("err = {");
         let short_v = g(&j, "short", l + 1)?;
-        let err = super::writes::object(vec![
+        let mut fields = vec![
             ("error", g(&j, "state", l)?),
             ("reason", g(&j, "reason", l)?),
             ("detail", g(&j, "detail", l)?),
@@ -543,8 +543,13 @@ pub fn poll_reader(body: &[u8], raw: bool, lost: bool, to_err: bool) -> Result<S
                     .map_err(at(l + 1))?,
                 ),
             ),
-        ]);
-        let err = super::writes::dumps(&err) + "\n";
+        ];
+        // 0.47.6: who cancelled it, from where and why (a cancelled job).
+        let cb = g(&j, "cancelledBy", line!("if isinstance(j.get(\"cancelledBy\"), dict):"))?;
+        if p::is_dict(&cb) {
+            fields.push(("cancelledBy", cb));
+        }
+        let err = super::writes::dumps(&super::writes::object(fields)) + "\n";
         Ok(State {
             cursor,
             end,

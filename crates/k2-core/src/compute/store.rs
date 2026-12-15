@@ -708,6 +708,10 @@ pub struct JobCtl {
     /// no news to them, so no `[compute]` completion message.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cancelled_by_requester: bool,
+    /// 0.47.6: who cancelled it, when, from where and why
+    /// ([`super::cancel_info`]). The first cancel's; dropped on a requeue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cancel: Option<super::cancel_info::CancelInfo>,
     /// Compute secret-env (SE4): the vault secrets this job gets, pinned at
     /// submit by id. Names and ids only, never a value; controller-only
     /// (never sent: `Plan.secret_env` carries the env names to the node).
@@ -1929,8 +1933,10 @@ fn with_attempt_record(conn: &Connection, id: &str, next: &str) -> Result<Option
     let plan = j.plan().ok_or_else(|| "stored plan unreadable".to_string())?;
     let mut ctl = j.ctl.clone();
     super::attempts::push(&mut ctl, super::attempts::record_of(&j, next, super::now()));
-    // An ask the node owed for this generation ends with it.
+    // An ask the node owed for this generation ends with it, and so does
+    // a cancel record (a retried job runs again).
     ctl.node_ask = None;
+    ctl.cancel = None;
     plan_json_with(&plan, &ctl).map(Some)
 }
 

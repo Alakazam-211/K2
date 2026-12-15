@@ -2620,7 +2620,7 @@
    },
    {
     "name": "compute nodes",
-    "usage": "k2 compute nodes [--json]",
+    "usage": "k2 compute nodes [--workspace WS] [--json]",
     "description": "Nodes granted to this workspace, with each node's platform; a row ends with reboot pending when a kernel update waits."
    },
    {
@@ -2715,8 +2715,8 @@
    },
    {
     "name": "compute cancel",
-    "usage": "k2 compute cancel <job> [--force|--if-queued] | k2 compute cancel --all-mine|--workspace-all [--tag T] [--state queued|running|any] [--node N] [--workspace WS] [--force]",
-    "description": "Cancel a job. A queued job is cancelled at once; one that already started (or was just assigned) needs --force (else job_started, exit 3)."
+    "usage": "k2 compute cancel <job> [--force|--if-queued] [--why TEXT] | k2 compute cancel --all-mine|--workspace-all [--tag T] [--state queued|running|any] [--node N] [--workspace WS] [--force] [--why TEXT]",
+    "description": "Cancel a job. A queued job is cancelled at once; one that already started (or was just assigned) needs --force (else job_started, exit 3). The job's owner sees who cancelled it and why (get, wait, logs, the [compute] message)."
    },
    {
     "name": "compute retry",

@@ -953,7 +953,7 @@ fn retire_shared_node(by: &str, n: &store::NodeRow) -> R<()> {
         let conn = db.lock();
         let mut cancelled = Vec::new();
         for j in store::jobs_in_states(&conn, &n.id, &["queued"]) {
-            let _ = store::set_job_state(&conn, &j.id, k2_core::compute::proto::frames::JobState::Cancelled, Some("share_revoked"), None, t);
+            let _ = compute::cancel_info::end_cancelled(&conn, &j.id, "share_revoked", compute::cancel_info::BY_NODE_OWNER, None, t);
             cancelled.push(j.id);
         }
         (cancelled, store::jobs_in_states(&conn, &n.id, store::ACTIVE_STATES).len())

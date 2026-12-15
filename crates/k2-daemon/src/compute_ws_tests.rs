@@ -187,6 +187,67 @@ fn a_cancel_requested_job_the_node_refuses_ends_cancelled() {
     assert_eq!((row.state.as_str(), row.reason.as_deref()), ("queued", Some("parallel_full")));
 }
 
+/// 0.47.6 (item 4): a job the node's owner stopped there (`jobs.kill`)
+/// ends with the node owner as who and the node's words as why, and its
+/// `[compute]` message says so; the words never become who (privacy: a
+/// node names no person across servers). A cancel asked here keeps its
+/// asker when the node then reports `admin_kill`; an "only if not
+/// started" cancel that lost the race to the start leaves no record.
+#[test]
+fn a_node_owner_kill_names_the_node_owner_and_why_and_a_cancel_asked_here_keeps_its_asker() {
+    let _db = k2_core::db::scoped_for_test();
+    let db = k2_core::db::shared();
+    let sess = "sess-node-owner-kill";
+    let running = |id: &str, reason: Option<&str>, cancel: Option<compute::cancel_info::CancelInfo>| {
+        let conn = db.lock();
+        let j = job_on(&conn, id, "n1");
+        conn.execute("UPDATE compute_jobs SET session_id = ?2, detach = 1 WHERE id = ?1", [&j.id, &sess.to_string()]).expect("session");
+        assert!(store::assign_if_queued(&conn, &j.id, 20).expect("assign"));
+        let _ = store::set_job_state(&conn, &j.id, JobState::Running, None, None, 21);
+        if let Some(c) = cancel {
+            store::set_job_ctl(&conn, &j.id, &store::JobCtl { cancel: Some(c), ..Default::default() }).expect("ctl");
+        }
+        if reason.is_some() {
+            store::set_job_reason(&conn, &j.id, reason, None);
+        }
+        store::job_by_id(&conn, &j.id).expect("row")
+    };
+    {
+        let conn = db.lock();
+        store::insert_pending_node(&conn, "n1", "n1", "fp", "pem", &BTreeMap::new(), "owner", "123456", 1).expect("node");
+    }
+    test_sink_register(sess);
+    let words = "stopped by the node's owner (jobs.kill): login:someone-else needs it";
+    let job = running("a1a1a1a10123456789abcdef01234567", None, None);
+    apply_observation("n1", &job.id, job.generation as u32, JobState::Cancelled, Some("admin_kill"), Some(words), None, None, None, NodeTimes::default());
+    let row = store::job_by_id(&db.lock(), &job.id).expect("row");
+    let c = row.ctl.cancel.clone().expect("a cancel record");
+    assert_eq!((c.by.as_str(), c.source.as_str(), c.why.as_deref()), ("node-owner", "node_admin", Some(words)), "{c:?}");
+    assert_eq!(compute::cancel_info::view(&row).expect("shown")["by"], "node-owner");
+    let t0 = std::time::Instant::now();
+    while test_sink_peek(sess).is_empty() {
+        assert!(t0.elapsed() < Duration::from_secs(10), "the requester is told");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let msg = test_sink_take(sess).remove(0);
+    assert!(msg.contains(&format!("cancelled by node-owner (admin_kill): \"{words}\"")), "{msg}");
+    // Asked here first: the asker stays when the node then reports its kill.
+    let asked = compute::cancel_info::CancelInfo::new("login:pat", 22, compute::cancel_info::source::API, Some("rc.6 needs it"));
+    let job = running("b2b2b2b20123456789abcdef01234567", Some("cancel_requested"), Some(asked.clone()));
+    apply_observation("n1", &job.id, job.generation as u32, JobState::Cancelled, Some("admin_kill"), Some(words), None, None, None, NodeTimes::default());
+    let row = store::job_by_id(&db.lock(), &job.id).expect("row");
+    assert_eq!(row.ctl.cancel.as_ref(), Some(&asked));
+    // Lost the race: the job runs on and shows no cancel.
+    let job = running("c3c3c3c30123456789abcdef01234567", Some(pending::CANCEL), Some(asked));
+    apply_observation("n1", &job.id, job.generation as u32, JobState::Running, None, None, None, None, None, NodeTimes::default());
+    let row = store::job_by_id(&db.lock(), &job.id).expect("row");
+    assert_eq!((row.state.as_str(), row.ctl.cancel.as_ref()), ("running", None), "{row:?}");
+    // A retry runs it again: no record rides along.
+    let conn = db.lock();
+    let again = store::requeue_new_attempt(&conn, &row.id, "retry").expect("requeue");
+    assert_eq!(again.ctl.cancel, None);
+}
+
 /// 0.47.5: a job's source crosses the relay up to 100 MB (was 50 MB: a
 /// server's first full bundle of 65 MB failed with `relay_cap`). Exactly
 /// the cap passes; over it the message names both sizes. LAN, tailnet and

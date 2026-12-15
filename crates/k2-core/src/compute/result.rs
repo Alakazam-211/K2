@@ -317,6 +317,11 @@ pub fn envelope(j: &JobRow, node: Option<&str>) -> Value {
     if let Some(h) = network_hosts(j) {
         v["networkHosts"] = h;
     }
+    // 0.47.6: who cancelled it and why (absent unless it is cancelled or
+    // being cancelled, and recorded).
+    if let Some(c) = super::cancel_info::view(j) {
+        v["cancelledBy"] = c;
+    }
     v
 }
 

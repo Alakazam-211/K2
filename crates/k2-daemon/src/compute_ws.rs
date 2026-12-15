@@ -1474,15 +1474,7 @@ fn apply_observation(
             // `--supersede`: a newer job replaced it (prd-compute-job-tiers-v1).
             let (end, end_detail) = replaced_end(&job, asked).unwrap_or(("cancelled", None));
             let _ = store::set_job_state(&conn, job_id, JobState::Cancelled, Some(end), end_detail.as_deref(), now);
-            store::record_event(
-                &conn,
-                "node",
-                "job_end",
-                Some(node_id),
-                Some(&job.workspace_id),
-                Some(job_id),
-                serde_json::json!({"state": "cancelled", "reason": end, "refused": reason}),
-            );
+            store::record_event(&conn, "node", "job_end", Some(node_id), Some(&job.workspace_id), Some(job_id), serde_json::json!({"state": "cancelled", "reason": end, "refused": reason}));
             drop(conn);
             finalize(job_id);
             return;
@@ -1575,6 +1567,8 @@ fn apply_observation(
         }
         ctl.clock = Some(clock.to_string());
     }
+    // 0.47.6: who cancelled it (a cancel the node made by itself), or no cancel after all.
+    compute::cancel_info::on_node_state(&mut ctl, asked, state, reason, detail, stamp);
     let _ = store::set_job_state(&conn, job_id, state, reason, detail, stamp);
     if ctl != job.ctl {
         let _ = store::set_job_ctl(&conn, job_id, &ctl);
@@ -1980,6 +1974,7 @@ pub fn finalize(job_id: &str) {
         rustc: rustc.as_deref(),
         // A stall: which rule fired, in this server's words.
         stall: (job.reason.as_deref() == Some("stalled")).then(|| compute::proto::stall::words_for(job.detail.as_deref())),
+        cancel: job.ctl.cancel.as_ref().filter(|_| job.state == "cancelled"),
     };
     let text = if job.ctl.shards.is_empty() {
         compute::message::completion_text(&job.id, &node_name, &job.state, job.exit_code, job.signal, job.reason.as_deref(), secs, tests.as_ref(), &extra)

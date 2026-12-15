@@ -544,6 +544,11 @@ pub(crate) fn job_summary(j: &store::JobRow) -> serde_json::Value {
     }
     // CE-9: the job's own tag, who sent it, and an owner-token mark.
     v["tag"] = j.ctl.tag.clone().into();
+    // 0.47.6: who cancelled it and why (every view of the job: get, logs,
+    // jobs, wait), only once it is cancelled or being cancelled.
+    if let Some(c) = compute::cancel_info::view(j) {
+        v["cancelledBy"] = c;
+    }
     // `--for <version>` (0.46.18), only when the job says one.
     if let Some(f) = &j.ctl.for_version {
         v["forVersion"] = f.clone().into();
@@ -1495,12 +1500,14 @@ pub(crate) fn job_get(who: &Who, params: &HashMap<String, String>) -> R<serde_js
     if let Some(h) = mem_cap_hint(&j).or_else(|| gpu_mem_cap_hint(&j)).or_else(|| stall_hint(&j)) {
         v["hint"] = h.into();
     }
-    // The audit line: who asked for the cancel, and when.
-    // A pooled read: the lookup walks the events table (no index on the
-    // job), up to seconds on a big one, and must never hold the main lock.
-    if j.state == "cancelled" || j.reason.as_deref() == Some("cancel_requested") {
+    // Who cancelled it, when, from where and why (0.47.6: the job's own
+    // record; `job_summary` put it there). A job cancelled before 0.47.6
+    // has only the audit line: a pooled read, as the lookup walks the
+    // events table (no index on the job), up to seconds on a big one, and
+    // must never hold the main lock.
+    if v.get("cancelledBy").is_none() && compute::cancel_info::shows(&j) {
         if let Some((by, at)) = k2_core::db::read(|conn| store::last_job_event(conn, &j.id, "job_cancel")) {
-            v["cancelledBy"] = serde_json::json!({"by": by, "at": at});
+            v["cancelledBy"] = compute::cancel_info::legacy_view(&by, at);
         }
     }
     if j.state == "queued" {
@@ -1529,6 +1536,10 @@ pub(crate) fn job_get(who: &Who, params: &HashMap<String, String>) -> R<serde_js
     };
     if let Some(s) = v.get("secrets").cloned() {
         v["result"]["secrets"] = s;
+    }
+    // `get --json` prints the result: who cancelled it rides there too.
+    if let Some(c) = v.get("cancelledBy").cloned() {
+        v["result"]["cancelledBy"] = c;
     }
     // 0.46.14: the network the job asked for (`--network none`, its dummy
     // interfaces); absent = the node's own setting.
@@ -1621,6 +1632,7 @@ pub(crate) fn job_cancel(who: &Who, body: &[u8]) -> R<serde_json::Value> {
     if let Some(f) = v.get("filter") {
         return cancel_matching(who, &v, f);
     }
+    let why = cancel_why(&v)?;
     let queued_only = match s(&v, "ifState") {
         None => false,
         Some("queued") => true,
@@ -1647,13 +1659,23 @@ pub(crate) fn job_cancel(who: &Who, body: &[u8]) -> R<serde_json::Value> {
         }
         let mut n = 0;
         for k in &kids {
-            if cancel_one(who, k, false).is_ok() {
+            if cancel_one_why(who, k, false, why.as_deref()).is_ok() {
                 n += 1;
             }
         }
         return Ok(serde_json::json!({"ok": true, "state": seen.state, "cancel": format!("sent to {n} shard(s)")}));
     }
-    cancel_one(who, &seen, queued_only)
+    cancel_one_why(who, &seen, queued_only, why.as_deref())
+}
+
+/// 0.47.6: the cancel's `why` (`--why`): a string, kept as one clean
+/// line ([`compute::cancel_info::clean_why`]); none when absent or blank.
+fn cancel_why(v: &serde_json::Value) -> R<Option<String>> {
+    match v.get("why") {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(serde_json::Value::String(w)) => Ok(compute::cancel_info::clean_why(w)),
+        Some(_) => Err(no(codes::BAD_REQUEST, 400, "why is a string (--why \"…\")")),
+    }
 }
 
 /// CE-20: `k2 compute cancel --all-mine [--tag T] [--state queued|running|any]
@@ -1668,6 +1690,7 @@ fn cancel_matching(who: &Who, v: &serde_json::Value, f: &serde_json::Value) -> R
     let gate = passport_gate(who)?;
     let fs = |k: &str| f.get(k).and_then(|x| x.as_str()).map(str::trim).filter(|x| !x.is_empty());
     let force = v.get("force").and_then(|x| x.as_bool()) == Some(true);
+    let why = cancel_why(v)?;
     let scope = fs("scope").unwrap_or("session");
     let (ws, session) = match (scope, gate) {
         ("session", Some(ws)) => (ws, who.passport().map(|(_, s)| s.to_string())),
@@ -1720,7 +1743,7 @@ fn cancel_matching(who: &Who, v: &serde_json::Value, f: &serde_json::Value) -> R
     let mut skipped = Vec::new();
     for r in &rows {
         let short = compute::message::short(&r.id).to_string();
-        match cancel_one(who, r, !force) {
+        match cancel_one_why(who, r, !force, why.as_deref()) {
             Ok(out) => cancelled.push(serde_json::json!({"job": short, "state": out.get("state").cloned().unwrap_or_default(), "node": out.get("node").cloned().unwrap_or_default()})),
             Err(e) => skipped.push(serde_json::json!({"job": short, "code": e.code, "hint": e.hint})),
         }
@@ -1742,7 +1765,15 @@ fn cancel_matching(who: &Who, v: &serde_json::Value, f: &serde_json::Value) -> R
 /// Cancel one job: queued, at once (compare-and-set); on a node, the node
 /// is told, unless `queued_only` (no --force), which refuses it.
 pub(crate) fn cancel_one(who: &Who, seen: &store::JobRow, queued_only: bool) -> R<serde_json::Value> {
+    cancel_one_why(who, seen, queued_only, None)
+}
+
+/// [`cancel_one`] with the caller's `--why`: the job's cancel record
+/// ([`compute::cancel_info`]) names who asked and why, and so does the
+/// audit event.
+pub(crate) fn cancel_one_why(who: &Who, seen: &store::JobRow, queued_only: bool, why: Option<&str>) -> R<serde_json::Value> {
     let by = who.label();
+    let record = compute::cancel_info::CancelInfo::new(&by, compute::now(), compute::cancel_info::source::API, why);
     let short = compute::message::short(&seen.id).to_string();
     let node_name = {
         let db = k2_core::db::shared();
@@ -1774,6 +1805,9 @@ pub(crate) fn cancel_one(who: &Who, seen: &store::JobRow, queued_only: bool) -> 
             store::set_job_ctl(&conn, &j.id, &ctl).map_err(|e| no("internal", 500, e))?;
         }
         if j.state == "queued" && store::cancel_if_queued(&conn, &j.id, compute::now()).map_err(|e| no("internal", 500, e))? {
+            // Who asked and why: recorded where the cancel takes (here,
+            // and below where the node is told or asked).
+            compute::cancel_info::set_job(&conn, &j.id, record.clone());
             store::record_event(
                 &conn,
                 &by,
@@ -1781,7 +1815,7 @@ pub(crate) fn cancel_one(who: &Who, seen: &store::JobRow, queued_only: bool) -> 
                 Some(&j.node_id),
                 Some(&j.workspace_id),
                 Some(&j.id),
-                serde_json::json!({"state": "queued", "by": by, "force": !queued_only}),
+                serde_json::json!({"state": "queued", "by": by, "force": !queued_only, "why": why}),
             );
             return Ok(Done::Queued);
         }
@@ -1791,6 +1825,7 @@ pub(crate) fn cancel_one(who: &Who, seen: &store::JobRow, queued_only: bool) -> 
             // touched without --force.
             let again = j.reason.as_deref() == Some(pending::CANCEL);
             let sent = again || compute_ws::send_cancel_if_not_started(&j.node_id, &j.id, j.generation, k2_core::compute::proto::frames::CANCEL_IF_QUEUED);
+            compute::cancel_info::set_job(&conn, &j.id, record.clone());
             if again {
                 store::set_job_reason(&conn, &j.id, Some(pending::CANCEL), None);
             } else {
@@ -1803,7 +1838,7 @@ pub(crate) fn cancel_one(who: &Who, seen: &store::JobRow, queued_only: bool) -> 
                 Some(&j.node_id),
                 Some(&j.workspace_id),
                 Some(&j.id),
-                serde_json::json!({"state": "queued", "onNode": true, "sent": sent, "by": by, "force": false}),
+                serde_json::json!({"state": "queued", "onNode": true, "sent": sent, "by": by, "force": false, "why": why}),
             );
             return Ok(Done::Asked(sent));
         }
@@ -1820,6 +1855,7 @@ pub(crate) fn cancel_one(who: &Who, seen: &store::JobRow, queued_only: bool) -> 
             ));
         }
         let sent = compute_ws::send_cancel(&j.node_id, &j.id, j.generation);
+        compute::cancel_info::set_job(&conn, &j.id, record.clone());
         store::set_job_reason(&conn, &j.id, Some("cancel_requested"), None);
         store::record_event(
             &conn,
@@ -1828,7 +1864,7 @@ pub(crate) fn cancel_one(who: &Who, seen: &store::JobRow, queued_only: bool) -> 
             Some(&j.node_id),
             Some(&j.workspace_id),
             Some(&j.id),
-            serde_json::json!({"state": j.state, "sent": sent, "by": by, "force": true}),
+            serde_json::json!({"state": j.state, "sent": sent, "by": by, "force": true, "why": why}),
         );
         Ok(Done::Sent(j, sent))
     })?;

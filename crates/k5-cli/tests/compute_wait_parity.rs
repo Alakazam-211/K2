@@ -40,6 +40,10 @@ const HELD: &str = r#"{"short":"aaaa1111","state":"queued","node":"mini","queue"
 const PULLING: &str = r#"{"short":"aaaa1111","state":"queued","node":"mini","queue":{"onNode":true,"message":"2nd in line on mini","position":2,"reason":"pull_requested"},"move":{"note":"pulling back: mini was asked to give it back (k2 compute move); then it is held on this server for the first node that fits with a free slot"}}"#;
 const B_RUNNING: &str = r#"{"id":"bbbb2222cccc","short":"bbbb2222","state":"running","node":"n2"}"#;
 const STALLED: &str = r#"{"id":"ssss3333dddd","short":"stalled1","state":"timeout","reason":"stalled","node":"linux-1","startedAt":1000,"endedAt":2900,"hint":"stopped by the stall guard: no output and no CPU for its whole --stall-timeout; set it with --stall-timeout (e.g. --stall-timeout 2h, or off for a quiet job), or stall_timeout in .k2/compute.toml"}"#;
+// 0.47.6: a cancelled job says who cancelled it, from where and why; a
+// record with only who (a job cancelled before 0.47.6).
+const CANCELLED: &str = r#"{"id":"cccc4444eeee","short":"cccc4444","state":"cancelled","reason":"cancelled","node":"mini","startedAt":1000,"endedAt":1060,"cancelledBy":{"by":"login:pat","at":1060,"source":"api","why":"freeing node for rc.6"}}"#;
+const CANCELLED_OLD: &str = r#"{"id":"cccc4444eeee","short":"cccc4444","state":"cancelled","node":"mini","cancelledBy":{"by":"owner","at":1060}}"#;
 const B_DONE: &str = r#"{"id":"bbbb2222cccc","short":"bbbb2222","state":"done","node":"n2","exitCode":2,"assignedAt":10.5,"endedAt":75}"#;
 
 fn with(env: Vec<(&'static str, String)>, c: Case) -> Case {
@@ -105,6 +109,24 @@ fn compute_wait_for_each_job() {
             owner_and_port,
             0,
             2,
+        ),
+        case(
+            "cancelled: who, from where and why",
+            &["wait", "cccc4444"],
+            &[],
+            vec![ok(CANCELLED)],
+            owner_and_port,
+            3,
+            1,
+        ),
+        case(
+            "cancelled before 0.47.6: who only, --json",
+            &["wait", "cccc4444", "--json"],
+            &[],
+            vec![ok(CANCELLED_OLD)],
+            owner_and_port,
+            3,
+            1,
         ),
         case(
             "--quiet",
@@ -345,6 +367,15 @@ fn compute_wait_any() {
             owner_and_port,
             2,
             2,
+        ),
+        case(
+            "the first to end was cancelled: who and why",
+            &["wait", "cccc4444", "bbbb2222", "--any"],
+            &[],
+            vec![ok(CANCELLED)],
+            owner_and_port,
+            3,
+            1,
         ),
         case(
             "a round with none ended",

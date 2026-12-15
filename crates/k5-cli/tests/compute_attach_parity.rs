@@ -151,6 +151,42 @@ fn compute_attach() {
             3,
             2,
         ),
+        // 0.47.6: a cancelled job's error line names who cancelled it and
+        // why; a cancelledBy that isn't an object is left out.
+        case(
+            "cancelled: who and why",
+            &["attach", "abcd"],
+            &[],
+            vec![
+                ok(JOB),
+                logs(
+                    "",
+                    true,
+                    r#"{"state":"cancelled","reason":"cancelled","short":"abcd1234","startedAt":10,"endedAt":75,"cancelledBy":{"by":"login:pat","at":75,"source":"api","why":"freeing node for rc.6"}}"#,
+                    "{}",
+                ),
+            ],
+            owner_and_port,
+            3,
+            2,
+        ),
+        case(
+            "cancelled: a cancelledBy that is no object",
+            &["attach", "abcd"],
+            &[],
+            vec![
+                ok(JOB),
+                logs(
+                    "",
+                    true,
+                    r#"{"state":"cancelled","reason":"cancelled","short":"abcd1234","cancelledBy":"owner"}"#,
+                    "{}",
+                ),
+            ],
+            owner_and_port,
+            3,
+            2,
+        ),
         case(
             "lost once",
             &["attach", "abcd"],

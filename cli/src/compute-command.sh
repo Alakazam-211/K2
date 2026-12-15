@@ -24,8 +24,16 @@ cmd_compute() {
         nodes|ls)
             # Outside a K2 tab, name this checkout's workspace so each row
             # shows its grant (a passport's comes from the passport).
-            local nq="" nws
-            nws="$(_compute_ws "")"
+            # 0.47.6: --workspace WS names another (a person's view of the
+            # release workspace's grants; a passport's stays its own).
+            local nq="" nws nexp=""
+            while [ $# -gt 0 ]; do
+                case "$1" in
+                    --workspace) _need_value "$@"; nexp="${2:-}"; shift 2 ;;
+                    *) shift ;;
+                esac
+            done
+            nws="$(_compute_ws "$nexp")"
             [ -n "$nws" ] && nq="workspace=$(urlencode "$nws")"
             _compute_call GET /cli/compute/nodes "$nq"
             [ "$as_json" = "1" ] && { printf '%s\n' "$_CP_BODY"; exit 0; }
@@ -120,9 +128,11 @@ cmd_compute() {
             # job_started → exit 3). --force goes before or after the id.
             # 0.46.7 (CE-20): --all-mine cancels this session's jobs that
             # match (--workspace-all: every job of the workspace); queued
-            # only unless --force.
-            local cjob="" force=0 scope="" ctag="" cstate="" cnode="" cws="" ifq=0
-            local cusage="usage: k2 compute cancel <job> [--force|--if-queued]  |  k2 compute cancel --all-mine|--workspace-all [--tag T] [--state queued|running|any] [--node N] [--workspace WS] [--force]"
+            # only unless --force. 0.47.6: --why "…" says why; the job's
+            # owner sees who cancelled it and why (get, wait, logs, the
+            # [compute] message).
+            local cjob="" force=0 scope="" ctag="" cstate="" cnode="" cws="" ifq=0 cwhy=""
+            local cusage="usage: k2 compute cancel <job> [--force|--if-queued] [--why TEXT]  |  k2 compute cancel --all-mine|--workspace-all [--tag T] [--state queued|running|any] [--node N] [--workspace WS] [--force] [--why TEXT]"
             while [ $# -gt 0 ]; do
                 case "$1" in
                     --force|-f) force=1; shift ;;
@@ -135,6 +145,7 @@ cmd_compute() {
                     --state) _need_value "$@"; cstate="${2:-}"; shift 2 ;;
                     --node) _need_value "$@"; cnode="${2:-}"; shift 2 ;;
                     --workspace) _need_value "$@"; cws="${2:-}"; shift 2 ;;
+                    --why) _need_value "$@"; cwhy="${2:-}"; shift 2 ;;
                     --json) shift ;;
                     -*) echo "$cusage (unknown flag '$1')" >&2; exit 2 ;;
                     *)
@@ -158,7 +169,7 @@ for k, e in (("tag", "K2_CF_TAG"), ("state", "K2_CF_STATE"), ("node", "K2_CF_NOD
 print(json.dumps(f))')"
                 local fb=0
                 [ "$force" = "1" ] && fb=1
-                _compute_call POST /cli/compute/jobs/cancel "$(_compute_json K2_CJ_filter_j="$filt" K2_CJ_force_b="$fb")"
+                _compute_call POST /cli/compute/jobs/cancel "$(_compute_json K2_CJ_filter_j="$filt" K2_CJ_force_b="$fb" K2_CJ_why="$cwhy")"
                 [ "$as_json" = "1" ] && { printf '%s\n' "$_CP_BODY"; exit 0; }
                 printf '%s' "$_CP_BODY" | python3 -c '
 import json, sys
@@ -175,7 +186,7 @@ for s in v.get("skipped") or []:
             [ "$force" = "1" ] && if_state=""
             if [ "$ifq" = "1" ]; then
                 local craw
-                craw="$(_compute_send POST /cli/compute/jobs/cancel "$(_compute_json K2_CJ_job="$cjob" K2_CJ_ifState=queued)")"
+                craw="$(_compute_send POST /cli/compute/jobs/cancel "$(_compute_json K2_CJ_job="$cjob" K2_CJ_ifState=queued K2_CJ_why="$cwhy")")"
                 _compute_split "$craw"
                 if [ "$_CP_STATUS" = "409" ] && printf '%s' "$_CP_BODY" | grep -Eq '"code":"(job_started|already_ended)"'; then
                     [ "$as_json" = "1" ] && { printf '%s\n' "$_CP_BODY"; exit 0; }
@@ -191,7 +202,7 @@ else:
                 fi
                 [ "$_CP_STATUS" = "200" ] || _compute_fail "$_CP_STATUS" "$_CP_BODY"
             else
-                _compute_call POST /cli/compute/jobs/cancel "$(_compute_json K2_CJ_job="$cjob" K2_CJ_ifState="$if_state")"
+                _compute_call POST /cli/compute/jobs/cancel "$(_compute_json K2_CJ_job="$cjob" K2_CJ_ifState="$if_state" K2_CJ_why="$cwhy")"
             fi
             [ "$as_json" = "1" ] && { printf '%s\n' "$_CP_BODY"; exit 0; }
             printf '%s' "$_CP_BODY" | K2_CP_JOB="$cjob" python3 -c '

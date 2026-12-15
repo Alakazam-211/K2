@@ -267,6 +267,23 @@ fn cancel_reads_the_words_as_the_loop_does() {
             &["--all-mine", "--state"],
             Words::ShiftFailed("--state".into()),
         ),
+        // 0.47.6: --why, with one job or a filter.
+        (
+            &["j1", "--why", "freeing node for rc.6"],
+            ask(|a| {
+                a.job = "j1".into();
+                a.why = "freeing node for rc.6".into()
+            }),
+        ),
+        (
+            &["--all-mine", "--why", "w", "--force"],
+            ask(|a| {
+                a.scope = Some("session");
+                a.why = "w".into();
+                a.force = true
+            }),
+        ),
+        (&["j1", "--why"], Words::ShiftFailed("--why".into())),
     ];
     for (words, want) in rows {
         assert_eq!(cancel::parse(words), want, "{words:?}");
@@ -295,6 +312,16 @@ fn the_bodies_are_the_shell_s() {
     assert_eq!(
         cancel::filter_body(&a, "workspace", "/w x"),
         r#"{"filter": {"scope": "workspace", "tag": "t", "state": "any", "node": "n", "workspace": "/w x"}, "force": true}"#
+    );
+    // 0.47.6: --why goes last, only when given.
+    a.why = "rc.6".into();
+    assert_eq!(
+        cancel::filter_body(&a, "session", ""),
+        r#"{"filter": {"scope": "session", "tag": "t", "state": "any", "node": "n"}, "force": true, "why": "rc.6"}"#
+    );
+    assert_eq!(
+        body_of(&[("job", "abc"), ("ifState", ""), ("why", "rc.6")]),
+        r#"{"job": "abc", "why": "rc.6"}"#
     );
 }
 

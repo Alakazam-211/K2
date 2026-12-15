@@ -36,6 +36,10 @@ pub struct Extra<'a> {
     /// A finished run: the `--expect` its next submission should pass
     /// ([`super::estimate::expect_flag`], `12m`).
     pub next_expect: Option<&'a str>,
+    /// 0.47.6: a cancelled job's record: who cancelled it and why
+    /// ([`super::cancel_info`]). The why is a person's or a node's words,
+    /// so it goes in quoted and cleaned, never as an instruction.
+    pub cancel: Option<&'a super::cancel_info::CancelInfo>,
 }
 
 /// Keep only plain characters of a controller- or node-made fact.
@@ -88,7 +92,15 @@ pub fn completion_text(
             // A shared node ended it (0.46.3): say why, plainly.
             Some("share_expired") => format!("cancelled (share_expired: this server's share on the node ended){after}"),
             Some("share_revoked") => format!("cancelled (share_revoked: the node's owner removed this server){after}"),
-            r => format!("cancelled ({}){after}", r.unwrap_or("cancelled")),
+            r => match extra.cancel {
+                // 0.47.6: who cancelled it, and why.
+                Some(c) => {
+                    let by = c.by.chars().filter(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | ':' | '.' | '@' | '/')).take(80).collect::<String>();
+                    let why = c.why.as_deref().map(|w| format!(": \"{}\"", plain(w, super::cancel_info::WHY_MAX).replace('"', "'"))).unwrap_or_default();
+                    format!("cancelled by {by} ({}){after}{why}", r.unwrap_or("cancelled"))
+                }
+                None => format!("cancelled ({}){after}", r.unwrap_or("cancelled")),
+            },
         },
         "interrupted" => format!("interrupted ({}){after}", reason.unwrap_or("interrupted")),
         "unknown" => "lost (the node has no record of it; safe to retry)".to_string(),
@@ -150,6 +162,19 @@ mod tests {
         assert!(completion_text("j", "n", "cancelled", None, None, Some("share_expired"), None, None, &Extra::default()).contains("share on the node ended"));
         assert!(completion_text("j", "n", "cancelled", None, None, Some("share_revoked"), None, None, &Extra::default()).contains("removed this server"));
         assert!(completion_text("j", "n", "cancelled", None, None, None, None, None, &Extra::default()).contains("cancelled (cancelled)"));
+        // 0.47.6: who cancelled it and why, the why quoted and cleaned.
+        let c = super::super::cancel_info::CancelInfo::new("login:pat", 1, "api", Some("freeing node for \"rc.6\""));
+        let x = Extra { cancel: Some(&c), ..Default::default() };
+        let t = completion_text("jobid123", "n", "cancelled", None, None, Some("cancelled"), Some(65), None, &x);
+        assert!(t.starts_with("[compute] job jobid123 on n: cancelled by login:pat (cancelled) after 1m05s: \"freeing node for 'rc.6'\". "), "{t}");
+        let c = super::super::cancel_info::CancelInfo::superseded("agent:ws", 1, "newjob99xyz", "ci/main");
+        let x = Extra { cancel: Some(&c), ..Default::default() };
+        let t = completion_text("jobid123", "n", "cancelled", None, None, Some("replaced"), None, None, &x);
+        assert!(t.contains("cancelled by agent:ws (replaced): \"superseded by job newjob99 (key ci/main)\""), "{t}");
+        let c = super::super::cancel_info::from_node(super::super::proto::frames::JobState::Cancelled, Some("admin_kill"), Some("stopped by the node's owner: disk"), 1).expect("a record");
+        let x = Extra { cancel: Some(&c), ..Default::default() };
+        let t = completion_text("jobid123", "n", "cancelled", None, None, Some("admin_kill"), None, None, &x);
+        assert!(t.contains("cancelled by node-owner (admin_kill): \"stopped by the node's owner: disk\""), "{t}");
         assert_eq!(
             shards_completion_text("7f3a0000aaaa", 4, "done", Some(0), None, None, Some(61), None),
             format!("[compute] job 7f3a0000 (4 shards): exit 0 after 1m01s. {CLI_NAME} compute logs 7f3a0000 --tail 50 · {CLI_NAME} compute get 7f3a0000 --json")

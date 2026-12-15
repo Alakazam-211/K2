@@ -35673,12 +35673,14 @@ _compute_usage() {
 k2 compute — run commands on your own machines (compute nodes)
 
 Agents:
-  k2 compute nodes [--json]                  nodes granted to this workspace. The
+  k2 compute nodes [--workspace WS] [--json] nodes granted to this workspace. The
                  second column is the platform (ubuntu24.04-x86_64, arch-x86_64,
                  macos15.5-arm64; a k2-node older than 0.46.9: linux-x86_64);
                  "reboot pending" ends the row when a kernel update waits.
                  --json: a host object per node (distro, distroVersion,
-                 pkgManager, kernel, libc, gpu, rebootRequired, line)
+                 pkgManager, kernel, libc, gpu, rebootRequired, line).
+                 --workspace WS: each node's grant for that workspace (a
+                 person; an agent always sees its own)
   k2 compute status [--json]                 every node at a glance: state, waits
                  (foreign locks), run/queue and the jobs, free CPU/mem, load,
                  disk free vs floor; plus this controller (disk, Time Machine
@@ -36113,9 +36115,14 @@ Agents:
                  (preview: k2 settings set ciPreview true)
   k2 compute stats <job> [--json]   one job's CPU, memory, IO and load over its run (every 5 s),
                  held time at its --cpus, OOM kills (k2 study compute: STATS; preview: ciPreview)
-  k2 compute cancel <job> [--force] [--json]
+  k2 compute cancel <job> [--force] [--why "…"] [--json]
                  a queued job is cancelled at once; one that already started
                  (or was just assigned) needs --force (else job_started, exit 3).
+                 --why (any form, one line, at most 240 characters): the job's
+                 owner sees who cancelled it and why in get (and get --json's
+                 result.cancelledBy {by, at, source, why}), wait, logs and the
+                 [compute] message; so do a --supersede replacement, a node
+                 removed or retired, and a node's owner stopping it there
                  On a shared node, a job in the node's queue is asked to cancel
                  only if it hasn't started: it ends cancelled, or job_started
   k2 compute cancel <job> --if-queued [--json]
@@ -36469,7 +36476,7 @@ Node admin (agents need "Let this agent operate compute nodes"):
                    one with its own job user holds it for the owner (exit 2)
   k2 compute node admin propose <node> <verb> [key=value…] --reason "…"
                    verbs today: unit.restart unit=k2-node [now=true], policy.set key=value,
-                   control.pause|drain|resume, gc, jobs.kill job_id=…,
+                   control.pause|drain|resume, gc, jobs.kill job_id=… [why=…] (why: k2-node 0.47.6+),
                    wall.enable [restart=true] (Linux: jobs run as k2job; or k2 compute node wall),
                    homes.private (chmod 700 the homes others can read)
   k2 compute node admin propose <node> --plan plan.json --reason "…"
@@ -37316,9 +37323,11 @@ elif verb == "get":
         print("  hint: %s" % j["hint"])
     cb = j.get("cancelledBy")
     if isinstance(cb, dict):
-        print("  cancel asked by %s at %s" % (cb.get("by"), time.strftime("%H:%M:%S", time.localtime(cb.get("at") or 0))))
+        # 0.47.6: who cancelled it, from where (api, supersede, node_admin, …) and why.
+        print("  %s by %s at %s%s%s" % ("cancelled" if j.get("state") == "cancelled" else "cancel asked", cb.get("by"), time.strftime("%H:%M:%S", time.localtime(cb.get("at") or 0)), (" (%s)" % cb["source"]) if cb.get("source") else "", (": %s" % cb["why"]) if cb.get("why") else ""))
     r = j.get("result") or {}
-    if j.get("reason") == "tenant_disk_full" and r.get("detail"):
+    if r.get("detail") and (j.get("reason") == "tenant_disk_full" or (j.get("state") in ("cancelled", "interrupted") and r["detail"] != (cb if isinstance(cb, dict) else {}).get("why"))):
+        # A cancelled or interrupted job: the words it ended with (0.47.6).
         print("  " + r["detail"])
     for n in r.get("notes") or []:
         if n.startswith("evicted ") or n.startswith("network: no-lan proxy: ") or n.startswith("killed "):
@@ -37618,6 +37627,9 @@ open(os.environ["K2_CP_STATE"] + ".q", "w").write((q.get("line") or "").replace(
 # The teaching error line for a non-result end (JSON-safe here, not in bash).
 err = {"error": j.get("state"), "reason": j.get("reason"), "detail": j.get("detail"),
        "hint": "k2 compute get %s --json; k2 compute retry %s" % (j.get("short"), j.get("short"))}
+# 0.47.6: who cancelled it, from where and why (a cancelled job).
+if isinstance(j.get("cancelledBy"), dict):
+    err["cancelledBy"] = j["cancelledBy"]
 open(os.environ["K2_CP_STATE"] + ".err", "w").write(json.dumps(err) + "\n")
 '
         local end st code sig reason short node started ended qpos qreason fgen jgen attempt lastfail
@@ -38934,7 +38946,7 @@ v = json.load(sys.stdin)
 if not os.path.exists(os.environ["K2_CP_OUT"] + ".meta"):
     # Which attempt this is and the list of all of them (header, --json).
     with open(os.environ["K2_CP_OUT"] + ".meta", "w") as m:
-        json.dump({"job": (v.get("job") or {}).get("short"), "attempt": v.get("attempt"), "generation": v.get("generation"), "attempts": v.get("attempts") or []}, m)
+        json.dump({"job": (v.get("job") or {}).get("short"), "attempt": v.get("attempt"), "generation": v.get("generation"), "attempts": v.get("attempts") or [], "cancelledBy": (v.get("job") or {}).get("cancelledBy")}, m)
 with open(os.environ["K2_CP_OUT"], "ab") as f:
     for c in v.get("chunks", []):
         f.write(base64.b64decode(c["data"]))
@@ -38945,9 +38957,14 @@ print("%s %d" % (v.get("cursor", 0), len(v.get("chunks", []))))')"
     done
     # A job with earlier attempts: one line on stderr says which attempt this
     # is and how to read the others (stdout stays the log alone).
+    # 0.47.6: a cancelled job says who cancelled it and why (stderr; not
+    # with --raw, whose output scripts read).
     [ "$as_json" = "1" ] || python3 -c '
 import json, sys
 m = json.load(open(sys.argv[1]))
+cb = m.get("cancelledBy")
+if isinstance(cb, dict) and sys.argv[2] != "1":
+    sys.stderr.write("[k2 compute] job %s cancelled by %s%s%s\n" % (m.get("job"), cb.get("by"), (" (%s)" % cb["source"]) if cb.get("source") else "", (": %s" % cb["why"]) if cb.get("why") else ""))
 rows = m.get("attempts") or []
 nums = sorted({a["attempt"] for a in rows})
 if len(nums) < 2:
@@ -38968,7 +38985,7 @@ for n in nums:
 head = "attempt %s of %d (generation %s) on %s" % (shown, nums[-1], m.get("generation"), cur.get("node") or "?")
 if cur and not cur.get("current"):
     head += ", ended " + ended(cur)
-sys.stderr.write("── %s · other attempts: %s ──\n" % (head, "; ".join(others)))' "$tmp.meta"
+sys.stderr.write("── %s · other attempts: %s ──\n" % (head, "; ".join(others)))' "$tmp.meta" "$raw"
     K2_CP_RAW="$raw" K2_CP_TAIL="$tail" K2_CP_FAIL="$failures" K2_CP_JSON="$as_json" python3 -c '
 import json, os, re, sys
 data = open(sys.argv[1], "rb").read()
@@ -39136,6 +39153,9 @@ for j in bodies:
         sys.stderr.write("  %s\n" % j["took"])
     if j.get("hint"):
         sys.stderr.write("  hint: %s\n" % j["hint"])
+    cb = j.get("cancelledBy") if st == "cancelled" else None
+    if isinstance(cb, dict):
+        sys.stderr.write("  cancelled by %s%s%s\n" % (cb.get("by"), (" (%s)" % cb["source"]) if cb.get("source") else "", (": %s" % cb["why"]) if cb.get("why") else ""))
     if code != 0:
         failed_ids.append(j.get("id"))
         if rc is None:
@@ -39205,6 +39225,9 @@ else:
 sys.stderr.write("[k2 compute] job %s on %s ended first: %s%s\n" % (j.get("short"), j.get("node"), what, took))
 if st == "done" and j.get("took"):
     sys.stderr.write("  %s\n" % j["took"])
+cb = j.get("cancelledBy") if st == "cancelled" else None
+if isinstance(cb, dict):
+    sys.stderr.write("  cancelled by %s%s%s\n" % (cb.get("by"), (" (%s)" % cb["source"]) if cb.get("source") else "", (": %s" % cb["why"]) if cb.get("why") else ""))
 if os.environ.get("K2_CP_JSON") == "1":
     print(json.dumps(j))
 print("RC %d %s" % (code, j.get("id") or ""))')"
@@ -41835,8 +41858,16 @@ cmd_compute() {
         nodes|ls)
             # Outside a K2 tab, name this checkout's workspace so each row
             # shows its grant (a passport's comes from the passport).
-            local nq="" nws
-            nws="$(_compute_ws "")"
+            # 0.47.6: --workspace WS names another (a person's view of the
+            # release workspace's grants; a passport's stays its own).
+            local nq="" nws nexp=""
+            while [ $# -gt 0 ]; do
+                case "$1" in
+                    --workspace) _need_value "$@"; nexp="${2:-}"; shift 2 ;;
+                    *) shift ;;
+                esac
+            done
+            nws="$(_compute_ws "$nexp")"
             [ -n "$nws" ] && nq="workspace=$(urlencode "$nws")"
             _compute_call GET /cli/compute/nodes "$nq"
             [ "$as_json" = "1" ] && { printf '%s\n' "$_CP_BODY"; exit 0; }
@@ -41931,9 +41962,11 @@ cmd_compute() {
             # job_started → exit 3). --force goes before or after the id.
             # 0.46.7 (CE-20): --all-mine cancels this session's jobs that
             # match (--workspace-all: every job of the workspace); queued
-            # only unless --force.
-            local cjob="" force=0 scope="" ctag="" cstate="" cnode="" cws="" ifq=0
-            local cusage="usage: k2 compute cancel <job> [--force|--if-queued]  |  k2 compute cancel --all-mine|--workspace-all [--tag T] [--state queued|running|any] [--node N] [--workspace WS] [--force]"
+            # only unless --force. 0.47.6: --why "…" says why; the job's
+            # owner sees who cancelled it and why (get, wait, logs, the
+            # [compute] message).
+            local cjob="" force=0 scope="" ctag="" cstate="" cnode="" cws="" ifq=0 cwhy=""
+            local cusage="usage: k2 compute cancel <job> [--force|--if-queued] [--why TEXT]  |  k2 compute cancel --all-mine|--workspace-all [--tag T] [--state queued|running|any] [--node N] [--workspace WS] [--force] [--why TEXT]"
             while [ $# -gt 0 ]; do
                 case "$1" in
                     --force|-f) force=1; shift ;;
@@ -41946,6 +41979,7 @@ cmd_compute() {
                     --state) _need_value "$@"; cstate="${2:-}"; shift 2 ;;
                     --node) _need_value "$@"; cnode="${2:-}"; shift 2 ;;
                     --workspace) _need_value "$@"; cws="${2:-}"; shift 2 ;;
+                    --why) _need_value "$@"; cwhy="${2:-}"; shift 2 ;;
                     --json) shift ;;
                     -*) echo "$cusage (unknown flag '$1')" >&2; exit 2 ;;
                     *)
@@ -41969,7 +42003,7 @@ for k, e in (("tag", "K2_CF_TAG"), ("state", "K2_CF_STATE"), ("node", "K2_CF_NOD
 print(json.dumps(f))')"
                 local fb=0
                 [ "$force" = "1" ] && fb=1
-                _compute_call POST /cli/compute/jobs/cancel "$(_compute_json K2_CJ_filter_j="$filt" K2_CJ_force_b="$fb")"
+                _compute_call POST /cli/compute/jobs/cancel "$(_compute_json K2_CJ_filter_j="$filt" K2_CJ_force_b="$fb" K2_CJ_why="$cwhy")"
                 [ "$as_json" = "1" ] && { printf '%s\n' "$_CP_BODY"; exit 0; }
                 printf '%s' "$_CP_BODY" | python3 -c '
 import json, sys
@@ -41986,7 +42020,7 @@ for s in v.get("skipped") or []:
             [ "$force" = "1" ] && if_state=""
             if [ "$ifq" = "1" ]; then
                 local craw
-                craw="$(_compute_send POST /cli/compute/jobs/cancel "$(_compute_json K2_CJ_job="$cjob" K2_CJ_ifState=queued)")"
+                craw="$(_compute_send POST /cli/compute/jobs/cancel "$(_compute_json K2_CJ_job="$cjob" K2_CJ_ifState=queued K2_CJ_why="$cwhy")")"
                 _compute_split "$craw"
                 if [ "$_CP_STATUS" = "409" ] && printf '%s' "$_CP_BODY" | grep -Eq '"code":"(job_started|already_ended)"'; then
                     [ "$as_json" = "1" ] && { printf '%s\n' "$_CP_BODY"; exit 0; }
@@ -42002,7 +42036,7 @@ else:
                 fi
                 [ "$_CP_STATUS" = "200" ] || _compute_fail "$_CP_STATUS" "$_CP_BODY"
             else
-                _compute_call POST /cli/compute/jobs/cancel "$(_compute_json K2_CJ_job="$cjob" K2_CJ_ifState="$if_state")"
+                _compute_call POST /cli/compute/jobs/cancel "$(_compute_json K2_CJ_job="$cjob" K2_CJ_ifState="$if_state" K2_CJ_why="$cwhy")"
             fi
             [ "$as_json" = "1" ] && { printf '%s\n' "$_CP_BODY"; exit 0; }
             printf '%s' "$_CP_BODY" | K2_CP_JOB="$cjob" python3 -c '
@@ -65500,10 +65534,11 @@ cmd_schema() {
     },
     {
       "name": "compute nodes",
-      "usage": "k2 compute nodes [--json]",
+      "usage": "k2 compute nodes [--workspace WS] [--json]",
       "description": "Nodes granted to this workspace, with each node's platform; a row ends with reboot pending when a kernel update waits.",
       "args": [],
       "flags": [
+        {"name": "--workspace", "arg": "WS", "description": "Each node's grant for that workspace (a person; an agent always sees its own)."},
         {"name": "--json", "arg": null, "description": "A host object per node (distro, distroVersion, pkgManager, kernel, libc, gpu, rebootRequired, line)."}
       ]
     },
@@ -65797,8 +65832,8 @@ cmd_schema() {
     },
     {
       "name": "compute cancel",
-      "usage": "k2 compute cancel <job> [--force|--if-queued] | k2 compute cancel --all-mine|--workspace-all [--tag T] [--state queued|running|any] [--node N] [--workspace WS] [--force]",
-      "description": "Cancel a job. A queued job is cancelled at once; one that already started (or was just assigned) needs --force (else job_started, exit 3).",
+      "usage": "k2 compute cancel <job> [--force|--if-queued] [--why TEXT] | k2 compute cancel --all-mine|--workspace-all [--tag T] [--state queued|running|any] [--node N] [--workspace WS] [--force] [--why TEXT]",
+      "description": "Cancel a job. A queued job is cancelled at once; one that already started (or was just assigned) needs --force (else job_started, exit 3). The job's owner sees who cancelled it and why (get, wait, logs, the [compute] message).",
       "args": [{"name": "job", "required": false}],
       "flags": [
         {"name": "--force", "arg": null, "description": "Stop a job that already started."},
@@ -65809,6 +65844,7 @@ cmd_schema() {
         {"name": "--state", "arg": "queued|running|any", "description": "With --all-mine or --workspace-all: which jobs (started ones only with --force, else listed as skipped)."},
         {"name": "--node", "arg": "N", "description": "With --all-mine or --workspace-all: only this node's jobs."},
         {"name": "--workspace", "arg": "WS", "description": "With --workspace-all: another workspace's jobs (people; an agent always acts on its own). Without it: the workspace you run from."},
+        {"name": "--why", "arg": "TEXT", "description": "Why, in one line (at most 240 characters): the job's owner sees it with who cancelled."},
         {"name": "--json", "arg": null, "description": "JSON output."}
       ]
     },

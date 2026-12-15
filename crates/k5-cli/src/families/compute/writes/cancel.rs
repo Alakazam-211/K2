@@ -11,6 +11,9 @@
 //!   [--workspace WS] [--force]`: one POST with the filter, then the count
 //!   and each job skipped.
 //!
+//! `--why TEXT` (0.47.6, any form) goes in the body as `why`: the job's
+//! owner sees who cancelled it and why.
+//!
 //! `--json` anywhere prints the answer as it came. The words are read as
 //! the shell's loop reads them ([`parse`]); a flag that takes a value and
 //! comes last is the shell's `_need_value` line, exit 2.
@@ -30,9 +33,9 @@ pub const ENDPOINT: &str = "/cli/compute/jobs/cancel";
 pub const USAGE: &str = concat!(
     "usage: ",
     k2_client::cli_name!(),
-    " compute cancel <job> [--force|--if-queued]  |  ",
+    " compute cancel <job> [--force|--if-queued] [--why TEXT]  |  ",
     k2_client::cli_name!(),
-    " compute cancel --all-mine|--workspace-all [--tag T] [--state queued|running|any] [--node N] [--workspace WS] [--force]"
+    " compute cancel --all-mine|--workspace-all [--tag T] [--state queued|running|any] [--node N] [--workspace WS] [--force] [--why TEXT]"
 );
 
 /// The lines of the shell's Python that raise (`tests` pins them).
@@ -72,6 +75,8 @@ pub struct Ask {
     pub state: String,
     pub node: String,
     pub workspace: String,
+    /// `--why`: why (sent only when not empty).
+    pub why: String,
 }
 
 fn usage(why: &str) -> Words<Ask> {
@@ -95,12 +100,13 @@ pub fn parse(words: &[&str]) -> Words<Ask> {
             "--if-queued" => a.if_queued = true,
             "--all-mine" => a.scope = Some("session"),
             "--workspace-all" => a.scope = Some("workspace"),
-            "--tag" | "--state" | "--node" | "--workspace" => {
+            "--tag" | "--state" | "--node" | "--workspace" | "--why" => {
                 let v = value();
                 match w {
                     "--tag" => a.tag = v,
                     "--state" => a.state = v,
                     "--node" => a.node = v,
+                    "--why" => a.why = v,
                     _ => a.workspace = v,
                 }
                 if i + 2 > words.len() {
@@ -168,10 +174,14 @@ pub fn filter_body(a: &Ask, scope: &str, workspace: &str) -> String {
             filter.push((k, str_value(v)));
         }
     }
-    dumps(&object(vec![
+    let mut body = vec![
         ("filter", object(filter)),
         ("force", Value::Bool(a.force)),
-    ]))
+    ];
+    if !a.why.is_empty() {
+        body.push(("why", str_value(&a.why)));
+    }
+    dumps(&object(body))
 }
 
 fn many(cp: &mut Cp<'_>, a: &Ask, scope: &str) -> Result<Exit, Exit> {
@@ -266,7 +276,7 @@ fn one(cp: &mut Cp<'_>, a: &Ask) -> Result<Exit, Exit> {
         let s = cp.send(
             true,
             ENDPOINT,
-            &body_of(&[("job", &a.job), ("ifState", "queued")]),
+            &body_of(&[("job", &a.job), ("ifState", "queued"), ("why", &a.why)]),
             false,
         )?;
         if s.status == "409" && names_started_or_ended(&s.body) {
@@ -287,7 +297,7 @@ fn one(cp: &mut Cp<'_>, a: &Ask) -> Result<Exit, Exit> {
     let body = cp.call(
         true,
         ENDPOINT,
-        &body_of(&[("job", &a.job), ("ifState", if_state)]),
+        &body_of(&[("job", &a.job), ("ifState", if_state), ("why", &a.why)]),
         false,
     )?;
     if cp.as_json {

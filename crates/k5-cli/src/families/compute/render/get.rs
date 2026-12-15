@@ -759,18 +759,57 @@ fn rest(cx: &mut Cx, j: &Value) -> Result<(), Raise> {
     }
     let cb = g(cx, ln!("cb = j.get(\"cancelledBy\")"), "cancelledBy")?;
     if p::is_dict(&cb) {
-        let l = ln!("print(\"  cancel asked by %s at %s\"");
+        // 0.47.6: who cancelled it, from where and why.
+        let l = ln!("print(\"  %s by %s at %s%s%s\"");
+        let what = if p::eq_s(&g(cx, l, "state")?, "cancelled") {
+            "cancelled"
+        } else {
+            "cancel asked"
+        };
         let by = cx.at(l, p::get(&cb, "by"))?;
         let at = p::or(cx.at(l, p::get(&cb, "at"))?, p::int(0));
         let now = cx.now();
         let at = cx.at(l, p::strftime("%H:%M:%S", &at, now))?;
-        let t = cx.at(l, p::pct("  cancel asked by %s at %s", &[by, s(&at)]))?;
+        let source = if p::truthy(&cx.at(l, p::get(&cb, "source"))?) {
+            let v = cx.at(l, p::idx(&cb, "source"))?;
+            cx.at(l, p::pct(" (%s)", &[v]))?
+        } else {
+            String::new()
+        };
+        let why = if p::truthy(&cx.at(l, p::get(&cb, "why"))?) {
+            let v = cx.at(l, p::idx(&cb, "why"))?;
+            cx.at(l, p::pct(": %s", &[v]))?
+        } else {
+            String::new()
+        };
+        let t = cx.at(
+            l,
+            p::pct(
+                "  %s by %s at %s%s%s",
+                &[s(what), by, s(&at), s(&source), s(&why)],
+            ),
+        )?;
         cx.print(&t);
     }
     let r = or_dict(g(cx, ln!("r = j.get(\"result\") or {}"), "result")?);
     let rg = |cx: &Cx, line: u32, k: &str| cx.at(line, p::get(&r, k));
-    let l = ln!("if j.get(\"reason\") == \"tenant_disk_full\" and r.get(\"detail\"):");
-    if p::eq_s(&g(cx, l, "reason")?, "tenant_disk_full") && p::truthy(&rg(cx, l, "detail")?) {
+    let l = ln!("if r.get(\"detail\") and (j.get(\"reason\") == \"tenant_disk_full\"");
+    // A cancelled or interrupted job: the words it ended with (0.47.6),
+    // unless they are its cancel's why.
+    let show_detail = p::truthy(&rg(cx, l, "detail")?)
+        && (p::eq_s(&g(cx, l, "reason")?, "tenant_disk_full") || {
+            let st = g(cx, l, "state")?;
+            (p::eq_s(&st, "cancelled") || p::eq_s(&st, "interrupted")) && {
+                let d = cx.at(l, p::idx(&r, "detail"))?;
+                let w = if p::is_dict(&cb) {
+                    cx.at(l, p::get(&cb, "why"))?
+                } else {
+                    Value::Null
+                };
+                !p::eq(&d, &w)
+            }
+        });
+    if show_detail {
         let l = ln!("print(\"  \" + r[\"detail\"])");
         let d = cx.at(l, p::idx(&r, "detail"))?;
         let t = cx.at(l, p::add(&s("  "), &d))?;

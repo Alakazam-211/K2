@@ -1283,16 +1283,23 @@ async fn cancel_if_queued_never_kills_a_started_job() {
     let r = post(port, "/cli/compute/run", &agent, body).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let queued = j(&r)["job"]["id"].as_str().expect("id").to_string();
-    let r = post(port, "/cli/compute/jobs/cancel", &agent, json!({"job": queued, "ifState": "queued"})).await;
+    let r = post(port, "/cli/compute/jobs/cancel", &agent, json!({"job": queued, "ifState": "queued", "why": "freeing node\nfor rc.6"})).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let v = j(&r);
     assert_eq!((v["state"].as_str(), v["was"].as_str(), v["node"].as_str()), (Some("cancelled"), Some("queued"), Some("dxa-cancel")), "{v}");
+    // 0.47.6: a `why` that isn't a string is refused before anything changes.
+    let r = post(port, "/cli/compute/jobs/cancel", &agent, json!({"job": queued, "why": 5})).await;
+    assert_eq!(r.status, 400, "{}", r.body);
     node_pause(port, "dxa-cancel", "resume").await;
     tokio::time::sleep(Duration::from_millis(1500)).await;
     let fin = job_json(port, &agent, &queued).await;
     assert_eq!(fin["state"], "cancelled", "{fin}");
     assert!(fin["assignedAt"].is_null(), "never assigned: {fin}");
     assert!(fin["cancelledBy"]["by"].as_str().is_some_and(|b| b.starts_with("agent:")), "{fin}");
+    // 0.47.6: from where and why, one clean line; `get --json` prints the
+    // result, so it rides there too.
+    assert_eq!((fin["cancelledBy"]["source"].as_str(), fin["cancelledBy"]["why"].as_str()), (Some("api"), Some("freeing node for rc.6")), "{fin}");
+    assert_eq!(fin["result"]["cancelledBy"], fin["cancelledBy"], "{fin}");
     let r = post(port, "/cli/compute/jobs/cancel", &agent, json!({"job": queued})).await;
     assert_eq!((r.status, code(&r)), (409, "already_ended".to_string()));
     let r = post(port, "/cli/compute/jobs/cancel", &agent, json!({"job": queued, "ifState": "running"})).await;
@@ -1319,13 +1326,17 @@ async fn cancel_if_queued_never_kills_a_started_job() {
     let r = post(port, "/cli/compute/run", &agent, body).await;
     let long = j(&r)["job"]["id"].as_str().expect("id").to_string();
     wait_state(port, &agent, &long, "running").await;
-    let r = post(port, "/cli/compute/jobs/cancel", OWNER, json!({"job": long})).await;
+    let r = post(port, "/cli/compute/jobs/cancel", OWNER, json!({"job": long, "why": "the node is needed"})).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let v = j(&r);
     assert_eq!((v["was"].as_str(), v["cancel"].as_str(), v["by"].as_str()), (Some("running"), Some("sent"), Some("owner")), "{v}");
     let (_, _, fin) = follow(port, &agent, &long).await;
     assert_eq!(fin["state"], "cancelled", "{fin}");
-    assert_eq!(job_json(port, &agent, &long).await["cancelledBy"]["by"], "owner");
+    // 0.47.6: the follower's last answer (the logs route's job) and `get`
+    // name who cancelled it and why, another caller than the requester.
+    assert_eq!(fin["cancelledBy"]["why"], "the node is needed", "{fin}");
+    let got = job_json(port, &agent, &long).await;
+    assert_eq!((got["cancelledBy"]["by"].as_str(), got["cancelledBy"]["source"].as_str(), got["cancelledBy"]["why"].as_str()), (Some("owner"), Some("api"), Some("the node is needed")), "{got}");
 
     stop_node(port, "dxa-cancel", running).await;
     drop(env);
@@ -1765,6 +1776,14 @@ async fn job_tiers_on_a_solo_node() {
     assert_eq!(v["replaced"], json!([old.clone()]), "{v}");
     let gone = job_json(port, &agent, &old).await;
     assert_eq!((gone["state"].as_str(), gone["reason"].as_str()), (Some("cancelled"), Some("replaced")), "{gone}");
+    // 0.47.6: who replaced it (the new job's submitter), the job, and why;
+    // in `get --json`'s result too.
+    let new_id = v["job"]["id"].as_str().expect("new id").to_string();
+    let cb = &gone["cancelledBy"];
+    assert_eq!((cb["source"].as_str(), cb["replacedBy"].as_str()), (Some("supersede"), Some(new_id.as_str())), "{gone}");
+    assert!(cb["by"].as_str().is_some_and(|b| b.starts_with("agent:")), "{gone}");
+    assert_eq!(cb["why"].as_str(), Some(format!("superseded by job {} (key ci/main/rust)", &new_id[..8]).as_str()), "{gone}");
+    assert_eq!(gone["result"]["cancelledBy"], *cb, "{gone}");
     node_pause(port, "tiers", "resume").await;
     for id in [&c1, &p1, &p2, &n1] {
         wait_state(port, &agent, id, "done").await;

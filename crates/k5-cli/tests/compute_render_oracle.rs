@@ -358,10 +358,15 @@ fn get() {
     // 0.46.17: held on this server, and a pull back in flight.
     let held = r#"{"short":"a","node":"n","state":"queued","queue":{"where":"server","held":true,"fits":["node-a","node-b"],"line":"held: waiting for a node with a free slot (fits: node-a, node-b)","waitReason":"held","nodeWaitWords":"busy"},"wait":{"reason":"held"},"planned":true}"#;
     let pulling = r#"{"short":"a","node":"n","state":"queued","queue":{"onNode":true,"message":"2nd in line","reason":"pull_requested"},"move":{"auto":true,"moving":true,"note":"pulling back"}}"#;
+    // 0.47.6: who cancelled it, from where and why; the end's words when
+    // they aren't the why; a cancel still on its way.
+    let cancelled = r#"{"short":"a","node":"n","state":"cancelled","reason":"admin_kill","cancelledBy":{"by":"node-owner","at":{now-60},"source":"node_admin","why":"disk full"},"result":{"detail":"stopped by the node's owner (jobs.kill): disk full"}}"#;
+    let same = r#"{"short":"a","state":"interrupted","cancelledBy":{"by":"owner","at":{now-5},"why":"x"},"result":{"detail":"x"}}"#;
+    let asked = r#"{"short":"a","state":"running","reason":"cancel_requested","cancelledBy":{"by":"login:pat","at":{now-5},"source":"api"},"result":{"detail":"y"}}"#;
     render_check(
         "get",
         &[
-            JOB_FULL, on_node, queued, words, ended, &long, &many, held, pulling,
+            JOB_FULL, on_node, queued, words, ended, &long, &many, held, pulling, cancelled, same, asked,
         ],
         false,
     );

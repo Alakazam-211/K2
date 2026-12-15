@@ -2052,6 +2052,8 @@ impl Node {
                 Some(d)
             }
             Some(k2_node_proto::share::codes::NODE_UPDATE) if proc.holder_gone() => Some("the job's holder ended without saying how the job ended; its group was stopped".to_string()),
+            // 0.47.6: the node's owner stopped it (jobs.kill), and why.
+            Some(crate::admin::kill_note::ADMIN_KILL) => crate::admin::kill_note::take(&job, gen),
             _ => None,
             }
         };

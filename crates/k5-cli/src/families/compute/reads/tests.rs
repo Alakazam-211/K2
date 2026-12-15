@@ -84,7 +84,21 @@ fn usage(words: &[&str]) -> String {
 
 #[test]
 fn the_words() {
-    assert_eq!(ok(&["ls", "x", "--json"]), Ask::Nodes { json: true });
+    assert_eq!(
+        ok(&["ls", "x", "--json"]),
+        Ask::Nodes {
+            json: true,
+            ws: String::new()
+        }
+    );
+    // 0.47.6: --workspace names the workspace whose grants each row shows.
+    assert_eq!(
+        ok(&["nodes", "--json", "--workspace", "release ws"]),
+        Ask::Nodes {
+            json: true,
+            ws: "release ws".into()
+        }
+    );
     assert_eq!(usage(&["info"]), INFO_USAGE);
     assert_eq!(
         ok(&["info", "--json"]),

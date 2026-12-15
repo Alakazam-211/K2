@@ -65,7 +65,8 @@ pub fn tools(j: &JobRow) -> Value {
 /// From the node's `Outputs.resources` (`k2-node-proto` `JobResources`:
 /// `peak_mem_bytes`, `mem_source`, `cpu_ms`, `cpu_source`,
 /// `mem_limit_bytes`): `{peakMemBytes, memSource, cpuSecs, cpuSource,
-/// memLimitBytes}`, `cpuSecs` in seconds (3 decimals).
+/// memLimitBytes}`, `cpuSecs` in seconds (3 decimals); plus
+/// `peakWorkingBytes` when the node sent `peak_working_bytes` (0.47.6).
 pub fn resources(j: &JobRow) -> Value {
     let Some(r) = outputs_raw(j).and_then(|o| o.get("resources").filter(|r| r.is_object()).cloned()) else { return Value::Null };
     let cpu_secs = r.get("cpu_ms").and_then(Value::as_u64).map(|ms| (ms as f64 / 1000.0 * 1000.0).round() / 1000.0);
@@ -76,6 +77,12 @@ pub fn resources(j: &JobRow) -> Value {
         "cpuSource": r.get("cpu_source"),
         "memLimitBytes": r.get("mem_limit_bytes").and_then(Value::as_u64),
     });
+    // 0.47.6: the working set without the page cache (a Linux cgroup's
+    // `memory.stat`), only from a node that read one (`--mem auto` and
+    // rightsize size by it).
+    if let Some(w) = r.get("peak_working_bytes").and_then(Value::as_u64) {
+        v["peakWorkingBytes"] = w.into();
+    }
     // GPU jobs S4: the job's GPU (the whole device). Only for a --gpu job,
     // so every other job's object is as before.
     if let Some(g) = r.get("gpu").filter(|g| g.is_object()) {
@@ -485,6 +492,10 @@ mod tests {
             json!({"peakMemBytes": 1u64 << 30, "memSource": "memory.peak", "cpuSecs": 12.5, "cpuSource": "cpu.stat", "memLimitBytes": 2u64 << 30})
         );
         assert_eq!(peak_mem_bytes(&j), Some(1 << 30));
+        assert!(resources(&j).get("peakWorkingBytes").is_none(), "an older node: no key");
+        let mut w = j.clone();
+        w.summary_json = Some(json!({"artifacts": [], "resources": {"peak_mem_bytes": 20u64 << 30, "peak_working_bytes": 4u64 << 30, "mem_source": "memory.peak", "cpu_source": "cpu.stat"}}).to_string());
+        assert_eq!((resources(&w)["peakMemBytes"].as_u64(), resources(&w)["peakWorkingBytes"].as_u64()), (Some(20 << 30), Some(4 << 30)));
         assert_eq!(host(&j), json!({"start": {"at": 100, "load1": 0.5, "cpus": 12, "steal": 0.3, "jobs": 2}, "end": {"at": 160, "load1": 1.25, "cpus": 12, "steal": null, "jobs": 0}}));
         // GPU jobs S2: a newer node's stamps say quiet and the GPU's busy %.
         j.summary_json = Some(

@@ -13,7 +13,11 @@
 //! up to a whole GiB, and never below 1.5 × the peak of the last run the
 //! node stopped at its memory limit (`failed`/`mem_cap`), so one kill never
 //! repeats. A `mem_cap` run with no reported peak counts at its limit (it
-//! was stopped there).
+//! was stopped there). 0.47.6: a finished run's peak is its working set
+//! (`resources.peak_working_bytes`, a Linux cgroup's `memory.stat` without
+//! the page cache) when its node read one; `memory.peak` counts the cache
+//! the kernel drops at the limit, so a warm node's runs looked several
+//! times bigger than they need. Older nodes and macOS: `peak_mem_bytes`.
 //!
 //! **CPUs**: the average cores used (CPU time ÷ run time) against what was
 //! asked. Under half: a smaller `--cpus` costs less. At the limit in most
@@ -69,6 +73,9 @@ pub struct Run {
     pub reason: Option<String>,
     pub secs: Option<i64>,
     pub peak_mem: Option<u64>,
+    /// 0.47.6: its working-set peak (no page cache), when its node read
+    /// one (a Linux cgroup).
+    pub peak_working: Option<u64>,
     /// The `--mem` it ran under (the plan's limit).
     pub mem_limit: Option<u64>,
     pub cpu_ms: Option<u64>,
@@ -128,6 +135,7 @@ pub fn runs(conn: &Connection, workspace_id: &str, key: &Key, since: i64, limit:
             reason: r.get(2)?,
             secs: started.map(|s| (ended - s).max(0)),
             peak_mem: res.get("peak_mem_bytes").and_then(serde_json::Value::as_u64),
+            peak_working: res.get("peak_working_bytes").and_then(serde_json::Value::as_u64),
             mem_limit: r.get::<_, Option<i64>>(5)?.and_then(|m| u64::try_from(m).ok()),
             cpu_ms: res.get("cpu_ms").and_then(serde_json::Value::as_u64),
             cpus_asked: r.get::<_, Option<i64>>(6)?.filter(|m| *m > 0).map(|m| m as f64 / 1000.0),
@@ -190,9 +198,11 @@ pub struct MemFacts {
     pub asked_bytes: Option<u64>,
 }
 
-/// [`MemFacts`] of `runs` (newest first).
+/// [`MemFacts`] of `runs` (newest first). A finished run counts at its
+/// working set when there is one, else at its peak; a `mem_cap` end's
+/// floor stays its peak (or its limit).
 pub fn mem_facts(runs: &[Run]) -> MemFacts {
-    let mut peaks: Vec<u64> = runs.iter().filter(|r| r.is_done()).filter_map(|r| r.peak_mem).collect();
+    let mut peaks: Vec<u64> = runs.iter().filter(|r| r.is_done()).filter_map(|r| r.peak_working.or(r.peak_mem)).collect();
     peaks.sort_unstable();
     let caps: Vec<&Run> = runs.iter().filter(|r| r.is_mem_cap()).collect();
     let last_cap = caps.first().and_then(|r| r.peak_mem.or(r.mem_limit));
@@ -366,6 +376,22 @@ mod tests {
         assert_eq!(v, 11 * GIB, "1.5 × 7G = 10.5G → 11G");
     }
 
+    /// 0.47.6: a Linux run's working set (no page cache) sizes it: a 20G
+    /// `memory.peak` with a 4G working set suggests 5G, not 25G. A run
+    /// with no working set (macOS, an older node) still counts at its peak.
+    #[test]
+    fn the_working_set_sizes_a_run_when_its_node_read_one() {
+        let warm = |at: i64| Run { peak_working: Some(4 * GIB), ..done(20.0, 60, 60, None, at) };
+        let f = mem_facts(&[warm(1)]);
+        assert_eq!((f.samples, f.p95_bytes, f.suggest_bytes), (1, Some(4 * GIB), Some(5 * GIB)));
+        assert_eq!(auto_mem(&[warm(1)], None).map(|(b, _)| b), Some(5 * GIB));
+        let f = mem_facts(&[done(20.0, 60, 60, None, 1)]);
+        assert_eq!((f.p95_bytes, f.suggest_bytes), (Some(20 * GIB), Some(25 * GIB)), "no working set: the peak");
+        // A mem_cap end's floor stays its peak.
+        let f = mem_facts(&[mem_cap(Some(16 * GIB), 16 * GIB, 3), warm(2)]);
+        assert_eq!((f.floor_bytes, f.suggest_bytes), (Some(24 * GIB), Some(24 * GIB)));
+    }
+
     /// §10 R1: no history and no fallback is `mem_auto_no_history`; with a
     /// fallback, the fallback.
     #[test]
@@ -432,6 +458,7 @@ mod tests {
         let db = crate::db::shared();
         let conn = db.lock();
         let res = |g: u64| format!(r#"{{"artifacts":[],"resources":{{"peak_mem_bytes":{},"mem_source":"cgroup","cpu_ms":250000,"cpu_source":"cgroup"}}}}"#, g << 30);
+        let res_working = |g: u64, w: u64| format!(r#"{{"artifacts":[],"resources":{{"peak_mem_bytes":{},"peak_working_bytes":{},"mem_source":"memory.peak","cpu_ms":1,"cpu_source":"cpu.stat"}}}}"#, g << 30, w << 30);
         insert_job(&conn, "a1", "ws", &["cargo", "test"], None, "done", None, 1000, Some(&res(5)), false);
         insert_job(&conn, "a2", "ws", &["cargo", "test"], None, "done", None, 2000, Some(&res(6)), false);
         insert_job(&conn, "a3", "ws", &["cargo", "test"], None, "failed", Some("mem_cap"), 3000, None, false);
@@ -446,6 +473,7 @@ mod tests {
         assert_eq!(r.iter().map(|r| r.job_id.as_str()).collect::<Vec<_>>(), vec!["a3", "a2", "a1"]);
         assert_eq!((r[1].peak_mem, r[1].cpu_ms, r[1].secs, r[1].cpus_asked, r[1].mem_limit), (Some(6 << 30), Some(250_000), Some(100), Some(4.0), Some(8 << 30)));
         assert!(r[0].is_mem_cap());
+        assert!(r.iter().all(|x| x.peak_working.is_none()), "an older node's summary has no working set");
         // By tag: a check's jobs.
         insert_job(&conn, "c1", "ws", &["make", "ci"], Some("ci:unit"), "done", None, 1500, Some(&res(3)), false);
         let r = runs(&conn, "ws", &Key::check("unit"), 0, 50);
@@ -453,5 +481,10 @@ mod tests {
         assert_eq!(Key::check("unit").json()["kind"], "check");
         // The limit holds.
         assert_eq!(runs(&conn, "ws", &key, 0, 1).len(), 1);
+        // 0.47.6: a newer node's working set is read.
+        insert_job(&conn, "w1", "ws", &["cargo", "check"], None, "done", None, 1600, Some(&res_working(20, 4)), false);
+        let w = runs(&conn, "ws", &Key::Argv(vec!["cargo".into(), "check".into()]), 0, 50);
+        assert_eq!((w[0].peak_mem, w[0].peak_working), (Some(20 << 30), Some(4 << 30)));
+        assert_eq!(mem_facts(&w).suggest_bytes, Some(5 << 30));
     }
 }

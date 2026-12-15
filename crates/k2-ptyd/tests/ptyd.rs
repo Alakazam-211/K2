@@ -533,7 +533,9 @@ fn shutdown_semantics_and_sigterm_end_sessions() {
 /// `an_orphan_timeout_below_120s_is_clamped_to_120s` in server.rs.
 #[test]
 fn orphan_timeout_warns_past_half_resets_on_attach_and_ends_sessions() {
-    assert!(cfg!(debug_assertions), "K2_PTYD_TEST_ORPHAN_MS is honoured by debug builds only");
+    if !cfg!(debug_assertions) {
+        panic!("K2_PTYD_TEST_ORPHAN_MS is honoured by debug builds only");
+    }
     let home = Home::new(false);
     let mut p = Ptyd::start(&home, &[("K2_PTYD_TEST_ORPHAN_MS", "8000")]);
     let pid = {

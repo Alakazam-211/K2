@@ -21,7 +21,9 @@ fn main() {
     proof::role_main_if_requested();
     // The orphan scenario uses ptyd's millisecond orphan timeout, a test
     // knob that only debug builds honour.
-    assert!(cfg!(debug_assertions), "the restart test needs a debug build of k2-ptyd");
+    if !cfg!(debug_assertions) {
+        panic!("the restart test needs a debug build of k2-ptyd");
+    }
     let opts = Options { ptyd: env!("CARGO_BIN_EXE_k2-ptyd").into(), orphan_ms: 1500 };
     let all = [Scenario::Restart, Scenario::Gap, Scenario::HostLost, Scenario::OrphanExpired];
     let mut failed = Vec::new();
